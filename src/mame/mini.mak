@@ -695,7 +695,31 @@ MINIOBJS += \
 	$(MACHINE)/ticket.o \
 	$(VIDEO)/avgdvg.o \
 
+# The archive is built in chunks of 100 objects: one single "ar" command line
+# with ~1000 objects exceeds the Windows command line limit.
 $(MAMEOBJ)/mini.a: $(MINIOBJS)
+	@echo Archiving $@...
+	$(RM) $@
+	$(AR) -cr $@ $(wordlist 1,100,$^)
+	$(if $(wordlist 101,200,$^),$(AR) -cr $@ $(wordlist 101,200,$^))
+	$(if $(wordlist 201,300,$^),$(AR) -cr $@ $(wordlist 201,300,$^))
+	$(if $(wordlist 301,400,$^),$(AR) -cr $@ $(wordlist 301,400,$^))
+	$(if $(wordlist 401,500,$^),$(AR) -cr $@ $(wordlist 401,500,$^))
+	$(if $(wordlist 501,600,$^),$(AR) -cr $@ $(wordlist 501,600,$^))
+	$(if $(wordlist 601,700,$^),$(AR) -cr $@ $(wordlist 601,700,$^))
+	$(if $(wordlist 701,800,$^),$(AR) -cr $@ $(wordlist 701,800,$^))
+	$(if $(wordlist 801,900,$^),$(AR) -cr $@ $(wordlist 801,900,$^))
+	$(if $(wordlist 901,1000,$^),$(AR) -cr $@ $(wordlist 901,1000,$^))
+	$(if $(wordlist 1001,1100,$^),$(AR) -cr $@ $(wordlist 1001,1100,$^))
+	$(if $(wordlist 1101,1200,$^),$(AR) -cr $@ $(wordlist 1101,1200,$^))
+	$(if $(wordlist 1201,1300,$^),$(AR) -cr $@ $(wordlist 1201,1300,$^))
+	$(if $(wordlist 1301,1400,$^),$(AR) -cr $@ $(wordlist 1301,1400,$^))
+	$(if $(wordlist 1401,1500,$^),$(AR) -cr $@ $(wordlist 1401,1500,$^))
+	$(if $(wordlist 1501,1600,$^),$(AR) -cr $@ $(wordlist 1501,1600,$^))
+	$(if $(wordlist 1601,1700,$^),$(AR) -cr $@ $(wordlist 1601,1700,$^))
+	$(if $(wordlist 1701,1800,$^),$(AR) -cr $@ $(wordlist 1701,1800,$^))
+	$(if $(wordlist 1801,1900,$^),$(AR) -cr $@ $(wordlist 1801,1900,$^))
+	$(if $(wordlist 1901,2000,$^),$(AR) -cr $@ $(wordlist 1901,2000,$^))
 
 
 #-------------------------------------------------
