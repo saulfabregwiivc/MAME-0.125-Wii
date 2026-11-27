@@ -19,6 +19,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "atarirle.h"
 
 
@@ -135,10 +136,10 @@ static UINT16 *rle_table[8];
     STATIC FUNCTION DECLARATIONS
 ***************************************************************************/
 
-static void build_rle_tables(running_machine *machine);
+static void build_rle_tables(void);
 static int count_objects(const UINT16 *base, int length);
 static void prescan_rle(const atarirle_data *mo, int which);
-static void sort_and_render(running_machine *machine, atarirle_data *mo);
+static void sort_and_render(atarirle_data *mo);
 static void compute_checksum(atarirle_data *mo);
 static void draw_rle(atarirle_data *mo, bitmap_t *bitmap, int code, int color, int hflip, int vflip,
 		int x, int y, int xscale, int yscale, const rectangle *clip);
@@ -161,7 +162,7 @@ static void draw_rle_zoom_hflip(bitmap_t *bitmap, const atarirle_info *gfx,
     two.
 ---------------------------------------------------------------*/
 
-#ifdef UNUSED_FUNCTION
+#ifdef UNUSED_FUNCTON
 INLINE int compute_log(int value)
 {
 	int log = 0;
@@ -200,7 +201,7 @@ INLINE int round_to_powerof2(int value)
     value into the result, packing the bits along the way.
 ---------------------------------------------------------------*/
 
-#ifdef UNUSED_FUNCTION
+#ifdef UNUSED_FUNCTON
 INLINE int collapse_bits(int value, int mask)
 {
 	int testmask, ormask;
@@ -268,9 +269,9 @@ INLINE int convert_mask(const atarirle_entry *input, atarirle_mask *result)
     the attribute lookup table.
 ---------------------------------------------------------------*/
 
-void atarirle_init(running_machine *machine, int map, const atarirle_desc *desc)
+void atarirle_init(int map, const atarirle_desc *desc)
 {
-	const UINT16 *base = (const UINT16 *)memory_region(machine, desc->region);
+	const UINT16 *base = (const UINT16 *)memory_region(desc->region);
 	atarirle_data *mo = &atarirle[map];
 	int i, width, height;
 
@@ -278,7 +279,7 @@ void atarirle_init(running_machine *machine, int map, const atarirle_desc *desc)
 	assert_always(map >= 0 && map < ATARIRLE_MAX, "Invalid map index");
 
 	/* build and allocate the generic tables */
-	build_rle_tables(machine);
+	build_rle_tables();
 
 	/* determine the masks first */
 	convert_mask(&desc->codemask,     &mo->codemask);
@@ -304,10 +305,10 @@ void atarirle_init(running_machine *machine, int map, const atarirle_desc *desc)
 	mo->maxcolors     = desc->maxcolors / 16;
 
 	mo->rombase       = base;
-	mo->romlength     = memory_region_length(machine, desc->region);
+	mo->romlength     = memory_region_length(desc->region);
 	mo->objectcount   = count_objects(base, mo->romlength);
 
-	mo->cliprect      = *video_screen_get_visible_area(machine->primary_screen);
+	mo->cliprect      = *video_screen_get_visible_area(Machine->primary_screen);
 	if (desc->rightclip)
 	{
 		mo->cliprect.min_x = desc->leftclip;
@@ -326,49 +327,53 @@ void atarirle_init(running_machine *machine, int map, const atarirle_desc *desc)
 	}
 
 	/* allocate the object info */
-	mo->info = auto_alloc_array_clear(machine, atarirle_info, mo->objectcount);
+	mo->info = auto_malloc(sizeof(mo->info[0]) * mo->objectcount);
 
 	/* fill in the data */
+	memset(mo->info, 0, sizeof(mo->info[0]) * mo->objectcount);
 	for (i = 0; i < mo->objectcount; i++)
 		prescan_rle(mo, i);
 
 	/* allocate the spriteram */
-	mo->spriteram = auto_alloc_array_clear(machine, atarirle_entry, mo->spriteramsize);
+	mo->spriteram = auto_malloc(sizeof(mo->spriteram[0]) * mo->spriteramsize);
+
+	/* clear it to zero */
+	memset(mo->spriteram, 0, sizeof(mo->spriteram[0]) * mo->spriteramsize);
 
 	/* allocate bitmaps */
-	width = video_screen_get_width(machine->primary_screen);
-	height = video_screen_get_height(machine->primary_screen);
+	width = video_screen_get_width(Machine->primary_screen);
+	height = video_screen_get_height(Machine->primary_screen);
 
-	mo->vram[0][0] = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
-	mo->vram[0][1] = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
-	bitmap_fill(mo->vram[0][0], NULL, 0);
-	bitmap_fill(mo->vram[0][1], NULL, 0);
+	mo->vram[0][0] = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
+	mo->vram[0][1] = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
+	fillbitmap(mo->vram[0][0], 0, NULL);
+	fillbitmap(mo->vram[0][1], 0, NULL);
 
 	/* allocate alternate bitmaps if needed */
 	if (mo->vrammask.mask != 0)
 	{
-		mo->vram[1][0] = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
-		mo->vram[1][1] = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
-		bitmap_fill(mo->vram[1][0], NULL, 0);
-		bitmap_fill(mo->vram[1][1], NULL, 0);
+		mo->vram[1][0] = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
+		mo->vram[1][1] = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
+		fillbitmap(mo->vram[1][0], 0, NULL);
+		fillbitmap(mo->vram[1][1], 0, NULL);
 	}
 
 	mo->partial_scanline = -1;
 
 	/* register for save states */
-	state_save_register_item_pointer(machine, "atarirle", NULL, map, mo->spriteram[0].data, ARRAY_LENGTH(mo->spriteram[0].data) * mo->spriteramsize);
-	state_save_register_item_bitmap(machine, "atarirle", NULL, map, mo->vram[0][0]);
-	state_save_register_item_bitmap(machine, "atarirle", NULL, map, mo->vram[0][1]);
+	state_save_register_item_pointer("atarirle", map, mo->spriteram[0].data, ARRAY_LENGTH(mo->spriteram[0].data) * mo->spriteramsize);
+	state_save_register_item_bitmap("atarirle", map, mo->vram[0][0]);
+	state_save_register_item_bitmap("atarirle", map, mo->vram[0][1]);
 	if (mo->vrammask.mask != 0)
 	{
-		state_save_register_item_bitmap(machine, "atarirle", NULL, map, mo->vram[1][0]);
-		state_save_register_item_bitmap(machine, "atarirle", NULL, map, mo->vram[1][1]);
+		state_save_register_item_bitmap("atarirle", map, mo->vram[1][0]);
+		state_save_register_item_bitmap("atarirle", map, mo->vram[1][1]);
 	}
-	state_save_register_item(machine, "atarirle", NULL, map, mo->partial_scanline);
-	state_save_register_item(machine, "atarirle", NULL, map, mo->control_bits);
-	state_save_register_item(machine, "atarirle", NULL, map, mo->command);
-	state_save_register_item(machine, "atarirle", NULL, map, mo->is32bit);
-	state_save_register_item_array(machine, "atarirle", NULL, map, mo->checksums);
+	state_save_register_item("atarirle", map, mo->partial_scanline);
+	state_save_register_item("atarirle", map, mo->control_bits);
+	state_save_register_item("atarirle", map, mo->command);
+	state_save_register_item("atarirle", map, mo->is32bit);
+	state_save_register_item_array("atarirle", map, mo->checksums);
 }
 
 
@@ -377,10 +382,10 @@ void atarirle_init(running_machine *machine, int map, const atarirle_desc *desc)
     atarirle_control_w: Write handler for MO control bits.
 ---------------------------------------------------------------*/
 
-void atarirle_control_w(running_machine *machine, int map, UINT8 bits)
+void atarirle_control_w(int map, UINT8 bits)
 {
 	atarirle_data *mo = &atarirle[map];
-	int scanline = video_screen_get_vpos(machine->primary_screen);
+	int scanline = video_screen_get_vpos(Machine->primary_screen);
 	int oldbits = mo->control_bits;
 
 //logerror("atarirle_control_w(%d)\n", bits);
@@ -390,7 +395,7 @@ void atarirle_control_w(running_machine *machine, int map, UINT8 bits)
 		return;
 
 	/* force a partial update first */
-	video_screen_update_partial(machine->primary_screen, scanline);
+	video_screen_update_partial(Machine->primary_screen, scanline);
 
 	/* if the erase flag was set, erase the front map */
 	if (oldbits & ATARIRLE_CONTROL_ERASE)
@@ -406,9 +411,9 @@ void atarirle_control_w(running_machine *machine, int map, UINT8 bits)
 //logerror("  partial erase %d-%d (frame %d)\n", cliprect.min_y, cliprect.max_y, (oldbits & ATARIRLE_CONTROL_FRAME) >> 2);
 
 		/* erase the bitmap */
-		bitmap_fill(mo->vram[0][(oldbits & ATARIRLE_CONTROL_FRAME) >> 2], &cliprect, 0);
+		fillbitmap(mo->vram[0][(oldbits & ATARIRLE_CONTROL_FRAME) >> 2], 0, &cliprect);
 		if (mo->vrammask.mask != 0)
-			bitmap_fill(mo->vram[1][(oldbits & ATARIRLE_CONTROL_FRAME) >> 2], &cliprect, 0);
+			fillbitmap(mo->vram[1][(oldbits & ATARIRLE_CONTROL_FRAME) >> 2], 0, &cliprect);
 	}
 
 	/* update the bits */
@@ -418,7 +423,7 @@ void atarirle_control_w(running_machine *machine, int map, UINT8 bits)
 	if (!(oldbits & ATARIRLE_CONTROL_MOGO) && (bits & ATARIRLE_CONTROL_MOGO))
 	{
 		if (mo->command == ATARIRLE_COMMAND_DRAW)
-			sort_and_render(machine, mo);
+			sort_and_render(mo);
 		else if (mo->command == ATARIRLE_COMMAND_CHECKSUM)
 			compute_checksum(mo);
 	}
@@ -430,7 +435,7 @@ void atarirle_control_w(running_machine *machine, int map, UINT8 bits)
 
 
 /*---------------------------------------------------------------
-    atarirle_command_w: Write handler for MO command bits.
+    atarirle_control_w: Write handler for MO command bits.
 ---------------------------------------------------------------*/
 
 void atarirle_command_w(int map, UINT8 command)
@@ -468,9 +473,9 @@ VIDEO_EOF( atarirle )
 //logerror("  partial erase %d-%d (frame %d)\n", cliprect.min_y, cliprect.max_y, (mo->control_bits & ATARIRLE_CONTROL_FRAME) >> 2);
 
 			/* erase the bitmap */
-			bitmap_fill(mo->vram[0][(mo->control_bits & ATARIRLE_CONTROL_FRAME) >> 2], &cliprect, 0);
+			fillbitmap(mo->vram[0][(mo->control_bits & ATARIRLE_CONTROL_FRAME) >> 2], 0, &cliprect);
 			if (mo->vrammask.mask != 0)
-				bitmap_fill(mo->vram[1][(mo->control_bits & ATARIRLE_CONTROL_FRAME) >> 2], &cliprect, 0);
+				fillbitmap(mo->vram[1][(mo->control_bits & ATARIRLE_CONTROL_FRAME) >> 2], 0, &cliprect);
 		}
 
 		/* reset the partial scanline to -1 so we can detect full updates */
@@ -536,13 +541,13 @@ bitmap_t *atarirle_get_vram(int map, int idx)
     build_rle_tables: Builds internal table for RLE mapping.
 ---------------------------------------------------------------*/
 
-static void build_rle_tables(running_machine *machine)
+static void build_rle_tables(void)
 {
 	UINT16 *base;
 	int i;
 
 	/* allocate all 5 tables */
-	base = auto_alloc_array(machine, UINT16, 0x500);
+	base = auto_malloc(0x500 * sizeof(UINT16));
 
 	/* assign the tables */
 	rle_table[0] = &base[0x000];
@@ -729,7 +734,7 @@ static void compute_checksum(atarirle_data *mo)
     sort_and_render: Render all motion objects in order.
 ---------------------------------------------------------------*/
 
-static void sort_and_render(running_machine *machine, atarirle_data *mo)
+static void sort_and_render(atarirle_data *mo)
 {
 	bitmap_t *bitmap1 = mo->vram[0][(~mo->control_bits & ATARIRLE_CONTROL_FRAME) >> 2];
 	bitmap_t *bitmap2 = mo->vram[1][(~mo->control_bits & ATARIRLE_CONTROL_FRAME) >> 2];
@@ -838,7 +843,7 @@ if (hilite)
 
 		do
 		{
-			const rectangle *visarea = video_screen_get_visible_area(machine->primary_screen);
+			const rectangle *visarea = video_screen_get_visible_area(Machine->primary_screen);
 			int scaled_width = (scale * info->width + 0x7fff) >> 12;
 			int scaled_height = (scale * info->height + 0x7fff) >> 12;
 			int dx, dy, ex, ey, sx = x, sy = y, tx, ty;
@@ -879,13 +884,13 @@ if (hilite)
 
 			for (ty = sy; ty <= ey; ty++)
 			{
-				*BITMAP_ADDR16(bitmap1, ty, sx) = mame_rand(machine) & 0xff;
-				*BITMAP_ADDR16(bitmap1, ty, ex) = mame_rand(machine) & 0xff;
+				*BITMAP_ADDR16(bitmap1, ty, sx) = mame_rand(Machine) & 0xff;
+				*BITMAP_ADDR16(bitmap1, ty, ex) = mame_rand(Machine) & 0xff;
 			}
 			for (tx = sx; tx <= ex; tx++)
 			{
-				*BITMAP_ADDR16(bitmap1, sy, tx) = mame_rand(machine) & 0xff;
-				*BITMAP_ADDR16(bitmap1, ey, tx) = mame_rand(machine) & 0xff;
+				*BITMAP_ADDR16(bitmap1, sy, tx) = mame_rand(Machine) & 0xff;
+				*BITMAP_ADDR16(bitmap1, ey, tx) = mame_rand(Machine) & 0xff;
 			}
 		} while (0);
 fprintf(stderr, "   Sprite: c=%04X l=%04X h=%d X=%4d (o=%4d w=%3d) Y=%4d (o=%4d h=%d) s=%04X\n",

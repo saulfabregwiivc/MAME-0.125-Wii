@@ -4,84 +4,17 @@
 #include "ppc.h"
 #include "debugger.h"
 
-// PLL Configuration based on the table in MPC603EUM page 7-31
-static const int mpc603e_pll_config[12][9] =
-{
-	// 16,  20,  25,  33,  40,  50,  60,  66,  75
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-	{ 0x2, 0x2, 0x2, 0x1, 0x1, 0x1,  -1, 0x0,  -1 },
-	{  -1,  -1,  -1,  -1,  -1, 0xc,  -1, 0xc,  -1 },
-	{ 0x5, 0x5, 0x5, 0x4, 0x4, 0x4,  -1,  -1,  -1 },
-	{  -1,	-1,  -1, 0x6, 0x6,  -1,  -1,  -1,  -1 },
-	{  -1,  -1, 0x8, 0x8,  -1,  -1,  -1,  -1,  -1 },
-	{  -1, 0xe, 0xe,  -1,  -1,  -1,  -1,  -1,  -1 },
-	{ 0xa, 0xa, 0xa,  -1,  -1,  -1,  -1,  -1,  -1 },
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-};
-
-// PLL Configuration based on the table in MPC603E7VEC page 29
-static const int mpc603ev_pll_config[12][9] =
-{
-	// 16,  20,  25,  33,  40,  50,  60,  66,  75
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-	// 2:1
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1, 0x4, 0x4 },
-	// 2.5:1
-	{  -1,  -1,  -1,  -1,  -1, 0x6, 0x6, 0x6, 0x6 },
-	// 3:1
-	{  -1,  -1,  -1,  -1, 0x8, 0x8, 0x8, 0x8, 0x8 },
-	// 3.5:1
-	{  -1,  -1,  -1,  -1, 0xe, 0xe, 0xe, 0xe,  -1 },
-	// 4:1
-	{  -1,  -1,  -1, 0xa, 0xa, 0xa, 0xa,  -1,  -1 },
-	// 4.5:1
-	{  -1,  -1,  -1, 0x7, 0x7, 0x7,  -1,  -1,  -1 },
-	// 5:1
-	{  -1,  -1, 0xb, 0xb, 0xb,  -1,  -1,  -1,  -1 },
-	// 5.5:1
-	{  -1,  -1, 0x9, 0x9, 0x9,  -1,  -1,  -1,  -1 },
-	// 6:1
-	{  -1,  -1, 0xd, 0xd, 0xd,  -1,  -1,  -1,  -1 }
-};
-
-// PLL Configuration based on the table in MPC603E7TEC page 23
-static const int mpc603r_pll_config[12][9] =
-{
-	// 16,  20,  25,  33,  40,  50,  60,  66,  75
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-	{  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1 },
-	// 2:1
-	{  -1,  -1,  -1,  -1, 0x5, 0x5, 0x5, 0x5, 0x5 },
-	// 2.5:1
-	{  -1,  -1,  -1,  -1,  -1,  -1, 0x6, 0x6, 0x6 },
-	// 3:1
-	{  -1,  -1,  -1,  -1,  -1, 0x8, 0x8, 0x8, 0x8 },
-	// 3.5:1
-	{  -1,  -1,  -1,  -1,  -1, 0xe, 0xe, 0xe, 0xe },
-	// 4:1
-	{  -1,  -1,  -1,  -1, 0xa, 0xa, 0xa, 0xa, 0xa },
-	// 4.5:1
-	{  -1,  -1,  -1, 0x7, 0x7, 0x7, 0x7, 0x7,  -1 },
-	// 5:1
-	{  -1,  -1,  -1, 0xb, 0xb, 0xb, 0xb,  -1,  -1 },
-	// 5.5:1
-	{  -1,  -1,  -1, 0x9, 0x9, 0x9,  -1,  -1,  -1 },
-	// 6:1
-	{  -1,  -1, 0xd, 0xd, 0xd, 0xd,  -1,  -1,  -1 },
-};
-
-
+#if (HAS_PPC603 || HAS_PPC601 || HAS_PPC604)
 static void ppc603_exception(int exception);
+#endif
+#if (HAS_PPC602)
 static void ppc602_exception(int exception);
+#endif
+#if (HAS_PPC403)
 static void ppc403_exception(int exception);
 static UINT8 ppc403_spu_r(UINT32 a);
 static void ppc403_spu_w(UINT32 a, UINT8 d);
+#endif
 
 #define RD				((op >> 21) & 0x1F)
 #define RT				((op >> 21) & 0x1f)
@@ -138,7 +71,9 @@ static void ppc403_spu_w(UINT32 a, UINT8 d);
 	if((ppc.msr & 0x2000) == 0){	\
 	}
 
+#if (HAS_PPC601||HAS_PPC602||HAS_PPC603||HAS_PPC604||HAS_MPC8240)
 static UINT32		ppc_field_xlat[256];
+#endif
 
 
 
@@ -304,9 +239,8 @@ typedef struct {
 
 	UINT64 tb;			/* 56-bit timebase register */
 
-	cpu_irq_callback irq_callback;
-	const device_config *device;
-	const address_space *program;
+	int (*irq_callback)(int irqline);
+
 
 	// STUFF added for the 6xx series
 	UINT32 dec, dec_frac;
@@ -315,8 +249,12 @@ typedef struct {
 	FPR	fpr[32];
 	UINT32 sr[16];
 
+#if HAS_PPC603 || HAS_PPC601 || HAS_MPC8240 || HAS_PPC604
 	int is603;
+#endif
+#if HAS_PPC602
 	int is602;
+#endif
 
 	/* PowerPC 602 specific registers */
 	UINT32 lt;
@@ -329,20 +267,20 @@ typedef struct {
 
 	/* PowerPC function pointers for memory accesses/exceptions */
 	jmp_buf exception_jmpbuf;
-	UINT8 (*read8)(const address_space *space, offs_t address);
-	UINT16 (*read16)(const address_space *space, offs_t address);
-	UINT32 (*read32)(const address_space *space, offs_t address);
-	UINT64 (*read64)(const address_space *space, offs_t address);
-	void (*write8)(const address_space *space, offs_t address, UINT8 data);
-	void (*write16)(const address_space *space, offs_t address, UINT16 data);
-	void (*write32)(const address_space *space, offs_t address, UINT32 data);
-	void (*write64)(const address_space *space, offs_t address, UINT64 data);
-	UINT16 (*read16_unaligned)(const address_space *space, offs_t address);
-	UINT32 (*read32_unaligned)(const address_space *space, offs_t address);
-	UINT64 (*read64_unaligned)(const address_space *space, offs_t address);
-	void (*write16_unaligned)(const address_space *space, offs_t address, UINT16 data);
-	void (*write32_unaligned)(const address_space *space, offs_t address, UINT32 data);
-	void (*write64_unaligned)(const address_space *space, offs_t address, UINT64 data);
+	UINT8 (*read8)(offs_t address);
+	UINT16 (*read16)(offs_t address);
+	UINT32 (*read32)(offs_t address);
+	UINT64 (*read64)(offs_t address);
+	void (*write8)(offs_t address, UINT8 data);
+	void (*write16)(offs_t address, UINT16 data);
+	void (*write32)(offs_t address, UINT32 data);
+	void (*write64)(offs_t address, UINT64 data);
+	UINT16 (*read16_unaligned)(offs_t address);
+	UINT32 (*read32_unaligned)(offs_t address);
+	UINT64 (*read64_unaligned)(offs_t address);
+	void (*write16_unaligned)(offs_t address, UINT16 data);
+	void (*write32_unaligned)(offs_t address, UINT32 data);
+	void (*write64_unaligned)(offs_t address, UINT64 data);
 
 	void (* optable19[1024])(UINT32);
 	void (* optable31[1024])(UINT32);
@@ -369,24 +307,36 @@ static int bus_freq_multiplier = 1;
 static PPC_REGS ppc;
 static UINT32 ppc_rotate_mask[32][32];
 
-#define ROPCODE(pc)			memory_decrypted_read_dword(ppc.program, pc)
-#define ROPCODE64(pc)		memory_decrypted_read_qword(ppc.program, DWORD_XOR_BE(pc))
+#define ROPCODE(pc)			cpu_readop32(pc)
+#define ROPCODE64(pc)		cpu_readop64(DWORD_XOR_BE(pc))
 
 /*********************************************************************/
 
 INLINE int IS_PPC602(void)
 {
+#if HAS_PPC602
 	return ppc.is602;
+#else
+	return 0;
+#endif
 }
 
 INLINE int IS_PPC603(void)
 {
+#if HAS_PPC603 || HAS_PPC601 || HAS_PPC604
 	return ppc.is603;
+#else
+	return 0;
+#endif
 }
 
 INLINE int IS_PPC403(void)
 {
+#if HAS_PPC403
 	return !IS_PPC602() && !IS_PPC603();
+#else
+	return 0;
+#endif
 }
 
 /*********************************************************************/
@@ -536,6 +486,7 @@ INLINE void ppc_set_spr(int spr, UINT32 value)
 		case SPR_PVR:		return;
 	}
 
+#if (HAS_PPC603 || HAS_PPC602 || HAS_PPC601 || HAS_PPC604)
 	if(IS_PPC602() || IS_PPC603()) {
 		switch(spr)
 		{
@@ -543,10 +494,14 @@ INLINE void ppc_set_spr(int spr, UINT32 value)
 				if((value & 0x80000000) && !(DEC & 0x80000000))
 				{
 					/* trigger interrupt */
+#if HAS_PPC602
 					if (IS_PPC602())
 						ppc602_exception(EXCEPTION_DECREMENTER);
+#endif
+#if HAS_PPC603 || HAS_PPC601 || HAS_PPC604
 					if (IS_PPC603())
 						ppc603_exception(EXCEPTION_DECREMENTER);
+#endif
 				}
 				write_decrementer(value);
 				return;
@@ -600,7 +555,9 @@ INLINE void ppc_set_spr(int spr, UINT32 value)
 			case SPR603E_IABR:			ppc.iabr = value; return;
 		}
 	}
+#endif
 
+#if (HAS_PPC602)
 	if (ppc.is602) {
 		switch(spr)
 		{
@@ -612,7 +569,9 @@ INLINE void ppc_set_spr(int spr, UINT32 value)
 			case SPR602_TCR:		ppc.tcr = value; return;
 		}
 	}
+#endif
 
+#if (HAS_PPC403)
 	if (IS_PPC403()) {
 		switch(spr)
 		{
@@ -669,6 +628,7 @@ INLINE void ppc_set_spr(int spr, UINT32 value)
 			case SPR403_IAC2:		ppc.iac2 = value; return;
 		}
 	}
+#endif
 
 	fatalerror("ppc: set_spr: unknown spr %d (%03X) !", spr, spr);
 }
@@ -689,6 +649,7 @@ INLINE UINT32 ppc_get_spr(int spr)
 		case SPR_PVR:		return ppc.pvr;
 	}
 
+#if (HAS_PPC403)
 	if (IS_PPC403())
 	{
 		switch (spr)
@@ -719,7 +680,9 @@ INLINE UINT32 ppc_get_spr(int spr)
 			case SPR403_IAC2:		return ppc.iac2;
 		}
 	}
+#endif
 
+#if (HAS_PPC602)
 	if (ppc.is602) {
 		switch(spr)
 		{
@@ -732,7 +695,9 @@ INLINE UINT32 ppc_get_spr(int spr)
 			case SPR602_TCR:		return ppc.tcr;
 		}
 	}
+#endif
 
+#if (HAS_PPC603 || HAS_PPC602 || HAS_PPC601 || HAS_PPC604)
 	if (IS_PPC603() || IS_PPC602())
 	{
 		switch (spr)
@@ -780,19 +745,20 @@ INLINE UINT32 ppc_get_spr(int spr)
 			case SPR603E_DBAT3U:	return ppc.dbat[3].u;
 		}
 	}
+#endif
 
 	fatalerror("ppc: get_spr: unknown spr %d (%03X) !", spr, spr);
 	return 0;
 }
 
-static UINT8 ppc_read8_translated(const address_space *space, offs_t address);
-static UINT16 ppc_read16_translated(const address_space *space, offs_t address);
-static UINT32 ppc_read32_translated(const address_space *space, offs_t address);
-static UINT64 ppc_read64_translated(const address_space *space, offs_t address);
-static void ppc_write8_translated(const address_space *space, offs_t address, UINT8 data);
-static void ppc_write16_translated(const address_space *space, offs_t address, UINT16 data);
-static void ppc_write32_translated(const address_space *space, offs_t address, UINT32 data);
-static void ppc_write64_translated(const address_space *space, offs_t address, UINT64 data);
+static UINT8 ppc_read8_translated(offs_t address);
+static UINT16 ppc_read16_translated(offs_t address);
+static UINT32 ppc_read32_translated(offs_t address);
+static UINT64 ppc_read64_translated(offs_t address);
+static void ppc_write8_translated(offs_t address, UINT8 data);
+static void ppc_write16_translated(offs_t address, UINT16 data);
+static void ppc_write32_translated(offs_t address, UINT32 data);
+static void ppc_write64_translated(offs_t address, UINT64 data);
 
 INLINE void ppc_set_msr(UINT32 value)
 {
@@ -805,14 +771,14 @@ INLINE void ppc_set_msr(UINT32 value)
 	{
 		if (!(MSR & MSR_DR))
 		{
-			ppc.read8 = memory_read_byte_64be;
-			ppc.read16 = memory_read_word_64be;
-			ppc.read32 = memory_read_dword_64be;
-			ppc.read64 = memory_read_qword_64be;
-			ppc.write8 = memory_write_byte_64be;
-			ppc.write16 = memory_write_word_64be;
-			ppc.write32 = memory_write_dword_64be;
-			ppc.write64 = memory_write_qword_64be;
+			ppc.read8 = program_read_byte_64be;
+			ppc.read16 = program_read_word_64be;
+			ppc.read32 = program_read_dword_64be;
+			ppc.read64 = program_read_qword_64be;
+			ppc.write8 = program_write_byte_64be;
+			ppc.write16 = program_write_word_64be;
+			ppc.write32 = program_write_dword_64be;
+			ppc.write64 = program_write_qword_64be;
 		}
 		else
 		{
@@ -859,9 +825,17 @@ INLINE void ppc_exception(int exception_type)
 
 #include "ppc_mem.c"
 
+#if (HAS_PPC403)
 #include "ppc403.c"
+#endif
+
+#if (HAS_PPC602)
 #include "ppc602.c"
+#endif
+
+#if (HAS_PPC603 || HAS_PPC601 || HAS_MPC8240 || HAS_PPC604)
 #include "ppc603.c"
+#endif
 
 /********************************************************************/
 
@@ -926,9 +900,10 @@ static void ppc_init(void)
 
 
 // !!! probably should move this stuff elsewhere !!!
-static CPU_INIT( ppc403 )
+#if HAS_PPC403
+static void ppc403_init(int index, int clock, const void *_config, int (*irqcallback)(int))
 {
-	const ppc_config *configdata = device->static_config;
+	const ppc_config *config = _config;
 
 	ppc_init();
 
@@ -946,8 +921,8 @@ static CPU_INIT( ppc403 )
 	// !!! why is rfci here !!!
 	ppc.optable19[51] = ppc_rfci;
 
-	ppc.spu.rx_timer = timer_alloc(device->machine, ppc403_spu_rx_callback, NULL);
-	ppc.spu.tx_timer = timer_alloc(device->machine, ppc403_spu_tx_callback, NULL);
+	ppc.spu.rx_timer = timer_alloc(ppc403_spu_rx_callback, NULL);
+	ppc.spu.tx_timer = timer_alloc(ppc403_spu_tx_callback, NULL);
 
 	ppc.read8 = ppc403_read8;
 	ppc.read16 = ppc403_read16;
@@ -961,20 +936,21 @@ static CPU_INIT( ppc403 )
 	ppc.write32_unaligned = ppc403_write32_unaligned;
 
 	ppc.irq_callback = irqcallback;
-	ppc.device = device;
-	ppc.program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
 
-	ppc.pvr = configdata->pvr;
+	ppc.pvr = config->pvr;
 }
 
-static CPU_EXIT( ppc403 )
+static void ppc403_exit(void)
 {
 
 }
+#endif /* HAS_PPC403 */
 
-static CPU_INIT( ppc603 )
+
+#if (HAS_PPC603)
+static void ppc603_init(int index, int clock, const void *_config, int (*irqcallback)(int))
 {
-	const ppc_config *configdata = device->static_config;
+	const ppc_config *config = _config;
 	int pll_config = 0;
 	float multiplier;
 	int i ;
@@ -1070,14 +1046,14 @@ static CPU_INIT( ppc603 )
 
 	ppc.is603 = 1;
 
-	ppc.read8 = memory_read_byte_64be;
-	ppc.read16 = memory_read_word_64be;
-	ppc.read32 = memory_read_dword_64be;
-	ppc.read64 = memory_read_qword_64be;
-	ppc.write8 = memory_write_byte_64be;
-	ppc.write16 = memory_write_word_64be;
-	ppc.write32 = memory_write_dword_64be;
-	ppc.write64 = memory_write_qword_64be;
+	ppc.read8 = program_read_byte_64be;
+	ppc.read16 = program_read_word_64be;
+	ppc.read32 = program_read_dword_64be;
+	ppc.read64 = program_read_qword_64be;
+	ppc.write8 = program_write_byte_64be;
+	ppc.write16 = program_write_word_64be;
+	ppc.write32 = program_write_dword_64be;
+	ppc.write64 = program_write_qword_64be;
 	ppc.read16_unaligned = ppc_read16_unaligned;
 	ppc.read32_unaligned = ppc_read32_unaligned;
 	ppc.read64_unaligned = ppc_read64_unaligned;
@@ -1086,20 +1062,18 @@ static CPU_INIT( ppc603 )
 	ppc.write64_unaligned = ppc_write64_unaligned;
 
 	ppc.irq_callback = irqcallback;
-	ppc.device = device;
-	ppc.program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
 
-	ppc.pvr = configdata->pvr;
+	ppc.pvr = config->pvr;
 
-	multiplier = (float)((configdata->bus_frequency_multiplier >> 4) & 0xf) +
-				 (float)(configdata->bus_frequency_multiplier & 0xf) / 10.0f;
+	multiplier = (float)((config->bus_frequency_multiplier >> 4) & 0xf) +
+				 (float)(config->bus_frequency_multiplier & 0xf) / 10.0f;
 	bus_freq_multiplier = (int)(multiplier * 2);
 
 	switch(config->pvr)
 	{
-		case PPC_MODEL_603E:	pll_config = mpc603e_pll_config[bus_freq_multiplier-1][configdata->bus_frequency]; break;
-		case PPC_MODEL_603EV:	pll_config = mpc603ev_pll_config[bus_freq_multiplier-1][configdata->bus_frequency]; break;
-		case PPC_MODEL_603R:	pll_config = mpc603r_pll_config[bus_freq_multiplier-1][configdata->bus_frequency]; break;
+		case PPC_MODEL_603E:	pll_config = mpc603e_pll_config[bus_freq_multiplier-1][config->bus_frequency]; break;
+		case PPC_MODEL_603EV:	pll_config = mpc603ev_pll_config[bus_freq_multiplier-1][config->bus_frequency]; break;
+		case PPC_MODEL_603R:	pll_config = mpc603r_pll_config[bus_freq_multiplier-1][config->bus_frequency]; break;
 		default: break;
 	}
 
@@ -1111,15 +1085,17 @@ static CPU_INIT( ppc603 )
 	ppc.hid1 = pll_config << 28;
 }
 
-static CPU_EXIT( ppc603 )
+static void ppc603_exit(void)
 {
 
 }
+#endif
 
-static CPU_INIT( ppc602 )
+#if (HAS_PPC602)
+static void ppc602_init(int index, int clock, const void *_config, int (*irqcallback)(int))
 {
 	float multiplier;
-	const ppc_config *configdata = device->static_config;
+	const ppc_config *config = _config;
 
 	int i ;
 
@@ -1218,14 +1194,14 @@ static CPU_INIT( ppc602 )
 
 	ppc.is602 = 1;
 
-	ppc.read8 = memory_read_byte_64be;
-	ppc.read16 = memory_read_word_64be;
-	ppc.read32 = memory_read_dword_64be;
-	ppc.read64 = memory_read_qword_64be;
-	ppc.write8 = memory_write_byte_64be;
-	ppc.write16 = memory_write_word_64be;
-	ppc.write32 = memory_write_dword_64be;
-	ppc.write64 = memory_write_qword_64be;
+	ppc.read8 = program_read_byte_64be;
+	ppc.read16 = program_read_word_64be;
+	ppc.read32 = program_read_dword_64be;
+	ppc.read64 = program_read_qword_64be;
+	ppc.write8 = program_write_byte_64be;
+	ppc.write16 = program_write_word_64be;
+	ppc.write32 = program_write_dword_64be;
+	ppc.write64 = program_write_qword_64be;
 	ppc.read16_unaligned = ppc_read16_unaligned;
 	ppc.read32_unaligned = ppc_read32_unaligned;
 	ppc.read64_unaligned = ppc_read64_unaligned;
@@ -1234,20 +1210,21 @@ static CPU_INIT( ppc602 )
 	ppc.write64_unaligned = ppc_write64_unaligned;
 
 	ppc.irq_callback = irqcallback;
-	ppc.device = device;
-	ppc.program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
 
-	ppc.pvr = configdata->pvr;
+	ppc.pvr = config->pvr;
 
-	multiplier = (float)((configdata->bus_frequency_multiplier >> 4) & 0xf) +
-				 (float)(configdata->bus_frequency_multiplier & 0xf) / 10.0f;
+	multiplier = (float)((config->bus_frequency_multiplier >> 4) & 0xf) +
+				 (float)(config->bus_frequency_multiplier & 0xf) / 10.0f;
 	bus_freq_multiplier = (int)(multiplier * 2);
 }
 
-static CPU_EXIT( ppc602 )
+static void ppc602_exit(void)
 {
 
 }
+#endif
+
+#if (HAS_MPC8240)
 
 static void mpc8240_tlbli(UINT32 op)
 {
@@ -1259,10 +1236,10 @@ static void mpc8240_tlbld(UINT32 op)
 
 }
 
-static CPU_INIT( mpc8240 )
+static void mpc8240_init(int index, int clock, const void *_config, int (*irqcallback)(int))
 {
 	float multiplier;
-	const ppc_config *configdata = device->static_config;
+	const ppc_config *config = _config;
 
 	int i ;
 
@@ -1359,14 +1336,14 @@ static CPU_INIT( mpc8240 )
 
 	ppc.is603 = 1;
 
-	ppc.read8 = memory_read_byte_64be;
-	ppc.read16 = memory_read_word_64be;
-	ppc.read32 = memory_read_dword_64be;
-	ppc.read64 = memory_read_qword_64be;
-	ppc.write8 = memory_write_byte_64be;
-	ppc.write16 = memory_write_word_64be;
-	ppc.write32 = memory_write_dword_64be;
-	ppc.write64 = memory_write_qword_64be;
+	ppc.read8 = program_read_byte_64be;
+	ppc.read16 = program_read_word_64be;
+	ppc.read32 = program_read_dword_64be;
+	ppc.read64 = program_read_qword_64be;
+	ppc.write8 = program_write_byte_64be;
+	ppc.write16 = program_write_word_64be;
+	ppc.write32 = program_write_dword_64be;
+	ppc.write64 = program_write_qword_64be;
 	ppc.read16_unaligned = ppc_read16_unaligned;
 	ppc.read32_unaligned = ppc_read32_unaligned;
 	ppc.read64_unaligned = ppc_read64_unaligned;
@@ -1375,24 +1352,25 @@ static CPU_INIT( mpc8240 )
 	ppc.write64_unaligned = ppc_write64_unaligned;
 
 	ppc.irq_callback = irqcallback;
-	ppc.device = device;
-	ppc.program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
 
-	ppc.pvr = configdata->pvr;
+	ppc.pvr = config->pvr;
 
-	multiplier = (float)((configdata->bus_frequency_multiplier >> 4) & 0xf) +
-				 (float)(configdata->bus_frequency_multiplier & 0xf) / 10.0f;
+	multiplier = (float)((config->bus_frequency_multiplier >> 4) & 0xf) +
+				 (float)(config->bus_frequency_multiplier & 0xf) / 10.0f;
 	bus_freq_multiplier = (int)(multiplier * 2);
 }
 
-static CPU_EXIT( mpc8240 )
+static void mpc8240_exit(void)
 {
 
 }
+#endif
 
-static CPU_INIT( ppc601 )
+
+#if (HAS_PPC601)
+static void ppc601_init(int index, int clock, const void *_config, int (*irqcallback)(int))
 {
-	const ppc_config *configdata = device->static_config;
+	const ppc_config *config = _config;
 	float multiplier;
 	int i ;
 
@@ -1485,14 +1463,14 @@ static CPU_INIT( ppc601 )
 
 	ppc.is603 = 1;
 
-	ppc.read8 = memory_read_byte_64be;
-	ppc.read16 = memory_read_word_64be;
-	ppc.read32 = memory_read_dword_64be;
-	ppc.read64 = memory_read_qword_64be;
-	ppc.write8 = memory_write_byte_64be;
-	ppc.write16 = memory_write_word_64be;
-	ppc.write32 = memory_write_dword_64be;
-	ppc.write64 = memory_write_qword_64be;
+	ppc.read8 = program_read_byte_64be;
+	ppc.read16 = program_read_word_64be;
+	ppc.read32 = program_read_dword_64be;
+	ppc.read64 = program_read_qword_64be;
+	ppc.write8 = program_write_byte_64be;
+	ppc.write16 = program_write_word_64be;
+	ppc.write32 = program_write_dword_64be;
+	ppc.write64 = program_write_qword_64be;
 	ppc.read16_unaligned = ppc_read16_unaligned;
 	ppc.read32_unaligned = ppc_read32_unaligned;
 	ppc.read64_unaligned = ppc_read64_unaligned;
@@ -1501,26 +1479,26 @@ static CPU_INIT( ppc601 )
 	ppc.write64_unaligned = ppc_write64_unaligned;
 
 	ppc.irq_callback = irqcallback;
-	ppc.device = device;
-	ppc.program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
 
-	ppc.pvr = configdata->pvr;
+	ppc.pvr = config->pvr;
 
-	multiplier = (float)((configdata->bus_frequency_multiplier >> 4) & 0xf) +
-				 (float)(configdata->bus_frequency_multiplier & 0xf) / 10.0f;
+	multiplier = (float)((config->bus_frequency_multiplier >> 4) & 0xf) +
+				 (float)(config->bus_frequency_multiplier & 0xf) / 10.0f;
 	bus_freq_multiplier = (int)(multiplier * 2);
 
 	ppc.hid1 = 0;
 }
 
-static CPU_EXIT( ppc601 )
+static void ppc601_exit(void)
 {
 
 }
+#endif
 
-static CPU_INIT( ppc604 )
+#if (HAS_PPC604)
+static void ppc604_init(int index, int clock, const void *_config, int (*irqcallback)(int))
 {
-	const ppc_config *configdata = device->static_config;
+	const ppc_config *config = _config;
 	float multiplier;
 	int i ;
 
@@ -1615,14 +1593,14 @@ static CPU_INIT( ppc604 )
 
 	ppc.is603 = 1;
 
-	ppc.read8 = memory_read_byte_64be;
-	ppc.read16 = memory_read_word_64be;
-	ppc.read32 = memory_read_dword_64be;
-	ppc.read64 = memory_read_qword_64be;
-	ppc.write8 = memory_write_byte_64be;
-	ppc.write16 = memory_write_word_64be;
-	ppc.write32 = memory_write_dword_64be;
-	ppc.write64 = memory_write_qword_64be;
+	ppc.read8 = program_read_byte_64be;
+	ppc.read16 = program_read_word_64be;
+	ppc.read32 = program_read_dword_64be;
+	ppc.read64 = program_read_qword_64be;
+	ppc.write8 = program_write_byte_64be;
+	ppc.write16 = program_write_word_64be;
+	ppc.write32 = program_write_dword_64be;
+	ppc.write64 = program_write_qword_64be;
 	ppc.read16_unaligned = ppc_read16_unaligned;
 	ppc.read32_unaligned = ppc_read32_unaligned;
 	ppc.read64_unaligned = ppc_read64_unaligned;
@@ -1631,30 +1609,46 @@ static CPU_INIT( ppc604 )
 	ppc.write64_unaligned = ppc_write64_unaligned;
 
 	ppc.irq_callback = irqcallback;
-	ppc.device = device;
-	ppc.program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
 
-	ppc.pvr = configdata->pvr;
+	ppc.pvr = config->pvr;
 
-	multiplier = (float)((configdata->bus_frequency_multiplier >> 4) & 0xf) +
-				 (float)(configdata->bus_frequency_multiplier & 0xf) / 10.0f;
+	multiplier = (float)((config->bus_frequency_multiplier >> 4) & 0xf) +
+				 (float)(config->bus_frequency_multiplier & 0xf) / 10.0f;
 	bus_freq_multiplier = (int)(multiplier * 2);
 
 	ppc.hid1 = 0;
 }
 
-static CPU_EXIT( ppc604 )
+static void ppc604_exit(void)
 {
 
 }
+#endif
 
 
+
+static void ppc_get_context(void *dst)
+{
+	/* copy the context */
+	if (dst)
+		*(PPC_REGS *)dst = ppc;
+}
+
+
+static void ppc_set_context(void *src)
+{
+	/* copy the context */
+	if (src)
+		ppc = *(PPC_REGS *)src;
+
+	change_pc(ppc.pc);
+}
 
 /**************************************************************************
  * Generic set_info
  **************************************************************************/
 
-static CPU_SET_INFO( ppc )
+static void ppc_set_info(UINT32 state, cpuinfo *info)
 {
 	switch (state)
 	{
@@ -1703,7 +1697,8 @@ static CPU_SET_INFO( ppc )
 	}
 }
 
-static CPU_SET_INFO( ppc403 )
+#if (HAS_PPC403)
+static void ppc403_set_info(UINT32 state, cpuinfo *info)
 {
 	if (state >= CPUINFO_INT_INPUT_STATE && state <= CPUINFO_INT_INPUT_STATE + 8)
 	{
@@ -1717,8 +1712,10 @@ static CPU_SET_INFO( ppc403 )
 		default:									ppc_set_info(state, info);				break;
 	}
 }
+#endif
 
-static CPU_SET_INFO( ppc603 )
+#if (HAS_PPC603)
+static void ppc603_set_info(UINT32 state, cpuinfo *info)
 {
 	if (state >= CPUINFO_INT_INPUT_STATE && state <= CPUINFO_INT_INPUT_STATE + 5)
 	{
@@ -1732,8 +1729,9 @@ static CPU_SET_INFO( ppc603 )
 		default:											ppc_set_info(state, info);		break;
 	}
 }
+#endif
 
-static CPU_GET_INFO( ppc )
+static void ppc_get_info(UINT32 state, cpuinfo *info)
 {
 	switch(state)
 	{
@@ -1741,7 +1739,7 @@ static CPU_GET_INFO( ppc )
 		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(ppc);					break;
 		case CPUINFO_INT_INPUT_LINES:					info->i = 1;							break;
 		case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_BIG;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_BE;					break;
 		case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
 		case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;							break;
 		case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 4;							break;
@@ -1749,15 +1747,15 @@ static CPU_GET_INFO( ppc )
 		case CPUINFO_INT_MIN_CYCLES:					info->i = 1;							break;
 		case CPUINFO_INT_MAX_CYCLES:					info->i = 40;							break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 32;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 32;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_DATA:	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_IO:		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_IO: 		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 32;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 32;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO: 		info->i = 0;					break;
 
 		case CPUINFO_INT_INPUT_STATE:					info->i = CLEAR_LINE;					break;
 
@@ -1809,16 +1807,20 @@ static CPU_GET_INFO( ppc )
 
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_BURN:							info->burn = NULL;						break;
-		case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(ppc);			break;
+		case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = ppc_get_context;		break;
+		case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = ppc_set_context;		break;
+		case CPUINFO_PTR_BURN:							info->burn = NULL;						break;
+#ifdef ENABLE_DEBUGGER
+		case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = ppc_dasm;			break;
+#endif /* ENABLE_DEBUGGER */
 		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &ppc_icount;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PPC403");				break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "PowerPC");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);				break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team");	break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PPC403");				break;
+		case CPUINFO_STR_CORE_FAMILY:					strcpy(info->s, "PowerPC");				break;
+		case CPUINFO_STR_CORE_VERSION:					strcpy(info->s, "1.0");					break;
+		case CPUINFO_STR_CORE_FILE:						strcpy(info->s, __FILE__);				break;
+		case CPUINFO_STR_CORE_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team");	break;
 
 		case CPUINFO_STR_FLAGS:							strcpy(info->s, " ");					break;
 
@@ -1866,66 +1868,73 @@ static CPU_GET_INFO( ppc )
 	}
 }
 
-CPU_GET_INFO( ppc403 )
+#if (HAS_PPC403)
+void ppc403_get_info(UINT32 state, cpuinfo *info)
 {
 	switch(state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
 		case CPUINFO_INT_INPUT_LINES:					info->i = 8;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_BIG;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_BE;					break;
 		case CPUINFO_INT_REGISTER + PPC_EXIER:			info->i = EXIER;						break;
 		case CPUINFO_INT_REGISTER + PPC_EXISR:			info->i = EXISR;						break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(ppc403);		break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(ppc403);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(ppc403);				break;
-		case CPUINFO_FCT_EXIT:							info->exit = CPU_EXIT_NAME(ppc403);				break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(ppc403);			break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = ppc403_set_info;		break;
+		case CPUINFO_PTR_INIT:							info->init = ppc403_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = ppc403_reset;				break;
+		case CPUINFO_PTR_EXIT:							info->exit = ppc403_exit;				break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = ppc403_execute;			break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PPC403");				break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PPC403");				break;
 		case CPUINFO_STR_REGISTER + PPC_EXIER:			sprintf(info->s, "EXIER: %08X", EXIER); break;
 		case CPUINFO_STR_REGISTER + PPC_EXISR:			sprintf(info->s, "EXISR: %08X", EXISR); break;
 
-		default:										CPU_GET_INFO_CALL(ppc);				break;
+		default:										ppc_get_info(state, info);				break;
 	}
 }
+#endif
 
-CPU_GET_INFO( ppc603 )
+#if (HAS_PPC603)
+void ppc603_get_info(UINT32 state, cpuinfo *info)
 {
 	switch(state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
 		case CPUINFO_INT_INPUT_LINES:					info->i = 5;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_BIG;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_BE;					break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 64;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 32;					break;
-		case CPUINFO_INT_LOGADDR_WIDTH_PROGRAM: info->i = 32;					break;
-		case CPUINFO_INT_PAGE_SHIFT_PROGRAM: 	info->i = 17;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 64;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 32;					break;
+		case CPUINFO_INT_LOGADDR_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 32;					break;
+		case CPUINFO_INT_PAGE_SHIFT + ADDRESS_SPACE_PROGRAM: 	info->i = 17;					break;
 		case CPUINFO_INT_REGISTER + PPC_DEC:			info->i = read_decrementer();			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(ppc603);		break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(ppc603);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(ppc603);				break;
-		case CPUINFO_FCT_EXIT:							info->exit = CPU_EXIT_NAME(ppc603);				break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(ppc603);			break;
-		case CPUINFO_FCT_READ:							info->read = CPU_GET_READ_NAME(ppc);					break;
-		case CPUINFO_FCT_WRITE:							info->write = CPU_GET_WRITE_NAME(ppc);				break;
-		case CPUINFO_FCT_READOP:						info->readop = CPU_GET_READOP_NAME(ppc);				break;
-		case CPUINFO_FCT_TRANSLATE:						info->translate = ppc_translate_address_cb;	break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = ppc603_set_info;		break;
+		case CPUINFO_PTR_INIT:							info->init = ppc603_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = ppc603_reset;				break;
+		case CPUINFO_PTR_EXIT:							info->exit = ppc603_exit;				break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = ppc603_execute;			break;
+		case CPUINFO_PTR_READ:							info->read = ppc_read;					break;
+		case CPUINFO_PTR_WRITE:							info->write = ppc_write;				break;
+		case CPUINFO_PTR_READOP:						info->readop = ppc_readop;				break;
+		case CPUINFO_PTR_TRANSLATE:						info->translate = ppc_translate_address_cb;	break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PPC603");				break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PPC603");				break;
 		case CPUINFO_STR_REGISTER + PPC_DEC:			sprintf(info->s, "DEC: %08X", read_decrementer()); break;
 
-		default:										CPU_GET_INFO_CALL(ppc);				break;
+		default:										ppc_get_info(state, info);				break;
 	}
 }
+#endif
 
-static CPU_SET_INFO( ppc602 )
+/* PowerPC 602 */
+
+#if (HAS_PPC602)
+static void ppc602_set_info(UINT32 state, cpuinfo *info)
 {
 	if (state >= CPUINFO_INT_INPUT_STATE && state <= CPUINFO_INT_INPUT_STATE + 5)
 	{
@@ -1939,39 +1948,42 @@ static CPU_SET_INFO( ppc602 )
 	}
 }
 
-CPU_GET_INFO( ppc602 )
+void ppc602_get_info(UINT32 state, cpuinfo *info)
 {
 	switch(state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
 		case CPUINFO_INT_INPUT_LINES:					info->i = 5;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_BIG;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_BE;					break;
 		case CPUINFO_INT_REGISTER + PPC_IBR:			info->i = ppc.ibr;						break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 64;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 32;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 64;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 32;					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(ppc602);		break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(ppc602);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(ppc602);				break;
-		case CPUINFO_FCT_EXIT:							info->exit = CPU_EXIT_NAME(ppc602);				break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(ppc602);			break;
-		case CPUINFO_FCT_READ:							info->read = CPU_GET_READ_NAME(ppc);					break;
-		case CPUINFO_FCT_WRITE:							info->write = CPU_GET_WRITE_NAME(ppc);				break;
-		case CPUINFO_FCT_READOP:						info->readop = CPU_GET_READOP_NAME(ppc);				break;
-		case CPUINFO_FCT_TRANSLATE:						info->translate = ppc_translate_address_cb;	break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = ppc602_set_info;		break;
+		case CPUINFO_PTR_INIT:							info->init = ppc602_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = ppc602_reset;				break;
+		case CPUINFO_PTR_EXIT:							info->exit = ppc602_exit;				break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = ppc602_execute;			break;
+		case CPUINFO_PTR_READ:							info->read = ppc_read;					break;
+		case CPUINFO_PTR_WRITE:							info->write = ppc_write;				break;
+		case CPUINFO_PTR_READOP:						info->readop = ppc_readop;				break;
+		case CPUINFO_PTR_TRANSLATE:						info->translate = ppc_translate_address_cb;	break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PPC602");				break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PPC602");				break;
 		case CPUINFO_STR_REGISTER + PPC_IBR:			sprintf(info->s, "IBR: %08X", ppc.ibr); break;
 
-		default:										CPU_GET_INFO_CALL(ppc);				break;
+		default:										ppc_get_info(state, info);				break;
 	}
 }
+#endif
 
+/* Motorola MPC8240 */
 
-static CPU_SET_INFO( mpc8240 )
+#if (HAS_MPC8240)
+static void mpc8240_set_info(UINT32 state, cpuinfo *info)
 {
 	if (state >= CPUINFO_INT_INPUT_STATE && state <= CPUINFO_INT_INPUT_STATE + 5)
 	{
@@ -1984,35 +1996,39 @@ static CPU_SET_INFO( mpc8240 )
 	}
 }
 
-CPU_GET_INFO( mpc8240 )
+void mpc8240_get_info(UINT32 state, cpuinfo *info)
 {
 	switch(state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
 		case CPUINFO_INT_INPUT_LINES:					info->i = 5;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_BIG;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_BE;					break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 64;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 32;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 64;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 32;					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(mpc8240);		break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(mpc8240);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(ppc603);				break;
-		case CPUINFO_FCT_EXIT:							info->exit = CPU_EXIT_NAME(mpc8240);				break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(ppc603);			break;
-		case CPUINFO_FCT_READ:							info->read = CPU_GET_READ_NAME(ppc);					break;
-		case CPUINFO_FCT_WRITE:							info->write = CPU_GET_WRITE_NAME(ppc);				break;
-		case CPUINFO_FCT_READOP:						info->readop = CPU_GET_READOP_NAME(ppc);				break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = mpc8240_set_info;		break;
+		case CPUINFO_PTR_INIT:							info->init = mpc8240_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = ppc603_reset;				break;
+		case CPUINFO_PTR_EXIT:							info->exit = mpc8240_exit;				break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = ppc603_execute;			break;
+		case CPUINFO_PTR_READ:							info->read = ppc_read;					break;
+		case CPUINFO_PTR_WRITE:							info->write = ppc_write;				break;
+		case CPUINFO_PTR_READOP:						info->readop = ppc_readop;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "MPC8240");				break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "MPC8240");				break;
 
-		default:										CPU_GET_INFO_CALL(ppc);				break;
+		default:										ppc_get_info(state, info);				break;
 	}
 }
+#endif
 
-static CPU_SET_INFO( ppc601 )
+/* PPC601 */
+
+#if (HAS_PPC601)
+static void ppc601_set_info(UINT32 state, cpuinfo *info)
 {
 	if (state >= CPUINFO_INT_INPUT_STATE && state <= CPUINFO_INT_INPUT_STATE + 5)
 	{
@@ -2025,35 +2041,39 @@ static CPU_SET_INFO( ppc601 )
 	}
 }
 
-CPU_GET_INFO( ppc601 )
+void ppc601_get_info(UINT32 state, cpuinfo *info)
 {
 	switch(state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
 		case CPUINFO_INT_INPUT_LINES:					info->i = 5;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_BIG;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_BE;					break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 64;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 32;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 64;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 32;					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(ppc601);		break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(ppc601);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(ppc603);				break;
-		case CPUINFO_FCT_EXIT:							info->exit = CPU_EXIT_NAME(ppc601);				break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(ppc603);			break;
-		case CPUINFO_FCT_READ:							info->read = CPU_GET_READ_NAME(ppc);					break;
-		case CPUINFO_FCT_WRITE:							info->write = CPU_GET_WRITE_NAME(ppc);				break;
-		case CPUINFO_FCT_READOP:						info->readop = CPU_GET_READOP_NAME(ppc);				break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = ppc601_set_info;		break;
+		case CPUINFO_PTR_INIT:							info->init = ppc601_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = ppc603_reset;				break;
+		case CPUINFO_PTR_EXIT:							info->exit = ppc601_exit;				break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = ppc603_execute;			break;
+		case CPUINFO_PTR_READ:							info->read = ppc_read;					break;
+		case CPUINFO_PTR_WRITE:							info->write = ppc_write;				break;
+		case CPUINFO_PTR_READOP:						info->readop = ppc_readop;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PPC601");				break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PPC601");				break;
 
-		default:										CPU_GET_INFO_CALL(ppc);				break;
+		default:										ppc_get_info(state, info);				break;
 	}
 }
+#endif
 
-static CPU_SET_INFO( ppc604 )
+/* PPC604 */
+
+#if (HAS_PPC604)
+static void ppc604_set_info(UINT32 state, cpuinfo *info)
 {
 	if (state >= CPUINFO_INT_INPUT_STATE && state <= CPUINFO_INT_INPUT_STATE + 5)
 	{
@@ -2066,30 +2086,31 @@ static CPU_SET_INFO( ppc604 )
 	}
 }
 
-CPU_GET_INFO( ppc604 )
+void ppc604_get_info(UINT32 state, cpuinfo *info)
 {
 	switch(state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
 		case CPUINFO_INT_INPUT_LINES:					info->i = 5;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_BIG;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_BE;					break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 64;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 32;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 64;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 32;					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(ppc604);		break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(ppc604);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(ppc603);				break;
-		case CPUINFO_FCT_EXIT:							info->exit = CPU_EXIT_NAME(ppc604);				break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(ppc603);			break;
-		case CPUINFO_FCT_READ:							info->read = CPU_GET_READ_NAME(ppc);					break;
-		case CPUINFO_FCT_WRITE:							info->write = CPU_GET_WRITE_NAME(ppc);				break;
-		case CPUINFO_FCT_READOP:						info->readop = CPU_GET_READOP_NAME(ppc);				break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = ppc604_set_info;		break;
+		case CPUINFO_PTR_INIT:							info->init = ppc604_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = ppc603_reset;				break;
+		case CPUINFO_PTR_EXIT:							info->exit = ppc604_exit;				break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = ppc603_execute;			break;
+		case CPUINFO_PTR_READ:							info->read = ppc_read;					break;
+		case CPUINFO_PTR_WRITE:							info->write = ppc_write;				break;
+		case CPUINFO_PTR_READOP:						info->readop = ppc_readop;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PPC604");				break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PPC604");				break;
 
-		default:										CPU_GET_INFO_CALL(ppc);				break;
+		default:										ppc_get_info(state, info);				break;
 	}
 }
+#endif

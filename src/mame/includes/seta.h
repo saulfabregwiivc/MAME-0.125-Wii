@@ -17,7 +17,7 @@ extern UINT16 *seta_workram; // Needed for zombraid Crosshair hack
 
 extern int seta_tiles_offset;
 
-void seta_coin_lockout_w(running_machine *machine, int data);
+void seta_coin_lockout_w(int data);
 
 WRITE16_HANDLER( twineagl_tilebank_w );
 
@@ -28,7 +28,6 @@ WRITE16_HANDLER( seta_vregs_w );
 PALETTE_INIT( blandia );
 PALETTE_INIT( gundhara );
 PALETTE_INIT( inttoote );
-PALETTE_INIT( setaroul );
 PALETTE_INIT( jjsquawk );
 PALETTE_INIT( usclssic );
 PALETTE_INIT( zingzip );
@@ -69,6 +68,7 @@ extern int ssv_sprites_offsx, ssv_sprites_offsy;
 extern int ssv_tilemap_offsx, ssv_tilemap_offsy;
 
 extern UINT16 *eaglshot_gfxram, *gdfs_tmapram, *gdfs_tmapscroll;
+extern char eaglshot_dirty, *eaglshot_dirty_tile;
 
 READ16_HANDLER( ssv_vblank_r );
 WRITE16_HANDLER( ssv_scroll_w );

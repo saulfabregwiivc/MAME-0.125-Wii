@@ -22,7 +22,6 @@
  *
  *****************************************************************************/
 
-
 #define SET_NZ(n)	if ((n) == 0) P = (P & ~F_N) | F_Z; else P = (P & ~(F_N | F_Z)) | ((n) & F_N)
 #define SET_Z(n)	if ((n) == 0) P |= F_Z; else P &= ~F_Z
 
@@ -125,7 +124,7 @@
 		else									\
 			pair.w.l++;							\
 		EAH = RDMEM(pair.d);							\
-		/* RDMEM(PCW-1); */								\
+		RDMEM(PCW-1);								\
 		EAW += Y;								\
 	}
 
@@ -135,7 +134,7 @@
 #define EA_IND										\
 	EA_ABS;										\
 	tmp = RDMEM(EAD);								\
-	EAL++;										\
+	EAD++;										\
 	EAH = RDMEM(EAD);								\
 	EAL = tmp
 
@@ -146,7 +145,7 @@
 	EA_ABS;										\
 	EAW += X;									\
 	tmp = RDMEM(EAD);								\
-	EAL++;										\
+	EAD++;										\
 	EAH = RDMEM(EAD);								\
 	EAL = tmp
 
@@ -289,7 +288,7 @@
 	t1=RDOPARG();									\
 	t2=RDOPARG();									\
 	t3=RDOPARG();									\
-	logerror("m65ce02 at pc:%.4x reserved op aug %.2x %.2x %.2x\n", cpu_get_pc(cpustate->device),t1,t2,t3);
+	logerror("m65ce02 at pc:%.4x reserved op aug %.2x %.2x %.2x\n", activecpu_get_pc(),t1,t2,t3);
 
 /* 65ce02 ******************************************************
  *  BBR Branch if bit is reset
@@ -317,32 +316,27 @@
  *  BRA  branch relative
  ***************************************************************/
 #define BRA(cond)									\
+	tmp = RDOPARG();								\
 	if (cond)									\
 	{										\
-		tmp = RDOPARG();							\
-		EAW = PCW + (signed char)tmp;					\
+		EAW = PCW + (signed char)tmp;						\
 		PCD = EAD;								\
-	}										\
-	else										\
-	{										\
-		PCW += 1;								\
+		CHANGE_PC;								\
 	}
 
 /***************************************************************
  *  BRA  branch relative
  ***************************************************************/
-#define BRA_WORD(cond)								\
+#define BRA_WORD(cond)									\
+	EAL = RDOPARG();								\
+	EAH = RDOPARG();								\
 	if (cond)									\
 	{										\
-		EAL = RDOPARG();							\
-		EAH = RDOPARG();							\
-		EAW = PCW + (short)(EAW-1); 					\
+		EAW = PCW + (short)(EAW-1); 						\
 		PCD = EAD;								\
-	}										\
-	else										\
-	{										\
-		PCW += 2;							\
+		CHANGE_PC;								\
 	}
+
 /* 65ce02 ******************************************************
  *  BRK Break
  *  increment PC, push PC hi, PC lo, flags (with B bit set),
@@ -355,7 +349,8 @@
 	PUSH(P | F_B);									\
 	P = (P | F_I);									\
 	PCL = RDMEM(M6502_IRQ_VEC);							\
-	PCH = RDMEM(M6502_IRQ_VEC+1);
+	PCH = RDMEM(M6502_IRQ_VEC+1);							\
+	CHANGE_PC
 
 /* 65ce02 ********************************************************
  *  BSR Branch to subroutine
@@ -366,7 +361,8 @@
 	PUSH(PCL);									\
 	EAH = RDOPARG();								\
 	EAW = PCW + (INT16)(EAW-1);							\
-	PCD = EAD;
+	PCD = EAD;									\
+	CHANGE_PC
 
 /* 65ce02 ******************************************************
  * CLC  Clear carry flag
@@ -533,7 +529,8 @@
  *  set PC to the effective address
  ***************************************************************/
 #define JMP										\
-	PCD = EAD;
+	PCD = EAD;									\
+	CHANGE_PC
 
 /* 65ce02 ******************************************************
  *  JSR Jump to subroutine
@@ -545,7 +542,8 @@
 	PUSH(PCH);									\
 	PUSH(PCL);									\
 	EAH = RDOPARG();								\
-	PCD = EAD;
+	PCD = EAD;									\
+	CHANGE_PC
 
 /* 65ce02 ******************************************************
  *  JSR Jump to subroutine
@@ -558,7 +556,8 @@
 	PUSH(PCL);									\
 	EAH = RDOPARG();								\
 	PCL = RDMEM(EAD);								\
-	PCH = RDMEM(EAD+1);
+	PCH = RDMEM(EAD);								\
+	CHANGE_PC
 
 /* 65ce02 ******************************************************
  *  JSR Jump to subroutine
@@ -571,7 +570,8 @@
 	PUSH(PCL);									\
 	EAH = RDOPARG();								\
 	PCL = RDMEM(EAD);								\
-	PCH = RDMEM(EAD+1);
+	PCH = RDMEM(EAD);								\
+	CHANGE_PC
 
 /* 65ce02 ******************************************************
  *  LDA Load accumulator
@@ -676,7 +676,7 @@
 		PULL(temp);								\
 		P=(P&F_E)|F_B|(temp&~F_E);						\
 		if( IRQ_STATE != CLEAR_LINE && !(P & F_I) ) {			\
-			LOG(("M65ce02 '%s' PLP sets after_cli\n", cpustate->device->tag));	\
+			LOG(("M65ce02#%d PLP sets after_cli\n", cpu_getactivecpu()));	\
 			AFTER_CLI = 1;						\
 		}									\
 	} else {									\
@@ -756,9 +756,10 @@
 	PULL(PCH);									\
 	if( IRQ_STATE != CLEAR_LINE && !(P & F_I) )				\
 	{										\
-		LOG(("M65ce02 '%s' RTI sets after_cli\n", cpustate->device->tag));		\
+		LOG(("M65ce02#%d RTI sets after_cli\n", cpu_getactivecpu()));		\
 		AFTER_CLI = 1;							\
-	}
+	}										\
+	CHANGE_PC
 
 /* 65ce02 ******************************************************
  *  RTS Return from subroutine
@@ -767,7 +768,8 @@
 #define RTS										\
 	PULL(PCL);									\
 	PULL(PCH);									\
-	RDMEM(PCW); PCW++;
+	RDMEM(PCW); PCW++;								\
+	CHANGE_PC
 
 /* 65ce02 ******************************************************
  *  RTS imm
@@ -787,9 +789,10 @@
 	PULL(PCL);									\
 	PULL(PCH);									\
 	if( IRQ_STATE != CLEAR_LINE && !(P & F_I) ) {				\
-	LOG(("M65ce02 '%s' RTI sets after_cli\n", cpustate->device->tag));			\
+	LOG(("M65ce02#%d RTI sets after_cli\n", cpu_getactivecpu()));			\
 		AFTER_CLI = 1;							\
-	}
+	}										\
+	CHANGE_PC
 
 
 /* 65ce02 *******************************************************
@@ -829,9 +832,6 @@
 /* 65ce02 ******************************************************
  *  SEC Set carry flag
  ***************************************************************/
-#if defined(SEC)
-#undef SEC
-#endif
 #define SEC										\
 	P |= F_C
 
@@ -943,7 +943,7 @@
  * TSY  Transfer stack pointer to index y
  ***************************************************************/
 #define TSY										\
-	Y = SPH;									\
+	Y = SPL;									\
 	SET_NZ(Y)
 
 /* 65ce02 ******************************************************
@@ -960,9 +960,9 @@
  ***************************************************************/
 #define TXS										\
 	SPL = X;									\
-	if (PEEK_OP() == 0x2b /*TYS*/ ) {			\
-		UINT8 op = RDOP();						\
-		(*cpustate->insn[op])(cpustate);			\
+	if (PEEK_OP() == 0x2b /*TYS*/ ) {						\
+		UINT8 op = RDOP();							\
+		(*m65ce02.insn[op])();							\
 	}
 
 
@@ -985,3 +985,4 @@
 #define TZA										\
 	A = Z;										\
 	SET_NZ(A)
+

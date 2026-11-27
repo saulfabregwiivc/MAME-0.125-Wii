@@ -6,31 +6,20 @@
 
 ***************************************************************************/
 
-#pragma once
-
-#ifndef __ADSP2100_H__
-#define __ADSP2100_H__
+#ifndef _ADSP2100_H
+#define _ADSP2100_H
 
 #include "cpuintrf.h"
 
 
 /***************************************************************************
-    TYPE DEFINITIONS
+    GLOBAL CONSTANTS
 ***************************************************************************/
 
 /* transmit and receive data callbacks types */
-typedef INT32 (*adsp21xx_rx_func)(const device_config *device, int port);
-typedef void  (*adsp21xx_tx_func)(const device_config *device, int port, INT32 data);
-typedef void  (*adsp21xx_timer_func)(const device_config *device, int enable);
-
-typedef struct _adsp21xx_config adsp21xx_config;
-struct _adsp21xx_config
-{
-	adsp21xx_rx_func		rx;				/* callback for serial receive */
-	adsp21xx_tx_func		tx;				/* callback for serial transmit */
-	adsp21xx_timer_func		timer;			/* callback for timer fired */
-};
-
+typedef INT32 (*RX_CALLBACK)(int port);
+typedef void  (*TX_CALLBACK)(int port, INT32 data);
+typedef void  (*ADSP2100_TIMER_CALLBACK)(int enable);
 
 
 /***************************************************************************
@@ -39,7 +28,7 @@ struct _adsp21xx_config
 
 enum
 {
-	ADSP2100_PC,
+	ADSP2100_PC=1,
 	ADSP2100_AX0, ADSP2100_AX1, ADSP2100_AY0, ADSP2100_AY1, ADSP2100_AR, ADSP2100_AF,
 	ADSP2100_MX0, ADSP2100_MX1, ADSP2100_MY0, ADSP2100_MY1, ADSP2100_MR0, ADSP2100_MR1, ADSP2100_MR2, ADSP2100_MF,
 	ADSP2100_SI, ADSP2100_SE, ADSP2100_SB, ADSP2100_SR0, ADSP2100_SR1,
@@ -52,13 +41,15 @@ enum
 	ADSP2100_FLAGIN, ADSP2100_FLAGOUT, ADSP2100_FL0, ADSP2100_FL1, ADSP2100_FL2,
 	ADSP2100_AX0_SEC, ADSP2100_AX1_SEC, ADSP2100_AY0_SEC, ADSP2100_AY1_SEC, ADSP2100_AR_SEC, ADSP2100_AF_SEC,
 	ADSP2100_MX0_SEC, ADSP2100_MX1_SEC, ADSP2100_MY0_SEC, ADSP2100_MY1_SEC, ADSP2100_MR0_SEC, ADSP2100_MR1_SEC, ADSP2100_MR2_SEC, ADSP2100_MF_SEC,
-	ADSP2100_SI_SEC, ADSP2100_SE_SEC, ADSP2100_SB_SEC, ADSP2100_SR0_SEC, ADSP2100_SR1_SEC,
-
-	ADSP2100_GENPC = REG_GENPC,
-	ADSP2100_GENSP = REG_GENSP,
-	ADSP2100_GENPCBASE = REG_GENPCBASE
+	ADSP2100_SI_SEC, ADSP2100_SE_SEC, ADSP2100_SB_SEC, ADSP2100_SR0_SEC, ADSP2100_SR1_SEC
 };
 
+enum
+{
+	CPUINFO_PTR_ADSP2100_RX_HANDLER = CPUINFO_PTR_CPU_SPECIFIC,
+	CPUINFO_PTR_ADSP2100_TX_HANDLER,
+	CPUINFO_PTR_ADSP2100_TIMER_HANDLER
+};
 
 
 /***************************************************************************
@@ -72,9 +63,9 @@ enum
 #define ADSP2100_IRQ2		2		/* IRQ2 */
 #define ADSP2100_IRQ3		3		/* IRQ3 */
 
-CPU_GET_INFO( adsp2100 );
-#define CPU_ADSP2100 CPU_GET_INFO_NAME( adsp2100 )
-
+#if (HAS_ADSP2100)
+extern void adsp2100_get_info(UINT32 state, cpuinfo *info);
+#endif
 
 /**************************************************************************
  * ADSP2101 section
@@ -89,10 +80,11 @@ CPU_GET_INFO( adsp2100 );
 #define ADSP2101_SPORT0_TX	4		/* SPORT0 transmit IRQ */
 #define ADSP2101_TIMER		5		/* internal timer IRQ */
 
-CPU_GET_INFO( adsp2101 );
-#define CPU_ADSP2101 CPU_GET_INFO_NAME( adsp2101 )
+#if (HAS_ADSP2101)
+extern void adsp2101_get_info(UINT32 state, cpuinfo *info);
+#endif
 
-
+#if (HAS_ADSP2104)
 /**************************************************************************
  * ADSP2104 section
  **************************************************************************/
@@ -106,12 +98,11 @@ CPU_GET_INFO( adsp2101 );
 #define ADSP2104_SPORT0_TX	4		/* SPORT0 transmit IRQ */
 #define ADSP2104_TIMER		5		/* internal timer IRQ */
 
-CPU_GET_INFO( adsp2104 );
-#define CPU_ADSP2104 CPU_GET_INFO_NAME( adsp2104 )
+extern void adsp2104_get_info(UINT32 state, cpuinfo *info);
+extern void adsp2104_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
+#endif
 
-void adsp2104_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
-
-
+#if (HAS_ADSP2105)
 /**************************************************************************
  * ADSP2105 section
  **************************************************************************/
@@ -123,12 +114,11 @@ void adsp2104_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
 #define ADSP2105_IRQ2		2		/* IRQ2 */
 #define ADSP2105_TIMER		5		/* internal timer IRQ */
 
-CPU_GET_INFO( adsp2105 );
-#define CPU_ADSP2105 CPU_GET_INFO_NAME( adsp2105 )
+extern void adsp2105_get_info(UINT32 state, cpuinfo *info);
+extern void adsp2105_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
+#endif
 
-void adsp2105_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
-
-
+#if (HAS_ADSP2115)
 /**************************************************************************
  * ADSP2115 section
  **************************************************************************/
@@ -142,12 +132,11 @@ void adsp2105_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
 #define ADSP2115_SPORT0_TX	4		/* SPORT0 transmit IRQ */
 #define ADSP2115_TIMER		5		/* internal timer IRQ */
 
-CPU_GET_INFO( adsp2115 );
-#define CPU_ADSP2115 CPU_GET_INFO_NAME( adsp2115 )
+extern void adsp2115_get_info(UINT32 state, cpuinfo *info);
+extern void adsp2115_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
+#endif
 
-void adsp2115_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
-
-
+#if (HAS_ADSP2181)
 /**************************************************************************
  * ADSP2181 section
  **************************************************************************/
@@ -164,14 +153,12 @@ void adsp2115_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
 #define ADSP2181_IRQL1		7		/* IRQL1 */
 #define ADSP2181_IRQL2		8		/* IRQL2 */
 
-CPU_GET_INFO( adsp2181 );
-#define CPU_ADSP2181 CPU_GET_INFO_NAME( adsp2181 )
+extern void adsp2181_get_info(UINT32 state, cpuinfo *info);
+extern void adsp2181_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
+extern void adsp2181_idma_addr_w(UINT16 data);
+extern UINT16 adsp2181_idma_addr_r(void);
+extern void adsp2181_idma_data_w(UINT16 data);
+extern UINT16 adsp2181_idma_data_r(void);
+#endif
 
-void adsp2181_load_boot_data(UINT8 *srcdata, UINT32 *dstdata);
-void adsp2181_idma_addr_w(const device_config *device, UINT16 data);
-UINT16 adsp2181_idma_addr_r(const device_config *device);
-void adsp2181_idma_data_w(const device_config *device, UINT16 data);
-UINT16 adsp2181_idma_data_r(const device_config *device);
-
-
-#endif /* __ADSP2100_H__ */
+#endif /* _ADSP2100_H */

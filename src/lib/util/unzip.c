@@ -4,36 +4,8 @@
 
     Functions to manipulate data within ZIP files.
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
@@ -177,7 +149,7 @@ zip_error zip_file_open(const char *filename, zip_file **zip)
 	}
 
 	/* allocate memory for the zip_file structure */
-	newzip = (zip_file *)malloc(sizeof(*newzip));
+	newzip = malloc(sizeof(*newzip));
 	if (newzip == NULL)
 		return ZIPERR_OUT_OF_MEMORY;
 	memset(newzip, 0, sizeof(*newzip));
@@ -203,7 +175,7 @@ zip_error zip_file_open(const char *filename, zip_file **zip)
 	}
 
 	/* allocate memory for the central directory */
-	newzip->cd = (UINT8 *)malloc(newzip->ecd.cd_size + 1);
+	newzip->cd = malloc(newzip->ecd.cd_size + 1);
 	if (newzip->cd == NULL)
 	{
 		ziperr = ZIPERR_OUT_OF_MEMORY;
@@ -219,7 +191,7 @@ zip_error zip_file_open(const char *filename, zip_file **zip)
 	}
 
 	/* make a copy of the filename for caching purposes */
-	string = (char *)malloc(strlen(filename) + 1);
+	string = malloc(strlen(filename) + 1);
 	if (string == NULL)
 	{
 		ziperr = ZIPERR_OUT_OF_MEMORY;
@@ -455,7 +427,7 @@ static zip_error read_ecd(zip_file *zip)
 			buflen = zip->length;
 
 		/* allocate buffer */
-		buffer = (UINT8 *)malloc(buflen + 1);
+		buffer = malloc(buflen + 1);
 		if (buffer == NULL)
 			return ZIPERR_OUT_OF_MEMORY;
 
@@ -584,7 +556,7 @@ static zip_error decompress_data_type_8(zip_file *zip, UINT64 offset, void *buff
 
     /* reset the stream */
     memset(&stream, 0, sizeof(stream));
-    stream.next_out = (Bytef *)buffer;
+    stream.next_out = buffer;
     stream.avail_out = length;
 
     /* initialize the decompressor */

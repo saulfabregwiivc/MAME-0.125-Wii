@@ -52,13 +52,10 @@
     For vector instructions, replace the first space on the right of the mnemonic
     with a 'v'.
 */
-enum _format_type {branch, shiftl, shiftr, multiply, store, swap, one_address, two_address};
-typedef enum _format_type format_type;
-
 typedef struct instr_desc
 {
 	const char *mnemonic;
-	format_type format;	/* -> X and Y are format */
+	enum {branch, shiftl, shiftr, multiply, store, swap, one_address, two_address} format;	/* -> X and Y are format */
 } instr_desc;
 
 static const instr_desc instructions[16] =
@@ -73,7 +70,7 @@ static const instr_desc instructions[16] =
 	{ "A",		store },		{ "S",		swap }
 };
 
-CPU_DISASSEMBLE( apexc )
+unsigned apexc_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	UINT32 instruction;			/* 32-bit machine instruction */
 	int x, y, function, c6, vector;	/* instruction fields */

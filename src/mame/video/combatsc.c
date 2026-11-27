@@ -260,12 +260,14 @@ VIDEO_START( combasc )
 {
 	combasc_vreg = -1;
 
-	bg_tilemap[0] = tilemap_create(machine, get_tile_info0,tilemap_scan_rows,8,8,32,32);
-	bg_tilemap[1] = tilemap_create(machine, get_tile_info1,tilemap_scan_rows,8,8,32,32);
-	textlayer =  tilemap_create(machine, get_text_info, tilemap_scan_rows,     8,8,32,32);
+	bg_tilemap[0] = tilemap_create(get_tile_info0,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap[1] = tilemap_create(get_tile_info1,tilemap_scan_rows,8,8,32,32);
+	textlayer =  tilemap_create(get_text_info, tilemap_scan_rows,     8,8,32,32);
 
-	private_spriteram[0] = auto_alloc_array_clear(machine, UINT8, 0x800);
-	private_spriteram[1] = auto_alloc_array_clear(machine, UINT8, 0x800);
+	private_spriteram[0] = auto_malloc(0x800);
+	private_spriteram[1] = auto_malloc(0x800);
+	memset(private_spriteram[0],0,0x800);
+	memset(private_spriteram[1],0,0x800);
 
 		tilemap_set_transparent_pen(bg_tilemap[0],0);
 		tilemap_set_transparent_pen(bg_tilemap[1],0);
@@ -278,16 +280,17 @@ VIDEO_START( combascb )
 {
 	combasc_vreg = -1;
 
-	bg_tilemap[0] = tilemap_create(machine, get_tile_info0_bootleg,tilemap_scan_rows,8,8,32,32);
-	bg_tilemap[1] = tilemap_create(machine, get_tile_info1_bootleg,tilemap_scan_rows,8,8,32,32);
-	textlayer =  tilemap_create(machine, get_text_info_bootleg, tilemap_scan_rows,8,8,32,32);
+	bg_tilemap[0] = tilemap_create(get_tile_info0_bootleg,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap[1] = tilemap_create(get_tile_info1_bootleg,tilemap_scan_rows,8,8,32,32);
+	textlayer =  tilemap_create(get_text_info_bootleg, tilemap_scan_rows,8,8,32,32);
 
-	private_spriteram[0] = auto_alloc_array_clear(machine, UINT8, 0x800);
-	private_spriteram[1] = auto_alloc_array_clear(machine, UINT8, 0x800);
+	private_spriteram[0] = auto_malloc(0x800);
+	private_spriteram[1] = auto_malloc(0x800);
+	memset(private_spriteram[0],0,0x800);
+	memset(private_spriteram[1],0,0x800);
 
 		tilemap_set_transparent_pen(bg_tilemap[0],0);
 		tilemap_set_transparent_pen(bg_tilemap[1],0);
-		tilemap_set_transparent_pen(textlayer,0);
 
 		tilemap_set_scroll_rows(bg_tilemap[0],32);
 		tilemap_set_scroll_rows(bg_tilemap[1],32);
@@ -336,15 +339,13 @@ WRITE8_HANDLER( combasc_vreg_w )
 
 static WRITE8_HANDLER( combascb_sh_irqtrigger_w )
 {
-	soundlatch_w(space, offset, data);
-	cputag_set_input_line_and_vector(space->machine, "audiocpu", 0, HOLD_LINE, 0xff);
+	soundlatch_w(machine,offset,data);
+	cpunum_set_input_line_and_vector(machine, 1,0,HOLD_LINE,0xff);
 }
 
 static READ8_HANDLER( combascb_io_r )
 {
-	static const char *const portnames[] = { "IN0", "IN1", "DSW1", "DSW2" };
-
-	return input_port_read(space->machine, portnames[offset]);
+	return input_port_read_indexed(machine, offset);
 }
 
 static WRITE8_HANDLER( combascb_priority_w )
@@ -354,7 +355,7 @@ static WRITE8_HANDLER( combascb_priority_w )
 
 WRITE8_HANDLER( combasc_bankselect_w )
 {
-	UINT8 *page = memory_region(space->machine, "maincpu") + 0x10000;
+	UINT8 *page = memory_region(REGION_CPU1) + 0x10000;
 
 	if (data & 0x40)
 	{
@@ -373,11 +374,11 @@ WRITE8_HANDLER( combasc_bankselect_w )
 
 	if (data & 0x10)
 	{
-		memory_set_bankptr(space->machine, 1,page + 0x4000 * ((data & 0x0e) >> 1));
+		memory_set_bankptr(1,page + 0x4000 * ((data & 0x0e) >> 1));
 	}
 	else
 	{
-		memory_set_bankptr(space->machine, 1,page + 0x20000 + 0x4000 * (data & 1));
+		memory_set_bankptr(1,page + 0x20000 + 0x4000 * (data & 1));
 	}
 }
 
@@ -397,37 +398,37 @@ WRITE8_HANDLER( combascb_bankselect_w )
 	data = data & 0x1f;
 	if( data != combasc_bank_select )
 	{
-		UINT8 *page = memory_region(space->machine, "maincpu") + 0x10000;
+		UINT8 *page = memory_region(REGION_CPU1) + 0x10000;
 		combasc_bank_select = data;
 
 		if (data & 0x10)
 		{
-			memory_set_bankptr(space->machine, 1,page + 0x4000 * ((data & 0x0e) >> 1));
+			memory_set_bankptr(1,page + 0x4000 * ((data & 0x0e) >> 1));
 		}
 		else
 		{
-			memory_set_bankptr(space->machine, 1,page + 0x20000 + 0x4000 * (data & 1));
+			memory_set_bankptr(1,page + 0x20000 + 0x4000 * (data & 1));
 		}
 
 		if (data == 0x1f)
 		{
-			memory_set_bankptr(space->machine, 1,page + 0x20000 + 0x4000 * (data & 1));
-			memory_install_read8_handler(space, 0x4400, 0x4403, 0, 0, combascb_io_r);/* IO RAM & Video Registers */
-			memory_install_write8_handler(space, 0x4400, 0x4400, 0, 0, combascb_priority_w);
-			memory_install_write8_handler(space, 0x4800, 0x4800, 0, 0, combascb_sh_irqtrigger_w);
-			memory_install_write8_handler(space, 0x4c00, 0x4c00, 0, 0, combasc_vreg_w);
+			memory_set_bankptr(1,page + 0x20000 + 0x4000 * (data & 1));
+			memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x4400, 0x4403, 0, 0, combascb_io_r);/* IO RAM & Video Registers */
+			memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x4400, 0x4400, 0, 0, combascb_priority_w);
+			memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x4800, 0x4800, 0, 0, combascb_sh_irqtrigger_w);
+			memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x4c00, 0x4c00, 0, 0, combasc_vreg_w);
 		}
 		else
 		{
-			memory_install_readwrite8_handler(space, 0x4000, 0x7fff, 0, 0, (read8_space_func)SMH_BANK(1), (write8_space_func)SMH_UNMAP);	/* banked ROM */
+			memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x4000, 0x7fff, 0, 0, SMH_BANK1, SMH_UNMAP);	/* banked ROM */
 		}
 	}
 }
 
 MACHINE_RESET( combasc )
 {
-	UINT8 *MEM = memory_region(machine, "maincpu") + 0x38000;
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
+	UINT8 *MEM = memory_region(REGION_CPU1) + 0x38000;
+
 
 	combasc_io_ram  = MEM + 0x0000;
 	combasc_page[0] = MEM + 0x4000;
@@ -438,12 +439,12 @@ MACHINE_RESET( combasc )
 	memset( combasc_page[1], 0x00, 0x2000 );
 
 	combasc_bank_select = -1;
-	combasc_bankselect_w(space, 0, 0);
+	combasc_bankselect_w( machine,0,0 );
 }
 
 WRITE8_HANDLER( combasc_pf_control_w )
 {
-	K007121_ctrl_w(space->machine,combasc_video_circuit,offset,data);
+	K007121_ctrl_w(combasc_video_circuit,offset,data);
 
 	if (offset == 7)
 		tilemap_set_flip(bg_tilemap[combasc_video_circuit],(data & 0x08) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
@@ -479,7 +480,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 {
 	int base_color = (circuit*4)*16+(K007121_ctrlram[circuit][6]&0x10)*2;
 
-	K007121_sprites_draw(circuit,bitmap,cliprect,machine->gfx,machine->colortable,source,base_color,0,0,pri_mask);
+	K007121_sprites_draw(circuit,bitmap,machine->gfx,machine->colortable,cliprect,source,base_color,0,0,pri_mask);
 }
 
 
@@ -516,7 +517,7 @@ VIDEO_UPDATE( combasc )
 	tilemap_set_scrolly(bg_tilemap[0],0,K007121_ctrlram[0][0x02]);
 	tilemap_set_scrolly(bg_tilemap[1],0,K007121_ctrlram[1][0x02]);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	if (priority == 0)
 	{
@@ -557,11 +558,11 @@ VIDEO_UPDATE( combasc )
 
 		clip = *cliprect;
 		clip.max_x = clip.min_x + 7;
-		bitmap_fill(bitmap,&clip,0);
+		fillbitmap(bitmap,0,&clip);
 
 		clip = *cliprect;
 		clip.min_x = clip.max_x - 7;
-		bitmap_fill(bitmap,&clip,0);
+		fillbitmap(bitmap,0,&clip);
 	}
 	return 0;
 }
@@ -596,10 +597,9 @@ byte #4:
 
 static void bootleg_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, const UINT8 *source, int circuit )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
 	const gfx_element *gfx = machine->gfx[circuit+2];
 
-	int limit = ( circuit) ? (memory_read_byte(space, 0xc2)*256 + memory_read_byte(space, 0xc3)) : (memory_read_byte(space, 0xc0)*256 + memory_read_byte(space, 0xc1));
+	int limit = ( circuit) ? (program_read_byte(0xc2)*256 + program_read_byte(0xc3)) : (program_read_byte(0xc0)*256 + program_read_byte(0xc1));
 	const UINT8 *finish;
 
 	source+=0x1000;
@@ -630,10 +630,11 @@ static void bootleg_draw_sprites(running_machine *machine, bitmap_t *bitmap, con
 //          if(combasc_vreg == 0x23 && (attributes & 0x02)) color += 1*16;
 //          if(combasc_vreg == 0x66 ) color += 2*16;
 
-			drawgfx_transpen( bitmap, cliprect, gfx,
+			drawgfx( bitmap, gfx,
 				number, color,
 				attributes & 0x10,0, /* flip */
-				x,y, 15 );
+				x,y,
+				cliprect, TRANSPARENCY_PEN, 15 );
 		}
 		source -= 8;
 	}
@@ -656,16 +657,14 @@ VIDEO_UPDATE( combascb )
 	if (priority == 0)
 	{
 		tilemap_draw( bitmap,cliprect,bg_tilemap[1],TILEMAP_DRAW_OPAQUE,0);
-		bootleg_draw_sprites(screen->machine, bitmap,cliprect, combasc_page[1], 1 );
-
-		tilemap_draw( bitmap,cliprect,bg_tilemap[0],0 ,0);
 		bootleg_draw_sprites(screen->machine, bitmap,cliprect, combasc_page[0], 0 );
+		tilemap_draw( bitmap,cliprect,bg_tilemap[0],0 ,0);
+		bootleg_draw_sprites(screen->machine, bitmap,cliprect, combasc_page[1], 1 );
 	}
 	else
 	{
 		tilemap_draw( bitmap,cliprect,bg_tilemap[0],TILEMAP_DRAW_OPAQUE,0);
 		bootleg_draw_sprites(screen->machine, bitmap,cliprect, combasc_page[0], 0 );
-
 		tilemap_draw( bitmap,cliprect,bg_tilemap[1],0 ,0);
 		bootleg_draw_sprites(screen->machine, bitmap,cliprect, combasc_page[1], 1 );
 	}

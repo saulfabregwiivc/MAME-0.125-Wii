@@ -198,7 +198,7 @@ static char *WriteBranchAddress( char *pBuf, UINT32 pc, UINT32 opcode )
 	return pBuf;
 } /* WriteBranchAddress */
 
-static UINT32 arm7_disasm( char *pBuf, UINT32 pc, UINT32 opcode )
+UINT32 arm7_disasm( char *pBuf, UINT32 pc, UINT32 opcode )
 {
 	const char *pBuf0;
 
@@ -231,94 +231,20 @@ static UINT32 arm7_disasm( char *pBuf, UINT32 pc, UINT32 opcode )
 		if ((opcode & 0x0f) == 14)
 			dasmflags = DASMFLAG_STEP_OUT;
 	}
-    	else if ((opcode & 0x0ff000f0) == 0x01600010)	// CLZ - v5
-	{
-		pBuf += sprintf(pBuf, "CLZ");
-		pBuf = WritePadding( pBuf, pBuf0 );
-		pBuf += sprintf(pBuf, "R%d, R%d", (opcode>>12)&0xf, opcode&0xf);
-	}
-    	else if ((opcode & 0x0ff000f0) == 0x01000050)	// QADD - v5
-	{
-		pBuf += sprintf(pBuf, "QADD");
-		pBuf = WritePadding( pBuf, pBuf0 );
-		pBuf += sprintf(pBuf, "R%d, R%d, R%d", (opcode>>12)&0xf, opcode&0xf, (opcode>>16)&0xf);
-	}
-    	else if ((opcode & 0x0ff000f0) == 0x01400050)	// QDADD - v5
-	{
-		pBuf += sprintf(pBuf, "QDADD");
-		pBuf = WritePadding( pBuf, pBuf0 );
-		pBuf += sprintf(pBuf, "R%d, R%d, R%d", (opcode>>12)&0xf, opcode&0xf, (opcode>>16)&0xf);
-	}
-    	else if ((opcode & 0x0ff000f0) == 0x01200050)	// QSUB - v5
-	{
-		pBuf += sprintf(pBuf, "QSUB");
-		pBuf = WritePadding( pBuf, pBuf0 );
-		pBuf += sprintf(pBuf, "R%d, R%d, R%d", (opcode>>12)&0xf, opcode&0xf, (opcode>>16)&0xf);
-	}
-    	else if ((opcode & 0x0ff000f0) == 0x01600050)	// QDSUB - v5
-	{
-		pBuf += sprintf(pBuf, "QDSUB");
-		pBuf = WritePadding( pBuf, pBuf0 );
-		pBuf += sprintf(pBuf, "R%d, R%d, R%d", (opcode>>12)&0xf, opcode&0xf, (opcode>>16)&0xf);
-	}
-    	else if ((opcode & 0x0ff00090) == 0x01000080)	// SMLAxy - v5
-	{
-		pBuf += sprintf(pBuf, "SMLA%c%c", (opcode&0x20) ? 'T' : 'B', (opcode&0x40) ? 'T' : 'B');
-		pBuf = WritePadding( pBuf, pBuf0 );
-		pBuf += sprintf(pBuf, "R%d, R%d, R%d, R%d", (opcode>>16)&0xf, (opcode>>12)&0xf, opcode&0xf, (opcode>>8)&0xf);
-	}
-    	else if ((opcode & 0x0ff00090) == 0x01400080)	// SMLALxy - v5
-	{
-		pBuf += sprintf(pBuf, "SMLAL%c%c", (opcode&0x20) ? 'T' : 'B', (opcode&0x40) ? 'T' : 'B');
-		pBuf = WritePadding( pBuf, pBuf0 );
-		pBuf += sprintf(pBuf, "R%d, R%d, R%d, R%d", (opcode>>16)&0xf, (opcode>>12)&0xf, opcode&0xf, (opcode>>8)&0xf);
-	}
-    	else if ((opcode & 0x0ff00090) == 0x01600080)	// SMULxy - v5
-	{
-		pBuf += sprintf(pBuf, "SMUL%c%c", (opcode&0x20) ? 'T' : 'B', (opcode&0x40) ? 'T' : 'B');
-		pBuf = WritePadding( pBuf, pBuf0 );
-		pBuf += sprintf(pBuf, "R%d, R%d, R%d", (opcode>>16)&0xf, opcode&0xf, (opcode>>12)&0xf);
-	}
-    	else if ((opcode & 0x0ff000b0) == 0x012000a0)	// SMULWy - v5
-	{
-		pBuf += sprintf(pBuf, "SMULW%c", (opcode&0x40) ? 'T' : 'B');
-		pBuf = WritePadding( pBuf, pBuf0 );
-		pBuf += sprintf(pBuf, "R%d, R%d, R%d", (opcode>>16)&0xf, opcode&0xf, (opcode>>8)&0xf);
-	}
-    	else if ((opcode & 0x0ff000b0) == 0x01200080)	// SMLAWy - v5
-	{
-		pBuf += sprintf(pBuf, "SMLAW%c", (opcode&0x40) ? 'T' : 'B');
-		pBuf = WritePadding( pBuf, pBuf0 );
-		pBuf += sprintf(pBuf, "R%d, R%d, R%d, R%d", (opcode>>16)&0xf, opcode&0xf, (opcode>>8)&0xf, (opcode>>12)&0xf);
-	}
 	else if( (opcode&0x0e000000)==0 && (opcode&0x80) && (opcode&0x10) )	//bits 27-25 == 000, bit 7=1, bit 4=1
 	{
 		/* multiply or swap or half word data transfer */
+
 		if(opcode&0x60)
 		{	//bits = 6-5 != 00
-			/* half word data transfer */
-			if (((opcode & 0x60) == 0x40) && !(opcode & 0x100000))	// bit 20 = 0, bits 5&6 = 10 is ARMv5 LDRD
-			{
-				pBuf += sprintf(pBuf, "LDRD%s", pConditionCode);
-			}
-			else if (((opcode & 0x60) == 0x60) && !(opcode & 0x100000))	// bit 20 = 0, bits 5&6 = 11 is ARMv5 STRD
-			{
-				pBuf += sprintf(pBuf, "STRD%s", pConditionCode);
-			}
-			else
-			{
-				pBuf += sprintf(pBuf, "%s%s",(opcode&0x00100000)?"LDR":"STR",pConditionCode);	//Bit 20 = 1 for Load, 0 for Store
+		/* half word data transfer */
+			pBuf += sprintf(pBuf, "%s%s",(opcode&0x00100000)?"LDR":"STR",pConditionCode);	//Bit 20 = 1 for Load, 0 for Store
 
-				//Signed? (if not, always unsigned half word)
-				if(opcode&0x40)
-				{
-					pBuf += sprintf(pBuf, "%s",(opcode&0x20)?"SH":"SB");	//Bit 5 = 1 for Half Word, 0 for Byte
-				}
-				else
-				{
-					pBuf += sprintf(pBuf, "H");
-				}
-			}
+			//Signed? (if not, always unsigned half word)
+			if(opcode&0x40)
+				pBuf += sprintf(pBuf, "%s",(opcode&0x20)?"SH":"SB");	//Bit 5 = 1 for Half Word, 0 for Byte
+			else
+				pBuf += sprintf(pBuf, "H");
 
 			pBuf = WritePadding( pBuf, pBuf0 );
 
@@ -660,7 +586,10 @@ static UINT32 arm7_disasm( char *pBuf, UINT32 pc, UINT32 opcode )
 	else if( (opcode&0x0e000000)==0x0c000000 )		//bits 27-25 == 110
 	{
 		/* co processor data transfer */
-		DasmCoProc_DT(pBuf,opcode,(char*)pConditionCode,(char*)pBuf0);
+		if(arm7_dasm_cop_dt_callback)
+			arm7_dasm_cop_dt_callback(pBuf,opcode,(char*)pConditionCode,(char*)pBuf0);
+		else
+			DasmCoProc_DT(pBuf,opcode,(char*)pConditionCode,(char*)pBuf0);
 	}
 	else if( (opcode&0x0f000000)==0x0e000000 )		//bits 27-24 == 1110
 	{
@@ -669,12 +598,18 @@ static UINT32 arm7_disasm( char *pBuf, UINT32 pc, UINT32 opcode )
 		//Register Transfer
 		if(opcode&0x10)
 		{
-			DasmCoProc_RT(pBuf,opcode,pConditionCode,pBuf0);
+			if(arm7_dasm_cop_rt_callback)
+				arm7_dasm_cop_rt_callback(pBuf,opcode,(char*)pConditionCode,(char*)pBuf0);
+			else
+				DasmCoProc_RT(pBuf,opcode,pConditionCode,pBuf0);
 		}
 		//Data Op
 		else
 		{
-			DasmCoProc_DO(pBuf,opcode,pConditionCode,pBuf0);
+			if(arm7_dasm_cop_do_callback)
+				arm7_dasm_cop_do_callback(pBuf,opcode,(char*)pConditionCode,(char*)pBuf0);
+			else
+				DasmCoProc_DO(pBuf,opcode,pConditionCode,pBuf0);
 		}
 	}
 	else if( (opcode&0x0f000000) == 0x0f000000 )	//bits 27-24 == 1111
@@ -692,7 +627,7 @@ static UINT32 arm7_disasm( char *pBuf, UINT32 pc, UINT32 opcode )
 	return dasmflags | DASMFLAG_SUPPORTED;
 }
 
-static UINT32 thumb_disasm( char *pBuf, UINT32 pc, UINT16 opcode )
+UINT32 thumb_disasm( char *pBuf, UINT32 pc, UINT16 opcode )
 {
 	const char *pBuf0;
 	UINT32 dasmflags = 0;
@@ -844,11 +779,6 @@ static UINT32 thumb_disasm( char *pBuf, UINT32 pc, UINT16 opcode )
 								rs = ( opcode & THUMB_ADDSUB_RS ) >> THUMB_ADDSUB_RS_SHIFT;
 								rd = ( opcode & THUMB_ADDSUB_RD ) >> THUMB_ADDSUB_RD_SHIFT;
 								pBuf += sprintf( pBuf, "TST R%d, R%d", rd, rs );
-								break;
-							case 0x9: /* NEG Rd, Rs */
-								rs = ( opcode & THUMB_ADDSUB_RS ) >> THUMB_ADDSUB_RS_SHIFT;
-								rd = ( opcode & THUMB_ADDSUB_RD ) >> THUMB_ADDSUB_RD_SHIFT;
-								pBuf += sprintf( pBuf, "NEG R%d, R%d", rd, rs );
 								break;
 							case 0xa: /* CMP Rd, Rs */
 								rs = ( opcode & THUMB_ADDSUB_RS ) >> THUMB_ADDSUB_RS_SHIFT;
@@ -1309,14 +1239,4 @@ static UINT32 thumb_disasm( char *pBuf, UINT32 pc, UINT16 opcode )
 		}
 
 	return dasmflags | DASMFLAG_SUPPORTED;
-}
-
-CPU_DISASSEMBLE( arm7arm )
-{
-	return arm7_disasm(buffer, pc, oprom[0] | (oprom[1] << 8) | (oprom[2] << 16) | (oprom[3] << 24)) | 4;
-}
-
-CPU_DISASSEMBLE( arm7thumb )
-{
-	return thumb_disasm(buffer, pc, oprom[0] | (oprom[1] << 8)) | 2;
 }

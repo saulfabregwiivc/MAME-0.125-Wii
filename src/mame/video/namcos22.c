@@ -34,6 +34,7 @@ SPOT TABLE test
 */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "eminline.h"
 #include "video/rgbutil.h"
 #include "namcos22.h"
@@ -173,7 +174,7 @@ Clamp256( int v )
 } /* Clamp256 */
 
 #ifdef MAME_DEBUG
-static void Dump( const address_space *space, FILE *f, unsigned addr1, unsigned addr2, const char *name );
+static void Dump( FILE *f, unsigned addr1, unsigned addr2, const char *name );
 #endif
 
 static struct
@@ -252,8 +253,7 @@ struct _poly_extra_data
 {
 	rgbint fogColor;
 	rgbint fadeColor;
-	const pen_t *pens;
-	bitmap_t *priority_bitmap;
+	int color;
 	int bn;
 	UINT16 flags;
 	int cmode;
@@ -277,10 +277,10 @@ static void renderscanline_uvi_full(void *dest, INT32 scanline, const poly_exten
 	float du = extent->param[1].dpdx;
 	float dv = extent->param[2].dpdx;
 	float di = extent->param[3].dpdx;
-	bitmap_t *bitmap = (bitmap_t *)dest;
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	bitmap_t *bitmap = dest;
+	const poly_extra_data *extra = extradata;
 	int bn = extra->bn * 0x1000;
-	const pen_t *pens = extra->pens;
+	const pen_t *pens = &Machine->pens[(extra->color&0x7f)<<8];
 	int fogFactor = 0xff - extra->fogFactor;
 	int fadeFactor = 0xff - extra->fadeFactor;
 	int transFactor = 0xff;
@@ -288,7 +288,7 @@ static void renderscanline_uvi_full(void *dest, INT32 scanline, const poly_exten
 	rgbint fadeColor = extra->fadeColor;
 	int penmask, penshift;
 	int prioverchar;
-	const UINT8 *pCharPri = BITMAP_ADDR8(extra->priority_bitmap, scanline, 0);
+	const UINT8 *pCharPri = BITMAP_ADDR8(priority_bitmap, scanline, 0);
 	UINT32 *pDest = BITMAP_ADDR32(bitmap, scanline, 0);
 	int x;
 
@@ -387,7 +387,7 @@ static void renderscanline_uvi_full(void *dest, INT32 scanline, const poly_exten
 static void poly3d_DrawQuad(running_machine *machine, bitmap_t *bitmap, int textureBank, int color, Poly3dVertex pv[4], UINT16 flags, int direct, int cmode )
 {
 	poly_extra_data *extra;
-	poly_vertex v[4], clipv[6];
+	poly_vertex v[4], clipv[5];
 	int clipverts;
 	int vertnum;
 
@@ -406,7 +406,6 @@ static void poly3d_DrawQuad(running_machine *machine, bitmap_t *bitmap, int text
 		clipverts = poly_zclip_if_less(4, v, clipv, 4, MIN_Z);
 		if (clipverts < 3)
 			return;
-		assert(clipverts <= ARRAY_LENGTH(clipv));
 		for (vertnum = 0; vertnum < clipverts; vertnum++)
 		{
 			float ooz = 1.0f / clipv[vertnum].p[0];
@@ -435,10 +434,9 @@ static void poly3d_DrawQuad(running_machine *machine, bitmap_t *bitmap, int text
 		}
 	}
 
-	extra = (poly_extra_data *)poly_get_extra_data(poly);
+	extra = poly_get_extra_data(poly);
 
-	extra->pens = &machine->pens[(color&0x7f)<<8];
-	extra->priority_bitmap = machine->priority_bitmap;
+	extra->color = color;
 	extra->bn = textureBank;
 	extra->flags = flags;
 	extra->cmode = cmode;
@@ -490,15 +488,15 @@ static void renderscanline_sprite(void *destbase, INT32 scanline, const poly_ext
 	int x_index = extent->param[0].start * 65536.0f;
 	int y_index = extent->param[1].start * 65536.0f;
 	int dx = extent->param[0].dpdx * 65536.0f;
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
-	bitmap_t *destmap = (bitmap_t *)destbase;
-	const pen_t *pal = extra->pens;
+	const poly_extra_data *extra = extradata;
+	bitmap_t *destmap = destbase;
+	const pen_t *pal = &Machine->pens[extra->color];
 	int prioverchar = extra->prioverchar;
 	int z = extra->z;
 	int alpha = extra->alpha;
 	UINT8 *source = (UINT8 *)extra->source + (y_index>>16) * extra->line_modulo;
 	UINT32 *dest = BITMAP_ADDR32(destmap, scanline, 0);
-	const UINT8 *pCharPri = BITMAP_ADDR8(extra->priority_bitmap, scanline, 0);
+	const UINT8 *pCharPri = BITMAP_ADDR8(priority_bitmap, scanline, 0);
 	int x;
 
 	int bFogEnable = 0;
@@ -558,8 +556,9 @@ static void renderscanline_sprite(void *destbase, INT32 scanline, const poly_ext
 
 static void
 mydrawgfxzoom(
-	bitmap_t *dest_bmp,const rectangle *clip,const gfx_element *gfx,
+	bitmap_t *dest_bmp,const gfx_element *gfx,
 	UINT32 code,UINT32 color,int flipx,int flipy,int sx,int sy,
+	const rectangle *clip,int transparency,int transparent_color,
 	int scalex, int scaley, int z, int prioverchar, int alpha )
 {
 	int sprite_screen_height = (scaley*gfx->height+0x8000)>>16;
@@ -592,14 +591,13 @@ mydrawgfxzoom(
 		vert[3].p[0] = flipx ? fwidth : 0;
 		vert[3].p[1] = flipy ? 0 : fheight;
 
-		extra = (poly_extra_data *)poly_get_extra_data(poly);
+		extra = poly_get_extra_data(poly);
 		extra->z = z;
 		extra->alpha = alpha;
 		extra->prioverchar = prioverchar;
 		extra->line_modulo = gfx->line_modulo;
-		extra->pens = &gfx->machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
-		extra->priority_bitmap = gfx->machine->priority_bitmap;
-		extra->source = gfx_element_get_data(gfx, code % gfx->total_elements);
+		extra->color = gfx->color_base + gfx->color_granularity * (color % gfx->total_colors);
+		extra->source = gfx->gfxdata + (code % gfx->total_elements) * gfx->char_modulo;
 #ifdef RENDER_AS_QUADS
 		poly_render_quad_fan(poly, dest_bmp, clip, renderscanline_sprite, 2, 4, &vert[0]);
 #else
@@ -609,12 +607,16 @@ mydrawgfxzoom(
 } /* mydrawgfxzoom */
 
 static void
-ApplyGamma( running_machine *machine, bitmap_t *bitmap )
+ApplyGamma( bitmap_t *bitmap )
 {
 	int x,y;
 	if( mbSuperSystem22 )
-	{ /* super system 22 */
-#define XORPAT NATIVE_ENDIAN_VALUE_LE_BE(3,0)
+   { /* super system 22 */
+#ifdef LSB_FIRST
+#define XORPAT 0x3
+#else
+#define XORPAT 0x0
+#endif
 		const UINT8 *rlut = (const UINT8 *)&namcos22_gamma[0x100/4];
 		const UINT8 *glut = (const UINT8 *)&namcos22_gamma[0x200/4];
 		const UINT8 *blut = (const UINT8 *)&namcos22_gamma[0x300/4];
@@ -624,7 +626,7 @@ ApplyGamma( running_machine *machine, bitmap_t *bitmap )
 			for( x=0; x<bitmap->width; x++ )
 			{
 				int rgb = dest[x];
-				int r = rlut[XORPAT^((rgb>>16)&0xff)];
+				int r = rlut[XORPAT^(rgb>>16)];
 				int g = glut[XORPAT^((rgb>>8)&0xff)];
 				int b = blut[XORPAT^(rgb&0xff)];
 				dest[x] = (r<<16)|(g<<8)|b;
@@ -633,16 +635,16 @@ ApplyGamma( running_machine *machine, bitmap_t *bitmap )
 	}
 	else
 	{ /* system 22 */
-		const UINT8 *rlut = 0x000+(const UINT8 *)memory_region(machine, "user1");
-		const UINT8 *glut = 0x100+rlut;
-		const UINT8 *blut = 0x200+rlut;
+		const UINT8 *rlut = 0x000+(const UINT8 *)memory_region(REGION_USER1);
+		const UINT8 *glut = 0x100+(const UINT8 *)memory_region(REGION_USER1);
+		const UINT8 *blut = 0x200+(const UINT8 *)memory_region(REGION_USER1);
 		for( y=0; y<bitmap->height; y++ )
 		{
 			UINT32 *dest = BITMAP_ADDR32(bitmap, y, 0);
 			for( x=0; x<bitmap->width; x++ )
 			{
 				int rgb = dest[x];
-				int r = rlut[(rgb>>16)&0xff];
+				int r = rlut[rgb>>16];
 				int g = glut[(rgb>>8)&0xff];
 				int b = blut[rgb&0xff];
 				dest[x] = (r<<16)|(g<<8)|b;
@@ -652,7 +654,7 @@ ApplyGamma( running_machine *machine, bitmap_t *bitmap )
 } /* ApplyGamma */
 
 static void
-poly3d_Draw3dSprite( bitmap_t *bitmap, const gfx_element *gfx, int tileNumber, int color, int sx, int sy, int width, int height, int translucency, int zc, UINT32 pri )
+poly3d_Draw3dSprite( bitmap_t *bitmap, gfx_element *gfx, int tileNumber, int color, int sx, int sy, int width, int height, int translucency, int zc, UINT32 pri )
 {
    int flipx = 0;
    int flipy = 0;
@@ -663,12 +665,13 @@ poly3d_Draw3dSprite( bitmap_t *bitmap, const gfx_element *gfx, int tileNumber, i
    clip.max_y = 480-1;
    mydrawgfxzoom(
       bitmap,
-      &clip,
       gfx,
       tileNumber,
       color,
       flipx, flipy,
       sx, sy,
+      &clip,
+      TRANSPARENCY_ALPHA, 0xff,
       (width<<16)/32,
       (height<<16)/32,
       zc, pri, 0xff - translucency );
@@ -828,7 +831,7 @@ FreeSceneNode( struct SceneNode *node )
 } /* FreeSceneNode */
 
 static struct SceneNode *
-MallocSceneNode( running_machine *machine )
+MallocSceneNode( void )
 {
    struct SceneNode *node = mpFreeSceneNode;
    if( node )
@@ -838,14 +841,14 @@ MallocSceneNode( running_machine *machine )
    else
    {
 #define SCENE_NODE_POOL_SIZE 64
-		struct SceneNode *pSceneNodePool = auto_alloc_array(machine, struct SceneNode, SCENE_NODE_POOL_SIZE);
+		struct SceneNode *pSceneNodePool = auto_malloc(sizeof(struct SceneNode)*SCENE_NODE_POOL_SIZE);
 		{
 			int i;
 			for( i=0; i<SCENE_NODE_POOL_SIZE; i++ )
 			{
 				FreeSceneNode( &pSceneNodePool[i] );
 			}
-			return MallocSceneNode(machine);
+			return MallocSceneNode();
 		}
    }
    memset( node, 0, sizeof(*node) );
@@ -853,7 +856,7 @@ MallocSceneNode( running_machine *machine )
 } /* MallocSceneNode */
 
 static struct SceneNode *
-NewSceneNode( running_machine *machine, UINT32 zsortvalue24, SceneNodeType type )
+NewSceneNode( UINT32 zsortvalue24, SceneNodeType type )
 {
    struct SceneNode *node = &mSceneRoot;
    int i;
@@ -863,7 +866,7 @@ NewSceneNode( running_machine *machine, UINT32 zsortvalue24, SceneNodeType type 
       struct SceneNode *next = node->data.nonleaf.next[hash];
       if( !next )
       { /* lazily allocate tree node for this radix */
-         next = MallocSceneNode(machine);
+         next = MallocSceneNode();
          next->type = eSCENENODE_NONLEAF;
          node->data.nonleaf.next[hash] = next;
       }
@@ -878,7 +881,7 @@ NewSceneNode( running_machine *machine, UINT32 zsortvalue24, SceneNodeType type 
    }
    else
    {
-      struct SceneNode *leaf = MallocSceneNode(machine);
+      struct SceneNode *leaf = MallocSceneNode();
       leaf->type = type;
 #if 0
       leaf->nextInBucket = node->nextInBucket;
@@ -1060,6 +1063,8 @@ UINT32 *namcos22_czattr;
 
 UINT32 *namcos22_tilemapattr;
 
+static int cgsomethingisdirty;
+static UINT8 *cgdirty;
 static UINT8 *dirtypal;
 
 READ32_HANDLER( namcos22_czram_r )
@@ -1127,7 +1132,7 @@ PatchTexture( void )
 } /* PatchTexture */
 
 void
-namcos22_draw_direct_poly( running_machine *machine, const UINT16 *pSource )
+namcos22_draw_direct_poly( const UINT16 *pSource )
 {
    /**
     * word#0:
@@ -1155,7 +1160,7 @@ namcos22_draw_direct_poly( running_machine *machine, const UINT16 *pSource )
      *    --xx xxxx // zpos
      */
 	INT32 zsortvalue24 = ((pSource[1]&0xfff)<<12)|(pSource[0]&0xfff);
-	struct SceneNode *node = NewSceneNode(machine, zsortvalue24,eSCENENODE_QUAD3D);
+	struct SceneNode *node = NewSceneNode(zsortvalue24,eSCENENODE_QUAD3D);
 	int i;
 	node->data.quad3d.flags = ((pSource[3]&0x7f00)*2)|(pSource[3]&3);
 	node->data.quad3d.cmode = (pSource[2]&0x00f0)>>4;
@@ -1218,13 +1223,13 @@ namcos22_draw_direct_poly( running_machine *machine, const UINT16 *pSource )
 } /* namcos22_draw_direct_poly */
 
 static void
-Prepare3dTexture( running_machine *machine, void *pTilemapROM, void *pTextureROM )
+Prepare3dTexture( void *pTilemapROM, void *pTextureROM )
 {
     int i;
     assert( pTilemapROM && pTextureROM );
     { /* following setup is Namco System 22 specific */
 	      const UINT8 *pPackedTileAttr = 0x200000 + (UINT8 *)pTilemapROM;
-	      UINT8 *pUnpackedTileAttr = auto_alloc_array(machine, UINT8, 0x080000*2);
+	      UINT8 *pUnpackedTileAttr = auto_malloc(0x080000*2);
       	{
        	   InitXYAttrToPixel();
    	      mpTextureTileMapAttr = pUnpackedTileAttr;
@@ -1234,8 +1239,8 @@ Prepare3dTexture( running_machine *machine, void *pTilemapROM, void *pTextureROM
    	         *pUnpackedTileAttr++ = (*pPackedTileAttr)&0xf;
    	         pPackedTileAttr++;
    	   }
-   	   mpTextureTileMap16 = (UINT16 *)pTilemapROM;
-         mpTextureTileData = (UINT8 *)pTextureROM;
+   	   mpTextureTileMap16 = pTilemapROM;
+         mpTextureTileData = pTextureROM;
    	   PatchTexture();
       }
    }
@@ -1243,7 +1248,6 @@ Prepare3dTexture( running_machine *machine, void *pTilemapROM, void *pTextureROM
 
 static void
 DrawSpritesHelper(
-	running_machine *machine,
 	bitmap_t *bitmap,
 	const rectangle *cliprect,
 	const UINT32 *pSource,
@@ -1315,13 +1319,7 @@ DrawSpritesHelper(
 			}
 
 			{
-				struct SceneNode *node = NewSceneNode(machine, zcoord,eSCENENODE_SPRITE);
-
-//              printf("[%02d]: tile %x pri %x color %x flipX %d flipY %d cols %d rows %d link %d X %d Y %d sX %d sY %d trans %d cz %d\n",
-//                  i, tile, cz&0x80, color&0x7f, flipx, flipy, numcols, numrows, linkType, xpos, ypos, sizex, sizey, translucency, cz);
-
-				if (color == 0) color = 0x67;	// extreme hack for Tokyo Wars
-
+				struct SceneNode *node = NewSceneNode(zcoord,eSCENENODE_SPRITE);
 				node->data.sprite.tile = tile;
 				node->data.sprite.pri = cz&0x80;
 				//              node->data.sprite.pri = (color&0x80);
@@ -1345,7 +1343,7 @@ DrawSpritesHelper(
 } /* DrawSpritesHelper */
 
 static void
-DrawSprites( running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
+DrawSprites( bitmap_t *bitmap, const rectangle *cliprect )
 {
 /*
 // time crisis:
@@ -1422,13 +1420,6 @@ DrawSprites( running_machine *machine, bitmap_t *bitmap, const rectangle *clipre
 	int deltay = spriteram32[0x18/4]>>16;
 	int enable = spriteram32[0]>>16;
 
-	/* HACK for Tokyo Wars */
-	if (deltax == 0 && deltay == 0)
-	{
-		deltax = 190;
-		deltay = 250;
-	}
-
 	if( spriteram32[0x14/4] == 0x000002ff &&
 	spriteram32[0x18/4] == 0x000007ff )
 	{ /* HACK (fixes alpine racer and self test) */
@@ -1438,7 +1429,7 @@ DrawSprites( running_machine *machine, bitmap_t *bitmap, const rectangle *clipre
 
 	if( enable==6 /*&& namcos22_gametype!=NAMCOS22_AIR_COMBAT22*/ )
 	{
-		DrawSpritesHelper( machine, bitmap, cliprect, pSource, pPal, num_sprites, deltax, deltay );
+		DrawSpritesHelper( bitmap, cliprect, pSource, pPal, num_sprites, deltax, deltay );
 	}
 
 	/* VICS RAM provides two additional banks */
@@ -1461,7 +1452,7 @@ DrawSprites( running_machine *machine, bitmap_t *bitmap, const rectangle *clipre
 	{
 		pSource = &namcos22_vics_data[(namcos22_vics_control[0x48/4]&0xffff)/4];
 		pPal    = &namcos22_vics_data[(namcos22_vics_control[0x58/4]&0xffff)/4];
-		DrawSpritesHelper( machine, bitmap, cliprect, pSource, pPal, num_sprites, deltax, deltay );
+		DrawSpritesHelper( bitmap, cliprect, pSource, pPal, num_sprites, deltax, deltay );
 	}
 
 	num_sprites = (namcos22_vics_control[0x60/4]&0xffff)/0x10;
@@ -1469,7 +1460,7 @@ DrawSprites( running_machine *machine, bitmap_t *bitmap, const rectangle *clipre
 	{
 		pSource = &namcos22_vics_data[(namcos22_vics_control[0x68/4]&0xffff)/4];
 		pPal    = &namcos22_vics_data[(namcos22_vics_control[0x78/4]&0xffff)/4];
-		DrawSpritesHelper( machine, bitmap, cliprect, pSource, pPal, num_sprites, deltax, deltay );
+		DrawSpritesHelper( bitmap, cliprect, pSource, pPal, num_sprites, deltax, deltay );
 	}
 } /* DrawSprites */
 
@@ -1547,12 +1538,13 @@ WRITE32_HANDLER( namcos22_textram_w )
 static void
 DrawTranslucentCharacters( bitmap_t *bitmap, const rectangle *cliprect )
 {
-	UINT8 alpha = 0xff-mixer.text_translucency; /* ? */
-	tilemap_draw( bitmap, cliprect, bgtilemap, TILEMAP_DRAW_ALPHA(alpha)|1, 0 );
+	alpha_set_level( 0xff-mixer.text_translucency ); /* ? */
+	tilemap_draw( bitmap, cliprect, bgtilemap, TILEMAP_DRAW_ALPHA|1, 0 );
 }
 
 static void DrawCharacterLayer(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
 {
+	unsigned i;
 	INT32 dx = namcos22_tilemapattr[0]>>16;
 	INT32 dy = namcos22_tilemapattr[0]&0xffff;
 	/**
@@ -1560,7 +1552,33 @@ static void DrawCharacterLayer(running_machine *machine, bitmap_t *bitmap, const
     * namcos22_tilemapattr[0x8/4] == 0x01ff0000
     * namcos22_tilemapattr[0xe/4] == ?
     */
-	bitmap_fill(machine->priority_bitmap,cliprect,0);
+	if( cgsomethingisdirty )
+	{
+		for( i=0; i<64*64; i+=2 )
+		{
+			UINT32 data = namcos22_textram[i/2];
+			if( cgdirty[(data>>16)&0x3ff] )
+			{
+				tilemap_mark_tile_dirty( bgtilemap,i );
+			}
+			if( cgdirty[data&0x3ff] )
+			{
+				tilemap_mark_tile_dirty( bgtilemap,i+1 );
+			}
+		}
+
+		for( i=0; i<NUM_CG_CHARS; i++ )
+		{
+			if( cgdirty[i] )
+			{
+				decodechar( machine->gfx[GFX_CHAR],i,(UINT8 *)namcos22_cgram );
+				cgdirty[i] = 0;
+			}
+		}
+		cgsomethingisdirty = 0;
+	}
+
+	fillbitmap(priority_bitmap,0,cliprect);
 	tilemap_set_scrollx( bgtilemap,0, (dx-0x35c)&0x3ff );
 	tilemap_set_scrolly( bgtilemap,0, dy&0x3ff );
 	tilemap_set_palette_offset( bgtilemap, mixer.palBase*256 );
@@ -1629,7 +1647,6 @@ Signed18( UINT32 value )
  */
 static void
 BlitQuadHelper(
-		running_machine *machine,
 		bitmap_t *bitmap,
 		unsigned color,
 		unsigned addr,
@@ -1746,7 +1763,7 @@ BlitQuadHelper(
 	zsortvalue24 |= (absolutePriority<<21);
 
 	{
-		struct SceneNode *node = NewSceneNode(machine, zsortvalue24,eSCENENODE_QUAD3D);
+		struct SceneNode *node = NewSceneNode(zsortvalue24,eSCENENODE_QUAD3D);
 		node->data.quad3d.cmode = (v[0].u>>12)&0xf;
 		node->data.quad3d.textureBank = (v[0].v>>12)&0xf;
 		node->data.quad3d.color = (color>>8)&0xff;
@@ -1796,7 +1813,7 @@ RegisterNormals( INT32 addr, float m[4][4] )
 } /* RegisterNormals */
 
 static void
-BlitQuads( running_machine *machine, bitmap_t *bitmap, INT32 addr, float m[4][4], INT32 base )
+BlitQuads( bitmap_t *bitmap, INT32 addr, float m[4][4], INT32 base )
 {
 	int numAdditionalNormals = 0;
 	int chunkLength = GetPolyData(addr++);
@@ -1850,7 +1867,7 @@ BlitQuads( running_machine *machine, bitmap_t *bitmap, INT32 addr, float m[4][4]
 				flags = GetPolyData(addr+1);
 				color = GetPolyData(addr+2);
 				bias = 0;
-				BlitQuadHelper( machine,bitmap,color,addr+3,m,bias,flags,packetFormat );
+				BlitQuadHelper( bitmap,color,addr+3,m,bias,flags,packetFormat );
 				break;
 
 			case 0x18:
@@ -1863,7 +1880,7 @@ BlitQuads( running_machine *machine, bitmap_t *bitmap, INT32 addr, float m[4][4]
 				flags = GetPolyData(addr+1);
 				color = GetPolyData(addr+2);
 				bias  = GetPolyData(addr+3);
-				BlitQuadHelper( machine,bitmap,color,addr+4,m,bias,flags,packetFormat );
+				BlitQuadHelper( bitmap,color,addr+4,m,bias,flags,packetFormat );
 				break;
 
 			case 0x10: /* vertex lighting */
@@ -1901,7 +1918,7 @@ BlitQuads( running_machine *machine, bitmap_t *bitmap, INT32 addr, float m[4][4]
 } /* BlitQuads */
 
 static void
-BlitPolyObject( running_machine *machine, bitmap_t *bitmap, int code, float M[4][4] )
+BlitPolyObject( bitmap_t *bitmap, int code, float M[4][4] )
 {
 	unsigned addr1 = GetPolyData(code);
 	mLitSurfaceCount = 0;
@@ -1911,7 +1928,7 @@ BlitPolyObject( running_machine *machine, bitmap_t *bitmap, int code, float M[4]
 		INT32 addr2 = GetPolyData(addr1++);
 		if( addr2<0 )
 			break;
-		BlitQuads( machine, bitmap, addr2, M, code );
+		BlitQuads( bitmap, addr2, M, code );
 	}
 } /* BlitPolyObject */
 
@@ -2019,7 +2036,7 @@ HandleBB0003( const INT32 *pSource )
 } /* HandleBB0003 */
 
 static void
-Handle200002( running_machine *machine, bitmap_t *bitmap, const INT32 *pSource )
+Handle200002( bitmap_t *bitmap, const INT32 *pSource )
 {
 	if( mPrimitiveID>=0x45 )
 	{
@@ -2044,7 +2061,7 @@ Handle200002( running_machine *machine, bitmap_t *bitmap, const INT32 *pSource )
 		m[3][2] = pSource[0xc]; /* zpos */
 
       matrix3d_Multiply( m, mViewMatrix );
-		BlitPolyObject( machine, bitmap, mPrimitiveID, m );
+		BlitPolyObject( bitmap, mPrimitiveID, m );
 	}
    else if( mPrimitiveID !=0 && mPrimitiveID !=2 )
    {
@@ -2085,7 +2102,7 @@ Handle233002( const INT32 *pSource )
 } /* Handle233002 */
 
 static void
-SimulateSlaveDSP( running_machine *machine, bitmap_t *bitmap )
+SimulateSlaveDSP( bitmap_t *bitmap )
 {
 	const INT32 *pSource = 0x300 + (INT32 *)namcos22_polygonram;
 	INT16 len;
@@ -2122,7 +2139,7 @@ SimulateSlaveDSP( running_machine *machine, bitmap_t *bitmap )
 			break;
 
 		case 0x0d:
-			Handle200002( machine, bitmap, pSource ); /* render primitive */
+			Handle200002( bitmap, pSource ); /* render primitive */
 			break;
 
 		default:
@@ -2150,11 +2167,11 @@ SimulateSlaveDSP( running_machine *machine, bitmap_t *bitmap )
 } /* SimulateSlaveDSP */
 
 static void
-DrawPolygons( running_machine *machine, bitmap_t *bitmap )
+DrawPolygons( bitmap_t *bitmap )
 {
 	if( mbDSPisActive )
 	{
-		SimulateSlaveDSP( machine, bitmap );
+		SimulateSlaveDSP( bitmap );
 		poly_wait(poly, "DrawPolygons");
 	}
 } /* DrawPolygons */
@@ -2175,7 +2192,8 @@ READ32_HANDLER( namcos22_cgram_r )
 WRITE32_HANDLER( namcos22_cgram_w )
 {
 	COMBINE_DATA( &namcos22_cgram[offset] );
-	gfx_element_mark_dirty(space->machine->gfx[GFX_CHAR],offset/32);
+	cgdirty[offset/32] = 1;
+	cgsomethingisdirty = 1;
 }
 
 READ32_HANDLER( namcos22_gamma_r )
@@ -2212,32 +2230,27 @@ static void namcos22_exit(running_machine *machine)
 
 static VIDEO_START( common )
 {
-	int code;
-
-	bgtilemap = tilemap_create( machine, TextTilemapGetInfo,tilemap_scan_rows,16,16,64,64 );
+	bgtilemap = tilemap_create( TextTilemapGetInfo,tilemap_scan_rows,16,16,64,64 );
 		tilemap_set_transparent_pen( bgtilemap, 0xf );
 
 	mbDSPisActive = 0;
 	memset( namcos22_polygonram, 0xcc, 0x20000 );
 
-	for (code = 0; code < machine->gfx[GFX_TEXTURE_TILE]->total_elements; code++)
-		gfx_element_decode(machine->gfx[GFX_TEXTURE_TILE], code);
-	Prepare3dTexture(machine, memory_region(machine, "textilemap"), machine->gfx[GFX_TEXTURE_TILE]->gfxdata );
-	dirtypal = auto_alloc_array(machine, UINT8, NAMCOS22_PALETTE_SIZE/4);
-	mPtRomSize = memory_region_length(machine, "pointrom")/3;
-	mpPolyL = memory_region(machine, "pointrom");
+	Prepare3dTexture(memory_region(REGION_TEXTURE_TILEMAP), machine->gfx[GFX_TEXTURE_TILE]->gfxdata );
+	dirtypal = auto_malloc(NAMCOS22_PALETTE_SIZE/4);
+	cgdirty = auto_malloc( 0x400 );
+	mPtRomSize = memory_region_length(REGION_POINTROM)/3;
+	mpPolyL = memory_region(REGION_POINTROM);
 	mpPolyM = mpPolyL + mPtRomSize;
 	mpPolyH = mpPolyM + mPtRomSize;
 
 #ifdef RENDER_AS_QUADS
-	poly = poly_alloc(machine, 4000, sizeof(poly_extra_data), POLYFLAG_ALLOW_QUADS);
+	poly = poly_alloc(4000, sizeof(poly_extra_data), POLYFLAG_ALLOW_QUADS);
 #else
-	poly = poly_alloc(machine, 4000, sizeof(poly_extra_data), 0);
+	poly = poly_alloc(4000, sizeof(poly_extra_data), 0);
 #endif
 	add_reset_callback(machine, namcos22_reset);
 	add_exit_callback(machine, namcos22_exit);
-
-	gfx_element_set_source(machine->gfx[GFX_CHAR], (UINT8 *)namcos22_cgram);
 }
 
 VIDEO_START( namcos22 )
@@ -2249,16 +2262,10 @@ VIDEO_START( namcos22 )
 VIDEO_START( namcos22s )
 {
    mbSuperSystem22 = 1;
-   namcos22_czram[0] = auto_alloc_array(machine, UINT16, 0x200/2 );
-   namcos22_czram[1] = auto_alloc_array(machine, UINT16, 0x200/2 );
-   namcos22_czram[2] = auto_alloc_array(machine, UINT16, 0x200/2 );
-   namcos22_czram[3] = auto_alloc_array(machine, UINT16, 0x200/2 );
-
-   memset(namcos22_czram[0], 0, 0x200);
-   memset(namcos22_czram[1], 0, 0x200);
-   memset(namcos22_czram[2], 0, 0x200);
-   memset(namcos22_czram[3], 0, 0x200);
-
+   namcos22_czram[0] = auto_malloc( 0x200 );
+   namcos22_czram[1] = auto_malloc( 0x200 );
+   namcos22_czram[2] = auto_malloc( 0x200 );
+   namcos22_czram[3] = auto_malloc( 0x200 );
    VIDEO_START_CALL(common);
 }
 
@@ -2267,23 +2274,21 @@ VIDEO_UPDATE( namcos22s )
 	UINT32 bgColor;
 	UpdateVideoMixer();
 	bgColor = (mixer.rBackColor<<16)|(mixer.gBackColor<<8)|mixer.bBackColor;
-	bitmap_fill( bitmap, cliprect , bgColor);
-	UpdatePaletteS(screen->machine);
-	DrawCharacterLayer(screen->machine, bitmap, cliprect );
-	DrawPolygons( screen->machine, bitmap );
-	DrawSprites( screen->machine, bitmap, cliprect );
-	RenderScene(screen->machine, bitmap );
+   fillbitmap( bitmap, bgColor, cliprect );
+   UpdatePaletteS(screen->machine);
+   DrawCharacterLayer(screen->machine, bitmap, cliprect );
+	DrawPolygons( bitmap );
+   DrawSprites( bitmap, cliprect );
+   RenderScene(screen->machine, bitmap );
 	DrawTranslucentCharacters( bitmap, cliprect );
-	ApplyGamma( screen->machine, bitmap );
+	ApplyGamma( bitmap );
 
 #ifdef MAME_DEBUG
-   if( input_code_pressed(screen->machine, KEYCODE_D) )
+   if( input_code_pressed(KEYCODE_D) )
    {
       FILE *f = fopen( "dump.txt", "wb" );
       if( f )
       {
-         const address_space *space = cputag_get_address_space(screen->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
          {
             int i,bank;
             for( bank=0; bank<4; bank++ )
@@ -2297,19 +2302,19 @@ VIDEO_UPDATE( namcos22s )
             }
          }
 
-         Dump(space, f,0x810000, 0x81000f, "cz attr" );
-         Dump(space, f,0x820000, 0x8202ff, "unk_ac" );
-         Dump(space, f,0x824000, 0x8243ff, "gamma");
-         Dump(space, f,0x828000, 0x83ffff, "palette" );
-         Dump(space, f,0x8a0000, 0x8a000f, "tilemap_attr");
-         Dump(space, f,0x880000, 0x89ffff, "cgram/textram");
-         Dump(space, f,0x900000, 0x90ffff, "vics_data");
-         Dump(space, f,0x940000, 0x94007f, "vics_control");
-         Dump(space, f,0x980000, 0x9affff, "sprite374" );
-         Dump(space, f,0xc00000, 0xc1ffff, "polygonram");
+	      Dump(f,0x810000, 0x81000f, "cz attr" );
+			Dump(f,0x820000, 0x8202ff, "unk_ac" );
+	      Dump(f,0x824000, 0x8243ff, "gamma");
+			Dump(f,0x828000, 0x83ffff, "palette" );
+         Dump(f,0x8a0000, 0x8a000f, "tilemap_attr");
+         Dump(f,0x880000, 0x89ffff, "cgram/textram");
+         Dump(f,0x900000, 0x90ffff, "vics_data");
+         Dump(f,0x940000, 0x94007f, "vics_control");
+         Dump(f,0x980000, 0x9affff, "sprite374" );
+         Dump(f,0xc00000, 0xc1ffff, "polygonram");
          fclose( f );
       }
-      while( input_code_pressed(screen->machine, KEYCODE_D) ){}
+      while( input_code_pressed(KEYCODE_D) ){}
    }
 #endif
 	return 0;
@@ -2318,30 +2323,29 @@ VIDEO_UPDATE( namcos22s )
 VIDEO_UPDATE( namcos22 )
 {
 	UpdateVideoMixer();
-	bitmap_fill( bitmap, cliprect , get_black_pen(screen->machine));
+   fillbitmap( bitmap, get_black_pen(screen->machine), cliprect );
 	UpdatePalette(screen->machine);
 	DrawCharacterLayer(screen->machine, bitmap, cliprect );
-	DrawPolygons( screen->machine, bitmap );
-	RenderScene(screen->machine, bitmap);
+   DrawPolygons( bitmap );
+   RenderScene(screen->machine, bitmap);
 	DrawTranslucentCharacters( bitmap, cliprect );
-	ApplyGamma( screen->machine, bitmap );
+	ApplyGamma( bitmap );
 
 #ifdef MAME_DEBUG
-   if( input_code_pressed(screen->machine, KEYCODE_D) )
+   if( input_code_pressed(KEYCODE_D) )
    {
       FILE *f = fopen( "dump.txt", "wb" );
       if( f )
       {
-         const address_space *space = cputag_get_address_space(screen->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
-//         Dump(space, f,0x90000000, 0x90000003, "led?" );
-//         Dump(space, f,0x90010000, 0x90017fff, "cz_ram");
-//         Dump(space, f,0x900a0000, 0x900a000f, "tilemap_attr");
-         Dump(space, f,0x90020000, 0x90027fff, "gamma");
-//         Dump(space, f,0x70000000, 0x7001ffff, "polygonram");
+//        Dump(f,0x90000000, 0x90000003, "led?" );
+//         Dump(f,0x90010000, 0x90017fff, "cz_ram");
+//         Dump(f,0x900a0000, 0x900a000f, "tilemap_attr");
+         Dump(f,0x90020000, 0x90027fff, "gamma");
+			    //   0x90020000, 0x90027fff
+//         Dump(f,0x70000000, 0x7001ffff, "polygonram");
          fclose( f );
       }
-      while( input_code_pressed(screen->machine, KEYCODE_D) ){}
+      while( input_code_pressed(KEYCODE_D) ){}
    }
 #endif
 	return 0;
@@ -2404,7 +2408,7 @@ WRITE16_HANDLER( namcos22_dspram16_w )
 
 #ifdef MAME_DEBUG
 static void
-Dump( const address_space *space, FILE *f, unsigned addr1, unsigned addr2, const char *name )
+Dump( FILE *f, unsigned addr1, unsigned addr2, const char *name )
 {
    unsigned addr;
    fprintf( f, "%s:\n", name );
@@ -2415,7 +2419,7 @@ Dump( const address_space *space, FILE *f, unsigned addr1, unsigned addr2, const
       int i;
       for( i=0; i<16; i++ )
       {
-         data[i] = memory_read_byte(space, addr+i );
+         data[i] = cpunum_read_byte( 0, addr+i );
          if( data[i] )
          {
             bHasNonZero = 1;
@@ -2476,7 +2480,7 @@ WRITE32_HANDLER(namcos22_port800000_w)
 {
    /* 00000011011111110000100011111111001001111110111110110001 */
    UINT16 word = data>>16;
-   logerror( "%x: C304/C399: 0x%04x\n", cpu_get_previouspc(space->cpu), word );
+   logerror( "%x: C304/C399: 0x%04x\n", activecpu_get_previouspc(), word );
    if( word == 0x4038 )
    {
       mbSpotlightEnable = 1;

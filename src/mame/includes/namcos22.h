@@ -1,5 +1,11 @@
 #define USE_NAMCOS22_SPEED_HACK
 
+#define REGION_CGRAM           REGION_GFX1
+#define REGION_TEXTURE_TILE    REGION_GFX2
+#define REGION_TEXTURE_TILEMAP REGION_GFX3
+#define REGION_POINTROM        REGION_GFX4
+#define REGION_SPRITE          REGION_GFX5
+
 #define GFX_CHAR               0
 #define GFX_TEXTURE_TILE       1
 #define GFX_SPRITE             2
@@ -18,16 +24,17 @@ extern enum namcos22_gametype
 	NAMCOS22_VICTORY_LAP,
 	NAMCOS22_ACE_DRIVER,
 	NAMCOS22_ALPINE_RACER_2,
-	NAMCOS22_ALPINE_SURFER,
-	NAMCOS22_TOKYO_WARS,
-	NAMCOS22_AQUA_JET,
-	NAMCOS22_DIRT_DASH
+	NAMCOS22_ALPINE_SURFER
 } namcos22_gametype;
 
 #define NAMCOS22_NUM_ROWS 30
 #define NAMCOS22_NUM_COLS 40
 
 #define NAMCOS22_PALETTE_SIZE 0x8000
+
+/*----------- defined in drivers/namcos22.c -----------*/
+
+extern const gfx_layout namcos22_cg_layout;
 
 /*----------- defined in video/namcos22.c -----------*/
 
@@ -71,6 +78,6 @@ VIDEO_UPDATE( namcos22 );
 VIDEO_START( namcos22s );
 VIDEO_UPDATE( namcos22s );
 
-void namcos22_draw_direct_poly( running_machine *machine, const UINT16 *pSource );
+void namcos22_draw_direct_poly( const UINT16 *pSource );
 extern UINT32 namcos22_point_rom_r( offs_t offs );
 extern void namcos22_enable_slave_simulation( void );

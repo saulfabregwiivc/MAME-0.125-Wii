@@ -7,6 +7,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "leland.h"
 
 
@@ -40,34 +41,7 @@ static struct vram_state_data vram_state[2];
 static UINT16 xscroll;
 static UINT16 yscroll;
 static UINT8 gfxbank;
-static UINT16 last_scanline;
 
-static emu_timer *scanline_timer;
-
-/*************************************
- *
- *  Scanline callback
- *
- *************************************/
-
-static TIMER_CALLBACK( scanline_callback )
-{
-	int scanline = param;
-
-	/* update the DACs */
-	if (!(leland_dac_control & 0x01))
-		leland_dac_update(0, leland_video_ram[(last_scanline) * 256 + 160]);
-
-	if (!(leland_dac_control & 0x02))
-		leland_dac_update(1, leland_video_ram[(last_scanline) * 256 + 161]);
-
-	last_scanline = scanline;
-
-	scanline = (scanline+1) % 256;
-
-	/* come back at the next appropriate scanline */
-	timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, scanline, 0), scanline);
-}
 
 
 /*************************************
@@ -79,12 +53,10 @@ static TIMER_CALLBACK( scanline_callback )
 static VIDEO_START( leland )
 {
 	/* allocate memory */
-	leland_video_ram = auto_alloc_array_clear(machine, UINT8, VRAM_SIZE);
+	leland_video_ram = auto_malloc(VRAM_SIZE);
 
-	/* scanline timer */
-	scanline_timer = timer_alloc(machine, scanline_callback, NULL);
-	timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), 0);
-
+	/* reset videoram */
+	memset(leland_video_ram, 0, VRAM_SIZE);
 }
 
 
@@ -94,7 +66,10 @@ static VIDEO_START( ataxx )
 	VIDEO_START_CALL(leland);
 
 	/* allocate memory */
-	ataxx_qram = auto_alloc_array_clear(machine, UINT8, QRAM_SIZE);
+	ataxx_qram = auto_malloc(QRAM_SIZE);
+
+	/* reset QRAM */
+	memset(ataxx_qram, 0, QRAM_SIZE);
 }
 
 
@@ -107,9 +82,9 @@ static VIDEO_START( ataxx )
 
 WRITE8_HANDLER( leland_scroll_w )
 {
-	int scanline = video_screen_get_vpos(space->machine->primary_screen);
+	int scanline = video_screen_get_vpos(machine->primary_screen);
 	if (scanline > 0)
-		video_screen_update_partial(space->machine->primary_screen, scanline - 1);
+		video_screen_update_partial(machine->primary_screen, scanline - 1);
 
 	/* adjust the proper scroll value */
 	switch (offset)
@@ -137,9 +112,9 @@ WRITE8_HANDLER( leland_scroll_w )
 }
 
 
-WRITE8_DEVICE_HANDLER( leland_gfx_port_w )
+WRITE8_HANDLER( leland_gfx_port_w )
 {
-	video_screen_update_partial(device->machine->primary_screen, video_screen_get_vpos(device->machine->primary_screen));
+	video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
 	gfxbank = data;
 }
 
@@ -169,7 +144,7 @@ static void leland_video_addr_w(int offset, int data, int num)
  *
  *************************************/
 
-static int leland_vram_port_r(const address_space *space, int offset, int num)
+static int leland_vram_port_r(int offset, int num)
 {
 	struct vram_state_data *state = vram_state + num;
 	int addr = state->addr;
@@ -195,15 +170,15 @@ static int leland_vram_port_r(const address_space *space, int offset, int num)
 			break;
 
 		default:
-			logerror("%s: Warning: Unknown video port %02x read (address=%04x)\n",
-						cpuexec_describe_context(space->machine), offset, addr);
+			logerror("CPU #%d %04x Warning: Unknown video port %02x read (address=%04x)\n",
+						cpu_getactivecpu(),activecpu_get_pc(), offset, addr);
 			ret = 0;
 			break;
 	}
 	state->addr = addr;
 
 	if (LOG_COMM && addr >= 0xf000)
-		logerror("%s:%s comm read %04X = %02X\n", cpuexec_describe_context(space->machine), num ? "slave" : "master", addr, ret);
+		logerror("%04X:%s comm read %04X = %02X\n", activecpu_get_previouspc(), num ? "slave" : "master", addr, ret);
 
 	return ret;
 	}
@@ -216,7 +191,7 @@ static int leland_vram_port_r(const address_space *space, int offset, int num)
  *
  *************************************/
 
-static void leland_vram_port_w(const address_space *space, int offset, int data, int num)
+static void leland_vram_port_w(int offset, int data, int num)
 {
 	struct vram_state_data *state = vram_state + num;
 	int addr = state->addr;
@@ -225,12 +200,12 @@ static void leland_vram_port_w(const address_space *space, int offset, int data,
 
 	/* don't fully understand why this is needed.  Isn't the
        video RAM just one big RAM? */
-	int scanline = video_screen_get_vpos(space->machine->primary_screen);
+	int scanline = video_screen_get_vpos(Machine->primary_screen);
 	if (scanline > 0)
-		video_screen_update_partial(space->machine->primary_screen, scanline - 1);
+		video_screen_update_partial(Machine->primary_screen, scanline - 1);
 
 	if (LOG_COMM && addr >= 0xf000)
-		logerror("%s:%s comm write %04X = %02X\n", cpuexec_describe_context(space->machine), num ? "slave" : "master", addr, data);
+		logerror("%04X:%s comm write %04X = %02X\n", activecpu_get_previouspc(), num ? "slave" : "master", addr, data);
 
 	/* based on the low 3 bits of the offset, update the destination */
 	switch (offset & 7)
@@ -281,8 +256,8 @@ static void leland_vram_port_w(const address_space *space, int offset, int data,
 			break;
 
 		default:
-			logerror("%s:Warning: Unknown video port write (address=%04x value=%02x)\n",
-						cpuexec_describe_context(space->machine), offset, addr);
+			logerror("CPU #%d %04x Warning: Unknown video port write (address=%04x value=%02x)\n",
+						cpu_getactivecpu(),activecpu_get_pc(), offset, addr);
 			break;
 	}
 
@@ -306,24 +281,22 @@ WRITE8_HANDLER( leland_master_video_addr_w )
 
 static TIMER_CALLBACK( leland_delayed_mvram_w )
 {
-	const address_space *space = cputag_get_address_space(machine, "master", ADDRESS_SPACE_PROGRAM);
-
 	int num = (param >> 16) & 1;
 	int offset = (param >> 8) & 0xff;
 	int data = param & 0xff;
-	leland_vram_port_w(space, offset, data, num);
+	leland_vram_port_w(offset, data, num);
 }
 
 
 WRITE8_HANDLER( leland_mvram_port_w )
 {
-	timer_call_after_resynch(space->machine, NULL, 0x00000 | (offset << 8) | data, leland_delayed_mvram_w);
+	timer_call_after_resynch(NULL, 0x00000 | (offset << 8) | data, leland_delayed_mvram_w);
 }
 
 
 READ8_HANDLER( leland_mvram_port_r )
 {
-	return leland_vram_port_r(space, offset, 0);
+	return leland_vram_port_r(offset, 0);
 }
 
 
@@ -342,13 +315,13 @@ WRITE8_HANDLER( leland_slave_video_addr_w )
 
 WRITE8_HANDLER( leland_svram_port_w )
 {
-	leland_vram_port_w(space, offset, data, 1);
+	leland_vram_port_w(offset, data, 1);
 }
 
 
 READ8_HANDLER( leland_svram_port_r )
 {
-	return leland_vram_port_r(space, offset, 1);
+	return leland_vram_port_r(offset, 1);
 }
 
 
@@ -362,14 +335,14 @@ READ8_HANDLER( leland_svram_port_r )
 WRITE8_HANDLER( ataxx_mvram_port_w )
 {
 	offset = ((offset >> 1) & 0x07) | ((offset << 3) & 0x08) | (offset & 0x10);
-	timer_call_after_resynch(space->machine, NULL, 0x00000 | (offset << 8) | data, leland_delayed_mvram_w);
+	timer_call_after_resynch(NULL, 0x00000 | (offset << 8) | data, leland_delayed_mvram_w);
 }
 
 
 WRITE8_HANDLER( ataxx_svram_port_w )
 {
 	offset = ((offset >> 1) & 0x07) | ((offset << 3) & 0x08) | (offset & 0x10);
-	leland_vram_port_w(space, offset, data, 1);
+	leland_vram_port_w(offset, data, 1);
 }
 
 
@@ -383,14 +356,28 @@ WRITE8_HANDLER( ataxx_svram_port_w )
 READ8_HANDLER( ataxx_mvram_port_r )
 {
 	offset = ((offset >> 1) & 0x07) | ((offset << 3) & 0x08) | (offset & 0x10);
-	return leland_vram_port_r(space, offset, 0);
+	return leland_vram_port_r(offset, 0);
 }
 
 
 READ8_HANDLER( ataxx_svram_port_r )
 {
 	offset = ((offset >> 1) & 0x07) | ((offset << 3) & 0x08) | (offset & 0x10);
-	return leland_vram_port_r(space, offset, 1);
+	return leland_vram_port_r(offset, 1);
+}
+
+
+
+/*************************************
+ *
+ *  Resets the DAC
+ *
+ *************************************/
+
+static TIMER_CALLBACK( dac_reset )
+{
+	/* turn off the DACs at the start of the frame */
+	leland_dac_control = 3;
 }
 
 
@@ -405,9 +392,9 @@ static VIDEO_UPDATE( leland )
 {
 	int y;
 
-	const UINT8 *bg_prom = memory_region(screen->machine, "user1");
-	const UINT8 *bg_gfx = memory_region(screen->machine, "gfx1");
-	offs_t bg_gfx_bank_page_size = memory_region_length(screen->machine, "gfx1") / 3;
+	const UINT8 *bg_prom = memory_region(REGION_USER1);
+	const UINT8 *bg_gfx = memory_region(REGION_GFX1);
+	offs_t bg_gfx_bank_page_size = memory_region_length(REGION_GFX1) / 3;
 	offs_t char_bank = (((gfxbank >> 4) & 0x03) * 0x2000) & (bg_gfx_bank_page_size - 1);
 	offs_t prom_bank = ((gfxbank >> 3) & 0x01) * 0x2000;
 
@@ -456,7 +443,17 @@ static VIDEO_UPDATE( leland )
 			*dst++ = pen;
 		}
 
+		/* also update the DACs */
+		if (!(leland_dac_control & 0x01))
+			leland_dac_update(0, leland_video_ram[y * 256 + 160]);
+
+		if (!(leland_dac_control & 0x02))
+			leland_dac_update(1, leland_video_ram[y * 256 + 161]);
 	}
+
+	/* set a timer to go off at the top of the frame */
+	if (cliprect->max_y == video_screen_get_visible_area(screen)->max_y)
+		timer_set(video_screen_get_time_until_pos(screen, 0, 0), NULL, 0, dac_reset);
 
 	return 0;
 }
@@ -473,8 +470,8 @@ static VIDEO_UPDATE( ataxx )
 {
 	int y;
 
-	const UINT8 *bg_gfx = memory_region(screen->machine, "gfx1");
-	offs_t bg_gfx_bank_page_size = memory_region_length(screen->machine, "gfx1") / 6;
+	const UINT8 *bg_gfx = memory_region(REGION_GFX1);
+	offs_t bg_gfx_bank_page_size = memory_region_length(REGION_GFX1) / 6;
 	offs_t bg_gfx_offs_mask = bg_gfx_bank_page_size - 1;
 
 	/* for each scanline in the visible region */
@@ -521,7 +518,18 @@ static VIDEO_UPDATE( ataxx )
 
 			*dst++ = pen;
 		}
+
+		/* also update the DACs */
+		if (!(leland_dac_control & 0x01))
+			leland_dac_update(0, leland_video_ram[y * 256 + 160]);
+
+		if (!(leland_dac_control & 0x02))
+			leland_dac_update(1, leland_video_ram[y * 256 + 161]);
 	}
+
+	/* set a timer to go off at the top of the frame */
+	if (cliprect->max_y == video_screen_get_visible_area(screen)->max_y)
+		timer_set(video_screen_get_time_until_pos(screen, 0, 0), NULL, 0, dac_reset);
 
 	return 0;
 }
@@ -542,7 +550,7 @@ MACHINE_DRIVER_START( leland_video )
 
 	MDRV_PALETTE_LENGTH(1024)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE(40*8, 32*8)
 	MDRV_SCREEN_VISIBLE_AREA(0*8, 40*8-1, 0*8, 30*8-1)

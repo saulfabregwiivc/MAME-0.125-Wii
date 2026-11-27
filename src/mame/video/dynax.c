@@ -55,7 +55,7 @@ static int dynax_blit_scroll_y,		dynax_blit2_scroll_y;
 static int dynax_blit_wrap_enable,	dynax_blit2_wrap_enable;
 static int blit_x,blit_y,			blit2_x,blit2_y;
 static int blit_src,				blit2_src;
-static const char * dynax_blit_romregion, *dynax_blit2_romregion;
+static int dynax_blit_romregion,	dynax_blit2_romregion;
 static int dynax_blit_dest,			dynax_blit2_dest;
 static int dynax_blit_pen,			dynax_blit2_pen;
 static int dynax_blit_palbank,		dynax_blit2_palbank;
@@ -77,7 +77,7 @@ static int flipscreen;
 
 static int layer_layout;
 
-static void (*update_irq_func)(running_machine *machine);	// some games trigger IRQ at blitter end, some don't
+static void (*update_irq_func)(void);	// some games trigger IRQ at blitter end, some don't
 
 // up to 8 layers, 2 images per layer (interleaved on screen)
 static UINT8 *dynax_pixmap[8][2];
@@ -123,7 +123,7 @@ WRITE8_HANDLER( dynax_blit2_dest_w )
 }
 WRITE8_HANDLER( tenkai_blit_dest_w )
 {
-	dynax_blit_dest_w(space, 0, BITSWAP8(data, 7,6,5,4, 0,1,2,3));
+	dynax_blit_dest_w(machine, 0, BITSWAP8(data, 7,6,5,4, 0,1,2,3));
 }
 
 /* Background Color */
@@ -245,24 +245,20 @@ WRITE8_HANDLER( dynax_flipscreen_w )
 {
 	flipscreen = data & 1;
 	if (data & ~1)
-		logerror("CPU#0 PC %06X: Warning, flip screen <- %02X\n", cpu_get_pc(space->cpu), data);
+		logerror("CPU#0 PC %06X: Warning, flip screen <- %02X\n", activecpu_get_pc(), data);
 	LOG(("F=%02X ",data));
 }
 
 
-static const char *const gfxregions[] = { "gfx1", "gfx2", "gfx3", "gfx4", "gfx5", "gfx6", "gfx7", "gfx8" };
-
 WRITE8_HANDLER( dynax_blit_romregion_w )
 {
-	if (data < ARRAY_LENGTH(gfxregions))
-		dynax_blit_romregion = gfxregions[data];
+	dynax_blit_romregion = REGION_GFX1 + data;
 	LOG(("GFX%X ",data+1));
 }
 
 WRITE8_HANDLER( dynax_blit2_romregion_w )
 {
-	if (data+1 < ARRAY_LENGTH(gfxregions))
-		dynax_blit2_romregion = gfxregions[data+1];
+	dynax_blit2_romregion = REGION_GFX2 + data;
 	LOG(("GFX%X' ",data+2));
 }
 
@@ -357,12 +353,12 @@ INLINE void blitter_plot_pixel(int layer,int mask, int x, int y, int pen, int wr
 }
 
 
-static int blitter_drawgfx( running_machine *machine, int layer, int mask, const char *gfx, int src, int pen, int x, int y, int wrap, int flags )
+static int blitter_drawgfx( int layer, int mask, int gfx, int src, int pen, int x, int y, int wrap, int flags )
 {
 	UINT8 cmd;
 
-	UINT8 *ROM		=	memory_region( machine, gfx );
-	size_t ROM_size	=	memory_region_length( machine, gfx );
+	UINT8 *ROM		=	memory_region( gfx );
+	size_t ROM_size	=	memory_region_length( gfx );
 
 	int sx;
 
@@ -507,7 +503,7 @@ popmessage("GFXROM OVER %08x",src);
 
 
 
-static void dynax_blitter_start(running_machine *machine, int flags)
+static void dynax_blitter_start(int flags)
 {
 	int blit_newsrc;
 
@@ -515,7 +511,6 @@ static void dynax_blitter_start(running_machine *machine, int flags)
 
 	blit_newsrc =
 		blitter_drawgfx(
-			machine,
 			0,						// layer
 			dynax_blit_dest,		// layer mask
 			dynax_blit_romregion,	// rom region
@@ -533,11 +528,11 @@ static void dynax_blitter_start(running_machine *machine, int flags)
 	if (update_irq_func)
 	{
 		dynax_blitter_irq = 1;
-		update_irq_func(machine);
+		update_irq_func();
 	}
 }
 
-static void jantouki_blitter_start(running_machine *machine, int flags)
+static void jantouki_blitter_start(int flags)
 {
 	int blit_newsrc;
 
@@ -545,7 +540,6 @@ static void jantouki_blitter_start(running_machine *machine, int flags)
 
 	blit_newsrc =
 		blitter_drawgfx(
-			machine,
 			0,						// layer
 			dynax_blit_dest,		// layer mask
 			dynax_blit_romregion,	// rom region
@@ -563,11 +557,11 @@ static void jantouki_blitter_start(running_machine *machine, int flags)
 	if (update_irq_func)
 	{
 		dynax_blitter_irq = 1;
-		update_irq_func(machine);
+		update_irq_func();
 	}
 }
 
-static void jantouki_blitter2_start(running_machine *machine, int flags)
+static void jantouki_blitter2_start(int flags)
 {
 	int blit2_newsrc;
 
@@ -575,7 +569,6 @@ static void jantouki_blitter2_start(running_machine *machine, int flags)
 
 	blit2_newsrc =
 		blitter_drawgfx(
-			machine,
 			4,							// layer
 			dynax_blit2_dest,			// layer mask
 			dynax_blit2_romregion,		// rom region
@@ -593,7 +586,7 @@ static void jantouki_blitter2_start(running_machine *machine, int flags)
 	if (update_irq_func)
 	{
 		dynax_blitter2_irq = 1;
-		update_irq_func(machine);
+		update_irq_func();
 	}
 }
 
@@ -657,13 +650,13 @@ WRITE8_HANDLER( dynax_blitter_rev2_w )
 {
 	switch (offset)
 	{
-		case 0: dynax_blitter_start(space->machine,data); break;
+		case 0: dynax_blitter_start(data); break;
 		case 1:	blit_x		=	data; break;
 		case 2: blit_y		=	data; break;
 		case 3:	blit_src	=	(blit_src & 0xffff00) | (data << 0); break;
 		case 4: blit_src	=	(blit_src & 0xff00ff) | (data << 8); break;
 		case 5: blit_src	=	(blit_src & 0x00ffff) | (data <<16); break;
-		case 6: dynax_blit_scroll_w(space,0,data); break;
+		case 6: dynax_blit_scroll_w(machine,0,data); break;
 	}
 }
 
@@ -672,13 +665,13 @@ WRITE8_HANDLER( tenkai_blitter_rev2_w )
 {
 	switch (offset)
 	{
-		case 0: dynax_blitter_start(space->machine,data); break;
+		case 0: dynax_blitter_start(data); break;
 		case 1:	blit_x		=	data; break;
 		case 2: blit_y		=	data; break;
 		case 3:	blit_src	=	(blit_src & 0xffff00) | (data << 0); break;
 		case 4: blit_src	=	(blit_src & 0xff00ff) | (data << 8); break;
 		case 5: blit_src	=	(blit_src & 0x00ffff) | (data <<16); break;
-		case 6: tenkai_blit_scroll_w(space,0,data); break;
+		case 6: tenkai_blit_scroll_w(machine,0,data); break;
 	}
 }
 
@@ -687,13 +680,13 @@ WRITE8_HANDLER( jantouki_blitter_rev2_w )
 {
 	switch (offset)
 	{
-		case 0: jantouki_blitter_start(space->machine,data); break;
+		case 0: jantouki_blitter_start(data); break;
 		case 1:	blit_x		=	data; break;
 		case 2: blit_y		=	data; break;
 		case 3:	blit_src	=	(blit_src & 0xffff00) | (data << 0); break;
 		case 4: blit_src	=	(blit_src & 0xff00ff) | (data << 8); break;
 		case 5: blit_src	=	(blit_src & 0x00ffff) | (data <<16); break;
-		case 6: dynax_blit_scroll_w(space,0,data); break;
+		case 6: dynax_blit_scroll_w(machine,0,data); break;
 	}
 }
 
@@ -701,13 +694,13 @@ WRITE8_HANDLER( jantouki_blitter2_rev2_w )
 {
 	switch (offset)
 	{
-		case 0: jantouki_blitter2_start(space->machine,data); break;
+		case 0: jantouki_blitter2_start(data); break;
 		case 1:	blit2_x		=	data; break;
 		case 2: blit2_y		=	data; break;
 		case 3:	blit2_src	=	(blit2_src & 0xffff00) | (data << 0); break;
 		case 4: blit2_src	=	(blit2_src & 0xff00ff) | (data << 8); break;
 		case 5: blit2_src	=	(blit2_src & 0x00ffff) | (data <<16); break;
-		case 6: dynax_blit2_scroll_w(space,0,data); break;
+		case 6: dynax_blit2_scroll_w(machine,0,data); break;
 	}
 }
 
@@ -728,7 +721,7 @@ static const int priority_mjelctrn[8] = { 0x0231, 0x0321, 0x2031, 0x2301, 0x3021
 
 static void Video_Reset(void)
 {
-	dynax_blit_romregion = "gfx1";			dynax_blit2_romregion = "gfx1";
+	dynax_blit_romregion = REGION_GFX1;		dynax_blit2_romregion = REGION_GFX1;
 	dynax_blit_dest = -1;					dynax_blit2_dest = -1;
 	dynax_blit_pen = 0x7;					dynax_blit2_pen = 0x7;
 	dynax_blit_palbank = 0;					dynax_blit2_palbank = 0;
@@ -746,14 +739,14 @@ static void Video_Reset(void)
 
 VIDEO_START( hanamai )
 {
-	dynax_pixmap[0][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[0][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[1][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[1][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[2][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[2][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[3][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[3][1] = auto_alloc_array(machine, UINT8, 256*256);
+	dynax_pixmap[0][0] = auto_malloc(256*256);
+	dynax_pixmap[0][1] = auto_malloc(256*256);
+	dynax_pixmap[1][0] = auto_malloc(256*256);
+	dynax_pixmap[1][1] = auto_malloc(256*256);
+	dynax_pixmap[2][0] = auto_malloc(256*256);
+	dynax_pixmap[2][1] = auto_malloc(256*256);
+	dynax_pixmap[3][0] = auto_malloc(256*256);
+	dynax_pixmap[3][1] = auto_malloc(256*256);
 
 	Video_Reset();
 	layer_layout = LAYOUT_HANAMAI;
@@ -761,14 +754,14 @@ VIDEO_START( hanamai )
 
 VIDEO_START( hnoridur )
 {
-	dynax_pixmap[0][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[0][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[1][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[1][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[2][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[2][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[3][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[3][1] = auto_alloc_array(machine, UINT8, 256*256);
+	dynax_pixmap[0][0] = auto_malloc(256*256);
+	dynax_pixmap[0][1] = auto_malloc(256*256);
+	dynax_pixmap[1][0] = auto_malloc(256*256);
+	dynax_pixmap[1][1] = auto_malloc(256*256);
+	dynax_pixmap[2][0] = auto_malloc(256*256);
+	dynax_pixmap[2][1] = auto_malloc(256*256);
+	dynax_pixmap[3][0] = auto_malloc(256*256);
+	dynax_pixmap[3][1] = auto_malloc(256*256);
 
 	Video_Reset();
 	layer_layout = LAYOUT_HNORIDUR;
@@ -784,12 +777,12 @@ VIDEO_START( mcnpshnt )
 
 VIDEO_START( sprtmtch )
 {
-	dynax_pixmap[0][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[0][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[1][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[1][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[2][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[2][1] = auto_alloc_array(machine, UINT8, 256*256);
+	dynax_pixmap[0][0] = auto_malloc(256*256);
+	dynax_pixmap[0][1] = auto_malloc(256*256);
+	dynax_pixmap[1][0] = auto_malloc(256*256);
+	dynax_pixmap[1][1] = auto_malloc(256*256);
+	dynax_pixmap[2][0] = auto_malloc(256*256);
+	dynax_pixmap[2][1] = auto_malloc(256*256);
 
 	Video_Reset();
 	layer_layout = LAYOUT_DRGPUNCH;
@@ -797,22 +790,22 @@ VIDEO_START( sprtmtch )
 
 VIDEO_START( jantouki )
 {
-	dynax_pixmap[0][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[0][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[1][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[1][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[2][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[2][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[3][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[3][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[4][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[4][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[5][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[5][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[6][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[6][1] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[7][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[7][1] = auto_alloc_array(machine, UINT8, 256*256);
+	dynax_pixmap[0][0] = auto_malloc(256*256);
+	dynax_pixmap[0][1] = auto_malloc(256*256);
+	dynax_pixmap[1][0] = auto_malloc(256*256);
+	dynax_pixmap[1][1] = auto_malloc(256*256);
+	dynax_pixmap[2][0] = auto_malloc(256*256);
+	dynax_pixmap[2][1] = auto_malloc(256*256);
+	dynax_pixmap[3][0] = auto_malloc(256*256);
+	dynax_pixmap[3][1] = auto_malloc(256*256);
+	dynax_pixmap[4][0] = auto_malloc(256*256);
+	dynax_pixmap[4][1] = auto_malloc(256*256);
+	dynax_pixmap[5][0] = auto_malloc(256*256);
+	dynax_pixmap[5][1] = auto_malloc(256*256);
+	dynax_pixmap[6][0] = auto_malloc(256*256);
+	dynax_pixmap[6][1] = auto_malloc(256*256);
+	dynax_pixmap[7][0] = auto_malloc(256*256);
+	dynax_pixmap[7][1] = auto_malloc(256*256);
 
 	Video_Reset();
 	layer_layout = LAYOUT_JANTOUKI;
@@ -822,8 +815,8 @@ VIDEO_START( jantouki )
 
 VIDEO_START( mjdialq2 )
 {
-	dynax_pixmap[0][0] = auto_alloc_array(machine, UINT8, 256*256);
-	dynax_pixmap[1][0] = auto_alloc_array(machine, UINT8, 256*256);
+	dynax_pixmap[0][0] = auto_malloc(256*256);
+	dynax_pixmap[1][0] = auto_malloc(256*256);
 
 	Video_Reset();
 	layer_layout = LAYOUT_MJDIALQ2;
@@ -1053,20 +1046,20 @@ WRITE8_HANDLER( tenkai_priority_w )
 	hanamai_priority = BITSWAP8(data, 3,2,1,0, 4,7,5,6);
 }
 
-static int debug_mask(running_machine *machine)
+static int debug_mask(void)
 {
 #ifdef MAME_DEBUG
 	int msk = 0;
-	if (input_code_pressed(machine, KEYCODE_Z))
+	if (input_code_pressed(KEYCODE_Z))
 	{
-		if (input_code_pressed(machine, KEYCODE_Q))	msk |= 0x01;	// layer 0
-		if (input_code_pressed(machine, KEYCODE_W))	msk |= 0x02;	// layer 1
-		if (input_code_pressed(machine, KEYCODE_E))	msk |= 0x04;	// layer 2
-		if (input_code_pressed(machine, KEYCODE_R))	msk |= 0x08;	// layer 3
-		if (input_code_pressed(machine, KEYCODE_A))	msk |= 0x10;	// layer 4
-		if (input_code_pressed(machine, KEYCODE_S))	msk |= 0x20;	// layer 5
-		if (input_code_pressed(machine, KEYCODE_D))	msk |= 0x40;	// layer 6
-		if (input_code_pressed(machine, KEYCODE_F))	msk |= 0x80;	// layer 7
+		if (input_code_pressed(KEYCODE_Q))	msk |= 0x01;	// layer 0
+		if (input_code_pressed(KEYCODE_W))	msk |= 0x02;	// layer 1
+		if (input_code_pressed(KEYCODE_E))	msk |= 0x04;	// layer 2
+		if (input_code_pressed(KEYCODE_R))	msk |= 0x08;	// layer 3
+		if (input_code_pressed(KEYCODE_A))	msk |= 0x10;	// layer 4
+		if (input_code_pressed(KEYCODE_S))	msk |= 0x20;	// layer 5
+		if (input_code_pressed(KEYCODE_D))	msk |= 0x40;	// layer 6
+		if (input_code_pressed(KEYCODE_F))	msk |= 0x80;	// layer 7
 		if (msk != 0)	return msk;
 	}
 #endif
@@ -1079,33 +1072,33 @@ static int debug_mask(running_machine *machine)
     I,O        -  Change palette (-,+)
     J,K & N,M  -  Change "tile"  (-,+, slow & fast)
     R          -  move "tile" to the next 1/8th of the gfx  */
-static int debug_viewer(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect)
+static int debug_viewer(bitmap_t *bitmap,const rectangle *cliprect)
 {
 #ifdef MAME_DEBUG
 	static int toggle;
-	if (input_code_pressed_once(machine, KEYCODE_T))	toggle = 1-toggle;
+	if (input_code_pressed_once(KEYCODE_T))	toggle = 1-toggle;
 	if (toggle)	{
-		UINT8 *RAM	=	memory_region( machine, "gfx1" );
-		size_t size		=	memory_region_length( machine, "gfx1" );
+		UINT8 *RAM	=	memory_region( REGION_GFX1 );
+		size_t size		=	memory_region_length( REGION_GFX1 );
 		static int i = 0, c = 0, r = 0;
 
-		if (input_code_pressed_once(machine, KEYCODE_I))	c = (c-1) & 0x1f;
-		if (input_code_pressed_once(machine, KEYCODE_O))	c = (c+1) & 0x1f;
-		if (input_code_pressed_once(machine, KEYCODE_R))	{ r = (r+1) & 0x7;	i = size/8 * r; }
-		if (input_code_pressed(machine, KEYCODE_M) | input_code_pressed_once(machine, KEYCODE_K))	{
+		if (input_code_pressed_once(KEYCODE_I))	c = (c-1) & 0x1f;
+		if (input_code_pressed_once(KEYCODE_O))	c = (c+1) & 0x1f;
+		if (input_code_pressed_once(KEYCODE_R))	{ r = (r+1) & 0x7;	i = size/8 * r; }
+		if (input_code_pressed(KEYCODE_M) | input_code_pressed_once(KEYCODE_K))	{
 			while( i < size && RAM[i] ) i++;		while( i < size && !RAM[i] ) i++;	}
-		if (input_code_pressed(machine, KEYCODE_N) | input_code_pressed_once(machine, KEYCODE_J))	{
+		if (input_code_pressed(KEYCODE_N) | input_code_pressed_once(KEYCODE_J))	{
 			if (i >= 2) i-=2;	while( i > 0 && RAM[i] ) i--;	i++;	}
 
 		dynax_blit_palettes = (c & 0xf) * 0x111;
 		dynax_blit_palbank  = (c >>  4) & 1;
 
-		bitmap_fill(bitmap,cliprect,0);
+		fillbitmap(bitmap,0,cliprect);
 		memset(dynax_pixmap[0][0],0,sizeof(UINT8)*0x100*0x100);
 		if (layer_layout != LAYOUT_MJDIALQ2)
 			memset(dynax_pixmap[0][1],0,sizeof(UINT8)*0x100*0x100);
 		for (hanamai_layer_half = 0; hanamai_layer_half < 2; hanamai_layer_half++)
-			blitter_drawgfx(machine,0,1,"gfx1",i,0,cliprect->min_x,cliprect->min_y,3,0);
+			blitter_drawgfx(0,1,REGION_GFX1,i,0,cliprect->min_x,cliprect->min_y,3,0);
 		if (layer_layout != LAYOUT_MJDIALQ2)	hanamai_copylayer(bitmap, cliprect, 0);
 		else									mjdialq2_copylayer(bitmap,cliprect, 0);
 		popmessage("%06X C%02X",i,c);
@@ -1123,11 +1116,13 @@ VIDEO_UPDATE( hanamai )
 	int layers_ctrl = ~dynax_layer_enable;
 	int lay[4];
 
-	if (debug_viewer(screen->machine,bitmap,cliprect))	return 0;
-	layers_ctrl &= debug_mask(screen->machine);
+	if (debug_viewer(bitmap,cliprect))	return 0;
+	layers_ctrl &= debug_mask();
 
-	bitmap_fill(bitmap, cliprect,
-		(dynax_blit_backpen & 0xff) + (dynax_blit_palbank & 1) * 256);
+	fillbitmap(
+		bitmap,
+		(dynax_blit_backpen & 0xff) + (dynax_blit_palbank & 1) * 256,
+		cliprect);
 
 	/* bit 4 = display enable? */
 	if (!(hanamai_priority & 0x10)) return 0;
@@ -1157,11 +1152,13 @@ VIDEO_UPDATE( hnoridur )
 	int lay[4];
 	int pri;
 
-	if (debug_viewer(screen->machine,bitmap,cliprect))	return 0;
-	layers_ctrl &= debug_mask(screen->machine);
+	if (debug_viewer(bitmap,cliprect))	return 0;
+	layers_ctrl &= debug_mask();
 
-	bitmap_fill(bitmap, cliprect,
-		(dynax_blit_backpen & 0xff) + (dynax_blit_palbank & 0x0f) * 256);
+	fillbitmap(
+		bitmap,
+		(dynax_blit_backpen & 0xff) + (dynax_blit_palbank & 0x0f) * 256,
+		cliprect);
 
 	pri = hanamai_priority >> 4;
 
@@ -1190,11 +1187,13 @@ VIDEO_UPDATE( sprtmtch )
 {
 	int layers_ctrl = ~dynax_layer_enable;
 
-	if (debug_viewer(screen->machine,bitmap,cliprect))	return 0;
-	layers_ctrl &= debug_mask(screen->machine);
+	if (debug_viewer(bitmap,cliprect))	return 0;
+	layers_ctrl &= debug_mask();
 
-	bitmap_fill(bitmap, cliprect,
-		(dynax_blit_backpen & 0xff) + (dynax_blit_palbank & 1) * 256);
+	fillbitmap(
+		bitmap,
+		(dynax_blit_backpen & 0xff) + (dynax_blit_palbank & 1) * 256,
+		cliprect);
 
 	if (layers_ctrl & 1)	hanamai_copylayer( bitmap, cliprect, 0 );
 	if (layers_ctrl & 2)	hanamai_copylayer( bitmap, cliprect, 1 );
@@ -1206,14 +1205,16 @@ VIDEO_UPDATE( jantouki )
 {
 	int layers_ctrl = dynax_layer_enable;
 
-	const device_config *top_screen    = devtag_get_device(screen->machine, "top");
-	const device_config *bottom_screen = devtag_get_device(screen->machine, "bottom");
+	const device_config *top_screen    = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "top");
+	const device_config *bottom_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "bottom");
 
-	if (debug_viewer(screen->machine,bitmap,cliprect))	return 0;
-	layers_ctrl &= debug_mask(screen->machine);
+	if (debug_viewer(bitmap,cliprect))	return 0;
+	layers_ctrl &= debug_mask();
 
-	bitmap_fill(bitmap, cliprect,
-		(dynax_blit_backpen & 0xff) + (dynax_blit_palbank & 1) * 256);
+	fillbitmap(
+		bitmap,
+		(dynax_blit_backpen & 0xff) + (dynax_blit_palbank & 1) * 256,
+		cliprect);
 
 	if (screen == top_screen)
 	{
@@ -1238,11 +1239,13 @@ VIDEO_UPDATE( mjdialq2 )
 {
 	int layers_ctrl = ~dynax_layer_enable;
 
-	if (debug_viewer(screen->machine,bitmap,cliprect))	return 0;
-	layers_ctrl &= debug_mask(screen->machine);
+	if (debug_viewer(bitmap,cliprect))	return 0;
+	layers_ctrl &= debug_mask();
 
-	bitmap_fill(bitmap, cliprect,
-		(dynax_blit_backpen & 0xff) + (dynax_blit_palbank & 1) * 256);
+	fillbitmap(
+		bitmap,
+		(dynax_blit_backpen & 0xff) + (dynax_blit_palbank & 1) * 256,
+		cliprect);
 
 	if (layers_ctrl & 1)	mjdialq2_copylayer( bitmap, cliprect, 0 );
 	if (layers_ctrl & 2)	mjdialq2_copylayer( bitmap, cliprect, 1 );
@@ -1265,7 +1268,7 @@ VIDEO_UPDATE(htengoku)
 	// format and let VIDEO_UPDATE(ddenlovr) do the final compositing (priorities + palettes)
 	for (layer = 0; layer < 4; layer++)
 	{
-		bitmap_fill(bitmap,cliprect,0);
+		fillbitmap(bitmap,0,cliprect);
 		hanamai_copylayer( bitmap, cliprect, layer );
 
 		for (y=0; y < 256; y++)

@@ -7,7 +7,7 @@
 ******************************************************************************/
 
 #include "driver.h"
-#include "includes/niyanpai.h"
+#include "deprecat.h"
 
 
 #define	VRAM_MAX	3
@@ -34,8 +34,8 @@ static UINT16 *niyanpai_palette;
 static UINT8 *niyanpai_clut[VRAM_MAX];
 
 
-static void niyanpai_vramflip(running_machine *machine, int vram);
-static void niyanpai_gfxdraw(running_machine *machine, int vram);
+static void niyanpai_vramflip(int vram);
+static void niyanpai_gfxdraw(int vram);
 
 
 /******************************************************************************
@@ -68,7 +68,7 @@ WRITE16_HANDLER( niyanpai_palette_w )
 			g  = ((niyanpai_palette[(0x080 + (offs_h * 0x180) + offs_l)] & 0xff00) >> 8);
 			b  = ((niyanpai_palette[(0x100 + (offs_h * 0x180) + offs_l)] & 0xff00) >> 8);
 
-			palette_set_color(space->machine, ((offs_h << 8) + (offs_l << 1) + 0), MAKE_RGB(r, g, b));
+			palette_set_color(machine, ((offs_h << 8) + (offs_l << 1) + 0), MAKE_RGB(r, g, b));
 		}
 
 		if (ACCESSING_BITS_0_7)
@@ -77,7 +77,7 @@ WRITE16_HANDLER( niyanpai_palette_w )
 			g  = ((niyanpai_palette[(0x080 + (offs_h * 0x180) + offs_l)] & 0x00ff) >> 0);
 			b  = ((niyanpai_palette[(0x100 + (offs_h * 0x180) + offs_l)] & 0x00ff) >> 0);
 
-			palette_set_color(space->machine, ((offs_h << 8) + (offs_l << 1) + 1), MAKE_RGB(r, g, b));
+			palette_set_color(machine, ((offs_h << 8) + (offs_l << 1) + 1), MAKE_RGB(r, g, b));
 		}
 	}
 }
@@ -86,10 +86,10 @@ WRITE16_HANDLER( niyanpai_palette_w )
 
 
 ******************************************************************************/
-static int niyanpai_blitter_r(running_machine *machine, int vram, int offset)
+static int niyanpai_blitter_r(int vram, int offset)
 {
 	int ret;
-	UINT8 *GFXROM = memory_region(machine, "gfx1");
+	UINT8 *GFXROM = memory_region(REGION_GFX1);
 
 	switch (offset)
 	{
@@ -101,7 +101,7 @@ static int niyanpai_blitter_r(running_machine *machine, int vram, int offset)
 	return ret;
 }
 
-static void niyanpai_blitter_w(running_machine *machine, int vram, int offset, int data)
+static void niyanpai_blitter_w(int vram, int offset, int data)
 {
 	switch (offset)
 	{
@@ -113,7 +113,7 @@ static void niyanpai_blitter_w(running_machine *machine, int vram, int offset, i
 				//  if (data & 0x20) popmessage("Unknown GFX Flag!! (0x20)");
 					niyanpai_flipscreen[vram] = (data & 0x40) ? 0 : 1;
 					niyanpai_dispflag[vram] = (data & 0x80) ? 1 : 0;
-					niyanpai_vramflip(machine, vram);
+					niyanpai_vramflip(vram);
 					break;
 		case 0x01:	niyanpai_scrollx[vram] = (niyanpai_scrollx[vram] & 0x0100) | data; break;
 		case 0x02:	niyanpai_scrollx[vram] = (niyanpai_scrollx[vram] & 0x00ff) | ((data << 8) & 0x0100); break;
@@ -128,7 +128,7 @@ static void niyanpai_blitter_w(running_machine *machine, int vram, int offset, i
 		case 0x0b:	blitter_destx[vram] = (blitter_destx[vram]  & 0x00ff) | (data << 8); break;
 		case 0x0c:	blitter_desty[vram] = (blitter_desty[vram]  & 0xff00) | data; break;
 		case 0x0d:	blitter_desty[vram] = (blitter_desty[vram]  & 0x00ff) | (data << 8);
-					niyanpai_gfxdraw(machine, vram);
+					niyanpai_gfxdraw(vram);
 					break;
 		default:	break;
 	}
@@ -148,13 +148,13 @@ static void niyanpai_clut_w(int vram, int offset, int data)
 
 
 ******************************************************************************/
-static void niyanpai_vramflip(running_machine *machine, int vram)
+static void niyanpai_vramflip(int vram)
 {
 	static int niyanpai_flipscreen_old[VRAM_MAX] = { 0, 0, 0 };
 	int x, y;
 	UINT16 color1, color2;
-	int width = video_screen_get_width(machine->primary_screen);
-	int height = video_screen_get_height(machine->primary_screen);
+	int width = video_screen_get_width(Machine->primary_screen);
+	int height = video_screen_get_height(Machine->primary_screen);
 
 	if (niyanpai_flipscreen[vram] == niyanpai_flipscreen_old[vram]) return;
 
@@ -184,9 +184,9 @@ static void niyanpai_vramflip(running_machine *machine, int vram)
 	niyanpai_screen_refresh = 1;
 }
 
-static void update_pixel(running_machine *machine, int vram, int x, int y)
+static void update_pixel(int vram, int x, int y)
 {
-	UINT16 color = niyanpai_videoram[vram][(y * video_screen_get_width(machine->primary_screen)) + x];
+	UINT16 color = niyanpai_videoram[vram][(y * video_screen_get_width(Machine->primary_screen)) + x];
 	*BITMAP_ADDR16(niyanpai_tmpbitmap[vram], y, x) = color;
 }
 
@@ -195,10 +195,10 @@ static TIMER_CALLBACK( blitter_timer_callback )
 	nb19010_busyflag = 1;
 }
 
-static void niyanpai_gfxdraw(running_machine *machine, int vram)
+static void niyanpai_gfxdraw(int vram)
 {
-	UINT8 *GFX = memory_region(machine, "gfx1");
-	int width = video_screen_get_width(machine->primary_screen);
+	UINT8 *GFX = memory_region(REGION_GFX1);
+	int width = video_screen_get_width(Machine->primary_screen);
 
 	int x, y;
 	int dx1, dx2, dy;
@@ -207,7 +207,7 @@ static void niyanpai_gfxdraw(running_machine *machine, int vram)
 	int skipx, skipy;
 	int ctrx, ctry;
 	UINT16 color, color1, color2;
-	int gfxaddr, gfxlen;
+	int gfxaddr;
 
 	nb19010_busyctr = 0;
 
@@ -244,20 +244,19 @@ static void niyanpai_gfxdraw(running_machine *machine, int vram)
 		skipy = -1;
 	}
 
-	gfxlen = memory_region_length(machine, "gfx1");
 	gfxaddr = ((blitter_src_addr[vram] + 2) & 0x00ffffff);
 
 	for (y = starty, ctry = sizey; ctry >= 0; y += skipy, ctry--)
 	{
 		for (x = startx, ctrx = sizex; ctrx >= 0; x += skipx, ctrx--)
 		{
-			if ((gfxaddr > (gfxlen - 1)))
+			if ((gfxaddr > (memory_region_length(REGION_GFX1) - 1)))
 			{
 #ifdef MAME_DEBUG
 				popmessage("GFXROM ADDR OVER:%08X DX,%d,DY:%d,SX:%d,SY:%d", gfxaddr, startx, starty, sizex,sizey);
 				logerror("GFXROM ADDR OVER:%08X DX,%d,DY:%d,SX:%d,SY:%d\n", gfxaddr, startx, starty, sizex,sizey);
 #endif
-				gfxaddr &= (gfxlen - 1);
+				gfxaddr &= (memory_region_length(REGION_GFX1) - 1);
 			}
 
 			color = GFX[gfxaddr++];
@@ -328,12 +327,12 @@ static void niyanpai_gfxdraw(running_machine *machine, int vram)
 			if (((color1 & 0x00ff) != 0x00ff) || (!niyanpai_transparency[vram]))
 			{
 				niyanpai_videoram[vram][(dy * width) + dx1] = color1;
-				update_pixel(machine, vram, dx1, dy);
+				update_pixel(vram, dx1, dy);
 			}
 			if (((color2 & 0x00ff) != 0x00ff) || (!niyanpai_transparency[vram]))
 			{
 				niyanpai_videoram[vram][(dy * width) + dx2] = color2;
-				update_pixel(machine, vram, dx2, dy);
+				update_pixel(vram, dx2, dy);
 			}
 
 			nb19010_busyctr++;
@@ -347,20 +346,20 @@ static void niyanpai_gfxdraw(running_machine *machine, int vram)
 	}
 
 	nb19010_busyflag = 0;
-	timer_set(machine, ATTOTIME_IN_NSEC(1650 * nb19010_busyctr), NULL, 0, blitter_timer_callback);
+	timer_set(ATTOTIME_IN_NSEC(1650 * nb19010_busyctr), NULL, 0, blitter_timer_callback);
 }
 
 /******************************************************************************
 
 
 ******************************************************************************/
-WRITE16_HANDLER( niyanpai_blitter_0_w )	{ niyanpai_blitter_w(space->machine, 0, offset, data); }
-WRITE16_HANDLER( niyanpai_blitter_1_w )	{ niyanpai_blitter_w(space->machine, 1, offset, data); }
-WRITE16_HANDLER( niyanpai_blitter_2_w )	{ niyanpai_blitter_w(space->machine, 2, offset, data); }
+WRITE16_HANDLER( niyanpai_blitter_0_w )	{ niyanpai_blitter_w(0, offset, data); }
+WRITE16_HANDLER( niyanpai_blitter_1_w )	{ niyanpai_blitter_w(1, offset, data); }
+WRITE16_HANDLER( niyanpai_blitter_2_w )	{ niyanpai_blitter_w(2, offset, data); }
 
-READ16_HANDLER( niyanpai_blitter_0_r )	{ return niyanpai_blitter_r(space->machine, 0, offset); }
-READ16_HANDLER( niyanpai_blitter_1_r )	{ return niyanpai_blitter_r(space->machine, 1, offset); }
-READ16_HANDLER( niyanpai_blitter_2_r )	{ return niyanpai_blitter_r(space->machine, 2, offset); }
+READ16_HANDLER( niyanpai_blitter_0_r )	{ return niyanpai_blitter_r(0, offset); }
+READ16_HANDLER( niyanpai_blitter_1_r )	{ return niyanpai_blitter_r(1, offset); }
+READ16_HANDLER( niyanpai_blitter_2_r )	{ return niyanpai_blitter_r(2, offset); }
 
 WRITE16_HANDLER( niyanpai_clut_0_w )	{ niyanpai_clut_w(0, offset, data); }
 WRITE16_HANDLER( niyanpai_clut_1_w )	{ niyanpai_clut_w(1, offset, data); }
@@ -382,16 +381,22 @@ VIDEO_START( niyanpai )
 	niyanpai_tmpbitmap[0] = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	niyanpai_tmpbitmap[1] = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	niyanpai_tmpbitmap[2] = video_screen_auto_bitmap_alloc(machine->primary_screen);
-	niyanpai_videoram[0] = auto_alloc_array_clear(machine, UINT16, width * height);
-	niyanpai_videoram[1] = auto_alloc_array_clear(machine, UINT16, width * height);
-	niyanpai_videoram[2] = auto_alloc_array_clear(machine, UINT16, width * height);
-	niyanpai_videoworkram[0] = auto_alloc_array_clear(machine, UINT16, width * height);
-	niyanpai_videoworkram[1] = auto_alloc_array_clear(machine, UINT16, width * height);
-	niyanpai_videoworkram[2] = auto_alloc_array_clear(machine, UINT16, width * height);
-	niyanpai_palette = auto_alloc_array(machine, UINT16, 0x480);
-	niyanpai_clut[0] = auto_alloc_array(machine, UINT8, 0x1000);
-	niyanpai_clut[1] = auto_alloc_array(machine, UINT8, 0x1000);
-	niyanpai_clut[2] = auto_alloc_array(machine, UINT8, 0x1000);
+	niyanpai_videoram[0] = auto_malloc(width * height * sizeof(short));
+	niyanpai_videoram[1] = auto_malloc(width * height * sizeof(short));
+	niyanpai_videoram[2] = auto_malloc(width * height * sizeof(short));
+	niyanpai_videoworkram[0] = auto_malloc(width * height * sizeof(short));
+	niyanpai_videoworkram[1] = auto_malloc(width * height * sizeof(short));
+	niyanpai_videoworkram[2] = auto_malloc(width * height * sizeof(short));
+	niyanpai_palette = auto_malloc(0x480 * sizeof(short));
+	niyanpai_clut[0] = auto_malloc(0x1000 * sizeof(char));
+	niyanpai_clut[1] = auto_malloc(0x1000 * sizeof(char));
+	niyanpai_clut[2] = auto_malloc(0x1000 * sizeof(char));
+	memset(niyanpai_videoram[0], 0x0000, (width * height * sizeof(short)));
+	memset(niyanpai_videoram[1], 0x0000, (width * height * sizeof(short)));
+	memset(niyanpai_videoram[2], 0x0000, (width * height * sizeof(short)));
+	memset(niyanpai_videoworkram[0], 0x0000, (width * height * sizeof(short)));
+	memset(niyanpai_videoworkram[1], 0x0000, (width * height * sizeof(short)));
+	memset(niyanpai_videoworkram[2], 0x0000, (width * height * sizeof(short)));
 	nb19010_busyflag = 1;
 }
 
@@ -415,9 +420,9 @@ VIDEO_UPDATE( niyanpai )
 		for (y = 0; y < height; y++)
 			for (x = 0; x < width; x++)
 			{
-				update_pixel(screen->machine, 0, x, y);
-				update_pixel(screen->machine, 1, x, y);
-				update_pixel(screen->machine, 2, x, y);
+				update_pixel(0, x, y);
+				update_pixel(1, x, y);
+				update_pixel(2, x, y);
 			}
 	}
 
@@ -438,7 +443,7 @@ VIDEO_UPDATE( niyanpai )
 	if (niyanpai_dispflag[0])
 		copyscrollbitmap(bitmap, niyanpai_tmpbitmap[0], 1, &scrollx[0], 1, &scrolly[0], cliprect);
 	else
-		bitmap_fill(bitmap, 0, 0x00ff);
+		fillbitmap(bitmap, 0x00ff, 0);
 
 	if (niyanpai_dispflag[1])
 		copyscrollbitmap_trans(bitmap, niyanpai_tmpbitmap[1], 1, &scrollx[1], 1, &scrolly[1], cliprect, 0x01ff);

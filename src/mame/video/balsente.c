@@ -35,19 +35,19 @@ VIDEO_START( balsente )
 {
 	/* reset the system */
 	palettebank_vis = 0;
-	sprite_bank[0] = memory_region(machine, "gfx1");
-	sprite_bank[1] = memory_region(machine, "gfx1") + 0x10000;
+	sprite_bank[0] = memory_region(REGION_GFX1);
+	sprite_bank[1] = memory_region(REGION_GFX1) + 0x10000;
 
 	/* allocate a local copy of video RAM */
-	local_videoram = auto_alloc_array(machine, UINT8, 256 * 256);
+	local_videoram = auto_malloc(256 * 256);
 
 	/* determine sprite size */
-	sprite_data = memory_region(machine, "gfx1");
-	sprite_mask = memory_region_length(machine, "gfx1") - 1;
+	sprite_data = memory_region(REGION_GFX1);
+	sprite_mask = memory_region_length(REGION_GFX1) - 1;
 
 	/* register for saving */
-	state_save_register_global_pointer(machine, local_videoram, 256 * 256);
-	state_save_register_global(machine, palettebank_vis);
+	state_save_register_global_pointer(local_videoram, 256 * 256);
+	state_save_register_global(palettebank_vis);
 }
 
 
@@ -81,11 +81,11 @@ WRITE8_HANDLER( balsente_palette_select_w )
 	if (palettebank_vis != (data & 3))
 	{
 		/* update the scanline palette */
-		video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen) - 1 + BALSENTE_VBEND);
+		video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen) - 1 + BALSENTE_VBEND);
 		palettebank_vis = data & 3;
 	}
 
-	logerror("balsente_palette_select_w(%d) scanline=%d\n", data & 3, video_screen_get_vpos(space->machine->primary_screen));
+	logerror("balsente_palette_select_w(%d) scanline=%d\n", data & 3, video_screen_get_vpos(machine->primary_screen));
 }
 
 
@@ -106,7 +106,7 @@ WRITE8_HANDLER( balsente_paletteram_w )
 	g = paletteram[(offset & ~3) + 1];
 	b = paletteram[(offset & ~3) + 2];
 
-	palette_set_color_rgb(space->machine, offset / 4, pal4bit(r), pal4bit(g), pal4bit(b));
+	palette_set_color_rgb(machine, offset / 4, pal4bit(r), pal4bit(g), pal4bit(b));
 }
 
 
@@ -122,11 +122,11 @@ WRITE8_HANDLER( shrike_sprite_select_w )
 	if( sprite_data != sprite_bank[(data & 0x80 >> 7) ^ 1 ])
 	{
 		logerror( "shrike_sprite_select_w( 0x%02x )\n", data );
-		video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen) - 1 + BALSENTE_VBEND);
+		video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen) - 1 + BALSENTE_VBEND);
 		sprite_data = sprite_bank[(data & 0x80 >> 7) ^ 1];
 	}
 
-	shrike_shared_6809_w( space, 1, data );
+	shrike_shared_6809_w( machine, 1, data );
 }
 
 
@@ -227,7 +227,7 @@ VIDEO_UPDATE( balsente )
 
 	/* draw scanlines from the VRAM directly */
 	for (y = cliprect->min_y; y <= cliprect->max_y; y++)
-		draw_scanline8(bitmap, 0, y, 256, &local_videoram[(y - BALSENTE_VBEND) * 256], pens);
+		draw_scanline8(bitmap, 0, y, 256, &local_videoram[(y - BALSENTE_VBEND) * 256], pens, -1);
 
 	/* draw the sprite images */
 	for (i = 0; i < 40; i++)

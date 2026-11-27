@@ -11,7 +11,6 @@
 ***************************************************************************/
 
 #include "x86log.h"
-#include "mame.h"
 
 #include <stddef.h>
 
@@ -42,8 +41,8 @@ struct _log_comment
 
 
 /* data ranges */
-typedef struct _data_range_t data_range_t;
-struct _data_range_t
+typedef struct _data_range data_range;
+struct _data_range
 {
 	x86code *		base;
 	x86code *		end;
@@ -57,7 +56,7 @@ struct _x86log_context
 	astring *		filename;						/* name of the file */
 	FILE *			file;							/* file we are logging to */
 
-	data_range_t	data_range[MAX_DATA_RANGES];	/* list of data ranges */
+	data_range 		data_range[MAX_DATA_RANGES];	/* list of data ranges */
 	int				data_range_count;				/* number of data ranges */
 
 	log_comment 	comment_list[MAX_COMMENTS];		/* list of comments */
@@ -74,7 +73,7 @@ struct _x86log_context
 ***************************************************************************/
 
 static void reset_log(x86log_context *log);
-extern int i386_dasm_one(char *buffer, UINT64 eip, const UINT8 *oprom, int mode);
+static int x86log_i386_dasm_one_ex(char *buffer, UINT64 eip, const UINT8 *oprom, int mode);
 
 
 
@@ -91,7 +90,8 @@ x86log_context *x86log_create_context(const char *filename)
 	x86log_context *log;
 
 	/* allocate the log */
-	log = alloc_clear_or_die(x86log_context);
+	log = malloc_or_die(sizeof(*log));
+	memset(log, 0, sizeof(*log));
 
 	/* allocate the filename */
 	log->filename = astring_dupc(filename);
@@ -160,7 +160,7 @@ void x86log_add_comment(x86log_context *log, x86code *base, const char *format, 
 
 void x86log_mark_as_data(x86log_context *log, x86code *base, x86code *end, int size)
 {
-	data_range_t *data;
+	data_range *data;
 
 	assert(log->data_range_count < MAX_DATA_RANGES);
 	assert(end >= base);
@@ -190,8 +190,8 @@ void x86log_disasm_code_range(x86log_context *log, const char *label, x86code *s
 {
 	const log_comment *lastcomment = &log->comment_list[log->comment_count];
 	const log_comment *curcomment = &log->comment_list[0];
-	const data_range_t *lastdata = &log->data_range[log->data_range_count];
-	const data_range_t *curdata = &log->data_range[0];
+	const data_range *lastdata = &log->data_range[log->data_range_count];
+	const data_range *curdata = &log->data_range[0];
 	x86code *cur = start;
 
 	/* print the optional label */
@@ -237,9 +237,9 @@ void x86log_disasm_code_range(x86log_context *log, const char *label, x86code *s
 		else
 		{
 #ifdef PTR64
-			bytes = i386_dasm_one(buffer, (FPTR)cur, cur, 64) & DASMFLAG_LENGTHMASK;
+			bytes = x86log_i386_dasm_one_ex(buffer, (FPTR)cur, cur, 64) & DASMFLAG_LENGTHMASK;
 #else
-			bytes = i386_dasm_one(buffer, (FPTR)cur, cur, 32) & DASMFLAG_LENGTHMASK;
+			bytes = x86log_i386_dasm_one_ex(buffer, (FPTR)cur, cur, 32) & DASMFLAG_LENGTHMASK;
 #endif
 		}
 
@@ -305,3 +305,13 @@ static void reset_log(x86log_context *log)
 	log->comment_count = 0;
 	log->comment_pool_next = log->comment_pool;
 }
+
+
+
+/***************************************************************************
+    DISASSEMBLERS
+***************************************************************************/
+
+#define i386_dasm_one x86log_i386_dasm_one
+#define i386_dasm_one_ex x86log_i386_dasm_one_ex
+#include "cpu/i386/i386dasm.c"

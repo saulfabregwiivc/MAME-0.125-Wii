@@ -12,6 +12,7 @@
 #include "driver.h"
 #include "tilemap.h"
 #include "profiler.h"
+#include "deprecat.h"
 
 
 /***************************************************************************
@@ -46,8 +47,8 @@ typedef enum
 
 
 /* internal blitting callbacks */
-typedef void (*blitmask_func)(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-typedef void (*blitopaque_func)(void *dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
+typedef void (*blitmask_func)(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode);
+typedef void (*blitopaque_func)(void *dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode);
 
 
 /* blitting parameters for rendering */
@@ -61,7 +62,6 @@ struct _blit_parameters
 	UINT32 				tilemap_priority_code;
 	UINT8				mask;
 	UINT8				value;
-	UINT8				alpha;
 };
 
 
@@ -69,7 +69,6 @@ struct _blit_parameters
 struct _tilemap
 {
 	tilemap *					next;				/* pointer to next tilemap */
-	running_machine *			machine;			/* pointer back to the owning machine */
 
 	/* basic tilemap metrics */
 	UINT32						rows;				/* number of tile rows */
@@ -80,14 +79,14 @@ struct _tilemap
 	UINT32						height;				/* height of the full tilemap in pixels */
 
 	/* logical <-> memory mappings */
-	tilemap_mapper_func			mapper;				/* callback to map a row/column to a memory index */
+	tilemap_mapper_func		mapper;				/* callback to map a row/column to a memory index */
 	tilemap_logical_index *		memory_to_logical;	/* map from memory index to logical index */
 	tilemap_logical_index		max_logical_index;	/* maximum valid logical index */
 	tilemap_memory_index *		logical_to_memory;	/* map from logical index to memory index */
 	tilemap_memory_index		max_memory_index;	/* maximum valid memory index */
 
 	/* callback to interpret video RAM for the tilemap */
-	tile_get_info_func			tile_get_info;		/* callback to get information about a tile */
+	tile_get_info_func		tile_get_info;		/* callback to get information about a tile */
 	tile_data					tileinfo;			/* structure to hold the data for a tile */
 	void *						user_data;			/* user data value passed to the callback */
 
@@ -97,9 +96,6 @@ struct _tilemap
 	UINT8						all_tiles_dirty;	/* true if all tiles are dirty */
 	UINT8						all_tiles_clean;	/* true if all tiles are clean */
 	UINT32						palette_offset;		/* palette offset */
-	UINT32						pen_data_offset;	/* pen data offset */
-	UINT32						gfx_used;			/* bitmask of gfx items used */
-	UINT32						gfx_dirtyseq[MAX_GFX_ELEMENTS]; /* dirtyseq values from last check */
 
 	/* scroll information */
 	UINT32						scrollrows;			/* number of independently scrolled rows */
@@ -121,12 +117,18 @@ struct _tilemap
 };
 
 
-struct _tilemap_private
-{
-	tilemap *		list;
-	tilemap **		tailptr;
-	int				instance;
-};
+
+/***************************************************************************
+    GLOBAL VARIABLES
+***************************************************************************/
+
+bitmap_t *				priority_bitmap;
+
+static tilemap *		tilemap_list;
+static tilemap **		tilemap_tailptr;
+static int				tilemap_instance;
+
+static UINT32			screen_width, screen_height;
 
 
 
@@ -146,7 +148,7 @@ static void mappings_update(tilemap *tmap);
 /* tile rendering */
 static void pixmap_update(tilemap *tmap, const rectangle *cliprect);
 static void tile_update(tilemap *tmap, tilemap_logical_index logindex, UINT32 cached_col, UINT32 cached_row);
-static UINT8 tile_draw(tilemap *tmap, const UINT8 *pendata, UINT32 x0, UINT32 y0, UINT32 palette_base, UINT8 category, UINT8 group, UINT8 flags, UINT8 pen_mask);
+static UINT8 tile_draw(tilemap *tmap, const UINT8 *pendata, UINT32 x0, UINT32 y0, UINT32 palette_base, UINT8 category, UINT8 group, UINT8 flags);
 static UINT8 tile_apply_bitmask(tilemap *tmap, const UINT8 *maskdata, UINT32 x0, UINT32 y0, UINT8 category, UINT8 flags);
 
 /* drawing helpers */
@@ -156,18 +158,18 @@ static void tilemap_draw_roz_core(tilemap *tmap, const blit_parameters *blit,
 		UINT32 startx, UINT32 starty, int incxx, int incxy, int incyx, int incyy, int wraparound);
 
 /* scanline rasterizers for drawing to the pixmap */
-static void scanline_draw_opaque_null(void *dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_masked_null(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_opaque_ind16(void *dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_masked_ind16(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_opaque_rgb16(void *dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_masked_rgb16(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_opaque_rgb16_alpha(void *dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_masked_rgb16_alpha(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_opaque_rgb32(void *dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_masked_rgb32(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_opaque_rgb32_alpha(void *dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
-static void scanline_draw_masked_rgb32_alpha(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha);
+static void scanline_draw_opaque_null(void *dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_masked_null(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_opaque_ind16(void *dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_masked_ind16(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_opaque_rgb16(void *dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_masked_rgb16(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_opaque_rgb16_alpha(void *dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_masked_rgb16_alpha(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_opaque_rgb32(void *dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_masked_rgb32(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_opaque_rgb32_alpha(void *dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode);
+static void scanline_draw_masked_rgb32_alpha(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode);
 
 
 
@@ -181,7 +183,7 @@ static void scanline_draw_masked_rgb32_alpha(void *dest, const UINT16 *source, c
     account tilemap flip states
 -------------------------------------------------*/
 
-INLINE INT32 effective_rowscroll(tilemap *tmap, int index, UINT32 screen_width)
+INLINE INT32 effective_rowscroll(tilemap *tmap, int index)
 {
 	INT32 value;
 
@@ -210,7 +212,7 @@ INLINE INT32 effective_rowscroll(tilemap *tmap, int index, UINT32 screen_width)
     account tilemap flip states
 -------------------------------------------------*/
 
-INLINE INT32 effective_colscroll(tilemap *tmap, int index, UINT32 screen_height)
+INLINE INT32 effective_colscroll(tilemap *tmap, int index)
 {
 	INT32 value;
 
@@ -237,42 +239,18 @@ INLINE INT32 effective_colscroll(tilemap *tmap, int index, UINT32 screen_height)
     indexed_tilemap - return a tilemap by index
 -------------------------------------------------*/
 
-INLINE tilemap *indexed_tilemap(running_machine *machine, int index)
+INLINE tilemap *indexed_tilemap(int index)
 {
 	tilemap *tmap;
 
 	/* find by the tilemap index */
-	for (tmap = machine->tilemap_data->list; tmap != NULL; tmap = tmap->next)
+	for (tmap = tilemap_list; tmap != NULL; tmap = tmap->next)
 		if (index-- == 0)
 			return tmap;
 
 	return NULL;
 }
 
-
-/*-------------------------------------------------
-    gfx_tiles_changed - return TRUE if any
-    gfx_elements used by this tilemap have
-    changed
--------------------------------------------------*/
-
-INLINE int gfx_elements_changed(tilemap *tmap)
-{
-	UINT32 usedmask = tmap->gfx_used;
-	int isdirty = FALSE;
-	int gfxnum;
-
-	/* iterate over all used gfx types and set the dirty flag if any of them have changed */
-	for (gfxnum = 0; usedmask != 0; usedmask >>= 1, gfxnum++)
-		if ((usedmask & 1) != 0)
-			if (tmap->gfx_dirtyseq[gfxnum] != tmap->machine->gfx[gfxnum]->dirtyseq)
-			{
-				tmap->gfx_dirtyseq[gfxnum] = tmap->machine->gfx[gfxnum]->dirtyseq;
-				isdirty = TRUE;
-			}
-
-	return isdirty;
-}
 
 
 /***************************************************************************
@@ -285,8 +263,6 @@ INLINE int gfx_elements_changed(tilemap *tmap)
 
 void tilemap_init(running_machine *machine)
 {
-	UINT32 screen_width, screen_height;
-
 	if (machine->primary_screen == NULL)
 		return;
 
@@ -295,10 +271,11 @@ void tilemap_init(running_machine *machine)
 
 	if (screen_width != 0 && screen_height != 0)
 	{
-		machine->tilemap_data = auto_alloc_clear(machine, tilemap_private);
-		machine->tilemap_data->tailptr = &machine->tilemap_data->list;
+		tilemap_list	 = NULL;
+		tilemap_tailptr  = &tilemap_list;
+		tilemap_instance = 0;
 
-		machine->priority_bitmap = auto_bitmap_alloc(machine, screen_width, screen_height, BITMAP_FORMAT_INDEXED8);
+		priority_bitmap = auto_bitmap_alloc(screen_width, screen_height, BITMAP_FORMAT_INDEXED8);
 		add_exit_callback(machine, tilemap_exit);
 	}
 }
@@ -313,17 +290,16 @@ void tilemap_init(running_machine *machine)
     tilemap_create - allocate a new tilemap
 -------------------------------------------------*/
 
-tilemap *tilemap_create(running_machine *machine, tile_get_info_func tile_get_info, tilemap_mapper_func mapper, int tilewidth, int tileheight, int cols, int rows)
+tilemap *tilemap_create(tile_get_info_func tile_get_info, tilemap_mapper_func mapper, int tilewidth, int tileheight, int cols, int rows)
 {
 	tilemap *tmap;
-	int tilemap_instance = machine->tilemap_data->instance;
 	int group;
 
 	/* allocate the tilemap itself */
-	tmap = alloc_clear_or_die(tilemap);
+	tmap = malloc_or_die(sizeof(tilemap));
+	memset(tmap, 0, sizeof(tilemap));
 
 	/* fill in the basic metrics */
-	tmap->machine = machine;
 	tmap->rows = rows;
 	tmap->cols = cols;
 	tmap->tilewidth = tilewidth;
@@ -338,10 +314,6 @@ tilemap *tilemap_create(running_machine *machine, tile_get_info_func tile_get_in
 	/* set up the tile map callbacks */
 	tmap->tile_get_info = tile_get_info;
 
-	/* set up the default pen mask */
-	tmap->tileinfo.pen_mask = 0xff;
-	tmap->tileinfo.gfxnum = 0xff;
-
 	/* initialize global states */
 	tmap->enable = TRUE;
 	tmap->all_tiles_dirty = TRUE;
@@ -349,40 +321,41 @@ tilemap *tilemap_create(running_machine *machine, tile_get_info_func tile_get_in
 	/* initialize scroll information */
 	tmap->scrollrows = 1;
 	tmap->scrollcols = 1;
-	tmap->rowscroll = alloc_array_clear_or_die(INT32, tmap->height);
-	tmap->colscroll = alloc_array_clear_or_die(INT32, tmap->width);
+	tmap->rowscroll = malloc_or_die(tmap->height * sizeof(*tmap->rowscroll));
+	memset(tmap->rowscroll, 0, tmap->height * sizeof(*tmap->rowscroll));
+	tmap->colscroll = malloc_or_die(tmap->width * sizeof(*tmap->colscroll));
+	memset(tmap->colscroll, 0, tmap->width * sizeof(*tmap->colscroll));
 
 	/* allocate the pixel data cache */
 	tmap->pixmap = bitmap_alloc(tmap->width, tmap->height, BITMAP_FORMAT_INDEXED16);
 
 	/* allocate transparency mapping data */
-	tmap->tileflags = alloc_array_or_die(UINT8, tmap->max_logical_index);
+	tmap->tileflags = malloc_or_die(tmap->max_logical_index);
 	tmap->flagsmap = bitmap_alloc(tmap->width, tmap->height, BITMAP_FORMAT_INDEXED8);
-	tmap->pen_to_flags = alloc_array_clear_or_die(UINT8, MAX_PEN_TO_FLAGS * TILEMAP_NUM_GROUPS);
+	tmap->pen_to_flags = malloc_or_die(sizeof(tmap->pen_to_flags[0]) * MAX_PEN_TO_FLAGS * TILEMAP_NUM_GROUPS);
 	for (group = 0; group < TILEMAP_NUM_GROUPS; group++)
 		tilemap_map_pens_to_layer(tmap, group, 0, 0, TILEMAP_PIXEL_LAYER0);
 
 	/* add us to the end of the list of tilemaps */
-	*machine->tilemap_data->tailptr = tmap;
-	machine->tilemap_data->tailptr = &tmap->next;
+	*tilemap_tailptr = tmap;
+	tilemap_tailptr = &tmap->next;
 
 	/* save relevant state */
-	state_save_register_item(machine, "tilemap", NULL, tilemap_instance, tmap->enable);
-	state_save_register_item(machine, "tilemap", NULL, tilemap_instance, tmap->attributes);
-	state_save_register_item(machine, "tilemap", NULL, tilemap_instance, tmap->palette_offset);
-	state_save_register_item(machine, "tilemap", NULL, tilemap_instance, tmap->pen_data_offset);
-	state_save_register_item(machine, "tilemap", NULL, tilemap_instance, tmap->scrollrows);
-	state_save_register_item(machine, "tilemap", NULL, tilemap_instance, tmap->scrollcols);
-	state_save_register_item_pointer(machine, "tilemap", NULL, tilemap_instance, tmap->rowscroll, rows * tileheight);
-	state_save_register_item_pointer(machine, "tilemap", NULL, tilemap_instance, tmap->colscroll, cols * tilewidth);
-	state_save_register_item(machine, "tilemap", NULL, tilemap_instance, tmap->dx);
-	state_save_register_item(machine, "tilemap", NULL, tilemap_instance, tmap->dx_flipped);
-	state_save_register_item(machine, "tilemap", NULL, tilemap_instance, tmap->dy);
-	state_save_register_item(machine, "tilemap", NULL, tilemap_instance, tmap->dy_flipped);
-	machine->tilemap_data->instance++;
+	state_save_register_item("tilemap", tilemap_instance, tmap->enable);
+	state_save_register_item("tilemap", tilemap_instance, tmap->attributes);
+	state_save_register_item("tilemap", tilemap_instance, tmap->palette_offset);
+	state_save_register_item("tilemap", tilemap_instance, tmap->scrollrows);
+	state_save_register_item("tilemap", tilemap_instance, tmap->scrollcols);
+	state_save_register_item_pointer("tilemap", tilemap_instance, tmap->rowscroll, rows * tileheight);
+	state_save_register_item_pointer("tilemap", tilemap_instance, tmap->colscroll, cols * tilewidth);
+	state_save_register_item("tilemap", tilemap_instance, tmap->dx);
+	state_save_register_item("tilemap", tilemap_instance, tmap->dx_flipped);
+	state_save_register_item("tilemap", tilemap_instance, tmap->dy);
+	state_save_register_item("tilemap", tilemap_instance, tmap->dy_flipped);
+	tilemap_instance++;
 
 	/* reset everything after a load */
-	state_save_register_postload(machine, tilemap_postload, tmap);
+	state_save_register_postload(Machine, tilemap_postload, tmap);
 	return tmap;
 }
 
@@ -424,30 +397,25 @@ void tilemap_set_enable(tilemap *tmap, int enable)
 
 /*-------------------------------------------------
     tilemap_set_flip - set a global flip for the
-    tilemap
+    tilemap; ALL_TILEMAPS can be passed here as
+    well
 -------------------------------------------------*/
 
 void tilemap_set_flip(tilemap *tmap, UINT32 attributes)
 {
+	/* handle ALL_TILEMAPS */
+	if (tmap == ALL_TILEMAPS)
+	{
+		for (tmap = tilemap_list; tmap != NULL; tmap = tmap->next)
+			tilemap_set_flip(tmap, attributes);
+	}
+
 	/* if we're changing things, force a refresh of the mappings and mark it all dirty */
-	if (tmap->attributes != attributes)
+	else if (tmap->attributes != attributes)
 	{
 		tmap->attributes = attributes;
 		mappings_update(tmap);
 	}
-}
-
-
-/*-------------------------------------------------
-    tilemap_set_flip_all - set a global flip for all
-    the tilemaps
--------------------------------------------------*/
-
-void tilemap_set_flip_all(running_machine *machine, UINT32 attributes)
-{
-	tilemap *tmap;
-	for (tmap = machine->tilemap_data->list; tmap != NULL; tmap = tmap->next)
-		tilemap_set_flip(tmap, attributes);
 }
 
 
@@ -485,23 +453,21 @@ void tilemap_mark_tile_dirty(tilemap *tmap, tilemap_memory_index memindex)
 
 void tilemap_mark_all_tiles_dirty(tilemap *tmap)
 {
+	/* handle ALL_TILEMAPS */
+	if (tmap == ALL_TILEMAPS)
+	{
+		for (tmap = tilemap_list; tmap != NULL; tmap = tmap->next)
+			tilemap_mark_all_tiles_dirty(tmap);
+	}
+
 	/* mark all tiles dirty and clear the clean flag */
-	tmap->all_tiles_dirty = TRUE;
-	tmap->all_tiles_clean = FALSE;
+	else
+	{
+		tmap->all_tiles_dirty = TRUE;
+		tmap->all_tiles_clean = FALSE;
+	}
 }
 
-
-/*-------------------------------------------------
-    tilemap_mark_all_tiles_dirty_all - mark all the
-    tiles in all the tilemaps dirty
--------------------------------------------------*/
-
-void tilemap_mark_all_tiles_dirty_all(running_machine *machine)
-{
-	tilemap *tmap;
-	for (tmap = machine->tilemap_data->list; tmap != NULL; tmap = tmap->next)
-		tilemap_mark_all_tiles_dirty(tmap);
-}
 
 
 /***************************************************************************
@@ -773,7 +739,7 @@ UINT8 *tilemap_get_tile_flags(tilemap *tmap)
 
 void tilemap_draw_primask(bitmap_t *dest, const rectangle *cliprect, tilemap *tmap, UINT32 flags, UINT8 priority, UINT8 priority_mask)
 {
-	UINT32 width, height;
+	rectangle original_cliprect;
 	blit_parameters blit;
 	int xpos, ypos;
 
@@ -781,26 +747,23 @@ void tilemap_draw_primask(bitmap_t *dest, const rectangle *cliprect, tilemap *tm
 	if (!tmap->enable)
 		return;
 
-profiler_mark_start(PROFILER_TILEMAP_DRAW);
+profiler_mark(PROFILER_TILEMAP_DRAW);
 	/* configure the blit parameters based on the input parameters */
 	configure_blit_parameters(&blit, tmap, dest, cliprect, flags, priority, priority_mask);
+	original_cliprect = blit.cliprect;
 
 	/* if the whole map is dirty, mark it as such */
-	if (tmap->all_tiles_dirty || gfx_elements_changed(tmap))
+	if (tmap->all_tiles_dirty)
 	{
 		memset(tmap->tileflags, TILE_FLAG_DIRTY, tmap->max_logical_index);
 		tmap->all_tiles_dirty = FALSE;
-		tmap->gfx_used = 0;
 	}
-
-	width  = video_screen_get_width(tmap->machine->primary_screen);
-	height = video_screen_get_height(tmap->machine->primary_screen);
 
 	/* XY scrolling playfield */
 	if (tmap->scrollrows == 1 && tmap->scrollcols == 1)
 	{
-		int scrollx = effective_rowscroll(tmap, 0, width);
-		int scrolly = effective_colscroll(tmap, 0, height);
+		int scrollx = effective_rowscroll(tmap, 0);
+		int scrolly = effective_colscroll(tmap, 0);
 
 		/* iterate to handle wraparound */
 		for (ypos = scrolly - tmap->height; ypos <= blit.cliprect.max_y; ypos += tmap->height)
@@ -813,29 +776,26 @@ profiler_mark_start(PROFILER_TILEMAP_DRAW);
 	{
 		const rectangle original_cliprect = blit.cliprect;
 		int rowheight = tmap->height / tmap->scrollrows;
-		int scrolly = effective_colscroll(tmap, 0, height);
+		int scrolly = effective_colscroll(tmap, 0);
 		int currow, nextrow;
 
-		/* iterate over Y to handle wraparound */
-		for (ypos = scrolly - tmap->height; ypos <= original_cliprect.max_y; ypos += tmap->height)
+		/* iterate over rows in the tilemap */
+		for (currow = 0; currow < tmap->scrollrows; currow = nextrow)
 		{
-			int const firstrow = MAX((original_cliprect.min_y - ypos) / rowheight, 0);
-			int const lastrow =  MIN((original_cliprect.max_y - ypos) / rowheight, tmap->scrollrows - 1);
+			int scrollx = effective_rowscroll(tmap, currow);
 
-			/* iterate over rows in the tilemap */
-			for (currow = firstrow; currow <= lastrow; currow = nextrow)
+			/* scan forward until we find a non-matching row */
+			for (nextrow = currow + 1; nextrow < tmap->scrollrows; nextrow++)
+				if (effective_rowscroll(tmap, nextrow) != scrollx)
+					break;
+
+ 			/* skip if disabled */
+			if (scrollx == TILE_LINE_DISABLED)
+				continue;
+
+			/* iterate over Y to handle wraparound */
+			for (ypos = scrolly - tmap->height; ypos <= original_cliprect.max_y; ypos += tmap->height)
 			{
-				int scrollx = effective_rowscroll(tmap, currow, width);
-
-				/* scan forward until we find a non-matching row */
-				for (nextrow = currow + 1; nextrow <= lastrow; nextrow++)
-					if (effective_rowscroll(tmap, nextrow, width) != scrollx)
-						break;
-
-				/* skip if disabled */
-				if (scrollx == TILE_LINE_DISABLED)
-					continue;
-
 				/* update the cliprect just for this set of rows */
 				blit.cliprect.min_y = currow * rowheight + ypos;
 				blit.cliprect.max_y = nextrow * rowheight - 1 + ypos;
@@ -853,17 +813,17 @@ profiler_mark_start(PROFILER_TILEMAP_DRAW);
 	{
 		const rectangle original_cliprect = blit.cliprect;
 		int colwidth = tmap->width / tmap->scrollcols;
-		int scrollx = effective_rowscroll(tmap, 0, width);
+		int scrollx = effective_rowscroll(tmap, 0);
 		int curcol, nextcol;
 
 		/* iterate over columns in the tilemap */
 		for (curcol = 0; curcol < tmap->scrollcols; curcol = nextcol)
 		{
-			int scrolly	= effective_colscroll(tmap, curcol, height);
+			int scrolly	= effective_colscroll(tmap, curcol);
 
 			/* scan forward until we find a non-matching column */
 			for (nextcol = curcol + 1; nextcol < tmap->scrollcols; nextcol++)
-				if (effective_colscroll(tmap, nextcol, height) != scrolly)
+				if (effective_colscroll(tmap, nextcol) != scrolly)
 					break;
 
  			/* skip if disabled */
@@ -884,7 +844,7 @@ profiler_mark_start(PROFILER_TILEMAP_DRAW);
 			}
 		}
 	}
-profiler_mark_end();
+profiler_mark(PROFILER_END);
 }
 
 
@@ -919,7 +879,7 @@ void tilemap_draw_roz_primask(bitmap_t *dest, const rectangle *cliprect, tilemap
 		return;
 	}
 
-profiler_mark_start(PROFILER_TILEMAP_DRAW_ROZ);
+profiler_mark(PROFILER_TILEMAP_DRAW_ROZ);
 	/* configure the blit parameters */
 	configure_blit_parameters(&blit, tmap, dest, cliprect, flags, priority, priority_mask);
 
@@ -928,7 +888,7 @@ profiler_mark_start(PROFILER_TILEMAP_DRAW_ROZ);
 
 	/* then do the roz copy */
 	tilemap_draw_roz_core(tmap, &blit, startx, starty, incxx, incxy, incyx, incyy, wraparound);
-profiler_mark_end();
+profiler_mark(PROFILER_END);
 }
 
 
@@ -941,13 +901,13 @@ profiler_mark_end();
     tilemap_count - return the number of tilemaps
 -------------------------------------------------*/
 
-int tilemap_count(running_machine *machine)
+int tilemap_count(void)
 {
 	tilemap *tmap;
 	int count = 0;
 
 	/* find by the tilemap index */
-	for (tmap = machine->tilemap_data->list; tmap != NULL; tmap = tmap->next)
+	for (tmap = tilemap_list; tmap != NULL; tmap = tmap->next)
 		count++;
 	return count;
 }
@@ -958,9 +918,9 @@ int tilemap_count(running_machine *machine)
     indexed tilemap
 -------------------------------------------------*/
 
-void tilemap_size_by_index(running_machine *machine, int number, UINT32 *width, UINT32 *height)
+void tilemap_size_by_index(int number, UINT32 *width, UINT32 *height)
 {
-	tilemap *tmap = indexed_tilemap(machine, number);
+	tilemap *tmap = indexed_tilemap(number);
 	*width = tmap->width;
 	*height = tmap->height;
 }
@@ -972,9 +932,9 @@ void tilemap_size_by_index(running_machine *machine, int number, UINT32 *width, 
     priority)
 -------------------------------------------------*/
 
-void tilemap_draw_by_index(running_machine *machine, bitmap_t *dest, int number, UINT32 scrollx, UINT32 scrolly)
+void tilemap_draw_by_index(bitmap_t *dest, int number, UINT32 scrollx, UINT32 scrolly)
 {
-	tilemap *tmap = indexed_tilemap(machine, number);
+	tilemap *tmap = indexed_tilemap(number);
 	blit_parameters blit;
 	int xpos,ypos;
 
@@ -986,11 +946,10 @@ void tilemap_draw_by_index(running_machine *machine, bitmap_t *dest, int number,
 	scrolly = tmap->height - scrolly % tmap->height;
 
 	/* if the whole map is dirty, mark it as such */
-	if (tmap->all_tiles_dirty || gfx_elements_changed(tmap))
+	if (tmap->all_tiles_dirty)
 	{
 		memset(tmap->tileflags, TILE_FLAG_DIRTY, tmap->max_logical_index);
 		tmap->all_tiles_dirty = FALSE;
-		tmap->gfx_used = 0;
 	}
 
 	/* iterate to handle wraparound */
@@ -1075,16 +1034,14 @@ TILEMAP_MAPPER( tilemap_scan_cols_flip_xy )
 
 static void tilemap_exit(running_machine *machine)
 {
-	tilemap_private *tilemap_data = machine->tilemap_data;
-
 	/* free all the tilemaps in the list */
-	while (tilemap_data->list != NULL)
+	while (tilemap_list != NULL)
 	{
-		tilemap *next = tilemap_data->list->next;
-		tilemap_dispose(tilemap_data->list);
-		tilemap_data->list = next;
+		tilemap *next = tilemap_list->next;
+		tilemap_dispose(tilemap_list);
+		tilemap_list = next;
 	}
-	tilemap_data->tailptr = &tilemap_data->list;
+	tilemap_tailptr = NULL;
 }
 
 
@@ -1096,7 +1053,7 @@ static void tilemap_exit(running_machine *machine)
 static STATE_POSTLOAD( tilemap_postload )
 {
 	/* recompute the mappings for this tilemap */
-	tilemap *tmap = (tilemap *)param;
+	tilemap *tmap = param;
 	mappings_update(tmap);
 }
 
@@ -1110,7 +1067,7 @@ static void tilemap_dispose(tilemap *tmap)
 	tilemap **tmapptr;
 
 	/* walk the list of tilemaps; when we find ourself, remove it */
-	for (tmapptr = &tmap->machine->tilemap_data->list; *tmapptr != NULL; tmapptr = &(*tmapptr)->next)
+	for (tmapptr = &tilemap_list; *tmapptr != NULL; tmapptr = &(*tmapptr)->next)
 		if (*tmapptr == tmap)
 		{
 			*tmapptr = tmap->next;
@@ -1158,8 +1115,8 @@ static void mappings_create(tilemap *tmap)
 	tmap->max_memory_index++;
 
 	/* allocate the necessary mappings */
-	tmap->memory_to_logical = alloc_array_or_die(tilemap_logical_index, tmap->max_memory_index);
-	tmap->logical_to_memory = alloc_array_or_die(tilemap_memory_index, tmap->max_logical_index);
+	tmap->memory_to_logical = malloc_or_die(tmap->max_memory_index * sizeof(*tmap->memory_to_logical));
+	tmap->logical_to_memory = malloc_or_die(tmap->max_logical_index * sizeof(*tmap->logical_to_memory));
 
 	/* update the mappings */
 	mappings_update(tmap);
@@ -1220,15 +1177,11 @@ static void pixmap_update(tilemap *tmap, const rectangle *cliprect)
 	int mincol, maxcol, minrow, maxrow;
 	int row, col;
 
-	/* if the graphics changed, we need to mark everything dirty */
- 	if (gfx_elements_changed(tmap))
-		tilemap_mark_all_tiles_dirty(tmap);
-
 	/* if everything is clean, do nothing */
 	if (tmap->all_tiles_clean)
 		return;
 
-profiler_mark_start(PROFILER_TILEMAP_DRAW);
+profiler_mark(PROFILER_TILEMAP_DRAW);
 
 	/* compute which columns and rows to update */
 	if (cliprect != NULL)
@@ -1250,7 +1203,6 @@ profiler_mark_start(PROFILER_TILEMAP_DRAW);
 	{
 		memset(tmap->tileflags, TILE_FLAG_DIRTY, tmap->max_logical_index);
 		tmap->all_tiles_dirty = FALSE;
-		tmap->gfx_used = 0;
 	}
 
 	/* iterate over rows */
@@ -1268,7 +1220,7 @@ profiler_mark_start(PROFILER_TILEMAP_DRAW);
 	if (mincol == 0 && minrow == 0 && maxcol == tmap->cols - 1 && maxcol == tmap->rows - 1)
 		tmap->all_tiles_clean = TRUE;
 
-profiler_mark_end();
+profiler_mark(PROFILER_END);
 }
 
 
@@ -1283,31 +1235,23 @@ static void tile_update(tilemap *tmap, tilemap_logical_index logindex, UINT32 co
 	tilemap_memory_index memindex;
 	UINT32 flags;
 
-profiler_mark_start(PROFILER_TILEMAP_UPDATE);
+profiler_mark(PROFILER_TILEMAP_UPDATE);
 
 	/* call the get info callback for the associated memory index */
 	memindex = tmap->logical_to_memory[logindex];
-	(*tmap->tile_get_info)(tmap->machine, &tmap->tileinfo, memindex, tmap->user_data);
+	(*tmap->tile_get_info)(Machine, &tmap->tileinfo, memindex, tmap->user_data);
 
 	/* apply the global tilemap flip to the returned flip flags */
 	flags = tmap->tileinfo.flags ^ (tmap->attributes & 0x03);
 
 	/* draw the tile, using either direct or transparent */
-	tmap->tileflags[logindex] = tile_draw(tmap, tmap->tileinfo.pen_data + tmap->pen_data_offset, x0, y0,
-		tmap->tileinfo.palette_base, tmap->tileinfo.category, tmap->tileinfo.group, flags, tmap->tileinfo.pen_mask);
+	tmap->tileflags[logindex] = tile_draw(tmap, tmap->tileinfo.pen_data, x0, y0, tmap->tileinfo.palette_base, tmap->tileinfo.category, tmap->tileinfo.group, flags);
 
 	/* if mask data is specified, apply it */
 	if ((flags & (TILE_FORCE_LAYER0 | TILE_FORCE_LAYER1 | TILE_FORCE_LAYER2)) == 0 && tmap->tileinfo.mask_data != NULL)
 		tmap->tileflags[logindex] = tile_apply_bitmask(tmap, tmap->tileinfo.mask_data, x0, y0, tmap->tileinfo.category, flags);
 
-	/* track which gfx have been used for this tilemap */
-	if (tmap->tileinfo.gfxnum != 0xff && (tmap->gfx_used & (1 << tmap->tileinfo.gfxnum)) == 0)
-	{
-		tmap->gfx_used |= 1 << tmap->tileinfo.gfxnum;
-		tmap->gfx_dirtyseq[tmap->tileinfo.gfxnum] = tmap->machine->gfx[tmap->tileinfo.gfxnum]->dirtyseq;
-	}
-
-profiler_mark_end();
+profiler_mark(PROFILER_END);
 }
 
 
@@ -1318,7 +1262,7 @@ profiler_mark_end();
     the palette_base
 -------------------------------------------------*/
 
-static UINT8 tile_draw(tilemap *tmap, const UINT8 *pendata, UINT32 x0, UINT32 y0, UINT32 palette_base, UINT8 category, UINT8 group, UINT8 flags, UINT8 pen_mask)
+static UINT8 tile_draw(tilemap *tmap, const UINT8 *pendata, UINT32 x0, UINT32 y0, UINT32 palette_base, UINT8 category, UINT8 group, UINT8 flags)
 {
 	const UINT8 *penmap = tmap->pen_to_flags + group * MAX_PEN_TO_FLAGS;
 	bitmap_t *flagsmap = tmap->flagsmap;
@@ -1368,7 +1312,7 @@ static UINT8 tile_draw(tilemap *tmap, const UINT8 *pendata, UINT32 x0, UINT32 y0
 		{
 			for (tx = 0; tx < width; tx++)
 			{
-				UINT8 pen = (*pendata++) & pen_mask;
+				UINT8 pen = *pendata++;
 				UINT8 map = penmap[pen];
 				pixptr[xoffs] = palette_base + pen;
 				flagsptr[xoffs] = map | category;
@@ -1386,7 +1330,7 @@ static UINT8 tile_draw(tilemap *tmap, const UINT8 *pendata, UINT32 x0, UINT32 y0
 				UINT8 data = *pendata++;
 				UINT8 pen, map;
 
-				pen = (data & 0x0f) & pen_mask;
+				pen = data & 0x0f;
 				map = penmap[pen];
 				pixptr[xoffs] = palette_base + pen;
 				flagsptr[xoffs] = map | category;
@@ -1394,7 +1338,7 @@ static UINT8 tile_draw(tilemap *tmap, const UINT8 *pendata, UINT32 x0, UINT32 y0
 				ormask |= map;
 				xoffs += dx0;
 
-				pen = (data >> 4) & pen_mask;
+				pen = data >> 4;
 				map = penmap[pen];
 				pixptr[xoffs] = palette_base + pen;
 				flagsptr[xoffs] = map | category;
@@ -1496,9 +1440,8 @@ static void configure_blit_parameters(blit_parameters *blit, tilemap *tmap, bitm
 		blit->cliprect.max_y = dest->height - 1;
 	}
 
-	/* set the priority code and alpha */
+	/* set the priority code */
 	blit->tilemap_priority_code = priority | (priority_mask << 8) | (tmap->palette_offset << 16);
-	blit->alpha = (flags & TILEMAP_DRAW_ALPHA_FLAG) ? (flags >> 24) : 0xff;
 
 	/* if no destination, just render priority */
 	if (dest == NULL)
@@ -1513,13 +1456,13 @@ static void configure_blit_parameters(blit_parameters *blit, tilemap *tmap, bitm
 		switch (dest->format)
 		{
 			case BITMAP_FORMAT_RGB32:
-				blit->draw_masked = (blit->alpha < 0xff) ? scanline_draw_masked_rgb32_alpha : scanline_draw_masked_rgb32;
-				blit->draw_opaque = (blit->alpha < 0xff) ? scanline_draw_opaque_rgb32_alpha : scanline_draw_opaque_rgb32;
+				blit->draw_masked = (flags & TILEMAP_DRAW_ALPHA) ? scanline_draw_masked_rgb32_alpha : scanline_draw_masked_rgb32;
+				blit->draw_opaque = (flags & TILEMAP_DRAW_ALPHA) ? scanline_draw_opaque_rgb32_alpha : scanline_draw_opaque_rgb32;
 				break;
 
 			case BITMAP_FORMAT_RGB15:
-				blit->draw_masked = (blit->alpha < 0xff) ? scanline_draw_masked_rgb16_alpha : scanline_draw_masked_rgb16;
-				blit->draw_opaque = (blit->alpha < 0xff) ? scanline_draw_opaque_rgb16_alpha : scanline_draw_opaque_rgb16;
+				blit->draw_masked = (flags & TILEMAP_DRAW_ALPHA) ? scanline_draw_masked_rgb16_alpha : scanline_draw_masked_rgb16;
+				blit->draw_opaque = (flags & TILEMAP_DRAW_ALPHA) ? scanline_draw_opaque_rgb16_alpha : scanline_draw_opaque_rgb16;
 				break;
 
 			case BITMAP_FORMAT_INDEXED16:
@@ -1569,7 +1512,6 @@ static void configure_blit_parameters(blit_parameters *blit, tilemap *tmap, bitm
 
 static void tilemap_draw_instance(tilemap *tmap, const blit_parameters *blit, int xpos, int ypos)
 {
-	bitmap_t *priority_bitmap = tmap->machine->priority_bitmap;
 	bitmap_t *dest = blit->bitmap;
 	const UINT16 *source_baseaddr;
 	const UINT8 *mask_baseaddr;
@@ -1678,7 +1620,7 @@ static void tilemap_draw_instance(tilemap *tmap, const blit_parameters *blit, in
 				{
 					for (cury = y; cury < nexty; cury++)
 					{
-						(*blit->draw_opaque)(dest0, source0, x_end - x_start, tmap->machine->pens, pmap0, blit->tilemap_priority_code, blit->alpha);
+						(*blit->draw_opaque)(dest0, source0, x_end - x_start, pmap0, blit->tilemap_priority_code);
 
 						dest0 = (UINT8 *)dest0 + dest_line_pitch_bytes;
 						source0 += tmap->pixmap->rowpixels;
@@ -1692,7 +1634,7 @@ static void tilemap_draw_instance(tilemap *tmap, const blit_parameters *blit, in
 					const UINT8 *mask0 = mask_baseaddr + x_start;
 					for (cury = y; cury < nexty; cury++)
 					{
-						(*blit->draw_masked)(dest0, source0, mask0, blit->mask, blit->value, x_end - x_start, tmap->machine->pens, pmap0, blit->tilemap_priority_code, blit->alpha);
+						(*blit->draw_masked)(dest0, source0, mask0, blit->mask, blit->value, x_end - x_start, pmap0, blit->tilemap_priority_code);
 
 						dest0 = (UINT8 *)dest0 + dest_line_pitch_bytes;
 						source0 += tmap->pixmap->rowpixels;
@@ -1740,16 +1682,15 @@ do {																		\
 	else if (blit->draw_masked == scanline_draw_masked_rgb16)				\
 		*(UINT16 *)dest = clut[INPUT_VAL];									\
 	else if (blit->draw_masked == scanline_draw_masked_rgb32_alpha)			\
-		*(UINT32 *)dest = alpha_blend_r32(*(UINT32 *)dest, clut[INPUT_VAL], alpha);	\
+		*(UINT32 *)dest = alpha_blend32(*(UINT32 *)dest, clut[INPUT_VAL]);	\
 	else if (blit->draw_masked == scanline_draw_masked_rgb16_alpha)			\
-		*(UINT16 *)dest = alpha_blend_r16(*(UINT16 *)dest, clut[INPUT_VAL], alpha);	\
+		*(UINT16 *)dest = alpha_blend16(*(UINT16 *)dest, clut[INPUT_VAL]);	\
 } while (0)
 
 static void tilemap_draw_roz_core(tilemap *tmap, const blit_parameters *blit,
 		UINT32 startx, UINT32 starty, int incxx, int incxy, int incyx, int incyy, int wraparound)
 {
-	const pen_t *clut = &tmap->machine->pens[blit->tilemap_priority_code >> 16];
-	bitmap_t *priority_bitmap = tmap->machine->priority_bitmap;
+	const pen_t *clut = &Machine->pens[blit->tilemap_priority_code >> 16];
 	bitmap_t *destbitmap = blit->bitmap;
 	bitmap_t *srcbitmap = tmap->pixmap;
 	bitmap_t *flagsmap = tmap->flagsmap;
@@ -1760,7 +1701,6 @@ static void tilemap_draw_roz_core(tilemap *tmap, const blit_parameters *blit,
 	UINT32 priority = blit->tilemap_priority_code;
 	UINT8 mask = blit->mask;
 	UINT8 value = blit->value;
-	UINT8 alpha = blit->alpha;
 	UINT32 cx;
 	UINT32 cy;
 	int x;
@@ -1932,7 +1872,7 @@ static void tilemap_draw_roz_core(tilemap *tmap, const blit_parameters *blit,
     bitmap, setting priority only
 -------------------------------------------------*/
 
-static void scanline_draw_opaque_null(void *dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_opaque_null(void *dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode)
 {
 	int i;
 
@@ -1950,7 +1890,7 @@ static void scanline_draw_opaque_null(void *dest, const UINT16 *source, int coun
     bitmap using a mask, setting priority only
 -------------------------------------------------*/
 
-static void scanline_draw_masked_null(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_masked_null(void *dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode)
 {
 	int i;
 
@@ -1970,9 +1910,9 @@ static void scanline_draw_masked_null(void *dest, const UINT16 *source, const UI
     indexed bitmap
 -------------------------------------------------*/
 
-static void scanline_draw_opaque_ind16(void *_dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_opaque_ind16(void *_dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode)
 {
-	UINT16 *dest = (UINT16 *)_dest;
+	UINT16 *dest = _dest;
 	int pal = pcode >> 16;
 	int i;
 
@@ -2013,9 +1953,9 @@ static void scanline_draw_opaque_ind16(void *_dest, const UINT16 *source, int co
     indexed bitmap using a mask
 -------------------------------------------------*/
 
-static void scanline_draw_masked_ind16(void *_dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_masked_ind16(void *_dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode)
 {
-	UINT16 *dest = (UINT16 *)_dest;
+	UINT16 *dest = _dest;
 	int pal = pcode >> 16;
 	int i;
 
@@ -2046,10 +1986,10 @@ static void scanline_draw_masked_ind16(void *_dest, const UINT16 *source, const 
     RGB bitmap
 -------------------------------------------------*/
 
-static void scanline_draw_opaque_rgb16(void *_dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_opaque_rgb16(void *_dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode)
 {
-	const pen_t *clut = &pens[pcode >> 16];
-	UINT16 *dest = (UINT16 *)_dest;
+	const pen_t *clut = &Machine->pens[pcode >> 16];
+	UINT16 *dest = _dest;
 	int i;
 
 	/* priority case */
@@ -2076,10 +2016,10 @@ static void scanline_draw_opaque_rgb16(void *_dest, const UINT16 *source, int co
     RGB bitmap using a mask
 -------------------------------------------------*/
 
-static void scanline_draw_masked_rgb16(void *_dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_masked_rgb16(void *_dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode)
 {
-	const pen_t *clut = &pens[pcode >> 16];
-	UINT16 *dest = (UINT16 *)_dest;
+	const pen_t *clut = &Machine->pens[pcode >> 16];
+	UINT16 *dest = _dest;
 	int i;
 
 	/* priority case */
@@ -2108,10 +2048,10 @@ static void scanline_draw_masked_rgb16(void *_dest, const UINT16 *source, const 
     16bpp RGB bitmap with alpha blending
 -------------------------------------------------*/
 
-static void scanline_draw_opaque_rgb16_alpha(void *_dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_opaque_rgb16_alpha(void *_dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode)
 {
-	const pen_t *clut = &pens[pcode >> 16];
-	UINT16 *dest = (UINT16 *)_dest;
+	const pen_t *clut = &Machine->pens[pcode >> 16];
+	UINT16 *dest = _dest;
 	int i;
 
 	/* priority case */
@@ -2119,7 +2059,7 @@ static void scanline_draw_opaque_rgb16_alpha(void *_dest, const UINT16 *source, 
 	{
 		for (i = 0; i < count; i++)
 		{
-			dest[i] = alpha_blend_r16(dest[i], clut[source[i]], alpha);
+			dest[i] = alpha_blend16(dest[i], clut[source[i]]);
 			pri[i] = (pri[i] & (pcode >> 8)) | pcode;
 		}
 	}
@@ -2128,7 +2068,7 @@ static void scanline_draw_opaque_rgb16_alpha(void *_dest, const UINT16 *source, 
 	else
 	{
 		for (i = 0; i < count; i++)
-			dest[i] = alpha_blend_r16(dest[i], clut[source[i]], alpha);
+			dest[i] = alpha_blend16(dest[i], clut[source[i]]);
 	}
 }
 
@@ -2139,10 +2079,10 @@ static void scanline_draw_opaque_rgb16_alpha(void *_dest, const UINT16 *source, 
     blending
 -------------------------------------------------*/
 
-static void scanline_draw_masked_rgb16_alpha(void *_dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_masked_rgb16_alpha(void *_dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode)
 {
-	const pen_t *clut = &pens[pcode >> 16];
-	UINT16 *dest = (UINT16 *)_dest;
+	const pen_t *clut = &Machine->pens[pcode >> 16];
+	UINT16 *dest = _dest;
 	int i;
 
 	/* priority case */
@@ -2151,7 +2091,7 @@ static void scanline_draw_masked_rgb16_alpha(void *_dest, const UINT16 *source, 
 		for (i = 0; i < count; i++)
 			if ((maskptr[i] & mask) == value)
 			{
-				dest[i] = alpha_blend_r16(dest[i], clut[source[i]], alpha);
+				dest[i] = alpha_blend16(dest[i], clut[source[i]]);
 				pri[i] = (pri[i] & (pcode >> 8)) | pcode;
 			}
 	}
@@ -2161,7 +2101,7 @@ static void scanline_draw_masked_rgb16_alpha(void *_dest, const UINT16 *source, 
 	{
 		for (i = 0; i < count; i++)
 			if ((maskptr[i] & mask) == value)
-				dest[i] = alpha_blend_r16(dest[i], clut[source[i]], alpha);
+				dest[i] = alpha_blend16(dest[i], clut[source[i]]);
 	}
 }
 
@@ -2171,10 +2111,10 @@ static void scanline_draw_masked_rgb16_alpha(void *_dest, const UINT16 *source, 
     RGB bitmap
 -------------------------------------------------*/
 
-static void scanline_draw_opaque_rgb32(void *_dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_opaque_rgb32(void *_dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode)
 {
-	const pen_t *clut = &pens[pcode >> 16];
-	UINT32 *dest = (UINT32 *)_dest;
+	const pen_t *clut = &Machine->pens[pcode >> 16];
+	UINT32 *dest = _dest;
 	int i;
 
 	/* priority case */
@@ -2201,10 +2141,10 @@ static void scanline_draw_opaque_rgb32(void *_dest, const UINT16 *source, int co
     RGB bitmap using a mask
 -------------------------------------------------*/
 
-static void scanline_draw_masked_rgb32(void *_dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_masked_rgb32(void *_dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode)
 {
-	const pen_t *clut = &pens[pcode >> 16];
-	UINT32 *dest = (UINT32 *)_dest;
+	const pen_t *clut = &Machine->pens[pcode >> 16];
+	UINT32 *dest = _dest;
 	int i;
 
 	/* priority case */
@@ -2233,10 +2173,10 @@ static void scanline_draw_masked_rgb32(void *_dest, const UINT16 *source, const 
     32bpp RGB bitmap with alpha blending
 -------------------------------------------------*/
 
-static void scanline_draw_opaque_rgb32_alpha(void *_dest, const UINT16 *source, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_opaque_rgb32_alpha(void *_dest, const UINT16 *source, int count, UINT8 *pri, UINT32 pcode)
 {
-	const pen_t *clut = &pens[pcode >> 16];
-	UINT32 *dest = (UINT32 *)_dest;
+	const pen_t *clut = &Machine->pens[pcode >> 16];
+	UINT32 *dest = _dest;
 	int i;
 
 	/* priority case */
@@ -2244,7 +2184,7 @@ static void scanline_draw_opaque_rgb32_alpha(void *_dest, const UINT16 *source, 
 	{
 		for (i = 0; i < count; i++)
 		{
-			dest[i] = alpha_blend_r32(dest[i], clut[source[i]], alpha);
+			dest[i] = alpha_blend32(dest[i], clut[source[i]]);
 			pri[i] = (pri[i] & (pcode >> 8)) | pcode;
 		}
 	}
@@ -2253,7 +2193,7 @@ static void scanline_draw_opaque_rgb32_alpha(void *_dest, const UINT16 *source, 
 	else
 	{
 		for (i = 0; i < count; i++)
-			dest[i] = alpha_blend_r32(dest[i], clut[source[i]], alpha);
+			dest[i] = alpha_blend32(dest[i], clut[source[i]]);
 	}
 }
 
@@ -2264,10 +2204,10 @@ static void scanline_draw_opaque_rgb32_alpha(void *_dest, const UINT16 *source, 
     blending
 -------------------------------------------------*/
 
-static void scanline_draw_masked_rgb32_alpha(void *_dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, const pen_t *pens, UINT8 *pri, UINT32 pcode, UINT8 alpha)
+static void scanline_draw_masked_rgb32_alpha(void *_dest, const UINT16 *source, const UINT8 *maskptr, int mask, int value, int count, UINT8 *pri, UINT32 pcode)
 {
-	const pen_t *clut = &pens[pcode >> 16];
-	UINT32 *dest = (UINT32 *)_dest;
+	const pen_t *clut = &Machine->pens[pcode >> 16];
+	UINT32 *dest = _dest;
 	int i;
 
 	/* priority case */
@@ -2276,7 +2216,7 @@ static void scanline_draw_masked_rgb32_alpha(void *_dest, const UINT16 *source, 
 		for (i = 0; i < count; i++)
 			if ((maskptr[i] & mask) == value)
 			{
-				dest[i] = alpha_blend_r32(dest[i], clut[source[i]], alpha);
+				dest[i] = alpha_blend32(dest[i], clut[source[i]]);
 				pri[i] = (pri[i] & (pcode >> 8)) | pcode;
 			}
 	}
@@ -2286,6 +2226,6 @@ static void scanline_draw_masked_rgb32_alpha(void *_dest, const UINT16 *source, 
 	{
 		for (i = 0; i < count; i++)
 			if ((maskptr[i] & mask) == value)
-				dest[i] = alpha_blend_r32(dest[i], clut[source[i]], alpha);
+				dest[i] = alpha_blend32(dest[i], clut[source[i]]);
 	}
 }

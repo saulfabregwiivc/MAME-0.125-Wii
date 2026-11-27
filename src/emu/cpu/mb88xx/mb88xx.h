@@ -7,10 +7,12 @@
 
 ***************************************************************************/
 
-#pragma once
+#ifndef _MB88xx_H_
+#define	_MB88xx_H_
 
-#ifndef __MB88XX_H__
-#define	__MB88XX_H__
+#ifndef INLINE
+#define INLINE static inline
+#endif
 
 #include "cpuintrf.h"
 
@@ -26,8 +28,7 @@ enum
 	MB88_PORTR0,	/* R0-R3, 4 bits */
 	MB88_PORTR1,	/* R4-R7, 4 bits */
 	MB88_PORTR2,	/* R8-R11, 4 bits */
-	MB88_PORTR3,	/* R12-R15, 4 bits */
-	MB88_PORTSI		/* SI, 1 bit */
+	MB88_PORTR3		/* R12-R15, 4 bits */
 };
 
 /***************************************************************************
@@ -55,8 +56,7 @@ enum
     CONFIG STRUCTURE
 ***************************************************************************/
 
-typedef struct _mb88_cpu_core mb88_cpu_core;
-struct _mb88_cpu_core
+struct MB88Config
 {
 	UINT8		*PLA_config;		/* PLA configuration (32 byte values), if NULL assume direct output */
 };
@@ -65,20 +65,14 @@ struct _mb88_cpu_core
     PUBLIC FUNCTIONS
 ***************************************************************************/
 
-CPU_GET_INFO( mb88 );
-CPU_GET_INFO( mb8841 );
-CPU_GET_INFO( mb8842 );
-CPU_GET_INFO( mb8843 );
-CPU_GET_INFO( mb8844 );
+void mb88_get_info(UINT32 state, cpuinfo *info);
+void mb8841_get_info(UINT32 state, cpuinfo *info);
+void mb8842_get_info(UINT32 state, cpuinfo *info);
+void mb8843_get_info(UINT32 state, cpuinfo *info);
+void mb8844_get_info(UINT32 state, cpuinfo *info);
 
-#define CPU_MB88 CPU_GET_INFO_NAME( mb88 )
-#define CPU_MB8841 CPU_GET_INFO_NAME( mb8841 )
-#define CPU_MB8842 CPU_GET_INFO_NAME( mb8842 )
-#define CPU_MB8843 CPU_GET_INFO_NAME( mb8843 )
-#define CPU_MB8844 CPU_GET_INFO_NAME( mb8844 )
+#ifdef ENABLE_DEBUGGER
+offs_t mb88_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
 
-CPU_DISASSEMBLE( mb88 );
-
-void mb88_external_clock_w(const device_config *device, int state);
-
-#endif /* __MB88XX_H__ */
+#endif

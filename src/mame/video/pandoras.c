@@ -107,7 +107,7 @@ static TILE_GET_INFO( get_tile_info0 )
 
 VIDEO_START( pandoras )
 {
-	layer0 = tilemap_create(machine, get_tile_info0,tilemap_scan_rows,8,8,32,32);
+	layer0 = tilemap_create(get_tile_info0,tilemap_scan_rows,8,8,32,32);
 }
 
 /***************************************************************************
@@ -136,7 +136,7 @@ WRITE8_HANDLER( pandoras_scrolly_w )
 WRITE8_HANDLER( pandoras_flipscreen_w )
 {
 	flipscreen = data;
-	tilemap_set_flip_all(space->machine, flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS, flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 }
 
 /***************************************************************************
@@ -157,11 +157,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int nflipx = sr[offs + 3] & 0x40;
 		int nflipy = sr[offs + 3] & 0x80;
 
-		drawgfx_transmask(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 			sr[offs + 2],
 			color,
 			!nflipx,!nflipy,
 			sx,sy,
+			cliprect,TRANSPARENCY_PENS,
 			colortable_get_transpen_mask(machine->colortable, machine->gfx[0], color, 0));
 	}
 }

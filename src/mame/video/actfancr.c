@@ -78,33 +78,33 @@ static TILE_GET_INFO( get_pf2_tile_info )
 
 /******************************************************************************/
 
-static void register_savestate(running_machine *machine)
+static void register_savestate(void)
 {
-	state_save_register_global_array(machine, actfancr_control_1);
-	state_save_register_global_array(machine, actfancr_control_2);
+	state_save_register_global_array(actfancr_control_1);
+	state_save_register_global_array(actfancr_control_2);
 }
 
 VIDEO_START( actfancr )
 {
-	pf1_tilemap = tilemap_create(machine, get_tile_info,actfancr_scan,16,16,256,16);
-	pf1_alt_tilemap = tilemap_create(machine, get_tile_info,actfancr_scan2,16,16,128,32);
-	pf2_tilemap = tilemap_create(machine, get_pf2_tile_info,tilemap_scan_rows,8,8,32,32);
+	pf1_tilemap = tilemap_create(get_tile_info,actfancr_scan,16,16,256,16);
+	pf1_alt_tilemap = tilemap_create(get_tile_info,actfancr_scan2,16,16,128,32);
+	pf2_tilemap = tilemap_create(get_pf2_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(pf2_tilemap,0);
 
-	register_savestate(machine);
+	register_savestate();
 }
 
 VIDEO_START( triothep )
 {
-	pf1_tilemap = tilemap_create(machine, get_trio_tile_info,triothep_scan,16,16,32,32);
-	pf2_tilemap = tilemap_create(machine, get_pf2_tile_info,tilemap_scan_rows,8,8,32,32);
+	pf1_tilemap = tilemap_create(get_trio_tile_info,triothep_scan,16,16,32,32);
+	pf2_tilemap = tilemap_create(get_pf2_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(pf2_tilemap,0);
 
 	pf1_alt_tilemap=NULL;
 
-	register_savestate(machine);
+	register_savestate();
 }
 
 /******************************************************************************/
@@ -152,7 +152,7 @@ VIDEO_UPDATE( actfancr )
 
 	/* Draw playfield */
 	flipscreen=actfancr_control_2[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
 	tilemap_set_scrollx( pf1_tilemap,0, scrollx );
 	tilemap_set_scrolly( pf1_tilemap,0, scrolly );
@@ -211,11 +211,12 @@ VIDEO_UPDATE( actfancr )
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1],
+			drawgfx(bitmap,screen->machine->gfx[1],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x,y + mult * multi,0);
+					x,y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 			multi--;
 		}
 	}
@@ -232,7 +233,7 @@ VIDEO_UPDATE( triothep )
 
 	/* Draw playfield */
 	flipscreen=actfancr_control_2[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
 	if (actfancr_control_2[0]&0x4) {
 		tilemap_set_scroll_rows(pf1_tilemap,32);
@@ -295,11 +296,12 @@ VIDEO_UPDATE( triothep )
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1],
+			drawgfx(bitmap,screen->machine->gfx[1],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x,y + mult * multi,0);
+					x,y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 			multi--;
 		}
 	}

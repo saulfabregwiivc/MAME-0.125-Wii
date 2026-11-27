@@ -15,17 +15,14 @@
 #define LOG 0
 #define LOG_EXTRA 0
 
-static void execute_instruction_64kw(const device_config *device);
-static void execute_instruction_8kw(const device_config *device);
-static void pulse_reset(const device_config *device);
+static void execute_instruction_64kw(void);
+static void execute_instruction_8kw(void);
+static void pulse_reset(void);
 
 
 /* TX-0 Registers */
-typedef struct _tx0_state tx0_state;
-struct _tx0_state
+typedef struct
 {
-	const tx0_reset_param_t *iface;
-
 	/* processor registers */
 	int mbr;		/* memory buffer register (18 bits) */
 	int ac;			/* accumulator (18 bits) */
@@ -62,36 +59,35 @@ struct _tx0_state
 	int address_mask;		/* address mask */
 	int ir_mask;			/* IR mask */
 
-	int icount;
-
-	const device_config *device;
-	const address_space *program;
-};
-
-INLINE tx0_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_TX0_64KW ||
-		   cpu_get_type(device) == CPU_TX0_8KW);
-	return (tx0_state *)device->token;
+	/* 8 standard I/O handlers:
+        0: cpy (8kW only)
+        1: r1l
+        2: dis
+        3: r3l
+        4: prt
+        5: reserved
+        6: p6h
+        7: p7h */
+	void (*io_handlers[8])(void);
+	/* select instruction handler */
+	void (*sel_handler)(void);
+	/* called when reset line is pulsed: IO devices should reset */
+	void (*io_reset_callback)(void);
 }
-
-#define READ_TX0_18BIT(A) ((signed)memory_read_dword_32be(cpustate->program, (A)<<2))
-#define WRITE_TX0_18BIT(A,V) (memory_write_dword_32be(cpustate->program, (A)<<2,(V)))
-
+tx0_Regs;
 
 #define io_handler_rim 3
 
-#define PC		cpustate->pc
-#define IR		cpustate->ir
-#define MBR		cpustate->mbr
-#define MAR		cpustate->mar
-#define AC		cpustate->ac
-#define LR		cpustate->lr
-#define XR		cpustate->xr
-#define PF		cpustate->pf
+static tx0_Regs tx0;
+
+#define PC		tx0.pc
+#define IR		tx0.ir
+#define MBR		tx0.mbr
+#define MAR		tx0.mar
+#define AC		tx0.ac
+#define LR		tx0.lr
+#define XR		tx0.xr
+#define PF		tx0.pf
 
 #define ADDRESS_MASK_64KW	0177777
 #define ADDRESS_MASK_8KW	0017777
@@ -99,26 +95,29 @@ INLINE tx0_state *get_safe_token(const device_config *device)
 #define INCREMENT_PC_64KW	(PC = (PC+1) & ADDRESS_MASK_64KW)
 #define INCREMENT_PC_8KW	(PC = (PC+1) & ADDRESS_MASK_8KW)
 
+/* public globals */
+static signed int tx0_ICount;
 
-static int tx0_read(tx0_state *cpustate, offs_t address)
+
+static int tx0_read(offs_t address)
 {
-	if ((address >= 16) || (cpustate->gbl_cm_sel) || ((cpustate->cm_sel >> address) & 1))
+	if ((address >= 16) || (tx0.gbl_cm_sel) || ((tx0.cm_sel >> address) & 1))
 		/* core memory (CM) */
 		return READ_TX0_18BIT(address);
-	else if ((cpustate->lr_sel >> address) & 1)
+	else if ((tx0.lr_sel >> address) & 1)
 		/* live register (LR) */
 		return LR;
 	else
 		/* toggle switch storage (TSS) */
-		return cpustate->tss[address];
+		return tx0.tss[address];
 }
 
-static void tx0_write(tx0_state *cpustate, offs_t address, int data)
+static void tx0_write(offs_t address, int data)
 {
-	if ((address >= 16) || (cpustate->gbl_cm_sel) || ((cpustate->cm_sel >> address) & 1))
+	if ((address >= 16) || (tx0.gbl_cm_sel) || ((tx0.cm_sel >> address) & 1))
 		/* core memory (CM) */
 		WRITE_TX0_18BIT(address, data);
-	else if ((cpustate->lr_sel >> address) & 1)
+	else if ((tx0.lr_sel >> address) & 1)
 		/* live register (LR) */
 		LR = data;
 	else
@@ -127,95 +126,108 @@ static void tx0_write(tx0_state *cpustate, offs_t address, int data)
 		;
 }
 
-static void tx0_init_common(const device_config *device, cpu_irq_callback irqcallback, int is_64kw)
+static void tx0_init_common(int is_64kw, int index, int clock, const void *config, int (*irqcallback)(int))
 {
-	tx0_state *cpustate = get_safe_token(device);
+	int i;
+	tx0_reset_param_t *param = (tx0_reset_param_t *) config;
 
 	/* clean-up */
-	cpustate->iface = (const tx0_reset_param_t *)device->static_config;
+	memset (&tx0, 0, sizeof (tx0));
 
-	cpustate->address_mask = is_64kw ? ADDRESS_MASK_64KW : ADDRESS_MASK_8KW;
-	cpustate->ir_mask = is_64kw ? 03 : 037;
+	/* set up params and callbacks */
+	for (i=0; i<8; i++)
+		tx0.io_handlers[i] = (param) ? param->io_handlers[i] : NULL;
+	tx0.sel_handler = (param) ? param->sel_handler : NULL;
+	tx0.io_reset_callback = (param) ? param->io_reset_callback : NULL;
 
-	cpustate->device = device;
-	cpustate->program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
+	tx0.address_mask = is_64kw ? ADDRESS_MASK_64KW : ADDRESS_MASK_8KW;
+	tx0.ir_mask = is_64kw ? 03 : 037;
 }
 
-static CPU_INIT( tx0_64kw )
+static void tx0_init_64kw(int index, int clock, const void *config, int (*irqcallback)(int))
 {
-	tx0_init_common(device, irqcallback, 1);
+	tx0_init_common(1, index, clock, config, irqcallback);
 }
 
-static CPU_INIT( tx0_8kw)
+static void tx0_init_8kw(int index, int clock, const void *config, int (*irqcallback)(int))
 {
-	tx0_init_common(device, irqcallback, 0);
+	tx0_init_common(0, index, clock, config, irqcallback);
 }
 
-static CPU_RESET( tx0 )
+static void tx0_reset(void)
 {
-	tx0_state *cpustate = get_safe_token(device);
-
 	/* reset CPU flip-flops */
-	pulse_reset(device);
+	pulse_reset();
 
-	cpustate->gbl_cm_sel = 1;	/* HACK */
+	tx0.gbl_cm_sel = 1;	/* HACK */
 }
+
+static void tx0_get_context(void *dst)
+{
+	if (dst)
+		*(tx0_Regs *) dst = tx0;
+}
+
+static void tx0_set_context(void *src)
+{
+	if (src)
+		tx0 = *(tx0_Regs *) src;
+}
+
 
 /* execute instructions on this CPU until icount expires */
-static CPU_EXECUTE( tx0_64kw )
+static int tx0_execute_64kw(int cycles)
 {
-	tx0_state *cpustate = get_safe_token(device);
-
-	cpustate->icount = cycles;
+	tx0_ICount = cycles;
 
 	do
 	{
-		debugger_instruction_hook(device, PC);
+		CALL_DEBUGGER(PC);
 
 
-		if (cpustate->ioh && cpustate->ios)
+		if (tx0.ioh && tx0.ios)
 		{
-			cpustate->ioh = 0;
-			cpustate->ios = 0;
+			tx0.ioh = 0;
+			tx0.ios = 0;
 		}
 
 
-		if ((! cpustate->run) && (! cpustate->rim))
-			cpustate->icount = 0;	/* if processor is stopped, just burn cycles */
-		else if (cpustate->rim)
+		if ((! tx0.run) && (! tx0.rim))
+			tx0_ICount = 0;	/* if processor is stopped, just burn cycles */
+		else if (tx0.rim)
 		{
-			switch (cpustate->rim_step)
+			switch (tx0.rim_step)
 			{
 			case 0:
 				/* read first word as instruction */
 				AC = 0;
-				if (cpustate->iface->io_handlers[io_handler_rim])
-					(*cpustate->iface->io_handlers[io_handler_rim])(device);	/* data will be transferred to AC */
-				cpustate->rim_step = 1;
+				if (tx0.io_handlers[io_handler_rim])
+					(*tx0.io_handlers[io_handler_rim])();	/* data will be transferred to AC */
+				tx0.rim_step = 1;
 				break;
 
 			case 1:
-				if (! cpustate->ios)
+				if (! tx0.ios)
 				{	/* transfer incomplete: wait some more */
-					cpustate->icount = 0;
+					tx0_ICount = 0;
 				}
 				else
 				{	/* data transfer complete */
-					cpustate->ios = 0;
+					tx0.ios = 0;
 
 					MBR = AC;
 					IR = MBR >> 16;		/* basic opcode */
 					if ((IR == 2) || (IR == 1)) 	/* trn or add instruction? */
 					{
 						PC = MBR & ADDRESS_MASK_64KW;
-						cpustate->rim = 0;	/* exit read-in mode */
-						cpustate->run = (IR == 2) ? 1 : 0;	/* stop if add instruction */
-						cpustate->rim_step = 0;
+						tx0.rim = 0;	/* exit read-in mode */
+						tx0.run = (IR == 2) ? 1 : 0;	/* stop if add instruction */
+						tx0.rim_step = 0;
 					}
 					else if ((IR == 0) || (IR == 3))	/* sto or opr instruction? */
 					{
 						MAR = MBR & ADDRESS_MASK_64KW;
-						cpustate->rim_step = 2;
+						tx0.rim_step = 2;
 					}
 				}
 				break;
@@ -223,109 +235,107 @@ static CPU_EXECUTE( tx0_64kw )
 			case 2:
 				/* read second word as data */
 				AC = 0;
-				if (cpustate->iface->io_handlers[io_handler_rim])
-					(*cpustate->iface->io_handlers[io_handler_rim])(device);	/* data will be transferred to AC */
-				cpustate->rim_step = 3;
+				if (tx0.io_handlers[io_handler_rim])
+					(*tx0.io_handlers[io_handler_rim])();	/* data will be transferred to AC */
+				tx0.rim_step = 3;
 				break;
 
 			case 3:
-				if (! cpustate->ios)
+				if (! tx0.ios)
 				{	/* transfer incomplete: wait some more */
-					cpustate->icount = 0;
+					tx0_ICount = 0;
 				}
 				else
 				{	/* data transfer complete */
-					cpustate->ios = 0;
+					tx0.ios = 0;
 
-					tx0_write(cpustate, MAR, MBR = AC);
+					tx0_write(MAR, MBR = AC);
 
-					cpustate->rim_step = 0;
+					tx0.rim_step = 0;
 				}
 				break;
 			}
 		}
 		else
 		{
-			if (cpustate->cycle == 0)
+			if (tx0.cycle == 0)
 			{	/* fetch new instruction */
-				MBR = tx0_read(cpustate, MAR = PC);
+				MBR = tx0_read(MAR = PC);
 				INCREMENT_PC_64KW;
 				IR = MBR >> 16;		/* basic opcode */
 				MAR = MBR & ADDRESS_MASK_64KW;
 			}
 
-			if (! cpustate->ioh)
+			if (! tx0.ioh)
 			{
-				if ((cpustate->stop_cyc0 && (cpustate->cycle == 0))
-					|| (cpustate->stop_cyc1 && (cpustate->cycle == 1)))
-					cpustate->run = 0;
+				if ((tx0.stop_cyc0 && (tx0.cycle == 0))
+					|| (tx0.stop_cyc1 && (tx0.cycle == 1)))
+					tx0.run = 0;
 
-				execute_instruction_64kw(device);	/* execute instruction */
+				execute_instruction_64kw();	/* execute instruction */
 			}
 
-			cpustate->icount --;
+			tx0_ICount --;
 		}
 	}
-	while (cpustate->icount > 0);
+	while (tx0_ICount > 0);
 
-	return cycles - cpustate->icount;
+	return cycles - tx0_ICount;
 }
 
 /* execute instructions on this CPU until icount expires */
-static CPU_EXECUTE( tx0_8kw )
+static int tx0_execute_8kw(int cycles)
 {
-	tx0_state *cpustate = get_safe_token(device);
-
-	cpustate->icount = cycles;
+	tx0_ICount = cycles;
 
 	do
 	{
-		debugger_instruction_hook(device, PC);
+		CALL_DEBUGGER(PC);
 
 
-		if (cpustate->ioh && cpustate->ios)
+		if (tx0.ioh && tx0.ios)
 		{
-			cpustate->ioh = 0;
-			cpustate->ios = 0;
+			tx0.ioh = 0;
+			tx0.ios = 0;
 		}
 
 
-		if ((! cpustate->run) && (! cpustate->rim))
-			cpustate->icount = 0;	/* if processor is stopped, just burn cycles */
-		else if (cpustate->rim)
+		if ((! tx0.run) && (! tx0.rim))
+			tx0_ICount = 0;	/* if processor is stopped, just burn cycles */
+		else if (tx0.rim)
 		{
-			switch (cpustate->rim_step)
+			switch (tx0.rim_step)
 			{
 			case 0:
 				/* read first word as instruction */
 				AC = 0;
-				if (cpustate->iface->io_handlers[io_handler_rim])
-					(*cpustate->iface->io_handlers[io_handler_rim])(device);	/* data will be transferred to AC */
-				cpustate->rim_step = 1;
+				if (tx0.io_handlers[io_handler_rim])
+					(*tx0.io_handlers[io_handler_rim])();	/* data will be transferred to AC */
+				tx0.rim_step = 1;
 				break;
 
 			case 1:
-				if (! cpustate->ios)
+				if (! tx0.ios)
 				{	/* transfer incomplete: wait some more */
-					cpustate->icount = 0;
+					tx0_ICount = 0;
 				}
 				else
 				{	/* data transfer complete */
-					cpustate->ios = 0;
+					tx0.ios = 0;
 
 					MBR = AC;
 					IR = MBR >> 13;		/* basic opcode */
 					if ((IR == 16) || (IR == 8)) 	/* trn or add instruction? */
 					{
 						PC = MBR & ADDRESS_MASK_8KW;
-						cpustate->rim = 0;	/* exit read-in mode */
-						cpustate->run = (IR == 16) ? 1 : 0;	/* stop if add instruction */
-						cpustate->rim_step = 0;
+						tx0.rim = 0;	/* exit read-in mode */
+						tx0.run = (IR == 16) ? 1 : 0;	/* stop if add instruction */
+						tx0.rim_step = 0;
 					}
 					else if ((IR == 0) || (IR == 24))	/* sto or opr instruction? */
 					{
 						MAR = MBR & ADDRESS_MASK_8KW;
-						cpustate->rim_step = 2;
+						tx0.rim_step = 2;
 					}
 				}
 				break;
@@ -333,74 +343,72 @@ static CPU_EXECUTE( tx0_8kw )
 			case 2:
 				/* read second word as data */
 				AC = 0;
-				if (cpustate->iface->io_handlers[io_handler_rim])
-					(*cpustate->iface->io_handlers[io_handler_rim])(device);	/* data will be transferred to AC */
-				cpustate->rim_step = 3;
+				if (tx0.io_handlers[io_handler_rim])
+					(*tx0.io_handlers[io_handler_rim])();	/* data will be transferred to AC */
+				tx0.rim_step = 3;
 				break;
 
 			case 3:
-				if (! cpustate->ios)
+				if (! tx0.ios)
 				{	/* transfer incomplete: wait some more */
-					cpustate->icount = 0;
+					tx0_ICount = 0;
 				}
 				else
 				{	/* data transfer complete */
-					cpustate->ios = 0;
+					tx0.ios = 0;
 
-					tx0_write(cpustate, MAR, MBR = AC);
+					tx0_write(MAR, MBR = AC);
 
-					cpustate->rim_step = 0;
+					tx0.rim_step = 0;
 				}
 				break;
 			}
 		}
 		else
 		{
-			if (cpustate->cycle == 0)
+			if (tx0.cycle == 0)
 			{	/* fetch new instruction */
-				MBR = tx0_read(cpustate, MAR = PC);
+				MBR = tx0_read(MAR = PC);
 				INCREMENT_PC_8KW;
 				IR = MBR >> 13;		/* basic opcode */
 				MAR = MBR & ADDRESS_MASK_8KW;
 			}
 
-			if (! cpustate->ioh)
+			if (! tx0.ioh)
 			{
-				if ((cpustate->stop_cyc0 && (cpustate->cycle == 0))
-					|| (cpustate->stop_cyc1 && (cpustate->cycle == 1)))
-					cpustate->run = 0;
+				if ((tx0.stop_cyc0 && (tx0.cycle == 0))
+					|| (tx0.stop_cyc1 && (tx0.cycle == 1)))
+					tx0.run = 0;
 
-				execute_instruction_8kw(device);	/* execute instruction */
+				execute_instruction_8kw();	/* execute instruction */
 			}
 
-			cpustate->icount -= 1;
+			tx0_ICount -= 1;
 		}
 	}
-	while (cpustate->icount > 0);
+	while (tx0_ICount > 0);
 
-	return cycles - cpustate->icount;
+	return cycles - tx0_ICount;
 }
 
 
-static CPU_SET_INFO( tx0 )
+static void tx0_set_info(UINT32 state, cpuinfo *info)
 {
-	tx0_state *cpustate = get_safe_token(device);
-
 	switch (state)
 	{
 	/* --- the following bits of info are set as 64-bit signed integers --- */
-	case CPUINFO_INT_SP:						(void) info->i;	/* no SP */							break;
+	case CPUINFO_INT_SP:						(void) info->i;	/* no SP */					break;
 	case CPUINFO_INT_PC:
-	case CPUINFO_INT_REGISTER + TX0_PC:			PC = info->i & cpustate->address_mask;				break;
-	case CPUINFO_INT_REGISTER + TX0_IR:			IR = info->i & cpustate->ir_mask; /* weird idea */	break;
-	case CPUINFO_INT_REGISTER + TX0_MBR:		MBR = info->i & 0777777;							break;
-	case CPUINFO_INT_REGISTER + TX0_MAR:		MAR = info->i & cpustate->address_mask;				break;
-	case CPUINFO_INT_REGISTER + TX0_AC:			AC = info->i & 0777777;								break;
-	case CPUINFO_INT_REGISTER + TX0_LR:			LR = info->i & 0777777;								break;
-	case CPUINFO_INT_REGISTER + TX0_XR:			XR = info->i & 0037777;								break;
-	case CPUINFO_INT_REGISTER + TX0_PF:			PF = info->i & 077;									break;
-	case CPUINFO_INT_REGISTER + TX0_TBR:		cpustate->tbr = info->i & 0777777;					break;
-	case CPUINFO_INT_REGISTER + TX0_TAC:		cpustate->tac = info->i & 0777777;					break;
+	case CPUINFO_INT_REGISTER + TX0_PC:			PC = info->i & tx0.address_mask;			break;
+	case CPUINFO_INT_REGISTER + TX0_IR:			IR = info->i & tx0.ir_mask; /* weird idea */break;
+	case CPUINFO_INT_REGISTER + TX0_MBR:		MBR = info->i & 0777777;					break;
+	case CPUINFO_INT_REGISTER + TX0_MAR:		MAR = info->i & tx0.address_mask;			break;
+	case CPUINFO_INT_REGISTER + TX0_AC:			AC = info->i & 0777777;						break;
+	case CPUINFO_INT_REGISTER + TX0_LR:			LR = info->i & 0777777;						break;
+	case CPUINFO_INT_REGISTER + TX0_XR:			XR = info->i & 0037777;						break;
+	case CPUINFO_INT_REGISTER + TX0_PF:			PF = info->i & 077;							break;
+	case CPUINFO_INT_REGISTER + TX0_TBR:		tx0.tbr = info->i & 0777777;				break;
+	case CPUINFO_INT_REGISTER + TX0_TAC:		tx0.tac = info->i & 0777777;				break;
 	case CPUINFO_INT_REGISTER + TX0_TSS00:
 	case CPUINFO_INT_REGISTER + TX0_TSS01:
 	case CPUINFO_INT_REGISTER + TX0_TSS02:
@@ -416,160 +424,32 @@ static CPU_SET_INFO( tx0 )
 	case CPUINFO_INT_REGISTER + TX0_TSS14:
 	case CPUINFO_INT_REGISTER + TX0_TSS15:
 	case CPUINFO_INT_REGISTER + TX0_TSS16:
-	case CPUINFO_INT_REGISTER + TX0_TSS17:		cpustate->tss[state-(CPUINFO_INT_REGISTER + TX0_TSS00)] = info->i & 0777777;	break;
-	case CPUINFO_INT_REGISTER + TX0_CM_SEL:		cpustate->cm_sel = info->i & 0177777;				break;
-	case CPUINFO_INT_REGISTER + TX0_LR_SEL:		cpustate->lr_sel = info->i & 0177777;				break;
-	case CPUINFO_INT_REGISTER + TX0_GBL_CM_SEL:	cpustate->gbl_cm_sel = info->i ? 1 : 0;				break;
-	case CPUINFO_INT_REGISTER + TX0_STOP_CYC0:	cpustate->stop_cyc0 = info->i ? 1 : 0;				break;
-	case CPUINFO_INT_REGISTER + TX0_STOP_CYC1:	cpustate->stop_cyc1 = info->i ? 1 : 0;				break;
-	case CPUINFO_INT_REGISTER + TX0_RUN:		cpustate->run = info->i ? 1 : 0;					break;
-	case CPUINFO_INT_REGISTER + TX0_RIM:		cpustate->rim = info->i ? 1 : 0;					break;
+	case CPUINFO_INT_REGISTER + TX0_TSS17:		tx0.tss[state-(CPUINFO_INT_REGISTER + TX0_TSS00)] = info->i & 0777777;	break;
+	case CPUINFO_INT_REGISTER + TX0_CM_SEL:		tx0.cm_sel = info->i & 0177777;				break;
+	case CPUINFO_INT_REGISTER + TX0_LR_SEL:		tx0.lr_sel = info->i & 0177777;				break;
+	case CPUINFO_INT_REGISTER + TX0_GBL_CM_SEL:	tx0.gbl_cm_sel = info->i ? 1 : 0;			break;
+	case CPUINFO_INT_REGISTER + TX0_STOP_CYC0:	tx0.stop_cyc0 = info->i ? 1 : 0;			break;
+	case CPUINFO_INT_REGISTER + TX0_STOP_CYC1:	tx0.stop_cyc1 = info->i ? 1 : 0;			break;
+	case CPUINFO_INT_REGISTER + TX0_RUN:		tx0.run = info->i ? 1 : 0;					break;
+	case CPUINFO_INT_REGISTER + TX0_RIM:		tx0.rim = info->i ? 1 : 0;					break;
 	case CPUINFO_INT_REGISTER + TX0_CYCLE:		if (LOG) logerror("tx0_set_reg to cycle counter ignored\n");/* no way!*/ break;
 	case CPUINFO_INT_REGISTER + TX0_IOH:		if (LOG) logerror("tx0_set_reg to ioh flip-flop ignored\n");/* no way!*/ break;
 	case CPUINFO_INT_REGISTER + TX0_IOS:		if (LOG) logerror("tx0_set_reg to ios flip-flop ignored\n");/* no way!*/ break;
-	case CPUINFO_INT_REGISTER + TX0_RESET:		pulse_reset(device);								break;
-	case CPUINFO_INT_REGISTER + TX0_IO_COMPLETE:cpustate->ios = 1;									break;
+	case CPUINFO_INT_REGISTER + TX0_RESET:		pulse_reset();							break;
+	case CPUINFO_INT_REGISTER + TX0_IO_COMPLETE:tx0.ios = 1;							break;
 	}
 }
 
 
-CPU_GET_INFO( tx0_64kw )
+void tx0_64kw_get_info(UINT32 state, cpuinfo *info)
 {
-	tx0_state *cpustate = ( device != NULL && device->token != NULL ) ? get_safe_token(device) : NULL;
-
 	switch (state)
 	{
 	/* --- the following bits of info are returned as 64-bit signed integers --- */
-	case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(tx0_state);					break;
-	case CPUINFO_INT_INPUT_LINES:					info->i = 0;									break;
-	case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;									break;
-	case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_BIG;	/*don't care*/		break;
-	case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;									break;
-	case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;									break;
-	case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 4;									break;
-	case CPUINFO_INT_MAX_INSTRUCTION_BYTES:			info->i = 4;									break;
-	case CPUINFO_INT_MIN_CYCLES:					info->i = 1;									break;
-	case CPUINFO_INT_MAX_CYCLES:					info->i = 3;									break;
-
-	case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 32;							break;
-	case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 16;							break;
-	case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = -2;							break;
-	case CPUINFO_INT_DATABUS_WIDTH_DATA:	info->i = 0;							break;
-	case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 0;							break;
-	case CPUINFO_INT_ADDRBUS_SHIFT_DATA: 	info->i = 0;							break;
-	case CPUINFO_INT_DATABUS_WIDTH_IO:		info->i = 0;							break;
-	case CPUINFO_INT_ADDRBUS_WIDTH_IO: 		info->i = 0;							break;
-	case CPUINFO_INT_ADDRBUS_SHIFT_IO: 		info->i = 0;							break;
-
-	case CPUINFO_INT_SP:							info->i = 0;	/* no SP */						break;
-	case CPUINFO_INT_PC:							info->i = PC;									break;
-	case CPUINFO_INT_PREVIOUSPC:					info->i = 0;	/* TODO??? */					break;
-
-	case CPUINFO_INT_REGISTER + TX0_PC:				info->i = PC;									break;
-	case CPUINFO_INT_REGISTER + TX0_IR:				info->i = IR;									break;
-	case CPUINFO_INT_REGISTER + TX0_MBR:			info->i = MBR;									break;
-	case CPUINFO_INT_REGISTER + TX0_MAR:			info->i = MAR;									break;
-	case CPUINFO_INT_REGISTER + TX0_AC:				info->i = AC;									break;
-	case CPUINFO_INT_REGISTER + TX0_LR:				info->i = LR;									break;
-	case CPUINFO_INT_REGISTER + TX0_XR:				info->i = XR;									break;
-	case CPUINFO_INT_REGISTER + TX0_PF:				info->i = PF;									break;
-	case CPUINFO_INT_REGISTER + TX0_TBR:			info->i = cpustate->tbr;						break;
-	case CPUINFO_INT_REGISTER + TX0_TAC:			info->i = cpustate->tac;						break;
-	case CPUINFO_INT_REGISTER + TX0_TSS00:
-	case CPUINFO_INT_REGISTER + TX0_TSS01:
-	case CPUINFO_INT_REGISTER + TX0_TSS02:
-	case CPUINFO_INT_REGISTER + TX0_TSS03:
-	case CPUINFO_INT_REGISTER + TX0_TSS04:
-	case CPUINFO_INT_REGISTER + TX0_TSS05:
-	case CPUINFO_INT_REGISTER + TX0_TSS06:
-	case CPUINFO_INT_REGISTER + TX0_TSS07:
-	case CPUINFO_INT_REGISTER + TX0_TSS10:
-	case CPUINFO_INT_REGISTER + TX0_TSS11:
-	case CPUINFO_INT_REGISTER + TX0_TSS12:
-	case CPUINFO_INT_REGISTER + TX0_TSS13:
-	case CPUINFO_INT_REGISTER + TX0_TSS14:
-	case CPUINFO_INT_REGISTER + TX0_TSS15:
-	case CPUINFO_INT_REGISTER + TX0_TSS16:
-	case CPUINFO_INT_REGISTER + TX0_TSS17:			info->i = cpustate->tss[state-(CPUINFO_INT_REGISTER + TX0_TSS00)]; break;
-	case CPUINFO_INT_REGISTER + TX0_CM_SEL:			info->i = cpustate->cm_sel;						break;
-	case CPUINFO_INT_REGISTER + TX0_LR_SEL:			info->i = cpustate->lr_sel;						break;
-	case CPUINFO_INT_REGISTER + TX0_GBL_CM_SEL:		info->i = cpustate->gbl_cm_sel;					break;
-	case CPUINFO_INT_REGISTER + TX0_STOP_CYC0:		info->i = cpustate->stop_cyc0;					break;
-	case CPUINFO_INT_REGISTER + TX0_STOP_CYC1:		info->i = cpustate->stop_cyc1;					break;
-	case CPUINFO_INT_REGISTER + TX0_RUN:			info->i = cpustate->run;						break;
-	case CPUINFO_INT_REGISTER + TX0_RIM:			info->i = cpustate->rim;						break;
-	case CPUINFO_INT_REGISTER + TX0_CYCLE:			info->i = cpustate->cycle;						break;
-	case CPUINFO_INT_REGISTER + TX0_IOH:			info->i = cpustate->ioh;						break;
-	case CPUINFO_INT_REGISTER + TX0_IOS:			info->i = cpustate->ios;						break;
-
-	/* --- the following bits of info are returned as pointers to data or functions --- */
-	case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(tx0);			break;
-	case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(tx0_64kw);			break;
-	case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(tx0);				break;
-	case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(tx0_64kw);		break;
-	case CPUINFO_FCT_BURN:							info->burn = NULL;								break;
-	case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(tx0_64kw);		break;
-	case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cpustate->icount;						break;
-
-	/* --- the following bits of info are returned as NULL-terminated strings --- */
-	case DEVINFO_STR_NAME: 							strcpy(info->s, "TX-0");						break;
-	case DEVINFO_STR_FAMILY:					strcpy(info->s, "TX-0");						break;
-	case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-	case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	case DEVINFO_STR_CREDITS:					strcpy(info->s, "Raphael Nabet");				break;
-
-    case CPUINFO_STR_FLAGS:							strcpy(info->s, "");							break;
-
-	case CPUINFO_STR_REGISTER + TX0_PC:				sprintf(info->s, "PC:0%06o", PC);				break;
-	case CPUINFO_STR_REGISTER + TX0_IR:				sprintf(info->s, "IR:0%02o", IR);				break;
-	case CPUINFO_STR_REGISTER + TX0_MBR:			sprintf(info->s, "MBR:0%06o", MBR);				break;
-	case CPUINFO_STR_REGISTER + TX0_MAR:			sprintf(info->s, "MAR:0%06o", MAR);				break;
-	case CPUINFO_STR_REGISTER + TX0_AC:				sprintf(info->s, "AC:0%06o", AC);				break;
-	case CPUINFO_STR_REGISTER + TX0_LR:				sprintf(info->s, "LR:0%06o", LR);				break;
-	case CPUINFO_STR_REGISTER + TX0_XR:				sprintf(info->s, "XR:0%05o", XR);				break;
-	case CPUINFO_STR_REGISTER + TX0_PF:				sprintf(info->s, "PF:0%02o", PF);				break;
-	case CPUINFO_STR_REGISTER + TX0_TBR:			sprintf(info->s, "TBR:0%06o", cpustate->tbr);	break;
-	case CPUINFO_STR_REGISTER + TX0_TAC:			sprintf(info->s, "TAC:0%06o", cpustate->tac);	break;
-	case CPUINFO_STR_REGISTER + TX0_TSS00:
-	case CPUINFO_STR_REGISTER + TX0_TSS01:
-	case CPUINFO_STR_REGISTER + TX0_TSS02:
-	case CPUINFO_STR_REGISTER + TX0_TSS03:
-	case CPUINFO_STR_REGISTER + TX0_TSS04:
-	case CPUINFO_STR_REGISTER + TX0_TSS05:
-	case CPUINFO_STR_REGISTER + TX0_TSS06:
-	case CPUINFO_STR_REGISTER + TX0_TSS07:
-	case CPUINFO_STR_REGISTER + TX0_TSS10:
-	case CPUINFO_STR_REGISTER + TX0_TSS11:
-	case CPUINFO_STR_REGISTER + TX0_TSS12:
-	case CPUINFO_STR_REGISTER + TX0_TSS13:
-	case CPUINFO_STR_REGISTER + TX0_TSS14:
-	case CPUINFO_STR_REGISTER + TX0_TSS15:
-	case CPUINFO_STR_REGISTER + TX0_TSS16:
-	case CPUINFO_STR_REGISTER + TX0_TSS17:			sprintf(info->s, "TSS%02o:0%06o", state-(CPUINFO_STR_REGISTER + TX0_TSS00), cpustate->tss[state-(CPUINFO_STR_REGISTER + TX0_TSS00)]); break;
-	case CPUINFO_STR_REGISTER + TX0_CM_SEL:			sprintf(info->s, "CMSEL:0%06o", cpustate->cm_sel); break;
-	case CPUINFO_STR_REGISTER + TX0_LR_SEL:			sprintf(info->s, "LRSEL:0%06o", cpustate->lr_sel); break;
-	case CPUINFO_STR_REGISTER + TX0_GBL_CM_SEL:		sprintf(info->s, "GBLCMSEL:%X", cpustate->gbl_cm_sel); break;
-	case CPUINFO_STR_REGISTER + TX0_STOP_CYC0:		sprintf(info->s, "STOPCYC0:%X", cpustate->stop_cyc0); break;
-	case CPUINFO_STR_REGISTER + TX0_STOP_CYC1:		sprintf(info->s, "STOPCYC1:%X", cpustate->stop_cyc1); break;
-	case CPUINFO_STR_REGISTER + TX0_RUN:			sprintf(info->s, "RUN:%X", cpustate->run); break;
-	case CPUINFO_STR_REGISTER + TX0_RIM:			sprintf(info->s, "RIM:%X", cpustate->rim); break;
-	case CPUINFO_STR_REGISTER + TX0_CYCLE:			sprintf(info->s, "CYCLE:%X", cpustate->cycle); break;
-	case CPUINFO_STR_REGISTER + TX0_IOH:			sprintf(info->s, "IOH:%X", cpustate->ioh); break;
-	case CPUINFO_STR_REGISTER + TX0_IOS:			sprintf(info->s, "IOS:%X", cpustate->ios); break;
-	}
-}
-
-CPU_GET_INFO( tx0_8kw )
-{
-	tx0_state *cpustate = ( device != NULL && device->token != NULL ) ? get_safe_token(device) : NULL;
-
-	switch (state)
-	{
-	/* --- the following bits of info are returned as 64-bit signed integers --- */
-	case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(tx0_state);					break;
+	case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(tx0);					break;
 	case CPUINFO_INT_INPUT_LINES:					info->i = 0;							break;
 	case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;							break;
-	case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_BIG;	/*don't care*/	break;
+	case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_BE;	/*don't care*/	break;
 	case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
 	case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;							break;
 	case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 4;							break;
@@ -577,15 +457,15 @@ CPU_GET_INFO( tx0_8kw )
 	case CPUINFO_INT_MIN_CYCLES:					info->i = 1;							break;
 	case CPUINFO_INT_MAX_CYCLES:					info->i = 3;							break;
 
-	case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 32;					break;
-	case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 13;					break;
-	case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = -2;					break;
-	case CPUINFO_INT_DATABUS_WIDTH_DATA:	info->i = 0;					break;
-	case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 0;					break;
-	case CPUINFO_INT_ADDRBUS_SHIFT_DATA: 	info->i = 0;					break;
-	case CPUINFO_INT_DATABUS_WIDTH_IO:		info->i = 0;					break;
-	case CPUINFO_INT_ADDRBUS_WIDTH_IO: 		info->i = 0;					break;
-	case CPUINFO_INT_ADDRBUS_SHIFT_IO: 		info->i = 0;					break;
+	case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 32;					break;
+	case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 16;					break;
+	case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = -2;					break;
+	case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+	case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+	case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+	case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 0;					break;
+	case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO: 		info->i = 0;					break;
+	case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO: 		info->i = 0;					break;
 
 	case CPUINFO_INT_SP:							info->i = 0;	/* no SP */				break;
 	case CPUINFO_INT_PC:							info->i = PC;							break;
@@ -599,8 +479,8 @@ CPU_GET_INFO( tx0_8kw )
 	case CPUINFO_INT_REGISTER + TX0_LR:				info->i = LR;							break;
 	case CPUINFO_INT_REGISTER + TX0_XR:				info->i = XR;							break;
 	case CPUINFO_INT_REGISTER + TX0_PF:				info->i = PF;							break;
-	case CPUINFO_INT_REGISTER + TX0_TBR:			info->i = cpustate->tbr;						break;
-	case CPUINFO_INT_REGISTER + TX0_TAC:			info->i = cpustate->tac;						break;
+	case CPUINFO_INT_REGISTER + TX0_TBR:			info->i = tx0.tbr;						break;
+	case CPUINFO_INT_REGISTER + TX0_TAC:			info->i = tx0.tac;						break;
 	case CPUINFO_INT_REGISTER + TX0_TSS00:
 	case CPUINFO_INT_REGISTER + TX0_TSS01:
 	case CPUINFO_INT_REGISTER + TX0_TSS02:
@@ -616,46 +496,51 @@ CPU_GET_INFO( tx0_8kw )
 	case CPUINFO_INT_REGISTER + TX0_TSS14:
 	case CPUINFO_INT_REGISTER + TX0_TSS15:
 	case CPUINFO_INT_REGISTER + TX0_TSS16:
-	case CPUINFO_INT_REGISTER + TX0_TSS17:			info->i = cpustate->tss[state-(CPUINFO_INT_REGISTER + TX0_TSS00)]; break;
-	case CPUINFO_INT_REGISTER + TX0_CM_SEL:			info->i = cpustate->cm_sel;					break;
-	case CPUINFO_INT_REGISTER + TX0_LR_SEL:			info->i = cpustate->lr_sel;					break;
-	case CPUINFO_INT_REGISTER + TX0_GBL_CM_SEL:		info->i = cpustate->gbl_cm_sel;				break;
-	case CPUINFO_INT_REGISTER + TX0_STOP_CYC0:		info->i = cpustate->stop_cyc0;				break;
-	case CPUINFO_INT_REGISTER + TX0_STOP_CYC1:		info->i = cpustate->stop_cyc1;				break;
-	case CPUINFO_INT_REGISTER + TX0_RUN:			info->i = cpustate->run;						break;
-	case CPUINFO_INT_REGISTER + TX0_RIM:			info->i = cpustate->rim;						break;
-	case CPUINFO_INT_REGISTER + TX0_CYCLE:			info->i = cpustate->cycle;					break;
-	case CPUINFO_INT_REGISTER + TX0_IOH:			info->i = cpustate->ioh;						break;
-	case CPUINFO_INT_REGISTER + TX0_IOS:			info->i = cpustate->ios;						break;
+	case CPUINFO_INT_REGISTER + TX0_TSS17:			info->i = tx0.tss[state-(CPUINFO_INT_REGISTER + TX0_TSS00)]; break;
+	case CPUINFO_INT_REGISTER + TX0_CM_SEL:			info->i = tx0.cm_sel;					break;
+	case CPUINFO_INT_REGISTER + TX0_LR_SEL:			info->i = tx0.lr_sel;					break;
+	case CPUINFO_INT_REGISTER + TX0_GBL_CM_SEL:		info->i = tx0.gbl_cm_sel;				break;
+	case CPUINFO_INT_REGISTER + TX0_STOP_CYC0:		info->i = tx0.stop_cyc0;				break;
+	case CPUINFO_INT_REGISTER + TX0_STOP_CYC1:		info->i = tx0.stop_cyc1;				break;
+	case CPUINFO_INT_REGISTER + TX0_RUN:			info->i = tx0.run;						break;
+	case CPUINFO_INT_REGISTER + TX0_RIM:			info->i = tx0.rim;						break;
+	case CPUINFO_INT_REGISTER + TX0_CYCLE:			info->i = tx0.cycle;					break;
+	case CPUINFO_INT_REGISTER + TX0_IOH:			info->i = tx0.ioh;						break;
+	case CPUINFO_INT_REGISTER + TX0_IOS:			info->i = tx0.ios;						break;
 
 	/* --- the following bits of info are returned as pointers to data or functions --- */
-	case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(tx0);			break;
-	case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(tx0_8kw);	break;
-	case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(tx0);		break;
-	case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(tx0_8kw);	break;
-	case CPUINFO_FCT_BURN:							info->burn = NULL;						break;
-	case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(tx0_8kw);		break;
-	case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cpustate->icount;				break;
+	case CPUINFO_PTR_SET_INFO:						info->setinfo = tx0_set_info;			break;
+	case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = tx0_get_context;		break;
+	case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = tx0_set_context;		break;
+	case CPUINFO_PTR_INIT:							info->init = tx0_init_64kw;				break;
+	case CPUINFO_PTR_RESET:							info->reset = tx0_reset;				break;
+	case CPUINFO_PTR_EXECUTE:						info->execute = tx0_execute_64kw;		break;
+	case CPUINFO_PTR_BURN:							info->burn = NULL;						break;
+
+#ifdef ENABLE_DEBUGGER
+	case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = tx0_dasm_64kw;		break;
+#endif /* ENABLE_DEBUGGER */
+	case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &tx0_ICount;				break;
 
 	/* --- the following bits of info are returned as NULL-terminated strings --- */
-	case DEVINFO_STR_NAME: 							strcpy(info->s, "TX-0");	break;
-	case DEVINFO_STR_FAMILY:					strcpy(info->s, "TX-0");	break;
-	case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");	break;
-	case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);	break;
-	case DEVINFO_STR_CREDITS:					strcpy(info->s, "Raphael Nabet");	break;
+	case CPUINFO_STR_NAME: 							strcpy(info->s = cpuintrf_temp_str(), "TX-0");	break;
+	case CPUINFO_STR_CORE_FAMILY:					strcpy(info->s = cpuintrf_temp_str(), "TX-0");	break;
+	case CPUINFO_STR_CORE_VERSION:					strcpy(info->s = cpuintrf_temp_str(), "1.0");	break;
+	case CPUINFO_STR_CORE_FILE:						strcpy(info->s = cpuintrf_temp_str(), __FILE__);	break;
+	case CPUINFO_STR_CORE_CREDITS:					strcpy(info->s = cpuintrf_temp_str(), "Raphael Nabet");	break;
 
-    case CPUINFO_STR_FLAGS:							strcpy(info->s, "");	break;
+    case CPUINFO_STR_FLAGS:							strcpy(info->s = cpuintrf_temp_str(), "");	break;
 
-	case CPUINFO_STR_REGISTER + TX0_PC:				sprintf(info->s, "PC:0%06o", PC); break;
-	case CPUINFO_STR_REGISTER + TX0_IR:				sprintf(info->s, "IR:0%02o", IR); break;
-	case CPUINFO_STR_REGISTER + TX0_MBR:			sprintf(info->s, "MBR:0%06o", MBR); break;
-	case CPUINFO_STR_REGISTER + TX0_MAR:			sprintf(info->s, "MAR:0%06o", MAR); break;
-	case CPUINFO_STR_REGISTER + TX0_AC:				sprintf(info->s, "AC:0%06o", AC); break;
-	case CPUINFO_STR_REGISTER + TX0_LR:				sprintf(info->s, "LR:0%06o", LR); break;
-	case CPUINFO_STR_REGISTER + TX0_XR:				sprintf(info->s, "XR:0%05o", XR); break;
-	case CPUINFO_STR_REGISTER + TX0_PF:				sprintf(info->s, "PF:0%02o", PF); break;							break;
-	case CPUINFO_STR_REGISTER + TX0_TBR:			sprintf(info->s, "TBR:0%06o", cpustate->tbr); break;
-	case CPUINFO_STR_REGISTER + TX0_TAC:			sprintf(info->s, "TAC:0%06o", cpustate->tac); break;
+	case CPUINFO_STR_REGISTER + TX0_PC:				sprintf(info->s = cpuintrf_temp_str(), "PC:0%06o", PC); break;
+	case CPUINFO_STR_REGISTER + TX0_IR:				sprintf(info->s = cpuintrf_temp_str(), "IR:0%02o", IR); break;
+	case CPUINFO_STR_REGISTER + TX0_MBR:			sprintf(info->s = cpuintrf_temp_str(), "MBR:0%06o", MBR); break;
+	case CPUINFO_STR_REGISTER + TX0_MAR:			sprintf(info->s = cpuintrf_temp_str(), "MAR:0%06o", MAR); break;
+	case CPUINFO_STR_REGISTER + TX0_AC:				sprintf(info->s = cpuintrf_temp_str(), "AC:0%06o", AC); break;
+	case CPUINFO_STR_REGISTER + TX0_LR:				sprintf(info->s = cpuintrf_temp_str(), "LR:0%06o", LR); break;
+	case CPUINFO_STR_REGISTER + TX0_XR:				sprintf(info->s = cpuintrf_temp_str(), "XR:0%05o", XR); break;
+	case CPUINFO_STR_REGISTER + TX0_PF:				sprintf(info->s = cpuintrf_temp_str(), "PF:0%02o", PF); break;							break;
+	case CPUINFO_STR_REGISTER + TX0_TBR:			sprintf(info->s = cpuintrf_temp_str(), "TBR:0%06o", tx0.tbr); break;
+	case CPUINFO_STR_REGISTER + TX0_TAC:			sprintf(info->s = cpuintrf_temp_str(), "TAC:0%06o", tx0.tac); break;
 	case CPUINFO_STR_REGISTER + TX0_TSS00:
 	case CPUINFO_STR_REGISTER + TX0_TSS01:
 	case CPUINFO_STR_REGISTER + TX0_TSS02:
@@ -671,29 +556,156 @@ CPU_GET_INFO( tx0_8kw )
 	case CPUINFO_STR_REGISTER + TX0_TSS14:
 	case CPUINFO_STR_REGISTER + TX0_TSS15:
 	case CPUINFO_STR_REGISTER + TX0_TSS16:
-	case CPUINFO_STR_REGISTER + TX0_TSS17:			sprintf(info->s, "TSS%02o:0%06o", state-(CPUINFO_STR_REGISTER + TX0_TSS00), cpustate->tss[state-(CPUINFO_STR_REGISTER + TX0_TSS00)]); break;
-	case CPUINFO_STR_REGISTER + TX0_CM_SEL:			sprintf(info->s, "CMSEL:0%06o", cpustate->cm_sel); break;
-	case CPUINFO_STR_REGISTER + TX0_LR_SEL:			sprintf(info->s, "LRSEL:0%06o", cpustate->lr_sel); break;
-	case CPUINFO_STR_REGISTER + TX0_GBL_CM_SEL:		sprintf(info->s, "GBLCMSEL:%X", cpustate->gbl_cm_sel); break;
-	case CPUINFO_STR_REGISTER + TX0_STOP_CYC0:		sprintf(info->s, "STOPCYC0:%X", cpustate->stop_cyc0); break;
-	case CPUINFO_STR_REGISTER + TX0_STOP_CYC1:		sprintf(info->s, "STOPCYC1:%X", cpustate->stop_cyc1); break;
-	case CPUINFO_STR_REGISTER + TX0_RUN:			sprintf(info->s, "RUN:%X", cpustate->run); break;
-	case CPUINFO_STR_REGISTER + TX0_RIM:			sprintf(info->s, "RIM:%X", cpustate->rim); break;
-	case CPUINFO_STR_REGISTER + TX0_CYCLE:			sprintf(info->s, "CYCLE:%X", cpustate->cycle); break;
-	case CPUINFO_STR_REGISTER + TX0_IOH:			sprintf(info->s, "IOH:%X", cpustate->ioh); break;
-	case CPUINFO_STR_REGISTER + TX0_IOS:			sprintf(info->s, "IOS:%X", cpustate->ios); break;
+	case CPUINFO_STR_REGISTER + TX0_TSS17:			sprintf(info->s = cpuintrf_temp_str(), "TSS%02o:0%06o", state-(CPUINFO_STR_REGISTER + TX0_TSS00), tx0.tss[state-(CPUINFO_STR_REGISTER + TX0_TSS00)]); break;
+	case CPUINFO_STR_REGISTER + TX0_CM_SEL:			sprintf(info->s = cpuintrf_temp_str(), "CMSEL:0%06o", tx0.cm_sel); break;
+	case CPUINFO_STR_REGISTER + TX0_LR_SEL:			sprintf(info->s = cpuintrf_temp_str(), "LRSEL:0%06o", tx0.lr_sel); break;
+	case CPUINFO_STR_REGISTER + TX0_GBL_CM_SEL:		sprintf(info->s = cpuintrf_temp_str(), "GBLCMSEL:%X", tx0.gbl_cm_sel); break;
+	case CPUINFO_STR_REGISTER + TX0_STOP_CYC0:		sprintf(info->s = cpuintrf_temp_str(), "STOPCYC0:%X", tx0.stop_cyc0); break;
+	case CPUINFO_STR_REGISTER + TX0_STOP_CYC1:		sprintf(info->s = cpuintrf_temp_str(), "STOPCYC1:%X", tx0.stop_cyc1); break;
+	case CPUINFO_STR_REGISTER + TX0_RUN:			sprintf(info->s = cpuintrf_temp_str(), "RUN:%X", tx0.run); break;
+	case CPUINFO_STR_REGISTER + TX0_RIM:			sprintf(info->s = cpuintrf_temp_str(), "RIM:%X", tx0.rim); break;
+	case CPUINFO_STR_REGISTER + TX0_CYCLE:			sprintf(info->s = cpuintrf_temp_str(), "CYCLE:%X", tx0.cycle); break;
+	case CPUINFO_STR_REGISTER + TX0_IOH:			sprintf(info->s = cpuintrf_temp_str(), "IOH:%X", tx0.ioh); break;
+	case CPUINFO_STR_REGISTER + TX0_IOS:			sprintf(info->s = cpuintrf_temp_str(), "IOS:%X", tx0.ios); break;
+	}
+}
+
+void tx0_8kw_get_info(UINT32 state, cpuinfo *info)
+{
+	switch (state)
+	{
+	/* --- the following bits of info are returned as 64-bit signed integers --- */
+	case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(tx0);					break;
+	case CPUINFO_INT_INPUT_LINES:					info->i = 0;							break;
+	case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;							break;
+	case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_BE;	/*don't care*/	break;
+	case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
+	case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;							break;
+	case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 4;							break;
+	case CPUINFO_INT_MAX_INSTRUCTION_BYTES:			info->i = 4;							break;
+	case CPUINFO_INT_MIN_CYCLES:					info->i = 1;							break;
+	case CPUINFO_INT_MAX_CYCLES:					info->i = 3;							break;
+
+	case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 32;					break;
+	case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 13;					break;
+	case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = -2;					break;
+	case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+	case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+	case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+	case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 0;					break;
+	case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO: 		info->i = 0;					break;
+	case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO: 		info->i = 0;					break;
+
+	case CPUINFO_INT_SP:							info->i = 0;	/* no SP */				break;
+	case CPUINFO_INT_PC:							info->i = PC;							break;
+	case CPUINFO_INT_PREVIOUSPC:					info->i = 0;	/* TODO??? */			break;
+
+	case CPUINFO_INT_REGISTER + TX0_PC:				info->i = PC;							break;
+	case CPUINFO_INT_REGISTER + TX0_IR:				info->i = IR;							break;
+	case CPUINFO_INT_REGISTER + TX0_MBR:			info->i = MBR;							break;
+	case CPUINFO_INT_REGISTER + TX0_MAR:			info->i = MAR;							break;
+	case CPUINFO_INT_REGISTER + TX0_AC:				info->i = AC;							break;
+	case CPUINFO_INT_REGISTER + TX0_LR:				info->i = LR;							break;
+	case CPUINFO_INT_REGISTER + TX0_XR:				info->i = XR;							break;
+	case CPUINFO_INT_REGISTER + TX0_PF:				info->i = PF;							break;
+	case CPUINFO_INT_REGISTER + TX0_TBR:			info->i = tx0.tbr;						break;
+	case CPUINFO_INT_REGISTER + TX0_TAC:			info->i = tx0.tac;						break;
+	case CPUINFO_INT_REGISTER + TX0_TSS00:
+	case CPUINFO_INT_REGISTER + TX0_TSS01:
+	case CPUINFO_INT_REGISTER + TX0_TSS02:
+	case CPUINFO_INT_REGISTER + TX0_TSS03:
+	case CPUINFO_INT_REGISTER + TX0_TSS04:
+	case CPUINFO_INT_REGISTER + TX0_TSS05:
+	case CPUINFO_INT_REGISTER + TX0_TSS06:
+	case CPUINFO_INT_REGISTER + TX0_TSS07:
+	case CPUINFO_INT_REGISTER + TX0_TSS10:
+	case CPUINFO_INT_REGISTER + TX0_TSS11:
+	case CPUINFO_INT_REGISTER + TX0_TSS12:
+	case CPUINFO_INT_REGISTER + TX0_TSS13:
+	case CPUINFO_INT_REGISTER + TX0_TSS14:
+	case CPUINFO_INT_REGISTER + TX0_TSS15:
+	case CPUINFO_INT_REGISTER + TX0_TSS16:
+	case CPUINFO_INT_REGISTER + TX0_TSS17:			info->i = tx0.tss[state-(CPUINFO_INT_REGISTER + TX0_TSS00)]; break;
+	case CPUINFO_INT_REGISTER + TX0_CM_SEL:			info->i = tx0.cm_sel;					break;
+	case CPUINFO_INT_REGISTER + TX0_LR_SEL:			info->i = tx0.lr_sel;					break;
+	case CPUINFO_INT_REGISTER + TX0_GBL_CM_SEL:		info->i = tx0.gbl_cm_sel;				break;
+	case CPUINFO_INT_REGISTER + TX0_STOP_CYC0:		info->i = tx0.stop_cyc0;				break;
+	case CPUINFO_INT_REGISTER + TX0_STOP_CYC1:		info->i = tx0.stop_cyc1;				break;
+	case CPUINFO_INT_REGISTER + TX0_RUN:			info->i = tx0.run;						break;
+	case CPUINFO_INT_REGISTER + TX0_RIM:			info->i = tx0.rim;						break;
+	case CPUINFO_INT_REGISTER + TX0_CYCLE:			info->i = tx0.cycle;					break;
+	case CPUINFO_INT_REGISTER + TX0_IOH:			info->i = tx0.ioh;						break;
+	case CPUINFO_INT_REGISTER + TX0_IOS:			info->i = tx0.ios;						break;
+
+	/* --- the following bits of info are returned as pointers to data or functions --- */
+	case CPUINFO_PTR_SET_INFO:						info->setinfo = tx0_set_info;			break;
+	case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = tx0_get_context;		break;
+	case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = tx0_set_context;		break;
+	case CPUINFO_PTR_INIT:							info->init = tx0_init_8kw;				break;
+	case CPUINFO_PTR_RESET:							info->reset = tx0_reset;				break;
+	case CPUINFO_PTR_EXECUTE:						info->execute = tx0_execute_8kw;		break;
+	case CPUINFO_PTR_BURN:							info->burn = NULL;						break;
+
+#ifdef ENABLE_DEBUGGER
+	case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = tx0_dasm_8kw;	break;
+#endif /* ENABLE_DEBUGGER */
+	case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &tx0_ICount;				break;
+
+	/* --- the following bits of info are returned as NULL-terminated strings --- */
+	case CPUINFO_STR_NAME: 							strcpy(info->s = cpuintrf_temp_str(), "TX-0");	break;
+	case CPUINFO_STR_CORE_FAMILY:					strcpy(info->s = cpuintrf_temp_str(), "TX-0");	break;
+	case CPUINFO_STR_CORE_VERSION:					strcpy(info->s = cpuintrf_temp_str(), "1.0");	break;
+	case CPUINFO_STR_CORE_FILE:						strcpy(info->s = cpuintrf_temp_str(), __FILE__);	break;
+	case CPUINFO_STR_CORE_CREDITS:					strcpy(info->s = cpuintrf_temp_str(), "Raphael Nabet");	break;
+
+    case CPUINFO_STR_FLAGS:							strcpy(info->s = cpuintrf_temp_str(), "");	break;
+
+	case CPUINFO_STR_REGISTER + TX0_PC:				sprintf(info->s = cpuintrf_temp_str(), "PC:0%06o", PC); break;
+	case CPUINFO_STR_REGISTER + TX0_IR:				sprintf(info->s = cpuintrf_temp_str(), "IR:0%02o", IR); break;
+	case CPUINFO_STR_REGISTER + TX0_MBR:			sprintf(info->s = cpuintrf_temp_str(), "MBR:0%06o", MBR); break;
+	case CPUINFO_STR_REGISTER + TX0_MAR:			sprintf(info->s = cpuintrf_temp_str(), "MAR:0%06o", MAR); break;
+	case CPUINFO_STR_REGISTER + TX0_AC:				sprintf(info->s = cpuintrf_temp_str(), "AC:0%06o", AC); break;
+	case CPUINFO_STR_REGISTER + TX0_LR:				sprintf(info->s = cpuintrf_temp_str(), "LR:0%06o", LR); break;
+	case CPUINFO_STR_REGISTER + TX0_XR:				sprintf(info->s = cpuintrf_temp_str(), "XR:0%05o", XR); break;
+	case CPUINFO_STR_REGISTER + TX0_PF:				sprintf(info->s = cpuintrf_temp_str(), "PF:0%02o", PF); break;							break;
+	case CPUINFO_STR_REGISTER + TX0_TBR:			sprintf(info->s = cpuintrf_temp_str(), "TBR:0%06o", tx0.tbr); break;
+	case CPUINFO_STR_REGISTER + TX0_TAC:			sprintf(info->s = cpuintrf_temp_str(), "TAC:0%06o", tx0.tac); break;
+	case CPUINFO_STR_REGISTER + TX0_TSS00:
+	case CPUINFO_STR_REGISTER + TX0_TSS01:
+	case CPUINFO_STR_REGISTER + TX0_TSS02:
+	case CPUINFO_STR_REGISTER + TX0_TSS03:
+	case CPUINFO_STR_REGISTER + TX0_TSS04:
+	case CPUINFO_STR_REGISTER + TX0_TSS05:
+	case CPUINFO_STR_REGISTER + TX0_TSS06:
+	case CPUINFO_STR_REGISTER + TX0_TSS07:
+	case CPUINFO_STR_REGISTER + TX0_TSS10:
+	case CPUINFO_STR_REGISTER + TX0_TSS11:
+	case CPUINFO_STR_REGISTER + TX0_TSS12:
+	case CPUINFO_STR_REGISTER + TX0_TSS13:
+	case CPUINFO_STR_REGISTER + TX0_TSS14:
+	case CPUINFO_STR_REGISTER + TX0_TSS15:
+	case CPUINFO_STR_REGISTER + TX0_TSS16:
+	case CPUINFO_STR_REGISTER + TX0_TSS17:			sprintf(info->s = cpuintrf_temp_str(), "TSS%02o:0%06o", state-(CPUINFO_STR_REGISTER + TX0_TSS00), tx0.tss[state-(CPUINFO_STR_REGISTER + TX0_TSS00)]); break;
+	case CPUINFO_STR_REGISTER + TX0_CM_SEL:			sprintf(info->s = cpuintrf_temp_str(), "CMSEL:0%06o", tx0.cm_sel); break;
+	case CPUINFO_STR_REGISTER + TX0_LR_SEL:			sprintf(info->s = cpuintrf_temp_str(), "LRSEL:0%06o", tx0.lr_sel); break;
+	case CPUINFO_STR_REGISTER + TX0_GBL_CM_SEL:		sprintf(info->s = cpuintrf_temp_str(), "GBLCMSEL:%X", tx0.gbl_cm_sel); break;
+	case CPUINFO_STR_REGISTER + TX0_STOP_CYC0:		sprintf(info->s = cpuintrf_temp_str(), "STOPCYC0:%X", tx0.stop_cyc0); break;
+	case CPUINFO_STR_REGISTER + TX0_STOP_CYC1:		sprintf(info->s = cpuintrf_temp_str(), "STOPCYC1:%X", tx0.stop_cyc1); break;
+	case CPUINFO_STR_REGISTER + TX0_RUN:			sprintf(info->s = cpuintrf_temp_str(), "RUN:%X", tx0.run); break;
+	case CPUINFO_STR_REGISTER + TX0_RIM:			sprintf(info->s = cpuintrf_temp_str(), "RIM:%X", tx0.rim); break;
+	case CPUINFO_STR_REGISTER + TX0_CYCLE:			sprintf(info->s = cpuintrf_temp_str(), "CYCLE:%X", tx0.cycle); break;
+	case CPUINFO_STR_REGISTER + TX0_IOH:			sprintf(info->s = cpuintrf_temp_str(), "IOH:%X", tx0.ioh); break;
+	case CPUINFO_STR_REGISTER + TX0_IOS:			sprintf(info->s = cpuintrf_temp_str(), "IOS:%X", tx0.ios); break;
 	}
 }
 
 
 /* execute one instruction */
-static void execute_instruction_64kw(const device_config *device)
+static void execute_instruction_64kw(void)
 {
-	tx0_state *cpustate = get_safe_token(device);
-
-	if (! cpustate->cycle)
+	if (! tx0.cycle)
 	{
-		cpustate->cycle = 1;	/* most frequent case */
+		tx0.cycle = 1;	/* most frequent case */
 		switch (IR)
 		{
 		case 0:			/* STOre */
@@ -704,7 +716,7 @@ static void execute_instruction_64kw(const device_config *device)
 			if (AC & 0400000)
 			{
 				PC = MAR & ADDRESS_MASK_64KW;
-				cpustate->cycle = 0;	/* instruction only takes one cycle if branch
+				tx0.cycle = 0;	/* instruction only takes one cycle if branch
                                     is taken */
 			}
 			break;
@@ -721,7 +733,7 @@ static void execute_instruction_64kw(const device_config *device)
 			if (((MAR & 0030000) >> 12) == 1)
 				/* (0.8) IOS In-Out Stop = Stop machine so that an In-Out command
                     (specified by digits 6 7 8 of MAR) may be executed */
-				cpustate->ioh = 1;
+				tx0.ioh = 1;
 
 			if (((MAR & 0007000) >> 9) != 0)
 			{
@@ -755,24 +767,24 @@ static void execute_instruction_64kw(const device_config *device)
 				/* (5 is undefined) */
 				int index = (MAR & 0007000) >> 9;
 
-				if (cpustate->iface->io_handlers[index])
-					(*cpustate->iface->io_handlers[index])(device);
-				cpustate->ioh = 1;
+				if (tx0.io_handlers[index])
+					(*tx0.io_handlers[index])();
+				tx0.ioh = 1;
 			}
 			break;
 		}
 	}
 	else
 	{
-		cpustate->cycle = 0;	/* always true */
+		tx0.cycle = 0;	/* always true */
 		switch (IR)
 		{
 		case 0:			/* STOre */
-			tx0_write(cpustate, MAR, (MBR = AC));
+			tx0_write(MAR, (MBR = AC));
 			break;
 
 		case 1:			/* ADD */
-			MBR = tx0_read(cpustate, MAR);
+			MBR = tx0_read(MAR);
 
 			AC = AC + MBR;
 			AC = (AC + (AC >> 18)) & 0777777;	/* propagate carry around */
@@ -788,13 +800,13 @@ static void execute_instruction_64kw(const device_config *device)
 			if ((MAR & 0000104) == 0000100)
 				/* (1.1) PEN = Read the light pen flip-flops 1 and 2 into AC(0) and
                     AC(1). */
-				/*...*/{ }
+				/*...*/;
 
 			if ((MAR & 0000104) == 0000004)
 				/* (1.1) TAC = Insert a one in each digital position of the AC
                     wherever there is a one in the corresponding digital position
                     of the TAC. */
-				/*...*/ { }
+				/*...*/;
 
 			if (MAR & 0000040)
 				/* (1.2) COM = Complement every digit in the accumulator */
@@ -806,7 +818,7 @@ static void execute_instruction_64kw(const device_config *device)
 
 			if ((MAR & 0000003) == 3)
 				/* (1.2) TBR = Store the contents of the TBR in the MBR. */
-				/*...*/ { }
+				/*...*/;
 
 			if ((MAR & 0000003) == 2)
 				/* (1.3) LMB = Store the contents of the LR in the MBR. */
@@ -860,14 +872,14 @@ static void execute_instruction_64kw(const device_config *device)
 
 			if (((MAR & 0030000) >> 12) == 3)
 				/* (1.8) Hlt = Halt the computer */
-				cpustate->run = 0;
+				tx0.run = 0;
 
 			break;
 		}
 	}
 }
 
-static void indexed_address_eval(tx0_state *cpustate)
+static void indexed_address_eval(void)
 {
 	MAR = MAR + XR;
 	MAR = (MAR + (MAR >> 14)) & 0037777;	/* propagate carry around */
@@ -878,13 +890,11 @@ static void indexed_address_eval(tx0_state *cpustate)
 }
 
 /* execute one instruction */
-static void execute_instruction_8kw(const device_config *device)
+static void execute_instruction_8kw(void)
 {
-	tx0_state *cpustate = get_safe_token(device);
-
-	if (! cpustate->cycle)
+	if (! tx0.cycle)
 	{
-		cpustate->cycle = 1;	/* most frequent case */
+		tx0.cycle = 1;	/* most frequent case */
 		switch (IR)
 		{
 		case 0:		/* STOre */
@@ -908,7 +918,7 @@ static void execute_instruction_8kw(const device_config *device)
 			if (AC & 0400000)
 			{
 				PC = MAR & 0017777;
-				cpustate->cycle = 0;	/* instruction only takes one cycle if branch
+				tx0.cycle = 0;	/* instruction only takes one cycle if branch
                                     is taken */
 			}
 			break;
@@ -917,7 +927,7 @@ static void execute_instruction_8kw(const device_config *device)
 			if ((AC == 0000000) || (AC == 0777777))
 			{
 				PC = MAR & 0017777;
-				cpustate->cycle = 0;	/* instruction only takes one cycle if branch
+				tx0.cycle = 0;	/* instruction only takes one cycle if branch
                                     is taken */
 			}
 			break;
@@ -925,7 +935,7 @@ static void execute_instruction_8kw(const device_config *device)
 		case 18:	/* Transfer and Set indeX */
 			XR = PC;
 			PC = MAR & 0017777;
-			cpustate->cycle = 0;	/* instruction only takes one cycle if branch
+			tx0.cycle = 0;	/* instruction only takes one cycle if branch
                                 is taken */
 			break;
 
@@ -937,16 +947,16 @@ static void execute_instruction_8kw(const device_config *device)
 				else
 					XR--;
 				PC = MAR & 0017777;
-				cpustate->cycle = 0;	/* instruction only takes one cycle if branch
+				tx0.cycle = 0;	/* instruction only takes one cycle if branch
                                     is taken */
 			}
 			break;
 
 		case 21:	/* TRansfer indeXed */
-			indexed_address_eval(cpustate);
+			indexed_address_eval();
 		case 20:	/* TRAnsfer */
 			PC = MAR & 0017777;
-			cpustate->cycle = 0;	/* instruction only takes one cycle if branch
+			tx0.cycle = 0;	/* instruction only takes one cycle if branch
                                 is taken */
 			break;
 
@@ -954,7 +964,7 @@ static void execute_instruction_8kw(const device_config *device)
 			/*if (...)
             {
                 PC = MAR & 0017777;
-                cpustate->cycle = 0;*/	/* instruction only takes one cycle if branch
+                tx0.cycle = 0;*/	/* instruction only takes one cycle if branch
                                     is taken */
 			/*}*/
 			break;
@@ -974,8 +984,8 @@ static void execute_instruction_8kw(const device_config *device)
 					AC = 0;
 
 				/* (IOS???) SEL = SELect */
-				if (cpustate->iface->sel_handler)
-					(*cpustate->iface->sel_handler)(device);
+				if (tx0.sel_handler)
+					(*tx0.sel_handler)();
 			}
 			else
 			{	/* Normal operate class instruction */
@@ -1025,9 +1035,9 @@ static void execute_instruction_8kw(const device_config *device)
 					/* (5 is undefined) */
 					int index = (MAR & 0007000) >> 9;
 
-					if (cpustate->iface->io_handlers[index])
-						(*cpustate->iface->io_handlers[index])(device);
-					cpustate->ioh = 1;
+					if (tx0.io_handlers[index])
+						(*tx0.io_handlers[index])();
+					tx0.ioh = 1;
 				}
 
 				if (((IR & 001) == 00) && ((MAR & 010000) == 010000))
@@ -1043,34 +1053,34 @@ static void execute_instruction_8kw(const device_config *device)
 	}
 	else
 	{
-		if (((IR != 2) && (IR != 3)) || (cpustate->cycle == 2))
-			cpustate->cycle = 0;
+		if (((IR != 2) && (IR != 3)) || (tx0.cycle == 2))
+			tx0.cycle = 0;
 		else
-			cpustate->cycle = 2;	/* SXA and ADO have an extra cycle 2 */
+			tx0.cycle = 2;	/* SXA and ADO have an extra cycle 2 */
 		switch (IR)
 		{
 		case 1:		/* STore indeXed */
-			indexed_address_eval(cpustate);
+			indexed_address_eval();
 		case 0:		/* STOre */
-			tx0_write(cpustate, MAR, (MBR = AC));
+			tx0_write(MAR, (MBR = AC));
 			break;
 
 		case 2:		/* Store indeX in Address */
-			if (cpustate->cycle)
+			if (tx0.cycle)
 			{	/* cycle 1 */
-				MBR = tx0_read(cpustate, MAR);
+				MBR = tx0_read(MAR);
 				MBR = (MBR & 0760000) | (XR & 0017777);
 			}
 			else
 			{	/* cycle 2 */
-				tx0_write(cpustate, MAR, MBR);
+				tx0_write(MAR, MBR);
 			}
 			break;
 
 		case 3:		/* ADd One */
-			if (cpustate->cycle)
+			if (tx0.cycle)
 			{	/* cycle 1 */
-				AC = tx0_read(cpustate, MAR) + 1;
+				AC = tx0_read(MAR) + 1;
 
 				#if 0
 					AC = (AC + (AC >> 18)) & 0777777;	/* propagate carry around */
@@ -1083,24 +1093,24 @@ static void execute_instruction_8kw(const device_config *device)
 			}
 			else
 			{	/* cycle 2 */
-				tx0_write(cpustate, MAR, (MBR = AC));
+				tx0_write(MAR, (MBR = AC));
 			}
 			break;
 
 		case 5:		/* Store Lr indeXed */
-			indexed_address_eval(cpustate);
+			indexed_address_eval();
 		case 4:		/* Store LR */
-			tx0_write(cpustate, MAR, (MBR = LR));
+			tx0_write(MAR, (MBR = LR));
 			break;
 
 		case 6:		/* STore Zero */
-			tx0_write(cpustate, MAR, (MBR = 0));
+			tx0_write(MAR, (MBR = 0));
 			break;
 
 		case 9:		/* ADd indeXed */
-			indexed_address_eval(cpustate);
+			indexed_address_eval();
 		case 8:		/* ADD */
-			MBR = tx0_read(cpustate, MAR);
+			MBR = tx0_read(MAR);
 
 			AC = AC + MBR;
 			AC = (AC + (AC >> 18)) & 0777777;	/* propagate carry around */
@@ -1110,12 +1120,12 @@ static void execute_instruction_8kw(const device_config *device)
 			break;
 
 		case 10:	/* LoaD indeX */
-			MBR = tx0_read(cpustate, MAR);
+			MBR = tx0_read(MAR);
 			XR = (MBR & 0017777) | ((MBR >> 4) & 0020000);
 			break;
 
 		case 11:	/* AUgment indeX */
-			MBR = tx0_read(cpustate, MAR);
+			MBR = tx0_read(MAR);
 
 			XR = XR + ((MBR & 0017777) | ((MBR >> 4) & 0020000));
 			XR = (XR + (XR >> 14)) & 0037777;	/* propagate carry around */
@@ -1125,15 +1135,15 @@ static void execute_instruction_8kw(const device_config *device)
 			break;
 
 		case 13:	/* Load Lr indeXed */
-			indexed_address_eval(cpustate);
+			indexed_address_eval();
 		case 12:	/* Load LR */
-			LR = MBR = tx0_read(cpustate, MAR);
+			LR = MBR = tx0_read(MAR);
 			break;
 
 		case 15:	/* Load Ac indeXed */
-			indexed_address_eval(cpustate);
+			indexed_address_eval();
 		case 14:	/* LoaD Ac */
-			AC = MBR = tx0_read(cpustate, MAR);
+			AC = MBR = tx0_read(MAR);
 			break;
 
 		case 16:	/* TRansfer on Negative */
@@ -1168,11 +1178,11 @@ static void execute_instruction_8kw(const device_config *device)
 
 				if (((IR & 001) == 00) && ((MAR & 017000) == 001000))
 					/* (1.1) TAC = transfer TAC into ac (inclusive or) */
-					AC |= cpustate->tac;
+					AC |= tx0.tac;
 
 				if (((IR & 001) == 00) && ((MAR & 017000) == 002000))
 					/* (1.2) TBR = transfer TBR into mbr (inclusive or) */
-					MBR |= cpustate->tbr;
+					MBR |= tx0.tbr;
 
 				if (((IR & 001) == 00) && ((MAR & 017000) == 006000))
 					/* (1.2) RPF = Read Program Flag register into mbr (inclusive or) */
@@ -1268,7 +1278,7 @@ static void execute_instruction_8kw(const device_config *device)
 
 				if (((IR & 001) == 01) && ((MAR & 017000) == 010000))
 					/* (1.8) HLT = HaLT the computer and sound chime */
-					cpustate->run = 0;
+					tx0.run = 0;
 			}
 			break;
 
@@ -1284,10 +1294,8 @@ static void execute_instruction_8kw(const device_config *device)
     reset most registers and flip-flops, and initialize a few emulator state
     variables.
 */
-static void pulse_reset(const device_config *device)
+static void pulse_reset(void)
 {
-	tx0_state *cpustate = get_safe_token(device);
-
 	/* processor registers */
 	PC = 0;			/* ??? */
 	IR = 0;			/* ??? */
@@ -1297,14 +1305,14 @@ static void pulse_reset(const device_config *device)
 	/*LR = 0;*/		/* ??? */
 
 	/* processor state flip-flops */
-	cpustate->run = 0;		/* ??? */
-	cpustate->rim = 0;		/* ??? */
-	cpustate->ioh = 0;		/* ??? */
-	cpustate->ios = 0;		/* ??? */
+	tx0.run = 0;		/* ??? */
+	tx0.rim = 0;		/* ??? */
+	tx0.ioh = 0;		/* ??? */
+	tx0.ios = 0;		/* ??? */
 
-	cpustate->rim_step = 0;
+	tx0.rim_step = 0;
 
 	/* now, we kindly ask IO devices to reset, too */
-	if (cpustate->iface->io_reset_callback)
-		(*cpustate->iface->io_reset_callback)(device);
+	if (tx0.io_reset_callback)
+		(*tx0.io_reset_callback)();
 }

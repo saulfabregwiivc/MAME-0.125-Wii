@@ -5,6 +5,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "irobot.h"
 
 #define BITMAP_WIDTH	256
@@ -75,7 +76,7 @@ WRITE8_HANDLER( irobot_paletteram_w )
     g = 12 * bits * intensity;
     bits = (color >> 7) & 0x03;
     r = 12 * bits * intensity;
-    palette_set_color(space->machine,(offset >> 1) & 0x3F,MAKE_RGB(r,g,b));
+    palette_set_color(machine,(offset >> 1) & 0x3F,MAKE_RGB(r,g,b));
 }
 
 
@@ -84,10 +85,10 @@ static void _irobot_poly_clear(running_machine *machine, UINT8 *bitmap_base)
 	memset(bitmap_base, 0, BITMAP_WIDTH * video_screen_get_height(machine->primary_screen));
 }
 
-void irobot_poly_clear(running_machine *machine)
+void irobot_poly_clear(void)
 {
 	UINT8 *bitmap_base = irobot_bufsel ? polybitmap2 : polybitmap1;
-	_irobot_poly_clear(machine, bitmap_base);
+	_irobot_poly_clear(Machine, bitmap_base);
 }
 
 
@@ -100,8 +101,8 @@ VIDEO_START( irobot )
 {
 	/* Setup 2 bitmaps for the polygon generator */
 	int height = video_screen_get_height(machine->primary_screen);
-	polybitmap1 = auto_alloc_array(machine, UINT8, BITMAP_WIDTH * height);
-	polybitmap2 = auto_alloc_array(machine, UINT8, BITMAP_WIDTH * height);
+	polybitmap1 = auto_malloc(BITMAP_WIDTH * height);
+	polybitmap2 = auto_malloc(BITMAP_WIDTH * height);
 
 	/* clear the bitmaps so we start with valid palette look-up values for drawing */
 	_irobot_poly_clear(machine, polybitmap1);
@@ -353,7 +354,7 @@ VIDEO_UPDATE( irobot )
 
 	/* copy the polygon bitmap */
 	for (y = cliprect->min_y; y <= cliprect->max_y; y++)
-		draw_scanline8(bitmap, 0, y, BITMAP_WIDTH, &bitmap_base[y * BITMAP_WIDTH], NULL);
+		draw_scanline8(bitmap, 0, y, BITMAP_WIDTH, &bitmap_base[y * BITMAP_WIDTH], NULL, -1);
 
 	/* redraw the non-zero characters in the alpha layer */
 	for (y = offs = 0; y < 32; y++)
@@ -362,10 +363,11 @@ VIDEO_UPDATE( irobot )
 			int code = videoram[offs] & 0x3f;
 			int color = ((videoram[offs] & 0xc0) >> 6) | (irobot_alphamap >> 3);
 
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[0],
+			drawgfx(bitmap,screen->machine->gfx[0],
 					code, color,
 					0,0,
-					8*x,8*y,0);
+					8*x,8*y,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	return 0;
 }

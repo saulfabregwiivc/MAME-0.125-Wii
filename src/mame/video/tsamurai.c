@@ -55,8 +55,8 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( tsamurai )
 {
-	background = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows,8,8,32,32);
-	foreground = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,8,8,32,32);
+	background = tilemap_create(get_bg_tile_info,tilemap_scan_rows,8,8,32,32);
+	foreground = tilemap_create(get_fg_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(background,0);
 	tilemap_set_transparent_pen(foreground,0);
@@ -173,21 +173,23 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		/* So I'm using this specific check. -kal 11 jul 2002 */
 //      if(sprite_type == 1) sy=sy+2;
 
-		if( flip_screen_get(machine) )
+		if( flip_screen_get() )
 		{
-			drawgfx_transpen( bitmap,cliprect,gfx,
+			drawgfx( bitmap,gfx,
 				sprite_number&0x7f,
 				color,
 				1,(sprite_number&0x80)?0:1,
-				256-32-sx,256-32-sy,0 );
+				256-32-sx,256-32-sy,
+				cliprect,TRANSPARENCY_PEN,0 );
 		}
 		else
 		{
-			drawgfx_transpen( bitmap,cliprect,gfx,
+			drawgfx( bitmap,gfx,
 				sprite_number&0x7f,
 				color,
 				0,sprite_number&0x80,
-				sx,sy,0 );
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0 );
 		}
 
 		source -= 4;
@@ -214,7 +216,7 @@ VIDEO_UPDATE( tsamurai )
         Note that the background color register isn't well understood
         (screenshots would be helpful)
     */
-	bitmap_fill(bitmap,cliprect,bgcolor);
+	fillbitmap(bitmap,bgcolor,cliprect);
 	tilemap_draw(bitmap,cliprect,background,0,0);
 	draw_sprites(screen->machine, bitmap,cliprect);
 	tilemap_draw(bitmap,cliprect,foreground,0,0);
@@ -253,15 +255,15 @@ static TILE_GET_INFO( get_vsgongf_tile_info )
 
 VIDEO_START( vsgongf )
 {
-	foreground = tilemap_create(machine, get_vsgongf_tile_info,tilemap_scan_rows,8,8,32,32);
+	foreground = tilemap_create(get_vsgongf_tile_info,tilemap_scan_rows,8,8,32,32);
 }
 
 VIDEO_UPDATE( vsgongf )
 {
 	#ifdef MAME_DEBUG
 	static int k;
-	if( input_code_pressed( screen->machine, KEYCODE_Q ) ){
-		while( input_code_pressed( screen->machine, KEYCODE_Q ) ){
+	if( input_code_pressed( KEYCODE_Q ) ){
+		while( input_code_pressed( KEYCODE_Q ) ){
 			k++;
 			vsgongf_color = k;
 			tilemap_mark_all_tiles_dirty( foreground );

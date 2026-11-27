@@ -42,7 +42,6 @@ static tilemap *alpha_tilemap;
  *
  *************************************/
 
-#ifdef UNUSED_FUNCTION
 static TILE_GET_INFO( get_bg_tile_info )
 {
 	int data = videoram[tile_index * 2] | (videoram[tile_index * 2 + 1] << 8);
@@ -50,7 +49,6 @@ static TILE_GET_INFO( get_bg_tile_info )
 	int color = (data >> 12) & 3;
 	SET_TILE_INFO(0, code, color, TILE_FLIPYX((data >> 10) & 3));
 }
-#endif
 
 
 static TILE_GET_INFO( mcrmono_get_bg_tile_info )
@@ -107,36 +105,34 @@ PALETTE_INIT( spyhunt )
  *
  *************************************/
 
-#ifdef UNUSED_FUNCTION
 VIDEO_START( mcr3 )
 {
 	/* initialize the background tilemap */
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,  16,16, 32,30);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,  16,16, 32,30);
 }
-#endif
 
 
 VIDEO_START( mcrmono )
 {
 	/* initialize the background tilemap */
-	bg_tilemap = tilemap_create(machine, mcrmono_get_bg_tile_info, tilemap_scan_rows,  16,16, 32,30);
+	bg_tilemap = tilemap_create(mcrmono_get_bg_tile_info, tilemap_scan_rows,  16,16, 32,30);
 }
 
 
 VIDEO_START( spyhunt )
 {
 	/* initialize the background tilemap */
-	bg_tilemap = tilemap_create(machine, spyhunt_get_bg_tile_info, spyhunt_bg_scan,  64,32, 64,32);
+	bg_tilemap = tilemap_create(spyhunt_get_bg_tile_info, spyhunt_bg_scan,  64,32, 64,32);
 
 	/* initialize the text tilemap */
-	alpha_tilemap = tilemap_create(machine, spyhunt_get_alpha_tile_info, tilemap_scan_cols,  16,16, 32,32);
+	alpha_tilemap = tilemap_create(spyhunt_get_alpha_tile_info, tilemap_scan_cols,  16,16, 32,32);
 	tilemap_set_transparent_pen(alpha_tilemap, 0);
 	tilemap_set_scrollx(alpha_tilemap, 0, 16);
 
-	state_save_register_global(machine, spyhunt_sprite_color_mask);
-	state_save_register_global(machine, spyhunt_scrollx);
-	state_save_register_global(machine, spyhunt_scrolly);
-	state_save_register_global(machine, spyhunt_scroll_offset);
+	state_save_register_global(spyhunt_sprite_color_mask);
+	state_save_register_global(spyhunt_scrollx);
+	state_save_register_global(spyhunt_scrolly);
+	state_save_register_global(spyhunt_scroll_offset);
 }
 
 
@@ -153,7 +149,7 @@ WRITE8_HANDLER( mcr3_paletteram_w )
 	offset &= 0x7f;
 
 	/* high bit of red comes from low bit of address */
-	palette_set_color_rgb(space->machine, offset / 2, pal3bit(((offset & 1) << 2) + (data >> 6)), pal3bit(data >> 0), pal3bit(data >> 3));
+	palette_set_color_rgb(machine, offset / 2, pal3bit(((offset & 1) << 2) + (data >> 6)), pal3bit(data >> 0), pal3bit(data >> 3));
 }
 
 
@@ -196,7 +192,7 @@ static void mcr3_update_sprites(running_machine *machine, bitmap_t *bitmap, cons
 {
 	int offs;
 
-	bitmap_fill(machine->priority_bitmap, cliprect, 1);
+	fillbitmap(priority_bitmap, 1, cliprect);
 
 	/* loop over sprite RAM */
 	for (offs = spriteram_size - 4; offs >= 0; offs -= 4)
@@ -237,22 +233,22 @@ static void mcr3_update_sprites(running_machine *machine, bitmap_t *bitmap, cons
 		if (!mcr_cocktail_flip)
 		{
 			/* first draw the sprite, visible */
-			pdrawgfx_transmask(bitmap, cliprect, machine->gfx[1], code, color, flipx, flipy, sx, sy,
-					machine->priority_bitmap, 0x00, 0x0101);
+			pdrawgfx(bitmap, machine->gfx[1], code, color, flipx, flipy, sx, sy,
+					cliprect, TRANSPARENCY_PENS, 0x0101, 0x00);
 
 			/* then draw the mask, behind the background but obscuring following sprites */
-			pdrawgfx_transmask(bitmap, cliprect, machine->gfx[1], code, color, flipx, flipy, sx, sy,
-					machine->priority_bitmap, 0x02, 0xfeff);
+			pdrawgfx(bitmap, machine->gfx[1], code, color, flipx, flipy, sx, sy,
+					cliprect, TRANSPARENCY_PENS, 0xfeff, 0x02);
 		}
 		else
 		{
 			/* first draw the sprite, visible */
-			pdrawgfx_transmask(bitmap, cliprect, machine->gfx[1], code, color, !flipx, !flipy, 480 - sx, 452 - sy,
-					machine->priority_bitmap, 0x00, 0x0101);
+			pdrawgfx(bitmap, machine->gfx[1], code, color, !flipx, !flipy, 480 - sx, 452 - sy,
+					cliprect, TRANSPARENCY_PENS, 0x0101, 0x00);
 
 			/* then draw the mask, behind the background but obscuring following sprites */
-			pdrawgfx_transmask(bitmap, cliprect, machine->gfx[1], code, color, !flipx, !flipy, 480 - sx, 452 - sy,
-					machine->priority_bitmap, 0x02, 0xfeff);
+			pdrawgfx(bitmap, machine->gfx[1], code, color, !flipx, !flipy, 480 - sx, 452 - sy,
+					cliprect, TRANSPARENCY_PENS, 0xfeff, 0x02);
 		}
 	}
 }

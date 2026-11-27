@@ -10,7 +10,6 @@
  ************************************************************************
  *
  * DST_ADDDER            - Multichannel adder
- * DST_BITS_DECODE       - Decode Bits from input node
  * DST_CLAMP             - Simple signal clamping circuit
  * DST_COMP_ADDER        - Selectable parallel component circuit
  * DST_DAC_R1            - R1 Ladder DAC with cap filtering
@@ -27,7 +26,6 @@
  * DST_LOGIC_NXOR        - Logic NXOR gate 2 input
  * DST_LOGIC_DFF         - Logic D-type flip/flop
  * DST_LOGIC_JKFF        - Logic JK-type flip/flop
- * DST_LOGIC_SHIFT       - Logic Shift Register
  * DST_LOOKUP_TABLE      - Return value from lookup table
  * DST_MIXER             - Final Mixer Stage
  * DST_MULTIPLEX         - 1 of x Multiplexer/switch
@@ -45,30 +43,11 @@
 
 #include <float.h>
 
-struct dst_comp_adder_context
-{
-	double	total[256];
-};
-
-struct dst_bits_decode_context
-{
-	int from;
-	int count;
-	int last_val;
-};
-
 struct dst_dac_r1_context
 {
-	double	i_bias;		/* current of the bias circuit */
-	double	exponent;	/* smoothing curve */
-	double	r_total;	/* all resistors in parallel */
-	int		last_data;
-};
-
-struct dst_diode_mix__context
-{
-	int		size;
-	double	v_junction[8];
+	double	iBias;		// current of the bias circuit
+	double	exponent;	// smoothing curve
+	double	rTotal;		// all resistors in parallel
 };
 
 struct dst_flipflop_context
@@ -79,61 +58,46 @@ struct dst_flipflop_context
 struct dst_integrate_context
 {
 	double	change;
-	double	v_max_in;	/* v1 - norton VBE */
-	double	v_max_in_d;	/* v1 - norton VBE - diode drop */
-	double	v_max_out;
+	double	vMaxIn;		// v1 - norton VBE
+	double	vMaxInD;	// v1 - norton VBE - diode drop
+	double	vMaxOut;
 };
 
 #define DISC_MIXER_MAX_INPS	8
 
 struct dst_mixer_context
 {
-	int		type;
-	int		size;
-	int		r_node_bit_flag;
-	int		c_bit_flag;
-	double	r_total;
-	double *r_node[DISC_MIXER_MAX_INPS];		/* Either pointer to resistance node output OR NULL */
-	double	r_last[DISC_MIXER_MAX_INPS];
-	double	exponent_rc[DISC_MIXER_MAX_INPS];	/* For high pass filtering cause by cIn */
-	double	v_cap[DISC_MIXER_MAX_INPS];			/* cap voltage of each input */
-	double	exponent_c_f;			/* Low pass on mixed inputs */
-	double	exponent_c_amp;			/* Final high pass caused by out cap and amp input impedance */
-	double	v_cap_f;				/* cap voltage of cF */
-	double	v_cap_amp;				/* cap voltage of cAmp */
-	double	gain;					/* used for DISC_MIXER_IS_OP_AMP_WITH_RI */
+	int	type;
+	int	size;
+	double	rTotal;
+	double *rNode[DISC_MIXER_MAX_INPS];			// Either pointer to resistance node output OR NULL
+	double	exponent_rc[DISC_MIXER_MAX_INPS];	// For high pass filtering cause by cIn
+	double	vCap[DISC_MIXER_MAX_INPS];		// cap voltage of each input
+	double	exponent_cF;				// Low pass on mixed inputs
+	double	exponent_cAmp;				// Final high pass caused by out cap and amp input impedance
+	double	vCapF;					// cap voltage of cF
+	double	vCapAmp;				// cap voltage of cAmp
+	double	gain;					// used for DISC_MIXER_IS_OP_AMP_WITH_RI
 };
 
 struct dst_oneshot_context
 {
-	double	countdown;
-	int		state;
-	int		last_trig;
-	int		type;
+	double countdown;
+	int state;
+	int lastTrig;
 };
 
 struct dss_ramp_context
 {
-	double	step;
-	int		dir;		/* 1 if End is higher then Start */
-	int		last_en;	/* Keep track of the last enable value */
+	double step;
+	int dir;		/* 1 if End is higher then Start */
+	int last_en;	/* Keep track of the last enable value */
 };
 
 struct dst_samphold_context
 {
-	double last_input;
+	double lastinput;
 	int clocktype;
-};
-
-struct dst_shift_context
-{
-	double	t_left;		/* time unused during last sample in seconds */
-	UINT32	shift_data;
-	UINT32	bit_mask;
-	UINT8	clock_type;
-	UINT8	reset_on_high;
-	UINT8	shift_r;
-	UINT8	last;
 };
 
 struct dst_size_context
@@ -146,19 +110,19 @@ struct dst_op_amp_context
 	UINT8	has_cap;
 	UINT8	has_r1;
 	UINT8	has_r4;
-	double	v_max;
-	double	i_fixed;
-	double	v_cap;
+	double	vMax;
+	double	iFixed;
+	double	vCap;
 	double	exponent;
 };
 
 struct dst_op_amp_1sht_context
 {
-	double	i_fixed;
-	double	v_max;
+	double	iFixed;
+	double	vMax;
 	double	r34ratio;
-	double	v_cap1;
-	double	v_cap2;
+	double	vCap1;
+	double	vCap2;
 	double	exponent1c;
 	double	exponent1d;
 	double	exponent2;
@@ -166,23 +130,19 @@ struct dst_op_amp_1sht_context
 
 struct dst_tvca_op_amp_context
 {
-	double	v_out_max;		/* Maximum output voltage */
-	double	v_trig[2];		/* Voltage used to charge cap1 based on function F3 */
-	double	v_trig2;			/* Voltage used to charge cap2 */
-	double	v_trig3;			/* Voltage used to charge cap3 */
-	double	i_fixed;		/* Fixed current going into - input */
-	double	exponent_c[2];	/* Charge exponents based on function F3 */
-	double	exponent_d[2];	/* Discharge exponents based on function F3 */
-	double	exponent2[2];	/* Discharge/charge exponents based on function F4 */
-	double	exponent3[2];	/* Discharge/charge exponents based on function F5 */
-	double	exponent4;		/* Discharge/charge exponents for c4 */
-	double	v_cap1;			/* charge on cap c1 */
-	double	v_cap2;			/* charge on cap c2 */
-	double	v_cap3;			/* charge on cap c3 */
-	double	v_cap4;			/* charge on cap c4 */
-	double	r67;			/* = r6 + r7 (for easy use later) */
-	UINT8	has_c4;
-	UINT8	has_r4;
+	double	vOutMax;		// Maximum output voltage
+	double	vTrig[2];		// Voltage used to charge cap1 based on function F3
+	double	vTrig2;			// Voltage used to charge cap2
+	double	vTrig3;			// Voltage used to charge cap3
+	double	iFixed;			// Fixed current going into - input
+	double	exponentC[2];	// Charge exponents based on function F3
+	double	exponentD[2];	// Discharge exponents based on function F3
+	double	exponent2[2];	// Discharge/charge exponents based on function F4
+	double	exponent3[2];	// Discharge/charge exponents based on function F5
+	double	vCap1;			// charge on cap c1
+	double	vCap2;			// charge on cap c2
+	double	vCap3;			// charge on cap c3
+	double	r67;			// = r6 + r7 (for easy use later)
 };
 
 
@@ -197,13 +157,13 @@ struct dst_tvca_op_amp_context
  * input[4]    - Channel3 input value
  *
  ************************************************************************/
-#define DST_ADDER__ENABLE	DISCRETE_INPUT(0)
-#define DST_ADDER__IN0		DISCRETE_INPUT(1)
-#define DST_ADDER__IN1		DISCRETE_INPUT(2)
-#define DST_ADDER__IN2		DISCRETE_INPUT(3)
-#define DST_ADDER__IN3		DISCRETE_INPUT(4)
+#define DST_ADDER__ENABLE	(*(node->input[0]))
+#define DST_ADDER__IN0		(*(node->input[1]))
+#define DST_ADDER__IN1		(*(node->input[2]))
+#define DST_ADDER__IN2		(*(node->input[3]))
+#define DST_ADDER__IN3		(*(node->input[4]))
 
-static DISCRETE_STEP(dst_adder)
+static void dst_adder_step(node_description *node)
 {
 	if(DST_ADDER__ENABLE)
 	{
@@ -220,77 +180,78 @@ static DISCRETE_STEP(dst_adder)
  *
  * DST_COMP_ADDER  - Selectable parallel component adder
  *
- * input[0]    - Bit Select
+ * input[0]    - Enable input value
+ * input[1]    - Bit Select
  *
  * Also passed discrete_comp_adder_table structure
  *
  * Mar 2004, D Renaud.
  ************************************************************************/
-#define DST_COMP_ADDER__SELECT	DISCRETE_INPUT(0)
+#define DST_COMP_ADDER__ENABLE	(*(node->input[0]))
+#define DST_COMP_ADDER__SELECT	(int)(*(node->input[1]))
 
-static DISCRETE_STEP(dst_comp_adder)
+static void dst_comp_adder_step(node_description *node)
 {
-	struct dst_comp_adder_context    *context = (struct dst_comp_adder_context *)node->context;
-	int select;
+	const discrete_comp_adder_table *info = node->custom;
+	int bit;
 
-	select = (int)DST_COMP_ADDER__SELECT;
-	assert(select < 256);
-	node->output[0] = context->total[select];
-}
-
-static DISCRETE_RESET(dst_comp_adder)
-{
-	const  discrete_comp_adder_table *info = (const  discrete_comp_adder_table *)node->custom;
-	struct dst_comp_adder_context    *context = (struct dst_comp_adder_context *)node->context;
-
-	int i, bit;
-	int length = 1 << info->length;
-
-	assert(length <= 256);
-
-	/* pre-calculate all possible values to speed up step rooutine */
-	for(i = 0; i < length; i++)
+	if(DST_COMP_ADDER__ENABLE)
 	{
 		switch (info->type)
 		{
 			case DISC_COMP_P_CAPACITOR:
-				context->total[i] = info->cDefault;
-				for(bit = 0; bit < info->length; bit++)
+				node->output[0] = info->cDefault;
+				for(bit=0; bit < info->length; bit++)
 				{
-					if (i & (1 << bit)) context->total[i] += info->c[bit];
+					if (DST_COMP_ADDER__SELECT & (1 << bit)) node->output[0] += info->c[bit];
 				}
 				break;
 			case DISC_COMP_P_RESISTOR:
-				context->total[i] = (info->cDefault != 0) ? 1.0 / info->cDefault : 0;
-				for(bit = 0; bit < info->length; bit++)
+				node->output[0] = info->cDefault ? 1.0 / info->cDefault : 0;
+				for(bit=0; bit < info->length; bit++)
 				{
-					if ((i & (1 << bit)) && (info->c[bit] != 0)) context->total[i] += 1.0 / info->c[bit];
+					if (DST_COMP_ADDER__SELECT & (1 << bit)) node->output[0] += 1.0 / info->c[bit];
 				}
-				if (context->total[i] != 0) context->total[i] = 1.0 / context->total[i];
+				if (node->output[0] != 0) node->output[0] = 1.0 / node->output[0];
 				break;
 		}
 	}
-	node->output[0] = context->total[0];
+	else
+	{
+		node->output[0] = 0;
+	}
 }
+
 
 /************************************************************************
  *
  * DST_CLAMP - Simple signal clamping circuit
  *
- * input[0]    - Input value
- * input[1]    - Minimum value
- * input[2]    - Maximum value
+ * input[0]    - Enable ramp
+ * input[1]    - Input value
+ * input[2]    - Minimum value
+ * input[3]    - Maximum value
+ * input[4]    - Clamp output when disabled
  *
  ************************************************************************/
-#define DST_CLAMP__IN		DISCRETE_INPUT(0)
-#define DST_CLAMP__MIN		DISCRETE_INPUT(1)
-#define DST_CLAMP__MAX		DISCRETE_INPUT(2)
+#define DST_CLAMP__ENABLE	(*(node->input[0]))
+#define DST_CLAMP__IN		(*(node->input[1]))
+#define DST_CLAMP__MIN		(*(node->input[2]))
+#define DST_CLAMP__MAX		(*(node->input[3]))
+#define DST_CLAMP__CLAMP	(*(node->input[4]))
 
-static DISCRETE_STEP(dst_clamp)
+static void dst_clamp_step(node_description *node)
 {
-	if (DST_CLAMP__IN < DST_CLAMP__MIN) node->output[0] = DST_CLAMP__MIN;
-	else if (DST_CLAMP__IN > DST_CLAMP__MAX) node->output[0] = DST_CLAMP__MAX;
-	else node->output[0]= DST_CLAMP__IN;
+	if(DST_CLAMP__ENABLE)
+	{
+		if(DST_CLAMP__IN < DST_CLAMP__MIN) node->output[0] = DST_CLAMP__MIN;
+		else if(DST_CLAMP__IN > DST_CLAMP__MAX) node->output[0] = DST_CLAMP__MAX;
+		else node->output[0]= DST_CLAMP__IN;
+	}
+	else
+	{
+		node->output[0] = DST_CLAMP__CLAMP;
+	}
 }
 
 
@@ -298,76 +259,66 @@ static DISCRETE_STEP(dst_clamp)
  *
  * DST_DAC_R1 - R1 Ladder DAC with cap smoothing
  *
- * input[0]    - Binary Data Input
- * input[1]    - Data On Voltage (3.4 for TTL)
+ * input[0]    - Enable
+ * input[1]    - Binary Data Input
+ * input[2]    - Data On Voltage (3.4 for TTL)
  *
  * also passed discrete_dac_r1_ladder structure
  *
  * Mar 2004, D Renaud.
  ************************************************************************/
-#define DST_DAC_R1__DATA		DISCRETE_INPUT(0)
-#define DST_DAC_R1__VON			DISCRETE_INPUT(1)
+#define DST_DAC_R1__ENABLE		(*(node->input[0]))
+#define DST_DAC_R1__DATA		(int)(*(node->input[1]))
+#define DST_DAC_R1__VON			(*(node->input[2]))
 
-static DISCRETE_STEP(dst_dac_r1)
+static void dst_dac_r1_step(node_description *node)
 {
-	const  discrete_dac_r1_ladder *info    = (const  discrete_dac_r1_ladder *)node->custom;
-	struct dst_dac_r1_context     *context = (struct dst_dac_r1_context *)node->context;
+	const discrete_dac_r1_ladder *info = node->custom;
+	struct dst_dac_r1_context *context = node->context;
 
-	int		bit, bit_val, data;
-	double	v, i_bit, i_total, x_time, von;
+	int	bit;
+	double	v;
+	double	i;
 
-	i_total = context->i_bias;
+	i = context->iBias;
 
-	data   = (int)DST_DAC_R1__DATA;
-	x_time = DST_DAC_R1__DATA - data;
-
-	von = DST_DAC_R1__VON;
-	for (bit=0; bit < info->ladderLength; bit++)
+	if (DST_DAC_R1__ENABLE)
 	{
-		/* Add up currents of ON circuits per Millman. */
-
-		/* ignore if no resistor present */
-		if (info->r[bit] != 0)
+		for (bit=0; bit < info->ladderLength; bit++)
 		{
-			i_bit   = von / info->r[bit];
-			bit_val = (data >> bit) & 0x01;
-
-			if ((x_time != 0.0) && (bit_val != ((context->last_data >> bit) & 0x01)))
-			{
-				/* there is x_time and a change in bit,
-                 * so anti-alias the current */
-				i_bit *= bit_val ? x_time : 1.0 - x_time;
-			}
-			else
-			{
-				/* there is no x_time or a change in bit,
-                 * so 0 the current if the bit value is 0 */
-				 if (bit_val == 0)
-					 i_bit = 0;
-			}
-			i_total += i_bit;
+			/* Add up currents of ON circuits per Millman. */
+			/* Off, being 0V and having no current, can be ignored. */
+			if ((DST_DAC_R1__DATA & (1 << bit)) && info->r[bit])
+				i += DST_DAC_R1__VON / info->r[bit];
 		}
+
+		v = i * context->rTotal;
+
+		/* Filter if needed, else just output voltage */
+		node->output[0] = info->cFilter ? node->output[0] + ((v - node->output[0]) * context->exponent) : v;
 	}
-
-	v = i_total * context->r_total;
-	context->last_data = data;
-
-	/* Filter if needed, else just output voltage */
-	node->output[0] = info->cFilter ? node->output[0] + ((v - node->output[0]) * context->exponent) : v;
+	else
+	{
+		/*
+         * If module is disabled we will just leave the voltage where it was.
+         * We may want to set it to 0 in the future, but we will probably never
+         * disable this module.
+         */
+	}
 }
 
-static DISCRETE_RESET(dst_dac_r1)
+static void dst_dac_r1_reset(node_description *node)
 {
-	const discrete_dac_r1_ladder *info = (const discrete_dac_r1_ladder *)node->custom;
-	struct dst_dac_r1_context *context = (struct dst_dac_r1_context *)node->context;
+	const discrete_dac_r1_ladder *info = node->custom;
+	struct dst_dac_r1_context *context = node->context;
 
 	int	bit;
 
 	/* Calculate the Millman current of the bias circuit */
 	if (info->rBias)
-		context->i_bias = info->vBias / info->rBias;
+		context->iBias = info->vBias / info->rBias;
 	else
-		context->i_bias = 0;
+		context->iBias = 0;
 
 	/*
      * We will do a small amount of error checking.
@@ -377,11 +328,11 @@ static DISCRETE_RESET(dst_dac_r1)
 	if (info->ladderLength < 2)
 	{
 		/* You need at least 2 resistors for a ladder */
-		discrete_log(node->info, "dst_dac_r1_reset - Ladder length too small");
+		discrete_log("dst_dac_r1_reset - Ladder length too small");
 	}
 	if (info->ladderLength > DISC_LADDER_MAXRES )
 	{
-		discrete_log(node->info, "dst_dac_r1_reset - Ladder length exceeds DISC_LADDER_MAXRES");
+		discrete_log("dst_dac_r1_reset - Ladder length exceeds DISC_LADDER_MAXRES");
 	}
 
 	/*
@@ -389,22 +340,23 @@ static DISCRETE_RESET(dst_dac_r1)
      * This is the combined resistance of the voltage sources.
      * This is used for the charging curve.
      */
-	context->r_total = 0;
-	for(bit = 0; bit < info->ladderLength; bit++)
+	context->rTotal = 0;
+	for(bit=0; bit < info->ladderLength; bit++)
 	{
-		if (info->r[bit] != 0)
-			context->r_total += 1.0 / info->r[bit];
+		if (info->r[bit])
+			context->rTotal += 1.0 / info->r[bit];
 	}
-	if (info->rBias) context->r_total += 1.0 / info->rBias;
-	if (info->rGnd)  context->r_total += 1.0 / info->rGnd;
-	context->r_total = 1.0 / context->r_total;
+	if (info->rBias) context->rTotal += 1.0 / info->rBias;
+	if (info->rGnd) context->rTotal += 1.0 / info->rGnd;
+	context->rTotal = 1.0 / context->rTotal;
 
 	node->output[0] = 0;
 
 	if (info->cFilter)
 	{
 		/* Setup filter constants */
-		context->exponent = RC_CHARGE_EXP(context->r_total * info->cFilter);
+		context->exponent = -1.0 / (context->rTotal * info->cFilter  * discrete_current_context->sample_rate);
+		context->exponent = 1.0 - exp(context->exponent);
 	}
 }
 
@@ -413,54 +365,45 @@ static DISCRETE_RESET(dst_dac_r1)
 *
  * DST_DIODE_MIX  - Diode Mixer
  *
- * input[0]    - Input 0
+ * input[0]    - Enable input value
+ * input[1]    - Diode junction voltage drop
+ * input[2]    - Input 0
  * .....
  *
  * Dec 2004, D Renaud.
  ************************************************************************/
-#define DST_DIODE_MIX_INP_OFFSET	0
-#define DST_DIODE_MIX__INP(addr)	DISCRETE_INPUT(DST_DIODE_MIX_INP_OFFSET + addr)
+#define DST_DIODE_MIX__ENABLE		(*(node->input[0]))
+#define DST_DIODE_MIX__VJUNC		(*(node->input[1]))
+#define DST_DIODE_MIX__INP(addr)	(*(node->input[2 + addr]))
 
-static DISCRETE_STEP(dst_diode_mix)
+static void dst_diode_mix_step(node_description *node)
 {
-	struct	dst_diode_mix__context *context = (struct	dst_diode_mix__context *)node->context;
+	struct dst_size_context *context = node->context;
+	double max = 0;
+	int addr;
 
-	double	val, max = 0;
-	int		addr;
-
-	for (addr = 0; addr < context->size; addr++)
+	if (DST_DIODE_MIX__ENABLE)
 	{
-		val = DST_DIODE_MIX__INP(addr) - context->v_junction[addr];
-		if (val > max) max = val;
+		for (addr = 0; addr < context->size; addr++)
+		{
+			if (DST_DIODE_MIX__INP(addr) > max) max = DST_DIODE_MIX__INP(addr);
+		}
+		node->output[0] = max - DST_DIODE_MIX__VJUNC;
+		if (node->output[0] < 0) node->output[0] = 0;
 	}
-	if (max < 0) max = 0;
-	node->output[0] = max;
+	else
+	{
+		node->output[0] = 0;
+	}
 }
 
-static DISCRETE_RESET(dst_diode_mix)
+static void dst_diode_mix_reset(node_description *node)
 {
-	const  double *info = (const  double *)node->custom;
-	struct dst_diode_mix__context *context = (struct dst_diode_mix__context *)node->context;
+	struct dst_size_context *context = node->context;
 
-	int		addr;
+	context->size = node->active_inputs - 2;
 
-	context->size = node->active_inputs - DST_DIODE_MIX_INP_OFFSET;
-	assert(context->size <= 8);
-
-	for (addr = 0; addr < context->size; addr++)
-	{
-		if (info == NULL)
-		{
-			/* setup default junction voltage */
-			context->v_junction[addr] = 0.5;
-		}
-		else
-		{
-			/* use supplied junction voltage */
-			context->v_junction[addr] = *info++;
-		}
-	}
-	DISCRETE_STEP_CALL(dst_diode_mix);
+	dst_diode_mix_step(node);
 }
 
 
@@ -473,18 +416,18 @@ static DISCRETE_RESET(dst_diode_mix)
  * input[2]    - Divisor
  *
  ************************************************************************/
-#define DST_DIVIDE__ENABLE	DISCRETE_INPUT(0)
-#define DST_DIVIDE__IN		DISCRETE_INPUT(1)
-#define DST_DIVIDE__DIV		DISCRETE_INPUT(2)
+#define DST_DIVIDE__ENABLE	(*(node->input[0]))
+#define DST_DIVIDE__IN		(*(node->input[1]))
+#define DST_DIVIDE__DIV		(*(node->input[2]))
 
-static DISCRETE_STEP(dst_divide)
+static void dst_divide_step(node_description *node)
 {
 	if(DST_DIVIDE__ENABLE)
 	{
 		if(DST_DIVIDE__DIV == 0)
 		{
-			node->output[0 ]= DBL_MAX;	/* Max out but don't break */
-			discrete_log(node->info, "dst_divider_step() - Divide by Zero attempted in NODE_%02d.\n",NODE_BLOCKINDEX(node));
+			node->output[0]=DBL_MAX;	/* Max out but don't break */
+			discrete_log("dst_divider_step() - Divide by Zero attempted in NODE_%02d.\n",NODE_INDEX(node->node));
 		}
 		else
 		{
@@ -502,18 +445,28 @@ static DISCRETE_STEP(dst_divide)
  *
  * DST_GAIN - This is a programmable gain module with enable function
  *
- * input[0]    - Channel0 input value
- * input[1]    - Gain value
- * input[2]    - Final addition offset
+ * input[0]    - Enable input value
+ * input[1]    - Channel0 input value
+ * input[2]    - Gain value
+ * input[3]    - Final addition offset
  *
  ************************************************************************/
-#define DST_GAIN__IN		DISCRETE_INPUT(0)
-#define DST_GAIN__GAIN		DISCRETE_INPUT(1)
-#define DST_GAIN__OFFSET	DISCRETE_INPUT(2)
+#define DST_GAIN__ENABLE	(*(node->input[0]))
+#define DST_GAIN__IN		(*(node->input[1]))
+#define DST_GAIN__GAIN		(*(node->input[2]))
+#define DST_GAIN__OFFSET	(*(node->input[3]))
 
-static DISCRETE_STEP(dst_gain)
+static void dst_gain_step(node_description *node)
 {
-		node->output[0]  = DST_GAIN__IN * DST_GAIN__GAIN + DST_GAIN__OFFSET;
+	if(DST_GAIN__ENABLE)
+	{
+		node->output[0] = DST_GAIN__IN * DST_GAIN__GAIN;
+		node->output[0] += DST_GAIN__OFFSET;
+	}
+	else
+	{
+		node->output[0]=0;
+	}
 }
 
 
@@ -528,10 +481,10 @@ static DISCRETE_STEP(dst_gain)
  *
  * Mar 2004, D Renaud.
  ************************************************************************/
-#define DST_INTEGRATE__TRG0	DISCRETE_INPUT(0)
-#define DST_INTEGRATE__TRG1	DISCRETE_INPUT(1)
+#define DST_INTEGRATE__TRG0	(*(node->input[0]))
+#define DST_INTEGRATE__TRG1	(*(node->input[1]))
 
-static int dst_trigger_function(int trig0, int trig1, int trig2, int function)
+int dst_trigger_function(int trig0, int trig1, int trig2, int function)
 {
 	int result = 1;
 	switch (function)
@@ -565,14 +518,14 @@ static int dst_trigger_function(int trig0, int trig1, int trig2, int function)
 	return (result);
 }
 
-static DISCRETE_STEP(dst_integrate)
+static void dst_integrate_step(node_description *node)
 {
-	const  discrete_integrate_info *info    = (const  discrete_integrate_info *)node->custom;
-	struct dst_integrate_context   *context = (struct dst_integrate_context *)node->context;
+	const discrete_integrate_info *info = node->custom;
+	struct dst_integrate_context *context = node->context;
 
 	int		trig0, trig1;
-	double	i_neg = 0;	/* current into - input */
-	double	i_pos = 0;	/* current into + input */
+	double	iNeg = 0;	// current into - input
+	double	iPos = 0;	// current into + input
 
 	switch (info->type)
 	{
@@ -582,54 +535,54 @@ static DISCRETE_STEP(dst_integrate)
 				/* This forces the cap to completely charge,
                  * and the output to go to it's max value.
                  */
-				node->output[0] = context->v_max_out;
+				node->output[0] = context->vMaxOut;
 				return;
 			}
 			node->output[0] -= context->change;
 			break;
 
 		case DISC_INTEGRATE_OP_AMP_1 | DISC_OP_AMP_IS_NORTON:
-			i_neg = context->v_max_in / info->r1;
-			i_pos = (DST_INTEGRATE__TRG0 - OP_AMP_NORTON_VBE) / info->r2;
-			if (i_pos < 0) i_pos = 0;
-			node->output[0] += (i_pos - i_neg) / node->info->sample_rate / info->c;
+			iNeg = context->vMaxIn / info->r1;
+			iPos = (DST_INTEGRATE__TRG0 - OP_AMP_NORTON_VBE) / info->r2;
+			if (iPos < 0) iPos = 0;
+			node->output[0] += (iPos - iNeg) / discrete_current_context->sample_rate / info->c;
 			break;
 
 		case DISC_INTEGRATE_OP_AMP_2 | DISC_OP_AMP_IS_NORTON:
-			trig0  = (int)DST_INTEGRATE__TRG0;
-			trig1  = (int)DST_INTEGRATE__TRG1;
-			i_neg  = dst_trigger_function(trig0, trig1, 0, info->f0) ? context->v_max_in_d / info->r1 : 0;
-			i_pos  = dst_trigger_function(trig0, trig1, 0, info->f1) ? context->v_max_in / info->r2 : 0;
-			i_pos += dst_trigger_function(trig0, trig1, 0, info->f2) ? context->v_max_in_d / info->r3 : 0;
-			node->output[0] += (i_pos - i_neg) / node->info->sample_rate / info->c;
+			trig0 = (int)DST_INTEGRATE__TRG0;
+			trig1 = (int)DST_INTEGRATE__TRG1;
+			iNeg = dst_trigger_function(trig0, trig1, 0, info->f0) ? context->vMaxInD / info->r1 : 0;
+			iPos =  dst_trigger_function(trig0, trig1, 0, info->f1) ? context->vMaxIn / info->r2 : 0;
+			iPos +=  dst_trigger_function(trig0, trig1, 0, info->f2) ? context->vMaxInD / info->r3 : 0;
+			node->output[0] += (iPos - iNeg) / discrete_current_context->sample_rate / info->c;
 			break;
 	}
 
 	/* Clip the output. */
 	if (node->output[0] < 0) node->output[0] = 0;
-	if (node->output[0] > context->v_max_out) node->output[0] = context->v_max_out;
+	if (node->output[0] > context->vMaxOut) node->output[0] = context->vMaxOut;
 }
 
-static DISCRETE_RESET(dst_integrate)
+static void dst_integrate_reset(node_description *node)
 {
-	const discrete_integrate_info *info = (const discrete_integrate_info *)node->custom;
-	struct dst_integrate_context *context = (struct dst_integrate_context *)node->context;
+	const discrete_integrate_info *info = node->custom;
+	struct dst_integrate_context *context = node->context;
 	double	i, v;
 
 	if (info->type & DISC_OP_AMP_IS_NORTON)
 	{
-		context->v_max_out  = info->vP - OP_AMP_NORTON_VBE;
-		context->v_max_in   = info->v1 - OP_AMP_NORTON_VBE;
-		context->v_max_in_d = context->v_max_in - OP_AMP_NORTON_VBE;
+		context->vMaxOut = info->vP - OP_AMP_NORTON_VBE;
+		context->vMaxIn  = info->v1 - OP_AMP_NORTON_VBE;
+		context->vMaxInD = context->vMaxIn - OP_AMP_NORTON_VBE;
 	}
 	else
 	{
-		context->v_max_out =  info->vP - OP_AMP_VP_RAIL_OFFSET;
+		context->vMaxOut =  info->vP - OP_AMP_VP_RAIL_OFFSET;
 
 		v = info->v1 * info->r3 / (info->r2 + info->r3);	/* vRef */
 		v = info->v1 - v;	/* actual charging voltage */
 		i = v / info->r1;
-		context->change = i / node->info->sample_rate / info->c;
+		context->change = i / discrete_current_context->sample_rate / info->c;
 	}
 	node->output[0] = 0;
 }
@@ -643,160 +596,185 @@ static DISCRETE_RESET(dst_integrate)
  * input[1]    - input[0] value
  *
  ************************************************************************/
-#define DST_LOGIC_INV__IN		DISCRETE_INPUT(0)
+#define DST_LOGIC_INV__ENABLE	(*(node->input[0]))
+#define DST_LOGIC_INV__IN		(*(node->input[1]))
 
-static DISCRETE_STEP(dst_logic_inv)
+static void dst_logic_inv_step(node_description *node)
 {
-	node->output[0] = DST_LOGIC_INV__IN ? 0.0 : 1.0;
-}
-
-/************************************************************************
- *
- * DST_BITS_DECODE - Decode Bits from input node
- *
- * input[0]    - input
- * input[1]    - From bit
- * input[2]    - To bit
- *
- ************************************************************************/
-#define DST_BITS_DECODE__IN		DISCRETE_INPUT(0)
-#define DST_BITS_DECODE__FROM	DISCRETE_INPUT(1)
-#define DST_BITS_DECODE__TO		DISCRETE_INPUT(2)
-#define DST_BITS_DECODE__VOUT	DISCRETE_INPUT(3)
-
-static DISCRETE_STEP(dst_bits_decode)
-{
-	struct dst_bits_decode_context *context = (struct dst_bits_decode_context *)node->context;
-	int v = DST_BITS_DECODE__IN;
-	int i;
-
-	if (context->last_val != v)
+	if(DST_LOGIC_INV__ENABLE)
 	{
-		context->last_val = v;
-		for (i = 0; i < context->count; i++ )
-			node->output[i] = ((v >> (i+context->from)) & 1) * DST_BITS_DECODE__VOUT;
+		node->output[0] = DST_LOGIC_INV__IN ? 0.0 : 1.0;
+	}
+	else
+	{
+		node->output[0]=0.0;
 	}
 }
 
-static DISCRETE_RESET(dst_bits_decode)
-{
-	struct dst_bits_decode_context *context = (struct dst_bits_decode_context *)node->context;
-
-	context->from = DST_BITS_DECODE__FROM;
-	context->count = DST_BITS_DECODE__TO - context->from + 1;
-
-	DISCRETE_STEP_CALL(dst_bits_decode);
-}
 /************************************************************************
  *
  * DST_LOGIC_AND - Logic AND gate implementation
  *
- * input[0]    - input[0] value
- * input[1]    - input[1] value
- * input[2]    - input[2] value
- * input[3]    - input[3] value
+ * input[0]    - Enable
+ * input[1]    - input[0] value
+ * input[2]    - input[1] value
+ * input[3]    - input[2] value
+ * input[4]    - input[3] value
  *
  ************************************************************************/
-#define DST_LOGIC_AND__IN0		DISCRETE_INPUT(0)
-#define DST_LOGIC_AND__IN1		DISCRETE_INPUT(1)
-#define DST_LOGIC_AND__IN2		DISCRETE_INPUT(2)
-#define DST_LOGIC_AND__IN3		DISCRETE_INPUT(3)
+#define DST_LOGIC_AND__ENABLE	(*(node->input[0]))
+#define DST_LOGIC_AND__IN0		(*(node->input[1]))
+#define DST_LOGIC_AND__IN1		(*(node->input[2]))
+#define DST_LOGIC_AND__IN2		(*(node->input[3]))
+#define DST_LOGIC_AND__IN3		(*(node->input[4]))
 
-static DISCRETE_STEP(dst_logic_and)
+static void dst_logic_and_step(node_description *node)
 {
-	node->output[0] = (DST_LOGIC_AND__IN0 && DST_LOGIC_AND__IN1 && DST_LOGIC_AND__IN2 && DST_LOGIC_AND__IN3)? 1.0 : 0.0;
+	if(DST_LOGIC_AND__ENABLE)
+	{
+		node->output[0]= (DST_LOGIC_AND__IN0 && DST_LOGIC_AND__IN1 && DST_LOGIC_AND__IN2 && DST_LOGIC_AND__IN3)? 1.0 : 0.0;
+	}
+	else
+	{
+		node->output[0]=0.0;
+	}
 }
 
 /************************************************************************
  *
  * DST_LOGIC_NAND - Logic NAND gate implementation
  *
- * input[0]    - input[0] value
- * input[1]    - input[1] value
- * input[2]    - input[2] value
- * input[3]    - input[3] value
+ * input[0]    - Enable
+ * input[1]    - input[0] value
+ * input[2]    - input[1] value
+ * input[3]    - input[2] value
+ * input[4]    - input[3] value
  *
  ************************************************************************/
-#define DST_LOGIC_NAND__IN0		DISCRETE_INPUT(0)
-#define DST_LOGIC_NAND__IN1		DISCRETE_INPUT(1)
-#define DST_LOGIC_NAND__IN2		DISCRETE_INPUT(2)
-#define DST_LOGIC_NAND__IN3		DISCRETE_INPUT(3)
+#define DST_LOGIC_NAND__ENABLE	(*(node->input[0]))
+#define DST_LOGIC_NAND__IN0		(*(node->input[1]))
+#define DST_LOGIC_NAND__IN1		(*(node->input[2]))
+#define DST_LOGIC_NAND__IN2		(*(node->input[3]))
+#define DST_LOGIC_NAND__IN3		(*(node->input[4]))
 
-static DISCRETE_STEP(dst_logic_nand)
+static void dst_logic_nand_step(node_description *node)
 {
-	node->output[0]= (DST_LOGIC_NAND__IN0 && DST_LOGIC_NAND__IN1 && DST_LOGIC_NAND__IN2 && DST_LOGIC_NAND__IN3)? 0.0 : 1.0;
+	if(DST_LOGIC_NAND__ENABLE)
+	{
+		node->output[0]= (DST_LOGIC_NAND__IN0 && DST_LOGIC_NAND__IN1 && DST_LOGIC_NAND__IN2 && DST_LOGIC_NAND__IN3)? 0.0 : 1.0;
+	}
+	else
+	{
+		node->output[0]=0.0;
+	}
 }
 
 /************************************************************************
  *
  * DST_LOGIC_OR  - Logic OR  gate implementation
  *
- * input[0]    - input[0] value
- * input[1]    - input[1] value
- * input[2]    - input[2] value
- * input[3]    - input[3] value
+ * input[0]    - Enable
+ * input[1]    - input[0] value
+ * input[2]    - input[1] value
+ * input[3]    - input[2] value
+ * input[4]    - input[3] value
  *
  ************************************************************************/
-#define DST_LOGIC_OR__IN0		DISCRETE_INPUT(0)
-#define DST_LOGIC_OR__IN1		DISCRETE_INPUT(1)
-#define DST_LOGIC_OR__IN2		DISCRETE_INPUT(2)
-#define DST_LOGIC_OR__IN3		DISCRETE_INPUT(3)
+#define DST_LOGIC_OR__ENABLE	(*(node->input[0]))
+#define DST_LOGIC_OR__IN0		(*(node->input[1]))
+#define DST_LOGIC_OR__IN1		(*(node->input[2]))
+#define DST_LOGIC_OR__IN2		(*(node->input[3]))
+#define DST_LOGIC_OR__IN3		(*(node->input[4]))
 
-static DISCRETE_STEP(dst_logic_or)
+static void dst_logic_or_step(node_description *node)
 {
-	node->output[0] = (DST_LOGIC_OR__IN0 || DST_LOGIC_OR__IN1 || DST_LOGIC_OR__IN2 || DST_LOGIC_OR__IN3) ? 1.0 : 0.0;
+	if(DST_LOGIC_OR__ENABLE)
+	{
+		node->output[0] = (DST_LOGIC_OR__IN0 || DST_LOGIC_OR__IN1 || DST_LOGIC_OR__IN2 || DST_LOGIC_OR__IN3) ? 1.0 : 0.0;
+	}
+	else
+	{
+		node->output[0]=0.0;
+	}
 }
 
 /************************************************************************
  *
  * DST_LOGIC_NOR - Logic NOR gate implementation
  *
- * input[0]    - input[0] value
- * input[1]    - input[1] value
- * input[2]    - input[2] value
- * input[3]    - input[3] value
+ * input[0]    - Enable
+ * input[1]    - input[0] value
+ * input[2]    - input[1] value
+ * input[3]    - input[2] value
+ * input[4]    - input[3] value
  *
  ************************************************************************/
-#define DST_LOGIC_NOR__IN0		DISCRETE_INPUT(0)
-#define DST_LOGIC_NOR__IN1		DISCRETE_INPUT(1)
-#define DST_LOGIC_NOR__IN2		DISCRETE_INPUT(2)
-#define DST_LOGIC_NOR__IN3		DISCRETE_INPUT(3)
+#define DST_LOGIC_NOR__ENABLE	(*(node->input[0]))
+#define DST_LOGIC_NOR__IN0		(*(node->input[1]))
+#define DST_LOGIC_NOR__IN1		(*(node->input[2]))
+#define DST_LOGIC_NOR__IN2		(*(node->input[3]))
+#define DST_LOGIC_NOR__IN3		(*(node->input[4]))
 
-static DISCRETE_STEP(dst_logic_nor)
+static void dst_logic_nor_step(node_description *node)
 {
-	node->output[0] = (DST_LOGIC_NOR__IN0 || DST_LOGIC_NOR__IN1 || DST_LOGIC_NOR__IN2 || DST_LOGIC_NOR__IN3) ? 0.0 : 1.0;
+	if(DST_LOGIC_NOR__ENABLE)
+	{
+		node->output[0] = (DST_LOGIC_NOR__IN0 || DST_LOGIC_NOR__IN1 || DST_LOGIC_NOR__IN2 || DST_LOGIC_NOR__IN3) ? 0.0 : 1.0;
+	}
+	else
+	{
+		node->output[0]=0.0;
+	}
 }
 
 /************************************************************************
  *
  * DST_LOGIC_XOR - Logic XOR gate implementation
  *
- * input[0]    - input[0] value
- * input[1]    - input[1] value
+ * input[0]    - Enable
+ * input[1]    - input[0] value
+ * input[2]    - input[1] value
  *
  ************************************************************************/
-#define DST_LOGIC_XOR__IN0		DISCRETE_INPUT(0)
-#define DST_LOGIC_XOR__IN1		DISCRETE_INPUT(1)
+#define DST_LOGIC_XOR__ENABLE	(*(node->input[0]))
+#define DST_LOGIC_XOR__IN0		(*(node->input[1]))
+#define DST_LOGIC_XOR__IN1		(*(node->input[2]))
 
-static DISCRETE_STEP(dst_logic_xor)
+static void dst_logic_xor_step(node_description *node)
 {
-	node->output[0] = ((DST_LOGIC_XOR__IN0 && !DST_LOGIC_XOR__IN1) || (!DST_LOGIC_XOR__IN0 && DST_LOGIC_XOR__IN1)) ? 1.0 : 0.0;
+	if(DST_LOGIC_XOR__ENABLE)
+	{
+		node->output[0]=((DST_LOGIC_XOR__IN0 && !DST_LOGIC_XOR__IN1) || (!DST_LOGIC_XOR__IN0 && DST_LOGIC_XOR__IN1)) ? 1.0 : 0.0;
+	}
+	else
+	{
+		node->output[0]=0.0;
+	}
 }
 
 /************************************************************************
  *
  * DST_LOGIC_NXOR - Logic NXOR gate implementation
  *
- * input[0]    - input[0] value
- * input[1]    - input[1] value
+ * input[0]    - Enable
+ * input[1]    - input[0] value
+ * input[2]    - input[1] value
  *
  ************************************************************************/
-#define DST_LOGIC_XNOR__IN0		DISCRETE_INPUT(0)
-#define DST_LOGIC_XNOR__IN1		DISCRETE_INPUT(1)
+#define DST_LOGIC_XNOR__ENABLE	(*(node->input[0]))
+#define DST_LOGIC_XNOR__IN0		(*(node->input[1]))
+#define DST_LOGIC_XNOR__IN1		(*(node->input[2]))
 
-static DISCRETE_STEP(dst_logic_nxor)
+static void dst_logic_nxor_step(node_description *node)
 {
-	node->output[0] = ((DST_LOGIC_XNOR__IN0 && !DST_LOGIC_XNOR__IN1) || (!DST_LOGIC_XNOR__IN0 && DST_LOGIC_XNOR__IN1)) ? 0.0 : 1.0;
+	if(DST_LOGIC_XNOR__ENABLE)
+	{
+		node->output[0]=((DST_LOGIC_XNOR__IN0 && !DST_LOGIC_XNOR__IN1) || (!DST_LOGIC_XNOR__IN0 && DST_LOGIC_XNOR__IN1)) ? 0.0 : 1.0;
+	}
+	else
+	{
+		node->output[0]=0.0;
+	}
 }
 
 
@@ -804,38 +782,47 @@ static DISCRETE_STEP(dst_logic_nxor)
  *
  * DST_LOGIC_DFF - Standard D-type flip-flop implementation
  *
- * input[0]    - /Reset
- * input[1]    - /Set
- * input[2]    - clock
- * input[3]    - data
+ * input[0]    - enable
+ * input[1]    - /Reset
+ * input[2]    - /Set
+ * input[3]    - clock
+ * input[4]    - data
  *
  ************************************************************************/
-#define DST_LOGIC_DFF__RESET	!DISCRETE_INPUT(0)
-#define DST_LOGIC_DFF__SET		!DISCRETE_INPUT(1)
-#define DST_LOGIC_DFF__CLOCK	 DISCRETE_INPUT(2)
-#define DST_LOGIC_DFF__DATA 	 DISCRETE_INPUT(3)
+#define DST_LOGIC_DFF__ENABLE	 (*(node->input[0]))
+#define DST_LOGIC_DFF__RESET	!(*(node->input[1]))
+#define DST_LOGIC_DFF__SET		!(*(node->input[2]))
+#define DST_LOGIC_DFF__CLOCK	 (*(node->input[3]))
+#define DST_LOGIC_DFF__DATA 	 (*(node->input[4]))
 
-static DISCRETE_STEP(dst_logic_dff)
+static void dst_logic_dff_step(node_description *node)
 {
-	struct dst_flipflop_context *context = (struct dst_flipflop_context *)node->context;
-
+	struct dst_flipflop_context *context = node->context;
 	int clk = (int)DST_LOGIC_DFF__CLOCK;
 
-	if (DST_LOGIC_DFF__RESET)
+	if (DST_LOGIC_DFF__ENABLE)
+	{
+		if (DST_LOGIC_DFF__RESET)
+			node->output[0] = 0;
+		else if (DST_LOGIC_DFF__SET)
+			node->output[0] = 1;
+		else if (!context->last_clk && clk)	/* low to high */
+		{
+			node->output[0] = DST_LOGIC_DFF__DATA;
+		}
+	}
+	else
+	{
 		node->output[0] = 0;
-	else if (DST_LOGIC_DFF__SET)
-		node->output[0] = 1;
-	else if (!context->last_clk && clk)	/* low to high */
-		node->output[0] = DST_LOGIC_DFF__DATA;
+	}
 	context->last_clk = clk;
 }
 
-static DISCRETE_RESET(dst_logic_ff)
+static void dst_logic_ff_reset(node_description *node)
 {
-	struct dst_flipflop_context *context = (struct dst_flipflop_context *)node->context;
-
+	struct dst_flipflop_context *context = node->context;
 	context->last_clk = 0;
-	node->output[0]   = 0;
+	node->output[0] = 0;
 }
 
 
@@ -843,49 +830,57 @@ static DISCRETE_RESET(dst_logic_ff)
  *
  * DST_LOGIC_JKFF - Standard JK-type flip-flop implementation
  *
- * input[0]    - /Reset
- * input[1]    - /Set
- * input[2]    - clock
- * input[3]    - J
- * input[4]    - K
+ * input[0]    - enable
+ * input[1]    - /Reset
+ * input[2]    - /Set
+ * input[3]    - clock
+ * input[4]    - J
+ * input[5]    - K
  *
  ************************************************************************/
-#define DST_LOGIC_JKFF__RESET	!DISCRETE_INPUT(0)
-#define DST_LOGIC_JKFF__SET		!DISCRETE_INPUT(1)
-#define DST_LOGIC_JKFF__CLOCK	 DISCRETE_INPUT(2)
-#define DST_LOGIC_JKFF__J 		 DISCRETE_INPUT(3)
-#define DST_LOGIC_JKFF__K	 	 DISCRETE_INPUT(4)
+#define DST_LOGIC_JKFF__ENABLE	 (*(node->input[0]))
+#define DST_LOGIC_JKFF__RESET	!(*(node->input[1]))
+#define DST_LOGIC_JKFF__SET		!(*(node->input[2]))
+#define DST_LOGIC_JKFF__CLOCK	 (*(node->input[3]))
+#define DST_LOGIC_JKFF__J 		 (*(node->input[4]))
+#define DST_LOGIC_JKFF__K	 	 (*(node->input[5]))
 
-static DISCRETE_STEP(dst_logic_jkff)
+static void dst_logic_jkff_step(node_description *node)
 {
-	struct dst_flipflop_context *context = (struct dst_flipflop_context *)node->context;
-
+	struct dst_flipflop_context *context = node->context;
 	int clk = (int)DST_LOGIC_JKFF__CLOCK;
-	int j   = (int)DST_LOGIC_JKFF__J;
-	int k   = (int)DST_LOGIC_JKFF__K;
+	int j = (int)DST_LOGIC_JKFF__J;
+	int k = (int)DST_LOGIC_JKFF__K;
 
-	if (DST_LOGIC_JKFF__RESET)
-		node->output[0] = 0;
-	else if (DST_LOGIC_JKFF__SET)
-		node->output[0] = 1;
-	else if (context->last_clk && !clk)	/* high to low */
+	if (DST_LOGIC_JKFF__ENABLE)
 	{
-		if (!j)
+		if (DST_LOGIC_JKFF__RESET)
+			node->output[0] = 0;
+		else if (DST_LOGIC_JKFF__SET)
+			node->output[0] = 1;
+		else if (context->last_clk && !clk)	/* high to low */
 		{
-			/* J=0, K=0 - Hold */
-			if (k)
-				/* J=0, K=1 - Reset */
-				node->output[0] = 0;
-		}
-		else
-		{
-			if (!k)
-				/* J=1, K=0 - Set */
-				node->output[0] = 1;
+			if (!j)
+			{
+				/* J=0, K=0 - Hold */
+				if (k)
+					/* J=0, K=1 - Reset */
+					node->output[0] = 0;
+			}
 			else
-				/* J=1, K=1 - Toggle */
-				node->output[0] = !(int)node->output[0];
+			{
+				if (!k)
+					/* J=1, K=0 - Set */
+					node->output[0] = 1;
+				else
+					/* J=1, K=1 - Toggle */
+					node->output[0] = !(int)node->output[0];
+			}
 		}
+	}
+	else
+	{
+		node->output[0]=0;
 	}
 	context->last_clk = clk;
 }
@@ -893,132 +888,30 @@ static DISCRETE_STEP(dst_logic_jkff)
 
 /************************************************************************
  *
- * DST_LOGIC_SHIFT - Shift Register implementation
- *
- ************************************************************************/
-#define DST_LOGIC_SHIFT__IN			DISCRETE_INPUT(0)
-#define DST_LOGIC_SHIFT__RESET		DISCRETE_INPUT(1)
-#define DST_LOGIC_SHIFT__CLK		DISCRETE_INPUT(2)
-#define DST_LOGIC_SHIFT__SIZE		DISCRETE_INPUT(3)
-#define DST_LOGIC_SHIFT__OPTIONS	DISCRETE_INPUT(4)
-
-static DISCRETE_STEP(dst_logic_shift)
-{
-	struct dst_shift_context *context = (struct dst_shift_context *)node->context;
-
-	double	cycles;
-	double	ds_clock;
-	int		clock = 0, inc = 0;
-
-	int input_bit = (DST_LOGIC_SHIFT__IN != 0) ? 1 : 0;
-	ds_clock = DST_LOGIC_SHIFT__CLK;
-	if (context->clock_type == DISC_CLK_IS_FREQ)
-	{
-		/* We need to keep clocking the internal clock even if in reset. */
-		cycles = (context->t_left + node->info->sample_time) * ds_clock;
-		inc    = (int)cycles;
-		context->t_left = (cycles - inc) / ds_clock;
-	}
-	else
-	{
-		clock  = (int)ds_clock;
-	}
-
-	/* If reset enabled then set output to the reset value.  No x_time in reset. */
-	if(((DST_LOGIC_SHIFT__RESET == 0) ? 0 : 1) == context->reset_on_high)
-	{
-		context->shift_data = 0;
-		node->output[0] = 0;
-		return;
-	}
-
-	/* increment clock */
-	switch (context->clock_type)
-	{
-		case DISC_CLK_ON_F_EDGE:
-		case DISC_CLK_ON_R_EDGE:
-			/* See if the clock has toggled to the proper edge */
-			clock = (clock != 0);
-			if (context->last != clock)
-			{
-				context->last = clock;
-				if (context->clock_type == clock)
-				{
-					/* Toggled */
-					inc = 1;
-				}
-			}
-			break;
-
-		case DISC_CLK_BY_COUNT:
-			/* Clock number of times specified. */
-			inc = clock;
-			break;
-	}
-
-	if (inc > 0)
-	{
-		if (context->shift_r)
-		{
-			context->shift_data >>= 1;
-			context->shift_data |= input_bit << ((int)DST_LOGIC_SHIFT__SIZE - 1);
-			inc--;
-			context->shift_data >>= inc;
-		}
-		else
-		{
-			context->shift_data <<= 1;
-			context->shift_data |= input_bit;
-			inc--;
-			context->shift_data <<= inc;
-		}
-		context->shift_data &= context->bit_mask;
-	}
-
-	node->output[0] = context->shift_data;
-}
-
-static DISCRETE_RESET(dst_logic_shift)
-{
-	struct dst_shift_context *context = (struct dst_shift_context *)node->context;
-
-	context->bit_mask = (1 << (int)DST_LOGIC_SHIFT__SIZE) - 1;
-	context->clock_type = (int)DST_LOGIC_SHIFT__OPTIONS & DISC_CLK_MASK;
-	context->reset_on_high = ((int)DST_LOGIC_SHIFT__OPTIONS & DISC_LOGIC_SHIFT__RESET_H) ? 1 : 0;
-	context->shift_r = ((int)DST_LOGIC_SHIFT__OPTIONS & DISC_LOGIC_SHIFT__RIGHT)  ? 1 : 0;
-
-	context->t_left  = 0;
-	context->last = 0;
-	context->shift_data   = 0;
-	node->output[0]  = 0;
-}
-
-/************************************************************************
- *
  * DST_LOOKUP_TABLE  - Return value from lookup table
  *
- * input[0]    - Input 1
- * input[1]    - Table size
+ * input[0]    - Enable input value
+ * input[1]    - Input 1
+ * input[2]    - Table size
  *
  * Also passed address of the lookup table
  *
  * Feb 2007, D Renaud.
  ************************************************************************/
-#define DST_LOOKUP_TABLE__IN		DISCRETE_INPUT(0)
-#define DST_LOOKUP_TABLE__SIZE		DISCRETE_INPUT(1)
+#define DST_LOOKUP_TABLE__ENABLE	(*(node->input[0]))
+#define DST_LOOKUP_TABLE__IN		(*(node->input[1]))
+#define DST_LOOKUP_TABLE__SIZE		(*(node->input[2]))
 
-static DISCRETE_STEP(dst_lookup_table)
+static void dst_lookup_table_step(node_description *node)
 {
-	const double *table = (const double *)node->custom;
-
+	const double *table = node->custom;
 	int	addr = DST_LOOKUP_TABLE__IN;
 
-	if (addr < 0 || addr >= DST_LOOKUP_TABLE__SIZE)
+	if (!DST_LOOKUP_TABLE__ENABLE || addr < 0 || addr >= DST_LOOKUP_TABLE__SIZE)
 		node->output[0] = 0;
 	else
 		node->output[0] = table[addr];
 }
-
 
 /************************************************************************
  *
@@ -1070,157 +963,103 @@ static DISCRETE_STEP(dst_lookup_table)
  * The voltage is then modified by an inverting amp formula.
  * v = vRef + (rF/rI) * (vRef - (i * r))
  */
-#define DST_MIXER__ENABLE		DISCRETE_INPUT(0)
-#define DST_MIXER__IN(bit)		DISCRETE_INPUT(bit + 1)
+#define DST_MIXER__ENABLE		(*(node->input[0]))
+#define DST_MIXER__IN(bit)		(*(node->input[bit + 1]))
 
-static DISCRETE_STEP(dst_mixer)
+static void dst_mixer_step(node_description *node)
 {
-	const  discrete_mixer_desc *info    = (const  discrete_mixer_desc *)node->custom;
-	struct dst_mixer_context   *context = (struct dst_mixer_context *)node->context;
+	const discrete_mixer_desc *info = node->custom;
+	struct dst_mixer_context *context = node->context;
 
-	double	v, vTemp, r_total, rTemp, rTemp2 = 0;
-	double	i = 0;		/* total current of inputs */
-	int		bit, connected;
+	double	v, vTemp, rTotal, rTemp, rTemp2 = 0;
+	double	i = 0;		// total current of inputs
+	int	bit, connected;
 
-	/* put commonly used stuff in local variables for speed */
-	int		r_node_bit_flag = context->r_node_bit_flag;
-	int		c_bit_flag = context->c_bit_flag;
-	int		bit_mask = 1;
-	int		has_rF = (info->rF != 0);
-	int		type = context->type;
-	double	v_ref = info->vRef;
-	double	rI = info->rI;
-
-	if (EXPECTED(DST_MIXER__ENABLE))
+	if (DST_MIXER__ENABLE)
 	{
-		r_total = context->r_total;
+		rTotal = context->rTotal;
 
-		if (UNEXPECTED(context->r_node_bit_flag != 0))
+		for(bit=0; bit < context->size; bit++)
 		{
-			/* loop and do any high pass filtering for connected caps */
-			/* but first see if there is an r_node for the current path */
-			/* if so, then the exponents need to be re-calculated */
-			for (bit = 0; bit < context->size; bit++)
-			{
-				rTemp     = info->r[bit];
-				connected = 1;
-				vTemp     = DST_MIXER__IN(bit);
+			rTemp = info->r[bit];
+			connected = 1;
+			vTemp = DST_MIXER__IN(bit);
 
-				/* is there a resistor? */
-				if (r_node_bit_flag & bit_mask)
+			if (info->rNode[bit])
+			{
+				/* a node has the posibility of being disconnected from the circuit. */
+				if (*context->rNode[bit] == 0)
+					connected = 0;
+				else
 				{
-					/* a node has the possibility of being disconnected from the circuit. */
-					if (*context->r_node[bit] == 0)
-						connected = 0;
-					else
+					rTemp += *context->rNode[bit];
+					rTotal += 1.0 / rTemp;
+					if (info->c[bit] != 0)
 					{
-						/* value currently holds resistance */
-						rTemp   += *context->r_node[bit];
-						r_total += 1.0 / rTemp;
-						/* is there a capacitor? */
-						if (c_bit_flag & bit_mask)
+						switch (context->type & DISC_MIXER_TYPE_MASK)
 						{
-							switch (type)
-							{
-								case DISC_MIXER_IS_RESISTOR:
-									/* is there an rF? */
-									if (has_rF)
-									{
-										rTemp2 = RES_2_PARALLEL(rTemp, info->rF);
-										break;
-									}
-									/* else, fall through and just use the resistor value */
-								case DISC_MIXER_IS_OP_AMP:
-									rTemp2 = rTemp;
+							case DISC_MIXER_IS_RESISTOR:
+								/* is there an rF? */
+								if (info->rF != 0)
+								{
+									rTemp2 = 1.0 / ((1.0 / rTemp) + (1.0 / info->rF));
 									break;
-								case DISC_MIXER_IS_OP_AMP_WITH_RI:
-									rTemp2 = rTemp + rI;
-									break;
-							}
-							/* Re-calculate exponent if resistor is a node and has changed value */
-							if (*context->r_node[bit] != context->r_last[bit])
-							{
-								context->exponent_rc[bit] =  RC_CHARGE_EXP(rTemp2 * info->c[bit]);
-								context->r_last[bit] = *context->r_node[bit];
-							}
+								}
+								/* else, fall through and just use the resistor value */
+							case DISC_MIXER_IS_OP_AMP:
+								rTemp2 = rTemp;
+								break;
+							case DISC_MIXER_IS_OP_AMP_WITH_RI:
+								rTemp2 = rTemp + info->rI;
+								break;
 						}
+						/* Re-calculate exponent if resistor is a node */
+						context->exponent_rc[bit] = -1.0 / (rTemp2 * info->c[bit]  * discrete_current_context->sample_rate);
+						context->exponent_rc[bit] = 1.0 - exp(context->exponent_rc[bit]);
 					}
 				}
-
-				if (connected)
-				{
-					/* is there a capacitor? */
-					if (c_bit_flag & bit_mask)
-					{
-						/* do input high pass filtering if needed. */
-						context->v_cap[bit] += (vTemp - v_ref - context->v_cap[bit]) * context->exponent_rc[bit];
-						vTemp -= context->v_cap[bit];
-					}
-					i += ((type == DISC_MIXER_IS_OP_AMP) ? v_ref - vTemp : vTemp) / rTemp;
-				}
-			bit_mask = bit_mask << 1;
 			}
-		}
-		else if (UNEXPECTED(c_bit_flag != 0))
-		{
-			/* no r_nodes, so just do high pass filtering */
-			for (bit = 0; bit < context->size; bit++)
-			{
-				vTemp = DST_MIXER__IN(bit);
 
-				if (c_bit_flag & (1 << bit))
+			if (connected)
+			{
+				if (info->c[bit] != 0)
 				{
 					/* do input high pass filtering if needed. */
-					context->v_cap[bit] += (vTemp - v_ref - context->v_cap[bit]) * context->exponent_rc[bit];
-					vTemp -= context->v_cap[bit];
+					context->vCap[bit] += (vTemp - info->vRef - context->vCap[bit]) * context->exponent_rc[bit];
+					vTemp -= context->vCap[bit];
 				}
-				i += ((type == DISC_MIXER_IS_OP_AMP) ? v_ref - vTemp : vTemp) / info->r[bit];
-			}
-		}
-		else
-		{
-			/* no r_nodes or c_nodes, mixing only */
-			if (UNEXPECTED(type == DISC_MIXER_IS_OP_AMP))
-			{
-				for (bit = 0; bit < context->size; bit++)
-					i += ( v_ref - DST_MIXER__IN(bit) ) / info->r[bit];
-			}
-			else
-			{
-				for (bit = 0; bit < context->size; bit++)
-					i += DST_MIXER__IN(bit) / info->r[bit];
+				i += (((context->type & DISC_MIXER_TYPE_MASK) == DISC_MIXER_IS_OP_AMP) ? info->vRef - vTemp : vTemp) / rTemp;
 			}
 		}
 
-		if (UNEXPECTED(type == DISC_MIXER_IS_OP_AMP_WITH_RI))
-			i += v_ref / rI;
-
-		r_total = 1.0 / r_total;
+		if ((context->type & DISC_MIXER_TYPE_MASK) == DISC_MIXER_IS_OP_AMP_WITH_RI) i += info->vRef / info->rI;
+		rTotal = 1.0 / rTotal;
 
 		/* If resistor network or has rI then Millman is used.
          * If op-amp then summing formula is used. */
-		v = i * ((type == DISC_MIXER_IS_OP_AMP) ? info->rF : r_total);
+		v = i * (((context->type & DISC_MIXER_TYPE_MASK) == DISC_MIXER_IS_OP_AMP) ? info->rF : rTotal);
 
-		if (UNEXPECTED(type == DISC_MIXER_IS_OP_AMP_WITH_RI))
-			v = v_ref + (context->gain * (v_ref - v));
+		if ((context->type & DISC_MIXER_TYPE_MASK) == DISC_MIXER_IS_OP_AMP_WITH_RI)
+			v = info->vRef + (context->gain * (info->vRef - v));
 
 		/* Do the low pass filtering for cF */
-		if (EXPECTED(info->cF != 0))
+		if (info->cF != 0)
 		{
-			if (UNEXPECTED(r_node_bit_flag != 0))
+			if (context->type & DISC_MIXER_HAS_R_NODE)
 			{
 				/* Re-calculate exponent if resistor nodes are used */
-				context->exponent_c_f =  RC_CHARGE_EXP(r_total * info->cF);
+				context->exponent_cF = -1.0 / (rTotal * info->cF  * discrete_current_context->sample_rate);
+				context->exponent_cF = 1.0 - exp(context->exponent_cF);
 			}
-			context->v_cap_f += (v - v_ref - context->v_cap_f) * context->exponent_c_f;
-			v = context->v_cap_f;
+			context->vCapF += (v -info->vRef - context->vCapF) * context->exponent_cF;
+			v = context->vCapF;
 		}
 
 		/* Do the high pass filtering for cAmp */
-		if (EXPECTED(info->cAmp != 0))
+		if (info->cAmp != 0)
 		{
-			context->v_cap_amp += (v - context->v_cap_amp) * context->exponent_c_amp;
-			v -= context->v_cap_amp;
+			context->vCapAmp += (v - context->vCapAmp) * context->exponent_cAmp;
+			v -= context->vCapAmp;
 		}
 		node->output[0] = v * info->gain;
 	}
@@ -1230,32 +1069,23 @@ static DISCRETE_STEP(dst_mixer)
 	}
 }
 
-
-static DISCRETE_RESET(dst_mixer)
+static void dst_mixer_reset(node_description *node)
 {
-	const  discrete_mixer_desc *info    = (const  discrete_mixer_desc *)node->custom;
-	struct dst_mixer_context   *context = (struct dst_mixer_context *)node->context;
+	const discrete_mixer_desc *info = node->custom;
+	struct dst_mixer_context *context = node->context;
 	node_description *r_node;
 
-	int		bit;
+	int	bit;
 	double	rTemp = 0;
 
-	/* link to r_node outputs */
-	context->r_node_bit_flag = 0;
-	for (bit = 0; bit < 8; bit++)
+	/* link to rNode outputs */
+	for (bit = 0; bit < 8; bit ++)
 	{
-		r_node = discrete_find_node(node->info, info->r_node[bit]);
-		if (r_node != NULL)
-		{
-			context->r_node[bit] = &(r_node->output[NODE_CHILD_NODE_NUM(info->r_node[bit])]);
-			context->r_node_bit_flag |= 1 << bit;
-		}
+		r_node = discrete_find_node(NULL, info->rNode[bit]);
+		if (r_node)
+			context->rNode[bit] = &(r_node->output[NODE_CHILD_NODE_NUM(info->rNode[bit])]);
 		else
-			context->r_node[bit] = NULL;
-
-		/* flag any caps */
-		if (info->c[bit] != 0)
-			context->c_bit_flag |= 1 << bit;
+			context->rNode[bit] = NULL;
 	}
 
 	context->size = node->active_inputs - 1;
@@ -1266,26 +1096,27 @@ static DISCRETE_RESET(dst_mixer)
      * then you deserve a crash.
      */
 
-	context->type = info->type;
-	if ((info->type == DISC_MIXER_IS_OP_AMP) && (info->rI != 0))
-		context->type = DISC_MIXER_IS_OP_AMP_WITH_RI;
+	context->type = ((info->type == DISC_MIXER_IS_OP_AMP) && info->rI) ? DISC_MIXER_IS_OP_AMP_WITH_RI : info->type;
 
 	/*
      * Calculate the total of all resistors in parallel.
      * This is the combined resistance of the voltage sources.
      * Also calculate the exponents while we are here.
      */
-	context->r_total = 0;
-	for(bit = 0; bit < context->size; bit++)
+	context->rTotal = 0;
+	for(bit=0; bit < context->size; bit++)
 	{
-		if ((info->r[bit] != 0) && !info->r_node[bit] )
+		if (info->rNode[bit])
+			context->type = context->type | DISC_MIXER_HAS_R_NODE;
+
+		if ((info->r[bit] != 0) && !info->rNode[bit] )
 		{
-			context->r_total += 1.0 / info->r[bit];
+			context->rTotal += 1.0 / info->r[bit];
 		}
 
-		context->v_cap[bit]       = 0;
+		context->vCap[bit] = 0;
 		context->exponent_rc[bit] = 0;
-		if ((info->c[bit] != 0)  && !info->r_node[bit])
+		if ((info->c[bit] != 0)  && !info->rNode[bit])
 		{
 			switch (context->type)
 			{
@@ -1305,35 +1136,38 @@ static DISCRETE_RESET(dst_mixer)
 					break;
 			}
 			/* Setup filter constants */
-			context->exponent_rc[bit] = RC_CHARGE_EXP(rTemp * info->c[bit]);
+			context->exponent_rc[bit] = -1.0 / (rTemp * info->c[bit]  * discrete_current_context->sample_rate);
+			context->exponent_rc[bit] = 1.0 - exp(context->exponent_rc[bit]);
 		}
 	}
 
 	if (info->rF != 0)
 	{
-		if (context->type == DISC_MIXER_IS_RESISTOR) context->r_total += 1.0 / info->rF;
+		if (info->type == DISC_MIXER_IS_RESISTOR) context->rTotal += 1.0 / info->rF;
 	}
-	if (context->type == DISC_MIXER_IS_OP_AMP_WITH_RI) context->r_total += 1.0 / info->rI;
+	if (context->type == DISC_MIXER_IS_OP_AMP_WITH_RI) context->rTotal += 1.0 / info->rI;
 
-	context->v_cap_f      = 0;
-	context->exponent_c_f = 0;
+	context->vCapF = 0;
+	context->exponent_cF = 0;
 	if (info->cF != 0)
 	{
 		/* Setup filter constants */
-		context->exponent_c_f = RC_CHARGE_EXP(((info->type == DISC_MIXER_IS_OP_AMP) ? info->rF : (1.0 / context->r_total)) * info->cF);
+		context->exponent_cF = -1.0 / (((info->type == DISC_MIXER_IS_OP_AMP) ? info->rF : (1.0 / context->rTotal))* info->cF  * discrete_current_context->sample_rate);
+		context->exponent_cF = 1.0 - exp(context->exponent_cF);
 	}
 
-	context->v_cap_amp      = 0;
-	context->exponent_c_amp = 0;
+	context->vCapAmp = 0;
+	context->exponent_cAmp = 0;
 	if (info->cAmp != 0)
 	{
 		/* Setup filter constants */
-		/* We will use 100k ohms as an average final stage impedance. */
+		/* We will use 100000 ohms as an average final stage impedance. */
 		/* Your amp/speaker system will have more effect on incorrect filtering then any value used here. */
-		context->exponent_c_amp = RC_CHARGE_EXP(RES_K(100) * info->cAmp);
+		context->exponent_cAmp = -1.0 / (100000 * info->cAmp  * discrete_current_context->sample_rate);
+		context->exponent_cAmp = 1.0 - exp(context->exponent_cAmp);
 	}
 
-	if (context->type == DISC_MIXER_IS_OP_AMP_WITH_RI) context->gain = info->rF / info->rI;
+	if ((context->type & DISC_MIXER_TYPE_MASK) == DISC_MIXER_IS_OP_AMP_WITH_RI) context->gain = info->rF / info->rI;
 
 	node->output[0] = 0;
 }
@@ -1343,41 +1177,49 @@ static DISCRETE_RESET(dst_mixer)
  *
  * DST_MULTIPLEX - 1 of x multiplexer/switch
  *
- * input[0]    - switch position
- * input[1]    - input[0]
- * input[2]    - input[1]
+ * input[0]    - Enable input value
+ * input[1]    - switch position
+ * input[2]    - input[0]
+ * input[3]    - input[1]
  * .....
  *
  * Dec 2004, D Renaud.
  ************************************************************************/
-#define DST_MULTIPLEX__ADDR			DISCRETE_INPUT(0)
-#define DST_MULTIPLEX__INP(addr)	DISCRETE_INPUT(1 + addr)
+#define DST_MULTIPLEX__ENABLE		(*(node->input[0]))
+#define DST_MULTIPLEX__ADDR			(*(node->input[1]))
+#define DST_MULTIPLEX__INP(addr)	(*(node->input[2 + addr]))
 
-static DISCRETE_STEP(dst_multiplex)
+static void dst_multiplex_step(node_description *node)
 {
-	struct dst_size_context *context = (struct dst_size_context *)node->context;
-
+	struct dst_size_context *context = node->context;
 	int addr;
 
-	addr = DST_MULTIPLEX__ADDR;	/* FP to INT */
-	if ((addr >= 0) && (addr < context->size))
+	if(DST_MULTIPLEX__ENABLE)
 	{
-		node->output[0] = DST_MULTIPLEX__INP(addr);
+		addr = DST_MULTIPLEX__ADDR;	// FP to INT
+		if ((addr >= 0) && (addr < context->size))
+		{
+			node->output[0] = DST_MULTIPLEX__INP(addr);
+		}
+		else
+		{
+			/* Bad address.  We will leave the output alone. */
+			discrete_log("NODE_%02d - Address = %d. Out of bounds\n",node->node-NODE_00, addr);
+		}
 	}
 	else
 	{
-		/* Bad address.  We will leave the output alone. */
-		discrete_log(node->info, "NODE_%02d - Address = %d. Out of bounds\n", NODE_BLOCKINDEX(node), addr);
+		node->output[0]=0;
 	}
 }
 
-static DISCRETE_RESET(dst_multiplex)
+static void dst_multiplex_reset(node_description *node)
 {
-	struct dst_size_context *context = (struct dst_size_context *)node->context;
+	struct dst_size_context *context = node->context;
 
-	context->size = node->active_inputs - 1;
+	context->size = node->active_inputs - 2;
 
-	DISCRETE_STEP_CALL(dst_multiplex);
+	dst_multiplex_step(node);
 }
 
 
@@ -1393,83 +1235,79 @@ static DISCRETE_RESET(dst_multiplex)
  *
  * Complete re-write Jan 2004, D Renaud.
  ************************************************************************/
-#define DST_ONESHOT__RESET	DISCRETE_INPUT(0)
-#define DST_ONESHOT__TRIG	DISCRETE_INPUT(1)
-#define DST_ONESHOT__AMP	DISCRETE_INPUT(2)
-#define DST_ONESHOT__WIDTH	DISCRETE_INPUT(3)
-#define DST_ONESHOT__TYPE	(int)DISCRETE_INPUT(4)
+#define DST_ONESHOT__RESET	(*(node->input[0]))
+#define DST_ONESHOT__TRIG	(*(node->input[1]))
+#define DST_ONESHOT__AMP	(*(node->input[2]))
+#define DST_ONESHOT__WIDTH	(*(node->input[3]))
+#define DST_ONESHOT__TYPE	(int)(*(node->input[4]))
 
-static DISCRETE_STEP(dst_oneshot)
+static void dst_oneshot_step(node_description *node)
 {
-	struct dst_oneshot_context *context = (struct dst_oneshot_context *)node->context;
-
+	struct dst_oneshot_context *context = node->context;
 	int trigger = (DST_ONESHOT__TRIG != 0);
 
 	/* If the state is triggered we will need to countdown later */
-	int do_count = context->state;
+	int doCount = context->state;
 
-	if (UNEXPECTED(DST_ONESHOT__RESET))
+	if (DST_ONESHOT__RESET)
 	{
 		/* Hold in Reset */
 		node->output[0] = 0;
-		context->state  = 0;
+		context->state = 0;
 	}
 	else
 	{
 		/* are we at an edge? */
-		if (UNEXPECTED(trigger != context->last_trig))
+		if (trigger != context->lastTrig)
 		{
 			/* There has been a trigger edge */
-			context->last_trig = trigger;
+			context->lastTrig = trigger;
 
 			/* Is it the proper edge trigger */
-			if ((context->type & DISC_ONESHOT_REDGE) ? trigger : !trigger)
+			if ((DST_ONESHOT__TYPE & DISC_ONESHOT_REDGE) ? trigger : !trigger)
 			{
 				if (!context->state)
 				{
 					/* We have first trigger */
-					context->state     = 1;
-					node->output[0]    = (context->type & DISC_OUT_ACTIVE_LOW) ? 0 : DST_ONESHOT__AMP;
+					context->state = 1;
+					node->output[0] = (DST_ONESHOT__TYPE & DISC_OUT_ACTIVE_LOW) ? 0 : DST_ONESHOT__AMP;
 					context->countdown = DST_ONESHOT__WIDTH;
 				}
 				else
 				{
 					/* See if we retrigger */
-					if (context->type & DISC_ONESHOT_RETRIG)
+					if (DST_ONESHOT__TYPE & DISC_ONESHOT_RETRIG)
 					{
 						/* Retrigger */
 						context->countdown = DST_ONESHOT__WIDTH;
-						do_count = 0;
+						doCount = 0;
 					}
 				}
 			}
 		}
 
-		if (UNEXPECTED(do_count))
+		if (doCount)
 		{
-			context->countdown -= node->info->sample_time;
+			context->countdown -= discrete_current_context->sample_time;
 			if(context->countdown <= 0.0)
 			{
-				node->output[0]    = (context->type & DISC_OUT_ACTIVE_LOW) ? DST_ONESHOT__AMP : 0;
+				node->output[0] = (DST_ONESHOT__TYPE & DISC_OUT_ACTIVE_LOW) ? DST_ONESHOT__AMP : 0;
 				context->countdown = 0;
-				context->state     = 0;
+				context->state = 0;
 			}
 		}
 	}
 }
 
 
-static DISCRETE_RESET(dst_oneshot)
+static void dst_oneshot_reset(node_description *node)
 {
-	struct dst_oneshot_context *context = (struct dst_oneshot_context *)node->context;
-
+	struct dst_oneshot_context *context = node->context;
 	context->countdown = 0;
-	context->state     = 0;
+	context->state = 0;
 
- 	context->last_trig = 0;
- 	context->type = DST_ONESHOT__TYPE;
-
- 	node->output[0] = (context->type & DISC_OUT_ACTIVE_LOW) ? DST_ONESHOT__AMP : 0;
+ 	context->lastTrig = 0;
+ 	node->output[0] = (DST_ONESHOT__TYPE & DISC_OUT_ACTIVE_LOW) ? DST_ONESHOT__AMP : 0;
 }
 
 
@@ -1485,47 +1323,47 @@ static DISCRETE_RESET(dst_oneshot)
  * input[5]    - Clamp value when disabled
  *
  ************************************************************************/
-#define DST_RAMP__ENABLE	DISCRETE_INPUT(0)
-#define DST_RAMP__DIR		DISCRETE_INPUT(1)
-#define DST_RAMP__GRAD		DISCRETE_INPUT(2)
-#define DST_RAMP__START		DISCRETE_INPUT(3)
-#define DST_RAMP__END		DISCRETE_INPUT(4)
-#define DST_RAMP__CLAMP		DISCRETE_INPUT(5)
+#define DST_RAMP__ENABLE	(*(node->input[0]))
+#define DST_RAMP__DIR		(*(node->input[1]))
+#define DST_RAMP__GRAD		(*(node->input[2]))
+#define DST_RAMP__START		(*(node->input[3]))
+#define DST_RAMP__END		(*(node->input[4]))
+#define DST_RAMP__CLAMP		(*(node->input[5]))
 
-static DISCRETE_STEP(dst_ramp)
+static void dst_ramp_step(node_description *node)
 {
-	struct dss_ramp_context *context = (struct dss_ramp_context *)node->context;
+	struct dss_ramp_context *context = node->context;
 
 	if(DST_RAMP__ENABLE)
 	{
 		if (!context->last_en)
 		{
 			context->last_en = 1;
-			node->output[0]  = DST_RAMP__START;
+			node->output[0] = DST_RAMP__START;
 		}
 		if(context->dir ? DST_RAMP__DIR : !DST_RAMP__DIR) node->output[0]+=context->step;
-		else node->output[0] -= context->step;
+		else node->output[0]-=context->step;
 		/* Clamp to min/max */
 		if(context->dir ? (node->output[0] < DST_RAMP__START)
-				: (node->output[0] > DST_RAMP__START)) node->output[0] = DST_RAMP__START;
+				: (node->output[0] > DST_RAMP__START)) node->output[0]=DST_RAMP__START;
 		if(context->dir ? (node->output[0] > DST_RAMP__END)
-				: (node->output[0] < DST_RAMP__END)) node->output[0] = DST_RAMP__END;
+				: (node->output[0] < DST_RAMP__END)) node->output[0]=DST_RAMP__END;
 	}
 	else
 	{
 		context->last_en = 0;
-		/* Disabled so clamp to output */
-		node->output[0] = DST_RAMP__CLAMP;
+		// Disabled so clamp to output
+		node->output[0]=DST_RAMP__CLAMP;
 	}
 }
 
-static DISCRETE_RESET(dst_ramp)
+static void dst_ramp_reset(node_description *node)
 {
-	struct dss_ramp_context *context = (struct dss_ramp_context *)node->context;
+	struct dss_ramp_context *context = node->context;
 
-	node->output[0]  = DST_RAMP__CLAMP;
-	context->step    = DST_RAMP__GRAD / node->info->sample_rate;
-	context->dir     = ((DST_RAMP__END - DST_RAMP__START) == abs(DST_RAMP__END - DST_RAMP__START));
+	node->output[0]=DST_RAMP__CLAMP;
+	context->step = DST_RAMP__GRAD / discrete_current_context->sample_rate;
+	context->dir = ((DST_RAMP__END - DST_RAMP__START) == abs(DST_RAMP__END - DST_RAMP__START));
 	context->last_en = 0;
 }
 
@@ -1534,60 +1372,69 @@ static DISCRETE_RESET(dst_ramp)
  *
  * DST_SAMPHOLD - Sample & Hold Implementation
  *
- * input[0]    - input[0] value
- * input[1]    - clock node
- * input[2]    - clock type
+ * input[0]    - Enable
+ * input[1]    - input[0] value
+ * input[2]    - clock node
+ * input[3]    - clock type
  *
  ************************************************************************/
-#define DST_SAMPHOLD__IN0		DISCRETE_INPUT(0)
-#define DST_SAMPHOLD__CLOCK		DISCRETE_INPUT(1)
-#define DST_SAMPHOLD__TYPE		DISCRETE_INPUT(2)
+#define DST_SAMPHOLD__ENABLE	(*(node->input[0]))
+#define DST_SAMPHOLD__IN0		(*(node->input[1]))
+#define DST_SAMPHOLD__CLOCK		(*(node->input[2]))
+#define DST_SAMPHOLD__TYPE		(*(node->input[3]))
 
-static DISCRETE_STEP(dst_samphold)
+static void dst_samphold_step(node_description *node)
 {
-	struct dst_samphold_context *context = (struct dst_samphold_context *)node->context;
+	struct dst_samphold_context *context = node->context;
 
-	switch(context->clocktype)
+	if(DST_SAMPHOLD__ENABLE)
 	{
-		case DISC_SAMPHOLD_REDGE:
-			/* Clock the whole time the input is rising */
-			if (DST_SAMPHOLD__CLOCK > context->last_input) node->output[0] = DST_SAMPHOLD__IN0;
-			break;
-		case DISC_SAMPHOLD_FEDGE:
-			/* Clock the whole time the input is falling */
-			if(DST_SAMPHOLD__CLOCK < context->last_input) node->output[0] = DST_SAMPHOLD__IN0;
-			break;
-		case DISC_SAMPHOLD_HLATCH:
-			/* Output follows input if clock != 0 */
-			if( DST_SAMPHOLD__CLOCK) node->output[0] = DST_SAMPHOLD__IN0;
-			break;
-		case DISC_SAMPHOLD_LLATCH:
-			/* Output follows input if clock == 0 */
-			if (DST_SAMPHOLD__CLOCK == 0) node->output[0] = DST_SAMPHOLD__IN0;
-			break;
-		default:
-			discrete_log(node->info, "dst_samphold_step - Invalid clocktype passed");
-			break;
+		switch(context->clocktype)
+		{
+			case DISC_SAMPHOLD_REDGE:
+				/* Clock the whole time the input is rising */
+				if(DST_SAMPHOLD__CLOCK > context->lastinput) node->output[0]=DST_SAMPHOLD__IN0;
+				break;
+			case DISC_SAMPHOLD_FEDGE:
+				/* Clock the whole time the input is falling */
+				if(DST_SAMPHOLD__CLOCK < context->lastinput) node->output[0]=DST_SAMPHOLD__IN0;
+				break;
+			case DISC_SAMPHOLD_HLATCH:
+				/* Output follows input if clock != 0 */
+				if(DST_SAMPHOLD__CLOCK) node->output[0]=DST_SAMPHOLD__IN0;
+				break;
+			case DISC_SAMPHOLD_LLATCH:
+				/* Output follows input if clock == 0 */
+				if(DST_SAMPHOLD__CLOCK==0) node->output[0]=DST_SAMPHOLD__IN0;
+				break;
+			default:
+				discrete_log("dst_samphold_step - Invalid clocktype passed");
+				break;
+		}
+	}
+	else
+	{
+		node->output[0]=0;
 	}
 	/* Save the last value */
-	context->last_input = DST_SAMPHOLD__CLOCK;
+	context->lastinput=DST_SAMPHOLD__CLOCK;
 }
 
-static DISCRETE_RESET(dst_samphold)
+static void dst_samphold_reset(node_description *node)
 {
-	struct dst_samphold_context *context = (struct dst_samphold_context *)node->context;
+	struct dst_samphold_context *context = node->context;
 
-	node->output[0]     =  0;
-	context->last_input = -1;
+	node->output[0]=0;
+	context->lastinput=-1;
 	/* Only stored in here to speed up and save casting in the step function */
-	context->clocktype = (int)DST_SAMPHOLD__TYPE;
-	DISCRETE_STEP_CALL(dst_samphold);
+	context->clocktype=(int)DST_SAMPHOLD__TYPE;
+	dst_samphold_step(node);
 }
 
 
 /************************************************************************
  *
- * DST_SWITCH - Programmable 2 pole switch module with enable function
+ * DSS_SWITCH - Programmable 2 pole switch module with enable function
  *
  * input[0]    - Enable input value
  * input[1]    - switch position
@@ -1595,170 +1442,205 @@ static DISCRETE_RESET(dst_samphold)
  * input[3]    - input[1]
  *
  ************************************************************************/
-#define DST_SWITCH__ENABLE	DISCRETE_INPUT(0)
-#define DST_SWITCH__SWITCH	DISCRETE_INPUT(1)
-#define DST_SWITCH__IN0		DISCRETE_INPUT(2)
-#define DST_SWITCH__IN1		DISCRETE_INPUT(3)
+#define DSS_SWITCH__ENABLE	(*(node->input[0]))
+#define DSS_SWITCH__SWITCH	(*(node->input[1]))
+#define DSS_SWITCH__IN0		(*(node->input[2]))
+#define DSS_SWITCH__IN1		(*(node->input[3]))
 
-static DISCRETE_STEP(dst_switch)
+static void dst_switch_step(node_description *node)
 {
-	if(DST_SWITCH__ENABLE)
+	if(DSS_SWITCH__ENABLE)
 	{
-		node->output[0] = DST_SWITCH__SWITCH ? DST_SWITCH__IN1 : DST_SWITCH__IN0;
+		node->output[0]=DSS_SWITCH__SWITCH ? DSS_SWITCH__IN1 : DSS_SWITCH__IN0;
 	}
 	else
 	{
-		node->output[0] = 0;
+		node->output[0]=0;
 	}
 }
 
 /************************************************************************
  *
- * DST_ASWITCH - Analog switch
+ * DSS_ASWITCH - Analog switch
  *
+ * input[0]    - Enable input value
  * input[1]    - Control
  * input[2]    - Input
  * input[3]    - Threshold for enable
  *
  ************************************************************************/
-#define DST_ASWITCH__CTRL		DISCRETE_INPUT(1)
-#define DST_ASWITCH__IN			DISCRETE_INPUT(2)
-#define DST_ASWITCH__THRESHOLD	DISCRETE_INPUT(3)
+#define DSS_ASWITCH__ENABLE		(*(node->input[0]))
+#define DSS_ASWITCH__CTRL		(*(node->input[1]))
+#define DSS_ASWITCH__IN			(*(node->input[2]))
+#define DSS_ASWITCH__THRESHOLD	(*(node->input[3]))
 
 
-static DISCRETE_STEP(dst_aswitch)
+static void dst_aswitch_step(node_description *node)
 {
-	node->output[0] = DST_ASWITCH__CTRL > DST_ASWITCH__THRESHOLD ? DST_ASWITCH__IN : 0;
+	if(DSS_SWITCH__ENABLE)
+	{
+		node->output[0]=DSS_ASWITCH__CTRL > DSS_ASWITCH__THRESHOLD ? DSS_ASWITCH__IN : 0;
+	}
+	else
+	{
+		node->output[0]=0;
+	}
 }
 
 /************************************************************************
  *
- * DST_TRANSFORM - Programmable math module
+ * DST_TRANSFORM - Programmable math module with enable function
  *
- * input[0]    - Channel0 input value
- * input[1]    - Channel1 input value
- * input[2]    - Channel2 input value
- * input[3]    - Channel3 input value
- * input[4]    - Channel4 input value
+ * input[0]    - Enable input value
+ * input[1]    - Channel0 input value
+ * input[2]    - Channel1 input value
+ * input[3]    - Channel2 input value
+ * input[4]    - Channel3 input value
+ * input[5]    - Channel4 input value
  *
  ************************************************************************/
-#define DST_TRANSFORM__IN0		DISCRETE_INPUT(0)
-#define DST_TRANSFORM__IN1		DISCRETE_INPUT(1)
-#define DST_TRANSFORM__IN2		DISCRETE_INPUT(2)
-#define DST_TRANSFORM__IN3		DISCRETE_INPUT(3)
-#define DST_TRANSFORM__IN4		DISCRETE_INPUT(4)
+#define DST_TRANSFORM__ENABLE	(*(node->input[0]))
+#define DST_TRANSFORM__IN0		(*(node->input[1]))
+#define DST_TRANSFORM__IN1		(*(node->input[2]))
+#define DST_TRANSFORM__IN2		(*(node->input[3]))
+#define DST_TRANSFORM__IN3		(*(node->input[4]))
+#define DST_TRANSFORM__IN4		(*(node->input[5]))
 
 #define MAX_TRANS_STACK	16
 
-INLINE double dst_transform_pop(double *stack, int *pointer)
+double dst_transform_pop(double *stack,int *pointer)
 {
+	double value;
 	//decrement THEN read
-	assert(*pointer > 0);
-	(*pointer)--;
-	return stack[*pointer];
+	if(*pointer>0) (*pointer)--;
+	value=stack[*pointer];
+	return value;
 }
 
-INLINE void dst_transform_push(double *stack, int *pointer, double value)
+double dst_transform_push(double *stack,int *pointer,double value)
 {
 	//Store THEN increment
-	assert(*pointer < MAX_TRANS_STACK);
-	stack[(*pointer)++] = value;
+	if(*pointer<MAX_TRANS_STACK) stack[(*pointer)++]=value;
+	return value;
 }
 
-static DISCRETE_STEP(dst_transform)
+static void dst_transform_step(node_description *node)
 {
-	double	trans_stack[MAX_TRANS_STACK];
-	double	number1,top;
-	int		trans_stack_ptr = 0;
-
-	const char *fPTR = (const char *)node->custom;
-
-	top = HUGE_VAL;
-
-	while(*fPTR != 0)
+	if(DST_TRANSFORM__ENABLE)
 	{
-		switch (*fPTR++)
+		double trans_stack[MAX_TRANS_STACK];
+		double result,number1,number2;
+		int	trans_stack_ptr=0;
+
+		const char *fPTR = node->custom;
+		node->output[0]=0;
+
+		while(*fPTR!=0)
 		{
-			case '*':
-				number1 = dst_transform_pop(trans_stack, &trans_stack_ptr);
-				top = number1 * top;
-				break;
-			case '/':
-				number1 = dst_transform_pop(trans_stack, &trans_stack_ptr);
-				top = number1 / top;
-				break;
-			case '+':
-				number1=dst_transform_pop(trans_stack, &trans_stack_ptr);
-				top = number1 + top;
-				break;
-			case '-':
-				number1 = dst_transform_pop(trans_stack, &trans_stack_ptr);
-				top = number1 - top;
-				break;
-			case '0':
-				dst_transform_push(trans_stack, &trans_stack_ptr, top);
-				top = DST_TRANSFORM__IN0;
-				break;
-			case '1':
-				dst_transform_push(trans_stack, &trans_stack_ptr, top);
-				top = DST_TRANSFORM__IN1;
-				break;
-			case '2':
-				dst_transform_push(trans_stack, &trans_stack_ptr, top);
-				top = DST_TRANSFORM__IN2;
-				break;
-			case '3':
-				dst_transform_push(trans_stack, &trans_stack_ptr, top);
-				top = DST_TRANSFORM__IN3;
-				break;
-			case '4':
-				dst_transform_push(trans_stack, &trans_stack_ptr, top);
-				top = DST_TRANSFORM__IN4;
-				break;
-			case 'P':
-				dst_transform_push(trans_stack, &trans_stack_ptr, top);
-				break;
-			case 'a':	/* absolute value */
-				top = fabs(top);
-				break;
-			case 'i':	/* * -1 */
-				top = -top;
-				break;
-			case '!':	/* Logical NOT of Last Value */
-				top = !top;
-				break;
-			case '=':	/* Logical = */
-				number1 = dst_transform_pop(trans_stack, &trans_stack_ptr);
-				top = (int)number1 == (int)top;
-				break;
-			case '>':	/* Logical > */
-				number1 = dst_transform_pop(trans_stack, &trans_stack_ptr);
-				top = number1 > top;
-				break;
-			case '<':	/* Logical < */
-				number1 = dst_transform_pop(trans_stack, &trans_stack_ptr);
-				top = number1 < top;
-				break;
-			case '&':	/* Bitwise AND */
-				number1 = dst_transform_pop(trans_stack, &trans_stack_ptr);
-				top = (int)number1 & (int)top;
-				break;
-			case '|':	/* Bitwise OR */
-				number1 = dst_transform_pop(trans_stack, &trans_stack_ptr);
-				top = (int)number1 | (int)top;
-				break;
-			case '^':	/* Bitwise XOR */
-				number1 = dst_transform_pop(trans_stack, &trans_stack_ptr);
-				top = (int)number1 ^ (int)top;
-				break;
-			default:
-				discrete_log(node->info, "dst_transform_step - Invalid function type/variable passed: %s",(const char *)node->custom);
-				/* that is enough to fatalerror */
-				fatalerror("dst_transform_step - Invalid function type/variable passed: %s", (const char *)node->custom);
-				break;
+			switch (*fPTR++)
+			{
+				case '*':
+					number2=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=number1*number2;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '/':
+					number2=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=number1/number2;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '+':
+					number2=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=number1+number2;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '-':
+					number2=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=number1-number2;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '0':
+					dst_transform_push(trans_stack,&trans_stack_ptr,DST_TRANSFORM__IN0);
+					break;
+				case '1':
+					dst_transform_push(trans_stack,&trans_stack_ptr,DST_TRANSFORM__IN1);
+					break;
+				case '2':
+					dst_transform_push(trans_stack,&trans_stack_ptr,DST_TRANSFORM__IN2);
+					break;
+				case '3':
+					dst_transform_push(trans_stack,&trans_stack_ptr,DST_TRANSFORM__IN3);
+					break;
+				case '4':
+					dst_transform_push(trans_stack,&trans_stack_ptr,DST_TRANSFORM__IN4);
+					break;
+				case 'P':
+					result=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case 'i':	// * -1
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=-number1;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '!':	// Logical NOT of Last Value
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=!number1;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '=':	// Logical =
+					number2=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=(int)number1 == (int)number2;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '>':	// Logical >
+					number2=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=number1 > number2;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '<':	// Logical <
+					number2=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=number1 < number2;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '&':	// Bitwise AND
+					number2=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=(int)number1 & (int)number2;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '|':	// Bitwise OR
+					number2=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=(int)number1 | (int)number2;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				case '^':	// Bitwise XOR
+					number2=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					number1=dst_transform_pop(trans_stack,&trans_stack_ptr);
+					result=(int)number1 ^ (int)number2;
+					dst_transform_push(trans_stack,&trans_stack_ptr,result);
+					break;
+				default:
+					discrete_log("dst_transform_step - Invalid function type/variable passed");
+					node->output[0] = 0;
+					break;
+			}
 		}
+		node->output[0]=dst_transform_pop(trans_stack,&trans_stack_ptr);
 	}
-	node->output[0] = top;
+	else
+	{
+		node->output[0]=0;
+	}
 }
 
 
@@ -1774,18 +1656,18 @@ static DISCRETE_STEP(dst_transform)
  *
  * Mar 2007, D Renaud.
  ************************************************************************/
-#define DST_OP_AMP__ENABLE	DISCRETE_INPUT(0)
-#define DST_OP_AMP__INP0	DISCRETE_INPUT(1)
-#define DST_OP_AMP__INP1	DISCRETE_INPUT(2)
+#define DST_OP_AMP__ENABLE	(*(node->input[0]))
+#define DST_OP_AMP__INP0	(*(node->input[1]))
+#define DST_OP_AMP__INP1	(*(node->input[2]))
 
-static DISCRETE_STEP(dst_op_amp)
+static void dst_op_amp_step(node_description *node)
 {
-	const  discrete_op_amp_info *info    = (const  discrete_op_amp_info *)node->custom;
-	struct dst_op_amp_context   *context = (struct dst_op_amp_context *)node->context;
+	const discrete_op_amp_info *info = node->custom;
+	struct dst_op_amp_context *context = node->context;
 
-	double i_pos = 0;
-	double i_neg = 0;
-	double i    = 0;
+	double iPos = 0;
+	double iNeg = 0;
+	double i = 0;
 
 	if (DST_OP_AMP__ENABLE)
 	{
@@ -1795,17 +1677,17 @@ static DISCRETE_STEP(dst_op_amp)
 				/* work out neg pin current */
 				if  (context->has_r1)
 				{
-					i_neg = (DST_OP_AMP__INP0 - OP_AMP_NORTON_VBE) / info->r1;
-					if (i_neg < 0) i_neg = 0;
+					iNeg = (DST_OP_AMP__INP0 - OP_AMP_NORTON_VBE) / info->r1;
+					if (iNeg < 0) iNeg = 0;
 				}
-				i_neg += context->i_fixed;
+				iNeg += context->iFixed;
 
 				/* work out neg pin current */
-				i_pos = (DST_OP_AMP__INP1 - OP_AMP_NORTON_VBE) / info->r2;
-				if (i_pos < 0) i_pos = 0;
+				iPos = (DST_OP_AMP__INP1 - OP_AMP_NORTON_VBE) / info->r2;
+				if (iPos < 0) iPos = 0;
 
 				/* work out current across r4 */
-				i = i_pos - i_neg;
+				i = iPos - iNeg;
 
 				if (context->has_cap)
 				{
@@ -1814,27 +1696,20 @@ static DISCRETE_STEP(dst_op_amp)
 						/* voltage across r4 charging cap */
 						i *= info->r4;
 						/* exponential charge */
-						context->v_cap += (i - context->v_cap) * context->exponent;
+						context->vCap += (i - context->vCap) * context->exponent;
 					}
 					else
 						/* linear charge */
-						context->v_cap += i / context->exponent;
-					node->output[0] = context->v_cap;
+						context->vCap += i / context->exponent;
+					node->output[0] = context->vCap;
 				}
 				else
-					if (context->has_r4)
-						node->output[0] = i * info->r4;
-					else
-						/* output just swings to rail when there is no r4 */
-						if (i > 0)
-							node->output[0] = context->v_max;
-						else
-							node->output[0] = 0;
+					node->output[0] = i * info->r4;
 
 				/* clamp output */
-				if (node->output[0] > context->v_max) node->output[0] = context->v_max;
+				if (node->output[0] > context->vMax) node->output[0] = context->vMax;
 				else if (node->output[0] < info->vN) node->output[0] = info->vN;
-				context->v_cap = node->output[0];
+				context->vCap = node->output[0];
 				break;
 
 			default:
@@ -1845,17 +1720,17 @@ static DISCRETE_STEP(dst_op_amp)
 		node->output[0] = 0;
 }
 
-static DISCRETE_RESET(dst_op_amp)
+static void dst_op_amp_reset(node_description *node)
 {
-	const discrete_op_amp_info *info = (const discrete_op_amp_info *)node->custom;
-	struct dst_op_amp_context *context = (struct dst_op_amp_context *)node->context;
+	const discrete_op_amp_info *info = node->custom;
+	struct dst_op_amp_context *context = node->context;
 
 	context->has_r1 = info->r1 > 0;
 	context->has_r4 = info->r4 > 0;
 
-	context->v_max = info->vP - OP_AMP_NORTON_VBE;
+	context->vMax = info->vP - OP_AMP_NORTON_VBE;
 
-	context->v_cap = 0;
+	context->vCap = 0;
 	if (info->c > 0)
 	{
 		context->has_cap = 1;
@@ -1863,17 +1738,16 @@ static DISCRETE_RESET(dst_op_amp)
 		if (context->has_r4)
 		{
 			/* exponential charge */
-			context->exponent = RC_CHARGE_EXP(info->r4 * info->c);
+			context->exponent = -1.0 / (info->r4 * info->c  * discrete_current_context->sample_rate);
+			context->exponent = 1.0 - exp(context->exponent);
 		}
 		else
 			/* linear charge */
-			context->exponent = node->info->sample_rate * info->c;
+			context->exponent = discrete_current_context->sample_rate * info->c;
 	}
 
-	if (info->r3 > 0)
-		context->i_fixed = (info->vP - OP_AMP_NORTON_VBE) / info->r3;
-	else
-		context->i_fixed = 0;
+	if (info->r3 >= 0)
+		context->iFixed = (info->vP - OP_AMP_NORTON_VBE) / info->r3;
 }
 
 
@@ -1887,59 +1761,62 @@ static DISCRETE_RESET(dst_op_amp)
  *
  * Mar 2007, D Renaud.
  ************************************************************************/
-#define DST_OP_AMP_1SHT__TRIGGER	DISCRETE_INPUT(0)
+#define DST_OP_AMP_1SHT__TRIGGER	(*(node->input[0]))
 
-static DISCRETE_STEP(dst_op_amp_1sht)
+static void dst_op_amp_1sht_step(node_description *node)
 {
-	const  discrete_op_amp_1sht_info *info    = (const  discrete_op_amp_1sht_info *)node->custom;
-	struct dst_op_amp_1sht_context   *context = (struct dst_op_amp_1sht_context *)node->context;
+	const discrete_op_amp_1sht_info *info = node->custom;
+	struct dst_op_amp_1sht_context *context = node->context;
 
-	double i_pos;
-	double i_neg;
+	double iPos;
+	double iNeg;
 	double v;
 
 	/* update trigger circuit */
-	i_pos  = (DST_OP_AMP_1SHT__TRIGGER - context->v_cap2) / info->r2;
-	i_pos += node->output[0] / info->r5;
-	context->v_cap2 += (DST_OP_AMP_1SHT__TRIGGER - context->v_cap2) * context->exponent2;
+	iPos = (DST_OP_AMP_1SHT__TRIGGER - context->vCap2) / info->r2;
+	iPos += node->output[0] / info->r5;
+	context->vCap2 += (DST_OP_AMP_1SHT__TRIGGER - context->vCap2) * context->exponent2;
 
 	/* calculate currents and output */
-	i_neg = (context->v_cap1 - OP_AMP_NORTON_VBE) / info->r3;
-	if (i_neg < 0) i_neg = 0;
-	i_neg += context->i_fixed;
+	iNeg = (context->vCap1 - OP_AMP_NORTON_VBE) / info->r3;
+	if (iNeg < 0) iNeg = 0;
+	iNeg += context->iFixed;
 
-	if (i_pos > i_neg) node->output[0] = context->v_max;
+	if (iPos > iNeg) node->output[0] = context->vMax;
 	else node->output[0] = info->vN;
 
 	/* update c1 */
 	/* rough value of voltage at anode of diode if discharging */
 	v = node->output[0] + 0.6;
-	if (context->v_cap1 > node->output[0])
+	if (context->vCap1 > node->output[0])
 	{
 		/* discharge */
-		if (context->v_cap1 > v)
+		if (context->vCap1 > v)
 			/* immediate discharge through diode */
-			context->v_cap1 = v;
+			context->vCap1 = v;
 		else
 			/* discharge through r4 */
-			context->v_cap1 += (node->output[0] - context->v_cap1) * context->exponent1d;
+			context->vCap1 += (node->output[0] - context->vCap1) * context->exponent1d;
 	}
 	else
 		/* charge */
-		context->v_cap1 += ((node->output[0] - OP_AMP_NORTON_VBE) * context->r34ratio + OP_AMP_NORTON_VBE - context->v_cap1) * context->exponent1c;
+		context->vCap1 += ((node->output[0] - OP_AMP_NORTON_VBE) * context->r34ratio + OP_AMP_NORTON_VBE - context->vCap1) * context->exponent1c;
 }
 
-static DISCRETE_RESET(dst_op_amp_1sht)
+static void dst_op_amp_1sht_reset(node_description *node)
 {
-	const  discrete_op_amp_1sht_info *info    = (const  discrete_op_amp_1sht_info *)node->custom;
-	struct dst_op_amp_1sht_context   *context = (struct dst_op_amp_1sht_context *)node->context;
+	const discrete_op_amp_1sht_info *info = node->custom;
+	struct dst_op_amp_1sht_context *context = node->context;
 
-	context->exponent1c = RC_CHARGE_EXP(RES_2_PARALLEL(info->r3, info->r4) * info->c1);
-	context->exponent1d = RC_CHARGE_EXP(info->r4 * info->c1);
-	context->exponent2  = RC_CHARGE_EXP(info->r2 * info->c2);
-	context->i_fixed  = (info->vP - OP_AMP_NORTON_VBE) / info->r1;
-	context->v_cap1   = context->v_cap2 = 0;
-	context->v_max    = info->vP - OP_AMP_NORTON_VBE;
+	context->exponent1c = -1.0 / ((1.0 / (1.0 / info->r3 + 1.0 / info->r4)) * info->c1  * discrete_current_context->sample_rate);
+	context->exponent1c = 1.0 - exp(context->exponent1c);
+	context->exponent1d = -1.0 / (info->r4 * info->c1  * discrete_current_context->sample_rate);
+	context->exponent1d = 1.0 - exp(context->exponent1d);
+	context->exponent2 = -1.0 / (info->r2 * info->c2  * discrete_current_context->sample_rate);
+	context->exponent2 = 1.0 - exp(context->exponent2);
+	context->iFixed = (info->vP - OP_AMP_NORTON_VBE) / info->r1;
+	context->vCap1 = context->vCap2 = 0;
+	context->vMax = info->vP - OP_AMP_NORTON_VBE;
 	context->r34ratio = info->r3 / (info->r3 + info->r4);
 }
 
@@ -1958,23 +1835,23 @@ static DISCRETE_RESET(dst_op_amp_1sht)
  *
  * Mar 2004, D Renaud.
  ************************************************************************/
-#define DST_TVCA_OP_AMP__TRG0	DISCRETE_INPUT(0)
-#define DST_TVCA_OP_AMP__TRG1	DISCRETE_INPUT(1)
-#define DST_TVCA_OP_AMP__TRG2	DISCRETE_INPUT(2)
-#define DST_TVCA_OP_AMP__INP0	DISCRETE_INPUT(3)
-#define DST_TVCA_OP_AMP__INP1	DISCRETE_INPUT(4)
+#define DST_TVCA_OP_AMP__TRG0	(*(node->input[0]))
+#define DST_TVCA_OP_AMP__TRG1	(*(node->input[1]))
+#define DST_TVCA_OP_AMP__TRG2	(*(node->input[2]))
+#define DST_TVCA_OP_AMP__INP0	(*(node->input[3]))
+#define DST_TVCA_OP_AMP__INP1	(*(node->input[4]))
 
-static DISCRETE_STEP(dst_tvca_op_amp)
+static void dst_tvca_op_amp_step(node_description *node)
 {
-	const  discrete_op_amp_tvca_info *info    = (const  discrete_op_amp_tvca_info *)node->custom;
-	struct dst_tvca_op_amp_context   *context = (struct dst_tvca_op_amp_context *)node->context;
+	const discrete_op_amp_tvca_info *info = node->custom;
+	struct dst_tvca_op_amp_context *context = node->context;
 
 	int		trig0, trig1, trig2, f3;
-	double	i2 = 0;		/* current through r2 */
-	double	i3 = 0;		/* current through r3 */
-	double	i_neg = 0;	/* current into - input */
-	double	i_pos = 0;	/* current into + input */
-	double	i_out = 0;	/* current at output */
+	double	i2 = 0;		// current through r2
+	double	i3 = 0;		// current through r3
+	double	iNeg = 0;	// current into - input
+	double	iPos = 0;	// current into + input
+	double	iOut = 0;	// current at output
 
 	trig0 = (int)DST_TVCA_OP_AMP__TRG0;
 	trig1 = (int)DST_TVCA_OP_AMP__TRG1;
@@ -1997,13 +1874,13 @@ static DISCRETE_STEP(dst_tvca_op_amp)
 		}
 
 	/* Calculate current going in to - input. */
-	i_neg = context->i_fixed + i2 + i3;
+	iNeg = context->iFixed + i2 + i3;
 
 	/* Update the c1 cap voltage. */
 	if (dst_trigger_function(trig0, trig1, trig2, info->f2))
 	{
 		/* F2 is not grounding the circuit so we charge the cap. */
-		context->v_cap1 += (context->v_trig[f3] - context->v_cap1) * context->exponent_c[f3];
+		context->vCap1 += (context->vTrig[f3] - context->vCap1) * context->exponentC[f3];
 	}
 	else
 	{
@@ -2011,98 +1888,81 @@ static DISCRETE_STEP(dst_tvca_op_amp)
          * So now the discharge rate is dependent upon F3.
          * If F3 is at ground then we discharge to 0V through r6.
          * If F3 is out of circuit then we discharge to OP_AMP_NORTON_VBE through r6+r7. */
- 		context->v_cap1 += ((f3 ? OP_AMP_NORTON_VBE : 0.0) - context->v_cap1) * context->exponent_d[f3];
+ 		context->vCap1 += ((f3 ? OP_AMP_NORTON_VBE : 0.0) - context->vCap1) * context->exponentD[f3];
 	}
 
 	/* Calculate c1 current going in to + input. */
-	i_pos = (context->v_cap1 - OP_AMP_NORTON_VBE) / context->r67;
-	if ((i_pos < 0) || !f3) i_pos = 0;
+	iPos = (context->vCap1 - OP_AMP_NORTON_VBE) / context->r67;
+	if ((iPos < 0) || !f3) iPos = 0;
 
 	/* Update the c2 cap voltage and current. */
 	if (info->r9 != 0)
 	{
 		f3 = dst_trigger_function(trig0, trig1, trig2, info->f4);
-		context->v_cap2 += ((f3 ? context->v_trig2 : 0) - context->v_cap2) * context->exponent2[f3];
-		i_pos += context->v_cap2 / info->r9;
+		context->vCap2 += ((f3 ? context->vTrig2 : 0) - context->vCap2) * context->exponent2[f3];
+		iPos += context->vCap2 / info->r9;
 	}
 
 	/* Update the c3 cap voltage and current. */
 	if (info->r11 != 0)
 	{
 		f3 = dst_trigger_function(trig0, trig1, trig2, info->f5);
-		context->v_cap3 += ((f3 ? context->v_trig3 : 0) - context->v_cap3) * context->exponent3[f3];
-		i_pos += context->v_cap3 / info->r11;
+		context->vCap3 += ((f3 ? context->vTrig3 : 0) - context->vCap3) * context->exponent3[f3];
+		iPos += context->vCap3 / info->r11;
 	}
+
 
 	/* Calculate output current. */
-	i_out = i_pos - i_neg;
-	if (i_out < 0) i_out = 0;
-
+	iOut = iPos - iNeg;
+	if (iOut < 0) iOut = 0;
 	/* Convert to voltage for final output. */
-	if (context->has_c4)
-	{
-		if (context->has_r4)
-		{
-			/* voltage across r4 charging cap */
-			i_out *= info->r4;
-			/* exponential charge */
-			context->v_cap4 += (i_out - context->v_cap4) * context->exponent4;
-		}
-		else
-		/* linear charge */
-			context->v_cap4 += i_out / context->exponent4;
-		if (context->v_cap4 < 0)
-			context->v_cap4 = 0;
-		node->output[0] = context->v_cap4;
-	}
-	else
-		node->output[0] = i_out * info->r4;
-
-
-
+	node->output[0] = iOut * info->r4;
 	/* Clip the output if needed. */
-	if (node->output[0] > context->v_out_max) node->output[0] = context->v_out_max;
+	if (node->output[0] > context->vOutMax) node->output[0] = context->vOutMax;
 }
 
-static DISCRETE_RESET(dst_tvca_op_amp)
+static void dst_tvca_op_amp_reset(node_description *node)
 {
-	const  discrete_op_amp_tvca_info *info    = (const  discrete_op_amp_tvca_info *)node->custom;
-	struct dst_tvca_op_amp_context   *context = (struct dst_tvca_op_amp_context *)node->context;
+	const discrete_op_amp_tvca_info *info = node->custom;
+	struct dst_tvca_op_amp_context *context = node->context;
 
 	context->r67 = info->r6 + info->r7;
 
-	context->v_out_max = info->vP - OP_AMP_NORTON_VBE;
+	context->vOutMax = info->vP - OP_AMP_NORTON_VBE;
 	/* This is probably overkill because R5 is usually much lower then r6 or r7,
      * but it is better to play it safe. */
-	context->v_trig[0] = (info->v1 - 0.6) * RES_VOLTAGE_DIVIDER(info->r5, info->r6);
-	context->v_trig[1] = (info->v1 - 0.6 - OP_AMP_NORTON_VBE) * RES_VOLTAGE_DIVIDER(info->r5, context->r67) + OP_AMP_NORTON_VBE;
-	context->i_fixed   = context->v_out_max / info->r1;
+	context->vTrig[0] = (info->v1 - 0.6) * (info->r6 / (info->r6 + info->r5));
+	context->vTrig[1] = (info->v1 - 0.6 - OP_AMP_NORTON_VBE) * (context->r67 / (context->r67 + info->r5)) + OP_AMP_NORTON_VBE;
+	context->iFixed = context->vOutMax / info->r1;
 
-	context->v_cap1 = 0;
+	context->vCap1 = 0;
 	/* Charge rate thru r5 */
 	/* There can be a different charge rates depending on function F3. */
-	context->exponent_c[0] = RC_CHARGE_EXP(RES_2_PARALLEL(info->r5, info->r6) * info->c1);
-	context->exponent_c[1] = RC_CHARGE_EXP(RES_2_PARALLEL(info->r5, context->r67) * info->c1);
+	context->exponentC[0] = -1.0 / ((1.0 / (1.0 / info->r5 + 1.0 / info->r6)) * info->c1 * discrete_current_context->sample_rate);
+	context->exponentC[0] = 1.0 - exp(context->exponentC[0]);
+	context->exponentC[1] = -1.0 / ((1.0 / (1.0 / info->r5 + 1.0 / context->r67)) * info->c1 * discrete_current_context->sample_rate);
+	context->exponentC[1] = 1.0 - exp(context->exponentC[1]);
 	/* Discharge rate thru r6 + r7 */
-	context->exponent_d[1] = RC_CHARGE_EXP(context->r67 * info->c1);
+	context->exponentD[1] = -1.0 / (context->r67 * info->c1 * discrete_current_context->sample_rate);
+	context->exponentD[1] = 1.0 - exp(context->exponentD[1]);
 	/* Discharge rate thru r6 */
 	if (info->r6 != 0)
 	{
-		context->exponent_d[0] = RC_CHARGE_EXP(info->r6 * info->c1);
+		context->exponentD[0] = -1.0 / (info->r6 * info->c1 * discrete_current_context->sample_rate);
+		context->exponentD[0] = 1.0 - exp(context->exponentD[0]);
 	}
-	context->v_cap2       = 0;
-	context->v_trig2      = (info->v2 - 0.6 - OP_AMP_NORTON_VBE) * RES_VOLTAGE_DIVIDER(info->r8, info->r9);
-	context->exponent2[0] = RC_CHARGE_EXP(info->r9 * info->c2);
-	context->exponent2[1] = RC_CHARGE_EXP(RES_2_PARALLEL(info->r8, info->r9) * info->c2);
-	context->v_cap3       = 0;
-	context->v_trig3      = (info->v3 - 0.6 - OP_AMP_NORTON_VBE) * RES_VOLTAGE_DIVIDER(info->r10, info->r11);
-	context->exponent3[0] = RC_CHARGE_EXP(info->r11 * info->c3);
-	context->exponent3[1] = RC_CHARGE_EXP(RES_2_PARALLEL(info->r10, info->r11) * info->c3);
-	context->v_cap4       = 0;
-	if (info->r4 != 0) context->has_r4 = 1;
-	if (info->c4 != 0) context->has_c4 = 1;
-	if (context->has_r4 && context->has_c4)
-		context->exponent4    = RC_CHARGE_EXP(info->r4 * info->c4);
+	context->vCap2 = 0;
+	context->vTrig2 = (info->v2 - 0.6 - OP_AMP_NORTON_VBE) * (info->r9 / (info->r8 + info->r9));
+	context->exponent2[0] = -1.0 / (info->r9 * info->c2 * discrete_current_context->sample_rate);
+	context->exponent2[0] = 1.0 - exp(context->exponent2[0]);
+	context->exponent2[1] = -1.0 / ((1.0 / (1.0 / info->r8 + 1.0 / info->r9)) * info->c2 * discrete_current_context->sample_rate);
+	context->exponent2[1] = 1.0 - exp(context->exponent2[1]);
+	context->vCap3 = 0;
+	context->vTrig3 = (info->v3 - 0.6 - OP_AMP_NORTON_VBE) * (info->r11 / (info->r10 + info->r11));
+	context->exponent3[0] = -1.0 / (info->r11 * info->c3 * discrete_current_context->sample_rate);
+	context->exponent3[0] = 1.0 - exp(context->exponent3[0]);
+	context->exponent3[1] = -1.0 / ((1.0 / (1.0 / info->r10 + 1.0 / info->r11)) * info->c3 * discrete_current_context->sample_rate);
+	context->exponent3[1] = 1.0 - exp(context->exponent3[1]);
 
-	DISCRETE_STEP_CALL(dst_tvca_op_amp);
+	dst_tvca_op_amp_step(node);
 }

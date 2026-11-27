@@ -5,6 +5,7 @@
 **************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/tms34010/tms34010.h"
 #include "cpu/m6809/m6809.h"
 #include "audio/dcs.h"
@@ -29,7 +30,7 @@ static UINT8	security_bits;
 
 /* prototype */
 static READ16_HANDLER( midwunit_sound_state_r );
-static void midxunit_dcs_output_full(running_machine *machine, int state);
+static void midxunit_dcs_output_full(int state);
 
 
 
@@ -39,14 +40,14 @@ static void midxunit_dcs_output_full(running_machine *machine, int state);
  *
  *************************************/
 
-static void register_state_saving(running_machine *machine)
+static void register_state_saving(void)
 {
-	state_save_register_global(machine, cmos_write_enable);
-	state_save_register_global_array(machine, iodata);
-	state_save_register_global_array(machine, ioshuffle);
-	state_save_register_global(machine, midxunit_analog_port);
-	state_save_register_global_array(machine, uart);
-	state_save_register_global(machine, security_bits);
+	state_save_register_global(cmos_write_enable);
+	state_save_register_global_array(iodata);
+	state_save_register_global_array(ioshuffle);
+	state_save_register_global(midxunit_analog_port);
+	state_save_register_global_array(uart);
+	state_save_register_global(security_bits);
 }
 
 
@@ -72,7 +73,7 @@ WRITE16_HANDLER( midwunit_cmos_w )
 	}
 	else
 	{
-		logerror("%08X:Unexpected CMOS W @ %05X\n", cpu_get_pc(space->cpu), offset);
+		logerror("%08X:Unexpected CMOS W @ %05X\n", activecpu_get_pc(), offset);
 		popmessage("Bad CMOS write");
 	}
 }
@@ -109,7 +110,7 @@ WRITE16_HANDLER( midwunit_io_w )
 	switch (offset)
 	{
 		case 1:
-			logerror("%08X:Control W @ %05X = %04X\n", cpu_get_pc(space->cpu), offset, data);
+			logerror("%08X:Control W @ %05X = %04X\n", activecpu_get_pc(), offset, data);
 
 			/* bit 4 reset sound CPU */
 			dcs_reset_w(newword & 0x10);
@@ -125,7 +126,7 @@ WRITE16_HANDLER( midwunit_io_w )
 			break;
 
 		default:
-			logerror("%08X:Unknown I/O write to %d = %04X\n", cpu_get_pc(space->cpu), offset, data);
+			logerror("%08X:Unknown I/O write to %d = %04X\n", activecpu_get_pc(), offset, data);
 			break;
 	}
 	iodata[offset] = newword;
@@ -149,8 +150,8 @@ WRITE16_HANDLER( midxunit_io_w )
 			break;
 
 		default:
-			logerror("%08X:I/O write to %d = %04X\n", cpu_get_pc(space->cpu), offset, data);
-//          logerror("%08X:Unknown I/O write to %d = %04X\n", cpu_get_pc(space->cpu), offset, data);
+			logerror("%08X:I/O write to %d = %04X\n", activecpu_get_pc(), offset, data);
+//          logerror("%08X:Unknown I/O write to %d = %04X\n", activecpu_get_pc(), offset, data);
 			break;
 	}
 	iodata[offset] = newword;
@@ -165,7 +166,7 @@ WRITE16_HANDLER( midxunit_unknown_w )
 		dcs_reset_w(data & 2);
 
 	if (ACCESSING_BITS_0_7 && offset % 0x40000 == 0)
-		logerror("%08X:midxunit_unknown_w @ %d = %02X\n", cpu_get_pc(space->cpu), offs, data & 0xff);
+		logerror("%08X:midxunit_unknown_w @ %d = %02X\n", activecpu_get_pc(), offs, data & 0xff);
 }
 
 
@@ -178,8 +179,6 @@ WRITE16_HANDLER( midxunit_unknown_w )
 
 READ16_HANDLER( midwunit_io_r )
 {
-	static const char *const portnames[] = { "IN0", "IN1", "DSW", "IN2" };
-
 	/* apply I/O shuffling */
 	offset = ioshuffle[offset % 16];
 
@@ -189,13 +188,13 @@ READ16_HANDLER( midwunit_io_r )
 		case 1:
 		case 2:
 		case 3:
-			return input_port_read(space->machine, portnames[offset]);
+			return input_port_read_indexed(machine, offset);
 
 		case 4:
-			return (midway_serial_pic_status_r() << 12) | midwunit_sound_state_r(space,0,0xffff);
+			return (midway_serial_pic_status_r() << 12) | midwunit_sound_state_r(machine,0,0xffff);
 
 		default:
-			logerror("%08X:Unknown I/O read from %d\n", cpu_get_pc(space->cpu), offset);
+			logerror("%08X:Unknown I/O read from %d\n", activecpu_get_pc(), offset);
 			break;
 	}
 	return ~0;
@@ -204,8 +203,6 @@ READ16_HANDLER( midwunit_io_r )
 
 READ16_HANDLER( midxunit_io_r )
 {
-	static const char *const portnames[] = { "IN0", "IN1", "IN2", "DSW" };
-
 	offset = (offset / 2) % 8;
 
 	switch (offset)
@@ -214,10 +211,10 @@ READ16_HANDLER( midxunit_io_r )
 		case 1:
 		case 2:
 		case 3:
-			return input_port_read(space->machine, portnames[offset]);
+			return input_port_read_indexed(machine, offset);
 
 		default:
-			logerror("%08X:Unknown I/O read from %d\n", cpu_get_pc(space->cpu), offset);
+			logerror("%08X:Unknown I/O read from %d\n", activecpu_get_pc(), offset);
 			break;
 	}
 	return ~0;
@@ -226,16 +223,14 @@ READ16_HANDLER( midxunit_io_r )
 
 READ16_HANDLER( midxunit_analog_r )
 {
-	static const char *const portnames[] = { "AN0", "AN1", "AN2", "AN3", "AN4", "AN5" };
-
-	return input_port_read(space->machine, portnames[midxunit_analog_port]);
+	return input_port_read_indexed(machine, midxunit_analog_port);
 }
 
 
 WRITE16_HANDLER( midxunit_analog_select_w )
 {
 	if (offset == 0 && ACCESSING_BITS_0_7)
-		midxunit_analog_port = data - 8;
+		midxunit_analog_port = data - 8 + 4;
 }
 
 
@@ -253,11 +248,11 @@ READ16_HANDLER( midxunit_status_r )
  *
  *************************************/
 
-static void midxunit_dcs_output_full(running_machine *machine, int state)
+void midxunit_dcs_output_full(int state)
 {
 	/* only signal if not in loopback state */
 	if (uart[1] != 0x66)
-		cputag_set_input_line(machine, "maincpu", 1, state ? ASSERT_LINE : CLEAR_LINE);
+		cpunum_set_input_line(Machine, 0, 1, state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
@@ -286,10 +281,10 @@ READ16_HANDLER( midxunit_uart_r )
 			/* non-loopback case: bit 0 means data ready, bit 2 means ok to send */
 			else
 			{
-				int temp = midwunit_sound_state_r(space, 0, 0xffff);
+				int temp = midwunit_sound_state_r(machine, 0, 0xffff);
 				result |= (temp & 0x800) >> 9;
 				result |= (~temp & 0x400) >> 10;
-				timer_call_after_resynch(space->machine, NULL, 0, 0);
+				timer_call_after_resynch(NULL, 0, 0);
 			}
 			break;
 
@@ -301,7 +296,7 @@ READ16_HANDLER( midxunit_uart_r )
 
 			/* non-loopback case: read from the DCS system */
 			else
-				result = midwunit_sound_r(space, 0, 0xffff);
+				result = midwunit_sound_r(machine, 0, 0xffff);
 			break;
 
 		case 5:	/* register 5 seems to be like 3, but with in/out swapped */
@@ -313,10 +308,10 @@ READ16_HANDLER( midxunit_uart_r )
 			/* non-loopback case: bit 0 means data ready, bit 2 means ok to send */
 			else
 			{
-				int temp = midwunit_sound_state_r(space, 0, 0xffff);
+				int temp = midwunit_sound_state_r(machine, 0, 0xffff);
 				result |= (temp & 0x800) >> 11;
 				result |= (~temp & 0x400) >> 8;
-				timer_call_after_resynch(space->machine, NULL, 0, 0);
+				timer_call_after_resynch(NULL, 0, 0);
 			}
 			break;
 
@@ -325,7 +320,7 @@ READ16_HANDLER( midxunit_uart_r )
 			break;
 	}
 
-/*  logerror("%08X:UART R @ %X = %02X\n", cpu_get_pc(space->cpu), offset, result);*/
+/*  logerror("%08X:UART R @ %X = %02X\n", activecpu_get_pc(), offset, result);*/
 	return result;
 }
 
@@ -349,7 +344,7 @@ WRITE16_HANDLER( midxunit_uart_w )
 
 			/* non-loopback case: send to the DCS system */
 			else
-				midwunit_sound_w(space, 0, data, mem_mask);
+				midwunit_sound_w(machine, 0, data, mem_mask);
 			break;
 
 		case 5:	/* register 5 write seems to reset things */
@@ -361,7 +356,7 @@ WRITE16_HANDLER( midxunit_uart_w )
 			break;
 	}
 
-/*  logerror("%08X:UART W @ %X = %02X\n", cpu_get_pc(space->cpu), offset, data);*/
+/*  logerror("%08X:UART W @ %X = %02X\n", activecpu_get_pc(), offset, data);*/
 }
 
 
@@ -372,18 +367,17 @@ WRITE16_HANDLER( midxunit_uart_w )
  *
  *************************************/
 
-static void init_wunit_generic(running_machine *machine)
+static void init_wunit_generic(void)
 {
 	UINT8 *base;
-	int i, j, len;
+	int i, j;
 
 	/* register for state saving */
-	register_state_saving(machine);
+	register_state_saving();
 
 	/* load the graphics ROMs -- quadruples */
-	midyunit_gfx_rom = base = memory_region(machine, "gfx1");
-	len = memory_region_length(machine, "gfx1");
-	for (i = 0; i < len / 0x400000; i++)
+	midyunit_gfx_rom = base = memory_region(REGION_GFX1);
+	for (i = 0; i < memory_region_length(REGION_GFX1) / 0x400000; i++)
 	{
 		memcpy(midwunit_decode_memory, base, 0x400000);
 		for (j = 0; j < 0x100000; j++)
@@ -396,7 +390,7 @@ static void init_wunit_generic(running_machine *machine)
 	}
 
 	/* init sound */
-	dcs_init(machine);
+	dcs_init();
 }
 
 
@@ -435,44 +429,44 @@ static WRITE16_HANDLER( umk3_palette_hack_w )
         without significantly impacting the rest of the system.
     */
 	COMBINE_DATA(&umk3_palette[offset]);
-	cpu_adjust_icount(space->cpu, -100);
+	activecpu_adjust_icount(-100);
 /*  printf("in=%04X%04X  out=%04X%04X\n", umk3_palette[3], umk3_palette[2], umk3_palette[1], umk3_palette[0]); */
 }
 
-static void init_mk3_common(running_machine *machine)
+static void init_mk3_common(void)
 {
 	/* common init */
-	init_wunit_generic(machine);
+	init_wunit_generic();
 
 	/* serial prefixes 439, 528 */
-	midway_serial_pic_init(machine, 528);
+	midway_serial_pic_init(528);
 }
 
 DRIVER_INIT( mk3 )
 {
-	init_mk3_common(machine);
+	init_mk3_common();
 }
 
 DRIVER_INIT( mk3r20 )
 {
-	init_mk3_common(machine);
+	init_mk3_common();
 }
 
 DRIVER_INIT( mk3r10 )
 {
-	init_mk3_common(machine);
+	init_mk3_common();
 }
 
 DRIVER_INIT( umk3 )
 {
-	init_mk3_common(machine);
-	umk3_palette = memory_install_write16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x0106a060, 0x0106a09f, 0, 0, umk3_palette_hack_w);
+	init_mk3_common();
+	umk3_palette = memory_install_write16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x0106a060, 0x0106a09f, 0, 0, umk3_palette_hack_w);
 }
 
 DRIVER_INIT( umk3r11 )
 {
-	init_mk3_common(machine);
-	umk3_palette = memory_install_write16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x0106a060, 0x0106a09f, 0, 0, umk3_palette_hack_w);
+	init_mk3_common();
+	umk3_palette = memory_install_write16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x0106a060, 0x0106a09f, 0, 0, umk3_palette_hack_w);
 }
 
 
@@ -481,10 +475,10 @@ DRIVER_INIT( umk3r11 )
 DRIVER_INIT( openice )
 {
 	/* common init */
-	init_wunit_generic(machine);
+	init_wunit_generic();
 
 	/* serial prefixes 438, 528 */
-	midway_serial_pic_init(machine, 528);
+	midway_serial_pic_init(528);
 }
 
 
@@ -493,10 +487,10 @@ DRIVER_INIT( openice )
 DRIVER_INIT( nbahangt )
 {
 	/* common init */
-	init_wunit_generic(machine);
+	init_wunit_generic();
 
 	/* serial prefixes 459, 470, 528 */
-	midway_serial_pic_init(machine, 528);
+	midway_serial_pic_init(528);
 }
 
 
@@ -554,13 +548,13 @@ static WRITE16_HANDLER( wwfmania_io_0_w )
 DRIVER_INIT( wwfmania )
 {
 	/* common init */
-	init_wunit_generic(machine);
+	init_wunit_generic();
 
 	/* enable I/O shuffling */
-	memory_install_write16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x01800000, 0x0180000f, 0, 0, wwfmania_io_0_w);
+	memory_install_write16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x01800000, 0x0180000f, 0, 0, wwfmania_io_0_w);
 
 	/* serial prefixes 430, 528 */
-	midway_serial_pic_init(machine, 528);
+	midway_serial_pic_init(528);
 }
 
 
@@ -569,10 +563,10 @@ DRIVER_INIT( wwfmania )
 DRIVER_INIT( rmpgwt )
 {
 	/* common init */
-	init_wunit_generic(machine);
+	init_wunit_generic();
 
 	/* serial prefixes 465, 528 */
-	midway_serial_pic_init(machine, 528);
+	midway_serial_pic_init(528);
 }
 
 
@@ -581,15 +575,14 @@ DRIVER_INIT( rmpgwt )
 DRIVER_INIT( revx )
 {
 	UINT8 *base;
-	int i, j, len;
+	int i, j;
 
 	/* register for state saving */
-	register_state_saving(machine);
+	register_state_saving();
 
 	/* load the graphics ROMs -- quadruples */
-	midyunit_gfx_rom = base = memory_region(machine, "gfx1");
-	len = memory_region_length(machine, "gfx1");
-	for (i = 0; i < len / 0x200000; i++)
+	midyunit_gfx_rom = base = memory_region(REGION_GFX1);
+	for (i = 0; i < memory_region_length(REGION_GFX1) / 0x200000; i++)
 	{
 		memcpy(midwunit_decode_memory, base, 0x200000);
 		for (j = 0; j < 0x80000; j++)
@@ -602,10 +595,10 @@ DRIVER_INIT( revx )
 	}
 
 	/* init sound */
-	dcs_init(machine);
+	dcs_init();
 
 	/* serial prefixes 419, 420 */
-	midway_serial_pic_init(machine, 419);
+	midway_serial_pic_init(419);
 }
 
 
@@ -646,14 +639,14 @@ MACHINE_RESET( midxunit )
 
 READ16_HANDLER( midwunit_security_r )
 {
-	return midway_serial_pic_r(space);
+	return midway_serial_pic_r();
 }
 
 
 WRITE16_HANDLER( midwunit_security_w )
 {
 	if (offset == 0 && ACCESSING_BITS_0_7)
-		midway_serial_pic_w(space, data);
+		midway_serial_pic_w(data);
 }
 
 
@@ -667,7 +660,7 @@ WRITE16_HANDLER( midxunit_security_w )
 WRITE16_HANDLER( midxunit_security_clock_w )
 {
 	if (offset == 0 && ACCESSING_BITS_0_7)
-		midway_serial_pic_w(space, ((~data & 2) << 3) | security_bits);
+		midway_serial_pic_w(((~data & 2) << 3) | security_bits);
 }
 
 
@@ -680,7 +673,7 @@ WRITE16_HANDLER( midxunit_security_clock_w )
 
 READ16_HANDLER( midwunit_sound_r )
 {
-	logerror("%08X:Sound read\n", cpu_get_pc(space->cpu));
+	logerror("%08X:Sound read\n", activecpu_get_pc());
 
 	return dcs_data_r() & 0xff;
 }
@@ -697,14 +690,14 @@ WRITE16_HANDLER( midwunit_sound_w )
 	/* check for out-of-bounds accesses */
 	if (offset)
 	{
-		logerror("%08X:Unexpected write to sound (hi) = %04X\n", cpu_get_pc(space->cpu), data);
+		logerror("%08X:Unexpected write to sound (hi) = %04X\n", activecpu_get_pc(), data);
 		return;
 	}
 
 	/* call through based on the sound type */
 	if (ACCESSING_BITS_0_7)
 	{
-		logerror("%08X:Sound write = %04X\n", cpu_get_pc(space->cpu), data);
+		logerror("%08X:Sound write = %04X\n", activecpu_get_pc(), data);
 		dcs_data_w(data & 0xff);
 	}
 }

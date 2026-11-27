@@ -7,7 +7,7 @@
 #define SERIAL_BUFFER_LENGTH 40
 #define MEMORY_SIZE 1024
 
-static const eeprom_interface *intf;
+static const struct EEPROM_interface *intf;
 
 static int serial_count;
 static UINT8 serial_buffer[SERIAL_BUFFER_LENGTH];
@@ -20,7 +20,7 @@ static int locked;
 static int reset_delay;
 
 /*
-    eeprom_command_match:
+    EEPROM_command_match:
 
     Try to match the first (len) digits in the EEPROM serial buffer
     string (*buf) with  an EEPROM command string (*cmd).
@@ -35,7 +35,7 @@ static int reset_delay;
 
     Note: (cmd) may be NULL. Return 0 (no match) in this case.
 */
-static int eeprom_command_match(const char *buf, const char *cmd, int len)
+static int EEPROM_command_match(const char *buf, const char *cmd, int len)
 {
 	if ( cmd == 0 )	return 0;
 	if ( len == 0 )	return 0;
@@ -77,7 +77,7 @@ static int eeprom_command_match(const char *buf, const char *cmd, int len)
 }
 
 
-const eeprom_interface eeprom_interface_93C46 =
+const struct EEPROM_interface eeprom_interface_93C46 =
 {
 	6,				// address bits 6
 	16,				// data bits    16
@@ -91,7 +91,7 @@ const eeprom_interface eeprom_interface_93C46 =
 //  "*10010xxxx"    // erase all    1 00 10xxxx
 };
 
-const eeprom_interface eeprom_interface_93C66B =
+const struct EEPROM_interface eeprom_interface_93C66B =
 {
 	8,				/* address bits */
 	16,				/* data bits */
@@ -108,26 +108,26 @@ const eeprom_interface eeprom_interface_93C66B =
 NVRAM_HANDLER( 93C46 )
 {
 	if (read_or_write)
-		eeprom_save(file);
+		EEPROM_save(file);
 	else
 	{
-		eeprom_init(machine, &eeprom_interface_93C46);
-		if (file)	eeprom_load(file);
+		EEPROM_init(&eeprom_interface_93C46);
+		if (file)	EEPROM_load(file);
 	}
 }
 
 NVRAM_HANDLER( 93C66B )
 {
 	if (read_or_write)
-		eeprom_save(file);
+		EEPROM_save(file);
 	else
 	{
-		eeprom_init(machine, &eeprom_interface_93C66B);
-		if (file)	eeprom_load(file);
+		EEPROM_init(&eeprom_interface_93C66B);
+		if (file)	EEPROM_load(file);
 	}
 }
 
-void eeprom_init(running_machine *machine, const eeprom_interface *interface)
+void EEPROM_init(const struct EEPROM_interface *interface)
 {
 	intf = interface;
 
@@ -146,20 +146,20 @@ void eeprom_init(running_machine *machine, const eeprom_interface *interface)
 	if (intf->cmd_unlock) locked = 1;
 	else locked = 0;
 
-	state_save_register_global_array(machine, eeprom_data);
-	state_save_register_global_array(machine, serial_buffer);
-	state_save_register_global(machine, clock_line);
-	state_save_register_global(machine, reset_line);
-	state_save_register_global(machine, locked);
-	state_save_register_global(machine, serial_count);
-	state_save_register_global(machine, latch);
-	state_save_register_global(machine, reset_delay);
-	state_save_register_global(machine, eeprom_clock_count);
-	state_save_register_global(machine, eeprom_data_bits);
-	state_save_register_global(machine, eeprom_read_address);
+	state_save_register_global_array(eeprom_data);
+	state_save_register_global_array(serial_buffer);
+	state_save_register_global(clock_line);
+	state_save_register_global(reset_line);
+	state_save_register_global(locked);
+	state_save_register_global(serial_count);
+	state_save_register_global(latch);
+	state_save_register_global(reset_delay);
+	state_save_register_global(eeprom_clock_count);
+	state_save_register_global(eeprom_data_bits);
+	state_save_register_global(eeprom_read_address);
 }
 
-static void eeprom_write(int bit)
+static void EEPROM_write(int bit)
 {
 	LOG(("EEPROM write bit %d\n",bit));
 
@@ -173,7 +173,7 @@ static void eeprom_write(int bit)
 	serial_buffer[serial_count] = 0;	/* nul terminate so we can treat it as a string */
 
 	if ( (serial_count > intf->address_bits) &&
-	      eeprom_command_match((char*)serial_buffer,intf->cmd_read,strlen((char*)serial_buffer)-intf->address_bits) )
+	      EEPROM_command_match((char*)serial_buffer,intf->cmd_read,strlen((char*)serial_buffer)-intf->address_bits) )
 	{
 		int i,address;
 
@@ -194,7 +194,7 @@ static void eeprom_write(int bit)
 logerror("EEPROM read %04x from address %02x\n",eeprom_data_bits,address);
 	}
 	else if ( (serial_count > intf->address_bits) &&
-	           eeprom_command_match((char*)serial_buffer,intf->cmd_erase,strlen((char*)serial_buffer)-intf->address_bits) )
+	           EEPROM_command_match((char*)serial_buffer,intf->cmd_erase,strlen((char*)serial_buffer)-intf->address_bits) )
 	{
 		int i,address;
 
@@ -209,18 +209,18 @@ logerror("EEPROM erase address %02x\n",address);
 		{
 			if (intf->data_bits == 16)
 			{
-				eeprom_data[2*address+0] = 0xff;
-				eeprom_data[2*address+1] = 0xff;
+				eeprom_data[2*address+0] = 0x00;
+				eeprom_data[2*address+1] = 0x00;
 			}
 			else
-				eeprom_data[address] = 0xff;
+				eeprom_data[address] = 0x00;
 		}
 		else
 logerror("Error: EEPROM is locked\n");
 		serial_count = 0;
 	}
 	else if ( (serial_count > (intf->address_bits + intf->data_bits)) &&
-	           eeprom_command_match((char*)serial_buffer,intf->cmd_write,strlen((char*)serial_buffer)-(intf->address_bits + intf->data_bits)) )
+	           EEPROM_command_match((char*)serial_buffer,intf->cmd_write,strlen((char*)serial_buffer)-(intf->address_bits + intf->data_bits)) )
 	{
 		int i,address,data;
 
@@ -251,13 +251,13 @@ logerror("EEPROM write %04x to address %02x\n",data,address);
 logerror("Error: EEPROM is locked\n");
 		serial_count = 0;
 	}
-	else if ( eeprom_command_match((char*)serial_buffer,intf->cmd_lock,strlen((char*)serial_buffer)) )
+	else if ( EEPROM_command_match((char*)serial_buffer,intf->cmd_lock,strlen((char*)serial_buffer)) )
 	{
 logerror("EEPROM lock\n");
 		locked = 1;
 		serial_count = 0;
 	}
-	else if ( eeprom_command_match((char*)serial_buffer,intf->cmd_unlock,strlen((char*)serial_buffer)) )
+	else if ( EEPROM_command_match((char*)serial_buffer,intf->cmd_unlock,strlen((char*)serial_buffer)) )
 	{
 logerror("EEPROM unlock\n");
 		locked = 0;
@@ -265,7 +265,7 @@ logerror("EEPROM unlock\n");
 	}
 }
 
-static void eeprom_reset(void)
+static void EEPROM_reset(void)
 {
 if (serial_count)
 	logerror("EEPROM reset, buffer = %s\n",serial_buffer);
@@ -276,13 +276,13 @@ if (serial_count)
 }
 
 
-void eeprom_write_bit(int bit)
+void EEPROM_write_bit(int bit)
 {
 	LOG(("write bit %d\n",bit));
 	latch = bit;
 }
 
-int eeprom_read_bit(void)
+int EEPROM_read_bit(void)
 {
 	int res;
 
@@ -305,21 +305,16 @@ int eeprom_read_bit(void)
 	return res;
 }
 
-CUSTOM_INPUT( eeprom_bit_r )
-{
-	return eeprom_read_bit();
-}
-
-void eeprom_set_cs_line(int state)
+void EEPROM_set_cs_line(int state)
 {
 	LOG(("set reset line %d\n",state));
 	reset_line = state;
 
 	if (reset_line != CLEAR_LINE)
-		eeprom_reset();
+		EEPROM_reset();
 }
 
-void eeprom_set_clock_line(int state)
+void EEPROM_set_clock_line(int state)
 {
 	LOG(("set clock line %d\n",state));
 	if (state == PULSE_LINE || (clock_line == CLEAR_LINE && state != CLEAR_LINE))
@@ -342,7 +337,7 @@ logerror("EEPROM read %04x from address %02x\n",eeprom_data_bits,eeprom_read_add
 				eeprom_clock_count++;
 			}
 			else
-				eeprom_write(latch);
+				EEPROM_write(latch);
 		}
 	}
 
@@ -350,27 +345,25 @@ logerror("EEPROM read %04x from address %02x\n",eeprom_data_bits,eeprom_read_add
 }
 
 
-void eeprom_load(mame_file *f)
+void EEPROM_load(mame_file *f)
 {
 	mame_fread(f,eeprom_data,(1 << intf->address_bits) * intf->data_bits / 8);
 }
 
-void eeprom_save(mame_file *f)
+void EEPROM_save(mame_file *f)
 {
 	mame_fwrite(f,eeprom_data,(1 << intf->address_bits) * intf->data_bits / 8);
 }
 
-void eeprom_set_data(const UINT8 *data, int length)
+void EEPROM_set_data(const UINT8 *data, int length)
 {
 	memcpy(eeprom_data, data, length);
 }
 
-void *eeprom_get_data_pointer(UINT32 *length, UINT32 *size)
+UINT8 * EEPROM_get_data_pointer(int * length)
 {
-	if (length != NULL && intf != NULL)
-		*length = 1 << intf->address_bits;
-	if (size != NULL && intf != NULL)
-		*size = intf->data_bits / 8;
+	if(length)
+		*length = MEMORY_SIZE;
 
 	return eeprom_data;
 }

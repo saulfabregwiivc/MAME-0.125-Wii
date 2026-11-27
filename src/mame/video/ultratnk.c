@@ -54,7 +54,7 @@ VIDEO_START( ultratnk )
 {
 	helper = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	playfield = tilemap_create(machine, ultratnk_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	playfield = tilemap_create(ultratnk_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 }
 
 
@@ -78,12 +78,13 @@ VIDEO_UPDATE( ultratnk )
 
 		if (!(attr & 0x80))
 		{
-			drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1],
+			drawgfx(bitmap, screen->machine->gfx[1],
 				(code >> 3) | bank,
 				i,
 				0, 0,
 				horz - 15,
-				vert - 15, 0);
+				vert - 15,
+				cliprect, TRANSPARENCY_PEN, 0);
 		}
 	}
 
@@ -95,7 +96,6 @@ VIDEO_EOF( ultratnk )
 {
 	int i;
 	UINT16 BG = colortable_entry_get_value(machine->colortable, 0);
-	const device_config *discrete = devtag_get_device(machine, "discrete");
 
 	/* check for sprite-playfield collisions */
 
@@ -124,12 +124,13 @@ VIDEO_EOF( ultratnk )
 		if (code & 4)
 			bank = 32;
 
-		drawgfx_transpen(helper, &rect, machine->gfx[1],
+		drawgfx(helper, machine->gfx[1],
 			(code >> 3) | bank,
 			4,
 			0, 0,
 			horz - 15,
-			vert - 15, 1);
+			vert - 15,
+			&rect, TRANSPARENCY_PEN, 1);
 
 		for (y = rect.min_y; y <= rect.max_y; y++)
 			for (x = rect.min_x; x <= rect.max_x; x++)
@@ -139,8 +140,8 @@ VIDEO_EOF( ultratnk )
 
 	/* update sound status */
 
-	discrete_sound_w(discrete, ULTRATNK_MOTOR_DATA_1, videoram[0x391] & 15);
-	discrete_sound_w(discrete, ULTRATNK_MOTOR_DATA_2, videoram[0x393] & 15);
+	discrete_sound_w(machine, ULTRATNK_MOTOR_DATA_1, videoram[0x391] & 15);
+	discrete_sound_w(machine, ULTRATNK_MOTOR_DATA_2, videoram[0x393] & 15);
 }
 
 

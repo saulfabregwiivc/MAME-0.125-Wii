@@ -71,8 +71,8 @@ static TILE_GET_INFO( get_back_info )
 
 VIDEO_START( compgolf )
 {
-	background_tilemap = tilemap_create(machine, get_back_info,back_scan, 16, 16, 32, 32);
-	text_tilemap = tilemap_create(machine, get_text_info,tilemap_scan_rows, 8, 8, 32, 32);
+	background_tilemap = tilemap_create(get_back_info,back_scan, 16, 16, 32, 32);
+	text_tilemap = tilemap_create(get_text_info,tilemap_scan_rows, 8, 8, 32, 32);
 
 	tilemap_set_transparent_pen(text_tilemap,0);
 }
@@ -101,16 +101,18 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		fx = spriteram[offs]&4;
 		fy = 0; /* ? */
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				sprite,
-				color,fx,fy,x,y,0);
+				color,fx,fy,x,y,
+				cliprect,TRANSPARENCY_PEN,0);
 
 		/* Double Height */
 		if(spriteram[offs] & 0x10)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 				sprite+1,
-				color,fx,fy,x,y+16,0);
+				color,fx,fy,x,y+16,
+				cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }

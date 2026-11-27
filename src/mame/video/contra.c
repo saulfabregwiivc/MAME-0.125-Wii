@@ -158,12 +158,12 @@ static TILE_GET_INFO( get_tx_tile_info )
 
 VIDEO_START( contra )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows,     8,8,32,32);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,8,8,32,32);
-	tx_tilemap = tilemap_create(machine, get_tx_tile_info,tilemap_scan_rows,     8,8,32,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_rows,     8,8,32,32);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_rows,8,8,32,32);
+	tx_tilemap = tilemap_create(get_tx_tile_info,tilemap_scan_rows,     8,8,32,32);
 
-	private_spriteram = auto_alloc_array(machine, UINT8, 0x800);
-	private_spriteram_2 = auto_alloc_array(machine, UINT8, 0x800);
+	private_spriteram = auto_malloc(0x800);
+	private_spriteram_2 = auto_malloc(0x800);
 
 	bg_clip = *video_screen_get_visible_area(machine->primary_screen);
 	bg_clip.min_x += 40;
@@ -236,7 +236,7 @@ WRITE8_HANDLER( contra_K007121_ctrl_0_w )
 	if (offset == 7)
 		tilemap_set_flip(fg_tilemap,(data & 0x08) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
-	K007121_ctrl_0_w(space,offset,data);
+	K007121_ctrl_0_w(machine,offset,data);
 }
 
 WRITE8_HANDLER( contra_K007121_ctrl_1_w )
@@ -256,7 +256,7 @@ WRITE8_HANDLER( contra_K007121_ctrl_1_w )
 	if (offset == 7)
 		tilemap_set_flip(bg_tilemap,(data & 0x08) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
-	K007121_ctrl_1_w(space,offset,data);
+	K007121_ctrl_1_w(machine,offset,data);
 }
 
 
@@ -275,7 +275,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	if (bank==0) source=private_spriteram;
 	else source=private_spriteram_2;
 
-	K007121_sprites_draw(bank,bitmap,cliprect,machine->gfx,machine->colortable,source,base_color,40,0,-1);
+	K007121_sprites_draw(bank,bitmap,machine->gfx,machine->colortable,cliprect,source,base_color,40,0,-1);
 }
 
 VIDEO_UPDATE( contra )

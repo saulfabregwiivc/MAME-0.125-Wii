@@ -7,8 +7,8 @@
 ******************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "nb1413m3.h"
-#include "includes/nbmj8891.h"
 
 
 static int nbmj8891_scrolly;
@@ -30,8 +30,8 @@ static UINT8 *nbmj8891_palette;
 static UINT8 *nbmj8891_clut;
 
 
-static void nbmj8891_vramflip(running_machine *machine, int vram);
-static void nbmj8891_gfxdraw(running_machine *machine);
+static void nbmj8891_vramflip(int vram);
+static void nbmj8891_gfxdraw(void);
 
 
 /******************************************************************************
@@ -57,7 +57,7 @@ WRITE8_HANDLER( nbmj8891_palette_type1_w )
 	g = ((nbmj8891_palette[offset + 1] & 0xf0) >> 4);
 	b = ((nbmj8891_palette[offset + 1] & 0x0f) >> 0);
 
-	palette_set_color_rgb(space->machine, (offset >> 1), pal4bit(r), pal4bit(g), pal4bit(b));
+	palette_set_color_rgb(machine, (offset >> 1), pal4bit(r), pal4bit(g), pal4bit(b));
 }
 
 READ8_HANDLER( nbmj8891_palette_type2_r )
@@ -79,7 +79,7 @@ WRITE8_HANDLER( nbmj8891_palette_type2_w )
 	g = ((nbmj8891_palette[offset + 0x000] & 0xf0) >> 4);
 	b = ((nbmj8891_palette[offset + 0x100] & 0x0f) >> 0);
 
-	palette_set_color_rgb(space->machine, (offset & 0x0ff), pal4bit(r), pal4bit(g), pal4bit(b));
+	palette_set_color_rgb(machine, (offset & 0x0ff), pal4bit(r), pal4bit(g), pal4bit(b));
 }
 
 READ8_HANDLER( nbmj8891_palette_type3_r )
@@ -101,7 +101,7 @@ WRITE8_HANDLER( nbmj8891_palette_type3_w )
 	g = ((nbmj8891_palette[offset + 0] & 0xf0) >> 4);
 	b = ((nbmj8891_palette[offset + 0] & 0x0f) >> 0);
 
-	palette_set_color_rgb(space->machine, (offset >> 1), pal4bit(r), pal4bit(g), pal4bit(b));
+	palette_set_color_rgb(machine, (offset >> 1), pal4bit(r), pal4bit(g), pal4bit(b));
 }
 
 WRITE8_HANDLER( nbmj8891_clutsel_w )
@@ -134,14 +134,14 @@ WRITE8_HANDLER( nbmj8891_blitter_w )
 		case 0x04:	blitter_sizex = data; break;
 		case 0x05:	blitter_sizey = data;
 					/* writing here also starts the blit */
-					nbmj8891_gfxdraw(space->machine);
+					nbmj8891_gfxdraw();
 					break;
 		case 0x06:	blitter_direction_x = (data & 0x01) ? 1 : 0;
 					blitter_direction_y = (data & 0x02) ? 1 : 0;
 					nbmj8891_flipscreen = (data & 0x04) ? 1 : 0;
 					nbmj8891_dispflag = (data & 0x08) ? 0 : 1;
-					if (gfxdraw_mode) nbmj8891_vramflip(space->machine, 1);
-					nbmj8891_vramflip(space->machine, 0);
+					if (gfxdraw_mode) nbmj8891_vramflip(1);
+					nbmj8891_vramflip(0);
 					break;
 		case 0x07:	break;
 	}
@@ -162,14 +162,14 @@ WRITE8_HANDLER( nbmj8891_taiwanmb_blitter_w )
 
 WRITE8_HANDLER( nbmj8891_taiwanmb_gfxdraw_w )
 {
-//  nbmj8891_gfxdraw(space->machine);
+//  nbmj8891_gfxdraw();
 }
 
 WRITE8_HANDLER( nbmj8891_taiwanmb_gfxflag_w )
 {
 	nbmj8891_flipscreen = (data & 0x04) ? 1 : 0;
 
-	nbmj8891_vramflip(space->machine, 0);
+	nbmj8891_vramflip(0);
 }
 
 WRITE8_HANDLER( nbmj8891_taiwanmb_mcu_w )
@@ -248,7 +248,7 @@ WRITE8_HANDLER( nbmj8891_taiwanmb_mcu_w )
 			blitter_sizey ^= 0x00;
 		}
 
-		nbmj8891_gfxdraw(space->machine);
+		nbmj8891_gfxdraw();
 	}
 
 //  blitter_direction_x = 0;                // for debug
@@ -266,22 +266,21 @@ WRITE8_HANDLER( nbmj8891_scrolly_w )
 WRITE8_HANDLER( nbmj8891_vramsel_w )
 {
 	/* protection - not sure about this */
-	nb1413m3_sndromrgntag = (data & 0x20) ? "protection" : "voice";
+	nb1413m3_sndromregion = (data & 0x20) ? REGION_USER1 : REGION_SOUND1;
 
 	nbmj8891_vram = data;
 }
 
 WRITE8_HANDLER( nbmj8891_romsel_w )
 {
-	int gfxlen = memory_region_length(space->machine, "gfx1");
 	nbmj8891_gfxrom = (data & 0x0f);
 
-	if ((0x20000 * nbmj8891_gfxrom) > (gfxlen - 1))
+	if ((0x20000 * nbmj8891_gfxrom) > (memory_region_length(REGION_GFX1) - 1))
 	{
 #ifdef MAME_DEBUG
 		popmessage("GFXROM BANK OVER!!");
 #endif
-		nbmj8891_gfxrom &= (gfxlen / 0x20000 - 1);
+		nbmj8891_gfxrom &= (memory_region_length(REGION_GFX1) / 0x20000 - 1);
 	}
 }
 
@@ -289,15 +288,15 @@ WRITE8_HANDLER( nbmj8891_romsel_w )
 
 
 ******************************************************************************/
-void nbmj8891_vramflip(running_machine *machine, int vram)
+void nbmj8891_vramflip(int vram)
 {
 	static int nbmj8891_flipscreen_old = 0;
 	int x, y;
 	UINT8 color1, color2;
 	UINT8 *vidram;
 
-	int width = video_screen_get_width(machine->primary_screen);
-	int height = video_screen_get_height(machine->primary_screen);
+	int width = video_screen_get_width(Machine->primary_screen);
+	int height = video_screen_get_height(Machine->primary_screen);
 
 	if (nbmj8891_flipscreen == nbmj8891_flipscreen_old) return;
 
@@ -319,15 +318,15 @@ void nbmj8891_vramflip(running_machine *machine, int vram)
 }
 
 
-static void update_pixel0(running_machine *machine, int x, int y)
+static void update_pixel0(int x, int y)
 {
-	UINT8 color = nbmj8891_videoram0[(y * video_screen_get_width(machine->primary_screen)) + x];
+	UINT8 color = nbmj8891_videoram0[(y * video_screen_get_width(Machine->primary_screen)) + x];
 	*BITMAP_ADDR16(nbmj8891_tmpbitmap0, y, x) = color;
 }
 
-static void update_pixel1(running_machine *machine, int x, int y)
+static void update_pixel1(int x, int y)
 {
-	UINT8 color = nbmj8891_videoram1[(y * video_screen_get_width(machine->primary_screen)) + x];
+	UINT8 color = nbmj8891_videoram1[(y * video_screen_get_width(Machine->primary_screen)) + x];
 	*BITMAP_ADDR16(nbmj8891_tmpbitmap1, y, x) = (color == 0x7f) ? 0xff : color;
 }
 
@@ -336,10 +335,10 @@ static TIMER_CALLBACK( blitter_timer_callback )
 	nb1413m3_busyflag = 1;
 }
 
-static void nbmj8891_gfxdraw(running_machine *machine)
+static void nbmj8891_gfxdraw(void)
 {
-	UINT8 *GFX = memory_region(machine, "gfx1");
-	int width = video_screen_get_width(machine->primary_screen);
+	UINT8 *GFX = memory_region(REGION_GFX1);
+	int width = video_screen_get_width(Machine->primary_screen);
 
 	int x, y;
 	int dx1, dx2, dy1, dy2;
@@ -348,7 +347,7 @@ static void nbmj8891_gfxdraw(running_machine *machine)
 	int skipx, skipy;
 	int ctrx, ctry;
 	UINT8 color, color1, color2;
-	int gfxaddr, gfxlen;
+	int gfxaddr;
 
 	nb1413m3_busyctr = 0;
 
@@ -377,19 +376,18 @@ static void nbmj8891_gfxdraw(running_machine *machine)
 		skipy = -1;
 	}
 
-	gfxlen = memory_region_length(machine, "gfx1");
 	gfxaddr = (nbmj8891_gfxrom << 17) + (blitter_src_addr << 1);
 
 	for (y = starty, ctry = sizey; ctry >= 0; y += skipy, ctry--)
 	{
 		for (x = startx, ctrx = sizex; ctrx >= 0; x += skipx, ctrx--)
 		{
-			if ((gfxaddr > (gfxlen - 1)))
+			if ((gfxaddr > (memory_region_length(REGION_GFX1) - 1)))
 			{
 #ifdef MAME_DEBUG
 				popmessage("GFXROM ADDRESS OVER!!");
 #endif
-				gfxaddr &= (gfxlen - 1);
+				gfxaddr &= (memory_region_length(REGION_GFX1) - 1);
 			}
 
 			color = GFX[gfxaddr++];
@@ -446,12 +444,12 @@ static void nbmj8891_gfxdraw(running_machine *machine)
 				if (color1 != 0xff)
 				{
 					nbmj8891_videoram0[(dy1 * width) + dx1] = color1;
-					update_pixel0(machine, dx1, dy1);
+					update_pixel0(dx1, dy1);
 				}
 				if (color2 != 0xff)
 				{
 					nbmj8891_videoram0[(dy1 * width) + dx2] = color2;
-					update_pixel0(machine, dx2, dy1);
+					update_pixel0(dx2, dy1);
 				}
 			}
 			if (gfxdraw_mode && (nbmj8891_vram & 0x02))
@@ -463,21 +461,21 @@ static void nbmj8891_gfxdraw(running_machine *machine)
 					if (color1 != 0xff)
 					{
 						nbmj8891_videoram1[(dy2 * width) + dx1] = color1;
-						update_pixel1(machine, dx1, dy2);
+						update_pixel1(dx1, dy2);
 					}
 					if (color2 != 0xff)
 					{
 						nbmj8891_videoram1[(dy2 * width) + dx2] = color2;
-						update_pixel1(machine, dx2, dy2);
+						update_pixel1(dx2, dy2);
 					}
 				}
 				else
 				{
 					// transparent disable
 					nbmj8891_videoram1[(dy2 * width) + dx1] = color1;
-					update_pixel1(machine, dx1, dy2);
+					update_pixel1(dx1, dy2);
 					nbmj8891_videoram1[(dy2 * width) + dx2] = color2;
-					update_pixel1(machine, dx2, dy2);
+					update_pixel1(dx2, dy2);
 				}
 			}
 
@@ -486,7 +484,7 @@ static void nbmj8891_gfxdraw(running_machine *machine)
 	}
 
 	nb1413m3_busyflag = 0;
-	timer_set(machine, attotime_mul(ATTOTIME_IN_HZ(400000), nb1413m3_busyctr), NULL, 0, blitter_timer_callback);
+	timer_set(attotime_mul(ATTOTIME_IN_HZ(400000), nb1413m3_busyctr), NULL, 0, blitter_timer_callback);
 }
 
 /******************************************************************************
@@ -495,15 +493,15 @@ static void nbmj8891_gfxdraw(running_machine *machine)
 ******************************************************************************/
 VIDEO_START( nbmj8891_1layer )
 {
-	UINT8 *CLUT = memory_region(machine, "protection");
+	UINT8 *CLUT = memory_region(REGION_USER1);
 	int i;
 	int width = video_screen_get_width(machine->primary_screen);
 	int height = video_screen_get_height(machine->primary_screen);
 
 	nbmj8891_tmpbitmap0 = video_screen_auto_bitmap_alloc(machine->primary_screen);
-	nbmj8891_videoram0 = auto_alloc_array(machine, UINT8, width * height);
-	nbmj8891_palette = auto_alloc_array(machine, UINT8, 0x200);
-	nbmj8891_clut = auto_alloc_array(machine, UINT8, 0x800);
+	nbmj8891_videoram0 = auto_malloc(width * height * sizeof(char));
+	nbmj8891_palette = auto_malloc(0x200 * sizeof(char));
+	nbmj8891_clut = auto_malloc(0x800 * sizeof(char));
 	memset(nbmj8891_videoram0, 0xff, (width * height * sizeof(char)));
 	gfxdraw_mode = 0;
 
@@ -518,10 +516,10 @@ VIDEO_START( nbmj8891_2layer )
 
 	nbmj8891_tmpbitmap0 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	nbmj8891_tmpbitmap1 = video_screen_auto_bitmap_alloc(machine->primary_screen);
-	nbmj8891_videoram0 = auto_alloc_array(machine, UINT8, width * height);
-	nbmj8891_videoram1 = auto_alloc_array(machine, UINT8, width * height);
-	nbmj8891_palette = auto_alloc_array(machine, UINT8, 0x200);
-	nbmj8891_clut = auto_alloc_array(machine, UINT8, 0x800);
+	nbmj8891_videoram0 = auto_malloc(width * height * sizeof(UINT8));
+	nbmj8891_videoram1 = auto_malloc(width * height * sizeof(UINT8));
+	nbmj8891_palette = auto_malloc(0x200 * sizeof(UINT8));
+	nbmj8891_clut = auto_malloc(0x800 * sizeof(UINT8));
 	memset(nbmj8891_videoram0, 0xff, (width * height * sizeof(UINT8)));
 	memset(nbmj8891_videoram1, 0xff, (width * height * sizeof(UINT8)));
 	gfxdraw_mode = 1;
@@ -543,12 +541,12 @@ VIDEO_UPDATE( nbmj8891 )
 		nbmj8891_screen_refresh = 0;
 		for (y = 0; y < height; y++)
 			for (x = 0; x < width; x++)
-				update_pixel0(screen->machine, x, y);
+				update_pixel0(x, y);
 
 		if (gfxdraw_mode)
 			for (y = 0; y < height; y++)
 				for (x = 0; x < width; x++)
-					update_pixel1(screen->machine, x, y);
+					update_pixel1(x, y);
 	}
 
 	if (nbmj8891_dispflag)
@@ -566,7 +564,7 @@ VIDEO_UPDATE( nbmj8891 )
 			copyscrollbitmap(bitmap, nbmj8891_tmpbitmap0, 0, 0, 1, &scrolly, cliprect);
 	}
 	else
-		bitmap_fill(bitmap, 0, 0xff);
+		fillbitmap(bitmap, 0xff, 0);
 
 	return 0;
 }

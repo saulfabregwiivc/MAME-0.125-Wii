@@ -19,7 +19,7 @@ static TILE_GET_INFO( get_freek_tile_info )
 
 VIDEO_START(freekick)
 {
-	freek_tilemap = tilemap_create(machine, get_freek_tile_info,tilemap_scan_rows, 8, 8,32,32);
+	freek_tilemap = tilemap_create(get_freek_tile_info,tilemap_scan_rows, 8, 8,32,32);
 }
 
 
@@ -44,22 +44,23 @@ static void gigas_draw_sprites(running_machine *machine, bitmap_t *bitmap, const
 		int flipy = 0;
 		int color = spriteram[offs + 1] & 0x1f;
 
-		if (flip_screen_x_get(machine))
+		if (flip_screen_x_get())
 		{
 			xpos = 240 - xpos;
 			flipx = !flipx;
 		}
-		if (flip_screen_y_get(machine))
+		if (flip_screen_y_get())
 		{
 			ypos = 256 - ypos;
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
-				xpos,240-ypos,0);
+				xpos,240-ypos,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -78,22 +79,23 @@ static void pbillrd_draw_sprites(running_machine *machine, bitmap_t *bitmap, con
 		int flipy = 0;//spriteram[offs + 0] & 0x40;
 		int color = spriteram[offs + 1] & 0x0f;
 
-		if (flip_screen_x_get(machine))
+		if (flip_screen_x_get())
 		{
 			xpos = 240 - xpos;
 			flipx = !flipx;
 		}
-		if (flip_screen_y_get(machine))
+		if (flip_screen_y_get())
 		{
 			ypos = 256 - ypos;
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
-				xpos,240-ypos,0);
+				xpos,240-ypos,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -113,22 +115,23 @@ static void freekick_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 		int flipy = spriteram[offs + 2] & 0x40;
 		int color = spriteram[offs + 2] & 0x1f;
 
-		if (flip_screen_x_get(machine))
+		if (flip_screen_x_get())
 		{
 			xpos = 240 - xpos;
 			flipx = !flipx;
 		}
-		if (flip_screen_y_get(machine))
+		if (flip_screen_y_get())
 		{
 			ypos = 256 - ypos;
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
-				xpos,248-ypos,0);
+				xpos,248-ypos,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 

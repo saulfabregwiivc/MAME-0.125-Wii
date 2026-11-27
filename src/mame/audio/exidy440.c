@@ -8,7 +8,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/m6809/m6809.h"
 #include "streams.h"
 #include "exidy440.h"
 
@@ -111,14 +110,14 @@ static const int channel_bits[4] =
 
 
 /* function prototypes */
-static STREAM_UPDATE( channel_update );
+static void channel_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length);
 static void m6844_finished(int ch);
-static void play_cvsd(running_machine *machine, int ch);
+static void play_cvsd(int ch);
 static void stop_cvsd(int ch);
 
 static void reset_sound_cache(void);
 static INT16 *add_to_sound_cache(UINT8 *input, int address, int length, int bits, int frequency);
-static INT16 *find_or_add_to_sound_cache(running_machine *machine, int address, int length, int bits, int frequency);
+static INT16 *find_or_add_to_sound_cache(int address, int length, int bits, int frequency);
 
 static void decode_and_filter_cvsd(UINT8 *data, int bytes, int maskbits, int frequency, INT16 *dest);
 static void fir_filter(INT32 *input, INT16 *output, int count);
@@ -131,16 +130,15 @@ static void fir_filter(INT32 *input, INT16 *output, int count);
  *
  *************************************/
 
-static DEVICE_START( exidy440_sound )
+static void *exidy440_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
 	int i, length;
 
 	/* reset the system */
 	exidy440_sound_command = 0;
 	exidy440_sound_command_ack = 1;
-	state_save_register_global(machine, exidy440_sound_command);
-	state_save_register_global(machine, exidy440_sound_command_ack);
+	state_save_register_global(exidy440_sound_command);
+	state_save_register_global(exidy440_sound_command_ack);
 
 	/* reset the 6844 */
 	for (i = 0; i < 4; i++)
@@ -152,32 +150,34 @@ static DEVICE_START( exidy440_sound )
 	m6844_interrupt = 0x00;
 	m6844_chain = 0x00;
 
-	state_save_register_global(machine, m6844_priority);
-	state_save_register_global(machine, m6844_interrupt);
-	state_save_register_global(machine, m6844_chain);
+	state_save_register_global(m6844_priority);
+	state_save_register_global(m6844_interrupt);
+	state_save_register_global(m6844_chain);
 
-	channel_frequency[0] = device->clock;   /* channels 0 and 1 are run by FCLK */
-	channel_frequency[1] = device->clock;
-	channel_frequency[2] = device->clock/2; /* channels 2 and 3 are run by SCLK */
-	channel_frequency[3] = device->clock/2;
+	channel_frequency[0] = clock;   /* channels 0 and 1 are run by FCLK */
+	channel_frequency[1] = clock;
+	channel_frequency[2] = clock/2; /* channels 2 and 3 are run by SCLK */
+	channel_frequency[3] = clock/2;
 
 	/* get stream channels */
-	stream = stream_create(device, 0, 2, device->clock, NULL, channel_update);
+	stream = stream_create(0, 2, clock, NULL, channel_update);
 
 	/* allocate the sample cache */
-	length = memory_region_length(machine, "cvsd") * 16 + MAX_CACHE_ENTRIES * sizeof(sound_cache_entry);
-	sound_cache = (sound_cache_entry *)auto_alloc_array(machine, UINT8, length);
+	length = memory_region_length(REGION_SOUND1) * 16 + MAX_CACHE_ENTRIES * sizeof(sound_cache_entry);
+	sound_cache = auto_malloc(length);
 
 	/* determine the hard end of the cache and reset */
 	sound_cache_max = (sound_cache_entry *)((UINT8 *)sound_cache + length);
 	reset_sound_cache();
 
 	/* allocate the mixer buffer */
-	mixer_buffer_left = auto_alloc_array(machine, INT32, 2 * device->clock);
-	mixer_buffer_right = mixer_buffer_left + device->clock;
+	mixer_buffer_left = auto_malloc(2 * clock * sizeof(INT32));
+	mixer_buffer_right = mixer_buffer_left + clock;
 
 	if (SOUND_LOG)
 		debuglog = fopen("sound.log", "w");
+
+	return auto_malloc(1);
 }
 
 
@@ -188,7 +188,7 @@ static DEVICE_START( exidy440_sound )
  *
  *************************************/
 
-static DEVICE_STOP( exidy440_sound )
+static void exidy440_sh_stop(void *token)
 {
 	if (SOUND_LOG && debuglog)
 		fclose(debuglog);
@@ -275,19 +275,19 @@ static void mix_to_16(int length, stream_sample_t *dest_left, stream_sample_t *d
  *
  *************************************/
 
-static STREAM_UPDATE( channel_update )
+static void channel_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
 	int ch;
 
 	/* reset the mixer buffers */
-	memset(mixer_buffer_left, 0, samples * sizeof(INT32));
-	memset(mixer_buffer_right, 0, samples * sizeof(INT32));
+	memset(mixer_buffer_left, 0, length * sizeof(INT32));
+	memset(mixer_buffer_right, 0, length * sizeof(INT32));
 
 	/* loop over channels */
 	for (ch = 0; ch < 4; ch++)
 	{
 		sound_channel_data *channel = &sound_channel[ch];
-		int length, volume, left = samples;
+		int samples, volume, left = length;
 		int effective_offset;
 
 		/* if we're not active, bail */
@@ -295,22 +295,22 @@ static STREAM_UPDATE( channel_update )
 			continue;
 
 		/* see how many samples to copy */
-		length = (left > channel->remaining) ? channel->remaining : left;
+		samples = (left > channel->remaining) ? channel->remaining : left;
 
 		/* get a pointer to the sample data and copy to the left */
 		volume = sound_volume[2 * ch + 0];
 		if (volume)
-			add_and_scale_samples(ch, mixer_buffer_left, length, volume);
+			add_and_scale_samples(ch, mixer_buffer_left, samples, volume);
 
 		/* get a pointer to the sample data and copy to the left */
 		volume = sound_volume[2 * ch + 1];
 		if (volume)
-			add_and_scale_samples(ch, mixer_buffer_right, length, volume);
+			add_and_scale_samples(ch, mixer_buffer_right, samples, volume);
 
 		/* update our counters */
-		channel->offset += length;
-		channel->remaining -= length;
-		left -= length;
+		channel->offset += samples;
+		channel->remaining -= samples;
+		left -= samples;
 
 		/* update the MC6844 */
 		effective_offset = (ch & 2) ? channel->offset / 2 : channel->offset;
@@ -325,7 +325,7 @@ static STREAM_UPDATE( channel_update )
 	}
 
 	/* all done, time to mix it */
-	mix_to_16(samples, outputs[0], outputs[1]);
+	mix_to_16(length, outputs[0], outputs[1]);
 }
 
 
@@ -339,7 +339,7 @@ static STREAM_UPDATE( channel_update )
 static READ8_HANDLER( sound_command_r )
 {
 	/* clear the FIRQ that got us here and acknowledge the read to the main CPU */
-	cputag_set_input_line(space->machine, "audiocpu", 1, CLEAR_LINE);
+	cpunum_set_input_line(machine, 1, 1, CLEAR_LINE);
 	exidy440_sound_command_ack = 1;
 
 	return exidy440_sound_command;
@@ -375,7 +375,7 @@ static WRITE8_HANDLER( sound_volume_w )
 
 static WRITE8_HANDLER( sound_interrupt_clear_w )
 {
-	cputag_set_input_line(space->machine, "audiocpu", 0, CLEAR_LINE);
+	cpunum_set_input_line(machine, 1, 0, CLEAR_LINE);
 }
 
 
@@ -573,7 +573,7 @@ static WRITE8_HANDLER( m6844_w )
 					m6844_channel[i].start_counter = m6844_channel[i].counter;
 
 					/* generate and play the sample */
-					play_cvsd(space->machine, i);
+					play_cvsd(i);
 				}
 
 				/* if we're going inactive... */
@@ -644,7 +644,7 @@ static INT16 *add_to_sound_cache(UINT8 *input, int address, int length, int bits
 }
 
 
-static INT16 *find_or_add_to_sound_cache(running_machine *machine, int address, int length, int bits, int frequency)
+static INT16 *find_or_add_to_sound_cache(int address, int length, int bits, int frequency)
 {
 	sound_cache_entry *current;
 
@@ -652,7 +652,7 @@ static INT16 *find_or_add_to_sound_cache(running_machine *machine, int address, 
 		if (current->address == address && current->length == length && current->bits == bits && current->frequency == frequency)
 			return current->data;
 
-	return add_to_sound_cache(&memory_region(machine, "cvsd")[address], address, length, bits, frequency);
+	return add_to_sound_cache(&memory_region(REGION_SOUND1)[address], address, length, bits, frequency);
 }
 
 
@@ -663,7 +663,7 @@ static INT16 *find_or_add_to_sound_cache(running_machine *machine, int address, 
  *
  *************************************/
 
-static void play_cvsd(running_machine *machine, int ch)
+static void play_cvsd(int ch)
 {
 	sound_channel_data *channel = &sound_channel[ch];
 	int address = m6844_channel[ch].address;
@@ -681,7 +681,7 @@ static void play_cvsd(running_machine *machine, int ch)
 		address += 0x18000;
 
 	/* compute the base address in the converted samples array */
-	base = find_or_add_to_sound_cache(machine, address, length, channel_bits[ch], channel_frequency[ch]);
+	base = find_or_add_to_sound_cache(address, length, channel_bits[ch], channel_frequency[ch]);
 	if (!base)
 		return;
 
@@ -774,9 +774,9 @@ static void decode_and_filter_cvsd(UINT8 *input, int bytes, int maskbits, int fr
 	int chunk_start;
 
 	/* compute the charge, decay, and leak constants */
-	charge = pow(exp(-1.0), 1.0 / (FILTER_CHARGE_TC * (double)frequency));
-	decay = pow(exp(-1.0), 1.0 / (FILTER_DECAY_TC * (double)frequency));
-	leak = pow(exp(-1.0), 1.0 / (INTEGRATOR_LEAK_TC * (double)frequency));
+	charge = pow(exp(-1), 1.0 / (FILTER_CHARGE_TC * (double)frequency));
+	decay = pow(exp(-1), 1.0 / (FILTER_DECAY_TC * (double)frequency));
+	leak = pow(exp(-1), 1.0 / (INTEGRATOR_LEAK_TC * (double)frequency));
 
 	/* compute the gain */
 	gain = SAMPLE_GAIN;
@@ -913,22 +913,11 @@ ADDRESS_MAP_END
  *
  *************************************/
 
-static DEVICE_GET_INFO( exidy440_sound )
+static const struct CustomSound_interface custom_interface =
 {
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(exidy440_sound);	break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME(exidy440_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Exidy 440 CVSD");				break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-
-#define SOUND_EXIDY440 DEVICE_GET_INFO_NAME( exidy440_sound )
+	exidy440_sh_start,
+	exidy440_sh_stop
+};
 
 
 
@@ -940,25 +929,26 @@ static DEVICE_GET_INFO( exidy440_sound )
 
 MACHINE_DRIVER_START( exidy440_audio )
 
-	MDRV_CPU_ADD("audiocpu", M6809, EXIDY440_AUDIO_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(exidy440_audio_map)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_assert)
+	MDRV_CPU_ADD(M6809, EXIDY440_AUDIO_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(exidy440_audio_map,0)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_assert)
 
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("custom", EXIDY440, EXIDY440_MASTER_CLOCK/256)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(CUSTOM, EXIDY440_MASTER_CLOCK/256)
+	MDRV_SOUND_CONFIG(custom_interface)
+	MDRV_SOUND_ROUTE(0, "left", 1.0)
+	MDRV_SOUND_ROUTE(1, "right", 1.0)
 
-//  MDRV_SOUND_ADD("cvsd1", MC3418, EXIDY440_MC3418_CLOCK)
-//  MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.0)
+//  MDRV_SOUND_ADD(MC3418, EXIDY440_MC3418_CLOCK)
+//  MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.0)
 
-//  MDRV_SOUND_ADD("cvsd2", MC3418, EXIDY440_MC3418_CLOCK)
-//  MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.0)
+//  MDRV_SOUND_ADD(MC3418, EXIDY440_MC3418_CLOCK)
+//  MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.0)
 
-//  MDRV_SOUND_ADD("cvsd3", MC3417, EXIDY440_MC3417_CLOCK)
-//  MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.0)
+//  MDRV_SOUND_ADD(MC3417, EXIDY440_MC3417_CLOCK)
+//  MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.0)
 
-//  MDRV_SOUND_ADD("cvsd4", MC3417, EXIDY440_MC3417_CLOCK)
-//  MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.0)
+//  MDRV_SOUND_ADD(MC3417, EXIDY440_MC3417_CLOCK)
+//  MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.0)
 MACHINE_DRIVER_END

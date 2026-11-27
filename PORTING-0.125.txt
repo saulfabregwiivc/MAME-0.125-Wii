@@ -1,0 +1,57 @@
+MAME Wii sobre el núcleo de SDL MAME 0.125
+==========================================
+
+Este árbol es SDL MAME 0.125 (el de la distribución Wii-Linux) con la capa
+específica de Wii del port "MAME Wii sfg MOD" (0.134u4) portada encima.
+
+ESTADO: NO se ha compilado con devkitPPC ni se ha probado en una Wii.
+Lo que sí se ha comprobado (en un PC x86-64, con gcc):
+  * El subtarget "mini" compila y enlaza completo contra 0.125
+    (con una capa OSD de prueba, no la de Wii) y "-validate" no da errores.
+  * La lista de juegos del mini tiene 2359 juegos (-listfull).
+  * Los fuentes de src/osd/wii se comprueban de sintaxis contra las cabeceras
+    de 0.125 con cabeceras libogc simuladas (wiivideo.c solo parcialmente,
+    sin los tipos GX).
+  * "make -n" interpreta el makefile y mini.mak sin errores.
+
+Cambios respecto a 0.125 (ver 0.125-wii.patch)
+----------------------------------------------
+src/osd/wii/            capa OSD del port de Wii, adaptada a la API de 0.125:
+  wiimain.c    render_target_alloc(layout, flags); osd_wait_for_debugger(void);
+               osd_customize_inputport_list(input_port_default_entry *)
+  wiiinput.c   input_device_add()/input_device_class_enable() sin "machine";
+               #include "input.h"
+  wiitime.c    + osd_profiling_ticks()   (obligatoria en 0.125)
+  wiimisc.c    + osd_is_bad_read_ptr()   (obligatoria en 0.125)
+  osd_cpu.h    nuevo (0.125 lo exige a cada OSD; copia del de SDL)
+makefile       makefile del port Wii adaptado: CPUDEFS, sin libdasm.a,
+               sin las reglas de m68kmake/tmsmake
+src/build/build.mak   versión del port (herramientas precompiladas, CCEXE)
+src/emu/cpu/cpu.mak   m68kmake ya no se ejecuta: m68kops.c/.h vienen
+               pregenerados en src/emu/cpu/m68000/ (generados con m68kmake.c
+               de este mismo árbol)
+src/mame/mini.c, mini.mak   generados con porting-tools/ (ver abajo)
+HBC/mame/mame.ini   solo opciones que existen en 0.125 (+ initpath, safearea)
+prec-build/    file2str, png2bdc, verinfo (iguales en 0.125 y 0.134u4)
+
+Subtarget mini
+--------------
+Se parte de la lista de juegos del mini.c de 0.134u4 (3158) y se queda con los
+que existen en 0.125 (2359; 775 no existen en 0.125 y 24 clones se quitan por
+no tener su parent). Los objetos necesarios se calculan por clausura de símbolos
+y se enlazan en UN solo archivo mini.a, para evitar problemas de orden entre
+librerías. Las listas CPUS/SOUNDS se derivan de lo que usan esos objetos.
+Informe completo: porting-tools/report.txt
+Para regenerar: porting-tools/gen_mini.py y closure.py (ver cabeceras).
+
+No incluido
+-----------
+  * tiny_deco32, tiny_mystwarr, tiny_namcos2, tiny_segas32, tiny_taito_f3
+    (existe SUBTARGET=tiny, el tiny.mak estándar de 0.125)
+  * Los romsets son los de 0.125: los ROMs de 0.134u4 pueden no coincidir.
+
+Riesgos sin verificar
+---------------------
+  * Memoria y velocidad en la consola (CPUS/SOUNDS: 57/65 núcleos).
+  * Los núcleos de 0.125 en PowerPC big-endian (BIGENDIAN=1, sin DRC).
+  * wiivideo.c no se ha compilado con los tipos GX reales.

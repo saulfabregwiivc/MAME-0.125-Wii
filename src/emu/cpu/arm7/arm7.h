@@ -28,23 +28,14 @@
 
  ******************************************************************************/
 
-#pragma once
-
-#ifndef __ARM7_H__
-#define __ARM7_H__
+#ifndef ARM7_H
+#define ARM7_H
 
 #include "cpuintrf.h"
 
 /****************************************************************************************************
  *  PUBLIC FUNCTIONS
  ***************************************************************************************************/
-extern CPU_GET_INFO( arm7 );
-#define CPU_ARM7 CPU_GET_INFO_NAME( arm7 )
+extern void arm7_get_info(UINT32 state, cpuinfo *info);
 
-extern CPU_GET_INFO( arm9 );
-#define CPU_ARM9 CPU_GET_INFO_NAME( arm9 )
-
-extern CPU_GET_INFO( pxa255 );
-#define CPU_PXA255 CPU_GET_INFO_NAME( pxa255 )
-
-#endif /* __ARM7_H__ */
+#endif /* ARM7_H */

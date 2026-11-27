@@ -12,9 +12,11 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/z80/z80.h"
 #include "machine/7474.h"
 #include "sound/flt_rc.h"
+#include "sound/5110intf.h"
 #include "sound/tms5110.h"
 #include "sound/ay8910.h"
 #include "includes/galaxold.h"
@@ -43,9 +45,9 @@ static const int scramble_timer[10] =
 	0x00, 0x10, 0x20, 0x30, 0x40, 0x90, 0xa0, 0xb0, 0xa0, 0xd0
 };
 
-READ8_DEVICE_HANDLER( scramble_portB_r )
+READ8_HANDLER( scramble_portB_r )
 {
-	return scramble_timer[(cputag_get_total_cycles(device->machine, "audiocpu")/512) % 10];
+	return scramble_timer[(activecpu_gettotalcycles()/512) % 10];
 }
 
 
@@ -72,36 +74,43 @@ static const int frogger_timer[10] =
 	0x00, 0x10, 0x08, 0x18, 0x40, 0x90, 0x88, 0x98, 0x88, 0xd0
 };
 
-READ8_DEVICE_HANDLER( frogger_portB_r )
+READ8_HANDLER( frogger_portB_r )
 {
-	return frogger_timer[(cputag_get_total_cycles(device->machine, "audiocpu")/512) % 10];
+	return frogger_timer[(activecpu_gettotalcycles()/512) % 10];
 }
 
-WRITE8_DEVICE_HANDLER( scramble_sh_irqtrigger_w )
+
+WRITE8_HANDLER( scramble_sh_irqtrigger_w )
 {
 	/* the complement of bit 3 is connected to the flip-flop's clock */
 	TTL7474_clock_w(2, ~data & 0x08);
-	TTL7474_update(device->machine, 2);
+	TTL7474_update(2);
 
 	/* bit 4 is sound disable */
-	sound_global_enable(device->machine, ~data & 0x10);
+	sound_global_enable(~data & 0x10);
 }
 
-WRITE8_DEVICE_HANDLER( mrkougar_sh_irqtrigger_w )
+WRITE8_HANDLER( sfx_sh_irqtrigger_w )
+{
+	/* bit 1 is connected to the flip-flop's clock */
+	TTL7474_clock_w(3, data & 0x01);
+	TTL7474_update(3);
+}
+
+WRITE8_HANDLER( mrkougar_sh_irqtrigger_w )
 {
 	/* the complement of bit 3 is connected to the flip-flop's clock */
 	TTL7474_clock_w(2, ~data & 0x08);
-	TTL7474_update(device->machine, 2);
+	TTL7474_update(2);
 }
 
-#ifdef UNUSED_FUNCTION
 WRITE8_HANDLER( froggrmc_sh_irqtrigger_w )
 {
 	/* the complement of bit 0 is connected to the flip-flop's clock */
 	TTL7474_clock_w(2, ~data & 0x01);
-	TTL7474_update(space->machine, 2);
+	TTL7474_update(2);
 }
-#endif
+
 
 static IRQ_CALLBACK(scramble_sh_irq_callback)
 {
@@ -109,33 +118,55 @@ static IRQ_CALLBACK(scramble_sh_irq_callback)
        we need to pulse the CLR line because MAME's core never clears this
        line, only asserts it */
 	TTL7474_clear_w(2, 0);
-	TTL7474_update(device->machine, 2);
+	TTL7474_update(2);
 
 	TTL7474_clear_w(2, 1);
-	TTL7474_update(device->machine, 2);
+	TTL7474_update(2);
 
 	return 0xff;
 }
 
-static void scramble_sh_7474_callback(running_machine *machine)
+static IRQ_CALLBACK(sfx_sh_irq_callback)
+{
+	/* interrupt acknowledge clears the flip-flop --
+       we need to pulse the CLR line because MAME's core never clears this
+       line, only asserts it */
+	TTL7474_clear_w(3, 0);
+	TTL7474_update(3);
+
+	TTL7474_clear_w(3, 1);
+	TTL7474_update(3);
+
+	return 0xff;
+}
+
+
+static void scramble_sh_7474_callback(void)
 {
 	/* the Q bar is connected to the Z80's INT line.  But since INT is complemented, */
 	/* we need to complement Q bar */
-	cputag_set_input_line(machine, "audiocpu", 0, !TTL7474_output_comp_r(2) ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 1, 0, !TTL7474_output_comp_r(2) ? ASSERT_LINE : CLEAR_LINE);
+}
+
+static void sfx_sh_7474_callback(void)
+{
+	/* the Q bar is connected to the Z80's INT line.  But since INT is complemented, */
+	/* we need to complement Q bar */
+	cpunum_set_input_line(Machine, 2, 0, !TTL7474_output_comp_r(3) ? ASSERT_LINE : CLEAR_LINE);
 }
 
 WRITE8_HANDLER( hotshock_sh_irqtrigger_w )
 {
-	cputag_set_input_line(space->machine, "audiocpu", 0, ASSERT_LINE);
+	cpunum_set_input_line(machine, 1, 0, ASSERT_LINE);
 }
 
-READ8_DEVICE_HANDLER( hotshock_soundlatch_r )
+READ8_HANDLER( hotshock_soundlatch_r )
 {
-	cputag_set_input_line(device->machine, "audiocpu", 0, CLEAR_LINE);
-	return soundlatch_r(cputag_get_address_space(device->machine, "audiocpu", ADDRESS_SPACE_PROGRAM),0);
+	cpunum_set_input_line(machine, 1, 0, CLEAR_LINE);
+	return soundlatch_r(machine,0);
 }
 
-static void filter_w(const device_config *device, int data)
+static void filter_w(int chip, int channel, int data)
 {
 	int C;
 
@@ -145,40 +176,57 @@ static void filter_w(const device_config *device, int data)
 		C += 220000;	/* 220000pF = 0.220uF */
 	if (data & 2)
 		C +=  47000;	/*  47000pF = 0.047uF */
-	if (device != NULL)
-		filter_rc_set_RC(device,FLT_RC_LOWPASS,1000,5100,0,CAP_P(C));
+	if (sndti_exists(SOUND_FILTER_RC, 3*chip + channel))
+		filter_rc_set_RC(3*chip + channel,FLT_RC_LOWPASS,1000,5100,0,CAP_P(C));
 }
 
 WRITE8_HANDLER( scramble_filter_w )
 {
-	filter_w(devtag_get_device(space->machine, "filter.1.0"), (offset >>  0) & 3);
-	filter_w(devtag_get_device(space->machine, "filter.1.1"), (offset >>  2) & 3);
-	filter_w(devtag_get_device(space->machine, "filter.1.2"), (offset >>  4) & 3);
-	filter_w(devtag_get_device(space->machine, "filter.0.0"), (offset >>  6) & 3);
-	filter_w(devtag_get_device(space->machine, "filter.0.1"), (offset >>  8) & 3);
-	filter_w(devtag_get_device(space->machine, "filter.0.2"), (offset >> 10) & 3);
+	filter_w(1, 0, (offset >>  0) & 3);
+	filter_w(1, 1, (offset >>  2) & 3);
+	filter_w(1, 2, (offset >>  4) & 3);
+	filter_w(0, 0, (offset >>  6) & 3);
+	filter_w(0, 1, (offset >>  8) & 3);
+	filter_w(0, 2, (offset >> 10) & 3);
 }
 
 WRITE8_HANDLER( frogger_filter_w )
 {
-	filter_w(devtag_get_device(space->machine, "filter.0.0"), (offset >>  6) & 3);
-	filter_w(devtag_get_device(space->machine, "filter.0.1"), (offset >>  8) & 3);
-	filter_w(devtag_get_device(space->machine, "filter.0.2"), (offset >> 10) & 3);
+	filter_w(0, 0, (offset >>  6) & 3);
+	filter_w(0, 1, (offset >>  8) & 3);
+	filter_w(0, 2, (offset >> 10) & 3);
 }
+
 
 static const struct TTL7474_interface scramble_sh_7474_intf =
 {
 	scramble_sh_7474_callback
 };
 
-void scramble_sh_init(running_machine *machine)
+static const struct TTL7474_interface sfx_sh_7474_intf =
 {
-	cpu_set_irq_callback(cputag_get_cpu(machine, "audiocpu"), scramble_sh_irq_callback);
+	sfx_sh_7474_callback
+};
 
-	TTL7474_config(machine, 2, &scramble_sh_7474_intf);
+
+void scramble_sh_init(void)
+{
+	cpunum_set_irq_callback(1, scramble_sh_irq_callback);
+
+	TTL7474_config(2, &scramble_sh_7474_intf);
 
 	/* PR is always 0, D is always 1 */
 	TTL7474_d_w(2, 1);
+}
+
+void sfx_sh_init(void)
+{
+	cpunum_set_irq_callback(2, sfx_sh_irq_callback);
+
+	TTL7474_config(3, &sfx_sh_7474_intf);
+
+	/* PR is always 0, D is always 1 */
+	TTL7474_d_w(3, 1);
 }
 
 
@@ -204,7 +252,7 @@ void scramble_sh_init(running_machine *machine)
     2x 74LS393 quad 4bit counters to address roms
     1x 74LS174 hex-d-flipflops to latch control byte
     2x 74LS139 decoder to decode rom selects
-    1x 74LS161 8bit input multiplexor to select sound bit for rom data read
+    1x 74LS161 8bit input multiplexor to select sound bit from rom data
     1x 74LS00  quad nand to decode signals (unknown) to latch control byte
                ==> 74LS139
     1x 74LS16  quad open collector inverters
@@ -217,8 +265,8 @@ void scramble_sh_init(running_machine *machine)
     Q0      ==> NC
     Q1      ==> PDC
     Q2      ==> CTL2/CTL8 (Speak/Reset)
-    Q6      ==> Reset Counters (LS393)
-    Q7      ==> Trigger Logic
+    Q7      ==> Reset Counters (LS393)
+    Q8      ==> Trigger Logic
 
   ***************************************************************************/
 
@@ -253,17 +301,11 @@ static UINT8 speech_cnt;
 
 static TIMER_CALLBACK( ad2083_step )
 {
-	const device_config *tms = devtag_get_device(machine, "tms");
-
-	/* only 16 bytes needed ... The original dump is bad. This
-     * is what is needed to get speech to work. The prom data has
-     * been updated and marked as BAD_DUMP. The information below
-     * is given for reference once another dump should surface.
-     *
-     * static const int prom[16] = {0x00, 0x00, 0x02, 0x00, 0x00, 0x02, 0x00, 0x00,
-     *              0x02, 0x00, 0x40, 0x00, 0x04, 0x06, 0x04, 0x84 };
+	/* only 16 bytes needed ... Stored here since
+     * prom is a bad dump
      */
-	UINT8 *prom = memory_region(machine, "5110ctrl");
+	static const int prom[16] = {0x00, 0x00, 0x02, 0x00, 0x00, 0x02, 0x00, 0x00,
+			        0x02, 0x00, 0x40, 0x00, 0x04, 0x06, 0x04, 0x84 };
 	UINT8 ctrl;
 
 	if (param == 0)
@@ -281,16 +323,16 @@ static TIMER_CALLBACK( ad2083_step )
 	if (ctrl & 0x40)
 		speech_rom_address = 0;
 
-	tms5110_ctl_w(tms, 0, ctrl & 0x04 ? TMS5110_CMD_SPEAK : TMS5110_CMD_RESET);
-	tms5110_pdc_w(tms, 0, ctrl & 0x02 ? 0 : 1);
+	tms5110_CTL_w(machine, 0, ctrl & 0x04 ? TMS5110_CMD_SPEAK : TMS5110_CMD_RESET);
+	tms5110_PDC_w(machine, 0, ctrl & 0x02 ? 0 : 1);
 
 	if (!(ctrl & 0x80))
-		timer_set(machine, ATTOTIME_IN_HZ(AD2083_TMS5110_CLOCK / 2),NULL,1,ad2083_step);
+		timer_set(ATTOTIME_IN_HZ(AD2083_TMS5110_CLOCK / 2),NULL,1,ad2083_step);
 }
 
-static int ad2083_speech_rom_read_bit(const device_config *device)
+static int ad2083_speech_rom_read_bit(void)
 {
-	UINT8 *ROM = memory_region(device->machine, "tms5110");
+	UINT8 *ROM = memory_region(REGION_SOUND1);
 	int bit;
 
 	speech_rom_address %= 4096;
@@ -323,33 +365,34 @@ static WRITE8_HANDLER( ad2083_tms5110_ctrl_w )
 			speech_rom_address_hi = 0x0000;
 			break;
 	}
-	timer_set(space->machine, attotime_zero,NULL,0,ad2083_step);
+	timer_set(attotime_zero,NULL,0,ad2083_step);
 }
 
-static const tms5110_interface ad2083_tms5110_interface =
+static const struct TMS5110interface ad2083_tms5110_interface =
 {
+	-1,							/* rom_region */
 	ad2083_speech_rom_read_bit	/* M0 callback function. Called whenever chip requests a single bit of data */
 };
 
 
-static const ay8910_interface ad2083_ay8910_interface_1 =
+static const struct AY8910interface ad2083_ay8910_interface_1 =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_HANDLER(scramble_portB_r),
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL
+	scramble_portB_r,
+	NULL,
+	NULL,
+	NULL
 };
 
-static const ay8910_interface ad2083_ay8910_interface_2 =
+static const struct AY8910interface ad2083_ay8910_interface_2 =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_HANDLER(hotshock_soundlatch_r),
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL
+	hotshock_soundlatch_r,
+	NULL,
+	NULL,
+	NULL
 };
 
 static ADDRESS_MAP_START( ad2083_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
@@ -360,10 +403,10 @@ ADDRESS_MAP_END
 static ADDRESS_MAP_START( ad2083_sound_io_map, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
 	AM_RANGE(0x01, 0x01) AM_WRITE(ad2083_tms5110_ctrl_w)
-	AM_RANGE(0x10, 0x10) AM_DEVWRITE("ay1", ay8910_address_w)
-	AM_RANGE(0x20, 0x20) AM_DEVREADWRITE("ay1", ay8910_r, ay8910_data_w)
-	AM_RANGE(0x40, 0x40) AM_DEVREADWRITE("ay2", ay8910_r, ay8910_data_w)
-	AM_RANGE(0x80, 0x80) AM_DEVWRITE("ay2", ay8910_address_w)
+	AM_RANGE(0x10, 0x10) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x20, 0x20) AM_READWRITE(AY8910_read_port_0_r, AY8910_write_port_0_w)
+	AM_RANGE(0x40, 0x40) AM_READWRITE(AY8910_read_port_1_r, AY8910_write_port_1_w)
+	AM_RANGE(0x80, 0x80) AM_WRITE(AY8910_control_port_1_w)
 ADDRESS_MAP_END
 
 static SOUND_START( ad2083 )
@@ -373,30 +416,30 @@ static SOUND_START( ad2083 )
 	speech_rom_bit = 0;
 	speech_cnt = 0x10;
 
-	state_save_register_global(machine, speech_rom_address);
-	state_save_register_global(machine, speech_rom_address_hi);
-	state_save_register_global(machine, speech_rom_bit);
-	state_save_register_global(machine, speech_cnt);
+	state_save_register_global(speech_rom_address);
+	state_save_register_global(speech_rom_address_hi);
+	state_save_register_global(speech_rom_bit);
+	state_save_register_global(speech_cnt);
 }
 
 MACHINE_DRIVER_START( ad2083_audio )
 
-	MDRV_CPU_ADD("audiocpu", Z80, 14318000/8)	/* 1.78975 MHz */
-	MDRV_CPU_PROGRAM_MAP(ad2083_sound_map)
-	MDRV_CPU_IO_MAP(ad2083_sound_io_map)
+	MDRV_CPU_ADD(Z80, 14318000/8)	/* 1.78975 MHz */
+	MDRV_CPU_PROGRAM_MAP(ad2083_sound_map,0)
+	MDRV_CPU_IO_MAP(ad2083_sound_io_map,0)
 
 	MDRV_SOUND_START(ad2083)
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("ay1", AY8910, 14318000/8)
+	MDRV_SOUND_ADD(AY8910, 14318000/8)
 	MDRV_SOUND_CONFIG(ad2083_ay8910_interface_1)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.33)
 
-	MDRV_SOUND_ADD("ay2", AY8910, 14318000/8)
+	MDRV_SOUND_ADD(AY8910, 14318000/8)
 	MDRV_SOUND_CONFIG(ad2083_ay8910_interface_2)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.33)
 
-	MDRV_SOUND_ADD("tms", TMS5110A, AD2083_TMS5110_CLOCK)
+	MDRV_SOUND_ADD(TMS5110A, AD2083_TMS5110_CLOCK)
 	MDRV_SOUND_CONFIG(ad2083_tms5110_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END

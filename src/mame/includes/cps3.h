@@ -4,10 +4,11 @@
 
 ****************************************************************************/
 
+#include "sound/custom.h"
+
 /*----------- defined in audio/cps3.c -----------*/
 
-DEVICE_GET_INFO( cps3_sound );
-#define SOUND_CPS3 DEVICE_GET_INFO_NAME(cps3_sound)
+void *cps3_sh_start(int clock, const struct CustomSound_interface *config);
 
 WRITE32_HANDLER( cps3_sound_w );
 READ32_HANDLER( cps3_sound_r );

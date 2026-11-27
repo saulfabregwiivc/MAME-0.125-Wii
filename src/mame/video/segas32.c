@@ -142,6 +142,7 @@
 */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "profiler.h"
 #include "segas32.h"
 
@@ -189,7 +190,11 @@
  *
  *************************************/
 
-#define SWAP_HALVES(x)			NATIVE_ENDIAN_VALUE_LE_BE(x, ((x) >> 16) | ((x) << 16))
+#ifdef LSB_FIRST
+#define SWAP_HALVES(x)			(x)
+#else
+#define SWAP_HALVES(x)			(((x) >> 16) | ((x) << 16))
+#endif
 
 
 
@@ -271,7 +276,7 @@ static UINT32 *spriteram_32bit;
 static TILE_GET_INFO( get_tile_info );
 static void sprite_erase_buffer(void);
 static void sprite_swap_buffers(void);
-static void sprite_render_list(running_machine *machine);
+static void sprite_render_list(void);
 
 
 
@@ -282,7 +287,7 @@ static void sprite_render_list(running_machine *machine);
  *
  *************************************/
 
-static void common_start(running_machine *machine, int multi32)
+static void common_start(int multi32)
 {
 	int tmap;
 
@@ -290,15 +295,15 @@ static void common_start(running_machine *machine, int multi32)
 	is_multi32 = multi32;
 
 	/* allocate a copy of spriteram in 32-bit format */
-	spriteram_32bit = auto_alloc_array(machine, UINT32, 0x20000/4);
+	spriteram_32bit = auto_malloc(0x20000);
 
 	/* allocate the tilemap cache */
 	cache_head = NULL;
 	for (tmap = 0; tmap < TILEMAP_CACHE_SIZE; tmap++)
 	{
-		struct cache_entry *entry = auto_alloc(machine, struct cache_entry);
+		struct cache_entry *entry = auto_malloc(sizeof(struct cache_entry));
 
-		entry->tmap = tilemap_create(machine, get_tile_info, tilemap_scan_rows,  16,16, 32,16);
+		entry->tmap = tilemap_create(get_tile_info, tilemap_scan_rows,  16,16, 32,16);
 		entry->page = 0xff;
 		entry->bank = 0;
 		entry->next = cache_head;
@@ -310,14 +315,15 @@ static void common_start(running_machine *machine, int multi32)
 	/* allocate the bitmaps (a few extra for multi32) */
 	for (tmap = 0; tmap < 9 + 2 * multi32; tmap++)
 	{
-		layer_data[tmap].bitmap = auto_bitmap_alloc(machine, 416, 224, BITMAP_FORMAT_INDEXED16);
-		layer_data[tmap].transparent = auto_alloc_array_clear(machine, UINT8, 256);
+		layer_data[tmap].bitmap = auto_bitmap_alloc(416, 224, BITMAP_FORMAT_INDEXED16);
+		layer_data[tmap].transparent = auto_malloc(sizeof(layer_data[tmap].transparent[0]) * 256);
+		memset(layer_data[tmap].transparent, 0, sizeof(layer_data[tmap].transparent[0]) * 256);
 	}
 
 	/* allocate pre-rendered solid lines of 0's and ffff's */
-	solid_0000 = auto_alloc_array(machine, UINT16, 512);
+	solid_0000 = auto_malloc(sizeof(solid_0000[0]) * 512);
 	memset(solid_0000, 0x00, sizeof(solid_0000[0]) * 512);
-	solid_ffff = auto_alloc_array(machine, UINT16, 512);
+	solid_ffff = auto_malloc(sizeof(solid_ffff[0]) * 512);
 	memset(solid_ffff, 0xff, sizeof(solid_ffff[0]) * 512);
 
 	/* initialize videoram */
@@ -327,13 +333,13 @@ static void common_start(running_machine *machine, int multi32)
 
 VIDEO_START( system32 )
 {
-	common_start(machine, 0);
+	common_start(0);
 }
 
 
 VIDEO_START( multi32 )
 {
-	common_start(machine, 1);
+	common_start(1);
 }
 
 
@@ -363,17 +369,17 @@ static TIMER_CALLBACK( update_sprites )
 	if (sprite_control[0] & 1)
 	{
 		sprite_swap_buffers();
-		sprite_render_list(machine);
+		sprite_render_list();
 	}
 	sprite_control[0] = 0;
 }
 
 
-void system32_set_vblank(running_machine *machine, int state)
+void system32_set_vblank(int state)
 {
 	/* at the end of VBLANK is when automatic sprite rendering happens */
 	if (!state)
-		timer_set(machine, ATTOTIME_IN_USEC(50), NULL, 1, update_sprites);
+		timer_set(ATTOTIME_IN_USEC(50), NULL, 1, update_sprites);
 }
 
 
@@ -404,14 +410,14 @@ INLINE UINT16 xBGRBBBBGGGGRRRR_to_xBBBBBGGGGGRRRRR(UINT16 value)
 }
 
 
-INLINE void update_color(running_machine *machine, int offset, UINT16 data)
+INLINE void update_color(int offset, UINT16 data)
 {
 	/* note that since we use this RAM directly, we don't technically need */
 	/* to call palette_set_color() at all; however, it does give us that */
 	/* nice display when you hit F4, which is useful for debugging */
 
 	/* set the color */
-	palette_set_color_rgb(machine, offset, pal5bit(data >> 0), pal5bit(data >> 5), pal5bit(data >> 10));
+	palette_set_color_rgb(Machine, offset, pal5bit(data >> 0), pal5bit(data >> 5), pal5bit(data >> 10));
 }
 
 
@@ -433,7 +439,7 @@ INLINE UINT16 common_paletteram_r(int which, offs_t offset)
 }
 
 
-static void common_paletteram_w(const address_space *space, int which, offs_t offset, UINT16 data, UINT16 mem_mask)
+static void common_paletteram_w(int which, offs_t offset, UINT16 data, UINT16 mem_mask)
 {
 	UINT16 value;
 	int convert;
@@ -451,7 +457,7 @@ static void common_paletteram_w(const address_space *space, int which, offs_t of
 	COMBINE_DATA(&value);
 	if (convert) value = xBGRBBBBGGGGRRRR_to_xBBBBBGGGGGRRRRR(value);
 	system32_paletteram[which][offset] = value;
-	update_color(space->machine, 0x4000*which + offset, value);
+	update_color(0x4000*which + offset, value);
 
 	/* if blending is enabled, writes go to both halves of palette RAM */
 	if (mixer_control[which][0x4e/2] & 0x0880)
@@ -464,7 +470,7 @@ static void common_paletteram_w(const address_space *space, int which, offs_t of
 		COMBINE_DATA(&value);
 		if (convert) value = xBGRBBBBGGGGRRRR_to_xBBBBBGGGGGRRRRR(value);
 		system32_paletteram[which][offset] = value;
-		update_color(space->machine, 0x4000*which + offset, value);
+		update_color(0x4000*which + offset, value);
 	}
 }
 
@@ -484,7 +490,7 @@ READ16_HANDLER( system32_paletteram_r )
 
 WRITE16_HANDLER( system32_paletteram_w )
 {
-	common_paletteram_w(space, 0, offset, data, mem_mask);
+	common_paletteram_w(0, offset, data, mem_mask);
 }
 
 
@@ -498,9 +504,9 @@ READ32_HANDLER( multi32_paletteram_0_r )
 WRITE32_HANDLER( multi32_paletteram_0_w )
 {
 	if (ACCESSING_BITS_0_15)
-		common_paletteram_w(space, 0, offset*2+0, data, mem_mask);
+		common_paletteram_w(0, offset*2+0, data, mem_mask);
 	if (ACCESSING_BITS_16_31)
-		common_paletteram_w(space, 0, offset*2+1, data >> 16, mem_mask >> 16);
+		common_paletteram_w(0, offset*2+1, data >> 16, mem_mask >> 16);
 }
 
 
@@ -514,9 +520,9 @@ READ32_HANDLER( multi32_paletteram_1_r )
 WRITE32_HANDLER( multi32_paletteram_1_w )
 {
 	if (ACCESSING_BITS_0_15)
-		common_paletteram_w(space, 1, offset*2+0, data, mem_mask);
+		common_paletteram_w(1, offset*2+0, data, mem_mask);
 	if (ACCESSING_BITS_16_31)
-		common_paletteram_w(space, 1, offset*2+1, data >> 16, mem_mask >> 16);
+		common_paletteram_w(1, offset*2+1, data >> 16, mem_mask >> 16);
 }
 
 
@@ -562,9 +568,9 @@ READ32_HANDLER( multi32_videoram_r )
 WRITE32_HANDLER( multi32_videoram_w )
 {
 	if (ACCESSING_BITS_0_15)
-		system32_videoram_w(space, offset*2+0, data, mem_mask);
+		system32_videoram_w(machine, offset*2+0, data, mem_mask);
 	if (ACCESSING_BITS_16_31)
-		system32_videoram_w(space, offset*2+1, data >> 16, mem_mask >> 16);
+		system32_videoram_w(machine, offset*2+1, data >> 16, mem_mask >> 16);
 }
 
 
@@ -583,7 +589,7 @@ READ16_HANDLER( system32_sprite_control_r )
 			/*  D1 : Seems to be '1' only during an erase in progress, this
                      occurs very briefly though.
                 D0 : Selected frame buffer (0= A, 1= B) */
-			return 0xfffc | (int)(layer_data[MIXER_LAYER_SPRITES].bitmap < layer_data[MIXER_LAYER_SPRITES_2].bitmap);
+			return 0xfffc | (layer_data[MIXER_LAYER_SPRITES].bitmap < layer_data[MIXER_LAYER_SPRITES_2].bitmap);
 
 		case 1:
 			/*  D1 : ?
@@ -642,17 +648,17 @@ WRITE16_HANDLER( system32_sprite_control_w )
 
 READ32_HANDLER( multi32_sprite_control_r )
 {
-	return system32_sprite_control_r(space, offset*2+0, mem_mask) |
-	      (system32_sprite_control_r(space, offset*2+1, mem_mask >> 16) << 16);
+	return system32_sprite_control_r(machine, offset*2+0, mem_mask) |
+	      (system32_sprite_control_r(machine, offset*2+1, mem_mask >> 16) << 16);
 }
 
 
 WRITE32_HANDLER( multi32_sprite_control_w )
 {
 	if (ACCESSING_BITS_0_15)
-		system32_sprite_control_w(space, offset*2+0, data, mem_mask);
+		system32_sprite_control_w(machine, offset*2+0, data, mem_mask);
 	if (ACCESSING_BITS_16_31)
-		system32_sprite_control_w(space, offset*2+1, data >> 16, mem_mask >> 16);
+		system32_sprite_control_w(machine, offset*2+1, data >> 16, mem_mask >> 16);
 }
 
 
@@ -792,7 +798,7 @@ static tilemap *find_cache_entry(int page, int bank)
 
 static TILE_GET_INFO( get_tile_info )
 {
-	struct cache_entry *entry = (struct cache_entry *)param;
+	struct cache_entry *entry = param;
 	UINT16 data = system32_videoram[(entry->page & 0x7f) * 0x200 + tile_index];
 	SET_TILE_INFO(0, (entry->bank << 13) + (data & 0x1fff), (data >> 4) & 0x1ff, (data >> 14) & 3);
 }
@@ -954,8 +960,8 @@ static void update_tilemap_zoom(const device_config *screen, struct layer_info *
 	/* configure the layer */
 	opaque = 0;
 //opaque = (system32_videoram[0x1ff8e/2] >> (8 + bgnum)) & 1;
-//if (input_code_pressed(screen->machine, KEYCODE_Z) && bgnum == 0) opaque = 1;
-//if (input_code_pressed(screen->machine, KEYCODE_X) && bgnum == 1) opaque = 1;
+//if (input_code_pressed(KEYCODE_Z) && bgnum == 0) opaque = 1;
+//if (input_code_pressed(KEYCODE_X) && bgnum == 1) opaque = 1;
 
 	/* determine if we're flipped */
 	flip = ((system32_videoram[0x1ff00/2] >> 9) ^ (system32_videoram[0x1ff00/2] >> bgnum)) & 1;
@@ -1108,8 +1114,8 @@ static void update_tilemap_rowscroll(const device_config *screen, struct layer_i
 	/* configure the layer */
 	opaque = 0;
 //opaque = (system32_videoram[0x1ff8e/2] >> (8 + bgnum)) & 1;
-//if (input_code_pressed(screen->machine, KEYCODE_C) && bgnum == 2) opaque = 1;
-//if (input_code_pressed(screen->machine, KEYCODE_V) && bgnum == 3) opaque = 1;
+//if (input_code_pressed(KEYCODE_C) && bgnum == 2) opaque = 1;
+//if (input_code_pressed(KEYCODE_V) && bgnum == 3) opaque = 1;
 
 	/* determine if we're flipped */
 	flip = ((system32_videoram[0x1ff00/2] >> 9) ^ (system32_videoram[0x1ff00/2] >> bgnum)) & 1;
@@ -1565,11 +1571,11 @@ static UINT8 update_tilemaps(const device_config *screen, const rectangle *clipr
 static void sprite_erase_buffer(void)
 {
 	/* erase the visible sprite buffer and clear the checksums */
-	bitmap_fill(layer_data[MIXER_LAYER_SPRITES].bitmap, NULL, 0xffff);
+	fillbitmap(layer_data[MIXER_LAYER_SPRITES].bitmap, 0xffff, NULL);
 
 	/* for multi32, erase the other buffer as well */
 	if (is_multi32)
-		bitmap_fill(layer_data[MIXER_LAYER_MULTISPR].bitmap, NULL, 0xffff);
+		fillbitmap(layer_data[MIXER_LAYER_MULTISPR].bitmap, 0xffff, NULL);
 }
 
 
@@ -1691,7 +1697,7 @@ static void sprite_swap_buffers(void)
 		}																	\
 	}
 
-static int draw_one_sprite(running_machine *machine, UINT16 *data, int xoffs, int yoffs, const rectangle *clipin, const rectangle *clipout)
+static int draw_one_sprite(UINT16 *data, int xoffs, int yoffs, const rectangle *clipin, const rectangle *clipout)
 {
 	static const int transparency_masks[4][4] =
 	{
@@ -1702,8 +1708,8 @@ static int draw_one_sprite(running_machine *machine, UINT16 *data, int xoffs, in
 	};
 
 	bitmap_t *bitmap = layer_data[(!is_multi32 || !(data[3] & 0x0800)) ? MIXER_LAYER_SPRITES_2 : MIXER_LAYER_MULTISPR_2].bitmap;
-	UINT8 numbanks = memory_region_length(machine, "gfx2") / 0x400000;
-	const UINT32 *spritebase = (const UINT32 *)memory_region(machine, "gfx2");
+	UINT8 numbanks = memory_region_length(REGION_GFX2) / 0x400000;
+	const UINT32 *spritebase = (const UINT32 *)memory_region(REGION_GFX2);
 
 	int indirect = data[0] & 0x2000;
 	int indlocal = data[0] & 0x1000;
@@ -1892,7 +1898,7 @@ bail:
 
 
 
-static void sprite_render_list(running_machine *machine)
+static void sprite_render_list(void)
 {
 	rectangle outerclip, clipin, clipout;
 	int xoffs = 0, yoffs = 0;
@@ -1900,7 +1906,7 @@ static void sprite_render_list(running_machine *machine)
 	int spritenum = 0;
 	UINT16 *sprite;
 
-	profiler_mark_start(PROFILER_USER2);
+	profiler_mark(PROFILER_USER2);
 
 	logerror("----\n");
 
@@ -1923,7 +1929,7 @@ static void sprite_render_list(running_machine *machine)
 		{
 			/* command 0 = draw sprite */
 			case 0:
-				spritenum += 1 + draw_one_sprite(machine, sprite, xoffs, yoffs, &clipin, &clipout);
+				spritenum += 1 + draw_one_sprite(sprite, xoffs, yoffs, &clipin, &clipout);
 				break;
 
 			/* command 1 = set clipping */
@@ -1971,7 +1977,7 @@ static void sprite_render_list(running_machine *machine)
 		}
 	}
 
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 }
 
 
@@ -2373,6 +2379,7 @@ static void mix_all_layers(int which, int xoffs, bitmap_t *bitmap, const rectang
 
 static void print_mixer_data(int which)
 {
+#if PRINTF_MIXER_DATA
 	static int count = 0;
 	if (++count > 60 * 5)
 	{
@@ -2440,6 +2447,7 @@ static void print_mixer_data(int which)
 			mixer_control[which][0x2f]);
 		count = 0;
 	}
+#endif
 }
 
 VIDEO_UPDATE( system32 )
@@ -2455,31 +2463,33 @@ VIDEO_UPDATE( system32 )
 	/* if the display is off, punt */
 	if (!system32_displayenable[0])
 	{
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+		fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 		return 0;
 	}
 
 	/* update the tilemaps */
-	profiler_mark_start(PROFILER_USER1);
+	profiler_mark(PROFILER_USER1);
 	enablemask = update_tilemaps(screen, cliprect);
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 
 	/* debugging */
 #if QWERTY_LAYER_ENABLE
-	if (input_code_pressed(screen->machine, KEYCODE_Q)) enablemask = 0x01;
-	if (input_code_pressed(screen->machine, KEYCODE_W)) enablemask = 0x02;
-	if (input_code_pressed(screen->machine, KEYCODE_E)) enablemask = 0x04;
-	if (input_code_pressed(screen->machine, KEYCODE_R)) enablemask = 0x08;
-	if (input_code_pressed(screen->machine, KEYCODE_T)) enablemask = 0x10;
-	if (input_code_pressed(screen->machine, KEYCODE_Y)) enablemask = 0x20;
+	if (input_code_pressed(KEYCODE_Q)) enablemask = 0x01;
+	if (input_code_pressed(KEYCODE_W)) enablemask = 0x02;
+	if (input_code_pressed(KEYCODE_E)) enablemask = 0x04;
+	if (input_code_pressed(KEYCODE_R)) enablemask = 0x08;
+	if (input_code_pressed(KEYCODE_T)) enablemask = 0x10;
+	if (input_code_pressed(KEYCODE_Y)) enablemask = 0x20;
 #endif
 
 	/* do the mixing */
-	profiler_mark_start(PROFILER_USER3);
+	profiler_mark(PROFILER_USER3);
 	mix_all_layers(0, 0, bitmap, cliprect, enablemask);
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 
-	if (LOG_SPRITES && input_code_pressed(screen->machine, KEYCODE_L))
+#if LOG_SPRITES
+{
+	if (input_code_pressed(KEYCODE_L))
 	{
 		const rectangle *visarea = video_screen_get_visible_area(screen);
 		FILE *f = fopen("sprite.txt", "w");
@@ -2534,6 +2544,8 @@ VIDEO_UPDATE( system32 )
 		}
 		fclose(f);
 	}
+}
+#endif
 
 #if SHOW_ALPHA
 {
@@ -2557,13 +2569,13 @@ VIDEO_UPDATE( system32 )
 {
 	int showclip = -1;
 
-//  if (input_code_pressed(screen->machine, KEYCODE_V))
+//  if (input_code_pressed(KEYCODE_V))
 //      showclip = 0;
-//  if (input_code_pressed(screen->machine, KEYCODE_B))
+//  if (input_code_pressed(KEYCODE_B))
 //      showclip = 1;
-//  if (input_code_pressed(screen->machine, KEYCODE_N))
+//  if (input_code_pressed(KEYCODE_N))
 //      showclip = 2;
-//  if (input_code_pressed(screen->machine, KEYCODE_M))
+//  if (input_code_pressed(KEYCODE_M))
 //      showclip = 3;
 //  if (showclip != -1)
 for (showclip = 0; showclip < 4; showclip++)
@@ -2615,7 +2627,7 @@ for (showclip = 0; showclip < 4; showclip++)
 }
 #endif
 
-	if (PRINTF_MIXER_DATA) print_mixer_data(0);
+	print_mixer_data(0);
 	return 0;
 }
 
@@ -2624,7 +2636,7 @@ VIDEO_UPDATE( multi32 )
 {
 	UINT8 enablemask;
 
-	const device_config *left_screen  = devtag_get_device(screen->machine, "lscreen");
+	const device_config *left_screen  = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "left");
 
 	/* update the visible area */
 	if (system32_videoram[0x1ff00/2] & 0x8000)
@@ -2635,36 +2647,35 @@ VIDEO_UPDATE( multi32 )
 	/* if the display is off, punt */
 	if (!system32_displayenable[(screen == left_screen) ? 0 : 1])
 	{
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+		fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 		return 0;
 	}
 
 	/* update the tilemaps */
-	profiler_mark_start(PROFILER_USER1);
+	profiler_mark(PROFILER_USER1);
 	enablemask = update_tilemaps(screen, cliprect);
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 
 	/* debugging */
 #if QWERTY_LAYER_ENABLE
-	if (input_code_pressed(screen->machine, KEYCODE_Q)) enablemask = 0x01;
-	if (input_code_pressed(screen->machine, KEYCODE_W)) enablemask = 0x02;
-	if (input_code_pressed(screen->machine, KEYCODE_E)) enablemask = 0x04;
-	if (input_code_pressed(screen->machine, KEYCODE_R)) enablemask = 0x08;
-	if (input_code_pressed(screen->machine, KEYCODE_T)) enablemask = 0x10;
-	if (input_code_pressed(screen->machine, KEYCODE_Y)) enablemask = 0x20;
+	if (input_code_pressed(KEYCODE_Q)) enablemask = 0x01;
+	if (input_code_pressed(KEYCODE_W)) enablemask = 0x02;
+	if (input_code_pressed(KEYCODE_E)) enablemask = 0x04;
+	if (input_code_pressed(KEYCODE_R)) enablemask = 0x08;
+	if (input_code_pressed(KEYCODE_T)) enablemask = 0x10;
+	if (input_code_pressed(KEYCODE_Y)) enablemask = 0x20;
 #endif
 
 	/* do the mixing */
-	profiler_mark_start(PROFILER_USER3);
+	profiler_mark(PROFILER_USER3);
 	mix_all_layers(((screen == left_screen) ? 0 : 1), 0, bitmap, cliprect, enablemask);
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 
-if (PRINTF_MIXER_DATA)
-{
-	if (!input_code_pressed(screen->machine, KEYCODE_M)) print_mixer_data(0);
+	if (!input_code_pressed(KEYCODE_M)) print_mixer_data(0);
 	else print_mixer_data(1);
-}
-	if (LOG_SPRITES && input_code_pressed(screen->machine, KEYCODE_L))
+#if LOG_SPRITES
+{
+	if (input_code_pressed(KEYCODE_L))
 	{
 		const rectangle *visarea = video_screen_get_visible_area(screen);
 		FILE *f = fopen("sprite.txt", "w");
@@ -2679,6 +2690,8 @@ if (PRINTF_MIXER_DATA)
 		}
 		fclose(f);
 	}
+}
+#endif
 
 	return 0;
 }

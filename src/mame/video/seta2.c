@@ -124,27 +124,28 @@ WRITE16_HANDLER( seta2_vregs_w )
                grdians =  019a
     */
 
-	if ( seta2_vregs[offset] != COMBINE_DATA(&seta2_vregs[offset]) )
-		logerror("CPU #0 PC %06X: Video Reg %02X <- %04X\n",cpu_get_pc(space->cpu),offset*2,data);
-
+	COMBINE_DATA(&seta2_vregs[offset]);
 	switch( offset*2 )
 	{
 	case 0x1c:	// FLIP SCREEN (myangel)    <- this is actually zoom
-		flip_screen_set(space->machine,  data & 1 );
-		if (data & ~1)	logerror("CPU #0 PC %06X: flip screen unknown bits %04X\n",cpu_get_pc(space->cpu),data);
+		flip_screen_set( data & 1 );
+		if (data & ~1)	logerror("CPU #0 PC %06X: flip screen unknown bits %04X\n",activecpu_get_pc(),data);
 		break;
 	case 0x2a:	// FLIP X (pzlbowl)
-		flip_screen_x_set(space->machine,  data & 1 );
-		if (data & ~1)	logerror("CPU #0 PC %06X: flipx unknown bits %04X\n",cpu_get_pc(space->cpu),data);
+		flip_screen_x_set( data & 1 );
+		if (data & ~1)	logerror("CPU #0 PC %06X: flipx unknown bits %04X\n",activecpu_get_pc(),data);
 		break;
 	case 0x2c:	// FLIP Y (pzlbowl)
-		flip_screen_y_set(space->machine,  data & 1 );
-		if (data & ~1)	logerror("CPU #0 PC %06X: flipy unknown bits %04X\n",cpu_get_pc(space->cpu),data);
+		flip_screen_y_set( data & 1 );
+		if (data & ~1)	logerror("CPU #0 PC %06X: flipy unknown bits %04X\n",activecpu_get_pc(),data);
 		break;
 
 	case 0x30:	// BLANK SCREEN (pzlbowl, myangel)
-		if (data & ~1)	logerror("CPU #0 PC %06X: blank unknown bits %04X\n",cpu_get_pc(space->cpu),data);
+		if (data & ~1)	logerror("CPU #0 PC %06X: blank unknown bits %04X\n",activecpu_get_pc(),data);
 		break;
+
+	default:
+		logerror("CPU #0 PC %06X: Video Reg %02X <- %04X\n",activecpu_get_pc(),offset*2,data);
 	}
 }
 
@@ -285,11 +286,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 						{
 							for (tx = 0; tx <= tilesize; tx++)
 							{
-								drawgfx_transpen(bitmap, cliprect,machine->gfx[gfx],
+								drawgfx(bitmap, machine->gfx[gfx],
 										code ^ tx ^ (ty<<1),
 										color,
 										flipx, flipy,
-										px + (flipx ? tilesize-tx : tx) * 8, py + (flipy ? tilesize-ty : ty) * 8,0 );
+										px + (flipx ? tilesize-tx : tx) * 8, py + (flipy ? tilesize-ty : ty) * 8,
+										cliprect,TRANSPARENCY_PEN,0 );
 							}
 						}
 
@@ -327,11 +329,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 				{
 					for (x = 0; x <= sizex; x++)
 					{
-						drawgfx_transpen(bitmap, cliprect,machine->gfx[gfx],
+						drawgfx(bitmap, machine->gfx[gfx],
 								code++,
 								color,
 								flipx, flipy,
-								sx + (flipx ? sizex-x : x) * 8, sy + (flipy ? sizey-y : y) * 8,0 );
+								sx + (flipx ? sizex-x : x) * 8, sy + (flipy ? sizey-y : y) * 8,
+								cliprect,TRANSPARENCY_PEN,0 );
 					}
 				}
 			}
@@ -357,7 +360,7 @@ VIDEO_START( seta2 )
 	machine->gfx[4]->color_granularity = 16;
 	machine->gfx[5]->color_granularity = 16;
 
-	buffered_spriteram16 = auto_alloc_array(machine, UINT16, spriteram_size/2);
+	buffered_spriteram16 = auto_malloc(spriteram_size);
 
 	yoffset = 0;
 }
@@ -372,7 +375,7 @@ VIDEO_START( seta2_offset )
 VIDEO_UPDATE( seta2 )
 {
 	/* Black or pen 0? */
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	if (seta2_vregs[0x30/2] & 1)	return 0;		// BLANK SCREEN
 

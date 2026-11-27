@@ -118,7 +118,6 @@ The current set of Super Model is an example of type C
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
 #include "deprecat.h"
 #include "includes/kaneko16.h"
 #include "sound/okim6295.h"
@@ -143,19 +142,19 @@ static VIDEO_EOF( galpanic )
 static INTERRUPT_GEN( galpanic_interrupt )
 {
 	/* IRQ 3 drives the game, IRQ 5 updates the palette */
-	if (cpu_getiloops(device) != 0)
-		cpu_set_input_line(device, 5, HOLD_LINE);
+	if (cpu_getiloops() != 0)
+		cpunum_set_input_line(machine, 0, 5, HOLD_LINE);
 	else
-		cpu_set_input_line(device, 3, HOLD_LINE);
+		cpunum_set_input_line(machine, 0, 3, HOLD_LINE);
 }
 
 static INTERRUPT_GEN( galhustl_interrupt )
 {
-	switch ( cpu_getiloops(device) )
+	switch ( cpu_getiloops() )
 	{
-		case 2:  cpu_set_input_line(device, 5, HOLD_LINE); break;
-		case 1:  cpu_set_input_line(device, 4, HOLD_LINE); break;
-		case 0:  cpu_set_input_line(device, 3, HOLD_LINE); break;
+		case 2:  cpunum_set_input_line(machine, 0, 5, HOLD_LINE); break;
+		case 1:  cpunum_set_input_line(machine, 0, 4, HOLD_LINE); break;
+		case 0:  cpunum_set_input_line(machine, 0, 3, HOLD_LINE); break;
 	}
 }
 
@@ -164,7 +163,7 @@ static WRITE16_HANDLER( galpanic_6295_bankswitch_w )
 {
 	if (ACCESSING_BITS_8_15)
 	{
-		UINT8 *rom = memory_region(space->machine, "oki");
+		UINT8 *rom = memory_region(REGION_SOUND1);
 
 		memcpy(&rom[0x30000],&rom[0x40000 + ((data >> 8) & 0x0f) * 0x10000],0x10000);
 
@@ -177,7 +176,7 @@ static WRITE16_HANDLER( galpania_6295_bankswitch_w )
 {
 	if (ACCESSING_BITS_8_15)
 	{
-		UINT8 *rom = memory_region(space->machine, "oki");
+		UINT8 *rom = memory_region(REGION_SOUND1);
 
 		memcpy(&rom[0x30000],&rom[0x40000 + ((data >> 8) & 0x0f) * 0x10000],0x10000);
 	}
@@ -213,187 +212,246 @@ static WRITE16_HANDLER( galpanic_bgvideoram_mirror_w )
 	for(i = 0; i < 8; i++)
 	{
 		// or offset + i * 0x2000 ?
-		galpanic_bgvideoram_w(space, offset * 8 + i, data, mem_mask);
+		galpanic_bgvideoram_w(machine, offset * 8 + i, data, mem_mask);
 	}
 }
 
-static ADDRESS_MAP_START( galpanic_map, ADDRESS_SPACE_PROGRAM, 16 )
+static ADDRESS_MAP_START( galpanic, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x000000, 0x3fffff) AM_ROM
-	AM_RANGE(0x400000, 0x400001) AM_DEVREADWRITE8("oki", okim6295_r, okim6295_w, 0x00ff)
+	AM_RANGE(0x400000, 0x400001) AM_READWRITE(OKIM6295_status_0_lsb_r,OKIM6295_data_0_lsb_w)
 	AM_RANGE(0x500000, 0x51ffff) AM_RAM AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
-	AM_RANGE(0x520000, 0x53ffff) AM_RAM_WRITE(galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)	/* + work RAM */
-	AM_RANGE(0x600000, 0x6007ff) AM_RAM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
-	AM_RANGE(0x700000, 0x701fff) AM_READWRITE(pandora_spriteram_LSB_r, pandora_spriteram_LSB_w)
+	AM_RANGE(0x520000, 0x53ffff) AM_READWRITE(SMH_RAM,galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)	/* + work RAM */
+	AM_RANGE(0x600000, 0x6007ff) AM_READWRITE(SMH_RAM,galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
+	AM_RANGE(0x700000, 0x701fff) AM_READWRITE(pandora_spriteram_LSB_r, pandora_spriteram_LSB_w )
 	AM_RANGE(0x702000, 0x704fff) AM_RAM
-	AM_RANGE(0x800000, 0x800001) AM_READ_PORT("DSW1_P1")
-	AM_RANGE(0x800002, 0x800003) AM_READ_PORT("DSW2_P2")
-	AM_RANGE(0x800004, 0x800005) AM_READ_PORT("SYSTEM")
+	AM_RANGE(0x800000, 0x800001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x800002, 0x800003) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x800004, 0x800005) AM_READ(input_port_2_word_r)
 	AM_RANGE(0x900000, 0x900001) AM_WRITE(galpanic_6295_bankswitch_w)
 	AM_RANGE(0xa00000, 0xa00001) AM_WRITE(galpanic_coin_w)	/* coin counters */
-	AM_RANGE(0xb00000, 0xb00001) AM_WRITENOP	/* ??? */
-	AM_RANGE(0xc00000, 0xc00001) AM_WRITENOP	/* ??? */
-	AM_RANGE(0xd00000, 0xd00001) AM_WRITENOP	/* ??? */
+	AM_RANGE(0xb00000, 0xb00001) AM_WRITE(SMH_NOP)	/* ??? */
+	AM_RANGE(0xc00000, 0xc00001) AM_WRITE(SMH_NOP)	/* ??? */
+	AM_RANGE(0xd00000, 0xd00001) AM_WRITE(SMH_NOP)	/* ??? */
 	AM_RANGE(0xe00000, 0xe00015) AM_READWRITE(galpanib_calc_r,galpanib_calc_w) /* CALC1 MCU interaction (simulated) */
 ADDRESS_MAP_END
 
 static READ16_HANDLER( kludge )
 {
-	return mame_rand(space->machine) & 0x0700;
+	return mame_rand(Machine) & 0x0700;
 }
 
 /* a kludge! */
-static READ8_DEVICE_HANDLER( comad_okim6295_r )
+static READ16_HANDLER( comad_OKIM6295_status_0_msb_r )
 {
 	UINT16 retvalue;
 
-//  retvalue = okim6295_r(offset,mem_mask) << 8; // doesn't work, causes lockups when girls change..
-	retvalue = mame_rand(device->machine);
+//  retvalue = OKIM6295_status_0_msb_r(offset,mem_mask); // doesn't work, causes lockups when girls change..
+	retvalue = mame_rand(Machine);
 
 	return retvalue;
 }
 
-static ADDRESS_MAP_START( comad_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x4fffff) AM_ROM
-	AM_RANGE(0x500000, 0x51ffff) AM_RAM AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
-	AM_RANGE(0x520000, 0x53ffff) AM_RAM_WRITE(galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)	/* + work RAM */
-	AM_RANGE(0x600000, 0x6007ff) AM_RAM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
-	AM_RANGE(0x700000, 0x700fff) AM_RAM AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
-	AM_RANGE(0x800000, 0x800001) AM_READ_PORT("DSW1_P1")
-	AM_RANGE(0x800002, 0x800003) AM_READ_PORT("DSW2_P2")
-	AM_RANGE(0x800004, 0x800005) AM_READ_PORT("SYSTEM")
+static ADDRESS_MAP_START( comad_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x4fffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x500000, 0x51ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x520000, 0x53ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x600000, 0x6007ff) AM_READ(SMH_RAM)
+	AM_RANGE(0x700000, 0x700fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x800000, 0x800001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x800002, 0x800003) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x800004, 0x800005) AM_READ(input_port_2_word_r)
 //  AM_RANGE(0x800006, 0x800007)    ??
 	AM_RANGE(0x80000a, 0x80000b) AM_READ(kludge)	/* bits 8-a = timer? palette update code waits for them to be 111 */
 	AM_RANGE(0x80000c, 0x80000d) AM_READ(kludge)	/* missw96 bits 8-a = timer? palette update code waits for them to be 111 */
-	AM_RANGE(0x900000, 0x900001) AM_WRITE(galpania_6295_bankswitch_w)	/* not sure */
-	AM_RANGE(0xc00000, 0xc0ffff) AM_RAM				/* missw96 */
-	AM_RANGE(0xc80000, 0xc8ffff) AM_RAM				/* fantasia, newfant */
-	AM_RANGE(0xf00000, 0xf00001) AM_DEVREADWRITE8("oki", comad_okim6295_r, okim6295_w, 0xff00)	/* fantasia, missw96 */
-	AM_RANGE(0xf80000, 0xf80001) AM_DEVREADWRITE8("oki", comad_okim6295_r, okim6295_w, 0xff00)	/* newfant */
+	AM_RANGE(0xc00000, 0xc0ffff) AM_READ(SMH_RAM)	/* missw96 */
+	AM_RANGE(0xc80000, 0xc8ffff) AM_READ(SMH_RAM)	/* fantasia, newfant */
+	AM_RANGE(0xf00000, 0xf00001) AM_READ(comad_OKIM6295_status_0_msb_r)	/* fantasia, missw96 */
+	AM_RANGE(0xf80000, 0xf80001) AM_READ(comad_OKIM6295_status_0_msb_r)	/* newfant */
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( fantsia2_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x4fffff) AM_ROM
-	AM_RANGE(0x500000, 0x51ffff) AM_RAM AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
-	AM_RANGE(0x520000, 0x53ffff) AM_RAM_WRITE(galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)	/* + work RAM */
-	AM_RANGE(0x600000, 0x6007ff) AM_RAM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
-	AM_RANGE(0x700000, 0x700fff) AM_RAM AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
-	AM_RANGE(0x800000, 0x800001) AM_READ_PORT("DSW1_P1")
-	AM_RANGE(0x800002, 0x800003) AM_READ_PORT("DSW2_P2")
-	AM_RANGE(0x800004, 0x800005) AM_READ_PORT("SYSTEM")
+static ADDRESS_MAP_START( comad_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x4fffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x500000, 0x51ffff) AM_WRITE(SMH_RAM) AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
+	AM_RANGE(0x520000, 0x53ffff) AM_WRITE(galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)	/* + work RAM */
+	AM_RANGE(0x600000, 0x6007ff) AM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
+	AM_RANGE(0x700000, 0x700fff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
+	AM_RANGE(0x900000, 0x900001) AM_WRITE(galpania_6295_bankswitch_w)	/* not sure */
+	AM_RANGE(0xc00000, 0xc0ffff) AM_WRITE(SMH_RAM)	/* missw96 */
+	AM_RANGE(0xc80000, 0xc8ffff) AM_WRITE(SMH_RAM)	/* fantasia, newfant */
+	AM_RANGE(0xf00000, 0xf00001) AM_WRITE(OKIM6295_data_0_msb_w)	/* fantasia, missw96 */
+	AM_RANGE(0xf80000, 0xf80001) AM_WRITE(OKIM6295_data_0_msb_w)	/* newfant */
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( fantsia2_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x4fffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x500000, 0x51ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x520000, 0x53ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x600000, 0x6007ff) AM_READ(SMH_RAM)
+	AM_RANGE(0x700000, 0x700fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x800000, 0x800001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x800002, 0x800003) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x800004, 0x800005) AM_READ(input_port_2_word_r)
 //  AM_RANGE(0x800006, 0x800007)    ??
 	AM_RANGE(0x800008, 0x800009) AM_READ(kludge)	/* bits 8-a = timer? palette update code waits for them to be 111 */
+	AM_RANGE(0xf80000, 0xf8ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0xc80000, 0xc80001) AM_READ(comad_OKIM6295_status_0_msb_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( fantsia2_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x4fffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x500000, 0x51ffff) AM_WRITE(SMH_RAM) AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
+	AM_RANGE(0x520000, 0x53ffff) AM_WRITE(galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)	/* + work RAM */
+	AM_RANGE(0x600000, 0x6007ff) AM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
+	AM_RANGE(0x700000, 0x700fff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
 	AM_RANGE(0x900000, 0x900001) AM_WRITE(galpania_6295_bankswitch_w)	/* not sure */
-	AM_RANGE(0xa00000, 0xa00001) AM_WRITENOP	/* coin counters, + ? */
-	AM_RANGE(0xc80000, 0xc80001) AM_DEVREADWRITE8("oki", comad_okim6295_r, okim6295_w, 0xff00)
-	AM_RANGE(0xf80000, 0xf8ffff) AM_RAM
+	AM_RANGE(0xf80000, 0xf8ffff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0xa00000, 0xa00001) AM_WRITE(SMH_NOP)	/* coin counters, + ? */
+	AM_RANGE(0xc80000, 0xc80001) AM_WRITE(OKIM6295_data_0_msb_w)
 ADDRESS_MAP_END
 
 
-static ADDRESS_MAP_START( galhustl_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x0fffff) AM_ROM
-    AM_RANGE(0x500000, 0x51ffff) AM_RAM AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
+static ADDRESS_MAP_START( galhustl_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x0fffff) AM_READ(SMH_ROM)
+    AM_RANGE(0x500000, 0x51ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x580000, 0x583fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x600000, 0x6007ff) AM_READ(SMH_RAM)
+	AM_RANGE(0x600800, 0x600fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x680000, 0x68001f) AM_READ(SMH_RAM)
+	AM_RANGE(0x700000, 0x700fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x780000, 0x78001f) AM_READ(SMH_RAM)
+	AM_RANGE(0x800000, 0x800001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x800002, 0x800003) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x800004, 0x800005) AM_READ(input_port_2_word_r)
+	AM_RANGE(0xd00000, 0xd00001) AM_READ(OKIM6295_status_0_msb_r)
+	AM_RANGE(0xe80000, 0xe8ffff) AM_READ(SMH_RAM)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( galhustl_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x0fffff) AM_WRITE(SMH_ROM)
+    AM_RANGE(0x500000, 0x51ffff) AM_WRITE(SMH_RAM) AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
 	AM_RANGE(0x520000, 0x53ffff) AM_WRITE(galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)
-	AM_RANGE(0x580000, 0x583fff) AM_RAM_WRITE(galpanic_bgvideoram_mirror_w)
-	AM_RANGE(0x600000, 0x6007ff) AM_RAM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
-	AM_RANGE(0x600800, 0x600fff) AM_RAM	// writes only 1?
-	AM_RANGE(0x680000, 0x68001f) AM_RAM	// regs?
-	AM_RANGE(0x700000, 0x700fff) AM_RAM	AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
-	AM_RANGE(0x780000, 0x78001f) AM_RAM	// regs?
-	AM_RANGE(0x800000, 0x800001) AM_READ_PORT("DSW1_P1")
-	AM_RANGE(0x800002, 0x800003) AM_READ_PORT("DSW2_P2")
-	AM_RANGE(0x800004, 0x800005) AM_READ_PORT("SYSTEM")
+	AM_RANGE(0x580000, 0x583fff) AM_WRITE(galpanic_bgvideoram_mirror_w)
+	AM_RANGE(0x600000, 0x6007ff) AM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
+	AM_RANGE(0x600800, 0x600fff) AM_WRITE(SMH_RAM) // writes only 1?
+	AM_RANGE(0x680000, 0x68001f) AM_WRITE(SMH_RAM) // regs?
+	AM_RANGE(0x700000, 0x700fff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
+	AM_RANGE(0x780000, 0x78001f) AM_WRITE(SMH_RAM) // regs?
+	AM_RANGE(0xa00000, 0xa00001) AM_WRITE(SMH_NOP) // ?
 	AM_RANGE(0x900000, 0x900001) AM_WRITE(galpania_6295_bankswitch_w)
-	AM_RANGE(0xa00000, 0xa00001) AM_WRITENOP // ?
-	AM_RANGE(0xd00000, 0xd00001) AM_DEVREADWRITE8("oki", okim6295_r, okim6295_w, 0xff00)
-	AM_RANGE(0xe80000, 0xe8ffff) AM_RAM
+	AM_RANGE(0xd00000, 0xd00001) AM_WRITE(OKIM6295_data_0_msb_w)
+	AM_RANGE(0xe80000, 0xe8ffff) AM_WRITE(SMH_RAM)
 ADDRESS_MAP_END
 
-#ifdef UNUSED_FUNCTION
+/*
 READ16_HANDLER( zipzap_random_read )
 {
-    return mame_rand(space->machine);
+    return mame_rand(Machine);
 }
-#endif
+*/
+static ADDRESS_MAP_START( zipzap_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x4fffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x500000, 0x51ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x520000, 0x53ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x580000, 0x583fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x600000, 0x600fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x680000, 0x68001f) AM_READ(SMH_RAM)
+	AM_RANGE(0x700000, 0x71ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x780000, 0x78001f) AM_READ(SMH_RAM)
+	AM_RANGE(0x800000, 0x800001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x800002, 0x800003) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x800004, 0x800005) AM_READ(input_port_2_word_r)
 
-static ADDRESS_MAP_START( zipzap_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x4fffff) AM_ROM
-	AM_RANGE(0x500000, 0x51ffff) AM_RAM AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
-	AM_RANGE(0x520000, 0x53ffff) AM_RAM_WRITE(galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)
-	AM_RANGE(0x580000, 0x583fff) AM_RAM_WRITE(galpanic_bgvideoram_mirror_w)
-	AM_RANGE(0x600000, 0x600fff) AM_RAM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
-	AM_RANGE(0x680000, 0x68001f) AM_RAM
-	AM_RANGE(0x700000, 0x700fff) AM_RAM AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
-	AM_RANGE(0x701000, 0x71ffff) AM_RAM
-	AM_RANGE(0x780000, 0x78001f) AM_RAM
-	AM_RANGE(0x800000, 0x800001) AM_READ_PORT("DSW1_P1")
-	AM_RANGE(0x800002, 0x800003) AM_READ_PORT("DSW2_P2")
-	AM_RANGE(0x800004, 0x800005) AM_READ_PORT("SYSTEM")
+	AM_RANGE(0xc00000, 0xc00001) AM_READ(comad_OKIM6295_status_0_msb_r)
 
-	AM_RANGE(0x900000, 0x900001) AM_WRITE(galpania_6295_bankswitch_w)
-
-	AM_RANGE(0xc00000, 0xc00001) AM_DEVREADWRITE8("oki", comad_okim6295_r, okim6295_w, 0xff00)
-
-	AM_RANGE(0xc80000, 0xc8ffff) AM_RAM		// main ram
+	AM_RANGE(0xc80000, 0xc8ffff) AM_READ(SMH_RAM)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( supmodel_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x4fffff) AM_ROM
-	AM_RANGE(0x500000, 0x51ffff) AM_RAM AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
-	AM_RANGE(0x520000, 0x53ffff) AM_RAM_WRITE(galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)
-//  AM_RANGE(0x580000, 0x583fff) AM_RAM_WRITE(galpanic_bgvideoram_mirror_w) // can't be right, causes half the display to vanish at times!
-	AM_RANGE(0x600000, 0x600fff) AM_RAM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
-	AM_RANGE(0x680000, 0x68001f) AM_RAM
-	AM_RANGE(0x700000, 0x700fff) AM_RAM AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
-	AM_RANGE(0x780000, 0x78001f) AM_RAM
-	AM_RANGE(0x800000, 0x800001) AM_READ_PORT("DSW1_P1")
-	AM_RANGE(0x800002, 0x800003) AM_READ_PORT("DSW2_P2")
-	AM_RANGE(0x800004, 0x800005) AM_READ_PORT("SYSTEM")
+static ADDRESS_MAP_START( zipzap_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x4fffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x500000, 0x51ffff) AM_WRITE(SMH_RAM) AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
+	AM_RANGE(0x520000, 0x53ffff) AM_WRITE(galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)
+	AM_RANGE(0x580000, 0x583fff) AM_WRITE(galpanic_bgvideoram_mirror_w)
+	AM_RANGE(0x600000, 0x600fff) AM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
+	AM_RANGE(0x680000, 0x68001f) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x700000, 0x700fff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
+	AM_RANGE(0x701000, 0x71ffff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x780000, 0x78001f) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x900000, 0x900001) AM_WRITE(galpania_6295_bankswitch_w)
+	AM_RANGE(0xc00000, 0xc00001) AM_WRITE(OKIM6295_data_0_msb_w)
+	AM_RANGE(0xc80000, 0xc8ffff) AM_WRITE(SMH_RAM) // main ram
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( supmodel_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x4fffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x500000, 0x51ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x520000, 0x53ffff) AM_READ(SMH_RAM)
+//  AM_RANGE(0x580000, 0x583fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x600000, 0x600fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x680000, 0x68001f) AM_READ(SMH_RAM)
+	AM_RANGE(0x700000, 0x700fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x780000, 0x78001f) AM_READ(SMH_RAM)
+	AM_RANGE(0x800000, 0x800001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x800002, 0x800003) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x800004, 0x800005) AM_READ(input_port_2_word_r)
 	AM_RANGE(0x800006, 0x800007) AM_READ(kludge)
 	AM_RANGE(0x800008, 0x800009) AM_READ(kludge)
+	AM_RANGE(0xc80000, 0xc8ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0xf80000, 0xf80001) AM_READ(comad_OKIM6295_status_0_msb_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( supmodel_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x4fffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x500000, 0x51ffff) AM_WRITE(SMH_RAM) AM_BASE(&galpanic_fgvideoram) AM_SIZE(&galpanic_fgvideoram_size)
+	AM_RANGE(0x520000, 0x53ffff) AM_WRITE(galpanic_bgvideoram_w) AM_BASE(&galpanic_bgvideoram)
+//  AM_RANGE(0x580000, 0x583fff) AM_WRITE(galpanic_bgvideoram_mirror_w) // can't be right, causes half the display to vanish at times!
+	AM_RANGE(0x600000, 0x600fff) AM_WRITE(galpanic_paletteram_w) AM_BASE(&paletteram16)	/* 1024 colors, but only 512 seem to be used */
+	AM_RANGE(0x680000, 0x68001f) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x700000, 0x700fff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
+	AM_RANGE(0x780000, 0x78001f) AM_WRITE(SMH_RAM)
 	AM_RANGE(0x900000, 0x900001) AM_WRITE(galpania_6295_bankswitch_w)	/* not sure */
-	AM_RANGE(0xa00000, 0xa00001) AM_WRITENOP
-	AM_RANGE(0xc80000, 0xc8ffff) AM_RAM
-	AM_RANGE(0xd80000, 0xd80001) AM_WRITENOP
-	AM_RANGE(0xe00012, 0xe00013) AM_WRITENOP
-	AM_RANGE(0xe80000, 0xe80001) AM_WRITENOP
-	AM_RANGE(0xf80000, 0xf80001) AM_DEVREADWRITE8("oki", comad_okim6295_r, okim6295_w, 0xff00)
+	AM_RANGE(0xa00000, 0xa00001) AM_WRITE(SMH_NOP)
+	AM_RANGE(0xc80000, 0xc8ffff) AM_WRITE(SMH_RAM) // main ram
+	AM_RANGE(0xd80000, 0xd80001) AM_WRITE(SMH_NOP)
+	AM_RANGE(0xe00012, 0xe00013) AM_WRITE(SMH_NOP)
+	AM_RANGE(0xe80000, 0xe80001) AM_WRITE(SMH_NOP)
+	AM_RANGE(0xf80000, 0xf80001) AM_WRITE(OKIM6295_data_0_msb_w)
 ADDRESS_MAP_END
 
 #define COMMON_COIN0\
 	PORT_DIPNAME( 0x0030, 0x0030, DEF_STR( Coin_A ) )\
 	PORT_DIPSETTING(      0x0020, DEF_STR( 2C_1C ) )\
 	PORT_DIPSETTING(      0x0030, DEF_STR( 1C_1C ) )\
-	PORT_DIPSETTING(      0x0010, DEF_STR( 1C_2C ) )	PORT_CONDITION("DSW1_P1",0x0008,PORTCOND_EQUALS,0x0008)\
-	PORT_DIPSETTING(      0x0010, DEF_STR( 1C_3C ) )	PORT_CONDITION("DSW1_P1",0x0008,PORTCOND_EQUALS,0x0000)\
-	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_4C ) )	PORT_CONDITION("DSW1_P1",0x0008,PORTCOND_EQUALS,0x0000)\
-	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_6C ) )	PORT_CONDITION("DSW1_P1",0x0008,PORTCOND_EQUALS,0x0008)\
+	PORT_DIPSETTING(      0x0010, DEF_STR( 1C_2C ) )	PORT_CONDITION("DSW1",0x0008,PORTCOND_EQUALS,0x0008)\
+	PORT_DIPSETTING(      0x0010, DEF_STR( 1C_3C ) )	PORT_CONDITION("DSW1",0x0008,PORTCOND_EQUALS,0x0000)\
+	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_4C ) )	PORT_CONDITION("DSW1",0x0008,PORTCOND_EQUALS,0x0000)\
+	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_6C ) )	PORT_CONDITION("DSW1",0x0008,PORTCOND_EQUALS,0x0008)\
 	PORT_DIPNAME( 0x00c0, 0x00c0, DEF_STR( Coin_B ) )\
 	PORT_DIPSETTING(      0x0080, DEF_STR( 2C_1C ) )\
 	PORT_DIPSETTING(      0x00c0, DEF_STR( 1C_1C ) )\
-	PORT_DIPSETTING(      0x0040, DEF_STR( 1C_2C ) )	PORT_CONDITION("DSW1_P1",0x0008,PORTCOND_EQUALS,0x0008)\
-	PORT_DIPSETTING(      0x0040, DEF_STR( 1C_3C ) )	PORT_CONDITION("DSW1_P1",0x0008,PORTCOND_EQUALS,0x0000)\
-	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_4C ) )	PORT_CONDITION("DSW1_P1",0x0008,PORTCOND_EQUALS,0x0000)\
-	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_6C ) )	PORT_CONDITION("DSW1_P1",0x0008,PORTCOND_EQUALS,0x0008)
+	PORT_DIPSETTING(      0x0040, DEF_STR( 1C_2C ) )	PORT_CONDITION("DSW1",0x0008,PORTCOND_EQUALS,0x0008)\
+	PORT_DIPSETTING(      0x0040, DEF_STR( 1C_3C ) )	PORT_CONDITION("DSW1",0x0008,PORTCOND_EQUALS,0x0000)\
+	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_4C ) )	PORT_CONDITION("DSW1",0x0008,PORTCOND_EQUALS,0x0000)\
+	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_6C ) )	PORT_CONDITION("DSW1",0x0008,PORTCOND_EQUALS,0x0008)
 
 #define COMMON_COIN1\
 	PORT_DIPNAME( 0x0030, 0x0030, DEF_STR( Coin_A ) )\
 	PORT_DIPSETTING(      0x0020, DEF_STR( 2C_1C ) )\
 	PORT_DIPSETTING(      0x0030, DEF_STR( 1C_1C ) )\
-	PORT_DIPSETTING(      0x0010, DEF_STR( 1C_2C ) )	PORT_CONDITION("DSW2_P2",0x0008,PORTCOND_EQUALS,0x0008)\
-	PORT_DIPSETTING(      0x0010, DEF_STR( 1C_3C ) )	PORT_CONDITION("DSW2_P2",0x0008,PORTCOND_EQUALS,0x0000)\
-	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_4C ) )	PORT_CONDITION("DSW2_P2",0x0008,PORTCOND_EQUALS,0x0000)\
-	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_6C ) )	PORT_CONDITION("DSW2_P2",0x0008,PORTCOND_EQUALS,0x0008)\
+	PORT_DIPSETTING(      0x0010, DEF_STR( 1C_2C ) )	PORT_CONDITION("DSW2",0x0008,PORTCOND_EQUALS,0x0008)\
+	PORT_DIPSETTING(      0x0010, DEF_STR( 1C_3C ) )	PORT_CONDITION("DSW2",0x0008,PORTCOND_EQUALS,0x0000)\
+	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_4C ) )	PORT_CONDITION("DSW2",0x0008,PORTCOND_EQUALS,0x0000)\
+	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_6C ) )	PORT_CONDITION("DSW2",0x0008,PORTCOND_EQUALS,0x0008)\
 	PORT_DIPNAME( 0x00c0, 0x00c0, DEF_STR( Coin_B ) )\
 	PORT_DIPSETTING(      0x0080, DEF_STR( 2C_1C ) )\
 	PORT_DIPSETTING(      0x00c0, DEF_STR( 1C_1C ) )\
-	PORT_DIPSETTING(      0x0040, DEF_STR( 1C_2C ) )	PORT_CONDITION("DSW2_P2",0x0008,PORTCOND_EQUALS,0x0008)\
-	PORT_DIPSETTING(      0x0040, DEF_STR( 1C_3C ) )	PORT_CONDITION("DSW2_P2",0x0008,PORTCOND_EQUALS,0x0000)\
-	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_4C ) )	PORT_CONDITION("DSW2_P2",0x0008,PORTCOND_EQUALS,0x0000)\
-	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_6C ) )	PORT_CONDITION("DSW2_P2",0x0008,PORTCOND_EQUALS,0x0008)
+	PORT_DIPSETTING(      0x0040, DEF_STR( 1C_2C ) )	PORT_CONDITION("DSW2",0x0008,PORTCOND_EQUALS,0x0008)\
+	PORT_DIPSETTING(      0x0040, DEF_STR( 1C_3C ) )	PORT_CONDITION("DSW2",0x0008,PORTCOND_EQUALS,0x0000)\
+	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_4C ) )	PORT_CONDITION("DSW2",0x0008,PORTCOND_EQUALS,0x0000)\
+	PORT_DIPSETTING(      0x0000, DEF_STR( 1C_6C ) )	PORT_CONDITION("DSW2",0x0008,PORTCOND_EQUALS,0x0008)
 
 
 static INPUT_PORTS_START( galpanic )
-	PORT_START("DSW1_P1")
+	PORT_START_TAG("DSW1")
 	PORT_DIPNAME( 0x0001, 0x0001, DEF_STR( Unused ) )
 	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
@@ -436,7 +494,7 @@ static INPUT_PORTS_START( galpanic )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("DSW2_P2")
+	PORT_START
 	PORT_DIPNAME( 0x0003, 0x0003, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(      0x0002, DEF_STR( Easy ) )
 	PORT_DIPSETTING(      0x0003, DEF_STR( Normal ) )
@@ -468,7 +526,7 @@ static INPUT_PORTS_START( galpanic )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x00ff, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_START2 )
@@ -481,7 +539,7 @@ static INPUT_PORTS_START( galpanic )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( galpania )
-	PORT_START("DSW1_P1")
+	PORT_START_TAG("DSW1")
 	PORT_DIPNAME( 0x0001, 0x0001, DEF_STR( Unused ) )
 	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
@@ -515,7 +573,7 @@ static INPUT_PORTS_START( galpania )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("DSW2_P2")
+	PORT_START
 	PORT_DIPNAME( 0x0003, 0x0003, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(      0x0002, DEF_STR( Easy ) )
 	PORT_DIPSETTING(      0x0003, DEF_STR( Normal ) )
@@ -547,7 +605,7 @@ static INPUT_PORTS_START( galpania )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x00ff, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_START2 )
@@ -560,7 +618,7 @@ static INPUT_PORTS_START( galpania )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( fantasia )
-	PORT_START("DSW1_P1")
+	PORT_START
 	PORT_DIPNAME( 0x0003, 0x0003, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(      0x0002, DEF_STR( Easy ) )
 	PORT_DIPSETTING(      0x0003, DEF_STR( Normal ) )
@@ -592,7 +650,7 @@ static INPUT_PORTS_START( fantasia )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("DSW2_P2")
+	PORT_START_TAG("DSW2")
 	PORT_DIPNAME( 0x0001, 0x0001, DEF_STR( Unused ) )
 	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
@@ -613,7 +671,7 @@ static INPUT_PORTS_START( fantasia )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x00ff, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_START2 )
@@ -627,7 +685,7 @@ INPUT_PORTS_END
 
 /* Same as 'fantasia', but no "Service Mode" Dip Switch (and thus no "hidden" buttons) */
 static INPUT_PORTS_START( missw96 )
-	PORT_START("DSW1_P1")
+	PORT_START
 	PORT_DIPNAME( 0x0003, 0x0003, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(      0x0002, DEF_STR( Easy ) )
 	PORT_DIPSETTING(      0x0003, DEF_STR( Normal ) )
@@ -659,7 +717,7 @@ static INPUT_PORTS_START( missw96 )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("DSW2_P2")
+	PORT_START_TAG("DSW2")
 	PORT_DIPNAME( 0x0001, 0x0001, DEF_STR( Unused ) )
 	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
@@ -682,7 +740,7 @@ static INPUT_PORTS_START( missw96 )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x00ff, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_START2 )
@@ -695,7 +753,7 @@ static INPUT_PORTS_START( missw96 )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( galhustl )
-	PORT_START("DSW1_P1")
+	PORT_START
 	PORT_DIPNAME( 0x0003, 0x0003, DEF_STR( Lives ) )
 	PORT_DIPSETTING(      0x0000, "6" )
 	PORT_DIPSETTING(      0x0001, "7" )
@@ -726,7 +784,7 @@ static INPUT_PORTS_START( galhustl )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(1)
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("DSW2_P2")
+	PORT_START
 	PORT_DIPNAME( 0x0007, 0x0007, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( 4C_1C ) )
 	PORT_DIPSETTING(      0x0001, DEF_STR( 3C_1C ) )
@@ -758,7 +816,7 @@ static INPUT_PORTS_START( galhustl )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x00ff, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_START2 )
@@ -771,7 +829,7 @@ static INPUT_PORTS_START( galhustl )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( zipzap )
-	PORT_START("DSW1_P1")
+	PORT_START
 	PORT_DIPNAME( 0x0001, 0x0001, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
@@ -804,7 +862,7 @@ static INPUT_PORTS_START( zipzap )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(1)
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("DSW2_P2")
+	PORT_START
 	PORT_DIPNAME( 0x0003, 0x0003, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( 3C_1C ) )
 	PORT_DIPSETTING(      0x0001, DEF_STR( 2C_1C ) )
@@ -837,7 +895,7 @@ static INPUT_PORTS_START( zipzap )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x00ff, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_START2 )
@@ -864,7 +922,7 @@ static const gfx_layout spritelayout =
 };
 
 static GFXDECODE_START( galpanic )
-	GFXDECODE_ENTRY( "gfx1", 0, spritelayout,  256, 16 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, spritelayout,  256, 16 )
 GFXDECODE_END
 
 
@@ -872,12 +930,12 @@ GFXDECODE_END
 static MACHINE_DRIVER_START( galpanic )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68000, XTAL_12MHz) /* verified on pcb */
-	MDRV_CPU_PROGRAM_MAP(galpanic_map)
+	MDRV_CPU_ADD_TAG("main", M68000, XTAL_12MHz) /* verified on pcb */
+	MDRV_CPU_PROGRAM_MAP(galpanic,0)
 	MDRV_CPU_VBLANK_INT_HACK(galpanic_interrupt,2)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0)	/* frames per second, vblank duration */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -895,8 +953,8 @@ static MACHINE_DRIVER_START( galpanic )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki", OKIM6295, XTAL_12MHz/6) /* verified on pcb */
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7low) /* verified on pcb */
+	MDRV_SOUND_ADD_TAG("oki", OKIM6295, XTAL_12MHz/6) /* verified on pcb */
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7low) /* verified on pcb */
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -907,36 +965,36 @@ static MACHINE_DRIVER_START( galpania )
 	MDRV_IMPORT_FROM(galpanic)
 
 	/* arm watchdog */
-	MDRV_WATCHDOG_TIME_INIT(SEC(3))	/* a guess, and certainly wrong */
+	MDRV_WATCHDOG_TIME_INIT(UINT64_ATTOTIME_IN_SEC(3))	/* a guess, and certainly wrong */
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( comad )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(galpanic)
-	MDRV_CPU_REPLACE("maincpu", M68000, 10000000)
-	MDRV_CPU_PROGRAM_MAP(comad_map)
+	MDRV_CPU_REPLACE("main", M68000, 10000000)
+	MDRV_CPU_PROGRAM_MAP(comad_readmem,comad_writemem)
 
 	/* video hardware */
 	MDRV_VIDEO_UPDATE(comad)
-	MDRV_VIDEO_EOF(0)
+	MDRV_VIDEO_EOF(NULL)
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( supmodel )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(comad)
-	MDRV_CPU_REPLACE("maincpu", M68000, 12000000)	/* ? */
-	MDRV_CPU_PROGRAM_MAP(supmodel_map)
+	MDRV_CPU_REPLACE("main", M68000, 12000000)	/* ? */
+	MDRV_CPU_PROGRAM_MAP(supmodel_readmem,supmodel_writemem)
 	MDRV_CPU_VBLANK_INT_HACK(galpanic_interrupt,2)
 
 	/* video hardware */
 	MDRV_VIDEO_UPDATE(comad)
-	MDRV_VIDEO_EOF(0)
+	MDRV_VIDEO_EOF(NULL)
 
 	/* sound hardware */
 	MDRV_SOUND_REPLACE("oki", OKIM6295, 1584000)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // clock frequency & pin 7 not verified
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high) // clock frequency & pin 7 not verified
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -945,38 +1003,37 @@ static MACHINE_DRIVER_START( fantsia2 )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(comad)
-	MDRV_CPU_REPLACE("maincpu", M68000, 12000000)	/* ? */
-	MDRV_CPU_PROGRAM_MAP(fantsia2_map)
+	MDRV_CPU_REPLACE("main", M68000, 12000000)	/* ? */
+	MDRV_CPU_PROGRAM_MAP(fantsia2_readmem,fantsia2_writemem)
 
 	/* video hardware */
 	MDRV_VIDEO_UPDATE(comad)
-	MDRV_VIDEO_EOF(0)
+	MDRV_VIDEO_EOF(NULL)
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( galhustl )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(comad)
-	MDRV_CPU_REPLACE("maincpu", M68000, 12000000)	/* ? */
-	MDRV_CPU_PROGRAM_MAP(galhustl_map)
+	MDRV_CPU_REPLACE("main", M68000, 12000000)	/* ? */
+	MDRV_CPU_PROGRAM_MAP(galhustl_readmem,galhustl_writemem)
 	MDRV_CPU_VBLANK_INT_HACK(galhustl_interrupt,3)
 
 	/* video hardware */
 	MDRV_VIDEO_UPDATE(comad)
-	MDRV_VIDEO_EOF(0)
-
-	/* sound hardware */
-	MDRV_SOUND_REPLACE("oki", OKIM6295, 1056000)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // clock frequency & pin 7 not verified
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
+	MDRV_VIDEO_EOF(NULL)
 MACHINE_DRIVER_END
+
+
+
+
 
 static MACHINE_DRIVER_START( zipzap )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(comad)
-	MDRV_CPU_REPLACE("maincpu", M68000, 12000000)	/* ? */
-	MDRV_CPU_PROGRAM_MAP(zipzap_map)
+	MDRV_CPU_REPLACE("main", M68000, 12000000)	/* ? */
+	MDRV_CPU_PROGRAM_MAP(zipzap_readmem,zipzap_writemem)
 	MDRV_CPU_VBLANK_INT_HACK(galhustl_interrupt,3)
 
 	/* video hardware */
@@ -984,7 +1041,7 @@ static MACHINE_DRIVER_START( zipzap )
 
 	/* sound hardware */
 	MDRV_SOUND_REPLACE("oki", OKIM6295, 1056000)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // clock frequency & pin 7 not verified
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high) // clock frequency & pin 7 not verified
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -996,7 +1053,7 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( galpanic ) /* PAMERA-04 PCB with the PAMERA-SUB daughter card and unpopulated CALC1 MCU socket */
-	ROM_REGION( 0x400000, "maincpu", 0 )	/* 68000 code */
+	ROM_REGION( 0x400000, REGION_CPU1, 0 )	/* 68000 code */
 	ROM_LOAD16_BYTE( "pm110.4m2",    0x000000, 0x80000, CRC(ae6b17a8) SHA1(f3a625eef45cc85cdf9760f77ea7ce93387911f9) )
 	ROM_LOAD16_BYTE( "pm109.4m1",    0x000001, 0x80000, CRC(b85d792d) SHA1(0ed78e15f6e58285ce6944200b023ada1e673b0e) )
 	ROM_LOAD16_BYTE( "pm112.subic6", 0x000000, 0x20000, CRC(7b972b58) SHA1(a7f619fca665b15f4f004ae739f5776ee2d4d432) ) /* Located on the PAMERA-SUB daughter card */
@@ -1008,18 +1065,18 @@ ROM_START( galpanic ) /* PAMERA-04 PCB with the PAMERA-SUB daughter card and unp
 	ROM_LOAD16_BYTE( "pm002e.17",    0x300001, 0x80000, CRC(713ee898) SHA1(c9f608a57fb90e5ee15eb76a74a7afcc406d5b4e) )
 	ROM_LOAD16_BYTE( "pm003e.16",    0x300000, 0x80000, CRC(6bb060fd) SHA1(4fc3946866c5a55e8340b62b5ad9beae723ce0da) )
 
-	ROM_REGION( 0x100000, "gfx1", 0 )	/* sprites */
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE )	/* sprites */
 	ROM_LOAD( "pm006e.67",    0x000000, 0x100000, CRC(57aec037) SHA1(e6ba095b6892d4dcd76ba3343a97dd98ae29dc24) )
 
-	ROM_REGION( 0x140000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
 	ROM_LOAD( "pm008e.l",     0x00000, 0x80000, CRC(d9379ba8) SHA1(5ae7c743319b1a12f2b101a9f0f8fe0728ed1476) )
 	ROM_RELOAD(               0x40000, 0x80000 )
 	ROM_LOAD( "pm007e.u",     0xc0000, 0x80000, CRC(c7ed7950) SHA1(133258b058d3c562208d0d00b9fac71202647c32) )
 ROM_END
 
-ROM_START( galpanica ) /* PAMERA-04 PCB with the CALC1 MCU used */
-	ROM_REGION( 0x400000, "maincpu", 0 )	/* 68000 code */
+ROM_START( galpania ) /* PAMERA-04 PCB with the CALC1 MCU used */
+	ROM_REGION( 0x400000, REGION_CPU1, 0 )	/* 68000 code */
 	ROM_LOAD16_BYTE( "pm110.4m2",    0x000000, 0x80000, CRC(ae6b17a8) SHA1(f3a625eef45cc85cdf9760f77ea7ce93387911f9) )
 	ROM_LOAD16_BYTE( "pm109.4m1",    0x000001, 0x80000, CRC(b85d792d) SHA1(0ed78e15f6e58285ce6944200b023ada1e673b0e) )
 	ROM_LOAD16_BYTE( "pm004e.8",     0x100001, 0x80000, CRC(d3af52bc) SHA1(46be057106388578defecab1cdd1793ec76ebe92) )
@@ -1029,47 +1086,47 @@ ROM_START( galpanica ) /* PAMERA-04 PCB with the CALC1 MCU used */
 	ROM_LOAD16_BYTE( "pm002e.17",    0x300001, 0x80000, CRC(713ee898) SHA1(c9f608a57fb90e5ee15eb76a74a7afcc406d5b4e) )
 	ROM_LOAD16_BYTE( "pm003e.16",    0x300000, 0x80000, CRC(6bb060fd) SHA1(4fc3946866c5a55e8340b62b5ad9beae723ce0da) )
 
-	ROM_REGION( 0x100000, "gfx1", 0 )	/* sprites */
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE )	/* sprites */
 	ROM_LOAD( "pm006e.67",    0x000000, 0x100000, CRC(57aec037) SHA1(e6ba095b6892d4dcd76ba3343a97dd98ae29dc24) )
 
-	ROM_REGION( 0x140000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
 	ROM_LOAD( "pm008e.l",     0x00000, 0x80000, CRC(d9379ba8) SHA1(5ae7c743319b1a12f2b101a9f0f8fe0728ed1476) )
 	ROM_RELOAD(               0x40000, 0x80000 )
 	ROM_LOAD( "pm007e.u",     0xc0000, 0x80000, CRC(c7ed7950) SHA1(133258b058d3c562208d0d00b9fac71202647c32) )
 ROM_END
 
+ROM_START( fantasia )
+	ROM_REGION( 0x500000, REGION_CPU1, 0 )	/* 68000 code */
+	ROM_LOAD16_BYTE( "prog2_16.rom", 0x000000, 0x80000, CRC(e27c6c57) SHA1(420b66928c46e76fa2496f221691dd6c34542287) )
+	ROM_LOAD16_BYTE( "prog1_13.rom", 0x000001, 0x80000, CRC(68d27413) SHA1(84cb7d6523325496469d621f6f4da1b719162147) )
+	ROM_LOAD16_BYTE( "iscr6_09.rom", 0x100000, 0x80000, CRC(2a588393) SHA1(ef66ed94dd40a95a9b0fb5c3b075c1f654f60927) )
+	ROM_LOAD16_BYTE( "iscr5_05.rom", 0x100001, 0x80000, CRC(6160e0f0) SHA1(faec9d082c9039885afa4560aa87c05e9ecb5217) )
+	ROM_LOAD16_BYTE( "iscr4_08.rom", 0x200000, 0x80000, CRC(f776b743) SHA1(bd4d666ede454a56181e109745ac4b3203b2a87c) )
+	ROM_LOAD16_BYTE( "iscr3_04.rom", 0x200001, 0x80000, CRC(5df0dff2) SHA1(62ebd3c79f2e8ab30d6862cc4bf80f1b56f1f572) )
+	ROM_LOAD16_BYTE( "iscr2_07.rom", 0x300000, 0x80000, CRC(5707d861) SHA1(33f1cff693dfcb04edbf8738d3ea2a1884e6ff0c) )
+	ROM_LOAD16_BYTE( "iscr1_03.rom", 0x300001, 0x80000, CRC(36cb811a) SHA1(403cef012990b0e01b481b8afc6b5811e7137833) )
+	ROM_LOAD16_BYTE( "imag2_10.rom", 0x400000, 0x80000, CRC(1f14a395) SHA1(12ca5a5a30963ecf90f5a006029aa1098b9ee1df) )
+	ROM_LOAD16_BYTE( "imag1_06.rom", 0x400001, 0x80000, CRC(faf870e4) SHA1(163a9aa3e5c550d3760d32e31048a7aa1f93db7f) )
 
-/*
-Fantasia II
-Comad, 1997
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE )	/* sprites */
+	ROM_LOAD( "obj1_17.rom",  0x00000, 0x80000, CRC(aadb6eb7) SHA1(6eaa994ad7b4e8341360eaf5ddb46240316b7274) )
 
-Game is a copy/clone of Qix etc, with the usual Comad theme.....
-The hardware looks much nicer/cleaner and more professionally made than previous
-Comad boards I've seen also.
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
+	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
+	ROM_LOAD( "mus-1_01.rom", 0x00000, 0x80000, CRC(22955efb) SHA1(791c18d1aa0c10810da05c199108f51f99fe1d49) )
+	ROM_RELOAD(               0x40000, 0x80000 )
+	ROM_LOAD( "mus-2_02.rom", 0xc0000, 0x80000, CRC(4cd4d6c3) SHA1(a617472a810aef6d82f5fe75ef2980c03c21c2fa) )
 
+	ROM_REGION16_BE( 0x200000, REGION_USER1, 0 )	/* unknown */
+	ROM_LOAD16_BYTE( "gscr2_15.rom", 0x000000, 0x80000, CRC(46666768) SHA1(7281c4b45f6f9f6ad89fa2bb3f67f30433c0c513) )
+	ROM_LOAD16_BYTE( "gscr1_12.rom", 0x000001, 0x80000, CRC(4bd25be6) SHA1(9834f081c0390ccaa1234efd2393b6495e946c64) )
+	ROM_LOAD16_BYTE( "gscr4_14.rom", 0x100000, 0x80000, CRC(4e7e6ed4) SHA1(3e9e942e3de398edc8ac9f82769c3f41708d3741) )
+	ROM_LOAD16_BYTE( "gscr3_11.rom", 0x100001, 0x80000, CRC(6d00a4c5) SHA1(8fc0d78200b82ab87658d364ebe2f2e7239722e7) )
+ROM_END
 
-CPU   : MC68000P12
-Sound : AD-65 (OKI M6295)
-Osc.  : 12.000MHz, 16.000MHz (both near 68000 & PLCC84)
-DIP Sw: 8 position (x2)
-RAM   : 62256 (x12), 6116 (x4)
-PALs  : plenty .....
-OTHER : ACTEL A1020B (84 Pin PLCC)
-
-ROMs: (all type 27C040)
-
-music* - oki samples / music
-prog*  - main program
-obj*   - objects
-scr*   - gfx
-*/
-
-
-
-// fantasy 95 - derived from new fantasia?
 ROM_START( fantsy95 )
-	ROM_REGION( 0x500000, "maincpu", 0 )	/* 68000 code */
+	ROM_REGION( 0x500000, REGION_CPU1, 0 )	/* 68000 code */
 	ROM_LOAD16_BYTE( "prog2.12",  0x000000, 0x80000, CRC(1e684da7) SHA1(2104a6fb5f019011009f4faa769afcada90cff97) )
 	ROM_LOAD16_BYTE( "prog1.7",   0x000001, 0x80000, CRC(dc4e4f6b) SHA1(9934121692a6d32164bef03c72c25dc727438e54) )
 	ROM_LOAD16_BYTE( "i-scr2.10", 0x100000, 0x80000, CRC(ab8756ff) SHA1(0a7aa977151962e67b15a7e0f819b1412ff8dbdc) )
@@ -1081,10 +1138,10 @@ ROM_START( fantsy95 )
 	ROM_LOAD16_BYTE( "i-scr8.11", 0x400000, 0x80000, CRC(33db8177) SHA1(9e9aa890dfa20e5aa6f1caec7d018d992217c2fe) )
 	ROM_LOAD16_BYTE( "i-scr7.6",  0x400001, 0x80000, CRC(8662dd01) SHA1(a349c1cd965d3d51c20178fcce2f61ae76f4006a) )
 
-	ROM_REGION( 0x80000, "gfx1", 0 )	/* sprites */
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE )	/* sprites */
 	ROM_LOAD( "obj1.13",  0x00000, 0x80000, CRC(832cd451) SHA1(29dfab1d4b7a15f3fe9fbedef41d405a40235a77) )
 
-	ROM_REGION( 0x140000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
 	ROM_LOAD( "music1.1", 0x00000, 0x80000, CRC(3117e2ef) SHA1(6581a7104556d44f814c537bbd74998922927034) )
 	ROM_RELOAD(               0x40000, 0x80000 )
@@ -1092,7 +1149,7 @@ ROM_START( fantsy95 )
 ROM_END
 
 ROM_START( newfant )
-	ROM_REGION( 0x500000, "maincpu", 0 )	/* 68000 code */
+	ROM_REGION( 0x500000, REGION_CPU1, 0 )	/* 68000 code */
 	ROM_LOAD16_BYTE( "prog2_12.rom", 0x000000, 0x80000, CRC(de43a457) SHA1(91db13f63b46146131c58e775119ea3b073ca409) )
 	ROM_LOAD16_BYTE( "prog1_07.rom", 0x000001, 0x80000, CRC(370b45be) SHA1(775873df9d3af803dbd1a392a45cad5f37b1b1c7) )
 	ROM_LOAD16_BYTE( "iscr2_10.rom", 0x100000, 0x80000, CRC(4f2da2eb) SHA1(4f0b72327d1bdfad24d822953f45218bfae29cff) )
@@ -1104,10 +1161,10 @@ ROM_START( newfant )
 	ROM_LOAD16_BYTE( "iscr8_11.rom", 0x400000, 0x80000, CRC(f4148528) SHA1(4e27fff0b7ead068a159b3ed80c5793a6166fc4e) )
 	ROM_LOAD16_BYTE( "iscr7_06.rom", 0x400001, 0x80000, CRC(2dee0c31) SHA1(1097006e6e5d16b24fb71615b6c0754fe0ecbe33) )
 
-	ROM_REGION( 0x80000, "gfx1", 0 )	/* sprites */
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE )	/* sprites */
 	ROM_LOAD( "obj1_13.rom",  0x00000, 0x80000, CRC(e6d1bc71) SHA1(df0b6c1742c01991196659bab2691230323e7b8d) )
 
-	ROM_REGION( 0x140000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
 	ROM_LOAD( "musc1_01.rom", 0x00000, 0x80000, CRC(10347fce) SHA1(f5fbe8ef363fe18b7104be5d2fa92943d1a5d7a2) )
 	ROM_RELOAD(               0x40000, 0x80000 )
@@ -1115,7 +1172,7 @@ ROM_START( newfant )
 ROM_END
 
 ROM_START( missw96 )
-	ROM_REGION( 0x500000, "maincpu", 0 )	/* 68000 code */
+	ROM_REGION( 0x500000, REGION_CPU1, 0 )	/* 68000 code */
 	ROM_LOAD16_BYTE( "mw96_10.bin",  0x000000, 0x80000, CRC(b1309bb1) SHA1(3cc7a903cb007d8fc0f836a33780c1c9231d1629) )
 	ROM_LOAD16_BYTE( "mw96_06.bin",  0x000001, 0x80000, CRC(a5892bb3) SHA1(99130eb0af307fe66c9668414475e003f9c7d969) )
 	ROM_LOAD16_BYTE( "mw96_09.bin",  0x100000, 0x80000, CRC(7032dfdf) SHA1(53728b60d0c772f6d936be47e21b069d0a75a2b4) )
@@ -1125,10 +1182,10 @@ ROM_START( missw96 )
 	ROM_LOAD16_BYTE( "mw96_07.bin",  0x300000, 0x80000, CRC(26112ed3) SHA1(f49f92a4d1bcea322b171702591315950fbd70c6) )
 	ROM_LOAD16_BYTE( "mw96_03.bin",  0x300001, 0x80000, CRC(e9374a46) SHA1(eabfcc7cb9c9a2f932abc8103c3abfa8360dcbb5) )
 
-	ROM_REGION( 0x80000, "gfx1", 0 )	/* sprites */
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE )	/* sprites */
 	ROM_LOAD( "mw96_11.bin",  0x00000, 0x80000, CRC(3983152f) SHA1(6308e936ba54e88b34253f1d4fbd44725e9d88ae) )
 
-	ROM_REGION( 0x140000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
 	ROM_LOAD( "mw96_01.bin",  0x00000, 0x80000, CRC(e78a659e) SHA1(d209184c70e0d7e6d17034c6f536535cda782d42) )
 	ROM_RELOAD(               0x40000, 0x80000 )
@@ -1136,7 +1193,7 @@ ROM_START( missw96 )
 ROM_END
 
 ROM_START( missmw96 )
-	ROM_REGION( 0x500000, "maincpu", 0 )	/* 68000 code */
+	ROM_REGION( 0x500000, REGION_CPU1, 0 )	/* 68000 code */
 	ROM_LOAD16_BYTE( "mmw96_10.bin",  0x000000, 0x80000, CRC(45ed1cd9) SHA1(a75b1b6cddde065e6d7f7355a746819c8268c24f) )
 	ROM_LOAD16_BYTE( "mmw96_06.bin",  0x000001, 0x80000, CRC(52ec9e5d) SHA1(20b7cc923e9d55e391b09d96248837bb8f28a176) )
 	ROM_LOAD16_BYTE( "mmw96_09.bin",  0x100000, 0x80000, CRC(6c458b05) SHA1(249490c45cdecd6496338286a9ab6a6137cefcd0) )
@@ -1146,10 +1203,10 @@ ROM_START( missmw96 )
 	ROM_LOAD16_BYTE( "mmw96_07.bin",  0x300000, 0x80000, CRC(001572bf) SHA1(cdf59c624baaeaea70985ee6f2f2fed08a8dfa61) )
 	ROM_LOAD16_BYTE( "mmw96_03.bin",  0x300001, 0x80000, CRC(22204025) SHA1(442e7f754c65c598983d6f897a60870d7759c823) )
 
-	ROM_REGION( 0x80000, "gfx1", 0 )	/* sprites */
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE )	/* sprites */
 	ROM_LOAD( "mmw96_11.bin",  0x00000, 0x80000, CRC(7d491f8c) SHA1(63f580bd65579cac70b90eaa0e7f2413ef1597b8) )
 
-	ROM_REGION( 0x140000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
 	ROM_LOAD( "mw96_01.bin",  0x00000, 0x80000, CRC(e78a659e) SHA1(d209184c70e0d7e6d17034c6f536535cda782d42) )
 	ROM_RELOAD(               0x40000, 0x80000 )
@@ -1157,7 +1214,7 @@ ROM_START( missmw96 )
 ROM_END
 
 ROM_START( fantsia2 )
-	ROM_REGION( 0x500000, "maincpu", 0 )	/* 68000 code */
+	ROM_REGION( 0x500000, REGION_CPU1, 0 )	/* 68000 code */
 	ROM_LOAD16_BYTE( "prog2.g17",    0x000000, 0x80000, CRC(57c59972) SHA1(4b1da928b537cf340a67026d07bc3dfc078b0d0f) )
 	ROM_LOAD16_BYTE( "prog1.f17",    0x000001, 0x80000, CRC(bf2d9a26) SHA1(92f0c1bd32f1e5e0ede3ba847242a212dfae4986) )
 	ROM_LOAD16_BYTE( "scr2.g16",     0x100000, 0x80000, CRC(887b1bc5) SHA1(b6fcdc8a56ea25758f363224d256e9b6c8e30244) )
@@ -1169,19 +1226,19 @@ ROM_START( fantsia2 )
 	ROM_LOAD16_BYTE( "scr8.g20",     0x400000, 0x80000, CRC(694ae2b3) SHA1(82b7a565290fce07c8393af4718fd1e6136928e9) )
 	ROM_LOAD16_BYTE( "scr7.f20",     0x400001, 0x80000, CRC(6068712c) SHA1(80a136d76dca566772e34d832ac11b8c7d6ce9ab) )
 
-	ROM_REGION( 0x100000, "gfx1", 0 )	/* sprites */
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE )	/* sprites */
 	ROM_LOAD( "obj1.1i",      0x00000, 0x80000, CRC(52e6872a) SHA1(7e5274b9a415ee0e536cd3b87f73d3eae9644669) )
 	ROM_LOAD( "obj2.2i",      0x80000, 0x80000, CRC(ea6e3861) SHA1(463b40f5441231a0451571a0b8afe1ed0fd4b164) )
 
-	ROM_REGION( 0x140000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
 	ROM_LOAD( "music2.1b",    0x00000, 0x80000, CRC(23cc4f9c) SHA1(06b5342c25de966ce590917c571e5b19af1fef7d) )
 	ROM_RELOAD(               0x40000, 0x80000 )
 	ROM_LOAD( "music1.1a",    0xc0000, 0x80000, CRC(864167c2) SHA1(c454b26b6dea993e6bd64546f92beef05e46d7d7) )
 ROM_END
 
-ROM_START( fantsia2a )
-	ROM_REGION( 0x500000, "maincpu", 0 )	/* 68000 code */
+ROM_START( fntsia2a )
+	ROM_REGION( 0x500000, REGION_CPU1, 0 )	/* 68000 code */
 	ROM_LOAD16_BYTE( "fnt2-22.bin",    0x000000, 0x80000, CRC(a3a92c4b) SHA1(6affdcb57e1e0a77c7cc33135dafe86843e9e3d8) )
 	ROM_LOAD16_BYTE( "fnt2-17.bin",    0x000001, 0x80000, CRC(d0ce4493) SHA1(9cec088e6630555b6d584df23236c279909820cf) )
 	ROM_LOAD16_BYTE( "fnt2-21.bin",    0x100000, 0x80000, CRC(e989c2e7) SHA1(c9eea2a89843cdd9db4a4a0539d0315c125e3e02) )
@@ -1193,47 +1250,29 @@ ROM_START( fantsia2a )
 	ROM_LOAD16_BYTE( "fnt2-18.bin",    0x400000, 0x80000, CRC(4cdaeda3) SHA1(f5b478e49b59496865982409517654f48296565d) )
 	ROM_LOAD16_BYTE( "fnt2-13.bin",    0x400001, 0x80000, CRC(68c7f042) SHA1(ed3c864f3d91377fec78f19897ba0b0d2bcf0d2b) )
 
-	ROM_REGION( 0x100000, "gfx1", 0 )	/* sprites */
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE )	/* sprites */
 	ROM_LOAD( "obj1.1i",      0x00000, 0x80000, CRC(52e6872a) SHA1(7e5274b9a415ee0e536cd3b87f73d3eae9644669) )
 	ROM_LOAD( "obj2.2i",      0x80000, 0x80000, CRC(ea6e3861) SHA1(463b40f5441231a0451571a0b8afe1ed0fd4b164) )
 
-	ROM_REGION( 0x140000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
 	ROM_LOAD( "music2.1b",    0x00000, 0x80000, CRC(23cc4f9c) SHA1(06b5342c25de966ce590917c571e5b19af1fef7d) )
 	ROM_RELOAD(               0x40000, 0x80000 )
 	ROM_LOAD( "music1.1a",    0xc0000, 0x80000, CRC(864167c2) SHA1(c454b26b6dea993e6bd64546f92beef05e46d7d7) )
 ROM_END
 
-ROM_START( wownfant)
-	ROM_REGION( 0x500000, "maincpu", 0 )	/* 68000 code */
-	ROM_LOAD16_BYTE( "ep-4001 42750001 u81.bin",    0x000000, 0x80000, CRC(9942d200) SHA1(d2f69c0949881ef4aef202b564eac069c030a497) )
-	ROM_LOAD16_BYTE( "ep-4001 42750001 u80.bin",    0x000001, 0x80000, CRC(17359eeb) SHA1(90bb9da6bdf56fa9eb0ad03691750518a2a3f879) )
-	ROM_LOAD16_WORD_SWAP( "ep-061 43750002 - 1.bin",    0x100000, 0x200000, CRC(c318e841) SHA1(ba7af736d3b0accca474b0de1c8299eb3c449ef9) )
-	ROM_LOAD16_WORD_SWAP( "ep-061 43750002 - 2.bin",    0x300000, 0x200000, CRC(8871dc3a) SHA1(8e028f1430474df19bb9a912ee9e407fe4582558) )
-
-	ROM_REGION( 0x100000, "gfx1", 0 )	/* sprites */
-	ROM_LOAD( "ep-4001 42750001 u113.bin",      0x00000, 0x80000, CRC(3e77ca1f) SHA1(f946e65a29bc02b89c02b2a869578d38cfe7e2d0) )
-	ROM_LOAD( "ep-4001 42750001 u112.bin",      0x80000, 0x80000, CRC(51f4b604) SHA1(52e8ce0a2c1b9b00f04e0c775789bc550bad8ae0) )
-
-	ROM_REGION( 0x140000, "oki", 0 )    /* OKIM6295 samples */
-	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
-	ROM_LOAD( "ep-4001 42750001 u4.bin",    0x00000, 0x80000, CRC(06dc889e) SHA1(726561ff01bbde43669293a6ff7ee22b048b4118) ) // almost the same as fantasia2, just some changes to the sample references in the header
-	ROM_RELOAD(               0x40000, 0x80000 )
-	ROM_LOAD( "ep-4001 42750001 u1.bin",    0xc0000, 0x80000, CRC(864167c2) SHA1(c454b26b6dea993e6bd64546f92beef05e46d7d7) )
-ROM_END
-
 ROM_START( galhustl )
-	ROM_REGION( 0x100000, "maincpu", 0 ) /* 68000 Code */
+	ROM_REGION( 0x100000, REGION_CPU1, 0 ) /* 68000 Code */
 	ROM_LOAD16_BYTE( "ue17.3", 0x00000, 0x80000, CRC(b2583dbb) SHA1(536f4aa2246ec816c4f270f9d42acc090718ee8b) )
 	ROM_LOAD16_BYTE( "ud17.4", 0x00001, 0x80000, CRC(470a3668) SHA1(ad86e96ab8f1f5da23fb1feaabfb9c757965418e) )
 
-	ROM_REGION( 0x140000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
 	ROM_LOAD( "galhstl1.ub6", 0x00000, 0x80000,  CRC(23848790) SHA1(2e77fbe04f46e258daecb4c5917e383c7c06a306) )
 	ROM_RELOAD(               0x40000, 0x80000 )
 	ROM_LOAD( "galhstl2.uc6", 0xc0000, 0x80000,  CRC(2168e54a) SHA1(87534334b16d3ddc3daefcb1b8086aff44157ccf) )
 
-	ROM_REGION( 0x100000, "gfx1", 0 )
+	ROM_REGION( 0x100000, REGION_GFX1, 0 )
 	ROM_LOAD( "galhstl5.u5", 0x00000, 0x80000, CRC(44a18f15) SHA1(1217cf7fbbb442358b15016099efeface5dcbd22) )
 ROM_END
 
@@ -1253,7 +1292,7 @@ Zip Zap (pcb marked Barko Corp 950509)
 */
 
 ROM_START( zipzap )
-	ROM_REGION( 0x500000, "maincpu", 0 ) /* 68000 Code */
+	ROM_REGION( 0x500000, REGION_CPU1, 0 ) /* 68000 Code */
 	/* all the roms for this game could do with checking on another board, this one was in pretty bad condition
        and reads weren't always consistent */
 	ROM_LOAD16_BYTE( "ud17.bin", 0x000001, 0x40000, BAD_DUMP CRC(2901fae1) SHA1(0d6ca6d48c5586c05f3c02aee51a95da38b3751f) )
@@ -1271,17 +1310,17 @@ ROM_START( zipzap )
 	ROM_LOAD16_BYTE( "937.bin",  0x100000, 0x80000, CRC(61dd653f) SHA1(68b5ae3423363cc64d933836bf6881431dad021a) ) // good, girls
 	ROM_LOAD16_BYTE( "941.bin",  0x100001, 0x80000, CRC(320321ed) SHA1(00b52cd34cd86c105ff6dbd0248ff239de31c851) )
 
-	ROM_REGION( 0x100000, "gfx1", 0 ) // sprites
+	ROM_REGION( 0x100000, REGION_GFX1, 0 ) // sprites
 	ROM_LOAD( "u5.bin",  0x000000, 0x80000,  CRC(c274d8b5) SHA1(2c45961aaf8311f027a734df7e33fe085dfdd099) )
 
-	ROM_REGION( 0x140000, "oki", 0 ) /* Samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 ) /* Samples */
 	ROM_LOAD( "snd.bin", 0x00000, 0x80000,  CRC(bc20423e) SHA1(1f4bd52ec4f9b3b3e6b10ac2b3afaadf76a2c7c9) )
 	ROM_RELOAD(          0x40000, 0x80000 )
 	ROM_RELOAD(          0xc0000, 0x80000 )
 ROM_END
 
 ROM_START( supmodel )
-	ROM_REGION( 0x500000, "maincpu", 0 )	/* 68000 code */
+	ROM_REGION( 0x500000, REGION_CPU1, 0 )	/* 68000 code */
 	ROM_LOAD16_BYTE( "prog2.12",  0x000000, 0x80000, CRC(714b7e74) SHA1(a4f7754a4b04729084ccb1359f9bdfbad6150222) )
 	ROM_LOAD16_BYTE( "prog1.7",   0x000001, 0x80000, CRC(0bb858de) SHA1(bd2039fa46fce89289e99a790400bd567f90105e) )
 	ROM_LOAD16_BYTE( "i-scr2.10", 0x100000, 0x80000, CRC(d07ec0ce) SHA1(88997254ea2bffa83ab4a77087905cf646ee3c12) )
@@ -1293,10 +1332,10 @@ ROM_START( supmodel )
 	ROM_LOAD16_BYTE( "i-scr8.11", 0x400000, 0x80000, CRC(7c1813c8) SHA1(80fe97ac640847360529edfb728955e1067b0c14) )
 	ROM_LOAD16_BYTE( "i-scr7.6",  0x400001, 0x80000, CRC(19c73268) SHA1(aa6dc8c817a2e9707ea74e219ab34cf826223741) )
 
-	ROM_REGION( 0x80000, "gfx1", 0 )	/* sprites */
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE )	/* sprites */
 	ROM_LOAD( "obj1.13",  0x00000, 0x80000, CRC(832cd451) SHA1(29dfab1d4b7a15f3fe9fbedef41d405a40235a77) )
 
-	ROM_REGION( 0x140000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x140000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	/* 00000-2ffff is fixed, 30000-3ffff is bank switched from all the ROMs */
 	ROM_LOAD( "music1.1", 0x00000, 0x80000, CRC(2b1f6655) SHA1(e7b52cf4bd16590c598c375d5a97b724bc9ef631) )
 	ROM_RELOAD(               0x40000, 0x80000 )
@@ -1304,14 +1343,14 @@ ROM_START( supmodel )
 ROM_END
 
 GAME( 1990, galpanic, 0,        galpanic, galpanic, 0, ROT90, "Kaneko", "Gals Panic (Unprotected)", GAME_NO_COCKTAIL )
-GAME( 1990, galpanica,galpanic, galpania, galpania, 0, ROT90, "Kaneko", "Gals Panic (MCU Protected)", GAME_NO_COCKTAIL )
+GAME( 1990, galpania, galpanic, galpania, galpania, 0, ROT90, "Kaneko", "Gals Panic (MCU Protected)", GAME_NO_COCKTAIL )
+GAME( 1994, fantasia, 0,        comad,    fantasia, 0, ROT90, "Comad & New Japan System", "Fantasia", GAME_NO_COCKTAIL )
 GAME( 1994, supmodel, 0,        supmodel, fantasia, 0, ROT90, "Comad & New Japan System", "Super Model",GAME_NO_COCKTAIL ) // 'official' or hack of fantasia?
 GAME( 1995, newfant,  0,        comad,    fantasia, 0, ROT90, "Comad & New Japan System", "New Fantasia", GAME_NO_COCKTAIL )
 GAME( 1995, fantsy95, 0,        comad,    fantasia, 0, ROT90, "Hi-max Technology Inc.", "Fantasy '95", GAME_NO_COCKTAIL )
 GAME( 1996, missw96,  0,        comad,    missw96,  0, ROT0,  "Comad", "Miss World '96 (Nude)", GAME_NO_COCKTAIL )
 GAME( 1996, missmw96, missw96,  comad,    missw96,  0, ROT0,  "Comad", "Miss Mister World '96 (Nude)", GAME_NO_COCKTAIL )
 GAME( 1997, fantsia2, 0,        fantsia2, missw96,  0, ROT0,  "Comad", "Fantasia II (Explicit)", GAME_NO_COCKTAIL )
-GAME( 1997, fantsia2a,fantsia2, fantsia2, missw96,  0, ROT0,  "Comad", "Fantasia II (Less Explicit)", GAME_NO_COCKTAIL )
-GAME( 2002, wownfant, 0,        fantsia2, missw96,  0, ROT0,  "Comad", "WOW New Fantasia", GAME_NO_COCKTAIL )
+GAME( 1997, fntsia2a, fantsia2, fantsia2, missw96,  0, ROT0,  "Comad", "Fantasia II (Less Explicit)", GAME_NO_COCKTAIL )
 GAME( 1997, galhustl, 0,        galhustl, galhustl, 0, ROT0,  "ACE International", "Gals Hustler", 0 )
 GAME( 1995, zipzap,   0,        zipzap,   zipzap,   0, ROT90, "Barko Corp", "Zip & Zap", GAME_IMPERFECT_GRAPHICS|GAME_IMPERFECT_SOUND )

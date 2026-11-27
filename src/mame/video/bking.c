@@ -149,9 +149,9 @@ WRITE8_HANDLER( bking_cont1_w )
 
 	coin_lockout_global_w(~data & 0x01);
 
-	flip_screen_set_no_update(space->machine, data & 0x04);
+	flip_screen_set_no_update(data & 0x04);
 
-	tilemap_set_flip_all(space->machine, flip_screen_get(space->machine) ? TILEMAP_FLIPX | TILEMAP_FLIPY : 0);
+	tilemap_set_flip(ALL_TILEMAPS, flip_screen_get() ? TILEMAP_FLIPX | TILEMAP_FLIPY : 0);
 
 	controller = data & 0x02;
 
@@ -186,7 +186,7 @@ WRITE8_HANDLER( bking_cont3_w )
 
 	palette_bank = (data >> 1) & 0x03;
 
-	sound_global_enable(space->machine, ~data & 0x08);
+	sound_global_enable(~data & 0x08);
 }
 
 
@@ -216,12 +216,12 @@ WRITE8_HANDLER( bking_playfield_w )
 
 READ8_HANDLER( bking_input_port_5_r )
 {
-	return input_port_read(space->machine, controller ? "TRACK1_X" : "TRACK0_X");
+	return input_port_read_indexed(machine, controller ? 7 : 5);
 }
 
 READ8_HANDLER( bking_input_port_6_r )
 {
-	return input_port_read(space->machine, controller ? "TRACK1_Y" : "TRACK0_Y");
+	return input_port_read_indexed(machine, controller ? 8 : 6);
 }
 
 READ8_HANDLER( bking_pos_r )
@@ -246,7 +246,7 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( bking )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 	helper0 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	helper1 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 }
@@ -258,25 +258,28 @@ VIDEO_UPDATE( bking )
 
 	/* draw the balls */
 
-	drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[2],
+	drawgfx(bitmap, screen->machine->gfx[2],
 		ball1_pic,
 		palette_bank,
 		0, 0,
-		xld1, yld1, 0);
+		xld1, yld1,
+		cliprect, TRANSPARENCY_PEN, 0);
 
-	drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[3],
+	drawgfx(bitmap, screen->machine->gfx[3],
 		ball2_pic,
 		palette_bank,
 		0, 0,
-		xld2, yld2, 0);
+		xld2, yld2,
+		cliprect, TRANSPARENCY_PEN, 0);
 
 	/* draw the crow */
 
-	drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1],
+	drawgfx(bitmap, screen->machine->gfx[1],
 		crow_pic,
 		palette_bank,
 		crow_flip, crow_flip,
-		crow_flip ? xld3 - 16 : 256 - xld3, crow_flip ? yld3 - 16 : 256 - yld3, 0);
+		crow_flip ? xld3 - 16 : 256 - xld3, crow_flip ? yld3 - 16 : 256 - yld3,
+		cliprect, TRANSPARENCY_PEN, 0);
 	return 0;
 }
 
@@ -295,11 +298,12 @@ VIDEO_EOF( bking )
 		xld = xld1;
 		yld = yld1;
 
-		drawgfx_opaque(helper1, &rect, machine->gfx[2],
+		drawgfx(helper1, machine->gfx[2],
 			ball1_pic,
 			0,
 			0, 0,
-			0, 0);
+			0, 0,
+			&rect, TRANSPARENCY_NONE, 0);
 
 		latch = 0x0C00;
 	}
@@ -309,17 +313,18 @@ VIDEO_EOF( bking )
 		xld = xld2;
 		yld = yld2;
 
-		drawgfx_opaque(helper1, &rect, machine->gfx[3],
+		drawgfx(helper1, machine->gfx[3],
 			ball2_pic,
 			0,
 			0, 0,
-			0, 0);
+			0, 0,
+			&rect, TRANSPARENCY_NONE, 0);
 
 		latch = 0x0400;
 	}
 
-	tilemap_set_scrollx(bg_tilemap, 0, flip_screen_get(machine) ? -xld : xld);
-	tilemap_set_scrolly(bg_tilemap, 0, flip_screen_get(machine) ? -yld : yld);
+	tilemap_set_scrollx(bg_tilemap, 0, flip_screen_get() ? -xld : xld);
+	tilemap_set_scrolly(bg_tilemap, 0, flip_screen_get() ? -yld : yld);
 
 	tilemap_draw(helper0, &rect, bg_tilemap, 0, 0);
 
@@ -328,7 +333,7 @@ VIDEO_EOF( bking )
 
 	if (latch != 0)
 	{
-		const UINT8* MASK = memory_region(machine, "user1") + 8 * hit;
+		const UINT8* MASK = memory_region(REGION_USER1) + 8 * hit;
 
 		int x;
 		int y;
@@ -345,8 +350,8 @@ VIDEO_EOF( bking )
 					int col = (xld + x) / 8 + 1;
 					int row = (yld + y) / 8 + 0;
 
-					latch |= (flip_screen_get(machine) ? 31 - col : col) << 0;
-					latch |= (flip_screen_get(machine) ? 31 - row : row) << 5;
+					latch |= (flip_screen_get() ? 31 - col : col) << 0;
+					latch |= (flip_screen_get() ? 31 - row : row) << 5;
 
 					pc3259_output[0] = (latch >> 0x0) & 0xf;
 					pc3259_output[1] = (latch >> 0x4) & 0xf;

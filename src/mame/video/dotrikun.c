@@ -16,15 +16,10 @@ static UINT8 color;
 
 WRITE8_HANDLER( dotrikun_color_w )
 {
-	video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen));
+	video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
 	color = data;
 }
 
-
-VIDEO_START( dotrikun )
-{
-	state_save_register_global(machine, color);
-}
 
 VIDEO_UPDATE( dotrikun )
 {

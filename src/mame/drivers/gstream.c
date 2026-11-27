@@ -2,7 +2,7 @@
 
     G-Stream (c)2002 Oriental Soft Japan
 
-    Is 'Oriental Soft Japan' actually a Korean company?
+    Are 'Oriental Soft Japan' actually a Korean company?
 
     Hyperstone based hardware
 
@@ -66,64 +66,35 @@
     g-stream_title.jpg    152672  0xf7b9bfd3
     g-stream_pcb.jpg     2563664  0x5ec864f3
 
-    Name           Size     CRC32        Chip Type
-    ----------------------------------------------
-    gs_prg_02.u197 2097152  0x2f8a6bea    27C160
-    gs_gr_01.u120  2097152  0xb82cfab8    27C160
-    gs_gr_02.u121  2097152  0x37e19cbd    27C160
-    gs_gr_03.u125  2097152  0x1a3b2b11    27C160
-    gs_gr_04.u126  2097152  0xa4e8906c    27C160
-    gs_gr_05.u174  2097152  0xef283a73    27C160
-    gs_gr_06.u175  2097152  0xd4e3a2b2    27C160
-    gs_gr_07.u107  2097152  0x84e66fe1    27C160
-    gs_gr_08.u109  2097152  0xabd0d6aa    27C160
-    gs_gr_09.u180  2097152  0xf2c4fd77    27C160
-    gs_gr_10.u182  2097152  0xd696d15d    27C160
-    gs_gr_11.u108  2097152  0x946d71d1    27C160
-    gs_gr_12.u110  2097152  0x94b56e4e    27C160
-    gs_gr_13.u181  2097152  0x7daaeff0    27C160
-    gs_gr_14.u183  2097152  0x6bd2a1e1    27C160
-    gs_snd_01.u192  524288  0x79b64d3f    27C040
-    gs_snd_02.u194  524288  0xe49ed92c    27C040
-    gs_snd_03.u191  524288  0x2bfff4ac    27C040
-    gs_snd_04.u193  524288  0xb259de3b    27C040
-    gs_prg_01.u56   524288  0x0d0c6a38    27C040
+    Name          Size     CRC32         Chip Type
+    ---------------------------------------------
+    gs_prg_02.bin 2097152  0x2f8a6bea    27C160
+    gs_gr_01.bin  2097152  0xb82cfab8    27C160
+    gs_gr_02.bin  2097152  0x37e19cbd    27C160
+    gs_gr_03.bin  2097152  0x1a3b2b11    27C160
+    gs_gr_04.bin  2097152  0xa4e8906c    27C160
+    gs_gr_05.bin  2097152  0xef283a73    27C160
+    gs_gr_06.bin  2097152  0xd4e3a2b2    27C160
+    gs_gr_07.bin  2097152  0x84e66fe1    27C160
+    gs_gr_08.bin  2097152  0xabd0d6aa    27C160
+    gs_gr_09.bin  2097152  0xf2c4fd77    27C160
+    gs_gr_10.bin  2097152  0xd696d15d    27C160
+    gs_gr_11.bin  2097152  0x946d71d1    27C160
+    gs_gr_12.bin  2097152  0x94b56e4e    27C160
+    gs_gr_13.bin  2097152  0x7daaeff0    27C160
+    gs_gr_14.bin  2097152  0x6bd2a1e1    27C160
+    gs_snd_01.bin  524288  0x79b64d3f    27C040
+    gs_snd_02.bin  524288  0xe49ed92c    27C040
+    gs_snd_03.bin  524288  0x2bfff4ac    27C040
+    gs_snd_04.bin  524288  0xb259de3b    27C040
+    u56.bin        524288  0x0d0c6a38    27C040
 
     . Board supplied by Tormod
     . Board dumped by Tormod
 
-+------------------------------------------------+
-|        GS_SND_01   RAM4  16MHz     RAM1 S2 BT1 |
-|  AD-65 GS_SND_02 GS_PRG_01 E1-32XT RAM1        |
-| VOL    GS_SND_03                               |
-|J AD-65 GS_SND_04                      GS_GR_07 |
-|A    1MHz     GS_PRG_02 XC95288   RAM2 GS_GR_08 |
-|M             GS_GR_01  RAM2           GS_GR_09 |
-|M      RAM4   GS_GR_02   XC95288 27MHz GS_GR_10 |
-|A      RAM4   GS_GR_03           54MHz GS_GR_11 |
-|              GS_GR_04       S3        GS_GR_12 |
-|    GAL       GS_GR_05       RAM3 RAM3 GS_GR_13 |
-|    GAL       GS_GR_06       RAM3 RAM3 GS_GR_13 |
-+------------------------------------------------+
-
-  CPU: Hyperstone E1-32XT
-Sound: OKI 6295 x 2 (rebaged as AD-65)
-  OSC: 54.000MHz, 27.000MHz, 16.000MHz & 1.000MHz
-Other: Sigma Xilinx XC95255 x 2
-
-S2 is Toggle switch to reset high scores.
-S3 is a 2 position dipswitch bank.
-BT1 is 3.6V battery for high scores backup.
-
-RAM1 is SEC KM416C1204CJ-6
-RAM2 is SEC KM416C1002CJ-12
-RAM3 is EliteMT LP621024DM-70LL
-RAM4 is HMC HM6264LP-70
-
 *********************************************************************/
 
 #include "driver.h"
-#include "cpu/e132xs/e132xs.h"
 #include "sound/okim6295.h"
 
 static UINT32 *gstream_vram;
@@ -136,45 +107,16 @@ static tilemap *gstream_tilemap3;
 static UINT32 tilemap1_scrollx, tilemap2_scrollx, tilemap3_scrollx;
 static UINT32 tilemap1_scrolly, tilemap2_scrolly, tilemap3_scrolly;
 
-static CUSTOM_INPUT( gstream_mirror_service_r )
-{
-	int result;
-
-	/* PORT_SERVICE_NO_TOGGLE */
-	result = (input_port_read(field->port->machine, "IN0") & 0x8000) >> 15;
-
-	return ~result;
-}
-
-static CUSTOM_INPUT( gstream_mirror_r )
-{
-	int result;
-
-	/* IPT_COIN1 */
-	result  = ((input_port_read(field->port->machine, "IN0") & 0x200) >>  9)<<0;
-	/* IPT_COIN2 */
-	result |= ((input_port_read(field->port->machine, "IN1") & 0x200) >>  9)<<1;
-	/* IPT_START1 */
-	result |= ((input_port_read(field->port->machine, "IN0") & 0x400) >> 10)<<2;
-	/* IPT_START2 */
-	result |= ((input_port_read(field->port->machine, "IN1") & 0x400) >> 10)<<3;
-	/* PORT_SERVICE_NO_TOGGLE */
-	result |= ((input_port_read(field->port->machine, "IN0") & 0x8000) >> 15)<<6;
-
-	return ~result;
-}
-
-
 static WRITE32_HANDLER( gstream_palette_w )
 {
 	COMBINE_DATA(&paletteram32[offset]);
 
-	palette_set_color_rgb(space->machine,offset*2,pal5bit(paletteram32[offset] >> (0+16)),
+	palette_set_color_rgb(machine,offset*2,pal5bit(paletteram32[offset] >> (0+16)),
 		                             pal5bit(paletteram32[offset] >> (6+16)),
 									 pal5bit(paletteram32[offset] >> (11+16)));
 
 
-	palette_set_color_rgb(space->machine,offset*2+1,pal5bit(paletteram32[offset] >> (0)),
+	palette_set_color_rgb(machine,offset*2+1,pal5bit(paletteram32[offset] >> (0)),
 		                             pal5bit(paletteram32[offset] >> (6)),
 									 pal5bit(paletteram32[offset] >> (11)));
 }
@@ -211,7 +153,7 @@ static ADDRESS_MAP_START( gstream_32bit_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x00000000, 0x003FFFFF) AM_RAM AM_BASE(&gstream_workram) // work ram
 //  AM_RANGE(0x40000000, 0x40FFFFFF) AM_RAM // ?? lots of data gets copied here if present, but game runs without it??
 	AM_RANGE(0x80000000, 0x80003FFF) AM_RAM_WRITE(gstream_vram_w) AM_BASE(&gstream_vram) // video ram
-	AM_RANGE(0x4E000000, 0x4E1FFFFF) AM_ROM AM_REGION("user2",0) // main game rom
+	AM_RANGE(0x4E000000, 0x4E1FFFFF) AM_ROM AM_REGION(REGION_USER2,0) // main game rom
 	AM_RANGE(0x4F000000, 0x4F000003) AM_WRITE(gstream_tilemap3_scrollx_w)
 	AM_RANGE(0x4F200000, 0x4F200003) AM_WRITE(gstream_tilemap3_scrolly_w)
 	AM_RANGE(0x4F400000, 0x4F406FFF) AM_RAM_WRITE(gstream_palette_w) AM_BASE(&paletteram32)
@@ -220,74 +162,44 @@ static ADDRESS_MAP_START( gstream_32bit_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x4FC00000, 0x4FC00003) AM_WRITE(gstream_tilemap2_scrollx_w)
 	AM_RANGE(0x4FE00000, 0x4FE00003) AM_WRITE(gstream_tilemap2_scrolly_w)
 	AM_RANGE(0xFFC00000, 0xFFC01FFF) AM_RAM AM_BASE(&generic_nvram32) AM_SIZE(&generic_nvram_size) // Backup RAM
-	AM_RANGE(0xFFF80000, 0xFFFFFFFF) AM_ROM AM_REGION("user1",0) // boot rom
+	AM_RANGE(0xFFF80000, 0xFFFFFFFF) AM_ROM AM_REGION(REGION_USER1,0) // boot rom
 ADDRESS_MAP_END
 
-static WRITE32_HANDLER( gstream_oki_banking_w )
+static READ32_HANDLER( gstream_oki_0_r ) { return OKIM6295_status_0_r(machine, 0); }
+static READ32_HANDLER( gstream_oki_1_r ) { return OKIM6295_status_1_r(machine, 0); }
+static WRITE32_HANDLER( gstream_oki_0_w ) { OKIM6295_data_0_w(machine, 0, data & 0xff); }
+static WRITE32_HANDLER( gstream_oki_1_w ) { OKIM6295_data_1_w(machine, 0, data & 0xff); }
+
+static WRITE32_HANDLER( gstream_oki_4030_w )
 {
-	/* OKI BANKING  (still far from perfect, based on game behaviour)
+/*
+    // the only nibbles that are written are: 0x6 0x7 0x9 0xa 0xb 0xe 0xd 0xf which should map to the 8 oki banks
 
-    The two OKIs can independently play music or samples and are switched on the fly during game
-    This is a preliminary table of the banks:
+    static const int bank_lookup[16] = { -1, -1, -1, -1, -1, -1, 0, 1, -1, 2, 3, 4, -1, 5, 6, 7 };
 
-    BANK    MUSIC   SAMPLES
-     0         X
-     1    X
-     2    X
-     3    X
-     4         X
-     5    X
-     6    X
-     7    X
+    static int old_bank_0 = -1;
+    static int old_bank_1 = -1;
 
-    Two nibbles are used in this handler: (data & 0xf) and ((data >> 4) & 0xf)
-    The values for the first nibble are the followings and should map the 8 oki banks:
-    - 0x6, 0x7, 0x9, 0xa, 0xb, 0xd, 0xe, 0xf
-    The values for the second nibble are the followings and should probably be used too:
-    - 0x6, 0x9, 0xa
+    if(bank_lookup[data & 0xf] != old_bank_0)
+    {
+        old_bank_0 = bank_lookup[data & 0xf];
 
-    Same values are redudant, for example:
-    level 2: data = 0x99
-    level 6: data = 0x99
-    (this means same background music for the two levels - it could be correct, though)
+        if(old_bank_0 != -1)
+            OKIM6295_set_bank_base(0, old_bank_0 * 0x40000);
+        else
+            logerror("oki_0 banking value = %X\n",data & 0xf);
+    }
 
-    Also with current implementation, using only (data & 0xf), we have to force some values
-    manually, because the correspondent places in the table are already used
+    if(bank_lookup[(data >> 4) & 0xf] != old_bank_1)
+    {
+        old_bank_1 = bank_lookup[(data >> 4) & 0xf];
 
-    Musics order is completely guessed but close to what the original PCB game should be */
-
-	static const int bank_table_0[16] = { -1, -1, -1, -1, -1, -1, 0, 0, -1, 6, 0, 5, -1, 0, 0, 0 };
-	static const int bank_table_1[16] = { -1, -1, -1, -1, -1, -1, 2, 2, -1, 0, 0, 4, -1, 1, 1, 1 };
-
-	static int bank_0 = 0;
-	static int bank_1 = 0;
-
-	//popmessage("oki_0 banking value = %X\noki_1 banking value = %X\n",data & 0xf,(data >> 4) & 0xf);
-
-	bank_0 = bank_table_0[data & 0xf];
-	bank_1 = bank_table_1[data & 0xf];		// (data >> 4) & 0xf ??
-
-	/* some values are already used in the table, so we force them manually */
-	if ((data == 0x6f) || (data == 0x6e))
-	{
-		bank_0 = 0; 	// level 3b-5a samples
-		bank_1 = 6;		// level 3b-5a music
-	}
-
-	if (data == 0x9b)
-	{
-		bank_0 = 7;		// level 7 music
-		bank_1 = 0;		// level 7 samples
-	}
-
-	if (data == 0x9f)
-	{
-		bank_0 = 0;		// end sequence samples
-		bank_1 = 3;		// end sequence music
-	}
-
-	okim6295_set_bank_base(devtag_get_device(space->machine, "oki1"), bank_0 * 0x40000);
-	okim6295_set_bank_base(devtag_get_device(space->machine, "oki2"), bank_1 * 0x40000);
+        if(old_bank_1 != -1)
+            OKIM6295_set_bank_base(1, old_bank_1 * 0x40000);
+        else
+            logerror("oki_1 banking value = %X\n",(data >> 4) & 0xf);
+    }
+*/
 }
 
 static WRITE32_HANDLER( gstream_oki_4040_w )
@@ -296,17 +208,18 @@ static WRITE32_HANDLER( gstream_oki_4040_w )
 }
 
 static ADDRESS_MAP_START( gstream_io, ADDRESS_SPACE_IO, 32 )
-	AM_RANGE(0x4000, 0x4003) AM_READ_PORT("IN0")
-	AM_RANGE(0x4010, 0x4013) AM_READ_PORT("IN1")
-	AM_RANGE(0x4020, 0x4023) AM_READ_PORT("IN2") 	// extra coin switches etc
-	AM_RANGE(0x4030, 0x4033) AM_WRITE(gstream_oki_banking_w) 	// oki banking
-	AM_RANGE(0x4040, 0x4043) AM_WRITE(gstream_oki_4040_w) 	// ??
-	AM_RANGE(0x4050, 0x4053) AM_DEVREADWRITE8("oki2", okim6295_r, okim6295_w, 0x000000ff) 	// music and samples
-	AM_RANGE(0x4060, 0x4063) AM_DEVREADWRITE8("oki1", okim6295_r, okim6295_w, 0x000000ff) 	// music and samples
+	AM_RANGE(0x4000, 0x4003) AM_READ(input_port_0_dword_r)
+	AM_RANGE(0x4010, 0x4013) AM_READ(input_port_1_dword_r)
+	AM_RANGE(0x4020, 0x4023) AM_READ(input_port_2_dword_r) // extra coin switches etc
+	AM_RANGE(0x4030, 0x4033) AM_WRITE(gstream_oki_4030_w) // ??
+	AM_RANGE(0x4040, 0x4043) AM_WRITE(gstream_oki_4040_w) // ??
+	AM_RANGE(0x4050, 0x4053) AM_READWRITE(gstream_oki_1_r, gstream_oki_1_w) // music
+	AM_RANGE(0x4060, 0x4063) AM_READWRITE(gstream_oki_0_r, gstream_oki_0_w) // samples
 ADDRESS_MAP_END
 
+
 static INPUT_PORTS_START( gstream )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(1)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(1)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_PLAYER(1)
@@ -319,10 +232,10 @@ static INPUT_PORTS_START( gstream )
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x0400, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x0800, IP_ACTIVE_LOW, IPT_SERVICE1 )
-	PORT_BIT( 0x7000, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT( 0xe000, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_SERVICE_NO_TOGGLE( 0x8000, IP_ACTIVE_LOW )
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(2)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(2)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_PLAYER(2)
@@ -335,12 +248,16 @@ static INPUT_PORTS_START( gstream )
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x0400, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x0800, IP_ACTIVE_LOW, IPT_SERVICE2 )
-	PORT_BIT( 0x7000, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_SPECIAL )	PORT_CUSTOM(gstream_mirror_service_r, NULL)
+	PORT_BIT( 0xe000, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_SERVICE_NO_TOGGLE( 0x8000, IP_ACTIVE_LOW )
 
-	PORT_START("IN2")
-	PORT_BIT( 0x004f, IP_ACTIVE_LOW, IPT_SPECIAL )	PORT_CUSTOM(gstream_mirror_r, NULL)
-	PORT_BIT( 0xffb0, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_START
+    PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_COIN1 ) // mirror of some inputs...
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_COIN2 )
+	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_START1 )
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_START2 )
+    PORT_BIT( 0xffb0, IP_ACTIVE_LOW, IPT_UNUSED )
+    PORT_SERVICE_NO_TOGGLE( 0x40, IP_ACTIVE_LOW )
 INPUT_PORTS_END
 
 
@@ -374,8 +291,8 @@ static const gfx_layout layout32x32 =
 };
 
 static GFXDECODE_START( gstream )
- 	GFXDECODE_ENTRY( "gfx2", 0, layout32x32, 0, 0x80 )
- 	GFXDECODE_ENTRY( "gfx1", 0, layout16x16, 0, 0x80 )
+ 	GFXDECODE_ENTRY( REGION_GFX2, 0, layout32x32, 0, 0x80 )
+ 	GFXDECODE_ENTRY( REGION_GFX1, 0, layout16x16, 0, 0x80 )
 GFXDECODE_END
 
 
@@ -408,9 +325,9 @@ static TILE_GET_INFO( get_gs3_tile_info )
 
 static VIDEO_START(gstream)
 {
-	gstream_tilemap1 = tilemap_create(machine, get_gs1_tile_info,tilemap_scan_rows, 32, 32,16,16);
-	gstream_tilemap2 = tilemap_create(machine, get_gs2_tile_info,tilemap_scan_rows, 32, 32,16,16);
-	gstream_tilemap3 = tilemap_create(machine, get_gs3_tile_info,tilemap_scan_rows, 32, 32,16,16);
+	gstream_tilemap1 = tilemap_create(get_gs1_tile_info,tilemap_scan_rows, 32, 32,16,16);
+	gstream_tilemap2 = tilemap_create(get_gs2_tile_info,tilemap_scan_rows, 32, 32,16,16);
+	gstream_tilemap3 = tilemap_create(get_gs3_tile_info,tilemap_scan_rows, 32, 32,16,16);
 
 	tilemap_set_transparent_pen(gstream_tilemap1,0);
 	tilemap_set_transparent_pen(gstream_tilemap2,0);
@@ -461,20 +378,20 @@ static VIDEO_UPDATE(gstream)
 		if (x & 0x8000) x-=0x10000;
 		if (y & 0x8000) y-=0x10000;
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1],code,col,0,0,x-2,y,0);
+		drawgfx(bitmap,screen->machine->gfx[1],code,col,0,0,x-2,y,cliprect,TRANSPARENCY_PEN,0);
 	}
 
 	return 0;
 }
 
 static MACHINE_DRIVER_START( gstream )
-	MDRV_CPU_ADD("maincpu", E132XT, 16000000*4)	/* 4x internal multiplier */
-	MDRV_CPU_PROGRAM_MAP(gstream_32bit_map)
-	MDRV_CPU_IO_MAP(gstream_io)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)
+	MDRV_CPU_ADD_TAG("main", E132XT, 16000000*4)	/* 4x internal multiplier */
+	MDRV_CPU_PROGRAM_MAP(gstream_32bit_map,0)
+	MDRV_CPU_IO_MAP(gstream_io,0)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -491,55 +408,55 @@ static MACHINE_DRIVER_START( gstream )
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki1", OKIM6295, 1000000) /* 1 Mhz? */
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // pin 7 not verified
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.00)
+	MDRV_SOUND_ADD(OKIM6295, 1000000) /* 1 Mhz? */
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7low) // pin 7 not verified
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 
-	MDRV_SOUND_ADD("oki2", OKIM6295, 1000000) /* 1 Mhz? */
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // pin 7 not verified
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.00)
+	MDRV_SOUND_ADD(OKIM6295, 1000000) /* 1 Mhz? */
+	MDRV_SOUND_CONFIG(okim6295_interface_region_2_pin7low) // pin 7 not verified
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
 ROM_START( gstream )
-	ROM_REGION32_BE( 0x080000, "user1", 0 ) /* Hyperstone CPU Code */
-	ROM_LOAD( "gs_prg_01.u56", 0x000000, 0x080000, CRC(0d0c6a38) SHA1(a810bfc1c9158cccc37710d0ea7268e26e520cc2) )
+	ROM_REGION32_BE( 0x080000, REGION_USER1, 0 ) /* Hyperstone CPU Code */
+	ROM_LOAD( "u56.bin", 0x000000, 0x080000, CRC(0d0c6a38) SHA1(a810bfc1c9158cccc37710d0ea7268e26e520cc2) )
 
-	ROM_REGION32_BE( 0x200000, "user2", 0 ) /* Hyperstone CPU Code */
-	ROM_LOAD16_WORD_SWAP( "gs_prg_02.u197", 0x000000, 0x200000, CRC(2f8a6bea) SHA1(c0a32838f4bd8599f09002139f87562db625c1c5) )
+	ROM_REGION32_BE( 0x200000, REGION_USER2, 0 ) /* Hyperstone CPU Code */
+	ROM_LOAD16_WORD_SWAP( "gs_prg_02.bin", 0x000000, 0x200000, CRC(2f8a6bea) SHA1(c0a32838f4bd8599f09002139f87562db625c1c5) )
 
-	ROM_REGION( 0x1000000, "gfx1", 0 )  /* sprite tiles (16x16x8) */
-	ROM_LOAD32_WORD( "gs_gr_07.u107", 0x000000, 0x200000, CRC(84e66fe1) SHA1(73d828714f9ed9baffdc06998f5bf3298396fe9c) )
-	ROM_LOAD32_WORD( "gs_gr_11.u108", 0x000002, 0x200000, CRC(946d71d1) SHA1(516bd3f4d7f5bce59f0593ed6565114dbd5a4ef0) )
-	ROM_LOAD32_WORD( "gs_gr_08.u109", 0x400000, 0x200000, CRC(abd0d6aa) SHA1(dd294bbdda05697df84247257f735ab51bc26ca3) )
-	ROM_LOAD32_WORD( "gs_gr_12.u110", 0x400002, 0x200000, CRC(94b56e4e) SHA1(7c3877f993e575326dbd4c2e5d7570747277b20d) )
-	ROM_LOAD32_WORD( "gs_gr_09.u180", 0x800000, 0x200000, CRC(f2c4fd77) SHA1(284c850688e3c0fd292a91a53e24fe3436dc4076) )
-	ROM_LOAD32_WORD( "gs_gr_13.u181", 0x800002, 0x200000, CRC(7daaeff0) SHA1(5766d9a3a8c0931305424e0089108ce8df7dfe41) )
-	ROM_LOAD32_WORD( "gs_gr_10.u182", 0xc00000, 0x200000, CRC(d696d15d) SHA1(85aaa5cdb35f3a8d3266bb8debec0558c860cb53) )
-	ROM_LOAD32_WORD( "gs_gr_14.u183", 0xc00002, 0x200000, CRC(6bd2a1e1) SHA1(aedca91643f14ececc101a7708255ce9b1d70f68) )
+	ROM_REGION( 0x1000000, REGION_GFX1, ROMREGION_DISPOSE )  /* sprite tiles (16x16x8) */
+	ROM_LOAD32_WORD( "gs_gr_07.bin", 0x000000, 0x200000, CRC(84e66fe1) SHA1(73d828714f9ed9baffdc06998f5bf3298396fe9c) )
+	ROM_LOAD32_WORD( "gs_gr_11.bin", 0x000002, 0x200000, CRC(946d71d1) SHA1(516bd3f4d7f5bce59f0593ed6565114dbd5a4ef0) )
+	ROM_LOAD32_WORD( "gs_gr_08.bin", 0x400000, 0x200000, CRC(abd0d6aa) SHA1(dd294bbdda05697df84247257f735ab51bc26ca3) )
+	ROM_LOAD32_WORD( "gs_gr_12.bin", 0x400002, 0x200000, CRC(94b56e4e) SHA1(7c3877f993e575326dbd4c2e5d7570747277b20d) )
+	ROM_LOAD32_WORD( "gs_gr_09.bin", 0x800000, 0x200000, CRC(f2c4fd77) SHA1(284c850688e3c0fd292a91a53e24fe3436dc4076) )
+	ROM_LOAD32_WORD( "gs_gr_13.bin", 0x800002, 0x200000, CRC(7daaeff0) SHA1(5766d9a3a8c0931305424e0089108ce8df7dfe41) )
+	ROM_LOAD32_WORD( "gs_gr_10.bin", 0xc00000, 0x200000, CRC(d696d15d) SHA1(85aaa5cdb35f3a8d3266bb8debec0558c860cb53) )
+	ROM_LOAD32_WORD( "gs_gr_14.bin", 0xc00002, 0x200000, CRC(6bd2a1e1) SHA1(aedca91643f14ececc101a7708255ce9b1d70f68) )
 
-	ROM_REGION( 0xc00000, "gfx2", 0 )  /* bg tiles (32x32x8) */
-	ROM_LOAD( "gs_gr_01.u120", 0x000000, 0x200000, CRC(b82cfab8) SHA1(08f0eaef5c927fb056c6cc9342e39f445aae9062) )
-	ROM_LOAD( "gs_gr_02.u121", 0x200000, 0x200000, CRC(37e19cbd) SHA1(490ebb037fce09100ec4bba3f73ecdf101526641) )
-	ROM_LOAD( "gs_gr_03.u125", 0x400000, 0x200000, CRC(1a3b2b11) SHA1(a4b1dc1a9709f8f8f2ab2190d7badc246caa540f) )
-	ROM_LOAD( "gs_gr_04.u126", 0x600000, 0x200000, CRC(a4e8906c) SHA1(b285d7697cdaa62014cf65d09a19fcbd6a95bb98) )
-	ROM_LOAD( "gs_gr_05.u174", 0x800000, 0x200000, CRC(ef283a73) SHA1(8b598facb344eac33138611abc141a2acb375983) )
-	ROM_LOAD( "gs_gr_06.u175", 0xa00000, 0x200000, CRC(d4e3a2b2) SHA1(4577c007172c718bf7ca55a8ccee5455c281026c) )
+	ROM_REGION( 0xc00000, REGION_GFX2, ROMREGION_DISPOSE )  /* bg tiles (32x32x8) */
+	ROM_LOAD( "gs_gr_01.bin", 0x000000, 0x200000, CRC(b82cfab8) SHA1(08f0eaef5c927fb056c6cc9342e39f445aae9062) )
+	ROM_LOAD( "gs_gr_02.bin", 0x200000, 0x200000, CRC(37e19cbd) SHA1(490ebb037fce09100ec4bba3f73ecdf101526641) )
+	ROM_LOAD( "gs_gr_03.bin", 0x400000, 0x200000, CRC(1a3b2b11) SHA1(a4b1dc1a9709f8f8f2ab2190d7badc246caa540f) )
+	ROM_LOAD( "gs_gr_04.bin", 0x600000, 0x200000, CRC(a4e8906c) SHA1(b285d7697cdaa62014cf65d09a19fcbd6a95bb98) )
+	ROM_LOAD( "gs_gr_05.bin", 0x800000, 0x200000, CRC(ef283a73) SHA1(8b598facb344eac33138611abc141a2acb375983) )
+	ROM_LOAD( "gs_gr_06.bin", 0xa00000, 0x200000, CRC(d4e3a2b2) SHA1(4577c007172c718bf7ca55a8ccee5455c281026c) )
 
-	ROM_REGION( 0x200000, "oki1", 0 )
-	ROM_LOAD( "gs_snd_01.u192", 0x000000, 0x080000, CRC(79b64d3f) SHA1(b2166210d3a3b85b9ace90749a444c881f69d551) )
-	ROM_LOAD( "gs_snd_02.u194", 0x080000, 0x080000, CRC(e49ed92c) SHA1(a3d7b3fe93a786a246acf2657d9056398c793078) )
-	ROM_LOAD( "gs_snd_03.u191", 0x100000, 0x080000, CRC(2bfff4ac) SHA1(cce1bb3c78b86722c926854c737f9589806012ba) )
-	ROM_LOAD( "gs_snd_04.u193", 0x180000, 0x080000, CRC(b259de3b) SHA1(1a64f41d4344fefad5832332f1a7655e23f6b017) )
+	ROM_REGION( 0x200000, REGION_SOUND1, 0 )
+	ROM_LOAD( "gs_snd_01.bin", 0x000000, 0x080000, CRC(79b64d3f) SHA1(b2166210d3a3b85b9ace90749a444c881f69d551) )
+	ROM_LOAD( "gs_snd_02.bin", 0x080000, 0x080000, CRC(e49ed92c) SHA1(a3d7b3fe93a786a246acf2657d9056398c793078) )
+	ROM_LOAD( "gs_snd_03.bin", 0x100000, 0x080000, CRC(2bfff4ac) SHA1(cce1bb3c78b86722c926854c737f9589806012ba) )
+	ROM_LOAD( "gs_snd_04.bin", 0x180000, 0x080000, CRC(b259de3b) SHA1(1a64f41d4344fefad5832332f1a7655e23f6b017) )
 
-	ROM_REGION( 0x200000, "oki2", 0 )
-	ROM_COPY( "oki1", 0, 0, 0x200000 )
+	ROM_REGION( 0x200000, REGION_SOUND2, 0 )
+	ROM_COPY( REGION_SOUND1, 0, 0, 0x200000 )
 ROM_END
 
 static READ32_HANDLER( gstream_speedup_r )
 {
-	if (cpu_get_pc(space->cpu)==0xc0001592)
+	if (activecpu_get_pc()==0xc0001592)
 	{
-		cpu_eat_cycles(space->cpu, 50);
+		activecpu_eat_cycles(50);
 	}
 
 	return gstream_workram[0xd1ee0/4];
@@ -547,8 +464,7 @@ static READ32_HANDLER( gstream_speedup_r )
 
 static DRIVER_INIT( gstream )
 {
-	memory_install_read32_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xd1ee0, 0xd1ee3, 0, 0, gstream_speedup_r );
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xd1ee0, 0xd1ee3, 0, 0, gstream_speedup_r );
 
 }
-
 GAME( 2002, gstream, 0, gstream, gstream, gstream, ROT270, "Oriental Soft Japan", "G-Stream G2020", GAME_IMPERFECT_SOUND )

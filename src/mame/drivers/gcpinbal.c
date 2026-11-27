@@ -21,7 +21,7 @@ Understand role of bit 5 of IN1
 
 Eprom?
 
-BGMs (controlled by MSM-6585 sound chip)
+MSM6295 banking?  (also missing in Raine)
 
 Stephh's notes (based on the game M68000 code and some tests) :
 
@@ -38,8 +38,7 @@ Stephh's notes (based on the game M68000 code and some tests) :
 
 /* M6585 */
 
-static UINT32 msm_start, msm_end, msm_bank;
-static UINT32 adpcm_start, adpcm_end, adpcm_idle;
+static int start, end, bank;
 
 /***********************************************************
                       INTERRUPTS
@@ -47,7 +46,7 @@ static UINT32 adpcm_start, adpcm_end, adpcm_idle;
 
 static TIMER_CALLBACK( gcpinbal_interrupt1 )
 {
-	cputag_set_input_line(machine, "maincpu", 1, HOLD_LINE);
+	cpunum_set_input_line(machine, 0,1,HOLD_LINE);
 }
 
 #ifdef UNUSED_FUNCTION
@@ -56,7 +55,7 @@ static TIMER_CALLBACK( gcpinbal_interrupt3 )
 	// IRQ3 is from the M6585
 //  if (!ADPCM_playing(0))
 	{
-		cputag_set_input_line(machine, "maincpu", 3, HOLD_LINE);
+		cpunum_set_input_line(machine, 0,3,HOLD_LINE);
 	}
 }
 #endif
@@ -65,9 +64,9 @@ static INTERRUPT_GEN( gcpinbal_interrupt )
 {
 	/* Unsure of actual sequence */
 
-	timer_set(device->machine, cpu_clocks_to_attotime(device,500), NULL, 0, gcpinbal_interrupt1);
-//  timer_set(device->machine, cpu_clocks_to_attotime(device,1000), NULL, 0, gcpinbal_interrupt3);
-	cpu_set_input_line(device, 4, HOLD_LINE);
+	timer_set(ATTOTIME_IN_CYCLES(500,0), NULL, 0, gcpinbal_interrupt1);
+//  timer_set(ATTOTIME_IN_CYCLES(1000,0), NULL, 0, gcpinbal_interrupt3);
+	cpunum_set_input_line(machine, 0, 4, HOLD_LINE);
 }
 
 
@@ -82,21 +81,22 @@ static READ16_HANDLER( ioc_r )
 	switch (offset)
 	{
 		case 0x80/2:
-			return input_port_read(space->machine, "DSW");
+			return input_port_read_indexed(machine,0);	/* DSW */
 
 		case 0x84/2:
-			return input_port_read(space->machine, "IN0");
+			return input_port_read_indexed(machine,1);	/* IN0 */
 
 		case 0x86/2:
-			return input_port_read(space->machine, "IN1");
+			return input_port_read_indexed(machine,2);	/* IN1 */
 
 		case 0x50:
 		case 0x51:
-			return okim6295_r(devtag_get_device(space->machine, "oki"),0)<<8;
+			return OKIM6295_status_0_r(machine,0)<<8;
+			break;
 
 	}
 
-//logerror("CPU #0 PC %06x: warning - read unmapped ioc offset %06x\n",cpu_get_pc(space->cpu),offset);
+//logerror("CPU #0 PC %06x: warning - read unmapped ioc offset %06x\n",activecpu_get_pc(),offset);
 
 	return gcpinbal_ioc_ram[offset];
 }
@@ -133,61 +133,60 @@ static WRITE16_HANDLER( ioc_w )
 
 		// MSM6585 bank, coin LEDs, maybe others?
 		case 0x44:
-			msm_bank = data & 0x1000 ? 0x100000 : 0;
-			okim6295_set_bank_base(devtag_get_device(space->machine, "oki"), 0x40000 * ((data & 0x800)>>11));
+			if (data & 0x10)
+			{
+				bank = 0x100000;
+			}
+			else
+			{
+				bank = 0;
+			}
 			break;
 
 		case 0x45:
-			//adpcm_idle = 1;
 			break;
 
 		// OKIM6295
 		case 0x50:
 		case 0x51:
-			okim6295_w(devtag_get_device(space->machine, "oki"), 0, data>>8);
+			OKIM6295_data_0_w(machine, 0, data>>8);
 			break;
 
 		// MSM6585 ADPCM - mini emulation
 		case 0x60:
-			msm_start &= 0xffff00;
-			msm_start |= (data>>8);
+			start &= 0xffff00;
+			start |= (data>>8);
 			break;
 		case 0x61:
-			msm_start &= 0xff00ff;
-			msm_start |= data;
+			start &= 0xff00ff;
+			start |= data;
 			break;
 		case 0x62:
-			msm_start &= 0x00ffff;
-			msm_start |= (data<<8);
+			start &= 0x00ffff;
+			start |= (data<<8);
 			break;
 		case 0x63:
-			msm_end &= 0xffff00;
-			msm_end |= (data>>8);
+			end &= 0xffff00;
+			end |= (data>>8);
 			break;
 		case 0x64:
-			msm_end &= 0xff00ff;
-			msm_end |= data;
+			end &= 0xff00ff;
+			end |= data;
 			break;
 		case 0x65:
-			msm_end &= 0x00ffff;
-			msm_end |= (data<<8);
+			end &= 0x00ffff;
+			end |= (data<<8);
 			break;
 		case 0x66:
-			if (msm_start < msm_end)
+			if (start < end)
 			{
-				/* data written here is adpcm param? */
-				//popmessage("%08x %08x",msm_start+msm_bank,msm_end);
-				adpcm_idle = 0;
-				msm5205_reset_w(devtag_get_device(space->machine, "msm"),0);
-				adpcm_start = msm_start+msm_bank;
-				adpcm_end = msm_end;
 //              ADPCM_stop(0);
 //              ADPCM_play(0, start+bank, end-start);
 			}
 			break;
 
 		default:
-			logerror("CPU #0 PC %06x: warning - write ioc offset %06x with %04x\n",cpu_get_pc(space->cpu),offset,data);
+			logerror("CPU #0 PC %06x: warning - write ioc offset %06x with %04x\n",activecpu_get_pc(),offset,data);
 			break;
 	}
 
@@ -200,41 +199,29 @@ static WRITE16_HANDLER( ioc_w )
 
 
 /* Controlled through ioc? */
-static void gcp_adpcm_int(const device_config *device)
-{
-	static UINT8 trigger,adpcm_data;
 
-	if (adpcm_idle)
-		msm5205_reset_w(device,1);
-	if (adpcm_start >= 0x200000 || adpcm_start > adpcm_end)
-	{
-		//msm5205_reset_w(device,1);
-		adpcm_start = msm_start+msm_bank;
-		trigger = 0;
-	}
-	else
-	{
-		UINT8 *ROM = memory_region(device->machine, "msm");
-
-		adpcm_data = ((trigger ? (ROM[adpcm_start] & 0x0f) : (ROM[adpcm_start] & 0xf0)>>4) );
-		msm5205_data_w(device,adpcm_data & 0xf);
-		trigger^=1;
-		if(trigger == 0) { adpcm_start++; }
-	}
-}
 
 
 /***********************************************************
                      MEMORY STRUCTURES
 ***********************************************************/
 
-static ADDRESS_MAP_START( gcpinbal_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x1fffff) AM_ROM
-	AM_RANGE(0xc00000, 0xc03fff) AM_READWRITE(gcpinbal_tilemaps_word_r, gcpinbal_tilemaps_word_w) AM_BASE(&gcpinbal_tilemapram)
-	AM_RANGE(0xc80000, 0xc80fff) AM_RAM AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)	/* sprite ram */
-	AM_RANGE(0xd00000, 0xd00fff) AM_RAM_WRITE(paletteram16_RRRRGGGGBBBBRGBx_word_w) AM_BASE(&paletteram16)
-	AM_RANGE(0xd80000, 0xd800ff) AM_READWRITE(ioc_r, ioc_w) AM_BASE(&gcpinbal_ioc_ram)
-	AM_RANGE(0xff0000, 0xffffff) AM_RAM	/* RAM */
+static ADDRESS_MAP_START( gcpinbal_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x1fffff) AM_READ(SMH_ROM)
+	AM_RANGE(0xc00000, 0xc03fff) AM_READ(gcpinbal_tilemaps_word_r)
+	AM_RANGE(0xc80000, 0xc80fff) AM_READ(SMH_RAM)	/* sprite ram */
+	AM_RANGE(0xd00000, 0xd00fff) AM_READ(SMH_RAM)
+	AM_RANGE(0xd80000, 0xd800ff) AM_READ(ioc_r)
+	AM_RANGE(0xff0000, 0xffffff) AM_READ(SMH_RAM)	/* RAM */
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( gcpinbal_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x1fffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xc00000, 0xc03fff) AM_WRITE(gcpinbal_tilemaps_word_w) AM_BASE(&gcpinbal_tilemapram)
+	AM_RANGE(0xc80000, 0xc80fff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
+	AM_RANGE(0xd00000, 0xd00fff) AM_WRITE(paletteram16_RRRRGGGGBBBBRGBx_word_w) AM_BASE(&paletteram16)
+	AM_RANGE(0xd80000, 0xd800ff) AM_WRITE(ioc_w) AM_BASE(&gcpinbal_ioc_ram)
+	AM_RANGE(0xff0000, 0xffffff) AM_WRITE(SMH_RAM)
 ADDRESS_MAP_END
 
 
@@ -244,7 +231,7 @@ ADDRESS_MAP_END
 ***********************************************************/
 
 static INPUT_PORTS_START( gcpinbal )
-	PORT_START("DSW")	/* DSW */
+	PORT_START	/* DSW */
 	PORT_DIPNAME( 0x0003, 0x0003, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(      0x0002, DEF_STR( Easy ) )
 	PORT_DIPSETTING(      0x0003, DEF_STR( Normal ) )
@@ -291,7 +278,7 @@ static INPUT_PORTS_START( gcpinbal )
 	PORT_DIPSETTING(      0x8000, "4" )
 	PORT_DIPSETTING(      0x4000, "5" )
 
-	PORT_START("IN0")	/* IN0 */
+	PORT_START	/* IN0 */
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -309,7 +296,7 @@ static INPUT_PORTS_START( gcpinbal )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_BUTTON7 ) PORT_PLAYER(1)	// Tilt left
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_START1 )
 
-	PORT_START("IN1")	/* IN1 */
+	PORT_START	/* IN1 */
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -369,9 +356,9 @@ static const gfx_layout tilelayout =
 };
 
 static GFXDECODE_START( gcpinbal )
-	GFXDECODE_ENTRY( "gfx3", 0, tilelayout,       0, 256 )	/* sprites & playfield */
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,       0, 256 )	/* sprites & playfield */
-	GFXDECODE_ENTRY( "gfx2", 0, char_8x8_layout,  0, 256 )	/* sprites & playfield */
+	GFXDECODE_ENTRY( REGION_GFX3, 0, tilelayout,       0, 256 )	/* sprites & playfield */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,       0, 256 )	/* sprites & playfield */
+	GFXDECODE_ENTRY( REGION_GFX2, 0, char_8x8_layout,  0, 256 )	/* sprites & playfield */
 GFXDECODE_END
 
 
@@ -379,16 +366,11 @@ GFXDECODE_END
                             (SOUND)
 **************************************************************/
 
-static const msm5205_interface msm5205_config =
+static const struct MSM5205interface msm5205_interface =
 {
-	gcp_adpcm_int,		/* VCK function */
+	NULL,				/* VCK function */
 	MSM5205_S48_4B		/* 8 kHz */
 };
-
-static MACHINE_RESET( gcpinbal )
-{
-	adpcm_idle = 1;
-}
 
 /***********************************************************
                         MACHINE DRIVERS
@@ -397,12 +379,12 @@ static MACHINE_RESET( gcpinbal )
 static MACHINE_DRIVER_START( gcpinbal )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68000, 32000000/2)	/* 16 MHz ? */
-	MDRV_CPU_PROGRAM_MAP(gcpinbal_map)
-	MDRV_CPU_VBLANK_INT("screen", gcpinbal_interrupt)
+	MDRV_CPU_ADD_TAG("main", M68000, 32000000/2)	/* 16 MHz ? */
+	MDRV_CPU_PROGRAM_MAP(gcpinbal_readmem,gcpinbal_writemem)
+	MDRV_CPU_VBLANK_INT("main", gcpinbal_interrupt)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0)	/* frames per second, vblank duration */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -412,20 +394,18 @@ static MACHINE_DRIVER_START( gcpinbal )
 	MDRV_GFXDECODE(gcpinbal)
 	MDRV_PALETTE_LENGTH(4096)
 
-	MDRV_MACHINE_RESET(gcpinbal)
-
 	MDRV_VIDEO_START(gcpinbal)
 	MDRV_VIDEO_UPDATE(gcpinbal)
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki", OKIM6295, 1056000)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high)
+	MDRV_SOUND_ADD(OKIM6295, 1056000)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 
-	MDRV_SOUND_ADD("msm", MSM5205, 384000)
-	MDRV_SOUND_CONFIG(msm5205_config)
+	MDRV_SOUND_ADD(MSM5205, 384000)
+	MDRV_SOUND_CONFIG(msm5205_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -436,26 +416,26 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( gcpinbal )
-	ROM_REGION( 0x200000, "maincpu", 0 )     /* 512k for 68000 program */
+	ROM_REGION( 0x200000, REGION_CPU1, 0 )     /* 512k for 68000 program */
 	ROM_LOAD16_WORD_SWAP( "u43.2",  0x000000, 0x80000, CRC(d174bd7f) SHA1(0e6c17265e1400de941e3e2ca3be835aaaff6695) )
 	ROM_FILL            ( 0x80000,  0x080000, 0x0 )
 	ROM_LOAD16_WORD_SWAP( "u45.3",  0x100000, 0x80000, CRC(0511ad56) SHA1(e0602ece514126ce719ebc9de6649ebe907be904) )
 	ROM_LOAD16_WORD_SWAP( "u46.4",  0x180000, 0x80000, CRC(e0f3a1b4) SHA1(761dddf374a92c1a1e4a211ead215d5be461a082) )
 
-	ROM_REGION( 0x200000, "gfx1", 0 )
+	ROM_REGION( 0x200000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "u1",      0x000000, 0x100000, CRC(afa459bb) SHA1(7a7c64bcb80d71b8cf3fdd3209ef109997b6417c) )	/* BG0 (16 x 16) */
 	ROM_LOAD( "u6",      0x100000, 0x100000, CRC(c3f024e5) SHA1(d197e2b715b154fc64ff9a61f8c6df111d6fd446) )
 
-	ROM_REGION( 0x020000, "gfx2", 0 )
+	ROM_REGION( 0x020000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "u10.1",   0x000000, 0x020000, CRC(79321550) SHA1(61f1b772ed8cf95bfee9df8394b0c3ff727e8702) )	/* FG0 (8 x 8) */
 
-	ROM_REGION( 0x200000, "gfx3", 0 )
+	ROM_REGION( 0x200000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "u13",     0x000000, 0x200000, CRC(62f3952f) SHA1(7dc9ccb753d46b6aaa791bcbf6e18e6d872f6b79) )	/* Sprites (16 x 16) */
 
-	ROM_REGION( 0x080000, "oki", 0 )	/* M6295 acc to Raine */
+	ROM_REGION( 0x080000, REGION_SOUND1, 0 )	/* M6295 acc to Raine */
 	ROM_LOAD( "u55",   0x000000, 0x080000, CRC(b3063351) SHA1(825e63e8a824d67d235178897528e5b0b41e4485) )
 
-	ROM_REGION( 0x200000, "msm", 0 )	/* M6585 acc to Raine */
+	ROM_REGION( 0x200000, REGION_SOUND2, 0 )	/* M6585 acc to Raine */
 	ROM_LOAD( "u56",   0x000000, 0x200000, CRC(092b2c0f) SHA1(2ec1904e473ddddb50dbeaa0b561642064d45336) )
 ROM_END
 

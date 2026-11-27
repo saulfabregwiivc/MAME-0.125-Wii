@@ -21,7 +21,6 @@ WRITE8_HANDLER( mhavoc_alpha_irq_ack_w );
 WRITE8_HANDLER( mhavoc_gamma_irq_ack_w );
 
 MACHINE_RESET( mhavoc );
-DRIVER_INIT( mhavocrv );
 
 WRITE8_HANDLER( mhavoc_gamma_w );
 READ8_HANDLER( mhavoc_alpha_r );
@@ -32,16 +31,13 @@ READ8_HANDLER( mhavoc_gamma_r );
 WRITE8_HANDLER( mhavoc_ram_banksel_w );
 WRITE8_HANDLER( mhavoc_rom_banksel_w );
 
-CUSTOM_INPUT( tms5220_r );
-CUSTOM_INPUT( gamma_rcvd_r );
-CUSTOM_INPUT( gamma_xmtd_r );
-CUSTOM_INPUT( alpha_rcvd_r );
-CUSTOM_INPUT( alpha_xmtd_r );
-CUSTOM_INPUT( mhavoc_bit67_r );
+READ8_HANDLER( mhavoc_port_0_r );
+READ8_HANDLER( alphaone_port_0_r );
+READ8_HANDLER( mhavoc_port_1_r );
+READ8_HANDLER( mhavoc_port_1_sp_r );
 
 WRITE8_HANDLER( mhavoc_out_0_w );
 WRITE8_HANDLER( alphaone_out_0_w );
 WRITE8_HANDLER( mhavoc_out_1_w );
-
 
 extern UINT8 *mhavoc_zram0, *mhavoc_zram1;

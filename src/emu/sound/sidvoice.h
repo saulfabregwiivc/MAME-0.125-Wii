@@ -1,7 +1,5 @@
-#pragma once
-
-#ifndef __SIDVOICE_H__
-#define __SIDVOICE_H__
+#ifndef __SIDVOICE_H_
+#define __SIDVOICE_H_
 
 #include "sndintrf.h"
 
@@ -107,7 +105,7 @@ void sidEmuSet2(sidOperator* pVoice);
 INT8 sidWaveCalcNormal(sidOperator* pVoice);
 
 void sidInitWaveformTables(SIDTYPE type);
-void sidInitMixerEngine(running_machine *machine);
+void sidInitMixerEngine(void);
 
 #if 0
 extern ptr2sidVoidFunc sid6581ModeNormalTable[16];
@@ -116,4 +114,4 @@ extern ptr2sidVoidFunc sid8580ModeNormalTable[16];
 extern ptr2sidVoidFunc sid8580ModeRingTable[16];
 #endif
 
-#endif /* __SIDVOICE_H__ */
+#endif

@@ -47,12 +47,8 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( circus )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
-
-    state_save_register_global(machine, clown_x);
-    state_save_register_global(machine, clown_y);
-    state_save_register_global(machine, clown_z);
 }
 
 static void draw_line(bitmap_t *bitmap, const rectangle *cliprect, int x1, int y1, int x2, int y2, int dotted)
@@ -111,11 +107,12 @@ static void circus_draw_fg(running_machine *machine, bitmap_t *bitmap, const rec
 	draw_line (bitmap,cliprect,0,193,17,193,0);
 	draw_line (bitmap,cliprect,231,193,248,193,0);
 
-	drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+	drawgfx(bitmap,machine->gfx[1],
 			clown_z,
 			0,
 			0,0,
-			clown_y,clown_x,0);
+			clown_y,clown_x,
+			cliprect,TRANSPARENCY_PEN,0);
 }
 
 VIDEO_UPDATE( circus )
@@ -160,12 +157,12 @@ static void robotbwl_draw_bowling_alley(bitmap_t *bitmap, const rectangle *clipr
 
 static void robotbwl_draw_ball(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
 {
-	drawgfx_transpen(bitmap,/* Y is horizontal position */
-			cliprect,machine->gfx[1],
+	drawgfx(bitmap,machine->gfx[1],
 			clown_z,
 			0,
 			0,0,
-			clown_y+8,clown_x+8,0);
+			clown_y+8,clown_x+8, /* Y is horizontal position */
+			cliprect,TRANSPARENCY_PEN,0);
 }
 
 VIDEO_UPDATE( robotbwl )
@@ -179,12 +176,12 @@ VIDEO_UPDATE( robotbwl )
 
 static void crash_draw_car(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
 {
-	drawgfx_transpen(bitmap,/* Y is horizontal position */
-		cliprect,machine->gfx[1],
+	drawgfx(bitmap,machine->gfx[1],
 		clown_z,
 		0,
 		0,0,
-		clown_y,clown_x,0);
+		clown_y,clown_x, /* Y is horizontal position */
+		cliprect,TRANSPARENCY_PEN,0);
 }
 
 VIDEO_UPDATE( crash )
@@ -197,7 +194,7 @@ VIDEO_UPDATE( crash )
 static void ripcord_draw_skydiver(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
 {
 	const gfx_element *gfx;
-	const UINT8  *src_lineptr, *src_pixptr;
+	UINT8  *src_lineptr, *src_pixptr;
 	UINT16 *dst_lineptr, *dst_lineend;
 	UINT32 code;
 	int sx, sy;
@@ -215,7 +212,7 @@ static void ripcord_draw_skydiver(running_machine *machine, bitmap_t *bitmap, co
 	edx = 1;
 
 	gfx = machine->gfx[1];
-	src_lineptr = gfx_element_get_data(gfx, code);
+	src_lineptr = gfx->gfxdata + code * gfx->char_modulo;
 	src_pitch = gfx->line_modulo;
 	dst_pitch = bitmap->rowpixels;
 
@@ -251,8 +248,8 @@ static void ripcord_draw_skydiver(running_machine *machine, bitmap_t *bitmap, co
 	// report collision only when the character is not blank and within display area
 	if (collision && code!=0xf && clown_x>0 && clown_x<240 && clown_y>-12 && clown_y<240)
 	{
-		cputag_set_input_line(machine, "maincpu", 0, ASSERT_LINE); // interrupt accuracy is critical in Ripcord
-		cputag_set_input_line(machine, "maincpu", 0, CLEAR_LINE);
+		cpunum_set_input_line(machine, 0, 0, ASSERT_LINE); // interrupt accuracy is critical in Ripcord
+		cpunum_set_input_line(machine, 0, 0, CLEAR_LINE);
 	}
 }
 

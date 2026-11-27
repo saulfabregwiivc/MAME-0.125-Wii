@@ -33,7 +33,7 @@ WRITE8_HANDLER( runaway_paletteram_w )
 		0x47 * ((~data >> 0) & 1) +
 		0x97 * ((~data >> 1) & 1);
 
-	palette_set_color(space->machine, offset, MAKE_RGB(R, G, B));
+	palette_set_color(machine, offset, MAKE_RGB(R, G, B));
 }
 
 
@@ -76,17 +76,13 @@ static TILE_GET_INFO( qwak_get_tile_info )
 
 VIDEO_START( runaway )
 {
-	bg_tilemap = tilemap_create(machine, runaway_get_tile_info, tilemap_scan_rows,  8, 8, 32, 30);
-
-	state_save_register_global(machine, tile_bank);
+	bg_tilemap = tilemap_create(runaway_get_tile_info, tilemap_scan_rows,  8, 8, 32, 30);
 }
 
 
 VIDEO_START( qwak )
 {
-	bg_tilemap = tilemap_create(machine, qwak_get_tile_info, tilemap_scan_rows,  8, 8, 32, 30);
-
-	state_save_register_global(machine, tile_bank);
+	bg_tilemap = tilemap_create(qwak_get_tile_info, tilemap_scan_rows,  8, 8, 32, 30);
 }
 
 
@@ -109,17 +105,19 @@ VIDEO_UPDATE( runaway )
 
 		code |= (runaway_sprite_ram[i + 0x30] << 2) & 0x1c0;
 
-		drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1],
+		drawgfx(bitmap, screen->machine->gfx[1],
 			code,
 			0,
 			flipx, flipy,
-			x, 240 - y, 0);
+			x, 240 - y,
+			cliprect, TRANSPARENCY_PEN, 0);
 
-		drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1],
+		drawgfx(bitmap, screen->machine->gfx[1],
 			code,
 			0,
 			flipx, flipy,
-			x - 256, 240 - y, 0);
+			x - 256, 240 - y,
+			cliprect, TRANSPARENCY_PEN, 0);
 	}
 	return 0;
 }
@@ -143,17 +141,19 @@ VIDEO_UPDATE( qwak )
 
 		code |= (runaway_sprite_ram[i + 0x30] << 2) & 0x1c0;
 
-		drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1],
+		drawgfx(bitmap, screen->machine->gfx[1],
 			code,
 			0,
 			flipx, flipy,
-			x, 240 - y, 0);
+			x, 240 - y,
+			cliprect, TRANSPARENCY_PEN, 0);
 
-		drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1],
+		drawgfx(bitmap, screen->machine->gfx[1],
 			code,
 			0,
 			flipx, flipy,
-			x - 256, 240 - y, 0);
+			x - 256, 240 - y,
+			cliprect, TRANSPARENCY_PEN, 0);
 	}
 	return 0;
 }

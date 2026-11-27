@@ -44,7 +44,7 @@ Registers per channel:
 #define LOG_SOUND(x) do { if (VERBOSE_SOUND) logerror x; } while (0)
 #define LOG_READ_WRITES(x) do { if (VERBOSE_READ_WRITES) logerror x; } while (0)
 
-#define LOG_WAVE  0
+//#define LOG_WAVE  1
 //#define ALT_MIX
 
 #define GAELCO_NUM_CHANNELS 	0x07
@@ -56,8 +56,7 @@ UINT16 *gaelco_sndregs;
 static sound_type chip_type;
 
 /* this structure defines a channel */
-typedef struct _gaelco_sound_channel gaelco_sound_channel;
-struct _gaelco_sound_channel
+struct gaelcosnd_channel
 {
 	int active;			/* is it playing? */
 	int loop;			/* = 0 no looping, = 1 looping */
@@ -65,28 +64,20 @@ struct _gaelco_sound_channel
 };
 
 /* this structure defines the Gaelco custom sound chip */
-typedef struct _gaelco_sound_state gaelco_sound_state;
-struct _gaelco_sound_state
+struct GAELCOSND
 {
 	sound_stream *stream;									/* our stream */
 	UINT8 *snd_data;										/* PCM data */
 	int banks[4];											/* start of each ROM bank */
-	gaelco_sound_channel channel[GAELCO_NUM_CHANNELS];	/* 7 stereo channels */
+	struct gaelcosnd_channel channel[GAELCO_NUM_CHANNELS];	/* 7 stereo channels */
 
 	/* table for converting from 8 to 16 bits with volume control */
 	INT16 volume_table[VOLUME_LEVELS][256];
 };
 
-static wav_file *	wavraw;					/* raw waveform */
-
-INLINE gaelco_sound_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_GAELCO_GAE1 || sound_get_type(device) == SOUND_GAELCO_CG1V);
-	return (gaelco_sound_state *)device->token;
-}
+#ifdef LOG_WAVE
+void *	wavraw;					/* raw waveform */
+#endif
 
 /*============================================================================
                         CG-1V/GAE1 Sound Update
@@ -94,19 +85,19 @@ INLINE gaelco_sound_state *get_safe_token(const device_config *device)
             Writes length bytes to the sound buffer
   ============================================================================*/
 
-static STREAM_UPDATE( gaelco_update )
+static void gaelco_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	gaelco_sound_state *info = (gaelco_sound_state *)param;
+	struct GAELCOSND *info = param;
 	int j, ch;
 
     /* fill all data needed */
-	for(j = 0; j < samples; j++){
+	for(j = 0; j < length; j++){
 		int output_l = 0, output_r = 0;
 
 		/* for each channel */
 		for (ch = 0; ch < GAELCO_NUM_CHANNELS; ch ++){
 			int ch_data_l = 0, ch_data_r = 0;
-			gaelco_sound_channel *channel = &info->channel[ch];
+			struct gaelcosnd_channel *channel = &info->channel[ch];
 
 			/* if the channel is playing */
 			if (channel->active == 1){
@@ -186,21 +177,22 @@ static STREAM_UPDATE( gaelco_update )
 #endif
 
 		/* now that we have computed all channels, save current data to the output buffer */
-		outputs[0][j] = output_l;
-		outputs[1][j] = output_r;
+		buffer[0][j] = output_l;
+		buffer[1][j] = output_r;
 	}
 
-	if (wavraw)
-		wav_add_data_32lr(wavraw, outputs[0], outputs[1], samples, 0);
+#ifdef LOG_WAVE
+	wav_add_data_16lr(wavraw, buffer[0], buffer[1], length);
+#endif
 }
 
 /*============================================================================
                         CG-1V/GAE1 Read Handler
   ============================================================================*/
 
-READ16_DEVICE_HANDLER( gaelcosnd_r )
+READ16_HANDLER( gaelcosnd_r )
 {
-	LOG_READ_WRITES(("%s: (GAE1): read from %04x\n", cpuexec_describe_context(device->machine), offset));
+	LOG_READ_WRITES(("%06x: (GAE1): read from %04x\n", activecpu_get_pc(), offset));
 
 	return gaelco_sndregs[offset];
 }
@@ -209,12 +201,12 @@ READ16_DEVICE_HANDLER( gaelcosnd_r )
                         CG-1V/GAE1 Write Handler
   ============================================================================*/
 
-WRITE16_DEVICE_HANDLER( gaelcosnd_w )
+WRITE16_HANDLER( gaelcosnd_w )
 {
-	gaelco_sound_state *info = get_safe_token(device);
-	gaelco_sound_channel *channel = &info->channel[offset >> 3];
+	struct GAELCOSND *info = sndti_token(chip_type, 0);
+	struct gaelcosnd_channel *channel = &info->channel[offset >> 3];
 
-	LOG_READ_WRITES(("%s: (GAE1): write %04x to %04x\n", cpuexec_describe_context(device->machine), data, offset));
+	LOG_READ_WRITES(("%06x: (GAE1): write %04x to %04x\n", activecpu_get_pc(), data, offset));
 
 	/* first update the stream to this point in time */
 	stream_update(info->stream);
@@ -253,23 +245,23 @@ WRITE16_DEVICE_HANDLER( gaelcosnd_w )
                         CG-1V/GAE1 Init
   ============================================================================*/
 
-static DEVICE_START( gaelco )
+static void *gaelcosnd_start(sound_type sndtype, int sndindex, int clock, const void *config)
 {
 	int j, vol;
-	const gaelcosnd_interface *intf = (const gaelcosnd_interface *)device->static_config;
+	const struct gaelcosnd_interface *intf = config;
 
-	gaelco_sound_state *info = get_safe_token(device);
+	struct GAELCOSND *info;
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
-	chip_type = sound_get_type(device);
+	chip_type = sndtype;
 
 	/* copy rom banks */
 	for (j = 0; j < 4; j++){
 		info->banks[j] = intf->banks[j];
 	}
-	info->stream = stream_create(device, 0, 2, 8000, info, gaelco_update);
-	info->snd_data = (UINT8 *)memory_region(device->machine, intf->gfxregion);
-	if (info->snd_data == NULL)
-		info->snd_data = device->region;
+	info->stream = stream_create(0, 2, 8000, info, gaelco_update);
+	info->snd_data = (UINT8 *)memory_region(intf->region);
 
 	/* init volume table */
 	for (vol = 0; vol < VOLUME_LEVELS; vol++){
@@ -278,16 +270,29 @@ static DEVICE_START( gaelco )
 		}
 	}
 
-	if (LOG_WAVE)
-		wavraw = wav_open("gae1_snd.wav", 8000, 2);
+#ifdef LOG_WAVE
+	wavraw = wav_open("gae1_snd.wav", 8000, 2);
+#endif
+
+	return info;
+}
+
+static void *gaelco_gae1_start(int sndindex, int clock, const void *config)
+{
+	return gaelcosnd_start(SOUND_GAELCO_GAE1, sndindex, clock, config);
+}
+
+static void *gaelco_cg1v_start(int sndindex, int clock, const void *config)
+{
+	return gaelcosnd_start(SOUND_GAELCO_CG1V, sndindex, clock, config);
 }
 
 
-static DEVICE_STOP( gaelco )
+static void gaelco_stop(void *chip)
 {
-	if (wavraw)
-		wav_close(wavraw);
-	wavraw = NULL;
+#ifdef LOG_WAVE
+	wav_close(wavraw);
+#endif
 }
 
 
@@ -297,24 +302,33 @@ static DEVICE_STOP( gaelco )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( gaelco_gae1 )
+static void gaelco_gae1_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void gaelco_gae1_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(gaelco_sound_state);					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( gaelco );		break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( gaelco );				break;
-		case DEVINFO_FCT_RESET:							/* nothing */										break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = gaelco_gae1_set_info;	break;
+		case SNDINFO_PTR_START:							info->start = gaelco_gae1_start;		break;
+		case SNDINFO_PTR_STOP:							info->stop = gaelco_stop;				break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Gaelco GAE1");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Gaelco custom");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");								break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);							break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "Gaelco GAE1";				break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Gaelco custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 
@@ -324,24 +338,33 @@ DEVICE_GET_INFO( gaelco_gae1 )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( gaelco_cg1v )
+static void gaelco_cg1v_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void gaelco_cg1v_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(gaelco_sound_state);					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( gaelco );		break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( gaelco );				break;
-		case DEVINFO_FCT_RESET:							/* nothing */										break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = gaelco_cg1v_set_info;	break;
+		case SNDINFO_PTR_START:							info->start = gaelco_cg1v_start;		break;
+		case SNDINFO_PTR_STOP:							info->stop = gaelco_stop;				break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Gaelco CG1V");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Gaelco custom");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");								break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);							break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "Gaelco CG1V";				break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Gaelco custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

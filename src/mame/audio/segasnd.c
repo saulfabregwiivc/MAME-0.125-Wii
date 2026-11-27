@@ -11,8 +11,9 @@
 
 #include "driver.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "segag80v.h"
-#include "cpu/mcs48/mcs48.h"
+#include "cpu/i8039/i8039.h"
 #include "sound/sp0250.h"
 #include "segasnd.h"
 
@@ -81,7 +82,7 @@ typedef struct _usb_state usb_state;
 struct _usb_state
 {
 	sound_stream *		stream;				/* output stream */
-	const device_config *cpu;				/* CPU index of the 8035 */
+	UINT8				cpunum;				/* CPU index of the 8035 */
 	UINT8				in_latch;			/* input latch */
 	UINT8				out_latch;			/* output latch */
 	UINT8				last_p2_value;		/* current P2 output value */
@@ -170,7 +171,7 @@ static READ8_HANDLER( speech_p1_r )
 
 static READ8_HANDLER( speech_rom_r )
 {
-	return memory_region(space->machine, "speech")[0x100 * (speech_p2 & 0x3f) + offset];
+	return memory_region(REGION_SOUND1)[0x100 * (speech_p2 & 0x3f) + offset];
 }
 
 static WRITE8_HANDLER( speech_p1_w )
@@ -192,7 +193,7 @@ static WRITE8_HANDLER( speech_p2_w )
  *
  *************************************/
 
-static void speech_drq_w(const device_config *device, int level)
+static void speech_drq_w(int level)
 {
 	speech_drq = (level == ASSERT_LINE);
 }
@@ -214,7 +215,7 @@ static TIMER_CALLBACK( delayed_speech_w )
 	speech_latch = data;
 
 	/* the high bit goes directly to the INT line */
-	cputag_set_input_line(machine, "audiocpu", 0, (data & 0x80) ? CLEAR_LINE : ASSERT_LINE);
+	cpunum_set_input_line(machine, 1, 0, (data & 0x80) ? CLEAR_LINE : ASSERT_LINE);
 
 	/* a clock on the high bit clocks a 1 into T0 */
 	if (!(old & 0x80) && (data & 0x80))
@@ -224,7 +225,7 @@ static TIMER_CALLBACK( delayed_speech_w )
 
 WRITE8_HANDLER( sega_speech_data_w )
 {
-	timer_call_after_resynch(space->machine, NULL, data, delayed_speech_w);
+	timer_call_after_resynch(NULL, data, delayed_speech_w);
 }
 
 
@@ -248,11 +249,11 @@ ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( speech_portmap, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x00, 0xff) AM_READ(speech_rom_r)
-	AM_RANGE(0x00, 0xff) AM_DEVWRITE("speech", sp0250_w)
-	AM_RANGE(MCS48_PORT_P1, MCS48_PORT_P1) AM_READWRITE(speech_p1_r, speech_p1_w)
-	AM_RANGE(MCS48_PORT_P2, MCS48_PORT_P2) AM_WRITE(speech_p2_w)
-	AM_RANGE(MCS48_PORT_T0, MCS48_PORT_T0) AM_READ(speech_t0_r)
-	AM_RANGE(MCS48_PORT_T1, MCS48_PORT_T1) AM_READ(speech_t1_r)
+	AM_RANGE(0x00, 0xff) AM_WRITE(sp0250_w)
+	AM_RANGE(I8039_p1, I8039_p1) AM_READWRITE(speech_p1_r, speech_p1_w)
+	AM_RANGE(I8039_p2, I8039_p2) AM_WRITE(speech_p2_w)
+	AM_RANGE(I8039_t0, I8039_t0) AM_READ(speech_t0_r)
+	AM_RANGE(I8039_t1, I8039_t1) AM_READ(speech_t1_r)
 ADDRESS_MAP_END
 
 
@@ -279,12 +280,12 @@ static const struct sp0250_interface sp0250_interface =
 MACHINE_DRIVER_START( sega_speech_board )
 
 	/* CPU for the speech board */
-	MDRV_CPU_ADD("audiocpu", I8035, SPEECH_MASTER_CLOCK)		/* divide by 15 in CPU */
-	MDRV_CPU_PROGRAM_MAP(speech_map)
-	MDRV_CPU_IO_MAP(speech_portmap)
+	MDRV_CPU_ADD(I8035, SPEECH_MASTER_CLOCK)		/* divide by 15 in CPU */
+	MDRV_CPU_PROGRAM_MAP(speech_map, 0)
+	MDRV_CPU_IO_MAP(speech_portmap, 0)
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("speech", SP0250, SPEECH_MASTER_CLOCK)
+	MDRV_SOUND_ADD(SP0250, SPEECH_MASTER_CLOCK)
 	MDRV_SOUND_CONFIG(sp0250_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
@@ -310,13 +311,13 @@ static TIMER_CALLBACK( increment_t1_clock )
 }
 
 
-void sega_usb_reset(running_machine *machine, UINT8 t1_clock_mask)
+void sega_usb_reset(UINT8 t1_clock_mask)
 {
 	/* halt the USB CPU at reset time */
-	cpu_set_input_line(usb.cpu, INPUT_LINE_RESET, ASSERT_LINE);
+	cpunum_set_input_line(Machine, usb.cpunum, INPUT_LINE_RESET, ASSERT_LINE);
 
 	/* start the clock timer */
-	timer_pulse(machine, attotime_mul(ATTOTIME_IN_HZ(USB_2MHZ_CLOCK), 256), NULL, 0, increment_t1_clock);
+	timer_pulse(attotime_mul(ATTOTIME_IN_HZ(USB_2MHZ_CLOCK), 256), NULL, 0, increment_t1_clock);
 	usb.t1_clock_mask = t1_clock_mask;
 }
 
@@ -330,9 +331,9 @@ void sega_usb_reset(running_machine *machine, UINT8 t1_clock_mask)
 
 READ8_HANDLER( sega_usb_status_r )
 {
-	LOG(("%04X:usb_data_r = %02X\n", cpu_get_pc(space->cpu), (usb.out_latch & 0x81) | (usb.in_latch & 0x7e)));
+	LOG(("%04X:usb_data_r = %02X\n", activecpu_get_pc(), (usb.out_latch & 0x81) | (usb.in_latch & 0x7e)));
 
-	cpu_adjust_icount(space->cpu, -200);
+	activecpu_adjust_icount(-200);
 
 	/* only bits 0 and 7 are controlled by the I8035; the remaining */
 	/* bits 1-6 reflect the current input latch values */
@@ -345,7 +346,7 @@ static TIMER_CALLBACK( delayed_usb_data_w )
 	int data = param;
 
 	/* look for rising/falling edges of bit 7 to control the RESET line */
-	cpu_set_input_line(usb.cpu, INPUT_LINE_RESET, (data & 0x80) ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(machine, usb.cpunum, INPUT_LINE_RESET, (data & 0x80) ? ASSERT_LINE : CLEAR_LINE);
 
 	/* if the CLEAR line is set, the low 7 bits of the input are ignored */
 	if ((usb.last_p2_value & 0x40) == 0)
@@ -358,11 +359,11 @@ static TIMER_CALLBACK( delayed_usb_data_w )
 
 WRITE8_HANDLER( sega_usb_data_w )
 {
-	LOG(("%04X:usb_data_w = %02X\n", cpu_get_pc(space->cpu), data));
-	timer_call_after_resynch(space->machine, NULL, data, delayed_usb_data_w);
+	LOG(("%04X:usb_data_w = %02X\n", activecpu_get_pc(), data));
+	timer_call_after_resynch(NULL, data, delayed_usb_data_w);
 
 	/* boost the interleave so that sequences can be sent */
-	cpuexec_boost_interleave(space->machine, attotime_zero, ATTOTIME_IN_USEC(250));
+	cpu_boost_interleave(attotime_zero, ATTOTIME_IN_USEC(250));
 }
 
 
@@ -377,7 +378,7 @@ WRITE8_HANDLER( sega_usb_ram_w )
 	if (usb.in_latch & 0x80)
 		usb.program_ram[offset] = data;
 	else
-		LOG(("%04X:sega_usb_ram_w(%03X) = %02X while /LOAD disabled\n", cpu_get_pc(space->cpu), offset, data));
+		LOG(("%04X:sega_usb_ram_w(%03X) = %02X while /LOAD disabled\n", activecpu_get_pc(), offset, data));
 }
 
 
@@ -392,7 +393,7 @@ static READ8_HANDLER( usb_p1_r )
 {
 	/* bits 0-6 are inputs and map to bits 0-6 of the input latch */
 	if ((usb.in_latch & 0x7f) != 0)
-		LOG(("%03X: P1 read = %02X\n", cpu_get_pc(space->cpu), usb.in_latch & 0x7f));
+		LOG(("%03X: P1 read = %02X\n", activecpu_get_pc(), usb.in_latch & 0x7f));
 	return usb.in_latch & 0x7f;
 }
 
@@ -401,7 +402,7 @@ static WRITE8_HANDLER( usb_p1_w )
 {
 	/* bit 7 maps to bit 0 on the output latch */
 	usb.out_latch = (usb.out_latch & 0xfe) | (data >> 7);
-	LOG(("%03X: P1 write = %02X\n", cpu_get_pc(space->cpu), data));
+	LOG(("%03X: P1 write = %02X\n", activecpu_get_pc(), data));
 }
 
 
@@ -423,7 +424,7 @@ static WRITE8_HANDLER( usb_p2_w )
 	if ((old & 0x80) && !(data & 0x80))
 		usb.t1_clock = 0;
 
-	LOG(("%03X: P2 write -> bank=%d ready=%d clock=%d\n", cpu_get_pc(space->cpu), data & 3, (data >> 6) & 1, (data >> 7) & 1));
+	LOG(("%03X: P2 write -> bank=%d ready=%d clock=%d\n", activecpu_get_pc(), data & 3, (data >> 6) & 1, (data >> 7) & 1));
 }
 
 
@@ -483,12 +484,12 @@ INLINE void clock_channel(timer8253_channel *ch)
 }
 
 
-static STREAM_UPDATE( usb_stream_update )
+static void usb_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
 	stream_sample_t *dest = outputs[0];
 
 	/* iterate over samples */
-	while (samples--)
+	while (length--)
 	{
 		double noiseval;
 		double sample = 0;
@@ -639,21 +640,20 @@ static STREAM_UPDATE( usb_stream_update )
 }
 
 
-static DEVICE_START( usb_sound )
+static void *usb_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
 	filter_state temp;
 	int tchan, tgroup;
 
 	/* find the CPU we are associated with */
-	usb.cpu = cputag_get_cpu(machine, "usbcpu");
-	assert(usb.cpu != NULL);
+	usb.cpunum = mame_find_cpu_index(Machine, "usb");
+	assert(usb.cpunum != (UINT8)-1);
 
 	/* allocate work RAM */
-	usb.work_ram = auto_alloc_array(machine, UINT8, 0x400);
+	usb.work_ram = auto_malloc(0x400);
 
 	/* create a sound stream */
-	usb.stream = stream_create(device, 0, 1, SAMPLE_RATE, NULL, usb_stream_update);
+	usb.stream = stream_create(0, 1, SAMPLE_RATE, NULL, usb_stream_update);
 
 	/* initialize state */
 	usb.noise_shift = 0x15555;
@@ -685,11 +685,11 @@ static DEVICE_START( usb_sound )
 	configure_filter(&usb.final_filter, 100e3, 4.7e-6);
 
 	/* register for save states */
-	state_save_register_item(machine, "usb", NULL, 0, usb.in_latch);
-	state_save_register_item(machine, "usb", NULL, 0, usb.out_latch);
-	state_save_register_item(machine, "usb", NULL, 0, usb.last_p2_value);
-	state_save_register_item(machine, "usb", NULL, 0, usb.work_ram_bank);
-	state_save_register_item(machine, "usb", NULL, 0, usb.t1_clock);
+	state_save_register_item("usb", 0, usb.in_latch);
+	state_save_register_item("usb", 0, usb.out_latch);
+	state_save_register_item("usb", 0, usb.last_p2_value);
+	state_save_register_item("usb", 0, usb.work_ram_bank);
+	state_save_register_item("usb", 0, usb.t1_clock);
 
 	for (tgroup = 0; tgroup < 3; tgroup++)
 	{
@@ -697,53 +697,39 @@ static DEVICE_START( usb_sound )
 		for (tchan = 0; tchan < 3; tchan++)
 		{
 			timer8253_channel *channel = &group->chan[tchan];
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->holding);
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->latchmode);
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->latchtoggle);
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->clockmode);
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->bcdmode);
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->output);
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->lastgate);
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->gate);
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->subcount);
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->count);
-			state_save_register_item(machine, "usb", NULL, tgroup * 3 + tchan, channel->remain);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->holding);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->latchmode);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->latchtoggle);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->clockmode);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->bcdmode);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->output);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->lastgate);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->gate);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->subcount);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->count);
+			state_save_register_item("usb", tgroup * 3 + tchan, channel->remain);
 		}
-		state_save_register_item_array(machine, "usb", NULL, tgroup, group->env);
-		state_save_register_item(machine, "usb", NULL, tgroup, group->chan_filter[0].capval);
-		state_save_register_item(machine, "usb", NULL, tgroup, group->chan_filter[1].capval);
-		state_save_register_item(machine, "usb", NULL, tgroup, group->gate1.capval);
-		state_save_register_item(machine, "usb", NULL, tgroup, group->gate2.capval);
-		state_save_register_item(machine, "usb", NULL, tgroup, group->config);
+		state_save_register_item_array("usb", tgroup, group->env);
+		state_save_register_item("usb", tgroup, group->chan_filter[0].capval);
+		state_save_register_item("usb", tgroup, group->chan_filter[1].capval);
+		state_save_register_item("usb", tgroup, group->gate1.capval);
+		state_save_register_item("usb", tgroup, group->gate2.capval);
+		state_save_register_item("usb", tgroup, group->config);
 	}
 
-	state_save_register_item_array(machine, "usb", NULL, 0, usb.timer_mode);
-	state_save_register_item(machine, "usb", NULL, 0, usb.noise_shift);
-	state_save_register_item(machine, "usb", NULL, 0, usb.noise_state);
-	state_save_register_item(machine, "usb", NULL, 0, usb.noise_subcount);
-	state_save_register_item(machine, "usb", NULL, 0, usb.final_filter.capval);
-	state_save_register_item(machine, "usb", NULL, 0, usb.noise_filters[0].capval);
-	state_save_register_item(machine, "usb", NULL, 0, usb.noise_filters[1].capval);
-	state_save_register_item(machine, "usb", NULL, 0, usb.noise_filters[2].capval);
-	state_save_register_item(machine, "usb", NULL, 0, usb.noise_filters[3].capval);
-	state_save_register_item(machine, "usb", NULL, 0, usb.noise_filters[4].capval);
+	state_save_register_item_array("usb", 0, usb.timer_mode);
+	state_save_register_item("usb", 0, usb.noise_shift);
+	state_save_register_item("usb", 0, usb.noise_state);
+	state_save_register_item("usb", 0, usb.noise_subcount);
+	state_save_register_item("usb", 0, usb.final_filter.capval);
+	state_save_register_item("usb", 0, usb.noise_filters[0].capval);
+	state_save_register_item("usb", 0, usb.noise_filters[1].capval);
+	state_save_register_item("usb", 0, usb.noise_filters[2].capval);
+	state_save_register_item("usb", 0, usb.noise_filters[3].capval);
+	state_save_register_item("usb", 0, usb.noise_filters[4].capval);
+
+	return usb.stream;
 }
-
-
-static DEVICE_GET_INFO( usb_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(usb_sound);		break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Sega Universal Sound Board");	break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-#define SOUND_USB DEVICE_GET_INFO_NAME(usb_sound)
 
 
 
@@ -903,10 +889,23 @@ ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( usb_portmap, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x00, 0xff) AM_READWRITE(usb_workram_r, usb_workram_w)
-	AM_RANGE(MCS48_PORT_P1, MCS48_PORT_P1) AM_READWRITE(usb_p1_r, usb_p1_w)
-	AM_RANGE(MCS48_PORT_P2, MCS48_PORT_P2) AM_WRITE(usb_p2_w)
-	AM_RANGE(MCS48_PORT_T1, MCS48_PORT_T1) AM_READ(usb_t1_r)
+	AM_RANGE(I8039_p1, I8039_p1) AM_READWRITE(usb_p1_r, usb_p1_w)
+	AM_RANGE(I8039_p2, I8039_p2) AM_WRITE(usb_p2_w)
+	AM_RANGE(I8039_t1, I8039_t1) AM_READ(usb_t1_r)
 ADDRESS_MAP_END
+
+
+
+/*************************************
+ *
+ *  USB sound definitions
+ *
+ *************************************/
+
+static const struct CustomSound_interface usb_custom_interface =
+{
+    usb_start
+};
 
 
 
@@ -919,12 +918,13 @@ ADDRESS_MAP_END
 MACHINE_DRIVER_START( sega_universal_sound_board )
 
 	/* CPU for the usb board */
-	MDRV_CPU_ADD("usbcpu", I8035, USB_MASTER_CLOCK)		/* divide by 15 in CPU */
-	MDRV_CPU_PROGRAM_MAP(usb_map)
-	MDRV_CPU_IO_MAP(usb_portmap)
+	MDRV_CPU_ADD_TAG("usb", I8035, USB_MASTER_CLOCK)		/* divide by 15 in CPU */
+	MDRV_CPU_PROGRAM_MAP(usb_map, 0)
+	MDRV_CPU_IO_MAP(usb_portmap, 0)
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("usbsnd", USB, 0)
+	MDRV_SOUND_ADD(CUSTOM, 0)
+	MDRV_SOUND_CONFIG(usb_custom_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -933,6 +933,6 @@ MACHINE_DRIVER_START( sega_universal_sound_board_rom )
 	MDRV_IMPORT_FROM( sega_universal_sound_board )
 
 	/* CPU for the usb board */
-	MDRV_CPU_MODIFY("usbcpu")
-	MDRV_CPU_PROGRAM_MAP(usb_map_rom)
+	MDRV_CPU_MODIFY("usb")
+	MDRV_CPU_PROGRAM_MAP(usb_map_rom, 0)
 MACHINE_DRIVER_END

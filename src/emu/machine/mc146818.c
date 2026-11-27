@@ -73,6 +73,7 @@
 
 #include "driver.h"
 #include "memconv.h"
+#include "deprecat.h"
 #include "machine/mc146818.h"
 
 
@@ -89,8 +90,6 @@ struct mc146818_chip
 
 	UINT16 eindex;
 	UINT8 edata[0x2000];
-
-	int updated;  /* update ended interrupt flag */
 
 	attotime last_refresh;
 };
@@ -109,7 +108,7 @@ static struct mc146818_chip *mc146818;
 
 
 
-static void mc146818_set_base_datetime(running_machine *machine);
+static void mc146818_set_base_datetime(void);
 
 static TIMER_CALLBACK( mc146818_timer )
 {
@@ -191,28 +190,29 @@ static TIMER_CALLBACK( mc146818_timer )
 			}
 		}
 	}
-	mc146818->updated = 1;  /* clock has been updated */
-	mc146818->last_refresh = timer_get_time(machine);
+
+	mc146818->last_refresh = timer_get_time();
 }
 
 
 
-void mc146818_init(running_machine *machine, MC146818_TYPE type)
+void mc146818_init(MC146818_TYPE type)
 {
-	mc146818 = auto_alloc_clear(machine, struct mc146818_chip);
+	mc146818 = auto_malloc(sizeof(*mc146818));
+	memset(mc146818, 0, sizeof(*mc146818));
 	mc146818->type = type;
-	mc146818->last_refresh = timer_get_time(machine);
-    timer_pulse(machine, ATTOTIME_IN_HZ(1), NULL, 0, mc146818_timer);
-	mc146818_set_base_datetime(machine);
+	mc146818->last_refresh = timer_get_time();
+    timer_pulse(ATTOTIME_IN_HZ(1), NULL, 0, mc146818_timer);
+	mc146818_set_base_datetime();
 }
 
 
 
-void mc146818_load(running_machine *machine)
+void mc146818_load(void)
 {
 	mame_file *file;
 
-	file = nvram_fopen(machine, OPEN_FLAG_READ);
+	file = nvram_fopen(Machine, OPEN_FLAG_READ);
 	if (file)
 	{
 		mc146818_load_stream(file);
@@ -236,11 +236,11 @@ static int dec_2_local(int a)
 
 
 
-static void mc146818_set_base_datetime(running_machine *machine)
+static void mc146818_set_base_datetime(void)
 {
 	mame_system_time systime;
 
-	mame_get_base_datetime(machine, &systime);
+	mame_get_base_datetime(Machine, &systime);
 
 	if (HOURS_24 || (systime.local_time.hour < 12))
 		mc146818->data[4] = dec_2_local(systime.local_time.hour);
@@ -265,11 +265,11 @@ static void mc146818_set_base_datetime(running_machine *machine)
 
 
 
-void mc146818_save(running_machine *machine)
+void mc146818_save(void)
 {
 	mame_file *file;
 
-	file = nvram_fopen(machine, OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS);
+	file = nvram_fopen(Machine, OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS);
 	if (file)
 	{
 		mame_fwrite(file, mc146818->data, sizeof(mc146818->data));
@@ -290,7 +290,7 @@ NVRAM_HANDLER( mc146818 )
 {
 	if (file == NULL)
 	{
-		mc146818_set_base_datetime(machine);
+		mc146818_set_base_datetime();
 		// init only
 	}
 	else if (read_or_write)
@@ -317,7 +317,7 @@ READ8_HANDLER(mc146818_port_r)
 		switch (mc146818->index % MC146818_DATA_SIZE) {
 		case 0xa:
 			data = mc146818->data[mc146818->index  % MC146818_DATA_SIZE];
-			if (attotime_compare(attotime_sub(timer_get_time(space->machine), mc146818->last_refresh), ATTOTIME_IN_HZ(32768)) < 0)
+			if (attotime_compare(attotime_sub(timer_get_time(), mc146818->last_refresh), ATTOTIME_IN_HZ(32768)) < 0)
 				data |= 0x80;
 #if 0
 			/* for pc1512 bios realtime clock test */
@@ -325,12 +325,6 @@ READ8_HANDLER(mc146818_port_r)
 #endif
 			break;
 
-		case 0xc:
-			if(mc146818->updated != 0) /* the clock has been updated */
-				data = 0x10;
-			else
-				data = 0x00;
-			break;
 		case 0xd:
 			/* battery ok */
 			data = mc146818->data[mc146818->index % MC146818_DATA_SIZE] | 0x80;
@@ -361,16 +355,7 @@ WRITE8_HANDLER(mc146818_port_w)
 		break;
 
 	case 1:
-		switch(mc146818->index % MC146818_DATA_SIZE)
-		{
-		case 0x0b:
-			if(data & 0x80)
-				mc146818->updated = 0;
-			mc146818->data[mc146818->index % MC146818_DATA_SIZE] = data;
-			break;
-		default:
-			mc146818->data[mc146818->index % MC146818_DATA_SIZE] = data;
-		}
+		mc146818->data[mc146818->index % MC146818_DATA_SIZE] = data;
 		break;
 	}
 }
@@ -379,30 +364,30 @@ WRITE8_HANDLER(mc146818_port_w)
 
 READ16_HANDLER(mc146818_port16le_r)
 {
-	return read16le_with_read8_handler(mc146818_port_r, space, offset, mem_mask);
+	return read16le_with_read8_handler(mc146818_port_r, machine, offset, mem_mask);
 }
 
 WRITE16_HANDLER(mc146818_port16le_w)
 {
-	write16le_with_write8_handler(mc146818_port_w, space, offset, data, mem_mask);
+	write16le_with_write8_handler(mc146818_port_w, machine, offset, data, mem_mask);
 }
 
 READ32_HANDLER(mc146818_port32le_r)
 {
-	return read32le_with_read8_handler(mc146818_port_r, space, offset, mem_mask);
+	return read32le_with_read8_handler(mc146818_port_r, machine, offset, mem_mask);
 }
 
 WRITE32_HANDLER(mc146818_port32le_w)
 {
-	write32le_with_write8_handler(mc146818_port_w, space, offset, data, mem_mask);
+	write32le_with_write8_handler(mc146818_port_w, machine, offset, data, mem_mask);
 }
 
 READ64_HANDLER(mc146818_port64be_r)
 {
-	return read64be_with_read8_handler(mc146818_port_r, space, offset, mem_mask);
+	return read64be_with_read8_handler(mc146818_port_r, machine, offset, mem_mask);
 }
 
 WRITE64_HANDLER(mc146818_port64be_w)
 {
-	write64be_with_write8_handler(mc146818_port_w, space, offset, data, mem_mask);
+	write64be_with_write8_handler(mc146818_port_w, machine, offset, data, mem_mask);
 }

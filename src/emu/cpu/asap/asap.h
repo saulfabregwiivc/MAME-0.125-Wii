@@ -6,10 +6,8 @@
 
 ***************************************************************************/
 
-#pragma once
-
-#ifndef __ASAP_H__
-#define __ASAP_H__
+#ifndef _ASAP_H
+#define _ASAP_H
 
 #include "cpuintrf.h"
 
@@ -39,7 +37,6 @@ enum
     PUBLIC FUNCTIONS
 ***************************************************************************/
 
-extern CPU_GET_INFO( asap );
-#define CPU_ASAP CPU_GET_INFO_NAME( asap )
+extern void asap_get_info(UINT32 state, cpuinfo *info);
 
-#endif /* __ASAP_H__ */
+#endif /* _ASAP_H */

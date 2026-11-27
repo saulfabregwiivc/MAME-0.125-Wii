@@ -7,15 +7,16 @@
  *                                                                          *
  \**************************************************************************/
 
-#pragma once
+#ifndef _ALPH8202_H
+#define _ALPH8202_H
 
-#ifndef __ALPH8201_H__
-#define __ALPH8201_H__
+#ifndef INLINE
+#define INLINE static inline
+#endif
 
 #include "cpuintrf.h"
 
-enum
-{
+enum {
 	ALPHA8201_PC=1,
 	ALPHA8201_SP,
 	ALPHA8201_RB,
@@ -37,12 +38,35 @@ enum
 	ALPHA8201_R4,ALPHA8201_R5,ALPHA8201_R6,ALPHA8201_R7
 };
 
-extern CPU_GET_INFO( alpha8201 );
-extern CPU_GET_INFO( alpha8301 );
+extern void alpha8201_get_info(UINT32 state, cpuinfo *info);
+extern void alpha8301_get_info(UINT32 state, cpuinfo *info);
 
-#define CPU_ALPHA8201 CPU_GET_INFO_NAME( alpha8201 )
-#define CPU_ALPHA8301 CPU_GET_INFO_NAME( alpha8301 )
+/*
+ *   Read a UINT8 from given memory location
+ */
+#define ALPHA8201_RDMEM(A) ((unsigned)program_read_byte_8le(A))
 
-CPU_DISASSEMBLE( alpha8201 );
+/*
+ *   Write a UINT8 to given memory location
+ */
+#define ALPHA8201_WRMEM(A,V) (program_write_byte_8le(A,V))
 
-#endif  /* __ALPH8201_H__ */
+/*
+ *   ALPHA8201_RDOP() is identical to ALPHA8201_RDMEM() except it is used for reading
+ *   opcodes. In case of system with memory mapped I/O, this function can be
+ *   used to greatly speed up emulation
+ */
+#define ALPHA8201_RDOP(A) ((unsigned)cpu_readop(A))
+
+/*
+ *   ALPHA8201_RDOP_ARG() is identical to ALPHA8201_RDOP() except it is used for reading
+ *   opcode arguments. This difference can be used to support systems that
+ *   use different encoding mechanisms for opcodes and opcode arguments
+ */
+#define ALPHA8201_RDOP_ARG(A) ((unsigned)cpu_readop_arg(A))
+
+#ifdef  ENABLE_DEBUGGER
+offs_t ALPHA8201_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
+
+#endif  /* _ALPHA8201_H */

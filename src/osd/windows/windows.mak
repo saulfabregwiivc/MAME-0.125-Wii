@@ -4,36 +4,8 @@
 #
 #   Windows-specific makefile
 #
-###########################################################################
-#
-#   Copyright Aaron Giles
-#   All rights reserved.
-#
-#   Redistribution and use in source and binary forms, with or without
-#   modification, are permitted provided that the following conditions are
-#   met:
-#
-#       * Redistributions of source code must retain the above copyright
-#         notice, this list of conditions and the following disclaimer.
-#       * Redistributions in binary form must reproduce the above copyright
-#         notice, this list of conditions and the following disclaimer in
-#         the documentation and/or other materials provided with the
-#         distribution.
-#       * Neither the name 'MAME' nor the names of its contributors may be
-#         used to endorse or promote products derived from this software
-#         without specific prior written permission.
-#
-#   THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-#   IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-#   WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-#   DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-#   INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-#   (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-#   SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-#   HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-#   STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-#   IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-#   POSSIBILITY OF SUCH DAMAGE.
+#   Copyright Nicola Salmoria and the MAME Team.
+#   Visit http://mamedev.org for licensing and usage restrictions.
 #
 ###########################################################################
 
@@ -61,12 +33,6 @@
 
 # uncomment next line to enable a Unicode build
 # UNICODE = 1
-
-# set this to the minimum Direct3D version to support (8 or 9)
-# DIRECT3D = 9
-
-# set this to the minimum DirectInput version to support (7 or 8)
-# DIRECTINPUT = 8
 
 
 
@@ -116,7 +82,7 @@ RCFLAGS = -O coff -I $(WINSRC) -I $(WINOBJ)
 #-------------------------------------------------
 
 ifdef CYGWIN_BUILD
-CCOMFLAGS += -mno-cygwin
+CFLAGS += -mno-cygwin
 LDFLAGS	+= -mno-cygwin
 endif
 
@@ -143,35 +109,31 @@ RC = @$(VCONV) windres
 
 # make sure we use the multithreaded runtime
 ifdef DEBUG
-CCOMFLAGS += /MTd
+CC += /MTd
 else
-CCOMFLAGS += /MT
+CC += /MT
 endif
 
 # turn on link-time codegen if the MAXOPT flag is also set
 ifdef MAXOPT
-CCOMFLAGS += /GL
-LDFLAGS += /LTCG
-AR += /LTCG
+CC += /GL
+LD += /LTCG
 endif
 
 ifdef PTR64
-CCOMFLAGS += /wd4267
+CC += /wd4267
 endif
-
-# disable function pointer warnings in C++ which are evil to work around
-CPPONLYFLAGS += /wd4191 /wd4060 /wd4065 /wd4640
 
 # explicitly set the entry point for UNICODE builds
 ifdef UNICODE
-LDFLAGS += /ENTRY:wmainCRTStartup
+LD += /ENTRY:wmainCRTStartup
 endif
 
 # add some VC++-specific defines
-DEFS += -D_CRT_SECURE_NO_DEPRECATE -D_CRT_NONSTDC_NO_DEPRECATE -DXML_STATIC -D__inline__=__inline -Dsnprintf=_snprintf
+DEFS += -D_CRT_SECURE_NO_DEPRECATE -DXML_STATIC -D__inline__=__inline -Dsnprintf=_snprintf
 
 # make msvcprep into a pre-build step
-OSPREBUILD = $(VCONV)
+# OSPREBUILD = $(VCONV)
 
 ifneq ($(CROSS_BUILD),1)
 # add VCONV to the build tools
@@ -184,14 +146,6 @@ $(VCONV): $(WINOBJ)/vconv.o
 $(WINOBJ)/vconv.o: $(WINSRC)/vconv.c
 	@echo Compiling $<...
 	@cl.exe /nologo /O1 -D_CRT_SECURE_NO_DEPRECATE -c $< /Fo$@
-
-OSDCLEAN = msvcclean
-
-msvcclean:
-	@echo Deleting Visual Studio specific files...
-	$(RM) *.pdb
-	$(RM) *.lib
-	$(RM) *.exp
 
 endif
 endif
@@ -234,26 +188,14 @@ endif
 #-------------------------------------------------
 
 # add our prefix files to the mix
-CCOMFLAGS += -include $(WINSRC)/winprefix.h
+CFLAGS += -include $(WINSRC)/winprefix.h
 
 ifdef WIN95_MULTIMON
-CCOMFLAGS += -DWIN95_MULTIMON
+CFLAGS += -DWIN95_MULTIMON
 endif
 
-# add the windows libraries
-LIBS += -luser32 -lgdi32 -lddraw -ldsound -ldxguid -lwinmm -ladvapi32 -lcomctl32 -lshlwapi
-
-ifdef CPP_COMPILE
-LIBS += -lsupc++
-endif
-
-ifeq ($(DIRECTINPUT),8)
-LIBS += -ldinput8
-CCOMFLAGS += -DDIRECTINPUT_VERSION=0x0800
-else
-LIBS += -ldinput
-CCOMFLAGS += -DDIRECTINPUT_VERSION=0x0700
-endif
+# add the windows libaries
+LIBS += -luser32 -lgdi32 -lddraw -ldsound -ldinput -ldxguid -lwinmm -ladvapi32 -lcomctl32 -lshlwapi
 
 ifdef PTR64
 ifdef MSVC_BUILD
@@ -294,6 +236,7 @@ endif
 #-------------------------------------------------
 
 OSDOBJS = \
+	$(WINOBJ)/d3d8intf.o \
 	$(WINOBJ)/d3d9intf.o \
 	$(WINOBJ)/drawd3d.o \
 	$(WINOBJ)/drawdd.o \
@@ -306,19 +249,15 @@ OSDOBJS = \
 	$(WINOBJ)/window.o \
 	$(WINOBJ)/winmain.o
 
-ifeq ($(DIRECT3D),9)
-CCOMFLAGS += -DDIRECT3D_VERSION=0x0900
-else
-OSDOBJS += $(WINOBJ)/d3d8intf.o
-endif
-
 # extra dependencies
 $(WINOBJ)/drawdd.o : 	$(SRC)/emu/rendersw.c
 $(WINOBJ)/drawgdi.o :	$(SRC)/emu/rendersw.c
 
 # add debug-specific files
+ifdef DEBUGGER
 OSDOBJS += \
 	$(WINOBJ)/debugwin.o
+endif
 
 # add a stub resource file
 RESFILE = $(WINOBJ)/mame.res
@@ -369,5 +308,5 @@ $(RESFILE): $(WINSRC)/mame.rc $(WINOBJ)/mamevers.rc
 
 $(WINOBJ)/mamevers.rc: $(BUILDOUT)/verinfo$(BUILD_EXE) $(SRC)/version.c
 	@echo Emitting $@...
-	@"$(BUILDOUT)/verinfo$(BUILD_EXE)" -b windows $(SRC)/version.c > $@
+	@$(BUILDOUT)/verinfo$(BUILD_EXE) -b windows $(SRC)/version.c > $@
 

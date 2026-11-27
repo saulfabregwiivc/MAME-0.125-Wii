@@ -12,6 +12,7 @@
 **********************************************************************/
 
 #include "driver.h"
+#include "memconv.h"
 #include "machine/pic8259.h"
 
 #define IRQ_COUNT	8
@@ -40,14 +41,13 @@ struct pic8259
 	pic8259_state_t state;
 
 	UINT8 irq_lines;
-	UINT8 esr;
-	UINT8 isr;
-	UINT8 irr;
+	UINT8 in_service;
+	UINT8 pending;
 	UINT8 prio;
-	UINT8 imr;
+	UINT8 interrupt_mask;
 
 	UINT8 input;
-	UINT8 ocw3;
+	UINT32 special : 1;
 
 	/* ICW1 state */
 	UINT32 level_trig_mode : 1;
@@ -80,7 +80,7 @@ INLINE pic8259_t *get_safe_token(const device_config *device) {
 
 static TIMER_CALLBACK( pic8259_timerproc )
 {
-	const device_config *device = (const device_config *)ptr;
+	const device_config *device = ptr;
 	pic8259_t	*pic8259 = get_safe_token(device);
 	int irq;
 	UINT8 mask;
@@ -91,24 +91,24 @@ static TIMER_CALLBACK( pic8259_timerproc )
 		mask = 1 << irq;
 
 		/* is this IRQ in service? */
-		if (pic8259->isr & mask)
+		if (pic8259->in_service & mask)
 		{
 			if (LOG_GENERAL)
 				logerror("pic8259_timerproc(): PIC IRQ #%d still in service\n", irq);
-			break;
+			return;
 		}
 
 		/* is this IRQ pending and enabled? */
-		if ((pic8259->state == STATE_READY) && (pic8259->irr & mask) && !(pic8259->imr & mask))
+		if ((pic8259->state == STATE_READY) && (pic8259->pending & mask) && !(pic8259->interrupt_mask & mask))
 		{
 			if (LOG_GENERAL)
 				logerror("pic8259_timerproc(): PIC triggering IRQ #%d\n", irq);
-			if ( ! ( pic8259->ocw3 & 0x04 ) && pic8259->intf->set_int_line)
+			if (pic8259->intf->set_int_line)
 				pic8259->intf->set_int_line(device, 1);
 			return;
 		}
 	}
-	if ( ! ( pic8259->ocw3 & 0x04 ) && pic8259->intf->set_int_line)
+	if (pic8259->intf->set_int_line)
 		pic8259->intf->set_int_line(device, 0);
 }
 
@@ -122,31 +122,32 @@ INLINE void pic8259_set_timer(pic8259_t *pic8259)
 void pic8259_set_irq_line(const device_config *device, int irq, int state)
 {
 	pic8259_t	*pic8259 = get_safe_token(device);
-	UINT8		old_irq_lines = pic8259->irq_lines;
 
 	if (state)
 	{
 		/* setting IRQ line */
-		if (LOG_GENERAL)
-			logerror("pic8259_set_irq_line(): PIC set IRQ line #%d\n", irq);
+		if (!(pic8259->irq_lines & (1 << irq)))
+		{
+			if (LOG_GENERAL)
+				logerror("pic8259_set_irq_line(): PIC set IRQ line #%d\n", irq);
 
-		pic8259->irq_lines |= 1 << irq;
-
-		/* Set ESR bit if we see a 0 -> 1 transition */
-		if ( ! ( old_irq_lines & ( 1 << irq ) ) )
-			pic8259->esr |= ( 1 << irq );
+			pic8259->irq_lines |= 1 << irq;
+			pic8259->pending |= 1 << irq;
+			pic8259_set_timer(pic8259);
+		}
 	}
 	else
 	{
 		/* clearing IRQ line */
-		if (LOG_GENERAL)
-			logerror("pic8259_set_irq_line(): PIC cleared IRQ line #%d\n", irq);
+		if (pic8259->irq_lines & (1 << irq))
+		{
+			if (LOG_GENERAL)
+				logerror("pic8259_set_irq_line(): PIC cleared IRQ line #%d\n", irq);
 
-		pic8259->irq_lines &= ~(1 << irq);
+			pic8259->irq_lines &= ~(1 << irq);
+			pic8259_set_timer(pic8259);
+		}
 	}
-
-	pic8259->irr = ( pic8259->level_trig_mode ) ? pic8259->esr & pic8259->irq_lines : pic8259->irq_lines;
-	pic8259_set_timer(pic8259);
 }
 
 
@@ -162,15 +163,13 @@ int pic8259_acknowledge(const device_config *device)
 		mask = 1 << irq;
 
 		/* is this IRQ pending and enabled? */
-		if ((pic8259->irr & mask) && !(pic8259->imr & mask))
+		if ((pic8259->pending & mask) && !(pic8259->interrupt_mask & mask))
 		{
 			if (LOG_GENERAL)
 				logerror("pic8259_acknowledge(): PIC acknowledge IRQ #%d\n", irq);
-			pic8259->irr &= ~mask;
-			pic8259->esr &= ~mask;
+			pic8259->pending &= ~mask;
 			if (!pic8259->auto_eoi)
-				pic8259->isr |= mask;
-			pic8259_set_timer(pic8259);
+				pic8259->in_service |= mask;
 			if (pic8259->is_x86) {
 				/* For x86 mode*/
 				return irq + pic8259->base;
@@ -195,44 +194,15 @@ READ8_DEVICE_HANDLER( pic8259_r )
 	switch(offset)
 	{
 		case 0: /* PIC acknowledge IRQ */
-			if ( pic8259->ocw3 & 0x04 )
+			if (pic8259->special)
 			{
-				/* Polling mode */
-				if ( pic8259->isr & ~pic8259->imr )
-				{
-					int irq;
-
-					pic8259_acknowledge( device );
-
-					for ( irq = 0; irq < IRQ_COUNT; irq++ )
-					{
-						if ( ( 1 << irq ) & pic8259->isr & ~pic8259->imr )
-						{
-							data = 0x80 | irq;
-							break;
-						}
-					}
-				}
-			}
-			else
-			{
-				switch ( pic8259->ocw3 & 0x03 )
-				{
-				case 2:
-					data = pic8259->irr;
-					break;
-				case 3:
-					data = pic8259->isr & ~pic8259->imr;
-					break;
-				default:
-					data = 0x00;
-					break;
-				}
+				pic8259->special = 0;
+				data = pic8259->input;
 			}
 			break;
 
 		case 1: /* PIC mask register */
-			data = pic8259->imr;
+			data = pic8259->interrupt_mask;
 			break;
 	}
 	return data;
@@ -253,10 +223,7 @@ WRITE8_DEVICE_HANDLER( pic8259_w )
 				if (LOG_ICW)
 					logerror("pic8259_w(): ICW1; data=0x%02X\n", data);
 
-				pic8259->imr				= 0x00;
-				pic8259->esr				= 0x00;
-				pic8259->isr				= 0x00;
-				pic8259->irr				= 0x00;
+				pic8259->interrupt_mask	= 0x00;
 				pic8259->level_trig_mode	= (data & 0x08) ? 1 : 0;
 				pic8259->vector_size		= (data & 0x04) ? 1 : 0;
 				pic8259->cascade			= (data & 0x02) ? 0 : 1;
@@ -272,7 +239,17 @@ WRITE8_DEVICE_HANDLER( pic8259_w )
 					if (LOG_OCW)
 						logerror("pic8259_w(): OCW3; data=0x%02X\n", data);
 
-					pic8259->ocw3 = data;
+					switch (data & 0x03)
+					{
+						case 0x02:
+							pic8259->special = 1;
+							pic8259->input = pic8259->pending;
+							break;
+						case 0x03:
+							pic8259->special = 1;
+							pic8259->input = pic8259->in_service & ~pic8259->interrupt_mask;
+							break;
+					}
 				}
 				else if ((data & 0x18) == 0x00)
 				{
@@ -291,9 +268,9 @@ WRITE8_DEVICE_HANDLER( pic8259_w )
 						case 0x20:
 							for (n = 0, mask = 1<<pic8259->prio; n < 8; n++, mask = (mask<<1) | (mask>>7))
 							{
-								if (pic8259->isr & mask)
+								if (pic8259->in_service & mask)
 								{
-									pic8259->isr &= ~mask;
+									pic8259->in_service &= ~mask;
 									break;
 								}
 							}
@@ -301,9 +278,9 @@ WRITE8_DEVICE_HANDLER( pic8259_w )
 						case 0x40:
 							break;
 						case 0x60:
-							if( pic8259->isr & mask )
+							if( pic8259->in_service & mask )
 							{
-								pic8259->isr &= ~mask;
+								pic8259->in_service &= ~mask;
 							}
 							break;
 						case 0x80:
@@ -312,9 +289,9 @@ WRITE8_DEVICE_HANDLER( pic8259_w )
 						case 0xa0:
 							for (n = 0, mask = 1<<pic8259->prio; n < 8; n++, mask = (mask<<1) | (mask>>7))
 							{
-								if( pic8259->isr & mask )
+								if( pic8259->in_service & mask )
 								{
-									pic8259->isr &= ~mask;
+									pic8259->in_service &= ~mask;
 									pic8259->prio = ++pic8259->prio & 7;
 									break;
 								}
@@ -324,10 +301,10 @@ WRITE8_DEVICE_HANDLER( pic8259_w )
 							pic8259->prio = n & 7;
 							break;
 						case 0xe0:
-							if( pic8259->isr & mask )
+							if( pic8259->in_service & mask )
 							{
-								pic8259->isr &= ~mask;
-								pic8259->irr &= ~mask;
+								pic8259->in_service &= ~mask;
+								pic8259->pending &= ~mask;
 								pic8259->prio = ++pic8259->prio & 7;
 							}
 							break;
@@ -381,7 +358,7 @@ WRITE8_DEVICE_HANDLER( pic8259_w )
 					if (LOG_OCW)
 						logerror("pic8259_w(): OCW1; data=0x%02X\n", data);
 
-					pic8259->imr = data;
+					pic8259->interrupt_mask = data;
 					break;
 			}
 			break;
@@ -394,24 +371,23 @@ WRITE8_DEVICE_HANDLER( pic8259_w )
 static DEVICE_START( pic8259 ) {
 	pic8259_t	*pic8259 = get_safe_token(device);
 
-	pic8259->intf = (const struct pic8259_interface *)device->static_config;
-
-	pic8259->timer = timer_alloc( device->machine, pic8259_timerproc, (void *)device );
+	pic8259->intf = device->static_config;
 }
 
 
 static DEVICE_RESET( pic8259 ) {
 	pic8259_t	*pic8259 = get_safe_token(device);
 
+	pic8259->timer = timer_alloc( pic8259_timerproc, (void *)device );
+
 	pic8259->state = STATE_ICW1;	/* It is unclear from the original code whether this is correct */
 	pic8259->irq_lines = 0;
-	pic8259->isr = 0;
-	pic8259->esr = 0;
-	pic8259->irr = 0;
+	pic8259->in_service = 0;
+	pic8259->pending = 0;
 	pic8259->prio = 0;
-	pic8259->imr = 0;
+	pic8259->interrupt_mask = 0;
 	pic8259->input = 0;
-	pic8259->ocw3 = 2;
+	pic8259->special = 0;
 	pic8259->level_trig_mode = 0;
 	pic8259->vector_size = 0;
 	pic8259->cascade = 0;
@@ -427,6 +403,13 @@ static DEVICE_RESET( pic8259 ) {
 }
 
 
+static DEVICE_SET_INFO( pic8259 ) {
+	switch ( state ) {
+		/* no parameters to set */
+	}
+}
+
+
 DEVICE_GET_INFO( pic8259 ) {
 	switch ( state ) {
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
@@ -435,16 +418,17 @@ DEVICE_GET_INFO( pic8259 ) {
 		case DEVINFO_INT_CLASS:						info->i = DEVICE_CLASS_PERIPHERAL;			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
+		case DEVINFO_FCT_SET_INFO:					info->set_info = DEVICE_SET_INFO_NAME(pic8259);	break;
 		case DEVINFO_FCT_START:						info->start = DEVICE_START_NAME(pic8259);	break;
 		case DEVINFO_FCT_STOP:						/* nothing */								break;
 		case DEVINFO_FCT_RESET:						info->reset = DEVICE_RESET_NAME(pic8259);	break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:						strcpy(info->s, "Intel PIC8259");			break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "PIC8259");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.00");					break;
-		case DEVINFO_STR_SOURCE_FILE:				strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright the MAME and MESS Teams");	break;
+		case DEVINFO_STR_NAME:						info->s = "Intel PIC8259";					break;
+		case DEVINFO_STR_FAMILY:					info->s = "PIC8259";						break;
+		case DEVINFO_STR_VERSION:					info->s = "1.00";							break;
+		case DEVINFO_STR_SOURCE_FILE:				info->s = __FILE__;							break;
+		case DEVINFO_STR_CREDITS:					info->s = "Copyright the MAME and MESS Teams";	break;
 	}
 }
 

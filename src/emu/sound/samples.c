@@ -1,10 +1,10 @@
 #include "driver.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "samples.h"
 
 
-typedef struct _sample_channel sample_channel;
-struct _sample_channel
+struct sample_channel
 {
 	sound_stream *stream;
 	const INT16 *source;
@@ -18,25 +18,12 @@ struct _sample_channel
 	UINT8		paused;
 };
 
-
-typedef struct _samples_info samples_info;
-struct _samples_info
+struct samples_info
 {
-	const device_config *device;
 	int			numchannels;	/* how many channels */
-	sample_channel *channel;/* array of channels */
-	loaded_samples *samples;/* array of samples */
+	struct sample_channel *channel;/* array of channels */
+	struct loaded_samples *samples;/* array of samples */
 };
-
-
-INLINE samples_info *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_SAMPLES);
-	return (samples_info *)device->token;
-}
 
 
 
@@ -50,13 +37,21 @@ INLINE samples_info *get_safe_token(const device_config *device)
     read_wav_sample - read a WAV file as a sample
 -------------------------------------------------*/
 
-static int read_wav_sample(running_machine *machine, mame_file *f, loaded_sample *sample)
+#ifdef LSB_FIRST
+#define intelLong(x) (x)
+#else
+#define intelLong(x) (((x << 24) | (((unsigned long) x) >> 24) | (( x & 0x0000ff00) << 8) | (( x & 0x00ff0000) >> 8)))
+#endif
+
+static int read_wav_sample(mame_file *f, struct loaded_sample *sample)
 {
 	unsigned long offset = 0;
 	UINT32 length, rate, filesize;
 	UINT16 bits, temp16;
 	char buf[32];
+	#ifndef LSB_FIRST
 	UINT32 sindex;
+	#endif
 
 	/* read the core header and make sure it's a WAVE file */
 	offset += mame_fread(f, buf, 4);
@@ -69,7 +64,7 @@ static int read_wav_sample(running_machine *machine, mame_file *f, loaded_sample
 	offset += mame_fread(f, &filesize, 4);
 	if (offset < 8)
 		return 0;
-	filesize = LITTLE_ENDIANIZE_INT32(filesize);
+	filesize = intelLong(filesize);
 
 	/* read the RIFF file type and make sure it's a WAVE file */
 	offset += mame_fread(f, buf, 4);
@@ -83,7 +78,7 @@ static int read_wav_sample(running_machine *machine, mame_file *f, loaded_sample
 	{
 		offset += mame_fread(f, buf, 4);
 		offset += mame_fread(f, &length, 4);
-		length = LITTLE_ENDIANIZE_INT32(length);
+		length = intelLong(length);
 		if (memcmp(&buf[0], "fmt ", 4) == 0)
 			break;
 
@@ -108,7 +103,7 @@ static int read_wav_sample(running_machine *machine, mame_file *f, loaded_sample
 
 	/* sample rate */
 	offset += mame_fread(f, &rate, 4);
-	rate = LITTLE_ENDIANIZE_INT32(rate);
+	rate = intelLong(rate);
 
 	/* bytes/second and block alignment are ignored */
 	offset += mame_fread(f, buf, 6);
@@ -128,7 +123,7 @@ static int read_wav_sample(running_machine *machine, mame_file *f, loaded_sample
 	{
 		offset += mame_fread(f, buf, 4);
 		offset += mame_fread(f, &length, 4);
-		length = LITTLE_ENDIANIZE_INT32(length);
+		length = intelLong(length);
 		if (memcmp(&buf[0], "data", 4) == 0)
 			break;
 
@@ -153,7 +148,7 @@ static int read_wav_sample(running_machine *machine, mame_file *f, loaded_sample
 		unsigned char *tempptr;
 		int sindex;
 
-		sample->data = auto_alloc_array(machine, INT16, length);
+		sample->data = auto_malloc(sizeof(*sample->data) * length);
 		mame_fread(f, sample->data, length);
 
 		/* convert 8-bit data to signed samples */
@@ -164,12 +159,13 @@ static int read_wav_sample(running_machine *machine, mame_file *f, loaded_sample
 	else
 	{
 		/* 16-bit data is fine as-is */
-		sample->data = auto_alloc_array(machine, INT16, length/2);
+		sample->data = auto_malloc(sizeof(*sample->data) * (length/2));
 		mame_fread(f, sample->data, length);
 		sample->length /= 2;
-		if (ENDIANNESS_NATIVE != ENDIANNESS_LITTLE)
-			for (sindex = 0; sindex < sample->length; sindex++)
-				sample->data[sindex] = LITTLE_ENDIANIZE_INT16(sample->data[sindex]);
+#ifndef LSB_FIRST
+		for (sindex = 0; sindex < sample->length; sindex++)
+			sample->data[sindex] = LITTLE_ENDIANIZE_INT16(sample->data[sindex]);
+#endif
 	}
 	return 1;
 }
@@ -179,9 +175,9 @@ static int read_wav_sample(running_machine *machine, mame_file *f, loaded_sample
     readsamples - load all samples
 -------------------------------------------------*/
 
-loaded_samples *readsamples(running_machine *machine, const char *const *samplenames, const char *basename)
+struct loaded_samples *readsamples(const char *const *samplenames, const char *basename)
 {
-	loaded_samples *samples;
+	struct loaded_samples *samples;
 	int skipfirst = 0;
 	int i;
 
@@ -201,7 +197,8 @@ loaded_samples *readsamples(running_machine *machine, const char *const *samplen
 		return NULL;
 
 	/* allocate the array */
-	samples = (loaded_samples *)auto_alloc_array_clear(machine, UINT8, sizeof(loaded_samples) + (i-1) * sizeof(loaded_sample));
+	samples = auto_malloc(sizeof(struct loaded_samples) + (i-1) * sizeof(struct loaded_sample));
+	memset(samples, 0, sizeof(struct loaded_samples) + (i-1) * sizeof(struct loaded_sample));
 	samples->total = i;
 
 	/* load the samples */
@@ -222,7 +219,7 @@ loaded_samples *readsamples(running_machine *machine, const char *const *samplen
 			}
 			if (filerr == FILERR_NONE)
 			{
-				read_wav_sample(machine, f, &samples->sample[i]);
+				read_wav_sample(f, &samples->sample[i]);
 				mame_fclose(f);
 			}
 
@@ -238,11 +235,11 @@ loaded_samples *readsamples(running_machine *machine, const char *const *samplen
 /* Start one of the samples loaded from disk. Note: channel must be in the range */
 /* 0 .. Samplesinterface->channels-1. It is NOT the discrete channel to pass to */
 /* mixer_play_sample() */
-void sample_start(const device_config *device,int channel,int samplenum,int loop)
+void sample_start_n(int num,int channel,int samplenum,int loop)
 {
-    samples_info *info = get_safe_token(device);
-    sample_channel *chan;
-    loaded_sample *sample;
+    struct samples_info *info = sndti_token(SOUND_SAMPLES, num);
+    struct sample_channel *chan;
+    struct loaded_sample *sample;
 
 	/* if samples are disabled, just return quietly */
 	if (info->samples == NULL)
@@ -264,15 +261,20 @@ void sample_start(const device_config *device,int channel,int samplenum,int loop
 	chan->pos = 0;
 	chan->frac = 0;
 	chan->basefreq = sample->frequency;
-	chan->step = ((INT64)chan->basefreq << FRAC_BITS) / info->device->machine->sample_rate;
+	chan->step = ((INT64)chan->basefreq << FRAC_BITS) / Machine->sample_rate;
 	chan->loop = loop;
 }
 
-
-void sample_start_raw(const device_config *device,int channel,const INT16 *sampledata,int samples,int frequency,int loop)
+void sample_start(int channel,int samplenum,int loop)
 {
-    samples_info *info = get_safe_token(device);
-    sample_channel *chan;
+    sample_start_n(0,channel,samplenum,loop);
+}
+
+
+void sample_start_raw_n(int num,int channel,const INT16 *sampledata,int samples,int frequency,int loop)
+{
+    struct samples_info *info = sndti_token(SOUND_SAMPLES, num);
+    struct sample_channel *chan;
 
     assert( channel < info->numchannels );
 
@@ -288,15 +290,20 @@ void sample_start_raw(const device_config *device,int channel,const INT16 *sampl
 	chan->pos = 0;
 	chan->frac = 0;
 	chan->basefreq = frequency;
-	chan->step = ((INT64)chan->basefreq << FRAC_BITS) / info->device->machine->sample_rate;
+	chan->step = ((INT64)chan->basefreq << FRAC_BITS) / Machine->sample_rate;
 	chan->loop = loop;
 }
 
-
-void sample_set_freq(const device_config *device,int channel,int freq)
+void sample_start_raw(int channel,const INT16 *sampledata,int samples,int frequency,int loop)
 {
-    samples_info *info = get_safe_token(device);
-    sample_channel *chan;
+    sample_start_raw_n(0,channel,sampledata,samples,frequency,loop);
+}
+
+
+void sample_set_freq_n(int num,int channel,int freq)
+{
+    struct samples_info *info = sndti_token(SOUND_SAMPLES, num);
+    struct sample_channel *chan;
 
     assert( channel < info->numchannels );
 
@@ -305,14 +312,19 @@ void sample_set_freq(const device_config *device,int channel,int freq)
 	/* force an update before we start */
 	stream_update(chan->stream);
 
-	chan->step = ((INT64)freq << FRAC_BITS) / info->device->machine->sample_rate;
+	chan->step = ((INT64)freq << FRAC_BITS) / Machine->sample_rate;
+}
+
+void sample_set_freq(int channel,int freq)
+{
+    sample_set_freq_n(0,channel,freq);
 }
 
 
-void sample_set_volume(const device_config *device,int channel,float volume)
+void sample_set_volume_n(int num,int channel,float volume)
 {
-    samples_info *info = get_safe_token(device);
-    sample_channel *chan;
+    struct samples_info *info = sndti_token(SOUND_SAMPLES, num);
+    struct sample_channel *chan;
 
     assert( channel < info->numchannels );
 
@@ -321,11 +333,16 @@ void sample_set_volume(const device_config *device,int channel,float volume)
 	stream_set_output_gain(chan->stream, 0, volume);
 }
 
-
-void sample_set_pause(const device_config *device,int channel,int pause)
+void sample_set_volume(int channel,float volume)
 {
-    samples_info *info = get_safe_token(device);
-    sample_channel *chan;
+    sample_set_volume_n(0,channel,volume);
+}
+
+
+void sample_set_pause_n(int num,int channel,int pause)
+{
+    struct samples_info *info = sndti_token(SOUND_SAMPLES, num);
+    struct sample_channel *chan;
 
     assert( channel < info->numchannels );
 
@@ -337,11 +354,16 @@ void sample_set_pause(const device_config *device,int channel,int pause)
 	chan->paused = pause;
 }
 
-
-void sample_stop(const device_config *device,int channel)
+void sample_set_pause(int channel,int pause)
 {
-    samples_info *info = get_safe_token(device);
-    sample_channel *chan;
+    sample_set_pause_n(0,channel,pause);
+}
+
+
+void sample_stop_n(int num,int channel)
+{
+    struct samples_info *info = sndti_token(SOUND_SAMPLES, num);
+    struct sample_channel *chan;
 
     assert( channel < info->numchannels );
 
@@ -353,11 +375,16 @@ void sample_stop(const device_config *device,int channel)
     chan->source_num = -1;
 }
 
-
-int sample_get_base_freq(const device_config *device,int channel)
+void sample_stop(int channel)
 {
-    samples_info *info = get_safe_token(device);
-    sample_channel *chan;
+    sample_stop_n(0,channel);
+}
+
+
+int sample_get_base_freq_n(int num,int channel)
+{
+    struct samples_info *info = sndti_token(SOUND_SAMPLES, num);
+    struct sample_channel *chan;
 
     assert( channel < info->numchannels );
 
@@ -368,11 +395,16 @@ int sample_get_base_freq(const device_config *device,int channel)
 	return chan->basefreq;
 }
 
-
-int sample_playing(const device_config *device,int channel)
+int sample_get_base_freq(int channel)
 {
-    samples_info *info = get_safe_token(device);
-    sample_channel *chan;
+    return sample_get_base_freq_n(0,channel);
+}
+
+
+int sample_playing_n(int num,int channel)
+{
+    struct samples_info *info = sndti_token(SOUND_SAMPLES, num);
+    struct sample_channel *chan;
 
     assert( channel < info->numchannels );
 
@@ -383,11 +415,37 @@ int sample_playing(const device_config *device,int channel)
 	return (chan->source != NULL);
 }
 
-
-static STREAM_UPDATE( sample_update_sound )
+int sample_playing(int channel)
 {
-	sample_channel *chan = (sample_channel *)param;
-	stream_sample_t *buffer = outputs[0];
+    return sample_playing_n(0,channel);
+}
+
+
+int sample_loaded_n(int num,int samplenum)
+{
+    int ret = 0;
+    struct samples_info *info = sndti_token(SOUND_SAMPLES, num);
+
+    if (info->samples != NULL)
+    {
+        assert( samplenum < info->samples->total );
+
+        ret = (info->samples->sample[samplenum].data != NULL);
+    }
+
+    return ret;
+}
+
+int sample_loaded(int samplenum)
+{
+    return sample_loaded_n(0,samplenum);
+}
+
+
+static void sample_update_sound(void *param, stream_sample_t **inputs, stream_sample_t **_buffer, int length)
+{
+	struct sample_channel *chan = param;
+	stream_sample_t *buffer = _buffer[0];
 
 	if (chan->source && !chan->paused)
 	{
@@ -398,7 +456,7 @@ static STREAM_UPDATE( sample_update_sound )
 		const INT16 *sample = chan->source;
 		UINT32 sample_length = chan->source_length;
 
-		while (samples--)
+		while (length--)
 		{
 			/* do a linear interp on the sample */
 			INT32 sample1 = sample[pos];
@@ -420,8 +478,8 @@ static STREAM_UPDATE( sample_update_sound )
 				{
 					chan->source = NULL;
 					chan->source_num = -1;
-					if (samples > 0)
-						memset(buffer, 0, samples * sizeof(*buffer));
+					if (length > 0)
+						memset(buffer, 0, length * sizeof(*buffer));
 					break;
 				}
 			}
@@ -432,24 +490,24 @@ static STREAM_UPDATE( sample_update_sound )
 		chan->frac = frac;
 	}
 	else
-		memset(buffer, 0, samples * sizeof(*buffer));
+		memset(buffer, 0, length * sizeof(*buffer));
 }
 
 
 static STATE_POSTLOAD( samples_postload )
 {
-	samples_info *info = (samples_info *)param;
+	struct samples_info *info = param;
 	int i;
 
 	/* loop over channels */
 	for (i = 0; i < info->numchannels; i++)
 	{
-		sample_channel *chan = &info->channel[i];
+		struct sample_channel *chan = &info->channel[i];
 
 		/* attach any samples that were loaded and playing */
 		if (chan->source_num >= 0 && chan->source_num < info->samples->total)
 		{
-			loaded_sample *sample = &info->samples->sample[chan->source_num];
+			struct loaded_sample *sample = &info->samples->sample[chan->source_num];
 			chan->source = sample->data;
 			chan->source_length = sample->length;
 			if (!sample->data)
@@ -471,25 +529,27 @@ static STATE_POSTLOAD( samples_postload )
 }
 
 
-static DEVICE_START( samples )
+static void *samples_start(int sndindex, int clock, const void *config)
 {
 	int i;
-	const samples_interface *intf = (const samples_interface *)device->static_config;
-	samples_info *info = get_safe_token(device);
+	const struct Samplesinterface *intf = config;
+	struct samples_info *info;
 
-	info->device = device;
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
+	sndintrf_register_token(info);
 
 	/* read audio samples */
 	if (intf->samplenames)
-		info->samples = readsamples(device->machine, intf->samplenames,device->machine->gamedrv->name);
+		info->samples = readsamples(intf->samplenames,Machine->gamedrv->name);
 
 	/* allocate channels */
 	info->numchannels = intf->channels;
-	assert(info->numchannels < MAX_CHANNELS);
-	info->channel = auto_alloc_array(device->machine, sample_channel, info->numchannels);
+    assert(info->numchannels < MAX_CHANNELS);
+	info->channel = auto_malloc(sizeof(*info->channel) * info->numchannels);
 	for (i = 0; i < info->numchannels; i++)
 	{
-	    info->channel[i].stream = stream_create(device, 0, 1, device->machine->sample_rate, &info->channel[i], sample_update_sound);
+	    info->channel[i].stream = stream_create(0, 1, Machine->sample_rate, &info->channel[i], sample_update_sound);
 
 		info->channel[i].source = NULL;
 		info->channel[i].source_num = -1;
@@ -498,19 +558,21 @@ static DEVICE_START( samples )
 		info->channel[i].paused = 0;
 
 		/* register with the save state system */
-        state_save_register_device_item(device, i, info->channel[i].source_length);
-        state_save_register_device_item(device, i, info->channel[i].source_num);
-        state_save_register_device_item(device, i, info->channel[i].pos);
-        state_save_register_device_item(device, i, info->channel[i].frac);
-        state_save_register_device_item(device, i, info->channel[i].step);
-        state_save_register_device_item(device, i, info->channel[i].loop);
-        state_save_register_device_item(device, i, info->channel[i].paused);
+        state_save_register_item("samples", sndindex * MAX_CHANNELS + i, info->channel[i].source_length);
+        state_save_register_item("samples", sndindex * MAX_CHANNELS + i, info->channel[i].source_num);
+        state_save_register_item("samples", sndindex * MAX_CHANNELS + i, info->channel[i].pos);
+        state_save_register_item("samples", sndindex * MAX_CHANNELS + i, info->channel[i].frac);
+        state_save_register_item("samples", sndindex * MAX_CHANNELS + i, info->channel[i].step);
+        state_save_register_item("samples", sndindex * MAX_CHANNELS + i, info->channel[i].loop);
+        state_save_register_item("samples", sndindex * MAX_CHANNELS + i, info->channel[i].paused);
 	}
-	state_save_register_postload(device->machine, samples_postload, info);
+	state_save_register_postload(Machine, samples_postload, info);
 
 	/* initialize any custom handlers */
 	if (intf->start)
-		(*intf->start)(device);
+		(*intf->start)();
+
+	return info;
 }
 
 
@@ -519,24 +581,33 @@ static DEVICE_START( samples )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( samples )
+static void samples_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void samples_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(samples_info);			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-        case DEVINFO_FCT_START:                         info->start = DEVICE_START_NAME( samples );		break;
-        case DEVINFO_FCT_STOP:                          /* Nothing */                           		break;
-        case DEVINFO_FCT_RESET:                         /* Nothing */                           		break;
+        case SNDINFO_PTR_SET_INFO:                      info->set_info = samples_set_info;      break;
+        case SNDINFO_PTR_START:                         info->start = samples_start;            break;
+        case SNDINFO_PTR_STOP:                          /* Nothing */                           break;
+        case SNDINFO_PTR_RESET:                         /* Nothing */                           break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-        case DEVINFO_STR_NAME:                          strcpy(info->s, "Samples");                    	break;
-        case DEVINFO_STR_FAMILY:                   strcpy(info->s, "Big Hack");                   	break;
-        case DEVINFO_STR_VERSION:                  strcpy(info->s, "1.1");                        	break;
-        case DEVINFO_STR_SOURCE_FILE:                     strcpy(info->s, __FILE__);                     		break;
-        case DEVINFO_STR_CREDITS:                  strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+        case SNDINFO_STR_NAME:                          info->s = "Samples";                    break;
+        case SNDINFO_STR_CORE_FAMILY:                   info->s = "Big Hack";                   break;
+        case SNDINFO_STR_CORE_VERSION:                  info->s = "1.1";                        break;
+        case SNDINFO_STR_CORE_FILE:                     info->s = __FILE__;                     break;
+        case SNDINFO_STR_CORE_CREDITS:                  info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

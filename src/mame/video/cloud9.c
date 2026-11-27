@@ -38,13 +38,13 @@ VIDEO_START( cloud9 )
 	static const int resistances[3] = { 22000, 10000, 4700 };
 
 	/* allocate second bank of videoram */
-	videoram = auto_alloc_array(machine, UINT8, 0x8000);
-	memory_set_bankptr(machine, 1, videoram);
+	videoram = auto_malloc(0x8000);
+	memory_set_bankptr(1, videoram);
 
 	/* get pointers to our PROMs */
-	syncprom = memory_region(machine, "proms") + 0x000;
-	wpprom = memory_region(machine, "proms") + 0x200;
-	priprom = memory_region(machine, "proms") + 0x300;
+	syncprom = memory_region(REGION_PROMS) + 0x000;
+	wpprom = memory_region(REGION_PROMS) + 0x200;
+	priprom = memory_region(REGION_PROMS) + 0x300;
 
 	/* compute the color output resistor weights at startup */
 	compute_resistor_weights(0,	255, -1.0,
@@ -56,9 +56,9 @@ VIDEO_START( cloud9 )
 	spritebitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
 	/* register for savestates */
-	state_save_register_global_pointer(machine, videoram, 0x8000);
-	state_save_register_global_array(machine, video_control);
-	state_save_register_global_array(machine, bitmode_addr);
+	state_save_register_global_pointer(videoram, 0x8000);
+	state_save_register_global_array(video_control);
+	state_save_register_global_array(bitmode_addr);
 }
 
 
@@ -111,7 +111,7 @@ WRITE8_HANDLER( cloud9_paletteram_w )
 	bit2 = (~b >> 2) & 0x01;
 	b = combine_3_weights(bweights, bit0, bit1, bit2);
 
-	palette_set_color(space->machine, offset & 0x3f, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset & 0x3f, MAKE_RGB(r, g, b));
 }
 
 
@@ -260,7 +260,7 @@ VIDEO_UPDATE( cloud9 )
 	int x, y, offs;
 
 	/* draw the sprites */
-	bitmap_fill(spritebitmap, cliprect, 0x00);
+	fillbitmap(spritebitmap, 0x00, cliprect);
 	for (offs = 0; offs < 0x20; offs++)
 		if (spriteaddr[offs + 0x00] != 0)
 		{
@@ -271,9 +271,9 @@ VIDEO_UPDATE( cloud9 )
 			int which = spriteaddr[offs + 0x20];
 			int color = 0;
 
-			drawgfx_transpen(spritebitmap, cliprect, screen->machine->gfx[0], which, color, xflip, yflip, x, y, 0);
+			drawgfx(spritebitmap, screen->machine->gfx[0], which, color, xflip, yflip, x, y, cliprect, TRANSPARENCY_PEN, 0);
 			if (x >= 256 - 16)
-				drawgfx_transpen(spritebitmap, cliprect, screen->machine->gfx[0], which, color, xflip, yflip, x - 256, y, 0);
+				drawgfx(spritebitmap, screen->machine->gfx[0], which, color, xflip, yflip, x - 256, y, cliprect, TRANSPARENCY_PEN, 0);
 		}
 
 	/* draw the bitmap to the screen, looping over Y */

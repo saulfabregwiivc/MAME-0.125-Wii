@@ -453,11 +453,11 @@ static TILE_GET_INFO( toproller_get_bg_tile_info )
 
 VIDEO_START( cclimber )
 {
-	pf_tilemap = tilemap_create(machine, cclimber_get_pf_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	pf_tilemap = tilemap_create(cclimber_get_pf_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 	tilemap_set_transparent_pen(pf_tilemap, 0);
 	tilemap_set_scroll_cols(pf_tilemap, 32);
 
-	bs_tilemap = tilemap_create(machine, cclimber_get_bs_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	bs_tilemap = tilemap_create(cclimber_get_bs_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 	tilemap_set_scroll_cols(bs_tilemap, 1);
 	tilemap_set_scroll_rows(bs_tilemap, 1);
 	tilemap_set_transmask(bs_tilemap, 0, 0x01, 0);	/* pen 0 is transaprent */
@@ -467,11 +467,11 @@ VIDEO_START( cclimber )
 
 VIDEO_START( swimmer )
 {
-	pf_tilemap = tilemap_create(machine, swimmer_get_pf_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	pf_tilemap = tilemap_create(swimmer_get_pf_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 	tilemap_set_transparent_pen(pf_tilemap, 0);
 	tilemap_set_scroll_cols(pf_tilemap, 32);
 
-	bs_tilemap = tilemap_create(machine, cclimber_get_bs_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	bs_tilemap = tilemap_create(cclimber_get_bs_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 	tilemap_set_scroll_cols(bs_tilemap, 1);
 	tilemap_set_scroll_rows(bs_tilemap, 1);
 	tilemap_set_transmask(bs_tilemap, 0, 0x01, 0);	/* pen 0 is transaprent */
@@ -481,13 +481,13 @@ VIDEO_START( swimmer )
 
 VIDEO_START( toprollr )
 {
-	pf_tilemap = tilemap_create(machine, toprollr_get_pf_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	pf_tilemap = tilemap_create(toprollr_get_pf_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 	tilemap_set_transparent_pen(pf_tilemap, 0);
 
-	toproller_bg_tilemap = tilemap_create(machine, toproller_get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	toproller_bg_tilemap = tilemap_create(toproller_get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 	tilemap_set_scroll_rows(toproller_bg_tilemap, 1);
 
-	bs_tilemap = tilemap_create(machine, toprollr_get_bs_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	bs_tilemap = tilemap_create(toprollr_get_bs_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 	tilemap_set_scroll_cols(bs_tilemap, 1);
 	tilemap_set_scroll_rows(bs_tilemap, 1);
 	tilemap_set_transmask(bs_tilemap, 0, 0x01, 0);	/* pen 0 is transaprent */
@@ -550,7 +550,7 @@ static void toprollr_draw_bigsprite(bitmap_t *bitmap, const rectangle *cliprect)
 }
 
 
-static void cclimber_draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx)
+static void cclimber_draw_sprites(bitmap_t *bitmap, gfx_element **gfx, const rectangle *cliprect)
 {
 	int offs;
 
@@ -582,12 +582,12 @@ static void cclimber_draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, c
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap, cliprect, gfx, code, color, flipx, flipy, x, y, 0);
+		drawgfx(bitmap, gfx[1], code, color, flipx, flipy, x, y, cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
 
-static void swimmer_draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx)
+static void swimmer_draw_sprites(bitmap_t *bitmap, gfx_element **gfx, const rectangle *cliprect)
 {
 	int offs;
 
@@ -619,27 +619,27 @@ static void swimmer_draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, co
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap, cliprect, gfx, code, color, flipx, flipy, x, y, 0);
+		drawgfx(bitmap, gfx[1], code, color, flipx, flipy, x, y, cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
 
 VIDEO_UPDATE( cclimber )
 {
-	bitmap_fill(bitmap, cliprect, CCLIMBER_BG_PEN);
+	fillbitmap(bitmap, CCLIMBER_BG_PEN, cliprect);
 	draw_playfield(bitmap, cliprect);
 
 	/* draw the "big sprite" under the regular sprites */
 	if ((cclimber_bigsprite_control[0] & 0x01))
 	{
 		cclimber_draw_bigsprite(bitmap, cliprect);
-		cclimber_draw_sprites(bitmap, cliprect, screen->machine->gfx[1]);
+		cclimber_draw_sprites(bitmap, screen->machine->gfx, cliprect);
 	}
 
 	/* draw the "big sprite" over the regular sprites */
 	else
 	{
-		cclimber_draw_sprites(bitmap, cliprect, screen->machine->gfx[1]);
+		cclimber_draw_sprites(bitmap, screen->machine->gfx, cliprect);
 		cclimber_draw_bigsprite(bitmap, cliprect);
 	}
 
@@ -650,7 +650,7 @@ VIDEO_UPDATE( cclimber )
 VIDEO_UPDATE( yamato )
 {
 	int i;
-	UINT8 *sky_rom = memory_region(screen->machine, "user1") + 0x1200;
+	UINT8 *sky_rom = memory_region(REGION_USER1) + 0x1200;
 
 	for (i = 0; i < 0x100; i++)
 	{
@@ -667,13 +667,13 @@ VIDEO_UPDATE( yamato )
 	if ((cclimber_bigsprite_control[0] & 0x01))
 	{
 		cclimber_draw_bigsprite(bitmap, cliprect);
-		cclimber_draw_sprites(bitmap, cliprect, screen->machine->gfx[1]);
+		cclimber_draw_sprites(bitmap, screen->machine->gfx, cliprect);
 	}
 
 	/* draw the "big sprite" over the regular sprites */
 	else
 	{
-		cclimber_draw_sprites(bitmap, cliprect, screen->machine->gfx[1]);
+		cclimber_draw_sprites(bitmap, screen->machine->gfx, cliprect);
 		cclimber_draw_bigsprite(bitmap, cliprect);
 	}
 
@@ -693,10 +693,10 @@ VIDEO_UPDATE( swimmer )
 			rectangle split_rect_right = { 0x100 - SWIMMER_BG_SPLIT, 0xff, 0, 0xff };
 
 			sect_rect(&split_rect_left, cliprect);
-			bitmap_fill(bitmap, &split_rect_left, SWIMMER_SIDE_BG_PEN);
+			fillbitmap(bitmap, SWIMMER_SIDE_BG_PEN, &split_rect_left);
 
 			sect_rect(&split_rect_right, cliprect);
-			bitmap_fill(bitmap, &split_rect_right, CCLIMBER_BG_PEN);
+			fillbitmap(bitmap, CCLIMBER_BG_PEN, &split_rect_right);
 		}
 		else
 		{
@@ -704,14 +704,14 @@ VIDEO_UPDATE( swimmer )
 			rectangle split_rect_right = { SWIMMER_BG_SPLIT, 0xff, 0, 0xff };
 
 			sect_rect(&split_rect_left, cliprect);
-			bitmap_fill(bitmap, &split_rect_left, CCLIMBER_BG_PEN);
+			fillbitmap(bitmap, CCLIMBER_BG_PEN, &split_rect_left);
 
 			sect_rect(&split_rect_right, cliprect);
-			bitmap_fill(bitmap, &split_rect_right, SWIMMER_SIDE_BG_PEN);
+			fillbitmap(bitmap, SWIMMER_SIDE_BG_PEN, &split_rect_right);
 		}
 	}
 	else
-		bitmap_fill(bitmap, cliprect, CCLIMBER_BG_PEN);
+		fillbitmap(bitmap, CCLIMBER_BG_PEN, cliprect);
 
 	draw_playfield(bitmap, cliprect);
 
@@ -719,13 +719,13 @@ VIDEO_UPDATE( swimmer )
 	if ((cclimber_bigsprite_control[0] & 0x01))
 	{
 		cclimber_draw_bigsprite(bitmap, cliprect);
-		swimmer_draw_sprites(bitmap, cliprect, screen->machine->gfx[1]);
+		swimmer_draw_sprites(bitmap, screen->machine->gfx, cliprect);
 	}
 
 	/* draw the "big sprite" over the regular sprites */
 	else
 	{
-		swimmer_draw_sprites(bitmap, cliprect, screen->machine->gfx[1]);
+		swimmer_draw_sprites(bitmap, screen->machine->gfx, cliprect);
 		cclimber_draw_bigsprite(bitmap, cliprect);
 	}
 
@@ -739,7 +739,7 @@ VIDEO_UPDATE( toprollr )
 	scroll_area_clip.min_x = 4*8;
 	scroll_area_clip.max_x = 29*8-1;
 
-	bitmap_fill(bitmap, cliprect, CCLIMBER_BG_PEN);
+	fillbitmap(bitmap, CCLIMBER_BG_PEN, cliprect);
 
 	tilemap_set_scrollx(toproller_bg_tilemap, 0, toprollr_bg_videoram[0]);
 	tilemap_set_flip(toproller_bg_tilemap, (CCLIMBER_FLIP_X ? TILEMAP_FLIPX : 0) |
@@ -750,7 +750,7 @@ VIDEO_UPDATE( toprollr )
 	/* draw the "big sprite" over the regular sprites */
 	if ((cclimber_bigsprite_control[1] & 0x20))
 	{
-		cclimber_draw_sprites(bitmap, &scroll_area_clip, screen->machine->gfx[1]);
+		cclimber_draw_sprites(bitmap, screen->machine->gfx, &scroll_area_clip);
 		toprollr_draw_bigsprite(bitmap, &scroll_area_clip);
 	}
 
@@ -758,7 +758,7 @@ VIDEO_UPDATE( toprollr )
 	else
 	{
 		toprollr_draw_bigsprite(bitmap, &scroll_area_clip);
-		cclimber_draw_sprites(bitmap, &scroll_area_clip, screen->machine->gfx[1]);
+		cclimber_draw_sprites(bitmap, screen->machine->gfx, &scroll_area_clip);
 	}
 
 	tilemap_mark_all_tiles_dirty(pf_tilemap);

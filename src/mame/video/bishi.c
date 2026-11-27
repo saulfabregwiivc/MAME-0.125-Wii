@@ -27,10 +27,10 @@ VIDEO_START(bishi)
 {
 	assert(video_screen_get_format(machine->primary_screen) == BITMAP_FORMAT_RGB32);
 
-	K055555_vh_start(machine);
-	K054338_vh_start(machine);
+	K055555_vh_start();
+	K054338_vh_start();
 
-	K056832_vh_start(machine, "gfx1", K056832_BPP_8, 1, NULL, bishi_tile_callback, 0);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_8, 1, NULL, bishi_tile_callback, 0);
 
 	K056832_set_LayerAssociation(0);
 
@@ -83,7 +83,7 @@ VIDEO_UPDATE(bishi)
 
 	sortlayers(layers, layerpri);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	for (i = 0; i < 4; i++)
 	{

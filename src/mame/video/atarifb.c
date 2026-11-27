@@ -99,9 +99,9 @@ WRITE8_HANDLER( atarifb_field_videoram_w )
 
 VIDEO_START( atarifb )
 {
-	alpha1_tilemap = tilemap_create(machine, alpha1_get_tile_info, tilemap_scan_cols,  8,8,  3,32);
-	alpha2_tilemap = tilemap_create(machine, alpha2_get_tile_info, tilemap_scan_cols,  8,8,  3,32);
-	field_tilemap  = tilemap_create(machine, field_get_tile_info,  tilemap_scan_rows,  8,8, 32,32);
+	alpha1_tilemap = tilemap_create(alpha1_get_tile_info, tilemap_scan_cols,  8,8,  3,32);
+	alpha2_tilemap = tilemap_create(alpha2_get_tile_info, tilemap_scan_cols,  8,8,  3,32);
+	field_tilemap  = tilemap_create(field_get_tile_info,  tilemap_scan_rows,  8,8, 32,32);
 }
 
 
@@ -153,16 +153,18 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		{
 			shade = ((spriteram[obj*2+1 + 0x20]) & 0x07);
 
-			drawgfx_transpen(bitmap,&bigfield_area,machine->gfx[gfx + 1],
+			drawgfx(bitmap,machine->gfx[gfx + 1],
 				charcode, shade,
-				flipx,flipy,sx,sy,0);
+				flipx,flipy,sx,sy,
+				&bigfield_area,TRANSPARENCY_PEN,0);
 
 			shade = ((spriteram[obj*2+1 + 0x20]) & 0x08) >> 3;
 		}
 
-		drawgfx_transpen(bitmap,&bigfield_area,machine->gfx[gfx],
+		drawgfx(bitmap,machine->gfx[gfx],
 				charcode, shade,
-				flipx,flipy,sx,sy,0);
+				flipx,flipy,sx,sy,
+				&bigfield_area,TRANSPARENCY_PEN,0);
 
 		/* If this isn't soccer, handle the multiplexed sprites */
 		if (!is_soccer)
@@ -172,9 +174,10 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			if ((charcode == 0x11) && (sy == 0x07))
 			{
 				sy = 0xf1; /* When multiplexed, it's 0x10...why? */
-				drawgfx_transpen(bitmap,&bigfield_area,machine->gfx[gfx],
+				drawgfx(bitmap,machine->gfx[gfx],
 					charcode, 0,
-					flipx,flipy,sx,sy,0);
+					flipx,flipy,sx,sy,
+					&bigfield_area,TRANSPARENCY_PEN,0);
 			}
 		}
 	}

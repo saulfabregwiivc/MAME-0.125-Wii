@@ -21,8 +21,7 @@
 #include "osdcomm.h"
 #include "render.h"
 #include "options.h"
-#include "driver.h"
-#include "rendutil.h"
+#include "deprecat.h"
 
 // standard SDL headers
 #include <SDL/SDL.h>
@@ -31,6 +30,10 @@
 #include "osd_opengl.h"
 
 #include "gl_shader_mgr.h"
+
+#ifdef SDLMAME_WIN32
+typedef ptrdiff_t GLsizeiptr;
+#endif
 
 #if defined(SDLMAME_MACOSX)
 #ifndef APIENTRY
@@ -125,7 +128,6 @@ typedef void (APIENTRYP PFNGLDELETERENDERBUFFERSEXTPROC) (GLsizei n, const GLuin
 //============================================================
 
 #define DEBUG_MODE_SCORES	0
-#define USE_WIN32_STYLE_LINES   0	// use the same method baseline does - yields somewhat nicer vectors but a little buggy
 
 //============================================================
 //  CONSTANTS
@@ -147,137 +149,6 @@ enum
 
 #define FSWAP(var1, var2) do { float temp = var1; var1 = var2; var2 = temp; } while (0)
 #define GL_NO_PRIMITIVE -1
-
-//============================================================
-//  TYPES
-//============================================================
-
-typedef struct _texture_info texture_info;
-
-#if USE_OPENGL
-typedef void (*texture_copy_func)(texture_info *texture, const render_texinfo *texsource);
-#endif
-	
-/* texture_info holds information about a texture */
-struct _texture_info
-{
-	texture_info *		next;				// next texture in the list
-	HashT				hash;				// hash value for the texture (must be >= pointer size)
-	UINT32				flags;				// rendering flags
-	render_texinfo		texinfo;			// copy of the texture info
-	int					rawwidth, rawheight;	// raw width/height of the texture
-	int					rawwidth_create;	// raw width/height, pow2 compatible, if needed
-	int                 rawheight_create;	// (create and initial set the texture, not for copy!)
-	int					type;				// what type of texture are we?
-	int					format;				// texture format
-	int					borderpix;			// do we have a 1 pixel border?
-	int					xprescale;			// what is our X prescale factor?
-	int					yprescale;			// what is our Y prescale factor?
-	int					prescale_effect;	// which prescale effect (if any) to use
-	int					nocopy;				// must the texture date be copied?
-	
-	UINT32				texture;			// OpenGL texture "name"/ID
-
-	const GLint *		texProperties;		// texture properties
-	texture_copy_func	texCopyFn;			// texture copy function, !=NULL if !nocopy
-	GLenum				texTarget;			// OpenGL texture target
-	int					texpow2;			// Is this texture pow2
-	
-	UINT32				mpass_dest_idx;			// Multipass dest idx [0..1]
-	UINT32				mpass_textureunit[2];	// texture unit names for GLSL
-	
-	UINT32				mpass_texture_mamebm[2];// Multipass OpenGL texture "name"/ID for the shader
-	UINT32				mpass_fbo_mamebm[2];	// framebuffer object for this texture, multipass
-	UINT32				mpass_texture_scrn[2];	// Multipass OpenGL texture "name"/ID for the shader
-	UINT32				mpass_fbo_scrn[2];		// framebuffer object for this texture, multipass
-	
-	UINT32				lut_texture;			// LUT OpenGL texture "name"/ID for the shader
-	int					lut_table_width;		// LUT table width 
-	int					lut_table_height;		// LUT table height
-	
-	UINT32				pbo;					// pixel buffer object for this texture (DYNAMIC only!)
-	UINT32				*data;					// pixels for the texture
-	int					data_own;				// do we own / allocated it ?
-	UINT32				*effectbuf;				// buffer for intermediate effect results or NULL
-	GLfloat				texCoord[8];
-	GLuint				texCoordBufferName;
-
-};
-
-/* sdl_info is the information about SDL for the current screen */
-typedef struct _sdl_info sdl_info;
-struct _sdl_info
-{
-	INT32 			blittimer;
-	UINT32			extra_flags;
-
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	SDL_GLContext	gl_context_id;
-#else
-	// SDL surface
-	SDL_Surface 		*sdlsurf;
-#endif
-
-	int				initialized;		// is everything well initialized, i.e. all GL stuff etc.
-	// 3D info (GL mode only)
-	texture_info *	texlist;		// list of active textures
-	int				last_blendmode;		// previous blendmode
-	INT32	   		texture_max_width;     	// texture maximum width
-	INT32	   		texture_max_height;    	// texture maximum height
-	int				texpoweroftwo;	        // must textures be power-of-2 sized?
-	int				usevbo;			// runtime check if VBO is available
-	int				usepbo;			// runtime check if PBO is available
-	int				usefbo;			// runtime check if FBO is available
-	int				useglsl;		// runtime check if GLSL is available
-	
-	glsl_shader_info *glsl;				// glsl_shader_info
-	
-	GLhandleARB		glsl_program[2*GLSL_SHADER_MAX];  // GLSL programs, or 0
-	int				glsl_program_num;	// number of GLSL programs
-	int				glsl_program_mb2sc;	// GLSL program idx, which transforms 
-			                            // the mame-bitmap -> screen-bitmap (size/rotation/..)
-										// All progs <= glsl_program_mb2sc using the mame bitmap
-										// as input, otherwise the screen bitmap.
-										// All progs >= glsl_program_mb2sc using the screen bitmap
-										// as output, otherwise the mame bitmap.
-	int				glsl_vid_attributes;// glsl brightness, contrast and gamma for RGB bitmaps
-	int				usetexturerect;		// use ARB_texture_rectangle for non-power-of-2, general use
-
-	int				init_context;		// initialize context before next draw
-
-	int				totalColors;		// total colors from machine/sdl_window_config/sdl_window_info
-
-	float			last_hofs;
-	float			last_vofs;
-	
-	// Static vars from draogl_window_dra
-	INT32 			surf_w;
-	INT32 			surf_h;
-    GLfloat 		texVerticex[8];
-};
-
-/* line_aa_step is used for drawing antialiased lines */
-typedef struct _line_aa_step line_aa_step;
-struct _line_aa_step
-{
-	float		xoffs, yoffs;				// X/Y deltas
-	float		weight;					// weight contribution
-};
-
-static const line_aa_step line_aa_1step[] =
-{
-	{  0.00f,  0.00f,  1.00f  },
-	{ 0 }
-};
-
-static const line_aa_step line_aa_4step[] =
-{
-	{ -0.25f,  0.00f,  0.25f  },
-	{  0.25f,  0.00f,  0.25f  },
-	{  0.00f, -0.25f,  0.25f  },
-	{  0.00f,  0.25f,  0.25f  },
-	{ 0 }
-};
 
 //============================================================
 //  INLINES
@@ -316,6 +187,57 @@ INLINE void set_blendmode(sdl_info *sdl, int blendmode)
 	}
 }
 
+#if 0
+INLINE int better_mode(int width0, int height0, int width1, int height1, float desired_aspect)
+{
+	float aspect0 = (float)width0 / (float)height0;
+	float aspect1 = (float)width1 / (float)height1;
+	return (fabs(desired_aspect - aspect0) < fabs(desired_aspect - aspect1)) ? 0 : 1;
+}
+#endif
+
+INLINE UINT32 ycc_to_rgb(UINT8 y, UINT8 cb, UINT8 cr)
+{
+	/* original equations:
+
+        C = Y - 16
+        D = Cb - 128
+        E = Cr - 128
+
+        R = clip(( 298 * C           + 409 * E + 128) >> 8)
+        G = clip(( 298 * C - 100 * D - 208 * E + 128) >> 8)
+        B = clip(( 298 * C + 516 * D           + 128) >> 8)
+
+        R = clip(( 298 * (Y - 16)                    + 409 * (Cr - 128) + 128) >> 8)
+        G = clip(( 298 * (Y - 16) - 100 * (Cb - 128) - 208 * (Cr - 128) + 128) >> 8)
+        B = clip(( 298 * (Y - 16) + 516 * (Cb - 128)                    + 128) >> 8)
+
+        R = clip(( 298 * Y - 298 * 16                        + 409 * Cr - 409 * 128 + 128) >> 8)
+        G = clip(( 298 * Y - 298 * 16 - 100 * Cb + 100 * 128 - 208 * Cr + 208 * 128 + 128) >> 8)
+        B = clip(( 298 * Y - 298 * 16 + 516 * Cb - 516 * 128                        + 128) >> 8)
+
+        R = clip(( 298 * Y - 298 * 16                        + 409 * Cr - 409 * 128 + 128) >> 8)
+        G = clip(( 298 * Y - 298 * 16 - 100 * Cb + 100 * 128 - 208 * Cr + 208 * 128 + 128) >> 8)
+        B = clip(( 298 * Y - 298 * 16 + 516 * Cb - 516 * 128                        + 128) >> 8)
+    */
+	int r, g, b, common;
+
+	common = 298 * y - 298 * 16;
+	r = (common +                        409 * cr - 409 * 128 + 128) >> 8;
+	g = (common - 100 * cb + 100 * 128 - 208 * cr + 208 * 128 + 128) >> 8;
+	b = (common + 516 * cb - 516 * 128                        + 128) >> 8;
+
+	if (r < 0) r = 0;
+	else if (r > 255) r = 255;
+	if (g < 0) g = 0;
+	else if (g > 255) g = 255;
+	if (b < 0) b = 0;
+	else if (b > 255) b = 255;
+
+	return MAKE_RGB(r, g, b);
+}
+
+
 //============================================================
 //  PROTOTYPES
 //============================================================
@@ -323,24 +245,14 @@ INLINE void set_blendmode(sdl_info *sdl, int blendmode)
 // core functions
 
 static void drawogl_exit(void);
-static void drawogl_attach(sdl_draw_info *info, sdl_window_info *window);
-static int drawogl_window_create(sdl_window_info *window, int width, int height);
-static void drawogl_window_resize(sdl_window_info *window, int width, int height);
+static int drawogl_window_init(sdl_window_info *window);
 static void drawogl_window_destroy(sdl_window_info *window);
 static int drawogl_window_draw(sdl_window_info *window, UINT32 dc, int update);
 static const render_primitive_list *drawogl_window_get_primitives(sdl_window_info *window);
 static void drawogl_destroy_all_textures(sdl_window_info *window);
-static void drawogl_window_clear(sdl_window_info *window);
-static int drawogl_xy_to_render_target(sdl_window_info *window, int x, int y, int *xt, int *yt);
-
-
 
 // OGL 1.3
-#ifdef GL_ARB_multitexture
-static PFNGLACTIVETEXTUREARBPROC pfn_glActiveTexture	= NULL;       
-#else
 static PFNGLACTIVETEXTUREPROC pfn_glActiveTexture	= NULL;
-#endif
 
 // VBO
 static PFNGLGENBUFFERSPROC pfn_glGenBuffers		= NULL;
@@ -374,9 +286,11 @@ static void texcopy_palette16(texture_info *texture, const render_texinfo *texso
 static void texcopy_palette16a(texture_info *texture, const render_texinfo *texsource);
 static void texcopy_rgb15(texture_info *texture, const render_texinfo *texsource);
 static void texcopy_rgb15_paletted(texture_info *texture, const render_texinfo *texsource);
+#ifndef SDLMAME_MACOSX
 static void texcopy_yuv16(texture_info *texture, const render_texinfo *texsource);
 static void texcopy_yuv16_paletted(texture_info *texture, const render_texinfo *texsource);
-#if 0 //def SDLMAME_MACOSX
+#endif
+#ifdef SDLMAME_MACOSX
 static void texcopy_yuv16_apple(texture_info *texture, const render_texinfo *texsource);
 static void texcopy_yuv16_paletted_apple(texture_info *texture, const render_texinfo *texsource);
 #endif
@@ -407,9 +321,9 @@ static void scale2x_rgb15_paletted_argb1555(texture_info *texture, const render_
 //============================================================
 
 static void texture_set_data(texture_info *texture, const render_texinfo *texsource);
-static texture_info *texture_create(sdl_window_info *window, const render_texinfo *texsource, UINT32 flags);
+static texture_info *texture_create(sdl_info *sdl, sdl_window_info *window, const render_texinfo *texsource, UINT32 flags);
 static texture_info *texture_find(sdl_info *sdl, const render_primitive *prim);
-static texture_info * texture_update(sdl_window_info *window, const render_primitive *prim, int shaderIdx);
+static texture_info * texture_update(sdl_info *sdl, sdl_window_info *window, const render_primitive *prim, int shaderIdx);
 static void texture_all_disable(sdl_info *sdl);
 static void texture_disable(sdl_info *sdl, texture_info * texture);
 
@@ -418,45 +332,28 @@ static void texture_disable(sdl_info *sdl, texture_info * texture);
 //============================================================
 
 static int shown_video_info = 0;
-static int dll_loaded = 0;
 
 //============================================================
 //  drawogl_init
 //============================================================
 
-int drawogl_init(sdl_draw_info *callbacks)
+int drawogl_init(sdl_draw_callbacks *callbacks)
 {
 	// fill in the callbacks
 	callbacks->exit = drawogl_exit;
-	callbacks->attach = drawogl_attach;
+	callbacks->window_init = drawogl_window_init;
+	callbacks->window_get_primitives = drawogl_window_get_primitives;
+	callbacks->window_draw = drawogl_window_draw;
+	callbacks->window_destroy = drawogl_window_destroy;
+	callbacks->window_destroy_all_textures = drawogl_destroy_all_textures;
 
-	dll_loaded = 0;
-
-	if (SDL_VERSION_ATLEAST(1,3,0))
-		mame_printf_verbose("Using SDL multi-window OpenGL driver (SDL 1.3+)\n");
-	else
-		mame_printf_verbose("Using SDL single-window OpenGL driver (SDL 1.2)\n");
+	#if SDL_MULTIMON
+	mame_printf_verbose("Using SDL multi-window OpenGL driver (SDL 1.3+)\n");
+	#else
+	mame_printf_verbose("Using SDL single-window OpenGL driver (SDL 1.2)\n");
+	#endif
 	return 0;
 }
-
-
-//============================================================
-//  drawogl_attach
-//============================================================
-
-static void drawogl_attach(sdl_draw_info *info, sdl_window_info *window)
-{
-	// fill in the callbacks
-	window->create = drawogl_window_create;
-	window->resize = drawogl_window_resize;
-	window->get_primitives = drawogl_window_get_primitives;
-	window->draw = drawogl_window_draw;
-	window->destroy = drawogl_window_destroy;
-	window->destroy_all_textures = drawogl_destroy_all_textures;
-	window->clear = drawogl_window_clear;
-	window->xy_to_render_target = drawogl_xy_to_render_target;
-}
-
 
 //============================================================
 // Load the OGL function addresses
@@ -488,137 +385,35 @@ static void loadgl_functions(void)
 #endif		
 }
 
-//============================================================
-// Load GL library
-//============================================================
-
-static void load_gl_lib(void)
+void drawogl_init_ogl_context(void)
 {
-#ifdef USE_DISPATCH_GL
-	if (!dll_loaded)
-	{
-		/*
-		 *  directfb and and x11 use this env var
-		 *   SDL_VIDEO_GL_DRIVER
-		 */
-		const char *stemp;
-
-		stemp = options_get_string(mame_options(), SDLOPTION_GL_LIB);
-		if (stemp != NULL && strcmp(stemp, SDLOPTVAL_AUTO) == 0)
-			stemp = NULL;
-
-		if (SDL_GL_LoadLibrary(stemp) != 0) // Load library (default for e==NULL
-		{
-			fatalerror("Unable to load opengl library: %s\n", stemp ? stemp : "<default>");
-		}
-       	mame_printf_verbose("Loaded opengl shared library: %s\n", stemp ? stemp : "<default>");
-    	gl_dispatch = alloc_or_die(osd_gl_dispatch);
-        dll_loaded=1;
-	}
-#endif
+	// do some one-time OpenGL setup
+	glShadeModel(GL_SMOOTH);
+	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	glClearDepth(1.0f);
+	glEnable(GL_DEPTH_TEST);
+	glDepthFunc(GL_LEQUAL);
+	glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST);
 }
 
 //============================================================
-//  drawogl_window_create
+//  drawogl_window_init
 //============================================================
 
-static int drawogl_window_create(sdl_window_info *window, int width, int height)
+static int drawogl_window_init(sdl_window_info *window)
 {
-	sdl_info *sdl = window->dxdata;
+	sdl_info *sdl;
 	char *extstr;
 	char *vendor;
 	int has_and_allow_texturerect = 0;
-
+	
 	// allocate memory for our structures
 	sdl = malloc(sizeof(*sdl));
 	memset(sdl, 0, sizeof(*sdl));
+	sdl->totalColors = window->totalColors;
 
 	window->dxdata = sdl;
-
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	sdl->extra_flags = (window->fullscreen ? 
-			SDL_WINDOW_BORDERLESS | SDL_WINDOW_INPUT_FOCUS : SDL_WINDOW_RESIZABLE);
-	sdl->extra_flags |= SDL_WINDOW_OPENGL;
-
-	SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 );
-	load_gl_lib();
-
-	// create the SDL window
-	SDL_SelectVideoDisplay(window->monitor->handle);
-
-	if (window->fullscreen && video_config.switchres) 
-	{
-		SDL_DisplayMode mode;
-		SDL_GetCurrentDisplayMode(&mode);
-		mode.w = width;
-		mode.h = height;
-		if (window->refresh)
-			mode.refresh_rate = window->refresh;
-		SDL_SetFullscreenDisplayMode(&mode);	// Try to set mode
-	}
-	else
-		SDL_SetFullscreenDisplayMode(NULL);	// Use desktop
-	
-	window->window_id = SDL_CreateWindow(window->title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
-			width, height, sdl->extra_flags);
-
-	if  (!window->window_id )
-	{
-		mame_printf_error("OpenGL not supported on this driver: %s\n", SDL_GetError());
-		return 1;
-	}
-
-	SDL_ShowWindow(window->window_id);
-	SDL_SetWindowFullscreen(window->window_id, window->fullscreen);
-	SDL_RaiseWindow(window->window_id);
-	SDL_GetWindowSize(window->window_id, &window->width, &window->height);
-	
-	sdl->gl_context_id = SDL_GL_CreateContext(window->window_id);
-	if  (!sdl->gl_context_id)
-	{
-		mame_printf_error("OpenGL not supported on this driver: %s\n", SDL_GetError());
-		return 1;
-	}
-
-	SDL_GL_SetSwapInterval(video_config.waitvsync ? 2 : 0);
-	
-#else
-	sdl->extra_flags = (window->fullscreen ?  SDL_FULLSCREEN : SDL_RESIZABLE);
-	sdl->extra_flags |= SDL_OPENGL | SDL_DOUBLEBUF;
-
-	SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 );
-	#if (SDL_VERSION_ATLEAST(1,2,10))
-	SDL_GL_SetAttribute(SDL_GL_SWAP_CONTROL, video_config.waitvsync ? 1 : 0);
-	#endif
-	
-	load_gl_lib();
-
-	// create the SDL surface (which creates the window in windowed mode)
-	sdl->sdlsurf = SDL_SetVideoMode(width, height, 
-						   0, SDL_SWSURFACE  | SDL_ANYFORMAT | sdl->extra_flags);
-
-	if (!sdl->sdlsurf)
-		return 1;
-
-	window->width = sdl->sdlsurf->w;
-	window->height = sdl->sdlsurf->h;
-	
-	if ( (video_config.mode  == VIDEO_MODE_OPENGL) && !(sdl->sdlsurf->flags & SDL_OPENGL) )
-	{
-		mame_printf_error("OpenGL not supported on this driver!\n");
-		return 1;
-	}
-
-	// set the window title
-	SDL_WM_SetCaption(window->title, "SDLMAME");
-
-#endif	
-	sdl->totalColors = window->totalColors;
-	sdl->blittimer = 0;
-	sdl->surf_w = 0;
-	sdl->surf_h = 0;
-
-	sdl->initialized = 0;
+	window->initialized = 0;
 
 	// in case any textures try to come up before these are validated,
 	// OpenGL guarantees all implementations can handle something this size.
@@ -727,7 +522,7 @@ static int drawogl_window_create(sdl_window_info *window, int width, int height)
 	
 	if (strstr(extstr, "GL_EXT_framebuffer_object"))
 	{
-        sdl->usefbo = 1;
+                    sdl->usefbo = 1;
 		if (!shown_video_info)
 		{
 			if(sdl->usefbo)
@@ -774,51 +569,9 @@ static int drawogl_window_create(sdl_window_info *window, int width, int height)
 
 	shown_video_info = 1;
 
-	sdl->init_context = 0;
+	drawogl_init_ogl_context();
 	
 	return 0;
-}
-
-//============================================================
-//  drawogl_window_resize
-//============================================================
-
-static void drawogl_window_resize(sdl_window_info *window, int width, int height)
-{
-	sdl_info *sdl = window->dxdata;
-
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	//SDL_GL_MakeCurrent(window->window_id, sdl->gl_context_id);
-	SDL_SetWindowSize(window->window_id, width, height);
-	SDL_GetWindowSize(window->window_id, &window->width, &window->height);
-	sdl->blittimer = 3;
-#else
-	SDL_FreeSurface(sdl->sdlsurf);
-
-	sdl->sdlsurf = SDL_SetVideoMode(width, height, 0, 
-			SDL_SWSURFACE | SDL_ANYFORMAT | sdl->extra_flags);
-	window->width = sdl->sdlsurf->w;
-	window->height = sdl->sdlsurf->h;
-#endif
-	sdl->init_context = 1;
-	
-}
-
-//============================================================
-//  drawgx_xy_to_render_target
-//============================================================
-
-static int drawogl_xy_to_render_target(sdl_window_info *window, int x, int y, int *xt, int *yt)
-{
-	sdl_info *sdl = window->dxdata;
-
-	*xt = x - sdl->last_hofs;
-	*yt = y - sdl->last_vofs;
-	if (*xt<0 || *xt >= window->blitwidth)
-		return 0;
-	if (*yt<0 || *xt >= window->blitheight)
-		return 0;
-	return 1;
 }
 
 //============================================================
@@ -827,15 +580,16 @@ static int drawogl_xy_to_render_target(sdl_window_info *window, int x, int y, in
 
 static const render_primitive_list *drawogl_window_get_primitives(sdl_window_info *window)
 {
-	if ((!window->fullscreen) || (video_config.switchres))
+	sdl_info *sdl = window->dxdata;
+	if ((video_config.windowed) || (video_config.switchres))
 	{
-		sdlwindow_blit_surface_size(window, window->width, window->height);
+		sdlwindow_blit_surface_size(window, window->sdlsurf->w, window->sdlsurf->h);
 	}
 	else
 	{
 		sdlwindow_blit_surface_size(window, window->monitor->center_width, window->monitor->center_height);
 	}
-	render_target_set_bounds(window->target, window->blitwidth, window->blitheight, sdlvideo_monitor_get_aspect(window->monitor));
+	render_target_set_bounds(window->target, sdl->blitwidth, sdl->blitheight, sdlvideo_monitor_get_aspect(window->monitor));
 	return render_target_get_primitives(window->target);
 }
 
@@ -843,9 +597,8 @@ static const render_primitive_list *drawogl_window_get_primitives(sdl_window_inf
 //  loadGLExtensions
 //============================================================
 
-static void loadGLExtensions(sdl_window_info *window)
+static void loadGLExtensions(sdl_info *sdl)
 {
-	sdl_info *sdl = window->dxdata;
 	static int _once = 1;
 
 	// sdl->usevbo=FALSE; // You may want to switch VBO and PBO off, by uncommenting this statement
@@ -1027,16 +780,12 @@ static void loadGLExtensions(sdl_window_info *window)
  
 	if ( sdl->useglsl )
 	{
-		#ifdef GL_ARB_multitexture 
-		pfn_glActiveTexture = (PFNGLACTIVETEXTUREARBPROC) SDL_GL_GetProcAddress("glActiveTextureARB");
-		#else
 		pfn_glActiveTexture = (PFNGLACTIVETEXTUREPROC) SDL_GL_GetProcAddress("glActiveTexture");
-		#endif
 		if (!pfn_glActiveTexture)
 		{
 			if (_once)
 			{
-				mame_printf_warning("OpenGL: GLSL disabled, glActiveTexture(ARB) not supported\n");
+				mame_printf_warning("OpenGL: GLSL disabled, glActiveTexture not supported\n");
 			}
 			sdl->useglsl = 0;
 		}
@@ -1044,8 +793,7 @@ static void loadGLExtensions(sdl_window_info *window)
 
 	if ( sdl->useglsl )
 	{
-		sdl->glsl = glsl_shader_init();
-		sdl->useglsl = (sdl->glsl != NULL ? 1 : 0);
+		sdl->useglsl = !glsl_shader_init(sdl);
 
 		if ( ! sdl->useglsl )
 		{
@@ -1058,7 +806,7 @@ static void loadGLExtensions(sdl_window_info *window)
 
 	if ( sdl->useglsl )
 	{
-		if ( window->prescale != 1 )
+		if ( video_config.prescale != 1 )
 		{
 			sdl->useglsl = 0;
 			if (_once)
@@ -1066,7 +814,7 @@ static void loadGLExtensions(sdl_window_info *window)
 				mame_printf_warning("OpenGL: GLSL supported, but disabled due to: prescale !=1 \n");
 			}
 		}
-		if ( window->prescale_effect != 0 )
+		if ( video_config.prescale_effect != 0 )
 		{
 			sdl->useglsl = 0;
 			if (_once)
@@ -1095,7 +843,7 @@ static void loadGLExtensions(sdl_window_info *window)
 				break;
 			}
 
-			if ( glsl_shader_add_mamebm(sdl->glsl, video_config.glsl_shader_mamebm[i], sdl->glsl_program_num) )
+			if ( glsl_shader_add_mamebm(sdl, video_config.glsl_shader_mamebm[i], sdl->glsl_program_num) )
 			{
 				mame_printf_error("OpenGL: GLSL loading mame bitmap shader %d failed (%s)\n",
 					i, video_config.glsl_shader_mamebm[i]);
@@ -1118,7 +866,7 @@ static void loadGLExtensions(sdl_window_info *window)
 
 		for(i=0; sdl->usefbo && sdl->glsl_program_num>0 && i<video_config.glsl_shader_scrn_num; i++)
 		{
-			if ( glsl_shader_add_scrn(sdl->glsl, video_config.glsl_shader_scrn[i],
+			if ( glsl_shader_add_scrn(sdl, video_config.glsl_shader_scrn[i],
 			                              sdl->glsl_program_num-1-sdl->glsl_program_mb2sc) )
 			{
 				mame_printf_error("OpenGL: GLSL loading screen bitmap shader %d failed (%s)\n",
@@ -1179,62 +927,44 @@ static int drawogl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 	render_primitive *prim;
 	texture_info *texture=NULL;
 	float vofs, hofs;
-	int  pendingPrimitive=GL_NO_PRIMITIVE, curPrimitive=GL_NO_PRIMITIVE, scrnum, is_vector;
-	const device_config *screen;
-	const screen_config *scrconfig;
+	static INT32 old_blitwidth = 0, old_blitheight = 0;
+	static INT32 blittimer = 0;
+	static INT32 surf_w = 0, surf_h = 0;
+        static GLfloat texVerticex[8];
+        int  pendingPrimitive=GL_NO_PRIMITIVE, curPrimitive=GL_NO_PRIMITIVE;
 
 	if (video_config.novideo)
 	{
 		return 0;
 	}
 
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	SDL_GL_MakeCurrent(window->window_id, sdl->gl_context_id);
-#endif
-	if (sdl->init_context)
-	{
-		// do some one-time OpenGL setup
-		glShadeModel(GL_SMOOTH);
-		glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-		glClearDepth(1.0f);
-		glEnable(GL_DEPTH_TEST);
-		glDepthFunc(GL_LEQUAL);
-		glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST);
-	}
-
-	// figure out if we're vector
-	scrnum = is_vector = 0;
-	for (screen = video_screen_first(window->machine->config); screen != NULL; screen = video_screen_next(screen))
-	{
-		if (scrnum == window->index)
-		{
-			scrconfig = screen->inline_config;
-			is_vector = (scrconfig->type == SCREEN_TYPE_VECTOR) ? 1 : 0;
-			break;
-		}
-		else
-		{
-			scrnum++;
-		}
-	}
-
 	// only clear if the geometry changes (and for 2 frames afterward to clear double and triple buffers)
-	if ((sdl->blittimer > 0) || (is_vector))
+	if ((blittimer > 0) || (video_config.isvector))
 	{
 		glClear(GL_COLOR_BUFFER_BIT);
-		sdl->blittimer--;
+		blittimer--;
 	}
 
-	if ( !sdl->initialized ||
-			window->width!= sdl->surf_w || window->height!= sdl->surf_h )
+	if ((old_blitwidth != sdl->blitwidth) || (old_blitheight != sdl->blitheight))
 	{
-		if ( !sdl->initialized )
+		glClear(GL_COLOR_BUFFER_BIT);
+
+		old_blitwidth  = sdl->blitwidth;
+		old_blitheight = sdl->blitheight;
+
+		blittimer = 2;
+	}
+
+	if ( !window->initialized ||
+			window->sdlsurf->w!= surf_w || window->sdlsurf->h!= surf_h )
+	{
+		if ( !window->initialized )
 		{
-			loadGLExtensions(window);
+			loadGLExtensions(sdl);
 		}
 		
-		sdl->surf_w=window->width;
-		sdl->surf_h=window->height;
+		surf_w=window->sdlsurf->w;
+		surf_h=window->sdlsurf->h;
 
 		// we're doing nothing 3d, so the Z-buffer is currently not interesting
 		glDisable(GL_DEPTH_TEST);
@@ -1275,19 +1005,19 @@ static int drawogl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 		//   |_________|
 		// (0,h)     (w,h)
 		
-		glViewport(0.0, 0.0, (GLsizei)window->width, (GLsizei)window->height);
+		glViewport(0.0, 0.0, (GLsizei)window->sdlsurf->w, (GLsizei)window->sdlsurf->h);
 		glMatrixMode(GL_PROJECTION);
 		glLoadIdentity();
-		glOrtho(0.0, (GLdouble)window->width, (GLdouble)window->height, 0.0, 0.0, -1.0);
+		glOrtho(0.0, (GLdouble)window->sdlsurf->w, (GLdouble)window->sdlsurf->h, 0.0, 0.0, -1.0);
 		glMatrixMode(GL_MODELVIEW);
 		glLoadIdentity();
 				
-		if ( ! sdl->initialized )
+		if ( ! window->initialized )
 		{
 			glEnableClientState(GL_VERTEX_ARRAY);
-			glVertexPointer(2, GL_FLOAT, 0, sdl->texVerticex); // no VBO, since it's too volatile
+			glVertexPointer(2, GL_FLOAT, 0, texVerticex); // no VBO, since it's too volatile
 			
-			sdl->initialized = 1;
+			window->initialized = 1;
 		}
 	}
 
@@ -1298,30 +1028,27 @@ static int drawogl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 	{
 		int ch, cw;
 
-		if ((window->fullscreen) && (!video_config.switchres))
+		if ((!video_config.windowed) && (!video_config.switchres))
 		{
 			ch = window->monitor->center_height;
 			cw = window->monitor->center_width;
 		}
 		else
 		{
-			ch = window->height;
-			cw = window->width;
+			ch = window->sdlsurf->h;
+			cw = window->sdlsurf->w;
 		}
 
 		if (video_config.centerv)
 		{
-			vofs = (ch - window->blitheight) / 2.0f;
+			vofs = (ch - sdl->blitheight) / 2.0f;
 		}
 		if (video_config.centerh)
 		{
-			hofs = (cw - window->blitwidth) / 2.0f;
+			hofs = (cw - sdl->blitwidth) / 2.0f;
 		}
 	}
 
-	sdl->last_hofs = hofs;
-	sdl->last_vofs = vofs;
-	
 	osd_lock_acquire(window->primlist->lock);
 
 	// now draw
@@ -1336,7 +1063,6 @@ static int drawogl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 			 * since entering and leaving one is most expensive..
 			 */
 			case RENDER_PRIMITIVE_LINE:
-				#if !USE_WIN32_STYLE_LINES
 				// check if it's really a point
 				if (((prim->bounds.x1 - prim->bounds.x0) == 0) && ((prim->bounds.y1 - prim->bounds.y0) == 0))
 				{
@@ -1345,16 +1071,14 @@ static int drawogl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 				    curPrimitive=GL_LINES;
 				}
 
-				if(pendingPrimitive!=GL_NO_PRIMITIVE && pendingPrimitive!=curPrimitive)
+                                if(pendingPrimitive!=GL_NO_PRIMITIVE && pendingPrimitive!=curPrimitive)
 				{
 				    glEnd();
 				    pendingPrimitive=GL_NO_PRIMITIVE;
 				}
 
-		                if ( pendingPrimitive==GL_NO_PRIMITIVE )
-				{
-		                	set_blendmode(sdl, PRIMFLAG_GET_BLENDMODE(prim->flags));
-				}
+                if ( pendingPrimitive==GL_NO_PRIMITIVE )
+                	set_blendmode(sdl, PRIMFLAG_GET_BLENDMODE(prim->flags));
 
 				glColor4f(prim->color.r, prim->color.g, prim->color.b, prim->color.a);
 
@@ -1374,93 +1098,6 @@ static int drawogl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 					glVertex2f(prim->bounds.x0+hofs, prim->bounds.y0+vofs);
 					glVertex2f(prim->bounds.x1+hofs, prim->bounds.y1+vofs);
 				}
-				#else
-				{
-					const line_aa_step *step = line_aa_4step;
-					render_bounds b0, b1;
-					float r, g, b, a;
-					float effwidth;
-
-					// we're not gonna play fancy here.  close anything pending and let's go.
-					if (pendingPrimitive!=GL_NO_PRIMITIVE && pendingPrimitive!=curPrimitive)
-					{
-					    glEnd();
-					    pendingPrimitive=GL_NO_PRIMITIVE;
-					}
-
-					set_blendmode(sdl, PRIMFLAG_GET_BLENDMODE(prim->flags));
-
-					// compute the effective width based on the direction of the line
-					effwidth = prim->width;
-					if (effwidth < 0.5f)
-						effwidth = 0.5f;
-
-					// determine the bounds of a quad to draw this line
-					render_line_to_quad(&prim->bounds, effwidth, &b0, &b1);
-
-					// fix window position
-					b0.x0 += hofs;
-					b0.x1 += hofs;
-					b1.x0 += hofs;
-					b1.x1 += hofs;
-					b0.y0 += vofs;
-					b0.y1 += vofs;
-					b1.y0 += vofs;
-					b1.y1 += vofs;
-
-					// iterate over AA steps
-					for (step = PRIMFLAG_GET_ANTIALIAS(prim->flags) ? line_aa_4step : line_aa_1step; step->weight != 0; step++)
-					{
-						glBegin(GL_TRIANGLE_STRIP);
-
-						// rotate the unit vector by 135 degrees and add to point 0
-						glVertex2f(b0.x0 + step->xoffs, b0.y0 + step->yoffs);
-
-						// rotate the unit vector by -135 degrees and add to point 0
-						glVertex2f(b0.x1 + step->xoffs, b0.y1 + step->yoffs);
-
-						// rotate the unit vector by 45 degrees and add to point 1
-						glVertex2f(b1.x0 + step->xoffs, b1.y0 + step->yoffs);
-
-						// rotate the unit vector by -45 degrees and add to point 1
-						glVertex2f(b1.x1 + step->xoffs, b1.y1 + step->yoffs);
-
-						// determine the color of the line
-						r = (prim->color.r * step->weight);
-						g = (prim->color.g * step->weight);
-						b = (prim->color.b * step->weight);
-						a = (prim->color.a * 255.0f);
-						if (r > 1.0) r = 1.0;
-						if (g > 1.0) g = 1.0;
-						if (b > 1.0) b = 1.0;
-						if (a > 1.0) a = 1.0;
-						glColor4f(r, g, b, a);
-
-//						texture = texture_update(window, prim, 0);
-//						if (texture) printf("line has texture!\n");
-
-						// if we have a texture to use for the vectors, use it here
-						#if 0
-						if (d3d->vector_texture != NULL)
-						{
-							printf("SDL: textured lines unsupported\n");
-							vertex[0].u0 = d3d->vector_texture->ustart;
-							vertex[0].v0 = d3d->vector_texture->vstart;
-
-							vertex[2].u0 = d3d->vector_texture->ustop;
-							vertex[2].v0 = d3d->vector_texture->vstart;
-
-							vertex[1].u0 = d3d->vector_texture->ustart;
-							vertex[1].v0 = d3d->vector_texture->vstop;
-
-							vertex[3].u0 = d3d->vector_texture->ustop;
-							vertex[3].v0 = d3d->vector_texture->vstop;
-						}
-						#endif
-						glEnd();
-					}
-				}
-				#endif
 				break;
 
 			case RENDER_PRIMITIVE_QUAD:
@@ -1475,7 +1112,7 @@ static int drawogl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 
 				set_blendmode(sdl, PRIMFLAG_GET_BLENDMODE(prim->flags));
 
-				texture = texture_update(window, prim, 0);
+				texture = texture_update(sdl, window, prim, 0);
 
 				if ( texture && texture->type==TEXTURE_TYPE_SHADER )
 				{
@@ -1484,41 +1121,41 @@ static int drawogl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 						if ( i==sdl->glsl_program_mb2sc )
 						{
 							// i==sdl->glsl_program_mb2sc -> transformation mamebm->scrn
-							sdl->texVerticex[0]=prim->bounds.x0 + hofs;
-							sdl->texVerticex[1]=prim->bounds.y0 + vofs;
-							sdl->texVerticex[2]=prim->bounds.x1 + hofs;
-							sdl->texVerticex[3]=prim->bounds.y0 + vofs;
-							sdl->texVerticex[4]=prim->bounds.x1 + hofs;
-							sdl->texVerticex[5]=prim->bounds.y1 + vofs;
-							sdl->texVerticex[6]=prim->bounds.x0 + hofs;
-							sdl->texVerticex[7]=prim->bounds.y1 + vofs;
+							texVerticex[0]=prim->bounds.x0 + hofs;
+							texVerticex[1]=prim->bounds.y0 + vofs;
+							texVerticex[2]=prim->bounds.x1 + hofs;
+							texVerticex[3]=prim->bounds.y0 + vofs;
+							texVerticex[4]=prim->bounds.x1 + hofs;
+							texVerticex[5]=prim->bounds.y1 + vofs;
+							texVerticex[6]=prim->bounds.x0 + hofs;
+							texVerticex[7]=prim->bounds.y1 + vofs;
 						} else {
 							// 1:1 tex coord CCW (0/0) (1/0) (1/1) (0/1) on texture dimensions
-							sdl->texVerticex[0]=(GLfloat)0.0;
-							sdl->texVerticex[1]=(GLfloat)0.0;
-							sdl->texVerticex[2]=(GLfloat)window->width;
-							sdl->texVerticex[3]=(GLfloat)0.0;
-							sdl->texVerticex[4]=(GLfloat)window->width;
-							sdl->texVerticex[5]=(GLfloat)window->height;
-							sdl->texVerticex[6]=(GLfloat)0.0;
-							sdl->texVerticex[7]=(GLfloat)window->height;
+							texVerticex[0]=(GLfloat)0.0;
+							texVerticex[1]=(GLfloat)0.0;
+							texVerticex[2]=(GLfloat)window->sdlsurf->w;
+							texVerticex[3]=(GLfloat)0.0;
+							texVerticex[4]=(GLfloat)window->sdlsurf->w;
+							texVerticex[5]=(GLfloat)window->sdlsurf->h;
+							texVerticex[6]=(GLfloat)0.0;
+							texVerticex[7]=(GLfloat)window->sdlsurf->h;
 						}
 
 						if(i>0) // first fetch already done
 						{
-							texture = texture_update(window, prim, i);
+							texture = texture_update(sdl, window, prim, i);
 						}
 						glDrawArrays(GL_QUADS, 0, 4);
 					}
 				} else {
-					sdl->texVerticex[0]=prim->bounds.x0 + hofs;
-					sdl->texVerticex[1]=prim->bounds.y0 + vofs;
-					sdl->texVerticex[2]=prim->bounds.x1 + hofs;
-					sdl->texVerticex[3]=prim->bounds.y0 + vofs;
-					sdl->texVerticex[4]=prim->bounds.x1 + hofs;
-					sdl->texVerticex[5]=prim->bounds.y1 + vofs;
-					sdl->texVerticex[6]=prim->bounds.x0 + hofs;
-					sdl->texVerticex[7]=prim->bounds.y1 + vofs;
+					texVerticex[0]=prim->bounds.x0 + hofs;
+					texVerticex[1]=prim->bounds.y0 + vofs;
+					texVerticex[2]=prim->bounds.x1 + hofs;
+					texVerticex[3]=prim->bounds.y0 + vofs;
+					texVerticex[4]=prim->bounds.x1 + hofs;
+					texVerticex[5]=prim->bounds.y1 + vofs;
+					texVerticex[6]=prim->bounds.x0 + hofs;
+					texVerticex[7]=prim->bounds.y1 + vofs;
 
 					glDrawArrays(GL_QUADS, 0, 4);
 				}
@@ -1539,13 +1176,8 @@ static int drawogl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 	}
 
 	osd_lock_release(window->primlist->lock);
-	sdl->init_context = 0;
 
-#if (!SDL_VERSION_ATLEAST(1,3,0))
 	SDL_GL_SwapBuffers();
-#else
-	SDL_GL_SwapWindow(window->window_id);
-#endif
 	return 0;
 }
 
@@ -1591,7 +1223,7 @@ static const GLint texture_gl_properties_srcNative_intNative[9][6] = {
 	{ GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, sizeof(UINT32) },    // SDL_TEXFORMAT_ARGB32
 	{ GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, sizeof(UINT32) },    // SDL_TEXFORMAT_RGB32
 	{ GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, sizeof(UINT32) },    // SDL_TEXFORMAT_RGB32_PALETTED
-#if 0 //def SDLMAME_MACOSX
+#ifdef SDLMAME_MACOSX
 	{ GL_RGB8, GL_YCBCR_422_APPLE, GL_UNSIGNED_SHORT_8_8_REV_APPLE, sizeof(UINT16) }, // SDL_TEXFORMAT_YUY16
 	{ GL_RGB8, GL_YCBCR_422_APPLE, GL_UNSIGNED_SHORT_8_8_REV_APPLE, sizeof(UINT16) }, // SDL_TEXFORMAT_YUY16_PALETTED
 #else
@@ -1608,7 +1240,7 @@ static const GLint texture_gl_properties_srcNative_int32bpp[9][6] = {
 	{ GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, sizeof(UINT32) },    // SDL_TEXFORMAT_ARGB32
 	{ GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, sizeof(UINT32) },    // SDL_TEXFORMAT_RGB32
 	{ GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, sizeof(UINT32) },    // SDL_TEXFORMAT_RGB32_PALETTED
-#if 0 //def SDLMAME_MACOSX
+#ifdef SDLMAME_MACOSX
 	{ GL_RGB8, GL_YCBCR_422_APPLE, GL_UNSIGNED_SHORT_8_8_REV_APPLE, sizeof(UINT16) }, // SDL_TEXFORMAT_YUY16
 	{ GL_RGB8, GL_YCBCR_422_APPLE, GL_UNSIGNED_SHORT_8_8_REV_APPLE, sizeof(UINT16) }, // SDL_TEXFORMAT_YUY16_PALETTED
 #else
@@ -1625,7 +1257,7 @@ static const GLint texture_gl_properties_srcCopy_int32bpp[9][6] = {
 	{ GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, sizeof(UINT32) },    // SDL_TEXFORMAT_ARGB32
 	{ GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, sizeof(UINT32) },    // SDL_TEXFORMAT_RGB32
 	{ GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, sizeof(UINT32) },    // SDL_TEXFORMAT_RGB32_PALETTED
-#if 0 //def SDLMAME_MACOSX
+#ifdef SDLMAME_MACOSX
 	{ GL_RGB8, GL_YCBCR_422_APPLE, GL_UNSIGNED_SHORT_8_8_REV_APPLE, sizeof(UINT16) }, // SDL_TEXFORMAT_YUY16
 	{ GL_RGB8, GL_YCBCR_422_APPLE, GL_UNSIGNED_SHORT_8_8_REV_APPLE, sizeof(UINT16) }, // SDL_TEXFORMAT_YUY16_PALETTED
 #else
@@ -1642,7 +1274,7 @@ static const texture_copy_func texcopy_dstNative_f[2][9] = { {
 	texcopy_argb32,
 	texcopy_rgb32,
 	texcopy_rgb32_paletted,
-#if 0 //def SDLMAME_MACOSX
+#ifdef SDLMAME_MACOSX
 	texcopy_yuv16_apple,
 	texcopy_yuv16_paletted_apple,
 #else
@@ -1672,7 +1304,7 @@ static const texture_copy_func texcopy_dst32bpp_f[2][9] = { {
 	texcopy_argb32,
 	texcopy_rgb32,
 	texcopy_rgb32_paletted,
-#if 0 //def SDLMAME_MACOSX
+#ifdef SDLMAME_MACOSX
 	texcopy_yuv16_apple,
 	texcopy_yuv16_paletted_apple,
 #else
@@ -1739,17 +1371,6 @@ static void drawogl_window_destroy(sdl_window_info *window)
 	// free the memory in the window
 
 	drawogl_destroy_all_textures(window);
-
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	SDL_GL_DeleteContext(sdl->gl_context_id);
-	SDL_DestroyWindow(window->window_id);
-#else
-	if (sdl->sdlsurf)
-	{
-		SDL_FreeSurface(sdl->sdlsurf);
-		sdl->sdlsurf = NULL;
-	}
-#endif
 
 	free(sdl);
 	window->dxdata = NULL;
@@ -1845,13 +1466,12 @@ INLINE int get_valid_pow2_value(int v, int needPow2)
 	return (needPow2)?gl_round_to_pow2(v):v;
 }
 
-static void texture_compute_size_subroutine(sdl_window_info *window, texture_info *texture, UINT32 flags,
+static void texture_compute_size_subroutine(sdl_info *sdl, texture_info *texture, UINT32 flags,
                                             UINT32 width, UINT32 height,
                                             int* p_width, int* p_height, int* p_width_create, int* p_height_create) 
 {
-	sdl_info *sdl = window->dxdata;
-    int width_create;
-    int height_create;
+        int width_create;
+        int height_create;
 
 	if ( texture->texpow2 ) 
         {
@@ -1874,8 +1494,8 @@ static void texture_compute_size_subroutine(sdl_window_info *window, texture_inf
 		texture->xprescale--;
 	while (texture->yprescale > 1 && height_create * texture->yprescale > sdl->texture_max_height)
 		texture->yprescale--;
-	if (PRIMFLAG_GET_SCREENTEX(flags) && (texture->xprescale != window->prescale || texture->yprescale != window->prescale))
-		mame_printf_warning("SDL: adjusting prescale from %dx%d to %dx%d\n", window->prescale, window->prescale, texture->xprescale, texture->yprescale);
+	if (PRIMFLAG_GET_SCREENTEX(flags) && (texture->xprescale != video_config.prescale || texture->yprescale != video_config.prescale))
+		mame_printf_warning("SDL: adjusting prescale from %dx%d to %dx%d\n", video_config.prescale, video_config.prescale, texture->xprescale, texture->yprescale);
 
 	width  *= texture->xprescale;
 	height *= texture->yprescale;
@@ -1897,9 +1517,8 @@ static void texture_compute_size_subroutine(sdl_window_info *window, texture_inf
         *p_height_create=height_create;
 }
 
-static void texture_compute_size_type(sdl_window_info *window, const render_texinfo *texsource, texture_info *texture, UINT32 flags)
+static void texture_compute_size_type(sdl_info *sdl, const render_texinfo *texsource, texture_info *texture, UINT32 flags)
 {
-	sdl_info *sdl = window->dxdata;
 	int finalheight, finalwidth;
 	int finalheight_create, finalwidth_create;
 
@@ -1910,10 +1529,10 @@ static void texture_compute_size_type(sdl_window_info *window, const render_texi
 		texture->borderpix = 0;	// don't border the screen right now, there's a bug
 	}
 
-	texture_compute_type_subroutine(sdl, texsource, texture, flags);
-	 
-	texture_compute_size_subroutine(window, texture, flags, texsource->width, texsource->height, 
-	                                &finalwidth, &finalheight, &finalwidth_create, &finalheight_create);
+        texture_compute_type_subroutine(sdl, texsource, texture, flags);
+         
+        texture_compute_size_subroutine(sdl, texture, flags, texsource->width, texsource->height, 
+                                        &finalwidth, &finalheight, &finalwidth_create, &finalheight_create);
 
 	// if we added pixels for the border, and that just barely pushed us over, take it back
 	if (texture->borderpix &&
@@ -1922,43 +1541,43 @@ static void texture_compute_size_type(sdl_window_info *window, const render_texi
 	{
 		texture->borderpix = FALSE;
 
-		texture_compute_type_subroutine(sdl, texsource, texture, flags);
-		 
-		texture_compute_size_subroutine(window, texture, flags, texsource->width, texsource->height, 
-		                                &finalwidth, &finalheight, &finalwidth_create, &finalheight_create);
+                texture_compute_type_subroutine(sdl, texsource, texture, flags);
+                 
+                texture_compute_size_subroutine(sdl, texture, flags, texsource->width, texsource->height, 
+                                                &finalwidth, &finalheight, &finalwidth_create, &finalheight_create);
 	}
 
 	// if we're above the max width/height, do what?
-	if (finalwidth_create > sdl->texture_max_width || finalheight_create > sdl->texture_max_height)
-	{
-		static int printed = FALSE;
-		if (!printed) 
-			mame_printf_warning("Texture too big! (wanted: %dx%d, max is %dx%d)\n", finalwidth_create, finalheight_create, sdl->texture_max_width, sdl->texture_max_height);
-		printed = TRUE;
-	}
+        if (finalwidth_create > sdl->texture_max_width || finalheight_create > sdl->texture_max_height)
+        {
+            static int printed = FALSE;
+            if (!printed) 
+            	mame_printf_warning("Texture too big! (wanted: %dx%d, max is %dx%d)\n", finalwidth_create, finalheight_create, sdl->texture_max_width, sdl->texture_max_height);
+            printed = TRUE;
+        }
 
-	if(!texture->nocopy || texture->type==TEXTURE_TYPE_DYNAMIC || texture->type==TEXTURE_TYPE_SHADER ||
-	    // any of the mame core's device generated bitmap types:
-	    texture->format==SDL_TEXFORMAT_RGB32  ||
-	    texture->format==SDL_TEXFORMAT_RGB32_PALETTED  ||
-	    texture->format==SDL_TEXFORMAT_RGB15  ||
-	    texture->format==SDL_TEXFORMAT_RGB15_PALETTED  ||
-	    texture->format==SDL_TEXFORMAT_PALETTE16  ||
-	    texture->format==SDL_TEXFORMAT_PALETTE16A
-	    )
-	{
-		mame_printf_verbose("GL texture: copy %d, shader %d, dynamic %d, %dx%d %dx%d [%s, Equal: %d, Palette: %d,\n"
-	                "            scale %dx%d (eff: %d), border %d, pitch %d,%d/%d], colors: %d, bytes/pix %d\n", 
-			!texture->nocopy, texture->type==TEXTURE_TYPE_SHADER, texture->type==TEXTURE_TYPE_DYNAMIC,
-			finalwidth, finalheight, finalwidth_create, finalheight_create, 
-			texfmt_to_string[texture->format], 
-			(int)texture_copy_properties[texture->format][SDL_TEXFORMAT_SRC_EQUALS_DEST],
-			(int)texture_copy_properties[texture->format][SDL_TEXFORMAT_SRC_HAS_PALETTE],
-			texture->xprescale, texture->yprescale, texture->prescale_effect,
-			texture->borderpix, texsource->rowpixels, finalwidth, sdl->texture_max_width,
-			sdl->totalColors, (int)texture->texProperties[SDL_TEXFORMAT_PIXEL_SIZE]
-			);
-	}
+        if(!texture->nocopy || texture->type==TEXTURE_TYPE_DYNAMIC || texture->type==TEXTURE_TYPE_SHADER ||
+            // any of the mame core's device generated bitmap types:
+            texture->format==SDL_TEXFORMAT_RGB32  ||
+            texture->format==SDL_TEXFORMAT_RGB32_PALETTED  ||
+            texture->format==SDL_TEXFORMAT_RGB15  ||
+            texture->format==SDL_TEXFORMAT_RGB15_PALETTED  ||
+            texture->format==SDL_TEXFORMAT_PALETTE16  ||
+            texture->format==SDL_TEXFORMAT_PALETTE16A
+            )
+        {
+        mame_printf_verbose("GL texture: copy %d, shader %d, dynamic %d, %dx%d %dx%d [%s, Equal: %d, Palette: %d,\n"
+	                    "            scale %dx%d (eff: %d), border %d, pitch %d,%d/%d], colors: %d, bytes/pix %d\n", 
+                !texture->nocopy, texture->type==TEXTURE_TYPE_SHADER, texture->type==TEXTURE_TYPE_DYNAMIC,
+                finalwidth, finalheight, finalwidth_create, finalheight_create, 
+                texfmt_to_string[texture->format], 
+                (int)texture_copy_properties[texture->format][SDL_TEXFORMAT_SRC_EQUALS_DEST],
+                (int)texture_copy_properties[texture->format][SDL_TEXFORMAT_SRC_HAS_PALETTE],
+                texture->xprescale, texture->yprescale, texture->prescale_effect,
+		texture->borderpix, texsource->rowpixels, finalwidth, sdl->texture_max_width,
+		sdl->totalColors, (int)texture->texProperties[SDL_TEXFORMAT_PIXEL_SIZE]
+	      );
+        }
 
 	// set the final values
 	texture->rawwidth = finalwidth;
@@ -2051,18 +1670,17 @@ static int texture_fbo_create(UINT32 text_unit, UINT32 text_name, UINT32 fbo_nam
 	return 0;
 }
 
-static int texture_shader_create(sdl_window_info *window, 
+static int texture_shader_create(sdl_info *sdl, sdl_window_info *window, 
                                  const render_texinfo *texsource, texture_info *texture, UINT32 flags)
 {
-	sdl_info *sdl = window->dxdata;
 	int uniform_location;
 	int lut_table_width_pow2=0;
 	int lut_table_height_pow2=0;
 	int glsl_shader_type_rgb32 = ( sdl->glsl_vid_attributes ) ? GLSL_SHADER_TYPE_RGB32_DIRECT : GLSL_SHADER_TYPE_RGB32_LUT;
 	int glsl_shader_type, i;
 	int lut_texture_width;
-	int surf_w_pow2  = get_valid_pow2_value (window->width, texture->texpow2);
-	int surf_h_pow2  = get_valid_pow2_value (window->height, texture->texpow2);
+	int surf_w_pow2  = get_valid_pow2_value (window->sdlsurf->w, texture->texpow2);
+	int surf_h_pow2  = get_valid_pow2_value (window->sdlsurf->h, texture->texpow2);
 
 	assert ( texture->type==TEXTURE_TYPE_SHADER );
 
@@ -2084,7 +1702,7 @@ static int texture_shader_create(sdl_window_info *window,
 
 		case SDL_TEXFORMAT_PALETTE16:
 			glsl_shader_type          = GLSL_SHADER_TYPE_IDX16;
-		    texture->lut_table_width  = sdl->totalColors;
+		        texture->lut_table_width  = sdl->totalColors;
 			break;
 
 		default:
@@ -2210,7 +1828,7 @@ static int texture_shader_create(sdl_window_info *window,
 		if ( i>sdl->glsl_program_mb2sc )
 		{
 			{
-				GLfloat screen_texture_sz[2] = { (GLfloat)window->width, (GLfloat)window->height };
+				GLfloat screen_texture_sz[2] = { (GLfloat)window->sdlsurf->w, (GLfloat)window->sdlsurf->h };
 				uniform_location = pfn_glGetUniformLocationARB(sdl->glsl_program[i], "screen_texture_sz");
 				pfn_glUniform2fvARB(uniform_location, 1, &(screen_texture_sz[0]));
 				GL_CHECK_ERROR_NORMAL();
@@ -2270,7 +1888,7 @@ static int texture_shader_create(sdl_window_info *window,
 		}
 
 		mame_printf_verbose("GL texture: mpass screen-bmp 2x %dx%d (pow2 %dx%d)\n",
-			window->width, window->height, surf_w_pow2, surf_h_pow2);
+			window->sdlsurf->w, window->sdlsurf->h, surf_w_pow2, surf_h_pow2);
 	}
 
 	if ( !(sdl->glsl_vid_attributes && texture->format!=SDL_TEXFORMAT_PALETTE16) )
@@ -2413,9 +2031,8 @@ static int texture_shader_create(sdl_window_info *window,
 	return 0;
 }
 
-static texture_info *texture_create(sdl_window_info *window, const render_texinfo *texsource, UINT32 flags)
+static texture_info *texture_create(sdl_info *sdl, sdl_window_info *window, const render_texinfo *texsource, UINT32 flags)
 {
-	sdl_info *sdl = window->dxdata;
 	texture_info *texture;
 	
 	// allocate a new texture
@@ -2429,9 +2046,9 @@ static texture_info *texture_create(sdl_window_info *window, const render_texinf
 	texture->texinfo.seqid = -1; // force set data
 	if (PRIMFLAG_GET_SCREENTEX(flags))
 	{
-		texture->xprescale = window->prescale;
-		texture->yprescale = window->prescale;
-		texture->prescale_effect = window->prescale_effect;
+		texture->xprescale = video_config.prescale;
+		texture->yprescale = video_config.prescale;
+		texture->prescale_effect = video_config.prescale_effect;
 	}
 	else
 	{
@@ -2460,19 +2077,20 @@ static texture_info *texture_create(sdl_window_info *window, const render_texinf
 			texture->format = SDL_TEXFORMAT_ARGB32;
 			break;
 		case TEXFORMAT_RGB32:
-            if (texsource->palette != NULL)
-                texture->format = SDL_TEXFORMAT_RGB32_PALETTED;
-            else
-                texture->format = SDL_TEXFORMAT_RGB32;
+                        if (texsource->palette != NULL)
+                                texture->format = SDL_TEXFORMAT_RGB32_PALETTED;
+                        else
+                                texture->format = SDL_TEXFORMAT_RGB32;
 			break;
 		case TEXFORMAT_PALETTE16:
 			texture->format = SDL_TEXFORMAT_PALETTE16;
 			break;
 		case TEXFORMAT_RGB15:
-            if (texsource->palette != NULL)
-                texture->format = SDL_TEXFORMAT_RGB15_PALETTED;
-            else
-                texture->format = SDL_TEXFORMAT_RGB15;
+                        if (texsource->palette != NULL)
+                                texture->format = SDL_TEXFORMAT_RGB15_PALETTED;
+                        else
+                                texture->format = SDL_TEXFORMAT_RGB15;
+
 			break;
 		case TEXFORMAT_PALETTEA16:
 			texture->format = SDL_TEXFORMAT_PALETTE16A;
@@ -2489,9 +2107,9 @@ static texture_info *texture_create(sdl_window_info *window, const render_texinf
 	}
 
 	// compute the size
-	texture_compute_size_type(window, texsource, texture, flags);
+	texture_compute_size_type(sdl, texsource, texture, flags);
 
-    texture->pbo=0;
+        texture->pbo=0;
 
 	if ( texture->type != TEXTURE_TYPE_SHADER && sdl->useglsl)
 	{
@@ -2500,12 +2118,12 @@ static texture_info *texture_create(sdl_window_info *window, const render_texinf
 
 	if ( texture->type==TEXTURE_TYPE_SHADER )
 	{
-		if ( texture_shader_create(window, texsource, texture, flags) )
-        {
-            free(texture);
-            return NULL;
-        }
-	} 
+		if ( texture_shader_create(sdl, window, texsource, texture, flags) )
+                {
+                        free(texture);
+			return NULL;
+                }
+        } 
 	else 
 	{
 		// get a name for this texture
@@ -2513,15 +2131,15 @@ static texture_info *texture_create(sdl_window_info *window, const render_texinf
 
 		glEnable(texture->texTarget);
 
-		// make sure we're operating on *this* texture
-		glBindTexture(texture->texTarget, texture->texture);
-		
-		// this doesn't actually upload, it just sets up the PBO's parameters
-		glTexImage2D(texture->texTarget, 0, texture->texProperties[SDL_TEXFORMAT_INTERNAL], 
-		     texture->rawwidth_create, texture->rawheight_create, 
-		     texture->borderpix ? 1 : 0, 
-		     texture->texProperties[SDL_TEXFORMAT_FORMAT], 
-		     texture->texProperties[SDL_TEXFORMAT_TYPE], NULL);
+                // make sure we're operating on *this* texture
+                glBindTexture(texture->texTarget, texture->texture);
+
+                // this doesn't actually upload, it just sets up the PBO's parameters
+                glTexImage2D(texture->texTarget, 0, texture->texProperties[SDL_TEXFORMAT_INTERNAL], 
+                     texture->rawwidth_create, texture->rawheight_create, 
+                     texture->borderpix ? 1 : 0, 
+                     texture->texProperties[SDL_TEXFORMAT_FORMAT], 
+                     texture->texProperties[SDL_TEXFORMAT_TYPE], NULL);
 
 		if ((PRIMFLAG_GET_SCREENTEX(flags)) && video_config.filter)
 		{
@@ -2558,27 +2176,27 @@ static texture_info *texture_create(sdl_window_info *window, const render_texinf
 
 	if ( texture->type == TEXTURE_TYPE_DYNAMIC )
 	{
-        assert(sdl->usepbo);
+                assert(sdl->usepbo);
 
-        // create the PBO
-        pfn_glGenBuffers(1, (GLuint *)&texture->pbo);
+                // create the PBO
+                pfn_glGenBuffers(1, (GLuint *)&texture->pbo);
 
-        pfn_glBindBuffer( GL_PIXEL_UNPACK_BUFFER_ARB, texture->pbo);
+                pfn_glBindBuffer( GL_PIXEL_UNPACK_BUFFER_ARB, texture->pbo);
 
-        // set up the PBO dimension, ..
+                // set up the PBO dimension, ..
 		pfn_glBufferData(GL_PIXEL_UNPACK_BUFFER_ARB, 
 		                 texture->rawwidth * texture->rawheight * texture->texProperties[SDL_TEXFORMAT_PIXEL_SIZE],
 				 NULL, GL_STREAM_DRAW);
-    } 
+        } 
 
-    if ( !texture->nocopy && texture->type!=TEXTURE_TYPE_DYNAMIC )
-    {
-        texture->data = malloc(texture->rawwidth* texture->rawheight * texture->texProperties[SDL_TEXFORMAT_PIXEL_SIZE]);
-        texture->data_own=TRUE;
-    }
+        if ( !texture->nocopy && texture->type!=TEXTURE_TYPE_DYNAMIC )
+        {
+            texture->data = malloc(texture->rawwidth* texture->rawheight * texture->texProperties[SDL_TEXFORMAT_PIXEL_SIZE]);
+            texture->data_own=TRUE;
+        }
 
 	if (texture->prescale_effect && !texture_copy_properties[texture->format][SDL_TEXFORMAT_SRC_EQUALS_DEST])
-		texture->effectbuf = alloc_array_or_die(UINT32, texsource->width * 3 * texture->texProperties[SDL_TEXFORMAT_PIXEL_SIZE]);
+		texture->effectbuf = malloc_or_die(texsource->width * 3 * texture->texProperties[SDL_TEXFORMAT_PIXEL_SIZE]);
 
 	// add us to the texture list
 	texture->next = sdl->texlist;
@@ -2592,9 +2210,7 @@ static texture_info *texture_create(sdl_window_info *window, const render_texinf
 		// Load The Data
 		pfn_glBufferData( GL_ARRAY_BUFFER_ARB, 4*2*sizeof(GLfloat), texture->texCoord, GL_STREAM_DRAW );
 		glTexCoordPointer( 2, GL_FLOAT, 0, (char *) NULL ); // we are using ARB VBO buffers
-	}
-	else
-	{
+        } else {
 		glTexCoordPointer(2, GL_FLOAT, 0, texture->texCoord);
 	}
 
@@ -2668,14 +2284,11 @@ static void texture_set_data(texture_info *texture, const render_texinfo *texsou
 			glTexSubImage2D(texture->texTarget, 0, 0, 0, texture->rawwidth, texture->rawheight, 
 					texture->texProperties[SDL_TEXFORMAT_FORMAT], 
 					texture->texProperties[SDL_TEXFORMAT_TYPE], texture->data);
-		}
-		else
-		{
+		} else {
 			glTexSubImage2D(texture->texTarget, 0, 0, 0, texture->rawwidth, texture->rawheight, 
 					GL_ALPHA, GL_UNSIGNED_SHORT, texture->data);
 		}
-	} 
-	else if ( texture->type == TEXTURE_TYPE_DYNAMIC )
+	} else if ( texture->type == TEXTURE_TYPE_DYNAMIC )
 	{
 		glBindTexture(texture->texTarget, texture->texture);
 
@@ -2688,9 +2301,7 @@ static void texture_set_data(texture_info *texture, const render_texinfo *texsou
 		glTexSubImage2D(texture->texTarget, 0, 0, 0, texture->rawwidth, texture->rawheight, 
 			        texture->texProperties[SDL_TEXFORMAT_FORMAT], 
 				texture->texProperties[SDL_TEXFORMAT_TYPE], NULL);
-	} 
-	else
-	{
+	} else {
 		glBindTexture(texture->texTarget, texture->texture);
 
 		// give the card a hint
@@ -2699,10 +2310,10 @@ static void texture_set_data(texture_info *texture, const render_texinfo *texsou
 		else
 			glPixelStorei(GL_UNPACK_ROW_LENGTH, texture->rawwidth);
 
-		// and upload the image 
-		glTexSubImage2D(texture->texTarget, 0, 0, 0, texture->rawwidth, texture->rawheight, 
-		        texture->texProperties[SDL_TEXFORMAT_FORMAT], 
-		texture->texProperties[SDL_TEXFORMAT_TYPE], texture->data);
+                // and upload the image 
+                glTexSubImage2D(texture->texTarget, 0, 0, 0, texture->rawwidth, texture->rawheight, 
+		                texture->texProperties[SDL_TEXFORMAT_FORMAT], 
+				texture->texProperties[SDL_TEXFORMAT_TYPE], texture->data);
 	}
 }
 
@@ -2733,17 +2344,16 @@ static texture_info *texture_find(sdl_info *sdl, const render_primitive *prim)
 //  texture_update
 //============================================================
 
-static void texture_coord_update(sdl_window_info *window, 
+static void texture_coord_update(sdl_info *sdl, sdl_window_info *window, 
                                  texture_info *texture, const render_primitive *prim, int shaderIdx)
 {
-	sdl_info *sdl = window->dxdata;
 	float ustart, ustop;			// beginning/ending U coordinates
 	float vstart, vstop;			// beginning/ending V coordinates
 	float du, dv;
 
 	if ( texture->type != TEXTURE_TYPE_SHADER ||
 	     ( texture->type == TEXTURE_TYPE_SHADER && shaderIdx<=sdl->glsl_program_mb2sc ) )
-	{
+        {
 		// compute the U/V scale factors
 		if (texture->borderpix)
 		{
@@ -2761,19 +2371,16 @@ static void texture_coord_update(sdl_window_info *window,
 			vstart = 0.0f;
 			vstop  = (float)(prim->texture.height*texture->yprescale) / (float)texture->rawheight_create;
 		}
-	}
-	else if ( texture->type == TEXTURE_TYPE_SHADER && shaderIdx>sdl->glsl_program_mb2sc )
+	} else if ( texture->type == TEXTURE_TYPE_SHADER && shaderIdx>sdl->glsl_program_mb2sc )
 	{
-		int surf_w_pow2  = get_valid_pow2_value (window->width, texture->texpow2);
-		int surf_h_pow2  = get_valid_pow2_value (window->height, texture->texpow2);
+		int surf_w_pow2  = get_valid_pow2_value (window->sdlsurf->w, texture->texpow2);
+		int surf_h_pow2  = get_valid_pow2_value (window->sdlsurf->h, texture->texpow2);
 
 		ustart = 0.0f;
-		ustop  = (float)(window->width) / (float)surf_w_pow2;
+		ustop  = (float)(window->sdlsurf->w) / (float)surf_w_pow2;
 		vstart = 0.0f;
-		vstop  = (float)(window->height) / (float)surf_h_pow2;
-	}
-	else
-	{
+		vstop  = (float)(window->sdlsurf->h) / (float)surf_h_pow2;
+	} else {
 		assert(0); // ??
 	}
 
@@ -2800,9 +2407,7 @@ static void texture_coord_update(sdl_window_info *window,
 		texture->texCoord[5]=vstart + dv * 0.0f;
 		texture->texCoord[6]=ustart + du * 0.0f;
 		texture->texCoord[7]=vstart + dv * 0.0f;
-	}
-	else
-	{
+	} else {
 		// transformation: mamebm -> scrn
 		texture->texCoord[0]=ustart + du * prim->texcoords.tl.u;
 		texture->texCoord[1]=vstart + dv * prim->texcoords.tl.v;
@@ -2833,9 +2438,7 @@ static void texture_mpass_flip(sdl_info *sdl, texture_info *texture, int shaderI
 	if ( shaderIdx<=sdl->glsl_program_mb2sc )
 	{
 		glBindTexture(texture->texTarget, texture->mpass_texture_mamebm[mpass_src_idx]);
-	}
-	else
-	{
+	} else {
 		glBindTexture(texture->texTarget, texture->mpass_texture_scrn[mpass_src_idx]);
 	}
 	pfn_glActiveTexture(texture->mpass_textureunit[texture->mpass_dest_idx]);
@@ -2849,9 +2452,7 @@ static void texture_mpass_flip(sdl_info *sdl, texture_info *texture, int shaderI
 		{
 			glBindTexture(texture->texTarget, texture->mpass_texture_scrn[texture->mpass_dest_idx]);
 			pfn_glBindFramebuffer(GL_FRAMEBUFFER_EXT, texture->mpass_fbo_scrn[texture->mpass_dest_idx]);
-		}
-		else
-		{
+		} else {
 			glBindTexture(texture->texTarget, texture->mpass_texture_mamebm[texture->mpass_dest_idx]);
 			pfn_glBindFramebuffer(GL_FRAMEBUFFER_EXT, texture->mpass_fbo_mamebm[texture->mpass_dest_idx]);
 		}
@@ -2861,23 +2462,20 @@ static void texture_mpass_flip(sdl_info *sdl, texture_info *texture, int shaderI
 			glPushAttrib(GL_VIEWPORT_BIT); 
 			GL_CHECK_ERROR_NORMAL();
 			glViewport(0.0, 0.0, (GLsizei)texture->rawwidth, (GLsizei)texture->rawheight);
-		}
-		else if ( shaderIdx==sdl->glsl_program_mb2sc )
+		} else if ( shaderIdx==sdl->glsl_program_mb2sc )
 		{
 			assert ( sdl->glsl_program_mb2sc < sdl->glsl_program_num-1 );
-			glPopAttrib(); // glViewport(0.0, 0.0, (GLsizei)window->width, (GLsizei)window->height)
+			glPopAttrib(); // glViewport(0.0, 0.0, (GLsizei)window->sdlsurf->w, (GLsizei)window->sdlsurf->h)
 			GL_CHECK_ERROR_NORMAL();
 		}
 		glClear(GL_COLOR_BUFFER_BIT); // make sure the whole texture is redrawn ..
-	}
-	else 
-	{
+	} else {
 		glBindTexture(texture->texTarget, 0);
 		pfn_glBindFramebuffer(GL_FRAMEBUFFER_EXT, 0);
 
 		if ( sdl->glsl_program_mb2sc == sdl->glsl_program_num-1 )
 		{
-			glPopAttrib(); // glViewport(0.0, 0.0, (GLsizei)window->width, (GLsizei)window->height)
+			glPopAttrib(); // glViewport(0.0, 0.0, (GLsizei)window->sdlsurf->w, (GLsizei)window->sdlsurf->h)
 			GL_CHECK_ERROR_NORMAL();
 		}
 
@@ -2886,9 +2484,8 @@ static void texture_mpass_flip(sdl_info *sdl, texture_info *texture, int shaderI
 	}
 }
 
-static void texture_shader_update(sdl_window_info *window, texture_info *texture, int shaderIdx)
+static void texture_shader_update(sdl_info *sdl, sdl_window_info *window, texture_info *texture, int shaderIdx)
 {
-	sdl_info *sdl = window->dxdata;
 	if ( !texture->lut_texture )
 	{
 		int uniform_location, scrnum;
@@ -2900,7 +2497,7 @@ static void texture_shader_update(sdl_window_info *window, texture_info *texture
 
 		scrnum = 0;
 		container = (render_container *)NULL;
-		for (screen = video_screen_first(window->machine->config); screen != NULL; screen = video_screen_next(screen))
+		for (screen = video_screen_first(Machine->config); screen != NULL; screen = video_screen_next(screen))
 		{
 			if (scrnum == window->start_viewscreen)
 			{
@@ -2912,67 +2509,51 @@ static void texture_shader_update(sdl_window_info *window, texture_info *texture
 
 		if (container!=NULL)
 		{
-			render_container_user_settings settings;
-			render_container_get_user_settings(container, &settings);
-			//FIXME: Intended behaviour
-#if 1
-			vid_attributes[0] = options_get_float(mame_options(), OPTION_GAMMA);
-			vid_attributes[1] = options_get_float(mame_options(), OPTION_CONTRAST);
-			vid_attributes[2] = options_get_float(mame_options(), OPTION_BRIGHTNESS);
-#else
-			vid_attributes[0] = settings.gamma;
-			vid_attributes[1] = settings.contrast;
-			vid_attributes[2] = settings.brightness;
-#endif
+			vid_attributes[0] = render_container_get_gamma(container);
+			vid_attributes[1] = render_container_get_contrast(container);
+			vid_attributes[2] = render_container_get_brightness(container);
 			vid_attributes[3] = 0.0f;
 			uniform_location = pfn_glGetUniformLocationARB(sdl->glsl_program[shaderIdx], "vid_attributes");
 			pfn_glUniform4fvARB(uniform_location, 1, &(vid_attributes[shaderIdx]));
 			if ( GL_CHECK_ERROR_QUIET() ) {
 				mame_printf_verbose("GLSL: could not set 'vid_attributes' for shader prog idx %d\n", shaderIdx);
 			}
-		}
-		else
-		{
+		} else {
 			mame_printf_verbose("GLSL: could not get render container for screen %d\n", window->start_viewscreen);
 		}
 	}
 }
 
-static texture_info * texture_update(sdl_window_info *window, const render_primitive *prim, int shaderIdx)
+static texture_info * texture_update(sdl_info *sdl, sdl_window_info *window, const render_primitive *prim, int shaderIdx)
 {
-	sdl_info *sdl = window->dxdata;
 	texture_info *texture = texture_find(sdl, prim);
 	int texBound = 0;
 
 	// if we didn't find one, create a new texture
 	if (texture == NULL && prim->texture.base != NULL)
-    {
-            texture = texture_create(window, &prim->texture, prim->flags); 
+        {
+                texture = texture_create(sdl, window, &prim->texture, prim->flags); 
 
-    } 
-	else if (texture != NULL)
-    {
+        } else if (texture != NULL)
+        {
 		if ( texture->type == TEXTURE_TYPE_SHADER )
 		{
 			pfn_glUseProgramObjectARB(sdl->glsl_program[shaderIdx]); // back to our shader
+                } else if ( texture->type == TEXTURE_TYPE_DYNAMIC )
+                {
+		        assert ( sdl->usepbo ) ;
+                        pfn_glBindBuffer( GL_PIXEL_UNPACK_BUFFER_ARB, texture->pbo); 
+                        glEnable(texture->texTarget);
+		} else { 
+                        glEnable(texture->texTarget);
+                }
         }
-		else if ( texture->type == TEXTURE_TYPE_DYNAMIC )
-        {
-	        assert ( sdl->usepbo ) ;
-            pfn_glBindBuffer( GL_PIXEL_UNPACK_BUFFER_ARB, texture->pbo); 
-            glEnable(texture->texTarget);
-		} 
-		else 
-		{ 
-            glEnable(texture->texTarget);
-        }
-    }
 
-    if (texture != NULL)
+        if (texture != NULL)
 	{
 		if ( texture->type == TEXTURE_TYPE_SHADER )
 		{
-			texture_shader_update(window, texture, shaderIdx);
+			texture_shader_update(sdl, window, texture, shaderIdx);
 			if ( sdl->glsl_program_num>1 )
 			{
 				texture_mpass_flip(sdl, texture, shaderIdx);
@@ -2994,7 +2575,7 @@ static texture_info * texture_update(sdl_window_info *window, const render_primi
 		if (!texBound) {
 			glBindTexture(texture->texTarget, texture->texture);
 		}
-		texture_coord_update(window, texture, prim, shaderIdx);
+		texture_coord_update(sdl, window, texture, prim, shaderIdx);
 
 		glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 		if(sdl->usevbo)
@@ -3003,9 +2584,7 @@ static texture_info * texture_update(sdl_window_info *window, const render_primi
 		    // Load The Data
 		    pfn_glBufferSubData( GL_ARRAY_BUFFER_ARB, 0, 4*2*sizeof(GLfloat), texture->texCoord );
 		    glTexCoordPointer( 2, GL_FLOAT, 0, (char *) NULL ); // we are using ARB VBO buffers 
-		}
-		else
-		{
+		} else {
 		    glTexCoordPointer(2, GL_FLOAT, 0, texture->texCoord);
 		}
 	} 
@@ -3068,106 +2647,90 @@ static void texture_all_disable(sdl_info *sdl)
 
 static void drawogl_destroy_all_textures(sdl_window_info *window)
 {
-	sdl_info *sdl = window->dxdata;
-	texture_info *next_texture=NULL, *texture = NULL;
-	int lock=FALSE;
+    int lock=FALSE;
 
-	if (sdl == NULL)
-		return;
-
-	if ( !sdl->initialized )
-		return;
-
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	SDL_GL_MakeCurrent(window->window_id, sdl->gl_context_id);
-#endif
-	
-	if(window->primlist && window->primlist->lock)
-	{ 
-		lock=TRUE; 
-		osd_lock_acquire(window->primlist->lock); 
-	}
-
-	texture = sdl->texlist;
-	glFinish();
-
-	texture_all_disable(sdl);
-	glFinish();
-	glDisableClientState(GL_VERTEX_ARRAY);
-
-	while (texture)
+	if ( ! window->initialized )
 	{
-		next_texture = texture->next;
-
-		if(sdl->usevbo)
-		{
-			pfn_glDeleteBuffers( 1, &(texture->texCoordBufferName) );
-			texture->texCoordBufferName=0;
-    	}
-		
-		if(sdl->usepbo && texture->pbo)
-		{
-			pfn_glDeleteBuffers( 1, (GLuint *)&(texture->pbo) );
-			texture->pbo=0;
-		}
-		
-		if( sdl->glsl_program_num > 1 )
-		{
-			assert(sdl->usefbo);
-			pfn_glDeleteFramebuffers(2, (GLuint *)&texture->mpass_fbo_mamebm[0]);
-			glDeleteTextures(2, (GLuint *)&texture->mpass_texture_mamebm[0]);
-		}
-		
-		if ( sdl->glsl_program_mb2sc < sdl->glsl_program_num - 1 )
-		{
-			assert(sdl->usefbo);
-			pfn_glDeleteFramebuffers(2, (GLuint *)&texture->mpass_fbo_scrn[0]);
-			glDeleteTextures(2, (GLuint *)&texture->mpass_texture_scrn[0]);
-		}
-
-		if(texture->lut_texture)
-			glDeleteTextures(1, (GLuint *)&texture->lut_texture);
-
-		glDeleteTextures(1, (GLuint *)&texture->texture);
-		if ( texture->data_own )
-		{
-			free(texture->data);
-			texture->data=NULL;
-			texture->data_own=FALSE;
-		}
-		if (texture->effectbuf)
-		{
-			free(texture->effectbuf);
-		}
-		free(texture);
-		texture = next_texture;
+		return;
 	}
-    sdl->texlist = NULL;
 
-	if ( sdl->useglsl )
-	{
-		glsl_shader_free(sdl->glsl); 
-		sdl->glsl = NULL;
-	}
-	
-	sdl->initialized = 0;
+        if(window->primlist && window->primlist->lock) { lock=TRUE; osd_lock_acquire(window->primlist->lock); }
+        {
+                texture_info *next_texture=NULL, *texture = NULL;
+                sdl_info *sdl = window->dxdata;
 
-	if (lock)
-		osd_lock_release(window->primlist->lock);
+                if (sdl == NULL)
+                        goto exit;
+
+                texture = sdl->texlist;
+
+                glFinish();
+
+                texture_all_disable(sdl);
+
+                glFinish();
+
+                glDisableClientState(GL_VERTEX_ARRAY);
+
+                while (texture)
+                {
+                        next_texture = texture->next;
+
+                        if(sdl->usevbo)
+                        {
+                            pfn_glDeleteBuffers( 1, &(texture->texCoordBufferName) );
+                            texture->texCoordBufferName=0;
+                        }
+
+                        if(sdl->usepbo && texture->pbo)
+                        {
+                            pfn_glDeleteBuffers( 1, (GLuint *)&(texture->pbo) );
+                            texture->pbo=0;
+                        }
+
+			if( sdl->glsl_program_num > 1 )
+			{
+				assert(sdl->usefbo);
+				pfn_glDeleteFramebuffers(2, (GLuint *)&texture->mpass_fbo_mamebm[0]);
+				glDeleteTextures(2, (GLuint *)&texture->mpass_texture_mamebm[0]);
+			}
+
+			if ( sdl->glsl_program_mb2sc < sdl->glsl_program_num - 1 )
+			{
+				assert(sdl->usefbo);
+				pfn_glDeleteFramebuffers(2, (GLuint *)&texture->mpass_fbo_scrn[0]);
+				glDeleteTextures(2, (GLuint *)&texture->mpass_texture_scrn[0]);
+			}
+
+			if(texture->lut_texture)
+				glDeleteTextures(1, (GLuint *)&texture->lut_texture);
+
+                        glDeleteTextures(1, (GLuint *)&texture->texture);
+                        if ( texture->data_own )
+                        {
+                                free(texture->data);
+                                texture->data=NULL;
+                                texture->data_own=FALSE;
+                        }
+                        if (texture->effectbuf)
+                        {
+                                free(texture->effectbuf);
+                        }
+                        free(texture);
+                        texture = next_texture;
+                }
+                sdl->texlist = NULL;
+
+		if ( sdl->useglsl )
+		{
+			glsl_shader_free(sdl); 
+		}
+
+		window->initialized = 0;
+        }
+exit:
+        if(lock) { osd_lock_release(window->primlist->lock); }
 }
-
-//============================================================
-//  TEXCOPY FUNCS
-//============================================================
-
-static void drawogl_window_clear(sdl_window_info *window)
-{
-	sdl_info *sdl = window->dxdata;
-
-	//FIXME: Handled in drawogl_window_draw as well
-	sdl->blittimer = 2;
-}
-
 
 //============================================================
 //  TEXCOPY FUNCS

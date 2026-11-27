@@ -1,10 +1,17 @@
 #include "driver.h"
+#include "deprecat.h"
 #include "system16.h"
 #include "sound/upd7759.h"
 
-static void patch_codeX( UINT16 *mem, offs_t offset, int data )
-{
+UINT16 *sys16_workingram;
+UINT16 *sys16_workingram2;
+UINT16 *sys16_extraram;
+UINT16 *sys16_extraram2;
+UINT16 *sys16_extraram3;
+
+static void patch_codeX( int offset, int data, int cpu ){
 	int aligned_offset = offset&0xfffffe;
+	UINT16 *mem = (UINT16 *)memory_region(REGION_CPU1+cpu);
 	int old_word = mem[aligned_offset/2];
 
 	if( offset&1 )
@@ -15,17 +22,12 @@ static void patch_codeX( UINT16 *mem, offs_t offset, int data )
 	mem[aligned_offset/2] = data;
 }
 
-void sys16_patch_code( running_machine *machine, const sys16_patch *data, int count )
-{
-	int i;
-	UINT16 *mem = (UINT16 *)memory_region(machine, "maincpu");
-	for (i=0; i<count; i++)
-		patch_codeX(mem, data[i].offset, data[i].data);
+void sys16_patch_code( int offset, int data ){
+	patch_codeX(offset,data,0);
 }
 
 
-MACHINE_RESET( sys16_onetime )
-{
+MACHINE_RESET( sys16_onetime ){
 	sys16_bg1_trans=0;
 	sys16_rowscroll_scroll=0;
 	sys18_splittab_bg_x=0;
@@ -46,21 +48,21 @@ static const gfx_layout charlayout =
 };
 
 GFXDECODE_START( sys16 )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,	0, 1024 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,	0, 1024 )
 GFXDECODE_END
 
 
 /* sound */
 
-static void sound_cause_nmi( const device_config *device, int chip )
-{
+static void sound_cause_nmi( int chip ){
 	/* upd7759 callback */
-	cputag_set_input_line(device->machine, "soundcpu", INPUT_LINE_NMI, PULSE_LINE);
+	cpunum_set_input_line(Machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 }
 
 
-const upd7759_interface sys16_upd7759_interface =
+const struct upd7759_interface sys16_upd7759_interface =
 {
+	0,			/* memory region 3 contains the sample data */
 	sound_cause_nmi
 };
 

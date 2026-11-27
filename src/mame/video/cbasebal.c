@@ -45,11 +45,11 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( cbasebal )
 {
-	cbasebal_textram = auto_alloc_array(machine, UINT8, 0x1000);
-	cbasebal_scrollram = auto_alloc_array(machine, UINT8, 0x1000);
+	cbasebal_textram = auto_malloc(0x1000);
+	cbasebal_scrollram = auto_malloc(0x1000);
 
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows,   16,16,64,32);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,8,8,64,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_rows,   16,16,64,32);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_rows,8,8,64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,3);
 }
@@ -90,7 +90,7 @@ WRITE8_HANDLER( cbasebal_gfxctrl_w )
 
 	/* bit 1 is flip screen */
 	flipscreen = data & 0x02;
-	tilemap_set_flip_all(space->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
 	/* bit 2 is unknown - unused? */
 
@@ -162,11 +162,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipx = !flipx;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+		drawgfx(bitmap,machine->gfx[2],
 				code,
 				color,
 				flipx,flipscreen,
-				sx,sy,15);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,15);
 	}
 }
 
@@ -175,7 +176,7 @@ VIDEO_UPDATE( cbasebal )
 	if (bg_on)
 		tilemap_draw(bitmap,cliprect,bg_tilemap,0,0);
 	else
-		bitmap_fill(bitmap,cliprect,768);
+		fillbitmap(bitmap,768,cliprect);
 
 	if (obj_on)
 		draw_sprites(screen->machine, bitmap,cliprect);

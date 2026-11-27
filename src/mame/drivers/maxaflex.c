@@ -46,7 +46,7 @@ static emu_timer *mcu_timer;
 
 static READ8_HANDLER( mcu_portA_r )
 {
-	portA_in = input_port_read(space->machine, "dsw") | (input_port_read(space->machine, "coin") << 4) | (input_port_read(space->machine, "console") << 5);
+	portA_in = input_port_read_indexed(machine, 5) | (input_port_read_indexed(machine, 4) << 4) | (input_port_read_indexed(machine, 0) << 5);
 	return (portA_in & ~ddrA) | (portA_out & ddrA);
 }
 
@@ -79,14 +79,14 @@ static WRITE8_HANDLER( mcu_portB_w )
 
 	/* clear coin interrupt */
 	if (data & 0x04)
-		cputag_set_input_line(space->machine, "mcu", M6805_IRQ_LINE, CLEAR_LINE );
+		cpunum_set_input_line(machine, 1, M6805_IRQ_LINE, CLEAR_LINE );
 
 	/* AUDMUTE */
-	sound_global_enable(space->machine, (data >> 5) & 1);
+	sound_global_enable((data >> 5) & 1);
 
 	/* RES600 */
 	if (diff & 0x10)
-		cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_RESET, (data & 0x10) ? CLEAR_LINE : ASSERT_LINE);
+		cpunum_set_input_line(machine, 0, INPUT_LINE_RESET, (data & 0x10) ? CLEAR_LINE : ASSERT_LINE);
 
 	/* latch for lamps */
 	if ((diff & 0x40) && !(data & 0x40))
@@ -154,7 +154,7 @@ static TIMER_CALLBACK( mcu_timer_proc )
 		if ( (tcr & 0x40) == 0 )
 		{
 			//timer interrupt!
-			generic_pulse_irq_line(cputag_get_cpu(machine, "mcu"), M68705_INT_TIMER);
+			cpunum_set_input_line(machine, 1, M68705_INT_TIMER, PULSE_LINE );
 		}
 	}
 }
@@ -212,7 +212,7 @@ static MACHINE_RESET(supervisor_board)
 	portB_in = portB_out = ddrB	= 0;
 	portC_in = portC_out = ddrC	= 0;
 	tdr = tcr = 0;
-	mcu_timer = timer_alloc(machine,  mcu_timer_proc , NULL);
+	mcu_timer = timer_alloc( mcu_timer_proc , NULL);
 
 	output_set_lamp_value(0, 0);
 	output_set_lamp_value(1, 0);
@@ -226,7 +226,7 @@ static MACHINE_RESET(supervisor_board)
 static INPUT_CHANGED( coin_inserted )
 {
 	if (!newval)
-		cputag_set_input_line(field->port->machine, "mcu", M6805_IRQ_LINE, HOLD_LINE );
+		cpunum_set_input_line(machine, 1, M6805_IRQ_LINE, HOLD_LINE );
 }
 
 int atari_input_disabled(void)
@@ -238,13 +238,13 @@ int atari_input_disabled(void)
 
 static ADDRESS_MAP_START(a600xl_mem, ADDRESS_SPACE_PROGRAM, 8)
 	AM_RANGE(0x0000, 0x3fff) AM_RAM
-	AM_RANGE(0x5000, 0x57ff) AM_ROM AM_REGION("maincpu", 0x5000)	/* self test */
+	AM_RANGE(0x5000, 0x57ff) AM_ROM AM_REGION(REGION_CPU1, 0x5000)	/* self test */
 	AM_RANGE(0x8000, 0xbfff) AM_ROM	/* game cartridge */
 	AM_RANGE(0xc000, 0xcfff) AM_ROM /* OS */
 	AM_RANGE(0xd000, 0xd0ff) AM_READWRITE(atari_gtia_r, atari_gtia_w)
 	AM_RANGE(0xd100, 0xd1ff) AM_NOP
-	AM_RANGE(0xd200, 0xd2ff) AM_DEVREADWRITE("pokey", pokey_r, pokey_w)
-    AM_RANGE(0xd300, 0xd3ff) AM_DEVREADWRITE("pia", pia6821_alt_r, pia6821_alt_w)
+	AM_RANGE(0xd200, 0xd2ff) AM_READWRITE(pokey1_r, pokey1_w)
+    AM_RANGE(0xd300, 0xd3ff) AM_READWRITE(pia_0_alt_r, pia_0_alt_w)
 	AM_RANGE(0xd400, 0xd4ff) AM_READWRITE(atari_antic_r, atari_antic_w)
 	AM_RANGE(0xd500, 0xd7ff) AM_NOP
 	AM_RANGE(0xd800, 0xffff) AM_ROM /* OS */
@@ -267,12 +267,12 @@ ADDRESS_MAP_END
 
 static INPUT_PORTS_START( a600xl )
 
-    PORT_START("console")  /* IN0 console keys & switch settings */
+    PORT_START_TAG("console")  /* IN0 console keys & switch settings */
 	PORT_BIT(0x04, 0x04, IPT_KEYBOARD) PORT_NAME("Option") PORT_CODE(KEYCODE_F2)
 	PORT_BIT(0x02, 0x02, IPT_KEYBOARD) PORT_NAME("Select") PORT_CODE(KEYCODE_F1)
 	PORT_BIT(0x01, 0x01, IPT_START1 )
 
-	PORT_START("djoy_0_1")	/* IN1 digital joystick #1 + #2 (PIA port A) */
+	PORT_START_TAG("djoy_0_1")	/* IN1 digital joystick #1 + #2 (PIA port A) */
 	PORT_BIT(0x01, 0x01, IPT_JOYSTICK_UP) PORT_PLAYER(1)
 	PORT_BIT(0x02, 0x02, IPT_JOYSTICK_DOWN) PORT_PLAYER(1)
 	PORT_BIT(0x04, 0x04, IPT_JOYSTICK_LEFT) PORT_PLAYER(1)
@@ -283,7 +283,7 @@ static INPUT_PORTS_START( a600xl )
 	PORT_BIT(0x40, 0x40, IPT_JOYSTICK_LEFT) PORT_PLAYER(2)
 	PORT_BIT(0x80, 0x80, IPT_JOYSTICK_RIGHT) PORT_PLAYER(2)
 
-	PORT_START("djoy_2_3")	/* IN2 digital joystick #3 + #4 (PIA port B) */
+	PORT_START_TAG("djoy_2_3")	/* IN2 digital joystick #3 + #4 (PIA port B) */
 	/* not connected */
 	PORT_BIT(0x01, 0x01, IPT_JOYSTICK_UP) PORT_PLAYER(3)
 	PORT_BIT(0x02, 0x02, IPT_JOYSTICK_DOWN) PORT_PLAYER(3)
@@ -294,7 +294,7 @@ static INPUT_PORTS_START( a600xl )
 	PORT_BIT(0x40, 0x40, IPT_JOYSTICK_LEFT) PORT_PLAYER(4)
 	PORT_BIT(0x80, 0x80, IPT_JOYSTICK_RIGHT) PORT_PLAYER(4)
 
-	PORT_START("djoy_b")	/* IN3 digital joystick buttons (GTIA button bits) */
+	PORT_START_TAG("djoy_b")	/* IN3 digital joystick buttons (GTIA button bits) */
 	PORT_BIT(0x01, 0x01, IPT_BUTTON1) PORT_PLAYER(1)
 	PORT_BIT(0x02, 0x02, IPT_BUTTON1) PORT_PLAYER(2)
 	PORT_BIT(0x04, 0x04, IPT_BUTTON1) PORT_PLAYER(3)
@@ -305,10 +305,10 @@ static INPUT_PORTS_START( a600xl )
 	PORT_BIT(0x80, 0x80, IPT_BUTTON2) PORT_PLAYER(4)
 
 	/* Max-A-Flex specific ports */
-	PORT_START("coin")	/* IN4 coin */
+	PORT_START	/* IN4 coin */
 	PORT_BIT(0x1, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_CHANGED(coin_inserted, 0)
 
-	PORT_START("dsw")	/* IN5 DSW */
+	PORT_START	/* IN5 DSW */
 	PORT_DIPNAME(0xf, 0x9, "Coin/Time" )
 	PORT_DIPSETTING( 0x0, "30 sec" )
 	PORT_DIPSETTING( 0x1, "60 sec" )
@@ -420,33 +420,31 @@ static PALETTE_INIT( atari )
 }
 
 
-static const pokey_interface pokey_config = {
-	{ DEVCB_NULL },
-	DEVCB_NULL,
-	DEVCB_NULL,DEVCB_NULL,
+static const struct POKEYinterface pokey_interface = {
+	{ 0 },
+	0,
+	0,0,
 	atari_interrupt_cb
 };
 
 static MACHINE_DRIVER_START( a600xl )
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M6502, FREQ_17_EXACT)
-	MDRV_CPU_PROGRAM_MAP(a600xl_mem)
+	MDRV_CPU_ADD_TAG("main", M6502, FREQ_17_EXACT)
+	MDRV_CPU_PROGRAM_MAP(a600xl_mem, 0)
 	MDRV_CPU_VBLANK_INT_HACK(a800xl_interrupt, TOTAL_LINES_60HZ)
 
-	MDRV_CPU_ADD("mcu", M68705, 3579545)
-	MDRV_CPU_PROGRAM_MAP(mcu_mem)
-
-	MDRV_PIA6821_ADD("pia", atarixl_pia_interface)
+	MDRV_CPU_ADD(M68705, 3579545)
+	MDRV_CPU_PROGRAM_MAP(mcu_mem,0)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_VISIBLE_AREA(MIN_X, MAX_X, MIN_Y, MAX_Y)
 	MDRV_SCREEN_REFRESH_RATE(FRAME_RATE_60HZ)
 	MDRV_SCREEN_SIZE(HWIDTH*8, TOTAL_LINES_60HZ)
 
-	MDRV_PALETTE_LENGTH(ARRAY_LENGTH(atari_palette))
+	MDRV_PALETTE_LENGTH(sizeof(atari_palette) / sizeof(atari_palette[0]))
 	MDRV_PALETTE_INIT(atari)
 	MDRV_DEFAULT_LAYOUT(layout_maxaflex)
 
@@ -456,14 +454,14 @@ static MACHINE_DRIVER_START( a600xl )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("pokey", POKEY, FREQ_17_EXACT)
-	MDRV_SOUND_CONFIG(pokey_config)
+	MDRV_SOUND_ADD(POKEY, FREQ_17_EXACT)
+	MDRV_SOUND_CONFIG(pokey_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 
-	MDRV_SOUND_ADD("speaker", SPEAKER, 0)
+	MDRV_SOUND_ADD(SPEAKER, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 
-	MDRV_MACHINE_START( atarixl )
+	MDRV_MACHINE_START( a600xl )
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( maxaflex )
@@ -472,69 +470,68 @@ static MACHINE_DRIVER_START( maxaflex )
 MACHINE_DRIVER_END
 
 ROM_START(maxaflex)
-	ROM_REGION(0x10000,"maincpu",0) /* 64K for the CPU */
+	ROM_REGION(0x10000,REGION_CPU1,0) /* 64K for the CPU */
     ROM_LOAD("atarixl.rom", 0xc000, 0x4000, CRC(1f9cd270) SHA1(ae4f523ba08b6fd59f3cae515a2b2410bbd98f55))
 
-	ROM_REGION( 0x0800, "mcu", 0 )	/* 2k for the microcontroller */
+	ROM_REGION( 0x0800, REGION_CPU2, 0 )	/* 2k for the microcontroller */
 	ROM_LOAD("maxaflex.uc",  0x0000, 0x0800, CRC(fe9cf53c) SHA1(4b02bc2f0c8a1eab799814fac82d5812c0160206))
 
-	ROM_REGION( 0x200, "proms", 0 )
+	ROM_REGION( 0x200, REGION_PROMS, 0 )
 	ROM_LOAD("maxprom.prm", 0x0000, 0x0200, CRC(edf5c950) SHA1(9ad046ea41a61585dd8d2f2d4167a3cc39d2928f))	/* for simulating keystrokes ?*/
 ROM_END
 
 ROM_START(mf_bdash)
-	ROM_REGION(0x10000,"maincpu",0) /* 64K for the CPU */
+	ROM_REGION(0x10000,REGION_CPU1,0) /* 64K for the CPU */
 	ROM_LOAD("bd-acs-1.rom",	0x8000, 0x2000, CRC(2b11750e) SHA1(43e9ae44eb1767621920bb94a4370ed602d81056))
 	ROM_LOAD("bd-acs-2.rom",	0xa000, 0x2000, CRC(e9ea2658) SHA1(189ede7201ef122cf2b72fc847a896b9dbe007e5))
     ROM_LOAD("atarixl.rom",		0xc000, 0x4000, CRC(1f9cd270) SHA1(ae4f523ba08b6fd59f3cae515a2b2410bbd98f55))
 
-	ROM_REGION( 0x0800, "mcu", 0 )	/* 2k for the microcontroller */
+	ROM_REGION( 0x0800, REGION_CPU2, 0 )	/* 2k for the microcontroller */
 	ROM_LOAD("maxaflex.uc",  0x0000, 0x0800, CRC(fe9cf53c) SHA1(4b02bc2f0c8a1eab799814fac82d5812c0160206))
 
-	ROM_REGION( 0x200, "proms", 0 )
+	ROM_REGION( 0x200, REGION_PROMS, 0 )
 	ROM_LOAD("maxprom.prm", 0x0000, 0x0200, CRC(edf5c950) SHA1(9ad046ea41a61585dd8d2f2d4167a3cc39d2928f))	/* for simulating keystrokes ?*/
 ROM_END
 
 ROM_START(mf_achas)
-	ROM_REGION(0x10000,"maincpu",0) /* 64K for the CPU */
+	ROM_REGION(0x10000,REGION_CPU1,0) /* 64K for the CPU */
 	ROM_LOAD("ac.rom",			0x8000, 0x4000, CRC(18752991) SHA1(f508b89d2251c53d017cff6cb23b8e9880a0cc0b))
     ROM_LOAD("atarixl.rom",		0xc000, 0x4000, CRC(1f9cd270) SHA1(ae4f523ba08b6fd59f3cae515a2b2410bbd98f55))
 
-	ROM_REGION( 0x0800, "mcu", 0 )	/* 2k for the microcontroller */
+	ROM_REGION( 0x0800, REGION_CPU2, 0 )	/* 2k for the microcontroller */
 	ROM_LOAD("maxaflex.uc",  0x0000, 0x0800, CRC(fe9cf53c) SHA1(4b02bc2f0c8a1eab799814fac82d5812c0160206))
 
-	ROM_REGION( 0x200, "proms", 0 )
+	ROM_REGION( 0x200, REGION_PROMS, 0 )
 	ROM_LOAD("maxprom.prm", 0x0000, 0x0200, CRC(edf5c950) SHA1(9ad046ea41a61585dd8d2f2d4167a3cc39d2928f))	/* for simulating keystrokes ?*/
 ROM_END
 
 ROM_START(mf_brist)
-	ROM_REGION(0x10000,"maincpu",0) /* 64K for the CPU */
+	ROM_REGION(0x10000,REGION_CPU1,0) /* 64K for the CPU */
 	ROM_LOAD("brist.rom",		0x8000, 0x4000, CRC(4263d64d) SHA1(80a041bceb499e1466516488013aa4439b3db6f2))
     ROM_LOAD("atarixl.rom",		0xc000, 0x4000, CRC(1f9cd270) SHA1(ae4f523ba08b6fd59f3cae515a2b2410bbd98f55))
 
-	ROM_REGION( 0x0800, "mcu", 0 )	/* 2k for the microcontroller */
+	ROM_REGION( 0x0800, REGION_CPU2, 0 )	/* 2k for the microcontroller */
 	ROM_LOAD("maxaflex.uc",  0x0000, 0x0800, CRC(fe9cf53c) SHA1(4b02bc2f0c8a1eab799814fac82d5812c0160206))
 
-	ROM_REGION( 0x200, "proms", 0 )
+	ROM_REGION( 0x200, REGION_PROMS, 0 )
 	ROM_LOAD("maxprom.prm", 0x0000, 0x0200, CRC(edf5c950) SHA1(9ad046ea41a61585dd8d2f2d4167a3cc39d2928f))	/* for simulating keystrokes ?*/
 ROM_END
 
 ROM_START(mf_flip)
-	ROM_REGION(0x10000,"maincpu",0) /* 64K for the CPU */
+	ROM_REGION(0x10000,REGION_CPU1,0) /* 64K for the CPU */
 	ROM_LOAD("flipflop.rom",	0x8000, 0x4000, CRC(8ae057be) SHA1(ba26d6a3790ebdb754c1192b2c28f0fe93aca377))
     ROM_LOAD("atarixl.rom",		0xc000, 0x4000, CRC(1f9cd270) SHA1(ae4f523ba08b6fd59f3cae515a2b2410bbd98f55))
 
-	ROM_REGION( 0x0800, "mcu", 0 )	/* 2k for the microcontroller */
+	ROM_REGION( 0x0800, REGION_CPU2, 0 )	/* 2k for the microcontroller */
 	ROM_LOAD("maxaflex.uc",  0x0000, 0x0800, CRC(fe9cf53c) SHA1(4b02bc2f0c8a1eab799814fac82d5812c0160206))
 
-	ROM_REGION( 0x200, "proms", 0 )
+	ROM_REGION( 0x200, REGION_PROMS, 0 )
 	ROM_LOAD("maxprom.prm", 0x0000, 0x0200, CRC(edf5c950) SHA1(9ad046ea41a61585dd8d2f2d4167a3cc39d2928f))	/* for simulating keystrokes ?*/
 ROM_END
 
 static DRIVER_INIT( a600xl )
 {
-	UINT8 *rom = memory_region(machine, "maincpu");
-	memcpy( rom + 0x5000, rom + 0xd000, 0x800 );
+	memcpy( memory_region(REGION_CPU1) + 0x5000, memory_region(REGION_CPU1) + 0xd000, 0x800 );
 }
 
 GAME( 1984, maxaflex, 0,        maxaflex, a600xl, a600xl, ROT0, "Exidy", "Max-A-Flex", GAME_IS_BIOS_ROOT )
@@ -542,3 +539,4 @@ GAME( 1982, mf_achas, maxaflex, maxaflex, a600xl, a600xl, ROT0, "Exidy / First S
 GAME( 1983, mf_brist, maxaflex, maxaflex, a600xl, a600xl, ROT0, "Exidy / First Star Software", "Bristles (Max-A-Flex)", 0 )
 GAME( 1983, mf_flip,  maxaflex, maxaflex, a600xl, a600xl, ROT0, "Exidy / First Star Software", "Flip & Flop (Max-A-Flex)", 0 )
 GAME( 1984, mf_bdash, maxaflex, maxaflex, a600xl, a600xl, ROT0, "Exidy / First Star Software", "Boulder Dash (Max-A-Flex)", 0 )
+

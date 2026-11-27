@@ -106,7 +106,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( kncljoe )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows,8,8,64,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_rows,8,8,64,32);
 
 	tilemap_set_scroll_rows(bg_tilemap,4);
 
@@ -141,7 +141,7 @@ WRITE8_HANDLER( kncljoe_control_w )
             set after IN0 - Coin 1 goes high AND the credit has been added
    */
 	flipscreen = data & 0x01;
-	tilemap_set_flip_all(space->machine,flipscreen ? TILEMAP_FLIPX : TILEMAP_FLIPY);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? TILEMAP_FLIPX : TILEMAP_FLIPY);
 
 	coin_counter_w(0,data & 0x02);
 	coin_counter_w(1,data & 0x20);
@@ -157,7 +157,7 @@ WRITE8_HANDLER( kncljoe_control_w )
 	if (sprite_bank != i)
 	{
 		sprite_bank = i;
-		memset(memory_region(space->machine, "maincpu")+0xf100, 0, 0x180);
+		memset(memory_region(REGION_CPU1)+0xf100, 0, 0x180);
 	}
 }
 
@@ -226,11 +226,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 		if (sx >= 256-8) sx -= 256;
 
-		drawgfx_transpen(bitmap,&clip,gfx,
+		drawgfx(bitmap,gfx,
 				code,
 				color,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				&clip,TRANSPARENCY_PEN,0);
 	}
 }
 

@@ -14,31 +14,21 @@ reverb
 interrupts
 *************/
 
-typedef struct _vr0_state vr0_state;
-struct _vr0_state
+struct _VR0Chip
 {
 	UINT32 *TexBase;
 	UINT32 *FBBase;
 	UINT32 SOUNDREGS[0x10000/4];
-	vr0_interface Intf;
+	struct VR0Interface Intf;
 	sound_stream * stream;
 };
 
-INLINE vr0_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_VRENDER0);
-	return (vr0_state *)device->token;
-}
+static void VR0_RenderAudio(struct _VR0Chip *VR0, int nsamples,stream_sample_t *l,stream_sample_t *r);
 
-static void VR0_RenderAudio(vr0_state *VR0, int nsamples,stream_sample_t *l,stream_sample_t *r);
-
-static STREAM_UPDATE( VR0_Update )
+static void VR0_Update(void *param, stream_sample_t **inputs, stream_sample_t **buf, int samples)
 {
-	vr0_state *VR0 = (vr0_state *)param;
-	VR0_RenderAudio(VR0, samples,outputs[0],outputs[1]);
+	struct _VR0Chip *VR0 = param;
+	VR0_RenderAudio(VR0, samples,buf[0],buf[1]);
 }
 
 //Correct table thanks to Evoga
@@ -88,8 +78,8 @@ static const unsigned short ULawTo16[]=
 #define ENVVOL(chan)	(VR0->SOUNDREGS[(0x20/4)*chan+0x04/4]&0xffffff)
 
 /*
-#define GETSOUNDREG16(Chan,Offs) memory_read_word_32le(space,VR0->Intf.reg_base+0x20*Chan+Offs)
-#define GETSOUNDREG32(Chan,Offs) memory_read_dword_32le(space,VR0->Intf.reg_base+0x20*Chan+Offs)
+#define GETSOUNDREG16(Chan,Offs) program_read_word_32le(VR0->Intf.RegBase+0x20*Chan+Offs)
+#define GETSOUNDREG32(Chan,Offs) program_read_dword_32le(VR0->Intf.RegBase+0x20*Chan+Offs)
 
 #define CURSADDR(chan)  GETSOUNDREG32(chan,0x00)
 #define DSADDR(chan)    GETSOUNDREG16(chan,0x08)
@@ -97,29 +87,34 @@ static const unsigned short ULawTo16[]=
 #define LOOPEND(chan)   (GETSOUNDREG32(chan,0x10)&0x3fffff)
 #define ENVVOL(chan)    (GETSOUNDREG32(chan,0x04)&0xffffff)
 */
-void vr0_snd_set_areas(const device_config *device,UINT32 *texture,UINT32 *frame)
+void VR0_Snd_Set_Areas(UINT32 *Texture,UINT32 *Frame)
 {
-	vr0_state *VR0 = get_safe_token(device);
-	VR0->TexBase=texture;
-	VR0->FBBase=frame;
+	struct _VR0Chip *VR0 = sndti_token(SOUND_VRENDER0, 0);
+	VR0->TexBase=Texture;
+	VR0->FBBase=Frame;
 }
 
-static DEVICE_START( vrender0 )
+static void *vrender0_start(int sndindex, int clock, const void *config)
 {
-	const vr0_interface *intf;
-	vr0_state *VR0 = get_safe_token(device);
+	const struct VR0Interface *intf;
+	struct _VR0Chip *VR0;
 
-	intf=(const vr0_interface *)device->static_config;
+	VR0 = auto_malloc(sizeof(*VR0));
+	memset(VR0, 0, sizeof(*VR0));
 
-	memcpy(&(VR0->Intf),intf,sizeof(vr0_interface));
-	memset(VR0->SOUNDREGS,0,sizeof(VR0->SOUNDREGS));
+	intf=config;
 
-	VR0->stream = stream_create(device, 0, 2, 44100, VR0, VR0_Update);
+	memcpy(&(VR0->Intf),intf,sizeof(struct VR0Interface));
+	memset(VR0->SOUNDREGS,0,0x10000);
+
+	VR0->stream = stream_create(0, 2, 44100, VR0, VR0_Update);
+
+	return VR0;
 }
 
-WRITE32_DEVICE_HANDLER(vr0_snd_write)
+WRITE32_HANDLER(VR0_Snd_Write)
 {
-	vr0_state *VR0 = get_safe_token(device);
+	struct _VR0Chip *VR0 = sndti_token(SOUND_VRENDER0, 0);
 	if(offset==0x404/4)
 	{
 		data&=0xffff;
@@ -142,13 +137,13 @@ WRITE32_DEVICE_HANDLER(vr0_snd_write)
 }
 
 
-READ32_DEVICE_HANDLER(vr0_snd_read)
+READ32_HANDLER(VR0_Snd_Read)
 {
-	vr0_state *VR0 = get_safe_token(device);
+	struct _VR0Chip *VR0 = sndti_token(SOUND_VRENDER0, 0);
 	return VR0->SOUNDREGS[offset];
 }
 
-static void VR0_RenderAudio(vr0_state *VR0, int nsamples,stream_sample_t *l,stream_sample_t *r)
+static void VR0_RenderAudio(struct _VR0Chip *VR0, int nsamples,stream_sample_t *l,stream_sample_t *r)
 {
 	INT16 *SAMPLES;
 	UINT32 st=STATUS;
@@ -247,24 +242,33 @@ static void VR0_RenderAudio(vr0_state *VR0, int nsamples,stream_sample_t *l,stre
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( vrender0 )
+static void vrender0_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void vrender0_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(vr0_state);	 			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( vrender0 );		break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = vrender0_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = vrender0_start;			break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "VRender0");					break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "???");							break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "VRender0";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "???";						break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

@@ -3,7 +3,7 @@
 
 
 extern UINT16 *welltris_spriteram;
-//extern size_t welltris_spriteram_size;
+extern size_t welltris_spriteram_size;
 extern UINT16 *welltris_pixelram;
 extern UINT16 *welltris_charvideoram;
 
@@ -80,12 +80,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			for (yt = 0; yt < ytiles; yt++) {
 				for (xt = 0; xt < xtiles; xt++, code++) {
 					if (!zoomed)
-						drawgfx_transpen(bitmap, cliprect, machine->gfx[1], code, color, 0, 0,
-								x + xt * 16, y + yt * 16, 15);
+						drawgfx(bitmap, machine->gfx[1], code, color, 0, 0,
+								x + xt * 16, y + yt * 16, cliprect, TRANSPARENCY_PEN, 15);
 					else
-						drawgfxzoom_transpen(bitmap, cliprect, machine->gfx[1], code, color, 0, 0,
-								x + xt * xzoom, y + yt * yzoom,
-								0x1000 * xzoom, 0x1000 * yzoom, 15);
+						drawgfxzoom(bitmap, machine->gfx[1], code, color, 0, 0,
+								x + xt * xzoom, y + yt * yzoom, cliprect, TRANSPARENCY_PEN, 15,
+								0x1000 * xzoom, 0x1000 * yzoom);
 				}
 				if (xtiles == 3) code += 1;
 				if (xtiles == 5) code += 3;
@@ -99,12 +99,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			for (yt = 0; yt < ytiles; yt++) {
 				for (xt = 0; xt < xtiles; xt++, code++) {
 					if (!zoomed)
-						drawgfx_transpen(bitmap, cliprect, machine->gfx[1], code, color, 1, 0,
-								x + (xtiles - 1 - xt) * 16, y + yt * 16, 15);
+						drawgfx(bitmap, machine->gfx[1], code, color, 1, 0,
+								x + (xtiles - 1 - xt) * 16, y + yt * 16, cliprect, TRANSPARENCY_PEN, 15);
 					else
-						drawgfxzoom_transpen(bitmap, cliprect, machine->gfx[1], code, color, 1, 0,
-								x + (xtiles - 1 - xt) * xzoom, y + yt * yzoom,
-								0x1000 * xzoom, 0x1000 * yzoom, 15);
+						drawgfxzoom(bitmap, machine->gfx[1], code, color, 1, 0,
+								x + (xtiles - 1 - xt) * xzoom, y + yt * yzoom, cliprect, TRANSPARENCY_PEN, 15,
+								0x1000 * xzoom, 0x1000 * yzoom);
 				}
 				if (xtiles == 3) code += 1;
 				if (xtiles == 5) code += 3;
@@ -118,12 +118,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			for (yt = 0; yt < ytiles; yt++) {
 				for (xt = 0; xt < xtiles; xt++, code++) {
 					if (!zoomed)
-						drawgfx_transpen(bitmap, cliprect, machine->gfx[1], code, color, 0, 1,
-								x + xt * 16, y + (ytiles - 1 - yt) * 16, 15);
+						drawgfx(bitmap, machine->gfx[1], code, color, 0, 1,
+								x + xt * 16, y + (ytiles - 1 - yt) * 16, cliprect, TRANSPARENCY_PEN, 15);
 					else
-						drawgfxzoom_transpen(bitmap, cliprect, machine->gfx[1], code, color, 0, 1,
-								x + xt * xzoom, y + (ytiles - 1 - yt) * yzoom,
-								0x1000 * xzoom, 0x1000 * yzoom, 15);
+						drawgfxzoom(bitmap, machine->gfx[1], code, color, 0, 1,
+								x + xt * xzoom, y + (ytiles - 1 - yt) * yzoom, cliprect, TRANSPARENCY_PEN, 15,
+								0x1000 * xzoom, 0x1000 * yzoom);
 				}
 				if (xtiles == 3) code += 1;
 				if (xtiles == 5) code += 3;
@@ -137,12 +137,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			for (yt = 0; yt < ytiles; yt++) {
 				for (xt = 0; xt < xtiles; xt++, code++) {
 					if (!zoomed)
-						drawgfx_transpen(bitmap, cliprect, machine->gfx[1], code, color, 1, 1,
-								x + (xtiles - 1 - xt) * 16, y + (ytiles - 1 - yt) * 16, 15);
+						drawgfx(bitmap, machine->gfx[1], code, color, 1, 1,
+								x + (xtiles - 1 - xt) * 16, y + (ytiles - 1 - yt) * 16, cliprect, TRANSPARENCY_PEN, 15);
 					else
-						drawgfxzoom_transpen(bitmap, cliprect, machine->gfx[1], code, color, 1, 1,
-								x + (xtiles - 1 - xt) * xzoom, y + (ytiles - 1 - yt) * yzoom,
-								0x1000 * xzoom, 0x1000 * yzoom, 15);
+						drawgfxzoom(bitmap, machine->gfx[1], code, color, 1, 1,
+								x + (xtiles - 1 - xt) * xzoom, y + (ytiles - 1 - yt) * yzoom, cliprect, TRANSPARENCY_PEN, 15,
+								0x1000 * xzoom, 0x1000 * yzoom);
 				}
 				if (xtiles == 3) code += 1;
 				if (xtiles == 5) code += 3;
@@ -175,7 +175,7 @@ WRITE16_HANDLER( welltris_palette_bank_w )
 			tilemap_mark_all_tiles_dirty(char_tilemap);
 		}
 
-		flip_screen_set(space->machine, data & 0x80);
+		flip_screen_set(data & 0x80);
 
 		spritepalettebank = (data & 0x20) >> 5;
 		pixelpalettebank = (data & 0x08) >> 3;
@@ -219,7 +219,7 @@ WRITE16_HANDLER( welltris_charvideoram_w )
 
 VIDEO_START( welltris )
 {
-	char_tilemap = tilemap_create(machine, get_welltris_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
+	char_tilemap = tilemap_create(get_welltris_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
 
 	tilemap_set_transparent_pen(char_tilemap, 15);
 }

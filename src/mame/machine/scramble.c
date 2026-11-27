@@ -12,6 +12,8 @@
 #include "machine/8255ppi.h"
 #include "includes/galaxold.h"
 
+static UINT8 moonwar_port_select;
+
 static UINT8 cavelon_bank;
 
 static UINT8 security_2B_counter;
@@ -20,22 +22,92 @@ MACHINE_RESET( scramble )
 {
 	MACHINE_RESET_CALL(galaxold);
 
-	if (cputag_get_cpu(machine, "audiocpu") != NULL)
-		scramble_sh_init(machine);
+	if (cpu_gettotalcpu() > 1)
+	{
+		scramble_sh_init();
+	}
 
   security_2B_counter = 0;
 }
 
+MACHINE_RESET( sfx )
+{
+	MACHINE_RESET_CALL(scramble);
+
+	sfx_sh_init();
+}
+
+int monsterz_count = 0;
+MACHINE_RESET( monsterz )
+{
+/*
+// patch rom crc
+    UINT8 *ROM = memory_region(REGION_CPU1);
+    ROM[0x363f] = 0;
+    ROM[0x3640] = 0;
+    ROM[0x3641] = 0;
+
+    ROM[0xc5bc] = 0xaf;
+*/
+	MACHINE_RESET_CALL(scramble);
+
+	sfx_sh_init();
+
+	monsterz_count = 0;
+}
+
 MACHINE_RESET( explorer )
 {
-	UINT8 *RAM = memory_region(machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 	RAM[0x47ff] = 0; /* If not set, it doesn't reset after the 1st time */
 
 	MACHINE_RESET_CALL(galaxold);
 }
 
 
-CUSTOM_INPUT( darkplnt_custom_r )
+static READ8_HANDLER( ckongs_input_port_1_r )
+{
+	return (input_port_read_indexed(machine, 1) & 0xfc) | ((input_port_read_indexed(machine, 2) & 0x06) >> 1);
+}
+
+static READ8_HANDLER( ckongs_input_port_2_r )
+{
+	return (input_port_read_indexed(machine, 2) & 0xf9) | ((input_port_read_indexed(machine, 1) & 0x03) << 1);
+}
+
+
+static WRITE8_HANDLER( moonwar_port_select_w )
+{
+	moonwar_port_select = data & 0x10;
+}
+
+static READ8_HANDLER( moonwar_input_port_0_r )
+{
+	UINT8 sign;
+	UINT8 delta;
+
+	delta = (moonwar_port_select ? input_port_read_indexed(machine, 3) : input_port_read_indexed(machine, 4));
+
+	sign = (delta & 0x80) >> 3;
+	delta &= 0x0f;
+
+	return ((input_port_read_indexed(machine, 0) & 0xe0) | delta | sign );
+}
+
+
+/* the coinage DIPs are spread accross two input ports */
+static READ8_HANDLER( stratgyx_input_port_2_r )
+{
+	return (input_port_read_indexed(machine, 2) & ~0x06) | ((input_port_read_indexed(machine, 4) << 1) & 0x06);
+}
+
+static READ8_HANDLER( stratgyx_input_port_3_r )
+{
+	return (input_port_read_indexed(machine, 3) & ~0x03) | ((input_port_read_indexed(machine, 4) >> 2) & 0x03);
+}
+
+
+static READ8_HANDLER( darkplnt_input_port_1_r )
 {
 	static const UINT8 remap[] = {0x03, 0x02, 0x00, 0x01, 0x21, 0x20, 0x22, 0x23,
 							  0x33, 0x32, 0x30, 0x31, 0x11, 0x10, 0x12, 0x13,
@@ -45,22 +117,24 @@ CUSTOM_INPUT( darkplnt_custom_r )
 							  0x2b, 0x2a, 0x28, 0x29, 0x09, 0x08, 0x0a, 0x0b,
 							  0x0f, 0x0e, 0x0c, 0x0d, 0x2d, 0x2c, 0x2e, 0x2f,
 							  0x27, 0x26, 0x24, 0x25, 0x05, 0x04, 0x06, 0x07 };
-	UINT8 val = input_port_read(field->port->machine, (const char *)param);
+	UINT8 val;
 
-	return remap[val >> 2];
+	val = input_port_read_indexed(machine, 1);
+
+	return ((val & 0x03) | (remap[val >> 2] << 2));
 }
 
 /* state of the security PAL (6J) */
 static UINT8 xb;
 
-static WRITE8_DEVICE_HANDLER( scramble_protection_w )
+static WRITE8_HANDLER( scramble_protection_w )
 {
 	xb = data;
 }
 
-static READ8_DEVICE_HANDLER( scramble_protection_r )
+static READ8_HANDLER( scramble_protection_r )
 {
-	switch (cpu_get_pc(cputag_get_cpu(device->machine, "maincpu")))
+	switch (activecpu_get_pc())
 	{
 	case 0x00a8: return 0xf0;
 	case 0x00be: return 0xb0;
@@ -71,7 +145,7 @@ static READ8_DEVICE_HANDLER( scramble_protection_r )
 	case 0x1ca2: return 0x00;  /* I don't think it's checked */
 	case 0x1d7e: return 0xb0;
 	default:
-		logerror("%s: read protection\n",cpuexec_describe_context(device->machine));
+		logerror("%04x: read protection\n",activecpu_get_pc());
 		return 0;
 	}
 }
@@ -90,115 +164,230 @@ static READ8_HANDLER( mariner_protection_2_r )
 
 READ8_HANDLER( triplep_pip_r )
 {
-	logerror("PC %04x: triplep read port 2\n",cpu_get_pc(space->cpu));
-	if (cpu_get_pc(space->cpu) == 0x015a) return 0xff;
-	else if (cpu_get_pc(space->cpu) == 0x0886) return 0x05;
+	logerror("PC %04x: triplep read port 2\n",activecpu_get_pc());
+	if (activecpu_get_pc() == 0x015a) return 0xff;
+	else if (activecpu_get_pc() == 0x0886) return 0x05;
 	else return 0;
 }
 
 READ8_HANDLER( triplep_pap_r )
 {
-	logerror("PC %04x: triplep read port 3\n",cpu_get_pc(space->cpu));
-	if (cpu_get_pc(space->cpu) == 0x015d) return 0x04;
+	logerror("PC %04x: triplep read port 3\n",activecpu_get_pc());
+	if (activecpu_get_pc() == 0x015d) return 0x04;
 	else return 0;
 }
 
 
 
-static void cavelon_banksw(running_machine *machine)
+static void cavelon_banksw(void)
 {
 	/* any read/write access in the 0x8000-0xffff region causes a bank switch.
        Only the lower 0x2000 is switched but we switch the whole region
        to keep the CPU core happy at the boundaries */
 
 	cavelon_bank = !cavelon_bank;
-	memory_set_bank(machine, 1, cavelon_bank);
+	memory_set_bank(1, cavelon_bank);
 }
 
 static READ8_HANDLER( cavelon_banksw_r )
 {
-	cavelon_banksw(space->machine);
+	cavelon_banksw();
 
 	if      ((offset >= 0x0100) && (offset <= 0x0103))
-		return ppi8255_r(devtag_get_device(space->machine, "ppi8255_0"), offset - 0x0100);
+		return ppi8255_r((device_config*)device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_0" ), offset - 0x0100);
 	else if ((offset >= 0x0200) && (offset <= 0x0203))
-		return ppi8255_r(devtag_get_device(space->machine, "ppi8255_1"), offset - 0x0200);
+		return ppi8255_r((device_config*)device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_1" ), offset - 0x0200);
 
 	return 0xff;
 }
 
 static WRITE8_HANDLER( cavelon_banksw_w )
 {
-	cavelon_banksw(space->machine);
+	cavelon_banksw();
 
 	if      ((offset >= 0x0100) && (offset <= 0x0103))
-		ppi8255_w(devtag_get_device(space->machine, "ppi8255_0"), offset - 0x0100, data);
+		ppi8255_w((device_config*)device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_0" ), offset - 0x0100, data);
 	else if ((offset >= 0x0200) && (offset <= 0x0203))
-		ppi8255_w(devtag_get_device(space->machine, "ppi8255_1"), offset - 0x0200, data);
+		ppi8255_w((device_config*)device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_1" ), offset - 0x0200, data);
 }
 
 
 READ8_HANDLER( hunchbks_mirror_r )
 {
-	return memory_read_byte(space, 0x1000+offset);
+	return program_read_byte(0x1000+offset);
 }
 
 WRITE8_HANDLER( hunchbks_mirror_w )
 {
-	memory_write_byte(space, 0x1000+offset,data);
+	program_write_byte(0x1000+offset,data);
 }
 
-const ppi8255_interface scramble_ppi_0_intf =
-{
-	DEVCB_INPUT_PORT("IN0"),		/* Port A read */
-	DEVCB_INPUT_PORT("IN1"),		/* Port B read */
-	DEVCB_INPUT_PORT("IN2"),		/* Port C read */
-	DEVCB_NULL,						/* Port A write */
-	DEVCB_NULL,						/* Port B write */
-	DEVCB_NULL 						/* Port C write */
-};
 
-const ppi8255_interface scramble_ppi_1_intf =
+const ppi8255_interface scramble_ppi_ppi8255_intf[2] =
 {
-	DEVCB_NULL,												/* Port A read */
-	DEVCB_NULL,												/* Port B read */
-	DEVCB_NULL,												/* Port C read */
-	DEVCB_MEMORY_HANDLER("maincpu", PROGRAM, soundlatch_w),	/* Port A write */
-	DEVCB_HANDLER(scramble_sh_irqtrigger_w),				/* Port B write */
-	DEVCB_NULL												/* Port C write */
-};
-
-
-const ppi8255_interface stratgyx_ppi_1_intf =
-{
-	DEVCB_NULL,												/* Port A read */
-	DEVCB_NULL,												/* Port B read */
-	DEVCB_INPUT_PORT("IN3"),								/* Port C read */
-	DEVCB_MEMORY_HANDLER("maincpu", PROGRAM, soundlatch_w),	/* Port A write */
-	DEVCB_HANDLER(scramble_sh_irqtrigger_w),				/* Port B write */
-	DEVCB_NULL												/* Port C write */
+	{
+		input_port_0_r,				/* Port A read */
+		input_port_1_r,				/* Port B read */
+		input_port_2_r,				/* Port C read */
+		NULL,						/* Port A write */
+		NULL,						/* Port B write */
+		NULL 						/* Port C write */
+	},
+	{
+		NULL,						/* Port A read */
+		NULL,						/* Port B read */
+		NULL,						/* Port C read */
+		soundlatch_w,				/* Port A write */
+		scramble_sh_irqtrigger_w,	/* Port B write */
+		NULL						/* Port C write */
+	}
 };
 
 
-const ppi8255_interface scramble_protection_ppi_1_intf =
+const ppi8255_interface stratgyx_ppi8255_intf[2] =
 {
-	DEVCB_NULL,												/* Port A read */
-	DEVCB_NULL,												/* Port B read */
-	DEVCB_HANDLER(scramble_protection_r),					/* Port C read */
-	DEVCB_MEMORY_HANDLER("maincpu", PROGRAM, soundlatch_w),	/* Port A write */
-	DEVCB_HANDLER(scramble_sh_irqtrigger_w),				/* Port B write */
-	DEVCB_HANDLER(scramble_protection_w)					/* Port C write */
+	{
+		input_port_0_r,				/* Port A read */
+		input_port_1_r,				/* Port B read */
+		stratgyx_input_port_2_r,	/* Port C read */
+		NULL,						/* Port A write */
+		NULL,						/* Port B write */
+		NULL 						/* Port C write */
+	},
+	{
+		NULL,						/* Port A read */
+		NULL,						/* Port B read */
+		stratgyx_input_port_3_r,	/* Port C read */
+		soundlatch_w,				/* Port A write */
+		scramble_sh_irqtrigger_w,	/* Port B write */
+		NULL						/* Port C write */
+	}
 };
 
 
-const ppi8255_interface mrkougar_ppi_1_intf =
+const ppi8255_interface moonwar_ppi8255_intf[2] =
 {
-	DEVCB_NULL,												/* Port A read */
-	DEVCB_NULL,												/* Port B read */
-	DEVCB_NULL,												/* Port C read */
-	DEVCB_MEMORY_HANDLER("maincpu", PROGRAM, soundlatch_w),	/* Port A write */
-	DEVCB_HANDLER(mrkougar_sh_irqtrigger_w),				/* Port B write */
-	DEVCB_NULL												/* Port C write */
+	{
+		moonwar_input_port_0_r,		/* Port A read */
+		input_port_1_r,				/* Port B read */
+		input_port_2_r,				/* Port C read */
+		NULL,						/* Port A write */
+		NULL,						/* Port B write */
+		moonwar_port_select_w 		/* Port C write */
+	},
+	{
+		NULL,						/* Port A read */
+		NULL,						/* Port B read */
+		NULL,						/* Port C read */
+		soundlatch_w,				/* Port A write */
+		scramble_sh_irqtrigger_w,	/* Port B write */
+		NULL						/* Port C write */
+	}
+};
+
+
+const ppi8255_interface darkplnt_ppi8255_intf[2] =
+{
+	{
+		input_port_0_r,				/* Port A read */
+		darkplnt_input_port_1_r,	/* Port B read */
+		input_port_2_r,				/* Port C read */
+		NULL,						/* Port A write */
+		NULL,						/* Port B write */
+		NULL 						/* Port C write */
+	},
+	{
+		NULL,						/* Port A read */
+		NULL,						/* Port B read */
+		NULL,						/* Port C read */
+		soundlatch_w,				/* Port A write */
+		scramble_sh_irqtrigger_w,	/* Port B write */
+		NULL						/* Port C write */
+	}
+};
+
+
+const ppi8255_interface scramble_ppi8255_intf[2] =
+{
+	{
+		input_port_0_r,				/* Port A read */
+		input_port_1_r,				/* Port B read */
+		input_port_2_r,				/* Port C read */
+		NULL,						/* Port A write */
+		NULL,						/* Port B write */
+		NULL 						/* Port C write */
+	},
+	{
+		NULL,						/* Port A read */
+		NULL,						/* Port B read */
+		scramble_protection_r,		/* Port C read */
+		soundlatch_w,				/* Port A write */
+		scramble_sh_irqtrigger_w,	/* Port B write */
+		scramble_protection_w		/* Port C write */
+	}
+};
+
+
+const ppi8255_interface ckongs_ppi8255_intf[2] =
+{
+	{
+		input_port_0_r,				/* Port A read */
+		ckongs_input_port_1_r,		/* Port B read */
+		ckongs_input_port_2_r,		/* Port C read */
+		NULL,						/* Port A write */
+		NULL,						/* Port B write */
+		NULL 						/* Port C write */
+	},
+	{
+		NULL,						/* Port A read */
+		NULL,						/* Port B read */
+		NULL,						/* Port C read */
+		soundlatch_w,				/* Port A write */
+		scramble_sh_irqtrigger_w,	/* Port B write */
+		NULL						/* Port C write */
+	}
+};
+
+
+const ppi8255_interface mars_ppi8255_intf[2] =
+{
+	{
+		input_port_0_r,				/* Port A read */
+		input_port_1_r,				/* Port B read */
+		input_port_2_r,				/* Port C read */
+		NULL,						/* Port A write */
+		NULL,						/* Port B write */
+		NULL 						/* Port C write */
+	},
+	{
+		NULL,						/* Port A read */
+		NULL,						/* Port B read */
+		input_port_3_r,				/* Port C read */
+		soundlatch_w,				/* Port A write */
+		scramble_sh_irqtrigger_w,	/* Port B write */
+		NULL						/* Port C write */
+	}
+};
+
+
+const ppi8255_interface mrkougar_ppi8255_intf[2] =
+{
+	{
+		input_port_0_r,				/* Port A read */
+		input_port_1_r,				/* Port B read */
+		input_port_2_r,				/* Port C read */
+		NULL,						/* Port A write */
+		NULL,						/* Port B write */
+		NULL 						/* Port C write */
+	},
+	{
+		NULL,						/* Port A read */
+		NULL,						/* Port B read */
+		NULL,						/* Port C read */
+		soundlatch_w,				/* Port A write */
+		mrkougar_sh_irqtrigger_w,	/* Port B write */
+		NULL						/* Port C write */
+	}
 };
 
 
@@ -206,33 +395,31 @@ DRIVER_INIT( scramble_ppi )
 {
 }
 
-static DRIVER_INIT( scobra )
+DRIVER_INIT( scobra )
 {
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xa803, 0xa803, 0, 0, scrambold_background_enable_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xa803, 0xa803, 0, 0, scrambold_background_enable_w);
 }
 
-#ifdef UNUSED_FUNCTION
 DRIVER_INIT( atlantis )
 {
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x6803, 0x6803, 0, 0, scrambold_background_enable_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6803, 0x6803, 0, 0, scrambold_background_enable_w);
 }
 
 DRIVER_INIT( scramble )
 {
 	DRIVER_INIT_CALL(atlantis);
 }
-#endif
 
 DRIVER_INIT( stratgyx )
 {
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xb000, 0xb000, 0, 0, scrambold_background_green_w);
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xb002, 0xb002, 0, 0, scrambold_background_blue_w);
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xb00a, 0xb00a, 0, 0, scrambold_background_red_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb000, 0xb000, 0, 0, scrambold_background_green_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb002, 0xb002, 0, 0, scrambold_background_blue_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb00a, 0xb00a, 0, 0, scrambold_background_red_w);
 }
 
 DRIVER_INIT( tazmani2 )
 {
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xb002, 0xb002, 0, 0, scrambold_background_enable_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb002, 0xb002, 0, 0, scrambold_background_enable_w);
 }
 
 DRIVER_INIT( ckongs )
@@ -242,29 +429,28 @@ DRIVER_INIT( ckongs )
 DRIVER_INIT( mariner )
 {
 	/* extra ROM */
-	memory_install_readwrite8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x5800, 0x67ff, 0, 0, (read8_space_func)SMH_BANK(1), (write8_space_func)SMH_UNMAP);
-	memory_set_bankptr(machine, 1, memory_region(machine, "maincpu") + 0x5800);
+	memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x5800, 0x67ff, 0, 0, SMH_BANK1, SMH_UNMAP);
+	memory_set_bankptr(1, memory_region(REGION_CPU1) + 0x5800);
 
-	memory_install_read8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x9008, 0x9008, 0, 0, mariner_protection_2_r);
-	memory_install_read8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xb401, 0xb401, 0, 0, mariner_protection_1_r);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x9008, 0x9008, 0, 0, mariner_protection_2_r);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb401, 0xb401, 0, 0, mariner_protection_1_r);
 
 	/* ??? (it's NOT a background enable) */
-	/*memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x6803, 0x6803, 0, 0, (write8_space_func)SMH_NOP);*/
+	/*memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6803, 0x6803, 0, 0, SMH_NOP);*/
 }
 
-#ifdef UNUSED_FUNCTION
 DRIVER_INIT( frogger )
 {
 	offs_t A;
 	UINT8 *ROM;
 
 	/* the first ROM of the second CPU has data lines D0 and D1 swapped. Decode it. */
-	ROM = memory_region(machine, "audiocpu");
+	ROM = memory_region(REGION_CPU2);
 	for (A = 0;A < 0x0800;A++)
 		ROM[A] = BITSWAP8(ROM[A],7,6,5,4,3,2,0,1);
 
 	/* likewise, the 2nd gfx ROM has data lines D0 and D1 swapped. Decode it. */
-	ROM = memory_region(machine, "gfx1");
+	ROM = memory_region(REGION_GFX1);
 	for (A = 0x0800;A < 0x1000;A++)
 		ROM[A] = BITSWAP8(ROM[A],7,6,5,4,3,2,0,1);
 }
@@ -275,11 +461,10 @@ DRIVER_INIT( froggers )
 	UINT8 *ROM;
 
 	/* the first ROM of the second CPU has data lines D0 and D1 swapped. Decode it. */
-	ROM = memory_region(machine, "audiocpu");
+	ROM = memory_region(REGION_CPU2);
 	for (A = 0;A < 0x0800;A++)
 		ROM[A] = BITSWAP8(ROM[A],7,6,5,4,3,2,0,1);
 }
-#endif
 
 DRIVER_INIT( devilfsh )
 {
@@ -293,7 +478,7 @@ DRIVER_INIT( devilfsh )
 	/* A2 -> A3 */
 	/* A3 -> A1 */
 
-	RAM = memory_region(machine, "maincpu");
+	RAM = memory_region(REGION_CPU1);
 	for (i = 0; i < 0x10000; i += 16)
 	{
 		offs_t j;
@@ -301,9 +486,9 @@ DRIVER_INIT( devilfsh )
 
 		for (j = 0; j < 16; j++)
 		{
-			offs_t newval = BITSWAP8(j,7,6,5,4,2,0,3,1);
+			offs_t new = BITSWAP8(j,7,6,5,4,2,0,3,1);
 
-			swapbuffer[j] = RAM[i + newval];
+			swapbuffer[j] = RAM[i + new];
 		}
 
 		memcpy(&RAM[i], swapbuffer, 16);
@@ -319,32 +504,35 @@ DRIVER_INIT( hotshock )
 {
 	/* protection??? The game jumps into never-neverland here. I think
        it just expects a RET there */
-	memory_region(machine, "maincpu")[0x2ef9] = 0xc9;
+	memory_region(REGION_CPU1)[0x2ef9] = 0xc9;
 }
 
 DRIVER_INIT( cavelon )
 {
-	UINT8 *ROM = memory_region(machine, "maincpu");
+	UINT8 *ROM = memory_region(REGION_CPU1);
 
 	/* banked ROM */
-	memory_install_read8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x0000, 0x3fff, 0, 0, (read8_space_func)SMH_BANK(1));
-	memory_configure_bank(machine, 1, 0, 2, &ROM[0x00000], 0x10000);
-	cavelon_banksw(machine);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x0000, 0x3fff, 0, 0, SMH_BANK1);
+	memory_configure_bank(1, 0, 2, &ROM[0x00000], 0x10000);
+	cavelon_banksw();
 
 	/* A15 switches memory banks */
-	memory_install_readwrite8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x8000, 0xffff, 0, 0, cavelon_banksw_r, cavelon_banksw_w);
+	memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8000, 0xffff, 0, 0, cavelon_banksw_r, cavelon_banksw_w);
 
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x2000, 0x2000, 0, 0, (write8_space_func)SMH_NOP);	/* ??? */
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x3800, 0x3801, 0, 0, (write8_space_func)SMH_NOP);  /* looks suspicously like
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x2000, 0x2000, 0, 0, SMH_NOP);	/* ??? */
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x3800, 0x3801, 0, 0, SMH_NOP);  /* looks suspicously like
                                                                an AY8910, but not sure */
-	state_save_register_global(machine, cavelon_bank);
+	state_save_register_global(cavelon_bank);
 }
 
-
+DRIVER_INIT( moonwar )
+{
+	state_save_register_global(moonwar_port_select);
+}
 
 DRIVER_INIT( darkplnt )
 {
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xb00a, 0xb00a, 0, 0, darkplnt_bullet_color_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb00a, 0xb00a, 0, 0, darkplnt_bullet_color_w);
 }
 
 DRIVER_INIT( mimonkey )
@@ -369,7 +557,7 @@ DRIVER_INIT( mimonkey )
 		{ 0x80,0x87,0x81,0x87,0x83,0x00,0x84,0x01,0x01,0x86,0x86,0x80,0x86,0x00,0x86,0x86 }
 	};
 
-	UINT8 *ROM = memory_region(machine, "maincpu");
+	UINT8 *ROM = memory_region(REGION_CPU1);
 	int A, ctr = 0, line, col;
 
 	for( A = 0; A < 0x4000; A++ )
@@ -380,17 +568,17 @@ DRIVER_INIT( mimonkey )
 		ctr++;
 	}
 
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xa804, 0xa804, 0, 0, scrambold_background_enable_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xa804, 0xa804, 0, 0, scrambold_background_enable_w);
 }
 
 DRIVER_INIT( mimonsco )
 {
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xa804, 0xa804, 0, 0, scrambold_background_enable_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xa804, 0xa804, 0, 0, scrambold_background_enable_w);
 }
 
 DRIVER_INIT( mimonscr )
 {
-	memory_install_write8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x6804, 0x6804, 0, 0, scrambold_background_enable_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6804, 0x6804, 0, 0, scrambold_background_enable_w);
 }
 
 
@@ -400,10 +588,9 @@ static int bit(int i,int n)
 }
 
 
-#ifdef UNUSED_FUNCTION
 DRIVER_INIT( anteater )
 {
-	offs_t i, len;
+	offs_t i;
 	UINT8 *RAM;
 	UINT8 *scratch;
 
@@ -415,14 +602,13 @@ DRIVER_INIT( anteater )
     *   Optimizations done by Fabio Buffoni
     */
 
-	RAM = memory_region(machine, "gfx1");
-	len = memory_region_length(machine, "gfx1");
+	RAM = memory_region(REGION_GFX1);
 
-	scratch = alloc_array_or_die(UINT8, len);
+	scratch = malloc_or_die(memory_region_length(REGION_GFX1));
 
-		memcpy(scratch, RAM, len);
+		memcpy(scratch, RAM, memory_region_length(REGION_GFX1));
 
-		for (i = 0; i < len; i++)
+		for (i = 0; i < memory_region_length(REGION_GFX1); i++)
 		{
 			int j;
 
@@ -437,11 +623,10 @@ DRIVER_INIT( anteater )
 
 		free(scratch);
 }
-#endif
 
 DRIVER_INIT( rescue )
 {
-	offs_t i, len;
+	offs_t i;
 	UINT8 *RAM;
 	UINT8 *scratch;
 
@@ -453,14 +638,13 @@ DRIVER_INIT( rescue )
     *   Optimizations done by Fabio Buffoni
     */
 
-	RAM = memory_region(machine, "gfx1");
-	len = memory_region_length(machine, "gfx1");
+	RAM = memory_region(REGION_GFX1);
 
-	scratch = alloc_array_or_die(UINT8, len);
+	scratch = malloc_or_die(memory_region_length(REGION_GFX1));
 
-		memcpy(scratch, RAM, len);
+		memcpy(scratch, RAM, memory_region_length(REGION_GFX1));
 
-		for (i = 0; i < len; i++)
+		for (i = 0; i < memory_region_length(REGION_GFX1); i++)
 		{
 			int j;
 
@@ -478,7 +662,7 @@ DRIVER_INIT( rescue )
 
 DRIVER_INIT( minefld )
 {
-	offs_t i, len;
+	offs_t i;
 	UINT8 *RAM;
 	UINT8 *scratch;
 
@@ -489,14 +673,13 @@ DRIVER_INIT( minefld )
     *   Code To Decode Minefield by Mike Balfour and Nicola Salmoria
     */
 
-	RAM = memory_region(machine, "gfx1");
-	len = memory_region_length(machine, "gfx1");
+	RAM = memory_region(REGION_GFX1);
 
-	scratch = alloc_array_or_die(UINT8, len);
+	scratch = malloc_or_die(memory_region_length(REGION_GFX1));
 
-		memcpy(scratch, RAM, len);
+		memcpy(scratch, RAM, memory_region_length(REGION_GFX1));
 
-		for (i = 0; i < len; i++)
+		for (i = 0; i < memory_region_length(REGION_GFX1); i++)
 		{
 			int j;
 
@@ -513,10 +696,9 @@ DRIVER_INIT( minefld )
 		free(scratch);
 }
 
-#ifdef UNUSED_FUNCTION
 DRIVER_INIT( losttomb )
 {
-	offs_t i, len;
+	offs_t i;
 	UINT8 *RAM;
 	UINT8 *scratch;
 
@@ -528,14 +710,13 @@ DRIVER_INIT( losttomb )
     *   Optimizations done by Fabio Buffoni
     */
 
-	RAM = memory_region(machine, "gfx1");
-	len = memory_region_length(machine, "gfx1");
+	RAM = memory_region(REGION_GFX1);
 
-	scratch = alloc_array_or_die(UINT8, len);
+	scratch = malloc_or_die(memory_region_length(REGION_GFX1));
 
-		memcpy(scratch, RAM, len);
+		memcpy(scratch, RAM, memory_region_length(REGION_GFX1));
 
-		for (i = 0; i < len; i++)
+		for (i = 0; i < memory_region_length(REGION_GFX1); i++)
 		{
 			int j;
 
@@ -550,12 +731,44 @@ DRIVER_INIT( losttomb )
 
 		free(scratch);
 }
-#endif
+
+DRIVER_INIT( superbon )
+{
+	offs_t i;
+	UINT8 *RAM;
+
+
+	DRIVER_INIT_CALL(scramble);
+
+	/* Deryption worked out by hand by Chris Hardy. */
+
+	RAM = memory_region(REGION_CPU1);
+
+	for (i = 0;i < 0x1000;i++)
+	{
+		/* Code is encrypted depending on bit 7 and 9 of the address */
+		switch (i & 0x0280)
+		{
+		case 0x0000:
+			RAM[i] ^= 0x92;
+			break;
+		case 0x0080:
+			RAM[i] ^= 0x82;
+			break;
+		case 0x0200:
+			RAM[i] ^= 0x12;
+			break;
+		case 0x0280:
+			RAM[i] ^= 0x10;
+			break;
+		}
+	}
+}
+
 
 DRIVER_INIT( hustler )
 {
 	offs_t A;
-	UINT8 *rom = memory_region(machine, "maincpu");
 
 
 	for (A = 0;A < 0x4000;A++)
@@ -563,6 +776,7 @@ DRIVER_INIT( hustler )
 		UINT8 xormask;
 		int bits[8];
 		int i;
+		UINT8 *rom = memory_region(REGION_CPU1);
 
 
 		for (i = 0;i < 8;i++)
@@ -583,7 +797,7 @@ DRIVER_INIT( hustler )
 
 	/* the first ROM of the second CPU has data lines D0 and D1 swapped. Decode it. */
 	{
-		rom = memory_region(machine, "audiocpu");
+		UINT8 *rom = memory_region(REGION_CPU2);
 
 
 		for (A = 0;A < 0x0800;A++)
@@ -594,7 +808,6 @@ DRIVER_INIT( hustler )
 DRIVER_INIT( billiard )
 {
 	offs_t A;
-	UINT8 *rom = memory_region(machine, "maincpu");
 
 
 	for (A = 0;A < 0x4000;A++)
@@ -602,20 +815,21 @@ DRIVER_INIT( billiard )
 		UINT8 xormask;
 		int bits[8];
 		int i;
+		UINT8 *rom = memory_region(REGION_CPU1);
 
 
 		for (i = 0;i < 8;i++)
 			bits[i] = (A >> i) & 1;
 
 		xormask = 0x55;
-		if (bits[2] ^ (( bits[3]) & ( bits[6]))) xormask ^= 0x01;
-		if (bits[4] ^ (( bits[5]) & ( bits[7]))) xormask ^= 0x02;
-		if (bits[0] ^ (( bits[7]) & (!bits[3]))) xormask ^= 0x04;
-		if (bits[3] ^ ((!bits[0]) & ( bits[2]))) xormask ^= 0x08;
-		if (bits[5] ^ ((!bits[4]) & ( bits[1]))) xormask ^= 0x10;
-		if (bits[6] ^ ((!bits[2]) & (!bits[5]))) xormask ^= 0x20;
-		if (bits[1] ^ ((!bits[6]) & (!bits[4]))) xormask ^= 0x40;
-		if (bits[7] ^ ((!bits[1]) & ( bits[0]))) xormask ^= 0x80;
+		if (bits[2] ^ ( bits[3] &  bits[6])) xormask ^= 0x01;
+		if (bits[4] ^ ( bits[5] &  bits[7])) xormask ^= 0x02;
+		if (bits[0] ^ ( bits[7] & !bits[3])) xormask ^= 0x04;
+		if (bits[3] ^ (!bits[0] &  bits[2])) xormask ^= 0x08;
+		if (bits[5] ^ (!bits[4] &  bits[1])) xormask ^= 0x10;
+		if (bits[6] ^ (!bits[2] & !bits[5])) xormask ^= 0x20;
+		if (bits[1] ^ (!bits[6] & !bits[4])) xormask ^= 0x40;
+		if (bits[7] ^ (!bits[1] &  bits[0])) xormask ^= 0x80;
 
 		rom[A] ^= xormask;
 
@@ -624,7 +838,7 @@ DRIVER_INIT( billiard )
 
 	/* the first ROM of the second CPU has data lines D0 and D1 swapped. Decode it. */
 	{
-		rom = memory_region(machine, "audiocpu");
+		UINT8 *rom = memory_region(REGION_CPU2);
 
 
 		for (A = 0;A < 0x0800;A++)
@@ -652,10 +866,11 @@ DRIVER_INIT( mrkougb )
 DRIVER_INIT( ad2083 )
 {
 	UINT8 c;
-	int i, len = memory_region_length(machine, "maincpu");
-	UINT8 *ROM = memory_region(machine, "maincpu");
+	int i;
 
-	for (i=0; i<len; i++)
+	UINT8 *ROM = memory_region(REGION_CPU1);
+
+	for (i=0; i<memory_region_length(REGION_CPU1); i++)
 	{
 		c = ROM[i] ^ 0x35;
 		c = BITSWAP8(c, 6,2,5,1,7,3,4,0); /* also swapped inside of the bigger module */

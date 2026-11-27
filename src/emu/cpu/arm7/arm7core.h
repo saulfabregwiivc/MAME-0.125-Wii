@@ -28,10 +28,8 @@
 
  ******************************************************************************/
 
-#pragma once
-
-#ifndef __ARM7CORE_H__
-#define __ARM7CORE_H__
+#ifndef ARM7CORE_H
+#define ARM7CORE_H
 
 #include "cpuintrf.h"
 
@@ -58,6 +56,34 @@ enum
     ARM7_IR13, ARM7_IR14, ARM7_SR13, ARM7_SR14, ARM7_FSPSR, ARM7_ISPSR, ARM7_SSPSR,
     ARM7_CPSR, ARM7_AR13, ARM7_AR14, ARM7_ASPSR, ARM7_UR13, ARM7_UR14, ARM7_USPSR
 };
+
+#define ARM7CORE_REGS                   \
+    UINT32 sArmRegister[kNumRegisters]; \
+    UINT8 pendingIrq;                   \
+    UINT8 pendingFiq;                   \
+    UINT8 pendingAbtD;                  \
+    UINT8 pendingAbtP;                  \
+    UINT8 pendingUnd;                   \
+    UINT8 pendingSwi;                   \
+    int (*irq_callback)(int);
+
+
+/****************************************************************************************************
+ *  VARIOUS INTERNAL STRUCS/DEFINES/ETC..
+ ***************************************************************************************************/
+// Mode values come from bit 4-0 of CPSR, but we are ignoring bit 4 here, since bit 4 always = 1 for valid modes
+enum
+{
+    eARM7_MODE_USER = 0x0,      // Bit: 4-0 = 10000
+    eARM7_MODE_FIQ  = 0x1,      // Bit: 4-0 = 10001
+    eARM7_MODE_IRQ  = 0x2,      // Bit: 4-0 = 10010
+    eARM7_MODE_SVC  = 0x3,      // Bit: 4-0 = 10011
+    eARM7_MODE_ABT  = 0x7,      // Bit: 4-0 = 10111
+    eARM7_MODE_UND  = 0xb,      // Bit: 4-0 = 11011
+    eARM7_MODE_SYS  = 0xf       // Bit: 4-0 = 11111
+};
+
+#define ARM7_NUM_MODES 0x10
 
 /* There are 36 Unique - 32 bit processor registers */
 /* Each mode has 17 registers (except user & system, which have 16) */
@@ -89,110 +115,6 @@ enum
 
     kNumRegisters
 };
-
-/* Coprocessor-related macros */
-#define COPRO_TLB_BASE        	cpustate->tlbBase
-#define COPRO_TLB_BASE_MASK                 0xffffc000
-#define COPRO_TLB_VADDR_FLTI_MASK           0xfff00000
-#define COPRO_TLB_VADDR_FLTI_MASK_SHIFT     18
-#define COPRO_TLB_VADDR_CSLTI_MASK          0x000ff000
-#define COPRO_TLB_VADDR_CSLTI_MASK_SHIFT    10
-#define COPRO_TLB_VADDR_FSLTI_MASK          0x000ffc00
-#define COPRO_TLB_VADDR_FSLTI_MASK_SHIFT    8
-#define COPRO_TLB_CFLD_ADDR_MASK            0xfffffc00
-#define COPRO_TLB_CFLD_ADDR_MASK_SHIFT      10
-#define COPRO_TLB_SECTION_PAGE_MASK         0xfff00000
-#define COPRO_TLB_LARGE_PAGE_MASK           0xffff0000
-#define COPRO_TLB_SMALL_PAGE_MASK           0xfffff000
-#define COPRO_TLB_TINY_PAGE_MASK            0xfffffc00
-#define COPRO_TLB_UNMAPPED                  0
-#define COPRO_TLB_LARGE_PAGE                1
-#define COPRO_TLB_SMALL_PAGE                2
-#define COPRO_TLB_TINY_PAGE                 3
-#define COPRO_TLB_COARSE_TABLE              1
-#define COPRO_TLB_SECTION_TABLE             2
-#define COPRO_TLB_FINE_TABLE                3
-
-#define COPRO_CTRL            cpustate->control
-#define COPRO_CTRL_MMU_EN                   0x00000001
-#define COPRO_CTRL_ADDRFAULT_EN             0x00000002
-#define COPRO_CTRL_DCACHE_EN                0x00000004
-#define COPRO_CTRL_WRITEBUF_EN              0x00000008
-#define COPRO_CTRL_ENDIAN                   0x00000080
-#define COPRO_CTRL_SYSTEM                   0x00000100
-#define COPRO_CTRL_ROM                      0x00000200
-#define COPRO_CTRL_ICACHE_EN                0x00001000
-#define COPRO_CTRL_INTVEC_ADJUST            0x00002000
-#define COPRO_CTRL_ADDRFAULT_EN_SHIFT       1
-#define COPRO_CTRL_DCACHE_EN_SHIFT          2
-#define COPRO_CTRL_WRITEBUF_EN_SHIFT        3
-#define COPRO_CTRL_ENDIAN_SHIFT             7
-#define COPRO_CTRL_SYSTEM_SHIFT             8
-#define COPRO_CTRL_ROM_SHIFT                9
-#define COPRO_CTRL_ICACHE_EN_SHIFT          12
-#define COPRO_CTRL_INTVEC_ADJUST_SHIFT      13
-#define COPRO_CTRL_LITTLE_ENDIAN            0
-#define COPRO_CTRL_BIG_ENDIAN               1
-#define COPRO_CTRL_INTVEC_0                 0
-#define COPRO_CTRL_INTVEC_F                 1
-#define COPRO_CTRL_MASK                     0x0000338f
-
-/* Coprocessor Registers */
-#define ARM7COPRO_REGS \
-    UINT32 control; \
-    UINT32 tlbBase;
-
-enum
-{
-	eARM_ARCHFLAGS_T	= 1,		// Thumb present
-	eARM_ARCHFLAGS_E	= 2,		// extended DSP operations present (only for v5+)
-	eARM_ARCHFLAGS_J	= 4,		// "Jazelle" (direct execution of Java bytecode)
-	eARM_ARCHFLAGS_MMU	= 8,		// has on-board MMU (traditional ARM style like the SA1110)
-	eARM_ARCHFLAGS_SA	= 16,		// StrongARM extensions (enhanced TLB)
-	eARM_ARCHFLAGS_XSCALE	= 32,		// XScale extensions (CP14, enhanced TLB)
-};
-
-#define ARM7CORE_REGS                   \
-    UINT32 sArmRegister[kNumRegisters]; \
-    UINT8 pendingIrq;                   \
-    UINT8 pendingFiq;                   \
-    UINT8 pendingAbtD;                  \
-    UINT8 pendingAbtP;                  \
-    UINT8 pendingUnd;                   \
-    UINT8 pendingSwi;                   \
-    INT32 iCount;			\
-    cpu_irq_callback irq_callback;		\
-    const device_config *device;		\
-    const address_space *program;
-
-
-/* CPU state struct */
-typedef struct
-{
-	ARM7CORE_REGS			// these must be included in your cpu specific register implementation
-	ARM7COPRO_REGS
-
-	UINT8 archRev;			// ARM architecture revision (3, 4, and 5 are valid)
-	UINT8 archFlags;		// architecture flags
-
-} arm_state;
-
-/****************************************************************************************************
- *  VARIOUS INTERNAL STRUCS/DEFINES/ETC..
- ***************************************************************************************************/
-// Mode values come from bit 4-0 of CPSR, but we are ignoring bit 4 here, since bit 4 always = 1 for valid modes
-enum
-{
-    eARM7_MODE_USER = 0x0,      // Bit: 4-0 = 10000
-    eARM7_MODE_FIQ  = 0x1,      // Bit: 4-0 = 10001
-    eARM7_MODE_IRQ  = 0x2,      // Bit: 4-0 = 10010
-    eARM7_MODE_SVC  = 0x3,      // Bit: 4-0 = 10011
-    eARM7_MODE_ABT  = 0x7,      // Bit: 4-0 = 10111
-    eARM7_MODE_UND  = 0xb,      // Bit: 4-0 = 11011
-    eARM7_MODE_SYS  = 0xf       // Bit: 4-0 = 11111
-};
-
-#define ARM7_NUM_MODES 0x10
 
 static const int thumbCycles[256] =
 {
@@ -272,7 +194,6 @@ static const int sRegisterTable[ARM7_NUM_MODES][18] =
 #define Z_BIT   30
 #define C_BIT   29
 #define V_BIT   28
-#define Q_BIT   27
 #define I_BIT   7
 #define F_BIT   6
 #define T_BIT   5   // Thumb mode
@@ -281,7 +202,6 @@ static const int sRegisterTable[ARM7_NUM_MODES][18] =
 #define Z_MASK  ((UINT32)(1 << Z_BIT)) /* Zero flag */
 #define C_MASK  ((UINT32)(1 << C_BIT)) /* Carry flag */
 #define V_MASK  ((UINT32)(1 << V_BIT)) /* oVerflow flag */
-#define Q_MASK  ((UINT32)(1 << Q_BIT)) /* signed overflow for QADD, MAC */
 #define I_MASK  ((UINT32)(1 << I_BIT)) /* Interrupt request disable */
 #define F_MASK  ((UINT32)(1 << F_BIT)) /* Fast interrupt request disable */
 #define T_MASK  ((UINT32)(1 << T_BIT)) /* Thumb Mode flag */
@@ -290,7 +210,6 @@ static const int sRegisterTable[ARM7_NUM_MODES][18] =
 #define Z_IS_SET(pc)    ((pc) & Z_MASK)
 #define C_IS_SET(pc)    ((pc) & C_MASK)
 #define V_IS_SET(pc)    ((pc) & V_MASK)
-#define Q_IS_SET(pc)    ((pc) & Q_MASK)
 #define I_IS_SET(pc)    ((pc) & I_MASK)
 #define F_IS_SET(pc)    ((pc) & F_MASK)
 #define T_IS_SET(pc)    ((pc) & T_MASK)
@@ -299,7 +218,6 @@ static const int sRegisterTable[ARM7_NUM_MODES][18] =
 #define Z_IS_CLEAR(pc)  (!Z_IS_SET(pc))
 #define C_IS_CLEAR(pc)  (!C_IS_SET(pc))
 #define V_IS_CLEAR(pc)  (!V_IS_SET(pc))
-#define Q_IS_CLEAR(pc)  (!Q_IS_SET(pc))
 #define I_IS_CLEAR(pc)  (!I_IS_SET(pc))
 #define F_IS_CLEAR(pc)  (!F_IS_SET(pc))
 #define T_IS_CLEAR(pc)  (!T_IS_SET(pc))
@@ -348,18 +266,6 @@ static const int sRegisterTable[ARM7_NUM_MODES][18] =
 #define INSN_RN_SHIFT               16
 #define INSN_RD_SHIFT               12
 #define INSN_COND_SHIFT             28
-
-#define INSN_COPRO_N        ((UINT32) 0x00100000u)
-#define INSN_COPRO_CREG     ((UINT32) 0x000f0000u)
-#define INSN_COPRO_AREG     ((UINT32) 0x0000f000u)
-#define INSN_COPRO_CPNUM    ((UINT32) 0x00000f00u)
-#define INSN_COPRO_OP2      ((UINT32) 0x000000e0u)
-#define INSN_COPRO_OP3      ((UINT32) 0x0000000fu)
-#define INSN_COPRO_N_SHIFT          20
-#define INSN_COPRO_CREG_SHIFT       16
-#define INSN_COPRO_AREG_SHIFT       12
-#define INSN_COPRO_CPNUM_SHIFT	    8
-#define INSN_COPRO_OP2_SHIFT        5
 
 #define THUMB_INSN_TYPE     ((UINT16)0xf000)
 #define THUMB_COND_TYPE     ((UINT16)0x0f00)
@@ -482,20 +388,23 @@ enum
 #define THUMB_SIGN_BITS_DIFFER(a, b) (((a)^(b)) >> 31)
 
 /* At one point I thought these needed to be cpu implementation specific, but they don't.. */
-#define GET_REGISTER(state, reg)       GetRegister(state, reg)
-#define SET_REGISTER(state, reg, val)  SetRegister(state, reg, val)
-#define ARM7_CHECKIRQ           arm7_check_irq_state(cpustate)
+#define GET_REGISTER(reg)       GetRegister(reg)
+#define SET_REGISTER(reg, val)  SetRegister(reg, val)
+#define ARM7_CHECKIRQ           arm7_check_irq_state()
 
-extern write32_device_func arm7_coproc_do_callback;
-extern read32_device_func arm7_coproc_rt_r_callback;
-extern write32_device_func arm7_coproc_rt_w_callback;
-extern void arm7_dt_r_callback(arm_state *cpustate, UINT32 insn, UINT32 *prn, UINT32 (*read32)(arm_state *cpustate, UINT32 addr));
-extern void arm7_dt_w_callback(arm_state *cpustate, UINT32 insn, UINT32 *prn, void (*write32)(arm_state *cpustate, UINT32 addr, UINT32 data));
+extern WRITE32_HANDLER((*arm7_coproc_do_callback));
+extern READ32_HANDLER((*arm7_coproc_rt_r_callback));
+extern WRITE32_HANDLER((*arm7_coproc_rt_w_callback));
+extern void (*arm7_coproc_dt_r_callback)(UINT32 insn, UINT32* prn, UINT32 (*read32)(UINT32 addr));
+extern void (*arm7_coproc_dt_w_callback)(UINT32 insn, UINT32* prn, void (*write32)(UINT32 addr, UINT32 data));
 
-#ifdef UNUSED_DEFINITION
-extern char *(*arm7_dasm_cop_dt_callback)(arm_state *cpustate, char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0);
-extern char *(*arm7_dasm_cop_rt_callback)(arm_state *cpustate, char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0);
-extern char *(*arm7_dasm_cop_do_callback)(arm_state *cpustate, char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0);
+#ifdef ENABLE_DEBUGGER
+extern UINT32 arm7_disasm(char *pBuf, UINT32 pc, UINT32 opcode);
+extern UINT32 thumb_disasm(char *pBuf, UINT32 pc, UINT16 opcode);
+
+extern char *(*arm7_dasm_cop_dt_callback)(char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0);
+extern char *(*arm7_dasm_cop_rt_callback)(char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0);
+extern char *(*arm7_dasm_cop_do_callback)(char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0);
 #endif
 
-#endif /* __ARM7CORE_H__ */
+#endif /* ARM7CORE_H */

@@ -1,20 +1,17 @@
 #include "driver.h"
 #include "cpu/m6809/m6809.h"
 #include "machine/6522via.h"
-#include "includes/beezer.h"
 
 static int scanline=0;
 
 INTERRUPT_GEN( beezer_interrupt )
 {
-	const device_config *via_0 = devtag_get_device(device->machine, "via6522_0");
-
 	scanline = (scanline + 1) % 0x80;
-	via_ca2_w (via_0, 0, scanline & 0x10);
+	via_0_ca2_w (machine, 0, scanline & 0x10);
 	if ((scanline & 0x78) == 0x78)
-		cpu_set_input_line(device, M6809_FIRQ_LINE, ASSERT_LINE);
+		cpunum_set_input_line(machine, 0, M6809_FIRQ_LINE, ASSERT_LINE);
 	else
-		cpu_set_input_line(device, M6809_FIRQ_LINE, CLEAR_LINE);
+		cpunum_set_input_line(machine, 0, M6809_FIRQ_LINE, CLEAR_LINE);
 }
 
 VIDEO_UPDATE( beezer )
@@ -61,7 +58,7 @@ WRITE8_HANDLER( beezer_map_w )
 	bit1 = (data >> 7) & 0x01;
 	b = 0x5f * bit0 + 0xa0 * bit1;
 
-	palette_set_color(space->machine, offset, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset, MAKE_RGB(r, g, b));
 }
 
 READ8_HANDLER( beezer_line_r )

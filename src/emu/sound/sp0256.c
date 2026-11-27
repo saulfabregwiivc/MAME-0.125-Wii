@@ -58,7 +58,7 @@
 	if( sp->sby_line != line_state )           \
 	{                                          \
 		sp->sby_line = line_state;             \
-		devcb_call_write_line(&sp->sby, sp->sby_line);	\
+		if( sp->sby ) sp->sby(sp->sby_line);   \
 	}                                          \
 }
 
@@ -75,13 +75,11 @@ struct lpc12_t
 };
 
 
-typedef struct _sp0256_state sp0256_state;
-struct _sp0256_state
+struct sp0256
 {
-	const device_config *device;
 	sound_stream  *stream;	        /* MAME core sound stream                       */
-	devcb_resolved_write_line drq;	/* Data request callback                        */
-	devcb_resolved_write_line sby;	/* Standby callback                             */
+	void         (*drq)(int state); /* Data request callback                        */
+	void         (*sby)(int state); /* Standby callback                             */
 	int            sby_line;        /* Standby line state                           */
     INT16         *cur_buf;         /* Current sound buffer.                        */
     int            cur_len;         /* Fullness of current sound buffer.            */
@@ -133,16 +131,6 @@ static const INT16 qtbl[128] =
     496,    497,    498,    499,    500,    501,    502,    503,
     504,    505,    506,    507,    508,    509,    510,    511
 };
-
-INLINE sp0256_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_SP0256);
-	return (sp0256_state *)device->token;
-}
-
 
 /* ======================================================================== */
 /*  LIMIT            -- Limiter function for digital sample output.         */
@@ -691,7 +679,7 @@ void sp0256_bitrevbuff(UINT8 *buffer, unsigned int start, unsigned int length)
 /* ======================================================================== */
 /*  SP0256_GETB  -- Get up to 8 bits at the current PC.                     */
 /* ======================================================================== */
-static UINT32 sp0256_getb(sp0256_state *sp, int len)
+static UINT32 sp0256_getb(struct sp0256 *sp, int len)
 {
     UINT32 data = 0;
     UINT32 d0, d1;
@@ -751,7 +739,7 @@ static UINT32 sp0256_getb(sp0256_state *sp, int len)
 /*                  instructions either until the repeat count != 0 or      */
 /*                  the sequencer gets halted by a RTS to 0.                */
 /* ======================================================================== */
-static void sp0256_micro(sp0256_state *sp)
+static void sp0256_micro(struct sp0256 *sp)
 {
     UINT8  immed4;
     UINT8  opcode;
@@ -778,7 +766,7 @@ static void sp0256_micro(sp0256_state *sp)
             sp->ald      = 0;
             for (i = 0; i < 16; i++)
                 sp->filt.r[i] = 0;
-            devcb_call_write_line(&sp->drq, 1);
+            if( sp->drq) sp->drq(ASSERT_LINE);
         }
 
         /* ---------------------------------------------------------------- */
@@ -792,7 +780,7 @@ static void sp0256_micro(sp0256_state *sp)
             for (i = 0; i < 16; i++)
                 sp->filt.r[i] = 0;
 
-            SET_SBY(1)
+            SET_SBY(ASSERT_LINE)
 
             return;
         }
@@ -1103,14 +1091,14 @@ static void sp0256_micro(sp0256_state *sp)
     }
 }
 
-static STREAM_UPDATE( sp0256_update )
+static void sp0256_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	sp0256_state *sp = (sp0256_state *)param;
-	stream_sample_t *output = outputs[0];
+	struct sp0256 *sp = param;
+	stream_sample_t *output = buffer[0];
 	int output_index = 0;
-	int length, did_samp, old_idx;
+    int samples, did_samp, old_idx;
 
-	while( output_index < samples )
+	while( output_index < length )
 	{
 		/* ---------------------------------------------------------------- */
 		/*  First, drain as much of our scratch buffer as we can into the   */
@@ -1122,17 +1110,17 @@ static STREAM_UPDATE( sp0256_update )
 			output[output_index++] = sp->scratch[sp->sc_tail++ & SCBUF_MASK];
 			sp->sc_tail &= SCBUF_MASK;
 
-			if( output_index > samples )
+			if( output_index > length )
 				break;
 		}
 
 		/* ---------------------------------------------------------------- */
-		/*  If output outputs is full, then we're done.                      */
+		/*  If output buffer is full, then we're done.                      */
 		/* ---------------------------------------------------------------- */
-		if( output_index > samples )
+		if( output_index > length )
 			break;
 
-		length = samples - output_index;
+		samples = length - output_index;
 
 		/* ---------------------------------------------------------------- */
 		/*  Process the current set of filter coefficients as long as the   */
@@ -1140,7 +1128,7 @@ static STREAM_UPDATE( sp0256_update )
 		/* ---------------------------------------------------------------- */
 		did_samp = 0;
 		old_idx  = sp->sc_head;
-		if (length > 0) do
+		if (samples > 0) do
 		{
 			int do_samp;
 
@@ -1153,7 +1141,7 @@ static STREAM_UPDATE( sp0256_update )
 			/* ------------------------------------------------------------ */
 			/*  Do as many samples as we can.                               */
 			/* ------------------------------------------------------------ */
-			do_samp = length - did_samp;
+			do_samp = samples - did_samp;
 			if (sp->sc_head + do_samp - sp->sc_tail > SCBUF_SIZE)
 				do_samp = sp->sc_tail + SCBUF_SIZE - sp->sc_head;
 
@@ -1176,22 +1164,23 @@ static STREAM_UPDATE( sp0256_update )
 
 			sp->sc_head &= SCBUF_MASK;
 
-		} while (sp->filt.rpt >= 0 && length > did_samp);
+		} while (sp->filt.rpt >= 0 && samples > did_samp);
 	}
 }
 
-static DEVICE_START( sp0256 )
+static void *sp0256_start(int sndindex, int clock, const void *config)
 {
-	const sp0256_interface *intf = (const sp0256_interface *)device->static_config;
-	sp0256_state *sp = get_safe_token(device);
+	const struct sp0256_interface *intf = config;
+	struct sp0256 *sp;
 
-	sp->device = device;
-	devcb_resolve_write_line(&sp->drq, &intf->lrq_callback, device);
-	devcb_resolve_write_line(&sp->sby, &intf->sby_callback, device);
-	devcb_call_write_line(&sp->drq, 1);
-	devcb_call_write_line(&sp->sby, 1);
+	sp = auto_malloc(sizeof(*sp));
+	memset(sp, 0, sizeof(*sp));
+	sp->drq = intf->lrq_callback;
+	sp->sby = intf->sby_callback;
+	if( sp->drq ) sp->drq(ASSERT_LINE);
+	if( sp->sby ) sp->sby(sp->sby_line = ASSERT_LINE);
 
-	sp->stream = stream_create(device, 0, 1, device->clock / CLOCK_DIVIDER, sp, sp0256_update);
+	sp->stream = stream_create(0, 1, clock / CLOCK_DIVIDER, sp, sp0256_update);
 
     /* -------------------------------------------------------------------- */
     /*  Configure our internal variables.                                   */
@@ -1201,7 +1190,7 @@ static DEVICE_START( sp0256 )
     /* -------------------------------------------------------------------- */
     /*  Allocate a scratch buffer for generating ~10kHz samples.             */
     /* -------------------------------------------------------------------- */
-    sp->scratch = auto_alloc_array(device->machine, INT16, SCBUF_SIZE);
+    sp->scratch = malloc_or_die(SCBUF_SIZE * sizeof(INT16));
     sp->sc_head = sp->sc_tail = 0;
 
     /* -------------------------------------------------------------------- */
@@ -1216,12 +1205,22 @@ static DEVICE_START( sp0256 )
     /* -------------------------------------------------------------------- */
     /*  Setup the ROM.                                                      */
     /* -------------------------------------------------------------------- */
-	sp->rom = device->region;
+	sp->rom = memory_region(intf->memory_region);
 	sp0256_bitrevbuff(sp->rom, 0, 0xffff);
+
+	return sp;
 }
 
-static void sp0256_reset(sp0256_state *sp)
+static void sp0256_stop(void *token)
 {
+	struct sp0256 *sp = token;
+	free( sp->scratch );
+}
+
+static void sp0256_reset(void *token)
+{
+	struct sp0256 *sp = token;
+
 	/* ---------------------------------------------------------------- */
 	/*  Reset the FIFO and SP0256.                                      */
 	/* ---------------------------------------------------------------- */
@@ -1239,18 +1238,13 @@ static void sp0256_reset(sp0256_state *sp)
 	sp->mode     = 0;
 	sp->page     = 0x1000 << 3;
 	sp->silent   = 1;
-	devcb_call_write_line(&sp->drq, 1);
-	SET_SBY(1)
+	if( sp->drq ) sp->drq(ASSERT_LINE);
+	SET_SBY(ASSERT_LINE)
 }
 
-static DEVICE_RESET( sp0256 )
+WRITE8_HANDLER( sp0256_ALD_w )
 {
-	sp0256_reset(get_safe_token(device));
-}
-
-WRITE8_DEVICE_HANDLER( sp0256_ALD_w )
-{
-	sp0256_state *sp = get_safe_token(device);
+	struct sp0256 *sp = sndti_token(SOUND_SP0256, 0);
 
 	/* ---------------------------------------------------------------- */
 	/*  Drop writes to the ALD register if we're busy.                  */
@@ -1268,15 +1262,15 @@ WRITE8_DEVICE_HANDLER( sp0256_ALD_w )
 	/* ---------------------------------------------------------------- */
 	sp->lrq = 0;
 	sp->ald = (0xFF & data) << 4;
-	devcb_call_write_line(&sp->drq, 0);
-	SET_SBY(0)
+	if( sp->drq ) sp->drq(CLEAR_LINE);
+	SET_SBY(CLEAR_LINE)
 
 	return;
 }
 
-READ16_DEVICE_HANDLER( spb640_r )
+READ16_HANDLER( spb640_r )
 {
-	sp0256_state *sp = get_safe_token(device);
+	struct sp0256 *sp = sndti_token(SOUND_SP0256, 0);
 
     /* -------------------------------------------------------------------- */
     /*  Offset 0 returns the SP0256 LRQ status on bit 15.                   */
@@ -1300,13 +1294,13 @@ READ16_DEVICE_HANDLER( spb640_r )
     return 0x00FF;
 }
 
-WRITE16_DEVICE_HANDLER( spb640_w )
+WRITE16_HANDLER( spb640_w )
 {
-	sp0256_state *sp = get_safe_token(device);
+	struct sp0256 *sp = sndti_token(SOUND_SP0256, 0);
 
 	if( offset == 0 )
 	{
-		sp0256_ALD_w( device, 0, data & 0xff );
+		sp0256_ALD_w( machine, 0, data & 0xff );
 		return;
 	}
 
@@ -1349,23 +1343,33 @@ WRITE16_DEVICE_HANDLER( spb640_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( sp0256 )
+static void sp0256_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void sp0256_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(sp0256_state); 				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( sp0256 );			break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( sp0256 );			break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = sp0256_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = sp0256_start;				break;
+		case SNDINFO_PTR_STOP:							info->stop = sp0256_stop;				break;
+		case SNDINFO_PTR_RESET:							info->reset = sp0256_reset;			    break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "SP0256");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "GI");							break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Joseph Zbiciak, tim lindner"); break;
+		case SNDINFO_STR_NAME:							info->s = "SP0256";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "GI";							break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Joseph Zbiciak, tim lindner"; break;
 	}
 }
 

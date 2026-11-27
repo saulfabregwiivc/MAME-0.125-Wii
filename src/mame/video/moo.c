@@ -48,11 +48,11 @@ VIDEO_START(moo)
 	alpha_enabled = 0;
 
 	K053251_vh_start(machine);
-	K054338_vh_start(machine);
+	K054338_vh_start();
 
-	K056832_vh_start(machine, "gfx1", K056832_BPP_4, 1, NULL, moo_tile_callback, 0);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_4, 1, NULL, moo_tile_callback, 0);
 
-	if (!strcmp(machine->gamedrv->name, "bucky") || !strcmp(machine->gamedrv->name, "buckyua") || !strcmp(machine->gamedrv->name, "buckyaa"))
+	if (!strcmp(machine->gamedrv->name, "bucky") || !strcmp(machine->gamedrv->name, "buckyua"))
 	{
 		// Bucky doesn't chain tilemaps
 		K056832_set_LayerAssociation(0);
@@ -77,7 +77,7 @@ VIDEO_START(moo)
 		offsy =  23;
 	}
 
-	K053247_vh_start(machine, "gfx2", offsx, offsy, NORMAL_PLANE_ORDER, moo_sprite_callback);
+	K053247_vh_start(machine, REGION_GFX2, offsx, offsy, NORMAL_PLANE_ORDER, moo_sprite_callback);
 
 	K054338_invert_alpha(0);
 }
@@ -146,7 +146,7 @@ VIDEO_UPDATE(moo)
 	K054338_update_all_shadows(screen->machine);
 	K054338_fill_backcolor(screen->machine, bitmap, 0);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	if (layerpri[0] < K053251_get_priority(K053251_CI1))	/* bucky hides back layer behind background */
 		K056832_tilemap_draw(screen->machine, bitmap, cliprect, layers[0], 0, 1);
@@ -160,7 +160,7 @@ VIDEO_UPDATE(moo)
 	alpha = (alpha_enabled) ? K054338_set_alpha_level(1) : 255;
 
 	if (alpha > 0)
-		K056832_tilemap_draw(screen->machine, bitmap, cliprect, layers[2], TILEMAP_DRAW_ALPHA(alpha), 4);
+		K056832_tilemap_draw(screen->machine, bitmap, cliprect, layers[2], (alpha >= 255) ? 0 : TILEMAP_DRAW_ALPHA, 4);
 
 	K053247_sprites_draw(screen->machine, bitmap,cliprect);
 

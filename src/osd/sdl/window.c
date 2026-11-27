@@ -14,6 +14,14 @@
 #include <SDL/SDL_syswm.h>
 #include <SDL/SDL_thread.h>
 
+#include <time.h>
+#if defined(SDLMAME_UNIX) && !defined(SDLMAME_DARWIN)
+#include <sys/time.h>
+#endif
+#if defined(SDLMAME_MACOSX) || defined(SDLMAME_OS2)
+#include <sys/time.h>
+#endif
+
 // standard C headers
 #include <math.h>
 #include <unistd.h>
@@ -23,7 +31,6 @@
 #include "osdcomm.h"
 #include "osdepend.h"
 #include "options.h"
-#include "driver.h"
 #include "ui.h"
 
 // OSD headers
@@ -44,11 +51,11 @@
 #define WINDOW_DECORATION_WIDTH	(8)	// should be more than plenty
 #define WINDOW_DECORATION_HEIGHT (48)	// title bar + bottom drag region
 
-#ifdef MAME_DEBUG
+#if 1
 #define ASSERT_USE(x)	assert_always(SDL_ThreadID() == x, "Wrong Thread")
+//#define ASSERT_USE(x)
 #else
-#define ASSERT_USE(x)	do {} while (0)
-//#define ASSERT_USE(x)	assert(SDL_ThreadID() == x)
+#define ASSERT_USE(x)	assert(SDL_ThreadID() == x)
 #endif
 
 #define ASSERT_REDRAW_THREAD() 	ASSERT_USE(window_threadid)
@@ -83,25 +90,29 @@ sdl_window_info *sdl_window_list;
 //============================================================
 
 static sdl_window_info **last_window_ptr;
+static int shown_video_info = 0;
 
 // event handling
 static int multithreading_enabled;
 static osd_work_queue *work_queue;
 static int main_threadid;
 static int window_threadid;
+static int dll_loaded;
+
+static const char *yuv_mode_names[] = { "none", "yv12", "yv12x2", "yuy2", "yuy2x2" };
 
 // debugger
 //static int in_background;
 
-static sdl_draw_info draw;
+static sdl_draw_callbacks draw;
 
 typedef struct _worker_param worker_param;
 struct _worker_param {
 	sdl_window_info *window;
 	const render_primitive_list *list;
-	running_machine *machine;
 	int resize_new_width;
 	int resize_new_height;
+	int times;
 };
 
 
@@ -110,13 +121,15 @@ struct _worker_param {
 //============================================================
 
 static void sdlwindow_exit(running_machine *machine);
-static void sdlwindow_video_window_destroy(running_machine *machine, sdl_window_info *window);
+static void sdlwindow_video_window_destroy(sdl_window_info *window);
 static OSDWORK_CALLBACK( draw_video_contents_wt );
 static OSDWORK_CALLBACK( sdlwindow_video_window_destroy_wt );
 static OSDWORK_CALLBACK( sdlwindow_resize_wt );
 static OSDWORK_CALLBACK( sdlwindow_toggle_full_screen_wt );
-static void sdlwindow_update_cursor_state(running_machine *machine, sdl_window_info *window);
+static void sdlwindow_clear_surface(sdl_window_info *window, int times);
+static void sdlwindow_update_cursor_state(void);
 static void sdlwindow_sync(void);
+
 
 static void get_min_bounds(sdl_window_info *window, int *window_width, int *window_height, int constrain);
 static void get_max_bounds(sdl_window_info *window, int *window_width, int *window_height, int constrain);
@@ -132,16 +145,14 @@ INLINE void clear_worker_param(worker_param *wp)
 {
 	wp->window=NULL;
 	wp->list=NULL;
-	wp->machine=NULL;
 	wp->resize_new_width=0;
 	wp->resize_new_height=0;
+	wp->times=0;
 }
-
 
 //============================================================
 //  execute_async
 //============================================================
-
 
 INLINE void execute_async(osd_work_callback callback, worker_param *wp)
 {
@@ -159,7 +170,6 @@ INLINE void execute_async(osd_work_callback callback, worker_param *wp)
 		callback((void *) wp_temp, 0);
 }
 
-
 //============================================================
 //  execute_async_wait
 //============================================================
@@ -170,7 +180,6 @@ INLINE void execute_async_wait(osd_work_callback callback, worker_param *wp)
 	sdlwindow_sync();
 }
 
-
 //============================================================
 //  sdlwindow_thread_id
 //  (window thread)
@@ -180,21 +189,14 @@ static OSDWORK_CALLBACK(sdlwindow_thread_id)
 {
 	window_threadid = SDL_ThreadID();
 
-	if (SDLMAME_INIT_IN_WORKER_THREAD)
-	{
-#if (SDL_VERSION_ATLEAST(1,3,0))
-		if (SDL_InitSubSystem(SDL_INIT_TIMER|SDL_INIT_AUDIO| SDL_INIT_VIDEO| SDL_INIT_JOYSTICK|SDL_INIT_NOPARACHUTE))
-#else
-		if (SDL_Init(SDL_INIT_TIMER|SDL_INIT_AUDIO| SDL_INIT_VIDEO| SDL_INIT_JOYSTICK|SDL_INIT_NOPARACHUTE))
-#endif
-		{
-			mame_printf_error("Could not initialize SDL: %s.\n", SDL_GetError());
-			exit(-1);
-		}
+	#ifdef SDLMAME_WIN32
+	if (SDL_Init(SDL_INIT_TIMER|SDL_INIT_AUDIO| SDL_INIT_VIDEO| SDL_INIT_JOYSTICK|SDL_INIT_NOPARACHUTE)) {
+		mame_printf_error("Could not initialize SDL: %s.\n", SDL_GetError());
+		exit(-1);
 	}
+	#endif
 	return NULL;
 }
-
 
 //============================================================
 //  win_init_window
@@ -240,40 +242,16 @@ int sdlwindow_init(running_machine *machine)
 			video_config.mode = VIDEO_MODE_SOFT;
 	}
 #endif
-#if	SDL_VERSION_ATLEAST(1,3,0)
-	if (video_config.mode == VIDEO_MODE_SDL13)
-	{
-		if (draw13_init(&draw))
-			video_config.mode = VIDEO_MODE_SOFT;
-	}
-#endif
 	if (video_config.mode == VIDEO_MODE_SOFT)
 	{
-		if (drawgx_init(&draw))
+		if (drawsdl_init(&draw))
 			return 1;
 	}
 
 	// set up the window list
 	last_window_ptr = &sdl_window_list;
+	dll_loaded = 0;
 	return 0;
-}
-
-
-//============================================================
-//  sdlwindow_sync
-//============================================================
-
-static void sdlwindow_sync(void)
-{
-	if (multithreading_enabled)
-	{
-		// Fallback
-		while (!osd_work_queue_wait(work_queue, osd_ticks_per_second()*10))
-		{
-			mame_printf_warning("sdlwindow_sync: Sleeping...\n");
-			osd_sleep(100000);
-		}
-	}
 }
 
 
@@ -282,15 +260,26 @@ static void sdlwindow_sync(void)
 //  (main thread)
 //============================================================
 
-static OSDWORK_CALLBACK( sdlwindow_exit_wt )
+static void sdlwindow_sync(void)
 {
-	if (SDLMAME_INIT_IN_WORKER_THREAD)
-		SDL_Quit();
-	
-	free(param);
-	return NULL;
+	if (multithreading_enabled)
+	{
+		osd_work_queue_wait(work_queue, osd_ticks_per_second()*10);
+	}
 }
 
+//============================================================
+//  sdlwindow_exit
+//  (main thread)
+//============================================================
+
+#ifdef SDLMAME_WIN32
+static OSDWORK_CALLBACK( sdlwindow_exit_wt )
+{
+	SDL_Quit();
+	return NULL;
+}
+#endif
 
 static void sdlwindow_exit(running_machine *machine)
 {
@@ -301,7 +290,7 @@ static void sdlwindow_exit(running_machine *machine)
 	{
 		sdl_window_info *temp = sdl_window_list;
 		sdl_window_list = temp->next;
-		sdlwindow_video_window_destroy(machine, temp);
+		sdlwindow_video_window_destroy(temp);
 	}
 	
 	// if we're multithreaded, clean up the window thread
@@ -313,8 +302,9 @@ static void sdlwindow_exit(running_machine *machine)
 	// kill the drawers
 	(*draw.exit)();
 
+	#ifdef SDLMAME_WIN32
 	execute_async_wait(&sdlwindow_exit_wt, NULL);
-
+	#endif
 	if (multithreading_enabled)
 	{
 		osd_work_queue_wait(work_queue, 100000);
@@ -322,7 +312,6 @@ static void sdlwindow_exit(running_machine *machine)
 	}
 
 }
-
 
 //============================================================
 //  sdlwindow_blit_surface_size
@@ -337,8 +326,9 @@ INLINE int better_mode(int width0, int height0, int width1, int height1, float d
 
 void sdlwindow_blit_surface_size(sdl_window_info *window, int window_width, int window_height)
 {
+	sdl_info *sdl = window->dxdata;
 	INT32 newwidth, newheight;
-	int xscale = 1, yscale = 1;
+	int xscale, yscale;
 	float desired_aspect = 1.0f;
 	INT32 target_width = window_width;
 	INT32 target_height = window_height;
@@ -355,8 +345,18 @@ void sdlwindow_blit_surface_size(sdl_window_info *window, int window_width, int 
 		desired_aspect = (float)target_width / (float)target_height;
 	}
 
-    // non-integer scaling - often gives more pleasing results in full screen 
-    if (!video_config.fullstretch)
+//	logerror("Render target wants %d x %d, minimum is %d x %d\n", target_width, target_height, newwidth, newheight);
+
+        // don't allow below 1:1 size - this prevents the OutRunners "death spiral"
+        // that would occur if you kept rotating it with fullstretch on in SDLMAME u10 test 2.
+        if ((target_width >= newwidth) && (target_height >= newheight))
+	{
+                newwidth = target_width;
+                newheight = target_height;
+	}
+
+        // non-integer scaling - often gives more pleasing results in full screen 
+        if (!video_config.fullstretch)
 	{
 		// compute maximum integral scaling to fit the window
 		xscale = (target_width + 2) / newwidth;
@@ -396,24 +396,72 @@ void sdlwindow_blit_surface_size(sdl_window_info *window, int window_width, int 
 		newwidth *= xscale;
 		newheight *= yscale;
 	}
-	else
-	{
-		newwidth = target_width;
-		newheight = target_height;
-	}
 
-    //FIXME: really necessary to distinguish for yuv_modes ?
 	if ((render_target_get_layer_config(window->target) & LAYER_CONFIG_ZOOM_TO_SCREEN)
-		&& (window->scale_mode == VIDEO_SCALE_MODE_NONE ))
+		&& video_config.yuv_mode == VIDEO_YUV_MODE_NONE)
 		newwidth = window_width;
 
-	if ((window->blitwidth != newwidth) || (window->blitheight != newheight))
-		sdlwindow_clear(window);
-	
-	window->blitwidth = newwidth;
-	window->blitheight = newheight;
+	if (((sdl->blitwidth != newwidth) || (sdl->blitheight != newheight)) && !(video_config.mode == VIDEO_MODE_OPENGL) && (window->sdlsurf))
+	{
+		sdlwindow_clear_surface(window, 3);
+	}
+
+	sdl->blitwidth = newwidth;
+	sdl->blitheight = newheight;
 }
 
+//============================================================
+//  yuv_overlay_init
+//============================================================
+
+static void yuv_overlay_init(sdl_window_info *window)
+{
+	int minimum_width, minimum_height;
+
+	render_target_get_minimum_size(window->target, &minimum_width, &minimum_height);
+	if (window->yuvsurf != NULL)
+		SDL_FreeYUVOverlay(window->yuvsurf);
+	if (window->yuv_bitmap != NULL)
+	{
+		free(window->yuv_bitmap);	
+	}
+	window->yuv_bitmap = malloc_or_die(minimum_width*minimum_height*sizeof(UINT16));
+
+	mame_printf_verbose("SDL: Creating YUV-Overlay ...\n");
+	switch (video_config.yuv_mode)
+	{
+		case VIDEO_YUV_MODE_YV12: 
+			window->yuvsurf = SDL_CreateYUVOverlay(minimum_width, minimum_height,
+        			SDL_YV12_OVERLAY, window->sdlsurf);
+			break;
+		case VIDEO_YUV_MODE_YV12X2: 
+			window->yuvsurf = SDL_CreateYUVOverlay(minimum_width*2, minimum_height*2,
+	      			SDL_YV12_OVERLAY, window->sdlsurf);
+			break;
+		case VIDEO_YUV_MODE_YUY2: 
+			window->yuvsurf = SDL_CreateYUVOverlay(minimum_width, minimum_height,
+	      			SDL_YUY2_OVERLAY, window->sdlsurf);
+			break;
+		case VIDEO_YUV_MODE_YUY2X2: 
+			window->yuvsurf = SDL_CreateYUVOverlay(minimum_width*2, minimum_height,
+	      			SDL_YUY2_OVERLAY, window->sdlsurf);
+			break;
+	}
+	if ( window->yuvsurf == NULL ) {
+		mame_printf_error("SDL: Couldn't create SDL_yuv_overlay: %s\n", SDL_GetError());
+		//return 1;
+	}
+	window->yuv_ovl_width = minimum_width;
+	window->yuv_ovl_height = minimum_height;
+
+	if (!shown_video_info)
+	{
+		mame_printf_verbose("YUV Mode         : %s\n", yuv_mode_names[video_config.yuv_mode]);
+		mame_printf_verbose("YUV Overlay Size : %d x %d\n", minimum_width, minimum_height);
+		mame_printf_verbose("YUV Acceleration : %s\n", window->yuvsurf->hw_overlay ? "Hardware" : "Software");
+		shown_video_info = 1;
+	}
+}
 
 //============================================================
 //  sdlwindow_resize
@@ -422,18 +470,31 @@ void sdlwindow_blit_surface_size(sdl_window_info *window, int window_width, int 
 
 static OSDWORK_CALLBACK( sdlwindow_resize_wt )
 {
-	worker_param *		wp = (worker_param *) param;
-	sdl_window_info *	window = wp->window;
+	sdl_window_info *window = sdl_window_list;
+	worker_param *wp = (worker_param *) param;
 
 	ASSERT_WINDOW_THREAD();
 	
-	window->destroy_all_textures(window);
-	window->resize(window, wp->resize_new_width, wp->resize_new_height);
+	draw.window_destroy_all_textures(window);
 
+#if (!SDL_VERSION_ATLEAST(1,3,0))
+	SDL_FreeSurface(window->sdlsurf);
+#endif
+	//printf("SetVideoMode %d %d\n", wp->resize_new_width, wp->resize_new_height);
+	if (video_config.yuv_mode == VIDEO_YUV_MODE_NONE)
+		window->sdlsurf = SDL_SetVideoMode(wp->resize_new_width, wp->resize_new_height, 0, SDL_SWSURFACE |
+			SDL_DOUBLEBUF | SDL_ANYFORMAT | window->extra_flags);
+	else
+	{
+		window->sdlsurf = SDL_SetVideoMode(wp->resize_new_width, wp->resize_new_height, 0, SDL_HWSURFACE |
+			SDL_DOUBLEBUF | SDL_ANYFORMAT | window->extra_flags);
+		yuv_overlay_init(window);
+	}
+#if USE_OPENGL
+	if (video_config.mode == VIDEO_MODE_OPENGL)
+		drawogl_init_ogl_context();
+#endif
 	sdlwindow_blit_surface_size(window, wp->resize_new_width, wp->resize_new_height);
-	
-	sdlwindow_clear(window);
-
 	free(wp);
 	return NULL;
 }
@@ -444,17 +505,15 @@ void sdlwindow_resize(sdl_window_info *window, INT32 width, INT32 height)
 
 	ASSERT_MAIN_THREAD();
 
-	if (width == window->width && height == window->height)
+	if (width == window->sdlsurf->w && height == window->sdlsurf->h)
 		return;
 	
 	clear_worker_param(&wp);
 	wp.resize_new_width = width;
 	wp.resize_new_height = height;
-	wp.window = window;
 	
 	execute_async_wait(&sdlwindow_resize_wt, &wp);
 }
-
 
 //============================================================
 //  sdlwindow_clear_surface
@@ -464,21 +523,33 @@ void sdlwindow_resize(sdl_window_info *window, INT32 width, INT32 height)
 static OSDWORK_CALLBACK( sdlwindow_clear_surface_wt )
 {
 	worker_param *wp = (worker_param *) param;
+	//sdl_window_info *window = sdl_window_list;
 	sdl_window_info *window = wp->window;
+	int i;
 
 	ASSERT_WINDOW_THREAD();
 
-	window->clear(window);
+	for (i=0;i < wp->times; i++)
+	{
+		if (SDL_MUSTLOCK(window->sdlsurf)) SDL_LockSurface(window->sdlsurf);
+
+		memset(window->sdlsurf->pixels, 0, window->sdlsurf->h * window->sdlsurf->pitch);
+		if (SDL_MUSTLOCK(window->sdlsurf)) SDL_UnlockSurface(window->sdlsurf);
+
+		SDL_Flip(window->sdlsurf);
+	}
+
 	free(wp);
 	return NULL;
 }
 
-void sdlwindow_clear(sdl_window_info *window)
+static void sdlwindow_clear_surface(sdl_window_info *window, int times)
 {
 	worker_param *wp = malloc(sizeof(worker_param));
 
 	clear_worker_param(wp);
 	wp->window = window;
+	wp->times = times;
 	
 	if (SDL_ThreadID() == main_threadid)
 	{
@@ -488,7 +559,6 @@ void sdlwindow_clear(sdl_window_info *window)
 	else 
 		sdlwindow_clear_surface_wt( (void *) wp, 0);
 }
-
 
 //============================================================
 //  sdlwindow_toggle_full_screen
@@ -502,29 +572,32 @@ static OSDWORK_CALLBACK( sdlwindow_toggle_full_screen_wt )
 
 	ASSERT_WINDOW_THREAD();
 
+#ifdef ENABLE_DEBUGGER
 	// if we are in debug mode, never go full screen
 	if (options_get_bool(mame_options(), OPTION_DEBUG))
 		return NULL;
+#endif
 
 	// If we are going fullscreen (leaving windowed) remember our windowed size
 	if (!window->fullscreen)
 	{
-		window->windowed_width = window->width;
-		window->windowed_height = window->height;
+		window->windowed_width = window->sdlsurf->w;
+		window->windowed_height = window->sdlsurf->h;
 	}
 
-	window->destroy(window);
-	sdlinput_release_keys(wp->machine);
-
 	// toggle the window mode
-	window->fullscreen = !window->fullscreen;	
+	video_config.windowed ^= 1;
+
+	(*draw.window_destroy)(window);
+
+	window->fullscreen = !video_config.windowed;
 
 	complete_create_wt(param, 0);
 
 	return NULL;
 }
 
-void sdlwindow_toggle_full_screen(running_machine *machine, sdl_window_info *window)
+void sdlwindow_toggle_full_screen(sdl_window_info *window)
 {
 	worker_param wp;
 
@@ -532,42 +605,36 @@ void sdlwindow_toggle_full_screen(running_machine *machine, sdl_window_info *win
 
 	clear_worker_param(&wp);
 	wp.window = window;
-	wp.machine = machine;
 	
 	execute_async_wait(&sdlwindow_toggle_full_screen_wt, &wp);
 }
 
-static void sdlwindow_modify_yuv(running_machine *machine, sdl_window_info *window, int dir)
+static void sdlwindow_modify_yuv(int dir)
 {
-	int new_scale_mode = window->scale_mode;
-	worker_param wp;
-	const char *stemp;
-	
-	if (dir > 0)
-		new_scale_mode = window->scale_mode + 1;
-	if (dir < 0)
-		new_scale_mode = window->scale_mode - 1;
-	
-	stemp = drawgx_scale_mode_str(new_scale_mode);
-	
-	if (stemp==NULL)
-		return;
-	
-	clear_worker_param(&wp);
-	wp.window = window;
-	wp.machine = machine;
-	sdlwindow_sync();
-	execute_async_wait(&sdlwindow_video_window_destroy_wt, &wp);
-		
-	window->scale_mode = new_scale_mode;
-	
-	ui_popup_time(1, "Scale mode %s", stemp);
-	mame_printf_verbose("Scale mode %s\n", stemp);
+	sdl_window_info *window = sdl_window_list;
+	int new_yuv_mode = video_config.yuv_mode;
 
-	sdlwindow_sync();
-	execute_async_wait(&complete_create_wt, &wp);
-	sdlwindow_sync();
+	if (dir > 0 && video_config.yuv_mode < VIDEO_YUV_MODE_MAX)
+		new_yuv_mode = video_config.yuv_mode + 1;
+	if (dir < 0 && video_config.yuv_mode > VIDEO_YUV_MODE_MIN)
+		new_yuv_mode = video_config.yuv_mode - 1;
+	
+	if (new_yuv_mode != video_config.yuv_mode)
+	{
+		worker_param wp;
 
+		clear_worker_param(&wp);
+
+		wp.window = window;
+
+		execute_async_wait(&sdlwindow_video_window_destroy_wt, &wp);
+			
+		video_config.yuv_mode = new_yuv_mode;
+
+		execute_async_wait(&complete_create_wt, &wp);
+
+		ui_popup_time(1, "YUV mode %s", yuv_mode_names[video_config.yuv_mode]);
+	}
 }
 
 static OSDWORK_CALLBACK( destroy_all_textures_wt )
@@ -576,34 +643,33 @@ static OSDWORK_CALLBACK( destroy_all_textures_wt )
 
 	sdl_window_info *window = wp->window;
 
-	window->destroy_all_textures(window);
+	draw.window_destroy_all_textures(window);
 
 	free(wp);
 	return NULL;
 }
 
-void sdlwindow_modify_prescale(running_machine *machine, sdl_window_info *window, int dir)
+void sdlwindow_modify_prescale(sdl_window_info *window, int dir)
 {
 	worker_param wp;
-	int new_prescale = window->prescale;
+	int new_prescale = video_config.prescale;
 
 	clear_worker_param(&wp);
 
 	wp.window = window;
-	wp.machine = machine;
 
-	if (dir > 0 && window->prescale < 3)
-		new_prescale = window->prescale + 1;
-	if (dir < 0 && window->prescale > 1)
-		new_prescale = window->prescale - 1;
+	if (dir > 0 && video_config.prescale < 3)
+		new_prescale = video_config.prescale + 1;
+	if (dir < 0 && video_config.prescale > 1)
+		new_prescale = video_config.prescale - 1;
 	
-	if (new_prescale != window->prescale)
+	if (new_prescale != video_config.prescale)
 	{
-		if (window->fullscreen && video_config.switchres)
+		if (!video_config.windowed && video_config.switchres)
 		{
 			execute_async_wait(&sdlwindow_video_window_destroy_wt, &wp);
 			
-			window->prescale = new_prescale;
+			video_config.prescale = new_prescale;
 
 			execute_async_wait(&complete_create_wt, &wp);
 
@@ -611,31 +677,32 @@ void sdlwindow_modify_prescale(running_machine *machine, sdl_window_info *window
 		else
 		{
 			execute_async_wait(destroy_all_textures_wt, &wp);
-			window->prescale = new_prescale;
+			video_config.prescale = new_prescale;
 		}
-		ui_popup_time(1, "Prescale %d", window->prescale);
+		ui_popup_time(1, "Prescale %d", video_config.prescale);
 	}
 }
 
-void sdlwindow_modify_effect(running_machine *machine, sdl_window_info *window, int dir)
+void sdlwindow_modify_effect(sdl_window_info *window, int dir)
 {
 
 	if (video_config.mode == VIDEO_MODE_SOFT) 
 	{
-		sdlwindow_modify_yuv(machine, window, dir);
+		sdlwindow_modify_yuv(dir);
 		return;
 	}
-	else if (USE_OPENGL)
+#if USE_OPENGL
+	else
 	{
-		int new_prescale_effect = window->prescale_effect;
+		int new_prescale_effect = video_config.prescale_effect;
 		const char *effect_names[] = { "none", "scale2x" };
 
-		if (dir > 0 && window->prescale_effect < 1)
-			new_prescale_effect = window->prescale_effect + 1;
-		if (dir < 0 && window->prescale_effect > 0)
-			new_prescale_effect = window->prescale_effect - 1;
+		if (dir > 0 && video_config.prescale_effect < 1)
+			new_prescale_effect = video_config.prescale_effect + 1;
+		if (dir < 0 && video_config.prescale_effect > 0)
+			new_prescale_effect = video_config.prescale_effect - 1;
 		
-		if (new_prescale_effect != window->prescale_effect)
+		if (new_prescale_effect != video_config.prescale_effect)
 		{
 			worker_param wp;
 
@@ -643,38 +710,36 @@ void sdlwindow_modify_effect(running_machine *machine, sdl_window_info *window, 
 			wp.window = window;
 			execute_async_wait(destroy_all_textures_wt, &wp);
 
-			window->prescale_effect = new_prescale_effect;
-			ui_popup_time(1, "Effect: %s", effect_names[window->prescale_effect]);
+			video_config.prescale_effect = new_prescale_effect;
+			ui_popup_time(1, "Effect: %s", effect_names[video_config.prescale_effect]);
 		}
 	}
+#endif
 }
 
-void sdlwindow_toggle_draw(running_machine *machine, sdl_window_info *window)
+void sdlwindow_toggle_draw(sdl_window_info *window)
 {
 #if USE_OPENGL
-	//FIXME: Not yet working in 1.3
-#if (!SDL_VERSION_ATLEAST(1,3,0))
 	worker_param wp;
 
 	// If we are not fullscreen (windowed) remember our windowed size
 	if (!window->fullscreen)
 	{
-		window->windowed_width = window->width;
-		window->windowed_height = window->height;
+		window->windowed_width = window->sdlsurf->w;
+		window->windowed_height = window->sdlsurf->h;
 	}
 
 	clear_worker_param(&wp);
 
 	wp.window = window;
-	wp.machine = machine;
 	execute_async_wait(&sdlwindow_video_window_destroy_wt, &wp);
 
-	window->scale_mode = VIDEO_SCALE_MODE_NONE;
+	video_config.yuv_mode = VIDEO_YUV_MODE_NONE;
 
 	if (video_config.mode == VIDEO_MODE_OPENGL)
 	{
 		video_config.mode = VIDEO_MODE_SOFT;
-		drawgx_init(&draw);
+		drawsdl_init(&draw);
 		ui_popup_time(1, "Using software rendering");
 	}
 	else
@@ -686,54 +751,22 @@ void sdlwindow_toggle_draw(running_machine *machine, sdl_window_info *window)
 
 	execute_async_wait(&complete_create_wt, &wp);
 #endif
-#endif
 }
-
 
 //============================================================
 //  sdlwindow_update_cursor_state
 //  (main or window thread)
 //============================================================
 
-static void sdlwindow_update_cursor_state(running_machine *machine, sdl_window_info *window)
+static void sdlwindow_update_cursor_state(void)
 {
-#if (SDL_VERSION_ATLEAST(1,3,0))
 	// do not do mouse capture if the debugger's enabled to avoid
 	// the possibility of losing control
+	#ifdef ENABLE_DEBUGGER
 	if (!options_get_bool(mame_options(), OPTION_DEBUG))
+	#endif
 	{
-		//FIXME: SDL1.3: really broken: the whole SDL code
-		//       will only work correct with relative mouse movements ...
-		//SDL_SetRelativeMouseMode
-		if (!window->fullscreen && !sdlinput_should_hide_mouse(machine))
-		{
-			SDL_ShowCursor(SDL_ENABLE);
-			if (SDL_GetWindowGrab(window->window_id ))
-				SDL_SetWindowGrab(window->window_id, 0);
-		}
-		else
-		{
-			SDL_ShowCursor(SDL_DISABLE);
-			if (!SDL_GetWindowGrab(window->window_id))
-				SDL_SetWindowGrab(window->window_id, 1);
-		}
-		SDL_SetCursor(NULL); // Force an update in case the underlying driver has changed visibility
-	}
-
-#else
-	// do not do mouse capture if the debugger's enabled to avoid
-	// the possibility of losing control
-	if (!options_get_bool(mame_options(), OPTION_DEBUG))
-	{
-		if ( window->fullscreen || sdlinput_should_hide_mouse(machine) )
-		{
-			SDL_ShowCursor(SDL_DISABLE);
-			if (!SDL_WM_GrabInput(SDL_GRAB_QUERY))
-			{
-				SDL_WM_GrabInput(SDL_GRAB_ON);
-			}
-		}
-		else
+		if (video_config.windowed && !sdlinput_should_hide_mouse())
 		{
 			SDL_ShowCursor(SDL_ENABLE);
 			if (SDL_WM_GrabInput(SDL_GRAB_QUERY))
@@ -741,10 +774,16 @@ static void sdlwindow_update_cursor_state(running_machine *machine, sdl_window_i
 				SDL_WM_GrabInput(SDL_GRAB_OFF);
 			}
 		}
+		else
+		{
+			SDL_ShowCursor(SDL_DISABLE);
+			if (!SDL_WM_GrabInput(SDL_GRAB_QUERY))
+			{
+				SDL_WM_GrabInput(SDL_GRAB_ON);
+			}
+		}
 	}
-#endif
 }
-
 
 //============================================================
 //  sdlwindow_video_window_create
@@ -763,24 +802,16 @@ int sdlwindow_video_window_create(running_machine *machine, int index, sdl_monit
 	clear_worker_param(wp);
 
 	// allocate a new window object
-	window = alloc_or_die(sdl_window_info);
+	window = malloc_or_die(sizeof(*window));
 	memset(window, 0, sizeof(*window));
 	window->maxwidth = config->width;
 	window->maxheight = config->height;
 	window->depth = config->depth;
 	window->refresh = config->refresh;
 	window->monitor = monitor;
-	window->machine = machine;
-	window->index = index;
-	
-	//FIXME: these should be per_window in config-> or even better a bit set
 	window->fullscreen = !video_config.windowed;
-	window->prescale = video_config.prescale;
-	window->prescale_effect = video_config.prescale_effect;
-	window->scale_mode = video_config.scale_mode;
 
 	// set the initial maximized state
-	// FIXME: Does not belong here
 	window->startmaximized = options_get_bool(mame_options(), SDLOPTION_MAXIMIZE);
 
 	if (!window->fullscreen)
@@ -794,13 +825,11 @@ int sdlwindow_video_window_create(running_machine *machine, int index, sdl_monit
 	*last_window_ptr = window;
 	last_window_ptr = &window->next;
 
-	draw.attach(&draw, window);
-	
-	// create an event that we can use to skip blitting
-	window->rendered_event = osd_event_alloc(FALSE, TRUE);
+	// create a lock that we can use to skip blitting
+	window->render_lock = osd_lock_alloc();
 
 	// load the layout
-	window->target = render_target_alloc(machine, NULL, FALSE);
+	window->target = render_target_alloc(NULL, FALSE);
 	if (window->target == NULL)
 		goto error;
 
@@ -815,7 +844,6 @@ int sdlwindow_video_window_create(running_machine *machine, int index, sdl_monit
 		sprintf(window->title, APPNAME ": %s [%s] - Screen %d", machine->gamedrv->description, machine->gamedrv->name, index);
 
 	wp->window = window;
-
 	if (multithreading_enabled)
 	{
 		osd_work_item *wi;		
@@ -835,10 +863,9 @@ int sdlwindow_video_window_create(running_machine *machine, int index, sdl_monit
 	return 0;
 
 error:
-	sdlwindow_video_window_destroy(machine, window);
+	sdlwindow_video_window_destroy(window);
 	return 1;
 }
-
 
 //============================================================
 //  sdlwindow_video_window_destroy
@@ -847,23 +874,28 @@ error:
 
 static OSDWORK_CALLBACK( sdlwindow_video_window_destroy_wt )
 {
-	worker_param *		wp = (worker_param *) param;
-	sdl_window_info *	window = wp->window;
+	worker_param *wp = (worker_param *) param;
+	sdl_window_info *window = wp->window;
 
 	ASSERT_WINDOW_THREAD();
 
-	// free the textures etc
-	window->destroy(window);
+	if (window->sdlsurf)
+	{
+#if (!SDL_VERSION_ATLEAST(1,3,0))
+		// Will be done by SDL on next call to SetVideoMode
+		SDL_FreeSurface(window->sdlsurf);
+#endif
+		window->sdlsurf = NULL;
+	}
 
-	// release all keys ...
-	sdlinput_release_keys(wp->machine);
-	
+	// free the textures etc
+	(*draw.window_destroy)(window);
 
 	free(wp);
 	return NULL;
 }
 
-static void sdlwindow_video_window_destroy(running_machine *machine, sdl_window_info *window)
+static void sdlwindow_video_window_destroy(sdl_window_info *window)
 {
 	sdl_window_info **prevptr;
 	worker_param wp;
@@ -874,7 +906,7 @@ static void sdlwindow_video_window_destroy(running_machine *machine, sdl_window_
 		sdlwindow_sync();
 	}
 
-	//osd_event_wait(window->rendered_event, osd_ticks_per_second()*10);
+	osd_lock_acquire(window->render_lock);
 
 	// remove us from the list
 	for (prevptr = &sdl_window_list; *prevptr != NULL; prevptr = &(*prevptr)->next)
@@ -887,106 +919,36 @@ static void sdlwindow_video_window_destroy(running_machine *machine, sdl_window_
 	// free the textures etc
 	clear_worker_param(&wp);
 	wp.window = window;
-	wp.machine = machine;
 	execute_async_wait(&sdlwindow_video_window_destroy_wt, &wp);
 
 	// free the render target, after the textures!
 	if (window->target != NULL)
 		render_target_free(window->target);
 
-	// free the event
-	osd_event_free(window->rendered_event);
+	// free the lock
+	osd_lock_free(window->render_lock);
 
 	// free the window itself
 	free(window);
 }
 
-
 //============================================================
 //  pick_best_mode
 //============================================================
 
-#if SDL_VERSION_ATLEAST(1,3,0)
 static void pick_best_mode(sdl_window_info *window, int *fswidth, int *fsheight)
 {
 	int minimum_width, minimum_height, target_width, target_height;
-	int i;
-	int num;
-	float size_score, best_score = 0.0f;
-
-	// determine the minimum width/height for the selected target
-	render_target_get_minimum_size(window->target, &minimum_width, &minimum_height);
-
-	// use those as the target for now
-	target_width = minimum_width * MAX(1, window->prescale);
-	target_height = minimum_height * MAX(1, window->prescale);
-
-	// if we're not stretching, allow some slop on the minimum since we can handle it
-	{
-		minimum_width -= 4;
-		minimum_height -= 4;
-	}
-
-	num = SDL_GetNumDisplayModes();
-	
-	if (num == 0)
-	{
-		mame_printf_error("SDL: No modes available?!\n");
-		exit(-1);
-	}
-	else
-	{
-		for (i = 0; i < num; ++i)
-		{
-			SDL_DisplayMode mode;
-			SDL_GetDisplayMode(i, &mode);
-
-			// compute initial score based on difference between target and current
-			size_score = 1.0f / (1.0f + fabsf((INT32)mode.w - target_width) + fabsf((INT32)mode.h - target_height));
-
-			// if the mode is too small, give a big penalty
-			if (mode.w < minimum_width || mode.h < minimum_height)
-				size_score *= 0.01f;
-
-			// if mode is smaller than we'd like, it only scores up to 0.1
-			if (mode.w < target_width || mode.h < target_height)
-				size_score *= 0.1f;
-
-			// if we're looking for a particular mode, that's a winner
-			if (mode.w == window->maxwidth && mode.h == window->maxheight)
-				size_score = 2.0f;
-
-			// refresh adds some points
-			if (window->refresh)
-				size_score *= 1.0f / (1.0f + fabsf(window->refresh - mode.refresh_rate) / 10.0f);
-
-			mame_printf_verbose("%4dx%4d@%2d -> %f\n", (int)mode.w, (int)mode.h, (int) mode.refresh_rate, size_score);
-
-			// best so far?
-			if (size_score > best_score)
-			{
-				best_score = size_score;
-				*fswidth = mode.w;
-				*fsheight = mode.h;
-			}
-
-		}
-	}
-}
-#else
-static void pick_best_mode(sdl_window_info *window, int *fswidth, int *fsheight)
-{
-	int minimum_width, minimum_height, target_width, target_height;
-	int i;
-	float size_score, best_score = 0.0f;
 	SDL_Rect **modes;
+	int i;
+	float size_score, best_score = 0.0f;
 
 	// determine the minimum width/height for the selected target
 	render_target_get_minimum_size(window->target, &minimum_width, &minimum_height);
 
 	// use those as the target for now
-	target_width = minimum_width * MAX(1, window->prescale);
-	target_height = minimum_height * MAX(1, window->prescale);
+	target_width = minimum_width * MAX(1, video_config.prescale);
+	target_height = minimum_height * MAX(1, video_config.prescale);
 
 	// if we're not stretching, allow some slop on the minimum since we can handle it
 	{
@@ -994,17 +956,8 @@ static void pick_best_mode(sdl_window_info *window, int *fswidth, int *fsheight)
 		minimum_height -= 4;
 	}
 
-#if defined(SDLMAME_WIN32)
-	/*
-	 *  We need to do this here. If SDL_ListModes is
-	 * called in init_monitors, the call will crash
-	 * on win32
-	 */
 	modes = SDL_ListModes(NULL, SDL_FULLSCREEN | SDL_DOUBLEBUF);
-#else
-	modes = window->monitor->modes;
-#endif
-	
+
 	if (modes == (SDL_Rect **)0)
 	{
 		mame_printf_error("SDL: No modes available?!\n");
@@ -1047,24 +1000,26 @@ static void pick_best_mode(sdl_window_info *window, int *fswidth, int *fsheight)
 		}
 	}
 }
-#endif
+
+
 
 //============================================================
 //  sdlwindow_video_window_update
 //  (main thread)
 //============================================================
 
-void sdlwindow_video_window_update(running_machine *machine, sdl_window_info *window)
+void sdlwindow_video_window_update(sdl_window_info *window)
 {
 
 	ASSERT_MAIN_THREAD();
-	
+
 	// adjust the cursor state
-	sdlwindow_update_cursor_state(machine, window);
+	sdlwindow_update_cursor_state();
 
 	// if we're visible and running and not in the middle of a resize, draw
 	if (window->target != NULL)
 	{
+		int got_lock = TRUE;
 		int tempwidth, tempheight;
 		
 		// see if the games video mode has changed
@@ -1075,32 +1030,53 @@ void sdlwindow_video_window_update(running_machine *machine, sdl_window_info *wi
 			window->minheight = tempheight;
 			if (!window->fullscreen)
 			{
-				sdlwindow_blit_surface_size(window, window->width, window->height);
-				sdlwindow_resize(window, window->blitwidth, window->blitheight);
+				sdl_info *sdl = window->dxdata;
+				sdlwindow_blit_surface_size(window, window->sdlsurf->w, window->sdlsurf->h);
+				sdlwindow_resize(window, sdl->blitwidth, sdl->blitheight);
 			}
 			else if (video_config.switchres)
 			{
 				pick_best_mode(window, &tempwidth, &tempheight);
 				sdlwindow_resize(window, tempwidth, tempheight);
 			}
+
+			if (video_config.yuv_mode != VIDEO_YUV_MODE_NONE)
+			{
+				yuv_overlay_init(window);
+			}
 		}
 
-		// only render if we have been signalled 
-		if (osd_event_wait(window->rendered_event, 0))
+// this: 'osd_lock_acquire', just to 'see' if rendering was still happening
+// is invalid.
+// 'osd_lock_acquire' puts us to the waiting queue and we will miss to be in sync with real-time
+// but throttle actually means to be in real time, i.e. to not render a few frames,
+// while rendering is still in progress is all fine ..
+#if 0
+		// only block if we're throttled
+		if (video_config.throttle) 
+			osd_lock_acquire(window->render_lock);
+		else
+#endif
+			got_lock = osd_lock_try(window->render_lock);
+
+		// only render if we were able to get the lock
+		if (got_lock)
 		{
 			worker_param wp;
 			const render_primitive_list *primlist;
 
 			clear_worker_param(&wp);
 
+			// don't hold the lock; we just used it to see if rendering was still happening
+			osd_lock_release(window->render_lock);
+
 			// ensure the target bounds are up-to-date, and then get the primitives
-			primlist = window->get_primitives(window);
+			primlist = (*draw.window_get_primitives)(window);
 
 			// and redraw now
 
 			wp.list = primlist;
 			wp.window = window;
-			wp.machine = machine;
 
 			execute_async(&draw_video_contents_wt, &wp);
 		}
@@ -1115,17 +1091,76 @@ void sdlwindow_video_window_update(running_machine *machine, sdl_window_info *wi
 
 static void set_starting_view(running_machine *machine, int index, sdl_window_info *window, const char *view)
 {
-	const char *defview = options_get_string(mame_options(), SDLOPTION_VIEW( ));
-	int viewindex;
+	int viewindex = -1;
 
 	ASSERT_MAIN_THREAD();
 
-	// choose non-auto over auto
-	if (strcmp(view, "auto") == 0 && strcmp(defview, "auto") != 0)
-		view = defview;
+	// NULL is the same as auto
+	if (view == NULL)
+		view = SDLOPTVAL_AUTO;
 
-	// query the video system to help us pick a view
-	viewindex = video_get_view_for_target(machine, window->target, view, index, video_config.numscreens);
+	// auto view just selects the nth view
+
+	if (strcmp(view, SDLOPTVAL_AUTO) != 0)
+	{
+		// scan for a matching view name
+		for (viewindex = 0; ; viewindex++)
+		{
+			const char *name = render_target_get_view_name(window->target, viewindex);
+
+			// stop scanning if we hit NULL
+			if (name == NULL)
+			{
+				viewindex = -1;
+				break;
+			}
+			if (mame_strnicmp(name, view, strlen(view)) == 0)
+				break;
+		}
+	}
+
+	// if we don't have a match, default to the nth view
+	if (viewindex == -1)
+	{
+		int scrcount;
+
+		// count the number of screens
+		scrcount = video_screen_count(machine->config);
+		
+		// if we have enough screens to be one per monitor, assign in order
+		if (video_config.numscreens >= scrcount)
+		{
+			// find the first view with this screen and this screen only
+			for (viewindex = 0; ; viewindex++)
+			{
+				UINT32 viewscreens = render_target_get_view_screens(window->target, viewindex);
+				if (viewscreens == (1 << index))
+					break;
+				if (viewscreens == 0)
+				{
+					viewindex = -1;
+					break;
+				}
+			}
+		}
+
+		// otherwise, find the first view that has all the screens
+		if (viewindex == -1)
+		{
+			for (viewindex = 0; ; viewindex++)
+			{
+				UINT32 viewscreens = render_target_get_view_screens(window->target, viewindex);
+				if (viewscreens == (1 << scrcount) - 1)
+					break;
+				if (viewscreens == 0)
+					break;
+			}
+		}
+	}
+
+	// make sure it's a valid view
+	if (render_target_get_view_name(window->target, viewindex) == NULL)
+		viewindex = 0;
 
 	// set the view
 	render_target_set_view(window->target, viewindex);
@@ -1140,9 +1175,8 @@ static void set_starting_view(running_machine *machine, int index, sdl_window_in
 
 static OSDWORK_CALLBACK( complete_create_wt )
 {
-	worker_param *		wp = (worker_param *) param;
-	sdl_window_info *	window = wp->window;
-	
+	worker_param *wp = (worker_param *) param;
+	sdl_window_info *window = wp->window;
 	int tempwidth, tempheight;
 	static int result[2] = {0,1};
 
@@ -1151,6 +1185,8 @@ static OSDWORK_CALLBACK( complete_create_wt )
 
 	if (window->fullscreen)
 	{
+
+		window->extra_flags = SDL_FULLSCREEN;
 		// default to the current mode exactly
 		tempwidth = window->monitor->monitor_width;
 		tempheight = window->monitor->monitor_height;
@@ -1161,12 +1197,15 @@ static OSDWORK_CALLBACK( complete_create_wt )
 	}
 	else if (window->windowed_width)
 	{
+		window->extra_flags = SDL_RESIZABLE;
 		// if we have a remembered size force the new window size to it
 		tempwidth = window->windowed_width;
 		tempheight = window->windowed_height;
 	}
 	else
 	{
+		window->extra_flags = SDL_RESIZABLE;
+
 		if (window->startmaximized)
 		{
 			tempwidth = tempheight = 0;
@@ -1178,106 +1217,188 @@ static OSDWORK_CALLBACK( complete_create_wt )
 			   instead of letting sdlwindow_blit_surface_size() resize it
 			   this stops the window from "flashing" from the wrong aspect
 			   size to the right one at startup. */
-			tempwidth = (window->maxwidth != 0) ? window->maxwidth : gx_screenWidth();
+			tempwidth = (window->maxwidth != 0) ? window->maxwidth : 640;
 			tempheight = (window->maxheight != 0) ? window->maxheight : 480;
 
 			get_min_bounds(window, &tempwidth, &tempheight, video_config.keepaspect );
 		}
 	}
 
+#ifndef NO_OPENGL
+	if (video_config.mode  == VIDEO_MODE_OPENGL)
+	{
+		window->extra_flags |= SDL_OPENGL;
+
+ 		SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 );
+		
+		#if (SDL_VERSION_ATLEAST(1,2,10))
+ 		#if (!SDL_VERSION_ATLEAST(1,3,0))
+		if (options_get_bool(mame_options(), SDLOPTION_WAITVSYNC))
+		{
+			SDL_GL_SetAttribute(SDL_GL_SWAP_CONTROL, 1);
+		}
+		else
+		{
+			SDL_GL_SetAttribute(SDL_GL_SWAP_CONTROL, 0);
+		}
+		#endif
+		#endif
+	}
+
+#ifdef USE_DISPATCH_GL
+	if ((video_config.mode  == VIDEO_MODE_OPENGL) && !dll_loaded)
+	{
+		/*
+		 *  directfb and and x11 use this env var
+		 *   SDL_VIDEO_GL_DRIVER
+		 */
+		const char *e;
+
+		e=getenv(SDLENV_GL_LIB);
+		
+#ifdef SDLMAME_MACOSX
+		/* Vas Crabb: Default GL-lib for MACOSX */
+		if (!e)
+			e = "/System/Library/Frameworks/OpenGL.framework/Libraries/libGL.dylib";
+#endif
+		if (SDL_GL_LoadLibrary(e) != 0) // Load library (default for e==NULL
+		{
+			fatalerror("Unable to load default library: %s\n", e);
+		}
+       	mame_printf_verbose("Loaded opengl shared library: %s\n", e ? e : "<default>");
+    	gl_dispatch = auto_malloc(sizeof(osd_gl_dispatch));
+        dll_loaded=1;
+	}
+#endif
+#endif
+	// create the SDL surface (which creates the window in windowed mode)
+	if (video_config.yuv_mode == VIDEO_YUV_MODE_NONE)
+		window->sdlsurf = SDL_SetVideoMode(tempwidth, tempheight, 
+						   0, SDL_SWSURFACE | SDL_DOUBLEBUF | SDL_ANYFORMAT | window->extra_flags);
+	else
+		window->sdlsurf = SDL_SetVideoMode(tempwidth, tempheight, 
+					   0, SDL_SWSURFACE | SDL_ANYFORMAT |window->extra_flags);
+
+	if (!window->sdlsurf)
+		return (void *) &result[1];
+		
+	if ( (video_config.mode  == VIDEO_MODE_OPENGL) && !(window->sdlsurf->flags & SDL_OPENGL) )
+	{
+		fprintf(stderr, "OpenGL not supported on this driver!\n");
+		return (void *) &result[1];
+	}
+
 	// initialize the drawing backend
-	if (window->create(window, tempwidth, tempheight))
+	if ((*draw.window_init)(window))
 		return (void *) &result[1];
 
-	// Make sure we have a consistent state
-	SDL_ShowCursor(0);
-	SDL_ShowCursor(1);
+	if (video_config.yuv_mode != VIDEO_YUV_MODE_NONE)
+	{
+		yuv_overlay_init(window);
+	}
+
+	// set the window title
+	SDL_WM_SetCaption(window->title, "SDLMAME");
 
 	return (void *) &result[0];
 }
-
 
 //============================================================
 //  draw_video_contents
 //  (window thread)
 //============================================================
 
-static void measure_fps(sdl_window_info *window, UINT32 dc, int update)
+#ifndef SDLMAME_WIN32
+static int64_t getusecs(void)
 {
+    struct timeval tv;
+    int64_t res=-1;
+
+    if ( 0==gettimeofday(&tv, NULL) )
+    {
+        res  = tv.tv_sec;
+        res *= 1000000L;
+        res += tv.tv_usec;
+    }
+
+    return res;
+}
+#endif
+
+static OSDWORK_CALLBACK( draw_video_contents_wt )
+{
+	#ifndef SDLMAME_WIN32
 	const unsigned long frames_skip4fps = 100;
 	static int64_t lastTime=0, sumdt=0, startTime=0;
 	static unsigned long frames = 0;
 	int64_t currentTime, t0;
 	double dt;
-	double tps;
-	osd_ticks_t tps_t;
-	
-	tps_t = osd_ticks_per_second();
-	tps = (double) tps_t;
-	
-	t0 = osd_ticks();
-
-	window->draw(window, dc, update);
-
-	frames++;
-	currentTime = osd_ticks();
-	if(startTime==0||frames==frames_skip4fps)
-		startTime=currentTime;
-	if( frames>=frames_skip4fps )
-		sumdt+=currentTime-t0;
-	if( (currentTime-lastTime)>1L*osd_ticks_per_second() && frames>frames_skip4fps )
-	{
-		dt = (double) (currentTime-startTime) / tps; // in decimale sec.
-		mame_printf_info("%6.2lfs, %4lu F, "
-	          "avrg game: %5.2lf FPS %.2lf ms/f, "
-	          "avrg video: %5.2lf FPS %.2lf ms/f, "
-	          "last video: %5.2lf FPS %.2lf ms/f\n", 
-		  dt, frames-frames_skip4fps, 
-		  (double)(frames-frames_skip4fps)/dt,                             // avrg game fps
-		  ( (currentTime-startTime) / ((frames-frames_skip4fps)) ) * 1000.0 / osd_ticks_per_second(),
-		  (double)(frames-frames_skip4fps)/((double)(sumdt) / tps), // avrg vid fps
-		  ( sumdt / ((frames-frames_skip4fps)) ) * 1000.0 / tps,
-		  1.0/((currentTime-t0) / osd_ticks_per_second()), // this vid fps
-		  (currentTime-t0) * 1000.0 / tps
-		);
-		lastTime = currentTime;
-	}
-}
-
-static OSDWORK_CALLBACK( draw_video_contents_wt )
-{
+	#endif
 	UINT32 	dc =		0;
 	int 	update = 	1;
 	worker_param *wp = (worker_param *) param;
 	sdl_window_info *window = wp->window;
 	
 	ASSERT_REDRAW_THREAD();
-	
-	// Some configurations require events to be polled in the worker thread
-	sdlinput_process_events_buf(wp->machine);
+	#ifdef SDLMAME_WIN32
+	sdlinput_process_events_buf();
+	#endif
 
 	window->primlist = wp->list;
-
-	// if no bitmap, just fill
-	if (window->primlist == NULL)
+	osd_lock_acquire(window->render_lock);
+	if (window->sdlsurf)
 	{
-	}
-	// otherwise, render with our drawing system
-	else
-	{
-		if( video_config.perftest )
-			measure_fps(window, dc, update);
-		else 
-			window->draw(window, dc, update);
-	}
+		// if no bitmap, just fill
+		if (window->primlist == NULL)
+		{
+		}
 
-	/* all done, ready for next */
-	osd_event_set(window->rendered_event);
+		// otherwise, render with our drawing system
+		else
+		{
+			#ifndef SDLMAME_WIN32
+			if( video_config.perftest )
+			{
+				t0 = getusecs();
+
+				(*draw.window_draw)(window, dc, update);
+
+				frames++;
+				currentTime = getusecs();
+				if(startTime==0||frames==frames_skip4fps)
+					startTime=currentTime;
+				if( frames>=frames_skip4fps )
+					sumdt+=currentTime-t0;
+				if( (currentTime-lastTime)>1L*1000000L && frames>frames_skip4fps )
+				{
+					dt = (double)( ((currentTime-startTime)/10000L) ) / 100.0 ; // in decimale sec.
+					mame_printf_info("%6.2lfs, %4lu F, "
+				          "avrg game: %5.2lf FPS %.2lf ms/f, "
+				          "avrg video: %5.2lf FPS %.2lf ms/f, "
+				          "last video: %5.2lf FPS %.2lf ms/f\n", 
+					  dt, frames-frames_skip4fps, 
+					  (double)(frames-frames_skip4fps)/dt,                             // avrg game fps
+					  ( (currentTime-startTime) / ((frames-frames_skip4fps)) ) /1000.0,
+					  (double)(frames-frames_skip4fps)/((double)(sumdt/10000L)/100.0), // avrg vid fps
+					  ( sumdt / ((frames-frames_skip4fps)) ) /1000.0,
+					  1.0/((currentTime-t0) / 1000000.0), // this vid fps
+					  (currentTime-t0) / 1000.0
+					);
+					lastTime = currentTime;
+				}
+			} 
+			else 
+			#endif
+			{
+				(*draw.window_draw)(window, dc, update);
+			}
+		}
+	}
+	osd_lock_release(window->render_lock);
 	free(wp);
 	
 	return NULL;
 }
-
 
 //============================================================
 //  constrain_to_aspect_ratio
@@ -1363,7 +1484,6 @@ static void constrain_to_aspect_ratio(sdl_window_info *window, int *window_width
 	*window_height = visheight;
 }
 
-
 //============================================================
 //  get_min_bounds
 //  (window thread)
@@ -1413,7 +1533,6 @@ static void get_min_bounds(sdl_window_info *window, int *window_width, int *wind
 	*window_height = minheight;
 }
 
-
 //============================================================
 //  get_max_bounds
 //  (window thread)
@@ -1444,7 +1563,7 @@ static void get_max_bounds(sdl_window_info *window, int *window_width, int *wind
 	// constrain to fit
 	if (constrain)
 		constrain_to_aspect_ratio(window, &maxwidth, &maxheight, WMSZ_BOTTOMRIGHT);
-	//else
+	else
 	{
 		maxwidth -= WINDOW_DECORATION_WIDTH;
 		maxheight -= WINDOW_DECORATION_HEIGHT;

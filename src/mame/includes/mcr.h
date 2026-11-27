@@ -5,10 +5,6 @@
 **************************************************************************/
 
 #include "cpu/z80/z80daisy.h"
-#include "machine/z80ctc.h"
-#include "machine/z80pio.h"
-#include "machine/z80sio.h"
-#include "machine/6821pia.h"
 
 /* constants */
 #define MAIN_OSC_MCR_I		XTAL_19_968MHz
@@ -16,7 +12,7 @@
 
 /*----------- defined in drivers/mcr.c -----------*/
 
-WRITE8_DEVICE_HANDLER( mcr_ipu_sio_transmit );
+WRITE8_HANDLER( mcr_ipu_sio_transmit );
 
 
 
@@ -24,12 +20,8 @@ WRITE8_DEVICE_HANDLER( mcr_ipu_sio_transmit );
 
 extern attotime mcr68_timing_factor;
 
-extern const z80_daisy_chain mcr_daisy_chain[];
-extern const z80_daisy_chain mcr_ipu_daisy_chain[];
-extern const z80ctc_interface mcr_ctc_intf;
-extern const z80ctc_interface nflfoot_ctc_intf;
-extern const z80pio_interface nflfoot_pio_intf;
-extern const z80sio_interface nflfoot_sio_intf;
+extern const struct z80_irq_daisy_chain mcr_daisy_chain[];
+extern const struct z80_irq_daisy_chain mcr_ipu_daisy_chain[];
 extern UINT8 mcr_cocktail_flip;
 
 extern const gfx_layout mcr_bg_layout;
@@ -38,10 +30,6 @@ extern const gfx_layout mcr_sprite_layout;
 extern UINT32 mcr_cpu_board;
 extern UINT32 mcr_sprite_board;
 extern UINT32 mcr_ssio_board;
-
-extern const pia6821_interface zwackery_pia0_intf;
-extern const pia6821_interface zwackery_pia1_intf;
-extern const pia6821_interface zwackery_pia2_intf;
 
 MACHINE_START( mcr );
 MACHINE_RESET( mcr );
@@ -64,8 +52,12 @@ WRITE16_HANDLER( mcr68_6840_lower_w );
 READ16_HANDLER( mcr68_6840_upper_r );
 READ16_HANDLER( mcr68_6840_lower_r );
 
-READ8_DEVICE_HANDLER( mcr_ipu_sio_r );
-WRITE8_DEVICE_HANDLER( mcr_ipu_sio_w );
+READ8_HANDLER( mcr_ipu_pio_0_r );
+READ8_HANDLER( mcr_ipu_pio_1_r );
+READ8_HANDLER( mcr_ipu_sio_r );
+WRITE8_HANDLER( mcr_ipu_pio_0_w );
+WRITE8_HANDLER( mcr_ipu_pio_1_w );
+WRITE8_HANDLER( mcr_ipu_sio_w );
 WRITE8_HANDLER( mcr_ipu_laserdisk_w );
 READ8_HANDLER( mcr_ipu_watchdog_r );
 WRITE8_HANDLER( mcr_ipu_watchdog_w );
@@ -102,6 +94,7 @@ WRITE8_HANDLER( mcr3_videoram_w );
 WRITE8_HANDLER( spyhunt_videoram_w );
 WRITE8_HANDLER( spyhunt_alpharam_w );
 
+VIDEO_START( mcr3 );
 VIDEO_START( mcrmono );
 VIDEO_START( spyhunt );
 

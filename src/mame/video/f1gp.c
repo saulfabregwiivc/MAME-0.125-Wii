@@ -1,4 +1,5 @@
 #include "driver.h"
+#include "deprecat.h"
 #include "video/konamiic.h"
 #include "f1gp.h"
 
@@ -10,7 +11,8 @@ UINT16 *f1gpb_rozregs, *f1gpb_fgregs;
 size_t f1gp_spr1cgram_size,f1gp_spr2cgram_size;
 
 static UINT16 *zoomdata;
-static int flipscreen,gfxctrl;
+static int dirtygfx,flipscreen,gfxctrl;
+static UINT8 *dirtychar;
 
 #define TOTAL_CHARS 0x800
 
@@ -54,33 +56,37 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( f1gp )
 {
-	roz_tilemap = tilemap_create(machine, f1gp_get_roz_tile_info,tilemap_scan_rows,16,16,64,64);
-	fg_tilemap =  tilemap_create(machine, get_fg_tile_info,      tilemap_scan_rows, 8, 8,64,32);
+	roz_tilemap = tilemap_create(f1gp_get_roz_tile_info,tilemap_scan_rows,16,16,64,64);
+	fg_tilemap =  tilemap_create(get_fg_tile_info,      tilemap_scan_rows, 8, 8,64,32);
 
 	K053936_wraparound_enable(0, 1);
 	K053936_set_offset(0, -58, -2);
 
 	tilemap_set_transparent_pen(fg_tilemap,0xff);
 
-	zoomdata = (UINT16 *)memory_region(machine, "gfx4");
-	gfx_element_set_source(machine->gfx[3], (UINT8 *)zoomdata);
+	dirtychar = auto_malloc(TOTAL_CHARS);
+	memset(dirtychar,1,TOTAL_CHARS);
+
+	zoomdata = (UINT16 *)memory_region(REGION_GFX4);
 }
 
 VIDEO_START( f1gpb )
 {
-	roz_tilemap = tilemap_create(machine, f1gp_get_roz_tile_info,tilemap_scan_rows,16,16,64,64);
-	fg_tilemap =  tilemap_create(machine, get_fg_tile_info,      tilemap_scan_rows, 8, 8,64,32);
+	roz_tilemap = tilemap_create(f1gp_get_roz_tile_info,tilemap_scan_rows,16,16,64,64);
+	fg_tilemap =  tilemap_create(get_fg_tile_info,      tilemap_scan_rows, 8, 8,64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0xff);
 
-	zoomdata = (UINT16 *)memory_region(machine, "gfx4");
-	gfx_element_set_source(machine->gfx[3], (UINT8 *)zoomdata);
+	dirtychar = auto_malloc(TOTAL_CHARS);
+	memset(dirtychar,1,TOTAL_CHARS);
+
+	zoomdata = (UINT16 *)memory_region(REGION_GFX4);
 }
 
 VIDEO_START( f1gp2 )
 {
-	roz_tilemap = tilemap_create(machine, f1gp2_get_roz_tile_info,tilemap_scan_rows,16,16,64,64);
-	fg_tilemap =  tilemap_create(machine, get_fg_tile_info,       tilemap_scan_rows, 8, 8,64,32);
+	roz_tilemap = tilemap_create(f1gp2_get_roz_tile_info,tilemap_scan_rows,16,16,64,64);
+	fg_tilemap =  tilemap_create(get_fg_tile_info,       tilemap_scan_rows, 8, 8,64,32);
 
 	K053936_wraparound_enable(0, 1);
 	K053936_set_offset(0, -48, -21);
@@ -90,6 +96,11 @@ VIDEO_START( f1gp2 )
 
 	tilemap_set_scrolldx(fg_tilemap,-80,0);
 	tilemap_set_scrolldy(fg_tilemap,-26,0);
+
+	dirtychar = auto_malloc(TOTAL_CHARS);
+	memset(dirtychar,1,TOTAL_CHARS);
+
+	zoomdata = (UINT16 *)memory_region(REGION_GFX4);
 }
 
 
@@ -106,8 +117,13 @@ READ16_HANDLER( f1gp_zoomdata_r )
 
 WRITE16_HANDLER( f1gp_zoomdata_w )
 {
+	int oldword = zoomdata[offset];
 	COMBINE_DATA(&zoomdata[offset]);
-	gfx_element_mark_dirty(space->machine->gfx[3], offset / 64);
+	if (oldword != zoomdata[offset])
+	{
+		dirtygfx = 1;
+		dirtychar[offset / 64] = 1;
+	}
 }
 
 READ16_HANDLER( f1gp_rozvideoram_r )
@@ -226,15 +242,15 @@ static void f1gp_draw_sprites(running_machine *machine,bitmap_t *bitmap,const re
 				else
 					code = f1gp_spr2cgram[map_start % (f1gp_spr2cgram_size/2)];
 
-				pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[1 + chip],
+				pdrawgfxzoom(bitmap,machine->gfx[1 + chip],
 						code,
 						color,
 						flipx,flipy,
 						sx,sy,
+						cliprect,TRANSPARENCY_PEN,15,
 						0x1000 * zoomx,0x1000 * zoomy,
-						machine->priority_bitmap,
 //                      pri ? 0 : 0x2);
-						primask,15);
+						primask);
 				map_start++;
 			}
 
@@ -276,7 +292,7 @@ static void f1gpb_draw_sprites(running_machine *machine, bitmap_t *bitmap,const 
 		if((spriteram16[attr_start + 1] & 0x00f0) && (spriteram16[attr_start + 1] & 0x00f0) != 0xc0)
 		{
 			printf("attr %X\n",spriteram16[attr_start + 1] & 0x00f0);
-			code = mame_rand(machine);
+			code = mame_rand(Machine);
 		}
 
 /*
@@ -293,31 +309,51 @@ static void f1gpb_draw_sprites(running_machine *machine, bitmap_t *bitmap,const 
 			gfx = 0;
 		}
 
-		pdrawgfx_transpen(bitmap,cliprect,machine->gfx[1 + gfx],
+		pdrawgfx(bitmap,machine->gfx[1 + gfx],
 			code,
 			color,
 			flipx,flipy,
 			x,y,
-			machine->priority_bitmap,
-			pri ? 0 : 0x2,15);
+			cliprect,TRANSPARENCY_PEN,15,
+			pri ? 0 : 0x2);
 
 		// wrap around x
-		pdrawgfx_transpen(bitmap,cliprect,machine->gfx[1 + gfx],
+		pdrawgfx(bitmap,machine->gfx[1 + gfx],
 			code,
 			color,
 			flipx,flipy,
 			x - 512,y,
-			machine->priority_bitmap,
-			pri ? 0 : 0x2,15);
+			cliprect,TRANSPARENCY_PEN,15,
+			pri ? 0 : 0x2);
 	}
 }
 
 
 VIDEO_UPDATE( f1gp )
 {
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
+	if (dirtygfx)
+	{
+		int i;
 
-	K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,0,0,1);
+		dirtygfx = 0;
+
+		for (i = 0;i < TOTAL_CHARS;i++)
+		{
+			if (dirtychar[i])
+			{
+				dirtychar[i] = 0;
+				decodechar(screen->machine->gfx[3],i,(UINT8 *)zoomdata);
+			}
+		}
+
+		tilemap_mark_all_tiles_dirty(roz_tilemap);
+	}
+
+
+
+	fillbitmap(priority_bitmap, 0, cliprect);
+
+	K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,0,0);
 
 	tilemap_draw(bitmap,cliprect,fg_tilemap,0,1);
 
@@ -340,6 +376,24 @@ VIDEO_UPDATE( f1gpb )
 	UINT32 startx,starty;
 	int incxx,incxy,incyx,incyy;
 
+	if (dirtygfx)
+	{
+		int i;
+
+		dirtygfx = 0;
+
+		for (i = 0;i < TOTAL_CHARS;i++)
+		{
+			if (dirtychar[i])
+			{
+				dirtychar[i] = 0;
+				decodechar(screen->machine->gfx[3],i,(UINT8 *)zoomdata);
+			}
+		}
+
+		tilemap_mark_all_tiles_dirty(roz_tilemap);
+	}
+
 	incxy = (INT16)f1gpb_rozregs[1];
 	incyx = -incxy;
 	incxx = incyy = (INT16)f1gpb_rozregs[3];
@@ -348,7 +402,7 @@ VIDEO_UPDATE( f1gpb )
 
 	tilemap_set_scrolly(fg_tilemap,0,f1gpb_fgregs[0] + 8);
 
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
+	fillbitmap(priority_bitmap, 0, cliprect);
 
 	tilemap_draw_roz(bitmap, cliprect, roz_tilemap,
 		startx << 13, starty << 13,
@@ -415,19 +469,21 @@ static void f1gp2_draw_sprites(running_machine *machine,bitmap_t *bitmap,const r
 				map_start++;
 
 				if (flipscreen)
-					drawgfxzoom_transpen(bitmap,cliprect,machine->gfx[1],
+					drawgfxzoom(bitmap,machine->gfx[1],
 							code,
 							color,
 							!flipx,!flipy,
 							304-sx,208-sy,
-							zoomx << 11,zoomy << 11,15);
+							cliprect,TRANSPARENCY_PEN,15,
+							zoomx << 11,zoomy << 11);
 				else
-					drawgfxzoom_transpen(bitmap,cliprect,machine->gfx[1],
+					drawgfxzoom(bitmap,machine->gfx[1],
 							code,
 							color,
 							flipx,flipy,
 							sx,sy,
-							zoomx << 11,zoomy << 11,15);
+							cliprect,TRANSPARENCY_PEN,15,
+							zoomx << 11,zoomy << 11);
 			}
 		}
 	}
@@ -437,24 +493,24 @@ static void f1gp2_draw_sprites(running_machine *machine,bitmap_t *bitmap,const r
 VIDEO_UPDATE( f1gp2 )
 {
 	if (gfxctrl & 4)	/* blank screen */
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+		fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 	else
 	{
 		switch (gfxctrl & 3)
 		{
 			case 0:
-				K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,TILEMAP_DRAW_OPAQUE,0,1);
+				K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,TILEMAP_DRAW_OPAQUE,0);
 				f1gp2_draw_sprites(screen->machine,bitmap,cliprect);
 				tilemap_draw(bitmap,cliprect,fg_tilemap,0,0);
 				break;
 			case 1:
-				K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,TILEMAP_DRAW_OPAQUE,0,1);
+				K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,TILEMAP_DRAW_OPAQUE,0);
 				tilemap_draw(bitmap,cliprect,fg_tilemap,0,0);
 				f1gp2_draw_sprites(screen->machine,bitmap,cliprect);
 				break;
 			case 2:
 				tilemap_draw(bitmap,cliprect,fg_tilemap,TILEMAP_DRAW_OPAQUE,0);
-				K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,0,0,1);
+				K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,0,0);
 				f1gp2_draw_sprites(screen->machine,bitmap,cliprect);
 				break;
 #ifdef MAME_DEBUG

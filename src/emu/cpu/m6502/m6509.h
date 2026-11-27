@@ -19,27 +19,25 @@
  *
  *****************************************************************************/
 
-#pragma once
-
-#ifndef __M6509_H__
+#ifndef _M6509_H
 #define _M6509_H
 
 #include "m6502.h"
 
-enum
-{
+enum {
 	M6509_PC=1, M6509_S, M6509_P, M6509_A, M6509_X, M6509_Y,
 	M6509_EA, M6509_ZP, M6509_NMI_STATE, M6509_IRQ_STATE, M6509_SO_STATE,
 	M6509_PC_BANK, M6509_IND_BANK
 };
 
 #define M6509_IRQ_LINE					M6502_IRQ_LINE
-/* use cpu_set_input_line(cpudevice, M6509_SET_OVERFLOW, level)
+/* use cpunum_set_input_line(machine, cpu, M6509_SET_OVERFLOW, level)
    to change level of the so input line
    positiv edge sets overflow flag */
 #define M6509_SET_OVERFLOW 3
 
-CPU_GET_INFO( m6509 );
-#define CPU_M6509 CPU_GET_INFO_NAME( m6509 )
+void m6509_get_info(UINT32 state, cpuinfo *info);
 
-#endif /* __M6509_H__ */
+#endif /* _M6509_H */
+
+

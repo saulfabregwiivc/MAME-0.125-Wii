@@ -12,30 +12,8 @@
 static int layer_colorbase[4];
 static INT32 gx_tilebanks[8], gx_oldbanks[8];
 static int gx_tilemode, gx_rozenable, psac_colorbase, last_psac_colorbase;
-static int gx_specialrozenable; // type 1 roz, with voxel height-map, rendered from 2 source tilemaps (which include height data) to temp bitmap for further processing
 static tilemap *gx_psac_tilemap, *gx_psac_tilemap2;
 extern UINT32 *gx_psacram, *gx_subpaletteram32;
-
-/* On Type-1 the K053936 output is rendered to these temporary bitmaps as raw data
-   the 'voxel' effect to give the pixels height is a post-process operation on the
-   output of the K053936 (this can clearly be seen in videos as large chunks of
-   scenary flicker when in the distance due to single pixels in the K053936 output
-   becoming visible / invisible due to drawing precision.
-
-   -- however, progress on this has stalled as our K053936 doesn't seem to give
-      the right output for post processing, I suspect the game is using some
-      unsupported flipping modes (probably due to the way it's hooked up to the
-      rest of the chips) which is causing entirely the wrong output.
-
-   -- furthermore machine/konamigx.c (!) contains it's own implementation of
-      the K053936_zoom_draw named K053936GP_zoom_draw ... It really shouldn't do,
-      epsecially not in 'machine', which isn't meant to be video related.
-
-
-   */
-static bitmap_t *gxtype1_roz_dstbitmap;
-static bitmap_t *gxtype1_roz_dstbitmap2;
-static rectangle gxtype1_roz_dstbitmapclip;
 
 static void (*game_tile_callback)(int layer, int *code, int *color, int *flags);
 
@@ -56,7 +34,7 @@ static TILE_GET_INFO( get_gx_psac_tile_info )
 static TILE_GET_INFO( get_gx_psac3_tile_info )
 {
 	int tileno, colour, flip;
-	UINT8 *tmap = memory_region(machine, "gfx4");
+	UINT8 *tmap = memory_region(REGION_GFX4);
 
 	tileno = tmap[tile_index*2] | ((tmap[(tile_index*2)+1] & 0x0f)<<8);
 	colour = (psac_colorbase << 8);
@@ -70,7 +48,7 @@ static TILE_GET_INFO( get_gx_psac3_tile_info )
 
 /* PSAC4 */
 /* these tilemaps are weird in both format and content, one of them
-   doesn't really look like it should be displayed? - it's height data */
+   doesn't really look like it should be displayed? */
 static TILE_GET_INFO( get_gx_psac1a_tile_info )
 {
 	int tileno, colour, flipx,flipy;
@@ -79,13 +57,8 @@ static TILE_GET_INFO( get_gx_psac1a_tile_info )
 	colour = 0;
 
 	tileno = (gx_psacram[tile_index*2] & 0x00003fff)>>0;
-
-	// scanrows
-	//flipx  = (gx_psacram[tile_index*2+1] & 0x00800000)>>23;
-	//flipy  = (gx_psacram[tile_index*2+1] & 0x00400000)>>22;
-	// scancols
-	flipy  = (gx_psacram[tile_index*2+1] & 0x00800000)>>23;
-	flipx  = (gx_psacram[tile_index*2+1] & 0x00400000)>>22;
+	flipx  = (gx_psacram[tile_index*2+1] & 0x00800000)>>23;
+	flipy  = (gx_psacram[tile_index*2+1] & 0x00400000)>>22;
 
 	if (flipx) flip |= TILE_FLIPX;
 	if (flipy) flip |= TILE_FLIPY;
@@ -101,13 +74,8 @@ static TILE_GET_INFO( get_gx_psac1b_tile_info )
 
 	colour = 0;
 	tileno = (gx_psacram[tile_index*2+1] & 0x00003fff)>>0;
-
-	// scanrows
-	//flipx  = (gx_psacram[tile_index*2+1] & 0x00800000)>>23;
-	//flipy  = (gx_psacram[tile_index*2+1] & 0x00400000)>>22;
-	// scancols
-	flipy  = (gx_psacram[tile_index*2+1] & 0x00200000)>>21;
-	flipx  = (gx_psacram[tile_index*2+1] & 0x00100000)>>20;
+	flipx  = (gx_psacram[tile_index*2+1] & 0x00200000)>>21;
+	flipy  = (gx_psacram[tile_index*2+1] & 0x00100000)>>20;
 
 	if (flipx) flip |= TILE_FLIPX;
 	if (flipy) flip |= TILE_FLIPY;
@@ -172,26 +140,23 @@ static void konamigx_alpha_tile_callback(int layer, int *code, int *color, int *
 > so, well, the top bits of the code are suspicious
 */
 
-static void _gxcommoninitnosprites(running_machine *machine)
+static void _gxcommoninitnosprites(void)
 {
 	int i;
 
-	K054338_vh_start(machine);
-	K055555_vh_start(machine);
+	K054338_vh_start();
+	K055555_vh_start();
 
-	konamigx_mixer_init(machine, 0);
+	konamigx_mixer_init(0);
 
 	for (i = 0; i < 8; i++)
 	{
 		gx_tilebanks[i] = gx_oldbanks[i] = 0;
 	}
 
-	state_save_register_global_array(machine, gx_tilebanks);
+	state_save_register_global_array(gx_tilebanks);
 
 	gx_tilemode = 0;
-
-	gx_rozenable = 0;
-	gx_specialrozenable = 0;
 
 	// Documented relative offsets of non-flipped games are (-2, 0, 2, 3),(0, 0, 0, 0).
 	// (+ve values move layers to the right and -ve values move layers to the left)
@@ -207,9 +172,11 @@ static void _gxcommoninitnosprites(running_machine *machine)
 static void _gxcommoninit(running_machine *machine)
 {
 	// (+ve values move objects to the right and -ve values move objects to the left)
-	K055673_vh_start(machine, "gfx2", K055673_LAYOUT_GX, -26, -23, konamigx_type2_sprite_callback);
+	K055673_vh_start(machine, REGION_GFX2, K055673_LAYOUT_GX, -26, -23, konamigx_type2_sprite_callback);
 
-	_gxcommoninitnosprites(machine);
+	gx_rozenable = 0;
+
+	_gxcommoninitnosprites();
 }
 
 
@@ -220,7 +187,7 @@ VIDEO_START(konamigx_5bpp)
 	else
 		game_tile_callback = konamigx_type2_tile_callback;
 
-	K056832_vh_start(machine, "gfx1", K056832_BPP_5, 0, NULL, game_tile_callback, 0);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_5, 0, NULL, game_tile_callback, 0);
 
 	_gxcommoninit(machine);
 
@@ -257,18 +224,18 @@ VIDEO_START(konamigx_5bpp)
 
 VIDEO_START(winspike)
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_8, 0, NULL, konamigx_alpha_tile_callback, 0);
-	K055673_vh_start(machine, "gfx2", K055673_LAYOUT_LE2, -53, -23, konamigx_type2_sprite_callback);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_8, 0, NULL, konamigx_alpha_tile_callback, 0);
+	K055673_vh_start(machine, REGION_GFX2, K055673_LAYOUT_LE2, -53, -23, konamigx_type2_sprite_callback);
 
-	_gxcommoninitnosprites(machine);
+	_gxcommoninitnosprites();
 }
 
 VIDEO_START(dragoonj)
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_5, 1, NULL, konamigx_type2_tile_callback, 0);
-	K055673_vh_start(machine, "gfx2", K055673_LAYOUT_RNG, -53, -23, konamigx_dragoonj_sprite_callback);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_5, 1, NULL, konamigx_type2_tile_callback, 0);
+	K055673_vh_start(machine, REGION_GFX2, K055673_LAYOUT_RNG, -53, -23, konamigx_dragoonj_sprite_callback);
 
-	_gxcommoninitnosprites(machine);
+	_gxcommoninitnosprites();
 
 	K056832_set_LayerOffset(0, -2+1, 0);
 	K056832_set_LayerOffset(1,  0+1, 0);
@@ -278,17 +245,17 @@ VIDEO_START(dragoonj)
 
 VIDEO_START(le2)
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_8, 1, NULL, konamigx_type2_tile_callback, 0);
-	K055673_vh_start(machine, "gfx2", K055673_LAYOUT_LE2, -46, -23, konamigx_le2_sprite_callback);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_8, 1, NULL, konamigx_type2_tile_callback, 0);
+	K055673_vh_start(machine, REGION_GFX2, K055673_LAYOUT_LE2, -46, -23, konamigx_le2_sprite_callback);
 
-	_gxcommoninitnosprites(machine);
+	_gxcommoninitnosprites();
 
 	konamigx_mixer_primode(-1); // swapped layer B and C priorities?
 }
 
 VIDEO_START(konamigx_6bpp)
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_6, 0, NULL, konamigx_type2_tile_callback, 0);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_6, 0, NULL, konamigx_type2_tile_callback, 0);
 
 	_gxcommoninit(machine);
 
@@ -301,11 +268,11 @@ VIDEO_START(konamigx_6bpp)
 
 VIDEO_START(konamigx_type3)
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_6, 0, NULL, konamigx_type2_tile_callback, 0);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_6, 0, NULL, konamigx_type2_tile_callback, 0);
 
 	_gxcommoninit(machine);
 
-	gx_psac_tilemap = tilemap_create(machine, get_gx_psac3_tile_info, tilemap_scan_rows,  16, 16, 256, 1024);
+	gx_psac_tilemap = tilemap_create(get_gx_psac3_tile_info, tilemap_scan_rows,  16, 16, 256, 1024);
 	gx_rozenable = 1;
 
 	K053936_wraparound_enable(0, 1);
@@ -314,11 +281,11 @@ VIDEO_START(konamigx_type3)
 
 VIDEO_START(konamigx_type4)
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_8, 0, NULL, konamigx_type2_tile_callback, 0);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_8, 0, NULL, konamigx_type2_tile_callback, 0);
 
 	_gxcommoninit(machine);
 
-	gx_psac_tilemap = tilemap_create(machine, get_gx_psac_tile_info, tilemap_scan_rows,  16, 16, 128, 128);
+	gx_psac_tilemap = tilemap_create(get_gx_psac_tile_info, tilemap_scan_rows,  16, 16, 128, 128);
 	gx_rozenable = 1;
 
 	K053936_wraparound_enable(0, 0);
@@ -327,13 +294,13 @@ VIDEO_START(konamigx_type4)
 
 VIDEO_START(konamigx_6bpp_2)
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_6, 1, NULL, konamigx_type2_tile_callback, 0);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_6, 1, NULL, konamigx_type2_tile_callback, 0);
 
-	if (!strcmp(machine->gamedrv->name,"salmndr2") || !strcmp(machine->gamedrv->name,"salmndr2a"))
+	if (!strcmp(machine->gamedrv->name,"salmndr2"))
 	{
-		K055673_vh_start(machine, "gfx2", K055673_LAYOUT_GX6, -48, -23, konamigx_salmndr2_sprite_callback);
+		K055673_vh_start(machine, REGION_GFX2, K055673_LAYOUT_GX6, -48, -23, konamigx_salmndr2_sprite_callback);
 
-		_gxcommoninitnosprites(machine);
+		_gxcommoninitnosprites();
 	}
 	else
 	{
@@ -343,85 +310,42 @@ VIDEO_START(konamigx_6bpp_2)
 
 VIDEO_START(opengolf)
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_5, 0, NULL, konamigx_type2_tile_callback, 0);
-	K055673_vh_start(machine, "gfx2", K055673_LAYOUT_GX6, -53, -23, konamigx_type2_sprite_callback);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_5, 0, NULL, konamigx_type2_tile_callback, 0);
+	K055673_vh_start(machine, REGION_GFX2, K055673_LAYOUT_GX6, -53, -23, konamigx_type2_sprite_callback);
 
-	_gxcommoninitnosprites(machine);
+	_gxcommoninitnosprites();
 
 	K056832_set_LayerOffset(0, -2+1, 0);
 	K056832_set_LayerOffset(1,  0+1, 0);
 	K056832_set_LayerOffset(2,  2+1, 0);
 	K056832_set_LayerOffset(3,  3+1, 0);
 
-	gx_psac_tilemap = tilemap_create(machine, get_gx_psac1a_tile_info, tilemap_scan_cols,  16, 16, 128, 128);
-	gx_psac_tilemap2 = tilemap_create(machine, get_gx_psac1b_tile_info, tilemap_scan_cols,  16, 16, 128, 128);
-
-	// transparency will be handled manually in post-processing
-	//tilemap_set_transparent_pen(gx_psac_tilemap, 0);
-	//tilemap_set_transparent_pen(gx_psac_tilemap2, 0);
+	gx_psac_tilemap = tilemap_create(get_gx_psac1a_tile_info, tilemap_scan_rows,  16, 16, 128, 128);
+	gx_psac_tilemap2 = tilemap_create(get_gx_psac1b_tile_info, tilemap_scan_rows,  16, 16, 128, 128);
+	tilemap_set_transparent_pen(gx_psac_tilemap, 0);
+	tilemap_set_transparent_pen(gx_psac_tilemap2, 0);
 
 	gx_rozenable = 0;
-	gx_specialrozenable = 1;
-
-	gxtype1_roz_dstbitmap =  auto_bitmap_alloc(machine,512,512,BITMAP_FORMAT_INDEXED16); // BITMAP_FORMAT_INDEXED16 because we NEED the raw pen data for post-processing
-	gxtype1_roz_dstbitmap2 = auto_bitmap_alloc(machine,512,512,BITMAP_FORMAT_INDEXED16); // BITMAP_FORMAT_INDEXED16 because we NEED the raw pen data for post-processing
-
-
-	gxtype1_roz_dstbitmapclip.min_x = 0;
-	gxtype1_roz_dstbitmapclip.max_x = 512-1;
-	gxtype1_roz_dstbitmapclip.min_y = 0;
-	gxtype1_roz_dstbitmapclip.max_y = 512-1;
-
-
-	K053936_wraparound_enable(0, 1);
-	K053936GP_set_offset(0, 0, 0);
-
-	// urgh.. the priority bitmap is global, and because our temp bitmaps are bigger than the screen, this causes issues.. so just allocate something huge
-	// until there is a better solution, or priority bitmap can be specified manually.
-	machine->priority_bitmap = auto_bitmap_alloc(machine,2048,2048,BITMAP_FORMAT_INDEXED16);
-
 }
 
 VIDEO_START(racinfrc)
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_6, 0, NULL, konamigx_type2_tile_callback, 0);
-	K055673_vh_start(machine, "gfx2", K055673_LAYOUT_GX, -53, -23, konamigx_type2_sprite_callback);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_6, 0, NULL, konamigx_type2_tile_callback, 0);
+	K055673_vh_start(machine, REGION_GFX2, K055673_LAYOUT_GX, -53, -23, konamigx_type2_sprite_callback);
 
-	_gxcommoninitnosprites(machine);
+	_gxcommoninitnosprites();
 
 	K056832_set_LayerOffset(0, -2+1, 0);
 	K056832_set_LayerOffset(1,  0+1, 0);
 	K056832_set_LayerOffset(2,  2+1, 0);
 	K056832_set_LayerOffset(3,  3+1, 0);
 
-	gx_psac_tilemap = tilemap_create(machine, get_gx_psac1a_tile_info, tilemap_scan_cols,  16, 16, 128, 128);
-	gx_psac_tilemap2 = tilemap_create(machine, get_gx_psac1b_tile_info, tilemap_scan_cols,  16, 16, 128, 128);
-
-	// transparency will be handled manually in post-processing
-	//tilemap_set_transparent_pen(gx_psac_tilemap, 0);
-	//tilemap_set_transparent_pen(gx_psac_tilemap2, 0);
+	gx_psac_tilemap = tilemap_create(get_gx_psac1a_tile_info, tilemap_scan_rows,  16, 16, 128, 128);
+	gx_psac_tilemap2 = tilemap_create(get_gx_psac1b_tile_info, tilemap_scan_rows,  16, 16, 128, 128);
+	tilemap_set_transparent_pen(gx_psac_tilemap, 0);
+	tilemap_set_transparent_pen(gx_psac_tilemap2, 0);
 
 	gx_rozenable = 0;
-	gx_specialrozenable = 1;
-
-	gxtype1_roz_dstbitmap =  auto_bitmap_alloc(machine,512,512,BITMAP_FORMAT_INDEXED16); // BITMAP_FORMAT_INDEXED16 because we NEED the raw pen data for post-processing
-	gxtype1_roz_dstbitmap2 = auto_bitmap_alloc(machine,512,512,BITMAP_FORMAT_INDEXED16); // BITMAP_FORMAT_INDEXED16 because we NEED the raw pen data for post-processing
-
-
-	gxtype1_roz_dstbitmapclip.min_x = 0;
-	gxtype1_roz_dstbitmapclip.max_x = 512-1;
-	gxtype1_roz_dstbitmapclip.min_y = 0;
-	gxtype1_roz_dstbitmapclip.max_y = 512-1;
-
-
-	K053936_wraparound_enable(0, 1);
-	K053936GP_set_offset(0, 0, 0);
-
-	// urgh.. the priority bitmap is global, and because our temp bitmaps are bigger than the screen, this causes issues.. so just allocate something huge
-	// until there is a better solution, or priority bitmap can be specified manually.
-	machine->priority_bitmap = auto_bitmap_alloc(machine,2048,2048,BITMAP_FORMAT_INDEXED16);
-
-
 }
 
 VIDEO_UPDATE(konamigx)
@@ -476,52 +400,10 @@ VIDEO_UPDATE(konamigx)
 
 	if (dirty) K056832_MarkAllTilemapsDirty();
 
-	// Type-1
-	if (gx_specialrozenable)
-	{
-		K053936_0_zoom_draw(gxtype1_roz_dstbitmap, &gxtype1_roz_dstbitmapclip,gx_psac_tilemap, 0,0,0); // height data
-		K053936_0_zoom_draw(gxtype1_roz_dstbitmap2,&gxtype1_roz_dstbitmapclip,gx_psac_tilemap2,0,0,0); // colour data (+ some voxel height data?)
-	}
-
 	if (gx_rozenable)
 		konamigx_mixer(screen->machine, bitmap, cliprect, 0, 0, gx_psac_tilemap, GXSUB_8BPP, 0);
 	else
 		konamigx_mixer(screen->machine, bitmap, cliprect, 0, 0, 0, 0, 0);
-
-	/* Hack! draw type-1 roz layer here for testing purposes only */
-	if (gx_specialrozenable)
-	{
-		const pen_t *paldata = screen->machine->pens;
-
-		if ( input_code_pressed(screen->machine, KEYCODE_W) )
-		{
-			int y,x;
-
-			// make it flicker, to compare positioning
-			//if (video_screen_get_frame_number(screen) & 1)
-			{
-
-				for (y=0;y<256;y++)
-				{
-					//UINT16* src = BITMAP_ADDR16( gxtype1_roz_dstbitmap, y, 0);
-
-					//UINT32* dst = BITMAP_ADDR32( bitmap, y, 0);
-					// ths K053936 rendering should probably just be flipped
-					// this is just kludged to align the racing force 2d logo
-					UINT16* src = BITMAP_ADDR16( gxtype1_roz_dstbitmap2, y+30, 0);
-					UINT32* dst = BITMAP_ADDR32( bitmap, 256-y, 0);
-
-					for (x=0;x<512;x++)
-					{
-						UINT16 dat = src[x];
-						dst[x] = paldata[dat];
-					}
-				}
-			}
-
-		}
-
-	}
 
 	return 0;
 }
@@ -537,7 +419,7 @@ WRITE32_HANDLER( konamigx_palette_w )
 	g = (paletteram32[offset] >> 8) & 0xff;
 	b = (paletteram32[offset] >> 0) & 0xff;
 
-	palette_set_color(space->machine,offset,MAKE_RGB(r,g,b));
+	palette_set_color(machine,offset,MAKE_RGB(r,g,b));
 }
 
 WRITE32_HANDLER( konamigx_palette2_w )
@@ -554,33 +436,35 @@ WRITE32_HANDLER( konamigx_palette2_w )
 	g = (paletteram32[offset] >> 8) & 0xff;
 	b = (paletteram32[offset] >> 0) & 0xff;
 
-	palette_set_color(space->machine,offset,MAKE_RGB(r,g,b));
+	palette_set_color(machine,offset,MAKE_RGB(r,g,b));
 }
 
 // main monitor for type 3
 WRITE32_HANDLER( konamigx_555_palette_w )
 {
 	COMBINE_DATA(&paletteram32[offset]);
-	paletteram16 = (UINT16 *)paletteram32;
 
-	if ((ACCESSING_BITS_16_23) && (ACCESSING_BITS_24_31))
-		paletteram16_xRRRRRGGGGGBBBBB_word_w(space, offset*2, data >> 16, mem_mask >> 16);
-	if ((ACCESSING_BITS_0_7) && (ACCESSING_BITS_8_15))
-		paletteram16_xRRRRRGGGGGBBBBB_word_w(space, offset*2+1, data, mem_mask);
+	paletteram16 = (UINT16 *)paletteram32;
+	if (ACCESSING_BITS_16_31)
+		paletteram16_xRRRRRGGGGGBBBBB_word_w(machine, offset*2, data >> 16, mem_mask >> 16);
+	if (ACCESSING_BITS_0_15)
+		paletteram16_xRRRRRGGGGGBBBBB_word_w(machine, offset*2+1, data, mem_mask);
 }
 
 // sub monitor for type 3
 WRITE32_HANDLER( konamigx_555_palette2_w )
 {
 	COMBINE_DATA(&gx_subpaletteram32[offset]);
-	offset += (0x4000/4);
-	COMBINE_DATA(&paletteram32[offset]);
-	paletteram16 = (UINT16 *)paletteram32;
 
-	if ((ACCESSING_BITS_16_23) && (ACCESSING_BITS_24_31))
-		paletteram16_xRRRRRGGGGGBBBBB_word_w(space, offset*2, data >> 16, mem_mask >> 16);
-	if ((ACCESSING_BITS_0_7) && (ACCESSING_BITS_8_15))
-		paletteram16_xRRRRRGGGGGBBBBB_word_w(space, offset*2+1, data, mem_mask);
+	offset += (0x4000/4);
+
+	COMBINE_DATA(&paletteram32[offset]);
+
+	paletteram16 = (UINT16 *)paletteram32;
+	if (ACCESSING_BITS_16_31)
+		paletteram16_xRRRRRGGGGGBBBBB_word_w(machine, offset*2, data >> 16, mem_mask >> 16);
+	if (ACCESSING_BITS_0_15)
+		paletteram16_xRRRRRGGGGGBBBBB_word_w(machine, offset*2+1, data, mem_mask);
 }
 
 WRITE32_HANDLER( konamigx_tilebank_w )

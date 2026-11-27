@@ -1,6 +1,14 @@
 #include "driver.h"
+#include "deprecat.h"
 #include "video/ppu2c0x.h"
-#include "includes/playch10.h"
+
+/* from machine */
+extern int pc10_sdcs;			/* ShareD Chip Select */
+extern int pc10_dispmask;		/* Display Mask */
+extern int pc10_gun_controller;	/* whether we need to draw a crosshair or not */
+extern int pc10_int_detect;
+extern int pc10_game_mode;
+extern int pc10_dispmask_old;
 
 static int pc10_bios;
 
@@ -57,9 +65,9 @@ PALETTE_INIT( playch10 )
 	ppu2c0x_init_palette(machine, 256 );
 }
 
-static void ppu_irq( const device_config *device, int *ppu_regs )
+static void ppu_irq( int num, int *ppu_regs )
 {
-	cputag_set_input_line(device->machine, "cart", INPUT_LINE_NMI, PULSE_LINE );
+	cpunum_set_input_line(Machine, 1, INPUT_LINE_NMI, PULSE_LINE );
 	pc10_int_detect = 1;
 }
 
@@ -67,20 +75,28 @@ static void ppu_irq( const device_config *device, int *ppu_regs )
 /* things like mirroring and whether to use vrom or vram       */
 /* can be set by calling 'ppu2c0x_override_hardware_options'   */
 
-const ppu2c0x_interface playch10_ppu_interface =
+static const ppu2c0x_interface ppu_interface =
 {
-	1,					/* gfxlayout num */
-	256,				/* color base */
-	PPU_MIRROR_NONE,	/* mirroring */
-	ppu_irq				/* irq */
+	PPU_2C03B,				/* type */
+	1,						/* num */
+	{ REGION_GFX2 },		/* vrom gfx region */
+	{ 1 },					/* gfxlayout num */
+	{ 256 },				/* color base */
+	{ PPU_MIRROR_NONE },	/* mirroring */
+	{ ppu_irq },			/* irq */
+	{ 0 }					/* vram */
 };
 
-const ppu2c0x_interface playch10_ppu_interface_hboard =
+static const ppu2c0x_interface ppu_interface_hboard =
 {
-	1,					/* gfxlayout num */
-	256,				/* color base */
-	PPU_MIRROR_NONE,	/* mirroring */
-	ppu_irq				/* irq */
+	PPU_2C03B,				/* type */
+	1,						/* num */
+	{ REGION_GFX2 },		/* vrom gfx region */
+	{ 1 },					/* gfxlayout num */
+	{ 256 },				/* color base */
+	{ PPU_MIRROR_NONE },	/* mirroring */
+	{ ppu_irq },			/* irq */
+	{ 1 }					/* vram */
 };
 
 static TILE_GET_INFO( get_bg_tile_info )
@@ -94,20 +110,24 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( playch10 )
 {
-	const UINT8 *bios = memory_region(machine, "maincpu");
+	const UINT8 *bios = memory_region(REGION_CPU1);
 	pc10_bios = (bios[3] == 0x2a) ? 1 : 2;
 
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
+
+	ppu2c0x_init(machine, &ppu_interface );
 }
 
 VIDEO_START( playch10_hboard )
 {
-	const UINT8 *bios = memory_region(machine, "maincpu");
+	const UINT8 *bios = memory_region(REGION_CPU1);
 	pc10_bios = (bios[3] == 0x2a) ? 1 : 2;
 
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
+
+	ppu2c0x_init(machine, &ppu_interface_hboard );
 }
 
 /***************************************************************************
@@ -118,12 +138,10 @@ VIDEO_START( playch10_hboard )
 
 VIDEO_UPDATE( playch10 )
 {
-	const device_config *ppu = devtag_get_device(screen->machine, "ppu");
-
 	/* Dual monitor version */
 	if (pc10_bios == 1)
 	{
-		const device_config *top_screen = devtag_get_device(screen->machine, "top");
+		const device_config *top_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "top");
 
 		/* On Playchoice 10 single monitor, this bit toggles    */
 		/* between PPU and BIOS display.                        */
@@ -135,9 +153,9 @@ VIDEO_UPDATE( playch10 )
 		{
 			if ( !pc10_dispmask )
 				/* render the ppu */
-				ppu2c0x_render( ppu, bitmap, 0, 0, 0, 0 );
+				ppu2c0x_render( 0, bitmap, 0, 0, 0, 0 );
 			else
-				bitmap_fill(bitmap, cliprect, 0);
+				fillbitmap(bitmap, 0, cliprect);
 		}
 		else
 		{
@@ -146,7 +164,7 @@ VIDEO_UPDATE( playch10 )
 			if ( !pc10_sdcs )
 				tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
 			else
-				bitmap_fill(bitmap, cliprect, 0);
+				fillbitmap(bitmap, 0, cliprect);
 		}
 	}
 	else	/* Single Monitor version */
@@ -165,7 +183,7 @@ VIDEO_UPDATE( playch10 )
 
 		if ( pc10_game_mode )
 			/* render the ppu */
-			ppu2c0x_render( ppu, bitmap, 0, 0, 0, 0 );
+			ppu2c0x_render( 0, bitmap, 0, 0, 0, 0 );
 		else
 		{
 			/* When the bios is accessing vram, the video circuitry can't access it */

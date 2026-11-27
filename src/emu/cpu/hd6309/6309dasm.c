@@ -603,7 +603,7 @@ static const char *const hd6309_tfmregs[16] = {
 
 static const char *const tfm_s[] = { "%s+,%s+", "%s-,%s-", "%s+,%s", "%s,%s+" };
 
-CPU_DISASSEMBLE( hd6309 )
+offs_t hd6309_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	UINT8 opcode, mode, pb, pbm, reg;
 	const UINT8 *operandarray;

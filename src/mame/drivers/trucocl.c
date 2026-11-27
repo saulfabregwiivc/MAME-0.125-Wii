@@ -33,7 +33,6 @@ Daughterboard: Custom made, plugged in the 2 roms and Z80 mainboard sockets.
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "sound/dac.h"
 
 /* from video */
@@ -44,22 +43,22 @@ VIDEO_START( trucocl );
 VIDEO_UPDATE( trucocl );
 
 
-static WRITE8_HANDLER( irq_enable_w )
+static WRITE8_HANDLER( irq_enable_w)
 {
-	interrupt_enable_w( space, 0, (~data) & 1 );
+	interrupt_enable_w( machine, 0, (~data) & 1 );
 }
 
-static int cur_dac_address;
+static int cur_dac_address = -1;
 static int cur_dac_address_index = 0;
 
 static TIMER_CALLBACK( dac_irq )
 {
-	cputag_set_input_line(machine, "maincpu", INPUT_LINE_NMI, PULSE_LINE );
+	cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE );
 }
 
-static WRITE8_DEVICE_HANDLER( audio_dac_w )
+static WRITE8_HANDLER( audio_dac_w)
 {
-	UINT8 *rom = memory_region(device->machine, "maincpu");
+	UINT8 *rom = memory_region(REGION_CPU1);
 	int	dac_address = ( data & 0xf0 ) << 8;
 	int	sel = ( ( (~data) >> 1 ) & 2 ) | ( data & 1 );
 
@@ -81,9 +80,9 @@ static WRITE8_DEVICE_HANDLER( audio_dac_w )
 
 	dac_address += 0x10000;
 
-	dac_data_w( device, rom[dac_address+cur_dac_address_index] );
+	DAC_data_w( 0, rom[dac_address+cur_dac_address_index] );
 
-	timer_set( device->machine, ATTOTIME_IN_HZ( 16000 ), NULL, 0, dac_irq );
+	timer_set( ATTOTIME_IN_HZ( 16000 ), NULL, 0, dac_irq );
 }
 
 static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
@@ -92,14 +91,14 @@ static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x4400, 0x47ff) AM_RAM_WRITE(trucocl_colorram_w) AM_BASE(&colorram)
 	AM_RANGE(0x4c00, 0x4fff) AM_RAM
 	AM_RANGE(0x5000, 0x5000) AM_WRITE(irq_enable_w)
-	AM_RANGE(0x5000, 0x503f) AM_READ_PORT("IN0")
-	AM_RANGE(0x5080, 0x5080) AM_DEVWRITE("dac", audio_dac_w)
+	AM_RANGE(0x5000, 0x503f) AM_READ(input_port_0_r)	/* IN0 */
+	AM_RANGE(0x5080, 0x5080) AM_WRITE(audio_dac_w)
 	AM_RANGE(0x50c0, 0x50c0) AM_WRITE(watchdog_reset_w)
 	AM_RANGE(0x8000, 0xffff) AM_ROM
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( trucocl )
-	PORT_START("IN0")
+	PORT_START_TAG("IN0")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY
@@ -125,23 +124,23 @@ static const gfx_layout tilelayout =
 
 
 static GFXDECODE_START( trucocl )
-	GFXDECODE_ENTRY( "gfx1", 0, 		tilelayout,      0, 2 )
-	GFXDECODE_ENTRY( "gfx1", 0x10000, tilelayout,      0, 2 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, 		tilelayout,      0, 2 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0x10000, tilelayout,      0, 2 )
 GFXDECODE_END
 
 static INTERRUPT_GEN( trucocl_interrupt )
 {
-	irq0_line_hold(device);
+	irq0_line_hold(machine, cpunum);
 }
 
 static MACHINE_DRIVER_START( trucocl )
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, 18432000/6)
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_VBLANK_INT("screen", trucocl_interrupt)
+	MDRV_CPU_ADD(Z80, 18432000/6)
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_VBLANK_INT("main", trucocl_interrupt)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -158,7 +157,7 @@ static MACHINE_DRIVER_START( trucocl )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -169,14 +168,14 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( trucocl )
-	ROM_REGION( 0x40000, "maincpu", 0 )	/* ROMs + space for additional RAM + samples */
+	ROM_REGION( 0x40000, REGION_CPU1, 0 )	/* ROMs + space for additional RAM + samples */
 	ROM_LOAD( "trucocl.01", 0x00000, 0x20000, CRC(c9511c37) SHA1(d6a0fa573c8d2faf1a94a2be26fcaafe631d0699) )
 	ROM_LOAD( "trucocl.03", 0x20000, 0x20000, CRC(b37ce38c) SHA1(00bd506e9a03cb8ed65b0b599514db6b9b0ee5f3) ) /* samples */
 
-	ROM_REGION( 0x20000, "gfx1", 0 )
+	ROM_REGION( 0x20000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "trucocl.02", 0x0000, 0x20000, CRC(bda803e5) SHA1(e4fee42f23be4e0dc8926b6294e4b3e4a38ff185) ) /* tiles */
 
-	ROM_REGION( 0x0040, "proms", 0 )
+	ROM_REGION( 0x0040, REGION_PROMS, 0 )
 	ROM_LOAD( "27s19.u2",    0x0000, 0x0020, CRC(75aeff6a) SHA1(fecd117ec9bb8ac2834d422eb507ec78410aff0f) )
 	ROM_LOAD( "27s19.u1",    0x0020, 0x0020, CRC(f952f823) SHA1(adc6a05827b1bc47d84827808c324d93ee0f32b9) )
 ROM_END
@@ -187,15 +186,8 @@ ROM_END
  *
  *************************************/
 
-static DRIVER_INIT( trucocl )
-{
-	cur_dac_address = -1;
-	cur_dac_address_index = 0;
-}
-
-
-
 /******************************************************************************/
-/*    YEAR   NAME     PARENT  MACHINE  INPUT    INIT     MONITOR  */
 
-GAME( 1991, trucocl,  0,      trucocl, trucocl, trucocl, ROT0, "Miky SRL", "Truco Clemente", GAME_IMPERFECT_SOUND )
+/*    YEAR   NAME     PARENT  MACHINE  INPUT    INIT  MONITOR  */
+
+GAME( 1991, trucocl,  0,     trucocl, trucocl, 0,    ROT0, "Miky SRL", "Truco Clemente", GAME_IMPERFECT_SOUND )

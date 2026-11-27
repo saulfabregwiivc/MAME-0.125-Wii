@@ -55,7 +55,7 @@ VIDEO_START( sprint4 )
 {
 	helper = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	playfield = tilemap_create(machine, sprint4_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	playfield = tilemap_create(sprint4_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 }
 
 
@@ -77,12 +77,13 @@ VIDEO_UPDATE( sprint4 )
 		if (i & 1)
 			bank = 32;
 
-		drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1],
+		drawgfx(bitmap, screen->machine->gfx[1],
 			(code >> 3) | bank,
 			(attr & 0x80) ? 4 : i,
 			0, 0,
 			horz - 15,
-			vert - 15, 0);
+			vert - 15,
+			cliprect, TRANSPARENCY_PEN, 0);
 	}
 	return 0;
 }
@@ -93,8 +94,6 @@ VIDEO_EOF( sprint4 )
 	int i;
 
 	/* check for sprite-playfield collisions */
-
-	const device_config *discrete = devtag_get_device(machine, "discrete");
 
 	for (i = 0; i < 4; i++)
 	{
@@ -121,12 +120,13 @@ VIDEO_EOF( sprint4 )
 		if (i & 1)
 			bank = 32;
 
-		drawgfx_transpen(helper, &rect, machine->gfx[1],
+		drawgfx(helper, machine->gfx[1],
 			(code >> 3) | bank,
 			4,
 			0, 0,
 			horz - 15,
-			vert - 15, 1);
+			vert - 15,
+			&rect, TRANSPARENCY_PEN, 1);
 
 		for (y = rect.min_y; y <= rect.max_y; y++)
 			for (x = rect.min_x; x <= rect.max_x; x++)
@@ -136,10 +136,10 @@ VIDEO_EOF( sprint4 )
 
 	/* update sound status */
 
-	discrete_sound_w(discrete, SPRINT4_MOTOR_DATA_1, videoram[0x391] & 15);
-	discrete_sound_w(discrete, SPRINT4_MOTOR_DATA_2, videoram[0x393] & 15);
-	discrete_sound_w(discrete, SPRINT4_MOTOR_DATA_3, videoram[0x395] & 15);
-	discrete_sound_w(discrete, SPRINT4_MOTOR_DATA_4, videoram[0x397] & 15);
+	discrete_sound_w(machine, SPRINT4_MOTOR_DATA_1, videoram[0x391] & 15);
+	discrete_sound_w(machine, SPRINT4_MOTOR_DATA_2, videoram[0x393] & 15);
+	discrete_sound_w(machine, SPRINT4_MOTOR_DATA_3, videoram[0x395] & 15);
+	discrete_sound_w(machine, SPRINT4_MOTOR_DATA_4, videoram[0x397] & 15);
 }
 
 

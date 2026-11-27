@@ -1,4 +1,4 @@
-static UINT32 (*const OpCodeTable[256])(v60_state *cpustate) =
+static UINT32 (*const OpCodeTable[256])(void) =
 {
 	/* 0x00 */ opHALT,
 	/* 0x01 */ opLDTASK,

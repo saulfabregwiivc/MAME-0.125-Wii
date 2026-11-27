@@ -1,9 +1,7 @@
-#pragma once
+#ifndef _discrete_h_
+#define _discrete_h_
 
-#ifndef __DISCRETE_H__
-#define __DISCRETE_H__
-
-#include "machine/rescap.h"
+#include "rescap.h"
 
 /***********************************************************************
  *
@@ -16,17 +14,11 @@
  *  Coding started in November 2000
  *
  *  Additions/bugfix February 2003 - D.Renaud, F.Palazzolo, K.Wilkins
- *  Discrete parallel tasks 2009 - Couriersud
  *
  ***********************************************************************
  *
- * For free text books on electronic theory check out:
+ * For good free text books on electronic theory check out:
  * http://www.ibiblio.org/obp/electricCircuits/
- * For a free circuit simulator:
- * http://qucs.sourceforge.net/index.html
- * For a free waveform editor to view DISCRETE_WAVELOG dumps:
- * http://audacity.sourceforge.net/
- * http://www.sonicvisualiser.org/
  *
  ***********************************************************************
  *
@@ -51,20 +43,19 @@
  * a logic block representation.
  *
  * There is the possibility to support multiple outputs per module.
- * In this case, NODE_XXX is the default output. Alternative outputs may
+ * In this case, NODE_XXX is the default ouput. Alternative outputs may
  * be accessed by using NODE_XXX_YY where 00<=Y<08.
  *
  * You may also access nodes with a macros:
  *
- *     NODE_XXX = NODE_SUB(NODE_XXX, 0)
- *     NODE_XXX = NODE_XXX_00
+ *     NODE_XXX = NODE_SUB(XXX, 0)
  *     NODE_XXX = NODE(XXX)
- *     NODE_XXX_YY = NODE_SUB(NODE_XXX, YY)
+ *     NODE_XXX_YY = NODE_SUB(XXX, YY) with YY != 00
  *
  * One node point may feed a number of inputs, for example you could
  * connect the output of a DISCRETE_SINEWAVE to the AMPLITUDE input
  * of another DISCRETE_SINEWAVE to amplitude modulate its output and
- * also connect it to the frequency input of another to frequency
+ * also connect it to the frequecy input of another to frequency
  * modulate its output, the combinations are endless....
  *
  * Consider the circuit below:
@@ -97,7 +88,7 @@
  *      DISCRETE_INPUT_LOGIC(NODE_01)
  *      DISCRETE_SQUAREWFIX(NODE_11, 1, 0.5, 1, 50, 1.0/2, 0)   // Output 0:1
  *      DISCRETE_SINEWAVE(NODE_12, NODE_11, 2000, 10000, 0, 0)
- *      DISCRETE_LOGIC_INVERT(NODE_13, NODE_11)
+ *      DISCRETE_LOGIC_INVERT(NODE_13, 1, NODE_11)
  *      DISCRETE_SINEWAVE(NODE_14, NODE_13, 4000, 10000, 0, 0)
  *      DISCRETE_ADDER2(NODE_20, NODE_01, NODE_12, NODE_14)
  *      DISCRETE_OUTPUT(NODE_20, 1)
@@ -106,7 +97,7 @@
  * To aid simulation speed it is preferable to use the enable/disable
  * inputs to a block rather than setting the output amplitude to zero
  *
- * Feedback loops are allowed BUT they will always feedback one time
+ * Feedback loops are allowed BUT they will always feeback one time
  * step later, the loop over the netlist is only performed once per
  * deltaT so feedback occurs in the next deltaT step. This is not
  * the perfect solution but saves repeatedly traversing the netlist
@@ -119,65 +110,12 @@
  *
  * Node numbers NODE_01 to NODE_299 are defined at present.
  *
- * It is recommended to put all Inputs at the start of the interface.
+ * It is recomended to put all Inputs at the start of the interface.
  * That way they are updated first.
  *
  * Each sound effects final node should come after all nodes that
  * create it.  The final mixing of all sound effects should come
  * at the end of the interface.
- *
- ***********************************************************************
- *
- * x_time - ANTI-ALIASING features.
- *
- * Certain modules make use of x_time.  This is a feature that passes
- * information between modules about how long in the current sample, the
- * switch in state happened.  This is a decimal value of the % of the
- * full sample period that it has been in the new state.
- * 0 means it has been at the same state the whole sample.
- *
- * Example: Here is the output of a clock source with x_time on the
- *          output.  The square wave is the real world waveform we
- *          want.  The ^'s are the sample point.  The numbers under
- *          the ^'s are the node output with the logic state left of
- *          the decimal and the x_time to the right.  Under that is
- *          what the node's anti-aliased output energy would be.
- *          Note: the example is not 4x sampling so the energy
- *                does not provide an accurate representation of the
- *                original waveform.  This is intentional so it fits
- *                in this header file.
- *  1      ____    ____    ____    ____    ____    ____    ____    ____
- *  0   ___    ____    ____    ____    ____    ____    ____    ____    __
- *        ^....^....^....^....^....^....^....^....^....^....^....^....^
- *   x_time   0.2  1.4  0.6  1.8  1.2  0.4  1.6  0.8  0.2  1.4  0.6
- *   energy   0.8  0.4  0.4  0.8  0.2  0.6  0.6  0.2  0.8  0.4  0.4
- *
- * Some modules will just pass the x_time onto another module.
- *
- * Modules that process x_time will keep track of the node's previous
- * state so they can calculate the actual energy at the sample time.
- *
- * Example: Say we have a 555 module that outputs a clock with x_time
- *          that is connected to a counter.  The output of the counter
- *          is connected to DAC_R1.
- *          In this case the counter module continues counting dependant
- *          on the integer portion of the 555 output.  But it also
- *          passes the decimal portion as the x_time.
- *          The DAC_R1 then uses this info to anti-alias its output.
- *          Consider the following counter outputs vs DAC_R1
- *          calculations.  The count changes from 9 to 10.  It has
- *          been at the new state for 75% of the sample.
- *
- *          counter    binary   x_time    -- DAC_R1 bit energy --
- *            out       count              D3    D2    D1    D0
- *            9.0       1001     0.0      1.0   0.0   0.0   1.0
- *           10.75      1010     0.75     1.0   0.0   0.75  0.25
- *           10.0       1010     0.0      1.0   0.0   1.0   0.0
- *
- *           The DAC_R1 uses these energy calculations to scale the
- *           voltages created on each of its resistors.  This
- *           anti-aliases the waveform no mater what the resistor
- *           weighting is.
  *
  ***********************************************************************
  *
@@ -187,9 +125,9 @@
  * DISCRETE_SOUND_START(STRUCTURENAME)
  * DISCRETE_SOUND_END
  *
- * DISCRETE_ADJUSTMENT(NODE,MIN,MAX,LOGLIN,PORT)
- * DISCRETE_ADJUSTMENT_TAG(NODE,MIN,MAX,LOGLIN,TAG)
- * DISCRETE_ADJUSTMENTX(NODE,MIN,MAX,LOGLIN,PORT,PMIN,PMAX)
+ * DISCRETE_ADJUSTMENT(NODE,ENAB,MIN,MAX,LOGLIN,PORT)
+ * DISCRETE_ADJUSTMENT_TAG(NODE,ENAB,MIN,MAX,LOGLIN,TAG)
+ * DISCRETE_ADJUSTMENTX(NODE,ENAB,MIN,MAX,LOGLIN,PORT,PMIN,PMAX)
  * DISCRETE_CONSTANT(NODE,CONST0)
  * DISCRETE_INPUT_DATA(NODE)
  * DISCRETE_INPUTX_DATA(NODE,GAIN,OFFSET,INIT)
@@ -201,8 +139,8 @@
  * DISCRETE_INPUT_STREAM(NODE, NUM)
  * DISCRETE_INPUTX_STREAM(NODE,NUM, GAIN,OFFSET)
  *
- * DISCRETE_COUNTER(NODE,ENAB,RESET,CLK,MIN,MAX,DIR,INIT0,CLKTYPE)
- * DISCRETE_COUNTER_7492(NODE,ENAB,RESET,CLK,CLKTYPE)
+ * DISCRETE_COUNTER(NODE,ENAB,RESET,CLK,MAX,DIR,INIT0,CLKTYPE)
+ * DISCRETE_COUNTER_7492(NODE,ENAB,RESET,CLK)
  * DISCRETE_LFSR_NOISE(NODE,ENAB,RESET,CLK,AMPL,FEED,BIAS,LFSRTB)
  * DISCRETE_NOISE(NODE,ENAB,FREQ,AMP,BIAS)
  * DISCRETE_NOTE(NODE,ENAB,CLK,DATA,MAX1,MAX2,CLKTYPE)
@@ -213,7 +151,6 @@
  * DISCRETE_SQUAREWAVE2(NODE,ENAB,AMPL,T_OFF,T_ON,BIAS,TSHIFT)
  * DISCRETE_TRIANGLEWAVE(NODE,ENAB,FREQ,AMP,BIAS,PHASE)
  *
- * DISCRETE_INVERTER_OSC(NODE,ENAB,MOD,RCHARGE,RP,C,R2,INFO)
  * DISCRETE_OP_AMP_OSCILLATOR(NODE,ENAB,INFO)
  * DISCRETE_OP_AMP_VCO1(NODE,ENAB,VMOD1,INFO)
  * DISCRETE_OP_AMP_VCO2(NODE,ENAB,VMOD1,VMOD2,INFO)
@@ -222,30 +159,29 @@
  * DISCRETE_ADDER2(NODE,ENAB,IN0,IN1)
  * DISCRETE_ADDER3(NODE,ENAB,IN0,IN1,IN2)
  * DISCRETE_ADDER4(NODE,ENAB,IN0,IN1,IN2,IN3)
- * DISCRETE_CLAMP(NODE,IN0,MIN,MAX)
+ * DISCRETE_CLAMP(NODE,ENAB,IN0,MIN,MAX,CLAMP)
  * DISCRETE_DIVIDE(NODE,ENAB,IN0,IN1)
  * DISCRETE_GAIN(NODE,IN0,GAIN)
  * DISCRETE_INVERT(NODE,IN0)
- * DISCRETE_LOOKUP_TABLE(NODE,ADDR,SIZE,TABLE)
+ * DISCRETE_LOOKUP_TABLE(NODE,ENAB,ADDR,SIZE,TABLE)
  * DISCRETE_MULTIPLY(NODE,ENAB,IN0,IN1)
- * DISCRETE_MULTADD(NODE,INP0,INP1,INP2)
+ * DISCRETE_MULTADD(NODE,ENAB,INP0,INP1,INP2)
  * DISCRETE_ONESHOT(NODE,TRIG,AMPL,WIDTH,TYPE)
  * DISCRETE_ONESHOTR(NODE,RESET,TRIG,AMPL,WIDTH,TYPE)
  * DISCRETE_ONOFF(NODE,ENAB,INP0)
  * DISCRETE_RAMP(NODE,ENAB,RAMP,GRAD,MIN,MAX,CLAMP)
- * DISCRETE_SAMPLHOLD(NODE,INP0,CLOCK,CLKTYPE)
+ * DISCRETE_SAMPLHOLD(NODE,ENAB,INP0,CLOCK,CLKTYPE)
  * DISCRETE_SWITCH(NODE,ENAB,SWITCH,INP0,INP1)
- * DISCRETE_ASWITCH(NODE,CTRL,INP,THRESHOLD)
- * DISCRETE_TRANSFORM2(NODE,INP0,INP1,FUNCT)
- * DISCRETE_TRANSFORM3(NODE,INP0,INP1,INP2,FUNCT)
- * DISCRETE_TRANSFORM4(NODE,INP0,INP1,INP2,INP3,FUNCT)
- * DISCRETE_TRANSFORM5(NODE,INP0,INP1,INP2,INP3,INP4,FUNCT)
+ * DISCRETE_TRANSFORM2(NODE,ENAB,INP0,INP1,FUNCT)
+ * DISCRETE_TRANSFORM3(NODE,ENAB,INP0,INP1,INP2,FUNCT)
+ * DISCRETE_TRANSFORM4(NODE,ENAB,INP0,INP1,INP2,INP3,FUNCT)
+ * DISCRETE_TRANSFORM5(NODE,ENAB,INP0,INP1,INP2,INP3,INP4,FUNCT)
  *
- * DISCRETE_COMP_ADDER(NODE,DATA,TABLE)
- * DISCRETE_DAC_R1(NODE,DATA,VDATA,LADDER)
- * DISCRETE_DIODE_MIXER2(NODE,IN0,IN1,TABLE)
- * DISCRETE_DIODE_MIXER3(NODE,IN0,IN1,IN2,TABLE)
- * DISCRETE_DIODE_MIXER4(NODE,IN0,IN1,IN2,IN3,TABLE)
+ * DISCRETE_COMP_ADDER(NODE,ENAB,DATA,TABLE)
+ * DISCRETE_DAC_R1(NODE,ENAB,DATA,VDATA,LADDER)
+ * DISCRETE_DIODE_MIXER2(NODE,ENAB,VJUNC,IN0,IN1)
+ * DISCRETE_DIODE_MIXER3(NODE,ENAB,VJUNC,IN0,IN1,IN2)
+ * DISCRETE_DIODE_MIXER4(NODE,ENAB,VJUNC,IN0,IN1,IN2,IN3)
  * DISCRETE_INTEGRATE(NODE,TRG0,TRG1,INFO)
  * DISCRETE_MIXER2(NODE,ENAB,IN0,IN1,INFO)
  * DISCRETE_MIXER3(NODE,ENAB,IN0,IN1,IN2,INFO)
@@ -258,47 +194,41 @@
  * DISCRETE_OP_AMP_ONESHOT(NODE,TRIG,INFO)
  * DISCRETE_OP_AMP_TRIG_VCA(NODE,TRG0,TRG1,TRG2,IN0,IN1,INFO)
  *
- * DISCRETE_BIT_DECODE(NODE,INP,BIT_N,VOUT)
- * DISCRETE_BITS_DECODE(NODE,INP,BIT_FROM,BIT_TO,VOUT)
- *
- * DISCRETE_LOGIC_INVERT(NODE,INP0)
- * DISCRETE_LOGIC_AND(NODE,INP0,INP1)
- * DISCRETE_LOGIC_AND3(NODE,INP0,INP1,INP2)
- * DISCRETE_LOGIC_AND4(NODE,INP0,INP1,INP2,INP3)
- * DISCRETE_LOGIC_NAND(NODE,INP0,INP1)
- * DISCRETE_LOGIC_NAND3(NODE,INP0,INP1,INP2)
- * DISCRETE_LOGIC_NAND4(NODE,INP0,INP1,INP2,INP3)
- * DISCRETE_LOGIC_OR(NODE,INP0,INP1)
- * DISCRETE_LOGIC_OR3(NODE,INP0,INP1,INP2)
- * DISCRETE_LOGIC_OR4(NODE,INP0,INP1,INP2,INP3)
- * DISCRETE_LOGIC_NOR(NODE,INP0,INP1)
- * DISCRETE_LOGIC_NOR3(NODE,INP0,INP1,INP2)
- * DISCRETE_LOGIC_NOR4(NODE,INP0,INP1,INP2,INP3)
- * DISCRETE_LOGIC_XOR(NODE,INP0,INP1)
- * DISCRETE_LOGIC_NXOR(NODE,INP0,INP1)
- * DISCRETE_LOGIC_DFLIPFLOP(NODE,RESET,SET,CLK,INP)
- * DISCRETE_LOGIC_JKFLIPFLOP(NODE,RESET,SET,CLK,J,K)
- * DISCRETE_LOGIC_SHIFT(NODE,INP0,RESET,CLK,SIZE,OPTIONS)
- * DISCRETE_MULTIPLEX2(NODE,ADDR,INP0,INP1)
- * DISCRETE_MULTIPLEX4(NODE,ADDR,INP0,INP1,INP2,INP3)
- * DISCRETE_MULTIPLEX8(NODE,ADDR,INP0,INP1,INP2,INP3,INP4,INP5,INP6,INP7)
+ * DISCRETE_LOGIC_INVERT(NODE,ENAB,INP0)
+ * DISCRETE_LOGIC_AND(NODE,ENAB,INP0,INP1)
+ * DISCRETE_LOGIC_AND3(NODE,ENAB,INP0,INP1,INP2)
+ * DISCRETE_LOGIC_AND4(NODE,ENAB,INP0,INP1,INP2,INP3)
+ * DISCRETE_LOGIC_NAND(NODE,ENAB,INP0,INP1)
+ * DISCRETE_LOGIC_NAND3(NODE,ENAB,INP0,INP1,INP2)
+ * DISCRETE_LOGIC_NAND4(NODE,ENAB,INP0,INP1,INP2,INP3)
+ * DISCRETE_LOGIC_OR(NODE,ENAB,INP0,INP1)
+ * DISCRETE_LOGIC_OR3(NODE,ENAB,INP0,INP1,INP2)
+ * DISCRETE_LOGIC_OR4(NODE,ENAB,INP0,INP1,INP2,INP3)
+ * DISCRETE_LOGIC_NOR(NODE,ENAB,INP0,INP1)
+ * DISCRETE_LOGIC_NOR3(NODE,ENAB,INP0,INP1,INP2)
+ * DISCRETE_LOGIC_NOR4(NODE,ENAB,INP0,INP1,INP2,INP3)
+ * DISCRETE_LOGIC_XOR(NODE,ENAB,INP0,INP1)
+ * DISCRETE_LOGIC_NXOR(NODE,ENAB,INP0,INP1)
+ * DISCRETE_LOGIC_DFLIPFLOP(NODE,ENAB,RESET,SET,CLK,INP)
+ * DISCRETE_LOGIC_JKFLIPFLOP(NODE,ENAB,RESET,SET,CLK,J,K)
+ * DISCRETE_MULTIPLEX2(NODE,ENAB,ADDR,INP0,INP1)
+ * DISCRETE_MULTIPLEX4(NODE,ENAB,ADDR,INP0,INP1,INP2,INP3)
+ * DISCRETE_MULTIPLEX8(NODE,ENAB,ADDR,INP0,INP1,INP2,INP3,INP4,INP5,INP6,INP7)
  *
  * DISCRETE_FILTER1(NODE,ENAB,INP0,FREQ,TYPE)
  * DISCRETE_FILTER2(NODE,ENAB,INP0,FREQ,DAMP,TYPE)
  *
- * DISCRETE_CRFILTER(NODE,IN0,RVAL,CVAL)
- * DISCRETE_CRFILTER_VREF(NODE,IN0,RVAL,CVAL,VREF)
+ * DISCRETE_CRFILTER(NODE,ENAB,IN0,RVAL,CVAL)
+ * DISCRETE_CRFILTER_VREF(NODE,ENAB,IN0,RVAL,CVAL,VREF)
  * DISCRETE_OP_AMP_FILTER(NODE,ENAB,INP0,INP1,TYPE,INFO)
- * DISCRETE_RC_CIRCUIT_1(NODE,INP0,INP1,RVAL,CVAL)
  * DISCRETE_RCDISC(NODE,ENAB,IN0,RVAL,CVAL)
  * DISCRETE_RCDISC2(NODE,SWITCH,INP0,RVAL0,INP1,RVAL1,CVAL)
- * DISCRETE_RCDISC3(NODE,ENAB,INP0,RVAL0,RVAL1,CVAL, DJV)
+ * DISCRETE_RCDISC3(NODE,ENAB,INP0,RVAL0,RVAL1,CVAL)
  * DISCRETE_RCDISC4(NODE,ENAB,INP0,RVAL0,RVAL1,RVAL2,CVAL,VP,TYPE)
  * DISCRETE_RCDISC5(NODE,ENAB,IN0,RVAL,CVAL)
- * DISCRETE_RCINTEGRATE(NODE,INP0,RVAL0,RVAL1,RVAL2,CVAL,vP,TYPE)
- * DISCRETE_RCDISC_MODULATED(NODE,INP0,INP1,RVAL0,RVAL1,RVAL2,RVAL3,CVAL,VP)
- * DISCRETE_RCFILTER(NODE,IN0,RVAL,CVAL)
- * DISCRETE_RCFILTER_VREF(NODE,IN0,RVAL,CVAL,VREF)
+ * DISCRETE_RCINTEGRATE(NODE,ENAB,IN0,IN1,RVAL0,RVAL1,CVAL)
+ * DISCRETE_RCFILTER(NODE,ENAB,IN0,RVAL,CVAL)
+ * DISCRETE_RCFILTER_VREF(NODE,ENAB,IN0,RVAL,CVAL,VREF)
  *
  * DISCRETE_555_ASTABLE(NODE,RESET,R1,R2,C,OPTIONS)
  * DISCRETE_555_ASTABLE_CV(NODE,RESET,R1,R2,C,CTRLV,OPTIONS)
@@ -306,19 +236,13 @@
  * DISCRETE_555_CC(NODE,RESET,VIN,R,C,RBIAS,RGND,RDIS,OPTIONS)
  * DISCRETE_555_VCO1(NODE,RESET,VIN,OPTIONS)
  * DISCRETE_555_VCO1_CV(NODE,RESET,VIN,CTRLV,OPTIONS)
- * DISCRETE_566(NODE,VMOD,R,C,VPOS,VNEG,VCHARGE,OPTIONS)
- * DISCRETE_74LS624(NODE,VMOD,VRNG,C,OUTTYPE)
- * DISCRETE_74LS629(NODE,ENAB,VMOD,VRNG,C,R_FREQ_IN,OUTTYPE)
+ * DISCRETE_566(NODE,ENAB,VMOD,R,C,OPTIONS)
  *
- * DISCRETE_CUSTOM1(NODE,IN0,INFO)
- * DISCRETE_CUSTOM2(NODE,IN0,IN1,INFO)
- * DISCRETE_CUSTOM3(NODE,IN0,IN1,IN2,INFO)
- * DISCRETE_CUSTOM4(NODE,IN0,IN1,IN2,IN3,INFO)
- * DISCRETE_CUSTOM5(NODE,IN0,IN1,IN2,IN3,IN4,INFO)
- * DISCRETE_CUSTOM6(NODE,IN0,IN1,IN2,IN3,IN4,IN5,INFO)
- * DISCRETE_CUSTOM7(NODE,IN0,IN1,IN2,IN3,IN4,IN5,IN6,INFO)
- * DISCRETE_CUSTOM8(NODE,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,INFO)
- * DISCRETE_CUSTOM9(NODE,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,INFO)
+ * DISCRETE_CUSTOM1(NODE,ENAB,IN0,INFO)
+ * DISCRETE_CUSTOM2(NODE,ENAB,IN0,IN1,INFO)
+ * DISCRETE_CUSTOM3(NODE,ENAB,IN0,IN1,IN2,INFO)
+ * DISCRETE_CUSTOM4(NODE,ENAB,IN0,IN1,IN2,IN3,INFO)
+ * DISCRETE_CUSTOM5(NODE,ENAB,IN0,IN1,IN2,IN3,IN4,INFO)
  *
  * DISCRETE_CSVLOG1(NODE1)
  * DISCRETE_CSVLOG2(NODE1,NODE2)
@@ -348,12 +272,14 @@
  *  Declaration syntax
  *
  *     DISCRETE_ADJUSTMENT(name of node,
+ *                         enable node or static value,
  *                         static minimum value the node can take,
  *                         static maximum value the node can take,
  *                         log/linear scale 0=Linear !0=Logarithmic,
  *                         input port number of the adjuster)
  *
  *     DISCRETE_ADJUSTMENT_TAG(name of node,
+ *                             enable node or static value,
  *                             static minimum value the node can take,
  *                             static maximum value the node can take,
  *                             log/linear scale 0=Linear !0=Logarithmic,
@@ -366,7 +292,7 @@
  *
  *  Example config line
  *
- *     DISCRETE_ADJUSTMENT(NODE_01,0.0,5.0,DISC_LINADJ,0,5)
+ *     DISCRETE_ADJUSTMENT(NODE_01,1,0.0,5.0,DISC_LINADJ,0,5)
  *
  *  Define an adjustment slider that takes a 0-100 input from input
  *  port #5, scaling between 0.0 and 5.0. Adjustment scaling is Linear.
@@ -445,12 +371,8 @@
  * Note: The discrete system is floating point based.  So when routing a stream
  *       set it's gain to 100% and then use DISCRETE_INPUTX_STREAM to adjust
  *       it if needed.
- *       If you need to access a stream from a discrete task, the stream node
- *       must be part of that task. If a given stream is used in two tasks or
- *       a task and the main task, you must declare two stream nodes acccessing the
- *       same stream input NUM.
  *
- * EXAMPLES: see scramble, frogger
+ * EXAMPLES: see
  *
  ***********************************************************************
  =======================================================================
@@ -461,10 +383,10 @@
  *
  * DISCRETE_COUNTER     - up/down counter.
  *
- *  This counter counts up/down from MIN to MAX.  When the enable is low, the output
+ *  This counter counts up/down from 0 to MAX.  When the enable is low, the output
  *  is held at it's last value.  When reset is high, the reset value is loaded
  *  into the output.  The counter can be clocked internally or externally.  It also
- *  supports x_time used by the clock modules to pass on anti-aliasing info.
+ *  supports xTime used by the clock modules to pass on anti-aliasing info.
  *
  *  Declaration syntax
  *
@@ -475,23 +397,13 @@
  *                           DISC_CLK_ON_R_EDGE - toggle on rising edge.
  *                           DISC_CLK_BY_COUNT  - toggle specified number of times.
  *                           DISC_CLK_IS_FREQ   - internally clock at this frequency.
- *
- *               x_time options: you can also | these x_time features to the basic
- *                               types above if needed, or use seperately with 7492.
- *                           DISC_OUT_IS_ENERGY - This will uses the x_time to
- *                                                anti-alias the count.  Might be
- *                                                usefull if not connected to other
- *                                                modules.
- *                           DISC_OUT_HAS_XTIME - This will generate x_time if
- *                                                being used with DISC_CLK_IS_FREQ.
- *                                                It will pass x_time for the
- *                                                other clock types.
+ *                                                Clock node must be static if
+ *                                                DISC_CLK_IS_FREQ is used.
  *
  *     DISCRETE_COUNTER(name of node,
  *                      enable node or static value,
  *                      reset node or static value, (reset when TRUE)
  *                      clock node or static value,
- *                      min count static value,
  *                      max count static value,
  *                      direction node or static value,
  *                      reset value node or static value,
@@ -501,12 +413,10 @@
  *                           enable node or static value,
  *                           reset node or static value,
  *                           clock node or static value,
- *                           clock type static value)
+ *                           max count static value)
  *
  *  Note: A 7492 counter outputs a special bit pattern on its /6 stage.
- *        A 7492 clocks on the falling edge,
- *        so it is not recommended to use DISC_CLK_ON_R_EDGE for a 7492.
- *        This module emulates the /6 stage only.
+ *        A 7492 clocks on falling edge.  This emulates the /6 stage only.
  *        Use another DISCRETE_COUNTER for the /2 stage.
  *
  * EXAMPLES: see Fire Truck, Monte Carlo, Super Bug, Polaris
@@ -538,7 +448,6 @@
  *            DISC_LFSR_FLAG_RESET_TYPE_L   - reset when LOW (Defalut)
  *            DISC_LFSR_FLAG_RESET_TYPE_H   - reset when HIGH
  *            DISC_LFSR_FLAG_OUTPUT_F0      - output is result of F0
- *            DISC_LFSR_FLAG_OUTPUT_SR_SN1  - output shift register to sub-node output #1
  *
  *  The diagram below outlines the structure of the LFSR model.
  *
@@ -816,75 +725,34 @@
  *     discrete_op_amp_osc_info = {type, r1, r2, r3, r4, r5, r6, r7, r8, c, vP}
  *
  * Note: Set all unused components to 0.
- *       _OUT_SQW can also be replaced with
- *                _OUT_ENERGY, _OUT_LOGIC_X, _OUT_COUNT_F_X, _OUT_COUNT_R_X
  *
  *  Types:
  *
  *     DISC_OP_AMP_OSCILLATOR_1 | DISC_OP_AMP_IS_NORTON
  *          Basic Norton Op Amp Oscillator circuit.
  *
- *              vP >-.
- *                   |         c
- *                   Z     .---||----+-------------------------> DISC_OP_AMP_OSCILLATOR_OUT_CAP
- *                   Z r1  |         |
- *                   Z     |   |\    |
- *                   |     |   | \   |            |\
- *                   '-----+---|- \  |     r3     | \
- *                             |   >-+----ZZZZ----|- \
- *                             |+ /               |   >--+-----> DISC_OP_AMP_OSCILLATOR_OUT_SQW
- *                         .---| /             .--|+ /   |
- *                         |   |/        r5    |  | /    |
- *           vP >-.        |      vP >--ZZZZ---+  |/     |
- *                |        Z                   |         |
- *                Z        Z r2                |   r4    |
- *                Z 1k     Z                   '--ZZZZ---+
- *                Z        |                             |
- *            |\  |  r6    |                             |
- * Enable >---| >-+-ZZZZ---+-----------------------------'
- *            |/ O.C.
+ *  vP >-.
+ *       |         c
+ *       Z     .---||----+---------------------------> DISC_OP_AMP_OSCILLATOR_OUT_CAP
+ *       Z r1  |         |
+ *       Z     |   |\    |
+ *       |     |   | \   |            |\
+ *       '-----+---|- \  |     r3     | \
+ *                 |   >-+----ZZZZ----|- \
+ *                 |+ /               |   >--+-------> DISC_OP_AMP_OSCILLATOR_OUT_SQW
+ *             .---| /             .--|+ /   |
+ *             |   |/        r5    |  | /    |
+ *             |      vP >--ZZZZ---+  |/     |
+ *             Z                   |         |
+ *             Z r2                |   r4    |
+ *             Z                   '--ZZZZ---+
+ *             |                             |
+ *             |                             |
+ *             '-----------------------------'
  *
  * Note: R1 - R5 can be nodes.
  *
  * EXAMPLES: see Polaris, Amazing Maze
- *
- *          --------------------------------------------------
- *
- *     DISC_OP_AMP_OSCILLATOR_2 | DISC_OP_AMP_IS_NORTON
- *          Basic Norton Op Amp Oscillator circuit.
- *
- *       .-------------------------------------------> DISC_OP_AMP_OSCILLATOR_OUT_CAP
- *       |
- *       |       r1
- *       +------ZZZZ-----.
- *       |               |
- *       |   r5          |
- *       +--ZZZZ---|>|---.
- *       |               |
- *       |   r6          |
- *       +--ZZZZ---|<|---.
- *       |               |
- *       |         |\    |
- *       |    r2   | \   |
- *       +---ZZZZ--|- \  |
- *       |         |   >-+-------> DISC_OP_AMP_OSCILLATOR_OUT_SQW
- *      --- c      |+ /  |
- *      ---    .---| /   |
- *       |     |   |/    |
- *      gnd    |         |
- *             |   r3    |
- *             +--ZZZZ---'
- *             |
- *             Z
- *             Z r4
- *             Z
- *             |
- *             ^
- *             vP
- *
- * Note: All values are static.
- *
- * EXAMPLES: see Space Walk, Blue Shark
  *
  ***********************************************************************
  *
@@ -902,8 +770,6 @@
  *     discrete_op_amp_osc_info = {type, r1, r2, r3, r4, r5, r6, r7, r8, c, vP}
  *
  * Note: Set all unused components to 0.
- *       _OUT_SQW can also be replaced with
- *                _OUT_ENERGY, _OUT_LOGIC_X, _OUT_COUNT_F_X, _OUT_COUNT_R_X
  *
  *  Types:
  *
@@ -1005,16 +871,15 @@
  *              r6    |             |+ /               |   >--+-------> DISC_OP_AMP_OSCILLATOR_OUT_SQW
  *    vMod2 >--ZZZZ---'         .---| /             .--|+ /   |
  *                              |   |/        r5    |  | /    |
- *                vP >-.        |      vP >--ZZZZ---+  |/     |
- *                     |        Z                   |         |
- *                     Z        Z r2                |   r4    |
- *                     Z 1k     Z                   '--ZZZZ---+
- *                     Z        |                             |
- *                 |\  |  r8    |                             |
- *      Enable >---| >-+-ZZZZ---+-----------------------------'
- *                 |/ O.C.
+ *                              |      vP >--ZZZZ---+  |/     |
+ *                              Z                   |         |
+ *                              Z r2                |   r4    |
+ *                              Z                   '--ZZZZ---+
+ *                              |                             |
+ *                              |                             |
+ *                              '-----------------------------'
  *
- * EXAMPLES: see Space Encounter, Blue Shark
+ * EXAMPLES: see Space Encounter
  *
  ***********************************************************************
  *
@@ -1242,30 +1107,34 @@
  *
  *                        .------------.
  *                        |            |
- *    INP0       -0------>|            |
+ *    ENAB       -0------>|            |
  *                        |            |
- *    MIN        -1------>|   CLAMP    |---->   Netlist node
+ *    INP0       -1------>|            |
  *                        |            |
- *    MAX        -2------>|            |
+ *    MIN        -2------>|   CLAMP    |---->   Netlist node
+ *                        |            |
+ *    MAX        -3------>|            |
+ *                        |            |
+ *    CLAMP      -4------>|            |
  *                        |            |
  *                        '------------'
  *
  *  Declaration syntax
  *
  *        DISCRETE_CLAMP(name of node,
+ *                       enable,
  *                       input node,
  *                       minimum node or static value,
- *                       maximum node or static value),
+ *                       maximum node or static value,
+ *                       clamp node or static value when disabled)
  *
  *  Example config line
  *
- *     DISCRETE_CLAMP(NODE_9,NODE_10,2.0,10.0)
+ *     DISCRETE_CLAMP(NODE_9,NODE_10,NODE_11,2.0,10.0,5.0)
  *
- *  Force the value on the node output, to be within the MIN/MAX
- *  boundary.  In this example the output is clamped to the range
- *  of 2.0 to 10.0 inclusive.
- *
- * EXAMPLES: Sprint 8
+ *  Node10 when not zero will allow clamp to operate forcing the value
+ *  on the node output, to be within the MIN/MAX boundard. When enable
+ *  is set to zero the node will output the clamp value
  *
  ***********************************************************************
  *
@@ -1299,41 +1168,6 @@
  *
  ***********************************************************************
  *
- * DISCRETE_BIT_DECODE - Decode a bit from value
- * DISCRETE_BITS_DECODE - Decode a range of bits from value
- *
- *  Declaration syntax
- *
- *     DISCRETE_BIT_DECODE(name of node,
- *                         input0 node or static value,
- *                         bit number static value,
- *                         output voltage (logic high) static value)
- *
- *  Example config lines
- *
- *     DISCRETE_BIT_DECODE(NODE_03,7,0,5)
- *
- *  Node output is 5
- *
- *     DISCRETE_BIT_DECODE(NODE_03,7,3,5)
- *
- *  Node output is 0
- *
- *  if the range variant is used, you may access the bits (up to 8)
- *  by using NODE_SUB, i.e.
- *
- *     DISCRETE_BITS_DECODE(NODE_03,5,0,4,5)
- *
- * NODE_SUB(NODE_03, 0) = 5
- * NODE_SUB(NODE_03, 1) = 0
- * NODE_SUB(NODE_03, 2) = 5
- * NODE_SUB(NODE_03, 3) = 0
- * NODE_SUB(NODE_03, 4) = 0
- *
- * EXAMPLES: galaxian, dkong, mario
- *
- ***********************************************************************
- *
  * DISCRETE_LOGIC_INVERT - Logic invertor
  * DISCRETE_LOGIC_AND  - Logic AND gate (3 & 4 input also available)
  * DISCRETE_LOGIC_NAND - Logic NAND gate (3 & 4 input also available)
@@ -1343,6 +1177,8 @@
  * DISCRETE_LOGIC_NXOR - Logic NXOR gate
  *
  *                        .------------.
+ *                        |            |
+ *    ENAB       -0------>|            |
  *                        |            |
  *    INPUT0     -0------>|            |
  *                        |   LOGIC    |
@@ -1357,7 +1193,7 @@
  *  Declaration syntax
  *
  *     DISCRETE_LOGIC_XXXn(name of node,
- *      (X=INV/AND/etc)
+ *      (X=INV/AND/etc)    enable node or static value,
  *      (n=Blank/2/3)      input0 node or static value,
  *                         [input1 node or static value],
  *                         [input2 node or static value],
@@ -1365,9 +1201,9 @@
  *
  *  Example config lines
  *
- *     DISCRETE_LOGIC_INVERT(NODE_03,NODE_12)
- *     DISCRETE_LOGIC_AND(NODE_03,NODE_12,NODE_13)
- *     DISCRETE_LOGIC_NOR4(NODE_03,NODE_12,NODE_13,NODE_14,NODE_15)
+ *     DISCRETE_LOGIC_INVERT(NODE_03,1,NODE_12)
+ *     DISCRETE_LOGIC_AND(NODE_03,1,NODE_12,NODE_13)
+ *     DISCRETE_LOGIC_NOR4(NODE_03,1,NODE_12,NODE_13,NODE_14,NODE_15)
  *
  *  Node output is always either 0.0 or 1.0 any input value !=0.0 is
  *  taken as a logic 1.
@@ -1394,6 +1230,7 @@
  *  Declaration syntax
  *
  *       DISCRETE_LOGIC_DFLIPFLOP(name of node,
+ *                                enable node or static value,
  *                                reset node or static value,
  *                                set node or static value,
  *                                clock node,
@@ -1401,7 +1238,7 @@
  *
  *  Example config line
  *
- *     DISCRETE_LOGIC_DFLIPFLOP(NODE_7,NODE_17,0,NODE_13,1)
+ *     DISCRETE_LOGIC_DFLIPFLOP(NODE_7,1,NODE_17,0,NODE_13,1)
  *
  *  A flip-flop that clocks a logic 1 through on the rising edge of
  *  NODE_13. A logic 1 on NODE_17 resets the output to 0.
@@ -1430,6 +1267,7 @@
  *  Declaration syntax
  *
  *       DISCRETE_LOGIC_JKFLIPFLOP(name of node,
+ *                                 enable node or static value,
  *                                 reset node or static value,
  *                                 set node or static value,
  *                                 clock node,
@@ -1445,6 +1283,7 @@
  *  Declaration syntax
  *
  *       DISCRETE_LOOKUP_TABLE(name of node,
+ *                             enable node or static value,
  *                             address node,
  *                             size of table static value,
  *                             address of table of double values)
@@ -1474,34 +1313,10 @@
  *  Declaration syntax
  *
  *       DISCRETE_MULTIPLEXx(name of node,
- *           (x=2/4/8)       address node,
+ *           (x=2/4/8)       enable node or static value,
+ *                           address node,
  *                           input 0 node or static value,
  *                           input 1 node or static value, ...)
- *
- ***********************************************************************
- *
- * DISCRETE_LOGIC_SHIFT - shift register
- *
- *  Declaration syntax
- *
- *     DISCRETE_LOGIC_SHIFT(name of node,
- *                          input node,
- *                          reset node or static value,
- *                          clock node or static value,
- *                          size static value,
- *                          options static value)
- *
- * Options:
- *          reset type: DISC_LOGIC_SHIFT__RESET_L
- *                      DISC_LOGIC_SHIFT__RESET_H
- *          shift type: DISC_LOGIC_SHIFT__LEFT
- *                      DISC_LOGIC_SHIFT__RIGHT
- *          clock type: DISC_CLK_ON_F_EDGE - toggle on falling edge.
- *                      DISC_CLK_ON_R_EDGE - toggle on rising edge.
- *                      DISC_CLK_BY_COUNT  - toggle specified number of times.
- *                      DISC_CLK_IS_FREQ   - internally clock at this frequency.
- *
- * EXAMPLES: see Sky Raider
  *
  ***********************************************************************
  *
@@ -1510,6 +1325,8 @@
  * DISCRETE_MULTADD      to (INPUT0 * INPUT1) + INPUT 2
  *
  *                        .------------.
+ *                        |            |
+ *    ENAB       -0------>|            |
  *                        |            |
  *    INPUT0     -1------>|     \|/    |
  *                        |     -+-    |---->   Netlist node
@@ -1522,10 +1339,12 @@
  *  Declaration syntax
  *
  *     DISCRETE_MULTIPLY  (name of node,
+ *                         enable node or static value,
  *                         input0 node or static value,
  *                         input1 node or static value)
  *
  *     DISCRETE_MULTADD   (name of node,
+ *                         enable node or static value,
  *                         input0 node or static value,
  *                         input1 node or static value,
  *                         input2 node or static value)
@@ -1699,13 +1518,14 @@
  *  Declaration syntax
  *
  *     DISCRETE_ASWITCH   (name of node,
+ *                         enable node or static value,
  *                         ctrl node or static value,
  *                         input node or static value,
  *                         threshold satic value )
  *
  *  Example config line
  *
- *     DISCRETE_ASWITCH(NODE_03,NODE_10,NODE_90, 2.73)
+ *     DISCRETE_ASWITCH(NODE_03,1,NODE_10,NODE_90, 2.73)
  *
  *  Always enabled, NODE_10 switches output to be either NODE_90 or
  *  constant value 0.0. Ctrl>2.73 output=NODE_90 else output=0
@@ -1716,21 +1536,24 @@
  *     (n=2,3,4,5)
  *                        .------------.
  *                        |            |
- *    INPUT0     -0------>|            |
+ *    ENAB       -0------>|            |
  *                        |            |
- *    INPUT1     -1------>|  Postfix   |
+ *    INPUT0     -1------>|            |
+ *                        |            |
+ *    INPUT1     -2------>|  Postfix   |
  *                        |   stack    |----> Netlist node
- *    INPUT2     -2------>|   maths    |
+ *    INPUT2     -3------>|   maths    |
  *                        |            |
- *    INPUT3     -3------>|            |
+ *    INPUT3     -4------>|            |
  *                        |            |
- *    INPUT4     -4------>|            |
+ *    INPUT4     -5------>|            |
  *                        |            |
  *                        '------------'
  *
  *  Declaration syntax
  *
  *     DISCRETE_TRANSFORMn(name of node,
+ *                         enable node or static value,
  *                         input0 node or static value,
  *                         input1 node or static value,
  *                         input2 node or static value,  [optional]
@@ -1740,7 +1563,7 @@
  *
  *  Example config line
  *
- *  DISCRETE_TRANSFORM4(NODE_12,NODE_22,50.0,120.0,33.33,"01*2+3/")
+ *  DISCRETE_TRANSFORM4(NODE_12,1,NODE_22,50.0,120.0,33.33,"01*2+3/")
  *
  *  Arithmetic uses stack based arithmetic similar to Forth, the maths
  *  has 5 registers 0-4 and various arithmetic operations. The math
@@ -1754,7 +1577,6 @@
  *   + - Pop two values from stack, add and push result to stack
  *   / - Pop two values from stack, divide and push result to stack
  *   * - Pop two values from stack, multiply and push result to stack
- *   a - Pop one value from stack, multiply -1 if less than 0 and push result to stack
  *   i - Pop one value from stack, multiply -1 and push result to stack
  *   ! - Pop one value from stack, logical invert, push result to stack
  *   = - Pop two values from stack, logical = and push result to stack
@@ -1792,11 +1614,11 @@
  *  Declaration syntax
  *
  *     DISCRETE_COMP_ADDER(name of node,
+ *                         enable node or static value,
  *                         data node (static value is useless),
  *                         address of discrete_comp_adder_table structure)
  *
  *     discrete_comp_adder_table = {type, cDefault, length, c{}}
- *          note: length can be a maximum of 8
  *
  *  Circuit Types:
  *     DISC_COMP_P_CAPACITOR - parallel capacitors
@@ -1835,8 +1657,9 @@
  *  Declaration syntax
  *
  *     DISCRETE_DAC_R1(name of node,
+ *                     enable node or static value,
  *                     data node (static value is useless),
- *                     vData node or static value (voltage when a bit is on ),
+ *                     vData node or static value (vON),
  *                     address of discrete_dac_r1_ladder structure)
  *
  *     discrete_dac_r1_ladder = {ladderLength, r{}, vBias, rBias, rGnd, cFilter}
@@ -1844,9 +1667,6 @@
  *  Note: Resistors in the ladder that are set to 0, will be handled like they
  *        are out of circuit.  So the bit selecting them will have no effect
  *        on the DAC output voltage.
- *
- * x_time - this modules automatically handles any non-integer value
- *          on the data input as x_time.
  *
  * EXAMPLES: see Fire Truck, Monte Carlo, Super Bug, Polaris
  *
@@ -1868,16 +1688,13 @@
  *  Declaration syntax
  *
  *     DISCRETE_DIODE_MIXERx(name of node,
- *         (x = 2/3/4)       input 0 node,
+ *         (x = 2/3/4)       enable node or static value,
+ *                           voltage drop of the diode junction (static value),
+ *                           input 0 node,
  *                           input 1 node,
- *                           ...,
- *                           address of v_junction table)
+ *                           ...)
  *
- *    v_junction table can be set to NULL if you want all diodes to
- *                     default to a 0.5V drop.  Otherwise use a
- *                     table of doubles to specify juntion voltages.
- *
- * EXAMPLES: see dkong
+ * EXAMPLES: see
  *
  ***********************************************************************
  *
@@ -1985,7 +1802,7 @@
  *                     input 7 node,  (if used)
  *                     address of discrete_mixer_info structure)
  *
- *     discrete_mixer_desc = {type, r{}, r_node{}, c{}, rI, rF, cF, cAmp, vRef, gain}
+ *     discrete_mixer_desc = {type, r{}, rNode{}, c{}, rI, rF, cF, cAmp, vRef, gain}
  *
  * Note: Set all unused components to 0.
  *       If an rNode is not used it should also be set to 0.
@@ -2127,7 +1944,7 @@
  *                              input 1 node or static value,
  *                              address of discrete_op_amp_tvca_info structure)
  *
- *     discrete_op_amp_tvca_info = { r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, c1, c2, c3, c4, v1, v2, v3, vP, f0, f1, f2, f3, f4, f5}
+ *     discrete_op_amp_tvca_info = { r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, c1, c2, c3, v1, v2, v3, vP, f0, f1, f2, f3, f4, f5}
  *
  * Note: Set all unused components to 0.
  *       Set all unused functions to DISC_OP_AMP_TRIGGER_FUNCTION_NONE
@@ -2137,11 +1954,11 @@
  *       vP is the op-amp B+.
  *
  *             r2a
- *   IN0 >----ZZZZ-----.               r1         c4
- *           .----.    |     vP >------ZZZZ---+---||----.
- *           | F0 |----+                      |         |
- *           '----'    |                r2b   |    r4   |
- *             r3a     '---------------ZZZZ---+---ZZZZ--+
+ *   IN0 >----ZZZZ-----.               r1
+ *           .----.    |     vP >------ZZZZ---.
+ *           | F0 |----+                      |
+ *           '----'    |                r2b   |    r4
+ *             r3a     '---------------ZZZZ---+---ZZZZ--.
  *   IN1 >----ZZZZ---.                        |         |
  *           .----.  |                  r3b   |  |\     |
  *           | F1 |--+-----------------ZZZZ---+  | \    |
@@ -2235,34 +2052,36 @@
  *
  *                        .------------.
  *                        |            |
- *                        | CR FILTER  |
+ *    ENAB       -0------}| CR FILTER  |
  *                        |            |
- *    INPUT1     -0------}| --| |-+--  |
+ *    INPUT1     -1------}| --| |-+--  |
  *                        |   C   |    |----}   Netlist node
- *    RVAL       -1------}|       Z    |
+ *    RVAL       -2------}|       Z    |
  *                        |       Z R  |
- *    CVAL       -2------}|       |    |
+ *    CVAL       -3------}|       |    |
  *                        |      vRef  |
  *                        '------------'
  *
  *  Declaration syntax
  *
  *     DISCRETE_CRFILTER(name of node,
+ *                       enable
  *                       input node (or value)
- *                       resistor node or static value in OHMS
- *                       capacitor node or static value in FARADS)
+ *                       resistor value in OHMS
+ *                       capacitor value in FARADS)
  *
  *     DISCRETE_CRFILTER_VREF(name of node,
+ *                            enable
  *                            input node (or value)
  *                            resistor value in OHMS
  *                            capacitor value in FARADS,
- *                            vRef node or static value)
+ *                            vRef static value)
  *
  *  Example config line
  *
- *     DISCRETE_CRFILTER(NODE_11,NODE_10,100,CAP_U(1))
+ *     DISCRETE_CRFILTER(NODE_11,1,NODE_10,100,CAP_U(1))
  *
- *  Defines a CR filter with a 100R & 1uF network
+ *  Defines an always enabled CR filter with a 100R & 1uF network
  *  the input is fed from NODE_10.
  *
  *  This can be also thought of as a high pass filter with a 3dB cutoff
@@ -2310,25 +2129,6 @@
  * vRef >--ZZZZ--'               .--|+ /
  *                               |  | /
  *  vRef >-----------------------'  |/
- *
- *          --------------------------------------------------
- *
- *     DISC_OP_AMP_FILTER_IS_LOW_PASS_1_A
- *          First Order Low Pass Filter
- *
- *                              c1
- *                      .-------||---------.
- *                      |                  |
- *          r1          |       rF         |
- *  IN0 >--ZZZZ--.      +------ZZZZ--------+
- *               |      |                  |
- *          r2   |      |           |\     |
- *  VP  >--ZZZZ--+------+--------+  | \    |
- *               |               '--|- \   |
- *          r3   |                  |   >--+----------> Netlist Node
- *  VN  >--ZZZZ--'               .--|+ /
- *                               |  | /
- *  IN1 >------------------------'  |/
  *
  *          --------------------------------------------------
  *
@@ -2487,69 +2287,34 @@
  *      http://en.wikipedia.org/wiki/Sallen_Key_filter
  ***********************************************************************
  *
- * DISCRETE_RC_CIRCUIT_1 - RC charge/discharge circuit
- *
- *  Declaration syntax
- *
- *     DISCRETE_RC_CIRCUIT_1(name of node,
- *                           In0 (Logic) node,
- *                           In1 (Logic) node,
- *                           R static value,
- *                           C static value)
- *
- *              5V
- *               v
- *               |
- *           .-------.
- *           |  4066 |
- *   In0 >---|c      |
- *           '-------'
- *               |
- *               +------------.
- *               |            |
- *           .-------.       --- C
- *           |  4066 |       ---
- *   In1 >---|c      |        |
- *           '-------'       gnd
- *               |
- *               +----> Node Output
- *               |
- *               Z
- *               Z R
- *               Z
- *               |
- *              gnd
- *
- * EXAMPLES: see Sky Raider, Battlezone
- *
- ************************************************************************
- *
  * DISCRETE_RCDISC - Simple single pole RC discharge network
  *
  *                        .------------.
  *                        |            |
- *                        | RC         |
+ *    ENAB       -0------>| RC         |
  *                        |            |
- *    INPUT1     -0------>| -ZZZZ-+--  |
+ *    INPUT1     -1------>| -ZZZZ-+--  |
  *                        |   R   |    |---->   Netlist node
- *    RVAL       -1------>|      ---   |
+ *    RVAL       -2------>|      ---   |
  *                        |      ---C  |
- *    CVAL       -2------>|       |    |
- *                        |      vref  |
+ *    CVAL       -3------>|       |    |
+ *                        |            |
  *                        '------------'
  *
  *  Declaration syntax
  *
  *     DISCRETE_RCFILTER(name of node,
+ *                       enable,
  *                       input node (or value),
  *                       resistor value in OHMS,
  *                       capacitor value in FARADS)
  *
  *  Example config line
  *
- *     DISCRETE_RCDISC(NODE_11,10,100,CAP_U(1))
+ *     DISCRETE_RCDISC(NODE_11,NODE_10,10,100,CAP_U(1))
  *
- *  C discharges from 10v as indicated by RC of 100R & 1uF.
+ *  When enabled by NODE_10, C discharges from 10v as indicated by RC
+ *  of 100R & 1uF.
  *
  ***********************************************************************
  *
@@ -2593,16 +2358,11 @@
  *
  * DISCRETE_RCDISC3 - RC discharge network
  *
- * FIXME: Diode direction (for bzone)
- *
  *                        .-----------------.
  *                        |                 |
  *    ENAB       -0------>|                 |
  *                        |    diode  R2    |
- *    JV         -5------>| -+-|>|--ZZZZ-+- |---->   Netlist node (JV < 0)
- *                        |                 |
- *                        |    diode  R2    |
- *    INPUT1     -1------>| -+-|<|--ZZZZ-+- |---->   Netlist node (JV > 0)
+ *    INPUT1     -1------>| -+-|<|--ZZZZ-+- |---->   Netlist node
  *                        |  |           |  |
  *    RVAL1      -2------>|  '-ZZZZ-+----'  |
  *                        |     R1  |       |
@@ -2619,19 +2379,16 @@
  *                      input node (or value),
  *                      R1 resistor value in OHMS,
  *                      R2 resistor value in OHMS,
- *                      capacitor value in FARADS,
- *                      diode junction voltage)
- *
- * The polarity of the diode junction voltage determines the polarity of the diode.
+ *                      capacitor value in FARADS)
  *
  *  Example config line
  *
- *     DISCRETE_RCDISC3(NODE_11,NODE_10,10,100,220,CAP_U(1), 0.5)
+ *     DISCRETE_RCDISC3(NODE_11,NODE_10,10,100,220,CAP_U(1))
  *
  *  When enabled by NODE_10, C charges from 10v as indicated by RC
  *  of 100R & 1uF.
  *
- * EXAMPLES: see Tank8, bzone
+ * EXAMPLES: see Tank8
  *
  ***********************************************************************
  *
@@ -2716,18 +2473,18 @@
  *
  * DISCRETE_RCDISC5 - Diode in series with R//C
  *
- *                        .---------------------.
- *                        |                     |
- *    ENAB       -0------>| -----------.        |
- *                        |           --        |
- *    INPUT1     -1------>| -|>|--+--|SW|---+-  |---->   Netlist node
- *                        |       |   --    |   |
- *    RVAL       -2------>|      ---        Z   |
- *                        |     C---        Z R |
- *    CVAL       -3------>|       |         Z   |
- *                        |       -----+-----   |
- *                        |            |gnd     |
- *                        '---------------------'
+ *                        .---------------.
+ *                        |               |
+ *    ENAB       -0------>|               |
+ *                        |               |
+ *    INPUT1     -1------>| -|>|--+---+-  |
+ *                        |       |   |   |---->   Netlist node
+ *    RVAL       -2------>|      ---  Z   |
+ *                        |     C---  Z R |
+ *    CVAL       -3------>|       |   Z   |
+ *                        |       --+--   |
+ *                        |         |gnd  |
+ *                        '---------------'
  *
  *  Declaration syntax
  *
@@ -2742,12 +2499,9 @@
  *     DISCRETE_RCDISC5(NODE_11,NODE_10,10,100,CAP_U(1))
  *
  *  When enabled by NODE_10, C discharges from 10v as indicated by RC
- *  of 100R & 1uF. If not enabled, the capcitors keeps it load and may
- *  still be charged through input1. The switch is assumed to be a CD4066,
- *  thus if not enabled the output will be drawn by R to GND since
- *  the switch is in high impedance mode.
+ *  of 100R & 1uF.
  *
- *  EXAMPLES: see Spiders, Galaxian
+ *  EXAMPLES: see Spiders
  *
  ***********************************************************************
  *
@@ -2772,16 +2526,64 @@
  *  Declaration syntax
  *
  *     DISCRETE_RCDISC_MODULATED(name of node,
+ *                      enable,
  *                      INPUT1 node (or value),
  *                      INPUT2 node (or value),
- *                      R1 value in OHMS (static value),
- *                      R2 value in OHMS (static value),
- *                      R3 value in OHMS (static value),
- *                      R4 value in OHMS (static value),
- *                      C1 value in FARADS (static value),
+ *                      R1 value in OHMS,
+ *                      R2 value in OHMS,
+ *                      R3 value in OHMS,
+ *                      R4 value in OHMS,
+ *                      C1 value in FARADS,
  *                      vP value in VOLTS)
  *
  * EXAMPLES: dkong
+ *
+ ***********************************************************************
+ *
+ * DISCRETE_RCINTEGRATE - RC integration circuit/amplifier
+ *
+ *
+ *  vP    >-------------------+
+ *                            |
+ *                            Z
+ *                            Z R3
+ *                            Z
+ *                            |
+ *                            +-----------------> node (Type 3)
+ *                           /
+ *                         |/
+ *  INPUT  >---------------| NPN
+ *                          \    .--------------> node (Type 2)
+ *                           >   |  R1
+ *                            +--+--ZZZ-+-------> node (Type 1)
+ *                            |         |
+ *                            Z        ---
+ *                            Z R2    C---
+ *                            Z         |
+ *                            |         |
+ *                           gnd       gnd
+ *
+ *  Declaration syntax
+ *
+ *     DISCRETE_RCINTEGRATE(name of node,
+ *                          enable,
+ *                          INPUT node (or value),
+ *                          R1 value in OHMS,
+ *                          R2 value in OHMS,
+ *                          R3 value in OHMS,
+ *                          C  value in FARADS,
+ *                          vP node (or value in VOLTS)
+ *                          TYPE)
+ *
+ * TYPE: RC_INTEGRATE_TYPE1, RC_INTEGRATE_TYPE2, RC_INTEGRATE_TYPE3
+ *
+ * Actually an amplifier as well. Primary reason for implementation was integration.
+ * The integration configuration (TYPE3, R3=0) works quite well, the amplifying
+ * configuration is missing a good, yet simple ( :-) ) transistor model. Around the
+ * defined working point the amplifier delivers results.
+ *
+ * EXAMPLES: dkong
+ *
  *
  ***********************************************************************
  *
@@ -2856,11 +2658,11 @@
  *                          enable,
  *                          input node (or value),
  *                          switch node (or value),
- *                          R in Ohms (static value),
- *                          C1 in Farads (static value),
- *                          C2 in Farads (static value),
- *                          C3 in Farads (static value),
- *                          C4 in Farads (static value))
+ *                          R in Ohms,
+ *                          C1 in Farads,
+ *                          C2 in Farads,
+ *                          C3 in Farads,
+ *                          C4 in Farads)
  *
  *     This is a typical filter circuit in circusc or scramble.
  *     Switches are usually CD4066 with a "open" resistance of
@@ -2870,54 +2672,8 @@
  * EXAMPLES: see circusc
  *
  ***********************************************************************
- *
- * DISCRETE_RCINTEGRATE - RC integration circuit/amplifier
- *
- *
- *  vP    >-------------------+
- *                            |
- *                            Z
- *                            Z R3
- *                            Z
- *                            |
- *                            +-----------------> node (Type 3)
- *                           /
- *                         |/
- *  INPUT  >---------------| NPN
- *                          \    .--------------> node (Type 2)
- *                           >   |  R1
- *                            +--+--ZZZ-+-------> node (Type 1)
- *                            |         |
- *                            Z        ---
- *                            Z R2    C---
- *                            Z         |
- *                            |         |
- *                           gnd       gnd
- *
- *  Declaration syntax
- *
- *     DISCRETE_RCINTEGRATE(name of node,
- *                          INPUT node (or value),
- *                          R1 value in OHMS,
- *                          R2 value in OHMS,
- *                          R3 value in OHMS,
- *                          C  value in FARADS,
- *                          vP node (or value in VOLTS)
- *                          TYPE)
- *
- * TYPE: RC_INTEGRATE_TYPE1, RC_INTEGRATE_TYPE2, RC_INTEGRATE_TYPE3
- *
- * Actually an amplifier as well. Primary reason for implementation was integration.
- * The integration configuration (TYPE3, R3=0) works quite well, the amplifying
- * configuration is missing a good, yet simple ( :-) ) transistor model. Around the
- * defined working point the amplifier delivers results.
- *
- * EXAMPLES: dkong
- *
- *
- ***********************************************************************
  =======================================================================
- * from from disc_dev.c
+ * from from disc_flt.c
  * Component specific modules
  =======================================================================
  ***********************************************************************
@@ -2925,29 +2681,28 @@
  * DISCRETE_555_ASTABLE    - NE555 Chip simulation (astable mode).
  * DISCRETE_555_ASTABLE_CV - NE555 Chip simulation (astable mode) with CV control.
  *
- *                            v_charge     v_pos
- *                                 V         V
- *                                 |         |
- *                                 |         |
- *                                 |         |
- *                                 Z         |8
- *    _FAST_CHARGE_DIODE        R1 Z     .---------.
- *       (optional)                |    7|  Vcc    |
- *                    +--------->  +-----|Discharge|
- *                    |            |     |         |
- *                   ---           Z     |   555   |3
- *                   \ /        R2 Z     |      Out|---> Netlist Node
- *                    V            |    6|         |
- *                   ---           +-----|Threshold|
- *                    |            |     |         |
- *                    +--------->  +-----|Trigger  |
- *                                 |    2|         |---< Control Voltage
- *                                 |     |  Reset  |5
- *                                 |     '---------'
- *                                ---        4|
- *                              C ---         |
- *                                 |          ^
- *                                gnd       Reset
+ *                                v555
+ *                                 |
+ *                       .---------+
+ *                       |         |
+ *                       Z         |8
+ *                    R1 Z     .---------.
+ *                       |    7|  Vcc    |
+ *                       +-----|Discharge|
+ *                       |     |         |
+ *                       Z     |   555   |3
+ *                    R2 Z     |      Out|---> Netlist Node
+ *                       |    6|         |
+ *                       +-----|Threshold|
+ *                       |     |         |
+ *                       +-----|Trigger  |
+ *                       |    2|         |---< Control Voltage
+ *                       |     |  Reset  |5
+ *                       |     '---------'
+ *                      ---        4|
+ *                    C ---         |
+ *                       |          ^
+ *                      gnd       Reset
  *
  *  Declaration syntax
  *
@@ -2968,27 +2723,27 @@
  *
  *    discrete_555_desc =
  *    {
- *        options,        - bit mapped options
- *        v_pos,          - B+ voltage of 555
- *        v_charge,       - voltage (or node) to charge circuit  (Defaults to v_pos)
- *        v_out_high     - High output voltage of 555 (Defaults to v_pos - 1.2V)
+ *        options,        // bit mapped options
+ *        v555,           // B+ voltage of 555
+ *        v555high,       // High output voltage of 555 (Usually v555 - 1.2V)
+ *        threshold555,   // normally 2/3 of v555
+ *        trigger555      // normally 1/3 of v555
  *    }
  *
- * The last 2 options of discrete_555_desc can use the following defaults:
- *     DEFAULT_555_CHARGE -  to connect v_charge to v_pos
- *     DEFAULT_555_HIGH   - to use the normal output voltage based on v_pos
- * or combine both as:
+ * The last 3 options of discrete_555_desc can use the following defaults
+ * unless otherwise needed.
+ *     DEFAULT_555_HIGH, DEFAULT_555_THRESHOLD, DEFAULT_555_TRIGGER
+ * or all 3 combined as:
  *     DEFAULT_555_VALUES
  *
- * eg. {DISC_555_OUT_SQW | DISC_555_OUT_DC, 12, DEFAULT_555_VALUES}
+ * eg. {DISC_555_OUT_DC | DISC_555_OUT_SQW, 12, DEFAULT_555_VALUES}
  *
- *  Output Types: (only needed with DISC_555_OUT_SQW, DISC_555_OUT_CAP
- *                 and DISC_555_OUT_ENERGY)
+ *  Output Types:
  *     DISC_555_OUT_DC - Output is actual DC. (DEFAULT)
  *     DISC_555_OUT_AC - A cheat to make the waveform AC.
  *
  *  Waveform Types: (ORed with output types)
- *     DISC_555_OUT_SQW     - Output is Squarewave.  0 or v_out_high. (DEFAULT)
+ *     DISC_555_OUT_SQW     - Output is Squarewave.  0 or v555high. (DEFAULT)
  *                            When the state changes from low to high (or high to low)
  *                            during a sample, the output will high (or low) for that
  *                            sample.  This can cause alaising effects.
@@ -3008,7 +2763,7 @@
  *                            through the sample, then the output will be 75% of the
  *                            normal high value.
  *     DISC_555_OUT_LOGIC_X - This will output the 0/1 level of the flip-flop with
- *                            some eXtra info.  This x_time is in decimal remainder.
+ *                            some eXtra info.  This X info is in decimal remainder.
  *                            It lets you know the percent of sample time where the
  *                            flip-flop changed state.  If 0, the change did not happen
  *                            during the sample.  1.75 means the flip-flop is 1 and
@@ -3016,8 +2771,8 @@
  *                            0.2 means the flip-flop is 0 and switched over 4/5 of
  *                            the way through the sample.
  *                            X modules can be used with counters to reduce alaising.
- *   DISC_555_OUT_COUNT_F_X - Same as DISC_555_OUT_COUNT_F but with x_time.
- *   DISC_555_OUT_COUNT_R_X - Same as DISC_555_OUT_COUNT_R but with x_time.
+ *   DISC_555_OUT_COUNT_F_X - Same as DISC_555_OUT_COUNT_F but with X info.
+ *   DISC_555_OUT_COUNT_R_X - Same as DISC_555_OUT_COUNT_R but with X info.
  *
  *  other options - DISCRETE_555_ASTABLE only:
  *     DISC_555_ASTABLE_HAS_FAST_CHARGE_DIODE - diode used to bypass rDischarge
@@ -3030,10 +2785,9 @@
  * DISCRETE_555_MSTABLE - NE555 Chip simulation (monostable mode)
  *                      - Triggered on falling edge.
  *
- *            v_charge     v_pos
- *                 V         V
- *                 |         |
- *                 |         |
+ *                          v555
+ *                           |
+ *                 .---------+
  *                 |         |
  *                 Z         |
  *               R Z     .---------.
@@ -3063,17 +2817,11 @@
  *                          C node (or value) in farads,
  *                          address of discrete_555_desc structure)
  *
- *    discrete_555_desc = See DISCRETE_555_ASTABLE for description.
- *      Note: v_charge can not be a node for this circuit.
- *
  *  Trigger Types
  *     DISC_555_TRIGGER_IS_LOGIC   - Input is (0 or !0) logic (DEFAULT)
  *     DISC_555_TRIGGER_IS_VOLTAGE - Input is actual voltage.
  *                                   Voltage must drop below
- *                                   trigger to activate.
- *     DISC_555_TRIGGER_IS_COUNT   - 1 when trigger, allows passing of x_time.
- *                                   Mainly connected with other module using
- *                                   a xxx_COUNT_F_X type.
+ *                                   trigger555 to activate.
  *     DISC_555_TRIGGER_DISCHARGES_CAP - some circuits connect an external
  *                                       device (transistor) to the cap to
  *                                       discharge it when the trigger is
@@ -3085,18 +2833,17 @@
  *     DISC_555_OUT_AC - A cheat to make the waveform AC.
  *
  *  Waveform Types: (ORed with trigger types)
- *     DISC_555_OUT_SQW     - Output is Squarewave.  0 or v_out_high. (DEFAULT)
+ *     DISC_555_OUT_SQW     - Output is Squarewave.  0 or v555high. (DEFAULT)
  *     DISC_555_OUT_CAP     - Output is Timing Capacitor 'C' voltage.
- *     DISC_555_OUT_ENERGY  - see DISCRETE_555_MSTABLE.
  *
- * EXAMPLES: see Frogs, Sprint 8
+ * EXAMPLES: see Frogs
  *
  ***********************************************************************
  *
  * DISCRETE_555_CC - Constant Current Controlled 555 Oscillator
  *                   Which works out to a VCO when R is fixed.
  *
- *       v_cc_source                     v_pos
+ *       vCCsource                       v555
  *           V                            V
  *           |     .----------------------+
  *           |     |                      |
@@ -3148,20 +2895,15 @@
  *                     address of discrete_555_cc_desc structure)
  *
  *     discrete_555_cc_desc =
- * {
- *         options;         - bit mapped options
- *         v_pos;           - B+ voltage of 555
- *         v_cc_source;     - Voltage of the Constant Current source
- *         v_out_high;      - High output voltage of 555 (Defaults to v_pos - 1.2V)
- *         v_cc_junction;   - The voltage drop of the Constant Current source transitor
- *                            (0 if Op Amp)
- *  }
- *
- * The last 2 options of discrete_555_desc can use the following defaults:
- *     DEFAULT_555_CC_SOURCE - to connect v_cc_source to v_pos
- *     DEFAULT_555_HIGH      - to use the normal output voltage based on v_pos
- * or combine both as:
- *     DEFAULT_555_VALUES
+ *     {
+ *          options,        // bit mapped options
+ *          v555,           // B+ voltage of 555
+ *          v555high,       // High output voltage of 555 (Usually v555 - 1.2V)
+ *          threshold555,   // normally 2/3 of v555
+ *          trigger555,     // normally 1/3 of v555
+ *          vCCsource,      // B+ voltage of the Constant Current source
+ *          vCCjunction     // The voltage drop of the Constant Current source transitor (0 if Op Amp)
+ *     }
  *
  *  Output Types:
  *     See DISCRETE_555_ASTABLE for description.
@@ -3200,7 +2942,7 @@
  * |  En|<--------.     |                 .---|Discharge   |
  * '----'         |    gnd                |   '------------'
  *   |            |                       |
- *  gnd           '-----------------------+---ZZZZ------> v_charge (ignored)
+ *  gnd           '-----------------------+---ZZZZ------> 5V
  *                                             rX
  *
  *  Declaration syntax
@@ -3216,16 +2958,12 @@
  *                          Vin2 (CV) node or static value,
  *                          address of discrete_555_vco1_desc structure)
  *
- *  discrete_555_vco1_desc =
- *  {
- *      options,            - bit mapped options
- *      r1, r2, r3, r4, c,
- *      v_pos,              - B+ voltage of 555
- *      v_out_high,         - High output voltage of 555 (Defaults to v_pos - 1.2V)
- *  }
- *
- * The last option of discrete_555_vco1_desc can use the following default:
- *     DEFAULT_555_HIGH      - to use the normal output voltage based on v_pos
+ *  discrete_555_vco1_desc = {options,        // bit mapped options
+ *                            r1, r2, r3, r4, c,
+ *                            v555,           // B+ voltage of 555
+ *                            v555high,       // High output voltage of 555 (Usually v555 - 1.2V)
+ *                            threshold555,   // normally 2/3 of v555
+ *                            trigger555}     // normally 1/3 of v555
  *
  * Notes: The value of resistor rX is not needed.  It is just a pull-up
  *        for the discharge output.
@@ -3236,9 +2974,9 @@
  *
  * DISCRETE_566 - NE566 VCO simulation.
  *
- *       v_charge        v_pos
- *           V             V
- *           |             |
+ *                       vPlus
+ *                         V
+ *           .-------------+
  *           |             |
  *           |    R    .-------.
  *           '---/\/\--|6  8   |
@@ -3250,21 +2988,18 @@
  *                ---      |
  *                --- C    |
  *                 |       |
- *               v_neg   v_neg
- *
- * Note: There is usually a 0.001uF cap between pins 5 & 6.
- *       This is for circuit stability and can be ignored for simulation purposes.
+ *                vNeg    vNeg
  *
  *  Declaration syntax
  *
  *     DISCRETE_566(name of node,
+ *                  enable node or static value,
  *                  vMod node or static value,
  *                  R node or static value in ohms,
  *                  C node or static value in Farads,
- *                  v_pos static value
- *                  v_neg static value
- *                  v_charge node or static value
- *                  options)
+ *                  address of discrete_566_desc structure)
+ *
+ *     discrete_566_desc = {options, vPlus, vNeg}
  *
  *  Output Types:
  *     DISC_566_OUT_DC - Output is actual DC. (DEFAULT)
@@ -3272,15 +3007,8 @@
  *
  *  Waveform Types:
  *     DISC_566_OUT_SQUARE   - Pin 3 Square Wave Output (DEFAULT)
- *     DISC_566_OUT_ENERGY   - Pin 3 anti-alaised Square Wave Output
  *     DISC_566_OUT_TRIANGLE - Pin 4 Triangle Wave Output
  *     DISC_566_OUT_LOGIC    - Internal Flip/Flop Output
- *     DISC_566_COUNT_F      - # of falling edges
- *     DISC_566_COUNT_R      - # of rising edges
- *     DISC_566_COUNT_F_X    - # of falling edges with x-time
- *     DISC_566_COUNT_R_X    - # of rising edges with x-time
- *
- * EXAMPLES: see Starship 1
  *
  ***********************************************************************
  *
@@ -3314,9 +3042,10 @@
  *  Declaration syntax
  *
  *     DISCRETE_74LS624(name of node,
+ *                      enable node or static value,
  *                      vMod node or static value,
- *                      vRng static value,
- *                      C static value in Farads,
+ *                      vRng node or static value,
+ *                      C node or static value in Farads,
  *                      Type of output static value)
  *
  * Type of Output
@@ -3325,31 +3054,22 @@
  *      DISC_LS624_OUT_COUNT_F  Number of Falling edges
  *      DISC_LS624_OUT_COUNT_R  Number of Rising  edges
  *
- *
- * EXAMPLES: see Donkey Kong Jr.
- *
  ***********************************************************************
  *
  * DISCRETE_CUSTOMx - Link to custom code
- *     where x = 1 to 9
+ *     where x = 1 to 5
  *
  *  Declaration syntax
  *
  *     DISCRETE_CUSTOMx(name of node,
+ *                      enable node or static value,
  *                      input 0 node or static value, ...)
  *
- *     discrete_custom_info = {discrete_module, custom}
- *                             discrete_module  = discrete module definition
- *                             custom = address of specific initialization data
- *
- * In most case, you should be able to use
- *
- *     discrete_custom_info = {DISCRETE_CUSTOM_MODULE(basename, context type), custom}
- *
- * if you have used DISCRETE_STEP(basename) and DISCRETE_RESET(basename) to define
- * the step/reset procedures.
- *
- * EXAMPLES: see Donkey Kong, Mario Bros., Sky Raider
+ *     discrete_custom_info = {reset, step, contextsize, custom}
+ *                             reset  = address called to reset a node after creation or system reset
+ *                             step   = address called to execute one time delta of output update
+ *                             contextsize = size of context to create
+ *                             custom = address of specific initialisation data
  *
  ***********************************************************************
  =======================================================================
@@ -3370,7 +3090,7 @@
  *  Use this to monitor nodes while debugging the driver.  You should
  *  remove these nodes from the final driver.  You can use up to a maximum
  *  DISCRETE_MAX_CSVLOGS.  Each file will be called discreteX_Y.csv,
- *  where X is the sound tag.  Y is 0-9, in the order the file is
+ *  where X is the sndindex.  Y is 0-9, in the order the file is
  *  created in the driver.
  *
  *  This can be used to monitor how multiple nodes relate to each other.
@@ -3393,7 +3113,7 @@
  *  Use this to monitor nodes while debugging the driver.  You should
  *  remove these nodes from the final driver.  You can use up to a maximum
  *  of DISCRETE_MAX_WAVELOGS.  Each file will be called discreteX_Y.wav,
- *  where X is the sound tag.  Y is 0-9, in the order the file is
+ *  where X is the sndindex.  Y is 0-9, in the order the file is
  *  created in the driver.
  *
  *  This can be used to monitor how a node's input affects it's output.
@@ -3431,59 +3151,6 @@
  *
  ************************************************************************/
 
-#include "streams.h"
-#include "wavwrite.h"
-
-
-
-/*************************************
- *
- *  macros
- *  see also: emu\machine\rescap.h
- *
- *************************************/
-
-/* calculate charge exponent using discrete sample time */
-#define RC_CHARGE_EXP(rc)						(1.0 - exp((node)->info->neg_sample_time / (rc)))
-/* calculate charge exponent using given sample time */
-#define RC_CHARGE_EXP_DT(rc, dt)				(1.0 - exp(-(dt) / (rc)))
-#define RC_CHARGE_NEG_EXP_DT(rc, dt)			(1.0 - exp((dt) / (rc)))
-
-/* calculate discharge exponent using discrete sample time */
-#define RC_DISCHARGE_EXP(rc)					(exp((node)->info->neg_sample_time / (rc)))
-/* calculate discharge exponent using given sample time */
-#define RC_DISCHARGE_EXP_DT(rc, dt)				(exp(-(dt) / (rc)))
-#define RC_DISCHARGE_NEG_EXP_DT(rc, dt)			(exp((dt) / (rc)))
-
-#define FREQ_OF_555(_r1, _r2, _c)	(1.49 / ((_r1 + 2 * _r2) * _c))
-
-/*************************************
- *
- *  Interface & Naming
- *
- *************************************/
-
-#define DISCRETE_STEP_NAME( _func )  			_func ## _step
-#define DISCRETE_RESET_NAME( _func )			_func ## _reset
-#define DISCRETE_START_NAME( _func ) 			_func ## _start
-#define DISCRETE_STOP_NAME( _func )  			_func ## _stop
-
-#define DISCRETE_FUNC(_func) 					void _func (node_description *node)
-
-#define DISCRETE_STEP(_func)			 		DISCRETE_FUNC(DISCRETE_STEP_NAME(_func))
-#define DISCRETE_RESET(_func) 					DISCRETE_FUNC(DISCRETE_RESET_NAME(_func))
-#define DISCRETE_START(_func) 					DISCRETE_FUNC(DISCRETE_START_NAME(_func))
-#define DISCRETE_STOP(_func) 					DISCRETE_FUNC(DISCRETE_STOP_NAME(_func))
-
-#define DISCRETE_STEP_CALL(_func) 				DISCRETE_STEP_NAME(_func) (node)
-#define DISCRETE_RESET_CALL(_func) 				DISCRETE_RESET_NAME(_func) (node)
-#define DISCRETE_START_CALL(_func) 				DISCRETE_START_NAME(_func) (node)
-#define DISCRETE_STOP_CALL(_func) 				DISCRETE_STOP_NAME(_func) (node)
-
-#define DISCRETE_CUSTOM_MODULE(_basename, _context_type) \
-	{ DST_CUSTOM, "CUSTOM", 1, sizeof(_context_type), DISCRETE_RESET_NAME(_basename), DISCRETE_STEP_NAME(_basename) }
-
-#define DISCRETE_INPUT(_num)					(*(node->input[_num]))
 
 /*************************************
  *
@@ -3491,11 +3158,12 @@
  *
  *************************************/
 
-#define DISCRETE_MAX_NODES					300
-#define DISCRETE_MAX_INPUTS					10
-#define DISCRETE_MAX_OUTPUTS			 	8
-#define DISCRETE_MAX_TASK_OUTPUTS			8
-#define DISCRETE_MAX_TASK_GROUPS			10
+#define DISCRETE_MAX_NODES				300
+#define DISCRETE_MAX_INPUTS				10
+#define DISCRETE_MAX_OUTPUTS			16
+#define DISCRETE_MAX_WAVELOGS			10
+#define DISCRETE_MAX_CSVLOGS			10
+#define DISCRETE_MAX_NODE_OUTPUTS		 8
 
 
 /*************************************
@@ -3504,79 +3172,75 @@
  *
  *************************************/
 
-#define DEFAULT_TTL_V_LOGIC_1				3.4
+#define DEFAULT_TTL_V_LOGIC_1	3.4
 
-#define DISC_LOGADJ							1.0
-#define DISC_LINADJ							0.0
+#define DISC_LOGADJ				1.0
+#define DISC_LINADJ				0.0
 
 /* DISCRETE_COMP_ADDER types */
-#define DISC_COMP_P_CAPACITOR				0x00
-#define DISC_COMP_P_RESISTOR				0x01
+#define DISC_COMP_P_CAPACITOR			0x00
+#define DISC_COMP_P_RESISTOR			0x01
 
 /* clk types */
-#define DISC_CLK_MASK						0x03
-#define DISC_CLK_ON_F_EDGE					0x00
-#define DISC_CLK_ON_R_EDGE					0x01
-#define DISC_CLK_BY_COUNT					0x02
-#define DISC_CLK_IS_FREQ					0x03
+#define DISC_CLK_MASK			0x03
+#define DISC_CLK_ON_F_EDGE		0x00
+#define DISC_CLK_ON_R_EDGE		0x01
+#define DISC_CLK_BY_COUNT		0x02
+#define DISC_CLK_IS_FREQ		0x03
 
-#define DISC_COUNT_DOWN						0
-#define DISC_COUNT_UP						1
+#define DISC_COUNT_DOWN			0
+#define DISC_COUNT_UP			1
 
-#define DISC_COUNTER_IS_7492				0x08
+#define DISC_COUNTER_IS_7492	0x08
 
-#define DISC_OUT_MASK						0x30
-#define DISC_OUT_DEFAULT					0x00
-#define DISC_OUT_IS_ENERGY					0x10
-#define DISC_OUT_HAS_XTIME					0x20
+#define DISC_OUT_MASK			0x30
+#define DISC_OUT_DEFAULT		0x00
+#define DISC_OUT_IS_ENERGY		0x10
+#define DISC_OUT_HAS_XTIME		0x20
 
 /* Function possibilities for the LFSR feedback nodes */
 /* 2 inputs, one output                               */
-#define DISC_LFSR_XOR						0
-#define DISC_LFSR_OR						1
-#define DISC_LFSR_AND						2
-#define DISC_LFSR_XNOR						3
-#define DISC_LFSR_NOR						4
-#define DISC_LFSR_NAND						5
-#define DISC_LFSR_IN0						6
-#define DISC_LFSR_IN1						7
-#define DISC_LFSR_NOT_IN0					8
-#define DISC_LFSR_NOT_IN1					9
-#define DISC_LFSR_REPLACE					10
-#define DISC_LFSR_XOR_INV_IN0           	11
-#define DISC_LFSR_XOR_INV_IN1           	12
+#define DISC_LFSR_XOR					0
+#define DISC_LFSR_OR					1
+#define DISC_LFSR_AND					2
+#define DISC_LFSR_XNOR					3
+#define DISC_LFSR_NOR					4
+#define DISC_LFSR_NAND					5
+#define DISC_LFSR_IN0					6
+#define DISC_LFSR_IN1					7
+#define DISC_LFSR_NOT_IN0				8
+#define DISC_LFSR_NOT_IN1				9
+#define DISC_LFSR_REPLACE				10
+#define DISC_LFSR_XOR_INV_IN0           11
+#define DISC_LFSR_XOR_INV_IN1           12
 
 /* LFSR Flag Bits */
-#define DISC_LFSR_FLAG_OUT_INVERT			0x01
-#define DISC_LFSR_FLAG_RESET_TYPE_L			0x00
-#define DISC_LFSR_FLAG_RESET_TYPE_H			0x02
-#define DISC_LFSR_FLAG_OUTPUT_F0			0x04
-#define DISC_LFSR_FLAG_OUTPUT_SR_SN1		0x08
+#define DISC_LFSR_FLAG_OUT_INVERT		0x01
+#define DISC_LFSR_FLAG_RESET_TYPE_L		0x00
+#define DISC_LFSR_FLAG_RESET_TYPE_H		0x02
+#define DISC_LFSR_FLAG_OUTPUT_F0		0x04
 
 /* Sample & Hold supported clock types */
-#define DISC_SAMPHOLD_REDGE					0
-#define DISC_SAMPHOLD_FEDGE					1
-#define DISC_SAMPHOLD_HLATCH				2
-#define DISC_SAMPHOLD_LLATCH				3
-
-/* Shift options */
-#define DISC_LOGIC_SHIFT__RESET_L			0x00
-#define DISC_LOGIC_SHIFT__RESET_H			0x10
-#define DISC_LOGIC_SHIFT__LEFT				0x00
-#define DISC_LOGIC_SHIFT__RIGHT				0x20
+#define DISC_SAMPHOLD_REDGE				0
+#define DISC_SAMPHOLD_FEDGE				1
+#define DISC_SAMPHOLD_HLATCH			2
+#define DISC_SAMPHOLD_LLATCH			3
 
 /* Maximum number of resistors in ladder chain */
-#define DISC_LADDER_MAXRES					8
+#define DISC_LADDER_MAXRES				8
 
 /* Filter types */
-#define DISC_FILTER_LOWPASS					0
-#define DISC_FILTER_HIGHPASS				1
-#define DISC_FILTER_BANDPASS				2
+#define DISC_FILTER_LOWPASS				0
+#define DISC_FILTER_HIGHPASS			1
+#define DISC_FILTER_BANDPASS			2
 
 /* Mixer types */
-#define DISC_MIXER_IS_RESISTOR				0
-#define DISC_MIXER_IS_OP_AMP				1
-#define DISC_MIXER_IS_OP_AMP_WITH_RI	 	2	/* Used only internally.  Use DISC_MIXER_IS_OP_AMP */
+#define DISC_MIXER_IS_RESISTOR			0
+#define DISC_MIXER_IS_OP_AMP			1
+
+#define DISC_MIXER_IS_OP_AMP_WITH_RI 	2	// Used only internally.  Use DISC_MIXER_IS_OP_AMP
+#define DISC_MIXER_TYPE_MASK			3	// Used only internally.
+#define DISC_MIXER_HAS_R_NODE			4	// Used only internally.
 
 /* Triggered Op Amp Functions */
 enum
@@ -3594,16 +3258,16 @@ enum
 
 
 /* Common Op Amp Flags and values */
-#define DISC_OP_AMP_IS_NORTON				0x100
-#define OP_AMP_NORTON_VBE					0.5		// This is the norton junction voltage. Used only internally.
-#define OP_AMP_VP_RAIL_OFFSET				1.5		// This is how close an op-amp can get to the vP rail. Used only internally.
+#define DISC_OP_AMP_IS_NORTON	0x01
+#define OP_AMP_NORTON_VBE		0.5		// This is the norton junction voltage. Used only internally.
+#define OP_AMP_VP_RAIL_OFFSET	1.5		// This is how close an op-amp can get to the vP rail. Used only internally.
 
 /* Integrate options */
-#define DISC_INTEGRATE_OP_AMP_1				0x00
-#define DISC_INTEGRATE_OP_AMP_2				0x10
+#define DISC_INTEGRATE_OP_AMP_1	0x00
+#define DISC_INTEGRATE_OP_AMP_2	0x10
 
 /* op amp 1 shot types */
-#define DISC_OP_AMP_1SHT_1					0x00
+#define DISC_OP_AMP_1SHT_1	0x00
 
 /* Op Amp Filter Options */
 #define DISC_OP_AMP_FILTER_IS_LOW_PASS_1	0x00
@@ -3612,7 +3276,6 @@ enum
 #define DISC_OP_AMP_FILTER_IS_BAND_PASS_1M	0x30
 #define DISC_OP_AMP_FILTER_IS_HIGH_PASS_0	0x40
 #define DISC_OP_AMP_FILTER_IS_BAND_PASS_0	0x50
-#define DISC_OP_AMP_FILTER_IS_LOW_PASS_1_A	0x60
 
 #define DISC_OP_AMP_FILTER_TYPE_MASK		(0xf0 | DISC_OP_AMP_IS_NORTON)	// Used only internally.
 
@@ -3622,53 +3285,45 @@ enum
 
 
 /* Op Amp Oscillator Flags */
-#define DISC_OP_AMP_OSCILLATOR_TYPE_MASK	(0xf0 | DISC_OP_AMP_IS_NORTON)	// Used only internally.
 #define DISC_OP_AMP_OSCILLATOR_1			0x00
-#define DISC_OP_AMP_OSCILLATOR_2			0x10
-#define DISC_OP_AMP_OSCILLATOR_VCO_1		0x20
-#define DISC_OP_AMP_OSCILLATOR_VCO_2		0x30
-#define DISC_OP_AMP_OSCILLATOR_VCO_3		0x40
+#define DISC_OP_AMP_OSCILLATOR_VCO_1		0x80
+#define DISC_OP_AMP_OSCILLATOR_VCO_2		0x90
+#define DISC_OP_AMP_OSCILLATOR_VCO_3		0xa0
+#define DISC_OP_AMP_OSCILLATOR_OUT_CAP		0x00
+#define DISC_OP_AMP_OSCILLATOR_OUT_SQW		0x02
 
-#define DISC_OP_AMP_OSCILLATOR_OUT_MASK			0x07
-#define DISC_OP_AMP_OSCILLATOR_OUT_CAP			0x00
-#define DISC_OP_AMP_OSCILLATOR_OUT_SQW			0x01
-#define DISC_OP_AMP_OSCILLATOR_OUT_ENERGY		0x02
-#define DISC_OP_AMP_OSCILLATOR_OUT_LOGIC_X		0x03
-#define DISC_OP_AMP_OSCILLATOR_OUT_COUNT_F_X	0x04
-#define DISC_OP_AMP_OSCILLATOR_OUT_COUNT_R_X	0x05
+#define DISC_OP_AMP_OSCILLATOR_TYPE_MASK	(0xf0 | DISC_OP_AMP_IS_NORTON)	// Used only internally.
 
 /* Schmitt Oscillator Options */
-#define DISC_SCHMITT_OSC_IN_IS_LOGIC		0x00
-#define DISC_SCHMITT_OSC_IN_IS_VOLTAGE		0x01
+#define DISC_SCHMITT_OSC_IN_IS_LOGIC	0x00
+#define DISC_SCHMITT_OSC_IN_IS_VOLTAGE	0x01
 
-#define DISC_SCHMITT_OSC_ENAB_IS_AND		0x00
-#define DISC_SCHMITT_OSC_ENAB_IS_NAND		0x02
-#define DISC_SCHMITT_OSC_ENAB_IS_OR			0x04
-#define DISC_SCHMITT_OSC_ENAB_IS_NOR		0x06
+#define DISC_SCHMITT_OSC_ENAB_IS_AND	0x00
+#define DISC_SCHMITT_OSC_ENAB_IS_NAND	0x02
+#define DISC_SCHMITT_OSC_ENAB_IS_OR		0x04
+#define DISC_SCHMITT_OSC_ENAB_IS_NOR	0x06
 
-#define DISC_SCHMITT_OSC_ENAB_MASK			0x06	/* Bits that define output enable type.
-                                                     * Used only internally in module. */
+#define DISC_SCHMITT_OSC_ENAB_MASK		0x06	/* Bits that define output enable type.
+                                                 * Used only internally in module. */
 
 /* 555 Common output flags */
-#define DISC_555_OUT_DC						0x00
-#define DISC_555_OUT_AC						0x10
+#define DISC_555_OUT_DC					0x00
+#define DISC_555_OUT_AC					0x10
 
-#define DISC_555_TRIGGER_IS_LOGIC			0x00
-#define DISC_555_TRIGGER_IS_VOLTAGE			0x20
-#define DISC_555_TRIGGER_IS_COUNT			0x40
-#define DSD_555_TRIGGER_TYPE_MASK			0x60
-#define DISC_555_TRIGGER_DISCHARGES_CAP		0x80
+#define DISC_555_TRIGGER_IS_LOGIC		0x00
+#define DISC_555_TRIGGER_IS_VOLTAGE		0x40
+#define DISC_555_TRIGGER_DISCHARGES_CAP	0x80
 
-#define DISC_555_OUT_SQW					0x00	/* Squarewave */
-#define DISC_555_OUT_CAP					0x01	/* Cap charge waveform */
-#define DISC_555_OUT_COUNT_F				0x02	/* Falling count */
-#define DISC_555_OUT_COUNT_R				0x03	/* Rising count */
-#define DISC_555_OUT_ENERGY					0x04
-#define DISC_555_OUT_LOGIC_X				0x05
-#define DISC_555_OUT_COUNT_F_X				0x06
-#define DISC_555_OUT_COUNT_R_X				0x07
+#define DISC_555_OUT_SQW				0x00	/* Squarewave */
+#define DISC_555_OUT_CAP				0x01	/* Cap charge waveform */
+#define DISC_555_OUT_COUNT_F			0x02	/* Falling count */
+#define DISC_555_OUT_COUNT_R			0x03	/* Rising count */
+#define DISC_555_OUT_ENERGY				0x04
+#define DISC_555_OUT_LOGIC_X			0x05
+#define DISC_555_OUT_COUNT_F_X			0x06
+#define DISC_555_OUT_COUNT_R_X			0x07
 
-#define DISC_555_OUT_MASK					0x07	/* Bits that define output type.
+#define DISC_555_OUT_MASK				0x07	/* Bits that define output type.
                                                  * Used only internally in module. */
 
 #define DISC_555_ASTABLE_HAS_FAST_CHARGE_DIODE		0x80
@@ -3676,46 +3331,38 @@ enum
 #define DISCRETE_555_CC_TO_CAP						0x80
 
 /* 566 output flags */
-#define DISC_566_OUT_DC						0x00
-#define DISC_566_OUT_AC						0x10
+#define DISC_566_OUT_DC					0x00
+#define DISC_566_OUT_AC					0x01
 
-#define DISC_566_OUT_SQUARE					0x00	/* Squarewave */
-#define DISC_566_OUT_ENERGY					0x01	/* anti-alaised Squarewave */
-#define DISC_566_OUT_TRIANGLE				0x02	/* Triangle waveform */
-#define DISC_566_OUT_LOGIC					0x03	/* 0/1 logic output */
-#define DISC_566_OUT_COUNT_F				0x04
-#define DISC_566_OUT_COUNT_R				0x05
-#define DISC_566_OUT_COUNT_F_X				0x06
-#define DISC_566_OUT_COUNT_R_X				0x07
-#define DISC_566_OUT_MASK					0x07	/* Bits that define output type.
-                                                     * Used only internally in module. */
+#define DISC_566_OUT_SQUARE				0x00	/* Squarewave */
+#define DISC_566_OUT_TRIANGLE			0x10	/* Triangle waveform */
+#define DISC_566_OUT_LOGIC				0x20	/* 0/1 logic output */
 
+#define DISC_566_OUT_MASK				0x30	/* Bits that define output type.
+                                                 * Used only internally in module. */
 /* LS624 output flags */
-#define DISC_LS624_OUT_SQUARE				0x01
-#define DISC_LS624_OUT_ENERGY				0x02
-#define DISC_LS624_OUT_LOGIC				0x03
-#define DISC_LS624_OUT_COUNT_F				0x04
-#define DISC_LS624_OUT_COUNT_R				0x05
-#define DISC_LS624_OUT_COUNT_F_X			0x06
-#define DISC_LS624_OUT_COUNT_R_X			0x07
+#define DISC_LS624_OUT_ENERGY			0x01
+#define DISC_LS624_OUT_LOGIC			0x02
+#define DISC_LS624_OUT_COUNT_F			0x03
+#define DISC_LS624_OUT_COUNT_R			0x04
 
 /* Oneshot types */
-#define DISC_ONESHOT_FEDGE					0x00
-#define DISC_ONESHOT_REDGE					0x01
+#define DISC_ONESHOT_FEDGE				0x00
+#define DISC_ONESHOT_REDGE				0x01
 
-#define DISC_ONESHOT_NORETRIG				0x00
-#define DISC_ONESHOT_RETRIG					0x02
+#define DISC_ONESHOT_NORETRIG			0x00
+#define DISC_ONESHOT_RETRIG				0x02
 
-#define DISC_OUT_ACTIVE_LOW					0x04
-#define DISC_OUT_ACTIVE_HIGH				0x00
+#define DISC_OUT_ACTIVE_LOW				0x04
+#define DISC_OUT_ACTIVE_HIGH			0x00
 
-#define DISC_CD4066_THRESHOLD           	2.75
+#define DISC_CD4066_THRESHOLD           2.75
 
 /* Integrate */
 
-#define DISC_RC_INTEGRATE_TYPE1				0x00
-#define DISC_RC_INTEGRATE_TYPE2				0x01
-#define DISC_RC_INTEGRATE_TYPE3				0x02
+#define DISC_RC_INTEGRATE_TYPE1						0x00
+#define DISC_RC_INTEGRATE_TYPE2						0x01
+#define DISC_RC_INTEGRATE_TYPE3						0x02
 
 /*************************************
  *
@@ -3743,20 +3390,17 @@ typedef struct _discrete_sound_block discrete_sound_block;
  *************************************/
 
 typedef struct _node_description node_description;
-typedef struct _discrete_info discrete_info;
 
-typedef struct _discrete_module discrete_module;
 struct _discrete_module
 {
 	int				type;
 	const char *	name;
 	int				num_output;				/* Total number of output nodes, i.e. Master node + 1 */
 	size_t			contextsize;
-	DISCRETE_FUNC((*reset));	            /* Called to reset a node after creation or system reset */
-	DISCRETE_FUNC((*step));					/* Called to execute one time delta of output update */
-	DISCRETE_FUNC((*start));				/* Called to execute at device start */
-	DISCRETE_FUNC((*stop));					/* Called to execute at device stop */
+	void (*reset)(node_description *node);	/* Called to reset a node after creation or system reset */
+	void (*step)(node_description *node);	/* Called to execute one time delta of output update */
 };
+typedef struct _discrete_module discrete_module;
 
 
 /*************************************
@@ -3767,112 +3411,20 @@ struct _discrete_module
 
 struct _node_description
 {
-	/* this declaration order seems to be optimal */
-	double				output[DISCRETE_MAX_OUTPUTS];		/* The node's last output value */
+	int				node;								/* The node's index number in the node list */
+	double			output[DISCRETE_MAX_NODE_OUTPUTS];	/* The node's last output value */
 
-	DISCRETE_FUNC((*step));									/* Called to execute one time delta of output update */
-	void *				context;							/* Contextual information specific to this node type */
+	int				active_inputs;						/* Number of active inputs on this node type */
+	int				input_is_node;						/* Bit Flags.  1 in bit location means input_is_node */
+	const double *	input[DISCRETE_MAX_INPUTS];			/* Addresses of Input values */
 
-	const double *		input[DISCRETE_MAX_INPUTS];			/* Addresses of Input values */
-	int					active_inputs;						/* Number of active inputs on this node type */
-	int					input_is_node;						/* Bit Flags.  1 in bit location means input_is_node */
-
-	const void *		custom;								/* Custom function specific initialisation data */
-
-	const discrete_module *module;							/* Node's module info */
-	const discrete_info *info;								/* Points to the parent */
-	const discrete_sound_block *block;						/* Points to the node's setup block. */
-
-	osd_ticks_t			run_time;
+	discrete_module module;								/* Copy of the node's module info */
+	const discrete_sound_block *block;					/* Points to the node's setup block. */
+	void *			context;							/* Contextual information specific to this node type */
+	const char *	name;								/* Text name string for identification/debug */
+	const void *	custom;								/* Custom function specific initialisation data */
 };
 
-
-/*************************************
- *
- *  Core runtime info
- *
- *  this structure is exposed mainly
- *  to read the sample rate info
- *  and possibly context info
- *
- *************************************/
-
-typedef struct _linked_list_entry	linked_list_entry;
-struct _linked_list_entry
-{
-	linked_list_entry 	*next;
-	const void 			*ptr;
-};
-
-typedef struct _discrete_task discrete_task;
-struct _discrete_task
-{
-	const linked_list_entry *list;
-
-	volatile INT32			threadid;
-	volatile int			samples;
-
-	/* list of source nodes */
-	linked_list_entry		*source_list;		/* discrete_source_node */
-
-	int						task_group;
-	int 					numbuffered;
-	double					*ptr[DISCRETE_MAX_TASK_OUTPUTS];
-	const double 			*source[DISCRETE_MAX_TASK_OUTPUTS];
-
-	double					*node_buf[DISCRETE_MAX_TASK_OUTPUTS];
-	const node_description	*nodes[DISCRETE_MAX_TASK_OUTPUTS];
-};
-
-typedef struct _discrete_source_node discrete_source_node;
-struct _discrete_source_node
-{
-	const discrete_task	*task;
-	const double		*ptr;
-	int					output_node;
-	double				buffer;
-};
-
-struct _discrete_info
-{
-	const device_config *device;
-
-	/* emulation info */
-	int					sample_rate;
-	double				sample_time;
-	double				neg_sample_time;
-
-	/* internal node tracking */
-	node_description **indexed_node;
-
-	/* list of all nodes */
-	linked_list_entry	 *node_list;		/* node_description * */
-
-	/* list of discrete blocks after prescan (IMPORT, DELETE, REPLACE) */
-	linked_list_entry	 *block_list;		/* discrete_sound_block * */
-
-	/* tasks */
-	linked_list_entry	 *task_list;		/* discrete_task_context * */
-
-	/* the input streams */
-	linked_list_entry 	 *input_list;
-
-	/* output node tracking */
-	linked_list_entry 	 *output_list;
-
-	/* the output stream */
-	sound_stream 		*discrete_stream;
-
-	/* debugging statistics */
-	FILE 				*disclogfile;
-
-	/* parallel tasks */
-	osd_work_queue 		*queue;
-
-	/* profiling */
-	UINT64 				total_samples;
-	UINT64 				total_stream_updates;
-};
 
 
 /*************************************
@@ -3881,7 +3433,6 @@ struct _discrete_info
  *
  *************************************/
 
-typedef struct _discrete_lfsr_desc discrete_lfsr_desc;
 struct _discrete_lfsr_desc
 {
 	int clock_type;
@@ -3901,12 +3452,12 @@ struct _discrete_lfsr_desc
 
 	int output_bit;
 };
+typedef struct _discrete_lfsr_desc discrete_lfsr_desc;
 
 
-typedef struct _discrete_op_amp_osc_info discrete_op_amp_osc_info;
 struct _discrete_op_amp_osc_info
 {
-	UINT32	type;
+	int		type;
 	double	r1;
 	double	r2;
 	double	r3;
@@ -3918,13 +3469,13 @@ struct _discrete_op_amp_osc_info
 	double	c;
 	double	vP;		// Op amp B+
 };
+typedef struct _discrete_op_amp_osc_info discrete_op_amp_osc_info;
 
 
 #define DEFAULT_7414_VALUES 	1.7, 0.9, 3.4
 
 #define DEFAULT_74LS14_VALUES 	1.6, 0.8, 3.4
 
-typedef struct _discrete_schmitt_osc_desc discrete_schmitt_osc_desc;
 struct _discrete_schmitt_osc_desc
 {
 	double	rIn;
@@ -3935,9 +3486,9 @@ struct _discrete_schmitt_osc_desc
 	double	vGate;		// the output high voltage of the gate that gets fedback through rFeedback
 	int		options;	// bitmaped options
 };
+typedef struct _discrete_schmitt_osc_desc discrete_schmitt_osc_desc;
 
 
-typedef struct _discrete_comp_adder_table discrete_comp_adder_table;
 struct _discrete_comp_adder_table
 {
 	int		type;
@@ -3945,9 +3496,9 @@ struct _discrete_comp_adder_table
 	int		length;
 	double	c[DISC_LADDER_MAXRES];	// Componet table
 };
+typedef struct _discrete_comp_adder_table discrete_comp_adder_table;
 
 
-typedef struct _discrete_dac_r1_ladder discrete_dac_r1_ladder;
 struct _discrete_dac_r1_ladder
 {
 	int		ladderLength;		// 2 to DISC_LADDER_MAXRES.  1 would be useless.
@@ -3957,12 +3508,12 @@ struct _discrete_dac_r1_ladder
 	double	rGnd;			// Resistor tied to ground (0 = not used)
 	double	cFilter;		// Filtering cap (0 = not used)
 };
+typedef struct _discrete_dac_r1_ladder discrete_dac_r1_ladder;
 
 
-typedef struct _discrete_integrate_info discrete_integrate_info;
 struct _discrete_integrate_info
 {
-	UINT32	type;
+	int		type;
 	double	r1;		// r1a + r1b
 	double	r2;		// r2a + r2b
 	double	r3;		// r3a + r3b
@@ -3973,29 +3524,29 @@ struct _discrete_integrate_info
 	double	f1;
 	double	f2;
 };
+typedef struct _discrete_integrate_info discrete_integrate_info;
 
 
 #define DISC_MAX_MIXER_INPUTS	8
-typedef struct _discrete_mixer_desc discrete_mixer_desc;
 struct _discrete_mixer_desc
 {
 	int		type;
-	double	r[DISC_MAX_MIXER_INPUTS];		/* static input resistance values.  These are in series with rNode, if used. */
-	int		r_node[DISC_MAX_MIXER_INPUTS];	/* variable resistance nodes, if needed.  0 if not used. */
+	double	r[DISC_MAX_MIXER_INPUTS];	// static input resistance values.  These are in series with rNode, if used.
+	int		rNode[DISC_MAX_MIXER_INPUTS];	// variable resistance nodes, if needed.  0 if not used.
 	double	c[DISC_MAX_MIXER_INPUTS];
 	double	rI;
 	double	rF;
 	double	cF;
 	double	cAmp;
 	double	vRef;
-	double	gain;				/* Scale value to get output close to +/- 32767 */
+	double	gain;				// Scale value to get output close to +/- 32767
 };
+typedef struct _discrete_mixer_desc discrete_mixer_desc;
 
 
-typedef struct _discrete_op_amp_info discrete_op_amp_info;
 struct _discrete_op_amp_info
 {
-	UINT32	type;
+	int		type;
 	double	r1;
 	double	r2;
 	double	r3;
@@ -4004,12 +3555,12 @@ struct _discrete_op_amp_info
 	double	vN;		// Op amp B-
 	double	vP;		// Op amp B+
 };
+typedef struct _discrete_op_amp_info discrete_op_amp_info;
 
 
-typedef struct _discrete_op_amp_1sht_info discrete_op_amp_1sht_info;
 struct _discrete_op_amp_1sht_info
 {
-	UINT32	type;
+	int		type;
 	double	r1;
 	double	r2;
 	double	r3;
@@ -4020,9 +3571,9 @@ struct _discrete_op_amp_1sht_info
 	double	vN;		// Op amp B-
 	double	vP;		// Op amp B+
 };
+typedef struct _discrete_op_amp_1sht_info discrete_op_amp_1sht_info;
 
 
-typedef struct _discrete_op_amp_tvca_info discrete_op_amp_tvca_info;
 struct _discrete_op_amp_tvca_info
 {
 	double	r1;
@@ -4039,7 +3590,6 @@ struct _discrete_op_amp_tvca_info
 	double	c1;
 	double	c2;
 	double	c3;
-	double	c4;
 	double	v1;
 	double	v2;
 	double	v3;
@@ -4051,9 +3601,9 @@ struct _discrete_op_amp_tvca_info
 	int		f4;
 	int		f5;
 };
+typedef struct _discrete_op_amp_tvca_info discrete_op_amp_tvca_info;
 
 
-typedef struct _discrete_op_amp_filt_info discrete_op_amp_filt_info;
 struct _discrete_op_amp_filt_info
 {
 	double	r1;
@@ -4068,46 +3618,59 @@ struct _discrete_op_amp_filt_info
 	double	vP;
 	double	vN;
 };
+typedef struct _discrete_op_amp_filt_info discrete_op_amp_filt_info;
 
 
-#define DEFAULT_555_CHARGE		-1
 #define DEFAULT_555_HIGH		-1
-#define DEFAULT_555_VALUES		DEFAULT_555_CHARGE, DEFAULT_555_HIGH
+#define DEFAULT_555_THRESHOLD	-1
+#define DEFAULT_555_TRIGGER		-1
+#define DEFAULT_555_VALUES		DEFAULT_555_HIGH, DEFAULT_555_THRESHOLD, DEFAULT_555_TRIGGER
 
-typedef struct _discrete_555_desc discrete_555_desc;
 struct _discrete_555_desc
 {
-	int		options;	/* bit mapped options */
-	double	v_pos;		/* B+ voltage of 555 */
-	double  v_charge;	/* voltage to charge circuit  (Defaults to v_pos) */
-	double	v_out_high;	/* High output voltage of 555 (Defaults to v_pos - 1.2V) */
+	int		options;		// bit mapped options
+	double	v555;			// B+ voltage of 555
+	double	v555high;		// High output voltage of 555 (Usually v555 - 1.2V)
+	double	threshold555;	// normally 2/3 of v555
+	double	trigger555;		// normally 1/3 of v555
 };
+typedef struct _discrete_555_desc discrete_555_desc;
 
-#define DEFAULT_555_CC_SOURCE	DEFAULT_555_CHARGE
 
-typedef struct _discrete_555_cc_desc discrete_555_cc_desc;
 struct _discrete_555_cc_desc
 {
-	int		options;		/* bit mapped options */
-	double	v_pos;			/* B+ voltage of 555 */
-	double	v_cc_source;	/* Voltage of the Constant Current source */
-	double	v_out_high;		/* High output voltage of 555 (Defaults to v_pos - 1.2V) */
-	double	v_cc_junction;	/* The voltage drop of the Constant Current source transitor (0 if Op Amp) */
+	int		options;		// bit mapped options
+	double	v555;			// B+ voltage of 555
+	double	v555high;		// High output voltage of 555 (Usually v555 - 1.2V)
+	double	threshold555;	// normally 2/3 of v555
+	double	trigger555;		// normally 1/3 of v555
+	double	vCCsource;		// B+ voltage of the Constant Current source
+	double	vCCjunction;	// The voltage drop of the Constant Current source transitor (0 if Op Amp)
 };
+typedef struct _discrete_555_cc_desc discrete_555_cc_desc;
 
 
-typedef struct _discrete_555_vco1_desc discrete_555_vco1_desc;
 struct _discrete_555_vco1_desc
 {
-	int    options;				/* bit mapped options */
+	int    options;				// bit mapped options
 	double r1, r2, r3, r4, c;
-	double v_pos;				/* B+ voltage of 555 */
-	double v_charge;			/* (ignored) */
-	double v_out_high;			/* High output voltage of 555 (Defaults to v_pos - 1.2V) */
+	double v555;				// B+ voltage of 555
+	double v555high;			// High output voltage of 555 (Usually v555 - 1.2V)
+	double threshold555;		// normally 2/3 of v555
+	double trigger555;			// normally 1/3 of v555
 };
+typedef struct _discrete_555_vco1_desc discrete_555_vco1_desc;
 
 
-typedef struct _discrete_adsr discrete_adsr;
+struct _discrete_566_desc
+{
+	int		options;	// bit mapped options
+	double	vPlus;		// B+ voltage of 566
+	double	vNeg;		// B- voltage of 566
+};
+typedef struct _discrete_566_desc discrete_566_desc;
+
+
 struct _discrete_adsr
 {
 	double attack_time;  /* All times are in seconds */
@@ -4119,14 +3682,17 @@ struct _discrete_adsr
 	double release_time;
 	double release_value;
 };
+typedef struct _discrete_adsr discrete_adsr;
 
 
-typedef struct _discrete_custom_info discrete_custom_info;
 struct _discrete_custom_info
 {
-	const discrete_module module;
+	void (*reset)(node_description *node);	/* Called to reset a node after creation or system reset */
+	void (*step)(node_description *node);	/* Called to execute one time delta of output update */
+	size_t contextsize;
 	const void *custom;						/* Custom function specific initialisation data */
 };
+typedef struct _discrete_custom_info discrete_custom_info;
 
 
 // Taken from the transfer characteristerics diagram in CD4049UB datasheet (TI)
@@ -4143,7 +3709,6 @@ struct _discrete_custom_info
 
 #define DISC_OSC_INVERTER_OUT_IS_LOGIC		0x10
 
-typedef struct _discrete_inverter_osc_desc discrete_inverter_osc_desc;
 struct _discrete_inverter_osc_desc
 {
 	double	vB;
@@ -4154,6 +3719,7 @@ struct _discrete_inverter_osc_desc
 	double	clamp; 		// voltage is clamped to -clamp ... vb+clamp if clamp>= 0;
 	int		options;	// bitmaped options
 };
+typedef struct _discrete_inverter_osc_desc discrete_inverter_osc_desc;
 
 
 /*************************************
@@ -4162,12 +3728,12 @@ struct _discrete_inverter_osc_desc
  *
  *************************************/
 
-#define NODE0_DEF(_x) NODE_ ## 0 ## _x = (0x40000000 + (_x) * DISCRETE_MAX_OUTPUTS), \
-	NODE_ ## 0 ## _x ## _00 = NODE_ ## 0 ## _x, NODE_ ## 0 ## _x ## _01, NODE_ ## 0 ## _x ## _02, NODE_ ## 0 ## _x ## _03, \
-	NODE_ ## 0 ## _x ## _04, NODE_ ## 0 ## _x ## _05, NODE_ ## 0 ## _x ## _06, NODE_ ## 0 ## _x ## _07
-#define NODE_DEF(_x) NODE_ ## _x = (0x40000000 + (_x) * DISCRETE_MAX_OUTPUTS), \
-	NODE_ ## _x ## _00 = NODE_ ## _x, NODE_ ## _x ## _01, NODE_ ## _x ## _02, NODE_ ## _x ## _03, \
-	NODE_ ## _x ## _04, NODE_ ## _x ## _05, NODE_ ## _x ## _06, NODE_ ## _x ## _07
+#define NODE0_DEF(_x) NODE_ ## 0 ## _x = (0x40000000 + (_x) * DISCRETE_MAX_NODE_OUTPUTS), \
+	NODE_ ## 0 ## _x ## _01, NODE_ ## 0 ## _x ## _02, NODE_ ## 0 ## _x ## _03, NODE_ ## 0 ## _x ## _04, \
+	NODE_ ## 0 ## _x ## _05, NODE_ ## 0 ## _x ## _06, NODE_ ## 0 ## _x ## _07
+#define NODE_DEF(_x) NODE_ ## _x = (0x40000000 + (_x) * DISCRETE_MAX_NODE_OUTPUTS), \
+	NODE_ ## _x ## _01, NODE_ ## _x ## _02, NODE_ ## _x ## _03, NODE_ ## _x ## _04, \
+	NODE_ ## _x ## _05, NODE_ ## _x ## _06, NODE_ ## _x ## _07
 
 enum {
 	NODE0_DEF(0), NODE0_DEF(1), NODE0_DEF(2), NODE0_DEF(3), NODE0_DEF(4), NODE0_DEF(5), NODE0_DEF(6), NODE0_DEF(7), NODE0_DEF(8), NODE0_DEF(9),
@@ -4204,20 +3770,16 @@ enum {
 
 /* Some Pre-defined nodes for convenience */
 
-#define NODE(_x)	(NODE_00 + (_x) * DISCRETE_MAX_OUTPUTS)
-#define NODE_SUB(_x, _y) ((_x) + (_y))
+#define NODE(_x)	(NODE_00 + (_x) * DISCRETE_MAX_NODE_OUTPUTS)
+#define NODE_SUB(_x, _y) (NODE(_x) + (_y))
 
-#if DISCRETE_MAX_OUTPUTS == 8
-#define NODE_CHILD_NODE_NUM(_x)		((int)(_x) & 7)
-#define NODE_DEFAULT_NODE(_x)		((int)(_x) & ~7)
-#define NODE_INDEX(_x)				(((int)(_x) - NODE_START)>>3)
+#if DISCRETE_MAX_NODE_OUTPUTS == 8
+#define NODE_CHILD_NODE_NUM(_x)		((_x) & 7)
+#define NODE_DEFAULT_NODE(_x)		((_x) & ~7)
+#define NODE_INDEX(_x)				(((_x) - NODE_START)>>3)
 #else
-#error "DISCRETE_MAX_OUTPUTS != 8"
+#error "DISCRETE_MAX_NODE_OUTPUTS != 8"
 #endif
-
-#define NODE_BLOCKINDEX(_node)	NODE_INDEX((_node)->block->node)
-
-#define NODE_RELATIVE(_x, _y) (NODE(NODE_INDEX(_x) + (_y)))
 
 #define NODE_NC  NODE_00
 #define NODE_SPECIAL  NODE(DISCRETE_MAX_NODES)
@@ -4225,7 +3787,6 @@ enum {
 #define NODE_START	NODE_00
 #define NODE_END	NODE_SPECIAL
 
-#define IS_VALUE_A_NODE(val)	(((val) > NODE_START) && ((val) <= NODE_END))
 
 
 /*************************************
@@ -4243,7 +3804,6 @@ enum {
 enum
 {
 	DSS_NULL,			/* Nothing, nill, zippo, only to be used as terminating node */
-	DSS_NOP,			/* just do nothing, placeholder for potential DISCRETE_REPLACE in parent block */
 
 	/* from disc_inp.c */
 	DSS_ADJUSTMENT,		/* Adjustment node */
@@ -4254,7 +3814,6 @@ enum
 	DSS_INPUT_NOT,		/* Input node */
 	DSS_INPUT_PULSE,	/* Input node, single pulsed version */
 	DSS_INPUT_STREAM,	/* Stream Input */
-	DSS_INPUT_BUFFER,	/* Buffer Input node, for high freq inputs like DAC */
 
 	/* from disc_wav.c */
 	/* generic modules */
@@ -4282,7 +3841,6 @@ enum
 	DST_CLAMP,			/* Signal Clamp */
 	DST_DIVIDE,			/* Gain Block, C = A/B */
 	DST_GAIN,			/* Gain Block, D = (A*B) + C*/
-	DST_BITS_DECODE,	/* Decode bits from input value */
 	DST_LOGIC_INV,
 	DST_LOGIC_AND,
 	DST_LOGIC_NAND,
@@ -4292,7 +3850,6 @@ enum
 	DST_LOGIC_NXOR,
 	DST_LOGIC_DFF,
 	DST_LOGIC_JKFF,
-	DST_LOGIC_SHIFT,
 	DST_LOOKUP_TABLE,	/* return value from lookup table */
 	DST_MULTIPLEX,		/* 1 of x multiplexer */
 	DST_ONESHOT,		/* One-shot pulse generator */
@@ -4311,6 +3868,7 @@ enum
 	DST_OP_AMP_1SHT,	/* Op Amp One Shot */
 	DST_TVCA_OP_AMP,	/* Triggered Op Amp Voltage controlled  amplifier circuits */
 	DST_VCA,			/* IC Voltage controlled  amplifiers */
+//  DST_DELAY,          /* Phase shift/Delay line */
 
 	/* from disc_flt.c */
 	/* generic modules */
@@ -4320,7 +3878,6 @@ enum
 	DST_SALLEN_KEY,		/* Sallen key filters */
 	DST_CRFILTER,		/* RC Bypass Filter (High Pass) */
 	DST_OP_AMP_FILT,	/* Op Amp filters */
-	DST_RC_CIRCUIT_1,
 	DST_RCDISC,			/* Simple RC discharge */
 	DST_RCDISC2,		/* Switched 2 Input RC discharge */
 	DST_RCDISC3,		/* Charge/discharge with diode */
@@ -4343,7 +3900,6 @@ enum
 	DSD_555_VCO1,		/* Op-Amp linear ramp based 555 VCO */
 	DSD_566,			/* NE566 Emulation */
 	DSD_LS624,			/* 74LS624 Emulation */
-	DSD_LS629,			/* 74LS624 Emulation - new */
 
 	/* Custom */
 	DST_CUSTOM,			/* whatever you want */
@@ -4352,21 +3908,8 @@ enum
 	DSO_CSVLOG,			/* Dump nodes as csv file */
 	DSO_WAVELOG,		/* Dump nodes as wav file */
 
-	/* Parallel execution */
-	DSO_TASK_START,	/* start of parallel task */
-	DSO_TASK_END,	/* end of parallel task */
-	DSO_TASK_SYNC,	/* wait for all parallel tasks to finish */
-
 	/* Output Node -- this must be the last entry in this enum! */
-	DSO_OUTPUT,			/* The final output node */
-
-	/* Import another blocklist */
-	DSO_IMPORT,			/* import from another discrete block */
-	DSO_REPLACE,		/* replace next node */
-	DSO_DELETE,			/* delete nodes */
-
-	/* Marks end of this enum -- must be last entry ! */
-	DSO_LAST
+	DSO_OUTPUT			/* The final output node */
 };
 
 
@@ -4382,188 +3925,159 @@ enum
 
 #define DISCRETE_SOUND_EXTERN(name) extern const discrete_sound_block name##_discrete_interface[]
 #define DISCRETE_SOUND_START(name) const discrete_sound_block name##_discrete_interface[] = {
-#define DISCRETE_SOUND_END                                              { NODE_00, DSS_NULL     , 0, { NODE_NC }, { 0 } ,NULL  ,"DISCRETE_SOUND_END" }  };
+#define DISCRETE_SOUND_END                                              { NODE_00, DSS_NULL     , 0, { NODE_NC }, { 0 } ,NULL  ,"End Marker" }  };
 
 /* from disc_inp.c */
-#define DISCRETE_ADJUSTMENT(NODE,MIN,MAX,LOGLIN,PORT)                   { NODE, DSS_ADJUSTMENT  , 7, { NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { MIN,MAX,LOGLIN,PORT,0   ,100  }, NULL  , "DISCRETE_ADJUSTMENT"  },
-#define DISCRETE_ADJUSTMENT_TAG(NODE,MIN,MAX,LOGLIN,TAG)                { NODE, DSS_ADJUSTMENT  , 7, { NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { MIN,MAX,LOGLIN,0   ,0   ,100  }, TAG   , "DISCRETE_ADJUSTMENT_TAG" },
-#define DISCRETE_ADJUSTMENTX(NODE,MIN,MAX,LOGLIN,PORT,PMIN,PMAX)        { NODE, DSS_ADJUSTMENT  , 7, { NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { MIN,MAX,LOGLIN,PORT,PMIN,PMAX }, NULL  , "DISCRETE_ADJUSTMENTX"  },
-#define DISCRETE_CONSTANT(NODE,CONST)                                   { NODE, DSS_CONSTANT    , 1, { NODE_NC }, { CONST } ,NULL  ,"DISCRETE_CONSTANT" },
-#define DISCRETE_INPUT_DATA(NODE)                                       { NODE, DSS_INPUT_DATA  , 3, { NODE_NC,NODE_NC,NODE_NC }, { 1,0,0 }, NULL, "DISCRETE_INPUT_DATA" },
-#define DISCRETE_INPUTX_DATA(NODE,GAIN,OFFSET,INIT)                     { NODE, DSS_INPUT_DATA  , 3, { NODE_NC,NODE_NC,NODE_NC }, { GAIN,OFFSET,INIT }, NULL, "DISCRETE_INPUTX_DATA" },
-#define DISCRETE_INPUT_LOGIC(NODE)                                      { NODE, DSS_INPUT_LOGIC , 3, { NODE_NC,NODE_NC,NODE_NC }, { 1,0,0 }, NULL, "DISCRETE_INPUT_LOGIC" },
-#define DISCRETE_INPUTX_LOGIC(NODE,GAIN,OFFSET,INIT)                    { NODE, DSS_INPUT_LOGIC , 3, { NODE_NC,NODE_NC,NODE_NC }, { GAIN,OFFSET,INIT }, NULL, "DISCRETE_INPUTX_LOGIC" },
-#define DISCRETE_INPUT_NOT(NODE)                                        { NODE, DSS_INPUT_NOT   , 3, { NODE_NC,NODE_NC,NODE_NC }, { 1,0,0 }, NULL, "DISCRETE_INPUT_NOT" },
-#define DISCRETE_INPUTX_NOT(NODE,GAIN,OFFSET,INIT)                      { NODE, DSS_INPUT_NOT   , 3, { NODE_NC,NODE_NC,NODE_NC }, { GAIN,OFFSET,INIT }, NULL, "DISCRETE_INPUTX_NOT" },
-#define DISCRETE_INPUT_PULSE(NODE,INIT)                                 { NODE, DSS_INPUT_PULSE , 3, { NODE_NC,NODE_NC,NODE_NC }, { 1,0,INIT }, NULL, "DISCRETE_INPUT_PULSE" },
-
-#define DISCRETE_INPUT_STREAM(NODE, NUM)                                { NODE, DSS_INPUT_STREAM, 3, { NUM,NODE_NC,NODE_NC }, { NUM,1,0 }, NULL, "DISCRETE_INPUT_STREAM" },
-#define DISCRETE_INPUTX_STREAM(NODE, NUM, GAIN,OFFSET)                  { NODE, DSS_INPUT_STREAM, 3, { NUM,NODE_NC,NODE_NC }, { NUM,GAIN,OFFSET }, NULL, "DISCRETE_INPUTX_STREAM" },
-
-#define DISCRETE_INPUT_BUFFER(NODE, NUM)	                            { NODE, DSS_INPUT_BUFFER, 3, { NUM,NODE_NC,NODE_NC }, { NUM,1,0 }, NULL, "DISCRETE_INPUT_BUFFER" },
+#define DISCRETE_ADJUSTMENT(NODE,ENAB,MIN,MAX,LOGLIN,PORT)              { NODE, DSS_ADJUSTMENT  , 7, { ENAB,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,MIN,MAX,LOGLIN,PORT,0   ,100  }, NULL  , "DISCRETE_ADJUSTMENT"  },
+#define DISCRETE_ADJUSTMENT_TAG(NODE,ENAB,MIN,MAX,LOGLIN,TAG)           { NODE, DSS_ADJUSTMENT  , 7, { ENAB,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,MIN,MAX,LOGLIN,0   ,0   ,100  }, TAG   , "DISCRETE_ADJUSTMENT_TAG" },
+#define DISCRETE_ADJUSTMENTX(NODE,ENAB,MIN,MAX,LOGLIN,PORT,PMIN,PMAX)   { NODE, DSS_ADJUSTMENT  , 7, { ENAB,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,MIN,MAX,LOGLIN,PORT,PMIN,PMAX }, NULL  , "DISCRETE_ADJUSTMENTX"  },
+#define DISCRETE_CONSTANT(NODE,CONST)                                   { NODE, DSS_CONSTANT    , 1, { NODE_NC }, { CONST } ,NULL  ,"Constant" },
+#define DISCRETE_INPUT_DATA(NODE)                                       { NODE, DSS_INPUT_DATA  , 3, { NODE_NC,NODE_NC,NODE_NC }, { 1,0,0 }, NULL, "Input Data" },
+#define DISCRETE_INPUTX_DATA(NODE,GAIN,OFFSET,INIT)                     { NODE, DSS_INPUT_DATA  , 3, { NODE_NC,NODE_NC,NODE_NC }, { GAIN,OFFSET,INIT }, NULL, "InputX Data" },
+#define DISCRETE_INPUT_LOGIC(NODE)                                      { NODE, DSS_INPUT_LOGIC , 3, { NODE_NC,NODE_NC,NODE_NC }, { 1,0,0 }, NULL, "Input Logic" },
+#define DISCRETE_INPUTX_LOGIC(NODE,GAIN,OFFSET,INIT)                    { NODE, DSS_INPUT_LOGIC , 3, { NODE_NC,NODE_NC,NODE_NC }, { GAIN,OFFSET,INIT }, NULL, "InputX Logic" },
+#define DISCRETE_INPUT_NOT(NODE)                                        { NODE, DSS_INPUT_NOT   , 3, { NODE_NC,NODE_NC,NODE_NC }, { 1,0,0 }, NULL, "Input Not" },
+#define DISCRETE_INPUTX_NOT(NODE,GAIN,OFFSET,INIT)                      { NODE, DSS_INPUT_NOT   , 3, { NODE_NC,NODE_NC,NODE_NC }, { GAIN,OFFSET,INIT }, NULL, "InputX Not" },
+#define DISCRETE_INPUT_PULSE(NODE,INIT)                                 { NODE, DSS_INPUT_PULSE , 3, { NODE_NC,NODE_NC,NODE_NC }, { 1,0,INIT }, NULL, "Input Pulse" },
+#define DISCRETE_INPUT_STREAM(NODE, NUM)                                { NODE, DSS_INPUT_STREAM, 3, { NUM,NODE_NC,NODE_NC }, { NUM,1,0 }, NULL, "Input Stream" },
+#define DISCRETE_INPUTX_STREAM(NODE, NUM, GAIN,OFFSET)                  { NODE, DSS_INPUT_STREAM, 3, { NUM,NODE_NC,NODE_NC }, { NUM,GAIN,OFFSET }, NULL, "InputX Stream" },
 
 /* from disc_wav.c */
 /* generic modules */
-#define DISCRETE_COUNTER(NODE,ENAB,RESET,CLK,MIN,MAX,DIR,INIT0,CLKTYPE) { NODE, DSS_COUNTER     , 8, { ENAB,RESET,CLK,NODE_NC,NODE_NC,DIR,INIT0,NODE_NC }, { ENAB,RESET,CLK,MIN,MAX,DIR,INIT0,CLKTYPE }, NULL, "DISCRETE_COUNTER" },
-#define DISCRETE_COUNTER_7492(NODE,ENAB,RESET,CLK,CLKTYPE)              { NODE, DSS_COUNTER     , 8, { ENAB,RESET,CLK,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,RESET,CLK,CLKTYPE,0,1,0,DISC_COUNTER_IS_7492 }, NULL, "DISCRETE_COUNTER_7492" },
-#define DISCRETE_LFSR_NOISE(NODE,ENAB,RESET,CLK,AMPL,FEED,BIAS,LFSRTB)  { NODE, DSS_LFSR_NOISE  , 6, { ENAB,RESET,CLK,AMPL,FEED,BIAS }, { ENAB,RESET,CLK,AMPL,FEED,BIAS }, LFSRTB, "DISCRETE_LFSR_NOISE" },
-#define DISCRETE_NOISE(NODE,ENAB,FREQ,AMPL,BIAS)                        { NODE, DSS_NOISE       , 4, { ENAB,FREQ,AMPL,BIAS }, { ENAB,FREQ,AMPL,BIAS }, NULL, "DISCRETE_NOISE" },
-#define DISCRETE_NOTE(NODE,ENAB,CLK,DATA,MAX1,MAX2,CLKTYPE)             { NODE, DSS_NOTE        , 6, { ENAB,CLK,DATA,NODE_NC,NODE_NC,NODE_NC }, { ENAB,CLK,DATA,MAX1,MAX2,CLKTYPE }, NULL, "DISCRETE_NOTE" },
-#define DISCRETE_SAWTOOTHWAVE(NODE,ENAB,FREQ,AMPL,BIAS,GRAD,PHASE)      { NODE, DSS_SAWTOOTHWAVE, 6, { ENAB,FREQ,AMPL,BIAS,NODE_NC,NODE_NC }, { ENAB,FREQ,AMPL,BIAS,GRAD,PHASE }, NULL, "DISCRETE_SAWTOOTHWAVE" },
-#define DISCRETE_SINEWAVE(NODE,ENAB,FREQ,AMPL,BIAS,PHASE)               { NODE, DSS_SINEWAVE    , 5, { ENAB,FREQ,AMPL,BIAS,NODE_NC }, { ENAB,FREQ,AMPL,BIAS,PHASE }, NULL, "DISCRETE_SINEWAVE" },
-#define DISCRETE_SQUAREWAVE(NODE,ENAB,FREQ,AMPL,DUTY,BIAS,PHASE)        { NODE, DSS_SQUAREWAVE  , 6, { ENAB,FREQ,AMPL,DUTY,BIAS,NODE_NC }, { ENAB,FREQ,AMPL,DUTY,BIAS,PHASE }, NULL, "DISCRETE_SQUAREWAVE" },
-#define DISCRETE_SQUAREWFIX(NODE,ENAB,FREQ,AMPL,DUTY,BIAS,PHASE)        { NODE, DSS_SQUAREWFIX  , 6, { ENAB,FREQ,AMPL,DUTY,BIAS,NODE_NC }, { ENAB,FREQ,AMPL,DUTY,BIAS,PHASE }, NULL, "DISCRETE_SQUAREWFIX" },
-#define DISCRETE_SQUAREWAVE2(NODE,ENAB,AMPL,T_OFF,T_ON,BIAS,TSHIFT)     { NODE, DSS_SQUAREWAVE2 , 6, { ENAB,AMPL,T_OFF,T_ON,BIAS,NODE_NC }, { ENAB,AMPL,T_OFF,T_ON,BIAS,TSHIFT }, NULL, "DISCRETE_SQUAREWAVE2" },
-#define DISCRETE_TRIANGLEWAVE(NODE,ENAB,FREQ,AMPL,BIAS,PHASE)           { NODE, DSS_TRIANGLEWAVE, 5, { ENAB,FREQ,AMPL,BIAS,NODE_NC }, { ENAB,FREQ,AMPL,BIAS,PHASE }, NULL, "DISCRETE_TRIANGLEWAVE" },
+#define DISCRETE_COUNTER(NODE,ENAB,RESET,CLK,MAX,DIR,INIT0,CLKTYPE)     { NODE, DSS_COUNTER     , 7, { ENAB,RESET,CLK,NODE_NC,DIR,INIT0,NODE_NC }, { ENAB,RESET,CLK,MAX,DIR,INIT0,CLKTYPE }, NULL, "DISCRETE_COUNTER" },
+#define DISCRETE_COUNTER_7492(NODE,ENAB,RESET,CLK)                      { NODE, DSS_COUNTER     , 7, { ENAB,RESET,CLK,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,RESET,CLK,5,1,0,DISC_COUNTER_IS_7492 }, NULL, "DISCRETE_COUNTER_7492" },
+#define DISCRETE_LFSR_NOISE(NODE,ENAB,RESET,CLK,AMPL,FEED,BIAS,LFSRTB)  { NODE, DSS_LFSR_NOISE  , 6, { ENAB,RESET,CLK,AMPL,FEED,BIAS }, { ENAB,RESET,CLK,AMPL,FEED,BIAS }, LFSRTB, "LFSR Noise Source" },
+#define DISCRETE_NOISE(NODE,ENAB,FREQ,AMPL,BIAS)                        { NODE, DSS_NOISE       , 4, { ENAB,FREQ,AMPL,BIAS }, { ENAB,FREQ,AMPL,BIAS }, NULL, "Noise Source" },
+#define DISCRETE_NOTE(NODE,ENAB,CLK,DATA,MAX1,MAX2,CLKTYPE)             { NODE, DSS_NOTE        , 6, { ENAB,CLK,DATA,NODE_NC,NODE_NC,NODE_NC }, { ENAB,CLK,DATA,MAX1,MAX2,CLKTYPE }, NULL, "Note Generator" },
+#define DISCRETE_SAWTOOTHWAVE(NODE,ENAB,FREQ,AMPL,BIAS,GRAD,PHASE)      { NODE, DSS_SAWTOOTHWAVE, 6, { ENAB,FREQ,AMPL,BIAS,NODE_NC,NODE_NC }, { ENAB,FREQ,AMPL,BIAS,GRAD,PHASE }, NULL, "Saw Tooth Wave" },
+#define DISCRETE_SINEWAVE(NODE,ENAB,FREQ,AMPL,BIAS,PHASE)               { NODE, DSS_SINEWAVE    , 5, { ENAB,FREQ,AMPL,BIAS,NODE_NC }, { ENAB,FREQ,AMPL,BIAS,PHASE }, NULL, "Sine Wave" },
+#define DISCRETE_SQUAREWAVE(NODE,ENAB,FREQ,AMPL,DUTY,BIAS,PHASE)        { NODE, DSS_SQUAREWAVE  , 6, { ENAB,FREQ,AMPL,DUTY,BIAS,NODE_NC }, { ENAB,FREQ,AMPL,DUTY,BIAS,PHASE }, NULL, "Square Wave" },
+#define DISCRETE_SQUAREWFIX(NODE,ENAB,FREQ,AMPL,DUTY,BIAS,PHASE)        { NODE, DSS_SQUAREWFIX  , 6, { ENAB,FREQ,AMPL,DUTY,BIAS,NODE_NC }, { ENAB,FREQ,AMPL,DUTY,BIAS,PHASE }, NULL, "Square Wave Fixed" },
+#define DISCRETE_SQUAREWAVE2(NODE,ENAB,AMPL,T_OFF,T_ON,BIAS,TSHIFT)     { NODE, DSS_SQUAREWAVE2 , 6, { ENAB,AMPL,T_OFF,T_ON,BIAS,NODE_NC }, { ENAB,AMPL,T_OFF,T_ON,BIAS,TSHIFT }, NULL, "Square Wave 2" },
+#define DISCRETE_TRIANGLEWAVE(NODE,ENAB,FREQ,AMPL,BIAS,PHASE)           { NODE, DSS_TRIANGLEWAVE, 5, { ENAB,FREQ,AMPL,BIAS,NODE_NC }, { ENAB,FREQ,AMPL,BIAS,PHASE }, NULL, "Triangle Wave" },
 /* Component specific */
-#define DISCRETE_INVERTER_OSC(NODE,ENAB,MOD,RCHARGE,RP,C,R2,INFO)       { NODE, DSS_INVERTER_OSC, 6, { ENAB,MOD,NODE_NC,NODE_NC,NODE_NC }, { ENAB,MOD,RCHARGE,RP,C,R2 }, INFO, "DISCRETE_INVERTER_OSC" },
-#define DISCRETE_OP_AMP_OSCILLATOR(NODE,ENAB,INFO)                      { NODE, DSS_OP_AMP_OSC  , 1, { ENAB }, { ENAB }, INFO, "DISCRETE_OP_AMP_OSCILLATOR" },
-#define DISCRETE_OP_AMP_VCO1(NODE,ENAB,VMOD1,INFO)                      { NODE, DSS_OP_AMP_OSC  , 2, { ENAB,VMOD1 }, { ENAB,VMOD1 }, INFO, "DISCRETE_OP_AMP_VCO1" },
-#define DISCRETE_OP_AMP_VCO2(NODE,ENAB,VMOD1,VMOD2,INFO)                { NODE, DSS_OP_AMP_OSC  , 3, { ENAB,VMOD1,VMOD2 }, { ENAB,VMOD1,VMOD2 }, INFO, "DISCRETE_OP_AMP_VCO2" },
-#define DISCRETE_SCHMITT_OSCILLATOR(NODE,ENAB,INP0,AMPL,TABLE)          { NODE, DSS_SCHMITT_OSC , 3, { ENAB,INP0,AMPL }, { ENAB,INP0,AMPL }, TABLE, "DISCRETE_SCHMITT_OSCILLATOR" },
+#define DISCRETE_INVERTER_OSC(NODE,ENAB,MOD,RCHARGE,RP,C,R2,INFO)       { NODE, DSS_INVERTER_OSC, 6, { ENAB,MOD,NODE_NC,NODE_NC,NODE_NC }, { ENAB,MOD,RCHARGE,RP,C,R2 }, INFO, "Inverter Oscillator" },
+#define DISCRETE_OP_AMP_OSCILLATOR(NODE,ENAB,INFO)                      { NODE, DSS_OP_AMP_OSC  , 1, { ENAB }, { ENAB }, INFO, "Op Amp Oscillator" },
+#define DISCRETE_OP_AMP_VCO1(NODE,ENAB,VMOD1,INFO)                      { NODE, DSS_OP_AMP_OSC  , 2, { ENAB,VMOD1 }, { ENAB,VMOD1 }, INFO, "Op Amp VCO 1-vMod" },
+#define DISCRETE_OP_AMP_VCO2(NODE,ENAB,VMOD1,VMOD2,INFO)                { NODE, DSS_OP_AMP_OSC  , 3, { ENAB,VMOD1,VMOD2 }, { ENAB,VMOD1,VMOD2 }, INFO, "Op Amp VCO 2-vMod" },
+#define DISCRETE_SCHMITT_OSCILLATOR(NODE,ENAB,INP0,AMPL,TABLE)          { NODE, DSS_SCHMITT_OSC , 3, { ENAB,INP0,AMPL }, { ENAB,INP0,AMPL }, TABLE, "Schmitt Feedback Oscillator" },
 /* Not yet implemented */
-#define DISCRETE_ADSR_ENV(NODE,ENAB,TRIGGER,GAIN,ADSRTB)                { NODE, DSS_ADSR        , 3, { ENAB,TRIGGER,GAIN }, { ENAB,TRIGGER,GAIN }, ADSRTB, "DISCRETE_ADSR_ENV" },
+#define DISCRETE_ADSR_ENV(NODE,ENAB,TRIGGER,GAIN,ADSRTB)                { NODE, DSS_ADSR        , 3, { ENAB,TRIGGER,GAIN }, { ENAB,TRIGGER,GAIN }, ADSRTB, "ADSR Env Generator" },
 
 /* from disc_mth.c */
 /* generic modules */
-#define DISCRETE_ADDER2(NODE,ENAB,INP0,INP1)                            { NODE, DST_ADDER       , 3, { ENAB,INP0,INP1 }, { ENAB,INP0,INP1 }, NULL, "DISCRETE_ADDER2" },
-#define DISCRETE_ADDER3(NODE,ENAB,INP0,INP1,INP2)                       { NODE, DST_ADDER       , 4, { ENAB,INP0,INP1,INP2 }, { ENAB,INP0,INP1,INP2 }, NULL, "DISCRETE_ADDER3" },
-#define DISCRETE_ADDER4(NODE,ENAB,INP0,INP1,INP2,INP3)                  { NODE, DST_ADDER       , 5, { ENAB,INP0,INP1,INP2,INP3 }, { ENAB,INP0,INP1,INP2,INP3 }, NULL, "DISCRETE_ADDER4" },
-#define DISCRETE_CLAMP(NODE,INP0,MIN,MAX)                               { NODE, DST_CLAMP       , 3, { INP0,MIN,MAX }, { INP0,MIN,MAX }, NULL, "DISCRETE_CLAMP" },
-#define DISCRETE_DIVIDE(NODE,ENAB,INP0,INP1)                            { NODE, DST_DIVIDE      , 3, { ENAB,INP0,INP1 }, { ENAB,INP0,INP1 }, NULL, "DISCRETE_DIVIDE" },
-#define DISCRETE_GAIN(NODE,INP0,GAIN)                                   { NODE, DST_GAIN        , 3, { INP0,NODE_NC,NODE_NC }, { INP0,GAIN,0 }, NULL, "DISCRETE_GAIN" },
-#define DISCRETE_INVERT(NODE,INP0)                                      { NODE, DST_GAIN        , 3, { INP0,NODE_NC,NODE_NC }, { INP0,-1,0 }, NULL, "DISCRETE_INVERT" },
-#define DISCRETE_LOGIC_INVERT(NODE,INP0)                                { NODE, DST_LOGIC_INV   , 1, { INP0 }, { INP0 }, NULL, "DISCRETE_LOGIC_INVERT" },
-
-#define DISCRETE_BIT_DECODE(NODE, INP, BIT_N, VOUT)                     { NODE, DST_BITS_DECODE , 3, { INP,NODE_NC,NODE_NC,NODE_NC }, { INP,BIT_N,BIT_N, VOUT }, NULL, "DISCRETE_BIT_DECODE" },
-#define DISCRETE_BITS_DECODE(NODE, INP, BIT_FROM, BIT_TO, VOUT)         { NODE, DST_BITS_DECODE , 4, { INP,NODE_NC,NODE_NC,NODE_NC }, { INP,BIT_FROM,BIT_TO, VOUT }, NULL, "DISCRETE_BITS_DECODE" },
-
-#define DISCRETE_LOGIC_AND(NODE,INP0,INP1)                              { NODE, DST_LOGIC_AND   , 4, { INP0,INP1,NODE_NC,NODE_NC }, { INP0,INP1,1.0,1.0 }, NULL, "DISCRETE_LOGIC_AND" },
-#define DISCRETE_LOGIC_AND3(NODE,INP0,INP1,INP2)                        { NODE, DST_LOGIC_AND   , 4, { INP0,INP1,INP2,NODE_NC }, { INP0,INP1,INP2,1.0 }, NULL, "DISCRETE_LOGIC_AND3" },
-#define DISCRETE_LOGIC_AND4(NODE,INP0,INP1,INP2,INP3)                   { NODE, DST_LOGIC_AND   , 4, { INP0,INP1,INP2,INP3 }, { INP0,INP1,INP2,INP3 } ,NULL, "DISCRETE_LOGIC_AND4" },
-#define DISCRETE_LOGIC_NAND(NODE,INP0,INP1)                             { NODE, DST_LOGIC_NAND  , 4, { INP0,INP1,NODE_NC,NODE_NC }, { INP0,INP1,1.0,1.0 }, NULL, "DISCRETE_LOGIC_NAND" },
-#define DISCRETE_LOGIC_NAND3(NODE,INP0,INP1,INP2)                       { NODE, DST_LOGIC_NAND  , 4, { INP0,INP1,INP2,NODE_NC }, { INP0,INP1,INP2,1.0 }, NULL, "DISCRETE_LOGIC_NAND3" },
-#define DISCRETE_LOGIC_NAND4(NODE,INP0,INP1,INP2,INP3)                  { NODE, DST_LOGIC_NAND  , 4, { INP0,INP1,INP2,INP3 }, { INP0,INP1,INP2,INP3 }, NULL, ")DISCRETE_LOGIC_NAND4" },
-#define DISCRETE_LOGIC_OR(NODE,INP0,INP1)                               { NODE, DST_LOGIC_OR    , 4, { INP0,INP1,NODE_NC,NODE_NC }, { INP0,INP1,0.0,0.0 }, NULL, "DISCRETE_LOGIC_OR" },
-#define DISCRETE_LOGIC_OR3(NODE,INP0,INP1,INP2)                         { NODE, DST_LOGIC_OR    , 4, { INP0,INP1,INP2,NODE_NC }, { INP0,INP1,INP2,0.0 }, NULL, "DISCRETE_LOGIC_OR3" },
-#define DISCRETE_LOGIC_OR4(NODE,INP0,INP1,INP2,INP3)                    { NODE, DST_LOGIC_OR    , 4, { INP0,INP1,INP2,INP3 }, { INP0,INP1,INP2,INP3 }, NULL, "DISCRETE_LOGIC_OR4" },
-#define DISCRETE_LOGIC_NOR(NODE,INP0,INP1)                              { NODE, DST_LOGIC_NOR   , 4, { INP0,INP1,NODE_NC,NODE_NC }, { INP0,INP1,0.0,0.0 }, NULL, "DISCRETE_LOGIC_NOR" },
-#define DISCRETE_LOGIC_NOR3(NODE,INP0,INP1,INP2)                        { NODE, DST_LOGIC_NOR   , 4, { INP0,INP1,INP2,NODE_NC }, { INP0,INP1,INP2,0.0 }, NULL, "DISCRETE_LOGIC_NOR3" },
-#define DISCRETE_LOGIC_NOR4(NODE,INP0,INP1,INP2,INP3)                   { NODE, DST_LOGIC_NOR   , 4, { INP0,INP1,INP2,INP3 }, { INP0,INP1,INP2,INP3 }, NULL, "DISCRETE_LOGIC_NOR4" },
-#define DISCRETE_LOGIC_XOR(NODE,INP0,INP1)                              { NODE, DST_LOGIC_XOR   , 2, { INP0,INP1 }, { INP0,INP1 }, NULL, "DISCRETE_LOGIC_XOR" },
-#define DISCRETE_LOGIC_NXOR(NODE,INP0,INP1)                             { NODE, DST_LOGIC_NXOR  , 2, { INP0,INP1 }, { INP0,INP1 }, NULL, "DISCRETE_LOGIC_NXOR" },
-#define DISCRETE_LOGIC_DFLIPFLOP(NODE,RESET,SET,CLK,INP)                { NODE, DST_LOGIC_DFF   , 4, { RESET,SET,CLK,INP }, { RESET,SET,CLK,INP }, NULL, "DISCRETE_LOGIC_DFLIPFLOP" },
-#define DISCRETE_LOGIC_JKFLIPFLOP(NODE,RESET,SET,CLK,J,K)               { NODE, DST_LOGIC_JKFF  , 5, { RESET,SET,CLK,J,K }, { RESET,SET,CLK,J,K }, NULL, "DISCRETE_LOGIC_JKFLIPFLOP" },
-#define DISCRETE_LOGIC_SHIFT(NODE,INP0,RESET,CLK,SIZE,OPTIONS)          { NODE, DST_LOGIC_SHIFT , 5, { INP0,RESET,CLK,NODE_NC,NODE_NC }, { INP0,RESET,CLK,SIZE,OPTIONS }, NULL, "DISCRETE_LOGIC_SHIFT" },
-#define DISCRETE_LOOKUP_TABLE(NODE,ADDR,SIZE,TABLE)                     { NODE, DST_LOOKUP_TABLE, 2, { ADDR,NODE_NC }, { ADDR,SIZE }, TABLE, "DISCRETE_LOOKUP_TABLE" },
-#define DISCRETE_MULTIPLEX2(NODE,ADDR,INP0,INP1)                        { NODE, DST_MULTIPLEX   , 3, { ADDR,INP0,INP1 }, { ADDR,INP0,INP1 }, NULL, "DISCRETE_MULTIPLEX2" },
-#define DISCRETE_MULTIPLEX4(NODE,ADDR,INP0,INP1,INP2,INP3)              { NODE, DST_MULTIPLEX   , 5, { ADDR,INP0,INP1,INP2,INP3 }, { ADDR,INP0,INP1,INP2,INP3 }, NULL, "DISCRETE_MULTIPLEX4" },
-#define DISCRETE_MULTIPLEX8(NODE,ADDR,INP0,INP1,INP2,INP3,INP4,INP5,INP6,INP7) { NODE, DST_MULTIPLEX, 9, { ADDR,INP0,INP1,INP2,INP3,INP4,INP5,INP6,INP7 }, { ADDR,INP0,INP1,INP2,INP3,INP4,INP5,INP6,INP7 }, NULL, "DISCRETE_MULTIPLEX8" },
-#define DISCRETE_MULTIPLY(NODE,INP0,INP1)                               { NODE, DST_GAIN        , 3, { INP0,INP1,NODE_NC }, { INP0,INP1,0 }, NULL, "DISCRETE_MULTIPLY" },
-#define DISCRETE_MULTADD(NODE,INP0,INP1,INP2)                           { NODE, DST_GAIN        , 3, { INP0,INP1,INP2 }, { INP0,INP1,INP2 }, NULL, "DISCRETE_MULTADD" },
-#define DISCRETE_ONESHOT(NODE,TRIG,AMPL,WIDTH,TYPE)                     { NODE, DST_ONESHOT     , 5, { 0,TRIG,AMPL,WIDTH,NODE_NC }, { 0,TRIG,AMPL,WIDTH,TYPE }, NULL, "DISCRETE_ONESHOT" },
+#define DISCRETE_ADDER2(NODE,ENAB,INP0,INP1)                            { NODE, DST_ADDER       , 3, { ENAB,INP0,INP1 }, { ENAB,INP0,INP1 }, NULL, "Adder 2 Node" },
+#define DISCRETE_ADDER3(NODE,ENAB,INP0,INP1,INP2)                       { NODE, DST_ADDER       , 4, { ENAB,INP0,INP1,INP2 }, { ENAB,INP0,INP1,INP2 }, NULL, "Adder 3 Node" },
+#define DISCRETE_ADDER4(NODE,ENAB,INP0,INP1,INP2,INP3)                  { NODE, DST_ADDER       , 5, { ENAB,INP0,INP1,INP2,INP3 }, { ENAB,INP0,INP1,INP2,INP3 }, NULL, "Adder 4 Node" },
+#define DISCRETE_CLAMP(NODE,ENAB,INP0,MIN,MAX,CLAMP)                    { NODE, DST_CLAMP       , 5, { ENAB,INP0,MIN,MAX,CLAMP }, { ENAB,INP0,MIN,MAX,CLAMP }, NULL, "Signal Clamp" },
+#define DISCRETE_DIVIDE(NODE,ENAB,INP0,INP1)                            { NODE, DST_DIVIDE      , 3, { ENAB,INP0,INP1 }, { ENAB,INP0,INP1 }, NULL, "Divider" },
+#define DISCRETE_GAIN(NODE,INP0,GAIN)                                   { NODE, DST_GAIN        , 4, { NODE_NC,INP0,NODE_NC,NODE_NC }, { 1,INP0,GAIN,0 }, NULL, "Gain" },
+#define DISCRETE_INVERT(NODE,INP0)                                      { NODE, DST_GAIN        , 4, { NODE_NC,INP0,NODE_NC,NODE_NC }, { 1,INP0,-1,0 }, NULL, "Inverter" },
+#define DISCRETE_LOGIC_INVERT(NODE,ENAB,INP0)                           { NODE, DST_LOGIC_INV   , 2, { ENAB,INP0 }, { ENAB,INP0 }, NULL, "Logic Invertor" },
+#define DISCRETE_LOGIC_AND(NODE,ENAB,INP0,INP1)                         { NODE, DST_LOGIC_AND   , 5, { ENAB,INP0,INP1,NODE_NC,NODE_NC }, { ENAB,INP0,INP1,1.0,1.0 }, NULL, "Logic AND (2inp)" },
+#define DISCRETE_LOGIC_AND3(NODE,ENAB,INP0,INP1,INP2)                   { NODE, DST_LOGIC_AND   , 5, { ENAB,INP0,INP1,INP2,NODE_NC }, { ENAB,INP0,INP1,INP2,1.0 }, NULL, "Logic AND (3inp)" },
+#define DISCRETE_LOGIC_AND4(NODE,ENAB,INP0,INP1,INP2,INP3)              { NODE, DST_LOGIC_AND   , 5, { ENAB,INP0,INP1,INP2,INP3 }, { ENAB,INP0,INP1,INP2,INP3 } ,NULL, "Logic AND (4inp)" },
+#define DISCRETE_LOGIC_NAND(NODE,ENAB,INP0,INP1)                        { NODE, DST_LOGIC_NAND  , 5, { ENAB,INP0,INP1,NODE_NC,NODE_NC }, { ENAB,INP0,INP1,1.0,1.0 }, NULL, "Logic NAND (2inp)" },
+#define DISCRETE_LOGIC_NAND3(NODE,ENAB,INP0,INP1,INP2)                  { NODE, DST_LOGIC_NAND  , 5, { ENAB,INP0,INP1,INP2,NODE_NC }, { ENAB,INP0,INP1,INP2,1.0 }, NULL, "Logic NAND (3inp)" },
+#define DISCRETE_LOGIC_NAND4(NODE,ENAB,INP0,INP1,INP2,INP3)             { NODE, DST_LOGIC_NAND  , 5, { ENAB,INP0,INP1,INP2,INP3 }, { ENAB,INP0,INP1,INP2,INP3 }, NULL, "Logic NAND (4inp)" },
+#define DISCRETE_LOGIC_OR(NODE,ENAB,INP0,INP1)                          { NODE, DST_LOGIC_OR    , 5, { ENAB,INP0,INP1,NODE_NC,NODE_NC }, { ENAB,INP0,INP1,0.0,0.0 }, NULL, "Logic OR (2inp)" },
+#define DISCRETE_LOGIC_OR3(NODE,ENAB,INP0,INP1,INP2)                    { NODE, DST_LOGIC_OR    , 5, { ENAB,INP0,INP1,INP2,NODE_NC }, { ENAB,INP0,INP1,INP2,0.0 }, NULL, "Logic OR (3inp)" },
+#define DISCRETE_LOGIC_OR4(NODE,ENAB,INP0,INP1,INP2,INP3)               { NODE, DST_LOGIC_OR    , 5, { ENAB,INP0,INP1,INP2,INP3 }, { ENAB,INP0,INP1,INP2,INP3 }, NULL, "Logic OR (4inp)" },
+#define DISCRETE_LOGIC_NOR(NODE,ENAB,INP0,INP1)                         { NODE, DST_LOGIC_NOR   , 5, { ENAB,INP0,INP1,NODE_NC,NODE_NC }, { ENAB,INP0,INP1,0.0,0.0 }, NULL, "Logic NOR (2inp)" },
+#define DISCRETE_LOGIC_NOR3(NODE,ENAB,INP0,INP1,INP2)                   { NODE, DST_LOGIC_NOR   , 5, { ENAB,INP0,INP1,INP2,NODE_NC }, { ENAB,INP0,INP1,INP2,0.0 }, NULL, "Logic NOR (3inp)" },
+#define DISCRETE_LOGIC_NOR4(NODE,ENAB,INP0,INP1,INP2,INP3)              { NODE, DST_LOGIC_NOR   , 5, { ENAB,INP0,INP1,INP2,INP3 }, { ENAB,INP0,INP1,INP2,INP3 }, NULL, "Logic NOR (4inp)" },
+#define DISCRETE_LOGIC_XOR(NODE,ENAB,INP0,INP1)                         { NODE, DST_LOGIC_XOR   , 3, { ENAB,INP0,INP1 }, { ENAB,INP0,INP1 }, NULL, "Logic XOR (2inp)" },
+#define DISCRETE_LOGIC_NXOR(NODE,ENAB,INP0,INP1)                        { NODE, DST_LOGIC_NXOR  , 3, { ENAB,INP0,INP1 }, { ENAB,INP0,INP1 }, NULL, "Logic NXOR (2inp)" },
+#define DISCRETE_LOGIC_DFLIPFLOP(NODE,ENAB,RESET,SET,CLK,INP)           { NODE, DST_LOGIC_DFF   , 5, { ENAB,RESET,SET,CLK,INP }, { ENAB,RESET,SET,CLK,INP }, NULL, "Logic DFlipFlop" },
+#define DISCRETE_LOGIC_JKFLIPFLOP(NODE,ENAB,RESET,SET,CLK,J,K)          { NODE, DST_LOGIC_JKFF  , 6, { ENAB,RESET,SET,CLK,J,K }, { ENAB,RESET,SET,CLK,J,K }, NULL, "Logic JKFlipFlop" },
+#define DISCRETE_LOOKUP_TABLE(NODE,ENAB,ADDR,SIZE,TABLE)                { NODE, DST_LOOKUP_TABLE, 3, { ENAB,ADDR,NODE_NC }, { ENAB,ADDR,SIZE }, TABLE, "Lookup Table" },
+#define DISCRETE_MULTIPLEX2(NODE,ENAB,ADDR,INP0,INP1)                   { NODE, DST_MULTIPLEX   , 4, { ENAB,ADDR,INP0,INP1 }, { ENAB,ADDR,INP0,INP1 }, NULL, "1 of 2 Multiplexer" },
+#define DISCRETE_MULTIPLEX4(NODE,ENAB,ADDR,INP0,INP1,INP2,INP3)         { NODE, DST_MULTIPLEX   , 6, { ENAB,ADDR,INP0,INP1,INP2,INP3 }, { ENAB,ADDR,INP0,INP1,INP2,INP3 }, NULL, "1 of 4 Multiplexer" },
+#define DISCRETE_MULTIPLEX8(NODE,ENAB,ADDR,INP0,INP1,INP2,INP3,INP4,INP5,INP6,INP7) { NODE, DST_MULTIPLEX, 10, { ENAB,ADDR,INP0,INP1,INP2,INP3,INP4,INP5,INP6,INP7 }, { ENAB,ADDR,INP0,INP1,INP2,INP3,INP4,INP5,INP6,INP7 }, NULL, "1 of 8 Multiplexer" },
+#define DISCRETE_MULTIPLY(NODE,ENAB,INP0,INP1)                          { NODE, DST_GAIN        , 4, { ENAB,INP0,INP1,NODE_NC }, { ENAB,INP0,INP1,0 }, NULL, "Multiplier" },
+#define DISCRETE_MULTADD(NODE,ENAB,INP0,INP1,INP2)                      { NODE, DST_GAIN        , 4, { ENAB,INP0,INP1,INP2 }, { ENAB,INP0,INP1,INP2 }, NULL, "Multiply/Add" },
+#define DISCRETE_ONESHOT(NODE,TRIG,AMPL,WIDTH,TYPE)                     { NODE, DST_ONESHOT     , 5, { NODE_NC,TRIG,AMPL,WIDTH,NODE_NC }, { 0,TRIG,AMPL,WIDTH,TYPE }, NULL, "One Shot" },
 #define DISCRETE_ONESHOTR(NODE,RESET,TRIG,AMPL,WIDTH,TYPE)              { NODE, DST_ONESHOT     , 5, { RESET,TRIG,AMPL,WIDTH,NODE_NC }, { RESET,TRIG,AMPL,WIDTH,TYPE }, NULL, "One Shot Resetable" },
-#define DISCRETE_ONOFF(NODE,ENAB,INP0)                                  { NODE, DST_GAIN        , 3, { ENAB,INP0,NODE_NC }, { 0,1,0 }, NULL, "DISCRETE_ONOFF" },
-#define DISCRETE_RAMP(NODE,ENAB,RAMP,GRAD,START,END,CLAMP)              { NODE, DST_RAMP        , 6, { ENAB,RAMP,GRAD,START,END,CLAMP }, { ENAB,RAMP,GRAD,START,END,CLAMP }, NULL, "DISCRETE_RAMP" },
-#define DISCRETE_SAMPLHOLD(NODE,INP0,CLOCK,CLKTYPE)                     { NODE, DST_SAMPHOLD    , 3, { INP0,CLOCK,NODE_NC }, { INP0,CLOCK,CLKTYPE }, NULL, "DISCRETE_SAMPLHOLD" },
-#define DISCRETE_SWITCH(NODE,ENAB,SWITCH,INP0,INP1)                     { NODE, DST_SWITCH      , 4, { ENAB,SWITCH,INP0,INP1 }, { ENAB,SWITCH,INP0,INP1 }, NULL, "DISCRETE_SWITCH" },
-#define DISCRETE_ASWITCH(NODE,CTRL,INP,THRESHOLD)                       { NODE, DST_ASWITCH     , 3, { CTRL,INP,THRESHOLD }, { CTRL,INP, THRESHOLD}, NULL, "Analog Switch" },
-#define DISCRETE_TRANSFORM2(NODE,INP0,INP1,FUNCT)                       { NODE, DST_TRANSFORM   , 2, { INP0,INP1 }, { INP0,INP1 }, FUNCT, "DISCRETE_TRANSFORM2" },
-#define DISCRETE_TRANSFORM3(NODE,INP0,INP1,INP2,FUNCT)                  { NODE, DST_TRANSFORM   , 3, { INP0,INP1,INP2 }, { INP0,INP1,INP2 }, FUNCT, "DISCRETE_TRANSFORM3" },
-#define DISCRETE_TRANSFORM4(NODE,INP0,INP1,INP2,INP3,FUNCT)             { NODE, DST_TRANSFORM   , 4, { INP0,INP1,INP2,INP3 }, { INP0,INP1,INP2,INP3 }, FUNCT, "DISCRETE_TRANSFORM4" },
-#define DISCRETE_TRANSFORM5(NODE,INP0,INP1,INP2,INP3,INP4,FUNCT)        { NODE, DST_TRANSFORM   , 5, { INP0,INP1,INP2,INP3,INP4 }, { INP0,INP1,INP2,INP3,INP4 }, FUNCT, "DISCRETE_TRANSFORM5" },
+#define DISCRETE_ONOFF(NODE,ENAB,INP0)                                  { NODE, DST_GAIN        , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,0,1,0 }, NULL, "OnOff Switch" },
+#define DISCRETE_RAMP(NODE,ENAB,RAMP,GRAD,START,END,CLAMP)              { NODE, DST_RAMP        , 6, { ENAB,RAMP,GRAD,START,END,CLAMP }, { ENAB,RAMP,GRAD,START,END,CLAMP }, NULL, "Ramp Up/Down" },
+#define DISCRETE_SAMPLHOLD(NODE,ENAB,INP0,CLOCK,CLKTYPE)                { NODE, DST_SAMPHOLD    , 4, { ENAB,INP0,CLOCK,NODE_NC }, { ENAB,INP0,CLOCK,CLKTYPE }, NULL, "Sample & Hold" },
+#define DISCRETE_SWITCH(NODE,ENAB,SWITCH,INP0,INP1)                     { NODE, DST_SWITCH      , 4, { ENAB,SWITCH,INP0,INP1 }, { ENAB,SWITCH,INP0,INP1 }, NULL, "2 Pole Switch" },
+#define DISCRETE_ASWITCH(NODE,ENAB,CTRL,INP,THRESHOLD)                  { NODE, DST_ASWITCH     , 3, { ENAB,CTRL,INP,THRESHOLD }, { ENAB,CTRL,INP, THRESHOLD}, NULL, "Analog Switch" },
+#define DISCRETE_TRANSFORM2(NODE,ENAB,INP0,INP1,FUNCT)                  { NODE, DST_TRANSFORM   , 3, { ENAB,INP0,INP1 }, { ENAB,INP0,INP1 }, FUNCT, "Transform 2 Nodes" },
+#define DISCRETE_TRANSFORM3(NODE,ENAB,INP0,INP1,INP2,FUNCT)             { NODE, DST_TRANSFORM   , 4, { ENAB,INP0,INP1,INP2 }, { ENAB,INP0,INP1,INP2 }, FUNCT, "Transform 3 Nodes" },
+#define DISCRETE_TRANSFORM4(NODE,ENAB,INP0,INP1,INP2,INP3,FUNCT)        { NODE, DST_TRANSFORM   , 5, { ENAB,INP0,INP1,INP2,INP3 }, { ENAB,INP0,INP1,INP2,INP3 }, FUNCT, "Transform 4 Nodes" },
+#define DISCRETE_TRANSFORM5(NODE,ENAB,INP0,INP1,INP2,INP3,INP4,FUNCT)   { NODE, DST_TRANSFORM   , 6, { ENAB,INP0,INP1,INP2,INP3,INP4 }, { ENAB,INP0,INP1,INP2,INP3,INP4 }, FUNCT, "Transform 5 Nodes" },
 /* Component specific */
-#define DISCRETE_COMP_ADDER(NODE,DATA,TABLE)                            { NODE, DST_COMP_ADDER  , 1, { DATA }, { DATA }, TABLE, "DISCRETE_COMP_ADDER" },
-#define DISCRETE_DAC_R1(NODE,DATA,VDATA,LADDER)                         { NODE, DST_DAC_R1      , 2, { DATA,VDATA }, { DATA,VDATA }, LADDER, "DISCRETE_DAC_R1" },
-#define DISCRETE_DIODE_MIXER2(NODE,IN0,IN1,TABLE)                       { NODE, DST_DIODE_MIX   , 3, { IN0,IN1 }, { IN0,IN1 }, TABLE, "DISCRETE_DIODE_MIXER2" },
-#define DISCRETE_DIODE_MIXER3(NODE,IN0,IN1,IN2,TABLE)                   { NODE, DST_DIODE_MIX   , 4, { IN0,IN1,IN2 }, { IN0,IN1,IN2 }, TABLE, "DISCRETE_DIODE_MIXER3" },
-#define DISCRETE_DIODE_MIXER4(NODE,IN0,IN1,IN2,IN3,TABLE)               { NODE, DST_DIODE_MIX   , 5, { IN0,IN1,IN2,IN3 }, { IN0,IN1,IN2,IN3 }, TABLE, "DISCRETE_DIODE_MIXER4" },
-#define DISCRETE_INTEGRATE(NODE,TRG0,TRG1,INFO)                         { NODE, DST_INTEGRATE   , 2, { TRG0,TRG1 }, { TRG0,TRG1 }, INFO, "DISCRETE_INTEGRATE" },
-#define DISCRETE_MIXER2(NODE,ENAB,IN0,IN1,INFO)                         { NODE, DST_MIXER       , 3, { ENAB,IN0,IN1 }, { ENAB,IN0,IN1 }, INFO, "DISCRETE_MIXER2" },
-#define DISCRETE_MIXER3(NODE,ENAB,IN0,IN1,IN2,INFO)                     { NODE, DST_MIXER       , 4, { ENAB,IN0,IN1,IN2 }, { ENAB,IN0,IN1,IN2 }, INFO, "DISCRETE_MIXER3" },
-#define DISCRETE_MIXER4(NODE,ENAB,IN0,IN1,IN2,IN3,INFO)                 { NODE, DST_MIXER       , 5, { ENAB,IN0,IN1,IN2,IN3 }, { ENAB,IN0,IN1,IN2,IN3 }, INFO, "DISCRETE_MIXER4" },
-#define DISCRETE_MIXER5(NODE,ENAB,IN0,IN1,IN2,IN3,IN4,INFO)             { NODE, DST_MIXER       , 6, { ENAB,IN0,IN1,IN2,IN3,IN4 }, { ENAB,IN0,IN1,IN2,IN3,IN4 }, INFO, "DISCRETE_MIXER5" },
-#define DISCRETE_MIXER6(NODE,ENAB,IN0,IN1,IN2,IN3,IN4,IN5,INFO)         { NODE, DST_MIXER       , 7, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5 }, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5 }, INFO, "DISCRETE_MIXER6" },
-#define DISCRETE_MIXER7(NODE,ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6,INFO)     { NODE, DST_MIXER       , 8, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6 }, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6 }, INFO, "DISCRETE_MIXER7" },
-#define DISCRETE_MIXER8(NODE,ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,INFO) { NODE, DST_MIXER       , 9, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7 }, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7 }, INFO, "DISCRETE_MIXER8" },
-#define DISCRETE_OP_AMP(NODE,ENAB,IN0,IN1,INFO)                         { NODE, DST_OP_AMP      , 3, { ENAB,IN0,IN1 }, { ENAB,IN0,IN1 }, INFO, "DISCRETE_OP_AMP" },
-#define DISCRETE_OP_AMP_ONESHOT(NODE,TRIG,INFO)                         { NODE, DST_OP_AMP_1SHT , 1, { TRIG }, { TRIG }, INFO, "DISCRETE_OP_AMP_ONESHOT" },
-#define DISCRETE_OP_AMP_TRIG_VCA(NODE,TRG0,TRG1,TRG2,IN0,IN1,INFO)      { NODE, DST_TVCA_OP_AMP , 5, { TRG0,TRG1,TRG2,IN0,IN1 }, { TRG0,TRG1,TRG2,IN0,IN1 }, INFO, "DISCRETE_OP_AMP_TRIG_VCA" },
-#define DISCRETE_VCA(NODE,ENAB,IN0,CTRL,TYPE)                           { NODE, DST_VCA         , 4, { ENAB,IN0,CTRL,NODE_NC }, { ENAB,IN0,CTRL,TYPE }, NULL, "DISCRETE_VCA" },
+#define DISCRETE_COMP_ADDER(NODE,ENAB,DATA,TABLE)                       { NODE, DST_COMP_ADDER  , 2, { ENAB,DATA }, { ENAB,DATA }, TABLE, "Selectable R or C component Adder" },
+#define DISCRETE_DAC_R1(NODE,ENAB,DATA,VDATA,LADDER)                    { NODE, DST_DAC_R1      , 3, { ENAB,DATA,VDATA }, { ENAB,DATA,VDATA }, LADDER, "DAC with R1 Ladder" },
+#define DISCRETE_DIODE_MIXER2(NODE,ENAB,VJUNC,IN0,IN1)                  { NODE, DST_DIODE_MIX   , 4, { ENAB,NODE_NC,IN0,IN1 }, { ENAB,VJUNC,IN0,IN1 }, NULL, "Diode Mixer 2 Stage" },
+#define DISCRETE_DIODE_MIXER3(NODE,ENAB,VJUNC,IN0,IN1,IN2)              { NODE, DST_DIODE_MIX   , 5, { ENAB,NODE_NC,IN0,IN1,IN2 }, { ENAB,VJUNC,IN0,IN1,IN2 }, INFO, "Diode Mixer 3 Stage" },
+#define DISCRETE_DIODE_MIXER4(NODE,ENAB,VJUNC,IN0,IN1,IN2,IN3)          { NODE, DST_DIODE_MIX   , 6, { ENAB,NODE_NC,IN0,IN1,IN2,IN3 }, { ENAB,VJUNC,IN0,IN1,IN2,IN3 }, INFO, "Diode Mixer 4 Stage" },
+#define DISCRETE_INTEGRATE(NODE,TRG0,TRG1,INFO)                         { NODE, DST_INTEGRATE   , 2, { TRG0,TRG1 }, { TRG0,TRG1 }, INFO, "Various Integraton Circuit" },
+#define DISCRETE_MIXER2(NODE,ENAB,IN0,IN1,INFO)                         { NODE, DST_MIXER       , 3, { ENAB,IN0,IN1 }, { ENAB,IN0,IN1 }, INFO, "Final Mixer 2 Stage" },
+#define DISCRETE_MIXER3(NODE,ENAB,IN0,IN1,IN2,INFO)                     { NODE, DST_MIXER       , 4, { ENAB,IN0,IN1,IN2 }, { ENAB,IN0,IN1,IN2 }, INFO, "Final Mixer 3 Stage" },
+#define DISCRETE_MIXER4(NODE,ENAB,IN0,IN1,IN2,IN3,INFO)                 { NODE, DST_MIXER       , 5, { ENAB,IN0,IN1,IN2,IN3 }, { ENAB,IN0,IN1,IN2,IN3 }, INFO, "Final Mixer 4 Stage" },
+#define DISCRETE_MIXER5(NODE,ENAB,IN0,IN1,IN2,IN3,IN4,INFO)             { NODE, DST_MIXER       , 6, { ENAB,IN0,IN1,IN2,IN3,IN4 }, { ENAB,IN0,IN1,IN2,IN3,IN4 }, INFO, "Final Mixer 5 Stage" },
+#define DISCRETE_MIXER6(NODE,ENAB,IN0,IN1,IN2,IN3,IN4,IN5,INFO)         { NODE, DST_MIXER       , 7, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5 }, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5 }, INFO, "Final Mixer 6 Stage" },
+#define DISCRETE_MIXER7(NODE,ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6,INFO)     { NODE, DST_MIXER       , 8, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6 }, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6 }, INFO, "Final Mixer 7 Stage" },
+#define DISCRETE_MIXER8(NODE,ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,INFO) { NODE, DST_MIXER       , 9, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7 }, { ENAB,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7 }, INFO, "Final Mixer 8 Stage" },
+#define DISCRETE_OP_AMP(NODE,ENAB,IN0,IN1,INFO)                         { NODE, DST_OP_AMP      , 3, { ENAB,IN0,IN1 }, { ENAB,IN0,IN1 }, INFO, "Op Amp Circuit" },
+#define DISCRETE_OP_AMP_ONESHOT(NODE,TRIG,INFO)                         { NODE, DST_OP_AMP_1SHT , 1, { TRIG }, { TRIG }, INFO, "Op Amp One Shot" },
+#define DISCRETE_OP_AMP_TRIG_VCA(NODE,TRG0,TRG1,TRG2,IN0,IN1,INFO)      { NODE, DST_TVCA_OP_AMP , 5, { TRG0,TRG1,TRG2,IN0,IN1 }, { TRG0,TRG1,TRG2,IN0,IN1 }, INFO, "Triggered VCA Op Amp Circuit" },
+#define DISCRETE_VCA(NODE,ENAB,IN0,CTRL,TYPE)                           { NODE, DST_VCA         , 4, { ENAB,IN0,CTRL,NODE_NC }, { ENAB,IN0,CTRL,TYPE }, NULL, "VCA IC" },
 
 /* from disc_flt.c */
 /* generic modules */
-#define DISCRETE_FILTER1(NODE,ENAB,INP0,FREQ,TYPE)                      { NODE, DST_FILTER1     , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,FREQ,TYPE }, NULL, "DISCRETE_FILTER1" },
-#define DISCRETE_FILTER2(NODE,ENAB,INP0,FREQ,DAMP,TYPE)                 { NODE, DST_FILTER2     , 5, { ENAB,INP0,NODE_NC,NODE_NC,NODE_NC }, { ENAB,INP0,FREQ,DAMP,TYPE }, NULL, "DISCRETE_FILTER2" },
+#define DISCRETE_FILTER1(NODE,ENAB,INP0,FREQ,TYPE)                      { NODE, DST_FILTER1     , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,FREQ,TYPE }, NULL, "1st Order Filter" },
+#define DISCRETE_FILTER2(NODE,ENAB,INP0,FREQ,DAMP,TYPE)                 { NODE, DST_FILTER2     , 5, { ENAB,INP0,NODE_NC,NODE_NC,NODE_NC }, { ENAB,INP0,FREQ,DAMP,TYPE }, NULL, "2nd Order Filter" },
 /* Component specific */
-#define DISCRETE_SALLEN_KEY_FILTER(NODE,ENAB,INP0,TYPE,INFO)            { NODE, DST_SALLEN_KEY  , 3, { ENAB,INP0,NODE_NC }, { ENAB,INP0,TYPE }, INFO, "DISCRETE_SALLEN_KEY_FILTER" },
-#define DISCRETE_CRFILTER(NODE,INP0,RVAL,CVAL)                          { NODE, DST_CRFILTER    , 4, { INP0,RVAL,CVAL }, { INP0,RVAL,CVAL }, NULL, "DISCRETE_CRFILTER" },
-#define DISCRETE_CRFILTER_VREF(NODE,INP0,RVAL,CVAL,VREF)                { NODE, DST_CRFILTER    , 5, { INP0,RVAL,CVAL,VREF }, { INP0,RVAL,CVAL,VREF }, NULL, "DISCRETE_CRFILTER_VREF" },
-#define DISCRETE_OP_AMP_FILTER(NODE,ENAB,INP0,INP1,TYPE,INFO)           { NODE, DST_OP_AMP_FILT , 4, { ENAB,INP0,INP1,NODE_NC }, { ENAB,INP0,INP1,TYPE }, INFO, "DISCRETE_OP_AMP_FILTER" },
-#define DISCRETE_RC_CIRCUIT_1(NODE,INP0,INP1,RVAL,CVAL)                 { NODE, DST_RC_CIRCUIT_1, 4, { INP0,INP1,NODE_NC,NODE_NC }, { INP0,INP1,RVAL,CVAL }, NULL, "DISCRETE_RC_CIRCUIT_1" },
-#define DISCRETE_RCDISC(NODE,ENAB,INP0,RVAL,CVAL)                       { NODE, DST_RCDISC      , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL }, NULL, "DISCRETE_RCDISC" },
-#define DISCRETE_RCDISC2(NODE,SWITCH,INP0,RVAL0,INP1,RVAL1,CVAL)        { NODE, DST_RCDISC2     , 6, { SWITCH,INP0,NODE_NC,INP1,NODE_NC,NODE_NC }, { SWITCH,INP0,RVAL0,INP1,RVAL1,CVAL }, NULL, "DISCRETE_RCDISC2" },
-#define DISCRETE_RCDISC3(NODE,ENAB,INP0,RVAL0,RVAL1,CVAL,DJV)           { NODE, DST_RCDISC3     , 6, { ENAB,INP0,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL0,RVAL1,CVAL,DJV }, NULL, "DISCRETE_RCDISC3" },
-#define DISCRETE_RCDISC4(NODE,ENAB,INP0,RVAL0,RVAL1,RVAL2,CVAL,VP,TYPE) { NODE, DST_RCDISC4     , 8, { ENAB,INP0,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL0,RVAL1,RVAL2,CVAL,VP,TYPE }, NULL, "DISCRETE_RCDISC4" },
-#define DISCRETE_RCDISC5(NODE,ENAB,INP0,RVAL,CVAL)                      { NODE, DST_RCDISC5     , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL }, NULL, "DISCRETE_RCDISC5" },
-#define DISCRETE_RCDISC_MODULATED(NODE,INP0,INP1,RVAL0,RVAL1,RVAL2,RVAL3,CVAL,VP)	{ NODE, DST_RCDISC_MOD, 8, { INP0,INP1,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { INP0,INP1,RVAL0,RVAL1,RVAL2,RVAL3,CVAL,VP }, NULL, "DISCRETE_RCDISC_MODULATED" },
-#define DISCRETE_RCFILTER(NODE,INP0,RVAL,CVAL)                          { NODE, DST_RCFILTER    , 3, { INP0,RVAL,CVAL }, { INP0,RVAL,CVAL }, NULL, "DISCRETE_RCFILTER" },
-#define DISCRETE_RCFILTER_VREF(NODE,INP0,RVAL,CVAL,VREF)                { NODE, DST_RCFILTER    , 4, { INP0,RVAL,CVAL,VREF }, { INP0,RVAL,CVAL,VREF }, NULL, "DISCRETE_RCFILTER_VREF" },
-#define DISCRETE_RCFILTER_SW(NODE,ENAB,INP0,SW,RVAL,CVAL1,CVAL2,CVAL3,CVAL4) { NODE, DST_RCFILTER_SW, 8, { ENAB,INP0,SW,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,INP0,SW,RVAL,CVAL1,CVAL2,CVAL3,CVAL4 }, NULL, "DISCRETE_RCFILTER_SW" },
-#define DISCRETE_RCINTEGRATE(NODE,INP0,RVAL0,RVAL1,RVAL2,CVAL,vP,TYPE)  { NODE, DST_RCINTEGRATE , 7, { INP0,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { INP0,RVAL0,RVAL1,RVAL2,CVAL,vP,TYPE }, NULL, "DISCRETE_RCINTEGRATE" },
+#define DISCRETE_SALLEN_KEY_FILTER(NODE,ENAB,INP0,TYPE,INFO)            { NODE, DST_SALLEN_KEY  , 3, { ENAB,INP0,NODE_NC }, { ENAB,INP0,TYPE }, INFO, "Sallen-Key Filter" },
+#define DISCRETE_CRFILTER(NODE,ENAB,INP0,RVAL,CVAL)                     { NODE, DST_CRFILTER    , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL }, NULL, "CR Filter" },
+#define DISCRETE_CRFILTER_VREF(NODE,ENAB,INP0,RVAL,CVAL,VREF)           { NODE, DST_CRFILTER    , 5, { ENAB,INP0,NODE_NC,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL,VREF }, NULL, "CR Filter to VREF" },
+#define DISCRETE_OP_AMP_FILTER(NODE,ENAB,INP0,INP1,TYPE,INFO)           { NODE, DST_OP_AMP_FILT , 4, { ENAB,INP0,INP1,NODE_NC }, { ENAB,INP0,INP1,TYPE }, INFO, "Op Amp Filter" },
+#define DISCRETE_RCDISC(NODE,ENAB,INP0,RVAL,CVAL)                       { NODE, DST_RCDISC      , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL }, NULL, "RC Discharge" },
+#define DISCRETE_RCDISC2(NODE,SWITCH,INP0,RVAL0,INP1,RVAL1,CVAL)        { NODE, DST_RCDISC2     , 6, { SWITCH,INP0,NODE_NC,INP1,NODE_NC,NODE_NC }, { SWITCH,INP0,RVAL0,INP1,RVAL1,CVAL }, NULL, "RC Discharge 2" },
+#define DISCRETE_RCDISC3(NODE,ENAB,INP0,RVAL0,RVAL1,CVAL)               { NODE, DST_RCDISC3     , 5, { ENAB,INP0,NODE_NC,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL0,RVAL1,CVAL }, NULL, "RC Discharge 3" },
+#define DISCRETE_RCDISC4(NODE,ENAB,INP0,RVAL0,RVAL1,RVAL2,CVAL,VP,TYPE) { NODE, DST_RCDISC4     , 8, { ENAB,INP0,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL0,RVAL1,RVAL2,CVAL,VP,TYPE }, NULL, "RC Discharge 4" },
+#define DISCRETE_RCDISC5(NODE,ENAB,INP0,RVAL,CVAL)                      { NODE, DST_RCDISC5     , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL }, NULL, "RC Discharge 5" },
+#define DISCRETE_RCINTEGRATE(NODE,ENAB,INP0,RVAL0,RVAL1,RVAL2,CVAL,vP,TYPE)		{ NODE, DST_RCINTEGRATE     , 8, { ENAB,INP0,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL0,RVAL1,RVAL2,CVAL,vP,TYPE }, NULL, "RC Discharge 6" },
+#define DISCRETE_RCDISC_MODULATED(NODE,ENAB,INP0,INP1,RVAL0,RVAL1,RVAL2,RVAL3,CVAL,VP)			{ NODE, DST_RCDISC_MOD     , 9, { ENAB,INP0,INP1,RVAL0,RVAL1,RVAL2,RVAL3,CVAL,VP }, { ENAB,INP0,INP1,RVAL0,RVAL1,RVAL2,RVAL3,CVAL,VP }, NULL, "Modulated RC Discharge" },
+#define DISCRETE_RCFILTER(NODE,ENAB,INP0,RVAL,CVAL)                     { NODE, DST_RCFILTER    , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL }, NULL, "RC Filter" },
+#define DISCRETE_RCFILTER_SW(NODE,ENAB,INP0,SW,RVAL,CVAL1,CVAL2,CVAL3,CVAL4) { NODE, DST_RCFILTER_SW, 8, { ENAB,INP0,SW,RVAL,CVAL1,CVAL2,CVAL3,CVAL4 }, { ENAB,INP0,SW,RVAL,CVAL1,CVAL2,CVAL3,CVAL4 }, NULL, "RC Filter Switch" },
+#define DISCRETE_RCFILTER_VREF(NODE,ENAB,INP0,RVAL,CVAL,VREF)           { NODE, DST_RCFILTER    , 5, { ENAB,INP0,NODE_NC,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL,VREF }, NULL, "RC Filter to VREF" },
 /* For testing - seem to be buggered.  Use versions not ending in N. */
-#define DISCRETE_RCDISCN(NODE,ENAB,INP0,RVAL,CVAL)                      { NODE, DST_RCDISCN     , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL }, NULL, "DISCRETE_RCDISCN" },
-#define DISCRETE_RCDISC2N(NODE,SWITCH,INP0,RVAL0,INP1,RVAL1,CVAL)       { NODE, DST_RCDISC2N    , 6, { SWITCH,INP0,NODE_NC,INP1,NODE_NC,NODE_NC }, { SWITCH,INP0,RVAL0,INP1,RVAL1,CVAL }, NULL, "DISCRETE_RCDISC2N" },
-#define DISCRETE_RCFILTERN(NODE,ENAB,INP0,RVAL,CVAL)                    { NODE, DST_RCFILTERN   , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL }, NULL, "DISCRETE_RCFILTERN" },
+#define DISCRETE_RCDISCN(NODE,ENAB,INP0,RVAL,CVAL)                      { NODE, DST_RCDISCN     , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL }, NULL, "RC Discharge (New Type)" },
+#define DISCRETE_RCDISC2N(NODE,SWITCH,INP0,RVAL0,INP1,RVAL1,CVAL)       { NODE, DST_RCDISC2N    , 6, { SWITCH,INP0,NODE_NC,INP1,NODE_NC,NODE_NC }, { SWITCH,INP0,RVAL0,INP1,RVAL1,CVAL }, NULL, "RC Discharge 2 (New Type)" },
+#define DISCRETE_RCFILTERN(NODE,ENAB,INP0,RVAL,CVAL)                    { NODE, DST_RCFILTERN   , 4, { ENAB,INP0,NODE_NC,NODE_NC }, { ENAB,INP0,RVAL,CVAL }, NULL, "RC Filter (New Type)" },
 
 /* from disc_dev.c */
 /* generic modules */
-#define DISCRETE_CUSTOM1(NODE,IN0,INFO)                                 { NODE, DST_CUSTOM      , 1, { IN0 }, { IN0 }, INFO, "DISCRETE_CUSTOM1" },
-#define DISCRETE_CUSTOM2(NODE,IN0,IN1,INFO)                             { NODE, DST_CUSTOM      , 2, { IN0,IN1 }, { IN0,IN1 }, INFO, "DISCRETE_CUSTOM2" },
-#define DISCRETE_CUSTOM3(NODE,IN0,IN1,IN2,INFO)                         { NODE, DST_CUSTOM      , 3, { IN0,IN1,IN2 }, { IN0,IN1,IN2 }, INFO, "DISCRETE_CUSTOM3" },
-#define DISCRETE_CUSTOM4(NODE,IN0,IN1,IN2,IN3,INFO)                     { NODE, DST_CUSTOM      , 4, { IN0,IN1,IN2,IN3 }, { IN0,IN1,IN2,IN3 }, INFO, "DISCRETE_CUSTOM4" },
-#define DISCRETE_CUSTOM5(NODE,IN0,IN1,IN2,IN3,IN4,INFO)                 { NODE, DST_CUSTOM      , 5, { IN0,IN1,IN2,IN3,IN4 }, { IN0,IN1,IN2,IN3,IN4 }, INFO, "DISCRETE_CUSTOM5" },
-#define DISCRETE_CUSTOM6(NODE,IN0,IN1,IN2,IN3,IN4,IN5,INFO)             { NODE, DST_CUSTOM      , 6, { IN0,IN1,IN2,IN3,IN4,IN5 }, { IN0,IN1,IN2,IN3,IN4,IN5 }, INFO, "DISCRETE_CUSTOM6" },
-#define DISCRETE_CUSTOM7(NODE,IN0,IN1,IN2,IN3,IN4,IN5,IN6,INFO)         { NODE, DST_CUSTOM      , 7, { IN0,IN1,IN2,IN3,IN4,IN5,IN6 }, { IN0,IN1,IN2,IN3,IN4,IN5,IN6 }, INFO, "DISCRETE_CUSTOM7" },
-#define DISCRETE_CUSTOM8(NODE,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,INFO)     { NODE, DST_CUSTOM      , 8, { IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7 }, { IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7 }, INFO, "DISCRETE_CUSTOM8" },
-#define DISCRETE_CUSTOM9(NODE,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,INFO) { NODE, DST_CUSTOM      , 9, { IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8 }, { IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8 }, INFO, "DISCRETE_CUSTOM9" },
+#define DISCRETE_CUSTOM1(NODE,ENAB,IN0,INFO)                            { NODE, DST_CUSTOM      , 2, { ENAB,IN0 }, { ENAB,IN0 }, INFO, "1 input custom module" },
+#define DISCRETE_CUSTOM2(NODE,ENAB,IN0,IN1,INFO)                        { NODE, DST_CUSTOM      , 3, { ENAB,IN0,IN1 }, { ENAB,IN0,IN1 }, INFO, "2 input custom module" },
+#define DISCRETE_CUSTOM3(NODE,ENAB,IN0,IN1,IN2,INFO)                    { NODE, DST_CUSTOM      , 4, { ENAB,IN0,IN1,IN2 }, { ENAB,IN0,IN1,IN2 }, INFO, "3 input custom module" },
+#define DISCRETE_CUSTOM4(NODE,ENAB,IN0,IN1,IN2,IN3,INFO)                { NODE, DST_CUSTOM      , 5, { ENAB,IN0,IN1,IN2,IN3 }, { ENAB,IN0,IN1,IN2,IN3 }, INFO, "4 input custom module" },
+#define DISCRETE_CUSTOM5(NODE,ENAB,IN0,IN1,IN2,IN3,IN4,INFO)            { NODE, DST_CUSTOM      , 6, { ENAB,IN0,IN1,IN2,IN3,IN4 }, { ENAB,IN0,IN1,IN2,IN3,IN4 }, INFO, "4 input custom module" },
 /* Component specific */
-#define DISCRETE_555_ASTABLE(NODE,RESET,R1,R2,C,OPTIONS)                { NODE, DSD_555_ASTBL   , 5, { RESET,R1,R2,C,NODE_NC }, { RESET,R1,R2,C,-1 }, OPTIONS, "DISCRETE_555_ASTABLE" },
-#define DISCRETE_555_ASTABLE_CV(NODE,RESET,R1,R2,C,CTRLV,OPTIONS)       { NODE, DSD_555_ASTBL   , 5, { RESET,R1,R2,C,CTRLV }, { RESET,R1,R2,C,CTRLV }, OPTIONS, "DISCRETE_555_ASTABLE_CV" },
-#define DISCRETE_555_MSTABLE(NODE,RESET,TRIG,R,C,OPTIONS)               { NODE, DSD_555_MSTBL   , 4, { RESET,TRIG,R,C }, { RESET,TRIG,R,C }, OPTIONS, "DISCRETE_555_MSTABLE" },
-#define DISCRETE_555_CC(NODE,RESET,VIN,R,C,RBIAS,RGND,RDIS,OPTIONS)     { NODE, DSD_555_CC      , 7, { RESET,VIN,R,C,RBIAS,RGND,RDIS }, { RESET,VIN,R,C,RBIAS,RGND,RDIS }, OPTIONS, "DISCRETE_555_CC" },
-#define DISCRETE_555_VCO1(NODE,RESET,VIN,OPTIONS)                       { NODE, DSD_555_VCO1    , 3, { RESET,VIN,NODE_NC }, { RESET,VIN,-1 }, OPTIONS, "DISCRETE_555_VCO1" },
-#define DISCRETE_555_VCO1_CV(NODE,RESET,VIN,CTRLV,OPTIONS)              { NODE, DSD_555_VCO1    , 3, { RESET,VIN,CTRLV }, { RESET,VIN,CTRLV }, OPTIONS, "DISCRETE_555_VCO1_CV" },
-#define DISCRETE_566(NODE,VMOD,R,C,VPOS,VNEG,VCHARGE,OPTIONS)           { NODE, DSD_566         , 7, { VMOD,R,C,NODE_NC,NODE_NC,VCHARGE,NODE_NC }, { VMOD,R,C,VPOS,VNEG,VCHARGE,OPTIONS }, NULL, "DISCRETE_566" },
-#define DISCRETE_74LS624(NODE,VMOD,VRNG,C,OUTTYPE)                      { NODE, DSD_LS624       , 4, { VMOD,NODE_NC,NODE_NC,NODE_NC }, { VMOD,VRNG,C,OUTTYPE }, NULL, "DISCRETE_74LS624" },
-#define DISCRETE_74LS629(NODE,ENAB,VMOD,VRNG,C,R_FREQ_IN,OUTTYPE)       { NODE, DSD_LS629       , 6, { ENAB,VMOD,NODE_NC,NODE_NC,NODE_NC,NODE_NC }, { ENAB,VMOD,VRNG,C,R_FREQ_IN,OUTTYPE }, NULL, "DISCRETE_74LS629" },
+#define DISCRETE_555_ASTABLE(NODE,RESET,R1,R2,C,OPTIONS)                { NODE, DSD_555_ASTBL   , 5, { RESET,R1,R2,C,NODE_NC }, { RESET,R1,R2,C,-1 }, OPTIONS, "555 Astable" },
+#define DISCRETE_555_ASTABLE_CV(NODE,RESET,R1,R2,C,CTRLV,OPTIONS)       { NODE, DSD_555_ASTBL   , 5, { RESET,R1,R2,C,CTRLV }, { RESET,R1,R2,C,CTRLV }, OPTIONS, "555 Astable with CV" },
+#define DISCRETE_555_MSTABLE(NODE,RESET,TRIG,R,C,OPTIONS)               { NODE, DSD_555_MSTBL   , 4, { RESET,TRIG,R,C }, { RESET,TRIG,R,C }, OPTIONS, "555 Monostable" },
+#define DISCRETE_555_CC(NODE,RESET,VIN,R,C,RBIAS,RGND,RDIS,OPTIONS)     { NODE, DSD_555_CC      , 7, { RESET,VIN,R,C,RBIAS,RGND,RDIS }, { RESET,VIN,R,C,RBIAS,RGND,RDIS }, OPTIONS, "555 Constant Current VCO" },
+#define DISCRETE_555_VCO1(NODE,RESET,VIN,OPTIONS)                       { NODE, DSD_555_VCO1    , 3, { RESET,VIN,NODE_NC }, { RESET,VIN,-1 }, OPTIONS, "555 VCO1 - Op-Amp type" },
+#define DISCRETE_555_VCO1_CV(NODE,RESET,VIN,CTRLV,OPTIONS)              { NODE, DSD_555_VCO1    , 3, { RESET,VIN,CTRLV }, { RESET,VIN,CTRLV }, OPTIONS, "555 VCO1 with CV - Op-Amp type" },
+#define DISCRETE_566(NODE,ENAB,VMOD,R,C,OPTIONS)                        { NODE, DSD_566         , 4, { ENAB,VMOD,R,C }, { ENAB,VMOD,R,C }, OPTIONS, "566" },
+#define DISCRETE_74LS624(NODE,ENAB,VMOD,VRNG,C,OUTTYPE)                 { NODE, DSD_LS624       , 5, { ENAB,VMOD,VRNG,C,NODE_NC }, { ENAB,VMOD,VRNG,C, OUTTYPE }, NULL, "74LS624" },
+#define DISCRETE_CSVLOG1(NODE1)                                    { NODE_SPECIAL, DSO_CSVLOG   , 1, { NODE1 }, { NODE1 }, NULL, "CSV Log 1 Node" },
+#define DISCRETE_CSVLOG2(NODE1,NODE2)                              { NODE_SPECIAL, DSO_CSVLOG   , 2, { NODE1,NODE2 }, { NODE1,NODE2 }, NULL, "CSV Log 2 Nodes" },
+#define DISCRETE_CSVLOG3(NODE1,NODE2,NODE3)                        { NODE_SPECIAL, DSO_CSVLOG   , 3, { NODE1,NODE2,NODE3 }, { NODE1,NODE2,NODE3 }, NULL, "CSV Log 3 Nodes" },
+#define DISCRETE_CSVLOG4(NODE1,NODE2,NODE3,NODE4)                  { NODE_SPECIAL, DSO_CSVLOG   , 4, { NODE1,NODE2,NODE3,NODE4 }, { NODE1,NODE2,NODE3,NODE4 }, NULL, "CSV Log 4 Nodes" },
+#define DISCRETE_CSVLOG5(NODE1,NODE2,NODE3,NODE4,NODE5)            { NODE_SPECIAL, DSO_CSVLOG   , 5, { NODE1,NODE2,NODE3,NODE4,NODE5 }, { NODE1,NODE2,NODE3,NODE4,NODE5 }, NULL, "CSV Log 5 Nodes" },
+#define DISCRETE_WAVELOG1(NODE1,GAIN1)                             { NODE_SPECIAL, DSO_WAVELOG  , 2, { NODE1,NODE_NC }, { NODE1,GAIN1 }, NULL, "Wave Log 1 Node" },
+#define DISCRETE_WAVELOG2(NODE1,GAIN1,NODE2,GAIN2)                 { NODE_SPECIAL, DSO_WAVELOG  , 4, { NODE1,NODE_NC,NODE2,NODE_NC }, { NODE1,GAIN1,NODE2,GAIN2 }, NULL, "Wave Log 2 Nodes" },
+#define DISCRETE_OUTPUT(OPNODE,GAIN)                               { NODE_SPECIAL, DSO_OUTPUT   , 2, { OPNODE,NODE_NC }, { 0,GAIN }, NULL, "Output Node" },
 
-/* NOP */
-#define DISCRETE_NOP(NODE)                                              { NODE, DSS_NOP         , 0, { 0 }, { 0 }, NULL, "DISCRETE_NOP" },
 
-/* logging */
-#define DISCRETE_CSVLOG1(NODE1)                                         { NODE_SPECIAL, DSO_CSVLOG   , 1, { NODE1 }, { NODE1 }, NULL, "DISCRETE_CSVLOG1" },
-#define DISCRETE_CSVLOG2(NODE1,NODE2)                                   { NODE_SPECIAL, DSO_CSVLOG   , 2, { NODE1,NODE2 }, { NODE1,NODE2 }, NULL, "DISCRETE_CSVLOG2" },
-#define DISCRETE_CSVLOG3(NODE1,NODE2,NODE3)                             { NODE_SPECIAL, DSO_CSVLOG   , 3, { NODE1,NODE2,NODE3 }, { NODE1,NODE2,NODE3 }, NULL, "DISCRETE_CSVLOG3" },
-#define DISCRETE_CSVLOG4(NODE1,NODE2,NODE3,NODE4)                       { NODE_SPECIAL, DSO_CSVLOG   , 4, { NODE1,NODE2,NODE3,NODE4 }, { NODE1,NODE2,NODE3,NODE4 }, NULL, "DISCRETE_CSVLOG4" },
-#define DISCRETE_CSVLOG5(NODE1,NODE2,NODE3,NODE4,NODE5)                 { NODE_SPECIAL, DSO_CSVLOG   , 5, { NODE1,NODE2,NODE3,NODE4,NODE5 }, { NODE1,NODE2,NODE3,NODE4,NODE5 }, NULL, "DISCRETE_CSVLOG5" },
-#define DISCRETE_WAVELOG1(NODE1,GAIN1)                                  { NODE_SPECIAL, DSO_WAVELOG  , 2, { NODE1,NODE_NC }, { NODE1,GAIN1 }, NULL, "DISCRETE_WAVELOG1" },
-#define DISCRETE_WAVELOG2(NODE1,GAIN1,NODE2,GAIN2)                      { NODE_SPECIAL, DSO_WAVELOG  , 4, { NODE1,NODE_NC,NODE2,NODE_NC }, { NODE1,GAIN1,NODE2,GAIN2 }, NULL, "DISCRETE_WAVELOG2" },
 
-/* import */
-#define DISCRETE_IMPORT(INFO)                                           { NODE_SPECIAL, DSO_IMPORT   , 0, { 0 }, { 0 }, &(INFO##_discrete_interface), "DISCRETE_IMPORT" },
-#define DISCRETE_DELETE(NODE_FROM, NODE_TO)                             { NODE_SPECIAL, DSO_DELETE   , 2, { NODE_FROM, NODE_TO }, { NODE_FROM, NODE_TO }, NULL, "DISCRETE_DELETE" },
-#define DISCRETE_REPLACE					                            { NODE_SPECIAL, DSO_REPLACE  , 0, { 0 }, { 0 }, NULL, "DISCRETE_REPLACE" },
-
-/* parallel tasks */
-
-#define DISCRETE_TASK_START(TASK_GROUP)                                 { NODE_SPECIAL, DSO_TASK_START,1, { NODE_NC, NODE_NC }, { TASK_GROUP, 0 }, NULL, "DISCRETE_TASK_START" },
-#define DISCRETE_TASK_END()                                             { NODE_SPECIAL, DSO_TASK_END , 1, { 0 }, { 0 }, NULL, "DISCRETE_TASK_END" },
-//#define DISCRETE_TASK_SYNC()                                          { NODE_SPECIAL, DSO_TASK_SYNC, 0, { 0 }, { 0 }, NULL, "DISCRETE_TASK_SYNC" },
-
-/* output */
-#define DISCRETE_OUTPUT(OPNODE,GAIN)            	                   { NODE_SPECIAL, DSO_OUTPUT   , 2, { OPNODE,NODE_NC }, { 0,GAIN }, NULL, "DISCRETE_OUTPUT" },
-
+#define IS_VALUE_A_NODE(val)	(((val) > NODE_START) && ((val) <= NODE_END))
 
 /*************************************
  *
@@ -4571,10 +4085,9 @@ enum
  *
  *************************************/
 
-WRITE8_DEVICE_HANDLER( discrete_sound_w );
-READ8_DEVICE_HANDLER( discrete_sound_r );
+node_description *discrete_find_node(void *chip, int node);
 
-DEVICE_GET_INFO( discrete );
-#define SOUND_DISCRETE DEVICE_GET_INFO_NAME( discrete )
+WRITE8_HANDLER(discrete_sound_w);
+READ8_HANDLER(discrete_sound_r);
 
-#endif /* __DISCRETE_H__ */
+#endif

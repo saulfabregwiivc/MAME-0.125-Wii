@@ -55,6 +55,7 @@
 
 #include "sndintrf.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "c6280.h"
 
 typedef struct {
@@ -71,8 +72,6 @@ typedef struct {
 
 typedef struct {
 	sound_stream *stream;
-	const device_config *device;
-	const device_config *cpudevice;
     UINT8 select;
     UINT8 balance;
     UINT8 lfo_frequency;
@@ -83,23 +82,17 @@ typedef struct {
     UINT32 wave_freq_tab[4096];
 } c6280_t;
 
-INLINE c6280_t *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_C6280);
-	return (c6280_t *)device->token;
-}
-
-
 /* only needed for io_buffer */
 #include "cpu/h6280/h6280.h"
 
+/* Local function prototypes */
+static void c6280_init(c6280_t *p, double clk, double rate);
+static void c6280_write(c6280_t *p, int offset, int data);
+static void c6280_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length);
 
-static void c6280_init(const device_config *device, c6280_t *p, double clk, double rate)
+
+static void c6280_init(c6280_t *p, double clk, double rate)
 {
-	const c6280_interface *intf = (const c6280_interface *)device->static_config;
     int i;
     double step;
 
@@ -108,11 +101,6 @@ static void c6280_init(const device_config *device, c6280_t *p, double clk, doub
 
     /* Clear context */
     memset(p, 0, sizeof(c6280_t));
-
-    p->device = device;
-    p->cpudevice = cputag_get_cpu(device->machine, intf->cpu);
-    if (p->cpudevice == NULL)
-    	fatalerror("c6280_init: no CPU found with tag of '%s'\n", device->tag);
 
     /* Make waveform frequency table */
     for(i = 0; i < 4096; i += 1)
@@ -223,7 +211,7 @@ static void c6280_write(c6280_t *p, int offset, int data)
 }
 
 
-static STREAM_UPDATE( c6280_update )
+static void c6280_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
     static const int scale_tab[] = {
         0x00, 0x03, 0x05, 0x07, 0x09, 0x0B, 0x0D, 0x0F,
@@ -231,7 +219,7 @@ static STREAM_UPDATE( c6280_update )
     };
     int ch;
     int i;
-    c6280_t *p = (c6280_t *)param;
+    c6280_t *p = param;
 
     int lmal = (p->balance >> 4) & 0x0F;
     int rmal = (p->balance >> 0) & 0x0F;
@@ -241,10 +229,10 @@ static STREAM_UPDATE( c6280_update )
     rmal = scale_tab[rmal];
 
     /* Clear buffer */
-    for(i = 0; i < samples; i++)
+    for(i = 0; i < length; i++)
     {
-        outputs[0][i] = 0;
-        outputs[1][i] = 0;
+        buffer[0][i] = 0;
+        buffer[1][i] = 0;
     }
 
     for(ch = 0; ch < 6; ch++)
@@ -274,34 +262,34 @@ static STREAM_UPDATE( c6280_update )
             {
                 /* Noise mode */
                 UINT32 step = p->noise_freq_tab[(p->channel[ch].noise_control & 0x1F) ^ 0x1F];
-                for(i = 0; i < samples; i += 1)
+                for(i = 0; i < length; i += 1)
                 {
                     static int data = 0;
                     p->channel[ch].noise_counter += step;
                     if(p->channel[ch].noise_counter >= 0x800)
                     {
-                        data = (mame_rand(p->device->machine) & 1) ? 0x1F : 0;
+                        data = (mame_rand(Machine) & 1) ? 0x1F : 0;
                     }
                     p->channel[ch].noise_counter &= 0x7FF;
-                    outputs[0][i] += (INT16)(vll * (data - 16));
-                    outputs[1][i] += (INT16)(vlr * (data - 16));
+                    buffer[0][i] += (INT16)(vll * (data - 16));
+                    buffer[1][i] += (INT16)(vlr * (data - 16));
                 }
             }
             else
             if(p->channel[ch].control & 0x40)
             {
                 /* DDA mode */
-                for(i = 0; i < samples; i++)
+                for(i = 0; i < length; i++)
                 {
-                    outputs[0][i] += (INT16)(vll * (p->channel[ch].dda - 16));
-                    outputs[1][i] += (INT16)(vlr * (p->channel[ch].dda - 16));
+                    buffer[0][i] += (INT16)(vll * (p->channel[ch].dda - 16));
+                    buffer[1][i] += (INT16)(vlr * (p->channel[ch].dda - 16));
                 }
             }
             else
             {
                 /* Waveform mode */
                 UINT32 step = p->wave_freq_tab[p->channel[ch].frequency];
-                for(i = 0; i < samples; i += 1)
+                for(i = 0; i < length; i += 1)
                 {
                     int offset;
                     INT16 data;
@@ -309,8 +297,8 @@ static STREAM_UPDATE( c6280_update )
                     p->channel[ch].counter += step;
                     p->channel[ch].counter &= 0x1FFFF;
                     data = p->channel[ch].waveform[offset];
-                    outputs[0][i] += (INT16)(vll * (data - 16));
-                    outputs[1][i] += (INT16)(vlr * (data - 16));
+                    buffer[0][i] += (INT16)(vll * (data - 16));
+                    buffer[1][i] += (INT16)(vlr * (data - 16));
                 }
             }
         }
@@ -322,30 +310,26 @@ static STREAM_UPDATE( c6280_update )
 /* MAME specific code                                                       */
 /*--------------------------------------------------------------------------*/
 
-static DEVICE_START( c6280 )
+static void *c6280_start(int sndindex, int clock, const void *config)
 {
-    int rate = device->clock/16;
-    c6280_t *info = get_safe_token(device);
+    int rate = clock/16;
+    c6280_t *info;
 
-    /* Initialize PSG emulator */
-    c6280_init(device, info, device->clock, rate);
+    info = auto_malloc(sizeof(*info));
+    memset(info, 0, sizeof(*info));
 
-    /* Create stereo stream */
-    info->stream = stream_create(device, 0, 2, rate, info, c6280_update);
+   /* Initialize PSG emulator */
+   c6280_init(info, clock, rate);
+
+   /* Create stereo stream */
+   info->stream = stream_create(0, 2, rate, info, c6280_update);
+
+    return info;
 }
 
-READ8_DEVICE_HANDLER( c6280_r )
-{
-    c6280_t *info = get_safe_token(device);
-	return h6280io_get_buffer(info->cpudevice);
-}
-
-WRITE8_DEVICE_HANDLER( c6280_w )
-{
-    c6280_t *info = get_safe_token(device);
-	h6280io_set_buffer(info->cpudevice, data);
-	c6280_write(info, offset, data);
-}
+READ8_HANDLER(  C6280_r) { return h6280io_get_buffer();}
+WRITE8_HANDLER( C6280_0_w ) {  h6280io_set_buffer(data); c6280_write(sndti_token(SOUND_C6280, 0),offset,data); }
+WRITE8_HANDLER( C6280_1_w ) {  h6280io_set_buffer(data); c6280_write(sndti_token(SOUND_C6280, 1),offset,data); }
 
 
 
@@ -353,24 +337,33 @@ WRITE8_DEVICE_HANDLER( c6280_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( c6280 )
+static void c6280_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void c6280_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(c6280_t);						break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( c6280 );			break;
-		case DEVINFO_FCT_STOP:							/* nothing */									break;
-		case DEVINFO_FCT_RESET:							/* nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = c6280_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = c6280_start;				break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "HuC6280");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "????");						break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "HuC6280";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "????";						break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

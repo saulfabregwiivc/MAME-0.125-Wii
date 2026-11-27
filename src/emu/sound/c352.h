@@ -1,13 +1,13 @@
-#pragma once
+#ifndef _C352_H_
+#define _C352_H_
 
-#ifndef __C352_H__
-#define __C352_H__
+struct C352interface
+{
+	int region;				/* memory region of sample ROMs */
+};
 
-READ16_DEVICE_HANDLER( c352_r );
-WRITE16_DEVICE_HANDLER( c352_w );
+READ16_HANDLER( c352_0_r );
+WRITE16_HANDLER( c352_0_w );
 
-DEVICE_GET_INFO( c352 );
-#define SOUND_C352 DEVICE_GET_INFO_NAME( c352 )
-
-#endif /* __C352_H__ */
+#endif
 

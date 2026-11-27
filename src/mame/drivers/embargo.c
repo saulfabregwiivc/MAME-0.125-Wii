@@ -58,7 +58,7 @@ static VIDEO_UPDATE( embargo )
 
 static READ8_HANDLER( input_port_bit_r )
 {
-	return (input_port_read(space->machine, "IN1") << (7 - input_select)) & 0x80;
+	return (input_port_read_indexed(machine, 1) << (7 - input_select)) & 0x80;
 }
 
 
@@ -82,14 +82,14 @@ static READ8_HANDLER( dial_r )
 
 	if (dial_enable_1 && !dial_enable_2)
 	{
-		lo = input_port_read(space->machine, "DIAL0");
-		hi = input_port_read(space->machine, "DIAL1");
+		lo = input_port_read_indexed(machine, 3);
+		hi = input_port_read_indexed(machine, 4);
 	}
 
 	if (dial_enable_2 && !dial_enable_1)
 	{
-		lo = input_port_read(space->machine, "DIAL2");
-		hi = input_port_read(space->machine, "DIAL3");
+		lo = input_port_read_indexed(machine, 5);
+		hi = input_port_read_indexed(machine, 6);
 	}
 
 	lo = 12 * lo / 256;
@@ -140,9 +140,9 @@ static WRITE8_HANDLER( input_select_w )
 static MACHINE_START( embargo )
 {
 	/* register for state saving */
-	state_save_register_global(machine, dial_enable_1);
-	state_save_register_global(machine, dial_enable_2);
-	state_save_register_global(machine, input_select);
+	state_save_register_global(dial_enable_1);
+	state_save_register_global(dial_enable_2);
+	state_save_register_global(input_select);
 }
 
 
@@ -168,10 +168,10 @@ ADDRESS_MAP_END
  *************************************/
 
 static ADDRESS_MAP_START( main_io_map, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(0x01, 0x01) AM_READ_PORT("IN0") AM_WRITE(port_1_w)
+	AM_RANGE(0x01, 0x01) AM_READWRITE(input_port_0_r, port_1_w)
 	AM_RANGE(0x02, 0x02) AM_READWRITE(dial_r, port_2_w)
-	AM_RANGE(0x03, 0x03) AM_WRITENOP /* always 0xFE */
-	AM_RANGE(S2650_DATA_PORT, S2650_DATA_PORT) AM_READ_PORT("IN2")
+	AM_RANGE(0x03, 0x03) AM_WRITE(SMH_NOP) /* always 0xFE */
+	AM_RANGE(S2650_DATA_PORT, S2650_DATA_PORT) AM_READ(input_port_2_r)
 	AM_RANGE(S2650_CTRL_PORT, S2650_CTRL_PORT) AM_READWRITE(input_port_bit_r, input_select_w)
 ADDRESS_MAP_END
 
@@ -185,14 +185,14 @@ ADDRESS_MAP_END
 
 static INPUT_PORTS_START( embargo )
 
-	PORT_START("IN0") /* port 0x01 */
+	PORT_START /* port 0x01 */
 	PORT_DIPNAME( 0x03, 0x00, "Rounds" )
 	PORT_DIPSETTING(    0x00, "3" )
 	PORT_DIPSETTING(    0x01, "4" )
 	PORT_DIPSETTING(    0x02, "5" )
 	PORT_DIPSETTING(    0x03, "6" )
 
-	PORT_START("IN1") /* S2650_CONTROL_PORT */
+	PORT_START /* S2650_CONTROL_PORT */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_START3 )
@@ -202,19 +202,19 @@ static INPUT_PORTS_START( embargo )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(3)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(4)
 
-	PORT_START("IN2") /* S2650_DATA_PORT */
+	PORT_START /* S2650_DATA_PORT */
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN1 )
 
-	PORT_START("DIAL0")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(50) PORT_KEYDELTA(8) PORT_PLAYER(1)
 
-	PORT_START("DIAL1")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(50) PORT_KEYDELTA(8) PORT_PLAYER(2)
 
-	PORT_START("DIAL2")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(50) PORT_KEYDELTA(8) PORT_PLAYER(3)
 
-	PORT_START("DIAL3")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(50) PORT_KEYDELTA(8) PORT_PLAYER(4)
 
 INPUT_PORTS_END
@@ -230,16 +230,16 @@ INPUT_PORTS_END
 static MACHINE_DRIVER_START( embargo )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", S2650, 625000)
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_IO_MAP(main_io_map)
+	MDRV_CPU_ADD(S2650, 625000)
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_IO_MAP(main_io_map,0)
 
 	MDRV_MACHINE_START(embargo)
 
 	/* video hardware */
 	MDRV_VIDEO_UPDATE(embargo)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_SIZE(256, 256)
 	MDRV_SCREEN_VISIBLE_AREA(0, 255, 0, 239)
@@ -256,7 +256,7 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( embargo )
-	ROM_REGION( 0x8000, "maincpu", 0 )
+	ROM_REGION( 0x8000, REGION_CPU1, 0 )
 	ROM_LOAD( "emb1", 0x0000, 0x0200, CRC(00dcbc24) SHA1(67018a20d7694618123499640f041fb518ea29fa) )
 	ROM_LOAD( "emb2", 0x0200, 0x0200, CRC(e7069b11) SHA1(b933095087cd4fe10f12fd244606aaaed1c31bca) )
 	ROM_LOAD( "emb3", 0x0400, 0x0200, CRC(1af7a966) SHA1(a8f6d1063927106f44c43f64c26b52c07c5450df) )

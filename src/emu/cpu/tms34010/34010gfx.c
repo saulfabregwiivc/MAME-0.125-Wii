@@ -9,55 +9,54 @@
 
 #ifndef RECURSIVE_INCLUDE
 
-
 #define LOG_GFX_OPS 0
-#define LOGGFX(x) do { if (LOG_GFX_OPS && input_code_pressed(tms->device->machine, KEYCODE_L)) logerror x; } while (0)
+#define LOGGFX(x) do { if (LOG_GFX_OPS && input_code_pressed(KEYCODE_L)) logerror x; } while (0)
 
 
 /* Graphics Instructions */
 
-static void line(tms34010_state *tms, UINT16 op)
+static void line(void)
 {
-	if (!P_FLAG(tms))
+	if (!P_FLAG)
 	{
-		if (WINDOW_CHECKING(tms) != 0 && WINDOW_CHECKING(tms) != 3)
-			logerror("LINE XY  %08X - Window Checking Mode %d not supported\n", tms->pc, WINDOW_CHECKING(tms));
+		if (WINDOW_CHECKING != 0 && WINDOW_CHECKING != 3)
+			logerror("LINE XY  %08X - Window Checking Mode %d not supported\n", PC, WINDOW_CHECKING);
 
-		tms->st |= STBIT_P;
-		TEMP(tms) = (op & 0x80) ? 1 : 0;  /* boundary value depends on the algorithm */
-		LOGGFX(("%08X(%3d):LINE (%d,%d)-(%d,%d)\n", tms->pc, video_screen_get_vpos(tms->screen), DADDR_X(tms), DADDR_Y(tms), DADDR_X(tms) + DYDX_X(tms), DADDR_Y(tms) + DYDX_Y(tms)));
+		state.st |= STBIT_P;
+		TEMP = (state.op & 0x80) ? 1 : 0;  /* boundary value depends on the algorithm */
+		LOGGFX(("%08X(%3d):LINE (%d,%d)-(%d,%d)\n", PC, video_screen_get_vpos(state.screen), DADDR_X, DADDR_Y, DADDR_X + DYDX_X, DADDR_Y + DYDX_Y));
 	}
 
-	if (COUNT(tms) > 0)
+	if (COUNT > 0)
 	{
 		INT16 x1,y1;
 
-		COUNT(tms)--;
-		if (WINDOW_CHECKING(tms) != 3 ||
-			(DADDR_X(tms) >= WSTART_X(tms) && DADDR_X(tms) <= WEND_X(tms) &&
-			 DADDR_Y(tms) >= WSTART_Y(tms) && DADDR_Y(tms) <= WEND_Y(tms)))
-			WPIXEL(tms,DXYTOL(tms,DADDR_XY(tms)),COLOR1(tms));
+		COUNT--;
+		if (WINDOW_CHECKING != 3 ||
+			(DADDR_X >= WSTART_X && DADDR_X <= WEND_X &&
+			 DADDR_Y >= WSTART_Y && DADDR_Y <= WEND_Y))
+			WPIXEL(DXYTOL(DADDR_XY),COLOR1);
 
-		if (SADDR(tms) >= TEMP(tms))
+		if (SADDR >= TEMP)
 		{
-			SADDR(tms) += DYDX_Y(tms)*2 - DYDX_X(tms)*2;
-			x1 = INC1_X(tms);
-			y1 = INC1_Y(tms);
+			SADDR += DYDX_Y*2 - DYDX_X*2;
+			x1 = INC1_X;
+			y1 = INC1_Y;
 		}
 		else
 		{
-			SADDR(tms) += DYDX_Y(tms)*2;
-			x1 = INC2_X(tms);
-			y1 = INC2_Y(tms);
+			SADDR += DYDX_Y*2;
+			x1 = INC2_X;
+			y1 = INC2_Y;
 		}
-		DADDR_X(tms) += x1;
-		DADDR_Y(tms) += y1;
+		DADDR_X += x1;
+		DADDR_Y += y1;
 
-		COUNT_UNKNOWN_CYCLES(tms,2);
-		tms->pc -= 0x10;  /* not done yet, check for interrupts and restart instruction */
+		COUNT_UNKNOWN_CYCLES(2);
+		PC -= 0x10;  /* not done yet, check for interrupts and restart instruction */
 		return;
 	}
-	tms->st &= ~STBIT_P;
+	state.st &= ~STBIT_P;
 }
 
 
@@ -70,10 +69,10 @@ cases:
 * directions (left->right/right->left, top->bottom/bottom->top)
 */
 
-static int apply_window(tms34010_state *tms, const char *inst_name,int srcbpp, UINT32 *srcaddr, XY *dst, int *dx, int *dy)
+static int apply_window(const char *inst_name,int srcbpp, UINT32 *srcaddr, XY *dst, int *dx, int *dy)
 {
 	/* apply the window */
-	if (WINDOW_CHECKING(tms) == 0)
+	if (WINDOW_CHECKING == 0)
 		return 0;
 	else
 	{
@@ -83,43 +82,43 @@ static int apply_window(tms34010_state *tms, const char *inst_name,int srcbpp, U
 		int ey = sy + *dy - 1;
 		int diff, cycles = 3;
 
-		if (WINDOW_CHECKING(tms) == 2)
-			logerror("%08x: %s apply_window window mode %d not supported!\n", cpu_get_pc(tms->device), inst_name, WINDOW_CHECKING(tms));
+		if (WINDOW_CHECKING == 2)
+			logerror("%08x: %s apply_window window mode %d not supported!\n", activecpu_get_pc(), inst_name, WINDOW_CHECKING);
 
-		CLR_V(tms);
-		if (WINDOW_CHECKING(tms) == 1)
-			SET_V_LOG(tms, 1);
+		CLR_V;
+		if (WINDOW_CHECKING == 1)
+			SET_V_LOG(1);
 
 		/* clip X */
-		diff = WSTART_X(tms) - sx;
+		diff = WSTART_X - sx;
 		if (diff > 0)
 		{
 			if (srcaddr)
 				*srcaddr += diff * srcbpp;
 			sx += diff;
-			SET_V_LOG(tms, 1);
+			SET_V_LOG(1);
 		}
-		diff = ex - WEND_X(tms);
+		diff = ex - WEND_X;
 		if (diff > 0)
 		{
 			ex -= diff;
-			SET_V_LOG(tms, 1);
+			SET_V_LOG(1);
 		}
 
 		/* clip Y */
-		diff = WSTART_Y(tms) - sy;
+		diff = WSTART_Y - sy;
 		if (diff > 0)
 		{
 			if (srcaddr)
-				*srcaddr += diff * SPTCH(tms);
+				*srcaddr += diff * SPTCH;
 			sy += diff;
-			SET_V_LOG(tms, 1);
+			SET_V_LOG(1);
 		}
-		diff = ey - WEND_Y(tms);
+		diff = ey - WEND_Y;
 		if (diff > 0)
 		{
 			ey -= diff;
-			SET_V_LOG(tms, 1);
+			SET_V_LOG(1);
 		}
 
 		/* compute cycles */
@@ -201,29 +200,26 @@ static int compute_pixblt_b_cycles(int left_partials, int right_partials, int fu
 
 
 /* Shift register handling */
-static void shiftreg_w(const address_space *space, offs_t offset,UINT16 data)
+static void shiftreg_w(offs_t offset,UINT16 data)
 {
-	tms34010_state *tms = get_safe_token(space->cpu);
-	if (tms->config->from_shiftreg)
-		(*tms->config->from_shiftreg)(space, (UINT32)(offset << 3) & ~15, &tms->shiftreg[0]);
+	if (state.config->from_shiftreg)
+		(*state.config->from_shiftreg)((UINT32)(offset << 3) & ~15, &state.shiftreg[0]);
 	else
-		logerror("From ShiftReg function not set. PC = %08X\n", tms->pc);
+		logerror("From ShiftReg function not set. PC = %08X\n", PC);
 }
 
-static UINT16 shiftreg_r(const address_space *space, offs_t offset)
+static UINT16 shiftreg_r(offs_t offset)
 {
-	tms34010_state *tms = get_safe_token(space->cpu);
-	if (tms->config->to_shiftreg)
-		(*tms->config->to_shiftreg)(space, (UINT32)(offset << 3) & ~15, &tms->shiftreg[0]);
+	if (state.config->to_shiftreg)
+		(*state.config->to_shiftreg)((UINT32)(offset << 3) & ~15, &state.shiftreg[0]);
 	else
-		logerror("To ShiftReg function not set. PC = %08X\n", tms->pc);
-	return tms->shiftreg[0];
+		logerror("To ShiftReg function not set. PC = %08X\n", PC);
+	return state.shiftreg[0];
 }
 
-static UINT16 dummy_shiftreg_r(const address_space *space, offs_t offset)
+static UINT16 dummy_shiftreg_r(offs_t offset)
 {
-	tms34010_state *tms = get_safe_token(space->cpu);
-	return tms->shiftreg[0];
+	return state.shiftreg[0];
 }
 
 
@@ -268,93 +264,93 @@ static UINT32 pixel_op_timing;
 
 
 /* Blitters/fillers */
-static void pixblt_1_op0(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_2_op0(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_4_op0(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_8_op0(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_16_op0(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_1_op0(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_2_op0(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_4_op0(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_8_op0(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_16_op0(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_b_1_op0(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_2_op0(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_4_op0(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_8_op0(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_16_op0(tms34010_state *tms, int dst_is_linear);
-static void fill_1_op0(tms34010_state *tms, int dst_is_linear);
-static void fill_2_op0(tms34010_state *tms, int dst_is_linear);
-static void fill_4_op0(tms34010_state *tms, int dst_is_linear);
-static void fill_8_op0(tms34010_state *tms, int dst_is_linear);
-static void fill_16_op0(tms34010_state *tms, int dst_is_linear);
+static void pixblt_1_op0(int src_is_linear, int dst_is_linear);
+static void pixblt_2_op0(int src_is_linear, int dst_is_linear);
+static void pixblt_4_op0(int src_is_linear, int dst_is_linear);
+static void pixblt_8_op0(int src_is_linear, int dst_is_linear);
+static void pixblt_16_op0(int src_is_linear, int dst_is_linear);
+static void pixblt_r_1_op0(int src_is_linear, int dst_is_linear);
+static void pixblt_r_2_op0(int src_is_linear, int dst_is_linear);
+static void pixblt_r_4_op0(int src_is_linear, int dst_is_linear);
+static void pixblt_r_8_op0(int src_is_linear, int dst_is_linear);
+static void pixblt_r_16_op0(int src_is_linear, int dst_is_linear);
+static void pixblt_b_1_op0(int dst_is_linear);
+static void pixblt_b_2_op0(int dst_is_linear);
+static void pixblt_b_4_op0(int dst_is_linear);
+static void pixblt_b_8_op0(int dst_is_linear);
+static void pixblt_b_16_op0(int dst_is_linear);
+static void fill_1_op0(int dst_is_linear);
+static void fill_2_op0(int dst_is_linear);
+static void fill_4_op0(int dst_is_linear);
+static void fill_8_op0(int dst_is_linear);
+static void fill_16_op0(int dst_is_linear);
 
-static void pixblt_1_op0_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_2_op0_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_4_op0_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_8_op0_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_16_op0_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_1_op0_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_2_op0_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_4_op0_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_8_op0_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_16_op0_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_b_1_op0_trans(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_2_op0_trans(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_4_op0_trans(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_8_op0_trans(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_16_op0_trans(tms34010_state *tms, int dst_is_linear);
-static void fill_1_op0_trans(tms34010_state *tms, int dst_is_linear);
-static void fill_2_op0_trans(tms34010_state *tms, int dst_is_linear);
-static void fill_4_op0_trans(tms34010_state *tms, int dst_is_linear);
-static void fill_8_op0_trans(tms34010_state *tms, int dst_is_linear);
-static void fill_16_op0_trans(tms34010_state *tms, int dst_is_linear);
+static void pixblt_1_op0_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_2_op0_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_4_op0_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_8_op0_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_16_op0_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_r_1_op0_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_r_2_op0_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_r_4_op0_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_r_8_op0_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_r_16_op0_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_b_1_op0_trans(int dst_is_linear);
+static void pixblt_b_2_op0_trans(int dst_is_linear);
+static void pixblt_b_4_op0_trans(int dst_is_linear);
+static void pixblt_b_8_op0_trans(int dst_is_linear);
+static void pixblt_b_16_op0_trans(int dst_is_linear);
+static void fill_1_op0_trans(int dst_is_linear);
+static void fill_2_op0_trans(int dst_is_linear);
+static void fill_4_op0_trans(int dst_is_linear);
+static void fill_8_op0_trans(int dst_is_linear);
+static void fill_16_op0_trans(int dst_is_linear);
 
-static void pixblt_1_opx(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_2_opx(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_4_opx(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_8_opx(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_16_opx(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_1_opx(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_2_opx(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_4_opx(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_8_opx(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_16_opx(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_b_1_opx(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_2_opx(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_4_opx(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_8_opx(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_16_opx(tms34010_state *tms, int dst_is_linear);
-static void fill_1_opx(tms34010_state *tms, int dst_is_linear);
-static void fill_2_opx(tms34010_state *tms, int dst_is_linear);
-static void fill_4_opx(tms34010_state *tms, int dst_is_linear);
-static void fill_8_opx(tms34010_state *tms, int dst_is_linear);
-static void fill_16_opx(tms34010_state *tms, int dst_is_linear);
+static void pixblt_1_opx(int src_is_linear, int dst_is_linear);
+static void pixblt_2_opx(int src_is_linear, int dst_is_linear);
+static void pixblt_4_opx(int src_is_linear, int dst_is_linear);
+static void pixblt_8_opx(int src_is_linear, int dst_is_linear);
+static void pixblt_16_opx(int src_is_linear, int dst_is_linear);
+static void pixblt_r_1_opx(int src_is_linear, int dst_is_linear);
+static void pixblt_r_2_opx(int src_is_linear, int dst_is_linear);
+static void pixblt_r_4_opx(int src_is_linear, int dst_is_linear);
+static void pixblt_r_8_opx(int src_is_linear, int dst_is_linear);
+static void pixblt_r_16_opx(int src_is_linear, int dst_is_linear);
+static void pixblt_b_1_opx(int dst_is_linear);
+static void pixblt_b_2_opx(int dst_is_linear);
+static void pixblt_b_4_opx(int dst_is_linear);
+static void pixblt_b_8_opx(int dst_is_linear);
+static void pixblt_b_16_opx(int dst_is_linear);
+static void fill_1_opx(int dst_is_linear);
+static void fill_2_opx(int dst_is_linear);
+static void fill_4_opx(int dst_is_linear);
+static void fill_8_opx(int dst_is_linear);
+static void fill_16_opx(int dst_is_linear);
 
-static void pixblt_1_opx_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_2_opx_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_4_opx_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_8_opx_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_16_opx_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_1_opx_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_2_opx_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_4_opx_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_8_opx_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_r_16_opx_trans(tms34010_state *tms, int src_is_linear, int dst_is_linear);
-static void pixblt_b_1_opx_trans(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_2_opx_trans(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_4_opx_trans(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_8_opx_trans(tms34010_state *tms, int dst_is_linear);
-static void pixblt_b_16_opx_trans(tms34010_state *tms, int dst_is_linear);
-static void fill_1_opx_trans(tms34010_state *tms, int dst_is_linear);
-static void fill_2_opx_trans(tms34010_state *tms, int dst_is_linear);
-static void fill_4_opx_trans(tms34010_state *tms, int dst_is_linear);
-static void fill_8_opx_trans(tms34010_state *tms, int dst_is_linear);
-static void fill_16_opx_trans(tms34010_state *tms, int dst_is_linear);
+static void pixblt_1_opx_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_2_opx_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_4_opx_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_8_opx_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_16_opx_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_r_1_opx_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_r_2_opx_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_r_4_opx_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_r_8_opx_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_r_16_opx_trans(int src_is_linear, int dst_is_linear);
+static void pixblt_b_1_opx_trans(int dst_is_linear);
+static void pixblt_b_2_opx_trans(int dst_is_linear);
+static void pixblt_b_4_opx_trans(int dst_is_linear);
+static void pixblt_b_8_opx_trans(int dst_is_linear);
+static void pixblt_b_16_opx_trans(int dst_is_linear);
+static void fill_1_opx_trans(int dst_is_linear);
+static void fill_2_opx_trans(int dst_is_linear);
+static void fill_4_opx_trans(int dst_is_linear);
+static void fill_8_opx_trans(int dst_is_linear);
+static void fill_16_opx_trans(int dst_is_linear);
 
 
 /* tables */
-static void (*const pixblt_op_table[])(tms34010_state *, int, int) =
+static void (*const pixblt_op_table[])(int, int) =
 {
 	pixblt_1_op0,	pixblt_1_op0_trans,		pixblt_1_opx,	pixblt_1_opx_trans,
 	pixblt_1_opx,	pixblt_1_opx_trans,		pixblt_1_opx,	pixblt_1_opx_trans,
@@ -442,7 +438,7 @@ static void (*const pixblt_op_table[])(tms34010_state *, int, int) =
 	pixblt_16_opx,	pixblt_16_opx_trans,	pixblt_16_opx,	pixblt_16_opx_trans
 };
 
-static void (*const pixblt_r_op_table[])(tms34010_state *, int, int) =
+static void (*const pixblt_r_op_table[])(int, int) =
 {
 	pixblt_r_1_op0,	pixblt_r_1_op0_trans,	pixblt_r_1_opx,	pixblt_r_1_opx_trans,
 	pixblt_r_1_opx,	pixblt_r_1_opx_trans,	pixblt_r_1_opx,	pixblt_r_1_opx_trans,
@@ -530,7 +526,7 @@ static void (*const pixblt_r_op_table[])(tms34010_state *, int, int) =
 	pixblt_r_16_opx,pixblt_r_16_opx_trans,	pixblt_r_16_opx,pixblt_r_16_opx_trans
 };
 
-static void (*const pixblt_b_op_table[])(tms34010_state *, int) =
+static void (*const pixblt_b_op_table[])(int) =
 {
 	pixblt_b_1_op0,	pixblt_b_1_op0_trans,	pixblt_b_1_opx,	pixblt_b_1_opx_trans,
 	pixblt_b_1_opx,	pixblt_b_1_opx_trans,	pixblt_b_1_opx,	pixblt_b_1_opx_trans,
@@ -618,7 +614,7 @@ static void (*const pixblt_b_op_table[])(tms34010_state *, int) =
 	pixblt_b_16_opx,pixblt_b_16_opx_trans,	pixblt_b_16_opx,pixblt_b_16_opx_trans
 };
 
-static void (*const fill_op_table[])(tms34010_state *tms, int) =
+static void (*const fill_op_table[])(int) =
 {
 	fill_1_op0,		fill_1_op0_trans,		fill_1_opx,		fill_1_opx_trans,
 	fill_1_opx,		fill_1_opx_trans,		fill_1_opx,		fill_1_opx_trans,
@@ -900,116 +896,116 @@ static const UINT8 pixelsize_lookup[32] =
 };
 
 
-static void pixblt_b_l(tms34010_state *tms, UINT16 op)
+static void pixblt_b_l(void)
 {
-	int psize = pixelsize_lookup[IOREG(tms, REG_PSIZE) & 0x1f];
-	int trans = (IOREG(tms, REG_CONTROL) & 0x20) >> 5;
-	int rop = (IOREG(tms, REG_CONTROL) >> 10) & 0x1f;
+	int psize = pixelsize_lookup[IOREG(REG_PSIZE) & 0x1f];
+	int trans = (IOREG(REG_CONTROL) & 0x20) >> 5;
+	int rop = (IOREG(REG_CONTROL) >> 10) & 0x1f;
 	int ix = trans | (rop << 1) | (psize << 6);
-	if (!P_FLAG(tms)) LOGGFX(("%08X(%3d):PIXBLT B,L (%dx%d) depth=%d\n", tms->pc, video_screen_get_vpos(tms->screen), DYDX_X(tms), DYDX_Y(tms), IOREG(tms, REG_PSIZE) ? IOREG(tms, REG_PSIZE) : 32));
+	if (!P_FLAG) LOGGFX(("%08X(%3d):PIXBLT B,L (%dx%d) depth=%d\n", PC, video_screen_get_vpos(state.screen), DYDX_X, DYDX_Y, IOREG(REG_PSIZE) ? IOREG(REG_PSIZE) : 32));
 	pixel_op = pixel_op_table[rop];
 	pixel_op_timing = pixel_op_timing_table[rop];
-	(*pixblt_b_op_table[ix])(tms, 1);
+	(*pixblt_b_op_table[ix])(1);
 }
 
-static void pixblt_b_xy(tms34010_state *tms, UINT16 op)
+static void pixblt_b_xy(void)
 {
-	int psize = pixelsize_lookup[IOREG(tms, REG_PSIZE) & 0x1f];
-	int trans = (IOREG(tms, REG_CONTROL) & 0x20) >> 5;
-	int rop = (IOREG(tms, REG_CONTROL) >> 10) & 0x1f;
+	int psize = pixelsize_lookup[IOREG(REG_PSIZE) & 0x1f];
+	int trans = (IOREG(REG_CONTROL) & 0x20) >> 5;
+	int rop = (IOREG(REG_CONTROL) >> 10) & 0x1f;
 	int ix = trans | (rop << 1) | (psize << 6);
-	if (!P_FLAG(tms)) LOGGFX(("%08X(%3d):PIXBLT B,XY (%d,%d) (%dx%d) depth=%d\n", tms->pc, video_screen_get_vpos(tms->screen), DADDR_X(tms), DADDR_Y(tms), DYDX_X(tms), DYDX_Y(tms), IOREG(tms, REG_PSIZE) ? IOREG(tms, REG_PSIZE) : 32));
+	if (!P_FLAG) LOGGFX(("%08X(%3d):PIXBLT B,XY (%d,%d) (%dx%d) depth=%d\n", PC, video_screen_get_vpos(state.screen), DADDR_X, DADDR_Y, DYDX_X, DYDX_Y, IOREG(REG_PSIZE) ? IOREG(REG_PSIZE) : 32));
 	pixel_op = pixel_op_table[rop];
 	pixel_op_timing = pixel_op_timing_table[rop];
-	(*pixblt_b_op_table[ix])(tms, 0);
+	(*pixblt_b_op_table[ix])(0);
 }
 
-static void pixblt_l_l(tms34010_state *tms, UINT16 op)
+static void pixblt_l_l(void)
 {
-	int psize = pixelsize_lookup[IOREG(tms, REG_PSIZE) & 0x1f];
-	int trans = (IOREG(tms, REG_CONTROL) & 0x20) >> 5;
-	int rop = (IOREG(tms, REG_CONTROL) >> 10) & 0x1f;
-	int pbh = (IOREG(tms, REG_CONTROL) >> 8) & 1;
+	int psize = pixelsize_lookup[IOREG(REG_PSIZE) & 0x1f];
+	int trans = (IOREG(REG_CONTROL) & 0x20) >> 5;
+	int rop = (IOREG(REG_CONTROL) >> 10) & 0x1f;
+	int pbh = (IOREG(REG_CONTROL) >> 8) & 1;
 	int ix = trans | (rop << 1) | (psize << 6);
-	if (!P_FLAG(tms)) LOGGFX(("%08X(%3d):PIXBLT L,L (%dx%d) depth=%d\n", tms->pc, video_screen_get_vpos(tms->screen), DYDX_X(tms), DYDX_Y(tms), IOREG(tms, REG_PSIZE) ? IOREG(tms, REG_PSIZE) : 32));
+	if (!P_FLAG) LOGGFX(("%08X(%3d):PIXBLT L,L (%dx%d) depth=%d\n", PC, video_screen_get_vpos(state.screen), DYDX_X, DYDX_Y, IOREG(REG_PSIZE) ? IOREG(REG_PSIZE) : 32));
 	pixel_op = pixel_op_table[rop];
 	pixel_op_timing = pixel_op_timing_table[rop];
 	if (!pbh)
-		(*pixblt_op_table[ix])(tms, 1, 1);
+		(*pixblt_op_table[ix])(1, 1);
 	else
-		(*pixblt_r_op_table[ix])(tms, 1, 1);
+		(*pixblt_r_op_table[ix])(1, 1);
 }
 
-static void pixblt_l_xy(tms34010_state *tms, UINT16 op)
+static void pixblt_l_xy(void)
 {
-	int psize = pixelsize_lookup[IOREG(tms, REG_PSIZE) & 0x1f];
-	int trans = (IOREG(tms, REG_CONTROL) & 0x20) >> 5;
-	int rop = (IOREG(tms, REG_CONTROL) >> 10) & 0x1f;
-	int pbh = (IOREG(tms, REG_CONTROL) >> 8) & 1;
+	int psize = pixelsize_lookup[IOREG(REG_PSIZE) & 0x1f];
+	int trans = (IOREG(REG_CONTROL) & 0x20) >> 5;
+	int rop = (IOREG(REG_CONTROL) >> 10) & 0x1f;
+	int pbh = (IOREG(REG_CONTROL) >> 8) & 1;
 	int ix = trans | (rop << 1) | (psize << 6);
-	if (!P_FLAG(tms)) LOGGFX(("%08X(%3d):PIXBLT L,XY (%d,%d) (%dx%d) depth=%d\n", tms->pc, video_screen_get_vpos(tms->screen), DADDR_X(tms), DADDR_Y(tms), DYDX_X(tms), DYDX_Y(tms), IOREG(tms, REG_PSIZE) ? IOREG(tms, REG_PSIZE) : 32));
+	if (!P_FLAG) LOGGFX(("%08X(%3d):PIXBLT L,XY (%d,%d) (%dx%d) depth=%d\n", PC, video_screen_get_vpos(state.screen), DADDR_X, DADDR_Y, DYDX_X, DYDX_Y, IOREG(REG_PSIZE) ? IOREG(REG_PSIZE) : 32));
 	pixel_op = pixel_op_table[rop];
 	pixel_op_timing = pixel_op_timing_table[rop];
 	if (!pbh)
-		(*pixblt_op_table[ix])(tms, 1, 0);
+		(*pixblt_op_table[ix])(1, 0);
 	else
-		(*pixblt_r_op_table[ix])(tms, 1, 0);
+		(*pixblt_r_op_table[ix])(1, 0);
 }
 
-static void pixblt_xy_l(tms34010_state *tms, UINT16 op)
+static void pixblt_xy_l(void)
 {
-	int psize = pixelsize_lookup[IOREG(tms, REG_PSIZE) & 0x1f];
-	int trans = (IOREG(tms, REG_CONTROL) & 0x20) >> 5;
-	int rop = (IOREG(tms, REG_CONTROL) >> 10) & 0x1f;
-	int pbh = (IOREG(tms, REG_CONTROL) >> 8) & 1;
+	int psize = pixelsize_lookup[IOREG(REG_PSIZE) & 0x1f];
+	int trans = (IOREG(REG_CONTROL) & 0x20) >> 5;
+	int rop = (IOREG(REG_CONTROL) >> 10) & 0x1f;
+	int pbh = (IOREG(REG_CONTROL) >> 8) & 1;
 	int ix = trans | (rop << 1) | (psize << 6);
-	if (!P_FLAG(tms)) LOGGFX(("%08X(%3d):PIXBLT XY,L (%dx%d) depth=%d\n", tms->pc, video_screen_get_vpos(tms->screen), DYDX_X(tms), DYDX_Y(tms), IOREG(tms, REG_PSIZE) ? IOREG(tms, REG_PSIZE) : 32));
+	if (!P_FLAG) LOGGFX(("%08X(%3d):PIXBLT XY,L (%dx%d) depth=%d\n", PC, video_screen_get_vpos(state.screen), DYDX_X, DYDX_Y, IOREG(REG_PSIZE) ? IOREG(REG_PSIZE) : 32));
 	pixel_op = pixel_op_table[rop];
 	pixel_op_timing = pixel_op_timing_table[rop];
 	if (!pbh)
-		(*pixblt_op_table[ix])(tms, 0, 1);
+		(*pixblt_op_table[ix])(0, 1);
 	else
-		(*pixblt_r_op_table[ix])(tms, 0, 1);
+		(*pixblt_r_op_table[ix])(0, 1);
 }
 
-static void pixblt_xy_xy(tms34010_state *tms, UINT16 op)
+static void pixblt_xy_xy(void)
 {
-	int psize = pixelsize_lookup[IOREG(tms, REG_PSIZE) & 0x1f];
-	int trans = (IOREG(tms, REG_CONTROL) & 0x20) >> 5;
-	int rop = (IOREG(tms, REG_CONTROL) >> 10) & 0x1f;
-	int pbh = (IOREG(tms, REG_CONTROL) >> 8) & 1;
+	int psize = pixelsize_lookup[IOREG(REG_PSIZE) & 0x1f];
+	int trans = (IOREG(REG_CONTROL) & 0x20) >> 5;
+	int rop = (IOREG(REG_CONTROL) >> 10) & 0x1f;
+	int pbh = (IOREG(REG_CONTROL) >> 8) & 1;
 	int ix = trans | (rop << 1) | (psize << 6);
-	if (!P_FLAG(tms)) LOGGFX(("%08X(%3d):PIXBLT XY,XY (%dx%d) depth=%d\n", tms->pc, video_screen_get_vpos(tms->screen), DYDX_X(tms), DYDX_Y(tms), IOREG(tms, REG_PSIZE) ? IOREG(tms, REG_PSIZE) : 32));
+	if (!P_FLAG) LOGGFX(("%08X(%3d):PIXBLT XY,XY (%dx%d) depth=%d\n", PC, video_screen_get_vpos(state.screen), DYDX_X, DYDX_Y, IOREG(REG_PSIZE) ? IOREG(REG_PSIZE) : 32));
 	pixel_op = pixel_op_table[rop];
 	pixel_op_timing = pixel_op_timing_table[rop];
 	if (!pbh)
-		(*pixblt_op_table[ix])(tms, 0, 0);
+		(*pixblt_op_table[ix])(0, 0);
 	else
-		(*pixblt_r_op_table[ix])(tms, 0, 0);
+		(*pixblt_r_op_table[ix])(0, 0);
 }
 
-static void fill_l(tms34010_state *tms, UINT16 op)
+static void fill_l(void)
 {
-	int psize = pixelsize_lookup[IOREG(tms, REG_PSIZE) & 0x1f];
-	int trans = (IOREG(tms, REG_CONTROL) & 0x20) >> 5;
-	int rop = (IOREG(tms, REG_CONTROL) >> 10) & 0x1f;
+	int psize = pixelsize_lookup[IOREG(REG_PSIZE) & 0x1f];
+	int trans = (IOREG(REG_CONTROL) & 0x20) >> 5;
+	int rop = (IOREG(REG_CONTROL) >> 10) & 0x1f;
 	int ix = trans | (rop << 1) | (psize << 6);
-	if (!P_FLAG(tms)) LOGGFX(("%08X(%3d):FILL L (%dx%d) depth=%d\n", tms->pc, video_screen_get_vpos(tms->screen), DYDX_X(tms), DYDX_Y(tms), IOREG(tms, REG_PSIZE) ? IOREG(tms, REG_PSIZE) : 32));
+	if (!P_FLAG) LOGGFX(("%08X(%3d):FILL L (%dx%d) depth=%d\n", PC, video_screen_get_vpos(state.screen), DYDX_X, DYDX_Y, IOREG(REG_PSIZE) ? IOREG(REG_PSIZE) : 32));
 	pixel_op = pixel_op_table[rop];
 	pixel_op_timing = pixel_op_timing_table[rop];
-	(*fill_op_table[ix])(tms, 1);
+	(*fill_op_table[ix])(1);
 }
 
-static void fill_xy(tms34010_state *tms, UINT16 op)
+static void fill_xy(void)
 {
-	int psize = pixelsize_lookup[IOREG(tms, REG_PSIZE) & 0x1f];
-	int trans = (IOREG(tms, REG_CONTROL) & 0x20) >> 5;
-	int rop = (IOREG(tms, REG_CONTROL) >> 10) & 0x1f;
+	int psize = pixelsize_lookup[IOREG(REG_PSIZE) & 0x1f];
+	int trans = (IOREG(REG_CONTROL) & 0x20) >> 5;
+	int rop = (IOREG(REG_CONTROL) >> 10) & 0x1f;
 	int ix = trans | (rop << 1) | (psize << 6);
-	if (!P_FLAG(tms)) LOGGFX(("%08X(%3d):FILL XY (%d,%d) (%dx%d) depth=%d\n", tms->pc, video_screen_get_vpos(tms->screen), DADDR_X(tms), DADDR_Y(tms), DYDX_X(tms), DYDX_Y(tms), IOREG(tms, REG_PSIZE) ? IOREG(tms, REG_PSIZE) : 32));
+	if (!P_FLAG) LOGGFX(("%08X(%3d):FILL XY (%d,%d) (%dx%d) depth=%d\n", PC, video_screen_get_vpos(state.screen), DADDR_X, DADDR_Y, DYDX_X, DYDX_Y, IOREG(REG_PSIZE) ? IOREG(REG_PSIZE) : 32));
 	pixel_op = pixel_op_table[rop];
 	pixel_op_timing = pixel_op_timing_table[rop];
-	(*fill_op_table[ix])(tms, 0);
+	(*fill_op_table[ix])(0);
 }
 
 
@@ -1022,76 +1018,76 @@ static void fill_xy(tms34010_state *tms, UINT16 op)
 #define PIXELS_PER_WORD (16 / BITS_PER_PIXEL)
 #define PIXEL_MASK ((1 << BITS_PER_PIXEL) - 1)
 
-static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int dst_is_linear)
+static void FUNCTION_NAME(pixblt)(int src_is_linear, int dst_is_linear)
 {
 	/* if this is the first time through, perform the operation */
-	if (!P_FLAG(tms))
+	if (!P_FLAG)
 	{
 		int dx, dy, x, y, /*words,*/ yreverse;
-		void (*word_write)(const address_space *space,offs_t address,UINT16 data);
-		UINT16 (*word_read)(const address_space *space,offs_t address);
+		void (*word_write)(offs_t address,UINT16 data);
+		UINT16 (*word_read)(offs_t address);
 		UINT32 readwrites = 0;
 		UINT32 saddr, daddr;
 		XY dstxy = { 0 };
 
 		/* determine read/write functions */
-		if (IOREG(tms, REG_DPYCTL) & 0x0800)
+		if (IOREG(REG_DPYCTL) & 0x0800)
 		{
 			word_write = shiftreg_w;
 			word_read = shiftreg_r;
 		}
 		else
 		{
-			word_write = memory_write_word_16le;
-			word_read = memory_read_word_16le;
+			word_write = program_write_word_16le;
+			word_read = program_read_word_16le;
 		}
 
 		/* compute the starting addresses */
-		saddr = src_is_linear ? SADDR(tms) : SXYTOL(tms,SADDR_XY(tms));
+		saddr = src_is_linear ? SADDR : SXYTOL(SADDR_XY);
 
 		/* compute the bounds of the operation */
-		dx = (INT16)DYDX_X(tms);
-		dy = (INT16)DYDX_Y(tms);
+		dx = (INT16)DYDX_X;
+		dy = (INT16)DYDX_Y;
 
 		/* apply the window for non-linear destinations */
-		tms->gfxcycles = 7 + (src_is_linear ? 0 : 2);
+		state.gfxcycles = 7 + (src_is_linear ? 0 : 2);
 		if (!dst_is_linear)
 		{
-			dstxy = DADDR_XY(tms);
-			tms->gfxcycles += 2 + (!src_is_linear) + apply_window(tms, "PIXBLT", BITS_PER_PIXEL, &saddr, &dstxy, &dx, &dy);
-			daddr = DXYTOL(tms,dstxy);
+			dstxy = DADDR_XY;
+			state.gfxcycles += 2 + (!src_is_linear) + apply_window("PIXBLT", BITS_PER_PIXEL, &saddr, &dstxy, &dx, &dy);
+			daddr = DXYTOL(dstxy);
 		}
 		else
-			daddr = DADDR(tms);
+			daddr = DADDR;
 		daddr &= ~(BITS_PER_PIXEL - 1);
-		LOGGFX(("  saddr=%08X daddr=%08X sptch=%08X dptch=%08X\n", saddr, daddr, SPTCH(tms), DPTCH(tms)));
+		LOGGFX(("  saddr=%08X daddr=%08X sptch=%08X dptch=%08X\n", saddr, daddr, SPTCH, DPTCH));
 
 		/* bail if we're clipped */
 		if (dx <= 0 || dy <= 0)
 			return;
 
 		/* window mode 1: just return and interrupt if we are within the window */
-		if (WINDOW_CHECKING(tms) == 1 && !dst_is_linear)
+		if (WINDOW_CHECKING == 1 && !dst_is_linear)
 		{
-			CLR_V(tms);
-			DADDR_XY(tms) = dstxy;
-			DYDX_X(tms) = dx;
-			DYDX_Y(tms) = dy;
-			IOREG(tms, REG_INTPEND) |= TMS34010_WV;
-			check_interrupt(tms);
+			CLR_V;
+			DADDR_XY = dstxy;
+			DYDX_X = dx;
+			DYDX_Y = dy;
+			IOREG(REG_INTPEND) |= TMS34010_WV;
+			check_interrupt();
 			return;
 		}
 
 		/* handle flipping the addresses */
-		yreverse = (IOREG(tms, REG_CONTROL) >> 9) & 1;
+		yreverse = (IOREG(REG_CONTROL) >> 9) & 1;
 		if (!src_is_linear || !dst_is_linear)
 			if (yreverse)
 			{
-				saddr += (dy - 1) * SPTCH(tms);
-				daddr += (dy - 1) * DPTCH(tms);
+				saddr += (dy - 1) * SPTCH;
+				daddr += (dy - 1) * DPTCH;
 			}
 
-		tms->st |= STBIT_P;
+		state.st |= STBIT_P;
 
 		/* loop over rows */
 		for (y = 0; y < dy; y++)
@@ -1103,13 +1099,13 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 			UINT32 srcword, dstword = 0;
 
 			/* fetch the initial source word */
-			srcword = (*word_read)(tms->program, srcwordaddr++ << 1);
+			srcword = (*word_read)(srcwordaddr++ << 1);
 			readwrites++;
 
 			/* fetch the initial dest word */
 			if (PIXEL_OP_REQUIRES_SOURCE || TRANSPARENCY || (daddr & 0x0f) != 0)
 			{
-				dstword = (*word_read)(tms->program, dstwordaddr << 1);
+				dstword = (*word_read)(dstwordaddr << 1);
 				readwrites++;
 			}
 
@@ -1122,7 +1118,7 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 				/* fetch more words if necessary */
 				if (srcbit + BITS_PER_PIXEL > 16)
 				{
-					srcword |= (*word_read)(tms->program, srcwordaddr++ << 1) << 16;
+					srcword |= (*word_read)(srcwordaddr++ << 1) << 16;
 					readwrites++;
 				}
 
@@ -1139,7 +1135,7 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 				if (PIXEL_OP_REQUIRES_SOURCE || TRANSPARENCY)
 					if (dstbit + BITS_PER_PIXEL > 16)
 					{
-						dstword |= (*word_read)(tms->program, (dstwordaddr + 1) << 1) << 16;
+						dstword |= (*word_read)((dstwordaddr + 1) << 1) << 16;
 						readwrites++;
 					}
 
@@ -1154,7 +1150,7 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 				dstbit += BITS_PER_PIXEL;
 				if (dstbit > 16)
 				{
-					(*word_write)(tms->program, dstwordaddr++ << 1, dstword);
+					(*word_write)(dstwordaddr++ << 1, dstword);
 					readwrites++;
 					dstbit -= 16;
 					dstword >>= 16;
@@ -1167,13 +1163,13 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 				/* if we're right-partial, read and mask the remaining bits */
 				if (dstbit != 16)
 				{
-					UINT16 origdst = (*word_read)(tms->program, dstwordaddr << 1);
+					UINT16 origdst = (*word_read)(dstwordaddr << 1);
 					UINT16 mask = 0xffff << dstbit;
 					dstword = (dstword & ~mask) | (origdst & mask);
 					readwrites++;
 				}
 
-				(*word_write)(tms->program, dstwordaddr++ << 1, dstword);
+				(*word_write)(dstwordaddr++ << 1, dstword);
 				readwrites++;
 			}
 
@@ -1198,21 +1194,21 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 				full_words /= PIXELS_PER_WORD;
 
 			/* compute cycles */
-			tms->gfxcycles += compute_pixblt_cycles(left_partials, right_partials, full_words, PIXEL_OP_TIMING);
+			state.gfxcycles += compute_pixblt_cycles(left_partials, right_partials, full_words, PIXEL_OP_TIMING);
 
 			/* use word addresses each row */
 			swordaddr = saddr >> 4;
 			dwordaddr = daddr >> 4;
 
 			/* fetch the initial source word */
-			srcword = (*word_read)(tms->program, swordaddr++ << 1);
+			srcword = (*word_read)(swordaddr++ << 1);
 			srcmask = PIXEL_MASK << (saddr & 15);
 
 			/* handle the left partial word */
 			if (left_partials != 0)
 			{
 				/* fetch the destination word */
-				dstword = (*word_read)(tms->program, dwordaddr << 1);
+				dstword = (*word_read)(dwordaddr << 1);
 				dstmask = PIXEL_MASK << (daddr & 15);
 
 				/* loop over partials */
@@ -1221,7 +1217,7 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 					/* fetch another word if necessary */
 					if (srcmask == 0)
 					{
-						srcword = (*word_read)(tms->program, swordaddr++ << 1);
+						srcword = (*word_read)(swordaddr++ << 1);
 						srcmask = PIXEL_MASK;
 					}
 
@@ -1243,7 +1239,7 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr++ << 1, dstword);
+				(*word_write)(dwordaddr++ << 1, dstword);
 			}
 
 			/* loop over full words */
@@ -1251,7 +1247,7 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 			{
 				/* fetch the destination word (if necessary) */
 				if (PIXEL_OP_REQUIRES_SOURCE || TRANSPARENCY)
-					dstword = (*word_read)(tms->program, dwordaddr << 1);
+					dstword = (*word_read)(dwordaddr << 1);
 				else
 					dstword = 0;
 				dstmask = PIXEL_MASK;
@@ -1262,7 +1258,7 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 					/* fetch another word if necessary */
 					if (srcmask == 0)
 					{
-						srcword = (*word_read)(tms->program, swordaddr++ << 1);
+						srcword = (*word_read)(swordaddr++ << 1);
 						srcmask = PIXEL_MASK;
 					}
 
@@ -1284,14 +1280,14 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr++ << 1, dstword);
+				(*word_write)(dwordaddr++ << 1, dstword);
 			}
 
 			/* handle the right partial word */
 			if (right_partials != 0)
 			{
 				/* fetch the destination word */
-				dstword = (*word_read)(tms->program, dwordaddr << 1);
+				dstword = (*word_read)(dwordaddr << 1);
 				dstmask = PIXEL_MASK;
 
 				/* loop over partials */
@@ -1301,7 +1297,7 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 					if (srcmask == 0)
 					{
 		LOGGFX(("  right fetch @ %08x\n", swordaddr));
-						srcword = (*word_read)(tms->program, swordaddr++ << 1);
+						srcword = (*word_read)(swordaddr++ << 1);
 						srcmask = PIXEL_MASK;
 					}
 
@@ -1323,128 +1319,128 @@ static void FUNCTION_NAME(pixblt)(tms34010_state *tms, int src_is_linear, int ds
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr++ << 1, dstword);
+				(*word_write)(dwordaddr++ << 1, dstword);
 			}
 #endif
 
 			/* update for next row */
 			if (!yreverse)
 			{
-				saddr += SPTCH(tms);
-				daddr += DPTCH(tms);
+				saddr += SPTCH;
+				daddr += DPTCH;
 			}
 			else
 			{
-				saddr -= SPTCH(tms);
-				daddr -= DPTCH(tms);
+				saddr -= SPTCH;
+				daddr -= DPTCH;
 			}
 		}
 
-		tms->gfxcycles += readwrites * 2 + dx * dy * (PIXEL_OP_TIMING - 2);
+		state.gfxcycles += readwrites * 2 + dx * dy * (PIXEL_OP_TIMING - 2);
 
-		LOGGFX(("  (%d cycles)\n", tms->gfxcycles));
+		LOGGFX(("  (%d cycles)\n", state.gfxcycles));
 	}
 
 	/* eat cycles */
-	if (tms->gfxcycles > tms->icount)
+	if (state.gfxcycles > tms34010_ICount)
 	{
-		tms->gfxcycles -= tms->icount;
-		tms->icount = 0;
-		tms->pc -= 0x10;
+		state.gfxcycles -= tms34010_ICount;
+		tms34010_ICount = 0;
+		PC -= 0x10;
 	}
 	else
 	{
-		tms->icount -= tms->gfxcycles;
-		tms->st &= ~STBIT_P;
+		tms34010_ICount -= state.gfxcycles;
+		state.st &= ~STBIT_P;
 		if (src_is_linear && dst_is_linear)
-			SADDR(tms) += DYDX_Y(tms) * SPTCH(tms);
+			SADDR += DYDX_Y * SPTCH;
 		else if (src_is_linear)
-			SADDR(tms) += DYDX_Y(tms) * SPTCH(tms);
+			SADDR += DYDX_Y * SPTCH;
 		else
-			SADDR_Y(tms) += DYDX_Y(tms);
+			SADDR_Y += DYDX_Y;
 		if (dst_is_linear)
-			DADDR(tms) += DYDX_Y(tms) * DPTCH(tms);
+			DADDR += DYDX_Y * DPTCH;
 		else
-			DADDR_Y(tms) += DYDX_Y(tms);
+			DADDR_Y += DYDX_Y;
 	}
 }
 
-static void FUNCTION_NAME(pixblt_r)(tms34010_state *tms, int src_is_linear, int dst_is_linear)
+static void FUNCTION_NAME(pixblt_r)(int src_is_linear, int dst_is_linear)
 {
 	/* if this is the first time through, perform the operation */
-	if (!P_FLAG(tms))
+	if (!P_FLAG)
 	{
 		int dx, dy, x, y, words, yreverse;
-		void (*word_write)(const address_space *space,offs_t address,UINT16 data);
-		UINT16 (*word_read)(const address_space *space,offs_t address);
+		void (*word_write)(offs_t address,UINT16 data);
+		UINT16 (*word_read)(offs_t address);
 		UINT32 saddr, daddr;
 		XY dstxy = { 0 };
 
 		/* determine read/write functions */
-		if (IOREG(tms, REG_DPYCTL) & 0x0800)
+		if (IOREG(REG_DPYCTL) & 0x0800)
 		{
 			word_write = shiftreg_w;
 			word_read = shiftreg_r;
 		}
 		else
 		{
-			word_write = memory_write_word_16le;
-			word_read = memory_read_word_16le;
+			word_write = program_write_word_16le;
+			word_read = program_read_word_16le;
 		}
 
 		/* compute the starting addresses */
-		saddr = src_is_linear ? SADDR(tms) : SXYTOL(tms,SADDR_XY(tms));
+		saddr = src_is_linear ? SADDR : SXYTOL(SADDR_XY);
 if ((saddr & (BITS_PER_PIXEL - 1)) != 0) mame_printf_debug("PIXBLT_R%d with odd saddr\n", BITS_PER_PIXEL);
 		saddr &= ~(BITS_PER_PIXEL - 1);
 
 		/* compute the bounds of the operation */
-		dx = (INT16)DYDX_X(tms);
-		dy = (INT16)DYDX_Y(tms);
+		dx = (INT16)DYDX_X;
+		dy = (INT16)DYDX_Y;
 
 		/* apply the window for non-linear destinations */
-		tms->gfxcycles = 7 + (src_is_linear ? 0 : 2);
+		state.gfxcycles = 7 + (src_is_linear ? 0 : 2);
 		if (!dst_is_linear)
 		{
-			dstxy = DADDR_XY(tms);
-			tms->gfxcycles += 2 + (!src_is_linear) + apply_window(tms, "PIXBLT R", BITS_PER_PIXEL, &saddr, &dstxy, &dx, &dy);
-			daddr = DXYTOL(tms,dstxy);
+			dstxy = DADDR_XY;
+			state.gfxcycles += 2 + (!src_is_linear) + apply_window("PIXBLT R", BITS_PER_PIXEL, &saddr, &dstxy, &dx, &dy);
+			daddr = DXYTOL(dstxy);
 		}
 		else
-			daddr = DADDR(tms);
+			daddr = DADDR;
 if ((daddr & (BITS_PER_PIXEL - 1)) != 0) mame_printf_debug("PIXBLT_R%d with odd daddr\n", BITS_PER_PIXEL);
 		daddr &= ~(BITS_PER_PIXEL - 1);
-		LOGGFX(("  saddr=%08X daddr=%08X sptch=%08X dptch=%08X\n", saddr, daddr, SPTCH(tms), DPTCH(tms)));
+		LOGGFX(("  saddr=%08X daddr=%08X sptch=%08X dptch=%08X\n", saddr, daddr, SPTCH, DPTCH));
 
 		/* bail if we're clipped */
 		if (dx <= 0 || dy <= 0)
 			return;
 
 		/* window mode 1: just return and interrupt if we are within the window */
-		if (WINDOW_CHECKING(tms) == 1 && !dst_is_linear)
+		if (WINDOW_CHECKING == 1 && !dst_is_linear)
 		{
-			CLR_V(tms);
-			DADDR_XY(tms) = dstxy;
-			DYDX_X(tms) = dx;
-			DYDX_Y(tms) = dy;
-			IOREG(tms, REG_INTPEND) |= TMS34010_WV;
-			check_interrupt(tms);
+			CLR_V;
+			DADDR_XY = dstxy;
+			DYDX_X = dx;
+			DYDX_Y = dy;
+			IOREG(REG_INTPEND) |= TMS34010_WV;
+			check_interrupt();
 			return;
 		}
 
 		/* handle flipping the addresses */
-		yreverse = (IOREG(tms, REG_CONTROL) >> 9) & 1;
+		yreverse = (IOREG(REG_CONTROL) >> 9) & 1;
 		if (!src_is_linear || !dst_is_linear)
 		{
 			saddr += dx * BITS_PER_PIXEL;
 			daddr += dx * BITS_PER_PIXEL;
 			if (yreverse)
 			{
-				saddr += (dy - 1) * SPTCH(tms);
-				daddr += (dy - 1) * DPTCH(tms);
+				saddr += (dy - 1) * SPTCH;
+				daddr += (dy - 1) * DPTCH;
 			}
 		}
 
-		tms->st |= STBIT_P;
+		state.st |= STBIT_P;
 
 		/* loop over rows */
 		for (y = 0; y < dy; y++)
@@ -1467,21 +1463,21 @@ if ((daddr & (BITS_PER_PIXEL - 1)) != 0) mame_printf_debug("PIXBLT_R%d with odd 
 				full_words /= PIXELS_PER_WORD;
 
 			/* compute cycles */
-			tms->gfxcycles += compute_pixblt_cycles(left_partials, right_partials, full_words, PIXEL_OP_TIMING);
+			state.gfxcycles += compute_pixblt_cycles(left_partials, right_partials, full_words, PIXEL_OP_TIMING);
 
 			/* use word addresses each row */
 			swordaddr = (saddr + 15) >> 4;
 			dwordaddr = (daddr + 15) >> 4;
 
 			/* fetch the initial source word */
-			srcword = (*word_read)(tms->program, --swordaddr << 1);
+			srcword = (*word_read)(--swordaddr << 1);
 			srcmask = PIXEL_MASK << ((saddr - BITS_PER_PIXEL) & 15);
 
 			/* handle the right partial word */
 			if (right_partials != 0)
 			{
 				/* fetch the destination word */
-				dstword = (*word_read)(tms->program, --dwordaddr << 1);
+				dstword = (*word_read)(--dwordaddr << 1);
 				dstmask = PIXEL_MASK << ((daddr - BITS_PER_PIXEL) & 15);
 
 				/* loop over partials */
@@ -1490,7 +1486,7 @@ if ((daddr & (BITS_PER_PIXEL - 1)) != 0) mame_printf_debug("PIXBLT_R%d with odd 
 					/* fetch source pixel if necessary */
 					if (srcmask == 0)
 					{
-						srcword = (*word_read)(tms->program, --swordaddr << 1);
+						srcword = (*word_read)(--swordaddr << 1);
 						srcmask = PIXEL_MASK << (16 - BITS_PER_PIXEL);
 					}
 
@@ -1512,7 +1508,7 @@ if ((daddr & (BITS_PER_PIXEL - 1)) != 0) mame_printf_debug("PIXBLT_R%d with odd 
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr << 1, dstword);
+				(*word_write)(dwordaddr << 1, dstword);
 			}
 
 			/* loop over full words */
@@ -1521,7 +1517,7 @@ if ((daddr & (BITS_PER_PIXEL - 1)) != 0) mame_printf_debug("PIXBLT_R%d with odd 
 				/* fetch the destination word (if necessary) */
 				dwordaddr--;
 				if (PIXEL_OP_REQUIRES_SOURCE || TRANSPARENCY)
-					dstword = (*word_read)(tms->program, dwordaddr << 1);
+					dstword = (*word_read)(dwordaddr << 1);
 				else
 					dstword = 0;
 				dstmask = PIXEL_MASK << (16 - BITS_PER_PIXEL);
@@ -1532,7 +1528,7 @@ if ((daddr & (BITS_PER_PIXEL - 1)) != 0) mame_printf_debug("PIXBLT_R%d with odd 
 					/* fetch source pixel if necessary */
 					if (srcmask == 0)
 					{
-						srcword = (*word_read)(tms->program, --swordaddr << 1);
+						srcword = (*word_read)(--swordaddr << 1);
 						srcmask = PIXEL_MASK << (16 - BITS_PER_PIXEL);
 					}
 
@@ -1554,14 +1550,14 @@ if ((daddr & (BITS_PER_PIXEL - 1)) != 0) mame_printf_debug("PIXBLT_R%d with odd 
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr << 1, dstword);
+				(*word_write)(dwordaddr << 1, dstword);
 			}
 
 			/* handle the left partial word */
 			if (left_partials != 0)
 			{
 				/* fetch the destination word */
-				dstword = (*word_read)(tms->program, --dwordaddr << 1);
+				dstword = (*word_read)(--dwordaddr << 1);
 				dstmask = PIXEL_MASK << (16 - BITS_PER_PIXEL);
 
 				/* loop over partials */
@@ -1570,7 +1566,7 @@ if ((daddr & (BITS_PER_PIXEL - 1)) != 0) mame_printf_debug("PIXBLT_R%d with odd 
 					/* fetch the source pixel if necessary */
 					if (srcmask == 0)
 					{
-						srcword = (*word_read)(tms->program, --swordaddr << 1);
+						srcword = (*word_read)(--swordaddr << 1);
 						srcmask = PIXEL_MASK << (16 - BITS_PER_PIXEL);
 					}
 
@@ -1592,104 +1588,104 @@ if ((daddr & (BITS_PER_PIXEL - 1)) != 0) mame_printf_debug("PIXBLT_R%d with odd 
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr << 1, dstword);
+				(*word_write)(dwordaddr << 1, dstword);
 			}
 
 			/* update for next row */
 			if (!yreverse)
 			{
-				saddr += SPTCH(tms);
-				daddr += DPTCH(tms);
+				saddr += SPTCH;
+				daddr += DPTCH;
 			}
 			else
 			{
-				saddr -= SPTCH(tms);
-				daddr -= DPTCH(tms);
+				saddr -= SPTCH;
+				daddr -= DPTCH;
 			}
 		}
-		LOGGFX(("  (%d cycles)\n", tms->gfxcycles));
+		LOGGFX(("  (%d cycles)\n", state.gfxcycles));
 	}
 
 	/* eat cycles */
-	if (tms->gfxcycles > tms->icount)
+	if (state.gfxcycles > tms34010_ICount)
 	{
-		tms->gfxcycles -= tms->icount;
-		tms->icount = 0;
-		tms->pc -= 0x10;
+		state.gfxcycles -= tms34010_ICount;
+		tms34010_ICount = 0;
+		PC -= 0x10;
 	}
 	else
 	{
-		tms->icount -= tms->gfxcycles;
-		tms->st &= ~STBIT_P;
+		tms34010_ICount -= state.gfxcycles;
+		state.st &= ~STBIT_P;
 		if (src_is_linear && dst_is_linear)
-			SADDR(tms) += DYDX_Y(tms) * SPTCH(tms);
+			SADDR += DYDX_Y * SPTCH;
 		else if (src_is_linear)
-			SADDR(tms) += DYDX_Y(tms) * SPTCH(tms);
+			SADDR += DYDX_Y * SPTCH;
 		else
-			SADDR_Y(tms) += DYDX_Y(tms);
+			SADDR_Y += DYDX_Y;
 		if (dst_is_linear)
-			DADDR(tms) += DYDX_Y(tms) * DPTCH(tms);
+			DADDR += DYDX_Y * DPTCH;
 		else
-			DADDR_Y(tms) += DYDX_Y(tms);
+			DADDR_Y += DYDX_Y;
 	}
 }
 
-static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
+static void FUNCTION_NAME(pixblt_b)(int dst_is_linear)
 {
 	/* if this is the first time through, perform the operation */
-	if (!P_FLAG(tms))
+	if (!P_FLAG)
 	{
 		int dx, dy, x, y, words, left_partials, right_partials, full_words;
-		void (*word_write)(const address_space *space,offs_t address,UINT16 data);
-		UINT16 (*word_read)(const address_space *space,offs_t address);
+		void (*word_write)(offs_t address,UINT16 data);
+		UINT16 (*word_read)(offs_t address);
 		UINT32 saddr, daddr;
 		XY dstxy = { 0 };
 
 		/* determine read/write functions */
-		if (IOREG(tms, REG_DPYCTL) & 0x0800)
+		if (IOREG(REG_DPYCTL) & 0x0800)
 		{
 			word_write = shiftreg_w;
 			word_read = shiftreg_r;
 		}
 		else
 		{
-			word_write = memory_write_word_16le;
-			word_read = memory_read_word_16le;
+			word_write = program_write_word_16le;
+			word_read = program_read_word_16le;
 		}
 
 		/* compute the starting addresses */
-		saddr = SADDR(tms);
+		saddr = SADDR;
 
 		/* compute the bounds of the operation */
-		dx = (INT16)DYDX_X(tms);
-		dy = (INT16)DYDX_Y(tms);
+		dx = (INT16)DYDX_X;
+		dy = (INT16)DYDX_Y;
 
 		/* apply the window for non-linear destinations */
-		tms->gfxcycles = 4;
+		state.gfxcycles = 4;
 		if (!dst_is_linear)
 		{
-			dstxy = DADDR_XY(tms);
-			tms->gfxcycles += 2 + apply_window(tms, "PIXBLT B", 1, &saddr, &dstxy, &dx, &dy);
-			daddr = DXYTOL(tms,dstxy);
+			dstxy = DADDR_XY;
+			state.gfxcycles += 2 + apply_window("PIXBLT B", 1, &saddr, &dstxy, &dx, &dy);
+			daddr = DXYTOL(dstxy);
 		}
 		else
-			daddr = DADDR(tms);
+			daddr = DADDR;
 		daddr &= ~(BITS_PER_PIXEL - 1);
-		LOGGFX(("  saddr=%08X daddr=%08X sptch=%08X dptch=%08X\n", saddr, daddr, SPTCH(tms), DPTCH(tms)));
+		LOGGFX(("  saddr=%08X daddr=%08X sptch=%08X dptch=%08X\n", saddr, daddr, SPTCH, DPTCH));
 
 		/* bail if we're clipped */
 		if (dx <= 0 || dy <= 0)
 			return;
 
 		/* window mode 1: just return and interrupt if we are within the window */
-		if (WINDOW_CHECKING(tms) == 1 && !dst_is_linear)
+		if (WINDOW_CHECKING == 1 && !dst_is_linear)
 		{
-			CLR_V(tms);
-			DADDR_XY(tms) = dstxy;
-			DYDX_X(tms) = dx;
-			DYDX_Y(tms) = dy;
-			IOREG(tms, REG_INTPEND) |= TMS34010_WV;
-			check_interrupt(tms);
+			CLR_V;
+			DADDR_XY = dstxy;
+			DYDX_X = dx;
+			DYDX_Y = dy;
+			IOREG(REG_INTPEND) |= TMS34010_WV;
+			check_interrupt();
 			return;
 		}
 
@@ -1703,8 +1699,8 @@ static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
 			full_words /= PIXELS_PER_WORD;
 
 		/* compute cycles */
-		tms->gfxcycles += compute_pixblt_b_cycles(left_partials, right_partials, full_words, dy, PIXEL_OP_TIMING, BITS_PER_PIXEL);
-		tms->st |= STBIT_P;
+		state.gfxcycles += compute_pixblt_b_cycles(left_partials, right_partials, full_words, dy, PIXEL_OP_TIMING, BITS_PER_PIXEL);
+		state.st |= STBIT_P;
 
 		/* loop over rows */
 		for (y = 0; y < dy; y++)
@@ -1717,21 +1713,21 @@ static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
 			dwordaddr = daddr >> 4;
 
 			/* fetch the initial source word */
-			srcword = (*word_read)(tms->program, swordaddr++ << 1);
+			srcword = (*word_read)(swordaddr++ << 1);
 			srcmask = 1 << (saddr & 15);
 
 			/* handle the left partial word */
 			if (left_partials != 0)
 			{
 				/* fetch the destination word */
-				dstword = (*word_read)(tms->program, dwordaddr << 1);
+				dstword = (*word_read)(dwordaddr << 1);
 				dstmask = PIXEL_MASK << (daddr & 15);
 
 				/* loop over partials */
 				for (x = 0; x < left_partials; x++)
 				{
 					/* process the pixel */
-					pixel = (srcword & srcmask) ? COLOR1(tms) : COLOR0(tms);
+					pixel = (srcword & srcmask) ? COLOR1 : COLOR0;
 					pixel &= dstmask;
 					PIXEL_OP(dstword, dstmask, pixel);
 					if (!TRANSPARENCY || pixel != 0)
@@ -1741,7 +1737,7 @@ static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
 					srcmask <<= 1;
 					if (srcmask == 0)
 					{
-						srcword = (*word_read)(tms->program, swordaddr++ << 1);
+						srcword = (*word_read)(swordaddr++ << 1);
 						srcmask = 0x0001;
 					}
 
@@ -1750,7 +1746,7 @@ static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr++ << 1, dstword);
+				(*word_write)(dwordaddr++ << 1, dstword);
 			}
 
 			/* loop over full words */
@@ -1758,7 +1754,7 @@ static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
 			{
 				/* fetch the destination word (if necessary) */
 				if (PIXEL_OP_REQUIRES_SOURCE || TRANSPARENCY)
-					dstword = (*word_read)(tms->program, dwordaddr << 1);
+					dstword = (*word_read)(dwordaddr << 1);
 				else
 					dstword = 0;
 				dstmask = PIXEL_MASK;
@@ -1767,7 +1763,7 @@ static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
 				for (x = 0; x < PIXELS_PER_WORD; x++)
 				{
 					/* process the pixel */
-					pixel = (srcword & srcmask) ? COLOR1(tms) : COLOR0(tms);
+					pixel = (srcword & srcmask) ? COLOR1 : COLOR0;
 					pixel &= dstmask;
 					PIXEL_OP(dstword, dstmask, pixel);
 					if (!TRANSPARENCY || pixel != 0)
@@ -1777,7 +1773,7 @@ static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
 					srcmask <<= 1;
 					if (srcmask == 0)
 					{
-						srcword = (*word_read)(tms->program, swordaddr++ << 1);
+						srcword = (*word_read)(swordaddr++ << 1);
 						srcmask = 0x0001;
 					}
 
@@ -1786,21 +1782,21 @@ static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr++ << 1, dstword);
+				(*word_write)(dwordaddr++ << 1, dstword);
 			}
 
 			/* handle the right partial word */
 			if (right_partials != 0)
 			{
 				/* fetch the destination word */
-				dstword = (*word_read)(tms->program, dwordaddr << 1);
+				dstword = (*word_read)(dwordaddr << 1);
 				dstmask = PIXEL_MASK;
 
 				/* loop over partials */
 				for (x = 0; x < right_partials; x++)
 				{
 					/* process the pixel */
-					pixel = (srcword & srcmask) ? COLOR1(tms) : COLOR0(tms);
+					pixel = (srcword & srcmask) ? COLOR1 : COLOR0;
 					pixel &= dstmask;
 					PIXEL_OP(dstword, dstmask, pixel);
 					if (!TRANSPARENCY || pixel != 0)
@@ -1810,7 +1806,7 @@ static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
 					srcmask <<= 1;
 					if (srcmask == 0)
 					{
-						srcword = (*word_read)(tms->program, swordaddr++ << 1);
+						srcword = (*word_read)(swordaddr++ << 1);
 						srcmask = 0x0001;
 					}
 
@@ -1819,72 +1815,72 @@ static void FUNCTION_NAME(pixblt_b)(tms34010_state *tms, int dst_is_linear)
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr++ << 1, dstword);
+				(*word_write)(dwordaddr++ << 1, dstword);
 			}
 
 			/* update for next row */
-			saddr += SPTCH(tms);
-			daddr += DPTCH(tms);
+			saddr += SPTCH;
+			daddr += DPTCH;
 		}
-		LOGGFX(("  (%d cycles)\n", tms->gfxcycles));
+		LOGGFX(("  (%d cycles)\n", state.gfxcycles));
 	}
 
 	/* eat cycles */
-	if (tms->gfxcycles > tms->icount)
+	if (state.gfxcycles > tms34010_ICount)
 	{
-		tms->gfxcycles -= tms->icount;
-		tms->icount = 0;
-		tms->pc -= 0x10;
+		state.gfxcycles -= tms34010_ICount;
+		tms34010_ICount = 0;
+		PC -= 0x10;
 	}
 	else
 	{
-		tms->icount -= tms->gfxcycles;
-		tms->st &= ~STBIT_P;
-		SADDR(tms) += DYDX_Y(tms) * SPTCH(tms);
+		tms34010_ICount -= state.gfxcycles;
+		state.st &= ~STBIT_P;
+		SADDR += DYDX_Y * SPTCH;
 		if (dst_is_linear)
-			DADDR(tms) += DYDX_Y(tms) * DPTCH(tms);
+			DADDR += DYDX_Y * DPTCH;
 		else
-			DADDR_Y(tms) += DYDX_Y(tms);
+			DADDR_Y += DYDX_Y;
 	}
 }
 
-static void FUNCTION_NAME(fill)(tms34010_state *tms, int dst_is_linear)
+static void FUNCTION_NAME(fill)(int dst_is_linear)
 {
 	/* if this is the first time through, perform the operation */
-	if (!P_FLAG(tms))
+	if (!P_FLAG)
 	{
 		int dx, dy, x, y, words, left_partials, right_partials, full_words;
-		void (*word_write)(const address_space *space,offs_t address,UINT16 data);
-		UINT16 (*word_read)(const address_space *space,offs_t address);
+		void (*word_write)(offs_t address,UINT16 data);
+		UINT16 (*word_read)(offs_t address);
 		UINT32 daddr;
 		XY dstxy = { 0 };
 
 		/* determine read/write functions */
-		if (IOREG(tms, REG_DPYCTL) & 0x0800)
+		if (IOREG(REG_DPYCTL) & 0x0800)
 		{
 			word_write = shiftreg_w;
 			word_read = dummy_shiftreg_r;
 		}
 		else
 		{
-			word_write = memory_write_word_16le;
-			word_read = memory_read_word_16le;
+			word_write = program_write_word_16le;
+			word_read = program_read_word_16le;
 		}
 
 		/* compute the bounds of the operation */
-		dx = (INT16)DYDX_X(tms);
-		dy = (INT16)DYDX_Y(tms);
+		dx = (INT16)DYDX_X;
+		dy = (INT16)DYDX_Y;
 
 		/* apply the window for non-linear destinations */
-		tms->gfxcycles = 4;
+		state.gfxcycles = 4;
 		if (!dst_is_linear)
 		{
-			dstxy = DADDR_XY(tms);
-			tms->gfxcycles += 2 + apply_window(tms, "FILL", 0, NULL, &dstxy, &dx, &dy);
-			daddr = DXYTOL(tms,dstxy);
+			dstxy = DADDR_XY;
+			state.gfxcycles += 2 + apply_window("FILL", 0, NULL, &dstxy, &dx, &dy);
+			daddr = DXYTOL(dstxy);
 		}
 		else
-			daddr = DADDR(tms);
+			daddr = DADDR;
 		daddr &= ~(BITS_PER_PIXEL - 1);
 		LOGGFX(("  daddr=%08X\n", daddr));
 
@@ -1893,14 +1889,14 @@ static void FUNCTION_NAME(fill)(tms34010_state *tms, int dst_is_linear)
 			return;
 
 		/* window mode 1: just return and interrupt if we are within the window */
-		if (WINDOW_CHECKING(tms) == 1 && !dst_is_linear)
+		if (WINDOW_CHECKING == 1 && !dst_is_linear)
 		{
-			CLR_V(tms);
-			DADDR_XY(tms) = dstxy;
-			DYDX_X(tms) = dx;
-			DYDX_Y(tms) = dy;
-			IOREG(tms, REG_INTPEND) |= TMS34010_WV;
-			check_interrupt(tms);
+			CLR_V;
+			DADDR_XY = dstxy;
+			DYDX_X = dx;
+			DYDX_Y = dy;
+			IOREG(REG_INTPEND) |= TMS34010_WV;
+			check_interrupt();
 			return;
 		}
 
@@ -1914,8 +1910,8 @@ static void FUNCTION_NAME(fill)(tms34010_state *tms, int dst_is_linear)
 			full_words /= PIXELS_PER_WORD;
 
 		/* compute cycles */
-		tms->gfxcycles += 2;
-		tms->st |= STBIT_P;
+		state.gfxcycles += 2;
+		state.st |= STBIT_P;
 
 		/* loop over rows */
 		for (y = 0; y < dy; y++)
@@ -1927,20 +1923,20 @@ static void FUNCTION_NAME(fill)(tms34010_state *tms, int dst_is_linear)
 			dwordaddr = daddr >> 4;
 
 			/* compute cycles */
-			tms->gfxcycles += compute_fill_cycles(left_partials, right_partials, full_words, PIXEL_OP_TIMING);
+			state.gfxcycles += compute_fill_cycles(left_partials, right_partials, full_words, PIXEL_OP_TIMING);
 
 			/* handle the left partial word */
 			if (left_partials != 0)
 			{
 				/* fetch the destination word */
-				dstword = (*word_read)(tms->program, dwordaddr << 1);
+				dstword = (*word_read)(dwordaddr << 1);
 				dstmask = PIXEL_MASK << (daddr & 15);
 
 				/* loop over partials */
 				for (x = 0; x < left_partials; x++)
 				{
 					/* process the pixel */
-					pixel = COLOR1(tms) & dstmask;
+					pixel = COLOR1 & dstmask;
 					PIXEL_OP(dstword, dstmask, pixel);
 					if (!TRANSPARENCY || pixel != 0)
 						dstword = (dstword & ~dstmask) | pixel;
@@ -1950,7 +1946,7 @@ static void FUNCTION_NAME(fill)(tms34010_state *tms, int dst_is_linear)
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr++ << 1, dstword);
+				(*word_write)(dwordaddr++ << 1, dstword);
 			}
 
 			/* loop over full words */
@@ -1958,7 +1954,7 @@ static void FUNCTION_NAME(fill)(tms34010_state *tms, int dst_is_linear)
 			{
 				/* fetch the destination word (if necessary) */
 				if (PIXEL_OP_REQUIRES_SOURCE || TRANSPARENCY)
-					dstword = (*word_read)(tms->program, dwordaddr << 1);
+					dstword = (*word_read)(dwordaddr << 1);
 				else
 					dstword = 0;
 				dstmask = PIXEL_MASK;
@@ -1967,7 +1963,7 @@ static void FUNCTION_NAME(fill)(tms34010_state *tms, int dst_is_linear)
 				for (x = 0; x < PIXELS_PER_WORD; x++)
 				{
 					/* process the pixel */
-					pixel = COLOR1(tms) & dstmask;
+					pixel = COLOR1 & dstmask;
 					PIXEL_OP(dstword, dstmask, pixel);
 					if (!TRANSPARENCY || pixel != 0)
 						dstword = (dstword & ~dstmask) | pixel;
@@ -1977,21 +1973,21 @@ static void FUNCTION_NAME(fill)(tms34010_state *tms, int dst_is_linear)
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr++ << 1, dstword);
+				(*word_write)(dwordaddr++ << 1, dstword);
 			}
 
 			/* handle the right partial word */
 			if (right_partials != 0)
 			{
 				/* fetch the destination word */
-				dstword = (*word_read)(tms->program, dwordaddr << 1);
+				dstword = (*word_read)(dwordaddr << 1);
 				dstmask = PIXEL_MASK;
 
 				/* loop over partials */
 				for (x = 0; x < right_partials; x++)
 				{
 					/* process the pixel */
-					pixel = COLOR1(tms) & dstmask;
+					pixel = COLOR1 & dstmask;
 					PIXEL_OP(dstword, dstmask, pixel);
 					if (!TRANSPARENCY || pixel != 0)
 						dstword = (dstword & ~dstmask) | pixel;
@@ -2001,31 +1997,31 @@ static void FUNCTION_NAME(fill)(tms34010_state *tms, int dst_is_linear)
 				}
 
 				/* write the result */
-				(*word_write)(tms->program, dwordaddr++ << 1, dstword);
+				(*word_write)(dwordaddr++ << 1, dstword);
 			}
 
 			/* update for next row */
-			daddr += DPTCH(tms);
+			daddr += DPTCH;
 		}
 
-		LOGGFX(("  (%d cycles)\n", tms->gfxcycles));
+		LOGGFX(("  (%d cycles)\n", state.gfxcycles));
 	}
 
 	/* eat cycles */
-	if (tms->gfxcycles > tms->icount)
+	if (state.gfxcycles > tms34010_ICount)
 	{
-		tms->gfxcycles -= tms->icount;
-		tms->icount = 0;
-		tms->pc -= 0x10;
+		state.gfxcycles -= tms34010_ICount;
+		tms34010_ICount = 0;
+		PC -= 0x10;
 	}
 	else
 	{
-		tms->icount -= tms->gfxcycles;
-		tms->st &= ~STBIT_P;
+		tms34010_ICount -= state.gfxcycles;
+		state.st &= ~STBIT_P;
 		if (dst_is_linear)
-			DADDR(tms) += DYDX_Y(tms) * DPTCH(tms);
+			DADDR += DYDX_Y * DPTCH;
 		else
-			DADDR_Y(tms) += DYDX_Y(tms);
+			DADDR_Y += DYDX_Y;
 	}
 }
 

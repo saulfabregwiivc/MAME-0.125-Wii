@@ -1,32 +1,3 @@
-/***************************************************************************
-
-1943 Video Hardware
-
-This board handles tile/tile and tile/sprite priority with a PROM. Its
-working is hardcoded in the driver.
-
-The PROM have address inputs wired as follows:
-
-A0 bg (SCR) opaque
-A1 bit 2 of sprite (OBJ) attribute (guess)
-A2 bit 3 of sprite (OBJ) attribute (guess)
-A3 sprite (OBJ) opaque
-A4 fg (CHAR) opaque
-A5 wired to mass
-A6 wired to mass
-A7 wired to mass
-
-2 bits of the output selects the active layer, it can be:
-(output & 0x03)
-0 bg2 (SCR2)
-1 bg (SCR)
-2 sprite (OBJ)
-3 fg (CHAR)
-
-other 2 bits (output & 0x0c) unknown
-
-***************************************************************************/
-
 #include "driver.h"
 
 UINT8 *c1943_scrollx;
@@ -140,7 +111,7 @@ WRITE8_HANDLER( c1943_colorram_w )
 WRITE8_HANDLER( c1943_c804_w )
 {
 	int bankaddress;
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	/* bits 0 and 1 are coin counters */
 	coin_counter_w(0, data & 0x01);
@@ -148,12 +119,12 @@ WRITE8_HANDLER( c1943_c804_w )
 
 	/* bits 2, 3 and 4 select the ROM bank */
 	bankaddress = 0x10000 + (data & 0x1c) * 0x1000;
-	memory_set_bankptr(space->machine, 1, &RAM[bankaddress]);
+	memory_set_bankptr(1, &RAM[bankaddress]);
 
 	/* bit 5 resets the sound CPU - we ignore it */
 
 	/* bit 6 flips screen */
-	flip_screen_set(space->machine, data & 0x40);
+	flip_screen_set(data & 0x40);
 
 	/* bit 7 enables characters */
 	chon = data & 0x80;
@@ -173,7 +144,7 @@ WRITE8_HANDLER( c1943_d806_w )
 
 static TILE_GET_INFO( c1943_get_bg2_tile_info )
 {
-	UINT8 *tilerom = memory_region(machine, "gfx5") + 0x8000;
+	UINT8 *tilerom = memory_region(REGION_GFX5) + 0x8000;
 
 	int offs = tile_index * 2;
 	int attr = tilerom[offs + 1];
@@ -186,7 +157,7 @@ static TILE_GET_INFO( c1943_get_bg2_tile_info )
 
 static TILE_GET_INFO( c1943_get_bg_tile_info )
 {
-	UINT8 *tilerom = memory_region(machine, "gfx5");
+	UINT8 *tilerom = memory_region(REGION_GFX5);
 
 	int offs = tile_index * 2;
 	int attr = tilerom[offs + 1];
@@ -209,22 +180,17 @@ static TILE_GET_INFO( c1943_get_fg_tile_info )
 
 VIDEO_START( 1943 )
 {
-	bg2_tilemap = tilemap_create(machine, c1943_get_bg2_tile_info, tilemap_scan_cols,
+	bg2_tilemap = tilemap_create(c1943_get_bg2_tile_info, tilemap_scan_cols,
 		 32, 32, 2048, 8);
 
-	bg_tilemap = tilemap_create(machine, c1943_get_bg_tile_info, tilemap_scan_cols,
+	bg_tilemap = tilemap_create(c1943_get_bg_tile_info, tilemap_scan_cols,
 		 32, 32, 2048, 8);
 
-	fg_tilemap = tilemap_create(machine, c1943_get_fg_tile_info, tilemap_scan_rows,
+	fg_tilemap = tilemap_create(c1943_get_fg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 
 	colortable_configure_tilemap_groups(machine->colortable, bg_tilemap, machine->gfx[1], 0x0f);
 	tilemap_set_transparent_pen(fg_tilemap, 0);
-
-    state_save_register_global(machine, chon);
-    state_save_register_global(machine, objon);
-    state_save_register_global(machine, sc1on);
-    state_save_register_global(machine, sc2on);
 }
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int priority)
@@ -239,7 +205,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int sx = spriteram[offs + 3] - ((attr & 0x10) << 4);
 		int sy = spriteram[offs + 2];
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy;
@@ -250,16 +216,16 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		{
 			if (color != 0x0a && color != 0x0b)
 			{
-				drawgfx_transpen(bitmap, cliprect, machine->gfx[3], code, color, flip_screen_get(machine), flip_screen_get(machine),
-					sx, sy, 0);
+				drawgfx(bitmap, machine->gfx[3], code, color, flip_screen_get(), flip_screen_get(),
+					sx, sy, cliprect, TRANSPARENCY_PEN, 0);
 			}
 		}
 		else
 		{
 			if (color == 0x0a || color == 0x0b)
 			{
-				drawgfx_transpen(bitmap, cliprect, machine->gfx[3], code, color, flip_screen_get(machine), flip_screen_get(machine),
-					sx, sy, 0);
+				drawgfx(bitmap, machine->gfx[3], code, color, flip_screen_get(), flip_screen_get(),
+					sx, sy, cliprect, TRANSPARENCY_PEN, 0);
 			}
 		}
 	}
@@ -274,7 +240,7 @@ VIDEO_UPDATE( 1943 )
 	if (sc2on)
 		tilemap_draw(bitmap, cliprect, bg2_tilemap, 0, 0);
 	else
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+		fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	if (objon) draw_sprites(screen->machine, bitmap, cliprect, 0);
 	if (sc1on) tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);

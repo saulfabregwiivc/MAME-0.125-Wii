@@ -5,15 +5,6 @@
     Copyright Nicola Salmoria and the MAME Team.
     Visit http://mamedev.org for licensing and usage restrictions.
 
-****************************************************************************
-
-    Template file format:
-
-    <html header>
-    <!--PATH--> = insert path
-    <!--CONTENT--> = insert content
-    <html footer>
-
 ***************************************************************************/
 
 #include <stdio.h>
@@ -29,9 +20,12 @@
     CONSTANTS & DEFINES
 ***************************************************************************/
 
-#define PREPROC_CLASS		"preproc"
-#define KEYWORD_CLASS		"keyword"
-#define CUSTOM_CLASS		"custom"
+#define COMMENT_STYLE		"color:#b30000"
+#define STRING_STYLE		"color:#666"
+#define PREPROCESSOR_STYLE	"color:#0000b3"
+#define KEYWORD_STYLE		"color:#0000b3"
+#define MAMEWORD_STYLE		"color:#7f007f"
+#define LINENUM_STYLE		"color:#999"
 
 
 
@@ -88,6 +82,7 @@ struct _list_entry
 ***************************************************************************/
 
 static include_path *incpaths;
+static include_path **incpathhead = &incpaths;
 
 static const ext_to_type extension_lookup[] =
 {
@@ -102,71 +97,71 @@ static const ext_to_type extension_lookup[] =
 
 static const token_entry dummy_token_table[] =
 {
-	{ NULL, KEYWORD_CLASS }
+	{ NULL, KEYWORD_STYLE }
 };
 
 
 static const token_entry c_token_table[] =
 {
-	{ "#define", PREPROC_CLASS },
-	{ "#elif", PREPROC_CLASS },
-	{ "#else", PREPROC_CLASS },
-	{ "#endif", PREPROC_CLASS },
-	{ "#error", PREPROC_CLASS },
-	{ "#if", PREPROC_CLASS },
-	{ "#ifdef", PREPROC_CLASS },
-	{ "#ifndef", PREPROC_CLASS },
-	{ "#include", PREPROC_CLASS },
-	{ "#line", PREPROC_CLASS },
-	{ "#pragma", PREPROC_CLASS },
-	{ "#undef", PREPROC_CLASS },
+	{ "#define", PREPROCESSOR_STYLE },
+	{ "#elif", PREPROCESSOR_STYLE },
+	{ "#else", PREPROCESSOR_STYLE },
+	{ "#endif", PREPROCESSOR_STYLE },
+	{ "#error", PREPROCESSOR_STYLE },
+	{ "#if", PREPROCESSOR_STYLE },
+	{ "#ifdef", PREPROCESSOR_STYLE },
+	{ "#ifndef", PREPROCESSOR_STYLE },
+	{ "#include", PREPROCESSOR_STYLE },
+	{ "#line", PREPROCESSOR_STYLE },
+	{ "#pragma", PREPROCESSOR_STYLE },
+	{ "#undef", PREPROCESSOR_STYLE },
 
-	{ "auto", KEYWORD_CLASS },
-	{ "break", KEYWORD_CLASS },
-	{ "case", KEYWORD_CLASS },
-	{ "char", KEYWORD_CLASS },
-	{ "const", KEYWORD_CLASS },
-	{ "continue", KEYWORD_CLASS },
-	{ "default", KEYWORD_CLASS },
-	{ "do", KEYWORD_CLASS },
-	{ "double", KEYWORD_CLASS },
-	{ "else", KEYWORD_CLASS },
-	{ "enum", KEYWORD_CLASS },
-	{ "extern", KEYWORD_CLASS },
-	{ "float", KEYWORD_CLASS },
-	{ "for", KEYWORD_CLASS },
-	{ "goto", KEYWORD_CLASS },
-	{ "if", KEYWORD_CLASS },
-	{ "int", KEYWORD_CLASS },
-	{ "long", KEYWORD_CLASS },
-	{ "register", KEYWORD_CLASS },
-	{ "return", KEYWORD_CLASS },
-	{ "short", KEYWORD_CLASS },
-	{ "signed", KEYWORD_CLASS },
-	{ "sizeof", KEYWORD_CLASS },
-	{ "static", KEYWORD_CLASS },
-	{ "struct", KEYWORD_CLASS },
-	{ "switch", KEYWORD_CLASS },
-	{ "typedef", KEYWORD_CLASS },
-	{ "union", KEYWORD_CLASS },
-	{ "unsigned", KEYWORD_CLASS },
-	{ "void", KEYWORD_CLASS },
-	{ "volatile", KEYWORD_CLASS },
-	{ "while", KEYWORD_CLASS },
+	{ "auto", KEYWORD_STYLE },
+	{ "break", KEYWORD_STYLE },
+	{ "case", KEYWORD_STYLE },
+	{ "char", KEYWORD_STYLE },
+	{ "const", KEYWORD_STYLE },
+	{ "continue", KEYWORD_STYLE },
+	{ "default", KEYWORD_STYLE },
+	{ "do", KEYWORD_STYLE },
+	{ "double", KEYWORD_STYLE },
+	{ "else", KEYWORD_STYLE },
+	{ "enum", KEYWORD_STYLE },
+	{ "extern", KEYWORD_STYLE },
+	{ "float", KEYWORD_STYLE },
+	{ "for", KEYWORD_STYLE },
+	{ "goto", KEYWORD_STYLE },
+	{ "if", KEYWORD_STYLE },
+	{ "int", KEYWORD_STYLE },
+	{ "long", KEYWORD_STYLE },
+	{ "register", KEYWORD_STYLE },
+	{ "return", KEYWORD_STYLE },
+	{ "short", KEYWORD_STYLE },
+	{ "signed", KEYWORD_STYLE },
+	{ "sizeof", KEYWORD_STYLE },
+	{ "static", KEYWORD_STYLE },
+	{ "struct", KEYWORD_STYLE },
+	{ "switch", KEYWORD_STYLE },
+	{ "typedef", KEYWORD_STYLE },
+	{ "union", KEYWORD_STYLE },
+	{ "unsigned", KEYWORD_STYLE },
+	{ "void", KEYWORD_STYLE },
+	{ "volatile", KEYWORD_STYLE },
+	{ "while", KEYWORD_STYLE },
 
 /*
-    { "INLINE", CUSTOM_CLASS },
-    { "INT8", CUSTOM_CLASS },
-    { "UINT8", CUSTOM_CLASS },
-    { "INT16", CUSTOM_CLASS },
-    { "UINT16", CUSTOM_CLASS },
-    { "INT32", CUSTOM_CLASS },
-    { "UINT32", CUSTOM_CLASS },
-    { "INT64", CUSTOM_CLASS },
-    { "UINT64", CUSTOM_CLASS },
-    { "ARRAY_LENGTH", CUSTOM_CLASS },
+    { "INLINE", MAMEWORD_STYLE },
+    { "INT8", MAMEWORD_STYLE },
+    { "UINT8", MAMEWORD_STYLE },
+    { "INT16", MAMEWORD_STYLE },
+    { "UINT16", MAMEWORD_STYLE },
+    { "INT32", MAMEWORD_STYLE },
+    { "UINT32", MAMEWORD_STYLE },
+    { "INT64", MAMEWORD_STYLE },
+    { "UINT64", MAMEWORD_STYLE },
+    { "ARRAY_LENGTH", MAMEWORD_STYLE },
 */
-	{ NULL, KEYWORD_CLASS }
+	{ NULL, KEYWORD_STYLE }
 };
 
 
@@ -176,12 +171,12 @@ static const token_entry c_token_table[] =
 ***************************************************************************/
 
 /* core output functions */
-static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, const astring *dstdir, const astring *tempheader, const astring *tempfooter);
-static int output_file(file_type type, int srcrootlen, int dstrootlen, const astring *srcfile, const astring *dstfile, int link_to_file, const astring *tempheader, const astring *tempfooter);
+static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, const astring *dstdir);
+static int output_file(file_type type, int srcrootlen, int dstrootlen, const astring *srcfile, const astring *dstfile, int link_to_file);
 
 /* HTML helpers */
-static core_file *create_file_and_output_header(const astring *filename, const astring *templatefile, const astring *path);
-static void output_footer_and_close_file(core_file *file, const astring *templatefile, const astring *path);
+static core_file *create_file_and_output_header(const astring *filename, const char *title, const char *subtitle);
+static void output_footer_and_close_file(core_file *file);
 
 /* path helpers */
 static const astring *normalized_subpath(const astring *path, int start);
@@ -200,13 +195,10 @@ static astring *find_include_file(int srcrootlen, int dstrootlen, const astring 
 
 int main(int argc, char *argv[])
 {
-	astring *srcdir = NULL, *dstdir = NULL, *tempfilename = NULL, *tempheader = NULL, *tempfooter = NULL;
+	astring *srcdir = NULL, *dstdir = NULL;
 	int unadorned = 0;
-	UINT32 bufsize;
-	void *buffer;
 	int result;
 	int argnum;
-	include_path **incpathhead = &incpaths;
 
 	/* loop over arguments */
 	for (argnum = 1; argnum < argc; argnum++)
@@ -216,7 +208,7 @@ int main(int argc, char *argv[])
 		/* include path? */
 		if (arg[0] == '-' && arg[1] == 'I')
 		{
-			*incpathhead = (include_path *)malloc(sizeof(**incpathhead));
+			*incpathhead = malloc(sizeof(**incpathhead));
 			if (*incpathhead != NULL)
 			{
 				(*incpathhead)->next = NULL;
@@ -236,54 +228,24 @@ int main(int argc, char *argv[])
 			dstdir = astring_dupc(arg);
 			unadorned++;
 		}
-		else if (arg[0] != '-' && unadorned == 2)
-		{
-			tempfilename = astring_dupc(arg);
-			unadorned++;
-		}
 		else
 			goto usage;
 	}
 
-	/* make sure we got 3 parameters */
-	if (srcdir == NULL || dstdir == NULL || tempfilename == NULL)
+	/* make sure we got 2 parameters */
+	if (srcdir == NULL || dstdir == NULL)
 		goto usage;
 
-	/* read the template file into an astring */
-	if (core_fload(astring_c(tempfilename), &buffer, &bufsize) == FILERR_NONE)
-	{
-		tempheader = astring_dupch((const char *)buffer, bufsize);
-		free(buffer);
-	}
-
-	/* verify the template */
-	if (tempheader == NULL)
-	{
-		fprintf(stderr, "Unable to read template file\n");
-		return 1;
-	}
-	result = astring_findc(tempheader, 0, "<!--CONTENT-->");
-	if (result == -1)
-	{
-		fprintf(stderr, "Template is missing a <!--CONTENT--> marker\n");
-		return 1;
-	}
-	tempfooter = astring_substr(astring_dup(tempheader), result + 14, -1);
-	tempheader = astring_substr(tempheader, 0, result);
-
 	/* recurse over subdirectories */
-	result = recurse_dir(astring_len(srcdir), astring_len(dstdir), srcdir, dstdir, tempheader, tempfooter);
+	result = recurse_dir(astring_len(srcdir), astring_len(dstdir), srcdir, dstdir);
 
 	/* free source and destination directories */
 	astring_free(srcdir);
 	astring_free(dstdir);
-	astring_free(tempfilename);
-	astring_free(tempheader);
-	astring_free(tempfooter);
 	return result;
 
 usage:
-	fprintf(stderr, "Usage:\n%s <srcroot> <destroot> <template.html> [-Iincpath [-Iincpath [...]]]\n", argv[0]);
+	fprintf(stderr, "Usage:\n%s <srcroot> <destroot> [-Iincpath [-Iincpath [...]]]\n", argv[0]);
 	return 1;
 }
 
@@ -305,7 +267,7 @@ static int compare_list_entries(const void *p1, const void *p2)
     recurse_dir - recurse through a directory
 -------------------------------------------------*/
 
-static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, const astring *dstdir, const astring *tempheader, const astring *tempfooter)
+static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, const astring *dstdir)
 {
 	static const osd_dir_entry_type typelist[] = { ENTTYPE_DIR, ENTTYPE_FILE };
 	const astring *srcdir_subpath;
@@ -322,21 +284,22 @@ static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, co
 	/* create an index file */
 	indexname = astring_alloc();
 	astring_printf(indexname, "%s%c%s", astring_c(dstdir), PATH_SEPARATOR[0], "index.html");
-	indexfile = create_file_and_output_header(indexname, tempheader, srcdir_subpath);
+	indexfile = create_file_and_output_header(indexname, "MAME Source Code", astring_c(srcdir_subpath));
 	astring_free(indexname);
 
 	/* output the directory navigation */
 	core_fprintf(indexfile, "<h3>Viewing Directory: ");
 	output_path_as_links(indexfile, srcdir_subpath, TRUE, FALSE);
 	core_fprintf(indexfile, "</h3>");
+	astring_free((astring *)srcdir_subpath);
 
 	/* iterate first over directories, then over files */
 	for (entindex = 0; entindex < ARRAY_LENGTH(typelist) && result == 0; entindex++)
 	{
 		osd_dir_entry_type entry_type = typelist[entindex];
 		const osd_directory_entry *entry;
-		list_entry **listarray = NULL;
 		list_entry *list = NULL;
+		list_entry **listarray;
 		list_entry *curlist;
 		osd_directory *dir;
 		int found = 0;
@@ -353,7 +316,7 @@ static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, co
 		while ((entry = osd_readdir(dir)) != NULL)
 			if (entry->type == entry_type && entry->name[0] != '.')
 			{
-				list_entry *lentry = (list_entry *)malloc(sizeof(*lentry));
+				list_entry *lentry = malloc(sizeof(*lentry));
 				lentry->name = astring_dupc(entry->name);
 				lentry->next = list;
 				list = lentry;
@@ -368,7 +331,7 @@ static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, co
 			continue;
 
 		/* allocate memory for sorting */
-		listarray = (list_entry **)malloc(sizeof(list_entry *) * found);
+		listarray = malloc(sizeof(list_entry *) * found);
 		found = 0;
 		for (curlist = list; curlist != NULL; curlist = curlist->next)
 			listarray[found++] = curlist;
@@ -383,7 +346,6 @@ static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, co
 			listarray[found]->next = list;
 			list = listarray[found];
 		}
-		free(listarray);
 
 		/* iterate through each file */
 		for (curlist = list; curlist != NULL && result == 0; curlist = curlist->next)
@@ -419,7 +381,7 @@ static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, co
 					astring_printf(dstfile, "%s%c%s.html", astring_c(dstdir), PATH_SEPARATOR[0], astring_c(curlist->name));
 					if (indexfile != NULL)
 						core_fprintf(indexfile, "\t<li><a href=\"%s.html\">%s</a></li>\n", astring_c(curlist->name), astring_c(curlist->name));
-					result = output_file(type, srcrootlen, dstrootlen, srcfile, dstfile, astring_cmp(srcdir, dstdir) == 0, tempheader, tempfooter);
+					result = output_file(type, srcrootlen, dstrootlen, srcfile, dstfile, astring_cmp(srcdir, dstdir) == 0);
 				}
 			}
 
@@ -429,7 +391,7 @@ static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, co
 				astring_printf(dstfile, "%s%c%s", astring_c(dstdir), PATH_SEPARATOR[0], astring_c(curlist->name));
 				if (indexfile != NULL)
 					core_fprintf(indexfile, "\t<li><a href=\"%s/index.html\">%s/</a></li>\n", astring_c(curlist->name), astring_c(curlist->name));
-				result = recurse_dir(srcrootlen, dstrootlen, srcfile, dstfile, tempheader, tempfooter);
+				result = recurse_dir(srcrootlen, dstrootlen, srcfile, dstfile);
 			}
 
 			/* free memory for the names */
@@ -453,8 +415,7 @@ static int recurse_dir(int srcrootlen, int dstrootlen, const astring *srcdir, co
 
 error:
 	if (indexfile != NULL)
-		output_footer_and_close_file(indexfile, tempfooter, srcdir_subpath);
-	astring_free((astring *)srcdir_subpath);
+		output_footer_and_close_file(indexfile);
 	return result;
 }
 
@@ -464,7 +425,7 @@ error:
     HTML
 -------------------------------------------------*/
 
-static int output_file(file_type type, int srcrootlen, int dstrootlen, const astring *srcfile, const astring *dstfile, int link_to_file, const astring *tempheader, const astring *tempfooter)
+static int output_file(file_type type, int srcrootlen, int dstrootlen, const astring *srcfile, const astring *dstfile, int link_to_file)
 {
 	const char *comment_start, *comment_end, *comment_inline, *token_chars;
 	const char *comment_start_esc, *comment_end_esc, *comment_inline_esc;
@@ -536,7 +497,7 @@ static int output_file(file_type type, int srcrootlen, int dstrootlen, const ast
 	}
 
 	/* open the output file */
-	dst = create_file_and_output_header(dstfile, tempheader, srcfile_subpath);
+	dst = create_file_and_output_header(dstfile, "MAME Source Code", astring_c(srcfile_subpath));
 	if (dst == NULL)
 	{
 		fprintf(stderr, "Unable to write file '%s'\n", astring_c(dstfile));
@@ -548,9 +509,10 @@ static int output_file(file_type type, int srcrootlen, int dstrootlen, const ast
 	core_fprintf(dst, "<h3>Viewing File: ");
 	output_path_as_links(dst, srcfile_subpath, FALSE, link_to_file);
 	core_fprintf(dst, "</h3>");
+	astring_free((astring *)srcfile_subpath);
 
 	/* start with some tags */
-	core_fprintf(dst, "\t<pre class=\"source\">\n");
+	core_fprintf(dst, "\t<pre style=\"font-family:'Courier New','Courier',monospace; font-size:12px;\">\n");
 
 	/* iterate over lines in the source file */
 	while (core_fgets(srcline, ARRAY_LENGTH(srcline), src) != NULL)
@@ -564,7 +526,7 @@ static int output_file(file_type type, int srcrootlen, int dstrootlen, const ast
 		int curcol = 0;
 
 		/* start with the line number */
-		dstptr += sprintf(dstptr, "<span class=\"linenum\">%5d</span>&nbsp;&nbsp;", linenum++);
+		dstptr += sprintf(dstptr, "<span style=\"" LINENUM_STYLE "\">%5d</span>&nbsp;&nbsp;", linenum++);
 
 		/* iterate over characters in the source line */
 		for (srcptr = srcline; *srcptr != 0; )
@@ -576,7 +538,7 @@ static int output_file(file_type type, int srcrootlen, int dstrootlen, const ast
 			{
 				if (!in_comment && ch == comment_start[0] && strncmp(srcptr - 1, comment_start, strlen(comment_start)) == 0)
 				{
-					dstptr += sprintf(dstptr, "<span class=\"comment\">%s", comment_start_esc);
+					dstptr += sprintf(dstptr, "<span style=\"" COMMENT_STYLE "\">%s", comment_start_esc);
 					curcol += strlen(comment_start);
 					srcptr += strlen(comment_start) - 1;
 					ch = 0;
@@ -595,7 +557,7 @@ static int output_file(file_type type, int srcrootlen, int dstrootlen, const ast
 			/* track whether or not we are within an inline (C++-style) comment */
 			if (!in_quotes && !in_comment && !in_inline_comment && ch == comment_inline[0] && strncmp(srcptr - 1, comment_inline, strlen(comment_inline)) == 0)
 			{
-				dstptr += sprintf(dstptr, "<span class=\"comment\">%s", comment_inline_esc);
+				dstptr += sprintf(dstptr, "<span style=\"" COMMENT_STYLE "\">%s", comment_inline_esc);
 				curcol += strlen(comment_inline);
 				srcptr += strlen(comment_inline) - 1;
 				ch = 0;
@@ -619,7 +581,7 @@ static int output_file(file_type type, int srcrootlen, int dstrootlen, const ast
 				for (curtoken = token_table; curtoken->token != NULL; curtoken++)
 					if (strncmp(srcptr - 1, curtoken->token, toklength) == 0 && strlen(curtoken->token) == toklength)
 					{
-						dstptr += sprintf(dstptr, "<span class=\"%s\">%s</span>", curtoken->color, curtoken->token);
+						dstptr += sprintf(dstptr, "<span style=\"%s\">%s</span>", curtoken->color, curtoken->token);
 						curcol += strlen(curtoken->token);
 						srcptr += strlen(curtoken->token) - 1;
 						ch = 0;
@@ -651,7 +613,7 @@ static int output_file(file_type type, int srcrootlen, int dstrootlen, const ast
 				if (!in_comment && !in_inline_comment && !in_quotes && (ch == '"' || ch == '\''))
 				{
 					if (color_quotes)
-						dstptr += sprintf(dstptr, "<span class=\"string\">%c", ch);
+						dstptr += sprintf(dstptr, "<span style=\"" STRING_STYLE "\">%c", ch);
 					else
 						*dstptr++ = ch;
 					in_quotes = ch;
@@ -717,8 +679,7 @@ static int output_file(file_type type, int srcrootlen, int dstrootlen, const ast
 	core_fprintf(dst, "\t</pre>\n");
 
 	/* close the file */
-	output_footer_and_close_file(dst, tempfooter, srcfile_subpath);
-	astring_free((astring *)srcfile_subpath);
+	output_footer_and_close_file(dst);
 	core_fclose(src);
 	return 0;
 }
@@ -734,9 +695,8 @@ static int output_file(file_type type, int srcrootlen, int dstrootlen, const ast
     HTML file with a standard header
 -------------------------------------------------*/
 
-static core_file *create_file_and_output_header(const astring *filename, const astring *templatefile, const astring *path)
+static core_file *create_file_and_output_header(const astring *filename, const char *title, const char *subtitle)
 {
-	astring *modified;
 	core_file *file;
 
 	/* create the indexfile */
@@ -744,12 +704,37 @@ static core_file *create_file_and_output_header(const astring *filename, const a
 		return NULL;
 
 	/* print a header */
-	modified = astring_dup(templatefile);
-	astring_replacec(modified, 0, "<!--PATH-->", astring_c(path));
-	core_fwrite(file, astring_c(modified), astring_len(modified));
+	core_fprintf(file,
+		"<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">\n"
+		"\n"
+		"<html xmlns=\"http://www.w3.org/1999/xhtml\">\n"
+		"<head>\n"
+		"\t<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\" />\n"
+		"\t<title>%s</title>\n"
+		"\t<link rel=\"stylesheet\" href=\"http://mamedev.org/styles-site.css\" type=\"text/css\" />\n"
+		"</head>\n"
+		"\n"
+		"<body>\n"
+		"\t<div id=\"outer\">\n"
+		"\n"
+		"\t<div id=\"banner\">\n"
+		"\t<h1>%s</h1>\n"
+		"\t<h2>%s</h2>\n"
+		"\t</div>\n"
+		"\n"
+		"\t<div id=\"left\">\n"
+		"\t<div class=\"sidebar\">\n"
+		"\t<!--#include virtual=\"/links.txt\" -->\n"
+		"\t</div>\n"
+		"\t</div>\n"
+		"\n"
+		"\t<div id=\"center\">\n"
+		"\t<div class=\"content\">\n"
+		"\n",
+		title, title, (subtitle == NULL) ? "&nbsp;" : subtitle
+	);
 
 	/* return the file */
-	astring_free(modified);
 	return file;
 }
 
@@ -759,14 +744,17 @@ static core_file *create_file_and_output_header(const astring *filename, const a
     standard footer to an HTML file and close it
 -------------------------------------------------*/
 
-static void output_footer_and_close_file(core_file *file, const astring *templatefile, const astring *path)
+static void output_footer_and_close_file(core_file *file)
 {
-	astring *modified;
-
-	modified = astring_dup(templatefile);
-	astring_replacec(modified, 0, "<!--PATH-->", astring_c(path));
-	core_fwrite(file, astring_c(modified), astring_len(modified));
-	astring_free(modified);
+	core_fprintf(file,
+		"\n"
+		"\t</div>\n"
+		"\t</div>\n"
+		"\t</div>\n"
+		"</body>"
+		"\n"
+		"</html>\n"
+	);
 	core_fclose(file);
 }
 

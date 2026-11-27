@@ -17,22 +17,10 @@
     FUNCTION PROTOTYPES
 ***************************************************************************/
 
-/* ----- initialization ----- */
+/* initialization */
+void				debug_command_init(running_machine *machine);
 
-/* initializes the command system */
-void debug_command_init(running_machine *machine);
-
-
-
-/* ----- parameter validation ----- */
-
-/* validates a number parameter */
-int	debug_command_parameter_number(running_machine *machine, const char *param, UINT64 *result);
-
-/* validates a parameter as a cpu */
-int debug_command_parameter_cpu(running_machine *machine, const char *param, const device_config **result);
-
-/* validates a parameter as a cpu and retrieves the given address space */
-int debug_command_parameter_cpu_space(running_machine *machine, const char *param, int spacenum, const address_space **result);
+/*  parameter validation */
+int					debug_command_parameter_number(const char *param, UINT64 *result);
 
 #endif

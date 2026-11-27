@@ -50,9 +50,9 @@
  *****************************************************************************/
 
 #include "sndintrf.h"
+#include "deprecat.h"
 #include "streams.h"
 #include "cpuintrf.h"
-#include "cpuexec.h"
 #include "pokey.h"
 
 /*
@@ -157,8 +157,7 @@
 #define DIV_64		28		 /* divisor for 1.78979 MHz clock to 63.9211 kHz */
 #define DIV_15		114 	 /* divisor for 1.78979 MHz clock to 15.6999 kHz */
 
-typedef struct _pokey_state pokey_state;
-struct _pokey_state
+struct POKEYregisters
 {
 	INT32 counter[4];		/* channel counter */
 	INT32 divisor[4];		/* channel divisor (modulo value) */
@@ -169,26 +168,25 @@ struct _pokey_state
 	UINT32 samplepos_fract; /* sample position fractional part */
 	UINT32 samplepos_whole; /* sample position whole part */
 	UINT32 polyadjust;		/* polynome adjustment */
-	UINT32 p4;              /* poly4 index */
-	UINT32 p5;              /* poly5 index */
-	UINT32 p9;              /* poly9 index */
-	UINT32 p17;             /* poly17 index */
+    UINT32 p4;              /* poly4 index */
+    UINT32 p5;              /* poly5 index */
+    UINT32 p9;              /* poly9 index */
+    UINT32 p17;             /* poly17 index */
 	UINT32 r9;				/* rand9 index */
-	UINT32 r17;             /* rand17 index */
+    UINT32 r17;             /* rand17 index */
 	UINT32 clockmult;		/* clock multiplier */
-	const device_config *device;
-	sound_stream * channel; /* streams channel */
+    sound_stream * channel; /* streams channel */
 	emu_timer *timer[3]; 	/* timers for channel 1,2 and 4 events */
 	attotime timer_period[3];	/* computed periods for these timers */
 	int timer_param[3];		/* computed parameters for these timers */
 	emu_timer *rtimer;     /* timer for calculating the random offset */
 	emu_timer *ptimer[8];	/* pot timers */
-	devcb_resolved_read8 pot_r[8];
-	devcb_resolved_read8 allpot_r;
-	devcb_resolved_read8 serin_r;
-	devcb_resolved_write8 serout_w;
-	void (*interrupt_cb)(const device_config *device, int mask);
-	UINT8 AUDF[4];          /* AUDFx (D200, D202, D204, D206) */
+	read8_machine_func pot_r[8];
+	read8_machine_func allpot_r;
+	read8_machine_func serin_r;
+	write8_machine_func serout_w;
+	void (*interrupt_cb)(int mask);
+    UINT8 AUDF[4];          /* AUDFx (D200, D202, D204, D206) */
 	UINT8 AUDC[4];			/* AUDCx (D201, D203, D205, D207) */
 	UINT8 POTx[8];			/* POTx   (R/D200-D207) */
 	UINT8 AUDCTL;			/* AUDCTL (W/D208) */
@@ -201,10 +199,11 @@ struct _pokey_state
 	UINT8 IRQEN;			/* IRQEN  (W/D20E) */
 	UINT8 SKSTAT;			/* SKSTAT (R/D20F) */
 	UINT8 SKCTL;			/* SKCTL  (W/D20F) */
-	pokey_interface intf;
+	struct POKEYinterface intf;
 	attotime clock_period;
 	attotime ad_time_fast;
 	attotime ad_time_slow;
+	int index;
 
 	UINT8 poly4[0x0f];
 	UINT8 poly5[0x1f];
@@ -336,7 +335,7 @@ static TIMER_CALLBACK( pokey_pot_trigger );
 	chip->samplepos_whole++;											\
 	/* store sum of output signals into the buffer */					\
 	*buffer++ = (sum > 0x7fff) ? 0x7fff : sum;							\
-	samples--
+	length--
 
 #if HEAVY_MACRO_USAGE
 
@@ -357,7 +356,7 @@ static TIMER_CALLBACK( pokey_pot_trigger );
 		sum += chip->volume[CHAN3];										\
 	if( chip->output[CHAN4] ) 											\
 		sum += chip->volume[CHAN4];										\
-    while( samples > 0 )                                                 \
+    while( length > 0 )                                                 \
 	{																	\
 		if( chip->counter[CHAN1] < chip->samplepos_whole )				\
 		{																\
@@ -485,8 +484,8 @@ static TIMER_CALLBACK( pokey_pot_trigger );
 	if( chip->output[CHAN3] ) 											\
 		sum += chip->volume[CHAN3];										\
 	if( chip->output[CHAN4] ) 											\
-        sum += chip->volume[CHAN4];                                     \
-	while( samples > 0 )                                                 \
+        sum += chip->volume[CHAN4];                               		\
+    while( length > 0 )                                                 \
 	{																	\
 		UINT32 event = chip->samplepos_whole; 							\
 		UINT32 channel = SAMPLE;										\
@@ -524,20 +523,10 @@ static TIMER_CALLBACK( pokey_pot_trigger );
 #endif
 
 
-INLINE pokey_state *get_safe_token(const device_config *device)
+static void pokey_update(void *param, stream_sample_t **inputs, stream_sample_t **_buffer, int length)
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_POKEY);
-	return (pokey_state *)device->token;
-}
-
-
-static STREAM_UPDATE( pokey_update )
-{
-	pokey_state *chip = (pokey_state *)param;
-	stream_sample_t *buffer = outputs[0];
+	struct POKEYregisters *chip = param;
+	stream_sample_t *buffer = _buffer[0];
 	PROCESS_POKEY(chip);
 }
 
@@ -577,56 +566,58 @@ static void rand_init(UINT8 *rng, int size, int left, int right, int add)
 }
 
 
-static void register_for_save(pokey_state *chip, const device_config *device)
+static void register_for_save(struct POKEYregisters *chip, int index)
 {
-	state_save_register_device_item_array(device, 0, chip->counter);
-	state_save_register_device_item_array(device, 0, chip->divisor);
-	state_save_register_device_item_array(device, 0, chip->volume);
-	state_save_register_device_item_array(device, 0, chip->output);
-	state_save_register_device_item_array(device, 0, chip->audible);
-	state_save_register_device_item(device, 0, chip->samplepos_fract);
-	state_save_register_device_item(device, 0, chip->samplepos_whole);
-	state_save_register_device_item(device, 0, chip->polyadjust);
-	state_save_register_device_item(device, 0, chip->p4);
-	state_save_register_device_item(device, 0, chip->p5);
-	state_save_register_device_item(device, 0, chip->p9);
-	state_save_register_device_item(device, 0, chip->p17);
-	state_save_register_device_item(device, 0, chip->r9);
-	state_save_register_device_item(device, 0, chip->r17);
-	state_save_register_device_item(device, 0, chip->clockmult);
-	state_save_register_device_item(device, 0, chip->timer_period[0].seconds);
-	state_save_register_device_item(device, 0, chip->timer_period[0].attoseconds);
-	state_save_register_device_item(device, 0, chip->timer_period[1].seconds);
-	state_save_register_device_item(device, 0, chip->timer_period[1].attoseconds);
-	state_save_register_device_item(device, 0, chip->timer_period[2].seconds);
-	state_save_register_device_item(device, 0, chip->timer_period[2].attoseconds);
-	state_save_register_device_item_array(device, 0, chip->timer_param);
-	state_save_register_device_item_array(device, 0, chip->AUDF);
-	state_save_register_device_item_array(device, 0, chip->AUDC);
-	state_save_register_device_item_array(device, 0, chip->POTx);
-	state_save_register_device_item(device, 0, chip->AUDCTL);
-	state_save_register_device_item(device, 0, chip->ALLPOT);
-	state_save_register_device_item(device, 0, chip->KBCODE);
-	state_save_register_device_item(device, 0, chip->RANDOM);
-	state_save_register_device_item(device, 0, chip->SERIN);
-	state_save_register_device_item(device, 0, chip->SEROUT);
-	state_save_register_device_item(device, 0, chip->IRQST);
-	state_save_register_device_item(device, 0, chip->IRQEN);
-	state_save_register_device_item(device, 0, chip->SKSTAT);
-	state_save_register_device_item(device, 0, chip->SKCTL);
+	state_save_register_item_array("pokey", index, chip->counter);
+	state_save_register_item_array("pokey", index, chip->divisor);
+	state_save_register_item_array("pokey", index, chip->volume);
+	state_save_register_item_array("pokey", index, chip->output);
+	state_save_register_item_array("pokey", index, chip->audible);
+	state_save_register_item("pokey", index, chip->samplepos_fract);
+	state_save_register_item("pokey", index, chip->samplepos_whole);
+	state_save_register_item("pokey", index, chip->polyadjust);
+	state_save_register_item("pokey", index, chip->p4);
+	state_save_register_item("pokey", index, chip->p5);
+	state_save_register_item("pokey", index, chip->p9);
+	state_save_register_item("pokey", index, chip->p17);
+	state_save_register_item("pokey", index, chip->r9);
+	state_save_register_item("pokey", index, chip->r17);
+	state_save_register_item("pokey", index, chip->clockmult);
+	state_save_register_item("pokey", index, chip->timer_period[0].seconds);
+	state_save_register_item("pokey", index, chip->timer_period[0].attoseconds);
+	state_save_register_item("pokey", index, chip->timer_period[1].seconds);
+	state_save_register_item("pokey", index, chip->timer_period[1].attoseconds);
+	state_save_register_item("pokey", index, chip->timer_period[2].seconds);
+	state_save_register_item("pokey", index, chip->timer_period[2].attoseconds);
+	state_save_register_item_array("pokey", index, chip->timer_param);
+	state_save_register_item_array("pokey", index, chip->AUDF);
+	state_save_register_item_array("pokey", index, chip->AUDC);
+	state_save_register_item_array("pokey", index, chip->POTx);
+	state_save_register_item("pokey", index, chip->AUDCTL);
+	state_save_register_item("pokey", index, chip->ALLPOT);
+	state_save_register_item("pokey", index, chip->KBCODE);
+	state_save_register_item("pokey", index, chip->RANDOM);
+	state_save_register_item("pokey", index, chip->SERIN);
+	state_save_register_item("pokey", index, chip->SEROUT);
+	state_save_register_item("pokey", index, chip->IRQST);
+	state_save_register_item("pokey", index, chip->IRQEN);
+	state_save_register_item("pokey", index, chip->SKSTAT);
+	state_save_register_item("pokey", index, chip->SKCTL);
 }
 
 
-static DEVICE_START( pokey )
+static void *pokey_start(int sndindex, int clock, const void *config)
 {
-	pokey_state *chip = get_safe_token(device);
-	int sample_rate = device->clock;
-	int i;
+	struct POKEYregisters *chip;
+	int sample_rate = clock;
 
-	if (device->static_config)
-		memcpy(&chip->intf, device->static_config, sizeof(pokey_interface));
-	chip->device = device;
-	chip->clock_period = ATTOTIME_IN_HZ(device->clock);
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
+
+	if (config)
+		memcpy(&chip->intf, config, sizeof(struct POKEYinterface));
+	chip->clock_period = ATTOTIME_IN_HZ(clock);
+	chip->index = sndindex;
 
 	/* calculate the A/D times
      * In normal, slow mode (SKCTL bit SK_PADDLE is clear) the conversion
@@ -635,8 +626,8 @@ static DEVICE_START( pokey )
      * In quick mode (SK_PADDLE set) the conversion is done very fast
      * (takes two scanlines) but the result is not as accurate.
      */
-	chip->ad_time_fast = attotime_div(attotime_mul(ATTOTIME_IN_NSEC(64000*2/228), FREQ_17_EXACT), device->clock);
-	chip->ad_time_slow = attotime_div(attotime_mul(ATTOTIME_IN_NSEC(64000      ), FREQ_17_EXACT), device->clock);
+	chip->ad_time_fast = attotime_div(attotime_mul(ATTOTIME_IN_NSEC(64000*2/228), FREQ_17_EXACT), clock);
+	chip->ad_time_slow = attotime_div(attotime_mul(ATTOTIME_IN_NSEC(64000      ), FREQ_17_EXACT), clock);
 
 	/* initialize the poly counters */
 	poly_init(chip->poly4,   4, 3, 1, 0x00004);
@@ -648,7 +639,7 @@ static DEVICE_START( pokey )
 	rand_init(chip->rand9,   9, 8, 1, 0x00180);
 	rand_init(chip->rand17, 17,16, 1, 0x1c000);
 
-	chip->samplerate_24_8 = (device->clock << 8) / sample_rate;
+	chip->samplerate_24_8 = (clock << 8) / sample_rate;
 	chip->divisor[CHAN1] = 4;
 	chip->divisor[CHAN2] = 4;
 	chip->divisor[CHAN3] = 4;
@@ -656,30 +647,44 @@ static DEVICE_START( pokey )
 	chip->clockmult = DIV_64;
 	chip->KBCODE = 0x09;		 /* Atari 800 'no key' */
 	chip->SKCTL = SK_RESET;	 /* let the RNG run after reset */
-	chip->rtimer = timer_alloc(device->machine,  NULL, NULL);
+	chip->rtimer = timer_alloc(NULL, NULL);
 
-	chip->timer[0] = timer_alloc(device->machine, pokey_timer_expire, chip);
-	chip->timer[1] = timer_alloc(device->machine, pokey_timer_expire, chip);
-	chip->timer[2] = timer_alloc(device->machine, pokey_timer_expire, chip);
+	chip->timer[0] = timer_alloc(pokey_timer_expire, chip);
+	chip->timer[1] = timer_alloc(pokey_timer_expire, chip);
+	chip->timer[2] = timer_alloc(pokey_timer_expire, chip);
 
-	for (i=0; i<8; i++)
-	{
-		chip->ptimer[i] = timer_alloc(device->machine, pokey_pot_trigger, chip);
-		devcb_resolve_read8(&chip->pot_r[i], &chip->intf.pot_r[i], device);
-	}
-	devcb_resolve_read8(&chip->allpot_r, &chip->intf.allpot_r, device);
-	devcb_resolve_read8(&chip->serin_r, &chip->intf.serin_r, device);
-	devcb_resolve_write8(&chip->serout_w, &chip->intf.serout_w, device);
+	chip->ptimer[0] = timer_alloc(pokey_pot_trigger, chip);
+	chip->ptimer[1] = timer_alloc(pokey_pot_trigger, chip);
+	chip->ptimer[2] = timer_alloc(pokey_pot_trigger, chip);
+	chip->ptimer[3] = timer_alloc(pokey_pot_trigger, chip);
+	chip->ptimer[4] = timer_alloc(pokey_pot_trigger, chip);
+	chip->ptimer[5] = timer_alloc(pokey_pot_trigger, chip);
+	chip->ptimer[6] = timer_alloc(pokey_pot_trigger, chip);
+	chip->ptimer[7] = timer_alloc(pokey_pot_trigger, chip);
+
+	chip->pot_r[0] = chip->intf.pot_r[0];
+	chip->pot_r[1] = chip->intf.pot_r[1];
+	chip->pot_r[2] = chip->intf.pot_r[2];
+	chip->pot_r[3] = chip->intf.pot_r[3];
+	chip->pot_r[4] = chip->intf.pot_r[4];
+	chip->pot_r[5] = chip->intf.pot_r[5];
+	chip->pot_r[6] = chip->intf.pot_r[6];
+	chip->pot_r[7] = chip->intf.pot_r[7];
+	chip->allpot_r = chip->intf.allpot_r;
+	chip->serin_r = chip->intf.serin_r;
+	chip->serout_w = chip->intf.serout_w;
 	chip->interrupt_cb = chip->intf.interrupt_cb;
 
-	chip->channel = stream_create(device, 0, 1, sample_rate, chip, pokey_update);
+	chip->channel = stream_create(0, 1, sample_rate, chip, pokey_update);
 
-	register_for_save(chip, device);
+	register_for_save(chip, sndindex);
+
+    return chip;
 }
 
 static TIMER_CALLBACK( pokey_timer_expire )
 {
-	pokey_state *p = (pokey_state *)ptr;
+	struct POKEYregisters *p = ptr;
 	int timers = param;
 
 	LOG_TIMER(("POKEY #%p timer %d with IRQEN $%02x\n", p, timers, p->IRQEN));
@@ -693,7 +698,7 @@ static TIMER_CALLBACK( pokey_timer_expire )
 		p->IRQST |= timers;
         /* call back an application supplied function to handle the interrupt */
 		if( p->interrupt_cb )
-			(*p->interrupt_cb)(p->device, timers);
+			(*p->interrupt_cb)(timers);
     }
 }
 
@@ -747,44 +752,44 @@ static char *audctl2str(int val)
     return buff;
 }
 
-static TIMER_CALLBACK( pokey_serin_ready_cb )
+static TIMER_CALLBACK( pokey_serin_ready )
 {
-	pokey_state *p = (pokey_state *)ptr;
+	struct POKEYregisters *p = ptr;
     if( p->IRQEN & IRQ_SERIN )
 	{
 		/* set the enabled timer irq status bits */
 		p->IRQST |= IRQ_SERIN;
 		/* call back an application supplied function to handle the interrupt */
 		if( p->interrupt_cb )
-			(*p->interrupt_cb)(p->device, IRQ_SERIN);
+			(*p->interrupt_cb)(IRQ_SERIN);
 	}
 }
 
-static TIMER_CALLBACK( pokey_serout_ready_cb )
+static TIMER_CALLBACK( pokey_serout_ready )
 {
-	pokey_state *p = (pokey_state *)ptr;
+	struct POKEYregisters *p = ptr;
     if( p->IRQEN & IRQ_SEROR )
 	{
 		p->IRQST |= IRQ_SEROR;
 		if( p->interrupt_cb )
-			(*p->interrupt_cb)(p->device, IRQ_SEROR);
+			(*p->interrupt_cb)(IRQ_SEROR);
 	}
 }
 
 static TIMER_CALLBACK( pokey_serout_complete )
 {
-	pokey_state *p = (pokey_state *)ptr;
+	struct POKEYregisters *p = ptr;
     if( p->IRQEN & IRQ_SEROC )
 	{
 		p->IRQST |= IRQ_SEROC;
 		if( p->interrupt_cb )
-			(*p->interrupt_cb)(p->device, IRQ_SEROC);
+			(*p->interrupt_cb)(IRQ_SEROC);
 	}
 }
 
 static TIMER_CALLBACK( pokey_pot_trigger )
 {
-	pokey_state *p = (pokey_state *)ptr;
+	struct POKEYregisters *p = ptr;
 	int pot = param;
 	LOG(("POKEY #%p POT%d triggers after %dus\n", p, pot, (int)(1000000 * attotime_to_double(timer_timeelapsed(p->ptimer[pot])))));
 	p->ALLPOT &= ~(1 << pot);	/* set the enabled timer irq status bits */
@@ -792,7 +797,7 @@ static TIMER_CALLBACK( pokey_pot_trigger )
 
 #define AD_TIME  ((p->SKCTL & SK_PADDLE) ? p->ad_time_fast : p->ad_time_slow)
 
-static void pokey_potgo(pokey_state *p)
+static void pokey_potgo(struct POKEYregisters *p)
 {
     int pot;
 
@@ -803,11 +808,11 @@ static void pokey_potgo(pokey_state *p)
     for( pot = 0; pot < 8; pot++ )
 	{
 		p->POTx[pot] = 0xff;
-		if( p->pot_r[pot].read )
+		if( p->pot_r[pot] )
 		{
-			int r = devcb_call_read8(&p->pot_r[pot], pot);
+			int r = (*p->pot_r[pot])(Machine, pot);
 
-			LOG(("POKEY %s pot_r(%d) returned $%02x\n", p->device->tag, pot, r));
+			LOG(("POKEY #%d pot_r(%d) returned $%02x\n", p->index, pot, r));
 			if( r != -1 )
 			{
 				if (r > 228)
@@ -821,18 +826,26 @@ static void pokey_potgo(pokey_state *p)
 	}
 }
 
-READ8_DEVICE_HANDLER( pokey_r )
+static int pokey_register_r(int chip, int offs)
 {
-	pokey_state *p = get_safe_token(device);
-	int data = 0, pot;
+	struct POKEYregisters *p = sndti_token(SOUND_POKEY, chip);
+    int data = 0, pot;
 	UINT32 adjust = 0;
 
-	switch (offset & 15)
+#ifdef MAME_DEBUG
+	if( !p )
+	{
+		logerror("POKEY #%d is >= number of Pokeys!\n", chip);
+		return data;
+	}
+#endif
+
+    switch (offs & 15)
 	{
 	case POT0_C: case POT1_C: case POT2_C: case POT3_C:
 	case POT4_C: case POT5_C: case POT6_C: case POT7_C:
-		pot = offset & 7;
-		if( p->pot_r[pot].read )
+		pot = offs & 7;
+		if( p->pot_r[pot] )
 		{
 			/*
              * If the conversion is not yet finished (ptimer running),
@@ -842,16 +855,16 @@ READ8_DEVICE_HANDLER( pokey_r )
 			if( p->ALLPOT & (1 << pot) )
 			{
 				data = timer_timeelapsed(p->ptimer[pot]).attoseconds / AD_TIME.attoseconds;
-				LOG(("POKEY '%s' read POT%d (interpolated) $%02x\n", p->device->tag, pot, data));
+				LOG(("POKEY #%d read POT%d (interpolated) $%02x\n", chip, pot, data));
             }
 			else
 			{
 				data = p->POTx[pot];
-				LOG(("POKEY '%s' read POT%d (final value)  $%02x\n", p->device->tag, pot, data));
+				LOG(("POKEY #%d read POT%d (final value)  $%02x\n", chip, pot, data));
 			}
 		}
 		else
-			logerror("%s: warning - read '%s' POT%d\n", cpuexec_describe_context(p->device->machine), p->device->tag, pot);
+		logerror("PC %04x: warning - read p[chip] #%d POT%d\n", activecpu_get_pc(), chip, pot);
 		break;
 
     case ALLPOT_C:
@@ -859,20 +872,20 @@ READ8_DEVICE_HANDLER( pokey_r )
          * If the 2 least significant bits of SKCTL are 0, the ALLPOTs
          * are disabled (SKRESET). Thanks to MikeJ for pointing this out.
          ****************************************************************/
-		if( (p->SKCTL & SK_RESET) == 0)
-		{
-			data = 0;
-			LOG(("POKEY '%s' ALLPOT internal $%02x (reset)\n", p->device->tag, data));
+    	if( (p->SKCTL & SK_RESET) == 0)
+    	{
+    		data = 0;
+			LOG(("POKEY #%d ALLPOT internal $%02x (reset)\n", chip, data));
 		}
-		else if( p->allpot_r.read )
+		else if( p->allpot_r )
 		{
-			data = devcb_call_read8(&p->allpot_r, offset);
-			LOG(("POKEY '%s' ALLPOT callback $%02x\n", p->device->tag, data));
+			data = (*p->allpot_r)(Machine, offs);
+			LOG(("POKEY #%d ALLPOT callback $%02x\n", chip, data));
 		}
 		else
 		{
 			data = p->ALLPOT;
-			LOG(("POKEY '%s' ALLPOT internal $%02x\n", p->device->tag, data));
+			LOG(("POKEY #%d ALLPOT internal $%02x\n", chip, data));
 		}
 		break;
 
@@ -900,75 +913,101 @@ READ8_DEVICE_HANDLER( pokey_r )
 			adjust = 1;
 			p->r9 = 0;
 			p->r17 = 0;
-            LOG_RAND(("POKEY '%s' rand17 frozen (SKCTL): $%02x\n", p->device->tag, p->RANDOM));
+            LOG_RAND(("POKEY #%d rand17 frozen (SKCTL): $%02x\n", chip, p->RANDOM));
 		}
 		if( p->AUDCTL & POLY9 )
 		{
 			p->RANDOM = p->rand9[p->r9];
-			LOG_RAND(("POKEY '%s' adjust %u rand9[$%05x]: $%02x\n", p->device->tag, adjust, p->r9, p->RANDOM));
+			LOG_RAND(("POKEY #%d adjust %u rand9[$%05x]: $%02x\n", chip, adjust, p->r9, p->RANDOM));
 		}
 		else
 		{
 			p->RANDOM = p->rand17[p->r17];
-			LOG_RAND(("POKEY '%s' adjust %u rand17[$%05x]: $%02x\n", p->device->tag, adjust, p->r17, p->RANDOM));
+			LOG_RAND(("POKEY #%d adjust %u rand17[$%05x]: $%02x\n", chip, adjust, p->r17, p->RANDOM));
 		}
 		if (adjust > 0)
-			timer_adjust_oneshot(p->rtimer, attotime_never, 0);
+        	timer_adjust_oneshot(p->rtimer, attotime_never, 0);
 		data = p->RANDOM ^ 0xff;
 		break;
 
 	case SERIN_C:
-		if( p->serin_r.read )
-			p->SERIN = devcb_call_read8(&p->serin_r, offset);
+		if( p->serin_r )
+			p->SERIN = (*p->serin_r)(Machine, offs);
 		data = p->SERIN;
-		LOG(("POKEY '%s' SERIN  $%02x\n", p->device->tag, data));
+		LOG(("POKEY #%d SERIN  $%02x\n", chip, data));
 		break;
 
 	case IRQST_C:
 		/* IRQST is an active low input port; we keep it active high */
 		/* internally to ease the (un-)masking of bits */
 		data = p->IRQST ^ 0xff;
-		LOG(("POKEY '%s' IRQST  $%02x\n", p->device->tag, data));
+		LOG(("POKEY #%d IRQST  $%02x\n", chip, data));
 		break;
 
 	case SKSTAT_C:
 		/* SKSTAT is also an active low input port */
 		data = p->SKSTAT ^ 0xff;
-		LOG(("POKEY '%s' SKSTAT $%02x\n", p->device->tag, data));
+		LOG(("POKEY #%d SKSTAT $%02x\n", chip, data));
 		break;
 
 	default:
-		LOG(("POKEY '%s' register $%02x\n", p->device->tag, offset));
+		LOG(("POKEY #%d register $%02x\n", chip, offs));
         break;
     }
     return data;
 }
 
+READ8_HANDLER( pokey1_r )
+{
+	return pokey_register_r(0, offset);
+}
+
+READ8_HANDLER( pokey2_r )
+{
+	return pokey_register_r(1, offset);
+}
+
+READ8_HANDLER( pokey3_r )
+{
+	return pokey_register_r(2, offset);
+}
+
+READ8_HANDLER( pokey4_r )
+{
+	return pokey_register_r(3, offset);
+}
+
 READ8_HANDLER( quad_pokey_r )
 {
-	static const char *const devname[4] = { "pokey1", "pokey2", "pokey3", "pokey4" };
 	int pokey_num = (offset >> 3) & ~0x04;
 	int control = (offset & 0x20) >> 2;
 	int pokey_reg = (offset % 8) | control;
 
-	return pokey_r(devtag_get_device(space->machine, devname[pokey_num]), pokey_reg);
+	return pokey_register_r(pokey_num, pokey_reg);
 }
 
 
-WRITE8_DEVICE_HANDLER( pokey_w )
+static void pokey_register_w(int chip, int offs, int data)
 {
-	pokey_state *p = get_safe_token(device);
+	struct POKEYregisters *p = sndti_token(SOUND_POKEY, chip);
 	int ch_mask = 0, new_val;
 
+#ifdef MAME_DEBUG
+	if( !p )
+	{
+		logerror("POKEY #%d is >= number of Pokeys!\n", chip);
+		return;
+	}
+#endif
 	stream_update(p->channel);
 
     /* determine which address was changed */
-	switch (offset & 15)
+	switch (offs & 15)
     {
     case AUDF1_C:
 		if( data == p->AUDF[CHAN1] )
             return;
-		LOG_SOUND(("POKEY '%s' AUDF1  $%02x\n", p->device->tag, data));
+		LOG_SOUND(("POKEY #%d AUDF1  $%02x\n", chip, data));
 		p->AUDF[CHAN1] = data;
         ch_mask = 1 << CHAN1;
 		if( p->AUDCTL & CH12_JOINED )		/* if ch 1&2 tied together */
@@ -978,7 +1017,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
     case AUDC1_C:
 		if( data == p->AUDC[CHAN1] )
             return;
-		LOG_SOUND(("POKEY '%s' AUDC1  $%02x (%s)\n", p->device->tag, data, audc2str(data)));
+		LOG_SOUND(("POKEY #%d AUDC1  $%02x (%s)\n", chip, data, audc2str(data)));
 		p->AUDC[CHAN1] = data;
         ch_mask = 1 << CHAN1;
         break;
@@ -986,7 +1025,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
     case AUDF2_C:
 		if( data == p->AUDF[CHAN2] )
             return;
-		LOG_SOUND(("POKEY '%s' AUDF2  $%02x\n", p->device->tag, data));
+		LOG_SOUND(("POKEY #%d AUDF2  $%02x\n", chip, data));
 		p->AUDF[CHAN2] = data;
         ch_mask = 1 << CHAN2;
         break;
@@ -994,7 +1033,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
     case AUDC2_C:
 		if( data == p->AUDC[CHAN2] )
             return;
-		LOG_SOUND(("POKEY '%s' AUDC2  $%02x (%s)\n", p->device->tag, data, audc2str(data)));
+		LOG_SOUND(("POKEY #%d AUDC2  $%02x (%s)\n", chip, data, audc2str(data)));
 		p->AUDC[CHAN2] = data;
         ch_mask = 1 << CHAN2;
         break;
@@ -1002,7 +1041,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
     case AUDF3_C:
 		if( data == p->AUDF[CHAN3] )
             return;
-		LOG_SOUND(("POKEY '%s' AUDF3  $%02x\n", p->device->tag, data));
+		LOG_SOUND(("POKEY #%d AUDF3  $%02x\n", chip, data));
 		p->AUDF[CHAN3] = data;
         ch_mask = 1 << CHAN3;
 
@@ -1013,7 +1052,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
     case AUDC3_C:
 		if( data == p->AUDC[CHAN3] )
             return;
-		LOG_SOUND(("POKEY '%s' AUDC3  $%02x (%s)\n", p->device->tag, data, audc2str(data)));
+		LOG_SOUND(("POKEY #%d AUDC3  $%02x (%s)\n", chip, data, audc2str(data)));
 		p->AUDC[CHAN3] = data;
         ch_mask = 1 << CHAN3;
         break;
@@ -1021,7 +1060,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
     case AUDF4_C:
 		if( data == p->AUDF[CHAN4] )
             return;
-		LOG_SOUND(("POKEY '%s' AUDF4  $%02x\n", p->device->tag, data));
+		LOG_SOUND(("POKEY #%d AUDF4  $%02x\n", chip, data));
 		p->AUDF[CHAN4] = data;
         ch_mask = 1 << CHAN4;
         break;
@@ -1029,7 +1068,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
     case AUDC4_C:
 		if( data == p->AUDC[CHAN4] )
             return;
-		LOG_SOUND(("POKEY '%s' AUDC4  $%02x (%s)\n", p->device->tag, data, audc2str(data)));
+		LOG_SOUND(("POKEY #%d AUDC4  $%02x (%s)\n", chip, data, audc2str(data)));
 		p->AUDC[CHAN4] = data;
         ch_mask = 1 << CHAN4;
         break;
@@ -1037,7 +1076,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
     case AUDCTL_C:
 		if( data == p->AUDCTL )
             return;
-		LOG_SOUND(("POKEY '%s' AUDCTL $%02x (%s)\n", p->device->tag, data, audctl2str(data)));
+		LOG_SOUND(("POKEY #%d AUDCTL $%02x (%s)\n", chip, data, audctl2str(data)));
 		p->AUDCTL = data;
         ch_mask = 15;       /* all channels */
         /* determine the base multiplier for the 'div by n' calculations */
@@ -1046,7 +1085,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
 
     case STIMER_C:
         /* first remove any existing timers */
-		LOG_TIMER(("POKEY '%s' STIMER $%02x\n", p->device->tag, data));
+		LOG_TIMER(("POKEY #%d STIMER $%02x\n", chip, data));
 
 		timer_adjust_oneshot(p->timer[TIMER1], attotime_never, p->timer_param[TIMER1]);
 		timer_adjust_oneshot(p->timer[TIMER2], attotime_never, p->timer_param[TIMER2]);
@@ -1064,10 +1103,10 @@ WRITE8_DEVICE_HANDLER( pokey_w )
         {
 			if( p->divisor[CHAN2] > 4 )
 			{
-				LOG_TIMER(("POKEY '%s' timer1+2 after %d clocks\n", p->device->tag, p->divisor[CHAN2]));
+				LOG_TIMER(("POKEY #%d timer1+2 after %d clocks\n", chip, p->divisor[CHAN2]));
 				/* set timer #1 _and_ #2 event after timer_div clocks of joined CHAN1+CHAN2 */
 				p->timer_period[TIMER2] = attotime_mul(p->clock_period, p->divisor[CHAN2]);
-				p->timer_param[TIMER2] = IRQ_TIMR2|IRQ_TIMR1;
+				p->timer_param[TIMER2] = (chip<<3)|IRQ_TIMR2|IRQ_TIMR1;
 				timer_adjust_periodic(p->timer[TIMER2], p->timer_period[TIMER2], p->timer_param[TIMER2], p->timer_period[TIMER2]);
 			}
         }
@@ -1075,19 +1114,19 @@ WRITE8_DEVICE_HANDLER( pokey_w )
         {
 			if( p->divisor[CHAN1] > 4 )
 			{
-				LOG_TIMER(("POKEY '%s' timer1 after %d clocks\n", p->device->tag, p->divisor[CHAN1]));
+				LOG_TIMER(("POKEY #%d timer1 after %d clocks\n", chip, p->divisor[CHAN1]));
 				/* set timer #1 event after timer_div clocks of CHAN1 */
 				p->timer_period[TIMER1] = attotime_mul(p->clock_period, p->divisor[CHAN1]);
-				p->timer_param[TIMER1] = IRQ_TIMR1;
+				p->timer_param[TIMER1] = (chip<<3)|IRQ_TIMR1;
 				timer_adjust_periodic(p->timer[TIMER1], p->timer_period[TIMER1], p->timer_param[TIMER1], p->timer_period[TIMER1]);
 			}
 
 			if( p->divisor[CHAN2] > 4 )
 			{
-				LOG_TIMER(("POKEY '%s' timer2 after %d clocks\n", p->device->tag, p->divisor[CHAN2]));
+				LOG_TIMER(("POKEY #%d timer2 after %d clocks\n", chip, p->divisor[CHAN2]));
 				/* set timer #2 event after timer_div clocks of CHAN2 */
 				p->timer_period[TIMER2] = attotime_mul(p->clock_period, p->divisor[CHAN2]);
-				p->timer_param[TIMER2] = IRQ_TIMR2;
+				p->timer_param[TIMER2] = (chip<<3)|IRQ_TIMR2;
 				timer_adjust_periodic(p->timer[TIMER2], p->timer_period[TIMER2], p->timer_param[TIMER2], p->timer_period[TIMER2]);
 			}
         }
@@ -1101,10 +1140,10 @@ WRITE8_DEVICE_HANDLER( pokey_w )
             {
 				if( p->divisor[CHAN4] > 4 )
 				{
-					LOG_TIMER(("POKEY '%s' timer4 after %d clocks\n", p->device->tag, p->divisor[CHAN4]));
+					LOG_TIMER(("POKEY #%d timer4 after %d clocks\n", chip, p->divisor[CHAN4]));
 					/* set timer #4 event after timer_div clocks of CHAN4 */
 					p->timer_period[TIMER4] = attotime_mul(p->clock_period, p->divisor[CHAN4]);
-					p->timer_param[TIMER4] = IRQ_TIMR4;
+					p->timer_param[TIMER4] = (chip<<3)|IRQ_TIMR4;
 					timer_adjust_periodic(p->timer[TIMER4], p->timer_period[TIMER4], p->timer_param[TIMER4], p->timer_period[TIMER4]);
 				}
             }
@@ -1113,10 +1152,10 @@ WRITE8_DEVICE_HANDLER( pokey_w )
         {
 			if( p->divisor[CHAN4] > 4 )
 			{
-				LOG_TIMER(("POKEY '%s' timer4 after %d clocks\n", p->device->tag, p->divisor[CHAN4]));
+				LOG_TIMER(("POKEY #%d timer4 after %d clocks\n", chip, p->divisor[CHAN4]));
 				/* set timer #4 event after timer_div clocks of CHAN4 */
 				p->timer_period[TIMER4] = attotime_mul(p->clock_period, p->divisor[CHAN4]);
-				p->timer_param[TIMER4] = IRQ_TIMR4;
+				p->timer_param[TIMER4] = (chip<<3)|IRQ_TIMR4;
 				timer_adjust_periodic(p->timer[TIMER4], p->timer_period[TIMER4], p->timer_param[TIMER4], p->timer_period[TIMER4]);
 			}
         }
@@ -1128,31 +1167,32 @@ WRITE8_DEVICE_HANDLER( pokey_w )
 
     case SKREST_C:
         /* reset SKSTAT */
-		LOG(("POKEY '%s' SKREST $%02x\n", p->device->tag, data));
+		LOG(("POKEY #%d SKREST $%02x\n", chip, data));
 		p->SKSTAT &= ~(SK_FRAME|SK_OVERRUN|SK_KBERR);
         break;
 
     case POTGO_C:
-		LOG(("POKEY '%s' POTGO  $%02x\n", p->device->tag, data));
+		LOG(("POKEY #%d POTGO  $%02x\n", chip, data));
 		pokey_potgo(p);
         break;
 
     case SEROUT_C:
-		LOG(("POKEY '%s' SEROUT $%02x\n", p->device->tag, data));
-		devcb_call_write8(&p->serout_w, offset, data);
+		LOG(("POKEY #%d SEROUT $%02x\n", chip, data));
+		if (p->serout_w)
+			(*p->serout_w)(Machine, offs, data);
 		p->SKSTAT |= SK_SEROUT;
         /*
          * These are arbitrary values, tested with some custom boot
          * loaders from Ballblazer and Escape from Fractalus
          * The real times are unknown
          */
-        timer_set(device->machine, ATTOTIME_IN_USEC(200), p, 0, pokey_serout_ready_cb);
+        timer_set(ATTOTIME_IN_USEC(200), p, 0, pokey_serout_ready);
         /* 10 bits (assumption 1 start, 8 data and 1 stop bit) take how long? */
-        timer_set(device->machine, ATTOTIME_IN_USEC(2000), p, 0, pokey_serout_complete);
+        timer_set(ATTOTIME_IN_USEC(2000), p, 0, pokey_serout_complete);
         break;
 
     case IRQEN_C:
-		LOG(("POKEY '%s' IRQEN  $%02x\n", p->device->tag, data));
+		LOG(("POKEY #%d IRQEN  $%02x\n", chip, data));
 
         /* acknowledge one or more IRQST bits ? */
 		if( p->IRQST & ~data )
@@ -1178,12 +1218,12 @@ WRITE8_DEVICE_HANDLER( pokey_w )
     case SKCTL_C:
 		if( data == p->SKCTL )
             return;
-		LOG(("POKEY '%s' SKCTL  $%02x\n", p->device->tag, data));
+		LOG(("POKEY #%d SKCTL  $%02x\n", chip, data));
 		p->SKCTL = data;
         if( !(data & SK_RESET) )
         {
-            pokey_w(device, IRQEN_C,  0);
-            pokey_w(device, SKREST_C, 0);
+            pokey_register_w(chip, IRQEN_C,  0);
+            pokey_register_w(chip, SKREST_C, 0);
         }
         break;
     }
@@ -1206,7 +1246,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
         else
 			new_val = (p->AUDF[CHAN1] + DIVADD_LOCLK) * p->clockmult;
 
-		LOG_SOUND(("POKEY '%s' chan1 %d\n", p->device->tag, new_val));
+		LOG_SOUND(("POKEY #%d chan1 %d\n", chip, new_val));
 
 		p->volume[CHAN1] = (p->AUDC[CHAN1] & VOLUME_MASK) * POKEY_DEFAULT_GAIN;
         p->divisor[CHAN1] = new_val;
@@ -1236,12 +1276,12 @@ WRITE8_DEVICE_HANDLER( pokey_w )
 				new_val = p->AUDF[CHAN2] * 256 + p->AUDF[CHAN1] + DIVADD_HICLK_JOINED;
             else
 				new_val = (p->AUDF[CHAN2] * 256 + p->AUDF[CHAN1] + DIVADD_LOCLK) * p->clockmult;
-			LOG_SOUND(("POKEY '%s' chan1+2 %d\n", p->device->tag, new_val));
+			LOG_SOUND(("POKEY #%d chan1+2 %d\n", chip, new_val));
         }
         else
 		{
 			new_val = (p->AUDF[CHAN2] + DIVADD_LOCLK) * p->clockmult;
-			LOG_SOUND(("POKEY '%s' chan2 %d\n", p->device->tag, new_val));
+			LOG_SOUND(("POKEY #%d chan2 %d\n", chip, new_val));
 		}
 
 		p->volume[CHAN2] = (p->AUDC[CHAN2] & VOLUME_MASK) * POKEY_DEFAULT_GAIN;
@@ -1271,7 +1311,7 @@ WRITE8_DEVICE_HANDLER( pokey_w )
         else
 			new_val = (p->AUDF[CHAN3] + DIVADD_LOCLK) * p->clockmult;
 
-		LOG_SOUND(("POKEY '%s' chan3 %d\n", p->device->tag, new_val));
+		LOG_SOUND(("POKEY #%d chan3 %d\n", chip, new_val));
 
 		p->volume[CHAN3] = (p->AUDC[CHAN3] & VOLUME_MASK) * POKEY_DEFAULT_GAIN;
 		p->divisor[CHAN3] = new_val;
@@ -1301,12 +1341,12 @@ WRITE8_DEVICE_HANDLER( pokey_w )
 				new_val = p->AUDF[CHAN4] * 256 + p->AUDF[CHAN3] + DIVADD_HICLK_JOINED;
             else
 				new_val = (p->AUDF[CHAN4] * 256 + p->AUDF[CHAN3] + DIVADD_LOCLK) * p->clockmult;
-			LOG_SOUND(("POKEY '%s' chan3+4 %d\n", p->device->tag, new_val));
+			LOG_SOUND(("POKEY #%d chan3+4 %d\n", chip, new_val));
         }
         else
 		{
 			new_val = (p->AUDF[CHAN4] + DIVADD_LOCLK) * p->clockmult;
-			LOG_SOUND(("POKEY '%s' chan4 %d\n", p->device->tag, new_val));
+			LOG_SOUND(("POKEY #%d chan4 %d\n", chip, new_val));
 		}
 
 		p->volume[CHAN4] = (p->AUDC[CHAN4] & VOLUME_MASK) * POKEY_DEFAULT_GAIN;
@@ -1330,26 +1370,63 @@ WRITE8_DEVICE_HANDLER( pokey_w )
     }
 }
 
+WRITE8_HANDLER( pokey1_w )
+{
+	pokey_register_w(0,offset,data);
+}
+
+WRITE8_HANDLER( pokey2_w )
+{
+    pokey_register_w(1,offset,data);
+}
+
+WRITE8_HANDLER( pokey3_w )
+{
+    pokey_register_w(2,offset,data);
+}
+
+WRITE8_HANDLER( pokey4_w )
+{
+    pokey_register_w(3,offset,data);
+}
+
 WRITE8_HANDLER( quad_pokey_w )
 {
-	static const char *const devname[4] = { "pokey1", "pokey2", "pokey3", "pokey4" };
     int pokey_num = (offset >> 3) & ~0x04;
     int control = (offset & 0x20) >> 2;
     int pokey_reg = (offset % 8) | control;
 
-    pokey_w(devtag_get_device(space->machine, devname[pokey_num]), pokey_reg, data);
+    pokey_register_w(pokey_num, pokey_reg, data);
 }
 
-void pokey_serin_ready(const device_config *device, int after)
+void pokey1_serin_ready(int after)
 {
-	pokey_state *p = get_safe_token(device);
-	timer_set(device->machine, attotime_mul(p->clock_period, after), p, 0, pokey_serin_ready_cb);
+	struct POKEYregisters *p = sndti_token(SOUND_POKEY, 0);
+	timer_set(attotime_mul(p->clock_period, after), p, 0, pokey_serin_ready);
 }
 
-void pokey_break_w(const device_config *device, int shift)
+void pokey2_serin_ready(int after)
 {
-	pokey_state *p = get_safe_token(device);
-	if( shift )                     /* shift code ? */
+	struct POKEYregisters *p = sndti_token(SOUND_POKEY, 1);
+	timer_set(attotime_mul(p->clock_period, after), p, 0, pokey_serin_ready);
+}
+
+void pokey3_serin_ready(int after)
+{
+	struct POKEYregisters *p = sndti_token(SOUND_POKEY, 2);
+	timer_set(attotime_mul(p->clock_period, after), p, 0, pokey_serin_ready);
+}
+
+void pokey4_serin_ready(int after)
+{
+	struct POKEYregisters *p = sndti_token(SOUND_POKEY, 3);
+	timer_set(attotime_mul(p->clock_period, after), p, 0, pokey_serin_ready);
+}
+
+static void pokey_break_w(int chip, int shift)
+{
+	struct POKEYregisters *p = sndti_token(SOUND_POKEY, chip);
+    if( shift )                     /* shift code ? */
 		p->SKSTAT |= SK_SHIFT;
 	else
 		p->SKSTAT &= ~SK_SHIFT;
@@ -1359,13 +1436,33 @@ void pokey_break_w(const device_config *device, int shift)
 		/* set break IRQ status and call back the interrupt handler */
 		p->IRQST |= IRQ_BREAK;
 		if( p->interrupt_cb )
-			(*p->interrupt_cb)(device, IRQ_BREAK);
-	}
+			(*p->interrupt_cb)(IRQ_BREAK);
+    }
 }
 
-void pokey_kbcode_w(const device_config *device, int kbcode, int make)
+void pokey1_break_w(int shift)
 {
-	pokey_state *p = get_safe_token(device);
+	pokey_break_w(0, shift);
+}
+
+void pokey2_break_w(int shift)
+{
+	pokey_break_w(1, shift);
+}
+
+void pokey3_break_w(int shift)
+{
+	pokey_break_w(2, shift);
+}
+
+void pokey4_break_w(int shift)
+{
+	pokey_break_w(3, shift);
+}
+
+static void pokey_kbcode_w(int chip, int kbcode, int make)
+{
+	struct POKEYregisters *p = sndti_token(SOUND_POKEY, chip);
     /* make code ? */
 	if( make )
 	{
@@ -1383,7 +1480,7 @@ void pokey_kbcode_w(const device_config *device, int kbcode, int make)
 				p->SKSTAT |= SK_KBERR;
 			p->IRQST |= IRQ_KEYBD;
 			if( p->interrupt_cb )
-				(*p->interrupt_cb)(device, IRQ_KEYBD);
+				(*p->interrupt_cb)(IRQ_KEYBD);
 		}
 	}
 	else
@@ -1393,6 +1490,26 @@ void pokey_kbcode_w(const device_config *device, int kbcode, int make)
     }
 }
 
+void pokey1_kbcode_w(int kbcode, int make)
+{
+	pokey_kbcode_w(0, kbcode, make);
+}
+
+void pokey2_kbcode_w(int kbcode, int make)
+{
+	pokey_kbcode_w(1, kbcode, make);
+}
+
+void pokey3_kbcode_w(int kbcode, int make)
+{
+	pokey_kbcode_w(2, kbcode, make);
+}
+
+void pokey4_kbcode_w(int kbcode, int make)
+{
+	pokey_kbcode_w(3, kbcode, make);
+}
+
 
 
 
@@ -1400,24 +1517,33 @@ void pokey_kbcode_w(const device_config *device, int kbcode, int make)
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( pokey )
+static void pokey_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void pokey_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(pokey_state);		break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( pokey );			break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = pokey_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = pokey_start;				break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "POKEY");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Atari custom");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "4.51");						break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "POKEY";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Atari custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "4.51";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

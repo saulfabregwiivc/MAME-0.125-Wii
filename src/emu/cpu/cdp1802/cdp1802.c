@@ -1,5 +1,6 @@
 #include "driver.h"
 #include "debugger.h"
+#include "deprecat.h"
 #include "cdp1802.h"
 
 #define CDP1802_CYCLES_RESET 		8
@@ -9,8 +10,7 @@
 #define CDP1802_CYCLES_DMA			8
 #define CDP1802_CYCLES_INTERRUPT	8
 
-enum _cdp1802_cpu_state
-{
+enum {
 	CDP1802_STATE_0_FETCH,
 	CDP1802_STATE_1_RESET,
 	CDP1802_STATE_1_INIT,
@@ -19,145 +19,96 @@ enum _cdp1802_cpu_state
 	CDP1802_STATE_2_DMA_OUT,
 	CDP1802_STATE_3_INT
 };
-typedef enum _cdp1802_cpu_state cdp1802_cpu_state;
 
-typedef struct _cdp1802_state cdp1802_state;
-struct _cdp1802_state
+typedef struct
 {
 	const cdp1802_interface *intf;
 
-    const address_space *program;
-    const address_space *io;
+	UINT8 p, x, d, b, t;
+	UINT16 r[16];
+	UINT8 df, ie, q, n, i;
 
-	devcb_resolved_write_line	out_q_func;
-	devcb_resolved_read8		in_dma_func;
-	devcb_resolved_write8		out_dma_func;
+	int state;
+	int prevmode, mode;
+	int irq, dmain, dmaout;
+	int ef;
 
-	/* registers */
-	UINT8 d;				/* data register (accumulator) */
-	int df;					/* data flag (ALU carry) */
-	UINT8 b;				/* auxiliary holding register */
-	UINT16 r[16];			/* scratchpad registers */
-	UINT8 p;				/* designates which register is Program Counter */
-	UINT8 x;				/* designates which register is Data Pointer */
-	UINT8 n;				/* low-order instruction digit */
-	UINT8 i;				/* high-order instruction digit */
-	UINT8 t;				/* temporary register */
-	int ie;					/* interrupt enable */
-	int q;					/* output flip-flop */
+} CDP1802_Regs;
 
-	/* cpu state */
-	cdp1802_cpu_state state;		/* processor state */
-	cdp1802_state_code state_code;	/* state code */
-	cdp1802_control_mode mode;		/* control mode */
-	cdp1802_control_mode prevmode;	/* previous control mode */
+#define M	program_read_byte
+#define MW	program_write_byte
 
-	/* input lines */
-	int irq;				/* interrupt request */
-	int dmain;				/* DMA input request */
-	int dmaout;				/* DMA output request */
-	int ef;					/* external flags */
+#define P	cdp1802.p
+#define X	cdp1802.x
+#define D	cdp1802.d
+#define B   cdp1802.b
+#define T	cdp1802.t
+#define R   cdp1802.r
+#define DF	cdp1802.df
+#define IE	cdp1802.ie
+#define Q	cdp1802.q
+#define N	cdp1802.n
+#define I	cdp1802.i
 
-	/* execution logic */
-	UINT16 fake_pc;			/* fake program counter */
-	int icount;				/* instruction counter */
+static int cdp1802_ICount;
 
-	cpu_state_table state_table;
-};
+static CDP1802_Regs cdp1802;
 
-/***************************************************************************
-    CPU STATE DESCRIPTION
-***************************************************************************/
-
-#define CDP1802_STATE_ENTRY(_name, _format, _member, _datamask, _flags) \
-	CPU_STATE_ENTRY(CDP1802_##_name, #_name, _format, cdp1802_state, _member, _datamask, ~0, _flags)
-
-static const cpu_state_entry state_array[] =
+static void cdp1802_get_context (void *dst)
 {
-	CDP1802_STATE_ENTRY(GENPC, "%04X", fake_pc, 0xffff, CPUSTATE_NOSHOW | CPUSTATE_IMPORT | CPUSTATE_EXPORT)
-
-	CDP1802_STATE_ENTRY(P, "%01X", p, 0xf, 0)
-	CDP1802_STATE_ENTRY(X, "%01X", x, 0xf, 0)
-	CDP1802_STATE_ENTRY(D, "%02X", d, 0xff, 0)
-	CDP1802_STATE_ENTRY(B, "%02X", b, 0xff, 0)
-	CDP1802_STATE_ENTRY(T, "%02X", t, 0xff, 0)
-
-	CDP1802_STATE_ENTRY(I, "%01X", i, 0xf, 0)
-	CDP1802_STATE_ENTRY(N, "%01X", n, 0xf, 0)
-
-	CDP1802_STATE_ENTRY(R0, "%04X", r[0], 0xffff, 0)
-	CDP1802_STATE_ENTRY(R1, "%04X", r[1], 0xffff, 0)
-	CDP1802_STATE_ENTRY(R2, "%04X", r[2], 0xffff, 0)
-	CDP1802_STATE_ENTRY(R3, "%04X", r[3], 0xffff, 0)
-	CDP1802_STATE_ENTRY(R4, "%04X", r[4], 0xffff, 0)
-	CDP1802_STATE_ENTRY(R5, "%04X", r[5], 0xffff, 0)
-	CDP1802_STATE_ENTRY(R6, "%04X", r[6], 0xffff, 0)
-	CDP1802_STATE_ENTRY(R7, "%04X", r[7], 0xffff, 0)
-	CDP1802_STATE_ENTRY(R8, "%04X", r[8], 0xffff, 0)
-	CDP1802_STATE_ENTRY(R9, "%04X", r[9], 0xffff, 0)
-	CDP1802_STATE_ENTRY(Ra, "%04X", r[10], 0xffff, 0)
-	CDP1802_STATE_ENTRY(Rb, "%04X", r[11], 0xffff, 0)
-	CDP1802_STATE_ENTRY(Rc, "%04X", r[12], 0xffff, 0)
-	CDP1802_STATE_ENTRY(Rd, "%04X", r[13], 0xffff, 0)
-	CDP1802_STATE_ENTRY(Re, "%04X", r[14], 0xffff, 0)
-	CDP1802_STATE_ENTRY(Rf, "%04X", r[15], 0xffff, 0)
-
-	CDP1802_STATE_ENTRY(SC, "%1u", state_code, 0x3, CPUSTATE_NOSHOW)
-	CDP1802_STATE_ENTRY(DF, "%1u", df, 0x1, CPUSTATE_NOSHOW)
-	CDP1802_STATE_ENTRY(IE, "%1u", ie, 0x1, CPUSTATE_NOSHOW)
-	CDP1802_STATE_ENTRY(Q, "%1u", q, 0x1, CPUSTATE_NOSHOW)
-};
-
-static const cpu_state_table state_table_template =
-{
-	NULL,						/* pointer to the base of state (offsets are relative to this) */
-	0,							/* subtype this table refers to */
-	ARRAY_LENGTH(state_array),	/* number of entries */
-	state_array					/* array of entries */
-};
-
-INLINE cdp1802_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_CDP1802);
-	return (cdp1802_state *)device->token;
+	*(CDP1802_Regs *)dst = cdp1802;
 }
 
-#define OPCODE_R(addr)		memory_decrypted_read_byte(cpustate->program, addr)
-#define RAM_R(addr)			memory_read_byte_8be(cpustate->program, addr)
-#define RAM_W(addr, data)	memory_write_byte_8be(cpustate->program, addr, data)
-#define IO_R(addr)			memory_read_byte_8be(cpustate->io, addr)
-#define IO_W(addr, data)	memory_write_byte_8be(cpustate->io, addr, data)
+static void cdp1802_set_context (void *src)
+{
+	cdp1802 = *(CDP1802_Regs *)src;
+}
 
-#define P	cpustate->p
-#define X	cpustate->x
-#define D	cpustate->d
-#define B   cpustate->b
-#define T	cpustate->t
-#define R   cpustate->r
-#define DF	cpustate->df
-#define IE	cpustate->ie
-#define Q	cpustate->q
-#define N	cpustate->n
-#define I	cpustate->i
+static void cdp1802_init(int index, int clock, const void *config, int (*irqcallback)(int))
+{
+	cdp1802.intf = (cdp1802_interface *) config;
 
-INLINE void cdp1802_add(cdp1802_state *cpustate, int left, int right)
+	cdp1802.mode = CDP1802_MODE_RESET;
+	cdp1802.prevmode = cdp1802.mode;
+	cdp1802.irq = CLEAR_LINE;
+	cdp1802.dmain = CLEAR_LINE;
+	cdp1802.dmaout = CLEAR_LINE;
+
+	state_save_register_item("cdp1802", index, cdp1802.p);
+	state_save_register_item("cdp1802", index, cdp1802.x);
+	state_save_register_item("cdp1802", index, cdp1802.d);
+	state_save_register_item("cdp1802", index, cdp1802.b);
+	state_save_register_item("cdp1802", index, cdp1802.t);
+	state_save_register_item_array("cdp1802", index, cdp1802.r);
+	state_save_register_item("cdp1802", index, cdp1802.df);
+	state_save_register_item("cdp1802", index, cdp1802.ie);
+	state_save_register_item("cdp1802", index, cdp1802.q);
+	state_save_register_item("cdp1802", index, cdp1802.n);
+	state_save_register_item("cdp1802", index, cdp1802.i);
+	state_save_register_item("cdp1802", index, cdp1802.state);
+	state_save_register_item("cdp1802", index, cdp1802.prevmode);
+	state_save_register_item("cdp1802", index, cdp1802.mode);
+	state_save_register_item("cdp1802", index, cdp1802.irq);
+	state_save_register_item("cdp1802", index, cdp1802.dmain);
+	state_save_register_item("cdp1802", index, cdp1802.dmaout);
+	state_save_register_item("cdp1802", index, cdp1802.ef);
+}
+
+INLINE void cdp1802_add(int left, int right)
 {
 	int result = left + right;
 	D = result & 0xff;
 	DF = (result & 0x100) >> 8;
 }
 
-INLINE void cdp1802_add_carry(cdp1802_state *cpustate, int left, int right)
+INLINE void cdp1802_add_carry(int left, int right)
 {
 	int result = left + right + DF;
 	D = result & 0xff;
 	DF = (result & 0x100) >> 8;
 }
 
-INLINE void cdp1802_sub(cdp1802_state *cpustate, int left, int right)
+INLINE void cdp1802_sub(int left, int right)
 {
 	int result = left + (~right & 0xff) + 1;
 
@@ -165,7 +116,7 @@ INLINE void cdp1802_sub(cdp1802_state *cpustate, int left, int right)
 	DF = (result & 0x100) >> 8;
 }
 
-INLINE void cdp1802_sub_carry(cdp1802_state *cpustate, int left, int right)
+INLINE void cdp1802_sub_carry(int left, int right)
 {
 	int result = left + (~right & 0xff) + DF;
 
@@ -173,11 +124,11 @@ INLINE void cdp1802_sub_carry(cdp1802_state *cpustate, int left, int right)
 	DF = (result & 0x100) >> 8;
 }
 
-INLINE void cdp1802_short_branch(cdp1802_state *cpustate, int taken)
+INLINE void cdp1802_short_branch(int taken)
 {
 	if (taken)
 	{
-		R[P] = (R[P] & 0xff00) | OPCODE_R(R[P]);
+		R[P] = (R[P] & 0xff00) | cpu_readop(R[P]);
 	}
 	else
 	{
@@ -185,34 +136,20 @@ INLINE void cdp1802_short_branch(cdp1802_state *cpustate, int taken)
 	}
 }
 
-INLINE void cdp1802_long_branch(cdp1802_state *cpustate, int taken)
+INLINE void cdp1802_long_branch(int taken)
 {
 	if (taken)
 	{
 		// S1#1
 
-		B = OPCODE_R(R[P]);
+		B = cpu_readop(R[P]);
 		R[P] = R[P] + 1;
 
 		// S1#2
 
-		R[P] = (B << 8) | OPCODE_R(R[P]);
+		R[P] = (B << 8) | cpu_readop(R[P]);
 	}
 	else
-	{
-		// S1#1
-
-		R[P] = R[P] + 1;
-
-		// S1#2
-
-		R[P] = R[P] + 1;
-	}
-}
-
-INLINE void cdp1802_long_skip(cdp1802_state *cpustate, int taken)
-{
-	if (taken)
 	{
 		// S1#1
 
@@ -224,63 +161,63 @@ INLINE void cdp1802_long_skip(cdp1802_state *cpustate, int taken)
 	}
 }
 
-static void cdp1802_sample_ef(const device_config *device)
+INLINE void cdp1802_long_skip(int taken)
 {
-	cdp1802_state *cpustate = get_safe_token(device);
+	if (taken)
+	{
+		// S1#1
 
-	if (cpustate->intf->ef_r)
-	{
-		cpustate->ef = cpustate->intf->ef_r(device) & 0x0f;
-	}
-	else
-	{
-		cpustate->ef = 0x0f;
+		R[P] = R[P] + 1;
+
+		// S1#2
+
+		R[P] = R[P] + 1;
 	}
 }
 
-static void cdp1802_output_state_code(const device_config *device)
+static void cdp1802_sample_ef(void)
 {
-	cdp1802_state *cpustate = get_safe_token(device);
-
-	if (cpustate->intf->sc_w)
+	if (cdp1802.intf->ef_r)
 	{
-		cdp1802_state_code state_code = CDP1802_STATE_CODE_S0_FETCH;
-		int sc0, sc1;
+		cdp1802.ef = cdp1802.intf->ef_r(Machine) & 0x0f;
+	}
+	else
+	{
+		cdp1802.ef = 0x0f;
+	}
+}
 
-		switch (cpustate->state)
+static void cdp1802_output_state_code(void)
+{
+	if (cdp1802.intf->sc_w)
+	{
+		switch (cdp1802.state)
 		{
 		case CDP1802_STATE_0_FETCH:
-			state_code = CDP1802_STATE_CODE_S0_FETCH;
+			cdp1802.intf->sc_w(Machine, CDP1802_STATE_CODE_S0_FETCH);
 			break;
 
 		case CDP1802_STATE_1_EXECUTE:
-		case CDP1802_STATE_1_RESET:
-		case CDP1802_STATE_1_INIT:
-			state_code = CDP1802_STATE_CODE_S1_EXECUTE;
+			cdp1802.intf->sc_w(Machine, CDP1802_STATE_CODE_S1_EXECUTE);
 			break;
 
 		case CDP1802_STATE_2_DMA_IN:
 		case CDP1802_STATE_2_DMA_OUT:
-			state_code = CDP1802_STATE_CODE_S2_DMA;
+			cdp1802.intf->sc_w(Machine, CDP1802_STATE_CODE_S2_DMA);
 			break;
 
 		case CDP1802_STATE_3_INT:
-			state_code = CDP1802_STATE_CODE_S3_INTERRUPT;
+			cdp1802.intf->sc_w(Machine, CDP1802_STATE_CODE_S3_INTERRUPT);
 			break;
 		}
-
-		sc0 = BIT(state_code, 0);
-		sc1 = BIT(state_code, 1);
-
-		cpustate->intf->sc_w(device, state_code, sc0, sc1);
 	}
 }
 
-static void cdp1802_run(const device_config *device)
+static void cdp1802_run(void)
 {
-	cdp1802_state *cpustate = get_safe_token(device);
+	cdp1802_output_state_code();
 
-	switch (cpustate->state)
+	switch (cdp1802.state)
 	{
 	case CDP1802_STATE_1_RESET:
 
@@ -289,9 +226,9 @@ static void cdp1802_run(const device_config *device)
 		Q = 0;
 		IE = 1;
 
-		cpustate->icount -= CDP1802_CYCLES_RESET;
+		cdp1802_ICount -= CDP1802_CYCLES_RESET;
 
-		debugger_instruction_hook(device, R[P]);
+		CALL_DEBUGGER(cdp1802.r[cdp1802.p]);
 
 		break;
 
@@ -301,49 +238,49 @@ static void cdp1802_run(const device_config *device)
 		P = 0;
 		R[0] = 0;
 
-		cpustate->icount -= CDP1802_CYCLES_INIT;
+		cdp1802_ICount -= CDP1802_CYCLES_INIT;
 
-		if (cpustate->dmain)
+		if (cdp1802.dmain)
 		{
-			cpustate->state = CDP1802_STATE_2_DMA_IN;
+			cdp1802.state = CDP1802_STATE_2_DMA_IN;
 		}
-		else if (cpustate->dmaout)
+		else if (cdp1802.dmaout)
 		{
-			cpustate->state = CDP1802_STATE_2_DMA_OUT;
+			cdp1802.state = CDP1802_STATE_2_DMA_OUT;
 		}
 		else
 		{
-			cpustate->state = CDP1802_STATE_0_FETCH;
+			cdp1802.state = CDP1802_STATE_0_FETCH;
 		}
 
-		debugger_instruction_hook(device, R[P]);
+		CALL_DEBUGGER(cdp1802.r[cdp1802.p]);
 
 		break;
 
 	case CDP1802_STATE_0_FETCH:
 		{
-		UINT8 opcode = OPCODE_R(R[P]);
+		UINT8 opcode = cpu_readop(R[P]);
 
 		I = opcode >> 4;
 		N = opcode & 0x0f;
 		R[P] = R[P] + 1;
 
-		cpustate->icount -= CDP1802_CYCLES_FETCH;
+		cdp1802_ICount -= CDP1802_CYCLES_FETCH;
 
-		cpustate->state = CDP1802_STATE_1_EXECUTE;
+		cdp1802.state = CDP1802_STATE_1_EXECUTE;
 		}
 		break;
 
 	case CDP1802_STATE_1_EXECUTE:
 
-		cdp1802_sample_ef(device);
+		cdp1802_sample_ef();
 
 		switch (I)
 		{
 		case 0:
 			if (N > 0)
 			{
-				D = RAM_R(R[N]);
+				D = M(R[N]);
 			}
 			break;
 
@@ -359,78 +296,78 @@ static void cdp1802_run(const device_config *device)
 			switch (N)
 			{
 			case 0:
-				cdp1802_short_branch(cpustate, 1);
+				cdp1802_short_branch(1);
 				break;
 
 			case 1:
-				cdp1802_short_branch(cpustate, Q == 1);
+				cdp1802_short_branch(Q == 1);
 				break;
 
 			case 2:
-				cdp1802_short_branch(cpustate, D == 0);
+				cdp1802_short_branch(D == 0);
 				break;
 
 			case 3:
-				cdp1802_short_branch(cpustate, DF == 1);
+				cdp1802_short_branch(DF == 1);
 				break;
 
 			case 4:
-				cdp1802_short_branch(cpustate, (cpustate->ef & EF1) ? 0 : 1);
+				cdp1802_short_branch((cdp1802.ef & EF1) ? 0 : 1);
 				break;
 
 			case 5:
-				cdp1802_short_branch(cpustate, (cpustate->ef & EF2) ? 0 : 1);
+				cdp1802_short_branch((cdp1802.ef & EF2) ? 0 : 1);
 				break;
 
 			case 6:
-				cdp1802_short_branch(cpustate, (cpustate->ef & EF3) ? 0 : 1);
+				cdp1802_short_branch((cdp1802.ef & EF3) ? 0 : 1);
 				break;
 
 			case 7:
-				cdp1802_short_branch(cpustate, (cpustate->ef & EF4) ? 0 : 1);
+				cdp1802_short_branch((cdp1802.ef & EF4) ? 0 : 1);
 				break;
 
 			case 8:
-				cdp1802_short_branch(cpustate, 0);
+				cdp1802_short_branch(0);
 				break;
 
 			case 9:
-				cdp1802_short_branch(cpustate, Q == 0);
+				cdp1802_short_branch(Q == 0);
 				break;
 
 			case 0xa:
-				cdp1802_short_branch(cpustate, D != 0);
+				cdp1802_short_branch(D != 0);
 				break;
 
 			case 0xb:
-				cdp1802_short_branch(cpustate, DF == 0);
+				cdp1802_short_branch(DF == 0);
 				break;
 
 			case 0xc:
-				cdp1802_short_branch(cpustate, (cpustate->ef & EF1) ? 1 : 0);
+				cdp1802_short_branch((cdp1802.ef & EF1) ? 1 : 0);
 				break;
 
 			case 0xd:
-				cdp1802_short_branch(cpustate, (cpustate->ef & EF2) ? 1 : 0);
+				cdp1802_short_branch((cdp1802.ef & EF2) ? 1 : 0);
 				break;
 
 			case 0xe:
-				cdp1802_short_branch(cpustate, (cpustate->ef & EF3) ? 1 : 0);
+				cdp1802_short_branch((cdp1802.ef & EF3) ? 1 : 0);
 				break;
 
 			case 0xf:
-				cdp1802_short_branch(cpustate, (cpustate->ef & EF4) ? 1 : 0);
+				cdp1802_short_branch((cdp1802.ef & EF4) ? 1 : 0);
 				break;
 			}
 			break;
 
 		case 4:
-			D = RAM_R(R[N]);
+			D = M(R[N]);
 			R[N] = R[N] + 1;
 			break;
 
 		case 5:
-			RAM_W(R[N], D);
+			MW(R[N], D);
 			break;
 
 		case 6:
@@ -447,7 +384,7 @@ static void cdp1802_run(const device_config *device)
 			case 5:
 			case 6:
 			case 7:
-				IO_W(N, RAM_R(R[X]));
+				io_write_byte(N, M(R[X]));
 				R[X] = R[X] + 1;
 				break;
 
@@ -478,8 +415,8 @@ static void cdp1802_run(const device_config *device)
 			case 0xe:
 			case 0xf:
 				{
-				UINT8 data = IO_R(N & 0x07);
-				RAM_W(R[X], data);
+				UINT8 data = io_read_byte(N & 0x07);
+				MW(R[X], data);
 				D = data;
 				}
 				break;
@@ -491,7 +428,7 @@ static void cdp1802_run(const device_config *device)
 			{
 			case 0:
 				{
-				UINT8 data = RAM_R(R[X]);
+				UINT8 data = M(R[X]);
 				R[X] = R[X] + 1;
 				P = data & 0xf;
 				X = data >> 4;
@@ -501,7 +438,7 @@ static void cdp1802_run(const device_config *device)
 
 			case 1:
 				{
-				UINT8 data = RAM_R(R[X]);
+				UINT8 data = M(R[X]);
 				R[X] = R[X] + 1;
 				P = data & 0xf;
 				X = data >> 4;
@@ -510,21 +447,21 @@ static void cdp1802_run(const device_config *device)
 				break;
 
 			case 2:
-				D = RAM_R(R[X]);
+				D = M(R[X]);
 				R[X] = R[X] + 1;
 				break;
 
 			case 3:
-				RAM_W(R[X], D);
+				MW(R[X], D);
 				R[X] = R[X] - 1;
 				break;
 
 			case 4:
-				cdp1802_add_carry(cpustate, RAM_R(R[X]), D);
+				cdp1802_add_carry(M(R[X]), D);
 				break;
 
 			case 5:
-				cdp1802_sub_carry(cpustate, RAM_R(R[X]), D);
+				cdp1802_sub_carry(M(R[X]), D);
 				break;
 
 			case 6:
@@ -537,18 +474,18 @@ static void cdp1802_run(const device_config *device)
 				break;
 
 			case 7:
-				cdp1802_sub_carry(cpustate, D, RAM_R(R[X]));
+				cdp1802_sub_carry(D, M(R[X]));
 				break;
 
 			case 8:
-				RAM_W(R[X], T);
+				MW(R[X], T);
 				break;
 
 			case 9:
 				{
 				UINT8 result = (X << 4) | P;
 				T = result;
-				RAM_W(R[2], result);
+				MW(R[2], result);
 				X = P;
 				R[2] = R[2] - 1;
 				}
@@ -557,22 +494,28 @@ static void cdp1802_run(const device_config *device)
 			case 0xa:
 				Q = 0;
 
-				devcb_call_write_line(&cpustate->out_q_func, Q);
+				if (cdp1802.intf->q_w)
+				{
+					cdp1802.intf->q_w(Machine, Q);
+				}
 				break;
 
 			case 0xb:
 				Q = 1;
 
-				devcb_call_write_line(&cpustate->out_q_func, Q);
+				if (cdp1802.intf->q_w)
+				{
+					cdp1802.intf->q_w(Machine, Q);
+				}
 				break;
 
 			case 0xc:
-				cdp1802_add_carry(cpustate, RAM_R(R[P]), D);
+				cdp1802_add_carry(M(R[P]), D);
 				R[P] = R[P] + 1;
 				break;
 
 			case 0xd:
-				cdp1802_sub_carry(cpustate, RAM_R(R[P]), D);
+				cdp1802_sub_carry(M(R[P]), D);
 				R[P] = R[P] + 1;
 				break;
 
@@ -586,7 +529,7 @@ static void cdp1802_run(const device_config *device)
 				break;
 
 			case 0xf:
-				cdp1802_sub_carry(cpustate, D, RAM_R(R[P]));
+				cdp1802_sub_carry(D, M(R[P]));
 				R[P] = R[P] + 1;
 				break;
 			}
@@ -609,24 +552,24 @@ static void cdp1802_run(const device_config *device)
 			break;
 
 		case 0xc:
-			cdp1802_output_state_code(device);
+			cdp1802_output_state_code();
 
 			switch (N)
 			{
 			case 0:
-				cdp1802_long_branch(cpustate, 1);
+				cdp1802_long_branch(1);
 				break;
 
 			case 1:
-				cdp1802_long_branch(cpustate, Q == 1);
+				cdp1802_long_branch(Q == 1);
 				break;
 
 			case 2:
-				cdp1802_long_branch(cpustate, D == 0);
+				cdp1802_long_branch(D == 0);
 				break;
 
 			case 3:
-				cdp1802_long_branch(cpustate, DF == 1);
+				cdp1802_long_branch(DF == 1);
 				break;
 
 			case 4:
@@ -634,51 +577,51 @@ static void cdp1802_run(const device_config *device)
 				break;
 
 			case 5:
-				cdp1802_long_skip(cpustate, Q == 0);
+				cdp1802_long_skip(Q == 0);
 				break;
 
 			case 6:
-				cdp1802_long_skip(cpustate, D != 0);
+				cdp1802_long_skip(D != 0);
 				break;
 
 			case 7:
-				cdp1802_long_skip(cpustate, DF == 0);
+				cdp1802_long_skip(DF == 0);
 				break;
 
 			case 8:
-				cdp1802_long_skip(cpustate, 1);
+				cdp1802_long_skip(1);
 				break;
 
 			case 9:
-				cdp1802_long_branch(cpustate, Q == 0);
+				cdp1802_long_branch(Q == 0);
 				break;
 
 			case 0xa:
-				cdp1802_long_branch(cpustate, D != 0);
+				cdp1802_long_branch(D != 0);
 				break;
 
 			case 0xb:
-				cdp1802_long_branch(cpustate, DF == 0);
+				cdp1802_long_branch(DF == 0);
 				break;
 
 			case 0xc:
-				cdp1802_long_skip(cpustate, IE == 1);
+				cdp1802_long_skip(IE == 1);
 				break;
 
 			case 0xd:
-				cdp1802_long_skip(cpustate, Q == 1);
+				cdp1802_long_skip(Q == 1);
 				break;
 
 			case 0xe:
-				cdp1802_long_skip(cpustate, D == 0);
+				cdp1802_long_skip(D == 0);
 				break;
 
 			case 0xf:
-				cdp1802_long_skip(cpustate, DF == 1);
+				cdp1802_long_skip(DF == 1);
 				break;
 			}
 
-			cpustate->icount -= CDP1802_CYCLES_EXECUTE;
+			cdp1802_ICount -= CDP1802_CYCLES_EXECUTE;
 			break;
 
 		case 0xd:
@@ -693,27 +636,27 @@ static void cdp1802_run(const device_config *device)
 			switch (N)
 			{
 			case 0:
-				D = RAM_R(R[X]);
+				D = M(R[X]);
 				break;
 
 			case 1:
-				D = RAM_R(R[X]) | D;
+				D = M(R[X]) | D;
 				break;
 
 			case 2:
-				D = RAM_R(R[X]) & D;
+				D = M(R[X]) & D;
 				break;
 
 			case 3:
-				D = RAM_R(R[X]) ^ D;
+				D = M(R[X]) ^ D;
 				break;
 
 			case 4:
-				cdp1802_add(cpustate, RAM_R(R[X]), D);
+				cdp1802_add(M(R[X]), D);
 				break;
 
 			case 5:
-				cdp1802_sub(cpustate, RAM_R(R[X]), D);
+				cdp1802_sub(M(R[X]), D);
 				break;
 
 			case 6:
@@ -722,36 +665,36 @@ static void cdp1802_run(const device_config *device)
 				break;
 
 			case 7:
-				cdp1802_sub(cpustate, D, RAM_R(R[X]));
+				cdp1802_sub(D, M(R[X]));
 				break;
 
 			case 8:
-				D = RAM_R(R[P]);
+				D = M(R[P]);
 				R[P] = R[P] + 1;
 				break;
 
 			case 9:
-				D = RAM_R(R[P]) | D;
+				D = M(R[P]) | D;
 				R[P] = R[P] + 1;
 				break;
 
 			case 0xa:
-				D = RAM_R(R[P]) & D;
+				D = M(R[P]) & D;
 				R[P] = R[P] + 1;
 				break;
 
 			case 0xb:
-				D = RAM_R(R[P]) ^ D;
+				D = M(R[P]) ^ D;
 				R[P] = R[P] + 1;
 				break;
 
 			case 0xc:
-				cdp1802_add(cpustate, RAM_R(R[P]), D);
+				cdp1802_add(M(R[P]), D);
 				R[P] = R[P] + 1;
 				break;
 
 			case 0xd:
-				cdp1802_sub(cpustate, RAM_R(R[P]), D);
+				cdp1802_sub(M(R[P]), D);
 				R[P] = R[P] + 1;
 				break;
 
@@ -761,89 +704,95 @@ static void cdp1802_run(const device_config *device)
 				break;
 
 			case 0xf:
-				cdp1802_sub(cpustate, D, RAM_R(R[P]));
+				cdp1802_sub(D, M(R[P]));
 				R[P] = R[P] + 1;
 				break;
 			}
 			break;
 		}
 
-		cpustate->icount -= CDP1802_CYCLES_EXECUTE;
+		cdp1802_ICount -= CDP1802_CYCLES_EXECUTE;
 
-		if (cpustate->dmain)
+		if (cdp1802.dmain)
 		{
-			cpustate->state = CDP1802_STATE_2_DMA_IN;
+			cdp1802.state = CDP1802_STATE_2_DMA_IN;
 		}
-		else if (cpustate->dmaout)
+		else if (cdp1802.dmaout)
 		{
-			cpustate->state = CDP1802_STATE_2_DMA_OUT;
+			cdp1802.state = CDP1802_STATE_2_DMA_OUT;
 		}
-		else if (IE && cpustate->irq)
+		else if (IE && cdp1802.irq)
 		{
-			cpustate->state = CDP1802_STATE_3_INT;
+			cdp1802.state = CDP1802_STATE_3_INT;
 		}
 		else if ((I > 0) || (N > 0)) // not idling
 		{
-			cpustate->state = CDP1802_STATE_0_FETCH;
+			cdp1802.state = CDP1802_STATE_0_FETCH;
 		}
 
-		debugger_instruction_hook(device, R[P]);
+		CALL_DEBUGGER(cdp1802.r[cdp1802.p]);
 
 		break;
 
     case CDP1802_STATE_2_DMA_IN:
 
-		RAM_W(R[0], devcb_call_read8(&cpustate->in_dma_func, R[0]));
+		if (cdp1802.intf->dma_r)
+		{
+			MW(R[0], cdp1802.intf->dma_r(Machine));
+		}
 
 		R[0] = R[0] + 1;
 
-        cpustate->icount -= CDP1802_CYCLES_DMA;
+        cdp1802_ICount -= CDP1802_CYCLES_DMA;
 
-        if (cpustate->dmain)
+        if (cdp1802.dmain)
         {
-            cpustate->state = CDP1802_STATE_2_DMA_IN;
+            cdp1802.state = CDP1802_STATE_2_DMA_IN;
         }
-        else if (cpustate->dmaout)
+        else if (cdp1802.dmaout)
         {
-            cpustate->state = CDP1802_STATE_2_DMA_OUT;
+            cdp1802.state = CDP1802_STATE_2_DMA_OUT;
         }
-        else if (IE && cpustate->irq)
+        else if (IE && cdp1802.irq)
         {
-            cpustate->state = CDP1802_STATE_3_INT;
+            cdp1802.state = CDP1802_STATE_3_INT;
         }
-        else if (cpustate->mode == CDP1802_MODE_LOAD)
+        else if (cdp1802.mode == CDP1802_MODE_LOAD)
         {
-            cpustate->state = CDP1802_STATE_1_EXECUTE;
+            cdp1802.state = CDP1802_STATE_1_EXECUTE;
         }
         else
         {
-            cpustate->state = CDP1802_STATE_0_FETCH;
+            cdp1802.state = CDP1802_STATE_0_FETCH;
         }
         break;
 
     case CDP1802_STATE_2_DMA_OUT:
 
-		devcb_call_write8(&cpustate->out_dma_func, R[0], RAM_R(R[0]));
+		if (cdp1802.intf->dma_w)
+		{
+	        cdp1802.intf->dma_w(Machine, M(R[0]));
+		}
 
 		R[0] = R[0] + 1;
 
-        cpustate->icount -= CDP1802_CYCLES_DMA;
+        cdp1802_ICount -= CDP1802_CYCLES_DMA;
 
-        if (cpustate->dmain)
+        if (cdp1802.dmain)
         {
-            cpustate->state = CDP1802_STATE_2_DMA_IN;
+            cdp1802.state = CDP1802_STATE_2_DMA_IN;
         }
-        else if (cpustate->dmaout)
+        else if (cdp1802.dmaout)
         {
-            cpustate->state = CDP1802_STATE_2_DMA_OUT;
+            cdp1802.state = CDP1802_STATE_2_DMA_OUT;
         }
-        else if (IE && cpustate->irq)
+        else if (IE && cdp1802.irq)
         {
-            cpustate->state = CDP1802_STATE_3_INT;
+            cdp1802.state = CDP1802_STATE_3_INT;
         }
         else
         {
-            cpustate->state = CDP1802_STATE_0_FETCH;
+            cdp1802.state = CDP1802_STATE_0_FETCH;
         }
         break;
 
@@ -854,241 +803,161 @@ static void cdp1802_run(const device_config *device)
 		P = 1;
 		IE = 0;
 
-		cpustate->icount -= CDP1802_CYCLES_INTERRUPT;
+		cdp1802_ICount -= CDP1802_CYCLES_INTERRUPT;
 
-		if (cpustate->dmain)
+		if (cdp1802.dmain)
 		{
-			cpustate->state = CDP1802_STATE_2_DMA_IN;
+			cdp1802.state = CDP1802_STATE_2_DMA_IN;
 		}
-		else if (cpustate->dmaout)
+		else if (cdp1802.dmaout)
 		{
-			cpustate->state = CDP1802_STATE_2_DMA_OUT;
+			cdp1802.state = CDP1802_STATE_2_DMA_OUT;
 		}
 		else
 		{
-			cpustate->state = CDP1802_STATE_0_FETCH;
+			cdp1802.state = CDP1802_STATE_0_FETCH;
 		}
 
-		debugger_instruction_hook(device, R[P]);
+		CALL_DEBUGGER(cdp1802.r[cdp1802.p]);
 
 		break;
 	}
 }
 
-static CPU_EXECUTE( cdp1802 )
+static int cdp1802_execute(int cycles)
 {
-	cdp1802_state *cpustate = get_safe_token(device);
+	cdp1802_ICount = cycles;
 
-	cpustate->icount = cycles;
-
-	cpustate->prevmode = cpustate->mode;
-	cpustate->mode = cpustate->intf->mode_r(device);
+	cdp1802.prevmode = cdp1802.mode;
+	cdp1802.mode = cdp1802.intf->mode_r(Machine);
 
 	do
 	{
-		switch (cpustate->mode)
+		switch (cdp1802.mode)
 		{
 		case CDP1802_MODE_LOAD:
-			if (cpustate->prevmode == CDP1802_MODE_RESET)
-			{
-				cpustate->prevmode = CDP1802_MODE_LOAD;
-
-				/* execute initialization cycle */
-				cpustate->state = CDP1802_STATE_1_INIT;
-				cdp1802_run(device);
-
-				/* next state is IDLE */
-				cpustate->state = CDP1802_STATE_1_EXECUTE;
-			}
-			else
-			{
-				/* idle */
-				I = 0;
-				N = 0;
-				cdp1802_run(device);
-			}
+			I = 0;
+			N = 0;
+			cdp1802.state = CDP1802_STATE_1_EXECUTE;
+			cdp1802_run();
 			break;
 
 		case CDP1802_MODE_RESET:
-			cpustate->state = CDP1802_STATE_1_RESET;
-			cdp1802_run(device);
+			cdp1802.state = CDP1802_STATE_1_RESET;
+			cdp1802_run();
 			break;
 
 		case CDP1802_MODE_PAUSE:
-			cpustate->icount -= 1;
+			cdp1802_ICount -= 1;
 			break;
 
 		case CDP1802_MODE_RUN:
-			switch (cpustate->prevmode)
+			switch (cdp1802.prevmode)
 			{
 			case CDP1802_MODE_LOAD:
 				// RUN mode cannot be initiated from LOAD mode
-				logerror("CDP1802 '%s' Tried to initiate RUN mode from LOAD mode\n", device->tag);
-				cpustate->mode = CDP1802_MODE_LOAD;
+				cdp1802.mode = CDP1802_MODE_LOAD;
 				break;
 
 			case CDP1802_MODE_RESET:
-				cpustate->prevmode = CDP1802_MODE_RUN;
-				cpustate->state = CDP1802_STATE_1_INIT;
-				cdp1802_run(device);
+				cdp1802.prevmode = CDP1802_MODE_RUN;
+				cdp1802.state = CDP1802_STATE_1_INIT;
+				cdp1802_run();
 				break;
 
 			case CDP1802_MODE_PAUSE:
-				cpustate->prevmode = CDP1802_MODE_RUN;
-				cpustate->state = CDP1802_STATE_0_FETCH;
-				cdp1802_run(device);
+				cdp1802.prevmode = CDP1802_MODE_RUN;
+				cdp1802.state = CDP1802_STATE_0_FETCH;
+				cdp1802_run();
 				break;
 
 			case CDP1802_MODE_RUN:
-				cdp1802_run(device);
+				cdp1802_run();
 				break;
 			}
 			break;
 		}
-
-		cdp1802_output_state_code(device);
 	}
-	while (cpustate->icount > 0);
+	while (cdp1802_ICount > 0);
 
-	return cycles - cpustate->icount;
+	return cycles - cdp1802_ICount;
 }
 
-static CPU_RESET( cdp1802 )
+static void cdp1802_set_interrupt_line(int state)
 {
-	cdp1802_state *cpustate = get_safe_token(device);
-
-	cpustate->mode = CDP1802_MODE_RESET;
+	cdp1802.irq = state;
 }
 
-static CPU_INIT( cdp1802 )
+static void cdp1802_set_dmain_line(int state)
 {
-	cdp1802_state *cpustate = get_safe_token(device);
-	int i;
-
-	cpustate->intf = (cdp1802_interface *) device->static_config;
-
-	/* resolve callbacks */
-	devcb_resolve_write_line(&cpustate->out_q_func, &cpustate->intf->out_q_func, device);
-	devcb_resolve_read8(&cpustate->in_dma_func, &cpustate->intf->in_dma_func, device);
-	devcb_resolve_write8(&cpustate->out_dma_func, &cpustate->intf->out_dma_func, device);
-
-	/* set up the state table */
-	cpustate->state_table = state_table_template;
-	cpustate->state_table.baseptr = cpustate;
-	cpustate->state_table.subtypemask = 1;
-
-	/* find address spaces */
-	cpustate->program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
-	cpustate->io = memory_find_address_space(device, ADDRESS_SPACE_IO);
-
-	/* set initial values */
-	cpustate->p = mame_rand(device->machine) & 0x0f;
-	cpustate->x = mame_rand(device->machine) & 0x0f;
-	cpustate->d = mame_rand(device->machine);
-	cpustate->b = mame_rand(device->machine);
-	cpustate->t = mame_rand(device->machine);
-	cpustate->n = mame_rand(device->machine) & 0x0f;
-	cpustate->i = mame_rand(device->machine) & 0x0f;
-
-	for (i = 0; i < 16; i++)
-	{
-		cpustate->r[i] = mame_rand(device->machine);
-	}
-
-	cpustate->mode = CDP1802_MODE_RESET;
-	cpustate->prevmode = cpustate->mode;
-	cpustate->irq = CLEAR_LINE;
-	cpustate->dmain = CLEAR_LINE;
-	cpustate->dmaout = CLEAR_LINE;
-
-	/* register for state saving */
-	state_save_register_device_item(device, 0, cpustate->p);
-	state_save_register_device_item(device, 0, cpustate->x);
-	state_save_register_device_item(device, 0, cpustate->d);
-	state_save_register_device_item(device, 0, cpustate->b);
-	state_save_register_device_item(device, 0, cpustate->t);
-	state_save_register_device_item_array(device, 0, cpustate->r);
-	state_save_register_device_item(device, 0, cpustate->df);
-	state_save_register_device_item(device, 0, cpustate->ie);
-	state_save_register_device_item(device, 0, cpustate->q);
-	state_save_register_device_item(device, 0, cpustate->n);
-	state_save_register_device_item(device, 0, cpustate->i);
-	state_save_register_device_item(device, 0, cpustate->state);
-	state_save_register_device_item(device, 0, cpustate->prevmode);
-	state_save_register_device_item(device, 0, cpustate->mode);
-	state_save_register_device_item(device, 0, cpustate->irq);
-	state_save_register_device_item(device, 0, cpustate->dmain);
-	state_save_register_device_item(device, 0, cpustate->dmaout);
-	state_save_register_device_item(device, 0, cpustate->ef);
+	cdp1802.dmain = state;
 }
 
-/**************************************************************************
- * STATE IMPORT/EXPORT
- **************************************************************************/
-
-static CPU_IMPORT_STATE( cdp1802 )
+static void cdp1802_set_dmaout_line(int state)
 {
-	cdp1802_state *cpustate = get_safe_token(device);
-
-	switch (entry->index)
-	{
-		case CDP1802_GENPC:
-			R[P] = cpustate->fake_pc;
-			break;
-
-		default:
-			fatalerror("CPU_IMPORT_STATE(cdp1802) called for unexpected value\n");
-			break;
-	}
+	cdp1802.dmaout = state;
 }
 
-static CPU_EXPORT_STATE( cdp1802 )
+static void cdp1802_reset(void)
 {
-	cdp1802_state *cpustate = get_safe_token(device);
-
-	switch (entry->index)
-	{
-		case CDP1802_GENPC:
-			cpustate->fake_pc = R[P];
-			break;
-
-		default:
-			fatalerror("CPU_EXPORT_STATE(cdp1802) called for unexpected value\n");
-			break;
-	}
+	cdp1802.mode = CDP1802_MODE_RESET;
 }
 
 /**************************************************************************
  * Generic set_info
  **************************************************************************/
 
-static CPU_SET_INFO( cdp1802 )
+static void cdp1802_set_info(UINT32 state, cpuinfo *info)
 {
-	cdp1802_state *cpustate = get_safe_token(device);
-
 	switch (state)
 	{
-		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_INT:		cpustate->irq = info->i;	break;
-		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_DMAIN:	cpustate->dmain = info->i;	break;
-		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_DMAOUT:	cpustate->dmaout = info->i;	break;
+		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_INT:		cdp1802_set_interrupt_line(info->i);	break;
+		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_DMAIN:	cdp1802_set_dmain_line(info->i);		break;
+		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_DMAOUT:	cdp1802_set_dmaout_line(info->i);		break;
+
+		case CPUINFO_INT_REGISTER + CDP1802_P:			cdp1802.p = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_X:			cdp1802.x = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_T:			cdp1802.t = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_D:			cdp1802.d = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_B:			cdp1802.b = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_R0:			cdp1802.r[0] = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_R1:			cdp1802.r[1] = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_R2:			cdp1802.r[2] = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_R3:			cdp1802.r[3] = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_R4:			cdp1802.r[4] = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_R5:			cdp1802.r[5] = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_R6:			cdp1802.r[6] = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_R7:			cdp1802.r[7] = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_R8:			cdp1802.r[8] = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_R9:			cdp1802.r[9] = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_Ra:			cdp1802.r[0xa] = info->i;	break;
+		case CPUINFO_INT_REGISTER + CDP1802_Rb:			cdp1802.r[0xb] = info->i;	break;
+		case CPUINFO_INT_REGISTER + CDP1802_Rc:			cdp1802.r[0xc] = info->i;	break;
+		case CPUINFO_INT_REGISTER + CDP1802_Rd:			cdp1802.r[0xd] = info->i;	break;
+		case CPUINFO_INT_REGISTER + CDP1802_Re:			cdp1802.r[0xe] = info->i;	break;
+		case CPUINFO_INT_REGISTER + CDP1802_Rf:			cdp1802.r[0xf] = info->i;	break;
+		case CPUINFO_INT_REGISTER + CDP1802_DF:			cdp1802.df = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_IE:			cdp1802.ie = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_Q:			cdp1802.q = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_N:			cdp1802.n = info->i;		break;
+		case CPUINFO_INT_REGISTER + CDP1802_I:			cdp1802.i = info->i;		break;
+		case CPUINFO_INT_PC:
+		case CPUINFO_INT_REGISTER + CDP1802_PC: 		cdp1802.r[cdp1802.p] = info->i;	break;
 	}
 }
 
-/**************************************************************************
- * Generic get_info
- **************************************************************************/
-
-CPU_GET_INFO( cdp1802 )
+/****************************************************************************
+ * Return a formatted string for a register
+ ****************************************************************************/
+void cdp1802_get_info(UINT32 state, cpuinfo *info)
 {
-	cdp1802_state *cpustate = (device != NULL && device->token != NULL) ? get_safe_token(device) : NULL;
-
-	switch (state)
+	switch(state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(cdp1802_state);		break;
-		case CPUINFO_INT_INPUT_LINES:					info->i = 3;							break;
+		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(cdp1802);				break;
+		case CPUINFO_INT_INPUT_LINES:					info->i = 1;							break;
 		case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_BIG;				break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_BE;					break;
 		case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
 		case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;							break;
 		case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 1;							break;
@@ -1096,44 +965,103 @@ CPU_GET_INFO( cdp1802 )
 		case CPUINFO_INT_MIN_CYCLES:					info->i = CDP1802_CYCLES_EXECUTE * 2;	break;
 		case CPUINFO_INT_MAX_CYCLES:					info->i = CDP1802_CYCLES_EXECUTE * 3;	break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 8;									break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 16;									break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = 0;									break;
-		case CPUINFO_INT_DATABUS_WIDTH_DATA:	info->i = 0;									break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 0;									break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_DATA: 	info->i = 0;									break;
-		case CPUINFO_INT_DATABUS_WIDTH_IO:		info->i = 8;									break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_IO: 		info->i = 3;									break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_IO: 		info->i = 0;									break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 8;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 16;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 8;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO: 		info->i = 3;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO: 		info->i = 0;					break;
 
-		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_INT:		info->i = cpustate->irq;	break;
-		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_DMAIN:	info->i = cpustate->dmain;	break;
-		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_DMAOUT:	info->i = cpustate->dmaout;	break;
+		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_INT:		info->i = cdp1802.irq;		break;
+		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_DMAIN:	info->i = cdp1802.dmain;	break;
+		case CPUINFO_INT_INPUT_STATE + CDP1802_INPUT_LINE_DMAOUT:	info->i = cdp1802.dmaout;	break;
 
-		/* --- the following bits of info are returned as pointers to functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(cdp1802);			break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(cdp1802);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(cdp1802);				break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(cdp1802);			break;
-		case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(cdp1802);	break;
-		case CPUINFO_FCT_IMPORT_STATE:					info->import_state = CPU_IMPORT_STATE_NAME(cdp1802);break;
-		case CPUINFO_FCT_EXPORT_STATE:					info->export_state = CPU_EXPORT_STATE_NAME(cdp1802);break;
+		case CPUINFO_INT_PREVIOUSPC:					/* not implemented */					break;
 
-		/* --- the following bits of info are returned as pointers --- */
-		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cpustate->icount;			break;
-		case CPUINFO_PTR_STATE_TABLE:					info->state_table = &cpustate->state_table;	break;
+		case CPUINFO_INT_SP:							info->i = 0;							break;
+		case CPUINFO_INT_REGISTER + CDP1802_P:			info->i = cdp1802.p;					break;
+		case CPUINFO_INT_REGISTER + CDP1802_X:			info->i = cdp1802.x;					break;
+		case CPUINFO_INT_REGISTER + CDP1802_T:			info->i = cdp1802.t;					break;
+		case CPUINFO_INT_REGISTER + CDP1802_D:			info->i = cdp1802.d;					break;
+		case CPUINFO_INT_REGISTER + CDP1802_B:			info->i = cdp1802.b;					break;
+		case CPUINFO_INT_REGISTER + CDP1802_R0:			info->i = cdp1802.r[0];					break;
+		case CPUINFO_INT_REGISTER + CDP1802_R1:			info->i = cdp1802.r[1];					break;
+		case CPUINFO_INT_REGISTER + CDP1802_R2:			info->i = cdp1802.r[2];					break;
+		case CPUINFO_INT_REGISTER + CDP1802_R3:			info->i = cdp1802.r[3];					break;
+		case CPUINFO_INT_REGISTER + CDP1802_R4:			info->i = cdp1802.r[4];					break;
+		case CPUINFO_INT_REGISTER + CDP1802_R5:			info->i = cdp1802.r[5];					break;
+		case CPUINFO_INT_REGISTER + CDP1802_R6:			info->i = cdp1802.r[6];					break;
+		case CPUINFO_INT_REGISTER + CDP1802_R7:			info->i = cdp1802.r[7];					break;
+		case CPUINFO_INT_REGISTER + CDP1802_R8:			info->i = cdp1802.r[8];					break;
+		case CPUINFO_INT_REGISTER + CDP1802_R9:			info->i = cdp1802.r[9];					break;
+		case CPUINFO_INT_REGISTER + CDP1802_Ra:			info->i = cdp1802.r[0xa];				break;
+		case CPUINFO_INT_REGISTER + CDP1802_Rb:			info->i = cdp1802.r[0xb];				break;
+		case CPUINFO_INT_REGISTER + CDP1802_Rc:			info->i = cdp1802.r[0xc];				break;
+		case CPUINFO_INT_REGISTER + CDP1802_Rd:			info->i = cdp1802.r[0xd];				break;
+		case CPUINFO_INT_REGISTER + CDP1802_Re:			info->i = cdp1802.r[0xe];				break;
+		case CPUINFO_INT_REGISTER + CDP1802_Rf:			info->i = cdp1802.r[0xf];				break;
+		case CPUINFO_INT_REGISTER + CDP1802_DF:			info->i = cdp1802.df;					break;
+		case CPUINFO_INT_REGISTER + CDP1802_IE:			info->i = cdp1802.ie;					break;
+		case CPUINFO_INT_REGISTER + CDP1802_Q:			info->i = cdp1802.q;					break;
+		case CPUINFO_INT_REGISTER + CDP1802_N:			info->i = cdp1802.n;					break;
+		case CPUINFO_INT_REGISTER + CDP1802_I:			info->i = cdp1802.i;					break;
+		case CPUINFO_INT_PC:
+		case CPUINFO_INT_REGISTER + CDP1802_PC:			info->i = cdp1802.r[cdp1802.p];			break;
+
+		/* --- the following bits of info are returned as pointers to data or functions --- */
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = cdp1802_set_info;		break;
+		case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = cdp1802_get_context;	break;
+		case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = cdp1802_set_context;	break;
+		case CPUINFO_PTR_INIT:							info->init = cdp1802_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = cdp1802_reset;			break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = cdp1802_execute;		break;
+		case CPUINFO_PTR_BURN:							info->burn = NULL;						break;
+#ifdef ENABLE_DEBUGGER
+		case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = cdp1802_dasm;		break;
+#endif /* ENABLE_DEBUGGER */
+		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cdp1802_ICount;			break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "CDP1802");				break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "RCA COSMAC");			break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);				break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "CDP1802");				break;
+		case CPUINFO_STR_CORE_FAMILY:					strcpy(info->s, "CDP1800");				break;
+		case CPUINFO_STR_CORE_VERSION:					strcpy(info->s, "1.0");					break;
+		case CPUINFO_STR_CORE_FILE:						strcpy(info->s, __FILE__);				break;
+		case CPUINFO_STR_CORE_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
 
+		case CPUINFO_STR_REGISTER + CDP1802_PC:	sprintf(info->s, "PC:%.4x", cdp1802.r[cdp1802.p]);	break;
+		case CPUINFO_STR_REGISTER + CDP1802_R0:	sprintf(info->s, "R0:%.4x", cdp1802.r[0]); 		break;
+		case CPUINFO_STR_REGISTER + CDP1802_R1:	sprintf(info->s, "R1:%.4x", cdp1802.r[1]); 		break;
+		case CPUINFO_STR_REGISTER + CDP1802_R2:	sprintf(info->s, "R2:%.4x", cdp1802.r[2]); 		break;
+		case CPUINFO_STR_REGISTER + CDP1802_R3:	sprintf(info->s, "R3:%.4x", cdp1802.r[3]); 		break;
+		case CPUINFO_STR_REGISTER + CDP1802_R4:	sprintf(info->s, "R4:%.4x", cdp1802.r[4]); 		break;
+		case CPUINFO_STR_REGISTER + CDP1802_R5:	sprintf(info->s, "R5:%.4x", cdp1802.r[5]); 		break;
+		case CPUINFO_STR_REGISTER + CDP1802_R6:	sprintf(info->s, "R6:%.4x", cdp1802.r[6]); 		break;
+		case CPUINFO_STR_REGISTER + CDP1802_R7:	sprintf(info->s, "R7:%.4x", cdp1802.r[7]); 		break;
+		case CPUINFO_STR_REGISTER + CDP1802_R8:	sprintf(info->s, "R8:%.4x", cdp1802.r[8]); 		break;
+		case CPUINFO_STR_REGISTER + CDP1802_R9:	sprintf(info->s, "R9:%.4x", cdp1802.r[9]); 		break;
+		case CPUINFO_STR_REGISTER + CDP1802_Ra:	sprintf(info->s, "Ra:%.4x", cdp1802.r[0xa]); 	break;
+		case CPUINFO_STR_REGISTER + CDP1802_Rb:	sprintf(info->s, "Rb:%.4x", cdp1802.r[0xb]); 	break;
+		case CPUINFO_STR_REGISTER + CDP1802_Rc:	sprintf(info->s, "Rc:%.4x", cdp1802.r[0xc]); 	break;
+		case CPUINFO_STR_REGISTER + CDP1802_Rd:	sprintf(info->s, "Rd:%.4x", cdp1802.r[0xd]); 	break;
+		case CPUINFO_STR_REGISTER + CDP1802_Re:	sprintf(info->s, "Re:%.4x", cdp1802.r[0xe]); 	break;
+		case CPUINFO_STR_REGISTER + CDP1802_Rf:	sprintf(info->s, "Rf:%.4x", cdp1802.r[0xf]); 	break;
+		case CPUINFO_STR_REGISTER + CDP1802_P:	sprintf(info->s, "P:%x",    cdp1802.p);			break;
+		case CPUINFO_STR_REGISTER + CDP1802_X:	sprintf(info->s, "X:%x",    cdp1802.x);			break;
+		case CPUINFO_STR_REGISTER + CDP1802_D:	sprintf(info->s, "D:%.2x",  cdp1802.d);			break;
+		case CPUINFO_STR_REGISTER + CDP1802_B:	sprintf(info->s, "B:%.2x",  cdp1802.b);			break;
+		case CPUINFO_STR_REGISTER + CDP1802_T:	sprintf(info->s, "T:%.2x",  cdp1802.t);			break;
+		case CPUINFO_STR_REGISTER + CDP1802_DF:	sprintf(info->s, "DF:%x",   cdp1802.df);		break;
+		case CPUINFO_STR_REGISTER + CDP1802_IE:	sprintf(info->s, "IE:%x",   cdp1802.ie);		break;
+		case CPUINFO_STR_REGISTER + CDP1802_Q:	sprintf(info->s, "Q:%x",    cdp1802.q);			break;
+		case CPUINFO_STR_REGISTER + CDP1802_N:	sprintf(info->s, "N:%x",    cdp1802.n);			break;
+		case CPUINFO_STR_REGISTER + CDP1802_I:	sprintf(info->s, "I:%x",    cdp1802.i);			break;
 		case CPUINFO_STR_FLAGS: sprintf(info->s,
-									"%c%c%c",
-									 cpustate->df ? 'D' : '.',
-									 cpustate->ie ? 'I' : '.',
-									 cpustate->q ? 'Q' : '.'); break;
+									"%s%s%s",
+									 cdp1802.df ? "DF" : "..",
+									 cdp1802.ie ? "IE" : "..",
+									 cdp1802.q ? "Q" : "."); break;
 	}
 }

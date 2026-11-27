@@ -7,7 +7,6 @@
 #include "sndintrf.h"
 #include "streams.h"
 #include "cpuintrf.h"
-#include "cpuexec.h"
 #include "k053260.h"
 
 /* 2004-02-28: Fixed ppcm decoding. Games sound much better now.*/
@@ -16,50 +15,36 @@
 
 #define BASE_SHIFT	16
 
-typedef struct _k053260_channel k053260_channel;
-struct _k053260_channel
-{
-	UINT32		rate;
-	UINT32		size;
-	UINT32		start;
-	UINT32		bank;
-	UINT32		volume;
+struct K053260_channel_def {
+	unsigned long		rate;
+	unsigned long		size;
+	unsigned long		start;
+	unsigned long		bank;
+	unsigned long		volume;
 	int					play;
-	UINT32		pan;
-	UINT32		pos;
+	unsigned long		pan;
+	unsigned long		pos;
 	int					loop;
 	int					ppcm; /* packed PCM ( 4 bit signed ) */
 	int					ppcm_data;
 };
-
-typedef struct _k053260_state k053260_state;
-struct _k053260_state {
+struct K053260_chip_def {
 	sound_stream *					channel;
 	int								mode;
 	int								regs[0x30];
-	UINT8					*rom;
+	unsigned char					*rom;
 	int								rom_size;
-	UINT32					*delta_table;
-	k053260_channel		channels[4];
-	const k053260_interface			*intf;
-	const device_config *device;
+	unsigned long					*delta_table;
+	struct K053260_channel_def		channels[4];
+	const struct K053260_interface	*intf;
 };
 
-INLINE k053260_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_K053260);
-	return (k053260_state *)device->token;
-}
 
-
-static void InitDeltaTable( k053260_state *ic, int rate, int clock ) {
+static void InitDeltaTable( struct K053260_chip_def *ic, int rate, int clock ) {
 	int		i;
 	double	base = ( double )rate;
 	double	max = (double)(clock); /* Hz */
-	UINT32 val;
+	unsigned long val;
 
 	for( i = 0; i < 0x1000; i++ ) {
 		double v = ( double )( 0x1000 - i );
@@ -68,7 +53,7 @@ static void InitDeltaTable( k053260_state *ic, int rate, int clock ) {
 
 		if ( target && base ) {
 			target = fixed / ( base / target );
-			val = ( UINT32 )target;
+			val = ( unsigned long )target;
 			if ( val == 0 )
 				val = 1;
 		} else
@@ -78,8 +63,8 @@ static void InitDeltaTable( k053260_state *ic, int rate, int clock ) {
 	}
 }
 
-static DEVICE_RESET( k053260 ) {
-	k053260_state *ic = get_safe_token(device);
+static void K053260_reset( void *chip ) {
+	struct K053260_chip_def *ic = chip;
 	int i;
 
 	for( i = 0; i < 4; i++ ) {
@@ -109,15 +94,15 @@ INLINE int limit( int val, int max, int min ) {
 #define MAXOUT 0x7fff
 #define MINOUT -0x8000
 
-static STREAM_UPDATE( k053260_update ) {
+static void K053260_update( void * param, stream_sample_t **inputs, stream_sample_t **buffer, int length ) {
 	static const long dpcmcnv[] = { 0,1,2,4,8,16,32,64, -128, -64, -32, -16, -8, -4, -2, -1};
 
 	int i, j, lvol[4], rvol[4], play[4], loop[4], ppcm_data[4], ppcm[4];
 	unsigned char *rom[4];
-	UINT32 delta[4], end[4], pos[4];
+	unsigned long delta[4], end[4], pos[4];
 	int dataL, dataR;
 	signed char d;
-	k053260_state *ic = (k053260_state *)param;
+	struct K053260_chip_def *ic = param;
 
 	/* precache some values */
 	for ( i = 0; i < 4; i++ ) {
@@ -135,7 +120,7 @@ static STREAM_UPDATE( k053260_update ) {
 			delta[i] /= 2;
 	}
 
-		for ( j = 0; j < samples; j++ ) {
+		for ( j = 0; j < length; j++ ) {
 
 			dataL = dataR = 0;
 
@@ -196,8 +181,8 @@ static STREAM_UPDATE( k053260_update ) {
 				}
 			}
 
-			outputs[1][j] = limit( dataL, MAXOUT, MINOUT );
-			outputs[0][j] = limit( dataR, MAXOUT, MINOUT );
+			buffer[1][j] = limit( dataL, MAXOUT, MINOUT );
+			buffer[0][j] = limit( dataR, MAXOUT, MINOUT );
 		}
 
 	/* update the regs now */
@@ -208,43 +193,41 @@ static STREAM_UPDATE( k053260_update ) {
 	}
 }
 
-static DEVICE_START( k053260 )
+static void *k053260_start(int sndindex, int clock, const void *config)
 {
-	static const k053260_interface defintrf = { 0 };
-	k053260_state *ic = get_safe_token(device);
-	int rate = device->clock / 32;
+	struct K053260_chip_def *ic;
+	int rate = clock / 32;
 	int i;
 
+	ic = auto_malloc(sizeof(*ic));
+	memset(ic, 0, sizeof(*ic));
+
 	/* Initialize our chip structure */
-	ic->device = device;
-	ic->intf = (device->static_config != NULL) ? (const k053260_interface *)device->static_config : &defintrf;
+	ic->intf = config;
 
 	ic->mode = 0;
-	ic->rom = device->region;
-	ic->rom_size = device->regionbytes;
-	if (ic->intf->rgnoverride != NULL)
-	{
-		ic->rom = memory_region(device->machine, ic->intf->rgnoverride);
-		ic->rom_size = memory_region_length(device->machine, ic->intf->rgnoverride);
-	}
+	ic->rom = memory_region(ic->intf->region);
+	ic->rom_size = memory_region_length(ic->intf->region) - 1;
 
-	DEVICE_RESET_CALL(k053260);
+	K053260_reset( ic );
 
 	for ( i = 0; i < 0x30; i++ )
 		ic->regs[i] = 0;
 
-	ic->delta_table = auto_alloc_array( device->machine, UINT32, 0x1000 );
+	ic->delta_table = ( unsigned long * )auto_malloc( 0x1000 * sizeof( unsigned long ) );
 
-	ic->channel = stream_create( device, 0, 2, rate, ic, k053260_update );
+	ic->channel = stream_create( 0, 2, rate, ic, K053260_update );
 
-	InitDeltaTable( ic, rate, device->clock );
+	InitDeltaTable( ic, rate, clock );
 
 	/* setup SH1 timer if necessary */
 	if ( ic->intf->irq )
-		timer_pulse( device->machine, attotime_mul(ATTOTIME_IN_HZ(device->clock), 32), NULL, 0, ic->intf->irq );
+		timer_pulse( attotime_mul(ATTOTIME_IN_HZ(clock), 32), NULL, 0, ic->intf->irq );
+
+    return ic;
 }
 
-INLINE void check_bounds( k053260_state *ic, int channel ) {
+INLINE void check_bounds( struct K053260_chip_def *ic, int channel ) {
 
 	int channel_start = ( ic->channels[channel].bank << 16 ) + ic->channels[channel].start;
 	int channel_end = channel_start + ic->channels[channel].size - 1;
@@ -262,16 +245,18 @@ INLINE void check_bounds( k053260_state *ic, int channel ) {
 
 		ic->channels[channel].size = ic->rom_size - channel_start;
 	}
-	if (LOG) logerror("K053260: Sample Start = %06x, Sample End = %06x, Sample rate = %04x, PPCM = %s\n", channel_start, channel_end, ic->channels[channel].rate, ic->channels[channel].ppcm ? "yes" : "no" );
+#if LOG
+	logerror("K053260: Sample Start = %06x, Sample End = %06x, Sample rate = %04lx, PPCM = %s\n", channel_start, channel_end, ic->channels[channel].rate, ic->channels[channel].ppcm ? "yes" : "no" );
+#endif
 }
 
-WRITE8_DEVICE_HANDLER( k053260_w )
+static void K053260_write( int chip, offs_t offset, UINT8 data )
 {
 	int i, t;
 	int r = offset;
 	int v = data;
 
-	k053260_state *ic = get_safe_token(device);
+	struct K053260_chip_def *ic = sndti_token(SOUND_K053260, chip);
 
 	if ( r > 0x2f ) {
 		logerror("K053260: Writing past registers\n" );
@@ -382,9 +367,9 @@ WRITE8_DEVICE_HANDLER( k053260_w )
 	}
 }
 
-READ8_DEVICE_HANDLER( k053260_r )
+static UINT8 K053260_read( int chip, offs_t offset )
 {
-	k053260_state *ic = get_safe_token(device);
+	struct K053260_chip_def *ic = sndti_token(SOUND_K053260, chip);
 
 	switch ( offset ) {
 		case 0x29: /* channel status */
@@ -399,14 +384,13 @@ READ8_DEVICE_HANDLER( k053260_r )
 		break;
 
 		case 0x2e: /* read rom */
-			if ( ic->mode & 1 )
-			{
-				UINT32 offs = ic->channels[0].start + ( ic->channels[0].pos >> BASE_SHIFT ) + ( ic->channels[0].bank << 16 );
+			if ( ic->mode & 1 ) {
+				unsigned int offs = ic->channels[0].start + ( ic->channels[0].pos >> BASE_SHIFT ) + ( ic->channels[0].bank << 16 );
 
 				ic->channels[0].pos += ( 1 << 16 );
 
 				if ( offs > ic->rom_size ) {
-					logerror("%s: K53260: Attempting to read past rom size in rom Read Mode (offs = %06x, size = %06x).\n", cpuexec_describe_context(device->machine),offs,ic->rom_size );
+					logerror("%06x: K53260: Attempting to read past rom size in rom Read Mode (offs = %06x, size = %06x).\n",activecpu_get_pc(),offs,ic->rom_size );
 
 					return 0;
 				}
@@ -419,28 +403,85 @@ READ8_DEVICE_HANDLER( k053260_r )
 	return ic->regs[offset];
 }
 
+/**************************************************************************************************/
+/* Accesors */
+
+READ8_HANDLER( K053260_0_r )
+{
+	return K053260_read( 0, offset );
+}
+
+WRITE8_HANDLER( K053260_0_w )
+{
+	K053260_write( 0, offset, data );
+}
+
+READ8_HANDLER( K053260_1_r )
+{
+	return K053260_read( 1, offset );
+}
+
+WRITE8_HANDLER( K053260_1_w )
+{
+	K053260_write( 1, offset, data );
+}
+
+WRITE16_HANDLER( K053260_0_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		K053260_0_w (machine, offset, data & 0xff);
+}
+
+READ16_HANDLER( K053260_0_lsb_r )
+{
+	return K053260_0_r(machine, offset);
+}
+
+WRITE16_HANDLER( K053260_1_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		K053260_1_w (machine, offset, data & 0xff);
+}
+
+READ16_HANDLER( K053260_1_lsb_r )
+{
+	return K053260_1_r(machine, offset);
+}
+
+
+
+
 /**************************************************************************
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( k053260 )
+static void k053260_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void k053260_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(k053260_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( k053260 );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */									break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( k053260);		break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = k053260_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = k053260_start;			break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "K053260");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Konami custom");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "K053260";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Konami custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

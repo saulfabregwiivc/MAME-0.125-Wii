@@ -54,9 +54,9 @@
 
 #define LOG(x)	do { if (VERBOSE) logerror x; } while (0)
 
-typedef struct 	_m65ce02_Regs m65ce02_Regs;
-struct 	_m65ce02_Regs {
-	void	(*const *insn)(m65ce02_Regs *); /* pointer to the function pointer table */
+
+typedef struct {
+	void	(*const *insn)(void); /* pointer to the function pointer table */
 	PAIR	ppc;			/* previous program counter */
 	PAIR	pc;				/* program counter */
 	PAIR	sp;				/* stack pointer (always 100 - 1FF) */
@@ -72,22 +72,15 @@ struct 	_m65ce02_Regs {
 	UINT8	after_cli;		/* pending IRQ and last insn cleared I */
 	UINT8	nmi_state;
 	UINT8	irq_state;
-	int		icount;
-	cpu_irq_callback irq_callback;
-	const device_config *device;
-	const address_space *space;
-	read8_space_func rdmem_id;					/* readmem callback for indexed instructions */
-	write8_space_func wrmem_id;					/* writemem callback for indexed instructions */
-};
+	int 	(*irq_callback)(int irqline);	/* IRQ callback */
+	read8_machine_func rdmem_id;					/* readmem callback for indexed instructions */
+	write8_machine_func wrmem_id;				/* writemem callback for indexed instructions */
+}	m65ce02_Regs;
 
-INLINE m65ce02_Regs *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_M65CE02);
-	return (m65ce02_Regs *)device->token;
-}
+
+static int m65ce02_ICount = 0;
+
+static m65ce02_Regs m65ce02;
 
 /***************************************************************
  * include the opcode macros, functions and tables
@@ -95,35 +88,16 @@ INLINE m65ce02_Regs *get_safe_token(const device_config *device)
 
 #include "t65ce02.c"
 
-static UINT8 default_rdmem_id(const address_space *space, offs_t address) { return memory_read_byte_8le(space, address); }
-static void default_wdmem_id(const address_space *space, offs_t address, UINT8 data) { memory_write_byte_8le(space, address, data); }
-
-static CPU_INIT( m65ce02 )
+static void m65ce02_init(int index, int clock, const void *config, int (*irqcallback)(int))
 {
-	m65ce02_Regs *cpustate = get_safe_token(device);
-	const m6502_interface *intf = (const m6502_interface *)device->static_config;
-
-	cpustate->rdmem_id = default_rdmem_id;
-	cpustate->wrmem_id = default_wdmem_id;
-	cpustate->irq_callback = irqcallback;
-	cpustate->device = device;
-	cpustate->space = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
-
-	if ( intf )
-	{
-		if ( intf->read_indexed_func )
-			cpustate->rdmem_id = intf->read_indexed_func;
-
-		if ( intf->write_indexed_func )
-			cpustate->wrmem_id = intf->write_indexed_func;
-	}
+	m65ce02.rdmem_id = program_read_byte_8le;
+	m65ce02.wrmem_id = program_write_byte_8le;
+	m65ce02.irq_callback = irqcallback;
 }
 
-static CPU_RESET( m65ce02 )
+static void m65ce02_reset(void)
 {
-	m65ce02_Regs *cpustate = get_safe_token(device);
-
-	cpustate->insn = insn65ce02;
+	m65ce02.insn = insn65ce02;
 
 	/* wipe out the rest of the m65ce02 structure */
 	/* read the reset vector into PC */
@@ -132,68 +106,86 @@ static CPU_RESET( m65ce02 )
 	PCH = RDMEM(M65CE02_RST_VEC+1);
 
 	/* after reset in 6502 compatibility mode */
-	cpustate->sp.d = 0x01ff; /* high byte descriped in databook */
-	cpustate->z = 0;
+	m65ce02.sp.d = 0x01ff; /* high byte descriped in databook */
+	m65ce02.z = 0;
 	B = 0;
-	cpustate->p = F_E|F_B|F_I|F_Z;	/* set E, I and Z flags */
-	cpustate->pending_irq = 0;	/* nonzero if an IRQ is pending */
-	cpustate->after_cli = 0;		/* pending IRQ and last insn cleared I */
-	cpustate->irq_callback = NULL;
+	m65ce02.p = F_E|F_B|F_I|F_Z;	/* set E, I and Z flags */
+	m65ce02.pending_irq = 0;	/* nonzero if an IRQ is pending */
+	m65ce02.after_cli = 0;		/* pending IRQ and last insn cleared I */
+	m65ce02.irq_callback = NULL;
+
+	change_pc(PCD);
 }
 
-static CPU_EXIT( m65ce02 )
+static void m65ce02_exit(void)
 {
 	/* nothing to do yet */
 }
 
-INLINE void m65ce02_take_irq(m65ce02_Regs *cpustate)
+static void m65ce02_get_context (void *dst)
+{
+	if( dst )
+		*(m65ce02_Regs*)dst = m65ce02;
+}
+
+static void m65ce02_set_context (void *src)
+{
+	if( src )
+	{
+		m65ce02 = *(m65ce02_Regs*)src;
+		change_pc(PCD);
+	}
+}
+
+INLINE void m65ce02_take_irq(void)
 {
 	if( !(P & F_I) )
 	{
 		EAD = M65CE02_IRQ_VEC;
-		cpustate->icount -= 7;
+		m65ce02_ICount -= 7;
 		PUSH(PCH);
 		PUSH(PCL);
 		PUSH(P & ~F_B);
 		P = (P & ~F_D) | F_I;		/* knock out D and set I flag */
 		PCL = RDMEM(EAD);
 		PCH = RDMEM(EAD+1);
-		LOG(("M65ce02 '%s' takes IRQ ($%04x)\n", cpustate->device->tag, PCD));
+		LOG(("M65ce02#%d takes IRQ ($%04x)\n", cpu_getactivecpu(), PCD));
 		/* call back the cpuintrf to let it clear the line */
-		if (cpustate->irq_callback) (*cpustate->irq_callback)(cpustate->device, 0);
+		if (m65ce02.irq_callback) (*m65ce02.irq_callback)(0);
+		change_pc(PCD);
 	}
-	cpustate->pending_irq = 0;
+	m65ce02.pending_irq = 0;
 }
 
-static CPU_EXECUTE( m65ce02 )
+static int m65ce02_execute(int cycles)
 {
-	m65ce02_Regs *cpustate = get_safe_token(device);
+	m65ce02_ICount = cycles;
 
-	cpustate->icount = cycles;
+	change_pc(PCD);
 
 	do
 	{
 		UINT8 op;
 		PPC = PCD;
 
-		debugger_instruction_hook(device, PCD);
+		CALL_DEBUGGER(PCD);
 
 		/* if an irq is pending, take it now */
-		if( cpustate->pending_irq )
-			m65ce02_take_irq(cpustate);
+		if( m65ce02.pending_irq )
+			m65ce02_take_irq();
 
 		op = RDOP();
-		(*insn65ce02[op])(cpustate);
+		(*insn65ce02[op])();
 
 		/* check if the I flag was just reset (interrupts enabled) */
-		if( cpustate->after_cli )
+		if( m65ce02.after_cli )
 		{
-			LOG(("M65ce02 '%s' after_cli was >0", cpustate->device->tag));
-			cpustate->after_cli = 0;
-			if (cpustate->irq_state != CLEAR_LINE)
+			LOG(("M65ce02#%d after_cli was >0", cpu_getactivecpu()));
+			m65ce02.after_cli = 0;
+			if (m65ce02.irq_state != CLEAR_LINE)
 			{
 				LOG((": irq line is asserted: set pending IRQ\n"));
-				cpustate->pending_irq = 1;
+				m65ce02.pending_irq = 1;
 			}
 			else
 			{
@@ -201,41 +193,42 @@ static CPU_EXECUTE( m65ce02 )
 			}
 		}
 		else
-		if( cpustate->pending_irq )
-			m65ce02_take_irq(cpustate);
+		if( m65ce02.pending_irq )
+			m65ce02_take_irq();
 
-	} while (cpustate->icount > 0);
+	} while (m65ce02_ICount > 0);
 
-	return cycles - cpustate->icount;
+	return cycles - m65ce02_ICount;
 }
 
-static void m65ce02_set_irq_line(m65ce02_Regs *cpustate, int irqline, int state)
+static void m65ce02_set_irq_line(int irqline, int state)
 {
 	if (irqline == INPUT_LINE_NMI)
 	{
-		if (cpustate->nmi_state == state) return;
-		cpustate->nmi_state = state;
+		if (m65ce02.nmi_state == state) return;
+		m65ce02.nmi_state = state;
 		if( state != CLEAR_LINE )
 		{
-			LOG(("M65ce02 '%s' set_nmi_line(ASSERT)\n", cpustate->device->tag));
+			LOG(("M65ce02#%d set_nmi_line(ASSERT)\n", cpu_getactivecpu()));
 			EAD = M65CE02_NMI_VEC;
-			cpustate->icount -= 7;
+			m65ce02_ICount -= 7;
 			PUSH(PCH);
 			PUSH(PCL);
 			PUSH(P & ~F_B);
 			P = (P & ~F_D) | F_I;		/* knock out D and set I flag */
 			PCL = RDMEM(EAD);
 			PCH = RDMEM(EAD+1);
-			LOG(("M65ce02 '%s' takes NMI ($%04x)\n", cpustate->device->tag, PCD));
+			LOG(("M65ce02#%d takes NMI ($%04x)\n", cpu_getactivecpu(), PCD));
+			change_pc(PCD);
 		}
 	}
 	else
 	{
-		cpustate->irq_state = state;
+		m65ce02.irq_state = state;
 		if( state != CLEAR_LINE )
 		{
-			LOG(("M65ce02 '%s' set_irq_line(ASSERT)\n", cpustate->device->tag));
-			cpustate->pending_irq = 1;
+			LOG(("M65ce02#%d set_irq_line(ASSERT)\n", cpu_getactivecpu()));
+			m65ce02.pending_irq = 1;
 		}
 	}
 }
@@ -244,28 +237,30 @@ static void m65ce02_set_irq_line(m65ce02_Regs *cpustate, int irqline, int state)
  * Generic set_info
  **************************************************************************/
 
-static CPU_SET_INFO( m65ce02 )
+static void m65ce02_set_info(UINT32 state, cpuinfo *info)
 {
-	m65ce02_Regs *cpustate = get_safe_token(device);
-
 	switch( state )
  	{
 		/* --- the following bits of info are set as 64-bit signed integers --- */
-		case CPUINFO_INT_INPUT_STATE + M65CE02_IRQ_STATE: m65ce02_set_irq_line( cpustate, M65CE02_IRQ_LINE, info->i ); break;
-		case CPUINFO_INT_INPUT_STATE + M65CE02_NMI_STATE: m65ce02_set_irq_line( cpustate, INPUT_LINE_NMI, info->i ); break;
+		case CPUINFO_INT_INPUT_STATE + M65CE02_IRQ_STATE: m65ce02_set_irq_line( M65CE02_IRQ_LINE, info->i ); break;
+		case CPUINFO_INT_INPUT_STATE + M65CE02_NMI_STATE: m65ce02_set_irq_line( INPUT_LINE_NMI, info->i ); break;
 
-		case CPUINFO_INT_PC: PCW = info->i;  break;
-		case CPUINFO_INT_REGISTER + M65CE02_PC: cpustate->pc.w.l = info->i; break;
-		case CPUINFO_INT_SP: cpustate->sp.b.l = info->i; break;
-		case CPUINFO_INT_REGISTER + M65CE02_S: cpustate->sp.w.l = info->i; break;
-		case CPUINFO_INT_REGISTER + M65CE02_P: cpustate->p = info->i; break;
-		case CPUINFO_INT_REGISTER + M65CE02_A: cpustate->a = info->i; break;
-		case CPUINFO_INT_REGISTER + M65CE02_X: cpustate->x = info->i; break;
-		case CPUINFO_INT_REGISTER + M65CE02_Y: cpustate->y = info->i; break;
-		case CPUINFO_INT_REGISTER + M65CE02_Z: cpustate->z = info->i; break;
-		case CPUINFO_INT_REGISTER + M65CE02_B: cpustate->zp.b.h = info->i; break;
-		case CPUINFO_INT_REGISTER + M65CE02_EA: cpustate->ea.w.l = info->i; break;
-		case CPUINFO_INT_REGISTER + M65CE02_ZP: cpustate->zp.b.l = info->i; break;
+		case CPUINFO_INT_PC: PCW = info->i; change_pc(PCD); break;
+		case CPUINFO_INT_REGISTER + M65CE02_PC: m65ce02.pc.w.l = info->i; break;
+		case CPUINFO_INT_SP: m65ce02.sp.b.l = info->i; break;
+		case CPUINFO_INT_REGISTER + M65CE02_S: m65ce02.sp.w.l = info->i; break;
+		case CPUINFO_INT_REGISTER + M65CE02_P: m65ce02.p = info->i; break;
+		case CPUINFO_INT_REGISTER + M65CE02_A: m65ce02.a = info->i; break;
+		case CPUINFO_INT_REGISTER + M65CE02_X: m65ce02.x = info->i; break;
+		case CPUINFO_INT_REGISTER + M65CE02_Y: m65ce02.y = info->i; break;
+		case CPUINFO_INT_REGISTER + M65CE02_Z: m65ce02.z = info->i; break;
+		case CPUINFO_INT_REGISTER + M65CE02_B: m65ce02.zp.b.h = info->i; break;
+		case CPUINFO_INT_REGISTER + M65CE02_EA: m65ce02.ea.w.l = info->i; break;
+		case CPUINFO_INT_REGISTER + M65CE02_ZP: m65ce02.zp.b.l = info->i; break;
+
+		/* --- the following bits of info are set as pointers to data or functions --- */
+		case CPUINFO_PTR_M6502_READINDEXED_CALLBACK:	m65ce02.rdmem_id = (read8_machine_func) info->f; break;
+		case CPUINFO_PTR_M6502_WRITEINDEXED_CALLBACK:	m65ce02.wrmem_id = (write8_machine_func) info->f; break;
 	}
 }
 
@@ -273,17 +268,15 @@ static CPU_SET_INFO( m65ce02 )
  * Generic get_info
  **************************************************************************/
 
-CPU_GET_INFO( m65ce02 )
+void m65ce02_get_info(UINT32 state, cpuinfo *info)
 {
-	m65ce02_Regs *cpustate = (device != NULL && device->token != NULL) ? get_safe_token(device) : NULL;
-
 	switch( state )
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(m65ce02_Regs);			break;
+		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(m65ce02);				break;
 		case CPUINFO_INT_INPUT_LINES:					info->i = 2;							break;
 		case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_LITTLE;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_LE;					break;
 		case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
 		case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;							break;
 		case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 1;							break;
@@ -291,76 +284,82 @@ CPU_GET_INFO( m65ce02 )
 		case CPUINFO_INT_MIN_CYCLES:					info->i = 1;							break;
 		case CPUINFO_INT_MAX_CYCLES:					info->i = 10;							break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 8;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 20;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = 0;					break;
-		case CPUINFO_INT_LOGADDR_WIDTH_PROGRAM: info->i = 16;					break;
-		case CPUINFO_INT_PAGE_SHIFT_PROGRAM:	info->i = 13;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_DATA:	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA:	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_DATA:	info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_IO:		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_IO:		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_IO:		info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 8;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 20;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = 0;					break;
+		case CPUINFO_INT_LOGADDR_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 16;					break;
+		case CPUINFO_INT_PAGE_SHIFT + ADDRESS_SPACE_PROGRAM:	info->i = 13;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO:		info->i = 0;					break;
 
-		case CPUINFO_INT_INPUT_STATE+M65CE02_NMI_STATE: info->i = cpustate->nmi_state;			break;
-		case CPUINFO_INT_INPUT_STATE+M65CE02_IRQ_STATE: info->i = cpustate->irq_state;			break;
+		case CPUINFO_INT_INPUT_STATE+M65CE02_NMI_STATE: info->i = m65ce02.nmi_state;			break;
+		case CPUINFO_INT_INPUT_STATE+M65CE02_IRQ_STATE: info->i = m65ce02.irq_state;			break;
 
-		case CPUINFO_INT_PREVIOUSPC: info->i = cpustate->ppc.w.l; break;
+		case CPUINFO_INT_PREVIOUSPC: info->i = m65ce02.ppc.w.l; break;
 
 		case CPUINFO_INT_PC:							info->i = PCD;							break;
-		case CPUINFO_INT_REGISTER+M65CE02_PC:			info->i = cpustate->pc.w.l;				break;
-		case CPUINFO_INT_SP:							info->i = cpustate->sp.b.l;				break;
-		case CPUINFO_INT_REGISTER+M65CE02_S:			info->i = cpustate->sp.w.l;				break;
-		case CPUINFO_INT_REGISTER+M65CE02_P:			info->i = cpustate->p;					break;
-		case CPUINFO_INT_REGISTER+M65CE02_A:			info->i = cpustate->a;					break;
-		case CPUINFO_INT_REGISTER+M65CE02_X:			info->i = cpustate->x;					break;
-		case CPUINFO_INT_REGISTER+M65CE02_Y:			info->i = cpustate->y;					break;
-		case CPUINFO_INT_REGISTER+M65CE02_Z:			info->i = cpustate->z;					break;
-		case CPUINFO_INT_REGISTER+M65CE02_B:			info->i = cpustate->zp.b.h;				break;
-		case CPUINFO_INT_REGISTER+M65CE02_EA:			info->i = cpustate->ea.w.l;				break;
-		case CPUINFO_INT_REGISTER+M65CE02_ZP:			info->i = cpustate->zp.w.l;				break;
+		case CPUINFO_INT_REGISTER+M65CE02_PC:			info->i = m65ce02.pc.w.l;				break;
+		case CPUINFO_INT_SP:							info->i = m65ce02.sp.b.l;				break;
+		case CPUINFO_INT_REGISTER+M65CE02_S:			info->i = m65ce02.sp.w.l;				break;
+		case CPUINFO_INT_REGISTER+M65CE02_P:			info->i = m65ce02.p;					break;
+		case CPUINFO_INT_REGISTER+M65CE02_A:			info->i = m65ce02.a;					break;
+		case CPUINFO_INT_REGISTER+M65CE02_X:			info->i = m65ce02.x;					break;
+		case CPUINFO_INT_REGISTER+M65CE02_Y:			info->i = m65ce02.y;					break;
+		case CPUINFO_INT_REGISTER+M65CE02_Z:			info->i = m65ce02.z;					break;
+		case CPUINFO_INT_REGISTER+M65CE02_B:			info->i = m65ce02.zp.b.h;				break;
+		case CPUINFO_INT_REGISTER+M65CE02_EA:			info->i = m65ce02.ea.w.l;				break;
+		case CPUINFO_INT_REGISTER+M65CE02_ZP:			info->i = m65ce02.zp.w.l;				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(m65ce02);			break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(m65ce02);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(m65ce02);				break;
-		case CPUINFO_FCT_EXIT:							info->exit = CPU_EXIT_NAME(m65ce02);				break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(m65ce02);			break;
-		case CPUINFO_FCT_BURN:							info->burn = NULL;						break;
-		case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(m65ce02);			break;
-		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cpustate->icount;			break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = m65ce02_set_info;			break;
+		case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = m65ce02_get_context;	break;
+		case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = m65ce02_set_context;	break;
+		case CPUINFO_PTR_INIT:							info->init = m65ce02_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = m65ce02_reset;				break;
+		case CPUINFO_PTR_EXIT:							info->exit = m65ce02_exit;				break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = m65ce02_execute;			break;
+		case CPUINFO_PTR_BURN:							info->burn = NULL;						break;
+#ifdef ENABLE_DEBUGGER
+		case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = m65ce02_dasm;			break;
+#endif
+		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &m65ce02_ICount;			break;
+		case CPUINFO_PTR_M6502_READINDEXED_CALLBACK:	info->f = (genf *) m65ce02.rdmem_id;		break;
+		case CPUINFO_PTR_M6502_WRITEINDEXED_CALLBACK:	info->f = (genf *) m65ce02.wrmem_id;		break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME: strcpy(info->s, "M65CE02");  break;
-		case DEVINFO_STR_FAMILY: strcpy(info->s,"CBM Semiconductor Group CSG 65CE02");  break;
-		case DEVINFO_STR_VERSION: strcpy(info->s,"1.0beta");  break;
-		case DEVINFO_STR_SOURCE_FILE: strcpy(info->s,__FILE__);
-		case DEVINFO_STR_CREDITS:
+		case CPUINFO_STR_NAME: strcpy(info->s, "M65CE02");  break;
+		case CPUINFO_STR_CORE_FAMILY: strcpy(info->s,"CBM Semiconductor Group CSG 65CE02");  break;
+		case CPUINFO_STR_CORE_VERSION: strcpy(info->s,"1.0beta");  break;
+		case CPUINFO_STR_CORE_FILE: strcpy(info->s,__FILE__);
+		case CPUINFO_STR_CORE_CREDITS:
 			strcpy(info->s, "Copyright Juergen Buchmueller\n"
 				"Copyright Peter Trauner\n"
 				"all rights reserved.");  break;
 		case CPUINFO_STR_FLAGS:
 			sprintf(info->s, "%c%c%c%c%c%c%c%c",
-				cpustate->p & 0x80 ? 'N':'.',
-				cpustate->p & 0x40 ? 'V':'.',
-				cpustate->p & 0x20 ? 'E':'.',
-				cpustate->p & 0x10 ? 'B':'.',
-				cpustate->p & 0x08 ? 'D':'.',
-				cpustate->p & 0x04 ? 'I':'.',
-				cpustate->p & 0x02 ? 'Z':'.',
-				cpustate->p & 0x01 ? 'C':'.');
+				m65ce02.p & 0x80 ? 'N':'.',
+				m65ce02.p & 0x40 ? 'V':'.',
+				m65ce02.p & 0x20 ? 'E':'.',
+				m65ce02.p & 0x10 ? 'B':'.',
+				m65ce02.p & 0x08 ? 'D':'.',
+				m65ce02.p & 0x04 ? 'I':'.',
+				m65ce02.p & 0x02 ? 'Z':'.',
+				m65ce02.p & 0x01 ? 'C':'.');
 			break;
 
-		case CPUINFO_STR_REGISTER + M65CE02_PC:			sprintf(info->s, "PC:%04X", cpustate->pc.w.l); break;
-		case CPUINFO_STR_REGISTER + M65CE02_S:			sprintf(info->s, "S:%02X", cpustate->sp.b.l); break;
-		case CPUINFO_STR_REGISTER + M65CE02_P:			sprintf(info->s, "P:%02X", cpustate->p); break;
-		case CPUINFO_STR_REGISTER + M65CE02_A:			sprintf(info->s, "A:%02X", cpustate->a); break;
-		case CPUINFO_STR_REGISTER + M65CE02_X:			sprintf(info->s, "X:%02X", cpustate->x); break;
-		case CPUINFO_STR_REGISTER + M65CE02_Y:			sprintf(info->s, "Y:%02X", cpustate->y); break;
-		case CPUINFO_STR_REGISTER + M65CE02_Z:			sprintf(info->s, "Z:%02X", cpustate->z); break;
-		case CPUINFO_STR_REGISTER + M65CE02_B:			sprintf(info->s, "B:%02X", cpustate->zp.b.h); break;
-		case CPUINFO_STR_REGISTER + M65CE02_EA:			sprintf(info->s, "EA:%04X", cpustate->ea.w.l); break;
-		case CPUINFO_STR_REGISTER + M65CE02_ZP:			sprintf(info->s, "ZP:%03X", cpustate->zp.w.l); break;
+		case CPUINFO_STR_REGISTER + M65CE02_PC:			sprintf(info->s, "PC:%04X", m65ce02.pc.w.l); break;
+		case CPUINFO_STR_REGISTER + M65CE02_S:			sprintf(info->s, "S:%02X", m65ce02.sp.b.l); break;
+		case CPUINFO_STR_REGISTER + M65CE02_P:			sprintf(info->s, "P:%02X", m65ce02.p); break;
+		case CPUINFO_STR_REGISTER + M65CE02_A:			sprintf(info->s, "A:%02X", m65ce02.a); break;
+		case CPUINFO_STR_REGISTER + M65CE02_X:			sprintf(info->s, "X:%02X", m65ce02.x); break;
+		case CPUINFO_STR_REGISTER + M65CE02_Y:			sprintf(info->s, "Y:%02X", m65ce02.y); break;
+		case CPUINFO_STR_REGISTER + M65CE02_Z:			sprintf(info->s, "Z:%02X", m65ce02.z); break;
+		case CPUINFO_STR_REGISTER + M65CE02_B:			sprintf(info->s, "B:%02X", m65ce02.zp.b.h); break;
+		case CPUINFO_STR_REGISTER + M65CE02_EA:			sprintf(info->s, "EA:%04X", m65ce02.ea.w.l); break;
+		case CPUINFO_STR_REGISTER + M65CE02_ZP:			sprintf(info->s, "ZP:%03X", m65ce02.zp.w.l); break;
 	}
 }

@@ -1,49 +1,45 @@
 #include "sndintrf.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "flt_vol.h"
 
 
-typedef struct _filter_volume_state filter_volume_state;
-struct _filter_volume_state
+struct filter_volume_info
 {
 	sound_stream *	stream;
 	int				gain;
 };
 
-INLINE filter_volume_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_FILTER_VOLUME);
-	return (filter_volume_state *)device->token;
-}
 
 
-
-static STREAM_UPDATE( filter_volume_update )
+static void filter_volume_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int samples)
 {
 	stream_sample_t *src = inputs[0];
 	stream_sample_t *dst = outputs[0];
-	filter_volume_state *info = (filter_volume_state *)param;
+	struct filter_volume_info *info = param;
 
 	while (samples--)
 		*dst++ = (*src++ * info->gain) >> 8;
 }
 
 
-static DEVICE_START( filter_volume )
+static void *filter_volume_start(int sndindex, int clock, const void *config)
 {
-	filter_volume_state *info = get_safe_token(device);
+	struct filter_volume_info *info;
+
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
 	info->gain = 0x100;
-	info->stream = stream_create(device, 1, 1, device->machine->sample_rate, info, filter_volume_update);
+	info->stream = stream_create(1, 1, Machine->sample_rate, info, filter_volume_update);
+
+	return info;
 }
 
 
-void flt_volume_set_volume(const device_config *device, float volume)
+void flt_volume_set_volume(int num, float volume)
 {
-	filter_volume_state *info = get_safe_token(device);
+	struct filter_volume_info *info = sndti_token(SOUND_FILTER_VOLUME, num);
 	info->gain = (int)(volume * 256);
 }
 
@@ -53,24 +49,33 @@ void flt_volume_set_volume(const device_config *device, float volume)
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( filter_volume )
+static void filter_volume_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void filter_volume_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(filter_volume_state);			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( filter_volume );			break;
-		case DEVINFO_FCT_STOP:							/* Nothing */											break;
-		case DEVINFO_FCT_RESET:							/* Nothing */											break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = filter_volume_set_info;break;
+		case SNDINFO_PTR_START:							info->start = filter_volume_start;		break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Volume Filter");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Filters");								break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");									break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);								break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "Volume Filter";				break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Filters";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

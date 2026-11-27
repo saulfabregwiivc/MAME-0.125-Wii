@@ -81,7 +81,7 @@ static UINT8 z80_clear_to_send;
 
 static UINT16 sensor0, sensor1, sensor2, sensor3;
 
-static UINT8 curvx, curvy, curx;
+static UINT8 curvx, curvy = 1, curx;
 
 static INT8 xbuffer[YBUFFER_COUNT];
 static INT8 ybuffer[YBUFFER_COUNT];
@@ -400,7 +400,7 @@ static void words_to_sensors(UINT16 word1, UINT16 word2, UINT16 word3, UINT8 bea
  *
  *************************************/
 
-static void compute_sensors(running_machine *machine)
+static void compute_sensors(void)
 {
 	UINT16 inter1, inter2, inter3;
 	UINT16 word1 = 0, word2 = 0, word3 = 0;
@@ -415,7 +415,7 @@ static void compute_sensors(running_machine *machine)
 	inters_to_words(inter1, inter2, inter3, &beams, &word1, &word2, &word3);
 	words_to_sensors(word1, word2, word3, beams, &sensor0, &sensor1, &sensor2, &sensor3);
 
-	logerror("%15f: Sensor values: %04x %04x %04x %04x\n", attotime_to_double(timer_get_time(machine)), sensor0, sensor1, sensor2, sensor3);
+	logerror("%15f: Sensor values: %04x %04x %04x %04x\n", attotime_to_double(timer_get_time()), sensor0, sensor1, sensor2, sensor3);
 }
 
 
@@ -506,9 +506,9 @@ static TIMER_CALLBACK( delayed_z80_control_w )
 
 	/* this is a big kludge: only allow a reset if the Z80 is stopped */
 	/* at its endpoint; otherwise, we never get a result from the Z80 */
-	if ((data & 0x10) || cpu_get_reg(cputag_get_cpu(machine, "sub"), Z80_PC) == 0x13a)
+	if ((data & 0x10) || cpunum_get_reg(2, Z80_PC) == 0x13a)
 	{
-		cputag_set_input_line(machine, "sub", INPUT_LINE_RESET, (data & 0x10) ? CLEAR_LINE : ASSERT_LINE);
+		cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, (data & 0x10) ? CLEAR_LINE : ASSERT_LINE);
 
 		/* on the rising edge, make the crosshair visible again */
 		if ((data & 0x10) && !(z80_ctrl & 0x10))
@@ -516,7 +516,7 @@ static TIMER_CALLBACK( delayed_z80_control_w )
 	}
 
 	/* boost the interleave whenever this is written to */
-	cpuexec_boost_interleave(machine, attotime_zero, ATTOTIME_IN_USEC(100));
+	cpu_boost_interleave(attotime_zero, ATTOTIME_IN_USEC(100));
 
 	/* stash the new value */
 	z80_ctrl = data;
@@ -525,36 +525,14 @@ static TIMER_CALLBACK( delayed_z80_control_w )
 
 WRITE8_HANDLER( slikshot_z80_control_w )
 {
-	timer_call_after_resynch(space->machine, NULL, data, delayed_z80_control_w);
+	timer_call_after_resynch(NULL, data, delayed_z80_control_w);
 }
 
 
 
 /*************************************
  *
- *  VIDEO_START( slikshot )
- *
- *************************************/
-
-
-VIDEO_START( slikshot )
-{
-	z80_ctrl = 0;
-	z80_port_val = 0;
-	z80_clear_to_send = 0;
-
-	sensor0 = sensor1 = sensor2 = sensor3 = 0;
-	curvx = 0, curvy = 1, curx = 0;
-	ybuffer_next = 0;
-	curxpos = 0;
-	last_ytotal = 0;
-	crosshair_vis = 0;
-}
-
-
-/*************************************
- *
- *  VIDEO_UPDATE( slikshot )
+ *  VIDEO_UPDATE( slishot )
  *
  *************************************/
 
@@ -603,7 +581,7 @@ VIDEO_UPDATE( slikshot )
 		if (temp >=  0x90) temp =  0x90;
 		curx = temp;
 
-		compute_sensors(screen->machine);
+		compute_sensors();
 //      popmessage("V=%02x,%02x  X=%02x", curvx, curvy, curx);
 		crosshair_vis = 0;
 	}

@@ -44,6 +44,7 @@ static const discrete_555_cc_desc asteroid_thump_555cc =
 	DISC_555_OUT_SQW | DISC_555_OUT_AC | DISCRETE_555_CC_TO_CAP,
 	5,		// B+ voltage of 555
 	DEFAULT_555_VALUES,
+	5,		// B+ voltage of the Constant Current source
 	0.8		// VBE 2N3906 (Si)
 };
 
@@ -111,9 +112,9 @@ DISCRETE_SOUND_START(asteroid)
 	/* an RC filter to perform smoothing on the     */
 	/* output                                       */
 	/************************************************/
-	DISCRETE_DAC_R1(NODE_30, ASTEROID_THUMP_DATA, 3.5, &asteroid_thump_dac1) // CMOS
+	DISCRETE_DAC_R1(NODE_30, 1, ASTEROID_THUMP_DATA, 3.5, &asteroid_thump_dac1) // CMOS
 	DISCRETE_555_CC(NODE_31, ASTEROID_THUMP_EN, NODE_30, RES_K(22), CAP_U(0.22), 0, 0, RES_K(18), &asteroid_thump_555cc)
-	DISCRETE_RCFILTER(NODE_32, NODE_31, RES_K(3.3), CAP_U(0.1))
+	DISCRETE_RCFILTER(NODE_32, 1, NODE_31, RES_K(3.3), CAP_U(0.1))
 	DISCRETE_GAIN(ASTEROID_THUMP_SND, NODE_32, 30)
 
 	/************************************************/
@@ -129,13 +130,13 @@ DISCRETE_SOUND_START(asteroid)
 	/* adder constants in the 2 lines below         */
 	/************************************************/
 	// SAUCER_SEL = 1 - larger saucer
-	DISCRETE_MULTADD(NODE_40, ASTEROID_SAUCER_SEL, -2.5, 8.25)	// Saucer Warble rate (5.75 or 8.25Hz)
+	DISCRETE_MULTADD(NODE_40, 1, ASTEROID_SAUCER_SEL, -2.5, 8.25)	// Saucer Warble rate (5.75 or 8.25Hz)
 	DISCRETE_TRIANGLEWAVE(NODE_41, 1, NODE_40, 920.0, 920.0/2, 0)	// (amount of warble)
 
-	DISCRETE_TRANSFORM4(NODE_42, ASTEROID_SAUCER_SEL, -250, NODE_41, 750, "01*2+3+")	// Large saucer is 250hz lower
+	DISCRETE_TRANSFORM4(NODE_42, 1, ASTEROID_SAUCER_SEL, -250, NODE_41, 750, "01*2+3+")	// Large saucer is 250hz lower
 
 	DISCRETE_TRIANGLEWAVE(NODE_43, ASTEROID_SAUCER_SND_EN, NODE_42, 76.1, 0, 0)
-	DISCRETE_RCFILTER(ASTEROID_SAUCER_SND, NODE_43, 1, 1.0e-5)
+	DISCRETE_RCFILTER(ASTEROID_SAUCER_SND, 1, NODE_43, 1, 1.0e-5)
 
 	/************************************************/
 	/* The Ship Fire sound is produced by a 555     */
@@ -145,9 +146,9 @@ DISCRETE_SOUND_START(asteroid)
 	DISCRETE_RAMP(NODE_50, ASTEROID_SHIP_FIRE_EN, ASTEROID_SHIP_FIRE_EN, (820.0-110.0)/0.28, 820.0, 110.0, 0)	/* Decay - Freq */
 	DISCRETE_RCDISC(NODE_51, ASTEROID_SHIP_FIRE_EN, 53.0-7.0, 2700.0*3, 1e-5)	/* Decay - Amplitude */
 	DISCRETE_ADDER2(NODE_52, 1, NODE_51, 7.0)	/* Amplitude */
-	DISCRETE_TRANSFORM3(NODE_53, 4500, NODE_50, 67, "01/2+")	/* Duty */
+	DISCRETE_TRANSFORM3(NODE_53, ASTEROID_SHIP_FIRE_EN, 4500, NODE_50, 67, "01/2+")	/* Duty */
 	DISCRETE_SQUAREWAVE(NODE_54, ASTEROID_SHIP_FIRE_EN, NODE_50, NODE_52, NODE_53, 0, 0)
-	DISCRETE_RCFILTER(ASTEROID_SHIP_FIRE_SND, NODE_54, 1, 1.0e-5)
+	DISCRETE_RCFILTER(ASTEROID_SHIP_FIRE_SND, 1, NODE_54, 1, 1.0e-5)
 
 	/************************************************/
 	/* The Saucer Fire sound is produced by a 555   */
@@ -157,9 +158,9 @@ DISCRETE_SOUND_START(asteroid)
 	DISCRETE_RAMP(NODE_60, ASTEROID_SAUCER_FIRE_EN, ASTEROID_SAUCER_FIRE_EN, (830.0-630.0)/0.28, 830.0, 630.0, 0)	/* Decay - Freq */
 	DISCRETE_RCDISC(NODE_61, ASTEROID_SAUCER_FIRE_EN, 49.5-7.0, 10000.0*3, 1e-5)	/* Decay - Amplitude */
 	DISCRETE_ADDER2(NODE_62, 1, NODE_61, 7.0)	/* Amplitude */
-	DISCRETE_TRANSFORM3(NODE_63, 4500, NODE_60, 67, "01/2+")	/* Duty */
+	DISCRETE_TRANSFORM3(NODE_63, ASTEROID_SAUCER_FIRE_EN, 4500, NODE_60, 67, "01/2+")	/* Duty */
 	DISCRETE_SQUAREWAVE(NODE_64, ASTEROID_SAUCER_FIRE_EN, NODE_60, NODE_62, NODE_63, 0, 0)
-	DISCRETE_RCFILTER(ASTEROID_SAUCER_FIRE_SND, NODE_64, 2, 1.0e-5)
+	DISCRETE_RCFILTER(ASTEROID_SAUCER_FIRE_SND, 1, NODE_64, 2, 1.0e-5)
 
 	/************************************************/
 	/* Thrust noise is a gated noise source         */
@@ -171,12 +172,11 @@ DISCRETE_SOUND_START(asteroid)
 	DISCRETE_LFSR_NOISE(ASTEROID_NOISE, ASTEROID_NOISE_RESET, ASTEROID_NOISE_RESET, 12000.0, 1.0, 0, 0, &asteroid_lfsr)
 
 	DISCRETE_GAIN(NODE_70, ASTEROID_NOISE, 600.0*7.6)
-	DISCRETE_RCFILTER(NODE_71, NODE_70, 2200, 1e-6)
-	DISCRETE_MULTIPLY(NODE_72, NODE_71, ASTEROID_THRUST_EN)
+	DISCRETE_RCFILTER(NODE_71, ASTEROID_THRUST_EN, NODE_70, 2200, 1e-6)
 	/* TBD - replace this line with a Sallen-Key Bandpass macro */
-	DISCRETE_FILTER2(NODE_73, 1, NODE_72, 89.5, (1.0 / 7.6), DISC_FILTER_BANDPASS)
+	DISCRETE_FILTER2(NODE_72, 1, NODE_71, 89.5, (1.0 / 7.6), DISC_FILTER_BANDPASS)
 	/* TBD - replace this line with a Active Lowpass macro */
-	DISCRETE_FILTER1(ASTEROID_THRUST_SND, 1, NODE_73, 160, DISC_FILTER_LOWPASS)
+	DISCRETE_FILTER1(ASTEROID_THRUST_SND, 1, NODE_72, 160, DISC_FILTER_LOWPASS)
 
 	/************************************************/
 	/* Explosion generation circuit, pitch and vol  */
@@ -194,9 +194,9 @@ DISCRETE_SOUND_START(asteroid)
 	DISCRETE_DIVIDE(NODE_80, 1, 12000, ASTEROID_EXPLODE_PITCH)		/* Frequency */
 	DISCRETE_DIVIDE(NODE_81, 1, 100, ASTEROID_EXPLODE_PITCH)		/* Duty */
 	DISCRETE_SQUAREWFIX(NODE_82, 1, NODE_80, 1.0, NODE_81, 1.0/2, 0)	/* Pitch clock */
-	DISCRETE_SAMPLHOLD(NODE_83, ASTEROID_NOISE, NODE_82, DISC_SAMPHOLD_REDGE)
-	DISCRETE_MULTIPLY(NODE_84, NODE_83, ASTEROID_EXPLODE_DATA)
-	DISCRETE_RCFILTER(ASTEROID_EXPLODE_SND, NODE_84, 3042, 1e-6)
+	DISCRETE_SAMPLHOLD(NODE_83, 1, ASTEROID_NOISE, NODE_82, DISC_SAMPHOLD_REDGE)
+	DISCRETE_MULTIPLY(NODE_84, 1, NODE_83, ASTEROID_EXPLODE_DATA)
+	DISCRETE_RCFILTER(ASTEROID_EXPLODE_SND, 1, NODE_84, 3042, 1e-6)
 
 	/************************************************/
 	/* Life enable is just 3KHz tone from the clock */
@@ -242,12 +242,11 @@ DISCRETE_SOUND_START(astdelux)
 	DISCRETE_LFSR_NOISE(ASTEROID_NOISE, ASTEROID_NOISE_RESET, ASTEROID_NOISE_RESET, 12000.0, 1.0, 0, 0, &asteroid_lfsr)
 
 	DISCRETE_GAIN(NODE_70, ASTEROID_NOISE, 1000.0*7.6)
-	DISCRETE_RCFILTER(NODE_71, NODE_70, 2200, 1e-6)
-	DISCRETE_MULTIPLY(NODE_72, NODE_71, ASTEROID_THRUST_EN)
+	DISCRETE_RCFILTER(NODE_71, ASTEROID_THRUST_EN, NODE_70, 2200, 1e-6)
 	/* TBD - replace this line with a Sallen-Key Bandpass macro */
-	DISCRETE_FILTER2(NODE_73, 1, NODE_72, 89.5, (1.0 / 7.6), DISC_FILTER_BANDPASS)
+	DISCRETE_FILTER2(NODE_72, 1, NODE_71, 89.5, (1.0 / 7.6), DISC_FILTER_BANDPASS)
 	/* TBD - replace this line with a Active Lowpass macro */
-	DISCRETE_FILTER1(ASTEROID_THRUST_SND, 1, NODE_73, 160, DISC_FILTER_LOWPASS)
+	DISCRETE_FILTER1(ASTEROID_THRUST_SND, 1, NODE_72, 160, DISC_FILTER_LOWPASS)
 
 	/************************************************/
 	/* Explosion generation circuit, pitch and vol  */
@@ -265,9 +264,9 @@ DISCRETE_SOUND_START(astdelux)
 	DISCRETE_DIVIDE(NODE_80, 1, 12000, ASTEROID_EXPLODE_PITCH)		/* Frequency */
 	DISCRETE_DIVIDE(NODE_81, 1, 100, ASTEROID_EXPLODE_PITCH)		/* Duty */
 	DISCRETE_SQUAREWFIX(NODE_82, 1, NODE_80, 1.0, NODE_81, 1.0/2, 0)	/* Pitch clock */
-	DISCRETE_SAMPLHOLD(NODE_83, ASTEROID_NOISE, NODE_82, DISC_SAMPHOLD_REDGE)
-	DISCRETE_MULTIPLY(NODE_84, NODE_83, ASTEROID_EXPLODE_DATA)
-	DISCRETE_RCFILTER(ASTEROID_EXPLODE_SND, NODE_84, 3042, 1e-6)
+	DISCRETE_SAMPLHOLD(NODE_83, 1, ASTEROID_NOISE, NODE_82, DISC_SAMPHOLD_REDGE)
+	DISCRETE_MULTIPLY(NODE_84, 1, NODE_83, ASTEROID_EXPLODE_DATA)
+	DISCRETE_RCFILTER(ASTEROID_EXPLODE_SND, 1, NODE_84, 3042, 1e-6)
 
 	/************************************************/
 	/* Combine all 7 sound sources with a double    */
@@ -279,9 +278,9 @@ DISCRETE_SOUND_START(astdelux)
 DISCRETE_SOUND_END
 
 
-WRITE8_DEVICE_HANDLER( asteroid_explode_w )
+WRITE8_HANDLER( asteroid_explode_w )
 {
-	discrete_sound_w(device,ASTEROID_EXPLODE_DATA,(data&0x3c)>>2);				// Volume
+	discrete_sound_w(machine,ASTEROID_EXPLODE_DATA,(data&0x3c)>>2);				// Volume
 	/* We will modify the pitch data to send the divider value. */
 	switch ((data&0xc0))
 	{
@@ -298,27 +297,27 @@ WRITE8_DEVICE_HANDLER( asteroid_explode_w )
 			data = 5;
 			break;
 	}
-	discrete_sound_w(device,ASTEROID_EXPLODE_PITCH, data);
+	discrete_sound_w(machine,ASTEROID_EXPLODE_PITCH, data);
 }
 
-WRITE8_DEVICE_HANDLER( asteroid_thump_w )
+WRITE8_HANDLER( asteroid_thump_w )
 {
-	discrete_sound_w(device, ASTEROID_THUMP_EN,   data & 0x10);
-	discrete_sound_w(device, ASTEROID_THUMP_DATA, data & 0x0f);
+	discrete_sound_w(machine, ASTEROID_THUMP_EN,   data & 0x10);
+	discrete_sound_w(machine, ASTEROID_THUMP_DATA, data & 0x0f);
 }
 
-WRITE8_DEVICE_HANDLER( asteroid_sounds_w )
+WRITE8_HANDLER( asteroid_sounds_w )
 {
-	discrete_sound_w(device, NODE_RELATIVE(ASTEROID_SAUCER_SND_EN, offset), data & 0x80);
+	discrete_sound_w(machine, ASTEROID_SAUCER_SND_EN + offset, data & 0x80);
 }
 
-WRITE8_DEVICE_HANDLER( astdelux_sounds_w )
+WRITE8_HANDLER( astdelux_sounds_w )
 {
 	/* Only ever activates the thrusters in Astdelux */
-	discrete_sound_w(device, ASTEROID_THRUST_EN, data & 0x80);
+	discrete_sound_w(machine, ASTEROID_THRUST_EN, data & 0x80);
 }
 
-WRITE8_DEVICE_HANDLER( asteroid_noise_reset_w )
+WRITE8_HANDLER( asteroid_noise_reset_w )
 {
-	discrete_sound_w(device, ASTEROID_NOISE_RESET, 0);
+	discrete_sound_w(machine, ASTEROID_NOISE_RESET, 0);
 }

@@ -75,15 +75,15 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 				if (!flipx) {
 					for (xcnt = 0; xcnt < wide+1; xcnt ++)	{
 						int tileno = suprslam_sp_videoram[word_offset+loopno];
-						drawgfxzoom_transpen(bitmap, cliprect, gfx, tileno, col, 0, 0,xpos + xcnt * xzoom/2, ypos + ycnt * yzoom/2,xzoom << 11, yzoom << 11, 15);
-						drawgfxzoom_transpen(bitmap, cliprect, gfx, tileno, col, 0, 0,-0x200+xpos + xcnt * xzoom/2, ypos + ycnt * yzoom/2,xzoom << 11, yzoom << 11, 15);
+						drawgfxzoom(bitmap, gfx, tileno, col, 0, 0,xpos + xcnt * xzoom/2, ypos + ycnt * yzoom/2, cliprect, TRANSPARENCY_PEN, 15,xzoom << 11, yzoom << 11);
+						drawgfxzoom(bitmap, gfx, tileno, col, 0, 0,-0x200+xpos + xcnt * xzoom/2, ypos + ycnt * yzoom/2, cliprect, TRANSPARENCY_PEN, 15,xzoom << 11, yzoom << 11);
 						loopno ++;
 					}
 				} else {
 					for (xcnt = wide; xcnt >= 0; xcnt --)	{
 						int tileno = suprslam_sp_videoram[word_offset+loopno];
-						drawgfxzoom_transpen(bitmap, cliprect, gfx, tileno, col, 1, 0,xpos + xcnt * xzoom/2, ypos + ycnt * yzoom/2,xzoom << 11, yzoom << 11, 15);
-						drawgfxzoom_transpen(bitmap, cliprect, gfx, tileno, col, 1, 0,-0x200+xpos + xcnt * xzoom/2, ypos + ycnt * yzoom/2,xzoom << 11, yzoom << 11, 15);
+						drawgfxzoom(bitmap, gfx, tileno, col, 1, 0,xpos + xcnt * xzoom/2, ypos + ycnt * yzoom/2, cliprect, TRANSPARENCY_PEN, 15,xzoom << 11, yzoom << 11);
+						drawgfxzoom(bitmap, gfx, tileno, col, 1, 0,-0x200+xpos + xcnt * xzoom/2, ypos + ycnt * yzoom/2, cliprect, TRANSPARENCY_PEN, 15,xzoom << 11, yzoom << 11);
 						loopno ++;
 					}
 				}
@@ -139,8 +139,8 @@ static TILE_GET_INFO( get_suprslam_bg_tile_info )
 
 VIDEO_START( suprslam )
 {
-	suprslam_bg_tilemap = tilemap_create(machine, get_suprslam_bg_tile_info,tilemap_scan_rows, 16, 16,64,64);
-	suprslam_screen_tilemap = tilemap_create(machine, get_suprslam_tile_info,tilemap_scan_rows, 8, 8,64,32);
+	suprslam_bg_tilemap = tilemap_create(get_suprslam_bg_tile_info,tilemap_scan_rows, 16, 16,64,64);
+	suprslam_screen_tilemap = tilemap_create(get_suprslam_tile_info,tilemap_scan_rows, 8, 8,64,32);
 
 	K053936_wraparound_enable(0, 1);
 	K053936_set_offset(0, -45, -21);
@@ -150,8 +150,8 @@ VIDEO_START( suprslam )
 
 VIDEO_UPDATE( suprslam )
 {
-	bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
-	K053936_0_zoom_draw(bitmap,cliprect,suprslam_bg_tilemap,0,0,1);
+	fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
+	K053936_0_zoom_draw(bitmap,cliprect,suprslam_bg_tilemap,0,0);
 	draw_sprites(screen->machine, bitmap, cliprect);
 	tilemap_draw(bitmap,cliprect,suprslam_screen_tilemap,0,0);
 	return 0;

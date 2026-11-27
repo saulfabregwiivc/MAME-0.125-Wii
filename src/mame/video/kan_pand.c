@@ -45,6 +45,7 @@
 */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "kan_pand.h"
 
 static UINT8* pandora_spriteram;
@@ -119,7 +120,7 @@ static void pandora_draw(running_machine *machine, bitmap_t *bitmap, const recta
 			y = dy;
 		}
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - x;
 			sy = 240 - y;
@@ -142,11 +143,12 @@ static void pandora_draw(running_machine *machine, bitmap_t *bitmap, const recta
 		if (sx&0x100) sx-=0x200;
 		if (sy&0x100) sy-=0x200;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[pandora_region],
+		drawgfx(bitmap,machine->gfx[pandora_region],
 				tile,
 				(tilecolour & 0xf0) >> 4,
 				flipx, flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -155,25 +157,21 @@ void pandora_eof(running_machine *machine)
 	assert(pandora_spriteram != NULL);
 
 	// the games can disable the clearing of the sprite bitmap, to leave sprite trails
-	if (pandora_clear_bitmap) bitmap_fill(pandora_sprites_bitmap,video_screen_get_visible_area(machine->primary_screen),0);
+	if (pandora_clear_bitmap) fillbitmap(pandora_sprites_bitmap,0,video_screen_get_visible_area(machine->primary_screen));
 
 	pandora_draw(machine, pandora_sprites_bitmap, video_screen_get_visible_area(machine->primary_screen));
 }
 
-void pandora_start(running_machine *machine, UINT8 region, int x, int y)
+void pandora_start(UINT8 region, int x, int y)
 {
 	pandora_region = region;
 	pandora_xoffset = x;
 	pandora_yoffset = y;
-	pandora_spriteram = auto_alloc_array(machine, UINT8, 0x1000);
+	pandora_spriteram = auto_malloc(0x1000);
 	memset(pandora_spriteram,0x00, 0x1000);
 
-	pandora_sprites_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
+	pandora_sprites_bitmap = video_screen_auto_bitmap_alloc(Machine->primary_screen);
 	pandora_clear_bitmap = 1;
-
-    state_save_register_global(machine, pandora_clear_bitmap);
-    state_save_register_global_pointer(machine, pandora_spriteram, 0x1000);
-    state_save_register_global_bitmap(machine, pandora_sprites_bitmap);
 }
 
 

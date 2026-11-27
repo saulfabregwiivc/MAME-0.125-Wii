@@ -33,7 +33,7 @@ Based on extensive tests on location, the factory settings for the
 most universal combinations are:
     60 second long game
     2500 points for extended play             12345678
-    One coin each player                      00+00000
+    On coin each player                       00+00000
 
 Ports:
  In:
@@ -48,15 +48,24 @@ Ports:
   8002 Sound Control (According to Manual)
   8003 D0=SelfTest LED
 
+ */
+#include "driver.h"
 
-The cabinet has backdrop artwork, a lightbulb for explosions,
-and two large (paddles pretending to be) guns.
+INTERRUPT_GEN( invaders_interrupt );
+void ramtek_sh_update(void);
 
-*/
+
+/***************************************************************************
+
+  video.c
+
+  Functions to emulate the video hardware of the machine.
+
+***************************************************************************/
 
 #include "driver.h"
-#include "m79amb.h"
-#include "cpu/i8085/i8085.h"
+
+
 
 static UINT8 *ramtek_videoram;
 static UINT8 *mask;
@@ -93,68 +102,35 @@ static VIDEO_UPDATE( ramtek )
 }
 
 
-/* grenade trajectory per gun position is inconsistent and sloppy in the game:
-     0,     1,     3,     2,     6,     7,     5,     4     - gun position
-    90.00, 90.00, 90.00, 90.00, 86.42, 86.42, 86.42, 86.42  - grenade trajectory (angle, est)
-     18.0,  18.0,  18.0,  18.0,  27.2,  27.2,  27.2,  31.2  - crosses with y=28 (x, est)
-
-    12,    13,    15,    14,    10,    11,     9,     8,
-    84.39, 84.39, 84.39, 80.87, 79.00, 80.87, 79.00, 79.00
-     41.9,  48.9,  56.8,  75.8,  87.2,  88.8, 101.6, 107.6
-
-    24,    25,    27,    26,    30,    31,    29,    28,
-    79.00, 79.00, 75.59, 75.59, 75.59, 73.72, 73.72, 73.72
-    114.1, 121.5, 138.8, 146.0, 152.7, 162.6, 167.6, 172.7
-
-    20,    21,    23,    22,    18,    19,    17,    16
-    73.72, 70.08, 70.08, 70.08, 67.97, 67.97, 64.34, 64.34
-    181.6, 199.9, 205.4, 211.9, 223.5, 232.4, 254.0, 254.0
-*/
-static const UINT8 lut_cross[0x20] = {
-     19,    20,    21,    23,    25,    27,    29,    37,
-     45,    53,    66,    82,    88,    95,   105,   111,
-    118,   130,   142,   149,   158,   165,   170,   177,
-    191,   203,   209,   218,   228,   243,   249,   255,
+static const int ControllerTable[32] = {
+    0  , 1  , 3  , 2  , 6  , 7  , 5  , 4  ,
+    12 , 13 , 15 , 14 , 10 , 11 , 9  , 8  ,
+    24 , 25 , 27 , 26 , 30 , 31 , 29 , 28 ,
+    20 , 21 , 23 , 22 , 18 , 19 , 17 , 16
 };
-static const UINT8 lut_pos[0x20] = {
-    0x1f,  0x1e,  0x1c,  0x1d,  0x19,  0x18,  0x1a,  0x1b,
-    0x13,  0x12,  0x10,  0x11,  0x15,  0x14,  0x16,  0x17,
-    0x07,  0x06,  0x04,  0x05,  0x01,  0x00,  0x02,  0x03,
-    0x0b,  0x0a,  0x08,  0x09,  0x0d,  0x0c,  0x0e,  0x0f
-};
-
-static UINT8 lut_gun1[0x100];
-static UINT8 lut_gun2[0x100];
 
 static READ8_HANDLER( gray5bit_controller0_r )
 {
-    UINT8 port_data = input_port_read(space->machine, "8004");
-    UINT8 gun_pos = input_port_read(space->machine, "GUN1");
-    return (port_data & 0xe0) | lut_gun1[gun_pos];
+    return (input_port_read_indexed(machine, 2) & 0xe0) | (~ControllerTable[input_port_read_indexed(machine, 2) & 0x1f] & 0x1f);
 }
 
 static READ8_HANDLER( gray5bit_controller1_r )
 {
-    UINT8 port_data = input_port_read(space->machine, "8005");
-    UINT8 gun_pos = input_port_read(space->machine, "GUN2");
-    return (port_data & 0xe0) | lut_gun2[gun_pos];
+    return (input_port_read_indexed(machine, 3) & 0xe0) | (~ControllerTable[input_port_read_indexed(machine, 3) & 0x1f] & 0x1f);
 }
 
-static WRITE8_HANDLER( m79amb_8002_w )
+static WRITE8_HANDLER( sound_w )
 {
-	/* D1 may also be watchdog reset */
-	/* port goes to 0x7f to turn on explosion lamp */
-	output_set_value("EXP_LAMP", data ? 1 : 0);
 }
 
 static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_ROM
 	AM_RANGE(0x4000, 0x5fff) AM_RAM_WRITE(ramtek_videoram_w) AM_BASE(&ramtek_videoram)
-	AM_RANGE(0x6000, 0x63ff) AM_RAM					/* ?? */
-	AM_RANGE(0x8000, 0x8000) AM_READ_PORT("8000") AM_DEVWRITE("discrete", m79amb_8000_w)
+	AM_RANGE(0x6000, 0x63ff) AM_RAM		/* ?? */
+	AM_RANGE(0x8000, 0x8000) AM_READWRITE(input_port_0_r, sound_w) /* sound_w listed twice?? */
 	AM_RANGE(0x8001, 0x8001) AM_WRITE(SMH_RAM) AM_BASE(&mask)
-	AM_RANGE(0x8002, 0x8002) AM_READ_PORT("8002") AM_WRITE(m79amb_8002_w)
-	AM_RANGE(0x8003, 0x8003) AM_DEVWRITE("discrete", m79amb_8003_w)
+	AM_RANGE(0x8002, 0x8002) AM_READWRITE(input_port_1_r, sound_w)
+	AM_RANGE(0x8003, 0x8003) AM_WRITE(sound_w)		/* Manual Shows sound control at 0x8002 */
 	AM_RANGE(0x8004, 0x8004) AM_READ(gray5bit_controller0_r)
 	AM_RANGE(0x8005, 0x8005) AM_READ(gray5bit_controller1_r)
 	AM_RANGE(0xc000, 0xc07f) AM_RAM					/* ?? */
@@ -164,98 +140,65 @@ ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( m79amb )
-	PORT_START("8000")
-	PORT_DIPNAME( 0x03, 0x00, "Play Time" )
-	PORT_DIPSETTING(    0x00, "60 Seconds" )
-	PORT_DIPSETTING(    0x01, "90 Seconds" )
-	PORT_DIPSETTING(    0x02, "90 Seconds" )
-	PORT_DIPSETTING(    0x03, "120 Seconds" )
-	PORT_DIPNAME( 0x1c, 0x04, "Points for Extended Time" )
-	PORT_DIPSETTING(    0x00, "1500" )
-	PORT_DIPSETTING(    0x04, "2500" )
-	PORT_DIPSETTING(    0x08, "3500" )
-	PORT_DIPSETTING(    0x0c, "5000" )
-	PORT_DIPSETTING(    0x1c, "No Extended Time" )
-	PORT_DIPNAME( 0xe0, 0x00, DEF_STR( Coinage ))
-	PORT_DIPSETTING(    0x20, DEF_STR( 2C_1C ))
-	PORT_DIPSETTING(    0x00, DEF_STR( 1C_1C ))
-	PORT_DIPSETTING(    0x40, DEF_STR( 1C_2C ))
-	PORT_DIPSETTING(    0xc0, DEF_STR( Free_Play ))
+	PORT_START      /* 8000 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNKNOWN )	/* dip switch */
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT( 0x08, IP_ACTIVE_LOW,  IPT_UNUSED )
+	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
+	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
+	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
+	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
 
-	PORT_START("8002")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_VBLANK )
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START1 )
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN1 )
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_TILT )
-	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_START      /* 8002 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_VBLANK )
+	PORT_BIT( 0x02, IP_ACTIVE_LOW,  IPT_START1 )
+	PORT_BIT( 0x04, IP_ACTIVE_LOW,  IPT_COIN1  )
+	PORT_BIT( 0x08, IP_ACTIVE_LOW,  IPT_TILT   )
+	PORT_BIT( 0x10, IP_ACTIVE_LOW,  IPT_UNUSED )
+	PORT_BIT( 0x20, IP_ACTIVE_LOW,  IPT_UNUSED )
+	PORT_BIT( 0x40, IP_ACTIVE_LOW,  IPT_UNUSED )
+	PORT_BIT( 0x80, IP_ACTIVE_LOW,  IPT_UNUSED )
 
-	PORT_START("8004")
-	PORT_BIT( 0x1f, IP_ACTIVE_LOW, IPT_UNUSED ) // gun 1 here
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_BUTTON1 )
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_START		/* 8004 */
+	PORT_BIT( 0x1f, 0x10, IPT_PADDLE ) PORT_MINMAX(0,0x1f) PORT_SENSITIVITY(25) PORT_KEYDELTA(10) PORT_CENTERDELTA(0)
+	PORT_BIT( 0x20, IP_ACTIVE_LOW,  IPT_BUTTON1 )
+	PORT_BIT( 0x40, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x80, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 
-	PORT_START("8005")
-	PORT_BIT( 0x1f, IP_ACTIVE_LOW, IPT_UNUSED ) // gun 2 here
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2)
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_START      /* 8005 */
+	PORT_BIT( 0x1f, 0x10, IPT_PADDLE ) PORT_MINMAX(0,0x1f) PORT_SENSITIVITY(25) PORT_KEYDELTA(10) PORT_CENTERDELTA(0) PORT_PLAYER(2)
+	PORT_BIT( 0x20, IP_ACTIVE_LOW,  IPT_BUTTON2 )
+	PORT_BIT( 0x40, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x80, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 
-	// fake ports for the guns
-	PORT_START("GUN1")
-	PORT_BIT( 0xff, 0x80, IPT_PADDLE ) PORT_CROSSHAIR(X, (1.0-(19.0/256.0)), 19.0/256.0, 30.0/224.0) PORT_MINMAX(19,255) PORT_SENSITIVITY(50) PORT_KEYDELTA(5) PORT_CENTERDELTA(0) PORT_PLAYER(1)
-
-	PORT_START("GUN2")
-	PORT_BIT( 0xff, 0x80, IPT_PADDLE ) PORT_CROSSHAIR(X, (1.0-(22.0/256.0)), 0.0, 30.0/224.0) PORT_MINMAX(0,234) PORT_SENSITIVITY(50) PORT_KEYDELTA(5) PORT_CENTERDELTA(0) PORT_PLAYER(2)
 INPUT_PORTS_END
 
 
 static INTERRUPT_GEN( m79amb_interrupt )
 {
-	cpu_set_input_line_and_vector(device, 0, HOLD_LINE, 0xcf);  /* RST 08h */
+	cpunum_set_input_line_and_vector(machine, 0, 0, HOLD_LINE, 0xcf);  /* RST 08h */
 }
 
 static DRIVER_INIT( m79amb )
 {
-	UINT8 *rom = memory_region(machine, "maincpu");
-	int i,j;
+	UINT8 *rom = memory_region(REGION_CPU1);
+	int i;
 
 	/* PROM data is active low */
  	for (i = 0;i < 0x2000;i++)
 		rom[i] = ~rom[i];
-
-	/* gun positions */
-	for (i=0;i<0x100;i++) {
-		/* gun 1, start at left 18 */
-		for (j=0;j<0x20;j++) {
-			if (i<=lut_cross[j]) {
-				lut_gun1[i]=lut_pos[j];
-				break;
-			}
-		}
-
-		/* gun 2, start at right 235 */
-		for (j=0;j<0x20;j++) {
-			if (i>=(253-lut_cross[j])) {
-				lut_gun2[i]=lut_pos[j];
-				break;
-			}
-		}
-	}
 }
 
 static MACHINE_DRIVER_START( m79amb )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", 8080, XTAL_19_6608MHz / 10)
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_VBLANK_INT("screen", m79amb_interrupt)
+	MDRV_CPU_ADD(8080, 1996800)
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_VBLANK_INT("main", m79amb_interrupt)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
@@ -265,18 +208,12 @@ static MACHINE_DRIVER_START( m79amb )
 	MDRV_VIDEO_UPDATE(ramtek)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_MONO("mono")
-
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
-	MDRV_SOUND_CONFIG_DISCRETE(m79amb)
-
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 
 
 ROM_START( m79amb )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "m79.10t",      0x0000, 0x0200, CRC(ccf30b1e) SHA1(c1a77f8dc81c491928f81121ca5c9b7f8753794f) )
 	ROM_LOAD( "m79.9t",       0x0200, 0x0200, CRC(daf807dd) SHA1(16cd9d553bfb111c8380966cbde39dbddd5fe58c) )
 	ROM_LOAD( "m79.8t",       0x0400, 0x0200, CRC(79fafa02) SHA1(440620f5be44febdd7c64014739dc71fb570cc92) )
@@ -297,4 +234,4 @@ ROM_END
 
 
 
-GAME( 1977, m79amb, 0, m79amb, m79amb, m79amb, ROT0, "Ramtek", "M-79 Ambush", GAME_IMPERFECT_SOUND )
+GAME( 1977, m79amb, 0, m79amb, m79amb, m79amb, ROT0, "Ramtek", "M-79 Ambush", GAME_NO_SOUND )

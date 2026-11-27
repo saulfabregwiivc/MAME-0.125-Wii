@@ -4,36 +4,8 @@
 
     Core options code code
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
@@ -317,7 +289,7 @@ int options_add_entries(core_options *opts, const options_entry *entrylist)
 		int i;
 
 		/* allocate a new item */
-		options_data *data = (options_data *)malloc(sizeof(*data));
+		options_data *data = malloc(sizeof(*data));
 		if (data == NULL)
 			return FALSE;
 		memset(data, 0, sizeof(*data));
@@ -511,7 +483,7 @@ int options_parse_ini_file(core_options *opts, core_file *inifile, int priority)
 
 		/* find the name */
 		for (optionname = buffer; *optionname != 0; optionname++)
-			if (!isspace((UINT8)*optionname))
+			if (!isspace(*optionname))
 				break;
 
 		/* skip comments */
@@ -520,7 +492,7 @@ int options_parse_ini_file(core_options *opts, core_file *inifile, int priority)
 
 		/* scan forward to find the first space */
 		for (temp = optionname; *temp != 0; temp++)
-			if (isspace((UINT8)*temp))
+			if (isspace(*temp))
 				break;
 
 		/* if we hit the end early, print a warning and continue */
@@ -873,7 +845,7 @@ options_enumerator *options_enumerator_begin(core_options *opts)
 	options_enumerator *enumerator;
 
 	/* allocate memory for the enumerator */
-	enumerator = (options_enumerator *)malloc(sizeof(*enumerator));
+	enumerator = malloc(sizeof(*enumerator));
 	if (enumerator == NULL)
 		return NULL;
 
@@ -1001,9 +973,9 @@ static void update_data(core_options *opts, options_data *data, const char *newd
 	int i;
 
 	/* strip off leading/trailing spaces */
-	while (isspace((UINT8)*datastart) && datastart <= dataend)
+	while (isspace(*datastart) && datastart <= dataend)
 		datastart++;
-	while (isspace((UINT8)*dataend) && datastart <= dataend)
+	while (isspace(*dataend) && datastart <= dataend)
 		dataend--;
 
 	/* strip off quotes */

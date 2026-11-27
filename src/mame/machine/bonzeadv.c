@@ -4,7 +4,7 @@
   ======================
 
   Based on RAINE. Improvements with a lot of help from Ruben Panossian.
-  Additional thanks to Robert Gallagher and stephh.
+  Additional thanks to Robert Gallagher and Stephane Humbert.
 
   Verification on real hardware by Bryan McPhail, Feb 2006:
     The restart positions on real hardware are affected by the level
@@ -22,7 +22,6 @@
 *************************************************************************/
 
 #include "driver.h"
-#include "includes/cchip.h"
 
 static int current_round = 0;
 static int current_bank = 0;
@@ -386,8 +385,8 @@ WRITE16_HANDLER( bonzeadv_cchip_bank_w )
 
 WRITE16_HANDLER( bonzeadv_cchip_ram_w )
 {
-//  if (cpu_get_pc(space->cpu)!=0xa028)
-//  logerror("%08x:  write %04x %04x cchip\n", cpu_get_pc(space->cpu), offset, data);
+//  if (activecpu_get_pc()!=0xa028)
+//  logerror("%08x:  write %04x %04x cchip\n", activecpu_get_pc(), offset, data);
 
 	if (current_bank == 0)
 	{
@@ -440,16 +439,16 @@ READ16_HANDLER( bonzeadv_cchip_ctrl_r )
 
 READ16_HANDLER( bonzeadv_cchip_ram_r )
 {
-//  logerror("%08x:  read %04x cchip\n", cpu_get_pc(space->cpu), offset);
+//  logerror("%08x:  read %04x cchip\n", activecpu_get_pc(), offset);
 
 	if (current_bank == 0)
 	{
 		switch (offset)
 		{
-		case 0x03: return input_port_read(space->machine, "800007");    /* STARTn + SERVICE1 */
-		case 0x04: return input_port_read(space->machine, "800009");    /* COINn */
-		case 0x05: return input_port_read(space->machine, "80000B");    /* Player controls + TILT */
-		case 0x06: return input_port_read(space->machine, "80000D");    /* Player controls (cocktail) */
+		case 0x03: return input_port_read(machine, "800007");    /* STARTn + SERVICE1 */
+		case 0x04: return input_port_read(machine, "800009");    /* COINn */
+		case 0x05: return input_port_read(machine, "80000B");    /* Player controls + TILT */
+		case 0x06: return input_port_read(machine, "80000D");    /* Player controls (cocktail) */
 		case 0x08: return cc_port;
 		}
 

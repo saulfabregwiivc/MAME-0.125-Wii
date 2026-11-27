@@ -5,6 +5,7 @@
 #define TC0480SCP_GFX_NUM 1
 
 static int sci_spriteframe;
+extern UINT16 *taitoz_sharedram;
 
 static int road_palbank;
 
@@ -13,21 +14,20 @@ static int road_palbank;
 
 static void taitoz_core_vh_start(running_machine *machine, int x_offs)
 {
-	if (has_TC0480SCP(machine))	/* it's Dblaxle, a tc0480scp game */
+	if (has_TC0480SCP())	/* it's Dblaxle, a tc0480scp game */
 		TC0480SCP_vh_start(machine,TC0480SCP_GFX_NUM,x_offs,0x21,0x08,4,0,0,0,0);
 	else	/* it's a tc0100scn game */
 		TC0100SCN_vh_start(machine,1,TC0100SCN_GFX_NUM,x_offs,0,0,0,0,0,0);
 
-	if (has_TC0150ROD(machine))
-		TC0150ROD_vh_start(machine);
+	if (has_TC0150ROD())
+		TC0150ROD_vh_start();
 
-	if (TC0110PCR_mask(machine) & 1)
+	if (has_TC0110PCR())
 		TC0110PCR_vh_start(machine);
 }
 
 VIDEO_START( taitoz )
 {
-	road_palbank = 3;
 	taitoz_core_vh_start(machine, 0);
 }
 
@@ -168,7 +168,7 @@ confirmed
 
 static void contcirc_draw_sprites_16x8(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,int y_offs)
 {
-	UINT16 *spritemap = (UINT16 *)memory_region(machine, "user1");
+	UINT16 *spritemap = (UINT16 *)memory_region(REGION_USER1);
 	int offs, data, tilenum, color, flipx, flipy;
 	int x, y, priority, curx, cury;
 	int sprites_flipscreen = 0;
@@ -242,12 +242,13 @@ static void contcirc_draw_sprites_16x8(running_machine *machine, bitmap_t *bitma
 				flipy = !flipy;
 			}
 
-			pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+			pdrawgfxzoom(bitmap,machine->gfx[0],
 					code,
 					color,
 					flipx,flipy,
 					curx,cury,
-					zx<<12,zy<<13,machine->priority_bitmap,primasks[priority],0);
+					cliprect,TRANSPARENCY_PEN,0,
+					zx<<12,zy<<13,primasks[priority]);
 		}
 
 		if (bad_chunks)
@@ -259,7 +260,7 @@ logerror("Sprite number %04x had %02x invalid chunks\n",tilenum,bad_chunks);
 
 static void chasehq_draw_sprites_16x16(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,int y_offs)
 {
-	UINT16 *spritemap = (UINT16 *)memory_region(machine, "user1");
+	UINT16 *spritemap = (UINT16 *)memory_region(REGION_USER1);
 	int offs, data, tilenum, color, flipx, flipy;
 	int x, y, priority, curx, cury;
 	int sprites_flipscreen = 0;
@@ -336,13 +337,14 @@ static void chasehq_draw_sprites_16x16(running_machine *machine, bitmap_t *bitma
 					flipy = !flipy;
 				}
 
-				pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+				pdrawgfxzoom(bitmap,machine->gfx[0],
 						code,
 						color,
 						flipx,flipy,
 						curx,cury,
+						cliprect,TRANSPARENCY_PEN,0,
 						zx<<12,zy<<12,
-						machine->priority_bitmap,primasks[priority],0);
+						primasks[priority]);
 			}
 		}
 		else if ((zoomx-1) & 0x20)	/* 64x128 sprites, $40000-$5ffff in spritemap rom, OBJB */
@@ -379,13 +381,14 @@ static void chasehq_draw_sprites_16x16(running_machine *machine, bitmap_t *bitma
 					flipy = !flipy;
 				}
 
-				pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[2],
+				pdrawgfxzoom(bitmap,machine->gfx[2],
 						code,
 						color,
 						flipx,flipy,
 						curx,cury,
+						cliprect,TRANSPARENCY_PEN,0,
 						zx<<12,zy<<12,
-						machine->priority_bitmap,primasks[priority],0);
+						primasks[priority]);
 			}
 		}
 		else if (!((zoomx-1) & 0x60))	/* 32x128 sprites, $60000-$7ffff in spritemap rom, OBJB */
@@ -422,13 +425,14 @@ static void chasehq_draw_sprites_16x16(running_machine *machine, bitmap_t *bitma
 					flipy = !flipy;
 				}
 
-				pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[2],
+				pdrawgfxzoom(bitmap,machine->gfx[2],
 						code,
 						color,
 						flipx,flipy,
 						curx,cury,
+						cliprect,TRANSPARENCY_PEN,0,
 						zx<<12,zy<<12,
-						machine->priority_bitmap,primasks[priority],0);
+						primasks[priority]);
 			}
 		}
 
@@ -441,7 +445,7 @@ logerror("Sprite number %04x had %02x invalid chunks\n",tilenum,bad_chunks);
 
 static void bshark_draw_sprites_16x8(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,int y_offs)
 {
-	UINT16 *spritemap = (UINT16 *)memory_region(machine, "user1");
+	UINT16 *spritemap = (UINT16 *)memory_region(REGION_USER1);
 	int offs, data, tilenum, color, flipx, flipy;
 	int x, y, priority, curx, cury;
 	int sprites_flipscreen = 0;
@@ -515,13 +519,14 @@ static void bshark_draw_sprites_16x8(running_machine *machine, bitmap_t *bitmap,
 				flipy = !flipy;
 			}
 
-			pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+			pdrawgfxzoom(bitmap,machine->gfx[0],
 					code,
 					color,
 					flipx,flipy,
 					curx,cury,
+					cliprect,TRANSPARENCY_PEN,0,
 					zx<<12,zy<<13,
-					machine->priority_bitmap,primasks[priority],0);
+					primasks[priority]);
 		}
 
 		if (bad_chunks)
@@ -533,7 +538,7 @@ logerror("Sprite number %04x had %02x invalid chunks\n",tilenum,bad_chunks);
 
 static void sci_draw_sprites_16x8(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,int y_offs)
 {
-	UINT16 *spritemap = (UINT16 *)memory_region(machine, "user1");
+	UINT16 *spritemap = (UINT16 *)memory_region(REGION_USER1);
 	int offs, start_offs, data, tilenum, color, flipx, flipy;
 	int x, y, priority, curx, cury;
 	int sprites_flipscreen = 0;
@@ -616,13 +621,14 @@ static void sci_draw_sprites_16x8(running_machine *machine, bitmap_t *bitmap,con
 				flipy = !flipy;
 			}
 
-			pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+			pdrawgfxzoom(bitmap,machine->gfx[0],
 					code,
 					color,
 					flipx,flipy,
 					curx,cury,
+					cliprect,TRANSPARENCY_PEN,0,
 					zx<<12,zy<<13,
-					machine->priority_bitmap,primasks[priority],0);
+					primasks[priority]);
 		}
 
 		if (bad_chunks)
@@ -634,7 +640,7 @@ logerror("Sprite number %04x had %02x invalid chunks\n",tilenum,bad_chunks);
 
 static void aquajack_draw_sprites_16x8(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,int y_offs)
 {
-	UINT16 *spritemap = (UINT16 *)memory_region(machine, "user1");
+	UINT16 *spritemap = (UINT16 *)memory_region(REGION_USER1);
 	int offs, data, tilenum, color, flipx, flipy;
 	int x, y, priority, curx, cury;
 	int sprites_flipscreen = 0;
@@ -707,13 +713,14 @@ static void aquajack_draw_sprites_16x8(running_machine *machine, bitmap_t *bitma
 				flipy = !flipy;
 			}
 
-			pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+			pdrawgfxzoom(bitmap,machine->gfx[0],
 					code,
 					color,
 					flipx,flipy,
 					curx,cury,
+					cliprect,TRANSPARENCY_PEN,0,
 					zx<<12,zy<<13,
-					machine->priority_bitmap,primasks[priority],0);
+					primasks[priority]);
 		}
 
 		if (bad_chunks)
@@ -725,7 +732,7 @@ logerror("Sprite number %04x had %02x invalid chunks\n",tilenum,bad_chunks);
 
 static void spacegun_draw_sprites_16x8(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,int y_offs)
 {
-	UINT16 *spritemap = (UINT16 *)memory_region(machine, "user1");
+	UINT16 *spritemap = (UINT16 *)memory_region(REGION_USER1);
 	int offs, data, tilenum, color, flipx, flipy;
 	int x, y, priority, curx, cury;
 	int sprites_flipscreen = 0;
@@ -798,13 +805,14 @@ static void spacegun_draw_sprites_16x8(running_machine *machine, bitmap_t *bitma
 				flipy = !flipy;
 			}
 
-			pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+			pdrawgfxzoom(bitmap,machine->gfx[0],
 					code,
 					color,
 					flipx,flipy,
 					curx,cury,
+					cliprect,TRANSPARENCY_PEN,0,
 					zx<<12,zy<<13,
-					machine->priority_bitmap,primasks[priority],0);
+					primasks[priority]);
 		}
 
 		if (bad_chunks)
@@ -822,7 +830,7 @@ WRITE16_HANDLER( contcirc_out_w )
 	if (ACCESSING_BITS_0_7)
 	{
 		/* bit 0 = reset sub CPU */
-		cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_RESET, (data & 1) ? CLEAR_LINE : ASSERT_LINE);
+		cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, (data & 1) ? CLEAR_LINE : ASSERT_LINE);
 
 		/* bits 1-3 n.c. */
 
@@ -846,13 +854,13 @@ VIDEO_UPDATE( contcirc )
 	layer[1] = layer[0]^1;
 	layer[2] = 2;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[0],0,0);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[1],0,1);
-	TC0150ROD_draw(screen->machine,bitmap,cliprect,-3,road_palbank << 6,1,0,1,2);	// -6
+	TC0150ROD_draw(bitmap,cliprect,-3,road_palbank << 6,1,0,1,2);	// -6
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[2],0,4);
 
 	contcirc_draw_sprites_16x8(screen->machine, bitmap,cliprect,5);	// 7
@@ -872,14 +880,14 @@ VIDEO_UPDATE( chasehq )
 	layer[1] = layer[0]^1;
 	layer[2] = 2;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	/* Ensure screen blanked even when bottom layer not drawn due to disable bit */
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[0],TILEMAP_DRAW_OPAQUE,0);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[1],0,1);
-	TC0150ROD_draw(screen->machine,bitmap,cliprect,-1,0xc0,0,0,1,2);
+	TC0150ROD_draw(bitmap,cliprect,-1,0xc0,0,0,1,2);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[2],0,4);
 
 	chasehq_draw_sprites_16x16(screen->machine, bitmap,cliprect,7);
@@ -897,14 +905,14 @@ VIDEO_UPDATE( bshark )
 	layer[1] = layer[0]^1;
 	layer[2] = 2;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	/* Ensure screen blanked even when bottom layer not drawn due to disable bit */
-	bitmap_fill(bitmap, cliprect,0);
+	fillbitmap(bitmap, 0,cliprect);
 
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[0],TILEMAP_DRAW_OPAQUE,0);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[1],0,1);
-	TC0150ROD_draw(screen->machine,bitmap,cliprect,-1,0xc0,0,1,1,2);
+	TC0150ROD_draw(bitmap,cliprect,-1,0xc0,0,1,1,2);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[2],0,4);
 
 	bshark_draw_sprites_16x8(screen->machine, bitmap,cliprect,8);
@@ -922,14 +930,14 @@ VIDEO_UPDATE( sci )
 	layer[1] = layer[0]^1;
 	layer[2] = 2;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	/* Ensure screen blanked even when bottom layer not drawn due to disable bit */
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[0],TILEMAP_DRAW_OPAQUE,0);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[1],0,1);
-	TC0150ROD_draw(screen->machine,bitmap,cliprect,-1,0xc0,0,0,1,2);
+	TC0150ROD_draw(bitmap,cliprect,-1,0xc0,0,0,1,2);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[2],0,4);
 
 	sci_draw_sprites_16x8(screen->machine, bitmap,cliprect,6);
@@ -947,14 +955,14 @@ VIDEO_UPDATE( aquajack )
 	layer[1] = layer[0]^1;
 	layer[2] = 2;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	/* Ensure screen blanked even when bottom layer not drawn due to disable bit */
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[0],TILEMAP_DRAW_OPAQUE,0);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[1],0,1);
-	TC0150ROD_draw(screen->machine,bitmap,cliprect,-1,0,2,1,1,2);
+	TC0150ROD_draw(bitmap,cliprect,-1,0,2,1,1,2);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[2],0,4);
 
 	aquajack_draw_sprites_16x8(screen->machine, bitmap,cliprect,3);
@@ -972,10 +980,10 @@ VIDEO_UPDATE( spacegun )
 	layer[1] = layer[0]^1;
 	layer[2] = 2;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	/* Ensure screen blanked even when bottom layer not drawn due to disable bit */
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[0],TILEMAP_DRAW_OPAQUE,1);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[1],0,2);
@@ -1002,21 +1010,21 @@ VIDEO_UPDATE( dblaxle )
 	layer[3] = (priority &0x000f) >>  0;	/* tells us which is top */
 	layer[4] = 4;   /* text layer always over bg layers */
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	/* Ensure screen blanked - this shouldn't be necessary! */
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[0],TILEMAP_DRAW_OPAQUE,0);
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[1],0,0);
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[2],0,1);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[0],TILEMAP_DRAW_OPAQUE,0);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[1],0,0);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[2],0,1);
 
-	TC0150ROD_draw(screen->machine,bitmap,cliprect,-1,0xc0,0,0,1,2);
+	TC0150ROD_draw(bitmap,cliprect,-1,0xc0,0,0,1,2);
 	bshark_draw_sprites_16x8(screen->machine, bitmap,cliprect,7);
 
 	/* This layer used for the big numeric displays */
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[3],0,4);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[3],0,4);
 
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[4],0,0);	/* Text layer */
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[4],0,0);	/* Text layer */
 	return 0;
 }

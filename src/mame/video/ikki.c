@@ -70,7 +70,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	int y;
 	offs_t offs;
 
-	bitmap_fill(sprite_bitmap, cliprect, punch_through_pen);
+	fillbitmap(sprite_bitmap, punch_through_pen, cliprect);
 
 	for (offs = 0; offs < 0x800; offs += 4)
 	{
@@ -94,10 +94,11 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		if (y > 240)
 			y = y - 256;
 
-		drawgfx_transmask(sprite_bitmap,cliprect, machine->gfx[1],
+		drawgfx(sprite_bitmap,machine->gfx[1],
 				code, color,
 				ikki_flipscreen,ikki_flipscreen,
 				x,y,
+				cliprect, TRANSPARENCY_PENS,
 				colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0));
 	}
 
@@ -126,7 +127,7 @@ VIDEO_START( ikki )
 VIDEO_UPDATE( ikki )
 {
 	offs_t offs;
-	UINT8 *VIDEOATTR = memory_region( screen->machine, "user1" );
+	UINT8 *VIDEOATTR = memory_region( REGION_USER1 );
 
 	/* draw bg layer */
 
@@ -176,11 +177,12 @@ VIDEO_UPDATE( ikki )
 		bank = (color & 0xe0) << 3;
 		color = ((color & 0x1f)<<0) | ((color & 0x80) >> 2);
 
-		drawgfx_opaque(bitmap,cliprect,screen->machine->gfx[0],
+		drawgfx(bitmap,screen->machine->gfx[0],
 			videoram[offs*2+1] + bank,
 			color,
 			ikki_flipscreen,ikki_flipscreen,
-			x,y);
+			x,y,
+			cliprect,TRANSPARENCY_NONE,0);
 	}
 
 	draw_sprites(screen->machine, bitmap, cliprect);
@@ -211,11 +213,12 @@ VIDEO_UPDATE( ikki )
 			bank = (color & 0xe0) << 3;
 			color = ((color & 0x1f)<<0) | ((color & 0x80) >> 2);
 
-			drawgfx_opaque(bitmap,cliprect,screen->machine->gfx[0],
+			drawgfx(bitmap,screen->machine->gfx[0],
 				videoram[offs*2+1] + bank,
 				color,
 				ikki_flipscreen,ikki_flipscreen,
-				x,y);
+				x,y,
+				cliprect,TRANSPARENCY_NONE,0);
 		}
 	}
 

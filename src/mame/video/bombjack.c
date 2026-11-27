@@ -35,16 +35,16 @@ WRITE8_HANDLER( bombjack_background_w )
 
 WRITE8_HANDLER( bombjack_flipscreen_w )
 {
-	if (flip_screen_get(space->machine) != (data & 0x01))
+	if (flip_screen_get() != (data & 0x01))
 	{
-		flip_screen_set(space->machine, data & 0x01);
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		flip_screen_set(data & 0x01);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
 static TILE_GET_INFO( get_bg_tile_info )
 {
-	UINT8 *tilerom = memory_region(machine, "gfx4");
+	UINT8 *tilerom = memory_region(REGION_GFX4);
 
 	int offs = (background_image & 0x07) * 0x200 + tile_index;
 	int code = (background_image & 0x10) ? tilerom[offs] : 0;
@@ -65,15 +65,15 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( bombjack )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 16, 16, 16, 16);
 
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,
+	fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 
 	tilemap_set_transparent_pen(fg_tilemap, 0);
 
-	state_save_register_global(machine, background_image);
+	state_save_register_global(background_image);
 }
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
@@ -106,7 +106,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			sy = 241-spriteram[offs+2];
 		flipx = spriteram[offs+1] & 0x40;
 		flipy =	spriteram[offs+1] & 0x80;
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			if (spriteram[offs+1] & 0x20)
 			{
@@ -122,11 +122,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[(spriteram[offs] & 0x80) ? 3 : 2],
+		drawgfx(bitmap,machine->gfx[(spriteram[offs] & 0x80) ? 3 : 2],
 				spriteram[offs] & 0x7f,
 				spriteram[offs+1] & 0x0f,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 

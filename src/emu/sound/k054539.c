@@ -18,6 +18,7 @@ CHANNEL_DEBUG enables the following keys:
 *********************************************************/
 
 #include "sndintrf.h"
+#include "deprecat.h"
 #include "streams.h"
 #include "k054539.h"
 #include <math.h>
@@ -58,24 +59,14 @@ CHANNEL_DEBUG enables the following keys:
    rendering instead of sample-based.
 */
 
-typedef struct _k054539_channel k054539_channel;
-struct _k054539_channel {
-	UINT32 pos;
-	UINT32 pfrac;
-	INT32 val;
-	INT32 pval;
-};
-
-typedef struct _k054539_state k054539_state;
-struct _k054539_state {
-	const k054539_interface *intf;
-	const device_config *device;
+struct k054539_info {
+	const struct K054539interface *intf;
 	double voltab[256];
 	double pantab[0xf];
 
-	double k054539_gain[8];
-	UINT8 k054539_posreg_latch[8][3];
-	int k054539_flags;
+	double K054539_gain[8];
+	UINT8 K054539_posreg_latch[8][3];
+	int K054539_flags;
 
 	unsigned char regs[0x230];
 	unsigned char *ram;
@@ -89,53 +80,49 @@ struct _k054539_state {
 	UINT32 rom_mask;
 	sound_stream * stream;
 
-	k054539_channel channels[8];
+	struct K054539_channel {
+		UINT32 pos;
+		UINT32 pfrac;
+		INT32 val;
+		INT32 pval;
+	} channels[8];
 };
 
-INLINE k054539_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_K054539);
-	return (k054539_state *)device->token;
-}
-
 //*
 
-void k054539_init_flags(const device_config *device, int flags)
+void K054539_init_flags(int chip, int flags)
 {
-	k054539_state *info = get_safe_token(device);
-	info->k054539_flags = flags;
+	struct k054539_info *info = sndti_token(SOUND_K054539, chip);
+	info->K054539_flags = flags;
 }
 
-void k054539_set_gain(const device_config *device, int channel, double gain)
+void K054539_set_gain(int chip, int channel, double gain)
 {
-	k054539_state *info = get_safe_token(device);
-	if (gain >= 0) info->k054539_gain[channel] = gain;
+	struct k054539_info *info = sndti_token(SOUND_K054539, chip);
+	if (gain >= 0) info->K054539_gain[channel] = gain;
 }
 //*
 
-static int k054539_regupdate(k054539_state *info)
+static int K054539_regupdate(struct k054539_info *info)
 {
 	return !(info->regs[0x22f] & 0x80);
 }
 
-static void k054539_keyon(k054539_state *info, int channel)
+static void K054539_keyon(struct k054539_info *info, int channel)
 {
-	if(k054539_regupdate(info))
+	if(K054539_regupdate(info))
 		info->regs[0x22c] |= 1 << channel;
 }
 
-static void k054539_keyoff(k054539_state *info, int channel)
+static void K054539_keyoff(struct k054539_info *info, int channel)
 {
-	if(k054539_regupdate(info))
+	if(K054539_regupdate(info))
 		info->regs[0x22c] &= ~(1 << channel);
 }
 
-static STREAM_UPDATE( k054539_update )
+static void K054539_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	k054539_state *info = (k054539_state *)param;
+	struct k054539_info *info = param;
 #define VOL_CAP 1.80
 
 	static const INT16 dpcm[16] = {
@@ -145,11 +132,11 @@ static STREAM_UPDATE( k054539_update )
 
 	int ch, reverb_pos;
 	short *rbase;
-	unsigned char *rom;
+	unsigned char *samples;
 	UINT32 rom_mask;
 
 	unsigned char *base1, *base2;
-	k054539_channel *chan;
+	struct K054539_channel *chan;
 	stream_sample_t *bufl, *bufr;
 	int cur_pos, cur_pfrac, cur_val, cur_pval;
 	int delta, rdelta, fdelta, pdelta;
@@ -160,15 +147,15 @@ static STREAM_UPDATE( k054539_update )
 	reverb_pos = info->reverb_pos;
 	rbase = (short *)(info->ram);
 
-	memset(outputs[0], 0, samples*sizeof(*outputs[0]));
-	memset(outputs[1], 0, samples*sizeof(*outputs[1]));
+	memset(buffer[0], 0, length*sizeof(*buffer[0]));
+	memset(buffer[1], 0, length*sizeof(*buffer[1]));
 
-	rom = info->rom;
+	samples = info->rom;
 	rom_mask = info->rom_mask;
 
 	if(!(info->regs[0x22f] & 1)) return;
 
-	info->reverb_pos = (reverb_pos + samples) & 0x3fff;
+	info->reverb_pos = (reverb_pos + length) & 0x3fff;
 
 
 	for(ch=0; ch<8; ch++)
@@ -191,7 +178,7 @@ pan -= 0x81;
 else
 			if (pan >= 0x11 && pan <= 0x1f) pan -= 0x11; else pan = 0x18 - 0x11;
 
-			gain = info->k054539_gain[ch];
+			gain = info->K054539_gain[ch];
 
 			lvol = info->voltab[vol] * info->pantab[pan] * gain;
 			if (lvol > VOL_CAP) lvol = VOL_CAP;
@@ -213,8 +200,8 @@ else
 
 			cur_pos = (base1[0x0c] | (base1[0x0d] << 8) | (base1[0x0e] << 16)) & rom_mask;
 
-			bufl = outputs[0];
-			bufr = outputs[1];
+			bufl = buffer[0];
+			bufr = buffer[1];
 //*
 
 			if(base2[0] & 0x20) {
@@ -247,22 +234,22 @@ else
 
 			switch(base2[0] & 0xc) {
 			case 0x0: { // 8bit pcm
-				for(i=0; i<samples; i++) {
+				for(i=0; i<length; i++) {
 					cur_pfrac += delta;
 					while(cur_pfrac & ~0xffff) {
 						cur_pfrac += fdelta;
 						cur_pos += pdelta;
 
 						cur_pval = cur_val;
-						cur_val = (INT16)(rom[cur_pos] << 8);
+						cur_val = (INT16)(samples[cur_pos] << 8);
 						if(cur_val == (INT16)0x8000) {
 							if(base2[1] & 1) {
 								cur_pos = (base1[0x08] | (base1[0x09] << 8) | (base1[0x0a] << 16)) & rom_mask;
-								cur_val = (INT16)(rom[cur_pos] << 8);
+								cur_val = (INT16)(samples[cur_pos] << 8);
 								if(cur_val != (INT16)0x8000)
 									continue;
 							}
-							k054539_keyoff(info, ch);
+							K054539_keyoff(info, ch);
 							goto end_channel_0;
 						}
 					}
@@ -275,22 +262,22 @@ else
 			case 0x4: { // 16bit pcm lsb first
 				pdelta <<= 1;
 
-				for(i=0; i<samples; i++) {
+				for(i=0; i<length; i++) {
 					cur_pfrac += delta;
 					while(cur_pfrac & ~0xffff) {
 						cur_pfrac += fdelta;
 						cur_pos += pdelta;
 
 						cur_pval = cur_val;
-						cur_val = (INT16)(rom[cur_pos] | rom[cur_pos+1]<<8);
+						cur_val = (INT16)(samples[cur_pos] | samples[cur_pos+1]<<8);
 						if(cur_val == (INT16)0x8000) {
 							if(base2[1] & 1) {
 								cur_pos = (base1[0x08] | (base1[0x09] << 8) | (base1[0x0a] << 16)) & rom_mask;
-								cur_val = (INT16)(rom[cur_pos] | rom[cur_pos+1]<<8);
+								cur_val = (INT16)(samples[cur_pos] | samples[cur_pos+1]<<8);
 								if(cur_val != (INT16)0x8000)
 									continue;
 							}
-							k054539_keyoff(info, ch);
+							K054539_keyoff(info, ch);
 							goto end_channel_4;
 						}
 					}
@@ -308,22 +295,22 @@ else
 					cur_pos |= 1;
 				}
 
-				for(i=0; i<samples; i++) {
+				for(i=0; i<length; i++) {
 					cur_pfrac += delta;
 					while(cur_pfrac & ~0xffff) {
 						cur_pfrac += fdelta;
 						cur_pos += pdelta;
 
 						cur_pval = cur_val;
-						cur_val = rom[cur_pos>>1];
+						cur_val = samples[cur_pos>>1];
 						if(cur_val == 0x88) {
 							if(base2[1] & 1) {
 								cur_pos = ((base1[0x08] | (base1[0x09] << 8) | (base1[0x0a] << 16)) & rom_mask) << 1;
-								cur_val = rom[cur_pos>>1];
+								cur_val = samples[cur_pos>>1];
 								if(cur_val != 0x88)
 									goto next_iter;
 							}
-							k054539_keyoff(info, ch);
+							K054539_keyoff(info, ch);
 							goto end_channel_8;
 						}
 					next_iter:
@@ -355,7 +342,7 @@ else
 			chan->pfrac = cur_pfrac;
 			chan->pval = cur_pval;
 			chan->val = cur_val;
-			if(k054539_regupdate(info)) {
+			if(K054539_regupdate(info)) {
 				base1[0x0c] = cur_pos     & 0xff;
 				base1[0x0d] = cur_pos>> 8 & 0xff;
 				base1[0x0e] = cur_pos>>16 & 0xff;
@@ -363,21 +350,21 @@ else
 		}
 
 	//* drivers should be given the option to disable reverb when things go terribly wrong
-	if(!(info->k054539_flags & K054539_DISABLE_REVERB))
+	if(!(info->K054539_flags & K054539_DISABLE_REVERB))
 	{
-		for(i=0; i<samples; i++) {
+		for(i=0; i<length; i++) {
 			short val = rbase[(i+reverb_pos) & 0x3fff];
-			outputs[0][i] += val;
-			outputs[1][i] += val;
+			buffer[0][i] += val;
+			buffer[1][i] += val;
 		}
 	}
 
-	if(reverb_pos + samples > 0x4000) {
+	if(reverb_pos + length > 0x4000) {
 		i = 0x4000 - reverb_pos;
 		memset(rbase + reverb_pos, 0, i*2);
-		memset(rbase, 0, (samples-i)*2);
+		memset(rbase, 0, (length-i)*2);
 	} else
-		memset(rbase + reverb_pos, 0, samples*2);
+		memset(rbase + reverb_pos, 0, length*2);
 
 	#if CHANNEL_DEBUG
 	{
@@ -388,7 +375,7 @@ else
 		double gc_f0;
 		int gc_i, gc_j, gc_k, gc_l;
 
-		if (input_code_pressed_once(device->machine, KEYCODE_DEL_PAD))
+		if (input_code_pressed_once(KEYCODE_DEL_PAD))
 		{
 			gc_active ^= 1;
 			if (!gc_active) popmessage(NULL);
@@ -396,27 +383,27 @@ else
 
 		if (gc_active)
 		{
-			if (input_code_pressed_once(device->machine, KEYCODE_0_PAD)) gc_chip ^= 1;
+			if (input_code_pressed_once(KEYCODE_0_PAD)) gc_chip ^= 1;
 
 			gc_i = gc_pos[gc_chip];
 			gc_j = 0;
-			if (input_code_pressed_once(device->machine, KEYCODE_4_PAD)) { gc_i--; gc_j = 1; }
-			if (input_code_pressed_once(device->machine, KEYCODE_6_PAD)) { gc_i++; gc_j = 1; }
+			if (input_code_pressed_once(KEYCODE_4_PAD)) { gc_i--; gc_j = 1; }
+			if (input_code_pressed_once(KEYCODE_6_PAD)) { gc_i++; gc_j = 1; }
 			if (gc_j) { gc_i &= 7; gc_pos[gc_chip] = gc_i; }
 
-			if (input_code_pressed_once(device->machine, KEYCODE_5_PAD))
-				info->k054539_gain[gc_i] = 1.0;
+			if (input_code_pressed_once(KEYCODE_5_PAD))
+				info->K054539_gain[gc_i] = 1.0;
 			else
 			{
-				gc_fptr = &info->k054539_gain[gc_i];
+				gc_fptr = &info->K054539_gain[gc_i];
 				gc_f0 = *gc_fptr;
 				gc_j = 0;
-				if (input_code_pressed_once(device->machine, KEYCODE_2_PAD)) { gc_f0 -= 0.1; gc_j = 1; }
-				if (input_code_pressed_once(device->machine, KEYCODE_8_PAD)) { gc_f0 += 0.1; gc_j = 1; }
+				if (input_code_pressed_once(KEYCODE_2_PAD)) { gc_f0 -= 0.1; gc_j = 1; }
+				if (input_code_pressed_once(KEYCODE_8_PAD)) { gc_f0 += 0.1; gc_j = 1; }
 				if (gc_j) { if (gc_f0 < 0) gc_f0 = 0; *gc_fptr = gc_f0; }
 			}
 
-			gc_fptr = &info->k054539_gain[0] + 8;
+			gc_fptr = &info->K054539_gain[0] + 8;
 			gc_cptr = gc_msg + 7;
 			for (gc_j=-8; gc_j; gc_j++)
 			{
@@ -439,34 +426,29 @@ else
 }
 
 
-static TIMER_CALLBACK( k054539_irq )
+static TIMER_CALLBACK( K054539_irq )
 {
-	k054539_state *info = (k054539_state *)ptr;
+	struct k054539_info *info = ptr;
 	if(info->regs[0x22f] & 0x20)
-		info->intf->irq(info->device);
+		info->intf->irq ();
 }
 
-static void k054539_init_chip(const device_config *device, k054539_state *info)
+static void K054539_init_chip(struct k054539_info *info, int clock, int sndindex)
 {
 	int i;
 
 	memset(info->regs, 0, sizeof(info->regs));
-	memset(info->k054539_posreg_latch, 0, sizeof(info->k054539_posreg_latch)); //*
-	info->k054539_flags |= K054539_UPDATE_AT_KEYON; //* make it default until proven otherwise
+	memset(info->K054539_posreg_latch, 0, sizeof(info->K054539_posreg_latch)); //*
+	info->K054539_flags |= K054539_UPDATE_AT_KEYON; //* make it default until proven otherwise
 
 	// Real size of 0x4000, the addon is to simplify the reverb buffer computations
-	info->ram = auto_alloc_array(device->machine, unsigned char, 0x4000*2+device->clock/50*2);
+	info->ram = auto_malloc(0x4000*2+clock/50*2);
 	info->reverb_pos = 0;
 	info->cur_ptr = 0;
-	memset(info->ram, 0, 0x4000*2+device->clock/50*2);
+	memset(info->ram, 0, 0x4000*2+clock/50*2);
 
-	info->rom = device->region;
-	info->rom_size = device->regionbytes;
-	if (info->intf->rgnoverride != NULL)
-	{
-		info->rom = memory_region(device->machine, info->intf->rgnoverride);
-		info->rom_size = memory_region_length(device->machine, info->intf->rgnoverride);
-	}
+	info->rom = memory_region(info->intf->region);
+	info->rom_size = memory_region_length(info->intf->region);
 	info->rom_mask = 0xffffffffU;
 	for(i=0; i<32; i++)
 		if((1U<<i) >= info->rom_size) {
@@ -478,19 +460,18 @@ static void k054539_init_chip(const device_config *device, k054539_state *info)
 		// One or more of the registers must be the timer period
 		// And anyway, this particular frequency is probably wrong
 		// 480 hz is TRUSTED by gokuparo disco stage - the looping sample doesn't line up otherwise
-		timer_pulse(device->machine, ATTOTIME_IN_HZ(480), info, 0, k054539_irq);
+		timer_pulse(ATTOTIME_IN_HZ(480), info, 0, K054539_irq);
 
-	info->stream = stream_create(device, 0, 2, device->clock, info, k054539_update);
+	info->stream = stream_create(0, 2, clock, info, K054539_update);
 
-	state_save_register_device_item_array(device, 0, info->regs);
-	state_save_register_device_item_pointer(device, 0, info->ram,  0x4000);
-	state_save_register_device_item(device, 0, info->cur_ptr);
+	state_save_register_item_array("K054539", sndindex, info->regs);
+	state_save_register_item_pointer("K054539", sndindex, info->ram,  0x4000);
+	state_save_register_item("K054539", sndindex, info->cur_ptr);
 }
 
-WRITE8_DEVICE_HANDLER( k054539_w )
+static void K054539_w(int chip, offs_t offset, UINT8 data) //*
 {
-	k054539_state *info = get_safe_token(device);
-
+	struct k054539_info *info = sndti_token(SOUND_K054539, chip);
 #if 0
 	int voice, reg;
 
@@ -519,7 +500,7 @@ WRITE8_DEVICE_HANDLER( k054539_w )
 	UINT8 *regbase, *regptr, *posptr;
 
 	regbase = info->regs;
-	latch = (info->k054539_flags & K054539_UPDATE_AT_KEYON) && (regbase[0x22f] & 1);
+	latch = (info->K054539_flags & K054539_UPDATE_AT_KEYON) && (regbase[0x22f] & 1);
 
 	if (latch && offset < 0x100)
 	{
@@ -529,7 +510,7 @@ WRITE8_DEVICE_HANDLER( k054539_w )
 		if (offs >= 0 && offs <= 2)
 		{
 			// latch writes to the position index registers
-			info->k054539_posreg_latch[ch][offs] = data;
+			info->K054539_posreg_latch[ch][offs] = data;
 			return;
 		}
 	}
@@ -539,7 +520,7 @@ WRITE8_DEVICE_HANDLER( k054539_w )
 		case 0x13f:
 			pan = data >= 0x11 && data <= 0x1f ? data - 0x11 : 0x18 - 0x11;
 			if(info->intf->apan)
-				info->intf->apan(info->device, info->pantab[pan], info->pantab[0xe - pan]);
+				info->intf->apan(info->pantab[pan], info->pantab[0xe - pan]);
 		break;
 
 		case 0x214:
@@ -549,7 +530,7 @@ WRITE8_DEVICE_HANDLER( k054539_w )
 				{
 					if(data & (1<<ch))
 					{
-						posptr = &info->k054539_posreg_latch[ch][0];
+						posptr = &info->K054539_posreg_latch[ch][0];
 						regptr = regbase + (ch<<5) + 0xc;
 
 						// update the chip at key-on
@@ -557,7 +538,7 @@ WRITE8_DEVICE_HANDLER( k054539_w )
 						regptr[1] = posptr[1];
 						regptr[2] = posptr[2];
 
-						k054539_keyon(info, ch);
+						K054539_keyon(info, ch);
 					}
 				}
 			}
@@ -565,14 +546,14 @@ WRITE8_DEVICE_HANDLER( k054539_w )
 			{
 				for(ch=0; ch<8; ch++)
 					if(data & (1<<ch))
-						k054539_keyon(info, ch);
+						K054539_keyon(info, ch);
 			}
 		break;
 
 		case 0x215:
 			for(ch=0; ch<8; ch++)
 				if(data & (1<<ch))
-					k054539_keyoff(info, ch);
+					K054539_keyoff(info, ch);
 		break;
 
 		case 0x22d:
@@ -614,7 +595,7 @@ WRITE8_DEVICE_HANDLER( k054539_w )
 
 static STATE_POSTLOAD( reset_zones )
 {
-	k054539_state *info = (k054539_state *)param;
+	struct k054539_info *info = param;
 	int data = info->regs[0x22e];
 	info->cur_zone =
 		data == 0x80 ? info->ram :
@@ -622,9 +603,9 @@ static STATE_POSTLOAD( reset_zones )
 	info->cur_limit = data == 0x80 ? 0x4000 : 0x20000;
 }
 
-READ8_DEVICE_HANDLER( k054539_r )
+static UINT8 K054539_r(int chip, offs_t offset)
 {
-	k054539_state *info = get_safe_token(device);
+	struct k054539_info *info = sndti_token(SOUND_K054539, chip);
 	switch(offset) {
 	case 0x22d:
 		if(info->regs[0x22f] & 0x10) {
@@ -644,19 +625,19 @@ READ8_DEVICE_HANDLER( k054539_r )
 	return info->regs[offset];
 }
 
-static DEVICE_START( k054539 )
+static void *k054539_start(int sndindex, int clock, const void *config)
 {
-	static const k054539_interface defintrf = { 0 };
 	int i;
-	k054539_state *info = get_safe_token(device);
+	struct k054539_info *info;
 
-	info->device = device;
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
 	for (i = 0; i < 8; i++)
-		info->k054539_gain[i] = 1.0;
-	info->k054539_flags = K054539_RESET_FLAGS;
+		info->K054539_gain[i] = 1.0;
+	info->K054539_flags = K054539_RESET_FLAGS;
 
-	info->intf = (device->static_config != NULL) ? (const k054539_interface *)device->static_config : &defintrf;
+	info->intf = config;
 
 	/*
         I've tried various equations on volume control but none worked consistently.
@@ -678,11 +659,32 @@ static DEVICE_START( k054539 )
 	// Formula is such that pan[i]**2+pan[0xe-i]**2 = 1 (constant output power)
 	// and pan[0xe] = 1 (full panning)
 	for(i=0; i<0xf; i++)
-		info->pantab[i] = sqrt((double)i) / sqrt((double)0xe);
+		info->pantab[i] = sqrt(i) / sqrt(0xe);
 
-	k054539_init_chip(device, info);
+	K054539_init_chip(info, clock, sndindex);
 
-	state_save_register_postload(device->machine, reset_zones, info);
+	state_save_register_postload(Machine, reset_zones, info);
+	return info;
+}
+
+WRITE8_HANDLER( K054539_0_w )
+{
+	K054539_w(0, offset, data);
+}
+
+READ8_HANDLER( K054539_0_r )
+{
+	return K054539_r(0, offset);
+}
+
+WRITE8_HANDLER( K054539_1_w )
+{
+	K054539_w(1, offset, data);
+}
+
+READ8_HANDLER( K054539_1_r )
+{
+	return K054539_r(1, offset);
 }
 
 
@@ -692,24 +694,33 @@ static DEVICE_START( k054539 )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( k054539 )
+static void k054539_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void k054539_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(k054539_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( k054539 );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */									break;
-		case DEVINFO_FCT_RESET:							/* nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = k054539_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = k054539_start;			break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "K054539");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Konami custom");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "K054539";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Konami custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

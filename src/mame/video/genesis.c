@@ -8,10 +8,12 @@
 ***********************************************************************************************/
 
 #include "driver.h"
-#include "sound/sn76496.h"
-
+#include "deprecat.h"
 #include "genesis.h"
 
+/* in video/segasyse.c */
+VIDEO_START( megaplay_normal );
+VIDEO_UPDATE( megaplay_normal );
 
 static const device_config *genesis_screen;
 
@@ -35,7 +37,11 @@ static const device_config *genesis_screen;
 #define VDP_VRAM_WORD(x)	((VDP_VRAM_BYTE(x) << 8) | VDP_VRAM_BYTE((x) + 1))
 #define VDP_VSRAM_WORD(x)	((VDP_VSRAM_BYTE(x) << 8) | VDP_VSRAM_BYTE((x) + 1))
 
-#define EXTRACT_PIXEL(x,i)	(((x) >> (((i) ^ NATIVE_ENDIAN_VALUE_LE_BE(1,7)) * 4)) & 0x0f)
+#ifdef LSB_FIRST
+#define EXTRACT_PIXEL(x,i)	(((x) >> (((i) ^ 1) * 4)) & 0x0f)
+#else
+#define EXTRACT_PIXEL(x,i)	(((x) >> (((i) ^ 7) * 4)) & 0x0f)
+#endif
 
 
 
@@ -43,13 +49,13 @@ static const device_config *genesis_screen;
     Function Prototypes
 ******************************************************************************/
 
-static int  vdp_data_r(running_machine *machine);
-static void vdp_data_w(running_machine *machine, int data);
-static int  vdp_control_r(running_machine *machine);
-static void vdp_control_w(const address_space *space, int data);
-static void vdp_register_w(running_machine *machine, int data, int vblank);
-static void vdp_control_dma(const address_space *space, int data);
-static void vdp_dma_68k(const address_space *space);
+static int  vdp_data_r(void);
+static void vdp_data_w(int data);
+static int  vdp_control_r(void);
+static void vdp_control_w(int data);
+static void vdp_register_w(int data, int vblank);
+static void vdp_control_dma(int data);
+static void vdp_dma_68k(void);
 static void vdp_dma_fill(int);
 static void vdp_dma_copy(void);
 
@@ -133,9 +139,9 @@ static void start_genesis_vdp(const device_config *screen)
 	genesis_screen = screen;
 
 	/* allocate memory for the VDP, the lookup table, and the buffer bitmap */
-	vdp_vram			= auto_alloc_array(screen->machine, UINT8, VRAM_SIZE);
-	vdp_vsram			= auto_alloc_array(screen->machine, UINT8, VSRAM_SIZE);
-	transparent_lookup	= auto_alloc_array(screen->machine, UINT16, 0x1000);
+	vdp_vram			= auto_malloc(VRAM_SIZE);
+	vdp_vsram			= auto_malloc(VSRAM_SIZE);
+	transparent_lookup	= auto_malloc(0x1000 * sizeof(UINT16));
 
 	/* clear the VDP memory, prevents corrupt tile in Puyo Puyo 2 */
 	memset(vdp_vram, 0, VRAM_SIZE);
@@ -164,35 +170,35 @@ static void start_genesis_vdp(const device_config *screen)
 
 	/* reset VDP */
     for (i = 0; i < 24; i++)
-        vdp_register_w(screen->machine, 0x8000 | (i << 8) | vdp_init[i], 1);
+        vdp_register_w(0x8000 | (i << 8) | vdp_init[i], 1);
 	vdp_cmdpart = 0;
 	vdp_code    = 0;
 	vdp_address = 0;
 
 	/* Save State Stuff */
-	state_save_register_global_array(screen->machine, genesis_vdp_regs);
-	state_save_register_global_pointer(screen->machine, vdp_vram, 0x10000);
-	state_save_register_global_pointer(screen->machine, vdp_vsram, 0x80);
-	state_save_register_global_array(screen->machine, genesis_bg_pal_lookup);
-	state_save_register_global_array(screen->machine, genesis_sp_pal_lookup);
-	state_save_register_global(screen->machine, display_enable);
-	state_save_register_global(screen->machine, vdp_scrollabase);
-	state_save_register_global(screen->machine, vdp_scrollbbase);
-	state_save_register_global(screen->machine, vdp_windowbase);
-	state_save_register_global(screen->machine, vdp_spritebase);
-	state_save_register_global(screen->machine, vdp_hscrollbase);
-	state_save_register_global(screen->machine, vdp_hscrollmask);
-	state_save_register_global(screen->machine, vdp_hscrollsize);
-	state_save_register_global(screen->machine, vdp_vscrollmode);
-	state_save_register_global(screen->machine, vdp_cmdpart);
-	state_save_register_global(screen->machine, vdp_code);
-	state_save_register_global(screen->machine, vdp_address);
-	state_save_register_global(screen->machine, vdp_dmafill);
-	state_save_register_global(screen->machine, scrollheight);
-	state_save_register_global(screen->machine, scrollwidth);
-	state_save_register_global(screen->machine, bgcol);
-	state_save_register_global(screen->machine, window_down);
-	state_save_register_global(screen->machine, window_vpos);
+	state_save_register_global_array(genesis_vdp_regs);
+	state_save_register_global_pointer(vdp_vram, 0x10000);
+	state_save_register_global_pointer(vdp_vsram, 0x80);
+	state_save_register_global_array(genesis_bg_pal_lookup);
+	state_save_register_global_array(genesis_sp_pal_lookup);
+	state_save_register_global(display_enable);
+	state_save_register_global(vdp_scrollabase);
+	state_save_register_global(vdp_scrollbbase);
+	state_save_register_global(vdp_windowbase);
+	state_save_register_global(vdp_spritebase);
+	state_save_register_global(vdp_hscrollbase);
+	state_save_register_global(vdp_hscrollmask);
+	state_save_register_global(vdp_hscrollsize);
+	state_save_register_global(vdp_vscrollmode);
+	state_save_register_global(vdp_cmdpart);
+	state_save_register_global(vdp_code);
+	state_save_register_global(vdp_address);
+	state_save_register_global(vdp_dmafill);
+	state_save_register_global(scrollheight);
+	state_save_register_global(scrollwidth);
+	state_save_register_global(bgcol);
+	state_save_register_global(window_down);
+	state_save_register_global(window_vpos);
 }
 
 VIDEO_START(genesis)
@@ -244,9 +250,9 @@ void system18_vdp_start(running_machine *machine)
 ******************************************************************************/
 
 /* set the display enable bit */
-void segac2_enable_display(running_machine *machine, int enable)
+void segac2_enable_display(int enable)
 {
-	video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
+	video_screen_update_partial(Machine->primary_screen, video_screen_get_vpos(Machine->primary_screen));
 	display_enable = enable;
 }
 
@@ -264,7 +270,7 @@ VIDEO_UPDATE( genesis )
 VIDEO_UPDATE( segac2 )
 {
 	if (!display_enable)
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+		fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 	else
 		VIDEO_UPDATE_CALL(genesis);
 	return 0;
@@ -276,7 +282,6 @@ VIDEO_UPDATE( segac2 )
 /* megaplay, draws either Genesis or SMS (single screen display) */
 
 /* core refresh: computes the final screen */
-#if 0
 VIDEO_UPDATE( megaplay )
 {
 	int y;
@@ -285,11 +290,10 @@ VIDEO_UPDATE( megaplay )
 	for (y = cliprect->min_y; y <= cliprect->max_y; y++)
 		drawline(BITMAP_ADDR16(bitmap, y, 0), y, 0);
 
-	//VIDEO_UPDATE_CALL(megaplay_normal);
+	VIDEO_UPDATE_CALL(megaplay_normal);
 
 	return 0;
 }
-#endif
 
 void system18_vdp_update( bitmap_t *bitmap, const rectangle *cliprect )
 {
@@ -332,11 +336,11 @@ READ16_HANDLER( genesis_vdp_r )
 	{
 		case 0x00:	/* Read Data */
 		case 0x01:
-			return vdp_data_r(space->machine);
+			return vdp_data_r();
 
 		case 0x02:	/* Status Register */
 		case 0x03:
-			return vdp_control_r(space->machine);
+			return vdp_control_r();
 
 		case 0x04:	/* HV counter */
 		case 0x05:
@@ -362,7 +366,6 @@ READ16_HANDLER( genesis_vdp_r )
 
 WRITE16_HANDLER( genesis_vdp_w )
 {
-	const device_config *device;
 	switch (offset)
 	{
 		case 0x00:	/* Write data */
@@ -375,7 +378,7 @@ WRITE16_HANDLER( genesis_vdp_w )
 				 else
 				 	data |= data << 8;
 			}
-			vdp_data_w(space->machine, data);
+			vdp_data_w(data);
 			break;
 
 		case 0x02:	/* Control Write */
@@ -388,16 +391,15 @@ WRITE16_HANDLER( genesis_vdp_w )
 				 else
 				 	data |= data << 8;
 			}
-			vdp_control_w(space, data);
+			vdp_control_w(data);
 			break;
 
 		case 0x08:	/* SN76489 Write */
 		case 0x09:
 		case 0x0a:
 		case 0x0b:
-			device = devtag_get_device(space->machine, "sn");
-			if (device != NULL && ACCESSING_BITS_0_7)
-				sn76496_w(device, 0, data & 0xff);
+			if (ACCESSING_BITS_0_7 && sndti_exists(SOUND_SN76496, 0))
+				SN76496_0_w(machine, 0, data & 0xff);
 			break;
 	}
 }
@@ -417,7 +419,7 @@ WRITE16_HANDLER( genesis_vdp_w )
 ******************************************************************************/
 
 /* Games needing Read to Work .. bloxeed (attract) .. puyo puyo .. probably more */
-static int vdp_data_r(running_machine *machine)
+static int vdp_data_r(void)
 {
 	int read = 0;
 
@@ -436,7 +438,7 @@ static int vdp_data_r(running_machine *machine)
 			break;
 
 		default:		/* Illegal read attempt */
-			logerror("%s: VDP illegal read type %02x\n", cpuexec_describe_context(machine), vdp_code);
+			logerror("%06x: VDP illegal read type %02x\n", activecpu_get_previouspc(), vdp_code);
 			read = 0x00;
 			break;
 	}
@@ -447,7 +449,7 @@ static int vdp_data_r(running_machine *machine)
 }
 
 
-static void vdp_data_w(running_machine *machine, int data)
+static void vdp_data_w(int data)
 {
 	/* kill 2nd write pending flag */
 	vdp_cmdpart = 0;
@@ -468,7 +470,7 @@ static void vdp_data_w(running_machine *machine, int data)
 			/* if the hscroll RAM is changing, force an update */
 			if (vdp_address >= vdp_hscrollbase &&
 				vdp_address < vdp_hscrollbase + vdp_hscrollsize)
-				video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
+				video_screen_update_partial(Machine->primary_screen, video_screen_get_vpos(Machine->primary_screen));
 
 			/* write to VRAM */
 			if (vdp_address & 1)
@@ -480,14 +482,14 @@ static void vdp_data_w(running_machine *machine, int data)
 		case 0x03:		/* Palette write */
 			{
 				int offset = (vdp_address/2) % CRAM_SIZE;
-				palette_set_color_rgb(machine, offset + genesis_palette_base, pal3bit(data >> 1), pal3bit(data >> 5), pal3bit(data >> 9));
+				palette_set_color_rgb(Machine, offset + genesis_palette_base, pal3bit(data >> 1), pal3bit(data >> 5), pal3bit(data >> 9));
 			}
 			break;
 
 		case 0x05:		/* VSRAM write */
 
 			/* vscroll RAM is changing, force an update */
-			video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
+			video_screen_update_partial(Machine->primary_screen, video_screen_get_vpos(Machine->primary_screen));
 
 			/* write to VSRAM */
 			if (vdp_address & 1)
@@ -497,7 +499,7 @@ static void vdp_data_w(running_machine *machine, int data)
 			break;
 
 		default:		/* Illegal write attempt */
-			logerror("%s: VDP illegal write type %02x data %04x\n", cpuexec_describe_context(machine), vdp_code, data);
+			logerror("PC:%06x: VDP illegal write type %02x data %04x\n", activecpu_get_previouspc(), vdp_code, data);
 			break;
 	}
 
@@ -541,7 +543,7 @@ static void vdp_data_w(running_machine *machine, int data)
 
 ******************************************************************************/
 
-static int vdp_control_r(running_machine *machine)
+static int vdp_control_r(void)
 {
 	int status = 0x3600; // wwally needs fifo empty set
 
@@ -549,25 +551,25 @@ static int vdp_control_r(running_machine *machine)
 	vdp_cmdpart = 0;
 
 	/* set the VBLANK bit */
-	if (video_screen_get_vblank(machine->primary_screen))
+	if (video_screen_get_vblank(Machine->primary_screen))
 		status |= 0x0008;
 
 	/* set the HBLANK bit */
-	if (video_screen_get_hblank(machine->primary_screen))
+	if (video_screen_get_hblank(Machine->primary_screen))
 		status |= 0x0004;
 
 	return (status);
 }
 
 
-static void vdp_control_w(const address_space *space, int data)
+static void vdp_control_w(int data)
 {
 	/* case 1: we're not expecting the 2nd half of a command */
 	if (!vdp_cmdpart)
 	{
 		/* if 10xxxxxx xxxxxxxx this is a register setting command */
 		if ((data & 0xc000) == 0x8000)
-			vdp_register_w(space->machine, data, video_screen_get_vblank(space->machine->primary_screen));
+			vdp_register_w(data, video_screen_get_vblank(Machine->primary_screen));
 
 		/* otherwise this is the First part of a mode setting command */
 		else
@@ -584,12 +586,12 @@ static void vdp_control_w(const address_space *space, int data)
 		vdp_code    = (vdp_code & 0x03) | ((data >> 2) & 0x3c);
 		vdp_address = (vdp_address & 0x3fff) | ((data << 14) & 0xc000);
 		vdp_cmdpart = 0;
-		vdp_control_dma(space, data);
+		vdp_control_dma(data);
 	}
 }
 
 
-static void vdp_register_w(running_machine *machine, int data, int vblank)
+static void vdp_register_w(int data, int vblank)
 {
 	int scrwidth = 0;
 	static const UINT8 is_important[32] = { 0,0,1,1,1,1,0,1,0,0,0,1,0,1,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0 };
@@ -601,7 +603,7 @@ static void vdp_register_w(running_machine *machine, int data, int vblank)
 
 	/* these are mostly important writes; force an update if they written */
 	if (is_important[regnum])
-		video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
+		video_screen_update_partial(Machine->primary_screen, video_screen_get_vpos(Machine->primary_screen));
 
 	/* For quite a few of the registers its a good idea to set a couple of variable based
        upon the writes here */
@@ -699,7 +701,7 @@ static void vdp_register_w(running_machine *machine, int data, int vblank)
 }
 
 
-static void vdp_control_dma(const address_space *space, int data)
+static void vdp_control_dma(int data)
 {
 	if ((vdp_code & 0x20) && (genesis_vdp_regs[1] & 0x10))
 	{
@@ -707,7 +709,7 @@ static void vdp_control_dma(const address_space *space, int data)
 		{
 			case 0x00:
 			case 0x40:		/* 68k -> VRAM Tranfser */
-				vdp_dma_68k(space);
+				vdp_dma_68k();
 				break;
 
 			case 0x80:		/* VRAM fill, can't be done here, requires data write */
@@ -731,7 +733,7 @@ static void vdp_control_dma(const address_space *space, int data)
 
 ******************************************************************************/
 
-static void vdp_dma_68k(const address_space *space)
+static void vdp_dma_68k(void)
 {
 	int length = genesis_vdp_regs[19] | (genesis_vdp_regs[20] << 8);
 	int source = (genesis_vdp_regs[21] << 1) | (genesis_vdp_regs[22] << 9) | ((genesis_vdp_regs[23] & 0x7f) << 17);
@@ -744,7 +746,7 @@ static void vdp_dma_68k(const address_space *space)
 	/* handle the DMA */
 	for (count = 0; count < length; count++)
 	{
-		vdp_data_w(space->machine, memory_read_word(space, source));
+		vdp_data_w(program_read_word(source));
 		source += 2;
 	}
 }

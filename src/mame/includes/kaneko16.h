@@ -28,18 +28,6 @@ WRITE16_HANDLER( toybox_mcu_com2_w );
 WRITE16_HANDLER( toybox_mcu_com3_w );
 READ16_HANDLER( toybox_mcu_status_r );
 
-extern void (*toybox_mcu_run)(running_machine *machine);	/* one of the following */
-void bloodwar_mcu_run(running_machine *machine);
-void bonkadv_mcu_run(running_machine *machine);
-void gtmr_mcu_run(running_machine *machine);
-void calc3_mcu_run(running_machine *machine);
-
-void toxboy_handle_04_subcommand(running_machine* machine,UINT8 mcu_subcmd, UINT16*mcu_ram);
-
-DRIVER_INIT( decrypt_toybox_rom );
-DRIVER_INIT( decrypt_toybox_rom_alt );
-DRIVER_INIT( calc3_scantables );
-
 
 
 /*----------- defined in drivers/kaneko16.c -----------*/
@@ -69,7 +57,6 @@ WRITE16_HANDLER( kaneko16_layers_1_regs_w );
 /* Sprites: */
 
 extern int kaneko16_sprite_type;
-extern int kaneko16_sprite_fliptype;
 extern UINT16 kaneko16_sprite_xoffs, kaneko16_sprite_flipx;
 extern UINT16 kaneko16_sprite_yoffs, kaneko16_sprite_flipy;
 extern UINT16 *kaneko16_sprites_regs;
@@ -105,9 +92,7 @@ extern kaneko16_priority_t kaneko16_priority;
 
 /* Machine */
 
-
 VIDEO_START( kaneko16_sprites );
-VIDEO_START( kaneko16_1xVIEW2_tilemaps );
 VIDEO_START( kaneko16_1xVIEW2 );
 VIDEO_START( kaneko16_2xVIEW2 );
 VIDEO_START( berlwall );
@@ -117,19 +102,17 @@ VIDEO_START( sandscrp_1xVIEW2 );
 VIDEO_UPDATE( kaneko16 );
 VIDEO_UPDATE( sandscrp );
 VIDEO_UPDATE( berlwall );
-VIDEO_UPDATE( jchan_view2 );
 
-VIDEO_START( galsnew );
-VIDEO_UPDATE( galsnew );
 
-extern UINT16* galsnew_bg_pixram;
-extern UINT16* galsnew_fg_pixram;
+/*----------- defined in drivers/galpani2.c -----------*/
 
+void galpani2_mcu_run(void);
 
 /*----------- defined in video/galpani2.c -----------*/
 
 extern UINT16 *galpani2_bg8_0,         *galpani2_bg8_1;
 extern UINT16 *galpani2_palette_0,     *galpani2_palette_1;
+extern UINT16 *galpani2_bg8_regs_0,    *galpani2_bg8_regs_1;
 extern UINT16 *galpani2_bg8_0_scrollx, *galpani2_bg8_1_scrollx;
 extern UINT16 *galpani2_bg8_0_scrolly, *galpani2_bg8_1_scrolly;
 
@@ -142,6 +125,10 @@ VIDEO_UPDATE( galpani2 );
 WRITE16_HANDLER( galpani2_palette_0_w );
 WRITE16_HANDLER( galpani2_palette_1_w );
 
+READ16_HANDLER ( galpani2_bg8_regs_0_r );
+READ16_HANDLER ( galpani2_bg8_regs_1_r );
+WRITE16_HANDLER( galpani2_bg8_regs_0_w );
+WRITE16_HANDLER( galpani2_bg8_regs_1_w );
 WRITE16_HANDLER( galpani2_bg8_0_w );
 WRITE16_HANDLER( galpani2_bg8_1_w );
 

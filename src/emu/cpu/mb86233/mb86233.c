@@ -16,8 +16,6 @@
 #include "mb86233.h"
 #include "debugger.h"
 
-CPU_DISASSEMBLE( mb86233 );
-
 /***************************************************************************
     STRUCTURES & TYPEDEFS
 ***************************************************************************/
@@ -29,8 +27,7 @@ typedef union
 	float	f;
 } MB86233_REG;
 
-typedef struct _mb86233_state mb86233_state;
-struct _mb86233_state
+typedef struct
 {
 	UINT16			pc;
 	MB86233_REG		a;
@@ -49,97 +46,105 @@ struct _mb86233_state
 	UINT32			gpr[16];
 	UINT32			extport[0x30];
 
-	const device_config *device;
-	const address_space *program;
-	int icount;
-
 	/* FIFO */
 	int				fifo_wait;
-	mb86233_fifo_read_func fifo_read_cb;
-	mb86233_fifo_write_func fifo_write_cb;
+	int				(*fifo_read_cb)( UINT32 *data );
+	void			(*fifo_write_cb)( UINT32 data );
 
 	/* internal RAM */
 	UINT32			*RAM;
 	UINT32			*ARAM, *BRAM;
-	UINT32			*Tables;
-};
+} MB86233_REGS;
 
-INLINE mb86233_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_MB86233);
-	return (mb86233_state *)device->token;
-}
+/***************************************************************************
+    PRIVATE GLOBAL VARIABLES
+***************************************************************************/
+
+static MB86233_REGS mb86233;
+static int mb86233_icount;
 
 /***************************************************************************
     MACROS
 ***************************************************************************/
 
-#define GETPC()				cpustate->pc
-#define GETA()				cpustate->a
-#define GETB()				cpustate->b
-#define GETD()				cpustate->d
-#define GETP()				cpustate->p
-#define GETSR()				cpustate->sr
-#define GETGPR(a)			cpustate->gpr[a]
-#define GETSHIFT()			cpustate->shift
-#define GETPCS()			cpustate->pcs
-#define GETPCSP()			cpustate->pcsp
-#define GETEB()				cpustate->eb
-#define GETREPS()			cpustate->reps
-#define GETEXTPORT()		cpustate->extport
-#define GETFIFOWAIT()		cpustate->fifo_wait
-#define GETARAM()			cpustate->ARAM
-#define GETBRAM()			cpustate->BRAM
-#define ALU(cs,a)			mb86233_alu(cs,a)
-#define GETREPCNT()			cpustate->repcnt
+#define GETPC()				mb86233.pc
+#define GETA()				mb86233.a
+#define GETB()				mb86233.b
+#define GETD()				mb86233.d
+#define GETP()				mb86233.p
+#define GETSR()				mb86233.sr
+#define GETGPR(a)			mb86233.gpr[a]
+#define GETSHIFT()			mb86233.shift
+#define GETPCS()			mb86233.pcs
+#define GETPCSP()			mb86233.pcsp
+#define GETEB()				mb86233.eb
+#define GETREPS()			mb86233.reps
+#define GETEXTPORT()		mb86233.extport
+#define GETFIFOWAIT()		mb86233.fifo_wait
+#define GETARAM()			mb86233.ARAM
+#define GETBRAM()			mb86233.BRAM
+#define ALU(a)				mb86233_alu(a)
+#define GETREPCNT()			mb86233.repcnt
 
-#define ROPCODE(a)			memory_decrypted_read_dword(cpustate->program, a<<2)
-#define RDMEM(a)			memory_read_dword_32le(cpustate->program, (a<<2))
-#define WRMEM(a,v)			memory_write_dword_32le(cpustate->program, (a<<2), v)
+#define ROPCODE(a)			cpu_readop32(a<<2)
+#define RDMEM(a)			program_read_dword_32le((a<<2))
+#define WRMEM(a,v)			program_write_dword_32le((a<<2),v)
+
+/***************************************************************************
+    Context Switching
+***************************************************************************/
+
+static void mb86233_get_context(void *dst)
+{
+	/* copy the context */
+	*(MB86233_REGS *)dst = mb86233;
+}
+
+static void mb86233_set_context(void *src)
+{
+	/* copy the context */
+	if (src)
+		mb86233 = *(MB86233_REGS *)src;
+	change_pc(GETPC());
+}
+
 
 /***************************************************************************
     Initialization and Shutdown
 ***************************************************************************/
 
-static CPU_INIT( mb86233 )
+static void mb86233_init(int index, int clock, const void *config, int (*irqcallback)(int))
 {
-	mb86233_state *cpustate = get_safe_token(device);
-	mb86233_cpu_core * _config = (mb86233_cpu_core *)device->static_config;
+	struct mb86233_config * _config = (struct mb86233_config *)config;
+	(void)index;
+	(void)clock;
 	(void)irqcallback;
 
-	memset(cpustate, 0, sizeof( *cpustate ) );
-	cpustate->device = device;
-	cpustate->program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
+	memset(&mb86233, 0, sizeof( MB86233_REGS ) );
 
 	if ( _config )
 	{
-		cpustate->fifo_read_cb = _config->fifo_read_cb;
-		cpustate->fifo_write_cb = _config->fifo_write_cb;
+		mb86233.fifo_read_cb = _config->fifo_read_cb;
+		mb86233.fifo_write_cb = _config->fifo_write_cb;
 	}
 
-	cpustate->RAM = auto_alloc_array(device->machine, UINT32, 2 * 0x200);		/* 2x 2KB */
-	memset( cpustate->RAM, 0, 2 * 0x200 * sizeof(UINT32) );
-	cpustate->ARAM = &cpustate->RAM[0];
-	cpustate->BRAM = &cpustate->RAM[0x200];
-	cpustate->Tables = (UINT32*) memory_region(device->machine, _config->tablergn);
+	mb86233.RAM = auto_malloc(2 * 0x200 * sizeof(UINT32));		/* 2x 2KB */
+	memset( mb86233.RAM, 0, 2 * 0x200 * sizeof(UINT32) );
+	mb86233.ARAM = &mb86233.RAM[0];
+	mb86233.BRAM = &mb86233.RAM[0x200];
 
-	state_save_register_global_pointer(device->machine, cpustate->RAM,2 * 0x200 * sizeof(UINT32));
+	state_save_register_global_pointer(mb86233.RAM,2 * 0x200 * sizeof(UINT32));
 }
 
-static CPU_RESET( mb86233 )
+static void mb86233_reset(void)
 {
-	mb86233_state *cpustate = get_safe_token(device);
-
 	/* zero registers and flags */
-	cpustate->pc = 0;
-	cpustate->sr = 0;
-	cpustate->pcsp = 0;
-	cpustate->eb = 0;
-	cpustate->shift = 0;
-	cpustate->fifo_wait = 0;
+	mb86233.pc = 0;
+	mb86233.sr = 0;
+	mb86233.pcsp = 0;
+	mb86233.eb = 0;
+	mb86233.shift = 0;
+	mb86233.fifo_wait = 0;
 }
 
 
@@ -150,9 +155,8 @@ static CPU_RESET( mb86233 )
 
 #define ZERO_FLAG	(1 << 0)
 #define SIGN_FLAG	(1 << 1)
-#define EXTERNAL_FLAG	(1 << 2)		//This seems to be a flag coming from some external circuit??
 
-static void FLAGSF( mb86233_state *cpustate, float v )
+static void FLAGSF( float v )
 {
 	GETSR() = 0;
 
@@ -163,7 +167,7 @@ static void FLAGSF( mb86233_state *cpustate, float v )
 		GETSR() |= SIGN_FLAG;
 }
 
-static void FLAGSI( mb86233_state *cpustate, UINT32 v )
+static void FLAGSI( UINT32 v )
 {
 	GETSR() = 0;
 
@@ -180,7 +184,7 @@ static void FLAGSI( mb86233_state *cpustate, UINT32 v )
     Condition Codes
 ***************************************************************************/
 
-static int COND( mb86233_state *cpustate, UINT32 cond )
+static int COND( UINT32 cond )
 {
 	switch( cond )
 	{
@@ -199,10 +203,6 @@ static int COND( mb86233_state *cpustate, UINT32 cond )
 		case 0x06:	/* never */
 		break;
 
-		case 0x0a:
-			if(GETSR() & EXTERNAL_FLAG) return 1;
-		break;
-
 		case 0x10:	/* --r12 != 0 */
 			GETGPR(12)--;
 			if ( GETGPR(12) != 0 ) return 1;
@@ -215,6 +215,7 @@ static int COND( mb86233_state *cpustate, UINT32 cond )
 
 		case 0x16:	/* always */
 			return 1;
+		break;
 
 		default:
 			logerror( "TGP: Unknown condition code (cc=%d) at PC:%x\n", cond, GETPC());
@@ -230,7 +231,7 @@ static int COND( mb86233_state *cpustate, UINT32 cond )
     ALU
 ***************************************************************************/
 
-static void ALU( mb86233_state *cpustate, UINT32 alu)
+static void ALU( UINT32 alu)
 {
 	float	ftmp;
 
@@ -241,135 +242,135 @@ static void ALU( mb86233_state *cpustate, UINT32 alu)
 
 		case 0x01:	/* D = D & A */
 			GETD().u &= GETA().u;
-			FLAGSI(cpustate, GETD().u);
+			FLAGSI(GETD().u);
 		break;
 
 		case 0x02:	/* D = D | A */
 			GETD().u |= GETA().u;
-			FLAGSI(cpustate, GETD().u);
+			FLAGSI(GETD().u);
 		break;
 
 		case 0x03:	/* D = D ^ A */
 			GETD().u ^= GETA().u;
-			FLAGSI(cpustate, GETD().u);
+			FLAGSI(GETD().u);
 		break;
 
 		case 0x05:	/* CMP D,A */
 			ftmp = GETD().f - GETA().f;
-			FLAGSF(cpustate, ftmp);
-			cpustate->icount--;
+			FLAGSF(ftmp);
+			mb86233_icount--;
 		break;
 
 		case 0x06:	/* D = D + A */
 			GETD().f += GETA().f;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x07:	/* D = D - A */
 			GETD().f -= GETA().f;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x08:	/* P = A * B */
 			GETP().f = GETA().f * GETB().f;
-			cpustate->icount--;
+			mb86233_icount--;
 		break;
 
 		case 0x09:	/* D = D + P; P = A * B */
 			GETD().f += GETP().f;
 			GETP().f = GETA().f * GETB().f;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x0A:	/* D = D - P; P = A * B */
 			GETD().f -= GETP().f;
 			GETP().f = GETA().f * GETB().f;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x0B:	/* D = fabs(D) */
 			GETD().f = fabs( GETD().f );
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x0C:	/* D = D + P */
 			GETD().f += GETP().f;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x0D:	/* D = P; P = A * B */
 			GETD().f = GETP().f;
 			GETP().f = GETA().f * GETB().f;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x0E:	/* D = float(D) */
 			GETD().f = (float)GETD().i;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x0F:	/* D = int(D) */
 			GETD().i = (INT32)GETD().f;
-			FLAGSI(cpustate, GETD().u);
+			FLAGSI(GETD().u);
 		break;
 
 		case 0x10:	/* D = D / A */
 			if ( GETA().u != 0 )
 				GETD().f = GETD().f / GETA().f;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x11:	/* D = -D */
 			GETD().f = -GETD().f;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x13:	/* D = A + B */
 			GETD().f = GETA().f + GETB().f;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x14:	/* D = B - A */
 			GETD().f = GETB().f - GETA().f;
-			FLAGSF(cpustate, GETD().f);
-			cpustate->icount--;
+			FLAGSF(GETD().f);
+			mb86233_icount--;
 		break;
 
 		case 0x16:	/* LSR D, SHIFT */
 			GETD().u >>= GETSHIFT();
-			FLAGSI(cpustate, GETD().u);
+			FLAGSI(GETD().u);
 		break;
 
 		case 0x17:	/* LSL D, SHIFT */
 			GETD().u <<= GETSHIFT();
-			FLAGSI(cpustate, GETD().u);
+			FLAGSI(GETD().u);
 		break;
 
 		case 0x18:	/* ASR D, SHIFT */
 //          GETD().u = (GETD().u & 0x80000000) | (GETD().u >> GETSHIFT());
 			GETD().i >>= GETSHIFT();
-			FLAGSI(cpustate, GETD().u);
+			FLAGSI(GETD().u);
 		break;
 
 		case 0x1A:	/* D = D + A */
 			GETD().i += GETA().i;
-			FLAGSI(cpustate, GETD().u);
+			FLAGSI(GETD().u);
 		break;
 
 		case 0x1B:	/* D = D - A */
 			GETD().i -= GETA().i;
-			FLAGSI(cpustate, GETD().u);
+			FLAGSI(GETD().u);
 		break;
 
 		default:
@@ -384,166 +385,118 @@ static void ALU( mb86233_state *cpustate, UINT32 alu)
     Memory Access
 ***************************************************************************/
 
-static UINT32 ScaleExp(unsigned int v,int scale)
-{
-	int exp=(v>>23)&0xff;
-	exp+=scale;
-	v&=~0x7f800000;
-	return v|(exp<<23);
-}
-
-
-static UINT32 GETEXTERNAL( mb86233_state *cpustate, UINT32 EB, UINT32 offset )
+static UINT32 GETEXTERNAL( UINT32 EB, UINT32 offset )
 {
 	UINT32		addr;
 
 	if ( EB == 0 && offset >= 0x20 && offset <= 0x2f )	/* TGP Tables in ROM - FIXME - */
 	{
-		if(offset>=0x20 && offset<=0x23)	//SIN from value at RAM(0x20) in 0x4000/PI steps
+		if ( offset == 0x20 )	/* SIN from value at RAM(0x20) in 0x4000/PI steps */
 		{
-			UINT32 r;
-			UINT32 value=GETEXTPORT()[0x20];
-			UINT32 off;
-			value+=(offset-0x20)<<14;
-			off=value&0x3fff;
-			if((value&0x7fff)==0)
-				r=0;
-			else if((value&0x7fff)==0x4000)
-				r=0x3f800000;
+			MB86233_REG		r;
+			INT32			a;
+
+			r.u = GETEXTPORT()[0x20];
+			a = r.i;
+			if ( a == 0 || a == -32768 )
+				r.f = 0;
+			else if ( a == 16384 )
+				r.f = 1.0;
+			else if ( a == -16384 )
+				r.f=-1.0;
 			else
-			{
-				if(value&0x4000)
-					off=0x4000-off;
-				r=cpustate->Tables[off];
-			}
-			if(value&0x8000)
-				r|=1<<31;
-			return r;
+				r.f = (float)sin((float)a*(2.0*M_PI/65536.0));
+
+			return r.u;
 		}
 
-		if(offset==0x27)
+		if ( offset == 0x21 )	/* COS from value at RAM(0x20) in 0x4000/PI steps */
 		{
-			unsigned int value=GETEXTPORT()[0x27];
-			int exp=(value>>23)&0xff;
-			unsigned int res=0;
-			unsigned int sign=0;
-			MB86233_REG a,b;
-			int index;
+			MB86233_REG		r;
+			INT32			a;
 
-			a.u=GETEXTPORT()[0x24];
-			b.u=GETEXTPORT()[0x25];
+			r.u = GETEXTPORT()[0x20];
+			a = r.i;
+			if ( a == 16384 || a == -16384 )
+				r.f = 0;
+			else if ( a == 0 )
+				r.f = 1.0;
+			else if ( a == -32768 )
+				r.f = -1.0;
+			else
+				r.f = (float)cos((float)a*(2.0*M_PI/65536.0));
 
+			return r.u;
+		}
 
-			if(!exp)
+#if 0
+		if ( offset == 0x22 )	/* -SIN from value at RAM(0x20) in 0x4000/PI steps */
+		{
+			MB86233_REG		r;
+			INT32			a;
+
+			r.u = GETEXTPORT()[0x20];
+			a = r.i;
+			r.f = (float)-sin((float)a*(2.0*M_PI/65536.0));
+			return r.u;
+		}
+#endif
+
+		if ( offset == 0x27 )	/* atan */
+		{
+			MB86233_REG		r1, r2;
+
+			r1.u = GETEXTPORT()[0x24]; /* A */
+			r2.u = GETEXTPORT()[0x25]; /* B */
+
+			if ( r2.f == 0 )
 			{
-				if((a.u&0x7fffffff)<=(b.u&0x7fffffff))
-				{
-					if(b.u&0x80000000)
-						res=0xc000;
-					else
-						res=0x4000;
-				}
+				if ( r1.f >= 0 )
+					GETEXTPORT()[0x27] = 0;
 				else
-				{
-					if(a.u&0x80000000)
-						res=0x8000;
-					else
-						res=0x0000;
-				}
-				return res;
+					GETEXTPORT()[0x27] = 0xFFFF8000;
 			}
-
-			if((a.u^b.u)&0x80000000)
-				sign=16;				//the negative values are in the high word
-
-			if((exp&0x70)!=0x70)
-				index=0;
-			else if(exp<0x70 || exp>0x7e)
-				index=0x3fff;
+			else if ( r1.f == 0 )
+			{
+				if ( r2.f >= 0 )
+					GETEXTPORT()[0x27] = 0x4000;
+				else
+					GETEXTPORT()[0x27] = 0xFFFFC000;
+			}
 			else
 			{
-				int expdif=exp-0x71;
-				int base;
-				int mask;
-				int shift;
-
-
-				if(expdif<0)
-					expdif=0;
-				base=1<<expdif;
-				mask=base-1;
-				shift=23-expdif;
-
-				index=base+((value>>shift)&mask);
-
+				r1.i = (INT32)((atan2(r2.f,r1.f))*32768.0/M_PI);
+				GETEXTPORT()[0x27] = r1.u;
 			}
 
-			res=(cpustate->Tables[index+0x10000/4]>>sign)&0xffff;
-
-			if((a.u&0x7fffffff)<=(b.u&0x7fffffff))
-				res=0x4000-res;
-
-
-			if((a.u&0x80000000) && (b.u&0x80000000))	//3rd quadrant
-			{
-				res=0x8000|res;
-			}
-			else if((a.u&0x80000000) && !(b.u&0x80000000))	//2nd quadrant
-			{
-				res=res&0x7fff;
-			}
-			else if(!(a.u&0x80000000) && (b.u&0x80000000))	//2nd quadrant
-			{
-				res=0x8000|res;
-			}
-
-			return res;
-
+			return GETEXTPORT()[0x27];
 		}
 
-		if(offset==0x28)
+		if ( offset == 0x28 )	/* 1/x - part 1 */
+			return 0;
+
+		if ( offset == 0x29 )	/* 1/x - part 2 */
 		{
-			UINT32 offset=(GETEXTPORT()[0x28]>>10)&0x1fff;
-			UINT32 value=cpustate->Tables[offset*2+0x20000/4];
-			UINT32 srcexp=(GETEXTPORT()[0x28]>>23)&0xff;
-
-			value&=0x7FFFFFFF;
-
-			return ScaleExp(value,0x7f-srcexp);
+			MB86233_REG		r;
+			r.u = GETEXTPORT()[0x28];
+			if ( r.f==0 )
+					r.u = 0x80000000;
+			r.f = 1/r.f;
+			return r.u;
 		}
-		if(offset==0x29)
+
+		if ( offset == 0x2a )	/* 1/sqrt(x) - part 1 */
+			return 0;
+
+		if ( offset == 0x2b)	/* 1/sqrt(x) - part 2 */
 		{
-			UINT32 offset=(GETEXTPORT()[0x28]>>10)&0x1fff;
-			UINT32 value=cpustate->Tables[offset*2+(0x20000/4)+1];
-			UINT32 srcexp=(GETEXTPORT()[0x28]>>23)&0xff;
-
-			value&=0x7FFFFFFF;
-			if(GETEXTPORT()[0x28]&(1<<31))
-				value|=1<<31;
-
-			return ScaleExp(value,0x7f-srcexp);
-		}
-		if(offset==0x2a)
-		{
-			UINT32 offset=((GETEXTPORT()[0x2a]>>11)&0x1fff)^0x1000;
-			UINT32 value=cpustate->Tables[offset*2+0x30000/4];
-			UINT32 srcexp=(GETEXTPORT()[0x2a]>>24)&0x7f;
-
-			value&=0x7FFFFFFF;
-
-			return ScaleExp(value,0x3f-srcexp);
-		}
-		if(offset==0x2b)
-		{
-			UINT32 offset=((GETEXTPORT()[0x2a]>>11)&0x1fff)^0x1000;
-			UINT32 value=cpustate->Tables[offset*2+(0x30000/4)+1];
-			UINT32 srcexp=(GETEXTPORT()[0x2a]>>24)&0x7f;
-
-			value&=0x7FFFFFFF;
-			if(GETEXTPORT()[0x2a]&(1<<31))
-				value|=1<<31;
-
-			return ScaleExp(value,0x3f-srcexp);
+			MB86233_REG		r;
+			r.u = GETEXTPORT()[0x2a];
+			if ( r.f == 0 )
+				r.u=0x80000000;
+			else
+				r.f = 1/sqrt(r.f);
+			return r.u;
 		}
 
 		return GETEXTPORT()[offset];
@@ -554,25 +507,13 @@ static UINT32 GETEXTERNAL( mb86233_state *cpustate, UINT32 EB, UINT32 offset )
 	return RDMEM(addr);
 }
 
-static void SETEXTERNAL( mb86233_state *cpustate, UINT32 EB, UINT32 offset, UINT32 value )
+static void SETEXTERNAL( UINT32 EB, UINT32 offset, UINT32 value )
 {
 	UINT32	addr;
 
 	if ( EB == 0 && offset >= 0x20 && offset <= 0x2f )	/* TGP Tables in ROM - FIXME - */
 	{
 		GETEXTPORT()[offset] = value;
-
-		if(offset==0x25 || offset==0x24)
-		{
-			if((GETEXTPORT()[0x24]&0x7fffffff)<=(GETEXTPORT()[0x25]&0x7fffffff))
-			{
-				GETSR()|=EXTERNAL_FLAG;
-			}
-			else
-			{
-				GETSR()&=~EXTERNAL_FLAG;
-			}
-		}
 		return;
 	}
 
@@ -587,7 +528,7 @@ static void SETEXTERNAL( mb86233_state *cpustate, UINT32 EB, UINT32 offset, UINT
     Register Access
 ***************************************************************************/
 
-static UINT32 GETREGS( mb86233_state *cpustate, UINT32 reg, int source )
+static UINT32 GETREGS( UINT32 reg, int source )
 {
 	UINT32	mode = ( reg >> 6 ) & 0x07;
 
@@ -604,54 +545,68 @@ static UINT32 GETREGS( mb86233_state *cpustate, UINT32 reg, int source )
 		{
 			case 0x10:	/* A */
 				return GETA().u;
+			break;
 
 			case 0x11:	/* A.e */
 				return (GETA().u >> 23) & 0xff;
+			break;
 
 			case 0x12:	/* A.m */
 				return (GETA().u & 0x7fffff) | ((GETA().u&0x80000000) >> 8);
+			break;
 
 			case 0x13:	/* B */
 				return GETB().u;
+			break;
 
 			case 0x14:	/* B.e */
 				return (GETB().u >> 23) & 0xff;
+			break;
 
 			case 0x15:	/* B.m */
 				return (GETB().u & 0x7fffff) | ((GETB().u&0x80000000) >> 8);
+			break;
 
 			case 0x19:	/* D */
 				return GETD().u;
+			break;
 
 			case 0x1A:	/* D.e */
 				return (GETD().u >> 23) & 0xff;
+			break;
 
 			case 0x1B:	/* D.m */
 				return (GETD().u & 0x7fffff) | ((GETD().u&0x80000000) >> 8);
+			break;
 
 			case 0x1C:	/* P */
 				return GETP().u;
+			break;
 
 			case 0x1D:	/* P.e */
 				return (GETP().u >> 23) & 0xff;
+			break;
 
 			case 0x1E:	/* P.m */
 				return (GETP().u & 0x7fffff) | ((GETP().u&0x80000000) >> 8);
+			break;
 
 			case 0x1F:	/* Shift */
 				return GETSHIFT();
+			break;
 
 			case 0x20:	/* Parallel Port */
 				logerror( "TGP: Parallel port read at PC:%04x\n", GETPC() );
 				return 0;
+			break;
 
 			case 0x21:	/* FIn */
 			{
 				UINT32	fifo_data;
 
-				if ( cpustate->fifo_read_cb )
+				if ( mb86233.fifo_read_cb )
 				{
-					if ( cpustate->fifo_read_cb(cpustate->device, &fifo_data) )
+					if ( mb86233.fifo_read_cb(&fifo_data) )
 					{
 						return fifo_data;
 					}
@@ -660,15 +615,19 @@ static UINT32 GETREGS( mb86233_state *cpustate, UINT32 reg, int source )
 				GETFIFOWAIT() = 1;
 				return 0;
 			}
+			break;
 
 			case 0x22:	/* FOut */
 				return 0;
+			break;
 
 			case 0x23:	/* EB */
 				return GETEB();
+			break;
 
 			case 0x34:
 				return GETREPCNT();
+			break;
 
 			default:
 				logerror( "TGP: Unknown GETREG (%d) at PC=%04x\n", reg, GETPC() );
@@ -740,7 +699,7 @@ static UINT32 GETREGS( mb86233_state *cpustate, UINT32 reg, int source )
 	return 0;
 }
 
-static void SETREGS( mb86233_state *cpustate, UINT32 reg, UINT32 val )
+static void SETREGS( UINT32 reg, UINT32 val )
 {
 	int		mode = ( reg >> 6) & 0x07;
 
@@ -828,9 +787,9 @@ static void SETREGS( mb86233_state *cpustate, UINT32 reg, UINT32 val )
 			break;
 
 			case 0x22: /* FOut */
-				if ( cpustate->fifo_write_cb )
+				if ( mb86233.fifo_write_cb )
 				{
-					cpustate->fifo_write_cb( cpustate->device, val );
+					mb86233.fifo_write_cb( val );
 				}
 			break;
 
@@ -860,7 +819,7 @@ static void SETREGS( mb86233_state *cpustate, UINT32 reg, UINT32 val )
     Addressing Modes
 ***************************************************************************/
 
-static UINT32 INDIRECT( mb86233_state *cpustate, UINT32 reg, int source )
+static UINT32 INDIRECT( UINT32 reg, int source )
 {
 	UINT32	mode = ( reg >> 6 ) & 0x07;
 
@@ -937,18 +896,17 @@ static UINT32 INDIRECT( mb86233_state *cpustate, UINT32 reg, int source )
     Core Execution Loop
 ***************************************************************************/
 
-static CPU_EXECUTE( mb86233 )
+static int mb86233_execute(int cycles)
 {
-	mb86233_state *cpustate = get_safe_token(device);
 
-	cpustate->icount = cycles;
+	mb86233_icount = cycles;
 
-	while( cpustate->icount > 0 )
+	while( mb86233_icount > 0 )
 	{
 		UINT32		val;
 		UINT32		opcode;
 
-		debugger_instruction_hook(device, GETPC());
+		CALL_DEBUGGER(GETPC());
 
 		opcode = ROPCODE(GETPC());
 
@@ -963,7 +921,7 @@ static CPU_EXECUTE( mb86233 )
 				UINT32		alu = ( opcode >> 21 ) & 0x1f;
 				UINT32		op = ( opcode >> 16 ) & 0x1f;
 
-				ALU( cpustate, alu );
+				ALU( alu );
 
 				switch( op )
 				{
@@ -973,23 +931,23 @@ static CPU_EXECUTE( mb86233 )
 					break;
 
 					case 0x0D:
-						GETA().u = GETARAM()[INDIRECT(cpustate,r1,0)];
-						GETB().u = GETBRAM()[INDIRECT(cpustate,r2|2<<6,0)];
+						GETA().u = GETARAM()[INDIRECT(r1,0)];
+						GETB().u = GETBRAM()[INDIRECT(r2|2<<6,0)];
 					break;
 
 					case 0x0F:
 						GETA().u = GETARAM()[r1];
-						GETB().u = GETBRAM()[INDIRECT(cpustate,r2|6<<6,0)];
+						GETB().u = GETBRAM()[INDIRECT(r2|6<<6,0)];
 					break;
 
 					case 0x10:
-						GETA().u = GETBRAM()[INDIRECT(cpustate,r1,1)];
+						GETA().u = GETBRAM()[INDIRECT(r1,1)];
 						GETB().u = GETARAM()[r2];
 					break;
 
 					case 0x11:
-						GETA().u = GETARAM()[INDIRECT(cpustate,r1,1)];
-						GETB().u = GETBRAM()[INDIRECT(cpustate,r2|(2<<6),0)];
+						GETA().u = GETARAM()[INDIRECT(r1,1)];
+						GETB().u = GETBRAM()[INDIRECT(r2|(2<<6),0)];
 					break;
 
 					default:
@@ -1010,15 +968,15 @@ static CPU_EXECUTE( mb86233 )
 				{
 					case 0x04:	/* MOV RAM->External */
 					{
-						SETEXTERNAL(cpustate, GETEB(), r2, GETARAM()[r1]);
-						ALU(cpustate, alu);
+						SETEXTERNAL(GETEB(), r2, GETARAM()[r1]);
+						ALU(alu);
 					}
 					break;
 
 					case 0x0c:	/* MOV RAM->BRAM */
 					{
 						GETBRAM()[r2] = GETARAM()[r1];
-						ALU(cpustate, alu);
+						ALU(alu);
 					}
 					break;
 
@@ -1026,7 +984,7 @@ static CPU_EXECUTE( mb86233 )
 					{
 						if ( r1 & 0x180 )
 						{
-							val = GETARAM()[GETREGS(cpustate,r1,0)];
+							val = GETARAM()[GETREGS(r1,0)];
 						}
 						else
 						{
@@ -1037,28 +995,28 @@ static CPU_EXECUTE( mb86233 )
 						if ( GETFIFOWAIT() )
 							break;
 
-						ALU(cpustate, alu);
-						SETREGS(cpustate,r2,val);
+						ALU(alu);
+						SETREGS(r2,val);
 					}
 					break;
 
 					case 0x1c:  /* MOV Reg->RAMInd */
 					{
-						val = GETREGS(cpustate,r2,1);
+						val = GETREGS(r2,1);
 
 						/* if we're waiting for data, don't complete the instruction */
 						if ( GETFIFOWAIT() )
 							break;
 
-						ALU(cpustate, alu);
+						ALU(alu);
 
 						if ( ( r2 >> 6 ) & 0x01)
 						{
-							SETEXTERNAL(cpustate, GETEB(),INDIRECT(cpustate,r1,0),val);
+							SETEXTERNAL(GETEB(),INDIRECT(r1,0),val);
 						}
 						else
 						{
-							GETARAM()[INDIRECT(cpustate,r1,0)] = val;
+							GETARAM()[INDIRECT(r1,0)] = val;
 						}
 					}
 					break;
@@ -1068,42 +1026,42 @@ static CPU_EXECUTE( mb86233 )
 						if ( r1 == 0x10 && r2 == 0xf )
 						{
 							/* NOP */
-							ALU(cpustate, alu);
+							ALU(alu);
 						}
 						else
 						{
-							val = GETREGS(cpustate,r1,1);
+							val = GETREGS(r1,1);
 
 							/* if we're waiting for data, don't complete the instruction */
 							if ( GETFIFOWAIT() )
 								break;
 
-							ALU(cpustate, alu);
-							SETREGS(cpustate, r2, val );
+							ALU(alu);
+							SETREGS( r2, val );
 						}
 					}
 					break;
 
 					case 0x0f:	/* MOV RAMInd->BRAMInd */
 					{
-						val = GETARAM()[INDIRECT(cpustate,r1,1)];
-						ALU(cpustate, alu);
-						GETBRAM()[INDIRECT(cpustate,r2|(6<<6),0)] = val;
+						val = GETARAM()[INDIRECT(r1,1)];
+						ALU(alu);
+						GETBRAM()[INDIRECT(r2|(6<<6),0)] = val;
 					}
 					break;
 
 					case 0x13:	/* MOV BRAMInd->RAMInd */
 					{
-						val = GETBRAM()[INDIRECT(cpustate,r1,1)];
-						ALU(cpustate, alu);
-						GETARAM()[INDIRECT(cpustate,r2|(6<<6),0)] = val;
+						val = GETBRAM()[INDIRECT(r1,1)];
+						ALU(alu);
+						GETARAM()[INDIRECT(r2|(6<<6),0)] = val;
 					}
 					break;
 
 					case 0x10:	/* MOV RAMInd->RAM  */
 					{
-						val = GETBRAM()[INDIRECT(cpustate,r1,1)];
-						ALU(cpustate, alu);
+						val = GETBRAM()[INDIRECT(r1,1)];
+						ALU(alu);
 						GETARAM()[r2] = val;
 					}
 					break;
@@ -1113,45 +1071,45 @@ static CPU_EXECUTE( mb86233 )
 						UINT32	offset;
 
 						if ( ( r2 >> 6 ) & 1 )
-							offset = INDIRECT(cpustate,r1,1);
+							offset = INDIRECT(r1,1);
 						else
-							offset = INDIRECT(cpustate,r1,0);
+							offset = INDIRECT(r1,0);
 
-						val = GETEXTERNAL(cpustate, GETEB(),offset);
-						ALU(cpustate, alu);
-						SETREGS(cpustate,r2,val);
+						val = GETEXTERNAL(GETEB(),offset);
+						ALU(alu);
+						SETREGS(r2,val);
 					}
 					break;
 
 					case 0x03:	/* RAM->External Ind */
 					{
 						val = GETARAM()[r1];
-						ALU(cpustate, alu);
-						SETEXTERNAL(cpustate, GETEB(),INDIRECT(cpustate,r2|(6<<6),0),val);
+						ALU(alu);
+						SETEXTERNAL(GETEB(),INDIRECT(r2|(6<<6),0),val);
 					}
 					break;
 
 					case 0x07:	/* RAMInd->External */
 					{
-						val = GETARAM()[INDIRECT(cpustate,r1,1)];
-						ALU(cpustate, alu);
-						SETEXTERNAL(cpustate, GETEB(),INDIRECT(cpustate,r2|(6<<6),0),val);
+						val = GETARAM()[INDIRECT(r1,1)];
+						ALU(alu);
+						SETEXTERNAL(GETEB(),INDIRECT(r2|(6<<6),0),val);
 					}
 					break;
 
 					case 0x08:	/* External->RAM */
 					{
-						val = GETEXTERNAL(cpustate, GETEB(),INDIRECT(cpustate,r1,1));
-						ALU(cpustate, alu);
+						val = GETEXTERNAL(GETEB(),INDIRECT(r1,1));
+						ALU(alu);
 						GETARAM()[r2] = val;
 					}
 					break;
 
 					case 0x0b:	/* External->RAMInd */
 					{
-						val = GETEXTERNAL(cpustate, GETEB(),INDIRECT(cpustate,r1,1));
-						ALU(cpustate, alu);
-						GETARAM()[INDIRECT(cpustate,r2|(6<<6),0)] = val;
+						val = GETEXTERNAL(GETEB(),INDIRECT(r1,1));
+						ALU(alu);
+						GETARAM()[INDIRECT(r2|(6<<6),0)] = val;
 					}
 					break;
 
@@ -1197,7 +1155,7 @@ static CPU_EXECUTE( mb86233 )
 				UINT32		alu = ( opcode >> 20 ) & 0x1f;
 				UINT32		sub2 = ( opcode >> 16 ) & 0x0f;
 
-				ALU(cpustate, alu );
+				ALU( alu );
 
 				if( sub2 == 0x00 )			/* CLEAR reg */
 				{
@@ -1233,7 +1191,7 @@ static CPU_EXECUTE( mb86233 )
 					}
 					else if ( sub3 == 8 )
 					{
-						GETREPS() = GETREGS(cpustate, opcode & 0xfff, 0 );
+						GETREPS() = GETREGS( opcode & 0xfff, 0 );
 						GETPC()++;
 					}
 				}
@@ -1282,12 +1240,10 @@ static CPU_EXECUTE( mb86233 )
 				}
 				else if ( sub == 1 ) /* A.e */
 				{
-					GETA().u &= ~0x7f800000;
-					GETA().u |= (imm & 0xff) << 23;
+					GETA().u = (imm & 0xff) << 23;
 				}
 				else if ( sub == 2 ) /* A.m */
 				{
-					GETA().u &= 0x7f800000;
 					GETA().u |= (imm & 0x7fffff ) | ((imm & 0x800000) << 8);
 				}
 				else
@@ -1302,20 +1258,16 @@ static CPU_EXECUTE( mb86233 )
 				UINT32	sub = (opcode>>24) & 0x03;
 				UINT32	imm = opcode & 0xffffff;
 
-				if ( sub == 0 ) /* B.e again? */
+				if ( sub == 0 ) /* B ? */
 				{
-					//GETB().u = ((imm & 0x7f) << 23) | ((imm & 0xff) << 8) | ( imm & 0xff );
-					GETB().u &= ~0x7f800000;
-					GETB().u |= (imm & 0xff) << 23;
+					GETB().u = ((imm & 0x7f) << 23) | ((imm & 0xff) << 8) | ( imm & 0xff );
 				}
 				else if ( sub == 1 ) /* B.e */
 				{
-					GETB().u &= ~0x7f800000;
-					GETB().u |= (imm & 0xff) << 23;
+					GETB().u = (imm & 0xff) << 23;
 				}
 				else if ( sub == 2 ) /* B.m */
 				{
-					GETB().u &= 0x7f800000;
 					GETB().u |= (imm & 0x7fffff ) | ((imm & 0x800000) << 8);
 				}
 				else
@@ -1336,12 +1288,10 @@ static CPU_EXECUTE( mb86233 )
 				}
 				else if ( sub == 2 ) /* D.e */
 				{
-					GETD().u &= ~0x7f800000;
-					GETD().u |= (imm & 0xff) << 23;
+					GETD().u = (imm & 0xff) << 23;
 				}
 				else if ( sub == 3 ) /* D.m */
 				{
-					GETD().u &= 0x7f800000;
 					GETD().u |= (imm & 0x7fffff ) | ((imm & 0x800000) << 8);
 				}
 				else
@@ -1404,17 +1354,18 @@ static CPU_EXECUTE( mb86233 )
 				UINT32	subtype = ( opcode >> 16 ) & 0x0f;
 				UINT32	data = opcode & 0xffff;
 
-				if( COND(cpustate, cond) )
+				if( COND(cond) )
 				{
 					switch( subtype )
 					{
 						case 0x00:	/* BRIF <addr> */
 							GETPC() = data - 1;
+							change_pc( GETPC() );
 						break;
 
 						case 0x02:	/* BRIF indirect */
 							if ( data & 0x4000 )
-								data = GETREGS(cpustate,data&0x3f,0) - 1;
+								data = GETREGS(data&0x3f,0) - 1;
 							else
 								data = ((GETARAM()[data&0x3ff])&0xffff)-1;
 
@@ -1423,19 +1374,21 @@ static CPU_EXECUTE( mb86233 )
 								break;
 
 							GETPC() = data;
+							change_pc( GETPC() );
 						break;
 
 						case 0x04:	/* BSIF <addr> */
 							GETPCS()[GETPCSP()] = GETPC();
 							GETPCSP()++;
 							GETPC() = data - 1;
+							change_pc( GETPC() );
 						break;
 
 						case 0x06:	/* BSIF indirect */
 							GETPCS()[GETPCSP()] = GETPC();
 							GETPCSP()++;
 							if ( data & 0x4000 )
-								data = GETREGS(cpustate,data&0x3f,0) - 1;
+								data = GETREGS(data&0x3f,0) - 1;
 							else
 								data = ((GETARAM()[data&0x3ff])&0xffff)-1;
 
@@ -1444,15 +1397,17 @@ static CPU_EXECUTE( mb86233 )
 								break;
 
 							GETPC() = data;
+							change_pc( GETPC() );
 						break;
 
 						case 0x0a:	/* RTIF */
 							--GETPCSP();
 							GETPC() = GETPCS()[GETPCSP()];
+							change_pc( GETPC() );
 						break;
 
 						case 0x0c:	/* LDIF */
-							SETREGS(cpustate,((data>>9)&0x3f), GETARAM()[data&0x1FF] );
+							SETREGS(((data>>9)&0x3f), GETARAM()[data&0x1FF] );
 						break;
 
 						case 0x0e:	/* RIIF */
@@ -1473,7 +1428,7 @@ static CPU_EXECUTE( mb86233 )
 				UINT32	subtype = ( opcode >> 16 ) & 0x0f;
 				UINT32	data = opcode & 0xffff;
 
-				if( !COND(cpustate, cond) )
+				if( !COND(cond) )
 				{
 					switch( subtype )
 					{
@@ -1483,7 +1438,7 @@ static CPU_EXECUTE( mb86233 )
 
 						case 0x02:	/* BRUL indirect */
 							if ( data & 0x4000 )
-								data = GETREGS(cpustate,data&0x3f,0) - 1;
+								data = GETREGS(data&0x3f,0) - 1;
 							else
 								data = ((GETARAM()[data&0x3ff])&0xffff)-1;
 
@@ -1492,19 +1447,21 @@ static CPU_EXECUTE( mb86233 )
 								break;
 
 							GETPC() = data;
+							change_pc( GETPC() );
 						break;
 
 						case 0x04:	/* BSUL <addr> */
 							GETPCS()[GETPCSP()] = GETPC();
 							GETPCSP()++;
 							GETPC() = data - 1;
+							change_pc( GETPC() );
 						break;
 
 						case 0x06:	/* BSUL indirect */
 							GETPCS()[GETPCSP()] = GETPC();
 							GETPCSP()++;
 							if ( data & 0x4000 )
-								data = GETREGS(cpustate,data&0x3f,0) - 1;
+								data = GETREGS(data&0x3f,0) - 1;
 							else
 								data = ((GETARAM()[data&0x3ff])&0xffff)-1;
 
@@ -1513,15 +1470,17 @@ static CPU_EXECUTE( mb86233 )
 								break;
 
 							GETPC() = data;
+							change_pc( GETPC() );
 						break;
 
 						case 0x0a:	/* RTUL */
 							--GETPCSP();
 							GETPC() = GETPCS()[GETPCSP()];
+							change_pc( GETPC() );
 						break;
 
 						case 0x0c:	/* LDUL */
-							SETREGS(cpustate,((data>>9)&0x3f), GETARAM()[data&0x1FF] );
+							SETREGS(((data>>9)&0x3f), GETARAM()[data&0x1FF] );
 						break;
 
 						case 0x0e:	/* RIUL */
@@ -1548,29 +1507,42 @@ static CPU_EXECUTE( mb86233 )
 			else
 				--GETREPS();
 
-			cpustate->icount--;
+			mb86233_icount--;
 		}
 		else
 		{
-			cpustate->icount = 0;
+			mb86233_icount = 0;
 		}
 	}
 
-	return cycles - cpustate->icount;
+	return cycles - mb86233_icount;
 }
+
+/***************************************************************************
+    DISASSEMBLY HOOK
+***************************************************************************/
+
+#ifdef ENABLE_DEBUGGER
+static offs_t mb86233_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
+{
+	extern UINT32 dasm_mb86233(char *, UINT32);
+
+	UINT32 op = *(UINT32 *)oprom;
+	op = LITTLE_ENDIANIZE_INT32(op);
+	return dasm_mb86233(buffer, op);
+}
+#endif /* ENABLE_DEBUGGER */
 
 /***************************************************************************
     Information Setters
 ***************************************************************************/
 
-static CPU_SET_INFO( mb86233 )
+static void mb86233_set_info(UINT32 state, cpuinfo *info)
 {
-	mb86233_state *cpustate = get_safe_token(device);
-
 	switch (state)
 	{
 		case CPUINFO_INT_PC:
-		case CPUINFO_INT_REGISTER + MB86233_PC:			GETPC() = info->i; 						break;
+		case CPUINFO_INT_REGISTER + MB86233_PC:			GETPC() = info->i; change_pc(GETPC());	break;
 		case CPUINFO_INT_REGISTER + MB86233_A:			GETA().u = info->i;						break;
 		case CPUINFO_INT_REGISTER + MB86233_B:			GETB().u = info->i;						break;
 		case CPUINFO_INT_REGISTER + MB86233_P:			GETP().u = info->i;						break;
@@ -1604,17 +1576,15 @@ static CPU_SET_INFO( mb86233 )
     Information Getters
 ***************************************************************************/
 
-CPU_GET_INFO( mb86233 )
+void mb86233_get_info(UINT32 state, cpuinfo *info)
 {
-	mb86233_state *cpustate = (device != NULL && device->token != NULL) ? get_safe_token(device) : NULL;
-
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(mb86233_state);		break;
+		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(MB86233_REGS);			break;
 		case CPUINFO_INT_INPUT_LINES:					info->i = 0;							break;
 		case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_LITTLE;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_LE;					break;
 		case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
 		case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;							break;
 		case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 4;							break;
@@ -1622,15 +1592,15 @@ CPU_GET_INFO( mb86233 )
 		case CPUINFO_INT_MIN_CYCLES:					info->i = 1;							break;
 		case CPUINFO_INT_MAX_CYCLES:					info->i = 2;							break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 32;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 32;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = -2;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_DATA:	info->i = 32;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 32;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_IO:		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_IO: 		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 32;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 32;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = -2;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 32;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 32;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO: 		info->i = 0;					break;
 
 		case CPUINFO_INT_PREVIOUSPC:					/* not implemented */					break;
 
@@ -1664,21 +1634,25 @@ CPU_GET_INFO( mb86233 )
 		case CPUINFO_INT_REGISTER + MB86233_R15:		info->i = GETGPR(15);					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(mb86233);		break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(mb86233);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(mb86233);			break;
-		case CPUINFO_FCT_EXIT:							info->exit = NULL;						break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(mb86233);		break;
-		case CPUINFO_FCT_BURN:							info->burn = NULL;						break;
-		case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(mb86233);		break;
-		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cpustate->icount;			break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = mb86233_set_info;		break;
+		case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = mb86233_get_context;	break;
+		case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = mb86233_set_context;	break;
+		case CPUINFO_PTR_INIT:							info->init = mb86233_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = mb86233_reset;			break;
+		case CPUINFO_PTR_EXIT:							info->exit = NULL;						break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = mb86233_execute;		break;
+		case CPUINFO_PTR_BURN:							info->burn = NULL;						break;
+#ifdef ENABLE_DEBUGGER
+		case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = mb86233_dasm;		break;
+#endif /* ENABLE_DEBUGGER */
+		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &mb86233_icount;			break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "MB86233");				break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Fujitsu MB86233");		break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);				break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Miguel Angel Horna and Ernesto Corvi"); break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "MB86233");				break;
+		case CPUINFO_STR_CORE_FAMILY:					strcpy(info->s, "Fujitsu MB86233");		break;
+		case CPUINFO_STR_CORE_VERSION:					strcpy(info->s, "1.0");					break;
+		case CPUINFO_STR_CORE_FILE:						strcpy(info->s, __FILE__);				break;
+		case CPUINFO_STR_CORE_CREDITS:					strcpy(info->s, "Copyright Miguel Angel Horna and Ernesto Corvi"); break;
 
 		case CPUINFO_STR_FLAGS:
     		sprintf(info->s, "%c%c", (GETSR()&SIGN_FLAG) ? 'N' : 'n', (GETSR()&ZERO_FLAG) ? 'Z' : 'z' );

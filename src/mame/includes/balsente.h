@@ -21,13 +21,15 @@
 /*----------- defined in machine/balsente.c -----------*/
 
 extern UINT8 balsente_shooter;
+extern UINT8 balsente_shooter_x;
+extern UINT8 balsente_shooter_y;
 extern UINT8 balsente_adc_shift;
 extern UINT16 *shrike_shared;
 extern UINT16 *shrike_io;
 
 MACHINE_RESET( balsente );
 
-void balsente_noise_gen(const device_config *device, int count, short *buffer);
+void balsente_noise_gen(int chip, int count, short *buffer);
 
 WRITE8_HANDLER( balsente_random_reset_w );
 READ8_HANDLER( balsente_random_num_r );
@@ -57,7 +59,7 @@ WRITE8_HANDLER( balsente_chip_select_w );
 WRITE8_HANDLER( balsente_dac_data_w );
 WRITE8_HANDLER( balsente_register_addr_w );
 
-CUSTOM_INPUT( nstocker_bits_r );
+READ8_HANDLER( nstocker_port2_r );
 WRITE8_HANDLER( spiker_expand_w );
 READ8_HANDLER( spiker_expand_r );
 READ8_HANDLER( grudge_steering_r );

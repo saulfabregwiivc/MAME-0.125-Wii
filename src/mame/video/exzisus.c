@@ -83,7 +83,7 @@ VIDEO_UPDATE( exzisus )
 	int gfx_num, gfx_attr, gfx_offs;
 
 	/* Is this correct ? */
-	bitmap_fill(bitmap, cliprect, 1023);
+	fillbitmap(bitmap, 1023, cliprect);
 
 	/* ---------- 1st TC0010VCU ---------- */
 	sx = 0;
@@ -138,17 +138,18 @@ VIDEO_UPDATE( exzisus )
 				x = (sx + (xc << 3)) & 0xff;
 				y = (sy + (yc << 3)) & 0xff;
 
-				if (flip_screen_get(screen->machine))
+				if (flip_screen_get())
 				{
 					x = 248 - x;
 					y = 248 - y;
 				}
 
-				drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[0],
+				drawgfx(bitmap, screen->machine->gfx[0],
 						code & 0x3fff,
 						color,
-						flip_screen_get(screen->machine), flip_screen_get(screen->machine),
-						x, y, 15);
+						flip_screen_get(), flip_screen_get(),
+						x, y,
+						cliprect, TRANSPARENCY_PEN, 15);
 				goffs += 2;
 			}
 			gfx_offs += height << 1;
@@ -207,17 +208,18 @@ VIDEO_UPDATE( exzisus )
 				x = (sx + (xc << 3)) & 0xff;
 				y = (sy + (yc << 3)) & 0xff;
 
-				if (flip_screen_get(screen->machine))
+				if (flip_screen_get())
 				{
 					x = 248 - x;
 					y = 248 - y;
 				}
 
-				drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1],
+				drawgfx(bitmap, screen->machine->gfx[1],
 						code & 0x3fff,
 						color,
-						flip_screen_get(screen->machine), flip_screen_get(screen->machine),
-						x, y, 15);
+						flip_screen_get(), flip_screen_get(),
+						x, y,
+						cliprect, TRANSPARENCY_PEN, 15);
 				goffs += 2;
 			}
 			gfx_offs += height << 1;

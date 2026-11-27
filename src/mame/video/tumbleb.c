@@ -15,14 +15,14 @@ to switch between 8*8 tiles and 16*16 tiles.
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/tumbleb.h"
-
 
 static UINT16 tumblepb_control_0[8];
 UINT16 *tumblepb_pf1_data,*tumblepb_pf2_data;
 static tilemap *pf1_tilemap,*pf1_alt_tilemap,*pf2_tilemap,*pf2_alt_tilemap;
 static int flipscreen;
+extern UINT16* jumppop_control;
 static UINT16 bcstory_tilebank;
+extern UINT16* suprtrio_control;
 static int sprite_xoffset;
 static int sprite_yoffset;
 
@@ -79,11 +79,12 @@ static void tumblepb_draw_sprites(running_machine *machine, bitmap_t *bitmap,con
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+			drawgfx(bitmap,machine->gfx[3],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					sprite_xoffset + x,sprite_yoffset + y + mult * multi,0);
+					sprite_xoffset + x,sprite_yoffset + y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 
 			multi--;
 		}
@@ -140,12 +141,12 @@ static void jumpkids_draw_sprites(running_machine *machine, bitmap_t *bitmap,con
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,// x-1 for bcstory .. realign other layers?
-					cliprect,machine->gfx[3],
+			drawgfx(bitmap,machine->gfx[3],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					sprite_xoffset+x,sprite_yoffset + y + mult * multi,0);
+					sprite_xoffset+x,sprite_yoffset + y + mult * multi, // x-1 for bcstory .. realign other layers?
+					cliprect,TRANSPARENCY_PEN,0);
 
 			multi--;
 		}
@@ -202,11 +203,12 @@ static void fncywld_draw_sprites(running_machine *machine, bitmap_t *bitmap,cons
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+			drawgfx(bitmap,machine->gfx[3],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					sprite_xoffset+x,sprite_yoffset+ y + mult * multi,15);
+					sprite_xoffset+x,sprite_yoffset+ y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,15);
 
 			multi--;
 		}
@@ -456,9 +458,9 @@ static TILE_GET_INFO( pangpang_get_fg_tile_info )
 
 VIDEO_START( pangpang )
 {
-	pf1_tilemap =     tilemap_create(machine, pangpang_get_fg_tile_info, tilemap_scan_rows, 8, 8,64,32);
-	pf1_alt_tilemap = tilemap_create(machine, pangpang_get_bg1_tile_info,tumblep_scan,16,16,64,32);
-	pf2_tilemap =     tilemap_create(machine, pangpang_get_bg2_tile_info,tumblep_scan,     16,16,64,32);
+	pf1_tilemap =     tilemap_create(pangpang_get_fg_tile_info, tilemap_scan_rows, 8, 8,64,32);
+	pf1_alt_tilemap = tilemap_create(pangpang_get_bg1_tile_info,tumblep_scan,16,16,64,32);
+	pf2_tilemap =     tilemap_create(pangpang_get_bg2_tile_info,tumblep_scan,     16,16,64,32);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 	tilemap_set_transparent_pen(pf1_alt_tilemap,0);
@@ -471,9 +473,9 @@ VIDEO_START( pangpang )
 
 VIDEO_START( tumblepb )
 {
-	pf1_tilemap =     tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows, 8, 8,64,32);
-	pf1_alt_tilemap = tilemap_create(machine, get_bg1_tile_info,tumblep_scan,16,16,64,32);
-	pf2_tilemap =     tilemap_create(machine, get_bg2_tile_info,tumblep_scan,     16,16,64,32);
+	pf1_tilemap =     tilemap_create(get_fg_tile_info, tilemap_scan_rows, 8, 8,64,32);
+	pf1_alt_tilemap = tilemap_create(get_bg1_tile_info,tumblep_scan,16,16,64,32);
+	pf2_tilemap =     tilemap_create(get_bg2_tile_info,tumblep_scan,     16,16,64,32);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 	tilemap_set_transparent_pen(pf1_alt_tilemap,0);
@@ -485,9 +487,9 @@ VIDEO_START( tumblepb )
 
 VIDEO_START( sdfight )
 {
-	pf1_tilemap =     tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows, 8, 8,64,64); // 64*64 to prevent bad tilemap wrapping? - check real behavior
-	pf1_alt_tilemap = tilemap_create(machine, get_bg1_tile_info,tumblep_scan,16,16,64,32);
-	pf2_tilemap =     tilemap_create(machine, get_bg2_tile_info,tumblep_scan,     16,16,64,32);
+	pf1_tilemap =     tilemap_create(get_fg_tile_info, tilemap_scan_rows, 8, 8,64,64); // 64*64 to prevent bad tilemap wrapping? - check real behavior
+	pf1_alt_tilemap = tilemap_create(get_bg1_tile_info,tumblep_scan,16,16,64,32);
+	pf2_tilemap =     tilemap_create(get_bg2_tile_info,tumblep_scan,     16,16,64,32);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 	tilemap_set_transparent_pen(pf1_alt_tilemap,0);
@@ -500,9 +502,9 @@ VIDEO_START( sdfight )
 
 VIDEO_START( fncywld )
 {
-	pf1_tilemap =     tilemap_create(machine, get_fncywld_fg_tile_info, tilemap_scan_rows, 8, 8,64,32);
-	pf1_alt_tilemap = tilemap_create(machine, get_fncywld_bg1_tile_info,tumblep_scan,16,16,64,32);
-	pf2_tilemap =     tilemap_create(machine, get_fncywld_bg2_tile_info,tumblep_scan,     16,16,64,32);
+	pf1_tilemap =     tilemap_create(get_fncywld_fg_tile_info, tilemap_scan_rows, 8, 8,64,32);
+	pf1_alt_tilemap = tilemap_create(get_fncywld_bg1_tile_info,tumblep_scan,16,16,64,32);
+	pf2_tilemap =     tilemap_create(get_fncywld_bg2_tile_info,tumblep_scan,     16,16,64,32);
 
 	tilemap_set_transparent_pen(pf1_tilemap,15);
 	tilemap_set_transparent_pen(pf1_alt_tilemap,15);
@@ -514,10 +516,10 @@ VIDEO_START( fncywld )
 
 VIDEO_START( jumppop )
 {
-	pf1_tilemap =     tilemap_create(machine, get_jumppop_fg_tile_info, tilemap_scan_rows, 8, 8,128,64);
-	pf1_alt_tilemap = tilemap_create(machine, get_jumppop_bg1_tile_info,tilemap_scan_rows,16,16,64,64);
-	pf2_tilemap =     tilemap_create(machine, get_jumppop_bg2_tile_info,tilemap_scan_rows,     16,16,64,64);
-	pf2_alt_tilemap =     tilemap_create(machine, get_jumppop_bg2_alt_tile_info,tilemap_scan_rows,     8,8,128,64);
+	pf1_tilemap =     tilemap_create(get_jumppop_fg_tile_info, tilemap_scan_rows, 8, 8,128,64);
+	pf1_alt_tilemap = tilemap_create(get_jumppop_bg1_tile_info,tilemap_scan_rows,16,16,64,64);
+	pf2_tilemap =     tilemap_create(get_jumppop_bg2_tile_info,tilemap_scan_rows,     16,16,64,64);
+	pf2_alt_tilemap =     tilemap_create(get_jumppop_bg2_alt_tile_info,tilemap_scan_rows,     8,8,128,64);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 	tilemap_set_transparent_pen(pf1_alt_tilemap,0);
@@ -541,7 +543,7 @@ VIDEO_UPDATE( tumblepb )
 	int offs,offs2;
 
 	flipscreen=tumblepb_control_0[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	if (flipscreen) offs=1; else offs=-1;
 	if (flipscreen) offs2=-3; else offs2=-5;
 
@@ -566,7 +568,7 @@ VIDEO_UPDATE( jumpkids )
 	int offs,offs2;
 
 	flipscreen=tumblepb_control_0[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	if (flipscreen) offs=1; else offs=-1;
 	if (flipscreen) offs2=-3; else offs2=-5;
 
@@ -591,7 +593,7 @@ VIDEO_UPDATE( semicom )
 	int offs,offs2;
 
 	flipscreen=tumblepb_control_0[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	if (flipscreen) offs=1; else offs=-1;	/* fixed */
 	if (flipscreen) offs2=-3; else offs2=-5;	/* fixed */
 
@@ -642,7 +644,7 @@ VIDEO_UPDATE( bcstory )
 	int offs,offs2;
 
 	flipscreen=tumblepb_control_0[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	if (flipscreen) offs=1; else offs=8;	/* not sure of this */
 	if (flipscreen) offs2=-3; else offs2=8;	/* not sure of this */
 
@@ -667,7 +669,7 @@ VIDEO_UPDATE( semibase )
 	int offs,offs2;
 
 	flipscreen=tumblepb_control_0[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	offs=-1;
 	offs2=-2;
 
@@ -694,7 +696,7 @@ VIDEO_UPDATE( sdfight )
 	int offs,offs2;
 
 	flipscreen=tumblepb_control_0[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	offs=-1;
 	offs2=-5; // foreground scroll..
 
@@ -723,7 +725,7 @@ VIDEO_UPDATE( fncywld )
 	int offs,offs2;
 
 	flipscreen=tumblepb_control_0[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	if (flipscreen) offs=1; else offs=-1;
 	if (flipscreen) offs2=-3; else offs2=-5;
 
@@ -746,7 +748,7 @@ VIDEO_UPDATE( fncywld )
 
 VIDEO_UPDATE( jumppop )
 {
-//  bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+//  fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	tilemap_set_scrollx( pf1_tilemap,0, jumppop_control[2]-0x3a0 );
 	tilemap_set_scrolly( pf1_tilemap,0, jumppop_control[3] );
@@ -805,7 +807,7 @@ VIDEO_UPDATE( pangpang )
 	int offs,offs2;
 
 	flipscreen=tumblepb_control_0[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	if (flipscreen) offs=1; else offs=-1;
 	if (flipscreen) offs2=-3; else offs2=-5;
 
@@ -827,9 +829,9 @@ VIDEO_UPDATE( pangpang )
 
 VIDEO_START( suprtrio )
 {
-	pf1_tilemap =     tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows, 8, 8,64,32);
-	pf1_alt_tilemap = tilemap_create(machine, get_bg1_tile_info,tumblep_scan,16,16,64,32);
-	pf2_tilemap =     tilemap_create(machine, get_bg2_tile_info,tumblep_scan,     16,16,64,32);
+	pf1_tilemap =     tilemap_create(get_fg_tile_info, tilemap_scan_rows, 8, 8,64,32);
+	pf1_alt_tilemap = tilemap_create(get_bg1_tile_info,tumblep_scan,16,16,64,32);
+	pf2_tilemap =     tilemap_create(get_bg2_tile_info,tumblep_scan,     16,16,64,32);
 
 	tilemap_set_transparent_pen(pf1_alt_tilemap,0);
 	bcstory_tilebank = 0;

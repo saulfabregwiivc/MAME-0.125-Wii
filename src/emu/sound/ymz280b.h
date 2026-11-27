@@ -5,25 +5,39 @@
  *
  **********************************************************************************************/
 
-#pragma once
+#ifndef YMZ280B_H
+#define YMZ280B_H
 
-#ifndef __YMZ280B_H__
-#define __YMZ280B_H__
-
-#include "devcb.h"
-
-typedef struct _ymz280b_interface ymz280b_interface;
-struct _ymz280b_interface
+struct YMZ280Binterface
 {
-	void (*irq_callback)(const device_config *device, int state);	/* irq callback */
-	devcb_read8 ext_read;			/* external RAM read */
-	devcb_write8 ext_write;		/* external RAM write */
+	int region;						/* memory region where the sample ROM lives */
+	void (*irq_callback)(int state);	/* irq callback */
+	read8_machine_func ext_read;			/* external RAM read */
+	write8_machine_func ext_write;		/* external RAM write */
 };
 
-READ8_DEVICE_HANDLER ( ymz280b_r );
-WRITE8_DEVICE_HANDLER( ymz280b_w );
+READ8_HANDLER ( YMZ280B_status_0_r );
+WRITE8_HANDLER( YMZ280B_register_0_w );
+READ8_HANDLER( YMZ280B_data_0_r );
+WRITE8_HANDLER( YMZ280B_data_0_w );
 
-DEVICE_GET_INFO( ymz280b );
-#define SOUND_YMZ280B DEVICE_GET_INFO_NAME( ymz280b )
+READ16_HANDLER ( YMZ280B_status_0_lsb_r );
+READ16_HANDLER ( YMZ280B_status_0_msb_r );
+WRITE16_HANDLER( YMZ280B_register_0_lsb_w );
+WRITE16_HANDLER( YMZ280B_register_0_msb_w );
+WRITE16_HANDLER( YMZ280B_data_0_lsb_w );
+WRITE16_HANDLER( YMZ280B_data_0_msb_w );
 
-#endif /* __YMZ280B_H__ */
+READ8_HANDLER ( YMZ280B_status_1_r );
+WRITE8_HANDLER( YMZ280B_register_1_w );
+READ8_HANDLER( YMZ280B_data_1_r );
+WRITE8_HANDLER( YMZ280B_data_1_w );
+
+READ16_HANDLER ( YMZ280B_status_1_lsb_r );
+READ16_HANDLER ( YMZ280B_status_1_msb_r );
+WRITE16_HANDLER( YMZ280B_register_1_lsb_w );
+WRITE16_HANDLER( YMZ280B_register_1_msb_w );
+WRITE16_HANDLER( YMZ280B_data_1_lsb_w );
+WRITE16_HANDLER( YMZ280B_data_1_msb_w );
+
+#endif

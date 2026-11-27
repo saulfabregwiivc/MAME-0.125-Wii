@@ -98,7 +98,7 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( suprloco )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_scroll_rows(bg_tilemap,32);
 }
@@ -119,7 +119,7 @@ WRITE8_HANDLER( suprloco_videoram_w )
 
 WRITE8_HANDLER( suprloco_scrollram_w )
 {
-	int adj = flip_screen_get(space->machine) ? -8 : 8;
+	int adj = flip_screen_get() ? -8 : 8;
 
 	suprloco_scrollram[offset] = data;
 	tilemap_set_scrollx(bg_tilemap,offset, data - adj);
@@ -145,7 +145,7 @@ WRITE8_HANDLER( suprloco_control_w )
 	coin_counter_w(0, data & 0x01);
 	coin_counter_w(1, data & 0x02);
 
-	flip_screen_set(space->machine, data & 0x80);
+	flip_screen_set(data & 0x80);
 
 	control = data;
 }
@@ -158,9 +158,9 @@ READ8_HANDLER( suprloco_control_r )
 
 
 
-INLINE void draw_pixel(bitmap_t *bitmap,const rectangle *cliprect,int x,int y,int color,int flip)
+INLINE void draw_pixel(bitmap_t *bitmap,const rectangle *cliprect,int x,int y,int color)
 {
-	if (flip)
+	if (flip_screen_get())
 	{
 		x = bitmap->width - x - 1;
 		y = bitmap->height - y - 1;
@@ -176,12 +176,10 @@ INLINE void draw_pixel(bitmap_t *bitmap,const rectangle *cliprect,int x,int y,in
 }
 
 
-static void draw_sprite(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,int spr_number)
+static void draw_sprite(bitmap_t *bitmap,const rectangle *cliprect,int spr_number)
 {
-	int flip = flip_screen_get(machine);
 	int sx,sy,col,row,height,src,adjy,dy;
 	UINT8 *spr_reg;
-	UINT8 *gfx2;
 	pen_t pen_base;
 	short skip;	/* bytes to skip before drawing each row (can be negative) */
 
@@ -196,7 +194,7 @@ static void draw_sprite(running_machine *machine, bitmap_t *bitmap,const rectang
 	sx = spr_reg[SPR_X];
 	sy = spr_reg[SPR_Y_TOP] + 1;
 
-	if (!flip_screen_get(machine))
+	if (!flip_screen_get())
 	{
 		adjy = sy;
 		dy = 1;
@@ -207,7 +205,6 @@ static void draw_sprite(running_machine *machine, bitmap_t *bitmap,const rectang
 		dy = -1;
 	}
 
-	gfx2 = memory_region(machine, "gfx2");
 	for (row = 0;row < height;row++,adjy+=dy)
 	{
 		int color1,color2,flipx;
@@ -219,7 +216,7 @@ static void draw_sprite(running_machine *machine, bitmap_t *bitmap,const rectang
 		col = 0;
 
 		/* get pointer to packed sprite data */
-		gfx = &(gfx2[src & 0x7fff]);
+		gfx = &(memory_region(REGION_GFX2)[src & 0x7fff]);
 		flipx = src & 0x8000;   /* flip x */
 
 		while (1)
@@ -239,18 +236,18 @@ static void draw_sprite(running_machine *machine, bitmap_t *bitmap,const rectang
 
 			if (color1 == 15) break;
 			if (color1)
-				draw_pixel(bitmap,cliprect,sx+col,  adjy,pen_base + color1, flip);
+				draw_pixel(bitmap,cliprect,sx+col,  adjy,pen_base + color1);
 
 			if (color2 == 15) break;
 			if (color2)
-				draw_pixel(bitmap,cliprect,sx+col+1,adjy,pen_base + color2, flip);
+				draw_pixel(bitmap,cliprect,sx+col+1,adjy,pen_base + color2);
 
 			col += 2;
 		}
 	}
 }
 
-static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
+static void draw_sprites(bitmap_t *bitmap, const rectangle *cliprect)
 {
 	int spr_number;
 	UINT8 *spr_reg;
@@ -260,14 +257,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	{
 		spr_reg = spriteram + 0x10 * spr_number;
 		if (spr_reg[SPR_X] != 0xff)
-			draw_sprite(machine, bitmap, cliprect, spr_number);
+			draw_sprite(bitmap, cliprect, spr_number);
 	}
 }
 
 VIDEO_UPDATE( suprloco )
 {
 	tilemap_draw(bitmap,cliprect,bg_tilemap,0,0);
-	draw_sprites(screen->machine,bitmap,cliprect);
+	draw_sprites(bitmap,cliprect);
 	tilemap_draw(bitmap,cliprect,bg_tilemap,1,0);
 	return 0;
 }

@@ -10,7 +10,6 @@
 #include "driver.h"
 #include "video/resnet.h"
 #include "includes/dkong.h"
-#include "machine/latch8.h"
 
 #define RADARSCP_BCK_COL_OFFSET			256
 #define RADARSCP_GRID_COL_OFFSET		(RADARSCP_BCK_COL_OFFSET + 256)
@@ -61,13 +60,13 @@ static const double cd4049_al = 0.01;
 
 static const res_net_decode_info dkong_decode_info =
 {
-	2,		/*  there may be two proms needed to construct color */
-	0,		/*  start at 0 */
-	255,	/*  end at 255 */
-	/*  R,   G,   B,   R,   G,   B */
-	{ 256, 256,   0,   0,   0,   0},		/*  offsets */
-	{   1,  -2,   0,   0,   2,   0},		/*  shifts */
-	{0x07,0x04,0x03,0x00,0x03,0x00}		    /*  masks */
+	2,		// there may be two proms needed to construct color
+	0,		// start at 0
+	255,	// end at 255
+	//  R,   G,   B,   R,   G,   B
+	{ 256, 256,   0,   0,   0,   0},		// offsets
+	{   1,  -2,   0,   0,   2,   0},		// shifts
+	{0x07,0x04,0x03,0x00,0x03,0x00}		    // masks
 };
 
 static const res_net_info dkong_net_info =
@@ -76,7 +75,7 @@ static const res_net_info dkong_net_info =
 	{
 		{ RES_NET_AMP_DARLINGTON, 470, 0, 3, { 1000, 470, 220 } },
 		{ RES_NET_AMP_DARLINGTON, 470, 0, 3, { 1000, 470, 220 } },
-		{ RES_NET_AMP_EMITTER,    680, 0, 2, {  470, 220,   0 } }  /*  dkong */
+		{ RES_NET_AMP_EMITTER,    680, 0, 2, {  470, 220,   0 } }  // dkong
 	}
 };
 
@@ -92,13 +91,13 @@ static const res_net_info dkong_net_bck_info =
 
 static const res_net_decode_info dkong3_decode_info =
 {
-	1,		/*  one prom needed to contruct color */
-	0,		/*  start at 0 */
-	255,	/*  end at 255 */
-	/*   R,   G,   B */
-	{   0,   0, 512 },		/*  offsets */
-	{   4,   0,   0 },		/*  shifts */
-	{0x0F,0x0F,0x0F }		    /*  masks */
+	1,		// one prom needed to contruct color
+	0,		// start at 0
+	255,	// end at 255
+	//  R,   G,   B
+	{   0,   0, 512 },		// offsets
+	{   4,   0,   0 },		// shifts
+	{0x0F,0x0F,0x0F }		    // masks
 };
 
 static const res_net_info dkong3_net_info =
@@ -125,7 +124,7 @@ static const res_net_info radarscp_net_info =
 	{
 		{ RES_NET_AMP_DARLINGTON, 470,      0, 3, { 1000, 470, 220 } },
 		{ RES_NET_AMP_DARLINGTON, 470,      0, 3, { 1000, 470, 220 } },
-		{ RES_NET_AMP_DARLINGTON, 680, 150000, 2, {  470, 220,   0 } }    /*  radarscp */
+		{ RES_NET_AMP_DARLINGTON, 680, 150000, 2, {  470, 220,   0 } }    // radarscp
 	}
 };
 
@@ -135,7 +134,7 @@ static const res_net_info radarscp_net_bck_info =
 	{
 		{ RES_NET_AMP_DARLINGTON, 470,      0, 0, { 0 } },
 		{ RES_NET_AMP_DARLINGTON, 470,      0, 0, { 0 } },
-		{ RES_NET_AMP_DARLINGTON, 680, 150000, 0, { 0 } }    /*  radarscp */
+		{ RES_NET_AMP_DARLINGTON, 680, 150000, 0, { 0 } }    // radarscp
 	}
 };
 
@@ -164,8 +163,8 @@ static const res_net_info radarscp_stars_net_info =
 	RES_NET_VCC_5V | RES_NET_VBIAS_5V | RES_NET_VIN_TTL_OUT | RES_NET_MONITOR_SANYO_EZV20,
 	{
 		{ RES_NET_AMP_DARLINGTON, 4700, 470, 0, { 0 } },
-		{ RES_NET_AMP_DARLINGTON,    1,   0, 0, { 0 } },	/*  dummy */
-		{ RES_NET_AMP_DARLINGTON,    1,   0, 0, { 0 } },	/*  dummy */
+		{ RES_NET_AMP_DARLINGTON,    1,   0, 0, { 0 } },	// dummy
+		{ RES_NET_AMP_DARLINGTON,    1,   0, 0, { 0 } },	// dummy
 	}
 };
 
@@ -175,9 +174,9 @@ static const res_net_info radarscp_blue_net_info =
 {
 	RES_NET_VCC_5V | RES_NET_VBIAS_5V | RES_NET_VIN_VCC | RES_NET_MONITOR_SANYO_EZV20,
 	{
-		{ RES_NET_AMP_DARLINGTON,  470, 4700, 0, { 0 } },	/*  bias/gnd exist in schematics, readable in TKG3 schematics */
-		{ RES_NET_AMP_DARLINGTON,  470, 4700, 0, { 0 } },	/*  bias/gnd exist in schematics, readable in TKG3 schematics */
-		{ RES_NET_AMP_DARLINGTON,    0,    0, 8, { 128,64,32,16,8,4,2,1 } },	/*  dummy */
+		{ RES_NET_AMP_DARLINGTON,  470, 4700, 0, { 0 } },	// bias/gnd exist in schematics, readable in TKG3 schematics
+		{ RES_NET_AMP_DARLINGTON,  470, 4700, 0, { 0 } },	// bias/gnd exist in schematics, readable in TKG3 schematics
+		{ RES_NET_AMP_DARLINGTON,    0,    0, 8, { 128,64,32,16,8,4,2,1 } },	// dummy
 	}
 };
 
@@ -187,9 +186,9 @@ static const res_net_info radarscp_grid_net_info =
 {
 	RES_NET_VCC_5V | RES_NET_VBIAS_5V | RES_NET_VIN_TTL_OUT | RES_NET_MONITOR_SANYO_EZV20,
 	{
-		{ RES_NET_AMP_DARLINGTON,    0,   0, 1, { 1 } },	/*  dummy */
-		{ RES_NET_AMP_DARLINGTON,    0,   0, 1, { 1 } },	/*  dummy */
-		{ RES_NET_AMP_DARLINGTON,    0,   0, 1, { 1 } },	/*  dummy */
+		{ RES_NET_AMP_DARLINGTON,    0,   0, 1, { 1 } },	// dummy
+		{ RES_NET_AMP_DARLINGTON,    0,   0, 1, { 1 } },	// dummy
+		{ RES_NET_AMP_DARLINGTON,    0,   0, 1, { 1 } },	// dummy
 	}
 };
 
@@ -201,7 +200,7 @@ static const res_net_info radarscp_grid_net_info =
 
 PALETTE_INIT( dkong2b)
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 	rgb_t	*rgb;
 	int i;
 
@@ -211,7 +210,7 @@ PALETTE_INIT( dkong2b)
 	/* Now treat tri-state black background generation */
 
 	for (i=0;i<256;i++)
-		if ( (i & 0x03) == 0x00 )  /*  NOR => CS=1 => Tristate => real black */
+		if ( (i & 0x03) == 0x00 )  // NOR => CS=1 => Tristate => real black
 		{
 			int r,g,b;
 			r = compute_res_net( 1, 0, &dkong_net_bck_info );
@@ -228,10 +227,9 @@ PALETTE_INIT( dkong2b)
 	free(rgb);
 }
 
-#ifdef UNUSED_FUNCTION
 PALETTE_INIT( dkong4b )
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 	int i;
 	int r,g,b;
 
@@ -252,7 +250,7 @@ PALETTE_INIT( dkong4b )
 	/* Now treat tri-state black background generation */
 
 	for (i=0;i<256;i++)
-		if ( (i & 0x03) == 0x00 )  /*  NOR => CS=1 => Tristate => real black */
+		if ( (i & 0x03) == 0x00 )  // NOR => CS=1 => Tristate => real black
 		{
 			r = compute_res_net( 1, 0, &radarscp_net_bck_info );
 			g = compute_res_net( 1, 1, &radarscp_net_bck_info );
@@ -266,11 +264,10 @@ PALETTE_INIT( dkong4b )
 	/* color_prom now points to the beginning of the character color codes */
 	state->color_codes = color_prom;	/* we'll need it later */
 }
-#endif
 
 PALETTE_INIT( radarscp )
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 	int i;
 	int r,g,b;
 
@@ -291,7 +288,7 @@ PALETTE_INIT( radarscp )
 	/* Now treat tri-state black background generation */
 
 	for (i=0;i<256;i++)
-		if ( (i & 0x03) == 0x00 )  /*  NOR => CS=1 => Tristate => real black */
+		if ( (i & 0x03) == 0x00 )  // NOR => CS=1 => Tristate => real black
 		{
 			r = compute_res_net( 1, 0, &radarscp_net_bck_info );
 			g = compute_res_net( 1, 1, &radarscp_net_bck_info );
@@ -334,7 +331,7 @@ PALETTE_INIT( radarscp )
 
 PALETTE_INIT( radarsc1 )
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 	int i;
 	int r,g,b;
 
@@ -355,7 +352,7 @@ PALETTE_INIT( radarsc1 )
 	/* Now treat tri-state black background generation */
 
 	for (i=0;i<256;i++)
-		if ( (i & 0x03) == 0x00 )  /*  NOR => CS=1 => Tristate => real black */
+		if ( (i & 0x03) == 0x00 )  // NOR => CS=1 => Tristate => real black
 		{
 			r = compute_res_net( 0, 0, &radarsc1_net_info );
 			g = compute_res_net( 0, 1, &radarsc1_net_info );
@@ -434,7 +431,7 @@ PALETTE_INIT( radarsc1 )
 
 PALETTE_INIT( dkong3 )
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 	rgb_t	*rgb;
 
 	rgb = compute_res_net_all(color_prom, &dkong3_decode_info, &dkong3_net_info);
@@ -449,7 +446,7 @@ PALETTE_INIT( dkong3 )
 
 static TILE_GET_INFO( dkong_bg_tile_info )
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 	int code = state->video_ram[tile_index] + 256 * state->gfx_bank;
 	int color = (state->color_codes[tile_index % 32 + 32 * (tile_index / 32 / 4)] & 0x0f) + 0x10 * state->palette_bank;
 
@@ -458,7 +455,7 @@ static TILE_GET_INFO( dkong_bg_tile_info )
 
 static TILE_GET_INFO( radarsc1_bg_tile_info )
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 	int code = state->video_ram[tile_index] + 256 * state->gfx_bank;
 	int color = (state->color_codes[tile_index % 32] & 0x0f);
 	color = color | (state->palette_bank<<4);
@@ -474,7 +471,7 @@ static TILE_GET_INFO( radarsc1_bg_tile_info )
 
 WRITE8_HANDLER( dkong_videoram_w )
 {
-	dkong_state *state = (dkong_state *)space->machine->driver_data;
+	dkong_state *state = machine->driver_data;
 
 	if (state->video_ram[offset] != data)
 	{
@@ -483,9 +480,23 @@ WRITE8_HANDLER( dkong_videoram_w )
 	}
 }
 
+WRITE8_HANDLER( radarscp_snd02_w )
+{
+	dkong_state *state = machine->driver_data;
+
+	state->snd02_enable = data & 0x01;
+}
+
+WRITE8_HANDLER( radarsc1_ansn_w )
+{
+	dkong_state *state = machine->driver_data;
+
+	state->sig_ansn = data & 0x01;
+}
+
 WRITE8_HANDLER( dkongjr_gfxbank_w )
 {
-	dkong_state *state = (dkong_state *)space->machine->driver_data;
+	dkong_state *state = machine->driver_data;
 
 	if (state->gfx_bank != (data & 0x01))
 	{
@@ -496,7 +507,7 @@ WRITE8_HANDLER( dkongjr_gfxbank_w )
 
 WRITE8_HANDLER( dkong3_gfxbank_w )
 {
-	dkong_state *state = (dkong_state *)space->machine->driver_data;
+	dkong_state *state = machine->driver_data;
 
 	if (state->gfx_bank != (~data & 0x01))
 	{
@@ -507,7 +518,7 @@ WRITE8_HANDLER( dkong3_gfxbank_w )
 
 WRITE8_HANDLER( dkong_palettebank_w )
 {
-	dkong_state *state = (dkong_state *)space->machine->driver_data;
+	dkong_state *state = machine->driver_data;
 	int newbank;
 
 	newbank = state->palette_bank;
@@ -526,29 +537,29 @@ WRITE8_HANDLER( dkong_palettebank_w )
 
 WRITE8_HANDLER( radarscp_grid_enable_w )
 {
-	dkong_state *state = (dkong_state *)space->machine->driver_data;
+	dkong_state *state = machine->driver_data;
 
 	state->grid_on = data & 0x01;
 }
 
 WRITE8_HANDLER( radarscp_grid_color_w )
 {
-	dkong_state *state = (dkong_state *)space->machine->driver_data;
+	dkong_state *state = machine->driver_data;
 
 	state->grid_col = (data & 0x07) ^ 0x07;
-	/* popmessage("Gridcol: %d", state->grid_col); */
+	//popmessage("Gridcol: %d", state->grid_col);
 }
 
 WRITE8_HANDLER( dkong_flipscreen_w )
 {
-	dkong_state *state = (dkong_state *)space->machine->driver_data;
+	dkong_state *state = machine->driver_data;
 
 	state->flip = ~data & 0x01;
 }
 
 WRITE8_HANDLER( dkong_spritebank_w )
 {
-	dkong_state *state = (dkong_state *)space->machine->driver_data;
+	dkong_state *state = machine->driver_data;
 
 	state->sprite_bank = data & 0x01;
 }
@@ -561,75 +572,13 @@ WRITE8_HANDLER( dkong_spritebank_w )
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, UINT32 mask_bank, UINT32 shift_bits)
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 	int offs;
-	int scanline_vf;	/* buffering scanline including flip */
-	int scanline_vfc;  		/* line buffering scanline including flip - this is the cached scanline_vf*/
-	int scanline; 		/* current scanline */
-	int add_y;
-	int add_x;
-	int num_sprt;
 
-	/* Draw the sprites. There are two pecularities which have been mentioned by
-     * a Donkey Kong II author at CAX 2008:
-     * 1) On real hardware, sprites wrap around from the right to the left instead
-     *    of clipping.
-     * 2) On real hardware, there is a limit of 16 sprites per scanline.
-     *    Sprites after the 16th (starting from the left) simply don't show.
-     *
-     * 2) is in line with the real hardware which buffers the sprite data
-     * for one scanline. The ram is 64x9 and a sprite takes 4 bytes.
-     * ==> 16 sprites per scanline.
-     *
-     * TODO: 9th bit is not understood right now.
-     *
-     * 1) is due to limitation of signals to 8 bit.
-     *
-     * This is quite different from galaxian. The dkong hardware updates sprites
-     * only once every frame by dma. The number of sprites can not be processed
-     * directly, Thus the preselection. The buffering takes place during the
-     * active phase of the video signal. The scanline is than rendered into the linebuffer
-     * during HBLANK.
-     *
-     * A sprite will be drawn:
-     * a) FlipQ = 1 : (sprite_y + 0xF9 + scanline) & 0xF0 == 0xF0
-     * b) FlipQ = 0 : (sprite_y + 0xF7 + (scanline ^ 0xFF)) & 0xF0 == 0xF0
-     *
-     * FlipQ = 1 ("Normal Play"):
-     *
-     * sprite_y = 0x20
-     *
-     * scanline
-     * 0x10, 0xEF, 0x208, 0x00
-     * 0x18, 0xE7, 0x200, 0x00
-     * 0x19, 0xE6, 0x1FF, 0xF0
-     * 0x20, 0xDF, 0x1F8, 0xF0
-     *
-     */
-
-	scanline_vf = (cliprect->max_y - 1) & 0xFF;
-	scanline_vfc = (cliprect->max_y - 1) & 0xFF;
-	scanline = cliprect->max_y & 0xFF;
-
-	if (state->flip)
+	/* Draw the sprites. */
+	for (offs = state->sprite_bank<<9;offs < (state->sprite_bank<<9) + 0x200 /* sprite_ram_size */; offs += 4)
 	{
-		scanline_vf ^= 0xFF;
-		scanline_vfc ^= 0xFF;
-		add_y = 0xF7;
-		add_x = 0xF7;
-	}
-	else
-	{
-		add_y = 0xF9;
-		add_x = 0xF7;
-	}
-
-	for (offs = state->sprite_bank<<9, num_sprt=0; (num_sprt < 16) && (offs < (state->sprite_bank<<9) + 0x200) /* sprite_ram_size */; offs += 4)
-	{
-		int y = state->sprite_ram[offs];
-		int do_draw = (((y + add_y + 1 + scanline_vf) & 0xF0) == 0xF0) ? 1 : 0;
-
-		if (do_draw)
+		if (state->sprite_ram[offs])
 		{
 			/* sprite_ram[offs + 2] & 0x40 is used by Donkey Kong 3 only */
 			/* sprite_ram[offs + 2] & 0x30 don't seem to be used (they are */
@@ -637,36 +586,48 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			/* has similar hardware, uses a memory mapped port to change */
 			/* palette bank, so it's limited to 16 color codes) */
 
-			int x = state->sprite_ram[offs + 3];
+			int x,y;
 
-			/* On the real board, the x and y are read inverted after the first
-             * buffer stage. This due to the fact that the 82S09 delivers complements
-             * of stored data on read!
-             */
-
-			x = (x + add_x + 1) & 0xFF;
-			if (state->flip)
-				x ^= 0xFF;
-			y = (y + add_y + 1 + scanline_vfc) & 0x0F;
+			x = state->sprite_ram[offs + 3] - 8;
+			y = 240 - state->sprite_ram[offs] + 7;
 
 			if (state->flip)
 			{
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+				x = 240 - x;
+				y = VTOTAL - VBEND - y - 8;
+
+				drawgfx(bitmap,machine->gfx[1],
 						(state->sprite_ram[offs + 1] & 0x7f) + ((state->sprite_ram[offs + 2] & mask_bank) << shift_bits),
 						(state->sprite_ram[offs + 2] & 0x0f) + 16 * state->palette_bank,
-						!(state->sprite_ram[offs + 2] & 0x80),(state->sprite_ram[offs + 1] & 0x80),
-						x-15, scanline-y,0);
-			}
-			else
-			{
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+						!(state->sprite_ram[offs + 2] & 0x80),!(state->sprite_ram[offs + 1] & 0x80),
+						x,y,
+						cliprect,TRANSPARENCY_PEN,0);
+
+				/* draw with wrap around - this fixes the 'beheading' bug */
+				drawgfx(bitmap,machine->gfx[1],
 						(state->sprite_ram[offs + 1] & 0x7f) + ((state->sprite_ram[offs + 2] & mask_bank) << shift_bits),
 						(state->sprite_ram[offs + 2] & 0x0f) + 16 * state->palette_bank,
 						(state->sprite_ram[offs + 2] & 0x80),(state->sprite_ram[offs + 1] & 0x80),
-						x, scanline-y,0);
+						x-256,y,
+						cliprect,TRANSPARENCY_PEN,0);
 			}
+			else
+			{
+				drawgfx(bitmap,machine->gfx[1],
+						(state->sprite_ram[offs + 1] & 0x7f) + ((state->sprite_ram[offs + 2] & mask_bank) << shift_bits),
+						(state->sprite_ram[offs + 2] & 0x0f) + 16 * state->palette_bank,
+						(state->sprite_ram[offs + 2] & 0x80),(state->sprite_ram[offs + 1] & 0x80),
+						x,y,
+						cliprect,TRANSPARENCY_PEN,0);
 
-			num_sprt++;
+				/* draw with wrap around - this fixes the 'beheading' bug */
+				drawgfx(bitmap,machine->gfx[1],
+						(state->sprite_ram[offs + 1] & 0x7f) + ((state->sprite_ram[offs + 2] & mask_bank) << shift_bits),
+						(state->sprite_ram[offs + 2] & 0x0f) + 16 * state->palette_bank,
+						(state->sprite_ram[offs + 2] & 0x80),(state->sprite_ram[offs + 1] & 0x80),
+						x+256,y,
+						cliprect,TRANSPARENCY_PEN,0);
+			}
 		}
 	}
 }
@@ -691,7 +652,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 INLINE double CD4049(running_machine *machine, double x)
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 
 	if (x>0)
 	 	return exp(-state->cd4049_a * pow(x,state->cd4049_b));
@@ -703,20 +664,17 @@ INLINE double CD4049(running_machine *machine, double x)
  * a period of roughly 4.4 ms
  */
 
-#define RC1		(2.2e3 * 22e-6) /*  22e-6; */
+#define RC1		(2.2e3 * 22e-6) // 22e-6;
 #define RC2		(10e3 * 33e-6)
 #define RC31	(18e3 * 33e-6)
 #define RC32	((18e3 + 68e3) * 33e-6)
 #define RC4		(90e3 * 0.47e-6)
 #define dt		(1./60./(double) VTOTAL)
-#define period2 (((INT64)(PIXEL_CLOCK) * ( 33L * 68L )) / (INT32)10000000L / 3)  /*  period/2 in pixel ... */
+#define period2 (((INT64)(PIXEL_CLOCK) * ( 33L * 68L )) / (INT32)10000000L / 3)  // period/2 in pixel ...
 
 static void radarscp_step(running_machine *machine, int line_cnt)
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
-	const device_config *dev6h = devtag_get_device(machine, "ls259.6h");
-	const device_config *devvp2 = devtag_get_device(machine, "virtual_p2");
-
+	dkong_state *state = machine->driver_data;
 	/* Condensator is illegible in schematics for TRS2 board.
      * TRS1 board states 3.3u.
      */
@@ -743,15 +701,13 @@ static void radarscp_step(running_machine *machine, int line_cnt)
 	if ( ( !(line_cnt & 0x40) && ((line_cnt+1) & 0x40) ) && (mame_rand(machine) > RAND_MAX/2))
 		state->sig30Hz = (1-state->sig30Hz);
 
-	/* Now mix with SND02 (sound 2) line - on 74ls259, bit2 */
-	state->rflip_sig = latch8_bit2_r(dev6h, 0) & state->sig30Hz;
-
+	state->rflip_sig = state->snd02_enable & state->sig30Hz;
 	sig = state->rflip_sig ^ ((line_cnt & 0x80)>>7);
 
 	if (state->hardware_type == HARDWARE_TRS01)
 		state->rflip_sig = !state->rflip_sig;
 
-	if  (sig) /*  128VF */
+	if  (sig) // 128VF
 		diff = (0.0 - cv1);
 	else
 		diff = (3.4 - cv1);
@@ -773,12 +729,8 @@ static void radarscp_step(running_machine *machine, int line_cnt)
 
 	state->blue_level = (int)(vg3/5.0*255);
 
-	/*
-     * Grid signal
-     *
-     * Mixed with ANS line (bit 5) from Port B of 8039
-     */
-	if (state->grid_on && latch8_bit5_r(devvp2, 0))
+	// Grid signal
+	if (state->grid_on && state->sig_ansn)
 	{
 		diff = (0.0 - cv3);
 		diff = diff - diff*exp(0.0 - (1.0/RC32 * dt) );
@@ -794,7 +746,7 @@ static void radarscp_step(running_machine *machine, int line_cnt)
 	diff = diff - diff*exp(0.0 - (1.0/RC4 * dt) );
 	cv4 += diff;
 
-	if (CD4049(machine, CD4049(machine, vg2 - cv4))>2.4/5.0) /* TTL - Level */
+	if (CD4049(machine, CD4049(machine, vg2 - cv4))>2.4/5.0) //TTL - Level
 		state->grid_sig = 0;
 	else
 		state->grid_sig = 1;
@@ -809,7 +761,7 @@ static void radarscp_step(running_machine *machine, int line_cnt)
 
 }
 
-static void radarscp_draw_background(running_machine *machine, dkong_state *state, bitmap_t *bitmap, const rectangle *cliprect)
+static void radarscp_draw_background(dkong_state *state, bitmap_t *bitmap, const rectangle *cliprect)
 {
 	const UINT8 	*htable = NULL;
 	int 			x,y;
@@ -817,7 +769,7 @@ static void radarscp_draw_background(running_machine *machine, dkong_state *stat
 	UINT16 			*pixel;
 
 	if (state->hardware_type == HARDWARE_TRS01)
-		htable = state->gfx4;
+		htable = memory_region(REGION_GFX4);
 
 	y = cliprect->min_y;
 	while (y <= cliprect->max_y)
@@ -827,7 +779,7 @@ static void radarscp_draw_background(running_machine *machine, dkong_state *stat
 		{
 			pixel = BITMAP_ADDR16(bitmap, y, x);
 			draw_ok = !(*pixel & 0x01) && !(*pixel & 0x02);
-			if (state->hardware_type == HARDWARE_TRS01) /*  Check again from schematics */
+			if (state->hardware_type == HARDWARE_TRS01) // Check again from schematics
 				draw_ok = draw_ok  && !((htable[ (!state->rflip_sig<<7) | (x>>2)] >>2) & 0x01);
 			if (draw_ok)
 				*pixel = *(BITMAP_ADDR16(state->bg_bits, y, x));
@@ -837,14 +789,16 @@ static void radarscp_draw_background(running_machine *machine, dkong_state *stat
 	}
 }
 
-static void radarscp_scanline(running_machine *machine, int scanline)
+
+static TIMER_CALLBACK( scanline_callback )
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
-	const UINT8 *table = state->gfx3;
-	int 		table_len = state->gfx3_len;
+	dkong_state *state = machine->driver_data;
+	const UINT8 *table = memory_region(REGION_GFX3);
+	int 		table_len = memory_region_length(REGION_GFX3);
 	int 			x,y,offset;
 	UINT16 			*pixel;
 	static int		counter=0;
+	int scanline = param;
 	const rectangle *visarea = video_screen_get_visible_area(machine->primary_screen);
 
 	y = scanline;
@@ -872,19 +826,6 @@ static void radarscp_scanline(running_machine *machine, int scanline)
 	}
 	while ((counter < table_len) && ( x < 4 * (table[counter|offset] & 0x7f)))
 		counter++;
-}
-
-static TIMER_CALLBACK( scanline_callback )
-{
-	dkong_state *state = (dkong_state *)machine->driver_data;
-	int scanline = param;
-
-	if ((state->hardware_type == HARDWARE_TRS02) || (state->hardware_type == HARDWARE_TRS01))
-		radarscp_scanline(machine, scanline);
-
-	/* update any video up to the current scanline */
-	video_screen_update_now(machine->primary_screen);
-
 	scanline = (scanline+1) % VTOTAL;
 	/* come back at the next appropriate scanline */
 	timer_adjust_oneshot(state->scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, scanline, 0), scanline);
@@ -892,27 +833,24 @@ static TIMER_CALLBACK( scanline_callback )
 
 static void check_palette(running_machine *machine)
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
-	const input_port_config *port;
+	dkong_state *state = machine->driver_data;
 	int newset;
+	int num;
 
-	port = input_port_by_tag(machine->portconfig, "VIDHW");
-	if (port != NULL)
+	num = port_tag_to_index("VIDHW");
+	if (num>=0)
 	{
-		newset = input_port_read_direct(port);
+		newset = input_port_read_indexed(machine, num);
 		if (newset != state->vidhw)
 		{
-			const UINT8 *color_prom;
 			state->vidhw = newset;
 			switch (newset)
 			{
 				case 0x00:
-					color_prom = memory_region(machine, "proms");
-					PALETTE_INIT_CALL(radarscp);
+					palette_init_radarscp(machine, memory_region(REGION_PROMS));
 					break;
 				case 0x01:
-					color_prom = memory_region(machine, "proms");
-					PALETTE_INIT_CALL(dkong2b);
+					palette_init_dkong2b(machine, memory_region(REGION_PROMS));
 					break;
 			}
 		}
@@ -921,7 +859,7 @@ static void check_palette(running_machine *machine)
 
 static VIDEO_START( dkong_base )
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 
 	state->cd4049_b = (log(0.0 - log(cd4049_al)) - log(0.0 - log((1.0-cd4049_al))) ) / log(cd4049_vh/cd4049_vl);
 	state->cd4049_a = log(0.0 - log(cd4049_al)) - state->cd4049_b * log(cd4049_vh);
@@ -929,47 +867,50 @@ static VIDEO_START( dkong_base )
 	state->gfx_bank = 0;
 	state->palette_bank = 0;
 	state->sprite_bank = 0;
+	state->sig_ansn = 1;
 	state->vidhw = -1;
 
-	state_save_register_global(machine, state->gfx_bank);
-	state_save_register_global(machine, state->palette_bank);
-	state_save_register_global(machine, state->sprite_bank);
-	state_save_register_global(machine, state->grid_on);
+	state_save_register_global(state->gfx_bank);
+	state_save_register_global(state->palette_bank);
+	state_save_register_global(state->sprite_bank);
+	state_save_register_global(state->grid_on);
 
-	state_save_register_global(machine, state->grid_col);
-	state_save_register_global(machine, state->flip);
+	state_save_register_global(state->snd02_enable);
+	state_save_register_global(state->sig_ansn);
+	state_save_register_global(state->grid_col);
+	state_save_register_global(state->flip);
+
+	/* this must be registered here - hmmm */
+	//state_save_register_global(flip_screen_get());
+
 }
 
 VIDEO_START( dkong )
 {
-	dkong_state *state = (dkong_state *)machine->driver_data;
+	dkong_state *state = machine->driver_data;
 
 	VIDEO_START_CALL(dkong_base);
-
-	state->scanline_timer = timer_alloc(machine, scanline_callback, NULL);
-	timer_adjust_oneshot(state->scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), 0);
 
 	switch (state->hardware_type)
 	{
 		case HARDWARE_TRS02:
 			state->bg_bits = video_screen_auto_bitmap_alloc(machine->primary_screen);
-			state->gfx3 = memory_region(machine, "gfx3");
-			state->gfx3_len = memory_region_length(machine, "gfx3");
+			state->scanline_timer = timer_alloc(scanline_callback, NULL);
+			timer_adjust_oneshot(state->scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), 0);
 		    /* fall through */
 		case HARDWARE_TKG04:
 		case HARDWARE_TKG02:
-			state->bg_tilemap = tilemap_create(machine, dkong_bg_tile_info, tilemap_scan_rows,  8, 8, 32, 32);
+			state->bg_tilemap = tilemap_create(dkong_bg_tile_info, tilemap_scan_rows,  8, 8, 32, 32);
 			tilemap_set_scrolldx(state->bg_tilemap, 0, 128);
 			break;
 		case HARDWARE_TRS01:
-			state->bg_tilemap = tilemap_create(machine, radarsc1_bg_tile_info, tilemap_scan_rows,  8, 8, 32, 32);
+			state->bg_tilemap = tilemap_create(radarsc1_bg_tile_info, tilemap_scan_rows,  8, 8, 32, 32);
 			tilemap_set_scrolldx(state->bg_tilemap, 0, 128);
 
 			state->bg_bits = video_screen_auto_bitmap_alloc(machine->primary_screen);
-			state->gfx4 = memory_region(machine, "gfx4");
-			state->gfx3 = memory_region(machine, "gfx3");
-			state->gfx3_len = memory_region_length(machine, "gfx3");
 
+			state->scanline_timer = timer_alloc(scanline_callback, NULL);
+			timer_adjust_oneshot(state->scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), 0);
 			break;
 		default:
 			fatalerror("Invalid hardware type in dkong_video_start");
@@ -978,9 +919,9 @@ VIDEO_START( dkong )
 
 VIDEO_UPDATE( dkong )
 {
-	dkong_state *state = (dkong_state *)screen->machine->driver_data;
+	dkong_state *state = screen->machine->driver_data;
 
-	tilemap_set_flip_all(screen->machine, state->flip ? TILEMAP_FLIPX | TILEMAP_FLIPY : 0);
+	tilemap_set_flip(ALL_TILEMAPS, state->flip ? TILEMAP_FLIPX | TILEMAP_FLIPY : 0);
 	tilemap_set_scrollx(state->bg_tilemap, 0, state->flip ?  0 : 0);
 	tilemap_set_scrolly(state->bg_tilemap, 0, state->flip ? -8 : 0);
 
@@ -996,7 +937,7 @@ VIDEO_UPDATE( dkong )
 		case HARDWARE_TRS02:
 			tilemap_draw(bitmap, cliprect, state->bg_tilemap, 0, 0);
 			draw_sprites(screen->machine, bitmap, cliprect, 0x40, 1);
-			radarscp_draw_background(screen->machine, state, bitmap, cliprect);
+			radarscp_draw_background(state, bitmap, cliprect);
 			break;
 		default:
 			fatalerror("Invalid hardware type in dkong_video_update");
@@ -1006,7 +947,7 @@ VIDEO_UPDATE( dkong )
 
 VIDEO_UPDATE( pestplce )
 {
-	dkong_state *state = (dkong_state *)screen->machine->driver_data;
+	dkong_state *state = screen->machine->driver_data;
 	int offs;
 
 	tilemap_draw(bitmap, cliprect, state->bg_tilemap, 0, 0);
@@ -1016,11 +957,12 @@ VIDEO_UPDATE( pestplce )
 	{
 		if (state->sprite_ram[offs])
 		{
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1],
+			drawgfx(bitmap,screen->machine->gfx[1],
 					state->sprite_ram[offs + 2],
 					(state->sprite_ram[offs + 1] & 0x0f) + 16 * state->palette_bank,
 					state->sprite_ram[offs + 1] & 0x80,state->sprite_ram[offs + 1] & 0x40,
-					state->sprite_ram[offs + 3] - 8,240 - state->sprite_ram[offs] + 8,0);
+					state->sprite_ram[offs + 3] - 8,240 - state->sprite_ram[offs] + 8,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 	return 0;
@@ -1028,7 +970,7 @@ VIDEO_UPDATE( pestplce )
 
 VIDEO_UPDATE( spclforc )
 {
-	dkong_state *state = (dkong_state *)screen->machine->driver_data;
+	dkong_state *state = screen->machine->driver_data;
 
 	tilemap_draw(bitmap, cliprect, state->bg_tilemap, 0, 0);
 

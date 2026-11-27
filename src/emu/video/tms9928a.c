@@ -100,17 +100,17 @@ static const rgb_t TMS9928A_palette[16] =
 /*
 ** Forward declarations of internal functions.
 */
-static void draw_mode0 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect);
-static void draw_mode1 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect);
-static void draw_mode2 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect);
-static void draw_mode12 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect);
-static void draw_mode3 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect);
-static void draw_mode23 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect);
-static void draw_modebogus (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect);
-static void draw_sprites (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect);
-static void change_register (running_machine *machine, int reg, UINT8 data);
+static void draw_mode0 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect);
+static void draw_mode1 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect);
+static void draw_mode2 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect);
+static void draw_mode12 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect);
+static void draw_mode3 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect);
+static void draw_mode23 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect);
+static void draw_modebogus (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect);
+static void draw_sprites (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect);
+static void change_register (int reg, UINT8 data);
 
-static void (*const ModeHandlers[])(const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect) = {
+static void (*const ModeHandlers[])(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect) = {
         draw_mode0, draw_mode1, draw_mode2,  draw_mode12,
         draw_mode3, draw_modebogus, draw_mode23,
         draw_modebogus };
@@ -138,7 +138,7 @@ typedef struct {
     INT32 Addr;
     int colour,pattern,nametbl,spriteattribute,spritepattern;
     int colourmask,patternmask;
-    void (*INTCallback)(running_machine *, int);
+    void (*INTCallback)(int);
     /* memory */
     UINT8 *vMem, *dBackMem;
     bitmap_t *tmpbmp;
@@ -200,32 +200,33 @@ static void TMS9928A_start (running_machine *machine, const TMS9928a_interface *
 
     /* Video RAM */
     tms.vramsize = intf->vram;
-    tms.vMem = auto_alloc_array_clear(machine, UINT8, intf->vram);
+    tms.vMem = (UINT8*) auto_malloc (intf->vram);
+    memset (tms.vMem, 0, intf->vram);
 
     /* Sprite back buffer */
-    tms.dBackMem = auto_alloc_array(machine, UINT8, IMAGE_SIZE);
+    tms.dBackMem = (UINT8*)auto_malloc (IMAGE_SIZE);
 
     /* back bitmap */
-    tms.tmpbmp = auto_bitmap_alloc (machine, 256, 192, video_screen_get_format(machine->primary_screen));
+    tms.tmpbmp = auto_bitmap_alloc (256, 192, video_screen_get_format(machine->primary_screen));
 
     TMS9928A_reset ();
     tms.LimitSprites = 1;
 
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.Regs[0]);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.Regs[1]);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.Regs[2]);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.Regs[3]);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.Regs[4]);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.Regs[5]);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.Regs[6]);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.Regs[7]);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.StatusReg);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.ReadAhead);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.FirstByte);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.latch);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.Addr);
-	state_save_register_item(machine, "tms9928a", NULL, 0, tms.INT);
-	state_save_register_item_pointer(machine, "tms9928a", NULL, 0, tms.vMem, intf->vram);
+	state_save_register_item("tms9928a", 0, tms.Regs[0]);
+	state_save_register_item("tms9928a", 0, tms.Regs[1]);
+	state_save_register_item("tms9928a", 0, tms.Regs[2]);
+	state_save_register_item("tms9928a", 0, tms.Regs[3]);
+	state_save_register_item("tms9928a", 0, tms.Regs[4]);
+	state_save_register_item("tms9928a", 0, tms.Regs[5]);
+	state_save_register_item("tms9928a", 0, tms.Regs[6]);
+	state_save_register_item("tms9928a", 0, tms.Regs[7]);
+	state_save_register_item("tms9928a", 0, tms.StatusReg);
+	state_save_register_item("tms9928a", 0, tms.ReadAhead);
+	state_save_register_item("tms9928a", 0, tms.FirstByte);
+	state_save_register_item("tms9928a", 0, tms.latch);
+	state_save_register_item("tms9928a", 0, tms.Addr);
+	state_save_register_item("tms9928a", 0, tms.INT);
+	state_save_register_item_pointer("tms9928a", 0, tms.vMem, intf->vram);
 }
 
 const rectangle *TMS9928A_get_visarea (void)
@@ -234,15 +235,15 @@ const rectangle *TMS9928A_get_visarea (void)
 }
 
 
-void TMS9928A_post_load (running_machine *machine) {
+void TMS9928A_post_load (void) {
 	int i;
 
 	/* all registers need to be re-written, so tables are recalculated */
 	for (i=0;i<8;i++)
-		change_register (machine, i, tms.Regs[i]);
+		change_register (i, tms.Regs[i]);
 
 	/* make sure the interrupt request is set properly */
-	if (tms.INTCallback) tms.INTCallback (machine, tms.INT);
+	if (tms.INTCallback) tms.INTCallback (tms.INT);
 }
 
 
@@ -272,7 +273,7 @@ READ8_HANDLER (TMS9928A_register_r) {
     tms.StatusReg = 0x1f;
     if (tms.INT) {
         tms.INT = 0;
-        if (tms.INTCallback) tms.INTCallback (space->machine, tms.INT);
+        if (tms.INTCallback) tms.INTCallback (tms.INT);
     }
     tms.latch = 0;
     return b;
@@ -286,13 +287,13 @@ WRITE8_HANDLER (TMS9928A_register_w) {
             /* register write */
 			reg = data & 7;
 			/*if (tms.FirstByte != tms.Regs[reg])*/ /* Removed to fix ColecoVision MESS Driver*/
-	            change_register (space->machine, reg, tms.FirstByte);
+	            change_register (reg, tms.FirstByte);
         } else {
             /* set read/write address */
             tms.Addr = ((UINT16)data << 8 | tms.FirstByte) & (tms.vramsize - 1);
             if ( !(data & 0x40) ) {
 				/* read ahead */
-				TMS9928A_vram_r	(space,0);
+				TMS9928A_vram_r	(machine,0);
             }
         }
         tms.latch = 0;
@@ -302,7 +303,7 @@ WRITE8_HANDLER (TMS9928A_register_w) {
     }
 }
 
-static void change_register (running_machine *machine, int reg, UINT8 val) {
+static void change_register (int reg, UINT8 val) {
     static const UINT8 Mask[8] =
         { 0x03, 0xfb, 0x0f, 0xff, 0x07, 0x7f, 0x07, 0xff };
     static const char *const modes[] = {
@@ -336,7 +337,7 @@ static void change_register (running_machine *machine, int reg, UINT8 val) {
         b = (val & 0x20) && (tms.StatusReg & 0x80) ;
         if (b != tms.INT) {
             tms.INT = b;
-            if (tms.INTCallback) tms.INTCallback (machine, tms.INT);
+            if (tms.INTCallback) tms.INTCallback (tms.INT);
         }
         logerror("TMS9928A: %s\n", modes[TMS_MODE]);
         break;
@@ -376,11 +377,9 @@ static void change_register (running_machine *machine, int reg, UINT8 val) {
 ** Interface functions
 */
 
-#ifdef UNUSED_FUNCTION
-void TMS9928A_int_callback (void (*callback)(int)) {
+/*void TMS9928A_int_callback (void (*callback)(int)) {
     tms.INTCallback = callback;
-}
-#endif
+}*/
 
 void TMS9928A_set_spriteslimit (int limit) {
     tms.LimitSprites = limit;
@@ -391,19 +390,14 @@ void TMS9928A_set_spriteslimit (int limit) {
 */
 VIDEO_UPDATE( tms9928a )
 {
-    INT32 BackColour = tms.Regs[7] & 15;
-    rgb_t oldcolor = palette_get_color(screen->machine, 0);
-
- 	if (!BackColour) BackColour=1;
- 	/* note we preserve the alpha here; this is so that it can be controlled independently */
- 	/* see cliffhgr.c for an example */
-    palette_set_color(screen->machine, 0, (TMS9928A_palette[BackColour] & MAKE_ARGB(0,255,255,255)) | (oldcolor & MAKE_ARGB(255,0,0,0)));
+    INT32 BackColour = tms.Regs[7] & 15; if (!BackColour) BackColour=1;
+    palette_set_color(screen->machine, 0, TMS9928A_palette[BackColour]);
 
 	if (! (tms.Regs[1] & 0x40))
-		bitmap_fill(bitmap, cliprect, screen->machine->pens[BackColour]);
+		fillbitmap(bitmap, screen->machine->pens[BackColour], cliprect);
 	else
 	{
-		(*ModeHandlers[TMS_MODE])(screen, tms.tmpbmp, cliprect);
+		(*ModeHandlers[TMS_MODE])(screen->machine, tms.tmpbmp, cliprect);
 
 		copybitmap(bitmap, tms.tmpbmp, 0, 0, LEFT_BORDER, TOP_BORDER, cliprect);
 		{
@@ -412,30 +406,30 @@ VIDEO_UPDATE( tms9928a )
 			/* set borders */
 			rt.min_x = 0; rt.max_x = LEFT_BORDER+256+RIGHT_BORDER-1;
 			rt.min_y = 0; rt.max_y = TOP_BORDER-1;
-			bitmap_fill (bitmap, &rt, BackColour);
+			fillbitmap (bitmap, BackColour, &rt);
 			rt.min_y = TOP_BORDER+192; rt.max_y = TOP_BORDER+192+BOTTOM_BORDER-1;
-			bitmap_fill (bitmap, &rt, BackColour);
+			fillbitmap (bitmap, BackColour, &rt);
 
 			rt.min_y = TOP_BORDER; rt.max_y = TOP_BORDER+192-1;
 			rt.min_x = 0; rt.max_x = LEFT_BORDER-1;
-			bitmap_fill (bitmap, &rt, BackColour);
+			fillbitmap (bitmap, BackColour, &rt);
 			rt.min_x = LEFT_BORDER+256; rt.max_x = LEFT_BORDER+256+RIGHT_BORDER-1;
-			bitmap_fill (bitmap, &rt, BackColour);
-                }
+			fillbitmap (bitmap, BackColour, &rt);
+	    }
 		if (TMS_SPRITES_ENABLED)
-			draw_sprites(screen, bitmap, cliprect);
+			draw_sprites(screen->machine, bitmap, cliprect);
 	}
 
 	return 0;
 }
 
-int TMS9928A_interrupt(running_machine *machine) {
+int TMS9928A_interrupt () {
     int b;
 
     /* when skipping frames, calculate sprite collision */
     if (video_skip_this_frame() ) {
 		if (TMS_SPRITES_ENABLED) {
-			draw_sprites (machine->primary_screen, NULL, NULL);
+			draw_sprites (NULL, NULL, NULL);
 		}
     }
 
@@ -443,29 +437,27 @@ int TMS9928A_interrupt(running_machine *machine) {
     b = (tms.Regs[1] & 0x20) != 0;
     if (b != tms.INT) {
         tms.INT = b;
-        if (tms.INTCallback) tms.INTCallback (machine, tms.INT);
+        if (tms.INTCallback) tms.INTCallback (tms.INT);
     }
 
     return b;
 }
 
-static void draw_mode1 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect) {
+static void draw_mode1 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect) {
     int pattern,x,y,yy,xx,name,charcode;
     UINT8 fg,bg,*patternptr;
-    rectangle rt;
-    const pen_t *pens;
+	rectangle rt;
 
-    pens = screen->machine->pens;
-    fg = pens[tms.Regs[7] / 16];
-    bg = pens[tms.Regs[7] & 15];
+    fg = machine->pens[tms.Regs[7] / 16];
+    bg = machine->pens[tms.Regs[7] & 15];
 
 	/* colours at sides must be reset */
 	rt.min_y = 0; rt.max_y = 191;
 	rt.min_x = 0; rt.max_x = 7;
-	bitmap_fill (bitmap, &rt, bg);
+	fillbitmap (bitmap, bg, &rt);
 	rt.min_y = 0; rt.max_y = 191;
 	rt.min_x = 248; rt.max_x = 255;
-	bitmap_fill (bitmap, &rt, bg);
+	fillbitmap (bitmap, bg, &rt);
 
     name = 0;
     for (y=0;y<24;y++) {
@@ -484,23 +476,21 @@ static void draw_mode1 (const device_config *screen, bitmap_t *bitmap, const rec
     }
 }
 
-static void draw_mode12 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect) {
+static void draw_mode12 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect) {
     int pattern,x,y,yy,xx,name,charcode;
     UINT8 fg,bg,*patternptr;
-    const pen_t *pens;
-    rectangle rt;
+	rectangle rt;
 
-    pens = screen->machine->pens;
-    fg = pens[tms.Regs[7] / 16];
-    bg = pens[tms.Regs[7] & 15];
+    fg = machine->pens[tms.Regs[7] / 16];
+    bg = machine->pens[tms.Regs[7] & 15];
 
 	/* colours at sides must be reset */
 	rt.min_y = 0; rt.max_y = 191;
 	rt.min_x = 0; rt.max_x = 7;
-	bitmap_fill (bitmap, &rt, bg);
+	fillbitmap (bitmap, bg, &rt);
 	rt.min_y = 0; rt.max_y = 191;
 	rt.min_x = 248; rt.max_x = 255;
-	bitmap_fill (bitmap, &rt, bg);
+	fillbitmap (bitmap, bg, &rt);
 
     name = 0;
     for (y=0;y<24;y++) {
@@ -519,12 +509,10 @@ static void draw_mode12 (const device_config *screen, bitmap_t *bitmap, const re
     }
 }
 
-static void draw_mode0 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect) {
+static void draw_mode0 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect) {
     int pattern,x,y,yy,xx,name,charcode,colour;
     UINT8 fg,bg,*patternptr;
-    const pen_t *pens;
 
-    pens = screen->machine->pens;
     name = 0;
     for (y=0;y<24;y++) {
         for (x=0;x<32;x++) {
@@ -532,8 +520,8 @@ static void draw_mode0 (const device_config *screen, bitmap_t *bitmap, const rec
             name++;
             patternptr = tms.vMem + tms.pattern + charcode*8;
             colour = tms.vMem[tms.colour+charcode/8];
-            fg = pens[colour / 16];
-            bg = pens[colour & 15];
+            fg = machine->pens[colour / 16];
+            bg = machine->pens[colour & 15];
             for (yy=0;yy<8;yy++) {
                 pattern=*patternptr++;
                 for (xx=0;xx<8;xx++) {
@@ -545,13 +533,11 @@ static void draw_mode0 (const device_config *screen, bitmap_t *bitmap, const rec
     }
 }
 
-static void draw_mode2 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect) {
+static void draw_mode2 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect) {
     int colour,name,x,y,yy,pattern,xx,charcode;
     UINT8 fg,bg;
-    const pen_t *pens;
     UINT8 *colourptr,*patternptr;
 
-    pens = screen->machine->pens;
     name = 0;
     for (y=0;y<24;y++) {
         for (x=0;x<32;x++) {
@@ -564,8 +550,8 @@ static void draw_mode2 (const device_config *screen, bitmap_t *bitmap, const rec
             for (yy=0;yy<8;yy++) {
                 pattern = *patternptr++;
                 colour = *colourptr++;
-                fg = pens[colour / 16];
-                bg = pens[colour & 15];
+                fg = machine->pens[colour / 16];
+                bg = machine->pens[colour & 15];
                 for (xx=0;xx<8;xx++) {
 					*BITMAP_ADDR16(bitmap, y*8+yy, x*8+xx) = (pattern & 0x80) ? fg : bg;
                     pattern *= 2;
@@ -575,12 +561,10 @@ static void draw_mode2 (const device_config *screen, bitmap_t *bitmap, const rec
     }
 }
 
-static void draw_mode3 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect) {
+static void draw_mode3 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect) {
     int x,y,yy,yyy,name,charcode;
     UINT8 fg,bg,*patternptr;
-    const pen_t *pens;
 
-    pens = screen->machine->pens;
     name = 0;
     for (y=0;y<24;y++) {
         for (x=0;x<32;x++) {
@@ -588,8 +572,8 @@ static void draw_mode3 (const device_config *screen, bitmap_t *bitmap, const rec
             name++;
             patternptr = tms.vMem+tms.pattern+charcode*8+(y&3)*2;
             for (yy=0;yy<2;yy++) {
-                fg = pens[(*patternptr / 16)];
-                bg = pens[((*patternptr++) & 15)];
+                fg = machine->pens[(*patternptr / 16)];
+                bg = machine->pens[((*patternptr++) & 15)];
                 for (yyy=0;yyy<4;yyy++) {
 			*BITMAP_ADDR16(bitmap, y*8+yy*4+yyy, x*8+0) = fg;
 			*BITMAP_ADDR16(bitmap, y*8+yy*4+yyy, x*8+1) = fg;
@@ -605,12 +589,10 @@ static void draw_mode3 (const device_config *screen, bitmap_t *bitmap, const rec
     }
 }
 
-static void draw_mode23 (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect) {
+static void draw_mode23 (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect) {
     int x,y,yy,yyy,name,charcode;
     UINT8 fg,bg,*patternptr;
-    const pen_t *pens;
 
-    pens = screen->machine->pens;
     name = 0;
     for (y=0;y<24;y++) {
         for (x=0;x<32;x++) {
@@ -619,8 +601,8 @@ static void draw_mode23 (const device_config *screen, bitmap_t *bitmap, const re
             patternptr = tms.vMem + tms.pattern +
                 ((charcode+(y&3)*2+(y/8)*256)&tms.patternmask)*8;
             for (yy=0;yy<2;yy++) {
-                fg = pens[(*patternptr / 16)];
-                bg = pens[((*patternptr++) & 15)];
+                fg = machine->pens[(*patternptr / 16)];
+                bg = machine->pens[((*patternptr++) & 15)];
                 for (yyy=0;yyy<4;yyy++) {
 			*BITMAP_ADDR16(bitmap, y*8+yy*4+yyy, x*8+0) = fg;
 			*BITMAP_ADDR16(bitmap, y*8+yy*4+yyy, x*8+1) = fg;
@@ -636,14 +618,12 @@ static void draw_mode23 (const device_config *screen, bitmap_t *bitmap, const re
     }
 }
 
-static void draw_modebogus (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect) {
+static void draw_modebogus (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect) {
     UINT8 fg,bg;
     int x,y,n,xx;
-    const pen_t *pens;
 
-    pens = screen->machine->pens;
-    fg = pens[tms.Regs[7] / 16];
-    bg = pens[tms.Regs[7] & 15];
+    fg = machine->pens[tms.Regs[7] / 16];
+    bg = machine->pens[tms.Regs[7] & 15];
 
     for (y=0;y<192;y++) {
         xx=0;
@@ -665,14 +645,12 @@ static void draw_modebogus (const device_config *screen, bitmap_t *bitmap, const
 **
 ** This code should be optimized. One day.
 */
-static void draw_sprites (const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect) {
+static void draw_sprites (running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect) {
     UINT8 *attributeptr,*patternptr,c;
     int p,x,y,size,i,j,large,yy,xx,limit[192],
         illegalsprite,illegalspriteline;
     UINT16 line,line2;
-    const pen_t *pens;
 
-    pens = screen->machine->pens;
     attributeptr = tms.vMem + tms.spriteattribute;
     size = (tms.Regs[1] & 2) ? 16 : 8;
     large = (int)(tms.Regs[1] & 1);
@@ -726,10 +704,10 @@ static void draw_sprites (const device_config *screen, bitmap_t *bitmap, const r
                             }
                             if (c && ! (tms.dBackMem[yy*256+xx] & 0x02))
                             {
-                                tms.dBackMem[yy*256+xx] |= 0x02;
-                                if (bitmap)
-                                    *BITMAP_ADDR16(bitmap, TOP_BORDER+yy, LEFT_BORDER+xx) = pens[c];
-                            }
+                            	tms.dBackMem[yy*256+xx] |= 0x02;
+                            	if (bitmap)
+                            		*BITMAP_ADDR16(bitmap, TOP_BORDER+yy, LEFT_BORDER+xx) = machine->pens[c];
+							}
                         }
                     }
                     line *= 2;
@@ -763,12 +741,12 @@ static void draw_sprites (const device_config *screen, bitmap_t *bitmap, const r
                                     } else {
                                         tms.dBackMem[yy*256+xx] = 0x01;
                                     }
-                                    if (c && ! (tms.dBackMem[yy*256+xx] & 0x02))
-                                    {
-                                        tms.dBackMem[yy*256+xx] |= 0x02;
+		                            if (c && ! (tms.dBackMem[yy*256+xx] & 0x02))
+        		                    {
+                		            	tms.dBackMem[yy*256+xx] |= 0x02;
                                         if (bitmap)
-                                            *BITMAP_ADDR16(bitmap, TOP_BORDER+yy, LEFT_BORDER+xx) = pens[c];
-                                    }
+		                            		*BITMAP_ADDR16(bitmap, TOP_BORDER+yy, LEFT_BORDER+xx) = machine->pens[c];
+                		            }
                                 }
                                 if (((xx+1) >=0) && ((xx+1) < 256)) {
                                     if (tms.dBackMem[yy*256+xx+1]) {
@@ -776,12 +754,12 @@ static void draw_sprites (const device_config *screen, bitmap_t *bitmap, const r
                                     } else {
                                         tms.dBackMem[yy*256+xx+1] = 0x01;
                                     }
-                                    if (c && ! (tms.dBackMem[yy*256+xx+1] & 0x02))
-                                    {
-                                        tms.dBackMem[yy*256+xx+1] |= 0x02;
+		                            if (c && ! (tms.dBackMem[yy*256+xx+1] & 0x02))
+        		                    {
+                		            	tms.dBackMem[yy*256+xx+1] |= 0x02;
                                         if (bitmap)
-                                            *BITMAP_ADDR16(bitmap, TOP_BORDER+yy, LEFT_BORDER+xx+1) = pens[c];
-                                    }
+		                            		*BITMAP_ADDR16(bitmap, TOP_BORDER+yy, LEFT_BORDER+xx+1) = machine->pens[c];
+									}
                                 }
                             }
                             line *= 2;
@@ -820,7 +798,7 @@ MACHINE_DRIVER_START( tms9928a )
 	/* video hardware */
 	MDRV_VIDEO_ATTRIBUTES(VIDEO_UPDATE_BEFORE_VBLANK)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE(LEFT_BORDER+32*8+RIGHT_BORDER, TOP_BORDER_60HZ+24*8+BOTTOM_BORDER_60HZ)
 	MDRV_SCREEN_VISIBLE_AREA(LEFT_BORDER-12, LEFT_BORDER+32*8+12-1, TOP_BORDER_60HZ-9, TOP_BORDER_60HZ+24*8+9-1)

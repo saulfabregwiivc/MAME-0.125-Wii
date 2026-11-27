@@ -5,21 +5,13 @@
     Generic dynamic recompiler frontend structures and utilities.
 
     Copyright Aaron Giles
-    Released for general non-commercial use under the MAME license
+    Released for general use under the MAME license
     Visit http://mamedev.org for licensing and usage restrictions.
-
-****************************************************************************
-
-    Future improvements/changes:
-
-    * more aggressive handling of needed registers for conditional
-        intrablock branches
 
 ***************************************************************************/
 
 #include <stddef.h>
 #include "cpuintrf.h"
-#include "mame.h"
 #include "drcfe.h"
 
 
@@ -52,12 +44,10 @@ struct _drcfe_state
 	UINT32				window_end;					/* code window end offset = startpc + window_end */
 	UINT32				max_sequence;				/* maximum instructions to include in a sequence */
 
-	drcfe_describe_func	describe;					/* callback to describe a single instruction */
+	drcfe_describe_func		describe;					/* callback to describe a single instruction */
 	void *				param;						/* parameter for the callback */
 
 	/* CPU parameters */
-	const device_config *device;					/* CPU device object */
-	const address_space *program;					/* program address space for this CPU */
 	offs_t				pageshift;					/* shift to convert address to a page index */
 	cpu_translate_func	translate;					/* pointer to translation function */
 
@@ -74,9 +64,10 @@ struct _drcfe_state
     FUNCTION PROTOTYPES
 ***************************************************************************/
 
-static opcode_desc *describe_one(drcfe_state *drcfe, offs_t curpc, const opcode_desc *prevdesc);
+static opcode_desc *describe_one(drcfe_state *drcfe, offs_t curpc);
 static opcode_desc **build_sequence(drcfe_state *drcfe, opcode_desc **tailptr, int start, int end, UINT32 endflag);
-static void accumulate_required_backwards(opcode_desc *desc, UINT32 *reqmask);
+static void accumulate_live_info_forwards(opcode_desc *desc, UINT64 *gprread, UINT64 *gprwrite, UINT64 *fprread, UINT64 *fprwrite);
+static void accumulate_live_info_backwards(opcode_desc *desc, UINT64 *gprread, UINT64 *gprwrite, UINT64 *fprread, UINT64 *fprwrite);
 static void release_descriptions(drcfe_state *drcfe, opcode_desc *desc);
 
 
@@ -97,7 +88,7 @@ INLINE opcode_desc *desc_alloc(drcfe_state *drcfe)
 	if (desc != NULL)
 		drcfe->desc_free_list = desc->next;
 	else
-		desc = alloc_or_die(opcode_desc);
+		desc = malloc_or_die(sizeof(*desc));
 	return desc;
 }
 
@@ -123,15 +114,17 @@ INLINE void desc_free(drcfe_state *drcfe, opcode_desc *desc)
     drcfe_init - initializate the drcfe state
 -------------------------------------------------*/
 
-drcfe_state *drcfe_init(const device_config *cpu, const drcfe_config *config, void *param)
+drcfe_state *drcfe_init(const drcfe_config *config, void *param)
 {
 	drcfe_state *drcfe;
 
 	/* allocate some memory to hold the state */
-	drcfe = alloc_clear_or_die(drcfe_state);
+	drcfe = malloc_or_die(sizeof(*drcfe));
+	memset(drcfe, 0, sizeof(*drcfe));
 
 	/* allocate the description array */
-	drcfe->desc_array = alloc_array_clear_or_die(opcode_desc *, config->window_end + config->window_start + 2);
+	drcfe->desc_array = malloc_or_die((config->window_end + config->window_start + 2) * sizeof(*drcfe->desc_array));
+	memset(drcfe->desc_array, 0, (config->window_end + config->window_start + 2) * sizeof(*drcfe->desc_array));
 
 	/* copy in configuration information */
 	drcfe->window_start = config->window_start;
@@ -141,10 +134,8 @@ drcfe_state *drcfe_init(const device_config *cpu, const drcfe_config *config, vo
 	drcfe->param = param;
 
 	/* initialize the state */
-	drcfe->device = cpu;
-	drcfe->program = memory_find_address_space(cpu, ADDRESS_SPACE_PROGRAM);
-	drcfe->pageshift = cpu_get_page_shift(cpu, ADDRESS_SPACE_PROGRAM);
-	drcfe->translate = (cpu_translate_func)device_get_info_fct(cpu, CPUINFO_FCT_TRANSLATE);
+	drcfe->pageshift = activecpu_page_shift(ADDRESS_SPACE_PROGRAM);
+	drcfe->translate = (cpu_translate_func)activecpu_get_info_fct(CPUINFO_PTR_TRANSLATE);
 
 	return drcfe;
 }
@@ -184,8 +175,8 @@ void drcfe_exit(drcfe_state *drcfe)
 
 const opcode_desc *drcfe_describe_code(drcfe_state *drcfe, offs_t startpc)
 {
-	offs_t minpc = startpc - MIN(drcfe->window_start, startpc);
-	offs_t maxpc = startpc + MIN(drcfe->window_end, 0xffffffff - startpc);
+	offs_t minpc = startpc - drcfe->window_start;
+	offs_t maxpc = startpc + drcfe->window_end;
 	pc_stack_entry pcstack[MAX_STACK_DEPTH];
 	pc_stack_entry *pcstackptr = &pcstack[0];
 	opcode_desc **tailptr;
@@ -221,14 +212,10 @@ const opcode_desc *drcfe_describe_code(drcfe_state *drcfe, offs_t startpc)
 		}
 
 		/* loop until we exit the block */
-		for (curpc = curstack->targetpc; curpc >= minpc && curpc < maxpc && drcfe->desc_array[curpc - minpc] == NULL; curpc += drcfe->desc_array[curpc - minpc]->length)
+		for (curpc = curstack->targetpc; curpc < maxpc && drcfe->desc_array[curpc - minpc] == NULL; curpc += drcfe->desc_array[curpc - minpc]->length)
 		{
 			/* allocate a new description and describe this instruction */
-			drcfe->desc_array[curpc - minpc] = curdesc = describe_one(drcfe, curpc, curdesc);
-
-			/* first instruction in a sequence is always a branch target */
-			if (curpc == curstack->targetpc)
-				curdesc->flags |= OPFLAG_IS_BRANCH_TARGET;
+			drcfe->desc_array[curpc - minpc] = curdesc = describe_one(drcfe, curpc);
 
 			/* stop if we hit a page fault */
 			if (curdesc->flags & OPFLAG_COMPILER_PAGE_FAULT)
@@ -237,6 +224,10 @@ const opcode_desc *drcfe_describe_code(drcfe_state *drcfe, offs_t startpc)
 			/* if we are the first instruction in the whole window, we must validate the TLB */
 			if (curpc == startpc && drcfe->pageshift != 0)
 				curdesc->flags |= OPFLAG_VALIDATE_TLB | OPFLAG_CAN_CAUSE_EXCEPTION;
+
+			/* first instruction in a sequence is always a branch target */
+			if (curpc == curstack->targetpc)
+				curdesc->flags |= OPFLAG_IS_BRANCH_TARGET;
 
 			/* if we are a branch within the block range, add the branch target to our stack */
 			if ((curdesc->flags & OPFLAG_IS_BRANCH) && curdesc->targetpc >= minpc && curdesc->targetpc < maxpc && pcstackptr < &pcstack[MAX_STACK_DEPTH])
@@ -272,7 +263,7 @@ const opcode_desc *drcfe_describe_code(drcfe_state *drcfe, offs_t startpc)
     slots of branches as well
 -------------------------------------------------*/
 
-static opcode_desc *describe_one(drcfe_state *drcfe, offs_t curpc, const opcode_desc *prevdesc)
+static opcode_desc *describe_one(drcfe_state *drcfe, offs_t curpc)
 {
 	opcode_desc *desc = desc_alloc(drcfe);
 
@@ -282,8 +273,28 @@ static opcode_desc *describe_one(drcfe_state *drcfe, offs_t curpc, const opcode_
 	desc->physpc = curpc;
 	desc->targetpc = BRANCH_TARGET_DYNAMIC;
 
+	/* compute the physical PC */
+	if (drcfe->translate != NULL && !(*drcfe->translate)(ADDRESS_SPACE_PROGRAM, &desc->physpc))
+	{
+		/* uh-oh: a page fault; leave the description empty and just if this is the first instruction, leave it empty and */
+		/* mark as needing to validate; otherwise, just end the sequence here */
+		desc->flags |= OPFLAG_VALIDATE_TLB | OPFLAG_CAN_CAUSE_EXCEPTION | OPFLAG_COMPILER_PAGE_FAULT | OPFLAG_VIRTUAL_NOOP;
+		return desc;
+	}
+
+	/* get a pointer to the physical address */
+	memory_set_opbase(desc->physpc);
+	desc->opptr.v = cpu_opptr(desc->physpc);
+	assert(desc->opptr.v != NULL);
+	if (desc->opptr.v == NULL)
+	{
+		/* address is unmapped; report it as such */
+		desc->flags |= OPFLAG_VALIDATE_TLB | OPFLAG_CAN_CAUSE_EXCEPTION | OPFLAG_COMPILER_UNMAPPED | OPFLAG_VIRTUAL_NOOP;
+		return desc;
+	}
+
 	/* call the callback to describe an instruction */
-	if (!(*drcfe->describe)(drcfe->param, desc, prevdesc))
+	if (!(*drcfe->describe)(drcfe->param, desc))
 	{
 		desc->flags |= OPFLAG_WILL_CAUSE_EXCEPTION | OPFLAG_INVALID_OPCODE;
 		return desc;
@@ -294,29 +305,26 @@ static opcode_desc *describe_one(drcfe_state *drcfe, offs_t curpc, const opcode_
 		desc->flags |= OPFLAG_VALIDATE_TLB | OPFLAG_CAN_CAUSE_EXCEPTION;
 
 	/* validate stuff */
-	assert(desc->length > 0 || (desc->flags & OPFLAG_VIRTUAL_NOOP) != 0);
+	assert(desc->length > 0);
 
 	/* if we are a branch with delay slots, recursively walk those */
 	if (desc->flags & OPFLAG_IS_BRANCH)
 	{
 		opcode_desc **tailptr = &desc->delay;
 		offs_t delaypc = curpc + desc->length;
-		opcode_desc *prev = desc;
 		UINT8 slotnum;
 
 		/* iterate over slots and describe them */
 		for (slotnum = 0; slotnum < desc->delayslots; slotnum++)
 		{
 			/* recursively describe the next instruction */
-			*tailptr = describe_one(drcfe, delaypc, prev);
+			*tailptr = describe_one(drcfe, delaypc);
 			if (*tailptr == NULL)
 				break;
 
 			/* set the delay slot flag and a pointer back to the original branch */
 			(*tailptr)->flags |= OPFLAG_IN_DELAY_SLOT;
 			(*tailptr)->branch = desc;
-			(*tailptr)->prev = prev;
-			prev = *tailptr;
 
 			/* stop if we hit a page fault */
 			if ((*tailptr)->flags & OPFLAG_COMPILER_PAGE_FAULT)
@@ -339,7 +347,8 @@ static opcode_desc *describe_one(drcfe_state *drcfe, offs_t curpc, const opcode_
 
 static opcode_desc **build_sequence(drcfe_state *drcfe, opcode_desc **tailptr, int start, int end, UINT32 endflag)
 {
-	opcode_desc *prev = NULL;
+	UINT64 gprread = 0, gprwrite = 0;
+	UINT64 fprread = 0, fprwrite = 0;
 	int consecutive = 0;
 	int seqstart = -1;
 	int skipsleft = 0;
@@ -364,20 +373,12 @@ static opcode_desc **build_sequence(drcfe_state *drcfe, opcode_desc **tailptr, i
 			}
 
 			/* start a new sequence if we aren't already in the middle of one */
-			if (seqstart == -1 && skipsleft == 0)
-			{
-				/* tag all start-of-sequence instructions as needing TLB verification */
-				curdesc->flags |= OPFLAG_VALIDATE_TLB | OPFLAG_CAN_CAUSE_EXCEPTION;
+			if (seqstart == -1)
 				seqstart = descnum;
-			}
 
 			/* if we are the last instruction, indicate end-of-sequence and redispatch */
 			if (nextdesc == NULL)
-			{
-				curdesc->flags |= OPFLAG_END_SEQUENCE;
-				if (endflag != OPFLAG_RETURN_TO_START || nextdescnum == end)
-					curdesc->flags |= endflag;
-			}
+				curdesc->flags |= OPFLAG_END_SEQUENCE | endflag;
 
 			/* otherwise, do some analysis based on the next instruction */
 			else
@@ -406,20 +407,25 @@ static opcode_desc **build_sequence(drcfe_state *drcfe, opcode_desc **tailptr, i
 			if (curdesc->flags & OPFLAG_END_SEQUENCE)
 				consecutive = 0;
 
+			/* update register accumulators */
+			accumulate_live_info_forwards(curdesc, &gprread, &gprwrite, &fprread, &fprwrite);
+
 			/* if this is the end of a sequence, work backwards */
 			if (curdesc->flags & OPFLAG_END_SEQUENCE)
 			{
-				UINT32 reqmask[4] = { 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff };
 				int backdesc;
 
-				/* figure out which registers we *must* generate, assuming at the end all must be */
-				if (seqstart != -1)
-					for (backdesc = descnum; backdesc != seqstart - 1; backdesc--)
-						if (drcfe->desc_array[backdesc] != NULL)
-							accumulate_required_backwards(drcfe->desc_array[backdesc], reqmask);
+				/* loop until all the registers have been accounted for */
+				gprread = gprwrite = 0;
+				fprread = fprwrite = 0;
+				for (backdesc = descnum; backdesc != seqstart - 1; backdesc--)
+					if (drcfe->desc_array[backdesc] != NULL)
+						accumulate_live_info_backwards(drcfe->desc_array[backdesc], &gprread, &gprwrite, &fprread, &fprwrite);
 
 				/* reset the register states */
 				seqstart = -1;
+				gprread = gprwrite = 0;
+				fprread = fprwrite = 0;
 			}
 
 			/* if we have instructions remaining to be skipped, and this instruction is a branch target */
@@ -432,8 +438,6 @@ static opcode_desc **build_sequence(drcfe_state *drcfe, opcode_desc **tailptr, i
 			{
 				*tailptr = curdesc;
 				tailptr = &curdesc->next;
-				curdesc->prev = prev;
-				prev = curdesc;
 			}
 			else
 				desc_free(drcfe, curdesc);
@@ -455,38 +459,42 @@ static opcode_desc **build_sequence(drcfe_state *drcfe, opcode_desc **tailptr, i
 
 
 /*-------------------------------------------------
-    accumulate_required_backwards - recursively
+    accumulate_live_info_forwards - recursively
+    accumulate live register liveness information
+    walking in a forward direction
+-------------------------------------------------*/
+
+static void accumulate_live_info_forwards(opcode_desc *desc, UINT64 *gprread, UINT64 *gprwrite, UINT64 *fprread, UINT64 *fprwrite)
+{
+	/* set the initial information */
+	desc->gpr.liveread = (*gprread |= desc->gpr.used);
+	desc->gpr.livewrite = (*gprwrite |= desc->gpr.modified);
+	desc->fpr.liveread = (*fprread |= desc->fpr.used);
+	desc->fpr.livewrite = (*fprwrite |= desc->fpr.modified);
+
+	/* recursively handle delay slots */
+	if (desc->delay != NULL)
+		accumulate_live_info_forwards(desc->delay, gprread, gprwrite, fprread, fprwrite);
+}
+
+
+/*-------------------------------------------------
+    accumulate_live_info_backwards - recursively
     accumulate live register liveness information
     walking in a backwards direction
 -------------------------------------------------*/
 
-static void accumulate_required_backwards(opcode_desc *desc, UINT32 *reqmask)
+static void accumulate_live_info_backwards(opcode_desc *desc, UINT64 *gprread, UINT64 *gprwrite, UINT64 *fprread, UINT64 *fprwrite)
 {
 	/* recursively handle delay slots */
 	if (desc->delay != NULL)
-		accumulate_required_backwards(desc->delay, reqmask);
+		accumulate_live_info_backwards(desc->delay, gprread, gprwrite, fprread, fprwrite);
 
-	/* if this is a branch, we have to reset our requests */
-	if (desc->flags & OPFLAG_IS_BRANCH)
-		reqmask[0] = reqmask[1] = reqmask[2] = reqmask[3] = 0xffffffff;
-
-	/* determine the required registers */
-	desc->regreq[0] = desc->regout[0] & reqmask[0];
-	desc->regreq[1] = desc->regout[1] & reqmask[1];
-	desc->regreq[2] = desc->regout[2] & reqmask[2];
-	desc->regreq[3] = desc->regout[3] & reqmask[3];
-
-	/* any registers modified by this instruction aren't required upstream until referenced */
-	reqmask[0] &= ~desc->regout[0];
-	reqmask[1] &= ~desc->regout[1];
-	reqmask[2] &= ~desc->regout[2];
-	reqmask[3] &= ~desc->regout[3];
-
-	/* any registers required by this instruction now get marked required */
-	reqmask[0] |= desc->regin[0];
-	reqmask[1] |= desc->regin[1];
-	reqmask[2] |= desc->regin[2];
-	reqmask[3] |= desc->regin[3];
+	/* accumulate the info from this instruction */
+	desc->gpr.liveread &= (*gprread |= desc->gpr.used);
+	desc->gpr.livewrite &= (*gprwrite |= desc->gpr.modified);
+	desc->fpr.liveread &= (*fprread |= desc->fpr.used);
+	desc->fpr.livewrite &= (*fprwrite |= desc->fpr.modified);
 }
 
 

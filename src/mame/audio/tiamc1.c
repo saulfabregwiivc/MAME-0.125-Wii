@@ -33,7 +33,7 @@
 
 #include "driver.h"
 #include "streams.h"
-#include "includes/tiamc1.h"
+#include "sound/custom.h"
 
 #define CLOCK_DIVIDER 16
 #define BUF_LEN 100000
@@ -244,11 +244,11 @@ WRITE8_HANDLER( tiamc1_timer1_gate_w )
 }
 
 
-static STREAM_UPDATE( tiamc1_sound_update )
+static void tiamc1_sound_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
-	int count, o0, o1, o2, len, orval = 0;
+	int count, o0, o1, o2, len, or = 0;
 
-	len = samples * CLOCK_DIVIDER;
+	len = length * CLOCK_DIVIDER;
 
 	for (count = 0; count < len; count++) {
 		timer1_divider++;
@@ -271,24 +271,23 @@ static STREAM_UPDATE( tiamc1_sound_update )
 		o1 = timer8253_get_output(&timer0, 1) ? 1 : 0;
 		o2 = timer8253_get_output(&timer0, 2) ? 1 : 0;
 
-		orval = (orval << 1) | (((o0 | o1) ^ 0xff) & o2);
+		or = (or << 1) | (((o0 | o1) ^ 0xff) & o2);
 
 		if ((count + 1) % CLOCK_DIVIDER == 0) {
-			outputs[0][count / CLOCK_DIVIDER] = orval ? 0x2828 : 0;
-			orval = 0;
+			outputs[0][count / CLOCK_DIVIDER] = or ? 0x2828 : 0;
+			or = 0;
 		}
 	}
 }
 
-static DEVICE_START( tiamc1_sound )
+void *tiamc1_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
 	int i, j;
 
 	timer8253_reset(&timer0);
 	timer8253_reset(&timer1);
 
-	channel = stream_create(device, 0, 1, device->clock / CLOCK_DIVIDER, 0, tiamc1_sound_update);
+	channel = stream_create(0, 1, clock / CLOCK_DIVIDER, 0, tiamc1_sound_update);
 
 	timer1_divider = 0;
 
@@ -296,33 +295,20 @@ static DEVICE_START( tiamc1_sound )
 		struct timer8253struct *t = (i ? &timer1 : &timer0);
 
 		for (j = 0; j < 3; j++) {
-			state_save_register_item(machine, "channel", NULL, i * 3 + j, t->channel[j].count);
-			state_save_register_item(machine, "channel", NULL, i * 3 + j, t->channel[j].cnval);
-			state_save_register_item(machine, "channel", NULL, i * 3 + j, t->channel[j].bcdMode);
-			state_save_register_item(machine, "channel", NULL, i * 3 + j, t->channel[j].cntMode);
-			state_save_register_item(machine, "channel", NULL, i * 3 + j, t->channel[j].valMode);
-			state_save_register_item(machine, "channel", NULL, i * 3 + j, t->channel[j].gate);
-			state_save_register_item(machine, "channel", NULL, i * 3 + j, t->channel[j].output);
-			state_save_register_item(machine, "channel", NULL, i * 3 + j, t->channel[j].loadCnt);
-			state_save_register_item(machine, "channel", NULL, i * 3 + j, t->channel[j].enable);
+			state_save_register_item("channel", i * 3 + j, t->channel[j].count);
+			state_save_register_item("channel", i * 3 + j, t->channel[j].cnval);
+			state_save_register_item("channel", i * 3 + j, t->channel[j].bcdMode);
+			state_save_register_item("channel", i * 3 + j, t->channel[j].cntMode);
+			state_save_register_item("channel", i * 3 + j, t->channel[j].valMode);
+			state_save_register_item("channel", i * 3 + j, t->channel[j].gate);
+			state_save_register_item("channel", i * 3 + j, t->channel[j].output);
+			state_save_register_item("channel", i * 3 + j, t->channel[j].loadCnt);
+			state_save_register_item("channel", i * 3 + j, t->channel[j].enable);
 		}
 	}
 
-	state_save_register_global(machine, timer1_divider);
+	state_save_register_global(timer1_divider);
+
+	return channel;
 }
-
-
-DEVICE_GET_INFO( tiamc1_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(tiamc1_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "TIA-MC1 Custom");				break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
 

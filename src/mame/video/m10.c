@@ -11,6 +11,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "m10.h"
 
 static tilemap *		tx_tilemap;
@@ -19,8 +20,8 @@ static UINT32			extyoffs[32*8];
 
 static const gfx_layout backlayout =
 {
-	8,8*32,	/* 8*(8*32) characters */
-	4,		/* 4 characters */
+	8,8*32,	/* 8*8 characters */
+	4,		/* 256 characters */
 	1,		/* 1 bit per pixel */
 	{ 0 },
 	{ 0, 1, 2, 3, 4, 5, 6, 7 },
@@ -42,6 +43,8 @@ static const gfx_layout charlayout =
 
 static UINT32 tilemap_scan(UINT32 col,UINT32 row,UINT32 num_cols,UINT32 num_rows)
 {
+	//m10_state *state = Machine->driver_data;
+
 	return (31-col)*32 + row;
 }
 
@@ -62,33 +65,22 @@ WRITE8_HANDLER( m10_colorram_w )
 }
 
 
-WRITE8_HANDLER( m10_chargen_w )
-{
-	m10_state *state = (m10_state *)space->machine->driver_data;
-
-	if (state->chargen[offset] != data)
-	{
-		state->chargen[offset] = data;
-		gfx_element_mark_dirty(back_gfx, offset >> (3+5));
-	}
-}
-
-
 WRITE8_HANDLER( m15_chargen_w )
 {
-	m10_state *state = (m10_state *)space->machine->driver_data;
+	m10_state *state = machine->driver_data;
 
 	if (state->chargen[offset] != data)
 	{
 		state->chargen[offset] = data;
-		gfx_element_mark_dirty(space->machine->gfx[0],offset >> 3);
+		/* not very effective ... dirty would be better */
+		decodechar(machine->gfx[0],offset >> 3,state->chargen);
 	}
 }
 
 
-INLINE void plot_pixel_m10(running_machine *machine, bitmap_t *bm, int x, int y, int col)
+INLINE void plot_pixel_m10(bitmap_t *bm, int x, int y, int col)
 {
-	m10_state *state = (m10_state *)machine->driver_data;
+	m10_state *state = Machine->driver_data;
 
 	if (!state->flip)
 		*BITMAP_ADDR16(bm, y, x) = col;
@@ -99,18 +91,19 @@ INLINE void plot_pixel_m10(running_machine *machine, bitmap_t *bm, int x, int y,
 
 VIDEO_START( m10 )
 {
-	m10_state *state = (m10_state *)machine->driver_data;
+	//m10_state *state = machine->driver_data;
 	int i;
 
 	for (i=0;i<32*8;i++)
 		extyoffs[i] = i*8;
 
-	tx_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan,8,8,32,32);
+	tx_tilemap = tilemap_create(get_tile_info,tilemap_scan,8,8,32,32);
 	tilemap_set_transparent_pen(tx_tilemap, 0);
 	tilemap_set_scrolldx(tx_tilemap, 0, 62);
 	tilemap_set_scrolldy(tx_tilemap, 0, 0);
 
-	back_gfx = gfx_element_alloc(machine, &backlayout, state->chargen, 8, 0);
+	back_gfx = allocgfx(&backlayout);
+	back_gfx->total_colors = 8;
 
 	machine->gfx[1] = back_gfx;
 	return ;
@@ -118,11 +111,14 @@ VIDEO_START( m10 )
 
 VIDEO_START( m15 )
 {
-	m10_state *state = (m10_state *)machine->driver_data;
+	m10_state *state = machine->driver_data;
 
-	machine->gfx[0] = gfx_element_alloc(machine, &charlayout, state->chargen, 8, 0);
+	machine->gfx[0] = allocgfx(&charlayout);
+	machine->gfx[0]->total_colors = 8;
 
-	tx_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan,8,8,32,32);
+	decodegfx(machine->gfx[0], state->chargen,0,256);
+
+	tx_tilemap = tilemap_create(get_tile_info,tilemap_scan,8,8,32,32);
 	tilemap_set_scrolldx(tx_tilemap, 0, 116);
 	tilemap_set_scrolldy(tx_tilemap, 0, 0);
 
@@ -136,26 +132,27 @@ VIDEO_START( m15 )
 ***************************************************************************/
 VIDEO_UPDATE( m10 )
 {
-	m10_state *state = (m10_state *)screen->machine->driver_data;
+	m10_state *state = screen->machine->driver_data;
 	int offs;
 	static const int color[4]= { 3, 3, 5, 5 };
 	static const int xpos[4] = { 4*8, 26*8, 7*8, 6*8};
 	int i;
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
+	decodegfx(back_gfx, state->chargen,0,4);
 	for (i=0;i<4;i++)
 		if (state->flip)
-			drawgfx_opaque(bitmap, cliprect, back_gfx, i, color[i], 1, 1, 31*8 - xpos[i], 6);
+			drawgfx(bitmap, back_gfx, i, color[i], 1, 1, 31*8 - xpos[i], 6, cliprect, 0, 0);
 		else
-			drawgfx_opaque(bitmap, cliprect, back_gfx, i, color[i], 0, 0, xpos[i], 0);
+			drawgfx(bitmap, back_gfx, i, color[i], 0, 0, xpos[i], 0, cliprect, 0, 0);
 
 	if (state->bottomline)
 	{
 		int y;
 
 		for (y = IREMM10_VBEND;y < IREMM10_VBSTART;y++)
-			plot_pixel_m10(screen->machine, bitmap,16,y,1);
+			plot_pixel_m10(bitmap,16,y,1);
 	}
 
 	for (offs = videoram_size - 1;offs >= 0;offs--)
@@ -175,7 +172,7 @@ VIDEO_UPDATE( m10 )
 ***************************************************************************/
 VIDEO_UPDATE( m15 )
 {
-	m10_state *state = (m10_state *)screen->machine->driver_data;
+	m10_state *state = screen->machine->driver_data;
 	int offs;
 
 	for (offs = videoram_size - 1;offs >= 0;offs--)

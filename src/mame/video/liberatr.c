@@ -124,8 +124,8 @@ static void liberatr_init_planet(running_machine *machine, planet *liberatr_plan
 {
 	UINT16 longitude;
 
-	const UINT8 *latitude_scale = memory_region(machine, "user1");
-	const UINT8 *longitude_scale = memory_region(machine, "user2");
+	const UINT8 *latitude_scale = memory_region(REGION_USER1);
+	const UINT8 *longitude_scale = memory_region(REGION_USER2);
 
 	/* for each starting longitude */
 	for (longitude = 0; longitude < 0x100; longitude++)
@@ -227,7 +227,7 @@ static void liberatr_init_planet(running_machine *machine, planet *liberatr_plan
            many segments it will take to store the description, allocate the
            space for it and copy the data to it.
         */
-		buffer = auto_alloc_array(machine, UINT8, 2*(128 + total_segment_count));
+		buffer = auto_malloc(2*(128 + total_segment_count));
 
 		liberatr_planet->frames[longitude] = buffer;
 
@@ -267,15 +267,15 @@ static void liberatr_init_planet(running_machine *machine, planet *liberatr_plan
 
 VIDEO_START( liberatr )
 {
-	liberatr_videoram = auto_alloc_array(machine, UINT8, 0x10000);
+	liberatr_videoram = auto_malloc(0x10000);
 
 	/* allocate the planet descriptor structure */
-	liberatr_planets[0] = auto_alloc(machine, planet);
-	liberatr_planets[1] = auto_alloc(machine, planet);
+	liberatr_planets[0] = auto_malloc(sizeof(planet));
+	liberatr_planets[1] = auto_malloc(sizeof(planet));
 
 	/* for each planet in the planet ROMs */
-	liberatr_init_planet(machine, liberatr_planets[0], &memory_region(machine, "gfx1")[0x2000]);
-	liberatr_init_planet(machine, liberatr_planets[1], &memory_region(machine, "gfx1")[0x0000]);
+	liberatr_init_planet(machine, liberatr_planets[0], &memory_region(REGION_GFX1)[0x2000]);
+	liberatr_init_planet(machine, liberatr_planets[1], &memory_region(REGION_GFX1)[0x0000]);
 }
 
 
@@ -363,7 +363,7 @@ VIDEO_UPDATE( liberatr )
 	pen_t pens[NUM_PENS];
 	get_pens(pens);
 
-	bitmap_fill(bitmap, cliprect, RGB_BLACK);
+	fillbitmap(bitmap, RGB_BLACK, cliprect);
 	liberatr_draw_planet(bitmap, pens);
 	liberatr_draw_bitmap(bitmap, pens);
 

@@ -25,10 +25,8 @@
  *
  *****************************************************************************/
 
-#pragma once
-
-#ifndef __SH2_H__
-#define __SH2_H__
+#ifndef _SH2_H
+#define _SH2_H
 
 #include "cpuintrf.h"
 
@@ -51,44 +49,35 @@
 #define SH2_INT_15		15
 #define SH2_INT_ABUS	16
 
-enum
-{
+enum {
 	SH2_PC=1, SH2_SR, SH2_PR, SH2_GBR, SH2_VBR, SH2_MACH, SH2_MACL,
 	SH2_R0, SH2_R1, SH2_R2, SH2_R3, SH2_R4, SH2_R5, SH2_R6, SH2_R7,
 	SH2_R8, SH2_R9, SH2_R10, SH2_R11, SH2_R12, SH2_R13, SH2_R14, SH2_R15, SH2_EA
 };
 
-typedef struct _sh2_cpu_core sh2_cpu_core;
-struct _sh2_cpu_core
+enum
 {
-	int is_slave;
-	int  (*dma_callback_kludge)(UINT32 src, UINT32 dst, UINT32 data, int size);
+	CPUINFO_INT_SH2_FRT_INPUT = CPUINFO_INT_CPU_SPECIFIC
 };
 
-extern CPU_GET_INFO( sh1 );
-extern CPU_GET_INFO( sh2 );
+enum
+{
+	CPUINFO_PTR_SH2_FTCSR_READ_CALLBACK = CPUINFO_PTR_CPU_SPECIFIC,
+};
 
-#define CPU_SH1 CPU_GET_INFO_NAME( sh1 )
-#define CPU_SH2 CPU_GET_INFO_NAME( sh2 )
+struct sh2_config
+{
+  int is_slave;
+};
+
+extern void sh2_get_info(UINT32 state, cpuinfo *info);
 
 WRITE32_HANDLER( sh2_internal_w );
 READ32_HANDLER( sh2_internal_r );
 
-void sh2_set_ftcsr_read_callback(const device_config *device, void (*callback)(UINT32));
-void sh2_set_frt_input(const device_config *device, int state);
+#ifdef ENABLE_DEBUGGER
+extern unsigned DasmSH2( char *dst, unsigned pc, UINT16 opcode );
+#endif
 
-/***************************************************************************
-    COMPILER-SPECIFIC OPTIONS
-***************************************************************************/
+#endif /* _SH2_H */
 
-#define SH2DRC_STRICT_VERIFY		0x0001			/* verify all instructions */
-#define SH2DRC_FLUSH_PC			0x0002			/* flush the PC value before each memory access */
-#define SH2DRC_STRICT_PCREL		0x0004			/* do actual loads on MOVLI/MOVWI instead of collapsing to immediates */
-
-#define SH2DRC_COMPATIBLE_OPTIONS	(SH2DRC_STRICT_VERIFY | SH2DRC_FLUSH_PC | SH2DRC_STRICT_PCREL)
-#define SH2DRC_FASTEST_OPTIONS	(0)
-
-void sh2drc_set_options(const device_config *device, UINT32 options);
-void sh2drc_add_pcflush(const device_config *device, offs_t address);
-
-#endif /* __SH2_H__ */

@@ -273,6 +273,7 @@
 **************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/adsp2100/adsp2100.h"
 #include "cpu/mips/mips3.h"
 #include "audio/dcs.h"
@@ -448,6 +449,8 @@
 static UINT32 *rambase, *rombase;
 static size_t ramsize;
 
+static int speedup_index;
+
 static UINT32 *nile_regs;
 static UINT16 nile_irq_state;
 static UINT16 ide_irq_state;
@@ -473,7 +476,7 @@ static UINT8 cmos_unlocked;
 static UINT32 *timekeeper_nvram;
 static size_t timekeeper_nvram_size;
 
-static const device_config *voodoo_device;
+static UINT8 voodoo_type;
 static UINT8 dcs_idma_cs;
 
 static int dynamic_count;
@@ -481,8 +484,8 @@ static struct dynamic_address
 {
 	offs_t			start;
 	offs_t			end;
-	read32_space_func	mread;
-	write32_space_func mwrite;
+	read32_machine_func	mread;
+	write32_machine_func mwrite;
 	read32_device_func	dread;
 	write32_device_func dwrite;
 	const device_config *device;
@@ -499,7 +502,7 @@ static struct dynamic_address
  *
  *************************************/
 
-static STATE_POSTLOAD( vegas_postload );
+static void vblank_assert(int state);
 static TIMER_CALLBACK( nile_timer_callback );
 static void ide_interrupt(const device_config *device, int state);
 static void remap_dynamic_addresses(running_machine *machine);
@@ -512,10 +515,44 @@ static void remap_dynamic_addresses(running_machine *machine);
  *
  *************************************/
 
+static void vegas_exit(running_machine *machine)
+{
+	voodoo_exit(0);
+}
+
+
+static VIDEO_START( vegas_voodoo2 )
+{
+	add_exit_callback(machine, vegas_exit);
+
+	voodoo_start(0, machine->primary_screen, VOODOO_2, 2, 4, 4);
+	voodoo_set_vblank_callback(0, vblank_assert);
+}
+
+
+static VIDEO_START( vegas_voodoo_banshee )
+{
+	add_exit_callback(machine, vegas_exit);
+
+	voodoo_start(0, machine->primary_screen, VOODOO_BANSHEE, 16, 16, 0);
+	voodoo_set_vblank_callback(0, vblank_assert);
+}
+
+
+static VIDEO_START( vegas_voodoo3 )
+{
+	add_exit_callback(machine, vegas_exit);
+
+	voodoo_start(0, machine->primary_screen, VOODOO_3, 16, 16, 16);
+	voodoo_set_vblank_callback(0, vblank_assert);
+}
+
+
 static VIDEO_UPDATE( vegas )
 {
-	return voodoo_update(voodoo_device, bitmap, cliprect) ? 0 : UPDATE_HAS_NOT_CHANGED;
+	return voodoo_update(0, bitmap, cliprect) ? 0 : UPDATE_HAS_NOT_CHANGED;
 }
+
 
 
 /*************************************
@@ -524,74 +561,62 @@ static VIDEO_UPDATE( vegas )
  *
  *************************************/
 
-static MACHINE_START( vegas )
-{
-	voodoo_device = devtag_get_device(machine, "voodoo");
-
-	/* allocate timers for the NILE */
-	timer[0] = timer_alloc(machine, NULL, NULL);
-	timer[1] = timer_alloc(machine, NULL, NULL);
-	timer[2] = timer_alloc(machine, nile_timer_callback, NULL);
-	timer[3] = timer_alloc(machine, nile_timer_callback, NULL);
-
-	/* identify our sound board */
-	if (cputag_get_cpu(machine, "dsio") != NULL)
-		dcs_idma_cs = 6;
-	else if (cputag_get_cpu(machine, "denver") != NULL)
-		dcs_idma_cs = 7;
-	else
-		dcs_idma_cs = 0;
-
-	/* set the fastest DRC options, but strict verification */
-	mips3drc_set_options(cputag_get_cpu(machine, "maincpu"), MIPS3DRC_FASTEST_OPTIONS + MIPS3DRC_STRICT_VERIFY + MIPS3DRC_FLUSH_PC);
-
-	/* configure fast RAM regions for DRC */
-	mips3drc_add_fastram(cputag_get_cpu(machine, "maincpu"), 0x00000000, ramsize - 1, FALSE, rambase);
-	mips3drc_add_fastram(cputag_get_cpu(machine, "maincpu"), 0x1fc00000, 0x1fc7ffff, TRUE, rombase);
-
-	/* register for save states */
-	state_save_register_global(machine, nile_irq_state);
-	state_save_register_global(machine, ide_irq_state);
-	state_save_register_global_array(machine, pci_bridge_regs);
-	state_save_register_global_array(machine, pci_ide_regs);
-	state_save_register_global_array(machine, pci_3dfx_regs);
-	state_save_register_global(machine, vblank_state);
-	state_save_register_global_array(machine, sio_data);
-	state_save_register_global(machine, sio_irq_clear);
-	state_save_register_global(machine, sio_irq_enable);
-	state_save_register_global(machine, sio_irq_state);
-	state_save_register_global(machine, sio_led_state);
-	state_save_register_global(machine, pending_analog_read);
-	state_save_register_global(machine, cmos_unlocked);
-	state_save_register_postload(machine, vegas_postload, NULL);
-}
-
-
 static MACHINE_RESET( vegas )
 {
+	/* set the fastest DRC options, but strict verification */
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_DRC_OPTIONS, MIPS3DRC_FASTEST_OPTIONS + MIPS3DRC_STRICT_VERIFY + MIPS3DRC_FLUSH_PC);
+
+	/* configure fast RAM regions for DRC */
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_SELECT, 0);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_START, 0x00000000);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_END, ramsize - 1);
+	cpunum_set_info_ptr(0, CPUINFO_PTR_MIPS3_FASTRAM_BASE, rambase);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_READONLY, 0);
+
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_SELECT, 1);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_START, 0x1fc00000);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_END, 0x1fc7ffff);
+	cpunum_set_info_ptr(0, CPUINFO_PTR_MIPS3_FASTRAM_BASE, rombase);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_READONLY, 1);
+
+	/* allocate timers for the NILE */
+	timer[0] = timer_alloc(NULL, NULL);
+	timer[1] = timer_alloc(NULL, NULL);
+	timer[2] = timer_alloc(nile_timer_callback, NULL);
+	timer[3] = timer_alloc(nile_timer_callback, NULL);
+
 	/* reset dynamic addressing */
 	memset(nile_regs, 0, 0x1000);
 	memset(pci_ide_regs, 0, sizeof(pci_ide_regs));
 	memset(pci_3dfx_regs, 0, sizeof(pci_3dfx_regs));
 
 	/* reset the DCS system if we have one */
-	if (cputag_get_cpu(machine, "dcs2") != NULL || cputag_get_cpu(machine, "dsio") != NULL || cputag_get_cpu(machine, "denver") != NULL)
+	if (mame_find_cpu_index(machine, "dcs2") != -1 || mame_find_cpu_index(machine, "dsio") != -1 || mame_find_cpu_index(machine, "denver") != -1)
 	{
 		dcs_reset_w(1);
 		dcs_reset_w(0);
 	}
 
+	/* reset subsystems */
+	devtag_reset(machine, IDE_CONTROLLER, "ide");
+	voodoo_reset(0);
+	smc91c94_reset();
+
 	/* initialize IRQ states */
 	ide_irq_state = 0;
 	nile_irq_state = 0;
 	sio_irq_state = 0;
+
+	/* find out what type of voodoo we have */
+	voodoo_type = voodoo_get_type(0);
+	if (mame_find_cpu_index(machine, "dsio") != -1)
+		dcs_idma_cs = 6;
+	else if (mame_find_cpu_index(machine, "denver") != -1)
+		dcs_idma_cs = 7;
+	else
+		dcs_idma_cs = 0;
 }
 
-
-static STATE_POSTLOAD( vegas_postload )
-{
-	remap_dynamic_addresses(machine);
-}
 
 
 /*************************************
@@ -616,7 +641,7 @@ static WRITE32_HANDLER( timekeeper_w )
 		cmos_unlocked = 0;
 	}
 	else
-		logerror("%08X:timekeeper_w(%04X,%08X & %08X) without CMOS unlocked\n", cpu_get_pc(space->cpu), offset, data, mem_mask);
+		logerror("%08X:timekeeper_w(%04X,%08X & %08X) without CMOS unlocked\n", activecpu_get_pc(), offset, data, mem_mask);
 }
 
 
@@ -635,7 +660,7 @@ static READ32_HANDLER( timekeeper_r )
 	{
 		/* get the time */
 		mame_system_time systime;
-		mame_get_base_datetime(space->machine, &systime);
+		mame_get_base_datetime(machine, &systime);
 
 		/* return portions thereof */
 		switch (offset*4)
@@ -699,7 +724,7 @@ static READ32_HANDLER( pci_bridge_r )
 	}
 
 	if (LOG_PCI)
-		logerror("%06X:PCI bridge read: reg %d = %08X\n", cpu_get_pc(space->cpu), offset, result);
+		logerror("%06X:PCI bridge read: reg %d = %08X\n", activecpu_get_pc(), offset, result);
 	return result;
 }
 
@@ -708,7 +733,7 @@ static WRITE32_HANDLER( pci_bridge_w )
 {
 	pci_bridge_regs[offset] = data;
 	if (LOG_PCI)
-		logerror("%06X:PCI bridge write: reg %d = %08X\n", cpu_get_pc(space->cpu), offset, data);
+		logerror("%06X:PCI bridge write: reg %d = %08X\n", activecpu_get_pc(), offset, data);
 }
 
 
@@ -737,7 +762,7 @@ static READ32_HANDLER( pci_ide_r )
 	}
 
 	if (LOG_PCI)
-		logerror("%06X:PCI IDE read: reg %d = %08X\n", cpu_get_pc(space->cpu), offset, result);
+		logerror("%06X:PCI IDE read: reg %d = %08X\n", activecpu_get_pc(), offset, result);
 	return result;
 }
 
@@ -750,26 +775,26 @@ static WRITE32_HANDLER( pci_ide_w )
 	{
 		case 0x04:		/* address register */
 			pci_ide_regs[offset] &= 0xfffffff0;
-			remap_dynamic_addresses(space->machine);
+			remap_dynamic_addresses(machine);
 			break;
 
 		case 0x05:		/* address register */
 			pci_ide_regs[offset] &= 0xfffffffc;
-			remap_dynamic_addresses(space->machine);
+			remap_dynamic_addresses(machine);
 			break;
 
 		case 0x08:		/* address register */
 			pci_ide_regs[offset] &= 0xfffffff0;
-			remap_dynamic_addresses(space->machine);
+			remap_dynamic_addresses(machine);
 			break;
 
 		case 0x14:		/* interrupt pending */
 			if (data & 4)
-				ide_interrupt(devtag_get_device(space->machine, "ide"), 0);
+				ide_interrupt(device_list_find_by_tag(machine->config->devicelist, IDE_CONTROLLER, "ide"), 0);
 			break;
 	}
 	if (LOG_PCI)
-		logerror("%06X:PCI IDE write: reg %d = %08X\n", cpu_get_pc(space->cpu), offset, data);
+		logerror("%06X:PCI IDE write: reg %d = %08X\n", activecpu_get_pc(), offset, data);
 }
 
 
@@ -782,7 +807,6 @@ static WRITE32_HANDLER( pci_ide_w )
 
 static READ32_HANDLER( pci_3dfx_r )
 {
-	int voodoo_type = voodoo_get_type(voodoo_device);
 	UINT32 result = pci_3dfx_regs[offset];
 
 	switch (offset)
@@ -808,15 +832,13 @@ static READ32_HANDLER( pci_3dfx_r )
 	}
 
 	if (LOG_PCI)
-		logerror("%06X:PCI 3dfx read: reg %d = %08X\n", cpu_get_pc(space->cpu), offset, result);
+		logerror("%06X:PCI 3dfx read: reg %d = %08X\n", activecpu_get_pc(), offset, result);
 	return result;
 }
 
 
 static WRITE32_HANDLER( pci_3dfx_w )
 {
-	int voodoo_type = voodoo_get_type(voodoo_device);
-
 	pci_3dfx_regs[offset] = data;
 
 	switch (offset)
@@ -826,14 +848,14 @@ static WRITE32_HANDLER( pci_3dfx_w )
 				pci_3dfx_regs[offset] &= 0xff000000;
 			else
 				pci_3dfx_regs[offset] &= 0xfe000000;
-			remap_dynamic_addresses(space->machine);
+			remap_dynamic_addresses(machine);
 			break;
 
 		case 0x05:		/* address register */
 			if (voodoo_type >= VOODOO_BANSHEE)
 			{
 				pci_3dfx_regs[offset] &= 0xfe000000;
-				remap_dynamic_addresses(space->machine);
+				remap_dynamic_addresses(machine);
 			}
 			break;
 
@@ -841,7 +863,7 @@ static WRITE32_HANDLER( pci_3dfx_w )
 			if (voodoo_type >= VOODOO_BANSHEE)
 			{
 				pci_3dfx_regs[offset] &= 0xffffff00;
-				remap_dynamic_addresses(space->machine);
+				remap_dynamic_addresses(machine);
 			}
 			break;
 
@@ -849,17 +871,17 @@ static WRITE32_HANDLER( pci_3dfx_w )
 			if (voodoo_type >= VOODOO_BANSHEE)
 			{
 				pci_3dfx_regs[offset] &= 0xffff0000;
-				remap_dynamic_addresses(space->machine);
+				remap_dynamic_addresses(machine);
 			}
 			break;
 
 		case 0x10:		/* initEnable register */
-			voodoo_set_init_enable(voodoo_device, data);
+			voodoo_set_init_enable(0, data);
 			break;
 
 	}
 	if (LOG_PCI)
-		logerror("%06X:PCI 3dfx write: reg %d = %08X\n", cpu_get_pc(space->cpu), offset, data);
+		logerror("%06X:PCI 3dfx write: reg %d = %08X\n", activecpu_get_pc(), offset, data);
 }
 
 
@@ -870,7 +892,7 @@ static WRITE32_HANDLER( pci_3dfx_w )
  *
  *************************************/
 
-static void update_nile_irqs(running_machine *machine)
+static void update_nile_irqs(void)
 {
 	UINT32 intctll = nile_regs[NREG_INTCTRL+0];
 	UINT32 intctlh = nile_regs[NREG_INTCTRL+1];
@@ -922,12 +944,12 @@ static void update_nile_irqs(running_machine *machine)
 		if (irq[i])
 		{
 			if (LOG_NILE_IRQS) logerror(" 1");
-			cputag_set_input_line(machine, "maincpu", MIPS3_IRQ0 + i, ASSERT_LINE);
+			cpunum_set_input_line(Machine, 0, MIPS3_IRQ0 + i, ASSERT_LINE);
 		}
 		else
 		{
 			if (LOG_NILE_IRQS) logerror(" 0");
-			cputag_set_input_line(machine, "maincpu", MIPS3_IRQ0 + i, CLEAR_LINE);
+			cpunum_set_input_line(Machine, 0, MIPS3_IRQ0 + i, CLEAR_LINE);
 		}
 	}
 	if (LOG_NILE_IRQS) logerror("\n");
@@ -955,7 +977,7 @@ static TIMER_CALLBACK( nile_timer_callback )
 	if (which == 3)
 		nile_irq_state |= 1 << 5;
 
-	update_nile_irqs(machine);
+	update_nile_irqs();
 }
 
 
@@ -975,37 +997,37 @@ static READ32_HANDLER( nile_r )
 	{
 		case NREG_CPUSTAT+0:	/* CPU status */
 		case NREG_CPUSTAT+1:	/* CPU status */
-			if (LOG_NILE) logerror("%08X:NILE READ: CPU status(%03X) = %08X\n", cpu_get_pc(space->cpu), offset*4, result);
+			if (LOG_NILE) logerror("%08X:NILE READ: CPU status(%03X) = %08X\n", activecpu_get_pc(), offset*4, result);
 			logit = 0;
 			break;
 
 		case NREG_INTCTRL+0:	/* Interrupt control */
 		case NREG_INTCTRL+1:	/* Interrupt control */
-			if (LOG_NILE) logerror("%08X:NILE READ: interrupt control(%03X) = %08X\n", cpu_get_pc(space->cpu), offset*4, result);
+			if (LOG_NILE) logerror("%08X:NILE READ: interrupt control(%03X) = %08X\n", activecpu_get_pc(), offset*4, result);
 			logit = 0;
 			break;
 
 		case NREG_INTSTAT0+0:	/* Interrupt status 0 */
 		case NREG_INTSTAT0+1:	/* Interrupt status 0 */
-			if (LOG_NILE) logerror("%08X:NILE READ: interrupt status 0(%03X) = %08X\n", cpu_get_pc(space->cpu), offset*4, result);
+			if (LOG_NILE) logerror("%08X:NILE READ: interrupt status 0(%03X) = %08X\n", activecpu_get_pc(), offset*4, result);
 			logit = 0;
 			break;
 
 		case NREG_INTSTAT1+0:	/* Interrupt status 1 */
 		case NREG_INTSTAT1+1:	/* Interrupt status 1 */
-			if (LOG_NILE) logerror("%08X:NILE READ: interrupt status 1/enable(%03X) = %08X\n", cpu_get_pc(space->cpu), offset*4, result);
+			if (LOG_NILE) logerror("%08X:NILE READ: interrupt status 1/enable(%03X) = %08X\n", activecpu_get_pc(), offset*4, result);
 			logit = 0;
 			break;
 
 		case NREG_INTCLR+0:		/* Interrupt clear */
 		case NREG_INTCLR+1:		/* Interrupt clear */
-			if (LOG_NILE) logerror("%08X:NILE READ: interrupt clear(%03X) = %08X\n", cpu_get_pc(space->cpu), offset*4, result);
+			if (LOG_NILE) logerror("%08X:NILE READ: interrupt clear(%03X) = %08X\n", activecpu_get_pc(), offset*4, result);
 			logit = 0;
 			break;
 
 		case NREG_INTPPES+0:	/* PCI Interrupt control */
 		case NREG_INTPPES+1:	/* PCI Interrupt control */
-			if (LOG_NILE) logerror("%08X:NILE READ: PCI interrupt control(%03X) = %08X\n", cpu_get_pc(space->cpu), offset*4, result);
+			if (LOG_NILE) logerror("%08X:NILE READ: PCI interrupt control(%03X) = %08X\n", activecpu_get_pc(), offset*4, result);
 			logit = 0;
 			break;
 
@@ -1032,7 +1054,7 @@ static READ32_HANDLER( nile_r )
 				result = nile_regs[offset + 1] = attotime_to_double(timer_timeleft(timer[which])) * (double)SYSTEM_CLOCK;
 			}
 
-			if (LOG_TIMERS) logerror("%08X:NILE READ: timer %d counter(%03X) = %08X\n", cpu_get_pc(space->cpu), which, offset*4, result);
+			if (LOG_TIMERS) logerror("%08X:NILE READ: timer %d counter(%03X) = %08X\n", activecpu_get_pc(), which, offset*4, result);
 			logit = 0;
 			break;
 
@@ -1067,13 +1089,13 @@ static READ32_HANDLER( nile_r )
 		case NREG_BAR7:
 		case NREG_BAR8:
 		case NREG_BARB:
-			result = pci_bridge_r(space, offset & 0x3f, mem_mask);
+			result = pci_bridge_r(machine, offset & 0x3f, mem_mask);
 			break;
 
 	}
 
 	if (LOG_NILE && logit)
-		logerror("%06X:nile read from offset %03X = %08X\n", cpu_get_pc(space->cpu), offset*4, result);
+		logerror("%06X:nile read from offset %03X = %08X\n", activecpu_get_pc(), offset*4, result);
 	return result;
 }
 
@@ -1089,42 +1111,42 @@ static WRITE32_HANDLER( nile_w )
 	{
 		case NREG_CPUSTAT+0:	/* CPU status */
 		case NREG_CPUSTAT+1:	/* CPU status */
-			if (LOG_NILE) logerror("%08X:NILE WRITE: CPU status(%03X) = %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, data, mem_mask);
+			if (LOG_NILE) logerror("%08X:NILE WRITE: CPU status(%03X) = %08X & %08X\n", activecpu_get_pc(), offset*4, data, mem_mask);
 			logit = 0;
 			break;
 
 		case NREG_INTCTRL+0:	/* Interrupt control */
 		case NREG_INTCTRL+1:	/* Interrupt control */
-			if (LOG_NILE) logerror("%08X:NILE WRITE: interrupt control(%03X) = %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, data, mem_mask);
+			if (LOG_NILE) logerror("%08X:NILE WRITE: interrupt control(%03X) = %08X & %08X\n", activecpu_get_pc(), offset*4, data, mem_mask);
 			logit = 0;
-			update_nile_irqs(space->machine);
+			update_nile_irqs();
 			break;
 
 		case NREG_INTSTAT0+0:	/* Interrupt status 0 */
 		case NREG_INTSTAT0+1:	/* Interrupt status 0 */
-			if (LOG_NILE) logerror("%08X:NILE WRITE: interrupt status 0(%03X) = %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, data, mem_mask);
+			if (LOG_NILE) logerror("%08X:NILE WRITE: interrupt status 0(%03X) = %08X & %08X\n", activecpu_get_pc(), offset*4, data, mem_mask);
 			logit = 0;
-			update_nile_irqs(space->machine);
+			update_nile_irqs();
 			break;
 
 		case NREG_INTSTAT1+0:	/* Interrupt status 1 */
 		case NREG_INTSTAT1+1:	/* Interrupt status 1 */
-			if (LOG_NILE) logerror("%08X:NILE WRITE: interrupt status 1/enable(%03X) = %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, data, mem_mask);
+			if (LOG_NILE) logerror("%08X:NILE WRITE: interrupt status 1/enable(%03X) = %08X & %08X\n", activecpu_get_pc(), offset*4, data, mem_mask);
 			logit = 0;
-			update_nile_irqs(space->machine);
+			update_nile_irqs();
 			break;
 
 		case NREG_INTCLR+0:		/* Interrupt clear */
 		case NREG_INTCLR+1:		/* Interrupt clear */
-			if (LOG_NILE) logerror("%08X:NILE WRITE: interrupt clear(%03X) = %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, data, mem_mask);
+			if (LOG_NILE) logerror("%08X:NILE WRITE: interrupt clear(%03X) = %08X & %08X\n", activecpu_get_pc(), offset*4, data, mem_mask);
 			logit = 0;
 			nile_irq_state &= ~(nile_regs[offset] & ~0xf00);
-			update_nile_irqs(space->machine);
+			update_nile_irqs();
 			break;
 
 		case NREG_INTPPES+0:	/* PCI Interrupt control */
 		case NREG_INTPPES+1:	/* PCI Interrupt control */
-			if (LOG_NILE) logerror("%08X:NILE WRITE: PCI interrupt control(%03X) = %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, data, mem_mask);
+			if (LOG_NILE) logerror("%08X:NILE WRITE: PCI interrupt control(%03X) = %08X & %08X\n", activecpu_get_pc(), offset*4, data, mem_mask);
 			logit = 0;
 			break;
 
@@ -1140,7 +1162,7 @@ static WRITE32_HANDLER( nile_w )
 
 		case NREG_PCIINIT1+0:	/* PCI master */
 			if (((olddata & 0xe) == 0xa) != ((nile_regs[offset] & 0xe) == 0xa))
-				remap_dynamic_addresses(space->machine);
+				remap_dynamic_addresses(machine);
 			logit = 0;
 			break;
 
@@ -1149,7 +1171,7 @@ static WRITE32_HANDLER( nile_w )
 		case NREG_T2CTRL+1:		/* general purpose timer control (control bits) */
 		case NREG_T3CTRL+1:		/* watchdog timer control (control bits) */
 			which = (offset - NREG_T0CTRL) / 4;
-			if (LOG_NILE) logerror("%08X:NILE WRITE: timer %d control(%03X) = %08X & %08X\n", cpu_get_pc(space->cpu), which, offset*4, data, mem_mask);
+			if (LOG_NILE) logerror("%08X:NILE WRITE: timer %d control(%03X) = %08X & %08X\n", activecpu_get_pc(), which, offset*4, data, mem_mask);
 			logit = 0;
 
 			/* timer just enabled? */
@@ -1178,7 +1200,7 @@ static WRITE32_HANDLER( nile_w )
 		case NREG_T2CNTR:		/* general purpose timer control (counter) */
 		case NREG_T3CNTR:		/* watchdog timer control (counter) */
 			which = (offset - NREG_T0CTRL) / 4;
-			if (LOG_TIMERS) logerror("%08X:NILE WRITE: timer %d counter(%03X) = %08X & %08X\n", cpu_get_pc(space->cpu), which, offset*4, data, mem_mask);
+			if (LOG_TIMERS) logerror("%08X:NILE WRITE: timer %d counter(%03X) = %08X & %08X\n", activecpu_get_pc(), which, offset*4, data, mem_mask);
 			logit = 0;
 
 			if (nile_regs[offset - 1] & 1)
@@ -1194,7 +1216,7 @@ static WRITE32_HANDLER( nile_w )
 			logit = 0;
 			break;
 		case NREG_UARTIER:		/* serial interrupt enable */
-			update_nile_irqs(space->machine);
+			update_nile_irqs();
 			break;
 
 		case NREG_VID:
@@ -1216,7 +1238,7 @@ static WRITE32_HANDLER( nile_w )
 		case NREG_BAR7:
 		case NREG_BAR8:
 		case NREG_BARB:
-			pci_bridge_w(space, offset & 0x3f, data, mem_mask);
+			pci_bridge_w(machine, offset & 0x3f, data, mem_mask);
 			break;
 
 		case NREG_DCS2:
@@ -1228,12 +1250,12 @@ static WRITE32_HANDLER( nile_w )
 		case NREG_DCS8:
 		case NREG_PCIW0:
 		case NREG_PCIW1:
-			remap_dynamic_addresses(space->machine);
+			remap_dynamic_addresses(machine);
 			break;
 	}
 
 	if (LOG_NILE && logit)
-		logerror("%06X:nile write to offset %03X = %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, data, mem_mask);
+		logerror("%06X:nile write to offset %03X = %08X & %08X\n", activecpu_get_pc(), offset*4, data, mem_mask);
 }
 
 
@@ -1251,7 +1273,7 @@ static void ide_interrupt(const device_config *device, int state)
 		nile_irq_state |= 0x800;
 	else
 		nile_irq_state &= ~0x800;
-	update_nile_irqs(device->machine);
+	update_nile_irqs();
 }
 
 
@@ -1262,50 +1284,50 @@ static void ide_interrupt(const device_config *device, int state)
  *
  *************************************/
 
-static void update_sio_irqs(running_machine *machine)
+static void update_sio_irqs(void)
 {
 	if (sio_irq_state & sio_irq_enable)
 		nile_irq_state |= 0x400;
 	else
 		nile_irq_state &= ~0x400;
-	update_nile_irqs(machine);
+	update_nile_irqs();
 }
 
 
-static void vblank_assert(const device_config *device, int state)
+static void vblank_assert(int state)
 {
 	if (!vblank_state && state)
 	{
 		sio_irq_state |= 0x20;
-		update_sio_irqs(device->machine);
+		update_sio_irqs();
 	}
 	vblank_state = state;
 
 	/* if we have stalled DMA, restart */
-//  if (dma_pending_on_vblank[0]) { perform_dma(0); }
-//  if (dma_pending_on_vblank[1]) { perform_dma(1); }
-//  if (dma_pending_on_vblank[2]) { perform_dma(2); }
-//  if (dma_pending_on_vblank[3]) { perform_dma(3); }
+//  if (dma_pending_on_vblank[0]) { cpuintrf_push_context(0); perform_dma(0); cpuintrf_pop_context(); }
+//  if (dma_pending_on_vblank[1]) { cpuintrf_push_context(0); perform_dma(1); cpuintrf_pop_context(); }
+//  if (dma_pending_on_vblank[2]) { cpuintrf_push_context(0); perform_dma(2); cpuintrf_pop_context(); }
+//  if (dma_pending_on_vblank[3]) { cpuintrf_push_context(0); perform_dma(3); cpuintrf_pop_context(); }
 }
 
 
-static void ioasic_irq(running_machine *machine, int state)
+static void ioasic_irq(int state)
 {
 	if (state)
 		sio_irq_state |= 0x04;
 	else
 		sio_irq_state &= ~0x04;
-	update_sio_irqs(machine);
+	update_sio_irqs();
 }
 
 
-static void ethernet_interrupt(const device_config *device, int state)
+static void ethernet_interrupt(int state)
 {
 	if (state)
 		sio_irq_state |= 0x10;
 	else
 		sio_irq_state &= ~0x10;
-	update_sio_irqs(device->machine);
+	update_sio_irqs();
 }
 
 
@@ -1324,7 +1346,7 @@ static WRITE32_HANDLER( sio_irq_clear_w )
 		/* bit 0x01 seems to be used to reset the IOASIC */
 		if (!(data & 0x01))
 		{
-			midway_ioasic_reset(space->machine);
+			midway_ioasic_reset();
 			dcs_reset_w(data & 0x01);
 		}
 
@@ -1332,7 +1354,7 @@ static WRITE32_HANDLER( sio_irq_clear_w )
 		if (!(data & 0x08))
 		{
 			sio_irq_state &= ~0x20;
-			update_sio_irqs(space->machine);
+			update_sio_irqs();
 		}
 	}
 }
@@ -1349,7 +1371,7 @@ static WRITE32_HANDLER( sio_irq_enable_w )
 	if (ACCESSING_BITS_0_7)
 	{
 		sio_irq_enable = data;
-		update_sio_irqs(space->machine);
+		update_sio_irqs();
 	}
 }
 
@@ -1393,7 +1415,7 @@ static WRITE32_HANDLER( sio_w )
 	if (ACCESSING_BITS_16_23) offset += 2;
 	if (ACCESSING_BITS_24_31) offset += 3;
 	if (LOG_SIO && offset != 0)
-		logerror("%08X:sio write to offset %X = %02X\n", cpu_get_pc(space->cpu), offset, data >> (offset*8));
+		logerror("%08X:sio write to offset %X = %02X\n", activecpu_get_pc(), offset, data >> (offset*8));
 	if (offset < 4)
 		sio_data[offset] = data >> (offset*8);
 	if (offset == 1)
@@ -1411,7 +1433,7 @@ static READ32_HANDLER( sio_r )
 	if (offset < 4)
 		result = sio_data[0] | (sio_data[1] << 8) | (sio_data[2] << 16) | (sio_data[3] << 24);
 	if (LOG_SIO && offset != 2)
-		logerror("%08X:sio read from offset %X = %02X\n", cpu_get_pc(space->cpu), offset, result >> (offset*8));
+		logerror("%08X:sio read from offset %X = %02X\n", activecpu_get_pc(), offset, result >> (offset*8));
 	return result;
 }
 
@@ -1431,11 +1453,9 @@ static READ32_HANDLER( analog_port_r )
 
 static WRITE32_HANDLER( analog_port_w )
 {
-	static const char *const portnames[] = { "AN0", "AN1", "AN2", "AN3", "AN4", "AN5", "AN6", "AN7" };
-
 	if (data < 8 || data > 15)
-		logerror("%08X:Unexpected analog port select = %08X\n", cpu_get_pc(space->cpu), data);
-	pending_analog_read = input_port_read_safe(space->machine, portnames[data & 7], 0);
+		logerror("%08X:Unexpected analog port select = %08X\n", activecpu_get_pc(), data);
+	pending_analog_read = input_port_read_indexed(machine, 4 + (data & 7));
 }
 
 
@@ -1448,13 +1468,13 @@ static WRITE32_HANDLER( analog_port_w )
 
 static WRITE32_HANDLER( vegas_watchdog_w )
 {
-	cpu_eat_cycles(space->cpu, 100);
+	activecpu_eat_cycles(100);
 }
 
 
 static WRITE32_HANDLER( asic_fifo_w )
 {
-	midway_ioasic_fifo_w(space->machine, data);
+	midway_ioasic_fifo_w(data);
 }
 
 
@@ -1482,29 +1502,29 @@ static WRITE32_DEVICE_HANDLER( ide_alt_w )
 }
 
 
-static READ32_DEVICE_HANDLER( ethernet_r )
+static READ32_HANDLER( ethernet_r )
 {
 	UINT32 result = 0;
 	if (ACCESSING_BITS_0_15)
-		result |= smc91c9x_r(device, offset * 2 + 0, mem_mask);
+		result |= smc91c94_r(machine, offset * 2 + 0, mem_mask);
 	if (ACCESSING_BITS_16_31)
-		result |= smc91c9x_r(device, offset * 2 + 1, mem_mask >> 16) << 16;
+		result |= smc91c94_r(machine, offset * 2 + 1, mem_mask >> 16) << 16;
 	return result;
 }
 
 
-static WRITE32_DEVICE_HANDLER( ethernet_w )
+static WRITE32_HANDLER( ethernet_w )
 {
 	if (ACCESSING_BITS_0_15)
-		smc91c9x_w(device, offset * 2 + 0, data, mem_mask);
+		smc91c94_w(machine, offset * 2 + 0, data, mem_mask);
 	if (ACCESSING_BITS_16_31)
-		smc91c9x_w(device, offset * 2 + 1, data >> 16, mem_mask >> 16);
+		smc91c94_w(machine, offset * 2 + 1, data >> 16, mem_mask >> 16);
 }
 
 
 static WRITE32_HANDLER( dcs3_fifo_full_w )
 {
-	midway_ioasic_fifo_full_w(space->machine, data);
+	midway_ioasic_fifo_full_w(data);
 }
 
 
@@ -1518,7 +1538,7 @@ static WRITE32_HANDLER( dcs3_fifo_full_w )
 #define add_dynamic_address(s,e,r,w)			_add_dynamic_address(s,e,r,w,#r,#w)
 #define add_dynamic_device_address(d,s,e,r,w)	_add_dynamic_device_address(d,s,e,r,w,#r,#w)
 
-INLINE void _add_dynamic_address(offs_t start, offs_t end, read32_space_func read, write32_space_func write, const char *rdname, const char *wrname)
+INLINE void _add_dynamic_address(offs_t start, offs_t end, read32_machine_func read, write32_machine_func write, const char *rdname, const char *wrname)
 {
 	dynamic[dynamic_count].start = start;
 	dynamic[dynamic_count].end = end;
@@ -1549,15 +1569,13 @@ INLINE void _add_dynamic_device_address(const device_config *device, offs_t star
 
 static void remap_dynamic_addresses(running_machine *machine)
 {
-	const device_config *ethernet = devtag_get_device(machine, "ethernet");
-	const device_config *ide = devtag_get_device(machine, "ide");
-	int voodoo_type = voodoo_get_type(voodoo_device);
+	const device_config *ide = device_list_find_by_tag(machine->config->devicelist, IDE_CONTROLLER, "ide");
 	offs_t base;
 	int addr;
 
 	/* unmap everything we know about */
 	for (addr = 0; addr < dynamic_count; addr++)
-		memory_install_readwrite32_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), dynamic[addr].start, dynamic[addr].end, 0, 0, (read32_space_func)SMH_UNMAP, (write32_space_func)SMH_UNMAP);
+		memory_install_readwrite32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, dynamic[addr].start, dynamic[addr].end, 0, 0, SMH_UNMAP, SMH_UNMAP);
 
 	/* the build the list of stuff */
 	dynamic_count = 0;
@@ -1571,7 +1589,7 @@ static void remap_dynamic_addresses(running_machine *machine)
 		add_dynamic_address(base + 0x2000, base + 0x2003, sio_irq_cause_r, NULL);
 		add_dynamic_address(base + 0x3000, base + 0x3003, sio_irq_status_r, NULL);
 		add_dynamic_address(base + 0x4000, base + 0x4003, sio_led_r, sio_led_w);
-		add_dynamic_address(base + 0x5000, base + 0x5007, (read32_space_func)SMH_NOP, NULL);
+		add_dynamic_address(base + 0x5000, base + 0x5007, SMH_NOP, NULL);
 		add_dynamic_address(base + 0x6000, base + 0x6003, NULL, cmos_unlock_w);
 		add_dynamic_address(base + 0x7000, base + 0x7003, NULL, vegas_watchdog_w);
 	}
@@ -1610,7 +1628,7 @@ static void remap_dynamic_addresses(running_machine *machine)
 	base = nile_regs[NREG_DCS7] & 0x1fffff00;
 	if (base >= ramsize)
 	{
-		add_dynamic_device_address(ethernet, base + 0x1000, base + 0x100f, ethernet_r, ethernet_w);
+		add_dynamic_address(base + 0x1000, base + 0x100f, ethernet_r, ethernet_w);
 		if (dcs_idma_cs == 7)
 		{
 			add_dynamic_address(base + 0x5000, base + 0x5003, NULL, dsio_idma_addr_w);
@@ -1650,24 +1668,24 @@ static void remap_dynamic_addresses(running_machine *machine)
 		if (base >= ramsize && base < 0x20000000)
 		{
 			if (voodoo_type == VOODOO_2)
-				add_dynamic_device_address(voodoo_device, base + 0x000000, base + 0xffffff, voodoo_r, voodoo_w);
+				add_dynamic_address(base + 0x000000, base + 0xffffff, voodoo_0_r, voodoo_0_w);
 			else
-				add_dynamic_device_address(voodoo_device, base + 0x000000, base + 0x1ffffff, banshee_r, banshee_w);
+				add_dynamic_address(base + 0x000000, base + 0x1ffffff, banshee_0_r, banshee_0_w);
 		}
 
 		if (voodoo_type >= VOODOO_BANSHEE)
 		{
 			base = pci_3dfx_regs[0x05] & 0xfffffff0;
             if (base >= ramsize && base < 0x20000000)
-				add_dynamic_device_address(voodoo_device, base + 0x0000000, base + 0x1ffffff, banshee_fb_r, banshee_fb_w);
+				add_dynamic_address(base + 0x0000000, base + 0x1ffffff, banshee_fb_0_r, banshee_fb_0_w);
 
 			base = pci_3dfx_regs[0x06] & 0xfffffff0;
             if (base >= ramsize && base < 0x20000000)
-				add_dynamic_device_address(voodoo_device, base + 0x0000000, base + 0x00000ff, banshee_io_r, banshee_io_w);
+				add_dynamic_address(base + 0x0000000, base + 0x00000ff, banshee_io_0_r, banshee_io_0_w);
 
 			base = pci_3dfx_regs[0x0c] & 0xffff0000;
             if (base >= ramsize && base < 0x20000000)
-				add_dynamic_device_address(voodoo_device, base + 0x0000000, base + 0x000ffff, banshee_rom_r, NULL);
+				add_dynamic_address(base + 0x0000000, base + 0x000ffff, banshee_rom_0_r, NULL);
 		}
 	}
 
@@ -1677,9 +1695,9 @@ static void remap_dynamic_addresses(running_machine *machine)
 	{
 		if (LOG_DYNAMIC) logerror("  installing: %08X-%08X %s,%s\n", dynamic[addr].start, dynamic[addr].end, dynamic[addr].rdname, dynamic[addr].wrname);
 		if (dynamic[addr].mread != NULL || dynamic[addr].mwrite != NULL)
-			_memory_install_handler32(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), dynamic[addr].start, dynamic[addr].end, 0, 0, dynamic[addr].mread, dynamic[addr].mwrite, dynamic[addr].rdname, dynamic[addr].wrname);
+			_memory_install_handler32(machine, 0, ADDRESS_SPACE_PROGRAM, dynamic[addr].start, dynamic[addr].end, 0, 0, dynamic[addr].mread, dynamic[addr].mwrite, dynamic[addr].rdname, dynamic[addr].wrname);
 		if (dynamic[addr].dread != NULL || dynamic[addr].dwrite != NULL)
-			_memory_install_device_handler32(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), dynamic[addr].device, dynamic[addr].start, dynamic[addr].end, 0, 0, dynamic[addr].dread, dynamic[addr].dwrite, dynamic[addr].rdname, dynamic[addr].wrname);
+			_memory_install_device_handler32(dynamic[addr].device, 0, ADDRESS_SPACE_PROGRAM, dynamic[addr].start, dynamic[addr].end, 0, 0, dynamic[addr].dread, dynamic[addr].dwrite, dynamic[addr].rdname, dynamic[addr].wrname);
 	}
 
 	if (LOG_DYNAMIC)
@@ -1702,7 +1720,7 @@ static ADDRESS_MAP_START( vegas_map_8mb, ADDRESS_SPACE_PROGRAM, 32 )
 	ADDRESS_MAP_UNMAP_HIGH
 	AM_RANGE(0x00000000, 0x007fffff) AM_RAM AM_BASE(&rambase) AM_SIZE(&ramsize)
 	AM_RANGE(0x1fa00000, 0x1fa00fff) AM_READWRITE(nile_r, nile_w) AM_BASE(&nile_regs)
-	AM_RANGE(0x1fc00000, 0x1fc7ffff) AM_ROM AM_REGION("user1", 0) AM_BASE(&rombase)
+	AM_RANGE(0x1fc00000, 0x1fc7ffff) AM_ROM AM_REGION(REGION_USER1, 0) AM_BASE(&rombase)
 ADDRESS_MAP_END
 
 
@@ -1710,7 +1728,7 @@ static ADDRESS_MAP_START( vegas_map_32mb, ADDRESS_SPACE_PROGRAM, 32 )
 	ADDRESS_MAP_UNMAP_HIGH
 	AM_RANGE(0x00000000, 0x01ffffff) AM_RAM AM_BASE(&rambase) AM_SIZE(&ramsize)
 	AM_RANGE(0x1fa00000, 0x1fa00fff) AM_READWRITE(nile_r, nile_w) AM_BASE(&nile_regs)
-	AM_RANGE(0x1fc00000, 0x1fc7ffff) AM_ROM AM_REGION("user1", 0) AM_BASE(&rombase)
+	AM_RANGE(0x1fc00000, 0x1fc7ffff) AM_ROM AM_REGION(REGION_USER1, 0) AM_BASE(&rombase)
 ADDRESS_MAP_END
 
 
@@ -1722,57 +1740,57 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( vegas_common )
-	PORT_START("DIPS")
+	PORT_START_TAG("DIPS")
 	PORT_DIPNAME( 0x0001, 0x0001, "Unknown0001" )
-	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0001, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0002, 0x0002, "Unknown0002" )
-	PORT_DIPSETTING(      0x0002, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0002, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0004, 0x0004, "Unknown0004" )
-	PORT_DIPSETTING(      0x0004, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0004, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0008, 0x0008, "Unknown0008" )
-	PORT_DIPSETTING(      0x0008, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0008, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0010, 0x0010, "Unknown0010" )
-	PORT_DIPSETTING(      0x0010, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0010, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0020, 0x0020, "Unknown0020" )
-	PORT_DIPSETTING(      0x0020, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0020, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0040, 0x0040, "Unknown0040" )
-	PORT_DIPSETTING(      0x0040, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0040, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0080, 0x0080, "Unknown0080" )
-	PORT_DIPSETTING(      0x0080, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0080, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0100, 0x0100, "Unknown0100" )
-	PORT_DIPSETTING(      0x0100, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0100, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0200, 0x0200, "Unknown0200" )
-	PORT_DIPSETTING(      0x0200, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0200, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0400, 0x0400, "Unknown0400" )
-	PORT_DIPSETTING(      0x0400, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0400, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0800, 0x0800, "Unknown0800" )
-	PORT_DIPSETTING(      0x0800, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0800, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x1000, 0x1000, "Unknown1000" )
-	PORT_DIPSETTING(      0x1000, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x1000, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x2000, 0x2000, "Unknown2000" )
-	PORT_DIPSETTING(      0x2000, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x2000, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x4000, 0x4000, "Unknown4000" )
-	PORT_DIPSETTING(      0x4000, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x4000, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x8000, 0x8000, "Unknown8000" )
-	PORT_DIPSETTING(      0x8000, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x8000, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 
-	PORT_START("SYSTEM")
+	PORT_START_TAG("SYSTEM")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_START1 )
@@ -1789,7 +1807,7 @@ static INPUT_PORTS_START( vegas_common )
 	PORT_BIT( 0x6000, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_BILL1 )
 
-	PORT_START("IN1")
+	PORT_START_TAG("P12")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP    ) PORT_PLAYER(1) PORT_8WAY
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN  ) PORT_PLAYER(1) PORT_8WAY
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT  ) PORT_PLAYER(1) PORT_8WAY
@@ -1807,7 +1825,7 @@ static INPUT_PORTS_START( vegas_common )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2)
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("IN2")
+	PORT_START_TAG("P34")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP    ) PORT_PLAYER(3) PORT_8WAY
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN  ) PORT_PLAYER(3) PORT_8WAY
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT  ) PORT_PLAYER(3) PORT_8WAY
@@ -1842,8 +1860,8 @@ static INPUT_PORTS_START( gauntleg )
 	PORT_DIPSETTING(      0x0001, "Watchdog resets only" )
 	PORT_DIPSETTING(      0x0000, "All resets" )
 	PORT_DIPNAME( 0x0040, 0x0040, "Boot ROM Test" )
-	PORT_DIPSETTING(      0x0040, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0040, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0800, 0x0800, "SIO Rev" )
 	PORT_DIPSETTING(      0x0800, "1 or later")
 	PORT_DIPSETTING(      0x0000, "0")
@@ -1874,8 +1892,8 @@ static INPUT_PORTS_START( gauntdl )
 	PORT_DIPSETTING(      0x0004, "8MB" )
 	PORT_DIPSETTING(      0x0000, "32MB" )
 	PORT_DIPNAME( 0x0040, 0x0040, "Boot ROM Test" )
-	PORT_DIPSETTING(      0x0040, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0040, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0800, 0x0800, "SIO Rev" )
 	PORT_DIPSETTING(      0x0800, "1 or later")
 	PORT_DIPSETTING(      0x0000, "0")
@@ -1897,14 +1915,14 @@ static INPUT_PORTS_START( tenthdeg )
 
 	PORT_MODIFY("DIPS")
 	PORT_DIPNAME( 0x0040, 0x0040, "Boot ROM Test" )
-	PORT_DIPSETTING(      0x0040, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0040, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0xc000, 0xc000, "Resolution" )
 	PORT_DIPSETTING(      0xc000, "Standard Res 512x256" )
 	PORT_DIPSETTING(      0x4000, "Medium Res 512x384" )
 	PORT_DIPSETTING(      0x0000, "VGA Res 640x480" )
 
-	PORT_MODIFY("IN2")
+	PORT_MODIFY("P34")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_PLAYER(1)	/* P1 roundhouse */
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_BUTTON5 ) PORT_PLAYER(1)	/* P1 fierce */
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_BUTTON6 ) PORT_PLAYER(1)	/* P1 forward */
@@ -1927,35 +1945,35 @@ static INPUT_PORTS_START( warfa )
 	PORT_DIPSETTING(      0x0002, "4" )
 	PORT_DIPSETTING(      0x0000, "?" )
 	PORT_DIPNAME( 0x0040, 0x0040, "Boot ROM Test" )
-	PORT_DIPSETTING(      0x0040, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0040, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0xc000, 0x4000, "Resolution" )
 	PORT_DIPSETTING(      0xc000, "Standard Res 512x256" )
 	PORT_DIPSETTING(      0x4000, "Medium Res 512x384" )
 	PORT_DIPSETTING(      0x0000, "VGA Res 640x480" )
 
-	PORT_START("AN0")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_AD_STICK_X ) PORT_SENSITIVITY(100) PORT_KEYDELTA(10) PORT_PLAYER(1)
 
-	PORT_START("AN1")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_AD_STICK_Y ) PORT_SENSITIVITY(100) PORT_KEYDELTA(10) PORT_PLAYER(1)
 
-	PORT_START("AN2")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN3")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN4")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN5")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN6")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN7")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 INPUT_PORTS_END
 
@@ -1965,8 +1983,8 @@ static INPUT_PORTS_START( roadburn )
 
 	PORT_MODIFY("DIPS")
 	PORT_DIPNAME( 0x0002, 0x0002, "Boot ROM Test" )
-	PORT_DIPSETTING(      0x0002, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x0002, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 	PORT_DIPNAME( 0x0040, 0x0040, "Quantum 3dfx card rev" )
 	PORT_DIPSETTING(      0x0040, "4" )
 	PORT_DIPSETTING(      0x0000, "?" )
@@ -1978,28 +1996,28 @@ static INPUT_PORTS_START( roadburn )
 	PORT_DIPSETTING(      0x0200, "Medium Res 512x384" )
 	PORT_DIPSETTING(      0x0000, "VGA Res 640x480" )
 
-	PORT_START("AN0")	/* Steer */
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_PADDLE ) PORT_MINMAX(0x10, 0xf0) PORT_SENSITIVITY(25) PORT_KEYDELTA(5)
 
-	PORT_START("AN1")	/* Accel */
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_PEDAL ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(20)
 
-	PORT_START("AN2")	/* Brake */
-	PORT_BIT( 0xff, 0x80, IPT_PEDAL2 ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(100)
+	PORT_START
+	PORT_BIT( 0xff, 0x80, IPT_PEDAL ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(100) PORT_PLAYER(2)
 
-	PORT_START("AN3")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN4")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN5")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN6")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN7")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 INPUT_PORTS_END
 
@@ -2011,7 +2029,7 @@ static INPUT_PORTS_START( nbashowt )
 	PORT_DIPNAME( 0x0001, 0x0000, "Coinage Source" )
 	PORT_DIPSETTING(      0x0001, "Dipswitch" )
 	PORT_DIPSETTING(      0x0000, "CMOS" )
-	PORT_DIPNAME( 0x000e, 0x000e, DEF_STR( Coinage ) )
+	PORT_DIPNAME( 0x000e, 0x000e, DEF_STR( Coinage ))
 	PORT_DIPSETTING(      0x000e, "Mode 1" )
 	PORT_DIPSETTING(      0x0008, "Mode 2" )
 	PORT_DIPSETTING(      0x0009, "Mode 3" )
@@ -2019,14 +2037,14 @@ static INPUT_PORTS_START( nbashowt )
 	PORT_DIPSETTING(      0x000c, "Mode ECA" )
 //  PORT_DIPSETTING(      0x0004, "Not Used 1" )        /* Marked as Unused in the manual */
 //  PORT_DIPSETTING(      0x0008, "Not Used 2" )        /* Marked as Unused in the manual */
-	PORT_DIPSETTING(      0x0000, DEF_STR( Free_Play ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( Free_Play ))
 	PORT_DIPNAME( 0x0030, 0x0030, "Curency Type" )
-	PORT_DIPSETTING(      0x0030, DEF_STR( USA ) )
-	PORT_DIPSETTING(      0x0020, DEF_STR( French ) )
-	PORT_DIPSETTING(      0x0010, DEF_STR( German ) )
+	PORT_DIPSETTING(      0x0030, DEF_STR( USA ))
+	PORT_DIPSETTING(      0x0020, DEF_STR( French ))
+	PORT_DIPSETTING(      0x0010, DEF_STR( German ))
 //  PORT_DIPSETTING(      0x0000, "Not Used" )      /* Marked as Unused in the manual */
-	PORT_DIPSETTING(      0x0000, DEF_STR( Free_Play ) )
-	PORT_DIPNAME( 0x0040, 0x0000, DEF_STR( Unknown ) )	/* Marked as Unused in the manual */
+	PORT_DIPSETTING(      0x0000, DEF_STR( Free_Play ))
+	PORT_DIPNAME( 0x0040, 0x0000, DEF_STR( Unknown ))	/* Marked as Unused in the manual */
 	PORT_DIPSETTING(      0x0040, "0" )
 	PORT_DIPSETTING(      0x0000, "1" )
 	PORT_DIPNAME( 0x0080, 0x0080, "Game" )
@@ -2049,11 +2067,11 @@ static INPUT_PORTS_START( nbashowt )
 	PORT_DIPSETTING(      0x2000, "2" )
 	PORT_DIPSETTING(      0x0000, "4" )
 	PORT_DIPNAME( 0x4000, 0x0000, "Power On Self Test" )
-	PORT_DIPSETTING(      0x0000, DEF_STR( No ) )
-	PORT_DIPSETTING(      0x4000, DEF_STR( Yes ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( No ))
+	PORT_DIPSETTING(      0x4000, DEF_STR( Yes ))
 	PORT_DIPNAME( 0x8000, 0x8000, "Test Switch" )
-	PORT_DIPSETTING(      0x8000, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPSETTING(      0x8000, DEF_STR( Off ))
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ))
 INPUT_PORTS_END
 
 
@@ -2062,7 +2080,7 @@ static INPUT_PORTS_START( sf2049 )
 
 	PORT_MODIFY("DIPS")
 	PORT_DIPNAME( 0x0003, 0x0003, "Test Mode" )
-	PORT_DIPSETTING(      0x0003, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0003, DEF_STR( Off ))
 	PORT_DIPSETTING(      0x0002, "Disk-based Test" )
 	PORT_DIPSETTING(      0x0001, "EPROM-based Test" )
 	PORT_DIPSETTING(      0x0000, "Interactive Diagnostics" )
@@ -2074,28 +2092,28 @@ static INPUT_PORTS_START( sf2049 )
 	PORT_DIPSETTING(      0x0200, "Medium Res 512x384" )
 	PORT_DIPSETTING(      0x0300, "VGA Res 640x480" )
 
-	PORT_START("AN0")	/* Steer */
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_PADDLE ) PORT_MINMAX(0x10, 0xf0) PORT_SENSITIVITY(25) PORT_KEYDELTA(5)
 
-	PORT_START("AN1")	/* Accel */
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_PEDAL ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(20)
 
-	PORT_START("AN2")	/* Brake */
-	PORT_BIT( 0xff, 0x80, IPT_PEDAL2 ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(100)
+	PORT_START
+	PORT_BIT( 0xff, 0x80, IPT_PEDAL ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(100) PORT_PLAYER(2)
 
-	PORT_START("AN3")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN4")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN5")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN6")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN7")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 INPUT_PORTS_END
 
@@ -2105,28 +2123,28 @@ static INPUT_PORTS_START( sf2049se )
 
 	PORT_MODIFY("DIPS")
 
-	PORT_START("AN0")	/* Steer */
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_PADDLE ) PORT_MINMAX(0x10, 0xf0) PORT_SENSITIVITY(25) PORT_KEYDELTA(5)
 
-	PORT_START("AN1")	/* Accel */
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_PEDAL ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(20)
 
-	PORT_START("AN2")	/* Brake */
-	PORT_BIT( 0xff, 0x80, IPT_PEDAL2 ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(100)
+	PORT_START
+	PORT_BIT( 0xff, 0x80, IPT_PEDAL ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(100) PORT_PLAYER(2)
 
-	PORT_START("AN3")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN4")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN5")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN6")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN7")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 INPUT_PORTS_END
 
@@ -2136,28 +2154,28 @@ static INPUT_PORTS_START( sf2049te )
 
 	PORT_MODIFY("DIPS")
 
-	PORT_START("AN0")	/* Steer */
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_PADDLE ) PORT_MINMAX(0x10, 0xf0) PORT_SENSITIVITY(25) PORT_KEYDELTA(5)
 
-	PORT_START("AN1")	/* Accel */
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_PEDAL ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(20)
 
-	PORT_START("AN2")	/* Brake */
-	PORT_BIT( 0xff, 0x80, IPT_PEDAL2 ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(100)
+	PORT_START
+	PORT_BIT( 0xff, 0x80, IPT_PEDAL ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(100) PORT_PLAYER(2)
 
-	PORT_START("AN3")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN4")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN5")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN6")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN7")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 INPUT_PORTS_END
 
@@ -2167,28 +2185,28 @@ static INPUT_PORTS_START( cartfury )
 
 	PORT_MODIFY("DIPS")
 
-	PORT_START("AN0")	/* Steer */
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_PADDLE ) PORT_MINMAX(0x10, 0xf0) PORT_SENSITIVITY(25) PORT_KEYDELTA(5)
 
-	PORT_START("AN1")	/* Accel */
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_PEDAL ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(20)
 
-	PORT_START("AN2")	/* Brake */
-	PORT_BIT( 0xff, 0x80, IPT_PEDAL2 ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(100)
+	PORT_START
+	PORT_BIT( 0xff, 0x80, IPT_PEDAL ) PORT_MINMAX(0x00, 0xff) PORT_SENSITIVITY(25) PORT_KEYDELTA(100) PORT_PLAYER(2)
 
-	PORT_START("AN3")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN4")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN5")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN6")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 
-	PORT_START("AN7")
+	PORT_START
 	PORT_BIT( 0xff, 0x80, IPT_SPECIAL )
 INPUT_PORTS_END
 
@@ -2200,7 +2218,7 @@ INPUT_PORTS_END
  *
  *************************************/
 
-static const mips3_config config =
+static const struct mips3_config config =
 {
 	16384,			/* code cache size */
 	16384,			/* data cache size */
@@ -2210,32 +2228,23 @@ static const mips3_config config =
 static MACHINE_DRIVER_START( vegascore )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", R5000LE, SYSTEM_CLOCK*2)
+	MDRV_CPU_ADD_TAG("main", R5000LE, SYSTEM_CLOCK*2)
 	MDRV_CPU_CONFIG(config)
-	MDRV_CPU_PROGRAM_MAP(vegas_map_8mb)
+	MDRV_CPU_PROGRAM_MAP(vegas_map_8mb,0)
 
-	MDRV_MACHINE_START(vegas)
 	MDRV_MACHINE_RESET(vegas)
 	MDRV_NVRAM_HANDLER(timekeeper_save)
 
-	MDRV_IDE_CONTROLLER_ADD("ide", ide_interrupt)
-	MDRV_IDE_BUS_MASTER_SPACE("maincpu", PROGRAM)
-
-	MDRV_SMC91C94_ADD("ethernet", ethernet_interrupt)
-
-	MDRV_3DFX_VOODOO_2_ADD("voodoo", STD_VOODOO_2_CLOCK, 2, "screen")
-	MDRV_3DFX_VOODOO_CPU("maincpu")
-	MDRV_3DFX_VOODOO_TMU_MEMORY(0, 4)
-	MDRV_3DFX_VOODOO_TMU_MEMORY(1, 4)
-	MDRV_3DFX_VOODOO_VBLANK(vblank_assert)
+	MDRV_IDE_CONTROLLER_ADD("ide", 0, ide_interrupt)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(57)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_SIZE(640, 480)
 	MDRV_SCREEN_VISIBLE_AREA(0, 639, 0, 479)
 
+	MDRV_VIDEO_START(vegas_voodoo2)
 	MDRV_VIDEO_UPDATE(vegas)
 MACHINE_DRIVER_END
 
@@ -2248,57 +2257,41 @@ MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( vegas250 )
 	MDRV_IMPORT_FROM(vegascore)
+	MDRV_CPU_REPLACE("main", R5000LE, SYSTEM_CLOCK*2.5)
 	MDRV_IMPORT_FROM(dcs2_audio_2104)
-
-	MDRV_CPU_REPLACE("maincpu", R5000LE, SYSTEM_CLOCK*2.5)
 MACHINE_DRIVER_END
 
 
 static MACHINE_DRIVER_START( vegas32m )
 	MDRV_IMPORT_FROM(vegascore)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(vegas_map_32mb,0)
 	MDRV_IMPORT_FROM(dcs2_audio_dsio)
-
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(vegas_map_32mb)
 MACHINE_DRIVER_END
 
 
 static MACHINE_DRIVER_START( vegasban )
 	MDRV_IMPORT_FROM(vegascore)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(vegas_map_32mb,0)
 	MDRV_IMPORT_FROM(dcs2_audio_2104)
-
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(vegas_map_32mb)
-
-	MDRV_DEVICE_REMOVE("voodoo")
-	MDRV_3DFX_VOODOO_BANSHEE_ADD("voodoo", STD_VOODOO_BANSHEE_CLOCK, 16, "screen")
-	MDRV_3DFX_VOODOO_CPU("maincpu")
-	MDRV_3DFX_VOODOO_VBLANK(vblank_assert)
+	MDRV_VIDEO_START(vegas_voodoo_banshee)
 MACHINE_DRIVER_END
 
 
 static MACHINE_DRIVER_START( vegasv3 )
 	MDRV_IMPORT_FROM(vegas32m)
-	MDRV_CPU_REPLACE("maincpu", RM7000LE, SYSTEM_CLOCK*2.5)
-
-	MDRV_DEVICE_REMOVE("voodoo")
-	MDRV_3DFX_VOODOO_3_ADD("voodoo", STD_VOODOO_3_CLOCK, 16, "screen")
-	MDRV_3DFX_VOODOO_CPU("maincpu")
-	MDRV_3DFX_VOODOO_VBLANK(vblank_assert)
+	MDRV_CPU_REPLACE("main", RM7000LE, SYSTEM_CLOCK*2.5)
+	MDRV_VIDEO_START(vegas_voodoo3)
 MACHINE_DRIVER_END
 
 
 static MACHINE_DRIVER_START( denver )
 	MDRV_IMPORT_FROM(vegascore)
+	MDRV_CPU_REPLACE("main", RM7000LE, SYSTEM_CLOCK*2.5)
+	MDRV_CPU_PROGRAM_MAP(vegas_map_32mb,0)
+	MDRV_VIDEO_START(vegas_voodoo3)
 	MDRV_IMPORT_FROM(dcs2_audio_denver)
-
-	MDRV_CPU_REPLACE("maincpu", RM7000LE, SYSTEM_CLOCK*2.5)
-	MDRV_CPU_PROGRAM_MAP(vegas_map_32mb)
-
-	MDRV_DEVICE_REMOVE("voodoo")
-	MDRV_3DFX_VOODOO_3_ADD("voodoo", STD_VOODOO_3_CLOCK, 16, "screen")
-	MDRV_3DFX_VOODOO_CPU("maincpu")
-	MDRV_3DFX_VOODOO_VBLANK(vblank_assert)
 MACHINE_DRIVER_END
 
 
@@ -2310,147 +2303,147 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( gauntleg )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )	/* EPROM 1.5 11/17/1998 */
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )	/* EPROM 1.5 11/17/1998 */
 	ROM_LOAD( "legend15.bin", 0x000000, 0x80000, CRC(a8372d70) SHA1(d8cd4fd4d7007ee38bb58b5a818d0f83043d5a48) )
 
-	DISK_REGION( "ide" )	/* Guts 1.5 1/14/1999 Game 1/14/1999 */
-	DISK_IMAGE( "gauntleg", 0, SHA1(66eb70e2fba574a7abe54be8bd45310654b24b08) )
+	DISK_REGION( REGION_DISKS )	/* Guts 1.5 1/14/1999 Game 1/14/1999 */
+	DISK_IMAGE( "gauntleg", 0, MD5(e8c0c5fafbf004ab2e5808bcd80bfb07) SHA1(fa042d9b565282e69192096bd6f66d8af5aacd2e) )
 
-	ROM_REGION16_LE( 0x10000, "dcs", 0 )	/* Vegas SIO boot ROM */
+	ROM_REGION16_LE( 0x10000, REGION_SOUND1, 0 )	/* Vegas SIO boot ROM */
 	ROM_LOAD16_BYTE( "vegassio.bin", 0x000000, 0x8000, CRC(d1470e23) SHA1(f6e8405cfa604528c0224401bc374a6df9caccef) )
 ROM_END
 
 
-ROM_START( gauntleg12 )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )	/* EPROM 1.3 9/25/1998 */
+ROM_START( gauntl12 )
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )	/* EPROM 1.3 9/25/1998 */
 	ROM_LOAD( "legend12.bin", 0x000000, 0x80000, CRC(34674c5f) SHA1(92ec1779f3ab32944cbd953b6e1889503a57794b) )
 
-	DISK_REGION( "ide" )	/* Guts 1.4 10/22/1998 Main 10/23/1998 */
-	DISK_IMAGE( "gauntl12", 0, SHA1(c8208e3ce3b02a271dc6b089efa98dd996b66ce0) )
+	DISK_REGION( REGION_DISKS )	/* Guts 1.4 10/22/1998 Main 10/23/1998 */
+	DISK_IMAGE( "gauntl12", 0, MD5(d5712ae31835bcae086ec7259c2541e0) SHA1(40ba1b8464ffd4003aac5511306b4c34bfa227ea) )
 
-	ROM_REGION16_LE( 0x10000, "dcs", 0 )	/* Vegas SIO boot ROM */
+	ROM_REGION16_LE( 0x10000, REGION_SOUND1, 0 )	/* Vegas SIO boot ROM */
 	ROM_LOAD16_BYTE( "vegassio.bin", 0x000000, 0x8000, CRC(d1470e23) SHA1(f6e8405cfa604528c0224401bc374a6df9caccef) )
 ROM_END
 
 
 ROM_START( gauntdl )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )	/* EPROM 1.7 12/14/1999 */
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )	/* EPROM 1.7 12/14/1999 */
 	ROM_LOAD( "gauntdl.bin", 0x000000, 0x80000, CRC(3d631518) SHA1(d7f5a3bc109a19c9c7a711d607ff87e11868b536) )
 
-	DISK_REGION( "ide" )	/* Guts: 1.9 3/17/2000 Game 5/9/2000 */
-	DISK_IMAGE( "gauntdl", 0, SHA1(ba3af48171e727c2f7232c06dcf8411cbcf14de8) )
+	DISK_REGION( REGION_DISKS )	/* Guts: 1.9 3/17/2000 Game 5/9/2000 */
+	DISK_IMAGE( "gauntdl", 0, MD5(3a83b244543f0076fc0cbc8eb6c742b8) SHA1(30bfc810debeca6a4fccd954d0b68c1185f2c384) )
 
-	ROM_REGION16_LE( 0x10000, "dcs", 0 )	/* Vegas SIO boot ROM */
+	ROM_REGION16_LE( 0x10000, REGION_SOUND1, 0 )	/* Vegas SIO boot ROM */
 	ROM_LOAD16_BYTE( "vegassio.bin", 0x000000, 0x8000, CRC(d1470e23) SHA1(f6e8405cfa604528c0224401bc374a6df9caccef) )
 ROM_END
 
 
-ROM_START( gauntdl24 )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )	/* EPROM 1.7 12/14/1999 */
+ROM_START( gauntd24 )
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )	/* EPROM 1.7 12/14/1999 */
 	ROM_LOAD( "gauntdl.bin", 0x000000, 0x80000, CRC(3d631518) SHA1(d7f5a3bc109a19c9c7a711d607ff87e11868b536) )
 
-	DISK_REGION( "ide" )	/* Guts: 1.9 3/17/2000 Game 3/19/2000 */
-	DISK_IMAGE( "gauntd24", 0, SHA1(3e055794d23d62680732e906cfaf9154765de698) )
+	DISK_REGION( REGION_DISKS )	/* Guts: 1.9 3/17/2000 Game 3/19/2000 */
+	DISK_IMAGE( "gauntd24", 0, MD5(1faed82ad08aba21be061ccca709e691) SHA1(d6d9b15f3e20e3456431a6799aceeb2c0b4336aa) )
 
-	ROM_REGION16_LE( 0x10000, "dcs", 0 )	/* Vegas SIO boot ROM */
+	ROM_REGION16_LE( 0x10000, REGION_SOUND1, 0 )	/* Vegas SIO boot ROM */
 	ROM_LOAD16_BYTE( "vegassio.bin", 0x000000, 0x8000, CRC(d1470e23) SHA1(f6e8405cfa604528c0224401bc374a6df9caccef) )
 ROM_END
 
 
 ROM_START( warfa )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )	/* EPROM 1.9 3/25/1999 */
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )	/* EPROM 1.9 3/25/1999 */
 	ROM_LOAD( "warboot.v19", 0x000000, 0x80000, CRC(b0c095cd) SHA1(d3b8cccdca83f0ecb49aa7993864cfdaa4e5c6f0) )
 
-	DISK_REGION( "ide" )	/* Guts 1.3 4/20/1999 Game 4/20/1999 */
-	DISK_IMAGE( "warfa", 0, SHA1(87f8a8878cd6be716dbd6c68fb1bc7f564ede484) )
+	DISK_REGION( REGION_DISKS )	/* Guts 1.3 4/20/1999 Game 4/20/1999 */
+	DISK_IMAGE( "warfa", 0, MD5(01035f301d84d665f7c4bf7e3554c516) SHA1(9ce1d4a3115329b9b6fb6482b11b22b52a7fef79) )
 
-	ROM_REGION16_LE( 0x10000, "dcs", 0 )	/* Vegas SIO boot ROM */
+	ROM_REGION16_LE( 0x10000, REGION_SOUND1, 0 )	/* Vegas SIO boot ROM */
 	ROM_LOAD16_BYTE( "warsnd.106", 0x000000, 0x8000, CRC(d1470e23) SHA1(f6e8405cfa604528c0224401bc374a6df9caccef) )
 ROM_END
 
 
 ROM_START( tenthdeg )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )
 	ROM_LOAD( "tenthdeg.bio", 0x000000, 0x80000, CRC(1cd2191b) SHA1(a40c48f3d6a9e2760cec809a79a35abe762da9ce) )
 
-	DISK_REGION( "ide" )	/* Guts 5/26/1998 Main 8/25/1998 */
-	DISK_IMAGE( "tenthdeg", 0, SHA1(41a1a045a2d118cf6235be2cc40bf16dbb8be5d1) )
+	DISK_REGION( REGION_DISKS )	/* Guts 5/26/1998 Main 8/25/1998 */
+	DISK_IMAGE( "tenthdeg", 0, MD5(be653883b640f540945e9c8ab8f72463) SHA1(5ba31d22c0fa29897b45e01c4f1afed8b906f500) )
 
-	ROM_REGION16_LE( 0x10000, "dcs", 0 )	/* Vegas SIO boot ROM */
+	ROM_REGION16_LE( 0x10000, REGION_SOUND1, 0 )	/* Vegas SIO boot ROM */
 	ROM_LOAD16_BYTE( "tenthdeg.snd", 0x000000, 0x8000, CRC(1c75c1c1) SHA1(02ac1419b0fd4acc3f39676e7dce879e926d998b) )
 ROM_END
 
 
 ROM_START( roadburn )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )	/* EPROM 2.6 4/22/1999 */
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )	/* EPROM 2.6 4/22/1999 */
 	ROM_LOAD( "rbmain.bin", 0x000000, 0x80000, CRC(060e1aa8) SHA1(2a1027d209f87249fe143500e721dfde7fb5f3bc) )
 
-	DISK_REGION( "ide" )	/* Guts 4/22/1999 Game 4/22/1999 */
-	DISK_IMAGE( "roadburn", 0, SHA1(a62870cceafa6357d7d3505aca250c3f16087566) )
+	DISK_REGION( REGION_DISKS )	/* Guts 4/22/1999 Game 4/22/1999 */
+	DISK_IMAGE( "roadburn", 0, MD5(ce4710671f4266389e7d71f1fc0da81d) SHA1(1c971c9ed573d178d9f318ccd88d305d8146de2d) )
 ROM_END
 
 
 ROM_START( nbashowt )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )
 	ROM_LOAD( "nbau27.100", 0x000000, 0x80000, CRC(ff5d620d) SHA1(8f07567929f40a2269a42495dfa9dd5edef688fe) )
 
-	DISK_REGION( "ide" )
-	DISK_IMAGE( "nbashowt", 0, SHA1(f7c56bc3dcbebc434de58034986179ae01127f87) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "nbashowt", 0, MD5(2dab719f8f0fdeb8ac1db3844ed8c1e4) SHA1(bf60b8f74647dc911f78f364a72ef0301ae0167a) )
 
-	ROM_REGION16_LE( 0x10000, "dcs", 0 )	/* Vegas SIO boot ROM */
+	ROM_REGION16_LE( 0x10000, REGION_SOUND1, 0 )	/* Vegas SIO boot ROM */
 	ROM_LOAD16_BYTE( "vegassio.bin", 0x000000, 0x8000, CRC(d1470e23) SHA1(f6e8405cfa604528c0224401bc374a6df9caccef) )
 ROM_END
 
 
 ROM_START( nbanfl )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )
 	ROM_LOAD( "u27nflnba.bin", 0x000000, 0x80000, CRC(6a9bd382) SHA1(18b942df6af86ea944c24166dbe88148334eaff9) )
 //  ROM_LOAD( "bootnflnba.bin", 0x000000, 0x80000, CRC(3def7053) SHA1(8f07567929f40a2269a42495dfa9dd5edef688fe) )
 
-	DISK_REGION( "ide" )
-	DISK_IMAGE( "nbanfl", 0, SHA1(f60c627f85f1bf58f2ea674063736a1e516e7e9e) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "nbanfl", 0, MD5(9e3748957c672f6d7a1e464546f46b15) SHA1(4256c7487a55fd0d0e4241f595cc886d4402fd7d) )
 
-	ROM_REGION16_LE( 0x10000, "dcs", 0 )	/* Vegas SIO boot ROM */
+	ROM_REGION16_LE( 0x10000, REGION_SOUND1, 0 )	/* Vegas SIO boot ROM */
 	ROM_LOAD16_BYTE( "vegassio.bin", 0x000000, 0x8000, CRC(d1470e23) SHA1(f6e8405cfa604528c0224401bc374a6df9caccef) )
 ROM_END
 
 
 ROM_START( cartfury )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )
 	ROM_LOAD( "bootu27", 0x000000, 0x80000, CRC(c44550a2) SHA1(ad30f1c3382ff2f5902a4cbacbb1f0c4e37f42f9) )
 
-	DISK_REGION( "ide" )
-	DISK_IMAGE( "cartfury", 0, SHA1(4c5bc2803297ea9a191bbd8b002d0e46b4ae1563) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "cartfury", 0, MD5(d8e9d2616f8d70155f1068f884aa39e5) SHA1(98597d79ea25c0e74a575ba636abccc68fd5d301) )
 
-	ROM_REGION16_LE( 0x10000, "dcs", 0 )	/* ADSP-2105 data */
+	ROM_REGION16_LE( 0x10000, REGION_SOUND1, 0 )	/* ADSP-2105 data */
 	ROM_LOAD16_BYTE( "vegassio.bin", 0x000000, 0x8000, CRC(d1470e23) SHA1(f6e8405cfa604528c0224401bc374a6df9caccef) )
 ROM_END
 
 
 ROM_START( sf2049 )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )	/* EPROM 1.02 7/9/1999 */
-	ROM_LOAD( "sf2049.u27", 0x000000, 0x80000, CRC(174ba8fe) SHA1(baba83b811eca659f00514a008a86ef0ac9680ee) )
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )	/* EPROM 1.02 7/9/1999 */
+	ROM_LOAD( "u27a.dat", 0x000000, 0x80000, CRC(174ba8fe) SHA1(baba83b811eca659f00514a008a86ef0ac9680ee) )
 
-	DISK_REGION( "ide" )	/* Guts 1.03 9/3/1999 Game 9/8/1999 */
-	DISK_IMAGE( "sf2049", 0, SHA1(9e0661b8566a6c78d18c59c11cd3a6628d025405) )
+	DISK_REGION( REGION_DISKS )	/* Guts 1.03 9/3/1999 Game 9/8/1999 */
+	DISK_IMAGE( "sf2049", 0, MD5(2f56375670c0f72b69c1b5ec6a54ba70) SHA1(e08d026ab2745cac6b8c820f010b28dffd5388dd) )
 ROM_END
 
 
 ROM_START( sf2049se )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )
-	ROM_LOAD( "sf2049se.u27", 0x000000, 0x80000, CRC(da4ecd9c) SHA1(2574ff3d608ebcc59a63cf6dea13ee7650ae8921) )
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )
+	ROM_LOAD( "sf2049te.bin", 0x000000, 0x80000, BAD_DUMP CRC(cc7c8601) SHA1(3f37dbd1b32b3ac5caa300725468e8e426f0fb83) )
 
-	DISK_REGION( "ide" )
-	DISK_IMAGE( "sf2049se", 0, SHA1(7b27a8ce2a953050ce267548bb7160b41f3e8054) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "sf2049se", 0, MD5(3ea8c0f8394cb73e96176b1a70c03219) SHA1(b195f98756d9d7cde71b6467409faed33134a2d7) )
 ROM_END
 
 
 ROM_START( sf2049te )
-	ROM_REGION32_LE( 0x80000, "user1", 0 )
-	ROM_LOAD( "sf2049te.u27", 0x000000, 0x80000, CRC(cc7c8601) SHA1(3f37dbd1b32b3ac5caa300725468e8e426f0fb83) )
+	ROM_REGION32_LE( 0x80000, REGION_USER1, 0 )
+	ROM_LOAD( "sf2049te.bin", 0x000000, 0x80000, CRC(cc7c8601) SHA1(3f37dbd1b32b3ac5caa300725468e8e426f0fb83) )
 
-	DISK_REGION( "ide" )
-	DISK_IMAGE( "sf2049te", 0, SHA1(625aa36436587b7bec3e7db1d19793b760e2ea51) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "sf2049te", 0, MD5(476abcfbeb0d2817cb38ca36e78cddc6) SHA1(c01972f1b642f013d760f29f1e2ed7dcf78896c4) )
 ROM_END
 
 
@@ -2463,13 +2456,30 @@ ROM_END
 
 static void init_common(running_machine *machine, int ioasic, int serialnum)
 {
+	static const struct smc91c9x_interface ethernet_intf =
+	{
+		ethernet_interrupt
+	};
+
 	/* initialize the subsystems */
-	midway_ioasic_init(machine, ioasic, serialnum, 80, ioasic_irq);
+	midway_ioasic_init(ioasic, serialnum, 80, ioasic_irq);
 	midway_ioasic_set_auto_ack(1);
+	smc91c94_init(&ethernet_intf);
 
 	/* allocate RAM for the timekeeper */
 	timekeeper_nvram_size = 0x8000;
-	timekeeper_nvram = auto_alloc_array(machine, UINT32, timekeeper_nvram_size/4);
+	timekeeper_nvram = auto_malloc(timekeeper_nvram_size);
+
+	/* reset speedups */
+	speedup_index = 0;
+}
+
+static void add_speedup(offs_t pc, UINT32 op)
+{
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_HOTSPOT_SELECT, speedup_index++);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_HOTSPOT_PC, pc);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_HOTSPOT_OPCODE, op);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_HOTSPOT_CYCLES, 250);
 }
 
 
@@ -2479,10 +2489,10 @@ static DRIVER_INIT( gauntleg )
 	init_common(machine, MIDWAY_IOASIC_CALSPEED, 340/* 340=39", 322=27", others? */);
 
 	/* speedups */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x80015430, 0x8CC38060, 250);		/* confirmed */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x80015464, 0x3C09801E, 250);		/* confirmed */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x800C8918, 0x8FA2004C, 250);		/* confirmed */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x800C8890, 0x8FA20024, 250);		/* confirmed */
+	add_speedup(0x80015430, 0x8CC38060);		/* confirmed */
+	add_speedup(0x80015464, 0x3C09801E);		/* confirmed */
+	add_speedup(0x800C8918, 0x8FA2004C);		/* confirmed */
+	add_speedup(0x800C8890, 0x8FA20024);		/* confirmed */
 }
 
 
@@ -2492,10 +2502,10 @@ static DRIVER_INIT( gauntdl )
 	init_common(machine, MIDWAY_IOASIC_GAUNTDL, 346/* 347, others? */);
 
 	/* speedups */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x800158B8, 0x8CC3CC40, 250);		/* confirmed */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x800158EC, 0x3C0C8022, 250);		/* confirmed */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x800D40C0, 0x8FA2004C, 250);		/* confirmed */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x800D4038, 0x8FA20024, 250);		/* confirmed */
+	add_speedup(0x800158B8, 0x8CC3CC40);		/* confirmed */
+	add_speedup(0x800158EC, 0x3C0C8022);		/* confirmed */
+	add_speedup(0x800D40C0, 0x8FA2004C);		/* confirmed */
+	add_speedup(0x800D4038, 0x8FA20024);		/* confirmed */
 }
 
 
@@ -2505,7 +2515,7 @@ static DRIVER_INIT( warfa )
 	init_common(machine, MIDWAY_IOASIC_MACE, 337/* others? */);
 
 	/* speedups */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x8009436C, 0x0C031663, 250);		/* confirmed */
+	add_speedup(0x8009436C, 0x0C031663);		/* confirmed */
 }
 
 
@@ -2515,10 +2525,10 @@ static DRIVER_INIT( tenthdeg )
 	init_common(machine, MIDWAY_IOASIC_GAUNTDL, 330/* others? */);
 
 	/* speedups */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x80051CD8, 0x0C023C15, 250);		/* confirmed */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x8005E674, 0x3C028017, 250);		/* confirmed */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x8002DBCC, 0x8FA2002C, 250);		/* confirmed */
-	mips3drc_add_hotspot(cputag_get_cpu(machine, "maincpu"), 0x80015930, 0x8FC20244, 250);		/* confirmed */
+	add_speedup(0x80051CD8, 0x0C023C15);		/* confirmed */
+	add_speedup(0x8005E674, 0x3C028017);		/* confirmed */
+	add_speedup(0x8002DBCC, 0x8FA2002C);		/* confirmed */
+	add_speedup(0x80015930, 0x8FC20244);		/* confirmed */
 }
 
 
@@ -2573,6 +2583,7 @@ static DRIVER_INIT( cartfury )
 
 
 
+
 /*************************************
  *
  *  Game drivers
@@ -2580,26 +2591,26 @@ static DRIVER_INIT( cartfury )
  *************************************/
 
 /* Vegas + Vegas SIO + Voodoo 2 */
-GAME( 1998, gauntleg,   0,        vegas,    gauntleg, gauntleg, ROT0, "Atari Games",  "Gauntlet Legends (version 1.6)", GAME_SUPPORTS_SAVE )
-GAME( 1998, gauntleg12, gauntleg, vegas,    gauntleg, gauntleg, ROT0, "Atari Games",  "Gauntlet Legends (version 1.2)", GAME_NO_SOUND | GAME_SUPPORTS_SAVE )
-GAME( 1998, tenthdeg, 0,        vegas,    tenthdeg, tenthdeg, ROT0, "Atari Games",  "Tenth Degree (prototype)", GAME_SUPPORTS_SAVE )
+GAME( 1998, gauntleg, 0,        vegas,    gauntleg, gauntleg, ROT0, "Atari Games",  "Gauntlet Legends (version 1.6)", 0 )
+GAME( 1998, gauntl12, gauntleg, vegas,    gauntleg, gauntleg, ROT0, "Atari Games",  "Gauntlet Legends (version 1.2)", GAME_NO_SOUND )
+GAME( 1998, tenthdeg, 0,        vegas,    tenthdeg, tenthdeg, ROT0, "Atari Games",  "Tenth Degree (prototype)", 0 )
 
 /* Durango + Vegas SIO + Voodoo 2 */
-GAME( 1999, gauntdl,  0,        vegas,    gauntdl,  gauntdl,  ROT0, "Midway Games", "Gauntlet Dark Legacy (version DL 2.52)", GAME_SUPPORTS_SAVE )
-GAME( 1999, gauntdl24,gauntdl,  vegas,    gauntdl,  gauntdl,  ROT0, "Midway Games", "Gauntlet Dark Legacy (version DL 2.4)", GAME_SUPPORTS_SAVE )
-GAME( 1999, warfa,    0,        vegas250, warfa,    warfa,    ROT0, "Atari Games",  "War: The Final Assault", GAME_NOT_WORKING | GAME_SUPPORTS_SAVE )
+GAME( 1999, gauntdl,  0,        vegas,    gauntdl,  gauntdl,  ROT0, "Midway Games", "Gauntlet Dark Legacy (version DL 2.52)", 0 )
+GAME( 1999, gauntd24, gauntdl,  vegas,    gauntdl,  gauntdl,  ROT0, "Midway Games", "Gauntlet Dark Legacy (version DL 2.4)", 0 )
+GAME( 1999, warfa,    0,        vegas250, warfa,    warfa,    ROT0, "Atari Games",  "War: The Final Assault", GAME_NOT_WORKING )
 
 /* Durango + DSIO + Voodoo 2 */
-GAME( 1999, roadburn, 0,        vegas32m, roadburn, roadburn, ROT0, "Atari Games",  "Road Burners", GAME_NOT_WORKING | GAME_SUPPORTS_SAVE )
+GAME( 1999, roadburn, 0,        vegas32m, roadburn, roadburn, ROT0, "Atari Games",  "Road Burners", GAME_NOT_WORKING )
 
 /* Durango + DSIO? + Voodoo banshee */
-GAME( 1998, nbashowt, 0,        vegasban, nbashowt, nbashowt, ROT0, "Midway Games", "NBA Showtime: NBA on NBC", GAME_NO_SOUND | GAME_NOT_WORKING | GAME_SUPPORTS_SAVE )
-GAME( 1999, nbanfl,   0,        vegasban, nbashowt, nbanfl,   ROT0, "Midway Games", "NBA Showtime / NFL Blitz 2000", GAME_NO_SOUND | GAME_NOT_WORKING | GAME_SUPPORTS_SAVE )
+GAME( 1998, nbashowt, 0,        vegasban, nbashowt, nbashowt, ROT0, "Midway Games", "NBA Showtime: NBA on NBC", GAME_NO_SOUND | GAME_NOT_WORKING )
+GAME( 1999, nbanfl,   0,        vegasban, nbashowt, nbanfl,   ROT0, "Midway Games", "NBA Showtime / NFL Blitz 2000", GAME_NO_SOUND | GAME_NOT_WORKING )
 
 /* Durango + Denver SIO + Voodoo 3 */
-GAME( 1998, sf2049,   0,        denver,   sf2049,   sf2049,   ROT0, "Atari Games",  "San Francisco Rush 2049", GAME_NO_SOUND | GAME_NOT_WORKING | GAME_SUPPORTS_SAVE )
-GAME( 1998, sf2049se, sf2049,   denver,   sf2049se, sf2049se, ROT0, "Atari Games",  "San Francisco Rush 2049: Special Edition", GAME_NO_SOUND | GAME_NOT_WORKING | GAME_SUPPORTS_SAVE )
-GAME( 1998, sf2049te, sf2049,   denver,   sf2049te, sf2049te, ROT0, "Atari Games",  "San Francisco Rush 2049: Tournament Edition", GAME_NO_SOUND | GAME_NOT_WORKING | GAME_SUPPORTS_SAVE)
+GAME( 1998, sf2049,   0,        denver,   sf2049,   sf2049,   ROT0, "Atari Games",  "San Francisco Rush 2049", GAME_NO_SOUND | GAME_NOT_WORKING )
+GAME( 1998, sf2049se, sf2049,   denver,   sf2049se, sf2049se, ROT0, "Atari Games",  "San Francisco Rush 2049: Special Edition", GAME_NO_SOUND | GAME_NOT_WORKING )
+GAME( 1998, sf2049te, sf2049,   denver,   sf2049te, sf2049te, ROT0, "Atari Games",  "San Francisco Rush 2049: Tournament Edition", GAME_NO_SOUND | GAME_NOT_WORKING )
 
 /* Durango + Vegas SIO + Voodoo 3 */
-GAME( 2000, cartfury, 0,        vegasv3,  cartfury, cartfury, ROT0, "Midway Games", "Cart Fury", GAME_NO_SOUND | GAME_NOT_WORKING | GAME_SUPPORTS_SAVE )
+GAME( 2000, cartfury, 0,        vegasv3,  cartfury, cartfury, ROT0, "Midway Games", "Cart Fury", GAME_NO_SOUND | GAME_NOT_WORKING )

@@ -6,7 +6,6 @@
 
 ***************************************************************************/
 #include "driver.h"
-#include "includes/bigevglf.h"
 
 
 UINT8 *bigevglf_spriteram1;
@@ -27,7 +26,7 @@ WRITE8_HANDLER(bigevglf_palette_w)
 
 	paletteram[offset] = data;
 	color = paletteram[offset&0x3ff] | (paletteram[0x400+(offset&0x3ff)] << 8);
-	palette_set_color_rgb(space->machine, offset&0x3ff, pal4bit(color >> 4), pal4bit(color >> 0), pal4bit(color >> 8));
+	palette_set_color_rgb(machine, offset&0x3ff, pal4bit(color >> 4), pal4bit(color >> 0), pal4bit(color >> 8));
 }
 
 WRITE8_HANDLER( bigevglf_gfxcontrol_w )
@@ -66,7 +65,7 @@ VIDEO_START( bigevglf )
 	tmp_bitmap[1] = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	tmp_bitmap[2] = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	tmp_bitmap[3] = video_screen_auto_bitmap_alloc(machine->primary_screen);
-	vidram = auto_alloc_array(machine, UINT8, 0x100*0x100 * 4);
+	vidram = auto_malloc(0x100*0x100 * 4);
 }
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
@@ -79,11 +78,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		sx = bigevglf_spriteram2[i+3];
 		sy = 200-bigevglf_spriteram2[i];
 		for(j=0;j<16;j++)
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 				bigevglf_spriteram1[(code<<4)+j]+((bigevglf_spriteram1[0x400+(code<<4)+j]&0xf)<<8),
 				bigevglf_spriteram2[i+2] & 0xf,
 				0,0,
-				sx+((j&1)<<3),sy+((j>>1)<<3),0);
+				sx+((j&1)<<3),sy+((j>>1)<<3),
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 

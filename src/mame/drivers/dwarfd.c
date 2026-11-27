@@ -86,8 +86,8 @@ A |||                                                     |______|   |          
 #include "sound/ay8910.h"
 
 //should be taken from crt params
-static const int maxy=25;
-static const int maxx=80;
+static int maxy=25;
+static int maxx=80;
 static int bank=0;
 
 static UINT8 *videobuf;
@@ -365,21 +365,22 @@ ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( io_map, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x01, 0x01) AM_DEVREAD("ay", ay8910_r)
-	AM_RANGE(0x02, 0x03) AM_DEVWRITE("ay", ay8910_data_address_w)
+	AM_RANGE(0x01, 0x01) AM_READ(AY8910_read_port_0_r)
+	AM_RANGE(0x02, 0x02) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x03, 0x03) AM_WRITE(AY8910_control_port_0_w)
 
 	AM_RANGE(0x20, 0x20) AM_READWRITE(i8275_preg_r, i8275_preg_w)
 	AM_RANGE(0x21, 0x21) AM_READWRITE(i8275_sreg_r, i8275_creg_w)
 	AM_RANGE(0x40, 0x40) AM_WRITENOP // unknown
 	AM_RANGE(0x60, 0x60) AM_WRITE(output1_w)
 	AM_RANGE(0x80, 0x80) AM_WRITE(output2_w)
-	AM_RANGE(0xc0, 0xc0) AM_READ_PORT("DSW1")
-	AM_RANGE(0xc1, 0xc1) AM_READ_PORT("DSW2")
+	AM_RANGE(0xc0, 0xc0) AM_READ(input_port_0_r)
+	AM_RANGE(0xc1, 0xc1) AM_READ(input_port_1_r)
 ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( dwarfd )
-	PORT_START("DSW1")	/* 8bit */
+	PORT_START	/* 8bit */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -405,7 +406,7 @@ static INPUT_PORTS_START( dwarfd )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW2")	/* 8bit */
+	PORT_START	/* 8bit */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -431,26 +432,30 @@ static INPUT_PORTS_START( dwarfd )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("IN1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_POKER_HOLD1 ) PORT_NAME("Zap 1") //z1 zap 1
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_POKER_HOLD2 ) PORT_NAME("Zap 2") //z2 zap 2
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_POKER_HOLD3 ) PORT_NAME("Zap 3") //z3 zap 3
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_POKER_HOLD4 ) PORT_NAME("Zap 4") //z4 zap 4
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_POKER_HOLD5 ) PORT_NAME("Zap 5") //z5 zap 5
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_GAMBLE_BET ) PORT_NAME("Bet x1") //x1 bet x1
+	PORT_START_TAG("IN1")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("Zap 1") PORT_CODE(KEYCODE_Z) //z1 zap 1
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("Zap 2") PORT_CODE(KEYCODE_X) //z2 zap 2
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("Zap 3") PORT_CODE(KEYCODE_C) //z3 zap 3
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("Zap 4") PORT_CODE(KEYCODE_V) //z4 zap 4
+	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("Zap 5") PORT_CODE(KEYCODE_B) //z5 zap 5
+
+	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("Bet x1") PORT_CODE(KEYCODE_S) //x1 bet x1
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_SERVICE1 )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_GAMBLE_D_UP ) PORT_NAME("Bet x2") //x2 bet x2
+	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("Bet x2") PORT_CODE(KEYCODE_D) //x2 bet x2
 
-	PORT_START("IN2")
+	PORT_START_TAG("IN2")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 )
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN3 )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("PP ?") PORT_CODE(KEYCODE_A) //pp
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("PP ?") PORT_CODE(KEYCODE_A) //pp
 	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_START1 )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("Replace") PORT_CODE(KEYCODE_F) //rp replace
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_GAMBLE_TAKE ) //tk take
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_POKER_CANCEL ) PORT_NAME("Unzap") //uz unzap
+	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("Replace") PORT_CODE(KEYCODE_F) //rp replace
+	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("Take") PORT_CODE(KEYCODE_G) //tk take
+	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_SERVICE ) PORT_NAME("Unzap") PORT_CODE(KEYCODE_N) //uz unzap
+
 INPUT_PORTS_END
+
+
 
 
 static VIDEO_START(dwarfd)
@@ -512,11 +517,12 @@ static void drawCrt(running_machine *machine, bitmap_t *bitmap,const rectangle *
 					b=1;
 				}
 			}
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 				tile+(bank+bank2)*128,
 				0,
 				0, 0,
-				x*8,y*8,0);
+				x*8,y*8,
+				cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }
@@ -524,40 +530,31 @@ static void drawCrt(running_machine *machine, bitmap_t *bitmap,const rectangle *
 
 static VIDEO_UPDATE( dwarfd )
 {
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 	drawCrt(screen->machine,bitmap,cliprect);
 	return 0;
 }
 
-static WRITE_LINE_DEVICE_HANDLER( dwarfd_sod_callback )
+static void dwarfd_sod_callback(int nSO)
 {
-	crt_access = state;
+	crt_access=nSO;
 }
-
-
-static I8085_CONFIG( dwarfd_i8085_config )
-{
-	DEVCB_NULL,						/* STATUS changed callback */
-	DEVCB_NULL,						/* INTE changed callback */
-	DEVCB_NULL,						/* SID changed callback (8085A only) */
-	DEVCB_LINE(dwarfd_sod_callback)	/* SOD changed callback (8085A only) */
-};
-
 
 #define NUM_LINES 25
 static INTERRUPT_GEN( dwarfd_interrupt )
 {
-	if(cpu_getiloops(device) < NUM_LINES)
+	if(cpu_getiloops() < NUM_LINES)
 	{
-		cpu_set_input_line(device,I8085_RST65_LINE,HOLD_LINE); // 34 - every 8th line
-		line=cpu_getiloops(device);
+		cpunum_set_info_fct(0, CPUINFO_PTR_I8085_SOD_CALLBACK, (void*)dwarfd_sod_callback);
+		cpunum_set_input_line(machine, 0,I8085_RST65_LINE,HOLD_LINE); // 34 - every 8th line
+		line=cpu_getiloops();
 		idx=0;
 	}
 	else
 	{
-		if(cpu_getiloops(device) == NUM_LINES)
+		if(cpu_getiloops() == NUM_LINES)
 		{
-			cpu_set_input_line(device,I8085_RST55_LINE,HOLD_LINE);//2c - generated by  crt - end of frame
+			cpunum_set_input_line(machine, 0,I8085_RST55_LINE,HOLD_LINE);//2c - generated by  crt - end of frame
 		}
 	}
 }
@@ -652,11 +649,11 @@ static const gfx_layout tiles8x8_layout =
 */
 
 static GFXDECODE_START( dwarfd )
-	GFXDECODE_ENTRY( "gfx2", 0, tiles8x8_layout, 0, 16 )
-	GFXDECODE_ENTRY( "gfx2", 0, tiles8x8_layout0, 0, 16 )
-	GFXDECODE_ENTRY( "gfx2", 0, tiles8x8_layout1, 0, 16 )
-	GFXDECODE_ENTRY( "gfx2", 0, tiles8x8_layout2, 0, 16 )
-	GFXDECODE_ENTRY( "gfx2", 0, tiles8x8_layout3, 0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, tiles8x8_layout, 0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, tiles8x8_layout0, 0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, tiles8x8_layout1, 0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, tiles8x8_layout2, 0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, tiles8x8_layout3, 0, 16 )
 GFXDECODE_END
 
 static PALETTE_INIT(dwarfd)
@@ -678,29 +675,29 @@ static PALETTE_INIT(dwarfd)
 	palette_set_color(machine, 6, MAKE_RGB(255, 0, 0));
 }
 
-static const ay8910_interface ay8910_config =
+static const struct AY8910interface ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_INPUT_PORT("IN2"),
-	DEVCB_INPUT_PORT("IN1"),
-	DEVCB_NULL,
-	DEVCB_NULL
+	input_port_3_r,
+	input_port_2_r,
+	NULL,
+	NULL
 };
 
 
 static MACHINE_DRIVER_START( dwarfd )
 	/* basic machine hardware */
 	/* FIXME: The 8085A had a max clock of 6MHz, internally divided by 2! */
-	MDRV_CPU_ADD("maincpu", 8085A, 10595000/3*2)        /* ? MHz */
-	MDRV_CPU_CONFIG(dwarfd_i8085_config)
-	MDRV_CPU_PROGRAM_MAP(mem_map)
-	MDRV_CPU_IO_MAP(io_map)
+	MDRV_CPU_ADD(8085A, 10595000/3*2)        /* ? MHz */
+
+	MDRV_CPU_PROGRAM_MAP(mem_map, 0)
+	MDRV_CPU_IO_MAP(io_map, 0)
 
 	MDRV_CPU_VBLANK_INT_HACK(dwarfd_interrupt,NUM_LINES+4) //16 +vblank + 1 unused
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -715,28 +712,28 @@ static MACHINE_DRIVER_START( dwarfd )
 	MDRV_VIDEO_UPDATE(dwarfd)
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("ay", AY8910, 1500000)
-	MDRV_SOUND_CONFIG(ay8910_config)
+	MDRV_SOUND_ADD(AY8910, 1500000)
+	MDRV_SOUND_CONFIG(ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 ROM_START( dwarfd )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "9l_pd_50-3196_m5l2732k.bin", 0x0000, 0x1000, CRC(34e942ae) SHA1(d4f0ee7f29e1c1a93b4b30b950023dbf60596100) )
 	ROM_LOAD( "9k_pd_50-3193_hn462732g.bin",0x1000, 0x1000, CRC(78f0c260) SHA1(d6c3b8b3ef4ce99a811e291f1396a47106683df9) )
 	ROM_LOAD( "9j_pd_50-3192_mbm2732.bin",  0x2000, 0x1000, CRC(9c66ee6e) SHA1(49c20fa276508b3c7b0134909295ae04ee46890f) )
 	ROM_LOAD( "9h_pd_50-3375_2732.bin",     0x3000, 0x1000, CRC(daf5551d) SHA1(933e3453c9e74ca6695137c9f6b1abc1569ad019) )
 
-	ROM_REGION( 0x4000, "gfx1", 0 )
+	ROM_REGION( 0x4000, REGION_GFX1, 0 )
 	ROM_LOAD16_BYTE( "6a_pd_50_1991_2732.bin"      ,0x0000, 0x1000, CRC(6da494bc) SHA1(0323eaa5f81e3b8561225ccdd4654c9a11f2167c) )
 	ROM_LOAD16_BYTE( "6b_pd_50-1992_tms2732ajl.bin",0x2000, 0x1000, CRC(69208e1a) SHA1(8706f8f0d2dfeba5cebc71985ea46a67de13bc7d) )
 	ROM_LOAD16_BYTE( "6c_pd_50-1993_tms2732ajl.bin",0x0001, 0x1000, CRC(cd8e5e54) SHA1(0961739d72d80e0ac00e6cbf9643bcebfe74830d) )
 	ROM_LOAD16_BYTE( "6d_pd_50-1994_tms2732ajl.bin",0x2001, 0x1000, CRC(ef52b88c) SHA1(3405152da3194a71f6dac6492f275c746e781ee7) )
 
-	ROM_REGION( 0x4000*2, "gfx2", 0 )
+	ROM_REGION( 0x4000*2, REGION_GFX2, 0 )
 	ROM_FILL(0,  0x4000*2, 0)
 
-	ROM_REGION( 0x40, "proms", 0 )
+	ROM_REGION( 0x40, REGION_PROMS, 0 )
 	/* ??? colors */
 	ROM_LOAD( "3a_50-1381_63s080n.bin",0x00, 0x20, CRC(451d0a72) SHA1(9ff6e2c5bd2b57bd607cb33e60e7ed25bea164b3) )
 	/* memory map */
@@ -746,13 +743,13 @@ ROM_END
 static DRIVER_INIT(dwarfd)
 {
 	int i;
-	UINT8 *src, *dst;
 
 	/* expand gfx roms */
-	src    = memory_region       ( machine, "gfx1" );
-	dst    = memory_region       ( machine, "gfx2" );
 	for (i=0;i<0x4000;i++)
 	{
+		UINT8 *src    = memory_region       ( REGION_GFX1 );
+		UINT8 *dst    = memory_region       ( REGION_GFX2 );
+
 		UINT8 dat;
 		dat = (src[i]&0xf0)>>0;
 		dst[i*2] = dat;
@@ -762,9 +759,9 @@ static DRIVER_INIT(dwarfd)
 	}
 
 	/* use low bit as 'interpolation' bit */
-	src    = memory_region       ( machine, "gfx2" );
 	for (i=0;i<0x8000;i++)
 	{
+		UINT8 *src    = memory_region       ( REGION_GFX2 );
 		if (src[i]&0x10)
 		{
 			src[i] = src[i]&0xe0;
@@ -780,8 +777,10 @@ static DRIVER_INIT(dwarfd)
 	//      src[i] = src[i]&0xe0;
 	}
 
-	videobuf=auto_alloc_array(machine, UINT8, 0x8000);
-	dwarfd_ram=auto_alloc_array(machine, UINT8, 0x1000);
+	cpunum_set_info_fct(0, CPUINFO_PTR_I8085_SOD_CALLBACK, (void*)dwarfd_sod_callback);
+
+	videobuf=auto_malloc(0x8000);
+	dwarfd_ram=auto_malloc(0x1000);
 	memset(videobuf,0,0x8000);
 	memset(dwarfd_ram,0,0x1000);
 

@@ -8,7 +8,17 @@ ADDRESS_MAP_EXTERN(qsound_sub_map, 8);
 READ16_HANDLER( qsound_sharedram1_r );
 WRITE16_HANDLER( qsound_sharedram1_w );
 
+READ16_HANDLER( cps1_eeprom_port_r );
+WRITE16_HANDLER( cps1_eeprom_port_w );
+
+INTERRUPT_GEN( cps1_qsound_interrupt );
+
+extern const struct QSound_interface qsound_interface;
+
 READ16_HANDLER( cps1_dsw_r );
+READ16_HANDLER( cps1_in1_r );
+READ16_HANDLER( cps1_in2_r );
+READ16_HANDLER( cps1_in3_r );
 WRITE16_HANDLER( cps1_coinctrl_w );
 INTERRUPT_GEN( cps1_interrupt );
 
@@ -22,22 +32,10 @@ DRIVER_INIT( cps2crpt );
 
 /*----------- defined in machine/kabuki.c -----------*/
 
-void mgakuen2_decode(running_machine *machine);
-void pang_decode(running_machine *machine);
-void cworld_decode(running_machine *machine);
-void hatena_decode(running_machine *machine);
-void spang_decode(running_machine *machine);
-void spangj_decode(running_machine *machine);
-void sbbros_decode(running_machine *machine);
-void marukin_decode(running_machine *machine);
-void qtono1_decode(running_machine *machine);
-void qsangoku_decode(running_machine *machine);
-void block_decode(running_machine *machine);
-
-void wof_decode(running_machine *machine);
-void dino_decode(running_machine *machine);
-void punisher_decode(running_machine *machine);
-void slammast_decode(running_machine *machine);
+void wof_decode(void);
+void dino_decode(void);
+void punisher_decode(void);
+void slammast_decode(void);
 
 
 /*----------- defined in video/cps1.c -----------*/

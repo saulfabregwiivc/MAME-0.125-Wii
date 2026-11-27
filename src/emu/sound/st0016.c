@@ -12,40 +12,24 @@
 #define VERBOSE (0)
 #define LOG(x) do { if (VERBOSE) logerror x; } while (0)
 
-typedef struct _st0016_state st0016_state;
-struct _st0016_state
+UINT8 *st0016_sound_regs;
+
+struct st0016_info
 {
 	sound_stream * stream;
 	UINT8 **sound_ram;
 	int vpos[8], frac[8], lponce[8];
-	UINT8 regs[0x100];
 };
 
-INLINE st0016_state *get_safe_token(const device_config *device)
+WRITE8_HANDLER(st0016_snd_w)
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_ST0016);
-	return (st0016_state *)device->token;
-}
-
-
-READ8_DEVICE_HANDLER( st0016_snd_r )
-{
-	st0016_state *info = get_safe_token(device);
-	return info->regs[offset];
-}
-
-WRITE8_DEVICE_HANDLER( st0016_snd_w )
-{
-	st0016_state *info = get_safe_token(device);
+	struct st0016_info *info = sndti_token(SOUND_ST0016, 0);
 	int voice = offset/32;
 	int reg = offset & 0x1f;
-	int oldreg = info->regs[offset];
+	int oldreg = st0016_sound_regs[offset];
 	int vbase = offset & ~0x1f;
 
-	info->regs[offset] = data;
+	st0016_sound_regs[offset] = data;
 
 	if ((voice < 8) && (data != oldreg))
 	{
@@ -54,19 +38,19 @@ WRITE8_DEVICE_HANDLER( st0016_snd_w )
 			info->vpos[voice] = info->frac[voice] = info->lponce[voice] = 0;
 
 			LOG(("Key on V%02d: st %06x-%06x lp %06x-%06x frq %x flg %x\n", voice,
-				info->regs[vbase+2]<<16 | info->regs[vbase+1]<<8 | info->regs[vbase+2],
-				info->regs[vbase+0xe]<<16 | info->regs[vbase+0xd]<<8 | info->regs[vbase+0xc],
-				info->regs[vbase+6]<<16 | info->regs[vbase+5]<<8 | info->regs[vbase+4],
-				info->regs[vbase+0xa]<<16 | info->regs[vbase+0x9]<<8 | info->regs[vbase+0x8],
-				info->regs[vbase+0x11]<<8 | info->regs[vbase+0x10],
-				info->regs[vbase+0x16]));
+				st0016_sound_regs[vbase+2]<<16 | st0016_sound_regs[vbase+1]<<8 | st0016_sound_regs[vbase+2],
+				st0016_sound_regs[vbase+0xe]<<16 | st0016_sound_regs[vbase+0xd]<<8 | st0016_sound_regs[vbase+0xc],
+				st0016_sound_regs[vbase+6]<<16 | st0016_sound_regs[vbase+5]<<8 | st0016_sound_regs[vbase+4],
+				st0016_sound_regs[vbase+0xa]<<16 | st0016_sound_regs[vbase+0x9]<<8 | st0016_sound_regs[vbase+0x8],
+				st0016_sound_regs[vbase+0x11]<<8 | st0016_sound_regs[vbase+0x10],
+				st0016_sound_regs[vbase+0x16]));
 		}
 	}
 }
 
-static STREAM_UPDATE( st0016_update )
+static void st0016_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
-	st0016_state *info = (st0016_state *)param;
+	struct st0016_info *info = param;
 	UINT8 *sound_ram = *info->sound_ram;
 	int v, i, snum;
 	unsigned char *slot;
@@ -75,11 +59,11 @@ static STREAM_UPDATE( st0016_update )
 	INT16 sample;
 	int sptr, eptr, freq, lsptr, leptr;
 
-	memset(mix, 0, sizeof(mix[0])*samples*2);
+	memset(mix, 0, sizeof(mix[0])*length*2);
 
 	for (v = 0; v < 8; v++)
 	{
-		slot = (unsigned char *)&info->regs[v * 32];
+		slot = (unsigned char *)&st0016_sound_regs[v * 32];
 
 		if (slot[0x16] & 0x06)
 		{
@@ -91,7 +75,7 @@ static STREAM_UPDATE( st0016_update )
 			lsptr = slot[0x06]<<16 | slot[0x05]<<8 | slot[0x04];
 			leptr = slot[0x0a]<<16 | slot[0x09]<<8 | slot[0x08];
 
-			for (snum = 0; snum < samples; snum++)
+			for (snum = 0; snum < length; snum++)
 			{
 				sample = sound_ram[(sptr + info->vpos[v])&0x1fffff]<<8;
 
@@ -133,21 +117,26 @@ static STREAM_UPDATE( st0016_update )
 	}
 
 	mixp = &mix[0];
-	for (i = 0; i < samples; i++)
+	for (i = 0; i < length; i++)
 	{
 		outputs[0][i] = (*mixp++)>>4;
 		outputs[1][i] = (*mixp++)>>4;
 	}
 }
 
-static DEVICE_START( st0016 )
+static void *st0016_start(int sndindex, int clock, const void *config)
 {
-	const st0016_interface *intf = (const st0016_interface *)device->static_config;
-	st0016_state *info = get_safe_token(device);
+	const struct ST0016interface *intf = config;
+	struct st0016_info *info;
+
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
 	info->sound_ram = intf->p_soundram;
 
-	info->stream = stream_create(device, 0, 2, 44100, info, st0016_update);
+	info->stream = stream_create(0, 2, 44100, info, st0016_update);
+
+	return info;
 }
 
 
@@ -156,24 +145,33 @@ static DEVICE_START( st0016 )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( st0016 )
+static void st0016_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void st0016_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(st0016_state); 			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( st0016 );			break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = st0016_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = st0016_start;				break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "ST0016");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Seta custom");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "ST0016";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Seta custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

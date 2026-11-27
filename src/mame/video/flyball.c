@@ -49,7 +49,7 @@ static TILE_GET_INFO( flyball_get_tile_info )
 
 VIDEO_START( flyball )
 {
-	flyball_tilemap = tilemap_create(machine, flyball_get_tile_info,
+	flyball_tilemap = tilemap_create(flyball_get_tile_info,
 		flyball_get_memory_offset,  8, 16, 32, 16);
 }
 
@@ -73,8 +73,8 @@ VIDEO_UPDATE( flyball )
 
 	/* draw pitcher */
 
-	drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1], flyball_pitcher_pic ^ 0xf,
-		0, 1, 0, pitcherx, pitchery, 1);
+	drawgfx(bitmap, screen->machine->gfx[1], flyball_pitcher_pic ^ 0xf,
+		0, 1, 0, pitcherx, pitchery, cliprect, TRANSPARENCY_PEN, 1);
 
 	/* draw ball */
 

@@ -6,8 +6,8 @@
 
 ***************************************************************************/
 
-#ifndef __R3000_H__
-#define __R3000_H__
+#ifndef _R3000_H
+#define _R3000_H
 
 #include "cpuintrf.h"
 
@@ -47,8 +47,7 @@ enum
     STRUCTURES
 ***************************************************************************/
 
-typedef struct _r3000_cpu_core r3000_cpu_core;
-struct _r3000_cpu_core
+struct r3000_config
 {
 	UINT8		hasfpu;			/* 1 if we have an FPU, 0 otherwise */
 	size_t		icache;			/* code cache size */
@@ -60,16 +59,10 @@ struct _r3000_cpu_core
     PUBLIC FUNCTIONS
 ***************************************************************************/
 
-extern CPU_GET_INFO( r3000be );
-extern CPU_GET_INFO( r3000le );
+extern void r3000be_get_info(UINT32 state, cpuinfo *info);
+extern void r3000le_get_info(UINT32 state, cpuinfo *info);
 
-#define CPU_R3000BE CPU_GET_INFO_NAME( r3000be )
-#define CPU_R3000LE CPU_GET_INFO_NAME( r3000le )
+extern void r3041be_get_info(UINT32 state, cpuinfo *info);
+extern void r3041le_get_info(UINT32 state, cpuinfo *info);
 
-extern CPU_GET_INFO( r3041be );
-extern CPU_GET_INFO( r3041le );
-
-#define CPU_R3041BE CPU_GET_INFO_NAME( r3041be )
-#define CPU_R3041LE CPU_GET_INFO_NAME( r3041le )
-
-#endif /* __R3000_H__ */
+#endif /* _JAGUAR_H */

@@ -13,7 +13,7 @@
 #ifdef SDLMAME_LINUX
 #define __USE_LARGEFILE64
 #endif
-#ifndef SDLMAME_BSD
+#ifndef SDLMAME_FREEBSD
 #define _XOPEN_SOURCE 500
 #endif
 
@@ -32,18 +32,10 @@
 
 #include "osdcore.h"
 
-#if defined(SDLMAME_WIN32) || defined(SDLMAME_OS2)
-#define PATHSEPCH '\\'
-#define INVPATHSEPCH '/'
-#else
-#define PATHSEPCH '/'
-#define INVPATHSEPCH '\\'
-#endif
-
 struct _osd_directory
 {
 	osd_directory_entry ent;
-#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_BSD) || defined(SDLMAME_OS2)
+#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_FREEBSD) || defined(SDLMAME_OS2)
 	struct dirent *data;
 #else
 	struct dirent64 *data;
@@ -52,7 +44,7 @@ struct _osd_directory
 };
 
 
-#if defined (SDLMAME_LINUX) || defined (SDLMAME_BSD) || defined(SDLMAME_DARWIN)
+#if defined (SDLMAME_LINUX) || defined (SDLMAME_FREEBSD) || defined(SDLMAME_DARWIN)
 static osd_dir_entry_type get_attributes_enttype(int attributes)
 {
 	if (attributes == DT_DIR)
@@ -85,7 +77,7 @@ static osd_dir_entry_type get_attributes_stat(const char *file)
 
 static UINT64 osd_get_file_size(const char *file)
 {
-#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_BSD) || defined(SDLMAME_OS2)
+#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_FREEBSD) || defined(SDLMAME_OS2)
 	struct stat st;
 	if(stat(file, &st))
 		return 0;
@@ -104,8 +96,6 @@ static UINT64 osd_get_file_size(const char *file)
 osd_directory *osd_opendir(const char *dirname)
 {
 	osd_directory *dir = NULL;
-	char *tmpstr, *envstr;
-	int i, j;
 
 	dir = malloc(sizeof(osd_directory));
 	if (dir)
@@ -114,44 +104,7 @@ osd_directory *osd_opendir(const char *dirname)
 		dir->fd = NULL;
 	}
 
-	tmpstr = malloc(strlen(dirname)+1);
-	strcpy(tmpstr, dirname);
-
-	if (tmpstr[0] == '$')
-	{
-		char *envval;
-		envstr = malloc(strlen(tmpstr)+1); 
-
-		strcpy(envstr, tmpstr);
-
-		i = 0;
-		while (envstr[i] != PATHSEPCH && envstr[i] != 0 && envstr[i] != '.')
-		{
-			i++;
-		}
-
-		envstr[i] = '\0';
-
-		envval = getenv(&envstr[1]);
-		if (envval != NULL)
-		{
-			j = strlen(envval) + strlen(tmpstr) + 1;
-			free(tmpstr);
-			tmpstr = malloc(j);
-	
-			// start with the value of $HOME
-			strcpy(tmpstr, envval);
-			// replace the null with a path separator again
-			envstr[i] = PATHSEPCH;
-			// append it
-			strcat(tmpstr, &envstr[i]);
-		}
-		else
-			fprintf(stderr, "Warning: osd_opendir environment variable %s not found.\n", envstr);
-		free(envstr);
-	}
-
-	dir->fd = opendir(tmpstr);
+	dir->fd = opendir(dirname);
 
 	if (dir && (dir->fd == NULL))
 	{
@@ -159,8 +112,6 @@ osd_directory *osd_opendir(const char *dirname)
 		dir = NULL;
 	}
 
-	if (tmpstr)
-	  free(tmpstr);
 	return dir;
 }
 
@@ -171,7 +122,7 @@ osd_directory *osd_opendir(const char *dirname)
 
 const osd_directory_entry *osd_readdir(osd_directory *dir)
 {
-	#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_BSD) || defined(SDLMAME_OS2)
+	#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_FREEBSD) || defined(SDLMAME_OS2)
 	dir->data = readdir(dir->fd);
 	#else
 	dir->data = readdir64(dir->fd);
@@ -181,7 +132,7 @@ const osd_directory_entry *osd_readdir(osd_directory *dir)
 		return NULL;
 
 	dir->ent.name = dir->data->d_name;
-	#if defined (SDLMAME_LINUX) || defined (SDLMAME_BSD) || defined(SDLMAME_DARWIN)
+	#if defined (SDLMAME_LINUX) || defined (SDLMAME_FREEBSD) || defined(SDLMAME_DARWIN)
 	dir->ent.type = get_attributes_enttype(dir->data->d_type);
 	#else
 	dir->ent.type = get_attributes_stat(dir->data->d_name);

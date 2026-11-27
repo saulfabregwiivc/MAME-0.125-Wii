@@ -1,7 +1,16 @@
 /* One Shot One Kill Video Hardware */
 
 #include "driver.h"
-#include "includes/oneshot.h"
+
+extern UINT16 *oneshot_sprites;
+extern UINT16 *oneshot_bg_videoram;
+extern UINT16 *oneshot_mid_videoram;
+extern UINT16 *oneshot_fg_videoram;
+extern UINT16 *oneshot_scroll;
+
+extern int gun_x_p1,gun_y_p1,gun_x_p2,gun_y_p2;
+extern int gun_x_shift;
+
 
 static tilemap *oneshot_bg_tilemap;
 static tilemap *oneshot_mid_tilemap;
@@ -58,9 +67,9 @@ WRITE16_HANDLER( oneshot_fg_videoram_w )
 
 VIDEO_START( oneshot )
 {
-	oneshot_bg_tilemap = tilemap_create(machine, get_oneshot_bg_tile_info,tilemap_scan_rows, 16, 16,32,32);
-	oneshot_mid_tilemap = tilemap_create(machine, get_oneshot_mid_tile_info,tilemap_scan_rows, 16, 16,32,32);
-	oneshot_fg_tilemap = tilemap_create(machine, get_oneshot_fg_tile_info,tilemap_scan_rows, 16, 16,32,32);
+	oneshot_bg_tilemap = tilemap_create(get_oneshot_bg_tile_info,tilemap_scan_rows, 16, 16,32,32);
+	oneshot_mid_tilemap = tilemap_create(get_oneshot_mid_tile_info,tilemap_scan_rows, 16, 16,32,32);
+	oneshot_fg_tilemap = tilemap_create(get_oneshot_fg_tile_info,tilemap_scan_rows, 16, 16,32,32);
 
 	tilemap_set_transparent_pen(oneshot_bg_tilemap,0);
 	tilemap_set_transparent_pen(oneshot_mid_tilemap,0);
@@ -71,8 +80,8 @@ static void draw_crosshairs( running_machine *machine, bitmap_t *bitmap, const r
 {
     int xpos,ypos;
     /* get gun raw coordonates (player 1) */
-    gun_x_p1 = (input_port_read(machine, "LIGHT0_X") & 0xff) * 320 / 256;
-    gun_y_p1 = (input_port_read(machine, "LIGHT0_Y") & 0xff) * 240 / 256;
+    gun_x_p1 = (input_port_read_indexed(machine, 5) & 0xff) * 320 / 256;
+    gun_y_p1 = (input_port_read_indexed(machine, 6) & 0xff) * 240 / 256;
 
     /* compute the coordonates for drawing (from routine at 0x009ab0) */
     xpos = gun_x_p1;
@@ -86,8 +95,8 @@ static void draw_crosshairs( running_machine *machine, bitmap_t *bitmap, const r
 
 
     /* get gun raw coordonates (player 2) */
-    gun_x_p2 = (input_port_read(machine, "LIGHT1_X") & 0xff) * 320 / 256;
-    gun_y_p2 = (input_port_read(machine, "LIGHT1_Y") & 0xff) * 240 / 256;
+    gun_x_p2 = (input_port_read_indexed(machine, 7) & 0xff) * 320 / 256;
+    gun_y_p2 = (input_port_read_indexed(machine, 8) & 0xff) * 240 / 256;
     /* compute the coordonates for drawing (from routine at 0x009b6e) */
     xpos = gun_x_p2;
     ypos = gun_y_p2;
@@ -129,24 +138,26 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			for (blocky = 0; blocky<ysize;blocky++) {
 
 
-				drawgfx_transpen(
+				drawgfx(
 						bitmap,
-						cliprect,
 						gfx,
 						num+(blocky*xsize)+blockx,
 						1,
 						0,0,
-						xpos+blockx*8,ypos+blocky*8,0
+						xpos+blockx*8,ypos+blocky*8,
+						cliprect,
+						TRANSPARENCY_PEN,0
 						);
 
-				drawgfx_transpen(
+				drawgfx(
 						bitmap,
-						cliprect,
 						gfx,
 						num+(blocky*xsize)+blockx,
 						1,
 						0,0,
-						xpos+blockx*8-0x200,ypos+blocky*8,0
+						xpos+blockx*8-0x200,ypos+blocky*8,
+						cliprect,
+						TRANSPARENCY_PEN,0
 						);
 			}
 		}
@@ -157,7 +168,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 VIDEO_UPDATE( oneshot )
 {
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	tilemap_set_scrollx(oneshot_mid_tilemap,0, oneshot_scroll[0]-0x1f5);
 	tilemap_set_scrolly(oneshot_mid_tilemap,0, oneshot_scroll[1]);
@@ -172,7 +183,7 @@ VIDEO_UPDATE( oneshot )
 
 VIDEO_UPDATE( maddonna )
 {
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	tilemap_set_scrolly(oneshot_mid_tilemap,0, oneshot_scroll[1]); // other registers aren't used so we don't know which layers they relate to
 

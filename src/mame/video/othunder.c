@@ -24,11 +24,11 @@ VIDEO_START( othunder )
        Multiply this by 32 to give room for the number of small sprites,
        which are what actually get put in the structure. */
 
-	spritelist = auto_alloc_array(machine, struct tempsprite, 0x2000);
+	spritelist = auto_malloc(0x2000 * sizeof(*spritelist));
 
 	TC0100SCN_vh_start(machine,1,TC0100SCN_GFX_NUM,4,0,0,0,0,0,0);
 
-	if (TC0110PCR_mask(machine) & 1)
+	if (has_TC0110PCR())
 		TC0110PCR_vh_start(machine);
 }
 
@@ -85,7 +85,7 @@ spriteram is being tested, take no notice of that.]
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,const int *primasks,int y_offs)
 {
-	UINT16 *spritemap = (UINT16 *)memory_region(machine, "user1");
+	UINT16 *spritemap = (UINT16 *)memory_region(REGION_USER1);
 	UINT16 tile_mask = (machine->gfx[0]->total_elements) - 1;
 	int offs, data, tilenum, color, flipx, flipy;
 	int x, y, priority, curx, cury;
@@ -184,12 +184,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			}
 			else
 			{
-				drawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+				drawgfxzoom(bitmap,machine->gfx[0],
 						sprite_ptr->code,
 						sprite_ptr->color,
 						sprite_ptr->flipx,sprite_ptr->flipy,
 						sprite_ptr->x,sprite_ptr->y,
-						sprite_ptr->zoomx,sprite_ptr->zoomy,0);
+						cliprect,TRANSPARENCY_PEN,0,
+						sprite_ptr->zoomx,sprite_ptr->zoomy);
 			}
 		}
 
@@ -202,13 +203,14 @@ logerror("Sprite number %04x had %02x invalid chunks\n",tilenum,bad_chunks);
 	{
 		sprite_ptr--;
 
-		pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+		pdrawgfxzoom(bitmap,machine->gfx[0],
 				sprite_ptr->code,
 				sprite_ptr->color,
 				sprite_ptr->flipx,sprite_ptr->flipy,
 				sprite_ptr->x,sprite_ptr->y,
+				cliprect,TRANSPARENCY_PEN,0,
 				sprite_ptr->zoomx,sprite_ptr->zoomy,
-				machine->priority_bitmap,sprite_ptr->primask,0);
+				sprite_ptr->primask);
 	}
 }
 
@@ -227,10 +229,10 @@ VIDEO_UPDATE( othunder )
 	layer[1] = layer[0]^1;
 	layer[2] = 2;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	/* Ensure screen blanked even when bottom layer not drawn due to disable bit */
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[0],TILEMAP_DRAW_OPAQUE,1);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[1],0,2);

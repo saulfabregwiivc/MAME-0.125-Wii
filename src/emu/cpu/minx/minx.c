@@ -37,8 +37,11 @@
 
 TODO:
 - Add support for O and C flags in NEG8 instruction
-- Verify MUL (CE D8) and DIV (CE D9)
+- Add support for CE D8 (MUL) and CE D9 (DIV)
+- Add support for CF xx instructions
 - Doublecheck behaviour of CMPN instructions ( CF 60 .. CF 63 )
+- Figure out the number of cycles taken by each instruction (this
+  information is currently not known/available).
 
 */
 
@@ -66,230 +69,150 @@ TODO:
 
 typedef struct {
 //  MINX_CONFIG  config;
-	UINT16	PC;
-	UINT16	SP;
-	UINT16	BA;
-	UINT16	HL;
-	UINT16	X;
-	UINT16	Y;
-	UINT8	U;
-	UINT8	V;
-	UINT8	F;
-	UINT8	E;
-	UINT8	N;
-	UINT8	I;
-	UINT8	XI;
-	UINT8	YI;
-	UINT8	halted;
-	UINT8	interrupt_pending;
-	cpu_irq_callback irq_callback;
-	const device_config *device;
-	const address_space *program;
-	int icount;
-} minx_state;
+	UINT16 PC;
+	UINT16 SP;
+	UINT16 BA;
+	UINT16 HL;
+	UINT16 X;
+	UINT16 Y;
+	UINT8  U;
+	UINT8  V;
+	UINT8  F;
+	UINT8  E;
+	UINT8  N;
+	UINT8  I;
+	UINT8  XI;
+	UINT8  YI;
+	UINT8  check_interrupt;
+} minx_regs;
 
-#define RD(offset)		memory_read_byte_8be( minx->program, offset )
-#define WR(offset,data)	memory_write_byte_8be( minx->program, offset, data )
-#define GET_MINX_PC		( ( minx->PC & 0x8000 ) ? ( minx->V << 15 ) | (minx->PC & 0x7FFF ) : minx->PC )
+static minx_regs regs;
+static int minx_icount;
 
-INLINE minx_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_MINX);
+#define rd(offset)	program_read_byte_8be( offset )
+#define wr(offset,data)	program_write_byte_8be( offset, data )
+#define minx_PC		( ( regs.PC & 0x8000 ) ? ( regs.V << 15 ) | (regs.PC & 0x7FFF ) : regs.PC )
 
-	return (minx_state *)device->token;
+INLINE UINT16 rd16( UINT32 offset ) {
+	return rd( offset ) | ( rd( offset + 1 ) << 8 );
 }
 
-INLINE UINT16 rd16( minx_state *minx, UINT32 offset )
-{
-	return RD( offset ) | ( RD( offset + 1 ) << 8 );
+INLINE void wr16( UINT32 offset, UINT16 data ) {
+	wr( offset, ( data & 0x00FF ) );
+	wr( offset + 1, ( data >> 8 ) );
 }
 
-
-INLINE void wr16( minx_state *minx, UINT32 offset, UINT16 data )
-{
-	WR( offset, ( data & 0x00FF ) );
-	WR( offset + 1, ( data >> 8 ) );
-}
-
-
-static CPU_INIT( minx )
-{
-	minx_state *minx = get_safe_token(device);
-	minx->irq_callback = irqcallback;
-	minx->device = device;
-	minx->program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
-	if ( device->static_config != NULL )
-	{
-	}
-	else
-	{
+static void minx_init(int index, int clock, const void *config, int (*irqcallback)(int)) {
+	if ( config != NULL ) {
+	} else {
 	}
 }
 
-
-static CPU_RESET( minx )
-{
-	minx_state *minx = get_safe_token(device);
-	minx->SP = minx->BA = minx->HL = minx->X = minx->Y = 0;
-	minx->U = minx->V = minx->F = minx->E = minx->I = minx->XI = minx->YI = 0;
-	minx->halted = minx->interrupt_pending = 0;
-
-	minx->PC = rd16( minx, 0 );
+static void minx_reset( void ) {
+	memset( &regs, 0, sizeof(regs) );
+	regs.PC = ( rd( 1 ) << 8 ) | rd( 0 );
+	change_pc( regs.PC );
 }
 
-
-static CPU_EXIT( minx )
-{
+static void minx_exit( void ) {
 }
 
-
-INLINE UINT8 rdop( minx_state *minx )
-{
-	UINT8 op = RD( GET_MINX_PC );
-	minx->PC++;
+INLINE UINT8 rdop( void ) {
+	UINT8 op = rd( minx_PC );
+	regs.PC++;
 	return op;
 }
 
-
-INLINE UINT16 rdop16( minx_state *minx )
-{
-	UINT16 op = rdop(minx);
-	op = op | ( rdop(minx) << 8 );
+INLINE UINT16 rdop16( void ) {
+	UINT16 op = rdop();
+	op = op | ( rdop() << 8 );
 	return op;
 }
-
 
 #include "minxfunc.h"
 #include "minxopce.h"
 #include "minxopcf.h"
 #include "minxops.h"
 
-
-static CPU_EXECUTE( minx )
-{
+static int minx_execute( int cycles ) {
 	UINT32	oldpc;
 	UINT8	op;
-	minx_state *minx = get_safe_token(device);
 
-	minx->icount = cycles;
+	minx_icount = cycles;
 
-	do
-	{
-		debugger_instruction_hook(device, GET_MINX_PC);
-		oldpc = GET_MINX_PC;
-
-		if ( minx->interrupt_pending )
-		{
-			minx->halted = 0;
-			if ( ! ( minx->F & 0xc0 ) && minx->U == minx->V )
-			{
-				//logerror("minx_execute(): taking IRQ\n");
-				PUSH8( minx, minx->V );
-				PUSH16( minx, minx->PC );
-				PUSH8( minx, minx->F );
-
-				/* Set Interrupt Branch flag */
-				minx->F |= 0x80;
-				minx->V = 0;
-				minx->PC = rd16( minx, minx->irq_callback( minx->device, 0 ) << 1 );
-				minx->icount -= 28;		/* This cycle count is a guess */
-			}
-		}
-
-		if ( minx->halted )
-		{
-			minx->icount -= insnminx_cycles_CE[0xAE];
-		}
-		else
-		{
-			op = rdop(minx);
-			insnminx[op](minx);
-			minx->icount -= insnminx_cycles[op];
-		}
-	} while ( minx->icount > 0 );
-	return cycles - minx->icount;
+	do {
+		CALL_DEBUGGER(minx_PC);
+		oldpc = minx_PC;
+		op = rdop();
+		insnminx[op]();
+		minx_icount -= insnminx_cycles[op];
+	} while ( minx_icount > 0 );
+	return cycles - minx_icount;
 }
 
-
-static CPU_BURN( minx )
-{
-	minx_state *minx = get_safe_token(device);
-	minx->icount = 0;
+static void minx_burn( int cycles ) {
+	minx_icount = 0;
 }
 
+static void minx_set_context( void *src ) {
+}
 
-static unsigned minx_get_reg( minx_state *minx, int regnum )
-{
-	switch( regnum )
-	{
-	case REG_GENPC:	return GET_MINX_PC;
-	case MINX_PC:	return minx->PC;
-	case REG_GENSP:
-	case MINX_SP:	return minx->SP;
-	case MINX_BA:	return minx->BA;
-	case MINX_HL:	return minx->HL;
-	case MINX_X:	return minx->X;
-	case MINX_Y:	return minx->Y;
-	case MINX_U:	return minx->U;
-	case MINX_V:	return minx->V;
-	case MINX_F:	return minx->F;
-	case MINX_E:	return minx->E;
-	case MINX_N:	return minx->N;
-	case MINX_I:	return minx->I;
-	case MINX_XI:	return minx->XI;
-	case MINX_YI:	return minx->YI;
+static void minx_get_context( void *dst ) {
+}
+
+static unsigned minx_get_reg( int regnum ) {
+	switch( regnum ) {
+	case REG_PC:	return (regs.PC & 0x8000) ? ( regs.V << 15 ) | ( regs.PC & 0x7FFF ) : regs.PC;
+	case MINX_PC:	return regs.PC;
+	case REG_SP:
+	case MINX_SP:	return regs.SP;
+	case MINX_BA:	return regs.BA;
+	case MINX_HL:	return regs.HL;
+	case MINX_X:	return regs.X;
+	case MINX_Y:	return regs.Y;
+	case MINX_U:	return regs.U;
+	case MINX_V:	return regs.V;
+	case MINX_F:	return regs.F;
+	case MINX_E:	return regs.E;
+	case MINX_N:	return regs.N;
+	case MINX_I:	return regs.I;
+	case MINX_XI:	return regs.XI;
+	case MINX_YI:	return regs.YI;
 	}
 	return 0;
 }
 
-
-static void minx_set_reg( minx_state *minx, int regnum, unsigned val )
-{
-	switch( regnum )
-	{
-	case REG_GENPC:	break;
-	case MINX_PC:	minx->PC = val; break;
-	case REG_GENSP:
-	case MINX_SP:	minx->SP = val; break;
-	case MINX_BA:	minx->BA = val; break;
-	case MINX_HL:	minx->HL = val; break;
-	case MINX_X:	minx->X = val; break;
-	case MINX_Y:	minx->Y = val; break;
-	case MINX_U:	minx->U = val; break;
-	case MINX_V:	minx->V = val; break;
-	case MINX_F:	minx->F = val; break;
-	case MINX_E:	minx->E = val; break;
-	case MINX_N:	minx->N = val; break;
-	case MINX_I:	minx->I = val; break;
-	case MINX_XI:	minx->XI = val; break;
-	case MINX_YI:	minx->YI = val; break;
+static void minx_set_reg( int regnum, unsigned val ) {
+	switch( regnum ) {
+	case REG_PC:
+	case MINX_PC:	regs.PC = val; break;
+	case REG_SP:
+	case MINX_SP:	regs.SP = val; break;
+	case MINX_BA:	regs.BA = val; break;
+	case MINX_HL:	regs.HL = val; break;
+	case MINX_X:	regs.X = val; break;
+	case MINX_Y:	regs.Y = val; break;
+	case MINX_U:	regs.U = val; break;
+	case MINX_V:	regs.V = val; break;
+	case MINX_F:	regs.F = val; break;
+	case MINX_E:	regs.E = val; break;
+	case MINX_N:	regs.N = val; break;
+	case MINX_I:	regs.I = val; break;
+	case MINX_XI:	regs.XI = val; break;
+	case MINX_YI:	regs.YI = val; break;
 	}
 }
 
-
-static void minx_set_irq_line( minx_state *minx, int irqline, int state )
-{
-	if ( state == ASSERT_LINE )
-	{
-		minx->interrupt_pending = 1;
-	}
-	else
-	{
-		minx->interrupt_pending = 0;
+static void minx_set_irq_line( int irqline, int state ) {
+	if ( state == ASSERT_LINE ) {
+	} else {
 	}
 }
 
-
-static CPU_SET_INFO( minx )
-{
-	minx_state *minx = get_safe_token(device);
-	switch( state )
-	{
+static void minx_set_info( UINT32 state, cpuinfo *info ) {
+	switch( state ) {
 	case CPUINFO_INT_INPUT_STATE + 0:
-		minx_set_irq_line( minx, state - CPUINFO_INT_INPUT_STATE, info->i ); break;
+		minx_set_irq_line( state - CPUINFO_INT_INPUT_STATE, info->i ); break;
 
 	case CPUINFO_INT_REGISTER + MINX_PC:
 	case CPUINFO_INT_REGISTER + MINX_SP:
@@ -305,38 +228,34 @@ static CPU_SET_INFO( minx )
 	case CPUINFO_INT_REGISTER + MINX_I:
 	case CPUINFO_INT_REGISTER + MINX_XI:
 	case CPUINFO_INT_REGISTER + MINX_YI:
-		minx_set_reg( minx, state - CPUINFO_INT_REGISTER, info->i ); break;
+		minx_set_reg( state - CPUINFO_INT_REGISTER, info->i ); break;
 	}
 }
 
-
-CPU_GET_INFO( minx )
-{
-	minx_state *minx = (device != NULL && device->token != NULL) ? get_safe_token(device) : NULL;
-	switch( state )
-	{
-	case CPUINFO_INT_CONTEXT_SIZE:								info->i = sizeof(minx_state); break;
-	case CPUINFO_INT_INPUT_LINES:								info->i = 1; break;
-	case CPUINFO_INT_DEFAULT_IRQ_VECTOR:						info->i = 0x00; break;
-	case DEVINFO_INT_ENDIANNESS:								info->i = ENDIANNESS_BIG; break;
-	case CPUINFO_INT_CLOCK_MULTIPLIER:							info->i = 1; break;
-	case CPUINFO_INT_CLOCK_DIVIDER:								info->i = 1; break;
-	case CPUINFO_INT_MIN_INSTRUCTION_BYTES:						info->i = 1; break;
-	case CPUINFO_INT_MAX_INSTRUCTION_BYTES:						info->i = 5; break;
-	case CPUINFO_INT_MIN_CYCLES:								info->i = 1; break;
-	case CPUINFO_INT_MAX_CYCLES:								info->i = 4; break;
-	case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:		info->i = 8; break;
-	case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM:		info->i = 24; break;
-	case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM:		info->i = 0; break;
-	case CPUINFO_INT_DATABUS_WIDTH_DATA:		info->i = 0; break;
-	case CPUINFO_INT_ADDRBUS_WIDTH_DATA:		info->i = 0; break;
-	case CPUINFO_INT_ADDRBUS_SHIFT_DATA:		info->i = 0; break;
-	case CPUINFO_INT_DATABUS_WIDTH_IO:			info->i = 0; break;
-	case CPUINFO_INT_ADDRBUS_WIDTH_IO:			info->i = 0; break;
-	case CPUINFO_INT_ADDRBUS_SHIFT_IO:			info->i = 0; break;
-	case CPUINFO_INT_INPUT_STATE + 0:							info->i = 0; break;
-	case CPUINFO_INT_REGISTER + REG_GENPC:							info->i = GET_MINX_PC; break;
-	case CPUINFO_INT_REGISTER + REG_GENSP:
+void minx_get_info( UINT32 state, cpuinfo *info ) {
+	switch( state ) {
+	case CPUINFO_INT_CONTEXT_SIZE:				info->i = sizeof(minx_regs); break;
+	case CPUINFO_INT_INPUT_LINES:				info->i = 1; break;
+	case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0xff; break;
+	case CPUINFO_INT_ENDIANNESS:				info->i = CPU_IS_BE; break;
+	case CPUINFO_INT_CLOCK_MULTIPLIER:			info->i = 1; break;
+	case CPUINFO_INT_CLOCK_DIVIDER:				info->i = 1; break;
+	case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 1; break;
+	case CPUINFO_INT_MAX_INSTRUCTION_BYTES:			info->i = 5; break;
+	case CPUINFO_INT_MIN_CYCLES:				info->i = 1; break;
+	case CPUINFO_INT_MAX_CYCLES:				info->i = 4; break;
+	case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 8; break;
+	case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 23; break;
+	case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = 0; break;
+	case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0; break;
+	case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0; break;
+	case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA:	info->i = 0; break;
+	case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:	info->i = 0; break;
+	case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO:	info->i = 0; break;
+	case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO:	info->i = 0; break;
+	case CPUINFO_INT_INPUT_STATE + 0:			info->i = 0; break;
+	case CPUINFO_INT_REGISTER + REG_PC:
+	case CPUINFO_INT_REGISTER + REG_SP:
 	case CPUINFO_INT_REGISTER + MINX_PC:
 	case CPUINFO_INT_REGISTER + MINX_SP:
 	case CPUINFO_INT_REGISTER + MINX_BA:
@@ -350,51 +269,58 @@ CPU_GET_INFO( minx )
 	case CPUINFO_INT_REGISTER + MINX_N:
 	case CPUINFO_INT_REGISTER + MINX_I:
 	case CPUINFO_INT_REGISTER + MINX_XI:
-	case CPUINFO_INT_REGISTER + MINX_YI:						info->i = minx_get_reg( minx, state - CPUINFO_INT_REGISTER ); break;
-	case CPUINFO_INT_PREVIOUSPC:								info->i = 0x0000; break;
-	case CPUINFO_FCT_SET_INFO:									info->setinfo = CPU_SET_INFO_NAME(minx); break;
-	case CPUINFO_FCT_INIT:										info->init = CPU_INIT_NAME(minx); break;
-	case CPUINFO_FCT_RESET:										info->reset = CPU_RESET_NAME(minx); break;
-	case CPUINFO_FCT_EXIT:										info->exit = CPU_EXIT_NAME(minx); break;
-	case CPUINFO_FCT_EXECUTE:									info->execute = CPU_EXECUTE_NAME(minx); break;
-	case CPUINFO_FCT_BURN:										info->burn = CPU_BURN_NAME(minx); break;
-	case CPUINFO_FCT_DISASSEMBLE:								info->disassemble = CPU_DISASSEMBLE_NAME(minx); break;
-	case CPUINFO_PTR_INSTRUCTION_COUNTER:						info->icount = &minx->icount; break;
-	case DEVINFO_STR_NAME:										strcpy( info->s, "Minx" ); break;
-	case DEVINFO_STR_FAMILY:								strcpy( info->s, "Nintendo Minx" ); break;
-	case DEVINFO_STR_VERSION:								strcpy( info->s, "0.1" ); break;
-	case DEVINFO_STR_SOURCE_FILE:									strcpy( info->s, __FILE__ ); break;
-	case DEVINFO_STR_CREDITS:								strcpy( info->s, "Copyright The MESS Team." ); break;
+	case CPUINFO_INT_REGISTER + MINX_YI:			info->i = minx_get_reg( state - CPUINFO_INT_REGISTER ); break;
+	case CPUINFO_INT_PREVIOUSPC:				info->i = 0x0000; break;
+	case CPUINFO_PTR_SET_INFO:				info->setinfo = minx_set_info; break;
+	case CPUINFO_PTR_GET_CONTEXT:				info->getcontext = minx_get_context; break;
+	case CPUINFO_PTR_SET_CONTEXT:				info->setcontext = minx_set_context; break;
+	case CPUINFO_PTR_INIT:					info->init = minx_init; break;
+	case CPUINFO_PTR_RESET:					info->reset = minx_reset; break;
+	case CPUINFO_PTR_EXIT:					info->exit = minx_exit; break;
+	case CPUINFO_PTR_EXECUTE:				info->execute = minx_execute; break;
+	case CPUINFO_PTR_BURN:					info->burn = minx_burn; break;
+#ifdef ENABLE_DEBUGGER
+	case CPUINFO_PTR_DISASSEMBLE:				info->disassemble = minx_dasm; break;
+#endif
+	case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &minx_icount; break;
+	case CPUINFO_STR_NAME:					strcpy( info->s = cpuintrf_temp_str(), "Minx" ); break;
+	case CPUINFO_STR_CORE_FAMILY:				strcpy( info->s = cpuintrf_temp_str(), "Nintendo Minx" ); break;
+	case CPUINFO_STR_CORE_VERSION:				strcpy( info->s = cpuintrf_temp_str(), "0.1" ); break;
+	case CPUINFO_STR_CORE_FILE:				strcpy( info->s = cpuintrf_temp_str(), __FILE__ ); break;
+	case CPUINFO_STR_CORE_CREDITS:				strcpy( info->s = cpuintrf_temp_str(), "Copyright The MESS Team." ); break;
 	case CPUINFO_STR_FLAGS:
-		sprintf( info->s, "%c%c%c%c%c%c%c%c-%c%c%c%c%c",
-			minx->F & FLAG_I ? 'I' : '.',
-			minx->F & FLAG_D ? 'D' : '.',
-			minx->F & FLAG_L ? 'L' : '.',
-			minx->F & FLAG_B ? 'B' : '.',
-			minx->F & FLAG_S ? 'S' : '.',
-			minx->F & FLAG_O ? 'O' : '.',
-			minx->F & FLAG_C ? 'C' : '.',
-			minx->F & FLAG_Z ? 'Z' : '.',
-			minx->E & EXEC_X0 ? '0' : '.',
-			minx->E & EXEC_X1 ? '1' : '.',
-			minx->E & EXEC_X2 ? '2' : '.',
-			minx->E & EXEC_DZ ? 'z' : '.',
-			minx->E & EXEC_EN ? 'E' : '.' );
+		sprintf( info->s = cpuintrf_temp_str(), "%c%c%c%c%c%c%c%c-%c%c%c%c%c",
+			regs.F & FLAG_I ? 'I' : '.',
+			regs.F & FLAG_D ? 'D' : '.',
+			regs.F & FLAG_L ? 'L' : '.',
+			regs.F & FLAG_B ? 'B' : '.',
+			regs.F & FLAG_S ? 'S' : '.',
+			regs.F & FLAG_O ? 'O' : '.',
+			regs.F & FLAG_C ? 'C' : '.',
+			regs.F & FLAG_Z ? 'Z' : '.',
+			regs.E & EXEC_X0 ? '0' : '.',
+			regs.E & EXEC_X1 ? '1' : '.',
+			regs.E & EXEC_X2 ? '2' : '.',
+			regs.E & EXEC_DZ ? 'z' : '.',
+			regs.E & EXEC_EN ? 'E' : '.' );
 		break;
-	case CPUINFO_STR_REGISTER + MINX_PC:						sprintf( info->s, "PC:%04X", minx->PC ); break;
-	case CPUINFO_STR_REGISTER + MINX_SP:						sprintf( info->s, "SP:%04X", minx->SP ); break;
-	case CPUINFO_STR_REGISTER + MINX_BA:						sprintf( info->s, "BA:%04X", minx->BA ); break;
-	case CPUINFO_STR_REGISTER + MINX_HL:						sprintf( info->s, "HL:%04X", minx->HL ); break;
-	case CPUINFO_STR_REGISTER + MINX_X:							sprintf( info->s, "X:%04X", minx->X ); break;
-	case CPUINFO_STR_REGISTER + MINX_Y:							sprintf( info->s, "Y:%04X", minx->Y ); break;
-	case CPUINFO_STR_REGISTER + MINX_U:							sprintf( info->s, "U:%02X", minx->U ); break;
-	case CPUINFO_STR_REGISTER + MINX_V:							sprintf( info->s, "V:%02X", minx->V ); break;
-	case CPUINFO_STR_REGISTER + MINX_F:							sprintf( info->s, "F:%02X", minx->F ); break;
-	case CPUINFO_STR_REGISTER + MINX_E:							sprintf( info->s, "E:%02X", minx->E ); break;
-	case CPUINFO_STR_REGISTER + MINX_N:							sprintf( info->s, "N:%02X", minx->N ); break;
-	case CPUINFO_STR_REGISTER + MINX_I:							sprintf( info->s, "I:%02X", minx->I ); break;
-	case CPUINFO_STR_REGISTER + MINX_XI:						sprintf( info->s, "XI:%02X", minx->XI ); break;
-	case CPUINFO_STR_REGISTER + MINX_YI:						sprintf( info->s, "YI:%02X", minx->YI ); break;
+	case CPUINFO_STR_REGISTER + MINX_PC:			sprintf( info->s = cpuintrf_temp_str(), "PC:%04X", regs.PC ); break;
+	case CPUINFO_STR_REGISTER + MINX_SP:			sprintf( info->s = cpuintrf_temp_str(), "SP:%04X", regs.SP ); break;
+	case CPUINFO_STR_REGISTER + MINX_BA:			sprintf( info->s = cpuintrf_temp_str(), "BA:%04X", regs.BA ); break;
+	case CPUINFO_STR_REGISTER + MINX_HL:			sprintf( info->s = cpuintrf_temp_str(), "HL:%04X", regs.HL ); break;
+	case CPUINFO_STR_REGISTER + MINX_X:			sprintf( info->s = cpuintrf_temp_str(), "X:%04X", regs.X ); break;
+	case CPUINFO_STR_REGISTER + MINX_Y:			sprintf( info->s = cpuintrf_temp_str(), "Y:%04X", regs.Y ); break;
+	case CPUINFO_STR_REGISTER + MINX_U:			sprintf( info->s = cpuintrf_temp_str(), "U:%02X", regs.U ); break;
+	case CPUINFO_STR_REGISTER + MINX_V:			sprintf( info->s = cpuintrf_temp_str(), "V:%02X", regs.V ); break;
+	case CPUINFO_STR_REGISTER + MINX_F:			sprintf( info->s = cpuintrf_temp_str(), "F:%02X", regs.F ); break;
+	case CPUINFO_STR_REGISTER + MINX_E:			sprintf( info->s = cpuintrf_temp_str(), "E:%02X", regs.E ); break;
+	case CPUINFO_STR_REGISTER + MINX_N:			sprintf( info->s = cpuintrf_temp_str(), "N:%02X", regs.N ); break;
+	case CPUINFO_STR_REGISTER + MINX_I:			sprintf( info->s = cpuintrf_temp_str(), "I:%02X", regs.I ); break;
+	case CPUINFO_STR_REGISTER + MINX_XI:			sprintf( info->s = cpuintrf_temp_str(), "XI:%02X", regs.XI ); break;
+	case CPUINFO_STR_REGISTER + MINX_YI:			sprintf( info->s = cpuintrf_temp_str(), "YI:%02X", regs.YI ); break;
 	}
 }
+
+
+
 

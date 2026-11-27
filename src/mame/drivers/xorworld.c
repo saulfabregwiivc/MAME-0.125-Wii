@@ -51,15 +51,15 @@ static NVRAM_HANDLER( xorworld )
 {
 	if (read_or_write)
 	{
-		eeprom_save(file);
+		EEPROM_save(file);
 	}
 	else
 	{
-		eeprom_init(machine, &eeprom_interface_93C46);
+		EEPROM_init(&eeprom_interface_93C46);
 
 		if (file)
 		{
-			eeprom_load(file);
+			EEPROM_load(file);
 		}
 	}
 }
@@ -74,32 +74,38 @@ static NVRAM_HANDLER( xorworld )
                 EEPROM read/write/control
 ****************************************************************/
 
+/* the EEPROM is read thru bit 4 */
+static READ16_HANDLER( xorworld_input_r )
+{
+	return input_port_read_indexed(machine, 0) | ((EEPROM_read_bit() & 0x01) << 4);
+}
+
 static WRITE16_HANDLER( eeprom_chip_select_w )
 {
 	/* bit 0 is CS (active low) */
-	eeprom_set_cs_line((data & 0x01) ? CLEAR_LINE : ASSERT_LINE);
+	EEPROM_set_cs_line((data & 0x01) ? CLEAR_LINE : ASSERT_LINE);
 }
 
 static WRITE16_HANDLER( eeprom_serial_clock_w )
 {
 	/* bit 0 is SK (active high) */
-	eeprom_set_clock_line((data & 0x01) ? ASSERT_LINE : CLEAR_LINE);
+	EEPROM_set_clock_line((data & 0x01) ? ASSERT_LINE : CLEAR_LINE);
 }
 
 static WRITE16_HANDLER( eeprom_data_w )
 {
 	/* bit 0 is EEPROM data (DIN) */
-	eeprom_write_bit(data & 0x01);
+	EEPROM_write_bit(data & 0x01);
 }
 
 
 static ADDRESS_MAP_START( xorworld_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x000000, 0x01ffff) AM_ROM
-	AM_RANGE(0x200000, 0x200001) AM_READ_PORT("P1")
-	AM_RANGE(0x400000, 0x400001) AM_READ_PORT("P2")
-	AM_RANGE(0x600000, 0x600001) AM_READ_PORT("DSW")
-	AM_RANGE(0x800000, 0x800001) AM_DEVWRITE8("saa", saa1099_data_w, 0x00ff)
-	AM_RANGE(0x800002, 0x800003) AM_DEVWRITE8("saa", saa1099_control_w, 0x00ff)
+	AM_RANGE(0x200000, 0x200001) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x400000, 0x400001) AM_READ(input_port_2_word_r)
+	AM_RANGE(0x600000, 0x600001) AM_READ(xorworld_input_r)				// DIPSW #1 + EEPROM data
+	AM_RANGE(0x800000, 0x800001) AM_WRITE(saa1099_write_port_0_lsb_w)
+	AM_RANGE(0x800002, 0x800003) AM_WRITE(saa1099_control_port_0_lsb_w)
 	AM_RANGE(0xa00008, 0xa00009) AM_WRITE(eeprom_chip_select_w)
 	AM_RANGE(0xa0000a, 0xa0000b) AM_WRITE(eeprom_serial_clock_w)
 	AM_RANGE(0xa0000c, 0xa0000d) AM_WRITE(eeprom_data_w)
@@ -112,7 +118,7 @@ ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( xorworld )
-	PORT_START("DSW")
+	PORT_START	// DSW0
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 3C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 2C_2C ) )
@@ -125,7 +131,7 @@ static INPUT_PORTS_START( xorworld )
 	PORT_DIPNAME( 0x08, 0x00, DEF_STR( Demo_Sounds ) )
 	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)	/* used for accessing the NVRAM */
+	//PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_SPECIAL )  // used for accessing the NVRAM
 	PORT_DIPNAME( 0x60, 0x40, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x40, DEF_STR( Easy ) )
 	PORT_DIPSETTING(    0x60, DEF_STR( Normal ) )
@@ -133,7 +139,7 @@ static INPUT_PORTS_START( xorworld )
 	PORT_DIPSETTING(    0x00, DEF_STR( Hardest ) )
 	PORT_SERVICE( 0x80, IP_ACTIVE_LOW )
 
-	PORT_START("P1")
+	PORT_START	// IN0
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(1)
@@ -143,7 +149,7 @@ static INPUT_PORTS_START( xorworld )
 	PORT_BIT( 0x0040, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x0080, IP_ACTIVE_LOW, IPT_COIN2 )
 
-	PORT_START("P2")
+	PORT_START	// IN1
 	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x0400, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(2)
@@ -181,37 +187,37 @@ static const gfx_layout spritelayout =
 
 
 static GFXDECODE_START( xorworld )
-	GFXDECODE_ENTRY( "gfx1", 0x000000, tilelayout,	0, 64 )
-	GFXDECODE_ENTRY( "gfx1", 0x000000, spritelayout, 0, 64 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0x000000, tilelayout,	0, 64 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0x000000, spritelayout, 0, 64 )
 GFXDECODE_END
 
 
 static INTERRUPT_GEN( xorworld_interrupt )
 {
-	if (cpu_getiloops(device) == 0)
+	if (cpu_getiloops() == 0)
 	{
-		cpu_set_input_line(device, 2, HOLD_LINE);
+		cpunum_set_input_line(machine, 0, 2, HOLD_LINE);
 	}
-	else if (cpu_getiloops(device) % 2)
+	else if (cpu_getiloops() % 2)
 	{
-		cpu_set_input_line(device, 6, HOLD_LINE);
+		cpunum_set_input_line(machine, 0, 6, HOLD_LINE);
 	}
 }
 
 
 static MACHINE_DRIVER_START( xorworld )
 	// basic machine hardware
-	MDRV_CPU_ADD("maincpu", M68000, 10000000)	// 10 MHz
-	MDRV_CPU_PROGRAM_MAP(xorworld_map)
+	MDRV_CPU_ADD(M68000, 10000000)	// 10 MHz
+	MDRV_CPU_PROGRAM_MAP(xorworld_map, 0)
 	MDRV_CPU_VBLANK_INT_HACK(xorworld_interrupt, 4)	// 1 IRQ2 + 1 IRQ4 + 1 IRQ6
 
-	MDRV_QUANTUM_TIME(HZ(60))
+	MDRV_INTERLEAVE(1)
 
 	MDRV_NVRAM_HANDLER(xorworld)
 
 	// video hardware
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -227,21 +233,21 @@ static MACHINE_DRIVER_START( xorworld )
 
 	// sound hardware
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("saa", SAA1099, 8000000 /* guess */)
+	MDRV_SOUND_ADD(SAA1099, 8000000 /* guess */)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 
 ROM_START( xorworld )
-	ROM_REGION( 0x100000, "maincpu", 0 )	/* 68000 code */
+	ROM_REGION( 0x100000, REGION_CPU1, 0 )	/* 68000 code */
 	ROM_LOAD16_BYTE( "c13.bin", 0x000000, 0x010000, CRC(615a864d) SHA1(db07eef19d26a4daa0bcc17ac24d237483f93bf6) )
 	ROM_LOAD16_BYTE( "b13.bin", 0x000001, 0x010000, CRC(632e8ee5) SHA1(ec53e632c762f72ad1fe3fab85111bdcc1e818ae) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 )
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "d9.bin",	0x000000, 0x010000, CRC(da8d4d65) SHA1(41bcc15f26066bd820b44c0f258e70d0102953c9) )
 	ROM_LOAD( "d10.bin",	0x010000, 0x010000, CRC(3b1d6f24) SHA1(bedf60a4cbf20492b8a846b6a7b578f8fe8dbde9) )
 
-	ROM_REGION( 0x0300, "proms", 0 )
+	ROM_REGION( 0x0300, REGION_PROMS, 0 )
 	ROM_LOAD( "b4.bin",   0x0000, 0x0100, CRC(75e468af) SHA1(b5fd1a086c27ca2e837cbbf1b7e57dfdd369b0d0) )  /* Red palette ROM (4 bits) */
 	ROM_LOAD( "b7.bin",   0x0100, 0x0100, CRC(7e1cd146) SHA1(fd26a28f90c50ffcb0fe7718820c81eb9fe79e66) )  /* Green palette ROM (4 bits) */
 	ROM_LOAD( "b5.bin",   0x0200, 0x0100, CRC(c1b9d9f9) SHA1(c4b02bf60db449fb308a5eb3e41c43299ad8e3e3) )  /* Blue palette ROM (4 bits) */
@@ -255,7 +261,7 @@ static DRIVER_INIT( xorworld )
 	/*  patch some strange protection (without this, strange characters appear
         after level 5 and some pieces don't rotate properly some times) */
 
-	UINT16 *rom = (UINT16 *)(memory_region(machine, "maincpu") + 0x1390);
+	UINT16 *rom = (UINT16 *)(memory_region(REGION_CPU1) + 0x1390);
 
 	PATCH(0x4239); PATCH(0x00ff); PATCH(0xe196);	/* clr.b $ffe196 */
 	PATCH(0x4239); PATCH(0x00ff); PATCH(0xe197);	/* clr.b $ffe197 */

@@ -7,21 +7,12 @@
 ** Copyright Jarek Burczynski (bujar at mame dot net)
 ** Copyright Tatsuyuki Satoh , MultiArcadeMachineEmulator development
 **
-** Version 1.4.2 (final beta)
+** Version 1.4 (final beta)
 **
 */
 
 /*
 ** History:
-**
-** 2006-2008 Eke-Eke (Genesis Plus GX), MAME backport by R. Belmont.
-**  - implemented PG overflow, aka "detune bug" (Ariel, Comix Zone, Shaq Fu, Spiderman,...), credits to Nemesis
-**  - fixed SSG-EG support, credits to Nemesis and additional fixes from Alone Coder
-**  - modified EG rates and frequency, tested by Nemesis on real hardware
-**  - implemented LFO phase update for CH3 special mode (Warlock birds, Alladin bug sound)
-**  - fixed Attack Rate update (Batman & Robin intro)
-**  - fixed attenuation level at the start of Substain (Gynoug explosions)
-**  - fixed EG decay->substain transition to handle special cases, like SL=0 and Decay rate is very slow (Mega Turrican tracks 03,09...)
 **
 ** 06-23-2007 Zsolt Vasvari:
 **  - changed the timing not to require the use of floating point calculations
@@ -123,6 +114,8 @@
 #include "deftypes.h"		/* use RAINE */
 #include "support.h"		/* use RAINE */
 #endif
+
+//#include "ay8910.h"
 #include "fm.h"
 
 
@@ -132,7 +125,7 @@
 #endif
 
 /* shared function building option */
-#define BUILD_OPN (BUILD_YM2203||BUILD_YM2608||BUILD_YM2610||BUILD_YM2610B)
+#define BUILD_OPN (BUILD_YM2203||BUILD_YM2608||BUILD_YM2610||BUILD_YM2610B||BUILD_YM2612||BUILD_YM3438)
 #define BUILD_OPN_PRESCALER (BUILD_YM2203||BUILD_YM2608)
 
 
@@ -142,12 +135,12 @@
 #define TYPE_6CH    0x04    /* FM 6CH / 3CH         */
 #define TYPE_DAC    0x08    /* YM2612's DAC device  */
 #define TYPE_ADPCM  0x10    /* two ADPCM units      */
-#define TYPE_2610   0x20    /* bogus flag to differentiate 2608 from 2610 */
 
 
 #define TYPE_YM2203 (TYPE_SSG)
 #define TYPE_YM2608 (TYPE_SSG |TYPE_LFOPAN |TYPE_6CH |TYPE_ADPCM)
-#define TYPE_YM2610 (TYPE_SSG |TYPE_LFOPAN |TYPE_6CH |TYPE_ADPCM |TYPE_2610)
+#define TYPE_YM2610 (TYPE_SSG |TYPE_LFOPAN |TYPE_6CH |TYPE_ADPCM)
+#define TYPE_YM2612 (TYPE_DAC |TYPE_LFOPAN |TYPE_6CH)
 
 
 
@@ -290,11 +283,10 @@ O(16),O(16),O(16),O(16),O(16),O(16),O(16),O(16),
 O(16),O(16),O(16),O(16),O(16),O(16),O(16),O(16)
 
 };
-
 #undef O
 
-/*rate  0,    1,    2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15*/
-/*shift 11,  10,  9,  8,  7,  6,  5,  4,  3,  2, 1,  0,  0,  0,  0,  0 */
+/*rate  0,    1,    2,   3,   4,   5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15*/
+/*shift 11,   10,   9,   8,   7,   6,  5,  4,  3,  2, 1,  0,  0,  0,  0,  0 */
 /*mask  2047, 1023, 511, 255, 127, 63, 31, 15, 7,  3, 1,  0,  0,  0,  0,  0 */
 
 #define O(a) (a*1)
@@ -543,7 +535,7 @@ typedef struct
 
 	/* Phase Generator */
 	UINT32	phase;		/* phase counter */
-	INT32	Incr;		/* phase step */
+	UINT32	Incr;		/* phase step */
 
 	/* Envelope Generator */
 	UINT8	state;		/* phase type */
@@ -598,7 +590,6 @@ typedef struct
 
 typedef struct
 {
-	const device_config *device;
 	void *		param;				/* this chip parameter  */
 	int			clock;				/* master clock  (Hz)   */
 	int			rate;				/* sampling rate (Hz)   */
@@ -623,7 +614,7 @@ typedef struct
 	/* Extention Timer and IRQ handler */
 	FM_TIMERHANDLER	timer_handler;
 	FM_IRQHANDLER	IRQ_Handler;
-	const ssg_callbacks *SSG;
+	const struct ssg_callbacks *SSG;
 } FM_ST;
 
 
@@ -660,7 +651,7 @@ typedef struct
         but LFO works with one more bit of a precision so we really need 4096 elements */
 
 	UINT32	fn_table[4096];	/* fnumber->increment counter */
-	UINT32 fn_max;    /* maximal phase increment (used for phase overflow) */
+
 
 	/* LFO */
 	UINT32	lfo_cnt;
@@ -684,6 +675,7 @@ static INT32	out_delta[4];	/* channel output NONE,LEFT,RIGHT or CENTER for YM260
 
 static UINT32	LFO_AM;			/* runtime LFO calculations helper */
 static INT32	LFO_PM;			/* runtime LFO calculations helper */
+
 
 /* log output level */
 #define LOG_ERR  3      /* ERROR       */
@@ -851,7 +843,7 @@ INLINE UINT8 FM_STATUS_FLAG(FM_ST *ST)
 {
 	if( COMPARE_TIMES(ST->busy_expiry_time, UNDEFINED_TIME) != 0 )
 	{
-		if (COMPARE_TIMES(ST->busy_expiry_time, FM_GET_TIME_NOW(ST->device->machine)) > 0)
+		if (COMPARE_TIMES(ST->busy_expiry_time, FM_GET_TIME_NOW()) > 0)
 			return ST->status | 0x80;	/* with busy */
 		/* expire */
 		FM_BUSY_CLEAR(ST);
@@ -861,7 +853,7 @@ INLINE UINT8 FM_STATUS_FLAG(FM_ST *ST)
 INLINE void FM_BUSY_SET(FM_ST *ST,int busyclock )
 {
 	TIME_TYPE expiry_period = MULTIPLY_TIME_BY_INT(ATTOTIME_IN_HZ(ST->clock), busyclock * ST->timer_prescaler);
-	ST->busy_expiry_time = ADD_TIMES(FM_GET_TIME_NOW(ST->device->machine), expiry_period);
+	ST->busy_expiry_time = ADD_TIMES(FM_GET_TIME_NOW(), expiry_period);
 }
 #else
 #define FM_STATUS_FLAG(ST) ((ST)->status)
@@ -872,15 +864,14 @@ INLINE void FM_BUSY_SET(FM_ST *ST,int busyclock )
 
 
 
-INLINE void FM_KEYON(UINT8 type, FM_CH *CH , int s )
+INLINE void FM_KEYON(FM_CH *CH , int s )
 {
 	FM_SLOT *SLOT = &CH->SLOT[s];
 	if( !SLOT->key )
 	{
 		SLOT->key = 1;
 		SLOT->phase = 0;		/* restart Phase Generator */
-		SLOT->ssgn = (SLOT->ssg & 0x04) >> 1;
-		SLOT->state = EG_ATT;
+		SLOT->state = EG_ATT;	/* phase -> Attack */
 	}
 }
 
@@ -997,7 +988,7 @@ INLINE void set_tl(FM_CH *CH,FM_SLOT *SLOT , int v)
 }
 
 /* set attack rate & key scale  */
-INLINE void set_ar_ksr(UINT8 type, FM_CH *CH,FM_SLOT *SLOT,int v)
+INLINE void set_ar_ksr(FM_CH *CH,FM_SLOT *SLOT,int v)
 {
 	UINT8 old_KSR = SLOT->KSR;
 
@@ -1008,31 +999,34 @@ INLINE void set_ar_ksr(UINT8 type, FM_CH *CH,FM_SLOT *SLOT,int v)
 	{
 		CH->SLOT[SLOT1].Incr=-1;
 	}
-
-	/* refresh Attack rate */
-	if ((SLOT->ar + SLOT->ksr) < 32+62)
-	{
-		SLOT->eg_sh_ar  = eg_rate_shift [SLOT->ar  + SLOT->ksr ];
-		SLOT->eg_sel_ar = eg_rate_select[SLOT->ar  + SLOT->ksr ];
-	}
 	else
 	{
-		SLOT->eg_sh_ar  = 0;
-		SLOT->eg_sel_ar = 17*RATE_STEPS;
+		/* refresh Attack rate */
+		if ((SLOT->ar + SLOT->ksr) < 32+62)
+		{
+			SLOT->eg_sh_ar  = eg_rate_shift [SLOT->ar  + SLOT->ksr ];
+			SLOT->eg_sel_ar = eg_rate_select[SLOT->ar  + SLOT->ksr ];
+		}
+		else
+		{
+			SLOT->eg_sh_ar  = 0;
+			SLOT->eg_sel_ar = 17*RATE_STEPS;
+		}
 	}
 }
 
 /* set decay rate */
-INLINE void set_dr(UINT8 type, FM_SLOT *SLOT,int v)
+INLINE void set_dr(FM_SLOT *SLOT,int v)
 {
 	SLOT->d1r = (v&0x1f) ? 32 + ((v&0x1f)<<1) : 0;
 
 	SLOT->eg_sh_d1r = eg_rate_shift [SLOT->d1r + SLOT->ksr];
 	SLOT->eg_sel_d1r= eg_rate_select[SLOT->d1r + SLOT->ksr];
+
 }
 
 /* set sustain rate */
-INLINE void set_sr(UINT8 type, FM_SLOT *SLOT,int v)
+INLINE void set_sr(FM_SLOT *SLOT,int v)
 {
 	SLOT->d2r = (v&0x1f) ? 32 + ((v&0x1f)<<1) : 0;
 
@@ -1041,7 +1035,7 @@ INLINE void set_sr(UINT8 type, FM_SLOT *SLOT,int v)
 }
 
 /* set release rate */
-INLINE void set_sl_rr(UINT8 type, FM_SLOT *SLOT,int v)
+INLINE void set_sl_rr(FM_SLOT *SLOT,int v)
 {
 	SLOT->sl = sl_table[ v>>4 ];
 
@@ -1079,9 +1073,12 @@ INLINE signed int op_calc1(UINT32 phase, unsigned int env, signed int pm)
 INLINE void advance_lfo(FM_OPN *OPN)
 {
 	UINT8 pos;
+	UINT8 prev_pos;
 
 	if (OPN->lfo_inc)	/* LFO enabled ? */
 	{
+		prev_pos = OPN->lfo_cnt>>LFO_SH & 127;
+
 		OPN->lfo_cnt += OPN->lfo_inc;
 
 		pos = (OPN->lfo_cnt >> LFO_SH) & 127;
@@ -1089,6 +1086,7 @@ INLINE void advance_lfo(FM_OPN *OPN)
 
 		/* update AM when LFO output changes */
 
+		/*if (prev_pos != pos)*/
 		/* actually I can't optimize is this way without rewritting chan_calc()
         to use chip->lfo_am instead of global lfo_am */
 		{
@@ -1102,6 +1100,7 @@ INLINE void advance_lfo(FM_OPN *OPN)
 		}
 
 		/* PM works with 4 times slower clock */
+		prev_pos >>= 2;
 		pos >>= 2;
 		/* update PM when LFO output changes */
 		/*if (prev_pos != pos)*/ /* can't use global lfo_pm for this optimization, must be chip->lfo_pm instead*/
@@ -1128,9 +1127,6 @@ static void advance_eg_channel(FM_OPN *OPN, FM_SLOT *SLOT)
 	i = 4; /* four operators per channel */
 	do
 	{
-		/* reset SSG-EG swap flag */
-		swap_flag = 0;
-
 		switch(SLOT->state)
 		{
 		case EG_ATT:		/* attack phase */
@@ -1149,26 +1145,24 @@ static void advance_eg_channel(FM_OPN *OPN, FM_SLOT *SLOT)
 		break;
 
 		case EG_DEC:	/* decay phase */
+			if (SLOT->ssg&0x08)	/* SSG EG type envelope selected */
 			{
-				if (SLOT->ssg&0x08)	/* SSG EG type envelope selected */
+				if ( !(OPN->eg_cnt & ((1<<SLOT->eg_sh_d1r)-1) ) )
 				{
-					if ( !(OPN->eg_cnt & ((1<<SLOT->eg_sh_d1r)-1) ) )
-					{
-						SLOT->volume += 4 * eg_inc[SLOT->eg_sel_d1r + ((OPN->eg_cnt>>SLOT->eg_sh_d1r)&7)];
+					SLOT->volume += 4 * eg_inc[SLOT->eg_sel_d1r + ((OPN->eg_cnt>>SLOT->eg_sh_d1r)&7)];
 
-						if ( SLOT->volume >= (INT32)(SLOT->sl) )
-							SLOT->state = EG_SUS;
-					}
+					if ( SLOT->volume >= SLOT->sl )
+						SLOT->state = EG_SUS;
 				}
-				else
+			}
+			else
+			{
+				if ( !(OPN->eg_cnt & ((1<<SLOT->eg_sh_d1r)-1) ) )
 				{
-					if ( !(OPN->eg_cnt & ((1<<SLOT->eg_sh_d1r)-1) ) )
-					{
-						SLOT->volume += eg_inc[SLOT->eg_sel_d1r + ((OPN->eg_cnt>>SLOT->eg_sh_d1r)&7)];
+					SLOT->volume += eg_inc[SLOT->eg_sel_d1r + ((OPN->eg_cnt>>SLOT->eg_sh_d1r)&7)];
 
-						if ( SLOT->volume >= (INT32)(SLOT->sl) )
-							SLOT->state = EG_SUS;
-					}
+					if ( SLOT->volume >= SLOT->sl )
+						SLOT->state = EG_SUS;
 				}
 			}
 		break;
@@ -1178,10 +1172,9 @@ static void advance_eg_channel(FM_OPN *OPN, FM_SLOT *SLOT)
 			{
 				if ( !(OPN->eg_cnt & ((1<<SLOT->eg_sh_d2r)-1) ) )
 				{
-
 					SLOT->volume += 4 * eg_inc[SLOT->eg_sel_d2r + ((OPN->eg_cnt>>SLOT->eg_sh_d2r)&7)];
 
-					if ( SLOT->volume >= ENV_QUIET )
+					if ( SLOT->volume >= MAX_ATT_INDEX )
 					{
 						SLOT->volume = MAX_ATT_INDEX;
 
@@ -1199,14 +1192,12 @@ static void advance_eg_channel(FM_OPN *OPN, FM_SLOT *SLOT)
 						{
 							/* same as KEY-ON operation */
 
-							/* restart of the Phase Generator should be here */
-							SLOT->phase = 0;
+							/* restart of the Phase Generator should be here,
+                                only if AR is not maximum ??? */
+							/*SLOT->phase = 0;*/
 
-							{
-								/* phase -> Attack */
-								SLOT->volume = 511;
-								SLOT->state = EG_ATT;
-							}
+							/* phase -> Attack */
+							SLOT->state = EG_ATT;
 
 							swap_flag = (SLOT->ssg&0x02); /* bit 1 = alternate */
 						}
@@ -1232,7 +1223,6 @@ static void advance_eg_channel(FM_OPN *OPN, FM_SLOT *SLOT)
 		case EG_REL:	/* release phase */
 				if ( !(OPN->eg_cnt & ((1<<SLOT->eg_sh_rr)-1) ) )
 				{
-					/* SSG-EG affects Release phase also (Nemesis) */
 					SLOT->volume += eg_inc[SLOT->eg_sel_rr + ((OPN->eg_cnt>>SLOT->eg_sh_rr)&7)];
 
 					if ( SLOT->volume >= MAX_ATT_INDEX )
@@ -1245,18 +1235,15 @@ static void advance_eg_channel(FM_OPN *OPN, FM_SLOT *SLOT)
 
 		}
 
+		out = SLOT->tl + ((UINT32)SLOT->volume);
 
-		out = ((UINT32)SLOT->volume);
-
-                /* negate output (changes come from alternate bit, init comes from attack bit) */
-		if ((SLOT->ssg&0x08) && (SLOT->ssgn&2) && (SLOT->state > EG_REL))
-			out ^= MAX_ATT_INDEX;
+		if ((SLOT->ssg&0x08) && (SLOT->ssgn&2))	/* negate output (changes come from alternate bit, init comes from attack bit) */
+			out ^= ((1<<ENV_BITS)-1); /* 1023 */
 
 		/* we need to store the result here because we are going to change ssgn
             in next instruction */
-		SLOT->vol_out = out + SLOT->tl;
+		SLOT->vol_out = out;
 
-                /* reverse SLOT inversion flag */
 		SLOT->ssgn ^= swap_flag;
 
 		SLOT++;
@@ -1269,92 +1256,7 @@ static void advance_eg_channel(FM_OPN *OPN, FM_SLOT *SLOT)
 
 #define volume_calc(OP) ((OP)->vol_out + (AM & (OP)->AMmask))
 
-INLINE void update_phase_lfo_slot(FM_OPN *OPN, FM_SLOT *SLOT, INT32 pms, UINT32 block_fnum)
-{
-	UINT32 fnum_lfo  = ((block_fnum & 0x7f0) >> 4) * 32 * 8;
-	INT32  lfo_fn_table_index_offset = lfo_pm_table[ fnum_lfo + pms + LFO_PM ];
-
-	if (lfo_fn_table_index_offset)    /* LFO phase modulation active */
-	{
-		UINT8 blk;
-		UINT32 fn;
-		int kc, fc;
-
-		block_fnum = block_fnum*2 + lfo_fn_table_index_offset;
-
-		blk = (block_fnum&0x7000) >> 12;
-		fn  = block_fnum & 0xfff;
-
-		/* keyscale code */
-		kc = (blk<<2) | opn_fktable[fn >> 8];
-
-		/* phase increment counter */
-		fc = (OPN->fn_table[fn]>>(7-blk)) + SLOT->DT[kc];
-
-		/* detects frequency overflow (credits to Nemesis) */
-		if (fc < 0) fc += OPN->fn_max;
-
-		/* update phase */
-		SLOT->phase += (fc * SLOT->mul) >> 1;
-	}
-	else    /* LFO phase modulation  = zero */
-	{
-		SLOT->phase += SLOT->Incr;
-	}
-}
-
-INLINE void update_phase_lfo_channel(FM_OPN *OPN, FM_CH *CH)
-{
-	UINT32 block_fnum = CH->block_fnum;
-
-	UINT32 fnum_lfo  = ((block_fnum & 0x7f0) >> 4) * 32 * 8;
-	INT32  lfo_fn_table_index_offset = lfo_pm_table[ fnum_lfo + CH->pms + LFO_PM ];
-
-	if (lfo_fn_table_index_offset)    /* LFO phase modulation active */
-	{
-	        UINT8 blk;
-	        UINT32 fn;
-		int kc, fc, finc;
-
-		block_fnum = block_fnum*2 + lfo_fn_table_index_offset;
-
-	        blk = (block_fnum&0x7000) >> 12;
-	        fn  = block_fnum & 0xfff;
-
-		/* keyscale code */
-	        kc = (blk<<2) | opn_fktable[fn >> 8];
-
-	        /* phase increment counter */
-		fc = (OPN->fn_table[fn]>>(7-blk));
-
-		/* detects frequency overflow (credits to Nemesis) */
-		finc = fc + CH->SLOT[SLOT1].DT[kc];
-
-		if (finc < 0) finc += OPN->fn_max;
-		CH->SLOT[SLOT1].phase += (finc*CH->SLOT[SLOT1].mul) >> 1;
-
-		finc = fc + CH->SLOT[SLOT2].DT[kc];
-		if (finc < 0) finc += OPN->fn_max;
-		CH->SLOT[SLOT2].phase += (finc*CH->SLOT[SLOT2].mul) >> 1;
-
-		finc = fc + CH->SLOT[SLOT3].DT[kc];
-		if (finc < 0) finc += OPN->fn_max;
-		CH->SLOT[SLOT3].phase += (finc*CH->SLOT[SLOT3].mul) >> 1;
-
-		finc = fc + CH->SLOT[SLOT4].DT[kc];
-		if (finc < 0) finc += OPN->fn_max;
-		CH->SLOT[SLOT4].phase += (finc*CH->SLOT[SLOT4].mul) >> 1;
-	}
-	else    /* LFO phase modulation  = zero */
-	{
-	        CH->SLOT[SLOT1].phase += CH->SLOT[SLOT1].Incr;
-	        CH->SLOT[SLOT2].phase += CH->SLOT[SLOT2].Incr;
-	        CH->SLOT[SLOT3].phase += CH->SLOT[SLOT3].Incr;
-	        CH->SLOT[SLOT4].phase += CH->SLOT[SLOT4].Incr;
-	}
-}
-
-INLINE void chan_calc(FM_OPN *OPN, FM_CH *CH, int chnum)
+INLINE void chan_calc(FM_OPN *OPN, FM_CH *CH)
 {
 	unsigned int eg_out;
 
@@ -1373,9 +1275,7 @@ INLINE void chan_calc(FM_OPN *OPN, FM_CH *CH, int chnum)
 		if( !CH->connect1 ){
 			/* algorithm 5  */
 			mem = c1 = c2 = CH->op1_out[0];
-		}
-		else
-		{
+		}else{
 			/* other algorithms */
 			*CH->connect1 += CH->op1_out[0];
 		}
@@ -1409,15 +1309,44 @@ INLINE void chan_calc(FM_OPN *OPN, FM_CH *CH, int chnum)
 	/* update phase counters AFTER output calculations */
 	if(CH->pms)
 	{
-		/* add support for 3 slot mode */
-		if ((OPN->ST.mode & 0xC0) && (chnum == 2))
+
+
+	/* add support for 3 slot mode */
+
+
+		UINT32 block_fnum = CH->block_fnum;
+
+		UINT32 fnum_lfo   = ((block_fnum & 0x7f0) >> 4) * 32 * 8;
+		INT32  lfo_fn_table_index_offset = lfo_pm_table[ fnum_lfo + CH->pms + LFO_PM ];
+
+		if (lfo_fn_table_index_offset)	/* LFO phase modulation active */
 		{
-		        update_phase_lfo_slot(OPN, &CH->SLOT[SLOT1], CH->pms, OPN->SL3.block_fnum[1]);
-		        update_phase_lfo_slot(OPN, &CH->SLOT[SLOT2], CH->pms, OPN->SL3.block_fnum[2]);
-		        update_phase_lfo_slot(OPN, &CH->SLOT[SLOT3], CH->pms, OPN->SL3.block_fnum[0]);
-		        update_phase_lfo_slot(OPN, &CH->SLOT[SLOT4], CH->pms, CH->block_fnum);
+			UINT8  blk;
+			UINT32 fn;
+			int kc,fc;
+
+			block_fnum = block_fnum*2 + lfo_fn_table_index_offset;
+
+			blk = (block_fnum&0x7000) >> 12;
+			fn  = block_fnum & 0xfff;
+
+			/* keyscale code */
+			kc = (blk<<2) | opn_fktable[fn >> 8];
+ 			/* phase increment counter */
+			fc = OPN->fn_table[fn]>>(7-blk);
+
+			CH->SLOT[SLOT1].phase += ((fc+CH->SLOT[SLOT1].DT[kc])*CH->SLOT[SLOT1].mul) >> 1;
+			CH->SLOT[SLOT2].phase += ((fc+CH->SLOT[SLOT2].DT[kc])*CH->SLOT[SLOT2].mul) >> 1;
+			CH->SLOT[SLOT3].phase += ((fc+CH->SLOT[SLOT3].DT[kc])*CH->SLOT[SLOT3].mul) >> 1;
+			CH->SLOT[SLOT4].phase += ((fc+CH->SLOT[SLOT4].DT[kc])*CH->SLOT[SLOT4].mul) >> 1;
 		}
-		else update_phase_lfo_channel(OPN, CH);
+		else	/* LFO phase modulation  = zero */
+		{
+			CH->SLOT[SLOT1].phase += CH->SLOT[SLOT1].Incr;
+			CH->SLOT[SLOT2].phase += CH->SLOT[SLOT2].Incr;
+			CH->SLOT[SLOT3].phase += CH->SLOT[SLOT3].Incr;
+			CH->SLOT[SLOT4].phase += CH->SLOT[SLOT4].Incr;
+		}
 	}
 	else	/* no LFO phase modulation */
 	{
@@ -1429,18 +1358,14 @@ INLINE void chan_calc(FM_OPN *OPN, FM_CH *CH, int chnum)
 }
 
 /* update phase increment and envelope generator */
-INLINE void refresh_fc_eg_slot(FM_OPN *OPN, FM_SLOT *SLOT , int fc , int kc )
+INLINE void refresh_fc_eg_slot(FM_SLOT *SLOT , int fc , int kc )
 {
-	int ksr = kc >> SLOT->KSR;
-
-	fc += SLOT->DT[kc];
-
-	/* detects frequency overflow (credits to Nemesis) */
-	if (fc < 0) fc += OPN->fn_max;
+	int ksr;
 
 	/* (frequency) phase increment counter */
-	SLOT->Incr = (fc * SLOT->mul) >> 1;
+	SLOT->Incr = ((fc+SLOT->DT[kc])*SLOT->mul) >> 1;
 
+	ksr = kc >> SLOT->KSR;
 	if( SLOT->ksr != ksr )
 	{
 		SLOT->ksr = ksr;
@@ -1458,26 +1383,27 @@ INLINE void refresh_fc_eg_slot(FM_OPN *OPN, FM_SLOT *SLOT , int fc , int kc )
 		}
 
 		SLOT->eg_sh_d1r = eg_rate_shift [SLOT->d1r + SLOT->ksr];
-		SLOT->eg_sh_d2r = eg_rate_shift [SLOT->d2r + SLOT->ksr];
-		SLOT->eg_sh_rr  = eg_rate_shift [SLOT->rr  + SLOT->ksr];
-
 		SLOT->eg_sel_d1r= eg_rate_select[SLOT->d1r + SLOT->ksr];
+
+		SLOT->eg_sh_d2r = eg_rate_shift [SLOT->d2r + SLOT->ksr];
 		SLOT->eg_sel_d2r= eg_rate_select[SLOT->d2r + SLOT->ksr];
+
+		SLOT->eg_sh_rr  = eg_rate_shift [SLOT->rr  + SLOT->ksr];
 		SLOT->eg_sel_rr = eg_rate_select[SLOT->rr  + SLOT->ksr];
 	}
 }
 
 /* update phase increment counters */
 /* Changed from INLINE to static to work around gcc 4.2.1 codegen bug */
-static void refresh_fc_eg_chan(FM_OPN *OPN, FM_CH *CH )
+static void refresh_fc_eg_chan(FM_CH *CH )
 {
 	if( CH->SLOT[SLOT1].Incr==-1){
 		int fc = CH->fc;
 		int kc = CH->kcode;
-		refresh_fc_eg_slot(OPN, &CH->SLOT[SLOT1] , fc , kc );
-		refresh_fc_eg_slot(OPN, &CH->SLOT[SLOT2] , fc , kc );
-		refresh_fc_eg_slot(OPN, &CH->SLOT[SLOT3] , fc , kc );
-		refresh_fc_eg_slot(OPN, &CH->SLOT[SLOT4] , fc , kc );
+		refresh_fc_eg_slot(&CH->SLOT[SLOT1] , fc , kc );
+		refresh_fc_eg_slot(&CH->SLOT[SLOT2] , fc , kc );
+		refresh_fc_eg_slot(&CH->SLOT[SLOT3] , fc , kc );
+		refresh_fc_eg_slot(&CH->SLOT[SLOT4] , fc , kc );
 	}
 }
 
@@ -1581,9 +1507,9 @@ static int init_tables(void)
 		/* we never reach zero here due to ((i*2)+1) */
 
 		if (m>0.0)
-			o = 8*log(1.0/m)/log(2.0);	/* convert to 'decibels' */
+			o = 8*log(1.0/m)/log(2);	/* convert to 'decibels' */
 		else
-			o = 8*log(-1.0/m)/log(2.0);	/* convert to 'decibels' */
+			o = 8*log(-1.0/m)/log(2);	/* convert to 'decibels' */
 
 		o = o / (ENV_STEP/4);
 
@@ -1660,70 +1586,61 @@ static void FMCloseTable( void )
 
 
 /* CSM Key Controll */
-INLINE void CSMKeyControll(UINT8 type, FM_CH *CH)
+INLINE void CSMKeyControll(FM_CH *CH)
 {
-	/* all key on then off (only for operators which were OFF!) */
-	if (!CH->SLOT[SLOT1].key)
-	{
-		FM_KEYON(type, CH,SLOT1);
-		FM_KEYOFF(CH, SLOT1);
-	}
-	if (!CH->SLOT[SLOT2].key)
-	{
-		FM_KEYON(type, CH,SLOT2);
-		FM_KEYOFF(CH, SLOT2);
-	}
-	if (!CH->SLOT[SLOT3].key)
-	{
-		FM_KEYON(type, CH,SLOT3);
-		FM_KEYOFF(CH, SLOT3);
-	}
-	if (!CH->SLOT[SLOT4].key)
-	{
-		FM_KEYON(type, CH,SLOT4);
-		FM_KEYOFF(CH, SLOT4);
-	}
+	/* this is wrong, atm */
+
+	/* all key on */
+	FM_KEYON(CH,SLOT1);
+	FM_KEYON(CH,SLOT2);
+	FM_KEYON(CH,SLOT3);
+	FM_KEYON(CH,SLOT4);
 }
 
 #ifdef __STATE_H__
 /* FM channel save , internal state only */
-static void FMsave_state_channel(const device_config *device,FM_CH *CH,int num_ch)
+static void FMsave_state_channel(const char *name,int num,FM_CH *CH,int num_ch)
 {
 	int slot , ch;
+	char state_name[20];
+	static const char slot_array[4] = { 1 , 3 , 2 , 4 };
 
 	for(ch=0;ch<num_ch;ch++,CH++)
 	{
 		/* channel */
-		state_save_register_device_item_array(device, ch, CH->op1_out);
-		state_save_register_device_item(device, ch, CH->fc);
+		sprintf(state_name,"%s.CH%d",name,ch);
+		state_save_register_item_array(state_name, num, CH->op1_out);
+		state_save_register_item(state_name, num, CH->fc);
 		/* slots */
 		for(slot=0;slot<4;slot++)
 		{
 			FM_SLOT *SLOT = &CH->SLOT[slot];
-			state_save_register_device_item(device, ch * 4 + slot, SLOT->phase);
-			state_save_register_device_item(device, ch * 4 + slot, SLOT->state);
-			state_save_register_device_item(device, ch * 4 + slot, SLOT->volume);
+
+			sprintf(state_name,"%s.CH%d.SLOT%d",name,ch,slot_array[slot]);
+			state_save_register_item(state_name, num, SLOT->phase);
+			state_save_register_item(state_name, num, SLOT->state);
+			state_save_register_item(state_name, num, SLOT->volume);
 		}
 	}
 }
 
-static void FMsave_state_st(const device_config *device,FM_ST *ST)
+static void FMsave_state_st(const char *state_name,int num,FM_ST *ST)
 {
 #if FM_BUSY_FLAG_SUPPORT
-	state_save_register_device_item(device, 0, ST->busy_expiry_time.seconds );
-	state_save_register_device_item(device, 0, ST->busy_expiry_time.attoseconds );
+	state_save_register_item(state_name, num, ST->busy_expiry_time.seconds );
+	state_save_register_item(state_name, num, ST->busy_expiry_time.attoseconds );
 #endif
-	state_save_register_device_item(device, 0, ST->address );
-	state_save_register_device_item(device, 0, ST->irq     );
-	state_save_register_device_item(device, 0, ST->irqmask );
-	state_save_register_device_item(device, 0, ST->status  );
-	state_save_register_device_item(device, 0, ST->mode    );
-	state_save_register_device_item(device, 0, ST->prescaler_sel );
-	state_save_register_device_item(device, 0, ST->fn_h );
-	state_save_register_device_item(device, 0, ST->TA   );
-	state_save_register_device_item(device, 0, ST->TAC  );
-	state_save_register_device_item(device, 0, ST->TB  );
-	state_save_register_device_item(device, 0, ST->TBC  );
+	state_save_register_item(state_name, num, ST->address );
+	state_save_register_item(state_name, num, ST->irq     );
+	state_save_register_item(state_name, num, ST->irqmask );
+	state_save_register_item(state_name, num, ST->status  );
+	state_save_register_item(state_name, num, ST->mode    );
+	state_save_register_item(state_name, num, ST->prescaler_sel );
+	state_save_register_item(state_name, num, ST->fn_h );
+	state_save_register_item(state_name, num, ST->TA   );
+	state_save_register_item(state_name, num, ST->TAC  );
+	state_save_register_item(state_name, num, ST->TB  );
+	state_save_register_item(state_name, num, ST->TBC  );
 }
 #endif /* _STATE_H */
 
@@ -1770,9 +1687,6 @@ static void OPNSetPres(FM_OPN *OPN, int pres, int timer_prescaler, int SSGpres)
 				 i, OPN->fn_table[i]>>6,OPN->fn_table[i]>>6 );
 #endif
 	}
-
-	/* maximal frequency is required for Phase overflow calculation, register size is 17 bits (Nemesis) */
-	OPN->fn_max = (UINT32)( (double)0x20000 * OPN->ST.freqbase * (1<<(FREQ_SH-10)) );
 
 	/* LFO freq. table */
 	for(i = 0; i < 8; i++)
@@ -1829,10 +1743,10 @@ static void OPNWriteMode(FM_OPN *OPN, int r, int v)
 		if( (v&0x04) && (OPN->type & TYPE_6CH) ) c+=3;
 		CH = OPN->P_CH;
 		CH = &CH[c];
-		if(v&0x10) FM_KEYON(OPN->type,CH,SLOT1); else FM_KEYOFF(CH,SLOT1);
-		if(v&0x20) FM_KEYON(OPN->type,CH,SLOT2); else FM_KEYOFF(CH,SLOT2);
-		if(v&0x40) FM_KEYON(OPN->type,CH,SLOT3); else FM_KEYOFF(CH,SLOT3);
-		if(v&0x80) FM_KEYON(OPN->type,CH,SLOT4); else FM_KEYOFF(CH,SLOT4);
+		if(v&0x10) FM_KEYON(CH,SLOT1); else FM_KEYOFF(CH,SLOT1);
+		if(v&0x20) FM_KEYON(CH,SLOT2); else FM_KEYOFF(CH,SLOT2);
+		if(v&0x40) FM_KEYON(CH,SLOT3); else FM_KEYOFF(CH,SLOT3);
+		if(v&0x80) FM_KEYON(CH,SLOT4); else FM_KEYOFF(CH,SLOT4);
 		break;
 	}
 }
@@ -1864,11 +1778,11 @@ static void OPNWriteReg(FM_OPN *OPN, int r, int v)
 		break;
 
 	case 0x50:	/* KS, AR */
-		set_ar_ksr(OPN->type,CH,SLOT,v);
+		set_ar_ksr(CH,SLOT,v);
 		break;
 
 	case 0x60:	/* bit7 = AM ENABLE, DR */
-		set_dr(OPN->type, SLOT,v);
+		set_dr(SLOT,v);
 
 		if(OPN->type & TYPE_LFOPAN) /* YM2608/2610/2610B/2612 */
 		{
@@ -1877,14 +1791,15 @@ static void OPNWriteReg(FM_OPN *OPN, int r, int v)
 		break;
 
 	case 0x70:	/*     SR */
-		set_sr(OPN->type,SLOT,v);
+		set_sr(SLOT,v);
 		break;
 
 	case 0x80:	/* SL, RR */
-		set_sl_rr(OPN->type,SLOT,v);
+		set_sl_rr(SLOT,v);
 		break;
 
 	case 0x90:	/* SSG-EG */
+
 		SLOT->ssg  =  v&0x0f;
 		SLOT->ssgn = (v&0x04)>>1; /* bit 1 in ssgn = attack */
 
@@ -1994,7 +1909,7 @@ static void OPNWriteReg(FM_OPN *OPN, int r, int v)
 				OPN->SL3.kcode[c]= (blk<<2) | opn_fktable[fn >> 7];
 				/* phase increment counter */
 				OPN->SL3.fc[c] = OPN->fn_table[fn*2]>>(7-blk);
-				OPN->SL3.block_fnum[c] = (blk<<11) | fn;
+				OPN->SL3.block_fnum[c] = fn;
 				(OPN->P_CH)[2].SLOT[SLOT1].Incr=-1;
 			}
 			break;
@@ -2100,9 +2015,9 @@ typedef struct
 } YM2203;
 
 /* Generate samples for one of the YM2203s */
-void ym2203_update_one(void *chip, FMSAMPLE *buffer, int length)
+void YM2203UpdateOne(void *chip, FMSAMPLE *buffer, int length)
 {
-	YM2203 *F2203 = (YM2203 *)chip;
+	YM2203 *F2203 = chip;
 	FM_OPN *OPN =   &F2203->OPN;
 	int i;
 	FMSAMPLE *buf = buffer;
@@ -2114,19 +2029,19 @@ void ym2203_update_one(void *chip, FMSAMPLE *buffer, int length)
 
 
 	/* refresh PG and EG */
-	refresh_fc_eg_chan( OPN, cch[0] );
-	refresh_fc_eg_chan( OPN, cch[1] );
+	refresh_fc_eg_chan( cch[0] );
+	refresh_fc_eg_chan( cch[1] );
 	if( (F2203->OPN.ST.mode & 0xc0) )
 	{
 		/* 3SLOT MODE */
 		if( cch[2]->SLOT[SLOT1].Incr==-1)
 		{
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT1] , OPN->SL3.fc[1] , OPN->SL3.kcode[1] );
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT2] , OPN->SL3.fc[2] , OPN->SL3.kcode[2] );
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT3] , OPN->SL3.fc[0] , OPN->SL3.kcode[0] );
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT4] , cch[2]->fc , cch[2]->kcode );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT1] , OPN->SL3.fc[1] , OPN->SL3.kcode[1] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT2] , OPN->SL3.fc[2] , OPN->SL3.kcode[2] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT3] , OPN->SL3.fc[0] , OPN->SL3.kcode[0] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT4] , cch[2]->fc , cch[2]->kcode );
 		}
-	}else refresh_fc_eg_chan( OPN, cch[2] );
+	}else refresh_fc_eg_chan( cch[2] );
 
 
 	/* YM2203 doesn't have LFO so we must keep these globals at 0 level */
@@ -2154,9 +2069,9 @@ void ym2203_update_one(void *chip, FMSAMPLE *buffer, int length)
 		}
 
 		/* calculate FM */
-		chan_calc(OPN, cch[0], 0 );
-		chan_calc(OPN, cch[1], 1 );
-		chan_calc(OPN, cch[2], 2 );
+		chan_calc(OPN, cch[0] );
+		chan_calc(OPN, cch[1] );
+		chan_calc(OPN, cch[2] );
 
 		/* buffering */
 		{
@@ -2183,10 +2098,10 @@ void ym2203_update_one(void *chip, FMSAMPLE *buffer, int length)
 }
 
 /* ---------- reset one of chip ---------- */
-void ym2203_reset_chip(void *chip)
+void YM2203ResetChip(void *chip)
 {
 	int i;
-	YM2203 *F2203 = (YM2203 *)chip;
+	YM2203 *F2203 = chip;
 	FM_OPN *OPN = &F2203->OPN;
 
 	/* Reset Prescaler */
@@ -2210,7 +2125,7 @@ void ym2203_reset_chip(void *chip)
 }
 
 #ifdef __STATE_H__
-void ym2203_postload(void *chip)
+void YM2203Postload(void *chip)
 {
 	if (chip)
 	{
@@ -2242,15 +2157,17 @@ void ym2203_postload(void *chip)
 	}
 }
 
-static void YM2203_save_state(YM2203 *F2203, const device_config *device)
+static void YM2203_save_state(YM2203 *F2203, int index)
 {
-	state_save_register_device_item_array(device, 0, F2203->REGS);
-	FMsave_state_st(device,&F2203->OPN.ST);
-	FMsave_state_channel(device,F2203->CH,3);
+	static const char statename[] = "YM2203";
+
+	state_save_register_item_array(statename, index, F2203->REGS);
+	FMsave_state_st(statename,index,&F2203->OPN.ST);
+	FMsave_state_channel(statename,index,F2203->CH,3);
 	/* 3slots */
-	state_save_register_device_item_array (device, 0, F2203->OPN.SL3.fc);
-	state_save_register_device_item  (device, 0, F2203->OPN.SL3.fn_h);
-	state_save_register_device_item_array  (device, 0, F2203->OPN.SL3.kcode);
+	state_save_register_item_array (statename, index, F2203->OPN.SL3.fc);
+	state_save_register_item  (statename, index, F2203->OPN.SL3.fn_h);
+	state_save_register_item_array  (statename, index, F2203->OPN.SL3.kcode);
 }
 #endif /* _STATE_H */
 
@@ -2259,8 +2176,8 @@ static void YM2203_save_state(YM2203 *F2203, const device_config *device)
    'clock' is the chip clock in Hz
    'rate' is sampling rate
 */
-void * ym2203_init(void *param, const device_config *device, int clock, int rate,
-               FM_TIMERHANDLER timer_handler,FM_IRQHANDLER IRQHandler, const ssg_callbacks *ssg)
+void * YM2203Init(void *param, int index, int clock, int rate,
+               FM_TIMERHANDLER timer_handler,FM_IRQHANDLER IRQHandler, const struct ssg_callbacks *ssg)
 {
 	YM2203 *F2203;
 
@@ -2279,33 +2196,33 @@ void * ym2203_init(void *param, const device_config *device, int clock, int rate
 	F2203->OPN.ST.param = param;
 	F2203->OPN.type = TYPE_YM2203;
 	F2203->OPN.P_CH = F2203->CH;
-	F2203->OPN.ST.device = device;
 	F2203->OPN.ST.clock = clock;
 	F2203->OPN.ST.rate = rate;
 
 	F2203->OPN.ST.timer_handler = timer_handler;
 	F2203->OPN.ST.IRQ_Handler   = IRQHandler;
 	F2203->OPN.ST.SSG           = ssg;
+	YM2203ResetChip(F2203);
 
 #ifdef __STATE_H__
-	YM2203_save_state(F2203, device);
+	YM2203_save_state(F2203, index);
 #endif
 	return F2203;
 }
 
 /* shut down emulator */
-void ym2203_shutdown(void *chip)
+void YM2203Shutdown(void *chip)
 {
-	YM2203 *FM2203 = (YM2203 *)chip;
+	YM2203 *FM2203 = chip;
 
 	FMCloseTable();
 	free(FM2203);
 }
 
 /* YM2203 I/O interface */
-int ym2203_write(void *chip,int a,UINT8 v)
+int YM2203Write(void *chip,int a,UINT8 v)
 {
-	YM2203 *F2203 = (YM2203 *)chip;
+	YM2203 *F2203 = chip;
 	FM_OPN *OPN = &F2203->OPN;
 
 	if( !(a&1) )
@@ -2330,12 +2247,12 @@ int ym2203_write(void *chip,int a,UINT8 v)
 			(*OPN->ST.SSG->write)(OPN->ST.param,a,v);
 			break;
 		case 0x20:	/* 0x20-0x2f : Mode section */
-			ym2203_update_req(OPN->ST.param);
+			YM2203UpdateReq(OPN->ST.param);
 			/* write register */
 			OPNWriteMode(OPN,addr,v);
 			break;
 		default:	/* 0x30-0xff : OPN section */
-			ym2203_update_req(OPN->ST.param);
+			YM2203UpdateReq(OPN->ST.param);
 			/* write register */
 			OPNWriteReg(OPN,addr,v);
 		}
@@ -2344,9 +2261,9 @@ int ym2203_write(void *chip,int a,UINT8 v)
 	return OPN->ST.irq;
 }
 
-UINT8 ym2203_read(void *chip,int a)
+UINT8 YM2203Read(void *chip,int a)
 {
-	YM2203 *F2203 = (YM2203 *)chip;
+	YM2203 *F2203 = chip;
 	int addr = F2203->OPN.ST.address;
 	UINT8 ret = 0;
 
@@ -2361,9 +2278,9 @@ UINT8 ym2203_read(void *chip,int a)
 	return ret;
 }
 
-int ym2203_timer_over(void *chip,int c)
+int YM2203TimerOver(void *chip,int c)
 {
-	YM2203 *F2203 = (YM2203 *)chip;
+	YM2203 *F2203 = chip;
 
 	if( c )
 	{	/* Timer B */
@@ -2371,13 +2288,13 @@ int ym2203_timer_over(void *chip,int c)
 	}
 	else
 	{	/* Timer A */
-		ym2203_update_req(F2203->OPN.ST.param);
+		YM2203UpdateReq(F2203->OPN.ST.param);
 		/* timer update */
 		TimerAOver( &(F2203->OPN.ST) );
 		/* CSM mode key,TL control */
 		if( F2203->OPN.ST.mode & 0x80 )
 		{	/* CSM mode auto key on */
-			CSMKeyControll( F2203->OPN.type, &(F2203->CH[2]) );
+			CSMKeyControll( &(F2203->CH[2]) );
 		}
 	}
 	return F2203->OPN.ST.irq;
@@ -2653,19 +2570,22 @@ static void FM_ADPCMAWrite(YM2610 *F2610,int r,int v)
 
 #ifdef __STATE_H__
 /* FM channel save , internal state only */
-static void FMsave_state_adpcma(const device_config *device,ADPCM_CH *adpcm)
+static void FMsave_state_adpcma(const char *name,int num,ADPCM_CH *adpcm)
 {
 	int ch;
+	char state_name[20];
 
 	for(ch=0;ch<6;ch++,adpcm++)
 	{
-		state_save_register_device_item(device, ch, adpcm->flag);
-		state_save_register_device_item(device, ch, adpcm->now_data);
-		state_save_register_device_item(device, ch, adpcm->now_addr);
-		state_save_register_device_item(device, ch, adpcm->now_step);
-		state_save_register_device_item(device, ch, adpcm->adpcm_acc);
-		state_save_register_device_item(device, ch, adpcm->adpcm_step);
-		state_save_register_device_item(device, ch, adpcm->adpcm_out);
+		sprintf(state_name,"%s.CH%d",name,ch);
+
+		state_save_register_item(state_name, num, adpcm->flag);
+		state_save_register_item(state_name, num, adpcm->now_data);
+		state_save_register_item(state_name, num, adpcm->now_addr);
+		state_save_register_item(state_name, num, adpcm->now_step);
+		state_save_register_item(state_name, num, adpcm->adpcm_acc);
+		state_save_register_item(state_name, num, adpcm->adpcm_step);
+		state_save_register_item(state_name, num, adpcm->adpcm_out);
 	}
 }
 #endif /* _STATE_H */
@@ -3267,9 +3187,9 @@ INLINE void YM2608IRQMaskWrite(FM_OPN *OPN, YM2608 *F2608, int v)
 }
 
 /* Generate samples for one of the YM2608s */
-void ym2608_update_one(void *chip, FMSAMPLE **buffer, int length)
+void YM2608UpdateOne(void *chip, FMSAMPLE **buffer, int length)
 {
-	YM2608 *F2608 = (YM2608 *)chip;
+	YM2608 *F2608 = chip;
 	FM_OPN *OPN   = &F2608->OPN;
 	YM_DELTAT *DELTAT = &F2608->deltaT;
 	int i,j;
@@ -3291,22 +3211,22 @@ void ym2608_update_one(void *chip, FMSAMPLE **buffer, int length)
 	pcmsizeA = F2608->pcm_size;
 
 	/* refresh PG and EG */
-	refresh_fc_eg_chan( OPN, cch[0] );
-	refresh_fc_eg_chan( OPN, cch[1] );
+	refresh_fc_eg_chan( cch[0] );
+	refresh_fc_eg_chan( cch[1] );
 	if( (OPN->ST.mode & 0xc0) )
 	{
 		/* 3SLOT MODE */
 		if( cch[2]->SLOT[SLOT1].Incr==-1)
 		{
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT1] , OPN->SL3.fc[1] , OPN->SL3.kcode[1] );
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT2] , OPN->SL3.fc[2] , OPN->SL3.kcode[2] );
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT3] , OPN->SL3.fc[0] , OPN->SL3.kcode[0] );
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT4] , cch[2]->fc , cch[2]->kcode );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT1] , OPN->SL3.fc[1] , OPN->SL3.kcode[1] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT2] , OPN->SL3.fc[2] , OPN->SL3.kcode[2] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT3] , OPN->SL3.fc[0] , OPN->SL3.kcode[0] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT4] , cch[2]->fc , cch[2]->kcode );
 		}
-	}else refresh_fc_eg_chan( OPN, cch[2] );
-	refresh_fc_eg_chan( OPN, cch[3] );
-	refresh_fc_eg_chan( OPN, cch[4] );
-	refresh_fc_eg_chan( OPN, cch[5] );
+	}else refresh_fc_eg_chan( cch[2] );
+	refresh_fc_eg_chan( cch[3] );
+	refresh_fc_eg_chan( cch[4] );
+	refresh_fc_eg_chan( cch[5] );
 
 
 	/* buffering */
@@ -3326,25 +3246,6 @@ void ym2608_update_one(void *chip, FMSAMPLE **buffer, int length)
 		out_fm[4] = 0;
 		out_fm[5] = 0;
 
-		/* calculate FM */
-		chan_calc(OPN, cch[0], 0 );
-		chan_calc(OPN, cch[1], 1 );
-		chan_calc(OPN, cch[2], 2 );
-		chan_calc(OPN, cch[3], 3 );
-		chan_calc(OPN, cch[4], 4 );
-		chan_calc(OPN, cch[5], 5 );
-
-		/* deltaT ADPCM */
-		if( DELTAT->portstate&0x80 )
-			YM_DELTAT_ADPCM_CALC(DELTAT);
-
-		/* ADPCMA */
-		for( j = 0; j < 6; j++ )
-		{
-			if( F2608->adpcm[j].flag )
-				ADPCMA_calc_chan( F2608, &F2608->adpcm[j]);
-		}
-
 		/* advance envelope generator */
 		OPN->eg_timer += OPN->eg_timer_add;
 		while (OPN->eg_timer >= OPN->eg_timer_overflow)
@@ -3358,6 +3259,25 @@ void ym2608_update_one(void *chip, FMSAMPLE **buffer, int length)
 			advance_eg_channel(OPN, &cch[3]->SLOT[SLOT1]);
 			advance_eg_channel(OPN, &cch[4]->SLOT[SLOT1]);
 			advance_eg_channel(OPN, &cch[5]->SLOT[SLOT1]);
+		}
+
+		/* calculate FM */
+		chan_calc(OPN, cch[0] );
+		chan_calc(OPN, cch[1] );
+		chan_calc(OPN, cch[2] );
+		chan_calc(OPN, cch[3] );
+		chan_calc(OPN, cch[4] );
+		chan_calc(OPN, cch[5] );
+
+		/* deltaT ADPCM */
+		if( DELTAT->portstate&0x80 )
+			YM_DELTAT_ADPCM_CALC(DELTAT);
+
+		/* ADPCMA */
+		for( j = 0; j < 6; j++ )
+		{
+			if( F2608->adpcm[j].flag )
+				ADPCMA_calc_chan( F2608, &F2608->adpcm[j]);
 		}
 
 		/* buffering */
@@ -3407,7 +3327,7 @@ void ym2608_update_one(void *chip, FMSAMPLE **buffer, int length)
 
 }
 #ifdef __STATE_H__
-void ym2608_postload(void *chip)
+void YM2608Postload(void *chip)
 {
 	if (chip)
 	{
@@ -3452,38 +3372,40 @@ void ym2608_postload(void *chip)
 	}
 }
 
-static void YM2608_save_state(YM2608 *F2608, const device_config *device)
+static void YM2608_save_state(YM2608 *F2608, int index)
 {
-	state_save_register_device_item_array(device, 0, F2608->REGS);
-	FMsave_state_st(device,&F2608->OPN.ST);
-	FMsave_state_channel(device,F2608->CH,6);
+	static const char statename[] = "YM2608";
+
+	state_save_register_item_array(statename, index, F2608->REGS);
+	FMsave_state_st(statename,index,&F2608->OPN.ST);
+	FMsave_state_channel(statename,index,F2608->CH,6);
 	/* 3slots */
-	state_save_register_device_item_array(device, 0, F2608->OPN.SL3.fc);
-	state_save_register_device_item(device, 0, F2608->OPN.SL3.fn_h);
-	state_save_register_device_item_array(device, 0, F2608->OPN.SL3.kcode);
+	state_save_register_item_array(statename, index, F2608->OPN.SL3.fc);
+	state_save_register_item(statename, index, F2608->OPN.SL3.fn_h);
+	state_save_register_item_array(statename, index, F2608->OPN.SL3.kcode);
 	/* address register1 */
-	state_save_register_device_item(device, 0, F2608->addr_A1);
+	state_save_register_item(statename, index, F2608->addr_A1);
 	/* rythm(ADPCMA) */
-	FMsave_state_adpcma(device,F2608->adpcm);
+	FMsave_state_adpcma(statename,index,F2608->adpcm);
 	/* Delta-T ADPCM unit */
-	YM_DELTAT_savestate(device,&F2608->deltaT);
+	YM_DELTAT_savestate(statename,index,&F2608->deltaT);
 }
 #endif /* _STATE_H */
 
 static void YM2608_deltat_status_set(void *chip, UINT8 changebits)
 {
-	YM2608 *F2608 = (YM2608 *)chip;
+	YM2608 *F2608 = chip;
 	FM_STATUS_SET(&(F2608->OPN.ST), changebits);
 }
 static void YM2608_deltat_status_reset(void *chip, UINT8 changebits)
 {
-	YM2608 *F2608 = (YM2608 *)chip;
+	YM2608 *F2608 = chip;
 	FM_STATUS_RESET(&(F2608->OPN.ST), changebits);
 }
 /* YM2608(OPNA) */
-void * ym2608_init(void *param, const device_config *device, int clock, int rate,
+void * YM2608Init(void *param, int index, int clock, int rate,
                void *pcmrom,int pcmsize,
-               FM_TIMERHANDLER timer_handler,FM_IRQHANDLER IRQHandler, const ssg_callbacks *ssg)
+               FM_TIMERHANDLER timer_handler,FM_IRQHANDLER IRQHandler, const struct ssg_callbacks *ssg)
 {
 	YM2608 *F2608;
 
@@ -3502,7 +3424,6 @@ void * ym2608_init(void *param, const device_config *device, int clock, int rate
 	F2608->OPN.ST.param = param;
 	F2608->OPN.type = TYPE_YM2608;
 	F2608->OPN.P_CH = F2608->CH;
-	F2608->OPN.ST.device = device;
 	F2608->OPN.ST.clock = clock;
 	F2608->OPN.ST.rate = rate;
 
@@ -3529,28 +3450,30 @@ void * ym2608_init(void *param, const device_config *device, int clock, int rate
 	F2608->pcmbuf   = YM2608_ADPCM_ROM;
 	F2608->pcm_size = 0x2000;
 
+	YM2608ResetChip(F2608);
+
 	Init_ADPCMATable();
 
 #ifdef __STATE_H__
-	YM2608_save_state(F2608, device);
+	YM2608_save_state(F2608, index);
 #endif
 	return F2608;
 }
 
 /* shut down emulator */
-void ym2608_shutdown(void *chip)
+void YM2608Shutdown(void *chip)
 {
-	YM2608 *F2608 = (YM2608 *)chip;
+	YM2608 *F2608 = chip;
 
 	FMCloseTable();
 	free(F2608);
 }
 
 /* reset one of chips */
-void ym2608_reset_chip(void *chip)
+void YM2608ResetChip(void *chip)
 {
 	int i;
-	YM2608 *F2608 = (YM2608 *)chip;
+	YM2608 *F2608 = chip;
 	FM_OPN *OPN   = &F2608->OPN;
 	YM_DELTAT *DELTAT = &F2608->deltaT;
 
@@ -3629,9 +3552,9 @@ void ym2608_reset_chip(void *chip)
 /* n = number  */
 /* a = address */
 /* v = value   */
-int ym2608_write(void *chip, int a,UINT8 v)
+int YM2608Write(void *chip, int a,UINT8 v)
 {
-	YM2608 *F2608 = (YM2608 *)chip;
+	YM2608 *F2608 = chip;
 	FM_OPN *OPN   = &F2608->OPN;
 	int addr;
 
@@ -3667,7 +3590,7 @@ int ym2608_write(void *chip, int a,UINT8 v)
 			(*OPN->ST.SSG->write)(OPN->ST.param,a,v);
 			break;
 		case 0x10:	/* 0x10-0x1f : Rhythm section */
-			ym2608_update_req(OPN->ST.param);
+			YM2608UpdateReq(OPN->ST.param);
 			FM_ADPCMAWrite(F2608,addr-0x10,v);
 			break;
 		case 0x20:	/* Mode Register */
@@ -3677,12 +3600,12 @@ int ym2608_write(void *chip, int a,UINT8 v)
 				YM2608IRQMaskWrite(OPN, F2608, v);
 				break;
 			default:
-				ym2608_update_req(OPN->ST.param);
+				YM2608UpdateReq(OPN->ST.param);
 				OPNWriteMode(OPN,addr,v);
 			}
 			break;
 		default:	/* OPN section */
-			ym2608_update_req(OPN->ST.param);
+			YM2608UpdateReq(OPN->ST.param);
 			OPNWriteReg(OPN,addr,v);
 		}
 		break;
@@ -3698,7 +3621,7 @@ int ym2608_write(void *chip, int a,UINT8 v)
 
 		addr = OPN->ST.address;
 		F2608->REGS[addr | 0x100] = v;
-		ym2608_update_req(OPN->ST.param);
+		YM2608UpdateReq(OPN->ST.param);
 		switch( addr & 0xf0 )
 		{
 		case 0x00:	/* DELTAT PORT */
@@ -3725,9 +3648,9 @@ int ym2608_write(void *chip, int a,UINT8 v)
 	return OPN->ST.irq;
 }
 
-UINT8 ym2608_read(void *chip,int a)
+UINT8 YM2608Read(void *chip,int a)
 {
-	YM2608 *F2608 = (YM2608 *)chip;
+	YM2608 *F2608 = chip;
 	int addr = F2608->OPN.ST.address;
 	UINT8 ret = 0;
 
@@ -3765,9 +3688,9 @@ UINT8 ym2608_read(void *chip,int a)
 	return ret;
 }
 
-int ym2608_timer_over(void *chip,int c)
+int YM2608TimerOver(void *chip,int c)
 {
-	YM2608 *F2608 = (YM2608 *)chip;
+	YM2608 *F2608 = chip;
 
     switch(c)
 	{
@@ -3785,13 +3708,13 @@ int ym2608_timer_over(void *chip,int c)
 		break;
 	case 0:
 		{	/* Timer A */
-			ym2608_update_req(F2608->OPN.ST.param);
+			YM2608UpdateReq(F2608->OPN.ST.param);
 			/* timer update */
 			TimerAOver( &(F2608->OPN.ST) );
 			/* CSM mode key,TL controll */
 			if( F2608->OPN.ST.mode & 0x80 )
 			{	/* CSM mode total level latch and auto key on */
-				CSMKeyControll( F2608->OPN.type, &(F2608->CH[2]) );
+				CSMKeyControll( &(F2608->CH[2]) );
 			}
 		}
 		break;
@@ -3810,9 +3733,9 @@ int ym2608_timer_over(void *chip,int c)
 /* YM2610(OPNB) */
 
 /* Generate samples for one of the YM2610s */
-void ym2610_update_one(void *chip, FMSAMPLE **buffer, int length)
+void YM2610UpdateOne(void *chip, FMSAMPLE **buffer, int length)
 {
-	YM2610 *F2610 = (YM2610 *)chip;
+	YM2610 *F2610 = chip;
 	FM_OPN *OPN   = &F2610->OPN;
 	YM_DELTAT *DELTAT = &F2610->deltaT;
 	int i,j;
@@ -3842,20 +3765,20 @@ void ym2610_update_one(void *chip, FMSAMPLE **buffer, int length)
 #endif
 
 	/* refresh PG and EG */
-	refresh_fc_eg_chan( OPN, cch[0] );
+	refresh_fc_eg_chan( cch[0] );
 	if( (OPN->ST.mode & 0xc0) )
 	{
 		/* 3SLOT MODE */
 		if( cch[1]->SLOT[SLOT1].Incr==-1)
 		{
-			refresh_fc_eg_slot(OPN, &cch[1]->SLOT[SLOT1] , OPN->SL3.fc[1] , OPN->SL3.kcode[1] );
-			refresh_fc_eg_slot(OPN, &cch[1]->SLOT[SLOT2] , OPN->SL3.fc[2] , OPN->SL3.kcode[2] );
-			refresh_fc_eg_slot(OPN, &cch[1]->SLOT[SLOT3] , OPN->SL3.fc[0] , OPN->SL3.kcode[0] );
-			refresh_fc_eg_slot(OPN, &cch[1]->SLOT[SLOT4] , cch[1]->fc , cch[1]->kcode );
+			refresh_fc_eg_slot(&cch[1]->SLOT[SLOT1] , OPN->SL3.fc[1] , OPN->SL3.kcode[1] );
+			refresh_fc_eg_slot(&cch[1]->SLOT[SLOT2] , OPN->SL3.fc[2] , OPN->SL3.kcode[2] );
+			refresh_fc_eg_slot(&cch[1]->SLOT[SLOT3] , OPN->SL3.fc[0] , OPN->SL3.kcode[0] );
+			refresh_fc_eg_slot(&cch[1]->SLOT[SLOT4] , cch[1]->fc , cch[1]->kcode );
 		}
-	}else refresh_fc_eg_chan( OPN, cch[1] );
-	refresh_fc_eg_chan( OPN, cch[2] );
-	refresh_fc_eg_chan( OPN, cch[3] );
+	}else refresh_fc_eg_chan( cch[1] );
+	refresh_fc_eg_chan( cch[2] );
+	refresh_fc_eg_chan( cch[3] );
 
 	/* buffering */
 	for(i=0; i < length ; i++)
@@ -3886,10 +3809,10 @@ void ym2610_update_one(void *chip, FMSAMPLE **buffer, int length)
 		}
 
 		/* calculate FM */
-		chan_calc(OPN, cch[0], 1 );	/*remapped to 1*/
-		chan_calc(OPN, cch[1], 2 );	/*remapped to 2*/
-		chan_calc(OPN, cch[2], 4 );	/*remapped to 4*/
-		chan_calc(OPN, cch[3], 5 );	/*remapped to 5*/
+		chan_calc(OPN, cch[0] );	/*remapped to 1*/
+		chan_calc(OPN, cch[1] );	/*remapped to 2*/
+		chan_calc(OPN, cch[2] );	/*remapped to 4*/
+		chan_calc(OPN, cch[3] );	/*remapped to 5*/
 
 		/* deltaT ADPCM */
 		if( DELTAT->portstate&0x80 )
@@ -3947,9 +3870,9 @@ void ym2610_update_one(void *chip, FMSAMPLE **buffer, int length)
 
 #if BUILD_YM2610B
 /* Generate samples for one of the YM2610Bs */
-void ym2610b_update_one(void *chip, FMSAMPLE **buffer, int length)
+void YM2610BUpdateOne(void *chip, FMSAMPLE **buffer, int length)
 {
-	YM2610 *F2610 = (YM2610 *)chip;
+	YM2610 *F2610 = chip;
 	FM_OPN *OPN   = &F2610->OPN;
 	YM_DELTAT *DELTAT = &F2610->deltaT;
 	int i,j;
@@ -3971,22 +3894,22 @@ void ym2610b_update_one(void *chip, FMSAMPLE **buffer, int length)
 	pcmsizeA = F2610->pcm_size;
 
 	/* refresh PG and EG */
-	refresh_fc_eg_chan( OPN, cch[0] );
-	refresh_fc_eg_chan( OPN, cch[1] );
+	refresh_fc_eg_chan( cch[0] );
+	refresh_fc_eg_chan( cch[1] );
 	if( (OPN->ST.mode & 0xc0) )
 	{
 		/* 3SLOT MODE */
 		if( cch[2]->SLOT[SLOT1].Incr==-1)
 		{
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT1] , OPN->SL3.fc[1] , OPN->SL3.kcode[1] );
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT2] , OPN->SL3.fc[2] , OPN->SL3.kcode[2] );
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT3] , OPN->SL3.fc[0] , OPN->SL3.kcode[0] );
-			refresh_fc_eg_slot(OPN, &cch[2]->SLOT[SLOT4] , cch[2]->fc , cch[2]->kcode );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT1] , OPN->SL3.fc[1] , OPN->SL3.kcode[1] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT2] , OPN->SL3.fc[2] , OPN->SL3.kcode[2] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT3] , OPN->SL3.fc[0] , OPN->SL3.kcode[0] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT4] , cch[2]->fc , cch[2]->kcode );
 		}
-	}else refresh_fc_eg_chan( OPN, cch[2] );
-	refresh_fc_eg_chan( OPN, cch[3] );
-	refresh_fc_eg_chan( OPN, cch[4] );
-	refresh_fc_eg_chan( OPN, cch[5] );
+	}else refresh_fc_eg_chan( cch[2] );
+	refresh_fc_eg_chan( cch[3] );
+	refresh_fc_eg_chan( cch[4] );
+	refresh_fc_eg_chan( cch[5] );
 
 	/* buffering */
 	for(i=0; i < length ; i++)
@@ -4021,12 +3944,12 @@ void ym2610b_update_one(void *chip, FMSAMPLE **buffer, int length)
 		}
 
 		/* calculate FM */
-		chan_calc(OPN, cch[0], 0 );
-		chan_calc(OPN, cch[1], 1 );
-		chan_calc(OPN, cch[2], 2 );
-		chan_calc(OPN, cch[3], 3 );
-		chan_calc(OPN, cch[4], 4 );
-		chan_calc(OPN, cch[5], 5 );
+		chan_calc(OPN, cch[0] );
+		chan_calc(OPN, cch[1] );
+		chan_calc(OPN, cch[2] );
+		chan_calc(OPN, cch[3] );
+		chan_calc(OPN, cch[4] );
+		chan_calc(OPN, cch[5] );
 
 		/* deltaT ADPCM */
 		if( DELTAT->portstate&0x80 )
@@ -4087,7 +4010,7 @@ void ym2610b_update_one(void *chip, FMSAMPLE **buffer, int length)
 
 
 #ifdef __STATE_H__
-void ym2610_postload(void *chip)
+void YM2610Postload(void *chip)
 {
 	if (chip)
 	{
@@ -4134,40 +4057,42 @@ void ym2610_postload(void *chip)
 	}
 }
 
-static void YM2610_save_state(YM2610 *F2610, const device_config *device)
+static void YM2610_save_state(YM2610 *F2610, int index)
 {
-	state_save_register_device_item_array(device, 0, F2610->REGS);
-	FMsave_state_st(device,&F2610->OPN.ST);
-	FMsave_state_channel(device,F2610->CH,6);
-	/* 3slots */
-	state_save_register_device_item_array(device, 0, F2610->OPN.SL3.fc);
-	state_save_register_device_item(device, 0, F2610->OPN.SL3.fn_h);
-	state_save_register_device_item_array(device, 0, F2610->OPN.SL3.kcode);
-	/* address register1 */
-	state_save_register_device_item(device, 0, F2610->addr_A1);
+	static const char statename[] = "YM2610";
 
-	state_save_register_device_item(device, 0, F2610->adpcm_arrivedEndAddress);
+	state_save_register_item_array(statename, index, F2610->REGS);
+	FMsave_state_st(statename,index,&F2610->OPN.ST);
+	FMsave_state_channel(statename,index,F2610->CH,6);
+	/* 3slots */
+	state_save_register_item_array(statename, index, F2610->OPN.SL3.fc);
+	state_save_register_item(statename, index, F2610->OPN.SL3.fn_h);
+	state_save_register_item_array(statename, index, F2610->OPN.SL3.kcode);
+	/* address register1 */
+	state_save_register_item(statename, index, F2610->addr_A1);
+
+	state_save_register_item(statename, index, F2610->adpcm_arrivedEndAddress);
 	/* rythm(ADPCMA) */
-	FMsave_state_adpcma(device,F2610->adpcm);
+	FMsave_state_adpcma(statename,index,F2610->adpcm);
 	/* Delta-T ADPCM unit */
-	YM_DELTAT_savestate(device,&F2610->deltaT);
+	YM_DELTAT_savestate(statename,index,&F2610->deltaT);
 }
 #endif /* _STATE_H */
 
 static void YM2610_deltat_status_set(void *chip, UINT8 changebits)
 {
-	YM2610 *F2610 = (YM2610 *)chip;
+	YM2610 *F2610 = chip;
 	F2610->adpcm_arrivedEndAddress |= changebits;
 }
 static void YM2610_deltat_status_reset(void *chip, UINT8 changebits)
 {
-	YM2610 *F2610 = (YM2610 *)chip;
+	YM2610 *F2610 = chip;
 	F2610->adpcm_arrivedEndAddress &= (~changebits);
 }
 
-void *ym2610_init(void *param, const device_config *device, int clock, int rate,
+void *YM2610Init(void *param, int index, int clock, int rate,
                void *pcmroma,int pcmsizea,void *pcmromb,int pcmsizeb,
-               FM_TIMERHANDLER timer_handler,FM_IRQHANDLER IRQHandler, const ssg_callbacks *ssg)
+               FM_TIMERHANDLER timer_handler,FM_IRQHANDLER IRQHandler, const struct ssg_callbacks *ssg)
 
 {
 	YM2610 *F2610;
@@ -4188,7 +4113,6 @@ void *ym2610_init(void *param, const device_config *device, int clock, int rate,
 	F2610->OPN.ST.param = param;
 	F2610->OPN.type = TYPE_YM2610;
 	F2610->OPN.P_CH = F2610->CH;
-	F2610->OPN.ST.device = device;
 	F2610->OPN.ST.clock = clock;
 	F2610->OPN.ST.rate = rate;
 	/* Extend handler */
@@ -4207,27 +4131,29 @@ void *ym2610_init(void *param, const device_config *device, int clock, int rate,
 	F2610->deltaT.status_change_which_chip = F2610;
 	F2610->deltaT.status_change_EOS_bit = 0x80;	/* status flag: set bit7 on End Of Sample */
 
+	YM2610ResetChip(F2610);
+
 	Init_ADPCMATable();
 #ifdef __STATE_H__
-	YM2610_save_state(F2610, device);
+	YM2610_save_state(F2610, index);
 #endif
 	return F2610;
 }
 
 /* shut down emulator */
-void ym2610_shutdown(void *chip)
+void YM2610Shutdown(void *chip)
 {
-	YM2610 *F2610 = (YM2610 *)chip;
+	YM2610 *F2610 = chip;
 
 	FMCloseTable();
 	free(F2610);
 }
 
 /* reset one of chip */
-void ym2610_reset_chip(void *chip)
+void YM2610ResetChip(void *chip)
 {
 	int i;
-	YM2610 *F2610 = (YM2610 *)chip;
+	YM2610 *F2610 = chip;
 	FM_OPN *OPN   = &F2610->OPN;
 	YM_DELTAT *DELTAT = &F2610->deltaT;
 
@@ -4290,9 +4216,9 @@ void ym2610_reset_chip(void *chip)
 /* n = number  */
 /* a = address */
 /* v = value   */
-int ym2610_write(void *chip, int a, UINT8 v)
+int YM2610Write(void *chip, int a, UINT8 v)
 {
-	YM2610 *F2610 = (YM2610 *)chip;
+	YM2610 *F2610 = chip;
 	FM_OPN *OPN   = &F2610->OPN;
 	int addr;
 	int ch;
@@ -4321,7 +4247,7 @@ int ym2610_write(void *chip, int a, UINT8 v)
 			(*OPN->ST.SSG->write)(OPN->ST.param,a,v);
 			break;
 		case 0x10: /* DeltaT ADPCM */
-			ym2610_update_req(OPN->ST.param);
+			YM2610UpdateReq(OPN->ST.param);
 
 			switch(addr)
 			{
@@ -4361,11 +4287,11 @@ int ym2610_write(void *chip, int a, UINT8 v)
 
 			break;
 		case 0x20:	/* Mode Register */
-			ym2610_update_req(OPN->ST.param);
+			YM2610UpdateReq(OPN->ST.param);
 			OPNWriteMode(OPN,addr,v);
 			break;
 		default:	/* OPN section */
-			ym2610_update_req(OPN->ST.param);
+			YM2610UpdateReq(OPN->ST.param);
 			/* write register */
 			OPNWriteReg(OPN,addr,v);
 		}
@@ -4380,7 +4306,7 @@ int ym2610_write(void *chip, int a, UINT8 v)
 		if (F2610->addr_A1 != 1)
 			break;	/* verified on real YM2608 */
 
-		ym2610_update_req(OPN->ST.param);
+		YM2610UpdateReq(OPN->ST.param);
 		addr = OPN->ST.address;
 		F2610->REGS[addr | 0x100] = v;
 		if( addr < 0x30 )
@@ -4392,9 +4318,9 @@ int ym2610_write(void *chip, int a, UINT8 v)
 	return OPN->ST.irq;
 }
 
-UINT8 ym2610_read(void *chip,int a)
+UINT8 YM2610Read(void *chip,int a)
 {
-	YM2610 *F2610 = (YM2610 *)chip;
+	YM2610 *F2610 = chip;
 	int addr = F2610->OPN.ST.address;
 	UINT8 ret = 0;
 
@@ -4420,9 +4346,9 @@ UINT8 ym2610_read(void *chip,int a)
 	return ret;
 }
 
-int ym2610_timer_over(void *chip,int c)
+int YM2610TimerOver(void *chip,int c)
 {
-	YM2610 *F2610 = (YM2610 *)chip;
+	YM2610 *F2610 = chip;
 
 	if( c )
 	{	/* Timer B */
@@ -4430,16 +4356,390 @@ int ym2610_timer_over(void *chip,int c)
 	}
 	else
 	{	/* Timer A */
-		ym2610_update_req(F2610->OPN.ST.param);
+		YM2610UpdateReq(F2610->OPN.ST.param);
 		/* timer update */
 		TimerAOver( &(F2610->OPN.ST) );
 		/* CSM mode key,TL controll */
 		if( F2610->OPN.ST.mode & 0x80 )
 		{	/* CSM mode total level latch and auto key on */
-			CSMKeyControll( F2610->OPN.type, &(F2610->CH[2]) );
+			CSMKeyControll( &(F2610->CH[2]) );
 		}
 	}
 	return F2610->OPN.ST.irq;
 }
 
 #endif /* (BUILD_YM2610||BUILD_YM2610B) */
+
+
+
+#if (BUILD_YM2612||BUILD_YM3438)
+/*******************************************************************************/
+/*      YM2612 local section                                                   */
+/*******************************************************************************/
+/* here's the virtual YM2612 */
+typedef struct
+{
+	UINT8		REGS[512];			/* registers            */
+	FM_OPN		OPN;				/* OPN state            */
+	FM_CH		CH[6];				/* channel state        */
+	UINT8		addr_A1;			/* address line A1      */
+
+	/* dac output (YM2612) */
+	int			dacen;
+	INT32		dacout;
+} YM2612;
+
+static int dacen;
+
+/* Generate samples for one of the YM2612s */
+void YM2612UpdateOne(void *chip, FMSAMPLE **buffer, int length)
+{
+	YM2612 *F2612 = chip;
+	FM_OPN *OPN   = &F2612->OPN;
+	int i;
+	FMSAMPLE  *bufL,*bufR;
+	INT32 dacout  = F2612->dacout;
+	FM_CH	*cch[6];
+
+	/* set bufer */
+	bufL = buffer[0];
+	bufR = buffer[1];
+
+	cch[0]   = &F2612->CH[0];
+	cch[1]   = &F2612->CH[1];
+	cch[2]   = &F2612->CH[2];
+	cch[3]   = &F2612->CH[3];
+	cch[4]   = &F2612->CH[4];
+	cch[5]   = &F2612->CH[5];
+	/* DAC mode */
+	dacen = F2612->dacen;
+
+	/* refresh PG and EG */
+	refresh_fc_eg_chan( cch[0] );
+	refresh_fc_eg_chan( cch[1] );
+	if( (OPN->ST.mode & 0xc0) )
+	{
+		/* 3SLOT MODE */
+		if( cch[2]->SLOT[SLOT1].Incr==-1)
+		{
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT1] , OPN->SL3.fc[1] , OPN->SL3.kcode[1] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT2] , OPN->SL3.fc[2] , OPN->SL3.kcode[2] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT3] , OPN->SL3.fc[0] , OPN->SL3.kcode[0] );
+			refresh_fc_eg_slot(&cch[2]->SLOT[SLOT4] , cch[2]->fc , cch[2]->kcode );
+		}
+	}else refresh_fc_eg_chan( cch[2] );
+	refresh_fc_eg_chan( cch[3] );
+	refresh_fc_eg_chan( cch[4] );
+	refresh_fc_eg_chan( cch[5] );
+
+	/* buffering */
+	for(i=0; i < length ; i++)
+	{
+
+		advance_lfo(OPN);
+
+		/* clear outputs */
+		out_fm[0] = 0;
+		out_fm[1] = 0;
+		out_fm[2] = 0;
+		out_fm[3] = 0;
+		out_fm[4] = 0;
+		out_fm[5] = 0;
+
+		/* advance envelope generator */
+		OPN->eg_timer += OPN->eg_timer_add;
+		while (OPN->eg_timer >= OPN->eg_timer_overflow)
+		{
+			OPN->eg_timer -= OPN->eg_timer_overflow;
+			OPN->eg_cnt++;
+
+			advance_eg_channel(OPN, &cch[0]->SLOT[SLOT1]);
+			advance_eg_channel(OPN, &cch[1]->SLOT[SLOT1]);
+			advance_eg_channel(OPN, &cch[2]->SLOT[SLOT1]);
+			advance_eg_channel(OPN, &cch[3]->SLOT[SLOT1]);
+			advance_eg_channel(OPN, &cch[4]->SLOT[SLOT1]);
+			advance_eg_channel(OPN, &cch[5]->SLOT[SLOT1]);
+		}
+
+		/* calculate FM */
+		chan_calc(OPN, cch[0] );
+		chan_calc(OPN, cch[1] );
+		chan_calc(OPN, cch[2] );
+		chan_calc(OPN, cch[3] );
+		chan_calc(OPN, cch[4] );
+		if( dacen )
+			*cch[5]->connect4 += dacout;
+		else
+			chan_calc(OPN, cch[5] );
+
+		{
+			int lt,rt;
+
+			lt  = ((out_fm[0]>>0) & OPN->pan[0]);
+			rt  = ((out_fm[0]>>0) & OPN->pan[1]);
+			lt += ((out_fm[1]>>0) & OPN->pan[2]);
+			rt += ((out_fm[1]>>0) & OPN->pan[3]);
+			lt += ((out_fm[2]>>0) & OPN->pan[4]);
+			rt += ((out_fm[2]>>0) & OPN->pan[5]);
+			lt += ((out_fm[3]>>0) & OPN->pan[6]);
+			rt += ((out_fm[3]>>0) & OPN->pan[7]);
+			lt += ((out_fm[4]>>0) & OPN->pan[8]);
+			rt += ((out_fm[4]>>0) & OPN->pan[9]);
+			lt += ((out_fm[5]>>0) & OPN->pan[10]);
+			rt += ((out_fm[5]>>0) & OPN->pan[11]);
+
+
+			lt >>= FINAL_SH;
+			rt >>= FINAL_SH;
+
+			Limit( lt, MAXOUT, MINOUT );
+			Limit( rt, MAXOUT, MINOUT );
+
+			#ifdef SAVE_SAMPLE
+				SAVE_ALL_CHANNELS
+			#endif
+
+			/* buffering */
+			bufL[i] = lt;
+			bufR[i] = rt;
+		}
+
+		/* timer A control */
+		INTERNAL_TIMER_A( &OPN->ST , cch[2] )
+	}
+	INTERNAL_TIMER_B(&OPN->ST,length)
+
+}
+
+#ifdef __STATE_H__
+void YM2612Postload(void *chip)
+{
+	if (chip)
+	{
+		YM2612 *F2612 = (YM2612 *)chip;
+		int r;
+
+		/* DAC data & port */
+		F2612->dacout = ((int)F2612->REGS[0x2a] - 0x80) << 0;	/* level unknown */
+		F2612->dacen  = F2612->REGS[0x2d] & 0x80;
+		/* OPN registers */
+		/* DT / MULTI , TL , KS / AR , AMON / DR , SR , SL / RR , SSG-EG */
+		for(r=0x30;r<0x9e;r++)
+			if((r&3) != 3)
+			{
+				OPNWriteReg(&F2612->OPN,r,F2612->REGS[r]);
+				OPNWriteReg(&F2612->OPN,r|0x100,F2612->REGS[r|0x100]);
+			}
+		/* FB / CONNECT , L / R / AMS / PMS */
+		for(r=0xb0;r<0xb6;r++)
+			if((r&3) != 3)
+			{
+				OPNWriteReg(&F2612->OPN,r,F2612->REGS[r]);
+				OPNWriteReg(&F2612->OPN,r|0x100,F2612->REGS[r|0x100]);
+			}
+		/* channels */
+		/*FM_channel_postload(F2612->CH,6);*/
+	}
+}
+
+static void YM2612_save_state(YM2612 *F2612, int index)
+{
+	static const char statename[] = "YM2612";
+
+	state_save_register_item_array(statename, index, F2612->REGS);
+	FMsave_state_st(statename,index,&F2612->OPN.ST);
+	FMsave_state_channel(statename,index,F2612->CH,6);
+	/* 3slots */
+	state_save_register_item_array(statename, index, F2612->OPN.SL3.fc);
+	state_save_register_item(statename, index, F2612->OPN.SL3.fn_h);
+	state_save_register_item_array(statename, index, F2612->OPN.SL3.kcode);
+	/* address register1 */
+	state_save_register_item(statename, index, F2612->addr_A1);
+}
+#endif /* _STATE_H */
+
+/* initialize YM2612 emulator(s) */
+void * YM2612Init(void *param, int index, int clock, int rate,
+               FM_TIMERHANDLER timer_handler,FM_IRQHANDLER IRQHandler)
+{
+	YM2612 *F2612;
+
+	/* allocate extend state space */
+	if( (F2612 = (YM2612 *)malloc(sizeof(YM2612)))==NULL)
+		return NULL;
+	/* clear */
+	memset(F2612,0,sizeof(YM2612));
+	/* allocate total level table (128kb space) */
+	if( !init_tables() )
+	{
+		free( F2612 );
+		return NULL;
+	}
+
+	F2612->OPN.ST.param = param;
+	F2612->OPN.type = TYPE_YM2612;
+	F2612->OPN.P_CH = F2612->CH;
+	F2612->OPN.ST.clock = clock;
+	F2612->OPN.ST.rate = rate;
+	/* F2612->OPN.ST.irq = 0; */
+	/* F2612->OPN.ST.status = 0; */
+	/* Extend handler */
+	F2612->OPN.ST.timer_handler = timer_handler;
+	F2612->OPN.ST.IRQ_Handler   = IRQHandler;
+	YM2612ResetChip(F2612);
+
+#ifdef __STATE_H__
+	YM2612_save_state(F2612, index);
+#endif
+	return F2612;
+}
+
+/* shut down emulator */
+void YM2612Shutdown(void *chip)
+{
+	YM2612 *F2612 = chip;
+
+	FMCloseTable();
+	free(F2612);
+}
+
+/* reset one of chip */
+void YM2612ResetChip(void *chip)
+{
+	int i;
+	YM2612 *F2612 = chip;
+	FM_OPN *OPN   = &F2612->OPN;
+
+	OPNSetPres( OPN, 6*24, 6*24, 0);
+	/* status clear */
+	FM_IRQMASK_SET(&OPN->ST,0x03);
+	FM_BUSY_CLEAR(&OPN->ST);
+	OPNWriteMode(OPN,0x27,0x30); /* mode 0 , timer reset */
+
+	OPN->eg_timer = 0;
+	OPN->eg_cnt   = 0;
+
+	FM_STATUS_RESET(&OPN->ST, 0xff);
+
+	reset_channels( &OPN->ST , &F2612->CH[0] , 6 );
+	for(i = 0xb6 ; i >= 0xb4 ; i-- )
+	{
+		OPNWriteReg(OPN,i      ,0xc0);
+		OPNWriteReg(OPN,i|0x100,0xc0);
+	}
+	for(i = 0xb2 ; i >= 0x30 ; i-- )
+	{
+		OPNWriteReg(OPN,i      ,0);
+		OPNWriteReg(OPN,i|0x100,0);
+	}
+	for(i = 0x26 ; i >= 0x20 ; i-- ) OPNWriteReg(OPN,i,0);
+	/* DAC mode clear */
+	F2612->dacen = 0;
+}
+
+/* YM2612 write */
+/* n = number  */
+/* a = address */
+/* v = value   */
+int YM2612Write(void *chip, int a, UINT8 v)
+{
+	YM2612 *F2612 = chip;
+	int addr;
+
+	v &= 0xff;	/* adjust to 8 bit bus */
+
+	switch( a&3){
+	case 0:	/* address port 0 */
+		F2612->OPN.ST.address = v;
+		F2612->addr_A1 = 0;
+		break;
+
+	case 1:	/* data port 0    */
+		if (F2612->addr_A1 != 0)
+			break;	/* verified on real YM2608 */
+
+		addr = F2612->OPN.ST.address;
+		F2612->REGS[addr] = v;
+		switch( addr & 0xf0 )
+		{
+		case 0x20:	/* 0x20-0x2f Mode */
+			switch( addr )
+			{
+			case 0x2a:	/* DAC data (YM2612) */
+				YM2612UpdateReq(F2612->OPN.ST.param);
+				F2612->dacout = ((int)v - 0x80) << 7;	/* level unknown */
+				break;
+			case 0x2b:	/* DAC Sel  (YM2612) */
+				/* b7 = dac enable */
+				F2612->dacen = v & 0x80;
+				break;
+			default:	/* OPN section */
+				YM2612UpdateReq(F2612->OPN.ST.param);
+				/* write register */
+				OPNWriteMode(&(F2612->OPN),addr,v);
+			}
+			break;
+		default:	/* 0x30-0xff OPN section */
+			YM2612UpdateReq(F2612->OPN.ST.param);
+			/* write register */
+			OPNWriteReg(&(F2612->OPN),addr,v);
+		}
+		break;
+
+	case 2:	/* address port 1 */
+		F2612->OPN.ST.address = v;
+		F2612->addr_A1 = 1;
+		break;
+
+	case 3:	/* data port 1    */
+		if (F2612->addr_A1 != 1)
+			break;	/* verified on real YM2608 */
+
+		addr = F2612->OPN.ST.address;
+		F2612->REGS[addr | 0x100] = v;
+		YM2612UpdateReq(F2612->OPN.ST.param);
+		OPNWriteReg(&(F2612->OPN),addr | 0x100,v);
+		break;
+	}
+	return F2612->OPN.ST.irq;
+}
+
+UINT8 YM2612Read(void *chip,int a)
+{
+	YM2612 *F2612 = chip;
+
+	switch( a&3){
+	case 0:	/* status 0 */
+		return FM_STATUS_FLAG(&F2612->OPN.ST);
+	case 1:
+	case 2:
+	case 3:
+		LOG(LOG_WAR,("YM2612 #%p:A=%d read unmapped area\n",F2612->OPN.ST.param,a));
+		return FM_STATUS_FLAG(&F2612->OPN.ST);
+	}
+	return 0;
+}
+
+int YM2612TimerOver(void *chip,int c)
+{
+	YM2612 *F2612 = chip;
+
+	if( c )
+	{	/* Timer B */
+		TimerBOver( &(F2612->OPN.ST) );
+	}
+	else
+	{	/* Timer A */
+		YM2612UpdateReq(F2612->OPN.ST.param);
+		/* timer update */
+		TimerAOver( &(F2612->OPN.ST) );
+		/* CSM mode key,TL controll */
+		if( F2612->OPN.ST.mode & 0x80 )
+		{	/* CSM mode total level latch and auto key on */
+			CSMKeyControll( &(F2612->CH[2]) );
+		}
+	}
+	return F2612->OPN.ST.irq;
+}
+
+#endif /* (BUILD_YM2612||BUILD_YM3238) */

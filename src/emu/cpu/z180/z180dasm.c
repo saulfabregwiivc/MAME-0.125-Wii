@@ -426,7 +426,7 @@ static int offs(INT8 offset)
 /****************************************************************************
  * Disassemble opcode at PC and return number of bytes it takes
  ****************************************************************************/
-CPU_DISASSEMBLE( z180 )
+offs_t z180_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	const z80dasm *d;
 	const char *src, *ixy;
@@ -459,7 +459,7 @@ CPU_DISASSEMBLE( z180 )
 		if( op1 == 0xcb )
 		{
 			offset = (INT8) opram[pos++];
-			op1 = opram[pos++]; /* fourth byte from opbase.ram! */
+			op1 = opram[pos++]; /* fourth byte from opcode_arg_base! */
 			d = &mnemonic_xx_cb[op1];
 		}
 		else d = &mnemonic_xx[op1];
@@ -470,7 +470,7 @@ CPU_DISASSEMBLE( z180 )
 		if( op1 == 0xcb )
 		{
 			offset = (INT8) opram[pos++];
-			op1 = opram[pos++]; /* fourth byte from opbase.ram! */
+			op1 = opram[pos++]; /* fourth byte from opcode_arg_base! */
 			d = &mnemonic_xx_cb[op1];
 		}
 		else d = &mnemonic_xx[op1];

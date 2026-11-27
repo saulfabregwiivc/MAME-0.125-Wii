@@ -23,38 +23,16 @@
  */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "6522via.h"
 
-
-/***************************************************************************
-    PARAMETERS
-***************************************************************************/
-
-#define TRACE_VIA		0
-
-
-/***************************************************************************
-    TYPE DEFINITIONS
-***************************************************************************/
+//#define TRACE_VIA
 
 /******************* internal VIA data structure *******************/
 
-typedef struct _via6522_t via6522_t;
-struct _via6522_t
+struct via6522
 {
-	devcb_resolved_read8 in_a_func;
-	devcb_resolved_read8 in_b_func;
-	devcb_resolved_read_line in_ca1_func;
-	devcb_resolved_read_line in_cb1_func;
-	devcb_resolved_read_line in_ca2_func;
-	devcb_resolved_read_line in_cb2_func;
-	devcb_resolved_write8 out_a_func;
-	devcb_resolved_write8 out_b_func;
-	devcb_resolved_write_line out_ca1_func;
-	devcb_resolved_write_line out_cb1_func;
-	devcb_resolved_write_line out_ca2_func;
-	devcb_resolved_write_line out_cb2_func;
-	devcb_resolved_write_line irq_func;
+	const struct via6522_interface *intf;
 
 	UINT8 in_a;
 	UINT8 in_ca1;
@@ -91,15 +69,13 @@ struct _via6522_t
 	emu_timer *t2;
 	attotime time2;
 	UINT8 t2_active;
-
-	emu_timer *shift_timer;
 	UINT8 shift_counter;
+
+	int clock;
 };
 
 
-/***************************************************************************
-    MACROS
-***************************************************************************/
+/******************* convenince macros and defines *******************/
 
 /* Macros for PCR */
 #define CA1_LOW_TO_HIGH(c)		(c & 0x01)
@@ -159,184 +135,140 @@ struct _via6522_t
 #define INT_T1	0x40
 #define INT_ANY	0x80
 
-#define CLR_PA_INT(device)	via_clear_int (device, INT_CA1 | ((!CA2_IND_IRQ(get_token(device)->pcr)) ? INT_CA2: 0))
-#define CLR_PB_INT(device)	via_clear_int (device, INT_CB1 | ((!CB2_IND_IRQ(get_token(device)->pcr)) ? INT_CB2: 0))
+#define CLR_PA_INT(v, which)	via_clear_int (which, INT_CA1 | ((!CA2_IND_IRQ(v->pcr)) ? INT_CA2: 0))
+#define CLR_PB_INT(v, which)	via_clear_int (which, INT_CB1 | ((!CB2_IND_IRQ(v->pcr)) ? INT_CB2: 0))
 
 #define IFR_DELAY 3
 
 #define TIMER1_VALUE(v) (v->t1ll+(v->t1lh<<8))
 #define TIMER2_VALUE(v) (v->t2ll+(v->t2lh<<8))
 
-/***************************************************************************
-    PROTOTYPES
-***************************************************************************/
+/******************* static variables *******************/
 
-static TIMER_CALLBACK( via_shift_callback );
-static TIMER_CALLBACK( via_t1_timeout );
-static TIMER_CALLBACK( via_t2_timeout );
+static struct via6522 via[MAX_VIA];
 
+/******************* configuration *******************/
 
-/***************************************************************************
-    INLINE FUNCTIONS
-***************************************************************************/
-
-INLINE via6522_t *get_token(const device_config *device)
+void via_set_clock(int which,int clock)
 {
-	assert(device != NULL);
-	assert((device->type == VIA6522));
-	return (via6522_t *) device->token;
+	via[which].clock = clock;
 }
 
-
-INLINE const via6522_interface *get_interface(const device_config *device)
+void via_config(int which, const struct via6522_interface *intf)
 {
-	assert(device != NULL);
-	assert((device->type == VIA6522));
-	return (const via6522_interface *) device->static_config;
-}
+	assert(which < MAX_VIA);
 
-
-INLINE attotime v_cycles_to_time(const device_config *device, int c)
-{
-	return attotime_mul(ATTOTIME_IN_HZ(device->clock), c);
-}
-
-
-INLINE UINT32 v_time_to_cycles(const device_config *device, attotime t)
-{
-	return attotime_to_double(attotime_mul(t, device->clock));
-}
-
-
-INLINE UINT16 v_get_counter1_value(const device_config *device)
-{
-	via6522_t *v = get_token(device);
-	UINT16 val;
-
-	if (v->t1_active) {
-		val = v_time_to_cycles(device, timer_timeleft(v->t1)) - IFR_DELAY;
-	} else {
-		val = 0xFFFF - v_time_to_cycles(device, attotime_sub(timer_get_time(device->machine), v->time1));
-	}
-	return val;
-}
-
-
-/***************************************************************************
-    IMPLEMENTATION
-***************************************************************************/
-
-/*-------------------------------------------------
-    DEVICE_START( via6522 )
--------------------------------------------------*/
-
-static DEVICE_START( via6522 )
-{
-	via6522_t *v = get_token(device);
-	const via6522_interface *intf = get_interface(device);
-
-	memset(v, 0, sizeof(*v));
-
-	devcb_resolve_read8(&v->in_a_func, &intf->in_a_func, device);
-	devcb_resolve_read8(&v->in_b_func, &intf->in_b_func, device);
-	devcb_resolve_read_line(&v->in_ca1_func, &intf->in_ca1_func, device);
-	devcb_resolve_read_line(&v->in_cb1_func, &intf->in_cb1_func, device);
-	devcb_resolve_read_line(&v->in_ca2_func, &intf->in_ca2_func, device);
-	devcb_resolve_read_line(&v->in_cb2_func, &intf->in_cb2_func, device);
-	devcb_resolve_write8(&v->out_a_func, &intf->out_a_func, device);
-	devcb_resolve_write8(&v->out_b_func, &intf->out_b_func, device);
-	devcb_resolve_write_line(&v->out_ca1_func, &intf->out_ca1_func, device);
-	devcb_resolve_write_line(&v->out_cb1_func, &intf->out_cb1_func, device);
-	devcb_resolve_write_line(&v->out_ca2_func, &intf->out_ca2_func, device);
-	devcb_resolve_write_line(&v->out_cb2_func, &intf->out_cb2_func, device);
-	devcb_resolve_write_line(&v->irq_func, &intf->irq_func, device);
-
-	v->t1ll = 0xf3; /* via at 0x9110 in vic20 show these values */
-	v->t1lh = 0xb5; /* ports are not written by kernel! */
-	v->t2ll = 0xff; /* taken from vice */
-	v->t2lh = 0xff;
-	v->time2 = v->time1 = timer_get_time(device->machine);
-	v->t1 = timer_alloc(device->machine, via_t1_timeout, (void *) device);
-	v->t2 = timer_alloc(device->machine, via_t2_timeout, (void *) device);
-	v->shift_timer = timer_alloc(device->machine, via_shift_callback, (void *) device);
+	via[which].intf = intf;
+	via[which].t1ll = 0xf3; /* via at 0x9110 in vic20 show these values */
+	via[which].t1lh = 0xb5; /* ports are not written by kernel! */
+	via[which].t2ll = 0xff; /* taken from vice */
+	via[which].t2lh = 0xff;
+	via[which].time2 = via[which].time1 = timer_get_time();
 
 	/* Default clock is from CPU1 */
-	if (device->clock == 0)
-		device_set_clock(device, device->machine->firstcpu->clock);
+	via_set_clock (which, cpunum_get_clock(0));
 }
 
+/******************* external interrupt check *******************/
 
-/*-------------------------------------------------
-    via_set_int - external interrupt check
--------------------------------------------------*/
-
-static void via_set_int (const device_config *device, int data)
+static void via_set_int (int which, int data)
 {
-	via6522_t *v = get_token(device);
+	struct via6522 *v = via + which;
+
 
 	v->ifr |= data;
-	if (TRACE_VIA)
-		logerror("%s:6522VIA chip %s: IFR = %02X\n", cpuexec_describe_context(device->machine), device->tag, v->ifr);
+#ifdef TRACE_VIA
+logerror("6522VIA chip %d: IFR = %02X.  PC: %08X\n", which, v->ifr, safe_activecpu_get_pc());
+#endif
 
 	if (v->ier & v->ifr)
     {
 		v->ifr |= INT_ANY;
-		devcb_call_write_line(&v->irq_func, ASSERT_LINE);
+		if (v->intf->irq_func)
+			(*v->intf->irq_func)(ASSERT_LINE);
+		else
+			logerror("6522VIA chip %d: Interrupt is asserted but there is no callback function.  PC: %08X\n", which, safe_activecpu_get_pc());
     }
 }
 
-
-/*-------------------------------------------------
-    via_clear_int - external interrupt check
--------------------------------------------------*/
-
-static void via_clear_int (const device_config *device, int data)
+static void via_clear_int (int which, int data)
 {
-	via6522_t *v = get_token(device);
+	struct via6522 *v = via + which;
+
 
 	v->ifr = (v->ifr & ~data) & 0x7f;
-
-	if (TRACE_VIA)
-		logerror("%s:6522VIA chip %s: IFR = %02X\n", cpuexec_describe_context(device->machine), device->tag, v->ifr);
+#ifdef TRACE_VIA
+logerror("6522VIA chip %d: IFR = %02X.  PC: %08X\n", which, v->ifr, safe_activecpu_get_pc());
+#endif
 
 	if (v->ifr & v->ier)
 		v->ifr |= INT_ANY;
 	else
 	{
-		devcb_call_write_line(&v->irq_func, CLEAR_LINE);
+		if (v->intf->irq_func)
+			(*v->intf->irq_func)(CLEAR_LINE);
+//      else
+//          logerror("6522VIA chip %d: Interrupt is cleared but there is no callback function.  PC: %08X\n", which, safe_activecpu_get_pc());
 	}
 }
 
 
-/*-------------------------------------------------
-    via_shift
--------------------------------------------------*/
-
-static void via_shift(const device_config *device)
+INLINE attotime v_cycles_to_time(struct via6522 *v, int c)
 {
-	via6522_t *v = get_token(device);
+	return attotime_mul(ATTOTIME_IN_HZ(v->clock), c);
+}
+
+
+INLINE UINT32 v_time_to_cycles(struct via6522 *v, attotime t)
+{
+	return attotime_to_double(attotime_mul(t, v->clock));
+}
+
+
+INLINE UINT16 v_get_counter1_value(struct via6522 *v) {
+	UINT16 val;
+
+	if (v->t1_active) {
+		val = v_time_to_cycles(v, timer_timeleft(v->t1)) - IFR_DELAY;
+	} else {
+		val = 0xFFFF - v_time_to_cycles(v, attotime_sub(timer_get_time(), v->time1));
+	}
+	return val;
+}
+
+
+/************************ shift register ************************/
+
+static TIMER_CALLBACK( via_shift_callback );
+
+static void via_shift(int which)
+{
+	struct via6522 *v = via + which;
 
 	if (SO_O2_CONTROL(v->acr))
 	{
 		v->out_cb2 = (v->sr >> 7) & 1;
 		v->sr =  (v->sr << 1) | v->out_cb2;
 
-		devcb_call_write_line(&v->out_cb2_func, v->out_cb2);
+		if (v->intf->out_cb2_func)
+			v->intf->out_cb2_func(Machine, 0, v->out_cb2);
 
 		v->in_cb1=1;
-
-		/* this should be one cycle wide */
-		devcb_call_write_line(&v->out_cb1_func, 0);
-		devcb_call_write_line(&v->out_cb1_func, 1);
+		if (v->intf->out_cb1_func)
+		{
+			/* this should be one cycle wide */
+			v->intf->out_cb1_func(Machine, 0, 0);
+			v->intf->out_cb1_func(Machine, 0, 1);
+		}
 
 		v->shift_counter = (v->shift_counter + 1) % 8;
 
 		if (v->shift_counter)
-			timer_adjust_oneshot(v->shift_timer, v_cycles_to_time(device, 2), 0);
+			timer_set(v_cycles_to_time(v, 2), NULL, which, via_shift_callback);
 		else
 		{
 			if (!(v->ifr & INT_SR))
-				via_set_int(device, INT_SR);
+				via_set_int(which, INT_SR);
 		}
 	}
 	if (SO_EXT_CONTROL(v->acr))
@@ -344,20 +276,21 @@ static void via_shift(const device_config *device)
 		v->out_cb2 = (v->sr >> 7) & 1;
 		v->sr =  (v->sr << 1) | v->out_cb2;
 
-		devcb_call_write_line(&v->out_cb2_func, v->out_cb2);
+		if (v->intf->out_cb2_func)
+			v->intf->out_cb2_func(Machine, 0, v->out_cb2);
 
 		v->shift_counter = (v->shift_counter + 1) % 8;
 
 		if (v->shift_counter == 0)
 		{
 			if (!(v->ifr & INT_SR))
-				via_set_int(device, INT_SR);
+				via_set_int(which, INT_SR);
 		}
 	}
 	if (SI_EXT_CONTROL(v->acr))
 	{
-		if (v->in_cb2_func.read != NULL)
-			v->in_cb2 = devcb_call_read_line(&v->in_cb2_func);
+		if (v->intf->in_cb2_func)
+			v->in_cb2 = v->intf->in_cb2_func(Machine, 0);
 
 		v->sr =  (v->sr << 1) | (v->in_cb2 & 1);
 
@@ -367,117 +300,98 @@ static void via_shift(const device_config *device)
 		{
 			if (!(v->ifr & INT_SR))
 			{
-				via_set_int(device, INT_SR);
+				via_set_int(which, INT_SR);
 			}
 		}
 	}
 }
 
-
-/*-------------------------------------------------
-    TIMER_CALLBACK( via_shift_callback )
--------------------------------------------------*/
-
 static TIMER_CALLBACK( via_shift_callback )
 {
-	const device_config *device = (const device_config *)ptr;
-	via_shift(device);
+	via_shift(param);
 }
 
-
-/*-------------------------------------------------
-    TIMER_CALLBACK( via_t1_timeout )
--------------------------------------------------*/
+/******************* Timer timeouts *************************/
 
 static TIMER_CALLBACK( via_t1_timeout )
 {
-	const device_config *device = (const device_config *)ptr;
-	via6522_t *v = get_token(device);
+	int which = param;
+	struct via6522 *v = via + which;
+
 
 	if (T1_CONTINUOUS (v->acr))
     {
 		if (T1_SET_PB7(v->acr))
 			v->out_b ^= 0x80;
-		timer_adjust_oneshot(v->t1, v_cycles_to_time(device, TIMER1_VALUE(v) + IFR_DELAY), 0);
+		timer_adjust_oneshot(v->t1, v_cycles_to_time(v, TIMER1_VALUE(v) + IFR_DELAY), which);
     }
 	else
     {
 		if (T1_SET_PB7(v->acr))
 			v->out_b |= 0x80;
 		v->t1_active = 0;
-		v->time1 = timer_get_time(device->machine);
+		v->time1 = timer_get_time();
     }
 	if (v->ddr_b)
 	{
 		UINT8 write_data = (v->out_b & v->ddr_b) | (v->ddr_b ^ 0xff);
-		devcb_call_write8(&v->out_b_func, 0, write_data);
+
+		if (v->intf->out_b_func)
+			v->intf->out_b_func(machine, 0, write_data);
+		else
+			logerror("6522VIA chip %d: Port B is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), write_data);
 	}
 
 	if (!(v->ifr & INT_T1))
-		via_set_int (device, INT_T1);
+		via_set_int (which, INT_T1);
 }
-
-
-/*-------------------------------------------------
-    TIMER_CALLBACK( via_t2_timeout )
--------------------------------------------------*/
 
 static TIMER_CALLBACK( via_t2_timeout )
 {
-	const device_config *device = (const device_config *)ptr;
-	via6522_t *v = get_token(device);
+	int which = param;
+	struct via6522 *v = via + which;
 
 	v->t2_active = 0;
-	v->time2 = timer_get_time(device->machine);
+	v->time2 = timer_get_time();
 
 	if (!(v->ifr & INT_T2))
-		via_set_int (device, INT_T2);
+		via_set_int (which, INT_T2);
 }
 
+/******************* reset *******************/
 
-/*-------------------------------------------------
-    DEVICE_RESET( via6522 )
--------------------------------------------------*/
-
-static DEVICE_RESET( via6522 )
+void via_reset(void)
 {
-	via6522_t *v = get_token(device);
-	v->in_a = 0;
-	v->in_ca1 = 0;
-	v->in_ca2 = 0;
-	v->out_a = 0;
-	v->out_ca2 = 0;
-	v->ddr_a = 0;
-	v->in_b = 0;
-	v->in_cb1 = 0;
-	v->in_cb2 = 0;
-	v->out_b = 0;
-	v->out_cb2 = 0;
-	v->ddr_b = 0;
+	int i;
+	struct via6522 v;
 
-	v->t1cl = 0;
-	v->t1ch = 0;
-	v->t2cl = 0;
-	v->t2ch = 0;
+	memset(&v, 0, sizeof(v));
 
-	v->sr = 0;
-	v->pcr = 0;
-	v->acr = 0;
-	v->ier = 0;
-	v->ifr = 0;
-	v->t1_active = 0;
-	v->t2_active = 0;
-	v->shift_counter = 0;
+	for (i = 0; i < MAX_VIA; i++)
+    {
+		v.intf = via[i].intf;
+		v.t1ll = via[i].t1ll;
+		v.t1lh = via[i].t1lh;
+		v.t2ll = via[i].t2ll;
+		v.t2lh = via[i].t2lh;
+		v.time1 = via[i].time1;
+		v.time2 = via[i].time2;
+		v.clock = via[i].clock;
+
+		v.t1 = timer_alloc(via_t1_timeout, NULL);
+		v.t1_active = 0;
+		v.t2 = timer_alloc(via_t2_timeout, NULL);
+		v.t2_active = 0;
+
+		via[i] = v;
+    }
 }
 
+/******************* CPU interface for VIA read *******************/
 
-/*-------------------------------------------------
-    via_r - CPU interface for VIA read
--------------------------------------------------*/
-
-READ8_DEVICE_HANDLER(via_r)
+int via_read(int which, int offset)
 {
-	via6522_t *v = get_token(device);
+	struct via6522 *v = via + which;
 	int val = 0;
 
 	offset &= 0xf;
@@ -488,13 +402,13 @@ READ8_DEVICE_HANDLER(via_r)
 		/* update the input */
 		if (PB_LATCH_ENABLE(v->acr) == 0)
 		{
-			if (v->in_b_func.read != NULL)
-				v->in_b = devcb_call_read8(&v->in_b_func, 0);
+			if (v->intf->in_b_func)
+				v->in_b = v->intf->in_b_func(Machine, 0);
 			else
-				logerror("%s:6522VIA chip %s: Port B is being read but has no handler\n", cpuexec_describe_context(device->machine), device->tag);
+				logerror("6522VIA chip %d: Port B is being read but has no handler.  PC: %08X\n", which, safe_activecpu_get_pc());
 		}
 
-		CLR_PB_INT(device);
+		CLR_PB_INT(v, which);
 
 		/* combine input and output values, hold DDRB bit 7 high if T1_SET_PB7 */
 		if (T1_SET_PB7(v->acr))
@@ -507,16 +421,16 @@ READ8_DEVICE_HANDLER(via_r)
 		/* update the input */
 		if (PA_LATCH_ENABLE(v->acr) == 0)
 		{
-			if (v->in_a_func.read != NULL)
-				v->in_a = devcb_call_read8(&v->in_a_func, 0);
+			if (v->intf->in_a_func)
+				v->in_a = v->intf->in_a_func(Machine, 0);
 			else
-				logerror("%s:6522VIA chip %s: Port A is being read but has no handler\n", cpuexec_describe_context(device->machine), device->tag);
+				logerror("6522VIA chip %d: Port A is being read but has no handler.  PC: %08X\n", which, safe_activecpu_get_pc());
 		}
 
 		/* combine input and output values */
 		val = (v->out_a & v->ddr_a) + (v->in_a & ~v->ddr_a);
 
-		CLR_PA_INT(device);
+		CLR_PA_INT(v, which);
 
 		/* If CA2 is configured as output and in pulse or handshake mode,
            CA2 is set now */
@@ -528,7 +442,10 @@ READ8_DEVICE_HANDLER(via_r)
 				v->out_ca2 = 0;
 
 				/* call the CA2 output function */
-				devcb_call_write_line(&v->out_ca2_func, 0);
+				if (v->intf->out_ca2_func)
+					v->intf->out_ca2_func(Machine, 0, 0);
+				else
+					logerror("6522VIA chip %d: Port CA2 is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), 0);
 			}
 		}
 
@@ -538,10 +455,10 @@ READ8_DEVICE_HANDLER(via_r)
 		/* update the input */
 		if (PA_LATCH_ENABLE(v->acr) == 0)
 		{
-			if (v->in_a_func.read != NULL)
-				v->in_a = devcb_call_read8(&v->in_a_func, 0);
+			if (v->intf->in_a_func)
+				v->in_a = v->intf->in_a_func(Machine, 0);
 			else
-				logerror("%s:6522VIA chip %s: Port A is being read but has no handler\n", cpuexec_describe_context(device->machine), device->tag);
+				logerror("6522VIA chip %d: Port A is being read but has no handler.  PC: %08X\n", which, safe_activecpu_get_pc());
 		}
 
 		/* combine input and output values */
@@ -557,12 +474,12 @@ READ8_DEVICE_HANDLER(via_r)
 		break;
 
     case VIA_T1CL:
-		via_clear_int (device, INT_T1);
-		val = v_get_counter1_value(device) & 0xFF;
+		via_clear_int (which, INT_T1);
+		val = v_get_counter1_value(v) & 0xFF;
 		break;
 
     case VIA_T1CH:
-		val = v_get_counter1_value(device) >> 8;
+		val = v_get_counter1_value(v) >> 8;
 		break;
 
     case VIA_T1LL:
@@ -574,37 +491,37 @@ READ8_DEVICE_HANDLER(via_r)
 		break;
 
     case VIA_T2CL:
-		via_clear_int (device, INT_T2);
+		via_clear_int (which, INT_T2);
 		if (v->t2_active)
-			val = v_time_to_cycles(device, timer_timeleft(v->t2)) & 0xff;
+			val = v_time_to_cycles(v, timer_timeleft(v->t2)) & 0xff;
 		else
 		{
 			if (T2_COUNT_PB6(v->acr))
 				val = v->t2cl;
 			else
-				val = (0x10000- (v_time_to_cycles(device, attotime_sub(timer_get_time(device->machine), v->time2)) & 0xffff) - 1) & 0xff;
+				val = (0x10000- (v_time_to_cycles(v, attotime_sub(timer_get_time(), v->time2)) & 0xffff) - 1) & 0xff;
 		}
 		break;
 
     case VIA_T2CH:
 		if (v->t2_active)
-			val = v_time_to_cycles(device, timer_timeleft(v->t2)) >> 8;
+			val = v_time_to_cycles(v, timer_timeleft(v->t2)) >> 8;
 		else
 		{
 			if (T2_COUNT_PB6(v->acr))
 				val = v->t2ch;
 			else
-				val = (0x10000- (v_time_to_cycles(device, attotime_sub(timer_get_time(device->machine), v->time2)) & 0xffff) - 1) >> 8;
+				val = (0x10000- (v_time_to_cycles(v, attotime_sub(timer_get_time(), v->time2)) & 0xffff) - 1) >> 8;
 		}
 		break;
 
     case VIA_SR:
 		val = v->sr;
-		via_clear_int(device, INT_SR);
+		via_clear_int(which, INT_SR);
 		if (SO_O2_CONTROL(v->acr))
 		{
 			v->shift_counter=0;
-			timer_adjust_oneshot(v->shift_timer, v_cycles_to_time(device, 2), 0);
+			timer_set(v_cycles_to_time(v, 2), NULL, which,via_shift_callback);
 		}
 		break;
 
@@ -628,13 +545,11 @@ READ8_DEVICE_HANDLER(via_r)
 }
 
 
-/*-------------------------------------------------
-    via_w - CPU interface for VIA write
--------------------------------------------------*/
+/******************* CPU interface for VIA write *******************/
 
-WRITE8_DEVICE_HANDLER(via_w)
+void via_write(int which, int offset, int data)
 {
-	via6522_t *v = get_token(device);
+	struct via6522 *v = via + which;
 
 	offset &=0x0f;
 
@@ -649,10 +564,14 @@ WRITE8_DEVICE_HANDLER(via_w)
 		if (v->ddr_b)
 		{
 			UINT8 write_data = (v->out_b & v->ddr_b) | (v->ddr_b ^ 0xff);
-			devcb_call_write8(&v->out_b_func, 0, write_data);
+
+			if (v->intf->out_b_func)
+				v->intf->out_b_func(Machine, 0, write_data);
+			else
+				logerror("6522VIA chip %d: Port B is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), write_data);
 		}
 
-		CLR_PB_INT(device);
+		CLR_PB_INT(v, which);
 
 		/* If CB2 is configured as output and in pulse or handshake mode,
            CB2 is set now */
@@ -664,7 +583,10 @@ WRITE8_DEVICE_HANDLER(via_w)
 				v->out_cb2 = 0;
 
 				/* call the CB2 output function */
-				devcb_call_write_line(&v->out_cb2_func, 0);
+				if (v->intf->out_cb2_func)
+					v->intf->out_cb2_func(Machine, 0, 0);
+				else
+					logerror("6522VIA chip %d: Port CB2 is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), 0);
 			}
 		}
 		break;
@@ -675,18 +597,27 @@ WRITE8_DEVICE_HANDLER(via_w)
 		if (v->ddr_a)
 		{
 			UINT8 write_data = (v->out_a & v->ddr_a) | (v->ddr_a ^ 0xff);
-			devcb_call_write8(&v->out_a_func, 0, write_data);
+
+			if (v->intf->out_a_func)
+				v->intf->out_a_func(Machine, 0, write_data);
+			else
+				logerror("6522VIA chip %d: Port A is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), write_data);
 		}
 
-		CLR_PA_INT(device);
+		CLR_PA_INT(v, which);
 
 		/* If CA2 is configured as output and in pulse or handshake mode,
            CA2 is set now */
 		if (CA2_PULSE_OUTPUT(v->pcr))
 		{
 			/* call the CA2 output function */
-			devcb_call_write_line(&v->out_ca2_func, 0);
-			devcb_call_write_line(&v->out_ca2_func, 1);
+			if (v->intf->out_ca2_func)
+			{
+				v->intf->out_ca2_func(Machine, 0, 0);
+				v->intf->out_ca2_func(Machine, 0, 1);
+			}
+			else
+				logerror("6522VIA chip %d: Port CA2 is being pulsed but has no handler.  PC: %08X\n", which, safe_activecpu_get_pc());
 
 			/* set CA2 (shouldn't be needed) */
 			v->out_ca2 = 1;
@@ -699,7 +630,10 @@ WRITE8_DEVICE_HANDLER(via_w)
 				v->out_ca2 = 0;
 
 				/* call the CA2 output function */
-				devcb_call_write_line(&v->out_ca2_func, 0);
+				if (v->intf->out_ca2_func)
+					v->intf->out_ca2_func(Machine, 0, 0);
+				else
+					logerror("6522VIA chip %d: Port CA2 is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), 0);
 			}
 		}
 
@@ -711,7 +645,11 @@ WRITE8_DEVICE_HANDLER(via_w)
 		if (v->ddr_a)
 		{
 			UINT8 write_data = (v->out_a & v->ddr_a) | (v->ddr_a ^ 0xff);
-			devcb_call_write8(&v->out_a_func, 0, write_data);
+
+			if (v->intf->out_a_func)
+				v->intf->out_a_func(Machine, 0, write_data);
+			else
+				logerror("6522VIA chip %d: Port A is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), write_data);
 		}
 
 		break;
@@ -725,7 +663,11 @@ WRITE8_DEVICE_HANDLER(via_w)
 			//if (v->ddr_b)
 			{
 				UINT8 write_data = (v->out_b & v->ddr_b) | (v->ddr_b ^ 0xff);
-				devcb_call_write8(&v->out_b_func, 0, write_data);
+
+				if (v->intf->out_b_func)
+					v->intf->out_b_func(Machine, 0, write_data);
+				else
+					logerror("6522VIA chip %d: Port B is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), write_data);
 			}
 		}
 		break;
@@ -739,7 +681,11 @@ WRITE8_DEVICE_HANDLER(via_w)
 			//if (v->ddr_a)
 			{
 				UINT8 write_data = (v->out_a & v->ddr_a) | (v->ddr_a ^ 0xff);
-				devcb_call_write8(&v->out_a_func, 0, write_data);
+
+				if (v->intf->out_a_func)
+					v->intf->out_a_func(Machine, 0, write_data);
+				else
+					logerror("6522VIA chip %d: Port A is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), write_data);
 			}
 		}
 		break;
@@ -751,14 +697,14 @@ WRITE8_DEVICE_HANDLER(via_w)
 
 	case VIA_T1LH:
 	    v->t1lh = data;
-	    via_clear_int (device, INT_T1);
+	    via_clear_int (which, INT_T1);
 	    break;
 
     case VIA_T1CH:
 		v->t1ch = v->t1lh = data;
 		v->t1cl = v->t1ll;
 
-		via_clear_int (device, INT_T1);
+		via_clear_int (which, INT_T1);
 
 		if (T1_SET_PB7(v->acr))
 		{
@@ -767,10 +713,14 @@ WRITE8_DEVICE_HANDLER(via_w)
 			//if (v->ddr_b)
 			{
 				UINT8 write_data = (v->out_b & v->ddr_b) | (v->ddr_b ^ 0xff);
-				devcb_call_write8(&v->out_b_func, 0, write_data);
+
+				if (v->intf->out_b_func)
+					v->intf->out_b_func(Machine, 0, write_data);
+				else
+					logerror("6522VIA chip %d: Port B is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), write_data);
 			}
 		}
-		timer_adjust_oneshot(v->t1, v_cycles_to_time(device, TIMER1_VALUE(v) + IFR_DELAY), 0);
+		timer_adjust_oneshot(v->t1, v_cycles_to_time(v, TIMER1_VALUE(v) + IFR_DELAY), which);
 		v->t1_active = 1;
 		break;
 
@@ -782,51 +732,57 @@ WRITE8_DEVICE_HANDLER(via_w)
 		v->t2ch = v->t2lh = data;
 		v->t2cl = v->t2ll;
 
-		via_clear_int (device, INT_T2);
+		via_clear_int (which, INT_T2);
 
 		if (!T2_COUNT_PB6(v->acr))
 		{
-			timer_adjust_oneshot(v->t2, v_cycles_to_time(device, TIMER2_VALUE(v) + IFR_DELAY), 0);
+			timer_adjust_oneshot(v->t2, v_cycles_to_time(v, TIMER2_VALUE(v) + IFR_DELAY), which);
 			v->t2_active = 1;
 		}
 		else
 		{
-			v->time2 = timer_get_time(device->machine);
+			v->time2 = timer_get_time();
 		}
 		break;
 
     case VIA_SR:
 		v->sr = data;
 		v->shift_counter=0;
-		via_clear_int(device, INT_SR);
+		via_clear_int(which, INT_SR);
 		if (SO_O2_CONTROL(v->acr))
 		{
-			timer_set(device->machine, v_cycles_to_time(device, 2), (void *) device, 0, via_shift_callback);
+			timer_set(v_cycles_to_time(v, 2), NULL, which, via_shift_callback);
 		}
 		break;
 
     case VIA_PCR:
 		v->pcr = data;
-
-		if (TRACE_VIA)
-			logerror("%s:6522VIA chip %s: PCR = %02X\n", cpuexec_describe_context(device->machine), device->tag, data);
+#ifdef TRACE_VIA
+logerror("6522VIA chip %d: PCR = %02X.  PC: %08X\n", which, data, safe_activecpu_get_pc());
+#endif
 
 		if (CA2_FIX_OUTPUT(data) && CA2_OUTPUT_LEVEL(data) ^ v->out_ca2)
 		{
 			v->out_ca2 = CA2_OUTPUT_LEVEL(data);
-			devcb_call_write_line(&v->out_ca2_func, v->out_ca2);
+			if (v->intf->out_ca2_func)
+				v->intf->out_ca2_func(Machine, 0, v->out_ca2);
+			else
+				logerror("6522VIA chip %d: Port CA2 is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), v->out_ca2);
 		}
 
 		if (CB2_FIX_OUTPUT(data) && CB2_OUTPUT_LEVEL(data) ^ v->out_cb2)
 		{
 			v->out_cb2 = CB2_OUTPUT_LEVEL(data);
-			devcb_call_write_line(&v->out_cb2_func, v->out_cb2);
+			if (v->intf->out_cb2_func)
+				v->intf->out_cb2_func(Machine, 0, v->out_cb2);
+			else
+				logerror("6522VIA chip %d: Port CB2 is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), v->out_cb2);
 		}
 		break;
 
     case VIA_ACR:
 		{
-			UINT16 counter1 = v_get_counter1_value(device);
+			UINT16 counter1 = v_get_counter1_value(v);
 			v->acr = data;
 			if (T1_SET_PB7(v->acr))
 			{
@@ -838,12 +794,16 @@ WRITE8_DEVICE_HANDLER(via_w)
 				//if (v->ddr_b)
 				{
 					UINT8 write_data = (v->out_b & v->ddr_b) | (v->ddr_b ^ 0xff);
-					devcb_call_write8(&v->out_b_func, 0, write_data);
+
+					if (v->intf->out_b_func)
+						v->intf->out_b_func(Machine, 0, write_data);
+					else
+						logerror("6522VIA chip %d: Port B is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), write_data);
 				}
 			}
 			if (T1_CONTINUOUS(data))
 			{
-				timer_adjust_oneshot(v->t1, v_cycles_to_time(device, counter1 + IFR_DELAY), 0);
+				timer_adjust_oneshot(v->t1, v_cycles_to_time(v, counter1 + IFR_DELAY), which);
 				v->t1_active = 1;
 			}
 		}
@@ -860,7 +820,10 @@ WRITE8_DEVICE_HANDLER(via_w)
 			if (((v->ifr & v->ier) & 0x7f) == 0)
 			{
 				v->ifr &= ~INT_ANY;
-				devcb_call_write_line(&v->irq_func, CLEAR_LINE);
+				if (v->intf->irq_func)
+					(*v->intf->irq_func)(CLEAR_LINE);
+//              else
+//                  logerror("6522VIA chip %d: Interrupt is cleared but there is no callback function.  PC: %08X\n", which, safe_activecpu_get_pc());
 			}
 		}
 		else
@@ -868,7 +831,10 @@ WRITE8_DEVICE_HANDLER(via_w)
 			if ((v->ier & v->ifr) & 0x7f)
 			{
 				v->ifr |= INT_ANY;
-				devcb_call_write_line(&v->irq_func, ASSERT_LINE);
+				if (v->intf->irq_func)
+					(*v->intf->irq_func)(ASSERT_LINE);
+				else
+					logerror("6522VIA chip %d: Interrupt is asserted but there is no callback function.  PC: %08X\n", which, safe_activecpu_get_pc());
 			}
 		}
 		break;
@@ -876,46 +842,26 @@ WRITE8_DEVICE_HANDLER(via_w)
 	case VIA_IFR:
 		if (data & INT_ANY)
 			data = 0x7f;
-		via_clear_int (device, data);
+		via_clear_int (which, data);
 		break;
     }
 }
 
+/******************* interface setting VIA port A input *******************/
 
-/*-------------------------------------------------
-    via_porta_w - interface setting VIA port
-    A input
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER(via_porta_w)
+void via_set_input_a(int which, int data)
 {
-	via6522_t *v = get_token(device);
+	struct via6522 *v = via + which;
 
 	/* set the input, what could be easier? */
 	v->in_a = data;
 }
 
+/******************* interface setting VIA port CA1 input *******************/
 
-/*-------------------------------------------------
-    via_ca1_r - interface retrieving VIA port
-    CA1 input
--------------------------------------------------*/
-
-READ8_DEVICE_HANDLER(via_ca1_r)
+void via_set_input_ca1(int which, int data)
 {
-	via6522_t *v = get_token(device);
-	return v->in_ca1;
-}
-
-
-/*-------------------------------------------------
-    via_ca1_w - interface setting VIA port
-    CA1 input
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER(via_ca1_w)
-{
-	via6522_t *v = get_token(device);
+	struct via6522 *v = via + which;
 
 	/* limit the data to 0 or 1 */
 	data = data ? 1 : 0;
@@ -923,20 +869,20 @@ WRITE8_DEVICE_HANDLER(via_ca1_w)
 	/* handle the active transition */
 	if (data != v->in_ca1)
     {
-		if (TRACE_VIA)
-			logerror("%s:6522VIA chip %s: CA1 = %02X\n", cpuexec_describe_context(device->machine), device->tag, data);
-
+#ifdef TRACE_VIA
+logerror("6522VIA chip %d: CA1 = %02X.  PC: %08X\n", which, data, safe_activecpu_get_pc());
+#endif
 		if ((CA1_LOW_TO_HIGH(v->pcr) && data) || (CA1_HIGH_TO_LOW(v->pcr) && !data))
 		{
 			if (PA_LATCH_ENABLE(v->acr))
 			{
-				if (v->in_a_func.read != NULL)
-					v->in_a = devcb_call_read8(&v->in_a_func, 0);
+				if (v->intf->in_a_func)
+					v->in_a = v->intf->in_a_func(Machine, 0);
 				else
-					logerror("%s:6522VIA chip %s: Port A is being read but has no handler\n", cpuexec_describe_context(device->machine), device->tag);
+					logerror("6522VIA chip %d: Port A is being read but has no handler.  PC: %08X\n", which, safe_activecpu_get_pc());
 			}
 
-			via_set_int (device, INT_CA1);
+			via_set_int (which, INT_CA1);
 
 			/* CA2 is configured as output and in pulse or handshake mode,
                CA2 is cleared now */
@@ -948,7 +894,10 @@ WRITE8_DEVICE_HANDLER(via_ca1_w)
 					v->out_ca2 = 1;
 
 					/* call the CA2 output function */
-					devcb_call_write_line(&v->out_ca2_func, 1);
+					if (v->intf->out_ca2_func)
+						v->intf->out_ca2_func(Machine, 0, 1);
+					else
+						logerror("6522VIA chip %d: Port CA2 is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), 1);
 				}
 			}
 		}
@@ -957,27 +906,11 @@ WRITE8_DEVICE_HANDLER(via_ca1_w)
     }
 }
 
+/******************* interface setting VIA port CA2 input *******************/
 
-/*-------------------------------------------------
-    via_ca2_r - interface retrieving VIA port
-    CA2 input
--------------------------------------------------*/
-
-READ8_DEVICE_HANDLER(via_ca2_r)
+void via_set_input_ca2(int which, int data)
 {
-	via6522_t *v = get_token(device);
-	return v->in_ca2;
-}
-
-
-/*-------------------------------------------------
-    via_ca2_w - interface setting VIA port
-    CA2 input
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER(via_ca2_w)
-{
-	via6522_t *v = get_token(device);
+	struct via6522 *v = via + which;
 
 	/* limit the data to 0 or 1 */
 	data = data ? 1 : 0;
@@ -992,7 +925,7 @@ WRITE8_DEVICE_HANDLER(via_ca2_w)
 			if ((data && CA2_LOW_TO_HIGH(v->pcr)) || (!data && CA2_HIGH_TO_LOW(v->pcr)))
 			{
 				/* mark the IRQ */
-				via_set_int (device, INT_CA2);
+				via_set_int (which, INT_CA2);
 			}
 			/* set the new value for CA2 */
 			v->in_ca2 = data;
@@ -1002,53 +935,23 @@ WRITE8_DEVICE_HANDLER(via_ca2_w)
 
 }
 
+/******************* interface setting VIA port B input *******************/
 
-/*-------------------------------------------------
-    via_portb_r - interface retrieving VIA port
-    B input
--------------------------------------------------*/
-
-READ8_DEVICE_HANDLER(via_portb_r)
+void via_set_input_b(int which, int data)
 {
-	via6522_t *v = get_token(device);
-	return v->in_b;
-}
-
-
-/*-------------------------------------------------
-    via_portb_w - interface setting VIA port
-    B input
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER(via_portb_w)
-{
-	via6522_t *v = get_token(device);
+	struct via6522 *v = via + which;
 
 	/* set the input, what could be easier? */
 	v->in_b = data;
 }
 
 
-/*-------------------------------------------------
-    via_cb1_r - interface retrieving VIA port
-    CB1 input
--------------------------------------------------*/
 
-READ8_DEVICE_HANDLER(via_cb1_r)
+/******************* interface setting VIA port CB1 input *******************/
+
+void via_set_input_cb1(int which, int data)
 {
-	via6522_t *v = get_token(device);
-	return v->in_cb1;
-}
-
-
-/*-------------------------------------------------
-    via_cb1_w - interface setting VIA port
-    CB1 input
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER(via_cb1_w)
-{
-	via6522_t *v = get_token(device);
+	struct via6522 *v = via + which;
 
 	/* limit the data to 0 or 1 */
 	data = data ? 1 : 0;
@@ -1060,15 +963,15 @@ WRITE8_DEVICE_HANDLER(via_cb1_w)
 		{
 			if (PB_LATCH_ENABLE(v->acr))
 			{
-				if (v->in_b_func.read != NULL)
-					v->in_b = devcb_call_read8(&v->in_b_func, 0);
+				if (v->intf->in_b_func)
+					v->in_b = v->intf->in_b_func(Machine, 0);
 				else
-					logerror("%s:6522VIA chip %s: Port B is being read but has no handler\n", cpuexec_describe_context(device->machine), device->tag);
+					logerror("6522VIA chip %d: Port B is being read but has no handler.  PC: %08X\n", which, safe_activecpu_get_pc());
 			}
 			if (SO_EXT_CONTROL(v->acr) || SI_EXT_CONTROL(v->acr))
-				via_shift (device);
+				via_shift (which);
 
-			via_set_int (device, INT_CB1);
+			via_set_int (which, INT_CB1);
 
 			/* CB2 is configured as output and in pulse or handshake mode,
                CB2 is cleared now */
@@ -1080,7 +983,10 @@ WRITE8_DEVICE_HANDLER(via_cb1_w)
 					v->out_cb2 = 1;
 
 					/* call the CB2 output function */
-					devcb_call_write_line(&v->out_cb2_func, 1);
+					if (v->intf->out_cb2_func)
+						v->intf->out_cb2_func(Machine, 0, 1);
+					else
+						logerror("6522VIA chip %d: Port CB2 is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), 1);
 				}
 			}
 		}
@@ -1088,27 +994,11 @@ WRITE8_DEVICE_HANDLER(via_cb1_w)
     }
 }
 
+/******************* interface setting VIA port CB2 input *******************/
 
-/*-------------------------------------------------
-    via_cb2_r - interface retrieving VIA port
-    CB2 input
--------------------------------------------------*/
-
-READ8_DEVICE_HANDLER(via_cb2_r)
+void via_set_input_cb2(int which, int data)
 {
-	via6522_t *v = get_token(device);
-	return v->in_cb2;
-}
-
-
-/*-------------------------------------------------
-    via_cb2_w - interface setting VIA port
-    CB2 input
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER(via_cb2_w)
-{
-	via6522_t *v = get_token(device);
+	struct via6522 *v = via + which;
 
 	/* limit the data to 0 or 1 */
 	data = data ? 1 : 0;
@@ -1123,7 +1013,7 @@ WRITE8_DEVICE_HANDLER(via_cb2_w)
 			if ((data && CB2_LOW_TO_HIGH(v->pcr)) || (!data && CB2_HIGH_TO_LOW(v->pcr)))
 			{
 				/* mark the IRQ */
-				via_set_int (device, INT_CB2);
+				via_set_int (which, INT_CB2);
 			}
 			/* set the new value for CB2 */
 			v->in_cb2 = data;
@@ -1131,30 +1021,133 @@ WRITE8_DEVICE_HANDLER(via_cb2_w)
     }
 }
 
+/******************* Standard 8-bit CPU interfaces, D0-D7 *******************/
 
-/*-------------------------------------------------
-    DEVICE_GET_INFO( via6522 )
--------------------------------------------------*/
+READ8_HANDLER( via_0_r) { return via_read(0, offset); }
+READ8_HANDLER( via_1_r) { return via_read(1, offset); }
+READ8_HANDLER( via_2_r) { return via_read(2, offset); }
+READ8_HANDLER( via_3_r) { return via_read(3, offset); }
+READ8_HANDLER( via_4_r) { return via_read(4, offset); }
+READ8_HANDLER( via_5_r) { return via_read(5, offset); }
+READ8_HANDLER( via_6_r) { return via_read(6, offset); }
+READ8_HANDLER( via_7_r) { return via_read(7, offset); }
 
-DEVICE_GET_INFO(via6522)
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(via6522_t);				break;
-		case DEVINFO_INT_INLINE_CONFIG_BYTES:			info->i = 0;								break;
-		case DEVINFO_INT_CLASS:							info->i = DEVICE_CLASS_PERIPHERAL;			break;
+WRITE8_HANDLER( via_0_w) { via_write(0, offset, data); }
+WRITE8_HANDLER( via_1_w) { via_write(1, offset, data); }
+WRITE8_HANDLER( via_2_w) { via_write(2, offset, data); }
+WRITE8_HANDLER( via_3_w) { via_write(3, offset, data); }
+WRITE8_HANDLER( via_4_w) { via_write(4, offset, data); }
+WRITE8_HANDLER( via_5_w) { via_write(5, offset, data); }
+WRITE8_HANDLER( via_6_w) { via_write(6, offset, data); }
+WRITE8_HANDLER( via_7_w) { via_write(7, offset, data); }
 
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(via6522);	break;
-		case DEVINFO_FCT_STOP:							/* Nothing */								break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(via6522);	break;
+/******************* 8-bit A/B port interfaces *******************/
 
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "6522 VIA");				break;
-		case DEVINFO_STR_FAMILY:						strcpy(info->s, "6522 VIA");				break;
-		case DEVINFO_STR_VERSION:						strcpy(info->s, "1.0");						break;
-		case DEVINFO_STR_SOURCE_FILE:					strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:						/* Nothing */								break;
-	}
-}
+WRITE8_HANDLER( via_0_porta_w) { via_set_input_a(0, data); }
+WRITE8_HANDLER( via_1_porta_w) { via_set_input_a(1, data); }
+WRITE8_HANDLER( via_2_porta_w) { via_set_input_a(2, data); }
+WRITE8_HANDLER( via_3_porta_w) { via_set_input_a(3, data); }
+WRITE8_HANDLER( via_4_porta_w) { via_set_input_a(4, data); }
+WRITE8_HANDLER( via_5_porta_w) { via_set_input_a(5, data); }
+WRITE8_HANDLER( via_6_porta_w) { via_set_input_a(6, data); }
+WRITE8_HANDLER( via_7_porta_w) { via_set_input_a(7, data); }
+
+WRITE8_HANDLER( via_0_portb_w) { via_set_input_b(0, data); }
+WRITE8_HANDLER( via_1_portb_w) { via_set_input_b(1, data); }
+WRITE8_HANDLER( via_2_portb_w) { via_set_input_b(2, data); }
+WRITE8_HANDLER( via_3_portb_w) { via_set_input_b(3, data); }
+WRITE8_HANDLER( via_4_portb_w) { via_set_input_b(4, data); }
+WRITE8_HANDLER( via_5_portb_w) { via_set_input_b(5, data); }
+WRITE8_HANDLER( via_6_portb_w) { via_set_input_b(6, data); }
+WRITE8_HANDLER( via_7_portb_w) { via_set_input_b(7, data); }
+
+READ8_HANDLER( via_0_porta_r) { return via[0].in_a; }
+READ8_HANDLER( via_1_porta_r) { return via[1].in_a; }
+READ8_HANDLER( via_2_porta_r) { return via[2].in_a; }
+READ8_HANDLER( via_3_porta_r) { return via[3].in_a; }
+READ8_HANDLER( via_4_porta_r) { return via[4].in_a; }
+READ8_HANDLER( via_5_porta_r) { return via[5].in_a; }
+READ8_HANDLER( via_6_porta_r) { return via[6].in_a; }
+READ8_HANDLER( via_7_porta_r) { return via[7].in_a; }
+
+READ8_HANDLER( via_0_portb_r) { return via[0].in_b; }
+READ8_HANDLER( via_1_portb_r) { return via[1].in_b; }
+READ8_HANDLER( via_2_portb_r) { return via[2].in_b; }
+READ8_HANDLER( via_3_portb_r) { return via[3].in_b; }
+READ8_HANDLER( via_4_portb_r) { return via[4].in_b; }
+READ8_HANDLER( via_5_portb_r) { return via[5].in_b; }
+READ8_HANDLER( via_6_portb_r) { return via[6].in_b; }
+READ8_HANDLER( via_7_portb_r) { return via[7].in_b; }
+
+/******************* 1-bit CA1/CA2/CB1/CB2 port interfaces *******************/
+
+WRITE8_HANDLER( via_0_ca1_w) { via_set_input_ca1(0, data); }
+WRITE8_HANDLER( via_1_ca1_w) { via_set_input_ca1(1, data); }
+WRITE8_HANDLER( via_2_ca1_w) { via_set_input_ca1(2, data); }
+WRITE8_HANDLER( via_3_ca1_w) { via_set_input_ca1(3, data); }
+WRITE8_HANDLER( via_4_ca1_w) { via_set_input_ca1(4, data); }
+WRITE8_HANDLER( via_5_ca1_w) { via_set_input_ca1(5, data); }
+WRITE8_HANDLER( via_6_ca1_w) { via_set_input_ca1(6, data); }
+WRITE8_HANDLER( via_7_ca1_w) { via_set_input_ca1(7, data); }
+WRITE8_HANDLER( via_0_ca2_w) { via_set_input_ca2(0, data); }
+WRITE8_HANDLER( via_1_ca2_w) { via_set_input_ca2(1, data); }
+WRITE8_HANDLER( via_2_ca2_w) { via_set_input_ca2(2, data); }
+WRITE8_HANDLER( via_3_ca2_w) { via_set_input_ca2(3, data); }
+WRITE8_HANDLER( via_4_ca2_w) { via_set_input_ca2(4, data); }
+WRITE8_HANDLER( via_5_ca2_w) { via_set_input_ca2(5, data); }
+WRITE8_HANDLER( via_6_ca2_w) { via_set_input_ca2(6, data); }
+WRITE8_HANDLER( via_7_ca2_w) { via_set_input_ca2(7, data); }
+
+WRITE8_HANDLER( via_0_cb1_w) { via_set_input_cb1(0, data); }
+WRITE8_HANDLER( via_1_cb1_w) { via_set_input_cb1(1, data); }
+WRITE8_HANDLER( via_2_cb1_w) { via_set_input_cb1(2, data); }
+WRITE8_HANDLER( via_3_cb1_w) { via_set_input_cb1(3, data); }
+WRITE8_HANDLER( via_4_cb1_w) { via_set_input_cb1(4, data); }
+WRITE8_HANDLER( via_5_cb1_w) { via_set_input_cb1(5, data); }
+WRITE8_HANDLER( via_6_cb1_w) { via_set_input_cb1(6, data); }
+WRITE8_HANDLER( via_7_cb1_w) { via_set_input_cb1(7, data); }
+WRITE8_HANDLER( via_0_cb2_w) { via_set_input_cb2(0, data); }
+WRITE8_HANDLER( via_1_cb2_w) { via_set_input_cb2(1, data); }
+WRITE8_HANDLER( via_2_cb2_w) { via_set_input_cb2(2, data); }
+WRITE8_HANDLER( via_3_cb2_w) { via_set_input_cb2(3, data); }
+WRITE8_HANDLER( via_4_cb2_w) { via_set_input_cb2(4, data); }
+WRITE8_HANDLER( via_5_cb2_w) { via_set_input_cb2(5, data); }
+WRITE8_HANDLER( via_6_cb2_w) { via_set_input_cb2(6, data); }
+WRITE8_HANDLER( via_7_cb2_w) { via_set_input_cb2(7, data); }
+
+READ8_HANDLER( via_0_ca1_r) { return via[0].in_ca1; }
+READ8_HANDLER( via_1_ca1_r) { return via[1].in_ca1; }
+READ8_HANDLER( via_2_ca1_r) { return via[2].in_ca1; }
+READ8_HANDLER( via_3_ca1_r) { return via[3].in_ca1; }
+READ8_HANDLER( via_4_ca1_r) { return via[4].in_ca1; }
+READ8_HANDLER( via_5_ca1_r) { return via[5].in_ca1; }
+READ8_HANDLER( via_6_ca1_r) { return via[6].in_ca1; }
+READ8_HANDLER( via_7_ca1_r) { return via[7].in_ca1; }
+READ8_HANDLER( via_0_ca2_r) { return via[0].in_ca2; }
+READ8_HANDLER( via_1_ca2_r) { return via[1].in_ca2; }
+READ8_HANDLER( via_2_ca2_r) { return via[2].in_ca2; }
+READ8_HANDLER( via_3_ca2_r) { return via[3].in_ca2; }
+READ8_HANDLER( via_4_ca2_r) { return via[4].in_ca2; }
+READ8_HANDLER( via_5_ca2_r) { return via[5].in_ca2; }
+READ8_HANDLER( via_6_ca2_r) { return via[6].in_ca2; }
+READ8_HANDLER( via_7_ca2_r) { return via[7].in_ca2; }
+
+READ8_HANDLER( via_0_cb1_r) { return via[0].in_cb1; }
+READ8_HANDLER( via_1_cb1_r) { return via[1].in_cb1; }
+READ8_HANDLER( via_2_cb1_r) { return via[2].in_cb1; }
+READ8_HANDLER( via_3_cb1_r) { return via[3].in_cb1; }
+READ8_HANDLER( via_4_cb1_r) { return via[4].in_cb1; }
+READ8_HANDLER( via_5_cb1_r) { return via[5].in_cb1; }
+READ8_HANDLER( via_6_cb1_r) { return via[6].in_cb1; }
+READ8_HANDLER( via_7_cb1_r) { return via[7].in_cb1; }
+READ8_HANDLER( via_0_cb2_r) { return via[0].in_cb2; }
+READ8_HANDLER( via_1_cb2_r) { return via[1].in_cb2; }
+READ8_HANDLER( via_2_cb2_r) { return via[2].in_cb2; }
+READ8_HANDLER( via_3_cb2_r) { return via[3].in_cb2; }
+READ8_HANDLER( via_4_cb2_r) { return via[4].in_cb2; }
+READ8_HANDLER( via_5_cb2_r) { return via[5].in_cb2; }
+READ8_HANDLER( via_6_cb2_r) { return via[6].in_cb2; }
+READ8_HANDLER( via_7_cb2_r) { return via[7].in_cb2; }
+
+
+#undef TRACE_VIA

@@ -1,32 +1,28 @@
 /*
+
     SCSP (YMF292-F) header
 */
 
-#pragma once
+#ifndef _SCSP_H_
+#define _SCSP_H_
 
-#ifndef __SCSP_H__
-#define __SCSP_H__
-
-typedef struct _scsp_interface scsp_interface;
-struct _scsp_interface
+struct SCSPinterface
 {
+	int region; 				/* region of 512k RAM */
 	int roffset;				/* offset in the region */
-	void (*irq_callback)(const device_config *device, int state);	/* irq callback */
+	void (*irq_callback)(int state);	/* irq callback */
 };
 
-void scsp_set_ram_base(const device_config *device, void *base);
+void SCSP_set_ram_base(int which, void *base);
 
 // SCSP register access
-READ16_DEVICE_HANDLER( scsp_r );
-WRITE16_DEVICE_HANDLER( scsp_w );
+READ16_HANDLER( SCSP_0_r );
+WRITE16_HANDLER( SCSP_0_w );
+READ16_HANDLER( SCSP_1_r );
+WRITE16_HANDLER( SCSP_1_w );
 
 // MIDI I/O access (used for comms on Model 2/3)
-WRITE16_DEVICE_HANDLER( scsp_midi_in );
-READ16_DEVICE_HANDLER( scsp_midi_out_r );
+WRITE16_HANDLER( SCSP_MidiIn );
+READ16_HANDLER( SCSP_MidiOutR );
 
-extern UINT32* stv_scu;
-
-DEVICE_GET_INFO( scsp );
-#define SOUND_SCSP DEVICE_GET_INFO_NAME( scsp )
-
-#endif /* __SCSP_H__ */
+#endif

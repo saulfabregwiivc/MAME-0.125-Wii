@@ -39,7 +39,7 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( orbit )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info, tilemap_scan_rows, 16, 16, 32, 30);
+	bg_tilemap = tilemap_create(get_tile_info, tilemap_scan_rows, 16, 16, 32, 30);
 }
 
 
@@ -78,15 +78,15 @@ static void draw_sprites(running_machine *machine, bitmap_t* bitmap, const recta
 		hpos <<= 1;
 		vpos <<= 1;
 
-		drawgfxzoom_transpen(bitmap, cliprect, machine->gfx[layout], code, 0, flip_x, flip_y,
-			hpos, vpos, zoom_x, zoom_y, 0);
+		drawgfxzoom(bitmap, machine->gfx[layout], code, 0, flip_x, flip_y,
+			hpos, vpos, cliprect, TRANSPARENCY_PEN, 0, zoom_x, zoom_y);
 	}
 }
 
 
 VIDEO_UPDATE( orbit )
 {
-	orbit_flip_screen = input_port_read(screen->machine, "DSW2") & 8;
+	orbit_flip_screen = input_port_read_indexed(screen->machine, 3) & 8;
 
 	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
 

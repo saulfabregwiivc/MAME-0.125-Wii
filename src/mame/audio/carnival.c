@@ -37,13 +37,14 @@
 /*****************************************************************************/
 
 #include "driver.h"
-#include "cpu/mcs48/mcs48.h"
+#include "cpu/i8039/i8039.h"
 #include "sound/ay8910.h"
 #include "sound/samples.h"
 #include "includes/vicdual.h"
 
 
 #define	PSG_CLOCK		(3579545 / 3)	/* Hz */
+#define CPU_MUSIC_ID    (1)       		/* music CPU id number */
 
 
 /* output port 0x01 definitions - sound effect drive outputs */
@@ -75,8 +76,8 @@
 #define PSG_BC_LATCH_ADDRESS    ( MUSIC_PORT2_PSG_BDIR | MUSIC_PORT2_PSG_BC1 )
 
 
-#define PLAY(samp,id,loop)      sample_start( samp, id, id, loop )
-#define STOP(samp,id)           sample_stop( samp, id )
+#define PLAY(id,loop)           sample_start( id, id, loop )
+#define STOP(id)                sample_stop( id )
 
 
 /* sample file names */
@@ -97,7 +98,7 @@ static const char *const carnival_sample_names[] =
 };
 
 
-static const samples_interface carnival_samples_interface =
+static const struct Samplesinterface carnival_samples_interface =
 {
 	10,
 	carnival_sample_names
@@ -127,7 +128,6 @@ static int psgData = 0;
 WRITE8_HANDLER( carnival_audio_1_w )
 {
 	static int port1State = 0;
-	const device_config *samples = devtag_get_device(space->machine, "samples");
 	int bitsChanged;
 	int bitsGoneHigh;
 	int bitsGoneLow;
@@ -152,61 +152,60 @@ WRITE8_HANDLER( carnival_audio_1_w )
 
 	if ( bitsGoneLow & OUT_PORT_1_RIFLE_SHOT )
 	{
-		PLAY( samples, SND_RIFLE_SHOT, 0 );
+		PLAY( SND_RIFLE_SHOT, 0 );
 	}
 
 	if ( bitsGoneLow & OUT_PORT_1_CLANG )
 	{
-		PLAY( samples, SND_CLANG, 0 );
+		PLAY( SND_CLANG, 0 );
 	}
 
 	if ( bitsGoneLow & OUT_PORT_1_DUCK_1 )
 	{
-		PLAY( samples, SND_DUCK_1, 1 );
+		PLAY( SND_DUCK_1, 1 );
 	}
 	if ( bitsGoneHigh & OUT_PORT_1_DUCK_1 )
 	{
-		STOP( samples, SND_DUCK_1 );
+		STOP( SND_DUCK_1 );
 	}
 
 	if ( bitsGoneLow & OUT_PORT_1_DUCK_2 )
 	{
-		PLAY( samples, SND_DUCK_2, 1 );
+		PLAY( SND_DUCK_2, 1 );
 	}
 	if ( bitsGoneHigh & OUT_PORT_1_DUCK_2 )
 	{
-		STOP( samples, SND_DUCK_2 );
+		STOP( SND_DUCK_2 );
 	}
 
 	if ( bitsGoneLow & OUT_PORT_1_DUCK_3 )
 	{
-		PLAY( samples, SND_DUCK_3, 1 );
+		PLAY( SND_DUCK_3, 1 );
 	}
 	if ( bitsGoneHigh & OUT_PORT_1_DUCK_3 )
 	{
-		STOP( samples, SND_DUCK_3 );
+		STOP( SND_DUCK_3 );
 	}
 
 	if ( bitsGoneLow & OUT_PORT_1_PIPE_HIT )
 	{
-		PLAY( samples, SND_PIPE_HIT, 0 );
+		PLAY( SND_PIPE_HIT, 0 );
 	}
 
 	if ( bitsGoneLow & OUT_PORT_1_BONUS_1 )
 	{
-		PLAY( samples, SND_BONUS_1, 0 );
+		PLAY( SND_BONUS_1, 0 );
 	}
 
 	if ( bitsGoneLow & OUT_PORT_1_BONUS_2 )
 	{
-		PLAY( samples, SND_BONUS_2, 0 );
+		PLAY( SND_BONUS_2, 0 );
 	}
 }
 
 
 WRITE8_HANDLER( carnival_audio_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
 	int bitsChanged;
 	int bitsGoneHigh;
 	int bitsGoneLow;
@@ -229,14 +228,14 @@ WRITE8_HANDLER( carnival_audio_2_w )
 	port2State = data;
 
 	if ( bitsGoneLow & OUT_PORT_2_BEAR )
-		PLAY( samples, SND_BEAR, 0 );
+		PLAY( SND_BEAR, 0 );
 
 	if ( bitsGoneLow & OUT_PORT_2_RANKING )
-		PLAY( samples, SND_RANKING, 0 );
+		PLAY( SND_RANKING, 0 );
 
 	if ( bitsGoneHigh & OUT_PORT_2_MUSIC_RESET )
 		/* reset output is no longer asserted active low */
-		cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_RESET, PULSE_LINE );
+		cpunum_set_input_line(machine, CPU_MUSIC_ID, INPUT_LINE_RESET, PULSE_LINE );
 }
 
 
@@ -253,7 +252,7 @@ static WRITE8_HANDLER( carnival_music_port_1_w )
 }
 
 
-static WRITE8_DEVICE_HANDLER( carnival_music_port_2_w )
+static WRITE8_HANDLER( carnival_music_port_2_w )
 {
 	static int psgSelect = 0;
 	int newSelect;
@@ -274,11 +273,11 @@ static WRITE8_DEVICE_HANDLER( carnival_music_port_2_w )
 			break;
 
 		case PSG_BC_WRITE:
-			ay8910_data_w( device, 0, psgData );
+			AY8910_write_port_0_w( machine, 0, psgData );
 			break;
 
 		case PSG_BC_LATCH_ADDRESS:
-			ay8910_address_w( device, 0, psgData );
+			AY8910_control_port_0_w( machine, 0, psgData );
 			break;
 		}
 	}
@@ -290,23 +289,23 @@ static ADDRESS_MAP_START( carnival_audio_map, ADDRESS_SPACE_PROGRAM, 8 )
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( carnival_audio_io_map, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(MCS48_PORT_T1, MCS48_PORT_T1) AM_READ(carnival_music_port_t1_r)
-	AM_RANGE(MCS48_PORT_P1, MCS48_PORT_P1) AM_WRITE(carnival_music_port_1_w)
-	AM_RANGE(MCS48_PORT_P2, MCS48_PORT_P2) AM_DEVWRITE("psg", carnival_music_port_2_w)
+	AM_RANGE(I8039_t1, I8039_t1) AM_READ(carnival_music_port_t1_r)
+	AM_RANGE(I8039_p1, I8039_p1) AM_WRITE(carnival_music_port_1_w)
+	AM_RANGE(I8039_p2, I8039_p2) AM_WRITE(carnival_music_port_2_w)
 ADDRESS_MAP_END
 
 
 MACHINE_DRIVER_START( carnival_audio )
-	MDRV_CPU_ADD("audiocpu", I8039, 3579545)
-	MDRV_CPU_PROGRAM_MAP(carnival_audio_map)
-	MDRV_CPU_IO_MAP(carnival_audio_io_map)
+	MDRV_CPU_ADD(I8039, 3579545)
+	MDRV_CPU_PROGRAM_MAP(carnival_audio_map,0)
+	MDRV_CPU_IO_MAP(carnival_audio_io_map,0)
 
-	MDRV_QUANTUM_TIME(HZ(600))
+	MDRV_INTERLEAVE(10)
 
-	MDRV_SOUND_ADD("psg", AY8910, PSG_CLOCK)
+	MDRV_SOUND_ADD(AY8910, PSG_CLOCK)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.10)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(carnival_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END

@@ -16,7 +16,7 @@
 
 #define VERBOSE_LEVEL ( 0 )
 
-INLINE void ATTR_PRINTF(3,4) verboselog( running_machine *machine, int n_level, const char *s_fmt, ... )
+INLINE void ATTR_PRINTF(2,3) verboselog( int n_level, const char *s_fmt, ... )
 {
 	if( VERBOSE_LEVEL >= n_level )
 	{
@@ -25,7 +25,14 @@ INLINE void ATTR_PRINTF(3,4) verboselog( running_machine *machine, int n_level, 
 		va_start( v, s_fmt );
 		vsprintf( buf, s_fmt, v );
 		va_end( v );
-		logerror( "%s: %s", cpuexec_describe_context(machine), buf );
+		if( cpu_getactivecpu() != -1 )
+		{
+			logerror( "%08x: %s", activecpu_get_pc(), buf );
+		}
+		else
+		{
+			logerror( "(timer) : %s", buf );
+		}
 	}
 }
 
@@ -100,14 +107,14 @@ static struct x76f041_chip x76f041[ X76F041_MAXCHIP ];
 #define STATE_READ_CONFIGURATION_REGISTERS ( 8 )
 #define STATE_WRITE_CONFIGURATION_REGISTERS ( 9 )
 
-void x76f041_init( running_machine *machine, int chip, UINT8 *data )
+void x76f041_init( int chip, UINT8 *data )
 {
 	int offset;
 	struct x76f041_chip *c;
 
 	if( chip >= X76F041_MAXCHIP )
 	{
-		verboselog( machine, 0, "x76f041_init( %d ) chip out of range\n", chip );
+		verboselog( 0, "x76f041_init( %d ) chip out of range\n", chip );
 		return;
 	}
 
@@ -115,7 +122,7 @@ void x76f041_init( running_machine *machine, int chip, UINT8 *data )
 
 	if( data == NULL )
 	{
-		data = auto_alloc_array( machine, UINT8,
+		data = auto_malloc(
 			SIZE_RESPONSE_TO_RESET +
 			SIZE_READ_PASSWORD +
 			SIZE_WRITE_PASSWORD +
@@ -145,33 +152,33 @@ void x76f041_init( running_machine *machine, int chip, UINT8 *data )
 	c->configuration_registers = &data[ offset ]; offset += SIZE_CONFIGURATION_REGISTERS;
 	c->data = &data[ offset ]; offset += SIZE_DATA;
 
-	state_save_register_item( machine, "x76f041", NULL, chip, c->cs );
-	state_save_register_item( machine, "x76f041", NULL, chip, c->rst );
-	state_save_register_item( machine, "x76f041", NULL, chip, c->scl );
-	state_save_register_item( machine, "x76f041", NULL, chip, c->sdaw );
-	state_save_register_item( machine, "x76f041", NULL, chip, c->sdar );
-	state_save_register_item( machine, "x76f041", NULL, chip, c->state );
-	state_save_register_item( machine, "x76f041", NULL, chip, c->shift );
-	state_save_register_item( machine, "x76f041", NULL, chip, c->bit );
-	state_save_register_item( machine, "x76f041", NULL, chip, c->byte );
-	state_save_register_item( machine, "x76f041", NULL, chip, c->command );
-	state_save_register_item( machine, "x76f041", NULL, chip, c->address );
-	state_save_register_item_array( machine, "x76f041", NULL, chip, c->write_buffer );
-	state_save_register_item_pointer( machine, "x76f041", NULL, chip, c->response_to_reset, SIZE_RESPONSE_TO_RESET );
-	state_save_register_item_pointer( machine, "x76f041", NULL, chip, c->write_password, SIZE_WRITE_PASSWORD );
-	state_save_register_item_pointer( machine, "x76f041", NULL, chip, c->read_password, SIZE_READ_PASSWORD );
-	state_save_register_item_pointer( machine, "x76f041", NULL, chip, c->configuration_password, SIZE_CONFIGURATION_PASSWORD );
-	state_save_register_item_pointer( machine, "x76f041", NULL, chip, c->configuration_registers, SIZE_CONFIGURATION_REGISTERS );
-	state_save_register_item_pointer( machine, "x76f041", NULL, chip, c->data, SIZE_DATA );
+	state_save_register_item( "x76f041", chip, c->cs );
+	state_save_register_item( "x76f041", chip, c->rst );
+	state_save_register_item( "x76f041", chip, c->scl );
+	state_save_register_item( "x76f041", chip, c->sdaw );
+	state_save_register_item( "x76f041", chip, c->sdar );
+	state_save_register_item( "x76f041", chip, c->state );
+	state_save_register_item( "x76f041", chip, c->shift );
+	state_save_register_item( "x76f041", chip, c->bit );
+	state_save_register_item( "x76f041", chip, c->byte );
+	state_save_register_item( "x76f041", chip, c->command );
+	state_save_register_item( "x76f041", chip, c->address );
+	state_save_register_item_array( "x76f041", chip, c->write_buffer );
+	state_save_register_item_pointer( "x76f041", chip, c->response_to_reset, SIZE_RESPONSE_TO_RESET );
+	state_save_register_item_pointer( "x76f041", chip, c->write_password, SIZE_WRITE_PASSWORD );
+	state_save_register_item_pointer( "x76f041", chip, c->read_password, SIZE_READ_PASSWORD );
+	state_save_register_item_pointer( "x76f041", chip, c->configuration_password, SIZE_CONFIGURATION_PASSWORD );
+	state_save_register_item_pointer( "x76f041", chip, c->configuration_registers, SIZE_CONFIGURATION_REGISTERS );
+	state_save_register_item_pointer( "x76f041", chip, c->data, SIZE_DATA );
 }
 
-void x76f041_cs_write( running_machine *machine, int chip, int cs )
+void x76f041_cs_write( int chip, int cs )
 {
 	struct x76f041_chip *c;
 
 	if( chip >= X76F041_MAXCHIP )
 	{
-		verboselog( machine, 0, "x76f041_cs_write( %d ) chip out of range\n", chip );
+		verboselog( 0, "x76f041_cs_write( %d ) chip out of range\n", chip );
 		return;
 	}
 
@@ -179,7 +186,7 @@ void x76f041_cs_write( running_machine *machine, int chip, int cs )
 
 	if( c->cs != cs )
 	{
-		verboselog( machine, 2, "x76f041(%d) cs=%d\n", chip, cs );
+		verboselog( 2, "x76f041(%d) cs=%d\n", chip, cs );
 	}
 	if( c->cs != 0 && cs == 0 )
 	{
@@ -196,13 +203,13 @@ void x76f041_cs_write( running_machine *machine, int chip, int cs )
 	c->cs = cs;
 }
 
-void x76f041_rst_write( running_machine *machine, int chip, int rst )
+void x76f041_rst_write( int chip, int rst )
 {
 	struct x76f041_chip *c;
 
 	if( chip >= X76F041_MAXCHIP )
 	{
-		verboselog( machine, 0, "x76f041_rst_write( %d ) chip out of range\n", chip );
+		verboselog( 0, "x76f041_rst_write( %d ) chip out of range\n", chip );
 		return;
 	}
 
@@ -210,11 +217,11 @@ void x76f041_rst_write( running_machine *machine, int chip, int rst )
 
 	if( c->rst != rst )
 	{
-		verboselog( machine, 2, "x76f041(%d) rst=%d\n", chip, rst );
+		verboselog( 2, "x76f041(%d) rst=%d\n", chip, rst );
 	}
 	if( c->rst == 0 && rst != 0 && c->cs == 0 )
 	{
-		verboselog( machine, 1, "x76f041(%d) goto response to reset\n", chip );
+		verboselog( 1, "x76f041(%d) goto response to reset\n", chip );
 		c->state = STATE_RESPONSE_TO_RESET;
 		c->bit = 0;
 		c->byte = 0;
@@ -282,7 +289,7 @@ static void x76f041_password_ok( struct x76f041_chip *c )
 	}
 }
 
-static void x76f041_load_address( running_machine *machine, int chip )
+static void x76f041_load_address( int chip )
 {
 	/* todo: handle other bcr bits */
 	struct x76f041_chip *c = &x76f041[ chip ];
@@ -290,7 +297,7 @@ static void x76f041_load_address( running_machine *machine, int chip )
 
 	c->address = c->shift;
 
-	verboselog( machine, 1, "x76f041(%d) -> address: %02x\n", chip, c->address );
+	verboselog( 1, "x76f041(%d) -> address: %02x\n", chip, c->address );
 
 	if( ( c->command & 1 ) == 0 )
 	{
@@ -309,19 +316,19 @@ static void x76f041_load_address( running_machine *machine, int chip )
 		( ( c->command & 0xe0 ) == COMMAND_WRITE && ( bcr & BCR_Z ) != 0 ) )
 	{
 		/* todo: find out when this is really checked. */
-		verboselog( machine, 1, "x76f041(%d) command not allowed\n", chip );
+		verboselog( 1, "x76f041(%d) command not allowed\n", chip );
 		c->state = STATE_STOP;
 		c->sdar = 0;
 	}
 	else if( ( ( c->command & 0xe0 ) == COMMAND_WRITE && ( bcr & BCR_X ) == 0 ) ||
 		( ( c->command & 0xe0 ) == COMMAND_READ && ( bcr & BCR_Y ) == 0 ) )
 	{
-		verboselog( machine, 1, "x76f041(%d) password not required\n", chip );
+		verboselog( 1, "x76f041(%d) password not required\n", chip );
 		x76f041_password_ok( c );
 	}
 	else
 	{
-		verboselog( machine, 1, "x76f041(%d) send password\n", chip );
+		verboselog( 1, "x76f041(%d) send password\n", chip );
 		c->state = STATE_LOAD_PASSWORD;
 		c->byte = 0;
 	}
@@ -336,13 +343,13 @@ static int x76f041_data_offset( struct x76f041_chip *c )
 	return ( block_offset & 0x180 ) | ( ( block_offset + c->byte ) & 0x7f );
 }
 
-void x76f041_scl_write( running_machine *machine, int chip, int scl )
+void x76f041_scl_write( int chip, int scl )
 {
 	struct x76f041_chip *c;
 
 	if( chip >= X76F041_MAXCHIP )
 	{
-		verboselog( machine, 0, "x76f041_scl_write( %d ) chip out of range\n", chip );
+		verboselog( 0, "x76f041_scl_write( %d ) chip out of range\n", chip );
 		return;
 	}
 
@@ -350,7 +357,7 @@ void x76f041_scl_write( running_machine *machine, int chip, int scl )
 
 	if( c->scl != scl )
 	{
-		verboselog( machine, 2, "x76f041(%d) scl=%d\n", chip, scl );
+		verboselog( 2, "x76f041(%d) scl=%d\n", chip, scl );
 	}
 	if( c->cs == 0 )
 	{
@@ -362,7 +369,7 @@ void x76f041_scl_write( running_machine *machine, int chip, int scl )
 			if( c->scl != 0 && scl == 0 )
 			{
 				c->sdar = ( c->response_to_reset[ c->byte ] >> c->bit ) & 1;
-				verboselog( machine, 2, "x76f041(%d) in response to reset %d (%d/%d)\n", chip, c->sdar, c->byte, c->bit );
+				verboselog( 2, "x76f041(%d) in response to reset %d (%d/%d)\n", chip, c->sdar, c->byte, c->bit );
 				c->bit++;
 				if( c->bit == 8 )
 				{
@@ -385,7 +392,7 @@ void x76f041_scl_write( running_machine *machine, int chip, int scl )
 			{
 				if( c->bit < 8 )
 				{
-					verboselog( machine, 2, "x76f041(%d) clock\n", chip );
+					verboselog( 2, "x76f041(%d) clock\n", chip );
 					c->shift <<= 1;
 					if( c->sdaw != 0 )
 					{
@@ -401,15 +408,15 @@ void x76f041_scl_write( running_machine *machine, int chip, int scl )
 					{
 					case STATE_LOAD_COMMAND:
 						c->command = c->shift;
-						verboselog( machine, 1, "x76f041(%d) -> command: %02x\n", chip, c->command );
+						verboselog( 1, "x76f041(%d) -> command: %02x\n", chip, c->command );
 						/* todo: verify command is valid? */
 						c->state = STATE_LOAD_ADDRESS;
 						break;
 					case STATE_LOAD_ADDRESS:
-						x76f041_load_address( machine, chip );
+						x76f041_load_address( chip );
 						break;
 					case STATE_LOAD_PASSWORD:
-						verboselog( machine, 1, "x76f041(%d) -> password: %02x\n", chip, c->shift );
+						verboselog( 1, "x76f041(%d) -> password: %02x\n", chip, c->shift );
 						c->write_buffer[ c->byte++ ] = c->shift;
 						if( c->byte == SIZE_WRITE_BUFFER )
 						{
@@ -417,7 +424,7 @@ void x76f041_scl_write( running_machine *machine, int chip, int scl )
 						}
 						break;
 					case STATE_VERIFY_PASSWORD:
-						verboselog( machine, 1, "x76f041(%d) -> verify password: %02x\n", chip, c->shift );
+						verboselog( 1, "x76f041(%d) -> verify password: %02x\n", chip, c->shift );
 						/* todo: this should probably be handled as a command */
 						if( c->shift == 0xc0 )
 						{
@@ -433,7 +440,7 @@ void x76f041_scl_write( running_machine *machine, int chip, int scl )
 						}
 						break;
 					case STATE_WRITE_DATA:
-						verboselog( machine, 1, "x76f041(%d) -> data: %02x\n", chip, c->shift );
+						verboselog( 1, "x76f041(%d) -> data: %02x\n", chip, c->shift );
 						c->write_buffer[ c->byte++ ] = c->shift;
 						if( c->byte == SIZE_WRITE_BUFFER )
 						{
@@ -443,11 +450,11 @@ void x76f041_scl_write( running_machine *machine, int chip, int scl )
 							}
 							c->byte = 0;
 
-							verboselog( machine, 1, "x76f041(%d) data flushed\n", chip );
+							verboselog( 1, "x76f041(%d) data flushed\n", chip );
 						}
 						break;
 					case STATE_WRITE_CONFIGURATION_REGISTERS:
-						verboselog( machine, 1, "x76f041(%d) -> configuration register: %02x\n", chip, c->shift );
+						verboselog( 1, "x76f041(%d) -> configuration register: %02x\n", chip, c->shift );
 						/* todo: write after all bytes received? */
 						c->configuration_registers[ c->byte++ ] = c->shift;
 						if( c->byte == SIZE_CONFIGURATION_REGISTERS )
@@ -474,11 +481,11 @@ void x76f041_scl_write( running_machine *machine, int chip, int scl )
 						{
 						case STATE_READ_DATA:
 							c->shift = c->data[ x76f041_data_offset( c ) ];
-							verboselog( machine, 1, "x76f041(%d) <- data: %02x\n", chip, c->shift );
+							verboselog( 1, "x76f041(%d) <- data: %02x\n", chip, c->shift );
 							break;
 						case STATE_READ_CONFIGURATION_REGISTERS:
 							c->shift = c->configuration_registers[ c->byte & 7 ];
-							verboselog( machine, 1, "x76f041(%d) <- configuration register: %02x\n", chip, c->shift );
+							verboselog( 1, "x76f041(%d) <- configuration register: %02x\n", chip, c->shift );
 							break;
 						}
 					}
@@ -492,12 +499,12 @@ void x76f041_scl_write( running_machine *machine, int chip, int scl )
 					c->sdar = 0;
 					if( c->sdaw == 0 )
 					{
-						verboselog( machine, 2, "x76f041(%d) ack <-\n", chip );
+						verboselog( 2, "x76f041(%d) ack <-\n", chip );
 						c->byte++;
 					}
 					else
 					{
-						verboselog( machine, 2, "x76f041(%d) nak <-\n", chip );
+						verboselog( 2, "x76f041(%d) nak <-\n", chip );
 					}
 				}
 			}
@@ -507,13 +514,13 @@ void x76f041_scl_write( running_machine *machine, int chip, int scl )
 	c->scl = scl;
 }
 
-void x76f041_sda_write( running_machine *machine, int chip, int sda )
+void x76f041_sda_write( int chip, int sda )
 {
 	struct x76f041_chip *c;
 
 	if( chip >= X76F041_MAXCHIP )
 	{
-		verboselog( machine, 0, "x76f041_sda_write( %d ) chip out of range\n", chip );
+		verboselog( 0, "x76f041_sda_write( %d ) chip out of range\n", chip );
 		return;
 	}
 
@@ -521,13 +528,13 @@ void x76f041_sda_write( running_machine *machine, int chip, int sda )
 
 	if( c->sdaw != sda )
 	{
-		verboselog( machine, 2, "x76f041(%d) sdaw=%d\n", chip, sda );
+		verboselog( 2, "x76f041(%d) sdaw=%d\n", chip, sda );
 	}
 	if( c->cs == 0 && c->scl != 0 )
 	{
 		if( c->sdaw == 0 && sda != 0 )
 		{
-			verboselog( machine, 1, "x76f041(%d) goto stop\n", chip );
+			verboselog( 1, "x76f041(%d) goto stop\n", chip );
 			c->state = STATE_STOP;
 			c->sdar = 0;
 		}
@@ -536,19 +543,19 @@ void x76f041_sda_write( running_machine *machine, int chip, int sda )
 			switch( c->state )
 			{
 			case STATE_STOP:
-				verboselog( machine, 1, "x76f041(%d) goto start\n", chip );
+				verboselog( 1, "x76f041(%d) goto start\n", chip );
 				c->state = STATE_LOAD_COMMAND;
 				break;
 			case STATE_LOAD_PASSWORD:
 				/* todo: this will be the 0xc0 command, but it's not handled as a command yet. */
-				verboselog( machine, 1, "x76f041(%d) goto start\n", chip );
+				verboselog( 1, "x76f041(%d) goto start\n", chip );
 				break;
 			case STATE_READ_DATA:
-				verboselog( machine, 1, "x76f041(%d) goto load address\n", chip );
+				verboselog( 1, "x76f041(%d) goto load address\n", chip );
 				c->state = STATE_LOAD_ADDRESS;
 				break;
 			default:
-				verboselog( machine, 1, "x76f041(%d) skipped start (default)\n", chip );
+				verboselog( 1, "x76f041(%d) skipped start (default)\n", chip );
 				break;
 			}
 
@@ -561,13 +568,13 @@ void x76f041_sda_write( running_machine *machine, int chip, int sda )
 	c->sdaw = sda;
 }
 
-int x76f041_sda_read( running_machine *machine, int chip )
+int x76f041_sda_read( int chip )
 {
 	struct x76f041_chip *c;
 
 	if( chip >= X76F041_MAXCHIP )
 	{
-		verboselog( machine, 0, "x76f041_sda_read( %d ) chip out of range\n", chip );
+		verboselog( 0, "x76f041_sda_read( %d ) chip out of range\n", chip );
 		return 1;
 	}
 
@@ -575,20 +582,20 @@ int x76f041_sda_read( running_machine *machine, int chip )
 
 	if( c->cs != 0 )
 	{
-		verboselog( machine, 2, "x76f041(%d) not selected\n", chip );
+		verboselog( 2, "x76f041(%d) not selected\n", chip );
 		return 1;
 	}
-	verboselog( machine, 2, "x76f041(%d) sdar=%d\n", chip, c->sdar );
+	verboselog( 2, "x76f041(%d) sdar=%d\n", chip, c->sdar );
 	return c->sdar;
 }
 
-static void nvram_handler_x76f041( running_machine *machine, mame_file *file, int read_or_write, int chip )
+static void nvram_handler_x76f041( int chip, running_machine *machine, mame_file *file, int read_or_write )
 {
 	struct x76f041_chip *c;
 
 	if( chip >= X76F041_MAXCHIP )
 	{
-		verboselog( machine, 0, "nvram_handler_x76f041( %d ) chip out of range\n", chip );
+		verboselog( 0, "nvram_handler_x76f041( %d ) chip out of range\n", chip );
 		return;
 	}
 
@@ -612,5 +619,5 @@ static void nvram_handler_x76f041( running_machine *machine, mame_file *file, in
 	}
 }
 
-NVRAM_HANDLER( x76f041_0 ) { nvram_handler_x76f041( machine, file, read_or_write, 0 ); }
-NVRAM_HANDLER( x76f041_1 ) { nvram_handler_x76f041( machine, file, read_or_write, 1 ); }
+NVRAM_HANDLER( x76f041_0 ) { nvram_handler_x76f041( 0, machine, file, read_or_write ); }
+NVRAM_HANDLER( x76f041_1 ) { nvram_handler_x76f041( 1, machine, file, read_or_write ); }

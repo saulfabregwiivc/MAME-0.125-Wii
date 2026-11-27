@@ -7,6 +7,7 @@
 ***************************************************************************/
 
 #include "poly.h"
+#include "deprecat.h"
 #include "eminline.h"
 #include "mame.h"
 #include "state.h"
@@ -328,12 +329,13 @@ INLINE polygon_info *allocate_polygon(poly_manager *poly, int miny, int maxy)
     manager
 -------------------------------------------------*/
 
-poly_manager *poly_alloc(running_machine *machine, int max_polys, size_t extra_data_size, UINT8 flags)
+poly_manager *poly_alloc(int max_polys, size_t extra_data_size, UINT8 flags)
 {
 	poly_manager *poly;
 
 	/* allocate the manager itself */
-	poly = alloc_clear_or_die(poly_manager);
+	poly = malloc_or_die(sizeof(*poly));
+	memset(poly, 0, sizeof(*poly));
 	poly->flags = flags;
 
 	/* allocate polygons */
@@ -359,7 +361,7 @@ poly_manager *poly_alloc(running_machine *machine, int max_polys, size_t extra_d
 		poly->queue = osd_work_queue_alloc(WORK_QUEUE_FLAG_MULTI | WORK_QUEUE_FLAG_HIGH_FREQ);
 
 	/* request a pre-save callback for synchronization */
-	state_save_register_presave(machine, poly_state_presave, poly);
+	state_save_register_presave(Machine, poly_state_presave, poly);
 	return poly;
 }
 
@@ -421,7 +423,7 @@ void poly_wait(poly_manager *poly, const char *debug_reason)
 
 	/* remember the start time if we're logging */
 	if (LOG_WAITS)
-		time = get_profile_ticks();
+		time = osd_profiling_ticks();
 
 	/* wait for all pending work items to complete */
 	if (poly->queue != NULL)
@@ -438,7 +440,7 @@ void poly_wait(poly_manager *poly, const char *debug_reason)
 	/* log any long waits */
 	if (LOG_WAITS)
 	{
-		time = get_profile_ticks() - time;
+		time = osd_profiling_ticks() - time;
 		if (time > LOG_WAIT_THRESHOLD)
 			logerror("Poly:Waited %d cycles for %s\n", (int)time, debug_reason);
 	}
@@ -1313,10 +1315,12 @@ static void **allocate_array(size_t *itemsize, UINT32 itemcount)
 	*itemsize = ((*itemsize + CACHE_LINE_SIZE - 1) / CACHE_LINE_SIZE) * CACHE_LINE_SIZE;
 
 	/* allocate the array */
-	ptrarray = alloc_array_clear_or_die(void *, itemcount);
+	ptrarray = malloc_or_die(sizeof(*ptrarray) * itemcount);
+	memset(ptrarray, 0, sizeof(*ptrarray) * itemcount);
 
 	/* allocate the actual items */
-	ptrarray[0] = alloc_array_clear_or_die(UINT8, *itemsize * itemcount);
+	ptrarray[0] = malloc_or_die(*itemsize * itemcount);
+	memset(ptrarray[0], 0, *itemsize * itemcount);
 
 	/* initialize the pointer array */
 	for (itemnum = 1; itemnum < itemcount; itemnum++)
@@ -1349,7 +1353,7 @@ static void *poly_item_callback(void *param, int threadid)
 {
 	while (1)
 	{
-		work_unit *unit = (work_unit *)param;
+		work_unit *unit = param;
 		polygon_info *polygon = unit->shared.polygon;
 		int count = unit->shared.count_next & 0xffff;
 		UINT32 orig_count_next;
@@ -1419,6 +1423,6 @@ static void *poly_item_callback(void *param, int threadid)
 
 static STATE_PRESAVE( poly_state_presave )
 {
-	poly_manager *poly = (poly_manager *)param;
+	poly_manager *poly = param;
 	poly_wait(poly, "pre-save");
 }

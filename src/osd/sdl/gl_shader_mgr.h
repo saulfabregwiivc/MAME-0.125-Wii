@@ -29,25 +29,15 @@ typedef enum {
 	GLSL_SHADER_FEAT_MAX_NUMBER,
 } GLSL_SHADER_FEATURE;
 
-// old code passed sdl_info * to functions here
-// however the parameter was not used
-// changed interface to more generic one.
-typedef struct _glsl_shader_info glsl_shader_info;
-struct _glsl_shader_info
-{
-	int dummy; // avoid compiler breakage
-};
-
-
 /**
- * returns pointer if ok, otherwise NULL
+ * returns 0 if ok, otherwise an error value
  */
-glsl_shader_info *glsl_shader_init(void);
+int glsl_shader_init(sdl_info *sdl);
 
 /**
  * returns 0 if ok, otherwise an error value
  */
-int glsl_shader_free(glsl_shader_info *shinfo);
+int glsl_shader_free(sdl_info *sdl);
 
 /**
  * returns the GLSL program if ok/available, otherwise 0
@@ -56,9 +46,9 @@ GLhandleARB glsl_shader_get_program_mamebm(int glslShaderType, int glslShaderFea
 
 const char * glsl_shader_get_filter_name_mamebm(int glslShaderFeature);
 
-int glsl_shader_add_mamebm(glsl_shader_info *shinfo, const char * custShaderPrefix, int idx);
+int glsl_shader_add_mamebm(sdl_info *sdl, const char * custShaderPrefix, int idx);
 
 GLhandleARB glsl_shader_get_program_scrn(int idx);
-int glsl_shader_add_scrn(glsl_shader_info *shinfo, const char * custShaderPrefix, int idx);
+int glsl_shader_add_scrn(sdl_info *sdl, const char * custShaderPrefix, int idx);
 
 #endif // GL_SHADER_MGR_H

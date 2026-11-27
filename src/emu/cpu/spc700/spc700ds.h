@@ -1,7 +1,5 @@
-#pragma once
-
-#ifndef __SPC700DS_H__
-#define __SPC700DS_H__
+#ifndef HEADER__SPC700DS
+#define HEADER__SPC700DS
 /* ======================================================================== */
 /* =============================== COPYRIGHT ============================== */
 /* ======================================================================== */
@@ -21,7 +19,9 @@ author (Karl Stenerud) at karl@higashiyama-unet.ocn.ne.jp.
 
 #include "cpuintrf.h"
 
-CPU_DISASSEMBLE( spc700 );
+offs_t spc700_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+
+#define spc700_read_8_disassembler(addr)				program_read_byte_8(addr)
 
 
-#endif /* __SPC700DS_H__ */
+#endif /* HEADER__SPC700DS */

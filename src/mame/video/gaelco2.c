@@ -77,7 +77,6 @@ Multi monitor notes:
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/gaelco2.h"
 
 UINT16 *gaelco2_vregs;
 static UINT16 *gaelco2_videoram;
@@ -241,7 +240,7 @@ WRITE16_HANDLER( gaelco2_palette_w )
 	b = pal5bit(b);
 
 	/* update game palette */
-	palette_set_color(space->machine, 4096*0 + offset, MAKE_RGB(r, g, b));
+	palette_set_color(machine, 4096*0 + offset, MAKE_RGB(r, g, b));
 
 	/* update shadow/highligh palettes */
 	for (i = 1; i < 16; i++){
@@ -253,7 +252,7 @@ WRITE16_HANDLER( gaelco2_palette_w )
 		auxg = ADJUST_COLOR(g + pen_color_adjust[i]);
 		auxb = ADJUST_COLOR(b + pen_color_adjust[i]);
 
-		palette_set_color(space->machine, 4096*i + offset, MAKE_RGB(auxr, auxg, auxb));
+		palette_set_color(machine, 4096*i + offset, MAKE_RGB(auxr, auxg, auxb));
 	}
 }
 
@@ -268,8 +267,8 @@ VIDEO_START( gaelco2 )
 	gaelco2_videoram = spriteram16;
 
 	/* create tilemaps */
-	pant[0] = tilemap_create(machine, get_tile_info_gaelco2_screen0,tilemap_scan_rows,16,16,64,32);
-	pant[1] = tilemap_create(machine, get_tile_info_gaelco2_screen1,tilemap_scan_rows,16,16,64,32);
+	pant[0] = tilemap_create(get_tile_info_gaelco2_screen0,tilemap_scan_rows,16,16,64,32);
+	pant[1] = tilemap_create(get_tile_info_gaelco2_screen1,tilemap_scan_rows,16,16,64,32);
 
 	/* set tilemap properties */
 	tilemap_set_transparent_pen(pant[0],0);
@@ -288,8 +287,8 @@ VIDEO_START( gaelco2_dual )
 	gaelco2_videoram = spriteram16;
 
 	/* create tilemaps */
-	pant[0] = tilemap_create(machine, get_tile_info_gaelco2_screen0_dual,tilemap_scan_rows,16,16,64,32);
-	pant[1] = tilemap_create(machine, get_tile_info_gaelco2_screen1_dual,tilemap_scan_rows,16,16,64,32);
+	pant[0] = tilemap_create(get_tile_info_gaelco2_screen0_dual,tilemap_scan_rows,16,16,64,32);
+	pant[1] = tilemap_create(get_tile_info_gaelco2_screen1_dual,tilemap_scan_rows,16,16,64,32);
 
 	/* set tilemap properties */
 	tilemap_set_transparent_pen(pant[0],0);
@@ -383,15 +382,16 @@ static void draw_sprites(const device_config *screen, bitmap_t *bitmap, const re
 
 					/* normal sprite, pen 0 transparent */
 					if (color_effect == 0){
-						drawgfx_transpen(bitmap, cliprect, gfx, number,
+						drawgfx(bitmap, gfx, number,
 							color, xflip, yflip,
 							((sx + ex*16) & 0x3ff) + spr_x_adjust,
-							((sy + ey*16) & 0x1ff), 0);
+							((sy + ey*16) & 0x1ff),
+							cliprect, TRANSPARENCY_PEN, 0);
 
 					} else { /* last palette entry is reserved for shadows and highlights */
 
 						/* get a pointer to the current sprite's gfx data */
-						const UINT8 *gfx_src = gfx_element_get_data(gfx, number % gfx->total_elements);
+						UINT8 *gfx_src = gfx->gfxdata + (number % gfx->total_elements)*gfx->char_modulo;
 
 						for (py = 0; py < gfx->height; py++){
 							/* get a pointer to the current line in the screen bitmap */
@@ -455,7 +455,7 @@ VIDEO_UPDATE( gaelco2 )
 	}
 
 	/* draw screen */
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	tilemap_draw(bitmap, cliprect, pant[1], 0, 0);
 	tilemap_draw(bitmap, cliprect, pant[0], 0, 0);
@@ -467,8 +467,8 @@ VIDEO_UPDATE( gaelco2_dual )
 {
 	int i;
 
-	const device_config *left_screen  = devtag_get_device(screen->machine, "lscreen");
-	const device_config *right_screen = devtag_get_device(screen->machine, "rscreen");
+	const device_config *left_screen  = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "left");
+	const device_config *right_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "right");
 
 	/* read scroll values */
 	int scroll0x = gaelco2_videoram[0x2802/2] + 0x14;
@@ -487,7 +487,7 @@ VIDEO_UPDATE( gaelco2_dual )
 	}
 
 	/* draw screen */
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	if (screen == right_screen)
 	{
@@ -508,8 +508,6 @@ VIDEO_UPDATE( gaelco2_dual )
 
 VIDEO_EOF( gaelco2 )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* sprites are one frame ahead */
-	buffer_spriteram16_w(space, 0, 0, 0xffff);
+	buffer_spriteram16_w(machine, 0, 0, 0xffff);
 }

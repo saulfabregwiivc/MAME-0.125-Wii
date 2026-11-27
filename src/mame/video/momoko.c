@@ -69,12 +69,12 @@ WRITE8_HANDLER( momoko_flipscreen_w )
 }
 /****************************************************************************/
 
-static void momoko_draw_bg_pri(running_machine *machine, bitmap_t *bitmap, int chr, int col, int flipx, int flipy, int x,int y, int pri)
+static void momoko_draw_bg_pri(bitmap_t *bitmap, int chr, int col, int flipx, int flipy, int x,int y, int pri)
 {
 	int xx,sx,sy,px,py,dot;
 	UINT32 gfxadr;
 	UINT8 d0, d1;
-	UINT8 *BG_GFX = memory_region( machine, "gfx2" );
+	UINT8 *BG_GFX = memory_region( REGION_GFX2 );
 	for (sy=0; sy<8; sy++)
 	{
 		gfxadr = chr*16 + sy*2;
@@ -105,13 +105,13 @@ VIDEO_UPDATE( momoko )
 {
 	int x, y, dx, dy, rx, ry, radr, chr, sy, fx, fy, px, py, offs, col, pri, flip ;
 
-	UINT8 *BG_MAP     = memory_region( screen->machine, "user1" );
-	UINT8 *BG_COL_MAP = memory_region( screen->machine, "user2" );
-	UINT8 *FG_MAP     = memory_region( screen->machine, "user3" );
-	UINT8 *TEXT_COLOR = memory_region( screen->machine, "proms" );
+	UINT8 *BG_MAP     = memory_region( REGION_USER1 );
+	UINT8 *BG_COL_MAP = memory_region( REGION_USER2 );
+	UINT8 *FG_MAP     = memory_region( REGION_USER3 );
+	UINT8 *TEXT_COLOR = memory_region( REGION_PROMS );
 
 
-	flip = momoko_flipscreen ^ (input_port_read(screen->machine, "FAKE") & 0x01);
+	flip = momoko_flipscreen ^ (input_port_read_indexed(screen->machine, 4) & 0x01);
 
 /* draw BG layer */
 
@@ -142,16 +142,17 @@ VIDEO_UPDATE( momoko )
 					py = 248-(8*y+dy+9);
 				}
 
-				drawgfx_opaque(bitmap,cliprect,screen->machine->gfx[1],
+				drawgfx(bitmap,screen->machine->gfx[1],
 					chr,
 					col,
 					flip,flip,
-					px,py);
+					px,py,
+					cliprect,TRANSPARENCY_NONE,0);
 			}
 		}
 	}
 	else
-	bitmap_fill(bitmap, cliprect, 256);
+	fillbitmap(bitmap, 256, cliprect);
 
 
 /* draw sprites (momoko) */
@@ -176,11 +177,12 @@ VIDEO_UPDATE( momoko )
 			py = y+1;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[3],
+		drawgfx(bitmap,screen->machine->gfx[3],
 			chr,
 			col,
 			!fx,fy,
-			px,py,0);
+			px,py,
+			cliprect,TRANSPARENCY_PEN,0);
 	}
 
 
@@ -211,7 +213,7 @@ VIDEO_UPDATE( momoko )
 				{
 					col = col & 0x0f;
 					chr = chr + momoko_bg_select * 512;
-					momoko_draw_bg_pri(screen->machine,bitmap,chr,col,flip,flip,px,py,pri);
+					momoko_draw_bg_pri(bitmap,chr,col,flip,flip,px,py,pri);
 				}
 			}
 		}
@@ -239,11 +241,12 @@ VIDEO_UPDATE( momoko )
 			px = 248-x;
 			py = y+1;
 		}
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[3],
+		drawgfx(bitmap,screen->machine->gfx[3],
 			chr,
 			col,
 			!fx,fy,
-			px,py,0);
+			px,py,
+			cliprect,TRANSPARENCY_PEN,0);
 	}
 
 
@@ -273,11 +276,12 @@ VIDEO_UPDATE( momoko )
 				px = 248-x*8;
 				py = 255-y;
 			}
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[0],
+			drawgfx(bitmap,screen->machine->gfx[0],
 				videoram[(sy>>3)*32+x]*8+dy,
 				col,
 				flip,0,
-				px,py,0);
+				px,py,
+				cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 
@@ -307,11 +311,12 @@ VIDEO_UPDATE( momoko )
 					px = 248-(8*x+dx-8);
 					py = 248-(8*y+dy+9);
 				}
-				drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[2],
+				drawgfx(bitmap,screen->machine->gfx[2],
 					chr,
 					0, /* color */
 					flip,flip, /* flip */
-					px,py,0);
+					px,py,
+					cliprect,TRANSPARENCY_PEN,0);
 			}
 		}
 	}

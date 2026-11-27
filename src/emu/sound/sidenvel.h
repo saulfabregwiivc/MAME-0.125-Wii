@@ -2,10 +2,8 @@
 // /home/ms/source/sidplay/libsidplay/emu/RCS/envelope.h,v
 //
 
-#pragma once
-
-#ifndef __SIDENVEL_H__
-#define __SIDENVEL_H__
+#ifndef ENVELOPE_H
+#define ENVELOPE_H
 
 
 extern void enveEmuInit(UINT32 updateFreq, int measuredValues);
@@ -34,4 +32,4 @@ enum
 };
 
 
-#endif /* __SIDENVEL_H__ */
+#endif

@@ -88,13 +88,13 @@ VIDEO_START( starshp1 )
 
 	int i;
 
-	bg_tilemap = tilemap_create(machine, get_tile_info, tilemap_scan_rows,  16, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_tile_info, tilemap_scan_rows,  16, 8, 32, 32);
 
 	tilemap_set_transparent_pen(bg_tilemap, 0);
 
 	tilemap_set_scrollx(bg_tilemap, 0, -8);
 
-	LSFR = auto_alloc_array(machine, UINT16, 0x10000);
+	LSFR = auto_malloc(0x20000);
 
 	for (i = 0; i < 0x10000; i++)
 	{
@@ -114,10 +114,10 @@ VIDEO_START( starshp1 )
 
 READ8_HANDLER( starshp1_rng_r )
 {
-	int width = video_screen_get_width(space->machine->primary_screen);
-	int height = video_screen_get_height(space->machine->primary_screen);
-	int x = video_screen_get_hpos(space->machine->primary_screen);
-	int y = video_screen_get_vpos(space->machine->primary_screen);
+	int width = video_screen_get_width(machine->primary_screen);
+	int height = video_screen_get_height(machine->primary_screen);
+	int x = video_screen_get_hpos(machine->primary_screen);
+	int y = video_screen_get_vpos(machine->primary_screen);
 
 	/* the LFSR is only running in the non-blank region
        of the screen, so this is not quite right */
@@ -212,12 +212,13 @@ static void draw_sprites(running_machine *machine, bitmap_t* bitmap, const recta
 	{
 		int code = (starshp1_obj_ram[i] & 0xf) ^ 0xf;
 
-		drawgfx_transpen(bitmap, cliprect, machine->gfx[1],
+		drawgfx(bitmap, machine->gfx[1],
 			code % 8,
 			code / 8,
 			0, 0,
 			get_sprite_hpos(i),
-			get_sprite_vpos(i), 0);
+			get_sprite_vpos(i),
+			cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
@@ -238,12 +239,13 @@ static void draw_spaceship(running_machine *machine, bitmap_t* bitmap, const rec
 	if (y <= 0)
 		y -= (yzoom * starshp1_ship_voffset) >> 16;
 
-	drawgfxzoom_transpen(bitmap, cliprect, machine->gfx[2],
+	drawgfxzoom(bitmap, machine->gfx[2],
 		starshp1_ship_picture & 0x03,
 		starshp1_ship_explode,
 		starshp1_ship_picture & 0x80, 0,
 		x, y,
-		xzoom, yzoom, 0);
+		cliprect, TRANSPARENCY_PEN, 0,
+		xzoom, yzoom);
 }
 
 
@@ -264,7 +266,7 @@ static void draw_phasor(bitmap_t* bitmap)
 
 static int get_radius(void)
 {
-	return 6 * sqrt((double)starshp1_circle_size);  /* size calibrated by hand */
+	return 6 * sqrt(starshp1_circle_size);  /* size calibrated by hand */
 }
 static int get_circle_hpos(void)
 {
@@ -378,7 +380,7 @@ VIDEO_UPDATE( starshp1 )
 {
 	set_pens(screen->machine->colortable);
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	if (starshp1_starfield_kill == 0)
 		draw_starfield(bitmap);
@@ -422,7 +424,7 @@ VIDEO_EOF( starshp1 )
 	if (rect.max_y > helper->height - 1)
 		rect.max_y = helper->height - 1;
 
-	bitmap_fill(helper, visarea, 0);
+	fillbitmap(helper, 0, visarea);
 
 	if (starshp1_attract == 0)
 		draw_spaceship(machine, helper, visarea);

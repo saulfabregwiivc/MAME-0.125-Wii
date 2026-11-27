@@ -9,7 +9,6 @@ This file is also used by scregg.c
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/btime.h"
 
 
 UINT8 *btime_videoram;
@@ -19,13 +18,16 @@ UINT8 *lnc_charbank;
 UINT8 *bnj_backgroundram;
 UINT8 *zoar_scrollram;
 UINT8 *deco_charram;
-//UINT8 *progolf_fg_fb;
 size_t bnj_backgroundram_size;
+
+static int sprite_dirty[256];
+static int char_dirty[1024];
 
 static UINT8 btime_palette = 0;
 static UINT8 bnj_scroll1 = 0;
 static UINT8 bnj_scroll2 = 0;
 static bitmap_t *background_bitmap;
+static UINT8 lnc_sound_interrupt_enabled = 0;
 
 /***************************************************************************
 
@@ -139,21 +141,16 @@ VIDEO_START( btime )
     bnj_scroll1 = 0;
     bnj_scroll2 = 0;
     btime_palette = 0;
-
-	if (machine->gfx[0]->srcdata == NULL)
-		gfx_element_set_source(machine->gfx[0], deco_charram);
-	if (machine->gfx[1]->srcdata == NULL)
-		gfx_element_set_source(machine->gfx[1], deco_charram);
 }
 
 
 VIDEO_START( bnj )
 {
     /* the background area is twice as wide as the screen */
-    int width = 256;
-    int height = 256;
+    int width = video_screen_get_width(machine->primary_screen);
+    int height = video_screen_get_height(machine->primary_screen);
     bitmap_format format = video_screen_get_format(machine->primary_screen);
-    background_bitmap = auto_bitmap_alloc(machine, 2*width, height, format);
+    background_bitmap = auto_bitmap_alloc(2*width, height, format);
 
     VIDEO_START_CALL(btime);
 }
@@ -162,7 +159,7 @@ VIDEO_START( bnj )
 WRITE8_HANDLER( btime_paletteram_w )
 {
     /* RGB output is inverted */
-    paletteram_BBGGGRRR_w(space,offset,~data);
+    paletteram_BBGGGRRR_w(machine,offset,~data);
 }
 
 WRITE8_HANDLER( lnc_videoram_w )
@@ -216,7 +213,7 @@ WRITE8_HANDLER( lnc_mirrorvideoram_w )
     y = offset % 32;
     offset = 32 * y + x;
 
-    lnc_videoram_w(space,offset,data);
+    lnc_videoram_w(machine,offset,data);
 }
 
 WRITE8_HANDLER( btime_mirrorcolorram_w )
@@ -240,10 +237,10 @@ WRITE8_HANDLER( deco_charram_w )
     offset &= 0x1fff;
 
     /* dirty sprite */
-    gfx_element_mark_dirty(space->machine->gfx[1], offset >> 5);
+    sprite_dirty[offset >> 5] = 1;
 
     /* diry char */
-    gfx_element_mark_dirty(space->machine->gfx[0], offset >> 3);
+    char_dirty  [offset >> 3] = 1;
 }
 
 WRITE8_HANDLER( bnj_background_w )
@@ -270,7 +267,7 @@ WRITE8_HANDLER( zoar_video_control_w )
     // Bit 7   = Flip Screen
 
 	btime_palette = (data & 0x30) >> 3;
-	flip_screen_set(space->machine, data & 0x80);
+	flip_screen_set(data & 0x80);
 }
 
 WRITE8_HANDLER( btime_video_control_w )
@@ -280,7 +277,7 @@ WRITE8_HANDLER( btime_video_control_w )
     // Bit 0   = Flip screen
     // Bit 1-7 = Unknown
 
-	flip_screen_set(space->machine, data & 0x01);
+	flip_screen_set(data & 0x01);
 }
 
 WRITE8_HANDLER( bnj_video_control_w )
@@ -295,18 +292,34 @@ WRITE8_HANDLER( bnj_video_control_w )
     /* For now we just check 0x40 in DSW1, and ignore the write if we */
     /* are in upright controls mode. */
 
-    if (input_port_read(space->machine, "DSW1") & 0x40) /* cocktail mode */
-        btime_video_control_w(space, offset, data);
+    if (input_port_read_indexed(machine, 3) & 0x40) /* cocktail mode */
+        btime_video_control_w(machine, offset, data);
+}
+
+WRITE8_HANDLER( lnc_video_control_w )
+{
+    // I have a feeling that this only works by coincidence. I couldn't
+    // figure out how NMI's are disabled by the sound processor
+    lnc_sound_interrupt_enabled = data & 0x08;
+
+    bnj_video_control_w(machine, offset, data & 0x01);
 }
 
 WRITE8_HANDLER( disco_video_control_w )
 {
 	btime_palette = (data >> 2) & 0x03;
 
-	if (!(input_port_read(space->machine, "DSW1") & 0x40)) /* cocktail mode */
+	if (!(input_port_read_indexed(machine, 3) & 0x40)) /* cocktail mode */
 	{
-		flip_screen_set(space->machine, data & 0x01);
+		flip_screen_set(data & 0x01);
 	}
+}
+
+
+INTERRUPT_GEN( lnc_sound_interrupt )
+{
+    if (lnc_sound_interrupt_enabled)
+    	cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 }
 
 
@@ -324,18 +337,18 @@ static void draw_chars(running_machine *machine, bitmap_t *bitmap, const rectang
         /* check priority */
         if ((priority != -1) && (priority != ((code >> 7) & 0x01)))  continue;
 
-        if (flip_screen_get(machine))
+        if (flip_screen_get())
         {
             x = 31 - x;
-            y = 33 - y;
+            y = 31 - y;
         }
 
-        drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+        drawgfx(bitmap,machine->gfx[0],
                 code,
                 color,
-                flip_screen_get(machine),flip_screen_get(machine),
+                flip_screen_get(),flip_screen_get(),
                 8*x,8*y,
-                transparency ? 0 : -1);
+                cliprect,transparency,0);
     }
 }
 
@@ -360,10 +373,10 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
         flipx = sprite_ram[offs + 0] & 0x04;
         flipy = sprite_ram[offs + 0] & 0x02;
 
-        if (flip_screen_get(machine))
+        if (flip_screen_get())
         {
             x = 240 - x;
-            y = 256 - y + sprite_y_adjust_flip_screen;
+            y = 240 - y + sprite_y_adjust_flip_screen;
 
             flipx = !flipx;
             flipy = !flipy;
@@ -371,20 +384,22 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
         y = y - sprite_y_adjust;
 
-        drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+        drawgfx(bitmap,machine->gfx[1],
                 sprite_ram[offs + interleave],
                 color,
                 flipx,flipy,
-                x, y,0);
+                x, y,
+                cliprect,TRANSPARENCY_PEN,0);
 
-        y = y + (flip_screen_get(machine) ? -256 : 256);
+        y = y + (flip_screen_get() ? -256 : 256);
 
         // Wrap around
-        drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+        drawgfx(bitmap,machine->gfx[1],
                 sprite_ram[offs + interleave],
                 color,
                 flipx,flipy,
-                x,y,0);
+                x,y,
+                cliprect,TRANSPARENCY_PEN,0);
     }
 }
 
@@ -392,7 +407,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 static void draw_background(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, UINT8* tmap, UINT8 color)
 {
     int i;
-    const UINT8 *gfx = memory_region(machine, "bg_map");
+
     int scroll = -(bnj_scroll2 | ((bnj_scroll1 & 0x03) << 8));
 
     // One extra iteration for wrap around
@@ -401,7 +416,7 @@ static void draw_background(running_machine *machine, bitmap_t *bitmap, const re
 		offs_t offs;
         offs_t tileoffset = tmap[i & 3] * 0x100;
 
-        // Skip if this tile is completely off the screen
+        // Skip if this title is completely off the screen
         if (scroll > 256)  break;
         if (scroll < -256) continue;
 
@@ -410,17 +425,55 @@ static void draw_background(running_machine *machine, bitmap_t *bitmap, const re
             int x = 240 - (16 * (offs / 16) + scroll);
             int y = 16 * (offs % 16);
 
-            if (flip_screen_get(machine))
+            if (flip_screen_get())
             {
                 x = 240 - x;
-                y = 256 - y;
+                y = 240 - y;
             }
 
-            drawgfx_opaque(bitmap, cliprect,machine->gfx[2],
-                    gfx[tileoffset + offs],
+            drawgfx(bitmap, machine->gfx[2],
+                    memory_region(REGION_GFX3)[tileoffset + offs],
                     color,
-                    flip_screen_get(machine),flip_screen_get(machine),
-                    x,y);
+                    flip_screen_get(),flip_screen_get(),
+                    x,y,
+                    cliprect,TRANSPARENCY_NONE,0);
+        }
+    }
+}
+
+
+static void decode_modified(running_machine *machine, UINT8 *sprite_ram, int interleave)
+{
+    int i,offs;
+
+
+    /* decode dirty characters */
+    for (offs = btime_videoram_size - 1;offs >= 0;offs--)
+    {
+        int code;
+
+        code = btime_videoram[offs] + 256 * (btime_colorram[offs] & 3);
+
+        if (char_dirty[code])
+        {
+            decodechar(machine->gfx[0],code,deco_charram);
+
+            char_dirty[code] = 0;
+        }
+    }
+
+    /* decode dirty sprites */
+    for (i = 0, offs = 0;i < 8; i++, offs += 4*interleave)
+    {
+        int code;
+
+        code  = sprite_ram[offs + interleave];
+
+        if (sprite_dirty[code])
+        {
+            decodechar(machine->gfx[1],code,deco_charram);
+
+            sprite_dirty[code] = 0;
         }
     }
 }
@@ -435,7 +488,7 @@ VIDEO_UPDATE( btime )
         // Generate tile map
         static UINT8 btime_tilemap[4];
 
-        if (flip_screen_get(screen->machine))
+        if (flip_screen_get())
             start = 0;
         else
             start = 1;
@@ -447,10 +500,10 @@ VIDEO_UPDATE( btime )
         }
 
         draw_background(screen->machine, bitmap, cliprect, btime_tilemap, 0);
-        draw_chars(screen->machine, bitmap, cliprect, TRUE, 0, -1);
+        draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_PEN, 0, -1);
     }
     else
-        draw_chars(screen->machine, bitmap, cliprect, FALSE, 0, -1);
+        draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_NONE, 0, -1);
 
     draw_sprites(screen->machine, bitmap, cliprect, 0, 1, 0, btime_videoram, 0x20);
 
@@ -460,7 +513,7 @@ VIDEO_UPDATE( btime )
 
 VIDEO_UPDATE( eggs )
 {
-    draw_chars(screen->machine, bitmap, cliprect, FALSE, 0, -1);
+    draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_NONE, 0, -1);
     draw_sprites(screen->machine, bitmap, cliprect, 0, 0, 0, btime_videoram, 0x20);
 
 	return 0;
@@ -469,7 +522,7 @@ VIDEO_UPDATE( eggs )
 
 VIDEO_UPDATE( lnc )
 {
-    draw_chars(screen->machine, bitmap, cliprect, FALSE, 0, -1);
+    draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_NONE, 0, -1);
     draw_sprites(screen->machine, bitmap, cliprect, 0, 1, 2, btime_videoram, 0x20);
 
 	return 0;
@@ -481,10 +534,10 @@ VIDEO_UPDATE( zoar )
     if (bnj_scroll1 & 0x04)
     {
         draw_background(screen->machine, bitmap, cliprect, zoar_scrollram, btime_palette);
-        draw_chars(screen->machine, bitmap, cliprect, TRUE, btime_palette + 1, -1);
+        draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_PEN, btime_palette + 1, -1);
     }
     else
-        draw_chars(screen->machine, bitmap, cliprect, FALSE, btime_palette + 1, -1);
+        draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_NONE, btime_palette + 1, -1);
 
     /* The order is important for correct priorities */
     draw_sprites(screen->machine, bitmap, cliprect, btime_palette + 1, 1, 2, btime_videoram + 0x1f, 0x20);
@@ -508,34 +561,35 @@ VIDEO_UPDATE( bnj )
             sy = 16 * (((offs % 0x100) < 0x80) ? offs % 8 : (offs % 8) + 8);
             sx = 496 - sx;
 
-            if (flip_screen_get(screen->machine))
+            if (flip_screen_get())
             {
                 sx = 496 - sx;
-                sy = 256 - sy;
+                sy = 240 - sy;
             }
 
-            drawgfx_opaque(background_bitmap, 0, screen->machine->gfx[2],
+            drawgfx(background_bitmap, screen->machine->gfx[2],
                     (bnj_backgroundram[offs] >> 4) + ((offs & 0x80) >> 3) + 32,
                     0,
-                    flip_screen_get(screen->machine), flip_screen_get(screen->machine),
-                    sx, sy);
+                    flip_screen_get(), flip_screen_get(),
+                    sx, sy,
+                    0, TRANSPARENCY_NONE, 0);
         }
 
         /* copy the background bitmap to the screen */
         scroll = (bnj_scroll1 & 0x02) * 128 + 511 - bnj_scroll2;
-        if (!flip_screen_get(screen->machine))
+        if (!flip_screen_get())
             scroll = 767-scroll;
         copyscrollbitmap(bitmap, background_bitmap, 1, &scroll, 0, 0, cliprect);
 
         /* copy the low priority characters followed by the sprites
            then the high priority characters */
-        draw_chars(screen->machine, bitmap, cliprect, TRUE, 0, 1);
+        draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_PEN, 0, 1);
         draw_sprites(screen->machine, bitmap, cliprect, 0, 0, 0, btime_videoram, 0x20);
-        draw_chars(screen->machine, bitmap, cliprect, TRUE, 0, 0);
+        draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_PEN, 0, 0);
     }
     else
     {
-        draw_chars(screen->machine, bitmap, cliprect, FALSE, 0, -1);
+        draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_NONE, 0, -1);
         draw_sprites(screen->machine, bitmap, cliprect, 0, 0, 0, btime_videoram, 0x20);
     }
 
@@ -554,20 +608,21 @@ VIDEO_UPDATE( cookrace )
         sx = 31 - (offs / 32);
         sy = offs % 32;
 
-        if (flip_screen_get(screen->machine))
+        if (flip_screen_get())
         {
             sx = 31 - sx;
-            sy = 33 - sy;
+            sy = 31 - sy;
         }
 
-        drawgfx_opaque(bitmap, cliprect, screen->machine->gfx[2],
+        drawgfx(bitmap, screen->machine->gfx[2],
                 bnj_backgroundram[offs],
                 0,
-                flip_screen_get(screen->machine), flip_screen_get(screen->machine),
-                8*sx,8*sy);
+                flip_screen_get(), flip_screen_get(),
+                8*sx,8*sy,
+                cliprect, TRANSPARENCY_NONE, 0);
     }
 
-    draw_chars(screen->machine, bitmap, cliprect, TRUE, 0, -1);
+    draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_PEN, 0, -1);
     draw_sprites(screen->machine, bitmap, cliprect, 0, 1, 0, btime_videoram, 0x20);
 
 	return 0;
@@ -576,8 +631,19 @@ VIDEO_UPDATE( cookrace )
 
 VIDEO_UPDATE( disco )
 {
-    draw_chars(screen->machine, bitmap, cliprect, FALSE, btime_palette, -1);
+    decode_modified(screen->machine, spriteram, 1);
+    draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_NONE, btime_palette, -1);
     draw_sprites(screen->machine, bitmap, cliprect, btime_palette, 0, 0, spriteram, 1);
+
+	return 0;
+}
+
+
+VIDEO_UPDATE( progolf )
+{
+	decode_modified(screen->machine, spriteram, 1);
+	draw_chars(screen->machine, bitmap, cliprect, TRANSPARENCY_NONE, /*btime_palette*/0, -1);
+//  draw_sprites(screen->machine, bitmap, cliprect, 0/*btime_palette*/, 0, 0, spriteram, 1);
 
 	return 0;
 }

@@ -27,11 +27,11 @@ static tilemap *fix_tilemap,*pf1_tilemap,*pf2_tilemap;
 static const UINT8 *scale_table_ptr;
 static UINT8 scale_line_count;
 
-UINT16 *bbusters_pf1_data,*bbusters_pf2_data,*bbusters_pf1_scroll_data,*bbusters_pf2_scroll_data;
+UINT16 *bbuster_pf1_data,*bbuster_pf2_data,*bbuster_pf1_scroll_data,*bbuster_pf2_scroll_data;
 
 /******************************************************************************/
 
-static TILE_GET_INFO( get_bbusters_tile_info )
+static TILE_GET_INFO( get_bbuster_tile_info )
 {
 	UINT16 tile=videoram16[tile_index];
 	SET_TILE_INFO(0,tile&0xfff,tile>>12,0);
@@ -39,31 +39,31 @@ static TILE_GET_INFO( get_bbusters_tile_info )
 
 static TILE_GET_INFO( get_pf1_tile_info )
 {
-	UINT16 tile=bbusters_pf1_data[tile_index];
+	UINT16 tile=bbuster_pf1_data[tile_index];
 	SET_TILE_INFO(3,tile&0xfff,tile>>12,0);
 }
 
 static TILE_GET_INFO( get_pf2_tile_info )
 {
-	UINT16 tile=bbusters_pf2_data[tile_index];
+	UINT16 tile=bbuster_pf2_data[tile_index];
 	SET_TILE_INFO(4,tile&0xfff,tile>>12,0);
 }
 
-WRITE16_HANDLER( bbusters_video_w )
+WRITE16_HANDLER( bbuster_video_w )
 {
 	COMBINE_DATA(&videoram16[offset]);
 	tilemap_mark_tile_dirty(fix_tilemap,offset);
 }
 
-WRITE16_HANDLER( bbusters_pf1_w )
+WRITE16_HANDLER( bbuster_pf1_w )
 {
-	COMBINE_DATA(&bbusters_pf1_data[offset]);
+	COMBINE_DATA(&bbuster_pf1_data[offset]);
 	tilemap_mark_tile_dirty(pf1_tilemap,offset);
 }
 
-WRITE16_HANDLER( bbusters_pf2_w )
+WRITE16_HANDLER( bbuster_pf2_w )
 {
-	COMBINE_DATA(&bbusters_pf2_data[offset]);
+	COMBINE_DATA(&bbuster_pf2_data[offset]);
 	tilemap_mark_tile_dirty(pf2_tilemap,offset);
 }
 
@@ -71,9 +71,9 @@ WRITE16_HANDLER( bbusters_pf2_w )
 
 VIDEO_START( bbuster )
 {
-	fix_tilemap = tilemap_create(machine, get_bbusters_tile_info,tilemap_scan_rows,8,8,32,32);
-	pf1_tilemap = tilemap_create(machine, get_pf1_tile_info,tilemap_scan_cols,16,16,128,32);
-	pf2_tilemap = tilemap_create(machine, get_pf2_tile_info,tilemap_scan_cols,16,16,128,32);
+	fix_tilemap = tilemap_create(get_bbuster_tile_info,tilemap_scan_rows,8,8,32,32);
+	pf1_tilemap = tilemap_create(get_pf1_tile_info,tilemap_scan_cols,16,16,128,32);
+	pf2_tilemap = tilemap_create(get_pf2_tile_info,tilemap_scan_cols,16,16,128,32);
 
 	tilemap_set_transparent_pen(pf1_tilemap, 15);
 	tilemap_set_transparent_pen(fix_tilemap, 15);
@@ -81,9 +81,9 @@ VIDEO_START( bbuster )
 
 VIDEO_START( mechatt )
 {
-	fix_tilemap = tilemap_create(machine, get_bbusters_tile_info,tilemap_scan_rows,8,8,32,32);
-	pf1_tilemap = tilemap_create(machine, get_pf1_tile_info,tilemap_scan_cols,16,16,256,32);
-	pf2_tilemap = tilemap_create(machine, get_pf2_tile_info,tilemap_scan_cols,16,16,256,32);
+	fix_tilemap = tilemap_create(get_bbuster_tile_info,tilemap_scan_rows,8,8,32,32);
+	pf1_tilemap = tilemap_create(get_pf1_tile_info,tilemap_scan_cols,16,16,256,32);
+	pf2_tilemap = tilemap_create(get_pf2_tile_info,tilemap_scan_cols,16,16,256,32);
 
 	tilemap_set_transparent_pen(pf1_tilemap, 15);
 	tilemap_set_transparent_pen(fix_tilemap, 15);
@@ -108,7 +108,7 @@ VIDEO_START( mechatt )
 
 INLINE const UINT8 *get_source_ptr(gfx_element *gfx, UINT32 sprite, int dx, int dy, int block)
 {
-	int code=0;
+	int source_base,code=0;
 
 	/* Get a tile index from the x,y position in the block */
 	switch (block)
@@ -141,7 +141,8 @@ INLINE const UINT8 *get_source_ptr(gfx_element *gfx, UINT32 sprite, int dx, int 
 		break;
 	}
 
-	return gfx_element_get_data(gfx, (sprite+code) % gfx->total_elements) + ((dy%16) * gfx->line_modulo);
+	source_base=((sprite+code) % gfx->total_elements) * 16;
+	return gfx->gfxdata + ((source_base+(dy%16)) * gfx->line_modulo);
 }
 
 static void bbusters_draw_block(running_machine *machine, bitmap_t *dest,int x,int y,int size,int flipx,int flipy,UINT32 sprite,int color,int bank,int block)
@@ -192,7 +193,7 @@ static void bbusters_draw_block(running_machine *machine, bitmap_t *dest,int x,i
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const UINT16 *source, int bank, int colval, int colmask)
 {
-	const UINT8 *scale_table=memory_region(machine, "user1");
+	const UINT8 *scale_table=memory_region(REGION_USER1);
 	int offs;
 
 	for (offs = 0;offs <0x800 ;offs += 4) {
@@ -267,10 +268,10 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const UINT1
 
 VIDEO_UPDATE( bbuster )
 {
-	tilemap_set_scrollx( pf1_tilemap,0, bbusters_pf1_scroll_data[0] );
-	tilemap_set_scrolly( pf1_tilemap,0, bbusters_pf1_scroll_data[1] );
-	tilemap_set_scrollx( pf2_tilemap,0, bbusters_pf2_scroll_data[0] );
-	tilemap_set_scrolly( pf2_tilemap,0, bbusters_pf2_scroll_data[1] );
+	tilemap_set_scrollx( pf1_tilemap,0, bbuster_pf1_scroll_data[0] );
+	tilemap_set_scrolly( pf1_tilemap,0, bbuster_pf1_scroll_data[1] );
+	tilemap_set_scrollx( pf2_tilemap,0, bbuster_pf2_scroll_data[0] );
+	tilemap_set_scrolly( pf2_tilemap,0, bbuster_pf2_scroll_data[1] );
 
 	tilemap_draw(bitmap,cliprect,pf2_tilemap,0,0);
 //  draw_sprites(screen->machine,bitmap,buffered_spriteram16_2,2,0x8,0x8);
@@ -283,10 +284,10 @@ VIDEO_UPDATE( bbuster )
 
 VIDEO_UPDATE( mechatt )
 {
-	tilemap_set_scrollx( pf1_tilemap,0, bbusters_pf1_scroll_data[0] );
-	tilemap_set_scrolly( pf1_tilemap,0, bbusters_pf1_scroll_data[1] );
-	tilemap_set_scrollx( pf2_tilemap,0, bbusters_pf2_scroll_data[0] );
-	tilemap_set_scrolly( pf2_tilemap,0, bbusters_pf2_scroll_data[1] );
+	tilemap_set_scrollx( pf1_tilemap,0, bbuster_pf1_scroll_data[0] );
+	tilemap_set_scrolly( pf1_tilemap,0, bbuster_pf1_scroll_data[1] );
+	tilemap_set_scrollx( pf2_tilemap,0, bbuster_pf2_scroll_data[0] );
+	tilemap_set_scrolly( pf2_tilemap,0, bbuster_pf2_scroll_data[1] );
 
 	tilemap_draw(bitmap,cliprect,pf2_tilemap,0,0);
 	tilemap_draw(bitmap,cliprect,pf1_tilemap,0,0);

@@ -16,6 +16,10 @@ Based on G65C816 CPU Emulator by Karl Stenerud
 
 #define ADDRESS_24BIT(A) ((A)&0xffffff)
 
+#ifndef INLINE
+#define INLINE static
+#endif
+
 typedef struct
 {
 	unsigned char name;
@@ -434,8 +438,8 @@ int m7700_disassemble(char* buff, unsigned int pc, unsigned int pb, const UINT8 
 		case RELW:
 		case PER :
 			var = read_16(oprom,1);
+			sprintf(ptr, " %06x (%s)", pb | ((pc + 1 + var)&0xffff), int_16_str(var));
 			length += 2;
-			sprintf(ptr, " %06x (%s)", pb | ((pc + length + var)&0xffff), int_16_str(var));
 			break;
 		case IMM :
 			if((opcode->flag == M && !m_flag) || (opcode->flag == X && !x_flag))
@@ -608,9 +612,3 @@ int m7700_disassemble(char* buff, unsigned int pc, unsigned int pb, const UINT8 
 
 	return length | flags | DASMFLAG_SUPPORTED;
 }
-
-CPU_DISASSEMBLE( m37710_generic )
-{
-	return m7700_disassemble(buffer, (pc&0xffff), pc>>16, oprom, 0, 0);
-}
-

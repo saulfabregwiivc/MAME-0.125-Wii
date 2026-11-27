@@ -82,7 +82,7 @@ WRITE8_HANDLER( yunsung8_videoram_w )
 		color = RAM[offset & ~1] | (RAM[offset | 1] << 8);
 
 		/* BBBBBGGGGGRRRRRx */
-		palette_set_color_rgb(space->machine, offset/2 + (bank ? 0x400:0), pal5bit(color >> 0), pal5bit(color >> 5), pal5bit(color >> 10));
+		palette_set_color_rgb(machine, offset/2 + (bank ? 0x400:0), pal5bit(color >> 0), pal5bit(color >> 5), pal5bit(color >> 10));
 	}
 	else
 	{
@@ -102,7 +102,7 @@ WRITE8_HANDLER( yunsung8_videoram_w )
 
 WRITE8_HANDLER( yunsung8_flipscreen_w )
 {
-	tilemap_set_flip_all(space->machine, (data & 1) ? (TILEMAP_FLIPX|TILEMAP_FLIPY) : 0);
+	tilemap_set_flip(ALL_TILEMAPS, (data & 1) ? (TILEMAP_FLIPX|TILEMAP_FLIPY) : 0);
 }
 
 
@@ -165,10 +165,10 @@ static TILE_GET_INFO( get_tile_info_1 )
 
 VIDEO_START( yunsung8 )
 {
-	tilemap_0 = tilemap_create(	machine, get_tile_info_0, tilemap_scan_rows,
+	tilemap_0 = tilemap_create(	get_tile_info_0, tilemap_scan_rows,
 								 8,8, DIM_NX_0, DIM_NY_0 );
 
-	tilemap_1 = tilemap_create(	machine, get_tile_info_1, tilemap_scan_rows,
+	tilemap_1 = tilemap_create(	get_tile_info_1, tilemap_scan_rows,
 								 8,8, DIM_NX_1, DIM_NY_1 );
 
 		tilemap_set_transparent_pen(tilemap_1,0);
@@ -189,17 +189,17 @@ VIDEO_UPDATE( yunsung8 )
 	int layers_ctrl = (~yunsung8_layers_ctrl) >> 4;
 
 #ifdef MAME_DEBUG
-if (input_code_pressed(screen->machine, KEYCODE_Z))
+if (input_code_pressed(KEYCODE_Z))
 {
 	int msk = 0;
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
+	if (input_code_pressed(KEYCODE_Q))	msk |= 1;
+	if (input_code_pressed(KEYCODE_W))	msk |= 2;
 	if (msk != 0) layers_ctrl &= msk;
 }
 #endif
 
 	if (layers_ctrl&1)	tilemap_draw(bitmap,cliprect, tilemap_0, 0,0);
-	else				bitmap_fill(bitmap,cliprect,0);
+	else				fillbitmap(bitmap,0,cliprect);
 
 	if (layers_ctrl&2)	tilemap_draw(bitmap,cliprect, tilemap_1, 0,0);
 	return 0;

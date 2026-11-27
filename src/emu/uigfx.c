@@ -10,11 +10,11 @@
 *********************************************************************/
 
 #include "ui.h"
-#include "uiinput.h"
 #include "render.h"
 #include "rendfont.h"
 #include "rendutil.h"
 #include "uigfx.h"
+#include "deprecat.h"
 
 
 
@@ -78,19 +78,19 @@ static ui_gfx_state ui_gfx;
 static void ui_gfx_exit(running_machine *machine);
 
 /* palette handling */
-static void palette_handle_keys(running_machine *machine, ui_gfx_state *state);
-static void palette_handler(running_machine *machine, ui_gfx_state *state);
+static void palette_handle_keys(ui_gfx_state *state);
+static void palette_handler(ui_gfx_state *state);
 
 /* graphics set handling */
-static void gfxset_handle_keys(running_machine *machine, ui_gfx_state *state, int xcells, int ycells);
-static void gfxset_draw_item(running_machine *machine, const gfx_element *gfx, int index, bitmap_t *bitmap, int dstx, int dsty, int color, int rotate);
-static void gfxset_update_bitmap(running_machine *machine, ui_gfx_state *state, int xcells, int ycells, gfx_element *gfx);
-static void gfxset_handler(running_machine *machine, ui_gfx_state *state);
+static void gfxset_handle_keys(ui_gfx_state *state, int xcells, int ycells);
+static void gfxset_draw_item(const gfx_element *gfx, int index, bitmap_t *bitmap, int dstx, int dsty, int color, int rotate);
+static void gfxset_update_bitmap(ui_gfx_state *state, int xcells, int ycells, gfx_element *gfx);
+static void gfxset_handler(ui_gfx_state *state);
 
 /* tilemap handling */
-static void tilemap_handle_keys(running_machine *machine, ui_gfx_state *state, int viswidth, int visheight);
-static void tilemap_update_bitmap(running_machine *machine, ui_gfx_state *state, int width, int height);
-static void tilemap_handler(running_machine *machine, ui_gfx_state *state);
+static void tilemap_handle_keys(ui_gfx_state *state, int viswidth, int visheight);
+static void tilemap_update_bitmap(ui_gfx_state *state, int width, int height);
+static void tilemap_handler(ui_gfx_state *state);
 
 
 
@@ -155,7 +155,7 @@ UINT32 ui_gfx_ui_handler(running_machine *machine, UINT32 uistate)
 	ui_gfx_state *state = &ui_gfx;
 
 	/* if we have nothing, implicitly cancel */
-	if (machine->config->total_colors == 0 && machine->colortable == NULL && machine->gfx[0] == NULL && tilemap_count(machine) == 0)
+	if (machine->config->total_colors == 0 && machine->colortable == NULL && machine->gfx[0] == NULL && tilemap_count() == 0)
 		goto cancel;
 
 	/* if we're not paused, mark the bitmap dirty */
@@ -170,7 +170,7 @@ again:
 			/* if we have a palette, display it */
 			if (machine->config->total_colors > 0)
 			{
-				palette_handler(machine, state);
+				palette_handler(state);
 				break;
 			}
 
@@ -181,7 +181,7 @@ again:
 			/* if we have graphics sets, display them */
 			if (machine->gfx[0] != NULL)
 			{
-				gfxset_handler(machine, state);
+				gfxset_handler(state);
 				break;
 			}
 
@@ -190,9 +190,9 @@ again:
 
 		case 2:
 			/* if we have tilemaps, display them */
-			if (tilemap_count(machine) > 0)
+			if (tilemap_count() > 0)
 			{
-				tilemap_handler(machine, state);
+				tilemap_handler(state);
 				break;
 			}
 
@@ -201,16 +201,16 @@ again:
 	}
 
 	/* handle keys */
-	if (ui_input_pressed(machine, IPT_UI_SELECT))
+	if (input_ui_pressed(IPT_UI_SELECT))
 	{
 		state->mode = (state->mode + 1) % 3;
 		state->bitmap_dirty = TRUE;
 	}
 
-	if (ui_input_pressed(machine, IPT_UI_PAUSE))
+	if (input_ui_pressed(IPT_UI_PAUSE))
 		mame_pause(machine, !mame_is_paused(machine));
 
-	if (ui_input_pressed(machine, IPT_UI_CANCEL) || ui_input_pressed(machine, IPT_UI_SHOW_GFX))
+	if (input_ui_pressed(IPT_UI_CANCEL) || input_ui_pressed(IPT_UI_SHOW_GFX))
 		goto cancel;
 
 	return uistate;
@@ -233,11 +233,11 @@ cancel:
     viewer
 -------------------------------------------------*/
 
-static void palette_handler(running_machine *machine, ui_gfx_state *state)
+static void palette_handler(ui_gfx_state *state)
 {
-	int total = state->palette.which ? colortable_palette_get_size(machine->colortable) : machine->config->total_colors;
+	int total = state->palette.which ? colortable_palette_get_size(Machine->colortable) : Machine->config->total_colors;
 	const char *title = state->palette.which ? "COLORTABLE" : "PALETTE";
-	const rgb_t *raw_color = palette_entry_list_raw(machine->palette);
+	const rgb_t *raw_color = palette_entry_list_raw(Machine->palette);
 	render_font *ui_font = ui_get_font();
 	float cellwidth, cellheight;
 	float chwidth, chheight;
@@ -275,7 +275,7 @@ static void palette_handler(running_machine *machine, ui_gfx_state *state)
 		x0 = boxbounds.x0 - (0.5f - 0.5f * (titlewidth + chwidth));
 
 	/* go ahead and draw the outer box now */
-	ui_draw_outlined_box(boxbounds.x0 - x0, boxbounds.y0, boxbounds.x1 + x0, boxbounds.y1, UI_GFXVIEWER_BG_COLOR);
+	ui_draw_outlined_box(boxbounds.x0 - x0, boxbounds.y0, boxbounds.x1 + x0, boxbounds.y1, UI_FILLCOLOR);
 
 	/* draw the title */
 	x0 = 0.5f - 0.5f * titlewidth;
@@ -336,7 +336,7 @@ static void palette_handler(running_machine *machine, ui_gfx_state *state)
 			int index = state->palette.offset + y * state->palette.count + x;
 			if (index < total)
 			{
-				pen_t pen = state->palette.which ? colortable_palette_get_color(machine->colortable, index) : raw_color[index];
+				pen_t pen = state->palette.which ? colortable_palette_get_color(Machine->colortable, index) : raw_color[index];
 				render_ui_add_rect(cellboxbounds.x0 + x * cellwidth, cellboxbounds.y0 + y * cellheight,
 									cellboxbounds.x0 + (x + 1) * cellwidth, cellboxbounds.y0 + (y + 1) * cellheight,
 									0xff000000 | pen, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
@@ -344,7 +344,7 @@ static void palette_handler(running_machine *machine, ui_gfx_state *state)
 		}
 
 	/* handle keys */
-	palette_handle_keys(machine, state);
+	palette_handle_keys(state);
 }
 
 
@@ -353,15 +353,15 @@ static void palette_handler(running_machine *machine, ui_gfx_state *state)
     palette viewer
 -------------------------------------------------*/
 
-static void palette_handle_keys(running_machine *machine, ui_gfx_state *state)
+static void palette_handle_keys(ui_gfx_state *state)
 {
 	int rowcount, screencount;
 	int total;
 
 	/* handle zoom (minus,plus) */
-	if (ui_input_pressed(machine, IPT_UI_ZOOM_OUT))
+	if (input_ui_pressed(IPT_UI_ZOOM_OUT))
 		state->palette.count /= 2;
-	if (ui_input_pressed(machine, IPT_UI_ZOOM_IN))
+	if (input_ui_pressed(IPT_UI_ZOOM_IN))
 		state->palette.count *= 2;
 
 	/* clamp within range */
@@ -371,36 +371,36 @@ static void palette_handle_keys(running_machine *machine, ui_gfx_state *state)
 		state->palette.count = 64;
 
 	/* handle colormap selection (open bracket,close bracket) */
-	if (ui_input_pressed(machine, IPT_UI_PREV_GROUP))
+	if (input_ui_pressed(IPT_UI_PREV_GROUP))
 		state->palette.which--;
-	if (ui_input_pressed(machine, IPT_UI_NEXT_GROUP))
+	if (input_ui_pressed(IPT_UI_NEXT_GROUP))
 		state->palette.which++;
 
 	/* clamp within range */
 	if (state->palette.which < 0)
 		state->palette.which = 1;
-	if (state->palette.which > (int)(machine->colortable != NULL))
-		state->palette.which = (int)(machine->colortable != NULL);
+	if (state->palette.which > (Machine->colortable != NULL))
+		state->palette.which = (Machine->colortable != NULL);
 
 	/* cache some info in locals */
-	total = state->palette.which ? colortable_palette_get_size(machine->colortable) : machine->config->total_colors;
+	total = state->palette.which ? colortable_palette_get_size(Machine->colortable) : Machine->config->total_colors;
 
 	/* determine number of entries per row and total */
 	rowcount = state->palette.count;
 	screencount = rowcount * rowcount;
 
 	/* handle keyboard navigation */
-	if (ui_input_pressed_repeat(machine, IPT_UI_UP, 4))
+	if (input_ui_pressed_repeat(IPT_UI_UP, 4))
 		state->palette.offset -= rowcount;
-	if (ui_input_pressed_repeat(machine, IPT_UI_DOWN, 4))
+	if (input_ui_pressed_repeat(IPT_UI_DOWN, 4))
 		state->palette.offset += rowcount;
-	if (ui_input_pressed_repeat(machine, IPT_UI_PAGE_UP, 6))
+	if (input_ui_pressed_repeat(IPT_UI_PAGE_UP, 6))
 		state->palette.offset -= screencount;
-	if (ui_input_pressed_repeat(machine, IPT_UI_PAGE_DOWN, 6))
+	if (input_ui_pressed_repeat(IPT_UI_PAGE_DOWN, 6))
 		state->palette.offset += screencount;
-	if (ui_input_pressed_repeat(machine, IPT_UI_HOME, 4))
+	if (input_ui_pressed_repeat(IPT_UI_HOME, 4))
 		state->palette.offset = 0;
-	if (ui_input_pressed_repeat(machine, IPT_UI_END, 4))
+	if (input_ui_pressed_repeat(IPT_UI_END, 4))
 		state->palette.offset = total;
 
 	/* clamp within range */
@@ -421,16 +421,16 @@ static void palette_handle_keys(running_machine *machine, ui_gfx_state *state)
     viewer
 -------------------------------------------------*/
 
-static void gfxset_handler(running_machine *machine, ui_gfx_state *state)
+static void gfxset_handler(ui_gfx_state *state)
 {
 	render_font *ui_font = ui_get_font();
 	int set = state->gfxset.set;
-	gfx_element *gfx = machine->gfx[set];
+	gfx_element *gfx = Machine->gfx[set];
 	float fullwidth, fullheight;
 	float cellwidth, cellheight;
 	float chwidth, chheight;
 	float titlewidth;
-	//float cellaspect;
+	float cellaspect;
 	float x0, y0;
 	render_bounds cellboxbounds;
 	render_bounds boxbounds;
@@ -497,7 +497,7 @@ static void gfxset_handler(running_machine *machine, ui_gfx_state *state)
 	/* compute the size of a single cell at this pixel scale factor, as well as the aspect ratio */
 	cellwidth = (cellboxwidth / (float)xcells) / (float)targwidth;
 	cellheight = (cellboxheight / (float)ycells) / (float)targheight;
-	//cellaspect = cellwidth / cellheight;
+	cellaspect = cellwidth / cellheight;
 
 	/* working from the new width/height, recompute the boxbounds */
 	fullwidth = (float)cellboxwidth / (float)targwidth + 6.5f * chwidth;
@@ -510,7 +510,7 @@ static void gfxset_handler(running_machine *machine, ui_gfx_state *state)
 	boxbounds.y1 = boxbounds.y0 + fullheight;
 
 	/* figure out the title and expand the outer box to fit */
-	for (x = 0; x < MAX_GFX_ELEMENTS && machine->gfx[x] != NULL; x++) ;
+	for (x = 0; x < MAX_GFX_ELEMENTS && Machine->gfx[x] != NULL; x++) ;
 	sprintf(title, "GFX %d/%d %dx%d COLOR %X", state->gfxset.set, x - 1, gfx->width, gfx->height, state->gfxset.color[set]);
 	titlewidth = render_font_get_string_width(ui_font, chheight, render_get_ui_aspect(), title);
 	x0 = 0.0f;
@@ -518,7 +518,7 @@ static void gfxset_handler(running_machine *machine, ui_gfx_state *state)
 		x0 = boxbounds.x0 - (0.5f - 0.5f * (titlewidth + chwidth));
 
 	/* go ahead and draw the outer box now */
-	ui_draw_outlined_box(boxbounds.x0 - x0, boxbounds.y0, boxbounds.x1 + x0, boxbounds.y1, UI_GFXVIEWER_BG_COLOR);
+	ui_draw_outlined_box(boxbounds.x0 - x0, boxbounds.y0, boxbounds.x1 + x0, boxbounds.y1, UI_FILLCOLOR);
 
 	/* draw the title */
 	x0 = 0.5f - 0.5f * titlewidth;
@@ -569,7 +569,7 @@ static void gfxset_handler(running_machine *machine, ui_gfx_state *state)
 		}
 
 	/* update the bitmap */
-	gfxset_update_bitmap(machine, state, xcells, ycells, gfx);
+	gfxset_update_bitmap(state, xcells, ycells, gfx);
 
 	/* add the final quad */
 	render_ui_add_quad(boxbounds.x0 + 6.0f * chwidth, boxbounds.y0 + 3.5f * chheight,
@@ -578,34 +578,34 @@ static void gfxset_handler(running_machine *machine, ui_gfx_state *state)
 						ARGB_WHITE, state->texture, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
 
 	/* handle keyboard navigation before drawing */
-	gfxset_handle_keys(machine, state, xcells, ycells);
+	gfxset_handle_keys(state, xcells, ycells);
 }
 
 
 /*-------------------------------------------------
-    gfxset_handle_keys - handle keys for the
-    graphics viewer
+    gfxset_handler - handle keys for the graphics
+    viewer
 -------------------------------------------------*/
 
-static void gfxset_handle_keys(running_machine *machine, ui_gfx_state *state, int xcells, int ycells)
+static void gfxset_handle_keys(ui_gfx_state *state, int xcells, int ycells)
 {
 	ui_gfx_state oldstate = *state;
 	gfx_element *gfx;
 	int temp, set;
 
 	/* handle gfxset selection (open bracket,close bracket) */
-	if (ui_input_pressed(machine, IPT_UI_PREV_GROUP))
+	if (input_ui_pressed(IPT_UI_PREV_GROUP))
 	{
 		for (temp = state->gfxset.set - 1; temp >= 0; temp--)
-			if (machine->gfx[temp] != NULL)
+			if (Machine->gfx[temp] != NULL)
 				break;
 		if (temp >= 0)
 			state->gfxset.set = temp;
 	}
-	if (ui_input_pressed(machine, IPT_UI_NEXT_GROUP))
+	if (input_ui_pressed(IPT_UI_NEXT_GROUP))
 	{
 		for (temp = state->gfxset.set + 1; temp < MAX_GFX_ELEMENTS; temp++)
-			if (machine->gfx[temp] != NULL)
+			if (Machine->gfx[temp] != NULL)
 				break;
 		if (temp < MAX_GFX_ELEMENTS)
 			state->gfxset.set = temp;
@@ -613,12 +613,12 @@ static void gfxset_handle_keys(running_machine *machine, ui_gfx_state *state, in
 
 	/* cache some info in locals */
 	set = state->gfxset.set;
-	gfx = machine->gfx[set];
+	gfx = Machine->gfx[set];
 
 	/* handle cells per line (minus,plus) */
-	if (ui_input_pressed(machine, IPT_UI_ZOOM_OUT))
+	if (input_ui_pressed(IPT_UI_ZOOM_OUT))
 		state->gfxset.count[set] = xcells - 1;
-	if (ui_input_pressed(machine, IPT_UI_ZOOM_IN))
+	if (input_ui_pressed(IPT_UI_ZOOM_IN))
 		state->gfxset.count[set] = xcells + 1;
 
 	/* clamp within range */
@@ -628,21 +628,21 @@ static void gfxset_handle_keys(running_machine *machine, ui_gfx_state *state, in
 		state->gfxset.count[set] = 32;
 
 	/* handle rotation (R) */
-	if (ui_input_pressed(machine, IPT_UI_ROTATE))
+	if (input_ui_pressed(IPT_UI_ROTATE))
 		state->gfxset.rotate[set] = orientation_add(ROT90, state->gfxset.rotate[set]);
 
 	/* handle navigation within the cells (up,down,pgup,pgdown) */
-	if (ui_input_pressed_repeat(machine, IPT_UI_UP, 4))
+	if (input_ui_pressed_repeat(IPT_UI_UP, 4))
 		state->gfxset.offset[set] -= xcells;
-	if (ui_input_pressed_repeat(machine, IPT_UI_DOWN, 4))
+	if (input_ui_pressed_repeat(IPT_UI_DOWN, 4))
 		state->gfxset.offset[set] += xcells;
-	if (ui_input_pressed_repeat(machine, IPT_UI_PAGE_UP, 6))
+	if (input_ui_pressed_repeat(IPT_UI_PAGE_UP, 6))
 		state->gfxset.offset[set] -= xcells * ycells;
-	if (ui_input_pressed_repeat(machine, IPT_UI_PAGE_DOWN, 6))
+	if (input_ui_pressed_repeat(IPT_UI_PAGE_DOWN, 6))
 		state->gfxset.offset[set] += xcells * ycells;
-	if (ui_input_pressed_repeat(machine, IPT_UI_HOME, 4))
+	if (input_ui_pressed_repeat(IPT_UI_HOME, 4))
 		state->gfxset.offset[set] = 0;
-	if (ui_input_pressed_repeat(machine, IPT_UI_END, 4))
+	if (input_ui_pressed_repeat(IPT_UI_END, 4))
 		state->gfxset.offset[set] = gfx->total_elements;
 
 	/* clamp within range */
@@ -652,9 +652,9 @@ static void gfxset_handle_keys(running_machine *machine, ui_gfx_state *state, in
 		state->gfxset.offset[set] = 0;
 
 	/* handle color selection (left,right) */
-	if (ui_input_pressed_repeat(machine, IPT_UI_LEFT, 4))
+	if (input_ui_pressed_repeat(IPT_UI_LEFT, 4))
 		state->gfxset.color[set] -= 1;
-	if (ui_input_pressed_repeat(machine, IPT_UI_RIGHT, 4))
+	if (input_ui_pressed_repeat(IPT_UI_RIGHT, 4))
 		state->gfxset.color[set] += 1;
 
 	/* clamp within range */
@@ -680,7 +680,7 @@ static void gfxset_handle_keys(running_machine *machine, ui_gfx_state *state, in
     graphics view bitmap
 -------------------------------------------------*/
 
-static void gfxset_update_bitmap(running_machine *machine, ui_gfx_state *state, int xcells, int ycells, gfx_element *gfx)
+static void gfxset_update_bitmap(ui_gfx_state *state, int xcells, int ycells, gfx_element *gfx)
 {
 	int set = state->gfxset.set;
 	int cellxpix, cellypix;
@@ -702,7 +702,7 @@ static void gfxset_update_bitmap(running_machine *machine, ui_gfx_state *state, 
 		/* allocate new stuff */
 		state->bitmap = bitmap_alloc(cellxpix * xcells, cellypix * ycells, BITMAP_FORMAT_ARGB32);
 		state->texture = render_texture_alloc(NULL, NULL);
-		render_texture_set_bitmap(state->texture, state->bitmap, NULL, TEXFORMAT_ARGB32, NULL);
+		render_texture_set_bitmap(state->texture, state->bitmap, NULL, 0, TEXFORMAT_ARGB32);
 
 		/* force a redraw */
 		state->bitmap_dirty = TRUE;
@@ -736,21 +736,21 @@ static void gfxset_update_bitmap(running_machine *machine, ui_gfx_state *state, 
 
 					/* only render if there is data */
 					if (index < gfx->total_elements)
-						gfxset_draw_item(machine, gfx, index, state->bitmap, cellbounds.min_x, cellbounds.min_y, state->gfxset.color[set], state->gfxset.rotate[set]);
+						gfxset_draw_item(gfx, index, state->bitmap, cellbounds.min_x, cellbounds.min_y, state->gfxset.color[set], state->gfxset.rotate[set]);
 
 					/* otherwise, fill with transparency */
 					else
-						bitmap_fill(state->bitmap, &cellbounds, 0);
+						fillbitmap(state->bitmap, 0, &cellbounds);
 				}
 			}
 
 			/* otherwise, fill with transparency */
 			else
-				bitmap_fill(state->bitmap, &cellbounds, 0);
+				fillbitmap(state->bitmap, 0, &cellbounds);
 		}
 
 		/* reset the texture to force an update */
-		render_texture_set_bitmap(state->texture, state->bitmap, NULL, TEXFORMAT_ARGB32, NULL);
+		render_texture_set_bitmap(state->texture, state->bitmap, NULL, 0, TEXFORMAT_ARGB32);
 		state->bitmap_dirty = FALSE;
 	}
 }
@@ -761,7 +761,7 @@ static void gfxset_update_bitmap(running_machine *machine, ui_gfx_state *state, 
     the view
 -------------------------------------------------*/
 
-static void gfxset_draw_item(running_machine *machine, const gfx_element *gfx, int index, bitmap_t *bitmap, int dstx, int dsty, int color, int rotate)
+static void gfxset_draw_item(const gfx_element *gfx, int index, bitmap_t *bitmap, int dstx, int dsty, int color, int rotate)
 {
 	static const pen_t default_palette[] =
 	{
@@ -770,7 +770,7 @@ static void gfxset_draw_item(running_machine *machine, const gfx_element *gfx, i
 	};
 	int width = (rotate & ORIENTATION_SWAP_XY) ? gfx->height : gfx->width;
 	int height = (rotate & ORIENTATION_SWAP_XY) ? gfx->width : gfx->height;
-	const rgb_t *palette = (machine->config->total_colors != 0) ? palette_entry_list_raw(machine->palette) : NULL;
+	const rgb_t *palette = (Machine->config->total_colors != 0) ? palette_entry_list_raw(Machine->palette) : NULL;
 	UINT32 rowpixels = bitmap->rowpixels;
 	UINT32 palette_mask = ~0;
 	int x, y;
@@ -787,14 +787,14 @@ static void gfxset_draw_item(running_machine *machine, const gfx_element *gfx, i
 	for (y = 0; y < height; y++)
 	{
 		UINT32 *dest = (UINT32 *)bitmap->base + (dsty + y) * rowpixels + dstx;
-		const UINT8 *src = gfx_element_get_data(gfx, index);
+		UINT8 *src = gfx->gfxdata + index * gfx->char_modulo;
 
 		/* loop over columns in the cell */
 		for (x = 0; x < width; x++)
 		{
 			int effx = x, effy = y;
 			rgb_t pixel;
-			const UINT8 *s;
+			UINT8 *s;
 
 			/* compute effective x,y values after rotation */
 			if (!(rotate & ORIENTATION_SWAP_XY))
@@ -838,7 +838,7 @@ static void gfxset_draw_item(running_machine *machine, const gfx_element *gfx, i
     viewer
 -------------------------------------------------*/
 
-static void tilemap_handler(running_machine *machine, ui_gfx_state *state)
+static void tilemap_handler(ui_gfx_state *state)
 {
 	render_font *ui_font = ui_get_font();
 	float chwidth, chheight;
@@ -857,7 +857,7 @@ static void tilemap_handler(running_machine *machine, ui_gfx_state *state)
 	render_target_get_bounds(render_get_ui_target(), &targwidth, &targheight, NULL);
 
 	/* get the size of the tilemap itself */
-	tilemap_size_by_index(machine, state->tilemap.which, &mapwidth, &mapheight);
+	tilemap_size_by_index(state->tilemap.which, &mapwidth, &mapheight);
 	if (state->tilemap.rotate & ORIENTATION_SWAP_XY)
 		{ UINT32 temp = mapwidth; mapwidth = mapheight; mapheight = temp; }
 
@@ -909,7 +909,7 @@ static void tilemap_handler(running_machine *machine, ui_gfx_state *state)
 	boxbounds.y1 = mapboxbounds.y1 + 0.5f * chheight;
 
 	/* figure out the title and expand the outer box to fit */
-	sprintf(title, "TMAP %d/%d %dx%d OFFS %d,%d", state->tilemap.which, tilemap_count(machine) - 1, mapwidth, mapheight, state->tilemap.xoffs, state->tilemap.yoffs);
+	sprintf(title, "TMAP %d/%d %dx%d OFFS %d,%d", state->tilemap.which, tilemap_count() - 1, mapwidth, mapheight, state->tilemap.xoffs, state->tilemap.yoffs);
 	titlewidth = render_font_get_string_width(ui_font, chheight, render_get_ui_aspect(), title);
 	if (boxbounds.x1 - boxbounds.x0 < titlewidth + chwidth)
 	{
@@ -918,7 +918,7 @@ static void tilemap_handler(running_machine *machine, ui_gfx_state *state)
 	}
 
 	/* go ahead and draw the outer box now */
-	ui_draw_outlined_box(boxbounds.x0, boxbounds.y0, boxbounds.x1, boxbounds.y1, UI_GFXVIEWER_BG_COLOR);
+	ui_draw_outlined_box(boxbounds.x0, boxbounds.y0, boxbounds.x1, boxbounds.y1, UI_FILLCOLOR);
 
 	/* draw the title */
 	x0 = 0.5f - 0.5f * titlewidth;
@@ -930,7 +930,7 @@ static void tilemap_handler(running_machine *machine, ui_gfx_state *state)
 	}
 
 	/* update the bitmap */
-	tilemap_update_bitmap(machine, state, mapboxwidth / pixelscale, mapboxheight / pixelscale);
+	tilemap_update_bitmap(state, mapboxwidth / pixelscale, mapboxheight / pixelscale);
 
 	/* add the final quad */
 	render_ui_add_quad(mapboxbounds.x0, mapboxbounds.y0,
@@ -939,7 +939,7 @@ static void tilemap_handler(running_machine *machine, ui_gfx_state *state)
 						PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXORIENT(state->tilemap.rotate));
 
 	/* handle keyboard input */
-	tilemap_handle_keys(machine, state, mapboxwidth, mapboxheight);
+	tilemap_handle_keys(state, mapboxwidth, mapboxheight);
 }
 
 
@@ -948,31 +948,31 @@ static void tilemap_handler(running_machine *machine, ui_gfx_state *state)
     tilemap view
 -------------------------------------------------*/
 
-static void tilemap_handle_keys(running_machine *machine, ui_gfx_state *state, int viswidth, int visheight)
+static void tilemap_handle_keys(ui_gfx_state *state, int viswidth, int visheight)
 {
 	ui_gfx_state oldstate = *state;
 	UINT32 mapwidth, mapheight;
 	int step;
 
 	/* handle tilemap selection (open bracket,close bracket) */
-	if (ui_input_pressed(machine, IPT_UI_PREV_GROUP))
+	if (input_ui_pressed(IPT_UI_PREV_GROUP))
 		state->tilemap.which--;
-	if (ui_input_pressed(machine, IPT_UI_NEXT_GROUP))
+	if (input_ui_pressed(IPT_UI_NEXT_GROUP))
 		state->tilemap.which++;
 
 	/* clamp within range */
 	if (state->tilemap.which < 0)
 		state->tilemap.which = 0;
-	if (state->tilemap.which >= tilemap_count(machine))
-		state->tilemap.which = tilemap_count(machine) - 1;
+	if (state->tilemap.which >= tilemap_count())
+		state->tilemap.which = tilemap_count() - 1;
 
 	/* cache some info in locals */
-	tilemap_size_by_index(machine, state->tilemap.which, &mapwidth, &mapheight);
+	tilemap_size_by_index(state->tilemap.which, &mapwidth, &mapheight);
 
 	/* handle zoom (minus,plus) */
-	if (ui_input_pressed(machine, IPT_UI_ZOOM_OUT))
+	if (input_ui_pressed(IPT_UI_ZOOM_OUT))
 		state->tilemap.zoom--;
-	if (ui_input_pressed(machine, IPT_UI_ZOOM_IN))
+	if (input_ui_pressed(IPT_UI_ZOOM_IN))
 		state->tilemap.zoom++;
 
 	/* clamp within range */
@@ -989,20 +989,20 @@ static void tilemap_handle_keys(running_machine *machine, ui_gfx_state *state, i
 	}
 
 	/* handle rotation (R) */
-	if (ui_input_pressed(machine, IPT_UI_ROTATE))
+	if (input_ui_pressed(IPT_UI_ROTATE))
 		state->tilemap.rotate = orientation_add(ROT90, state->tilemap.rotate);
 
 	/* handle navigation (up,down,left,right) */
 	step = 8;
-	if (input_code_pressed(machine, KEYCODE_LSHIFT)) step = 1;
-	if (input_code_pressed(machine, KEYCODE_LCONTROL)) step = 64;
-	if (ui_input_pressed_repeat(machine, IPT_UI_UP, 4))
+	if (input_code_pressed(KEYCODE_LSHIFT)) step = 1;
+	if (input_code_pressed(KEYCODE_LCONTROL)) step = 64;
+	if (input_ui_pressed_repeat(IPT_UI_UP, 4))
 		state->tilemap.yoffs -= step;
-	if (ui_input_pressed_repeat(machine, IPT_UI_DOWN, 4))
+	if (input_ui_pressed_repeat(IPT_UI_DOWN, 4))
 		state->tilemap.yoffs += step;
-	if (ui_input_pressed_repeat(machine, IPT_UI_LEFT, 6))
+	if (input_ui_pressed_repeat(IPT_UI_LEFT, 6))
 		state->tilemap.xoffs -= step;
-	if (ui_input_pressed_repeat(machine, IPT_UI_RIGHT, 6))
+	if (input_ui_pressed_repeat(IPT_UI_RIGHT, 6))
 		state->tilemap.xoffs += step;
 
 	/* clamp within range */
@@ -1031,19 +1031,18 @@ static void tilemap_handle_keys(running_machine *machine, ui_gfx_state *state, i
     for the tilemap view
 -------------------------------------------------*/
 
-static void tilemap_update_bitmap(running_machine *machine, ui_gfx_state *state, int width, int height)
+static void tilemap_update_bitmap(ui_gfx_state *state, int width, int height)
 {
-	bitmap_format screen_format = video_screen_get_format(machine->primary_screen);
-	palette_t *palette = NULL;
+	bitmap_format screen_format = video_screen_get_format(Machine->primary_screen);
 	int screen_texformat;
 
 	/* convert the screen format to a texture format */
 	switch (screen_format)
 	{
-		case BITMAP_FORMAT_INDEXED16:	screen_texformat = TEXFORMAT_PALETTE16;	palette = machine->palette;	break;
-		case BITMAP_FORMAT_RGB15:		screen_texformat = TEXFORMAT_RGB15;		palette = NULL;				break;
-		case BITMAP_FORMAT_RGB32:		screen_texformat = TEXFORMAT_RGB32;		palette = NULL;				break;
-		default:						fatalerror("Invalid bitmap format!");								break;
+		case BITMAP_FORMAT_INDEXED16:	screen_texformat = TEXFORMAT_PALETTE16;		break;
+		case BITMAP_FORMAT_RGB15:		screen_texformat = TEXFORMAT_RGB15;			break;
+		case BITMAP_FORMAT_RGB32:		screen_texformat = TEXFORMAT_RGB32;			break;
+		default:						fatalerror("Invalid bitmap format!");		break;
 	}
 
 	/* swap the coordinates back if they were talking about a rotated surface */
@@ -1062,7 +1061,7 @@ static void tilemap_update_bitmap(running_machine *machine, ui_gfx_state *state,
 		/* allocate new stuff */
 		state->bitmap = bitmap_alloc(width, height, screen_format);
 		state->texture = render_texture_alloc(NULL, NULL);
-		render_texture_set_bitmap(state->texture, state->bitmap, NULL, screen_texformat, palette);
+		render_texture_set_bitmap(state->texture, state->bitmap, NULL, 0, screen_texformat);
 
 		/* force a redraw */
 		state->bitmap_dirty = TRUE;
@@ -1071,10 +1070,10 @@ static void tilemap_update_bitmap(running_machine *machine, ui_gfx_state *state,
 	/* handle the redraw */
 	if (state->bitmap_dirty)
 	{
-		tilemap_draw_by_index(machine, state->bitmap, state->tilemap.which, state->tilemap.xoffs, state->tilemap.yoffs);
+		tilemap_draw_by_index(state->bitmap, state->tilemap.which, state->tilemap.xoffs, state->tilemap.yoffs);
 
 		/* reset the texture to force an update */
-		render_texture_set_bitmap(state->texture, state->bitmap, NULL, screen_texformat, palette);
+		render_texture_set_bitmap(state->texture, state->bitmap, NULL, 0, screen_texformat);
 		state->bitmap_dirty = FALSE;
 	}
 }

@@ -99,16 +99,16 @@ struct _ppi8255
 {
 	const ppi8255_interface	*intf;
 
-	devcb_resolved_read8 port_read[3];
-	devcb_resolved_write8 port_write[3];
+	read8_machine_func port_read[3];
+	write8_machine_func port_write[3];
 
 	/* mode flags */
-	UINT8 group_a_mode;
-	UINT8 group_b_mode;
-	UINT8 port_a_dir;
-	UINT8 port_b_dir;
-	UINT8 port_ch_dir;
-	UINT8 port_cl_dir;
+	UINT8 groupA_mode;
+	UINT8 groupB_mode;
+	UINT8 portA_dir;
+	UINT8 portB_dir;
+	UINT8 portCH_dir;
+	UINT8 portCL_dir;
 
 	/* handshake signals (1=asserted; 0=non-asserted) */
 	UINT8 obf_a;
@@ -117,15 +117,12 @@ struct _ppi8255
 	UINT8 ibf_b;
 	UINT8 inte_a;
 	UINT8 inte_b;
-	UINT8 inte_1;
-	UINT8 inte_2;
 
-	UINT8 in_mask[3];	/* input mask */
+	UINT8 in_mask[3];		/* input mask */
 	UINT8 out_mask[3];	/* output mask */
 	UINT8 read[3];		/* data read from ports */
 	UINT8 latch[3];		/* data written to ports */
 	UINT8 output[3];	/* actual output data */
-	UINT8 control;		/* mode control word */
 };
 
 
@@ -147,9 +144,9 @@ INLINE void ppi8255_get_handshake_signals(ppi8255_t *ppi8255, int is_read, UINT8
 	UINT8 mask = 0x00;
 
 	/* group A */
-	if (ppi8255->group_a_mode == 1)
+	if (ppi8255->groupA_mode == 1)
 	{
-		if (ppi8255->port_a_dir)
+		if (ppi8255->portA_dir)
 		{
 			handshake |= ppi8255->ibf_a ? 0x20 : 0x00;
 			handshake |= (ppi8255->ibf_a && ppi8255->inte_a) ? 0x08 : 0x00;
@@ -162,18 +159,18 @@ INLINE void ppi8255_get_handshake_signals(ppi8255_t *ppi8255, int is_read, UINT8
 			mask |= 0x88;
 		}
 	}
-	else if (ppi8255->group_a_mode == 2)
+	else if (ppi8255->groupA_mode == 2)
   	{
+		handshake |= ppi8255->inte_a ? 0x08 : 0x00;
 		handshake |= ppi8255->obf_a ? 0x00 : 0x80;
 		handshake |= ppi8255->ibf_a ? 0x20 : 0x00;
-		handshake |= ((ppi8255->obf_a && ppi8255->inte_1) || (ppi8255->ibf_a && ppi8255->inte_2)) ? 0x08 : 0x00;
 		mask |= 0xA8;
 	}
 
 	/* group B */
-	if (ppi8255->group_b_mode == 1)
+	if (ppi8255->groupB_mode == 1)
   	{
-		if (ppi8255->port_b_dir)
+		if (ppi8255->portA_dir)
 		{
 			handshake |= ppi8255->ibf_b ? 0x02 : 0x00;
 			handshake |= (ppi8255->ibf_b && ppi8255->inte_b) ? 0x01 : 0x00;
@@ -203,7 +200,7 @@ static void ppi8255_input(const device_config *device, int port, UINT8 data)
 	/* port C is special */
 	if (port == 2)
 	{
-		if (((ppi8255->group_a_mode == 1) && (ppi8255->port_a_dir == 0)) || (ppi8255->group_a_mode == 2))
+		if (((ppi8255->groupA_mode == 1) && (ppi8255->portA_dir == 0)) || (ppi8255->groupA_mode == 2))
 		{
 			/* is !ACKA asserted? */
 			if (ppi8255->obf_a && !(data & 0x40))
@@ -213,32 +210,12 @@ static void ppi8255_input(const device_config *device, int port, UINT8 data)
 			}
 		}
 
-		if (((ppi8255->group_a_mode == 1) && (ppi8255->port_a_dir == 1)) || (ppi8255->group_a_mode == 2))
-		{
-			/* is !STBA asserted? */
-			if (!ppi8255->ibf_a && !(data & 0x10))
-			{
-				ppi8255->ibf_a = 1;
-				changed = 1;
-			}
-		}
-
-		if ((ppi8255->group_b_mode == 1) && (ppi8255->port_b_dir == 0))
+		if ((ppi8255->groupB_mode == 1) && (ppi8255->portB_dir == 0))
 		{
 			/* is !ACKB asserted? */
 			if (ppi8255->obf_b && !(data & 0x04))
 			{
 				ppi8255->obf_b = 0;
-				changed = 1;
-			}
-		}
-
-		if ((ppi8255->group_b_mode == 1) && (ppi8255->port_b_dir == 1))
-		{
-			/* is !STBB asserted? */
-			if (!ppi8255->ibf_b && !(data & 0x04))
-			{
-				ppi8255->ibf_b = 1;
 				changed = 1;
 			}
 		}
@@ -257,30 +234,16 @@ static UINT8 ppi8255_read_port(const device_config *device, int port)
 
 	if (ppi8255->in_mask[port])
 	{
-		if (ppi8255->port_read[port].read != NULL)
-			ppi8255_input(device, port, devcb_call_read8(&ppi8255->port_read[port], 0));
+		if (ppi8255->port_read[port])
+			ppi8255_input(device, port, ppi8255->port_read[port](device->machine, 0));
 
 		result |= ppi8255->read[port] & ppi8255->in_mask[port];
 	}
 	result |= ppi8255->latch[port] & ppi8255->out_mask[port];
 
-	switch (port)
-	{
-	case 0:
-		/* clear input buffer full flag */
-		ppi8255->ibf_a = 0;
-		break;
-
-	case 1:
-		/* clear input buffer full flag */
-		ppi8255->ibf_b = 0;
-		break;
-
-	case 2:
-		/* read special port 2 signals */
+	/* read special port 2 signals */
+	if (port == 2)
 		ppi8255_get_handshake_signals(ppi8255, 1, &result);
-		break;
-	}
 
 	return result;
 }
@@ -289,7 +252,6 @@ static UINT8 ppi8255_read_port(const device_config *device, int port)
 
 READ8_DEVICE_HANDLER( ppi8255_r )
 {
-	ppi8255_t	*ppi8255 = get_safe_token(device);
 	UINT8 result = 0;
 
 	offset %= 4;
@@ -303,7 +265,7 @@ READ8_DEVICE_HANDLER( ppi8255_r )
 			break;
 
 		case 3: /* Control word */
-			result = ppi8255->control;
+			result = 0xFF;
 			break;
 	}
 
@@ -325,8 +287,8 @@ static void ppi8255_write_port(const device_config *device, int port)
 		ppi8255_get_handshake_signals(ppi8255, 0, &write_data);
 
 	ppi8255->output[port] = write_data;
-	if (ppi8255->port_write[port].write != NULL)
-		devcb_call_write8(&ppi8255->port_write[port], 0, write_data);
+	if (ppi8255->port_write[port])
+		ppi8255->port_write[port](device->machine, 0, write_data);
 }
 
 
@@ -348,7 +310,7 @@ WRITE8_DEVICE_HANDLER( ppi8255_w )
 			switch(offset)
 			{
 				case 0:
-					if (!ppi8255->port_a_dir && (ppi8255->group_a_mode != 0))
+					if (!ppi8255->portA_dir && (ppi8255->groupA_mode != 0))
 					{
 						ppi8255->obf_a = 1;
 						ppi8255_write_port(device, 2);
@@ -356,7 +318,7 @@ WRITE8_DEVICE_HANDLER( ppi8255_w )
 					break;
 
 				case 1:
-					if (!ppi8255->port_b_dir && (ppi8255->group_b_mode != 0))
+					if (!ppi8255->portB_dir && (ppi8255->groupB_mode != 0))
 					{
 						ppi8255->obf_b = 1;
 						ppi8255_write_port(device, 2);
@@ -378,26 +340,9 @@ WRITE8_DEVICE_HANDLER( ppi8255_w )
 	  			bit = (data >> 1) & 0x07;
 
 	  			if (data & 1)
-					ppi8255->latch[2] |= (1<<bit);	/* set bit */
+					ppi8255->latch[2] |= (1<<bit);		/* set bit */
 	  			else
 					ppi8255->latch[2] &= ~(1<<bit);	/* reset bit */
-
-				if (ppi8255->group_b_mode == 1)
-				{
-					if (bit == 2) ppi8255->inte_b = data & 1;
-				}
-
-				if (ppi8255->group_a_mode == 1)
-				{
-					if (bit == 4 && ppi8255->port_a_dir) ppi8255->inte_a = data & 1;
-					if (bit == 6 && !ppi8255->port_a_dir) ppi8255->inte_a = data & 1;
-				}
-
-				if (ppi8255->group_a_mode == 2)
-				{
-					if (bit == 4) ppi8255->inte_2 = data & 1;
-					if (bit == 6) ppi8255->inte_1 = data & 1;
-				}
 
 				ppi8255_write_port(device, 2);
 			}
@@ -406,41 +351,47 @@ WRITE8_DEVICE_HANDLER( ppi8255_w )
 }
 
 
-void ppi8255_set_port_a_read(const device_config *device, const devcb_read8 *config)
+void ppi8255_set_portAread(const device_config *device, read8_machine_func portAread)
 {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
-	devcb_resolve_read8(&ppi8255->port_read[0], config, device);
+
+	ppi8255->port_read[0] = portAread;
 }
 
-void ppi8255_set_port_b_read(const device_config *device, const devcb_read8 *config)
+void ppi8255_set_portBread(const device_config *device, read8_machine_func portBread)
 {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
-	devcb_resolve_read8(&ppi8255->port_read[1], config, device);
+
+	ppi8255->port_read[1] = portBread;
 }
 
-void ppi8255_set_port_c_read(const device_config *device, const devcb_read8 *config)
+void ppi8255_set_portCread(const device_config *device, read8_machine_func portCread)
 {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
-	devcb_resolve_read8(&ppi8255->port_read[2], config, device);
+
+	ppi8255->port_read[2] = portCread;
 }
 
 
-void ppi8255_set_port_a_write(const device_config *device, const devcb_write8 *config)
+void ppi8255_set_portAwrite(const device_config *device, write8_machine_func portAwrite)
 {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
-	devcb_resolve_write8(&ppi8255->port_write[0], config, device);
+
+	ppi8255->port_write[0] = portAwrite;
 }
 
-void ppi8255_set_port_b_write(const device_config *device, const devcb_write8 *config)
+void ppi8255_set_portBwrite(const device_config *device, write8_machine_func portBwrite)
 {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
-	devcb_resolve_write8(&ppi8255->port_write[1], config, device);
+
+	ppi8255->port_write[1] = portBwrite;
 }
 
-void ppi8255_set_port_c_write(const device_config *device, const devcb_write8 *config)
+void ppi8255_set_portCwrite(const device_config *device, write8_machine_func portCwrite)
 {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
-	devcb_resolve_write8(&ppi8255->port_write[2], config, device);
+
+	ppi8255->port_write[2] = portCwrite;
 }
 
 
@@ -450,47 +401,44 @@ static void set_mode(const device_config *device, int data, int call_handlers)
 	int i;
 
 	/* parse out mode */
-	ppi8255->group_a_mode = (data >> 5) & 3;
-	ppi8255->group_b_mode = (data >> 2) & 1;
-	ppi8255->port_a_dir = (data >> 4) & 1;
-	ppi8255->port_b_dir = (data >> 1) & 1;
-	ppi8255->port_ch_dir = (data >> 3) & 1;
-	ppi8255->port_cl_dir = (data >> 0) & 1;
+	ppi8255->groupA_mode = (data >> 5) & 3;
+	ppi8255->groupB_mode = (data >> 2) & 1;
+	ppi8255->portA_dir = (data >> 4) & 1;
+	ppi8255->portB_dir = (data >> 1) & 1;
+	ppi8255->portCH_dir = (data >> 3) & 1;
+	ppi8255->portCL_dir = (data >> 0) & 1;
 
-	/* normalize group_a_mode */
-	if (ppi8255->group_a_mode == 3)
-		ppi8255->group_a_mode = 2;
+	/* normalize groupA_mode */
+	if (ppi8255->groupA_mode == 3)
+		ppi8255->groupA_mode = 2;
 
   	/* Port A direction */
-	if (ppi8255->group_a_mode == 2)
-		ppi8255->in_mask[0] = 0xFF, ppi8255->out_mask[0] = 0xFF;	/* bidirectional */
-	else
-		if (ppi8255->port_a_dir)
-			ppi8255->in_mask[0] = 0xFF, ppi8255->out_mask[0] = 0x00;	/* input */
-		else
-			ppi8255->in_mask[0] = 0x00, ppi8255->out_mask[0] = 0xFF; 	/* output */
+	if (ppi8255->portA_dir)
+		ppi8255->in_mask[0] = 0xFF, ppi8255->out_mask[0] = 0x00;	/* input */
+    else
+		ppi8255->in_mask[0] = 0x00, ppi8255->out_mask[0] = 0xFF; 	/* output */
 
   	/* Port B direction */
-	if (ppi8255->port_b_dir)
+	if (ppi8255->portB_dir)
 		ppi8255->in_mask[1] = 0xFF, ppi8255->out_mask[1] = 0x00;	/* input */
 	else
 		ppi8255->in_mask[1] = 0x00, ppi8255->out_mask[1] = 0xFF; 	/* output */
 
 	/* Port C upper direction */
-	if (ppi8255->port_ch_dir)
+	if (ppi8255->portCH_dir)
 		ppi8255->in_mask[2] = 0xF0, ppi8255->out_mask[2] = 0x00;	/* input */
 	else
 		ppi8255->in_mask[2] = 0x00, ppi8255->out_mask[2] = 0xF0;	/* output */
 
   	/* Port C lower direction */
-	if (ppi8255->port_cl_dir)
+	if (ppi8255->portCL_dir)
 		ppi8255->in_mask[2] |= 0x0F;	/* input */
 	else
 		ppi8255->out_mask[2] |= 0x0F;	/* output */
 
 	/* now depending on the group modes, certain Port C lines may be replaced
      * with varying control signals */
-	switch(ppi8255->group_a_mode)
+	switch(ppi8255->groupA_mode)
 	{
 		case 0:	/* Group A mode 0 */
 			/* no changes */
@@ -509,7 +457,7 @@ static void set_mode(const device_config *device, int data, int call_handlers)
 			break;
 	}
 
-	switch(ppi8255->group_b_mode)
+	switch(ppi8255->groupB_mode)
 	{
 		case 0:	/* Group B mode 0 */
 			/* no changes */
@@ -530,34 +478,26 @@ static void set_mode(const device_config *device, int data, int call_handlers)
 		for (i = 0; i < 3; i++)
 			ppi8255_write_port(device, i);
 	}
-
-	/* reset flip-flops */
-	ppi8255->obf_a = ppi8255->ibf_a = 0;
-	ppi8255->obf_b = ppi8255->ibf_b = 0;
-	ppi8255->inte_a = ppi8255->inte_b = ppi8255->inte_1 = ppi8255->inte_2 = 0;
-
-	/* store control word */
-	ppi8255->control = data;
 }
 
 
-void ppi8255_set_port_a( const device_config *device, UINT8 data ) { ppi8255_input(device, 0, data); }
-void ppi8255_set_port_b( const device_config *device, UINT8 data ) { ppi8255_input(device, 1, data); }
-void ppi8255_set_port_c( const device_config *device, UINT8 data ) { ppi8255_input(device, 2, data); }
+void ppi8255_set_portA( const device_config *device, UINT8 data ) { ppi8255_input(device, 0, data); }
+void ppi8255_set_portB( const device_config *device, UINT8 data ) { ppi8255_input(device, 1, data); }
+void ppi8255_set_portC( const device_config *device, UINT8 data ) { ppi8255_input(device, 2, data); }
 
-UINT8 ppi8255_get_port_a( const device_config *device ) {
+UINT8 ppi8255_get_portA( const device_config *device ) {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
 
 	return ppi8255->output[0];
 }
 
-UINT8 ppi8255_get_port_b( const device_config *device ) {
+UINT8 ppi8255_get_portB( const device_config *device ) {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
 
 	return ppi8255->output[1];
 }
 
-UINT8 ppi8255_get_port_c( const device_config *device ) {
+UINT8 ppi8255_get_portC( const device_config *device ) {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
 
 	return ppi8255->output[2];
@@ -566,36 +506,37 @@ UINT8 ppi8255_get_port_c( const device_config *device ) {
 
 static DEVICE_START( ppi8255 ) {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
+	char		unique_tag[30];
 
-	ppi8255->intf = (const ppi8255_interface *)device->static_config;
+	ppi8255->intf = device->static_config;
 
-	devcb_resolve_read8(&ppi8255->port_read[0], &ppi8255->intf->port_a_read, device);
-	devcb_resolve_read8(&ppi8255->port_read[1], &ppi8255->intf->port_b_read, device);
-	devcb_resolve_read8(&ppi8255->port_read[2], &ppi8255->intf->port_c_read, device);
+	ppi8255->port_read[0] = ppi8255->intf->portAread;
+	ppi8255->port_read[1] = ppi8255->intf->portBread;
+	ppi8255->port_read[2] = ppi8255->intf->portCread;
 
-	devcb_resolve_write8(&ppi8255->port_write[0], &ppi8255->intf->port_a_write, device);
-	devcb_resolve_write8(&ppi8255->port_write[1], &ppi8255->intf->port_b_write, device);
-	devcb_resolve_write8(&ppi8255->port_write[2], &ppi8255->intf->port_c_write, device);
+	ppi8255->port_write[0] = ppi8255->intf->portAwrite;
+	ppi8255->port_write[1] = ppi8255->intf->portBwrite;
+	ppi8255->port_write[2] = ppi8255->intf->portCwrite;
 
 	/* register for state saving */
-	state_save_register_device_item(device, 0, ppi8255->group_a_mode);
-	state_save_register_device_item(device, 0, ppi8255->group_b_mode);
-	state_save_register_device_item(device, 0, ppi8255->port_a_dir);
-	state_save_register_device_item(device, 0, ppi8255->port_b_dir);
-	state_save_register_device_item(device, 0, ppi8255->port_ch_dir);
-	state_save_register_device_item(device, 0, ppi8255->port_cl_dir);
-	state_save_register_device_item(device, 0, ppi8255->obf_a);
-	state_save_register_device_item(device, 0, ppi8255->obf_b);
-	state_save_register_device_item(device, 0, ppi8255->ibf_a);
-	state_save_register_device_item(device, 0, ppi8255->ibf_b);
-	state_save_register_device_item(device, 0, ppi8255->inte_a);
-	state_save_register_device_item(device, 0, ppi8255->inte_b);
-	state_save_register_device_item(device, 0, ppi8255->inte_1);
-	state_save_register_device_item(device, 0, ppi8255->inte_2);
-	state_save_register_device_item_array(device, 0, ppi8255->in_mask);
-	state_save_register_device_item_array(device, 0, ppi8255->out_mask);
-	state_save_register_device_item_array(device, 0, ppi8255->read);
-	state_save_register_device_item_array(device, 0, ppi8255->latch);
+	state_save_combine_module_and_tag(unique_tag, "ppi8255", device->tag);
+
+	state_save_register_item(unique_tag, 0, ppi8255->groupA_mode);
+	state_save_register_item(unique_tag, 0, ppi8255->groupB_mode);
+	state_save_register_item(unique_tag, 0, ppi8255->portA_dir);
+	state_save_register_item(unique_tag, 0, ppi8255->portB_dir);
+	state_save_register_item(unique_tag, 0, ppi8255->portCH_dir);
+	state_save_register_item(unique_tag, 0, ppi8255->portCL_dir);
+	state_save_register_item(unique_tag, 0, ppi8255->obf_a);
+	state_save_register_item(unique_tag, 0, ppi8255->obf_b);
+	state_save_register_item(unique_tag, 0, ppi8255->ibf_a);
+	state_save_register_item(unique_tag, 0, ppi8255->ibf_b);
+	state_save_register_item(unique_tag, 0, ppi8255->inte_a);
+	state_save_register_item(unique_tag, 0, ppi8255->inte_b);
+	state_save_register_item_array(unique_tag, 0, ppi8255->in_mask);
+	state_save_register_item_array(unique_tag, 0, ppi8255->out_mask);
+	state_save_register_item_array(unique_tag, 0, ppi8255->read);
+	state_save_register_item_array(unique_tag, 0, ppi8255->latch);
 }
 
 
@@ -603,21 +544,27 @@ static DEVICE_RESET( ppi8255 ) {
 	ppi8255_t	*ppi8255 = get_safe_token(device);
 	int			i;
 
-	ppi8255->group_a_mode = 0;
-	ppi8255->group_b_mode = 0;
-	ppi8255->port_a_dir = 0;
-	ppi8255->port_b_dir = 0;
-	ppi8255->port_ch_dir = 0;
-	ppi8255->port_cl_dir = 0;
-	ppi8255->obf_a = ppi8255->ibf_a = 0;
-	ppi8255->obf_b = ppi8255->ibf_b = 0;
-	ppi8255->inte_a = ppi8255->inte_b = ppi8255->inte_1 = ppi8255->inte_2 = 0;
+	ppi8255->groupA_mode = 0;
+	ppi8255->groupB_mode = 0;
+	ppi8255->portA_dir = 0;
+	ppi8255->portB_dir = 0;
+	ppi8255->portCH_dir = 0;
+	ppi8255->portCL_dir = 0;
+	ppi8255->obf_a = ppi8255->ibf_a = ppi8255->inte_a = 0;
+	ppi8255->obf_b = ppi8255->ibf_b = ppi8255->inte_b = 0;
 
 	for ( i = 0; i < 3; i++ ) {
 		ppi8255->in_mask[i] = ppi8255->out_mask[i] = ppi8255->read[i] = ppi8255->latch[i] = ppi8255->output[i] = 0;
 	}
 
-	set_mode(device, 0x9b, 0);   /* Mode 0, all ports set to input */
+	set_mode(device, 0x1b, 0);   /* Mode 0, all ports set to input */
+}
+
+
+static DEVICE_SET_INFO( ppi8255 ) {
+	switch ( state ) {
+		/* no parameters to set */
+	}
 }
 
 
@@ -629,16 +576,17 @@ DEVICE_GET_INFO(ppi8255) {
 		case DEVINFO_INT_CLASS:						info->i = DEVICE_CLASS_PERIPHERAL;			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
+		case DEVINFO_FCT_SET_INFO:					info->set_info = DEVICE_SET_INFO_NAME(ppi8255);	break;
 		case DEVINFO_FCT_START:						info->start = DEVICE_START_NAME(ppi8255);	break;
 		case DEVINFO_FCT_STOP:						/* nothing */								break;
 		case DEVINFO_FCT_RESET:						info->reset = DEVICE_RESET_NAME(ppi8255);	break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:						strcpy(info->s, "Intel PPI8255");			break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "PPI8255");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.00");					break;
-		case DEVINFO_STR_SOURCE_FILE:				strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright the MAME and MESS Teams"); break;
+		case DEVINFO_STR_NAME:						info->s = "Intel PPI8255";					break;
+		case DEVINFO_STR_FAMILY:					info->s = "PPI8255";						break;
+		case DEVINFO_STR_VERSION:					info->s = "1.00";							break;
+		case DEVINFO_STR_SOURCE_FILE:				info->s = __FILE__;							break;
+		case DEVINFO_STR_CREDITS:					info->s = "Copyright the MAME and MESS Teams"; break;
 	}
 }
 

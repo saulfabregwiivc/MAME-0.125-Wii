@@ -143,6 +143,7 @@
 ****************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "memconv.h"
 #include "includes/jaguar.h"
 #include "cpu/jaguar/jaguar.h"
@@ -189,15 +190,15 @@ static TIMER_CALLBACK( serial_callback );
  *
  *************************************/
 
-void jaguar_dsp_suspend(running_machine *machine)
+void jaguar_dsp_suspend(void)
 {
-	cputag_suspend(machine, "audiocpu", SUSPEND_REASON_SPIN, 1);
+	cpunum_suspend(2, SUSPEND_REASON_SPIN, 1);
 }
 
 
-void jaguar_dsp_resume(running_machine *machine)
+void jaguar_dsp_resume(void)
 {
-	cputag_resume(machine, "audiocpu", SUSPEND_REASON_SPIN);
+	cpunum_resume(2, SUSPEND_REASON_SPIN);
 }
 
 
@@ -208,15 +209,15 @@ void jaguar_dsp_resume(running_machine *machine)
  *
  *************************************/
 
-static void update_gpu_irq(running_machine *machine)
+static void update_gpu_irq(void)
 {
 	if (gpu_irq_state & dsp_regs[JINTCTRL] & 0x1f)
 	{
-		cputag_set_input_line(machine, "gpu", 1, ASSERT_LINE);
-		jaguar_gpu_resume(machine);
+		cpunum_set_input_line(Machine, 1, 1, ASSERT_LINE);
+		jaguar_gpu_resume();
 	}
 	else
-		cputag_set_input_line(machine, "gpu", 1, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 1, 1, CLEAR_LINE);
 }
 
 
@@ -226,7 +227,7 @@ void jaguar_external_int(const device_config *device, int state)
 		gpu_irq_state |= 1;
 	else
 		gpu_irq_state &= ~1;
-	update_gpu_irq(device->machine);
+	update_gpu_irq();
 }
 
 
@@ -260,17 +261,17 @@ void cojag_sound_init(running_machine *machine)
 		jaguar_wave_rom[0x200 + i] = (int)(32767. * sin(2.0 * M_PI * (double)i / (double)0x80));
 
 		/* F1DA00 = traingle wave with noise */
-		jaguar_wave_rom[0x280 + i] = jaguar_wave_rom[0x000 + i] * (mame_rand(machine) % 32768) / 32768;
+		jaguar_wave_rom[0x280 + i] = jaguar_wave_rom[0x000 + i] * (mame_rand(Machine) % 32768) / 32768;
 
 		/* F1DC00 = spike */
 		jaguar_wave_rom[0x300 + i] = (i == 0x40) ? 32767 : 0;
 
 		/* F1DE00 = white noise */
-		jaguar_wave_rom[0x380 + i] = mame_rand(machine) % 32768;
+		jaguar_wave_rom[0x380 + i] = mame_rand(Machine) % 32768;
 	}
 
 #if ENABLE_SPEEDUP_HACKS
-	memory_install_write32_handler(cputag_get_address_space(machine, "audiocpu", ADDRESS_SPACE_PROGRAM), 0xf1a100, 0xf1a103, 0, 0, dsp_flags_w);
+	memory_install_write32_handler(machine, 2, ADDRESS_SPACE_PROGRAM, 0xf1a100, 0xf1a103, 0, 0, dsp_flags_w);
 #endif
 }
 
@@ -282,12 +283,12 @@ void cojag_sound_init(running_machine *machine)
  *
  *************************************/
 
-void cojag_sound_reset(running_machine *machine)
+void cojag_sound_reset(void)
 {
 #if ENABLE_SPEEDUP_HACKS
-	serial_timer = timer_alloc(machine, serial_chunky_callback, NULL);
+	serial_timer = timer_alloc(serial_chunky_callback, NULL);
 #else
-	serial_timer = timer_alloc(machine, serial_callback, NULL);
+	serial_timer = timer_alloc(serial_callback, NULL);
 #endif
 }
 
@@ -302,7 +303,7 @@ void cojag_sound_reset(running_machine *machine)
 READ16_HANDLER( jaguar_jerry_regs_r )
 {
 	if (offset != JINTCTRL && offset != JINTCTRL+2)
-		logerror("%08X:jerry read register @ F10%03X\n", cpu_get_previouspc(space->cpu), offset * 2);
+		logerror("%08X:jerry read register @ F10%03X\n", activecpu_get_previouspc(), offset * 2);
 
 	switch (offset)
 	{
@@ -322,12 +323,12 @@ WRITE16_HANDLER( jaguar_jerry_regs_w )
 	{
 		case JINTCTRL:
 			gpu_irq_state &= ~(dsp_regs[JINTCTRL] >> 8);
-			update_gpu_irq(space->machine);
+			update_gpu_irq();
 			break;
 	}
 
 	if (offset != JINTCTRL && offset != JINTCTRL+2 && offset != ASICTRL)
-		logerror("%08X:jerry write register @ F10%03X = %04X\n", cpu_get_previouspc(space->cpu), offset * 2, data);
+		logerror("%08X:jerry write register @ F10%03X = %04X\n", activecpu_get_previouspc(), offset * 2, data);
 }
 
 
@@ -340,13 +341,13 @@ WRITE16_HANDLER( jaguar_jerry_regs_w )
 
 READ32_HANDLER( jaguar_jerry_regs32_r )
 {
-	return read32be_with_16be_handler(jaguar_jerry_regs_r, space, offset, mem_mask);
+	return read32be_with_16be_handler(jaguar_jerry_regs_r, machine, offset, mem_mask);
 }
 
 
 WRITE32_HANDLER( jaguar_jerry_regs32_w )
 {
-	write32be_with_16be_handler(jaguar_jerry_regs_w, space, offset, data, mem_mask);
+	write32be_with_16be_handler(jaguar_jerry_regs_w, machine, offset, data, mem_mask);
 }
 
 
@@ -362,18 +363,18 @@ WRITE32_HANDLER( jaguar_jerry_regs32_w )
 static WRITE32_HANDLER( dsp_flags_w )
 {
 	/* write the data through */
-	jaguardsp_ctrl_w(cputag_get_cpu(space->machine, "audiocpu"), offset, data, mem_mask);
+	jaguardsp_ctrl_w(2, offset, data, mem_mask);
 
 	/* if they were clearing the A2S interrupt, see if we are headed for the spin */
 	/* loop with R22 != 0; if we are, just start spinning again */
-	if (space->cpu == cputag_get_cpu(space->machine, "audiocpu") && ACCESSING_BITS_8_15 && (data & 0x400))
+	if (cpu_getactivecpu() == 2 && ACCESSING_BITS_8_15 && (data & 0x400))
 	{
 		/* see if we're going back to the spin loop */
-		if (!(data & 0x04000) && cpu_get_reg(space->cpu, JAGUAR_R22) != 0)
+		if (!(data & 0x04000) && activecpu_get_reg(JAGUAR_R22) != 0)
 		{
-			UINT32 r30 = cpu_get_reg(space->cpu, JAGUAR_R30) & 0xffffff;
+			UINT32 r30 = activecpu_get_reg(JAGUAR_R30) & 0xffffff;
 			if (r30 >= 0xf1b124 && r30 <= 0xf1b126)
-				jaguar_dsp_suspend(space->machine);
+				jaguar_dsp_suspend();
 		}
 	}
 }
@@ -393,8 +394,8 @@ static WRITE32_HANDLER( dsp_flags_w )
 static TIMER_CALLBACK( serial_chunky_callback )
 {
 	/* assert the A2S IRQ on CPU #2 (DSP) */
-	cputag_set_input_line(machine, "audiocpu", 1, ASSERT_LINE);
-	jaguar_dsp_resume(machine);
+	cpunum_set_input_line(machine, 2, 1, ASSERT_LINE);
+	jaguar_dsp_resume();
 
 	/* fix flaky code in interrupt handler which thwarts our speedup */
 	if ((jaguar_dsp_ram[0x3e/4] & 0xffff) == 0xbfbc &&
@@ -412,8 +413,8 @@ static TIMER_CALLBACK( serial_chunky_callback )
 static TIMER_CALLBACK( serial_callback )
 {
 	/* assert the A2S IRQ on CPU #2 (DSP) */
-	cputag_set_input_line(machine, "audiocpu", 1, ASSERT_LINE);
-	jaguar_dsp_resume(machine);
+	cpunum_set_input_line(machine, 2, 1, ASSERT_LINE);
+	jaguar_dsp_resume();
 }
 
 #endif
@@ -428,7 +429,7 @@ static TIMER_CALLBACK( serial_callback )
 
 READ32_HANDLER( jaguar_serial_r )
 {
-	logerror("%08X:jaguar_serial_r(%X)\n", cpu_get_previouspc(space->cpu), offset);
+	logerror("%08X:jaguar_serial_r(%X)\n", activecpu_get_previouspc(), offset);
 	return 0;
 }
 
@@ -439,12 +440,12 @@ WRITE32_HANDLER( jaguar_serial_w )
 	{
 		/* right DAC */
 		case 2:
-			dac_signed_data_16_w(devtag_get_device(space->machine, "dac2"), (data & 0xffff) ^ 0x8000);
+			DAC_signed_data_16_w(1, (data & 0xffff) ^ 0x8000);
 			break;
 
 		/* left DAC */
 		case 3:
-			dac_signed_data_16_w(devtag_get_device(space->machine, "dac1"), (data & 0xffff) ^ 0x8000);
+			DAC_signed_data_16_w(0, (data & 0xffff) ^ 0x8000);
 			break;
 
 		/* frequency register */
@@ -464,7 +465,9 @@ WRITE32_HANDLER( jaguar_serial_w )
 			break;
 
 		default:
-			logerror("%08X:jaguar_serial_w(%X,%X)\n", cpu_get_previouspc(space->cpu), offset, data);
+			logerror("%08X:jaguar_serial_w(%X,%X)\n", activecpu_get_previouspc(), offset, data);
 			break;
 	}
 }
+
+

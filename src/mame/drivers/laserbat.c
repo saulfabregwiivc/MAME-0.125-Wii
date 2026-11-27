@@ -17,7 +17,7 @@ TODO:
 */
 
 #include "driver.h"
-#include "cpu/m6800/m6800.h"
+#include "deprecat.h"
 #include "cpu/s2650/s2650.h"
 #include "machine/6821pia.h"
 #include "video/s2636.h"
@@ -80,7 +80,7 @@ static WRITE8_HANDLER( laserbat_input_mux_w )
 {
 	laserbat_input_mux = (data & 0x30) >> 4;
 
-	flip_screen_set_no_update(space->machine, data & 0x08);
+	flip_screen_set_no_update(data & 0x08);
 
 	coin_counter_w(0,data & 1);
 
@@ -90,9 +90,8 @@ static WRITE8_HANDLER( laserbat_input_mux_w )
 
 static READ8_HANDLER( laserbat_input_r )
 {
-	static const char *const portnames[] = { "IN0", "IN1", "IN2", "IN3" };
-
-	return input_port_read(space->machine, portnames[laserbat_input_mux]);
+	// Add coktail inputs
+	return input_port_read_indexed(machine, 0 + laserbat_input_mux);
 }
 
 static WRITE8_HANDLER( laserbat_cnteff_w )
@@ -199,7 +198,7 @@ static ADDRESS_MAP_START( laserbat_io_map, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x04, 0x05) AM_WRITE(sprite_x_y_w)
 	AM_RANGE(0x06, 0x06) AM_WRITE(laserbat_input_mux_w)
 	AM_RANGE(0x07, 0x07) AM_WRITE(laserbat_csound2_w)
-	AM_RANGE(S2650_SENSE_PORT, S2650_SENSE_PORT) AM_READ_PORT("SENSE")
+	AM_RANGE(S2650_SENSE_PORT, S2650_SENSE_PORT) AM_READ(input_port_4_r)
 ADDRESS_MAP_END
 
 
@@ -211,19 +210,19 @@ static ADDRESS_MAP_START( catnmous_io_map, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x04, 0x05) AM_WRITE(sprite_x_y_w)
 	AM_RANGE(0x06, 0x06) AM_WRITE(laserbat_input_mux_w)
 	AM_RANGE(0x07, 0x07) AM_WRITENOP // unknown
-	AM_RANGE(S2650_SENSE_PORT, S2650_SENSE_PORT) AM_READ_PORT("SENSE")
+	AM_RANGE(S2650_SENSE_PORT, S2650_SENSE_PORT) AM_READ(input_port_4_r)
 ADDRESS_MAP_END
 
 // the same as in zaccaria.c ?
 static ADDRESS_MAP_START( catnmous_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x007f) AM_RAM
-	AM_RANGE(0x500c, 0x500f) AM_DEVREADWRITE("pia", pia6821_r, pia6821_w)
+	AM_RANGE(0x500c, 0x500f) AM_READWRITE(pia_0_r, pia_0_w)
 	AM_RANGE(0xf000, 0xffff) AM_ROM
 ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( laserbat )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN2 )
@@ -233,7 +232,7 @@ static INPUT_PORTS_START( laserbat )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON3 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON4 )
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -255,7 +254,7 @@ static INPUT_PORTS_START( laserbat )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("Reset")
 
-	PORT_START("IN2")
+	PORT_START
 	PORT_DIPNAME( 0x03, 0x00, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 1C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 1C_2C ) )
@@ -279,7 +278,7 @@ static INPUT_PORTS_START( laserbat )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On ) )
 
-	PORT_START("IN3")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -297,12 +296,12 @@ static INPUT_PORTS_START( laserbat )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_JOYSTICK_UP )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN )
 
-	PORT_START("SENSE")
+	PORT_START	/* SENSE */
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( lazarian )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN2 )
@@ -312,7 +311,7 @@ static INPUT_PORTS_START( lazarian )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON3 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON4 )
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -334,7 +333,7 @@ static INPUT_PORTS_START( lazarian )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("Reset")
 
-	PORT_START("IN2")
+	PORT_START
 	PORT_DIPNAME( 0x03, 0x01, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 2C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 1C_1C ) )
@@ -357,7 +356,7 @@ static INPUT_PORTS_START( lazarian )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On ) )
 
-	PORT_START("IN3")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -375,12 +374,12 @@ static INPUT_PORTS_START( lazarian )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_JOYSTICK_UP )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN )
 
-	PORT_START("SENSE")
+	PORT_START	/* SENSE */
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( catnmous )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN2 )
@@ -390,7 +389,7 @@ static INPUT_PORTS_START( catnmous )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -408,7 +407,7 @@ static INPUT_PORTS_START( catnmous )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("Reset")
 
-	PORT_START("IN2")
+	PORT_START
 	PORT_DIPNAME( 0x03, 0x00, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 1C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 1C_2C ) )
@@ -432,7 +431,7 @@ static INPUT_PORTS_START( catnmous )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On ) )
 
-	PORT_START("IN3")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -458,7 +457,7 @@ static INPUT_PORTS_START( catnmous )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SENSE")
+	PORT_START	/* SENSE */
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
 INPUT_PORTS_END
 
@@ -491,14 +490,14 @@ static const gfx_layout sprites_layout =
 };
 
 static GFXDECODE_START( laserbat )
-	GFXDECODE_ENTRY( "gfx1", 0x0000, charlayout,       0, 256 )	/* Rom chars */
-	GFXDECODE_ENTRY( "gfx2", 0x0000, sprites_layout,   0,   8 )	/* Sprites   */
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0000, charlayout,       0, 256 )	/* Rom chars */
+	GFXDECODE_ENTRY( REGION_GFX2, 0x0000, sprites_layout,   0,   8 )	/* Sprites   */
 GFXDECODE_END
 
 static TILE_GET_INFO( get_tile_info )
 {
 	// wrong color index!
-	SET_TILE_INFO(0, videoram[tile_index], colorram[tile_index] & 0x7f, 0);
+	SET_TILE_INFO(0, videoram[tile_index], colorram[tile_index], 0);
 }
 
 static VIDEO_START( laserbat )
@@ -506,15 +505,15 @@ static VIDEO_START( laserbat )
 	int screen_width = video_screen_get_width(machine->primary_screen);
 	int screen_height = video_screen_get_height(machine->primary_screen);
 
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,32,32);
 
-	videoram = auto_alloc_array(machine, UINT8, 0x400);
-	colorram = auto_alloc_array(machine, UINT8, 0x400);
+	videoram = (UINT8 *)auto_malloc(0x400);
+	colorram = (UINT8 *)auto_malloc(0x400);
 
 	/* configure the S2636 chips */
-	s2636_0 = s2636_config(machine, s2636_0_ram, screen_height, screen_width, 0, -19);
-	s2636_1 = s2636_config(machine, s2636_1_ram, screen_height, screen_width, 0, -19);
-	s2636_2 = s2636_config(machine, s2636_2_ram, screen_height, screen_width, 0, -19);
+	s2636_0 = s2636_config(s2636_0_ram, screen_height, screen_width, 0, -19);
+	s2636_1 = s2636_config(s2636_1_ram, screen_height, screen_width, 0, -19);
+	s2636_2 = s2636_config(s2636_2_ram, screen_height, screen_width, 0, -19);
 }
 
 static VIDEO_UPDATE( laserbat )
@@ -554,18 +553,19 @@ static VIDEO_UPDATE( laserbat )
 	}
 
 	if(sprite_info.enable)
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1],
+		drawgfx(bitmap,screen->machine->gfx[1],
 		        sprite_info.code,
 				sprite_info.color,
 				0,0,
-				sprite_info.x - 6,sprite_info.y,0);
+				sprite_info.x - 6,sprite_info.y,
+				cliprect,TRANSPARENCY_PEN,0);
 
 	return 0;
 }
 
 /* Laser Battle sound **********************************/
 
-static const sn76477_interface laserbat_sn76477_interface =
+static const struct SN76477interface sn76477_interface =
 {
 	RES_K(47), 		/*  4 noise_res         R21    47K */
 	0,				/*  5 filter_res (variable) */
@@ -594,22 +594,25 @@ static const sn76477_interface laserbat_sn76477_interface =
 
 /* Cat'N Mouse sound ***********************************/
 
-static WRITE_LINE_DEVICE_HANDLER( zaccaria_irq0a ) { cputag_set_input_line(device->machine, "audiocpu", INPUT_LINE_NMI, state ? ASSERT_LINE : CLEAR_LINE); }
-static WRITE_LINE_DEVICE_HANDLER( zaccaria_irq0b ) { cputag_set_input_line(device->machine, "audiocpu", 0, state ? ASSERT_LINE : CLEAR_LINE); }
+static void zaccaria_irq0a(int state) { cpunum_set_input_line(Machine, 1, INPUT_LINE_NMI, state ? ASSERT_LINE : CLEAR_LINE); }
+static void zaccaria_irq0b(int state) { cpunum_set_input_line(Machine, 1,0,state ? ASSERT_LINE : CLEAR_LINE); }
 
 static int active_8910,port0a;
 
-static READ8_DEVICE_HANDLER( zaccaria_port0a_r )
+static READ8_HANDLER( zaccaria_port0a_r )
 {
-	return ay8910_r(devtag_get_device(device->machine, (active_8910 == 0) ? "ay1" : "ay2"), 0);
+	if (active_8910 == 0)
+		return AY8910_read_port_0_r(machine,0);
+	else
+		return AY8910_read_port_1_r(machine,0);
 }
 
-static WRITE8_DEVICE_HANDLER( zaccaria_port0a_w )
+static WRITE8_HANDLER( zaccaria_port0a_w )
 {
 	port0a = data;
 }
 
-static WRITE8_DEVICE_HANDLER( zaccaria_port0b_w )
+static WRITE8_HANDLER( zaccaria_port0b_w )
 {
 	static int last;
 
@@ -618,7 +621,10 @@ static WRITE8_DEVICE_HANDLER( zaccaria_port0b_w )
 	if ((last & 0x02) == 0x02 && (data & 0x02) == 0x00)
 	{
 		/* bit 0 goes to the 8910 #0 BC1 pin */
-		ay8910_data_address_w(devtag_get_device(device->machine, "ay1"), last >> 0, port0a);
+		if (last & 0x01)
+			AY8910_control_port_0_w(machine,0,port0a);
+		else
+			AY8910_write_port_0_w(machine,0,port0a);
 	}
 	else if ((last & 0x02) == 0x00 && (data & 0x02) == 0x02)
 	{
@@ -630,7 +636,10 @@ static WRITE8_DEVICE_HANDLER( zaccaria_port0b_w )
 	if ((last & 0x08) == 0x08 && (data & 0x08) == 0x00)
 	{
 		/* bit 2 goes to the 8910 #1 BC1 pin */
-		ay8910_data_address_w(devtag_get_device(device->machine, "ay2"), last >> 2, port0a);
+		if (last & 0x04)
+			AY8910_control_port_1_w(machine,0,port0a);
+		else
+			AY8910_write_port_1_w(machine,0,port0a);
 	}
 	else if ((last & 0x08) == 0x00 && (data & 0x08) == 0x08)
 	{
@@ -642,57 +651,57 @@ static WRITE8_DEVICE_HANDLER( zaccaria_port0b_w )
 	last = data;
 }
 
-static const pia6821_interface pia_intf =
+static const pia6821_interface pia_0_intf =
 {
-	DEVCB_HANDLER(zaccaria_port0a_r),		/* port A in */
-	DEVCB_NULL,		/* port B in */
-	DEVCB_NULL,		/* line CA1 in */
-	DEVCB_NULL,		/* line CB1 in */
-	DEVCB_NULL,		/* line CA2 in */
-	DEVCB_NULL,		/* line CB2 in */
-	DEVCB_HANDLER(zaccaria_port0a_w),		/* port A out */
-	DEVCB_HANDLER(zaccaria_port0b_w),		/* port B out */
-	DEVCB_NULL,		/* line CA2 out */
-	DEVCB_NULL,		/* port CB2 out */
-	DEVCB_LINE(zaccaria_irq0a),		/* IRQA */
-	DEVCB_LINE(zaccaria_irq0b)		/* IRQB */
+	/*inputs : A/B,CA/B1,CA/B2 */ zaccaria_port0a_r, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ zaccaria_port0a_w, zaccaria_port0b_w, 0, 0,
+	/*irqs   : A/B             */ zaccaria_irq0a, zaccaria_irq0b
 };
 
-static const ay8910_interface ay8910_config =
+static const struct AY8910interface ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_NULL,
-	DEVCB_MEMORY_HANDLER("audiocpu", PROGRAM, soundlatch_r),
-	DEVCB_NULL,//ay8910_port0a_w,
-	DEVCB_NULL
+	NULL,
+	soundlatch_r,
+	NULL,//ay8910_port0a_w,
+	NULL
 };
+
+static MACHINE_START( catnmous )
+{
+	pia_config(0, &pia_0_intf);
+}
+
+static MACHINE_RESET( catnmous )
+{
+	pia_reset();
+}
 
 
 static INTERRUPT_GEN( laserbat_interrupt )
 {
-	generic_pulse_irq_line_and_vector(device,0,0x0a);
+	cpunum_set_input_line_and_vector(machine, 0,0,PULSE_LINE,0x0a);
 }
 
 static INTERRUPT_GEN( zaccaria_cb1_toggle )
 {
-	const device_config *pia = devtag_get_device(device->machine, "pia");
 	static int toggle;
 
-	pia6821_cb1_w(pia,0,toggle & 1);
+	pia_0_cb1_w(machine,0,toggle & 1);
 	toggle ^= 1;
 }
 
 
 static MACHINE_DRIVER_START( laserbat )
 
-	MDRV_CPU_ADD("maincpu", S2650, 14318180/4) // ???
-	MDRV_CPU_PROGRAM_MAP(laserbat_map)
-	MDRV_CPU_IO_MAP(laserbat_io_map)
-	MDRV_CPU_VBLANK_INT("screen", laserbat_interrupt)
+	MDRV_CPU_ADD(S2650, 14318180/4) // ???
+	MDRV_CPU_PROGRAM_MAP(laserbat_map,0)
+	MDRV_CPU_IO_MAP(laserbat_io_map,0)
+	MDRV_CPU_VBLANK_INT("main", laserbat_interrupt)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(50)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -708,31 +717,32 @@ static MACHINE_DRIVER_START( laserbat )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("sn", SN76477, 0) // output not connected
-	MDRV_SOUND_CONFIG(laserbat_sn76477_interface)
+	MDRV_SOUND_ADD(SN76477, 0) // output not connected
+	MDRV_SOUND_CONFIG(sn76477_interface)
 
-	MDRV_SOUND_ADD("tms1", TMS3615, 4000000/8/2) // 250 kHz, from second chip's clock out
+	MDRV_SOUND_ADD(TMS3615, 4000000/8/2) // 250 kHz, from second chip's clock out
 	MDRV_SOUND_ROUTE(TMS3615_FOOTAGE_8, "mono", 1.0)
 
-	MDRV_SOUND_ADD("tms2", TMS3615, 4000000/8) // 500 kHz
+	MDRV_SOUND_ADD(TMS3615, 4000000/8) // 500 kHz
 	MDRV_SOUND_ROUTE(TMS3615_FOOTAGE_8, "mono", 1.0)
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( catnmous )
 
-	MDRV_CPU_ADD("maincpu", S2650, 14318000/4)	/* ? */
-	MDRV_CPU_PROGRAM_MAP(laserbat_map)
-	MDRV_CPU_IO_MAP(catnmous_io_map)
-	MDRV_CPU_VBLANK_INT("screen", laserbat_interrupt)
+	MDRV_CPU_ADD(S2650, 14318000/4)	/* ? */
+	MDRV_CPU_PROGRAM_MAP(laserbat_map,0)
+	MDRV_CPU_IO_MAP(catnmous_io_map,0)
+	MDRV_CPU_VBLANK_INT("main", laserbat_interrupt)
 
-	MDRV_CPU_ADD("audiocpu", M6802,3580000) /* ? */
-	MDRV_CPU_PROGRAM_MAP(catnmous_sound_map)
+	MDRV_CPU_ADD(M6802,3580000) /* ? */
+	MDRV_CPU_PROGRAM_MAP(catnmous_sound_map,0)
 	MDRV_CPU_PERIODIC_INT(zaccaria_cb1_toggle, (double)3580000/4096)
 
-	MDRV_PIA6821_ADD("pia", pia_intf)
+	MDRV_MACHINE_START(catnmous)
+	MDRV_MACHINE_RESET(catnmous)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -748,11 +758,11 @@ static MACHINE_DRIVER_START( catnmous )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, 3580000/2) // ?
-	MDRV_SOUND_CONFIG(ay8910_config)
+	MDRV_SOUND_ADD(AY8910, 3580000/2) // ?
+	MDRV_SOUND_CONFIG(ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 
-	MDRV_SOUND_ADD("ay2", AY8910, 3580000/2) // ?
+	MDRV_SOUND_ADD(AY8910, 3580000/2) // ?
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -777,7 +787,7 @@ Xtal : 4.000 Mhz
 */
 
 ROM_START( laserbat )
-	ROM_REGION( 0x8000, "maincpu", 0 )
+	ROM_REGION( 0x8000, REGION_CPU1, 0 )
 	ROM_LOAD( "lb02.7c",      0x0000, 0x0400, CRC(23a257cd) SHA1(08d9e1ff1a5cd8a5e5af6a12ba6104d3b2ccfddf) )
 	ROM_CONTINUE(			  0x4000, 0x0400 )
 	ROM_LOAD( "lb02.6c",      0x0400, 0x0400, CRC(d1d6a67a) SHA1(727898c733633daffb0193cf4a556f89fe7e8a5a) )
@@ -799,20 +809,20 @@ ROM_START( laserbat )
 	ROM_LOAD( "lb02.2b",      0x3000, 0x0400, CRC(39000248) SHA1(58c6d1c588f4d1a3f579fe14faa8d2ccdfdc001e) )
 	ROM_CONTINUE(			  0x7000, 0x0400 )
 
-	ROM_REGION( 0x1800, "gfx1", 0 )
+	ROM_REGION( 0x1800, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "lb02.8g",      0x0000, 0x0800, CRC(4bb9f452) SHA1(1ff4ef94f0da3b59377548f3341b083af83f83c6) )
 	ROM_LOAD( "lb02.10g",     0x0800, 0x0800, CRC(5fec6517) SHA1(868e57e8498cf1ab0fa3635845cdb5800fd96855) )
 	ROM_LOAD( "lb02.11g",     0x1000, 0x0800, CRC(ceaf00a4) SHA1(2e789898207caa7619dcbb01f52c3532d1482618) )
 
-	ROM_REGION( 0x0800, "gfx2", 0 )
+	ROM_REGION( 0x0800, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "lb02.14l",     0x0000, 0x0800, CRC(d29962d1) SHA1(5b6d0856c3ebbd5833b522f7c0240309cf3c9777) )
 
-	ROM_REGION( 0x0100, "plds", 0 )
+	ROM_REGION( 0x0100, REGION_PLDS, 0 )
 	ROM_LOAD( "82s100_prom",  0x0000, 0x00f5, NO_DUMP )
 ROM_END
 
 ROM_START( lazarian )
-	ROM_REGION( 0x8000, "maincpu", 0 )
+	ROM_REGION( 0x8000, REGION_CPU1, 0 )
 	ROM_LOAD( "laz.7c",      0x0000, 0x0400, CRC(a2454cf2) SHA1(163b9323e77ee0107e13860b3468e002c335df9e) )
 	ROM_CONTINUE(			 0x4000, 0x0400 )
 	ROM_LOAD( "laz.6c",      0x0400, 0x0400, CRC(23ee6013) SHA1(7ad53d6c321b0161906a512f6575620fd049d2f7) )
@@ -836,20 +846,20 @@ ROM_START( lazarian )
 	ROM_CONTINUE(			 0x3000, 0x0400 )
 	ROM_CONTINUE(			 0x7000, 0x0400 )
 
-	ROM_REGION( 0x1800, "gfx1", 0 )
+	ROM_REGION( 0x1800, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "laz.8g",      0x0000, 0x0800, CRC(3cf76c01) SHA1(1824bc05e8dd2a522409e95fe81d2ad64182dcac) )
 	ROM_LOAD( "laz.10g",     0x0800, 0x0800, CRC(256ae65d) SHA1(7f9e8ea1bbcb9e2175544556795c88c9981db571) )
 	ROM_LOAD( "laz.11g",     0x1000, 0x0800, CRC(fec8266a) SHA1(7b90ae8d9eeb148012cca1bc93546dc3bf509258) )
 
-	ROM_REGION( 0x0800, "gfx2", 0 )
+	ROM_REGION( 0x0800, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "laz.14l",      0x0000, 0x0800, CRC(d29962d1) SHA1(5b6d0856c3ebbd5833b522f7c0240309cf3c9777) )
 
-	ROM_REGION( 0x0100, "plds", 0 )
+	ROM_REGION( 0x0100, REGION_PLDS, 0 )
 	ROM_LOAD( "lz82s100.10m", 0x0000, 0x00f5, CRC(c3eb562a) SHA1(65dff81b2e5321d530e5171dab9aa3809ab38b4d) )
 ROM_END
 
 ROM_START( catnmous )
-	ROM_REGION( 0x8000, "maincpu", 0 )
+	ROM_REGION( 0x8000, REGION_CPU1, 0 )
 	ROM_LOAD( "02-1.7c",      0x0000, 0x0400, CRC(d26ec566) SHA1(ceb16f64a3c1ff25a9eab6549f1ae24085bb9e27) )
 	ROM_CONTINUE(			  0x4000, 0x0400 )
 	ROM_LOAD( "02-2.6c",      0x0400, 0x0400, CRC(02a7e36c) SHA1(8495b2906ecb0791a47e9b6f1959ed6cbc14cce8) )
@@ -873,25 +883,25 @@ ROM_START( catnmous )
 	ROM_CONTINUE(			  0x3000, 0x0400 )
 	ROM_CONTINUE(			  0x7000, 0x0400 )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "sound01.1d",   0xd000, 0x1000, CRC(f65cb9d0) SHA1(a2fe7563c6da055bf6aa20797b2d9fa184f0133c) )
 	ROM_LOAD( "sound01.1f",   0xe000, 0x1000, CRC(473c44de) SHA1(ff08b02d45a2c23cabb5db716aa203225a931424) )
 	ROM_LOAD( "sound01.1e",   0xf000, 0x1000, CRC(1bd90c93) SHA1(20fd2b765a42e25cf7f716e6631b8c567785a866) )
 
-	ROM_REGION( 0x1800, "gfx1", 0 )
+	ROM_REGION( 0x1800, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "type01.8g",    0x0000, 0x0800, CRC(2b180d4a) SHA1(b6f48ffdbad64b4d9f1fe838000187800c51228c) )
 	ROM_LOAD( "type01.10g",   0x0800, 0x0800, CRC(e5259f9b) SHA1(396753291ab36c3ed72208d619665fc0f33d1e17) )
 	ROM_LOAD( "type01.11g",   0x1000, 0x0800, CRC(2999f378) SHA1(929082383b2b0006de171587adb932ce57316963) )
 
-	ROM_REGION( 0x0800, "gfx2", 0 )
+	ROM_REGION( 0x0800, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "type01.14l",   0x0000, 0x0800, CRC(af79179a) SHA1(de61af7d02c93be326a33ee51572e3da7a25dab0) )
 
-	ROM_REGION( 0x0100, "plds", 0 )
+	ROM_REGION( 0x0100, REGION_PLDS, 0 )
 	ROM_LOAD( "82s100.13m",   0x0000, 0x00f5, CRC(6b724cdb) SHA1(8a0ca3b171b103661a3b2fffbca3d7162089e243) )
 ROM_END
 
-ROM_START( catnmousa )
-	ROM_REGION( 0x8000, "maincpu", 0 )
+ROM_START( catmousa )
+	ROM_REGION( 0x8000, REGION_CPU1, 0 )
 	ROM_LOAD( "catnmous.7c",  0x0000, 0x0400, CRC(0bf9fc06) SHA1(7d5857121fe51f43e4ae7db34df720198994afdd) )
 	ROM_CONTINUE(			  0x4000, 0x0400 )
 	ROM_LOAD( "catnmous.6c",  0x0400, 0x0400, CRC(b0e140a0) SHA1(68d8ca25642e872f2177d09b78d553c033411dd5) )
@@ -914,20 +924,20 @@ ROM_START( catnmousa )
 	ROM_LOAD( "catnmous.2b",  0x3000, 0x0400, BAD_DUMP CRC(880728fa) SHA1(f204d669c190ad0cf2c885af12625026534db655) )
 	ROM_CONTINUE(			  0x7000, 0x0400 )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "snd.1d",       0xd000, 0x1000, CRC(f65cb9d0) SHA1(a2fe7563c6da055bf6aa20797b2d9fa184f0133c) )
 	ROM_LOAD( "snd.1f",       0xe000, 0x1000, CRC(473c44de) SHA1(ff08b02d45a2c23cabb5db716aa203225a931424) )
 	ROM_LOAD( "snd.1e",       0xf000, 0x1000, CRC(1bd90c93) SHA1(20fd2b765a42e25cf7f716e6631b8c567785a866) )
 
-	ROM_REGION( 0x1800, "gfx1", 0 )
+	ROM_REGION( 0x1800, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "catnmous.8g",  0x0000, 0x0800, CRC(2b180d4a) SHA1(b6f48ffdbad64b4d9f1fe838000187800c51228c) )
 	ROM_LOAD( "catnmous.10g", 0x0800, 0x0800, CRC(e5259f9b) SHA1(396753291ab36c3ed72208d619665fc0f33d1e17) )
 	ROM_LOAD( "catnmous.11g", 0x1000, 0x0800, CRC(2999f378) SHA1(929082383b2b0006de171587adb932ce57316963) )
 
-	ROM_REGION( 0x0800, "gfx2", 0 )
+	ROM_REGION( 0x0800, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "catnmous.14l", 0x0000, 0x0800, CRC(af79179a) SHA1(de61af7d02c93be326a33ee51572e3da7a25dab0) )
 
-	ROM_REGION( 0x0100, "plds", 0 )
+	ROM_REGION( 0x0100, REGION_PLDS, 0 )
 	ROM_LOAD( "82s100.13m", 0x0000, 0x00f5, NO_DUMP )
 ROM_END
 
@@ -935,4 +945,4 @@ ROM_END
 GAME( 1981, laserbat, 0,        laserbat, laserbat, 0, ROT0,  "Zaccaria", "Laser Battle",                    GAME_IMPERFECT_SOUND | GAME_WRONG_COLORS | GAME_NO_COCKTAIL )
 GAME( 1981, lazarian, laserbat, laserbat, lazarian, 0, ROT0,  "Bally Midway (Zaccaria License)", "Lazarian", GAME_IMPERFECT_SOUND | GAME_WRONG_COLORS | GAME_NO_COCKTAIL )
 GAME( 1982, catnmous, 0,        catnmous, catnmous, 0, ROT90, "Zaccaria", "Cat and Mouse (set 1)",           GAME_NO_SOUND | GAME_WRONG_COLORS | GAME_NO_COCKTAIL )
-GAME( 1982, catnmousa,catnmous, catnmous, catnmous, 0, ROT90, "Zaccaria", "Cat and Mouse (set 2)",           GAME_NO_SOUND | GAME_WRONG_COLORS | GAME_NO_COCKTAIL | GAME_NOT_WORKING )
+GAME( 1982, catmousa, catnmous, catnmous, catnmous, 0, ROT90, "Zaccaria", "Cat and Mouse (set 2)",           GAME_NO_SOUND | GAME_WRONG_COLORS | GAME_NO_COCKTAIL | GAME_NOT_WORKING )

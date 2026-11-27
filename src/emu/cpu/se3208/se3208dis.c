@@ -1171,6 +1171,7 @@ static _OP DecodeOp(UINT16 Opcode)
 			break;
 		case 0x1:
 			return LERI;
+			break;
 		case 0x2:
 			{
 				switch(EXTRACT(Opcode,11,13))
@@ -1399,14 +1400,14 @@ static _OP DecodeOp(UINT16 Opcode)
 }
 
 
-CPU_DISASSEMBLE( se3208 )
+offs_t SE3208_Dasm(char *Buffer, offs_t PC, const UINT8 *oprom, const UINT8 *opram)
 {
 	UINT16 Opcode;
 
 	CLRFLAG(FLAG_E);
 	Context.ER=0;
 
-	Context.PC=pc;
+	Context.PC=PC;
 	Opcode=oprom[0] | (oprom[1] << 8);
-	return 2 | ((*DecodeOp(Opcode))(Opcode,buffer)) | DASMFLAG_SUPPORTED;
+	return 2 | ((*DecodeOp(Opcode))(Opcode,Buffer)) | DASMFLAG_SUPPORTED;
 }

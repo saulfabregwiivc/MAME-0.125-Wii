@@ -19,7 +19,7 @@
 #define MAX_FILES 100
 
 #ifndef MAX_FILENAME_LEN
-#define MAX_FILENAME_LEN 255
+#define MAX_FILENAME_LEN 12	/* increase this if you are using a real OS... */
 #endif
 
 #ifndef PATH_DELIM
@@ -405,7 +405,7 @@ static void readfile(const char *path,fileinfo *file)
 	else fullname[0] = 0;
 	strcat(fullname,file->name);
 
-	if ((file->buf = (unsigned char *)malloc(file->size)) == 0)
+	if ((file->buf = malloc(file->size)) == 0)
 	{
 		printf("%s: out of memory!\n",file->name);
 		return;
@@ -522,7 +522,7 @@ static int load_files(int i, int *found, const char *path)
 				else
 					strcpy(file->name,zipent->filename);
 				file->size = zipent->uncompressed_length;
-				if ((file->buf = (unsigned char *)malloc(file->size)) == 0)
+				if ((file->buf = malloc(file->size)) == 0)
 					printf("%s: out of memory!\n",file->name);
 				else
 				{
@@ -726,21 +726,13 @@ int CLIB_DECL main(int argc,char **argv)
 			for (i = 0;i < found[0];i++)
 			{
 				if (files[0][i].listed == 0) printname(&files[0][i],0,0.0,0,0);
+				freefile(&files[0][i]);
 			}
 			for (i = 0;i < found[1];i++)
 			{
 				if (files[1][i].listed == 0) printname(0,&files[1][i],0.0,0,0);
+				freefile(&files[1][i]);
 			}
-		}
-
-
-		for (i = 0;i < found[0];i++)
-		{
-			freefile(&files[0][i]);
-		}
-		for (i = 0;i < found[1];i++)
-		{
-			freefile(&files[1][i]);
 		}
 	}
 

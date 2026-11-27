@@ -28,19 +28,6 @@
 
 
 /***************************************************************************
-    COMPILE-TIME VALIDATION
-***************************************************************************/
-
-/* if the following lines error during compile, your PTR64 switch is set incorrectly in the makefile */
-#ifdef PTR64
-UINT8 your_ptr64_flag_is_wrong[(int)(sizeof(void *) - 7)];
-#else
-UINT8 your_ptr64_flag_is_wrong[(int)(5 - sizeof(void *))];
-#endif
-
-
-
-/***************************************************************************
     CONSTANTS
 ***************************************************************************/
 
@@ -51,21 +38,6 @@ UINT8 your_ptr64_flag_is_wrong[(int)(5 - sizeof(void *))];
 /***************************************************************************
     TYPE DEFINITIONS
 ***************************************************************************/
-
-typedef struct _region_entry region_entry;
-struct _region_entry
-{
-	astring *tag;
-	UINT32 length;
-};
-
-
-typedef struct _region_info region_info;
-struct _region_info
-{
-	region_entry entries[256];
-};
-
 
 typedef struct _quark_entry quark_entry;
 struct _quark_entry
@@ -85,15 +57,17 @@ struct _quark_table
 };
 
 
-typedef struct _quark_tables quark_tables;
-struct _quark_tables
-{
-	quark_table *source;
-	quark_table *name;
-	quark_table *description;
-	quark_table *roms;
-	quark_table *defstr;
-};
+
+/***************************************************************************
+    GLOBAL VARIABLES
+***************************************************************************/
+
+static quark_table *source_table;
+static quark_table *name_table;
+static quark_table *description_table;
+static quark_table *roms_table;
+static quark_table *inputs_table;
+static quark_table *defstr_table;
 
 
 
@@ -150,71 +124,6 @@ INLINE quark_entry *quark_table_get_first(quark_table *table, UINT32 crc)
 }
 
 
-/*-------------------------------------------------
-    validate_tag - ensure that the given tag
-    meets the general requirements
--------------------------------------------------*/
-
-INLINE int validate_tag(const game_driver *driver, const char *object, const char *tag)
-{
-	const char *validchars = "abcdefghijklmnopqrstuvwxyz0123456789_.:";
-	const char *begin = strrchr(tag, ':');
-	const char *p;
-	int error = FALSE;
-
-	/* some common names that are now deprecated */
-	if (strcmp(tag, "main") == 0 ||
-		strcmp(tag, "audio") == 0 ||
-		strcmp(tag, "sound") == 0 ||
-		strcmp(tag, "left") == 0 ||
-		strcmp(tag, "right") == 0)
-	{
-		mame_printf_error("%s: %s has invalid generic tag '%s'\n", driver->source_file, driver->name, tag);
-		error = TRUE;
-	}
-
-	for (p = tag; *p != 0; p++)
-	{
-		if (*p != tolower((UINT8)*p))
-		{
-			mame_printf_error("%s: %s has %s with tag '%s' containing upper-case characters\n", driver->source_file, driver->name, object, tag);
-			error = TRUE;
-			break;
-		}
-		if (*p == ' ')
-		{
-			mame_printf_error("%s: %s has %s with tag '%s' containing spaces\n", driver->source_file, driver->name, object, tag);
-			error = TRUE;
-			break;
-		}
-		if (strchr(validchars, *p) == NULL)
-		{
-			mame_printf_error("%s: %s has %s with tag '%s' containing invalid character '%c'\n", driver->source_file, driver->name, object, tag, *p);
-			error = TRUE;
-			break;
-		}
-	}
-
-	if (begin == NULL)
-		begin = tag;
-	else
-		begin += 1;
-
-	if (strlen(begin) == 0)
-	{
-		mame_printf_error("%s: %s has %s with 0-length tag\n", driver->source_file, driver->name, object);
-		error = TRUE;
-	}
-	if (strlen(begin) > MAX_TAG_LENGTH)
-	{
-		mame_printf_error("%s: %s has %s with tag '%s' > %d characters\n", driver->source_file, driver->name, object, tag, MAX_TAG_LENGTH);
-		error = TRUE;
-	}
-
-	return error;
-}
-
-
 
 /***************************************************************************
     QUARK TABLES
@@ -232,7 +141,7 @@ static quark_table *quark_table_alloc(UINT32 entries, UINT32 hashsize)
 
 	/* determine how many total bytes we need */
 	total_bytes = sizeof(*table) + entries * sizeof(table->entry[0]) + hashsize * sizeof(table->hash[0]);
-	table = (quark_table *)alloc_array_or_die(UINT8, total_bytes);
+	table = auto_malloc(total_bytes);
 
 	/* fill in the details */
 	table->entries = entries;
@@ -253,15 +162,16 @@ static quark_table *quark_table_alloc(UINT32 entries, UINT32 hashsize)
     string operations
 -------------------------------------------------*/
 
-static void quark_tables_create(quark_tables *tables)
+static void quark_tables_create(void)
 {
 	int drivnum = driver_list_get_count(drivers), strnum;
 
 	/* allocate memory for the quark tables */
-	tables->source = quark_table_alloc(drivnum, QUARK_HASH_SIZE);
-	tables->name = quark_table_alloc(drivnum, QUARK_HASH_SIZE);
-	tables->description = quark_table_alloc(drivnum, QUARK_HASH_SIZE);
-	tables->roms = quark_table_alloc(drivnum, QUARK_HASH_SIZE);
+	source_table = quark_table_alloc(drivnum, QUARK_HASH_SIZE);
+	name_table = quark_table_alloc(drivnum, QUARK_HASH_SIZE);
+	description_table = quark_table_alloc(drivnum, QUARK_HASH_SIZE);
+	roms_table = quark_table_alloc(drivnum, QUARK_HASH_SIZE);
+	inputs_table = quark_table_alloc(drivnum, QUARK_HASH_SIZE);
 
 	/* build the quarks and the hash tables */
 	for (drivnum = 0; drivers[drivnum]; drivnum++)
@@ -269,53 +179,25 @@ static void quark_tables_create(quark_tables *tables)
 		const game_driver *driver = drivers[drivnum];
 
 		/* fill in the quark with hashes of the strings */
-		quark_add(tables->source,      drivnum, quark_string_crc(driver->source_file));
-		quark_add(tables->name,        drivnum, quark_string_crc(driver->name));
-		quark_add(tables->description, drivnum, quark_string_crc(driver->description));
+		quark_add(source_table,      drivnum, quark_string_crc(driver->source_file));
+		quark_add(name_table,        drivnum, quark_string_crc(driver->name));
+		quark_add(description_table, drivnum, quark_string_crc(driver->description));
 
 		/* only track actual driver ROM entries */
 		if (driver->rom && (driver->flags & GAME_NO_STANDALONE) == 0)
-			quark_add(tables->roms,    drivnum, (FPTR)driver->rom);
+			quark_add(roms_table,    drivnum, (FPTR)driver->rom);
 	}
 
 	/* allocate memory for a quark table of strings */
-	tables->defstr = quark_table_alloc(INPUT_STRING_COUNT, 97);
+	defstr_table = quark_table_alloc(INPUT_STRING_COUNT, 97);
 
 	/* add all the default strings */
 	for (strnum = 1; strnum < INPUT_STRING_COUNT; strnum++)
 	{
 		const char *string = input_port_string_from_index(strnum);
 		if (string != NULL)
-			quark_add(tables->defstr, strnum, quark_string_crc(string));
+			quark_add(defstr_table, strnum, quark_string_crc(string));
 	}
-}
-
-
-/*-------------------------------------------------
-    quark_tables_free - free allocated tables
--------------------------------------------------*/
-
-static void quark_tables_free(quark_tables *tables)
-{
-	if (tables->source != NULL)
-		free(tables->source);
-	tables->source = NULL;
-
-	if (tables->name != NULL)
-		free(tables->name);
-	tables->name = NULL;
-
-	if (tables->description != NULL)
-		free(tables->description);
-	tables->description = NULL;
-
-	if (tables->roms != NULL)
-		free(tables->roms);
-	tables->roms = NULL;
-
-	if (tables->defstr != NULL)
-		free(tables->defstr);
-	tables->defstr = NULL;
 }
 
 
@@ -482,31 +364,21 @@ static int validate_inlines(void)
     information
 -------------------------------------------------*/
 
-static int validate_driver(int drivnum, const machine_config *config, const quark_tables *tables)
+static int validate_driver(int drivnum, const machine_config *config)
 {
 	const game_driver *driver = drivers[drivnum];
-	quark_table *name_table = tables->name;
-	quark_table *description_table = tables->description;
-#ifndef MESS
-	quark_table *roms_table = tables->roms;
-#endif /* MESS */
 	const game_driver *clone_of;
 	quark_entry *entry;
-	int error = FALSE, is_clone;
+	int error = FALSE;
 	const char *s;
 	UINT32 crc;
 
-	enum { NAME_LEN_PARENT = 8, NAME_LEN_CLONE = 16 };
-
 	/* determine the clone */
-	is_clone = strcmp(driver->parent, "0");
 	clone_of = driver_get_clone(driver);
-	if (clone_of && (clone_of->flags & GAME_IS_BIOS_ROOT))
-		is_clone = 0;
 
 	/* if we have at least 100 drivers, validate the clone */
 	/* (100 is arbitrary, but tries to avoid tiny.mak dependencies) */
-	if (driver_list_get_count(drivers) > 100 && !clone_of && is_clone)
+	if (driver_list_get_count(drivers) > 100 && !clone_of && strcmp(driver->parent, "0"))
 	{
 		mame_printf_error("%s: %s is a non-existant clone\n", driver->source_file, driver->parent);
 		error = TRUE;
@@ -527,16 +399,15 @@ static int validate_driver(int drivnum, const machine_config *config, const quar
 	}
 
 	/* make sure the driver name is 8 chars or less */
-	if ((is_clone && strlen(driver->name) > NAME_LEN_CLONE) || ((!is_clone) && strlen(driver->name) > NAME_LEN_PARENT))
+	if (strlen(driver->name) > 8)
 	{
-		mame_printf_error("%s: %s %s driver name must be %d characters or less\n", driver->source_file, driver->name,
-						  is_clone ? "clone" : "parent", is_clone ? NAME_LEN_CLONE : NAME_LEN_PARENT);
+		mame_printf_error("%s: %s driver name must be 8 characters or less\n", driver->source_file, driver->name);
 		error = TRUE;
 	}
 
 	/* make sure the year is only digits, '?' or '+' */
 	for (s = driver->year; *s; s++)
-		if (!isdigit((UINT8)*s) && *s != '?' && *s != '+')
+		if (!isdigit(*s) && *s != '?' && *s != '+')
 		{
 			mame_printf_error("%s: %s has an invalid year '%s'\n", driver->source_file, driver->name, driver->year);
 			error = TRUE;
@@ -545,7 +416,7 @@ static int validate_driver(int drivnum, const machine_config *config, const quar
 
 #ifndef MESS
 	/* make sure sound-less drivers are flagged */
-	if ((driver->flags & GAME_IS_BIOS_ROOT) == 0 && sound_first(config) == NULL && (driver->flags & GAME_NO_SOUND) == 0 && strcmp(driver->name, "minivadr"))
+	if ((driver->flags & GAME_IS_BIOS_ROOT) == 0 && config->sound[0].type == SOUND_DUMMY && (driver->flags & GAME_NO_SOUND) == 0 && strcmp(driver->name, "minivadr"))
 	{
 		mame_printf_error("%s: %s missing GAME_NO_SOUND flag\n", driver->source_file, driver->name);
 		error = TRUE;
@@ -604,143 +475,125 @@ static int validate_driver(int drivnum, const machine_config *config, const quar
     validate_roms - validate ROM definitions
 -------------------------------------------------*/
 
-static int validate_roms(int drivnum, const machine_config *config, region_info *rgninfo)
+static int validate_roms(int drivnum, const machine_config *config, UINT32 *region_length)
 {
 	const game_driver *driver = drivers[drivnum];
-	int bios_flags = 0, last_bios = 0;
-	const char *last_rgnname = "???";
+	const rom_entry *romp;
 	const char *last_name = "???";
-	region_entry *currgn = NULL;
-	int items_since_region = 1;
-	const rom_source *source;
+	int cur_region = -1;
 	int error = FALSE;
+	int items_since_region = 1;
+	int bios_flags = 0, last_bios = 0;
 
-	/* iterate, starting with the driver's ROMs and continuing with device ROMs */
-	for (source = rom_first_source(driver, config); source != NULL; source = rom_next_source(driver, config, source))
+	/* reset region info */
+	memset(region_length, 0, REGION_MAX * sizeof(*region_length));
+
+	/* scan the ROM entries */
+	for (romp = driver->rom; romp && !ROMENTRY_ISEND(romp); romp++)
 	{
-		const rom_entry *romp;
-
-		/* scan the ROM entries */
-		for (romp = rom_first_region(driver, source); !ROMENTRY_ISEND(romp); romp++)
+		/* if this is a region, make sure it's valid, and record the length */
+		if (ROMENTRY_ISREGION(romp))
 		{
-			/* if this is a region, make sure it's valid, and record the length */
-			if (ROMENTRY_ISREGION(romp))
+			int type = ROMREGION_GETTYPE(romp);
+
+			/* if we haven't seen any items since the last region, print a warning */
+			if (items_since_region == 0)
+				mame_printf_warning("%s: %s has empty ROM region (warning)\n", driver->source_file, driver->name);
+			items_since_region = (ROMREGION_ISERASE(romp) || ROMREGION_ISDISPOSE(romp)) ? 1 : 0;
+
+			/* check for an invalid region */
+			if (type >= REGION_MAX || type <= REGION_INVALID)
 			{
-				const char *regiontag = ROMREGION_GETTAG(romp);
-
-				/* if we haven't seen any items since the last region, print a warning */
-				if (items_since_region == 0)
-					mame_printf_warning("%s: %s has empty ROM region '%s' (warning)\n", driver->source_file, driver->name, last_rgnname);
-				items_since_region = (ROMREGION_ISERASE(romp) || ROMREGION_ISDISKDATA(romp)) ? 1 : 0;
-				currgn = NULL;
-				last_rgnname = regiontag;
-
-				/* check for a valid tag */
-				if (regiontag == NULL)
-				{
-					mame_printf_error("%s: %s has NULL ROM_REGION tag\n", driver->source_file, driver->name);
-					error = TRUE;
-				}
-
-				/* load by name entries must be 8 characters or less */
-				else if (ROMREGION_ISLOADBYNAME(romp) && strlen(regiontag) > 8)
-				{
-					mame_printf_error("%s: %s has load-by-name region '%s' with name >8 characters\n", driver->source_file, driver->name, regiontag);
-					error = TRUE;
-				}
-
-				/* find any empty entry, checking for duplicates */
-				else
-				{
-					astring *fulltag = rom_region_name(astring_alloc(), driver, source, romp);
-					int rgnnum;
-
-					/* iterate over all regions found so far */
-					for (rgnnum = 0; rgnnum < ARRAY_LENGTH(rgninfo->entries); rgnnum++)
-					{
-						/* stop when we hit an empty */
-						if (rgninfo->entries[rgnnum].tag == NULL)
-						{
-							currgn = &rgninfo->entries[rgnnum];
-							currgn->tag = fulltag;
-							currgn->length = ROMREGION_GETLENGTH(romp);
-							break;
-						}
-
-						/* fail if we hit a duplicate */
-						if (astring_cmp(fulltag, rgninfo->entries[rgnnum].tag) == 0)
-						{
-							mame_printf_error("%s: %s has duplicate ROM_REGION tag '%s'\n", driver->source_file, driver->name, astring_c(fulltag));
-							error = TRUE;
-							astring_free(fulltag);
-							break;
-						}
-					}
-				}
-
-				/* validate the region tag */
-				error |= validate_tag(driver, "region", regiontag);
+				mame_printf_error("%s: %s has invalid ROM_REGION type %x\n", driver->source_file, driver->name, type);
+				error = TRUE;
+				cur_region = -1;
 			}
 
-			/* If this is a system bios, make sure it is using the next available bios number */
-			else if (ROMENTRY_ISSYSTEM_BIOS(romp))
+			/* check for a duplicate */
+			else if (region_length[type] != 0)
 			{
-				bios_flags = ROM_GETBIOSFLAGS(romp);
-				if (last_bios+1 != bios_flags)
-				{
-					const char *name = ROM_GETNAME(romp);
-					mame_printf_error("%s: %s has non-sequential bios %s\n", driver->source_file, driver->name, name);
-					error = TRUE;
-				}
-				last_bios = bios_flags;
+				mame_printf_error("%s: %s has duplicate ROM_REGION type %x\n", driver->source_file, driver->name, type);
+				error = TRUE;
+				cur_region = -1;
 			}
 
-			/* if this is a file, make sure it is properly formatted */
-			else if (ROMENTRY_ISFILE(romp))
+			/* if all looks good, remember the length and note the region */
+			else
 			{
-				const char *hash;
-				const char *s;
-
-				items_since_region++;
-
-				/* track the last filename we found */
-				last_name = ROM_GETNAME(romp);
-
-				/* make sure it's all lowercase */
-				for (s = last_name; *s; s++)
-					if (tolower((UINT8)*s) != *s)
-					{
-						mame_printf_error("%s: %s has upper case ROM name %s\n", driver->source_file, driver->name, last_name);
-						error = TRUE;
-						break;
-					}
-
-				/* make sure the hash is valid */
-				hash = ROM_GETHASHDATA(romp);
-				if (!hash_verify_string(hash))
-				{
-					mame_printf_error("%s: rom '%s' has an invalid hash string '%s'\n", driver->name, last_name, hash);
-					error = TRUE;
-				}
-			}
-
-			/* for any non-region ending entries, make sure they don't extend past the end */
-			if (!ROMENTRY_ISREGIONEND(romp) && currgn != NULL)
-			{
-				items_since_region++;
-
-				if (ROM_GETOFFSET(romp) + ROM_GETLENGTH(romp) > currgn->length)
-				{
-					mame_printf_error("%s: %s has ROM %s extending past the defined memory region\n", driver->source_file, driver->name, last_name);
-					error = TRUE;
-				}
+				cur_region = type;
+				region_length[type] = ROMREGION_GETLENGTH(romp);
 			}
 		}
 
-		/* final check for empty regions */
-		if (items_since_region == 0)
-			mame_printf_warning("%s: %s has empty ROM region (warning)\n", driver->source_file, driver->name);
+		/* If this is a system bios, make sure it is using the next available bios number */
+		else if (ROMENTRY_ISSYSTEM_BIOS(romp))
+		{
+			bios_flags = ROM_GETBIOSFLAGS(romp);
+			if (last_bios+1 != bios_flags)
+			{
+				const char *name = ROM_GETHASHDATA(romp);
+				mame_printf_error("%s: %s has non-sequential bios %s\n", driver->source_file, driver->name, name);
+				error = TRUE;
+			}
+			last_bios = bios_flags;
+		}
+
+		/* if this is a file, make sure it is properly formatted */
+		else if (ROMENTRY_ISFILE(romp))
+		{
+			const char *hash;
+			const char *s;
+
+			items_since_region++;
+
+			/* track the last filename we found */
+			last_name = ROM_GETNAME(romp);
+
+			/* make sure it's all lowercase */
+			for (s = last_name; *s; s++)
+				if (tolower(*s) != *s)
+				{
+					mame_printf_error("%s: %s has upper case ROM name %s\n", driver->source_file, driver->name, last_name);
+					error = TRUE;
+					break;
+				}
+
+			/* if this is a bios rom, make sure it has the same flags as the last system bios entry */
+			bios_flags = ROM_GETBIOSFLAGS(romp);
+			if (bios_flags != 0)
+			{
+				if (bios_flags != last_bios)
+				{
+					mame_printf_error("%s: %s has bios rom name %s without preceding matching system bios definition\n", driver->source_file, driver->name, last_name);
+					error = TRUE;
+				}
+			}
+
+			/* make sure the has is valid */
+			hash = ROM_GETHASHDATA(romp);
+			if (!hash_verify_string(hash))
+			{
+				mame_printf_error("%s: rom '%s' has an invalid hash string '%s'\n", driver->name, last_name, hash);
+				error = TRUE;
+			}
+		}
+
+		/* for any non-region ending entries, make sure they don't extend past the end */
+		if (!ROMENTRY_ISREGIONEND(romp) && cur_region != -1)
+		{
+			items_since_region++;
+
+			if (ROM_GETOFFSET(romp) + ROM_GETLENGTH(romp) > region_length[cur_region])
+			{
+				mame_printf_error("%s: %s has ROM %s extending past the defined memory region\n", driver->source_file, driver->name, last_name);
+				error = TRUE;
+			}
+		}
 	}
+
+	/* final check for empty regions */
+	if (items_since_region == 0)
+		mame_printf_warning("%s: %s has empty ROM region (warning)\n", driver->source_file, driver->name);
 
 	return error;
 }
@@ -750,71 +603,185 @@ static int validate_roms(int drivnum, const machine_config *config, region_info 
     validate_cpu - validate CPUs and memory maps
 -------------------------------------------------*/
 
-static int validate_cpu(int drivnum, const machine_config *config)
+static int validate_cpu(int drivnum, const machine_config *config, const UINT32 *region_length)
 {
 	const game_driver *driver = drivers[drivnum];
-	cpu_validity_check_func cpu_validity_check;
-	const device_config *device;
 	int error = FALSE;
+	int cpunum;
 
 	/* loop over all the CPUs */
-	for (device = cpu_first(config); device != NULL; device = cpu_next(device))
+	for (cpunum = 0; cpunum < MAX_CPU; cpunum++)
 	{
-		const cpu_config *cpuconfig = (const cpu_config *)device->inline_config;
+		extern void dummy_get_info(UINT32 state, cpuinfo *info);
+		const cpu_config *cpu = &config->cpu[cpunum];
+		int spacenum;
+
+		/* skip empty entries */
+		if (cpu->type == CPU_DUMMY)
+			continue;
+
+		/* checks to see if this driver is using a dummy CPU */
+		if (cputype_get_interface(cpu->type)->get_info == dummy_get_info)
+		{
+			mame_printf_error("%s: %s uses non-present CPU\n", driver->source_file, driver->name);
+			error = TRUE;
+			continue;
+		}
 
 		/* check the CPU for incompleteness */
-		if (device_get_info_fct(device, CPUINFO_FCT_RESET) == NULL ||
-			device_get_info_fct(device, CPUINFO_FCT_EXECUTE) == NULL)
+		if (!cputype_get_info_fct(cpu->type, CPUINFO_PTR_GET_CONTEXT)
+			|| !cputype_get_info_fct(cpu->type, CPUINFO_PTR_SET_CONTEXT)
+			|| !cputype_get_info_fct(cpu->type, CPUINFO_PTR_RESET)
+			|| !cputype_get_info_fct(cpu->type, CPUINFO_PTR_EXECUTE))
 		{
 			mame_printf_error("%s: %s uses an incomplete CPU\n", driver->source_file, driver->name);
 			error = TRUE;
 			continue;
 		}
 
-		/* check for CPU-specific validity check */
-		cpu_validity_check = (cpu_validity_check_func) device_get_info_fct(device, CPUINFO_FCT_VALIDITY_CHECK);
-		if (cpu_validity_check != NULL && (*cpu_validity_check)(driver, device->static_config))
-			error = TRUE;
+		/* loop over all address spaces */
+		for (spacenum = 0; spacenum < ADDRESS_SPACES; spacenum++)
+		{
+#define SPACE_SHIFT(a)		((addr_shift < 0) ? ((a) << -addr_shift) : ((a) >> addr_shift))
+#define SPACE_SHIFT_END(a)	((addr_shift < 0) ? (((a) << -addr_shift) | ((1 << -addr_shift) - 1)) : ((a) >> addr_shift))
+			int databus_width = cputype_databus_width(cpu->type, spacenum);
+			int addr_shift = cputype_addrbus_shift(cpu->type, spacenum);
+			int alignunit = databus_width/8;
+			address_map_entry *entry;
+			address_map *map;
 
-		/* validate the interrupts */
-		if (cpuconfig->vblank_interrupt != NULL)
-		{
-			if (video_screen_count(config) == 0)
+			/* check to see that the same map is not used twice */
+			if (cpu->address_map[spacenum][0] != NULL && cpu->address_map[spacenum][0] == cpu->address_map[spacenum][1])
 			{
-				mame_printf_error("%s: %s cpu '%s' has a VBLANK interrupt, but the driver is screenless !\n", driver->source_file, driver->name, device->tag);
+				mame_printf_error("%s: %s uses identical memory maps for CPU #%d spacenum %d\n", driver->source_file, driver->name, cpunum, spacenum);
 				error = TRUE;
 			}
-			else if (cpuconfig->vblank_interrupt_screen != NULL && cpuconfig->vblank_interrupts_per_frame != 0)
-			{
-				mame_printf_error("%s: %s cpu '%s' has a new VBLANK interrupt handler with >1 interrupts!\n", driver->source_file, driver->name, device->tag);
-				error = TRUE;
-			}
-			else if (cpuconfig->vblank_interrupt_screen != NULL && device_list_find_by_tag(config->devicelist, cpuconfig->vblank_interrupt_screen) == NULL)
-			{
-				mame_printf_error("%s: %s cpu '%s' VBLANK interrupt with a non-existant screen tag (%s)!\n", driver->source_file, driver->name, device->tag, cpuconfig->vblank_interrupt_screen);
-				error = TRUE;
-			}
-			else if (cpuconfig->vblank_interrupt_screen == NULL && cpuconfig->vblank_interrupts_per_frame == 0)
-			{
-				mame_printf_error("%s: %s cpu '%s' has a VBLANK interrupt handler with 0 interrupts!\n", driver->source_file, driver->name, device->tag);
-				error = TRUE;
-			}
-		}
-		else if (cpuconfig->vblank_interrupts_per_frame != 0)
-		{
-			mame_printf_error("%s: %s cpu '%s' has no VBLANK interrupt handler but a non-0 interrupt count is given!\n", driver->source_file, driver->name, device->tag);
-			error = TRUE;
-		}
 
-		if (cpuconfig->timed_interrupt != NULL && cpuconfig->timed_interrupt_period == 0)
-		{
-			mame_printf_error("%s: %s cpu '%s' has a timer interrupt handler with 0 period!\n", driver->source_file, driver->name, device->tag);
-			error = TRUE;
-		}
-		else if (cpuconfig->timed_interrupt == NULL && cpuconfig->timed_interrupt_period != 0)
-		{
-			mame_printf_error("%s: %s cpu '%s' has a no timer interrupt handler but has a non-0 period given!\n", driver->source_file, driver->name, device->tag);
-			error = TRUE;
+			/* construct the maps */
+			map = address_map_alloc(config, cpunum, spacenum);
+
+			/* if this is an empty map, just skip it */
+			if (map->entrylist == NULL)
+			{
+				address_map_free(map);
+				continue;
+			}
+
+			/* validate the global map parameters */
+			if (map->spacenum != spacenum)
+			{
+				mame_printf_error("%s: %s CPU #%d space %d has address space %d handlers!", driver->source_file, driver->name, cpunum, spacenum, map->spacenum);
+				error = TRUE;
+			}
+			if (map->databits != databus_width)
+			{
+				mame_printf_error("%s: %s cpu #%d uses wrong memory handlers for %s space! (width = %d, memory = %08x)\n", driver->source_file, driver->name, cpunum, address_space_names[spacenum], databus_width, map->databits);
+				error = TRUE;
+			}
+
+			/* loop over entries and look for errors */
+			for (entry = map->entrylist; entry != NULL; entry = entry->next)
+			{
+				UINT32 bytestart = SPACE_SHIFT(entry->addrstart);
+				UINT32 byteend = SPACE_SHIFT_END(entry->addrend);
+
+				/* look for inverted start/end pairs */
+				if (byteend < bytestart)
+				{
+					mame_printf_error("%s: %s wrong %s memory read handler start = %08x > end = %08x\n", driver->source_file, driver->name, address_space_names[spacenum], entry->addrstart, entry->addrend);
+					error = TRUE;
+				}
+
+				/* look for misaligned entries */
+				if ((bytestart & (alignunit - 1)) != 0 || (byteend & (alignunit - 1)) != (alignunit - 1))
+				{
+					mame_printf_error("%s: %s wrong %s memory read handler start = %08x, end = %08x ALIGN = %d\n", driver->source_file, driver->name, address_space_names[spacenum], entry->addrstart, entry->addrend, alignunit);
+					error = TRUE;
+				}
+
+				/* if this is a program space, auto-assign implicit ROM entries */
+				if ((FPTR)entry->read.generic == STATIC_ROM && !entry->region)
+				{
+					entry->region = REGION_CPU1 + cpunum;
+					entry->region_offs = entry->addrstart;
+				}
+
+				/* if this entry references a memory region, validate it */
+				if (entry->region && entry->share == 0)
+				{
+					offs_t length = region_length[entry->region];
+
+					if (length == 0)
+					{
+						mame_printf_error("%s: %s CPU %d space %d memory map entry %X-%X references non-existant region %d\n", driver->source_file, driver->name, cpunum, spacenum, entry->addrstart, entry->addrend, entry->region);
+						error = TRUE;
+					}
+					else if (entry->region_offs + (byteend - bytestart + 1) > length)
+					{
+						mame_printf_error("%s: %s CPU %d space %d memory map entry %X-%X extends beyond region %d size (%X)\n", driver->source_file, driver->name, cpunum, spacenum, entry->addrstart, entry->addrend, entry->region, length);
+						error = TRUE;
+					}
+				}
+
+				/* make sure all devices exist */
+				if (entry->read_devtype != NULL && device_list_find_by_tag(config->devicelist, entry->read_devtype, entry->read_devtag) == NULL)
+				{
+					mame_printf_error("%s: %s CPU %d space %d memory map entry references nonexistant device type %s, tag %s\n", driver->source_file, driver->name, cpunum, spacenum, devtype_name(entry->read_devtype), entry->read_devtag);
+					error = TRUE;
+				}
+				if (entry->write_devtype != NULL && device_list_find_by_tag(config->devicelist, entry->write_devtype, entry->write_devtag) == NULL)
+				{
+					mame_printf_error("%s: %s CPU %d space %d memory map entry references nonexistant device type %s, tag %s\n", driver->source_file, driver->name, cpunum, spacenum, devtype_name(entry->write_devtype), entry->write_devtag);
+					error = TRUE;
+				}
+			}
+
+			/* release the address map */
+			address_map_free(map);
+
+			/* validate the interrupts */
+			if (cpu->vblank_interrupt != NULL)
+			{
+				if (video_screen_count(config) == 0)
+				{
+					mame_printf_error("%s: %s cpu #%d has a VBLANK interrupt, but the driver is screenless !\n", driver->source_file, driver->name, cpunum);
+					error = TRUE;
+				}
+				else if (cpu->vblank_interrupts_per_frame == 0)
+				{
+					mame_printf_error("%s: %s cpu #%d has a VBLANK interrupt handler with 0 interrupts!\n", driver->source_file, driver->name, cpunum);
+					error = TRUE;
+				}
+				else if (cpu->vblank_interrupts_per_frame == 1)
+				{
+					if (cpu->vblank_interrupt_screen == NULL)
+					{
+						mame_printf_error("%s: %s cpu #%d has a valid VBLANK interrupt handler with no screen tag supplied!\n", driver->source_file, driver->name, cpunum);
+						error = TRUE;
+					}
+					else if (device_list_index(config->devicelist, VIDEO_SCREEN, cpu->vblank_interrupt_screen) == -1)
+					{
+						mame_printf_error("%s: %s cpu #%d VBLANK interrupt with a non-existant screen tag (%s)!\n", driver->source_file, driver->name, cpunum, cpu->vblank_interrupt_screen);
+						error = TRUE;
+					}
+				}
+			}
+			else if (cpu->vblank_interrupts_per_frame != 0)
+			{
+				mame_printf_error("%s: %s cpu #%d has no VBLANK interrupt handler but a non-0 interrupt count is given!\n", driver->source_file, driver->name, cpunum);
+				error = TRUE;
+			}
+
+			if ((cpu->timed_interrupt != NULL) && (cpu->timed_interrupt_period == 0))
+			{
+				mame_printf_error("%s: %s cpu #%d has a timer interrupt handler with 0 period!\n", driver->source_file, driver->name, cpunum);
+				error = TRUE;
+			}
+			else if ((cpu->timed_interrupt == NULL) && (cpu->timed_interrupt_period != 0))
+			{
+				mame_printf_error("%s: %s cpu #%d has a no timer interrupt handler but has a non-0 period given!\n", driver->source_file, driver->name, cpunum);
+				error = TRUE;
+			}
 		}
 	}
 
@@ -837,12 +804,12 @@ static int validate_display(int drivnum, const machine_config *config)
 	/* loop over screens */
 	for (device = video_screen_first(config); device != NULL; device = video_screen_next(device))
 	{
-		const screen_config *scrconfig = (const screen_config *)device->inline_config;
+		const screen_config *scrconfig = device->inline_config;
 
 		/* sanity check dimensions */
 		if ((scrconfig->width <= 0) || (scrconfig->height <= 0))
 		{
-			mame_printf_error("%s: %s screen '%s' has invalid display dimensions\n", driver->source_file, driver->name, device->tag);
+			mame_printf_error("%s: %s screen \"%s\" has invalid display dimensions\n", driver->source_file, driver->name, device->tag);
 			error = TRUE;
 		}
 
@@ -854,7 +821,7 @@ static int validate_display(int drivnum, const machine_config *config)
 				(scrconfig->visarea.max_x >= scrconfig->width) ||
 				(scrconfig->visarea.max_y >= scrconfig->height))
 			{
-				mame_printf_error("%s: %s screen '%s' has an invalid display area\n", driver->source_file, driver->name, device->tag);
+				mame_printf_error("%s: %s screen \"%s\" has an invalid display area\n", driver->source_file, driver->name, device->tag);
 				error = TRUE;
 			}
 
@@ -863,7 +830,7 @@ static int validate_display(int drivnum, const machine_config *config)
 				scrconfig->format != BITMAP_FORMAT_RGB15 &&
 				scrconfig->format != BITMAP_FORMAT_RGB32)
 			{
-				mame_printf_error("%s: %s screen '%s' has unsupported format\n", driver->source_file, driver->name, device->tag);
+				mame_printf_error("%s: %s screen \"%s\" has unsupported format\n", driver->source_file, driver->name, device->tag);
 				error = TRUE;
 			}
 			if (scrconfig->format == BITMAP_FORMAT_INDEXED16)
@@ -873,7 +840,7 @@ static int validate_display(int drivnum, const machine_config *config)
 		/* check for zero frame rate */
 		if (scrconfig->refresh == 0)
 		{
-			mame_printf_error("%s: %s screen '%s' has a zero refresh rate\n", driver->source_file, driver->name, device->tag);
+			mame_printf_error("%s: %s screen \"%s\" has a zero refresh rate\n", driver->source_file, driver->name, device->tag);
 			error = TRUE;
 		}
 	}
@@ -894,7 +861,7 @@ static int validate_display(int drivnum, const machine_config *config)
     configuration
 -------------------------------------------------*/
 
-static int validate_gfx(int drivnum, const machine_config *config, region_info *rgninfo)
+static int validate_gfx(int drivnum, const machine_config *config, const UINT32 *region_length)
 {
 	const game_driver *driver = drivers[drivnum];
 	int error = FALSE;
@@ -905,10 +872,10 @@ static int validate_gfx(int drivnum, const machine_config *config, region_info *
 		return FALSE;
 
 	/* iterate over graphics decoding entries */
-	for (gfxnum = 0; gfxnum < MAX_GFX_ELEMENTS && config->gfxdecodeinfo[gfxnum].gfxlayout != NULL; gfxnum++)
+	for (gfxnum = 0; gfxnum < MAX_GFX_ELEMENTS && config->gfxdecodeinfo[gfxnum].memory_region != -1; gfxnum++)
 	{
 		const gfx_decode_entry *gfx = &config->gfxdecodeinfo[gfxnum];
-		const char *region = gfx->memory_region;
+		int region = gfx->memory_region;
 		int xscale = (config->gfxdecodeinfo[gfxnum].xscale == 0) ? 1 : config->gfxdecodeinfo[gfxnum].xscale;
 		int yscale = (config->gfxdecodeinfo[gfxnum].yscale == 0) ? 1 : config->gfxdecodeinfo[gfxnum].yscale;
 		const gfx_layout *gl = gfx->gfxlayout;
@@ -918,57 +885,33 @@ static int validate_gfx(int drivnum, const machine_config *config, region_info *
 		UINT16 height = gl->height;
 		UINT32 total = gl->total;
 
-		/* make sure the region exists */
-		if (region != NULL)
+		/* if we have a valid region, and we're not using auto-sizing, check the decode against the region length */
+		if (region && !IS_FRAC(total))
 		{
-			int rgnnum;
+			int len, avail, plane, start;
+			UINT32 charincrement = gl->charincrement;
+			const UINT32 *poffset = gl->planeoffset;
 
-			/* loop over gfx regions */
-			for (rgnnum = 0; rgnnum < ARRAY_LENGTH(rgninfo->entries); rgnnum++)
+			/* determine which plane is the largest */
+			start = 0;
+			for (plane = 0; plane < planes; plane++)
+				if (poffset[plane] > start)
+					start = poffset[plane];
+			start &= ~(charincrement - 1);
+
+			/* determine the total length based on this info */
+			len = total * charincrement;
+
+			/* do we have enough space in the region to cover the whole decode? */
+			avail = region_length[region] - (gfx->start & ~(charincrement/8-1));
+
+			/* if not, this is an error */
+			if ((start + len) / 8 > avail)
 			{
-				/* stop if we hit an empty */
-				if (rgninfo->entries[rgnnum].tag == NULL)
-				{
-					mame_printf_error("%s: %s has gfx[%d] referencing non-existent region '%s'\n", driver->source_file, driver->name, gfxnum, region);
-					error = TRUE;
-					break;
-				}
-
-				/* if we hit a match, check against the length */
-				if (astring_cmpc(rgninfo->entries[rgnnum].tag, region) == 0)
-				{
-					/* if we have a valid region, and we're not using auto-sizing, check the decode against the region length */
-					if (!IS_FRAC(total))
-					{
-						int len, avail, plane, start;
-						UINT32 charincrement = gl->charincrement;
-						const UINT32 *poffset = gl->planeoffset;
-
-						/* determine which plane is the largest */
-						start = 0;
-						for (plane = 0; plane < planes; plane++)
-							if (poffset[plane] > start)
-								start = poffset[plane];
-						start &= ~(charincrement - 1);
-
-						/* determine the total length based on this info */
-						len = total * charincrement;
-
-						/* do we have enough space in the region to cover the whole decode? */
-						avail = rgninfo->entries[rgnnum].length - (gfx->start & ~(charincrement/8-1));
-
-						/* if not, this is an error */
-						if ((start + len) / 8 > avail)
-						{
-							mame_printf_error("%s: %s has gfx[%d] extending past allocated memory of region '%s'\n", driver->source_file, driver->name, gfxnum, region);
-							error = TRUE;
-						}
-					}
-					break;
-				}
+				mame_printf_error("%s: %s has gfx[%d] extending past allocated memory\n", driver->source_file, driver->name, gfxnum);
+				error = TRUE;
 			}
 		}
-
 		if (israw)
 		{
 			if (total != RGN_FRAC(1,1))
@@ -1004,234 +947,62 @@ static int validate_gfx(int drivnum, const machine_config *config, region_info *
 
 
 /*-------------------------------------------------
-    get_defstr_index - return the index of the
-    string assuming it is one of the default
-    strings
+    display_valid_coin_order - display the
+    correct coin order
 -------------------------------------------------*/
 
-static int get_defstr_index(quark_table *defstr_table, const char *name, const game_driver *driver, int *error)
+static void display_valid_coin_order(int drivnum, const input_port_entry *memory)
 {
-	UINT32 crc = quark_string_crc(name);
+	const game_driver *driver = drivers[drivnum];
+	const input_port_entry *inp;
+	int	coin_list[1024];
+	int coin_len = 0;
+	int i, j;
 	quark_entry *entry;
-	int strindex = 0;
 
-	/* scan the quark table of input port strings */
-	for (entry = quark_table_get_first(defstr_table, crc); entry != NULL; entry = entry->next)
-		if (entry->crc == crc && strcmp(name, input_port_string_from_index(entry - defstr_table->entry)) == 0)
-		{
-			strindex = entry - defstr_table->entry;
-			break;
-		}
-
-	/* check for strings that should be DEF_STR */
-	if (strindex != 0 && name != input_port_string_from_index(strindex) && error != NULL)
+	for (inp = memory; inp->type != IPT_END; inp++)
 	{
-		mame_printf_error("%s: %s must use DEF_STR( %s )\n", driver->source_file, driver->name, name);
-		*error = TRUE;
-	}
+		int		strindex = 0;
+		UINT32	crc;
 
-	return strindex;
-}
+		if ( !inp->name || inp->name == IP_NAME_DEFAULT )
+			continue;
 
-
-/*-------------------------------------------------
-    validate_analog_input_field - validate an
-    analog input field
--------------------------------------------------*/
-
-static void validate_analog_input_field(const input_field_config *field, const game_driver *driver, int *error)
-{
-	INT32 analog_max = field->max;
-	INT32 analog_min = field->min;
-	int shift;
-
-	if (field->type == IPT_POSITIONAL || field->type == IPT_POSITIONAL_V)
-	{
-		for (shift = 0; (shift <= 31) && (~field->mask & (1 << shift)); shift++) ;
-		/* convert the positional max value to be in the bitmask for testing */
-		analog_max = (analog_max - 1) << shift;
-
-		/* positional port size must fit in bits used */
-		if (((field->mask >> shift) + 1) < field->max)
-		{
-			mame_printf_error("%s: %s has an analog port with a positional port size bigger then the mask size\n", driver->source_file, driver->name);
-			*error = TRUE;
-		}
-	}
-	else
-	{
-		/* only positional controls use PORT_WRAPS */
-		if (field->flags & ANALOG_FLAG_WRAPS)
-		{
-			mame_printf_error("%s: %s only positional analog ports use PORT_WRAPS\n", driver->source_file, driver->name);
-			*error = TRUE;
-		}
-	}
-
-	/* analog ports must have a valid sensitivity */
-	if (field->sensitivity == 0)
-	{
-		mame_printf_error("%s: %s has an analog port with zero sensitivity\n", driver->source_file, driver->name);
-		*error = TRUE;
-	}
-
-	/* check that the default falls in the bitmask range */
-	if (field->defvalue & ~field->mask)
-	{
-		mame_printf_error("%s: %s has an analog port with a default value out of the bitmask range\n", driver->source_file, driver->name);
-		*error = TRUE;
-	}
-
-	/* tests for absolute devices */
-	if (field->type >= __ipt_analog_absolute_start && field->type <= __ipt_analog_absolute_end)
-	{
-		INT32 default_value = field->defvalue;
-
-		/* adjust for signed values */
-		if (analog_min > analog_max)
-		{
-			analog_min = -analog_min;
-			if (default_value > analog_max)
-				default_value = -default_value;
-		}
-
-		/* check that the default falls in the MINMAX range */
-		if (default_value < analog_min || default_value > analog_max)
-		{
-			mame_printf_error("%s: %s has an analog port with a default value out PORT_MINMAX range\n", driver->source_file, driver->name);
-			*error = TRUE;
-		}
-
-		/* check that the MINMAX falls in the bitmask range */
-		/* we use the unadjusted min for testing */
-		if (field->min & ~field->mask || analog_max & ~field->mask)
-		{
-			mame_printf_error("%s: %s has an analog port with a PORT_MINMAX value out of the bitmask range\n", driver->source_file, driver->name);
-			*error = TRUE;
-		}
-
-		/* absolute analog ports do not use PORT_RESET */
-		if (field->flags & ANALOG_FLAG_RESET)
-		{
-			mame_printf_error("%s: %s - absolute analog ports do not use PORT_RESET\n", driver->source_file, driver->name);
-			*error = TRUE;
-		}
-	}
-
-	/* tests for relative devices */
-	else
-	{
-		/* tests for non IPT_POSITIONAL relative devices */
-		if (field->type != IPT_POSITIONAL && field->type != IPT_POSITIONAL_V)
-		{
-			/* relative devices do not use PORT_MINMAX */
-			if (field->min != 0 || field->max != field->mask)
+		/* hash the string and look it up in the string table */
+		crc = quark_string_crc(inp->name);
+		for (entry = quark_table_get_first(defstr_table, crc); entry; entry = entry->next)
+			if (entry->crc == crc && !strcmp(inp->name, input_port_string_from_index(entry - defstr_table->entry)))
 			{
-				mame_printf_error("%s: %s - relative ports do not use PORT_MINMAX\n", driver->source_file, driver->name);
-				*error = TRUE;
+				strindex = entry - defstr_table->entry;
+				break;
 			}
 
-			/* relative devices do not use a default value */
-			/* the counter is at 0 on power up */
-			if (field->defvalue != 0)
-			{
-				mame_printf_error("%s: %s - relative ports do not use a default value other then 0\n", driver->source_file, driver->name);
-				*error = TRUE;
-			}
-		}
-	}
-}
-
-
-/*-------------------------------------------------
-    validate_dip_settings - validate a DIP switch
-    setting
--------------------------------------------------*/
-
-static void validate_dip_settings(const input_field_config *field, const game_driver *driver, quark_table *defstr_table, int *error)
-{
-	const char *demo_sounds = input_port_string_from_index(INPUT_STRING_Demo_Sounds);
-	const char *flipscreen = input_port_string_from_index(INPUT_STRING_Flip_Screen);
-	UINT8 coin_list[INPUT_STRING_1C_9C + 1 - INPUT_STRING_9C_1C] = { 0 };
-	const input_setting_config *setting;
-	int coin_error = FALSE;
-
-	/* iterate through the settings */
-	for (setting = field->settinglist; setting != NULL; setting = setting->next)
-	{
-		int strindex = get_defstr_index(defstr_table, setting->name, driver, error);
-
-		/* note any coinage strings */
-		if (strindex >= INPUT_STRING_9C_1C && strindex <= INPUT_STRING_1C_9C)
-			coin_list[strindex - INPUT_STRING_9C_1C] = 1;
-
-		/* make sure demo sounds default to on */
-		if (field->name == demo_sounds && strindex == INPUT_STRING_On && field->defvalue != setting->value)
+		/* if its a coin entry, add it to our list, avoiding repetitions */
+		if ( strindex >= INPUT_STRING_9C_1C && strindex <= INPUT_STRING_1C_9C )
 		{
-			mame_printf_error("%s: %s Demo Sounds must default to On\n", driver->source_file, driver->name);
-			*error = TRUE;
-		}
+			j = 1;
 
-		/* check for bad demo sounds options */
-		if (field->name == demo_sounds && (strindex == INPUT_STRING_Yes || strindex == INPUT_STRING_No))
-		{
-			mame_printf_error("%s: %s has wrong Demo Sounds option %s (must be Off/On)\n", driver->source_file, driver->name, setting->name);
-			*error = TRUE;
-		}
-
-		/* check for bad flip screen options */
-		if (field->name == flipscreen && (strindex == INPUT_STRING_Yes || strindex == INPUT_STRING_No))
-		{
-			mame_printf_error("%s: %s has wrong Flip Screen option %s (must be Off/On)\n", driver->source_file, driver->name, setting->name);
-			*error = TRUE;
-		}
-
-		/* if we have a neighbor, compare ourselves to him */
-		if (setting->next != NULL)
-		{
-			int next_strindex = get_defstr_index(defstr_table, setting->next->name, driver, error);
-
-			/* check for inverted off/on dispswitch order */
-			if (strindex == INPUT_STRING_On && next_strindex == INPUT_STRING_Off)
+			for( i = 0; i < coin_len; i++ )
 			{
-				mame_printf_error("%s: %s has inverted Off/On dipswitch order\n", driver->source_file, driver->name);
-				*error = TRUE;
+				if ( coin_list[i] == strindex )
+				{
+					j = 0;
+					break;
+				}
 			}
 
-			/* check for inverted yes/no dispswitch order */
-			else if (strindex == INPUT_STRING_Yes && next_strindex == INPUT_STRING_No)
-			{
-				mame_printf_error("%s: %s has inverted No/Yes dipswitch order\n", driver->source_file, driver->name);
-				*error = TRUE;
-			}
-
-			/* check for inverted upright/cocktail dispswitch order */
-			else if (strindex == INPUT_STRING_Cocktail && next_strindex == INPUT_STRING_Upright)
-			{
-				mame_printf_error("%s: %s has inverted Upright/Cocktail dipswitch order\n", driver->source_file, driver->name);
-				*error = TRUE;
-			}
-
-			/* check for proper coin ordering */
-			else if (strindex >= INPUT_STRING_9C_1C && strindex <= INPUT_STRING_1C_9C && next_strindex >= INPUT_STRING_9C_1C && next_strindex <= INPUT_STRING_1C_9C &&
-					 strindex >= next_strindex && memcmp(&setting->condition, &setting->next->condition, sizeof(setting->condition)) == 0)
-			{
-				mame_printf_error("%s: %s has unsorted coinage %s > %s\n", driver->source_file, driver->name, setting->name, setting->next->name);
-				coin_error = *error = TRUE;
-			}
+			if ( j )
+				coin_list[coin_len++] = strindex;
 		}
 	}
 
-	/* if we have a coin error, demonstrate the correct way */
-	if (coin_error)
-	{
-		int entry;
-
-		mame_printf_error("%s: %s proper coin sort order should be:\n", driver->source_file, driver->name);
-		for (entry = 0; entry < ARRAY_LENGTH(coin_list); entry++)
-			if (coin_list[entry])
-				mame_printf_error("%s\n", input_port_string_from_index(INPUT_STRING_9C_1C + entry));
-	}
+	/* now display the proper coin entry list */
+	mame_printf_error( "%s: %s proper coin sort order should be:\n", driver->source_file, driver->name );
+	for (i = INPUT_STRING_9C_1C; i <= INPUT_STRING_1C_9C; i++)
+		for (j = 0; j < coin_len; j++)
+			/* if it's on our list, display it */
+			if (coin_list[j] == i)
+				mame_printf_error("%s\n", input_port_string_from_index(i));
 }
 
 
@@ -1239,138 +1010,296 @@ static void validate_dip_settings(const input_field_config *field, const game_dr
     validate_inputs - validate input configuration
 -------------------------------------------------*/
 
-static int validate_inputs(int drivnum, const machine_config *config, quark_table *defstr_table, const input_port_config **portlistptr)
+static int validate_inputs(int drivnum, const machine_config *config, input_port_entry **memory)
 {
-	const input_port_config *scanport;
-	const input_port_config *port;
-	const input_field_config *field;
+	const char *demo_sounds = input_port_string_from_index(INPUT_STRING_Demo_Sounds);
+	const char *flipscreen = input_port_string_from_index(INPUT_STRING_Flip_Screen);
+	const input_port_entry *inp, *last_dipname_entry = NULL;
 	const game_driver *driver = drivers[drivnum];
+	const char *tag[MAX_INPUT_PORTS] = { 0 };
+	int portnum = 0;
 	int empty_string_found = FALSE;
-	char errorbuf[1024];
+	int last_strindex = 0;
+	quark_entry *entry;
 	int error = FALSE;
+	int coin_error = FALSE;
+	UINT32 crc;
 
 	/* skip if no ports */
-	if (driver->ipt == NULL)
+	if (!driver->ipt)
 		return FALSE;
 
-	/* allocate the input ports */
-	*portlistptr = input_port_config_alloc(driver->ipt, errorbuf, sizeof(errorbuf));
-	if (errorbuf[0] != 0)
-	{
-		mame_printf_error("%s: %s has input port errors:\n%s\n", driver->source_file, driver->name, errorbuf);
-		error = TRUE;
-	}
+	/* skip if we already validated these ports */
+	crc = (FPTR)driver->ipt;
+	for (entry = quark_table_get_first(inputs_table, crc); entry; entry = entry->next)
+		if (entry->crc == crc && driver->ipt == drivers[entry - inputs_table->entry]->ipt)
+			return FALSE;
 
-	/* check for duplicate tags */
-	for (port = *portlistptr; port != NULL; port = port->next)
-		if (port->tag != NULL)
-			for (scanport = port->next; scanport != NULL; scanport = scanport->next)
-				if (scanport->tag != NULL && strcmp(port->tag, scanport->tag) == 0)
-				{
-					mame_printf_error("%s: %s has a duplicate input port tag '%s'\n", driver->source_file, driver->name, port->tag);
-					error = TRUE;
-				}
+	/* otherwise, add ourself to the list */
+	quark_add(inputs_table, drivnum, crc);
+
+	/* allocate the input ports */
+	*memory = input_port_allocate(driver->ipt, *memory);
 
 	/* iterate over the results */
-	for (port = *portlistptr; port != NULL; port = port->next)
-		for (field = port->fieldlist; field != NULL; field = field->next)
+	for (inp = *memory; inp->type != IPT_END; inp++)
+	{
+		int strindex = 0;
+
+		/* check for duplicate tags */
+		if (inp->type == IPT_PORT)
 		{
-			const input_setting_config *setting;
-			//int strindex = 0;
-
-			/* verify analog inputs */
-			if (input_type_is_analog(field->type))
-				validate_analog_input_field(field, driver, &error);
-
-			/* verify dip switches */
-			if (field->type == IPT_DIPSWITCH)
+			if (inp->start.tag != NULL && portnum < ARRAY_LENGTH(tag))
 			{
-				/* dip switch fields must have a name */
-				if (field->name == NULL)
+				int scanport;
+
+				for (scanport = 0; scanport < portnum - 1; scanport++)
+					if (strcmp(inp->start.tag, tag[scanport]) == 0)
+					{
+						mame_printf_error("%s: %s has a duplicate input port tag \"%s\"\n", driver->source_file, driver->name, inp->start.tag);
+						error = TRUE;
+					}
+				tag[portnum++] = inp->start.tag;
+			}
+			continue;
+		}
+
+		if (port_type_is_analog(inp->type))
+		{
+			INT32 analog_max = inp->analog.max;
+			INT32 analog_min = inp->analog.min;
+			int shift;
+
+			if (inp->type == IPT_POSITIONAL || inp->type == IPT_POSITIONAL_V)
+			{
+				for (shift = 0; (shift <= 31) && (~inp->mask & (1 << shift)); shift++);
+				/* convert the positional max value to be in the bitmask for testing */
+				analog_max = (analog_max - 1) << shift;
+
+				/* positional port size must fit in bits used */
+				if (((inp->mask >> shift) + 1) < inp->analog.max)
 				{
-					mame_printf_error("%s: %s has a DIP switch name or setting with no name\n", driver->source_file, driver->name);
+					mame_printf_error("%s: %s has an analog port with a positional port size bigger then the mask size\n", driver->source_file, driver->name);
 					error = TRUE;
 				}
-
-				/* verify the settings list */
-				validate_dip_settings(field, driver, defstr_table, &error);
+			}
+			else
+			{
+				/* only positional controls use PORT_WRAPS */
+				if (inp->analog.wraps)
+				{
+					mame_printf_error("%s: %s only positional analog ports use PORT_WRAPS\n", driver->source_file, driver->name);
+					error = TRUE;
+				}
 			}
 
-			/* look for invalid (0) types which should be mapped to IPT_OTHER */
-			if (field->type == IPT_INVALID)
+
+			/* analog ports must have a valid sensitivity */
+			if (inp->analog.sensitivity == 0)
 			{
-				mame_printf_error("%s: %s has an input port with an invalid type (0); use IPT_OTHER instead\n", driver->source_file, driver->name);
+				mame_printf_error("%s: %s has an analog port with zero sensitivity\n", driver->source_file, driver->name);
 				error = TRUE;
 			}
 
-			/* verify names */
-			if (field->name != NULL)
+			/* check that the default falls in the bitmask range */
+			if (inp->default_value & ~inp->mask)
 			{
-				/* check for empty string */
-				if (field->name[0] == 0 && !empty_string_found)
-				{
-					mame_printf_error("%s: %s has an input with an empty string\n", driver->source_file, driver->name);
-					empty_string_found = error = TRUE;
-				}
-
-				/* check for trailing spaces */
-				if (field->name[0] != 0 && field->name[strlen(field->name) - 1] == ' ')
-				{
-					mame_printf_error("%s: %s input '%s' has trailing spaces\n", driver->source_file, driver->name, field->name);
-					error = TRUE;
-				}
-
-				/* check for invalid UTF-8 */
-				if (!utf8_is_valid_string(field->name))
-				{
-					mame_printf_error("%s: %s input '%s' has invalid characters\n", driver->source_file, driver->name, field->name);
-					error = TRUE;
-				}
-
-				/* look up the string and print an error if default strings are not used */
-				/*strindex = */get_defstr_index(defstr_table, field->name, driver, &error);
+				mame_printf_error("%s: %s has an analog port with a default value out of the bitmask range\n", driver->source_file, driver->name);
+				error = TRUE;
 			}
 
-			/* verify conditions on the field */
-			if (field->condition.tag != NULL)
+			/* tests for absolute devices */
+			if (port_type_is_analog_absolute(inp->type))
 			{
-				/* find a matching port */
-				for (scanport = *portlistptr; scanport != NULL; scanport = scanport->next)
-					if (scanport->tag != NULL && strcmp(field->condition.tag, scanport->tag) == 0)
-						break;
+				INT32 default_value = inp->default_value;
 
-				/* if none, error */
-				if (scanport == NULL)
+				/* adjust for signed values */
+				if (analog_min > analog_max)
 				{
-					mame_printf_error("%s: %s has a condition referencing non-existent input port tag '%s'\n", driver->source_file, driver->name, field->condition.tag);
+					analog_min = -analog_min;
+					if (default_value > analog_max)
+						default_value = -default_value;
+				}
+
+				/* check that the default falls in the MINMAX range */
+				if (default_value < analog_min || default_value > analog_max)
+				{
+					mame_printf_error("%s: %s has an analog port with a default value out PORT_MINMAX range\n", driver->source_file, driver->name);
+					error = TRUE;
+				}
+
+				/* check that the MINMAX falls in the bitmask range */
+				/* we use the unadjusted min for testing */
+				if (inp->analog.min & ~inp->mask || analog_max & ~inp->mask)
+				{
+					mame_printf_error("%s: %s has an analog port with a PORT_MINMAX value out of the bitmask range\n", driver->source_file, driver->name);
+					error = TRUE;
+				}
+
+				/* absolute analog ports do not use PORT_RESET */
+				if (inp->analog.reset)
+				{
+					mame_printf_error("%s: %s - absolute analog ports do not use PORT_RESET\n", driver->source_file, driver->name);
 					error = TRUE;
 				}
 			}
-
-			/* verify conditions on the settings */
-			for (setting = field->settinglist; setting != NULL; setting = setting->next)
-				if (setting->condition.tag != NULL)
+			else
+			/* tests for relative devices */
+			{
+				/* tests for non IPT_POSITIONAL relative devices */
+				if (inp->type != IPT_POSITIONAL && inp->type != IPT_POSITIONAL_V)
 				{
-					/* find a matching port */
-					for (scanport = *portlistptr; scanport != NULL; scanport = scanport->next)
-						if (scanport->tag != NULL && strcmp(setting->condition.tag, scanport->tag) == 0)
-							break;
-
-					/* if none, error */
-					if (scanport == NULL)
+					/* relative devices do not use PORT_MINMAX */
+					if (inp->analog.min || inp->analog.max != inp->mask)
 					{
-						mame_printf_error("%s: %s has a condition referencing non-existent input port tag '%s'\n", driver->source_file, driver->name, setting->condition.tag);
-						error = TRUE;
+					  mame_printf_error("%s: %s - relative ports do not use PORT_MINMAX\n", driver->source_file, driver->name);
+					  error = TRUE;
+					}
+
+					/* relative devices do not use a default value */
+					/* the counter is at 0 on power up */
+					if (inp->default_value)
+					{
+					  mame_printf_error("%s: %s - relative ports do not use a default value other then 0\n", driver->source_file, driver->name);
+					  error = TRUE;
 					}
 				}
+			}
 		}
 
-#ifdef MESS
-	if (mess_validate_input_ports(drivnum, config, *portlistptr))
-		error = TRUE;
-#endif /* MESS */
+		/* clear the DIP switch tracking when we hit the first non-DIP entry */
+		if (last_dipname_entry != NULL && inp->type != IPT_DIPSWITCH_SETTING)
+			last_dipname_entry = NULL;
 
-	/* free the config */
+		/* look for invalid (0) types which should be mapped to IPT_OTHER */
+		if (inp->type == IPT_INVALID)
+		{
+			mame_printf_error("%s: %s has an input port with an invalid type (0); use IPT_OTHER instead\n", driver->source_file, driver->name);
+			error = TRUE;
+		}
+
+		/* if this entry doesn't have a name, we don't care about the rest of this stuff */
+		if (inp->name == NULL || inp->name == IP_NAME_DEFAULT)
+		{
+			/* not allowed for dipswitches */
+			if (inp->type == IPT_DIPSWITCH_NAME || inp->type == IPT_DIPSWITCH_SETTING)
+			{
+				mame_printf_error("%s: %s has a DIP switch name or setting with no name\n", driver->source_file, driver->name);
+				error = TRUE;
+			}
+			last_strindex = 0;
+			continue;
+		}
+
+		/* check for empty string */
+		if (inp->name[0] == 0 && !empty_string_found)
+		{
+			mame_printf_error("%s: %s has an input with an empty string\n", driver->source_file, driver->name);
+			error = TRUE;
+			empty_string_found = TRUE;
+		}
+
+		/* check for trailing spaces */
+		if (inp->name[0] != 0 && inp->name[strlen(inp->name) - 1] == ' ')
+		{
+			mame_printf_error("%s: %s input '%s' has trailing spaces\n", driver->source_file, driver->name, inp->name);
+			error = TRUE;
+		}
+
+		/* check for invalid UTF-8 */
+		if (!utf8_is_valid_string(inp->name))
+		{
+			mame_printf_error("%s: %s input '%s' has invalid characters\n", driver->source_file, driver->name, inp->name);
+			error = TRUE;
+		}
+
+		/* hash the string and look it up in the string table */
+		crc = quark_string_crc(inp->name);
+		for (entry = quark_table_get_first(defstr_table, crc); entry; entry = entry->next)
+			if (entry->crc == crc && !strcmp(inp->name, input_port_string_from_index(entry - defstr_table->entry)))
+			{
+				strindex = entry - defstr_table->entry;
+				break;
+			}
+
+		/* check for strings that should be DEF_STR */
+		if (strindex != 0 && inp->name != input_port_string_from_index(strindex))
+		{
+			mame_printf_error("%s: %s must use DEF_STR( %s )\n", driver->source_file, driver->name, inp->name);
+			error = TRUE;
+		}
+
+		/* track the last dipswitch we encountered */
+		if (inp->type == IPT_DIPSWITCH_NAME)
+			last_dipname_entry = inp;
+
+		/* check for dipswitch ordering against the last entry */
+		if (inp[0].type == IPT_DIPSWITCH_SETTING && inp[-1].type == IPT_DIPSWITCH_SETTING && last_strindex != 0 && strindex != 0)
+		{
+			/* check for inverted off/on dispswitch order */
+			if (last_strindex == INPUT_STRING_On && strindex == INPUT_STRING_Off)
+			{
+				mame_printf_error("%s: %s has inverted Off/On dipswitch order\n", driver->source_file, driver->name);
+				error = TRUE;
+			}
+
+			/* check for inverted yes/no dispswitch order */
+			else if (last_strindex == INPUT_STRING_Yes && strindex == INPUT_STRING_No)
+			{
+				mame_printf_error("%s: %s has inverted No/Yes dipswitch order\n", driver->source_file, driver->name);
+				error = TRUE;
+			}
+
+			/* check for inverted upright/cocktail dispswitch order */
+			else if (last_strindex == INPUT_STRING_Cocktail && strindex == INPUT_STRING_Upright)
+			{
+				mame_printf_error("%s: %s has inverted Upright/Cocktail dipswitch order\n", driver->source_file, driver->name);
+				error = TRUE;
+			}
+
+			/* check for proper coin ordering */
+			else if (last_strindex >= INPUT_STRING_9C_1C && last_strindex <= INPUT_STRING_1C_9C && strindex >= INPUT_STRING_9C_1C && strindex <= INPUT_STRING_1C_9C &&
+					 last_strindex >= strindex && !memcmp(&inp[-1].condition, &inp[0].condition, sizeof(inp[-1].condition)))
+			{
+				mame_printf_error("%s: %s has unsorted coinage %s > %s\n", driver->source_file, driver->name, inp[-1].name, inp[0].name);
+				error = TRUE;
+				coin_error = TRUE;
+			}
+		}
+
+		/* check for invalid DIP switch entries */
+		if (last_dipname_entry && inp->type == IPT_DIPSWITCH_SETTING)
+		{
+			/* make sure demo sounds default to on */
+			if (last_dipname_entry->name == demo_sounds && strindex == INPUT_STRING_On &&
+				last_dipname_entry->default_value != inp->default_value)
+			{
+				mame_printf_error("%s: %s Demo Sounds must default to On\n", driver->source_file, driver->name);
+				error = TRUE;
+			}
+
+			/* check for bad flip screen options */
+			if (last_dipname_entry->name == flipscreen && (strindex == INPUT_STRING_Yes || strindex == INPUT_STRING_No))
+			{
+				mame_printf_error("%s: %s has wrong Flip Screen option %s (must be Off/On)\n", driver->source_file, driver->name, inp->name);
+				error = TRUE;
+			}
+
+			/* check for bad demo sounds options */
+			if (last_dipname_entry->name == demo_sounds && (strindex == INPUT_STRING_Yes || strindex == INPUT_STRING_No))
+			{
+				mame_printf_error("%s: %s has wrong Demo Sounds option %s (must be Off/On)\n", driver->source_file, driver->name, inp->name);
+				error = TRUE;
+			}
+		}
+
+		/* remember the last string index */
+		last_strindex = strindex;
+	}
+
+	if ( coin_error )
+		display_valid_coin_order(drivnum, *memory);
+
 	return error;
 }
 
@@ -1382,13 +1311,16 @@ static int validate_inputs(int drivnum, const machine_config *config, quark_tabl
 
 static int validate_sound(int drivnum, const machine_config *config)
 {
-	const device_config *curspeak, *checkspeak, *cursound, *checksound;
 	const game_driver *driver = drivers[drivnum];
+	const device_config *curspeak, *checkspeak;
 	int error = FALSE;
+	int sndnum;
 
 	/* make sure the speaker layout makes sense */
 	for (curspeak = speaker_output_first(config); curspeak != NULL; curspeak = speaker_output_next(curspeak))
 	{
+		int check;
+
 		/* check for duplicate tags */
 		for (checkspeak = speaker_output_first(config); checkspeak != NULL; checkspeak = speaker_output_next(checkspeak))
 			if (checkspeak != curspeak && strcmp(checkspeak->tag, curspeak->tag) == 0)
@@ -1398,8 +1330,8 @@ static int validate_sound(int drivnum, const machine_config *config)
 			}
 
 		/* make sure there are no sound chips with the same tag */
-		for (checksound = sound_first(config); checksound != NULL; checksound = sound_next(checksound))
-			if (strcmp(curspeak->tag, checksound->tag) == 0)
+		for (check = 0; check < MAX_SOUND && config->sound[check].type != SOUND_DUMMY; check++)
+			if (config->sound[check].tag && strcmp(curspeak->tag, config->sound[check].tag) == 0)
 			{
 				mame_printf_error("%s: %s has both a speaker and a sound chip tagged as '%s'\n", driver->source_file, driver->name, curspeak->tag);
 				error = TRUE;
@@ -1407,186 +1339,37 @@ static int validate_sound(int drivnum, const machine_config *config)
 	}
 
 	/* make sure the sounds are wired to the speakers correctly */
-	for (cursound = sound_first(config); cursound != NULL; cursound = sound_next(cursound))
+	for (sndnum = 0; sndnum < MAX_SOUND && config->sound[sndnum].type != SOUND_DUMMY; sndnum++)
 	{
-		const sound_config *curconfig = (const sound_config *)cursound->inline_config;
-		const sound_route *route;
+		int routenum;
 
 		/* loop over all the routes */
-		for (route = curconfig->routelist; route != NULL; route = route->next)
+		for (routenum = 0; routenum < config->sound[sndnum].routes; routenum++)
 		{
 			/* find a speaker with the requested tag */
 			for (checkspeak = speaker_output_first(config); checkspeak != NULL; checkspeak = speaker_output_next(checkspeak))
-				if (strcmp(route->target, checkspeak->tag) == 0)
+				if (strcmp(config->sound[sndnum].route[routenum].target, checkspeak->tag) == 0)
 					break;
 
 			/* if we didn't find one, look for another sound chip with the tag */
 			if (checkspeak == NULL)
 			{
-				for (checksound = sound_first(config); checksound != NULL; checksound = sound_next(checksound))
-					if (checksound != cursound && strcmp(route->target, checksound->tag) == 0)
+				int check;
+
+				for (check = 0; check < MAX_SOUND && config->sound[check].type != SOUND_DUMMY; check++)
+					if (check != sndnum && config->sound[check].tag && strcmp(config->sound[check].tag, config->sound[sndnum].route[routenum].target) == 0)
 						break;
 
 				/* if we didn't find one, it's an error */
-				if (checksound == NULL)
+				if (check >= MAX_SOUND || config->sound[check].type == SOUND_DUMMY)
 				{
-					mame_printf_error("%s: %s attempting to route sound to non-existant speaker '%s'\n", driver->source_file, driver->name, route->target);
+					mame_printf_error("%s: %s attempting to route sound to non-existant speaker '%s'\n", driver->source_file, driver->name, config->sound[sndnum].route[routenum].target);
 					error = TRUE;
 				}
 			}
 		}
 	}
 
-	return error;
-}
-
-
-/*-------------------------------------------------
-    validate_devices - run per-device validity
-    checks
--------------------------------------------------*/
-
-static int validate_devices(int drivnum, const machine_config *config, const input_port_config *portlist, region_info *rgninfo)
-{
-	int error = FALSE;
-	const game_driver *driver = drivers[drivnum];
-	const device_config *device;
-
-	for (device = device_list_first(config->devicelist, DEVICE_TYPE_WILDCARD); device != NULL; device = device_list_next(device, DEVICE_TYPE_WILDCARD))
-	{
-		device_validity_check_func validity_check = (device_validity_check_func) device_get_info_fct(device, DEVINFO_FCT_VALIDITY_CHECK);
-		const device_config *scandevice;
-		int spacenum;
-
-		/* validate the device tag */
-		error |= validate_tag(driver, device_get_info_string(device, DEVINFO_STR_NAME), device->tag);
-
-		/* look for duplicates */
-		for (scandevice = device_list_first(config->devicelist, DEVICE_TYPE_WILDCARD); scandevice != device; scandevice = device_list_next(scandevice, DEVICE_TYPE_WILDCARD))
-			if (strcmp(scandevice->tag, device->tag) == 0)
-			{
-				mame_printf_warning("%s: %s has multiple devices with the tag '%s'\n", driver->source_file, driver->name, device->tag);
-				break;
-			}
-
-		/* call the device-specific validity check */
-		if (validity_check != NULL && (*validity_check)(driver, device))
-			error = TRUE;
-
-		/* loop over all address spaces */
-		for (spacenum = 0; spacenum < ADDRESS_SPACES; spacenum++)
-		{
-#define SPACE_SHIFT(a)		((addr_shift < 0) ? ((a) << -addr_shift) : ((a) >> addr_shift))
-#define SPACE_SHIFT_END(a)	((addr_shift < 0) ? (((a) << -addr_shift) | ((1 << -addr_shift) - 1)) : ((a) >> addr_shift))
-			int databus_width = device_get_databus_width(device, spacenum);
-			int addr_shift = device_get_addrbus_shift(device, spacenum);
-			int alignunit = databus_width/8;
-			address_map_entry *entry;
-			address_map *map;
-
-			/* construct the maps */
-			map = address_map_alloc(device, driver, spacenum);
-
-			/* if this is an empty map, just skip it */
-			if (map->entrylist == NULL)
-			{
-				address_map_free(map);
-				continue;
-			}
-
-			/* validate the global map parameters */
-			if (map->spacenum != spacenum)
-			{
-				mame_printf_error("%s: %s device '%s' space %d has address space %d handlers!\n", driver->source_file, driver->name, device->tag, spacenum, map->spacenum);
-				error = TRUE;
-			}
-			if (map->databits != databus_width)
-			{
-				mame_printf_error("%s: %s device '%s' uses wrong memory handlers for %s space! (width = %d, memory = %08x)\n", driver->source_file, driver->name, device->tag, address_space_names[spacenum], databus_width, map->databits);
-				error = TRUE;
-			}
-
-			/* loop over entries and look for errors */
-			for (entry = map->entrylist; entry != NULL; entry = entry->next)
-			{
-				UINT32 bytestart = SPACE_SHIFT(entry->addrstart);
-				UINT32 byteend = SPACE_SHIFT_END(entry->addrend);
-
-				/* look for inverted start/end pairs */
-				if (byteend < bytestart)
-				{
-					mame_printf_error("%s: %s wrong %s memory read handler start = %08x > end = %08x\n", driver->source_file, driver->name, address_space_names[spacenum], entry->addrstart, entry->addrend);
-					error = TRUE;
-				}
-
-				/* look for misaligned entries */
-				if ((bytestart & (alignunit - 1)) != 0 || (byteend & (alignunit - 1)) != (alignunit - 1))
-				{
-					mame_printf_error("%s: %s wrong %s memory read handler start = %08x, end = %08x ALIGN = %d\n", driver->source_file, driver->name, address_space_names[spacenum], entry->addrstart, entry->addrend, alignunit);
-					error = TRUE;
-				}
-
-				/* if this is a program space, auto-assign implicit ROM entries */
-				if ((FPTR)entry->read.generic == STATIC_ROM && entry->region == NULL)
-				{
-					entry->region = device->tag;
-					entry->rgnoffs = entry->addrstart;
-				}
-
-				/* if this entry references a memory region, validate it */
-				if (entry->region != NULL && entry->share == 0)
-				{
-					int rgnnum;
-
-					/* loop over entries in the class */
-					for (rgnnum = 0; rgnnum < ARRAY_LENGTH(rgninfo->entries); rgnnum++)
-					{
-						/* stop if we hit an empty */
-						if (rgninfo->entries[rgnnum].tag == NULL)
-						{
-							mame_printf_error("%s: %s device '%s' %s space memory map entry %X-%X references non-existant region '%s'\n", driver->source_file, driver->name, device->tag, address_space_names[spacenum], entry->addrstart, entry->addrend, entry->region);
-							error = TRUE;
-							break;
-						}
-
-						/* if we hit a match, check against the length */
-						if (astring_cmpc(rgninfo->entries[rgnnum].tag, entry->region) == 0)
-						{
-							offs_t length = rgninfo->entries[rgnnum].length;
-							if (entry->rgnoffs + (byteend - bytestart + 1) > length)
-							{
-								mame_printf_error("%s: %s device '%s' %s space memory map entry %X-%X extends beyond region '%s' size (%X)\n", driver->source_file, driver->name, device->tag, address_space_names[spacenum], entry->addrstart, entry->addrend, entry->region, length);
-								error = TRUE;
-							}
-							break;
-						}
-					}
-				}
-
-				/* make sure all devices exist */
-				if (entry->read_devtag != NULL && device_list_find_by_tag(config->devicelist, entry->read_devtag) == NULL)
-				{
-					mame_printf_error("%s: %s device '%s' %s space memory map entry references nonexistant device '%s'\n", driver->source_file, driver->name, device->tag, address_space_names[spacenum], entry->read_devtag);
-					error = TRUE;
-				}
-				if (entry->write_devtag != NULL && device_list_find_by_tag(config->devicelist, entry->write_devtag) == NULL)
-				{
-					mame_printf_error("%s: %s device '%s' %s space memory map entry references nonexistant device '%s'\n", driver->source_file, driver->name, device->tag, address_space_names[spacenum], entry->write_devtag);
-					error = TRUE;
-				}
-
-				/* make sure ports exist */
-				if (entry->read_porttag != NULL && input_port_by_tag(portlist, entry->read_porttag) == NULL)
-				{
-					mame_printf_error("%s: %s device '%s' %s space memory map entry references nonexistant port tag '%s'\n", driver->source_file, driver->name, device->tag, address_space_names[spacenum], entry->read_porttag);
-					error = TRUE;
-				}
-			}
-
-			/* release the address map */
-			address_map_free(map);
-		}
-	}
 	return error;
 }
 
@@ -1597,7 +1380,6 @@ static int validate_devices(int drivnum, const machine_config *config, const inp
 
 int mame_validitychecks(const game_driver *curdriver)
 {
-	quark_tables tables;
 	osd_ticks_t prep = 0;
 	osd_ticks_t expansion = 0;
 	osd_ticks_t driver_checks = 0;
@@ -1607,11 +1389,11 @@ int mame_validitychecks(const game_driver *curdriver)
 	osd_ticks_t display_checks = 0;
 	osd_ticks_t input_checks = 0;
 	osd_ticks_t sound_checks = 0;
-	osd_ticks_t device_checks = 0;
 #ifdef MESS
 	osd_ticks_t mess_checks = 0;
 #endif
 
+	input_port_entry *inputports = NULL;
 	int drivnum;
 	int error = FALSE;
 	UINT16 lsbtest;
@@ -1646,87 +1428,81 @@ int mame_validitychecks(const game_driver *curdriver)
 	/* validate inline function behavior */
 	error = validate_inlines() || error;
 
+	/* make sure the CPU and sound interfaces are up and running */
+	cpuintrf_init(NULL);
+	sndintrf_init(NULL);
+
 	init_resource_tracking();
 	begin_resource_tracking();
-	get_profile_ticks();
+	osd_profiling_ticks();
 
 	/* prepare by pre-scanning all the drivers and adding their info to hash tables */
-	prep -= get_profile_ticks();
-	quark_tables_create(&tables);
-	prep += get_profile_ticks();
+	prep -= osd_profiling_ticks();
+	quark_tables_create();
+	prep += osd_profiling_ticks();
 
 	/* iterate over all drivers */
 	for (drivnum = 0; drivers[drivnum]; drivnum++)
 	{
 		const game_driver *driver = drivers[drivnum];
-		const input_port_config *portlist = NULL;
+		UINT32 region_length[REGION_MAX];
 		machine_config *config;
-		region_info rgninfo;
-		int rgnnum;
 
+/* ASG -- trying this for a while to see if submission failures increase */
+#if 1
 		/* non-debug builds only care about games in the same driver */
 		if (curdriver != NULL && strcmp(curdriver->source_file, driver->source_file) != 0)
 			continue;
-		memset(&rgninfo, 0, sizeof(rgninfo));
+#endif
 
 		/* expand the machine driver */
-		expansion -= get_profile_ticks();
+		expansion -= osd_profiling_ticks();
 		config = machine_config_alloc(driver->machine_config);
-		expansion += get_profile_ticks();
+		expansion += osd_profiling_ticks();
 
 		/* validate the driver entry */
-		driver_checks -= get_profile_ticks();
-		error = validate_driver(drivnum, config, &tables) || error;
-		driver_checks += get_profile_ticks();
+		driver_checks -= osd_profiling_ticks();
+		error = validate_driver(drivnum, config) || error;
+		driver_checks += osd_profiling_ticks();
 
 		/* validate the ROM information */
-		rom_checks -= get_profile_ticks();
-		error = validate_roms(drivnum, config, &rgninfo) || error;
-		rom_checks += get_profile_ticks();
-
-		/* validate input ports */
-		input_checks -= get_profile_ticks();
-		error = validate_inputs(drivnum, config, tables.defstr, &portlist) || error;
-		input_checks += get_profile_ticks();
+		rom_checks -= osd_profiling_ticks();
+		error = validate_roms(drivnum, config, region_length) || error;
+		rom_checks += osd_profiling_ticks();
 
 		/* validate the CPU information */
-		cpu_checks -= get_profile_ticks();
-		error = validate_cpu(drivnum, config) || error;
-		cpu_checks += get_profile_ticks();
+		cpu_checks -= osd_profiling_ticks();
+		error = validate_cpu(drivnum, config, region_length) || error;
+		cpu_checks += osd_profiling_ticks();
 
 		/* validate the display */
-		display_checks -= get_profile_ticks();
+		display_checks -= osd_profiling_ticks();
 		error = validate_display(drivnum, config) || error;
-		display_checks += get_profile_ticks();
+		display_checks += osd_profiling_ticks();
 
 		/* validate the graphics decoding */
-		gfx_checks -= get_profile_ticks();
-		error = validate_gfx(drivnum, config, &rgninfo) || error;
-		gfx_checks += get_profile_ticks();
+		gfx_checks -= osd_profiling_ticks();
+		error = validate_gfx(drivnum, config, region_length) || error;
+		gfx_checks += osd_profiling_ticks();
+
+		/* validate input ports */
+		input_checks -= osd_profiling_ticks();
+		error = validate_inputs(drivnum, config, &inputports) || error;
+		input_checks += osd_profiling_ticks();
 
 		/* validate sounds and speakers */
-		sound_checks -= get_profile_ticks();
+		sound_checks -= osd_profiling_ticks();
 		error = validate_sound(drivnum, config) || error;
-		sound_checks += get_profile_ticks();
+		sound_checks += osd_profiling_ticks();
 
-		/* validate devices */
-		device_checks -= get_profile_ticks();
-		error = validate_devices(drivnum, config, portlist, &rgninfo) || error;
-		device_checks += get_profile_ticks();
-
-		for (rgnnum = 0; rgnnum < ARRAY_LENGTH(rgninfo.entries); rgnnum++)
-			if (rgninfo.entries[rgnnum].tag != NULL)
-				astring_free(rgninfo.entries[rgnnum].tag);
-		if (portlist != NULL)
-			input_port_config_free(portlist);
 		machine_config_free(config);
 	}
 
 #ifdef MESS
-	mess_checks -= get_profile_ticks();
+	mess_checks -= osd_profiling_ticks();
 	if (mess_validitychecks())
 		error = TRUE;
-	mess_checks += get_profile_ticks();
+	mess_checks += osd_profiling_ticks();
 #endif /* MESS */
 
 #if (REPORT_TIMES)
@@ -1746,7 +1522,6 @@ int mame_validitychecks(const game_driver *curdriver)
 
 	end_resource_tracking();
 	exit_resource_tracking();
-	quark_tables_free(&tables);
 
 	return error;
 }

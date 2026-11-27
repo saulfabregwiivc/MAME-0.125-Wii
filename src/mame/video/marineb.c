@@ -49,7 +49,7 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( marineb )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_scroll_cols(bg_tilemap, 32);
 }
@@ -202,11 +202,12 @@ VIDEO_UPDATE( marineb )
 			sx++;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[gfx],
+		drawgfx(bitmap,screen->machine->gfx[gfx],
 				code,
 				col,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 	return 0;
 }
@@ -247,11 +248,12 @@ VIDEO_UPDATE( changes )
 			sx++;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1],
+		drawgfx(bitmap,screen->machine->gfx[1],
 				code >> 2,
 				col,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 
 	/* draw the big sprite */
@@ -276,19 +278,21 @@ VIDEO_UPDATE( changes )
 
 	code >>= 4;
 
-	drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[2],
+	drawgfx(bitmap,screen->machine->gfx[2],
 			code,
 			col,
 			flipx,flipy,
-			sx,sy,0);
+			sx,sy,
+			cliprect,TRANSPARENCY_PEN,0);
 
 	/* draw again for wrap around */
 
-	drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[2],
+	drawgfx(bitmap,screen->machine->gfx[2],
 			code,
 			col,
 			flipx,flipy,
-			sx-256,sy,0);
+			sx-256,sy,
+			cliprect,TRANSPARENCY_PEN,0);
 	return 0;
 }
 
@@ -346,11 +350,12 @@ VIDEO_UPDATE( springer )
 			sx--;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[gfx],
+		drawgfx(bitmap,screen->machine->gfx[gfx],
 				code,
 				col,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 	return 0;
 }
@@ -393,11 +398,12 @@ VIDEO_UPDATE( hoccer )
 			flipx = !flipx;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1],
+		drawgfx(bitmap,screen->machine->gfx[1],
 				code >> 2,
 				col,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 	return 0;
 }
@@ -455,11 +461,12 @@ VIDEO_UPDATE( hopprobo )
 			sx--;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[gfx],
+		drawgfx(bitmap,screen->machine->gfx[gfx],
 				code,
 				col,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 	return 0;
 }

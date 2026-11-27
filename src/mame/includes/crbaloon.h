@@ -10,12 +10,12 @@ Crazy Ballooon
 
 /*----------- defined in audio/crbaloon.c -----------*/
 
-WRITE8_DEVICE_HANDLER( crbaloon_audio_set_music_freq );
-WRITE8_DEVICE_HANDLER( crbaloon_audio_set_music_enable );
-void crbaloon_audio_set_explosion_enable(const device_config *sn, int enabled);
-void crbaloon_audio_set_breath_enable(const device_config *sn, int enabled);
-void crbaloon_audio_set_appear_enable(const device_config *sn, int enabled);
-WRITE8_DEVICE_HANDLER( crbaloon_audio_set_laugh_enable );
+void crbaloon_audio_set_music_freq(running_machine *machine, UINT8 freq);
+void crbaloon_audio_set_music_enable(running_machine *machine, int enabled);
+void crbaloon_audio_set_explosion_enable(int enabled);
+void crbaloon_audio_set_breath_enable(int enabled);
+void crbaloon_audio_set_appear_enable(int enabled);
+void crbaloon_audio_set_laugh_enable(running_machine *machine, int enabled);
 
 MACHINE_DRIVER_EXTERN( crbaloon_audio );
 

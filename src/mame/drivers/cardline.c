@@ -17,24 +17,25 @@
 
 
 #include "driver.h"
-#include "cpu/mcs51/mcs51.h"
+#include "cpu/i8051/i8051.h"
 #include "sound/okim6295.h"
 
 #include "cardline.lh"
 
 static int cardline_video;
 
-#define DRAW_TILE(offset, transparency) drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[0],\
+#define DRAW_TILE(offset, transparency) drawgfx(bitmap, screen->machine->gfx[0],\
 					(videoram[index+offset] | (colorram[index+offset]<<8))&0x3fff,\
 					(colorram[index+offset]&0x80)>>7,\
 					0,0,\
 					x<<3, y<<3,\
-					transparency?transparency:-1);
+					cliprect,\
+					transparency?TRANSPARENCY_PEN:TRANSPARENCY_NONE,transparency);
 
 static VIDEO_UPDATE( cardline )
 {
 	int x,y;
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 	for(y=0;y<32;y++)
 	{
 		for(x=0;x<64;x++)
@@ -77,7 +78,6 @@ static READ8_HANDLER(unk_r)
 {
 	static int var=0;
 	var^=0x10;
-	//printf("var %d\n",var);
 	return var;
 }
 
@@ -98,28 +98,29 @@ static ADDRESS_MAP_START( mem_prg, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0xffff) AM_ROM
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( mem_io, ADDRESS_SPACE_IO, 8 )
+static ADDRESS_MAP_START( mem_data, ADDRESS_SPACE_DATA, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_RAM
-	AM_RANGE(0x2003, 0x2003) AM_READ_PORT("IN0")
-	AM_RANGE(0x2005, 0x2005) AM_READ_PORT("IN1")
-	AM_RANGE(0x2006, 0x2006) AM_READ_PORT("DSW")
+	AM_RANGE(0x2003, 0x2003) AM_READ(input_port_0_r)
+	AM_RANGE(0x2005, 0x2005) AM_READ(input_port_1_r)
+	AM_RANGE(0x2006, 0x2006) AM_READ(input_port_2_r)
 	AM_RANGE(0x2007, 0x2007) AM_WRITE(lamps_w)
 	AM_RANGE(0x2008, 0x2008) AM_NOP
 	AM_RANGE(0x2080, 0x213f) AM_NOP
-	AM_RANGE(0x2400, 0x2400) AM_DEVREADWRITE("oki", okim6295_r, okim6295_w)
+	AM_RANGE(0x2400, 0x2400) AM_READWRITE(OKIM6295_status_0_r, OKIM6295_data_0_w)
 	AM_RANGE(0x2800, 0x2801) AM_NOP
 	AM_RANGE(0x2840, 0x2840) AM_NOP
 	AM_RANGE(0x2880, 0x2880) AM_NOP
 	AM_RANGE(0x3003, 0x3003) AM_NOP
 	AM_RANGE(0xc000, 0xdfff) AM_WRITE(vram_w) AM_BASE(&videoram)
 	AM_RANGE(0xe000, 0xffff) AM_WRITE(attr_w) AM_BASE(&colorram)
-	/* Ports */
-	AM_RANGE(MCS51_PORT_P1, MCS51_PORT_P1) AM_READWRITE(unk_r, video_w)
 ADDRESS_MAP_END
 
+static ADDRESS_MAP_START( mem_io, ADDRESS_SPACE_IO, 8 )
+  AM_RANGE(0x01, 0x01) AM_READWRITE(unk_r, video_w)
+ADDRESS_MAP_END
 
 static INPUT_PORTS_START( cardline )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON6 ) PORT_NAME("Collect")
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Card 1 / Double-Up")
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_NAME("Card 2")
@@ -129,7 +130,7 @@ static INPUT_PORTS_START( cardline )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON7 ) PORT_NAME("Bet")
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START1 ) PORT_NAME("Start")
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON8 ) PORT_NAME("?")
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("Bookkeeping Info") PORT_CODE(KEYCODE_F1)
@@ -139,7 +140,7 @@ static INPUT_PORTS_START( cardline )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_CODE(KEYCODE_ENTER) PORT_NAME("Payout")
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON10 ) PORT_NAME("?")
 
-	PORT_START("DSW")
+	PORT_START
 	PORT_DIPNAME( 0x02, 0x00, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -161,7 +162,7 @@ static const gfx_layout charlayout =
 };
 
 static GFXDECODE_START( cardline )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,     0, 2 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,     0, 2 )
 GFXDECODE_END
 
 static PALETTE_INIT(cardline)
@@ -193,13 +194,13 @@ static PALETTE_INIT(cardline)
 static MACHINE_DRIVER_START( cardline )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", I80C32,12000000)
-	MDRV_CPU_PROGRAM_MAP(mem_prg)
-	MDRV_CPU_IO_MAP(mem_io)
-	//MDRV_CPU_VBLANK_INT("screen", irq1_line_hold)
+	MDRV_CPU_ADD(I8051,12000000)
+	MDRV_CPU_PROGRAM_MAP(mem_prg,0)
+	MDRV_CPU_DATA_MAP(mem_data,0)
+	MDRV_CPU_IO_MAP(mem_io,0)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -215,12 +216,12 @@ static MACHINE_DRIVER_START( cardline )
 	MDRV_DEFAULT_LAYOUT(layout_cardline)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("oki", OKIM6295, 1056000)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // clock frequency & pin 7 not verified
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(OKIM6295, 1056000)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high) // clock frequency & pin 7 not verified
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.0)
 
 MACHINE_DRIVER_END
 
@@ -231,17 +232,17 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( cardline )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "dns0401.u23",   0x0000, 0x10000, CRC(5bbaf5c1) SHA1(70972a744c5981b01a46799a7fd1b0a600489264) )
 
-	ROM_REGION( 0x100000, "gfx1", 0 )
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD16_BYTE( "u38cll01.u38",   0x000001, 0x80000, CRC(12f62496) SHA1(b89eaf09e76c5c42588bf9c8c23190347635cc83) )
 	ROM_LOAD16_BYTE( "u39cll01.u39",   0x000000, 0x80000, CRC(fcfa703e) SHA1(9230ad9df02140f3a6c38b24558548a888b23412) )
 
-	ROM_REGION( 0x40000,  "oki", 0 ) // OKI samples
+	ROM_REGION( 0x40000,  REGION_SOUND1, 0 ) // OKI samples
 	ROM_LOAD( "3a.u3",   0x0000, 0x40000, CRC(9fa543c5) SHA1(a22396cb341ca4a3f0dd23719620a219c91e0e9d) )
 
-	ROM_REGION( 0x0200,  "proms", 0 )
+	ROM_REGION( 0x0200,  REGION_PROMS, 0 )
 	ROM_LOAD( "82s147.u33",   0x0000, 0x0200, CRC(a3b95911) SHA1(46850ea38950cdccbc2ad91d968218ac964c0eb5) )
 
 ROM_END

@@ -1,13 +1,23 @@
 #include "driver.h"
-#include "sound/cdp1869.h"
-#include "sound/ay8910.h"
+#include "video/cdp1869.h"
 #include "cidelsa.h"
+
+#define CIDELSA_PAGERAM_SIZE	0x400
+#define DRACO_PAGERAM_SIZE		0x800
+#define CIDELSA_CHARRAM_SIZE	0x800
+
+#define CIDELSA_PAGERAM_MASK	0x3ff
+#define DRACO_PAGERAM_MASK		0x7ff
+#define CIDELSA_CHARRAM_MASK	0x7ff
+
+#define SCREEN_TAG	"main"
+#define CDP1869_TAG	"cdp1869"
 
 /* Page RAM Access */
 
-static CDP1869_PAGE_RAM_READ( cidelsa_pageram_r )
+static CDP1869_PAGE_RAM_READ(cidelsa_pageram_r)
 {
-	cidelsa_state *state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
 	UINT16 addr = pma & CIDELSA_PAGERAM_MASK;
 
@@ -19,9 +29,9 @@ static CDP1869_PAGE_RAM_READ( cidelsa_pageram_r )
 	return state->pageram[addr];
 }
 
-static CDP1869_PAGE_RAM_WRITE( cidelsa_pageram_w )
+static CDP1869_PAGE_RAM_WRITE(cidelsa_pageram_w)
 {
-	cidelsa_state *state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
 	UINT16 addr = pma & CIDELSA_PAGERAM_MASK;
 
@@ -33,18 +43,18 @@ static CDP1869_PAGE_RAM_WRITE( cidelsa_pageram_w )
 	state->pageram[addr] = data;
 }
 
-static CDP1869_PAGE_RAM_READ( draco_pageram_r )
+static CDP1869_PAGE_RAM_READ(draco_pageram_r)
 {
-	cidelsa_state *state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
 	UINT16 addr = pma & DRACO_PAGERAM_MASK;
 
 	return state->pageram[addr];
 }
 
-static CDP1869_PAGE_RAM_WRITE( draco_pageram_w )
+static CDP1869_PAGE_RAM_WRITE(draco_pageram_w)
 {
-	cidelsa_state *state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
 	UINT16 addr = pma & DRACO_PAGERAM_MASK;
 
@@ -53,9 +63,9 @@ static CDP1869_PAGE_RAM_WRITE( draco_pageram_w )
 
 /* Character RAM Access */
 
-static CDP1869_CHAR_RAM_READ( cidelsa_charram_r )
+static CDP1869_CHAR_RAM_READ(cidelsa_charram_r)
 {
-	cidelsa_state *state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
 	UINT8 column = BIT(pma, 10) ? 0xff : state->pageram[pma & CIDELSA_PAGERAM_MASK];
 	UINT16 addr = ((column << 3) | (cma & 0x07)) & CIDELSA_CHARRAM_MASK;
@@ -66,9 +76,9 @@ static CDP1869_CHAR_RAM_READ( cidelsa_charram_r )
 	return data;
 }
 
-static CDP1869_CHAR_RAM_WRITE( cidelsa_charram_w )
+static CDP1869_CHAR_RAM_WRITE(cidelsa_charram_w)
 {
-	cidelsa_state *state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
 	UINT8 column = BIT(pma, 10) ? 0xff : state->pageram[pma & CIDELSA_PAGERAM_MASK];
 	UINT16 addr = ((column << 3) | (cma & 0x07)) & CIDELSA_CHARRAM_MASK;
@@ -77,9 +87,9 @@ static CDP1869_CHAR_RAM_WRITE( cidelsa_charram_w )
 	state->pcbram[addr] = state->cdp1802_q;
 }
 
-static CDP1869_CHAR_RAM_READ( draco_charram_r )
+static CDP1869_CHAR_RAM_READ(draco_charram_r)
 {
-	cidelsa_state *state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
 	UINT8 column = state->pageram[pma & DRACO_PAGERAM_MASK];
 	UINT16 addr = ((column << 3) | (cma & 0x07)) & CIDELSA_CHARRAM_MASK;
@@ -90,9 +100,9 @@ static CDP1869_CHAR_RAM_READ( draco_charram_r )
 	return data;
 }
 
-static CDP1869_CHAR_RAM_WRITE( draco_charram_w )
+static CDP1869_CHAR_RAM_WRITE(draco_charram_w)
 {
-	cidelsa_state *state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
 	UINT8 column = state->pageram[pma & DRACO_PAGERAM_MASK];
 	UINT16 addr = ((column << 3) | (cma & 0x07)) & CIDELSA_CHARRAM_MASK;
@@ -103,9 +113,9 @@ static CDP1869_CHAR_RAM_WRITE( draco_charram_w )
 
 /* Page Color Bit Access */
 
-static CDP1869_PCB_READ( cidelsa_pcb_r )
+static CDP1869_PCB_READ(cidelsa_pcb_r)
 {
-	cidelsa_state *state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
 	UINT8 column = state->pageram[pma & CIDELSA_PAGERAM_MASK];
 	UINT16 addr = ((column << 3) | (cma & 0x07)) & CIDELSA_CHARRAM_MASK;
@@ -113,9 +123,9 @@ static CDP1869_PCB_READ( cidelsa_pcb_r )
 	return state->pcbram[addr];
 }
 
-static CDP1869_PCB_READ( draco_pcb_r )
+static CDP1869_PCB_READ(draco_pcb_r)
 {
-	cidelsa_state *state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
 	UINT8 column = state->pageram[pma & DRACO_PAGERAM_MASK];
 	UINT16 addr = ((column << 3) | (cma & 0x07)) & CIDELSA_CHARRAM_MASK;
@@ -125,28 +135,29 @@ static CDP1869_PCB_READ( draco_pcb_r )
 
 /* Predisplay Changed Handler */
 
-static WRITE_LINE_DEVICE_HANDLER( cidelsa_prd_w )
+static CDP1869_ON_PRD_CHANGED(cidelsa_prd_changed)
 {
-	cidelsa_state *driver_state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
-	/* invert PRD signal */
-	cputag_set_input_line(device->machine, CDP1802_TAG, INPUT_LINE_IRQ0, !state);
-	driver_state->cdp1869_prd = !state;
+	// PRD is inverted
+
+	cpunum_set_input_line(device->machine, 0, INPUT_LINE_IRQ0, !prd);
+	state->cdp1869_prd = !prd;
 }
 
-static WRITE_LINE_DEVICE_HANDLER( draco_prd_w )
+static CDP1869_ON_PRD_CHANGED(draco_prd_changed)
 {
-	cidelsa_state *driver_state = (cidelsa_state *)device->machine->driver_data;
+	cidelsa_state *state = device->machine->driver_data;
 
-	driver_state->cdp1869_prd = state;
+	state->cdp1869_prd = prd;
 }
 
 /* CDP1869 Interface */
 
-static CDP1869_INTERFACE( destryer_cdp1869_intf )
+static const cdp1869_interface destryer_cdp1869_intf =
 {
-	CDP1802_TAG,
 	SCREEN_TAG,
+	DESTRYER_CHR2,
 	0,
 	CDP1869_PAL,
 	cidelsa_pageram_r,
@@ -154,13 +165,13 @@ static CDP1869_INTERFACE( destryer_cdp1869_intf )
 	cidelsa_pcb_r,
 	cidelsa_charram_r,
 	cidelsa_charram_w,
-	DEVCB_LINE(cidelsa_prd_w)
+	cidelsa_prd_changed,
 };
 
-static CDP1869_INTERFACE( altair_cdp1869_intf )
+static const cdp1869_interface altair_cdp1869_intf =
 {
-	CDP1802_TAG,
 	SCREEN_TAG,
+	ALTAIR_CHR2,
 	0,
 	CDP1869_PAL,
 	cidelsa_pageram_r,
@@ -168,13 +179,13 @@ static CDP1869_INTERFACE( altair_cdp1869_intf )
 	cidelsa_pcb_r,
 	cidelsa_charram_r,
 	cidelsa_charram_w,
-	DEVCB_LINE(cidelsa_prd_w)
+	cidelsa_prd_changed,
 };
 
 static CDP1869_INTERFACE( draco_cdp1869_intf )
 {
-	CDP1802_TAG,
 	SCREEN_TAG,
+	DRACO_CHR2,
 	0,
 	CDP1869_PAL,
 	draco_pageram_r,
@@ -182,118 +193,106 @@ static CDP1869_INTERFACE( draco_cdp1869_intf )
 	draco_pcb_r,
 	draco_charram_r,
 	draco_charram_w,
-	DEVCB_LINE(draco_prd_w)
+	draco_prd_changed,
 };
 
 /* Video Start */
 
-static void video_start(running_machine *machine, UINT16 pageram_size)
-{
-	cidelsa_state *state = (cidelsa_state *)machine->driver_data;
-
-	/* allocate memory */
-	state->pageram = auto_alloc_array(machine, UINT8, pageram_size);
-	state->pcbram = auto_alloc_array(machine, UINT8, CIDELSA_CHARRAM_SIZE);
-	state->charram = auto_alloc_array(machine, UINT8, CIDELSA_CHARRAM_SIZE);
-
-	/* find devices */
-	state->cdp1869 = devtag_get_device(machine, CDP1869_TAG);
-
-	/* register for state saving */
-	state_save_register_global(machine, state->cdp1869_prd);
-	state_save_register_global(machine, state->cdp1869_pcb);
-	state_save_register_global_pointer(machine, state->pageram, pageram_size);
-	state_save_register_global_pointer(machine, state->pcbram, CIDELSA_CHARRAM_SIZE);
-	state_save_register_global_pointer(machine, state->charram, CIDELSA_CHARRAM_SIZE);
-}
-
 static VIDEO_START(cidelsa)
 {
-	video_start(machine, CIDELSA_PAGERAM_SIZE);
+	cidelsa_state *state = machine->driver_data;
+
+	// allocate memory
+
+	state->pageram = auto_malloc(CIDELSA_PAGERAM_SIZE);
+	state->pcbram = auto_malloc(CIDELSA_CHARRAM_SIZE);
+	state->charram = auto_malloc(CIDELSA_CHARRAM_SIZE);
+
+	// register for save state
+
+	state_save_register_global(state->cdp1869_prd);
+	state_save_register_global(state->cdp1869_pcb);
+	state_save_register_global_pointer(state->pageram, CIDELSA_PAGERAM_SIZE);
+	state_save_register_global_pointer(state->pcbram, CIDELSA_CHARRAM_SIZE);
+	state_save_register_global_pointer(state->charram, CIDELSA_CHARRAM_SIZE);
 }
 
 static VIDEO_START(draco)
 {
-	video_start(machine, DRACO_PAGERAM_SIZE);
+	cidelsa_state *state = machine->driver_data;
+
+	// allocate memory
+
+	state->pageram = auto_malloc(DRACO_PAGERAM_SIZE);
+	state->pcbram = auto_malloc(CIDELSA_CHARRAM_SIZE);
+	state->charram = auto_malloc(CIDELSA_CHARRAM_SIZE);
+
+	// register for save state
+
+	state_save_register_global(state->cdp1869_prd);
+	state_save_register_global(state->cdp1869_pcb);
+	state_save_register_global_pointer(state->pageram, DRACO_PAGERAM_SIZE);
+	state_save_register_global_pointer(state->pcbram, CIDELSA_CHARRAM_SIZE);
+	state_save_register_global_pointer(state->charram, CIDELSA_CHARRAM_SIZE);
 }
 
 /* Video Update */
 
 static VIDEO_UPDATE( cidelsa )
 {
-	cidelsa_state *state = (cidelsa_state *)screen->machine->driver_data;
+	const device_config *cdp1869 = device_list_find_by_tag(screen->machine->config->devicelist, CDP1869_VIDEO, CDP1869_TAG);
 
-	cdp1869_update(state->cdp1869, bitmap, cliprect);
+	cdp1869_update(cdp1869, bitmap, cliprect);
 
 	return 0;
 }
 
-/* AY-3-8910 */
-
-static WRITE8_DEVICE_HANDLER( draco_ay8910_port_b_w )
-{
-	/*
-
-      bit   description
-
-        0   RELE0
-        1   RELE1
-        2   sound output -> * -> 22K capacitor -> GND
-        3   sound output -> * -> 220K capacitor -> GND
-        4   5V -> 1K resistor -> * -> 10uF capacitor -> GND (volume pot voltage adjustment)
-        5   not connected
-        6   not connected
-        7   not connected
-
-    */
-}
-
-static const ay8910_interface ay8910_config =
-{
-	AY8910_SINGLE_OUTPUT,
-	AY8910_DEFAULT_LOADS,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_HANDLER(draco_ay8910_port_b_w)
-};
-
 /* Machine Drivers */
 
 MACHINE_DRIVER_START( destryer_video )
-	MDRV_CDP1869_SCREEN_PAL_ADD(SCREEN_TAG, DESTRYER_CHR2)
-	MDRV_SCREEN_DEFAULT_POSITION(1.226, 0.012, 1.4, 0.044)
+	MDRV_PALETTE_LENGTH(CDP1869_PALETTE_LENGTH)
+	MDRV_PALETTE_INIT(cdp1869)
 
 	MDRV_VIDEO_START(cidelsa)
 	MDRV_VIDEO_UPDATE(cidelsa)
 
-	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_CDP1869_ADD(CDP1869_TAG, DESTRYER_CHR2, destryer_cdp1869_intf)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
+	MDRV_SCREEN_ADD(SCREEN_TAG, RASTER)
+	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
+	MDRV_SCREEN_RAW_PARAMS(DESTRYER_CHR2, CDP1869_SCREEN_WIDTH, CDP1869_HBLANK_END, CDP1869_HBLANK_START, CDP1869_TOTAL_SCANLINES_PAL, CDP1869_SCANLINE_VBLANK_END_PAL, CDP1869_SCANLINE_VBLANK_START_PAL)
+	MDRV_SCREEN_DEFAULT_POSITION(1.226, 0.012, 1.4, 0.044)
+
+	MDRV_DEVICE_ADD(CDP1869_TAG, CDP1869_VIDEO)
+	MDRV_DEVICE_CONFIG(destryer_cdp1869_intf)
 MACHINE_DRIVER_END
 
 MACHINE_DRIVER_START( altair_video )
-	MDRV_CDP1869_SCREEN_PAL_ADD(SCREEN_TAG, ALTAIR_CHR2)
-	MDRV_SCREEN_DEFAULT_POSITION(1.226, 0.012, 1.4, 0.044)
+	MDRV_PALETTE_LENGTH(CDP1869_PALETTE_LENGTH)
+	MDRV_PALETTE_INIT(cdp1869)
 
 	MDRV_VIDEO_START(cidelsa)
 	MDRV_VIDEO_UPDATE(cidelsa)
 
-	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_CDP1869_ADD(CDP1869_TAG, ALTAIR_CHR2, altair_cdp1869_intf)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
+	MDRV_SCREEN_ADD(SCREEN_TAG, RASTER)
+	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
+	MDRV_SCREEN_RAW_PARAMS(ALTAIR_CHR2, CDP1869_SCREEN_WIDTH, CDP1869_HBLANK_END, CDP1869_HBLANK_START, CDP1869_TOTAL_SCANLINES_PAL, CDP1869_SCANLINE_VBLANK_END_PAL, CDP1869_SCANLINE_VBLANK_START_PAL)
+	MDRV_SCREEN_DEFAULT_POSITION(1.226, 0.012, 1.4, 0.044)
+
+	MDRV_DEVICE_ADD(CDP1869_TAG, CDP1869_VIDEO)
+	MDRV_DEVICE_CONFIG(altair_cdp1869_intf)
 MACHINE_DRIVER_END
 
 MACHINE_DRIVER_START( draco_video )
-	MDRV_CDP1869_SCREEN_PAL_ADD(SCREEN_TAG, DRACO_CHR2)
-	MDRV_SCREEN_DEFAULT_POSITION(1.226, 0.012, 1.360, 0.024)
+	MDRV_PALETTE_LENGTH(CDP1869_PALETTE_LENGTH)
+	MDRV_PALETTE_INIT(cdp1869)
 
 	MDRV_VIDEO_START(draco)
 	MDRV_VIDEO_UPDATE(cidelsa)
 
-	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_CDP1869_ADD(CDP1869_TAG, DRACO_CHR2, draco_cdp1869_intf)
-	MDRV_SOUND_ADD(AY8910_TAG, AY8910, DRACO_SND_CHR1)
-	MDRV_SOUND_CONFIG(ay8910_config)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
+	MDRV_SCREEN_ADD(SCREEN_TAG, RASTER)
+	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
+	MDRV_SCREEN_RAW_PARAMS(DRACO_CHR2, CDP1869_SCREEN_WIDTH, CDP1869_HBLANK_END, CDP1869_HBLANK_START, CDP1869_TOTAL_SCANLINES_PAL, CDP1869_SCANLINE_VBLANK_END_PAL, CDP1869_SCANLINE_VBLANK_START_PAL)
+	MDRV_SCREEN_DEFAULT_POSITION(1.226, 0.012, 1.360, 0.024)
+
+	MDRV_DEVICE_ADD(CDP1869_TAG, CDP1869_VIDEO)
+	MDRV_DEVICE_CONFIG(draco_cdp1869_intf)
 MACHINE_DRIVER_END

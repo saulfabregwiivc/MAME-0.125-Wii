@@ -1,12 +1,9 @@
-#pragma once
-
-#ifndef __I960_H__
-#define __I960_H__
+#ifndef __I960_H
+#define __I960_H
 
 #include "cpuintrf.h"
 
-enum
-{
+enum {
   I960_PFP = 0,
   I960_SP  = 1,
   I960_RIP = 2,
@@ -53,18 +50,15 @@ enum
   I960_PIP = 37
 };
 
-enum
-{
+enum {
   I960_IRQ0 = 0,
   I960_IRQ1 = 1,
   I960_IRQ2 = 2,
   I960_IRQ3 = 3
 };
 
-CPU_GET_INFO( i960 );
-#define CPU_I960 CPU_GET_INFO_NAME( i960 )
+void i960_get_info(UINT32 state, cpuinfo *info);
+void i960_noburst(void);
+void i960_stall(void);
 
-void i960_noburst(const device_config *device);
-void i960_stall(const device_config *device);
-
-#endif /* __I960_H__ */
+#endif

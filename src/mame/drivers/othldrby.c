@@ -15,7 +15,7 @@ Notes:
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
+#include "deprecat.h"
 #include "sound/okim6295.h"
 
 
@@ -29,24 +29,24 @@ VIDEO_START( othldrby );
 VIDEO_EOF( othldrby );
 VIDEO_UPDATE( othldrby );
 
-static int toggle;
 
 
 static READ16_HANDLER( pip )
 {
+	static int toggle = 0xff;
 	return toggle ^= 1;
 }
 
 static READ16_HANDLER( pap )
 {
-	return mame_rand(space->machine);
+	return mame_rand(Machine);
 }
 
 
-static WRITE16_DEVICE_HANDLER( oki_bankswitch_w )
+static WRITE16_HANDLER( oki_bankswitch_w )
 {
 	if (ACCESSING_BITS_0_7)
-		okim6295_set_bank_base(device, (data & 1) * 0x40000);
+		OKIM6295_set_bank_base(0, (data & 1) * 0x40000);
 }
 
 static WRITE16_HANDLER( coinctrl_w )
@@ -68,7 +68,7 @@ static READ16_HANDLER( calendar_r )
 {
 	mame_system_time systime;
 
-	mame_get_base_datetime(space->machine, &systime);
+	mame_get_base_datetime(machine, &systime);
 
 	switch (offset)
 	{
@@ -94,30 +94,40 @@ static READ16_HANDLER( calendar_r )
 
 
 
-static ADDRESS_MAP_START( othldrby_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x07ffff) AM_ROM
-	AM_RANGE(0x100000, 0x10ffff) AM_RAM
-	AM_RANGE(0x200000, 0x20000f) AM_READWRITE(calendar_r,calendar_w)
-	AM_RANGE(0x300000, 0x300001) AM_WRITE(othldrby_videoram_addr_w)
-	AM_RANGE(0x300004, 0x300007) AM_READWRITE(othldrby_videoram_r,othldrby_videoram_w)
-	AM_RANGE(0x300008, 0x300009) AM_WRITE(othldrby_vreg_addr_w)
+static ADDRESS_MAP_START( readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x07ffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x100000, 0x10ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x200000, 0x20000f) AM_READ(calendar_r)
+	AM_RANGE(0x300004, 0x300007) AM_READ(othldrby_videoram_r)
 	AM_RANGE(0x30000c, 0x30000d) AM_READ(pip)	// vblank?
-	AM_RANGE(0x30000c, 0x30000f) AM_WRITE(othldrby_vreg_w)
-	AM_RANGE(0x400000, 0x400fff) AM_RAM_WRITE(paletteram16_xBBBBBGGGGGRRRRR_word_w) AM_BASE(&paletteram16)
-	AM_RANGE(0x600000, 0x600001) AM_DEVREADWRITE8("oki", okim6295_r,okim6295_w, 0x00ff)
+	AM_RANGE(0x400000, 0x400fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x600000, 0x600001) AM_READ(OKIM6295_status_0_lsb_r)
 	AM_RANGE(0x700000, 0x700001) AM_READ(pap)	// scanline???
-	AM_RANGE(0x700004, 0x700005) AM_READ_PORT("DSW1")
-	AM_RANGE(0x700008, 0x700009) AM_READ_PORT("DSW2")
-	AM_RANGE(0x70000c, 0x70000d) AM_READ_PORT("P1")
-	AM_RANGE(0x700010, 0x700011) AM_READ_PORT("P2")
-	AM_RANGE(0x70001c, 0x70001d) AM_READ_PORT("SYSTEM")
-	AM_RANGE(0x700030, 0x700031) AM_DEVWRITE("oki", oki_bankswitch_w)
+	AM_RANGE(0x700004, 0x700005) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x700008, 0x700009) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x70000c, 0x70000d) AM_READ(input_port_2_word_r)
+	AM_RANGE(0x700010, 0x700011) AM_READ(input_port_3_word_r)
+	AM_RANGE(0x70001c, 0x70001d) AM_READ(input_port_4_word_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x07ffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x100000, 0x10ffff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x200000, 0x20000f) AM_WRITE(calendar_w)
+	AM_RANGE(0x300000, 0x300001) AM_WRITE(othldrby_videoram_addr_w)
+	AM_RANGE(0x300004, 0x300007) AM_WRITE(othldrby_videoram_w)
+	AM_RANGE(0x300008, 0x300009) AM_WRITE(othldrby_vreg_addr_w)
+	AM_RANGE(0x30000c, 0x30000f) AM_WRITE(othldrby_vreg_w)
+	AM_RANGE(0x400000, 0x400fff) AM_WRITE(paletteram16_xBBBBBGGGGGRRRRR_word_w) AM_BASE(&paletteram16)
+	AM_RANGE(0x600000, 0x600001) AM_WRITE(OKIM6295_data_0_lsb_w)
+	AM_RANGE(0x700030, 0x700031) AM_WRITE(oki_bankswitch_w)
 	AM_RANGE(0x700034, 0x700035) AM_WRITE(coinctrl_w)
 ADDRESS_MAP_END
 
 
+
 static INPUT_PORTS_START( othldrby )
-	PORT_START("DSW1")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x00, DEF_STR( Demo_Sounds ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -139,7 +149,7 @@ static INPUT_PORTS_START( othldrby )
 	PORT_DIPSETTING(    0x00, DEF_STR( 1C_1C ) )
 	PORT_DIPSETTING(    0x40, DEF_STR( 1C_2C ) )
 
-	PORT_START("DSW2")
+	PORT_START
 	PORT_DIPNAME( 0x03, 0x00, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Easy ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Normal ) )
@@ -164,7 +174,7 @@ static INPUT_PORTS_START( othldrby )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On ) )
 
-	PORT_START("P1")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(1)
@@ -174,7 +184,7 @@ static INPUT_PORTS_START( othldrby )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_PLAYER(1)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("P2")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(2)
@@ -184,7 +194,7 @@ static INPUT_PORTS_START( othldrby )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SERVICE1 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_SERVICE2 )	/* TEST */
@@ -222,8 +232,8 @@ static const gfx_layout tilelayout =
 };
 
 static GFXDECODE_START( othldrby )
-	GFXDECODE_ENTRY( "gfx1", 0, spritelayout, 0, 0x80 )
-	GFXDECODE_ENTRY( "gfx1", 0, tilelayout,   0, 0x80 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, spritelayout, 0, 0x80 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, tilelayout,   0, 0x80 )
 GFXDECODE_END
 
 
@@ -231,12 +241,12 @@ GFXDECODE_END
 static MACHINE_DRIVER_START( othldrby )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68000, 16000000)
-	MDRV_CPU_PROGRAM_MAP(othldrby_map)
-	MDRV_CPU_VBLANK_INT("screen", irq4_line_hold)
+	MDRV_CPU_ADD(M68000, 16000000)
+	MDRV_CPU_PROGRAM_MAP(readmem,writemem)
+	MDRV_CPU_VBLANK_INT("main", irq4_line_hold)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -253,8 +263,8 @@ static MACHINE_DRIVER_START( othldrby )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki", OKIM6295, 1584000)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // clock frequency & pin 7 not verified
+	MDRV_SOUND_ADD(OKIM6295, 1584000)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high) // clock frequency & pin 7 not verified
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -267,20 +277,16 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( othldrby )
-	ROM_REGION( 0x080000, "maincpu", 0 )
+	ROM_REGION( 0x080000, REGION_CPU1, 0 )
 	ROM_LOAD16_WORD_SWAP( "db0.1",        0x00000, 0x80000, CRC(6b4008d3) SHA1(4cf838c47563ba482be8364b2e115569a4a06c83) )
 
-	ROM_REGION( 0x400000, "gfx1", 0 )
+	ROM_REGION( 0x400000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "db0-r2",       0x000000, 0x200000, CRC(4efff265) SHA1(4cd239ff42f532495946cb52bd1fee412f84e192) )
 	ROM_LOAD( "db0-r3",       0x200000, 0x200000, CRC(5c142b38) SHA1(5466a8b061a0f2545493de0f96fd4387beea276a) )
 
-	ROM_REGION( 0x080000, "oki", 0 )	/* OKIM6295 samples */
+	ROM_REGION( 0x080000, REGION_SOUND1, 0 )	/* OKIM6295 samples */
 	ROM_LOAD( "db0.4",        0x00000, 0x80000, CRC(a9701868) SHA1(9ee89556666d358e8d3915622573b3ba660048b8) )
 ROM_END
 
-static DRIVER_INIT( othldrby )
-{
-	toggle = 0xff;
-}
 
-GAME( 1995, othldrby, 0, othldrby, othldrby, othldrby, ROT0, "Sunwise", "Othello Derby (Japan)", 0 )
+GAME( 1995, othldrby, 0, othldrby, othldrby, 0, ROT0, "Sunwise", "Othello Derby (Japan)", 0 )

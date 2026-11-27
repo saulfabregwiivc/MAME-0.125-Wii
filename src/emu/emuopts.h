@@ -24,16 +24,9 @@
 ***************************************************************************/
 
 /* option priorities */
-#define OPTION_PRIORITY_CMDLINE			OPTION_PRIORITY_HIGH
-#define OPTION_PRIORITY_INI				OPTION_PRIORITY_NORMAL
-#define OPTION_PRIORITY_MAME_INI		(OPTION_PRIORITY_NORMAL + 1)
-#define OPTION_PRIORITY_DEBUG_INI		(OPTION_PRIORITY_MAME_INI + 1)
-#define OPTION_PRIORITY_ORIENTATION_INI	(OPTION_PRIORITY_DEBUG_INI + 1)
-#define OPTION_PRIORITY_VECTOR_INI		(OPTION_PRIORITY_ORIENTATION_INI + 1)
-#define OPTION_PRIORITY_SOURCE_INI		(OPTION_PRIORITY_VECTOR_INI + 1)
-#define OPTION_PRIORITY_GPARENT_INI		(OPTION_PRIORITY_SOURCE_INI + 1)
-#define OPTION_PRIORITY_PARENT_INI		(OPTION_PRIORITY_GPARENT_INI + 1)
-#define OPTION_PRIORITY_DRIVER_INI		(OPTION_PRIORITY_PARENT_INI + 1)
+#define OPTION_PRIORITY_CMDLINE		OPTION_PRIORITY_HIGH
+#define OPTION_PRIORITY_INI			OPTION_PRIORITY_NORMAL
+
 
 /* core options */
 #define OPTION_GAMENAME				OPTION_UNADORNED(0)
@@ -51,8 +44,6 @@
 #define OPTION_CTRLRPATH			"ctrlrpath"
 #define OPTION_INIPATH				"inipath"
 #define OPTION_FONTPATH				"fontpath"
-#define OPTION_CHEATPATH			"cheatpath"
-#define OPTION_CROSSHAIRPATH		"crosshairpath"
 
 /* core directory options */
 #define OPTION_CFG_DIRECTORY		"cfg_directory"
@@ -64,18 +55,16 @@
 #define OPTION_DIFF_DIRECTORY		"diff_directory"
 #define OPTION_COMMENT_DIRECTORY	"comment_directory"
 
+/* core filename options */
+#define OPTION_CHEAT_FILE			"cheat_file"
+
 /* core state/playback options */
 #define OPTION_STATE				"state"
 #define OPTION_AUTOSAVE				"autosave"
 #define OPTION_PLAYBACK				"playback"
 #define OPTION_RECORD				"record"
 #define OPTION_MNGWRITE				"mngwrite"
-#define OPTION_AVIWRITE				"aviwrite"
 #define OPTION_WAVWRITE				"wavwrite"
-#define OPTION_SNAPNAME				"snapname"
-#define OPTION_SNAPSIZE				"snapsize"
-#define OPTION_SNAPVIEW				"snapview"
-#define OPTION_BURNIN				"burnin"
 
 /* core performance options */
 #define OPTION_AUTOFRAMESKIP		"autoframeskip"
@@ -119,7 +108,6 @@
 #define OPTION_VOLUME				"volume"
 
 /* core input options */
-#define OPTION_COIN_LOCKOUT			"coin_lockout"
 #define OPTION_CTRLR				"ctrlr"
 #define OPTION_MOUSE				"mouse"
 #define OPTION_JOYSTICK				"joystick"

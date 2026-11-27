@@ -24,13 +24,13 @@ static UINT8 *blend_y, *blend_cc;
  *
  *************************************/
 
-void jagobj_init(running_machine *machine)
+void jagobj_init(void)
 {
 	int i;
 
 	/* allocate memory for tables */
-	blend_y = auto_alloc_array(machine, UINT8, 256 * 256);
-	blend_cc = auto_alloc_array(machine, UINT8, 256 * 256);
+	blend_y = auto_malloc(256 * 256);
+	blend_cc = auto_malloc(256 * 256);
 
 	/* fill tables */
 	for (i = 0; i < 256 * 256; i++)
@@ -80,11 +80,11 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 {
 	if (firstpix & 7)
 	{
-		UINT32 pixsrc = src[firstpix >> 3];
+		UINT32 pixsrc = src[firstpix / 8];
 		while (firstpix & 7)
 		{
-			int pix = (pixsrc >> ((~firstpix & 7) << 2)) & 0x0f;
-			if ((!(flags & 4) || pix) && (UINT32)xpos < 760)
+			int pix = (pixsrc >> (4 * (~firstpix & 7))) & 0x0f;
+			if ((!(flags & 4) || pix) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE(pix)];
@@ -96,8 +96,8 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 		}
 	}
 
-	firstpix >>= 3;
-	iwidth >>= 3;
+	firstpix /= 8;
+	iwidth /= 8;
 	iwidth -= firstpix;
 
 	while (iwidth-- > 0)
@@ -105,7 +105,7 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 		UINT32 pix = src[firstpix++];
 		if (!(flags & 4) || pix)
 		{
-			if ((!(flags & 4) || (pix & 0xf0000000)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0xf0000000)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE(pix >> 28)];
@@ -114,7 +114,7 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0x0f000000)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0x0f000000)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE((pix >> 24) & 0x0f)];
@@ -123,7 +123,7 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0x00f00000)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0x00f00000)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE((pix >> 20) & 0x0f)];
@@ -132,7 +132,7 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0x000f0000)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0x000f0000)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE((pix >> 16) & 0x0f)];
@@ -141,7 +141,7 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0x0000f000)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0x0000f000)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE((pix >> 12) & 0x0f)];
@@ -150,7 +150,7 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0x00000f00)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0x00000f00)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE((pix >> 8) & 0x0f)];
@@ -159,7 +159,7 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0x000000f0)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0x000000f0)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE((pix >> 4) & 0x0f)];
@@ -168,7 +168,7 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0x0000000f)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0x0000000f)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE(pix & 0x0f)];
@@ -178,7 +178,7 @@ INLINE void bitmap_4_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			xpos += dxpos;
 		}
 		else
-			xpos += dxpos << 3;
+			xpos += 8 * dxpos;
 	}
 }
 
@@ -246,11 +246,11 @@ INLINE void bitmap_8_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 {
 	if (firstpix & 3)
 	{
-		UINT32 pixsrc = src[firstpix >> 2];
+		UINT32 pixsrc = src[firstpix / 4];
 		while (firstpix & 3)
 		{
-			UINT8 pix = pixsrc >> ((~firstpix & 3) << 3);
-			if ((!(flags & 4) || pix) && (UINT32)xpos < 760)
+			UINT8 pix = pixsrc >> (8 * (~firstpix & 3));
+			if ((!(flags & 4) || pix) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE(pix)];
@@ -262,8 +262,8 @@ INLINE void bitmap_8_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 		}
 	}
 
-	firstpix >>= 2;
-	iwidth >>= 2;
+	firstpix /= 4;
+	iwidth /= 4;
 	iwidth -= firstpix;
 
 	while (iwidth-- > 0)
@@ -271,7 +271,7 @@ INLINE void bitmap_8_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 		UINT32 pix = src[firstpix++];
 		if (!(flags & 4) || pix)
 		{
-			if ((!(flags & 4) || (pix & 0xff000000)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0xff000000)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE(pix >> 24)];
@@ -280,7 +280,7 @@ INLINE void bitmap_8_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0x00ff0000)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0x00ff0000)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE((pix >> 16) & 0xff)];
@@ -289,7 +289,7 @@ INLINE void bitmap_8_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0x0000ff00)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0x0000ff00)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE((pix >> 8) & 0xff)];
@@ -298,7 +298,7 @@ INLINE void bitmap_8_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0x000000ff)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0x000000ff)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = clutbase[BYTE_XOR_BE(pix & 0xff)];
@@ -308,7 +308,7 @@ INLINE void bitmap_8_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos,
 			xpos += dxpos;
 		}
 		else
-			xpos += dxpos << 2;
+			xpos += 4 * dxpos;
 	}
 }
 
@@ -376,8 +376,8 @@ INLINE void bitmap_16_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos
 {
 	if (firstpix & 1)
 	{
-		UINT16 pix = src[firstpix >> 1];
-		if ((!(flags & 4) || pix) && (UINT32)xpos < 760)
+		UINT16 pix = src[firstpix / 2];
+		if ((!(flags & 4) || pix) && (UINT32)xpos < 360)
 		{
 			if (!(flags & 2))
 				scanline[xpos] = pix;
@@ -387,8 +387,8 @@ INLINE void bitmap_16_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos
 		xpos += dxpos;
 	}
 
-	firstpix >>= 1;
-	iwidth >>= 1;
+	firstpix /= 2;
+	iwidth /= 2;
 	iwidth -= firstpix;
 
 	while (iwidth-- > 0)
@@ -396,7 +396,7 @@ INLINE void bitmap_16_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos
 		UINT32 pix = src[firstpix++];
 		if (!(flags & 4) || pix)
 		{
-			if ((!(flags & 4) || (pix >> 16)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix >> 16)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = pix >> 16;
@@ -405,7 +405,7 @@ INLINE void bitmap_16_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos
 			}
 			xpos += dxpos;
 
-			if ((!(flags & 4) || (pix & 0xffff)) && (UINT32)xpos < 760)
+			if ((!(flags & 4) || (pix & 0xffff)) && (UINT32)xpos < 360)
 			{
 				if (!(flags & 2))
 					scanline[xpos] = pix;
@@ -415,7 +415,7 @@ INLINE void bitmap_16_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos
 			xpos += dxpos;
 		}
 		else
-			xpos += dxpos << 1;
+			xpos += 2 * dxpos;
 	}
 }
 
@@ -473,89 +473,11 @@ static void (*const bitmap16[8])(INT32, INT32, UINT32 *, INT32) =
 
 
 
-
-
-/*************************************
- *
- *  32bpp bitmap renderers - needs to be verified
- *
- *************************************/
-
-INLINE void bitmap_32_draw(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos, UINT8 flags, INT32 dxpos)
-{
-	iwidth -= firstpix;
-
-	while (iwidth-- > 0)
-	{
-		UINT32 pix = src[firstpix++];
-
-		if (xpos < 760)
-		{
-			scanline[xpos++] = (pix&0xffff0000)>>16;
-			scanline[xpos++] = pix&0xffff;
-		}
-	}
-}
-
-static void bitmap_32_0(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos)
-{
-	bitmap_32_draw(firstpix, iwidth, src, xpos, 0, 1);
-}
-
-static void bitmap_32_1(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos)
-{
-	bitmap_32_draw(firstpix, iwidth, src, xpos, 1, -1);
-}
-
-static void bitmap_32_2(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos)
-{
-	bitmap_32_draw(firstpix, iwidth, src, xpos, 2, 1);
-}
-
-static void bitmap_32_3(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos)
-{
-	bitmap_32_draw(firstpix, iwidth, src, xpos, 3, -1);
-}
-
-static void bitmap_32_4(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos)
-{
-	bitmap_32_draw(firstpix, iwidth, src, xpos, 4, 1);
-}
-
-static void bitmap_32_5(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos)
-{
-	bitmap_32_draw(firstpix, iwidth, src, xpos, 5, -1);
-}
-
-static void bitmap_32_6(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos)
-{
-	bitmap_32_draw(firstpix, iwidth, src, xpos, 6, 1);
-}
-
-static void bitmap_32_7(INT32 firstpix, INT32 iwidth, UINT32 *src, INT32 xpos)
-{
-	bitmap_32_draw(firstpix, iwidth, src, xpos, 7, -1);
-}
-
-static void (*const bitmap32[8])(INT32, INT32, UINT32 *, INT32) =
-{
-	bitmap_32_0,
-	bitmap_32_1,
-	bitmap_32_2,
-	bitmap_32_3,
-	bitmap_32_4,
-	bitmap_32_5,
-	bitmap_32_6,
-	bitmap_32_7
-};
-
-
-
 INLINE UINT8 lookup_pixel(const UINT32 *src, int i, int pitch, int depth)
 {
-	int ppl		= 32 / depth;
-	UINT32 data	= src[((i & ppl) / ppl) + ((i / (ppl<<1)) * (pitch<<1))];
-	UINT8 pix	= (data >> ((~i & (ppl-1)) * depth)) & ((1 << depth) - 1);
+	int ppl			= 32 / depth;
+	UINT32 data	= src[((i & ppl) / ppl) + ((i / (ppl*2)) * 2 * pitch)];
+	UINT8 pix		= (data >> ((~i & (ppl-1)) * depth)) & ((1 << depth) - 1);
 	return pix;
 }
 
@@ -567,7 +489,7 @@ INLINE UINT8 lookup_pixel(const UINT32 *src, int i, int pitch, int depth)
  *
  *************************************/
 
-static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc, int logit)
+static UINT32 *process_bitmap(UINT32 *objdata, int vc, int logit)
 {
 	/* extract minimal data */
 	UINT32 upper = objdata[0];
@@ -576,7 +498,7 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 	UINT32 height = (lower >> 14) & 0x3ff;
 	UINT32 link = (lower >> 24) | ((upper & 0x7ff) << 8);
 	UINT32 data = (upper >> 11);
-	UINT32 *src = (UINT32 *)get_jaguar_memory(machine, data << 3);
+	UINT32 *src = (UINT32 *)get_jaguar_memory(data << 3);
 
 	if (logit)
 	{
@@ -612,8 +534,8 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 		UINT32 dwidth = (lower2 >> 18) & 0x3ff;
 		UINT32 iwidth = ((lower2 >> 28) | ((upper2 & 0x3f) << 4)) << (6 - depthlog);
 		UINT8 _index = (upper2 >> 5) & 0xfe;
-		UINT8 flags = (upper2 >> 13) & 0x07;
-		UINT8 firstpix = ((upper2 >> 17) & 0x3f) >> depthlog;
+		UINT8 flags = (upper2 >> 13) & 0x0f;
+		UINT8 firstpix = ((upper2 >> 17) & 0x1f) >> depthlog;
 		int i, dxpos = (flags & 1) ? -1 : 1;
 
 		/* preadjust for firstpix */
@@ -625,7 +547,8 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 			/* 1bpp case */
 			case 0:
 			{
-				UINT16 *clut = (UINT16 *)jaguar_gpu_clut + _index;
+				UINT16 *clut = (UINT16 *)jaguar_gpu_clut;
+				clut += _index & 0xfe;
 
 				/* non-blending */
 				if (!(flags & 2))
@@ -634,7 +557,7 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 					{
 						UINT8 pix = lookup_pixel(src, i, pitch, 1);
 
-						if (xpos >= 0 && xpos < 760 && (pix || !(flags & 4)))
+						if (xpos >= 0 && xpos < 360 && (pix || !(flags & 4)))
 							scanline[xpos] = clut[BYTE_XOR_BE(pix)];
 						xpos += dxpos;
 					}
@@ -647,7 +570,7 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 					{
 						UINT8 pix = lookup_pixel(src, i, pitch, 1);
 
-						if (xpos >= 0 && xpos < 760 && (pix || !(flags & 4)))
+						if (xpos >= 0 && xpos < 360 && (pix || !(flags & 4)))
 							BLEND(scanline[xpos], clut[BYTE_XOR_BE(pix)]);
 						xpos += dxpos;
 					}
@@ -658,7 +581,8 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 			/* 2bpp case */
 			case 1:
 			{
-				UINT16 *clut = (UINT16 *)jaguar_gpu_clut + (_index & 0xfc);
+				UINT16 *clut = (UINT16 *)jaguar_gpu_clut;
+				clut += _index & 0xfc;
 
 				/* non-blending */
 				if (!(flags & 2))
@@ -667,7 +591,7 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 					{
 						UINT8 pix = lookup_pixel(src, i, pitch, 2);
 
-						if (xpos >= 0 && xpos < 760 && (pix || !(flags & 4)))
+						if (xpos >= 0 && xpos < 360 && (pix || !(flags & 4)))
 							scanline[xpos] = clut[BYTE_XOR_BE(pix)];
 						xpos += dxpos;
 					}
@@ -680,7 +604,7 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 					{
 						UINT8 pix = lookup_pixel(src, i, pitch, 2);
 
-						if (xpos >= 0 && xpos < 760 && (pix || !(flags & 4)))
+						if (xpos >= 0 && xpos < 360 && (pix || !(flags & 4)))
 							BLEND(scanline[xpos], clut[BYTE_XOR_BE(pix)]);
 						xpos += dxpos;
 					}
@@ -694,8 +618,8 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 				if (pitch != 1)
 					logerror("Unhandled pitch = %d\n", pitch);
 
-				clutbase = (UINT16 *)jaguar_gpu_clut + (_index & 0xf8);
-				(*bitmap4[flags])(firstpix, iwidth, src, xpos);
+				clutbase = (UINT16 *)jaguar_gpu_clut + (_index & 0xf0);
+				(*bitmap4[flags & 7])(firstpix, iwidth, src, xpos);
 				break;
 
 			/* 8bpp case */
@@ -705,7 +629,7 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 					logerror("Unhandled pitch = %d\n", pitch);
 
 				clutbase = (UINT16 *)jaguar_gpu_clut;
-				(*bitmap8[flags])(firstpix, iwidth, src, xpos);
+				(*bitmap8[flags & 7])(firstpix, iwidth, src, xpos);
 				break;
 
 			/* 16bpp case */
@@ -714,16 +638,7 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 				if (pitch != 1)
 					logerror("Unhandled pitch = %d\n", pitch);
 
-				(*bitmap16[flags])(firstpix, iwidth, src, xpos);
-				break;
-
-			/* 32bpp case */
-			case 5:
-				/* only handle pitch=1 for now */
-				if (pitch != 1)
-					logerror("Unhandled pitch = %d\n", pitch);
-
-				(*bitmap32[flags])(firstpix, iwidth, src, xpos);
+				(*bitmap16[flags & 7])(firstpix, iwidth, src, xpos);
 				break;
 
 			default:
@@ -736,7 +651,7 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
 		objdata[1] = lower - (1 << 14);
 	}
 
-	return (UINT32 *)get_jaguar_memory(machine, link << 3);
+	return (UINT32 *)get_jaguar_memory(link << 3);
 }
 
 
@@ -747,7 +662,7 @@ static UINT32 *process_bitmap(running_machine *machine, UINT32 *objdata, int vc,
  *
  *************************************/
 
-static UINT32 *process_scaled_bitmap(running_machine *machine, UINT32 *objdata, int vc, int logit)
+static UINT32 *process_scaled_bitmap(UINT32 *objdata, int vc, int logit)
 {
 	/* extract data */
 	UINT32 upper = objdata[0];
@@ -756,7 +671,7 @@ static UINT32 *process_scaled_bitmap(running_machine *machine, UINT32 *objdata, 
 	UINT32 height = (lower >> 14) & 0x3ff;
 	UINT32 link = (lower >> 24) | ((upper & 0x7ff) << 8);
 	UINT32 data = (upper >> 11);
-	UINT32 *src = (UINT32 *)get_jaguar_memory(machine, data << 3);
+	UINT32 *src = (UINT32 *)get_jaguar_memory(data << 3);
 
 	/* third phrase */
 	UINT32 lower3 = objdata[5];
@@ -800,8 +715,8 @@ static UINT32 *process_scaled_bitmap(running_machine *machine, UINT32 *objdata, 
 		UINT32 dwidth = (lower2 >> 18) & 0x3ff;
 		INT32 iwidth = ((lower2 >> 28) | ((upper2 & 0x3f) << 4)) << (6 - depthlog);
 		UINT8 _index = (upper2 >> 5) & 0xfe;
-		UINT8 flags = (upper2 >> 13) & 0x07;
-		UINT8 firstpix = ((upper2 >> 17) & 0x3f) >> depthlog;
+		UINT8 flags = (upper2 >> 13) & 0x0f;
+		UINT8 firstpix = ((upper2 >> 17) & 0x1f) >> depthlog;
 
 		INT32 hscale = lower3 & 0xff;
 		INT32 vscale = (lower3 >> 8) & 0xff;
@@ -809,7 +724,7 @@ static UINT32 *process_scaled_bitmap(running_machine *machine, UINT32 *objdata, 
 		int dxpos = (flags & 1) ? -1 : 1;
 		int xpix = firstpix, yinc;
 
-		/* only handle pitch=1 (sequential data) for now */
+		/* only handle pitch=0 for now */
 		if (pitch != 1)
 			logerror("Unhandled pitch = %d\n", pitch);
 		if (flags & 2)
@@ -827,62 +742,19 @@ static UINT32 *process_scaled_bitmap(running_machine *machine, UINT32 *objdata, 
 			/* switch off the depth */
 			switch (depthlog)
 			{
-				case 0:
-				{
-					UINT16 *clut = (UINT16 *)jaguar_gpu_clut + _index;
-
-					/* render in phrases */
-					while (xpix < iwidth)
-					{
-						UINT16 pix = (src[xpix >> 5] >> (~xpix & 31)) & 0x01;
-
-						while (xleft > 0)
-						{
-							if (xpos >= 0 && xpos < 760 && (pix || !(flags & 4)))
-								scanline[xpos] = clut[BYTE_XOR_BE(pix)];
-							xpos += dxpos;
-							xleft -= 0x20;
-						}
-						while (xleft <= 0)
-							xleft += hscale, xpix++;
-					}
-					break;
-				}
-
-				case 1:
-				{
-					UINT16 *clut = (UINT16 *)jaguar_gpu_clut + (_index & 0xfc);
-
-					/* render in phrases */
-					while (xpix < iwidth)
-					{
-						UINT16 pix = (src[xpix >> 4] >> ((~xpix & 15) << 1)) & 0x03;
-
-						while (xleft > 0)
-						{
-							if (xpos >= 0 && xpos < 760 && (pix || !(flags & 4)))
-								scanline[xpos] = clut[BYTE_XOR_BE(pix)];
-							xpos += dxpos;
-							xleft -= 0x20;
-						}
-						while (xleft <= 0)
-							xleft += hscale, xpix++;
-					}
-					break;
-				}
-
 				case 2:
 				{
-					UINT16 *clut = (UINT16 *)jaguar_gpu_clut + (_index & 0xf8);
+					UINT16 *clut = (UINT16 *)jaguar_gpu_clut;
+					clut += _index & 0xf0;
 
 					/* render in phrases */
 					while (xpix < iwidth)
 					{
-						UINT16 pix = (src[xpix >> 3] >> ((~xpix & 7) << 2)) & 0x0f;
+						UINT16 pix = (src[xpix / 8] >> ((~xpix & 7) * 4)) & 0x0f;
 
 						while (xleft > 0)
 						{
-							if (xpos >= 0 && xpos < 760 && (pix || !(flags & 4)))
+							if (xpos >= 0 && xpos < 360 && (pix || !(flags & 4)))
 								scanline[xpos] = clut[BYTE_XOR_BE(pix)];
 							xpos += dxpos;
 							xleft -= 0x20;
@@ -900,11 +772,11 @@ static UINT32 *process_scaled_bitmap(running_machine *machine, UINT32 *objdata, 
 					/* render in phrases */
 					while (xpix < iwidth)
 					{
-						UINT16 pix = (src[xpix >> 2] >> ((~xpix & 3) << 3)) & 0xff;
+						UINT16 pix = (src[xpix / 4] >> ((~xpix & 3) * 8)) & 0xff;
 
 						while (xleft > 0)
 						{
-							if (xpos >= 0 && xpos < 760 && (pix || !(flags & 4)))
+							if (xpos >= 0 && xpos < 360 && (pix || !(flags & 4)))
 								scanline[xpos] = clut[BYTE_XOR_BE(pix)];
 							xpos += dxpos;
 							xleft -= 0x20;
@@ -918,11 +790,11 @@ static UINT32 *process_scaled_bitmap(running_machine *machine, UINT32 *objdata, 
 				case 4:
 					while (xpix < iwidth)
 					{
-						UINT16 pix = src[xpix >> 1] >> ((~xpix & 1) << 4);
+						UINT16 pix = src[xpix / 2] >> ((~xpix & 1) * 16);
 
 						while (xleft > 0)
 						{
-							if (xpos >= 0 && xpos < 760 && (pix || !(flags & 4)))
+							if (xpos >= 0 && xpos < 360 && (pix || !(flags & 4)))
 								scanline[xpos] = pix;
 							xpos += dxpos;
 							xleft -= 0x20;
@@ -952,18 +824,18 @@ static UINT32 *process_scaled_bitmap(running_machine *machine, UINT32 *objdata, 
 		objdata[5] = (lower3 & ~0xff0000) | ((remainder & 0xff) << 16);
 	}
 
-	return (UINT32 *)get_jaguar_memory(machine, link << 3);
+	return (UINT32 *)get_jaguar_memory(link << 3);
 }
 
 
 
 /*************************************
  *
- *  Branch object processor
+ *  Brach object processor
  *
  *************************************/
 
-static UINT32 *process_branch(running_machine *machine, UINT32 *objdata, int vc, int logit)
+static UINT32 *process_branch(UINT32 *objdata, int vc, int logit)
 {
 	UINT32 upper = objdata[0];
 	UINT32 lower = objdata[1];
@@ -1000,7 +872,8 @@ static UINT32 *process_branch(running_machine *machine, UINT32 *objdata, int vc,
 		/* 3: branch if object processor flag is set */
 		case 3:
 			if (logit) logerror("        branch if object flag set to %06X\n", link << 3);
-			taken = gpu_regs[OBF] & 1;
+			fprintf(stderr, "Unhandled branch!\n");
+			link = 0, taken = 1;
 			break;
 
 		/* 4: branch on second half of display line */
@@ -1011,12 +884,12 @@ static UINT32 *process_branch(running_machine *machine, UINT32 *objdata, int vc,
 
 		default:
 			fprintf(stderr, "Invalid branch!\n");
-			link = 0; taken = 1;
+			link = 0, taken = 1;
 			break;
 	}
 
 	/* handle the branch */
-	return taken ? (UINT32 *)get_jaguar_memory(machine, link << 3) : (objdata + 2);
+	return taken ? (UINT32 *)get_jaguar_memory(link << 3) : (objdata + 2);
 }
 
 
@@ -1027,7 +900,7 @@ static UINT32 *process_branch(running_machine *machine, UINT32 *objdata, int vc,
  *
  *************************************/
 
-static void process_object_list(running_machine *machine, int vc, UINT16 *_scanline)
+static void process_object_list(int vc, UINT16 *_scanline)
 {
 	int done = 0, count = 0;
 	UINT32 *objdata;
@@ -1036,13 +909,17 @@ static void process_object_list(running_machine *machine, int vc, UINT16 *_scanl
 
 	/* erase the scanline first */
 	scanline = _scanline;
-	for (x = 0; x < 760; x++)
+	for (x = 0; x < 336; x++)
 		scanline[x] = gpu_regs[BG];
 
-	logit = LOG_OBJECTS;
+#if LOG_OBJECTS
+	logit = (y == cliprect->min_y);
+#else
+	logit = 0;
+#endif
 
 	/* fetch the object pointer */
-	objdata = (UINT32 *)get_jaguar_memory(machine, (gpu_regs[OLP_H] << 16) | gpu_regs[OLP_L]);
+	objdata = (UINT32 *)get_jaguar_memory((gpu_regs[OLP_H] << 16) | gpu_regs[OLP_L]);
 	while (!done && objdata && count++ < 100)
 	{
 		/* the low 3 bits determine the command */
@@ -1052,33 +929,21 @@ static void process_object_list(running_machine *machine, int vc, UINT16 *_scanl
 			case 0:
 				if (logit)
 					logerror("bitmap = %08X-%08X %08X-%08X\n", objdata[0], objdata[1], objdata[2], objdata[3]);
-				objdata = process_bitmap(machine, objdata, vc, logit);
+				objdata = process_bitmap(objdata, vc, logit);
 				break;
 
 			/* scaled bitmap object */
 			case 1:
 				if (logit)
 					logerror("scaled = %08X-%08X %08X-%08X %08X-%08X\n", objdata[0], objdata[1], objdata[2], objdata[3], objdata[4], objdata[5]);
-				objdata = process_scaled_bitmap(machine, objdata, vc, logit);
-				break;
-
-
-			/* GPU interrupt */
-			case 2:
-				gpu_regs[OB_HH]=(objdata[1]&0xffff0000)>>16;
-				gpu_regs[OB_HL]=objdata[1]&0xffff;
-				gpu_regs[OB_LH]=(objdata[0]&0xffff0000)>>16;
-				gpu_regs[OB_LL]=objdata[0]&0xffff;
-				cpu_irq_state |= 2;
-				update_cpu_irq(machine);
-				done=1;
+				objdata = process_scaled_bitmap(objdata, vc, logit);
 				break;
 
 			/* branch */
 			case 3:
 				if (logit)
 					logerror("branch = %08X-%08X\n", objdata[0], objdata[1]);
-				objdata = process_branch(machine, objdata, vc, logit);
+				objdata = process_branch(objdata, vc, logit);
 				break;
 
 			/* stop */
@@ -1095,7 +960,7 @@ static void process_object_list(running_machine *machine, int vc, UINT16 *_scanl
 					fprintf(stderr, "stop int=%d\n", interrupt);
 #endif
 					cpu_irq_state |= 4;
-					update_cpu_irq(machine);
+					update_cpu_irq();
 				}
 				break;
 			}

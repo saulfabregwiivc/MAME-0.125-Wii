@@ -34,14 +34,9 @@ Notes:
           VSync: 60Hz
           HSync: 15.15kHz
 
- This appears to be based off a Blue
- Dyna Cherry Master board -- emualted goldstar.c
- but with extra protection (the sub-board with CPU)
-
 */
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "machine/8255ppi.h"
 #include "sound/ay8910.h"
 
@@ -60,7 +55,7 @@ ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( tcl )
-	PORT_START("IN0")
+	PORT_START
 INPUT_PORTS_END
 
 static const gfx_layout charlayout =
@@ -87,27 +82,27 @@ static const gfx_layout charlayout2 =
 
 
 static GFXDECODE_START( tcl )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,     0, 16 )
-	GFXDECODE_ENTRY( "gfx2", 0, charlayout2,     0, 16 ) /* wrong */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,     0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, charlayout2,     0, 16 ) /* wrong */
 GFXDECODE_END
 
 static const ppi8255_interface ppi8255_intf[2] =
 {
 	{
-		DEVCB_NULL,
-		DEVCB_NULL,
-		DEVCB_NULL,
-		DEVCB_NULL,
-		DEVCB_NULL,
-		DEVCB_NULL
+		NULL,
+		NULL,
+		NULL,
+		NULL,
+		NULL,
+		NULL
 	},
 	{
-		DEVCB_NULL,
-		DEVCB_NULL,
-		DEVCB_NULL,
-		DEVCB_NULL,
-		DEVCB_NULL,
-		DEVCB_NULL
+		NULL,
+		NULL,
+		NULL,
+		NULL,
+		NULL,
+		NULL
 	}
 };
 
@@ -115,11 +110,11 @@ static const ppi8255_interface ppi8255_intf[2] =
 static MACHINE_DRIVER_START( tcl )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80,12000000/4)
-	MDRV_CPU_PROGRAM_MAP(tcl_map)
+	MDRV_CPU_ADD(Z80,12000000/4)
+	MDRV_CPU_PROGRAM_MAP(tcl_map,0)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -132,13 +127,16 @@ static MACHINE_DRIVER_START( tcl )
 	MDRV_VIDEO_START(tcl)
 	MDRV_VIDEO_UPDATE(tcl)
 
-	MDRV_PPI8255_ADD( "ppi8255_0", ppi8255_intf[0] )
-	MDRV_PPI8255_ADD( "ppi8255_1", ppi8255_intf[1] )
+	MDRV_DEVICE_ADD( "ppi8255_0", PPI8255 )
+	MDRV_DEVICE_CONFIG( ppi8255_intf[0] )
+
+	MDRV_DEVICE_ADD( "ppi8255_1", PPI8255 )
+	MDRV_DEVICE_CONFIG( ppi8255_intf[1] )
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay", AY8910, 12000000/6)
+	MDRV_SOUND_ADD(AY8910, 12000000/6)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 MACHINE_DRIVER_END
 
@@ -149,21 +147,21 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( tcl )
-	ROM_REGION( 0x10000*2, "maincpu", 0 )
+	ROM_REGION( 0x10000*2, REGION_CPU1, 0 )
 	ROM_LOAD( "tcl.16f",   0x00000, 0x20000, CRC(8e694a58) SHA1(7a3c20a7c740065b71fe66ec581edce0dd32f145) )
 
-	ROM_REGION( 0x8000*3, "gfx1", 0 )
+	ROM_REGION( 0x8000*3, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "tcl.1e",   0x00000, 0x8000, CRC(37edf9b8) SHA1(9225728116d6edfe8476e565a12e1f1e59766d26) )
 	ROM_LOAD( "tcl.3e",   0x08000, 0x8000, CRC(396298cf) SHA1(0ee306179a9d3dd84f7e5799527e6825d2979ddb) )
 	ROM_LOAD( "tcl.4e",   0x10000, 0x8000, CRC(f880101c) SHA1(8417410a7dcb304a88e98f9199f44a4df1ee3fb7) )
 
-	ROM_REGION( 0x2000*4, "gfx2", 0 ) /* ??? */
+	ROM_REGION( 0x2000*4, REGION_GFX2, ROMREGION_DISPOSE ) /* ??? */
 	ROM_LOAD( "tcl.3f",   0x0000, 0x2000, CRC(c290c1eb) SHA1(00eb5ff46affe01f240081211b7f9a40e9f76bd8) )
 	ROM_LOAD( "tcl.4f",   0x2000, 0x2000, CRC(225e0148) SHA1(26d8db263b1957fc6b2204765c8aa1f10f44b591) )
 	ROM_LOAD( "tcl.3h",   0x4000, 0x2000, CRC(ee63d380) SHA1(c1d9ca4584bb2ef0fa85e2afb0876040b473a924) )
 	ROM_LOAD( "tcl.4h",   0x6000, 0x2000, CRC(6afa36a1) SHA1(a87423f01dbf9b1e69feb049d6ae3fd63321ee1a) )
 
-	ROM_REGION( 0x100*3, "proms", 0 )
+	ROM_REGION( 0x100*3, REGION_PROMS, 0 )
 	ROM_LOAD( "tcl_pr1.15c",   0x000, 0x100, CRC(21eb5b19) SHA1(9b8425bdb97f11f4855c998c7792c3291fd07470) )
 	ROM_LOAD( "tcl_pr2.16c",   0x100, 0x100, CRC(0489b760) SHA1(78f8632b17a76335183c5c204cdec856988368b0) )
 	ROM_LOAD( "tcl_pr3.9e",    0x200, 0x100, CRC(50ec383b) SHA1(ae95b92bd3946b40134bcdc22708d5c6b0f4c23e) )
@@ -180,13 +178,11 @@ static DRIVER_INIT(tcl)
 {
 	/* only the first part is decrypted (and verified)*/
 
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	UINT8 *dest = memory_region(machine, "maincpu");
-	int len = memory_region_length(machine, "maincpu");
-	UINT8 *src = alloc_array_or_die(UINT8, len);
+	UINT8 *dest = memory_region(REGION_CPU1);
+	UINT8 *src = malloc_or_die(memory_region_length(REGION_CPU1));
 
 	int i,idx=0;
-	memcpy(src, dest, len);
+	memcpy(src, dest, memory_region_length(REGION_CPU1));
 	for(i=0;i<64*1024;i+=4)
 	{
 		if(i&0x8000)
@@ -206,7 +202,7 @@ static DRIVER_INIT(tcl)
 	}
 	free(src);
 
-	memory_set_decrypted_region(space, 0x0000, 0x7fff, dest+0x10000);
+	memory_set_decrypted_region(0, 0x0000, 0x7fff, dest+0x10000);
 }
 
 GAME( 1995, tcl,  0,       tcl,  tcl,  tcl, ROT0, "Uniwang", "Taiwan Chess Legend", GAME_NOT_WORKING )

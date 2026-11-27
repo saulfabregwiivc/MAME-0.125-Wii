@@ -46,8 +46,15 @@ sprite RAM
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "taitoic.h"
 
+
+extern UINT16	*TC0080VCO_chain_ram_0;
+extern UINT16	*TC0080VCO_chain_ram_1;
+extern UINT16	*TC0080VCO_spriteram;
+extern UINT16	*TC0080VCO_scroll_ram;
+extern int		TC0080VCO_flipscreen;
 
 /* These are hand-tuned values */
 static const int zoomy_conv_table[] =
@@ -90,7 +97,7 @@ VIDEO_START( dleague )
   Screen refresh
 ***************************************************************************/
 
-static void syvalion_draw_sprites(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect)
+static void syvalion_draw_sprites(bitmap_t *bitmap,const rectangle *cliprect)
 {
 	/* Y chain size is 16/32?/64/64? pixels. X chain size
        is always 64 pixels. */
@@ -164,13 +171,14 @@ static void syvalion_draw_sprites(running_machine *machine,bitmap_t *bitmap,cons
 							flipy ^= 0x0080;
 						}
 
-						drawgfxzoom_transpen( bitmap, cliprect,
-								 machine -> gfx[0],
+						drawgfxzoom( bitmap, Machine -> gfx[0],
 								 tile,
 								 color,
 								 flipx, flipy,
 								 x, y,
-								 zx, zx, 0
+								 cliprect,
+								 TRANSPARENCY_PEN, 0,
+								 zx, zx
 						);
 					}
 					tile_offs ++;
@@ -182,7 +190,7 @@ static void syvalion_draw_sprites(running_machine *machine,bitmap_t *bitmap,cons
 	}
 }
 
-static void recordbr_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int priority)
+static void recordbr_draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, int priority)
 {
 	/* Y chain size is 16/32?/64/64? pixels. X chain size
        is always 64 pixels. */
@@ -275,13 +283,14 @@ static void recordbr_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 							flipy ^= 0x0080;
 						}
 
-						drawgfxzoom_transpen( bitmap, cliprect,
-								 machine -> gfx[0],
+						drawgfxzoom( bitmap, Machine -> gfx[0],
 								 tile,
 								 color,
 								 flipx, flipy,
 								 x, y,
-								 zx, zy, 0
+								 cliprect,
+								 TRANSPARENCY_PEN, 0,
+								 zx, zy
 						);
 					}
 					tile_offs ++;
@@ -293,7 +302,7 @@ static void recordbr_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 	}
 }
 
-static void dleague_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int priority)
+static void dleague_draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, int priority)
 {
 	/* Y chain size is 16/32?/64/64? pixels. X chain size
        is always 64 pixels. */
@@ -375,13 +384,14 @@ static void dleague_draw_sprites(running_machine *machine, bitmap_t *bitmap, con
 								flipy ^= 0x0080;
 							}
 
-							drawgfxzoom_transpen( bitmap, cliprect,
-									 machine -> gfx[0],
+							drawgfxzoom( bitmap, Machine -> gfx[0],
 									 tile,
 									 color,
 									 flipx, flipy,
 									 x, y,
-									 zx, zx, 0
+									 cliprect,
+									 TRANSPARENCY_PEN, 0,
+									 zx, zx
 							);
 						}
 						tile_offs ++;
@@ -396,13 +406,15 @@ static void dleague_draw_sprites(running_machine *machine, bitmap_t *bitmap, con
 
 
 
-static void taitoh_log_vram(running_machine *machine)
-{
 #ifdef MAME_DEBUG
+
+static void taitoh_log_vram(void)
+{
 	// null function: the necessary pointers are now internal to taitoic.c
 	// Recreate it there if wanted (add prototype to taitoic.h)
-#endif
 }
+
+#endif
 
 
 /**************************************************************************/
@@ -411,13 +423,15 @@ VIDEO_UPDATE( syvalion )
 {
 	TC0080VCO_tilemap_update(screen->machine);
 
-	taitoh_log_vram(screen->machine);
+#ifdef MAME_DEBUG
+	taitoh_log_vram();
+#endif
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,0,TILEMAP_DRAW_OPAQUE,0);
 	TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,1,0,0);
-	syvalion_draw_sprites(screen->machine,bitmap,cliprect);
+	syvalion_draw_sprites(bitmap,cliprect);
 	TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,2,0,0);
 	return 0;
 }
@@ -427,24 +441,26 @@ VIDEO_UPDATE( recordbr )
 {
 	TC0080VCO_tilemap_update(screen->machine);
 
-	taitoh_log_vram(screen->machine);
+#ifdef MAME_DEBUG
+	taitoh_log_vram();
+#endif
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 #ifdef MAME_DEBUG
-	if ( !input_code_pressed(screen->machine, KEYCODE_A) )
+	if ( !input_code_pressed(KEYCODE_A) )
 		TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,0,TILEMAP_DRAW_OPAQUE,0);
-	if ( !input_code_pressed(screen->machine, KEYCODE_S) )
-		recordbr_draw_sprites(screen->machine,bitmap,cliprect,0);
-	if ( !input_code_pressed(screen->machine, KEYCODE_D) )
+	if ( !input_code_pressed(KEYCODE_S) )
+		recordbr_draw_sprites(bitmap,cliprect,0);
+	if ( !input_code_pressed(KEYCODE_D) )
 		TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,1,0,0);
-	if ( !input_code_pressed(screen->machine, KEYCODE_F) )
-		recordbr_draw_sprites(screen->machine,bitmap,cliprect,1);
+	if ( !input_code_pressed(KEYCODE_F) )
+		recordbr_draw_sprites(bitmap,cliprect,1);
 #else
 	TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,0,TILEMAP_DRAW_OPAQUE,0);
-	recordbr_draw_sprites(screen->machine,bitmap,cliprect,0);
+	recordbr_draw_sprites(bitmap,cliprect,0);
 	TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,1,0,0);
-	recordbr_draw_sprites(screen->machine,bitmap,cliprect,1);
+	recordbr_draw_sprites(bitmap,cliprect,1);
 #endif
 
 	TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,2,0,0);
@@ -456,24 +472,26 @@ VIDEO_UPDATE( dleague )
 {
 	TC0080VCO_tilemap_update(screen->machine);
 
-	taitoh_log_vram(screen->machine);
+#ifdef MAME_DEBUG
+	taitoh_log_vram();
+#endif
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 #ifdef MAME_DEBUG
-	if ( !input_code_pressed(screen->machine, KEYCODE_A) )
+	if ( !input_code_pressed(KEYCODE_A) )
 		TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,0,TILEMAP_DRAW_OPAQUE,0);
-	if ( !input_code_pressed(screen->machine, KEYCODE_S) )
-		dleague_draw_sprites(screen->machine,bitmap,cliprect,0);
-	if ( !input_code_pressed(screen->machine, KEYCODE_D) )
+	if ( !input_code_pressed(KEYCODE_S) )
+		dleague_draw_sprites(bitmap,cliprect,0);
+	if ( !input_code_pressed(KEYCODE_D) )
 		TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,1,0,0);
-	if ( !input_code_pressed(screen->machine, KEYCODE_F) )
-		dleague_draw_sprites(screen->machine,bitmap,cliprect,1);
+	if ( !input_code_pressed(KEYCODE_F) )
+		dleague_draw_sprites(bitmap,cliprect,1);
 #else
 	TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,0,TILEMAP_DRAW_OPAQUE,0);
-	dleague_draw_sprites (screen->machine,bitmap,cliprect,0);
+	dleague_draw_sprites (bitmap,cliprect,0);
 	TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,1,0,0);
-	dleague_draw_sprites (screen->machine,bitmap,cliprect,1);
+	dleague_draw_sprites (bitmap,cliprect,1);
 #endif
 
 	TC0080VCO_tilemap_draw(screen->machine,bitmap,cliprect,2,0,0);

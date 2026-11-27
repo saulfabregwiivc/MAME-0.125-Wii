@@ -224,7 +224,7 @@ static int copper_execute_next(running_machine *machine, int xpos)
 		if (LOG_COPPER)
 			logerror("%02X.%02X: Write to %s = %04x\n", last_scanline, xpos / 2, amiga_custom_names[copper_pending_offset & 0xff], copper_pending_data);
 
-		amiga_custom_w(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), copper_pending_offset, copper_pending_data, 0xffff);
+		amiga_custom_w(machine, copper_pending_offset, copper_pending_data, 0xffff);
 		copper_pending_offset = 0;
 	}
 
@@ -962,9 +962,9 @@ void amiga_render_scanline(running_machine *machine, bitmap_t *bitmap, int scanl
 #if GUESS_COPPER_OFFSET
 	if (video_screen_get_frame_number(machine->primary_screen) % 64 == 0 && scanline == 0)
 	{
-		if (input_code_pressed(machine, KEYCODE_Q))
+		if (input_code_pressed(KEYCODE_Q))
 			popmessage("%d", wait_offset -= 1);
-		if (input_code_pressed(machine, KEYCODE_W))
+		if (input_code_pressed(KEYCODE_W))
 			popmessage("%d", wait_offset += 1);
 	}
 #endif

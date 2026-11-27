@@ -56,7 +56,6 @@ static int gameid, spr_offsx, spr_offsy, spr_count;
 static UINT16 *rgb_half;
 
 static int cloud_blend, cloud_ds, cloud_visible;
-static pen_t black_pen;
 
 
 /***************************************************************************
@@ -94,11 +93,22 @@ static pen_t black_pen;
 
 ***************************************************************************/
 
+static struct sprite *sprite_list_create(int num_sprites)
+{
+	struct sprite *spr_list;
+
+	spr_list = auto_malloc(num_sprites * sizeof(struct sprite));
+
+	memset(spr_list, 0, num_sprites * sizeof(struct sprite));
+
+	return spr_list;
+}
+
 static void get_sprite_info(running_machine *machine)
 {
 	const pen_t *base_pal = machine->pens;
-	UINT8 *base_gfx = memory_region(machine, "gfx1");
-	int gfx_max     = memory_region_length(machine, "gfx1");
+	UINT8 *base_gfx = memory_region(REGION_GFX1);
+	int gfx_max     = memory_region_length(REGION_GFX1);
 
 	UINT16 *source = spriteram16;
 
@@ -336,10 +346,7 @@ static void do_blit_zoom32(bitmap_t *bitmap, const rectangle *cliprect, struct s
 						if (pix != 0xa)
 							dst_ptr[sx] = base + pix;
 						else
-						{
-							if (dst_ptr[sx] != black_pen)
-								dst_ptr[sx] |= 0x800;
-						}
+							dst_ptr[sx] |= 0x800;
 					}
 					src_fpx += src_fdx;
 				}
@@ -578,7 +585,7 @@ static void wecleman_draw_road(running_machine *machine, bitmap_t *bitmap, const
 	};
 
 
-	const UINT8 *src_ptr;
+	UINT8 *src_ptr;
 	const pen_t *pal_ptr, *rgb_ptr;
 
 	int scrollx, sy, sx;
@@ -607,6 +614,7 @@ static void wecleman_draw_road(running_machine *machine, bitmap_t *bitmap, const
 	else if (priority == 0x04)
 	{
 		// draw road
+		UINT8 *src_base = machine->gfx[1]->gfxdata;
 		pen_t road_rgb[48];
 
 		for (i=0; i<48; i++)
@@ -625,14 +633,7 @@ static void wecleman_draw_road(running_machine *machine, bitmap_t *bitmap, const
 			if ((road>>8) != 0x04) continue;
 			road &= YMASK;
 
-			src_ptr = gfx_element_get_data(machine->gfx[1], (road << 3));
-			gfx_element_get_data(machine->gfx[1], (road << 3) + 1);
-			gfx_element_get_data(machine->gfx[1], (road << 3) + 2);
-			gfx_element_get_data(machine->gfx[1], (road << 3) + 3);
-			gfx_element_get_data(machine->gfx[1], (road << 3) + 4);
-			gfx_element_get_data(machine->gfx[1], (road << 3) + 5);
-			gfx_element_get_data(machine->gfx[1], (road << 3) + 6);
-			gfx_element_get_data(machine->gfx[1], (road << 3) + 7);
+			src_ptr = src_base + (road << 9);
 			mdy = ((road * MIDCURB_DY) >> 8) * bitmap->rowpixels;
 			tdy = ((road * TOPCURB_DY) >> 8) * bitmap->rowpixels;
 
@@ -670,8 +671,8 @@ static void wecleman_draw_road(running_machine *machine, bitmap_t *bitmap, const
 ------------------------------------------------------------------------*/
 
 // blends two 8x8x16bpp direct RGB tilemaps
-static void draw_cloud(bitmap_t *bitmap,
-				 const gfx_element *gfx,
+static void draw_cloud(running_machine *machine, bitmap_t *bitmap,
+				 gfx_element *gfx,
 				 UINT16 *tm_base,
 				 int x0, int y0,				// target coordinate
 				 int xcount, int ycount,		// number of tiles to draw in x and y
@@ -679,7 +680,7 @@ static void draw_cloud(bitmap_t *bitmap,
 				 int tmw_l2, int tmh_l2,		// tilemap width and height in log(2)
 				 int alpha, int pal_offset )	// alpha(0-3f), # of color codes to shift
 {
-	const UINT8 *src_ptr;
+	UINT8 *src_base, *src_ptr;
 	UINT16 *tmap_ptr;
 	UINT32 *dst_base, *dst_ptr;
 	const pen_t *pal_base, *pal_ptr;
@@ -705,9 +706,11 @@ static void draw_cloud(bitmap_t *bitmap,
 	tmskipy = scrolly / tileh;
 	dy = -(scrolly & (tileh-1));
 
+	src_base = gfx->gfxdata;
+
 	dst_base = BITMAP_ADDR32(bitmap, y0+dy, x0+dx);
 
-	pal_base = gfx->machine->pens + pal_offset * gfx->color_granularity;
+	pal_base = machine->pens + pal_offset * gfx->color_granularity;
 
 	alpha <<= 6;
 
@@ -727,7 +730,7 @@ static void draw_cloud(bitmap_t *bitmap,
 			// Wec Le Mans specific: decodes tile color in EAX
 			UINT16 tile_color = ((tiledata >> 5) & 0x78) + (tiledata >> 12);
 
-			src_ptr = gfx_element_get_data(gfx, tile_index);
+			src_ptr = src_base + tile_index * gfx->char_modulo;
 			pal_ptr = pal_base + tile_color * gfx->color_granularity;
 			dst_ptr = dst_base + j * tilew;
 
@@ -827,11 +830,12 @@ static void hotchase_draw_road(running_machine *machine, bitmap_t *bitmap, const
 
 		for (sx=0; sx<2*XSIZE; sx+=64)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 					code++,
 					color,
 					0,0,
-					((sx-scrollx)&0x3ff)-(384-32),sy,0);
+					((sx-scrollx)&0x3ff)-(384-32),sy,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 
@@ -875,9 +879,9 @@ WRITE16_HANDLER( hotchase_paletteram16_SBGRBBBBGGGGRRRR_word_w )
 	g = ((newword >> 3) & 0x1E ) | ((newword >> 13) & 0x01);
 	b = ((newword >> 7) & 0x1E ) | ((newword >> 14) & 0x01);
 
-	palette_set_color_rgb(space->machine, offset, pal5bit(r), pal5bit(g), pal5bit(b));
+	palette_set_color_rgb(machine, offset, pal5bit(r), pal5bit(g), pal5bit(b));
 	r>>=1; g>>=1; b>>=1;
-	palette_set_color_rgb(space->machine, offset+0x800, pal5bit(r)/2, pal5bit(g)/2, pal5bit(b)/2);
+	palette_set_color_rgb(machine, offset+0x800, pal5bit(r)/2, pal5bit(g)/2, pal5bit(b)/2);
 }
 
 WRITE16_HANDLER( wecleman_paletteram16_SSSSBBBBGGGGRRRR_word_w )
@@ -886,7 +890,7 @@ WRITE16_HANDLER( wecleman_paletteram16_SSSSBBBBGGGGRRRR_word_w )
 
 	// the highest nibble has some unknown functions
 //  if (newword & 0xf000) logerror("MSN set on color %03x: %1x\n", offset, newword>>12);
-	palette_set_color_rgb(space->machine, offset, pal4bit(newword >> 0), pal4bit(newword >> 4), pal4bit(newword >> 8));
+	palette_set_color_rgb(machine, offset, pal4bit(newword >> 0), pal4bit(newword >> 4), pal4bit(newword >> 8));
 }
 
 
@@ -912,7 +916,7 @@ VIDEO_START( wecleman )
 	int i, j;
 
 	assert(video_screen_get_format(machine->primary_screen) == BITMAP_FORMAT_RGB32);
-	buffer = auto_alloc_array(machine, UINT8, 0x12c00);	// working buffer for sprite operations
+	buffer = auto_malloc(0x12c00);	// working buffer for sprite operations
 
 	gameid = 0;
 	wecleman_gfx_bank = bank;
@@ -921,7 +925,6 @@ VIDEO_START( wecleman )
 	cloud_blend = BLEND_MAX;
 	cloud_ds = 0;
 	cloud_visible = 0;
-	black_pen = get_black_pen(machine);
 
 	rgb_half     =          (UINT16*)(buffer + 0x00000);
 	t32x32pm     =             (int*)(buffer + 0x10020);
@@ -943,21 +946,21 @@ VIDEO_START( wecleman )
 		}
 	}
 
-	sprite_list = auto_alloc_array_clear(machine, struct sprite, NUM_SPRITES);
+	sprite_list = sprite_list_create(NUM_SPRITES);
 
-	bg_tilemap = tilemap_create(machine, wecleman_get_bg_tile_info,
+	bg_tilemap = tilemap_create(wecleman_get_bg_tile_info,
 								tilemap_scan_rows,
 									/* We draw part of the road below */
 								8,8,
 								PAGE_NX * 2, PAGE_NY * 2 );
 
-	fg_tilemap = tilemap_create(machine, wecleman_get_fg_tile_info,
+	fg_tilemap = tilemap_create(wecleman_get_fg_tile_info,
 								tilemap_scan_rows,
 
 								8,8,
 								PAGE_NX * 2, PAGE_NY * 2);
 
-	txt_tilemap = tilemap_create(machine, wecleman_get_txt_tile_info,
+	txt_tilemap = tilemap_create(wecleman_get_txt_tile_info,
 								 tilemap_scan_rows,
 
 								 8,8,
@@ -983,8 +986,8 @@ VIDEO_START( wecleman )
 }
 
 //  Callbacks for the K051316
-#define ZOOMROM0_MEM_REGION "gfx2"
-#define ZOOMROM1_MEM_REGION "gfx3"
+#define ZOOMROM0_MEM_REGION REGION_GFX2
+#define ZOOMROM1_MEM_REGION REGION_GFX3
 
 static void zoom_callback_0(int *code,int *color,int *flags)
 {
@@ -1014,17 +1017,16 @@ VIDEO_START( hotchase )
 
 	UINT8 *buffer;
 
-	buffer = auto_alloc_array(machine, UINT8, 0x400);	// reserve 1k for sprite list
+	buffer = auto_malloc(0x400);	// reserve 1k for sprite list
 
 	gameid = 1;
 	wecleman_gfx_bank = bank;
 	spr_offsx = -0xc0;
 	spr_offsy = 0;
-	black_pen = get_black_pen(machine);
 
 	spr_ptr_list = (struct sprite **)buffer;
 
-	sprite_list = auto_alloc_array_clear(machine, struct sprite, NUM_SPRITES);
+	sprite_list = sprite_list_create(NUM_SPRITES);
 
 	K051316_vh_start_0(machine,ZOOMROM0_MEM_REGION,4,FALSE,0,zoom_callback_0);
 	K051316_vh_start_1(machine,ZOOMROM1_MEM_REGION,4,FALSE,0,zoom_callback_1);
@@ -1082,7 +1084,7 @@ VIDEO_UPDATE ( wecleman )
 
 	get_sprite_info(screen->machine);
 
-	bitmap_fill(bitmap, cliprect, black_pen);
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	/* Draw the road (lines which have priority 0x02) */
 	if (video_on) wecleman_draw_road(screen->machine, bitmap, cliprect, 0x02);
@@ -1097,7 +1099,7 @@ VIDEO_UPDATE ( wecleman )
 		((pen_t *)mrct)[0] = ((pen_t *)mrct)[0x40] = ((pen_t *)mrct)[0x200] = ((pen_t *)mrct)[0x205];
 
 		if (video_on)
-			draw_cloud(
+			draw_cloud(screen->machine,
 			bitmap,
 			screen->machine->gfx[0],
 			wecleman_pageram+0x1800,
@@ -1143,7 +1145,7 @@ VIDEO_UPDATE( hotchase )
 
 	get_sprite_info(screen->machine);
 
-	bitmap_fill(bitmap, cliprect, black_pen);
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	/* Draw the background */
 	if (video_on) K051316_zoom_draw_0(bitmap,cliprect, 0, 0);

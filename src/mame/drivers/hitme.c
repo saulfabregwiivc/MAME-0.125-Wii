@@ -15,11 +15,8 @@
 */
 
 #include "driver.h"
-#include "cpu/i8085/i8085.h"
 #include "hitme.h"
 #include "sound/discrete.h"
-
-#define MASTER_CLOCK (XTAL_8_945MHz) /* confirmed on schematic */
 
 static tilemap *hitme_tilemap;
 static attotime timeout_time;
@@ -58,20 +55,20 @@ static WRITE8_HANDLER( hitme_vidram_w )
 
 static VIDEO_START(hitme)
 {
-	hitme_tilemap = tilemap_create(machine, get_hitme_tile_info,tilemap_scan_rows, 8,10, 40,19);
+	hitme_tilemap = tilemap_create(get_hitme_tile_info,tilemap_scan_rows, 8,10, 40,19);
 }
 
 
 static VIDEO_START(barricad)
 {
-	hitme_tilemap = tilemap_create(machine, get_hitme_tile_info,tilemap_scan_rows, 8,8, 32,24);
+	hitme_tilemap = tilemap_create(get_hitme_tile_info,tilemap_scan_rows, 8,8, 32,24);
 }
 
 
 static VIDEO_UPDATE(hitme)
 {
 	/* the card width resistor comes from an input port, scaled to the range 0-25 kOhms */
-	double width_resist = input_port_read(screen->machine, "WIDTH") * 25000 / 100;
+	double width_resist = input_port_read_indexed(screen->machine, 7) * 25000 / 100;
 	/* this triggers a oneshot for the following length of time */
 	double width_duration = 0.45 * 1000e-12 * width_resist;
 	/* the dot clock runs at the standard horizontal frequency * 320+16 clocks per scanline */
@@ -131,10 +128,8 @@ static VIDEO_UPDATE(barricad)
 
 static UINT8 read_port_and_t0(running_machine *machine, int port)
 {
-	static const char *const portnames[] = { "IN0", "IN1", "IN2", "IN3" };
-
-	UINT8 val = input_port_read(machine, portnames[port]);
-	if (attotime_compare(timer_get_time(machine), timeout_time) > 0)
+	UINT8 val = input_port_read_indexed(machine, port);
+	if (attotime_compare(timer_get_time(), timeout_time) > 0)
 		val ^= 0x80;
 	return val;
 }
@@ -151,25 +146,25 @@ static UINT8 read_port_and_t0_and_hblank(running_machine *machine, int port)
 
 static READ8_HANDLER( hitme_port_0_r )
 {
-	return read_port_and_t0_and_hblank(space->machine, 0);
+	return read_port_and_t0_and_hblank(machine, 0);
 }
 
 
 static READ8_HANDLER( hitme_port_1_r )
 {
-	return read_port_and_t0(space->machine, 1);
+	return read_port_and_t0(machine, 1);
 }
 
 
 static READ8_HANDLER( hitme_port_2_r )
 {
-	return read_port_and_t0_and_hblank(space->machine, 2);
+	return read_port_and_t0_and_hblank(machine, 2);
 }
 
 
 static READ8_HANDLER( hitme_port_3_r )
 {
-	return read_port_and_t0(space->machine, 3);
+	return read_port_and_t0(machine, 3);
 }
 
 
@@ -180,7 +175,7 @@ static READ8_HANDLER( hitme_port_3_r )
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( output_port_0_w )
+static WRITE8_HANDLER( output_port_0_w )
 {
 	/*
         Note: We compute the timeout time on a write here. Unfortunately, the situation is
@@ -188,20 +183,20 @@ static WRITE8_DEVICE_HANDLER( output_port_0_w )
         In fact, it is very important that our timing calculation timeout AFTER the sound
         system's equivalent computation, or else we will hang notes.
     */
-	UINT8 raw_game_speed = input_port_read(device->machine, "R3");
+	UINT8 raw_game_speed = input_port_read_indexed(machine, 6);
 	double resistance = raw_game_speed * 25000 / 100;
 	attotime duration = attotime_make(0, ATTOSECONDS_PER_SECOND * 0.45 * 6.8e-6 * resistance * (data+1));
-	timeout_time = attotime_add(timer_get_time(device->machine), duration);
+	timeout_time = attotime_add(timer_get_time(), duration);
 
-	discrete_sound_w(device, HITME_DOWNCOUNT_VAL, data);
-	discrete_sound_w(device, HITME_OUT0, 1);
+	discrete_sound_w(machine, HITME_DOWNCOUNT_VAL, data);
+	discrete_sound_w(machine, HITME_OUT0, 1);
 }
 
 
-static WRITE8_DEVICE_HANDLER( output_port_1_w )
+static WRITE8_HANDLER( output_port_1_w )
 {
-	discrete_sound_w(device, HITME_ENABLE_VAL, data);
-	discrete_sound_w(device, HITME_OUT1, 1);
+	discrete_sound_w(machine, HITME_ENABLE_VAL, data);
+	discrete_sound_w(machine, HITME_OUT1, 1);
 }
 
 
@@ -228,10 +223,10 @@ static ADDRESS_MAP_START( hitme_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x1500, 0x15ff) AM_READ(hitme_port_1_r)
 	AM_RANGE(0x1600, 0x16ff) AM_READ(hitme_port_2_r)
 	AM_RANGE(0x1700, 0x17ff) AM_READ(hitme_port_3_r)
-	AM_RANGE(0x1800, 0x18ff) AM_READ_PORT("IN4")
-	AM_RANGE(0x1900, 0x19ff) AM_READ_PORT("IN5")
-	AM_RANGE(0x1d00, 0x1dff) AM_DEVWRITE("discrete", output_port_0_w)
-	AM_RANGE(0x1e00, 0x1fff) AM_DEVWRITE("discrete", output_port_1_w)
+	AM_RANGE(0x1800, 0x18ff) AM_READ(input_port_4_r)
+	AM_RANGE(0x1900, 0x19ff) AM_READ(input_port_5_r)
+	AM_RANGE(0x1d00, 0x1dff) AM_WRITE(output_port_0_w)
+	AM_RANGE(0x1e00, 0x1fff) AM_WRITE(output_port_1_w)
 ADDRESS_MAP_END
 
 
@@ -240,10 +235,10 @@ static ADDRESS_MAP_START( hitme_portmap, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x15, 0x15) AM_READ(hitme_port_1_r)
 	AM_RANGE(0x16, 0x16) AM_READ(hitme_port_2_r)
 	AM_RANGE(0x17, 0x17) AM_READ(hitme_port_3_r)
-	AM_RANGE(0x18, 0x18) AM_READ_PORT("IN4")
-	AM_RANGE(0x19, 0x19) AM_READ_PORT("IN5")
-	AM_RANGE(0x1d, 0x1d) AM_DEVWRITE("discrete", output_port_0_w)
-	AM_RANGE(0x1e, 0x1f) AM_DEVWRITE("discrete", output_port_1_w)
+	AM_RANGE(0x18, 0x18) AM_READ(input_port_4_r)
+	AM_RANGE(0x19, 0x19) AM_READ(input_port_5_r)
+	AM_RANGE(0x1d, 0x1d) AM_WRITE(output_port_0_w)
+	AM_RANGE(0x1e, 0x1f) AM_WRITE(output_port_1_w)
 ADDRESS_MAP_END
 
 
@@ -272,7 +267,7 @@ static const gfx_layout hitme_charlayout =
 };
 
 static GFXDECODE_START( hitme )
-	GFXDECODE_ENTRY( "gfx1", 0, hitme_charlayout, 0, 2  )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, hitme_charlayout, 0, 2  )
 GFXDECODE_END
 
 
@@ -288,7 +283,7 @@ static const gfx_layout barricad_charlayout =
 };
 
 static GFXDECODE_START( barricad )
-	GFXDECODE_ENTRY( "gfx1", 0, barricad_charlayout,   0, 1  )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, barricad_charlayout,   0, 1  )
 GFXDECODE_END
 
 
@@ -303,12 +298,12 @@ GFXDECODE_END
 static MACHINE_DRIVER_START( hitme )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", 8080, MASTER_CLOCK/16)
-	MDRV_CPU_PROGRAM_MAP(hitme_map)
-	MDRV_CPU_IO_MAP(hitme_portmap)
+	MDRV_CPU_ADD(8080, 8945000/16)
+	MDRV_CPU_PROGRAM_MAP(hitme_map,0)
+	MDRV_CPU_IO_MAP(hitme_portmap,0)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -324,7 +319,7 @@ static MACHINE_DRIVER_START( hitme )
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
+	MDRV_SOUND_ADD_TAG("discrete", DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(hitme)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
@@ -342,7 +337,7 @@ static MACHINE_DRIVER_START( barricad )
 	MDRV_IMPORT_FROM(hitme)
 
 	/* video hardware */
-	MDRV_SCREEN_MODIFY("screen")
+	MDRV_SCREEN_MODIFY("main")
 	MDRV_SCREEN_SIZE(32*8, 24*8)
 	MDRV_SCREEN_VISIBLE_AREA(0*8, 32*8-1, 0*8, 24*8-1)
 
@@ -361,7 +356,7 @@ MACHINE_DRIVER_END
  *************************************/
 
 static INPUT_PORTS_START( hitme )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )					/* Start button */
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )					/* Always high */
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SPECIAL )				/* Hblank */
@@ -371,7 +366,7 @@ static INPUT_PORTS_START( hitme )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(1)	/* P1 Bet button */
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SPECIAL )				/* Time out counter (*TO) */
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )					/* Always high */
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )					/* Aux 2 dipswitch - Unused */
@@ -381,7 +376,7 @@ static INPUT_PORTS_START( hitme )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)	/* P2 Bet button */
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SPECIAL )				/* Time out counter (*TO) */
 
-	PORT_START("IN2")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x00, "Extra Hand On Natural" )			/* Aux 1 dipswitch */
 	PORT_DIPSETTING(    0x00, DEF_STR ( Off ) )
 	PORT_DIPSETTING(    0x01, DEF_STR ( On )  )
@@ -393,7 +388,7 @@ static INPUT_PORTS_START( hitme )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(3)	/* P3 Bet button */
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SPECIAL )				/* Time out counter (*TO) */
 
-	PORT_START("IN3")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNKNOWN )				/* Time out counter (TOC1) */
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )					/* Always high */
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )					/* Aux 2 dipswitch - Unused*/
@@ -403,7 +398,7 @@ static INPUT_PORTS_START( hitme )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(4)	/* P4 Bet button */
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SPECIAL )				/* Time out counter (*TO) */
 
-	PORT_START("IN4")
+	PORT_START
 	PORT_DIPNAME( 0x07, 0x07, "Number of Chips" )
 	PORT_DIPSETTING(    0x00, "5 Chips" )
 	PORT_DIPSETTING(    0x01, "10 Chips" )
@@ -415,7 +410,7 @@ static INPUT_PORTS_START( hitme )
 	PORT_DIPSETTING(    0x07, "40 Chips" )
 	PORT_BIT( 0xf8, IP_ACTIVE_HIGH, IPT_UNUSED )
 
-	PORT_START("IN5")
+	PORT_START
 	PORT_DIPNAME( 0x07, 0x00, "Number of Hands" )
 	PORT_DIPSETTING(    0x00, "5 Hands" )
 	PORT_DIPSETTING(    0x01, "10 Hands" )
@@ -428,17 +423,17 @@ static INPUT_PORTS_START( hitme )
 	PORT_BIT( 0xf8, IP_ACTIVE_HIGH, IPT_UNUSED )
 
 	/* this is actually a variable resistor */
-	PORT_START("R3")
+	PORT_START_TAG("R3")
 	PORT_ADJUSTER(30, "Game Speed")
 
 	/* this is actually a variable resistor */
-	PORT_START("WIDTH")
+	PORT_START
 	PORT_ADJUSTER(50, "Card Width")
 INPUT_PORTS_END
 
 
 static INPUT_PORTS_START( barricad )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )							/* Start button */
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )							/* Always high */
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SPECIAL )						/* Hblank */
@@ -448,7 +443,7 @@ static INPUT_PORTS_START( barricad )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_JOYSTICK_UP  ) PORT_PLAYER(1)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SPECIAL )						/* Time out counter (*TO) */
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )							/* Always high */
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )							/* Aux 2 dipswitch - Unused */
@@ -458,7 +453,7 @@ static INPUT_PORTS_START( barricad )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_JOYSTICK_UP  ) PORT_PLAYER(3)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SPECIAL )						/* Time out counter (*TO) */
 
-	PORT_START("IN2")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNKNOWN )						/* ??? */
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )							/* Always high */
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SPECIAL )						/* Hblank */
@@ -468,7 +463,7 @@ static INPUT_PORTS_START( barricad )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_JOYSTICK_UP  ) PORT_PLAYER(4)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SPECIAL )						/* Time out counter (*TO) */
 
-	PORT_START("IN3")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNKNOWN )						/* Time out counter (TOC1) */
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNKNOWN )						/* Always high */
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNKNOWN )						/* Aux 2 dipswitch - Unused*/
@@ -483,7 +478,7 @@ static INPUT_PORTS_START( barricad )
         same dipswitch as hitme's chips, and speed is hitme's hands. The flyer
       says 1-7 points per games, but it really can go to 8. */
 
-	PORT_START("IN4")
+	PORT_START
 	PORT_DIPNAME( 0x07, 0x07, "Points Per Game" )
 	PORT_DIPSETTING(    0x00, "1 Point" )
 	PORT_DIPSETTING(    0x01, "2 Points" )
@@ -497,7 +492,7 @@ static INPUT_PORTS_START( barricad )
 	/* These are like lives, you lose a point if you crash. The last person with
         points wins the game. */
 
-	PORT_START("IN5")
+	PORT_START
 	PORT_DIPNAME( 0x07, 0x00, "Game Speed" )
 	PORT_DIPSETTING(    0x00, "Fast Fast" )
 	PORT_DIPSETTING(    0x01, "7" )
@@ -509,7 +504,7 @@ static INPUT_PORTS_START( barricad )
 	PORT_DIPSETTING(    0x07, "Slow Slow" )
 
 	/* this is actually a variable resistor */
-	PORT_START("R3")
+	PORT_START_TAG("R3")
 	PORT_ADJUSTER(30, "Tone")
 INPUT_PORTS_END
 
@@ -522,49 +517,49 @@ INPUT_PORTS_END
  *************************************/
 
 ROM_START( hitme )
-	ROM_REGION( 0x2000, "maincpu", ROMREGION_INVERT )
+	ROM_REGION( 0x2000, REGION_CPU1, ROMREGION_INVERT )
 	ROM_LOAD( "hm0.b7", 0x0000, 0x0200, CRC(6c48c50f) SHA1(42dc7c3461687e5be4393cc21d695bc84ae4f5dc) )
 	ROM_LOAD( "hm2.c7", 0x0200, 0x0200, CRC(25d47ba4) SHA1(6f3bb4ca6918dc07f37d0c0c7fe5ec53aa7171a5) )
 	ROM_LOAD( "hm4.d7", 0x0400, 0x0200, CRC(f8bfda8d) SHA1(48bbc106f8d80d6c1ad1a2c1575ce7d6452fbe9d) )
 	ROM_LOAD( "hm6.e7", 0x0600, 0x0200, CRC(8aa87118) SHA1(aca395a4f6a1981cd89ca99e05935d72adcb69ca) )
 
-	ROM_REGION( 0x0400, "gfx1", ROMREGION_ERASE00 )
+	ROM_REGION( 0x0400, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASE00 )
     ROM_LOAD( "hmcg.h7", 0x0000, 0x0200, CRC(818f5fbe) SHA1(e2b3349e51ba57d14f3388ba93891bc6274b7a14) )
 ROM_END
 
 
-ROM_START( m21 )
-	ROM_REGION( 0x2000, "maincpu", ROMREGION_INVERT )
+ROM_START( mblkjack )
+	ROM_REGION( 0x2000, REGION_CPU1, ROMREGION_INVERT )
 	ROM_LOAD( "mirco1.bin", 0x0000, 0x0200, CRC(aa796ad7) SHA1(2908bdb4ab17a2f5bc4da2f957906bf2b57afa50) )
 	ROM_LOAD( "hm2.c7", 0x0200, 0x0200, CRC(25d47ba4) SHA1(6f3bb4ca6918dc07f37d0c0c7fe5ec53aa7171a5) )
 	ROM_LOAD( "hm4.d7", 0x0400, 0x0200, CRC(f8bfda8d) SHA1(48bbc106f8d80d6c1ad1a2c1575ce7d6452fbe9d) )
 	ROM_LOAD( "hm6.e7", 0x0600, 0x0200, CRC(8aa87118) SHA1(aca395a4f6a1981cd89ca99e05935d72adcb69ca) )
 
-	ROM_REGION( 0x0400, "gfx1", ROMREGION_ERASE00 )
+	ROM_REGION( 0x0400, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASE00 )
     ROM_LOAD( "hmcg.h7", 0x0000, 0x0200, CRC(818f5fbe) SHA1(e2b3349e51ba57d14f3388ba93891bc6274b7a14) )
 ROM_END
 
 
 ROM_START( barricad )
-   ROM_REGION( 0x2000, "maincpu", ROMREGION_INVERT )
+   ROM_REGION( 0x2000, REGION_CPU1, ROMREGION_INVERT )
    ROM_LOAD( "550806.7b",   0x0000, 0x0200, CRC(ea7f5da7) SHA1(c0ad37a0ffdb0500e8adc8fb9c4369e461307f84) )
    ROM_LOAD( "550807.7c",   0x0200, 0x0200, CRC(0afef174) SHA1(2a7be988262b855bc81a1b0036fa9f2481d4d53b) )
    ROM_LOAD( "550808.7d",   0x0400, 0x0200, CRC(6e02d260) SHA1(8a1640a1d56cbc34f74f07bc15e77db63635e8f5) )
    ROM_LOAD( "550809.7e",   0x0600, 0x0200, CRC(d834a63f) SHA1(ffb631cc4f51a670c7cd30df1c79bf51301d9e9a) )
 
-   ROM_REGION( 0x0400, "gfx1", 0 )
+   ROM_REGION( 0x0400, REGION_GFX1, ROMREGION_DISPOSE )
    ROM_LOAD( "550805.7h",   0x0000, 0x0200, CRC(35197599) SHA1(3c49af89b1bc1d495e1d6265ff3feaf33c56facb) )
 ROM_END
 
 
 ROM_START( brickyrd )
-   ROM_REGION( 0x2000, "maincpu", ROMREGION_INVERT )
+   ROM_REGION( 0x2000, REGION_CPU1, ROMREGION_INVERT )
    ROM_LOAD( "550806.7b",   0x0000, 0x0200, CRC(ea7f5da7) SHA1(c0ad37a0ffdb0500e8adc8fb9c4369e461307f84) )
    ROM_LOAD( "barricad.7c", 0x0200, 0x0200, CRC(94e1d1c0) SHA1(f6e6f9a783867c3602ba8cff6a18c47c5df987a4) )
    ROM_LOAD( "550808.7d",   0x0400, 0x0200, CRC(6e02d260) SHA1(8a1640a1d56cbc34f74f07bc15e77db63635e8f5) )
    ROM_LOAD( "barricad.7e", 0x0600, 0x0200, CRC(2b1d914f) SHA1(f1a6631949a7c62f5de39d58821e1be36b98629e) )
 
-   ROM_REGION( 0x0400, "gfx1", 0 )
+   ROM_REGION( 0x0400, REGION_GFX1, ROMREGION_DISPOSE )
    ROM_LOAD( "barricad.7h", 0x0000, 0x0200, CRC(c676fd22) SHA1(c37bf92f5a146a93bd977b2a05485addc00ab066) )
 ROM_END
 
@@ -577,6 +572,6 @@ ROM_END
  *************************************/
 
 GAME( 1976, hitme,    0,        hitme,    hitme,    0, ROT0, "RamTek", "Hit Me", 0 )
-GAME( 1976, m21,      hitme,    hitme,    hitme,    0, ROT0, "Mirco", "21 (Mirco)", 0 )
+GAME( 197?, mblkjack, hitme,    hitme,    hitme,    0, ROT0, "Mirco", "Black Jack (Mirco)", 0 )
 GAME( 1976, barricad, 0,        barricad, barricad, 0, ROT0, "RamTek", "Barricade", GAME_IMPERFECT_SOUND  )
 GAME( 1976, brickyrd, barricad, barricad, barricad, 0, ROT0, "RamTek", "Brickyard", GAME_IMPERFECT_SOUND  )

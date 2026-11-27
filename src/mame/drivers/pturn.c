@@ -75,7 +75,6 @@ ROMS: All ROM labels say only "PROM" and a number.
 
 */
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "deprecat.h"
 #include "sound/ay8910.h"
 
@@ -110,7 +109,7 @@ static TILE_GET_INFO( get_pturn_tile_info )
 static TILE_GET_INFO( get_pturn_bg_tile_info )
 {
 	int tileno,palno;
-	tileno = memory_region(machine, "user1")[tile_index];
+	tileno = memory_region(REGION_USER1)[tile_index];
 	palno=bgpalette;
 	if(palno==1)
 	{
@@ -121,9 +120,9 @@ static TILE_GET_INFO( get_pturn_bg_tile_info )
 
 static VIDEO_START(pturn)
 {
-	pturn_fgmap = tilemap_create(machine, get_pturn_tile_info,tilemap_scan_rows,8, 8,32,32);
+	pturn_fgmap = tilemap_create(get_pturn_tile_info,tilemap_scan_rows,8, 8,32,32);
 	tilemap_set_transparent_pen(pturn_fgmap,0);
-	pturn_bgmap = tilemap_create(machine, get_pturn_bg_tile_info,tilemap_scan_rows,8, 8,32,32*8);
+	pturn_bgmap = tilemap_create(get_pturn_bg_tile_info,tilemap_scan_rows,8, 8,32,32*8);
 	tilemap_set_transparent_pen(pturn_bgmap,0);
 }
 
@@ -133,7 +132,7 @@ static VIDEO_UPDATE(pturn)
 	int sx, sy;
 	int flipx, flipy;
 
-	bitmap_fill(bitmap, cliprect, bgcolor);
+	fillbitmap(bitmap, bgcolor, cliprect);
 	tilemap_draw(bitmap,cliprect,pturn_bgmap,0,0);
 	for ( offs = 0x80-4 ; offs >=0 ; offs -= 4)
 	{
@@ -144,13 +143,13 @@ static VIDEO_UPDATE(pturn)
 		flipy=spriteram[offs+1]&0x80;
 
 
-		if (flip_screen_x_get(screen->machine))
+		if (flip_screen_x_get())
 		{
 			sx = 224 - sx;
 			flipx ^= 0x40;
 		}
 
-		if (flip_screen_y_get(screen->machine))
+		if (flip_screen_y_get())
 		{
 			flipy ^= 0x80;
 			sy = 224 - sy;
@@ -158,18 +157,19 @@ static VIDEO_UPDATE(pturn)
 
 		if(sx|sy)
 		{
-			drawgfx_transpen(bitmap, cliprect,screen->machine->gfx[2],
+			drawgfx(bitmap, screen->machine->gfx[2],
 			spriteram[offs+1] & 0x3f ,
 			(spriteram[offs+2] & 0x1f),
 			flipx, flipy,
-			sx,sy,0);
+			sx,sy,
+			cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 	tilemap_draw(bitmap,cliprect,pturn_fgmap,0,0);
 	return 0;
 }
 
-#ifdef UNUSED_FUNCTION
+/*
 READ8_HANDLER (pturn_protection_r)
 {
     return 0x66;
@@ -179,7 +179,7 @@ READ8_HANDLER (pturn_protection2_r)
 {
     return 0xfe;
 }
-#endif
+*/
 
 static WRITE8_HANDLER( pturn_videoram_w )
 {
@@ -201,7 +201,7 @@ static WRITE8_HANDLER( nmi_sub_enable_w )
 
 static WRITE8_HANDLER(sound_w)
 {
-	soundlatch_w(space,0,data);
+	soundlatch_w(machine,0,data);
 }
 
 
@@ -242,7 +242,7 @@ static WRITE8_HANDLER(bgbank_w)
 
 static WRITE8_HANDLER(flip_w)
 {
-	flip_screen_set(space->machine, data);
+	flip_screen_set(data);
 }
 
 
@@ -287,12 +287,12 @@ static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
 
 	AM_RANGE(0xf400, 0xf400) AM_WRITE(bg_scrollx_w)
 
-	AM_RANGE(0xf800, 0xf800) AM_READ_PORT("P1") AM_WRITENOP
-	AM_RANGE(0xf801, 0xf801) AM_READ_PORT("P2") AM_WRITE(bgcolor_w)
-	AM_RANGE(0xf802, 0xf802) AM_READ_PORT("SYSTEM")
+	AM_RANGE(0xf800, 0xf800) AM_READ(input_port_0_r) AM_WRITENOP
+	AM_RANGE(0xf801, 0xf801) AM_READ(input_port_1_r) AM_WRITE(bgcolor_w)
+	AM_RANGE(0xf802, 0xf802) AM_READ(input_port_2_r)
 	AM_RANGE(0xf803, 0xf803) AM_WRITE(bg_scrolly_w)
-	AM_RANGE(0xf804, 0xf804) AM_READ_PORT("DSW2")
-	AM_RANGE(0xf805, 0xf805) AM_READ_PORT("DSW1")
+	AM_RANGE(0xf804, 0xf804) AM_READ(input_port_4_r) /* DSW2 */
+	AM_RANGE(0xf805, 0xf805) AM_READ(input_port_3_r) /* DSW1 */
 	AM_RANGE(0xf806, 0xf806) AM_READNOP /* Protection related, ((val&3)==2) -> jump to 0 */
 
 	AM_RANGE(0xfc00, 0xfc00) AM_WRITE (flip_w)
@@ -311,8 +311,10 @@ static ADDRESS_MAP_START( sub_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x2000, 0x23ff) AM_RAM
 	AM_RANGE(0x3000, 0x3000) AM_READ(soundlatch_r) AM_WRITE(nmi_sub_enable_w)
 	AM_RANGE(0x4000, 0x4000) AM_RAM
-	AM_RANGE(0x5000, 0x5001) AM_DEVWRITE("ay1", ay8910_address_data_w)
-	AM_RANGE(0x6000, 0x6001) AM_DEVWRITE("ay2", ay8910_address_data_w)
+	AM_RANGE(0x5000, 0x5000) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x5001, 0x5001) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x6000, 0x6000) AM_WRITE(AY8910_control_port_1_w)
+	AM_RANGE(0x6001, 0x6001) AM_WRITE(AY8910_write_port_1_w)
 ADDRESS_MAP_END
 
 static const gfx_layout charlayout =
@@ -344,41 +346,41 @@ static const gfx_layout spritelayout =
 };
 
 static GFXDECODE_START( pturn )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,   0x000, 32 )
-	GFXDECODE_ENTRY( "gfx2", 0, charlayout,   0x000, 32 )
-	GFXDECODE_ENTRY( "gfx3", 0, spritelayout, 0x000, 32 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,   0x000, 32 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, charlayout,   0x000, 32 )
+	GFXDECODE_ENTRY( REGION_GFX3, 0, spritelayout, 0x000, 32 )
 GFXDECODE_END
 
 static INPUT_PORTS_START( pturn )
-	PORT_START("P1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(1)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(1)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
+	PORT_START_TAG("IN0")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) 	PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) 	PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) 		PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) 	PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_PLAYER(1)
 	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_PLAYER(1)
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_PLAYER(1)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
 
-	PORT_START("P2")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(2)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(2)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
+	PORT_START_TAG("IN1")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) 	PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) 	PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) 		PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) 	PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_PLAYER(2)
 	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_PLAYER(2)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_SERVICE1 ) /* service coin */
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_START1 )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_START2 )
+	PORT_START_TAG("IN2")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH,IPT_COIN1 )
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH,IPT_COIN2 )
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH,IPT_SERVICE1 ) /* service coin */
+	PORT_BIT( 0x10, IP_ACTIVE_HIGH,IPT_START1 )
+	PORT_BIT( 0x20, IP_ACTIVE_HIGH,IPT_START2 )
 	PORT_BIT( 0xc8, IP_ACTIVE_HIGH, IPT_UNUSED )
 
-	PORT_START("DSW1")
+	PORT_START_TAG("DSW1")
 	PORT_DIPNAME( 0x03, 0x01, DEF_STR( Lives ) )
 	PORT_DIPSETTING(    0x00, "3" )
 	PORT_DIPSETTING(    0x01, "5" )
@@ -394,7 +396,7 @@ static INPUT_PORTS_START( pturn )
 	PORT_DIPSETTING(    0x40, DEF_STR( Cocktail ) )
 	PORT_BIT( 0xb0, IP_ACTIVE_HIGH, IPT_UNUSED ) /* marked as "NOT USED" in doc */
 
-	PORT_START("DSW2")
+	PORT_START_TAG("DSW2")
 	PORT_DIPNAME( 0x07, 0x00, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(    0x07, DEF_STR( 6C_1C ) )
 	PORT_DIPSETTING(    0x06, DEF_STR( 3C_1C ) )
@@ -425,7 +427,7 @@ static INTERRUPT_GEN( pturn_sub_intgen )
 {
 	if(nmi_sub)
 	{
-		cpu_set_input_line(device,INPUT_LINE_NMI,PULSE_LINE);
+		cpunum_set_input_line(machine, 1,INPUT_LINE_NMI,PULSE_LINE);
 	}
 }
 
@@ -433,30 +435,30 @@ static INTERRUPT_GEN( pturn_main_intgen )
 {
 	if (nmi_main)
 	{
-		cpu_set_input_line(device,INPUT_LINE_NMI,PULSE_LINE);
+		cpunum_set_input_line(machine, 0,INPUT_LINE_NMI,PULSE_LINE);
 	}
 }
 
 static MACHINE_RESET( pturn )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	soundlatch_clear_w(space,0,0);
+	soundlatch_clear_w(machine,0,0);
 }
 
 static MACHINE_DRIVER_START( pturn )
-	MDRV_CPU_ADD("maincpu", Z80, 12000000/3)
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_VBLANK_INT("screen", pturn_main_intgen)
+	MDRV_CPU_ADD(Z80, 12000000/3)
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_VBLANK_INT("main", pturn_main_intgen)
 	MDRV_MACHINE_RESET(pturn)
 
-	MDRV_CPU_ADD("audiocpu", Z80, 12000000/3)
-	MDRV_CPU_PROGRAM_MAP(sub_map)
+	MDRV_CPU_ADD(Z80, 12000000/3)
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP(sub_map,0)
 	MDRV_CPU_VBLANK_INT_HACK(pturn_sub_intgen,3)
 
 	MDRV_GFXDECODE(pturn)
 
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -472,45 +474,45 @@ static MACHINE_DRIVER_START( pturn )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, 2000000)
+	MDRV_SOUND_ADD(AY8910, 2000000)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("ay2", AY8910, 2000000)
+	MDRV_SOUND_ADD(AY8910, 2000000)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
 
 
 ROM_START( pturn )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "prom4.8d", 0x00000,0x2000, CRC(d3ae0840) SHA1(5ac5f2626de7865cdf379cf15ae3872e798b7e25))
 	ROM_LOAD( "prom6.8b", 0x02000,0x2000, CRC(65f09c56) SHA1(c0a7a1bfaacfc4af14d8485e2b5f2c604937a1e4))
 	ROM_LOAD( "prom5.7d", 0x04000,0x2000, CRC(de48afb4) SHA1(9412288b63cf3ae8c9522b1fcacc4aa36ac7a23c))
 	ROM_LOAD( "prom7.7b", 0x06000,0x2000, CRC(bfaeff9f) SHA1(63972c311f28971e121fbccd4c0d78edbdb6bdb4))
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "prom9.5n", 0x00000,0x1000, CRC(8b4d944e) SHA1(6f956d972c2c2ef875378910b80ca59701710957))
 
-	ROM_REGION( 0x3000, "gfx1", 0 )
+	ROM_REGION( 0x3000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "prom1.8k", 0x00000,0x1000, CRC(10aba36d) SHA1(5f9ce00365b3be91f0942b282b3cfc0c791baf98))
 	ROM_LOAD( "prom2.7k", 0x01000,0x1000, CRC(b8a4d94e) SHA1(78f9db58ceb4a87ab2744529b0e7ad3eb826e627))
 	ROM_LOAD( "prom3.6k", 0x02000,0x1000, CRC(9f51185b) SHA1(84690556da013567133b7d8fcda25b9fb831e4b0))
 
-	ROM_REGION( 0x3000, "gfx2", 0 )
+	ROM_REGION( 0x3000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "prom11.16f", 0x000000, 0x01000, CRC(129122c6) SHA1(feb6d9abddb4d888b49861a32a063d009ca994aa) )
 	ROM_LOAD( "prom12.16h", 0x001000, 0x01000, CRC(69b09323) SHA1(726749b625052984e1d8c71eb69511c35ca75f9c) )
 	ROM_LOAD( "prom13.16k", 0x002000, 0x01000, CRC(e9f67599) SHA1(b2eb144c8ce9ff57bd66ba57705d5e242115ef41) )
 
-	ROM_REGION( 0x6000, "gfx3", 0 )
+	ROM_REGION( 0x6000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "prom14.16l", 0x000000, 0x02000, CRC(ffaa0b8a) SHA1(20b1acc2562e493539fe34d056e6254e4b2458be) )
 	ROM_LOAD( "prom15.16m", 0x002000, 0x02000, CRC(41445155) SHA1(36d81b411729447ca7ff712ac27d8a0f2015bcac) )
 	ROM_LOAD( "prom16.16p", 0x004000, 0x02000, CRC(94814c5d) SHA1(e4ab6c0ae94184d5270cadb887f56e3550b6d9f2) )
 
-	ROM_REGION( 0x0300, "proms", 0 )
+	ROM_REGION( 0x0300, REGION_PROMS, 0 )
   	ROM_LOAD( "prom_red.3p", 0x0000, 0x0100, CRC(505fd8c2) SHA1(f2660fe512c76412a7b9f4be21fe549dd59fbda0) )
 	ROM_LOAD( "prom_grn.4p", 0x0100, 0x0100, CRC(6a00199d) SHA1(ff0ac7ae83d970778a756f7445afed3785fc1150) )
 	ROM_LOAD( "prom_blu.4r", 0x0200, 0x0100, CRC(7b4c5788) SHA1(ca02b12c19be7981daa070533455bd4d227d56cd) )
 
-	ROM_REGION( 0x2000, "user1", 0 )
+	ROM_REGION( 0x2000, REGION_USER1, 0 )
 	ROM_LOAD( "prom10.16d", 0x0000,0x2000, CRC(a96e3c95) SHA1(a3b1c1723fcda80c11d9858819659e5e9dfe5dd3))
 
 ROM_END
@@ -519,8 +521,8 @@ ROM_END
 static DRIVER_INIT(pturn)
 {
 	/*
-    memory_install_read8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xc0dd, 0xc0dd, 0, 0, pturn_protection_r);
-    memory_install_read8_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xc0db, 0xc0db, 0, 0, pturn_protection2_r);
+    memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xc0dd, 0xc0dd, 0, 0, pturn_protection_r);
+    memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xc0db, 0xc0db, 0, 0, pturn_protection2_r);
     */
 }
 

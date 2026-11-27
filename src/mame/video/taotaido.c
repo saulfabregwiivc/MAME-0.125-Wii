@@ -9,16 +9,15 @@ zooming might be wrong (only used on title logo?)
 */
 
 #include "driver.h"
-#include "includes/taotaido.h"
-
-UINT16 *taotaido_spriteram;
-UINT16 *taotaido_spriteram2;
-UINT16 *taotaido_scrollram;
-UINT16 *taotaido_bgram;
 
 static UINT16 taotaido_sprite_character_bank_select[8];
 static UINT16 taotaido_video_bank_select[8];
 static tilemap *bg_tilemap;
+
+extern UINT16 *taotaido_spriteram;
+extern UINT16 *taotaido_spriteram2;
+extern UINT16 *taotaido_scrollram;
+extern UINT16 *taotaido_bgram;
 
 static UINT16 *taotaido_spriteram_old, *taotaido_spriteram_older;
 static UINT16 *taotaido_spriteram2_old, *taotaido_spriteram2_older;
@@ -105,12 +104,13 @@ static void draw_sprite(running_machine *machine, UINT16 spriteno, bitmap_t *bit
 				else sx = ((xpos + xzoom * x / 2 + 16) & 0x1ff) - 16;
 
 
-			drawgfxzoom_transpen(bitmap,cliprect,gfx,
+			drawgfxzoom(bitmap,gfx,
 						realtile,
 						color,
 						xflip,yflip,
 						sx,sy,
-						xzoom << 11, yzoom << 11,15);
+						cliprect,TRANSPARENCY_PEN,15,
+						xzoom << 11, yzoom << 11);
 
 			tile++;
 
@@ -191,13 +191,13 @@ static TILEMAP_MAPPER( taotaido_tilemap_scan_rows )
 
 VIDEO_START(taotaido)
 {
-	bg_tilemap = tilemap_create(machine, taotaido_bg_tile_info,taotaido_tilemap_scan_rows,     16,16,128,64);
+	bg_tilemap = tilemap_create(taotaido_bg_tile_info,taotaido_tilemap_scan_rows,     16,16,128,64);
 
-	taotaido_spriteram_old = auto_alloc_array(machine, UINT16, 0x2000/2);
-	taotaido_spriteram_older = auto_alloc_array(machine, UINT16, 0x2000/2);
+	taotaido_spriteram_old = auto_malloc(0x2000);
+	taotaido_spriteram_older = auto_malloc(0x2000);
 
-	taotaido_spriteram2_old = auto_alloc_array(machine, UINT16, 0x10000/2);
-	taotaido_spriteram2_older = auto_alloc_array(machine, UINT16, 0x10000/2);
+	taotaido_spriteram2_old = auto_malloc(0x10000);
+	taotaido_spriteram2_older = auto_malloc(0x10000);
 }
 
 

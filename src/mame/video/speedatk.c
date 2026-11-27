@@ -85,6 +85,11 @@ WRITE8_HANDLER( speedatk_colorram_w )
 	tilemap_mark_tile_dirty(bg_tilemap, offset);
 }
 
+WRITE8_HANDLER( speedatk_flip_screen_w )
+{
+	flip_screen_set(data);
+}
+
 static TILE_GET_INFO( get_tile_info )
 {
 	int code, color, region;
@@ -98,7 +103,7 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( speedatk )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,34,30);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,34,32);
 }
 
 VIDEO_UPDATE( speedatk )

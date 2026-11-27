@@ -117,19 +117,19 @@ struct _s2636_t
  *
  *************************************/
 
-s2636_t *s2636_config(running_machine *machine, UINT8 *work_ram, int screen_height, int screen_width, int y_offset, int x_offset)
+s2636_t *s2636_config(UINT8 *work_ram, int screen_height, int screen_width, int y_offset, int x_offset)
 {
 	s2636_t *s2636;
 
 	/* allocate the object that holds the state */
-	s2636 = auto_alloc(machine, s2636_t);
+	s2636 = auto_malloc(sizeof(*s2636));
 
 	s2636->work_ram = work_ram;
 	s2636->y_offset = y_offset;
 	s2636->x_offset = x_offset;
 
-	s2636->bitmap = auto_bitmap_alloc(machine, screen_width, screen_height, BITMAP_FORMAT_INDEXED16);
-	s2636->collision_bitmap = auto_bitmap_alloc(machine, screen_width, screen_height, BITMAP_FORMAT_INDEXED16);
+	s2636->bitmap = auto_bitmap_alloc(screen_width, screen_height, BITMAP_FORMAT_INDEXED16);
+	s2636->collision_bitmap = auto_bitmap_alloc(screen_width, screen_height, BITMAP_FORMAT_INDEXED16);
 
 	return s2636;
 }
@@ -206,7 +206,7 @@ static int check_collision(s2636_t *s2636, int spriteno1, int spriteno2, const r
 
 	/* TODO: does not check shadow sprites yet */
 
-	bitmap_fill(s2636->collision_bitmap, cliprect, 0);
+	fillbitmap(s2636->collision_bitmap, 0, cliprect);
 
 	if ((attr1[0x0a] != 0xff) && (attr2[0x0a] != 0xff))
 	{
@@ -269,7 +269,7 @@ bitmap_t *s2636_update(s2636_t *s2636, const rectangle *cliprect)
 	UINT8 collision = 0;
 	int spriteno;
 
-	bitmap_fill(s2636->bitmap, cliprect, 0);
+	fillbitmap(s2636->bitmap, 0, cliprect);
 
 	for (spriteno = 0; spriteno < 4; spriteno++)
 	{

@@ -203,8 +203,7 @@ double compute_resistor_weights(
 	}
 
 /* debug code */
-if (VERBOSE)
-{
+#if VERBOSE
 	logerror("compute_resistor_weights():  scaler = %15.10f\n",scale);
 	logerror("min val :%i  max val:%i  Total number of networks :%i\n", minval, maxval, networks_no );
 
@@ -225,7 +224,7 @@ if (VERBOSE)
 		}
 		logerror("                              sum of scaled weights = %15.10f\n", sum  );
 	}
-}
+#endif
 /* debug end */
 
 	return (scale);
@@ -260,8 +259,8 @@ double compute_resistor_net_outputs(
 
 	/* parse input parameters */
 
-	o  = alloc_array_or_die(double, (1<<MAX_RES_PER_NET) *  MAX_NETS);
-	os = alloc_array_or_die(double, (1<<MAX_RES_PER_NET) *  MAX_NETS);
+	o  = malloc_or_die( sizeof(double) * (1<<MAX_RES_PER_NET) *  MAX_NETS);
+	os = malloc_or_die( sizeof(double) * (1<<MAX_RES_PER_NET) *  MAX_NETS);
 
 	networks_no = 0;
 	for (n = 0; n < MAX_NETS; n++)
@@ -397,8 +396,7 @@ double compute_resistor_net_outputs(
 	}
 
 /* debug code */
-if (VERBOSE)
-{
+#if VERBOSE
 	logerror("compute_resistor_net_outputs():  scaler = %15.10f\n",scale);
 	logerror("min val :%i  max val:%i  Total number of networks :%i\n", minval, maxval, networks_no );
 
@@ -420,7 +418,7 @@ if (VERBOSE)
 			logerror("   combination %2i  out=%10.5f (scaled = %15.10f)\n", n, o[i*(1<<MAX_RES_PER_NET)+n], os[i*(1<<MAX_RES_PER_NET)+n] );
 		}
 	}
-}
+#endif
 /* debug end */
 
 	free(o);
@@ -700,7 +698,7 @@ rgb_t *compute_res_net_all(const UINT8 *prom, const res_net_decode_info *rdi, co
 	int i,j,k;
 	rgb_t *rgb;
 
-	rgb = alloc_array_or_die(rgb_t, rdi->end - rdi->start + 1);
+	rgb = malloc_or_die((rdi->end - rdi->start + 1)*sizeof(rgb_t));
 	for (i=rdi->start; i<=rdi->end; i++)
 	{
 		UINT8 t[3] = {0,0,0};

@@ -26,13 +26,23 @@
 #include <string.h>
 #include <ctype.h>
 
+#ifdef ENABLE_DEBUGGER					/* Compile interface to MAME */
 #include "cpuintrf.h"
-#include "mame.h"
 static const UINT8 *rombase;
 static const UINT8 *rambase;
 static offs_t pcbase;
 #define READOP16(A)  (rombase[(A) - pcbase] | (rombase[(A) + 1 - pcbase] << 8))
 #define READARG16(A) (rambase[(A) - pcbase] | (rambase[(A) + 1 - pcbase] << 8))
+#else                               /* Compile interface for standalone */
+extern unsigned char *Buffer;
+#ifdef MSB_FIRST
+#define READOP16(A)  ( ((Buffer[A]<<8) | Buffer[A+1]) )
+#define READARG16(A) ( ((Buffer[A]<<8) | Buffer[A+1]) )
+#else
+#define READOP16(A)  ( ((Buffer[A+1]<<8) | Buffer[A]) )
+#define READARG16(A) ( ((Buffer[A+1]<<8) | Buffer[A]) )
+#endif
+#endif
 
 
 
@@ -137,7 +147,7 @@ static void InitDasm16C5x(void)
 			fatalerror("not enough bits in encoding '%s %s' %d",
 				ops[0],ops[1],bit);
 		}
-		while (isspace((UINT8)*p)) p++;
+		while (isspace(*p)) p++;
 		if (*p) Op[i].extcode = *p;
 		Op[i].bits = bits;
 		Op[i].mask = mask;
@@ -151,7 +161,7 @@ static void InitDasm16C5x(void)
 	OpInizialized = 1;
 }
 
-CPU_DISASSEMBLE( pic16c5x )
+offs_t pic16C5x_dasm(char *str, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	int a, b, d, f, k;	/* these can all be filled in by parsing an instruction */
 	int i;
@@ -159,7 +169,7 @@ CPU_DISASSEMBLE( pic16c5x )
 	int cnt = 1;
 	int code;
 	int bit;
-	char *buffertmp;
+	char *strtmp;
 	const char *cp;				/* character pointer in OpFormats */
 	UINT32 flags = 0;
 
@@ -185,10 +195,10 @@ CPU_DISASSEMBLE( pic16c5x )
 	}
 	if (op == -1)
 	{
-		sprintf(buffer,"???? dw %04Xh",code);
+		sprintf(str,"???? dw %04Xh",code);
 		return cnt;
 	}
-	buffertmp = buffer;
+	strtmp = str;
 	if (Op[op].extcode)		/* Actually, theres no double length opcodes */
 	{
 		bit = 27;
@@ -245,13 +255,13 @@ CPU_DISASSEMBLE( pic16c5x )
 				default:
 					fatalerror("illegal escape character in format '%s'",Op[op].fmt);
 			}
-			q = num; while (*q) *buffer++ = *q++;
-			*buffer = '\0';
+			q = num; while (*q) *str++ = *q++;
+			*str = '\0';
 		}
 		else
 		{
-			*buffer++ = *cp++;
-			*buffer = '\0';
+			*str++ = *cp++;
+			*str = '\0';
 		}
 	}
 	return cnt | flags | DASMFLAG_SUPPORTED;

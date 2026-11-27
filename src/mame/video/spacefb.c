@@ -29,14 +29,14 @@ static double color_weights_rg[3], color_weights_b[2];
 
 WRITE8_HANDLER( spacefb_port_0_w )
 {
-	video_screen_update_now(space->machine->primary_screen);
+	video_screen_update_now(machine->primary_screen);
 	port_0 = data;
 }
 
 
 WRITE8_HANDLER( spacefb_port_2_w )
 {
-	video_screen_update_now(space->machine->primary_screen);
+	video_screen_update_now(machine->primary_screen);
 	port_2 = data;
 }
 
@@ -92,7 +92,7 @@ VIDEO_START( spacefb )
 
 	width = video_screen_get_width(machine->primary_screen);
 	height = video_screen_get_height(machine->primary_screen);
-	object_present_map = auto_alloc_array(machine, UINT8, width * height);
+	object_present_map = auto_malloc(width * height);
 
 	/* this start value positions the stars to match the flyer screen shot,
        but most likely, the actual star position is random as the hardware
@@ -215,15 +215,15 @@ static void draw_starfield(const device_config *screen, bitmap_t *bitmap, const 
 #define NUM_SPRITE_PENS	(0x40)
 
 
-static void get_sprite_pens(running_machine *machine, pen_t *pens)
+static void get_sprite_pens(pen_t *pens)
 {
 	static const double fade_weights[] = { 1.0, 1.5, 2.5, 4.0 };
-	const UINT8 *prom = memory_region(machine, "proms");
+
 	int i;
 
 	for (i = 0; i < NUM_SPRITE_PENS; i++)
 	{
-		UINT8 data = prom[((port_0 & 0x40) >> 2) | (i & 0x0f)];
+		UINT8 data = memory_region(REGION_PROMS)[((port_0 & 0x40) >> 2) | (i & 0x0f)];
 
 		UINT8 r0 = (data >> 0) & 0x01;
 		UINT8 r1 = (data >> 1) & 0x01;
@@ -255,11 +255,11 @@ static void get_sprite_pens(running_machine *machine, pen_t *pens)
 }
 
 
-static void draw_bullet(running_machine *machine, offs_t offs, pen_t pen, bitmap_t *bitmap, const rectangle *cliprect, int flip)
+static void draw_bullet(offs_t offs, pen_t pen, bitmap_t *bitmap, const rectangle *cliprect, int flip)
 {
 	UINT8 sy;
 
-	UINT8 *gfx = memory_region(machine, "gfx2");
+	UINT8 *gfx = memory_region(REGION_GFX2);
 
 	UINT8 code = spacefb_videoram[offs + 0x0200] & 0x3f;
 	UINT8 y = ~spacefb_videoram[offs + 0x0100] - 2;
@@ -306,11 +306,11 @@ static void draw_bullet(running_machine *machine, offs_t offs, pen_t pen, bitmap
 }
 
 
-static void draw_sprite(running_machine *machine, offs_t offs, pen_t *pens, bitmap_t *bitmap, const rectangle *cliprect, int flip)
+static void draw_sprite(offs_t offs, pen_t *pens, bitmap_t *bitmap, const rectangle *cliprect, int flip)
 {
 	UINT8 sy;
 
-	UINT8 *gfx = memory_region(machine, "gfx1");
+	UINT8 *gfx = memory_region(REGION_GFX1);
 
 	UINT8 code = ~spacefb_videoram[offs + 0x0200];
 	UINT8 color_base = (~spacefb_videoram[offs + 0x0300] & 0x0f) << 2;
@@ -363,7 +363,7 @@ static void draw_sprite(running_machine *machine, offs_t offs, pen_t *pens, bitm
 }
 
 
-static void draw_objects(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
+static void draw_objects(bitmap_t *bitmap, const rectangle *cliprect)
 {
 	pen_t sprite_pens[NUM_SPRITE_PENS];
 
@@ -374,16 +374,16 @@ static void draw_objects(running_machine *machine, bitmap_t *bitmap, const recta
        connected is impossible, just use pure red for now */
 	pen_t bullet_pen = MAKE_RGB(0xff, 0x00, 0x00);
 
-	get_sprite_pens(machine, sprite_pens);
+	get_sprite_pens(sprite_pens);
 
 	memset(object_present_map, 0, bitmap->width * bitmap->height);
 
 	while (1)
 	{
 		if (spacefb_videoram[offs + 0x0300] & 0x20)
-			draw_bullet(machine, offs, bullet_pen, bitmap, cliprect, flip);
+			draw_bullet(offs, bullet_pen, bitmap, cliprect, flip);
 		else if (spacefb_videoram[offs + 0x0300] & 0x40)
-			draw_sprite(machine, offs, sprite_pens, bitmap, cliprect, flip);
+			draw_sprite(offs, sprite_pens, bitmap, cliprect, flip);
 
 		/* next object */
 		offs = offs + 1;
@@ -403,7 +403,7 @@ static void draw_objects(running_machine *machine, bitmap_t *bitmap, const recta
 
 VIDEO_UPDATE( spacefb )
 {
-	draw_objects(screen->machine, bitmap, cliprect);
+	draw_objects(bitmap, cliprect);
 	draw_starfield(screen, bitmap, cliprect);
 
 	return 0;

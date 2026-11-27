@@ -9,10 +9,8 @@
 //
 //============================================================
 
-#ifndef __SDLVIDEO__
-#define __SDLVIDEO__
-
-#include <SDL/SDL.h>
+#ifndef __SDL_VIDEO__
+#define __SDL_VIDEO__
 
 //============================================================
 //  CONSTANTS
@@ -20,14 +18,19 @@
 
 #define MAX_VIDEO_WINDOWS			(4)
 
-enum {
-	VIDEO_MODE_SOFT	= 0,
-	VIDEO_MODE_OPENGL,
-	VIDEO_MODE_SDL13,
-	VIDEO_MODE_GX
-};
+#define VIDEO_MODE_SOFT				(0)
+#define VIDEO_MODE_OPENGL			(1)
 
-#define VIDEO_SCALE_MODE_NONE		(0)
+#define SDL_MULTIMON				(0)
+
+#define VIDEO_YUV_MODE_NONE			(0)
+#define VIDEO_YUV_MODE_YV12			(1)
+#define VIDEO_YUV_MODE_YV12X2		(2)
+#define VIDEO_YUV_MODE_YUY2			(3)
+#define VIDEO_YUV_MODE_YUY2X2		(4)
+#define VIDEO_YUV_MODE_MAX			VIDEO_YUV_MODE_YUY2X2
+#define VIDEO_YUV_MODE_MIN			VIDEO_YUV_MODE_NONE
+
 
 // texture formats
 // This used to be an enum, but these are now defines so we can use them as
@@ -37,6 +40,9 @@ enum {
 #define SDL_TEXFORMAT_RGB32_PALETTED	(2)
 #define SDL_TEXFORMAT_YUY16				(3)
 #define SDL_TEXFORMAT_YUY16_PALETTED	(4)
+#define SDL_TEXFORMAT_PALETTE16			(5)
+#define SDL_TEXFORMAT_RGB15				(6)
+#define SDL_TEXFORMAT_RGB15_PALETTED	(7)
 #define SDL_TEXFORMAT_PALETTE16			(5)
 #define SDL_TEXFORMAT_RGB15				(6)
 #define SDL_TEXFORMAT_RGB15_PALETTED	(7)
@@ -57,17 +63,15 @@ typedef struct _sdl_monitor_info sdl_monitor_info;
 struct _sdl_monitor_info
 {
 	sdl_monitor_info  *	next;					// pointer to next monitor in list
-	UINT32				handle;					// handle to the monitor
-	int					monitor_width;
-	int					monitor_height;
-	char				monitor_device[64];
-	float				aspect;					// computed/configured aspect ratio of the physical device
-	int					center_width;			// width of first physical screen for centering
-	int					center_height;			// height of first physical screen for centering
-#if !SDL_VERSION_ATLEAST(1,3,0)
-	//FIXME: This should not be a SDL-type
-	SDL_Rect **modes;							// supported modes
-#endif
+	UINT32			handle;					// handle to the monitor
+	int			monitor_width;
+	int			monitor_height;
+	char			monitor_device[64];
+	float			aspect;					// computed/configured aspect ratio of the physical device
+	int			reqwidth;				// requested width for this monitor
+	int			reqheight;				// requested height for this monitor
+	int			center_width;				// width of first physical screen for centering
+	int			center_height;				// height of first physical screen for centering
 };
 
 
@@ -95,6 +99,7 @@ struct _sdl_video_config
 	int					prescale;				// prescale factor (not currently supported)
 	int					keepaspect;	 			// keep aspect ratio?
 	int					numscreens;	 			// number of screens
+	int					layerconfig;				// default configuration of layers
 	int					centerh;
 	int					centerv;
 
@@ -109,33 +114,35 @@ struct _sdl_video_config
 
 	int					fullstretch;
 
-	// vector options
-	float				beamwidth;		// beam width
-
+#if USE_OPENGL	
 	// OpenGL options
 	int					filter;			// enable filtering, disabled if glsl_filter>0
 	int					prescale_effect;
 	int					prefer16bpp_tex;
 	int					glsl;
 	int					glsl_filter;		// glsl filtering, >0 disables filter
-	char *              glsl_shader_mamebm[GLSL_SHADER_MAX]; // custom glsl shader set, mame bitmap
+	char *                                  glsl_shader_mamebm[GLSL_SHADER_MAX]; // custom glsl shader set, mame bitmap
 	int					glsl_shader_mamebm_num; // custom glsl shader set number, mame bitmap
-	char *              glsl_shader_scrn[GLSL_SHADER_MAX]; // custom glsl shader set, screen bitmap
+	char *                                  glsl_shader_scrn[GLSL_SHADER_MAX]; // custom glsl shader set, screen bitmap
 	int					glsl_shader_scrn_num; // custom glsl shader number, screen bitmap
 	int					glsl_vid_attributes;	// glsl brightness, contrast and gamma for RGB bitmaps
 	int					pbo;
 	int					vbo;
 	int					allowtexturerect;	// allow GL_ARB_texture_rectangle, default: no
 	int					forcepow2texture;	// force power of two textures, default: no
+#endif
 
-	// perftest
 	int					perftest;		// print out real video fps
+
+	// vector options
+	int					isvector;		// 1 if vector, 0 if raster
+	float				beamwidth;		// beam width
 
 	// X11 options
 	int					restrictonemonitor;	// in fullscreen, confine to Xinerama monitor 0
 
 	// YUV options	
-	int					scale_mode;
+	int					yuv_mode;
 };
 
 //============================================================
@@ -152,6 +159,6 @@ int sdlvideo_init(running_machine *machine);
 
 void sdlvideo_monitor_refresh(sdl_monitor_info *monitor);
 float sdlvideo_monitor_get_aspect(sdl_monitor_info *monitor);
-sdl_monitor_info *sdlvideo_monitor_from_handle(UINT32 monitor); //FIXME: Remove? not referenced
+sdl_monitor_info *sdlvideo_monitor_from_handle(UINT32 monitor);
 
 #endif

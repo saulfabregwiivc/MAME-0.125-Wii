@@ -20,13 +20,13 @@
     TYPE DEFINITIONS
 ***************************************************************************/
 
+typedef enum _memory_block_overlap memory_block_overlap;
 enum _memory_block_overlap
 {
 	OVERLAP_NONE,
 	OVERLAP_PARTIAL,
 	OVERLAP_FULL
 };
-typedef enum _memory_block_overlap memory_block_overlap;
 
 
 
@@ -197,13 +197,9 @@ void *restrack_register_object(object_type type, void *ptr, size_t size, const c
     freeing memory
 -------------------------------------------------*/
 
-void *auto_malloc_file_line(running_machine *machine, size_t size, const char *file, int line)
+void *auto_malloc_file_line(size_t size, const char *file, int line)
 {
-	void *result = pool_malloc_file_line(current_pool(), size, file, line);
-#ifdef MAME_DEBUG
-	rand_memory(result, size);
-#endif
-	return result;
+	return pool_malloc_file_line(current_pool(), size, file, line);
 }
 
 
@@ -212,7 +208,7 @@ void *auto_malloc_file_line(running_machine *machine, size_t size, const char *f
     freeing memory
 -------------------------------------------------*/
 
-void *auto_realloc_file_line(running_machine *machine, void *ptr, size_t size, const char *file, int line)
+void *auto_realloc_file_line(void *ptr, size_t size, const char *file, int line)
 {
 	object_pool *pool = current_pool();
 	if (ptr != NULL)
@@ -236,7 +232,7 @@ void *auto_realloc_file_line(running_machine *machine, void *ptr, size_t size, c
     string
 -------------------------------------------------*/
 
-char *auto_strdup_file_line(running_machine *machine, const char *str, const char *file, int line)
+char *auto_strdup_file_line(const char *str, const char *file, int line)
 {
 	return pool_strdup_file_line(current_pool(), str, file, line);
 }
@@ -247,9 +243,9 @@ char *auto_strdup_file_line(running_machine *machine, const char *str, const cha
     auto-freeing string if str is null
 -------------------------------------------------*/
 
-char *auto_strdup_allow_null_file_line(running_machine *machine, const char *str, const char *file, int line)
+char *auto_strdup_allow_null_file_line(const char *str, const char *file, int line)
 {
-	return (str != NULL) ? auto_strdup_file_line(machine, str, file, line) : NULL;
+	return (str != NULL) ? auto_strdup_file_line(str, file, line) : NULL;
 }
 
 
@@ -258,9 +254,9 @@ char *auto_strdup_allow_null_file_line(running_machine *machine, const char *str
     auto-freeing astring
 -------------------------------------------------*/
 
-astring *auto_astring_alloc_file_line(running_machine *machine, const char *file, int line)
+astring *auto_astring_alloc_file_line(const char *file, int line)
 {
-	return (astring *)restrack_register_object(OBJTYPE_ASTRING, astring_alloc(), 0, file, line);
+	return restrack_register_object(OBJTYPE_ASTRING, astring_alloc(), 0, file, line);
 }
 
 
@@ -269,16 +265,15 @@ astring *auto_astring_alloc_file_line(running_machine *machine, const char *file
     auto-freeing bitmap
 -------------------------------------------------*/
 
-bitmap_t *auto_bitmap_alloc_file_line(running_machine *machine, int width, int height, bitmap_format format, const char *file, int line)
+bitmap_t *auto_bitmap_alloc_file_line(int width, int height, bitmap_format format, const char *file, int line)
 {
-	return (bitmap_t *)restrack_register_object(OBJTYPE_BITMAP, bitmap_alloc(width, height, format), width * height, file, line);
+	return restrack_register_object(OBJTYPE_BITMAP, bitmap_alloc(width, height, format), width * height, file, line);
 }
 
 
 /*-------------------------------------------------
     validate_auto_malloc_memory - validate that a
-    block of memory has been allocated by
-    auto_malloc()
+    block of memory has been allocated by auto_malloc()
 -------------------------------------------------*/
 
 void validate_auto_malloc_memory(void *memory, size_t memory_size)
@@ -317,7 +312,7 @@ void validate_auto_malloc_memory(void *memory, size_t memory_size)
 
 static void astring_destructor(void *object, size_t size)
 {
-	astring_free((astring *)object);
+	astring_free(object);
 }
 
 
@@ -328,7 +323,7 @@ static void astring_destructor(void *object, size_t size)
 
 static void bitmap_destructor(void *object, size_t size)
 {
-	bitmap_free((bitmap_t *)object);
+	bitmap_free(object);
 }
 
 
@@ -341,7 +336,7 @@ static memory_block_overlap pool_contains_block(object_pool *pool, void *ptr, si
 {
 	memory_block_overlap overlap = OVERLAP_NONE;
 	object_pool_iterator *iter;
-	UINT8 *ptrstart = (UINT8 *)ptr;
+	UINT8 *ptrstart = ptr;
 	UINT8 *ptrend = ptrstart + size - 1;
 	void *blockptr = NULL;
 	size_t blocksize = 0;

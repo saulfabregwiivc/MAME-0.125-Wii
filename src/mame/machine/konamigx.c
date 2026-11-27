@@ -2,13 +2,169 @@
  *
  * machine/konamigx.c - contains various System GX hardware abstractions
  *
+ * Currently includes: TMS57002 skipper/simulator to make the sound 68k happy.
+ *
  */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "video/konamiic.h"
 #include "machine/konamigx.h"
 
 #define GX_DEBUG 0
+
+
+static struct
+{
+	UINT8 control;
+	UINT8 program[1024];
+	UINT32 tables[256];
+	int curpos;
+	int bytepos;
+	UINT32 tmp;
+} tms57002;
+
+static int ldw = 0;
+
+
+void tms57002_init(void)
+{
+	tms57002.control = 0;
+}
+
+static void chk_ldw(void)
+{
+	ldw = 0;
+}
+
+WRITE8_HANDLER( tms57002_control_w )
+{
+	chk_ldw();
+
+	switch(tms57002.control)
+	{
+		case 0xf8:
+		break;
+		case 0xf0:
+		break;
+	}
+
+	tms57002.control = data;
+
+	switch(data)
+	{
+		case 0xf8: // Program write
+		case 0xf0: // Table write
+			tms57002.curpos = 0;
+			tms57002.bytepos = 3;
+			tms57002.tmp = 0;
+		break;
+		case 0xf4: // Entry write
+			tms57002.curpos = -1;
+			tms57002.bytepos = 3;
+			tms57002.tmp = 0;
+		break;
+		case 0xfc: // Checksum (?) Status (?)
+			tms57002.bytepos = 3;
+			tms57002.tmp = 0;
+		break;
+		case 0xff: // Standby
+		break;
+		case 0xfe: // Irq
+			/* (place ack of timer IRQ here) */
+		break;
+		default:
+		break;
+	}
+}
+
+READ8_HANDLER( tms57002_status_r )
+{
+	chk_ldw();
+	return 1;
+}
+
+WRITE8_HANDLER( tms57002_data_w )
+{
+	switch(tms57002.control)
+	{
+		case 0xf8:
+			tms57002.program[tms57002.curpos++] = data;
+		break;
+		case 0xf0:
+			tms57002.tmp |= data << (8*tms57002.bytepos);
+			tms57002.bytepos--;
+			if (tms57002.bytepos < 0)
+			{
+				tms57002.bytepos = 3;
+				tms57002.tables[tms57002.curpos++] =  tms57002.tmp;
+				tms57002.tmp = 0;
+			}
+		break;
+		case 0xf4:
+			if (tms57002.curpos == -1)
+	  			tms57002.curpos = data;
+			else
+			{
+				tms57002.tmp |= data << (8*tms57002.bytepos);
+				tms57002.bytepos--;
+
+				if (tms57002.bytepos < 0)
+				{
+					tms57002.bytepos = 3;
+					tms57002.tables[tms57002.curpos] =  tms57002.tmp;
+					tms57002.tmp = 0;
+					tms57002.curpos = -1;
+				}
+			}
+		break;
+		default:
+			ldw++;
+		break;
+	}
+}
+
+READ8_HANDLER( tms57002_data_r )
+{
+	UINT8 res;
+
+	chk_ldw();
+
+	switch(tms57002.control)
+	{
+		case 0xfc:
+			res = tms57002.tmp >> (8*tms57002.bytepos);
+			tms57002.bytepos--;
+
+			if(tms57002.bytepos < 0) tms57002.bytepos = 3;
+		return res;
+	}
+
+	return 0;
+}
+
+
+READ16_HANDLER( tms57002_data_word_r )
+{
+	return(tms57002_data_r(machine,0));
+}
+
+READ16_HANDLER( tms57002_status_word_r )
+{
+	return(tms57002_status_r(machine,0));
+}
+
+WRITE16_HANDLER( tms57002_control_word_w )
+{
+	tms57002_control_w(machine, 0, data);
+}
+
+WRITE16_HANDLER( tms57002_data_word_w )
+{
+	tms57002_data_w(machine, 0, data);
+}
+
+
 
 /***************************************************************************/
 /*                                                                         */
@@ -52,11 +208,10 @@ void K053936GP_set_cliprect(int chip, int minx, int maxx, int miny, int maxy)
 	cliprect->max_y = maxy;
 }
 
-INLINE void K053936GP_copyroz32clip( running_machine *machine,
-		bitmap_t *dst_bitmap, bitmap_t *src_bitmap,
+INLINE void K053936GP_copyroz32clip( bitmap_t *dst_bitmap, bitmap_t *src_bitmap,
 		const rectangle *dst_cliprect, const rectangle *src_cliprect,
 		UINT32 _startx,UINT32 _starty,int _incxx,int _incxy,int _incyx,int _incyy,
-		int tilebpp, int blend, int alpha, int clip )
+		int tilebpp, int blend, int clip )
 {
 	static const int colormask[8]={1,3,7,0xf,0x1f,0x3f,0x7f,0xff};
 
@@ -102,11 +257,11 @@ INLINE void K053936GP_copyroz32clip( running_machine *machine,
 	ecx = tx = -tx;
 
 	tilebpp = (tilebpp-1) & 7;
-	pal_base = machine->pens;
+	pal_base = Machine->pens;
 	cmask = colormask[tilebpp];
 
 	src_pitch = src_bitmap->rowpixels;
-	src_base = (UINT16 *)src_bitmap->base;
+	src_base = src_bitmap->base;
 
 	dst_ptr = dst_base;
 	cy = starty;
@@ -133,7 +288,7 @@ INLINE void K053936GP_copyroz32clip( running_machine *machine,
 				if (!(pixel & cmask))
 					continue;
 
-				dst_ptr[ecx] = alpha_blend_r32(pal_base[pixel], dst_ptr[ecx], alpha);
+				dst_ptr[ecx] = alpha_blend32(pal_base[pixel], dst_ptr[ecx]);
 			}
 			while (++ecx);
 
@@ -202,11 +357,10 @@ INLINE void K053936GP_copyroz32clip( running_machine *machine,
 	}
 }
 
-// adapted from generic K053936_zoom_draw()
-static void K053936GP_zoom_draw(running_machine *machine,
-		int chip, UINT16 *ctrl, UINT16 *linectrl,
+// adpoted from generic K053936_zoom_draw()
+static void K053936GP_zoom_draw(int chip, UINT16 *ctrl, UINT16 *linectrl,
 		bitmap_t *bitmap, const rectangle *cliprect, tilemap *tmap,
-		int tilebpp, int blend, int alpha)
+		int tilebpp, int blend)
 {
 	bitmap_t *src_bitmap;
 	rectangle *src_cliprect;
@@ -243,10 +397,9 @@ static void K053936GP_zoom_draw(running_machine *machine,
 			startx -= K053936_offset[chip][0] * incxx;
 			starty -= K053936_offset[chip][0] * incxy;
 
-			K053936GP_copyroz32clip(machine,
-					bitmap, src_bitmap, &my_clip, src_cliprect,
+			K053936GP_copyroz32clip(bitmap, src_bitmap, &my_clip, src_cliprect,
 					startx<<5, starty<<5, incxx<<5, incxy<<5, 0, 0,
-					tilebpp, blend, alpha, clip);
+					tilebpp, blend, clip);
 			y++;
 		}
 	}
@@ -268,23 +421,22 @@ static void K053936GP_zoom_draw(running_machine *machine,
 		startx -= K053936_offset[chip][0] * incxx;
 		starty -= K053936_offset[chip][0] * incxy;
 
-		K053936GP_copyroz32clip(machine,
-				bitmap, src_bitmap, cliprect, src_cliprect,
+		K053936GP_copyroz32clip(bitmap, src_bitmap, cliprect, src_cliprect,
 				startx<<5, starty<<5, incxx<<5, incxy<<5, incyx<<5, incyy<<5,
-				tilebpp, blend, alpha, clip);
+				tilebpp, blend, clip);
 	}
 }
 
-void K053936GP_0_zoom_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect,
-		tilemap *tmap, int tilebpp, int blend, int alpha)
+void K053936GP_0_zoom_draw(bitmap_t *bitmap, const rectangle *cliprect,
+		tilemap *tmap, int tilebpp, int blend)
 {
-	K053936GP_zoom_draw(machine, 0,K053936_0_ctrl,K053936_0_linectrl,bitmap,cliprect,tmap,tilebpp,blend,alpha);
+	K053936GP_zoom_draw(0,K053936_0_ctrl,K053936_0_linectrl,bitmap,cliprect,tmap,tilebpp,blend);
 }
 
-void K053936GP_1_zoom_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect,
-		tilemap *tmap, int tilebpp, int blend, int alpha)
+void K053936GP_1_zoom_draw(bitmap_t *bitmap, const rectangle *cliprect,
+		tilemap *tmap, int tilebpp, int blend)
 {
-	K053936GP_zoom_draw(machine, 1,K053936_1_ctrl,K053936_1_linectrl,bitmap,cliprect,tmap,tilebpp,blend,alpha);
+	K053936GP_zoom_draw(1,K053936_1_ctrl,K053936_1_linectrl,bitmap,cliprect,tmap,tilebpp,blend);
 }
 
 
@@ -305,8 +457,7 @@ void K053936GP_1_zoom_draw(running_machine *machine, bitmap_t *bitmap, const rec
     pri     : 0 = topmost, 255 = backmost (pixel priority)
 */
 
-INLINE void zdrawgfxzoom32GP(
-		bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx,
+INLINE void zdrawgfxzoom32GP( bitmap_t *bitmap, const gfx_element *gfx, const rectangle *cliprect,
 		UINT32 code, UINT32 color, int flipx, int flipy, int sx, int sy,
 		int scalex, int scaley, int alpha, int drawmode, int zcode, int pri)
 {
@@ -316,7 +467,7 @@ INLINE void zdrawgfxzoom32GP(
 #define FPENT  0
 
 	// inner loop
-	const UINT8  *src_ptr;
+	UINT8  *src_ptr;
 	int src_x;
 	int eax, ecx;
 	int src_fx, src_fdx;
@@ -330,7 +481,7 @@ INLINE void zdrawgfxzoom32GP(
 
 	// outter loop
 	int src_fby, src_fdy, src_fbx;
-	const UINT8 *src_base;
+	UINT8 *src_base;
 	int dst_w, dst_h;
 
 	// one-time
@@ -369,12 +520,12 @@ INLINE void zdrawgfxzoom32GP(
 	src_pitch = 16;
 	src_fw    = 16;
 	src_fh    = 16;
-	src_base  = gfx_element_get_data(gfx, code % gfx->total_elements);
+	src_base  = gfx->gfxdata + (code % gfx->total_elements) * gfx->char_modulo;
 
-	pal_base  = gfx->machine->pens + gfx->color_base + (color % gfx->total_colors) * granularity;
-	shd_base  = gfx->machine->shadow_table;
+	pal_base  = Machine->pens + gfx->color_base + (color % gfx->total_colors) * granularity;
+	shd_base  = Machine->shadow_table;
 
-	dst_ptr   = (UINT32 *)bitmap->base;
+	dst_ptr   = bitmap->base;
 	dst_pitch = bitmap->rowpixels;
 	dst_minx  = cliprect->min_x;
 	dst_maxx  = cliprect->max_x;
@@ -536,7 +687,7 @@ INLINE void zdrawgfxzoom32GP(
 							if (!eax || ozbuf_ptr[ecx] < z8) continue;
 							ozbuf_ptr[ecx] = z8;
 
-							dst_ptr[ecx] = alpha_blend_r32(pal_base[eax], dst_ptr[ecx], alpha);
+							dst_ptr[ecx] = alpha_blend32(pal_base[eax], dst_ptr[ecx]);
 						}
 						while (++ecx);
 
@@ -562,7 +713,7 @@ INLINE void zdrawgfxzoom32GP(
 							if (!eax || eax >= shdpen || ozbuf_ptr[ecx] < z8) continue;
 							ozbuf_ptr[ecx] = z8;
 
-							dst_ptr[ecx] = alpha_blend_r32(pal_base[eax], dst_ptr[ecx], alpha);
+							dst_ptr[ecx] = alpha_blend32(pal_base[eax], dst_ptr[ecx]);
 						}
 						while (++ecx);
 
@@ -683,7 +834,7 @@ INLINE void zdrawgfxzoom32GP(
 							if (!eax || ozbuf_ptr[ecx] < z8) continue;
 							ozbuf_ptr[ecx] = z8;
 
-							dst_ptr[ecx] = alpha_blend_r32(pal_base[eax], dst_ptr[ecx], alpha);
+							dst_ptr[ecx] = alpha_blend32(pal_base[eax], dst_ptr[ecx]);
 						}
 						while (++ecx);
 
@@ -703,7 +854,7 @@ INLINE void zdrawgfxzoom32GP(
 							if (!eax || eax >= shdpen || ozbuf_ptr[ecx] < z8) continue;
 							ozbuf_ptr[ecx] = z8;
 
-							dst_ptr[ecx] = alpha_blend_r32(pal_base[eax], dst_ptr[ecx], alpha);
+							dst_ptr[ecx] = alpha_blend32(pal_base[eax], dst_ptr[ecx]);
 						}
 						while (++ecx);
 
@@ -1041,27 +1192,27 @@ void K053247GP_set_SpriteOffset(int offsx, int offsy)
 	K053247_dy = offsy;
 }
 
-void konamigx_mixer_init(running_machine *machine, int objdma)
+void konamigx_mixer_init(int objdma)
 {
 	gx_objdma = 0;
 	gx_primode = 0;
 
-	gx_objzbuf = (UINT8 *)machine->priority_bitmap->base;
-	gx_shdzbuf = auto_alloc_array(machine, UINT8, GX_ZBUFSIZE);
-	gx_objpool = auto_alloc_array(machine, struct GX_OBJ, GX_MAX_OBJECTS);
+	gx_objzbuf = (UINT8 *)priority_bitmap->base;
+	gx_shdzbuf = auto_malloc(GX_ZBUFSIZE);
+	gx_objpool = auto_malloc(sizeof(struct GX_OBJ) * (GX_MAX_OBJECTS));
 
 	K053247_export_config(&K053247_ram, &K053247_gfx, &K053247_callback, &K053247_dx, &K053247_dy);
 	K054338_export_config(&K054338_shdRGB);
 
 	if (objdma)
 	{
-		gx_spriteram = auto_alloc_array(machine, UINT16, 0x1000/2);
+		gx_spriteram = auto_malloc(0x1000);
 		gx_objdma = 1;
 	}
 	else
 		gx_spriteram = K053247_ram;
 
-	palette_set_shadow_dRGB32(machine, 3,-80,-80,-80, 0);
+	palette_set_shadow_dRGB32(Machine, 3,-80,-80,-80, 0);
 	K054338_invert_alpha(1);
 }
 
@@ -1448,10 +1599,10 @@ void konamigx_mixer(running_machine *machine, bitmap_t *bitmap, const rectangle 
 						temp4 = K054338_set_alpha_level(temp2);
 
 						if (temp4 <= 0) continue;
-						if (temp4 < 255) k = TILEMAP_DRAW_ALPHA(temp4);
+						if (temp4 < 255) k = TILEMAP_DRAW_ALPHA;
 					}
 
-					if (mixerflags & 1<<(code+12)) k |= K056382_DRAW_FLAG_FORCE_XYSCROLL;
+					if (mixerflags & 1<<(code+12)) k |= TILE_LINE_DISABLED;
 
 					K056832_tilemap_draw(machine, bitmap, cliprect, code, k, 0);
 				}
@@ -1460,7 +1611,6 @@ void konamigx_mixer(running_machine *machine, bitmap_t *bitmap, const rectangle 
 				case -4:
 				if (disp & K55_INP_SUB1)
 				{
-					int alpha = 255;
 					if (j == GXMIX_BLEND_NONE)  { temp1 = 0xff; temp2 = temp3 = 0; } else
 					if (j == GXMIX_BLEND_FORCE) { temp1 = 0x00; temp2 = mixerflags>>24; temp3 = 3; }
 					else
@@ -1472,7 +1622,7 @@ void konamigx_mixer(running_machine *machine, bitmap_t *bitmap, const rectangle 
 
 					if (temp1!=0xff && temp2 /*&& temp3==3*/)
 					{
-						alpha = temp4 = K054338_set_alpha_level(temp2);
+						temp4 = K054338_set_alpha_level(temp2);
 
 						if (temp4 <= 0) continue;
 						if (temp4 < 255) k = (j == GXMIX_BLEND_FAST) ? ~parity : 1;
@@ -1481,7 +1631,7 @@ void konamigx_mixer(running_machine *machine, bitmap_t *bitmap, const rectangle 
 					l = sub1flags & 0xf;
 
 					if (offs == -2)
-						K053936GP_0_zoom_draw(machine, bitmap, cliprect, sub1, l, k, alpha);
+						K053936GP_0_zoom_draw(bitmap, cliprect, sub1, l, k);
 					else
 						K053250_draw(machine, bitmap, cliprect, 0, vcblk[4]<<l, 0, 0);
 				}
@@ -1490,7 +1640,6 @@ void konamigx_mixer(running_machine *machine, bitmap_t *bitmap, const rectangle 
 				case -5:
 				if (disp & K55_INP_SUB2)
 				{
-					int alpha = 255;
 					if (j == GXMIX_BLEND_NONE)  { temp1 = 0xff; temp2 = temp3 = 0; } else
 					if (j == GXMIX_BLEND_FORCE) { temp1 = 0x00; temp2 = mixerflags>>26; temp3 = 3; }
 					else
@@ -1502,7 +1651,7 @@ void konamigx_mixer(running_machine *machine, bitmap_t *bitmap, const rectangle 
 
 					if (temp1!=0xff && temp2 /*&& temp3==3*/)
 					{
-						alpha = temp4 = K054338_set_alpha_level(temp2);
+						temp4 = K054338_set_alpha_level(temp2);
 
 						if (temp4 <= 0) continue;
 						if (temp4 < 255) k = (j == GXMIX_BLEND_FAST) ? ~parity : 1;
@@ -1511,7 +1660,7 @@ void konamigx_mixer(running_machine *machine, bitmap_t *bitmap, const rectangle 
 					l = sub2flags & 0xf;
 
 					if (offs == -3)
-						K053936GP_1_zoom_draw(machine, bitmap, cliprect, sub2, l, k, alpha);
+						K053936GP_1_zoom_draw(bitmap, cliprect, sub2, l, k);
 					else
 						K053250_draw(machine, bitmap, cliprect, 1, vcblk[5]<<l, 0, 0);
 				}
@@ -1531,7 +1680,7 @@ void konamigx_mixer(running_machine *machine, bitmap_t *bitmap, const rectangle 
 		}
 		color &= K055555_COLORMASK;
 
-		if (drawmode >= 4) palette_set_shadow_mode(machine, order & 0x0f);
+		if (drawmode >= 4) palette_set_shadow_mode(Machine, order & 0x0f);
 
 		if (!(mixerflags & GXMIX_NOZBUF))
 		{
@@ -1662,8 +1811,7 @@ void konamigx_mixer(running_machine *machine, bitmap_t *bitmap, const rectangle 
 
 				if (nozoom) { scaley = scalex = 0x10000; } else { scalex = zw << 12; scaley = zh << 12; };
 
-				zdrawgfxzoom32GP(
-						bitmap, cliprect, K053247_gfx,
+				zdrawgfxzoom32GP(bitmap, K053247_gfx, cliprect,
 						temp,
 						color,
 						temp1,temp2,
@@ -1711,7 +1859,7 @@ WRITE16_HANDLER( K055550_word_w )
 
 				lim = adr+bsize*count;
 				for(i=adr; i<lim; i+=2)
-					memory_write_word(space, i, prot_data[0x1a/2]);
+					program_write_word(i, prot_data[0x1a/2]);
 			break;
 
 			// WARNING: The following cases are speculation based with questionable accuracy!(AAT)
@@ -1742,41 +1890,41 @@ WRITE16_HANDLER( K055550_word_w )
 				// let's hope GCC will inline the mem24bew calls
 				for (src=adr; src<srcend; src+=bsize)
 				{
-					cx1 = (short)memory_read_word(space, src);
-					sx1 = (short)memory_read_word(space, src + 2);
-					wx1 = (short)memory_read_word(space, src + 4);
+					cx1 = (short)program_read_word(src);
+					sx1 = (short)program_read_word(src + 2);
+					wx1 = (short)program_read_word(src + 4);
 
-					cy1 = (short)memory_read_word(space, src + 6);
-					sy1 = (short)memory_read_word(space, src + 8);
-					wy1 = (short)memory_read_word(space, src +10);
+					cy1 = (short)program_read_word(src + 6);
+					sy1 = (short)program_read_word(src + 8);
+					wy1 = (short)program_read_word(src +10);
 
-					cz1 = (short)memory_read_word(space, src +12);
-					sz1 = (short)memory_read_word(space, src +14);
-					wz1 = (short)memory_read_word(space, src +16);
+					cz1 = (short)program_read_word(src +12);
+					sz1 = (short)program_read_word(src +14);
+					wz1 = (short)program_read_word(src +16);
 
 					count = i = src + skip;
 					tgt = src + bsize;
 
-					for (; count<tgt; count++) memory_write_byte(space, count, 0);
+					for (; count<tgt; count++) program_write_byte(count, 0);
 
 					for (; tgt<tgtend; i++, tgt+=bsize)
 					{
-						c2 = (short)memory_read_word(space, tgt);
-						s2 = (short)memory_read_word(space, tgt + 2);
-						w2 = (short)memory_read_word(space, tgt + 4);
+						c2 = (short)program_read_word(tgt);
+						s2 = (short)program_read_word(tgt + 2);
+						w2 = (short)program_read_word(tgt + 4);
 						if (abs((cx1+sx1)-(c2+s2))>=wx1+w2) continue; // X rejection
 
-						c2 = (short)memory_read_word(space, tgt + 6);
-						s2 = (short)memory_read_word(space, tgt + 8);
-						w2 = (short)memory_read_word(space, tgt +10);
+						c2 = (short)program_read_word(tgt + 6);
+						s2 = (short)program_read_word(tgt + 8);
+						w2 = (short)program_read_word(tgt +10);
 						if (abs((cy1+sy1)-(c2+s2))>=wy1+w2) continue; // Y rejection
 
-						c2 = (short)memory_read_word(space, tgt +12);
-						s2 = (short)memory_read_word(space, tgt +14);
-						w2 = (short)memory_read_word(space, tgt +16);
+						c2 = (short)program_read_word(tgt +12);
+						s2 = (short)program_read_word(tgt +14);
+						w2 = (short)program_read_word(tgt +16);
 						if (abs((cz1+sz1)-(c2+s2))>=wz1+w2) continue; // Z rejection
 
-						memory_write_byte(space, i, 0x80); // collision confirmed
+						program_write_byte(i, 0x80); // collision confirmed
 					}
 				}
 			break;
@@ -1803,13 +1951,13 @@ WRITE16_HANDLER( K055550_word_w )
 				else
 					if (dy < 0) i = 0x80;
 				else
-					i = mame_rand(space->machine) & 0xff; // vector direction indeterminate
+					i = mame_rand(Machine) & 0xff; // vector direction indeterminate
 
 				prot_data[0x10] = i;
 			break;
 
 			default:
-//              logerror("%06x: unknown K055550 command %02x\n", cpu_get_pc(space->cpu), data);
+//              logerror("%06x: unknown K055550 command %02x\n", activecpu_get_pc(), data);
 			break;
 		}
 	}
@@ -1850,13 +1998,13 @@ WRITE16_HANDLER( K053990_martchmp_word_w )
 				if (element_size == 1)
 				for (i=src_count; i; i--)
 				{
-					memory_write_byte(space, dst_addr, memory_read_byte(space, src_addr));
+					program_write_byte(dst_addr, program_read_byte(src_addr));
 					src_addr += src_skip;
 					dst_addr += dst_skip;
 				}
 				else for (i=src_count; i; i--)
 				{
-					memory_write_word(space, dst_addr, memory_read_word(space, src_addr));
+					program_write_word(dst_addr, program_read_word(src_addr));
 					src_addr += src_skip;
 					dst_addr += dst_skip;
 				}
@@ -1881,15 +2029,15 @@ WRITE16_HANDLER( K053990_martchmp_word_w )
 
 				for (i=mod_count; i; i--)
 				{
-					mod_val  = memory_read_word(space, mod_addr);
+					mod_val  = program_read_word(mod_addr);
 					mod_addr += mod_skip;
 
-					mod_data = memory_read_word(space, src_addr);
+					mod_data = program_read_word(src_addr);
 					src_addr += src_skip;
 
 					mod_data += mod_val;
 
-					memory_write_word(space, dst_addr, mod_data);
+					program_write_word(dst_addr, mod_data);
 					dst_addr += dst_skip;
 				}
 			break;
@@ -2101,48 +2249,4 @@ if((data1=obj[0])&0x80000000)\
 
 #undef EXTRACT_ODD
 #undef EXTRACT_EVEN
-}
-
-static UINT32 fantjour_dma[8];
-
-void fantjour_dma_install(running_machine *machine)
-{
-	state_save_register_global_array(machine, fantjour_dma);
-	memory_install_write32_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xdb0000, 0xdb001f, 0, 0, fantjour_dma_w);
-	memset(fantjour_dma, 0, sizeof(fantjour_dma));
-}
-
-WRITE32_HANDLER(fantjour_dma_w)
-{
-	COMBINE_DATA(fantjour_dma + offset);
-	if(!offset && ACCESSING_BITS_24_31) {
-		UINT32 sa = fantjour_dma[1];
-		//      UINT16 ss = (fantjour_dma[2] & 0xffff0000) >> 16;
-		//      UINT32 sb = ((fantjour_dma[2] & 0xffff) << 16) | ((fantjour_dma[3] & 0xffff0000) >> 16);
-
-		UINT32 da = ((fantjour_dma[3] & 0xffff) << 16) | ((fantjour_dma[4] & 0xffff0000) >> 16);
-		//      UINT16 ds = fantjour_dma[4] & 0xffff;
-		UINT32 db = fantjour_dma[5];
-
-		//      UINT8 sz1 = fantjour_dma[0] >> 8;
-		UINT8 sz2 = fantjour_dma[0] >> 16;
-		UINT8 mode = fantjour_dma[0] >> 24;
-
-		UINT32 x   = fantjour_dma[6];
-		UINT32 i1, i2;
-
-		if(mode == 0x93)
-			for(i1=0; i1 <= sz2; i1++)
-				for(i2=0; i2 < db; i2+=4) {
-					memory_write_dword(space, da, memory_read_dword(space, sa) ^ x);
-					da += 4;
-					sa += 4;
-				}
-		else if(mode == 0x8f)
-			for(i1=0; i1 <= sz2; i1++)
-				for(i2=0; i2 < db; i2+=4) {
-					memory_write_dword(space, da, x);
-					da += 4;
-				}
-	}
 }

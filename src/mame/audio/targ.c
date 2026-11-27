@@ -45,52 +45,50 @@ static const INT16 sine_wave[32] =
 
 
 
-static void adjust_sample(const device_config *samples, UINT8 freq)
+static void adjust_sample(UINT8 freq)
 {
 	tone_freq = freq;
 
 	if ((tone_freq == 0xff) || (tone_freq == 0x00))
-		sample_set_volume(samples, 3, 0);
+		sample_set_volume(3, 0);
 	else
 	{
-		sample_set_freq(samples, 3, 1.0 * max_freq / (0xff - tone_freq));
-		sample_set_volume(samples, 3, tone_active);
+		sample_set_freq(3, 1.0 * max_freq / (0xff - tone_freq));
+		sample_set_volume(3, tone_active);
 	}
 }
 
 
 WRITE8_HANDLER( targ_audio_1_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-
 	/* CPU music */
 	if ((data & 0x01) != (port_1_last & 0x01))
-		dac_data_w(devtag_get_device(space->machine, "dac"),(data & 0x01) * 0xff);
+		DAC_data_w(0,(data & 0x01) * 0xff);
 
 	/* shot */
-	if (FALLING_EDGE(0x02) && !sample_playing(samples, 0))  sample_start(samples, 0,1,0);
-	if (RISING_EDGE(0x02)) sample_stop(samples, 0);
+	if (FALLING_EDGE(0x02) && !sample_playing(0))  sample_start(0,1,0);
+	if (RISING_EDGE(0x02)) sample_stop(0);
 
 	/* crash */
 	if (RISING_EDGE(0x20))
 	{
 		if (data & 0x40)
-			sample_start(samples, 1,2,0);
+			sample_start(1,2,0);
 		else
-			sample_start(samples, 1,0,0);
+			sample_start(1,0,0);
 	}
 
 	/* Sspec */
 	if (data & 0x10)
-		sample_stop(samples, 2);
+		sample_stop(2);
 	else
 	{
 		if ((data & 0x08) != (port_1_last & 0x08))
 		{
 			if (data & 0x08)
-				sample_start(samples, 2,3,1);
+				sample_start(2,3,1);
 			else
-				sample_start(samples, 2,4,1);
+				sample_start(2,4,1);
 		}
 	}
 
@@ -100,7 +98,7 @@ WRITE8_HANDLER( targ_audio_1_w )
 		tone_pointer = 0;
 		tone_active = 0;
 
-		adjust_sample(samples, tone_freq);
+		adjust_sample(tone_freq);
 	}
 
 	if (RISING_EDGE(0x80))
@@ -114,12 +112,11 @@ WRITE8_HANDLER( targ_audio_2_w )
 {
 	if ((data & 0x01) && !(port_2_last & 0x01))
 	{
-		const device_config *samples = devtag_get_device(space->machine, "samples");
-		UINT8 *prom = memory_region(space->machine, "targ");
+		UINT8 *prom = memory_region(TARG_TONE_REGION);
 
 		tone_pointer = (tone_pointer + 1) & 0x0f;
 
-		adjust_sample(samples, prom[((data & 0x02) << 3) | tone_pointer]);
+		adjust_sample(prom[((data & 0x02) << 3) | tone_pointer]);
 	}
 
 	port_2_last = data;
@@ -128,8 +125,7 @@ WRITE8_HANDLER( targ_audio_2_w )
 
 WRITE8_HANDLER( spectar_audio_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	adjust_sample(samples, data);
+	adjust_sample(data);
 }
 
 
@@ -145,43 +141,40 @@ static const char *const sample_names[] =
 };
 
 
-static void common_audio_start(running_machine *machine, int freq)
+static void common_audio_start(int freq)
 {
-	const device_config *samples = devtag_get_device(machine, "samples");
 	max_freq = freq;
 
 	tone_freq = 0;
 	tone_active = 0;
 
-	sample_set_volume(samples, 3, 0);
-	sample_start_raw(samples, 3, sine_wave, 32, 1000, 1);
+	sample_set_volume(3, 0);
+	sample_start_raw(3, sine_wave, 32, 1000, 1);
 
-	state_save_register_global(machine, port_1_last);
-	state_save_register_global(machine, port_2_last);
-	state_save_register_global(machine, tone_freq);
-	state_save_register_global(machine, tone_active);
+	state_save_register_global(port_1_last);
+	state_save_register_global(port_2_last);
+	state_save_register_global(tone_freq);
+	state_save_register_global(tone_active);
 }
 
 
-static SAMPLES_START( spectar_audio_start )
+static void spectar_audio_start(void)
 {
-	running_machine *machine = device->machine;
-	common_audio_start(machine, SPECTAR_MAXFREQ);
+	common_audio_start(SPECTAR_MAXFREQ);
 }
 
 
-static SAMPLES_START( targ_audio_start )
+static void targ_audio_start(void)
 {
-	running_machine *machine = device->machine;
-	common_audio_start(machine, TARG_MAXFREQ);
+	common_audio_start(TARG_MAXFREQ);
 
 	tone_pointer = 0;
 
-	state_save_register_global(machine, tone_pointer);
+	state_save_register_global(tone_pointer);
 }
 
 
-static const samples_interface spectar_samples_interface =
+static const struct Samplesinterface spectar_samples_interface =
 {
 	4,	/* number of channel */
 	sample_names,
@@ -189,7 +182,7 @@ static const samples_interface spectar_samples_interface =
 };
 
 
-static const samples_interface targ_samples_interface =
+static const struct Samplesinterface targ_samples_interface =
 {
 	4,	/* number of channel */
 	sample_names,
@@ -201,11 +194,11 @@ MACHINE_DRIVER_START( spectar_audio )
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(spectar_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -214,10 +207,10 @@ MACHINE_DRIVER_START( targ_audio )
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(targ_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END

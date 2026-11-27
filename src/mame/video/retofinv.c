@@ -7,7 +7,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/retofinv.h"
 
 UINT8 *retofinv_bg_videoram;
 UINT8 *retofinv_fg_videoram;
@@ -90,6 +89,7 @@ static TILE_GET_INFO( bg_get_tile_info )
 
 static TILE_GET_INFO( fg_get_tile_info )
 {
+	/* not sure about the transparency thing, but it makes sense */
 	int color = retofinv_fg_videoram[0x400 + tile_index];
 
 	tileinfo->group = color;
@@ -98,7 +98,7 @@ static TILE_GET_INFO( fg_get_tile_info )
 			0,
 			retofinv_fg_videoram[tile_index] + 256 * fg_bank,
 			color,
-			0);
+			(tile_index < 0x40 || tile_index >= 0x3c0) ? TILE_FORCE_LAYER0 : 0);
 }
 
 
@@ -111,8 +111,8 @@ static TILE_GET_INFO( fg_get_tile_info )
 
 VIDEO_START( retofinv )
 {
-	bg_tilemap = tilemap_create(machine, bg_get_tile_info,tilemap_scan,8,8,36,28);
-	fg_tilemap = tilemap_create(machine, fg_get_tile_info,tilemap_scan,8,8,36,28);
+	bg_tilemap = tilemap_create(bg_get_tile_info,tilemap_scan,8,8,36,28);
+	fg_tilemap = tilemap_create(fg_get_tile_info,tilemap_scan,8,8,36,28);
 
 	colortable_configure_tilemap_groups(machine->colortable, fg_tilemap, machine->gfx[0], 0);
 
@@ -146,7 +146,7 @@ WRITE8_HANDLER( retofinv_gfx_ctrl_w )
 	switch (offset)
 	{
 		case 0:
-			flip_screen_set(space->machine, data & 1);
+			flip_screen_set(data & 1);
 			break;
 
 		case 1:
@@ -205,7 +205,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap)
 		sprite &= ~sizex;
 		sprite &= ~(sizey << 1);
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			flipx ^= 1;
 			flipy ^= 1;
@@ -218,11 +218,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap)
 		{
 			for (x = 0;x <= sizex;x++)
 			{
-				drawgfx_transmask(bitmap,&spritevisiblearea,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 					sprite + gfx_offs[y ^ (sizey * flipy)][x ^ (sizex * flipx)],
 					color,
 					flipx,flipy,
 					sx + 16*x,sy + 16*y,
+					&spritevisiblearea,TRANSPARENCY_PENS,
 					colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0xff));
 			}
 		}

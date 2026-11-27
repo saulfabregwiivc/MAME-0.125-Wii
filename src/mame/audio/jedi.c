@@ -8,7 +8,7 @@
 
 #include "driver.h"
 #include "cpu/m6502/m6502.h"
-#include "sound/tms5220.h"
+#include "sound/5220intf.h"
 #include "sound/pokey.h"
 #include "jedi.h"
 
@@ -22,12 +22,12 @@
 
 static SOUND_START( jedi )
 {
-	jedi_state *state = (jedi_state *)machine->driver_data;
+	jedi_state *state = machine->driver_data;
 
 	/* set up save state */
-	state_save_register_global(machine, state->audio_latch);
-	state_save_register_global(machine, state->audio_ack_latch);
-	state_save_register_global(machine, state->speech_strobe_state);
+	state_save_register_global(state->audio_latch);
+	state_save_register_global(state->audio_ack_latch);
+	state_save_register_global(state->speech_strobe_state);
 }
 
 
@@ -40,7 +40,7 @@ static SOUND_START( jedi )
 
 static SOUND_RESET( jedi )
 {
-	jedi_state *state = (jedi_state *)machine->driver_data;
+	jedi_state *state = machine->driver_data;
 
 	/* init globals */
 	state->audio_latch = 0;
@@ -60,7 +60,7 @@ static SOUND_RESET( jedi )
 
 static WRITE8_HANDLER( irq_ack_w )
 {
-	cputag_set_input_line(space->machine, "audiocpu", M6502_IRQ_LINE, CLEAR_LINE);
+	cpunum_set_input_line(machine, 1, M6502_IRQ_LINE, CLEAR_LINE);
 }
 
 
@@ -73,13 +73,13 @@ static WRITE8_HANDLER( irq_ack_w )
 
 WRITE8_HANDLER( jedi_audio_reset_w )
 {
-	cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_RESET, (data & 1) ? CLEAR_LINE : ASSERT_LINE);
+	cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, (data & 1) ? CLEAR_LINE : ASSERT_LINE);
 }
 
 
 static TIMER_CALLBACK( delayed_audio_latch_w )
 {
-	jedi_state *state = (jedi_state *)machine->driver_data;
+	jedi_state *state = machine->driver_data;
 
 	state->audio_latch = param;
 	*state->audio_comm_stat |= 0x80;
@@ -88,13 +88,13 @@ static TIMER_CALLBACK( delayed_audio_latch_w )
 
 WRITE8_HANDLER( jedi_audio_latch_w )
 {
-	timer_call_after_resynch(space->machine, NULL, data, delayed_audio_latch_w);
+	timer_call_after_resynch(NULL, data, delayed_audio_latch_w);
 }
 
 
 static READ8_HANDLER( audio_latch_r )
 {
-	jedi_state *state = (jedi_state *)space->machine->driver_data;
+	jedi_state *state = machine->driver_data;
 
 	*state->audio_comm_stat &= ~0x80;
 	return state->audio_latch;
@@ -103,7 +103,7 @@ static READ8_HANDLER( audio_latch_r )
 
 CUSTOM_INPUT( jedi_audio_comm_stat_r )
 {
-	jedi_state *state = (jedi_state *)field->port->machine->driver_data;
+	jedi_state *state = machine->driver_data;
 	return *state->audio_comm_stat >> 6;
 }
 
@@ -117,7 +117,7 @@ CUSTOM_INPUT( jedi_audio_comm_stat_r )
 
 READ8_HANDLER( jedi_audio_ack_latch_r )
 {
-	jedi_state *state = (jedi_state *)space->machine->driver_data;
+	jedi_state *state = machine->driver_data;
 
 	*state->audio_comm_stat &= ~0x40;
 	return state->audio_ack_latch;
@@ -126,7 +126,7 @@ READ8_HANDLER( jedi_audio_ack_latch_r )
 
 static WRITE8_HANDLER( audio_ack_latch_w )
 {
-	jedi_state *state = (jedi_state *)space->machine->driver_data;
+	jedi_state *state = machine->driver_data;
 
 	state->audio_ack_latch = data;
 	*state->audio_comm_stat |= 0x40;
@@ -142,21 +142,18 @@ static WRITE8_HANDLER( audio_ack_latch_w )
 
 static WRITE8_HANDLER( speech_strobe_w )
 {
-	jedi_state *state = (jedi_state *)space->machine->driver_data;
+	jedi_state *state = machine->driver_data;
 	int new_speech_strobe_state = (~offset >> 8) & 1;
 
 	if ((new_speech_strobe_state != state->speech_strobe_state) && new_speech_strobe_state)
-	{
-		const device_config *tms = devtag_get_device(space->machine, "tms");
-		tms5220_data_w(tms, 0, *state->speech_data);
-	}
+		tms5220_data_w(machine, 0, *state->speech_data);
 	state->speech_strobe_state = new_speech_strobe_state;
 }
 
 
 static READ8_HANDLER( speech_ready_r )
 {
-	return (tms5220_readyq_r(devtag_get_device(space->machine, "tms"))) << 7;
+	return (!tms5220_ready_r()) << 7;
 }
 
 
@@ -175,10 +172,10 @@ static WRITE8_HANDLER( speech_reset_w )
 
 static ADDRESS_MAP_START( audio_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x07ff) AM_RAM
-	AM_RANGE(0x0800, 0x080f) AM_MIRROR(0x07c0) AM_DEVREADWRITE("pokey1", pokey_r, pokey_w)
-	AM_RANGE(0x0810, 0x081f) AM_MIRROR(0x07c0) AM_DEVREADWRITE("pokey2", pokey_r, pokey_w)
-	AM_RANGE(0x0820, 0x082f) AM_MIRROR(0x07c0) AM_DEVREADWRITE("pokey3", pokey_r, pokey_w)
-	AM_RANGE(0x0830, 0x083f) AM_MIRROR(0x07c0) AM_DEVREADWRITE("pokey4", pokey_r, pokey_w)
+	AM_RANGE(0x0800, 0x080f) AM_MIRROR(0x07c0) AM_READWRITE(pokey1_r, pokey1_w)
+	AM_RANGE(0x0810, 0x081f) AM_MIRROR(0x07c0) AM_READWRITE(pokey2_r, pokey2_w)
+	AM_RANGE(0x0820, 0x082f) AM_MIRROR(0x07c0) AM_READWRITE(pokey3_r, pokey3_w)
+	AM_RANGE(0x0830, 0x083f) AM_MIRROR(0x07c0) AM_READWRITE(pokey4_r, pokey4_w)
 	AM_RANGE(0x1000, 0x1000) AM_MIRROR(0x00ff) AM_READWRITE(SMH_NOP, irq_ack_w)
 	AM_RANGE(0x1100, 0x1100) AM_MIRROR(0x00ff) AM_READWRITE(SMH_NOP, SMH_RAM) AM_BASE_MEMBER(jedi_state, speech_data)
 	AM_RANGE(0x1200, 0x13ff) AM_READWRITE(SMH_NOP, speech_strobe_w)
@@ -202,29 +199,29 @@ ADDRESS_MAP_END
 
 MACHINE_DRIVER_START( jedi_audio )
 
-	MDRV_CPU_ADD("audiocpu", M6502, JEDI_AUDIO_CPU_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(audio_map)
+	MDRV_CPU_ADD(M6502, JEDI_AUDIO_CPU_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(audio_map,0)
 
 	MDRV_SOUND_START(jedi)
 	MDRV_SOUND_RESET(jedi)
 
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("pokey1", POKEY, JEDI_POKEY_CLOCK)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.30)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.30)
+	MDRV_SOUND_ADD(POKEY, JEDI_POKEY_CLOCK)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.30)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.30)
 
-	MDRV_SOUND_ADD("pokey2", POKEY, JEDI_POKEY_CLOCK)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.30)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.30)
+	MDRV_SOUND_ADD(POKEY, JEDI_POKEY_CLOCK)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.30)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.30)
 
-	MDRV_SOUND_ADD("pokey3", POKEY, JEDI_POKEY_CLOCK)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.30)
+	MDRV_SOUND_ADD(POKEY, JEDI_POKEY_CLOCK)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.30)
 
-	MDRV_SOUND_ADD("pokey4", POKEY, JEDI_POKEY_CLOCK)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.30)
+	MDRV_SOUND_ADD(POKEY, JEDI_POKEY_CLOCK)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.30)
 
-	MDRV_SOUND_ADD("tms", TMS5220, JEDI_TMS5220_CLOCK)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(TMS5220, JEDI_TMS5220_CLOCK)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.0)
 MACHINE_DRIVER_END

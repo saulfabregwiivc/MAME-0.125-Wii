@@ -48,7 +48,6 @@ static void fill_srxlat(int *xlat)
 //****************************************************************************
 // Exports
 
-extern const gfx_layout bwing_tilelayout;
 const gfx_layout bwing_tilelayout =
 {
 	16, 16,
@@ -82,13 +81,6 @@ WRITE8_HANDLER( bwing_scrollram_w )
 
 		tilemap_mark_tile_dirty(scrollmap[offset>>12], offset & 0xfff);
 	}
-	else
-	{
-		if (offset < 0x1000)
-			gfx_element_mark_dirty(fgfx, offset/32);
-		else
-			gfx_element_mark_dirty(bgfx, offset/32);
-	}
 
 	(srbase[srbank])[offset] = data;
 }
@@ -96,6 +88,10 @@ WRITE8_HANDLER( bwing_scrollram_w )
 
 WRITE8_HANDLER( bwing_scrollreg_w )
 {
+	static unsigned bp_ready=0;
+	unsigned i;
+	UINT8 *src;
+
 	sreg[offset] = data;
 
 	switch (offset)
@@ -107,14 +103,27 @@ WRITE8_HANDLER( bwing_scrollreg_w )
 			mapmask = data;
 			srbank = data >> 6;
 
+			if (srbank) bp_ready |= 1<<(srbank-1) & 7;
+
+			if (bp_ready == 7 && !srbank)
+			{
+				src = srbase[1];
+				for (i=0; i<BW_NTILES; i++) decodechar(fgfx, i, src);
+
+				src += 0x1000;
+				for (i=0; i<BW_NTILES; i++) decodechar(bgfx, i, src);
+
+				bp_ready = 0;
+			}
+
 			#if BW_DEBUG
-				logerror("(%s)%04x: w=%02x a=%04x f=%d\n", space->cpu->tag, cpu_get_pc(space->cpu),data,0x1b00+offset,video_screen_get_frame_number(space->machine->primary_screen));
+				logerror("(%1d)%04x: w=%02x a=%04x f=%d\n",cpu_getactivecpu(),activecpu_get_pc(),data,0x1b00+offset,video_screen_get_frame_number(machine->primary_screen));
 			#endif
 		break;
 	}
 
 	#if BW_DEBUG
-		(memory_region(space->machine, REGION_CPU1))[0x1b10 + offset] = data;
+		(memory_region(REGION_CPU1))[0x1b10 + offset] = data;
 	#endif
 }
 
@@ -134,7 +143,7 @@ WRITE8_HANDLER( bwing_paletteram_w )
 	g = ((g<<5) + (g<<2) + (g>>1));
 	b = ((b<<5) + (b<<2) + (b>>1));
 
-	if ((i = input_port_read(space->machine, "EXTRA")) < 4)
+	if ((i = input_port_read_indexed(machine, 7)) < 4)
 	{
 		r = (float)r * rgb[i][0];
 		g = (float)g * rgb[i][1];
@@ -144,7 +153,7 @@ WRITE8_HANDLER( bwing_paletteram_w )
 		if (b > 0xff) b = 0xff;
 	}
 
-	palette_set_color(space->machine, offset, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset, MAKE_RGB(r, g, b));
 
 	#if BW_DEBUG
 		paletteram[offset+0x40] = palatch;
@@ -155,7 +164,7 @@ WRITE8_HANDLER( bwing_paletteram_w )
 // Initializations
 
 #define BW_SET_TILE_INFO(GFX, CODE, COLOR) { \
-	tileinfo->pen_data = gfx_element_get_data(GFX, CODE); \
+	tileinfo->pen_data = GFX->gfxdata + (CODE) * GFX->char_modulo; \
 	tileinfo->palette_base = GFX->color_base + ((COLOR) << 3); \
 	}
 
@@ -187,10 +196,10 @@ VIDEO_START( bwing )
 	UINT32 *dwptr;
 	int i;
 
-	charmap = tilemap_create(machine, get_charinfo,tilemap_scan_cols, 8, 8,32,32);
-	fgmap = tilemap_create(machine, get_fgtileinfo,bwing_scan_cols,16,16,64,64);
-	bgmap = tilemap_create(machine, get_bgtileinfo,bwing_scan_cols,16,16,64,64);
-	srxlat = auto_alloc_array(machine, int, 0x2000);
+	charmap = tilemap_create(get_charinfo,tilemap_scan_cols, 8, 8,32,32);
+	fgmap = tilemap_create(get_fgtileinfo,bwing_scan_cols,16,16,64,64);
+	bgmap = tilemap_create(get_bgtileinfo,bwing_scan_cols,16,16,64,64);
+	srxlat = auto_malloc(0x8000);
 
 	scrollmap[0] = fgmap;
 	scrollmap[1] = bgmap;
@@ -199,16 +208,14 @@ VIDEO_START( bwing )
 
 	fill_srxlat(srxlat);
 
-	fgdata = memory_region(machine, "gpu");
+	fgdata = memory_region(REGION_USER1);
 	bgdata = fgdata + 0x1000;
 
 	for (i=0; i<4; i++) srbase[i] = fgdata + i * 0x2000;
 	for (i=0; i<8; i++) sreg[i] = 0;
 
 	fgfx = machine->gfx[2];
-	gfx_element_set_source(fgfx, srbase[1]);
 	bgfx = machine->gfx[3];
-	gfx_element_set_source(bgfx, srbase[1] + 0x1000);
 
 	dwptr = fgfx->pen_usage;
 	if (dwptr)
@@ -240,9 +247,9 @@ static void draw_sprites(running_machine *machine, bitmap_t *bmp, const rectangl
 
 		// single/double
 		if (!(attrib & 0x10))
-			drawgfx_transpen(bmp, clip, gfx, code, color, fx, fy, x, y, 0);
+			drawgfx(bmp, gfx, code, color, fx, fy, x, y, clip, TRANSPARENCY_PEN, 0);
 		else
-			drawgfxzoom_transpen(bmp, clip, gfx, code, color, fx, fy, x, y, 1<<16, 2<<16, 0);
+			drawgfxzoom(bmp, gfx, code, color, fx, fy, x, y, clip, TRANSPARENCY_PEN, 0, 1<<16, 2<<16);
 	}
 }
 
@@ -267,7 +274,7 @@ VIDEO_UPDATE( bwing )
 		tilemap_draw(bitmap, cliprect, bgmap, 0, 0);
 	}
 	else
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+		fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	// draw low priority sprites
 	draw_sprites(screen->machine, bitmap, cliprect, buffered_spriteram, 0);

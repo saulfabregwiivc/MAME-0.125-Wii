@@ -8,10 +8,9 @@
 
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
+#include "deprecat.h"
 #include "includes/amiga.h"
 #include "sound/es5503.h"
-#include "machine/6526cia.h"
 
 
 
@@ -30,19 +29,24 @@
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( mquake_cia_0_porta_w )
+static UINT8 mquake_cia_0_porta_r(void)
+{
+	return input_port_read(Machine, "CIA0PORTA");
+}
+
+static void mquake_cia_0_porta_w(UINT8 data)
 {
 	/* switch banks as appropriate */
-	memory_set_bank(device->machine, 1, data & 1);
+	memory_set_bank(1, data & 1);
 
 	/* swap the write handlers between ROM and bank 1 based on the bit */
 	if ((data & 1) == 0)
 		/* overlay disabled, map RAM on 0x000000 */
-		memory_install_write16_handler(cputag_get_address_space(device->machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x000000, 0x07ffff, 0, 0, (write16_space_func)SMH_BANK(1));
+		memory_install_write16_handler(Machine, 0, ADDRESS_SPACE_PROGRAM, 0x000000, 0x07ffff, 0, 0, SMH_BANK1);
 
 	else
 		/* overlay enabled, map Amiga system ROM on 0x000000 */
-		memory_install_write16_handler(cputag_get_address_space(device->machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x000000, 0x07ffff, 0, 0, (write16_space_func)SMH_UNMAP);
+		memory_install_write16_handler(Machine, 0, ADDRESS_SPACE_PROGRAM, 0x000000, 0x07ffff, 0, 0, SMH_UNMAP);
 }
 
 
@@ -62,17 +66,17 @@ static WRITE8_DEVICE_HANDLER( mquake_cia_0_porta_w )
  *
  *************************************/
 
-static READ8_DEVICE_HANDLER( mquake_cia_0_portb_r )
+static UINT8 mquake_cia_0_portb_r(void)
 {
 	/* parallel port */
-	logerror("%s:CIA0_portb_r\n", cpuexec_describe_context(device->machine));
+	logerror("%06x:CIA0_portb_r\n", activecpu_get_pc());
 	return 0xff;
 }
 
-static WRITE8_DEVICE_HANDLER( mquake_cia_0_portb_w )
+static void mquake_cia_0_portb_w(UINT8 data)
 {
 	/* parallel port */
-	logerror("%s:CIA0_portb_w(%02x)\n", cpuexec_describe_context(device->machine), data);
+	logerror("%06x:CIA0_portb_w(%02x)\n", activecpu_get_pc(), data);
 }
 
 
@@ -83,44 +87,52 @@ static WRITE8_DEVICE_HANDLER( mquake_cia_0_portb_w )
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( mquake_es5503_w )
+static READ16_HANDLER( es5503_word_lsb_r )
 {
-	// 5503 ROM is banked by the output channel (it's a handy 4-bit output from the 5503)
-	if (offset < 0xe0)
+	return (ACCESSING_BITS_0_7) ? (ES5503_reg_0_r(machine, offset) | 0xff00) : 0xffff;
+}
+
+static WRITE16_HANDLER( es5503_word_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
 	{
-		// if it's an oscillator control register
-		if ((offset & 0xe0) == 0xa0)
+		// 5503 ROM is banked by the output channel (it's a handy 4-bit output from the 5503)
+		if (offset < 0xe0)
 		{
-			// if not writing a "halt", set the bank
-			if (!(data & 1))
+			// if it's an oscillator control register
+			if ((offset & 0xe0) == 0xa0)
 			{
-				es5503_set_base(device, memory_region(device->machine, "ensoniq") + ((data>>4)*0x10000));
+				// if not writing a "halt", set the bank
+				if (!(data & 1))
+				{
+					ES5503_set_base_0(memory_region(REGION_SOUND1) + ((data>>4)*0x10000));
+				}
 			}
 		}
-	}
 
-	es5503_w(device, offset, data);
+		ES5503_reg_0_w(machine, offset, data);
+	}
 }
 
 
 static WRITE16_HANDLER( output_w )
 {
 	if (ACCESSING_BITS_0_7)
-		logerror("%06x:output_w(%x) = %02x\n", cpu_get_pc(space->cpu), offset, data);
+		logerror("%06x:output_w(%x) = %02x\n", activecpu_get_pc(), offset, data);
 }
 
 
 static READ16_HANDLER( coin_chip_r )
 {
 	if (offset == 1)
-		return input_port_read(space->machine, "COINCHIP");
-	logerror("%06x:coin_chip_r(%02x) & %04x\n", cpu_get_pc(space->cpu), offset, mem_mask);
+		return input_port_read(machine, "COINCHIP");
+	logerror("%06x:coin_chip_r(%02x) & %04x\n", activecpu_get_pc(), offset, mem_mask);
 	return 0xffff;
 }
 
 static WRITE16_HANDLER( coin_chip_w )
 {
-	logerror("%06x:coin_chip_w(%02x) = %04x & %04x\n", cpu_get_pc(space->cpu), offset, data, mem_mask);
+	logerror("%06x:coin_chip_w(%02x) = %04x & %04x\n", activecpu_get_pc(), offset, data, mem_mask);
 }
 
 // inputs at 282000, 282002 (full word)
@@ -143,16 +155,16 @@ static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0xbfd000, 0xbfefff) AM_READWRITE(amiga_cia_r, amiga_cia_w)
 	AM_RANGE(0xc00000, 0xdfffff) AM_READWRITE(amiga_custom_r, amiga_custom_w) AM_BASE(&amiga_custom_regs)
 	AM_RANGE(0xe80000, 0xe8ffff) AM_READWRITE(amiga_autoconfig_r, amiga_autoconfig_w)
-	AM_RANGE(0xfc0000, 0xffffff) AM_ROM AM_REGION("user1", 0)			/* System ROM */
+	AM_RANGE(0xfc0000, 0xffffff) AM_ROM AM_REGION(REGION_USER1, 0)			/* System ROM */
 
 	AM_RANGE(0x200000, 0x203fff) AM_RAM AM_BASE(&generic_nvram16) AM_SIZE(&generic_nvram_size)
-	AM_RANGE(0x204000, 0x2041ff) AM_DEVREADWRITE8("ensoniq", es5503_r, mquake_es5503_w, 0x00ff)
+	AM_RANGE(0x204000, 0x2041ff) AM_READWRITE(es5503_word_lsb_r, es5503_word_lsb_w)
 	AM_RANGE(0x282000, 0x282001) AM_READ_PORT("SW.LO")
 	AM_RANGE(0x282002, 0x282003) AM_READ_PORT("SW.HI")
 	AM_RANGE(0x284000, 0x28400f) AM_WRITE(output_w)
 	AM_RANGE(0x286000, 0x28600f) AM_READWRITE(coin_chip_r, coin_chip_w)
-	AM_RANGE(0x300000, 0x3bffff) AM_ROM AM_REGION("user2", 0)
-	AM_RANGE(0xf00000, 0xfbffff) AM_ROM AM_REGION("user2", 0)			/* Custom ROM */
+	AM_RANGE(0x300000, 0x3bffff) AM_ROM AM_REGION(REGION_USER2, 0)
+	AM_RANGE(0xf00000, 0xfbffff) AM_ROM AM_REGION(REGION_USER2, 0)			/* Custom ROM */
 ADDRESS_MAP_END
 
 
@@ -164,32 +176,32 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( mquake )
-	PORT_START("CIA0PORTA")
+	PORT_START_TAG("CIA0PORTA")
 	PORT_BIT( 0x3f, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(1)			/* JS0SW */
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2)			/* JS1SW */
 
-	PORT_START("JOY0DAT")
+	PORT_START_TAG("JOY0DAT")
 	PORT_BIT( 0x0303, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(amiga_joystick_convert, "P1JOY")
 	PORT_BIT( 0xfcfc, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("JOY1DAT")
+	PORT_START_TAG("JOY1DAT")
 	PORT_BIT( 0x0303, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(amiga_joystick_convert, "P2JOY")
 	PORT_BIT( 0xfcfc, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("P1JOY")
+	PORT_START_TAG("P1JOY")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_PLAYER(1)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_PLAYER(1)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_PLAYER(1)
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(1)
 
-	PORT_START("P2JOY")
+	PORT_START_TAG("P2JOY")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_PLAYER(2)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_PLAYER(2)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_PLAYER(2)
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(2)
 
-	PORT_START("COINCHIP")
+	PORT_START_TAG("COINCHIP")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_START1 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START3 )
@@ -199,7 +211,7 @@ static INPUT_PORTS_START( mquake )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_COIN3 )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("SW.LO")
+	PORT_START_TAG("SW.LO")
 	PORT_DIPNAME( 0x0001, 0x0001, "SW3.1" )
 	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
@@ -249,7 +261,7 @@ static INPUT_PORTS_START( mquake )
 	PORT_DIPSETTING(      0x8000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
 
-	PORT_START("SW.HI")
+	PORT_START_TAG("SW.HI")
 	PORT_DIPNAME( 0x0001, 0x0001, "SW3.5" )
 	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
@@ -308,7 +320,13 @@ INPUT_PORTS_END
  *
  *************************************/
 
-static const es5503_interface es5503_intf =
+static const struct CustomSound_interface amiga_custom_interface =
+{
+	amiga_sh_start
+};
+
+
+static const struct ES5503interface es5503_intf =
 {
 	NULL,
 	NULL,
@@ -319,7 +337,7 @@ static const es5503_interface es5503_intf =
 static MACHINE_RESET(mquake)
 {
 	/* set ES5503 wave memory (this is banked in 64k increments) */
-	es5503_set_base(devtag_get_device(machine, "ensoniq"), memory_region(machine, "ensoniq"));
+	ES5503_set_base_0(memory_region(REGION_SOUND1));
 
 	MACHINE_RESET_CALL(amiga);
 }
@@ -330,33 +348,11 @@ static MACHINE_RESET(mquake)
  *
  *************************************/
 
-static const cia6526_interface cia_0_intf =
-{
-	DEVCB_LINE(amiga_cia_0_irq),									/* irq_func */
-	DEVCB_NULL,	/* pc_func */
-	0,													/* tod_clock */
-	{
-		{ DEVCB_INPUT_PORT("CIA0PORTA"), DEVCB_HANDLER(mquake_cia_0_porta_w) },	/* port A */
-		{ DEVCB_HANDLER(mquake_cia_0_portb_r), DEVCB_HANDLER(mquake_cia_0_portb_w) }	/* port B */
-	}
-};
-
-static const cia6526_interface cia_1_intf =
-{
-	DEVCB_LINE(amiga_cia_1_irq),									/* irq_func */
-	DEVCB_NULL,	/* pc_func */
-	0,													/* tod_clock */
-	{
-		{ DEVCB_NULL, DEVCB_NULL },									/* port A */
-		{ DEVCB_NULL, DEVCB_NULL }									/* port B */
-	}
-};
-
 static MACHINE_DRIVER_START( mquake )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68000, AMIGA_68000_NTSC_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(main_map)
+	MDRV_CPU_ADD(M68000, AMIGA_68000_NTSC_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
 
 	MDRV_MACHINE_RESET(mquake)
 	MDRV_NVRAM_HANDLER(generic_0fill)
@@ -364,7 +360,7 @@ static MACHINE_DRIVER_START( mquake )
     /* video hardware */
 	MDRV_VIDEO_ATTRIBUTES(VIDEO_UPDATE_BEFORE_VBLANK)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(59.997)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -378,24 +374,21 @@ static MACHINE_DRIVER_START( mquake )
 	MDRV_VIDEO_UPDATE(amiga)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("amiga", AMIGA, 3579545)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 0.50)
-	MDRV_SOUND_ROUTE(2, "rspeaker", 0.50)
-	MDRV_SOUND_ROUTE(3, "lspeaker", 0.50)
+	MDRV_SOUND_ADD(CUSTOM, 3579545)
+	MDRV_SOUND_CONFIG(amiga_custom_interface)
+	MDRV_SOUND_ROUTE(0, "left", 0.50)
+	MDRV_SOUND_ROUTE(1, "right", 0.50)
+	MDRV_SOUND_ROUTE(2, "right", 0.50)
+	MDRV_SOUND_ROUTE(3, "left", 0.50)
 
-	MDRV_SOUND_ADD("ensoniq", ES5503, 7159090)		/* ES5503 is likely mono due to channel strobe used as bank select */
+	MDRV_SOUND_ADD(ES5503, 7159090)		/* ES5503 is likely mono due to channel strobe used as bank select */
 	MDRV_SOUND_CONFIG(es5503_intf)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(0, "rspeaker", 0.50)
-	MDRV_SOUND_ROUTE(1, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 0.50)
-
-	/* cia */
-	MDRV_CIA8520_ADD("cia_0", AMIGA_68000_NTSC_CLOCK / 10, cia_0_intf)
-	MDRV_CIA8520_ADD("cia_1", AMIGA_68000_NTSC_CLOCK / 10, cia_1_intf)
+	MDRV_SOUND_ROUTE(0, "left", 0.50)
+	MDRV_SOUND_ROUTE(0, "right", 0.50)
+	MDRV_SOUND_ROUTE(1, "left", 0.50)
+	MDRV_SOUND_ROUTE(1, "right", 0.50)
 MACHINE_DRIVER_END
 
 
@@ -407,11 +400,11 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( mquake )
-	ROM_REGION(0x80000, "user1", 0)
+	ROM_REGION(0x80000, REGION_USER1, 0)
 	ROM_LOAD16_WORD_SWAP( "kick12.rom", 0x000000, 0x40000, CRC(a6ce1636) SHA1(11f9e62cf299f72184835b7b2a70a16333fc0d88) )
-	ROM_COPY( "user1", 0x000000, 0x040000, 0x040000 )
+	ROM_COPY( REGION_USER1, 0x000000, 0x040000, 0x040000 )
 
-	ROM_REGION(0xc0000, "user2", 0)
+	ROM_REGION(0xc0000, REGION_USER2, 0)
 	ROM_LOAD16_BYTE( "rom0l.bin",    0x00000, 0x10000, CRC(60c35ec3) SHA1(84fe88af54903cbd46044ef52bb50e8f94a94dcd) )
 	ROM_LOAD16_BYTE( "rom0h.bin",    0x00001, 0x10000, CRC(11551a68) SHA1(bc17e748cc7a4a547de230431ea08f0355c0eec8) )
 	ROM_LOAD16_BYTE( "rom1l.bin",    0x20000, 0x10000, CRC(0128c423) SHA1(b0465069452bd11b67c9a2f2b9021c91788bedbb) )
@@ -425,7 +418,7 @@ ROM_START( mquake )
 	ROM_LOAD16_BYTE( "rom5l.bin",    0xa0000, 0x10000, CRC(7b6ec532) SHA1(e19005269673134431eb55053d650f747f614b89) )
 	ROM_LOAD16_BYTE( "rom5h.bin",    0xa0001, 0x10000, CRC(ed8ec9b7) SHA1(510416bc88382e7a548635dcba53a2b615272e0f) )
 
-	ROM_REGION(0x040000, "ensoniq", 0)
+	ROM_REGION(0x040000, REGION_SOUND1, 0)
 	ROM_LOAD( "qrom0.bin",    0x000000, 0x010000, CRC(753e29b4) SHA1(4c7ccff02d310c7c669aa170e8efb6f2cb996432) )
 	ROM_LOAD( "qrom1.bin",    0x010000, 0x010000, CRC(e9e15629) SHA1(a0aa60357a13703f69a2a13e83f2187c9a1f63c1) )
 	ROM_LOAD( "qrom2.bin",    0x020000, 0x010000, CRC(837294f7) SHA1(99e383998105a63896096629a51b3a0e9eb16b17) )
@@ -445,17 +438,21 @@ static DRIVER_INIT(mquake)
 	static const amiga_machine_interface mquake_intf =
 	{
 		ANGUS_CHIP_RAM_MASK,
+		mquake_cia_0_porta_r, mquake_cia_0_portb_r,
+		mquake_cia_0_porta_w, mquake_cia_0_portb_w,
+		NULL, NULL,
+		NULL, NULL,
 		NULL, NULL, NULL,
 		NULL, NULL, NULL,
 		NULL, NULL,
 		NULL,
 		0
 	};
-	amiga_machine_config(machine, &mquake_intf);
+	amiga_machine_config(&mquake_intf);
 
 	/* set up memory */
-	memory_configure_bank(machine, 1, 0, 1, amiga_chip_ram, 0);
-	memory_configure_bank(machine, 1, 1, 1, memory_region(machine, "user1"), 0);
+	memory_configure_bank(1, 0, 1, amiga_chip_ram, 0);
+	memory_configure_bank(1, 1, 1, memory_region(REGION_USER1), 0);
 }
 
 

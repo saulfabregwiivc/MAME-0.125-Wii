@@ -16,6 +16,7 @@
 */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "rtc65271.h"
 
 static void field_interrupts(void);
@@ -32,8 +33,6 @@ cycle */
 
 static struct
 {
-	running_machine *machine;
-
 	/* 64 8-bit registers (10 clock registers, 4 control/status registers, and
     50 bytes of user RAM) */
 	UINT8 regs[64];
@@ -51,7 +50,7 @@ static struct
 	int SQW_internal_state;
 
 	/* callback called when interrupt pin state changes (may be NULL) */
-	void (*interrupt_callback)(running_machine *machine, int state);
+	void (*interrupt_callback)(int state);
 } rtc;
 
 enum
@@ -185,7 +184,7 @@ static UINT8 BCD_to_binary(UINT8 data)
 /*
     load the SRAM and register contents from file
 */
-int rtc65271_file_load(running_machine *machine, mame_file *file)
+int rtc65271_file_load(mame_file *file)
 {
 	UINT8 buf;
 
@@ -227,7 +226,7 @@ int rtc65271_file_load(running_machine *machine, mame_file *file)
 		mame_system_time systime;
 
 		/* get the current date/time from the core */
-		mame_get_current_datetime(machine, &systime);
+		mame_get_current_datetime(Machine, &systime);
 
 		/* set clock registers */
 		rtc.regs[reg_second] = systime.local_time.second;
@@ -312,16 +311,15 @@ int rtc65271_file_save(mame_file *file)
     interrupt_callback: callback called when interrupt pin state changes (may
         be NULL)
 */
-void rtc65271_init(running_machine *machine, UINT8 *xram, void (*interrupt_callback)(running_machine *machine, int state))
+void rtc65271_init(UINT8 *xram, void (*interrupt_callback)(int state))
 {
 	memset(&rtc, 0, sizeof(rtc));
 
-	rtc.machine = machine;
 	rtc.xram = xram;
 
-	rtc.update_timer = timer_alloc(machine, rtc_begin_update_callback, NULL);
+	rtc.update_timer = timer_alloc(rtc_begin_update_callback, NULL);
 	timer_adjust_periodic(rtc.update_timer, ATTOTIME_IN_SEC(1), 0, ATTOTIME_IN_SEC(1));
-	rtc.SQW_timer = timer_alloc(machine, rtc_SQW_callback, NULL);
+	rtc.SQW_timer = timer_alloc(rtc_SQW_callback, NULL);
 	rtc.interrupt_callback = interrupt_callback;
 }
 
@@ -372,18 +370,9 @@ UINT8 rtc65271_r(int xramsel, offs_t offset)
 	return reply;
 }
 
-READ8_HANDLER( rtc65271_rtc_r )
-{
-	return rtc65271_r( 0, offset );
-}
-
-READ8_HANDLER( rtc65271_xram_r )
-{
-	return rtc65271_r( 1, offset );
-}
 
 /*
-    Write a byte to clock
+    Read a byte from clock
 
     xramsel: select RTC register if 0, XRAM if 1
     offset: address (A0-A5 pins)
@@ -462,29 +451,19 @@ void rtc65271_w(int xramsel, offs_t offset, UINT8 data)
 	}
 }
 
-WRITE8_HANDLER( rtc65271_rtc_w )
-{
-	rtc65271_w( 0, offset, data );
-}
-
-WRITE8_HANDLER( rtc65271_xram_w )
-{
-	rtc65271_w( 1, offset, data );
-}
-
 static void field_interrupts(void)
 {
 	if (rtc.regs[reg_C] & rtc.regs[reg_B] & (reg_C_PF | reg_C_AF | reg_C_UF))
 	{
 		rtc.regs[reg_C] |= reg_C_IRQF;
 		if (rtc.interrupt_callback)
-			rtc.interrupt_callback(rtc.machine, 1);
+			rtc.interrupt_callback(1);
 	}
 	else
 	{
 		rtc.regs[reg_C] &= ~reg_C_IRQF;
 		if (rtc.interrupt_callback)
-			rtc.interrupt_callback(rtc.machine, 0);
+			rtc.interrupt_callback(0);
 	}
 }
 
@@ -523,7 +502,7 @@ static TIMER_CALLBACK( rtc_begin_update_callback )
 		rtc.regs[reg_A] |= reg_A_UIP;
 
 		/* schedule end of update cycle */
-		timer_set(machine, UPDATE_CYCLE_TIME, NULL, 0, rtc_end_update_callback);
+		timer_set(UPDATE_CYCLE_TIME, NULL, 0, rtc_end_update_callback);
 	}
 }
 

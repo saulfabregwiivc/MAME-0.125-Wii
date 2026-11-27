@@ -54,19 +54,19 @@ PALETTE_INIT( mrdo )
 	const int R2 = 120;
 	const int R3 = 100;
 	const int R4 = 75;
-	const int pull = 220;
+	const int pull = 200;
 	float pot[16];
 	int weight[16];
-	const float potadjust = 0.7f;	/* diode voltage drop */
+	const float potadjust = 0.2f;	/* diode voltage drop */
 
 	for (i = 0x0f; i >= 0; i--)
 	{
 		float par = 0;
 
-		if (i & 1) par += 1.0f/(float)R1;
-		if (i & 2) par += 1.0f/(float)R2;
-		if (i & 4) par += 1.0f/(float)R3;
-		if (i & 8) par += 1.0f/(float)R4;
+		if (i & 1) par += 1.0/R1;
+		if (i & 2) par += 1.0/R2;
+		if (i & 4) par += 1.0/R3;
+		if (i & 8) par += 1.0/R4;
 		if (par)
 		{
 			par = 1/par;
@@ -86,7 +86,7 @@ PALETTE_INIT( mrdo )
 		int bits0, bits2;
 		int r, g, b;
 
-		a1 = ((i >> 3) & 0x1c) + (i & 0x03) + 0x20;
+		a1 = ((i >> 3) & 0x1c) + (i & 0x03) + 32;
 		a2 = ((i >> 0) & 0x1c) + (i & 0x03);
 
 		/* red component */
@@ -120,11 +120,11 @@ PALETTE_INIT( mrdo )
 		UINT8 ctabentry = color_prom[(i - 0x100) & 0x1f];
 
 		if ((i - 0x100) & 0x20)
-			ctabentry >>= 4;		/* high 4 bits are for sprite color n + 8 */
+			ctabentry = ctabentry >> 4;		/* high 4 bits are for sprite color n + 8 */
 		else
-			ctabentry &= 0x0f;	/* low 4 bits are for sprite color n */
+			ctabentry = ctabentry & 0x0f;	/* low 4 bits are for sprite color n */
 
-		colortable_entry_set_value(machine->colortable, i, ctabentry + ((ctabentry & 0x0c) << 3));
+		colortable_entry_set_value(machine->colortable, i, ctabentry);
 	}
 }
 
@@ -166,18 +166,11 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( mrdo )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows,8,8,32,32);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_rows,8,8,32,32);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(bg_tilemap,0);
 	tilemap_set_transparent_pen(fg_tilemap,0);
-
-	tilemap_set_scrolldx(bg_tilemap, 0, 56);
-	tilemap_set_scrolldx(fg_tilemap, 0, 56);
-	tilemap_set_scrolldy(bg_tilemap, 0, 6);
-	tilemap_set_scrolldy(fg_tilemap, 0, 6);
-
-    state_save_register_global(machine, flipscreen);
 }
 
 
@@ -221,7 +214,7 @@ WRITE8_HANDLER( mrdo_flipscreen_w )
 	/* Mr. Do! so we don't emulate them */
 
 	flipscreen = data & 0x01;
-	tilemap_set_flip_all(space->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 }
 
 
@@ -241,17 +234,18 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 	{
 		if (spriteram[offs + 1] != 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			drawgfx(bitmap,machine->gfx[2],
 					spriteram[offs],spriteram[offs + 2] & 0x0f,
 					spriteram[offs + 2] & 0x10,spriteram[offs + 2] & 0x20,
-					spriteram[offs + 3],256 - spriteram[offs + 1],0);
+					spriteram[offs + 3],256 - spriteram[offs + 1],
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }
 
 VIDEO_UPDATE( mrdo )
 {
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 	tilemap_draw(bitmap,cliprect,bg_tilemap,0,0);
 	tilemap_draw(bitmap,cliprect,fg_tilemap,0,0);
 	draw_sprites(screen->machine,bitmap,cliprect);

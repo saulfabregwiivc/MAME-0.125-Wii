@@ -5,9 +5,6 @@ Atari Flyball Driver
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/m6502/m6502.h"
-
-#define MASTER_CLOCK ( XTAL_12_096MHz )
 
 extern VIDEO_START( flyball );
 extern VIDEO_UPDATE( flyball );
@@ -31,7 +28,7 @@ static TIMER_CALLBACK( flyball_joystick_callback )
 	int potsense = param;
 
 	if (potsense & ~flyball_potmask)
-		generic_pulse_irq_line(cputag_get_cpu(machine, "maincpu"), 0);
+		cpunum_set_input_line(machine, 0, 0, PULSE_LINE);
 
 	flyball_potsense |= potsense;
 }
@@ -44,19 +41,19 @@ static TIMER_CALLBACK( flyball_quarter_callback	)
 
 	memset(potsense, 0, sizeof potsense);
 
-	potsense[input_port_read(machine, "STICK1_Y")] |= 1;
-	potsense[input_port_read(machine, "STICK1_X")] |= 2;
-	potsense[input_port_read(machine, "STICK0_Y")] |= 4;
-	potsense[input_port_read(machine, "STICK0_X")] |= 8;
+	potsense[input_port_read_indexed(machine, 1)] |= 1;
+	potsense[input_port_read_indexed(machine, 2)] |= 2;
+	potsense[input_port_read_indexed(machine, 3)] |= 4;
+	potsense[input_port_read_indexed(machine, 4)] |= 8;
 
 	for (i = 0; i < 64; i++)
 		if (potsense[i] != 0)
-			timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, scanline + i, 0), NULL, potsense[i], flyball_joystick_callback);
+			timer_set(video_screen_get_time_until_pos(machine->primary_screen, scanline + i, 0), NULL, potsense[i], flyball_joystick_callback);
 
 	scanline += 0x40;
 	scanline &= 0xff;
 
-	timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, scanline, 0), NULL, scanline, flyball_quarter_callback);
+	timer_set(video_screen_get_time_until_pos(machine->primary_screen, scanline, 0), NULL, scanline, flyball_quarter_callback);
 
 	flyball_potsense = 0;
 	flyball_potmask = 0;
@@ -69,13 +66,12 @@ static MACHINE_RESET( flyball )
 
 	/* address bits 0 through 8 are inverted */
 
-	UINT8* ROM = memory_region(machine, "maincpu") + 0x2000;
+	UINT8* ROM = memory_region(REGION_CPU1) + 0x2000;
 
 	for (i = 0; i < 0x1000; i++)
 		rombase[i] = ROM[i ^ 0x1ff];
-	device_reset(cputag_get_cpu(machine, "maincpu"));
 
-	timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), NULL, 0, flyball_quarter_callback);
+	timer_set(video_screen_get_time_until_pos(machine->primary_screen, 0, 0), NULL, 0, flyball_quarter_callback);
 }
 
 
@@ -83,12 +79,12 @@ static MACHINE_RESET( flyball )
 
 static READ8_HANDLER( flyball_input_r )
 {
-	return input_port_read(space->machine, "IN0") & input_port_read(space->machine, "IN1");
+	return input_port_read_indexed(machine, 0) & input_port_read_indexed(machine, 5);
 }
 
 static READ8_HANDLER( flyball_scanline_r )
 {
-	return video_screen_get_vpos(space->machine->primary_screen) & 0x3f;
+	return video_screen_get_vpos(machine->primary_screen) & 0x3f;
 }
 
 static READ8_HANDLER( flyball_potsense_r )
@@ -174,33 +170,35 @@ ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( flyball )
-	PORT_START("IN0") /* IN0 */
+	PORT_START /* IN0 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN1 )
-	PORT_SERVICE( 0x08, IP_ACTIVE_LOW ) PORT_DIPLOCATION("DSW1:6")
-	PORT_DIPNAME( 0x30, 0x00, DEF_STR( Coinage ) ) PORT_DIPLOCATION("DSW1:4,5")
+	PORT_SERVICE( 0x08, IP_ACTIVE_LOW )
+	PORT_DIPNAME( 0x30, 0x00, DEF_STR( Coinage ) )
 	PORT_DIPSETTING( 0x20, DEF_STR( 4C_1C ) )
 	PORT_DIPSETTING( 0x10, DEF_STR( 2C_1C ) )
 	PORT_DIPSETTING( 0x00, DEF_STR( 1C_1C ) )
-	PORT_DIPNAME( 0x40, 0x40, "Innings Per Game" ) PORT_DIPLOCATION("DSW1:2")
+	PORT_DIPNAME( 0x40, 0x40, "Innings Per Game" )
 	PORT_DIPSETTING( 0x00, "1" )
 	PORT_DIPSETTING( 0x40, "2" )
-	PORT_DIPUNUSED_DIPLOC( 0x80, 0x00, "DSW1:1" )
+	PORT_DIPNAME( 0x80, 0x00, DEF_STR( Unused ) )
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING( 0x80, DEF_STR( On ) )
 
-	PORT_START("STICK1_Y") /* IN1 */
+	PORT_START /* IN1 */
 	PORT_BIT( 0x3f, 0x20, IPT_AD_STICK_Y ) PORT_MINMAX(1,63) PORT_SENSITIVITY(50) PORT_KEYDELTA(10) PORT_PLAYER(2)
 
-	PORT_START("STICK1_X") /* IN2 */
+	PORT_START /* IN2 */
 	PORT_BIT( 0x3f, 0x20, IPT_AD_STICK_X ) PORT_MINMAX(1,63) PORT_SENSITIVITY(50) PORT_KEYDELTA(10) PORT_PLAYER(2)
 
-	PORT_START("STICK0_Y") /* IN3 */
+	PORT_START /* IN3 */
 	PORT_BIT( 0x3f, 0x20, IPT_AD_STICK_Y ) PORT_MINMAX(1,63) PORT_SENSITIVITY(50) PORT_KEYDELTA(10) PORT_PLAYER(1)
 
-	PORT_START("STICK0_X") /* IN4 */
+	PORT_START /* IN4 */
 	PORT_BIT( 0x3f, 0x20, IPT_AD_STICK_X ) PORT_MINMAX(1,63) PORT_SENSITIVITY(50) PORT_KEYDELTA(10) PORT_PLAYER(1)
 
-	PORT_START("IN1") /* IN5 */
+	PORT_START /* IN5 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0xFE, IP_ACTIVE_LOW, IPT_UNUSED )
 INPUT_PORTS_END
@@ -240,8 +238,8 @@ static const gfx_layout flyball_sprites_layout =
 };
 
 static GFXDECODE_START( flyball )
-	GFXDECODE_ENTRY( "gfx1", 0, flyball_tiles_layout, 0, 2 )
-	GFXDECODE_ENTRY( "gfx2", 0, flyball_sprites_layout, 2, 2 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, flyball_tiles_layout, 0, 2 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, flyball_sprites_layout, 2, 2 )
 GFXDECODE_END
 
 
@@ -257,14 +255,14 @@ static PALETTE_INIT( flyball )
 static MACHINE_DRIVER_START( flyball )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M6502, MASTER_CLOCK/16)
-	MDRV_CPU_PROGRAM_MAP(flyball_map)
-	MDRV_CPU_VBLANK_INT("screen", nmi_line_pulse)
+	MDRV_CPU_ADD(M6502, 12096000 / 16)
+	MDRV_CPU_PROGRAM_MAP(flyball_map, 0)
+	MDRV_CPU_VBLANK_INT("main", nmi_line_pulse)
 
 	MDRV_MACHINE_RESET(flyball)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE(256, 262)
@@ -282,7 +280,7 @@ MACHINE_DRIVER_END
 
 
 ROM_START( flyball )
-	ROM_REGION( 0x3000, "maincpu", 0 )                  /* program */
+	ROM_REGION( 0x3000, REGION_CPU1, 0 )                  /* program */
 	ROM_LOAD( "6129.d5", 0x2000, 0x0200, CRC(17eda069) SHA1(e4ef0bf4546cf00668d759a188e0989a4f003825) )
 	ROM_LOAD( "6130.f5", 0x2200, 0x0200, CRC(a756955b) SHA1(220b7f1789bba4481d595b36b4bae25f98d3ad8d) )
 	ROM_LOAD( "6131.h5", 0x2400, 0x0200, CRC(a9c7e858) SHA1(aee4a359d6a5729dc1be5b8ce8fbe54d032d12b0) )
@@ -292,13 +290,13 @@ ROM_START( flyball )
 	ROM_LOAD( "6135.n5", 0x2C00, 0x0200, CRC(b352cb51) SHA1(39b9062fb51d0a78a47dcd470ceae47fcdbd7891) )
 	ROM_LOAD( "6136.r5", 0x2E00, 0x0200, CRC(1622d890) SHA1(9ad342aefdc02e022eb79d84d1c856bed538bebe) )
 
-	ROM_REGION( 0x0C00, "gfx1", 0 )   /* tiles */
+	ROM_REGION( 0x0C00, REGION_GFX1, ROMREGION_DISPOSE )   /* tiles */
 	ROM_LOAD( "6142.l2", 0x0000, 0x0200, CRC(65650cfa) SHA1(7d17455146fc9def22c7bd06f7fde32df0a0c2bc) )
 	ROM_LOAD( "6139.j2", 0x0200, 0x0200, CRC(a5d1358e) SHA1(33cecbe40ae299549a3395e3dffbe7b6021803ba) )
 	ROM_LOAD( "6141.m2", 0x0400, 0x0200, CRC(98b5f803) SHA1(c4e323ced2393fa4a9720ff0086c559fb9b3a9f8) )
 	ROM_LOAD( "6140.k2", 0x0600, 0x0200, CRC(66aeec61) SHA1(f577bad015fe9e3708fd95d5d2bc438997d14d2c) )
 
-	ROM_REGION( 0x0400, "gfx2", 0 )   /* sprites */
+	ROM_REGION( 0x0400, REGION_GFX2, ROMREGION_DISPOSE )   /* sprites */
 	ROM_LOAD16_BYTE( "6137.e2", 0x0000, 0x0200, CRC(68961fda) SHA1(a06c7b453cce04716f49bd65ecfe1ba67cb8681e) )
 	ROM_LOAD16_BYTE( "6138.f2", 0x0001, 0x0200, CRC(aab314f6) SHA1(6625c719fdc000d6af94bc9474de8f7e977cee97) )
 ROM_END

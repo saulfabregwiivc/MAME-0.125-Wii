@@ -2,40 +2,8 @@
 //
 //  sound.c - Win32 implementation of MAME sound routines
 //
-//============================================================
-//
-//  Copyright Aaron Giles
-//  All rights reserved.
-//
-//  Redistribution and use in source and binary forms, with or
-//  without modification, are permitted provided that the
-//  following conditions are met:
-//
-//    * Redistributions of source code must retain the above
-//      copyright notice, this list of conditions and the
-//      following disclaimer.
-//    * Redistributions in binary form must reproduce the
-//      above copyright notice, this list of conditions and
-//      the following disclaimer in the documentation and/or
-//      other materials provided with the distribution.
-//    * Neither the name 'MAME' nor the names of its
-//      contributors may be used to endorse or promote
-//      products derived from this software without specific
-//      prior written permission.
-//
-//  THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND
-//  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-//  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-//  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
-//  EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-//  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-//  DAMAGE (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-//  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-//  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-//  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
-//  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//  Copyright Nicola Salmoria and the MAME Team.
+//  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //============================================================
 
@@ -67,7 +35,6 @@
 
 #define LOG_SOUND				0
 
-#define LOG(x) do { if (LOG_SOUND) logerror x; } while(0)
 
 
 //============================================================
@@ -94,6 +61,12 @@ static WAVEFORMATEX			stream_format;
 static int					buffer_underflows;
 static int					buffer_overflows;
 
+// debugging
+#if LOG_SOUND
+static FILE *				sound_log;
+#endif
+
+
 
 //============================================================
 //  PROTOTYPES
@@ -113,6 +86,10 @@ static void			dsound_destroy_buffers(void);
 
 void winsound_init(running_machine *machine)
 {
+#if LOG_SOUND
+	sound_log = fopen("sound.log", "w");
+#endif
+
 	// if no sound, don't create anything
 	if (!options_get_bool(mame_options(), OPTION_SOUND))
 		return;
@@ -140,7 +117,11 @@ static void sound_exit(running_machine *machine)
 	if (buffer_overflows || buffer_underflows)
 		mame_printf_verbose("Sound: buffer overflows=%d underflows=%d\n", buffer_overflows, buffer_underflows);
 
-	LOG(("Sound buffer: overflows=%d underflows=%d\n", buffer_overflows, buffer_underflows));
+#if LOG_SOUND
+	if (sound_log)
+		fprintf(sound_log, "Sound buffer: overflows=%d underflows=%d\n", buffer_overflows, buffer_underflows);
+	fclose(sound_log);
+#endif
 }
 
 
@@ -224,15 +205,15 @@ void osd_update_audio_stream(running_machine *machine, INT16 *buffer, int sample
 		// if we're between play and write positions, then bump forward, but only in full chunks
 		while (stream_in < write_position)
 		{
-//printf("Underflow: PP=%d  WP=%d(%d)  SI=%d(%d)  BTF=%d\n", (int)play_position, (int)write_position, (int)orig_write, (int)stream_in, (int)stream_buffer_in, (int)bytes_this_frame);
+//logerror("Underflow: PP=%d  WP=%d(%d)  SI=%d(%d)  BTF=%d\n", (int)play_position, (int)write_position, (int)orig_write, (int)stream_in, (int)stream_buffer_in, (int)bytes_this_frame);
 			buffer_underflows++;
-			stream_in += bytes_this_frame;
+			stream_in += samples_this_frame;
 		}
 
 		// if we're going to overlap the play position, just skip this chunk
 		if (stream_in + bytes_this_frame > play_position + stream_buffer_size)
 		{
-//printf("Overflow: PP=%d  WP=%d(%d)  SI=%d(%d)  BTF=%d\n", (int)play_position, (int)write_position, (int)orig_write, (int)stream_in, (int)stream_buffer_in, (int)bytes_this_frame);
+//logerror("Overflow: PP=%d  WP=%d(%d)  SI=%d(%d)  BTF=%d\n", (int)play_position, (int)write_position, (int)orig_write, (int)stream_in, (int)stream_buffer_in, (int)bytes_this_frame);
 			buffer_overflows++;
 			return;
 		}
@@ -308,8 +289,9 @@ static HRESULT dsound_init(running_machine *machine)
 	stream_buffer_size = (stream_buffer_size / 1024) * 1024;
 	if (stream_buffer_size < 1024)
 		stream_buffer_size = 1024;
-
-	LOG(("stream_buffer_size = %d\n", stream_buffer_size));
+#if LOG_SOUND
+	fprintf(sound_log, "stream_buffer_size = %d\n", stream_buffer_size);
+#endif
 
 	// create the buffers
 	result = dsound_create_buffers();

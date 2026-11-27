@@ -99,11 +99,11 @@ PALETTE_INIT( suprmous )
 
 	for (i = 0; i < 32; i++)
 	{
-		UINT8 b = BITSWAP8(color_prom[i + 0x00], 0, 1, 2, 3, 4, 5, 6, 7);
-		UINT8 g = BITSWAP8(color_prom[i + 0x20], 0, 1, 2, 3, 4, 5, 6, 7);
-		UINT8 r = (b>>5&7)<<2 | (g>>6&3);
+		UINT8 r = ((color_prom[i + 0x20] >> 6) | (color_prom[i + 0x00] << 2)) & 0x1f;
+		UINT8 g = BITSWAP8(color_prom[i + 0x20], 7, 6, 0, 1, 2, 3, 4, 5) & 0x1f;
+		UINT8 b = BITSWAP8(color_prom[i + 0x00], 0, 1, 2, 3, 4, 5, 6, 7) & 0x1f;
 
-		palette_set_color_rgb(machine, i, pal5bit(r), pal5bit(g), pal4bit(b));
+		palette_set_color_rgb(machine, i + 8, pal5bit(r), pal5bit(g), pal5bit(b));
 	}
 
 	/* allocate primary colors for the background and foreground
@@ -147,15 +147,16 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( thepit )
 {
-	thepit_solid_tilemap = tilemap_create(machine, solid_get_tile_info,tilemap_scan_rows,8,8,32,32);
+	thepit_solid_tilemap = tilemap_create(solid_get_tile_info,tilemap_scan_rows,8,8,32,32);
 
-	thepit_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,32,32);
+	thepit_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,32,32);
 	tilemap_set_transparent_pen(thepit_tilemap, 0);
 
 	tilemap_set_scroll_cols(thepit_solid_tilemap, 32);
 	tilemap_set_scroll_cols(thepit_tilemap, 32);
 
-	dummy_tile = auto_alloc_array_clear(machine, UINT8, 8*8);
+	dummy_tile = auto_malloc(8*8);
+	memset(dummy_tile, 0, 8*8);
 
 	graphics_bank = 0;	/* only used in intrepid */
 }
@@ -185,33 +186,19 @@ WRITE8_HANDLER( thepit_colorram_w )
 
 WRITE8_HANDLER( thepit_flip_screen_x_w )
 {
-	int flip;
-
 	thepit_flip_screen_x = data & 0x01;
 
-	flip = thepit_flip_screen_x ? TILEMAP_FLIPX : 0;
-	if (thepit_flip_screen_y)
-		flip |= TILEMAP_FLIPY ;
-
-	tilemap_set_flip(thepit_tilemap, flip);
-	tilemap_set_flip(thepit_solid_tilemap, flip);
-
+	tilemap_set_flip(thepit_tilemap, thepit_flip_screen_x ? TILEMAP_FLIPX : 0);
+	tilemap_set_flip(thepit_solid_tilemap, thepit_flip_screen_x ? TILEMAP_FLIPX : 0);
 }
 
 
 WRITE8_HANDLER( thepit_flip_screen_y_w )
 {
-	int flip;
-
 	thepit_flip_screen_y = data & 0x01;
 
-	flip = thepit_flip_screen_x ? TILEMAP_FLIPX : 0;
-	if (thepit_flip_screen_y)
-		flip |= TILEMAP_FLIPY ;
-
-	tilemap_set_flip(thepit_tilemap, flip);
-	tilemap_set_flip(thepit_solid_tilemap, flip);
-
+	tilemap_set_flip(thepit_tilemap, thepit_flip_screen_y ? TILEMAP_FLIPY : 0);
+	tilemap_set_flip(thepit_solid_tilemap, thepit_flip_screen_y ? TILEMAP_FLIPY : 0);
 }
 
 
@@ -232,11 +219,11 @@ READ8_HANDLER( thepit_input_port_0_r )
        horizontal flip switch. (This is how the real PCB does it) */
 	if (thepit_flip_screen_x)
 	{
-		return input_port_read(space->machine, "IN2");
+		return input_port_read_indexed(machine, 3);
 	}
 	else
 	{
-		return input_port_read(space->machine, "IN0");
+		return input_port_read_indexed(machine, 0);
 	}
 }
 
@@ -287,11 +274,12 @@ static void draw_sprites(running_machine *machine,
 			/* sprites 0-3 are drawn one pixel down */
 			if (offs < 16) y++;
 
-			drawgfx_transpen(bitmap, thepit_flip_screen_x ? &spritevisibleareaflipx : &spritevisiblearea,
-					machine->gfx[2 * graphics_bank + 1],
+			drawgfx(bitmap, machine->gfx[2 * graphics_bank + 1],
 					thepit_spriteram[offs + 1] & 0x3f,
 					thepit_spriteram[offs + 2],
-					flipx, flipy, x, y, 0);
+					flipx, flipy, x, y,
+					thepit_flip_screen_x ? &spritevisibleareaflipx : &spritevisiblearea,
+					TRANSPARENCY_PEN, 0);
 		}
 	}
 }
@@ -303,14 +291,8 @@ VIDEO_UPDATE( thepit )
 
 	for (offs = 0; offs < 32; offs++)
 	{
-		int xshift = thepit_flip_screen_x ? 128 : 0;
-		int yshift = thepit_flip_screen_y ? -8 : 0;
-
-		tilemap_set_scrollx(thepit_tilemap, offs, xshift);
-		tilemap_set_scrollx(thepit_solid_tilemap, offs, xshift);
-
-		tilemap_set_scrolly(thepit_tilemap, offs, yshift + thepit_attributesram[offs << 1]);
-		tilemap_set_scrolly(thepit_solid_tilemap, offs, yshift + thepit_attributesram[offs << 1]);
+		tilemap_set_scrolly(thepit_tilemap, offs, thepit_attributesram[offs << 1]);
+		tilemap_set_scrolly(thepit_solid_tilemap, offs, thepit_attributesram[offs << 1]);
 	}
 
 	/* low priority tiles */

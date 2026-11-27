@@ -97,7 +97,7 @@ static TILEMAP_MAPPER( tilemap_scan )
 
 static TILE_GET_INFO( bg_get_tile_info )
 {
-	UINT8 *rom = memory_region(machine, "gfx4");
+	UINT8 *rom = memory_region(REGION_GFX4);
 	int code = rom[tile_index | (bg_select << 10)];
 	/* when the background is "disabled", it is actually still drawn, but using
        a color code that makes all pixels black. There are pullups setting the
@@ -134,9 +134,9 @@ static TILE_GET_INFO( tx_get_tile_info )
        characters when screen is flipped, we have to flip them back. */
 	SET_TILE_INFO(
 			0,
-			(code & 0x7f) | (flip_screen_get(machine) ? 0x80 : 0),
+			(code & 0x7f) | (flip_screen_get() ? 0x80 : 0),
 			color,
-			flip_screen_get(machine) ? TILE_FLIPX : 0);
+			flip_screen_get() ? TILE_FLIPX : 0);
 }
 
 
@@ -149,8 +149,8 @@ static TILE_GET_INFO( tx_get_tile_info )
 
 VIDEO_START( digdug )
 {
-	bg_tilemap = tilemap_create(machine, bg_get_tile_info,tilemap_scan,     8,8,36,28);
-	tx_tilemap = tilemap_create(machine, tx_get_tile_info,tilemap_scan,8,8,36,28);
+	bg_tilemap = tilemap_create(bg_get_tile_info,tilemap_scan,     8,8,36,28);
+	tx_tilemap = tilemap_create(tx_get_tile_info,tilemap_scan,8,8,36,28);
 
 	tilemap_set_transparent_pen(tx_tilemap, 0);
 
@@ -158,10 +158,10 @@ VIDEO_START( digdug )
 	spriteram_2 = digdug_posram + 0x380;
 	spriteram_3 = digdug_flpram + 0x380;
 
-	state_save_register_global(machine, bg_select);
-	state_save_register_global(machine, tx_color_mode);
-	state_save_register_global(machine, bg_disable);
-	state_save_register_global(machine, bg_color_bank);
+	state_save_register_global(bg_select);
+	state_save_register_global(tx_color_mode);
+	state_save_register_global(bg_disable);
+	state_save_register_global(bg_color_bank);
 }
 
 
@@ -235,7 +235,7 @@ WRITE8_HANDLER( digdug_PORT_w )
 			break;
 
 		case 7:	/* FLIP */
-			flip_screen_set(space->machine, data & 1);
+			flip_screen_set(data & 1);
 			break;
 	}
 }
@@ -277,32 +277,33 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap, const recta
 		if (size)
 			sprite = (sprite & 0xc0) | ((sprite & ~0xc0) << 2);
 
-		sy -= 16 * size;
-		sy = (sy & 0xff) - 32;	// fix wraparound
-
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			flipx ^= 1;
 			flipy ^= 1;
-			sy += 48;
 		}
+
+		sy -= 16 * size;
+		sy = (sy & 0xff) - 32;	// fix wraparound
 
 		for (y = 0;y <= size;y++)
 		{
 			for (x = 0;x <= size;x++)
 			{
 				UINT32 transmask = colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0x1f);
-				drawgfx_transmask(bitmap,&spritevisiblearea,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 					sprite + gfx_offs[y ^ (size * flipy)][x ^ (size * flipx)],
 					color,
 					flipx,flipy,
-					((sx + 16*x) & 0xff), sy + 16*y,transmask);
+					((sx + 16*x) & 0xff), sy + 16*y,
+					&spritevisiblearea,TRANSPARENCY_PENS,transmask);
 				/* wraparound */
-				drawgfx_transmask(bitmap,&spritevisiblearea,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 					sprite + gfx_offs[y ^ (size * flipy)][x ^ (size * flipx)],
 					color,
 					flipx,flipy,
-					((sx + 16*x) & 0xff) + 0x100, sy + 16*y,transmask);
+					((sx + 16*x) & 0xff) + 0x100, sy + 16*y,
+					&spritevisiblearea,TRANSPARENCY_PENS,transmask);
 			}
 		}
 	}

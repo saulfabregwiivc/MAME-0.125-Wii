@@ -70,8 +70,8 @@ static TILE_GET_INFO( trojan_get_bg1_tile_info )
 static TILE_GET_INFO( get_bg2_tile_info )
 {
 	int code, color;
-	UINT8 *rom = memory_region(machine, "gfx5");
-	int mask = memory_region_length(machine, "gfx5") - 1;
+	UINT8 *rom = memory_region(REGION_GFX5);
+	int mask = memory_region_length(REGION_GFX5) - 1;
 
 	tile_index = (tile_index + bg2_image * 0x20) & mask;
 	code = rom[tile_index];
@@ -91,17 +91,17 @@ static TILE_GET_INFO( get_bg2_tile_info )
 
 VIDEO_START( lwings )
 {
-	fg_tilemap  = tilemap_create(machine, get_fg_tile_info,        tilemap_scan_rows, 8, 8,32,32);
-	bg1_tilemap = tilemap_create(machine, lwings_get_bg1_tile_info,tilemap_scan_cols,     16,16,32,32);
+	fg_tilemap  = tilemap_create(get_fg_tile_info,        tilemap_scan_rows, 8, 8,32,32);
+	bg1_tilemap = tilemap_create(lwings_get_bg1_tile_info,tilemap_scan_cols,     16,16,32,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,3);
 }
 
 VIDEO_START( trojan )
 {
-	fg_tilemap  = tilemap_create(machine, get_fg_tile_info,        tilemap_scan_rows,    8, 8,32,32);
-	bg1_tilemap = tilemap_create(machine, trojan_get_bg1_tile_info,tilemap_scan_cols,         16,16,32,32);
-	bg2_tilemap = tilemap_create(machine, get_bg2_tile_info,       get_bg2_memory_offset,    16,16,32,16);
+	fg_tilemap  = tilemap_create(get_fg_tile_info,        tilemap_scan_rows,    8, 8,32,32);
+	bg1_tilemap = tilemap_create(trojan_get_bg1_tile_info,tilemap_scan_cols,         16,16,32,32);
+	bg2_tilemap = tilemap_create(get_bg2_tile_info,       get_bg2_memory_offset,    16,16,32,16);
 
 		tilemap_set_transparent_pen(fg_tilemap,3);
 		tilemap_set_transmask(bg1_tilemap,0,0xffff,0x0001); /* split type 0 is totally transparent in front half */
@@ -203,7 +203,7 @@ static void lwings_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
 			flipx = buffered_spriteram[offs + 1] & 0x02;
 			flipy = buffered_spriteram[offs + 1] & 0x04;
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				sx = 240 - sx;
 				sy = 240 - sy;
@@ -211,10 +211,11 @@ static void lwings_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
 				flipy = !flipy;
 			}
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			drawgfx(bitmap,machine->gfx[2],
 					code,color,
 					flipx,flipy,
-					sx,sy,15);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,15);
 		}
 	}
 }
@@ -251,7 +252,7 @@ static void trojan_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
 				flipy = 1;
 			}
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				sx = 240 - sx;
 				sy = 240 - sy;
@@ -259,10 +260,11 @@ static void trojan_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
 				flipy = !flipy;
 			}
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			drawgfx(bitmap,machine->gfx[2],
 					code,color,
 					flipx,flipy,
-					sx,sy,15);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,15);
 		}
 	}
 }
@@ -287,7 +289,5 @@ VIDEO_UPDATE( trojan )
 
 VIDEO_EOF( lwings )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
-	buffer_spriteram_w(space, 0, 0);
+	buffer_spriteram_w(machine,0,0);
 }

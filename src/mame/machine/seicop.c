@@ -48,9 +48,6 @@
 
 #include "driver.h"
 #include "audio/seibu.h"
-#include "includes/legionna.h"
-#include "includes/raiden2.h"
-#include "machine/seicop.h"
 
 #define seibu_cop_log logerror
 
@@ -73,7 +70,13 @@ static UINT16 cop_clearfill_lasttrigger = 0;
 
 static UINT16 copd2_offs = 0;
 
-static void copd2_set_tableoffset(running_machine *machine, UINT16 data)
+extern UINT16* legionna_scrollram16;
+extern UINT8 sdgndmrb_pri_n;
+extern void heatbrl_setgfxbank(UINT16 data);
+extern void denjinmk_setgfxbank(UINT16 data);
+extern UINT16 legionna_layer_disable;
+
+void copd2_set_tableoffset(UINT16 data, running_machine *machine)
 {
 	logerror("mcu_offs %04x\n", data);
 	copd2_offs = data;
@@ -86,62 +89,58 @@ static void copd2_set_tableoffset(running_machine *machine, UINT16 data)
 	copd2_table_3[copd2_offs/8] = cop_43a;
 	copd2_table_4[copd2_offs/8] = cop_43c;
 
-/* Uncommented until actively worked on
-    {
-        FILE *fp;
-        char filename[256];
-        sprintf(filename,"copdat_%s.table2", machine->gamedrv->name);
-        fp=fopen(filename, "w+b");
-        if (fp)
-        {
-            fwrite(copd2_table_2, 0x200/8, 1, fp);
-            fclose(fp);
-        }
-    }
-    {
-        FILE *fp;
-        char filename[256];
-        sprintf(filename,"copdat_%s.table3", machine->gamedrv->name);
-        fp=fopen(filename, "w+b");
-        if (fp)
-        {
-            fwrite(copd2_table_3, 0x200/8, 1, fp);
-            fclose(fp);
-        }
-    }
-    {
-        FILE *fp;
-        char filename[256];
-        sprintf(filename,"copdat_%s.table4", machine->gamedrv->name);
-        fp=fopen(filename, "w+b");
-        if (fp)
-        {
-            fwrite(copd2_table_4, 0x200/8, 1, fp);
-            fclose(fp);
-        }
-    }
-*/
+	{
+		FILE *fp;
+		char filename[256];
+		sprintf(filename,"copdat_%s.table2", machine->gamedrv->name);
+		fp=fopen(filename, "w+b");
+		if (fp)
+		{
+			fwrite(copd2_table_2, 0x200/8, 1, fp);
+			fclose(fp);
+		}
+	}
+	{
+		FILE *fp;
+		char filename[256];
+		sprintf(filename,"copdat_%s.table3", machine->gamedrv->name);
+		fp=fopen(filename, "w+b");
+		if (fp)
+		{
+			fwrite(copd2_table_3, 0x200/8, 1, fp);
+			fclose(fp);
+		}
+	}
+	{
+		FILE *fp;
+		char filename[256];
+		sprintf(filename,"copdat_%s.table4", machine->gamedrv->name);
+		fp=fopen(filename, "w+b");
+		if (fp)
+		{
+			fwrite(copd2_table_4, 0x200/8, 1, fp);
+			fclose(fp);
+		}
+	}
 
 }
 
-static void copd2_set_tabledata(running_machine *machine, UINT16 data)
+void copd2_set_tabledata(UINT16 data, running_machine *machine)
 {
 	copd2_table[copd2_offs] = data;
 	logerror("mcu_data %04x\n", data);
 
-/* Uncommented until actively worked on
-    {
-        FILE *fp;
-        char filename[256];
-        sprintf(filename,"copdat_%s.data", machine->gamedrv->name);
-        fp=fopen(filename, "w+b");
-        if (fp)
-        {
-            fwrite(copd2_table, 0x200, 1, fp);
-            fclose(fp);
-        }
-    }
-*/
+	{
+		FILE *fp;
+		char filename[256];
+		sprintf(filename,"copdat_%s.data", machine->gamedrv->name);
+		fp=fopen(filename, "w+b");
+		if (fp)
+		{
+			fwrite(copd2_table, 0x200, 1, fp);
+			fclose(fp);
+		}
+	}
 }
 
 
@@ -152,7 +151,7 @@ static UINT8 dma_status;
 static UINT32 dma_src;
 static UINT16 prot_data[2],dma_size;
 /*Number protection*//*Heated Barrel,SD Gundam,Godzilla,Denjin Makai*/
-//static UINT32 prot_bcd[4];
+static UINT32 prot_bcd[4];
 /*Hit check protection*//*Legionnaire,Heated Barrel,SD Gundam*/
 static UINT8 xy_check;
 
@@ -161,29 +160,63 @@ static UINT8 xy_check;
 
 #define CRT_MODE(_x_,_y_,_flip_) \
 	{ \
-	rectangle visarea = *video_screen_get_visible_area(space->machine->primary_screen); \
+	rectangle visarea = *video_screen_get_visible_area(machine->primary_screen); \
 	visarea.min_x = 0; \
 	visarea.max_x = _x_-1; \
 	visarea.min_y = 0; \
 	visarea.max_y = _y_-1; \
-	video_screen_configure(space->machine->primary_screen, _x_, _y_, &visarea, video_screen_get_frame_period(space->machine->primary_screen).attoseconds ); \
-	flip_screen_set(space->machine, _flip_); \
+	video_screen_configure(machine->primary_screen, _x_, _y_, &visarea, video_screen_get_frame_period(machine->primary_screen).attoseconds ); \
+	flip_screen_set(_flip_); \
 	} \
+
+/*TODO: numbers over 65535?*/
+static UINT32 protection_bcd_jsr(UINT16 prot_data)
+{
+	UINT32 res,bcd_data;
+
+	res = 0;
+	bcd_data = prot_data;
+	while(bcd_data > 0)
+	{
+		if(bcd_data > 999)
+		{
+			res+=0x01000000;
+			bcd_data-=1000;
+		}
+		else if(bcd_data > 99)
+		{
+			res+=0x00010000;
+			bcd_data-=100;
+		}
+		else if(bcd_data > 9)
+		{
+			res+=0x00000100;
+			bcd_data-=10;
+		}
+		else
+		{
+			res++;
+			bcd_data--;
+		}
+	}
+
+	return res & 0x0f0f0f0f;
+}
 
 /*TODO: -move x-axis limits,to calculate basing on the screen xy-axis values*/
 /*      -the second value should be end of calculation (in other words,check everything between the two values) */
 #define PLAYER 0
 #define ENEMY 1
-static void protection_move_jsr(const address_space *space,UINT32 work_ram,UINT8 k)
+static void protection_move_jsr(UINT32 work_ram,UINT8 k)
 {
 	static UINT32 move_data,x_data,y_data;
 	/*Read the movement data to execute*/
-	move_data = ((memory_read_word(space, work_ram+0x34)<<16) & 0xffff0000) |
-	             (memory_read_word(space, work_ram+0x36) & 0xffff);
+	move_data = ((program_read_word(work_ram+0x34)<<16) & 0xffff0000) |
+	             (program_read_word(work_ram+0x36) & 0xffff);
 
 	/*Read the x/y axis of the sprite to change*/
-	x_data = (memory_read_word(space, work_ram+0x8));
-	y_data = (memory_read_word(space, work_ram+0x4));
+	x_data = (program_read_word(work_ram+0x8));
+	y_data = (program_read_word(work_ram+0x4));
 	/*it's bit sensitive AFAIK*/
 	/*move_data hi-word on player
       $17 = walk floor
@@ -225,22 +258,22 @@ static void protection_move_jsr(const address_space *space,UINT32 work_ram,UINT8
 			break;
 	}
 	/*Write the new values to the sprite x/y data*/
-	memory_write_word(space, work_ram+0x8,x_data);
-	memory_write_word(space, work_ram+0x4,y_data);
+	program_write_word(work_ram+0x8,x_data);
+	program_write_word(work_ram+0x4,y_data);
 }
 
 
 static UINT16 hit_check;
 
-static void protection_hit_jsr(const address_space *space,UINT32 work_ram1,UINT32 work_ram2)
+static void protection_hit_jsr(UINT32 work_ram1,UINT32 work_ram2)
 {
 	int x1,y1,x2,y2/*,hit1,hit2*/;
-	x1 = (memory_read_word(space, work_ram1+0x8));
-	y1 = (memory_read_word(space, work_ram1+0x4));
-	//hit1 = (memory_read_word(space, work_ram1-));//this sprite is attacking
-	x2 = (memory_read_word(space, work_ram2+0x8));
-	y2 = (memory_read_word(space, work_ram2+0x4));
-	//hit2 = (memory_read_word(space));
+	x1 = (program_read_word(work_ram1+0x8));
+	y1 = (program_read_word(work_ram1+0x4));
+	//hit1 = (program_read_word(work_ram1-));//this sprite is attacking
+	x2 = (program_read_word(work_ram2+0x8));
+	y2 = (program_read_word(work_ram2+0x4));
+	//hit2 = (program_read_word());
 
 	popmessage("%08x:x=%04x y=%04x %08x:x=%04x y=%04x",work_ram1,x1,y1,work_ram2,x2,y2);
 
@@ -254,46 +287,46 @@ static void protection_hit_jsr(const address_space *space,UINT32 work_ram1,UINT3
 }
 
 /*directional movement protection*/
-static void moveprot_jsr(const address_space *space)
+static void moveprot_jsr(void)
 {
 	static INT16 x_axis,y_axis;
 	static UINT16 move_data,distance,move_type;
-	move_data = memory_read_word(space, cop_register[0]+0x36);
-	x_axis = memory_read_word(space, cop_register[0]+0x08);
-	y_axis = memory_read_word(space, cop_register[0]+0x04);
+	move_data = program_read_word(cop_register[0]+0x36);
+	x_axis = program_read_word(cop_register[0]+0x08);
+	y_axis = program_read_word(cop_register[0]+0x04);
 
 	distance = (move_data & 0xf);
 	move_type = (move_data & 0xf0)>>4;
 	switch(move_type)
 	{
 		case 0x0f://right
-			memory_write_word(space, cop_register[0]+0x08,x_axis+distance);
-			//memory_write_word(space, 0x110004,);
+			program_write_word(cop_register[0]+0x08,x_axis+distance);
+			//program_write_word(0x110004,);
 			break;
 		case 0x0b://up
-			memory_write_word(space, cop_register[0]+0x04,y_axis-distance);
+			program_write_word(cop_register[0]+0x04,y_axis-distance);
 			break;
 		case 0x07://left
-			memory_write_word(space, cop_register[0]+0x08,x_axis-distance);
+			program_write_word(cop_register[0]+0x08,x_axis-distance);
 			break;
 		case 0x03://down
-			memory_write_word(space, cop_register[0]+0x04,y_axis+distance);
+			program_write_word(cop_register[0]+0x04,y_axis+distance);
 			break;
 		case 0x0d://up-right
-			memory_write_word(space, cop_register[0]+0x08,x_axis+distance);
-			memory_write_word(space, cop_register[0]+0x04,y_axis-distance);
+			program_write_word(cop_register[0]+0x08,x_axis+distance);
+			program_write_word(cop_register[0]+0x04,y_axis-distance);
 			break;
 		case 0x09://up-left
-			memory_write_word(space, cop_register[0]+0x04,y_axis-distance);
-			memory_write_word(space, cop_register[0]+0x08,x_axis-distance);
+			program_write_word(cop_register[0]+0x04,y_axis-distance);
+			program_write_word(cop_register[0]+0x08,x_axis-distance);
 			break;
 		case 0x01://down-right
-			memory_write_word(space, cop_register[0]+0x04,y_axis+distance);
-			memory_write_word(space, cop_register[0]+0x08,x_axis+distance);
+			program_write_word(cop_register[0]+0x04,y_axis+distance);
+			program_write_word(cop_register[0]+0x08,x_axis+distance);
 			break;
 		case 0x05://down-left
-			memory_write_word(space, cop_register[0]+0x04,y_axis+distance);
-			memory_write_word(space, cop_register[0]+0x08,x_axis-distance);
+			program_write_word(cop_register[0]+0x04,y_axis+distance);
+			program_write_word(cop_register[0]+0x08,x_axis-distance);
 			break;
 		default:
 			logerror("Warning: \"0x205\" command called with move_type parameter = %02x\n",move_type);
@@ -301,11 +334,11 @@ static void moveprot_jsr(const address_space *space)
 			//down-right
 			//down-left
 	}
-	//memory_write_word(space, 0x110008,x_axis+tmp);
-	//memory_write_word(space, 0x110004,y_axis+tmp);
+	//program_write_word(0x110008,x_axis+tmp);
+	//program_write_word(0x110004,y_axis+tmp);
 
-	//memory_write_word(space, 0x110008,x_axis);
-	//memory_write_word(space, 0x110004,y_axis);
+	//program_write_word(0x110008,x_axis);
+	//program_write_word(0x110004,y_axis);
 }
 
 /*
@@ -320,13 +353,13 @@ static void moveprot_jsr(const address_space *space)
 
 */
 /*sprite "look" protection*/
-static void move2prot_jsr(const address_space *space)
+static void move2prot_jsr(void)
 {
 	static INT16 x_pl,y_pl,x_en,y_en,res;
-	x_pl = memory_read_word(space, cop_register[1]+0x8);
-	y_pl = memory_read_word(space, cop_register[1]+0x4);
-	x_en = memory_read_word(space, cop_register[0]+0x8);
-	y_en = memory_read_word(space, cop_register[0]+0x4);
+	x_pl = program_read_word(cop_register[1]+0x8);
+	y_pl = program_read_word(cop_register[1]+0x4);
+	x_en = program_read_word(cop_register[0]+0x8);
+	y_en = program_read_word(cop_register[0]+0x4);
 
 	res = 0;
 	if(x_en > x_pl)
@@ -338,37 +371,37 @@ static void move2prot_jsr(const address_space *space)
 	//if(y_en > y_pl)
 	//  res|=0x40;
 
-	memory_write_word(space, cop_register[0]+0x36,res);
+	program_write_word(cop_register[0]+0x36,res);
 }
 
 #ifdef UNUSED_FUNCTION
 /*"To point" movement protection*/
-static void move3x_prot_jsr(const address_space *space)
+static void move3x_prot_jsr(void)
 {
 	static INT16 x_pl,x_en,x_dis;
-	x_pl = memory_read_word(space, cop_register[1]+0x8);
-	x_en = memory_read_word(space, cop_register[0]+0x8);
-	x_dis = ((memory_read_word(space, cop_register[0]+0x34) & 0xf0) >> 4);
+	x_pl = program_read_word(cop_register[1]+0x8);
+	x_en = program_read_word(cop_register[0]+0x8);
+	x_dis = ((program_read_word(cop_register[0]+0x34) & 0xf0) >> 4);
 
 	if(x_en > x_pl)
 		x_dis^=0xffff;
 
-	memory_write_word(space, cop_register[0]+0x36,-0x40);/*enable command*/
-	memory_write_word(space, cop_register[0]+0x14,x_dis);
+	program_write_word(cop_register[0]+0x36,-0x40);/*enable command*/
+	program_write_word(cop_register[0]+0x14,x_dis);
 }
 
-static void move3y_prot_jsr(const address_space *space)
+static void move3y_prot_jsr(void)
 {
 	static INT16 y_pl,y_en,y_dis;
-	y_pl = memory_read_word(space, cop_register[1]+0x4);
-	y_en = memory_read_word(space, cop_register[0]+0x4);
-	y_dis = (memory_read_word(space, cop_register[0]+0x34) & 0xf);
+	y_pl = program_read_word(cop_register[1]+0x4);
+	y_en = program_read_word(cop_register[0]+0x4);
+	y_dis = (program_read_word(cop_register[0]+0x34) & 0xf);
 
 	if(y_en > y_pl)
 		y_dis^=0xffff;
 
-	memory_write_word(space, cop_register[0]+0x36,-0x80);/*enable command*/
-	memory_write_word(space, cop_register[0]+0x10,y_dis);
+	program_write_word(cop_register[0]+0x36,-0x80);/*enable command*/
+	program_write_word(cop_register[0]+0x10,y_dis);
 }
 #endif
 
@@ -473,7 +506,7 @@ x/y check [2]
 
 static UINT16 s_i;
 
-static void dma_transfer(const address_space *space)
+static void dma_transfer(void)
 {
 	static UINT16 rel_xy;
 	static UINT16 abs_x,abs_y;
@@ -482,20 +515,20 @@ static void dma_transfer(const address_space *space)
 	//for(s_i = dma_size;s_i > 0;s_i--)
 	{
 		/*Sprite Color*/
-		param = memory_read_word(space, 0x100400) & 0x3f;
+		param = program_read_word(0x100400) & 0x3f;
 		/*Write the entire parameters [offs+0]*/
-		memory_write_word(space, cop_register[5]+4,memory_read_word(space, dma_src) + param);
+		program_write_word(cop_register[5]+4,program_read_word(dma_src) + param);
 		/*Sprite Priority (guess)*/
-		//param = ((memory_read_word(space, 0x100400) & 0x40) ? 0x4000 : 0);
+		//param = ((program_read_word(0x100400) & 0x40) ? 0x4000 : 0);
 		/*Write the sprite number [offs+1]*/
-		memory_write_word(space, cop_register[5]+6,memory_read_word(space, dma_src+2));
+		program_write_word(cop_register[5]+6,program_read_word(dma_src+2));
 		/*Sprite Relative x/y coords*/
-		rel_xy = memory_read_word(space, dma_src+4); /*???*/
+		rel_xy = program_read_word(dma_src+4); /*???*/
 		/*temporary hardwired,it should point to 0x4c0/0x4a0*/
-		abs_x = (memory_read_word(space, 0x110008) - memory_read_word(space, 0x10048e));
-		abs_y = (memory_read_word(space, 0x110004) - memory_read_word(space, 0x10048c));
-		memory_write_word(space, cop_register[5]+8,((rel_xy & 0x7f) + (abs_x) - ((rel_xy & 0x80) ? 0x80 : 0)) & 0x1ff);
-		memory_write_word(space, cop_register[5]+10,(((rel_xy & 0x7f00) >> 8) + (abs_y) + (0x10) - ((rel_xy & 0x8000) ? 0x80 : 0)) & 0x1ff);
+		abs_x = (program_read_word(0x110008) - program_read_word(0x10048e));
+		abs_y = (program_read_word(0x110004) - program_read_word(0x10048c));
+		program_write_word(cop_register[5]+8,((rel_xy & 0x7f) + (abs_x) - ((rel_xy & 0x80) ? 0x80 : 0)) & 0x1ff);
+		program_write_word(cop_register[5]+10,(((rel_xy & 0x7f00) >> 8) + (abs_y) + (0x10) - ((rel_xy & 0x8000) ? 0x80 : 0)) & 0x1ff);
 		cop_register[5]+=8;
 		dma_src+=6;
 	}
@@ -503,7 +536,7 @@ static void dma_transfer(const address_space *space)
 
 
 /*
-    switch(memory_read_word(space, cop_register[2]))
+    switch(program_read_word(cop_register[2]))
     {
         case 0xb4: xparam = 0x0c/2; break;
         case 0xb8: xparam = 0x10/2; break;
@@ -530,23 +563,23 @@ static UINT16 check_calc(UINT16 param)
 	return num;
 }
 
-static UINT16 hit_check_jsr(const address_space *space)
+static UINT16 hit_check_jsr(void)
 {
 	static INT16 xsrc,xdst,ysrc,ydst,xparam,yparam;
-	xsrc = (memory_read_word(space, 0x110008));
-	ysrc = (memory_read_word(space, 0x110004));
-	xdst = (memory_read_word(space, 0x110048));
-	ydst = (memory_read_word(space, 0x110044));
+	xsrc = (program_read_word(0x110008));
+	ysrc = (program_read_word(0x110004));
+	xdst = (program_read_word(0x110048));
+	ydst = (program_read_word(0x110044));
 
 	/*Here we check the destination sprite width*/
 	/*0x4a4/0x4c4*/
-	xparam = check_calc(memory_read_word(space, cop_register[2]));
+	xparam = check_calc(program_read_word(cop_register[2]));
 	/*Here we check the destination sprite height*/
 	/*0x4a6/0x4c6*/
-	yparam = check_calc(memory_read_word(space, cop_register[3]));
+	yparam = check_calc(program_read_word(cop_register[3]));
 
 	if(!xparam || !yparam)
-		popmessage("SRC:%04x %04x DST:%04x %04x V:%08x %08x",xsrc,ysrc,xdst,ydst,memory_read_word(space, cop_register[2]),memory_read_word(space, cop_register[3]));
+		popmessage("SRC:%04x %04x DST:%04x %04x V:%08x %08x",xsrc,ysrc,xdst,ydst,program_read_word(cop_register[2]),program_read_word(cop_register[3]));
 	if(xdst >= (xsrc-xparam) && ydst >= (ysrc-yparam) &&
 	   xdst <= (xsrc+xparam) && ydst <= (ysrc+yparam))
 		return 0;//sprites collide
@@ -566,17 +599,17 @@ static UINT16 hit_check_jsr(const address_space *space)
 /*Heated Barrel*/
 /*command 0x8100 will check for the direction of the sprite*/
 /*command 0x8900 will check the "point" movement*/
-static void cop2_move3_prot(const address_space *space)
+static void cop2_move3_prot(void)
 {
 	static INT16 x_pl,x_en;
 	static INT16 y_pl,y_en;
 	static INT16 x_dis,y_dis;
 	static INT16 dir,dis;
-	x_pl = memory_read_word(space, cop_register[1]+0x8);
-	x_en = memory_read_word(space, cop_register[0]+0x8);
-	dis = ((memory_read_word(space, cop_register[0]+0x34) & 0xf0) >> 4);
-	y_pl = memory_read_word(space, cop_register[1]+0x4);
-	y_en = memory_read_word(space, cop_register[0]+0x4);
+	x_pl = program_read_word(cop_register[1]+0x8);
+	x_en = program_read_word(cop_register[0]+0x8);
+	dis = ((program_read_word(cop_register[0]+0x34) & 0xf0) >> 4);
+	y_pl = program_read_word(cop_register[1]+0x4);
+	y_en = program_read_word(cop_register[0]+0x4);
 
 	/*
     xxxx ---- select the direction of the enemy sprite
@@ -615,7 +648,7 @@ static void cop2_move3_prot(const address_space *space)
 			dir = DOWN;
 	}
 
-	memory_write_word(space, cop_register[0]+0x36,dir);
+	program_write_word(cop_register[0]+0x36,dir);
 
 	/*TODO*/
 	x_dis = (x_pl-x_en);
@@ -639,12 +672,12 @@ static void cop2_move3_prot(const address_space *space)
 	//if(x_en > x_pl)
 	//  x_dis^=0xffff;
 
-	memory_write_word(space, cop_register[0]+0x10,y_dis);
-	memory_write_word(space, cop_register[0]+0x14,x_dis);
+	program_write_word(cop_register[0]+0x10,y_dis);
+	program_write_word(cop_register[0]+0x14,x_dis);
 }
 
 /**/
-static UINT16 cop2_hit_prot(const address_space *space)
+static UINT16 cop2_hit_prot(void)
 {
 	static INT16 xsrc,xdst;
 	static INT16 ysrc,ydst;
@@ -652,13 +685,13 @@ static UINT16 cop2_hit_prot(const address_space *space)
 	static INT16 param1,param2;
 	static INT16 val;
 
-	param1 = memory_read_word(space, cop_register[2]);
-	param2 = memory_read_word(space, cop_register[3]);
+	param1 = program_read_word(cop_register[2]);
+	param2 = program_read_word(cop_register[3]);
 
-	xsrc = memory_read_word(space, cop_register[0]+0x8) + memory_read_word(space, cop_register[0]+0x14);
-	ysrc = memory_read_word(space, cop_register[0]+0x4) + memory_read_word(space, cop_register[0]+0x10);
-	xdst = memory_read_word(space, cop_register[1]+0x8) + memory_read_word(space, cop_register[1]+0x14);
-	ydst = memory_read_word(space, cop_register[1]+0x4) + memory_read_word(space, cop_register[1]+0x10);
+	xsrc = program_read_word(cop_register[0]+0x8) + program_read_word(cop_register[0]+0x14);
+	ysrc = program_read_word(cop_register[0]+0x4) + program_read_word(cop_register[0]+0x10);
+	xdst = program_read_word(cop_register[1]+0x8) + program_read_word(cop_register[1]+0x14);
+	ydst = program_read_word(cop_register[1]+0x4) + program_read_word(cop_register[1]+0x10);
 
 //  xp = (param1 & 0x00f0) >> 4;
 //  yp = (param1 & 0x0f00) >> 8;
@@ -683,14 +716,14 @@ static UINT16 cop2_hit_prot(const address_space *space)
 		return 3;
 }
 
-static void cop2_move2_prot(const address_space *space)
+static void cop2_move2_prot(void)
 {
 	static INT16 xsrc,ysrc;
 	static INT16 param2;
 
-	xsrc = memory_read_word(space, cop_register[0]+0x14);
-	ysrc = memory_read_word(space, cop_register[0]+0x10);
-	param2 = memory_read_word(space, cop_register[3]);
+	xsrc = program_read_word(cop_register[0]+0x14);
+	ysrc = program_read_word(cop_register[0]+0x10);
+	param2 = program_read_word(cop_register[3]);
 
 	switch(param2)
 	{
@@ -704,8 +737,8 @@ static void cop2_move2_prot(const address_space *space)
 		case 0x18:  ysrc++; xsrc++; break; //down-right
 	}
 
-	memory_write_word(space, cop_register[0]+0x14,xsrc);
-	memory_write_word(space, cop_register[0]+0x10,ysrc);
+	program_write_word(cop_register[0]+0x14,xsrc);
+	program_write_word(cop_register[0]+0x10,ysrc);
 }
 
 
@@ -726,7 +759,7 @@ READ16_HANDLER( copdxbl_0_r )
 	{
 		default:
 		{
-			logerror("%06x: COPX unhandled read returning %04x from offset %04x\n", cpu_get_pc(space->cpu), retvalue, offset*2);
+			logerror("%06x: COPX unhandled read returning %04x from offset %04x\n", activecpu_get_pc(), retvalue, offset*2);
 			return retvalue;
 		}
 
@@ -735,11 +768,11 @@ READ16_HANDLER( copdxbl_0_r )
 		//case (0x5b4/2):
 		//  return cop_mcu_ram[offset];
 
-		case (0x700/2): return input_port_read(space->machine, "DSW1");
-		case (0x704/2):	return input_port_read(space->machine, "PLAYERS12");
-		case (0x708/2):	return input_port_read(space->machine, "PLAYERS34");
-		case (0x70c/2):	return input_port_read(space->machine, "SYSTEM");
-		case (0x71c/2): return input_port_read(space->machine, "DSW2");
+		case (0x700/2): return input_port_read_indexed(machine,1);
+		case (0x704/2):	return input_port_read_indexed(machine,2);
+		case (0x708/2):	return input_port_read_indexed(machine,4);
+		case (0x70c/2):	return input_port_read_indexed(machine,3);
+		case (0x71c/2): return input_port_read_indexed(machine,5);
 	}
 }
 
@@ -752,7 +785,7 @@ WRITE16_HANDLER( copdxbl_0_w )
 
 		default:
 		{
-			logerror("%06x: COPX unhandled write data %04x at offset %04x\n", cpu_get_pc(space->cpu), data, offset*2);
+			logerror("%06x: COPX unhandled write data %04x at offset %04x\n", activecpu_get_pc(), data, offset*2);
 			break;
 		}
 
@@ -838,10 +871,11 @@ WRITE16_HANDLER( copdxbl_0_w )
 		case (0x66c/2): { legionna_scrollram16[6] = cop_mcu_ram[offset] - 0x1f0; break; }
 		case (0x66e/2): { legionna_scrollram16[7] = cop_mcu_ram[offset]; break; }
 
-		case (0x740/2):
+		/*WRONG*/
+		case (0x65c/2):
 		{
-			soundlatch_w(space, 0, data & 0xff);
-			cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_NMI, PULSE_LINE );
+			soundlatch_w(machine,1,data&0xff);
+			cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE );
 			break;
 		}
 		/*video regs (not scrollram,something else)*/
@@ -857,8 +891,8 @@ WRITE16_HANDLER( copdxbl_0_w )
 		/*bootleg sound HW*/
 		/*case (0x740/2):
         {
-            soundlatch_w(space, 1, data & 0x00ff);
-            cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_NMI, PULSE_LINE );
+            soundlatch_w(1,data&0x00ff);
+            cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE );
             break;
         }*/
 	}
@@ -866,7 +900,7 @@ WRITE16_HANDLER( copdxbl_0_w )
 
 // this still probably contains some useful information, but we should handle
 // things as generically as possible
-#ifdef UNUSED_FUNCTION
+#if 0
 /********************************************************************************************
 
   COPX-D2 simulation
@@ -915,14 +949,14 @@ INLINE void cop_ram_w(cop_state *cop, UINT16 offset, UINT16 data)
 
 INLINE UINT32 r32(offs_t address)
 {
-	return 	(memory_read_word(space, address + 0) << 0) |
-			(memory_read_word(space, address + 2) << 16);
+	return 	(program_read_word(address + 0) << 0) |
+			(program_read_word(address + 2) << 16);
 }
 
 INLINE void w32(offs_t address, UINT32 data)
 {
-	memory_write_word(space, address + 0, data >> 0);
-	memory_write_word(space, address + 2, data >> 16);
+	program_write_word(address + 0, data >> 0);
+	program_write_word(address + 2, data >> 16);
 }
 
 
@@ -959,12 +993,12 @@ WRITE16_HANDLER( raiden2_cop2_w )
 		/* ----- program upload registers ----- */
 
 		case 0x432/2:		/* COP program data */
-			COP_LOG(("%05X:COP Prog Data = %04X\n", cpu_get_pc(space->cpu), data));
+			COP_LOG(("%05X:COP Prog Data = %04X\n", activecpu_get_pc(), data));
 			cop->program[cop_ram_r(cop, 0x434)] = data;
 			break;
 
 		case 0x434/2:		/* COP program address */
-			COP_LOG(("%05X:COP Prog Addr = %04X\n", cpu_get_pc(space->cpu), data));
+			COP_LOG(("%05X:COP Prog Addr = %04X\n", activecpu_get_pc(), data));
 			assert((data & ~0xff) == 0);
 			temp32 = (data & 0xff) / 8;
 			cop->func_value[temp32] = cop_ram_r(cop, 0x438);
@@ -974,15 +1008,15 @@ WRITE16_HANDLER( raiden2_cop2_w )
 			break;
 
 		case 0x438/2:		/* COP program entry value (0,4,5,6,7,8,9,F) */
-			COP_LOG(("%05X:COP Prog Val  = %04X\n", cpu_get_pc(space->cpu), data));
+			COP_LOG(("%05X:COP Prog Val  = %04X\n", activecpu_get_pc(), data));
 			break;
 
 		case 0x43a/2:		/* COP program entry mask */
-			COP_LOG(("%05X:COP Prog Mask = %04X\n", cpu_get_pc(space->cpu), data));
+			COP_LOG(("%05X:COP Prog Mask = %04X\n", activecpu_get_pc(), data));
 			break;
 
 		case 0x43c/2:		/* COP program trigger value */
-			COP_LOG(("%05X:COP Prog Trig = %04X\n", cpu_get_pc(space->cpu), data));
+			COP_LOG(("%05X:COP Prog Trig = %04X\n", activecpu_get_pc(), data));
 			break;
 
 		/* ----- ???? ----- */
@@ -992,13 +1026,13 @@ WRITE16_HANDLER( raiden2_cop2_w )
 			{
 				UINT32 addr = cop_ram_r(cop, 0x478) << 6;
 				int count = (cop_ram_r(cop, 0x47a) + 1) << 5;
-				COP_LOG(("%05X:COP RAM clear from %05X to %05X\n", cpu_get_pc(space->cpu), addr, addr + count));
+				COP_LOG(("%05X:COP RAM clear from %05X to %05X\n", activecpu_get_pc(), addr, addr + count));
 				while (count--)
-					memory_write_byte(space, addr++, 0);
+					program_write_byte(addr++, 0);
 			}
 			else
 			{
-				COP_LOG(("%05X:COP Unknown RAM clear(%04X) = %04X\n", cpu_get_pc(space->cpu), cop_ram_r(cop, 0x47e), data));
+				COP_LOG(("%05X:COP Unknown RAM clear(%04X) = %04X\n", activecpu_get_pc(), cop_ram_r(cop, 0x47e), data));
 			}
 			break;
 
@@ -1009,7 +1043,7 @@ WRITE16_HANDLER( raiden2_cop2_w )
 		case 0x4a4/2:		/* COP register high word */
 		case 0x4a6/2:		/* COP register high word */
 			regnum = (offset) % 4;
-			COP_LOG(("%05X:COP RegHi(%d) = %04X\n", cpu_get_pc(space->cpu), regnum, data));
+			COP_LOG(("%05X:COP RegHi(%d) = %04X\n", activecpu_get_pc(), regnum, data));
 			cop->reg[regnum] = (cop->reg[regnum] & 0x0000ffff) | (data << 16);
 			break;
 
@@ -1018,14 +1052,14 @@ WRITE16_HANDLER( raiden2_cop2_w )
 		case 0x4c4/2:		/* COP register low word */
 		case 0x4c6/2:		/* COP register low word */
 			regnum = (offset) % 4;
-			COP_LOG(("%05X:COP RegLo(%d) = %04X\n", cpu_get_pc(space->cpu), regnum, data));
+			COP_LOG(("%05X:COP RegLo(%d) = %04X\n", activecpu_get_pc(), regnum, data));
 			cop->reg[regnum] = (cop->reg[regnum] & 0xffff0000) | data;
 			break;
 
 		/* ----- program trigger register ----- */
 
 		case 0x500/2:		/* COP trigger */
-			COP_LOG(("%05X:COP Trigger = %04X\n", cpu_get_pc(space->cpu), data));
+			COP_LOG(("%05X:COP Trigger = %04X\n", activecpu_get_pc(), data));
 			for (func = 0; func < ARRAY_LENGTH(cop->func_trigger); func++)
 				if (cop->func_trigger[func] == data)
 				{
@@ -1053,13 +1087,13 @@ WRITE16_HANDLER( raiden2_cop2_w )
 					}
 					break;
 				}
-			logerror("%05X:COP Warning - can't find command - func != ARRAY_LENGTH(cop->func_trigger)\n",  cpu_get_pc(space->cpu));
+			logerror("%05X:COP Warning - can't find command - func != ARRAY_LENGTH(cop->func_trigger)\n",  activecpu_get_pc());
 			break;
 
 		/* ----- other stuff ----- */
 
 		default:		/* unknown */
-			COP_LOG(("%05X:COP Unknown(%04X) = %04X\n", cpu_get_pc(space->cpu), offset*2 + 0x400, data));
+			COP_LOG(("%05X:COP Unknown(%04X) = %04X\n", activecpu_get_pc(), offset*2 + 0x400, data));
 			break;
 	}
 }
@@ -1068,7 +1102,7 @@ WRITE16_HANDLER( raiden2_cop2_w )
 READ16_HANDLER( raiden2_cop2_r )
 {
 	cop_state *cop = &cop_data;
-	COP_LOG(("%05X:COP Read(%04X) = %04X\n", cpu_get_pc(space->cpu), offset*2 + 0x400, cop->ram[offset]));
+	COP_LOG(("%05X:COP Read(%04X) = %04X\n", activecpu_get_pc(), offset*2 + 0x400, cop->ram[offset]));
 	return cop->ram[offset];
 }
 #endif
@@ -1092,43 +1126,39 @@ static READ16_HANDLER( generic_cop_r )
 	switch (offset)
 	{
 		default:
-			seibu_cop_log("%06x: COPX unhandled read returning %04x from offset %04x\n", cpu_get_pc(space->cpu), retvalue, offset*2);
+			seibu_cop_log("%06x: COPX unhandled read returning %04x from offset %04x\n", activecpu_get_pc(), retvalue, offset*2);
 			return retvalue;
+			break;
+
+		/* BCD protection reads */
+		case (0x190/2): { return ((prot_bcd[0] & 0x0000ffff) >> 0 ) + 0x3030; }
+		case (0x192/2): { return ((prot_bcd[0] & 0xffff0000) >> 16) + 0x3030; }
+		case (0x194/2): { return ((prot_bcd[1] & 0x0000ffff) >> 0 ) + 0x3030; }
+		case (0x196/2): { return ((prot_bcd[1] & 0xffff0000) >> 16) + 0x3030; }
+		case (0x198/2):	{ return ((prot_bcd[2] & 0x0000ffff) >> 0 ) + 0x3030; }
+		case (0x19a/2): { return ((prot_bcd[2] & 0xffff0000) >> 16) + 0x3030; }
+		case (0x19c/2): { return 0x3030; }
+
+
 	}
 }
 
 static WRITE16_HANDLER( generic_cop_w )
 {
-	static UINT32 temp32;
-
 	switch (offset)
 	{
 		default:
-			seibu_cop_log("%06x: COPX unhandled write data %04x at offset %04x\n", cpu_get_pc(space->cpu), data, offset*2);
+			seibu_cop_log("%06x: COPX unhandled write data %04x at offset %04x\n", activecpu_get_pc(), data, offset*2);
 			break;
 
 		/* BCD Protection */
-		case (0x020/2):
-		case (0x022/2):
-			temp32 = (cop_mcu_ram[0x020/2]) | (cop_mcu_ram[0x022/2] << 16);
-			cop_mcu_ram[0x190/2] = (((temp32 / 1) % 10) + (((temp32 / 10) % 10) << 8) + 0x3030);
-			cop_mcu_ram[0x192/2] = (((temp32 / 100) % 10) + (((temp32 / 1000) % 10) << 8) + 0x3030);
-			cop_mcu_ram[0x194/2] = (((temp32 / 10000) % 10) + (((temp32 / 100000) % 10) << 8) + 0x3030);
-			cop_mcu_ram[0x196/2] = (((temp32 / 1000000) % 10) + (((temp32 / 10000000) % 10) << 8) + 0x3030);
-			cop_mcu_ram[0x198/2] = (((temp32 / 100000000) % 10) + (((temp32 / 1000000000) % 10) << 8) + 0x3030);
-			break;
-		case (0x024/2):
-			/*
-            This looks like a register for the BCD...
-            Godzilla and Heated Barrel sets 3
-            Denjin Makai sets 3 at start-up and toggles between 2 and 3 during gameplay on the BCD subroutine
-            SD Gundam sets 0 (maybe there's a mirror somewhere else? 0x01e for example is setted with an 8)
-            */
-			break;
+		case (0x020/2):	{ prot_bcd[0] = protection_bcd_jsr(cop_mcu_ram[offset]); break; }
+		case (0x022/2): { prot_bcd[1] = protection_bcd_jsr(cop_mcu_ram[offset]); break; }
+		case (0x024/2): { prot_bcd[2] = protection_bcd_jsr(cop_mcu_ram[offset]); break; }
 
 		/* Command tables for 0x500 / 0x502 commands */
-		case (0x032/2): { copd2_set_tabledata(space->machine, data); break; }
-		case (0x034/2): { copd2_set_tableoffset(space->machine, data); break; }
+		case (0x032/2): { copd2_set_tabledata(data, machine); break; }
+		case (0x034/2): { copd2_set_tableoffset(data, machine); break; }
 		case (0x038/2):	{ cop_438 = data; break; }
 		case (0x03a/2):	{ cop_43a = data; break; }
 		case (0x03c/2): { cop_43c = data; break; }
@@ -1137,14 +1167,14 @@ static WRITE16_HANDLER( generic_cop_w )
 		case (0x078/2): /* clear address */
 		{
 			cop_clearfill_address[cop_clearfill_lasttrigger] = data; // << 6 to get actual address
-			seibu_cop_log("%06x: COPX set layer clear address to %04x (actual %08x)\n", cpu_get_pc(space->cpu), data, data<<6);
+			seibu_cop_log("%06x: COPX set layer clear address to %04x (actual %08x)\n", activecpu_get_pc(), data, data<<6);
 			break;
 		}
 
 		case (0x07a/2): /* clear length */
 		{
 			cop_clearfill_length[cop_clearfill_lasttrigger] = data;
-			seibu_cop_log("%06x: COPX set layer clear length to %04x (actual %08x)\n", cpu_get_pc(space->cpu), data, data<<5);
+			seibu_cop_log("%06x: COPX set layer clear length to %04x (actual %08x)\n", activecpu_get_pc(), data, data<<5);
 
 			break;
 		}
@@ -1152,7 +1182,7 @@ static WRITE16_HANDLER( generic_cop_w )
 		case (0x07c/2): /* clear value? */
 		{
 			cop_clearfill_value[cop_clearfill_lasttrigger] = data;
-			seibu_cop_log("%06x: COPX set layer clear value to %04x (actual %08x)\n", cpu_get_pc(space->cpu), data, data<<6);
+			seibu_cop_log("%06x: COPX set layer clear value to %04x (actual %08x)\n", activecpu_get_pc(), data, data<<6);
 			break;
 		}
 
@@ -1160,7 +1190,7 @@ static WRITE16_HANDLER( generic_cop_w )
 		case (0x07e/2):
 		{
 			cop_clearfill_lasttrigger = data;
-			seibu_cop_log("%06x: COPX set layer clear trigger? to %04x\n", cpu_get_pc(space->cpu), data);
+			seibu_cop_log("%06x: COPX set layer clear trigger? to %04x\n", activecpu_get_pc(), data);
 			if (data>=0x1ff)
 			{
 				seibu_cop_log("invalid!, >0x1ff\n");
@@ -1192,7 +1222,7 @@ static WRITE16_HANDLER( generic_cop_w )
 			int i;
 			int command;
 
-			seibu_cop_log("%06x: COPX execute table macro command %04x %04x | regs %08x %08x %08x %08x %08x\n", cpu_get_pc(space->cpu), data, cop_mcu_ram[offset], cop_register[0], cop_register[1], cop_register[2], cop_register[3], cop_register[4]);
+			seibu_cop_log("%06x: COPX execute table macro command %04x %04x | regs %08x %08x %08x %08x %08x\n", activecpu_get_pc(), data, cop_mcu_ram[offset], cop_register[0], cop_register[1], cop_register[2], cop_register[3], cop_register[4]);
 
 			command = -1;
 			/* search the uploaded 'trigger' table for a matching trigger*/
@@ -1231,7 +1261,7 @@ static WRITE16_HANDLER( generic_cop_w )
 		/* hmm, this would be strange the 6xx range should be video regs?? */
 		case (0x2fc/2):
 		{
-			seibu_cop_log("%06x: COPX execute current layer clear??? %04x\n", cpu_get_pc(space->cpu), data);
+			seibu_cop_log("%06x: COPX execute current layer clear??? %04x\n", activecpu_get_pc(), data);
 
 			// I think the value it writes here must match the other value for anything to happen.. maybe */
 			//if (data!=cop_clearfill_value[cop_clearfill_lasttrigger]) break;
@@ -1247,7 +1277,7 @@ static WRITE16_HANDLER( generic_cop_w )
 
 				for (i=address;i<address+length;i+=2)
 				{
-					memory_write_word(space, i, 0x0000);
+					program_write_word(i, 0x0000);
 				}
 			}
 			break;
@@ -1264,15 +1294,16 @@ READ16_HANDLER( heatbrl_mcu_r )
 	switch (offset)
 	{
 		default:
-			return generic_cop_r(space, offset, mem_mask);
+			return generic_cop_r(machine, offset, mem_mask);
+			break;
 
 	    /*********************************************************************
         400-5ff -  Protection reads
         *********************************************************************/
 
 		case (0x180/2):	{ return xy_check; } /*hit protection*/
-		case (0x182/2):	{ if(input_code_pressed(space->machine, KEYCODE_X)) { return 0; } else { return 3; } } /*---- ---- ---- --xx used bits*/
-		case (0x184/2):	{ if(input_code_pressed(space->machine, KEYCODE_C)) { return 0; } else { return 3; } } /*---- ---- ---- --xx used bits*/
+		case (0x182/2):	{ if(input_code_pressed(KEYCODE_X)) { return 0; } else { return 3; } } /*---- ---- ---- --xx used bits*/
+		case (0x184/2):	{ if(input_code_pressed(KEYCODE_C)) { return 0; } else { return 3; } } /*---- ---- ---- --xx used bits*/
 
 	    case (0x1b0/2): return (0xffff); /* bit 15 is branched on a few times in the $1938 area */
 		case (0x1b4/2):	return (0xffff); /* read at $1932 and stored in ram before +0x5b0 bit 15 tested */
@@ -1282,15 +1313,16 @@ READ16_HANDLER( heatbrl_mcu_r )
         *********************************************************************/
 
 		/* Seibu Sound System */
-		case (0x3c8/2):	return seibu_main_word_r(space,2,0xffff);
-		case (0x3cc/2):	return seibu_main_word_r(space,3,0xffff);
-		case (0x3d4/2): return seibu_main_word_r(space,5,0xffff);
+		case (0x3c8/2):	return seibu_main_word_r(machine,2,0xffff);
+		case (0x3cc/2):	return seibu_main_word_r(machine,3,0xffff);
+		case (0x3d4/2): return seibu_main_word_r(machine,5,0xffff);
 
 		/* Inputs */
-		case (0x340/2): return input_port_read(space->machine, "DSW1");
-		case (0x344/2):	return input_port_read(space->machine, "PLAYERS12");
-		case (0x348/2): return input_port_read(space->machine, "PLAYERS34");
-		case (0x34c/2): return input_port_read(space->machine, "SYSTEM");
+		case (0x340/2): return input_port_read_indexed(machine,1);
+		case (0x344/2):	return input_port_read_indexed(machine,2);
+		case (0x348/2): return input_port_read_indexed(machine,4);
+		case (0x34c/2): return input_port_read_indexed(machine,3);
+
 	}
 }
 
@@ -1301,7 +1333,7 @@ WRITE16_HANDLER( heatbrl_mcu_w )
 	switch (offset)
 	{
 		default:
-			generic_cop_w(space, offset, data, mem_mask);
+			generic_cop_w(machine, offset, data, mem_mask);
 			break;
 
 		/*********************************************************************
@@ -1321,12 +1353,12 @@ WRITE16_HANDLER( heatbrl_mcu_w )
 					break;
 				case 0x8900:
 				{
-					cop2_move3_prot(space);
+					cop2_move3_prot();
 					break;
 				}
 				case 0x205:
 				{
-					cop2_move2_prot(space);
+					cop2_move2_prot();
 					break;
 				}
 				case 0xa100:
@@ -1337,11 +1369,11 @@ WRITE16_HANDLER( heatbrl_mcu_w )
 					break;
 				case 0xb880:
 				{
-					xy_check = cop2_hit_prot(space);
+					xy_check = cop2_hit_prot();
 					break;
 				}
 				default:
-					seibu_cop_log("DMA CMD 0x500 with parameter = %04x PC = %08x\n",cop_mcu_ram[offset],cpu_get_previouspc(space->cpu));
+					seibu_cop_log("DMA CMD 0x500 with parameter = %04x PC = %08x\n",cop_mcu_ram[offset],activecpu_get_previouspc());
 			}
 			break;
 		}
@@ -1365,10 +1397,10 @@ WRITE16_HANDLER( heatbrl_mcu_w )
         700-7ff - Output (Seibu Sound System)
         *********************************************************************/
 
-		case (0x3c0/2):	{ seibu_main_word_w(space,0,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x3c4/2):	{ seibu_main_word_w(space,1,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x3d0/2):	{ seibu_main_word_w(space,4,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x3d8/2):	{ seibu_main_word_w(space,6,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x3c0/2):	{ seibu_main_word_w(machine,0,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x3c4/2):	{ seibu_main_word_w(machine,1,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x3d0/2):	{ seibu_main_word_w(machine,4,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x3d8/2):	{ seibu_main_word_w(machine,6,cop_mcu_ram[offset],0x00ff); break; }
 	}
 }
 
@@ -1382,7 +1414,8 @@ READ16_HANDLER( cupsoc_mcu_r )
 	switch (offset)
 	{
 		default:
-			return generic_cop_r(space, offset, mem_mask);
+			return generic_cop_r(machine, offset, mem_mask);
+			break;
 
 		//case (0x07e/2):
 		//case (0x1b0/2):
@@ -1391,18 +1424,18 @@ READ16_HANDLER( cupsoc_mcu_r )
 
 		/* returning 0xffff for some inputs for now, breaks coinage but
            allows cupsoc to boot */
-		case (0x300/2): return input_port_read(space->machine, "DSW1");
-		case (0x304/2): return input_port_read(space->machine, "PLAYERS12");
-		case (0x308/2): return input_port_read(space->machine, "PLAYERS34");
-		case (0x30c/2): return input_port_read(space->machine, "SYSTEM");
+		case (0x300/2): return input_port_read_indexed(machine,1);
+		case (0x304/2): return input_port_read_indexed(machine,2);
+		case (0x308/2): return input_port_read_indexed(machine,4);
+		case (0x30c/2): return input_port_read_indexed(machine,3);
 		case (0x314/2): return 0xffff;
-		case (0x31c/2): return input_port_read(space->machine, "DSW2");
+		case (0x31c/2): return input_port_read_indexed(machine,5);
 
 		case (0x340/2): return 0xffff;
 		case (0x344/2): return 0xffff;
-		case (0x348/2):	return 0xffff;//seibu_main_word_r(space,2,0xffff);
-		case (0x34c/2): return 0xffff;//seibu_main_word_r(space,3,0xffff);
-		case (0x354/2): return 0xffff;//seibu_main_word_r(space,5,0xffff);
+		case (0x348/2):	return 0xffff;//seibu_main_word_r(machine,2,0xffff);
+		case (0x34c/2): return 0xffff;//seibu_main_word_r(machine,3,0xffff);
+		case (0x354/2): return 0xffff;//seibu_main_word_r(machine,5,0xffff);
 		case (0x35c/2): return 0xffff;
 	}
 }
@@ -1414,7 +1447,7 @@ WRITE16_HANDLER( cupsoc_mcu_w )
 	switch (offset)
 	{
 		default:
-			generic_cop_w(space, offset, data, mem_mask);
+			generic_cop_w(machine, offset, data, mem_mask);
 			break;
 
 		/*********************************************************************
@@ -1430,30 +1463,30 @@ WRITE16_HANDLER( cupsoc_mcu_w )
 				case 0x8100:
 				{
 					UINT32 src = cop_register[0];
-					memory_write_word(space, src+0x36,0xffc0);
+					program_write_word(src+0x36,0xffc0);
 					break;
 				}
 				case 0x8900:
 				{
 					UINT32 src = cop_register[0];
-					memory_write_word(space, src+0x36,0xff80);
+					program_write_word(src+0x36,0xff80);
 					break;
 				}
 				/*Right*/
 				case 0x0205:
 				{
 					UINT32 src = cop_register[0];
-					INT16 y = memory_read_word(space, src+0x4);
-					INT16 x = memory_read_word(space, src+0x8);
-					INT16 y_rel = memory_read_word(space, src+0x10);
-					INT16 x_rel = memory_read_word(space, src+0x14);
-					memory_write_word(space, src+0x4,(y+y_rel));
-					memory_write_word(space, src+0x8,(x+x_rel));
+					INT16 y = program_read_word(src+0x4);
+					INT16 x = program_read_word(src+0x8);
+					INT16 y_rel = program_read_word(src+0x10);
+					INT16 x_rel = program_read_word(src+0x14);
+					program_write_word(src+0x4,(y+y_rel));
+					program_write_word(src+0x8,(x+x_rel));
 					/*logerror("%08x %08x %08x %08x %08x\n",cop_register[0],
-                                                   memory_read_word(space, cop_reg[0]+0x4),
-                                                   memory_read_word(space, cop_reg[0]+0x8),
-                                                   memory_read_word(space, cop_reg[0]+0x10),
-                                                   memory_read_word(space, cop_reg[0]+0x14));*/
+                                                   program_read_word(cop_reg[0]+0x4),
+                                                   program_read_word(cop_reg[0]+0x8),
+                                                   program_read_word(cop_reg[0]+0x10),
+                                                   program_read_word(cop_reg[0]+0x14));*/
 					break;
 				}
 				/*???*/
@@ -1461,10 +1494,10 @@ WRITE16_HANDLER( cupsoc_mcu_w )
 				{
 					//UINT32 dst = cop_register[0];
 					//UINT32 dst = cop_register[1];
-					//memory_write_word(space, dst,  mame_rand(space->machine)/*memory_read_word(space, src)*/);
-					//memory_write_word(space, dst+2,mame_rand(space->machine)/*memory_read_word(space, src+2)*/);
-					//memory_write_word(space, dst+4,mame_rand(space->machine)/*memory_read_word(space, src+4)*/);
-					//memory_write_word(space, dst+6,mame_rand(space->machine)/*memory_read_word(space, src+6)*/);
+					//program_write_word(dst,  mame_rand(Machine)/*program_read_word(src)*/);
+					//program_write_word(dst+2,mame_rand(Machine)/*program_read_word(src+2)*/);
+					//program_write_word(dst+4,mame_rand(Machine)/*program_read_word(src+4)*/);
+					//program_write_word(dst+6,mame_rand(Machine)/*program_read_word(src+6)*/);
 					//logerror("%04x\n",cop_register[0]);
 					break;
 				}
@@ -1518,10 +1551,10 @@ WRITE16_HANDLER( cupsoc_mcu_w )
 		case (0x238/2): { legionna_scrollram16[6] = cop_mcu_ram[offset]; break; }
 		case (0x23a/2): { legionna_scrollram16[7] = cop_mcu_ram[offset]; break; }
 
-		case (0x340/2):	{ seibu_main_word_w(space,0,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x344/2):	{ seibu_main_word_w(space,1,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x350/2):	{ seibu_main_word_w(space,4,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x358/2):	{ seibu_main_word_w(space,6,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x340/2):	{ seibu_main_word_w(machine,0,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x344/2):	{ seibu_main_word_w(machine,1,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x350/2):	{ seibu_main_word_w(machine,4,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x358/2):	{ seibu_main_word_w(machine,6,cop_mcu_ram[offset],0x00ff); break; }
 	}
 }
 
@@ -1534,18 +1567,19 @@ READ16_HANDLER( godzilla_mcu_r )
 	switch (offset)
 	{
 		default:
-			return generic_cop_r(space, offset, mem_mask);
+			return generic_cop_r(machine, offset, mem_mask);
+			break;
 
 		/* Non-protection reads */
-		case (0x308/2):	return seibu_main_word_r(space,2,0xffff);
-		case (0x30c/2):	return seibu_main_word_r(space,3,0xffff);
-		case (0x314/2):	return seibu_main_word_r(space,5,0xffff);
+		case (0x308/2):	return seibu_main_word_r(machine,2,0xffff);
+		case (0x30c/2):	return seibu_main_word_r(machine,3,0xffff);
+		case (0x314/2):	return seibu_main_word_r(machine,5,0xffff);
 
 		/* Inputs */
-		case (0x340/2): return input_port_read(space->machine, "DSW1");
-		case (0x344/2): return input_port_read(space->machine, "PLAYERS12");
-		case (0x348/2): return input_port_read(space->machine, "PLAYERS34");
-		case (0x34c/2): return input_port_read(space->machine, "SYSTEM");
+		case (0x340/2): return input_port_read_indexed(machine,1);
+		case (0x344/2): return input_port_read_indexed(machine,2);
+		case (0x348/2): return input_port_read_indexed(machine,4);
+		case (0x34c/2): return input_port_read_indexed(machine,3);
 	}
 }
 
@@ -1556,7 +1590,7 @@ WRITE16_HANDLER( godzilla_mcu_w )
 	switch (offset)
 	{
 		default:
-			generic_cop_w(space, offset, data, mem_mask);
+			generic_cop_w(machine, offset, data, mem_mask);
 			break;
 
 
@@ -1567,10 +1601,10 @@ WRITE16_HANDLER( godzilla_mcu_w )
 		case (0x228/2): { legionna_scrollram16[4] = cop_mcu_ram[offset]; break; }
 		case (0x22a/2): { legionna_scrollram16[5] = cop_mcu_ram[offset]; break; }
 
-		case (0x300/2):	{ seibu_main_word_w(space,0,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x304/2):	{ seibu_main_word_w(space,1,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x310/2):	{ seibu_main_word_w(space,4,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x318/2):	{ seibu_main_word_w(space,6,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x300/2):	{ seibu_main_word_w(machine,0,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x304/2):	{ seibu_main_word_w(machine,1,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x310/2):	{ seibu_main_word_w(machine,4,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x318/2):	{ seibu_main_word_w(machine,6,cop_mcu_ram[offset],0x00ff); break; }
 	}
 }
 
@@ -1583,20 +1617,21 @@ READ16_HANDLER( denjinmk_mcu_r )
 	switch (offset)
 	{
 		default:
-			return generic_cop_r(space, offset, mem_mask);
+			return generic_cop_r(machine, offset, mem_mask);
+			break;
 
 		/* Non-protection reads */
 
-		case (0x308/2):	return seibu_main_word_r(space,2,0xffff);
-		case (0x30c/2):	return seibu_main_word_r(space,3,0xffff);
-		case (0x314/2): return seibu_main_word_r(space,5,0xffff);
+		case (0x308/2):	return seibu_main_word_r(machine,2,0xffff);
+		case (0x30c/2):	return seibu_main_word_r(machine,3,0xffff);
+		case (0x314/2): return seibu_main_word_r(machine,5,0xffff);
 
 		/* Inputs */
-		case (0x340/2): return input_port_read(space->machine, "DSW1");
-		case (0x344/2):	return input_port_read(space->machine, "PLAYERS12");
-		case (0x348/2): return input_port_read(space->machine, "PLAYERS34");
-		case (0x34c/2): return input_port_read(space->machine, "SYSTEM");
-		case (0x35c/2): return input_port_read(space->machine, "DSW2");
+		case (0x340/2): return input_port_read_indexed(machine,1);
+		case (0x344/2):	return input_port_read_indexed(machine,2);
+		case (0x348/2): return input_port_read_indexed(machine,4);
+		case (0x34c/2): return input_port_read_indexed(machine,3);
+		case (0x35c/2): return input_port_read_indexed(machine,5);
 	}
 }
 
@@ -1607,7 +1642,7 @@ WRITE16_HANDLER( denjinmk_mcu_w )
 	switch (offset)
 	{
 		default:
-			generic_cop_w(space, offset, data, mem_mask);
+			generic_cop_w(machine, offset, data, mem_mask);
 			break;
 
 		//case (0x05a/2): { /* brightness?? */ break; }
@@ -1625,10 +1660,10 @@ WRITE16_HANDLER( denjinmk_mcu_w )
 
 		//case (0x280/2): { /* trigger.. something */ break; }
 
-		case (0x300/2):	{ seibu_main_word_w(space,0,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x304/2):	{ seibu_main_word_w(space,1,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x310/2):	{ seibu_main_word_w(space,4,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x318/2):	{ seibu_main_word_w(space,6,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x300/2):	{ seibu_main_word_w(machine,0,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x304/2):	{ seibu_main_word_w(machine,1,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x310/2):	{ seibu_main_word_w(machine,4,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x318/2):	{ seibu_main_word_w(machine,6,cop_mcu_ram[offset],0x00ff); break; }
 
 	}
 }
@@ -1642,14 +1677,14 @@ READ16_HANDLER( sdgndmrb_mcu_r )
 	switch (offset)
 	{
 		default:
-			return generic_cop_r(space, offset, mem_mask);
+			return generic_cop_r(machine, offset, mem_mask);
+			break;
 
 		/*hit protection*/
 		case (0x180/2): { return xy_check; }
 
 		case (0x1b0/2):
 			return 2;
-			// FIXME: this code is never reached
 			/*check if the DMA has been finished*/
 			if(dma_status == 1)
 			{
@@ -1659,16 +1694,16 @@ READ16_HANDLER( sdgndmrb_mcu_r )
 			return cop_mcu_ram[offset];
 
 		/* Non-protection reads */
-		case (0x308/2): return seibu_main_word_r(space,2,0xffff);
-		case (0x30c/2): return seibu_main_word_r(space,3,0xffff);
-		case (0x314/2): return seibu_main_word_r(space,5,0xffff);
+		case (0x308/2): return seibu_main_word_r(machine,2,0xffff);
+		case (0x30c/2): return seibu_main_word_r(machine,3,0xffff);
+		case (0x314/2): return seibu_main_word_r(machine,5,0xffff);
 
 		/* Inputs */
-		case (0x340/2): return input_port_read(space->machine, "DSW1");
-		case (0x344/2):	return input_port_read(space->machine, "PLAYERS12");
-		case (0x348/2): return input_port_read(space->machine, "PLAYERS34");
-		case (0x34c/2): return input_port_read(space->machine, "SYSTEM");
-		case (0x35c/2): return input_port_read(space->machine, "DSW2");
+		case (0x340/2): return input_port_read_indexed(machine,1);
+		case (0x344/2):	return input_port_read_indexed(machine,2);
+		case (0x348/2): return input_port_read_indexed(machine,4);
+		case (0x34c/2): return input_port_read_indexed(machine,3);
+		case (0x35c/2): return input_port_read_indexed(machine,5);
 	}
 }
 
@@ -1680,7 +1715,7 @@ WRITE16_HANDLER( sdgndmrb_mcu_w )
 	switch (offset)
 	{
 		default:
-			generic_cop_w(space, offset, data, mem_mask);
+			generic_cop_w(machine, offset, data, mem_mask);
 			break;
 
 		/*********************************************************************
@@ -1705,8 +1740,8 @@ WRITE16_HANDLER( sdgndmrb_mcu_w )
 					dma_src+=4;
 					//cop_register[5]+=4;
 					s_i = dma_size;
-					//cop_register[5]+=((memory_read_word(space, 0x110000) & 0x000f) * 8);
-					//memory_write_word(space, 0x1004c8,cop_register[5] & 0xffff);
+					//cop_register[5]+=((program_read_word(0x110000) & 0x000f) * 8);
+					//program_write_word(0x1004c8,cop_register[5] & 0xffff);
 					//dma_status = 1;
 					break;
 				}
@@ -1716,34 +1751,34 @@ WRITE16_HANDLER( sdgndmrb_mcu_w )
 					break;
 				case 0xb900:
 				{
-					xy_check = hit_check_jsr(space);
+					xy_check = hit_check_jsr();
 					break;
 				}
 				/*bullet movement protection,conflicts with [3],will be worked out*/
 				case 0x8100:
 				{
-					//move3x_prot_jsr(space);
+					//move3x_prot_jsr();
 					break;
 				}
 				case 0x8900:
 				{
-					//move3y_prot_jsr(space);
+					//move3y_prot_jsr();
 					break;
 				}
 				case 0x0205:/*do the job [3]*/
 				{
-					moveprot_jsr(space);
+					moveprot_jsr();
 					break;
 				}
 				case 0x138e:/*do the job [4]*/
 					break;
 				case 0x3bb0:
 				{
-					move2prot_jsr(space);
+					move2prot_jsr();
 					break;
 				}
 				default:
-					seibu_cop_log("DMA CMD 0x500 with parameter = %04x PC = %08x\n",cop_mcu_ram[offset],cpu_get_previouspc(space->cpu));
+					seibu_cop_log("DMA CMD 0x500 with parameter = %04x PC = %08x\n",cop_mcu_ram[offset],activecpu_get_previouspc());
 			}
 			break;
 		}
@@ -1752,7 +1787,7 @@ WRITE16_HANDLER( sdgndmrb_mcu_w )
 		{
 			if(cop_mcu_ram[offset] == 0xc480)
 			{
-				dma_transfer(space);
+				dma_transfer();
 				s_i--;
 				if(s_i == 0)
 					dma_status = 1;
@@ -1832,10 +1867,10 @@ WRITE16_HANDLER( sdgndmrb_mcu_w )
 		//case (0x280/2): break;
 		//case (0x6fc/2): break;
 
-		case (0x300/2):	{ seibu_main_word_w(space,0,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x304/2):	{ seibu_main_word_w(space,1,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x310/2):	{ seibu_main_word_w(space,4,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x318/2):	{ seibu_main_word_w(space,6,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x300/2):	{ seibu_main_word_w(machine,0,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x304/2):	{ seibu_main_word_w(machine,1,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x310/2):	{ seibu_main_word_w(machine,4,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x318/2):	{ seibu_main_word_w(machine,6,cop_mcu_ram[offset],0x00ff); break; }
 	}
 }
 
@@ -1849,13 +1884,14 @@ READ16_HANDLER( legionna_mcu_r )
 	switch (offset)
 	{
 		default:
-			return generic_cop_r(space, offset, mem_mask);
+			return generic_cop_r(machine, offset, mem_mask);
+			break;
 
 		/*********************************************************************
         400-5ff -  Protection reads
         *********************************************************************/
 
-		case (0x070/2):	return (mame_rand(space->machine) &0xffff); /* read PC $110a, could be some sort of control word:  sometimes a bit is changed then it's poked back in... */
+		case (0x070/2):	return (mame_rand(machine) &0xffff); /* read PC $110a, could be some sort of control word:  sometimes a bit is changed then it's poked back in... */
 		case (0x182/2):	return (0); /* read PC $3594 */
 		case (0x184/2):	return (0); /* read PC $3588 */
 		case (0x186/2):	return (0); /* read PC $35a0 */
@@ -1869,15 +1905,15 @@ READ16_HANDLER( legionna_mcu_r )
         *********************************************************************/
 
 		/* Seibu Sound System */
-		case (0x308/2):	return seibu_main_word_r(space,2,0xffff);
-		case (0x30c/2):	return seibu_main_word_r(space,3,0xffff);
-		case (0x314/2): return seibu_main_word_r(space,5,0xffff);
+		case (0x308/2):	return seibu_main_word_r(machine,2,0xffff);
+		case (0x30c/2):	return seibu_main_word_r(machine,3,0xffff);
+		case (0x314/2): return seibu_main_word_r(machine,5,0xffff);
 
 		/* Inputs */
-		case (0x340/2): return input_port_read(space->machine, "DSW1");
-		case (0x344/2):	return input_port_read(space->machine, "PLAYERS12");
-		case (0x348/2):	return input_port_read(space->machine, "COIN");
-		case (0x34c/2):	return input_port_read(space->machine, "SYSTEM");
+		case (0x340/2): return input_port_read_indexed(machine,1);
+		case (0x344/2):	return input_port_read_indexed(machine,2);
+		case (0x348/2):	return input_port_read_indexed(machine,0);
+		case (0x34c/2):	return input_port_read_indexed(machine,3);
 
 	}
 }
@@ -1890,7 +1926,7 @@ WRITE16_HANDLER( legionna_mcu_w )
 	switch (offset)
 	{
 		default:
-			generic_cop_w(space, offset, data, mem_mask);
+			generic_cop_w(machine, offset, data, mem_mask);
 			break;
 
 		/* Execute Macro command from table */
@@ -1901,16 +1937,16 @@ WRITE16_HANDLER( legionna_mcu_w )
 			{
 				static UINT16 xy_data[2];
 				static UINT8 k;
-				xy_data[0] = memory_read_word(space, cop_register[2]);
-				xy_data[1] = memory_read_word(space, cop_register[3]);
+				xy_data[0] = program_read_word(cop_register[2]);
+				xy_data[1] = program_read_word(cop_register[3]);
 				k = (cop_mcu_ram[offset] == 0x0205) ? ENEMY : PLAYER;
-				protection_move_jsr(space,cop_register[0],k);
-				//protection_move_jsr(space,cop_register[1]); //???
+				protection_move_jsr(cop_register[0],k);
+				//protection_move_jsr(cop_register[1]); //???
 				//popmessage("%08x %08x %04x %04x",cop_register[0],cop_register[1],xy_data[0],xy_data[1]);
 			}
 			else if(cop_mcu_ram[offset] == 0x3bb0 || cop_mcu_ram[offset] == 0x138e)
 			{
-				protection_hit_jsr(space,cop_register[0],cop_register[1]);
+				protection_hit_jsr(cop_register[0],cop_register[1]);
 			}
 			break;
 		}
@@ -1933,10 +1969,10 @@ WRITE16_HANDLER( legionna_mcu_w )
         700-7ff - Output (Seibu Sound System)
         *********************************************************************/
 
-		case (0x300/2):	{ seibu_main_word_w(space,0,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x304/2):	{ seibu_main_word_w(space,1,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x310/2):	{ seibu_main_word_w(space,4,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x318/2):	{ seibu_main_word_w(space,6,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x300/2):	{ seibu_main_word_w(machine,0,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x304/2):	{ seibu_main_word_w(machine,1,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x310/2):	{ seibu_main_word_w(machine,4,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x318/2):	{ seibu_main_word_w(machine,6,cop_mcu_ram[offset],0x00ff); break; }
 	}
 }
 
@@ -1950,19 +1986,30 @@ READ16_HANDLER( raiden2_mcu_r )
 	switch (offset)
 	{
 		default:
-			return generic_cop_r(space, offset, mem_mask);
+			return generic_cop_r(machine, offset, mem_mask);
+			break;
 
-		case (0x340/2): return input_port_read(space->machine, "DSWA") | (input_port_read(space->machine, "DSWB") << 8);
-		case (0x344/2): return input_port_read(space->machine, "P1") | (input_port_read(space->machine, "P2") << 8);
-		case (0x34c/2): return input_port_read(space->machine, "SYSTEM") | 0xff00;
+		case (0x340/2): return input_port_read_indexed(machine, 3) | (input_port_read_indexed(machine, 4) << 8);
+		case (0x344/2): return input_port_read_indexed(machine, 1) | (input_port_read_indexed(machine, 2) << 8);
+		case (0x34c/2): return input_port_read_indexed(machine, 5) | 0xff00;
 
 		/* Inputs */
-		case (0x308/2):	return seibu_main_word_r(space,2,0xffff);
-		case (0x30c/2):	return seibu_main_word_r(space,3,0xffff);
-		case (0x314/2): return seibu_main_word_r(space,5,0xffff);
+		case (0x308/2):	return seibu_main_word_r(machine,2,0xffff);
+		case (0x30c/2):	return seibu_main_word_r(machine,3,0xffff);
+		case (0x314/2): return seibu_main_word_r(machine,5,0xffff);
 
 	}
 }
+
+extern WRITE16_HANDLER( sprcpt_val_1_w );
+extern WRITE16_HANDLER( sprcpt_val_2_w );
+extern WRITE16_HANDLER( sprcpt_data_1_w );
+extern WRITE16_HANDLER( sprcpt_data_2_w );
+extern WRITE16_HANDLER( sprcpt_data_3_w );
+extern WRITE16_HANDLER( sprcpt_data_4_w );
+extern WRITE16_HANDLER( sprcpt_adr_w );
+extern WRITE16_HANDLER( sprcpt_flags_1_w );
+extern WRITE16_HANDLER( sprcpt_flags_2_w );
 
 WRITE16_HANDLER( raiden2_mcu_w )
 {
@@ -1971,32 +2018,34 @@ WRITE16_HANDLER( raiden2_mcu_w )
 	switch (offset)
 	{
 		default:
-			generic_cop_w(space, offset, data, mem_mask);
+			generic_cop_w(machine, offset, data, mem_mask);
 			break;
 
-		case (0x2a0/2): sprcpt_val_1_w(space,offset,data,mem_mask); break;
-		case (0x2a2/2): sprcpt_val_1_w(space,offset,data,mem_mask); break;
-		case (0x2a4/2): sprcpt_data_3_w(space,offset,data,mem_mask); break;
-		case (0x2a6/2): sprcpt_data_3_w(space,offset,data,mem_mask); break;
-		case (0x2a8/2): sprcpt_data_4_w(space,offset,data,mem_mask); break;
-		case (0x2aa/2): sprcpt_data_4_w(space,offset,data,mem_mask); break;
-		case (0x2ac/2): sprcpt_flags_1_w(space,offset,data,mem_mask); break;
-		case (0x2ae/2): sprcpt_flags_1_w(space,offset,data,mem_mask); break;
-		case (0x2b0/2): sprcpt_data_1_w(space,offset,data,mem_mask); break;
-		case (0x2b2/2): sprcpt_data_1_w(space,offset,data,mem_mask); break;
-		case (0x2b4/2): sprcpt_data_2_w(space,offset,data,mem_mask); break;
-		case (0x2b6/2): sprcpt_data_2_w(space,offset,data,mem_mask); break;
-		case (0x2b8/2): sprcpt_val_2_w(space,offset,data,mem_mask); break;
-		case (0x2ba/2): sprcpt_val_2_w(space,offset,data,mem_mask); break;
-		case (0x2bc/2): sprcpt_adr_w(space,offset,data,mem_mask); break;
-		case (0x2be/2): sprcpt_adr_w(space,offset,data,mem_mask); break;
-		case (0x2ce/2): sprcpt_flags_2_w(space,offset,data,mem_mask); break;
+		case (0x2a0/2): sprcpt_val_1_w(machine,offset,data,mem_mask); break;
+		case (0x2a2/2): sprcpt_val_1_w(machine,offset,data,mem_mask); break;
+		case (0x2a4/2): sprcpt_data_3_w(machine,offset,data,mem_mask); break;
+		case (0x2a6/2): sprcpt_data_3_w(machine,offset,data,mem_mask); break;
+		case (0x2a8/2): sprcpt_data_4_w(machine,offset,data,mem_mask); break;
+		case (0x2aa/2): sprcpt_data_4_w(machine,offset,data,mem_mask); break;
+		case (0x2ac/2): sprcpt_flags_1_w(machine,offset,data,mem_mask); break;
+		case (0x2ae/2): sprcpt_flags_1_w(machine,offset,data,mem_mask); break;
+		case (0x2b0/2): sprcpt_data_1_w(machine,offset,data,mem_mask); break;
+		case (0x2b2/2): sprcpt_data_1_w(machine,offset,data,mem_mask); break;
+		case (0x2b4/2): sprcpt_data_2_w(machine,offset,data,mem_mask); break;
+		case (0x2b6/2): sprcpt_data_2_w(machine,offset,data,mem_mask); break;
+		case (0x2b8/2): sprcpt_val_2_w(machine,offset,data,mem_mask); break;
+		case (0x2ba/2): sprcpt_val_2_w(machine,offset,data,mem_mask); break;
+		case (0x2bc/2): sprcpt_adr_w(machine,offset,data,mem_mask); break;
+		case (0x2be/2): sprcpt_adr_w(machine,offset,data,mem_mask); break;
+		case (0x2ce/2): sprcpt_flags_2_w(machine,offset,data,mem_mask); break;
 
-		case (0x300/2):	{ seibu_main_word_w(space,0,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x304/2):	{ seibu_main_word_w(space,1,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x310/2):	{ seibu_main_word_w(space,4,cop_mcu_ram[offset],0x00ff); break; }
-		case (0x318/2):	{ seibu_main_word_w(space,6,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x300/2):	{ seibu_main_word_w(machine,0,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x304/2):	{ seibu_main_word_w(machine,1,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x310/2):	{ seibu_main_word_w(machine,4,cop_mcu_ram[offset],0x00ff); break; }
+		case (0x318/2):	{ seibu_main_word_w(machine,6,cop_mcu_ram[offset],0x00ff); break; }
 
 
 	}
 }
+
+

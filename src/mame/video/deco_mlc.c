@@ -9,10 +9,11 @@
 */
 
 #include "driver.h"
+#include "deprecat.h"
 
-//extern int mlc_raster_table[9][256];
-//extern UINT32 mlc_clipper[32];
-//static bitmap_t *temp_bitmap;
+extern int mlc_raster_table[9][256];
+extern UINT32 mlc_clipper[32];
+static bitmap_t *temp_bitmap;
 static UINT32 colour_mask, *mlc_buffered_spriteram;
 UINT32 *mlc_vram, *mlc_clip_ram;
 
@@ -20,6 +21,8 @@ UINT32 *mlc_vram, *mlc_clip_ram;
 
 VIDEO_START( mlc )
 {
+	alpha_set_level(0x80);
+
 	if (machine->gfx[0]->color_granularity==16)
 		colour_mask=0x7f;
 	else if (machine->gfx[0]->color_granularity==32)
@@ -27,12 +30,12 @@ VIDEO_START( mlc )
 	else
 		colour_mask=0x1f;
 
-//  temp_bitmap = auto_bitmap_alloc( machine, 512, 512, BITMAP_FORMAT_RGB32 );
-	mlc_buffered_spriteram = auto_alloc_array(machine, UINT32, 0x3000/4);
+	temp_bitmap = auto_bitmap_alloc( 512, 512, BITMAP_FORMAT_RGB32 );
+	mlc_buffered_spriteram = auto_malloc(0x3000);
 }
 
 #ifdef UNUSED_FUNCTION
-static void blitRaster(running_machine *machine, bitmap_t *bitmap, int rasterMode)
+static void blitRaster(bitmap_t *bitmap, int rasterMode)
 {
 	int x,y;
 	for (y=0; y<256; y++) //todo
@@ -41,7 +44,7 @@ static void blitRaster(running_machine *machine, bitmap_t *bitmap, int rasterMod
 		UINT32* dst=BITMAP_ADDR32(bitmap, y, 0);
 		UINT32 xptr=(mlc_raster_table[0][y]<<13);
 
-		if (input_code_pressed(machine, KEYCODE_X))
+		if (input_code_pressed(KEYCODE_X))
 			xptr=0;
 
 		for (x=0; x<320; x++)
@@ -49,7 +52,7 @@ static void blitRaster(running_machine *machine, bitmap_t *bitmap, int rasterMod
 			if (src[x])
 				dst[x]=src[(xptr>>16)&0x1ff];
 
-			//if (input_code_pressed(machine, KEYCODE_X))
+			//if (input_code_pressed(KEYCODE_X))
 			//  xptr+=0x10000;
 			//else if(rasterHackTest[0][y]<0)
 				xptr+=0x10000 - ((mlc_raster_table[2][y]&0x3ff)<<5);
@@ -60,11 +63,10 @@ static void blitRaster(running_machine *machine, bitmap_t *bitmap, int rasterMod
 }
 #endif
 
-static void mlc_drawgfxzoom(
-		bitmap_t *dest_bmp,const rectangle *clip,const gfx_element *gfx,
+static void mlc_drawgfxzoom(bitmap_t *dest_bmp,const gfx_element *gfx,
 		UINT32 code1,UINT32 code2, UINT32 color,int flipx,int flipy,int sx,int sy,
-		int transparent_color,int use8bpp,
-		int scalex, int scaley,int alpha)
+		const rectangle *clip,int transparency,int transparent_color,int use8bpp,
+		int scalex, int scaley)
 {
 	rectangle myclip;
 
@@ -96,9 +98,9 @@ static void mlc_drawgfxzoom(
 	{
 		if( gfx )
 		{
-			const pen_t *pal = &gfx->machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
-			const UINT8 *code_base1 = gfx_element_get_data(gfx, code1 % gfx->total_elements);
-			const UINT8 *code_base2 = gfx_element_get_data(gfx, code2 % gfx->total_elements);
+			const pen_t *pal = &Machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
+			int source_base1 = (code1 % gfx->total_elements) * gfx->height;
+			int source_base2 = (code2 % gfx->total_elements) * gfx->height;
 
 			int sprite_screen_height = (scaley*gfx->height+(sy&0xffff))>>16;
 			int sprite_screen_width = (scalex*gfx->width+(sx&0xffff))>>16;
@@ -169,14 +171,14 @@ static void mlc_drawgfxzoom(
 				{ /* skip if inner loop doesn't draw anything */
 					int y;
 
-					/* case 1: no alpha */
-					if (alpha == 0xff)
+					/* case 1: TRANSPARENCY_PEN */
+					if (transparency == TRANSPARENCY_PEN)
 					{
 						{
 							for( y=sy; y<ey; y++ )
 							{
-								const UINT8 *source1 = code_base1 + (y_index>>16) * gfx->line_modulo;
-								const UINT8 *source2 = code_base2 + (y_index>>16) * gfx->line_modulo;
+								UINT8 *source1 = gfx->gfxdata + (source_base1+(y_index>>16)) * gfx->line_modulo;
+								UINT8 *source2 = gfx->gfxdata + (source_base2+(y_index>>16)) * gfx->line_modulo;
 								UINT32 *dest = BITMAP_ADDR32(dest_bmp, y, 0);
 
 								int x, x_index = x_index_base;
@@ -197,20 +199,20 @@ static void mlc_drawgfxzoom(
 						}
 					}
 
-					/* case 6: alpha blended */
-					else
+					/* case 6: TRANSPARENCY_ALPHA */
+					if (transparency == TRANSPARENCY_ALPHA)
 					{
 						{
 							for( y=sy; y<ey; y++ )
 							{
-								const UINT8 *source = code_base1 + (y_index>>16) * gfx->line_modulo;
+								UINT8 *source = gfx->gfxdata + (source_base1+(y_index>>16)) * gfx->line_modulo;
 								UINT32 *dest = BITMAP_ADDR32(dest_bmp, y, 0);
 
 								int x, x_index = x_index_base;
 								for( x=sx; x<ex; x++ )
 								{
 									int c = source[x_index>>16];
-									if( c != transparent_color ) dest[x] = alpha_blend_r32(dest[x], 0, alpha); //pal[c]);
+									if( c != transparent_color ) dest[x] = alpha_blend32(dest[x], 0); //pal[c]);
 									x_index += dx;
 								}
 
@@ -229,19 +231,19 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap,const rectan
 	UINT32 *index_ptr=0;
 	int offs,fx=0,fy=0,x,y,color,colorOffset,sprite,indx,h,w,bx,by,fx1,fy1;
 	int xmult,ymult,xoffs,yoffs;
-	UINT8 *rom = memory_region(machine, "gfx2") + 0x20000, *index_ptr8;
-	UINT8 *rawrom = memory_region(machine, "gfx2");
+	UINT8 *rom = memory_region(REGION_GFX2) + 0x20000, *index_ptr8;
+	UINT8 *rawrom = memory_region(REGION_GFX2);
 	int blockIsTilemapIndex=0;
 	int sprite2=0,indx2=0,use8bppMode=0;
 	int yscale,xscale;
 	int ybase,yinc;
-	int alpha;
+	int trans;
 	int useIndicesInRom=0;
 	int hibits=0;
 	int tileFormat=0;
-//  int rasterMode=0;
-//  int lastRasterMode=0;
-//  int rasterDirty=0;
+	int rasterMode=0;
+	int lastRasterMode=0;
+	int rasterDirty=0;
 	int clipper=0;
 	rectangle user_clip;
 	UINT32* mlc_spriteram=mlc_buffered_spriteram; // spriteram32
@@ -300,7 +302,7 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap,const rectan
 		fx = mlc_spriteram[offs+1]&0x8000;
 		fy = mlc_spriteram[offs+1]&0x4000;
 		color = mlc_spriteram[offs+1]&0xff;
-//      rasterMode = (mlc_spriteram[offs+1]>>10)&0x1;
+		rasterMode = (mlc_spriteram[offs+1]>>10)&0x1;
 		clipper = (mlc_spriteram[offs+1]>>8)&0x3;
 		indx = mlc_spriteram[offs+0]&0x3fff;
 		yscale = mlc_spriteram[offs+4]&0x3ff;
@@ -316,13 +318,16 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap,const rectan
 		user_clip.min_x=mlc_clip_ram[(clipper*4)+2];
 		user_clip.max_x=mlc_clip_ram[(clipper*4)+3];
 
-		sect_rect(&user_clip, cliprect);
+		if (user_clip.min_y < cliprect->min_y) user_clip.min_y=cliprect->min_y;
+		if (user_clip.max_y > cliprect->max_y) user_clip.max_y=cliprect->max_y;
+		if (user_clip.min_x < cliprect->min_x) user_clip.min_x=cliprect->min_x;
+		if (user_clip.max_x > cliprect->max_x) user_clip.max_x=cliprect->max_x;
 
 		/* Any colours out of range (for the bpp value) trigger 'shadow' mode */
 		if (color & (colour_mask+1))
-			alpha=0x80;
+			trans=TRANSPARENCY_ALPHA;
 		else
-			alpha=0xff;
+			trans=TRANSPARENCY_PEN;
 		color&=colour_mask;
 
 		/* If this bit is set, combine this block with the next one */
@@ -479,15 +484,14 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap,const rectan
 					}
 				}
 
-//              if (rasterMode)
-//                  rasterDirty=1;
+				if (rasterMode)
+					rasterDirty=1;
 
-				mlc_drawgfxzoom(
-								/*rasterMode ? temp_bitmap : */bitmap,&user_clip,machine->gfx[0],
+				mlc_drawgfxzoom(/*rasterMode ? temp_bitmap : */bitmap,machine->gfx[0],
 								tile,tile2,
 								color + colorOffset,fx,fy,xbase,ybase,
-								0,
-								use8bppMode,(xscale<<8),(yscale<<8),alpha);
+								&user_clip,trans,0,
+								use8bppMode,(xscale<<8),(yscale<<8));
 
 				sprite++;
 				sprite2++;
@@ -497,13 +501,13 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap,const rectan
 			ybase+=yinc;
 		}
 
-//      if (lastRasterMode!=0 && rasterDirty)
-//      {
-//          blitRaster(machine, bitmap, rasterMode);
-//          bitmap_fill(temp_bitmap,cliprect,0);
-//          rasterDirty=0;
-//      }
-//      lastRasterMode=rasterMode;
+		if (lastRasterMode!=0 && rasterDirty)
+		{
+	//      blitRaster(bitmap, rasterMode);
+//          fillbitmap(temp_bitmap,0,cliprect);
+			rasterDirty=0;
+		}
+		lastRasterMode=rasterMode;
 
 		if (use8bppMode)
 			offs-=8;
@@ -522,8 +526,8 @@ VIDEO_EOF( mlc )
 
 VIDEO_UPDATE( mlc )
 {
-//  bitmap_fill(temp_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,screen->machine->pens[0]); /* Pen 0 fill colour confirmed from Skull Fang level 2 */
+//  fillbitmap(temp_bitmap,0,cliprect);
+	fillbitmap(bitmap,screen->machine->pens[0],cliprect); /* Pen 0 fill colour confirmed from Skull Fang level 2 */
 	draw_sprites(screen->machine,bitmap,cliprect);
 	return 0;
 }

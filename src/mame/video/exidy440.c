@@ -5,6 +5,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "exidy440.h"
 
 
@@ -66,11 +67,11 @@ static VIDEO_START( exidy440 )
 	exidy440_firq_beam = 0;
 
 	/* allocate a buffer for VRAM */
-	local_videoram = auto_alloc_array(machine, UINT8, 256 * 256 * 2);
+	local_videoram = auto_malloc(256 * 256 * 2);
 	memset(local_videoram, 0, 256 * 256 * 2);
 
 	/* allocate a buffer for palette RAM */
-	local_paletteram = auto_alloc_array(machine, UINT8, 512 * 2);
+	local_paletteram = auto_malloc(512 * 2);
 	memset(local_paletteram, 0, 512 * 2);
 }
 
@@ -137,7 +138,7 @@ WRITE8_HANDLER( exidy440_paletteram_w )
 		word = (local_paletteram[offset] << 8) + local_paletteram[offset + 1];
 
 		/* extract the 5-5-5 RGB colors */
-		palette_set_color_rgb(space->machine, offset / 2, pal5bit(word >> 10), pal5bit(word >> 5), pal5bit(word >> 0));
+		palette_set_color_rgb(machine, offset / 2, pal5bit(word >> 10), pal5bit(word >> 5), pal5bit(word >> 0));
 	}
 }
 
@@ -153,7 +154,7 @@ READ8_HANDLER( exidy440_horizontal_pos_r )
 {
 	/* clear the FIRQ on a read here */
 	exidy440_firq_beam = 0;
-	exidy440_update_firq(space->machine);
+	exidy440_update_firq(Machine);
 
 	/* according to the schems, this value is only latched on an FIRQ
      * caused by collision or beam */
@@ -169,7 +170,7 @@ READ8_HANDLER( exidy440_vertical_pos_r )
      * caused by collision or beam, ORed together with CHRCLK,
      * which probably goes off once per scanline; for now, we just
      * always return the current scanline */
-	result = video_screen_get_vpos(space->machine->primary_screen);
+	result = video_screen_get_vpos(machine->primary_screen);
 	return (result < 255) ? result : 255;
 }
 
@@ -183,7 +184,7 @@ READ8_HANDLER( exidy440_vertical_pos_r )
 
 WRITE8_HANDLER( exidy440_spriteram_w )
 {
-	video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen));
+	video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
 	spriteram[offset] = data;
 }
 
@@ -200,14 +201,14 @@ WRITE8_HANDLER( exidy440_control_w )
 	int oldvis = palettebank_vis;
 
 	/* extract the various bits */
-	exidy440_bank_select(space->machine, data >> 4);
+	exidy440_bank_select(machine, data >> 4);
 	firq_enable = (data >> 3) & 1;
 	firq_select = (data >> 2) & 1;
 	palettebank_io = (data >> 1) & 1;
 	palettebank_vis = data & 1;
 
 	/* update the FIRQ in case we enabled something */
-	exidy440_update_firq(space->machine);
+	exidy440_update_firq(Machine);
 
 	/* if we're swapping palettes, change all the colors */
 	if (oldvis != palettebank_vis)
@@ -220,7 +221,7 @@ WRITE8_HANDLER( exidy440_control_w )
 		{
 			/* extract a word and the 5-5-5 RGB components */
 			int word = (local_paletteram[offset] << 8) + local_paletteram[offset + 1];
-			palette_set_color_rgb(space->machine, i, pal5bit(word >> 10), pal5bit(word >> 5), pal5bit(word >> 0));
+			palette_set_color_rgb(machine, i, pal5bit(word >> 10), pal5bit(word >> 5), pal5bit(word >> 0));
 		}
 	}
 }
@@ -230,7 +231,7 @@ WRITE8_HANDLER( exidy440_interrupt_clear_w )
 {
 	/* clear the VBLANK FIRQ on a write here */
 	exidy440_firq_vblank = 0;
-	exidy440_update_firq(space->machine);
+	exidy440_update_firq(Machine);
 }
 
 
@@ -244,9 +245,9 @@ WRITE8_HANDLER( exidy440_interrupt_clear_w )
 static void exidy440_update_firq(running_machine *machine)
 {
 	if (exidy440_firq_vblank || (firq_enable && exidy440_firq_beam))
-		cputag_set_input_line(machine, "maincpu", 1, ASSERT_LINE);
+		cpunum_set_input_line(machine, 0, 1, ASSERT_LINE);
 	else
-		cputag_set_input_line(machine, "maincpu", 1, CLEAR_LINE);
+		cpunum_set_input_line(machine, 0, 1, CLEAR_LINE);
 }
 
 
@@ -254,7 +255,7 @@ INTERRUPT_GEN( exidy440_vblank_interrupt )
 {
 	/* set the FIRQ line on a VBLANK */
 	exidy440_firq_vblank = 1;
-	exidy440_update_firq(device->machine);
+	exidy440_update_firq(machine);
 }
 
 
@@ -366,7 +367,7 @@ static void draw_sprites(const device_config *screen, bitmap_t *bitmap, const re
 					int pen;
 
 					/* left pixel */
-					if (left && currx >= HBEND && currx < HBSTART)
+					if (left && HBEND >= 0 && currx < HBSTART)
 					{
 						/* combine with the background */
 						pen = left | old[0];
@@ -374,12 +375,12 @@ static void draw_sprites(const device_config *screen, bitmap_t *bitmap, const re
 
 						/* check the collisions bit */
 						if (check_collision && (palette[2 * pen] & 0x80) && (count++ < 128))
-							timer_set(screen->machine, video_screen_get_time_until_pos(screen, yoffs, currx), NULL, currx, collide_firq_callback);
+							timer_set(video_screen_get_time_until_pos(screen, yoffs, currx), NULL, currx, collide_firq_callback);
 					}
 					currx++;
 
 					/* right pixel */
-					if (right && currx >= HBEND && currx < HBSTART)
+					if (right && HBEND >= 0 && currx < HBSTART)
 					{
 						/* combine with the background */
 						pen = right | old[1];
@@ -387,7 +388,7 @@ static void draw_sprites(const device_config *screen, bitmap_t *bitmap, const re
 
 						/* check the collisions bit */
 						if (check_collision && (palette[2 * pen] & 0x80) && (count++ < 128))
-							timer_set(screen->machine, video_screen_get_time_until_pos(screen, yoffs, currx), NULL, currx, collide_firq_callback);
+							timer_set(video_screen_get_time_until_pos(screen, yoffs, currx), NULL, currx, collide_firq_callback);
 					}
 					currx++;
 				}
@@ -420,7 +421,7 @@ static void update_screen(const device_config *screen, bitmap_t *bitmap, const r
 			sy -= (VBSTART - VBEND);
 
 		/* draw line */
-		draw_scanline8(bitmap, 0, y, (HBSTART - HBEND), &local_videoram[sy * 512], NULL);
+		draw_scanline8(bitmap, 0, y, (HBSTART - HBEND), &local_videoram[sy * 512], NULL, -1);
 	}
 
 	/* draw the sprites */
@@ -445,8 +446,8 @@ static VIDEO_UPDATE( exidy440 )
 	{
 		int i;
 
-		int beamx = ((input_port_read(screen->machine, "AN0") & 0xff) * (HBSTART - HBEND)) >> 8;
-		int beamy = ((input_port_read(screen->machine, "AN1") & 0xff) * (VBSTART - VBEND)) >> 8;
+		int beamx = ((input_port_read_indexed(screen->machine, 4) & 0xff) * (HBSTART - HBEND)) >> 8;
+		int beamy = ((input_port_read_indexed(screen->machine, 5) & 0xff) * (VBSTART - VBEND)) >> 8;
 
 		/* The timing of this FIRQ is very important. The games look for an FIRQ
             and then wait about 650 cycles, clear the old FIRQ, and wait a
@@ -458,7 +459,7 @@ static VIDEO_UPDATE( exidy440 )
 		attotime time = attotime_sub(video_screen_get_time_until_pos(screen, beamy, beamx), attotime_make(0, increment * 6));
 		for (i = 0; i <= 12; i++)
 		{
-			timer_set(screen->machine, time, NULL, beamx, beam_firq_callback);
+			timer_set(time, NULL, beamx, beam_firq_callback);
 			time = attotime_add(time, attotime_make(0, increment));
 		}
 	}
@@ -489,7 +490,7 @@ MACHINE_DRIVER_START( exidy440_video )
 	MDRV_VIDEO_UPDATE(exidy440)
 	MDRV_PALETTE_LENGTH(256)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_RAW_PARAMS(PIXEL_CLOCK, HTOTAL, HBEND, HBSTART, VTOTAL, VBEND, VBSTART)
 MACHINE_DRIVER_END
@@ -500,6 +501,6 @@ MACHINE_DRIVER_START( topsecex_video )
 	MDRV_VIDEO_START(topsecex)
 	MDRV_VIDEO_UPDATE(topsecex)
 
-	MDRV_SCREEN_MODIFY("screen")
+	MDRV_SCREEN_MODIFY("main")
 	MDRV_SCREEN_RAW_PARAMS(PIXEL_CLOCK, HTOTAL, HBEND, HBSTART, VTOTAL, VBEND, TOPSECEX_VBSTART)
 MACHINE_DRIVER_END

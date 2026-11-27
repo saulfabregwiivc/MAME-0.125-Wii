@@ -10,6 +10,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "z80ctc.h"
 #include "cpu/z80/z80.h"
 #include "cpu/z80/z80daisy.h"
@@ -72,55 +73,31 @@
     TYPE DEFINITIONS
 ***************************************************************************/
 
-typedef struct _ctc_channel ctc_channel;
-struct _ctc_channel
-{
-	devcb_resolved_write_line	zc;			/* zero crossing callbacks */
-
-	UINT8				notimer;			/* no timer masks */
-	UINT16 				mode;				/* current mode */
-	UINT16 				tconst;				/* time constant */
-	UINT16 				down;				/* down counter (clock mode only) */
-	UINT8 				extclk;				/* current signal from the external clock */
-	emu_timer *			timer;				/* array of active timers */
-	UINT8				int_state;			/* interrupt status (for daisy chain) */
-};
-
-
 typedef struct _z80ctc z80ctc;
 struct _z80ctc
 {
-	devcb_resolved_write_line intr;			/* interrupt callback */
-
-	UINT8				vector;				/* interrupt vector */
-	attotime			period16;			/* 16/system clock */
-	attotime			period256;			/* 256/system clock */
-	ctc_channel			channel[4];			/* data for each channel */
+	UINT8 vector;				/* interrupt vector */
+	UINT32 clock;				/* system clock */
+	attotime period16;			/* 16/system clock */
+	attotime period256;		/* 256/system clock */
+	void (*intr)(int which);	/* interrupt callback */
+	write8_machine_func zc[4];		/* zero crossing callbacks */
+	UINT8 notimer;				/* no timer masks */
+	UINT16 mode[4];				/* current mode */
+	UINT16 tconst[4];			/* time constant */
+	UINT16 down[4];				/* down counter (clock mode only) */
+	UINT8 extclk[4];			/* current signal from the external clock */
+	emu_timer *timer[4];				/* array of active timers */
+	UINT8 int_state[4];			/* interrupt status (for daisy chain) */
 };
 
 
 
 /***************************************************************************
-    FUNCTION PROTOTYPES
+    GLOBAL VARIABLES
 ***************************************************************************/
 
-static int z80ctc_irq_state(const device_config *device);
-static int z80ctc_irq_ack(const device_config *device);
-static void z80ctc_irq_reti(const device_config *device);
-
-
-
-/***************************************************************************
-    INLINE FUNCTIONS
-***************************************************************************/
-
-INLINE z80ctc *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == Z80CTC);
-	return (z80ctc *)device->token;
-}
+static z80ctc ctcs[MAX_CTC];
 
 
 
@@ -128,34 +105,39 @@ INLINE z80ctc *get_safe_token(const device_config *device)
     INTERNAL STATE MANAGEMENT
 ***************************************************************************/
 
-static void interrupt_check(const device_config *device)
+static void interrupt_check(int which)
 {
-	z80ctc *ctc = get_safe_token(device);
-	int state = (z80ctc_irq_state(device) & Z80_DAISY_INT) ? ASSERT_LINE : CLEAR_LINE;
+	z80ctc *ctc = ctcs + which;
 
-	devcb_call_write_line(&ctc->intr, state);
+	/* if we have a callback, update it with the current state */
+	if (ctc->intr)
+		(*ctc->intr)((z80ctc_irq_state(which) & Z80_DAISY_INT) ? ASSERT_LINE : CLEAR_LINE);
 }
+
 
 static TIMER_CALLBACK( timercallback )
 {
-	const device_config *device = (const device_config *)ptr;
-	z80ctc *ctc = get_safe_token(device);
-	ctc_channel *channel = &ctc->channel[param];
+	int which = param >> 2;
+	int ch = param & 3;
+	z80ctc *ctc = ctcs + which;
 
 	/* down counter has reached zero - see if we should interrupt */
-	if ((channel->mode & INTERRUPT) == INTERRUPT_ON)
+	if ((ctc->mode[ch] & INTERRUPT) == INTERRUPT_ON)
 	{
-		channel->int_state |= Z80_DAISY_INT;
-		VPRINTF(("CTC timer ch%d\n", param));
-		interrupt_check(device);
+		ctc->int_state[ch] |= Z80_DAISY_INT;
+		VPRINTF(("CTC timer ch%d\n", ch));
+		interrupt_check(which);
 	}
 
 	/* generate the clock pulse */
-	devcb_call_write_line(&channel->zc, 1);
-	devcb_call_write_line(&channel->zc, 0);
+	if (ctc->zc[ch])
+	{
+		(*ctc->zc[ch])(machine,0,1);
+		(*ctc->zc[ch])(machine,0,0);
+	}
 
 	/* reset the down counter */
-	channel->down = channel->tconst;
+	ctc->down[ch] = ctc->tconst[ch];
 }
 
 
@@ -164,26 +146,75 @@ static TIMER_CALLBACK( timercallback )
     INITIALIZATION/CONFIGURATION
 ***************************************************************************/
 
-attotime z80ctc_getperiod(const device_config *device, int ch)
+void z80ctc_init(int which, z80ctc_interface *intf)
 {
-	z80ctc *ctc = get_safe_token(device);
-	ctc_channel *channel = &ctc->channel[ch];
+	z80ctc *ctc = &ctcs[which];
+
+	assert(which < MAX_CTC);
+
+	memset(ctc, 0, sizeof(*ctc));
+
+	ctc->clock = intf->baseclock;
+	ctc->period16 = attotime_mul(ATTOTIME_IN_HZ(intf->baseclock), 16);
+	ctc->period256 = attotime_mul(ATTOTIME_IN_HZ(intf->baseclock), 256);
+	ctc->notimer = intf->notimer;
+	ctc->intr = intf->intr;
+	ctc->timer[0] = timer_alloc(timercallback, NULL);
+	ctc->timer[1] = timer_alloc(timercallback, NULL);
+	ctc->timer[2] = timer_alloc(timercallback, NULL);
+	ctc->timer[3] = timer_alloc(timercallback, NULL);
+	ctc->zc[0] = intf->zc0;
+	ctc->zc[1] = intf->zc1;
+	ctc->zc[2] = intf->zc2;
+	ctc->zc[3] = 0;
+	z80ctc_reset(which);
+
+    state_save_register_item("z80ctc", which, ctc->vector);
+    state_save_register_item_array("z80ctc", which, ctc->mode);
+    state_save_register_item_array("z80ctc", which, ctc->tconst);
+    state_save_register_item_array("z80ctc", which, ctc->down);
+    state_save_register_item_array("z80ctc", which, ctc->extclk);
+    state_save_register_item_array("z80ctc", which, ctc->int_state);
+}
+
+
+void z80ctc_reset(int which)
+{
+	z80ctc *ctc = ctcs + which;
+	int i;
+
+	/* set up defaults */
+	for (i = 0; i < 4; i++)
+	{
+		ctc->mode[i] = RESET_ACTIVE;
+		ctc->tconst[i] = 0x100;
+		timer_adjust_oneshot(ctc->timer[i], attotime_never, 0);
+		ctc->int_state[i] = 0;
+	}
+	interrupt_check(which);
+	VPRINTF(("CTC Reset\n"));
+}
+
+
+attotime z80ctc_getperiod(int which, int ch)
+{
+	z80ctc *ctc = ctcs + which;
 	attotime period;
 
 	/* if reset active, no period */
-	if ((channel->mode & RESET) == RESET_ACTIVE)
+	if ((ctc->mode[ch] & RESET) == RESET_ACTIVE)
 		return attotime_zero;
 
 	/* if counter mode, no real period */
-	if ((channel->mode & MODE) == MODE_COUNTER)
+	if ((ctc->mode[ch] & MODE) == MODE_COUNTER)
 	{
 		logerror("CTC %d is CounterMode : Can't calculate period\n", ch );
 		return attotime_zero;
 	}
 
 	/* compute the period */
-	period = ((channel->mode & PRESCALER) == PRESCALER_16) ? ctc->period16 : ctc->period256;
-	return attotime_mul(period, channel->tconst);
+	period = ((ctc->mode[ch] & PRESCALER) == PRESCALER_16) ? ctc->period16 : ctc->period256;
+	return attotime_mul(period, ctc->tconst[ch]);
 }
 
 
@@ -192,15 +223,13 @@ attotime z80ctc_getperiod(const device_config *device, int ch)
     WRITE HANDLERS
 ***************************************************************************/
 
-WRITE8_DEVICE_HANDLER( z80ctc_w )
+void z80ctc_w(int which, int ch, UINT8 data)
 {
-	z80ctc *ctc = get_safe_token(device);
-	int ch = offset & 3;
-	ctc_channel *channel = &ctc->channel[ch];
+	z80ctc *ctc = ctcs + which;
 	int mode;
 
 	/* get the current mode */
-	mode = channel->mode;
+	mode = ctc->mode[ch];
 
 	/* if we're waiting for a time constant, this is it */
 	if ((mode & CONSTANT) == CONSTANT_LOAD)
@@ -208,13 +237,13 @@ WRITE8_DEVICE_HANDLER( z80ctc_w )
 		VPRINTF(("CTC ch.%d constant = %02x\n", ch, data));
 
 		/* set the time constant (0 -> 0x100) */
-		channel->tconst = data ? data : 0x100;
+		ctc->tconst[ch] = data ? data : 0x100;
 
 		/* clear the internal mode -- we're no longer waiting */
-		channel->mode &= ~CONSTANT;
+		ctc->mode[ch] &= ~CONSTANT;
 
 		/* also clear the reset, since the constant gets it going again */
-		channel->mode &= ~RESET;
+		ctc->mode[ch] &= ~RESET;
 
 		/* if we're in timer mode.... */
 		if ((mode & MODE) == MODE_TIMER)
@@ -222,24 +251,24 @@ WRITE8_DEVICE_HANDLER( z80ctc_w )
 			/* if we're triggering on the time constant, reset the down counter now */
 			if ((mode & TRIGGER) == TRIGGER_AUTO)
 			{
-				if (!channel->notimer)
+				if (!(ctc->notimer & (1<<ch)))
 				{
 					attotime period = ((mode & PRESCALER) == PRESCALER_16) ? ctc->period16 : ctc->period256;
-					period = attotime_mul(period, channel->tconst);
+					period = attotime_mul(period, ctc->tconst[ch]);
 
-					timer_adjust_periodic(channel->timer, period, ch, period);
+					timer_adjust_periodic(ctc->timer[ch], period, (which << 2) + ch, period);
 				}
 				else
-					timer_adjust_oneshot(channel->timer, attotime_never, 0);
+					timer_adjust_oneshot(ctc->timer[ch], attotime_never, 0);
 			}
 
 			/* else set the bit indicating that we're waiting for the appropriate trigger */
 			else
-				channel->mode |= WAITING_FOR_TRIG;
+				ctc->mode[ch] |= WAITING_FOR_TRIG;
 		}
 
 		/* also set the down counter in case we're clocking externally */
-		channel->down = channel->tconst;
+		ctc->down[ch] = ctc->tconst[ch];
 
 		/* all done here */
 		return;
@@ -263,13 +292,13 @@ WRITE8_DEVICE_HANDLER( z80ctc_w )
 	if ((data & CONTROL) == CONTROL_WORD)
 	{
 		/* set the new mode */
-		channel->mode = data;
+		ctc->mode[ch] = data;
 		VPRINTF(("CTC ch.%d mode = %02x\n", ch, data));
 
 		/* if we're being reset, clear out any pending timers for this channel */
 		if ((data & RESET) == RESET_ACTIVE)
 		{
-			timer_adjust_oneshot(channel->timer, attotime_never, 0);
+			timer_adjust_oneshot(ctc->timer[ch], attotime_never, 0);
 			/* note that we don't clear the interrupt state here! */
 		}
 
@@ -278,35 +307,39 @@ WRITE8_DEVICE_HANDLER( z80ctc_w )
 	}
 }
 
+WRITE8_HANDLER( z80ctc_0_w ) { z80ctc_w(0, offset, data); }
+WRITE8_HANDLER( z80ctc_1_w ) { z80ctc_w(1, offset, data); }
+
 
 
 /***************************************************************************
     READ HANDLERS
 ***************************************************************************/
 
-READ8_DEVICE_HANDLER( z80ctc_r )
+UINT8 z80ctc_r(int which, int ch)
 {
-	z80ctc *ctc = get_safe_token(device);
-	int ch = offset & 3;
-	ctc_channel *channel = &ctc->channel[ch];
+	z80ctc *ctc = ctcs + which;
 
 	/* if we're in counter mode, just return the count */
-	if ((channel->mode & MODE) == MODE_COUNTER || (channel->mode & WAITING_FOR_TRIG))
-		return channel->down;
+	if ((ctc->mode[ch] & MODE) == MODE_COUNTER || (ctc->mode[ch] & WAITING_FOR_TRIG))
+		return ctc->down[ch];
 
 	/* else compute the down counter value */
 	else
 	{
-		attotime period = ((channel->mode & PRESCALER) == PRESCALER_16) ? ctc->period16 : ctc->period256;
+		attotime period = ((ctc->mode[ch] & PRESCALER) == PRESCALER_16) ? ctc->period16 : ctc->period256;
 
 		VPRINTF(("CTC clock %f\n",ATTOSECONDS_TO_HZ(period.attoseconds)));
 
-		if (channel->timer != NULL)
-			return ((int)(attotime_to_double(timer_timeleft(channel->timer)) * attotime_to_double(period)) + 1) & 0xff;
+		if (ctc->timer[ch])
+			return ((int)(attotime_to_double(timer_timeleft(ctc->timer[ch])) * attotime_to_double(period)) + 1) & 0xff;
 		else
 			return 0;
 	}
 }
+
+READ8_HANDLER( z80ctc_0_r ) { return z80ctc_r(0, offset); }
+READ8_HANDLER( z80ctc_1_r ) { return z80ctc_r(1, offset); }
 
 
 
@@ -314,63 +347,64 @@ READ8_DEVICE_HANDLER( z80ctc_r )
     EXTERNAL TRIGGERS
 ***************************************************************************/
 
-static void z80ctc_trg_w(const device_config *device, int ch, UINT8 data)
+void z80ctc_trg_w(int which, int ch, UINT8 data)
 {
-	z80ctc *ctc = get_safe_token(device);
-	ctc_channel *channel = &ctc->channel[ch];
+	z80ctc *ctc = ctcs + which;
 
 	/* normalize data */
 	data = data ? 1 : 0;
 
 	/* see if the trigger value has changed */
-	if (data != channel->extclk)
+	if (data != ctc->extclk[ch])
 	{
-		channel->extclk = data;
+		ctc->extclk[ch] = data;
 
 		/* see if this is the active edge of the trigger */
-		if (((channel->mode & EDGE) == EDGE_RISING && data) || ((channel->mode & EDGE) == EDGE_FALLING && !data))
+		if (((ctc->mode[ch] & EDGE) == EDGE_RISING && data) || ((ctc->mode[ch] & EDGE) == EDGE_FALLING && !data))
 		{
 			/* if we're waiting for a trigger, start the timer */
-			if ((channel->mode & WAITING_FOR_TRIG) && (channel->mode & MODE) == MODE_TIMER)
+			if ((ctc->mode[ch] & WAITING_FOR_TRIG) && (ctc->mode[ch] & MODE) == MODE_TIMER)
 			{
-				if (!channel->notimer)
+				if (!(ctc->notimer & (1<<ch)))
 				{
-					attotime period = ((channel->mode & PRESCALER) == PRESCALER_16) ? ctc->period16 : ctc->period256;
-					period = attotime_mul(period, channel->tconst);
+					attotime period = ((ctc->mode[ch] & PRESCALER) == PRESCALER_16) ? ctc->period16 : ctc->period256;
+					period = attotime_mul(period, ctc->tconst[ch]);
 
 					VPRINTF(("CTC period %s\n", attotime_string(period, 9)));
-					timer_adjust_periodic(channel->timer, period, ch, period);
+					timer_adjust_periodic(ctc->timer[ch], period, (which << 2) + ch, period);
 				}
 				else
 				{
 					VPRINTF(("CTC disabled\n"));
 
-					timer_adjust_oneshot(channel->timer, attotime_never, 0);
+					timer_adjust_oneshot(ctc->timer[ch], attotime_never, 0);
 				}
 			}
 
 			/* we're no longer waiting */
-			channel->mode &= ~WAITING_FOR_TRIG;
+			ctc->mode[ch] &= ~WAITING_FOR_TRIG;
 
 			/* if we're clocking externally, decrement the count */
-			if ((channel->mode & MODE) == MODE_COUNTER)
+			if ((ctc->mode[ch] & MODE) == MODE_COUNTER)
 			{
-				channel->down--;
+				ctc->down[ch]--;
 
 				/* if we hit zero, do the same thing as for a timer interrupt */
-				if (!channel->down)
-				{
-					void *ptr = (void *)device;
-					timercallback(device->machine, ptr, ch);
-				}
+				if (!ctc->down[ch])
+					timercallback(Machine, NULL, (which << 2) + ch);
 			}
 		}
 	}
 }
-WRITE_LINE_DEVICE_HANDLER( z80ctc_trg0_w ) { z80ctc_trg_w(device, 0, state); }
-WRITE_LINE_DEVICE_HANDLER( z80ctc_trg1_w ) { z80ctc_trg_w(device, 1, state); }
-WRITE_LINE_DEVICE_HANDLER( z80ctc_trg2_w ) { z80ctc_trg_w(device, 2, state); }
-WRITE_LINE_DEVICE_HANDLER( z80ctc_trg3_w ) { z80ctc_trg_w(device, 3, state); }
+
+WRITE8_HANDLER( z80ctc_0_trg0_w ) { z80ctc_trg_w(0, 0, data); }
+WRITE8_HANDLER( z80ctc_0_trg1_w ) { z80ctc_trg_w(0, 1, data); }
+WRITE8_HANDLER( z80ctc_0_trg2_w ) { z80ctc_trg_w(0, 2, data); }
+WRITE8_HANDLER( z80ctc_0_trg3_w ) { z80ctc_trg_w(0, 3, data); }
+WRITE8_HANDLER( z80ctc_1_trg0_w ) { z80ctc_trg_w(1, 0, data); }
+WRITE8_HANDLER( z80ctc_1_trg1_w ) { z80ctc_trg_w(1, 1, data); }
+WRITE8_HANDLER( z80ctc_1_trg2_w ) { z80ctc_trg_w(1, 2, data); }
+WRITE8_HANDLER( z80ctc_1_trg3_w ) { z80ctc_trg_w(1, 3, data); }
 
 
 
@@ -378,165 +412,72 @@ WRITE_LINE_DEVICE_HANDLER( z80ctc_trg3_w ) { z80ctc_trg_w(device, 3, state); }
     DAISY CHAIN INTERFACE
 ***************************************************************************/
 
-static int z80ctc_irq_state(const device_config *device)
+int z80ctc_irq_state(int which)
 {
-	z80ctc *ctc = get_safe_token(device);
+	z80ctc *ctc = ctcs + which;
 	int state = 0;
 	int ch;
 
-	VPRINTF(("CTC IRQ state = %d%d%d%d\n", ctc->channel[0].int_state, ctc->channel[1].int_state, ctc->channel[2].int_state, ctc->channel[3].int_state));
+	VPRINTF(("CTC IRQ state = %d%d%d%d\n", ctc->int_state[0], ctc->int_state[1], ctc->int_state[2], ctc->int_state[3]));
 
 	/* loop over all channels */
 	for (ch = 0; ch < 4; ch++)
 	{
-		ctc_channel *channel = &ctc->channel[ch];
-
 		/* if we're servicing a request, don't indicate more interrupts */
-		if (channel->int_state & Z80_DAISY_IEO)
+		if (ctc->int_state[ch] & Z80_DAISY_IEO)
 		{
 			state |= Z80_DAISY_IEO;
 			break;
 		}
-		state |= channel->int_state;
+		state |= ctc->int_state[ch];
 	}
 
 	return state;
 }
 
 
-static int z80ctc_irq_ack(const device_config *device)
+int z80ctc_irq_ack(int which)
 {
-	z80ctc *ctc = get_safe_token(device);
+	z80ctc *ctc = ctcs + which;
 	int ch;
 
 	/* loop over all channels */
 	for (ch = 0; ch < 4; ch++)
-	{
-		ctc_channel *channel = &ctc->channel[ch];
 
 		/* find the first channel with an interrupt requested */
-		if (channel->int_state & Z80_DAISY_INT)
+		if (ctc->int_state[ch] & Z80_DAISY_INT)
 		{
 			VPRINTF(("CTC IRQAck ch%d\n", ch));
 
 			/* clear interrupt, switch to the IEO state, and update the IRQs */
-			channel->int_state = Z80_DAISY_IEO;
-			interrupt_check(device);
+			ctc->int_state[ch] = Z80_DAISY_IEO;
+			interrupt_check(which);
 			return ctc->vector + ch * 2;
 		}
-	}
 
 	logerror("z80ctc_irq_ack: failed to find an interrupt to ack!\n");
 	return ctc->vector;
 }
 
 
-static void z80ctc_irq_reti(const device_config *device)
+void z80ctc_irq_reti(int which)
 {
-	z80ctc *ctc = get_safe_token(device);
+	z80ctc *ctc = ctcs + which;
 	int ch;
 
 	/* loop over all channels */
 	for (ch = 0; ch < 4; ch++)
-	{
-		ctc_channel *channel = &ctc->channel[ch];
 
 		/* find the first channel with an IEO pending */
-		if (channel->int_state & Z80_DAISY_IEO)
+		if (ctc->int_state[ch] & Z80_DAISY_IEO)
 		{
 			VPRINTF(("CTC IRQReti ch%d\n", ch));
 
 			/* clear the IEO state and update the IRQs */
-			channel->int_state &= ~Z80_DAISY_IEO;
-			interrupt_check(device);
+			ctc->int_state[ch] &= ~Z80_DAISY_IEO;
+			interrupt_check(which);
 			return;
 		}
-	}
 
 	logerror("z80ctc_irq_reti: failed to find an interrupt to clear IEO on!\n");
 }
-
-static DEVICE_START( z80ctc )
-{
-	const z80ctc_interface *intf = (const z80ctc_interface *)device->static_config;
-	astring *tempstring = astring_alloc();
-	z80ctc *ctc = get_safe_token(device);
-	int ch;
-
-	ctc->period16 = attotime_mul(ATTOTIME_IN_HZ(device->clock), 16);
-	ctc->period256 = attotime_mul(ATTOTIME_IN_HZ(device->clock), 256);
-	for (ch = 0; ch < 4; ch++)
-	{
-		ctc_channel *channel = &ctc->channel[ch];
-		void *ptr = (void *)device;
-		channel->notimer = (intf->notimer >> ch) & 1;
-		channel->timer = timer_alloc(device->machine, timercallback, ptr);
-	}
-
-	/* resolve callbacks */
-	devcb_resolve_write_line(&ctc->intr, &intf->intr, device);
-	devcb_resolve_write_line(&ctc->channel[0].zc, &intf->zc0, device);
-	devcb_resolve_write_line(&ctc->channel[1].zc, &intf->zc1, device);
-	devcb_resolve_write_line(&ctc->channel[2].zc, &intf->zc2, device);
-
-	/* register for save states */
-    state_save_register_device_item(device, 0, ctc->vector);
-    for (ch = 0; ch < 4; ch++)
-    {
-		ctc_channel *channel = &ctc->channel[ch];
-	    state_save_register_device_item(device, ch, channel->mode);
-	    state_save_register_device_item(device, ch, channel->tconst);
-	    state_save_register_device_item(device, ch, channel->down);
-	    state_save_register_device_item(device, ch, channel->extclk);
-	    state_save_register_device_item(device, ch, channel->int_state);
-	}
-
-	astring_free(tempstring);
-}
-
-
-static DEVICE_RESET( z80ctc )
-{
-	z80ctc *ctc = get_safe_token(device);
-	int ch;
-
-	/* set up defaults */
-	for (ch = 0; ch < 4; ch++)
-	{
-		ctc_channel *channel = &ctc->channel[ch];
-		channel->mode = RESET_ACTIVE;
-		channel->tconst = 0x100;
-		timer_adjust_oneshot(channel->timer, attotime_never, 0);
-		channel->int_state = 0;
-	}
-	interrupt_check(device);
-	VPRINTF(("CTC Reset\n"));
-}
-
-
-DEVICE_GET_INFO( z80ctc )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(z80ctc);				break;
-		case DEVINFO_INT_INLINE_CONFIG_BYTES:			info->i = 0;							break;
-		case DEVINFO_INT_CLASS:							info->i = DEVICE_CLASS_PERIPHERAL;		break;
-
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(z80ctc);break;
-		case DEVINFO_FCT_STOP:							/* Nothing */							break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(z80ctc);break;
-		case DEVINFO_FCT_IRQ_STATE:						info->f = (genf *)z80ctc_irq_state;		break;
-		case DEVINFO_FCT_IRQ_ACK:						info->f = (genf *)z80ctc_irq_ack;		break;
-		case DEVINFO_FCT_IRQ_RETI:						info->f = (genf *)z80ctc_irq_reti;		break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Zilog Z80 CTC");		break;
-		case DEVINFO_STR_FAMILY:						strcpy(info->s, "Z80");					break;
-		case DEVINFO_STR_VERSION:						strcpy(info->s, "1.0");					break;
-		case DEVINFO_STR_SOURCE_FILE:					strcpy(info->s, __FILE__);				break;
-		case DEVINFO_STR_CREDITS:						strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
-	}
-}
-

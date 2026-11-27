@@ -42,9 +42,9 @@ EMUOBJS = \
 	$(EMUOBJ)/clifront.o \
 	$(EMUOBJ)/config.o \
 	$(EMUOBJ)/cpuexec.o \
+	$(EMUOBJ)/cpuint.o \
+	$(EMUOBJ)/cpuintrf.o \
 	$(EMUOBJ)/crsshair.o \
-	$(EMUOBJ)/debugger.o \
-	$(EMUOBJ)/devcb.o \
 	$(EMUOBJ)/devintrf.o \
 	$(EMUOBJ)/drawgfx.o \
 	$(EMUOBJ)/driver.o \
@@ -68,17 +68,25 @@ EMUOBJS = \
 	$(EMUOBJ)/restrack.o \
 	$(EMUOBJ)/romload.o \
 	$(EMUOBJ)/sound.o \
+	$(EMUOBJ)/sndintrf.o \
 	$(EMUOBJ)/state.o \
 	$(EMUOBJ)/streams.o \
 	$(EMUOBJ)/tilemap.o \
 	$(EMUOBJ)/timer.o \
 	$(EMUOBJ)/ui.o \
 	$(EMUOBJ)/uigfx.o \
-	$(EMUOBJ)/uiinput.o \
 	$(EMUOBJ)/uimenu.o \
 	$(EMUOBJ)/validity.o \
 	$(EMUOBJ)/video.o \
-	$(EMUOBJ)/watchdog.o \
+	$(EMUOBJ)/watchdog.o
+
+ifdef PROFILER
+EMUOBJS += \
+	$(EMUOBJ)/profiler.o
+endif
+
+ifdef DEBUGGER
+EMUOBJS += \
 	$(EMUOBJ)/debug/debugcmd.o \
 	$(EMUOBJ)/debug/debugcmt.o \
 	$(EMUOBJ)/debug/debugcon.o \
@@ -87,10 +95,6 @@ EMUOBJS = \
 	$(EMUOBJ)/debug/debugvw.o \
 	$(EMUOBJ)/debug/express.o \
 	$(EMUOBJ)/debug/textbuf.o
-
-ifdef PROFILER
-EMUOBJS += \
-	$(EMUOBJ)/profiler.o
 endif
 
 EMUSOUNDOBJS = \
@@ -127,25 +131,15 @@ EMUMACHINEOBJS = \
 	$(EMUMACHINE)/adc1213x.o \
  	$(EMUMACHINE)/am53cf96.o \
  	$(EMUMACHINE)/at28c16.o \
- 	$(EMUMACHINE)/cdp1852.o \
 	$(EMUMACHINE)/ds1302.o \
 	$(EMUMACHINE)/ds2401.o \
 	$(EMUMACHINE)/ds2404.o \
 	$(EMUMACHINE)/eeprom.o \
-	$(EMUMACHINE)/eepromdev.o \
-	$(EMUMACHINE)/f3853.o \
 	$(EMUMACHINE)/generic.o \
-	$(EMUMACHINE)/i8243.o \
-	$(EMUMACHINE)/i8255a.o \
 	$(EMUMACHINE)/i2cmem.o \
-	$(EMUMACHINE)/i2cmemdev.o \
  	$(EMUMACHINE)/idectrl.o \
  	$(EMUMACHINE)/intelfsh.o \
-	$(EMUMACHINE)/latch8.o \
-	$(EMUMACHINE)/ldcore.o \
-	$(EMUMACHINE)/ldpr8210.o \
-	$(EMUMACHINE)/ldv1000.o \
-	$(EMUMACHINE)/ldvp931.o \
+	$(EMUMACHINE)/laserdsc.o \
 	$(EMUMACHINE)/mb3773.o \
 	$(EMUMACHINE)/mb87078.o \
 	$(EMUMACHINE)/mc146818.o \
@@ -169,7 +163,6 @@ EMUMACHINEOBJS = \
 	$(EMUMACHINE)/tmp68301.o \
 	$(EMUMACHINE)/upd4701.o \
 	$(EMUMACHINE)/wd33c93.o \
-	$(EMUMACHINE)/x2212.o \
 	$(EMUMACHINE)/x76f041.o \
 	$(EMUMACHINE)/x76f100.o \
 	$(EMUMACHINE)/z80ctc.o \
@@ -178,15 +171,14 @@ EMUMACHINEOBJS = \
 	$(EMUMACHINE)/z80sio.o \
 
 EMUVIDEOOBJS = \
+ 	$(EMUVIDEO)/cdp1869.o \
 	$(EMUVIDEO)/generic.o \
  	$(EMUVIDEO)/mc6845.o \
 	$(EMUVIDEO)/poly.o \
 	$(EMUVIDEO)/resnet.o \
-	$(EMUVIDEO)/rgbutil.o \
 	$(EMUVIDEO)/s2636.o \
 	$(EMUVIDEO)/tlc34076.o \
 	$(EMUVIDEO)/tms34061.o \
- 	$(EMUVIDEO)/tms9927.o \
  	$(EMUVIDEO)/tms9928a.o \
 	$(EMUVIDEO)/v9938.o \
  	$(EMUVIDEO)/vector.o \
@@ -204,7 +196,9 @@ include $(EMUSRC)/cpu/cpu.mak
 
 $(LIBCPU): $(CPUOBJS)
 
-$(LIBDASM): $(DASMOBJS)
+ifdef DEBUGGER
+$(LIBCPU): $(DBGOBJS)
+endif
 
 
 

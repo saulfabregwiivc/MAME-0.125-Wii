@@ -30,7 +30,7 @@
 #include <math.h>		/* for pow() */
 #include "sndintrf.h"
 #include "streams.h"
-#include "wavwrite.h"
+#include "deprecat.h"
 #include "sn76477.h"
 
 
@@ -64,7 +64,7 @@
 
 #define LOG_WAV_GAIN_FACTOR		1000
 
-#define LOG_WAV_FILE_NAME		"sn76477_%s.wav"
+#define LOG_WAV_FILE_NAME		"sn76477_%d.wav"
 
 
 #define LOG(n,x) do { if (VERBOSE >= (n)) logerror x; } while (0)
@@ -97,7 +97,7 @@
 #if TEST_MODE
 #include "input.h"
 
-static const sn76477_interface empty_interface =
+static const struct SN76477interface empty_interface =
 {
 	0,			/*  4 noise_clock_res  */
 	0,			/*  5 filter_res       */
@@ -196,8 +196,7 @@ static const double out_neg_gain[] =
  *
  *****************************************************************************/
 
-typedef struct _sn76477_state sn76477_state;
-struct _sn76477_state
+struct SN76477
 {
 	/* chip's external interface */
 	UINT32 enable;
@@ -256,21 +255,14 @@ struct _sn76477_state
 
 	/* others */
 	sound_stream *channel;				/* returned by stream_create() */
+	UINT32 index;
 	int sample_rate; 					/* from machine->sample_rate */
-	const device_config *device;
 
+#if LOG_WAV
 	wav_file *file;						/* handle of the wave file to produce */
+#endif
 };
 
-
-INLINE sn76477_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_SN76477);
-	return (sn76477_state *)device->token;
-}
 
 
 /*****************************************************************************
@@ -303,7 +295,7 @@ INLINE double min(double a, double b)
  *
  *****************************************************************************/
 
-static double compute_one_shot_cap_charging_rate(sn76477_state *sn) /* in V/sec */
+static double compute_one_shot_cap_charging_rate(struct SN76477 *sn) /* in V/sec */
 {
 	/* this formula was derived using the data points below
 
@@ -341,7 +333,7 @@ static double compute_one_shot_cap_charging_rate(sn76477_state *sn) /* in V/sec 
 }
 
 
-static double compute_one_shot_cap_discharging_rate(sn76477_state *sn) /* in V/sec */
+static double compute_one_shot_cap_discharging_rate(struct SN76477 *sn) /* in V/sec */
 {
 	/* this formula was derived using the data points below
 
@@ -369,7 +361,7 @@ static double compute_one_shot_cap_discharging_rate(sn76477_state *sn) /* in V/s
 }
 
 
-static double compute_slf_cap_charging_rate(sn76477_state *sn) /* in V/sec */
+static double compute_slf_cap_charging_rate(struct SN76477 *sn) /* in V/sec */
 {
 	/* this formula was derived using the data points below
 
@@ -392,7 +384,7 @@ static double compute_slf_cap_charging_rate(sn76477_state *sn) /* in V/sec */
 }
 
 
-static double compute_slf_cap_discharging_rate(sn76477_state *sn) /* in V/sec */
+static double compute_slf_cap_discharging_rate(struct SN76477 *sn) /* in V/sec */
 {
 	/* this formula was derived using the data points below
 
@@ -415,7 +407,7 @@ static double compute_slf_cap_discharging_rate(sn76477_state *sn) /* in V/sec */
 }
 
 
-static double compute_vco_cap_charging_discharging_rate(sn76477_state *sn) /* in V/sec */
+static double compute_vco_cap_charging_discharging_rate(struct SN76477 *sn) /* in V/sec */
 {
 	double ret = 0;
 
@@ -428,7 +420,7 @@ static double compute_vco_cap_charging_discharging_rate(sn76477_state *sn) /* in
 }
 
 
-static double compute_vco_duty_cycle(sn76477_state *sn) /* no measure, just a number */
+static double compute_vco_duty_cycle(struct SN76477 *sn) /* no measure, just a number */
 {
 	double ret = 0.5;	/* 50% */
 
@@ -443,7 +435,7 @@ static double compute_vco_duty_cycle(sn76477_state *sn) /* no measure, just a nu
 }
 
 
-static UINT32 compute_noise_gen_freq(sn76477_state *sn) /* in Hz */
+static UINT32 compute_noise_gen_freq(struct SN76477 *sn) /* in Hz */
 {
 	/* this formula was derived using the data points below
 
@@ -485,7 +477,7 @@ static UINT32 compute_noise_gen_freq(sn76477_state *sn) /* in Hz */
 }
 
 
-static double compute_noise_filter_cap_charging_rate(sn76477_state *sn) /* in V/sec */
+static double compute_noise_filter_cap_charging_rate(struct SN76477 *sn) /* in V/sec */
 {
 	/* this formula was derived using the data points below
 
@@ -523,7 +515,7 @@ static double compute_noise_filter_cap_charging_rate(sn76477_state *sn) /* in V/
 }
 
 
-static double compute_noise_filter_cap_discharging_rate(sn76477_state *sn) /* in V/sec */
+static double compute_noise_filter_cap_discharging_rate(struct SN76477 *sn) /* in V/sec */
 {
 	/* this formula was derived using the data points below
 
@@ -561,7 +553,7 @@ static double compute_noise_filter_cap_discharging_rate(sn76477_state *sn) /* in
 }
 
 
-static double compute_attack_decay_cap_charging_rate(sn76477_state *sn)  /* in V/sec */
+static double compute_attack_decay_cap_charging_rate(struct SN76477 *sn)  /* in V/sec */
 {
 	double ret = 0;
 
@@ -586,7 +578,7 @@ static double compute_attack_decay_cap_charging_rate(sn76477_state *sn)  /* in V
 }
 
 
-static double compute_attack_decay_cap_discharging_rate(sn76477_state *sn)  /* in V/sec */
+static double compute_attack_decay_cap_discharging_rate(struct SN76477 *sn)  /* in V/sec */
 {
 	double ret = 0;
 
@@ -611,7 +603,7 @@ static double compute_attack_decay_cap_discharging_rate(sn76477_state *sn)  /* i
 }
 
 
-static double compute_center_to_peak_voltage_out(sn76477_state *sn)
+static double compute_center_to_peak_voltage_out(struct SN76477 *sn)
 {
 	/* this formula was derived using the data points below
 
@@ -645,72 +637,72 @@ static double compute_center_to_peak_voltage_out(sn76477_state *sn)
  *
  *****************************************************************************/
 
-static void log_enable_line(sn76477_state *sn)
+static void log_enable_line(struct SN76477 *sn)
 {
 	static const char *const desc[] =
 	{
 		"Enabled", "Inhibited"
 	};
 
-	LOG(1, ("SN76477 '%s':              Enable line (9): %d [%s]\n", sn->device->tag, sn->enable, desc[sn->enable]));
+	LOG(1, ("SN76477 #%d:              Enable line (9): %d [%s]\n", sn->index, sn->enable, desc[sn->enable]));
 }
 
 
-static void log_mixer_mode(sn76477_state *sn)
+static void log_mixer_mode(struct SN76477 *sn)
 {
-	static const char *const desc[] =
+	const char *desc[] =
 	{
 		"VCO", "SLF", "Noise", "VCO/Noise",
 		"SLF/Noise", "SLF/VCO/Noise", "SLF/VCO", "Inhibit"
 	};
 
-	LOG(1, ("SN76477 '%s':           Mixer mode (25-27): %d [%s]\n", sn->device->tag, sn->mixer_mode, desc[sn->mixer_mode]));
+	LOG(1, ("SN76477 #%d:           Mixer mode (25-27): %d [%s]\n", sn->index, sn->mixer_mode, desc[sn->mixer_mode]));
 }
 
 
-static void log_envelope_mode(sn76477_state *sn)
+static void log_envelope_mode(struct SN76477 *sn)
 {
-	static const char *const desc[] =
+	const char *desc[] =
 	{
 		"VCO", "One-Shot", "Mixer Only", "VCO with Alternating Polarity"
 	};
 
-	LOG(1, ("SN76477 '%s':         Envelope mode (1,28): %d [%s]\n", sn->device->tag, sn->envelope_mode, desc[sn->envelope_mode]));
+	LOG(1, ("SN76477 #%d:         Envelope mode (1,28): %d [%s]\n", sn->index, sn->envelope_mode, desc[sn->envelope_mode]));
 }
 
 
-static void log_vco_mode(sn76477_state *sn)
+static void log_vco_mode(struct SN76477 *sn)
 {
-	static const char *const desc[] =
+	const char *desc[] =
 	{
 		"External (Pin 16)", "Internal (SLF)"
 	};
 
-	LOG(1, ("SN76477 '%s':                VCO mode (22): %d [%s]\n", sn->device->tag, sn->vco_mode, desc[sn->vco_mode]));
+	LOG(1, ("SN76477 #%d:                VCO mode (22): %d [%s]\n", sn->index, sn->vco_mode, desc[sn->vco_mode]));
 }
 
 
-static void log_one_shot_time(sn76477_state *sn)
+static void log_one_shot_time(struct SN76477 *sn)
 {
 	if (!sn->one_shot_cap_voltage_ext)
 	{
 		if (compute_one_shot_cap_charging_rate(sn) > 0)
 		{
-			LOG(1, ("SN76477 '%s':        One-shot time (23,24): %.4f sec\n", sn->device->tag, ONE_SHOT_CAP_VOLTAGE_RANGE * (1 / compute_one_shot_cap_charging_rate(sn))));
+			LOG(1, ("SN76477 #%d:        One-shot time (23,24): %.4f sec\n", sn->index, ONE_SHOT_CAP_VOLTAGE_RANGE * (1 / compute_one_shot_cap_charging_rate(sn))));
 		}
 		else
 		{
-			LOG(1, ("SN76477 '%s':        One-shot time (23,24): N/A\n", sn->device->tag));
+			LOG(1, ("SN76477 #%d:        One-shot time (23,24): N/A\n", sn->index));
 		}
 	}
 	else
 	{
-		LOG(1, ("SN76477 '%s':        One-shot time (23,24): External (cap = %.2fV)\n", sn->device->tag, sn->one_shot_cap_voltage));
+		LOG(1, ("SN76477 #%d:        One-shot time (23,24): External (cap = %.2fV)\n", sn->index, sn->one_shot_cap_voltage));
 	}
 }
 
 
-static void log_slf_freq(sn76477_state *sn)
+static void log_slf_freq(struct SN76477 *sn)
 {
 	if (!sn->slf_cap_voltage_ext)
 	{
@@ -719,33 +711,33 @@ static void log_slf_freq(sn76477_state *sn)
 			double charging_time = (1 / compute_slf_cap_charging_rate(sn)) * SLF_CAP_VOLTAGE_RANGE;
 			double discharging_time = (1 / compute_slf_cap_discharging_rate(sn)) * SLF_CAP_VOLTAGE_RANGE;
 
-			LOG(1, ("SN76477 '%s':        SLF frequency (20,21): %.2f Hz\n", sn->device->tag, 1 / (charging_time + discharging_time)));
+			LOG(1, ("SN76477 #%d:        SLF frequency (20,21): %.2f Hz\n", sn->index, 1 / (charging_time + discharging_time)));
 		}
 		else
 		{
-			LOG(1, ("SN76477 '%s':        SLF frequency (20,21): N/A\n", sn->device->tag));
+			LOG(1, ("SN76477 #%d:        SLF frequency (20,21): N/A\n", sn->index));
 		}
 	}
 	else
 	{
-		LOG(1, ("SN76477 '%s':        SLF frequency (20,21): External (cap = %.2fV)\n", sn->device->tag, sn->slf_cap_voltage));
+		LOG(1, ("SN76477 #%d:        SLF frequency (20,21): External (cap = %.2fV)\n", sn->index, sn->slf_cap_voltage));
 	}
 }
 
 
-static void log_vco_pitch_voltage(sn76477_state *sn)
+static void log_vco_pitch_voltage(struct SN76477 *sn)
 {
-	LOG(1, ("SN76477 '%s':       VCO pitch voltage (19): %.2fV\n", sn->device->tag, sn->pitch_voltage));
+	LOG(1, ("SN76477 #%d:       VCO pitch voltage (19): %.2fV\n", sn->index, sn->pitch_voltage));
 }
 
 
-static void log_vco_duty_cycle(sn76477_state *sn)
+static void log_vco_duty_cycle(struct SN76477 *sn)
 {
-	LOG(1, ("SN76477 '%s':       VCO duty cycle (16,19): %.0f%%\n", sn->device->tag, compute_vco_duty_cycle(sn) * 100.0));
+	LOG(1, ("SN76477 #%d:       VCO duty cycle (16,19): %.0f%%\n", sn->index, compute_vco_duty_cycle(sn) * 100.0));
 }
 
 
-static void log_vco_freq(sn76477_state *sn)
+static void log_vco_freq(struct SN76477 *sn)
 {
 	if (!sn->vco_cap_voltage_ext)
 	{
@@ -754,59 +746,59 @@ static void log_vco_freq(sn76477_state *sn)
 			double min_freq = compute_vco_cap_charging_discharging_rate(sn) / (2 * VCO_CAP_VOLTAGE_RANGE);
 			double max_freq = compute_vco_cap_charging_discharging_rate(sn) / (2 * VCO_TO_SLF_VOLTAGE_DIFF);
 
-			LOG(1, ("SN76477 '%s':        VCO frequency (17,18): %.2f Hz - %.1f Hz\n", sn->device->tag, min_freq, max_freq));
+			LOG(1, ("SN76477 #%d:        VCO frequency (17,18): %.2f Hz - %.1f Hz\n", sn->index, min_freq, max_freq));
 		}
 		else
 		{
-			LOG(1, ("SN76477 '%s':        VCO frequency (17,18): N/A\n", sn->device->tag));
+			LOG(1, ("SN76477 #%d:        VCO frequency (17,18): N/A\n", sn->index));
 		}
 	}
 	else
 	{
-		LOG(1, ("SN76477 '%s':        VCO frequency (17,18): External (cap = %.2fV)\n", sn->device->tag, sn->vco_cap_voltage));
+		LOG(1, ("SN76477 #%d:        VCO frequency (17,18): External (cap = %.2fV)\n", sn->index, sn->vco_cap_voltage));
 	}
 }
 
 
-static void log_vco_ext_voltage(sn76477_state *sn)
+static void log_vco_ext_voltage(struct SN76477 *sn)
 {
 	if (sn->vco_voltage <= VCO_MAX_EXT_VOLTAGE)
 	{
 		double min_freq = compute_vco_cap_charging_discharging_rate(sn) / (2 * VCO_CAP_VOLTAGE_RANGE);
 		double max_freq = compute_vco_cap_charging_discharging_rate(sn) / (2 * VCO_TO_SLF_VOLTAGE_DIFF);
 
-		LOG(1, ("SN76477 '%s':        VCO ext. voltage (16): %.2fV (%.2f Hz)\n", sn->device->tag,
+		LOG(1, ("SN76477 #%d:        VCO ext. voltage (16): %.2fV (%.2f Hz)\n", sn->index,
 				sn->vco_voltage,
 				min_freq + ((max_freq - min_freq) * sn->vco_voltage / VCO_MAX_EXT_VOLTAGE)));
 	}
 	else
 	{
-		LOG(1, ("SN76477 '%s':        VCO ext. voltage (16): %.2fV (saturated, no output)\n", sn->device->tag, sn->vco_voltage));
+		LOG(1, ("SN76477 #%d:        VCO ext. voltage (16): %.2fV (saturated, no output)\n", sn->index, sn->vco_voltage));
 	}
 }
 
 
-static void log_noise_gen_freq(sn76477_state *sn)
+static void log_noise_gen_freq(struct SN76477 *sn)
 {
 	if (sn->noise_clock_ext)
 	{
-		LOG(1, ("SN76477 '%s':      Noise gen frequency (4): External\n", sn->device->tag));
+		LOG(1, ("SN76477 #%d:      Noise gen frequency (4): External\n", sn->index));
 	}
 	else
 	{
 		if (compute_noise_gen_freq(sn) > 0)
 		{
-			LOG(1, ("SN76477 '%s':      Noise gen frequency (4): %d Hz\n", sn->device->tag, compute_noise_gen_freq(sn)));
+			LOG(1, ("SN76477 #%d:      Noise gen frequency (4): %d Hz\n", sn->index, compute_noise_gen_freq(sn)));
 		}
 		else
 		{
-			LOG(1, ("SN76477 '%s':      Noise gen frequency (4): N/A\n", sn->device->tag));
+			LOG(1, ("SN76477 #%d:      Noise gen frequency (4): N/A\n", sn->index));
 		}
 	}
 }
 
 
-static void log_noise_filter_freq(sn76477_state *sn)
+static void log_noise_filter_freq(struct SN76477 *sn)
 {
 	if (!sn->noise_filter_cap_voltage_ext)
 	{
@@ -819,76 +811,76 @@ static void log_noise_filter_freq(sn76477_state *sn)
 				double charging_time = (1 / charging_rate) * NOISE_CAP_VOLTAGE_RANGE;
 				double discharging_time = (1 / charging_rate) * NOISE_CAP_VOLTAGE_RANGE;
 
-				LOG(1, ("SN76477 '%s': Noise filter frequency (5,6): %.0f Hz\n", sn->device->tag, 1 / (charging_time + discharging_time)));
+				LOG(1, ("SN76477 #%d: Noise filter frequency (5,6): %.0f Hz\n", sn->index, 1 / (charging_time + discharging_time)));
 			}
 			else
 			{
-				LOG(1, ("SN76477 '%s': Noise filter frequency (5,6): Very Large (Filtering Disabled)\n", sn->device->tag));
+				LOG(1, ("SN76477 #%d: Noise filter frequency (5,6): Very Large (Filtering Disabled)\n", sn->index));
 			}
 		}
 		else
 		{
-			LOG(1, ("SN76477 '%s': Noise filter frequency (5,6): N/A\n", sn->device->tag));
+			LOG(1, ("SN76477 #%d: Noise filter frequency (5,6): N/A\n", sn->index));
 		}
 	}
 	else
 	{
-		LOG(1, ("SN76477 '%s': Noise filter frequency (5,6): External (cap = %.2fV)\n", sn->device->tag, sn->noise_filter_cap));
+		LOG(1, ("SN76477 #%d: Noise filter frequency (5,6): External (cap = %.2fV)\n", sn->index, sn->noise_filter_cap));
 	}
 }
 
 
-static void log_attack_time(sn76477_state *sn)
+static void log_attack_time(struct SN76477 *sn)
 {
 	if (!sn->attack_decay_cap_voltage_ext)
 	{
 		if (compute_attack_decay_cap_charging_rate(sn) > 0)
 		{
-			LOG(1, ("SN76477 '%s':           Attack time (8,10): %.4f sec\n", sn->device->tag, AD_CAP_VOLTAGE_RANGE * (1 / compute_attack_decay_cap_charging_rate(sn))));
+			LOG(1, ("SN76477 #%d:           Attack time (8,10): %.4f sec\n", sn->index, AD_CAP_VOLTAGE_RANGE * (1 / compute_attack_decay_cap_charging_rate(sn))));
 		}
 		else
 		{
-			LOG(1, ("SN76477 '%s':           Attack time (8,10): N/A\n", sn->device->tag));
+			LOG(1, ("SN76477 #%d:           Attack time (8,10): N/A\n", sn->index));
 		}
 	}
 	else
 	{
-		LOG(1, ("SN76477 '%s':           Attack time (8,10): External (cap = %.2fV)\n", sn->device->tag, sn->attack_decay_cap_voltage));
+		LOG(1, ("SN76477 #%d:           Attack time (8,10): External (cap = %.2fV)\n", sn->index, sn->attack_decay_cap_voltage));
 	}
 }
 
 
-static void log_decay_time(sn76477_state *sn)
+static void log_decay_time(struct SN76477 *sn)
 {
 	if (!sn->attack_decay_cap_voltage_ext)
 	{
 		if (compute_attack_decay_cap_discharging_rate(sn) > 0)
 		{
-			LOG(1, ("SN76477 '%s':             Decay time (7,8): %.4f sec\n", sn->device->tag, AD_CAP_VOLTAGE_RANGE * (1 / compute_attack_decay_cap_discharging_rate(sn))));
+			LOG(1, ("SN76477 #%d:             Decay time (7,8): %.4f sec\n", sn->index, AD_CAP_VOLTAGE_RANGE * (1 / compute_attack_decay_cap_discharging_rate(sn))));
 		}
 		else
 		{
-			LOG(1, ("SN76477 '%s':            Decay time (8,10): N/A\n", sn->device->tag));
+			LOG(1, ("SN76477 #%d:            Decay time (8,10): N/A\n", sn->index));
 		}
 	}
 	else
 	{
-		LOG(1, ("SN76477 '%s':             Decay time (7, 8): External (cap = %.2fV)\n", sn->device->tag, sn->attack_decay_cap_voltage));
+		LOG(1, ("SN76477 #%d:             Decay time (7, 8): External (cap = %.2fV)\n", sn->index, sn->attack_decay_cap_voltage));
 	}
 }
 
 
-static void log_voltage_out(sn76477_state *sn)
+static void log_voltage_out(struct SN76477 *sn)
 {
-	LOG(1, ("SN76477 '%s':    Voltage OUT range (11,12): %.2fV - %.2fV (clips above %.2fV)\n",
-			sn->device->tag,
+	LOG(1, ("SN76477 #%d:    Voltage OUT range (11,12): %.2fV - %.2fV (clips above %.2fV)\n",
+			sn->index,
 			OUT_CENTER_LEVEL_VOLTAGE + compute_center_to_peak_voltage_out(sn) * out_neg_gain[(int)(AD_CAP_VOLTAGE_MAX * 10)],
 			OUT_CENTER_LEVEL_VOLTAGE + compute_center_to_peak_voltage_out(sn) * out_pos_gain[(int)(AD_CAP_VOLTAGE_MAX * 10)],
 			OUT_HIGH_CLIP_THRESHOLD));
 }
 
 
-static void log_complete_state(sn76477_state *sn)
+static void log_complete_state(struct SN76477 *sn)
 {
 	log_enable_line(sn);
 	log_mixer_mode(sn);
@@ -915,28 +907,34 @@ static void log_complete_state(sn76477_state *sn)
  *
  *****************************************************************************/
 
+#if LOG_WAV
 
-static void open_wav_file(sn76477_state *sn)
+#include "wavwrite.h"
+
+
+static void open_wav_file(struct SN76477 *sn)
 {
 	char wav_file_name[30];
 
-	sprintf(wav_file_name, LOG_WAV_FILE_NAME, sn->device->tag);
+	sprintf(wav_file_name, LOG_WAV_FILE_NAME, sn->index);
 	sn->file = wav_open(wav_file_name, sn->sample_rate, 2);
 
-	LOG(1, ("SN76477 '%s':         Logging output: %s\n", sn->device->tag, wav_file_name));
+	LOG(1, ("SN76477 #%d:         Logging output: %s\n", sn->index, wav_file_name));
 }
 
 
-static void close_wav_file(sn76477_state *sn)
+static void close_wav_file(struct SN76477 *sn)
 {
 	wav_close(sn->file);
 }
 
 
-static void add_wav_data(sn76477_state *sn, INT16 data_l, INT16 data_r)
+static void add_wav_data(struct SN76477 *sn, INT16 data_l, INT16 data_r)
 {
 	wav_add_data_16lr(sn->file, &data_l, &data_r, 1);
 }
+
+#endif
 
 
 
@@ -946,13 +944,13 @@ static void add_wav_data(sn76477_state *sn, INT16 data_l, INT16 data_r)
  *
  *****************************************************************************/
 
-static void intialize_noise(sn76477_state *sn)
+static void intialize_noise(struct SN76477 *sn)
 {
 	sn->rng = 0;
 }
 
 
-INLINE UINT32 generate_next_real_noise_bit(sn76477_state *sn)
+INLINE UINT32 generate_next_real_noise_bit(struct SN76477 *sn)
 {
 	UINT32 out = ((sn->rng >> 28) & 1) ^ ((sn->rng >> 0) & 1);
 
@@ -975,7 +973,7 @@ INLINE UINT32 generate_next_real_noise_bit(sn76477_state *sn)
  *
  *****************************************************************************/
 
-static void _SN76477_enable_w(sn76477_state *sn, UINT32 data)
+static void _SN76477_enable_w(struct SN76477 *sn, UINT32 data)
 {
 	sn->enable = data;
 
@@ -991,7 +989,7 @@ static void _SN76477_enable_w(sn76477_state *sn, UINT32 data)
 }
 
 
-static void SN76477_test_enable_w(sn76477_state *sn, UINT32 data)
+static void SN76477_test_enable_w(struct SN76477 *sn, UINT32 data)
 {
 	if (data != sn->enable)
 	{
@@ -1004,10 +1002,10 @@ static void SN76477_test_enable_w(sn76477_state *sn, UINT32 data)
 }
 
 
-void sn76477_enable_w(const device_config *device, UINT32 data)
+void SN76477_enable_w(int chip, UINT32 data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_BOOLEAN;
 
@@ -1023,16 +1021,16 @@ void sn76477_enable_w(const device_config *device, UINT32 data)
  *
  *****************************************************************************/
 
-static void _SN76477_mixer_a_w(sn76477_state *sn, UINT32 data)
+static void _SN76477_mixer_a_w(struct SN76477 *sn, UINT32 data)
 {
 	sn->mixer_mode = (sn->mixer_mode & ~0x01) | (data << 0);
 }
 
 
-void sn76477_mixer_a_w(const device_config *device, UINT32 data)
+void SN76477_mixer_a_w(int chip, UINT32 data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_BOOLEAN;
 
@@ -1048,16 +1046,16 @@ void sn76477_mixer_a_w(const device_config *device, UINT32 data)
 }
 
 
-static void _SN76477_mixer_b_w(sn76477_state *sn, UINT32 data)
+static void _SN76477_mixer_b_w(struct SN76477 *sn, UINT32 data)
 {
 	sn->mixer_mode = (sn->mixer_mode & ~0x02) | (data << 1);
 }
 
 
-void sn76477_mixer_b_w(const device_config *device, UINT32 data)
+void SN76477_mixer_b_w(int chip, UINT32 data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_BOOLEAN;
 
@@ -1073,16 +1071,16 @@ void sn76477_mixer_b_w(const device_config *device, UINT32 data)
 }
 
 
-static void _SN76477_mixer_c_w(sn76477_state *sn, UINT32 data)
+static void _SN76477_mixer_c_w(struct SN76477 *sn, UINT32 data)
 {
 	sn->mixer_mode = (sn->mixer_mode & ~0x04) | (data << 2);
 }
 
 
-void sn76477_mixer_c_w(const device_config *device, UINT32 data)
+void SN76477_mixer_c_w(int chip, UINT32 data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_BOOLEAN;
 
@@ -1105,16 +1103,16 @@ void sn76477_mixer_c_w(const device_config *device, UINT32 data)
  *
  *****************************************************************************/
 
-static void _SN76477_envelope_1_w(sn76477_state *sn, UINT32 data)
+static void _SN76477_envelope_1_w(struct SN76477 *sn, UINT32 data)
 {
 	sn->envelope_mode = (sn->envelope_mode & ~0x01) | (data << 0);
 }
 
 
-void sn76477_envelope_1_w(const device_config *device, UINT32 data)
+void SN76477_envelope_1_w(int chip, UINT32 data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_BOOLEAN;
 
@@ -1130,16 +1128,16 @@ void sn76477_envelope_1_w(const device_config *device, UINT32 data)
 }
 
 
-static void _SN76477_envelope_2_w(sn76477_state *sn, UINT32 data)
+static void _SN76477_envelope_2_w(struct SN76477 *sn, UINT32 data)
 {
 	sn->envelope_mode = (sn->envelope_mode & ~0x02) | (data << 1);
 }
 
 
-void sn76477_envelope_2_w(const device_config *device, UINT32 data)
+void SN76477_envelope_2_w(int chip, UINT32 data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_BOOLEAN;
 
@@ -1162,16 +1160,16 @@ void sn76477_envelope_2_w(const device_config *device, UINT32 data)
  *
  *****************************************************************************/
 
-static void _SN76477_vco_w(sn76477_state *sn, UINT32 data)
+static void _SN76477_vco_w(struct SN76477 *sn, UINT32 data)
 {
 	sn->vco_mode = data;
 }
 
 
-void sn76477_vco_w(const device_config *device, UINT32 data)
+void SN76477_vco_w(int chip, UINT32 data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_BOOLEAN;
 
@@ -1194,16 +1192,16 @@ void sn76477_vco_w(const device_config *device, UINT32 data)
  *
  *****************************************************************************/
 
-static void _SN76477_one_shot_res_w(sn76477_state *sn, double data)
+static void _SN76477_one_shot_res_w(struct SN76477 *sn, double data)
 {
 	sn->one_shot_res = data;
 }
 
 
-void sn76477_one_shot_res_w(const device_config *device, double data)
+void SN76477_one_shot_res_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1226,16 +1224,16 @@ void sn76477_one_shot_res_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_one_shot_cap_w(sn76477_state *sn, double data)
+static void _SN76477_one_shot_cap_w(struct SN76477 *sn, double data)
 {
 	sn->one_shot_cap = data;
 }
 
 
-void sn76477_one_shot_cap_w(const device_config *device, double data)
+void SN76477_one_shot_cap_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1258,10 +1256,10 @@ void sn76477_one_shot_cap_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-void sn76477_one_shot_cap_voltage_w(const device_config *device, double data)
+void SN76477_one_shot_cap_voltage_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_CAP_VOLTAGE;
 
@@ -1301,16 +1299,16 @@ void sn76477_one_shot_cap_voltage_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_slf_res_w(sn76477_state *sn, double data)
+static void _SN76477_slf_res_w(struct SN76477 *sn, double data)
 {
 	sn->slf_res = data;
 }
 
 
-void sn76477_slf_res_w(const device_config *device, double data)
+void SN76477_slf_res_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1333,16 +1331,16 @@ void sn76477_slf_res_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_slf_cap_w(sn76477_state *sn, double data)
+static void _SN76477_slf_cap_w(struct SN76477 *sn, double data)
 {
 	sn->slf_cap = data;
 }
 
 
-void sn76477_slf_cap_w(const device_config *device, double data)
+void SN76477_slf_cap_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1367,10 +1365,10 @@ void sn76477_slf_cap_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-void sn76477_slf_cap_voltage_w(const device_config *device, double data)
+void SN76477_slf_cap_voltage_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_CAP_VOLTAGE;
 
@@ -1410,16 +1408,16 @@ void sn76477_slf_cap_voltage_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_vco_res_w(sn76477_state *sn, double data)
+static void _SN76477_vco_res_w(struct SN76477 *sn, double data)
 {
 	sn->vco_res = data;
 }
 
 
-void sn76477_vco_res_w(const device_config *device, double data)
+void SN76477_vco_res_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1442,16 +1440,16 @@ void sn76477_vco_res_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_vco_cap_w(sn76477_state *sn, double data)
+static void _SN76477_vco_cap_w(struct SN76477 *sn, double data)
 {
 	sn->vco_cap = data;
 }
 
 
-void sn76477_vco_cap_w(const device_config *device, double data)
+void SN76477_vco_cap_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1474,10 +1472,10 @@ void sn76477_vco_cap_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-void sn76477_vco_cap_voltage_w(const device_config *device, double data)
+void SN76477_vco_cap_voltage_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_CAP_VOLTAGE;
 
@@ -1517,16 +1515,16 @@ void sn76477_vco_cap_voltage_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_vco_voltage_w(sn76477_state *sn, double data)
+static void _SN76477_vco_voltage_w(struct SN76477 *sn, double data)
 {
 	sn->vco_voltage = data;
 }
 
 
-void sn76477_vco_voltage_w(const device_config *device, double data)
+void SN76477_vco_voltage_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_VOLTAGE;
 
@@ -1550,16 +1548,16 @@ void sn76477_vco_voltage_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_pitch_voltage_w(sn76477_state *sn, double data)
+static void _SN76477_pitch_voltage_w(struct SN76477 *sn, double data)
 {
 	sn->pitch_voltage = data;
 }
 
 
-void sn76477_pitch_voltage_w(const device_config *device, double data)
+void SN76477_pitch_voltage_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_VOLTAGE;
 
@@ -1583,10 +1581,10 @@ void sn76477_pitch_voltage_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-void sn76477_noise_clock_w(const device_config *device, UINT32 data)
+void SN76477_noise_clock_w(int chip, UINT32 data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_BOOLEAN;
 
@@ -1614,7 +1612,7 @@ void sn76477_noise_clock_w(const device_config *device, UINT32 data)
  *
  *****************************************************************************/
 
-static void _SN76477_noise_clock_res_w(sn76477_state *sn, double data)
+static void _SN76477_noise_clock_res_w(struct SN76477 *sn, double data)
 {
 	if (data == 0)
 	{
@@ -1629,10 +1627,10 @@ static void _SN76477_noise_clock_res_w(sn76477_state *sn, double data)
 }
 
 
-void sn76477_noise_clock_res_w(const device_config *device, double data)
+void SN76477_noise_clock_res_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1656,16 +1654,16 @@ void sn76477_noise_clock_res_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_noise_filter_res_w(sn76477_state *sn, double data)
+static void _SN76477_noise_filter_res_w(struct SN76477 *sn, double data)
 {
 	sn->noise_filter_res = data;
 }
 
 
-void sn76477_noise_filter_res_w(const device_config *device, double data)
+void SN76477_noise_filter_res_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1688,16 +1686,16 @@ void sn76477_noise_filter_res_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_noise_filter_cap_w(sn76477_state *sn, double data)
+static void _SN76477_noise_filter_cap_w(struct SN76477 *sn, double data)
 {
 	sn->noise_filter_cap = data;
 }
 
 
-void sn76477_noise_filter_cap_w(const device_config *device, double data)
+void SN76477_noise_filter_cap_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1720,10 +1718,10 @@ void sn76477_noise_filter_cap_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-void sn76477_noise_filter_cap_voltage_w(const device_config *device, double data)
+void SN76477_noise_filter_cap_voltage_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_CAP_VOLTAGE;
 
@@ -1763,16 +1761,16 @@ void sn76477_noise_filter_cap_voltage_w(const device_config *device, double data
  *
  *****************************************************************************/
 
-static void _SN76477_attack_res_w(sn76477_state *sn, double data)
+static void _SN76477_attack_res_w(struct SN76477 *sn, double data)
 {
 	sn->attack_res = data;
 }
 
 
-void sn76477_attack_res_w(const device_config *device, double data)
+void SN76477_attack_res_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1795,16 +1793,16 @@ void sn76477_attack_res_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_decay_res_w(sn76477_state *sn, double data)
+static void _SN76477_decay_res_w(struct SN76477 *sn, double data)
 {
 	sn->decay_res = data;
 }
 
 
-void sn76477_decay_res_w(const device_config *device, double data)
+void SN76477_decay_res_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1827,16 +1825,16 @@ void sn76477_decay_res_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_attack_decay_cap_w(sn76477_state *sn, double data)
+static void _SN76477_attack_decay_cap_w(struct SN76477 *sn, double data)
 {
 	sn->attack_decay_cap = data;
 }
 
 
-void sn76477_attack_decay_cap_w(const device_config *device, double data)
+void SN76477_attack_decay_cap_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1860,10 +1858,10 @@ void sn76477_attack_decay_cap_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-void sn76477_attack_decay_cap_voltage_w(const device_config *device, double data)
+void SN76477_attack_decay_cap_voltage_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_CAP_VOLTAGE;
 
@@ -1905,16 +1903,16 @@ void sn76477_attack_decay_cap_voltage_w(const device_config *device, double data
  *
  *****************************************************************************/
 
-static void _SN76477_amplitude_res_w(sn76477_state *sn, double data)
+static void _SN76477_amplitude_res_w(struct SN76477 *sn, double data)
 {
 	sn->amplitude_res = data;
 }
 
 
-void sn76477_amplitude_res_w(const device_config *device, double data)
+void SN76477_amplitude_res_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1937,16 +1935,16 @@ void sn76477_amplitude_res_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static void _SN76477_feedback_res_w(sn76477_state *sn, double data)
+static void _SN76477_feedback_res_w(struct SN76477 *sn, double data)
 {
 	sn->feedback_res = data;
 }
 
 
-void sn76477_feedback_res_w(const device_config *device, double data)
+void SN76477_feedback_res_w(int chip, double data)
 {
 #if TEST_MODE == 0
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = sndti_token(SOUND_SN76477, chip);
 
 	CHECK_CHIP_NUM_AND_POSITIVE;
 
@@ -1969,7 +1967,7 @@ void sn76477_feedback_res_w(const device_config *device, double data)
  *
  *****************************************************************************/
 
-static STREAM_UPDATE( SN76477_update )
+static void SN76477_update(void *param, stream_sample_t **inputs, stream_sample_t **_buffer, int length)
 {
 	double one_shot_cap_charging_step;
 	double one_shot_cap_discharging_step;
@@ -1988,18 +1986,18 @@ static STREAM_UPDATE( SN76477_update )
 	double voltage_out;
 	double center_to_peak_voltage_out;
 
-	sn76477_state *sn = (sn76477_state *)param;
-	stream_sample_t *buffer = outputs[0];
+	struct SN76477 *sn = param;
+	stream_sample_t *buffer = _buffer[0];
 
 
 #if TEST_MODE
 	static int recursing = 0;	/* we need to prevent recursion since enable_w calls stream_update */
 
-	if (input_code_pressed_once(device->machine, KEYCODE_SPACE) && !recursing)
+	if (input_code_pressed_once(KEYCODE_SPACE) && !recursing)
 	{
 		recursing = 1;
 
-		sound_global_enable(device->machine, 1);
+		sound_global_enable(1);
 		SN76477_test_enable_w(sn, !sn->enable);
 	}
 
@@ -2027,8 +2025,8 @@ static STREAM_UPDATE( SN76477_update )
 	center_to_peak_voltage_out = compute_center_to_peak_voltage_out(sn);
 
 
-	/* process 'samples' number of samples */
-	while (samples--)
+	/* process 'length' number of samples */
+	while (length--)
 	{
 		/* update the one-shot cap voltage */
 		if (!sn->one_shot_cap_voltage_ext)
@@ -2282,45 +2280,48 @@ static STREAM_UPDATE( SN76477_update )
          */
 		*buffer++ = (((voltage_out - OUT_LOW_CLIP_THRESHOLD) / (OUT_CENTER_LEVEL_VOLTAGE - OUT_LOW_CLIP_THRESHOLD)) - 1) * 32767;
 
-		if (LOG_WAV && LOG_WAV_ENABLED_ONLY && !sn->enable)
+#if LOG_WAV
+#if LOG_WAV_ENABLED_ONLY
+		if (!sn->enable)
+#endif
 		{
 			INT16 log_data_l;
 			INT16 log_data_r;
 
-			switch (LOG_WAV_VALUE_L)
-			{
-			case 0:
-				log_data_l = LOG_WAV_GAIN_FACTOR * voltage_out;
-				log_data_r = LOG_WAV_GAIN_FACTOR * voltage_out;
-				break;
-			case 1:
-				log_data_l = LOG_WAV_GAIN_FACTOR * sn->enable;
-				log_data_r = LOG_WAV_GAIN_FACTOR * sn->enable;
-				break;
-			case 2:
-				log_data_l = LOG_WAV_GAIN_FACTOR * sn->one_shot_cap_voltage;
-				log_data_r = LOG_WAV_GAIN_FACTOR * sn->one_shot_cap_voltage;
-				break;
-			case 3:
-				log_data_l = LOG_WAV_GAIN_FACTOR * sn->attack_decay_cap_voltage;
-				log_data_r = LOG_WAV_GAIN_FACTOR * sn->attack_decay_cap_voltage;
-				break;
-			case 4:
-				log_data_l = LOG_WAV_GAIN_FACTOR * sn->slf_cap_voltage;
-				log_data_r = LOG_WAV_GAIN_FACTOR * sn->slf_cap_voltage;
-				break;
-			case 5:
-				log_data_l = LOG_WAV_GAIN_FACTOR * sn->vco_cap_voltage;
-				log_data_r = LOG_WAV_GAIN_FACTOR * sn->vco_cap_voltage;
-				break;
-			case 6:
-				log_data_l = LOG_WAV_GAIN_FACTOR * sn->noise_filter_cap_voltage;
-				log_data_r = LOG_WAV_GAIN_FACTOR * sn->noise_filter_cap_voltage;
-				break;
-			}
+#if LOG_WAV_VALUE_L == 0
+			log_data_l = LOG_WAV_GAIN_FACTOR * voltage_out;
+#elif LOG_WAV_VALUE_L == 1
+			log_data_l = LOG_WAV_GAIN_FACTOR * sn->enable;
+#elif LOG_WAV_VALUE_L == 2
+			log_data_l = LOG_WAV_GAIN_FACTOR * sn->one_shot_cap_voltage;
+#elif LOG_WAV_VALUE_L == 3
+			log_data_l = LOG_WAV_GAIN_FACTOR * sn->attack_decay_cap_voltage;
+#elif LOG_WAV_VALUE_L == 4
+			log_data_l = LOG_WAV_GAIN_FACTOR * sn->slf_cap_voltage;
+#elif LOG_WAV_VALUE_L == 5
+			log_data_l = LOG_WAV_GAIN_FACTOR * sn->vco_cap_voltage;
+#elif LOG_WAV_VALUE_L == 6
+			log_data_l = LOG_WAV_GAIN_FACTOR * sn->noise_filter_cap_voltage;
+#endif
 
+#if LOG_WAV_VALUE_R == 0
+			log_data_r = LOG_WAV_GAIN_FACTOR * voltage_out;
+#elif LOG_WAV_VALUE_R == 1
+			log_data_r = LOG_WAV_GAIN_FACTOR * sn->enable;
+#elif LOG_WAV_VALUE_R == 2
+			log_data_r = LOG_WAV_GAIN_FACTOR * sn->one_shot_cap_voltage;
+#elif LOG_WAV_VALUE_R == 3
+			log_data_r = LOG_WAV_GAIN_FACTOR * sn->attack_decay_cap_voltage;
+#elif LOG_WAV_VALUE_R == 4
+			log_data_r = LOG_WAV_GAIN_FACTOR * sn->slf_cap_voltage;
+#elif LOG_WAV_VALUE_R == 5
+			log_data_r = LOG_WAV_GAIN_FACTOR * sn->vco_cap_voltage;
+#elif LOG_WAV_VALUE_R == 6
+			log_data_r = LOG_WAV_GAIN_FACTOR * sn->noise_filter_cap_voltage;
+#endif
 			add_wav_data(sn, log_data_l, log_data_r);
 		}
+#endif
 	}
 }
 
@@ -2332,60 +2333,60 @@ static STREAM_UPDATE( SN76477_update )
  *
  *****************************************************************************/
 
-static void state_save_register(const device_config *device, sn76477_state *sn)
+static void state_save_register(struct SN76477 *sn)
 {
-	state_save_register_device_item(device, 0, sn->enable);
-	state_save_register_device_item(device, 0, sn->envelope_mode);
-	state_save_register_device_item(device, 0, sn->vco_mode);
-	state_save_register_device_item(device, 0, sn->mixer_mode);
+	state_save_register_item("sn76744", sn->index, sn->enable);
+	state_save_register_item("sn76744", sn->index, sn->envelope_mode);
+	state_save_register_item("sn76744", sn->index, sn->vco_mode);
+	state_save_register_item("sn76744", sn->index, sn->mixer_mode);
 
-	state_save_register_device_item(device, 0, sn->one_shot_res);
-	state_save_register_device_item(device, 0, sn->one_shot_cap);
-	state_save_register_device_item(device, 0, sn->one_shot_cap_voltage_ext);
+	state_save_register_item("sn76744", sn->index, sn->one_shot_res);
+	state_save_register_item("sn76744", sn->index, sn->one_shot_cap);
+	state_save_register_item("sn76744", sn->index, sn->one_shot_cap_voltage_ext);
 
-	state_save_register_device_item(device, 0, sn->slf_res);
-	state_save_register_device_item(device, 0, sn->slf_cap);
-	state_save_register_device_item(device, 0, sn->slf_cap_voltage_ext);
+	state_save_register_item("sn76744", sn->index, sn->slf_res);
+	state_save_register_item("sn76744", sn->index, sn->slf_cap);
+	state_save_register_item("sn76744", sn->index, sn->slf_cap_voltage_ext);
 
-	state_save_register_device_item(device, 0, sn->vco_voltage);
-	state_save_register_device_item(device, 0, sn->vco_res);
-	state_save_register_device_item(device, 0, sn->vco_cap);
-	state_save_register_device_item(device, 0, sn->vco_cap_voltage_ext);
+	state_save_register_item("sn76744", sn->index, sn->vco_voltage);
+	state_save_register_item("sn76744", sn->index, sn->vco_res);
+	state_save_register_item("sn76744", sn->index, sn->vco_cap);
+	state_save_register_item("sn76744", sn->index, sn->vco_cap_voltage_ext);
 
-	state_save_register_device_item(device, 0, sn->noise_clock_res);
-	state_save_register_device_item(device, 0, sn->noise_clock_ext);
-	state_save_register_device_item(device, 0, sn->noise_clock);
-	state_save_register_device_item(device, 0, sn->noise_filter_res);
-	state_save_register_device_item(device, 0, sn->noise_filter_cap);
-	state_save_register_device_item(device, 0, sn->noise_filter_cap_voltage_ext);
+	state_save_register_item("sn76744", sn->index, sn->noise_clock_res);
+	state_save_register_item("sn76744", sn->index, sn->noise_clock_ext);
+	state_save_register_item("sn76744", sn->index, sn->noise_clock);
+	state_save_register_item("sn76744", sn->index, sn->noise_filter_res);
+	state_save_register_item("sn76744", sn->index, sn->noise_filter_cap);
+	state_save_register_item("sn76744", sn->index, sn->noise_filter_cap_voltage_ext);
 
-	state_save_register_device_item(device, 0, sn->attack_res);
-	state_save_register_device_item(device, 0, sn->decay_res);
-	state_save_register_device_item(device, 0, sn->attack_decay_cap);
-	state_save_register_device_item(device, 0, sn->attack_decay_cap_voltage_ext);
+	state_save_register_item("sn76744", sn->index, sn->attack_res);
+	state_save_register_item("sn76744", sn->index, sn->decay_res);
+	state_save_register_item("sn76744", sn->index, sn->attack_decay_cap);
+	state_save_register_item("sn76744", sn->index, sn->attack_decay_cap_voltage_ext);
 
-	state_save_register_device_item(device, 0, sn->amplitude_res);
-	state_save_register_device_item(device, 0, sn->feedback_res);
-	state_save_register_device_item(device, 0, sn->pitch_voltage);
+	state_save_register_item("sn76744", sn->index, sn->amplitude_res);
+	state_save_register_item("sn76744", sn->index, sn->feedback_res);
+	state_save_register_item("sn76744", sn->index, sn->pitch_voltage);
 
-	state_save_register_device_item(device, 0, sn->one_shot_cap_voltage);
-	state_save_register_device_item(device, 0, sn->one_shot_running_ff);
+	state_save_register_item("sn76744", sn->index, sn->one_shot_cap_voltage);
+	state_save_register_item("sn76744", sn->index, sn->one_shot_running_ff);
 
-	state_save_register_device_item(device, 0, sn->slf_cap_voltage);
-	state_save_register_device_item(device, 0, sn->slf_out_ff);
+	state_save_register_item("sn76744", sn->index, sn->slf_cap_voltage);
+	state_save_register_item("sn76744", sn->index, sn->slf_out_ff);
 
-	state_save_register_device_item(device, 0, sn->vco_cap_voltage);
-	state_save_register_device_item(device, 0, sn->vco_out_ff);
-	state_save_register_device_item(device, 0, sn->vco_alt_pos_edge_ff);
+	state_save_register_item("sn76744", sn->index, sn->vco_cap_voltage);
+	state_save_register_item("sn76744", sn->index, sn->vco_out_ff);
+	state_save_register_item("sn76744", sn->index, sn->vco_alt_pos_edge_ff);
 
-	state_save_register_device_item(device, 0, sn->noise_filter_cap_voltage);
-	state_save_register_device_item(device, 0, sn->real_noise_bit_ff);
-	state_save_register_device_item(device, 0, sn->filtered_noise_bit_ff);
-	state_save_register_device_item(device, 0, sn->noise_gen_count);
+	state_save_register_item("sn76744", sn->index, sn->noise_filter_cap_voltage);
+	state_save_register_item("sn76744", sn->index, sn->real_noise_bit_ff);
+	state_save_register_item("sn76744", sn->index, sn->filtered_noise_bit_ff);
+	state_save_register_item("sn76744", sn->index, sn->noise_gen_count);
 
-	state_save_register_device_item(device, 0, sn->attack_decay_cap_voltage);
+	state_save_register_item("sn76744", sn->index, sn->attack_decay_cap_voltage);
 
-	state_save_register_device_item(device, 0, sn->rng);
+	state_save_register_item("sn76744", sn->index, sn->rng);
 }
 
 
@@ -2396,33 +2397,38 @@ static void state_save_register(const device_config *device, sn76477_state *sn)
  *
  *****************************************************************************/
 
-static DEVICE_START( sn76477 )
+static void *sn76477_start(int sndindex, int clock, const void *config)
 {
-	sn76477_state *sn = get_safe_token(device);
-	sn76477_interface *intf;
+	struct SN76477 *sn;
+	struct SN76477interface *intf;
 
 
 #if TEST_MODE == 0
-	intf = (sn76477_interface *)device->static_config;
+	intf = (struct SN76477interface *)config;
 #else
 	intf = &test_interface;
 #endif
 
 
-	sn->device = device;
+	sn = auto_malloc(sizeof(*sn));
+	memset(sn, 0, sizeof(*sn));
 
-	sn->channel = stream_create(device, 0, 1, device->machine->sample_rate, sn, SN76477_update);
+	sn->index = sndindex;
 
-	if (device->clock > 0)
+	sn->channel = stream_create(0, 1, Machine->sample_rate, sn, SN76477_update);
+
+	if (clock > 0)
 	{
-		sn->sample_rate = device->clock;
+		sn->sample_rate = clock;
 	}
 	else
 	{
-		sn->sample_rate = device->machine->sample_rate;
+		sn->sample_rate = Machine->sample_rate;
 	}
 
 	intialize_noise(sn);
+
+	sndintrf_register_token(sn);
 
 	/* set up interface values */
 	_SN76477_enable_w(sn, intf->enable);
@@ -2455,36 +2461,41 @@ static DEVICE_START( sn76477 )
 	sn->noise_filter_cap_voltage = NOISE_CAP_VOLTAGE_MIN;
 	sn->attack_decay_cap_voltage = AD_CAP_VOLTAGE_MIN;
 
-	state_save_register(device, sn);
+	state_save_register(sn);
 
 	log_complete_state(sn);
 
-	if (LOG_WAV)
-		open_wav_file(sn);
+#if LOG_WAV
+	open_wav_file(sn);
+#endif
+
+	return sn;
 }
 
 
-static DEVICE_STOP( sn76477 )
+#if LOG_WAV
+static void sn76477_stop(void *token)
 {
-	sn76477_state *sn = get_safe_token(device);
+	struct SN76477 *sn = (struct SN76477 *)token;
 
-	if (LOG_WAV)
-		close_wav_file(sn);
+	close_wav_file(sn);
 }
+#endif
 
 
-DEVICE_GET_INFO( sn76477 )
+void sn76477_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
-	case DEVINFO_INT_TOKEN_BYTES:	info->i = sizeof(sn76477_state); break;
-	case DEVINFO_FCT_START:			info->start = DEVICE_START_NAME( sn76477 ); break;
-	case DEVINFO_FCT_STOP:			info->stop = DEVICE_STOP_NAME( sn76477 ); break;
-	case DEVINFO_STR_NAME:			strcpy(info->s, "SN76477"); break;
-	case DEVINFO_STR_FAMILY:	strcpy(info->s, "Analog"); break;
-	case DEVINFO_STR_VERSION:	strcpy(info->s, "2.1"); break;
-	case DEVINFO_STR_SOURCE_FILE:		strcpy(info->s, __FILE__); break;
-	case DEVINFO_STR_CREDITS:	strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+	case SNDINFO_PTR_START:			info->start = sn76477_start; break;
+#if LOG_WAV
+	case SNDINFO_PTR_STOP:			info->stop = sn76477_stop; break;
+#endif
+	case SNDINFO_STR_NAME:			info->s = "SN76477"; break;
+	case SNDINFO_STR_CORE_FAMILY:	info->s = "Analog"; break;
+	case SNDINFO_STR_CORE_VERSION:	info->s = "2.1"; break;
+	case SNDINFO_STR_CORE_FILE:		info->s = __FILE__; break;
+	case SNDINFO_STR_CORE_CREDITS:	info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

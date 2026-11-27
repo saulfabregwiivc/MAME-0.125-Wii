@@ -10,10 +10,10 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/polyplay.h"
 
 
 UINT8 *polyplay_characterram;
+static UINT8 dirtycharacter[256];
 
 
 
@@ -37,15 +37,10 @@ WRITE8_HANDLER( polyplay_characterram_w )
 {
 	if (polyplay_characterram[offset] != data)
 	{
-		gfx_element_mark_dirty(space->machine->gfx[1], (offset >> 3) & 0x7f);
+		dirtycharacter[((offset >> 3) & 0x7f) | 0x80] = 1;
 
 		polyplay_characterram[offset] = data;
 	}
-}
-
-VIDEO_START( polyplay )
-{
-	gfx_element_set_source(machine->gfx[1], polyplay_characterram);
 }
 
 
@@ -60,8 +55,16 @@ VIDEO_UPDATE( polyplay )
 		int sy = offs >> 6 << 3;
 		UINT8 code = videoram[offs];
 
-		drawgfx_opaque(bitmap,cliprect, screen->machine->gfx[(code >> 7) & 0x01],
-				code, 0, 0, 0, sx, sy);
+		if (dirtycharacter[code])
+		{
+			decodechar(screen->machine->gfx[1], code & 0x7f, polyplay_characterram);
+
+			dirtycharacter[code] = 0;
+		}
+
+		drawgfx(bitmap,screen->machine->gfx[(code >> 7) & 0x01],
+				code, 0, 0, 0, sx, sy,
+				cliprect, TRANSPARENCY_NONE, 0);
 	}
 
 	return 0;

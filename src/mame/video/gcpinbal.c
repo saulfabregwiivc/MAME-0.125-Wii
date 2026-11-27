@@ -64,14 +64,14 @@ static void dirty_tilemaps(void)	// will be used for save states
 }
 #endif
 
-static void gcpinbal_core_vh_start (running_machine *machine)
+static void gcpinbal_core_vh_start (void)
 {
 	int xoffs = 0;
 	int yoffs = 0;
 
-	gcpinbal_tilemap[0] = tilemap_create(machine, get_bg0_tile_info,tilemap_scan_rows,16,16,32,32);
-	gcpinbal_tilemap[1] = tilemap_create(machine, get_bg1_tile_info,tilemap_scan_rows,16,16,32,32);
-	gcpinbal_tilemap[2] = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,8,8,64,64);
+	gcpinbal_tilemap[0] = tilemap_create(get_bg0_tile_info,tilemap_scan_rows,16,16,32,32);
+	gcpinbal_tilemap[1] = tilemap_create(get_bg1_tile_info,tilemap_scan_rows,16,16,32,32);
+	gcpinbal_tilemap[2] = tilemap_create(get_fg_tile_info, tilemap_scan_rows,8,8,64,64);
 
 	tilemap_set_transparent_pen( gcpinbal_tilemap[0],0 );
 	tilemap_set_transparent_pen( gcpinbal_tilemap[1],0 );
@@ -88,7 +88,7 @@ static void gcpinbal_core_vh_start (running_machine *machine)
 
 VIDEO_START( gcpinbal )
 {
-	gcpinbal_core_vh_start(machine);
+	gcpinbal_core_vh_start();
 }
 
 
@@ -120,7 +120,7 @@ WRITE16_HANDLER( gcpinbal_tilemaps_word_w )
 }
 
 
-#ifdef UNUSED_FUNCTION
+/*
 
 READ16_HANDLER( gcpinbal_ctrl_word_r )
 {
@@ -169,7 +169,7 @@ WRITE16_HANDLER( gcpinbal_ctrl_word_w )
     }
 }
 
-#endif
+*/
 
 
 /****************************************************************
@@ -231,13 +231,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 			for (chain_pos = chain;chain_pos >= 0;chain_pos--)
 			{
-				pdrawgfx_transpen(bitmap, cliprect,machine->gfx[0],
+				pdrawgfx(bitmap, machine->gfx[0],
 						code,
 						col,
 						flipx, flipy,
 						curx,cury,
-						machine->priority_bitmap,
-						priority ? 0xfc : 0xf0,0);
+						cliprect,TRANSPARENCY_PEN,0,
+						priority ? 0xfc : 0xf0);
 
 				code++;
 
@@ -281,19 +281,19 @@ VIDEO_UPDATE( gcpinbal )
 #endif
 
 #ifdef MAME_DEBUG
-	if (input_code_pressed_once (screen->machine, KEYCODE_V))
+	if (input_code_pressed_once (KEYCODE_V))
 	{
 		dislayer[0] ^= 1;
 		popmessage("bg0: %01x",dislayer[0]);
 	}
 
-	if (input_code_pressed_once (screen->machine, KEYCODE_B))
+	if (input_code_pressed_once (KEYCODE_B))
 	{
 		dislayer[1] ^= 1;
 		popmessage("bg1: %01x",dislayer[1]);
 	}
 
-	if (input_code_pressed_once (screen->machine, KEYCODE_N))
+	if (input_code_pressed_once (KEYCODE_N))
 	{
 		dislayer[2] ^= 1;
 		popmessage("fg: %01x",dislayer[2]);
@@ -317,8 +317,8 @@ VIDEO_UPDATE( gcpinbal )
 		tilemap_set_scrolly(gcpinbal_tilemap[i], 0, gcpinbal_scrolly[i]);
 	}
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap, 0, cliprect);
 
 	layer[0] = 0;
 	layer[1] = 1;

@@ -2,40 +2,8 @@
 //
 //  drawd3d.c - Win32 Direct3D implementation
 //
-//============================================================
-//
-//  Copyright Aaron Giles
-//  All rights reserved.
-//
-//  Redistribution and use in source and binary forms, with or
-//  without modification, are permitted provided that the
-//  following conditions are met:
-//
-//    * Redistributions of source code must retain the above
-//      copyright notice, this list of conditions and the
-//      following disclaimer.
-//    * Redistributions in binary form must reproduce the
-//      above copyright notice, this list of conditions and
-//      the following disclaimer in the documentation and/or
-//      other materials provided with the distribution.
-//    * Neither the name 'MAME' nor the names of its
-//      contributors may be used to endorse or promote
-//      products derived from this software without specific
-//      prior written permission.
-//
-//  THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND
-//  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-//  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-//  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
-//  EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-//  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-//  DAMAGE (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-//  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-//  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-//  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
-//  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//  Copyright Nicola Salmoria and the MAME Team.
+//  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //============================================================
 
@@ -61,6 +29,7 @@
 #include "render.h"
 #include "rendutil.h"
 #include "options.h"
+#include "deprecat.h"
 
 // MAMEOS headers
 #include "d3dintf.h"
@@ -121,8 +90,7 @@ struct _texture_info
 	float					vstart, vstop;				// beginning/ending V coordinates
 	int						rawwidth, rawheight;		// raw width/height of the texture
 	int						type;						// what type of texture are we?
-	int						xborderpix;					// number of border pixels in X
-	int						yborderpix;					// number of border pixels in Y
+	int						borderpix;					// do we have a 1 pixel border?
 	int						xprescale;					// what is our X prescale factor?
 	int						yprescale;					// what is our Y prescale factor?
 	d3d_texture *			d3dtex;						// Direct3D texture pointer
@@ -334,9 +302,9 @@ INLINE void set_filter(d3d_info *d3d, int filter)
 	if (filter != d3d->last_filter)
 	{
 		d3d->last_filter = filter;
-		result = (*d3dintf->device.set_texture_stage_state)(d3d->device, 0, (D3DTEXTURESTAGESTATETYPE)D3DTSS_MINFILTER, filter ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+		result = (*d3dintf->device.set_texture_stage_state)(d3d->device, 0, D3DTSS_MINFILTER, filter ? D3DTEXF_LINEAR : D3DTEXF_POINT);
 		if (result != D3D_OK) mame_printf_verbose("Direct3D: Error %08X during device set_texture_stage_state call\n", (int)result);
-		result = (*d3dintf->device.set_texture_stage_state)(d3d->device, 0, (D3DTEXTURESTAGESTATETYPE)D3DTSS_MAGFILTER, filter ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+		result = (*d3dintf->device.set_texture_stage_state)(d3d->device, 0, D3DTSS_MAGFILTER, filter ? D3DTEXF_LINEAR : D3DTEXF_POINT);
 		if (result != D3D_OK) mame_printf_verbose("Direct3D: Error %08X during device set_texture_stage_state call\n", (int)result);
 	}
 }
@@ -348,9 +316,9 @@ INLINE void set_wrap(d3d_info *d3d, int wrap)
 	if (wrap != d3d->last_wrap)
 	{
 		d3d->last_wrap = wrap;
-		result = (*d3dintf->device.set_texture_stage_state)(d3d->device, 0, (D3DTEXTURESTAGESTATETYPE)D3DTSS_ADDRESSU, wrap ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
+		result = (*d3dintf->device.set_texture_stage_state)(d3d->device, 0, D3DTSS_ADDRESSU, wrap ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
 		if (result != D3D_OK) mame_printf_verbose("Direct3D: Error %08X during device set_texture_stage_state call\n", (int)result);
-		result = (*d3dintf->device.set_texture_stage_state)(d3d->device, 0, (D3DTEXTURESTAGESTATETYPE)D3DTSS_ADDRESSV, wrap ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
+		result = (*d3dintf->device.set_texture_stage_state)(d3d->device, 0, D3DTSS_ADDRESSV, wrap ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
 		if (result != D3D_OK) mame_printf_verbose("Direct3D: Error %08X during device set_texture_stage_state call\n", (int)result);
 	}
 }
@@ -451,9 +419,9 @@ static int device_verify_caps(d3d_info *d3d);
 static int device_test_cooperative(d3d_info *d3d);
 
 // video modes
-static int config_adapter_mode(win_window_info *window);
+static int config_adapter_mode(running_machine *machine, win_window_info *window);
 static int get_adapter_for_monitor(d3d_info *d3d, win_monitor_info *monitor);
-static void pick_best_mode(win_window_info *window);
+static void pick_best_mode(running_machine *machine, win_window_info *window);
 static int update_window_size(win_window_info *window);
 
 // drawing
@@ -487,11 +455,9 @@ int drawd3d_init(win_draw_callbacks *callbacks)
 	if (version >= 9)
 		d3dintf = drawd3d9_init();
 
-#if DIRECT3D_VERSION < 0x0900
 	// if that didn't work, try Direct3D 8
 	if (d3dintf == NULL && version >= 8)
 		d3dintf = drawd3d8_init();
-#endif
 
 	// if we failed, note the error
 	if (d3dintf == NULL)
@@ -532,20 +498,21 @@ static int drawd3d_window_init(win_window_info *window)
 	d3d_info *d3d;
 
 	// allocate memory for our structures
-	d3d = alloc_clear_or_die(d3d_info);
+	d3d = malloc_or_die(sizeof(*d3d));
+	memset(d3d, 0, sizeof(*d3d));
 	window->drawdata = d3d;
 
 	// experimental: load a PNG to use for vector rendering; it is treated
 	// as a brightness map
-	d3d->vector_bitmap = render_load_png(OPTION_ARTPATH, NULL, "vector.png", NULL, NULL);
+	d3d->vector_bitmap = render_load_png(NULL, "vector.png", NULL, NULL);
 	if (d3d->vector_bitmap != NULL)
 	{
-		bitmap_fill(d3d->vector_bitmap, NULL, MAKE_ARGB(0xff,0xff,0xff,0xff));
-		d3d->vector_bitmap = render_load_png(OPTION_ARTPATH, NULL, "vector.png", d3d->vector_bitmap, NULL);
+		fillbitmap(d3d->vector_bitmap, MAKE_ARGB(0xff,0xff,0xff,0xff), NULL);
+		d3d->vector_bitmap = render_load_png(NULL, "vector.png", d3d->vector_bitmap, NULL);
 	}
 
 	// configure the adapter for the mode we want
-	if (config_adapter_mode(window))
+	if (config_adapter_mode(Machine, window))
 		goto error;
 
 	// create the device immediately for the full screen case (defer for window mode)
@@ -568,7 +535,7 @@ error:
 
 static void drawd3d_window_destroy(win_window_info *window)
 {
-	d3d_info *d3d = (d3d_info *)window->drawdata;
+	d3d_info *d3d = window->drawdata;
 
 	// skip if nothing
 	if (d3d == NULL)
@@ -594,7 +561,7 @@ static void drawd3d_window_destroy(win_window_info *window)
 
 static const render_primitive_list *drawd3d_window_get_primitives(win_window_info *window)
 {
-	d3d_info *d3d = (d3d_info *)window->drawdata;
+	d3d_info *d3d = window->drawdata;
 	RECT client;
 
 	GetClientRectExceptMenu(window->hwnd, &client, window->fullscreen);
@@ -614,7 +581,7 @@ static const render_primitive_list *drawd3d_window_get_primitives(win_window_inf
 
 static int drawd3d_window_draw(win_window_info *window, HDC dc, int update)
 {
-	d3d_info *d3d = (d3d_info *)window->drawdata;
+	d3d_info *d3d = window->drawdata;
 	const render_primitive *prim;
 	HRESULT result;
 
@@ -700,7 +667,7 @@ mtlog_add("drawd3d_window_draw: present end");
 
 static int device_create(win_window_info *window)
 {
-	d3d_info *d3d = (d3d_info *)window->drawdata;
+	d3d_info *d3d = window->drawdata;
 	HRESULT result;
 	int verify;
 
@@ -768,7 +735,7 @@ try_again:
 	d3d->presentation.MultiSampleType				= D3DMULTISAMPLE_NONE;
 	d3d->presentation.SwapEffect					= D3DSWAPEFFECT_DISCARD;
 	d3d->presentation.hDeviceWindow					= window->hwnd;
-	d3d->presentation.Windowed						= !window->fullscreen || win_has_menu(window);
+	d3d->presentation.Windowed						= !window->fullscreen || HAS_WINDOW_MENU;
 	d3d->presentation.EnableAutoDepthStencil		= FALSE;
 	d3d->presentation.AutoDepthStencilFormat		= D3DFMT_D16;
 	d3d->presentation.Flags							= 0;
@@ -798,7 +765,6 @@ try_again:
 
 	// set the max texture size
 	render_target_set_max_texture_size(window->target, d3d->texture_max_width, d3d->texture_max_height);
-	mame_printf_verbose("Direct3D: Max texture size = %dx%d\n", (int)d3d->texture_max_width, (int)d3d->texture_max_height);
 
 	// set the gamma if we need to
 	if (window->fullscreen)
@@ -850,7 +816,7 @@ static int device_create_resources(d3d_info *d3d)
 	}
 
 	// set the vertex format
-	result = (*d3dintf->device.set_vertex_shader)(d3d->device, (D3DFORMAT)VERTEX_FORMAT);
+	result = (*d3dintf->device.set_vertex_shader)(d3d->device, VERTEX_FORMAT);
 	if (result != D3D_OK)
 	{
 		mame_printf_error("Error setting vertex shader (%08X)", (UINT32)result);
@@ -1154,10 +1120,10 @@ static int device_test_cooperative(d3d_info *d3d)
 //  config_adapter_mode
 //============================================================
 
-static int config_adapter_mode(win_window_info *window)
+static int config_adapter_mode(running_machine *machine, win_window_info *window)
 {
 	d3d_adapter_identifier identifier;
-	d3d_info *d3d = (d3d_info *)window->drawdata;
+	d3d_info *d3d = window->drawdata;
 	HRESULT result;
 
 	// choose the monitor number
@@ -1181,7 +1147,7 @@ static int config_adapter_mode(win_window_info *window)
 	}
 
 	// choose a resolution: window mode case
-	if (!window->fullscreen || !video_config.switchres || win_has_menu(window))
+	if (!window->fullscreen || !video_config.switchres || HAS_WINDOW_MENU)
 	{
 		RECT client;
 
@@ -1218,7 +1184,7 @@ static int config_adapter_mode(win_window_info *window)
 
 		// if we're allowed to switch resolutions, override with something better
 		if (video_config.switchres)
-			pick_best_mode(window);
+			pick_best_mode(machine, window);
 	}
 
 	// see if we can handle the device type
@@ -1270,12 +1236,12 @@ static int get_adapter_for_monitor(d3d_info *d3d, win_monitor_info *monitor)
 //  pick_best_mode
 //============================================================
 
-static void pick_best_mode(win_window_info *window)
+static void pick_best_mode(running_machine *machine, win_window_info *window)
 {
-	const device_config *primary_screen = video_screen_first(window->machine->config);
+	const device_config *primary_screen = video_screen_first(machine->config);
 	double target_refresh = 60.0;
 	INT32 target_width, target_height;
-	d3d_info *d3d = (d3d_info *)window->drawdata;
+	d3d_info *d3d = window->drawdata;
 	INT32 minwidth, minheight;
 	float best_score = 0.0f;
 	int maxmodes;
@@ -1284,7 +1250,7 @@ static void pick_best_mode(win_window_info *window)
 	// determine the refresh rate of the primary screen
 	if (primary_screen != NULL)
 	{
-		const screen_config *config = (const screen_config *)primary_screen->inline_config;
+		const screen_config *config = primary_screen->inline_config;
 		target_refresh = ATTOSECONDS_TO_HZ(config->refresh);
 	}
 
@@ -1319,7 +1285,7 @@ static void pick_best_mode(win_window_info *window)
 			continue;
 
 		// compute initial score based on difference between target and current
-		size_score = 1.0f / (1.0f + fabs((float)(mode.Width - target_width)) + fabs((float)(mode.Height - target_height)));
+		size_score = 1.0f / (1.0f + fabs(mode.Width - target_width) + fabs(mode.Height - target_height));
 
 		// if the mode is too small, give a big penalty
 		if (mode.Width < minwidth || mode.Height < minheight)
@@ -1369,7 +1335,7 @@ static void pick_best_mode(win_window_info *window)
 
 static int update_window_size(win_window_info *window)
 {
-	d3d_info *d3d = (d3d_info *)window->drawdata;
+	d3d_info *d3d = window->drawdata;
 	RECT client;
 
 	// get the current window bounds
@@ -1689,7 +1655,8 @@ static texture_info *texture_create(d3d_info *d3d, const render_texinfo *texsour
 	HRESULT result;
 
 	// allocate a new texture
-	texture = alloc_clear_or_die(texture_info);
+	texture = malloc_or_die(sizeof(*texture));
+	memset(texture, 0, sizeof(*texture));
 
 	// fill in the core data
 	texture->hash = texture_compute_hash(texsource, flags);
@@ -1717,9 +1684,8 @@ static texture_info *texture_create(d3d_info *d3d, const render_texinfo *texsour
 	{
 		D3DFORMAT format;
 		DWORD usage = d3d->dynamic_supported ? D3DUSAGE_DYNAMIC : 0;
-		D3DPOOL pool = d3d->dynamic_supported ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED;
+		DWORD pool = d3d->dynamic_supported ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED;
 		int maxdim = MAX(d3d->presentation.BackBufferWidth, d3d->presentation.BackBufferHeight);
-		int attempt;
 
 		// pick the format
 		if (PRIMFLAG_GET_TEXFORMAT(flags) == TEXFORMAT_YUY16)
@@ -1741,62 +1707,45 @@ static texture_info *texture_create(d3d_info *d3d, const render_texinfo *texsour
 		if (texture->xprescale != video_config.prescale || texture->yprescale != video_config.prescale)
 			mame_printf_verbose("Direct3D: adjusting prescale from %dx%d to %dx%d\n", video_config.prescale, video_config.prescale, texture->xprescale, texture->yprescale);
 
-		// loop until we allocate something or error
-		for (attempt = 0; attempt < 2; attempt++)
+		// screen textures with no prescaling are pretty easy
+		if (texture->xprescale == 1 && texture->yprescale == 1)
 		{
-			// second attempt is always 1:1
-			if (attempt == 1)
-				texture->xprescale = texture->yprescale = 1;
+			result = (*d3dintf->device.create_texture)(d3d->device, texture->rawwidth, texture->rawheight, 1, usage, format, pool, &texture->d3dtex);
+			if (result != D3D_OK)
+				goto error;
+			texture->d3dfinaltex = texture->d3dtex;
+			texture->type = d3d->dynamic_supported ? TEXTURE_TYPE_DYNAMIC : TEXTURE_TYPE_PLAIN;
+		}
 
-			// screen textures with no prescaling are pretty easy
-			if (texture->xprescale == 1 && texture->yprescale == 1)
+		// screen textures with prescaling require two allocations
+		else
+		{
+			int scwidth, scheight;
+
+			// use an offscreen plain surface for stretching if supported
+			if (d3d->stretch_supported)
 			{
-				result = (*d3dintf->device.create_texture)(d3d->device, texture->rawwidth, texture->rawheight, 1, usage, format, pool, &texture->d3dtex);
-				if (result == D3D_OK)
-				{
-					texture->d3dfinaltex = texture->d3dtex;
-					texture->type = d3d->dynamic_supported ? TEXTURE_TYPE_DYNAMIC : TEXTURE_TYPE_PLAIN;
-					break;
-				}
+				result = (*d3dintf->device.create_offscreen_plain_surface)(d3d->device, texture->rawwidth, texture->rawheight, format, D3DPOOL_DEFAULT, &texture->d3dsurface);
+				if (result != D3D_OK)
+					goto error;
+				texture->type = TEXTURE_TYPE_SURFACE;
 			}
 
-			// screen textures with prescaling require two allocations
+			// otherwise, we allocate a dynamic texture for the source
 			else
 			{
-				int scwidth, scheight;
-				D3DFORMAT finalfmt;
-
-				// use an offscreen plain surface for stretching if supported
-				// (won't work for YUY textures)
-				if (d3d->stretch_supported && PRIMFLAG_GET_TEXFORMAT(flags) != TEXFORMAT_YUY16)
-				{
-					result = (*d3dintf->device.create_offscreen_plain_surface)(d3d->device, texture->rawwidth, texture->rawheight, format, D3DPOOL_DEFAULT, &texture->d3dsurface);
-					if (result != D3D_OK)
-						continue;
-					texture->type = TEXTURE_TYPE_SURFACE;
-				}
-
-				// otherwise, we allocate a dynamic texture for the source
-				else
-				{
-					result = (*d3dintf->device.create_texture)(d3d->device, texture->rawwidth, texture->rawheight, 1, usage, format, pool, &texture->d3dtex);
-					if (result != D3D_OK)
-						continue;
-					texture->type = d3d->dynamic_supported ? TEXTURE_TYPE_DYNAMIC : TEXTURE_TYPE_PLAIN;
-				}
-
-				// for the target surface, we allocate a render target texture
-				scwidth = texture->rawwidth * texture->xprescale;
-				scheight = texture->rawheight * texture->yprescale;
-
-				// target surfaces typically cannot be YCbCr, so we always pick RGB in that case
- 				finalfmt = (format != d3d->yuv_format) ? format : D3DFMT_A8R8G8B8;
-				result = (*d3dintf->device.create_texture)(d3d->device, scwidth, scheight, 1, D3DUSAGE_RENDERTARGET, finalfmt, D3DPOOL_DEFAULT, &texture->d3dfinaltex);
-				if (result == D3D_OK)
-					break;
-				(*d3dintf->texture.release)(texture->d3dtex);
-				texture->d3dtex = NULL;
+				result = (*d3dintf->device.create_texture)(d3d->device, texture->rawwidth, texture->rawheight, 1, usage, format, pool, &texture->d3dtex);
+				if (result != D3D_OK)
+					goto error;
+				texture->type = d3d->dynamic_supported ? TEXTURE_TYPE_DYNAMIC : TEXTURE_TYPE_PLAIN;
 			}
+
+			// for the target surface, we allocate a render target texture
+			scwidth = texture->rawwidth * texture->xprescale;
+			scheight = texture->rawheight * texture->yprescale;
+			result = (*d3dintf->device.create_texture)(d3d->device, scwidth, scheight, 1, D3DUSAGE_RENDERTARGET, format, D3DPOOL_DEFAULT, &texture->d3dfinaltex);
+			if (result != D3D_OK)
+				goto error;
 		}
 	}
 
@@ -1828,19 +1777,17 @@ static void texture_compute_size(d3d_info *d3d, int texwidth, int texheight, tex
 	int finalheight = texheight;
 	int finalwidth = texwidth;
 
-	// if we're not wrapping, add a 1-2 pixel border on all sides
-	texture->xborderpix = 0;
-	texture->yborderpix = 0;
-	if (ENABLE_BORDER_PIX && !(texture->flags & PRIMFLAG_TEXWRAP_MASK))
+	// if we're not wrapping, add a 1 pixel border on all sides
+#if ENABLE_BORDER_PIX
+	texture->borderpix = !(texture->flags & PRIMFLAG_TEXWRAP_MASK);
+#else
+	texture->borderpix = FALSE;
+#endif
+	if (texture->borderpix)
 	{
-		// note we need 2 pixels in X for YUY textures
-		texture->xborderpix = (PRIMFLAG_GET_TEXFORMAT(texture->flags) == TEXFORMAT_YUY16) ? 2 : 1;
-		texture->yborderpix = 1;
+		finalwidth += 2;
+		finalheight += 2;
 	}
-
-	// compute final texture size
-	finalwidth += 2 * texture->xborderpix;
-	finalheight += 2 * texture->yborderpix;
 
 	// round width/height up to nearest power of 2 if we need to
 	if (!(d3d->texture_caps & D3DPTEXTURECAPS_NONPOW2CONDITIONAL))
@@ -1882,13 +1829,13 @@ static void texture_compute_size(d3d_info *d3d, int texwidth, int texheight, tex
 		finalheight *= 2;
 
 	// if we added pixels for the border, and that just barely pushed us over, take it back
-	if ((finalwidth > d3d->texture_max_width && finalwidth - 2 * texture->xborderpix <= d3d->texture_max_width) ||
-		(finalheight > d3d->texture_max_height && finalheight - 2 * texture->yborderpix <= d3d->texture_max_height))
+	if (texture->borderpix &&
+		((finalwidth > d3d->texture_max_width && finalwidth - 2 <= d3d->texture_max_width) ||
+		 (finalheight > d3d->texture_max_height && finalheight - 2 <= d3d->texture_max_height)))
 	{
-		finalwidth -= 2 * texture->xborderpix;
-		finalheight -= 2 * texture->yborderpix;
-		texture->xborderpix = 0;
-		texture->yborderpix = 0;
+		texture->borderpix = FALSE;
+		finalwidth -= 2;
+		finalheight -= 2;
 	}
 
 	// if we're above the max width/height, do what?
@@ -1900,10 +1847,20 @@ static void texture_compute_size(d3d_info *d3d, int texwidth, int texheight, tex
 	}
 
 	// compute the U/V scale factors
-	texture->ustart = (float)texture->xborderpix / (float)finalwidth;
-	texture->ustop = (float)(texwidth + texture->xborderpix) / (float)finalwidth;
-	texture->vstart = (float)texture->yborderpix / (float)finalheight;
-	texture->vstop = (float)(texheight + texture->yborderpix) / (float)finalheight;
+	if (texture->borderpix)
+	{
+		texture->ustart = 1.0f / (float)finalwidth;
+		texture->ustop = (float)(texwidth + 1) / (float)finalwidth;
+		texture->vstart = 1.0f / (float)finalheight;
+		texture->vstop = (float)(texheight + 1) / (float)finalheight;
+	}
+	else
+	{
+		texture->ustart = 0.0f;
+		texture->ustop = (float)texwidth / (float)finalwidth;
+		texture->vstart = 0.0f;
+		texture->vstop = (float)texheight / (float)finalheight;
+	}
 
 	// set the final values
 	texture->rawwidth = finalwidth;
@@ -1916,16 +1873,15 @@ static void texture_compute_size(d3d_info *d3d, int texwidth, int texheight, tex
 //  copyline_palette16
 //============================================================
 
-INLINE void copyline_palette16(UINT32 *dst, const UINT16 *src, int width, const rgb_t *palette, int xborderpix)
+INLINE void copyline_palette16(UINT32 *dst, const UINT16 *src, int width, const rgb_t *palette, int borderpix)
 {
 	int x;
 
-	assert(xborderpix == 0 || xborderpix == 1);
-	if (xborderpix)
+	if (borderpix)
 		*dst++ = 0xff000000 | palette[*src];
 	for (x = 0; x < width; x++)
 		*dst++ = 0xff000000 | palette[*src++];
-	if (xborderpix)
+	if (borderpix)
 		*dst++ = 0xff000000 | palette[*--src];
 }
 
@@ -1935,16 +1891,15 @@ INLINE void copyline_palette16(UINT32 *dst, const UINT16 *src, int width, const 
 //  copyline_palettea16
 //============================================================
 
-INLINE void copyline_palettea16(UINT32 *dst, const UINT16 *src, int width, const rgb_t *palette, int xborderpix)
+INLINE void copyline_palettea16(UINT32 *dst, const UINT16 *src, int width, const rgb_t *palette, int borderpix)
 {
 	int x;
 
-	assert(xborderpix == 0 || xborderpix == 1);
-	if (xborderpix)
+	if (borderpix)
 		*dst++ = palette[*src];
 	for (x = 0; x < width; x++)
 		*dst++ = palette[*src++];
-	if (xborderpix)
+	if (borderpix)
 		*dst++ = palette[*--src];
 }
 
@@ -1954,16 +1909,14 @@ INLINE void copyline_palettea16(UINT32 *dst, const UINT16 *src, int width, const
 //  copyline_rgb15
 //============================================================
 
-INLINE void copyline_rgb15(UINT32 *dst, const UINT16 *src, int width, const rgb_t *palette, int xborderpix)
+INLINE void copyline_rgb15(UINT32 *dst, const UINT16 *src, int width, const rgb_t *palette, int borderpix)
 {
 	int x;
-
-	assert(xborderpix == 0 || xborderpix == 1);
 
 	// palette (really RGB map) case
 	if (palette != NULL)
 	{
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT16 pix = *src;
 			*dst++ = 0xff000000 | palette[0x40 + ((pix >> 10) & 0x1f)] | palette[0x20 + ((pix >> 5) & 0x1f)] | palette[0x00 + ((pix >> 0) & 0x1f)];
@@ -1973,7 +1926,7 @@ INLINE void copyline_rgb15(UINT32 *dst, const UINT16 *src, int width, const rgb_
 			UINT16 pix = *src++;
 			*dst++ = 0xff000000 | palette[0x40 + ((pix >> 10) & 0x1f)] | palette[0x20 + ((pix >> 5) & 0x1f)] | palette[0x00 + ((pix >> 0) & 0x1f)];
 		}
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT16 pix = *--src;
 			*dst++ = 0xff000000 | palette[0x40 + ((pix >> 10) & 0x1f)] | palette[0x20 + ((pix >> 5) & 0x1f)] | palette[0x00 + ((pix >> 0) & 0x1f)];
@@ -1983,7 +1936,7 @@ INLINE void copyline_rgb15(UINT32 *dst, const UINT16 *src, int width, const rgb_
 	// direct case
 	else
 	{
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT16 pix = *src;
 			UINT32 color = ((pix & 0x7c00) << 9) | ((pix & 0x03e0) << 6) | ((pix & 0x001f) << 3);
@@ -1995,7 +1948,7 @@ INLINE void copyline_rgb15(UINT32 *dst, const UINT16 *src, int width, const rgb_
 			UINT32 color = ((pix & 0x7c00) << 9) | ((pix & 0x03e0) << 6) | ((pix & 0x001f) << 3);
 			*dst++ = 0xff000000 | color | ((color >> 5) & 0x070707);
 		}
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT16 pix = *--src;
 			UINT32 color = ((pix & 0x7c00) << 9) | ((pix & 0x03e0) << 6) | ((pix & 0x001f) << 3);
@@ -2010,16 +1963,14 @@ INLINE void copyline_rgb15(UINT32 *dst, const UINT16 *src, int width, const rgb_
 //  copyline_rgb32
 //============================================================
 
-INLINE void copyline_rgb32(UINT32 *dst, const UINT32 *src, int width, const rgb_t *palette, int xborderpix)
+INLINE void copyline_rgb32(UINT32 *dst, const UINT32 *src, int width, const rgb_t *palette, int borderpix)
 {
 	int x;
-
-	assert(xborderpix == 0 || xborderpix == 1);
 
 	// palette (really RGB map) case
 	if (palette != NULL)
 	{
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT32 srcpix = *src;
 			*dst++ = 0xff000000 | palette[0x200 + RGB_RED(srcpix)] | palette[0x100 + RGB_GREEN(srcpix)] | palette[RGB_BLUE(srcpix)];
@@ -2029,7 +1980,7 @@ INLINE void copyline_rgb32(UINT32 *dst, const UINT32 *src, int width, const rgb_
 			UINT32 srcpix = *src++;
 			*dst++ = 0xff000000 | palette[0x200 + RGB_RED(srcpix)] | palette[0x100 + RGB_GREEN(srcpix)] | palette[RGB_BLUE(srcpix)];
 		}
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT32 srcpix = *--src;
 			*dst++ = 0xff000000 | palette[0x200 + RGB_RED(srcpix)] | palette[0x100 + RGB_GREEN(srcpix)] | palette[RGB_BLUE(srcpix)];
@@ -2039,11 +1990,11 @@ INLINE void copyline_rgb32(UINT32 *dst, const UINT32 *src, int width, const rgb_
 	// direct case
 	else
 	{
-		if (xborderpix)
+		if (borderpix)
 			*dst++ = 0xff000000 | *src;
 		for (x = 0; x < width; x++)
 			*dst++ = 0xff000000 | *src++;
-		if (xborderpix)
+		if (borderpix)
 			*dst++ = 0xff000000 | *--src;
 	}
 }
@@ -2054,16 +2005,14 @@ INLINE void copyline_rgb32(UINT32 *dst, const UINT32 *src, int width, const rgb_
 //  copyline_argb32
 //============================================================
 
-INLINE void copyline_argb32(UINT32 *dst, const UINT32 *src, int width, const rgb_t *palette, int xborderpix)
+INLINE void copyline_argb32(UINT32 *dst, const UINT32 *src, int width, const rgb_t *palette, int borderpix)
 {
 	int x;
-
-	assert(xborderpix == 0 || xborderpix == 1);
 
 	// palette (really RGB map) case
 	if (palette != NULL)
 	{
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT32 srcpix = *src;
 			*dst++ = (srcpix & 0xff000000) | palette[0x200 + RGB_RED(srcpix)] | palette[0x100 + RGB_GREEN(srcpix)] | palette[RGB_BLUE(srcpix)];
@@ -2073,7 +2022,7 @@ INLINE void copyline_argb32(UINT32 *dst, const UINT32 *src, int width, const rgb
 			UINT32 srcpix = *src++;
 			*dst++ = (srcpix & 0xff000000) | palette[0x200 + RGB_RED(srcpix)] | palette[0x100 + RGB_GREEN(srcpix)] | palette[RGB_BLUE(srcpix)];
 		}
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT32 srcpix = *--src;
 			*dst++ = (srcpix & 0xff000000) | palette[0x200 + RGB_RED(srcpix)] | palette[0x100 + RGB_GREEN(srcpix)] | palette[RGB_BLUE(srcpix)];
@@ -2083,11 +2032,11 @@ INLINE void copyline_argb32(UINT32 *dst, const UINT32 *src, int width, const rgb
 	// direct case
 	else
 	{
-		if (xborderpix)
+		if (borderpix)
 			*dst++ = *src;
 		for (x = 0; x < width; x++)
 			*dst++ = *src++;
-		if (xborderpix)
+		if (borderpix)
 			*dst++ = *--src;
 	}
 }
@@ -2098,62 +2047,47 @@ INLINE void copyline_argb32(UINT32 *dst, const UINT32 *src, int width, const rgb
 //  copyline_yuy16_to_yuy2
 //============================================================
 
-INLINE void copyline_yuy16_to_yuy2(UINT16 *dst, const UINT16 *src, int width, const rgb_t *palette, int xborderpix)
+INLINE void copyline_yuy16_to_yuy2(UINT16 *dst, const UINT16 *src, int width, const rgb_t *palette, int borderpix)
 {
 	int x;
-
-	assert(xborderpix == 0 || xborderpix == 2);
-	assert(width % 2 == 0);
 
 	// palette (really RGB map) case
 	if (palette != NULL)
 	{
-		if (xborderpix)
+		if (borderpix)
 		{
-			UINT16 srcpix0 = *src++;
-			UINT16 srcpix1 = *src--;
-			*dst++ = palette[0x000 + (srcpix0 >> 8)] | (srcpix0 << 8);
-			*dst++ = palette[0x000 + (srcpix0 >> 8)] | (srcpix1 << 8);
+			UINT16 srcpix = *src;
+			*dst++ = palette[0x000 + (srcpix >> 8)] | (srcpix << 8);
 		}
-		for (x = 0; x < width; x += 2)
+		for (x = 0; x < width; x++)
 		{
-			UINT16 srcpix0 = *src++;
-			UINT16 srcpix1 = *src++;
-			*dst++ = palette[0x000 + (srcpix0 >> 8)] | (srcpix0 << 8);
-			*dst++ = palette[0x000 + (srcpix1 >> 8)] | (srcpix1 << 8);
+			UINT16 srcpix = *src++;
+			*dst++ = palette[0x000 + (srcpix >> 8)] | (srcpix << 8);
 		}
-		if (xborderpix)
+		if (borderpix)
 		{
-			UINT16 srcpix1 = *--src;
-			UINT16 srcpix0 = *--src;
-			*dst++ = palette[0x000 + (srcpix1 >> 8)] | (srcpix0 << 8);
-			*dst++ = palette[0x000 + (srcpix1 >> 8)] | (srcpix1 << 8);
+			UINT16 srcpix = *--src;
+			*dst++ = palette[0x000 + (srcpix >> 8)] | (srcpix << 8);
 		}
 	}
 
 	// direct case
 	else
 	{
-		if (xborderpix)
+		if (borderpix)
 		{
-			UINT16 srcpix0 = *src++;
-			UINT16 srcpix1 = *src--;
-			*dst++ = (srcpix0 >> 8) | (srcpix0 << 8);
-			*dst++ = (srcpix0 >> 8) | (srcpix1 << 8);
+			UINT16 srcpix = *src;
+			*dst++ = (srcpix >> 8) | (srcpix << 8);
 		}
-		for (x = 0; x < width; x += 2)
+		for (x = 0; x < width; x++)
 		{
-			UINT16 srcpix0 = *src++;
-			UINT16 srcpix1 = *src++;
-			*dst++ = (srcpix0 >> 8) | (srcpix0 << 8);
-			*dst++ = (srcpix1 >> 8) | (srcpix1 << 8);
+			UINT16 srcpix = *src++;
+			*dst++ = (srcpix >> 8) | (srcpix << 8);
 		}
-		if (xborderpix)
+		if (borderpix)
 		{
-			UINT16 srcpix1 = *--src;
-			UINT16 srcpix0 = *--src;
-			*dst++ = (srcpix1 >> 8) | (srcpix0 << 8);
-			*dst++ = (srcpix1 >> 8) | (srcpix1 << 8);
+			UINT16 srcpix = *--src;
+			*dst++ = (srcpix >> 8) | (srcpix << 8);
 		}
 	}
 }
@@ -2164,60 +2098,47 @@ INLINE void copyline_yuy16_to_yuy2(UINT16 *dst, const UINT16 *src, int width, co
 //  copyline_yuy16_to_uyvy
 //============================================================
 
-INLINE void copyline_yuy16_to_uyvy(UINT16 *dst, const UINT16 *src, int width, const rgb_t *palette, int xborderpix)
+INLINE void copyline_yuy16_to_uyvy(UINT16 *dst, const UINT16 *src, int width, const rgb_t *palette, int borderpix)
 {
 	int x;
-
-	assert(xborderpix == 0 || xborderpix == 2);
-	assert(width % 2 == 0);
 
 	// palette (really RGB map) case
 	if (palette != NULL)
 	{
-		if (xborderpix)
+		if (borderpix)
 		{
-			UINT16 srcpix0 = *src++;
-			UINT16 srcpix1 = *src--;
-			*dst++ = palette[0x100 + (srcpix0 >> 8)] | (srcpix0 & 0xff);
-			*dst++ = palette[0x100 + (srcpix0 >> 8)] | (srcpix1 & 0xff);
+			UINT16 srcpix = *src;
+			*dst++ = palette[0x100 + (srcpix >> 8)] | (srcpix & 0xff);
 		}
-		for (x = 0; x < width; x += 2)
+		for (x = 0; x < width; x++)
 		{
-			UINT16 srcpix0 = *src++;
-			UINT16 srcpix1 = *src++;
-			*dst++ = palette[0x100 + (srcpix0 >> 8)] | (srcpix0 & 0xff);
-			*dst++ = palette[0x100 + (srcpix1 >> 8)] | (srcpix1 & 0xff);
+			UINT16 srcpix = *src++;
+			*dst++ = palette[0x100 + (srcpix >> 8)] | (srcpix & 0xff);
 		}
-		if (xborderpix)
+		if (borderpix)
 		{
-			UINT16 srcpix1 = *--src;
-			UINT16 srcpix0 = *--src;
-			*dst++ = palette[0x100 + (srcpix1 >> 8)] | (srcpix0 & 0xff);
-			*dst++ = palette[0x100 + (srcpix1 >> 8)] | (srcpix1 & 0xff);
+			UINT16 srcpix = *--src;
+			*dst++ = palette[0x100 + (srcpix >> 8)] | (srcpix & 0xff);
 		}
 	}
 
 	// direct case
 	else
 	{
-		if (xborderpix)
+		if (borderpix)
 		{
-			UINT16 srcpix0 = src[0];
-			UINT16 srcpix1 = src[1];
-			*dst++ = srcpix0;
-			*dst++ = (srcpix0 & 0xff00) | (srcpix1 & 0x00ff);
+			UINT16 srcpix = *src;
+			*dst++ = (srcpix >> 8) | (srcpix << 8);
 		}
-		for (x = 0; x < width; x += 2)
+		for (x = 0; x < width; x++)
 		{
-			*dst++ = *src++;
-			*dst++ = *src++;
+			UINT16 srcpix = *src++;
+			*dst++ = (srcpix >> 8) | (srcpix << 8);
 		}
-		if (xborderpix)
+		if (borderpix)
 		{
-			UINT16 srcpix1 = *--src;
-			UINT16 srcpix0 = *--src;
-			*dst++ = (srcpix1 & 0xff00) | (srcpix0 & 0x00ff);
-			*dst++ = srcpix1;
+			UINT16 srcpix = *--src;
+			*dst++ = (srcpix >> 8) | (srcpix << 8);
 		}
 	}
 }
@@ -2228,23 +2149,19 @@ INLINE void copyline_yuy16_to_uyvy(UINT16 *dst, const UINT16 *src, int width, co
 //  copyline_yuy16_to_argb
 //============================================================
 
-INLINE void copyline_yuy16_to_argb(UINT32 *dst, const UINT16 *src, int width, const rgb_t *palette, int xborderpix)
+INLINE void copyline_yuy16_to_argb(UINT32 *dst, const UINT16 *src, int width, const rgb_t *palette, int borderpix)
 {
 	int x;
-
-	assert(xborderpix == 0 || xborderpix == 2);
-	assert(width % 2 == 0);
 
 	// palette (really RGB map) case
 	if (palette != NULL)
 	{
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT16 srcpix0 = src[0];
 			UINT16 srcpix1 = src[1];
 			UINT8 cb = srcpix0 & 0xff;
 			UINT8 cr = srcpix1 & 0xff;
-			*dst++ = ycc_to_rgb(palette[0x000 + (srcpix0 >> 8)], cb, cr);
 			*dst++ = ycc_to_rgb(palette[0x000 + (srcpix0 >> 8)], cb, cr);
 		}
 		for (x = 0; x < width / 2; x++)
@@ -2256,13 +2173,12 @@ INLINE void copyline_yuy16_to_argb(UINT32 *dst, const UINT16 *src, int width, co
 			*dst++ = ycc_to_rgb(palette[0x000 + (srcpix0 >> 8)], cb, cr);
 			*dst++ = ycc_to_rgb(palette[0x000 + (srcpix1 >> 8)], cb, cr);
 		}
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT16 srcpix1 = *--src;
 			UINT16 srcpix0 = *--src;
 			UINT8 cb = srcpix0 & 0xff;
 			UINT8 cr = srcpix1 & 0xff;
-			*dst++ = ycc_to_rgb(palette[0x000 + (srcpix1 >> 8)], cb, cr);
 			*dst++ = ycc_to_rgb(palette[0x000 + (srcpix1 >> 8)], cb, cr);
 		}
 	}
@@ -2270,16 +2186,15 @@ INLINE void copyline_yuy16_to_argb(UINT32 *dst, const UINT16 *src, int width, co
 	// direct case
 	else
 	{
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT16 srcpix0 = src[0];
 			UINT16 srcpix1 = src[1];
 			UINT8 cb = srcpix0 & 0xff;
 			UINT8 cr = srcpix1 & 0xff;
 			*dst++ = ycc_to_rgb(srcpix0 >> 8, cb, cr);
-			*dst++ = ycc_to_rgb(srcpix0 >> 8, cb, cr);
 		}
-		for (x = 0; x < width; x += 2)
+		for (x = 0; x < width / 2; x++)
 		{
 			UINT16 srcpix0 = *src++;
 			UINT16 srcpix1 = *src++;
@@ -2288,13 +2203,12 @@ INLINE void copyline_yuy16_to_argb(UINT32 *dst, const UINT16 *src, int width, co
 			*dst++ = ycc_to_rgb(srcpix0 >> 8, cb, cr);
 			*dst++ = ycc_to_rgb(srcpix1 >> 8, cb, cr);
 		}
-		if (xborderpix)
+		if (borderpix)
 		{
 			UINT16 srcpix1 = *--src;
 			UINT16 srcpix0 = *--src;
 			UINT8 cb = srcpix0 & 0xff;
 			UINT8 cr = srcpix1 & 0xff;
-			*dst++ = ycc_to_rgb(srcpix1 >> 8, cb, cr);
 			*dst++ = ycc_to_rgb(srcpix1 >> 8, cb, cr);
 		}
 	}
@@ -2325,43 +2239,43 @@ static void texture_set_data(d3d_info *d3d, texture_info *texture, const render_
 		return;
 
 	// loop over Y
-	miny = 0 - texture->yborderpix;
-	maxy = texsource->height + texture->yborderpix;
+	miny = 0 - texture->borderpix;
+	maxy = texsource->height + texture->borderpix;
 	for (dsty = miny; dsty < maxy; dsty++)
 	{
 		int srcy = (dsty < 0) ? 0 : (dsty >= texsource->height) ? texsource->height - 1 : dsty;
-		void *dst = (BYTE *)rect.pBits + (dsty + texture->yborderpix) * rect.Pitch;
+		void *dst = (BYTE *)rect.pBits + (dsty + texture->borderpix) * rect.Pitch;
 
 		// switch off of the format and
 		switch (PRIMFLAG_GET_TEXFORMAT(flags))
 		{
 			case TEXFORMAT_PALETTE16:
-				copyline_palette16((UINT32 *)dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->xborderpix);
+				copyline_palette16(dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->borderpix);
 				break;
 
 			case TEXFORMAT_PALETTEA16:
-				copyline_palettea16((UINT32 *)dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->xborderpix);
+				copyline_palettea16(dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->borderpix);
 				break;
 
 			case TEXFORMAT_RGB15:
-				copyline_rgb15((UINT32 *)dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->xborderpix);
+				copyline_rgb15(dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->borderpix);
 				break;
 
 			case TEXFORMAT_RGB32:
-				copyline_rgb32((UINT32 *)dst, (UINT32 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->xborderpix);
+				copyline_rgb32(dst, (UINT32 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->borderpix);
 				break;
 
 			case TEXFORMAT_ARGB32:
-				copyline_argb32((UINT32 *)dst, (UINT32 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->xborderpix);
+				copyline_argb32(dst, (UINT32 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->borderpix);
 				break;
 
 			case TEXFORMAT_YUY16:
 				if (d3d->yuv_format == D3DFMT_YUY2)
-					copyline_yuy16_to_yuy2((UINT16 *)dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->xborderpix);
+					copyline_yuy16_to_yuy2(dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->borderpix);
 				else if (d3d->yuv_format == D3DFMT_UYVY)
-					copyline_yuy16_to_uyvy((UINT16 *)dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->xborderpix);
+					copyline_yuy16_to_uyvy(dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->borderpix);
 				else
-					copyline_yuy16_to_argb((UINT32 *)dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->xborderpix);
+					copyline_yuy16_to_argb(dst, (UINT16 *)texsource->base + srcy * texsource->rowpixels, texsource->width, texsource->palette, texture->borderpix);
 				break;
 
 			default:
@@ -2413,8 +2327,8 @@ static void texture_prescale(d3d_info *d3d, texture_info *texture)
 
 		// set the source bounds
 		source.left = source.top = 0;
-		source.right = texture->texinfo.width + 2 * texture->xborderpix;
-		source.bottom = texture->texinfo.height + 2 * texture->yborderpix;
+		source.right = texture->texinfo.width + 2 * texture->borderpix;
+		source.bottom = texture->texinfo.height + 2 * texture->borderpix;
 
 		// set the target bounds
 		dest = source;
@@ -2457,22 +2371,22 @@ static void texture_prescale(d3d_info *d3d, texture_info *texture)
 		// configure the X/Y coordinates on the target surface
 		d3d->lockedbuf[0].x = -0.5f;
 		d3d->lockedbuf[0].y = -0.5f;
-		d3d->lockedbuf[1].x = (float)((texture->texinfo.width + 2 * texture->xborderpix) * texture->xprescale) - 0.5f;
+		d3d->lockedbuf[1].x = (float)((texture->texinfo.width + 2 * texture->borderpix) * texture->xprescale) - 0.5f;
 		d3d->lockedbuf[1].y = -0.5f;
 		d3d->lockedbuf[2].x = -0.5f;
-		d3d->lockedbuf[2].y = (float)((texture->texinfo.height + 2 * texture->yborderpix) * texture->yprescale) - 0.5f;
-		d3d->lockedbuf[3].x = (float)((texture->texinfo.width + 2 * texture->xborderpix) * texture->xprescale) - 0.5f;
-		d3d->lockedbuf[3].y = (float)((texture->texinfo.height + 2 * texture->yborderpix) * texture->yprescale) - 0.5f;
+		d3d->lockedbuf[2].y = (float)((texture->texinfo.height + 2 * texture->borderpix) * texture->yprescale) - 0.5f;
+		d3d->lockedbuf[3].x = (float)((texture->texinfo.width + 2 * texture->borderpix) * texture->xprescale) - 0.5f;
+		d3d->lockedbuf[3].y = (float)((texture->texinfo.height + 2 * texture->borderpix) * texture->yprescale) - 0.5f;
 
 		// configure the U/V coordintes on the source texture
 		d3d->lockedbuf[0].u0 = 0.0f;
 		d3d->lockedbuf[0].v0 = 0.0f;
-		d3d->lockedbuf[1].u0 = (float)(texture->texinfo.width + 2 * texture->xborderpix) / (float)texture->rawwidth;
+		d3d->lockedbuf[1].u0 = (float)(texture->texinfo.width + 2 * texture->borderpix) / (float)texture->rawwidth;
 		d3d->lockedbuf[1].v0 = 0.0f;
 		d3d->lockedbuf[2].u0 = 0.0f;
-		d3d->lockedbuf[2].v0 = (float)(texture->texinfo.height + 2 * texture->yborderpix) / (float)texture->rawheight;
-		d3d->lockedbuf[3].u0 = (float)(texture->texinfo.width + 2 * texture->xborderpix) / (float)texture->rawwidth;
-		d3d->lockedbuf[3].v0 = (float)(texture->texinfo.height + 2 * texture->yborderpix) / (float)texture->rawheight;
+		d3d->lockedbuf[2].v0 = (float)(texture->texinfo.height + 2 * texture->borderpix) / (float)texture->rawheight;
+		d3d->lockedbuf[3].u0 = (float)(texture->texinfo.width + 2 * texture->borderpix) / (float)texture->rawwidth;
+		d3d->lockedbuf[3].v0 = (float)(texture->texinfo.height + 2 * texture->borderpix) / (float)texture->rawheight;
 
 		// reset the remaining vertex parameters
 		for (i = 0; i < 4; i++)

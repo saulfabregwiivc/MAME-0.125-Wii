@@ -8,6 +8,8 @@
  ****************************************************************************/
 #include "driver.h"
 #include "streams.h"
+#include "deprecat.h"
+#include "sound/custom.h"
 #include "sound/tms36xx.h"
 #include "includes/phoenix.h"
 
@@ -395,12 +397,12 @@ INLINE int noise(int samplerate)
 	return sum / 2;
 }
 
-static STREAM_UPDATE( pleiads_sound_update )
+static void pleiads_sound_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
-	int rate = device->machine->sample_rate;
+	int rate = Machine->sample_rate;
 	stream_sample_t *buffer = outputs[0];
 
-	while( samples-- > 0 )
+	while( length-- > 0 )
 	{
 		int sum = tone1(rate)/2 + tone23(rate)/2 + tone4(rate) + noise(rate);
 		*buffer++ = sum < 32768 ? sum > -32768 ? sum : -32768 : 32767;
@@ -436,7 +438,7 @@ WRITE8_HANDLER( pleiads_sound_control_b_w )
 	if (pitch == 3)
 		pitch = 2;	/* 2 and 3 are the same */
 
-	tms36xx_note_w(devtag_get_device(space->machine, "tms"), pitch, note);
+	tms36xx_note_w(0, pitch, note);
 
 	stream_update(channel);
 	sound_latch_b = data;
@@ -453,13 +455,12 @@ WRITE8_HANDLER( pleiads_sound_control_c_w )
 	sound_latch_c = data;
 }
 
-static DEVICE_START( common_sh_start )
+static void *common_sh_start(const struct CustomSound_interface *config, const char *name)
 {
-	running_machine *machine = device->machine;
 	int i, j;
 	UINT32 shiftreg;
 
-	poly18 = auto_alloc_array(machine, UINT32, 1ul << (18-5));
+	poly18 = (UINT32 *)auto_malloc((1ul << (18-5)) * sizeof(UINT32));
 
 	shiftreg = 0;
 	for( i = 0; i < (1ul << (18-5)); i++ )
@@ -476,10 +477,13 @@ static DEVICE_START( common_sh_start )
 		poly18[i] = bits;
 	}
 
-	channel = stream_create(device, 0, 1, machine->sample_rate, NULL, pleiads_sound_update);
+	channel = stream_create(0, 1, Machine->sample_rate, NULL, pleiads_sound_update);
+
+	/* just a dummy alloc to make the caller happy */
+	return auto_malloc(1);
 }
 
-static DEVICE_START( pleiads_sound )
+void *pleiads_sh_start(int clock, const struct CustomSound_interface *config)
 {
 	/* The real values are _unknown_!
      * I took the ones from Naughty Boy / Pop Flamer
@@ -537,24 +541,10 @@ static DEVICE_START( pleiads_sound )
       freq = 1.44 / ((100000+2*1000) * 0.01e-6) = approx. 1412 Hz */
 	noise_freq = 1412;	/* higher noise rate than popflame/naughtyb??? */
 
-	DEVICE_START_CALL(common_sh_start);
+	return common_sh_start(config, "Custom (Pleiads)");
 }
 
-DEVICE_GET_INFO( pleiads_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(pleiads_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Pleiads Custom");				break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-
-static DEVICE_START( naughtyb_sound )
+void *naughtyb_sh_start(int clock, const struct CustomSound_interface *config)
 {
 	/* charge 10u??? through 330K (R??) -> 3.3s */
 	pa5_charge_time = 3.3;
@@ -608,24 +598,10 @@ static DEVICE_START( naughtyb_sound )
       freq = 1.44 / ((200000+2*1000) * 0.01e-6) = approx. 713 Hz */
 	noise_freq = 713;
 
-	DEVICE_START_CALL(common_sh_start);
+	return common_sh_start(config, "Custom (Naughty Boy)");
 }
 
-DEVICE_GET_INFO( naughtyb_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(naughtyb_sound);break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Naughty Boy Custom");			break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-
-static DEVICE_START( popflame_sound )
+void *popflame_sh_start(int clock, const struct CustomSound_interface *config)
 {
 	/* charge 10u (C63 in Pop Flamer) through 330K -> 3.3s */
 	pa5_charge_time = 3.3;
@@ -679,18 +655,5 @@ static DEVICE_START( popflame_sound )
       freq = 1.44 / ((200000+2*1000) * 0.01e-6) = approx. 713 Hz */
 	noise_freq = 713;
 
-	DEVICE_START_CALL(common_sh_start);
-}
-
-DEVICE_GET_INFO( popflame_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(popflame_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Pop Flamer Custom");				break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
+	return common_sh_start(config, "Custom (Pop Flamer)");
 }

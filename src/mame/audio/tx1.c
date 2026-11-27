@@ -3,13 +3,12 @@
     Tatsumi TX-1/Buggy Boy sound hardware
 
 ***************************************************************************/
-
 #include "driver.h"
 #include "streams.h"
-#include "sound/ay8910.h"
-#include "video/resnet.h"
+#include "deprecat.h"
 #include "includes/tx1.h"
-
+#include "video/resnet.h"
+#include "sound/custom.h"
 
 /*************************************
  *
@@ -22,7 +21,6 @@ static UINT32 freq_to_step;
 static UINT32 step0;
 static UINT32 step1;
 static UINT32 step2;
-
 
 /*************************************
  *
@@ -147,8 +145,7 @@ static int eng2[4];
     7: Engine 0 gain #7         7: /Skid 1 enable
 
 ***************************************************************************/
-
-WRITE8_DEVICE_HANDLER( tx1_ay8910_a_w )
+WRITE8_HANDLER( tx1_ay8910_a_w )
 {
 	stream_update(stream);
 
@@ -156,7 +153,7 @@ WRITE8_DEVICE_HANDLER( tx1_ay8910_a_w )
 	ay_outputa = ~data;
 }
 
-WRITE8_DEVICE_HANDLER( tx1_ay8910_b_w )
+WRITE8_HANDLER( tx1_ay8910_b_w )
 {
 	double gain;
 
@@ -166,9 +163,15 @@ WRITE8_DEVICE_HANDLER( tx1_ay8910_b_w )
 
 	/* It'll do until we get quadrophonic speaker support! */
 	gain = BIT(ay_outputb, 4) ? 1.5 : 2.0;
-	sound_set_output_gain(device, 0, gain);
-	sound_set_output_gain(device, 1, gain);
-	sound_set_output_gain(device, 2, gain);
+	sndti_set_output_gain(SOUND_AY8910, 0, 0, gain);
+	sndti_set_output_gain(SOUND_AY8910, 0, 1, gain);
+	sndti_set_output_gain(SOUND_AY8910, 0, 2, gain);
+
+	if (!BIT(ay_outputb, 6))
+		popmessage("Skid!");
+
+	if (!BIT(ay_outputb, 7))
+		popmessage("Screech!");
 }
 
 /***************************************************************************
@@ -197,6 +200,7 @@ WRITE8_DEVICE_HANDLER( tx1_ay8910_b_w )
 
  ***************************************************************************/
 
+
 INLINE void update_engine (int eng[4])
 {
 	int p0 = eng[0];
@@ -211,23 +215,23 @@ INLINE void update_engine (int eng[4])
 }
 
 
-static STREAM_UPDATE( tx1_stream_update )
+static void tx1_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
 	UINT32 step_0, step_1, step_2;
 	double gain_0, gain_1, gain_2, gain_3;
 
-	stream_sample_t *fl = &outputs[0][0];
-	stream_sample_t *fr = &outputs[1][0];
+	stream_sample_t *fl = &buffer[0][0];
+	stream_sample_t *fr = &buffer[1][0];
 
 	static stream_sample_t pit0 = 0;
 	static stream_sample_t pit1 = 0;
 	static stream_sample_t pit2 = 0;
 
 	/* Clear the buffers */
-	memset(outputs[0], 0, samples * sizeof(*outputs[0]));
-	memset(outputs[1], 0, samples * sizeof(*outputs[1]));
+	memset(buffer[0], 0, length * sizeof(*buffer[0]));
+	memset(buffer[1], 0, length * sizeof(*buffer[1]));
 
-	/* 8253 outputs for the player/opponent engine sounds. */
+	/* 8253 outputs for the player/opponent buggy engine sounds. */
 	step_0 = pit8253.counts[0].val ? (TX1_PIT_CLOCK / pit8253.counts[0].val) * freq_to_step : 0;
 	step_1 = pit8253.counts[1].val ? (TX1_PIT_CLOCK / pit8253.counts[1].val) * freq_to_step : 0;
 	step_2 = pit8253.counts[2].val ? (TX1_PIT_CLOCK / pit8253.counts[2].val) * freq_to_step : 0;
@@ -237,7 +241,7 @@ static STREAM_UPDATE( tx1_stream_update )
 	gain_2 = tx1_engine_gains[ay_outputb & 0xf];
 	gain_3 = BIT(ay_outputb, 5) ? 1.0f : 1.5f;
 
-	while (samples--)
+	while (length--)
 	{
 		if (step0 & ((1 << TX1_FRAC)))
 		{
@@ -270,44 +274,30 @@ static STREAM_UPDATE( tx1_stream_update )
 }
 
 
-static DEVICE_START( tx1_sound )
+void *tx1_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
 	static const int r0[4] = { 390e3, 180e3, 180e3, 180e3 };
 	static const int r1[3] = { 180e3, 390e3, 56e3 };
 	static const int r2[3] = { 390e3, 390e3, 180e3 };
 
 
 	/* Allocate the stream */
-	stream = stream_create(device, 0, 2, machine->sample_rate, NULL, tx1_stream_update);
-	freq_to_step = (double)(1 << TX1_FRAC) / (double)machine->sample_rate;
+	stream = stream_create(0, 2, Machine->sample_rate, NULL, tx1_stream_update);
+	freq_to_step = (double)(1 << TX1_FRAC) / (double)Machine->sample_rate;
 
 	/* Compute the engine resistor weights */
 	compute_resistor_weights(0,	10000, -1.0,
 			4, &r0[0], weights0, 0, 0,
 			3, &r1[0], weights1, 0, 0,
 			3, &r2[0], weights2, 0, 0);
+
+	return auto_malloc(1);
 }
 
-static DEVICE_RESET( tx1_sound )
+void tx1_sh_reset(void *token)
 {
 	step0 = step1 = step2 = 0;
 }
-
-DEVICE_GET_INFO( tx1_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(tx1_sound);		break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(tx1_sound);		break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "TX-1 Custom");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
 
 /*************************************
  *
@@ -334,9 +324,8 @@ static int noise_lfsrb;
 static int noise_lfsrc;
 static int noise_lfsrd;
 static int noise_counter;
-static UINT8 ym1_outputa;
-static UINT8 ym2_outputa;
-static UINT8 ym2_outputb;
+static UINT8 ym_outputa;
+static UINT8 ym_outputb;
 static UINT16 buggyboy_eng_voltages[16];
 
 static const double bb_engine_gains[16] =
@@ -368,16 +357,15 @@ static const double bb_engine_gains[16] =
     Port A                      Port B
     =======                     ======
 
-    0: Engine 1 gain (FR) #0    0: *Coin Counter 1
-    1: Engine 1 gain (FR) #1    1: *Coin Counter 2
-    2: Engine 1 gain (FR) #2    2: *Coin Counter 3 (Unused)
-    3: Engine 1 gain (FR) #3    3: *Engine 0 gain
+    0: Engine 1 gain (FR) #0    0: Coin Counter 1
+    1: Engine 1 gain (FR) #1    1: Coin Counter 2
+    2: Engine 1 gain (FR) #2    2: Coin Counter 3 (Unused)
+    3: Engine 1 gain (FR) #3    3: Engine 0 gain
     4: Engine 1 gain (FL) #0    4: Skid 0 enable
     5: Engine 1 gain (FL) #1    5: Skid 1 enable
     6: Engine 1 gain (FL) #2    6: Enable YM IC24 output on RR
     7: Engine 1 gain (FL) #3    7: Enable YM IC19 output on RL
 
-    (* Buggy Boy Junior only)
 
     The engine sounds are generated by an 8253. There are two channels.
 
@@ -398,83 +386,65 @@ static const double bb_engine_gains[16] =
 
 ***************************************************************************/
 
-WRITE8_DEVICE_HANDLER( bb_ym1_a_w )
+WRITE8_HANDLER( bb_ym1_a_w )
 {
 	stream_update(stream);
-	ym1_outputa = data ^ 0xff;
+
+	ym_outputa = data ^ 0xff;
 }
 
-WRITE8_DEVICE_HANDLER( bb_ym2_a_w )
+WRITE8_HANDLER( bb_ym1_b_w )
 {
-	stream_update(stream);
-	ym2_outputa = data ^ 0xff;
-}
-
-WRITE8_DEVICE_HANDLER( bb_ym2_b_w )
-{
-	const device_config *ym1 = devtag_get_device(device->machine, "ym1");
-	const device_config *ym2 = devtag_get_device(device->machine, "ym2");
 	double gain;
 
 	stream_update(stream);
 
-	ym2_outputb = data ^ 0xff;
+	ym_outputb = data ^ 0xff;
 
-	if (!strcmp(device->machine->gamedrv->name, "buggybjr"))
-	{
-		coin_counter_w(0, data & 0x01);
-		coin_counter_w(1, data & 0x02);
-	}
+    coin_counter_w(0, data & 0x01);
+    coin_counter_w(1, data & 0x02);
 
-	/*
-        Until we support > 2 speakers, double the gain of the front speakers
-
-        TODO: We do support more than 2 speakers but the output is downmixed to stereo.
-    */
+	/* Until we support > 2 speakers, double the gain of the front speakers */
 
 	/* Rear left speaker */
 	gain = data & 0x80 ? 1.0 : 2.0;
-	sound_set_output_gain(ym1, 0, gain);
-	sound_set_output_gain(ym1, 1, gain);
-	sound_set_output_gain(ym1, 2, gain);
+	sndti_set_output_gain(SOUND_AY8910, 0, 0, gain);
+	sndti_set_output_gain(SOUND_AY8910, 0, 1, gain);
+	sndti_set_output_gain(SOUND_AY8910, 0, 2, gain);
 
 	/* Rear right speaker */
 	gain = data & 0x40 ? 1.0 : 2.0;
-	sound_set_output_gain(ym2, 0, gain);
-	sound_set_output_gain(ym2, 1, gain);
-	sound_set_output_gain(ym2, 2, gain);
+	sndti_set_output_gain(SOUND_AY8910, 1, 0, gain);
+	sndti_set_output_gain(SOUND_AY8910, 1, 1, gain);
+	sndti_set_output_gain(SOUND_AY8910, 1, 2, gain);
 }
 
 /* This is admittedly a bit of a hack job... */
-static STREAM_UPDATE( buggyboy_stream_update )
+static void buggyboy_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
 	UINT32 step_0, step_1;
 	int n1_en, n2_en;
 	double gain0, gain1_l, gain1_r;
 
-	stream_sample_t *fl = &outputs[0][0];
-	stream_sample_t *fr = &outputs[1][0];
+	stream_sample_t *fl = &buffer[0][0];
+	stream_sample_t *fr = &buffer[1][0];
 
 	/* Clear the buffers */
-	memset(outputs[0], 0, samples * sizeof(*outputs[0]));
-	memset(outputs[1], 0, samples * sizeof(*outputs[1]));
+	memset(buffer[0], 0, length * sizeof(*buffer[0]));
+	memset(buffer[1], 0, length * sizeof(*buffer[1]));
 
 	/* 8253 outputs for the player/opponent buggy engine sounds. */
 	step_0 = pit8253.counts[0].val ? (BUGGYBOY_PIT_CLOCK / pit8253.counts[0].val) * freq_to_step : 0;
 	step_1 = pit8253.counts[1].val ? (BUGGYBOY_PIT_CLOCK / pit8253.counts[1].val) * freq_to_step : 0;
 
-	if (!strcmp(device->machine->gamedrv->name, "buggybjr"))
-		gain0 = BIT(ym2_outputb, 3) ? 1.0 : 2.0;
-	else
-		gain0 = BIT(ym1_outputa, 3) ? 1.0 : 2.0;
+	gain0 = BIT(ym_outputb, 3) ? 1.0 : 2.0;
+	n1_en = BIT(ym_outputb, 4);
+	n2_en = BIT(ym_outputb, 5);
 
-	n1_en = BIT(ym2_outputb, 4);
-	n2_en = BIT(ym2_outputb, 5);
+	gain1_l = bb_engine_gains[ym_outputa >> 4] * 5;
+	gain1_r = bb_engine_gains[ym_outputa & 0xf] * 5;
 
-	gain1_l = bb_engine_gains[ym2_outputa >> 4] * 5;
-	gain1_r = bb_engine_gains[ym2_outputa & 0xf] * 5;
-
-	while (samples--)
+	while (length--)
 	{
 		int i;
 		stream_sample_t pit0, pit1, n1, n2;
@@ -482,7 +452,7 @@ static STREAM_UPDATE( buggyboy_stream_update )
 		pit1 = buggyboy_eng_voltages[(step1 >> 24) & 0xf];
 
 		/* Calculate the tyre screech noise source */
-		for (i = 0; i < BUGGYBOY_NOISE_CLOCK / device->machine->sample_rate; ++i)
+		for (i = 0; i < BUGGYBOY_NOISE_CLOCK / Machine->sample_rate; ++i)
 		{
 			/* CD4006 is a 4-4-1-4-4-1 shift register */
 			int p13 = BIT(noise_lfsra, 3);
@@ -525,9 +495,8 @@ static STREAM_UPDATE( buggyboy_stream_update )
 	}
 }
 
-static DEVICE_START( buggyboy_sound )
+void *buggyboy_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
 	static const int resistors[4] = { 330000, 220000, 330000, 220000 };
 	double aweights[4];
 	int i;
@@ -545,11 +514,13 @@ static DEVICE_START( buggyboy_sound )
 		buggyboy_eng_voltages[i] = combine_4_weights(aweights, BIT(tmp[i], 0), BIT(tmp[i], 1), BIT(tmp[i], 2), BIT(tmp[i], 3));
 
 	/* Allocate the stream */
-	stream = stream_create(device, 0, 2, machine->sample_rate, NULL, buggyboy_stream_update);
-	freq_to_step = (double)(1 << 24) / (double)machine->sample_rate;
+	stream = stream_create(0, 2, Machine->sample_rate, NULL, buggyboy_stream_update);
+	freq_to_step = (double)(1 << 24) / (double)Machine->sample_rate;
+
+	return auto_malloc(1);
 }
 
-static DEVICE_RESET( buggyboy_sound )
+void buggyboy_sh_reset(void *token)
 {
 	step0 = step1 = 0;
 
@@ -559,19 +530,3 @@ static DEVICE_RESET( buggyboy_sound )
 	noise_lfsrc = 0;
 	noise_lfsrd = 0;
 }
-
-DEVICE_GET_INFO( buggyboy_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(buggyboy_sound);	break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(buggyboy_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Buggy Boy Custom");			break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-

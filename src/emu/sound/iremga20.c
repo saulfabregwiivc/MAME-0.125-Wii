@@ -46,9 +46,9 @@ struct IremGA20_channel_def
 	UINT32 play;
 };
 
-typedef struct _ga20_state ga20_state;
-struct _ga20_state
+struct IremGA20_chip_def
 {
+	const struct IremGA20_interface *intf;
 	UINT8 *rom;
 	INT32 rom_size;
 	sound_stream * stream;
@@ -56,20 +56,9 @@ struct _ga20_state
 	struct IremGA20_channel_def channel[4];
 };
 
-
-INLINE ga20_state *get_safe_token(const device_config *device)
+static void IremGA20_update( void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length )
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_IREMGA20);
-	return (ga20_state *)device->token;
-}
-
-
-static STREAM_UPDATE( IremGA20_update )
-{
-	ga20_state *chip = (ga20_state *)param;
+	struct IremGA20_chip_def *chip = param;
 	UINT32 rate[4], pos[4], frac[4], end[4], vol[4], play[4];
 	UINT8 *pSamples;
 	stream_sample_t *outL, *outR;
@@ -86,12 +75,12 @@ static STREAM_UPDATE( IremGA20_update )
 		play[i] = chip->channel[i].play;
 	}
 
-	i = samples;
+	i = length;
 	pSamples = chip->rom;
-	outL = outputs[0];
-	outR = outputs[1];
+	outL = buffer[0];
+	outR = buffer[1];
 
-	for (i = 0; i < samples; i++)
+	for (i = 0; i < length; i++)
 	{
 		sampleout = 0;
 
@@ -143,10 +132,14 @@ static STREAM_UPDATE( IremGA20_update )
 	}
 }
 
-WRITE8_DEVICE_HANDLER( irem_ga20_w )
+WRITE16_HANDLER( IremGA20_w )
 {
-	ga20_state *chip = get_safe_token(device);
+	struct IremGA20_chip_def *chip = sndti_token(SOUND_IREMGA20, 0);
 	int channel;
+
+	/* only low byte hooked up? */
+	if (!ACCESSING_BITS_0_7)
+		return;
 
 	//logerror("GA20:  Offset %02x, data %04x\n",offset,data);
 
@@ -190,9 +183,9 @@ WRITE8_DEVICE_HANDLER( irem_ga20_w )
 	}
 }
 
-READ8_DEVICE_HANDLER( irem_ga20_r )
+READ16_HANDLER( IremGA20_r )
 {
-	ga20_state *chip = get_safe_token(device);
+	struct IremGA20_chip_def *chip = sndti_token(SOUND_IREMGA20, 0);
 	int channel;
 
 	stream_update(chip->stream);
@@ -203,6 +196,7 @@ READ8_DEVICE_HANDLER( irem_ga20_r )
 	{
 		case 7:	// voice status.  bit 0 is 1 if active. (routine around 0xccc in rtypeleo)
 			return chip->channel[channel].play ? 1 : 0;
+			break;
 
 		default:
 			logerror("GA20: read unk. register %d, channel %d\n", offset & 0xf, channel);
@@ -212,8 +206,9 @@ READ8_DEVICE_HANDLER( irem_ga20_r )
 	return 0;
 }
 
-static void iremga20_reset(ga20_state *chip)
+static void iremga20_reset( void *_chip )
 {
+	struct IremGA20_chip_def *chip = _chip;
 	int i;
 
 	for( i = 0; i < 4; i++ ) {
@@ -231,40 +226,43 @@ static void iremga20_reset(ga20_state *chip)
 }
 
 
-static DEVICE_RESET( iremga20 )
+static void *iremga20_start(int sndindex, int clock, const void *config)
 {
-	iremga20_reset(get_safe_token(device));
-}
-
-static DEVICE_START( iremga20 )
-{
-	ga20_state *chip = get_safe_token(device);
+	struct IremGA20_chip_def *chip;
 	int i;
 
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
+
 	/* Initialize our chip structure */
-	chip->rom = device->region;
-	chip->rom_size = device->regionbytes;
+	chip->intf = config;
+	chip->rom = memory_region(chip->intf->region);
+	chip->rom_size = memory_region_length(chip->intf->region);
 
 	iremga20_reset(chip);
 
 	for ( i = 0; i < 0x40; i++ )
 		chip->regs[i] = 0;
 
-	chip->stream = stream_create( device, 0, 2, device->clock/4, chip, IremGA20_update );
+	chip->stream = stream_create( 0, 2, clock/4, chip, IremGA20_update );
 
-	state_save_register_device_item_array(device, 0, chip->regs);
+	state_save_register_item_array("irem_ga20", sndindex, chip->regs);
 	for (i = 0; i < 4; i++)
 	{
-		state_save_register_device_item(device, i, chip->channel[i].rate);
-		state_save_register_device_item(device, i, chip->channel[i].size);
-		state_save_register_device_item(device, i, chip->channel[i].start);
-		state_save_register_device_item(device, i, chip->channel[i].pos);
-		state_save_register_device_item(device, i, chip->channel[i].end);
-		state_save_register_device_item(device, i, chip->channel[i].volume);
-		state_save_register_device_item(device, i, chip->channel[i].pan);
-		state_save_register_device_item(device, i, chip->channel[i].effect);
-		state_save_register_device_item(device, i, chip->channel[i].play);
+		char buf[20];
+		sprintf(buf, "irem_ga20.ch%d", i);
+		state_save_register_item(buf, sndindex, chip->channel[i].rate);
+		state_save_register_item(buf, sndindex, chip->channel[i].size);
+		state_save_register_item(buf, sndindex, chip->channel[i].start);
+		state_save_register_item(buf, sndindex, chip->channel[i].pos);
+		state_save_register_item(buf, sndindex, chip->channel[i].end);
+		state_save_register_item(buf, sndindex, chip->channel[i].volume);
+		state_save_register_item(buf, sndindex, chip->channel[i].pan);
+		state_save_register_item(buf, sndindex, chip->channel[i].effect);
+		state_save_register_item(buf, sndindex, chip->channel[i].play);
 	}
+
+	return chip;
 }
 
 
@@ -274,24 +272,33 @@ static DEVICE_START( iremga20 )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( iremga20 )
+static void iremga20_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void iremga20_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(ga20_state);					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( iremga20 );	break;
-		case DEVINFO_FCT_STOP:							/* nothing */									break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( iremga20 );	break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = iremga20_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = iremga20_start;			break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							info->reset = iremga20_reset;			break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Irem GA20");					break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Irem custom");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "Irem GA20";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Irem custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

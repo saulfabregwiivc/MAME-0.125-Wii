@@ -41,7 +41,7 @@ Combat School /     GX611*1987    6309           007121(x2)               007327
 Rock 'n Rage /      GX620*1986    6309 007342        007420               007327
   Koi no Hotrock
 Mr Kabuki/Mr Goemon GX621*1986     Z80           005849
-Jackal              GX631*1986    6809           005885(x2)               007327 007343 (address decoder)
+Jackal              GX631*1986    6809?          005885(x2)
 Contra / Gryzor     GX633*1987    6809?          007121(x2)               007593
 Flak Attack         GX669*1987    6309           007121                   007327 007452
 Devil World / Dark  GX687*1987 2x68000           TWIN16
@@ -1019,7 +1019,6 @@ Memory map(preliminary):
 00-01 R operand 1 / operand 2
 02-03 R operand 1 % operand 2?
 04-05 R sqrt(operand 3<<16)
-06    R unknown - return value written to 13?
 
 06-07 W distance for collision check
 08-09 W Y pos of obj1
@@ -1150,6 +1149,7 @@ Registers (word-wise):
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "video/konamiic.h"
 
 #define VERBOSE 0
@@ -1184,25 +1184,25 @@ static void shuffle(UINT16 *buf,int len)
 
 
 /* helper function to join two 16-bit ROMs and form a 32-bit data stream */
-void konami_rom_deinterleave_2(running_machine *machine, const char *mem_region)
+void konami_rom_deinterleave_2(int mem_region)
 {
-	shuffle((UINT16 *)memory_region(machine, mem_region),memory_region_length(machine, mem_region)/2);
+	shuffle((UINT16 *)memory_region(mem_region),memory_region_length(mem_region)/2);
 }
 
 /* hacked version of rom_deinterleave_2_half for Lethal Enforcers */
-void konami_rom_deinterleave_2_half(running_machine *machine, const char *mem_region)
+void konami_rom_deinterleave_2_half(int mem_region)
 {
-	UINT8 *rgn = memory_region(machine, mem_region);
+	UINT8 *rgn = memory_region(mem_region);
 
-	shuffle((UINT16 *)rgn,memory_region_length(machine, mem_region)/4);
-	shuffle((UINT16 *)(rgn+memory_region_length(machine, mem_region)/2),memory_region_length(machine, mem_region)/4);
+	shuffle((UINT16 *)rgn,memory_region_length(mem_region)/4);
+	shuffle((UINT16 *)(rgn+memory_region_length(mem_region)/2),memory_region_length(mem_region)/4);
 }
 
 /* helper function to join four 16-bit ROMs and form a 64-bit data stream */
-void konami_rom_deinterleave_4(running_machine *machine, const char *mem_region)
+void konami_rom_deinterleave_4(int mem_region)
 {
-	konami_rom_deinterleave_2(machine, mem_region);
-	konami_rom_deinterleave_2(machine, mem_region);
+	konami_rom_deinterleave_2(mem_region);
+	konami_rom_deinterleave_2(mem_region);
 }
 
 
@@ -1212,7 +1212,11 @@ static void decode_gfx(running_machine *machine, int gfx_index, UINT8 *data, UIN
 
 	memcpy(&gl, layout, sizeof(gl));
 	gl.total = total;
-	machine->gfx[gfx_index] = gfx_element_alloc(machine, &gl, data, machine->config->total_colors >> bpp, 0);
+	machine->gfx[gfx_index] = allocgfx(&gl);
+	decodegfx(machine->gfx[gfx_index], data, 0, machine->gfx[gfx_index]->total_elements);
+
+	/* set the color information */
+	machine->gfx[gfx_index]->total_colors = machine->config->total_colors / (1 << bpp);
 }
 
 
@@ -1229,14 +1233,14 @@ UINT8 K007121_ctrlram[MAX_K007121][8];
 static int K007121_flipscreen[MAX_K007121];
 
 
-void K007121_ctrl_w(running_machine *machine,int chip,int offset,int data)
+void K007121_ctrl_w(int chip,int offset,int data)
 {
 	switch (offset)
 	{
 		case 6:
 /* palette bank change */
 if ((K007121_ctrlram[chip][offset] & 0x30) != (data & 0x30))
-	tilemap_mark_all_tiles_dirty_all(machine);
+	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 			break;
 		case 7:
 			K007121_flipscreen[chip] = data & 0x08;
@@ -1248,12 +1252,12 @@ if ((K007121_ctrlram[chip][offset] & 0x30) != (data & 0x30))
 
 WRITE8_HANDLER( K007121_ctrl_0_w )
 {
-	K007121_ctrl_w(space->machine,0,offset,data);
+	K007121_ctrl_w(0,offset,data);
 }
 
 WRITE8_HANDLER( K007121_ctrl_1_w )
 {
-	K007121_ctrl_w(space->machine,1,offset,data);
+	K007121_ctrl_w(1,offset,data);
 }
 
 
@@ -1292,14 +1296,13 @@ WRITE8_HANDLER( K007121_ctrl_1_w )
  *
  */
 
-void K007121_sprites_draw(int chip,bitmap_t *bitmap,const rectangle *cliprect, gfx_element **gfxs, colortable_t *ctable,
-						  const UINT8 *source,int base_color,
+void K007121_sprites_draw(int chip,bitmap_t *bitmap,gfx_element **gfxs, colortable_t *ctable,
+						  const rectangle *cliprect, const UINT8 *source,int base_color,
 						  int global_x_offset,int bank_base, UINT32 pri_mask)
 {
 	const gfx_element *gfx = gfxs[chip];
-	bitmap_t *priority_bitmap = gfx->machine->priority_bitmap;
 	int flipscreen = K007121_flipscreen[chip];
-	int i,num,inc,offs[5];
+	int i,num,inc,offs[5],trans;
 	int is_flakatck = (ctable == NULL);
 
 #if 0
@@ -1307,7 +1310,7 @@ popmessage("%02x-%02x-%02x-%02x-%02x-%02x-%02x-%02x  %02x-%02x-%02x-%02x-%02x-%0
 	K007121_ctrlram[0][0x00],K007121_ctrlram[0][0x01],K007121_ctrlram[0][0x02],K007121_ctrlram[0][0x03],K007121_ctrlram[0][0x04],K007121_ctrlram[0][0x05],K007121_ctrlram[0][0x06],K007121_ctrlram[0][0x07],
 	K007121_ctrlram[1][0x00],K007121_ctrlram[1][0x01],K007121_ctrlram[1][0x02],K007121_ctrlram[1][0x03],K007121_ctrlram[1][0x04],K007121_ctrlram[1][0x05],K007121_ctrlram[1][0x06],K007121_ctrlram[1][0x07]);
 
-if (input_code_pressed(gfx->machine, KEYCODE_D))
+if (input_code_pressed(KEYCODE_D))
 {
 	FILE *fp;
 	fp=fopen(chip?"SPRITE1.DMP":"SPRITE0.DMP", "w+b");
@@ -1330,6 +1333,9 @@ if (input_code_pressed(gfx->machine, KEYCODE_D))
 		offs[2] = 0x06;
 		offs[3] = 0x04;
 		offs[4] = 0x08;
+		/* Flak Attack doesn't use a lookup PROM, it maps the color code directly */
+		/* to a palette entry */
+		trans = TRANSPARENCY_PEN;
 	}
 	else	/* all others */
 	{
@@ -1342,6 +1348,7 @@ if (input_code_pressed(gfx->machine, KEYCODE_D))
 		offs[2] = 0x02;
 		offs[3] = 0x03;
 		offs[4] = 0x04;
+		trans = TRANSPARENCY_PENS;
 		/* when using priority buffer, draw front to back */
 		if (pri_mask != -1)
 		{
@@ -1361,10 +1368,10 @@ if (input_code_pressed(gfx->machine, KEYCODE_D))
 		int yflip = source[offs[4]] & 0x20;		/* flip y */
 		int color = base_color + ((source[offs[1]] & 0xf0) >> 4);
 		int width,height;
-		int transparent_mask;
+		int transparent_color;
 		static const int x_offset[4] = {0x0,0x1,0x4,0x5};
 		static const int y_offset[4] = {0x0,0x2,0x8,0xa};
-		int x,y, ex, ey, flipx, flipy, destx, desty;
+		int x,y, ex, ey;
 
 		if (attr & 0x01) sx -= 256;
 		if (sy >= 240) sy -= 256;
@@ -1373,12 +1380,10 @@ if (input_code_pressed(gfx->machine, KEYCODE_D))
 		number = number << 2;
 		number += (sprite_bank >> 2) & 3;
 
-		/* Flak Attack doesn't use a lookup PROM, it maps the color code directly */
-		/* to a palette entry */
-		if (is_flakatck)
-			transparent_mask = 1 << 0;
+		if (trans == TRANSPARENCY_PEN)
+			transparent_color = 0;
 		else
-			transparent_mask = colortable_get_transpen_mask(ctable, gfx, color, 0);
+			transparent_color = colortable_get_transpen_mask(ctable, gfx, color, 0);
 
 		if (!is_flakatck || source[0x00])	/* Flak Attack needs this */
 		{
@@ -1405,34 +1410,40 @@ if (input_code_pressed(gfx->machine, KEYCODE_D))
 
 					if (flipscreen)
 					{
-						flipx = !xflip;
-						flipy = !yflip;
-						destx = 248-(sx+x*8);
-						desty = 248-(sy+y*8);
+						if (pri_mask != -1)
+							pdrawgfx(bitmap,gfx,
+								number + x_offset[ex] + y_offset[ey],
+								color,
+								!xflip,!yflip,
+								248-(sx+x*8),248-(sy+y*8),
+								cliprect,trans,transparent_color,
+								pri_mask);
+						else
+							drawgfx(bitmap,gfx,
+								number + x_offset[ex] + y_offset[ey],
+								color,
+								!xflip,!yflip,
+								248-(sx+x*8),248-(sy+y*8),
+								cliprect,trans,transparent_color);
 					}
 					else
 					{
-						flipx = xflip;
-						flipy = yflip;
-						destx = global_x_offset+sx+x*8;
-						desty = sy+y*8;
+						if (pri_mask != -1)
+							pdrawgfx(bitmap,gfx,
+								number + x_offset[ex] + y_offset[ey],
+								color,
+								xflip,yflip,
+								global_x_offset+sx+x*8,sy+y*8,
+								cliprect,trans,transparent_color,
+								pri_mask);
+						else
+							drawgfx(bitmap,gfx,
+								number + x_offset[ex] + y_offset[ey],
+								color,
+								xflip,yflip,
+								global_x_offset+sx+x*8,sy+y*8,
+								cliprect,trans,transparent_color);
 					}
-
-					if (pri_mask != -1)
-						pdrawgfx_transmask(bitmap,cliprect,gfx,
-							number + x_offset[ex] + y_offset[ey],
-							color,
-							flipx,flipy,
-							destx,desty,
-							priority_bitmap,pri_mask,
-							transparent_mask);
-					else
-						drawgfx_transmask(bitmap,cliprect,gfx,
-							number + x_offset[ex] + y_offset[ey],
-							color,
-							flipx,flipy,
-							destx,desty,
-							transparent_mask);
 				}
 			}
 		}
@@ -1507,16 +1518,16 @@ static TILE_GET_INFO( K007342_get_tile_info1 ) { K007342_get_tile_info(machine,t
 
 
 
-void K007342_vh_start(running_machine *machine, int gfx_index, void (*callback)(int tmap, int bank, int *code, int *color, int *flags))
+void K007342_vh_start(int gfx_index, void (*callback)(int tmap, int bank, int *code, int *color, int *flags))
 {
 	K007342_gfxnum = gfx_index;
 	K007342_callback = callback;
 
-	K007342_tilemap[0] = tilemap_create(machine, K007342_get_tile_info0,K007342_scan,8,8,64,32);
-	K007342_tilemap[1] = tilemap_create(machine, K007342_get_tile_info1,K007342_scan,8,8,64,32);
+	K007342_tilemap[0] = tilemap_create(K007342_get_tile_info0,K007342_scan,8,8,64,32);
+	K007342_tilemap[1] = tilemap_create(K007342_get_tile_info1,K007342_scan,8,8,64,32);
 
-	K007342_ram = auto_alloc_array(machine, UINT8, 0x2000);
-	K007342_scroll_ram = auto_alloc_array(machine, UINT8, 0x0200);
+	K007342_ram = auto_malloc(0x2000);
+	K007342_scroll_ram = auto_malloc(0x0200);
 
 	memset(K007342_ram,0,0x2000);
 
@@ -1528,13 +1539,13 @@ void K007342_vh_start(running_machine *machine, int gfx_index, void (*callback)(
 	tilemap_set_transparent_pen(K007342_tilemap[0],0);
 	tilemap_set_transparent_pen(K007342_tilemap[1],0);
 
-	state_save_register_global_pointer(machine, K007342_ram, 0x2000);
-	state_save_register_global_pointer(machine, K007342_scroll_ram, 0x0200);
-	state_save_register_global(machine, K007342_int_enabled);
-	state_save_register_global(machine, K007342_flipscreen);
-	state_save_register_global_array(machine, K007342_scrollx);
-	state_save_register_global_array(machine, K007342_scrolly);
-	state_save_register_global_array(machine, K007342_regs);
+	state_save_register_global_pointer(K007342_ram, 0x2000);
+	state_save_register_global_pointer(K007342_scroll_ram, 0x0200);
+	state_save_register_global(K007342_int_enabled);
+	state_save_register_global(K007342_flipscreen);
+	state_save_register_global_array(K007342_scrollx);
+	state_save_register_global_array(K007342_scrolly);
+	state_save_register_global_array(K007342_regs);
 }
 
 READ8_HANDLER( K007342_r )
@@ -1578,7 +1589,7 @@ WRITE8_HANDLER( K007342_vreg_w )
 			break;
 		case 0x01:  /* used for banking in Rock'n'Rage */
 			if (data != K007342_regs[1])
-				tilemap_mark_all_tiles_dirty_all(space->machine);
+				tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 		case 0x02:
 			K007342_scrollx[0] = (K007342_scrollx[0] & 0xff) | ((data & 0x01) << 8);
 			K007342_scrollx[1] = (K007342_scrollx[1] & 0xff) | ((data & 0x02) << 7);
@@ -1646,7 +1657,7 @@ void K007342_tilemap_update(void)
 	{
 		static int current_layer = 0;
 
-		if (input_code_pressed_once(machine, KEYCODE_Z)) current_layer = !current_layer;
+		if (input_code_pressed_once(KEYCODE_Z)) current_layer = !current_layer;
 		tilemap_set_enable(K007342_tilemap[current_layer], 1);
 		tilemap_set_enable(K007342_tilemap[!current_layer], 0);
 
@@ -1690,12 +1701,14 @@ void K007420_vh_start(running_machine *machine, int gfxnum, void (*callback)(int
 {
 	K007420_gfx = machine->gfx[gfxnum];
 	K007420_callback = callback;
-	K007420_ram = auto_alloc_array_clear(machine, UINT8, 0x200);
+	K007420_ram = auto_malloc(0x200);
+
+	memset(K007420_ram,0,0x200);
 
 	K007420_banklimit = -1;
 
-	state_save_register_global_pointer(machine, K007420_ram, 0x0200);
-	state_save_register_global(machine, K007420_banklimit);
+	state_save_register_global_pointer(K007420_ram, 0x0200);
+	state_save_register_global(K007420_banklimit);
 }
 
 READ8_HANDLER( K007420_r )
@@ -1797,18 +1810,20 @@ void K007420_sprites_draw(bitmap_t *bitmap,const rectangle *cliprect)
 
 					if (c & bankmask) continue; else c += bank;
 
-					drawgfx_transpen(bitmap,cliprect,K007420_gfx,
+					drawgfx(bitmap,K007420_gfx,
 						c,
 						color,
 						flipx,flipy,
-						sx,sy,0);
+						sx,sy,
+						cliprect,TRANSPARENCY_PEN,0);
 
 					if (K007342_regs[2] & 0x80)
-						drawgfx_transpen(bitmap,cliprect,K007420_gfx,
+						drawgfx(bitmap,K007420_gfx,
 							c,
 							color,
 							flipx,flipy,
-							sx,sy-256,0);
+							sx,sy-256,
+							cliprect,TRANSPARENCY_PEN,0);
 				}
 			}
 		}
@@ -1833,20 +1848,22 @@ void K007420_sprites_draw(bitmap_t *bitmap,const rectangle *cliprect)
 
 					if (c & bankmask) continue; else c += bank;
 
-					drawgfxzoom_transpen(bitmap,cliprect,K007420_gfx,
+					drawgfxzoom(bitmap,K007420_gfx,
 						c,
 						color,
 						flipx,flipy,
 						sx,sy,
-						(zw << 16) / 8,(zh << 16) / 8,0);
+						cliprect,TRANSPARENCY_PEN,0,
+						(zw << 16) / 8,(zh << 16) / 8);
 
 					if (K007342_regs[2] & 0x80)
-						drawgfxzoom_transpen(bitmap,cliprect,K007420_gfx,
+						drawgfxzoom(bitmap,K007420_gfx,
 							c,
 							color,
 							flipx,flipy,
 							sx,sy-256,
-							(zw << 16) / 8,(zh << 16) / 8,0);
+							cliprect,TRANSPARENCY_PEN,0,
+							(zw << 16) / 8,(zh << 16) / 8);
 				}
 			}
 		}
@@ -1855,8 +1872,8 @@ void K007420_sprites_draw(bitmap_t *bitmap,const rectangle *cliprect)
 	{
 		static int current_sprite = 0;
 
-		if (input_code_pressed_once(machine, KEYCODE_Z)) current_sprite = (current_sprite+1) & ((K007420_SPRITERAM_SIZE/8)-1);
-		if (input_code_pressed_once(machine, KEYCODE_X)) current_sprite = (current_sprite-1) & ((K007420_SPRITERAM_SIZE/8)-1);
+		if (input_code_pressed_once(KEYCODE_Z)) current_sprite = (current_sprite+1) & ((K007420_SPRITERAM_SIZE/8)-1);
+		if (input_code_pressed_once(KEYCODE_X)) current_sprite = (current_sprite-1) & ((K007420_SPRITERAM_SIZE/8)-1);
 
 		popmessage("%02x:%02x %02x %02x %02x %02x %02x %02x %02x", current_sprite,
 			K007420_ram[(current_sprite*8)+0], K007420_ram[(current_sprite*8)+1],
@@ -1880,7 +1897,7 @@ void K007420_set_banklimit(int limit)
 /*                                                                         */
 /***************************************************************************/
 
-static const char *K052109_memory_region;
+static int K052109_memory_region;
 static int K052109_gfxnum;
 static void (*K052109_callback)(int tmap,int bank,int *code,int *color,int *flags,int *priority);
 static UINT8 *K052109_ram;
@@ -1962,9 +1979,7 @@ static STATE_POSTLOAD( K052109_tileflip_reset )
 }
 
 
-#define XOR(a) WORD_XOR_BE(a)
-
-void K052109_vh_start(running_machine *machine,const char *gfx_memory_region,int plane_order,
+void K052109_vh_start(running_machine *machine,int gfx_memory_region,int plane_order,
 		void (*callback)(int tmap,int bank,int *code,int *color,int *flags,int *priority))
 {
 	int gfx_index, i;
@@ -1985,7 +2000,11 @@ void K052109_vh_start(running_machine *machine,const char *gfx_memory_region,int
 		0,
 		4,
 		{ 0, 1, 2, 3 },
-		{ XOR(0)*4, XOR(1)*4, XOR(2)*4, XOR(3)*4, XOR(4)*4, XOR(5)*4, XOR(6)*4, XOR(7)*4 },
+#ifdef LSB_FIRST
+		{ 2*4, 3*4, 0*4, 1*4, 6*4, 7*4, 4*4, 5*4 },
+#else
+		{ 0*4, 1*4, 2*4, 3*4, 4*4, 5*4, 6*4, 7*4 },
+#endif
 		{ 0*32, 1*32, 2*32, 3*32, 4*32, 5*32, 6*32, 7*32 },
 		32*8
 	};
@@ -2001,13 +2020,13 @@ void K052109_vh_start(running_machine *machine,const char *gfx_memory_region,int
 	switch (plane_order)
 	{
 	case NORMAL_PLANE_ORDER:
-		total = memory_region_length(machine, gfx_memory_region) / 32;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout, 4);
+		total = memory_region_length(gfx_memory_region) / 32;
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout, 4);
 		break;
 
 	case GRADIUS3_PLANE_ORDER:
 		total = 0x1000;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout_gradius3, 4);
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout_gradius3, 4);
 		break;
 
 	default:
@@ -2022,11 +2041,11 @@ void K052109_vh_start(running_machine *machine,const char *gfx_memory_region,int
 
 	has_extra_video_ram = 0;
 
-	K052109_tilemap[0] = tilemap_create(machine, K052109_get_tile_info0,tilemap_scan_rows,8,8,64,32);
-	K052109_tilemap[1] = tilemap_create(machine, K052109_get_tile_info1,tilemap_scan_rows,8,8,64,32);
-	K052109_tilemap[2] = tilemap_create(machine, K052109_get_tile_info2,tilemap_scan_rows,8,8,64,32);
+	K052109_tilemap[0] = tilemap_create(K052109_get_tile_info0,tilemap_scan_rows,8,8,64,32);
+	K052109_tilemap[1] = tilemap_create(K052109_get_tile_info1,tilemap_scan_rows,8,8,64,32);
+	K052109_tilemap[2] = tilemap_create(K052109_get_tile_info2,tilemap_scan_rows,8,8,64,32);
 
-	K052109_ram = auto_alloc_array(machine, UINT8, 0x6000);
+	K052109_ram = auto_malloc(0x6000);
 
 	memset(K052109_ram,0,0x6000);
 
@@ -2049,16 +2068,16 @@ void K052109_vh_start(running_machine *machine,const char *gfx_memory_region,int
 		K052109_dx[i] = K052109_dy[i] = 0;
 	}
 
-	state_save_register_global_pointer(machine, K052109_ram, 0x6000);
-	state_save_register_global(machine, K052109_RMRD_line);
-	state_save_register_global(machine, K052109_romsubbank);
-	state_save_register_global(machine, K052109_scrollctrl);
-	state_save_register_global(machine, K052109_irq_enabled);
-	state_save_register_global_array(machine, K052109_charrombank);
-	state_save_register_global_array(machine, K052109_charrombank_2);
-	state_save_register_global_array(machine, K052109_dx);
-	state_save_register_global_array(machine, K052109_dy);
-	state_save_register_global(machine, has_extra_video_ram);
+	state_save_register_global_pointer(K052109_ram, 0x6000);
+	state_save_register_global(K052109_RMRD_line);
+	state_save_register_global(K052109_romsubbank);
+	state_save_register_global(K052109_scrollctrl);
+	state_save_register_global(K052109_irq_enabled);
+	state_save_register_global_array(K052109_charrombank);
+	state_save_register_global_array(K052109_charrombank_2);
+	state_save_register_global_array(K052109_dx);
+	state_save_register_global_array(K052109_dy);
+	state_save_register_global(has_extra_video_ram);
 
 	state_save_register_postload(machine, K052109_tileflip_reset, NULL);
 }
@@ -2080,7 +2099,7 @@ READ8_HANDLER( K052109_r )
 			else if (offset >= 0x3a00 && offset < 0x3c00)
 			{	/* B x scroll */	}
 //          else
-//logerror("%04x: read from unknown 052109 address %04x\n",cpu_get_pc(space->cpu),offset);
+//logerror("%04x: read from unknown 052109 address %04x\n",activecpu_get_pc(),offset);
 		}
 
 		return K052109_ram[offset];
@@ -2101,11 +2120,11 @@ else
 		(*K052109_callback)(0,bank,&code,&color,&flags,&priority);
 
 		addr = (code << 5) + (offset & 0x1f);
-		addr &= memory_region_length(space->machine, K052109_memory_region)-1;
+		addr &= memory_region_length(K052109_memory_region)-1;
 
-//      logerror("%04x: off = %04x sub = %02x (bnk = %x) adr = %06x\n",cpu_get_pc(space->cpu),offset,K052109_romsubbank,bank,addr);
+//      logerror("%04x: off = %04x sub = %02x (bnk = %x) adr = %06x\n",activecpu_get_pc(),offset,K052109_romsubbank,bank,addr);
 
-		return memory_region(space->machine, K052109_memory_region)[addr];
+		return memory_region(K052109_memory_region)[addr];
 	}
 }
 
@@ -2130,13 +2149,13 @@ WRITE8_HANDLER( K052109_w )
 			if (K052109_scrollctrl != data)
 			{
 //popmessage("scrollcontrol = %02x",data);
-//logerror("%04x: rowscrollcontrol = %02x\n",cpu_get_pc(space->cpu),data);
+//logerror("%04x: rowscrollcontrol = %02x\n",activecpu_get_pc(),data);
 				K052109_scrollctrl = data;
 			}
 		}
 		else if (offset == 0x1d00)
 		{
-//logerror("%04x: 052109 register 1d00 = %02x\n",cpu_get_pc(space->cpu),data);
+//logerror("%04x: 052109 register 1d00 = %02x\n",activecpu_get_pc(),data);
 			/* bit 2 = irq enable */
 			/* the custom chip can also generate NMI and FIRQ, for use with a 6809 */
 			K052109_irq_enabled = data & 0x04;
@@ -2166,12 +2185,12 @@ WRITE8_HANDLER( K052109_w )
 		}
 		else if (offset == 0x1e00 || offset == 0x3e00) // Surprise Attack uses offset 0x3e00
 		{
-//logerror("%04x: 052109 register 1e00 = %02x\n",cpu_get_pc(space->cpu),data);
+//logerror("%04x: 052109 register 1e00 = %02x\n",activecpu_get_pc(),data);
 			K052109_romsubbank = data;
 		}
 		else if (offset == 0x1e80)
 		{
-//if ((data & 0xfe)) logerror("%04x: 052109 register 1e80 = %02x\n",cpu_get_pc(space->cpu),data);
+//if ((data & 0xfe)) logerror("%04x: 052109 register 1e80 = %02x\n",activecpu_get_pc(),data);
 			tilemap_set_flip(K052109_tilemap[0],(data & 1) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 			tilemap_set_flip(K052109_tilemap[1],(data & 1) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 			tilemap_set_flip(K052109_tilemap[2],(data & 1) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
@@ -2222,32 +2241,32 @@ WRITE8_HANDLER( K052109_w )
 			K052109_charrombank_2[3] = (data >> 4) & 0x0f;
 		}
 //      else
-//          logerror("%04x: write %02x to unknown 052109 address %04x\n",cpu_get_pc(space->cpu),data,offset);
+//          logerror("%04x: write %02x to unknown 052109 address %04x\n",activecpu_get_pc(),data,offset);
 	}
 }
 
 READ16_HANDLER( K052109_word_r )
 {
-	return K052109_r(space,offset + 0x2000) | (K052109_r(space,offset) << 8);
+	return K052109_r(machine,offset + 0x2000) | (K052109_r(machine,offset) << 8);
 }
 
 WRITE16_HANDLER( K052109_word_w )
 {
 	if (ACCESSING_BITS_8_15)
-		K052109_w(space,offset,(data >> 8) & 0xff);
+		K052109_w(machine,offset,(data >> 8) & 0xff);
 	if (ACCESSING_BITS_0_7)
-		K052109_w(space,offset + 0x2000,data & 0xff);
+		K052109_w(machine,offset + 0x2000,data & 0xff);
 }
 
 READ16_HANDLER(K052109_lsb_r)
 {
-	return K052109_r(space,offset);
+	return K052109_r(machine,offset);
 }
 
 WRITE16_HANDLER(K052109_lsb_w)
 {
 	if(ACCESSING_BITS_0_7)
-		K052109_w(space, offset, data & 0xff);
+		K052109_w(machine, offset, data & 0xff);
 }
 
 void K052109_set_RMRD_line(int state)
@@ -2412,7 +2431,7 @@ if ((K052109_scrollctrl & 0x03) == 0x01 ||
 		(K052109_scrollctrl & 0xc0) != 0)
 	popmessage("scrollcontrol = %02x",K052109_scrollctrl);
 
-if (input_code_pressed(machine, KEYCODE_F))
+if (input_code_pressed(KEYCODE_F))
 {
 	FILE *fp;
 	fp=fopen("TILE.DMP", "w+b");
@@ -2444,7 +2463,7 @@ void K052109_set_layer_offsets(int layer, int dx, int dy)
 /*                                                                         */
 /***************************************************************************/
 
-static const char *K051960_memory_region;
+static int K051960_memory_region;
 static gfx_element *K051960_gfx;
 static void (*K051960_callback)(int *code,int *color,int *priority,int *shadow);
 static int K051960_romoffset;
@@ -2455,10 +2474,10 @@ static int K051960_dx, K051960_dy;
 static int K051960_irq_enabled, K051960_nmi_enabled;
 
 
-void K051960_vh_start(running_machine *machine,const char *gfx_memory_region,int plane_order,
+void K051960_vh_start(running_machine *machine,int gfx_memory_region,int plane_order,
 		void (*callback)(int *code,int *color,int *priority,int *shadow))
 {
-	int gfx_index;
+	int gfx_index,i;
 	UINT32 total;
 	static const gfx_layout spritelayout =
 	{
@@ -2508,18 +2527,18 @@ void K051960_vh_start(running_machine *machine,const char *gfx_memory_region,int
 	switch (plane_order)
 	{
 	case NORMAL_PLANE_ORDER:
-		total = memory_region_length(machine, gfx_memory_region) / 128;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &spritelayout, 4);
+		total = memory_region_length(gfx_memory_region) / 128;
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &spritelayout, 4);
 		break;
 
 	case REVERSE_PLANE_ORDER:
-		total = memory_region_length(machine, gfx_memory_region) / 128;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &spritelayout_reverse, 4);
+		total = memory_region_length(gfx_memory_region) / 128;
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &spritelayout_reverse, 4);
 		break;
 
 	case GRADIUS3_PLANE_ORDER:
 		total = 0x4000;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &spritelayout_gradius3, 4);
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &spritelayout_gradius3, 4);
 		break;
 
 	default:
@@ -2529,24 +2548,31 @@ void K051960_vh_start(running_machine *machine,const char *gfx_memory_region,int
 	if (VERBOSE && !(machine->config->video_attributes & VIDEO_HAS_SHADOWS))
 		popmessage("driver should use VIDEO_HAS_SHADOWS");
 
+	/* prepare shadow draw table */
+	gfx_drawmode_table[0] = DRAWMODE_NONE;
+	for (i = 1;i < 15;i++)
+		gfx_drawmode_table[i] = DRAWMODE_SOURCE;
+	gfx_drawmode_table[15] = DRAWMODE_SHADOW;
+
 	K051960_dx = K051960_dy = 0;
 
 	K051960_memory_region = gfx_memory_region;
 	K051960_gfx = machine->gfx[gfx_index];
 	K051960_callback = callback;
-	K051960_ram = auto_alloc_array_clear(machine, UINT8, 0x400);
+	K051960_ram = auto_malloc(0x400);
+	memset(K051960_ram,0,0x400);
 
-	state_save_register_global(machine, K051960_romoffset);
-	state_save_register_global(machine, K051960_spriteflip);
-	state_save_register_global(machine, K051960_readroms);
-	state_save_register_global_array(machine, K051960_spriterombank);
-	state_save_register_global_pointer(machine, K051960_ram, 0x400);
-	state_save_register_global(machine, K051960_irq_enabled);
-	state_save_register_global(machine, K051960_nmi_enabled);
+	state_save_register_global(K051960_romoffset);
+	state_save_register_global(K051960_spriteflip);
+	state_save_register_global(K051960_readroms);
+	state_save_register_global_array(K051960_spriterombank);
+	state_save_register_global_pointer(K051960_ram, 0x400);
+	state_save_register_global(K051960_irq_enabled);
+	state_save_register_global(K051960_nmi_enabled);
 }
 
 
-static int K051960_fetchromdata(running_machine *machine, int byte)
+static int K051960_fetchromdata(int byte)
 {
 	int code,color,pri,shadow,off1,addr;
 
@@ -2561,11 +2587,11 @@ static int K051960_fetchromdata(running_machine *machine, int byte)
 	(*K051960_callback)(&code,&color,&pri,&shadow);
 
 	addr = (code << 7) | (off1 << 2) | byte;
-	addr &= memory_region_length(machine, K051960_memory_region)-1;
+	addr &= memory_region_length(K051960_memory_region)-1;
 
-//  popmessage("%s: addr %06x",cpuexec_describe_context(machine),addr);
+//  popmessage("%04x: addr %06x",activecpu_get_pc(),addr);
 
-	return memory_region(machine, K051960_memory_region)[addr];
+	return memory_region(K051960_memory_region)[addr];
 }
 
 READ8_HANDLER( K051960_r )
@@ -2574,7 +2600,7 @@ READ8_HANDLER( K051960_r )
 	{
 		/* the 051960 remembers the last address read and uses it when reading the sprite ROMs */
 		K051960_romoffset = (offset & 0x3fc) >> 2;
-		return K051960_fetchromdata(space->machine, offset & 3);	/* only 88 Games reads the ROMs from here */
+		return K051960_fetchromdata(offset & 3);	/* only 88 Games reads the ROMs from here */
 	}
 	else
 		return K051960_ram[offset];
@@ -2587,22 +2613,22 @@ WRITE8_HANDLER( K051960_w )
 
 READ16_HANDLER( K051960_word_r )
 {
-	return K051960_r(space,offset*2 + 1) | (K051960_r(space,offset*2) << 8);
+	return K051960_r(machine,offset*2 + 1) | (K051960_r(machine,offset*2) << 8);
 }
 
 WRITE16_HANDLER( K051960_word_w )
 {
 	if (ACCESSING_BITS_8_15)
-		K051960_w(space,offset*2,(data >> 8) & 0xff);
+		K051960_w(machine,offset*2,(data >> 8) & 0xff);
 	if (ACCESSING_BITS_0_7)
-		K051960_w(space,offset*2 + 1,data & 0xff);
+		K051960_w(machine,offset*2 + 1,data & 0xff);
 }
 
 READ8_HANDLER( K051937_r )
 {
 	if (K051960_readroms && offset >= 4 && offset < 8)
 	{
-		return K051960_fetchromdata(space->machine, offset & 3);
+		return K051960_fetchromdata(offset & 3);
 	}
 	else
 	{
@@ -2613,7 +2639,7 @@ READ8_HANDLER( K051937_r )
 			/* some games need bit 0 to pulse */
 			return (counter++) & 1;
 		}
-//logerror("%04x: read unknown 051937 address %x\n",cpu_get_pc(space->cpu),offset);
+//logerror("%04x: read unknown 051937 address %x\n",activecpu_get_pc(),offset);
 		return 0;
 	}
 }
@@ -2640,12 +2666,12 @@ WRITE8_HANDLER( K051937_w )
 
 		/* bit 5 = enable gfx ROM reading */
 		K051960_readroms = data & 0x20;
-//logerror("%04x: write %02x to 051937 address %x\n",cpu_get_pc(space->cpu),data,offset);
+//logerror("%04x: write %02x to 051937 address %x\n",activecpu_get_pc(),data,offset);
 	}
 	else if (offset == 1)
 	{
-//  popmessage("%04x: write %02x to 051937 address %x",cpu_get_pc(space->cpu),data,offset);
-//logerror("%04x: write %02x to unknown 051937 address %x\n",cpu_get_pc(space->cpu),data,offset);
+//  popmessage("%04x: write %02x to 051937 address %x",activecpu_get_pc(),data,offset);
+//logerror("%04x: write %02x to unknown 051937 address %x\n",activecpu_get_pc(),data,offset);
 	}
 	else if (offset >= 2 && offset < 5)
 	{
@@ -2653,22 +2679,22 @@ WRITE8_HANDLER( K051937_w )
 	}
 	else
 	{
-//  popmessage("%04x: write %02x to 051937 address %x",cpu_get_pc(space->cpu),data,offset);
-//logerror("%04x: write %02x to unknown 051937 address %x\n",cpu_get_pc(space->cpu),data,offset);
+//  popmessage("%04x: write %02x to 051937 address %x",activecpu_get_pc(),data,offset);
+//logerror("%04x: write %02x to unknown 051937 address %x\n",activecpu_get_pc(),data,offset);
 	}
 }
 
 READ16_HANDLER( K051937_word_r )
 {
-	return K051937_r(space,offset*2 + 1) | (K051937_r(space,offset*2) << 8);
+	return K051937_r(machine,offset*2 + 1) | (K051937_r(machine,offset*2) << 8);
 }
 
 WRITE16_HANDLER( K051937_word_w )
 {
 	if (ACCESSING_BITS_8_15)
-		K051937_w(space,offset*2,(data >> 8) & 0xff);
+		K051937_w(machine,offset*2,(data >> 8) & 0xff);
 	if (ACCESSING_BITS_0_7)
-		K051937_w(space,offset*2 + 1,data & 0xff);
+		K051937_w(machine,offset*2 + 1,data & 0xff);
 }
 
 
@@ -2704,15 +2730,11 @@ WRITE16_HANDLER( K051937_word_w )
  * Note that Aliens also uses the shadow bit to select the second sprite bank.
  */
 
-void K051960_sprites_draw(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int min_priority,int max_priority)
+void K051960_sprites_draw(bitmap_t *bitmap,const rectangle *cliprect,int min_priority,int max_priority)
 {
 #define NUM_SPRITES 128
 	int offs,pri_code;
 	int sortedlist[NUM_SPRITES];
-	UINT8 drawmode_table[256];
-
-	memset(drawmode_table, DRAWMODE_SOURCE, sizeof(drawmode_table));
-	drawmode_table[0] = DRAWMODE_NONE;
 
 	for (offs = 0;offs < NUM_SPRITES;offs++)
 		sortedlist[offs] = -1;
@@ -2790,8 +2812,6 @@ void K051960_sprites_draw(running_machine *machine,bitmap_t *bitmap,const rectan
 			flipy = !flipy;
 		}
 
-		drawmode_table[K051960_gfx->color_granularity-1] = shadow ? DRAWMODE_SHADOW : DRAWMODE_SOURCE;
-
 		if (zoomx == 0x10000 && zoomy == 0x10000)
 		{
 			int sx,sy;
@@ -2811,20 +2831,19 @@ void K051960_sprites_draw(running_machine *machine,bitmap_t *bitmap,const rectan
 					else c += yoffset[y];
 
 					if (max_priority == -1)
-						pdrawgfx_transtable(bitmap,cliprect,K051960_gfx,
+						pdrawgfx(bitmap,K051960_gfx,
 								c,
 								color,
 								flipx,flipy,
 								sx & 0x1ff,sy,
-								machine->priority_bitmap,pri,
-								drawmode_table,machine->shadow_table);
+								cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,pri);
 					else
-						drawgfx_transtable(bitmap,cliprect,K051960_gfx,
+						drawgfx(bitmap,K051960_gfx,
 								c,
 								color,
 								flipx,flipy,
 								sx & 0x1ff,sy,
-								drawmode_table,machine->shadow_table);
+								cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0);
 				}
 			}
 		}
@@ -2849,28 +2868,27 @@ void K051960_sprites_draw(running_machine *machine,bitmap_t *bitmap,const rectan
 					else c += yoffset[y];
 
 					if (max_priority == -1)
-						pdrawgfxzoom_transtable(bitmap,cliprect,K051960_gfx,
+						pdrawgfxzoom(bitmap,K051960_gfx,
 								c,
 								color,
 								flipx,flipy,
 								sx & 0x1ff,sy,
-								(zw << 16) / 16,(zh << 16) / 16,
-								machine->priority_bitmap,pri,
-								drawmode_table,machine->shadow_table);
+								cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,
+								(zw << 16) / 16,(zh << 16) / 16,pri);
 					else
-						drawgfxzoom_transtable(bitmap,cliprect,K051960_gfx,
+						drawgfxzoom(bitmap,K051960_gfx,
 								c,
 								color,
 								flipx,flipy,
 								sx & 0x1ff,sy,
-								(zw << 16) / 16,(zh << 16) / 16,
-								drawmode_table,machine->shadow_table);
+								cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,
+								(zw << 16) / 16,(zh << 16) / 16);
 				}
 			}
 		}
 	}
 #if 0
-if (input_code_pressed(machine, KEYCODE_D))
+if (input_code_pressed(KEYCODE_D))
 {
 	FILE *fp;
 	fp=fopen("SPRITE.DMP", "w+b");
@@ -2909,23 +2927,23 @@ READ8_HANDLER( K052109_051960_r )
 	if (K052109_RMRD_line == CLEAR_LINE)
 	{
 		if (offset >= 0x3800 && offset < 0x3808)
-			return K051937_r(space,offset - 0x3800);
+			return K051937_r(machine,offset - 0x3800);
 		else if (offset < 0x3c00)
-			return K052109_r(space,offset);
+			return K052109_r(machine,offset);
 		else
-			return K051960_r(space,offset - 0x3c00);
+			return K051960_r(machine,offset - 0x3c00);
 	}
-	else return K052109_r(space,offset);
+	else return K052109_r(machine,offset);
 }
 
 WRITE8_HANDLER( K052109_051960_w )
 {
 	if (offset >= 0x3800 && offset < 0x3808)
-		K051937_w(space,offset - 0x3800,data);
+		K051937_w(machine,offset - 0x3800,data);
 	else if (offset < 0x3c00)
-		K052109_w(space,offset,data);
+		K052109_w(machine,offset,data);
 	else
-		K051960_w(space,offset - 0x3c00,data);
+		K051960_w(machine,offset - 0x3c00,data);
 }
 
 
@@ -2936,7 +2954,7 @@ WRITE8_HANDLER( K052109_051960_w )
 /*                                                                         */
 /***************************************************************************/
 
-static int K05324x_z_rejection;
+static int K05324x_z_rejection = -1;
 
 /*
     In a K053247+K055555 setup objects with Z-code 0x00 should be ignored
@@ -2969,7 +2987,7 @@ void K05324x_set_z_rejection(int zcode)
 
 #define MAX_K053245_CHIPS 2
 
-static const char *K053245_memory_region[MAX_K053245_CHIPS];
+static int K053245_memory_region[MAX_K053245_CHIPS];
 static gfx_element *K053245_gfx[MAX_K053245_CHIPS];
 static void (*K053245_callback[MAX_K053245_CHIPS])(int *code,int *color,int *priority);
 static int K053244_rombank[MAX_K053245_CHIPS];
@@ -2978,10 +2996,10 @@ static UINT16 *K053245_ram[MAX_K053245_CHIPS], *K053245_buffer[MAX_K053245_CHIPS
 static UINT8 K053244_regs[MAX_K053245_CHIPS][0x10];
 static int K053245_dx[MAX_K053245_CHIPS], K053245_dy[MAX_K053245_CHIPS];
 
-void K053245_vh_start(running_machine *machine,int chip, const char *gfx_memory_region,int plane_order,
+void K053245_vh_start(running_machine *machine,int chip, int gfx_memory_region,int plane_order,
 		void (*callback)(int *code,int *color,int *priority))
 {
-	int gfx_index;
+	int gfx_index,i;
 	UINT32 total;
 	static const gfx_layout spritelayout =
 	{
@@ -2998,7 +3016,7 @@ void K053245_vh_start(running_machine *machine,int chip, const char *gfx_memory_
 
 	assert_always(chip<MAX_K053245_CHIPS, "K053245_vh_start chip >= MAX_K053245_CHIPS");
 
-	K053245_memory_region[chip]="gfx1";
+	K053245_memory_region[chip]=2;
 
 
 
@@ -3012,8 +3030,8 @@ void K053245_vh_start(running_machine *machine,int chip, const char *gfx_memory_
 	switch (plane_order)
 	{
 	case NORMAL_PLANE_ORDER:
-		total = memory_region_length(machine, gfx_memory_region) / 128;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &spritelayout, 4);
+		total = memory_region_length(gfx_memory_region) / 128;
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &spritelayout, 4);
 		break;
 
 	default:
@@ -3024,23 +3042,31 @@ void K053245_vh_start(running_machine *machine,int chip, const char *gfx_memory_
 		popmessage("driver should use VIDEO_HAS_SHADOWS");
 
 
+	/* prepare shadow draw table */
+	gfx_drawmode_table[0] = DRAWMODE_NONE;
+	for (i = 1;i < 15;i++)
+		gfx_drawmode_table[i] = DRAWMODE_SOURCE;
+	gfx_drawmode_table[15] = DRAWMODE_SHADOW;
 	K05324x_z_rejection = -1;
 	K053245_memory_region[chip] = gfx_memory_region;
 	K053245_gfx[chip] = machine->gfx[gfx_index];
 	K053245_callback[chip] = callback;
 	K053244_rombank[chip] = 0;
 	K053245_ramsize[chip] = 0x800;
-	K053245_ram[chip] = auto_alloc_array_clear(machine, UINT16, K053245_ramsize[chip]/2);
+	K053245_ram[chip] = auto_malloc(K053245_ramsize[chip]);
 	K053245_dx[chip] = K053245_dy[chip] = 0;
 
-	K053245_buffer[chip] = auto_alloc_array_clear(machine, UINT16, K053245_ramsize[chip]/2);
+	K053245_buffer[chip] = auto_malloc(K053245_ramsize[chip]);
 
-	state_save_register_item_pointer(machine, "K053245", NULL, chip, K053245_ram[chip], K053245_ramsize[chip] / 2);
-	state_save_register_item_pointer(machine, "K053245", NULL, chip, K053245_buffer[chip], K053245_ramsize[chip] / 2);
-	state_save_register_item(machine, "K053245", NULL, chip, K053244_rombank[chip]);
-	state_save_register_item(machine, "K053245", NULL, chip, K053245_dx[chip]);
-	state_save_register_item(machine, "K053245", NULL, chip, K053245_dy[chip]);
-	state_save_register_item_array(machine, "K053245", NULL, chip, K053244_regs[chip]);
+	memset(K053245_ram[chip],0,K053245_ramsize[chip]);
+	memset(K053245_buffer[chip],0,K053245_ramsize[chip]);
+
+	state_save_register_item_pointer("K053245", chip, K053245_ram[chip], K053245_ramsize[chip] / 2);
+	state_save_register_item_pointer("K053245", chip, K053245_buffer[chip], K053245_ramsize[chip] / 2);
+	state_save_register_item("K053245", chip, K053244_rombank[chip]);
+	state_save_register_item("K053245", chip, K053245_dx[chip]);
+	state_save_register_item("K053245", chip, K053245_dy[chip]);
+	state_save_register_item_array("K053245", chip, K053244_regs[chip]);
 }
 
 void K053245_set_SpriteOffset(int chip,int offsx, int offsy)
@@ -3098,7 +3124,7 @@ INLINE void K053245_update_buffer( int chip )
 	memcpy(K053245_buffer[chip], K053245_ram[chip], K053245_ramsize[chip]);
 }
 
-static UINT8 K053244_chip_r (running_machine *machine, int chip, int offset)
+static UINT8 K053244_chip_r (int chip, int offset)
 {
 	if ((K053244_regs[chip][5] & 0x10) && offset >= 0x0c && offset < 0x10)
 	{
@@ -3107,11 +3133,11 @@ static UINT8 K053244_chip_r (running_machine *machine, int chip, int offset)
 		addr = (K053244_rombank[chip] << 19) | ((K053244_regs[chip][11] & 0x7) << 18)
 			| (K053244_regs[chip][8] << 10) | (K053244_regs[chip][9] << 2)
 			| ((offset & 3) ^ 1);
-		addr &= memory_region_length(machine, K053245_memory_region[chip])-1;
+		addr &= memory_region_length(K053245_memory_region[chip])-1;
 
-//  popmessage("%s: offset %02x addr %06x",cpuexec_describe_context(machine),offset&3,addr);
+//  popmessage("%04x: offset %02x addr %06x",activecpu_get_pc(),offset&3,addr);
 
-		return memory_region(machine, K053245_memory_region[chip])[addr];
+		return memory_region(K053245_memory_region[chip])[addr];
 	}
 	else if (offset == 0x06)
 	{
@@ -3120,14 +3146,14 @@ static UINT8 K053244_chip_r (running_machine *machine, int chip, int offset)
 	}
 	else
 	{
-//logerror("%s: read from unknown 053244 address %x\n",cpuexec_describe_context(machine),offset);
+//logerror("%04x: read from unknown 053244 address %x\n",activecpu_get_pc(),offset);
 		return 0;
 	}
 }
 
 READ8_HANDLER( K053244_r )
 {
-	return K053244_chip_r(space->machine,0,offset);
+	return K053244_chip_r(0,offset);
 }
 
 static void K053244_chip_w(int chip, int offset, int data)
@@ -3140,7 +3166,7 @@ static void K053244_chip_w(int chip, int offset, int data)
 //          popmessage("053244 reg 05 = %02x",data);
 		/* bit 2 = unknown, Parodius uses it */
 		/* bit 5 = unknown, Rollergames uses it */
-//      logerror("%s: write %02x to 053244 address 5\n",cpuexec_describe_context(machine),data);
+//      logerror("%04x: write %02x to 053244 address 5\n",activecpu_get_pc(),data);
 		break;
 	}
 	case 0x06:
@@ -3163,26 +3189,26 @@ WRITE8_HANDLER( K053244_1_w )
 
 READ16_HANDLER( K053244_lsb_r )
 {
-	return K053244_r(space, offset);
+	return K053244_r(machine, offset);
 }
 
 WRITE16_HANDLER( K053244_lsb_w )
 {
 	if (ACCESSING_BITS_0_7)
-		K053244_w(space, offset, data & 0xff);
+		K053244_w(machine, offset, data & 0xff);
 }
 
 READ16_HANDLER( K053244_word_r )
 {
-	return (K053244_r(space, offset*2)<<8)|K053244_r(space, offset*2+1);
+	return (K053244_r(machine, offset*2)<<8)|K053244_r(machine, offset*2+1);
 }
 
 WRITE16_HANDLER( K053244_word_w )
 {
 	if (ACCESSING_BITS_8_15)
-		K053244_w(space, offset*2, (data >> 8) & 0xff);
+		K053244_w(machine, offset*2, (data >> 8) & 0xff);
 	if (ACCESSING_BITS_0_7)
-		K053244_w(space, offset*2+1, data & 0xff);
+		K053244_w(machine, offset*2+1, data & 0xff);
 }
 
 void K053244_bankselect(int chip, int bank)
@@ -3218,16 +3244,12 @@ void K053244_bankselect(int chip, int bank)
  * The rest of the sprite remains normal.
  */
 
-void K053245_sprites_draw(running_machine *machine, int chip, bitmap_t *bitmap,const rectangle *cliprect) //*
+void K053245_sprites_draw(int chip, bitmap_t *bitmap,const rectangle *cliprect) //*
 {
 #define NUM_SPRITES 128
 	int offs,pri_code,i;
 	int sortedlist[NUM_SPRITES];
 	int flipscreenX, flipscreenY, spriteoffsX, spriteoffsY;
-	UINT8 drawmode_table[256];
-
-	memset(drawmode_table, DRAWMODE_SOURCE, sizeof(drawmode_table));
-	drawmode_table[0] = DRAWMODE_NONE;
 
 	flipscreenX = K053244_regs[chip][5] & 0x01;
 	flipscreenY = K053244_regs[chip][5] & 0x02;
@@ -3350,8 +3372,6 @@ void K053245_sprites_draw(running_machine *machine, int chip, bitmap_t *bitmap,c
 		ox -= (zoomx * w) >> 13;
 		oy -= (zoomy * h) >> 13;
 
-		drawmode_table[K053245_gfx[chip]->color_granularity-1] = shadow ? DRAWMODE_SHADOW : DRAWMODE_SOURCE;
-
 		for (y = 0;y < h;y++)
 		{
 			int sx,sy,zw,zh;
@@ -3414,31 +3434,29 @@ void K053245_sprites_draw(running_machine *machine, int chip, bitmap_t *bitmap,c
 
 				if (zoomx == 0x10000 && zoomy == 0x10000)
 				{
-					pdrawgfx_transtable(bitmap,cliprect,K053245_gfx[chip],
+					pdrawgfx(bitmap,K053245_gfx[chip],
 							c,
 							color,
 							fx,fy,
 							sx,sy,
-							machine->priority_bitmap,pri,
-							drawmode_table,machine->shadow_table);
+							cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,pri);
 				}
 				else
 				{
-					pdrawgfxzoom_transtable(bitmap,cliprect,K053245_gfx[chip],
+					pdrawgfxzoom(bitmap,K053245_gfx[chip],
 							c,
 							color,
 							fx,fy,
 							sx,sy,
-							(zw << 16) / 16,(zh << 16) / 16,
-							machine->priority_bitmap,pri,
-							drawmode_table,machine->shadow_table);
+							cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,
+							(zw << 16) / 16,(zh << 16) / 16,pri);
 
 				}
 			}
 		}
 	}
 #if 0
-if (input_code_pressed(machine, KEYCODE_D))
+if (input_code_pressed(KEYCODE_D))
 {
 	FILE *fp;
 	fp=fopen("SPRITE.DMP", "w+b");
@@ -3461,10 +3479,6 @@ void K053245_sprites_draw_lethal(running_machine *machine,int chip, bitmap_t *bi
 	int offs,pri_code,i;
 	int sortedlist[NUM_SPRITES];
 	int flipscreenX, flipscreenY, spriteoffsX, spriteoffsY;
-	UINT8 drawmode_table[256];
-
-	memset(drawmode_table, DRAWMODE_SOURCE, sizeof(drawmode_table));
-	drawmode_table[0] = DRAWMODE_NONE;
 
 	flipscreenX = K053244_regs[chip][5] & 0x01;
 	flipscreenY = K053244_regs[chip][5] & 0x02;
@@ -3587,8 +3601,6 @@ void K053245_sprites_draw_lethal(running_machine *machine,int chip, bitmap_t *bi
 		ox -= (zoomx * w) >> 13;
 		oy -= (zoomy * h) >> 13;
 
-		drawmode_table[machine->gfx[0]->color_granularity-1] = shadow ? DRAWMODE_SHADOW : DRAWMODE_SOURCE;
-
 		for (y = 0;y < h;y++)
 		{
 			int sx,sy,zw,zh;
@@ -3651,31 +3663,29 @@ void K053245_sprites_draw_lethal(running_machine *machine,int chip, bitmap_t *bi
 
 				if (zoomx == 0x10000 && zoomy == 0x10000)
 				{
-					pdrawgfx_transtable(bitmap,cliprect,machine->gfx[0], /* hardcoded to 0 (decoded 6bpp gfx) for le */
+					pdrawgfx(bitmap,machine->gfx[0], /* hardcoded to 0 (decoded 6bpp gfx) for le */
 							c,
 							color,
 							fx,fy,
 							sx,sy,
-							machine->priority_bitmap,pri,
-							drawmode_table,machine->shadow_table);
+							cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,pri);
 				}
 				else
 				{
-					pdrawgfxzoom_transtable(bitmap,cliprect,machine->gfx[0],  /* hardcoded to 0 (decoded 6bpp gfx) for le */
+					pdrawgfxzoom(bitmap,machine->gfx[0],  /* hardcoded to 0 (decoded 6bpp gfx) for le */
 							c,
 							color,
 							fx,fy,
 							sx,sy,
-							(zw << 16) / 16,(zh << 16) / 16,
-							machine->priority_bitmap,pri,
-							drawmode_table,machine->shadow_table);
+							cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,
+							(zw << 16) / 16,(zh << 16) / 16,pri);
 
 				}
 			}
 		}
 	}
 #if 0
-if (input_code_pressed(machine, KEYCODE_D))
+if (input_code_pressed(KEYCODE_D))
 {
 	FILE *fp;
 	fp=fopen("SPRITE.DMP", "w+b");
@@ -3697,8 +3707,7 @@ if (input_code_pressed(machine, KEYCODE_D))
 /*                                                                         */
 /***************************************************************************/
 
-static const char *K053247_memory_region;
-static int K053247_dx, K053247_dy, K053247_wraparound;
+static int K053247_memory_region, K053247_dx, K053247_dy, K053247_wraparound;
 static UINT8  K053246_regs[8];
 static UINT16 K053247_regs[16];
 static UINT16 *K053247_ram=0;
@@ -3734,10 +3743,10 @@ void K053247_wraparound_enable(int status)
 	K053247_wraparound = status;
 }
 
-void K053247_vh_start(running_machine *machine, const char *gfx_memory_region, int dx, int dy, int plane_order,
+void K053247_vh_start(running_machine *machine, int gfx_memory_region, int dx, int dy, int plane_order,
 					 void (*callback)(int *code,int *color,int *priority))
 {
-	int gfx_index;
+	int gfx_index,i;
 	UINT32 total;
 	static const gfx_layout spritelayout =
 	{
@@ -3763,8 +3772,8 @@ void K053247_vh_start(running_machine *machine, const char *gfx_memory_region, i
 	switch (plane_order)
 	{
 	case NORMAL_PLANE_ORDER:
-		total = memory_region_length(machine, gfx_memory_region) / 128;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &spritelayout, 4);
+		total = memory_region_length(gfx_memory_region) / 128;
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &spritelayout, 4);
 		break;
 
 	default:
@@ -3785,6 +3794,12 @@ void K053247_vh_start(running_machine *machine, const char *gfx_memory_region, i
 	}
 	}
 
+	/* prepare shadow draw table */
+	gfx_drawmode_table[0] = DRAWMODE_NONE;
+	for (i = 1;i < 15;i++)
+		gfx_drawmode_table[i] = DRAWMODE_SOURCE;
+	gfx_drawmode_table[15] = DRAWMODE_SHADOW;
+
 	K053247_dx = dx;
 	K053247_dy = dy;
 	K053247_wraparound = 1;
@@ -3793,20 +3808,20 @@ void K053247_vh_start(running_machine *machine, const char *gfx_memory_region, i
 	K053247_gfx = machine->gfx[gfx_index];
 	K053247_callback = callback;
 	K053246_OBJCHA_line = CLEAR_LINE;
-	K053247_ram = auto_alloc_array(machine, UINT16, 0x1000/2);
+	K053247_ram = auto_malloc(0x1000);
 
 	memset(K053247_ram,  0, 0x1000);
 	memset(K053246_regs, 0, 8);
 	memset(K053247_regs, 0, 32);
 
-	state_save_register_global_pointer(machine, K053247_ram, 0x800);
-	state_save_register_global_array(machine, K053246_regs);
-	state_save_register_global_array(machine, K053247_regs);
-	state_save_register_global(machine, K053246_OBJCHA_line);
+	state_save_register_global_pointer(K053247_ram, 0x800);
+	state_save_register_global_array(K053246_regs);
+	state_save_register_global_array(K053247_regs);
+	state_save_register_global(K053246_OBJCHA_line);
 }
 
 /* K055673 used with the 54246 in PreGX/Run and Gun/System GX games */
-void K055673_vh_start(running_machine *machine, const char *gfx_memory_region, int layout, int dx, int dy, void (*callback)(int *code,int *color,int *priority))
+void K055673_vh_start(running_machine *machine, int gfx_memory_region, int layout, int dx, int dy, void (*callback)(int *code,int *color,int *priority))
 {
 	int gfx_index;
 	UINT32 total;
@@ -3855,7 +3870,7 @@ void K055673_vh_start(running_machine *machine, const char *gfx_memory_region, i
 		16*16*6
 	};
 	UINT8 *s1, *s2, *d;
-	long i;
+	long i, c;
 	UINT16 *K055673_rom;
 	int size4;
 
@@ -3865,19 +3880,19 @@ void K055673_vh_start(running_machine *machine, const char *gfx_memory_region, i
 			break;
 	assert(gfx_index != MAX_GFX_ELEMENTS);
 
-	K055673_rom = (UINT16 *)memory_region(machine, gfx_memory_region);
+	K055673_rom = (UINT16 *)memory_region(gfx_memory_region);
 
 	/* decode the graphics */
 	switch(layout)
 	{
 	case K055673_LAYOUT_GX:
-		size4 = (memory_region_length(machine, gfx_memory_region)/(1024*1024))/5;
+		size4 = (memory_region_length(gfx_memory_region)/(1024*1024))/5;
 		size4 *= 4*1024*1024;
 		/* set the # of tiles based on the 4bpp section */
-		K055673_rom = auto_alloc_array(machine, UINT16, size4 * 5 / 2);
+		K055673_rom = auto_malloc(size4 * 5);
 		d = (UINT8 *)K055673_rom;
 		// now combine the graphics together to form 5bpp
-		s1 = memory_region(machine, gfx_memory_region); // 4bpp area
+		s1 = memory_region(gfx_memory_region); // 4bpp area
 		s2 = s1 + (size4);	 // 1bpp area
 		for (i = 0; i < size4; i+= 4)
 		{
@@ -3893,17 +3908,17 @@ void K055673_vh_start(running_machine *machine, const char *gfx_memory_region, i
 		break;
 
 	case K055673_LAYOUT_RNG:
-		total = memory_region_length(machine, gfx_memory_region) / (16*16/2);
+		total = memory_region_length(gfx_memory_region) / (16*16/2);
 		decode_gfx(machine, gfx_index, (UINT8 *)K055673_rom, total, &spritelayout2, 4);
 		break;
 
 	case K055673_LAYOUT_LE2:
-		total = memory_region_length(machine, gfx_memory_region) / (16*16);
+		total = memory_region_length(gfx_memory_region) / (16*16);
 		decode_gfx(machine, gfx_index, (UINT8 *)K055673_rom, total, &spritelayout3, 4);
 		break;
 
 	case K055673_LAYOUT_GX6:
-		total = memory_region_length(machine, gfx_memory_region) / (16*16*6/8);
+		total = memory_region_length(gfx_memory_region) / (16*16*6/8);
 		decode_gfx(machine, gfx_index, (UINT8 *)K055673_rom, total, &spritelayout4, 4);
 		break;
 
@@ -3914,6 +3929,13 @@ void K055673_vh_start(running_machine *machine, const char *gfx_memory_region, i
 	if (VERBOSE && !(machine->config->video_attributes & VIDEO_HAS_SHADOWS))
 		popmessage("driver should use VIDEO_HAS_SHADOWS");
 
+	/* prepare shadow draw table */
+	c = machine->gfx[gfx_index]->color_granularity-1;
+	gfx_drawmode_table[0] = DRAWMODE_NONE;
+	for (i = 1;i < c;i++)
+		gfx_drawmode_table[i] = DRAWMODE_SOURCE;
+	gfx_drawmode_table[c] = DRAWMODE_SHADOW;
+
 	K053247_dx = dx;
 	K053247_dy = dy;
 	K053247_wraparound = 1;
@@ -3922,16 +3944,16 @@ void K055673_vh_start(running_machine *machine, const char *gfx_memory_region, i
 	K053247_gfx = machine->gfx[gfx_index];
 	K053247_callback = callback;
 	K053246_OBJCHA_line = CLEAR_LINE;
-	K053247_ram = auto_alloc_array(machine, UINT16, 0x1000/2);
+	K053247_ram = auto_malloc(0x1000);
 
 	memset(K053247_ram,  0, 0x1000);
 	memset(K053246_regs, 0, 8);
 	memset(K053247_regs, 0, 32);
 
-	state_save_register_global_pointer(machine, K053247_ram, 0x800);
-	state_save_register_global_array(machine, K053246_regs);
-	state_save_register_global_array(machine, K053247_regs);
-	state_save_register_global(machine, K053246_OBJCHA_line);
+	state_save_register_global_pointer(K053247_ram, 0x800);
+	state_save_register_global_array(K053246_regs);
+	state_save_register_global_array(K053247_regs);
+	state_save_register_global(K053246_OBJCHA_line);
 }
 
 WRITE16_HANDLER( K053247_reg_word_w ) // write-only OBJSET2 registers (see p.43 table 6.1)
@@ -3998,9 +4020,9 @@ WRITE8_HANDLER( K053247_w )
 // in this window, +0 = 32 bits from one set of ROMs, and +8 = 32 bits from another set
 READ16_HANDLER( K055673_rom_word_r )	// 5bpp
 {
-	UINT8 *ROM8 = (UINT8 *)memory_region(space->machine, K053247_memory_region);
-	UINT16 *ROM = (UINT16 *)memory_region(space->machine, K053247_memory_region);
-	int size4 = (memory_region_length(space->machine, K053247_memory_region)/(1024*1024))/5;
+	UINT8 *ROM8 = (UINT8 *)memory_region(K053247_memory_region);
+	UINT16 *ROM = (UINT16 *)memory_region(K053247_memory_region);
+	int size4 = (memory_region_length(K053247_memory_region)/(1024*1024))/5;
 	int romofs;
 
 	size4 *= 4*1024*1024;	// get offset to 5th bit
@@ -4012,20 +4034,26 @@ READ16_HANDLER( K055673_rom_word_r )	// 5bpp
 	{
 		case 0:	// 20k / 36u
 			return ROM[romofs+2];
+			break;
 		case 1:	// 17k / 36y
 			return ROM[romofs+3];
+			break;
 		case 2: // 10k / 32y
 		case 3:
 			romofs /= 2;
-			return ROM8[romofs+1];
+		       	return ROM8[romofs+1];
+			break;
 		case 4:	// 22k / 34u
 			return ROM[romofs];
+			break;
 		case 5:	// 19k / 34y
 			return ROM[romofs+1];
+			break;
 		case 6:	// 12k / 29y
 		case 7:
 			romofs /= 2;
-			return ROM8[romofs];
+		       	return ROM8[romofs];
+			break;
 		default:
 			LOG(("55673_rom_word_r: Unknown read offset %x\n", offset));
 			break;
@@ -4036,7 +4064,7 @@ READ16_HANDLER( K055673_rom_word_r )	// 5bpp
 
 READ16_HANDLER( K055673_GX6bpp_rom_word_r )
 {
-	UINT16 *ROM = (UINT16 *)memory_region(space->machine, K053247_memory_region);
+	UINT16 *ROM = (UINT16 *)memory_region(K053247_memory_region);
 	int romofs;
 
 	romofs = K053246_regs[6]<<16 | K053246_regs[7]<<8 | K053246_regs[4];
@@ -4048,20 +4076,26 @@ READ16_HANDLER( K055673_GX6bpp_rom_word_r )
 	{
 		case 0:
 			return ROM[romofs+3];
+			break;
 		case 1:
 			return ROM[romofs+4];
+			break;
 		case 2:
 		case 3:
-			return ROM[romofs+5];
+		       	return ROM[romofs+5];
+			break;
 		case 4:
 			return ROM[romofs];
+			break;
 		case 5:
 			return ROM[romofs+1];
+			break;
 		case 6:
 		case 7:
-			return ROM[romofs+2];
+		       	return ROM[romofs+2];
+			break;
 		default:
-			LOG(("55673_rom_word_r: Unknown read offset %x (PC=%x)\n", offset, cpu_get_pc(space->cpu)));
+			LOG(("55673_rom_word_r: Unknown read offset %x (PC=%x)\n", offset, activecpu_get_pc()));
 			break;
 	}
 
@@ -4075,14 +4109,14 @@ READ8_HANDLER( K053246_r )
 		int addr;
 
 		addr = (K053246_regs[6] << 17) | (K053246_regs[7] << 9) | (K053246_regs[4] << 1) | ((offset & 1) ^ 1);
-		addr &= memory_region_length(space->machine, K053247_memory_region)-1;
+		addr &= memory_region_length(K053247_memory_region)-1;
 		if (VERBOSE)
-			popmessage("%04x: offset %02x addr %06x",cpu_get_pc(space->cpu),offset,addr);
-		return memory_region(space->machine, K053247_memory_region)[addr];
+			popmessage("%04x: offset %02x addr %06x",activecpu_get_pc(),offset,addr);
+		return memory_region(K053247_memory_region)[addr];
 	}
 	else
 	{
-		LOG(("%04x: read from unknown 053246 address %x\n",cpu_get_pc(space->cpu),offset));
+		LOG(("%04x: read from unknown 053246 address %x\n",activecpu_get_pc(),offset));
 		return 0;
 	}
 }
@@ -4095,28 +4129,28 @@ WRITE8_HANDLER( K053246_w )
 READ16_HANDLER( K053246_word_r )
 {
 	offset <<= 1;
-	return K053246_r(space, offset + 1) | (K053246_r(space, offset) << 8);
+	return K053246_r(machine, offset + 1) | (K053246_r(machine, offset) << 8);
 }
 
 WRITE16_HANDLER( K053246_word_w )
 {
 	if (ACCESSING_BITS_8_15)
-		K053246_w(space, offset<<1,(data >> 8) & 0xff);
+		K053246_w(machine, offset<<1,(data >> 8) & 0xff);
 	if (ACCESSING_BITS_0_7)
-		K053246_w(space, (offset<<1) + 1,data & 0xff);
+		K053246_w(machine, (offset<<1) + 1,data & 0xff);
 }
 
 READ32_HANDLER( K053246_long_r )
 {
 	offset <<= 1;
-	return (K053246_word_r(space, offset+1, 0xffff) | K053246_word_r(space, offset, 0xffff)<<16);
+	return (K053246_word_r(machine, offset+1, 0xffff) | K053246_word_r(machine, offset, 0xffff)<<16);
 }
 
 WRITE32_HANDLER( K053246_long_w )
 {
 	offset <<= 1;
-	K053246_word_w(space, offset, data>>16, mem_mask >> 16);
-	K053246_word_w(space, offset+1, data, mem_mask);
+	K053246_word_w(machine, offset, data>>16, mem_mask >> 16);
+	K053246_word_w(machine, offset+1, data, mem_mask);
 }
 
 void K053246_set_OBJCHA_line(int state)
@@ -4186,15 +4220,8 @@ void K053247_sprites_draw(running_machine *machine, bitmap_t *bitmap,const recta
 	int offx = (short)((K053246_regs[0] << 8) | K053246_regs[1]);
 	int offy = (short)((K053246_regs[2] << 8) | K053246_regs[3]);
 
+	int solidpens = K053247_gfx->color_granularity - 1;
 	int screen_width = video_screen_get_width(machine->primary_screen);
-	UINT8 drawmode_table[256];
-	UINT8 shadowmode_table[256];
-	UINT8 *whichtable;
-
-	memset(drawmode_table, DRAWMODE_SOURCE, sizeof(drawmode_table));
-	drawmode_table[0] = DRAWMODE_NONE;
-	memset(shadowmode_table, DRAWMODE_SHADOW, sizeof(shadowmode_table));
-	shadowmode_table[0] = DRAWMODE_NONE;
 
 	/*
         safeguard older drivers missing any of the following video attributes:
@@ -4365,14 +4392,13 @@ void K053247_sprites_draw(running_machine *machine, bitmap_t *bitmap,const recta
 		if (mirrorx) flipx = 0; // documented and confirmed
 		mirrory = shadow & 0x8000;
 
-		whichtable = drawmode_table;
 		if (color == -1)
 		{
 			// drop the entire sprite to shadow unconditionally
 			if (shdmask < 0) continue;
 			color = 0;
 			shadow = -1;
-			whichtable = shadowmode_table;
+			for (temp=1; temp<solidpens; temp++) gfx_drawmode_table[temp] = DRAWMODE_SHADOW;
 			palette_set_shadow_mode(machine, 0);
 		}
 		else
@@ -4420,8 +4446,6 @@ void K053247_sprites_draw(running_machine *machine, bitmap_t *bitmap,const recta
 		/* the coordinates given are for the *center* of the sprite */
 		ox -= (zoomx * w) >> 13;
 		oy -= (zoomy * h) >> 13;
-
-		drawmode_table[K053247_gfx->color_granularity-1] = shadow ? DRAWMODE_SHADOW : DRAWMODE_SOURCE;
 
 		for (y = 0;y < h;y++)
 		{
@@ -4480,52 +4504,51 @@ void K053247_sprites_draw(running_machine *machine, bitmap_t *bitmap,const recta
 
 				if (nozoom)
 				{
-					pdrawgfx_transtable(bitmap,cliprect,K053247_gfx,
+					pdrawgfx(bitmap,K053247_gfx,
 							c,
 							color,
 							fx,fy,
 							sx,sy,
-							machine->priority_bitmap,primask,
-							whichtable,machine->shadow_table);
+							cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,primask);
 				}
 				else
 				{
-					pdrawgfxzoom_transtable(bitmap,cliprect,K053247_gfx,
+					pdrawgfxzoom(bitmap,K053247_gfx,
 							c,
 							color,
 							fx,fy,
 							sx,sy,
-							(zw << 16) >> 4,(zh << 16) >> 4,
-							machine->priority_bitmap,primask,
-							whichtable,machine->shadow_table);
+							cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,
+							(zw << 16) >> 4,(zh << 16) >> 4,primask);
 				}
 
 				if (mirrory && h == 1)  /* Simpsons shadows */
 				{
 					if (nozoom)
 					{
-						pdrawgfx_transtable(bitmap,cliprect,K053247_gfx,
+						pdrawgfx(bitmap,K053247_gfx,
 								c,
 								color,
 								fx,!fy,
 								sx,sy,
-								machine->priority_bitmap,primask,
-								whichtable,machine->shadow_table);
+								cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,primask);
 					}
 					else
 					{
-						pdrawgfxzoom_transtable(bitmap,cliprect,K053247_gfx,
+						pdrawgfxzoom(bitmap,K053247_gfx,
 								c,
 								color,
 								fx,!fy,
 								sx,sy,
-								(zw << 16) >> 4,(zh << 16) >> 4,
-								machine->priority_bitmap,primask,
-								whichtable,machine->shadow_table);
+								cliprect,shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,0,
+								(zw << 16) >> 4,(zh << 16) >> 4,primask);
 					}
 				}
 			} // end of X loop
 		} // end of Y loop
+
+		// reset drawmode_table
+		if (shadow == -1) for (temp=1; temp<solidpens; temp++) gfx_drawmode_table[temp] = DRAWMODE_SOURCE;
 
 	} // end of sprite-list loop
 #undef NUM_SPRITES
@@ -4541,7 +4564,7 @@ void K053247_sprites_draw(running_machine *machine, bitmap_t *bitmap,const recta
 
 #define MAX_K051316 3
 
-static const char *K051316_memory_region[MAX_K051316];
+static int K051316_memory_region[MAX_K051316];
 static int K051316_gfxnum[MAX_K051316];
 static int K051316_wraparound[MAX_K051316];
 static int K051316_offset[MAX_K051316][2];
@@ -4577,7 +4600,7 @@ static TILE_GET_INFO( K051316_get_tile_info1 ) { K051316_get_tile_info(machine,t
 static TILE_GET_INFO( K051316_get_tile_info2 ) { K051316_get_tile_info(machine,tileinfo,tile_index,2); }
 
 
-static void K051316_vh_start(running_machine *machine,int chip, const char *gfx_memory_region,int bpp,
+static void K051316_vh_start(running_machine *machine,int chip, int gfx_memory_region,int bpp,
 		int pen_is_mask,int transparent_pen,
 		void (*callback)(int *code,int *color,int *flags))
 {
@@ -4625,8 +4648,13 @@ static void K051316_vh_start(running_machine *machine,int chip, const char *gfx_
 		0,
 		4,
 		{ 0, 1, 2, 3 },
-		{ XOR(0)*4, XOR(1)*4, XOR(2)*4, XOR(3)*4, XOR(4)*4, XOR(5)*4, XOR(6)*4, XOR(7)*4,
-				XOR(8)*4, XOR(9)*4, XOR(10)*4, XOR(11)*4, XOR(12)*4, XOR(13)*4, XOR(14)*4, XOR(15)*4 },
+#ifdef LSB_FIRST
+		{ 2*4, 3*4, 0*4, 1*4, 6*4, 7*4, 4*4, 5*4,
+				10*4, 11*4, 8*4, 9*4, 14*4, 15*4, 12*4, 13*4 },
+#else
+		{ 0*4, 1*4, 2*4, 3*4, 4*4, 5*4, 6*4, 7*4,
+				8*4, 9*4, 10*4, 11*4, 12*4, 13*4, 14*4, 15*4 },
+#endif
 		{ 0*64, 1*64, 2*64, 3*64, 4*64, 5*64, 6*64, 7*64,
 				8*64, 9*64, 10*64, 11*64, 12*64, 13*64, 14*64, 15*64 },
 		128*8
@@ -4645,22 +4673,22 @@ static void K051316_vh_start(running_machine *machine,int chip, const char *gfx_
 	case -4:
 		total = 0x400;
 		bpp = 4;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout_tail2nos, 4);
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout_tail2nos, 4);
 		break;
 
 	case 4:
-		total = memory_region_length(machine, gfx_memory_region) / 128;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout4, 4);
+		total = memory_region_length(gfx_memory_region) / 128;
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout4, 4);
 		break;
 
 	case 7:
-		total = memory_region_length(machine, gfx_memory_region) / 256;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout7, 7);
+		total = memory_region_length(gfx_memory_region) / 256;
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout7, 7);
 		break;
 
 	case 8:
-		total = memory_region_length(machine, gfx_memory_region) / 256;
-		decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout8, 8);
+		total = memory_region_length(gfx_memory_region) / 256;
+		decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout8, 8);
 		break;
 
 	default:
@@ -4672,9 +4700,9 @@ static void K051316_vh_start(running_machine *machine,int chip, const char *gfx_
 	K051316_bpp[chip] = bpp;
 	K051316_callback[chip] = callback;
 
-	K051316_tilemap[chip] = tilemap_create(machine, get_tile_info[chip],tilemap_scan_rows,16,16,32,32);
+	K051316_tilemap[chip] = tilemap_create(get_tile_info[chip],tilemap_scan_rows,16,16,32,32);
 
-	K051316_ram[chip] = auto_alloc_array(machine, UINT8, 0x800);
+	K051316_ram[chip] = auto_malloc(0x800);
 
 	if (!pen_is_mask)
 		tilemap_set_transparent_pen(K051316_tilemap[chip],transparent_pen);
@@ -4687,28 +4715,28 @@ static void K051316_vh_start(running_machine *machine,int chip, const char *gfx_
 	K051316_wraparound[chip] = 0;	/* default = no wraparound */
 	K051316_offset[chip][0] = K051316_offset[chip][1] = 0;
 
-	state_save_register_item_pointer(machine, "K051316", NULL, chip, K051316_ram[chip], 0x800);
-	state_save_register_item_array(machine, "K051316", NULL, chip, K051316_ctrlram[chip]);
-	state_save_register_item(machine, "K051316", NULL, chip, K051316_wraparound[chip]);
-	state_save_register_item(machine, "K051316", NULL, chip, K051316_offset[chip][0]);
-	state_save_register_item(machine, "K051316", NULL, chip, K051316_offset[chip][1]);
+	state_save_register_item_pointer("K051316", chip, K051316_ram[chip], 0x800);
+	state_save_register_item_array("K051316", chip, K051316_ctrlram[chip]);
+	state_save_register_item("K051316", chip, K051316_wraparound[chip]);
+	state_save_register_item("K051316", chip, K051316_offset[chip][0]);
+	state_save_register_item("K051316", chip, K051316_offset[chip][1]);
 }
 
-void K051316_vh_start_0(running_machine *machine,const char *gfx_memory_region,int bpp,
+void K051316_vh_start_0(running_machine *machine,int gfx_memory_region,int bpp,
 		int pen_is_mask,int transparent_pen,
 		void (*callback)(int *code,int *color,int *flags))
 {
 	K051316_vh_start(machine,0,gfx_memory_region,bpp,pen_is_mask,transparent_pen,callback);
 }
 
-void K051316_vh_start_1(running_machine *machine,const char *gfx_memory_region,int bpp,
+void K051316_vh_start_1(running_machine *machine,int gfx_memory_region,int bpp,
 		int pen_is_mask,int transparent_pen,
 		void (*callback)(int *code,int *color,int *flags))
 {
 	K051316_vh_start(machine,1,gfx_memory_region,bpp,pen_is_mask,transparent_pen,callback);
 }
 
-void K051316_vh_start_2(running_machine *machine,const char *gfx_memory_region,int bpp,
+void K051316_vh_start_2(running_machine *machine,int gfx_memory_region,int bpp,
 		int pen_is_mask,int transparent_pen,
 		void (*callback)(int *code,int *color,int *flags))
 {
@@ -4759,7 +4787,7 @@ WRITE8_HANDLER( K051316_2_w )
 }
 
 
-static int K051316_rom_r(running_machine *machine, int chip, int offset)
+static int K051316_rom_r(int chip, int offset)
 {
 	if ((K051316_ctrlram[chip][0x0e] & 0x01) == 0)
 	{
@@ -4767,32 +4795,32 @@ static int K051316_rom_r(running_machine *machine, int chip, int offset)
 
 		addr = offset + (K051316_ctrlram[chip][0x0c] << 11) + (K051316_ctrlram[chip][0x0d] << 19);
 		if (K051316_bpp[chip] <= 4) addr /= 2;
-		addr &= memory_region_length(machine, K051316_memory_region[chip])-1;
+		addr &= memory_region_length(K051316_memory_region[chip])-1;
 
-//  popmessage("%s: offset %04x addr %04x",cpuexec_describe_context(machine),offset,addr);
+//  popmessage("%04x: offset %04x addr %04x",activecpu_get_pc(),offset,addr);
 
-		return memory_region(machine, K051316_memory_region[chip])[addr];
+		return memory_region(K051316_memory_region[chip])[addr];
 	}
 	else
 	{
-//logerror("%s: read 051316 ROM offset %04x but reg 0x0c bit 0 not clear\n",cpuexec_describe_context(machine),offset);
+//logerror("%04x: read 051316 ROM offset %04x but reg 0x0c bit 0 not clear\n",activecpu_get_pc(),offset);
 		return 0;
 	}
 }
 
 READ8_HANDLER( K051316_rom_0_r )
 {
-	return K051316_rom_r(space->machine,0,offset);
+	return K051316_rom_r(0,offset);
 }
 
 READ8_HANDLER( K051316_rom_1_r )
 {
-	return K051316_rom_r(space->machine,1,offset);
+	return K051316_rom_r(1,offset);
 }
 
 READ8_HANDLER( K051316_rom_2_r )
 {
-	return K051316_rom_r(space->machine,2,offset);
+	return K051316_rom_r(2,offset);
 }
 
 
@@ -4800,7 +4828,7 @@ READ8_HANDLER( K051316_rom_2_r )
 static void K051316_ctrl_w(int chip,int offset,int data)
 {
 	K051316_ctrlram[chip][offset] = data;
-//if (offset >= 0x0c) logerror("%s: write %02x to 051316 reg %x\n",cpuexec_describe_context(machine),data,offset);
+//if (offset >= 0x0c) logerror("%04x: write %02x to 051316 reg %x\n",activecpu_get_pc(),data,offset);
 }
 
 WRITE8_HANDLER( K051316_ctrl_0_w )
@@ -4904,30 +4932,17 @@ UINT16 *K053936_1_ctrl,*K053936_1_linectrl;
 static int K053936_offset[K053936_MAX_CHIPS][2];
 static int K053936_wraparound[K053936_MAX_CHIPS];
 
-// there is another implementation of this in  machine/konamigx.c (!)
-//  why?
 
-static void K053936_zoom_draw(int chip,UINT16 *ctrl,UINT16 *linectrl, bitmap_t *bitmap,const rectangle *cliprect,tilemap *tmap,int flags,UINT32 priority, int glfgreat_hack)
+static void K053936_zoom_draw(int chip,UINT16 *ctrl,UINT16 *linectrl,bitmap_t *bitmap,const rectangle *cliprect,tilemap *tmap,int flags,UINT32 priority)
 {
-	if (!tmap)
-		return;
-
-	if (ctrl[0x07] & 0x0040)
+	if (ctrl[0x07] & 0x0040)	/* "super" mode */
 	{
 		UINT32 startx,starty;
 		int incxx,incxy;
 		rectangle my_clip;
 		int y,maxy;
 
-		// Racin' Force will get to here if glfgreat_hack is enabled, and it ends
-		// up setting a maximum y value of '13', thus causing nothing to be drawn.
-		// It looks like the roz output should be flipped somehow as it seems to be
-		// displaying the wrong areas of the tilemap and is rendered upside down,
-		// although due to the additional post-processing the voxel renderer performs
-		// it's difficult to know what the output SHOULD be.  (hold W in Racin' Force
-		// to see the chip output)
-
-		if (((ctrl[0x07] & 0x0002) && ctrl[0x09]) && (glfgreat_hack))	/* wrong, but fixes glfgreat */
+		if ((ctrl[0x07] & 0x0002) && ctrl[0x09])	/* wrong, but fixes glfgreat */
 		{
 			my_clip.min_x = ctrl[0x08] + K053936_offset[chip][0]+2;
 			my_clip.max_x = ctrl[0x09] + K053936_offset[chip][0]+2 - 1;
@@ -4956,8 +4971,6 @@ static void K053936_zoom_draw(int chip,UINT16 *ctrl,UINT16 *linectrl, bitmap_t *
 		{
 			UINT16 *lineaddr = linectrl + 4*((y - K053936_offset[chip][1]) & 0x1ff);
 			my_clip.min_y = my_clip.max_y = y;
-
-
 
 			startx = 256 * (INT16)(lineaddr[0] + ctrl[0x00]);
 			starty = 256 * (INT16)(lineaddr[1] + ctrl[0x01]);
@@ -5006,7 +5019,7 @@ static void K053936_zoom_draw(int chip,UINT16 *ctrl,UINT16 *linectrl, bitmap_t *
 	}
 
 #if 0
-if (input_code_pressed(machine, KEYCODE_D))
+if (input_code_pressed(KEYCODE_D))
 	popmessage("%04x %04x %04x %04x\n%04x %04x %04x %04x\n%04x %04x %04x %04x\n%04x %04x %04x %04x",
 			ctrl[0x00],
 			ctrl[0x01],
@@ -5028,14 +5041,14 @@ if (input_code_pressed(machine, KEYCODE_D))
 }
 
 
-void K053936_0_zoom_draw(bitmap_t *bitmap,const rectangle *cliprect,tilemap *tmap,int flags,UINT32 priority, int glfgreat_hack)
+void K053936_0_zoom_draw(bitmap_t *bitmap,const rectangle *cliprect,tilemap *tmap,int flags,UINT32 priority)
 {
-	K053936_zoom_draw(0,K053936_0_ctrl,K053936_0_linectrl,bitmap,cliprect,tmap,flags,priority, glfgreat_hack);
+	K053936_zoom_draw(0,K053936_0_ctrl,K053936_0_linectrl,bitmap,cliprect,tmap,flags,priority);
 }
 
-void K053936_1_zoom_draw(bitmap_t *bitmap,const rectangle *cliprect,tilemap *tmap,int flags,UINT32 priority, int glfgreat_hack)
+void K053936_1_zoom_draw(bitmap_t *bitmap,const rectangle *cliprect,tilemap *tmap,int flags,UINT32 priority)
 {
-	K053936_zoom_draw(1,K053936_1_ctrl,K053936_1_linectrl,bitmap,cliprect,tmap,flags,priority, glfgreat_hack);
+	K053936_zoom_draw(1,K053936_1_ctrl,K053936_1_linectrl,bitmap,cliprect,tmap,flags,priority);
 }
 
 
@@ -5077,7 +5090,7 @@ void K053251_vh_start(running_machine *machine)
 {
 	K053251_set_tilemaps(NULL,NULL,NULL,NULL,NULL);
 
-	state_save_register_global_array(machine, K053251_ram);
+	state_save_register_global_array(K053251_ram);
 	state_save_register_postload(machine, K053251_reset_indexes, NULL);
 }
 
@@ -5117,7 +5130,7 @@ WRITE8_HANDLER( K053251_w )
 			}
 
 			if (!K053251_tilemaps_set)
-				tilemap_mark_all_tiles_dirty_all(space->machine);
+				tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 		}
 		else if (offset == 10)
 		{
@@ -5135,7 +5148,7 @@ WRITE8_HANDLER( K053251_w )
 			}
 
 			if (!K053251_tilemaps_set)
-				tilemap_mark_all_tiles_dirty_all(space->machine);
+				tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 		}
 	}
 }
@@ -5143,13 +5156,13 @@ WRITE8_HANDLER( K053251_w )
 WRITE16_HANDLER( K053251_lsb_w )
 {
 	if (ACCESSING_BITS_0_7)
-		K053251_w(space, offset, data & 0xff);
+		K053251_w(machine, offset, data & 0xff);
 }
 
 WRITE16_HANDLER( K053251_msb_w )
 {
 	if (ACCESSING_BITS_8_15)
-		K053251_w(space, offset, (data >> 8) & 0xff);
+		K053251_w(machine, offset, (data >> 8) & 0xff);
 }
 
 int K053251_get_priority(int ci)
@@ -5174,7 +5187,7 @@ static UINT8 K054000_ram[0x20];
 
 WRITE8_HANDLER( K054000_w )
 {
-//logerror("%04x: write %02x to 054000 address %02x\n",cpu_get_pc(space->cpu),data,offset);
+//logerror("%04x: write %02x to 054000 address %02x\n",activecpu_get_pc(),data,offset);
 
 	K054000_ram[offset] = data;
 }
@@ -5184,7 +5197,7 @@ READ8_HANDLER( K054000_r )
 	int Acx,Acy,Aax,Aay;
 	int Bcx,Bcy,Bax,Bay;
 
-//logerror("%04x: read 054000 address %02x\n",cpu_get_pc(space->cpu),offset);
+//logerror("%04x: read 054000 address %02x\n",activecpu_get_pc(),offset);
 
 	if (offset != 0x18) return 0;
 
@@ -5218,13 +5231,13 @@ if (K054000_ram[0x0c] == 0xff) Acy+=3;
 
 READ16_HANDLER( K054000_lsb_r )
 {
-	return K054000_r(space, offset);
+	return K054000_r(machine, offset);
 }
 
 WRITE16_HANDLER( K054000_lsb_w )
 {
 	if (ACCESSING_BITS_0_7)
-		K054000_w(space, offset, data & 0xff);
+		K054000_w(machine, offset, data & 0xff);
 }
 
 
@@ -5239,7 +5252,7 @@ static UINT8 K051733_ram[0x20];
 
 WRITE8_HANDLER( K051733_w )
 {
-//logerror("%04x: write %02x to 051733 address %02x\n",cpu_get_pc(space->cpu),data,offset);
+//logerror("%04x: write %02x to 051733 address %02x\n",activecpu_get_pc(),data,offset);
 
 	K051733_ram[offset] = data;
 }
@@ -5273,7 +5286,7 @@ READ8_HANDLER( K051733_r )
 	int yobj2c = (K051733_ram[0x0c] << 8) | K051733_ram[0x0d];
 	int xobj2c = (K051733_ram[0x0e] << 8) | K051733_ram[0x0f];
 
-//logerror("%04x: read 051733 address %02x\n",cpu_get_pc(space->cpu),offset);
+//logerror("%04x: read 051733 address %02x\n",activecpu_get_pc(),offset);
 
 	switch(offset){
 		case 0x00:
@@ -5296,9 +5309,6 @@ READ8_HANDLER( K051733_r )
 
 		case 0x05:
 			return int_sqrt(op3<<16) & 0xff;
-
-		case 0x06:
-			return K051733_ram[0x13];
 
 		case 0x07:{
 			if (xobj1c + rad < xobj2c)
@@ -5347,7 +5357,7 @@ static UINT16 *K056832_videoram;
 static int K056832_NumGfxBanks;		// depends on size of graphics ROMs
 static int K056832_CurGfxBank;		// cached info for K056832_regs[0x1a]
 static int K056832_gfxnum;			// graphics element index for unpacked tiles
-static const char *K056832_memory_region;	// memory region for tile gfx data
+static int K056832_memory_region;	// memory region for tile gfx data
 static int K056832_bpp;
 
 // ROM readback involves reading 2 halves of a word
@@ -5357,18 +5367,18 @@ static int K056832_rom_half;
 
 // locally cached values
 static int K056832_LayerAssociatedWithPage[K056832_PAGE_COUNT];
-static int K056832_LayerOffset[8][2];
-static int K056832_LSRAMPage[8][2];
-static INT32 K056832_X[8];	// 0..3 left
-static INT32 K056832_Y[8];	// 0..3 top
-static INT32 K056832_W[8];	// 0..3 width  -> 1..4 pages
-static INT32 K056832_H[8];	// 0..3 height -> 1..4 pages
-static INT32 K056832_dx[8];	// scroll
-static INT32 K056832_dy[8];	// scroll
+static int K056832_LayerOffset[4][2];
+static int K056832_LSRAMPage[4][2];
+static INT32 K056832_X[4];	// 0..3 left
+static INT32 K056832_Y[4];	// 0..3 top
+static INT32 K056832_W[4];	// 0..3 width  -> 1..4 pages
+static INT32 K056832_H[4];	// 0..3 height -> 1..4 pages
+static INT32 K056832_dx[4];	// scroll
+static INT32 K056832_dy[4];	// scroll
 static UINT32 K056832_LineDirty[K056832_PAGE_COUNT][8];
 static UINT8 K056832_AllLinesDirty[K056832_PAGE_COUNT];
 static UINT8 K056832_PageTileMode[K056832_PAGE_COUNT];
-static UINT8 K056832_LayerTileMode[8];
+static UINT8 K056832_LayerTileMode[4];
 static int K056832_DefaultLayerAssociation;
 static int K056832_LayerAssociation;
 static int K056832_ActiveLayer;
@@ -5612,7 +5622,7 @@ static STATE_POSTLOAD( K056832_postload )
 	K056832_change_rombank();
 }
 
-void K056832_vh_start(running_machine *machine, const char *gfx_memory_region, int bpp, int big,
+void K056832_vh_start(running_machine *machine, int gfx_memory_region, int bpp, int big,
 	int (*scrolld)[4][2],
 	void (*callback)(int layer, int *code, int *color, int *flags),
 	int djmain_hack)
@@ -5699,33 +5709,33 @@ void K056832_vh_start(running_machine *machine, const char *gfx_memory_region, i
 	switch (bpp)
 	{
 		case K056832_BPP_4:
-			total = memory_region_length(machine, gfx_memory_region) / (i*4);
-			decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout4, 4);
+			total = memory_region_length(gfx_memory_region) / (i*4);
+			decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout4, 4);
 			break;
 
 		case K056832_BPP_5:
-			total = memory_region_length(machine, gfx_memory_region) / (i*5);
-			decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout5, 4);
+			total = memory_region_length(gfx_memory_region) / (i*5);
+			decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout5, 4);
 			break;
 
 		case K056832_BPP_6:
-			total = memory_region_length(machine, gfx_memory_region) / (i*6);
-			decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout6, 4);
+			total = memory_region_length(gfx_memory_region) / (i*6);
+			decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout6, 4);
 			break;
 
 		case K056832_BPP_8:
-			total = memory_region_length(machine, gfx_memory_region) / (i*8);
-			decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout8, 4);
+			total = memory_region_length(gfx_memory_region) / (i*8);
+			decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout8, 4);
 			break;
 
 		case K056832_BPP_8LE:
-			total = memory_region_length(machine, gfx_memory_region) / (i*8);
-			decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout8le, 4);
+			total = memory_region_length(gfx_memory_region) / (i*8);
+			decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout8le, 4);
 			break;
 
 		case K056832_BPP_4dj:
-			total = memory_region_length(machine, gfx_memory_region) / (i*4);
-			decode_gfx(machine, gfx_index, memory_region(machine, gfx_memory_region), total, &charlayout4dj, 4);
+			total = memory_region_length(gfx_memory_region) / (i*4);
+			decode_gfx(machine, gfx_index, memory_region(gfx_memory_region), total, &charlayout4dj, 4);
 			break;
 
 		default:
@@ -5738,8 +5748,8 @@ void K056832_vh_start(running_machine *machine, const char *gfx_memory_region, i
 	K056832_gfxnum = gfx_index;
 	K056832_callback = callback;
 
-	K056832_rombase = memory_region(machine, gfx_memory_region);
-	K056832_NumGfxBanks = memory_region_length(machine, gfx_memory_region) / 0x2000;
+	K056832_rombase = memory_region(gfx_memory_region);
+	K056832_NumGfxBanks = memory_region_length(gfx_memory_region) / 0x2000;
 	K056832_CurGfxBank = 0;
 	K056832_use_ext_linescroll = 0;
 	K056832_uses_tile_banks = 0;
@@ -5774,24 +5784,24 @@ void K056832_vh_start(running_machine *machine, const char *gfx_memory_region, i
 		K056832_PageTileMode[i] = 1;
 	}
 
-	K056832_videoram = auto_alloc_array(machine, UINT16, 0x2000 * (K056832_PAGE_COUNT+1) / 2);
+	K056832_videoram = auto_malloc(0x2000 * (K056832_PAGE_COUNT+1));
 
-	K056832_tilemap[0x0] = tilemap_create(machine, K056832_get_tile_info0, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0x1] = tilemap_create(machine, K056832_get_tile_info1, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0x2] = tilemap_create(machine, K056832_get_tile_info2, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0x3] = tilemap_create(machine, K056832_get_tile_info3, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0x4] = tilemap_create(machine, K056832_get_tile_info4, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0x5] = tilemap_create(machine, K056832_get_tile_info5, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0x6] = tilemap_create(machine, K056832_get_tile_info6, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0x7] = tilemap_create(machine, K056832_get_tile_info7, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0x8] = tilemap_create(machine, K056832_get_tile_info8, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0x9] = tilemap_create(machine, K056832_get_tile_info9, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0xa] = tilemap_create(machine, K056832_get_tile_infoa, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0xb] = tilemap_create(machine, K056832_get_tile_infob, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0xc] = tilemap_create(machine, K056832_get_tile_infoc, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0xd] = tilemap_create(machine, K056832_get_tile_infod, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0xe] = tilemap_create(machine, K056832_get_tile_infoe, tilemap_scan_rows,  8, 8, 64, 32);
-	K056832_tilemap[0xf] = tilemap_create(machine, K056832_get_tile_infof, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0x0] = tilemap_create(K056832_get_tile_info0, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0x1] = tilemap_create(K056832_get_tile_info1, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0x2] = tilemap_create(K056832_get_tile_info2, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0x3] = tilemap_create(K056832_get_tile_info3, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0x4] = tilemap_create(K056832_get_tile_info4, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0x5] = tilemap_create(K056832_get_tile_info5, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0x6] = tilemap_create(K056832_get_tile_info6, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0x7] = tilemap_create(K056832_get_tile_info7, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0x8] = tilemap_create(K056832_get_tile_info8, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0x9] = tilemap_create(K056832_get_tile_info9, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0xa] = tilemap_create(K056832_get_tile_infoa, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0xb] = tilemap_create(K056832_get_tile_infob, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0xc] = tilemap_create(K056832_get_tile_infoc, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0xd] = tilemap_create(K056832_get_tile_infod, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0xe] = tilemap_create(K056832_get_tile_infoe, tilemap_scan_rows,  8, 8, 64, 32);
+	K056832_tilemap[0xf] = tilemap_create(K056832_get_tile_infof, tilemap_scan_rows,  8, 8, 64, 32);
 
 	for (i=0; i<K056832_PAGE_COUNT; i++)
 	{
@@ -5811,16 +5821,16 @@ void K056832_vh_start(running_machine *machine, const char *gfx_memory_region, i
 	K056832_change_rambank();
 	K056832_change_rombank();
 
-	state_save_register_global_pointer(machine, K056832_videoram, 0x10000);
-	state_save_register_global_array(machine, K056832_regs);
-	state_save_register_global_array(machine, K056832_regsb);
-	state_save_register_global_array(machine, K056832_X);
-	state_save_register_global_array(machine, K056832_Y);
-	state_save_register_global_array(machine, K056832_W);
-	state_save_register_global_array(machine, K056832_H);
-	state_save_register_global_array(machine, K056832_dx);
-	state_save_register_global_array(machine, K056832_dy);
-	state_save_register_global_array(machine, K056832_LayerTileMode);
+	state_save_register_global_pointer(K056832_videoram, 0x10000);
+	state_save_register_global_array(K056832_regs);
+	state_save_register_global_array(K056832_regsb);
+	state_save_register_global_array(K056832_X);
+	state_save_register_global_array(K056832_Y);
+	state_save_register_global_array(K056832_W);
+	state_save_register_global_array(K056832_H);
+	state_save_register_global_array(K056832_dx);
+	state_save_register_global_array(K056832_dy);
+	state_save_register_global_array(K056832_LayerTileMode);
 
 	state_save_register_postload(machine, K056832_postload, NULL);
 }
@@ -5832,12 +5842,12 @@ void K056832_SetExtLinescroll(void)
 }
 
 /* generic helper routine for ROM checksumming */
-static int K056832_rom_read_b(running_machine *machine, int offset, int blksize, int blksize2, int zerosec)
+static int K056832_rom_read_b(int offset, int blksize, int blksize2, int zerosec)
 {
 	UINT8 *rombase;
 	int base, ret;
 
-	rombase = (UINT8 *)memory_region(machine, K056832_memory_region);
+	rombase = (UINT8 *)memory_region(K056832_memory_region);
 
 	if ((K056832_rom_half) && (zerosec))
 	{
@@ -5870,15 +5880,15 @@ READ16_HANDLER( K056832_5bpp_rom_word_r )
 {
 	if (mem_mask == 0xff00)
 	{
-		return K056832_rom_read_b(space->machine, offset*2, 4, 5, 0)<<8;
+		return K056832_rom_read_b(offset*2, 4, 5, 0)<<8;
 	}
 	else if (mem_mask == 0x00ff)
 	{
-		return K056832_rom_read_b(space->machine, offset*2+1, 4, 5, 0)<<16;
+		return K056832_rom_read_b(offset*2+1, 4, 5, 0)<<16;
 	}
 	else
 	{
-		LOG(("Non-byte read of tilemap ROM, PC=%x (mask=%x)\n", cpu_get_pc(space->cpu), mem_mask));
+		LOG(("Non-byte read of tilemap ROM, PC=%x (mask=%x)\n", activecpu_get_pc(), mem_mask));
 	}
 	return 0;
 }
@@ -5887,23 +5897,23 @@ READ32_HANDLER( K056832_5bpp_rom_long_r )
 {
 	if (mem_mask == 0xff000000)
 	{
-		return K056832_rom_read_b(space->machine, offset*4, 4, 5, 0)<<24;
+		return K056832_rom_read_b(offset*4, 4, 5, 0)<<24;
 	}
 	else if (mem_mask == 0x00ff0000)
 	{
-		return K056832_rom_read_b(space->machine, offset*4+1, 4, 5, 0)<<16;
+		return K056832_rom_read_b(offset*4+1, 4, 5, 0)<<16;
 	}
 	else if (mem_mask == 0x0000ff00)
 	{
-		return K056832_rom_read_b(space->machine, offset*4+2, 4, 5, 0)<<8;
+		return K056832_rom_read_b(offset*4+2, 4, 5, 0)<<8;
 	}
 	else if (mem_mask == 0x000000ff)
 	{
-		return K056832_rom_read_b(space->machine, offset*4+3, 4, 5, 1);
+		return K056832_rom_read_b(offset*4+3, 4, 5, 1);
 	}
 	else
 	{
-		LOG(("Non-byte read of tilemap ROM, PC=%x (mask=%x)\n", cpu_get_pc(space->cpu), mem_mask));
+		LOG(("Non-byte read of tilemap ROM, PC=%x (mask=%x)\n", activecpu_get_pc(), mem_mask));
 	}
 	return 0;
 }
@@ -5912,23 +5922,23 @@ READ32_HANDLER( K056832_6bpp_rom_long_r )
 {
 	if (mem_mask == 0xff000000)
 	{
-		return K056832_rom_read_b(space->machine, offset*4, 4, 6, 0)<<24;
+		return K056832_rom_read_b(offset*4, 4, 6, 0)<<24;
 	}
 	else if (mem_mask == 0x00ff0000)
 	{
-		return K056832_rom_read_b(space->machine, offset*4+1, 4, 6, 0)<<16;
+		return K056832_rom_read_b(offset*4+1, 4, 6, 0)<<16;
 	}
 	else if (mem_mask == 0x0000ff00)
 	{
-		return K056832_rom_read_b(space->machine, offset*4+2, 4, 6, 0)<<8;
+		return K056832_rom_read_b(offset*4+2, 4, 6, 0)<<8;
 	}
 	else if (mem_mask == 0x000000ff)
 	{
-		return K056832_rom_read_b(space->machine, offset*4+3, 4, 6, 0);
+		return K056832_rom_read_b(offset*4+3, 4, 6, 0);
 	}
 	else
 	{
-		LOG(("Non-byte read of tilemap ROM, PC=%x (mask=%x)\n", cpu_get_pc(space->cpu), mem_mask));
+		LOG(("Non-byte read of tilemap ROM, PC=%x (mask=%x)\n", activecpu_get_pc(), mem_mask));
 	}
 	return 0;
 }
@@ -5947,7 +5957,7 @@ READ16_HANDLER( K056832_rom_word_r )
 
 	if (!K056832_rombase)
 	{
-		K056832_rombase = memory_region(space->machine, K056832_memory_region);
+		K056832_rombase = memory_region(K056832_memory_region);
 	}
 	rombase = (UINT8 *)K056832_rombase;
 
@@ -5973,7 +5983,7 @@ READ16_HANDLER( K056832_mw_rom_word_r )
 
 	if (!K056832_rombase)
 	{
-		K056832_rombase = memory_region(space->machine, K056832_memory_region);
+		K056832_rombase = memory_region(K056832_memory_region);
 	}
 
 	if (K056832_regsb[2] & 0x8)
@@ -6037,7 +6047,7 @@ READ16_HANDLER( K056832_bishi_rom_word_r )
 
 	if (!K056832_rombase)
 	{
-		K056832_rombase = memory_region(space->machine, K056832_memory_region);
+		K056832_rombase = memory_region(K056832_memory_region);
 	}
 
 	return K056832_rombase[addr+2] | (K056832_rombase[addr] << 8);
@@ -6049,7 +6059,7 @@ READ16_HANDLER( K056832_rom_word_8000_r )
 
 	if (!K056832_rombase)
 	{
-		K056832_rombase = memory_region(space->machine, K056832_memory_region);
+		K056832_rombase = memory_region(K056832_memory_region);
 	}
 
 	return K056832_rombase[addr+2] | (K056832_rombase[addr] << 8);
@@ -6061,7 +6071,7 @@ READ16_HANDLER( K056832_old_rom_word_r )
 
 	if (!K056832_rombase)
 	{
-		K056832_rombase = memory_region(space->machine, K056832_memory_region);
+		K056832_rombase = memory_region(K056832_memory_region);
 	}
 
 	return K056832_rombase[addr+1] | (K056832_rombase[addr] << 8);
@@ -6070,7 +6080,7 @@ READ16_HANDLER( K056832_old_rom_word_r )
 READ32_HANDLER( K056832_rom_long_r )
 {
 	offset <<= 1;
-	return (K056832_rom_word_r(space, offset+1, 0xffff) | (K056832_rom_word_r(space, offset, 0xffff)<<16));
+	return (K056832_rom_word_r(machine, offset+1, 0xffff) | (K056832_rom_word_r(machine, offset, 0xffff)<<16));
 }
 
 /* only one page is mapped to videoram at a time through a window */
@@ -6377,8 +6387,8 @@ WRITE32_HANDLER( K056832_long_w )
 	// if (ACCESSING_xxx) trick.  in particular, 8-bit writes
 	// are used to the tilemap bank register.
 	offset <<= 1;
-	K056832_word_w(space, offset, data>>16, mem_mask >> 16);
-	K056832_word_w(space, offset+1, data, mem_mask);
+	K056832_word_w(machine, offset, data>>16, mem_mask >> 16);
+	K056832_word_w(machine, offset+1, data, mem_mask);
 }
 
 WRITE16_HANDLER( K056832_b_word_w )
@@ -6390,11 +6400,11 @@ WRITE8_HANDLER( K056832_w )
 {
 	if (offset & 1)
 	{
-		K056832_word_w(space, (offset>>1), data, 0x00ff);
+		K056832_word_w(machine, (offset>>1), data, 0x00ff);
 	}
 	else
 	{
-		K056832_word_w(space, (offset>>1), data<<8, 0xff00);
+		K056832_word_w(machine, (offset>>1), data<<8, 0xff00);
 	}
 }
 
@@ -6402,11 +6412,11 @@ WRITE8_HANDLER( K056832_b_w )
 {
 	if (offset & 1)
 	{
-		K056832_b_word_w(space, (offset>>1), data, 0x00ff);
+		K056832_b_word_w(machine, (offset>>1), data, 0x00ff);
 	}
 	else
 	{
-		K056832_b_word_w(space, (offset>>1), data<<8, 0xff00);
+		K056832_b_word_w(machine, (offset>>1), data<<8, 0xff00);
 	}
 }
 
@@ -6414,139 +6424,122 @@ WRITE32_HANDLER( K056832_b_long_w )
 {
 	if (ACCESSING_BITS_16_31)
 	{
-		K056832_b_word_w(space, offset<<1, data>>16, mem_mask >> 16);
+		K056832_b_word_w(machine, offset<<1, data>>16, mem_mask >> 16);
 	}
 	if (ACCESSING_BITS_0_15)
 	{
-		K056832_b_word_w(space, (offset<<1)+1, data, mem_mask);
+		K056832_b_word_w(machine, (offset<<1)+1, data, mem_mask);
 	}
 }
 
 static int K056832_update_linemap(running_machine *machine, bitmap_t *bitmap, int page, int flags)
 {
+#define LINE_WIDTH 512
+
+#define DRAW_PIX(N) \
+	pen = src_ptr[N]; \
+	if (pen) \
+	{ pen += basepen; xpr_ptr[count+N] = TILEMAP_PIXEL_LAYER0; dst_ptr[count+N] = pen; } else \
+	{ xpr_ptr[count+N] = 0; }
+
+	rectangle zerorect;
+	tilemap *tmap;
+	bitmap_t *pixmap, *xprmap;
+	UINT8 *xprdata;
+	const gfx_element *src_gfx;
+
+	UINT32 *dirty;
+	int all_dirty, line;
+	int offs, mask;
+
+	const pen_t *pal_ptr;
+	const UINT8  *src_base, *src_ptr;
+	UINT8  *xpr_ptr;
+	UINT16 *dst_ptr;
+	UINT16 pen, basepen;
+	int count, src_pitch, src_modulo;
+	int	dst_pitch;
+
+	UINT8 code_transparent, code_opaque;
 
 	if (K056832_PageTileMode[page]) return(0);
 	if (!K056832_linemap_enabled) return(1);
 
+	tmap = K056832_tilemap[page];
+	pixmap  = K056832_pixmap[page];
+	xprmap  = tilemap_get_flagsmap(tmap);
+	xprdata = tilemap_get_tile_flags(tmap);
 
+	dirty = K056832_LineDirty[page];
+	all_dirty = K056832_AllLinesDirty[page];
+
+	if (all_dirty)
 	{
+		dirty[7]=dirty[6]=dirty[5]=dirty[4]=dirty[3]=dirty[2]=dirty[1]=dirty[0] = 0;
+		K056832_AllLinesDirty[page] = 0;
 
-		rectangle zerorect;
-		tilemap *tmap;
-		UINT32 *dirty;
-		int all_dirty;
-		bitmap_t* xprmap;
-		UINT8 *xprdata;
+		// force tilemap into a clean, static state
+		// *really ugly but it minimizes alteration to tilemap.c
+		memset (&zerorect, 0, sizeof(rectangle));	// zero dimension
+		tilemap_draw(bitmap, &zerorect, tmap, 0, 0);	// dummy call to reset tile_dirty_map
+		fillbitmap(xprmap, 0, 0);						// reset pixel transparency_bitmap;
+		memset(xprdata, TILEMAP_PIXEL_LAYER0, 0x800);	// reset tile transparency_data;
+	}
+	else
+	{
+		if (!(dirty[0]|dirty[1]|dirty[2]|dirty[3]|dirty[4]|dirty[5]|dirty[6]|dirty[7])) return(0);
+	}
 
-		tmap = K056832_tilemap[page];
-		xprmap  = tilemap_get_flagsmap(tmap);
-		xprdata = tilemap_get_tile_flags(tmap);
+	pal_ptr    = machine->pens;
+	src_gfx    = machine->gfx[K056832_gfxnum];
+	src_base   = src_gfx->gfxdata;
+	src_pitch  = src_gfx->line_modulo;
+	src_modulo = src_gfx->char_modulo;
+	xpr_ptr    = (UINT8*)xprmap->base + LINE_WIDTH;
+	dst_ptr    = (UINT16*)pixmap->base + LINE_WIDTH;
+	dst_pitch  = pixmap->rowpixels;
 
-		dirty = K056832_LineDirty[page];
-		all_dirty = K056832_AllLinesDirty[page];
-
-		if (all_dirty)
+	for (line=0; line<256; xpr_ptr+=dst_pitch, dst_ptr+=dst_pitch, line++)
+	{
+		tile_data *tileinfo = {0};
+		if (!all_dirty)
 		{
-			dirty[7]=dirty[6]=dirty[5]=dirty[4]=dirty[3]=dirty[2]=dirty[1]=dirty[0] = 0;
-			K056832_AllLinesDirty[page] = 0;
-
-			// force tilemap into a clean, static state
-			// *really ugly but it minimizes alteration to tilemap.c
-			memset (&zerorect, 0, sizeof(rectangle));	// zero dimension
-			tilemap_draw(bitmap, &zerorect, tmap, 0, 0);	// dummy call to reset tile_dirty_map
-			bitmap_fill(xprmap, 0, 0);						// reset pixel transparency_bitmap;
-			memset(xprdata, TILEMAP_PIXEL_LAYER0, 0x800);	// reset tile transparency_data;
+			offs = line >> 5;
+			mask = 1 << (line & 0x1f);
+			if (!(dirty[offs] & mask)) continue;
+			dirty[offs] ^= mask;
 		}
-		else
+
+		K056832_get_tile_info(machine, tileinfo, line, page);
+		src_ptr = tileinfo->pen_data;//src_base + ((tileinfo->tile_number & ~7) << 6);
+		basepen = tileinfo->palette_base;
+		code_transparent = tileinfo->category;
+		code_opaque = code_transparent | TILEMAP_PIXEL_LAYER0;
+		count = -LINE_WIDTH;
+
+		do
 		{
-			if (!(dirty[0]|dirty[1]|dirty[2]|dirty[3]|dirty[4]|dirty[5]|dirty[6]|dirty[7])) return(0);
+			DRAW_PIX(0)
+			DRAW_PIX(1)
+			DRAW_PIX(2)
+			DRAW_PIX(3)
+			DRAW_PIX(4)
+			DRAW_PIX(5)
+			DRAW_PIX(6)
+			DRAW_PIX(7)
+
+			src_ptr += 8;
 		}
-
-#if 0	/* this code is broken.. really broken .. gijoe uses it for some line/column scroll style effects (lift level of attract mode)
-            we REALLY shouldn't be writing directly back into the pixmap, surely this should
-            be done when rendering instead
-
-        */
-		{
-
-
-			bitmap_t *pixmap;
-
-			UINT8 code_transparent, code_opaque;
-			const pen_t *pal_ptr;
-			const UINT8  *src_ptr;
-			UINT8  *xpr_ptr;
-			UINT16 *dst_ptr;
-			UINT16 pen, basepen;
-			int count, src_pitch, src_modulo;
-			int	dst_pitch;
-			int line;
-			const gfx_element *src_gfx;
-			int offs, mask;
-
-			#define LINE_WIDTH 512
-
-			#define DRAW_PIX(N) \
-				pen = src_ptr[N]; \
-				if (pen) \
-				{ pen += basepen; xpr_ptr[count+N] = TILEMAP_PIXEL_LAYER0; dst_ptr[count+N] = pen; } else \
-				{ xpr_ptr[count+N] = 0; }
-
-			pixmap  = K056832_pixmap[page];
-			pal_ptr    = machine->pens;
-			src_gfx    = machine->gfx[K056832_gfxnum];
-			src_pitch  = src_gfx->line_modulo;
-			src_modulo = src_gfx->char_modulo;
-			dst_pitch  = pixmap->rowpixels;
-
-			for (line=0; line<256; line++)
-			{
-
-
-				tile_data tileinfo = {0};
-
-				dst_ptr = BITMAP_ADDR16(pixmap, line, 0);
-				xpr_ptr = BITMAP_ADDR8(xprmap, line, 0);
-
-				if (!all_dirty)
-				{
-					offs = line >> 5;
-					mask = 1 << (line & 0x1f);
-					if (!(dirty[offs] & mask)) continue;
-					dirty[offs] ^= mask;
-				}
-
-				for (count = 0; count < LINE_WIDTH; count+=8)
-				{
-					K056832_get_tile_info(machine, &tileinfo, line, page);
-					basepen = tileinfo.palette_base;
-					code_transparent = tileinfo.category;
-					code_opaque = code_transparent | TILEMAP_PIXEL_LAYER0;
-
-					src_ptr = tileinfo.pen_data + count*8;//src_base + ((tileinfo.tile_number & ~7) << 6);
-
-					DRAW_PIX(0)
-					DRAW_PIX(1)
-					DRAW_PIX(2)
-					DRAW_PIX(3)
-					DRAW_PIX(4)
-					DRAW_PIX(5)
-					DRAW_PIX(6)
-					DRAW_PIX(7)
-				}
-			}
-
-			#undef LINE_WIDTH
-			#undef DRAW_PIX
-		}
-#endif
-
+		while (count += 8);
 	}
 
 	return(0);
+
+#undef LINE_WIDTH
+#undef DRAW_PIX
 }
 
-void K056832_tilemap_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int layer, UINT32 flags, UINT32 priority)
+void K056832_tilemap_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int layer, int flags, UINT32 priority)
 {
 	static int last_colorbase[K056832_PAGE_COUNT];
 
@@ -6605,10 +6598,10 @@ void K056832_tilemap_draw(running_machine *machine, bitmap_t *bitmap, const rect
 	} else corr = 0;
 	corr -= K056832_LayerOffset[layer][0];
 
-	if (scrollmode == 0 && (flags & K056382_DRAW_FLAG_FORCE_XYSCROLL))
+	if (scrollmode == 0 && (flags & TILE_LINE_DISABLED))
 	{
 		scrollmode = 3;
-		flags &= ~K056382_DRAW_FLAG_FORCE_XYSCROLL;
+		flags &= ~TILE_LINE_DISABLED;
 	}
 
 	switch( scrollmode )
@@ -6829,7 +6822,7 @@ void K056832_tilemap_draw(running_machine *machine, bitmap_t *bitmap, const rect
 
 } // end of function
 
-void K056832_tilemap_draw_dj(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int layer, UINT32 flags, UINT32 priority) //*
+void K056832_tilemap_draw_dj(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int layer, int flags, UINT32 priority) //*
 {
 	static int last_colorbase[K056832_PAGE_COUNT];
 
@@ -6884,10 +6877,10 @@ void K056832_tilemap_draw_dj(running_machine *machine, bitmap_t *bitmap, const r
 	} else corr = 0;
 	corr -= K056832_LayerOffset[layer][0];
 
-	if (scrollmode == 0 && (flags & K056382_DRAW_FLAG_FORCE_XYSCROLL))
+	if (scrollmode == 0 && (flags & TILE_LINE_DISABLED))
 	{
 		scrollmode = 3;
-		flags &= ~K056382_DRAW_FLAG_FORCE_XYSCROLL;
+		flags &= ~TILE_LINE_DISABLED;
 	}
 
 	switch( scrollmode )
@@ -7149,9 +7142,9 @@ int K056832_read_register(int regnum)
 
 static UINT8 k55555_regs[128];
 
-void K055555_vh_start(running_machine *machine)
+void K055555_vh_start(void)
 {
-	state_save_register_global_array(machine, k55555_regs);
+	state_save_register_global_array(k55555_regs);
 
 	memset(k55555_regs, 0, 64*sizeof(UINT8));
 }
@@ -7240,13 +7233,13 @@ static int K054338_alphainverted;
 // K054338 alpha blend / final mixer (normally used with the 55555)
 // because the implementation is video dependant, this is just a
 // register-handling shell.
-void K054338_vh_start(running_machine *machine)
+void K054338_vh_start(void)
 {
 	memset(k54338_regs, 0, sizeof(UINT16)*32);
 	memset(K054338_shdRGB, 0, sizeof(int)*9);
 	K054338_alphainverted = 1;
 
-	state_save_register_global_array(machine, k54338_regs);
+	state_save_register_global_array(k54338_regs);
 }
 
 WRITE16_HANDLER( K054338_word_w )
@@ -7257,8 +7250,8 @@ WRITE16_HANDLER( K054338_word_w )
 WRITE32_HANDLER( K054338_long_w )
 {
 	offset <<= 1;
-	K054338_word_w(space, offset, data>>16, mem_mask>>16);
-	K054338_word_w(space, offset+1, data, mem_mask);
+	K054338_word_w(machine, offset, data>>16, mem_mask>>16);
+	K054338_word_w(machine, offset+1, data, mem_mask);
 }
 
 // returns a 16-bit '338 register
@@ -7394,6 +7387,7 @@ int K054338_set_alpha_level(int pblend)
 
 	if (pblend <= 0 || pblend > 3)
 	{
+		alpha_set_level(255);
 		return(255);
 	}
 
@@ -7408,6 +7402,7 @@ int K054338_set_alpha_level(int pblend)
 	if (!(mixset & 0x20))
 	{
 		mixlv = mixlv<<3 | mixlv>>2;
+		alpha_set_level(mixlv); // source x alpha/255  +  target x (255-alpha)/255
     }
 	else
 	{
@@ -7423,6 +7418,7 @@ int K054338_set_alpha_level(int pblend)
 		// DUMMY
 		if (mixlv && mixlv<0x1f) mixlv = 0x10;
 		mixlv = mixlv<<3 | mixlv>>2;
+		alpha_set_level(mixlv);
 
 		if (VERBOSE)
 			popmessage("MIXSET%1d %s addition mode: %02x",pblend,(mixpri)?"dst":"src",mixset&0x1f);
@@ -7449,21 +7445,19 @@ void K054338_export_config(int **shdRGB)
 /*                                                                         */
 /***************************************************************************/
 
-struct K053250_CHIPTAG
-{
-	UINT8 regs[8];
-	UINT8 *base;
-	UINT16 *ram, *rammax;
-	UINT16 *buffer[2];
-	UINT32 rommask;
-	int page[2];
-	int frame, offsx, offsy;
-};
-
 static struct
 {
 	int chips;
-	struct K053250_CHIPTAG chip[2];
+	struct K053250_CHIPTAG
+	{
+		UINT8 regs[8];
+		UINT8 *base;
+		UINT16 *ram, *rammax;
+		UINT16 *buffer[2];
+		UINT32 rommask;
+		int page[2];
+		int frame, offsx, offsy;
+	} chip[2];
 } K053250_info;
 
 void K053250_set_LayerOffset(int chip, int offsx, int offsy)
@@ -7474,14 +7468,14 @@ void K053250_set_LayerOffset(int chip, int offsx, int offsy)
 
 // The DMA process should be instantaneous but since rendering in MAME is performed at VIDEO_UPDATE()
 // the K053250 memory must be buffered to maintain visual integrity.
-void K053250_dma(running_machine *machine, int chip, int limiter)
+void K053250_dma(int chip, int limiter)
 {
 	struct K053250_CHIPTAG *chip_ptr;
 	int last_frame, current_frame;
 
 	chip_ptr = &K053250_info.chip[chip];
 
-	current_frame = video_screen_get_frame_number(machine->primary_screen);
+	current_frame = video_screen_get_frame_number(Machine->primary_screen);
 	last_frame = chip_ptr->frame;
 
 	if (limiter && current_frame == last_frame) return; // make sure we only do DMA transfer once per frame
@@ -7492,13 +7486,13 @@ void K053250_dma(running_machine *machine, int chip, int limiter)
 }
 
 // Pixel data of the K053250 is nibble packed. It's preferable to be unpacked into byte format.
-void K053250_unpack_pixels(running_machine *machine, const char *region)
+void K053250_unpack_pixels(int region)
 {
 	UINT8 *src_ptr, *dst_ptr;
 	int hi_nibble, lo_nibble, offset;
 
-	dst_ptr = src_ptr = memory_region(machine, region);
-	offset = memory_region_length(machine, region) / 2 - 1;
+	dst_ptr = src_ptr = memory_region(region);
+	offset = memory_region_length(region) / 2 - 1;
 
 	do
 	{
@@ -7511,7 +7505,7 @@ void K053250_unpack_pixels(running_machine *machine, const char *region)
 	while ((--offset) >= 0);
 }
 
-void K053250_vh_start(running_machine *machine, int chips, const char **region)
+void K053250_vh_start(int chips, int *region)
 {
 	UINT16 *ram;
 	int chip;
@@ -7520,20 +7514,20 @@ void K053250_vh_start(running_machine *machine, int chips, const char **region)
 
 	for(chip=0; chip<chips; chip++)
 	{
-		K053250_info.chip[chip].base = memory_region(machine, region[chip]);
-		ram = auto_alloc_array(machine, UINT16, 0x6000/2);
+		K053250_info.chip[chip].base = memory_region(region[chip]);
+		ram = auto_malloc(0x6000);
 		K053250_info.chip[chip].ram = ram;
 		K053250_info.chip[chip].rammax = ram + 0x800;
 		K053250_info.chip[chip].buffer[0] = ram + 0x2000;
 		K053250_info.chip[chip].buffer[1] = ram + 0x2800;
 		memset(ram+0x2000, 0, 0x2000);
-		K053250_info.chip[chip].rommask = memory_region_length(machine, region[chip]);
+		K053250_info.chip[chip].rommask = memory_region_length(region[chip]);
 		K053250_info.chip[chip].page[1] = K053250_info.chip[chip].page[0] = 0;
 		K053250_info.chip[chip].offsy = K053250_info.chip[chip].offsx = 0;
 		K053250_info.chip[chip].frame = -1;
 
-		state_save_register_item_pointer(machine, "K053250", NULL, chip, K053250_info.chip[chip].ram,  0x800);
-		state_save_register_item_array(machine, "K053250", NULL, chip, K053250_info.chip[chip].regs);
+		state_save_register_item_pointer("K053250", chip, K053250_info.chip[chip].ram,  0x800);
+		state_save_register_item_array("K053250", chip, K053250_info.chip[chip].regs);
 	}
 }
 
@@ -7542,7 +7536,7 @@ WRITE16_HANDLER( K053250_0_w )
 	if (ACCESSING_BITS_0_7)
 	{
 		// start LVC DMA transfer at the falling edge of control register's bit1
-		if (offset == 4 && !(data & 2) && (K053250_info.chip[0].regs[4] & 2)) K053250_dma(space->machine, 0, 1);
+		if (offset == 4 && !(data & 2) && (K053250_info.chip[0].regs[4] & 2)) K053250_dma(0, 1);
 
 		K053250_info.chip[0].regs[offset] = data;
 	}
@@ -7575,7 +7569,7 @@ WRITE16_HANDLER( K053250_1_w )
 	if (ACCESSING_BITS_0_7)
 	{
 		// start LVC DMA transfer at the falling edge of control register's bit1
-		if (offset == 4 && !(data & 2) && (K053250_info.chip[1].regs[4] & 2)) K053250_dma(space->machine, 1, 1);
+		if (offset == 4 && !(data & 2) && (K053250_info.chip[1].regs[4] & 2)) K053250_dma(1, 1);
 
 		K053250_info.chip[1].regs[offset] = data;
 	}
@@ -7607,13 +7601,13 @@ READ16_HANDLER( K053250_1_rom_r )
 
 static void K053250_pdraw_scanline8(
 		bitmap_t *bitmap,int x,int y,int length,
-		const UINT8 *src,pen_t *pens,int transparent_pen,UINT32 orient,bitmap_t *priority,UINT8 pri)
+		const UINT8 *src,pen_t *pens,int transparent_pen,UINT32 orient,int pri)
 {
 	/* 8bpp destination */
 	if (bitmap->bpp == 8)
 	{
 		/* adjust in case we're oddly oriented */
-		ADJUST_FOR_ORIENTATION(UINT8, orient, bitmap, priority, x, y);
+		ADJUST_FOR_ORIENTATION(UINT8, orient, bitmap, priority_bitmap, x, y);
 
 		/* with pen lookups */
 		if (pens)
@@ -7670,7 +7664,7 @@ static void K053250_pdraw_scanline8(
 	else if(bitmap->bpp == 16)
 	{
 		/* adjust in case we're oddly oriented */
-		ADJUST_FOR_ORIENTATION(UINT16, orient, bitmap, priority, x, y);
+		ADJUST_FOR_ORIENTATION(UINT16, orient, bitmap, priority_bitmap, x, y);
 		/* with pen lookups */
 		if (pens)
 		{
@@ -7726,7 +7720,7 @@ static void K053250_pdraw_scanline8(
 	else
 	{
 		/* adjust in case we're oddly oriented */
-		ADJUST_FOR_ORIENTATION(UINT32, orient, bitmap, priority, x, y);
+		ADJUST_FOR_ORIENTATION(UINT32, orient, bitmap, priority_bitmap, x, y);
 		/* with pen lookups */
 		if (pens)
 		{
@@ -7837,32 +7831,32 @@ void K053250_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *c
 	if(chip && ++kk == 3) {
 		int kx=0, kkc = 0;
 		kk = 0;
-		if(input_code_pressed(machine, KEYCODE_Y)) {
+		if(input_code_pressed(KEYCODE_Y)) {
 			kx = 1;
 			kc--;
 			if(kc<-1)
 				kc = 511;
 		}
-		if(input_code_pressed(machine, KEYCODE_U)) {
+		if(input_code_pressed(KEYCODE_U)) {
 			kx = 1;
 			kc++;
 			if(kc==512)
 				kc = -1;
 		}
 
-		if(input_code_pressed(machine, KEYCODE_T)) {
+		if(input_code_pressed(KEYCODE_T)) {
 			kkc = 1;
 			kyy--;
 		}
-		if(input_code_pressed(machine, KEYCODE_V)) {
+		if(input_code_pressed(KEYCODE_V)) {
 			kkc = 1;
 			kyy++;
 		}
-		if(input_code_pressed(machine, KEYCODE_F)) {
+		if(input_code_pressed(KEYCODE_F)) {
 			kkc = 1;
 			kxx--;
 		}
-		if(input_code_pressed(machine, KEYCODE_G)) {
+		if(input_code_pressed(KEYCODE_G)) {
 			kkc = 1;
 			kxx++;
 		}
@@ -7983,7 +7977,7 @@ void K053250_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *c
 // utility function to render a clipped scanline vertically or horizontally
 INLINE void K053250_pdraw_scanline32(bitmap_t *bitmap, const pen_t *palette, UINT8 *source,
 		const rectangle *cliprect, int linepos, int scroll, int zoom,
-		UINT32 clipmask, UINT32 wrapmask, UINT32 orientation, bitmap_t *priority, UINT8 pri)
+		UINT32 clipmask, UINT32 wrapmask, UINT32 orientation, int priority)
 {
 // a sixteen-bit fixed point resolution should be adequate to our application
 #define FIXPOINT_PRECISION		16
@@ -7993,13 +7987,14 @@ INLINE void K053250_pdraw_scanline32(bitmap_t *bitmap, const pen_t *palette, UIN
 
 	UINT32 src_wrapmask;
 	UINT8  *src_base;
-	//int src_x;
+	int src_x;
 	int src_fx, src_fdx;
 	int pix_data, dst_offset;
 	const pen_t  *pal_base;
 	UINT8  *pri_base;
 	UINT32 *dst_base;
 	int dst_adv;
+	UINT8 pri;
 
 	// flip X and flip Y also switch role when the X Y coordinates are swapped
 	if (!(orientation & ORIENTATION_SWAP_XY))
@@ -8086,7 +8081,7 @@ INLINE void K053250_pdraw_scanline32(bitmap_t *bitmap, const pen_t *palette, UIN
 		// calculate target increment for horizontal scanlines which is exactly one
 		dst_adv = 1;
 		dst_offset = dst_length;
-		pri_base = BITMAP_ADDR8(priority, linepos, dst_start + dst_offset);
+		pri_base = BITMAP_ADDR8(priority_bitmap, linepos, dst_start + dst_offset);
 		dst_base = BITMAP_ADDR32(bitmap, linepos, dst_start + dst_length);
 	}
 	else
@@ -8094,19 +8089,20 @@ INLINE void K053250_pdraw_scanline32(bitmap_t *bitmap, const pen_t *palette, UIN
 		// calculate target increment for vertical scanlines which is the bitmap's pitch value
 		dst_adv = bitmap->rowpixels;
 		dst_offset= dst_length * dst_adv;
-		pri_base = BITMAP_ADDR8(priority, dst_start, linepos + dst_offset);
+		pri_base = BITMAP_ADDR8(priority_bitmap, dst_start, linepos + dst_offset);
 		dst_base = BITMAP_ADDR32(bitmap, dst_start, linepos + dst_offset);
 	}
 
 	// generalized
 	src_base = source;
-	//src_x = 0;
+	src_x = 0;
 
 	// there is no need to wrap source offsets along with source clipping
 	// so we set all bits of the wrapmask to one
 	src_wrapmask = (clipmask) ? ~0 : wrapmask;
 
 	pal_base = palette;
+	pri = (UINT8)priority;
 	dst_offset = -dst_offset; // negate target offset in order to terminated draw loop at zero condition
 
 	if (pri)
@@ -8352,7 +8348,7 @@ void K053250_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *c
                 priority     : value to be written to the priority bitmap, no effect when equals zero
             */
 			K053250_pdraw_scanline32(bitmap, pal_ptr, pix_ptr, cliprect,
-				line_pos, scroll, zoom, src_clipmask, src_wrapmask, orientation, machine->priority_bitmap, (UINT8)priority);
+				line_pos, scroll, zoom, src_clipmask, src_wrapmask, orientation, priority);
 
 			// shift scanline position one virtual screen upward to render the wrapped end if necessary
 			scroll -= dst_height;
@@ -8387,8 +8383,8 @@ WRITE16_HANDLER( K053252_word_w )
 WRITE32_HANDLER( K053252_long_w )
 {
 	offset <<= 1;
-	K053252_word_w(space, offset, data>>16, mem_mask>>16);
-	K053252_word_w(space, offset+1, data, mem_mask);
+	K053252_word_w(machine, offset, data>>16, mem_mask>>16);
+	K053252_word_w(machine, offset+1, data, mem_mask);
 }
 
 
@@ -8406,19 +8402,19 @@ READ16_HANDLER( K055555_word_r ) { return(k55555_regs[offset]<<8); }	// PCU2
 READ32_HANDLER( K056832_long_r )
 {
 	offset <<= 1;
-	return (K056832_word_r(space, offset+1, 0xffff) | K056832_word_r(space, offset, 0xffff)<<16);
+	return (K056832_word_r(machine, offset+1, 0xffff) | K056832_word_r(machine, offset, 0xffff)<<16);
 }
 
 READ32_HANDLER( K053247_reg_long_r )
 {
 	offset <<= 1;
-	return (K053247_reg_word_r(space, offset+1, 0xffff) | K053247_reg_word_r(space, offset, 0xffff)<<16);
+	return (K053247_reg_word_r(machine, offset+1, 0xffff) | K053247_reg_word_r(machine, offset, 0xffff)<<16);
 }
 
 READ32_HANDLER( K055555_long_r )
 {
 	offset <<= 1;
-	return (K055555_word_r(space, offset+1, 0xffff) | K055555_word_r(space, offset, 0xffff)<<16);
+	return (K055555_word_r(machine, offset+1, 0xffff) | K055555_word_r(machine, offset, 0xffff)<<16);
 }
 
 READ16_HANDLER( K053244_reg_word_r ) { return(K053244_regs[0][offset*2]<<8|K053244_regs[0][offset*2+1]); }

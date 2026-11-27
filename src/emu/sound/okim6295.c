@@ -43,15 +43,13 @@ struct ADPCMVoice
 	UINT32 volume;			/* output volume */
 };
 
-typedef struct _okim6295_state okim6295_state;
-struct _okim6295_state
+struct okim6295
 {
 	#define OKIM6295_VOICES		4
 	struct ADPCMVoice voice[OKIM6295_VOICES];
-	const device_config *device;
 	INT32 command;
-	INT32 bank_num;
-	INT32 bank_offs;
+	INT32 bank_offset;
+	UINT8 *region_base;		/* pointer to the base of the region */
 	sound_stream *stream;	/* which stream are we playing on? */
 	UINT32 master_clock;	/* master clock frequency */
 };
@@ -62,51 +60,22 @@ static const int index_shift[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
 /* lookup table for the precomputed difference */
 static int diff_lookup[49*16];
 
-/* volume lookup table. The manual lists only 9 steps, ~3dB per step. Given the dB values,
-   that seems to map to a 5-bit volume control. Any volume parameter beyond the 9th index
-   results in silent playback. */
-static const int volume_table[16] =
-{
-	0x20,	//   0 dB
-	0x16,	//  -3.2 dB
-	0x10,	//  -6.0 dB
-	0x0b,	//  -9.2 dB
-	0x08,	// -12.0 dB
-	0x06,	// -14.5 dB
-	0x04,	// -18.0 dB
-	0x03,	// -20.5 dB
-	0x02,	// -24.0 dB
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-};
+/* volume lookup table */
+static UINT32 volume_table[16];
 
 /* tables computed? */
 static int tables_computed = 0;
 
 /* useful interfaces */
-const okim6295_interface okim6295_interface_pin7high = { 1 };
-const okim6295_interface okim6295_interface_pin7low = { 0 };
+const struct OKIM6295interface okim6295_interface_region_1_pin7high = { REGION_SOUND1, 1 };
+const struct OKIM6295interface okim6295_interface_region_2_pin7high = { REGION_SOUND2, 1 };
+const struct OKIM6295interface okim6295_interface_region_3_pin7high = { REGION_SOUND3, 1 };
+const struct OKIM6295interface okim6295_interface_region_4_pin7high = { REGION_SOUND4, 1 };
 
-/* default address map */
-static ADDRESS_MAP_START( okim6295, 0, 8 )
-	AM_RANGE(0x00000, 0x3ffff) AM_ROM
-ADDRESS_MAP_END
-
-
-INLINE okim6295_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_OKIM6295);
-	return (okim6295_state *)device->token;
-}
-
+const struct OKIM6295interface okim6295_interface_region_1_pin7low = { REGION_SOUND1, 0 };
+const struct OKIM6295interface okim6295_interface_region_2_pin7low = { REGION_SOUND2, 0 };
+const struct OKIM6295interface okim6295_interface_region_3_pin7low = { REGION_SOUND3, 0 };
+const struct OKIM6295interface okim6295_interface_region_4_pin7low = { REGION_SOUND4, 0 };
 
 /**********************************************************************************************
 
@@ -142,6 +111,18 @@ static void compute_tables(void)
 				 stepval/4 * nbl2bit[nib][3] +
 				 stepval/8);
 		}
+	}
+
+	/* generate the OKI6295 volume table */
+	for (step = 0; step < 16; step++)
+	{
+		double out = 256.0;
+		int vol = step;
+
+		/* 3dB per step */
+		while (vol-- > 0)
+			out /= 1.412537545;	/* = 10 ^ (3/20) = 3dB */
+		volume_table[step] = (UINT32)out;
 	}
 
 	tables_computed = 1;
@@ -191,8 +172,8 @@ INT16 clock_adpcm(struct adpcm_state *state, UINT8 nibble)
 	else if (state->step < 0)
 		state->step = 0;
 
-	/* return the signal */
-	return state->signal;
+	/* return the signal scaled up to 32767 */
+	return state->signal << 4;
 }
 
 
@@ -203,12 +184,12 @@ INT16 clock_adpcm(struct adpcm_state *state, UINT8 nibble)
 
 ***********************************************************************************************/
 
-static void generate_adpcm(okim6295_state *chip, struct ADPCMVoice *voice, INT16 *buffer, int samples)
+static void generate_adpcm(struct okim6295 *chip, struct ADPCMVoice *voice, INT16 *buffer, int samples)
 {
 	/* if this voice is active */
 	if (voice->playing)
 	{
-		offs_t base = voice->base_offset;
+		UINT8 *base = chip->region_base + chip->bank_offset + voice->base_offset;
 		int sample = voice->sample;
 		int count = voice->count;
 
@@ -216,11 +197,10 @@ static void generate_adpcm(okim6295_state *chip, struct ADPCMVoice *voice, INT16
 		while (samples)
 		{
 			/* compute the new amplitude and update the current step */
-			int nibble = memory_raw_read_byte(chip->device->space[0], base + sample / 2) >> (((sample & 1) << 2) ^ 4);
+			int nibble = base[sample / 2] >> (((sample & 1) << 2) ^ 4);
 
 			/* output to the buffer, scaling by the volume */
-			/* signal in range -2048..2047, volume in range 2..32 => signal * volume / 2 in range -32768..32767 */
-			*buffer++ = clock_adpcm(&voice->adpcm, nibble) * voice->volume / 2;
+			*buffer++ = clock_adpcm(&voice->adpcm, nibble) * voice->volume / 256;
 			samples--;
 
 			/* next! */
@@ -267,9 +247,9 @@ static void generate_adpcm(okim6295_state *chip, struct ADPCMVoice *voice, INT16
 
 ***********************************************************************************************/
 
-static STREAM_UPDATE( okim6295_update )
+static void okim6295_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int samples)
 {
-	okim6295_state *chip = (okim6295_state *)param;
+	struct okim6295 *chip = param;
 	int i;
 
 	memset(outputs[0], 0, samples * sizeof(*outputs[0]));
@@ -304,85 +284,88 @@ static STREAM_UPDATE( okim6295_update )
 
 ***********************************************************************************************/
 
-static void adpcm_state_save_register(struct ADPCMVoice *voice, const device_config *device, int index)
+static void adpcm_state_save_register(struct ADPCMVoice *voice, int i)
 {
-	state_save_register_device_item(device, index, voice->playing);
-	state_save_register_device_item(device, index, voice->sample);
-	state_save_register_device_item(device, index, voice->count);
-	state_save_register_device_item(device, index, voice->adpcm.signal);
-	state_save_register_device_item(device, index, voice->adpcm.step);
-	state_save_register_device_item(device, index, voice->volume);
-	state_save_register_device_item(device, index, voice->base_offset);
+	char buf[20];
+
+	sprintf(buf,"ADPCM");
+
+	state_save_register_item(buf, i, voice->playing);
+	state_save_register_item(buf, i, voice->sample);
+	state_save_register_item(buf, i, voice->count);
+	state_save_register_item(buf, i, voice->adpcm.signal);
+	state_save_register_item(buf, i, voice->adpcm.step);
+	state_save_register_item(buf, i, voice->volume);
+	state_save_register_item(buf, i, voice->base_offset);
 }
 
-static STATE_POSTLOAD( okim6295_postload )
-{
-	const device_config *device = (const device_config *)param;
-	okim6295_state *info = get_safe_token(device);
-	okim6295_set_bank_base(device, info->bank_offs);
-}
-
-static void okim6295_state_save_register(okim6295_state *info, const device_config *device)
+static void okim6295_state_save_register(struct okim6295 *info, int sndindex)
 {
 	int j;
+	char buf[20];
 
-	state_save_register_device_item(device, 0, info->command);
-	state_save_register_device_item(device, 0, info->bank_offs);
+	sprintf(buf,"OKIM6295");
+
+	state_save_register_item(buf, sndindex, info->command);
+	state_save_register_item(buf, sndindex, info->bank_offset);
 	for (j = 0; j < OKIM6295_VOICES; j++)
-		adpcm_state_save_register(&info->voice[j], device, j);
-
-	state_save_register_postload(device->machine, okim6295_postload, (void *)device);
+		adpcm_state_save_register(&info->voice[j], sndindex * 4 + j);
 }
 
 
 
 /**********************************************************************************************
 
-     DEVICE_START( okim6295 ) -- start emulation of an OKIM6295-compatible chip
+     OKIM6295_start -- start emulation of an OKIM6295-compatible chip
 
 ***********************************************************************************************/
 
-static DEVICE_START( okim6295 )
+static void *okim6295_start(int sndindex, int clock, const void *config)
 {
-	const okim6295_interface *intf = (const okim6295_interface *)device->static_config;
-	okim6295_state *info = get_safe_token(device);
-	int divisor = intf->pin7 ? 132 : 165;
+	const struct OKIM6295interface *intf = config;
+	struct okim6295 *info;
 	int voice;
+	int divisor = intf->pin7 ? 132 : 165;
+
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
 	compute_tables();
 
 	info->command = -1;
-	info->bank_num = -1;
-	info->bank_offs = 0;
-	info->device = device;
+	info->bank_offset = 0;
+	info->region_base = memory_region(intf->region);
 
-	info->master_clock = device->clock;
+	info->master_clock = clock;
 
 	/* generate the name and create the stream */
-	info->stream = stream_create(device, 0, 1, device->clock/divisor, info, okim6295_update);
+	info->stream = stream_create(0, 1, clock/divisor, info, okim6295_update);
 
 	/* initialize the voices */
 	for (voice = 0; voice < OKIM6295_VOICES; voice++)
 	{
 		/* initialize the rest of the structure */
-		info->voice[voice].volume = 0;
+		info->voice[voice].volume = 255;
 		reset_adpcm(&info->voice[voice].adpcm);
 	}
 
-	okim6295_state_save_register(info, device);
+	okim6295_state_save_register(info, sndindex);
+
+	/* success */
+	return info;
 }
 
 
 
 /**********************************************************************************************
 
-     DEVICE_RESET( okim6295 ) -- stop emulation of an OKIM6295-compatible chip
+     OKIM6295_stop -- stop emulation of an OKIM6295-compatible chip
 
 ***********************************************************************************************/
 
-static DEVICE_RESET( okim6295 )
+static void okim6295_reset(void *chip)
 {
-	okim6295_state *info = get_safe_token(device);
+	struct okim6295 *info = chip;
 	int i;
 
 	stream_update(info->stream);
@@ -394,45 +377,28 @@ static DEVICE_RESET( okim6295 )
 
 /**********************************************************************************************
 
-     okim6295_set_bank_base -- set the base of the bank for a given voice on a given chip
+     OKIM6295_set_bank_base -- set the base of the bank for a given voice on a given chip
 
 ***********************************************************************************************/
 
-void okim6295_set_bank_base(const device_config *device, int base)
+void OKIM6295_set_bank_base(int which, int base)
 {
-	okim6295_state *info = get_safe_token(device);
+	struct okim6295 *info = sndti_token(SOUND_OKIM6295, which);
 	stream_update(info->stream);
-
-	/* if we are setting a non-zero base, and we have no bank, allocate one */
-	if (info->bank_num == -1 && base != 0)
-	{
-		info->bank_num = memory_find_unused_bank(device->machine);
-		if (info->bank_num == -1)
-			fatalerror("Unable to allocate bank for oki6295 device '%s'", device->tag);
-
-		/* override our memory map with a bank */
-		memory_install_read8_handler(device->space[0], 0x00000, 0x3ffff, 0, 0, (read8_space_func)SMH_BANK(info->bank_num));
-	}
-
-	/* if we have a bank number, set the base pointer */
-	if (info->bank_num != -1)
-	{
-		info->bank_offs = base;
-		memory_set_bankptr(device->machine, info->bank_num, device->region + base);
-	}
+	info->bank_offset = base;
 }
 
 
 
 /**********************************************************************************************
 
-     okim6295_set_pin7 -- adjust pin 7, which controls the internal clock division
+     OKIM6295_set_pin7 -- adjust pin 7, which controls the internal clock division
 
 ***********************************************************************************************/
 
-void okim6295_set_pin7(const device_config *device, int pin7)
+void OKIM6295_set_pin7(int which, int pin7)
 {
-	okim6295_state *info = get_safe_token(device);
+	struct okim6295 *info = sndti_token(SOUND_OKIM6295, which);
 	int divisor = pin7 ? 132 : 165;
 
 	stream_set_sample_rate(info->stream, info->master_clock/divisor);
@@ -441,13 +407,13 @@ void okim6295_set_pin7(const device_config *device, int pin7)
 
 /**********************************************************************************************
 
-     okim6295_status_r -- read the status port of an OKIM6295-compatible chip
+     OKIM6295_status_r -- read the status port of an OKIM6295-compatible chip
 
 ***********************************************************************************************/
 
-READ8_DEVICE_HANDLER( okim6295_r )
+static int OKIM6295_status_r(int num)
 {
-	okim6295_state *info = get_safe_token(device);
+	struct okim6295 *info = sndti_token(SOUND_OKIM6295, num);
 	int i, result;
 
 	result = 0xf0;	/* naname expects bits 4-7 to be 1 */
@@ -470,23 +436,19 @@ READ8_DEVICE_HANDLER( okim6295_r )
 
 /**********************************************************************************************
 
-     okim6295_data_w -- write to the data port of an OKIM6295-compatible chip
+     OKIM6295_data_w -- write to the data port of an OKIM6295-compatible chip
 
 ***********************************************************************************************/
 
-WRITE8_DEVICE_HANDLER( okim6295_w )
+static void OKIM6295_data_w(int num, int data)
 {
-	okim6295_state *info = get_safe_token(device);
+	struct okim6295 *info = sndti_token(SOUND_OKIM6295, num);
 
 	/* if a command is pending, process the second half */
 	if (info->command != -1)
 	{
 		int temp = data >> 4, i, start, stop;
-		offs_t base;
-
-		/* the manual explicitly says that it's not possible to start multiple voices at the same time */
-		if (temp != 0 && temp != 1 && temp != 2 && temp != 4 && temp != 8)
-			popmessage("OKI6295 start %x contact MAMEDEV", temp);
+		unsigned char *base;
 
 		/* update the stream */
 		stream_update(info->stream);
@@ -499,17 +461,9 @@ WRITE8_DEVICE_HANDLER( okim6295_w )
 				struct ADPCMVoice *voice = &info->voice[i];
 
 				/* determine the start/stop positions */
-				base = info->command * 8;
-
-				start  = memory_raw_read_byte(device->space[0], base + 0) << 16;
-				start |= memory_raw_read_byte(device->space[0], base + 1) << 8;
-				start |= memory_raw_read_byte(device->space[0], base + 2) << 0;
-				start &= 0x3ffff;
-
-				stop  = memory_raw_read_byte(device->space[0], base + 3) << 16;
-				stop |= memory_raw_read_byte(device->space[0], base + 4) << 8;
-				stop |= memory_raw_read_byte(device->space[0], base + 5) << 0;
-				stop &= 0x3ffff;
+				base = &info->region_base[info->bank_offset + info->command * 8];
+				start = ((base[0] << 16) + (base[1] << 8) + base[2]) & 0x3ffff;
+				stop  = ((base[3] << 16) + (base[4] << 8) + base[5]) & 0x3ffff;
 
 				/* set up the voice to play this sample */
 				if (start < stop)
@@ -527,13 +481,13 @@ WRITE8_DEVICE_HANDLER( okim6295_w )
 					}
 					else
 					{
-						logerror("OKIM6295:'%s' requested to play sample %02x on non-stopped voice\n",device->tag,info->command);
+						logerror("OKIM6295:%d requested to play sample %02x on non-stopped voice\n",num,info->command);
 					}
 				}
 				/* invalid samples go here */
 				else
 				{
-					logerror("OKIM6295:'%s' requested to play invalid sample %02x\n",device->tag,info->command);
+					logerror("OKIM6295:%d requested to play invalid sample %02x\n",num,info->command);
 					voice->playing = 0;
 				}
 			}
@@ -558,7 +512,7 @@ WRITE8_DEVICE_HANDLER( okim6295_w )
 		stream_update(info->stream);
 
 		/* determine which voice(s) (voice is set by a 1 bit in bits 3-6 of the command */
-		for (i = 0; i < OKIM6295_VOICES; i++, temp >>= 1)
+		for (i = 0; i < 4; i++, temp >>= 1)
 		{
 			if (temp & 1)
 			{
@@ -572,32 +526,151 @@ WRITE8_DEVICE_HANDLER( okim6295_w )
 
 
 
+/**********************************************************************************************
+
+     OKIM6295_status_0_r -- generic status read functions
+     OKIM6295_status_1_r
+
+***********************************************************************************************/
+
+READ8_HANDLER( OKIM6295_status_0_r )
+{
+	return OKIM6295_status_r(0);
+}
+
+READ8_HANDLER( OKIM6295_status_1_r )
+{
+	return OKIM6295_status_r(1);
+}
+
+READ8_HANDLER( OKIM6295_status_2_r )
+{
+	return OKIM6295_status_r(2);
+}
+
+READ16_HANDLER( OKIM6295_status_0_lsb_r )
+{
+	return OKIM6295_status_r(0);
+}
+
+READ16_HANDLER( OKIM6295_status_1_lsb_r )
+{
+	return OKIM6295_status_r(1);
+}
+
+READ16_HANDLER( OKIM6295_status_2_lsb_r )
+{
+	return OKIM6295_status_r(2);
+}
+
+READ16_HANDLER( OKIM6295_status_0_msb_r )
+{
+	return OKIM6295_status_r(0) << 8;
+}
+
+READ16_HANDLER( OKIM6295_status_1_msb_r )
+{
+	return OKIM6295_status_r(1) << 8;
+}
+
+READ16_HANDLER( OKIM6295_status_2_msb_r )
+{
+	return OKIM6295_status_r(2) << 8;
+}
+
+
+
+/**********************************************************************************************
+
+     OKIM6295_data_0_w -- generic data write functions
+     OKIM6295_data_1_w
+
+***********************************************************************************************/
+
+WRITE8_HANDLER( OKIM6295_data_0_w )
+{
+	OKIM6295_data_w(0, data);
+}
+
+WRITE8_HANDLER( OKIM6295_data_1_w )
+{
+	OKIM6295_data_w(1, data);
+}
+
+WRITE8_HANDLER( OKIM6295_data_2_w )
+{
+	OKIM6295_data_w(2, data);
+}
+
+WRITE16_HANDLER( OKIM6295_data_0_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		OKIM6295_data_w(0, data & 0xff);
+}
+
+WRITE16_HANDLER( OKIM6295_data_1_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		OKIM6295_data_w(1, data & 0xff);
+}
+
+WRITE16_HANDLER( OKIM6295_data_2_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		OKIM6295_data_w(2, data & 0xff);
+}
+
+WRITE16_HANDLER( OKIM6295_data_0_msb_w )
+{
+	if (ACCESSING_BITS_8_15)
+		OKIM6295_data_w(0, data >> 8);
+}
+
+WRITE16_HANDLER( OKIM6295_data_1_msb_w )
+{
+	if (ACCESSING_BITS_8_15)
+		OKIM6295_data_w(1, data >> 8);
+}
+
+WRITE16_HANDLER( OKIM6295_data_2_msb_w )
+{
+	if (ACCESSING_BITS_8_15)
+		OKIM6295_data_w(2, data >> 8);
+}
+
+
+
 /**************************************************************************
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( okim6295 )
+static void okim6295_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void okim6295_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:				info->i = sizeof(okim6295_state);				break;
-		case DEVINFO_INT_DATABUS_WIDTH_0:			info->i = 8;									break;
-		case DEVINFO_INT_ADDRBUS_WIDTH_0:			info->i = 18;									break;
-		case DEVINFO_INT_ADDRBUS_SHIFT_0:			info->i = 0;									break;
 
-		/* --- the following bits of info are returned as pointers to data --- */
-		case DEVINFO_PTR_DEFAULT_MEMORY_MAP_0:		info->default_map8 = ADDRESS_MAP_NAME(okim6295);break;
-
-		/* --- the following bits of info are returned as pointers to functions --- */
-		case DEVINFO_FCT_START:						info->start = DEVICE_START_NAME( okim6295 );	break;
-		case DEVINFO_FCT_RESET:						info->reset = DEVICE_RESET_NAME( okim6295 );	break;
+		/* --- the following bits of info are returned as pointers to data or functions --- */
+		case SNDINFO_PTR_SET_INFO:						info->set_info = okim6295_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = okim6295_start;			break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							info->reset = okim6295_reset;			break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:						strcpy(info->s, "OKI6295");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "OKI ADPCM");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:				strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "OKI6295";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "OKI ADPCM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
+

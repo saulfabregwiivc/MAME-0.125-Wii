@@ -12,7 +12,6 @@
 */
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "sound/ay8910.h"
 
 static tilemap *bg_tilemap;
@@ -46,19 +45,19 @@ static WRITE8_HANDLER( wink_coin_counter_w )
 
 static READ8_HANDLER( analog_port_r )
 {
-	return input_port_read(space->machine, /* player_mux ? "DIAL2" : */ "DIAL1");
+	return input_port_read_indexed(machine, 0 /*+ 2 * player_mux*/);
 }
 
 static READ8_HANDLER( player_inputs_r )
 {
-	return input_port_read(space->machine, /* player_mux ? "INPUTS2" : */ "INPUTS1");
+	return input_port_read_indexed(machine, 1 /*+ 2 * player_mux*/);
 }
 
 static WRITE8_HANDLER( sound_irq_w )
 {
-	cputag_set_input_line(space->machine, "audiocpu", 0, HOLD_LINE);
+	cpunum_set_input_line(machine, 1,0,HOLD_LINE);
 	//sync with sound cpu (but it still loses some soundlatches...)
-	//timer_call_after_resynch(space->machine, NULL, 0, NULL);
+	//timer_call_after_resynch(NULL, 0, NULL);
 }
 
 static ADDRESS_MAP_START( wink_map, ADDRESS_SPACE_PROGRAM, 8 )
@@ -104,25 +103,25 @@ either from the system-bus for loading the palet-data or from the xor-registers
 for displaying the content.
 so it's a palet-ram write-enable.
 */
-	AM_RANGE(0x00, 0x1f) AM_RAM AM_BASE(&colorram)	//?
-	AM_RANGE(0x20, 0x20) AM_WRITENOP				//??? seems unused..
-	AM_RANGE(0x21, 0x21) AM_WRITE(player_mux_w)		//??? no mux on the pcb.
+	AM_RANGE(0x00, 0x1f) AM_RAM AM_BASE(&colorram) //?
+	AM_RANGE(0x20, 0x20) AM_WRITENOP //??? seems unused..
+	AM_RANGE(0x21, 0x21) AM_WRITE(player_mux_w) //??? no mux on the pcb.
 	AM_RANGE(0x22, 0x22) AM_WRITE(tile_banking_w)
-	AM_RANGE(0x23, 0x23) AM_WRITENOP				//?
-	AM_RANGE(0x24, 0x24) AM_WRITENOP				//cab Knocker like in q-bert!
+	AM_RANGE(0x23, 0x23) AM_WRITENOP //?
+	AM_RANGE(0x24, 0x24) AM_WRITENOP //cab Knocker like in q-bert!
 	AM_RANGE(0x25, 0x27) AM_WRITE(wink_coin_counter_w)
 	AM_RANGE(0x40, 0x40) AM_WRITE(soundlatch_w)
 	AM_RANGE(0x60, 0x60) AM_WRITE(sound_irq_w)
 	AM_RANGE(0x80, 0x80) AM_READ(analog_port_r)
 	AM_RANGE(0xa0, 0xa0) AM_READ(player_inputs_r)
-	AM_RANGE(0xa4, 0xa4) AM_READ_PORT("DSW1")	//dipswitch bank2
-	AM_RANGE(0xa8, 0xa8) AM_READ_PORT("DSW2")	//dipswitch bank1
-	AM_RANGE(0xac, 0xac) AM_WRITENOP			//protection - loads video xor unit (written only once at startup)
-	AM_RANGE(0xb0, 0xb0) AM_READ_PORT("DSW3")	//unused inputs
-	AM_RANGE(0xb4, 0xb4) AM_READ_PORT("DSW4")	//dipswitch bank3
-	AM_RANGE(0xc0, 0xdf) AM_WRITE(prot_w)		//load load protection-buffer from upper address bus
-	AM_RANGE(0xc3, 0xc3) AM_READNOP				//watchdog?
-	AM_RANGE(0xe0, 0xff) AM_READ(prot_r)		//load math unit from buffer & lower address-bus
+	AM_RANGE(0xa4, 0xa4) AM_READ(input_port_2_r) //dipswitch bank2
+	AM_RANGE(0xa8, 0xa8) AM_READ(input_port_3_r) //dipswitch bank1
+	AM_RANGE(0xac, 0xac) AM_WRITENOP //protection - loads video xor unit (written only once at startup)
+	AM_RANGE(0xb0, 0xb0) AM_READ(input_port_4_r) //unused inputs
+	AM_RANGE(0xb4, 0xb4) AM_READ(input_port_5_r) //dipswitch bank3
+	AM_RANGE(0xc0, 0xdf) AM_WRITE(prot_w) //load load protection-buffer from upper address bus
+	AM_RANGE(0xc3, 0xc3) AM_READNOP //watchdog?
+	AM_RANGE(0xe0, 0xff) AM_READ(prot_r) //load math unit from buffer & lower address-bus
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( wink_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
@@ -133,25 +132,25 @@ ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( wink_sound_io, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x00, 0x00) AM_DEVREADWRITE("ay", ay8910_r, ay8910_data_w)
-	AM_RANGE(0x80, 0x80) AM_DEVWRITE("ay", ay8910_address_w)
+	AM_RANGE(0x00, 0x00) AM_READWRITE(AY8910_read_port_0_r, AY8910_write_port_0_w)
+	AM_RANGE(0x80, 0x80) AM_WRITE(AY8910_control_port_0_w)
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( wink )
-	PORT_START("DIAL1")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(50) PORT_KEYDELTA(3) PORT_REVERSE
 
-	PORT_START("INPUTS1")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON2 )	// right curve
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 )	// left curve
+	PORT_START
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON2 ) // right curve
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 ) // left curve
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_COIN3 )
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON3 )	// slam
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON3 ) // slam
 
-	PORT_START("DSW1")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, "1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -177,7 +176,7 @@ static INPUT_PORTS_START( wink )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW2")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, "2" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -203,7 +202,7 @@ static INPUT_PORTS_START( wink )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW3")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, "3" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -229,7 +228,7 @@ static INPUT_PORTS_START( wink )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW4")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, "Summary" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -270,7 +269,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 static VIDEO_START( wink )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 }
 
 static VIDEO_UPDATE( wink )
@@ -291,22 +290,22 @@ static const gfx_layout charlayout =
 };
 
 static GFXDECODE_START( wink )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout, 0, 4 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout, 0, 4 )
 GFXDECODE_END
 
-static READ8_DEVICE_HANDLER( sound_r )
+static READ8_HANDLER( sound_r )
 {
 	return sound_flag;
 }
 
-static const ay8910_interface ay8912_interface =
+static const struct AY8910interface ay8912_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_HANDLER(sound_r),
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL
+	sound_r,
+	NULL,
+	NULL,
+	NULL
 };
 
 //AY portA is fed by an input clock at 15625 Hz
@@ -322,21 +321,21 @@ static MACHINE_RESET( wink )
 
 static MACHINE_DRIVER_START( wink )
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, 12000000 / 4)
-	MDRV_CPU_PROGRAM_MAP(wink_map)
-	MDRV_CPU_IO_MAP(wink_io)
-	MDRV_CPU_VBLANK_INT("screen", nmi_line_pulse)
+	MDRV_CPU_ADD(Z80, 12000000 / 4)
+	MDRV_CPU_PROGRAM_MAP(wink_map,0)
+	MDRV_CPU_IO_MAP(wink_io,0)
+	MDRV_CPU_VBLANK_INT("main", nmi_line_pulse)
 
-	MDRV_CPU_ADD("audiocpu", Z80, 12000000 / 8)
-	MDRV_CPU_PROGRAM_MAP(wink_sound_map)
-	MDRV_CPU_IO_MAP(wink_sound_io)
+	MDRV_CPU_ADD(Z80, 12000000 / 8)
+	MDRV_CPU_PROGRAM_MAP(wink_sound_map,0)
+	MDRV_CPU_IO_MAP(wink_sound_io,0)
 	MDRV_CPU_PERIODIC_INT(wink_sound, 15625)
 
 	MDRV_NVRAM_HANDLER(generic_1fill)
 	MDRV_MACHINE_RESET(wink)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -351,7 +350,7 @@ static MACHINE_DRIVER_START( wink )
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("ay", AY8910, 12000000 / 8) // AY8912 actually
+	MDRV_SOUND_ADD(AY8910, 12000000 / 8) // AY8912 actually
 	MDRV_SOUND_CONFIG(ay8912_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
@@ -363,28 +362,28 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( wink )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "midcoin-wink00.rom", 0x0000, 0x4000, CRC(044f82d6) SHA1(4269333578c4fb14891b937c683aa5b105a193e7) )
 	ROM_LOAD( "midcoin-wink01.rom", 0x4000, 0x4000, CRC(acb0a392) SHA1(428c24845a27b8021823a4a930071b3b47108f01) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "midcoin-wink05.rom", 0x0000, 0x2000, CRC(c6c9d9cf) SHA1(99984905282c2310058d1ce93aec68d8a920b2c0) )
 
-	ROM_REGION( 0x6000, "gfx1", 0 )
+	ROM_REGION( 0x6000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "midcoin-wink02.rom", 0x0000, 0x2000, CRC(d1cd9d06) SHA1(3b3ce61a0516cc94663f6d3aff3fea46aceb771f) )
 	ROM_LOAD( "midcoin-wink03.rom", 0x2000, 0x2000, CRC(2346f50c) SHA1(a8535fcde0e9782ea61ad18443186fd5a6ebdc7d) )
 	ROM_LOAD( "midcoin-wink04.rom", 0x4000, 0x2000, CRC(06dd229b) SHA1(9057cf10e9ec4119297c2d40b26f0ce0c1d7b86a) )
 ROM_END
 
 ROM_START( winka )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "wink0.bin",    0x0000, 0x4000, CRC(554d86e5) SHA1(bf2de874a62d9137f79063d6ca1906b1ed0c87e6) )
 	ROM_LOAD( "wink1.bin",    0x4000, 0x4000, CRC(9d8ad539) SHA1(77246df8195f7e3f3b06edc08d344801bf62e1ba) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "wink5.bin",    0x0000, 0x2000, CRC(c6c9d9cf) SHA1(99984905282c2310058d1ce93aec68d8a920b2c0) )
 
-	ROM_REGION( 0x6000, "gfx1", 0 )
+	ROM_REGION( 0x6000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "wink2.bin",    0x0000, 0x2000, CRC(d1cd9d06) SHA1(3b3ce61a0516cc94663f6d3aff3fea46aceb771f) )
 	ROM_LOAD( "wink3.bin",    0x2000, 0x2000, CRC(2346f50c) SHA1(a8535fcde0e9782ea61ad18443186fd5a6ebdc7d) )
 	ROM_LOAD( "wink4.bin",    0x4000, 0x2000, CRC(06dd229b) SHA1(9057cf10e9ec4119297c2d40b26f0ce0c1d7b86a) )
@@ -393,8 +392,8 @@ ROM_END
 static DRIVER_INIT( wink )
 {
 	UINT32 i;
-	UINT8 *ROM = memory_region(machine, "maincpu");
-	UINT8 *buffer = alloc_array_or_die(UINT8, 0x8000);
+	UINT8 *ROM = memory_region(REGION_CPU1);
+	UINT8 *buffer = malloc_or_die(0x8000);
 
 	// protection module reverse engineered by HIGHWAYMAN
 

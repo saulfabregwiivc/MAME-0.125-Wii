@@ -116,7 +116,7 @@ PALETTE_INIT( tp84 )
 WRITE8_HANDLER( tp84_spriteram_w )
 {
 	/* the game multiplexes the sprites, so update now */
-	video_screen_update_now(space->machine->primary_screen);
+	video_screen_update_now(machine->primary_screen);
 	tp84_spriteram[offset] = data;
 }
 
@@ -124,7 +124,7 @@ WRITE8_HANDLER( tp84_spriteram_w )
 READ8_HANDLER( tp84_scanline_r )
 {
 	/* reads 1V - 128V */
-	return video_screen_get_vpos(space->machine->primary_screen);
+	return video_screen_get_vpos(machine->primary_screen);
 }
 
 
@@ -153,8 +153,8 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( tp84 )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 }
 
 
@@ -173,7 +173,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int flip_x = ~tp84_spriteram[offs + 2] & 0x40;
 		int flip_y =  tp84_spriteram[offs + 2] & 0x80;
 
-		drawgfx_transmask(bitmap, cliprect, machine->gfx[1], code, color, flip_x, flip_y, x, y,
+		drawgfx(bitmap, machine->gfx[1], code, color, flip_x, flip_y, x, y, cliprect, TRANSPARENCY_PENS,
 				colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, palette_base));
 
 	}
@@ -187,12 +187,12 @@ VIDEO_UPDATE( tp84 )
 
 	if (cliprect->min_y == video_screen_get_visible_area(screen)->min_y)
 	{
-		tilemap_mark_all_tiles_dirty_all(screen->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 
 		tilemap_set_scrollx(bg_tilemap, 0, *tp84_scroll_x);
 		tilemap_set_scrolly(bg_tilemap, 0, *tp84_scroll_y);
 
-		tilemap_set_flip_all(screen->machine, ((*tp84_flipscreen_x & 0x01) ? TILEMAP_FLIPX : 0) |
+		tilemap_set_flip(ALL_TILEMAPS, ((*tp84_flipscreen_x & 0x01) ? TILEMAP_FLIPX : 0) |
 									   ((*tp84_flipscreen_y & 0x01) ? TILEMAP_FLIPY : 0));
 	}
 

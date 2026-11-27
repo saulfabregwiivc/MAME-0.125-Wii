@@ -184,11 +184,11 @@ VIDEO_START( yard )
 	bitmap_format format = video_screen_get_format(machine->primary_screen);
 	const rectangle *visarea = video_screen_get_visible_area(machine->primary_screen);
 
-	bg_tilemap = tilemap_create(machine, yard_get_bg_tile_info, yard_tilemap_scan_rows,  8, 8, 64, 32);
+	bg_tilemap = tilemap_create(yard_get_bg_tile_info, yard_tilemap_scan_rows,  8, 8, 64, 32);
 	tilemap_set_scrolldx(bg_tilemap, visarea->min_x, width - (visarea->max_x + 1));
 	tilemap_set_scrolldy(bg_tilemap, visarea->min_y - 8, height + 16 - (visarea->max_y + 1));
 
-	scroll_panel_bitmap = auto_bitmap_alloc(machine, SCROLL_PANEL_WIDTH, height, format);
+	scroll_panel_bitmap = auto_bitmap_alloc(SCROLL_PANEL_WIDTH, height, format);
 }
 
 
@@ -202,7 +202,7 @@ VIDEO_START( yard )
 WRITE8_HANDLER( yard_flipscreen_w )
 {
 	/* screen flip is handled both by software and hardware */
-	flip_screen_set(space->machine, (data & 0x01) ^ (~input_port_read(space->machine, "DSW2") & 0x01));
+	flip_screen_set((data & 0x01) ^ (~input_port_read(machine, "DSW2") & 0x01));
 
 	coin_counter_w(0, data & 0x02);
 	coin_counter_w(1, data & 0x20);
@@ -216,7 +216,7 @@ WRITE8_HANDLER( yard_flipscreen_w )
  *
  *************************************/
 
-#define DRAW_SPRITE(code, sy) drawgfx_transmask(bitmap, cliprect, machine->gfx[1], code, color, flipx, flipy, sx, sy, colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 512));
+#define DRAW_SPRITE(code, sy) drawgfx(bitmap, machine->gfx[1], code, color, flipx, flipy, sx, sy, cliprect, TRANSPARENCY_PENS, colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 512));
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
 {
@@ -246,7 +246,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			code2 = code1 + 0x40;
 		}
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy2 = 192 - sy1;
@@ -286,16 +286,15 @@ static void draw_panel( running_machine *machine, bitmap_t *bitmap, const rectan
 			0*8, 6*8-1,
 			1*8, 31*8-1
 		};
-		rectangle clip = flip_screen_get(machine) ? clippanelflip : clippanel;
+		rectangle clip = flip_screen_get() ? clippanelflip : clippanel;
 		const rectangle *visarea = video_screen_get_visible_area(machine->primary_screen);
-		int sx = flip_screen_get(machine) ? cliprect->min_x - 8 : cliprect->max_x + 1 - SCROLL_PANEL_WIDTH;
-		int yoffs = flip_screen_get(machine) ? -40 : -16;
+		int sx = flip_screen_get() ? cliprect->min_x - 8 : cliprect->max_x + 1 - SCROLL_PANEL_WIDTH;
+		int yoffs = flip_screen_get() ? -40 : -16;
 
 		clip.min_y += visarea->min_y + yoffs;
 		clip.max_y += visarea->max_y + yoffs;
-		sect_rect(&clip, cliprect);
 
-		copybitmap(bitmap, scroll_panel_bitmap, flip_screen_get(machine), flip_screen_get(machine),
+		copybitmap(bitmap, scroll_panel_bitmap, flip_screen_get(), flip_screen_get(),
 				   sx, visarea->min_y + yoffs, &clip);
 	}
 }

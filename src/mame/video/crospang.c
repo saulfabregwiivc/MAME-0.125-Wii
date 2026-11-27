@@ -176,11 +176,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x-xsproff,y-ysproff + mult * multi,0);
+					x-xsproff,y-ysproff + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 
 			multi--;
 		}
@@ -189,8 +190,8 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 VIDEO_START( crospang )
 {
-	bg_layer = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows,16,16,32,32);
-	fg_layer = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,16,16,32,32);
+	bg_layer = tilemap_create(get_bg_tile_info,tilemap_scan_rows,16,16,32,32);
+	fg_layer = tilemap_create(get_fg_tile_info,tilemap_scan_rows,16,16,32,32);
 
 	tilemap_set_transparent_pen(fg_layer,0);
 	bestri_tilebank = 0;

@@ -1,8 +1,5 @@
 /* Sega Saturn VDP2 */
 
-/*Debug features,remember to zero it if you publish this file.*/
-#define DEBUG_MODE 0
-
 /*
 
 the dirty marking stuff and tile decoding will probably be removed in the end anyway as we'll need custom
@@ -27,54 +24,33 @@ RBG1
 -- other crap
 EXBG (external)
 
------------------------------------------------------------------------------------------------------------
+------------------------------------------------------------------------------------------
 
-Video emulation TODO:
--all games:
- \-priorities (check myfairld,thunt)
- \-complete windows effects
- \-mosaic effect
- \-ODD bit/H/V Counter not yet emulated properly
- \-Reduction enable bits
- \-Check if there are any remaining video registers that are yet to be macroized & added to the rumble.
--batmanfr:
- \-If you reset the game after the character selection screen,when you get again to it there's garbage
-   floating behind Batman.
--elandore:
- \-(BTANB) priorities at the VS. screen apparently is wrong,but it's like this on the Saturn version too.
--hanagumi:
- \-ending screens have corrupt graphics. (*untested*)
--kiwames:
- \-incorrect color emulation for the alpha blended flames on the title screen,it's caused by a schizoid
-   linescroll emulation quirk.
- \-the VDP1 sprites refresh is too slow,causing the "Draw by request" mode to
-   flicker.Moved back to default ATM.
--pblbeach:
- \-Sprites are offset, because it doesn't clear vdp1 local coordinates set by bios,
-   I guess that they are cleared when some vdp1 register is written (kludged for now)
--prikura:
- \-Attract mode presentation has corrupted graphics in various places,probably caused by incomplete
-   framebuffer data delete.
--seabass:
- \-Player sprite is corrupt/missing during movements,caused by incomplete framebuffer switching.
+Notes of Interest:
 
-Notes of Interest & Unclear features:
+-the test mode / bios is drawn with layer NBG3
 
--the test mode / bios is drawn with layer NBG3;
--hanagumi puts a 'RED' dragon logo in tileram (base 0x64000, 4bpp, 8x8 tiles) but
-its not displayed because its priority value is 0.Left-over?
+-hanagumi Puts a 'RED' dragon logo in tileram (base 0x64000, 4bpp, 8x8 tiles) but
+its not displayed in gurus video.Update:It's actually not drawn because its
+priority value is 0.
 
 -scrolling is screen display wise,meaning that a scrolling value is masked with the
-screen resolution size values;
+screen resolution size values.
 
--H-Blank bit is INDIPENDENT of the V-Blank bit...trying to fix enable/disable it during V-Blank period
- causes wrong gameplay speed in Golden Axe:The Duel.
+-VDP1 priorities aren't taken into account yet,for now we fix the priority value to six...
 
--Bitmaps uses transparency pens,examples are:
-\-elandore's energy bars;
-\-mausuke's foreground(the one used on the playfield)
-\-shanhigw's tile-based sprites;
-The transparency pen table is like this:
+-AFAIK Suikoenbu & Winter Heat are the only ST-V games that use Mode 2 as the Color RAM
+format.
+
+-Bitmaps USES transparency pens,examples are:
+elandore's energy bars;
+mausuke's foreground(the one used on the playfield)(I guess that this is also
+alpha-blended);
+shanhigw's tile-based sprites;
+
+for now I've removed black pixels,it isn't 100% right so there MUST BE a better way
+for this...
+Update: some games uses transparent windows,others uses a transparency pen table like this:
 
 |------------------|---------------------|
 | Character count  | Transparency code   |
@@ -85,17 +61,19 @@ The transparency pen table is like this:
 | 32,768 colors    |MSB=0 (bit 15)       |
 | 16,770,000 colors|MSB=0 (bit 31)       |
 |------------------|---------------------|
-In other words,the first three types uses the offset and not the color allocated.
 
--double density interlace setting (LSMD == 3) apparently does a lot of fancy stuff in the graphics sizes.
+In other words,the first three types uses the offset and not the color allocated...
 
--Debug key list(only if you enable the debug mode on top of this file):
+-Debug key list(only on a debug build):
     \-T: NBG3 layer toggle
     \-Y: NBG2 layer toggle
     \-U: NBG1 layer toggle
     \-I: NBG0 layer toggle
     \-O: SPRITE toggle
     \-K: RBG0 layer toggle
+    \-Z: Enables Window processing debug screen
+        \-C: Window 0 toggle
+        \-V: Window 1 toggle
     \-W Decodes the graphics for F4 menu.
     \-M Stores VDP1 ram contents from a file.
     \-N Stores VDP1 ram contents into a file.
@@ -104,27 +82,24 @@ In other words,the first three types uses the offset and not the color allocated
 #include "driver.h"
 #include "eminline.h"
 #include "profiler.h"
-#include "includes/stv.h"
+#include "deprecat.h"
 
 UINT32* stv_vdp2_regs;
 UINT32* stv_vdp2_vram;
+/* this won't be used in the end .. */
+static UINT8*  stv_vdp2_vram_dirty_8x8x4;
+static UINT8*  stv_vdp2_vram_dirty_8x8x8;
 
 static UINT8* stv_vdp2_gfx_decode;
+extern UINT8* stv_vdp1_gfx_decode;
 
 static int stv_vdp2_render_rbg0;
-int stv_hblank,stv_vblank;
-static int stv_odd;
-static int horz_res,vert_res;
 
 UINT32* stv_vdp2_cram;
-
-static void stv_vdp2_dynamic_res_change(running_machine *machine);
-static UINT8 get_hblank(running_machine *machine);
-static int get_vblank_duration(running_machine *machine);
-static int get_hblank_duration(running_machine *machine);
-static UINT8 get_odd_bit(running_machine *machine);
-
-static void refresh_palette_data(running_machine *machine);
+void video_update_vdp1(running_machine *machine);
+int stv_vdp1_start (running_machine *machine);
+static void stv_vdp2_dynamic_res_change(void);
+static void refresh_palette_data(void);
 static int stv_vdp2_window_process(int x,int y);
 static int stv_vdp2_apply_window_on_layer(rectangle *cliprect);
 static void stv_vdp2_get_window0_coordinates(UINT16 *s_x, UINT16 *e_x, UINT16 *s_y, UINT16 *e_y);
@@ -133,13 +108,13 @@ static bitmap_t *stv_vdp2_roz_bitmap[2];
 
 enum
 {
-	STV_TRANSPARENCY_NONE,
-	STV_TRANSPARENCY_PEN,
-	STV_TRANSPARENCY_ADD_BLEND,
-	STV_TRANSPARENCY_ALPHA
+	STV_TRANSPARENCY_NONE		= TRANSPARENCY_NONE,
+	STV_TRANSPARENCY_PEN		= TRANSPARENCY_PEN,
+	STV_TRANSPARENCY_ALPHA		= TRANSPARENCY_ALPHA,
+	STV_TRANSPARENCY_ADD_BLEND  = TRANSPARENCY_MODES
 };
 
-#if DEBUG_MODE
+#ifdef MAME_DEBUG
 #define LOG_VDP2 1
 #define LOG_ROZ 0
 #else
@@ -1292,17 +1267,10 @@ bit->  /----15----|----14----|----13----|----12----|----11----|----10----|----09
 
 /* 180098 - Reduction Enable
  bit-> /----15----|----14----|----13----|----12----|----11----|----10----|----09----|----08----\
-       |    --    |    --    |    --    |    --    |    --    |    --    | N1ZMQT   | N1ZMHF   |
+       |    --    |    --    |    --    |    --    |    --    |    --    |    --    |    --    |
        |----07----|----06----|----05----|----04----|----03----|----02----|----01----|----00----|
-       |    --    |    --    |    --    |    --    |    --    |    --    | N0ZMQT   | N0ZMHF   |
+       |    --    |    --    |    --    |    --    |    --    |    --    |    --    |    --    |
        \----------|----------|----------|----------|----------|----------|----------|---------*/
-
-	#define STV_VDP2_ZMCTL ((stv_vdp2_regs[0x098/4] >> 16)&0x0000ffff)
-
-	#define STV_VDP2_N1ZMQT  ((STV_VDP2_ZMCTL & 0x0200) >> 9)
-	#define STV_VDP2_N1ZMHF  ((STV_VDP2_ZMCTL & 0x0100) >> 8)
-	#define STV_VDP2_N0ZMQT  ((STV_VDP2_ZMCTL & 0x0002) >> 1)
-	#define STV_VDP2_N0ZMHF  ((STV_VDP2_ZMCTL & 0x0001) >> 0)
 
 /* 18009a - Line and Vertical Cell Scroll Control (NBG0, NBG1)
  bit-> /----15----|----14----|----13----|----12----|----11----|----10----|----09----|----08----\
@@ -1345,8 +1313,7 @@ bit->  /----15----|----14----|----13----|----12----|----11----|----10----|----09
        |    --    |    --    |    --    |    --    |    --    |    --    |    --    |    --    |
        \----------|----------|----------|----------|----------|----------|----------|---------*/
 
-	/*bit 2 unused when VRAM = 4 Mbits*/
-	#define STV_VDP2_LSTA0U ((stv_vdp2_regs[0x0a0/4] >> 16)&0x00000003)
+	#define STV_VDP2_LSTA0U ((stv_vdp2_regs[0x0a0/4] >> 16)&0x00000007)
 
 /* 1800a2 - LSTA0L - Line Scroll Table Address (NBG0)
  bit-> /----15----|----14----|----13----|----12----|----11----|----10----|----09----|----08----\
@@ -1364,8 +1331,7 @@ bit->  /----15----|----14----|----13----|----12----|----11----|----10----|----09
        |    --    |    --    |    --    |    --    |    --    |    --    |    --    |    --    |
        \----------|----------|----------|----------|----------|----------|----------|---------*/
 
-	/*bit 2 unused when VRAM = 4 Mbits*/
-	#define STV_VDP2_LSTA1U ((stv_vdp2_regs[0x0a4/4] >> 16)&0x00000003)
+	#define STV_VDP2_LSTA1U ((stv_vdp2_regs[0x0a4/4] >> 16)&0x00000007)
 
 /* 1800a6 - LSTA1L - Line Scroll Table Address (NBG1)
  bit-> /----15----|----14----|----13----|----12----|----11----|----10----|----09----|----08----\
@@ -2069,7 +2035,6 @@ static struct stv_vdp2_tilemap_capabilities
 	UINT8  transparency;
 	UINT8  colour_calculation_enabled;
 	UINT8  colour_depth;
-	UINT8  alpha;
 	UINT8  tile_size;
 	UINT8  bitmap_enable;
 	UINT8  bitmap_size;
@@ -2163,7 +2128,7 @@ static struct _stv_rbg_cache_data
 
 #define mul_fixed32( a, b ) mul_32x32_shift( a, b, 16 )
 
-static void stv_vdp2_fill_rotation_parameter_table( running_machine *machine, UINT8 rot_parameter )
+static void stv_vdp2_fill_rotation_parameter_table( UINT8 rot_parameter )
 {
 	UINT32 address;
 
@@ -2222,10 +2187,10 @@ static void stv_vdp2_fill_rotation_parameter_table( running_machine *machine, UI
 	/*Attempt to show on screen the rotation table*/
 	if(LOG_ROZ == 2)
 	{
-		if(input_code_pressed_once(machine, JOYCODE_Y_UP_SWITCH))
+		if(input_code_pressed_once(JOYCODE_Y_UP_SWITCH))
 			debug.roz++;
 
-		if(input_code_pressed_once(machine, JOYCODE_Y_DOWN_SWITCH))
+		if(input_code_pressed_once(JOYCODE_Y_DOWN_SWITCH))
 			debug.roz--;
 
 		if(debug.roz > 10)
@@ -2392,28 +2357,34 @@ INLINE UINT16 stv_add_blend(UINT16 a, UINT16 b)
 
 }
 
-static void stv_vdp2_drawgfxzoom(
-		bitmap_t *dest_bmp,const rectangle *clip,const gfx_element *gfx,
+static void stv_vdp2_drawgfxzoom( bitmap_t *dest_bmp,const gfx_element *gfx,
 		UINT32 code,UINT32 color,int flipx,int flipy,int sx,int sy,
-		int transparency,int transparent_color,int scalex, int scaley,
-		int sprite_screen_width, int sprite_screen_height, int alpha)
+		const rectangle *clip,int transparency,int transparent_color,int scalex, int scaley,
+		int sprite_screen_width, int sprite_screen_height)
 {
 	rectangle myclip;
 
 	if (!scalex || !scaley) return;
 
-	if (gfx->pen_usage && transparency == STV_TRANSPARENCY_PEN)
+	if (gfx->pen_usage && (transparency == TRANSPARENCY_PEN || transparency == TRANSPARENCY_PENS))
 	{
 		int transmask = 0;
 
-		transmask = 1 << (transparent_color & 0xff);
+		if (transparency == TRANSPARENCY_PEN)
+		{
+			transmask = 1 << (transparent_color & 0xff);
+		}
+		else	/* transparency == TRANSPARENCY_PENS */
+		{
+			transmask = transparent_color;
+		}
 
 		if ((gfx->pen_usage[code] & ~transmask) == 0)
 			/* character is totally transparent, no need to draw */
 			return;
 		else if ((gfx->pen_usage[code] & transmask) == 0)
 			/* character is totally opaque, can disable transparency */
-			transparency = STV_TRANSPARENCY_NONE;
+			transparency = TRANSPARENCY_NONE;
 	}
 
 	/*
@@ -2442,8 +2413,8 @@ static void stv_vdp2_drawgfxzoom(
 
 	if( gfx )
 	{
-		const pen_t *pal = &gfx->machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
-		const UINT8 *source_base = gfx_element_get_data(gfx, code % gfx->total_elements);
+		const pen_t *pal = &Machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
+		UINT8 *source_base = gfx->gfxdata + (code % gfx->total_elements) * gfx->char_modulo;
 
 		//int sprite_screen_height = (scaley*gfx->height+0x8000)>>16;
 		//int sprite_screen_width = (scalex*gfx->width+0x8000)>>16;
@@ -2513,14 +2484,14 @@ static void stv_vdp2_drawgfxzoom(
 			{ /* skip if inner loop doesn't draw anything */
 				int y;
 
-				/* case 0: STV_TRANSPARENCY_NONE */
-				if (transparency == STV_TRANSPARENCY_NONE)
+				/* case 0: TRANSPARENCY_NONE */
+				if (transparency == TRANSPARENCY_NONE)
 				{
 					if (gfx->flags & GFX_ELEMENT_PACKED)
 					{
 						for( y=sy; y<ey; y++ )
 						{
-							const UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
+							UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
 							UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
 
 							int x, x_index = x_index_base;
@@ -2537,7 +2508,7 @@ static void stv_vdp2_drawgfxzoom(
 					{
 						for( y=sy; y<ey; y++ )
 						{
-							const UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
+							UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
 							UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
 
 							int x, x_index = x_index_base;
@@ -2552,14 +2523,14 @@ static void stv_vdp2_drawgfxzoom(
 					}
 				}
 
-				/* case 1: STV_TRANSPARENCY_PEN */
-				if (transparency == STV_TRANSPARENCY_PEN)
+				/* case 1: TRANSPARENCY_PEN */
+				if (transparency == TRANSPARENCY_PEN)
 				{
 					if (gfx->flags & GFX_ELEMENT_PACKED)
 					{
 						for( y=sy; y<ey; y++ )
 						{
-							const UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
+							UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
 							UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
 
 							int x, x_index = x_index_base;
@@ -2577,7 +2548,7 @@ static void stv_vdp2_drawgfxzoom(
 					{
 						for( y=sy; y<ey; y++ )
 						{
-							const UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
+							UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
 							UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
 
 							int x, x_index = x_index_base;
@@ -2593,19 +2564,19 @@ static void stv_vdp2_drawgfxzoom(
 					}
 				}
 
-				/* case 6: STV_TRANSPARENCY_ALPHA */
-				if (transparency == STV_TRANSPARENCY_ALPHA)
+				/* case 6: TRANSPARENCY_ALPHA */
+				if (transparency == TRANSPARENCY_ALPHA)
 				{
 					for( y=sy; y<ey; y++ )
 					{
-						const UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
+						UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
 						UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
 
 						int x, x_index = x_index_base;
 						for( x=sx; x<ex; x++ )
 						{
 							int c = source[x_index>>16];
-							if( c != transparent_color ) dest[x] = alpha_blend_r16(dest[x], pal[c], alpha);
+							if( c != transparent_color ) dest[x] = alpha_blend16(dest[x], pal[c]);
 							x_index += dx;
 						}
 
@@ -2620,7 +2591,7 @@ static void stv_vdp2_drawgfxzoom(
 					{
 						for( y=sy; y<ey; y++ )
 						{
-							const UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
+							UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
 							UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
 
 							int x, x_index = x_index_base;
@@ -2638,7 +2609,7 @@ static void stv_vdp2_drawgfxzoom(
 					{
 						for( y=sy; y<ey; y++ )
 						{
-							const UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
+							UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
 							UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
 
 							int x, x_index = x_index_base;
@@ -2719,8 +2690,8 @@ static void stv_vdp2_compute_color_offset_RGB555_UINT16(UINT16 *rgb, int cor)
 	*rgb = (_r << 10) |  (_g << 5) | _b;
 }
 
-static void stv_vdp2_drawgfx_rgb555( bitmap_t *dest_bmp, const rectangle *clip, UINT32 code, int flipx, int flipy,
-									 int sx, int sy, int transparency, int alpha)
+static void stv_vdp2_drawgfx_rgb555( bitmap_t *dest_bmp, UINT32 code, int flipx, int flipy,
+									 int sx, int sy, const rectangle *clip, int transparency)
 {
 	rectangle myclip;
 	UINT8* gfxdata;
@@ -2808,7 +2779,7 @@ static void stv_vdp2_drawgfx_rgb555( bitmap_t *dest_bmp, const rectangle *clip, 
 
 			for( y=sy; y<ey; y++ )
 			{
-				const UINT8 *source = gfxdata + (y_index>>16)*16;
+				UINT8 *source = gfxdata + (y_index>>16)*16;
 				UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
 				UINT16 data;
 
@@ -2818,7 +2789,7 @@ static void stv_vdp2_drawgfx_rgb555( bitmap_t *dest_bmp, const rectangle *clip, 
 					int r,g,b;
 
 					data = (source[(x_index>>16)*2] << 8) | source[(x_index>>16)*2+1];
-					t_pen = (data & 0x8000) || ( transparency == STV_TRANSPARENCY_NONE );
+					t_pen = (data & 0x8000) || ( transparency == TRANSPARENCY_NONE );
 					if (t_pen)
 					{
 						b = (data & 0x7c00) >> 10;
@@ -2827,8 +2798,8 @@ static void stv_vdp2_drawgfx_rgb555( bitmap_t *dest_bmp, const rectangle *clip, 
 						if(stv2_current_tilemap.fade_control & 1)
 							stv_vdp2_compute_color_offset_RGB555(&r,&g,&b,stv2_current_tilemap.fade_control & 2);
 
-						if ( transparency == STV_TRANSPARENCY_ALPHA )
-							dest[x] = alpha_blend_r16( dest[x], b | g << 5 | r << 10, alpha );
+						if ( transparency == TRANSPARENCY_ALPHA )
+							dest[x] = alpha_blend16( dest[x], b | g << 5 | r << 10 );
 						else
 							dest[x] = b | g << 5 | r << 10;
 					}
@@ -2858,8 +2829,10 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 	static UINT16 *destline;
 	UINT16 pal_color_offset = 0;
 	UINT8* gfxdatalow, *gfxdatahigh;
+
 	/*Window effect 1=no draw*/
-	int tw = 0;
+	int tw;
+
 	/*Transparency code 1=opaque,0=transparent*/
 	int t_pen;
 	if (!stv2_current_tilemap.enabled) return;
@@ -2922,26 +2895,26 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 					if(tw == 0)
 					{
 						t_pen = (((gfxdata[0] & 0x0f) >> 0) != 0) ? (1) : (0);
-						if(stv2_current_tilemap.transparency == STV_TRANSPARENCY_NONE) t_pen = 1;
+						if(stv2_current_tilemap.transparency == TRANSPARENCY_NONE) t_pen = 1;
 						if(t_pen)
 						{
 							if ( stv2_current_tilemap.colour_calculation_enabled == 0 )
 								*BITMAP_ADDR16(bitmap, ycnt, xcnt+1) = machine->pens[((gfxdata[0] & 0x0f) >> 0) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset];
 							else
-								*BITMAP_ADDR16(bitmap, ycnt, xcnt+1) = alpha_blend_r16(*BITMAP_ADDR16(bitmap, ycnt, xcnt+1), machine->pens[((gfxdata[0] & 0x0f) >> 0) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset], stv2_current_tilemap.alpha);
+								*BITMAP_ADDR16(bitmap, ycnt, xcnt+1) = alpha_blend16(*BITMAP_ADDR16(bitmap, ycnt, xcnt+1), machine->pens[((gfxdata[0] & 0x0f) >> 0) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset]);
 						}
 					}
 					tw = stv_vdp2_window_process(xcnt,ycnt);
 					if(tw == 0)
 					{
 						t_pen = (((gfxdata[0] & 0xf0) >> 4) != 0) ? (1) : (0);
-						if(stv2_current_tilemap.transparency == STV_TRANSPARENCY_NONE) t_pen = 1;
+						if(stv2_current_tilemap.transparency == TRANSPARENCY_NONE) t_pen = 1;
 						if(t_pen)
 						{
 							if ( stv2_current_tilemap.colour_calculation_enabled == 0 )
 								*BITMAP_ADDR16(bitmap, ycnt, xcnt) = machine->pens[((gfxdata[0] & 0xf0) >> 4) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset];
 							else
-								*BITMAP_ADDR16(bitmap, ycnt, xcnt) = alpha_blend_r16(*BITMAP_ADDR16(bitmap, ycnt, xcnt), machine->pens[((gfxdata[0] & 0xf0) >> 4) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset], stv2_current_tilemap.alpha);
+								*BITMAP_ADDR16(bitmap, ycnt, xcnt) = alpha_blend16(*BITMAP_ADDR16(bitmap, ycnt, xcnt), machine->pens[((gfxdata[0] & 0x0f) >> 0) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset]);
 						}
 					}
 					gfxdata++;
@@ -2952,7 +2925,7 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 		case 1:
 			if ( stv2_current_tilemap.incx == 0x10000 && stv2_current_tilemap.incy == 0x10000 )
 			{
-				//int gfx_wraparound = -1;
+				int gfx_wraparound = -1;
 
 				gfxdata += xlinesize*cliprect->min_y;
 
@@ -2965,20 +2938,14 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 						tw = stv_vdp2_window_process(xcnt,ycnt);
 						if(tw == 0)
 						{
-							//60aee2c = $0013 at @605d838
 							t_pen = ((gfxdata[xs] & 0xff) != 0) ? (1) : (0);
-							if(stv2_current_tilemap.transparency == STV_TRANSPARENCY_NONE) t_pen = 1;
+							if(stv2_current_tilemap.transparency == TRANSPARENCY_NONE) t_pen = 1;
 							if(t_pen)
-							{
-								if ( stv2_current_tilemap.colour_calculation_enabled == 0 )
-									*BITMAP_ADDR16(bitmap, ycnt, xcnt) = machine->pens[(gfxdata[xs] & 0xff) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset];
-								else
-									*BITMAP_ADDR16(bitmap, ycnt, xcnt) = alpha_blend_r16(*BITMAP_ADDR16(bitmap, ycnt, xcnt), machine->pens[(gfxdata[xs] & 0xff) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset], stv2_current_tilemap.alpha);
-							}
+								*BITMAP_ADDR16(bitmap, ycnt, xcnt) = machine->pens[(gfxdata[xs] & 0xff) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset];
 						}
 						if ( (gfxdata + xs) >= gfxdatahigh )
 						{
-							//gfx_wraparound = (ycnt << 16) | xcnt;
+							gfx_wraparound = (ycnt << 16) | xcnt;
 							gfxdata = gfxdatalow - xs;
 						}
 					}
@@ -3010,14 +2977,9 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 						if(tw == 0)
 						{
 							t_pen = ((gfxdata[xs] & 0xff) != 0) ? 1 : 0;
-							if(stv2_current_tilemap.transparency == STV_TRANSPARENCY_NONE) t_pen = 1;
+							if(stv2_current_tilemap.transparency == TRANSPARENCY_NONE) t_pen = 1;
 							if(t_pen)
-							{
-								if ( stv2_current_tilemap.colour_calculation_enabled == 0 )
-									*BITMAP_ADDR16(bitmap, ycnt, xcnt) = machine->pens[(gfxdata[xs] & 0xff) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset];
-								else
-									*BITMAP_ADDR16(bitmap, ycnt, xcnt) = alpha_blend_r16(*BITMAP_ADDR16(bitmap, ycnt, xcnt), machine->pens[(gfxdata[xs] & 0xff) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset], stv2_current_tilemap.alpha);
-							}
+								*BITMAP_ADDR16(bitmap, ycnt, xcnt) = machine->pens[(gfxdata[xs] & 0xff) | (stv2_current_tilemap.bitmap_palette_number * 0x100) | pal_color_offset];
 						}
 
 						if ( (gfxdata + xs) >= gfxdatahigh ) gfxdata = gfxdatalow;
@@ -3035,14 +2997,9 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 					if(tw == 0)
 					{
 						t_pen = ((((gfxdata[0] & 0x07) * 0x100) | (gfxdata[1] & 0xff)) != 0) ? (1) : (0);
-						if(stv2_current_tilemap.transparency == STV_TRANSPARENCY_NONE) t_pen = 1;
+						if(stv2_current_tilemap.transparency == TRANSPARENCY_NONE) t_pen = 1;
 						if(t_pen)
-						{
-							if ( stv2_current_tilemap.colour_calculation_enabled == 0 )
-								*BITMAP_ADDR16(bitmap, ycnt, xcnt) = machine->pens[((gfxdata[0] & 0x07) * 0x100) | (gfxdata[1] & 0xff) | pal_color_offset];
-							else
-								*BITMAP_ADDR16(bitmap, ycnt, xcnt) = alpha_blend_r16(*BITMAP_ADDR16(bitmap, ycnt, xcnt), machine->pens[((gfxdata[0] & 0x07) * 0x100) | (gfxdata[1] & 0xff) | pal_color_offset], stv2_current_tilemap.alpha);
-						}
+							*BITMAP_ADDR16(bitmap, ycnt, xcnt) = machine->pens[((gfxdata[0] & 0x07) * 0x100) | (gfxdata[1] & 0xff) | pal_color_offset];
 					}
 
 					gfxdata+=2;
@@ -3072,7 +3029,7 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 						int r,g,b;
 						int xs = xcnt & xsizemask;
 
-						t_pen = ((gfxdata[2*xs] & 0x80) >> 7) || (stv2_current_tilemap.transparency == STV_TRANSPARENCY_NONE);
+						t_pen = ((gfxdata[2*xs] & 0x80) >> 7) || (stv2_current_tilemap.transparency == TRANSPARENCY_NONE);
 						if (!t_pen) continue;
 						b = ((gfxdata[2*xs] & 0x7c) >> 2);
 						g = ((gfxdata[2*xs] & 0x03) << 3) | ((gfxdata[2*xs+1] & 0xe0) >> 5);
@@ -3085,7 +3042,7 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 							if ( stv2_current_tilemap.colour_calculation_enabled == 0 )
 								destline[xcnt] = b | g << 5 | r << 10;
 							else
-								destline[xcnt] = alpha_blend_r16( destline[xcnt], b | g << 5 | r << 10, stv2_current_tilemap.alpha );
+								destline[xcnt] = alpha_blend16( destline[xcnt], b | g << 5 | r << 10 );
 						}
 
 						if ( (gfxdata + 2*xs) >= gfxdatahigh ) gfxdata = gfxdatalow;
@@ -3099,7 +3056,6 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 			else
 			{
 				int xx, xs, yy=0;
-
 				for (ycnt = cliprect->min_y; ycnt <= cliprect->max_y; yy+=stv2_current_tilemap.incy, ycnt++ )
 				{
 					gfxdata += xlinesize*(yy>>16);
@@ -3113,7 +3069,7 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 
 						xs = xx >> 16;
 						t_pen = ((gfxdata[2*xs] & 0x80) >> 7);
-						if(stv2_current_tilemap.transparency == STV_TRANSPARENCY_NONE) t_pen = 1;
+						if(stv2_current_tilemap.transparency == TRANSPARENCY_NONE) t_pen = 1;
 						b = ((gfxdata[2*xs] & 0x7c) >> 2);
 						g = ((gfxdata[2*xs] & 0x03) << 3) | ((gfxdata[2*xs+1] & 0xe0) >> 5);
 						r = ((gfxdata[2*xs+1] & 0x1f));
@@ -3125,7 +3081,7 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 							if(t_pen)
 							{
 								if ( stv2_current_tilemap.colour_calculation_enabled == 1 )
-									destline[xcnt] = alpha_blend_r16( destline[xcnt], b | g << 5 | r << 10, stv2_current_tilemap.alpha );
+									destline[xcnt] = alpha_blend16( destline[xcnt], b | g << 5 | r << 10 );
 								else
 									destline[xcnt] = b | g << 5 | r << 10;
 							}
@@ -3133,9 +3089,7 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 
 						if ( (gfxdata + 2*xs) >= gfxdatahigh ) gfxdata = gfxdatalow;
 					}
-					/*Guess: myfairlady needs that the vertical resolution is doubled because it's using the double density mode.*/
-					if(STV_VDP2_LSMD == 3) { gfxdata += xlinesize*(yy>>16); }
-					else 				   { gfxdata += xlinesize; }
+					gfxdata += xlinesize;
 					if ( gfxdata >= gfxdatahigh ) gfxdata = gfxdatalow + (gfxdata - gfxdatahigh);
 				}
 			}
@@ -3157,7 +3111,7 @@ static void stv_vdp2_draw_basic_bitmap(running_machine *machine, bitmap_t *bitma
 					int r,g,b;
 
 					t_pen = ((gfxdata[0] & 0x80) >> 7);
-					if(stv2_current_tilemap.transparency == STV_TRANSPARENCY_NONE) t_pen = 1;
+					if(stv2_current_tilemap.transparency == TRANSPARENCY_NONE) t_pen = 1;
 
 					/*TODO: 8bpp*/
 					b = (gfxdata[1] & 0xf8) >> 3;
@@ -3388,7 +3342,7 @@ static void stv_vdp2_draw_basic_tilemap(running_machine *machine, bitmap_t *bitm
 		}
 		else
 		{
-			stv2_current_tilemap.transparency = STV_TRANSPARENCY_ALPHA;
+			stv2_current_tilemap.transparency = TRANSPARENCY_ALPHA;
 		}
 	}
 
@@ -3555,7 +3509,7 @@ static void stv_vdp2_draw_basic_tilemap(running_machine *machine, bitmap_t *bitm
 	}
 
 	/* other bits */
-	//stv2_current_tilemap.trans_enabled = stv2_current_tilemap.trans_enabled ? STV_TRANSPARENCY_NONE : STV_TRANSPARENCY_PEN;
+	//stv2_current_tilemap.trans_enabled = stv2_current_tilemap.trans_enabled ? TRANSPARENCY_NONE : TRANSPARENCY_PEN;
 	stv2_current_tilemap.scrollx &= mppixels_x-1;
 	stv2_current_tilemap.scrolly &= mppixels_y-1;
 
@@ -3597,7 +3551,6 @@ static void stv_vdp2_draw_basic_tilemap(running_machine *machine, bitmap_t *bitm
 
 		for (x = 0; x<mptiles_x; x++) {
 			int xpageoffs;
-			int tilecodespacing = 1;
 
 			if ( x == 0 )
 			{
@@ -3678,17 +3631,44 @@ static void stv_vdp2_draw_basic_tilemap(running_machine *machine, bitmap_t *bitm
 
 			if (stv2_current_tilemap.colour_depth == 1)
 			{
+				UINT8 gfx_mem_offset = (tilecode & 0x1) ? 0x20 : 0x0;
+
+				tilecode = tilecode >> 1;
 				gfx = 2;
 				pal = pal >>4;
-				tilecode &=0x7fff;
-				if (tilecode == 0x7fff) tilecode--;	/* prevents crash but unsure what should happen; wrapping? */
-				tilecodespacing = 2;
+
+				/* do a bit of tile decoding */
+				tilecode &=0x3fff;
+				if (stv2_current_tilemap.tile_size==1)
+				{ /* we're treating 16x16 tiles as 4 8x8's atm */
+					if (stv_vdp2_vram_dirty_8x8x8[tilecode] == 1) { stv_vdp2_vram_dirty_8x8x8[tilecode] = 0; decodechar(machine->gfx[2], tilecode,  stv_vdp2_gfx_decode + gfx_mem_offset); };
+					if (stv_vdp2_vram_dirty_8x8x8[tilecode+1] == 1) { stv_vdp2_vram_dirty_8x8x8[tilecode+1] = 0; decodechar(machine->gfx[2], tilecode+1,  stv_vdp2_gfx_decode + gfx_mem_offset); };
+					if (stv_vdp2_vram_dirty_8x8x8[tilecode+2] == 1) { stv_vdp2_vram_dirty_8x8x8[tilecode+2] = 0; decodechar(machine->gfx[2], tilecode+2,  stv_vdp2_gfx_decode + gfx_mem_offset); };
+					if (stv_vdp2_vram_dirty_8x8x8[tilecode+3] == 1) { stv_vdp2_vram_dirty_8x8x8[tilecode+3] = 0; decodechar(machine->gfx[2], tilecode+3,  stv_vdp2_gfx_decode + gfx_mem_offset); };
+				}
+				else
+				{
+					if (stv_vdp2_vram_dirty_8x8x8[tilecode] == 1) { stv_vdp2_vram_dirty_8x8x8[tilecode] = 0; decodechar(machine->gfx[2], tilecode,  stv_vdp2_gfx_decode + gfx_mem_offset); };
+				}
+
 			}
 			else if (stv2_current_tilemap.colour_depth == 0)
 			{
 				gfx = 0;
+
+				/* do a bit of tile decoding */
 				tilecode &=0x7fff;
-				tilecodespacing = 1;
+				if (stv2_current_tilemap.tile_size==1)
+				{ /* we're treating 16x16 tiles as 4 8x8's atm */
+					if (stv_vdp2_vram_dirty_8x8x4[tilecode] == 1) { stv_vdp2_vram_dirty_8x8x4[tilecode] = 0; decodechar(machine->gfx[0], tilecode,  stv_vdp2_gfx_decode); };
+					if (stv_vdp2_vram_dirty_8x8x4[tilecode+1] == 1) { stv_vdp2_vram_dirty_8x8x4[tilecode+1] = 0; decodechar(machine->gfx[0], tilecode+1,  stv_vdp2_gfx_decode); };
+					if (stv_vdp2_vram_dirty_8x8x4[tilecode+2] == 1) { stv_vdp2_vram_dirty_8x8x4[tilecode+2] = 0; decodechar(machine->gfx[0], tilecode+2,  stv_vdp2_gfx_decode); };
+					if (stv_vdp2_vram_dirty_8x8x4[tilecode+3] == 1) { stv_vdp2_vram_dirty_8x8x4[tilecode+3] = 0; decodechar(machine->gfx[0], tilecode+3,  stv_vdp2_gfx_decode); };
+				}
+				else
+				{
+					if (stv_vdp2_vram_dirty_8x8x4[tilecode] == 1) { stv_vdp2_vram_dirty_8x8x4[tilecode] = 0; decodechar(machine->gfx[0], tilecode,  stv_vdp2_gfx_decode); };
+				}
 			}
 /* TILES ARE NOW DECODED */
 
@@ -3704,15 +3684,15 @@ static void stv_vdp2_draw_basic_tilemap(running_machine *machine, bitmap_t *bitm
 				if (stv2_current_tilemap.tile_size==1)
 				{
 					/* normal */
-					stv_vdp2_drawgfxzoom(bitmap,cliprect,machine->gfx[gfx],tilecode+(0+(flipyx&1)+(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,drawxpos >> 16, drawypos >> 16,stv2_current_tilemap.transparency,0,scalex,scaley,SCR_TILESIZE_X, SCR_TILESIZE_Y,stv2_current_tilemap.alpha);
-					stv_vdp2_drawgfxzoom(bitmap,cliprect,machine->gfx[gfx],tilecode+(1-(flipyx&1)+(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,(drawxpos+tilesizex) >> 16,drawypos >> 16,stv2_current_tilemap.transparency,0,scalex,scaley,SCR_TILESIZE_X1(tilesizex), SCR_TILESIZE_Y,stv2_current_tilemap.alpha);
-					stv_vdp2_drawgfxzoom(bitmap,cliprect,machine->gfx[gfx],tilecode+(2+(flipyx&1)-(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,drawxpos >> 16,(drawypos+tilesizey) >> 16,stv2_current_tilemap.transparency,0,scalex,scaley,SCR_TILESIZE_X, SCR_TILESIZE_Y1(tilesizey),stv2_current_tilemap.alpha);
-					stv_vdp2_drawgfxzoom(bitmap,cliprect,machine->gfx[gfx],tilecode+(3-(flipyx&1)-(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,(drawxpos+tilesizex)>> 16,(drawypos+tilesizey) >> 16,stv2_current_tilemap.transparency,0,scalex,scaley,SCR_TILESIZE_X1(tilesizex), SCR_TILESIZE_Y1(tilesizey),stv2_current_tilemap.alpha);
+					stv_vdp2_drawgfxzoom(bitmap,machine->gfx[gfx],tilecode+0+(flipyx&1)+(flipyx&2),pal,flipyx&1,flipyx&2,drawxpos >> 16, drawypos >> 16,cliprect,stv2_current_tilemap.transparency,0,scalex,scaley,SCR_TILESIZE_X, SCR_TILESIZE_Y);
+					stv_vdp2_drawgfxzoom(bitmap,machine->gfx[gfx],tilecode+1-(flipyx&1)+(flipyx&2),pal,flipyx&1,flipyx&2,(drawxpos+tilesizex) >> 16,drawypos >> 16,cliprect,stv2_current_tilemap.transparency,0,scalex,scaley,SCR_TILESIZE_X1(tilesizex), SCR_TILESIZE_Y);
+					stv_vdp2_drawgfxzoom(bitmap,machine->gfx[gfx],tilecode+2+(flipyx&1)-(flipyx&2),pal,flipyx&1,flipyx&2,drawxpos >> 16,(drawypos+tilesizey) >> 16,cliprect,stv2_current_tilemap.transparency,0,scalex,scaley,SCR_TILESIZE_X, SCR_TILESIZE_Y1(tilesizey));
+					stv_vdp2_drawgfxzoom(bitmap,machine->gfx[gfx],tilecode+3-(flipyx&1)-(flipyx&2),pal,flipyx&1,flipyx&2,(drawxpos+tilesizex)>> 16,(drawypos+tilesizey) >> 16,cliprect,stv2_current_tilemap.transparency,0,scalex,scaley,SCR_TILESIZE_X1(tilesizex), SCR_TILESIZE_Y1(tilesizey));
 
 				}
 				else
 				{
-					stv_vdp2_drawgfxzoom(bitmap,cliprect,machine->gfx[gfx],tilecode,pal,flipyx&1,flipyx&2, drawxpos >> 16, drawypos >> 16,stv2_current_tilemap.transparency,0,scalex,scaley,SCR_TILESIZE_X,SCR_TILESIZE_Y,stv2_current_tilemap.alpha);
+					stv_vdp2_drawgfxzoom(bitmap,machine->gfx[gfx],tilecode,pal,flipyx&1,flipyx&2, drawxpos >> 16, drawypos >> 16,cliprect,stv2_current_tilemap.transparency,0,scalex,scaley,SCR_TILESIZE_X,SCR_TILESIZE_Y);
 				}
 			}
 			else
@@ -3725,28 +3705,19 @@ static void stv_vdp2_draw_basic_tilemap(running_machine *machine, bitmap_t *bitm
 					if ( stv2_current_tilemap.colour_depth == 3 )
 					{
 						/* normal */
-						stv_vdp2_drawgfx_rgb555(bitmap,cliprect,tilecode+(0+(flipyx&1)+(flipyx&2))*4,flipyx&1,flipyx&2,drawxpos, drawypos,stv2_current_tilemap.transparency,stv2_current_tilemap.alpha);
-						stv_vdp2_drawgfx_rgb555(bitmap,cliprect,tilecode+(1-(flipyx&1)+(flipyx&2))*4,flipyx&1,flipyx&2,drawxpos+8,drawypos,stv2_current_tilemap.transparency,stv2_current_tilemap.alpha);
-						stv_vdp2_drawgfx_rgb555(bitmap,cliprect,tilecode+(2+(flipyx&1)-(flipyx&2))*4,flipyx&1,flipyx&2,drawxpos,drawypos+8,stv2_current_tilemap.transparency,stv2_current_tilemap.alpha);
-						stv_vdp2_drawgfx_rgb555(bitmap,cliprect,tilecode+(3-(flipyx&1)-(flipyx&2))*4,flipyx&1,flipyx&2,drawxpos+8,drawypos+8,stv2_current_tilemap.transparency,stv2_current_tilemap.alpha);
-
-					}
-					else if (stv2_current_tilemap.transparency == STV_TRANSPARENCY_ALPHA)
-					{
-						/* alpha */
-						drawgfx_alpha(bitmap,cliprect,machine->gfx[gfx],tilecode+(0+(flipyx&1)+(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,drawxpos, drawypos,0,stv2_current_tilemap.alpha);
-						drawgfx_alpha(bitmap,cliprect,machine->gfx[gfx],tilecode+(1-(flipyx&1)+(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,drawxpos+8,drawypos,0,stv2_current_tilemap.alpha);
-						drawgfx_alpha(bitmap,cliprect,machine->gfx[gfx],tilecode+(2+(flipyx&1)-(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,drawxpos,drawypos+8,0,stv2_current_tilemap.alpha);
-						drawgfx_alpha(bitmap,cliprect,machine->gfx[gfx],tilecode+(3-(flipyx&1)-(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,drawxpos+8,drawypos+8,0,stv2_current_tilemap.alpha);
+						stv_vdp2_drawgfx_rgb555(bitmap,tilecode+(0+(flipyx&1)+(flipyx&2))*4,flipyx&1,flipyx&2,drawxpos, drawypos,cliprect,stv2_current_tilemap.transparency);
+						stv_vdp2_drawgfx_rgb555(bitmap,tilecode+(1-(flipyx&1)+(flipyx&2))*4,flipyx&1,flipyx&2,drawxpos+8,drawypos,cliprect,stv2_current_tilemap.transparency);
+						stv_vdp2_drawgfx_rgb555(bitmap,tilecode+(2+(flipyx&1)-(flipyx&2))*4,flipyx&1,flipyx&2,drawxpos,drawypos+8,cliprect,stv2_current_tilemap.transparency);
+						stv_vdp2_drawgfx_rgb555(bitmap,tilecode+(3-(flipyx&1)-(flipyx&2))*4,flipyx&1,flipyx&2,drawxpos+8,drawypos+8,cliprect,stv2_current_tilemap.transparency);
 
 					}
 					else
 					{
 						/* normal */
-						drawgfx_transpen(bitmap,cliprect,machine->gfx[gfx],tilecode+(0+(flipyx&1)+(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,drawxpos, drawypos,(stv2_current_tilemap.transparency==STV_TRANSPARENCY_PEN)?0:-1);
-						drawgfx_transpen(bitmap,cliprect,machine->gfx[gfx],tilecode+(1-(flipyx&1)+(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,drawxpos+8,drawypos,(stv2_current_tilemap.transparency==STV_TRANSPARENCY_PEN)?0:-1);
-						drawgfx_transpen(bitmap,cliprect,machine->gfx[gfx],tilecode+(2+(flipyx&1)-(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,drawxpos,drawypos+8,(stv2_current_tilemap.transparency==STV_TRANSPARENCY_PEN)?0:-1);
-						drawgfx_transpen(bitmap,cliprect,machine->gfx[gfx],tilecode+(3-(flipyx&1)-(flipyx&2))*tilecodespacing,pal,flipyx&1,flipyx&2,drawxpos+8,drawypos+8,(stv2_current_tilemap.transparency==STV_TRANSPARENCY_PEN)?0:-1);
+						drawgfx(bitmap,machine->gfx[gfx],tilecode+0+(flipyx&1)+(flipyx&2),pal,flipyx&1,flipyx&2,drawxpos, drawypos,cliprect,stv2_current_tilemap.transparency,0);
+						drawgfx(bitmap,machine->gfx[gfx],tilecode+1-(flipyx&1)+(flipyx&2),pal,flipyx&1,flipyx&2,drawxpos+8,drawypos,cliprect,stv2_current_tilemap.transparency,0);
+						drawgfx(bitmap,machine->gfx[gfx],tilecode+2+(flipyx&1)-(flipyx&2),pal,flipyx&1,flipyx&2,drawxpos,drawypos+8,cliprect,stv2_current_tilemap.transparency,0);
+						drawgfx(bitmap,machine->gfx[gfx],tilecode+3-(flipyx&1)-(flipyx&2),pal,flipyx&1,flipyx&2,drawxpos+8,drawypos+8,cliprect,stv2_current_tilemap.transparency,0);
 
 					}
 				}
@@ -3754,14 +3725,11 @@ static void stv_vdp2_draw_basic_tilemap(running_machine *machine, bitmap_t *bitm
 				{
 					if ( stv2_current_tilemap.colour_depth == 3 )
 					{
-						stv_vdp2_drawgfx_rgb555(bitmap,cliprect,tilecode,flipyx&1,flipyx&2,drawxpos,drawypos,stv2_current_tilemap.transparency,stv2_current_tilemap.alpha);
+						stv_vdp2_drawgfx_rgb555(bitmap,tilecode,flipyx&1,flipyx&2,drawxpos,drawypos,cliprect,stv2_current_tilemap.transparency);
 					}
 					else
 					{
-						if (stv2_current_tilemap.transparency == STV_TRANSPARENCY_ALPHA)
-							drawgfx_alpha(bitmap,cliprect,machine->gfx[gfx],tilecode,pal,flipyx&1,flipyx&2, drawxpos, drawypos,0,stv2_current_tilemap.alpha);
-						else
-							drawgfx_transpen(bitmap,cliprect,machine->gfx[gfx],tilecode,pal,flipyx&1,flipyx&2, drawxpos, drawypos,(stv2_current_tilemap.transparency==STV_TRANSPARENCY_PEN)?0:-1);
+						drawgfx(bitmap,machine->gfx[gfx],tilecode,pal,flipyx&1,flipyx&2, drawxpos, drawypos,cliprect,stv2_current_tilemap.transparency,0);
 					}
 				}
 				drawxpos = olddrawxpos;
@@ -3977,14 +3945,12 @@ static void stv_vdp2_check_tilemap(running_machine *machine, bitmap_t *bitmap, c
 
 	if (stv2_current_tilemap.bitmap_enable) // this layer is a bitmap
 	{
-		/*elandore doesn't like current cliprect code,will be worked on...*/
-		if ( window_applied && stv2_current_tilemap.colour_depth != 0)
+		if ( window_applied )
 			stv2_current_tilemap.window_control = 0;
 		stv_vdp2_draw_basic_bitmap(machine, bitmap, &mycliprect);
 	}
 	else
 	{
-
 		stv_vdp2_draw_basic_tilemap(machine, bitmap, &mycliprect);
 
 		if((stv2_current_tilemap.window_control & 6) != 0 && VDP2_ERR(1))
@@ -4119,7 +4085,7 @@ static void stv_vdp2_copy_roz_bitmap(bitmap_t *bitmap,
 		}
 		else
 		{
-			stv2_current_tilemap.transparency = STV_TRANSPARENCY_ALPHA;
+			stv2_current_tilemap.transparency = TRANSPARENCY_ALPHA;
 		}
 	}
 
@@ -4258,14 +4224,14 @@ static void stv_vdp2_copy_roz_bitmap(bitmap_t *bitmap,
 					stv_vdp2_compute_color_offset_RGB555_UINT16(&pix,stv2_current_tilemap.fade_control & 2);
 				switch( stv2_current_tilemap.transparency )
 				{
-					case STV_TRANSPARENCY_PEN:
+					case TRANSPARENCY_PEN:
 						if ( pix != 0x0000 ) line[hcnt] = pix;
 						break;
-					case STV_TRANSPARENCY_NONE:
+					case TRANSPARENCY_NONE:
 						line[hcnt] = pix;
 						break;
-					case STV_TRANSPARENCY_ALPHA:
-						if ( pix != 0x000 ) line[hcnt] = alpha_blend_r16( line[hcnt], pix, stv2_current_tilemap.alpha );
+					case TRANSPARENCY_ALPHA:
+						if ( pix != 0x000 ) line[hcnt] = alpha_blend16( line[hcnt], pix );
 						break;
 					case STV_TRANSPARENCY_ADD_BLEND:
 						if ( pix != 0x0000 ) line[hcnt] = stv_add_blend( line[hcnt], pix );
@@ -4350,14 +4316,14 @@ static void stv_vdp2_copy_roz_bitmap(bitmap_t *bitmap,
 					stv_vdp2_compute_color_offset_RGB555_UINT16(&pix,stv2_current_tilemap.fade_control & 2);
 				switch( stv2_current_tilemap.transparency )
 				{
-					case STV_TRANSPARENCY_PEN:
+					case TRANSPARENCY_PEN:
 						if ( pix != 0x0000 ) line[hcnt] = pix;
 						break;
-					case STV_TRANSPARENCY_NONE:
+					case TRANSPARENCY_NONE:
 						line[hcnt] = pix;
 						break;
-					case STV_TRANSPARENCY_ALPHA:
-						if ( pix != 0x000 ) line[hcnt] = alpha_blend_r16( line[hcnt], pix, stv2_current_tilemap.alpha );
+					case TRANSPARENCY_ALPHA:
+						if ( pix != 0x000 ) line[hcnt] = alpha_blend16( line[hcnt], pix );
 						break;
 					case STV_TRANSPARENCY_ADD_BLEND:
 						if ( pix != 0x0000 ) line[hcnt] = stv_add_blend( line[hcnt], pix );
@@ -4392,7 +4358,7 @@ static void stv_vdp2_draw_NBG0(running_machine *machine, bitmap_t *bitmap, const
 	if ( STV_VDP2_N0CCEN )
 	{
 		stv2_current_tilemap.colour_calculation_enabled = 1;
-		stv2_current_tilemap.alpha = ((UINT16)(0x1f-STV_VDP2_N0CCRT)*0xff)/0x1f;
+		alpha_set_level( ((UINT16)(0x1f-STV_VDP2_N0CCRT)*0xff)/0x1f);
 	}
 	else
 	{
@@ -4400,11 +4366,11 @@ static void stv_vdp2_draw_NBG0(running_machine *machine, bitmap_t *bitmap, const
 	}
 	if ( STV_VDP2_N0TPON == 0 )
 	{
-		stv2_current_tilemap.transparency = STV_TRANSPARENCY_PEN;
+		stv2_current_tilemap.transparency = TRANSPARENCY_PEN;
 	}
 	else
 	{
-		stv2_current_tilemap.transparency = STV_TRANSPARENCY_NONE;
+		stv2_current_tilemap.transparency = TRANSPARENCY_NONE;
 	}
 	stv2_current_tilemap.colour_depth = STV_VDP2_N0CHCN;
 	stv2_current_tilemap.tile_size = STV_VDP2_N0CHSZ;
@@ -4431,7 +4397,7 @@ static void stv_vdp2_draw_NBG0(running_machine *machine, bitmap_t *bitmap, const
 	stv2_current_tilemap.incy = STV_VDP2_ZMYN0;
 
 	stv2_current_tilemap.linescroll_enable = STV_VDP2_N0LSCX;
-	stv2_current_tilemap.linescroll_interval = (((STV_VDP2_LSMD & 3) == 2) ? (2) : (1)) << (STV_VDP2_N0LSS);
+	stv2_current_tilemap.linescroll_interval = 1 << (STV_VDP2_N0LSS);
 	stv2_current_tilemap.linescroll_table_address = ((STV_VDP2_LSTA0U << 16) | STV_VDP2_LSTA0L) * 2;
 	stv2_current_tilemap.vertical_linescroll_enable = STV_VDP2_N0LSCY;
 	stv2_current_tilemap.linezoom_enable = STV_VDP2_N0LZMX;
@@ -4482,7 +4448,7 @@ static void stv_vdp2_draw_NBG1(running_machine *machine, bitmap_t *bitmap, const
 	if ( STV_VDP2_N1CCEN )
 	{
 		stv2_current_tilemap.colour_calculation_enabled = 1;
-		stv2_current_tilemap.alpha = ((UINT16)(0x1f-STV_VDP2_N1CCRT)*0xff)/0x1f;
+		alpha_set_level( ((UINT16)(0x1f-STV_VDP2_N1CCRT)*0xff)/0x1f);
 	}
 	else
 	{
@@ -4490,11 +4456,11 @@ static void stv_vdp2_draw_NBG1(running_machine *machine, bitmap_t *bitmap, const
 	}
 	if ( STV_VDP2_N1TPON == 0 )
 	{
-		stv2_current_tilemap.transparency = STV_TRANSPARENCY_PEN;
+		stv2_current_tilemap.transparency = TRANSPARENCY_PEN;
 	}
 	else
 	{
-		stv2_current_tilemap.transparency = STV_TRANSPARENCY_NONE;
+		stv2_current_tilemap.transparency = TRANSPARENCY_NONE;
 	}
 	stv2_current_tilemap.colour_depth = STV_VDP2_N1CHCN;
 	stv2_current_tilemap.tile_size = STV_VDP2_N1CHSZ;
@@ -4521,7 +4487,7 @@ static void stv_vdp2_draw_NBG1(running_machine *machine, bitmap_t *bitmap, const
 	stv2_current_tilemap.incy = STV_VDP2_ZMYN1;
 
 	stv2_current_tilemap.linescroll_enable = STV_VDP2_N1LSCX;
-	stv2_current_tilemap.linescroll_interval = (((STV_VDP2_LSMD & 3) == 2) ? (2) : (1)) << (STV_VDP2_N1LSS);
+	stv2_current_tilemap.linescroll_interval = 1 << (STV_VDP2_N1LSS);
 	stv2_current_tilemap.linescroll_table_address = ((STV_VDP2_LSTA1U << 16) | STV_VDP2_LSTA1L) * 2;
 	stv2_current_tilemap.vertical_linescroll_enable = STV_VDP2_N1LSCY;
 	stv2_current_tilemap.linezoom_enable = STV_VDP2_N1LZMX;
@@ -4579,7 +4545,7 @@ static void stv_vdp2_draw_NBG2(running_machine *machine, bitmap_t *bitmap, const
 	if ( STV_VDP2_N2CCEN )
 	{
 		stv2_current_tilemap.colour_calculation_enabled = 1;
-		stv2_current_tilemap.alpha = ((UINT16)(0x1f-STV_VDP2_N2CCRT)*0xff)/0x1f;
+		alpha_set_level( ((UINT16)(0x1f-STV_VDP2_N2CCRT)*0xff)/0x1f);
 	}
 	else
 	{
@@ -4587,11 +4553,11 @@ static void stv_vdp2_draw_NBG2(running_machine *machine, bitmap_t *bitmap, const
 	}
 	if ( STV_VDP2_N2TPON == 0 )
 	{
-		stv2_current_tilemap.transparency = STV_TRANSPARENCY_PEN;
+		stv2_current_tilemap.transparency = TRANSPARENCY_PEN;
 	}
 	else
 	{
-		stv2_current_tilemap.transparency = STV_TRANSPARENCY_NONE;
+		stv2_current_tilemap.transparency = TRANSPARENCY_NONE;
 	}
 	stv2_current_tilemap.colour_depth = STV_VDP2_N2CHCN;
 	stv2_current_tilemap.tile_size = STV_VDP2_N2CHSZ;
@@ -4679,7 +4645,7 @@ static void stv_vdp2_draw_NBG3(running_machine *machine, bitmap_t *bitmap, const
 	if ( STV_VDP2_N3CCEN )
 	{
 		stv2_current_tilemap.colour_calculation_enabled = 1;
-		stv2_current_tilemap.alpha = ((UINT16)(0x1f-STV_VDP2_N3CCRT)*0xff)/0x1f;
+		alpha_set_level( ((UINT16)(0x1f-STV_VDP2_N3CCRT)*0xff)/0x1f);
 	}
 	else
 	{
@@ -4687,11 +4653,11 @@ static void stv_vdp2_draw_NBG3(running_machine *machine, bitmap_t *bitmap, const
 	}
 	if ( STV_VDP2_N3TPON == 0 )
 	{
-		stv2_current_tilemap.transparency = STV_TRANSPARENCY_PEN;
+		stv2_current_tilemap.transparency = TRANSPARENCY_PEN;
 	}
 	else
 	{
-		stv2_current_tilemap.transparency = STV_TRANSPARENCY_NONE;
+		stv2_current_tilemap.transparency = TRANSPARENCY_NONE;
 	}
 	stv2_current_tilemap.colour_depth = STV_VDP2_N3CHCN;
 	stv2_current_tilemap.tile_size = STV_VDP2_N3CHSZ;
@@ -4752,8 +4718,7 @@ static void stv_vdp2_draw_NBG3(running_machine *machine, bitmap_t *bitmap, const
 static void stv_vdp2_draw_rotation_screen(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int iRP)
 {
 	rectangle roz_clip_rect, mycliprect;
-	int planesizex = 0, planesizey = 0;
-	int planerenderedsizex, planerenderedsizey;
+	int planesizex = 0, planesizey = 0, planerenderedsizex, planerenderedsizey;
 	UINT8 colour_calculation_enabled;
 	UINT8 window_control;
 	UINT8 fade_control;
@@ -4801,7 +4766,7 @@ static void stv_vdp2_draw_rotation_screen(running_machine *machine, bitmap_t *bi
 		stv2_current_tilemap.map_count = 16;
 	}
 
-	stv_vdp2_fill_rotation_parameter_table(machine, iRP);
+	stv_vdp2_fill_rotation_parameter_table(iRP);
 
 	if ( iRP == 1 )
 	{
@@ -4854,7 +4819,7 @@ static void stv_vdp2_draw_rotation_screen(running_machine *machine, bitmap_t *bi
 	else
 	{
 		if ( stv_vdp2_roz_bitmap[iRP-1] == NULL )
-			stv_vdp2_roz_bitmap[iRP-1] = auto_bitmap_alloc(machine, 4096, 4096, video_screen_get_format(machine->primary_screen));
+			stv_vdp2_roz_bitmap[iRP-1] = auto_bitmap_alloc(4096, 4096, video_screen_get_format(machine->primary_screen));
 
 		roz_clip_rect.min_x = roz_clip_rect.min_y = 0;
 		if ( (iRP == 1 && STV_VDP2_RAOVR == 3) ||
@@ -4886,12 +4851,12 @@ static void stv_vdp2_draw_rotation_screen(running_machine *machine, bitmap_t *bi
 		stv2_current_tilemap.window_control = 0;
 		fade_control = stv2_current_tilemap.fade_control;
 		stv2_current_tilemap.fade_control = 0;
-		profiler_mark_start(PROFILER_USER1);
+		profiler_mark(PROFILER_USER1);
 		if ( LOG_VDP2 ) logerror( "Checking for cached RBG bitmap, cache_dirty = %d, memcmp() = %d\n", stv_rbg_cache_data.is_cache_dirty, memcmp(&stv_rbg_cache_data.layer_data[iRP-1],&stv2_current_tilemap,sizeof(stv2_current_tilemap)));
 		if ( (stv_rbg_cache_data.is_cache_dirty & iRP) ||
 			memcmp(&stv_rbg_cache_data.layer_data[iRP-1],&stv2_current_tilemap,sizeof(stv2_current_tilemap)) != 0 )
 		{
-			bitmap_fill( stv_vdp2_roz_bitmap[iRP-1], &roz_clip_rect , get_black_pen(machine));
+			fillbitmap( stv_vdp2_roz_bitmap[iRP-1], get_black_pen(machine), &roz_clip_rect );
 			stv_vdp2_check_tilemap(machine, stv_vdp2_roz_bitmap[iRP-1], &roz_clip_rect);
 			// prepare cache data
 			stv_rbg_cache_data.watch_vdp2_vram_writes |= iRP;
@@ -4905,12 +4870,12 @@ static void stv_vdp2_draw_rotation_screen(running_machine *machine, bitmap_t *bi
 				stv_rbg_cache_data.map_offset_max[iRP-1], stv_rbg_cache_data.tile_offset_min[iRP-1], stv_rbg_cache_data.tile_offset_max[iRP-1] );
 		}
 
-		profiler_mark_end();
+		profiler_mark(PROFILER_END);
 
 		stv2_current_tilemap.colour_calculation_enabled = colour_calculation_enabled;
 		if ( colour_calculation_enabled )
 		{
-			stv2_current_tilemap.transparency = STV_TRANSPARENCY_ALPHA;
+			stv2_current_tilemap.transparency = TRANSPARENCY_ALPHA;
 		}
 
 		mycliprect.min_x = cliprect->min_x;
@@ -4926,9 +4891,9 @@ static void stv_vdp2_draw_rotation_screen(running_machine *machine, bitmap_t *bi
 
 		stv2_current_tilemap.fade_control = fade_control;
 
-		profiler_mark_start(PROFILER_USER2);
+		profiler_mark(PROFILER_USER2);
 		stv_vdp2_copy_roz_bitmap(bitmap, stv_vdp2_roz_bitmap[iRP-1], &mycliprect, iRP, planesizex, planesizey, planerenderedsizex, planerenderedsizey );
-		profiler_mark_end();
+		profiler_mark(PROFILER_END);
 	}
 
 }
@@ -4958,7 +4923,7 @@ static void stv_vdp2_draw_RBG0(running_machine *machine, bitmap_t *bitmap, const
 	if ( STV_VDP2_R0CCEN )
 	{
 		stv2_current_tilemap.colour_calculation_enabled = 1;
-		stv2_current_tilemap.alpha = ((UINT16)(0x1f-STV_VDP2_R0CCRT)*0xff)/0x1f;
+		alpha_set_level( ((UINT16)(0x1f-STV_VDP2_R0CCRT)*0xff)/0x1f);
 	}
 	else
 	{
@@ -4966,11 +4931,11 @@ static void stv_vdp2_draw_RBG0(running_machine *machine, bitmap_t *bitmap, const
 	}
 	if ( STV_VDP2_R0TPON == 0 )
 	{
-		stv2_current_tilemap.transparency = STV_TRANSPARENCY_PEN;
+		stv2_current_tilemap.transparency = TRANSPARENCY_PEN;
 	}
 	else
 	{
-		stv2_current_tilemap.transparency = STV_TRANSPARENCY_NONE;
+		stv2_current_tilemap.transparency = TRANSPARENCY_NONE;
 	}
 	stv2_current_tilemap.colour_depth = STV_VDP2_R0CHCN;
 	stv2_current_tilemap.tile_size = STV_VDP2_R0CHSZ;
@@ -5042,10 +5007,10 @@ static void stv_vdp2_draw_back(running_machine *machine, bitmap_t *bitmap, const
 	UINT16 data;
 
 	if(!(STV_VDP2_BDCLMD & 1))
-		bitmap_fill(bitmap, cliprect, get_black_pen(machine));
+		fillbitmap(bitmap, get_black_pen(machine), cliprect);
 	else
 	{
-		#if DEBUG_MODE
+		#ifdef MAME_DEBUG
 		//popmessage("Back screen enabled %08x",STV_VDP2_BKTA);
 		#endif
 		gfxdata+=((STV_VDP2_BKTA)<<1);
@@ -5089,17 +5054,8 @@ WRITE32_HANDLER ( stv_vdp2_vram_w )
 	stv_vdp2_vram_decode[offset*4+2] = (data & 0x0000ff00) >> 8;
 	stv_vdp2_vram_decode[offset*4+3] = (data & 0x000000ff) >> 0;
 
-	gfx_element_mark_dirty(space->machine->gfx[0], offset/8);
-	gfx_element_mark_dirty(space->machine->gfx[1], offset/8);
-	gfx_element_mark_dirty(space->machine->gfx[2], offset/8);
-	gfx_element_mark_dirty(space->machine->gfx[3], offset/8);
-
-	/* 8-bit tiles overlap, so this affects the previous one as well */
-	if (offset/8 != 0)
-	{
-		gfx_element_mark_dirty(space->machine->gfx[2], offset/8 - 1);
-		gfx_element_mark_dirty(space->machine->gfx[3], offset/8 - 1);
-	}
+	stv_vdp2_vram_dirty_8x8x4[offset/8] = 1;
+	stv_vdp2_vram_dirty_8x8x8[offset/16] = 1;
 
 	if ( stv_rbg_cache_data.watch_vdp2_vram_writes )
 	{
@@ -5142,7 +5098,7 @@ WRITE32_HANDLER ( stv_vdp2_cram_w )
 	int r,g,b;
 	COMBINE_DATA(&stv_vdp2_cram[offset]);
 
-//  popmessage("%01x\n",STV_VDP2_CRMD);
+//  popmessage("%01x",STV_VDP2_CRMD);
 
 	switch( STV_VDP2_CRMD )
 	{
@@ -5153,7 +5109,7 @@ WRITE32_HANDLER ( stv_vdp2_cram_w )
 			b = ((stv_vdp2_cram[offset] & 0x00ff0000) >> 16);
 			g = ((stv_vdp2_cram[offset] & 0x0000ff00) >> 8);
 			r = ((stv_vdp2_cram[offset] & 0x000000ff) >> 0);
-			palette_set_color(space->machine,offset,MAKE_RGB(r,g,b));
+			palette_set_color(machine,offset,MAKE_RGB(r,g,b));
 		}
 		break;
 		/*Mode 0*/
@@ -5164,11 +5120,11 @@ WRITE32_HANDLER ( stv_vdp2_cram_w )
 			b = ((stv_vdp2_cram[offset] & 0x00007c00) >> 10);
 			g = ((stv_vdp2_cram[offset] & 0x000003e0) >> 5);
 			r = ((stv_vdp2_cram[offset] & 0x0000001f) >> 0);
-			palette_set_color_rgb(space->machine,(offset*2)+1,pal5bit(r),pal5bit(g),pal5bit(b));
+			palette_set_color_rgb(machine,(offset*2)+1,pal5bit(r),pal5bit(g),pal5bit(b));
 			b = ((stv_vdp2_cram[offset] & 0x7c000000) >> 26);
 			g = ((stv_vdp2_cram[offset] & 0x03e00000) >> 21);
 			r = ((stv_vdp2_cram[offset] & 0x001f0000) >> 16);
-			palette_set_color_rgb(space->machine,offset*2,pal5bit(r),pal5bit(g),pal5bit(b));
+			palette_set_color_rgb(machine,offset*2,pal5bit(r),pal5bit(g),pal5bit(b));
 		}
 		break;
 		/*Mode 1*/
@@ -5179,17 +5135,17 @@ WRITE32_HANDLER ( stv_vdp2_cram_w )
 			b = ((stv_vdp2_cram[offset] & 0x00007c00) >> 10);
 			g = ((stv_vdp2_cram[offset] & 0x000003e0) >> 5);
 			r = ((stv_vdp2_cram[offset] & 0x0000001f) >> 0);
-			palette_set_color_rgb(space->machine,(offset*2)+1,pal5bit(r),pal5bit(g),pal5bit(b));
+			palette_set_color_rgb(machine,(offset*2)+1,pal5bit(r),pal5bit(g),pal5bit(b));
 			b = ((stv_vdp2_cram[offset] & 0x7c000000) >> 26);
 			g = ((stv_vdp2_cram[offset] & 0x03e00000) >> 21);
 			r = ((stv_vdp2_cram[offset] & 0x001f0000) >> 16);
-			palette_set_color_rgb(space->machine,offset*2,pal5bit(r),pal5bit(g),pal5bit(b));
+			palette_set_color_rgb(machine,offset*2,pal5bit(r),pal5bit(g),pal5bit(b));
 		}
 		break;
 	}
 }
 
-static void refresh_palette_data(running_machine *machine)
+static void refresh_palette_data()
 {
 	int r,g,b;
 	int c_i;
@@ -5205,7 +5161,7 @@ static void refresh_palette_data(running_machine *machine)
 				b = ((stv_vdp2_cram[c_i] & 0x00ff0000) >> 16);
 				g = ((stv_vdp2_cram[c_i] & 0x0000ff00) >> 8);
 				r = ((stv_vdp2_cram[c_i] & 0x000000ff) >> 0);
-				palette_set_color(machine,c_i,MAKE_RGB(r,g,b));
+				palette_set_color(Machine,c_i,MAKE_RGB(r,g,b));
 			}
 			break;
 			/*Mode 0*/
@@ -5216,11 +5172,11 @@ static void refresh_palette_data(running_machine *machine)
 				b = ((stv_vdp2_cram[c_i] & 0x00007c00) >> 10);
 				g = ((stv_vdp2_cram[c_i] & 0x000003e0) >> 5);
 				r = ((stv_vdp2_cram[c_i] & 0x0000001f) >> 0);
-				palette_set_color_rgb(machine,(c_i*2)+1,pal5bit(r),pal5bit(g),pal5bit(b));
+				palette_set_color_rgb(Machine,(c_i*2)+1,pal5bit(r),pal5bit(g),pal5bit(b));
 				b = ((stv_vdp2_cram[c_i] & 0x7c000000) >> 26);
 				g = ((stv_vdp2_cram[c_i] & 0x03e00000) >> 21);
 				r = ((stv_vdp2_cram[c_i] & 0x001f0000) >> 16);
-				palette_set_color_rgb(machine,c_i*2,pal5bit(r),pal5bit(g),pal5bit(b));
+				palette_set_color_rgb(Machine,c_i*2,pal5bit(r),pal5bit(g),pal5bit(b));
 			}
 			break;
 			/*Mode 1*/
@@ -5231,11 +5187,11 @@ static void refresh_palette_data(running_machine *machine)
 				b = ((stv_vdp2_cram[c_i] & 0x00007c00) >> 10);
 				g = ((stv_vdp2_cram[c_i] & 0x000003e0) >> 5);
 				r = ((stv_vdp2_cram[c_i] & 0x0000001f) >> 0);
-				palette_set_color_rgb(machine,(c_i*2)+1,pal5bit(r),pal5bit(g),pal5bit(b));
+				palette_set_color_rgb(Machine,(c_i*2)+1,pal5bit(r),pal5bit(g),pal5bit(b));
 				b = ((stv_vdp2_cram[c_i] & 0x7c000000) >> 26);
 				g = ((stv_vdp2_cram[c_i] & 0x03e00000) >> 21);
 				r = ((stv_vdp2_cram[c_i] & 0x001f0000) >> 16);
-				palette_set_color_rgb(machine,c_i*2,pal5bit(r),pal5bit(g),pal5bit(b));
+				palette_set_color_rgb(Machine,c_i*2,pal5bit(r),pal5bit(g),pal5bit(b));
 			}
 			break;
 		}
@@ -5250,97 +5206,16 @@ READ32_HANDLER ( stv_vdp2_cram_r )
 WRITE32_HANDLER ( stv_vdp2_regs_w )
 {
 	static UINT8 old_crmd;
-	static UINT16 old_tvmd;
 	COMBINE_DATA(&stv_vdp2_regs[offset]);
 
 	if(old_crmd != STV_VDP2_CRMD)
 	{
 		old_crmd = STV_VDP2_CRMD;
-		refresh_palette_data(space->machine);
-	}
-	if(old_tvmd != STV_VDP2_TVMD)
-	{
-		old_tvmd = STV_VDP2_TVMD;
-		stv_vdp2_dynamic_res_change(space->machine);
+		refresh_palette_data();
 	}
 }
 
-static UINT8 get_hblank(running_machine *machine)
-{
-	static int cur_h;
-
-	rectangle visarea = *video_screen_get_visible_area(machine->primary_screen);
-	cur_h = video_screen_get_hpos(machine->primary_screen);
-
-	if (cur_h > visarea.max_x)
-		return 1;
-	else
-		return 0;
-}
-
-/* the following is a complete guess-work */
-static int get_hblank_duration(running_machine *machine)
-{
-	switch( STV_VDP2_HRES & 3 )
-	{
-		case 0: return 80; //400-320
-		case 1: return 104; break; //456-352
-		case 2: return 160; break; //(400-320)*2
-		case 3: return 208; break; //(456-352)*2
-	}
-
-	return 0;
-}
-
-UINT8 stv_get_vblank(running_machine *machine)
-{
-	static int cur_v;
-	rectangle visarea = *video_screen_get_visible_area(machine->primary_screen);
-	cur_v = video_screen_get_vpos(machine->primary_screen);
-
-	if (cur_v > visarea.max_y)
-		return 1;
-	else
-		return 0;
-}
-
-/*some vblank lines measurements (according to Charles MacDonald)*/
-static int get_vblank_duration(running_machine *machine)
-{
-	if(STV_VDP2_HRES & 4)
-	{
-		switch(STV_VDP2_HRES & 1)
-		{
-			case 0: return 45; //31kHz Monitor
-			case 1: return 82; //Hi-Vision Monitor
-		}
-	}
-
-	switch(STV_VDP2_VRES & 3)
-	{
-		case 0: return 40; //264-224
-		case 1: return 24; //264-240
-		case 2: return 8; //264-256
-		case 3: return 8; //264-256
-	}
-
-	return 0;
-}
-
-static UINT8 get_odd_bit(running_machine *machine)
-{
-	static int cur_v;
-	cur_v = video_screen_get_vpos(machine->primary_screen);
-
-	if(STV_VDP2_HRES & 4) //exclusive monitor mode makes this bit to be always 1
-		return 1;
-
-	if(cur_v % 2)
-		return 1;
-	else
-		return 0;
-}
-
+extern int stv_vblank,stv_hblank;
 READ32_HANDLER ( stv_vdp2_regs_r )
 {
 //  if (offset!=1) if(LOG_VDP2) logerror ("VDP2: Read from Registers, Offset %04x\n",offset);
@@ -5348,27 +5223,17 @@ READ32_HANDLER ( stv_vdp2_regs_r )
 	switch(offset)
 	{
 		case 0x4/4:
-		{
-			/*Screen Status Register*/
-			stv_vblank = stv_get_vblank(space->machine);
-			stv_hblank = get_hblank(space->machine);
-			stv_odd = get_odd_bit(space->machine);
-
-								   /*VBLANK              HBLANK            ODD               PAL    */
-			stv_vdp2_regs[offset] = (stv_vblank<<19) | (stv_hblank<<18) | (stv_odd << 17) | (0 << 16);
-			break;
-		}
+		/*Screen Status Register*/
+								   /*VBLANK              HBLANK            ODD         PAL    */
+			stv_vdp2_regs[offset] = (stv_vblank<<19) | (stv_hblank<<18) | (1 << 17) | (0 << 16);
+		break;
 		case 0x8/4:
 		/*H/V Counter Register*/
-		{
-			static UINT16 h_count,v_count;
-			/* TODO: handle various h/v settings. */
-			h_count = video_screen_get_hpos(space->machine->primary_screen) & 0x3ff;
-			v_count = video_screen_get_vpos(space->machine->primary_screen) & (STV_VDP2_LSMD == 3 ? 0x7ff : 0x3ff);
-			stv_vdp2_regs[offset] = (h_count<<16)|(v_count);
-			if(LOG_VDP2) logerror("CPU %s PC(%08x) = VDP2: H/V counter read : %08x\n", space->cpu->tag, cpu_get_pc(space->cpu),stv_vdp2_regs[offset]);
-			break;
-		}
+								     /*H-Counter                               V-Counter                                         */
+			stv_vdp2_regs[offset] = (((video_screen_get_visible_area(machine->primary_screen)->max_x - 1)<<16)&0x3ff0000)|(((video_screen_get_visible_area(machine->primary_screen)->max_y - 1)<<0)& ((STV_VDP2_LSMD == 3) ? 0x7ff : 0x3ff));
+			if(LOG_VDP2) logerror("CPU #%d PC(%08x) = VDP2: H/V counter read : %08x\n",cpu_getactivecpu(),activecpu_get_pc(),stv_vdp2_regs[offset]);
+			stv_vdp2_regs[offset] = 0;
+		break;
 	}
 	return stv_vdp2_regs[offset];
 }
@@ -5387,21 +5252,30 @@ static STATE_POSTLOAD( stv_vdp2_state_save_postload )
 		stv_vdp2_vram_decode[offset*4+1] = (data & 0x00ff0000) >> 16;
 		stv_vdp2_vram_decode[offset*4+2] = (data & 0x0000ff00) >> 8;
 		stv_vdp2_vram_decode[offset*4+3] = (data & 0x000000ff) >> 0;
+
+		stv_vdp2_vram_dirty_8x8x4[offset/8] = 1;
+		stv_vdp2_vram_dirty_8x8x8[offset/16] = 1;
 	}
 
 	memset( &stv_rbg_cache_data, 0, sizeof(stv_rbg_cache_data));
 	stv_rbg_cache_data.is_cache_dirty = 3;
 	memset( &stv_vdp2_layer_data_placement, 0, sizeof(stv_vdp2_layer_data_placement));
 
-	refresh_palette_data(machine);
+	refresh_palette_data();
 }
 
 static int stv_vdp2_start (running_machine *machine)
 {
-	stv_vdp2_regs = auto_alloc_array_clear(machine, UINT32, 0x040000/4 );
-	stv_vdp2_vram = auto_alloc_array_clear(machine, UINT32, 0x100000/4 ); // actually we only need half of it since we don't emulate extra 4mbit ram cart.
-	stv_vdp2_cram = auto_alloc_array_clear(machine, UINT32, 0x080000/4 );
-	stv_vdp2_gfx_decode = auto_alloc_array(machine, UINT8, 0x100000 );
+	stv_vdp2_regs = auto_malloc ( 0x040000 );
+	stv_vdp2_vram = auto_malloc ( 0x100000 ); // actually we only need half of it since we don't emulate extra 4mbit ram cart.
+	stv_vdp2_cram = auto_malloc ( 0x080000 );
+	stv_vdp2_gfx_decode = auto_malloc ( 0x100000 );
+	stv_vdp2_vram_dirty_8x8x4 = auto_malloc ( 0x100000 );
+	stv_vdp2_vram_dirty_8x8x8 = auto_malloc ( 0x100000 );
+
+	memset(stv_vdp2_regs, 0, 0x040000);
+	memset(stv_vdp2_vram, 0, 0x100000);
+	memset(stv_vdp2_cram, 0, 0x080000);
 
 	stv_vdp2_render_rbg0 = 1;
 //  machine->gfx[0]->color_granularity=4;
@@ -5411,9 +5285,9 @@ static int stv_vdp2_start (running_machine *machine)
 	stv_rbg_cache_data.is_cache_dirty = 3;
 	memset( &stv_vdp2_layer_data_placement, 0, sizeof(stv_vdp2_layer_data_placement));
 
-	state_save_register_global_pointer(machine, stv_vdp2_regs, 0x040000/4);
-	state_save_register_global_pointer(machine, stv_vdp2_vram, 0x100000/4);
-	state_save_register_global_pointer(machine, stv_vdp2_cram, 0x080000/4);
+	state_save_register_global_pointer(stv_vdp2_regs, 0x040000/4);
+	state_save_register_global_pointer(stv_vdp2_vram, 0x100000/4);
+	state_save_register_global_pointer(stv_vdp2_cram, 0x080000/4);
 	state_save_register_postload(machine, stv_vdp2_state_save_postload, NULL);
 
 	return 0;
@@ -5428,75 +5302,42 @@ VIDEO_START( stv_vdp2 )
 	debug.l_en = 0xff;
 	debug.error = 0xffffffff;
 	debug.roz = 0;
-	gfx_element_set_source(machine->gfx[0], stv_vdp2_gfx_decode);
-	gfx_element_set_source(machine->gfx[1], stv_vdp2_gfx_decode);
-	gfx_element_set_source(machine->gfx[2], stv_vdp2_gfx_decode);
-	gfx_element_set_source(machine->gfx[3], stv_vdp2_gfx_decode);
-	gfx_element_set_source(machine->gfx[4], stv_vdp1_gfx_decode);
-	gfx_element_set_source(machine->gfx[5], stv_vdp1_gfx_decode);
-	gfx_element_set_source(machine->gfx[6], stv_vdp1_gfx_decode);
-	gfx_element_set_source(machine->gfx[7], stv_vdp1_gfx_decode);
 }
 
-/*TODO: frame_period should be different for every kind of resolution (needs tests on actual boards)*/
-/*    & height / width not yet understood (docs-wise MUST be bigger than normal visible area)*/
-static TIMER_CALLBACK( dyn_res_change )
+static void stv_vdp2_dynamic_res_change()
 {
-	int vblank_period,hblank_period;
-	rectangle visarea = *video_screen_get_visible_area(machine->primary_screen);
-	visarea.min_x = 0;
-	visarea.max_x = horz_res-1;
-	visarea.min_y = 0;
-	visarea.max_y = vert_res-1;
-
-	vblank_period = get_vblank_duration(machine);
-	hblank_period = get_hblank_duration(machine);
-//  popmessage("%d",vblank_period);
-//  hblank_period = get_hblank_duration(machine->primary_screen);
-	video_screen_configure(machine->primary_screen, (horz_res+hblank_period), (vert_res+vblank_period), &visarea, video_screen_get_frame_period(machine->primary_screen).attoseconds );
-}
-
-static void stv_vdp2_dynamic_res_change(running_machine *machine)
-{
-	static UINT8 old_vres = 0,old_hres = 0;
+	static UINT16 horz,vert;
 
 	switch( STV_VDP2_VRES & 3 )
 	{
-		case 0: vert_res = 224; break;
-		case 1: vert_res = 240; break;
-		case 2: vert_res = 256; break;
+		case 0: vert = 224; break;
+		case 1: vert = 240; break;
+		case 2: vert = 256; break;
 		case 3:
 			if(LOG_VDP2) logerror("WARNING: V Res setting (3) not allowed!\n");
-			vert_res = 256;
+			vert = 256;
 			break;
 	}
 
 	/*Double-density interlace mode,doubles the vertical res*/
-	if((STV_VDP2_LSMD & 3) == 3) { vert_res*=2;  }
+	if((STV_VDP2_LSMD & 3) == 3) { vert*=2;  }
 
 	switch( STV_VDP2_HRES & 7 )
 	{
-		case 0: horz_res = 320; break;
-		case 1: horz_res = 352; break;
-		case 2: horz_res = 640; break;
-		case 3: horz_res = 704; break;
+		case 0: horz = 320; break;
+		case 1: horz = 352; break;
+		case 2: horz = 640; break;
+		case 3: horz = 704; break;
 		/*Exclusive modes,they sets the Vertical Resolution without considering the
             VRES register.*/
-		case 4: horz_res = 320; vert_res = 480; break;
-		case 5: horz_res = 352; vert_res = 480; break;
-		case 6: horz_res = 640; vert_res = 480; break;
-		case 7: horz_res = 704; vert_res = 480; break;
+		case 4: horz = 320; vert = 480; break;
+		case 5: horz = 352; vert = 480; break;
+		case 6: horz = 640; vert = 480; break;
+		case 7: horz = 704; vert = 480; break;
 	}
-//  horz_res+=1;
-//  vert_res*=2;
-	if(old_vres != vert_res || old_hres != horz_res)
-	{
-		timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), NULL, 0, dyn_res_change);
-		old_vres = vert_res;
-		old_hres = horz_res;
-	}
-//  video_screen_set_visarea(machine->primary_screen, 0*8, horz_res-1,0*8, vert_res-1);
-	//if(LOG_VDP2) popmessage("%04d %04d",horz_res-1,vert-1);
+
+	video_screen_set_visarea(Machine->primary_screen, 0*8, horz-1,0*8, vert-1);
+	//if(LOG_VDP2) popmessage("%04d %04d",horz-1,vert-1);
 }
 
 /*This is for calculating the rgb brightness*/
@@ -5551,7 +5392,7 @@ static void	stv_vdp2_fade_effects(running_machine *machine)
 
 /******************************************************************************************
 
-ST-V VDP2 window effect function version 0.04
+ST-V VDP2 window effect function version 0.03
 
 How it works: returns 0 if the requested pixel is drawnable,1 if it isn't.
 For tilemap and sprite layer, clipping rectangle is changed.
@@ -5561,12 +5402,12 @@ Done:
 -W0 (outside) for tilemaps and sprite layer.
 
 Not Done:
--Complete Windows on cells.A split between cells and bitmaps is in progress...
+-Windows on cells.Requires that the tilemap are converted to bitmap AFAIK...
 -w0 & w1 at the same time.
 -Window logic.
 -Line window.
 -Color Calculation.
--Rotation parameter Window (already done?).
+-Rotation parameter Window.
 
 Window Registers are hooked up like this ATM:
     x--- ---- UNUSED
@@ -5778,6 +5619,12 @@ static int stv_vdp2_apply_window_on_layer(rectangle *cliprect)
 }
 
 /* VDP1 Framebuffer handling */
+extern UINT16	**stv_framebuffer_display_lines;
+extern int		 stv_framebuffer_width;
+extern int		 stv_framebuffer_height;
+extern int		 stv_framebuffer_double_interlace;
+extern int       stv_framebuffer_mode;
+
 static int		stv_sprite_priorities_used[8];
 static int		stv_sprite_priorities_usage_valid;
 static UINT8	stv_sprite_priorities_in_fb_line[512][8];
@@ -6217,42 +6064,47 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	stv_sprite_priorities_usage_valid = 1;
 }
 
+extern UINT32 *stv_vdp1_vram;
+
 VIDEO_UPDATE( stv_vdp2 )
 {
 	static UINT8 pri;
+
+	stv_vdp2_dynamic_res_change();
+
 	video_update_vdp1(screen->machine);
 
 	stv_vdp2_fade_effects(screen->machine);
 
 	stv_vdp2_draw_back(screen->machine, bitmap,cliprect);
 
-	#if DEBUG_MODE
-	if(input_code_pressed_once(screen->machine, KEYCODE_T))
+	#ifdef MAME_DEBUG
+	if(input_code_pressed_once(KEYCODE_T))
 	{
 		debug.l_en^=1;
 		popmessage("NBG3 %sabled",debug.l_en & 1 ? "en" : "dis");
 	}
-	if(input_code_pressed_once(screen->machine, KEYCODE_Y))
+	if(input_code_pressed_once(KEYCODE_Y))
 	{
 		debug.l_en^=2;
 		popmessage("NBG2 %sabled",debug.l_en & 2 ? "en" : "dis");
 	}
-	if(input_code_pressed_once(screen->machine, KEYCODE_U))
+	if(input_code_pressed_once(KEYCODE_U))
 	{
 		debug.l_en^=4;
 		popmessage("NBG1 %sabled",debug.l_en & 4 ? "en" : "dis");
 	}
-	if(input_code_pressed_once(screen->machine, KEYCODE_I))
+	if(input_code_pressed_once(KEYCODE_I))
 	{
 		debug.l_en^=8;
 		popmessage("NBG0 %sabled",debug.l_en & 8 ? "en" : "dis");
 	}
-	if(input_code_pressed_once(screen->machine, KEYCODE_K))
+	if(input_code_pressed_once(KEYCODE_K))
 	{
 		debug.l_en^=0x10;
 		popmessage("RBG0 %sabled",debug.l_en & 0x10 ? "en" : "dis");
 	}
-	if(input_code_pressed_once(screen->machine, KEYCODE_O))
+	if(input_code_pressed_once(KEYCODE_O))
 	{
 		debug.l_en^=0x20;
 		popmessage("SPRITE %sabled",debug.l_en & 0x20 ? "en" : "dis");
@@ -6268,16 +6120,16 @@ VIDEO_UPDATE( stv_vdp2 )
 		/*If a plane has a priority value of zero it isn't shown at all.*/
 		for(pri=1;pri<8;pri++)
 		{
-			if (debug.l_en & 1)    { if(pri==STV_VDP2_N3PRIN) stv_vdp2_draw_NBG3(screen->machine, bitmap,cliprect); }
-			if (debug.l_en & 2)    { if(pri==STV_VDP2_N2PRIN) stv_vdp2_draw_NBG2(screen->machine, bitmap,cliprect); }
-			if (debug.l_en & 4)    { if(pri==STV_VDP2_N1PRIN) stv_vdp2_draw_NBG1(screen->machine, bitmap,cliprect); }
-			if (debug.l_en & 8)    { if(pri==STV_VDP2_N0PRIN) stv_vdp2_draw_NBG0(screen->machine, bitmap,cliprect); }
-			if (debug.l_en & 0x10) { if(pri==STV_VDP2_R0PRIN) stv_vdp2_draw_RBG0(screen->machine, bitmap,cliprect); }
-			if (debug.l_en & 0x20) { draw_sprites(screen->machine,bitmap,cliprect,pri); }
+			if (debug.l_en & 1)    {if(pri==STV_VDP2_N3PRIN) stv_vdp2_draw_NBG3(screen->machine, bitmap,cliprect);}
+			if (debug.l_en & 2)    {if(pri==STV_VDP2_N2PRIN) stv_vdp2_draw_NBG2(screen->machine, bitmap,cliprect);}
+			if (debug.l_en & 4)    {if(pri==STV_VDP2_N1PRIN) stv_vdp2_draw_NBG1(screen->machine, bitmap,cliprect);}
+			if (debug.l_en & 8)    {if(pri==STV_VDP2_N0PRIN) stv_vdp2_draw_NBG0(screen->machine, bitmap,cliprect);}
+			if (debug.l_en & 0x10) {if(pri==STV_VDP2_R0PRIN) stv_vdp2_draw_RBG0(screen->machine, bitmap,cliprect);}
+			if (debug.l_en & 0x20) {draw_sprites(screen->machine,bitmap,cliprect,pri);}
 		}
 	}
 
-#if DEBUG_MODE
+#ifdef MAME_DEBUG
 	if(STV_VDP2_VRAMSZ && VDP2_ERR(0x80000000))
 	{
 		VDP2_CHK(0x80000000);
@@ -6295,51 +6147,51 @@ VIDEO_UPDATE( stv_vdp2 )
     ,STV_VDP2_N1ZMXI,STV_VDP2_N1ZMXD
     ,STV_VDP2_N1ZMYI,STV_VDP2_N1ZMYD);*/
 
-	if ( input_code_pressed_once(screen->machine, KEYCODE_W) )
+	if ( input_code_pressed_once(KEYCODE_W) )
 	{
 		int tilecode;
 
 		for (tilecode = 0;tilecode<0x8000;tilecode++)
 		{
-			gfx_element_mark_dirty(screen->machine->gfx[0], tilecode);
+			decodechar(screen->machine->gfx[0], tilecode,  stv_vdp2_gfx_decode);
 		}
 
 		for (tilecode = 0;tilecode<0x2000;tilecode++)
 		{
-			gfx_element_mark_dirty(screen->machine->gfx[1], tilecode);
+			decodechar(screen->machine->gfx[1], tilecode,  stv_vdp2_gfx_decode);
 		}
 
 		for (tilecode = 0;tilecode<0x4000;tilecode++)
 		{
-			gfx_element_mark_dirty(screen->machine->gfx[2], tilecode);
+			decodechar(screen->machine->gfx[2], tilecode,  stv_vdp2_gfx_decode);
 		}
 
 		for (tilecode = 0;tilecode<0x1000;tilecode++)
 		{
-			gfx_element_mark_dirty(screen->machine->gfx[3], tilecode);
+			decodechar(screen->machine->gfx[3], tilecode, stv_vdp2_gfx_decode);
 		}
 
 		/* vdp 1 ... doesn't have to be tile based */
 
 		for (tilecode = 0;tilecode<0x8000;tilecode++)
 		{
-			gfx_element_mark_dirty(screen->machine->gfx[4], tilecode);
+			decodechar(screen->machine->gfx[4], tilecode,  stv_vdp1_gfx_decode);
 		}
 		for (tilecode = 0;tilecode<0x2000;tilecode++)
 		{
-			gfx_element_mark_dirty(screen->machine->gfx[5], tilecode);
+			decodechar(screen->machine->gfx[5], tilecode,  stv_vdp1_gfx_decode);
 		}
 		for (tilecode = 0;tilecode<0x4000;tilecode++)
 		{
-			gfx_element_mark_dirty(screen->machine->gfx[6], tilecode);
+			decodechar(screen->machine->gfx[6], tilecode,  stv_vdp1_gfx_decode);
 		}
 		for (tilecode = 0;tilecode<0x1000;tilecode++)
 		{
-			gfx_element_mark_dirty(screen->machine->gfx[7], tilecode);
+			decodechar(screen->machine->gfx[7], tilecode,  stv_vdp1_gfx_decode);
 		}
 	}
 
-	if ( input_code_pressed_once(screen->machine, KEYCODE_N) )
+	if ( input_code_pressed_once(KEYCODE_N) )
 	{
 		FILE *fp;
 
@@ -6351,7 +6203,7 @@ VIDEO_UPDATE( stv_vdp2 )
 		}
 	}
 
-	if ( input_code_pressed_once(screen->machine, KEYCODE_M) )
+	if ( input_code_pressed_once(KEYCODE_M) )
 	{
 		FILE *fp;
 
@@ -6429,7 +6281,7 @@ static void stv_dump_ram()
 	fp=fopen("68k.dmp", "w+b");
 	if (fp)
 	{
-		fwrite(memory_region(machine, REGION_CPU3), 0x100000, 1, fp);
+		fwrite(memory_region(REGION_CPU3), 0x100000, 1, fp);
 		fclose(fp);
 	}
 }

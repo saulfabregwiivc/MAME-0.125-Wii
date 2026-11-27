@@ -204,8 +204,8 @@
 static struct
 {
 	kbdc8042_type_t type;
-	void (*set_gate_a20)(running_machine *machine, int a20);
-	void (*keyboard_interrupt)(running_machine *machine, int state);
+	void (*set_gate_a20)(int a20);
+	void (*keyboard_interrupt)(int state);
 	int (*get_out2)(running_machine *machine);
 
 	UINT8 inport, outport, data, command;
@@ -232,9 +232,7 @@ static struct
 	int offset1;
 } kbdc8042;
 
-static int poll_delay;
-
-static void at_8042_check_keyboard(running_machine *machine);
+static void at_8042_check_keyboard(void);
 
 
 
@@ -244,7 +242,7 @@ static void at_8042_check_keyboard(running_machine *machine);
 
 ***************************************************************************/
 
-static void at_8042_set_outport(running_machine *machine, UINT8 data, int initial)
+static void at_8042_set_outport(UINT8 data, int initial)
 {
 	UINT8 change;
 	change = initial ? 0xFF : (kbdc8042.outport ^ data);
@@ -252,7 +250,7 @@ static void at_8042_set_outport(running_machine *machine, UINT8 data, int initia
 	if (change & 0x02)
 	{
 		if (kbdc8042.set_gate_a20)
-			kbdc8042.set_gate_a20(machine, data & 0x02 ? 1 : 0);
+			kbdc8042.set_gate_a20(data & 0x02 ? 1 : 0);
 	}
 }
 
@@ -261,14 +259,13 @@ static void at_8042_set_outport(running_machine *machine, UINT8 data, int initia
 static TIMER_CALLBACK( kbdc8042_time )
 {
 	at_keyboard_polling();
-	at_8042_check_keyboard(machine);
+	at_8042_check_keyboard();
 }
 
 
 
-void kbdc8042_init(running_machine *machine, const struct kbdc8042_interface *intf)
+void kbdc8042_init(const struct kbdc8042_interface *intf)
 {
-	poll_delay = 10;
 	memset(&kbdc8042, 0, sizeof(kbdc8042));
 	kbdc8042.type = intf->type;
 	kbdc8042.set_gate_a20 = intf->set_gate_a20;
@@ -277,12 +274,12 @@ void kbdc8042_init(running_machine *machine, const struct kbdc8042_interface *in
 
 	/* ibmat bios wants 0x20 set! (keyboard locked when not set) 0x80 */
 	kbdc8042.inport = 0xa0;
-	at_8042_set_outport(machine, 0xfe, 1);
+	at_8042_set_outport(0xfe, 1);
 
-	timer_pulse(machine, ATTOTIME_IN_HZ(60), NULL, 0, kbdc8042_time);
+	timer_pulse(ATTOTIME_IN_HZ(60), NULL, 0, kbdc8042_time);
 }
 
-static void at_8042_receive(running_machine *machine, UINT8 data)
+static void at_8042_receive(UINT8 data)
 {
 	if (LOG_KEYBOARD)
 		logerror("at_8042_receive Received 0x%02x\n", data);
@@ -292,12 +289,12 @@ static void at_8042_receive(running_machine *machine, UINT8 data)
 
 	if (kbdc8042.keyboard_interrupt)
 	{
-		kbdc8042.keyboard_interrupt(machine, 1);
-		kbdc8042.keyboard_interrupt(machine, 0);
+		kbdc8042.keyboard_interrupt(1);
+		kbdc8042.keyboard_interrupt(0);
 	}
 }
 
-static void at_8042_check_keyboard(running_machine *machine)
+static void at_8042_check_keyboard(void)
 {
 	int data;
 
@@ -305,7 +302,7 @@ static void at_8042_check_keyboard(running_machine *machine)
 		&& !kbdc8042.mouse.received)
 	{
 		if ( (data = at_keyboard_read())!=-1)
-			at_8042_receive(machine, data);
+			at_8042_receive(data);
 	}
 }
 
@@ -350,6 +347,7 @@ static void at_8042_clear_keyboard_received(void)
 
 READ8_HANDLER(kbdc8042_8_r)
 {
+	static int poll_delay = 10;
 	UINT8 data = 0;
 
 	switch (offset) {
@@ -360,7 +358,7 @@ READ8_HANDLER(kbdc8042_8_r)
 			/* at386 self test doesn't like this */
 			at_8042_clear_keyboard_received();
 		}
-		at_8042_check_keyboard(space->machine);
+		at_8042_check_keyboard();
 		break;
 
 	case 1:
@@ -388,14 +386,14 @@ READ8_HANDLER(kbdc8042_8_r)
 		break;
 
 	case 2:
-		if (kbdc8042.get_out2(space->machine))
+		if (kbdc8042.get_out2(machine))
 			data |= 0x20;
 		else
 			data &= ~0x20;
 		break;
 
 	case 4:
-		at_8042_check_keyboard(space->machine);
+		at_8042_check_keyboard();
 
 		if (kbdc8042.keyboard.received || kbdc8042.mouse.received)
 			data |= 1;
@@ -455,7 +453,7 @@ WRITE8_HANDLER(kbdc8042_8_w)
              *   | `----------- keyboard clock (output)
              *   `------------ keyboard data (output)
              */
-			at_8042_set_outport(space->machine, data, 0);
+			at_8042_set_outport(data, 0);
 			break;
 
 		case 2:
@@ -485,6 +483,9 @@ WRITE8_HANDLER(kbdc8042_8_w)
 
 	case 1:
 		kbdc8042.speaker = data;
+#ifdef MESS
+		pc_sh_speaker(data&3);
+#endif /* MESS */
 		break;
 
 	case 4:
@@ -506,13 +507,13 @@ WRITE8_HANDLER(kbdc8042_8_w)
 			kbdc8042.mouse.on = 1;
 			break;
 		case 0xa9:	/* test mouse */
-			at_8042_receive(space->machine, PS2_MOUSE_ON ? 0x00 : 0xff);
+			at_8042_receive(PS2_MOUSE_ON ? 0x00 : 0xff);
 			break;
 		case 0xaa:	/* selftest */
-			at_8042_receive(space->machine, 0x55);
+			at_8042_receive(0x55);
 			break;
 		case 0xab:	/* test keyboard */
-			at_8042_receive(space->machine, KEYBOARD_ON ? 0x00 : 0xff);
+			at_8042_receive(KEYBOARD_ON ? 0x00 : 0xff);
 			break;
 		case 0xad:	/* disable keyboard interface */
 			kbdc8042.keyboard.on = 0;
@@ -530,7 +531,7 @@ WRITE8_HANDLER(kbdc8042_8_w)
              *   | `----------- 1=primary display is MDA, 0=CGA
              *   `------------ 1=keyboard not inhibited; 0=inhibited
              */
-			at_8042_receive(space->machine, kbdc8042.inport);
+			at_8042_receive(kbdc8042.inport);
 			break;
 		case 0xc1:	/* read input port 3..0 until write to 0x60 */
 			kbdc8042.status_read_mode = 1;
@@ -539,7 +540,7 @@ WRITE8_HANDLER(kbdc8042_8_w)
 			kbdc8042.status_read_mode = 2;
 			break;
 		case 0xd0:	/* read output port */
-			at_8042_receive(space->machine, kbdc8042.outport);
+			at_8042_receive(kbdc8042.outport);
 			break;
 		case 0xd1:
 			/* write output port; next byte written to port 60h is placed on
@@ -568,7 +569,7 @@ WRITE8_HANDLER(kbdc8042_8_w)
 			break;
 		case 0xe0:
 			/* read test inputs; read T1/T0 test inputs into bit 1/0 */
-			at_8042_receive(space->machine, 0x00);
+			at_8042_receive(0x00);
 			break;
 
 		case 0xf0:
@@ -584,8 +585,8 @@ WRITE8_HANDLER(kbdc8042_8_w)
              * the bits low set in the command byte.  The only pulse that has
              * an effect currently is bit 0, which pulses the CPU's reset line
              */
-			cpu_set_input_line(space->machine->firstcpu, INPUT_LINE_RESET, PULSE_LINE);
-			at_8042_set_outport(space->machine, kbdc8042.outport | 0x02, 0);
+			cpunum_set_input_line(machine, 0, INPUT_LINE_RESET, PULSE_LINE);
+			at_8042_set_outport(kbdc8042.outport | 0x02, 0);
 			break;
 		}
 		kbdc8042.sending = 1;
@@ -597,26 +598,26 @@ WRITE8_HANDLER(kbdc8042_8_w)
 
 READ32_HANDLER( kbdc8042_32le_r )
 {
-	return read32le_with_read8_handler(kbdc8042_8_r, space, offset, mem_mask);
+	return read32le_with_read8_handler(kbdc8042_8_r, machine, offset, mem_mask);
 }
 
 
 
 WRITE32_HANDLER( kbdc8042_32le_w )
 {
-	write32le_with_write8_handler(kbdc8042_8_w, space, offset, data, mem_mask);
+	write32le_with_write8_handler(kbdc8042_8_w, machine, offset, data, mem_mask);
 }
 
 
 
 READ64_HANDLER( kbdc8042_64be_r )
 {
-	return read64be_with_read8_handler(kbdc8042_8_r, space, offset, mem_mask);
+	return read64be_with_read8_handler(kbdc8042_8_r, machine, offset, mem_mask);
 }
 
 
 
 WRITE64_HANDLER( kbdc8042_64be_w )
 {
-	write64be_with_write8_handler(kbdc8042_8_w, space, offset, data, mem_mask);
+	write64be_with_write8_handler(kbdc8042_8_w, machine, offset, data, mem_mask);
 }

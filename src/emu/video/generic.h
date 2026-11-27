@@ -117,24 +117,21 @@ void buffer_spriteram_2(UINT8 *ptr, int length);
 /* ----- global attributes ----- */
 
 /* set global attributes */
-void flip_screen_set(running_machine *machine, int on);
-void flip_screen_set_no_update(running_machine *machine, int on); 	/* will not call update_flip */
-void flip_screen_x_set(running_machine *machine, int on);
-void flip_screen_y_set(running_machine *machine, int on);
-int flip_screen_get(running_machine *machine);
-int flip_screen_x_get(running_machine *machine);
-int flip_screen_y_get(running_machine *machine);
+void flip_screen_set(int on);
+void flip_screen_set_no_update(int on); 	/* will not call update_flip */
+void flip_screen_x_set(int on);
+void flip_screen_y_set(int on);
+int flip_screen_get(void);
+int flip_screen_x_get(void);
+int flip_screen_y_get(void);
 
-//#define flip_screen flip_screen_get(machine)
+//#define flip_screen flip_screen_get()
 
 
 
 /* ----- generic palette init routines ----- */
 
-PALETTE_INIT( all_black );
 PALETTE_INIT( black_and_white );
-PALETTE_INIT( monochrome_amber );
-PALETTE_INIT( monochrome_green );
 PALETTE_INIT( RRRR_GGGG_BBBB );
 PALETTE_INIT( RRRRR_GGGGG_BBBBB );
 PALETTE_INIT( BBBBB_GGGGG_RRRRR );
@@ -148,7 +145,6 @@ PALETTE_INIT( RRRRR_GGGGGG_BBBBB );
 WRITE8_HANDLER( paletteram_BBGGGRRR_w );
 WRITE8_HANDLER( paletteram_RRRGGGBB_w );
 WRITE8_HANDLER( paletteram_BBGGRRII_w );
-WRITE8_HANDLER( paletteram_IIBBGGRR_w );
 
 /* 4-4-4 RGB palette write handlers */
 WRITE8_HANDLER( paletteram_xxxxBBBBGGGGRRRR_le_w );
@@ -168,8 +164,6 @@ WRITE8_HANDLER( paletteram_xxxxRRRRBBBBGGGG_split2_w );	/* uses paletteram_2[] *
 
 WRITE8_HANDLER( paletteram_xxxxRRRRGGGGBBBB_le_w );
 WRITE8_HANDLER( paletteram_xxxxRRRRGGGGBBBB_be_w );
-WRITE8_HANDLER( paletteram_xxxxRRRRGGGGBBBB_split1_w );	/* uses paletteram[] */
-WRITE8_HANDLER( paletteram_xxxxRRRRGGGGBBBB_split2_w );	/* uses paletteram_2[] */
 WRITE16_HANDLER( paletteram16_xxxxRRRRGGGGBBBB_word_w );
 
 WRITE8_HANDLER( paletteram_RRRRGGGGBBBBxxxx_be_w );
@@ -192,8 +186,6 @@ WRITE8_HANDLER( paletteram_xBBBBBRRRRRGGGGG_split1_w );  /* uses paletteram[] */
 WRITE8_HANDLER( paletteram_xBBBBBRRRRRGGGGG_split2_w );  /* uses paletteram_2[] */
 
 WRITE8_HANDLER( paletteram_xRRRRRGGGGGBBBBB_le_w );
-WRITE8_HANDLER( paletteram_xRRRRRGGGGGBBBBB_split1_w );
-WRITE8_HANDLER( paletteram_xRRRRRGGGGGBBBBB_split2_w );
 WRITE16_HANDLER( paletteram16_xRRRRRGGGGGBBBBB_word_w );
 
 WRITE16_HANDLER( paletteram16_xGGGGGRRRRRBBBBB_word_w );

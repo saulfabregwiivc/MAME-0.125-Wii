@@ -5,8 +5,6 @@ Taito Super Speed Race video emulation
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/sspeedr.h"
-
 
 static int toggle;
 
@@ -95,9 +93,9 @@ WRITE8_HANDLER( sspeedr_track_ice_w )
 }
 
 
-static void draw_track(running_machine *machine, bitmap_t* bitmap)
+static void draw_track(bitmap_t* bitmap)
 {
-	const UINT8* p = memory_region(machine, "gfx3");
+	const UINT8* p = memory_region(REGION_GFX3);
 
 	int x;
 	int y;
@@ -211,13 +209,14 @@ static void draw_drones(running_machine *machine, bitmap_t* bitmap, const rectan
 
 		y = 0xf0 - drones_vert[i >> 1];
 
-		drawgfx_transpen(bitmap, cliprect,
-			machine->gfx[1],
+		drawgfx(bitmap, machine->gfx[1],
 			code[i] ^ toggle,
 			0,
 			0, 0,
 			x,
-			y, 0);
+			y,
+			cliprect,
+			TRANSPARENCY_PEN, 0);
 	}
 }
 
@@ -241,13 +240,14 @@ static void draw_driver(running_machine *machine, bitmap_t* bitmap, const rectan
 
 	y = 0xf0 - driver_vert;
 
-	drawgfx_transpen(bitmap, cliprect,
-		machine->gfx[0],
+	drawgfx(bitmap, machine->gfx[0],
 		driver_pic,
 		0,
 		0, 0,
 		x,
-		y, 0);
+		y,
+		cliprect,
+		TRANSPARENCY_PEN, 0);
 }
 
 
@@ -259,7 +259,7 @@ VIDEO_START( sspeedr )
 
 VIDEO_UPDATE( sspeedr )
 {
-	draw_track(screen->machine, bitmap);
+	draw_track(bitmap);
 	draw_drones(screen->machine, bitmap, cliprect);
 	draw_driver(screen->machine, bitmap, cliprect);
 	return 0;

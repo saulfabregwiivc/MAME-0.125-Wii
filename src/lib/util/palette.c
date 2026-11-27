@@ -4,41 +4,12 @@
 
     Palette handling functions.
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ******************************************************************************/
 
 #include "palette.h"
-#include <math.h>
 
 
 
@@ -73,11 +44,6 @@ struct _palette_t
 	UINT32			numcolors;					/* number of colors in the palette */
 	UINT32			numgroups;					/* number of groups in the palette */
 
-	float			brightness;					/* overall brightness value */
-	float			contrast;					/* overall contrast value */
-	float			gamma;						/* overall gamma value */
-	UINT8			gamma_map[256];				/* gamma map */
-
 	rgb_t *			entry_color;				/* array of raw colors */
 	float *			entry_contrast;				/* contrast value for each entry */
 	rgb_t *			adjusted_color;				/* array of adjusted colors */
@@ -109,13 +75,12 @@ static void update_adjusted_color(palette_t *palette, UINT32 group, UINT32 index
     entry for brightness
 -------------------------------------------------*/
 
-INLINE rgb_t adjust_palette_entry(rgb_t entry, float brightness, float contrast, const UINT8 *gamma_map)
+INLINE rgb_t adjust_palette_entry(rgb_t entry, float brightness, float contrast)
 {
-	int r = rgb_clamp((float)gamma_map[RGB_RED(entry)] * contrast + brightness);
-	int g = rgb_clamp((float)gamma_map[RGB_GREEN(entry)] * contrast + brightness);
-	int b = rgb_clamp((float)gamma_map[RGB_BLUE(entry)] * contrast + brightness);
-	int a = RGB_ALPHA(entry);
-	return MAKE_ARGB(a,r,g,b);
+	int r = rgb_clamp((float)RGB_RED(entry) * contrast + brightness);
+	int g = rgb_clamp((float)RGB_GREEN(entry) * contrast + brightness);
+	int b = rgb_clamp((float)RGB_BLUE(entry) * contrast + brightness);
+	return MAKE_RGB(r,g,b);
 }
 
 
@@ -135,21 +100,14 @@ palette_t *palette_alloc(UINT32 numcolors, UINT32 numgroups)
 	UINT32 index;
 
 	/* allocate memory */
-	palette = (palette_t *)malloc(sizeof(*palette));
+	palette = malloc(sizeof(*palette));
 	if (palette == NULL)
 		goto error;
 	memset(palette, 0, sizeof(*palette));
 
-	/* initialize overall controls */
-	palette->brightness = 0.0f;
-	palette->contrast = 1.0f;
-	palette->gamma = 1.0f;
-	for (index = 0; index < 256; index++)
-		palette->gamma_map[index] = index;
-
 	/* allocate an array of palette entries and individual contrasts for each */
-	palette->entry_color = (rgb_t *)malloc(sizeof(*palette->entry_color) * numcolors);
-	palette->entry_contrast = (float *)malloc(sizeof(*palette->entry_contrast) * numcolors);
+	palette->entry_color = malloc(sizeof(*palette->entry_color) * numcolors);
+	palette->entry_contrast = malloc(sizeof(*palette->entry_contrast) * numcolors);
 	if (palette->entry_color == NULL || palette->entry_contrast == NULL)
 		goto error;
 
@@ -161,8 +119,8 @@ palette_t *palette_alloc(UINT32 numcolors, UINT32 numgroups)
 	}
 
 	/* allocate an array of brightness and contrast for each group */
-	palette->group_bright = (float *)malloc(sizeof(*palette->group_bright) * numgroups);
-	palette->group_contrast = (float *)malloc(sizeof(*palette->group_contrast) * numgroups);
+	palette->group_bright = malloc(sizeof(*palette->group_bright) * numgroups);
+	palette->group_contrast = malloc(sizeof(*palette->group_contrast) * numgroups);
 	if (palette->group_bright == NULL || palette->group_contrast == NULL)
 		goto error;
 
@@ -174,8 +132,8 @@ palette_t *palette_alloc(UINT32 numcolors, UINT32 numgroups)
 	}
 
 	/* allocate arrays for the adjusted colors */
-	palette->adjusted_color = (rgb_t *)malloc(sizeof(*palette->adjusted_color) * (numcolors * numgroups + 2));
-	palette->adjusted_rgb15 = (rgb_t *)malloc(sizeof(*palette->adjusted_rgb15) * (numcolors * numgroups + 2));
+	palette->adjusted_color = malloc(sizeof(*palette->adjusted_color) * (numcolors * numgroups + 2));
+	palette->adjusted_rgb15 = malloc(sizeof(*palette->adjusted_rgb15) * (numcolors * numgroups + 2));
 	if (palette->adjusted_color == NULL || palette->adjusted_rgb15 == NULL)
 		goto error;
 
@@ -258,18 +216,6 @@ int palette_get_num_groups(palette_t *palette)
 
 
 /*-------------------------------------------------
-    palette_get_max_index - return the maximum
-    allowed index (i.e., length of arrays returned
-    by palette_entry_list*)
--------------------------------------------------*/
-
-int palette_get_max_index(palette_t *palette)
-{
-	return palette->numcolors * palette->numgroups + 2;
-}
-
-
-/*-------------------------------------------------
     palette_get_black_entry - return the index of
     the black entry
 -------------------------------------------------*/
@@ -308,14 +254,14 @@ palette_client *palette_client_alloc(palette_t *palette)
 	palette_client *client;
 
 	/* allocate memory for the client */
-	client = (palette_client *)malloc(sizeof(*client));
+	client = malloc(sizeof(*client));
 	if (client == NULL)
 		goto error;
 	memset(client, 0, sizeof(*client));
 
 	/* allocate dirty lists */
-	client->live.dirty = (UINT32 *)malloc(dirty_dwords * sizeof(UINT32));
-	client->previous.dirty = (UINT32 *)malloc(dirty_dwords * sizeof(UINT32));
+	client->live.dirty = malloc(dirty_dwords * sizeof(UINT32));
+	client->previous.dirty = malloc(dirty_dwords * sizeof(UINT32));
 	if (client->live.dirty == NULL || client->previous.dirty == NULL)
 		goto error;
 
@@ -515,81 +461,6 @@ const rgb_t *palette_entry_list_adjusted_rgb15(palette_t *palette)
 ***************************************************************************/
 
 /*-------------------------------------------------
-    palette_set_brightness - set the overall
-    brightness for the palette
--------------------------------------------------*/
-
-void palette_set_brightness(palette_t *palette, float brightness)
-{
-	int groupnum, index;
-
-	/* convert incoming value to normalized result */
-	brightness = (brightness - 1.0f) * 256.0f;
-
-	/* set the global brightness if changed */
-	if (palette->brightness == brightness)
-		return;
-	palette->brightness = brightness;
-
-	/* update across all indices in all groups */
-	for (groupnum = 0; groupnum < palette->numgroups; groupnum++)
-		for (index = 0; index < palette->numcolors; index++)
-			update_adjusted_color(palette, groupnum, index);
-}
-
-
-/*-------------------------------------------------
-    palette_set_contrast - set the overall
-    contrast for the palette
--------------------------------------------------*/
-
-void palette_set_contrast(palette_t *palette, float contrast)
-{
-	int groupnum, index;
-
-	/* set the global contrast if changed */
-	if (palette->contrast == contrast)
-		return;
-	palette->contrast = contrast;
-
-	/* update across all indices in all groups */
-	for (groupnum = 0; groupnum < palette->numgroups; groupnum++)
-		for (index = 0; index < palette->numcolors; index++)
-			update_adjusted_color(palette, groupnum, index);
-}
-
-
-/*-------------------------------------------------
-    palette_set_gamma - set the overall
-    gamma for the palette
--------------------------------------------------*/
-
-void palette_set_gamma(palette_t *palette, float gamma)
-{
-	int groupnum, index;
-
-	/* set the global gamma if changed */
-	if (palette->gamma == gamma)
-		return;
-	palette->gamma = gamma;
-
-	/* recompute the gamma map */
-	gamma = 1.0f / gamma;
-	for (index = 0; index < 256; index++)
-	{
-		float fval = (float)index * (1.0f / 255.0f);
-		float fresult = pow(fval, gamma);
-		palette->gamma_map[index] = rgb_clamp(255.0f * fresult);
-	}
-
-	/* update across all indices in all groups */
-	for (groupnum = 0; groupnum < palette->numgroups; groupnum++)
-		for (index = 0; index < palette->numcolors; index++)
-			update_adjusted_color(palette, groupnum, index);
-}
-
-
-/*-------------------------------------------------
     palette_entry_set_contrast - set the contrast
     adjustment for a single palette index
 -------------------------------------------------*/
@@ -630,9 +501,6 @@ float palette_entry_get_contrast(palette_t *palette, UINT32 index)
 void palette_group_set_brightness(palette_t *palette, UINT32 group, float brightness)
 {
 	int index;
-
-	/* convert incoming value to normalized result */
-	brightness = (brightness - 1.0f) * 256.0f;
 
 	/* if out of range, or unchanged, ignore */
 	if (group >= palette->numgroups || palette->group_bright[group] == brightness)
@@ -763,10 +631,7 @@ static void update_adjusted_color(palette_t *palette, UINT32 group, UINT32 index
 	rgb_t adjusted;
 
 	/* compute the adjusted value */
-	adjusted = adjust_palette_entry(palette->entry_color[index],
-				palette->group_bright[group] + palette->brightness,
-				palette->group_contrast[group] * palette->entry_contrast[index] * palette->contrast,
-				palette->gamma_map);
+	adjusted = adjust_palette_entry(palette->entry_color[index], palette->group_bright[group], palette->group_contrast[group] * palette->entry_contrast[index]);
 
 	/* if not different, ignore */
 	if (palette->adjusted_color[finalindex] == adjusted)

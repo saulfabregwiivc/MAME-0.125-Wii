@@ -31,7 +31,7 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( videopin )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info, get_memory_offset,  8, 8, 48, 32);
+	bg_tilemap = tilemap_create(get_tile_info, get_memory_offset,  8, 8, 48, 32);
 }
 
 
@@ -85,11 +85,12 @@ VIDEO_UPDATE( videopin )
 				{
 					for (j = 0; j < 2; j++)
 					{
-						drawgfx_transpen(bitmap, &rect, screen->machine->gfx[1],
+						drawgfx(bitmap, screen->machine->gfx[1],
 							0, 0,
 							0, 0,
 							x + 16 * i,
-							y + 16 * j, 0);
+							y + 16 * j,
+							&rect, TRANSPARENCY_PEN, 0);
 					}
 				}
 

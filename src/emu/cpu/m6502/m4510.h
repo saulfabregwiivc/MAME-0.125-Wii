@@ -19,16 +19,13 @@
  *
  *****************************************************************************/
 
-#pragma once
-
-#ifndef __M4510_H__
-#define __M4510_H__
+#ifndef _M4510_H
+#define _M4510_H
 
 #include "m6502.h"
 
 
-enum
-{
+enum {
 	M4510_PC=1, M4510_S, M4510_P, M4510_A, M4510_X, M4510_Y,
 	M4510_Z, M4510_B, M4510_EA, M4510_ZP,
 	M4510_NMI_STATE, M4510_IRQ_STATE,
@@ -39,10 +36,13 @@ enum
 
 #define M4510_IRQ_LINE					M6502_IRQ_LINE
 
-CPU_GET_INFO( m4510 );
-#define CPU_M4510 CPU_GET_INFO_NAME( m4510 )
+void m4510_get_info(UINT32 state, cpuinfo *info);
 
 
-extern CPU_DISASSEMBLE( m4510 );
+#ifdef ENABLE_DEBUGGER
+extern unsigned m4510_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif /* ENABLE_DEBUGGER */
 
-#endif /* __M4510_H__ */
+#endif
+
+

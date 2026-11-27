@@ -60,7 +60,7 @@ Sound Board 1b11107
 #include "driver.h"
 #include "cvs.h"
 #include "cpu/s2650/s2650.h"
-#include "cpu/mcs48/mcs48.h"
+#include "cpu/i8039/i8039.h"
 #include "sound/dac.h"
 #include "video/s2636.h"
 
@@ -74,7 +74,7 @@ extern UINT8 *quasar_effectram;
 extern UINT8 quasar_effectcontrol;
 
 static UINT8 page = 0;
-static UINT8 IOpage;
+static UINT8 IOpage = 8;
 
 
 /************************************************************************
@@ -112,10 +112,10 @@ static READ8_HANDLER( quasar_IO_r )
 {
 	UINT8 ans = 0;
 
-	if (IOpage == 0) ans = input_port_read(space->machine, "IN0");
-	if (IOpage == 1) ans = input_port_read(space->machine, "IN1");
-	if (IOpage == 2) ans = input_port_read(space->machine, "DSW0");
-	if (IOpage == 3) ans = input_port_read(space->machine, "DSW1");
+	if (IOpage == 0) ans = input_port_read_indexed(machine,0);
+	if (IOpage == 1) ans = input_port_read_indexed(machine,1);
+	if (IOpage == 2) ans = input_port_read_indexed(machine,2);
+	if (IOpage == 3) ans = input_port_read_indexed(machine,3);
 
 	return ans;
 }
@@ -125,6 +125,8 @@ static WRITE8_HANDLER( quasar_bullet_w )
 	cvs_bullet_ram[offset] = (data ^ 0xff);
 }
 
+static int Quasar_T1=0;
+static int Quasar_Command=0;
 //static int sh_page=0;
 
 static WRITE8_HANDLER( quasar_sh_command_w )
@@ -135,17 +137,30 @@ static WRITE8_HANDLER( quasar_sh_command_w )
 	// lower nibble = command to I8035
 	// not necessarily like this, but it seems to work better than direct mapping
 	// (although schematics has it as direct - but then the schematics are wrong elsewhere to!)
-	soundlatch_w(space, 0, (data & 8) + ((data >> 1) & 3) + ((data << 2) & 4));
+	Quasar_Command = (data & 8) + ((data >> 1) & 3) + ((data << 2) & 4);
+	Quasar_T1      = (Quasar_Command != 15);
 }
 
 static READ8_HANDLER( quasar_sh_command_r )
 {
-	return soundlatch_r(space, 0) + (input_port_read(space->machine, "DSW2") & 0x30);
+	// Clear T1 signal
+	Quasar_T1 = 0;
+
+	// Testing ...
+	// return input_port_read_indexed(machine,5);
+
+	// Add in sound DIP switch
+	return (Quasar_Command) + (input_port_read_indexed(machine, 5) & 0x30);
 }
 
-static READ8_HANDLER( audio_t1_r )
+static READ8_HANDLER( Quasar_T1_r )
 {
-	return (soundlatch_r(space, 0) == 0);
+	return Quasar_T1;
+}
+
+static WRITE8_HANDLER( Quasar_DAC_w )
+{
+	DAC_0_signed_data_w(machine,0,data);
 }
 
 // memory map taken from the manual
@@ -168,7 +183,7 @@ static ADDRESS_MAP_START( quasar_io, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x08, 0x0b) AM_WRITE(io_page_select_w)
 	AM_RANGE(S2650_DATA_PORT,  S2650_DATA_PORT) AM_READWRITE(cvs_collision_clear, quasar_sh_command_w)
 	AM_RANGE(S2650_CTRL_PORT,  S2650_CTRL_PORT) AM_READWRITE(cvs_collision_r, SMH_NOP)
-	AM_RANGE(S2650_SENSE_PORT, S2650_SENSE_PORT) AM_READ_PORT("SENSE")
+	AM_RANGE(S2650_SENSE_PORT, S2650_SENSE_PORT) AM_READ(input_port_4_r)
 ADDRESS_MAP_END
 
 /*************************************
@@ -177,15 +192,23 @@ ADDRESS_MAP_END
  *
  *************************************/
 
-static ADDRESS_MAP_START( sound_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x07ff) AM_ROM
+static ADDRESS_MAP_START( readmem_sound, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x07ff) AM_READ(SMH_ROM)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( sound_portmap, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(0x00, 0x7f) AM_RAM
-	AM_RANGE(0x80, 0x80) AM_READ(quasar_sh_command_r)
-	AM_RANGE(MCS48_PORT_T1, MCS48_PORT_T1) AM_READ(audio_t1_r)
-  	AM_RANGE(MCS48_PORT_P1, MCS48_PORT_P1) AM_DEVWRITE("dac", dac_signed_w)
+static ADDRESS_MAP_START( writemem_sound, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x07ff) AM_WRITE(SMH_ROM)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( readport_sound, ADDRESS_SPACE_IO, 8 )
+	AM_RANGE(0x00    , 0x7F    ) AM_READ(SMH_RAM)
+	AM_RANGE(0x80    , 0x80    ) AM_READ(quasar_sh_command_r)
+	AM_RANGE(I8039_t1, I8039_t1) AM_READ(Quasar_T1_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writeport_sound, ADDRESS_SPACE_IO, 8 )
+	AM_RANGE(0x00    , 0x7F    ) AM_WRITE(SMH_RAM)
+  	AM_RANGE(I8039_p1, I8039_p1) AM_WRITE(Quasar_DAC_w)
 ADDRESS_MAP_END
 
 /************************************************************************
@@ -195,7 +218,7 @@ ADDRESS_MAP_END
 ************************************************************************/
 
 static INPUT_PORTS_START( quasar )
-	PORT_START("IN0")	/* Controls 0 */
+	PORT_START	/* Controls 0 */
     PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )
     PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN2 )
@@ -205,7 +228,7 @@ static INPUT_PORTS_START( quasar )
     PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_TILT )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON3 )			/* switch collaudo */
 
-	PORT_START("IN1")	/* Controls 1 */
+	PORT_START	/* Controls 1 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON4 )			/* tavalino */
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_COCKTAIL
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT )
@@ -215,7 +238,7 @@ static INPUT_PORTS_START( quasar )
     PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON2 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START3 )				/* count enable */
 
-	PORT_START("DSW0")	/* DSW0 */
+	PORT_START	/* DSW0 */
 	PORT_DIPNAME( 0x0c, 0x04, DEF_STR( Coin_A ) )			/* confirmed */
 	PORT_DIPSETTING(    0x00, DEF_STR( 2C_1C ) )
 	PORT_DIPSETTING(    0x04, DEF_STR( 1C_1C ) )
@@ -238,7 +261,7 @@ static INPUT_PORTS_START( quasar )
 	PORT_DIPSETTING(    0x00, "Collisions excluded" )
 	PORT_DIPSETTING(    0x80, "Collisions included" )
 
-	PORT_START("DSW1")	/* DSW1 */
+	PORT_START	/* DSW1 */
 	PORT_DIPNAME( 0x07, 0x01, "High Score" )
 	PORT_DIPSETTING(    0x00, "No H.S." ) // this option only wants bit 0 OFF
 	PORT_DIPSETTING(    0x01, "Normal H.S." )
@@ -248,8 +271,8 @@ static INPUT_PORTS_START( quasar )
 	PORT_DIPNAME( 0x18, 0x10, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x18, DEF_STR( Easy ) )
 	PORT_DIPSETTING(    0x10, DEF_STR( Medium ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( Difficult ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( Very_Difficult ) )
+	PORT_DIPSETTING(    0x08, "Difficult" )
+	PORT_DIPSETTING(    0x00, "Very Difficult" )
 	PORT_DIPNAME( 0x60, 0x20, "Extended Play" )
 	PORT_DIPSETTING(    0x20, "5500" )						/* confirmed */
 	PORT_DIPSETTING(    0x40, "7500" )
@@ -259,10 +282,10 @@ static INPUT_PORTS_START( quasar )
 	PORT_DIPSETTING(    0x80, "Stop at edge" )
 	PORT_DIPSETTING(    0x00, "Wrap Around" )
 
-	PORT_START("SENSE")	/* SENSE */
+	PORT_START	/* SENSE */
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
 
-	PORT_START("DSW2")	/* Sound DIP switch */
+	PORT_START	// Sound DIP switch
 #if 0
 	PORT_DIPNAME( 0x0f, 0x00, "Noise to play" )
 	PORT_DIPSETTING(    0x00, "00" )
@@ -305,12 +328,12 @@ static const gfx_layout charlayout =
 /* S2636 Mappings */
 
 static GFXDECODE_START( quasar )
-	GFXDECODE_ENTRY( "gfx1", 0x0000, charlayout, 0, 64+1 )	/* ROM chars */
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0000, charlayout, 0, 64+1 )	/* ROM chars */
 GFXDECODE_END
 
 static INTERRUPT_GEN( quasar_interrupt )
 {
-	generic_pulse_irq_line_and_vector(device,0,0x03);
+	cpunum_set_input_line_and_vector(machine, 0,0,PULSE_LINE,0x03);
 }
 
 // ************************(***************
@@ -319,21 +342,22 @@ static INTERRUPT_GEN( quasar_interrupt )
 
 static MACHINE_DRIVER_START( quasar )
 
-	MDRV_CPU_ADD("maincpu", S2650, 14318000/4)	/* 14 mhz crystal divide by 4 on board */
-	MDRV_CPU_PROGRAM_MAP(quasar)
-	MDRV_CPU_IO_MAP(quasar_io)
-	MDRV_CPU_VBLANK_INT("screen", quasar_interrupt)
+	MDRV_CPU_ADD_TAG("main", S2650, 14318000/4)	/* 14 mhz crystal divide by 4 on board */
+	MDRV_CPU_PROGRAM_MAP(quasar,0)
+	MDRV_CPU_IO_MAP(quasar_io,0)
+	MDRV_CPU_VBLANK_INT("main", quasar_interrupt)
 
-	MDRV_CPU_ADD("soundcpu",I8035,6000000)			/* 6MHz crystal divide by 15 in CPU */
-	MDRV_CPU_PROGRAM_MAP(sound_map)
-	MDRV_CPU_IO_MAP(sound_portmap)
+	MDRV_CPU_ADD_TAG("sound",I8035,6000000)			/* 6MHz crystal divide by 15 in CPU */
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP(readmem_sound,writemem_sound)
+	MDRV_CPU_IO_MAP(readport_sound,writeport_sound)
 
 	MDRV_MACHINE_START( cvs )
 
-	MDRV_QUANTUM_TIME(HZ(6000))
+	MDRV_INTERLEAVE(100)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(50)							/* From dot clock */
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -350,12 +374,12 @@ static MACHINE_DRIVER_START( quasar )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 ROM_START( quasar )
-	ROM_REGION( 0x8000, "maincpu", 0 )
+	ROM_REGION( 0x8000, REGION_CPU1, 0 )
 	ROM_LOAD( "7b_01.bin",    0x0000, 0x0400, CRC(20a7feaf) SHA1(ab89087efca2fcb9568f49ba117755ae2c1bd3a3) )
 	ROM_CONTINUE(			  0x4000, 0x0400 )
 	ROM_LOAD( "6b_02.bin",    0x0400, 0x0400, CRC(c14af4a1) SHA1(ca2d3aff94db43aa7c25d33b345a53f484f679cd) )
@@ -372,20 +396,20 @@ ROM_START( quasar )
 	ROM_LOAD( "3c_09.bin",    0x2c00, 0x0400, CRC(ef87c2cb) SHA1(1ba10dd3996c047e595c54a37c1abb44df3b63c6) )
 	ROM_LOAD( "2c_10.bin",    0x3000, 0x0400, CRC(be6c4f84) SHA1(b3a779457bd0d33ccb23c21a7e7cd4a6fc78bb7f) )
 
-	ROM_REGION( 0x1000, "soundcpu", 0 )
+	ROM_REGION( 0x1000, REGION_CPU2, 0 )
 	ROM_LOAD( "quasar.snd",   0x0000, 0x0800, CRC(9e489768) SHA1(a9f01ef0a6512543bbdfec56037f37a0440b2b94) )
 
-	ROM_REGION( 0x1800, "gfx1", 0 )
+	ROM_REGION( 0x1800, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "6g.bin",       0x0000, 0x0800, CRC(deb2f4a9) SHA1(9a15d07a9b35bef34ce923973fc59fbd911f8111) )
 	ROM_LOAD( "7g.bin",       0x0800, 0x0800, CRC(76222f30) SHA1(937286fcb50bd0a61db9e71e04b5eb1a0746e1c0) )
 	ROM_LOAD( "9g.bin",       0x1000, 0x0800, CRC(fd0a36e9) SHA1(93f1207a36418b9ab15a25163a092308b9916528) )
 
-	ROM_REGION( 0x0200, "proms", 0 )
+	ROM_REGION( 0x0200, REGION_PROMS, 0 )
 	ROM_LOAD( "12m_q.bin",    0x0000, 0x0200, CRC(1ab8633d) SHA1(3aed29f2326676a8d8a5de6f6bb923b6510896d8) )
 ROM_END
 
 ROM_START( quasara )
-	ROM_REGION( 0x8000, "maincpu", 0 )
+	ROM_REGION( 0x8000, REGION_CPU1, 0 )
 	ROM_LOAD( "7b_01.bin",    0x0000, 0x0400, CRC(20a7feaf) SHA1(ab89087efca2fcb9568f49ba117755ae2c1bd3a3) )
 	ROM_CONTINUE(			  0x4000, 0x0400 )
 	ROM_LOAD( "6b_02.bin",    0x0400, 0x0400, CRC(c14af4a1) SHA1(ca2d3aff94db43aa7c25d33b345a53f484f679cd) )
@@ -402,24 +426,18 @@ ROM_START( quasara )
 	ROM_LOAD( "3c_09.bin",    0x2c00, 0x0400, CRC(ef87c2cb) SHA1(1ba10dd3996c047e595c54a37c1abb44df3b63c6) )
 	ROM_LOAD( "2c_10a.bin",   0x3000, 0x0400, CRC(a31c0435) SHA1(48e1c5da455610145310dfe4c6b6e4302b531876) ) // different from quasar set
 
-	ROM_REGION( 0x1000, "soundcpu", 0 )
+	ROM_REGION( 0x1000, REGION_CPU2, 0 )
 	ROM_LOAD( "quasar.snd",   0x0000, 0x0800, CRC(9e489768) SHA1(a9f01ef0a6512543bbdfec56037f37a0440b2b94) )
 
-	ROM_REGION( 0x1800, "gfx1", 0 )
+	ROM_REGION( 0x1800, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "6g.bin",       0x0000, 0x0800, CRC(deb2f4a9) SHA1(9a15d07a9b35bef34ce923973fc59fbd911f8111) )
 	ROM_LOAD( "7g.bin",       0x0800, 0x0800, CRC(76222f30) SHA1(937286fcb50bd0a61db9e71e04b5eb1a0746e1c0) )
 	ROM_LOAD( "9g.bin",       0x1000, 0x0800, CRC(fd0a36e9) SHA1(93f1207a36418b9ab15a25163a092308b9916528) )
 
-	ROM_REGION( 0x0200, "proms", 0 )
+	ROM_REGION( 0x0200, REGION_PROMS, 0 )
 	ROM_LOAD( "12m_q.bin",    0x0000, 0x0200, CRC(1ab8633d) SHA1(3aed29f2326676a8d8a5de6f6bb923b6510896d8) )
 ROM_END
 
-static DRIVER_INIT( quasar )
-{
-	page = 0;
-	IOpage = 8;
-}
-
-GAME( 1980, quasar,        0, quasar,   quasar,   quasar, ROT90, "Zelco / Zaccaria", "Quasar",             GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
-GAME( 1980, quasara,  quasar, quasar,   quasar,   quasar, ROT90, "Zelco / Zaccaria", "Quasar (Alternate)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
+GAME( 1980, quasar,        0, quasar,   quasar,   0,		ROT90, "Zelco / Zaccaria",                         "Quasar",             GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
+GAME( 1980, quasara,  quasar, quasar,   quasar,   0,		ROT90, "Zelco / Zaccaria",                         "Quasar (Alternate)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
 

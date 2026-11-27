@@ -72,10 +72,10 @@ struct QSOUND_CHANNEL
 	INT32 offset;	 /* current offset counter */
 };
 
-typedef struct _qsound_state qsound_state;
-struct _qsound_state
+struct qsound_info
 {
 	/* Private variables */
+	const struct QSound_interface *intf;	/* Interface  */
 	sound_stream * stream;				/* Audio stream */
 	struct QSOUND_CHANNEL channel[QSOUND_CHANNELS];
 	int data;				  /* register latch data */
@@ -85,31 +85,28 @@ struct _qsound_state
 	int pan_table[33];		 /* Pan volume table */
 	float frq_ratio;		   /* Frequency ratio */
 
+	#if LOG_WAVE
 	FILE *fpRawDataL;
 	FILE *fpRawDataR;
+	#endif
 };
 
-INLINE qsound_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_QSOUND);
-	return (qsound_state *)device->token;
-}
-
-
 /* Function prototypes */
-static STREAM_UPDATE( qsound_update );
-static void qsound_set_command(qsound_state *chip, int data, int value);
+static void qsound_update( void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length );
+static void qsound_set_command(struct qsound_info *chip, int data, int value);
 
-static DEVICE_START( qsound )
+static void *qsound_start(int sndindex, int clock, const void *config)
 {
-	qsound_state *chip = get_safe_token(device);
+	struct qsound_info *chip;
 	int i;
 
-	chip->sample_rom = (QSOUND_SRC_SAMPLE *)device->region;
-	chip->sample_rom_length = device->regionbytes;
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(chip));
+
+	chip->intf = config;
+
+	chip->sample_rom = (QSOUND_SRC_SAMPLE *)memory_region(chip->intf->region);
+	chip->sample_rom_length = memory_region_length(chip->intf->region);
 
 	memset(chip->channel, 0, sizeof(chip->channel));
 
@@ -118,7 +115,7 @@ static DEVICE_START( qsound )
 	/* Create pan table */
 	for (i=0; i<33; i++)
 	{
-		chip->pan_table[i]=(int)((256/sqrt(32.0)) * sqrt((double)i));
+		chip->pan_table[i]=(int)((256/sqrt(32)) * sqrt(i));
 	}
 
 	LOG(("Pan table\n"));
@@ -128,81 +125,80 @@ static DEVICE_START( qsound )
 	{
 		/* Allocate stream */
 		chip->stream = stream_create(
-			device, 0, 2,
-			device->clock / QSOUND_CLOCKDIV,
+			0, 2,
+			clock / QSOUND_CLOCKDIV,
 			chip,
 			qsound_update );
 	}
 
-	if (LOG_WAVE)
+#if LOG_WAVE
+	chip->fpRawDataR=fopen("qsoundr.raw", "w+b");
+	chip->fpRawDataL=fopen("qsoundl.raw", "w+b");
+	if (!chip->fpRawDataR || !chip->fpRawDataL)
 	{
-		chip->fpRawDataR=fopen("qsoundr.raw", "w+b");
-		chip->fpRawDataL=fopen("qsoundl.raw", "w+b");
+		return NULL;
 	}
+#endif
 
 	/* state save */
 	for (i=0; i<QSOUND_CHANNELS; i++)
 	{
-		state_save_register_device_item(device, i, chip->channel[i].bank);
-		state_save_register_device_item(device, i, chip->channel[i].address);
-		state_save_register_device_item(device, i, chip->channel[i].pitch);
-		state_save_register_device_item(device, i, chip->channel[i].loop);
-		state_save_register_device_item(device, i, chip->channel[i].end);
-		state_save_register_device_item(device, i, chip->channel[i].vol);
-		state_save_register_device_item(device, i, chip->channel[i].pan);
-		state_save_register_device_item(device, i, chip->channel[i].key);
-		state_save_register_device_item(device, i, chip->channel[i].lvol);
-		state_save_register_device_item(device, i, chip->channel[i].rvol);
-		state_save_register_device_item(device, i, chip->channel[i].lastdt);
-		state_save_register_device_item(device, i, chip->channel[i].offset);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].bank);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].address);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].pitch);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].loop);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].end);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].vol);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].pan);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].key);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].lvol);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].rvol);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].lastdt);
+		state_save_register_item("QSound", sndindex*QSOUND_CHANNELS+i, chip->channel[i].offset);
 	}
+
+	return chip;
 }
 
-static DEVICE_STOP( qsound )
+static void qsound_stop (void *_chip)
 {
-	qsound_state *chip = get_safe_token(device);
+#if LOG_WAVE
 	if (chip->fpRawDataR)
 	{
 		fclose(chip->fpRawDataR);
 	}
-	chip->fpRawDataR = NULL;
 	if (chip->fpRawDataL)
 	{
 		fclose(chip->fpRawDataL);
 	}
-	chip->fpRawDataL = NULL;
+#endif
 }
 
-WRITE8_DEVICE_HANDLER( qsound_w )
+WRITE8_HANDLER( qsound_data_h_w )
 {
-	qsound_state *chip = get_safe_token(device);
-	switch (offset)
-	{
-		case 0:
-			chip->data=(chip->data&0xff)|(data<<8);
-			break;
-
-		case 1:
-			chip->data=(chip->data&0xff00)|data;
-			break;
-
-		case 2:
-			qsound_set_command(chip, data, chip->data);
-			break;
-
-		default:
-			logerror("%s: unexpected qsound write to offset %d == %02X\n", cpuexec_describe_context(device->machine), offset, data);
-			break;
-	}
+	struct qsound_info *chip = sndti_token(SOUND_QSOUND, 0);
+	chip->data=(chip->data&0xff)|(data<<8);
 }
 
-READ8_DEVICE_HANDLER( qsound_r )
+WRITE8_HANDLER( qsound_data_l_w )
+{
+	struct qsound_info *chip = sndti_token(SOUND_QSOUND, 0);
+	chip->data=(chip->data&0xff00)|data;
+}
+
+WRITE8_HANDLER( qsound_cmd_w )
+{
+	struct qsound_info *chip = sndti_token(SOUND_QSOUND, 0);
+	qsound_set_command(chip, data, chip->data);
+}
+
+READ8_HANDLER( qsound_status_r )
 {
 	/* Port ready bit (0x80 if ready) */
 	return 0x80;
 }
 
-static void qsound_set_command(qsound_state *chip, int data, int value)
+static void qsound_set_command(struct qsound_info *chip, int data, int value)
 {
 	int ch=0,reg=0;
 	if (data < 0x80)
@@ -239,7 +235,7 @@ static void qsound_set_command(qsound_state *chip, int data, int value)
 			ch=(ch+1)&0x0f;	/* strange ... */
 			chip->channel[ch].bank=(value&0x7f)<<16;
 #ifdef MAME_DEBUG
-			if (!(value & 0x8000))
+			if (!value & 0x8000)
 				popmessage("Register3=%04x",value);
 #endif
 
@@ -315,18 +311,18 @@ static void qsound_set_command(qsound_state *chip, int data, int value)
 }
 
 
-static STREAM_UPDATE( qsound_update )
+static void qsound_update( void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length )
 {
-	qsound_state *chip = (qsound_state *)param;
+	struct qsound_info *chip = param;
 	int i,j;
 	int rvol, lvol, count;
 	struct QSOUND_CHANNEL *pC=&chip->channel[0];
 	stream_sample_t  *datap[2];
 
-	datap[0] = outputs[0];
-	datap[1] = outputs[1];
-	memset( datap[0], 0x00, samples * sizeof(*datap[0]) );
-	memset( datap[1], 0x00, samples * sizeof(*datap[1]) );
+	datap[0] = buffer[0];
+	datap[1] = buffer[1];
+	memset( datap[0], 0x00, length * sizeof(*datap[0]) );
+	memset( datap[1], 0x00, length * sizeof(*datap[1]) );
 
 	for (i=0; i<QSOUND_CHANNELS; i++)
 	{
@@ -337,7 +333,7 @@ static STREAM_UPDATE( qsound_update )
 			rvol=(pC->rvol*pC->vol)>>8;
 			lvol=(pC->lvol*pC->vol)>>8;
 
-			for (j=samples-1; j>=0; j--)
+			for (j=length-1; j>=0; j--)
 			{
 				count=(pC->offset)>>16;
 				pC->offset &= 0xffff;
@@ -368,10 +364,10 @@ static STREAM_UPDATE( qsound_update )
 		pC++;
 	}
 
-	if (chip->fpRawDataL)
-		fwrite(datap[0], samples*sizeof(QSOUND_SAMPLE), 1, chip->fpRawDataL);
-	if (chip->fpRawDataR)
-		fwrite(datap[1], samples*sizeof(QSOUND_SAMPLE), 1, chip->fpRawDataR);
+#if LOG_WAVE
+	fwrite(datap[0], length*sizeof(QSOUND_SAMPLE), 1, chip->fpRawDataL);
+	fwrite(datap[1], length*sizeof(QSOUND_SAMPLE), 1, chip->fpRawDataR);
+#endif
 }
 
 
@@ -380,24 +376,33 @@ static STREAM_UPDATE( qsound_update )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( qsound )
+static void qsound_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void qsound_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(qsound_state);			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( qsound );			break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( qsound );			break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = qsound_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = qsound_start;				break;
+		case SNDINFO_PTR_STOP:							info->stop = qsound_stop;				break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Q-Sound");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Capcom custom");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "Q-Sound";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Capcom custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

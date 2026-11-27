@@ -52,7 +52,6 @@ Stephh's notes (based on the games Z80 code and some tests) :
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 
 
 static UINT8 *beaminv_videoram;
@@ -82,7 +81,7 @@ static TIMER_CALLBACK( interrupt_callback )
 	int next_interrupt_number;
 	int next_vpos;
 
-	cputag_set_input_line(machine, "maincpu", 0, HOLD_LINE);
+	cpunum_set_input_line(machine, 0, 0, HOLD_LINE);
 
 	/* set up for next interrupt */
 	next_interrupt_number = (interrupt_number + 1) % INTERRUPTS_PER_FRAME;
@@ -92,9 +91,9 @@ static TIMER_CALLBACK( interrupt_callback )
 }
 
 
-static void create_interrupt_timer(running_machine *machine)
+static void create_interrupt_timer(void)
 {
-	interrupt_timer = timer_alloc(machine, interrupt_callback, NULL);
+	interrupt_timer = timer_alloc(interrupt_callback, NULL);
 }
 
 
@@ -114,10 +113,10 @@ static void start_interrupt_timer(running_machine *machine)
 
 static MACHINE_START( beaminv )
 {
-	create_interrupt_timer(machine);
+	create_interrupt_timer();
 
 	/* setup for save states */
-	state_save_register_global(machine, controller_select);
+	state_save_register_global(controller_select);
 }
 
 
@@ -169,7 +168,7 @@ static VIDEO_UPDATE( beaminv )
 
 static READ8_HANDLER( v128_r )
 {
-	return (video_screen_get_vpos(space->machine->primary_screen) >> 7) & 0x01;
+	return (video_screen_get_vpos(machine->primary_screen) >> 7) & 0x01;
 }
 
 
@@ -193,7 +192,7 @@ static WRITE8_HANDLER( controller_select_w )
 
 static READ8_HANDLER( controller_r )
 {
-	return input_port_read(space->machine, (controller_select == 1) ? P1_CONTROL_PORT_TAG : P2_CONTROL_PORT_TAG);
+	return input_port_read(machine, (controller_select == 1) ? P1_CONTROL_PORT_TAG : P2_CONTROL_PORT_TAG);
 }
 
 
@@ -207,8 +206,8 @@ static READ8_HANDLER( controller_r )
 static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x17ff) AM_ROM
 	AM_RANGE(0x1800, 0x1fff) AM_RAM
-	AM_RANGE(0x2400, 0x2400) AM_MIRROR(0x03ff) AM_READ_PORT("DSW")
-	AM_RANGE(0x2800, 0x2800) AM_MIRROR(0x03ff) AM_READ_PORT("INPUTS")
+	AM_RANGE(0x2400, 0x2400) AM_MIRROR(0x03ff) AM_READ(input_port_0_r)
+	AM_RANGE(0x2800, 0x2800) AM_MIRROR(0x03ff) AM_READ(input_port_1_r)
 	AM_RANGE(0x3400, 0x3400) AM_MIRROR(0x03ff) AM_READ(controller_r)
 	AM_RANGE(0x3800, 0x3800) AM_MIRROR(0x03ff) AM_READ(v128_r)
 	AM_RANGE(0x4000, 0x5fff) AM_RAM AM_BASE(&beaminv_videoram) AM_SIZE(&beaminv_videoram_size)
@@ -236,7 +235,7 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( beaminv )
-	PORT_START("DSW")
+	PORT_START_TAG("IN0")
 	PORT_DIPNAME( 0x03, 0x00, DEF_STR( Lives ) )
 	PORT_DIPSETTING(    0x00, "3" )
 	PORT_DIPSETTING(    0x01, "4" )
@@ -255,7 +254,7 @@ static INPUT_PORTS_START( beaminv )
 	PORT_DIPSETTING(    0x60, "Never" )
 	PORT_DIPUNUSED( 0x80, IP_ACTIVE_HIGH )
 
-	PORT_START("INPUTS")
+	PORT_START_TAG("IN1")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_START2 )
@@ -263,33 +262,46 @@ static INPUT_PORTS_START( beaminv )
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2)
 	PORT_BIT( 0xe0, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START(P1_CONTROL_PORT_TAG)
-	PORT_BIT( 0xff, 0x80, IPT_PADDLE ) PORT_MINMAX(0x00,0xff) PORT_SENSITIVITY(20) PORT_KEYDELTA(10) PORT_CENTERDELTA(0) PORT_PLAYER(1)
+	PORT_START_TAG(P1_CONTROL_PORT_TAG)
+	PORT_BIT( 0xff, 0x65, IPT_PADDLE ) PORT_MINMAX(0x35,0x95) PORT_SENSITIVITY(20) PORT_KEYDELTA(10) PORT_CENTERDELTA(0) PORT_PLAYER(1)
 
-	PORT_START(P2_CONTROL_PORT_TAG)
-	PORT_BIT( 0xff, 0x80, IPT_PADDLE ) PORT_MINMAX(0x00,0xff) PORT_SENSITIVITY(20) PORT_KEYDELTA(10) PORT_CENTERDELTA(0) PORT_PLAYER(2)
+	PORT_START_TAG(P2_CONTROL_PORT_TAG)
+	PORT_BIT( 0xff, 0x65, IPT_PADDLE ) PORT_MINMAX(0x35,0x95) PORT_SENSITIVITY(20) PORT_KEYDELTA(10) PORT_CENTERDELTA(0) PORT_PLAYER(2)
 INPUT_PORTS_END
 
 
 static INPUT_PORTS_START( beaminva )
-	PORT_INCLUDE( beaminv )
-
-	PORT_MODIFY("DSW")
+	PORT_START_TAG("IN0")
+	PORT_DIPNAME( 0x03, 0x00, DEF_STR( Lives ) )
+	PORT_DIPSETTING(    0x00, "3" )
+	PORT_DIPSETTING(    0x01, "4" )
+	PORT_DIPSETTING(    0x02, "5" )
+	PORT_DIPSETTING(    0x03, "6" )
 	PORT_DIPNAME( 0x0c, 0x04, DEF_STR( Bonus_Life ) )
 	PORT_DIPSETTING(    0x00, "1500" )
 	PORT_DIPSETTING(    0x04, "2000" )
 	PORT_DIPSETTING(    0x08, "2500" )
 	PORT_DIPSETTING(    0x0c, "3000" )
+	PORT_DIPUNUSED( 0x10, IP_ACTIVE_HIGH )
 	PORT_DIPNAME( 0x60, 0x00, "Faster Bombs At" )
 	PORT_DIPSETTING(    0x00, "44 Enemies" )
 	PORT_DIPSETTING(    0x20, "39 Enemies" )
 	PORT_DIPSETTING(    0x40, "34 Enemies" )
 	PORT_DIPSETTING(    0x40, "29 Enemies" )
+	PORT_DIPUNUSED( 0x80, IP_ACTIVE_HIGH )
 
-	PORT_MODIFY(P1_CONTROL_PORT_TAG)
+	PORT_START_TAG("IN1")
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START1 )
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_START2 )
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(1)
+	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2)
+	PORT_BIT( 0xe0, IP_ACTIVE_LOW, IPT_UNUSED )
+
+	PORT_START_TAG(P1_CONTROL_PORT_TAG)
 	PORT_BIT( 0xff, 0x65, IPT_PADDLE ) PORT_MINMAX(0x35,0x95) PORT_SENSITIVITY(20) PORT_KEYDELTA(10) PORT_CENTERDELTA(0) PORT_PLAYER(1)
 
-	PORT_MODIFY(P2_CONTROL_PORT_TAG)
+	PORT_START_TAG(P2_CONTROL_PORT_TAG)
 	PORT_BIT( 0xff, 0x65, IPT_PADDLE ) PORT_MINMAX(0x35,0x95) PORT_SENSITIVITY(20) PORT_KEYDELTA(10) PORT_CENTERDELTA(0) PORT_PLAYER(2)
 INPUT_PORTS_END
 
@@ -304,9 +316,9 @@ INPUT_PORTS_END
 static MACHINE_DRIVER_START( beaminv )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, 2000000)	/* 2 MHz ? */
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_IO_MAP(main_io_map)
+	MDRV_CPU_ADD(Z80, 2000000)	/* 2 MHz ? */
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_IO_MAP(main_io_map,0)
 
 	MDRV_MACHINE_START(beaminv)
 	MDRV_MACHINE_RESET(beaminv)
@@ -314,7 +326,7 @@ static MACHINE_DRIVER_START( beaminv )
 	/* video hardware */
 	MDRV_VIDEO_UPDATE(beaminv)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_SIZE(256, 256)
 	MDRV_SCREEN_VISIBLE_AREA(0, 247, 16, 231)
@@ -331,7 +343,7 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( beaminv )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "0a", 0x0000, 0x0400, CRC(17503086) SHA1(18c789216e5c4330dba3eeb24919dae636bf803d) )
 	ROM_LOAD( "1a", 0x0400, 0x0400, CRC(aa9e1666) SHA1(050e2bd169f1502f49b7e6f5f2df9dac0d8107aa) )
 	ROM_LOAD( "2a", 0x0800, 0x0400, CRC(ebaa2fc8) SHA1(b4ff1e1bdfe9efdc08873bba2f0a30d24678f9d8) )
@@ -342,7 +354,7 @@ ROM_END
 
 
 ROM_START( beaminva )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "rom_0", 0x0000, 0x0400, CRC(67e100dd) SHA1(5f58e2ed3da14c48f7c382ee6091a59caf8e0609) )
 	ROM_LOAD( "rom_1", 0x0400, 0x0400, CRC(442bbe98) SHA1(0e0382d4f6491629449759747019bd453a458b66) )
 	ROM_LOAD( "rom_2", 0x0800, 0x0400, CRC(5d5d2f68) SHA1(e363f9445bbba1492188efe1830cae96f6078878) )
@@ -359,5 +371,5 @@ ROM_END
  *
  *************************************/
 
-GAME( 1979, beaminv,  0,       beaminv, beaminv,  0, ROT270, "Tekunon Kougyou", "Beam Invader (set 1)", GAME_NO_SOUND | GAME_SUPPORTS_SAVE)
+GAME( 19??, beaminv,  0,       beaminv, beaminv,  0, ROT270, "Tekunon Kougyou", "Beam Invader (set 1)", GAME_NO_SOUND | GAME_SUPPORTS_SAVE)
 GAME( 1979, beaminva, beaminv, beaminv, beaminva, 0, ROT270, "Tekunon Kougyou", "Beam Invader (set 2)", GAME_NO_SOUND | GAME_SUPPORTS_SAVE) // what's the real title ?

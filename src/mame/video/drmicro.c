@@ -17,10 +17,10 @@ static tilemap *drmicro_bg2;
 
 /****************************************************************************/
 
-void drmicro_flip_w( running_machine *machine, int flip )
+void drmicro_flip_w( int flip )
 {
 	flipscreen = flip ? 1 : 0;
-	flip_screen_set(machine, flip);
+	flip_screen_set(flip);
 }
 
 WRITE8_HANDLER( drmicro_videoram_w )
@@ -112,10 +112,10 @@ PALETTE_INIT( drmicro )
 
 VIDEO_START( drmicro)
 {
-	drmicro_videoram = auto_alloc_array(machine, UINT8, 0x1000);
+	drmicro_videoram = auto_malloc(0x1000);
 
-	drmicro_bg1 = tilemap_create(machine, get_bg1_tile_info, tilemap_scan_rows, 8,8,32,32);
-	drmicro_bg2 = tilemap_create(machine, get_bg2_tile_info, tilemap_scan_rows, 8,8,32,32);
+	drmicro_bg1 = tilemap_create(get_bg1_tile_info, tilemap_scan_rows, 8,8,32,32);
+	drmicro_bg2 = tilemap_create(get_bg2_tile_info, tilemap_scan_rows, 8,8,32,32);
 
 	tilemap_set_transparent_pen(drmicro_bg2,0);
 }
@@ -154,19 +154,21 @@ VIDEO_UPDATE( drmicro )
 			else
 				x = (240-x) & 0xff;
 
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[3-g],
+			drawgfx(bitmap,screen->machine->gfx[3-g],
 					chr,
 					col,
 					fx,fy,
-					x,y,0);
+					x,y,
+					cliprect,TRANSPARENCY_PEN,0);
 
 			if (x>240)
 			{
-				drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[3-g],
+				drawgfx(bitmap,screen->machine->gfx[3-g],
 						chr,
 						col,
 						fx,fy,
-						x-256,y,0);
+						x-256,y,
+						cliprect,TRANSPARENCY_PEN,0);
 			}
 		}
 	}

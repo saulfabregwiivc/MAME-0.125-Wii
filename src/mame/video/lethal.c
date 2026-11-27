@@ -10,6 +10,8 @@
 #include "driver.h"
 #include "video/konamiic.h"
 
+#define GUNX( a ) ( ( input_port_read_indexed(machine,  a ) * 287 ) / 0xff )
+#define GUNY( a ) ( ( input_port_read_indexed(machine,  a ) * 223 ) / 0xff )
 
 static int sprite_colorbase;
 static int layer_colorbase[4];
@@ -45,17 +47,26 @@ static void lethalen_tile_callback(int layer, int *code, int *color, int *flags)
 
 VIDEO_START(lethalen)
 {
+	int i;
+
 	K053251_vh_start(machine);
 
-	K056832_vh_start(machine, "gfx1", K056832_BPP_8LE, 1, NULL, lethalen_tile_callback, 0);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_8LE, 1, NULL, lethalen_tile_callback, 0);
 
-	K053245_vh_start(machine, 0, "gfx3",NORMAL_PLANE_ORDER, lethalen_sprite_callback);
+	K053245_vh_start(machine, 0, REGION_GFX3,NORMAL_PLANE_ORDER, lethalen_sprite_callback);
+
+	/* the default drawmode table is no good for 6bpp, create a new one */
+	gfx_drawmode_table[0] = DRAWMODE_NONE;
+	for (i = 1;i < 64;i++)
+		gfx_drawmode_table[i] = DRAWMODE_SOURCE;
+
+	gfx_drawmode_table[63] = DRAWMODE_SHADOW;
 
 	// this game uses external linescroll RAM
 	K056832_SetExtLinescroll();
 
 	// the US and Japanese cabinets apparently use different mirror setups
-	if (!strcmp(machine->gamedrv->name, "lethalenj"))
+	if (!strcmp(machine->gamedrv->name, "lethalej"))
 	{
 		K056832_set_LayerOffset(0, -196, 0);
 		K056832_set_LayerOffset(1, -194, 0);
@@ -102,10 +113,12 @@ WRITE8_HANDLER(lethalen_palette_control)
 	}
 }
 
+extern UINT16 *K056832_videoram;
+
 VIDEO_UPDATE(lethalen)
 {
-	bitmap_fill(bitmap, cliprect, 7168);
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
+	fillbitmap(bitmap, 7168, cliprect);
+	fillbitmap(priority_bitmap, 0, cliprect);
 
 	K056832_tilemap_draw(screen->machine, bitmap, cliprect, 3, 0, 1);
 	K056832_tilemap_draw(screen->machine, bitmap, cliprect, 2, 0, 2);
@@ -119,7 +132,6 @@ VIDEO_UPDATE(lethalen)
 
 #if 0
 	{
-		extern UINT16 *K056832_videoram;
 		FILE *fp;
 
 		fp=fopen("K056832_videoram", "w+b");

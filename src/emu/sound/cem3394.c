@@ -105,11 +105,11 @@
 
 
 /* this structure defines the parameters for a channel */
-typedef struct _cem3394_state cem3394_state;
-struct _cem3394_state
+typedef struct
 {
 	sound_stream * stream;			/* our stream */
-	void (*external)(const device_config *, int, short *);/* callback to generate external samples */
+	int index;
+	void (*external)(int, int, short *);/* callback to generate external samples */
 	double vco_zero_freq;			/* frequency of VCO at 0.0V */
 	double filter_zero_freq;		/* frequency of filter at 0.0V */
 
@@ -132,31 +132,20 @@ struct _cem3394_state
 
 	double inv_sample_rate;
 	int sample_rate;
-	const device_config *device;
 
 	INT16 *mixer_buffer;
 	INT16 *external_buffer;
-};
-
-
-INLINE cem3394_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_CEM3394);
-	return (cem3394_state *)device->token;
-}
+} sound_chip;
 
 
 /* generate sound to the mix buffer in mono */
-static STREAM_UPDATE( cem3394_update )
+static void cem3394_update(void *param, stream_sample_t **inputs, stream_sample_t **_buffer, int length)
 {
-	cem3394_state *chip = (cem3394_state *)param;
+	sound_chip *chip = param;
 	int int_volume = (chip->volume * chip->mixer_internal) / 256;
 	int ext_volume = (chip->volume * chip->mixer_external) / 256;
 	UINT32 step = chip->step, position, end_position = 0;
-	stream_sample_t *buffer = outputs[0];
+	stream_sample_t *buffer = _buffer[0];
 	INT16 *mix, *ext;
 	int i;
 
@@ -171,7 +160,7 @@ static STREAM_UPDATE( cem3394_update )
 	/* bail if nothing's going on */
 	if (int_volume == 0 && ext_volume == 0)
 	{
-		memset(buffer, 0, sizeof(*buffer) * samples);
+		memset(buffer, 0, sizeof(*buffer) * length);
 		return;
 	}
 
@@ -182,7 +171,7 @@ static STREAM_UPDATE( cem3394_update )
 		INT16 last_ext = chip->last_ext;
 
 		/* fetch the external data */
-		(*chip->external)(chip->device, samples, chip->external_buffer);
+		(*chip->external)(chip->index, length, chip->external_buffer);
 
 		/* compute the modulation depth, and adjust fstep to the maximum frequency */
 		/* we lop off 13 bits of depth so that we can multiply by stepadjust, below, */
@@ -193,7 +182,7 @@ static STREAM_UPDATE( cem3394_update )
 
 		/* "apply" the filter: note this is pretty cheesy; it basically just downsamples the
            external sample to filter_freq by allowing only 2 transitions for every cycle */
-		for (i = 0, ext = chip->external_buffer, position = chip->position; i < samples; i++, ext++)
+		for (i = 0, ext = chip->external_buffer, position = chip->position; i < length; i++, ext++)
 		{
 			UINT32 newposition;
 			INT32 stepadjust;
@@ -235,7 +224,7 @@ static STREAM_UPDATE( cem3394_update )
 			/* if the width is wider than the step, we're guaranteed to hit it once per cycle */
 			if (pulse_width >= step)
 			{
-				for (i = 0, mix = chip->mixer_buffer, position = chip->position; i < samples; i++, mix++)
+				for (i = 0, mix = chip->mixer_buffer, position = chip->position; i < length; i++, mix++)
 				{
 					if (position < pulse_width)
 						*mix = 0x1932;
@@ -249,7 +238,7 @@ static STREAM_UPDATE( cem3394_update )
 			else
 			{
 				INT16 volume = 0x1932 * pulse_width / step;
-				for (i = 0, mix = chip->mixer_buffer, position = chip->position; i < samples; i++, mix++)
+				for (i = 0, mix = chip->mixer_buffer, position = chip->position; i < length; i++, mix++)
 				{
 					UINT32 newposition = position + step;
 					if ((newposition ^ position) & ~FRACTION_MASK)
@@ -264,13 +253,13 @@ static STREAM_UPDATE( cem3394_update )
 
 		/* otherwise, clear the mixing buffer */
 		else
-			memset(chip->mixer_buffer, 0, sizeof(INT16) * samples);
+			memset(chip->mixer_buffer, 0, sizeof(INT16) * length);
 
 		/* handle the sawtooth component; it maxes out at 0x2000, which is 27% larger */
 		/* than the pulse */
 		if (ENABLE_SAWTOOTH && (chip->wave_select & WAVE_SAWTOOTH))
 		{
-			for (i = 0, mix = chip->mixer_buffer, position = chip->position; i < samples; i++, mix++)
+			for (i = 0, mix = chip->mixer_buffer, position = chip->position; i < length; i++, mix++)
 			{
 				*mix += ((position >> (FRACTION_BITS - 14)) & 0x3fff) - 0x2000;
 				position += step;
@@ -283,7 +272,7 @@ static STREAM_UPDATE( cem3394_update )
 		/* a multiplication) */
 		if (ENABLE_TRIANGLE && (chip->wave_select & WAVE_TRIANGLE))
 		{
-			for (i = 0, mix = chip->mixer_buffer, position = chip->position; i < samples; i++, mix++)
+			for (i = 0, mix = chip->mixer_buffer, position = chip->position; i < length; i++, mix++)
 			{
 				INT16 value;
 				if (position & (1 << (FRACTION_BITS - 1)))
@@ -307,58 +296,62 @@ static STREAM_UPDATE( cem3394_update )
 		/* internal + external */
 		if (ext_volume != 0 && int_volume != 0)
 		{
-			for (i = 0; i < samples; i++, mix++, ext++)
+			for (i = 0; i < length; i++, mix++, ext++)
 				*buffer++ = (*mix * int_volume + *ext * ext_volume) / 128;
 		}
 		/* internal only */
 		else if (int_volume != 0)
 		{
-			for (i = 0; i < samples; i++, mix++)
+			for (i = 0; i < length; i++, mix++)
 				*buffer++ = *mix * int_volume / 128;
 		}
 		/* external only */
 		else
 		{
-			for (i = 0; i < samples; i++, ext++)
+			for (i = 0; i < length; i++, ext++)
 				*buffer++ = *ext * ext_volume / 128;
 		}
 	}
 }
 
 
-static DEVICE_START( cem3394 )
+static void *cem3394_start(int sndindex, int clock, const void *config)
 {
-	const cem3394_interface *intf = (const cem3394_interface *)device->static_config;
-	cem3394_state *chip = get_safe_token(device);
+	const struct cem3394_interface *intf = config;
+	sound_chip *chip;
 
-	chip->device = device;
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
+	chip->index = sndindex;
 
 	/* copy global parameters */
 	chip->sample_rate = CEM3394_SAMPLE_RATE;
 	chip->inv_sample_rate = 1.0 / (double)chip->sample_rate;
 
 	/* allocate stream channels, 1 per chip */
-	chip->stream = stream_create(device, 0, 1, chip->sample_rate, chip, cem3394_update);
+	chip->stream = stream_create(0, 1, chip->sample_rate, chip, cem3394_update);
 	chip->external = intf->external;
 	chip->vco_zero_freq = intf->vco_zero_freq;
 	chip->filter_zero_freq = intf->filter_zero_freq;
 
 	/* allocate memory for a mixer buffer and external buffer (1 second should do it!) */
-	chip->mixer_buffer = auto_alloc_array(device->machine, INT16, chip->sample_rate);
-	chip->external_buffer = auto_alloc_array(device->machine, INT16, chip->sample_rate);
+	chip->mixer_buffer = auto_malloc(chip->sample_rate * sizeof(INT16));
+	chip->external_buffer = auto_malloc(chip->sample_rate * sizeof(INT16));
 
-	state_save_register_device_item_array(device, 0, chip->values);
-	state_save_register_device_item(device, 0, chip->wave_select);
-	state_save_register_device_item(device, 0, chip->volume);
-	state_save_register_device_item(device, 0, chip->mixer_internal);
-	state_save_register_device_item(device, 0, chip->mixer_external);
-	state_save_register_device_item(device, 0, chip->position);
-	state_save_register_device_item(device, 0, chip->step);
-	state_save_register_device_item(device, 0, chip->filter_position);
-	state_save_register_device_item(device, 0, chip->filter_step);
-	state_save_register_device_item(device, 0, chip->modulation_depth);
-	state_save_register_device_item(device, 0, chip->last_ext);
-	state_save_register_device_item(device, 0, chip->pulse_width);
+	state_save_register_item_array("cem3394", sndindex, chip->values);
+	state_save_register_item("cem3394", sndindex, chip->wave_select);
+	state_save_register_item("cem3394", sndindex, chip->volume);
+	state_save_register_item("cem3394", sndindex, chip->mixer_internal);
+	state_save_register_item("cem3394", sndindex, chip->mixer_external);
+	state_save_register_item("cem3394", sndindex, chip->position);
+	state_save_register_item("cem3394", sndindex, chip->step);
+	state_save_register_item("cem3394", sndindex, chip->filter_position);
+	state_save_register_item("cem3394", sndindex, chip->filter_step);
+	state_save_register_item("cem3394", sndindex, chip->modulation_depth);
+	state_save_register_item("cem3394", sndindex, chip->last_ext);
+	state_save_register_item("cem3394", sndindex, chip->pulse_width);
+
+	return chip;
 }
 
 
@@ -418,9 +411,9 @@ INLINE UINT32 compute_db_volume(double voltage)
 }
 
 
-void cem3394_set_voltage(const device_config *device, int input, double voltage)
+void cem3394_set_voltage(int chipnum, int input, double voltage)
 {
-	cem3394_state *chip = get_safe_token(device);
+	sound_chip *chip = sndti_token(SOUND_CEM3394, chipnum);
 	double temp;
 
 	/* don't do anything if no change */
@@ -512,9 +505,9 @@ void cem3394_set_voltage(const device_config *device, int input, double voltage)
 }
 
 
-double cem3394_get_parameter(const device_config *device, int input)
+double cem3394_get_parameter(int chipnum, int input)
 {
-	cem3394_state *chip = get_safe_token(device);
+	sound_chip *chip = sndti_token(SOUND_CEM3394, chipnum);
 	double voltage = chip->values[input];
 
 	switch (input)
@@ -568,24 +561,33 @@ double cem3394_get_parameter(const device_config *device, int input)
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( cem3394 )
+static void cem3394_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void cem3394_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(cem3394_state);					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( cem3394 );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */									break;
-		case DEVINFO_FCT_RESET:							/* nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = cem3394_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = cem3394_start;			break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "CEM3394");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Analog Synth");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "CEM3394";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Analog Synth";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

@@ -12,8 +12,15 @@
 ******************************************************************************/
 
 #include "driver.h"
-#include "includes/inufuku.h"
 
+
+extern UINT16 *inufuku_spriteram1;
+extern UINT16 *inufuku_spriteram2;
+extern size_t inufuku_spriteram1_size;
+
+extern UINT16 *inufuku_bg_videoram;
+extern UINT16 *inufuku_bg_rasterram;
+extern UINT16 *inufuku_text_videoram;
 
 static int inufuku_bg_scrollx, inufuku_bg_scrolly;
 static int inufuku_text_scrollx, inufuku_text_scrolly;
@@ -143,13 +150,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 					code  = ((inufuku_spriteram2[map_start] & 0x0007) << 16) + inufuku_spriteram2[map_start + 1];
 
-					pdrawgfxzoom_transpen(bitmap, cliprect, machine->gfx[2],
+					pdrawgfxzoom(bitmap, machine->gfx[2],
 							code,
 							color,
 							flipx, flipy,
 							sx - 16, sy - 16,
+							cliprect, TRANSPARENCY_PEN, 15,
 							zoomx << 11, zoomy << 11,
-							machine->priority_bitmap,priority_mask, 15);
+							priority_mask);
 
 					map_start += 2;
 				}
@@ -214,8 +222,8 @@ WRITE16_HANDLER( inufuku_text_videoram_w )
 
 VIDEO_START( inufuku )
 {
-	inufuku_bg_tilemap = tilemap_create(machine, get_inufuku_bg_tile_info, tilemap_scan_rows,  8, 8, 64, 64);
-	inufuku_text_tilemap = tilemap_create(machine, get_inufuku_text_tile_info, tilemap_scan_rows,  8, 8, 64, 64);
+	inufuku_bg_tilemap = tilemap_create(get_inufuku_bg_tile_info, tilemap_scan_rows,  8, 8, 64, 64);
+	inufuku_text_tilemap = tilemap_create(get_inufuku_text_tile_info, tilemap_scan_rows,  8, 8, 64, 64);
 
 	tilemap_set_transparent_pen(inufuku_bg_tilemap, 255);
 	tilemap_set_transparent_pen(inufuku_text_tilemap, 255);
@@ -232,8 +240,8 @@ VIDEO_UPDATE( inufuku )
 {
 	int i;
 
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
-	bitmap_fill(screen->machine->priority_bitmap, NULL, 0);
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
+	fillbitmap(priority_bitmap, 0, NULL);
 
 	if (inufuku_bg_raster) {
 		tilemap_set_scroll_rows(inufuku_bg_tilemap, 512);

@@ -10,87 +10,6 @@ his PCB for dumping/collecting the c-chip data from Rainbow Islands Extra.
 
                             ***
 
-Rainbow Islands & Rainbow Islands Extra
-Taito, 1987
-
-PCB Layout
-----------
-
-MAIN PCB
-J1100128A
-K1100277A
-|----------------------------------------------------|
-| MB3735 Z80 B22-14.43    16MHz      DIP28    DIP28  |
-|       YM2151  5563                                 |
-|VOL          PC060HA    B22-05.33          B22-01.2 |
-| 4556  TL074 YM3012               |-------|         |
-|Y   6116 6116                     |TAITO  |   43256 |
-|                                  |PC080SN|         |
-|J    TC0070RGB  2018   |-------|  |-------|   43256 |
-|A               2018   |TAITO  |                    |
-|M     PC050CM   2018   |PC0900J|           B22-02.5 |
-|M               2018   |-------|           B22-13.6 |
-|A                                          B22-12.7 |
-|        TC0030CMD  12MHz                        3771|
-|  26.686MHz                   B39-02.20  B22-01.19  |
-|        68000                 B39-04.22  B39-03.21  |
-|        B22-07.56  B22-06.41  B22-04.24  B22-03.23  |
-|   DSWB   DSWA                8464       8464       |
-|----------------------------------------------------|
-Notes:
-      68000       - clock 8.000MHz [16/2]
-      Z80         - clock 4.000MHz [16/4]
-      YM2151      - clock 4.000MHz [16/4]
-      6116        - 2kx8 SRAM (color RAM)
-      43256       - 32kx8 SRAM (tile RAM)
-      8464        - 8kx8 SRAM (68000 work RAM)
-      5563        - 8kx8 SRAM (Z80 work RAM)
-      2018        - 2kx8 SRAM (sprite RAM)
-      4556        - NEC uPC4556 dual operational amplifier IC (DIP8)
-      TL074       - Texas Instruments TL074 low noise j-fet quad operational amplifier (DIP14)
-      YM3102      - Yamaha YM3012 2-channel serial input floating DAC (DIP16)
-      MB3735      - Fujitsu MB3735 20 watt BTL audio power amplifier (SIP9)
-      PC080SN     - Taito custom tilemap generator IC (connected to 43256 SRAM)
-      PC0900J     - Taito custom sprite generator IC (connected to 2018 SRAM)
-      PC060HA     - Taito custom IC (sound-related)
-      TC0030CMD   - Taito custom C-Chip marked 'TC0030CMD, clock input 12.000MHz on pin 20
-                      - For Rainbow Islands with sticker 'B22-15' at IC53
-                      - For Rainbow Islands Extra with sticker 'B39-05' at IC53
-      TC0070RGB   - Taito custom ceramic module RGB mixer IC
-      PC050CM     - Taito custom ceramic module (input related functions)
-      3771        - Fujitsu MB3771 master reset IC (DIP8)
-      Y           - 3 pin connector for 2nd speaker output
-      DIP28       - unpopulated DIP28 socket(s)
-
-      ROMs -
-         |----------------------------------------------------------------------|
-         | Common to Rainbow Islands and Rainbow Islands Extra                  |
-         |--------------|---------------|---------------|-----------------------|
-         |   234000     |   23C1000     |   27C512      |   PALs                |
-         |--------------|---------------|---------------|-----------------------|
-         |   B22-01.2   |   B22-03.23   |   B22-12.7    |   B22-05.33 (PAL16L8) |
-         |   B22-02.5   |   B22-04.24   |   B22-13.6    |   B22-06.41 (PAL16L8) |
-         |              |               |   B22-14.43   |   B22-07.56 (PAL20L8) |
-         |--------------|---------------|---------------|-----------------------|
-         |---------------------------------------|------------------------------|
-         | Used only on Rainbow Islands Extra    | Used only on Rainbow Islands |
-         |--------------|------------------------|--------------|---------------|
-         |   27C512     |  C-Chip                |   27C512     |  C-Chip       |
-         |--------------|------------------------|--------------|---------------|
-         |   B39-01.19  |  B39-05.53             |   B22-10.19  |  B22-15.53    |
-         |   B39-02.20  |                        |   B22-11.20  |               |
-         |   B39-03.21  |                        |   B22-08.21  |               |
-         |   B39-04.22  |                        |   B22-09.22  |               |
-         |--------------|------------------------|--------------|---------------|
-
-      Measurements
-      ------------
-      XTAL1 - 26.68599MHz
-      XTAL2 - 16.00000MHz
-      XTAL3 - 12.00000MHz
-      VSync - 60.0559Hz
-      HSync - 15.6745kHz
-
 Notes on Rainbow Islands romsets by Robert Gallagher
 ----------------------------------------------------
 
@@ -318,14 +237,12 @@ Stephh's notes (based on the game M68000 code and some tests) :
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
-#include "cpu/m68000/m68000.h"
+#include "deprecat.h"
 #include "taitoipt.h"
 #include "video/taitoic.h"
 #include "audio/taitosnd.h"
 #include "sound/2203intf.h"
 #include "sound/2151intf.h"
-#include "includes/cchip.h"
 
 VIDEO_START( rainbow );
 VIDEO_START( jumping );
@@ -336,6 +253,13 @@ VIDEO_UPDATE( jumping );
 WRITE16_HANDLER( jumping_spritectrl_w );
 WRITE16_HANDLER( rainbow_spritectrl_w );
 
+void rainbow_cchip_init(int version);
+READ16_HANDLER( rainbow_cchip_ctrl_r );
+READ16_HANDLER( rainbow_cchip_ram_r );
+WRITE16_HANDLER( rainbow_cchip_ctrl_w );
+WRITE16_HANDLER( rainbow_cchip_bank_w );
+WRITE16_HANDLER( rainbow_cchip_ram_w );
+
 static UINT8 jumping_latch = 0;
 
 
@@ -344,7 +268,7 @@ static WRITE16_HANDLER( jumping_sound_w )
 	if (ACCESSING_BITS_0_7)
 	{
 		jumping_latch = data & 0xff; /*M68000 writes .b to $400007*/
-		cputag_set_input_line(space->machine, "audiocpu", 0, HOLD_LINE);
+		cpunum_set_input_line(machine, 1,0,HOLD_LINE);
 	}
 }
 
@@ -353,47 +277,71 @@ static WRITE16_HANDLER( jumping_sound_w )
                             MEMORY STRUCTURES
 ***************************************************************************/
 
-static ADDRESS_MAP_START( rainbow_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x07ffff) AM_ROM
-	AM_RANGE(0x10c000, 0x10ffff) AM_RAM				/* main RAM */
-	AM_RANGE(0x200000, 0x200fff) AM_RAM_WRITE(paletteram16_xBBBBBGGGGGRRRRR_word_w) AM_BASE(&paletteram16)
-	AM_RANGE(0x201000, 0x203fff) AM_RAM				/* r/w in initial checks */
-	AM_RANGE(0x390000, 0x390003) AM_READ_PORT("DSWA")
+static ADDRESS_MAP_START( rainbow_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x07ffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x10c000, 0x10ffff) AM_READ(SMH_RAM)	/* main RAM */
+	AM_RANGE(0x200000, 0x200fff) AM_READ(SMH_RAM)	/* palette */
+	AM_RANGE(0x201000, 0x203fff) AM_READ(SMH_RAM)	/* read in initial checks */
+	AM_RANGE(0x390000, 0x390003) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x3b0000, 0x3b0003) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x3e0000, 0x3e0001) AM_READ(SMH_NOP)
+	AM_RANGE(0x3e0002, 0x3e0003) AM_READ(taitosound_comm16_lsb_r)
+	AM_RANGE(0x800000, 0x8007ff) AM_READ(rainbow_cchip_ram_r)
+	AM_RANGE(0x800802, 0x800803) AM_READ(rainbow_cchip_ctrl_r)
+	AM_RANGE(0xc00000, 0xc0ffff) AM_READ(PC080SN_word_0_r)
+	AM_RANGE(0xd00000, 0xd03fff) AM_READ(PC090OJ_word_0_r)	/* sprite ram + other stuff */
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( rainbow_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x07ffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x10c000, 0x10ffff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x200000, 0x200fff) AM_WRITE(paletteram16_xBBBBBGGGGGRRRRR_word_w) AM_BASE(&paletteram16)
+	AM_RANGE(0x201000, 0x203fff) AM_WRITE(SMH_RAM)	/* written in initial checks */
 	AM_RANGE(0x3a0000, 0x3a0001) AM_WRITE(rainbow_spritectrl_w)
-	AM_RANGE(0x3b0000, 0x3b0003) AM_READ_PORT("DSWB")
-	AM_RANGE(0x3c0000, 0x3c0003) AM_WRITENOP		/* written very often, watchdog? */
-	AM_RANGE(0x3e0000, 0x3e0001) AM_READNOP AM_WRITE8(taitosound_port_w, 0x00ff)
-	AM_RANGE(0x3e0002, 0x3e0003) AM_READWRITE8(taitosound_comm_r,taitosound_comm_w, 0x00ff)
-	AM_RANGE(0x800000, 0x8007ff) AM_READWRITE(rainbow_cchip_ram_r,rainbow_cchip_ram_w)
-	AM_RANGE(0x800802, 0x800803) AM_READWRITE(rainbow_cchip_ctrl_r,rainbow_cchip_ctrl_w)
+	AM_RANGE(0x3c0000, 0x3c0003) AM_WRITE(SMH_NOP)	/* written very often, watchdog? */
+	AM_RANGE(0x3e0000, 0x3e0001) AM_WRITE(taitosound_port16_lsb_w)
+	AM_RANGE(0x3e0002, 0x3e0003) AM_WRITE(taitosound_comm16_lsb_w)
+	AM_RANGE(0x800000, 0x8007ff) AM_WRITE(rainbow_cchip_ram_w)
+	AM_RANGE(0x800802, 0x800803) AM_WRITE(rainbow_cchip_ctrl_w)
 	AM_RANGE(0x800c00, 0x800c01) AM_WRITE(rainbow_cchip_bank_w)
-	AM_RANGE(0xc00000, 0xc0ffff) AM_READWRITE(PC080SN_word_0_r,PC080SN_word_0_w)
+	AM_RANGE(0xc00000, 0xc0ffff) AM_WRITE(PC080SN_word_0_w)
 	AM_RANGE(0xc20000, 0xc20003) AM_WRITE(PC080SN_yscroll_word_0_w)
 	AM_RANGE(0xc40000, 0xc40003) AM_WRITE(PC080SN_xscroll_word_0_w)
 	AM_RANGE(0xc50000, 0xc50003) AM_WRITE(PC080SN_ctrl_word_0_w)
-	AM_RANGE(0xd00000, 0xd03fff) AM_READWRITE(PC090OJ_word_0_r,PC090OJ_word_0_w)	/* sprite ram + other stuff */
+	AM_RANGE(0xd00000, 0xd03fff) AM_WRITE(PC090OJ_word_0_w)	/* sprite ram + other stuff */
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( jumping_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x09ffff) AM_ROM
-	AM_RANGE(0x10c000, 0x10ffff) AM_RAM				/* main RAM */
-	AM_RANGE(0x200000, 0x200fff) AM_RAM_WRITE(paletteram16_xxxxBBBBGGGGRRRR_word_w) AM_BASE(&paletteram16)
-	AM_RANGE(0x201000, 0x203fff) AM_RAM				/* r/w in initial checks */
-	AM_RANGE(0x400000, 0x400001) AM_READ_PORT("DSWA")
-	AM_RANGE(0x400002, 0x400003) AM_READ_PORT("DSWB")
-	AM_RANGE(0x401000, 0x401001) AM_READ_PORT("401001")
-	AM_RANGE(0x401002, 0x401003) AM_READ_PORT("401003")
+
+static ADDRESS_MAP_START( jumping_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x09ffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x10c000, 0x10ffff) AM_READ(SMH_RAM)	/* main RAM */
+	AM_RANGE(0x200000, 0x200fff) AM_READ(SMH_RAM)	/* palette */
+	AM_RANGE(0x201000, 0x203fff) AM_READ(SMH_RAM)	/* read in initial checks */
+	AM_RANGE(0x400000, 0x400001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x400002, 0x400003) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x401000, 0x401001) AM_READ(input_port_2_word_r)
+	AM_RANGE(0x401002, 0x401003) AM_READ(input_port_3_word_r)
+	AM_RANGE(0x420000, 0x420001) AM_READ(SMH_NOP)	/* read, but result not used */
+	AM_RANGE(0x440000, 0x4407ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xc00000, 0xc0ffff) AM_READ(PC080SN_word_0_r)
+	AM_RANGE(0xd00000, 0xd01fff) AM_READ(SMH_RAM)	/* original spriteram location, needed for Attract Mode */
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( jumping_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x09ffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x10c000, 0x10ffff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x200000, 0x200fff) AM_WRITE(paletteram16_xxxxBBBBGGGGRRRR_word_w) AM_BASE(&paletteram16)
+	AM_RANGE(0x201000, 0x203fff) AM_WRITE(SMH_RAM)	/* written in initial checks */
 	AM_RANGE(0x3a0000, 0x3a0001) AM_WRITE(jumping_spritectrl_w)
-	AM_RANGE(0x3c0000, 0x3c0001) AM_WRITENOP		/* watchdog? */
+	AM_RANGE(0x3c0000, 0x3c0001) AM_WRITE(SMH_NOP)	/* watchdog? */
 	AM_RANGE(0x400006, 0x400007) AM_WRITE(jumping_sound_w)
-	AM_RANGE(0x420000, 0x420001) AM_READNOP			/* read, but result not used */
 	AM_RANGE(0x430000, 0x430003) AM_WRITE(PC080SN_yscroll_word_0_w)
-	AM_RANGE(0x440000, 0x4407ff) AM_RAM AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
-	AM_RANGE(0x800000, 0x80ffff) AM_WRITENOP		/* original c-chip location (not used) */
-	AM_RANGE(0xc00000, 0xc0ffff) AM_READWRITE(PC080SN_word_0_r,PC080SN_word_0_w)
-	AM_RANGE(0xc20000, 0xc20003) AM_WRITENOP		/* seems it is a leftover from rainbow: scroll y written here too */
+	AM_RANGE(0x440000, 0x4407ff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram16) AM_SIZE(&spriteram_size)
+	AM_RANGE(0x800000, 0x80ffff) AM_WRITE(SMH_NOP)	/* original c-chip location (not used) */
+	AM_RANGE(0xc00000, 0xc0ffff) AM_WRITE(PC080SN_word_0_w)
+	AM_RANGE(0xc20000, 0xc20003) AM_WRITE(SMH_NOP)	/* seems it is a leftover from rainbow: scroll y written here too */
 	AM_RANGE(0xc40000, 0xc40003) AM_WRITE(PC080SN_xscroll_word_0_w)
-	AM_RANGE(0xd00000, 0xd01fff) AM_RAM				/* original spriteram location, needed for Attract Mode */
+	AM_RANGE(0xd00000, 0xd01fff) AM_WRITE(SMH_RAM) 	/* original spriteram location, needed for Attract Mode */
 ADDRESS_MAP_END
 
 
@@ -404,9 +352,9 @@ ADDRESS_MAP_END
               Jumping uses two YM2203's
 ***********************************************************/
 
-static WRITE8_DEVICE_HANDLER( bankswitch_w )
+static WRITE8_HANDLER( bankswitch_w )
 {
-	memory_set_bankptr(device->machine, 1, memory_region(device->machine, "audiocpu") + ((data - 1) & 3) * 0x4000 + 0x10000);
+	memory_set_bankptr(5, memory_region(REGION_CPU2) + ((data - 1) & 3) * 0x4000 + 0x10000);
 }
 
 static READ8_HANDLER( jumping_latch_r )
@@ -415,24 +363,41 @@ static READ8_HANDLER( jumping_latch_r )
 }
 
 
-static ADDRESS_MAP_START( rainbow_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x3fff) AM_ROM
-	AM_RANGE(0x4000, 0x7fff) AM_ROMBANK(1)
-	AM_RANGE(0x8000, 0x8fff) AM_RAM
-	AM_RANGE(0x9000, 0x9001) AM_DEVREADWRITE("ym", ym2151_r,ym2151_w)
-	AM_RANGE(0x9002, 0x9100) AM_READNOP
-	AM_RANGE(0xa000, 0xa000) AM_WRITE(taitosound_slave_port_w)
-	AM_RANGE(0xa001, 0xa001) AM_READWRITE(taitosound_slave_comm_r,taitosound_slave_comm_w)
+static ADDRESS_MAP_START( rainbow_s_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x3fff) AM_READ(SMH_ROM)
+	AM_RANGE(0x4000, 0x7fff) AM_READ(SMH_BANK5)
+	AM_RANGE(0x8000, 0x8fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x9001, 0x9001) AM_READ(YM2151_status_port_0_r)
+	AM_RANGE(0x9002, 0x9100) AM_READ(SMH_RAM)
+	AM_RANGE(0xa001, 0xa001) AM_READ(taitosound_slave_comm_r)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( jumping_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x7fff) AM_ROM
-	AM_RANGE(0x8000, 0x8fff) AM_RAM
-	AM_RANGE(0xb000, 0xb001) AM_DEVREADWRITE("ym1", ym2203_r,ym2203_w)
-	AM_RANGE(0xb400, 0xb401) AM_DEVREADWRITE("ym2", ym2203_r,ym2203_w)
+static ADDRESS_MAP_START( rainbow_s_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x8000, 0x8fff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x9000, 0x9000) AM_WRITE(YM2151_register_port_0_w)
+	AM_RANGE(0x9001, 0x9001) AM_WRITE(YM2151_data_port_0_w)
+	AM_RANGE(0xa000, 0xa000) AM_WRITE(taitosound_slave_port_w)
+	AM_RANGE(0xa001, 0xa001) AM_WRITE(taitosound_slave_comm_w)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( jumping_sound_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_READ(SMH_ROM)
+	AM_RANGE(0x8000, 0x8fff) AM_READ(SMH_RAM)
+	AM_RANGE(0xb000, 0xb000) AM_READ(YM2203_status_port_0_r)
+	AM_RANGE(0xb400, 0xb400) AM_READ(YM2203_status_port_1_r)
 	AM_RANGE(0xb800, 0xb800) AM_READ(jumping_latch_r)
-	AM_RANGE(0xbc00, 0xbc00) AM_WRITENOP	/* looks like a bankswitch, but sound works with or without it */
-	AM_RANGE(0xc000, 0xffff) AM_ROM
+	AM_RANGE(0xc000, 0xffff) AM_READ(SMH_ROM)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( jumping_sound_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x8000, 0x8fff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0xb000, 0xb000) AM_WRITE(YM2203_control_port_0_w)
+	AM_RANGE(0xb001, 0xb001) AM_WRITE(YM2203_write_port_0_w)
+	AM_RANGE(0xb400, 0xb400) AM_WRITE(YM2203_control_port_1_w)
+	AM_RANGE(0xb401, 0xb401) AM_WRITE(YM2203_write_port_1_w)
+	AM_RANGE(0xbc00, 0xbc00) AM_WRITE(SMH_NOP)	/* looks like a bankswitch, but sound works with or without it */
 ADDRESS_MAP_END
 
 
@@ -441,7 +406,7 @@ ADDRESS_MAP_END
 ***********************************************************/
 
 static INPUT_PORTS_START( rainbow_generic )
-	PORT_START("DSWA")
+	PORT_START_TAG("DSWA")
 	TAITO_MACHINE_COCKTAIL
 	PORT_DIPNAME( 0x30, 0x30, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 4C_1C ) ) PORT_CONDITION("DSWB",0x80,PORTCOND_EQUALS,0x00)
@@ -462,7 +427,7 @@ static INPUT_PORTS_START( rainbow_generic )
 	PORT_DIPSETTING(    0x40, DEF_STR( 1C_4C ) ) PORT_CONDITION("DSWB",0x80,PORTCOND_EQUALS,0x00)
 	PORT_DIPSETTING(    0x00, DEF_STR( 1C_6C ) ) PORT_CONDITION("DSWB",0x80,PORTCOND_EQUALS,0x00)
 
-	PORT_START("DSWB")
+	PORT_START_TAG("DSWB")
 	TAITO_DIFFICULTY
 	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Bonus_Life ) )
 	PORT_DIPSETTING(    0x04, "100k 1000k" )
@@ -490,7 +455,7 @@ static INPUT_PORTS_START( rainbow )
 
 	/* 0x3b0000 -> 0x10cfc4 ($fc4,A5) : DSWB */
 
-	PORT_START("800007")
+	PORT_START_TAG("800007")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -500,7 +465,7 @@ static INPUT_PORTS_START( rainbow )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )
 
-	PORT_START("800009")
+	PORT_START_TAG("800009")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -510,7 +475,7 @@ static INPUT_PORTS_START( rainbow )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("80000B")
+	PORT_START_TAG("80000B")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_TILT )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -520,7 +485,7 @@ static INPUT_PORTS_START( rainbow )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON2 )
 
-	PORT_START("80000D")
+	PORT_START_TAG("80000D")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -543,7 +508,7 @@ static INPUT_PORTS_START( jumping )
 	PORT_MODIFY("DSWB")
 	PORT_DIPUNUSED( 0x40, IP_ACTIVE_LOW )                        /* see notes */
 
-	PORT_START("401001")
+	PORT_START_TAG("401001")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -553,7 +518,7 @@ static INPUT_PORTS_START( jumping )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("401003")
+	PORT_START_TAG("401003")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON2 )
@@ -593,8 +558,8 @@ static const gfx_layout spritelayout =
 };
 
 static GFXDECODE_START( rainbow )
-	GFXDECODE_ENTRY( "gfx2", 0x000000, spritelayout, 0, 0x80 )	/* OBJ 16x16 */
-	GFXDECODE_ENTRY( "gfx1", 0x000000, tilelayout,   0, 0x80 )	/* SCR 8x8 */
+	GFXDECODE_ENTRY( REGION_GFX2, 0x000000, spritelayout, 0, 0x80 )	/* OBJ 16x16 */
+	GFXDECODE_ENTRY( REGION_GFX1, 0x000000, tilelayout,   0, 0x80 )	/* SCR 8x8 */
 GFXDECODE_END
 
 
@@ -621,8 +586,8 @@ static const gfx_layout jumping_spritelayout =
 };
 
 static GFXDECODE_START( jumping )
-	GFXDECODE_ENTRY( "gfx2", 0, jumping_spritelayout, 0, 0x80 )	/* OBJ 16x16 */
-	GFXDECODE_ENTRY( "gfx1", 0, jumping_tilelayout,   0, 0x80 )	/* SCR 8x8 */
+	GFXDECODE_ENTRY( REGION_GFX2, 0, jumping_spritelayout, 0, 0x80 )	/* OBJ 16x16 */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, jumping_tilelayout,   0, 0x80 )	/* SCR 8x8 */
 GFXDECODE_END
 
 
@@ -632,12 +597,12 @@ GFXDECODE_END
 
 /* handler called by the YM2151 emulator when the internal timers cause an IRQ */
 
-static void irqhandler(const device_config *device, int irq)
+static void irqhandler(int irq)
 {
-	cputag_set_input_line(device->machine, "audiocpu", 0, irq ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 1,0,irq ? ASSERT_LINE : CLEAR_LINE);
 }
 
-static const ym2151_interface ym2151_config =
+static const struct YM2151interface ym2151_interface =
 {
 	irqhandler,
 	bankswitch_w
@@ -651,17 +616,17 @@ static const ym2151_interface ym2151_config =
 static MACHINE_DRIVER_START( rainbow )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68000, XTAL_16MHz/2) /* verified on pcb */
-	MDRV_CPU_PROGRAM_MAP(rainbow_map)
-	MDRV_CPU_VBLANK_INT("screen", irq4_line_hold)
+	MDRV_CPU_ADD(M68000, XTAL_16MHz/2) /* verified on pcb */
+	MDRV_CPU_PROGRAM_MAP(rainbow_readmem,rainbow_writemem)
+	MDRV_CPU_VBLANK_INT("main", irq4_line_hold)
 
-	MDRV_CPU_ADD("audiocpu", Z80, XTAL_16MHz/4) /* verified on pcb */
-	MDRV_CPU_PROGRAM_MAP(rainbow_sound_map)
+	MDRV_CPU_ADD(Z80, XTAL_16MHz/4) /* verified on pcb */
+	MDRV_CPU_PROGRAM_MAP(rainbow_s_readmem,rainbow_s_writemem)
 
-	MDRV_QUANTUM_TIME(HZ(600))	/* 10 CPU slices per frame - enough for the sound CPU to read all commands */
+	MDRV_INTERLEAVE(10)	/* 10 CPU slices per frame - enough for the sound CPU to read all commands */
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -677,28 +642,27 @@ static MACHINE_DRIVER_START( rainbow )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ym", YM2151, XTAL_16MHz/4) /* verified on pcb */
-	MDRV_SOUND_CONFIG(ym2151_config)
+	MDRV_SOUND_ADD(YM2151, XTAL_16MHz/4) /* verified on pcb */
+	MDRV_SOUND_CONFIG(ym2151_interface)
 	MDRV_SOUND_ROUTE(0, "mono", 0.50)
 	MDRV_SOUND_ROUTE(1, "mono", 0.50)
 MACHINE_DRIVER_END
 
 
-/* Jumping: The PCB has 2 Xtals, 24MHz and 18,432MHz */
 static MACHINE_DRIVER_START( jumping )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68000, XTAL_24MHz/3)	/* not verified but matches original */
-	MDRV_CPU_PROGRAM_MAP(jumping_map)
-	MDRV_CPU_VBLANK_INT("screen", irq4_line_hold)
+	MDRV_CPU_ADD(M68000, 8000000)
+	MDRV_CPU_PROGRAM_MAP(jumping_readmem,jumping_writemem)
+	MDRV_CPU_VBLANK_INT("main", irq4_line_hold)
 
-	MDRV_CPU_ADD("audiocpu", Z80, XTAL_18_432MHz/6)	/* not verified but music tempo matches original */
-	MDRV_CPU_PROGRAM_MAP(jumping_sound_map)
+	MDRV_CPU_ADD(Z80, 4000000)
+	MDRV_CPU_PROGRAM_MAP(jumping_sound_readmem,jumping_sound_writemem)
 
-	MDRV_QUANTUM_TIME(HZ(600))	/* 10 CPU slices per frame - enough ? */
+	MDRV_INTERLEAVE(10)	/* 10 CPU slices per frame - enough ? */
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -714,10 +678,10 @@ static MACHINE_DRIVER_START( jumping )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ym1", YM2203, XTAL_18_432MHz/6)	/* not verified */
+	MDRV_SOUND_ADD(YM2203, 3579545)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 
-	MDRV_SOUND_ADD("ym2", YM2203, XTAL_18_432MHz/6)	/* not verified */
+	MDRV_SOUND_ADD(YM2203, 3579545)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 MACHINE_DRIVER_END
 
@@ -727,7 +691,7 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( rainbow )
-	ROM_REGION( 0x80000, "maincpu", 0 )
+	ROM_REGION( 0x80000, REGION_CPU1, 0 )
 	ROM_LOAD16_BYTE( "b22-10-1.19",   0x00000, 0x10000, CRC(e34a50ca) SHA1(17a92cd7182db1e18000b1ae689758fcfd70fe16) )
 	ROM_LOAD16_BYTE( "b22-11-1.20",   0x00001, 0x10000, CRC(6a31a093) SHA1(1e99ae47811c0d3774d138dab02ac50bc1b92173) )
 	ROM_LOAD16_BYTE( "b22-08-1.21",   0x20000, 0x10000, CRC(15d6e17a) SHA1(7b0339180239e75adf1437aee276b652a1bfee51) )
@@ -735,21 +699,21 @@ ROM_START( rainbow )
 	ROM_LOAD16_BYTE( "b22-03.23",     0x40000, 0x20000, CRC(3ebb0fb8) SHA1(1b41b305623d121255eb70cb992e4d9da13abd82) )
 	ROM_LOAD16_BYTE( "b22-04.24",     0x40001, 0x20000, CRC(91625e7f) SHA1(765afd973d9b82bb496b04beca284bf2769d6e6f) )
 
-	ROM_REGION( 0x1c000, "audiocpu", 0 )
+	ROM_REGION( 0x1c000, REGION_CPU2, 0 )
 	ROM_LOAD( "b22-14.43",            0x00000, 0x4000, CRC(113c1a5b) SHA1(effa2adf54a6be78b2d4baf3a47529342fb0d895) )
 	ROM_CONTINUE(                     0x10000, 0xc000 )
 
-	ROM_REGION( 0x80000, "gfx1", 0 )
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "b22-01.2",             0x00000, 0x80000, CRC(b76c9168) SHA1(e924be0c8294b930488bb04583784254a840a52e) )	/* tiles */
 
-	ROM_REGION( 0xa0000, "gfx2", 0 )
-	ROM_LOAD( "b22-02.5",             0x00000, 0x80000, CRC(1b87ecf0) SHA1(37a463184f4064fe0565367236e289d57639614c) )	/* sprites */
+	ROM_REGION( 0xa0000, REGION_GFX2, ROMREGION_DISPOSE )
+	ROM_LOAD( "b22-01.5",             0x00000, 0x80000, CRC(1b87ecf0) SHA1(37a463184f4064fe0565367236e289d57639614c) )	/* sprites */
 	ROM_LOAD16_BYTE( "b22-12.7",      0x80000, 0x10000, CRC(67a76dc6) SHA1(626ee684eb3ea859c695ffe03344ccaa442da4af) )
 	ROM_LOAD16_BYTE( "b22-13.6",      0x80001, 0x10000, CRC(2fda099f) SHA1(a1e27a4497f6733608be924d69d965b19f725b99) )
 ROM_END
 
 ROM_START( rainbowo )
-	ROM_REGION( 0x80000, "maincpu", 0 )
+	ROM_REGION( 0x80000, REGION_CPU1, 0 )
 	ROM_LOAD16_BYTE( "b22-10.19",     0x00000, 0x10000, CRC(3b013495) SHA1(fc89f401a80b9bde174df8a257bb7fad4937c838) )
 	ROM_LOAD16_BYTE( "b22-11.20",     0x00001, 0x10000, CRC(80041a3d) SHA1(619d71a2bef5fd898a15d37d8016850f832428c3) )
 	ROM_LOAD16_BYTE( "b22-08.21",     0x20000, 0x10000, CRC(962fb845) SHA1(1c5581e697902ee5cde0fb841ef05eade04a901b) )
@@ -757,21 +721,21 @@ ROM_START( rainbowo )
 	ROM_LOAD16_BYTE( "b22-03.23",     0x40000, 0x20000, CRC(3ebb0fb8) SHA1(1b41b305623d121255eb70cb992e4d9da13abd82) )
 	ROM_LOAD16_BYTE( "b22-04.24",     0x40001, 0x20000, CRC(91625e7f) SHA1(765afd973d9b82bb496b04beca284bf2769d6e6f) )
 
-	ROM_REGION( 0x1c000, "audiocpu", 0 )
+	ROM_REGION( 0x1c000, REGION_CPU2, 0 )
 	ROM_LOAD( "b22-14.43",            0x00000, 0x4000, CRC(113c1a5b) SHA1(effa2adf54a6be78b2d4baf3a47529342fb0d895) )
 	ROM_CONTINUE(                     0x10000, 0xc000 )
 
-	ROM_REGION( 0x80000, "gfx1", 0 )
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "b22-01.2",             0x00000, 0x80000, CRC(b76c9168) SHA1(e924be0c8294b930488bb04583784254a840a52e) )	/* tiles */
 
-	ROM_REGION( 0xa0000, "gfx2", 0 )
-  	ROM_LOAD( "b22-02.5",             0x00000, 0x80000, CRC(1b87ecf0) SHA1(37a463184f4064fe0565367236e289d57639614c) )	/* sprites */
+	ROM_REGION( 0xa0000, REGION_GFX2, ROMREGION_DISPOSE )
+  	ROM_LOAD( "b22-01.5",             0x00000, 0x80000, CRC(1b87ecf0) SHA1(37a463184f4064fe0565367236e289d57639614c) )	/* sprites */
 	ROM_LOAD16_BYTE( "b22-12.7",      0x80000, 0x10000, CRC(67a76dc6) SHA1(626ee684eb3ea859c695ffe03344ccaa442da4af) )
 	ROM_LOAD16_BYTE( "b22-13.6",      0x80001, 0x10000, CRC(2fda099f) SHA1(a1e27a4497f6733608be924d69d965b19f725b99) )
 ROM_END
 
 ROM_START( rainbowe )
-	ROM_REGION( 0x80000, "maincpu", 0 )
+	ROM_REGION( 0x80000, REGION_CPU1, 0 )
 	ROM_LOAD16_BYTE( "b39-01.19",     0x00000, 0x10000, CRC(50690880) SHA1(88cd8739eaa6e4e5988be225c31d2a6605173d39) )
 	ROM_LOAD16_BYTE( "b39-02.20",     0x00001, 0x10000, CRC(4dead71f) SHA1(03e9df33fc8fc64d6eeb1c3a763acac00b10c071) )
 	ROM_LOAD16_BYTE( "b39-03.21",     0x20000, 0x10000, CRC(4a4cb785) SHA1(6ba7de3901a001cbb31713664ccb68b943a5578f) )
@@ -779,21 +743,21 @@ ROM_START( rainbowe )
 	ROM_LOAD16_BYTE( "b22-03.23",     0x40000, 0x20000, CRC(3ebb0fb8) SHA1(1b41b305623d121255eb70cb992e4d9da13abd82) )
 	ROM_LOAD16_BYTE( "b22-04.24",     0x40001, 0x20000, CRC(91625e7f) SHA1(765afd973d9b82bb496b04beca284bf2769d6e6f) )
 
-	ROM_REGION( 0x1c000, "audiocpu", 0 )
+	ROM_REGION( 0x1c000, REGION_CPU2, 0 )
 	ROM_LOAD( "b22-14.43",            0x00000, 0x4000, CRC(113c1a5b) SHA1(effa2adf54a6be78b2d4baf3a47529342fb0d895) )
 	ROM_CONTINUE(                     0x10000, 0xc000 )
 
-	ROM_REGION( 0x80000, "gfx1", 0 )
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "b22-01.2",             0x00000, 0x80000, CRC(b76c9168) SHA1(e924be0c8294b930488bb04583784254a840a52e) )	/* tiles */
 
-	ROM_REGION( 0xa0000, "gfx2", 0 )
-  	ROM_LOAD( "b22-02.5",             0x00000, 0x80000, CRC(1b87ecf0) SHA1(37a463184f4064fe0565367236e289d57639614c) )	/* sprites */
+	ROM_REGION( 0xa0000, REGION_GFX2, ROMREGION_DISPOSE )
+  	ROM_LOAD( "b22-01.5",             0x00000, 0x80000, CRC(1b87ecf0) SHA1(37a463184f4064fe0565367236e289d57639614c) )	/* sprites */
 	ROM_LOAD16_BYTE( "b22-12.7",      0x80000, 0x10000, CRC(67a76dc6) SHA1(626ee684eb3ea859c695ffe03344ccaa442da4af) )
 	ROM_LOAD16_BYTE( "b22-13.6",      0x80001, 0x10000, CRC(2fda099f) SHA1(a1e27a4497f6733608be924d69d965b19f725b99) )
 ROM_END
 
 ROM_START( jumping )
-	ROM_REGION( 0xa0000, "maincpu", 0 )
+	ROM_REGION( 0xa0000, REGION_CPU1, 0 )
 	ROM_LOAD16_BYTE( "jb1_h4",        0x00000, 0x10000, CRC(3fab6b31) SHA1(57803478949cb62f7eab2ef9be08b13aa2237dbc) )
 	ROM_LOAD16_BYTE( "jb1_h8",        0x00001, 0x10000, CRC(8c878827) SHA1(4a54a217b7c442305c3ce9298aa36ae225382444) )
 	ROM_LOAD16_BYTE( "jb1_i4",        0x20000, 0x10000, CRC(443492cf) SHA1(fc3809d784d611df4fd446ca2443eebdf4f0bfd7) )
@@ -802,12 +766,12 @@ ROM_START( jumping )
 	ROM_LOAD16_BYTE( "b22-04.24",     0x40001, 0x20000, CRC(91625e7f) SHA1(765afd973d9b82bb496b04beca284bf2769d6e6f) )
 	ROM_LOAD16_BYTE( "jb1_f89",       0x80001, 0x10000, CRC(0810d327) SHA1(fe91ac02e617bde413dc8a20b7cbcaf3e20aeb28) )	/* c-chip substitute */
 
-	ROM_REGION( 0x14000, "audiocpu", 0 )
+	ROM_REGION( 0x14000, REGION_CPU2, 0 )
 	ROM_LOAD( "jb1_cd67",             0x00000, 0x8000, CRC(8527c00e) SHA1(86e3824caca39aca4ca4df63bb4474adacfc4c53) )
 	ROM_CONTINUE(                     0x10000, 0x4000 )
 	ROM_CONTINUE(                     0x0c000, 0x4000 )
 
-	ROM_REGION( 0x80000, "gfx1", 0 )
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "jb2_ic8",              0x00000, 0x10000, CRC(65b76309) SHA1(1e345726e137f4c56d4bf239651c986fd53a16c3) )	/* tiles */
 	ROM_LOAD( "jb2_ic7",              0x10000, 0x10000, CRC(43a94283) SHA1(d6a05cbc7b996a8e7f1520563f6fada9a59021a4) )
 	ROM_LOAD( "jb2_ic10",             0x20000, 0x10000, CRC(e61933fb) SHA1(02bc0e1a7a3ce9e15fb83b28ce8fafb0b8d80ebd) )
@@ -817,7 +781,7 @@ ROM_START( jumping )
 	ROM_LOAD( "jb2_ic14",             0x60000, 0x10000, CRC(9fdc6c8e) SHA1(ff4e1a98dc982bce2f9d235cac62c7166f477f64) )
 	ROM_LOAD( "jb2_ic13",             0x70000, 0x10000, CRC(06226492) SHA1(834280ec49e61a0c9c6b6fe2033e1b20bd1bffbf) )
 
-	ROM_REGION( 0xa0000, "gfx2", 0 )
+	ROM_REGION( 0xa0000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "jb2_ic62",             0x00000, 0x10000, CRC(8548db6c) SHA1(675cd301259d5ed16098a38ac58b27b5ccd91264) )	/* sprites */
 	ROM_LOAD( "jb2_ic61",             0x10000, 0x10000, CRC(37c5923b) SHA1(c83ef45564c56ef62d7019aecbd79dccc671deee) )
 	ROM_LOAD( "jb2_ic60",             0x20000, 0x08000, CRC(662a2f1e) SHA1(1c5e8b1f0623e64faf9cd60f9653fc5957191a9b) )
@@ -835,25 +799,24 @@ ROM_END
 
 static DRIVER_INIT( rainbow )
 {
-	rainbow_cchip_init(machine, 0);
+	rainbow_cchip_init(0);
 }
 
 static DRIVER_INIT( rainbowe )
 {
-	rainbow_cchip_init(machine, 1);
+	rainbow_cchip_init(1);
 }
 
 static DRIVER_INIT( jumping )
 {
-	int i, len = memory_region_length(machine, "gfx2");
-	UINT8 *rom = memory_region(machine, "gfx2");
+	int i;
 
 	/* Sprite colour map is reversed - switch to normal */
 
-	for (i = 0;i < len;i++)
-		rom[i] ^= 0xff;
+	for (i = 0;i < memory_region_length(REGION_GFX2);i++)
+		memory_region(REGION_GFX2)[i] ^= 0xff;
 
-	state_save_register_global(machine, jumping_latch);
+	state_save_register_global(jumping_latch);
 }
 
 

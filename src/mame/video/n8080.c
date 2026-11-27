@@ -28,7 +28,7 @@ WRITE8_HANDLER( n8080_video_control_w )
 	sheriff_color_mode = (data >> 3) & 3;
 	sheriff_color_data = (data >> 0) & 7;
 
-	flip_screen_set_no_update(space->machine, data & 0x20);
+	flip_screen_set_no_update(data & 0x20);
 }
 
 
@@ -60,7 +60,7 @@ PALETTE_INIT( helifire )
 }
 
 
-void spacefev_start_red_cannon(running_machine *machine)
+void spacefev_start_red_cannon(void)
 {
 	spacefev_red_cannon = 1;
 
@@ -76,7 +76,7 @@ static TIMER_CALLBACK( spacefev_stop_red_cannon )
 }
 
 
-static void helifire_next_line(running_machine *machine)
+static void helifire_next_line(void)
 {
 	helifire_mv++;
 
@@ -86,7 +86,7 @@ static void helifire_next_line(running_machine *machine)
 	}
 	else
 	{
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			helifire_mv %= 255;
 		}
@@ -105,9 +105,9 @@ static void helifire_next_line(running_machine *machine)
 
 VIDEO_START( spacefev )
 {
-	cannon_timer = timer_alloc(machine, spacefev_stop_red_cannon, NULL);
+	cannon_timer = timer_alloc(spacefev_stop_red_cannon, NULL);
 
-	flip_screen_set_no_update(machine, 0);
+	flip_screen_set_no_update(0);
 
 	spacefev_red_screen = 0;
 	spacefev_red_cannon = 0;
@@ -116,7 +116,7 @@ VIDEO_START( spacefev )
 
 VIDEO_START( sheriff )
 {
-	flip_screen_set_no_update(machine, 0);
+	flip_screen_set_no_update(0);
 
 	sheriff_color_mode = 0;
 	sheriff_color_data = 0;
@@ -143,7 +143,7 @@ VIDEO_START( helifire )
 		helifire_LSFR[i] = data;
 	}
 
-	flip_screen_set_no_update(machine, 0);
+	flip_screen_set_no_update(0);
 
 	helifire_flash = 0;
 }
@@ -151,13 +151,12 @@ VIDEO_START( helifire )
 
 VIDEO_UPDATE( spacefev )
 {
-	UINT8 mask = flip_screen_get(screen->machine) ? 0xff : 0x00;
+	UINT8 mask = flip_screen_get() ? 0xff : 0x00;
 
 	int x;
 	int y;
 
 	const UINT8* pRAM = videoram;
-	const UINT8* pPROM = memory_region(screen->machine, "proms");
 
 	for (y = 0; y < 256; y++)
 	{
@@ -175,7 +174,7 @@ VIDEO_UPDATE( spacefev )
 			}
 			else
 			{
-				UINT8 val = pPROM[x >> 3];
+				UINT8 val = memory_region(REGION_PROMS)[x >> 3];
 
 				if ((x >> 3) == 0x06)
 				{
@@ -222,9 +221,9 @@ VIDEO_UPDATE( spacefev )
 
 VIDEO_UPDATE( sheriff )
 {
-	UINT8 mask = flip_screen_get(screen->machine) ? 0xff : 0x00;
+	UINT8 mask = flip_screen_get() ? 0xff : 0x00;
 
-	const UINT8* pPROM = memory_region(screen->machine, "proms");
+	const UINT8* pPROM = memory_region(REGION_PROMS);
 
 	int x;
 	int y;
@@ -270,8 +269,8 @@ VIDEO_UPDATE( sheriff )
 
 VIDEO_UPDATE( helifire )
 {
-	int SUN_BRIGHTNESS = input_port_read(screen->machine, "POT0");
-	int SEA_BRIGHTNESS = input_port_read(screen->machine, "POT1");
+	int SUN_BRIGHTNESS = input_port_read_indexed(screen->machine, 4);
+	int SEA_BRIGHTNESS = input_port_read_indexed(screen->machine, 5);
 
 	static const int wave[8] = { 0, 1, 2, 2, 2, 1, 0, 0 };
 
@@ -339,7 +338,7 @@ VIDEO_UPDATE( helifire )
 
 			for (n = 0; n < 8; n++)
 			{
-				if (flip_screen_get(screen->machine))
+				if (flip_screen_get())
 				{
 					if ((videoram[offset ^ 0x1fff] << n) & 0x80)
 					{
@@ -358,7 +357,7 @@ VIDEO_UPDATE( helifire )
 
 		/* next line */
 
-		helifire_next_line(screen->machine);
+		helifire_next_line();
 	}
 
 	helifire_mv = saved_mv;
@@ -400,6 +399,6 @@ VIDEO_EOF( helifire )
 
 	for (i = 0; i < 256; i++)
 	{
-		helifire_next_line(machine);
+		helifire_next_line();
 	}
 }

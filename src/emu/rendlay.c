@@ -54,7 +54,6 @@
 
 ***************************************************************************/
 
-#include <ctype.h>
 #include "render.h"
 #include "rendfont.h"
 #include "rendlay.h"
@@ -62,6 +61,7 @@
 #include "output.h"
 #include "xmlfile.h"
 #include "png.h"
+#include "deprecat.h"
 
 
 
@@ -156,14 +156,14 @@ static void layout_element_draw_led14segsc(bitmap_t *dest, const rectangle *boun
 static void layout_element_draw_led16segsc(bitmap_t *dest, const rectangle *bounds, const render_color *color, int state);
 
 /* layout file parsing */
-static layout_element *load_layout_element(const machine_config *config, xml_data_node *elemnode, const char *dirname);
-static element_component *load_element_component(const machine_config *config, xml_data_node *compnode, const char *dirname);
-static layout_view *load_layout_view(const machine_config *config, xml_data_node *viewnode, layout_element *elemlist);
-static view_item *load_view_item(const machine_config *config, xml_data_node *itemnode, layout_element *elemlist);
+static layout_element *load_layout_element(xml_data_node *elemnode, const char *dirname);
+static element_component *load_element_component(xml_data_node *compnode, const char *dirname);
+static layout_view *load_layout_view(xml_data_node *viewnode, layout_element *elemlist);
+static view_item *load_view_item(xml_data_node *itemnode, layout_element *elemlist);
 static bitmap_t *load_component_bitmap(const char *dirname, const char *file, const char *alphafile, int *hasalpha);
-static int load_bounds(const machine_config *config, xml_data_node *boundsnode, render_bounds *bounds);
-static int load_color(const machine_config *config, xml_data_node *colornode, render_color *color);
-static int load_orientation(const machine_config *config, xml_data_node *orientnode, int *orientation);
+static int load_bounds(xml_data_node *boundsnode, render_bounds *bounds);
+static int load_color(xml_data_node *colornode, render_color *color);
+static int load_orientation(xml_data_node *orientnode, int *orientation);
 static void layout_view_free(layout_view *view);
 static void layout_element_free(layout_element *element);
 
@@ -217,11 +217,25 @@ INLINE void reduce_fraction(int *num, int *den)
 
 INLINE const char *copy_string(const char *string)
 {
-	char *newstring = alloc_array_or_die(char, strlen(string) + 1);
+	char *newstring = malloc_or_die(strlen(string) + 1);
 	strcpy(newstring, string);
 	return newstring;
 }
 
+
+/*-------------------------------------------------
+    view_has_art - true if a render_view contains
+    any non-screen elements
+-------------------------------------------------*/
+
+#ifdef UNUSED_FUNCTION
+INLINE int view_has_art(layout_view *view)
+{
+	return (view->itemlist[ITEM_LAYER_BACKDROP] != 0 ||
+			view->itemlist[ITEM_LAYER_OVERLAY] != 0 ||
+			view->itemlist[ITEM_LAYER_BEZEL] != 0);
+}
+#endif
 
 
 /***************************************************************************
@@ -278,9 +292,6 @@ void layout_view_recompute(layout_view *view, int layerconfig)
 					else
 						union_render_bounds(&view->scrbounds, &item->rawbounds);
 					scrfirst = FALSE;
-
-					/* accumulate the screens in use while we're scanning */
-					view->screens |= 1 << item->index;
 				}
 			}
 		}
@@ -295,7 +306,7 @@ void layout_view_recompute(layout_view *view, int layerconfig)
 	view->scraspect = (view->scrbounds.x1 - view->scrbounds.x0) / (view->scrbounds.y1 - view->scrbounds.y0);
 
 	/* if we're handling things normally, the target bounds are (0,0)-(1,1) */
-	if (!(layerconfig & LAYER_CONFIG_ZOOM_TO_SCREEN) || view->screens == 0)
+	if (!(layerconfig & LAYER_CONFIG_ZOOM_TO_SCREEN))
 	{
 		target_bounds.x0 = target_bounds.y0 = 0.0f;
 		target_bounds.x1 = target_bounds.y1 = 1.0f;
@@ -330,6 +341,10 @@ void layout_view_recompute(layout_view *view, int layerconfig)
 			item->bounds.x1 = target_bounds.x0 + (item->rawbounds.x1 - xoffs) * xscale;
 			item->bounds.y0 = target_bounds.y0 + (item->rawbounds.y0 - yoffs) * yscale;
 			item->bounds.y1 = target_bounds.y0 + (item->rawbounds.y1 - yoffs) * yscale;
+
+			/* accumulate the screens in use while we're scanning */
+			if (item->element == NULL)
+				view->screens |= 1 << item->index;
 		}
 	}
 }
@@ -348,7 +363,7 @@ void layout_view_recompute(layout_view *view, int layerconfig)
 
 static void layout_element_scale(bitmap_t *dest, const bitmap_t *source, const rectangle *sbounds, void *param)
 {
-	element_texture *elemtex = (element_texture *)param;
+	element_texture *elemtex = param;
 	element_component *component;
 
 	/* iterate over components that are part of the current state */
@@ -822,7 +837,7 @@ static void layout_element_draw_led7seg(bitmap_t *dest, const rectangle *bounds,
 
 	/* allocate a temporary bitmap for drawing */
 	tempbitmap = bitmap_alloc(bmwidth + skewwidth, bmheight, BITMAP_FORMAT_ARGB32);
-	bitmap_fill(tempbitmap, NULL, MAKE_ARGB(0xff,0x00,0x00,0x00));
+	fillbitmap(tempbitmap, MAKE_ARGB(0xff,0x00,0x00,0x00), NULL);
 
 	/* top bar */
 	draw_segment_horizontal(tempbitmap, 0 + 2*segwidth/3, bmwidth - 2*segwidth/3, 0 + segwidth/2, segwidth, (pattern & (1 << 0)) ? onpen : offpen);
@@ -878,7 +893,7 @@ static void layout_element_draw_led14seg(bitmap_t *dest, const rectangle *bounds
 
 	/* allocate a temporary bitmap for drawing */
 	tempbitmap = bitmap_alloc(bmwidth + skewwidth, bmheight, BITMAP_FORMAT_ARGB32);
-	bitmap_fill(tempbitmap, NULL, MAKE_ARGB(0xff, 0x00, 0x00, 0x00));
+	fillbitmap(tempbitmap, MAKE_ARGB(0xff, 0x00, 0x00, 0x00), NULL);
 
 	/* top bar */
 	draw_segment_horizontal(tempbitmap,
@@ -984,7 +999,7 @@ static void layout_element_draw_led14segsc(bitmap_t *dest, const rectangle *boun
 
 	/* allocate a temporary bitmap for drawing, adding some extra space for the tail */
 	tempbitmap = bitmap_alloc(bmwidth + skewwidth, bmheight + segwidth, BITMAP_FORMAT_ARGB32);
-	bitmap_fill(tempbitmap, NULL, MAKE_ARGB(0xff, 0x00, 0x00, 0x00));
+	fillbitmap(tempbitmap, MAKE_ARGB(0xff, 0x00, 0x00, 0x00), NULL);
 
 	/* top bar */
 	draw_segment_horizontal(tempbitmap,
@@ -1099,7 +1114,7 @@ static void layout_element_draw_led16seg(bitmap_t *dest, const rectangle *bounds
 
 	/* allocate a temporary bitmap for drawing */
 	tempbitmap = bitmap_alloc(bmwidth + skewwidth, bmheight, BITMAP_FORMAT_ARGB32);
-	bitmap_fill(tempbitmap, NULL, MAKE_ARGB(0xff, 0x00, 0x00, 0x00));
+	fillbitmap(tempbitmap, MAKE_ARGB(0xff, 0x00, 0x00, 0x00), NULL);
 
 	/* top-left bar */
 	draw_segment_horizontal_caps(tempbitmap,
@@ -1215,7 +1230,7 @@ static void layout_element_draw_led16segsc(bitmap_t *dest, const rectangle *boun
 
 	/* allocate a temporary bitmap for drawing */
 	tempbitmap = bitmap_alloc(bmwidth + skewwidth, bmheight + segwidth, BITMAP_FORMAT_ARGB32);
-	bitmap_fill(tempbitmap, NULL, MAKE_ARGB(0xff, 0x00, 0x00, 0x00));
+	fillbitmap(tempbitmap, MAKE_ARGB(0xff, 0x00, 0x00, 0x00), NULL);
 
 	/* top-left bar */
 	draw_segment_horizontal_caps(tempbitmap,
@@ -1330,17 +1345,17 @@ static void layout_element_draw_led16segsc(bitmap_t *dest, const rectangle *boun
     a variable in an XML attribute
 -------------------------------------------------*/
 
-static int get_variable_value(const machine_config *config, const char *string, char **outputptr)
+static int get_variable_value(const char *string, char **outputptr)
 {
 	const device_config *device;
 	int num, den;
 	char temp[100];
 
 	/* screen 0 parameters */
-	for (device = video_screen_first(config); device != NULL; device = video_screen_next(device))
+	for (device = video_screen_first(Machine->config); device != NULL; device = video_screen_next(device))
 	{
-		int scrnum = device_list_index(config->devicelist, VIDEO_SCREEN, device->tag);
-		const screen_config *scrconfig = (const screen_config *)device->inline_config;
+		int scrnum = device_list_index(Machine->config->devicelist, VIDEO_SCREEN, device->tag);
+		const screen_config *scrconfig = device->inline_config;
 
 		/* native X aspect factor */
 		sprintf(temp, "~scr%dnativexaspect~", scrnum);
@@ -1394,7 +1409,7 @@ static int get_variable_value(const machine_config *config, const char *string, 
     substitution
 -------------------------------------------------*/
 
-static const char *xml_get_attribute_string_with_subst(const machine_config *config, xml_data_node *node, const char *attribute, const char *defvalue)
+static const char *xml_get_attribute_string_with_subst(xml_data_node *node, const char *attribute, const char *defvalue)
 {
 	const char *str = xml_get_attribute_string(node, attribute, NULL);
 	static char buffer[1000];
@@ -1418,7 +1433,7 @@ static const char *xml_get_attribute_string_with_subst(const machine_config *con
 
 		/* extract the variable */
 		else
-			s += get_variable_value(config, s, &d);
+			s += get_variable_value(s, &d);
 	}
 	*d = 0;
 	return buffer;
@@ -1431,20 +1446,14 @@ static const char *xml_get_attribute_string_with_subst(const machine_config *con
     substitution
 -------------------------------------------------*/
 
-static int xml_get_attribute_int_with_subst(const machine_config *config, xml_data_node *node, const char *attribute, int defvalue)
+static int xml_get_attribute_int_with_subst(xml_data_node *node, const char *attribute, int defvalue)
 {
-	const char *string = xml_get_attribute_string_with_subst(config, node, attribute, NULL);
+	const char *string = xml_get_attribute_string_with_subst(node, attribute, NULL);
 	int value;
 
-	if (string == NULL)
+	if (!string || sscanf(string, "%d", &value) != 1)
 		return defvalue;
-	if (string[0] == '$')
-		return (sscanf(&string[1], "%X", &value) == 1) ? value : defvalue;
-	if (string[0] == '0' && string[1] == 'x')
-		return (sscanf(&string[2], "%X", &value) == 1) ? value : defvalue;
-	if (string[0] == '#')
-		return (sscanf(&string[1], "%d", &value) == 1) ? value : defvalue;
-	return (sscanf(&string[0], "%d", &value) == 1) ? value : defvalue;
+	return value;
 }
 
 
@@ -1454,9 +1463,9 @@ static int xml_get_attribute_int_with_subst(const machine_config *config, xml_da
     substitution
 -------------------------------------------------*/
 
-static float xml_get_attribute_float_with_subst(const machine_config *config, xml_data_node *node, const char *attribute, float defvalue)
+static float xml_get_attribute_float_with_subst(xml_data_node *node, const char *attribute, float defvalue)
 {
-	const char *string = xml_get_attribute_string_with_subst(config, node, attribute, NULL);
+	const char *string = xml_get_attribute_string_with_subst(node, attribute, NULL);
 	float value;
 
 	if (!string || sscanf(string, "%f", &value) != 1)
@@ -1470,7 +1479,7 @@ static float xml_get_attribute_float_with_subst(const machine_config *config, xm
     into a layout_file
 -------------------------------------------------*/
 
-layout_file *layout_file_load(const machine_config *config, const char *dirname, const char *filename)
+layout_file *layout_file_load(const char *dirname, const char *filename)
 {
 	xml_data_node *rootnode, *mamelayoutnode, *elemnode, *viewnode;
 	layout_element **elemnext;
@@ -1509,7 +1518,8 @@ layout_file *layout_file_load(const machine_config *config, const char *dirname,
 		return NULL;
 
 	/* allocate the layout group object first */
-	file = alloc_clear_or_die(layout_file);
+	file = malloc_or_die(sizeof(*file));
+	memset(file, 0, sizeof(*file));
 
 	/* find the layout node */
 	mamelayoutnode = xml_get_sibling(rootnode->child, "mamelayout");
@@ -1526,7 +1536,7 @@ layout_file *layout_file_load(const machine_config *config, const char *dirname,
 	elemnext = &file->elemlist;
 	for (elemnode = xml_get_sibling(mamelayoutnode->child, "element"); elemnode; elemnode = xml_get_sibling(elemnode->next, "element"))
 	{
-		layout_element *element = load_layout_element(config, elemnode, dirname);
+		layout_element *element = load_layout_element(elemnode, dirname);
 		if (element == NULL)
 			goto error;
 
@@ -1540,7 +1550,7 @@ layout_file *layout_file_load(const machine_config *config, const char *dirname,
 	viewnext = &file->viewlist;
 	for (viewnode = xml_get_sibling(mamelayoutnode->child, "view"); viewnode; viewnode = xml_get_sibling(viewnode->next, "view"))
 	{
-		layout_view *view = load_layout_view(config, viewnode, file->elemlist);
+		layout_view *view = load_layout_view(viewnode, file->elemlist);
 		if (view == NULL)
 			goto error;
 
@@ -1548,7 +1558,6 @@ layout_file *layout_file_load(const machine_config *config, const char *dirname,
 		*viewnext = view;
 		viewnext = &view->next;
 	}
-
 	xml_file_free(rootnode);
 	return file;
 
@@ -1564,7 +1573,7 @@ error:
     node from the layout file
 -------------------------------------------------*/
 
-static layout_element *load_layout_element(const machine_config *config, xml_data_node *elemnode, const char *dirname)
+static layout_element *load_layout_element(xml_data_node *elemnode, const char *dirname)
 {
 	render_bounds bounds = { 0 };
 	element_component **nextcomp;
@@ -1578,17 +1587,18 @@ static layout_element *load_layout_element(const machine_config *config, xml_dat
 	int first;
 
 	/* allocate a new element */
-	element = alloc_clear_or_die(layout_element);
+	element = malloc_or_die(sizeof(*element));
+	memset(element, 0, sizeof(*element));
 
 	/* extract the name */
-	name = xml_get_attribute_string_with_subst(config, elemnode, "name", NULL);
+	name = xml_get_attribute_string_with_subst(elemnode, "name", NULL);
 	if (name == NULL)
 	{
 		logerror("All layout elements must have a name!\n");
 		goto error;
 	}
 	element->name = copy_string(name);
-	element->defstate = xml_get_attribute_int_with_subst(config, elemnode, "defstate", -1);
+	element->defstate = xml_get_attribute_int_with_subst(elemnode, "defstate", -1);
 
 	/* parse components in order */
 	first = TRUE;
@@ -1596,7 +1606,7 @@ static layout_element *load_layout_element(const machine_config *config, xml_dat
 	for (compnode = elemnode->child; compnode; compnode = compnode->next)
 	{
 		/* allocate a new component */
-		element_component *component = load_element_component(config, compnode, dirname);
+		element_component *component = load_element_component(compnode, dirname);
 		if (component == NULL)
 			goto error;
 
@@ -1640,7 +1650,7 @@ static layout_element *load_layout_element(const machine_config *config, xml_dat
 	}
 
 	/* allocate an array of element textures for the states */
-	element->elemtex = alloc_array_or_die(element_texture, element->maxstate + 1);
+	element->elemtex = malloc_or_die((element->maxstate + 1) * sizeof(element->elemtex[0]));
 	for (state = 0; state <= element->maxstate; state++)
 	{
 		element->elemtex[state].element = element;
@@ -1661,25 +1671,26 @@ error:
     XML node (image/rect/disk)
 -------------------------------------------------*/
 
-static element_component *load_element_component(const machine_config *config, xml_data_node *compnode, const char *dirname)
+static element_component *load_element_component(xml_data_node *compnode, const char *dirname)
 {
 	element_component *component;
 
 	/* allocate memory for the component */
-	component = alloc_clear_or_die(element_component);
+	component = malloc_or_die(sizeof(*component));
+	memset(component, 0, sizeof(*component));
 
 	/* fetch common data */
-	component->state = xml_get_attribute_int_with_subst(config, compnode, "state", -1);
-	if (load_bounds(config, xml_get_sibling(compnode->child, "bounds"), &component->bounds))
+	component->state = xml_get_attribute_int_with_subst(compnode, "state", -1);
+	if (load_bounds(xml_get_sibling(compnode->child, "bounds"), &component->bounds))
 		goto error;
-	if (load_color(config, xml_get_sibling(compnode->child, "color"), &component->color))
+	if (load_color(xml_get_sibling(compnode->child, "color"), &component->color))
 		goto error;
 
 	/* image nodes */
 	if (strcmp(compnode->name, "image") == 0)
 	{
-		const char *file = xml_get_attribute_string_with_subst(config, compnode, "file", NULL);
-		const char *afile = xml_get_attribute_string_with_subst(config, compnode, "alphafile", NULL);
+		const char *file = xml_get_attribute_string_with_subst(compnode, "file", NULL);
+		const char *afile = xml_get_attribute_string_with_subst(compnode, "alphafile", NULL);
 
 		/* load and allocate the bitmap */
 		component->type = COMPONENT_TYPE_IMAGE;
@@ -1691,12 +1702,12 @@ static element_component *load_element_component(const machine_config *config, x
 	/* text nodes */
 	else if (strcmp(compnode->name, "text") == 0)
 	{
-		const char *text = xml_get_attribute_string_with_subst(config, compnode, "string", "");
+		const char *text = xml_get_attribute_string_with_subst(compnode, "string", "");
 		char *string;
 
 		/* allocate a copy of the string */
 		component->type = COMPONENT_TYPE_TEXT;
-		string = alloc_array_or_die(char, strlen(text) + 1);
+		string = malloc_or_die(strlen(text) + 1);
 		strcpy(string, text);
 		component->string = string;
 	}
@@ -1745,7 +1756,7 @@ error:
     load_layout_view - parse a view XML node
 -------------------------------------------------*/
 
-static layout_view *load_layout_view(const machine_config *config, xml_data_node *viewnode, layout_element *elemlist)
+static layout_view *load_layout_view(xml_data_node *viewnode, layout_element *elemlist)
 {
 	xml_data_node *boundsnode;
 	view_item **itemnext;
@@ -1753,14 +1764,15 @@ static layout_view *load_layout_view(const machine_config *config, xml_data_node
 	int layer;
 
 	/* first allocate memory */
-	view = alloc_clear_or_die(layout_view);
+	view = malloc_or_die(sizeof(*view));
+	memset(view, 0, sizeof(*view));
 
 	/* allocate a copy of the name */
-	view->name = copy_string(xml_get_attribute_string_with_subst(config, viewnode, "name", ""));
+	view->name = copy_string(xml_get_attribute_string_with_subst(viewnode, "name", ""));
 
 	/* if we have a bounds item, load it */
 	boundsnode = xml_get_sibling(viewnode->child, "bounds");
-	if (boundsnode != NULL && load_bounds(config, xml_get_sibling(boundsnode, "bounds"), &view->expbounds))
+	if (boundsnode != NULL && load_bounds(xml_get_sibling(boundsnode, "bounds"), &view->expbounds))
 		goto error;
 
 	/* loop over all the layer types we support */
@@ -1776,7 +1788,7 @@ static layout_view *load_layout_view(const machine_config *config, xml_data_node
 		/* parse all of the elements of that type */
 		for (itemnode = xml_get_sibling(viewnode->child, layer_node_name[layer]); itemnode; itemnode = xml_get_sibling(itemnode->next, layer_node_name[layer]))
 		{
-			view_item *item = load_view_item(config, itemnode, elemlist);
+			view_item *item = load_view_item(itemnode, elemlist);
 			if (!item)
 				goto error;
 
@@ -1800,22 +1812,20 @@ error:
     load_view_item - parse an item XML node
 -------------------------------------------------*/
 
-static view_item *load_view_item(const machine_config *config, xml_data_node *itemnode, layout_element *elemlist)
+static view_item *load_view_item(xml_data_node *itemnode, layout_element *elemlist)
 {
 	view_item *item;
 	const char *name;
 
 	/* allocate a new item */
-	item = alloc_clear_or_die(view_item);
+	item = malloc_or_die(sizeof(*item));
+	memset(item, 0, sizeof(*item));
 
-	/* allocate a copy of the output name */
-	item->output_name = copy_string(xml_get_attribute_string_with_subst(config, itemnode, "name", ""));
-
-	/* allocate a copy of the input tag */
-	item->input_tag = copy_string(xml_get_attribute_string_with_subst(config, itemnode, "inputtag", ""));
+	/* allocate a copy of the name */
+	item->name = copy_string(xml_get_attribute_string_with_subst(itemnode, "name", ""));
 
 	/* find the associated element */
-	name = xml_get_attribute_string_with_subst(config, itemnode, "element", NULL);
+	name = xml_get_attribute_string_with_subst(itemnode, "element", NULL);
 	if (name != NULL)
 	{
 		layout_element *element;
@@ -1832,15 +1842,14 @@ static view_item *load_view_item(const machine_config *config, xml_data_node *it
 	}
 
 	/* fetch common data */
-	item->index = xml_get_attribute_int_with_subst(config, itemnode, "index", -1);
-	item->input_mask = xml_get_attribute_int_with_subst(config, itemnode, "inputmask", 0);
-	if (item->output_name[0] != 0 && item->element != 0)
-		output_set_value(item->output_name, item->element->defstate);
-	if (load_bounds(config, xml_get_sibling(itemnode->child, "bounds"), &item->rawbounds))
+	item->index = xml_get_attribute_int_with_subst(itemnode, "index", -1);
+	if (item->name[0] != 0 && item->element != 0)
+		output_set_value(item->name, item->element->defstate);
+	if (load_bounds(xml_get_sibling(itemnode->child, "bounds"), &item->rawbounds))
 		goto error;
-	if (load_color(config, xml_get_sibling(itemnode->child, "color"), &item->color))
+	if (load_color(xml_get_sibling(itemnode->child, "color"), &item->color))
 		goto error;
-	if (load_orientation(config, xml_get_sibling(itemnode->child, "orientation"), &item->orientation))
+	if (load_orientation(xml_get_sibling(itemnode->child, "orientation"), &item->orientation))
 		goto error;
 
 	/* sanity checks */
@@ -1858,10 +1867,8 @@ static view_item *load_view_item(const machine_config *config, xml_data_node *it
 	return item;
 
 error:
-	if (item->output_name != NULL)
-		free((void *)item->output_name);
-	if (item->input_tag != NULL)
-		free((void *)item->input_tag);
+	if (item->name != NULL)
+		free((void *)item->name);
 	free(item);
 	return NULL;
 }
@@ -1877,11 +1884,11 @@ static bitmap_t *load_component_bitmap(const char *dirname, const char *file, co
 	bitmap_t *bitmap;
 
 	/* load the basic bitmap */
-	bitmap = render_load_png(OPTION_ARTPATH, dirname, file, NULL, hasalpha);
+	bitmap = render_load_png(dirname, file, NULL, hasalpha);
 	if (bitmap != NULL && alphafile != NULL)
 
 		/* load the alpha bitmap if specified */
-		if (render_load_png(OPTION_ARTPATH, dirname, alphafile, bitmap, hasalpha) == NULL)
+		if (render_load_png(dirname, alphafile, bitmap, hasalpha) == NULL)
 		{
 			bitmap_free(bitmap);
 			bitmap = NULL;
@@ -1894,7 +1901,7 @@ static bitmap_t *load_component_bitmap(const char *dirname, const char *file, co
 
 		/* draw some stripes in the bitmap */
 		bitmap = bitmap_alloc(100, 100, BITMAP_FORMAT_ARGB32);
-		bitmap_fill(bitmap, NULL, 0);
+		fillbitmap(bitmap, 0, NULL);
 		for (step = 0; step < 100; step += 25)
 			for (line = 0; line < 100; line++)
 				*BITMAP_ADDR32(bitmap, (step + line) % 100, line % 100) = MAKE_ARGB(0xff,0xff,0xff,0xff);
@@ -1914,7 +1921,7 @@ static bitmap_t *load_component_bitmap(const char *dirname, const char *file, co
     load_bounds - parse a bounds XML node
 -------------------------------------------------*/
 
-static int load_bounds(const machine_config *config, xml_data_node *boundsnode, render_bounds *bounds)
+static int load_bounds(xml_data_node *boundsnode, render_bounds *bounds)
 {
 	/* skip if nothing */
 	if (boundsnode == NULL)
@@ -1928,18 +1935,18 @@ static int load_bounds(const machine_config *config, xml_data_node *boundsnode, 
 	if (xml_get_attribute(boundsnode, "left") != NULL)
 	{
 		/* left/right/top/bottom format */
-		bounds->x0 = xml_get_attribute_float_with_subst(config, boundsnode, "left", 0.0f);
-		bounds->x1 = xml_get_attribute_float_with_subst(config, boundsnode, "right", 1.0f);
-		bounds->y0 = xml_get_attribute_float_with_subst(config, boundsnode, "top", 0.0f);
-		bounds->y1 = xml_get_attribute_float_with_subst(config, boundsnode, "bottom", 1.0f);
+		bounds->x0 = xml_get_attribute_float_with_subst(boundsnode, "left", 0.0f);
+		bounds->x1 = xml_get_attribute_float_with_subst(boundsnode, "right", 1.0f);
+		bounds->y0 = xml_get_attribute_float_with_subst(boundsnode, "top", 0.0f);
+		bounds->y1 = xml_get_attribute_float_with_subst(boundsnode, "bottom", 1.0f);
 	}
 	else if (xml_get_attribute(boundsnode, "x") != NULL)
 	{
 		/* x/y/width/height format */
-		bounds->x0 = xml_get_attribute_float_with_subst(config, boundsnode, "x", 0.0f);
-		bounds->x1 = bounds->x0 + xml_get_attribute_float_with_subst(config, boundsnode, "width", 1.0f);
-		bounds->y0 = xml_get_attribute_float_with_subst(config, boundsnode, "y", 0.0f);
-		bounds->y1 = bounds->y0 + xml_get_attribute_float_with_subst(config, boundsnode, "height", 1.0f);
+		bounds->x0 = xml_get_attribute_float_with_subst(boundsnode, "x", 0.0f);
+		bounds->x1 = bounds->x0 + xml_get_attribute_float_with_subst(boundsnode, "width", 1.0f);
+		bounds->y0 = xml_get_attribute_float_with_subst(boundsnode, "y", 0.0f);
+		bounds->y1 = bounds->y0 + xml_get_attribute_float_with_subst(boundsnode, "height", 1.0f);
 	}
 	else
 	{
@@ -1961,7 +1968,7 @@ static int load_bounds(const machine_config *config, xml_data_node *boundsnode, 
     load_color - parse a color XML node
 -------------------------------------------------*/
 
-static int load_color(const machine_config *config, xml_data_node *colornode, render_color *color)
+static int load_color(xml_data_node *colornode, render_color *color)
 {
 	/* skip if nothing */
 	if (colornode == NULL)
@@ -1971,10 +1978,10 @@ static int load_color(const machine_config *config, xml_data_node *colornode, re
 	}
 
 	/* parse out the data */
-	color->r = xml_get_attribute_float_with_subst(config, colornode, "red", 1.0);
-	color->g = xml_get_attribute_float_with_subst(config, colornode, "green", 1.0);
-	color->b = xml_get_attribute_float_with_subst(config, colornode, "blue", 1.0);
-	color->a = xml_get_attribute_float_with_subst(config, colornode, "alpha", 1.0);
+	color->r = xml_get_attribute_float_with_subst(colornode, "red", 1.0);
+	color->g = xml_get_attribute_float_with_subst(colornode, "green", 1.0);
+	color->b = xml_get_attribute_float_with_subst(colornode, "blue", 1.0);
+	color->a = xml_get_attribute_float_with_subst(colornode, "alpha", 1.0);
 
 	/* check for errors */
 	if (color->r < 0.0 || color->r > 1.0 || color->g < 0.0 || color->g > 1.0 ||
@@ -1992,7 +1999,7 @@ static int load_color(const machine_config *config, xml_data_node *colornode, re
     node
 -------------------------------------------------*/
 
-static int load_orientation(const machine_config *config, xml_data_node *orientnode, int *orientation)
+static int load_orientation(xml_data_node *orientnode, int *orientation)
 {
 	int rotate;
 
@@ -2004,7 +2011,7 @@ static int load_orientation(const machine_config *config, xml_data_node *orientn
 	}
 
 	/* parse out the data */
-	rotate = xml_get_attribute_int_with_subst(config, orientnode, "rotate", 0);
+	rotate = xml_get_attribute_int_with_subst(orientnode, "rotate", 0);
 	switch (rotate)
 	{
 		case 0:		*orientation = ROT0;	break;
@@ -2015,11 +2022,11 @@ static int load_orientation(const machine_config *config, xml_data_node *orientn
 			fatalerror("Invalid rotation in XML orientation node: %d", rotate);
 			return 1;
 	}
-	if (strcmp("yes", xml_get_attribute_string_with_subst(config, orientnode, "swapxy", "no")) == 0)
+	if (strcmp("yes", xml_get_attribute_string_with_subst(orientnode, "swapxy", "no")) == 0)
 		*orientation ^= ORIENTATION_SWAP_XY;
-	if (strcmp("yes", xml_get_attribute_string_with_subst(config, orientnode, "flipx", "no")) == 0)
+	if (strcmp("yes", xml_get_attribute_string_with_subst(orientnode, "flipx", "no")) == 0)
 		*orientation ^= ORIENTATION_FLIP_X;
-	if (strcmp("yes", xml_get_attribute_string_with_subst(config, orientnode, "flipy", "no")) == 0)
+	if (strcmp("yes", xml_get_attribute_string_with_subst(orientnode, "flipy", "no")) == 0)
 		*orientation ^= ORIENTATION_FLIP_Y;
 	return 0;
 }
@@ -2068,10 +2075,8 @@ static void layout_view_free(layout_view *view)
 		{
 			view_item *temp = view->itemlist[layer];
 			view->itemlist[layer] = temp->next;
-			if (temp->output_name != NULL)
-				free((void *)temp->output_name);
-			if (temp->input_tag != NULL)
-				free((void *)temp->input_tag);
+			if (temp->name != NULL)
+				free((void *)temp->name);
 			free(temp);
 		}
 

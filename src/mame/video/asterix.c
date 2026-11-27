@@ -45,8 +45,8 @@ static void asterix_tile_callback(int layer, int *code, int *color, int *flags)
 VIDEO_START( asterix )
 {
 	K053251_vh_start(machine);
-	K056832_vh_start(machine, "gfx1", K056832_BPP_4, 1, NULL, asterix_tile_callback, 1);
-	K053245_vh_start(machine,0, "gfx2",NORMAL_PLANE_ORDER, asterix_sprite_callback);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_4, 1, NULL, asterix_tile_callback, 1);
+	K053245_vh_start(machine,0, REGION_GFX2,NORMAL_PLANE_ORDER, asterix_sprite_callback);
 
 	K053245_set_SpriteOffset(0,-3,-1);
 }
@@ -116,16 +116,15 @@ VIDEO_UPDATE( asterix )
 
 	sortlayers(layer, layerpri);
 
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(priority_bitmap, 0, cliprect);
+	fillbitmap(bitmap, 0, cliprect);
 
 	K056832_tilemap_draw(screen->machine, bitmap, cliprect, layer[0], 0, 1);
 	K056832_tilemap_draw(screen->machine, bitmap, cliprect, layer[1], 0, 2);
 	K056832_tilemap_draw(screen->machine, bitmap, cliprect, layer[2], 0, 4);
 
-/* this isn't supported anymore and it is unsure if still needed; keeping here for reference
-    pdrawgfx_shadow_lowpri = 1; fix shadows in front of feet */
-	K053245_sprites_draw(screen->machine, 0, bitmap, cliprect);
+	pdrawgfx_shadow_lowpri = 1;	/* fix shadows in front of feet */
+	K053245_sprites_draw(0, bitmap, cliprect);
 
 	K056832_tilemap_draw(screen->machine, bitmap, cliprect, 2, 0, 0);
 	return 0;

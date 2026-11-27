@@ -2,40 +2,8 @@
 //
 //  winwork.c - Win32 OSD core work item functions
 //
-//============================================================
-//
-//  Copyright Aaron Giles
-//  All rights reserved.
-//
-//  Redistribution and use in source and binary forms, with or
-//  without modification, are permitted provided that the
-//  following conditions are met:
-//
-//    * Redistributions of source code must retain the above
-//      copyright notice, this list of conditions and the
-//      following disclaimer.
-//    * Redistributions in binary form must reproduce the
-//      above copyright notice, this list of conditions and
-//      the following disclaimer in the documentation and/or
-//      other materials provided with the distribution.
-//    * Neither the name 'MAME' nor the names of its
-//      contributors may be used to endorse or promote
-//      products derived from this software without specific
-//      prior written permission.
-//
-//  THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND
-//  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-//  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-//  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
-//  EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-//  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-//  DAMAGE (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-//  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-//  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-//  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
-//  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//  Copyright Nicola Salmoria and the MAME Team.
+//  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //============================================================
 
@@ -76,8 +44,8 @@
 
 #if KEEP_STATISTICS
 #define add_to_stat(v,x)		do { interlocked_add((v), (x)); } while (0)
-#define begin_timing(v)			do { (v) -= get_profile_ticks(); } while (0)
-#define end_timing(v)			do { (v) += get_profile_ticks(); } while (0)
+#define begin_timing(v)			do { (v) -= osd_profiling_ticks(); } while (0)
+#define end_timing(v)			do { (v) += osd_profiling_ticks(); } while (0)
 #else
 #define add_to_stat(v,x)		do { } while (0)
 #define begin_timing(v)			do { } while (0)
@@ -286,7 +254,7 @@ osd_work_queue *osd_work_queue_alloc(int flags)
 	int threadnum;
 
 	// allocate a new queue
-	queue = (osd_work_queue *)malloc(sizeof(*queue));
+	queue = malloc(sizeof(*queue));
 	if (queue == NULL)
 		goto error;
 	memset(queue, 0, sizeof(*queue));
@@ -316,7 +284,7 @@ osd_work_queue *osd_work_queue_alloc(int flags)
 	queue->threads = MIN(queue->threads, WORK_MAX_THREADS);
 
 	// allocate memory for thread array (+1 to count the calling thread)
-	queue->thread = (work_thread_info *)malloc((queue->threads + 1) * sizeof(queue->thread[0]));
+	queue->thread = malloc((queue->threads + 1) * sizeof(queue->thread[0]));
 	if (queue->thread == NULL)
 		goto error;
 	memset(queue->thread, 0, (queue->threads + 1) * sizeof(queue->thread[0]));
@@ -524,7 +492,7 @@ void osd_work_queue_free(osd_work_queue *queue)
 
 osd_work_item *osd_work_item_queue_multiple(osd_work_queue *queue, osd_work_callback callback, INT32 numitems, void *parambase, INT32 paramstep, UINT32 flags)
 {
-	osd_work_item *itemlist = NULL, *lastitem = NULL;
+	osd_work_item *itemlist = NULL;
 	osd_work_item **item_tailptr = &itemlist;
 	INT32 lockslot;
 	int itemnum;
@@ -544,7 +512,7 @@ osd_work_item *osd_work_item_queue_multiple(osd_work_queue *queue, osd_work_call
 		if (item == NULL)
 		{
 			// allocate the item
-			item = (osd_work_item *)malloc(sizeof(*item));
+			item = malloc(sizeof(*item));
 			if (item == NULL)
 				return NULL;
 			item->event = NULL;
@@ -560,7 +528,6 @@ osd_work_item *osd_work_item_queue_multiple(osd_work_queue *queue, osd_work_call
 		item->done = FALSE;
 
 		// advance to the next
-		lastitem = item;
 		*item_tailptr = item;
 		item_tailptr = &item->next;
 		parambase = (UINT8 *)parambase + paramstep;
@@ -604,7 +571,7 @@ osd_work_item *osd_work_item_queue_multiple(osd_work_queue *queue, osd_work_call
 		worker_thread_process(queue, &queue->thread[0]);
 
 	// only return the item if it won't get released automatically
-	return (flags & WORK_ITEM_FLAG_AUTO_RELEASE) ? NULL : lastitem;
+	return (flags & WORK_ITEM_FLAG_AUTO_RELEASE) ? NULL : *item_tailptr;
 }
 
 
@@ -625,7 +592,7 @@ int osd_work_item_wait(osd_work_item *item, osd_ticks_t timeout)
 		ResetEvent(item->event);
 
 	// if we don't have an event, we need to spin (shouldn't ever really happen)
-	if (item->event == NULL)
+	if (item->event != NULL)
 	{
 		osd_ticks_t stopspin = osd_ticks() + timeout;
 		while (!item->done && osd_ticks() < stopspin)
@@ -700,7 +667,7 @@ static int effective_num_processors(void)
 
 static unsigned __stdcall worker_thread_entry(void *param)
 {
-	work_thread_info *thread = (work_thread_info *)param;
+	work_thread_info *thread = param;
 	osd_work_queue *queue = thread->queue;
 
 	// loop until we exit

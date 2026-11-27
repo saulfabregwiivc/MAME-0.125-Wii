@@ -5,6 +5,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "irem.h"
 #include "cpu/m6800/m6800.h"
 #include "sound/ay8910.h"
@@ -22,8 +23,8 @@ static UINT8 port1, port2;
 
 static SOUND_START( irem_audio )
 {
-	state_save_register_global(machine, port1);
-	state_save_register_global(machine, port2);
+	state_save_register_global(port1);
+	state_save_register_global(port2);
 }
 
 
@@ -38,9 +39,9 @@ static SOUND_START( irem_audio )
 WRITE8_HANDLER( irem_sound_cmd_w )
 {
 	if ((data & 0x80) == 0)
-		soundlatch_w(space, 0, data & 0x7f);
+		soundlatch_w(machine, 0, data & 0x7f);
 	else
-		cputag_set_input_line(space->machine, "iremsound", 0, ASSERT_LINE);
+		cpunum_set_input_line(machine, 1, 0, ASSERT_LINE);
 }
 
 
@@ -59,28 +60,26 @@ static WRITE8_HANDLER( m6803_port1_w )
 
 static WRITE8_HANDLER( m6803_port2_w )
 {
+
 	/* write latch */
 	if ((port2 & 0x01) && !(data & 0x01))
 	{
-		const device_config *ay1 = devtag_get_device(space->machine, "ay1");
-		const device_config *ay2 = devtag_get_device(space->machine, "ay2");
-
 		/* control or data port? */
 		if (port2 & 0x04)
 		{
 			/* PSG 0 or 1? */
 			if (port2 & 0x08)
-				ay8910_address_w(ay1, 0, port1);
+				AY8910_control_port_0_w(machine, 0, port1);
 			if (port2 & 0x10)
-				ay8910_address_w(ay2, 0, port1);
+				AY8910_control_port_1_w(machine, 0, port1);
 		}
 		else
 		{
 			/* PSG 0 or 1? */
 			if (port2 & 0x08)
-				ay8910_data_w(ay1, 0, port1);
+				AY8910_write_port_0_w(machine, 0, port1);
 			if (port2 & 0x10)
-				ay8910_data_w(ay2, 0, port1);
+				AY8910_write_port_1_w(machine, 0, port1);
 		}
 	}
 	port2 = data;
@@ -98,9 +97,9 @@ static READ8_HANDLER( m6803_port1_r )
 {
 	/* PSG 0 or 1? */
 	if (port2 & 0x08)
-		return ay8910_r(devtag_get_device(space->machine, "ay1"), 0);
+		return AY8910_read_port_0_r(machine, 0);
 	if (port2 & 0x10)
-		return ay8910_r(devtag_get_device(space->machine, "ay2"), 0);
+		return AY8910_read_port_1_r(machine, 0);
 	return 0xff;
 }
 
@@ -118,24 +117,21 @@ static READ8_HANDLER( m6803_port2_r )
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( ay8910_0_portb_w )
+static WRITE8_HANDLER( ay8910_0_portb_w )
 {
-	const device_config *adpcm0 = devtag_get_device(device->machine, "msm1");
-	const device_config *adpcm1 = devtag_get_device(device->machine, "msm2");
-
 	/* bits 2-4 select MSM5205 clock & 3b/4b playback mode */
-	msm5205_playmode_w(adpcm0, (data >> 2) & 7);
-	if (adpcm1 != NULL)
-		msm5205_playmode_w(adpcm1, ((data >> 2) & 4) | 3);	/* always in slave mode */
+	MSM5205_playmode_w(0, (data >> 2) & 7);
+	if (sndti_exists(SOUND_MSM5205, 1))
+		MSM5205_playmode_w(1, ((data >> 2) & 4) | 3);	/* always in slave mode */
 
 	/* bits 0 and 1 reset the two chips */
-	msm5205_reset_w(adpcm0, data & 1);
-	if (adpcm1 != NULL)
-		msm5205_reset_w(adpcm1, data & 2);
+	MSM5205_reset_w(0, data & 1);
+	if (sndti_exists(SOUND_MSM5205, 1))
+		MSM5205_reset_w(1, data & 2);
 }
 
 
-static WRITE8_DEVICE_HANDLER( ay8910_1_porta_w )
+static WRITE8_HANDLER( ay8910_1_porta_w )
 {
 #ifdef MAME_DEBUG
 	if (data & 0x0f) popmessage("analog sound %x",data&0x0f);
@@ -152,31 +148,22 @@ static WRITE8_DEVICE_HANDLER( ay8910_1_porta_w )
 
 static WRITE8_HANDLER( sound_irq_ack_w )
 {
-	cputag_set_input_line(space->machine, "iremsound", 0, CLEAR_LINE);
+	cpunum_set_input_line(machine, 1, 0, CLEAR_LINE);
 }
 
 
 static WRITE8_HANDLER( m52_adpcm_w )
 {
 	if (offset & 1)
-	{
-		const device_config *adpcm = devtag_get_device(space->machine, "msm1");
-		msm5205_data_w(adpcm, data);
-	}
-	if (offset & 2)
-	{
-		const device_config *adpcm = devtag_get_device(space->machine, "msm2");
-		if (adpcm != NULL)
-			msm5205_data_w(adpcm, data);
-	}
+		MSM5205_data_w(0, data);
+	if ((offset & 2) && sndti_exists(SOUND_MSM5205, 1))
+		MSM5205_data_w(1, data);
 }
 
 
 static WRITE8_HANDLER( m62_adpcm_w )
 {
-	const device_config *adpcm = devtag_get_device(space->machine, (offset & 1) ? "msm2" : "msm1");
-	if (adpcm != NULL)
-		msm5205_data_w(adpcm, data);
+	MSM5205_data_w(offset, data);
 }
 
 
@@ -187,17 +174,15 @@ static WRITE8_HANDLER( m62_adpcm_w )
  *
  *************************************/
 
-static void adpcm_int(const device_config *device)
+static void adpcm_int(int data)
 {
-	const device_config *msm2 = devtag_get_device(device->machine, "msm2");
-
-	cputag_set_input_line(device->machine, "iremsound", INPUT_LINE_NMI, PULSE_LINE);
+	cpunum_set_input_line(Machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 
 	/* the first MSM5205 clocks the second */
-	if (msm2 != NULL)
+	if (sndti_exists(SOUND_MSM5205, 1))
 	{
-		msm5205_vclk_w(msm2, 1);
-		msm5205_vclk_w(msm2, 0);
+		MSM5205_vclk_w(1,1);
+		MSM5205_vclk_w(1,0);
 	}
 }
 
@@ -210,38 +195,36 @@ static void adpcm_int(const device_config *device)
  *************************************/
 
 /* All 6 (3*2) AY-3-8910 outputs are tied together
- * and put with 470 Ohm to gnd.
- * The following is a approximation, since
- * it does not take cross-chip mixing effects into account.
- */
+ * and put with 470 KOhm to gnd.
+ * The following is a approximation */
 
-static const ay8910_interface irem_ay8910_interface_1 =
+static const struct AY8910interface irem_ay8910_interface_1 =
 {
-	AY8910_SINGLE_OUTPUT | AY8910_DISCRETE_OUTPUT,
+	AY8910_SINGLE_OUTPUT,
 	{470, 0, 0},
-	DEVCB_MEMORY_HANDLER("iremsound", PROGRAM, soundlatch_r),
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_HANDLER(ay8910_0_portb_w)
+	soundlatch_r,
+	NULL,
+	NULL,
+	ay8910_0_portb_w
 };
 
-static const ay8910_interface irem_ay8910_interface_2 =
+static const struct AY8910interface irem_ay8910_interface_2 =
 {
-	AY8910_SINGLE_OUTPUT | AY8910_DISCRETE_OUTPUT,
+	AY8910_SINGLE_OUTPUT,
 	{470, 0, 0},
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_HANDLER(ay8910_1_porta_w),
-	DEVCB_NULL
+	NULL,
+	NULL,
+	ay8910_1_porta_w,
+	NULL
 };
 
-static const msm5205_interface irem_msm5205_interface_1 =
+static const struct MSM5205interface irem_msm5205_interface_1 =
 {
 	adpcm_int,			/* interrupt function */
 	MSM5205_S96_4B		/* default to 4KHz, but can be changed at run time */
 };
 
-static const msm5205_interface irem_msm5205_interface_2 =
+static const struct MSM5205interface irem_msm5205_interface_2 =
 {
 	0,				/* interrupt function */
 	MSM5205_SEX_4B		/* default to 4KHz, but can be changed at run time, slave */
@@ -258,19 +241,16 @@ static const msm5205_interface irem_msm5205_interface_2 =
  * I did my test to verify against pcb pictures of "tropical angel"
  */
 
-#define M52_R9		560
-#define M52_R10		330
 #define M52_R12		RES_K(10)
 #define M52_R13		RES_K(10)
 #define M52_R14		RES_K(10)
-#define M52_R15		RES_K(2.2)	/* schematics RES_K(22) , althought 10-Yard states 2.2 */
+#define M52_R15		RES_K(2.2)	/* schematics RES_K(22) */
 #define M52_R19		RES_K(10)
-#define M52_R22		RES_K(47)
+#define M52_R22		RES_K(4.7)	/* schematics RES_K(47) */
 #define M52_R23		RES_K(2.2)
 #define M52_R25		RES_K(10)
 #define M52_VR1		RES_K(50)
 
-#define M52_C28		CAP_U(1)
 #define M52_C30		CAP_U(0.022)
 #define M52_C32		CAP_U(0.022)
 #define M52_C35		CAP_U(47)
@@ -286,12 +266,12 @@ static const msm5205_interface irem_msm5205_interface_2 =
 
 static const discrete_mixer_desc m52_sound_c_stage1 =
 	{DISC_MIXER_IS_RESISTOR,
-		{M52_R19, M52_R22, M52_R23 },
-		{      0,       0,		 0 },	/* variable resistors   */
-		{M52_C37,		0,		 0 },	/* node capacitors      */
-		       0, 		0,				/* rI, rF               */
-		M52_C35*0,						/* cF                   */
-		0,								/* cAmp                 */
+		{M52_R19, M52_R22 },
+		{      0,       0 },	/* variable resistors   */
+		{M52_C37,		0 },    /* node capacitors      */
+		       0, M52_R23,		/* rI, rF               */
+		M52_C35*0,				/* cF                   */
+		0,						/* cAmp                 */
 		0, 1};
 
 static const discrete_op_amp_filt_info m52_sound_c_sallen_key =
@@ -323,16 +303,14 @@ static DISCRETE_SOUND_START( m52_sound_c )
 	DISCRETE_DIVIDE(NODE_10, 1, NODE_09, 2.0)
 
 	/* Mix in 5 V to MSM5250 signal */
-	DISCRETE_MIXER3(NODE_20, 1, NODE_03, 32767.0, 0, &m52_sound_c_stage1)
+	DISCRETE_MIXER2(NODE_20, 1, NODE_03, 32767.0, &m52_sound_c_stage1)
 
 	/* Sallen - Key Filter */
 	/* TODO: R12, C30: This looks like a band pass */
-	DISCRETE_RCFILTER(NODE_25, NODE_20, M52_R12, M52_C30)
-	DISCRETE_SALLEN_KEY_FILTER(NODE_30, 1, NODE_25, DISC_SALLEN_KEY_LOW_PASS, &m52_sound_c_sallen_key)
+	DISCRETE_SALLEN_KEY_FILTER(NODE_30, 1, NODE_20, DISC_SALLEN_KEY_LOW_PASS, &m52_sound_c_sallen_key)
 
 	/* Mix signals */
-	DISCRETE_MIXER2(NODE_40, 1, NODE_10, NODE_25, &m52_sound_c_mix1)
-	DISCRETE_CRFILTER(NODE_45, NODE_40, M52_R10+M52_R9, M52_C28)
+	DISCRETE_MIXER2(NODE_40, 1, NODE_10, NODE_30, &m52_sound_c_mix1)
 
 	DISCRETE_OUTPUT(NODE_40, 18.0)
 
@@ -386,25 +364,25 @@ static MACHINE_DRIVER_START( irem_audio_base )
 	MDRV_SOUND_START(irem_audio)
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("iremsound", M6803, XTAL_3_579545MHz) /* verified on pcb */
-	MDRV_CPU_IO_MAP(irem_sound_portmap)
+	MDRV_CPU_ADD_TAG("iremsound", M6803, XTAL_3_579545MHz) /* verified on pcb */
+	MDRV_CPU_IO_MAP(irem_sound_portmap,0)
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, XTAL_3_579545MHz/4) /* verified on pcb */
+	MDRV_SOUND_ADD(AY8910, XTAL_3_579545MHz/4) /* verified on pcb */
 	MDRV_SOUND_CONFIG(irem_ay8910_interface_1)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.80)
 
-	MDRV_SOUND_ADD("ay2", AY8910, XTAL_3_579545MHz/4) /* verified on pcb */
+	MDRV_SOUND_ADD(AY8910, XTAL_3_579545MHz/4) /* verified on pcb */
 	MDRV_SOUND_CONFIG(irem_ay8910_interface_2)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.80)
 
-	MDRV_SOUND_ADD("msm1", MSM5205, XTAL_384kHz) /* verified on pcb */
+	MDRV_SOUND_ADD(MSM5205, XTAL_384kHz) /* verified on pcb */
 	MDRV_SOUND_CONFIG(irem_msm5205_interface_1)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.80)
 
-	MDRV_SOUND_ADD("msm2", MSM5205, XTAL_384kHz) /* verified on pcb */
+	MDRV_SOUND_ADD(MSM5205, XTAL_384kHz) /* verified on pcb */
 	MDRV_SOUND_CONFIG(irem_msm5205_interface_2)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.80)
 MACHINE_DRIVER_END
@@ -414,26 +392,26 @@ MACHINE_DRIVER_START( m52_sound_c_audio )
 	MDRV_SOUND_START(irem_audio)
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("iremsound", M6803, XTAL_3_579545MHz) /* verified on pcb */
-	MDRV_CPU_IO_MAP(irem_sound_portmap)
-	MDRV_CPU_PROGRAM_MAP(m52_small_sound_map)
+	MDRV_CPU_ADD_TAG("iremsound", M6803, XTAL_3_579545MHz) /* verified on pcb */
+	MDRV_CPU_IO_MAP(irem_sound_portmap,0)
+	MDRV_CPU_PROGRAM_MAP(m52_small_sound_map,0)
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, XTAL_3_579545MHz/4) /* verified on pcb */
+	MDRV_SOUND_ADD_TAG("ay8910.0", AY8910, XTAL_3_579545MHz/4) /* verified on pcb */
 	MDRV_SOUND_CONFIG(irem_ay8910_interface_1)
 	MDRV_SOUND_ROUTE_EX(0, "filtermix", 1.0, 0)
 
-	MDRV_SOUND_ADD("ay2", AY8910, XTAL_3_579545MHz/4) /* verified on pcb */
+	MDRV_SOUND_ADD_TAG("ay8910.0", AY8910, XTAL_3_579545MHz/4) /* verified on pcb */
 	MDRV_SOUND_CONFIG(irem_ay8910_interface_2)
 	MDRV_SOUND_ROUTE_EX(0, "filtermix", 1.0, 1)
 
-	MDRV_SOUND_ADD("msm1", MSM5205, XTAL_384kHz) /* verified on pcb */
+	MDRV_SOUND_ADD_TAG("msm5250", MSM5205, XTAL_384kHz) /* verified on pcb */
 	MDRV_SOUND_CONFIG(irem_msm5205_interface_1)
 	MDRV_SOUND_ROUTE_EX(0, "filtermix", 1.0, 2)
 
-	MDRV_SOUND_ADD("filtermix", DISCRETE, 0)
+	MDRV_SOUND_ADD_TAG("filtermix", DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(m52_sound_c)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 
@@ -444,7 +422,7 @@ MACHINE_DRIVER_START( m52_large_audio )	/* 10 yard fight */
 
 	/* basic machine hardware */
 	MDRV_CPU_MODIFY("iremsound")
-	MDRV_CPU_PROGRAM_MAP(m52_large_sound_map)
+	MDRV_CPU_PROGRAM_MAP(m52_large_sound_map,0)
 MACHINE_DRIVER_END
 
 
@@ -453,5 +431,5 @@ MACHINE_DRIVER_START( m62_audio )
 
 	/* basic machine hardware */
 	MDRV_CPU_MODIFY("iremsound")
-	MDRV_CPU_PROGRAM_MAP(m62_sound_map)
+	MDRV_CPU_PROGRAM_MAP(m62_sound_map,0)
 MACHINE_DRIVER_END

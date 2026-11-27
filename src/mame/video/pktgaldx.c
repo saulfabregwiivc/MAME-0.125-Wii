@@ -8,7 +8,7 @@ UINT16* pcktgaldb_sprites;
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect)
 {
 	int offs;
-	int flipscreen=!flip_screen_get(machine);
+	int flipscreen=!flip_screen_get();
 
 	for (offs = 0;offs < 0x400;offs += 4)
 	{
@@ -58,11 +58,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			drawgfx(bitmap,machine->gfx[2],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x,y + mult * multi,0);
+					x,y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 
 			multi--;
 		}
@@ -77,22 +78,22 @@ static int pktgaldx_bank_callback(const int bank)
 /* Video on the orginal */
 VIDEO_START(pktgaldx)
 {
-	deco16_1_video_init(machine);
+	deco16_1_video_init();
 
 	deco16_set_tilemap_bank_callback(1,pktgaldx_bank_callback);
 }
 
 VIDEO_UPDATE(pktgaldx)
 {
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 
-	bitmap_fill(bitmap,cliprect,0); /* not Confirmed */
-	bitmap_fill(screen->machine->priority_bitmap,NULL,0);
+	fillbitmap(bitmap,0,cliprect); /* not Confirmed */
+	fillbitmap(priority_bitmap,0,NULL);
 
-	deco16_tilemap_2_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_2_draw(bitmap,cliprect,0,0);
 	draw_sprites(screen->machine,bitmap,cliprect);
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }
 
@@ -108,7 +109,7 @@ VIDEO_UPDATE(pktgaldb)
 	int tileno;
 	int colour;
 
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	/* the bootleg seems to treat the tilemaps as sprites */
 	for (offset = 0;offset<0x1600/2;offset+=8)
@@ -122,7 +123,7 @@ VIDEO_UPDATE(pktgaldb)
 		y&=0x1ff;
 		y-=8;
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[0],tileno^0x1000,colour,0,0,x,y,0);
+		drawgfx(bitmap,screen->machine->gfx[0],tileno^0x1000,colour,0,0,x,y,cliprect,TRANSPARENCY_PEN,0);
 	}
 
 	for (offset = 0x1600/2;offset<0x2000/2;offset+=8)
@@ -136,7 +137,7 @@ VIDEO_UPDATE(pktgaldb)
 		y&=0x1ff;
 		y-=8;
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[0],tileno^0x4000,colour,0,0,x,y,0);
+		drawgfx(bitmap,screen->machine->gfx[0],tileno^0x4000,colour,0,0,x,y,cliprect,TRANSPARENCY_PEN,0);
 	}
 
 	for (offset = 0x2000/2;offset<0x4000/2;offset+=8)
@@ -150,7 +151,7 @@ VIDEO_UPDATE(pktgaldb)
 		y&=0x1ff;
 		y-=8;
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[0],tileno^0x3000,colour,0,0,x,y,0);
+		drawgfx(bitmap,screen->machine->gfx[0],tileno^0x3000,colour,0,0,x,y,cliprect,TRANSPARENCY_PEN,0);
 	}
 
 	return 0;

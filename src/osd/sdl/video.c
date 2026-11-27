@@ -49,7 +49,6 @@
 #include "video.h"
 #include "window.h"
 #include "input.h"
-#include "uiinput.h"
 
 #include "osdsdl.h"
 
@@ -62,6 +61,9 @@
 //============================================================
 //  CONSTANTS
 //============================================================
+
+// refresh rate while paused
+#define PAUSED_REFRESH_RATE			(60)
 
 
 //============================================================
@@ -93,7 +95,7 @@ static void video_exit(running_machine *machine);
 static void init_monitors(void);
 static sdl_monitor_info *pick_monitor(int index);
 
-static void check_osd_inputs(running_machine *machine);
+static void check_osd_inputs(void);
 
 static void extract_video_config(running_machine *machine);
 static void load_effect_overlay(running_machine *machine, const char *filename);
@@ -111,7 +113,7 @@ int sdlvideo_init(running_machine *machine)
 
 	// extract data from the options
 	extract_video_config(machine);
-
+	
 	// ensure we get called on the way out
 	add_exit_callback(machine, video_exit);
 
@@ -120,6 +122,15 @@ int sdlvideo_init(running_machine *machine)
 
 	// we need the beam width in a float, contrary to what the core does.
 	video_config.beamwidth = options_get_float(mame_options(), OPTION_BEAM);
+
+	if (machine->config->video_attributes & SCREEN_TYPE_VECTOR)
+	{
+		video_config.isvector = 1;
+	}
+	else
+	{
+		video_config.isvector = 0;
+	}
 
 	// initialize the window system so we can make windows
 	if (sdlwindow_init(machine))
@@ -165,26 +176,17 @@ static void video_exit(running_machine *machine)
 }
 
 
+
 //============================================================
 //  sdlvideo_monitor_refresh
 //============================================================
 
 void sdlvideo_monitor_refresh(sdl_monitor_info *monitor)
 {
-	#if (SDL_VERSION_ATLEAST(1,3,0))
-	SDL_DisplayMode dmode;
-	
-	SDL_SelectVideoDisplay(monitor->handle);
-	SDL_GetDesktopDisplayMode(&dmode);
-	monitor->monitor_width = dmode.w;
-	monitor->monitor_height = dmode.h;
-	monitor->center_width = dmode.w;
-	monitor->center_height = dmode.h;
-	#else
 	#if defined(SDLMAME_WIN32)	// Win32 version
 	MONITORINFOEX info;
 	info.cbSize = sizeof(info);	
-    GetMonitorInfo((HMONITOR)monitor->handle, (LPMONITORINFO)&info);
+        GetMonitorInfo((HMONITOR)monitor->handle, (LPMONITORINFO)&info);
 	monitor->center_width = monitor->monitor_width = info.rcMonitor.right - info.rcMonitor.left;
 	monitor->center_height = monitor->monitor_height = info.rcMonitor.bottom - info.rcMonitor.top;
 	strcpy(monitor->monitor_device, info.szDevice);
@@ -202,6 +204,8 @@ void sdlvideo_monitor_refresh(sdl_monitor_info *monitor)
     #elif defined(SDLMAME_X11) || defined(SDLMAME_NO_X11)       // X11 version
 	{
 		#if defined(SDLMAME_X11)
+		//FIXME: The code below fails for SDL1.3
+		#if (!SDL_VERSION_ATLEAST(1,3,0))
 		// X11 version
 		int screen;
 		SDL_SysWMinfo info;
@@ -233,7 +237,8 @@ void sdlvideo_monitor_refresh(sdl_monitor_info *monitor)
 			}
 		}
  		else
-		#endif // defined(SDLMAME_X11)
+		#endif
+ 		#endif
 		{
 			static int first_call=0;
 			static int cw, ch;
@@ -245,12 +250,15 @@ void sdlvideo_monitor_refresh(sdl_monitor_info *monitor)
 				const SDL_VideoInfo *sdl_vi;
 				
 				sdl_vi = SDL_GetVideoInfo();
-				#ifdef GEKKO
-				cw = gx_screenWidth() * options_get_float(mame_options(), SDLOPTVAL_SAFEAREA);
-				ch = 480 * options_get_float(mame_options(), SDLOPTVAL_SAFEAREA);
-				#elif (SDL_VERSION_ATLEAST(1,2,10))
+				#if (SDL_VERSION_ATLEAST(1,2,10))
+				//FIXME: File a bug for SDL 1.3
+				#if (SDL_VERSION_ATLEAST(1,3,0))
+				cw = 0;
+				ch = 0;
+				#else
 				cw = sdl_vi->current_w;
 				ch = sdl_vi->current_h;
+				#endif
 				#endif
 				first_call=1;
 				if ((cw==0) || (ch==0))
@@ -293,7 +301,6 @@ void sdlvideo_monitor_refresh(sdl_monitor_info *monitor)
 			info_shown = 1;
 		}
 	}
-	#endif //  (SDL_VERSION_ATLEAST(1,3,0))
 }
 
 
@@ -330,7 +337,6 @@ sdl_monitor_info *sdlvideo_monitor_from_handle(UINT32 hmonitor)
 	return NULL;
 }
 
-
 //============================================================
 //  osd_update
 //============================================================
@@ -342,33 +348,32 @@ void osd_update(running_machine *machine, int skip_redraw)
 	// if we're not skipping this redraw, update all windows
 	if (!skip_redraw)
 	{
-//		profiler_mark(PROFILER_BLIT);
+		profiler_mark(PROFILER_BLIT);
 		for (window = sdl_window_list; window != NULL; window = window->next)
-			sdlwindow_video_window_update(machine, window);
-//		profiler_mark(PROFILER_END);
+			sdlwindow_video_window_update(window);
+		profiler_mark(PROFILER_END);
 	}
 
 	// poll the joystick values here
 	sdlinput_poll(machine);
-	check_osd_inputs(machine);
+	check_osd_inputs();
 
-	if (machine->debug_flags & DEBUG_FLAG_ENABLED)
-		debugwin_update_during_game(machine);
+#ifdef ENABLE_DEBUGGER
+	debugwin_update_during_game();
+#endif
 }
-
 
 //============================================================
 //  add_primary_monitor
 //============================================================
-
-#if !defined(SDLMAME_WIN32) && !(SDL_VERSION_ATLEAST(1,3,0))
+#ifndef SDLMAME_WIN32
 static void add_primary_monitor(void *data)
 {
 	sdl_monitor_info ***tailptr = (sdl_monitor_info ***)data;
 	sdl_monitor_info *monitor;
 
 	// allocate a new monitor info
-	monitor = alloc_or_die(sdl_monitor_info);
+	monitor = malloc_or_die(sizeof(*monitor));
 	memset(monitor, 0, sizeof(*monitor));
 
 	// copy in the data
@@ -388,12 +393,10 @@ static void add_primary_monitor(void *data)
 } 
 #endif
 
-
 //============================================================
 //  monitor_enum_callback
 //============================================================
-
-#if defined(SDLMAME_WIN32) && !(SDL_VERSION_ATLEAST(1,3,0))
+#ifdef SDLMAME_WIN32
 static BOOL CALLBACK monitor_enum_callback(HMONITOR handle, HDC dc, LPRECT rect, LPARAM data)
 {
 	sdl_monitor_info ***tailptr = (sdl_monitor_info ***)data;
@@ -407,23 +410,18 @@ static BOOL CALLBACK monitor_enum_callback(HMONITOR handle, HDC dc, LPRECT rect,
 	assert(result);
 
 	// allocate a new monitor info
-	monitor = alloc_or_die(sdl_monitor_info);
+	monitor = malloc_or_die(sizeof(*monitor));
 	memset(monitor, 0, sizeof(*monitor));
 
 	// copy in the data
-    monitor->handle = (UINT32)handle;
+        monitor->handle = (UINT32)handle;
 	monitor->monitor_width = info.rcMonitor.right - info.rcMonitor.left;
 	monitor->monitor_height = info.rcMonitor.bottom - info.rcMonitor.top;
 	strcpy(monitor->monitor_device, info.szDevice);
 
 	// guess the aspect ratio assuming square pixels
 	monitor->aspect = (float)(info.rcMonitor.right - info.rcMonitor.left) / (float)(info.rcMonitor.bottom - info.rcMonitor.top);
-	
-	// SDL will crash if monitors are queried here
-	// This will be done in window.c (Ughh, ugly)
-	
-	monitor->modes = NULL;
-	
+
 	// save the primary monitor handle
 	if (info.dwFlags & MONITORINFOF_PRIMARY)
 		primary_monitor = monitor;
@@ -437,7 +435,6 @@ static BOOL CALLBACK monitor_enum_callback(HMONITOR handle, HDC dc, LPRECT rect,
 }
 #endif
 
-
 //============================================================
 //  init_monitors
 //============================================================
@@ -450,78 +447,42 @@ static void init_monitors(void)
 	sdl_monitor_list = NULL;
 	tailptr = &sdl_monitor_list;
 
-	#if (SDL_VERSION_ATLEAST(1,3,0))
-	{
-		int i, temp;
-
-		temp = SDL_GetCurrentVideoDisplay();
-
-		for (i = 0; i < SDL_GetNumVideoDisplays(); i++)
-		{
-			sdl_monitor_info *monitor;
-	 		SDL_DisplayMode dmode;
-
-			// allocate a new monitor info
-			monitor = alloc_or_die(sdl_monitor_info);
-			memset(monitor, 0, sizeof(*monitor));
-
-			snprintf(monitor->monitor_device, sizeof(monitor->monitor_device)-1, "%s%d", SDLOPTION_SCREEN(""),i);
-	 	
-			SDL_SelectVideoDisplay(i);
-			SDL_GetDesktopDisplayMode(&dmode);
-			monitor->monitor_width = dmode.w;
-			monitor->monitor_height = dmode.h;
-			monitor->center_width = dmode.w;
-			monitor->center_height = dmode.h;
-	        monitor->handle = i;
-	        // guess the aspect ratio assuming square pixels
-	        monitor->aspect = (float)(dmode.w) / (float)(dmode.h);
-	        mame_printf_verbose("Adding monitor %s (%d x %d)\n", monitor->monitor_device, dmode.w, dmode.h);
-
-	        // save the primary monitor handle
-	        if (i == 0)
-	        	primary_monitor = monitor;
-
-			// hook us into the list
-			*tailptr = monitor;
-			tailptr = &monitor->next;
-		}
-		SDL_SelectVideoDisplay(temp);
-	}
-	#elif defined(SDLMAME_WIN32)
+	#ifdef SDLMAME_WIN32
 	EnumDisplayMonitors(NULL, NULL, monitor_enum_callback, (LPARAM)&tailptr);
 	#else
 	add_primary_monitor((void *)&tailptr);
-	sdl_monitor_list->modes = SDL_ListModes(NULL, SDL_FULLSCREEN | SDL_DOUBLEBUF);
 	#endif
 }
-
 
 //============================================================
 //  pick_monitor
 //============================================================
 
-#if (SDL_VERSION_ATLEAST(1,3,0)) || defined(SDLMAME_WIN32)
 static sdl_monitor_info *pick_monitor(int index)
 {
 	sdl_monitor_info *monitor;
+	#if SDL_MULTIMON || defined(SDLMAME_WIN32)
 	const char *scrname;
 	int moncount = 0;
+	#endif
 	char option[20];
 	float aspect;
 
 	// get the screen option
+	#if SDL_MULTIMON || defined(SDLMAME_WIN32)
 	sprintf(option, SDLOPTION_SCREEN("%d"), index);
 	scrname = options_get_string(mame_options(), option);
+	#endif
 
 	// get the aspect ratio
 	sprintf(option, SDLOPTION_ASPECT("%d"), index);
 	aspect = get_aspect(option, TRUE);
 
 	// look for a match in the name first
+	#if SDL_MULTIMON || defined(SDLMAME_WIN32)
 	if (scrname != NULL)
-		for (monitor = sdl_monitor_list; monitor != NULL; monitor = monitor->next)
-		{	
+                for (monitor = sdl_monitor_list; monitor != NULL; monitor = monitor->next)
+		{
 			moncount++;
 			if (strcmp(scrname, monitor->monitor_device) == 0)
 				goto finishit;
@@ -529,94 +490,72 @@ static sdl_monitor_info *pick_monitor(int index)
 
 	// didn't find it; alternate monitors until we hit the jackpot
 	index %= moncount;
-    for (monitor = sdl_monitor_list; monitor != NULL; monitor = monitor->next)
+        for (monitor = sdl_monitor_list; monitor != NULL; monitor = monitor->next)
 		if (index-- == 0)
 			goto finishit;
+	#endif
 
 	// return the primary just in case all else fails
 	monitor = primary_monitor;
 
+#if SDL_MULTIMON || defined(SDLMAME_WIN32)
 finishit:
-	if (aspect != 0)
-	{
-		monitor->aspect = aspect;
-	}
-	return monitor;
-}
-#else
-static sdl_monitor_info *pick_monitor(int index)
-{
-	sdl_monitor_info *monitor;
-	char option[20];
-	float aspect;
-
-	// get the aspect ratio
-	sprintf(option, SDLOPTION_ASPECT("%d"), index);
-	aspect = get_aspect(option, TRUE);
-
-	// return the primary just in case all else fails
-	monitor = primary_monitor;
-
-	if (aspect != 0)
-	{
-		monitor->aspect = aspect;
-	}
-	return monitor;
-}
 #endif
-
+	if (aspect != 0)
+	{
+		monitor->aspect = aspect;
+	}
+	return monitor;
+}
 
 //============================================================
 //  check_osd_inputs
 //============================================================
 
-static void check_osd_inputs(running_machine *machine)
+static void check_osd_inputs(void)
 {
-	sdl_window_info *window = sdlinput_get_focus_window(machine);
+	sdl_window_info *window = sdl_window_list;
 
 	// check for toggling fullscreen mode
-	if (ui_input_pressed(machine, IPT_OSD_1))
-		sdlwindow_toggle_full_screen(machine, window);
+	if (input_ui_pressed(IPT_OSD_1))
+		sdlwindow_toggle_full_screen(window);
 	
-	if (ui_input_pressed(machine, IPT_OSD_2))
+	if (input_ui_pressed(IPT_OSD_2))
 	{
-		//FIXME: on a per window basis
 		video_config.fullstretch = !video_config.fullstretch;
 		ui_popup_time(1, "Uneven stretch %s", video_config.fullstretch? "enabled":"disabled");
 	}
 	
-	if (ui_input_pressed(machine, IPT_OSD_4))
+	if (input_ui_pressed(IPT_OSD_4))
 	{
-		//FIXME: on a per window basis
 		video_config.keepaspect = !video_config.keepaspect;
 		ui_popup_time(1, "Keepaspect %s", video_config.keepaspect? "enabled":"disabled");
 	}
 	
-	if (USE_OPENGL || SDL_VERSION_ATLEAST(1,3,0))
+#if USE_OPENGL
+	if (input_ui_pressed(IPT_OSD_5))
 	{
-		//FIXME: on a per window basis
-		if (ui_input_pressed(machine, IPT_OSD_5))
-		{
-			video_config.filter = !video_config.filter;
-			ui_popup_time(1, "Filter %s", video_config.filter? "enabled":"disabled");
-		}
+		video_config.filter = !video_config.filter;
+		ui_popup_time(1, "Filter %s", video_config.filter? "enabled":"disabled");
 	}
+#endif
 
-	if (ui_input_pressed(machine, IPT_OSD_6))
-		sdlwindow_modify_prescale(machine, window, -1);
+	if (input_ui_pressed(IPT_OSD_6))
+		sdlwindow_modify_prescale(window, -1);
 
-	if (ui_input_pressed(machine, IPT_OSD_7))
-		sdlwindow_modify_prescale(machine, window, 1);
+	if (input_ui_pressed(IPT_OSD_7))
+		sdlwindow_modify_prescale(window, 1);
 
-	if (ui_input_pressed(machine, IPT_OSD_8))
-		sdlwindow_modify_effect(machine, window, -1);
+	if (input_ui_pressed(IPT_OSD_8))
+		sdlwindow_modify_effect(window, -1);
 
-	if (ui_input_pressed(machine, IPT_OSD_9))
-		sdlwindow_modify_effect(machine, window, 1);
+	if (input_ui_pressed(IPT_OSD_9))
+		sdlwindow_modify_effect(window, 1);
 
-	if (ui_input_pressed(machine, IPT_OSD_10))
-		sdlwindow_toggle_draw(machine, window);
+	if (input_ui_pressed(IPT_OSD_10))
+		sdlwindow_toggle_draw(window);
 }
+
 
 
 //============================================================
@@ -639,9 +578,11 @@ static void extract_video_config(running_machine *machine)
 	#endif
 
 
+#ifdef ENABLE_DEBUGGER
+	// if we are in debug mode, never go full screen
 	if (options_get_bool(mame_options(), OPTION_DEBUG))
 		video_config.windowed = TRUE;
-
+#endif
 	stemp = options_get_string(mame_options(), SDLOPTION_EFFECT);
 	if (stemp != NULL && strcmp(stemp, "none") != 0)
 		load_effect_overlay(machine, stemp);
@@ -667,18 +608,15 @@ static void extract_video_config(running_machine *machine)
 		if (options_get_int(mame_options(), OPTION_SECONDS_TO_RUN) == 0)
 			mame_printf_warning("Warning: -video none doesn't make much sense without -seconds_to_run\n");
 	}
-	else if (USE_OPENGL && (strcmp(stemp, SDLOPTVAL_OPENGL) == 0))
+#if USE_OPENGL
+	else if (strcmp(stemp, SDLOPTVAL_OPENGL) == 0)
 		video_config.mode = VIDEO_MODE_OPENGL;
-	else if (USE_OPENGL && (strcmp(stemp, SDLOPTVAL_OPENGL16) == 0))
+	else if (strcmp(stemp, SDLOPTVAL_OPENGL16) == 0)
 	{
  		video_config.mode = VIDEO_MODE_OPENGL;
  		video_config.prefer16bpp_tex = 1;
 	}
-	else if (SDL_VERSION_ATLEAST(1,3,0) && (strcmp(stemp, SDLOPTVAL_SDL13) == 0))
-	{
- 		video_config.mode = VIDEO_MODE_SDL13;
- 		video_config.prefer16bpp_tex = 1;
-	}
+#endif
 	else
 	{
 		mame_printf_warning("Invalid video value %s; reverting to software\n", stemp);
@@ -688,131 +626,127 @@ static void extract_video_config(running_machine *machine)
 	video_config.switchres     = options_get_bool(mame_options(), SDLOPTION_SWITCHRES);
 	video_config.centerh       = options_get_bool(mame_options(), SDLOPTION_CENTERH);
 	video_config.centerv       = options_get_bool(mame_options(), SDLOPTION_CENTERV);
-	video_config.waitvsync     = options_get_bool(mame_options(), SDLOPTION_WAITVSYNC);
 
-	if (USE_OPENGL || SDL_VERSION_ATLEAST(1,3,0))
+#if USE_OPENGL
+	video_config.prescale      = options_get_int(mame_options(), SDLOPTION_PRESCALE);
+	if (video_config.prescale < 1 || video_config.prescale > 3)
 	{
-		video_config.filter        = options_get_bool(mame_options(), SDLOPTION_FILTER);
+		mame_printf_warning("Invalid prescale option, reverting to '1'\n");
+		video_config.prescale = 1;
 	}
-
-	if (USE_OPENGL)
+	// default to working video please
+	video_config.prefer16bpp_tex = 0;
+	video_config.filter        = options_get_bool(mame_options(), SDLOPTION_FILTER);
+	video_config.forcepow2texture = options_get_bool(mame_options(), SDLOPTION_GL_FORCEPOW2TEXTURE)==1;
+	video_config.allowtexturerect = options_get_bool(mame_options(), SDLOPTION_GL_NOTEXTURERECT)==0;
+	video_config.vbo         = options_get_bool(mame_options(), SDLOPTION_GL_VBO);
+	video_config.pbo         = options_get_bool(mame_options(), SDLOPTION_GL_PBO);
+	video_config.glsl        = options_get_bool(mame_options(), SDLOPTION_GL_GLSL);
+	if ( video_config.glsl )
 	{
-		video_config.prescale      = options_get_int(mame_options(), SDLOPTION_PRESCALE);
-		if (video_config.prescale < 1 || video_config.prescale > 3)
+		int i;
+		static char buffer[20]; // gl_glsl_filter[0..9]?
+
+		video_config.glsl_filter = options_get_int (mame_options(), SDLOPTION_GLSL_FILTER);
+
+		video_config.glsl_shader_mamebm_num=0;
+
+		for(i=0; i<GLSL_SHADER_MAX; i++)
 		{
-			mame_printf_warning("Invalid prescale option, reverting to '1'\n");
-			video_config.prescale = 1;
-		}
-		// default to working video please
-		video_config.prefer16bpp_tex = 0;
-		video_config.forcepow2texture = options_get_bool(mame_options(), SDLOPTION_GL_FORCEPOW2TEXTURE)==1;
-		video_config.allowtexturerect = options_get_bool(mame_options(), SDLOPTION_GL_NOTEXTURERECT)==0;
-		video_config.vbo         = options_get_bool(mame_options(), SDLOPTION_GL_VBO);
-		video_config.pbo         = options_get_bool(mame_options(), SDLOPTION_GL_PBO);
-		video_config.glsl        = options_get_bool(mame_options(), SDLOPTION_GL_GLSL);
-		if ( video_config.glsl )
-		{
-			int i;
-			static char buffer[20]; // gl_glsl_filter[0..9]?
-	
-			video_config.glsl_filter = options_get_int (mame_options(), SDLOPTION_GLSL_FILTER);
-	
-			video_config.glsl_shader_mamebm_num=0;
-	
-			for(i=0; i<GLSL_SHADER_MAX; i++)
+			snprintf(buffer, 18, SDLOPTION_SHADER_MAME("%d"), i); buffer[17]=0;
+
+			stemp = options_get_string(mame_options(), buffer);
+			if (stemp && strcmp(stemp, SDLOPTVAL_NONE) != 0 && strlen(stemp)>0)
 			{
-				snprintf(buffer, 18, SDLOPTION_SHADER_MAME("%d"), i); buffer[17]=0;
-	
-				stemp = options_get_string(mame_options(), buffer);
-				if (stemp && strcmp(stemp, SDLOPTVAL_NONE) != 0 && strlen(stemp)>0)
-				{
-					video_config.glsl_shader_mamebm[i] = (char *) malloc(strlen(stemp)+1);
-					strcpy(video_config.glsl_shader_mamebm[i], stemp);
-					video_config.glsl_shader_mamebm_num++;
-				} else {
-					video_config.glsl_shader_mamebm[i] = NULL;
-				}
-			}
-	
-			video_config.glsl_shader_scrn_num=0;
-	
-			for(i=0; i<GLSL_SHADER_MAX; i++)
-			{
-				snprintf(buffer, 20, SDLOPTION_SHADER_SCREEN("%d"), i); buffer[19]=0;
-	
-				stemp = options_get_string(mame_options(), buffer);
-				if (stemp && strcmp(stemp, SDLOPTVAL_NONE) != 0 && strlen(stemp)>0)
-				{
-					video_config.glsl_shader_scrn[i] = (char *) malloc(strlen(stemp)+1);
-					strcpy(video_config.glsl_shader_scrn[i], stemp);
-					video_config.glsl_shader_scrn_num++;
-				} else {
-					video_config.glsl_shader_scrn[i] = NULL;
-				}
-			}
-	
-			video_config.glsl_vid_attributes = options_get_int (mame_options(), SDLOPTION_GL_GLSL_VID_ATTR);
-			{
-				// Disable feature: glsl_vid_attributes, as long we have the gamma calculation
-				// disabled within the direct shaders .. -> too slow.
-				// IMHO the gamma setting should be done global anyways, and for the whole system,
-				// not just MAME ..
-				float gamma = options_get_float(mame_options(), OPTION_GAMMA);
-				if (gamma != 1.0 && video_config.glsl_vid_attributes && video_config.glsl)
-				{
-					video_config.glsl_vid_attributes = FALSE;
-					mame_printf_warning("OpenGL: GLSL - disable handling of brightness and contrast, gamma is set to %f\n", gamma);
-				}
-			}
-		} else {
-			int i;
-			video_config.glsl_filter = 0;
-			video_config.glsl_shader_mamebm_num=0;
-			for(i=0; i<GLSL_SHADER_MAX; i++)
-			{
+				video_config.glsl_shader_mamebm[i] = (char *) malloc(strlen(stemp)+1);
+				strcpy(video_config.glsl_shader_mamebm[i], stemp);
+				video_config.glsl_shader_mamebm_num++;
+			} else {
 				video_config.glsl_shader_mamebm[i] = NULL;
 			}
-			video_config.glsl_shader_scrn_num=0;
-			for(i=0; i<GLSL_SHADER_MAX; i++)
+		}
+
+		video_config.glsl_shader_scrn_num=0;
+
+		for(i=0; i<GLSL_SHADER_MAX; i++)
+		{
+			snprintf(buffer, 20, SDLOPTION_SHADER_SCREEN("%d"), i); buffer[19]=0;
+
+			stemp = options_get_string(mame_options(), buffer);
+			if (stemp && strcmp(stemp, SDLOPTVAL_NONE) != 0 && strlen(stemp)>0)
 			{
+				video_config.glsl_shader_scrn[i] = (char *) malloc(strlen(stemp)+1);
+				strcpy(video_config.glsl_shader_scrn[i], stemp);
+				video_config.glsl_shader_scrn_num++;
+			} else {
 				video_config.glsl_shader_scrn[i] = NULL;
 			}
-			video_config.glsl_vid_attributes = 0;
 		}
-	
-		if (osd_use_unsupported())
-			video_config.prescale_effect = options_get_int(mame_options(), SDLOPTION_PRESCALE_EFFECT);
-		else
-			video_config.prescale_effect = 0;
+
+		video_config.glsl_vid_attributes = options_get_int (mame_options(), SDLOPTION_GL_GLSL_VID_ATTR);
+		{
+			// Disable feature: glsl_vid_attributes, as long we have the gamma calculation
+			// disabled within the direct shaders .. -> too slow.
+			// IMHO the gamma setting should be done global anyways, and for the whole system,
+			// not just MAME ..
+			float gamma = options_get_float(mame_options(), OPTION_GAMMA);
+			if (gamma != 1.0 && video_config.glsl_vid_attributes && video_config.glsl)
+			{
+				video_config.glsl_vid_attributes = FALSE;
+				mame_printf_warning("OpenGL: GLSL - disable handling of brightness and contrast, gamma is set to %f\n", gamma);
+			}
+		}
+	} else {
+		int i;
+		video_config.glsl_filter = 0;
+		video_config.glsl_shader_mamebm_num=0;
+		for(i=0; i<GLSL_SHADER_MAX; i++)
+		{
+			video_config.glsl_shader_mamebm[i] = NULL;
+		}
+		video_config.glsl_shader_scrn_num=0;
+		for(i=0; i<GLSL_SHADER_MAX; i++)
+		{
+			video_config.glsl_shader_scrn[i] = NULL;
+		}
+		video_config.glsl_vid_attributes = 0;
 	}
+
+	if (sdl_use_unsupported())
+		video_config.prescale_effect = options_get_int(mame_options(), SDLOPTION_PRESCALE_EFFECT);
+	else
+		video_config.prescale_effect = 0;
+#endif
 	// misc options: sanity check values
 
 	// global options: sanity check values
-#if (!SDL_VERSION_ATLEAST(1,3,0))
 	if (video_config.numscreens < 1 || video_config.numscreens > 1) //MAX_VIDEO_WINDOWS)
 	{
 		mame_printf_warning("Invalid numscreens value %d; reverting to 1\n", video_config.numscreens);
 		video_config.numscreens = 1;
 	}
-#else
-	if (video_config.numscreens < 1 || video_config.numscreens > MAX_VIDEO_WINDOWS)
-	{
-		mame_printf_warning("Invalid numscreens value %d; reverting to 1\n", video_config.numscreens);
-		video_config.numscreens = 1;
-	}
-#endif
+
 	// yuv settings ...
-	stemp = options_get_string(mame_options(), SDLOPTION_SCALEMODE);
-	video_config.scale_mode = drawgx_scale_mode(stemp);
-	if (video_config.scale_mode < 0)
+	stemp = options_get_string(mame_options(), SDLOPTION_YUVMODE);
+	if (strcmp(stemp, SDLOPTVAL_NONE) == 0)
+		video_config.yuv_mode = VIDEO_YUV_MODE_NONE;
+	else if (strcmp(stemp, SDLOPTVAL_YV12) == 0)
+		video_config.yuv_mode = VIDEO_YUV_MODE_YV12;
+	else if (strcmp(stemp, SDLOPTVAL_YV12x2) == 0)
+		video_config.yuv_mode = VIDEO_YUV_MODE_YV12X2;
+	else if (strcmp(stemp, SDLOPTVAL_YUY2) == 0)
+		video_config.yuv_mode = VIDEO_YUV_MODE_YUY2;
+	else if (strcmp(stemp, SDLOPTVAL_YUY2x2) == 0)
+		video_config.yuv_mode = VIDEO_YUV_MODE_YUY2X2;
+	else
 	{
 		mame_printf_warning("Invalid yuvmode value %s; reverting to none\n", stemp);
-		video_config.scale_mode = VIDEO_SCALE_MODE_NONE;
+		video_config.yuv_mode = VIDEO_YUV_MODE_NONE;
 	}
-	if ( (video_config.mode != VIDEO_MODE_SOFT) && (video_config.scale_mode != VIDEO_SCALE_MODE_NONE) )
+	if ( (video_config.mode != VIDEO_MODE_SOFT) && (video_config.yuv_mode != VIDEO_YUV_MODE_NONE) )
 	{
-		mame_printf_warning("scalemode is only for -video soft, overriding\n");
-		video_config.scale_mode = VIDEO_SCALE_MODE_NONE;
+		mame_printf_warning("yuvmode is only for -video soft, overriding\n");
+		video_config.yuv_mode = VIDEO_YUV_MODE_NONE;
 	}
 }
 
@@ -824,7 +758,7 @@ static void extract_video_config(running_machine *machine)
 static void load_effect_overlay(running_machine *machine, const char *filename)
 {
 	const device_config *screen;
-	char *tempstr = alloc_array_or_die(char, strlen(filename) + 5);
+	char *tempstr = malloc_or_die(strlen(filename) + 5);
 	char *dest;
 
 	// append a .PNG extension
@@ -835,7 +769,7 @@ static void load_effect_overlay(running_machine *machine, const char *filename)
 	strcpy(dest, ".png");
 
 	// load the file
-	effect_bitmap = render_load_png(OPTION_ARTPATH, NULL, tempstr, NULL, NULL);
+	effect_bitmap = render_load_png(NULL, tempstr, NULL, NULL);
 	if (effect_bitmap == NULL)
 	{
 		mame_printf_error("Unable to load PNG file '%s'\n", tempstr);
@@ -871,6 +805,7 @@ static float get_aspect(const char *name, int report_error)
 		mame_printf_error("Illegal aspect ratio value for %s = %s\n", name, data);
 	return (float)num / (float)den;
 }
+
 
 
 //============================================================

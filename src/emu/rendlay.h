@@ -120,9 +120,7 @@ struct _view_item
 {
 	view_item *			next;				/* link to next item */
 	layout_element *	element;			/* pointer to the associated element (non-screens only) */
-	const char *		output_name;		/* name of this item */
-	const char *		input_tag;			/* input tag of this item */
-	UINT32				input_mask;			/* input mask of this item */
+	const char *		name;				/* name of this item */
 	int					index;				/* index for this item (screens only) */
 	int					orientation;		/* orientation of this item */
 	render_bounds		bounds;				/* bounds of the item */
@@ -166,7 +164,7 @@ void layout_view_recompute(layout_view *view, int layerconfig);
 
 
 /* ----- layout file parsing ----- */
-layout_file *layout_file_load(const machine_config *config, const char *dirname, const char *filename);
+layout_file *layout_file_load(const char *dirname, const char *filename);
 void layout_file_free(layout_file *file);
 
 

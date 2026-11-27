@@ -11,7 +11,7 @@
 *************************************************************************/
 
 #include "driver.h"
-#include "cpu/m6502/m6502.h"
+#include "deprecat.h"
 #include "videopin.h"
 #include "videopin.lh"
 #include "sound/discrete.h"
@@ -22,25 +22,25 @@ static attotime time_released;
 static UINT8 prev = 0;
 static UINT8 mask = 0;
 
-static WRITE8_DEVICE_HANDLER(videopin_out1_w);
-static WRITE8_DEVICE_HANDLER(videopin_out2_w);
+static WRITE8_HANDLER(videopin_out1_w);
+static WRITE8_HANDLER(videopin_out2_w);
 
 
 static void update_plunger(running_machine *machine)
 {
-	UINT8 val = input_port_read(machine, "IN2");
+	UINT8 val = input_port_read_indexed(machine, 3);
 
 	if (prev != val)
 	{
 		if (val == 0)
 		{
-			time_released = timer_get_time(machine);
+			time_released = timer_get_time();
 
 			if (!mask)
-				cputag_set_input_line(machine, "maincpu", INPUT_LINE_NMI, ASSERT_LINE);
+				cpunum_set_input_line(Machine, 0, INPUT_LINE_NMI, ASSERT_LINE);
 		}
 		else
-			time_pushed = timer_get_time(machine);
+			time_pushed = timer_get_time();
 
 		prev = val;
 	}
@@ -53,39 +53,37 @@ static TIMER_CALLBACK( interrupt_callback )
 
 	update_plunger(machine);
 
-	cputag_set_input_line(machine, "maincpu", 0, ASSERT_LINE);
+	cpunum_set_input_line(machine, 0, 0, ASSERT_LINE);
 
 	scanline = scanline + 32;
 
 	if (scanline >= 263)
 		scanline = 32;
 
-	timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, scanline, 0), NULL, scanline, interrupt_callback);
+	timer_set(video_screen_get_time_until_pos(machine->primary_screen, scanline, 0), NULL, scanline, interrupt_callback);
 }
 
 
 static MACHINE_RESET( videopin )
 {
-	const device_config *discrete = devtag_get_device(machine, "discrete");
-
-	timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, 32, 0), NULL, 32, interrupt_callback);
+	timer_set(video_screen_get_time_until_pos(machine->primary_screen, 32, 0), NULL, 32, interrupt_callback);
 
 	/* both output latches are cleared on reset */
 
-	videopin_out1_w(discrete, 0, 0);
-	videopin_out2_w(discrete, 0, 0);
+	videopin_out1_w(machine, 0, 0);
+	videopin_out2_w(machine, 0, 0);
 }
 
 
-static double calc_plunger_pos(running_machine *machine)
+static double calc_plunger_pos(void)
 {
-	return (attotime_to_double(timer_get_time(machine)) - attotime_to_double(time_released)) * (attotime_to_double(time_released) - attotime_to_double(time_pushed) + 0.2);
+	return (attotime_to_double(timer_get_time()) - attotime_to_double(time_released)) * (attotime_to_double(time_released) - attotime_to_double(time_pushed) + 0.2);
 }
 
 
 static READ8_HANDLER( videopin_misc_r )
 {
-	double plunger = calc_plunger_pos(space->machine);
+	double plunger = calc_plunger_pos();
 
 	// The plunger of the ball shooter has a black piece of
 	// plastic (flag) attached to it. When the plunger flag passes
@@ -96,7 +94,7 @@ static READ8_HANDLER( videopin_misc_r )
 	// signals received. This results in the MPU displaying the
 	// ball being shot onto the playfield at a certain speed.
 
-	UINT8 val = input_port_read(space->machine, "IN1");
+	UINT8 val = input_port_read_indexed(machine, 2);
 
 	if (plunger >= 0.000 && plunger <= 0.001)
 	{
@@ -113,7 +111,7 @@ static READ8_HANDLER( videopin_misc_r )
 
 static WRITE8_HANDLER( videopin_led_w )
 {
-	int i = (video_screen_get_vpos(space->machine->primary_screen) >> 5) & 7;
+	int i = (video_screen_get_vpos(machine->primary_screen) >> 5) & 7;
 	static const char *const matrix[8][4] =
 	{
 		{ "LED26", "LED18", "LED11", "LED13" },
@@ -134,11 +132,11 @@ static WRITE8_HANDLER( videopin_led_w )
 	if (i == 7)
 		set_led_status(0, data & 8);   /* start button */
 
-	cputag_set_input_line(space->machine, "maincpu", 0, CLEAR_LINE);
+	cpunum_set_input_line(machine, 0, 0, CLEAR_LINE);
 }
 
 
-static WRITE8_DEVICE_HANDLER( videopin_out1_w )
+static WRITE8_HANDLER( videopin_out1_w )
 {
 	/* D0 => OCTAVE0  */
 	/* D1 => OCTACE1  */
@@ -152,16 +150,16 @@ static WRITE8_DEVICE_HANDLER( videopin_out1_w )
 	mask = ~data & 0x10;
 
 	if (mask)
-		cputag_set_input_line(device->machine, "maincpu", INPUT_LINE_NMI, CLEAR_LINE);
+		cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, CLEAR_LINE);
 
 	coin_lockout_global_w(~data & 0x08);
 
 	/* Convert octave data to divide value and write to sound */
-	discrete_sound_w(device, VIDEOPIN_OCTAVE_DATA, (0x01 << (~data & 0x07)) & 0xfe);
+	discrete_sound_w(machine, VIDEOPIN_OCTAVE_DATA, (0x01 << (~data & 0x07)) & 0xfe);
 }
 
 
-static WRITE8_DEVICE_HANDLER( videopin_out2_w )
+static WRITE8_HANDLER( videopin_out2_w )
 {
 	/* D0 => VOL0      */
 	/* D1 => VOL1      */
@@ -174,17 +172,17 @@ static WRITE8_DEVICE_HANDLER( videopin_out2_w )
 
 	coin_counter_w(0, data & 0x10);
 
-	discrete_sound_w(device, VIDEOPIN_BELL_EN, data & 0x40);	// Bell
-	discrete_sound_w(device, VIDEOPIN_BONG_EN, data & 0x20);	// Bong
-	discrete_sound_w(device, VIDEOPIN_ATTRACT_EN, data & 0x80);	// Attract
-	discrete_sound_w(device, VIDEOPIN_VOL_DATA, data & 0x07);		// Vol0,1,2
+	discrete_sound_w(machine, VIDEOPIN_BELL_EN, data & 0x40);	// Bell
+	discrete_sound_w(machine, VIDEOPIN_BONG_EN, data & 0x20);	// Bong
+	discrete_sound_w(machine, VIDEOPIN_ATTRACT_EN, data & 0x80);	// Attract
+	discrete_sound_w(machine, VIDEOPIN_VOL_DATA, data & 0x07);		// Vol0,1,2
 }
 
 
-static WRITE8_DEVICE_HANDLER( videopin_note_dvsr_w )
+static WRITE8_HANDLER( videopin_note_dvsr_w )
 {
 	/* note data */
-	discrete_sound_w(device, VIDEOPIN_NOTE_DATA, ~data &0xff);
+	discrete_sound_w(machine, VIDEOPIN_NOTE_DATA, ~data &0xff);
 }
 
 
@@ -197,14 +195,14 @@ static WRITE8_DEVICE_HANDLER( videopin_note_dvsr_w )
 static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x01ff) AM_RAM
 	AM_RANGE(0x0200, 0x07ff) AM_RAM_WRITE(videopin_video_ram_w) AM_BASE(&videopin_video_ram)
-	AM_RANGE(0x0800, 0x0800) AM_READ(videopin_misc_r) AM_DEVWRITE("discrete", videopin_note_dvsr_w)
+	AM_RANGE(0x0800, 0x0800) AM_READWRITE(videopin_misc_r, videopin_note_dvsr_w)
 	AM_RANGE(0x0801, 0x0801) AM_WRITE(videopin_led_w)
 	AM_RANGE(0x0802, 0x0802) AM_WRITE(watchdog_reset_w)
 	AM_RANGE(0x0804, 0x0804) AM_WRITE(videopin_ball_w)
-	AM_RANGE(0x0805, 0x0805) AM_DEVWRITE("discrete", videopin_out1_w)
-	AM_RANGE(0x0806, 0x0806) AM_DEVWRITE("discrete", videopin_out2_w)
-	AM_RANGE(0x1000, 0x1000) AM_READ_PORT("IN0")
-	AM_RANGE(0x1800, 0x1800) AM_READ_PORT("DSW")
+	AM_RANGE(0x0805, 0x0805) AM_WRITE(videopin_out1_w)
+	AM_RANGE(0x0806, 0x0806) AM_WRITE(videopin_out2_w)
+	AM_RANGE(0x1000, 0x1000) AM_READ(input_port_0_r)
+	AM_RANGE(0x1800, 0x1800) AM_READ(input_port_1_r)
 	AM_RANGE(0x2000, 0x3fff) AM_ROM
 	AM_RANGE(0xe000, 0xffff) AM_READ(SMH_ROM)   /* mirror for 6502 vectors */
 ADDRESS_MAP_END
@@ -217,17 +215,17 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( videopin )
-	PORT_START("IN0")	/* IN0 */
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN2 )
+	PORT_START		/* IN0 */
+	PORT_BIT ( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
+	PORT_BIT ( 0x02, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Left Flipper") PORT_CODE(KEYCODE_LCONTROL)
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_NAME("Right Flipper") PORT_CODE(KEYCODE_RCONTROL)
-	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_START1 )
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_TILT )
+	PORT_BIT ( 0x10, IP_ACTIVE_LOW, IPT_START1 )
+	PORT_BIT ( 0x20, IP_ACTIVE_LOW, IPT_TILT )
 	PORT_SERVICE( 0x40, IP_ACTIVE_LOW )
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT ( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("DSW")	/* IN1 */
+	PORT_START		/* IN1 */
 	PORT_DIPNAME( 0xc0, 0x80, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(	0xc0, DEF_STR( 2C_1C ) )
 	PORT_DIPSETTING(	0x80, DEF_STR( 1C_1C ) )
@@ -251,17 +249,17 @@ static INPUT_PORTS_START( videopin )
 	PORT_DIPSETTING(	0x00, "180000 (3 balls) / 300000 (5 balls)" )
 	PORT_DIPSETTING(	0x01, "210000 (3 balls) / 350000 (5 balls)" )
 
-	PORT_START("IN1")	/* IN2 */
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_SPECIAL ) /* PLUNGER 1 */
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_SPECIAL ) /* PLUNGER 2 */
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_START		/* IN2 */
+	PORT_BIT ( 0x01, IP_ACTIVE_LOW, IPT_SPECIAL ) /* PLUNGER 1 */
+	PORT_BIT ( 0x02, IP_ACTIVE_LOW, IPT_SPECIAL ) /* PLUNGER 2 */
+	PORT_BIT ( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT ( 0x08, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT ( 0x10, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT ( 0x20, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_NAME("Nudge") PORT_CODE(KEYCODE_SPACE)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
+	PORT_BIT ( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
 
-	PORT_START("IN2")
+	PORT_START
 	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_BUTTON4 ) PORT_NAME("Ball Shooter") PORT_CODE(KEYCODE_DOWN)
 INPUT_PORTS_END
 
@@ -309,8 +307,8 @@ static const gfx_layout ball_layout =
 
 
 static GFXDECODE_START( videopin )
-	GFXDECODE_ENTRY( "gfx1", 0x0000, tile_layout, 0, 1 )
-	GFXDECODE_ENTRY( "gfx2", 0x0000, ball_layout, 0, 1 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0000, tile_layout, 0, 1 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0x0000, ball_layout, 0, 1 )
 GFXDECODE_END
 
 
@@ -324,13 +322,13 @@ GFXDECODE_END
 static MACHINE_DRIVER_START( videopin )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M6502, 12096000 / 16)
-	MDRV_CPU_PROGRAM_MAP(main_map)
+	MDRV_CPU_ADD(M6502, 12096000 / 16)
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
 
 	MDRV_MACHINE_RESET(videopin)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE(304, 263)
@@ -346,7 +344,7 @@ static MACHINE_DRIVER_START( videopin )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
+	MDRV_SOUND_ADD_TAG("discrete", DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(videopin)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
@@ -360,7 +358,7 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( videopin )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
     ROM_LOAD_NIB_LOW ( "34242-01.e0", 0x2000, 0x0400, CRC(c6a83795) SHA1(73a65cca7c1e337b336b7d515eafc2981e669be8) )
 	ROM_LOAD_NIB_HIGH( "34237-01.k0", 0x2000, 0x0400, CRC(9b5ef087) SHA1(4ecf441742e7c39237cd544b0f0d9339943e1a2c) )
 	ROM_LOAD_NIB_LOW ( "34243-01.d0", 0x2400, 0x0400, CRC(dc87d023) SHA1(1ecec121067a60b91b3912bd28737caaae463167) )
@@ -380,14 +378,14 @@ ROM_START( videopin )
 	ROM_LOAD_NIB_HIGH( "34241-01.f0", 0x3c00, 0x0400, CRC(5bfb83da) SHA1(9f392b0d4a972b6ae15ec12913a7e66761f4175d) )
 	ROM_RELOAD(                       0xfc00, 0x0400 )
 
-	ROM_REGION( 0x0200, "gfx1", 0 )	/* tiles */
+	ROM_REGION( 0x0200, REGION_GFX1, ROMREGION_DISPOSE )	/* tiles */
 	ROM_LOAD_NIB_LOW ( "34259-01.d5", 0x0000, 0x0200, CRC(6cd98c06) SHA1(48bf077b7abbd2f529a19bdf85700b93014f39f9) )
 	ROM_LOAD_NIB_HIGH( "34258-01.c5", 0x0000, 0x0200, CRC(91a5f117) SHA1(03ac6b0b3da0ed5faf1ba6695d16918d12ceeff5) )
 
-	ROM_REGION( 0x0020, "gfx2", 0 )	/* ball */
+	ROM_REGION( 0x0020, REGION_GFX2, ROMREGION_DISPOSE )	/* ball */
 	ROM_LOAD( "34257-01.m1", 0x0000, 0x0020, CRC(50245866) SHA1(b0692bc8d44f127f6e7182a1ce75a785e22ac5b9) )
 
-	ROM_REGION( 0x0100, "proms", 0 )
+	ROM_REGION( 0x0100, REGION_PROMS, 0 )
 	ROM_LOAD( "9402-01.h4",  0x0000, 0x0100, CRC(b8094b4c) SHA1(82dc6799a19984f3b204ee3aeeb007e55afc8be3) ) /* sync */
 ROM_END
 

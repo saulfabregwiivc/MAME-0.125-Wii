@@ -45,12 +45,12 @@ PALETTE_INIT( mouser )
 
 WRITE8_HANDLER( mouser_flip_screen_x_w )
 {
-	flip_screen_x_set(space->machine, ~data & 1);
+	flip_screen_x_set(~data & 1);
 }
 
 WRITE8_HANDLER( mouser_flip_screen_y_w )
 {
-	flip_screen_y_set(space->machine, ~data & 1);
+	flip_screen_y_set(~data & 1);
 }
 
 VIDEO_UPDATE( mouser )
@@ -68,12 +68,12 @@ VIDEO_UPDATE( mouser )
 		sx = offs % 32;
 		sy = offs / 32;
 
-		if (flip_screen_x_get(screen->machine))
+		if (flip_screen_x_get())
 		{
 			sx = 31 - sx;
 		}
 
-		if (flip_screen_y_get(screen->machine))
+		if (flip_screen_y_get())
 		{
 			sy = 31 - sy;
 		}
@@ -87,11 +87,12 @@ VIDEO_UPDATE( mouser )
 		/* Note: this is _not_ dependant on flipping */
 		color_offs = offs%32 + ((256 + 8*(offs/32) - spriteram[offs%32])%256)/8*32;
 
-		drawgfx_opaque(bitmap,cliprect,screen->machine->gfx[0],
+		drawgfx(bitmap,screen->machine->gfx[0],
 				videoram[offs] | (colorram[color_offs]>>5)*256 | ((colorram[color_offs]>>4)&1)*512,
 				colorram[color_offs]%16,
-				flip_screen_x_get(screen->machine),flip_screen_y_get(screen->machine),
-				8*sx,scrolled_y_position);
+				flip_screen_x_get(),flip_screen_y_get(),
+				8*sx,scrolled_y_position,
+				cliprect,TRANSPARENCY_NONE,0);
 	}
 
 	/* There seem to be two sets of sprites, each decoded identically */
@@ -105,24 +106,25 @@ VIDEO_UPDATE( mouser )
 		flipx = (spriteram[offs]&0x40)>>6;
 		flipy = (spriteram[offs]&0x80)>>7;
 
-		if (flip_screen_x_get(screen->machine))
+		if (flip_screen_x_get())
 		{
 			flipx = !flipx;
 			sx = 240 - sx;
 		}
 
-		if (flip_screen_y_get(screen->machine))
+		if (flip_screen_y_get())
 		{
 			flipy = !flipy;
 			sy = 238 - sy;
 		}
 
 		if ((spriteram[offs+1]&0x10)>>4)
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1+((spriteram[offs+1]&0x20)>>5)],
+			drawgfx(bitmap,screen->machine->gfx[1+((spriteram[offs+1]&0x20)>>5)],
 					spriteram[offs]&0x3f,
 					spriteram[offs+1]%16,
 					flipx,flipy,
-					sx,sy,0);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,0);
 	}
 
 	/* This is the second set of 8 sprites */
@@ -134,24 +136,25 @@ VIDEO_UPDATE( mouser )
 		flipx = (spriteram[offs]&0x40)>>6;
 		flipy = (spriteram[offs]&0x80)>>7;
 
-		if (flip_screen_x_get(screen->machine))
+		if (flip_screen_x_get())
 		{
 			flipx = !flipx;
 			sx = 240 - sx;
 		}
 
-		if (flip_screen_y_get(screen->machine))
+		if (flip_screen_y_get())
 		{
 			flipy = !flipy;
 			sy = 238 - sy;
 		}
 
 		if ((spriteram[offs+1]&0x10)>>4)
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1+((spriteram[offs+1]&0x20)>>5)],
+			drawgfx(bitmap,screen->machine->gfx[1+((spriteram[offs+1]&0x20)>>5)],
 					spriteram[offs]&0x3f,
 					spriteram[offs+1]%16,
 					flipx,flipy,
-					sx,sy,0);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,0);
 	}
 
 	return 0;

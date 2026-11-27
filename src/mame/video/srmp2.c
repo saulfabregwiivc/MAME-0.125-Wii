@@ -107,12 +107,13 @@ static void srmp2_draw_sprites(running_machine *machine, bitmap_t *bitmap, const
 
 		if (srmp2_color_bank) color |= 0x20;
 
-		drawgfx_transpen(bitmap, cliprect, machine->gfx[0],
+		drawgfx(bitmap, machine->gfx[0],
 				code,
 				color,
 				flipx, flipy,
 				(x + xoffs) & 0x1ff,
-				max_y - ((y + yoffs) & 0x0ff), 15);
+				max_y - ((y + yoffs) & 0x0ff),
+				cliprect, TRANSPARENCY_PEN, 15);
 	}
 }
 
@@ -172,12 +173,12 @@ static void srmp3_draw_sprites_map(running_machine *machine, bitmap_t *bitmap, c
 			code = code & 0x1fff;
 
 #define DRAWTILE(_x_, _y_)  \
-			drawgfx_transpen(bitmap, \
-					cliprect, machine->gfx[0], \
+			drawgfx(bitmap, machine->gfx[0], \
 					code, \
 					color, \
 					flipx, flipy, \
-					_x_, _y_, 0);
+					_x_, _y_, \
+					cliprect, TRANSPARENCY_PEN, 0);
 
 			DRAWTILE(sx - 0x000, sy + 0x000)
 			DRAWTILE(sx - 0x200, sy + 0x000)
@@ -263,12 +264,13 @@ static void srmp3_draw_sprites(running_machine *machine, bitmap_t *bitmap, const
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect, machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				code,
 				color,
 				flipx, flipy,
 				(x + xoffs) & 0x1ff,
-				max_y - ((y + yoffs) & 0x0ff), 0);
+				max_y - ((y + yoffs) & 0x0ff),
+				cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
@@ -335,12 +337,12 @@ static void mjyuugi_draw_sprites_map(running_machine *machine, bitmap_t *bitmap,
 			code	=	(code & 0x3fff) + (gfxbank ? 0x4000 : 0);
 
 #define DRAWTILE(_x_, _y_)  \
-			drawgfx_transpen(bitmap, \
-					cliprect, machine->gfx[0], \
+			drawgfx(bitmap, machine->gfx[0], \
 					code, \
 					color, \
 					flipx, flipy, \
-					_x_, _y_, 0);
+					_x_, _y_, \
+					cliprect, TRANSPARENCY_PEN, 0);
 
 			DRAWTILE(sx - 0x000, sy + 0x000)
 			DRAWTILE(sx - 0x200, sy + 0x000)
@@ -419,19 +421,20 @@ static void mjyuugi_draw_sprites(running_machine *machine, bitmap_t *bitmap, con
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect, machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				code,
 				color,
 				flipx, flipy,
 				(x + xoffs) & 0x1ff,
-				max_y - ((y + yoffs) & 0x0ff), 0);
+				max_y - ((y + yoffs) & 0x0ff),
+				cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
 
 VIDEO_UPDATE( srmp2 )
 {
-	bitmap_fill(bitmap, cliprect, 0x1ff);
+	fillbitmap(bitmap, 0x1f0, cliprect);
 	srmp2_draw_sprites(screen->machine, bitmap, cliprect);
 	return 0;
 }
@@ -439,7 +442,7 @@ VIDEO_UPDATE( srmp2 )
 
 VIDEO_UPDATE( srmp3 )
 {
-	bitmap_fill(bitmap, cliprect, 0x1f0);
+	fillbitmap(bitmap, 0x1f0, cliprect);
 	srmp3_draw_sprites(screen->machine, bitmap, cliprect);
 	return 0;
 }
@@ -447,7 +450,7 @@ VIDEO_UPDATE( srmp3 )
 
 VIDEO_UPDATE( mjyuugi )
 {
-	bitmap_fill(bitmap, cliprect, 0x1f0);
+	fillbitmap(bitmap, 0x1f0, cliprect);
 	mjyuugi_draw_sprites(screen->machine, bitmap, cliprect);
 	return 0;
 }

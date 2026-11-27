@@ -74,7 +74,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( xorworld )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 }
 
@@ -102,7 +102,8 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int code = (spriteram16[i+1] & 0x0ffc) >> 2;
 		int color = (spriteram16[i+1] & 0xf000) >> 12;
 
-		drawgfx_transpen(bitmap, cliprect, machine->gfx[1], code, color, 0, 0, sx, sy, 0);
+		drawgfx(bitmap, machine->gfx[1], code, color, 0, 0, sx, sy,
+			cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 

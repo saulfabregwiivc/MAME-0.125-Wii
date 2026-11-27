@@ -117,7 +117,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( pingpong )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 }
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
@@ -137,11 +137,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		color = spriteram[offs] & 0x1f;
 		schar = spriteram[offs + 2] & 0x7f;
 
-		drawgfx_transmask(bitmap,&spritevisiblearea,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				schar,
 				color,
 				flipx,flipy,
 				sx,sy,
+				&spritevisiblearea,TRANSPARENCY_PENS,
 				colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0));
 	}
 }

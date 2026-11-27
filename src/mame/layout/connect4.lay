@@ -1,19 +1,25 @@
 <?xml version="1.0"?>
 <mamelayout version="2">
-	<element name="digit" defstate="0">
+	<element name="digit">
 	<led7seg>
 			<color red="1.0" green="0.0" blue="0.0" />
 	</led7seg>
 	</element>
 	<element name="play" defstate="0">
-		<text string="PLAY" state="1">
+		<rect>
 			<color red="1.0" green="1.0" blue="1.0" />
+		</rect>
+		<text string="PLAY" state="1">
+			<color red="0.0" green="0.0" blue="0.0" />
 			<bounds x="0" y="0.1" width="1" height="0.8" />
 		</text>
 	</element>
 	<element name="pass" defstate="0">
-		<text string="PASS" state="1">
+		<rect>
 			<color red="1.0" green="1.0" blue="1.0" />
+		</rect>
+		<text string="PASS" state="1">
+			<color red="0.0" green="0.0" blue="0.0" />
 			<bounds x="0" y="0.1" width="1" height="0.8" />
 		</text>
 	</element>
@@ -68,115 +74,18 @@
 			<color red="0.1" green="0.1" blue="0.1" />
 		</disk>
 	</element>
-
-	<element name="C" defstate="0">
-		<text string="C" state="1">
+	<element name="arrow" defstate="0">
+		<text string="->" state="1">
 			<color red="1.0" green="1.0" blue="0.0" />
 			<bounds x="0" y="0.1" width="1" height="0.8" />
 		</text>
 	</element>
-
-	<element name="O" defstate="0">
+	<element name="target" defstate="0">
 		<text string="O" state="1">
-			<color red="1.0" green="1.0" blue="0.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-	</element>
-
-	<element name="N" defstate="0">
-		<text string="N" state="1">
-			<color red="1.0" green="1.0" blue="0.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-	</element>
-
-	<element name="E" defstate="0">
-		<text string="E" state="1">
-			<color red="1.0" green="1.0" blue="0.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-	</element>
-
-	<element name="T" defstate="0">
-		<text string="T" state="1">
-			<color red="1.0" green="1.0" blue="0.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-	</element>
-
-	<element name="4" defstate="0">
-		<text string="4" state="1">
 			<color red="1.0" green="0.0" blue="0.0" />
 			<bounds x="0" y="0.1" width="1" height="0.8" />
 		</text>
 	</element>
-
-	<element name="20p" defstate="0">
-		<text string="20p" state="0">
-			<color red="1.0" green="1.0" blue="1.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-		<text string="20p" state="1">
-			<color red="1.0" green="1.0" blue="0.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-	</element>
-
-	<element name="50p" defstate="0">
-		<text string="50p" state="0">
-			<color red="1.0" green="1.0" blue="1.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-		<text string="50p" state="1">
-			<color red="1.0" green="1.0" blue="0.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-	</element>
-
-	<element name="100p" defstate="0">
-		<text string="100p" state="0">
-			<color red="1.0" green="1.0" blue="1.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-		<text string="100p" state="1">
-			<color red="1.0" green="1.0" blue="0.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-	</element>
-
-	<element name="200p" defstate="0">
-		<text string="200p" state="0">
-			<color red="1.0" green="1.0" blue="1.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-		<text string="200p" state="1">
-			<color red="1.0" green="1.0" blue="0.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-	</element>
-
-	<element name="500p" defstate="0">
-		<text string="500p" state="0">
-			<color red="1.0" green="1.0" blue="1.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-		<text string="500p" state="1">
-			<color red="1.0" green="1.0" blue="0.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-	</element>
-
-	<element name="1000p" defstate="0">
-		<text string="1000p" state="0">
-			<color red="1.0" green="1.0" blue="1.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-		<text string="1000p" state="1">
-			<color red="1.0" green="1.0" blue="0.0" />
-			<bounds x="0" y="0.1" width="1" height="0.8" />
-		</text>
-	</element>
-
 	<element name="vfd0">
 	<led16segsc>
 			<color red="0" green="0.6" blue="1.0" />
@@ -289,46 +198,46 @@
 		<backdrop name="blank" element="emptypiece" state="0">
 			<bounds x="48" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp24" element="redpiece" state="0">
+		<backdrop name="lamp24" element="bluepiece" state="0">
 			<bounds x="0" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp25" element="redpiece" state="0">
+		<backdrop name="lamp25" element="bluepiece" state="0">
 			<bounds x="8" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp26" element="redpiece" state="0">
+		<backdrop name="lamp26" element="bluepiece" state="0">
 			<bounds x="16" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp27" element="redpiece" state="0">
+		<backdrop name="lamp27" element="bluepiece" state="0">
 			<bounds x="24" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp28" element="redpiece" state="0">
+		<backdrop name="lamp28" element="bluepiece" state="0">
 			<bounds x="32" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp29" element="redpiece" state="0">
+		<backdrop name="lamp29" element="bluepiece" state="0">
 			<bounds x="40" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp30" element="redpiece" state="0">
+		<backdrop name="lamp30" element="bluepiece" state="0">
 			<bounds x="48" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp16" element="bluepiece" state="0">
+		<backdrop name="lamp16" element="redpiece" state="0">
 			<bounds x="0" y="14" width="7" height="7"/>
 		</backdrop>
 		<backdrop name="lamp17" element="redpiece" state="0">
 			<bounds x="8" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp18" element="bluepiece" state="0">
+		<backdrop name="lamp18" element="redpiece" state="0">
 			<bounds x="16" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp19" element="bluepiece" state="0">
+		<backdrop name="lamp19" element="redpiece" state="0">
 			<bounds x="24" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp20" element="bluepiece" state="0">
+		<backdrop name="lamp20" element="redpiece" state="0">
 			<bounds x="32" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp21" element="bluepiece" state="0">
+		<backdrop name="lamp21" element="redpiece" state="0">
 			<bounds x="40" y="14" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp22" element="bluepiece" state="0">
+		<backdrop name="lamp22" element="redpiece" state="0">
 			<bounds x="48" y="14" width="7" height="7"/>
 		</backdrop>
 		<backdrop name="blank" element="emptypiece" state="0">
@@ -584,53 +493,29 @@
 			<bounds x="48" y="42" width="7" height="7"/>
 		</backdrop>
 
-		<backdrop name="lamp7" element="C" state="0">
+		<backdrop name="lamp7" element="arrow" state="0">
 			<bounds x="0" y="48" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp15" element="O" state="0">
+		<backdrop name="lamp15" element="arrow" state="0">
 			<bounds x="8" y="48" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp23" element="N" state="0">
+		<backdrop name="lamp23" element="arrow" state="0">
 			<bounds x="16" y="48" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp31" element="N" state="0">
+		<backdrop name="lamp31" element="arrow" state="0">
 			<bounds x="24" y="48" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp39" element="E" state="0">
+		<backdrop name="lamp39" element="arrow" state="0">
 			<bounds x="32" y="48" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp47" element="C" state="0">
+		<backdrop name="lamp47" element="arrow" state="0">
 			<bounds x="40" y="48" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp55" element="T" state="0">
+		<backdrop name="lamp55" element="arrow" state="0">
 			<bounds x="48" y="48" width="7" height="7"/>
 		</backdrop>
-		<backdrop name="lamp63" element="4" state="0">
+		<backdrop name="lamp63" element="target" state="0">
 			<bounds x="56" y="48" width="7" height="7"/>
-		</backdrop>
-
-		<backdrop name="lamp71" element="20p" state="0">
-			<bounds x="64" y="48" width="7" height="7"/>
-		</backdrop>
-
-		<backdrop name="lamp79" element="50p" state="0">
-			<bounds x="64" y="40" width="7" height="7"/>
-		</backdrop>
-
-		<backdrop name="lamp87" element="100p" state="0">
-			<bounds x="64" y="32" width="7" height="7"/>
-		</backdrop>
-
-		<backdrop name="lamp95" element="200p" state="0">
-			<bounds x="64" y="24" width="7" height="7"/>
-		</backdrop>
-
-		<backdrop name="lamp103" element="500p" state="0">
-			<bounds x="64" y="16" width="7" height="7"/>
-		</backdrop>
-
-		<backdrop name="lamp111" element="1000p" state="0">
-			<bounds x="64" y="8" width="7" height="7"/>
 		</backdrop>
 
 		<backdrop name="lamp119" element="timeout" state="0">
@@ -647,11 +532,11 @@
 			<bounds x="30" y="56" width="28" height="14"/>
 		</backdrop>
 
-		<backdrop name="lamp122" element="play" state="0">
-			<bounds x="0" y="140" width="28" height="14"/>
+		<backdrop name="lamp27" element="play" state="0">
+			<bounds x="0" y="72" width="28" height="14"/>
 		</backdrop>
-		<backdrop name="lamp121" element="pass" state="0">
-			<bounds x="40" y="140" width="28" height="14"/>
+		<backdrop name="lamp26" element="pass" state="0">
+			<bounds x="20" y="72" width="28" height="14"/>
 		</backdrop>
 		<backdrop name="lamp24" element="select" state="0">
 			<bounds x="0" y="90" width="28" height="14"/>

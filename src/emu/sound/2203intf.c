@@ -1,57 +1,46 @@
 #include <math.h>
 #include "sndintrf.h"
+#include "deprecat.h"
 #include "streams.h"
 #include "2203intf.h"
 #include "fm.h"
 
 
-typedef struct _ym2203_state ym2203_state;
-struct _ym2203_state
+struct ym2203_info
 {
 	sound_stream *	stream;
-	emu_timer *		timer[2];
+	emu_timer *	timer[2];
 	void *			chip;
 	void *			psg;
-	const ym2203_interface *intf;
-	const device_config *device;
+	const struct YM2203interface *intf;
 };
-
-
-INLINE ym2203_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_YM2203);
-	return (ym2203_state *)device->token;
-}
 
 
 static void psg_set_clock(void *param, int clock)
 {
-	ym2203_state *info = (ym2203_state *)param;
+	struct ym2203_info *info = param;
 	ay8910_set_clock_ym(info->psg, clock);
 }
 
 static void psg_write(void *param, int address, int data)
 {
-	ym2203_state *info = (ym2203_state *)param;
+	struct ym2203_info *info = param;
 	ay8910_write_ym(info->psg, address, data);
 }
 
 static int psg_read(void *param)
 {
-	ym2203_state *info = (ym2203_state *)param;
+	struct ym2203_info *info = param;
 	return ay8910_read_ym(info->psg);
 }
 
 static void psg_reset(void *param)
 {
-	ym2203_state *info = (ym2203_state *)param;
+	struct ym2203_info *info = param;
 	ay8910_reset_ym(info->psg);
 }
 
-static const ssg_callbacks psgintf =
+static const struct ssg_callbacks psgintf =
 {
 	psg_set_clock,
 	psg_write,
@@ -62,35 +51,34 @@ static const ssg_callbacks psgintf =
 /* IRQ Handler */
 static void IRQHandler(void *param,int irq)
 {
-	ym2203_state *info = (ym2203_state *)param;
-	if (info->intf->handler != NULL)
-		(*info->intf->handler)(info->device, irq);
+	struct ym2203_info *info = param;
+	if(info->intf->handler) info->intf->handler(irq);
 }
 
 /* Timer overflow callback from timer.c */
 static TIMER_CALLBACK( timer_callback_2203_0 )
 {
-	ym2203_state *info = (ym2203_state *)ptr;
-	ym2203_timer_over(info->chip,0);
+	struct ym2203_info *info = ptr;
+	YM2203TimerOver(info->chip,0);
 }
 
 static TIMER_CALLBACK( timer_callback_2203_1 )
 {
-	ym2203_state *info = (ym2203_state *)ptr;
-	ym2203_timer_over(info->chip,1);
+	struct ym2203_info *info = ptr;
+	YM2203TimerOver(info->chip,1);
 }
 
 /* update request from fm.c */
-void ym2203_update_request(void *param)
+void YM2203UpdateRequest(void *param)
 {
-	ym2203_state *info = (ym2203_state *)param;
+	struct ym2203_info *info = param;
 	stream_update(info->stream);
 }
 
 
 static void timer_handler(void *param,int c,int count,int clock)
 {
-	ym2203_state *info = (ym2203_state *)param;
+	struct ym2203_info *info = param;
 	if( count == 0 )
 	{	/* Reset FM Timer */
 		timer_enable(info->timer[c], 0);
@@ -103,109 +91,267 @@ static void timer_handler(void *param,int c,int count,int clock)
 	}
 }
 
-static STREAM_UPDATE( ym2203_stream_update )
+static void ym2203_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	ym2203_state *info = (ym2203_state *)param;
-	ym2203_update_one(info->chip, outputs[0], samples);
+	struct ym2203_info *info = param;
+	YM2203UpdateOne(info->chip, buffer[0], length);
 }
 
 
-static STATE_POSTLOAD( ym2203_intf_postload )
+static STATE_POSTLOAD( ym2203_postload )
 {
-	ym2203_state *info = (ym2203_state *)param;
-	ym2203_postload(info->chip);
+	struct ym2203_info *info = param;
+	YM2203Postload(info->chip);
 }
 
 
-static DEVICE_START( ym2203 )
+static void *ym2203_start(int sndindex, int clock, const void *config)
 {
-	static const ym2203_interface generic_2203 =
+	static const struct YM2203interface generic_2203 =
 	{
 		{
 			AY8910_LEGACY_OUTPUT,
 			AY8910_DEFAULT_LOADS,
-			DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL
+			NULL, NULL, NULL, NULL
 		},
 		NULL
 	};
-	const ym2203_interface *intf = device->static_config ? (const ym2203_interface *)device->static_config : &generic_2203;
-	ym2203_state *info = get_safe_token(device);
-	int rate = device->clock/72; /* ??? */
+	const struct YM2203interface *intf = config ? config : &generic_2203;
+	struct ym2203_info *info;
+	int rate = clock/72; /* ??? */
+
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
 	info->intf = intf;
-	info->device = device;
-	info->psg = ay8910_start_ym(NULL, SOUND_YM2203, device, device->clock, &intf->ay8910_intf);
-	assert_always(info->psg != NULL, "Error creating YM2203/AY8910 chip");
+	info->psg = ay8910_start_ym(SOUND_YM2203, sndindex, clock, &intf->ay8910_intf);
+	if (!info->psg) return NULL;
 
 	/* Timer Handler set */
-	info->timer[0] = timer_alloc(device->machine, timer_callback_2203_0, info);
-	info->timer[1] = timer_alloc(device->machine, timer_callback_2203_1, info);
+	info->timer[0] = timer_alloc(timer_callback_2203_0, info);
+	info->timer[1] = timer_alloc(timer_callback_2203_1, info);
 
 	/* stream system initialize */
-	info->stream = stream_create(device,0,1,rate,info,ym2203_stream_update);
+	info->stream = stream_create(0,1,rate,info,ym2203_stream_update);
 
 	/* Initialize FM emurator */
-	info->chip = ym2203_init(info,device,device->clock,rate,timer_handler,IRQHandler,&psgintf);
-	assert_always(info->chip != NULL, "Error creating YM2203 chip");
+	info->chip = YM2203Init(info,sndindex,clock,rate,timer_handler,IRQHandler,&psgintf);
 
-	state_save_register_postload(device->machine, ym2203_intf_postload, info);
+	state_save_register_postload(Machine, ym2203_postload, info);
+
+	if (info->chip)
+		return info;
+
+	/* error */
+	/* stream close */
+	return NULL;
 }
 
-static DEVICE_STOP( ym2203 )
+static void ym2203_stop(void *token)
 {
-	ym2203_state *info = get_safe_token(device);
-	ym2203_shutdown(info->chip);
+	struct ym2203_info *info = token;
+	YM2203Shutdown(info->chip);
 	ay8910_stop_ym(info->psg);
 }
 
-static DEVICE_RESET( ym2203 )
+static void ym2203_reset(void *token)
 {
-	ym2203_state *info = get_safe_token(device);
-	ym2203_reset_chip(info->chip);
+	struct ym2203_info *info = token;
+	YM2203ResetChip(info->chip);
 }
 
 
 
-READ8_DEVICE_HANDLER( ym2203_r )
+READ8_HANDLER( YM2203_status_port_0_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 0); return YM2203Read(info->chip,0); }
+READ8_HANDLER( YM2203_status_port_1_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 1); return YM2203Read(info->chip,0); }
+READ8_HANDLER( YM2203_status_port_2_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 2); return YM2203Read(info->chip,0); }
+READ8_HANDLER( YM2203_status_port_3_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 3); return YM2203Read(info->chip,0); }
+READ8_HANDLER( YM2203_status_port_4_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 4); return YM2203Read(info->chip,0); }
+
+READ8_HANDLER( YM2203_read_port_0_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 0); return YM2203Read(info->chip,1); }
+READ8_HANDLER( YM2203_read_port_1_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 1); return YM2203Read(info->chip,1); }
+READ8_HANDLER( YM2203_read_port_2_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 2); return YM2203Read(info->chip,1); }
+READ8_HANDLER( YM2203_read_port_3_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 3); return YM2203Read(info->chip,1); }
+READ8_HANDLER( YM2203_read_port_4_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 4); return YM2203Read(info->chip,1); }
+
+WRITE8_HANDLER( YM2203_control_port_0_w )
 {
-	ym2203_state *info = get_safe_token(device);
-	return ym2203_read(info->chip, offset & 1);
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 0);
+	YM2203Write(info->chip,0,data);
+}
+WRITE8_HANDLER( YM2203_control_port_1_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 1);
+	YM2203Write(info->chip,0,data);
+}
+WRITE8_HANDLER( YM2203_control_port_2_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 2);
+	YM2203Write(info->chip,0,data);
+}
+WRITE8_HANDLER( YM2203_control_port_3_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 3);
+	YM2203Write(info->chip,0,data);
+}
+WRITE8_HANDLER( YM2203_control_port_4_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 4);
+	YM2203Write(info->chip,0,data);
 }
 
-WRITE8_DEVICE_HANDLER( ym2203_w )
+WRITE8_HANDLER( YM2203_write_port_0_w )
 {
-	ym2203_state *info = get_safe_token(device);
-	ym2203_write(info->chip, offset & 1, data);
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 0);
+	YM2203Write(info->chip,1,data);
+}
+WRITE8_HANDLER( YM2203_write_port_1_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 1);
+	YM2203Write(info->chip,1,data);
+}
+WRITE8_HANDLER( YM2203_write_port_2_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 2);
+	YM2203Write(info->chip,1,data);
+}
+WRITE8_HANDLER( YM2203_write_port_3_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 3);
+	YM2203Write(info->chip,1,data);
+}
+WRITE8_HANDLER( YM2203_write_port_4_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 4);
+	YM2203Write(info->chip,1,data);
 }
 
 
-READ8_DEVICE_HANDLER( ym2203_status_port_r ) { return ym2203_r(device, 0); }
-READ8_DEVICE_HANDLER( ym2203_read_port_r ) { return ym2203_r(device, 1); }
-WRITE8_DEVICE_HANDLER( ym2203_control_port_w ) { ym2203_w(device, 0, data); }
-WRITE8_DEVICE_HANDLER( ym2203_write_port_w ) { ym2203_w(device, 1, data); }
+READ16_HANDLER( YM2203_status_port_0_lsb_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 0); return YM2203Read(info->chip,0) | 0xff00; }
+READ16_HANDLER( YM2203_status_port_1_lsb_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 1); return YM2203Read(info->chip,0) | 0xff00; }
+READ16_HANDLER( YM2203_status_port_2_lsb_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 2); return YM2203Read(info->chip,0) | 0xff00; }
+READ16_HANDLER( YM2203_status_port_3_lsb_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 3); return YM2203Read(info->chip,0) | 0xff00; }
+READ16_HANDLER( YM2203_status_port_4_lsb_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 4); return YM2203Read(info->chip,0) | 0xff00; }
+
+READ16_HANDLER( YM2203_read_port_0_lsb_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 0); return YM2203Read(info->chip,1) | 0xff00; }
+READ16_HANDLER( YM2203_read_port_1_lsb_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 1); return YM2203Read(info->chip,1) | 0xff00; }
+READ16_HANDLER( YM2203_read_port_2_lsb_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 2); return YM2203Read(info->chip,1) | 0xff00; }
+READ16_HANDLER( YM2203_read_port_3_lsb_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 3); return YM2203Read(info->chip,1) | 0xff00; }
+READ16_HANDLER( YM2203_read_port_4_lsb_r ) { struct ym2203_info *info = sndti_token(SOUND_YM2203, 4); return YM2203Read(info->chip,1) | 0xff00; }
+
+WRITE16_HANDLER( YM2203_control_port_0_lsb_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 0);
+	if (ACCESSING_BITS_0_7)
+		YM2203Write(info->chip,0,data);
+}
+WRITE16_HANDLER( YM2203_control_port_1_lsb_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 1);
+	if (ACCESSING_BITS_0_7)
+		YM2203Write(info->chip,0,data);
+}
+WRITE16_HANDLER( YM2203_control_port_2_lsb_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 2);
+	if (ACCESSING_BITS_0_7)
+		YM2203Write(info->chip,0,data);
+}
+WRITE16_HANDLER( YM2203_control_port_3_lsb_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 3);
+	if (ACCESSING_BITS_0_7)
+		YM2203Write(info->chip,0,data);
+}
+WRITE16_HANDLER( YM2203_control_port_4_lsb_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 4);
+	if (ACCESSING_BITS_0_7)
+		YM2203Write(info->chip,0,data);
+}
+
+WRITE16_HANDLER( YM2203_write_port_0_lsb_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 0);
+	if (ACCESSING_BITS_0_7)
+		YM2203Write(info->chip,1,data);
+}
+WRITE16_HANDLER( YM2203_write_port_1_lsb_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 1);
+	if (ACCESSING_BITS_0_7)
+		YM2203Write(info->chip,1,data);
+}
+WRITE16_HANDLER( YM2203_write_port_2_lsb_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 2);
+	if (ACCESSING_BITS_0_7)
+		YM2203Write(info->chip,1,data);
+}
+WRITE16_HANDLER( YM2203_write_port_3_lsb_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 3);
+	if (ACCESSING_BITS_0_7)
+		YM2203Write(info->chip,1,data);
+}
+WRITE16_HANDLER( YM2203_write_port_4_lsb_w )
+{
+	struct ym2203_info *info = sndti_token(SOUND_YM2203, 4);
+	if (ACCESSING_BITS_0_7)
+		YM2203Write(info->chip,1,data);
+}
+
+
+WRITE8_HANDLER( YM2203_word_0_w )
+{
+	if (offset)
+		YM2203_write_port_0_w(machine,0,data);
+	else
+		YM2203_control_port_0_w(machine,0,data);
+}
+
+WRITE8_HANDLER( YM2203_word_1_w )
+{
+	if (offset)
+		YM2203_write_port_1_w(machine,0,data);
+	else
+		YM2203_control_port_1_w(machine,0,data);
+}
+
+
+
 
 
 /**************************************************************************
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( ym2203 )
+static void ym2203_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void ym2203_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(ym2203_state);					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( ym2203 );		break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( ym2203 );		break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( ym2203 );		break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = ym2203_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = ym2203_start;				break;
+		case SNDINFO_PTR_STOP:							info->stop = ym2203_stop;				break;
+		case SNDINFO_PTR_RESET:							info->reset = ym2203_reset;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "YM2203");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Yamaha FM");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "YM2203";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Yamaha FM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }

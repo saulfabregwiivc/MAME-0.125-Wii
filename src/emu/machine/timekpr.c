@@ -1,18 +1,15 @@
 /*
  * STmicroelectronics TIMEKEEPER SRAM
  *
- * Supports:
- *           M48T02
- *           M48T35
- *           M48T58
- *           MK48T08
+ * Supports: MK48T08, M48T02 & M48T58
  *
  */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "machine/timekpr.h"
 
-typedef struct
+struct timekeeper_chip
 {
 	UINT8 control;
 	UINT8 seconds;
@@ -24,8 +21,7 @@ typedef struct
 	UINT8 year;
 	UINT8 century;
 	UINT8 *data;
-	UINT8 *default_data;
-	const device_config *device;
+	int type;
 	int size;
 	int offset_control;
 	int offset_seconds;
@@ -37,7 +33,9 @@ typedef struct
 	int offset_year;
 	int offset_century;
 	int offset_flags;
-} timekeeper_state;
+};
+
+static struct timekeeper_chip timekeeper[ MAX_TIMEKEEPER_CHIPS ];
 
 #define MASK_SECONDS ( 0x7f )
 #define MASK_MINUTES ( 0x7f )
@@ -56,8 +54,8 @@ typedef struct
 #define SECONDS_ST ( 0x80 )
 
 #define DAY_FT ( 0x40 ) /* not emulated */
-#define DAY_CEB ( 0x20 ) /* M48T35/M48T58 */
-#define DAY_CB ( 0x10 ) /* M48T35/M48T58 */
+#define DAY_CEB ( 0x20 ) /* M48T58 */
+#define DAY_CB ( 0x10 ) /* M48T58 */
 
 #define DATE_BLE ( 0x80 ) /* M48T58: not emulated */
 #define DATE_BL ( 0x40 ) /* M48T58: not emulated */
@@ -105,7 +103,7 @@ static void counter_to_ram( UINT8 *data, int offset, int counter )
 	}
 }
 
-static void counters_to_ram( timekeeper_state *c )
+static void counters_to_ram( struct timekeeper_chip *c )
 {
 	counter_to_ram( c->data, c->offset_control, c->control );
 	counter_to_ram( c->data, c->offset_seconds, c->seconds );
@@ -127,8 +125,10 @@ static int counter_from_ram( UINT8 *data, int offset )
 	return 0;
 }
 
-static void counters_from_ram( timekeeper_state *c )
+static void counters_from_ram( int chip )
 {
+	struct timekeeper_chip *c = &timekeeper[ chip ];
+
 	c->control = counter_from_ram( c->data, c->offset_control );
 	c->seconds = counter_from_ram( c->data, c->offset_seconds );
 	c->minutes = counter_from_ram( c->data, c->offset_minutes );
@@ -142,7 +142,7 @@ static void counters_from_ram( timekeeper_state *c )
 
 static TIMER_CALLBACK( timekeeper_tick )
 {
-	timekeeper_state *c = (timekeeper_state *) ptr;
+	struct timekeeper_chip *c = ptr;
 
 	int carry;
 
@@ -200,14 +200,9 @@ static TIMER_CALLBACK( timekeeper_tick )
 	if( carry )
 	{
 		carry = inc_bcd( &c->century, MASK_CENTURY, 0x00, 0x99 );
-
-		if( c->device->type == M48T35 ||
-			c->device->type == M48T58 )
+		if( c->type == TIMEKEEPER_M48T58 && ( c->day & DAY_CEB ) != 0 )
 		{
-			if( ( c->day & DAY_CEB ) != 0 )
-			{
-				c->day ^= DAY_CB;
-			}
+			c->day ^= DAY_CB;
 		}
 	}
 
@@ -217,88 +212,87 @@ static TIMER_CALLBACK( timekeeper_tick )
 	}
 }
 
-/*-------------------------------------------------
-    get_safe_token - makes sure that the passed
-    in device is the right type
--------------------------------------------------*/
-
-INLINE timekeeper_state *get_safe_token(const device_config *device)
+void timekeeper_init( int chip, int type, UINT8 *data )
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
- 	assert((device->type == M48T02) ||
-		   (device->type == M48T35) ||
-		   (device->type == M48T58) ||
-		   (device->type == MK48T08));
-
-	return (timekeeper_state *)device->token;
-}
-
-/* memory handlers */
-
-WRITE8_DEVICE_HANDLER( timekeeper_w )
-{
-	timekeeper_state *c = get_safe_token(device);
-
-	if( offset == c->offset_control )
-	{
-		if( ( c->control & CONTROL_W ) != 0 &&
-			( data & CONTROL_W ) == 0 )
-		{
-			counters_from_ram( c );
-		}
-		c->control = data;
-	}
-	else if( offset == c->offset_day )
-	{
-		if( c->device->type == M48T35 ||
-			c->device->type == M48T58 )
-		{
-			c->day = ( c->day & ~DAY_CEB ) | ( data & DAY_CEB );
-		}
-	}
-	else if( offset == c->offset_date && c->device->type == M48T58 )
-	{
-		data &= ~DATE_BL;
-	}
-	else if( offset == c->offset_flags && c->device->type == MK48T08 )
-	{
-		data &= ~FLAGS_BL;
-	}
-
-//  logerror( "%s: timekeeper_write( %s, %04x, %02x )\n", cpuexec_describe_context(machine), c->device->tag, offset, data );
-	c->data[ offset ] = data;
-}
-
-READ8_DEVICE_HANDLER( timekeeper_r )
-{
-	timekeeper_state *c = get_safe_token(device);
-	UINT8 data = c->data[ offset ];
-//  logerror( "%s: timekeeper_read( %s, %04x ) %02x\n", cpuexec_describe_context(machine), c->device->tag, offset, data );
-	return data;
-}
-
-/*-------------------------------------------------
-    device start callback
--------------------------------------------------*/
-
-static DEVICE_START(timekeeper)
-{
-	timekeeper_state *c = get_safe_token(device);
 	emu_timer *timer;
 	attotime duration;
 	mame_system_time systime;
+	struct timekeeper_chip *c;
 
-	/* validate some basic stuff */
-	assert(device != NULL);
-//  assert(device->static_config != NULL);
-	assert(device->inline_config == NULL);
-	assert(device->machine != NULL);
-	assert(device->machine->config != NULL);
+	if( chip >= MAX_TIMEKEEPER_CHIPS )
+	{
+		logerror( "timekeeper_init( %d ) invalid chip\n", chip );
+		return;
+	}
+	c = &timekeeper[ chip ];
 
-	mame_get_base_datetime(device->machine, &systime);
+	c->type = type;
 
-	c->device = device;
+	switch( c->type )
+	{
+	case TIMEKEEPER_M48T02:
+		c->offset_control = 0x7f8;
+		c->offset_seconds = 0x7f9;
+		c->offset_minutes = 0x7fa;
+		c->offset_hours = 0x7fb;
+		c->offset_day = 0x7fc;
+		c->offset_date = 0x7fd;
+		c->offset_month = 0x7fe;
+		c->offset_year = 0x7ff;
+		c->offset_century = -1;
+		c->offset_flags = -1;
+		c->size = 0x800;
+		break;
+	case TIMEKEEPER_M48T58:
+		c->offset_control = 0x1ff8;
+		c->offset_seconds = 0x1ff9;
+		c->offset_minutes = 0x1ffa;
+		c->offset_hours = 0x1ffb;
+		c->offset_day = 0x1ffc;
+		c->offset_date = 0x1ffd;
+		c->offset_month = 0x1ffe;
+		c->offset_year = 0x1fff;
+		c->offset_century = -1;
+		c->offset_flags = -1;
+		c->size = 0x2000;
+		break;
+	case TIMEKEEPER_MK48T08:
+		c->offset_control = 0x1ff8;
+		c->offset_seconds = 0x1ff9;
+		c->offset_minutes = 0x1ffa;
+		c->offset_hours = 0x1ffb;
+		c->offset_day = 0x1ffc;
+		c->offset_date = 0x1ffd;
+		c->offset_month = 0x1ffe;
+		c->offset_year = 0x1fff;
+		c->offset_century = 0x1ff1;
+		c->offset_flags = 0x1ff0;
+		c->size = 0x2000;
+		break;
+	case TIMEKEEPER_MIDZEUS2:
+		c->offset_control = 0x7ff8;
+		c->offset_seconds = 0x7ff9;
+		c->offset_minutes = 0x7ffa;
+		c->offset_hours = 0x7ffb;
+		c->offset_day = 0x7ffc;
+		c->offset_date = 0x7ffd;
+		c->offset_month = 0x7ffe;
+		c->offset_year = 0x7fff;
+		c->offset_century = -1;
+		c->offset_flags = -1;
+		c->size = 0x8000;
+		break;
+	}
+
+	if( data == NULL )
+	{
+		data = auto_malloc( c->size );
+		memset( data, 0xff, c->size );
+	}
+	c->data = data;
+
+	mame_get_base_datetime(Machine, &systime);
+
 	c->control = 0;
 	c->seconds = make_bcd( systime.local_time.second );
 	c->minutes = make_bcd( systime.local_time.minute );
@@ -308,117 +302,32 @@ static DEVICE_START(timekeeper)
 	c->month = make_bcd( systime.local_time.month + 1 );
 	c->year = make_bcd( systime.local_time.year % 100 );
 	c->century = make_bcd( systime.local_time.year / 100 );
-	c->data = auto_alloc_array( device->machine, UINT8, c->size );
 
-	c->default_data = device->region;
-	if (c->default_data != NULL)
-	{
-		assert( device->regionbytes == c->size );
-	}
+	state_save_register_item( "timekeeper", chip, c->control );
+	state_save_register_item( "timekeeper", chip, c->seconds );
+	state_save_register_item( "timekeeper", chip, c->minutes );
+	state_save_register_item( "timekeeper", chip, c->hours );
+	state_save_register_item( "timekeeper", chip, c->day );
+	state_save_register_item( "timekeeper", chip, c->date );
+	state_save_register_item( "timekeeper", chip, c->month );
+	state_save_register_item( "timekeeper", chip, c->year );
+	state_save_register_item( "timekeeper", chip, c->century );
+	state_save_register_item_pointer( "timekeeper", chip, c->data, c->size );
 
-	state_save_register_device_item( device, 0, c->control );
-	state_save_register_device_item( device, 0, c->seconds );
-	state_save_register_device_item( device, 0, c->minutes );
-	state_save_register_device_item( device, 0, c->hours );
-	state_save_register_device_item( device, 0, c->day );
-	state_save_register_device_item( device, 0, c->date );
-	state_save_register_device_item( device, 0, c->month );
-	state_save_register_device_item( device, 0, c->year );
-	state_save_register_device_item( device, 0, c->century );
-	state_save_register_device_item_pointer( device, 0, c->data, c->size );
-
-	timer = timer_alloc( device->machine, timekeeper_tick, c );
+	timer = timer_alloc( timekeeper_tick, c );
 	duration = ATTOTIME_IN_SEC(1);
 	timer_adjust_periodic( timer, duration, 0, duration );
 }
 
-static DEVICE_START(m48t02)
+static void timekeeper_nvram( int chip, mame_file *file, int read_or_write )
 {
-	timekeeper_state *c = get_safe_token(device);
-
-	c->offset_control = 0x7f8;
-	c->offset_seconds = 0x7f9;
-	c->offset_minutes = 0x7fa;
-	c->offset_hours = 0x7fb;
-	c->offset_day = 0x7fc;
-	c->offset_date = 0x7fd;
-	c->offset_month = 0x7fe;
-	c->offset_year = 0x7ff;
-	c->offset_century = -1;
-	c->offset_flags = -1;
-	c->size = 0x800;
-
-	DEVICE_START_CALL( timekeeper );
-}
-
-static DEVICE_START(m48t35)
-{
-	timekeeper_state *c = get_safe_token(device);
-
-	c->offset_control = 0x7ff8;
-	c->offset_seconds = 0x7ff9;
-	c->offset_minutes = 0x7ffa;
-	c->offset_hours = 0x7ffb;
-	c->offset_day = 0x7ffc;
-	c->offset_date = 0x7ffd;
-	c->offset_month = 0x7ffe;
-	c->offset_year = 0x7fff;
-	c->offset_century = -1;
-	c->offset_flags = -1;
-	c->size = 0x8000;
-
-	DEVICE_START_CALL( timekeeper );
-}
-
-static DEVICE_START(m48t58)
-{
-	timekeeper_state *c = get_safe_token(device);
-
-	c->offset_control = 0x1ff8;
-	c->offset_seconds = 0x1ff9;
-	c->offset_minutes = 0x1ffa;
-	c->offset_hours = 0x1ffb;
-	c->offset_day = 0x1ffc;
-	c->offset_date = 0x1ffd;
-	c->offset_month = 0x1ffe;
-	c->offset_year = 0x1fff;
-	c->offset_century = -1;
-	c->offset_flags = -1;
-	c->size = 0x2000;
-
-	DEVICE_START_CALL( timekeeper );
-}
-
-static DEVICE_START(mk48t08)
-{
-	timekeeper_state *c = get_safe_token(device);
-
-	c->offset_control = 0x1ff8;
-	c->offset_seconds = 0x1ff9;
-	c->offset_minutes = 0x1ffa;
-	c->offset_hours = 0x1ffb;
-	c->offset_day = 0x1ffc;
-	c->offset_date = 0x1ffd;
-	c->offset_month = 0x1ffe;
-	c->offset_year = 0x1fff;
-	c->offset_century = 0x1ff1;
-	c->offset_flags = 0x1ff0;
-	c->size = 0x2000;
-
-	DEVICE_START_CALL( timekeeper );
-}
-
-/*-------------------------------------------------
-    device reset callback
--------------------------------------------------*/
-
-static DEVICE_RESET(timekeeper)
-{
-}
-
-static DEVICE_NVRAM(timekeeper)
-{
-	timekeeper_state *c = get_safe_token(device);
+	struct timekeeper_chip *c;
+	if( chip >= MAX_TIMEKEEPER_CHIPS )
+	{
+		logerror( "timekeeper_nvram( %d ) invalid chip\n", chip );
+		return;
+	}
+	c = &timekeeper[ chip ];
 
 	if( read_or_write )
 	{
@@ -430,102 +339,171 @@ static DEVICE_NVRAM(timekeeper)
 		{
 			mame_fread( file, c->data, c->size );
 		}
-		else
-		{
-			if( c->default_data != NULL )
-			{
-				memcpy( c->data, c->default_data, c->size );
-			}
-			else
-			{
-				memset( c->data, 0xff, c->size );
-			}
-		}
-
 		counters_to_ram( c );
 	}
 }
 
-/*-------------------------------------------------
-    device get info callback
--------------------------------------------------*/
+NVRAM_HANDLER( timekeeper_0 ) { timekeeper_nvram( 0, file, read_or_write ); }
 
-static DEVICE_GET_INFO(timekeeper)
+static UINT8 timekeeper_read( UINT32 chip, offs_t offset )
 {
-	switch (state)
+	UINT8 data;
+	struct timekeeper_chip *c;
+	if( chip >= MAX_TIMEKEEPER_CHIPS )
 	{
-		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:			info->i = sizeof(timekeeper_state); break;
-		case DEVINFO_INT_INLINE_CONFIG_BYTES:	info->i = 0; break; // sizeof(timekeeper_config)
-		case DEVINFO_INT_CLASS:					info->i = DEVICE_CLASS_PERIPHERAL; break;
+		logerror( "%08x: timekeeper_read( %d, %04x ) chip out of range\n", activecpu_get_pc(), chip, offset );
+		return 0;
+	}
+	c = &timekeeper[ chip ];
 
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:					info->start = DEVICE_START_NAME(timekeeper); break;
-		case DEVINFO_FCT_STOP:					/* nothing */ break;
-		case DEVINFO_FCT_RESET:					info->reset = DEVICE_RESET_NAME(timekeeper); break;
-		case DEVINFO_FCT_NVRAM:					info->nvram = DEVICE_NVRAM_NAME(timekeeper); break;
+	data = c->data[ offset ];
+//  logerror( "%08x: timekeeper_read( %d, %04x ) %02x\n", activecpu_get_pc(), chip, offset, data );
+	return data;
+}
 
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:					strcpy(info->s, "Timekeeper"); break;
-		case DEVINFO_STR_FAMILY:				strcpy(info->s, "EEPROM"); break;
-		case DEVINFO_STR_VERSION:				strcpy(info->s, "1.0"); break;
-		case DEVINFO_STR_SOURCE_FILE:			strcpy(info->s, __FILE__); break;
-		case DEVINFO_STR_CREDITS:				strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+static void timekeeper_write( UINT32 chip, offs_t offset, UINT8 data )
+{
+	struct timekeeper_chip *c;
+	if( chip >= MAX_TIMEKEEPER_CHIPS )
+	{
+		logerror( "%08x: timekeeper_write( %d, %04x, %02x ) chip out of range\n", activecpu_get_pc(), chip, offset, data );
+		return;
+	}
+	c = &timekeeper[ chip ];
+
+	if( offset == c->offset_control )
+	{
+		if( ( c->control & CONTROL_W ) != 0 &&
+			( data & CONTROL_W ) == 0 )
+		{
+			counters_from_ram( chip );
+		}
+		c->control = data;
+	}
+	else if( c->type == TIMEKEEPER_M48T58 && offset == c->offset_day )
+	{
+		c->day = ( c->day & ~DAY_CEB ) | ( data & DAY_CEB );
+	}
+	else if( c->type == TIMEKEEPER_M48T58 && offset == c->offset_date )
+	{
+		data &= ~DATE_BL;
+	}
+	else if( c->type == TIMEKEEPER_MK48T08 && offset == c->offset_flags )
+	{
+		data &= ~FLAGS_BL;
+	}
+
+//  logerror( "%08x: timekeeper_write( %d, %04x, %02x )\n", activecpu_get_pc(), chip, offset, data );
+	c->data[ offset ] = data;
+}
+
+/* 8bit memory handlers */
+
+READ8_HANDLER( timekeeper_0_r )
+{
+	return timekeeper_read(0, offset);
+}
+
+WRITE8_HANDLER( timekeeper_0_w )
+{
+	timekeeper_write(0, offset, data);
+}
+
+/* 16bit memory handlers */
+
+static UINT16 timekeeper_msb16_read( UINT32 chip, offs_t offset, UINT16 mem_mask )
+{
+	UINT16 data = 0;
+	if( ACCESSING_BITS_8_15 )
+	{
+		data |= timekeeper_read( chip, offset ) << 8;
+	}
+	return data;
+}
+
+static void timekeeper_msb16_write( UINT32 chip, offs_t offset, UINT16 data, UINT16 mem_mask )
+{
+	if( ACCESSING_BITS_8_15 )
+	{
+		timekeeper_write( chip, offset, data >> 8 );
 	}
 }
 
-DEVICE_GET_INFO( m48t02 )
+READ16_HANDLER( timekeeper_0_msb16_r ) { return timekeeper_msb16_read( 0, offset, mem_mask ); }
+WRITE16_HANDLER( timekeeper_0_msb16_w ) { timekeeper_msb16_write( 0, offset, data, mem_mask ); }
+
+/* 32bit memory handlers */
+
+static UINT32 timekeeper_32be_read( UINT32 chip, offs_t offset, UINT32 mem_mask )
 {
-	switch (state)
+	UINT32 data = 0;
+	if( ACCESSING_BITS_24_31 )
 	{
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "M48T02");					break;
+		data |= timekeeper_read( chip, ( offset * 4 ) + 0 ) << 24;
+	}
+	if( ACCESSING_BITS_16_23 )
+	{
+		data |= timekeeper_read( chip, ( offset * 4 ) + 1 ) << 16;
+	}
+	if( ACCESSING_BITS_8_15 )
+	{
+		data |= timekeeper_read( chip, ( offset * 4 ) + 2 ) << 8;
+	}
+	if( ACCESSING_BITS_0_7 )
+	{
+		data |= timekeeper_read( chip, ( offset * 4 ) + 3 ) << 0;
+	}
+	return data;
+}
 
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(m48t02);	break;
-
-		default: 										DEVICE_GET_INFO_CALL(timekeeper);			break;
+static void timekeeper_32be_write( UINT32 chip, offs_t offset, UINT32 data, UINT32 mem_mask )
+{
+	if( ACCESSING_BITS_24_31 )
+	{
+		timekeeper_write( chip, ( offset * 4 ) + 0, data >> 24 );
+	}
+	if( ACCESSING_BITS_16_23 )
+	{
+		timekeeper_write( chip, ( offset * 4 ) + 1, data >> 16 );
+	}
+	if( ACCESSING_BITS_8_15 )
+	{
+		timekeeper_write( chip, ( offset * 4 ) + 2, data >> 8 );
+	}
+	if( ACCESSING_BITS_0_7 )
+	{
+		timekeeper_write( chip, ( offset * 4 ) + 3, data >> 0 );
 	}
 }
 
-DEVICE_GET_INFO( m48t35 )
+READ32_HANDLER( timekeeper_0_32be_r ) { return timekeeper_32be_read( 0, offset, mem_mask ); }
+WRITE32_HANDLER( timekeeper_0_32be_w ) { timekeeper_32be_write( 0, offset, data, mem_mask ); }
+
+static UINT32 timekeeper_32le_lsb16_read( UINT32 chip, offs_t offset, UINT32 mem_mask )
 {
-	switch (state)
+	UINT32 data = 0;
+	if( ACCESSING_BITS_0_7 )
 	{
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "M48T35");					break;
+		data |= timekeeper_read( chip, ( offset * 2 ) + 0 ) << 0;
+	}
+	if( ACCESSING_BITS_16_23 )
+	{
+		data |= timekeeper_read( chip, ( offset * 2 ) + 1 ) << 16;
+	}
+	return data;
+}
 
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(m48t35);	break;
-
-		default: 										DEVICE_GET_INFO_CALL(timekeeper);			break;
+static void timekeeper_32le_lsb16_write( UINT32 chip, offs_t offset, UINT32 data, UINT32 mem_mask )
+{
+	if( ACCESSING_BITS_0_7 )
+	{
+		timekeeper_write( chip, ( offset * 2 ) + 0, data >> 0 );
+	}
+	if( ACCESSING_BITS_16_23 )
+	{
+		timekeeper_write( chip, ( offset * 2 ) + 1, data >> 16 );
 	}
 }
 
-DEVICE_GET_INFO( m48t58 )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "M48T58");					break;
-
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(m48t58);	break;
-
-		default: 										DEVICE_GET_INFO_CALL(timekeeper);			break;
-	}
-}
-
-DEVICE_GET_INFO( mk48t08 )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "MK48T08");					break;
-
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(mk48t08);	break;
-
-		default: 										DEVICE_GET_INFO_CALL(timekeeper);			break;
-	}
-}
+READ32_HANDLER( timekeeper_0_32le_lsb16_r ) { return timekeeper_32le_lsb16_read( 0, offset, mem_mask ); }
+WRITE32_HANDLER( timekeeper_0_32le_lsb16_w ) { timekeeper_32le_lsb16_write( 0, offset, data, mem_mask ); }

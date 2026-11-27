@@ -31,29 +31,18 @@ static int horiz_scroll_high=0;
 static int rear_horiz_scroll_low=0;
 static int rear_horiz_scroll_high=0;
 static int rear_color=0;
-static int rear_disable;
+static int rear_disable=1;
 
-static int rear_refresh;
+static int rear_refresh=1;
 
 static bitmap_t *bg_bitmap;
 
 
 VIDEO_START( vigilant )
 {
-	bg_bitmap = auto_bitmap_alloc(machine,512*4,256,video_screen_get_format(machine->primary_screen));
+	bg_bitmap = auto_bitmap_alloc(512*4,256,video_screen_get_format(machine->primary_screen));
 }
 
-
-VIDEO_RESET( vigilant )
-{
-	horiz_scroll_low = 0;
-	horiz_scroll_high = 0;
-	rear_horiz_scroll_low = 0;
-	rear_horiz_scroll_high = 0;
-	rear_color = 0;
-	rear_disable = 1;
-	rear_refresh = 1;
-}
 
 
 /***************************************************************************
@@ -77,12 +66,13 @@ static void update_background(running_machine *machine)
 		{
 			for( col=0; col<512; col+=32 )
 			{
-				drawgfx_opaque(bg_bitmap,
-						0,machine->gfx[2],
+				drawgfx(bg_bitmap,
+						machine->gfx[2],
 						charcode,
 						row < 128 ? 0 : 1,
 						0,0,
-						512*page + col,row);
+						512*page + col,row,
+						0,TRANSPARENCY_NONE,0);
 				charcode++;
 			}
 		}
@@ -119,7 +109,7 @@ WRITE8_HANDLER( vigilant_paletteram_w )
 	g = (paletteram[bank + offset + 0x100] << 3) & 0xFF;
 	b = (paletteram[bank + offset + 0x200] << 3) & 0xFF;
 
-	palette_set_color(space->machine, (bank >> 2) + offset,MAKE_RGB(r,g,b));
+	palette_set_color(machine, (bank >> 2) + offset,MAKE_RGB(r,g,b));
 }
 
 
@@ -201,11 +191,12 @@ static void draw_foreground(running_machine *machine, bitmap_t *bitmap, const re
 				{
 					sx = (sx + scroll) & 0x1ff;
 
-					drawgfx_transmask(bitmap,&bottomvisiblearea,machine->gfx[0],
+					drawgfx(bitmap,machine->gfx[0],
 							tile_number,
 							color,
 							0,0,
-							sx,sy,0x00ff);
+							sx,sy,
+							&bottomvisiblearea,TRANSPARENCY_PENS,0x00ff);
 				}
 			}
 		}
@@ -214,12 +205,12 @@ static void draw_foreground(running_machine *machine, bitmap_t *bitmap, const re
 			if (sy >= 48)
 				sx = (sx + scroll) & 0x1ff;
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 					tile_number,
 					color,
 					0,0,
 					sx,sy,
-					(opaque || color >= 4) ? -1 : 0);
+					cliprect,(opaque || color >= 4) ? TRANSPARENCY_NONE : TRANSPARENCY_PEN,0);
 		}
 	}
 }
@@ -267,36 +258,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			if (flipy) c += h-1-y;
 			else c += y;
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 					c,
 					color,
 					flipx,flipy,
-					sx,sy + 16*y,0);
+					sx,sy + 16*y,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
-}
-
-VIDEO_UPDATE( kikcubic )
-{
-	int offs;
-
-	for (offs = 0; offs<videoram_size; offs+=2 )
-	{
-		int sy = 8 * ((offs/2) / 64);
-		int sx = 8 * ((offs/2) % 64);
-		int attributes = videoram[offs+1];
-		int color = (attributes & 0xF0) >> 4;
-		int tile_number = videoram[offs] | ((attributes & 0x0F) << 8);
-
-		drawgfx_opaque(bitmap,cliprect,screen->machine->gfx[0],
-				tile_number,
-				color,
-				0,0,
-				sx,sy);
-	}
-
-	draw_sprites(screen->machine,bitmap,cliprect);
-	return 0;
 }
 
 VIDEO_UPDATE( vigilant )
@@ -335,5 +304,30 @@ VIDEO_UPDATE( vigilant )
 		draw_sprites(screen->machine,bitmap,&bottomvisiblearea);
 		draw_foreground(screen->machine,bitmap,cliprect,1,0); // priority tiles
 	}
+	return 0;
+}
+
+VIDEO_UPDATE( kikcubic )
+{
+	int offs;
+
+
+	for (offs = 0; offs<videoram_size; offs+=2 )
+	{
+		int sy = 8 * ((offs/2) / 64);
+		int sx = 8 * ((offs/2) % 64);
+		int attributes = videoram[offs+1];
+		int color = (attributes & 0xF0) >> 4;
+		int tile_number = videoram[offs] | ((attributes & 0x0F) << 8);
+
+		drawgfx(bitmap,screen->machine->gfx[0],
+				tile_number,
+				color,
+				0,0,
+				sx,sy,
+				cliprect,TRANSPARENCY_NONE,0);
+	}
+
+	draw_sprites(screen->machine,bitmap,cliprect);
 	return 0;
 }

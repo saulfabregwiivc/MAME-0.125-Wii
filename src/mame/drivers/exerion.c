@@ -14,7 +14,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "exerion.h"
 #include "sound/ay8910.h"
 
@@ -32,14 +31,14 @@ static UINT8 *exerion_ram;
 static READ8_HANDLER( exerion_port01_r )
 {
 	/* the cocktail flip bit muxes between ports 0 and 1 */
-	return exerion_cocktail_flip ? input_port_read(space->machine, "IN1") : input_port_read(space->machine, "IN0");
+	return exerion_cocktail_flip ? input_port_read_indexed(machine, 1) : input_port_read_indexed(machine, 0);
 }
 
 
 static INPUT_CHANGED( coin_inserted )
 {
 	/* coin insertion causes an NMI */
-	cputag_set_input_line(field->port->machine, "maincpu", INPUT_LINE_NMI, newval ? CLEAR_LINE : ASSERT_LINE);
+	cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, newval ? CLEAR_LINE : ASSERT_LINE);
 }
 
 
@@ -55,17 +54,17 @@ static INPUT_CHANGED( coin_inserted )
 static UINT8 porta;
 static UINT8 portb;
 
-static READ8_DEVICE_HANDLER( exerion_porta_r )
+static READ8_HANDLER( exerion_porta_r )
 {
 	porta ^= 0x40;
 	return porta;
 }
 
 
-static WRITE8_DEVICE_HANDLER( exerion_portb_w )
+static WRITE8_HANDLER( exerion_portb_w )
 {
 	/* pull the expected value from the ROM */
-	porta = memory_region(device->machine, "maincpu")[0x5f76];
+	porta = memory_region(REGION_CPU1)[0x5f76];
 	portb = data;
 
 	logerror("Port B = %02X\n", data);
@@ -74,8 +73,8 @@ static WRITE8_DEVICE_HANDLER( exerion_portb_w )
 
 static READ8_HANDLER( exerion_protection_r )
 {
-	if (cpu_get_pc(space->cpu) == 0x4143)
-		return memory_region(space->machine, "maincpu")[0x33c0 + (exerion_ram[0xd] << 2) + offset];
+	if (activecpu_get_pc() == 0x4143)
+		return memory_region(REGION_CPU1)[0x33c0 + (exerion_ram[0xd] << 2) + offset];
 	else
 		return exerion_ram[0x8 + offset];
 }
@@ -96,13 +95,15 @@ static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x8800, 0x887f) AM_RAM AM_BASE(&spriteram) AM_SIZE(&spriteram_size)
 	AM_RANGE(0x8800, 0x8bff) AM_RAM
 	AM_RANGE(0xa000, 0xa000) AM_READ(exerion_port01_r)
-	AM_RANGE(0xa800, 0xa800) AM_READ_PORT("DSW0")
-	AM_RANGE(0xb000, 0xb000) AM_READ_PORT("DSW1")
+	AM_RANGE(0xa800, 0xa800) AM_READ(input_port_2_r)
+	AM_RANGE(0xb000, 0xb000) AM_READ(input_port_3_r)
 	AM_RANGE(0xc000, 0xc000) AM_WRITE(exerion_videoreg_w)
 	AM_RANGE(0xc800, 0xc800) AM_WRITE(soundlatch_w)
-	AM_RANGE(0xd000, 0xd001) AM_DEVWRITE("ay1", ay8910_address_data_w)
-	AM_RANGE(0xd800, 0xd801) AM_DEVWRITE("ay2", ay8910_address_data_w)
-	AM_RANGE(0xd802, 0xd802) AM_DEVREAD("ay2", ay8910_r)
+	AM_RANGE(0xd000, 0xd000) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0xd001, 0xd001) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0xd800, 0xd800) AM_WRITE(AY8910_control_port_1_w)
+	AM_RANGE(0xd801, 0xd801) AM_WRITE(AY8910_write_port_1_w)
+	AM_RANGE(0xd802, 0xd802) AM_READ(AY8910_read_port_1_r)
 ADDRESS_MAP_END
 
 
@@ -130,7 +131,7 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( exerion )
-	PORT_START("IN0")      /* player 1 inputs (muxed on 0xa000) */
+	PORT_START_TAG("IN0")      /* player 1 inputs (muxed on 0xa000) */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(1)
@@ -140,7 +141,7 @@ static INPUT_PORTS_START( exerion )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START2 )
 
-	PORT_START("IN1")      /* player 2 inputs (muxed on 0xa000) */
+	PORT_START_TAG("IN1")      /* player 2 inputs (muxed on 0xa000) */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(2)
@@ -150,7 +151,7 @@ static INPUT_PORTS_START( exerion )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START2 )
 
-	PORT_START("DSW0")      /* dip switches (0xa800) */
+	PORT_START_TAG("DSW0")      /* dip switches (0xa800) */
 	PORT_DIPNAME( 0x07, 0x02, DEF_STR( Lives ) )
 	PORT_DIPSETTING(    0x00, "1" )
 	PORT_DIPSETTING(    0x01, "2" )
@@ -173,7 +174,7 @@ static INPUT_PORTS_START( exerion )
 	PORT_DIPSETTING(    0x00, DEF_STR( Upright ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( Cocktail ) )
 
-	PORT_START("DSW1")      /* dip switches/VBLANK (0xb000) */
+	PORT_START_TAG("DSW1")      /* dip switches/VBLANK (0xb000) */
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_VBLANK )
 	PORT_DIPNAME( 0x02, 0x00, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
@@ -185,7 +186,7 @@ static INPUT_PORTS_START( exerion )
 	PORT_DIPSETTING(    0x0c, DEF_STR( 1C_4C ) )
 	PORT_BIT( 0xf0, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("COIN")
+	PORT_START_TAG("COIN")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_CHANGED(coin_inserted, 0)
 INPUT_PORTS_END
 
@@ -244,9 +245,9 @@ static const gfx_layout bigspritelayout =
 
 
 static GFXDECODE_START( exerion )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,         0, 64 )
-	GFXDECODE_ENTRY( "gfx2", 0, spritelayout,     256, 64 )
-	GFXDECODE_ENTRY( "gfx2", 0, bigspritelayout,  256, 64 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,         0, 64 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, spritelayout,     256, 64 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, bigspritelayout,  256, 64 )
 GFXDECODE_END
 
 
@@ -257,14 +258,14 @@ GFXDECODE_END
  *
  *************************************/
 
-static const ay8910_interface ay8910_config =
+static const struct AY8910interface ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_HANDLER(exerion_porta_r),
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_HANDLER(exerion_portb_w)
+	exerion_porta_r,
+	NULL,
+	NULL,
+	exerion_portb_w
 };
 
 
@@ -277,14 +278,14 @@ static const ay8910_interface ay8910_config =
 
 static MACHINE_DRIVER_START( exerion )
 
-	MDRV_CPU_ADD("maincpu", Z80, EXERION_CPU_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(main_map)
+	MDRV_CPU_ADD(Z80, EXERION_CPU_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
 
-	MDRV_CPU_ADD("sub", Z80, EXERION_CPU_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(sub_map)
+	MDRV_CPU_ADD(Z80, EXERION_CPU_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(sub_map,0)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_RAW_PARAMS(EXERION_PIXEL_CLOCK, EXERION_HTOTAL, EXERION_HBEND, EXERION_HBSTART, EXERION_VTOTAL, EXERION_VBEND, EXERION_VBSTART)
 
@@ -298,11 +299,11 @@ static MACHINE_DRIVER_START( exerion )
 	/* audio hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, EXERION_AY8910_CLOCK)
+	MDRV_SOUND_ADD(AY8910, EXERION_AY8910_CLOCK)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 
-	MDRV_SOUND_ADD("ay2", AY8910, EXERION_AY8910_CLOCK)
-	MDRV_SOUND_CONFIG(ay8910_config)
+	MDRV_SOUND_ADD(AY8910, EXERION_AY8910_CLOCK)
+	MDRV_SOUND_CONFIG(ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 MACHINE_DRIVER_END
 
@@ -315,28 +316,28 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( exerion )
-	ROM_REGION( 0x6000, "maincpu", 0 )
+	ROM_REGION( 0x6000, REGION_CPU1, 0 )
 	ROM_LOAD( "exerion.07",   0x0000, 0x2000, CRC(4c78d57d) SHA1(ac702e9ad2bc05493fb1355858667c31c36acfe4) )
 	ROM_LOAD( "exerion.08",   0x2000, 0x2000, CRC(dcadc1df) SHA1(91388f617cfaa4289ca1c84c697fcfdd8834ae15) )
 	ROM_LOAD( "exerion.09",   0x4000, 0x2000, CRC(34cc4d14) SHA1(511c9de038f7bcaf6f7c96f2cbbe50a80673fa72) )
 
-	ROM_REGION( 0x2000, "sub", 0 )     /* 64k for the second CPU */
+	ROM_REGION( 0x2000, REGION_CPU2, 0 )     /* 64k for the second CPU */
 	ROM_LOAD( "exerion.05",   0x0000, 0x2000, CRC(32f6bff5) SHA1(a4d0289f9d1d9eea7ca9a32a0616af48da74b401) )
 
-	ROM_REGION( 0x02000, "gfx1", 0 )
+	ROM_REGION( 0x02000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "exerion.06",   0x00000, 0x2000, CRC(435a85a4) SHA1(f6846bfee11df754405d4d796e7d8ac0321b6eb6) ) /* fg chars */
 
-	ROM_REGION( 0x04000, "gfx2", 0 )
+	ROM_REGION( 0x04000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "exerion.11",   0x00000, 0x2000, CRC(f0633a09) SHA1(8989bcb12abadde34777f7c189cfa6e2dfe92d62) ) /* sprites */
 	ROM_LOAD( "exerion.10",   0x02000, 0x2000, CRC(80312de0) SHA1(4fa3bb9d5c62e41a54e8909f8d3b47637137e913) )
 
-	ROM_REGION( 0x08000, "gfx3", 0 )
+	ROM_REGION( 0x08000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "exerion.03",   0x00000, 0x2000, CRC(790595b8) SHA1(8016ac2394b25db38e962bcff4805380082f6683) ) /* bg data */
 	ROM_LOAD( "exerion.04",   0x02000, 0x2000, CRC(d7abd0b9) SHA1(ca6413ecd324cf84e11b703a4eda2c1e6d28ff15) )
 	ROM_LOAD( "exerion.01",   0x04000, 0x2000, CRC(5bb755cb) SHA1(ec92c518c116a78dbb23381468cefb3f930212cc) )
 	ROM_LOAD( "exerion.02",   0x06000, 0x2000, CRC(a7ecbb70) SHA1(3c359d5bb21290a45d3eb18fea2b1f9439b931be) )
 
-	ROM_REGION( 0x0420, "proms", 0 )
+	ROM_REGION( 0x0420, REGION_PROMS, 0 )
 	ROM_LOAD( "exerion.e1",   0x0000, 0x0020, CRC(2befcc20) SHA1(a24d3f691413378fde545a6ddcef7e5118e74019) ) /* palette */
 	ROM_LOAD( "exerion.i8",   0x0020, 0x0100, CRC(31db0e08) SHA1(1041a778e86d3fe6f057cf40a0a08b30760f3887) ) /* fg char lookup table */
 	ROM_LOAD( "exerion.h10",  0x0120, 0x0100, CRC(63b4c555) SHA1(30243041be4fa77ada71e8b29d721cad51640c29) ) /* sprite lookup table */
@@ -346,27 +347,27 @@ ROM_END
 
 
 ROM_START( exeriont )
-	ROM_REGION( 0x6000, "maincpu", 0 )
+	ROM_REGION( 0x6000, REGION_CPU1, 0 )
 	ROM_LOAD( "prom5.4p",     0x0000, 0x4000, CRC(58b4dc1b) SHA1(3e34d1eda0b0537dac1062e96259d4cc7c64049c) )
 	ROM_LOAD( "prom6.4s",     0x4000, 0x2000, CRC(fca18c2d) SHA1(31077dada3ed4aa2e26af933f589e01e0c71e5cd) )
 
-	ROM_REGION( 0x2000, "sub", 0 )     /* 64k for the second CPU */
+	ROM_REGION( 0x2000, REGION_CPU2, 0 )     /* 64k for the second CPU */
 	ROM_LOAD( "exerion.05",   0x0000, 0x2000, CRC(32f6bff5) SHA1(a4d0289f9d1d9eea7ca9a32a0616af48da74b401) )
 
-	ROM_REGION( 0x02000, "gfx1", 0 )
+	ROM_REGION( 0x02000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "exerion.06",   0x00000, 0x2000, CRC(435a85a4) SHA1(f6846bfee11df754405d4d796e7d8ac0321b6eb6) ) /* fg chars */
 
-	ROM_REGION( 0x04000, "gfx2", 0 )
+	ROM_REGION( 0x04000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "exerion.11",   0x00000, 0x2000, CRC(f0633a09) SHA1(8989bcb12abadde34777f7c189cfa6e2dfe92d62) ) /* sprites */
 	ROM_LOAD( "exerion.10",   0x02000, 0x2000, CRC(80312de0) SHA1(4fa3bb9d5c62e41a54e8909f8d3b47637137e913) )
 
-	ROM_REGION( 0x08000, "gfx3", 0 )
+	ROM_REGION( 0x08000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "exerion.03",   0x00000, 0x2000, CRC(790595b8) SHA1(8016ac2394b25db38e962bcff4805380082f6683) ) /* bg data */
 	ROM_LOAD( "exerion.04",   0x02000, 0x2000, CRC(d7abd0b9) SHA1(ca6413ecd324cf84e11b703a4eda2c1e6d28ff15) )
 	ROM_LOAD( "exerion.01",   0x04000, 0x2000, CRC(5bb755cb) SHA1(ec92c518c116a78dbb23381468cefb3f930212cc) )
 	ROM_LOAD( "exerion.02",   0x06000, 0x2000, CRC(a7ecbb70) SHA1(3c359d5bb21290a45d3eb18fea2b1f9439b931be) )
 
-	ROM_REGION( 0x0420, "proms", 0 )
+	ROM_REGION( 0x0420, REGION_PROMS, 0 )
 	ROM_LOAD( "exerion.e1",   0x0000, 0x0020, CRC(2befcc20) SHA1(a24d3f691413378fde545a6ddcef7e5118e74019) ) /* palette */
 	ROM_LOAD( "exerion.i8",   0x0020, 0x0100, CRC(31db0e08) SHA1(1041a778e86d3fe6f057cf40a0a08b30760f3887) ) /* fg char lookup table */
 	ROM_LOAD( "exerion.h10",  0x0120, 0x0100, CRC(63b4c555) SHA1(30243041be4fa77ada71e8b29d721cad51640c29) ) /* sprite lookup table */
@@ -376,27 +377,27 @@ ROM_END
 
 
 ROM_START( exerionb )
-	ROM_REGION( 0x6000, "maincpu", 0 )
+	ROM_REGION( 0x6000, REGION_CPU1, 0 )
 	ROM_LOAD( "eb5.bin",      0x0000, 0x4000, CRC(da175855) SHA1(11ea46fd1d504e16e5ffc604d74c1ce210d6be1c) )
 	ROM_LOAD( "eb6.bin",      0x4000, 0x2000, CRC(0dbe2eff) SHA1(5b0e5e8453619beec46c4350d1b2ed571fe3dc24) )
 
-	ROM_REGION( 0x2000, "sub", 0 )     /* 64k for the second CPU */
+	ROM_REGION( 0x2000, REGION_CPU2, 0 )     /* 64k for the second CPU */
 	ROM_LOAD( "exerion.05",   0x0000, 0x2000, CRC(32f6bff5) SHA1(a4d0289f9d1d9eea7ca9a32a0616af48da74b401) )
 
-	ROM_REGION( 0x02000, "gfx1", 0 )
+	ROM_REGION( 0x02000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "exerion.06",   0x00000, 0x2000, CRC(435a85a4) SHA1(f6846bfee11df754405d4d796e7d8ac0321b6eb6) ) /* fg chars */
 
-	ROM_REGION( 0x04000, "gfx2", 0 )
+	ROM_REGION( 0x04000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "exerion.11",   0x00000, 0x2000, CRC(f0633a09) SHA1(8989bcb12abadde34777f7c189cfa6e2dfe92d62) ) /* sprites */
 	ROM_LOAD( "exerion.10",   0x02000, 0x2000, CRC(80312de0) SHA1(4fa3bb9d5c62e41a54e8909f8d3b47637137e913) )
 
-	ROM_REGION( 0x08000, "gfx3", 0 )
+	ROM_REGION( 0x08000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "exerion.03",   0x00000, 0x2000, CRC(790595b8) SHA1(8016ac2394b25db38e962bcff4805380082f6683) ) /* bg data */
 	ROM_LOAD( "exerion.04",   0x02000, 0x2000, CRC(d7abd0b9) SHA1(ca6413ecd324cf84e11b703a4eda2c1e6d28ff15) )
 	ROM_LOAD( "exerion.01",   0x04000, 0x2000, CRC(5bb755cb) SHA1(ec92c518c116a78dbb23381468cefb3f930212cc) )
 	ROM_LOAD( "exerion.02",   0x06000, 0x2000, CRC(a7ecbb70) SHA1(3c359d5bb21290a45d3eb18fea2b1f9439b931be) )
 
-	ROM_REGION( 0x0420, "proms", 0 )
+	ROM_REGION( 0x0420, REGION_PROMS, 0 )
 	ROM_LOAD( "exerion.e1",   0x0000, 0x0020, CRC(2befcc20) SHA1(a24d3f691413378fde545a6ddcef7e5118e74019) ) /* palette */
 	ROM_LOAD( "exerion.i8",   0x0020, 0x0100, CRC(31db0e08) SHA1(1041a778e86d3fe6f057cf40a0a08b30760f3887) ) /* fg char lookup table */
 	ROM_LOAD( "exerion.h10",  0x0120, 0x0100, CRC(63b4c555) SHA1(30243041be4fa77ada71e8b29d721cad51640c29) ) /* sprite lookup table */
@@ -417,12 +418,12 @@ static DRIVER_INIT( exerion )
 	UINT8 *src, *dst, *temp;
 
 	/* allocate some temporary space */
-	temp = alloc_array_or_die(UINT8, 0x10000);
+	temp = malloc_or_die(0x10000);
 
 	/* make a temporary copy of the character data */
 	src = temp;
-	dst = memory_region(machine, "gfx1");
-	length = memory_region_length(machine, "gfx1");
+	dst = memory_region(REGION_GFX1);
+	length = memory_region_length(REGION_GFX1);
 	memcpy(src, dst, length);
 
 	/* decode the characters */
@@ -439,8 +440,8 @@ static DRIVER_INIT( exerion )
 
 	/* make a temporary copy of the sprite data */
 	src = temp;
-	dst = memory_region(machine, "gfx2");
-	length = memory_region_length(machine, "gfx2");
+	dst = memory_region(REGION_GFX2);
+	length = memory_region_length(REGION_GFX2);
 	memcpy(src, dst, length);
 
 	/* decode the sprites */
@@ -462,7 +463,7 @@ static DRIVER_INIT( exerion )
 
 static DRIVER_INIT( exerionb )
 {
-	UINT8 *ram = memory_region(machine, "maincpu");
+	UINT8 *ram = memory_region(REGION_CPU1);
 	int addr;
 
 	/* the program ROMs have data lines D1 and D2 swapped. Decode them. */
@@ -483,4 +484,4 @@ static DRIVER_INIT( exerionb )
 
 GAME( 1983, exerion,  0,       exerion, exerion, exerion,  ROT90, "Jaleco", "Exerion", 0 )
 GAME( 1983, exeriont, exerion, exerion, exerion, exerion,  ROT90, "Jaleco (Taito America license)", "Exerion (Taito)", 0 )
-GAME( 1983, exerionb, exerion, exerion, exerion, exerionb, ROT90, "bootleg", "Exerion (bootleg)", 0 )
+GAME( 1983, exerionb, exerion, exerion, exerion, exerionb, ROT90, "Jaleco", "Exerion (bootleg)", 0 )

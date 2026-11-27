@@ -1,10 +1,9 @@
 /*****************************************************************************
  *
  *   arm7.c
- *   Portable CPU Emulator for 32-bit ARM v3/4/5/6
+ *   Portable ARM7TDMI CPU Emulator
  *
  *   Copyright Steve Ellenoff, all rights reserved.
- *   Thumb, DSP, and MMU support and many bugfixes by R. Belmont and Ryan Holtz.
  *
  *   - This source code is released as freeware for non-commercial purposes.
  *   - You are free to use and redistribute this code in modified or
@@ -21,6 +20,7 @@
  *  This work is based on:
  *  #1) 'Atmel Corporation ARM7TDMI (Thumb) Datasheet - January 1999'
  *  #2) Arm 2/3/6 emulator By Bryan McPhail (bmcphail@tendril.co.uk) and Phil Stroffolino (MAME CORE 0.76)
+ *  #3) Thumb support by Ryan Holtz
  *
  *****************************************************************************/
 
@@ -38,168 +38,48 @@
 #include "debugger.h"
 #include "arm7core.h"   //include arm7 core
 
-#if 0
-#define LOG(x) mame_printf_debug x
-#else
-#define LOG(x) logerror x
-#endif
+/* Example for showing how Co-Proc functions work */
+#define TEST_COPROC_FUNCS 1
 
-/* prototypes of coprocessor functions */
-static WRITE32_DEVICE_HANDLER(arm7_do_callback);
-static READ32_DEVICE_HANDLER(arm7_rt_r_callback);
-static WRITE32_DEVICE_HANDLER(arm7_rt_w_callback);
-void arm7_dt_r_callback(arm_state *cpustate, UINT32 insn, UINT32 *prn, UINT32 (*read32)(arm_state *cpustate, UINT32 addr));
-void arm7_dt_w_callback(arm_state *cpustate, UINT32 insn, UINT32 *prn, void (*write32)(arm_state *cpustate, UINT32 addr, UINT32 data));
+/* prototypes */
+#if TEST_COPROC_FUNCS
+static WRITE32_HANDLER(test_do_callback);
+static READ32_HANDLER(test_rt_r_callback);
+static WRITE32_HANDLER(test_rt_w_callback);
+static void test_dt_r_callback(UINT32 insn, UINT32 *prn, UINT32 (*read32)(UINT32 addr));
+static void test_dt_w_callback(UINT32 insn, UINT32 *prn, void (*write32)(UINT32 addr, UINT32 data));
+#ifdef ENABLE_DEBUGGER
+static char *Spec_RT(char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0);
+static char *Spec_DT(char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0);
+static char *Spec_DO(char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0);
+#endif
+#endif
 
 /* Macros that can be re-defined for custom cpu implementations - The core expects these to be defined */
 /* In this case, we are using the default arm7 handlers (supplied by the core)
    - but simply changes these and define your own if needed for cpu implementation specific needs */
-#define READ8(addr)         arm7_cpu_read8(cpustate, addr)
-#define WRITE8(addr,data)   arm7_cpu_write8(cpustate, addr,data)
-#define READ16(addr)        arm7_cpu_read16(cpustate, addr)
-#define WRITE16(addr,data)  arm7_cpu_write16(cpustate, addr,data)
-#define READ32(addr)        arm7_cpu_read32(cpustate, addr)
-#define WRITE32(addr,data)  arm7_cpu_write32(cpustate, addr,data)
+#define READ8(addr)         arm7_cpu_read8(addr)
+#define WRITE8(addr,data)   arm7_cpu_write8(addr,data)
+#define READ16(addr)        arm7_cpu_read16(addr)
+#define WRITE16(addr,data)  arm7_cpu_write16(addr,data)
+#define READ32(addr)        arm7_cpu_read32(addr)
+#define WRITE32(addr,data)  arm7_cpu_write32(addr,data)
 #define PTR_READ32          &arm7_cpu_read32
 #define PTR_WRITE32         &arm7_cpu_write32
 
 /* Macros that need to be defined according to the cpu implementation specific need */
-#define ARM7REG(reg)        cpustate->sArmRegister[reg]
-#define ARM7_ICOUNT         cpustate->iCount
+#define ARM7REG(reg)        arm7.sArmRegister[reg]
+#define ARM7                arm7
+#define ARM7_ICOUNT         arm7_icount
 
-INLINE arm_state *get_safe_token(const device_config *device)
+/* CPU Registers */
+typedef struct
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_ARM7 || cpu_get_type(device) == CPU_ARM9 || cpu_get_type(device) == CPU_PXA255);
-	return (arm_state *)device->token;
-}
+    ARM7CORE_REGS               // these must be included in your cpu specific register implementation
+} ARM7_REGS;
 
-INLINE INT64 saturate_qbit_overflow(arm_state *cpustate, INT64 res)
-{
-	if (res > 2147483647)	// INT32_MAX
-	{	// overflow high? saturate and set Q
-		res = 2147483647;
-		SET_CPSR(GET_CPSR | Q_MASK);
-	}
-	else if (res < (-2147483647-1))	// INT32_MIN
-	{	// overflow low? saturate and set Q
-		res = (-2147483647-1);
-		SET_CPSR(GET_CPSR | Q_MASK);
-	}
-
-	return res;
-}
-
-/**************************************************************************
- * ARM TLB IMPLEMENTATION
- **************************************************************************/
-
-enum
-{
-    TLB_COARSE = 0,
-    TLB_FINE,
-};
-
-INLINE UINT32 arm7_tlb_get_first_level_descriptor( arm_state *cpustate, UINT32 vaddr )
-{
-    UINT32 entry_paddr = ( COPRO_TLB_BASE & COPRO_TLB_BASE_MASK ) | ( ( vaddr & COPRO_TLB_VADDR_FLTI_MASK ) >> COPRO_TLB_VADDR_FLTI_MASK_SHIFT );
-    return memory_read_dword_32le( cpustate->program, entry_paddr );
-}
-
-INLINE UINT32 arm7_tlb_get_second_level_descriptor( arm_state *cpustate, UINT32 granularity, UINT32 first_desc, UINT32 vaddr )
-{
-    UINT32 desc_lvl2 = vaddr;
-
-    switch( granularity )
-    {
-        case TLB_COARSE:
-            desc_lvl2 = ( first_desc & COPRO_TLB_CFLD_ADDR_MASK ) | ( ( vaddr & COPRO_TLB_VADDR_CSLTI_MASK ) >> COPRO_TLB_VADDR_CSLTI_MASK_SHIFT );
-            break;
-        case TLB_FINE:
-            LOG( ( "ARM7: Attempting to get second-level TLB descriptor of fine granularity\n" ) );
-            break;
-        default:
-            // We shouldn't be here
-            LOG( ( "ARM7: Attempting to get second-level TLB descriptor of invalid granularity (%d)\n", granularity ) );
-            break;
-    }
-
-    return memory_read_dword_32le( cpustate->program, desc_lvl2 );
-}
-
-INLINE UINT32 arm7_tlb_translate(arm_state *cpustate, UINT32 vaddr)
-{
-    UINT32 desc_lvl1 = arm7_tlb_get_first_level_descriptor( cpustate, vaddr );
-    UINT32 desc_lvl2 = 0;
-    UINT32 paddr = vaddr;
-
-    switch( desc_lvl1 & 3 )
-    {
-        case COPRO_TLB_UNMAPPED:
-            // Unmapped, generate a translation fault
-            LOG( ( "ARM7: Not Yet Implemented: Translation fault on unmapped virtual address, PC = %08x, vaddr = %08x\n", R15, vaddr ) );
-            break;
-        case COPRO_TLB_COARSE_TABLE:
-            // Entry is the physical address of a coarse second-level table
-            desc_lvl2 = arm7_tlb_get_second_level_descriptor( cpustate, TLB_COARSE, desc_lvl1, vaddr );
-            break;
-        case COPRO_TLB_SECTION_TABLE:
-            // Entry is a section
-            paddr = ( desc_lvl1 & COPRO_TLB_SECTION_PAGE_MASK ) | ( vaddr & ~COPRO_TLB_SECTION_PAGE_MASK );
-            break;
-        case COPRO_TLB_FINE_TABLE:
-            // Entry is the physical address of a fine second-level table
-            LOG( ( "ARM7: Not Yet Implemented: fine second-level TLB lookup, PC = %08x, vaddr = %08x\n", R15, vaddr ) );
-            break;
-        default:
-            // Entry is the physical address of a three-legged termite-eaten table
-            break;
-    }
-
-    if( ( desc_lvl1 & 3 ) == COPRO_TLB_COARSE_TABLE || ( desc_lvl1 & 3 ) == COPRO_TLB_FINE_TABLE )
-    {
-        switch( desc_lvl2 & 3 )
-        {
-            case COPRO_TLB_UNMAPPED:
-                // Unmapped, generate a translation fault
-                LOG( ( "ARM7: Not Yet Implemented: Translation fault on unmapped virtual address, vaddr = %08x\n", vaddr ) );
-                break;
-            case COPRO_TLB_LARGE_PAGE:
-                // Large page descriptor
-                paddr = ( desc_lvl2 & COPRO_TLB_LARGE_PAGE_MASK ) | ( vaddr & ~COPRO_TLB_LARGE_PAGE_MASK );
-                break;
-            case COPRO_TLB_SMALL_PAGE:
-                // Small page descriptor
-                paddr = ( desc_lvl2 & COPRO_TLB_SMALL_PAGE_MASK ) | ( vaddr & ~COPRO_TLB_SMALL_PAGE_MASK );
-                break;
-            case COPRO_TLB_TINY_PAGE:
-                // Tiny page descriptor
-                if( ( desc_lvl1 & 3 ) == 1 )
-                {
-                    LOG( ( "ARM7: It would appear that we're looking up a tiny page from a coarse TLB lookup.  This is bad. vaddr = %08x\n", vaddr ) );
-                }
-                paddr = ( desc_lvl2 & COPRO_TLB_TINY_PAGE_MASK ) | ( vaddr & ~COPRO_TLB_TINY_PAGE_MASK );
-                break;
-        }
-    }
-
-    return paddr;
-}
-
-static CPU_TRANSLATE( arm7 )
-{
-	arm_state *cpustate = (device != NULL) ? (arm_state *)device->token : NULL;
-
-	/* only applies to the program address space and only does something if the MMU's enabled */
-	if( space == ADDRESS_SPACE_PROGRAM && ( COPRO_CTRL & COPRO_CTRL_MMU_EN ) )
-	{
-		*address = arm7_tlb_translate(cpustate, *address);
-	}
-	return TRUE;
-}
-
+static ARM7_REGS arm7;
+static int ARM7_ICOUNT;
 
 /* include the arm7 core */
 #include "arm7core.c"
@@ -207,108 +87,100 @@ static CPU_TRANSLATE( arm7 )
 /***************************************************************************
  * CPU SPECIFIC IMPLEMENTATIONS
  **************************************************************************/
-static CPU_INIT( arm7 )
+static void arm7_init(int index, int clock, const void *config, int (*irqcallback)(int))
 {
-	arm_state *cpustate = get_safe_token(device);
+    // must call core
+    arm7_core_init("arm7", index);
 
-	// must call core
-	arm7_core_init(device, "arm7");
+    ARM7.irq_callback = irqcallback;
 
-	cpustate->irq_callback = irqcallback;
-	cpustate->device = device;
-	cpustate->program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
-
-	// setup co-proc callbacks
-	arm7_coproc_do_callback = arm7_do_callback;
-	arm7_coproc_rt_r_callback = arm7_rt_r_callback;
-	arm7_coproc_rt_w_callback = arm7_rt_w_callback;
-	arm7_coproc_dt_r_callback = arm7_dt_r_callback;
-	arm7_coproc_dt_w_callback = arm7_dt_w_callback;
+#if TEST_COPROC_FUNCS
+    // setup co-proc callbacks example
+    arm7_coproc_do_callback = test_do_callback;
+    arm7_coproc_rt_r_callback = test_rt_r_callback;
+    arm7_coproc_rt_w_callback = test_rt_w_callback;
+    arm7_coproc_dt_r_callback = test_dt_r_callback;
+    arm7_coproc_dt_w_callback = test_dt_w_callback;
+#ifdef ENABLE_DEBUGGER
+    // setup dasm callbacks - direct method example
+    arm7_dasm_cop_dt_callback = Spec_DT;
+    arm7_dasm_cop_rt_callback = Spec_RT;
+    arm7_dasm_cop_do_callback = Spec_DO;
+#endif
+#endif
 }
 
-static CPU_RESET( arm7 )
+static void arm7_reset(void)
 {
-	arm_state *cpustate = get_safe_token(device);
-
-	// must call core reset
-	arm7_core_reset(device);
-
-	cpustate->archRev = 4;	// ARMv4
-	cpustate->archFlags = eARM_ARCHFLAGS_T;	// has Thumb
+    // must call core reset
+    arm7_core_reset();
 }
 
-static CPU_RESET( arm9 )
+static void arm7_exit(void)
 {
-	arm_state *cpustate = get_safe_token(device);
-
-	// must call core reset
-	arm7_core_reset(device);
-
-	cpustate->archRev = 5;	// ARMv5
-	cpustate->archFlags = eARM_ARCHFLAGS_T | eARM_ARCHFLAGS_E;	// has TE extensions
+    /* nothing to do here */
 }
 
-static CPU_RESET( pxa255 )
-{
-	arm_state *cpustate = get_safe_token(device);
-
-	// must call core reset
-	arm7_core_reset(device);
-
-	cpustate->archRev = 5;	// ARMv5
-	cpustate->archFlags = eARM_ARCHFLAGS_T | eARM_ARCHFLAGS_E | eARM_ARCHFLAGS_XSCALE;	// has TE and XScale extensions
-}
-
-static CPU_EXIT( arm7 )
-{
-	/* nothing to do here */
-}
-
-static CPU_EXECUTE( arm7 )
+static int arm7_execute(int cycles)
 {
 /* include the arm7 core execute code */
 #include "arm7exec.c"
 }
 
 
-static void set_irq_line(arm_state *cpustate, int irqline, int state)
+static void set_irq_line(int irqline, int state)
 {
     // must call core
-    arm7_core_set_irq_line(cpustate, irqline, state);
+    arm7_core_set_irq_line(irqline,state);
 }
 
-static CPU_DISASSEMBLE( arm7 )
+static void arm7_get_context(void *dst)
 {
-	CPU_DISASSEMBLE( arm7arm );
-	CPU_DISASSEMBLE( arm7thumb );
-
-    arm_state *cpustate = get_safe_token(device);
-
-    if (T_IS_SET(GET_CPSR))
-    	return CPU_DISASSEMBLE_CALL(arm7thumb);
-    else
-    	return CPU_DISASSEMBLE_CALL(arm7arm);
+    if (dst)
+    {
+        memcpy(dst, &ARM7, sizeof(ARM7));
+    }
 }
+
+static void arm7_set_context(void *src)
+{
+    if (src)
+    {
+        memcpy(&ARM7, src, sizeof(ARM7));
+    }
+}
+
+#ifdef ENABLE_DEBUGGER
+static offs_t arm7_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
+{
+    if (T_IS_SET(GET_CPSR))
+    {
+        return thumb_disasm(buffer, pc, oprom[0] | (oprom[1] << 8)) | 2;
+    }
+    else
+    {
+        return arm7_disasm(buffer, pc, oprom[0] | (oprom[1] << 8) | (oprom[2] << 16) | (oprom[3] << 24)) | 4;
+    }
+}
+#endif /* ENABLE_DEBUGGER */
 
 
 /**************************************************************************
  * Generic set_info
  **************************************************************************/
 
-static CPU_SET_INFO( arm7 )
+static void arm7_set_info(UINT32 state, cpuinfo *info)
 {
-    arm_state *cpustate = get_safe_token(device);
-
     switch (state)
     {
         /* --- the following bits of info are set as 64-bit signed integers --- */
 
         /* interrupt lines/exceptions */
-        case CPUINFO_INT_INPUT_STATE + ARM7_IRQ_LINE:                   set_irq_line(cpustate, ARM7_IRQ_LINE, info->i); break;
-        case CPUINFO_INT_INPUT_STATE + ARM7_FIRQ_LINE:                  set_irq_line(cpustate, ARM7_FIRQ_LINE, info->i); break;
-        case CPUINFO_INT_INPUT_STATE + ARM7_ABORT_EXCEPTION:            set_irq_line(cpustate, ARM7_ABORT_EXCEPTION, info->i); break;
-        case CPUINFO_INT_INPUT_STATE + ARM7_ABORT_PREFETCH_EXCEPTION:   set_irq_line(cpustate, ARM7_ABORT_PREFETCH_EXCEPTION, info->i); break;
-        case CPUINFO_INT_INPUT_STATE + ARM7_UNDEFINE_EXCEPTION:         set_irq_line(cpustate, ARM7_UNDEFINE_EXCEPTION, info->i); break;
+        case CPUINFO_INT_INPUT_STATE + ARM7_IRQ_LINE:                   set_irq_line(ARM7_IRQ_LINE, info->i); break;
+        case CPUINFO_INT_INPUT_STATE + ARM7_FIRQ_LINE:                  set_irq_line(ARM7_FIRQ_LINE, info->i); break;
+        case CPUINFO_INT_INPUT_STATE + ARM7_ABORT_EXCEPTION:            set_irq_line(ARM7_ABORT_EXCEPTION, info->i); break;
+        case CPUINFO_INT_INPUT_STATE + ARM7_ABORT_PREFETCH_EXCEPTION:   set_irq_line(ARM7_ABORT_PREFETCH_EXCEPTION, info->i); break;
+        case CPUINFO_INT_INPUT_STATE + ARM7_UNDEFINE_EXCEPTION:         set_irq_line(ARM7_UNDEFINE_EXCEPTION, info->i); break;
 
         /* registers shared by all operating modes */
         case CPUINFO_INT_REGISTER + ARM7_R0:            ARM7REG( 0) = info->i;                  break;
@@ -331,7 +203,7 @@ static CPU_SET_INFO( arm7 )
 
         case CPUINFO_INT_PC:
         case CPUINFO_INT_REGISTER + ARM7_PC:            R15 = info->i;                          break;
-        case CPUINFO_INT_SP:                            SetRegister(cpustate, 13,info->i);                break;
+        case CPUINFO_INT_SP:                            SetRegister(13,info->i);                break;
 
         /* FIRQ Mode Shadowed Registers */
         case CPUINFO_INT_REGISTER + ARM7_FR8:           ARM7REG(eR8_FIQ)  = info->i;            break;
@@ -371,19 +243,17 @@ static CPU_SET_INFO( arm7 )
  * Generic get_info
  **************************************************************************/
 
-CPU_GET_INFO( arm7 )
+void arm7_get_info(UINT32 state, cpuinfo *info)
 {
-    arm_state *cpustate = (device != NULL && device->token != NULL) ? get_safe_token(device) : NULL;
-
     switch (state)
     {
         /* --- the following bits of info are returned as 64-bit signed integers --- */
 
         /* cpu implementation data */
-        case CPUINFO_INT_CONTEXT_SIZE:                  info->i = sizeof(arm_state);                 break;
+        case CPUINFO_INT_CONTEXT_SIZE:                  info->i = sizeof(ARM7);                 break;
         case CPUINFO_INT_INPUT_LINES:                   info->i = ARM7_NUM_LINES;               break;
         case CPUINFO_INT_DEFAULT_IRQ_VECTOR:            info->i = 0;                            break;
-        case DEVINFO_INT_ENDIANNESS:                    info->i = ENDIANNESS_LITTLE;                    break;
+        case CPUINFO_INT_ENDIANNESS:                    info->i = CPU_IS_LE;                    break;
         case CPUINFO_INT_CLOCK_MULTIPLIER:              info->i = 1;                            break;
         case CPUINFO_INT_CLOCK_DIVIDER:                 info->i = 1;                            break;
         case CPUINFO_INT_MIN_INSTRUCTION_BYTES:         info->i = 2;                            break;
@@ -391,22 +261,22 @@ CPU_GET_INFO( arm7 )
         case CPUINFO_INT_MIN_CYCLES:                    info->i = 3;                            break;
         case CPUINFO_INT_MAX_CYCLES:                    info->i = 4;                            break;
 
-        case CPUINFO_INT_DATABUS_WIDTH_PROGRAM: info->i = 32;                   break;
-        case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 32;                   break;
-        case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = 0;                    break;
-        case CPUINFO_INT_DATABUS_WIDTH_DATA:    info->i = 0;                    break;
-        case CPUINFO_INT_ADDRBUS_WIDTH_DATA:    info->i = 0;                    break;
-        case CPUINFO_INT_ADDRBUS_SHIFT_DATA:    info->i = 0;                    break;
-        case CPUINFO_INT_DATABUS_WIDTH_IO:      info->i = 0;                    break;
-        case CPUINFO_INT_ADDRBUS_WIDTH_IO:      info->i = 0;                    break;
-        case CPUINFO_INT_ADDRBUS_SHIFT_IO:      info->i = 0;                    break;
+        case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 32;                   break;
+        case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 32;                   break;
+        case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = 0;                    break;
+        case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:    info->i = 0;                    break;
+        case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA:    info->i = 0;                    break;
+        case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA:    info->i = 0;                    break;
+        case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:      info->i = 0;                    break;
+        case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO:      info->i = 0;                    break;
+        case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO:      info->i = 0;                    break;
 
         /* interrupt lines/exceptions */
-        case CPUINFO_INT_INPUT_STATE + ARM7_IRQ_LINE:                   info->i = cpustate->pendingIrq; break;
-        case CPUINFO_INT_INPUT_STATE + ARM7_FIRQ_LINE:                  info->i = cpustate->pendingFiq; break;
-        case CPUINFO_INT_INPUT_STATE + ARM7_ABORT_EXCEPTION:            info->i = cpustate->pendingAbtD; break;
-        case CPUINFO_INT_INPUT_STATE + ARM7_ABORT_PREFETCH_EXCEPTION:   info->i = cpustate->pendingAbtP; break;
-        case CPUINFO_INT_INPUT_STATE + ARM7_UNDEFINE_EXCEPTION:         info->i = cpustate->pendingUnd; break;
+        case CPUINFO_INT_INPUT_STATE + ARM7_IRQ_LINE:                   info->i = ARM7.pendingIrq; break;
+        case CPUINFO_INT_INPUT_STATE + ARM7_FIRQ_LINE:                  info->i = ARM7.pendingFiq; break;
+        case CPUINFO_INT_INPUT_STATE + ARM7_ABORT_EXCEPTION:            info->i = ARM7.pendingAbtD; break;
+        case CPUINFO_INT_INPUT_STATE + ARM7_ABORT_PREFETCH_EXCEPTION:   info->i = ARM7.pendingAbtP; break;
+        case CPUINFO_INT_INPUT_STATE + ARM7_UNDEFINE_EXCEPTION:         info->i = ARM7.pendingUnd; break;
 
         /* registers shared by all operating modes */
         case CPUINFO_INT_REGISTER + ARM7_R0:    info->i = ARM7REG( 0);                          break;
@@ -429,7 +299,7 @@ CPU_GET_INFO( arm7 )
         case CPUINFO_INT_PREVIOUSPC:            info->i = 0;    /* not implemented */           break;
         case CPUINFO_INT_PC:
         case CPUINFO_INT_REGISTER + ARM7_PC:    info->i = R15;                                  break;
-        case CPUINFO_INT_SP:                    info->i = GetRegister(cpustate, 13);            break;
+        case CPUINFO_INT_SP:                    info->i = GetRegister(13);                      break;
 
         /* FIRQ Mode Shadowed Registers */
         case CPUINFO_INT_REGISTER + ARM7_FR8:   info->i = ARM7REG(eR8_FIQ);                     break;
@@ -462,30 +332,32 @@ CPU_GET_INFO( arm7 )
         case CPUINFO_INT_REGISTER + ARM7_USPSR: info->i = ARM7REG(eSPSR_UND);                   break;
 
         /* --- the following bits of info are returned as pointers to data or functions --- */
-        case CPUINFO_FCT_SET_INFO:              info->setinfo = CPU_SET_INFO_NAME(arm7);                  break;
-        case CPUINFO_FCT_INIT:                  info->init = CPU_INIT_NAME(arm7);                         break;
-        case CPUINFO_FCT_RESET:                 info->reset = CPU_RESET_NAME(arm7);                       break;
-        case CPUINFO_FCT_EXIT:                  info->exit = CPU_EXIT_NAME(arm7);                         break;
-        case CPUINFO_FCT_EXECUTE:               info->execute = CPU_EXECUTE_NAME(arm7);                   break;
-        case CPUINFO_FCT_BURN:                  info->burn = NULL;                              break;
-        case CPUINFO_FCT_DISASSEMBLE:           info->disassemble = CPU_DISASSEMBLE_NAME(arm7);                  break;
+        case CPUINFO_PTR_SET_INFO:              info->setinfo = arm7_set_info;                  break;
+        case CPUINFO_PTR_GET_CONTEXT:           info->getcontext = arm7_get_context;            break;
+        case CPUINFO_PTR_SET_CONTEXT:           info->setcontext = arm7_set_context;            break;
+        case CPUINFO_PTR_INIT:                  info->init = arm7_init;                         break;
+        case CPUINFO_PTR_RESET:                 info->reset = arm7_reset;                       break;
+        case CPUINFO_PTR_EXIT:                  info->exit = arm7_exit;                         break;
+        case CPUINFO_PTR_EXECUTE:               info->execute = arm7_execute;                   break;
+        case CPUINFO_PTR_BURN:                  info->burn = NULL;                              break;
+#ifdef ENABLE_DEBUGGER
+        case CPUINFO_PTR_DISASSEMBLE:           info->disassemble = arm7_dasm;                  break;
+#endif /* ENABLE_DEBUGGER */
         case CPUINFO_PTR_INSTRUCTION_COUNTER:   info->icount = &ARM7_ICOUNT;                    break;
-	case CPUINFO_FCT_TRANSLATE:	       	info->translate = CPU_TRANSLATE_NAME(arm7);		break;
 
         /* --- the following bits of info are returned as NULL-terminated strings --- */
-        case DEVINFO_STR_NAME:                  strcpy(info->s, "ARM7");                        break;
-        case DEVINFO_STR_FAMILY:           strcpy(info->s, "Acorn Risc Machine");          break;
-        case DEVINFO_STR_VERSION:          strcpy(info->s, "2.0");                         break;
-        case DEVINFO_STR_SOURCE_FILE:             strcpy(info->s, __FILE__);                      break;
-        case DEVINFO_STR_CREDITS:          strcpy(info->s, "Copyright Steve Ellenoff, sellenoff@hotmail.com"); break;
+        case CPUINFO_STR_NAME:                  strcpy(info->s, "ARM7");                        break;
+        case CPUINFO_STR_CORE_FAMILY:           strcpy(info->s, "Acorn Risc Machine");          break;
+        case CPUINFO_STR_CORE_VERSION:          strcpy(info->s, "1.3");                         break;
+        case CPUINFO_STR_CORE_FILE:             strcpy(info->s, __FILE__);                      break;
+        case CPUINFO_STR_CORE_CREDITS:          strcpy(info->s, "Copyright Steve Ellenoff, sellenoff@hotmail.com"); break;
 
         case CPUINFO_STR_FLAGS:
-            sprintf(info->s, "%c%c%c%c%c%c%c%c %s",
+            sprintf(info->s, "%c%c%c%c%c%c%c %s",
                     (ARM7REG(eCPSR) & N_MASK) ? 'N' : '-',
                     (ARM7REG(eCPSR) & Z_MASK) ? 'Z' : '-',
                     (ARM7REG(eCPSR) & C_MASK) ? 'C' : '-',
                     (ARM7REG(eCPSR) & V_MASK) ? 'V' : '-',
-                    (ARM7REG(eCPSR) & Q_MASK) ? 'Q' : '-',
                     (ARM7REG(eCPSR) & I_MASK) ? 'I' : '-',
                     (ARM7REG(eCPSR) & F_MASK) ? 'F' : '-',
                     (ARM7REG(eCPSR) & T_MASK) ? 'T' : '-',
@@ -543,265 +415,48 @@ CPU_GET_INFO( arm7 )
     }
 }
 
-CPU_GET_INFO( arm9 )
+/* TEST COPROC CALLBACK HANDLERS - Used for example on how to implement only */
+#if TEST_COPROC_FUNCS
+
+static WRITE32_HANDLER(test_do_callback)
 {
-    switch (state)
-    {
-        case CPUINFO_FCT_RESET:                 info->reset = CPU_RESET_NAME(arm9);                       break;
-        case DEVINFO_STR_NAME:             strcpy(info->s, "ARM9");                        break;
-	default:	CPU_GET_INFO_CALL(arm7);
-		break;
-    }
+    LOG(("test_do_callback opcode=%x, =%x\n", offset, data));
 }
-
-CPU_GET_INFO( pxa255 )
+static READ32_HANDLER(test_rt_r_callback)
 {
-    switch (state)
-    {
-        case CPUINFO_FCT_RESET:            info->reset = CPU_RESET_NAME(pxa255);                       break;
-        case DEVINFO_STR_NAME:             strcpy(info->s, "PXA255");                        break;
-	default:	CPU_GET_INFO_CALL(arm7);
-		break;
-    }
-}
-
-/* ARM system coprocessor support */
-
-static WRITE32_DEVICE_HANDLER( arm7_do_callback )
-{
-}
-
-static READ32_DEVICE_HANDLER( arm7_rt_r_callback )
-{
-    arm_state *cpustate = get_safe_token(device);
-    UINT32 opcode = offset;
-    UINT8 cReg = ( opcode & INSN_COPRO_CREG ) >> INSN_COPRO_CREG_SHIFT;
-    UINT8 op2 =  ( opcode & INSN_COPRO_OP2 )  >> INSN_COPRO_OP2_SHIFT;
-    UINT8 op3 =    opcode & INSN_COPRO_OP3;
-    UINT8 cpnum = (opcode & INSN_COPRO_CPNUM) >> INSN_COPRO_CPNUM_SHIFT;
-    UINT32 data = 0;
-
-//    printf("cpnum %d cReg %d op2 %d op3 %d (%x)\n", cpnum, cReg, op2, op3, GET_REGISTER(cpustate, 15));
-
-    // we only handle system copro here
-    if (cpnum != 15)
-    {
-    	if (cpustate->archFlags & eARM_ARCHFLAGS_XSCALE)
-	{
-		// handle XScale specific CP14
-		if (cpnum == 14)
-		{
-			switch( cReg )
-			{
-				case 1:	// clock counter
-					data = (UINT32)cpu_get_total_cycles(device);
-					break;
-
-				default:
-					break;
-			}
-		}
-		else
-		{
-			fatalerror("XScale: Unhandled coprocessor %d (archFlags %x)\n", cpnum, cpustate->archFlags);
-		}
-
-		return data;
-	}
-	else
-	{
-		fatalerror("ARM7: Unhandled coprocessor %d (archFlags %x)\n", cpnum, cpustate->archFlags);
-	}
-    }
-
-    switch( cReg )
-    {
-        case 4:
-        case 7:
-        case 8:
-        case 9:
-        case 10:
-        case 11:
-        case 12:
-            // RESERVED
-            LOG( ( "arm7_rt_r_callback CR%d, RESERVED\n", cReg ) );
-            break;
-        case 0:             // ID
-	    switch(op2)
-	    {
-	    	case 0:
-		    switch (cpustate->archRev)
-		    {
-		    	case 3:	// ARM6 32-bit
-				data = 0x41;
-				break;
-
-			case 4: // ARM7/SA11xx
-				data = 0x41 | (1 << 23) | (7 << 12);
-				break;
-
-			case 5:	// ARM9/10/XScale
-				data = 0x41 | (9 << 12);
-				if (cpustate->archFlags & eARM_ARCHFLAGS_T)
-				{
-					if (cpustate->archFlags & eARM_ARCHFLAGS_E)
-					{
-						if (cpustate->archFlags & eARM_ARCHFLAGS_J)
-						{
-							data |= (6<<16);	// v5TEJ
-						}
-						else
-						{
-							data |= (5<<16);	// v5TE
-						}
-					}
-					else
-					{
-						data |= (4<<16);	// v5T
-					}
-				}
-				break;
-
-			case 6:	// ARM11
-				data = 0x41 | (10<< 12) | (7<<16);	// v6
-				break;
-		    }
-		    break;
-	    	case 1:	// cache type
-			data = 0x0f0d2112;	// HACK: value expected by ARMWrestler (probably Nintendo DS ARM9's value)
-			break;
-		case 2: // TCM type
-			data = 0;
-			break;
-		case 3: // TLB type
-			data = 0;
-			break;
-		case 4:	// MPU type
-			data = 0;
-			break;
-	    }
-            LOG( ( "arm7_rt_r_callback, ID\n" ) );
-            break;
-        case 1:             // Control
-            data = COPRO_CTRL | 0x70;	// bits 4-6 always read back as "1" (bit 3 too in XScale)
-            break;
-        case 2:             // Translation Table Base
-            data = COPRO_TLB_BASE;
-            break;
-        case 3:             // Domain Access Control
-            LOG( ( "arm7_rt_r_callback, Domain Access Control\n" ) );
-            break;
-        case 5:             // Fault Status
-            LOG( ( "arm7_rt_r_callback, Fault Status\n" ) );
-            break;
-        case 6:             // Fault Address
-            LOG( ( "arm7_rt_r_callback, Fault Address\n" ) );
-            break;
-        case 13:            // Read Process ID (PID)
-            LOG( ( "arm7_rt_r_callback, Read PID\n" ) );
-            break;
-        case 14:            // Read Breakpoint
-            LOG( ( "arm7_rt_r_callback, Read Breakpoint\n" ) );
-            break;
-        case 15:            // Test, Clock, Idle
-            LOG( ( "arm7_rt_r_callback, Test / Clock / Idle \n" ) );
-            break;
-    }
-
-    op2 = 0;
-    op3 = 0;
-
+    UINT32 data=0;
+    LOG(("test_rt_r_callback opcode=%x\n", offset));
     return data;
 }
-
-static WRITE32_DEVICE_HANDLER( arm7_rt_w_callback )
+static WRITE32_HANDLER(test_rt_w_callback)
 {
-    arm_state *cpustate = get_safe_token(device);
-    UINT32 opcode = offset;
-    UINT8 cReg = ( opcode & INSN_COPRO_CREG ) >> INSN_COPRO_CREG_SHIFT;
-    UINT8 op2 =  ( opcode & INSN_COPRO_OP2 )  >> INSN_COPRO_OP2_SHIFT;
-    UINT8 op3 =    opcode & INSN_COPRO_OP3;
-    UINT8 cpnum = (opcode & INSN_COPRO_CPNUM) >> INSN_COPRO_CPNUM_SHIFT;
-
-    // handle XScale specific CP14 - just eat writes for now
-    if (cpnum != 15)
-    {
-	    if (cpnum == 14)
-	    {
-	    	LOG( ("arm7_rt_w_callback: write %x to XScale CP14 reg %d\n", data, cReg) );
-	    	return;
-	    }
-	    else
-	    {
-	    	fatalerror("ARM7: Unhandled coprocessor %d\n", cpnum);
-	    }
-    }
-
-    switch( cReg )
-    {
-        case 0:
-        case 4:
-        case 10:
-        case 11:
-        case 12:
-            // RESERVED
-            LOG( ( "arm7_rt_w_callback CR%d, RESERVED = %08x\n", cReg, data) );
-            break;
-        case 1:             // Control
-            LOG( ( "arm7_rt_w_callback Control = %08x (%d) (%d)\n", data, op2, op3 ) );
-            LOG( ( "    MMU:%d, Address Fault:%d, Data Cache:%d, Write Buffer:%d\n",
-                   data & COPRO_CTRL_MMU_EN, ( data & COPRO_CTRL_ADDRFAULT_EN ) >> COPRO_CTRL_ADDRFAULT_EN_SHIFT,
-                   ( data & COPRO_CTRL_DCACHE_EN ) >> COPRO_CTRL_DCACHE_EN_SHIFT,
-                   ( data & COPRO_CTRL_WRITEBUF_EN ) >> COPRO_CTRL_WRITEBUF_EN_SHIFT ) );
-            LOG( ( "    Endianness:%d, System:%d, ROM:%d, Instruction Cache:%d\n",
-                   ( data & COPRO_CTRL_ENDIAN ) >> COPRO_CTRL_ENDIAN_SHIFT,
-                   ( data & COPRO_CTRL_SYSTEM ) >> COPRO_CTRL_SYSTEM_SHIFT,
-                   ( data & COPRO_CTRL_ROM ) >> COPRO_CTRL_ROM_SHIFT,
-                   ( data & COPRO_CTRL_ICACHE_EN ) >> COPRO_CTRL_ICACHE_EN_SHIFT ) );
-            LOG( ( "    Int Vector Adjust:%d\n", ( data & COPRO_CTRL_INTVEC_ADJUST ) >> COPRO_CTRL_INTVEC_ADJUST_SHIFT ) );
-            COPRO_CTRL = data & COPRO_CTRL_MASK;
-            break;
-        case 2:             // Translation Table Base
-            LOG( ( "arm7_rt_w_callback TLB Base = %08x (%d) (%d)\n", data, op2, op3 ) );
-            COPRO_TLB_BASE = data;
-            break;
-        case 3:             // Domain Access Control
-            LOG( ( "arm7_rt_w_callback Domain Access Control = %08x (%d) (%d)\n", data, op2, op3 ) );
-            break;
-        case 5:             // Fault Status
-            LOG( ( "arm7_rt_w_callback Fault Status = %08x (%d) (%d)\n", data, op2, op3 ) );
-            break;
-        case 6:             // Fault Address
-            LOG( ( "arm7_rt_w_callback Fault Address = %08x (%d) (%d)\n", data, op2, op3 ) );
-            break;
-        case 7:             // Cache Operations
-//            LOG( ( "arm7_rt_w_callback Cache Ops = %08x (%d) (%d)\n", data, op2, op3 ) );
-            break;
-        case 8:             // TLB Operations
-            LOG( ( "arm7_rt_w_callback TLB Ops = %08x (%d) (%d)\n", data, op2, op3 ) );
-            break;
-        case 9:             // Read Buffer Operations
-            LOG( ( "arm7_rt_w_callback Read Buffer Ops = %08x (%d) (%d)\n", data, op2, op3 ) );
-            break;
-        case 13:            // Write Process ID (PID)
-            LOG( ( "arm7_rt_w_callback Write PID = %08x (%d) (%d)\n", data, op2, op3 ) );
-            break;
-        case 14:            // Write Breakpoint
-            LOG( ( "arm7_rt_w_callback Write Breakpoint = %08x (%d) (%d)\n", data, op2, op3 ) );
-            break;
-        case 15:            // Test, Clock, Idle
-            LOG( ( "arm7_rt_w_callback Test / Clock / Idle = %08x (%d) (%d)\n", data, op2, op3 ) );
-            break;
-    }
-    op2 = 0;
-    op3 = 0;
+    LOG(("test_rt_w_callback opcode=%x, data from ARM7 register=%x\n", offset, data));
+}
+static void test_dt_r_callback(UINT32 insn, UINT32 *prn, UINT32 (*read32)(UINT32 addr))
+{
+    LOG(("test_dt_r_callback: insn = %x\n", insn));
+}
+static void test_dt_w_callback(UINT32 insn, UINT32 *prn, void (*write32)(UINT32 addr, UINT32 data))
+{
+    LOG(("test_dt_w_callback: opcode = %x\n", insn));
 }
 
-void arm7_dt_r_callback(arm_state *cpustate, UINT32 insn, UINT32 *prn, UINT32 (*read32)(arm_state *cpustate, UINT32 addr))
+/* Custom Co-proc DASM handlers */
+#ifdef ENABLE_DEBUGGER
+static char *Spec_RT(char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0)
 {
+    pBuf += sprintf(pBuf, "SPECRT");
+    return pBuf;
 }
-
-void arm7_dt_w_callback(arm_state *cpustate, UINT32 insn, UINT32 *prn, void (*write32)(arm_state *cpustate, UINT32 addr, UINT32 data))
+static char *Spec_DT(char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0)
 {
+    pBuf += sprintf(pBuf, "SPECDT");
+    return pBuf;
 }
-
+static char *Spec_DO(char *pBuf, UINT32 opcode, char *pConditionCode, char *pBuf0)
+{
+    pBuf += sprintf(pBuf, "SPECDO");
+    return pBuf;
+}
+#endif
+#endif

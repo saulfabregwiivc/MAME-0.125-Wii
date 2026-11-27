@@ -17,7 +17,6 @@
 ********************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "deprecat.h"
 
 static UINT8 *vram1,*vram2;
@@ -25,8 +24,8 @@ static int vrambank=0;
 
 static VIDEO_START(laserbas)
 {
-	vram1=auto_alloc_array(machine, UINT8, 0x8000);
-	vram2=auto_alloc_array(machine, UINT8, 0x8000);
+	vram1=auto_malloc(0x8000);
+	vram2=auto_malloc(0x8000);
 }
 
 static VIDEO_UPDATE(laserbas)
@@ -73,7 +72,7 @@ static READ8_HANDLER( read_unk )
 
 static WRITE8_HANDLER(palette_w)
 {
-	palette_set_color_rgb(space->machine,offset,pal3bit(data>>5),pal3bit(data>>2),pal2bit(data));
+	palette_set_color_rgb(machine,offset,pal3bit(data>>5),pal3bit(data>>2),pal2bit(data));
 }
 
 static WRITE8_HANDLER(vrambank_w)
@@ -94,48 +93,48 @@ static ADDRESS_MAP_START( laserbas_io, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
 	AM_RANGE(0x00, 0x1f) AM_WRITE(vrambank_w)
 	AM_RANGE(0x20, 0x20) AM_READ(read_unk) AM_WRITENOP//write = ram/rom bank ? at fc00-f800 ?
-	AM_RANGE(0x21, 0x21) AM_READ_PORT("IN0")
+	AM_RANGE(0x21, 0x21) AM_READ(input_port_0_r)
 	AM_RANGE(0x80, 0x9f) AM_WRITE(palette_w)
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( laserbas )
-	PORT_START("IN0")
-	PORT_DIPNAME( 0x01, 0x00, "0-0" )
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On ) )
-	PORT_DIPNAME( 0x02, 0x00, "0-1" )
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On ) )
-	PORT_DIPNAME( 0x04, 0x00, "0-2" )
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On ) )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_START1 )
-	PORT_DIPNAME( 0x010, 0x10, "0-3" )
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x010, DEF_STR( On ) )
-	PORT_DIPNAME( 0x020, 0x20, "Test Mode" )
-	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x000, DEF_STR( On ) )
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_COIN2 )
+	PORT_START
+		PORT_DIPNAME( 0x01, 0x00, "0-0" )
+		PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
+		PORT_DIPSETTING(    0x01, DEF_STR( On ) )
+		PORT_DIPNAME( 0x02, 0x00, "0-1" )
+		PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
+		PORT_DIPSETTING(    0x02, DEF_STR( On ) )
+		PORT_DIPNAME( 0x04, 0x00, "0-2" )
+		PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
+		PORT_DIPSETTING(    0x04, DEF_STR( On ) )
+		PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_START1 )
+		PORT_DIPNAME( 0x010, 0x10, "0-3" )
+		PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
+		PORT_DIPSETTING(    0x010, DEF_STR( On ) )
+		PORT_DIPNAME( 0x020, 0x20, "Test Mode" )
+		PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
+		PORT_DIPSETTING(    0x000, DEF_STR( On ) )
+		PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
+		PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_COIN2 )
 INPUT_PORTS_END
 
 static INTERRUPT_GEN( laserbas_interrupt )
 {
-	if(video_screen_get_vblank(device->machine->primary_screen))
-		 cpu_set_input_line(device, 0, HOLD_LINE);
+	if(video_screen_get_vblank(machine->primary_screen))
+		 cpunum_set_input_line(machine, 0, 0, HOLD_LINE);
 	else
-		cpu_set_input_line(device, INPUT_LINE_NMI, PULSE_LINE);
+		cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 }
 
 static MACHINE_DRIVER_START( laserbas )
-	MDRV_CPU_ADD("maincpu", Z80, 4000000)
-	MDRV_CPU_PROGRAM_MAP(laserbas_memory)
-	MDRV_CPU_IO_MAP(laserbas_io)
+	MDRV_CPU_ADD(Z80, 4000000)
+	MDRV_CPU_PROGRAM_MAP(laserbas_memory,0)
+	MDRV_CPU_IO_MAP(laserbas_io,0)
 	MDRV_CPU_VBLANK_INT_HACK(laserbas_interrupt,2)
 
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
@@ -193,7 +192,7 @@ pin than a standard 2716.
 */
 
 ROM_START( laserbas )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "mb8532.1",   0x0000, 0x1000, CRC(ef85e0c5) SHA1(c26da919c206a23eb6e53ffe39acd5a5dfd47c18) )
 	ROM_LOAD( "mb8532.2",   0x1000, 0x1000, CRC(0ba2236c) SHA1(416e4be957c395b05537d2e513e0c4561d8ca7c5) )
 	ROM_LOAD( "mb8532.3",   0x2000, 0x1000, CRC(83998e0b) SHA1(ac435fb8dd67aec0737d6c750c527841b2b91a5b) )
@@ -204,8 +203,8 @@ ROM_START( laserbas )
 	ROM_LOAD( "mb8516.8",   0xf000, 0x0800, CRC(623f558f) SHA1(be6c6565df658555f21c43a8c2459cf399794a84) )
 ROM_END
 
-ROM_START( laserbasa )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+ROM_START( laserbsa )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "2732.u1",       0x0000, 0x1000, CRC(f3ab00dc) SHA1(4730b13b55c93c71ed483463e180e71e506cfbd6) )
 	ROM_LOAD( "2732.u2",       0x1000, 0x1000, CRC(0ba2236c) SHA1(416e4be957c395b05537d2e513e0c4561d8ca7c5) )
 	ROM_LOAD( "mb8532.u3",     0x2000, 0x1000, CRC(c58a7745) SHA1(382e2235d89520860335c1c2760339e116c0466f) )
@@ -225,7 +224,7 @@ as a 2716 (FF.9), a 2532 like the others (FF.9A) and a 2732 (FF.9B).
 */
 
 ROM_START( futflash )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "ff.1",    	  0x0000, 0x1000, CRC(bcd6b998) SHA1(4a210c40ce6015e2b921558b7571b7f2a27e1815) )
 	ROM_LOAD( "ff.2",         0x1000, 0x1000, CRC(1b1f6953) SHA1(8cd7b7e2236700ce63c60b4d2286099c8091bdbd) )
 	ROM_LOAD( "ff.3",         0x2000, 0x1000, CRC(30008f04) SHA1(e03b2dbcb6d2615650cdd47ecf1d587906ce149b) )
@@ -237,5 +236,5 @@ ROM_START( futflash )
 ROM_END
 
 GAME( 1981, laserbas, 0,        laserbas, laserbas, 0, ROT270, "Amstar/HOEI", "Laser Base (set 1)", GAME_NO_SOUND | GAME_NOT_WORKING)
-GAME( 1981, laserbasa,laserbas, laserbas, laserbas, 0, ROT270, "Amstar/HOEI", "Laser Base (set 2)", GAME_NO_SOUND | GAME_NOT_WORKING )
-GAME( 1981, futflash, laserbas, laserbas, laserbas, 0, ROT270, "HOEI",        "Future Flash",       GAME_NO_SOUND | GAME_NOT_WORKING)
+GAME( 1981, laserbsa, laserbas, laserbas, laserbas, 0, ROT270, "Amstar/HOEI", "Laser Base (set 2)", GAME_NO_SOUND | GAME_NOT_WORKING )
+GAME( 19??, futflash, laserbas, laserbas, laserbas, 0, ROT270, "HOEI",        "Future Flash",       GAME_NO_SOUND | GAME_NOT_WORKING)

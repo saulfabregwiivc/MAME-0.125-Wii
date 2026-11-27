@@ -434,7 +434,7 @@
 */
 
 #include "driver.h"
-#include "cpu/z180/z180.h"
+#include "deprecat.h"
 #include "sound/saa1099.h"
 #include "sound/msm5205.h"
 
@@ -460,7 +460,6 @@ static int mastboy_m5205_sambit0, mastboy_m5205_sambit1;
 
 static VIDEO_START(mastboy)
 {
-	gfx_element_set_source(machine->gfx[0], mastboy_vram);
 }
 
 static VIDEO_UPDATE(mastboy)
@@ -495,7 +494,7 @@ static VIDEO_UPDATE(mastboy)
 			}
 
 
-			drawgfx_opaque(bitmap,cliprect,gfx,tileno,attr,0,0,x*8,y*8);
+			drawgfx(bitmap,gfx,tileno,attr,0,0,x*8,y*8,cliprect,TRANSPARENCY_NONE,0);
 
 			count+=4;
 
@@ -519,7 +518,7 @@ static READ8_HANDLER(banked_ram_r)
 
 		if (bank>0x3) // ROM access
 		{
-			UINT8 *src    = memory_region( space->machine, "gfx1" );
+			UINT8 *src    = memory_region( REGION_GFX1 );
 			bank &=0x3;
 			return src[offset+(bank*0x4000)];
 		}
@@ -535,7 +534,7 @@ static READ8_HANDLER(banked_ram_r)
 		UINT8 *src;
 		int bank;
 		bank = mastboy_bank & 0x7f;
-		src = memory_region       ( space->machine, "user1" ) + bank * 0x4000;
+		src = memory_region       ( REGION_USER1 ) + bank * 0x4000;
 		return src[offset];
 	}
 }
@@ -564,7 +563,7 @@ static WRITE8_HANDLER( banked_ram_w )
 			mastboy_vram[offs] = data^0xff;
 
 			/* Decode the new tile */
-			gfx_element_mark_dirty(space->machine->gfx[0], offs/32);
+			decodechar(machine->gfx[0], offs/32, mastboy_vram);
 		}
 	}
 	else
@@ -609,29 +608,25 @@ static WRITE8_HANDLER( backupram_enable_w )
 
 static WRITE8_HANDLER( msm5205_mastboy_m5205_sambit0_w )
 {
-	const device_config *adpcm = devtag_get_device(space->machine, "msm");
-
 	mastboy_m5205_sambit0 = data & 1;
-	msm5205_playmode_w(adpcm,  (1 << 2) | (mastboy_m5205_sambit1 << 1) | (mastboy_m5205_sambit0) );
+	MSM5205_playmode_w(0,  (1 << 2) | (mastboy_m5205_sambit1 << 1) | (mastboy_m5205_sambit0) );
 
 	logerror("msm5205 samplerate bit 0, set to %02x\n",data);
 }
 
 static WRITE8_HANDLER( msm5205_mastboy_m5205_sambit1_w )
 {
-	const device_config *adpcm = devtag_get_device(space->machine, "msm");
-
 	mastboy_m5205_sambit1 = data & 1;
 
-	msm5205_playmode_w(adpcm,  (1 << 2) | (mastboy_m5205_sambit1 << 1) | (mastboy_m5205_sambit0) );
+	MSM5205_playmode_w(0,  (1 << 2) | (mastboy_m5205_sambit1 << 1) | (mastboy_m5205_sambit0) );
 
 	logerror("msm5205 samplerate bit 0, set to %02x\n",data);
 }
 
-static WRITE8_DEVICE_HANDLER( mastboy_msm5205_reset_w )
+static WRITE8_HANDLER( msm5205_reset_w )
 {
 	mastboy_m5205_part = 0;
-	msm5205_reset_w(device,data&1);
+	MSM5205_reset_w(0,data&1);
 }
 
 static WRITE8_HANDLER( mastboy_msm5205_data_w )
@@ -639,18 +634,18 @@ static WRITE8_HANDLER( mastboy_msm5205_data_w )
 	mastboy_m5205_next = data;
 }
 
-static void mastboy_adpcm_int(const device_config *device)
+static void mastboy_adpcm_int(int data)
 {
-	msm5205_data_w(device, mastboy_m5205_next);
-	mastboy_m5205_next >>= 4;
+	MSM5205_data_w (0,mastboy_m5205_next);
+	mastboy_m5205_next>>=4;
 
 	mastboy_m5205_part ^= 1;
 	if(!mastboy_m5205_part)
-		cputag_set_input_line(device->machine, "maincpu", INPUT_LINE_NMI, PULSE_LINE);
+			cpunum_set_input_line(Machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 }
 
 
-static const msm5205_interface msm5205_config =
+static const struct MSM5205interface msm5205_interface =
 {
 	mastboy_adpcm_int,	/* interrupt function */
 	MSM5205_SEX_4B		/* 4KHz 4-bit */
@@ -661,48 +656,55 @@ static const msm5205_interface msm5205_config =
 static WRITE8_HANDLER( mastboy_irq0_ack_w )
 {
 	mastboy_irq0_ack = data;
-	if ((data & 1) == 1)
-		cputag_set_input_line(space->machine, "maincpu", 0, CLEAR_LINE);
+	if ((data&1)==1) cpunum_set_input_line(machine, 0,0, CLEAR_LINE);
 }
 
 static INTERRUPT_GEN( mastboy_interrupt )
 {
-	if ((mastboy_irq0_ack & 1) == 1)
+	if ((mastboy_irq0_ack&1)==1)
 	{
-		cpu_set_input_line(device, 0, ASSERT_LINE);
+		cpunum_set_input_line(machine, 0,0, ASSERT_LINE);
 	}
 }
 
 /* Memory Maps */
 
-static ADDRESS_MAP_START( mastboy_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x3fff) AM_ROM // Internal ROM
-	AM_RANGE(0x4000, 0x7fff) AM_ROM // External ROM
+static ADDRESS_MAP_START( readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x3fff) AM_READ(SMH_ROM) // Internal ROM
+	AM_RANGE(0x4000, 0x7fff) AM_READ(SMH_ROM) // External ROM
+	AM_RANGE(0x8000, 0x8fff) AM_READ(SMH_RAM) // worl ram
+	AM_RANGE(0x9000, 0x9fff) AM_READ(SMH_RAM) // tilemap ram
+	AM_RANGE(0xa000, 0xa1ff) AM_READ(SMH_RAM) AM_MIRROR(0x0e00) // colour ram
+	AM_RANGE(0xc000, 0xffff) AM_READ(banked_ram_r) // mastboy bank area read
 
-	AM_RANGE(0x8000, 0x8fff) AM_RAM AM_BASE(&mastboy_workram)// work ram
-	AM_RANGE(0x9000, 0x9fff) AM_RAM AM_BASE(&mastboy_tileram)// tilemap ram
-	AM_RANGE(0xa000, 0xa1ff) AM_RAM AM_BASE(&mastboy_colram) AM_MIRROR(0x0e00)  // colour ram
+	AM_RANGE(0xff000, 0xff7ff) AM_READ(mastboy_backupram_r)
+	AM_RANGE(0xff800, 0xff807) AM_READ(input_port_0_r) // P1
+	AM_RANGE(0xff808, 0xff80f) AM_READ(input_port_1_r) // P2
+	AM_RANGE(0xff810, 0xff817) AM_READ(input_port_2_r) // DSW1
+	AM_RANGE(0xff818, 0xff81f) AM_READ(input_port_3_r) // DSW2
+	AM_RANGE(0xffc00, 0xfffff) AM_READ(SMH_RAM) // Internal RAM
+ADDRESS_MAP_END
 
-	AM_RANGE(0xc000, 0xffff) AM_READWRITE(banked_ram_r,banked_ram_w) // mastboy bank area read / write
+static ADDRESS_MAP_START( writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	//ADDRESS_MAP_GLOBAL_MASK(0xffff)
+	AM_RANGE(0x0000, 0x3fff) AM_WRITE(SMH_ROM) // Internal ROM
+	AM_RANGE(0x4000, 0x7fff) AM_WRITE(SMH_ROM) // External  ROM
+	AM_RANGE(0x8000, 0x8fff) AM_WRITE(SMH_RAM) AM_BASE(&mastboy_workram)// work ram
+	AM_RANGE(0x9000, 0x9fff) AM_WRITE(SMH_RAM) AM_BASE(&mastboy_tileram)// tilemap ram
+	AM_RANGE(0xa000, 0xa1ff) AM_WRITE(SMH_RAM) AM_BASE(&mastboy_colram) AM_MIRROR(0x0e00)  // colour ram
+	AM_RANGE(0xc000, 0xffff) AM_WRITE(banked_ram_w) // mastboy bank area write
 
-	AM_RANGE(0xff000, 0xff7ff) AM_READWRITE(mastboy_backupram_r,mastboy_backupram_w) AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
-
-	AM_RANGE(0xff800, 0xff807) AM_READ_PORT("P1")
-	AM_RANGE(0xff808, 0xff80f) AM_READ_PORT("P2")
-	AM_RANGE(0xff810, 0xff817) AM_READ_PORT("DSW1")
-	AM_RANGE(0xff818, 0xff81f) AM_READ_PORT("DSW2")
-
+	AM_RANGE(0xff000, 0xff7ff) AM_WRITE(mastboy_backupram_w) AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
 	AM_RANGE(0xff820, 0xff827) AM_WRITE(mastboy_bank_w)
-	AM_RANGE(0xff828, 0xff828) AM_DEVWRITE("saa", saa1099_data_w)
-	AM_RANGE(0xff829, 0xff829) AM_DEVWRITE("saa", saa1099_control_w)
+	AM_RANGE(0xff828, 0xff828) AM_WRITE(saa1099_write_port_0_w)
+	AM_RANGE(0xff829, 0xff829) AM_WRITE(saa1099_control_port_0_w)
 	AM_RANGE(0xff830, 0xff830) AM_WRITE(mastboy_msm5205_data_w)
 	AM_RANGE(0xff838, 0xff838) AM_WRITE(mastboy_irq0_ack_w)
 	AM_RANGE(0xff839, 0xff839) AM_WRITE(msm5205_mastboy_m5205_sambit0_w)
 	AM_RANGE(0xff83a, 0xff83a) AM_WRITE(msm5205_mastboy_m5205_sambit1_w)
-	AM_RANGE(0xff83b, 0xff83b) AM_DEVWRITE("msm", mastboy_msm5205_reset_w)
+	AM_RANGE(0xff83b, 0xff83b) AM_WRITE(msm5205_reset_w)
 	AM_RANGE(0xff83c, 0xff83c) AM_WRITE(backupram_enable_w)
-
-	AM_RANGE(0xffc00, 0xfffff) AM_RAM // Internal RAM
+	AM_RANGE(0xffc00, 0xfffff) AM_WRITE(SMH_RAM) // Internal RAM
 ADDRESS_MAP_END
 
 /* Ports */
@@ -718,7 +720,7 @@ static READ8_HANDLER( mastboy_nmi_read )
 	return 0x00;
 }
 
-static ADDRESS_MAP_START( mastboy_io_map, ADDRESS_SPACE_IO, 8 )
+static ADDRESS_MAP_START( port_readmem, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x38, 0x38) AM_READ(mastboy_port_38_read)
 	AM_RANGE(0x39, 0x39) AM_READ(mastboy_nmi_read)
 ADDRESS_MAP_END
@@ -726,21 +728,21 @@ ADDRESS_MAP_END
 /* Input Ports */
 
 static INPUT_PORTS_START( mastboy )
-	PORT_START("P1")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
-	PORT_BIT( 0x1e, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(1)
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(1)
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START1 )
+	PORT_START
+	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_COIN1 )
+	PORT_BIT( 0x1e, IP_ACTIVE_LOW,  IPT_UNUSED )
+	PORT_BIT( 0x20, IP_ACTIVE_LOW,  IPT_BUTTON2 ) PORT_PLAYER(1)
+	PORT_BIT( 0x40, IP_ACTIVE_LOW,  IPT_BUTTON1 ) PORT_PLAYER(1)
+	PORT_BIT( 0x80, IP_ACTIVE_LOW,  IPT_START1 )
 
-	PORT_START("P2")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN2 )
-	PORT_BIT( 0x1e, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(2)
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2)
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START2 )
+	PORT_START
+	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_COIN2 )
+	PORT_BIT( 0x1e, IP_ACTIVE_LOW,  IPT_UNUSED )
+	PORT_BIT( 0x20, IP_ACTIVE_LOW,  IPT_BUTTON2 ) PORT_PLAYER(2)
+	PORT_BIT( 0x40, IP_ACTIVE_LOW,  IPT_BUTTON1 ) PORT_PLAYER(2)
+	PORT_BIT( 0x80, IP_ACTIVE_LOW,  IPT_START2 )
 
-	PORT_START("DSW1")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, "Game Mode" )
 	PORT_DIPSETTING(    0x01, "1" ) /* 1: Counts only the right or wrong answer from the player who answered first. */
 	PORT_DIPSETTING(    0x00, "2" ) /* 2: Waits until both players have answered and then counts the right or wrong answers. */
@@ -769,7 +771,7 @@ static INPUT_PORTS_START( mastboy )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On ) )
 
-	PORT_START("DSW2")
+	PORT_START
 	PORT_DIPNAME( 0xf0, 0xf0, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 9C_1C ) )
 	PORT_DIPSETTING(    0x10, DEF_STR( 8C_1C ) )
@@ -805,6 +807,7 @@ static INPUT_PORTS_START( mastboy )
 	PORT_DIPSETTING(    0x0a, DEF_STR( 1C_6C ) )
 	PORT_DIPSETTING(    0x09, DEF_STR( 1C_7C ) )
 	PORT_DIPSETTING(    0x08, DEF_STR( 1C_8C ) )
+
 INPUT_PORTS_END
 
 /* GFX Decodes */
@@ -834,8 +837,8 @@ static const gfx_layout tiles8x8_layout_2 =
 
 
 static GFXDECODE_START( mastboy )
-	GFXDECODE_ENTRY( "gfx1", 0, tiles8x8_layout, 0, 16 )
-	GFXDECODE_ENTRY( "gfx2",  0, tiles8x8_layout_2, 0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, tiles8x8_layout, 0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX2,  0, tiles8x8_layout_2, 0, 16 )
 GFXDECODE_END
 
 /* Machine Functions / Driver */
@@ -849,24 +852,24 @@ static MACHINE_RESET( mastboy )
 	memset( mastboy_vram, 0x00, 0x10000);
 
 	mastboy_m5205_part = 0;
-	msm5205_reset_w(devtag_get_device(machine, "msm"),1);
+	MSM5205_reset_w(0,1);
 	mastboy_irq0_ack = 0;
 }
 
 
 
 static MACHINE_DRIVER_START( mastboy )
-	MDRV_CPU_ADD("maincpu", Z180, 12000000/2)	/* HD647180X0CP6-1M1R */
-	MDRV_CPU_PROGRAM_MAP(mastboy_map)
-	MDRV_CPU_IO_MAP(mastboy_io_map)
-	MDRV_CPU_VBLANK_INT("screen", mastboy_interrupt)
+	MDRV_CPU_ADD_TAG("main", Z180, 12000000/2)	/* HD647180X0CP6-1M1R */
+	MDRV_CPU_PROGRAM_MAP(readmem,writemem)
+	MDRV_CPU_IO_MAP(port_readmem,0)
+	MDRV_CPU_VBLANK_INT("main", mastboy_interrupt)
 
 	MDRV_NVRAM_HANDLER(generic_1fill)
 
 	MDRV_MACHINE_RESET( mastboy )
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(6000000.0f / 384.0f / 282.0f)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -881,31 +884,31 @@ static MACHINE_DRIVER_START( mastboy )
 
 	// sound hardware
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("saa", SAA1099, 6000000 )
+	MDRV_SOUND_ADD(SAA1099, 6000000 )
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 
-	MDRV_SOUND_ADD("msm", MSM5205, 384000)
-	MDRV_SOUND_CONFIG(msm5205_config)
+	MDRV_SOUND_ADD(MSM5205, 384000)
+	MDRV_SOUND_CONFIG(msm5205_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
 /* Romsets */
 
 ROM_START( mastboy )
-	ROM_REGION( 0x20000, "maincpu", 0 )
+	ROM_REGION( 0x20000, REGION_CPU1, 0 )
 	ROM_LOAD( "hd647180.bin", 0x00000, 0x4000, CRC(75716dd1) SHA1(9b14b9b889b29b6022a3815de95487fb6a720d7a) ) // game code is internal to the CPU!
 	ROM_LOAD( "03.bin",       0x04000, 0x4000, CRC(5020a37f) SHA1(8bc75623232f3ab457b47d5af6cd1c3fb24c0d0e) ) // sound data? (+ 1 piece of) 1ST AND 2ND HALF IDENTICAL
 	ROM_CONTINUE(             0x04000, 0x4000 )
 	ROM_CONTINUE(             0x04000, 0x4000 )
 	ROM_CONTINUE(             0x04000, 0x4000 ) // only the last 16kb matters
 
-	ROM_REGION( 0x10000, "gfx1", ROMREGION_ERASE00 ) /* RAM accessed by the video chip */
+	ROM_REGION( 0x10000, REGION_GFX1, ROMREGION_ERASE00 ) /* RAM accessed by the video chip */
 	/* 0x00000 - 0x0ffff = banked ram */
 
-	ROM_REGION( 0x10000, "gfx2", ROMREGION_INVERT ) /* ROM accessed by the video chip */
+	ROM_REGION( 0x10000, REGION_GFX2, ROMREGION_INVERT ) /* ROM accessed by the video chip */
 	ROM_LOAD( "04.bin", 0x00000, 0x10000, CRC(565932f4) SHA1(4b184aa445b5671072031ad4a2ccb13868d6d3a4) )
 
-	ROM_REGION( 0x200000, "user1", 0 ) /* banked data - 8 banks, 6 'question' slots */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* banked data - 8 banks, 6 'question' slots */
 	ROM_LOAD( "01.bin", 0x000000,   0x040000, CRC(36755831) SHA1(706fba5fc765502774643bfef8a3c9d2c01eb01b) ) // 99% gfx
 	ROM_LOAD( "02.bin", 0x040000,   0x020000, CRC(69cf6b7c) SHA1(a7bdc62051d09636dcd54db102706a9b42465e63) ) // data
 	ROM_RELOAD(         0x060000,   0x020000) // 128kb roms are mirrored
@@ -932,20 +935,20 @@ ROM_END
 
 /* Is this actually official, or a hack? */
 ROM_START( mastboyi )
-	ROM_REGION( 0x20000, "maincpu", 0 )
+	ROM_REGION( 0x20000, REGION_CPU1, 0 )
 	ROM_LOAD( "hd647180.bin", 0x00000, 0x4000, CRC(75716dd1) SHA1(9b14b9b889b29b6022a3815de95487fb6a720d7a) ) // game code is internal to the CPU!
 	ROM_LOAD( "3-mem-a.ic77", 0x04000, 0x4000, CRC(3ee33282) SHA1(26371e3bb436869461e9870409b69aa9fb1845d6) ) // sound data? (+ 1 piece of) 1ST AND 2ND HALF IDENTICAL
 	ROM_CONTINUE(             0x04000, 0x4000 )
 	ROM_CONTINUE(             0x04000, 0x4000 )
 	ROM_CONTINUE(             0x04000, 0x4000 ) // only the last 16kb matters
 
-	ROM_REGION( 0x10000, "gfx1", ROMREGION_ERASE00 ) /* RAM accessed by the video chip */
+	ROM_REGION( 0x10000, REGION_GFX1, ROMREGION_ERASE00 ) /* RAM accessed by the video chip */
 	/* 0x00000 - 0x0ffff = banked ram */
 
-	ROM_REGION( 0x10000, "gfx2", ROMREGION_INVERT ) /* ROM accessed by the video chip */
+	ROM_REGION( 0x10000, REGION_GFX2, ROMREGION_INVERT ) /* ROM accessed by the video chip */
 	ROM_LOAD( "4.ic91", 0x00000, 0x10000, CRC(858d7b27) SHA1(b0ddf49df5665003f3616d67f7fc27408433483b) )
 
-	ROM_REGION( 0x200000, "user1", 0 ) /* question data - 6 sockets */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* question data - 6 sockets */
 	ROM_LOAD( "1-mem-c.ic75", 0x000000, 0x040000, CRC(7c7b1cc5) SHA1(73ad7bdb61d1f99ce09ef3a5a3ae0f1e72364eee) ) // 99% gfx
 	ROM_LOAD( "2-mem-b.ic76", 0x040000, 0x020000, CRC(87015c18) SHA1(a16bf2707ce847da0923662796195b75719a6d77) ) // data
 	ROM_RELOAD(               0x060000, 0x020000) // 128kb roms are mirrored
@@ -970,7 +973,7 @@ ROM_END
 
 static DRIVER_INIT( mastboy )
 {
-	mastboy_vram = memory_region( machine, "gfx1" ); // makes decoding the RAM based tiles easier this way
+	mastboy_vram = memory_region( REGION_GFX1 ); // makes decoding the RAM based tiles easier this way
 }
 
 GAME( 1991, mastboy,  0,          mastboy, mastboy, mastboy, ROT0, "Gaelco", "Master Boy (Spanish, PCB Rev A)", 0 )

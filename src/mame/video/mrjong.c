@@ -12,7 +12,7 @@ static tilemap *bg_tilemap;
 
 /***************************************************************************
 
-  Convert the color PROMs. (from video/pengo.c)
+  Convert the color PROMs. (from video/penco.c)
 
 ***************************************************************************/
 PALETTE_INIT( mrjong )
@@ -80,10 +80,10 @@ WRITE8_HANDLER( mrjong_colorram_w )
 
 WRITE8_HANDLER( mrjong_flipscreen_w )
 {
-	if (flip_screen_get(space->machine) != (data & 0x01))
+	if (flip_screen_get() != (data & 0x01))
 	{
-		flip_screen_set(space->machine, data & 0x01);
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		flip_screen_set(data & 0x01);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -98,31 +98,28 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( mrjong )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows_flip_xy, 8, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows_flip_xy, 8, 8, 32, 32);
 }
 
-/*
-Note: First 0x40 entries in the videoram are actually spriteram
-*/
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
 {
 	int offs;
 
-	for (offs = (0x40 - 4); offs >= 0; offs -= 4)
+	for (offs = (spriteram_size - 4); offs >= 0; offs -= 4)
 	{
 		int sprt;
 		int color;
 		int sx, sy;
 		int flipx, flipy;
 
-		sprt = (((videoram[offs + 1] >> 2) & 0x3f) | ((videoram[offs + 3] & 0x20) << 1));
-		flipx = (videoram[offs + 1] & 0x01) >> 0;
-		flipy = (videoram[offs + 1] & 0x02) >> 1;
-		color = (videoram[offs + 3] & 0x1f);
+		sprt = (((spriteram[offs + 1] >> 2) & 0x3f) | ((spriteram[offs + 3] & 0x20) << 1));
+		flipx = (spriteram[offs + 1] & 0x01) >> 0;
+		flipy = (spriteram[offs + 1] & 0x02) >> 1;
+		color = (spriteram[offs + 3] & 0x1f);
 
-		sx = 224 - videoram[offs + 2];
-		sy = videoram[offs + 0];
-		if (flip_screen_get(machine))
+		sx = 224 - spriteram[offs + 2];
+		sy = spriteram[offs + 0];
+		if (flip_screen_get())
 		{
 			sx = 208 - sx;
 			sy = 240 - sy;
@@ -130,11 +127,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap, cliprect, machine->gfx[1],
+		drawgfx(bitmap, machine->gfx[1],
 				sprt,
 				color,
 				flipx, flipy,
-				sx, sy, 0);
+				sx, sy,
+				cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 

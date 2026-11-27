@@ -2,40 +2,8 @@
 //
 //  drawdd.c - Win32 DirectDraw implementation
 //
-//============================================================
-//
-//  Copyright Aaron Giles
-//  All rights reserved.
-//
-//  Redistribution and use in source and binary forms, with or
-//  without modification, are permitted provided that the
-//  following conditions are met:
-//
-//    * Redistributions of source code must retain the above
-//      copyright notice, this list of conditions and the
-//      following disclaimer.
-//    * Redistributions in binary form must reproduce the
-//      above copyright notice, this list of conditions and
-//      the following disclaimer in the documentation and/or
-//      other materials provided with the distribution.
-//    * Neither the name 'MAME' nor the names of its
-//      contributors may be used to endorse or promote
-//      products derived from this software without specific
-//      prior written permission.
-//
-//  THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND
-//  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-//  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-//  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
-//  EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-//  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-//  DAMAGE (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-//  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-//  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-//  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
-//  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//  Copyright Nicola Salmoria and the MAME Team.
+//  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //============================================================
 
@@ -52,6 +20,7 @@
 #include "render.h"
 #include "rendutil.h"
 #include "options.h"
+#include "deprecat.h"
 
 // MAMEOS headers
 #include "winmain.h"
@@ -197,9 +166,9 @@ static void compute_blit_surface_size(win_window_info *window);
 static void blit_to_primary(win_window_info *window, int srcwidth, int srcheight);
 
 // video modes
-static int config_adapter_mode(win_window_info *window);
+static int config_adapter_mode(running_machine *machine, win_window_info *window);
 static void get_adapter_for_monitor(dd_info *dd, win_monitor_info *monitor);
-static void pick_best_mode(win_window_info *window);
+static void pick_best_mode(running_machine *machine, win_window_info *window);
 
 // rendering
 static void drawdd_rgb888_draw_primitives(const render_primitive *primlist, void *dstdata, UINT32 width, UINT32 height, UINT32 pitch);
@@ -281,11 +250,12 @@ static int drawdd_window_init(win_window_info *window)
 	dd_info *dd;
 
 	// allocate memory for our structures
-	dd = alloc_clear_or_die(dd_info);
+	dd = malloc_or_die(sizeof(*dd));
+	memset(dd, 0, sizeof(*dd));
 	window->drawdata = dd;
 
 	// configure the adapter for the mode we want
-	if (config_adapter_mode(window))
+	if (config_adapter_mode(Machine, window))
 		goto error;
 
 	// create the ddraw object
@@ -308,7 +278,7 @@ error:
 
 static void drawdd_window_destroy(win_window_info *window)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 
 	// skip if nothing
 	if (dd == NULL)
@@ -330,7 +300,7 @@ static void drawdd_window_destroy(win_window_info *window)
 
 static const render_primitive_list *drawdd_window_get_primitives(win_window_info *window)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 
 	compute_blit_surface_size(window);
 	render_target_set_bounds(window->target, dd->blitwidth, dd->blitheight, 0);
@@ -347,7 +317,7 @@ static const render_primitive_list *drawdd_window_get_primitives(win_window_info
 
 static int drawdd_window_draw(win_window_info *window, HDC dc, int update)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 	const render_primitive *prim;
 	int usemembuffer = FALSE;
 	HRESULT result;
@@ -477,7 +447,7 @@ static int drawdd_window_draw(win_window_info *window, HDC dc, int update)
 
 static int ddraw_create(win_window_info *window)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 	HRESULT result;
 	int verify;
 
@@ -486,7 +456,7 @@ static int ddraw_create(win_window_info *window)
 		ddraw_delete(window);
 
 	// create the DirectDraw object
-	result = (*directdrawcreateex)(dd->adapter_ptr, (LPVOID *)&dd->ddraw, WRAP_REFIID(IID_IDirectDraw7), NULL);
+	result = (*directdrawcreateex)(dd->adapter_ptr, (LPVOID *)&dd->ddraw, &IID_IDirectDraw7, NULL);
 	if (result != DD_OK)
 	{
 		mame_printf_verbose("DirectDraw: Error %08X during DirectDrawCreateEx call\n", (int)result);
@@ -544,7 +514,7 @@ error:
 
 static int ddraw_create_surfaces(win_window_info *window)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 	HRESULT result;
 
 	// make a description of the primary surface
@@ -625,7 +595,7 @@ static int ddraw_create_surfaces(win_window_info *window)
 		if (brightness != 1.0f || contrast != 1.0f || gamma != 1.0f)
 		{
 			// see if we can get a GammaControl object
-			result = IDirectDrawSurface_QueryInterface(dd->primary, WRAP_REFIID(IID_IDirectDrawGammaControl), (void **)&dd->gamma);
+			result = IDirectDrawSurface_QueryInterface(dd->primary, &IID_IDirectDrawGammaControl, (void **)&dd->gamma);
 			if (result != DD_OK)
 			{
 				mame_printf_warning("DirectDraw: Warning - device does not support full screen gamma correction.\n");
@@ -667,7 +637,7 @@ error:
 
 static void ddraw_delete(win_window_info *window)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 
 	// free surfaces
 	ddraw_delete_surfaces(window);
@@ -694,7 +664,7 @@ static void ddraw_delete(win_window_info *window)
 
 static void ddraw_delete_surfaces(win_window_info *window)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 
 	// release the gamma control
 	if (dd->gamma != NULL)
@@ -767,7 +737,7 @@ static int ddraw_verify_caps(dd_info *dd)
 
 static int ddraw_test_cooperative(win_window_info *window)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 	HRESULT result;
 
 	// check our current status; if we lost the device, punt to GDI
@@ -837,7 +807,7 @@ static HRESULT create_surface(dd_info *dd, DDSURFACEDESC2 *desc, IDirectDrawSurf
 
 static int create_clipper(win_window_info *window)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 	HRESULT result;
 
 	// create a clipper for the primary surface
@@ -874,7 +844,7 @@ static int create_clipper(win_window_info *window)
 
 static void compute_blit_surface_size(win_window_info *window)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 	INT32 newwidth, newheight;
 	int xscale, yscale;
 	RECT client;
@@ -998,7 +968,7 @@ static void calc_fullscreen_margins(win_window_info *window, DWORD desc_width, D
 
 static void blit_to_primary(win_window_info *window, int srcwidth, int srcheight)
 {
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 	IDirectDrawSurface7 *target = (dd->back != NULL) ? dd->back : dd->primary;
 	win_monitor_info *monitor = winwindow_video_window_monitor(window, NULL);
 	DDBLTFX blitfx = { sizeof(DDBLTFX) };
@@ -1131,17 +1101,17 @@ static void blit_to_primary(win_window_info *window, int srcwidth, int srcheight
 //  config_adapter_mode
 //============================================================
 
-static int config_adapter_mode(win_window_info *window)
+static int config_adapter_mode(running_machine *machine, win_window_info *window)
 {
 	DDDEVICEIDENTIFIER2 identifier;
-	dd_info *dd = (dd_info *)window->drawdata;
+	dd_info *dd = window->drawdata;
 	HRESULT result;
 
 	// choose the monitor number
 	get_adapter_for_monitor(dd, window->monitor);
 
 	// create a temporary DirectDraw object
-	result = (*directdrawcreateex)(dd->adapter_ptr, (LPVOID *)&dd->ddraw, WRAP_REFIID(IID_IDirectDraw7), NULL);
+	result = (*directdrawcreateex)(dd->adapter_ptr, (LPVOID *)&dd->ddraw, &IID_IDirectDraw7, NULL);
 	if (result != DD_OK)
 	{
 		mame_printf_verbose("DirectDraw: Error %08X during DirectDrawCreateEx call\n", (int)result);
@@ -1178,7 +1148,7 @@ static int config_adapter_mode(win_window_info *window)
 
 		// if we're allowed to switch resolutions, override with something better
 		if (video_config.switchres)
-			pick_best_mode(window);
+			pick_best_mode(machine, window);
 	}
 
 	// release the DirectDraw object
@@ -1262,15 +1232,15 @@ static void get_adapter_for_monitor(dd_info *dd, win_monitor_info *monitor)
 static HRESULT WINAPI enum_modes_callback(LPDDSURFACEDESC2 desc, LPVOID context)
 {
 	float size_score, refresh_score, final_score;
-	mode_enum_info *einfo = (mode_enum_info *)context;
-	dd_info *dd = (dd_info *)einfo->window->drawdata;
+	mode_enum_info *einfo = context;
+	dd_info *dd = einfo->window->drawdata;
 
 	// skip non-32 bit modes
 	if (desc->ddpfPixelFormat.dwRGBBitCount != 32)
 		return DDENUMRET_OK;
 
 	// compute initial score based on difference between target and current
-	size_score = 1.0f / (1.0f + fabs((float)((INT32)desc->dwWidth - einfo->target_width)) + fabs((float)((INT32)desc->dwHeight - einfo->target_height)));
+	size_score = 1.0f / (1.0f + fabs((INT32)desc->dwWidth - einfo->target_width) + fabs((INT32)desc->dwHeight - einfo->target_height));
 
 	// if the mode is too small, give a big penalty
 	if (desc->dwWidth < einfo->minimum_width || desc->dwHeight < einfo->minimum_height)
@@ -1316,10 +1286,10 @@ static HRESULT WINAPI enum_modes_callback(LPDDSURFACEDESC2 desc, LPVOID context)
 //  pick_best_mode
 //============================================================
 
-static void pick_best_mode(win_window_info *window)
+static void pick_best_mode(running_machine *machine, win_window_info *window)
 {
-	const device_config *primary_screen = video_screen_first(window->machine->config);
-	dd_info *dd = (dd_info *)window->drawdata;
+	const device_config *primary_screen = video_screen_first(machine->config);
+	dd_info *dd = window->drawdata;
 	mode_enum_info einfo;
 	HRESULT result;
 
@@ -1337,7 +1307,7 @@ static void pick_best_mode(win_window_info *window)
 	einfo.target_refresh = 60.0;
 	if (primary_screen != NULL)
 	{
-		const screen_config *config = (const screen_config *)primary_screen->inline_config;
+		const screen_config *config = primary_screen->inline_config;
 		einfo.target_refresh = ATTOSECONDS_TO_HZ(config->refresh);
 	}
 	printf("Target refresh = %f\n", einfo.target_refresh);

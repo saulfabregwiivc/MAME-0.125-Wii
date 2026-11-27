@@ -1,4 +1,5 @@
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/sharc/sharc.h"
 #include "machine/konppc.h"
 #include "video/poly.h"
@@ -19,11 +20,14 @@ struct _poly_extra_data
 
 // defined in drivers/nwk-tr.c
 int K001604_vh_start(running_machine *machine, int chip);
+void K001604_tile_update(running_machine *machine, int chip);
 void K001604_draw_front_layer(int chip, bitmap_t *bitmap, const rectangle *cliprect);
 void K001604_draw_back_layer(int chip, bitmap_t *bitmap, const rectangle *cliprect);
 
 extern UINT8 gticlub_led_reg0;
 extern UINT8 gticlub_led_reg1;
+
+static poly_manager *poly;
 
 
 
@@ -32,28 +36,14 @@ extern UINT8 gticlub_led_reg1;
 
 #define MAX_K001006_CHIPS		2
 
-static UINT16 *K001006_pal_ram[MAX_K001006_CHIPS];
-static UINT16 *K001006_unknown_ram[MAX_K001006_CHIPS];
+static UINT16 K001006_pal_ram[MAX_K001006_CHIPS][0x800];
+static UINT16 K001006_unknown_ram[MAX_K001006_CHIPS][0x1000];
 static UINT32 K001006_addr[MAX_K001006_CHIPS] = { 0, 0 };
 static int K001006_device_sel[MAX_K001006_CHIPS] = { 0, 0 };
 
-static UINT32 *K001006_palette[MAX_K001006_CHIPS];
+static UINT32 K001006_palette[MAX_K001006_CHIPS][0x800];
 
-void K001006_init(running_machine *machine)
-{
-	int i;
-	for (i=0; i<MAX_K001006_CHIPS; i++)
-	{
-		K001006_pal_ram[i] = auto_alloc_array_clear(machine, UINT16, 0x800);
-		K001006_unknown_ram[i] = auto_alloc_array_clear(machine, UINT16, 0x1000);
-		K001006_addr[i] = 0;
-		K001006_device_sel[i] = 0;
-		K001006_palette[i] = auto_alloc_array(machine, UINT32, 0x800);
-		memset(K001006_palette[i], 0, 0x800*sizeof(UINT32));
-	}
-}
-
-static UINT32 K001006_r(running_machine *machine, int chip, int offset, UINT32 mem_mask)
+static UINT32 K001006_r(int chip, int offset, UINT32 mem_mask)
 {
 	if (offset == 1)
 	{
@@ -61,7 +51,7 @@ static UINT32 K001006_r(running_machine *machine, int chip, int offset, UINT32 m
 		{
 			case 0x0b:		// CG Board ROM read
 			{
-				UINT16 *rom = (UINT16*)memory_region(machine, "gfx1");
+				UINT16 *rom = (UINT16*)memory_region(REGION_GFX1);
 				return rom[K001006_addr[chip] / 2] << 16;
 			}
 			case 0x0d:		// Palette RAM read
@@ -136,7 +126,7 @@ static void K001006_w(int chip, int offset, UINT32 data, UINT32 mem_mask)
 
 READ32_HANDLER(K001006_0_r)
 {
-	return K001006_r(space->machine, 0, offset, mem_mask);
+	return K001006_r(0, offset, mem_mask);
 }
 
 WRITE32_HANDLER(K001006_0_w)
@@ -146,7 +136,7 @@ WRITE32_HANDLER(K001006_0_w)
 
 READ32_HANDLER(K001006_1_r)
 {
-	return K001006_r(space->machine, 1, offset, mem_mask);
+	return K001006_r(1, offset, mem_mask);
 }
 
 WRITE32_HANDLER(K001006_1_w)
@@ -169,7 +159,7 @@ static bitmap_t *K001005_bitmap[2];
 static bitmap_t *K001005_zbuffer;
 static rectangle K001005_cliprect;
 
-static void render_polygons(running_machine *machine);
+static void render_polygons(void);
 
 static UINT8 *K001005_texture;
 
@@ -186,14 +176,7 @@ static int tex_mirror_table[4][128];
 
 static int K001005_bitmap_page = 0;
 
-static poly_manager *poly;
-static poly_vertex prev_v[4];
-static int prev_poly_type;
-
-static UINT8 *gfxrom;
-
-
-void K001005_swap_buffers(running_machine *machine);
+void K001005_swap_buffers(void);
 
 static void K001005_exit(running_machine *machine)
 {
@@ -206,23 +189,21 @@ void K001005_init(running_machine *machine)
 
 	int width = video_screen_get_width(machine->primary_screen);
 	int height = video_screen_get_height(machine->primary_screen);
-	K001005_zbuffer = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED32);
-
-	gfxrom = memory_region(machine, "gfx1");
+	K001005_zbuffer = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED32);
 
 	K001005_bitmap[0] = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	K001005_bitmap[1] = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	K001005_texture = auto_alloc_array(machine, UINT8, 0x800000);
+	K001005_texture = auto_malloc(0x800000);
 
-	K001005_ram[0] = auto_alloc_array(machine, UINT16, 0x140000);
-	K001005_ram[1] = auto_alloc_array(machine, UINT16, 0x140000);
+	K001005_ram[0] = auto_malloc(0x140000 * sizeof(UINT16));
+	K001005_ram[1] = auto_malloc(0x140000 * sizeof(UINT16));
 
-	K001005_fifo = auto_alloc_array(machine, UINT32, 0x800);
+	K001005_fifo = auto_malloc(0x800 * sizeof(UINT32));
 
-	K001005_3d_fifo = auto_alloc_array(machine, UINT32, 0x10000);
+	K001005_3d_fifo = auto_malloc(0x10000 * sizeof(UINT32));
 
-	poly = poly_alloc(machine, 4000, sizeof(poly_extra_data), POLYFLAG_ALLOW_QUADS);
+	poly = poly_alloc(4000, sizeof(poly_extra_data), POLYFLAG_ALLOW_QUADS);
 	add_exit_callback(machine, K001005_exit);
 
 	for (i=0; i < 128; i++)
@@ -232,16 +213,6 @@ void K001005_init(running_machine *machine)
 		tex_mirror_table[2][i] = ((i & 0x3f) >= 0x20) ? (0x1f - (i & 0x1f)) : i & 0x1f;
 		tex_mirror_table[3][i] = ((i & 0x7f) >= 0x40) ? (0x3f - (i & 0x3f)) : i & 0x3f;
 	}
-
-	K001005_status = 0;
-	K001005_ram_ptr = 0;
-	K001005_fifo_read_ptr = 0;
-	K001005_fifo_write_ptr = 0;
-	K001005_3d_fifo_ptr = 0;
-	K001005_bitmap_page = 0;
-
-	memset(prev_v, 0, sizeof(prev_v));
-	prev_poly_type = 0;
 }
 
 // rearranges the texture data to a more practical order
@@ -316,19 +287,25 @@ READ32_HANDLER( K001005_r )
 			{
 				if (K001005_fifo_read_ptr < 0x3ff)
 				{
-					//cputag_set_input_line(space->machine, "dsp", SHARC_INPUT_FLAG1, CLEAR_LINE);
-					sharc_set_flag_input(cputag_get_cpu(space->machine, "dsp"), 1, CLEAR_LINE);
+					//cpunum_set_input_line(machine, 2, SHARC_INPUT_FLAG1, CLEAR_LINE);
+					cpuintrf_push_context(2);
+					sharc_set_flag_input(1, CLEAR_LINE);
+					cpuintrf_pop_context();
 				}
 				else
 				{
-					//cputag_set_input_line(space->machine, "dsp", SHARC_INPUT_FLAG1, ASSERT_LINE);
-					sharc_set_flag_input(cputag_get_cpu(space->machine, "dsp"), 1, ASSERT_LINE);
+					//cpunum_set_input_line(machine, 2, SHARC_INPUT_FLAG1, ASSERT_LINE);
+					cpuintrf_push_context(2);
+					sharc_set_flag_input(1, ASSERT_LINE);
+					cpuintrf_pop_context();
 				}
 			}
 			else
 			{
-				//cputag_set_input_line(space->machine, "dsp", SHARC_INPUT_FLAG1, ASSERT_LINE);
-				sharc_set_flag_input(cputag_get_cpu(space->machine, "dsp"), 1, ASSERT_LINE);
+				//cpunum_set_input_line(machine, 2, SHARC_INPUT_FLAG1, ASSERT_LINE);
+				cpuintrf_push_context(2);
+				sharc_set_flag_input(1, ASSERT_LINE);
+				cpuintrf_pop_context();
 			}
 
 			K001005_fifo_read_ptr++;
@@ -353,7 +330,7 @@ READ32_HANDLER( K001005_r )
 			}
 
 		default:
-			mame_printf_debug("K001005_r: %08X, %08X at %08X\n", offset, mem_mask, cpu_get_pc(space->cpu));
+			mame_printf_debug("K001005_r: %08X, %08X at %08X\n", offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 	return 0;
@@ -369,22 +346,28 @@ WRITE32_HANDLER( K001005_w )
 			{
 				if (K001005_fifo_write_ptr < 0x400)
 				{
-					//cputag_set_input_line(space->machine, "dsp", SHARC_INPUT_FLAG1, ASSERT_LINE);
-					sharc_set_flag_input(cputag_get_cpu(space->machine, "dsp"), 1, ASSERT_LINE);
+					//cpunum_set_input_line(machine, 2, SHARC_INPUT_FLAG1, ASSERT_LINE);
+					cpuintrf_push_context(2);
+					sharc_set_flag_input(1, ASSERT_LINE);
+					cpuintrf_pop_context();
 				}
 				else
 				{
-					//cputag_set_input_line(space->machine, "dsp", SHARC_INPUT_FLAG1, CLEAR_LINE);
-					sharc_set_flag_input(cputag_get_cpu(space->machine, "dsp"), 1, CLEAR_LINE);
+					//cpunum_set_input_line(machine, 2, SHARC_INPUT_FLAG1, CLEAR_LINE);
+					cpuintrf_push_context(2);
+					sharc_set_flag_input(1, CLEAR_LINE);
+					cpuintrf_pop_context();
 				}
 			}
 			else
 			{
-				//cputag_set_input_line(space->machine, "dsp", SHARC_INPUT_FLAG1, ASSERT_LINE);
-				sharc_set_flag_input(cputag_get_cpu(space->machine, "dsp"), 1, ASSERT_LINE);
+				//cpunum_set_input_line(machine, 2, SHARC_INPUT_FLAG1, ASSERT_LINE);
+				cpuintrf_push_context(2);
+				sharc_set_flag_input(1, ASSERT_LINE);
+				cpuintrf_pop_context();
 			}
 
-	    //  mame_printf_debug("K001005 FIFO write: %08X at %08X\n", data, cpu_get_pc(space->cpu));
+	    //  mame_printf_debug("K001005 FIFO write: %08X at %08X\n", data, activecpu_get_pc());
 			K001005_fifo[K001005_fifo_write_ptr] = data;
 			K001005_fifo_write_ptr++;
 			K001005_fifo_write_ptr &= 0x7ff;
@@ -392,16 +375,16 @@ WRITE32_HANDLER( K001005_w )
 			K001005_3d_fifo[K001005_3d_fifo_ptr++] = data;
 
 			// !!! HACK to get past the FIFO B test (GTI Club & Thunder Hurricane) !!!
-			if (cpu_get_pc(space->cpu) == 0x201ee)
+			if (activecpu_get_pc() == 0x201ee)
 			{
 				// This is used to make the SHARC timeout
-				cpu_spinuntil_trigger(space->cpu, 10000);
+				cpu_spinuntil_trigger(10000);
 			}
 			// !!! HACK to get past the FIFO B test (Winding Heat & Midnight Run) !!!
-			if (cpu_get_pc(space->cpu) == 0x201e6)
+			if (activecpu_get_pc() == 0x201e6)
 			{
 				// This is used to make the SHARC timeout
-				cpu_spinuntil_trigger(space->cpu, 10000);
+				cpu_spinuntil_trigger(10000);
 			}
 
 			break;
@@ -420,8 +403,8 @@ WRITE32_HANDLER( K001005_w )
 
 			if (data == 2 && K001005_3d_fifo_ptr > 0)
 			{
-				K001005_swap_buffers(space->machine);
-				render_polygons(space->machine);
+				K001005_swap_buffers();
+				render_polygons();
 				poly_wait(poly, "render_polygons");
 				K001005_3d_fifo_ptr = 0;
 			}
@@ -448,7 +431,7 @@ WRITE32_HANDLER( K001005_w )
 			break;
 
 		default:
-			//mame_printf_debug("K001005_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, cpu_get_pc(space->cpu));
+			//mame_printf_debug("K001005_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 
@@ -456,8 +439,8 @@ WRITE32_HANDLER( K001005_w )
 
 static void draw_scanline(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
-	bitmap_t *destmap = (bitmap_t *)dest;
+	const poly_extra_data *extra = extradata;
+	bitmap_t *destmap = dest;
 	float z = extent->param[0].start;
 	float dz = extent->param[0].dpdx;
 	UINT32 *fb = BITMAP_ADDR32(destmap, scanline, 0);
@@ -484,9 +467,9 @@ static void draw_scanline(void *dest, INT32 scanline, const poly_extent *extent,
 
 static void draw_scanline_tex(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
-	bitmap_t *destmap = (bitmap_t *)dest;
-	UINT8 *texrom = gfxrom + (extra->texture_page * 0x40000);
+	const poly_extra_data *extra = extradata;
+	bitmap_t *destmap = dest;
+	UINT8 *texrom = memory_region(REGION_GFX1) + (extra->texture_page * 0x40000);
 	int pal_chip = (extra->texture_palette & 0x8) ? 1 : 0;
 	int palette_index = (extra->texture_palette & 0x7) * 256;
 	float z = extent->param[0].start;
@@ -541,10 +524,13 @@ static void draw_scanline_tex(void *dest, INT32 scanline, const poly_extent *ext
 	}
 }
 
-static void render_polygons(running_machine *machine)
+static poly_vertex prev_v[4];
+static int prev_poly_type;
+
+static void render_polygons(void)
 {
 	int i, j;
-	const rectangle *visarea = video_screen_get_visible_area(machine->primary_screen);
+	const rectangle *visarea = video_screen_get_visible_area(Machine->primary_screen);
 
 //  mame_printf_debug("K001005_fifo_ptr = %08X\n", K001005_3d_fifo_ptr);
 
@@ -552,7 +538,7 @@ static void render_polygons(running_machine *machine)
 	{
 		if (K001005_3d_fifo[i] == 0x80000003)
 		{
-			poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+			poly_extra_data *extra = poly_get_extra_data(poly);
 			poly_vertex v[4];
 			int r, g, b, a;
 			UINT32 color;
@@ -605,7 +591,7 @@ static void render_polygons(running_machine *machine)
 			// 0x01: -------- -------- ----x-x- x-x-x-x-    Texture X / 8
 			// 0x01: -------- -------- -----x-x -x-x-x-x    Texture Y / 8
 
-			poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+			poly_extra_data *extra = poly_get_extra_data(poly);
 			poly_vertex v[4];
 			int tx, ty;
 			UINT32 color = 0;
@@ -719,7 +705,7 @@ static void render_polygons(running_machine *machine)
 
 			while ((K001005_3d_fifo[index] & 0xffffff00) != 0x80000000 && index < K001005_3d_fifo_ptr)
 			{
-				poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+				poly_extra_data *extra = poly_get_extra_data(poly);
 				int new_verts = 0;
 
 				if (poly_type)
@@ -804,7 +790,7 @@ static void render_polygons(running_machine *machine)
 		else if (K001005_3d_fifo[i] == 0x80000006 || K001005_3d_fifo[i] == 0x80000026 ||
 				 K001005_3d_fifo[i] == 0x80000020 || K001005_3d_fifo[i] == 0x80000022)
 		{
-			poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+			poly_extra_data *extra = poly_get_extra_data(poly);
 			poly_vertex v[4];
 			int r, g, b, a;
 			UINT32 color;
@@ -859,7 +845,7 @@ static void render_polygons(running_machine *machine)
 
 			while ((K001005_3d_fifo[index] & 0xffffff00) != 0x80000000 && index < K001005_3d_fifo_ptr)
 			{
-				poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+				poly_extra_data *extra = poly_get_extra_data(poly);
 				int new_verts = 0;
 
 				if (poly_type)
@@ -958,34 +944,30 @@ void K001005_draw(bitmap_t *bitmap, const rectangle *cliprect)
 	}
 }
 
-void K001005_swap_buffers(running_machine *machine)
+void K001005_swap_buffers(void)
 {
 	K001005_bitmap_page ^= 1;
 
 	//if (K001005_status == 2)
 	{
-		bitmap_fill(K001005_bitmap[K001005_bitmap_page], &K001005_cliprect, machine->pens[0]&0x00ffffff);
-		bitmap_fill(K001005_zbuffer, &K001005_cliprect, 0xffffffff);
+		fillbitmap(K001005_bitmap[K001005_bitmap_page], Machine->pens[0], &K001005_cliprect);
+		fillbitmap(K001005_zbuffer, 0xffffffff, &K001005_cliprect);
 	}
+}
+
+VIDEO_START( gticlub )
+{
+	K001005_init(machine);
+	K001604_vh_start(machine, 0);
 }
 
 static int tick = 0;
 static int debug_tex_page = 0;
 static int debug_tex_palette = 0;
 
-VIDEO_START( gticlub )
-{
-	tick = 0;
-	debug_tex_page = 0;
-	debug_tex_palette = 0;
-
-	K001006_init(machine);
-	K001005_init(machine);
-	K001604_vh_start(machine, 0);
-}
-
 VIDEO_UPDATE( gticlub )
 {
+	K001604_tile_update(screen->machine, 0);
 	K001604_draw_back_layer(0, bitmap, cliprect);
 
 	K001005_draw(bitmap, cliprect);
@@ -996,15 +978,15 @@ VIDEO_UPDATE( gticlub )
 	if( tick >= 5 ) {
 		tick = 0;
 
-		if( input_code_pressed(screen->machine, KEYCODE_O) )
+		if( input_code_pressed(KEYCODE_O) )
 			debug_tex_page++;
 
-		if( input_code_pressed(screen->machine, KEYCODE_I) )
+		if( input_code_pressed(KEYCODE_I) )
 			debug_tex_page--;
 
-		if (input_code_pressed(screen->machine, KEYCODE_U))
+		if (input_code_pressed(KEYCODE_U))
 			debug_tex_palette++;
-		if (input_code_pressed(screen->machine, KEYCODE_Y))
+		if (input_code_pressed(KEYCODE_Y))
 			debug_tex_palette--;
 
 		if (debug_tex_page < 0)
@@ -1018,7 +1000,7 @@ VIDEO_UPDATE( gticlub )
 			debug_tex_palette = 0;
 	}
 
-#if 0
+	/*
     if (debug_tex_page > 0)
     {
         char string[200];
@@ -1026,7 +1008,7 @@ VIDEO_UPDATE( gticlub )
         int index = (debug_tex_page - 1) * 0x40000;
         int pal = debug_tex_palette & 7;
         int tp = (debug_tex_palette >> 3) & 1;
-        UINT8 *rom = memory_region(machine, "gfx1");
+        UINT8 *rom = memory_region(REGION_GFX1);
 
         for (y=0; y < 384; y++)
         {
@@ -1040,13 +1022,15 @@ VIDEO_UPDATE( gticlub )
         sprintf(string, "Texture page %d\nPalette %d", debug_tex_page, debug_tex_palette);
         //popmessage("%s", string);
     }
-#endif
+    */
 
 	draw_7segment_led(bitmap, 3, 3, gticlub_led_reg0);
 	draw_7segment_led(bitmap, 9, 3, gticlub_led_reg1);
 
-	//cputag_set_input_line(screen->machine, "dsp", SHARC_INPUT_FLAG1, ASSERT_LINE);
-	sharc_set_flag_input(cputag_get_cpu(screen->machine, "dsp"), 1, ASSERT_LINE);
+	//cpunum_set_input_line(screen->machine, 2, SHARC_INPUT_FLAG1, ASSERT_LINE);
+	cpuintrf_push_context(2);
+	sharc_set_flag_input(1, ASSERT_LINE);
+	cpuintrf_pop_context();
 	return 0;
 }
 

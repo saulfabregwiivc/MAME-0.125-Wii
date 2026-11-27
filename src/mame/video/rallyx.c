@@ -16,8 +16,8 @@ When there is a sprite under the bullet, the palette bank is changed, but the
 palette entry number is NOT changed; therefore, the sprite pixels that are
 covered by the bullet just change bank. This is emulated by first drawing the
 bullets normally, then drawing the sprites (with pdrawgfx so they are not
-drawn over high priority tiles), then drawing the pullets again with
-drawgfx_transtable mode, so that bullets not covered by sprites remain
+drawn over high priority tiles), then drawing the pullets again in
+TRANSPARENCY_PEN_TABLE mode, so that bullets not covered by sprites remain
 the same while the others alter the sprite color.
 
 
@@ -50,7 +50,6 @@ struct star
 };
 static struct star stars[MAX_STARS];
 static int total_stars;
-static UINT8 drawmode_table[4];
 
 
 /***************************************************************************
@@ -337,8 +336,8 @@ VIDEO_START( rallyx )
 {
 	int i;
 
-	bg_tilemap = tilemap_create(machine, rallyx_bg_get_tile_info,tilemap_scan_rows,8,8,32,32);
-	fg_tilemap = tilemap_create(machine, rallyx_fg_get_tile_info,fg_tilemap_scan,  8,8, 8,32);
+	bg_tilemap = tilemap_create(rallyx_bg_get_tile_info,tilemap_scan_rows,8,8,32,32);
+	fg_tilemap = tilemap_create(rallyx_fg_get_tile_info,fg_tilemap_scan,  8,8, 8,32);
 
 	/* the scrolling tilemap is slightly misplaced in Rally X */
 	tilemap_set_scrolldx(bg_tilemap,3,3);
@@ -357,9 +356,9 @@ VIDEO_START( rallyx )
 		machine->shadow_table[i] = i;
 
 	for (i = 0;i < 3;i++)
-		drawmode_table[i] = DRAWMODE_SHADOW;
+		gfx_drawmode_table[i] = DRAWMODE_SHADOW;
 
-	drawmode_table[3] = DRAWMODE_NONE;
+	gfx_drawmode_table[3] = DRAWMODE_NONE;
 }
 
 
@@ -367,8 +366,8 @@ VIDEO_START( jungler )
 {
 	int i;
 
-	bg_tilemap = tilemap_create(machine, rallyx_bg_get_tile_info,tilemap_scan_rows,8,8,32,32);
-	fg_tilemap = tilemap_create(machine, rallyx_fg_get_tile_info,fg_tilemap_scan,  8,8, 8,32);
+	bg_tilemap = tilemap_create(rallyx_bg_get_tile_info,tilemap_scan_rows,8,8,32,32);
+	fg_tilemap = tilemap_create(rallyx_fg_get_tile_info,fg_tilemap_scan,  8,8, 8,32);
 
 	spriteram_base = 0x14;
 
@@ -384,9 +383,9 @@ VIDEO_START( jungler )
 		machine->shadow_table[i] = i;
 
 	for (i = 0;i < 3;i++)
-		drawmode_table[i] = DRAWMODE_SHADOW;
+		gfx_drawmode_table[i] = DRAWMODE_SHADOW;
 
-	drawmode_table[3] = DRAWMODE_NONE;
+	gfx_drawmode_table[3] = DRAWMODE_NONE;
 
 	calculate_star_field();
 }
@@ -396,8 +395,8 @@ VIDEO_START( locomotn )
 {
 	int i;
 
-	bg_tilemap = tilemap_create(machine, locomotn_bg_get_tile_info,tilemap_scan_rows,8,8,32,32);
-	fg_tilemap = tilemap_create(machine, locomotn_fg_get_tile_info,fg_tilemap_scan,  8,8, 8,32);
+	bg_tilemap = tilemap_create(locomotn_bg_get_tile_info,tilemap_scan_rows,8,8,32,32);
+	fg_tilemap = tilemap_create(locomotn_fg_get_tile_info,fg_tilemap_scan,  8,8, 8,32);
 
 	/* handle reduced visible area in some games */
 	if (video_screen_get_visible_area(machine->primary_screen)->max_x == 32*8-1)
@@ -420,9 +419,9 @@ VIDEO_START( locomotn )
 		machine->shadow_table[i] = i;
 
 	for (i = 0;i < 3;i++)
-		drawmode_table[i] = DRAWMODE_SHADOW;
+		gfx_drawmode_table[i] = DRAWMODE_SHADOW;
 
-	drawmode_table[3] = DRAWMODE_NONE;
+	gfx_drawmode_table[3] = DRAWMODE_NONE;
 
 	calculate_star_field();
 }
@@ -432,8 +431,8 @@ VIDEO_START( commsega )
 {
 	int i;
 
-	bg_tilemap = tilemap_create(machine, locomotn_bg_get_tile_info,tilemap_scan_rows,8,8,32,32);
-	fg_tilemap = tilemap_create(machine, locomotn_fg_get_tile_info,fg_tilemap_scan,  8,8, 8,32);
+	bg_tilemap = tilemap_create(locomotn_bg_get_tile_info,tilemap_scan_rows,8,8,32,32);
+	fg_tilemap = tilemap_create(locomotn_fg_get_tile_info,fg_tilemap_scan,  8,8, 8,32);
 
 	/* handle reduced visible area in some games */
 	if (video_screen_get_visible_area(machine->primary_screen)->max_x == 32*8-1)
@@ -457,9 +456,9 @@ VIDEO_START( commsega )
 		machine->shadow_table[i] = i;
 
 	for (i = 0;i < 3;i++)
-		drawmode_table[i] = DRAWMODE_SHADOW;
+		gfx_drawmode_table[i] = DRAWMODE_SHADOW;
 
-	drawmode_table[3] = DRAWMODE_NONE;
+	gfx_drawmode_table[3] = DRAWMODE_NONE;
 
 	calculate_star_field();
 }
@@ -505,10 +504,10 @@ static void plot_star(running_machine *machine, bitmap_t *bitmap, const rectangl
 		x > cliprect->max_x)
 		return;
 
-	if (flip_screen_x_get(machine))
+	if (flip_screen_x_get())
 		x = 255 - x;
 
-	if (flip_screen_y_get(machine))
+	if (flip_screen_y_get())
 		y = 255 - y;
 
 	if (colortable_entry_get_value(machine->colortable, *BITMAP_ADDR16(bitmap, y, x) % 0x144) == 0)
@@ -541,15 +540,16 @@ static void rallyx_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
 		int color = spriteram_2[offs + 1] & 0x3f;
 		int flipx = spriteram[offs] & 1;
 		int flipy = spriteram[offs] & 2;
-		if (flip_screen_get(machine)) sx -= 2*displacement;
+		if (flip_screen_get()) sx -= 2*displacement;
 
-		pdrawgfx_transmask(bitmap,cliprect,machine->gfx[1],
+		pdrawgfx(bitmap,machine->gfx[1],
 				(spriteram[offs] & 0xfc) >> 2,
 				color,
 				flipx,flipy,
 				sx,sy,
-				machine->priority_bitmap,0x02,
-				colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0));
+				cliprect,TRANSPARENCY_PENS,
+				colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0),
+				0x02);
 	}
 }
 
@@ -564,17 +564,18 @@ static void locomotn_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 		int color = spriteram_2[offs + 1] & 0x3f;
 		int flip = spriteram[offs] & 2;
 
-		pdrawgfx_transmask(bitmap,cliprect,machine->gfx[1],
+		pdrawgfx(bitmap,machine->gfx[1],
 				((spriteram[offs] & 0x7c) >> 2) + 0x20*(spriteram[offs] & 0x01) + ((spriteram[offs] & 0x80) >> 1),
 				color,
 				flip,flip,
 				sx,sy,
-				machine->priority_bitmap,0x02,
-				colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0));
+				cliprect,TRANSPARENCY_PENS,
+				colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0),
+				0x02);
 	}
 }
 
-static void rallyx_draw_bullets(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int transpen )
+static void rallyx_draw_bullets(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int transparency )
 {
 	int offs;
 
@@ -584,26 +585,18 @@ static void rallyx_draw_bullets(running_machine *machine, bitmap_t *bitmap, cons
 
 		x = rallyx_radarx[offs] + ((~rallyx_radarattr[offs & 0x0f] & 0x01) << 8);
 		y = 253 - rallyx_radary[offs];
-		if (flip_screen_get(machine)) x -= 3;
+		if (flip_screen_get()) x -= 3;
 
-		if (transpen)
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
-					((rallyx_radarattr[offs & 0x0f] & 0x0e) >> 1) ^ 0x07,
-					0,
-					0,0,
-					x,y,
-					3);
-		else
-			drawgfx_transtable(bitmap,cliprect,machine->gfx[2],
-					((rallyx_radarattr[offs & 0x0f] & 0x0e) >> 1) ^ 0x07,
-					0,
-					0,0,
-					x,y,
-					drawmode_table,machine->shadow_table);
+		drawgfx(bitmap,machine->gfx[2],
+				((rallyx_radarattr[offs & 0x0f] & 0x0e) >> 1) ^ 0x07,
+				0,
+				0,0,
+				x,y,
+				cliprect,transparency,3);
 	}
 }
 
-static void jungler_draw_bullets(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int transpen )
+static void jungler_draw_bullets(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int transparency )
 {
 	int offs;
 
@@ -614,24 +607,16 @@ static void jungler_draw_bullets(running_machine *machine, bitmap_t *bitmap, con
 		x = rallyx_radarx[offs] + ((~rallyx_radarattr[offs & 0x0f] & 0x08) << 5);
 		y = 253 - rallyx_radary[offs];
 
-		if (transpen)
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
-					(rallyx_radarattr[offs & 0x0f] & 0x07) ^ 0x07,
-					0,
-					0,0,
-					x,y,
-					3);
-		else
-			drawgfx_transtable(bitmap,cliprect,machine->gfx[2],
-					(rallyx_radarattr[offs & 0x0f] & 0x07) ^ 0x07,
-					0,
-					0,0,
-					x,y,
-					drawmode_table,machine->shadow_table);
+		drawgfx(bitmap,machine->gfx[2],
+				(rallyx_radarattr[offs & 0x0f] & 0x07) ^ 0x07,
+				0,
+				0,0,
+				x,y,
+				cliprect,transparency,3);
 	}
 }
 
-static void locomotn_draw_bullets(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int transpen )
+static void locomotn_draw_bullets(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int transparency )
 {
 	int offs;
 
@@ -650,20 +635,12 @@ static void locomotn_draw_bullets(running_machine *machine, bitmap_t *bitmap, co
 		x = rallyx_radarx[offs] + ((~rallyx_radarattr[offs & 0x0f] & 0x08) << 5);
 		y = 252 - rallyx_radary[offs];
 
-		if (transpen)
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
-					(rallyx_radarattr[offs & 0x0f] & 0x07) ^ 0x07,
-					0,
-					0,0,
-					x,y,
-					3);
-		else
-			drawgfx_transtable(bitmap,cliprect,machine->gfx[2],
-					(rallyx_radarattr[offs & 0x0f] & 0x07) ^ 0x07,
-					0,
-					0,0,
-					x,y,
-					drawmode_table,machine->shadow_table);
+		drawgfx(bitmap,machine->gfx[2],
+				(rallyx_radarattr[offs & 0x0f] & 0x07) ^ 0x07,
+				0,
+				0,0,
+				x,y,
+				cliprect,transparency,3);
 	}
 }
 
@@ -674,7 +651,7 @@ VIDEO_UPDATE( rallyx )
        the screen, and clip it to only the position where it is supposed to be shown */
 	rectangle fg_clip = *cliprect;
 	rectangle bg_clip = *cliprect;
-	if (flip_screen_get(screen->machine))
+	if (flip_screen_get())
 	{
 		bg_clip.min_x = 8*8;
 		fg_clip.max_x = 8*8-1;
@@ -685,16 +662,16 @@ VIDEO_UPDATE( rallyx )
 		fg_clip.min_x = 28*8;
 	}
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	tilemap_draw(bitmap,&bg_clip,bg_tilemap,0,0);
 	tilemap_draw(bitmap,&fg_clip,fg_tilemap,0,0);
 	tilemap_draw(bitmap,&bg_clip,bg_tilemap,1,1);
 	tilemap_draw(bitmap,&fg_clip,fg_tilemap,1,1);
 
-	rallyx_draw_bullets(screen->machine,bitmap,cliprect,TRUE);
-	rallyx_draw_sprites(screen->machine,bitmap,cliprect,1);
-	rallyx_draw_bullets(screen->machine,bitmap,cliprect,FALSE);
+	rallyx_draw_bullets(screen->machine, bitmap,cliprect,TRANSPARENCY_PEN);
+	rallyx_draw_sprites(screen->machine, bitmap,cliprect,1);
+	rallyx_draw_bullets(screen->machine, bitmap,cliprect,TRANSPARENCY_PEN_TABLE);
 
 	return 0;
 }
@@ -706,7 +683,7 @@ VIDEO_UPDATE( jungler )
        the screen, and clip it to only the position where it is supposed to be shown */
 	rectangle fg_clip = *cliprect;
 	rectangle bg_clip = *cliprect;
-	if (flip_screen_get(screen->machine))
+	if (flip_screen_get())
 	{
 		bg_clip.min_x = 8*8;
 		fg_clip.max_x = 8*8-1;
@@ -717,7 +694,7 @@ VIDEO_UPDATE( jungler )
 		fg_clip.min_x = 28*8;
 	}
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	/* tile priority doesn't seem to be supported in Jungler */
 	tilemap_draw(bitmap,&bg_clip,bg_tilemap,0,0);
@@ -725,9 +702,9 @@ VIDEO_UPDATE( jungler )
 	tilemap_draw(bitmap,&bg_clip,bg_tilemap,1,0);
 	tilemap_draw(bitmap,&fg_clip,fg_tilemap,1,0);
 
-	jungler_draw_bullets(screen->machine,bitmap,cliprect,TRUE);
-	rallyx_draw_sprites(screen->machine,bitmap,cliprect,0);
-	jungler_draw_bullets(screen->machine,bitmap,cliprect,FALSE);
+	jungler_draw_bullets(screen->machine, bitmap,cliprect,TRANSPARENCY_PEN);
+	rallyx_draw_sprites(screen->machine, bitmap,cliprect,0);
+	jungler_draw_bullets(screen->machine, bitmap,cliprect,TRANSPARENCY_PEN_TABLE);
 
 	if (stars_enable)
 		draw_stars(screen->machine, bitmap, cliprect);
@@ -742,7 +719,7 @@ VIDEO_UPDATE( locomotn )
        the screen, and clip it to only the position where it is supposed to be shown */
 	rectangle fg_clip = *cliprect;
 	rectangle bg_clip = *cliprect;
-	if (flip_screen_get(screen->machine))
+	if (flip_screen_get())
 	{
 		/* handle reduced visible area in some games */
 		if (video_screen_get_visible_area(screen)->max_x == 32*8-1)
@@ -762,16 +739,16 @@ VIDEO_UPDATE( locomotn )
 		fg_clip.min_x = 28*8;
 	}
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	tilemap_draw(bitmap,&bg_clip,bg_tilemap,0,0);
 	tilemap_draw(bitmap,&fg_clip,fg_tilemap,0,0);
 	tilemap_draw(bitmap,&bg_clip,bg_tilemap,1,1);
 	tilemap_draw(bitmap,&fg_clip,fg_tilemap,1,1);
 
-	locomotn_draw_bullets(screen->machine,bitmap,cliprect,TRUE);
-	locomotn_draw_sprites(screen->machine,bitmap,cliprect,0);
-	locomotn_draw_bullets(screen->machine,bitmap,cliprect,FALSE);
+	locomotn_draw_bullets(screen->machine, bitmap,cliprect,TRANSPARENCY_PEN);
+	locomotn_draw_sprites(screen->machine, bitmap,cliprect,0);
+	locomotn_draw_bullets(screen->machine, bitmap,cliprect,TRANSPARENCY_PEN_TABLE);
 
 	if (stars_enable)
 		draw_stars(screen->machine, bitmap, cliprect);

@@ -48,7 +48,7 @@ WRITE8_HANDLER( clshroad_flipscreen_w );
 
 WRITE8_HANDLER( clshroad_flipscreen_w )
 {
-	flip_screen_set(space->machine,  data & 1 );
+	flip_screen_set( data & 1 );
 }
 
 
@@ -217,10 +217,10 @@ WRITE8_HANDLER( clshroad_vram_1_w )
 VIDEO_START( firebatl )
 {
 	/* These 2 use the graphics and scroll value */
-	tilemap_0a = tilemap_create(machine, get_tile_info_0a,tilemap_scan_rows,16,16,0x20,0x10);
-	tilemap_0b = tilemap_create(machine, get_tile_info_0b,tilemap_scan_rows,16,16,0x20,0x10);
+	tilemap_0a = tilemap_create(get_tile_info_0a,tilemap_scan_rows,16,16,0x20,0x10);
+	tilemap_0b = tilemap_create(get_tile_info_0b,tilemap_scan_rows,16,16,0x20,0x10);
 	/* Text (No scrolling) */
-	tilemap_1  = tilemap_create(machine, get_tile_info_fb1,tilemap_scan_rows_extra,8,8,0x24,0x20);
+	tilemap_1  = tilemap_create(get_tile_info_fb1,tilemap_scan_rows_extra,8,8,0x24,0x20);
 
 	tilemap_set_scroll_rows( tilemap_0a, 1);
 	tilemap_set_scroll_rows( tilemap_0b, 1);
@@ -240,10 +240,10 @@ VIDEO_START( firebatl )
 VIDEO_START( clshroad )
 {
 	/* These 2 use the graphics and scroll value */
-	tilemap_0a = tilemap_create(machine, get_tile_info_0a,tilemap_scan_rows,16,16,0x20,0x10);
-	tilemap_0b = tilemap_create(machine, get_tile_info_0b,tilemap_scan_rows,16,16,0x20,0x10);
+	tilemap_0a = tilemap_create(get_tile_info_0a,tilemap_scan_rows,16,16,0x20,0x10);
+	tilemap_0b = tilemap_create(get_tile_info_0b,tilemap_scan_rows,16,16,0x20,0x10);
 	/* Text (No scrolling) */
-	tilemap_1  = tilemap_create(machine, get_tile_info_1,tilemap_scan_rows_extra,8,8,0x24,0x20);
+	tilemap_1  = tilemap_create(get_tile_info_1,tilemap_scan_rows_extra,8,8,0x24,0x20);
 
 	tilemap_set_scroll_rows( tilemap_0a, 1);
 	tilemap_set_scroll_rows( tilemap_0b, 1);
@@ -305,18 +305,19 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int flipy	=	0;
 
 		x -= 0x4a/2;
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			y = 240 - y;
 			flipx = !flipx;
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				code,
 				attr & 0x0f,
 				flipx,flipy,
-				x,y,15 );
+				x,y,
+				cliprect,TRANSPARENCY_PEN,15 );
 	}
 }
 

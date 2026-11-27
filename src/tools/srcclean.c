@@ -46,14 +46,13 @@ int main(int argc, char *argv[])
 	const char *ext;
 	FILE *file;
 	int bytes;
-	int col = 0;
 
 	/* print usage info */
 	if (argc != 2)
 	{
 		printf("Usage:\nsrcclean <file>\n");
 		return 0;
-	}
+ 	}
 
 	/* read the file */
 	file = fopen(argv[1], "rb");
@@ -115,7 +114,6 @@ int main(int argc, char *argv[])
 			/* insert a proper CR/LF */
 			modified[dst++] = 0x0d;
 			modified[dst++] = 0x0a;
-			col = 0;
 
 			/* skip over any LF in the source file */
 			if (original[src] == 0x0a)
@@ -127,31 +125,32 @@ int main(int argc, char *argv[])
 			in_cpp_comment = FALSE;
 		}
 
-		/* if we hit a tab... */
-		else if (ch == 0x09)
+		/* if we hit a tab within a comment, expand it */
+		else if (ch == 0x09 && (in_c_comment || in_cpp_comment))
 		{
-			int spaces = 4 - col % 4;
+			int temp, col;
 
-			col += spaces;
+			/* scan backwards to find the start of line */
+			for (temp = dst; temp >= 0; temp--)
+				if (modified[temp] == 0x0a)
+					break;
 
-			/* if inside a comment, expand it */
-			if (in_c_comment || in_cpp_comment)
-			{
-				while (spaces--) modified[dst++] = ' ';
-				removed_tabs++;
-			}
-			else
-			{
-				modified[dst++] = ch;
-			}
+			/* scan forwards to compute the current column */
+			for (temp++, col = 0; temp < dst; temp++)
+				if (modified[temp] == 0x09)
+					col += 4 - col % 4;
+				else
+					col++;
+
+			/* compute how many spaces */
+			col = 4 - col % 4;
+			while (col--) modified[dst++] = ' ';
+			removed_tabs++;
 		}
 
 		/* otherwise, copy the source character */
 		else
-		{
 			modified[dst++] = ch;
-			col++;
-		}
 	}
 
 	/* if we didn't find an end of comment, we screwed up */

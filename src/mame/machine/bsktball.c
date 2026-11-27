@@ -31,9 +31,9 @@ INTERRUPT_GEN( bsktball_interrupt )
 	i256V=(i256V+1) % 8;
 
 	if (i256V==0)
-		cpu_set_input_line(device, 0, HOLD_LINE);
+		cpunum_set_input_line(machine, 0, 0, HOLD_LINE);
 	else if (NMION)
-		cpu_set_input_line(device, INPUT_LINE_NMI, PULSE_LINE);
+		cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 }
 
 /***************************************************************************
@@ -73,10 +73,10 @@ READ8_HANDLER( bsktball_in0_r )
 	int p2_vert;
 	int temp;
 
-	p1_horiz = input_port_read(space->machine, "TRACK0_X");
-	p1_vert  = input_port_read(space->machine, "TRACK0_Y");
-	p2_horiz = input_port_read(space->machine, "TRACK1_X");
-	p2_vert  = input_port_read(space->machine, "TRACK1_Y");
+	p1_horiz = input_port_read_indexed(machine,0);
+	p1_vert  = input_port_read_indexed(machine,1);
+	p2_horiz = input_port_read_indexed(machine,2);
+	p2_vert  = input_port_read_indexed(machine,3);
 
 	/* Set direction bits */
 
@@ -146,7 +146,10 @@ READ8_HANDLER( bsktball_in0_r )
 	}
 	else
 	{
-		temp = input_port_read(space->machine, "IN0") & 0x0F;
+		temp = input_port_read_indexed(machine, 4) & 0x0F;
+		/* Remap button 1 back to the Start button */
+		/* NOTE:  This is an ADDED feature, not a part of the original hardware! */
+		temp = (temp) & (temp>>2);
 
 		return (temp | DR0 | DR1 | DR2 | DR3);
 	}

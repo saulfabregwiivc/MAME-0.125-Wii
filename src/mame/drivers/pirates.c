@@ -88,7 +88,6 @@ Notes:
 ---*/
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
 #include "machine/eeprom.h"
 #include "sound/okim6295.h"
 
@@ -104,7 +103,7 @@ VIDEO_UPDATE(pirates);
 
 
 
-static const eeprom_interface eeprom_intf =
+static const struct EEPROM_interface eeprom_interface =
 {
 	6,				/* address bits */
 	16,				/* data bits */
@@ -117,11 +116,11 @@ static const eeprom_interface eeprom_intf =
 
 static NVRAM_HANDLER( pirates )
 {
-	if (read_or_write) eeprom_save(file);
+	if (read_or_write) EEPROM_save(file);
 	else
 	{
-		eeprom_init(machine, &eeprom_intf);
-		if (file) eeprom_load(file);
+		EEPROM_init(&eeprom_interface);
+		if (file) EEPROM_load(file);
 	}
 }
 
@@ -130,78 +129,88 @@ static WRITE16_HANDLER( pirates_out_w )
 	if (ACCESSING_BITS_0_7)
 	{
 		/* bits 0-2 control EEPROM */
-		eeprom_write_bit(data & 0x04);
-		eeprom_set_cs_line((data & 0x01) ? CLEAR_LINE : ASSERT_LINE);
-		eeprom_set_clock_line((data & 0x02) ? ASSERT_LINE : CLEAR_LINE);
+		EEPROM_write_bit(data & 0x04);
+		EEPROM_set_cs_line((data & 0x01) ? CLEAR_LINE : ASSERT_LINE);
+		EEPROM_set_clock_line((data & 0x02) ? ASSERT_LINE : CLEAR_LINE);
 
 		/* bit 6 selects oki bank */
-		okim6295_set_bank_base(devtag_get_device(space->machine, "oki"), (data & 0x40) ? 0x40000 : 0x00000);
+		OKIM6295_set_bank_base(0, (data & 0x40) ? 0x40000 : 0x00000);
 
 		/* bit 7 used (function unknown) */
 	}
 
-//  logerror("%06x: out_w %04x\n",cpu_get_pc(space->cpu),data);
+//  logerror("%06x: out_w %04x\n",activecpu_get_pc(),data);
 }
 
-static CUSTOM_INPUT( prot_r )
+static READ16_HANDLER( pirates_in1_r )
 {
 //  static int prot = 0xa3;
 	int bit;
 
-//  logerror("%s: IN1_r\n",cpuexec_describe_context(field->port->machine));
+//  logerror("%06x: IN1_r\n",activecpu_get_pc());
 
 #if 0
 	/* Pirates protection workaround. It more complicated than this... see code at
        602e and 62a6 */
 	/* For Genix, see 6576 for setting values and 67c2,d3b4 and dbc2 for tests. */
 
-	if (cpu_get_pc(cputag_get_cpu(field->port->machine, "main")) == 0x6134)
+	if (activecpu_get_pc() == 0x6134)
 	{
 		bit = prot & 1;
 		prot = (prot >> 1) | (bit << 7);
 	}
-	else if (cputag_get_cpu(field->port->machine, "main")) == 0x6020)
+	else if (activecpu_get_pc() == 0x6020)
 		bit = 0;
-	else if (cputag_get_cpu(field->port->machine, "main")) == 0x6168)
+	else if (activecpu_get_pc() == 0x6168)
 		bit = 0;
-	else if (cputag_get_cpu(field->port->machine, "main")) == 0x61cc)
+	else if (activecpu_get_pc() == 0x61cc)
 		bit = 1;
 	else
 #endif
 		bit = 1;
 
-	return bit;
+	/* bit 4 is EEPROM data, bit 7 is protection */
+	return input_port_read_indexed(machine,1) | (EEPROM_read_bit() << 4) | (bit << 7);
 }
 
 
 
 /* Memory Maps */
 
-static ADDRESS_MAP_START( pirates_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x0fffff) AM_ROM
-	AM_RANGE(0x100000, 0x10ffff) AM_RAM // main ram
-	AM_RANGE(0x300000, 0x300001) AM_READ_PORT("INPUTS")
-	AM_RANGE(0x400000, 0x400001) AM_READ_PORT("SYSTEM")
-//  AM_RANGE(0x500000, 0x5007ff) AM_RAM
-	AM_RANGE(0x500000, 0x5007ff) AM_WRITEONLY AM_BASE(&pirates_spriteram)
-//  AM_RANGE(0x500800, 0x50080f) AM_WRITENOP
-	AM_RANGE(0x600000, 0x600001) AM_WRITE(pirates_out_w)
-	AM_RANGE(0x700000, 0x700001) AM_WRITEONLY AM_BASE(&pirates_scroll)	// scroll reg
-	AM_RANGE(0x800000, 0x803fff) AM_RAM_WRITE(paletteram16_xRRRRRGGGGGBBBBB_word_w) AM_BASE(&paletteram16)
-	AM_RANGE(0x900000, 0x90017f) AM_RAM  // more of tilemaps ?
-	AM_RANGE(0x900180, 0x90137f) AM_RAM_WRITE(pirates_tx_tileram_w) AM_BASE(&pirates_tx_tileram)
-	AM_RANGE(0x901380, 0x902a7f) AM_RAM_WRITE(pirates_fg_tileram_w) AM_BASE(&pirates_fg_tileram)
-//  AM_RANGE(0x902580, 0x902a7f) AM_RAM  // more of tilemaps ?
-	AM_RANGE(0x902a80, 0x904187) AM_RAM_WRITE(pirates_bg_tileram_w) AM_BASE(&pirates_bg_tileram)
-//  AM_RANGE(0x903c80, 0x904187) AM_RAM  // more of tilemaps ?
-	AM_RANGE(0xa00000, 0xa00001) AM_DEVREADWRITE8("oki", okim6295_r,okim6295_w, 0x00ff)
+static ADDRESS_MAP_START( pirates_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x0fffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x100000, 0x10ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x300000, 0x300001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x400000, 0x400001) AM_READ(pirates_in1_r)
+//  AM_RANGE(0x500000, 0x5007ff) AM_READ(SMH_RAM)
+	AM_RANGE(0x800000, 0x803fff) AM_READ(SMH_RAM)
+//  AM_RANGE(0x900000, 0x903fff) AM_READ(SMH_RAM)
+	AM_RANGE(0xa00000, 0xa00001) AM_READ(OKIM6295_status_0_lsb_r)
 ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( pirates_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x0fffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x100000, 0x10ffff) AM_WRITE(SMH_RAM) // main ram
+	AM_RANGE(0x500000, 0x5007ff) AM_WRITE(SMH_RAM) AM_BASE(&pirates_spriteram)
+//  AM_RANGE(0x500800, 0x50080f) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x600000, 0x600001) AM_WRITE(pirates_out_w)
+	AM_RANGE(0x700000, 0x700001) AM_WRITE(SMH_RAM) AM_BASE(&pirates_scroll)	// scroll reg
+	AM_RANGE(0x800000, 0x803fff) AM_WRITE(paletteram16_xRRRRRGGGGGBBBBB_word_w) AM_BASE(&paletteram16)
+	AM_RANGE(0x900000, 0x90017f) AM_WRITE(SMH_RAM)  // more of tilemaps ?
+	AM_RANGE(0x900180, 0x90137f) AM_WRITE(pirates_tx_tileram_w) AM_BASE(&pirates_tx_tileram)
+	AM_RANGE(0x901380, 0x902a7f) AM_WRITE(pirates_fg_tileram_w) AM_BASE(&pirates_fg_tileram)
+//  AM_RANGE(0x902580, 0x902a7f) AM_WRITE(SMH_RAM)  // more of tilemaps ?
+	AM_RANGE(0x902a80, 0x904187) AM_WRITE(pirates_bg_tileram_w) AM_BASE(&pirates_bg_tileram)
+//  AM_RANGE(0x903c80, 0x904187) AM_WRITE(SMH_RAM)  // more of tilemaps ?
+	AM_RANGE(0xa00000, 0xa00001) AM_WRITE(OKIM6295_data_0_lsb_w)
+ADDRESS_MAP_END
+
 
 
 /* Input Ports */
 
 static INPUT_PORTS_START( pirates )
-	PORT_START("INPUTS")	/* 0x300000.w */
+	PORT_START	// IN0 - 0x300000.w
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(1)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(1)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_PLAYER(1)
@@ -219,15 +228,15 @@ static INPUT_PORTS_START( pirates )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_START2 )
 
-	PORT_START("SYSTEM")	/* 0x400000.w */
+	PORT_START	// IN1 - 0x400000.w
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_SERVICE1 )
 	PORT_SERVICE_NO_TOGGLE( 0x0008, IP_ACTIVE_LOW )
-	PORT_BIT( 0x0010, IP_ACTIVE_HIGH,IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)	// EEPROM data
+	PORT_BIT( 0x0010, IP_ACTIVE_HIGH,IPT_SPECIAL )		// EEPROM data
 	PORT_BIT( 0x0020, IP_ACTIVE_HIGH, IPT_UNKNOWN )		// seems checked in "test mode"
 	PORT_BIT( 0x0040, IP_ACTIVE_HIGH, IPT_UNKNOWN )		// seems checked in "test mode"
-	PORT_BIT( 0x0080, IP_ACTIVE_HIGH,IPT_SPECIAL ) PORT_CUSTOM(prot_r, NULL)		// protection
+	PORT_BIT( 0x0080, IP_ACTIVE_HIGH,IPT_SPECIAL )		// protection (see pirates_in1_r)
 	/* What do these bits do ? */
 	PORT_BIT( 0x0100, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 	PORT_BIT( 0x0200, IP_ACTIVE_HIGH, IPT_UNKNOWN )
@@ -267,8 +276,8 @@ static const gfx_layout spritelayout =
 
 static GFXDECODE_START( pirates )
 
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,   0x0000, 3*128 )
-	GFXDECODE_ENTRY( "gfx2", 0, spritelayout, 0x1800,   128 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,   0x0000, 3*128 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, spritelayout, 0x1800,   128 )
 GFXDECODE_END
 
 
@@ -276,16 +285,16 @@ GFXDECODE_END
 /* Machine Driver + Related bits */
 
 static MACHINE_DRIVER_START( pirates )
-	MDRV_CPU_ADD("maincpu", M68000, 16000000) /* 16mhz */
-	MDRV_CPU_PROGRAM_MAP(pirates_map)
-	MDRV_CPU_VBLANK_INT("screen", irq1_line_hold)
+	MDRV_CPU_ADD(M68000, 16000000) /* 16mhz */
+	MDRV_CPU_PROGRAM_MAP(pirates_readmem,pirates_writemem)
+	MDRV_CPU_VBLANK_INT("main", irq1_line_hold)
 
 	MDRV_NVRAM_HANDLER(pirates)
 
 	MDRV_GFXDECODE(pirates)
 
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -299,8 +308,8 @@ static MACHINE_DRIVER_START( pirates )
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki", OKIM6295, 1333333)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7low)
+	MDRV_SOUND_ADD(OKIM6295, 1333333)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7low)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -310,60 +319,60 @@ MACHINE_DRIVER_END
 /* Rom Loading */
 
 ROM_START( pirates )
-	ROM_REGION( 0x100000, "maincpu", 0 ) /* 68000 Code (encrypted) */
+	ROM_REGION( 0x100000, REGION_CPU1, 0 ) /* 68000 Code (encrypted) */
 	ROM_LOAD16_BYTE( "r_449b.bin",  0x00000, 0x80000, CRC(224aeeda) SHA1(5b7e47a106af0debf8b07f120571f437ad6ab5c3) )
 	ROM_LOAD16_BYTE( "l_5c1e.bin",  0x00001, 0x80000, CRC(46740204) SHA1(6f1da3b2cbea25bbfdec74c625c5fb23459b83b6) )
 
-	ROM_REGION( 0x200000, "gfx1", 0 ) /* GFX (encrypted) */
+	ROM_REGION( 0x200000, REGION_GFX1, 0 ) /* GFX (encrypted) */
 	ROM_LOAD( "p4_4d48.bin", 0x000000, 0x080000, CRC(89fda216) SHA1(ea31e750460e67a24972b04171230633eb2b6d9d) )
 	ROM_LOAD( "p2_5d74.bin", 0x080000, 0x080000, CRC(40e069b4) SHA1(515d12cbb29bdbf3f3016e5bbe14941209978095) )
 	ROM_LOAD( "p1_7b30.bin", 0x100000, 0x080000, CRC(26d78518) SHA1(c293f1194f8ef38241d149cf1db1a511a7fb4936) )
 	ROM_LOAD( "p8_9f4f.bin", 0x180000, 0x080000, CRC(f31696ea) SHA1(f5ab59e441317b02b615a1cdc6d075c5bdcdea73) )
 
-	ROM_REGION( 0x200000, "gfx2", 0 ) /* GFX (encrypted) */
+	ROM_REGION( 0x200000, REGION_GFX2, 0 ) /* GFX (encrypted) */
 	ROM_LOAD( "s1_6e89.bin", 0x000000, 0x080000, CRC(c78a276f) SHA1(d5127593e68f9e8f2878803c652a35a1c6d82b2c) )
 	ROM_LOAD( "s2_6df3.bin", 0x080000, 0x080000, CRC(9f0bad96) SHA1(b8f910aa259192e261815392f5d7c9c7dabe0b4d) )
 	ROM_LOAD( "s4_fdcc.bin", 0x100000, 0x080000, CRC(8916ddb5) SHA1(f4f7da831ef929eb7575bbe69eae317f15cfd648) )
 	ROM_LOAD( "s8_4b7c.bin", 0x180000, 0x080000, CRC(1c41bd2c) SHA1(fba264a3c195f303337223a74cbad5eec5c457ec) )
 
-	ROM_REGION( 0x080000, "oki", 0) /* OKI samples (encrypted) */
+	ROM_REGION( 0x080000, REGION_SOUND1, 0) /* OKI samples (encrypted) */
 	ROM_LOAD( "s89_49d4.bin", 0x000000, 0x080000, CRC(63a739ec) SHA1(c57f657225e62b3c9c5f0c7185ad7a87794d55f4) )
 ROM_END
 
 ROM_START( genix )
-	ROM_REGION( 0x100000, "maincpu", 0 ) /* 68000 Code (encrypted) */
+	ROM_REGION( 0x100000, REGION_CPU1, 0 ) /* 68000 Code (encrypted) */
 	ROM_LOAD16_BYTE( "1.15",  0x00000, 0x80000, CRC(d26abfb0) SHA1(4a89ba7504f86cb612796c376f359ab61ec3d902) )
 	ROM_LOAD16_BYTE( "2.16",  0x00001, 0x80000, CRC(a14a25b4) SHA1(9fa64c6514bdee56b5654b001f8367283b461e8a) )
 
-	ROM_REGION( 0x200000, "gfx1", 0 ) /* GFX (encrypted) */
+	ROM_REGION( 0x200000, REGION_GFX1, 0 ) /* GFX (encrypted) */
 	ROM_LOAD( "7.34", 0x000000, 0x040000, CRC(58da8aac) SHA1(bfc8449ba842f8ceac62ebdf6005d8f19d96afa6) )
 	ROM_LOAD( "9.35", 0x080000, 0x040000, CRC(96bad9a8) SHA1(4e757cca0ab157f0c935087c9702c88741bf7a79) )
 	ROM_LOAD( "8.48", 0x100000, 0x040000, CRC(0ddc58b6) SHA1(d52437607695ddebfe8494fd214efd20ba72d549) )
 	ROM_LOAD( "10.49",0x180000, 0x040000, CRC(2be308c5) SHA1(22fc0991557643c22f6763f186b74900a33a39e0) )
 
-	ROM_REGION( 0x200000, "gfx2", 0 ) /* GFX (encrypted) */
+	ROM_REGION( 0x200000, REGION_GFX2, 0 ) /* GFX (encrypted) */
 	ROM_LOAD( "6.69", 0x000000, 0x040000, CRC(b8422af7) SHA1(d3290fc6ea2670c445731e2b493205874dc4b319) )
 	ROM_LOAD( "5.70", 0x080000, 0x040000, CRC(e46125c5) SHA1(73d9a51f30a9c1a8397145d2a4397696ef37f4e5) )
 	ROM_LOAD( "4.71", 0x100000, 0x040000, CRC(7a8ed21b) SHA1(f380156c44de2fc316f390adee09b6a3cd404dec) )
 	ROM_LOAD( "3.72", 0x180000, 0x040000, CRC(f78bd6ca) SHA1(c70857b8053f9a6e3e15bbc9f7d13354b0966b30) )
 
-	ROM_REGION( 0x080000, "oki", 0) /* OKI samples (encrypted) */
+	ROM_REGION( 0x080000, REGION_SOUND1, 0) /* OKI samples (encrypted) */
 	ROM_LOAD( "0.31", 0x000000, 0x080000, CRC(80d087bc) SHA1(04d1aacc273c7ffa57b48bd043d55b5b3d993f74) )
 ROM_END
 
 /* Init */
 
-static void pirates_decrypt_68k(running_machine *machine)
+static void pirates_decrypt_68k(void)
 {
     int rom_size;
     UINT16 *buf, *rom;
     int i;
 
-    rom_size = memory_region_length(machine, "maincpu");
+    rom_size = memory_region_length(REGION_CPU1);
 
-    buf = alloc_array_or_die(UINT16, rom_size/2);
+    buf = malloc_or_die(rom_size);
 
-    rom = (UINT16 *)memory_region(machine, "maincpu");
+    rom = (UINT16 *)memory_region(REGION_CPU1);
     memcpy (buf, rom, rom_size);
 
     for (i=0; i<rom_size/2; i++)
@@ -382,17 +391,17 @@ static void pirates_decrypt_68k(running_machine *machine)
     free (buf);
 }
 
-static void pirates_decrypt_p(running_machine *machine)
+static void pirates_decrypt_p(void)
 {
     int rom_size;
     UINT8 *buf, *rom;
     int i;
 
-    rom_size = memory_region_length(machine, "gfx1");
+    rom_size = memory_region_length(REGION_GFX1);
 
-    buf = alloc_array_or_die(UINT8, rom_size);
+    buf = malloc_or_die(rom_size);
 
-    rom = memory_region(machine, "gfx1");
+    rom = memory_region(REGION_GFX1);
     memcpy (buf, rom, rom_size);
 
     for (i=0; i<rom_size/4; i++)
@@ -406,17 +415,17 @@ static void pirates_decrypt_p(running_machine *machine)
     free (buf);
 }
 
-static void pirates_decrypt_s(running_machine *machine)
+static void pirates_decrypt_s(void)
 {
     int rom_size;
     UINT8 *buf, *rom;
     int i;
 
-    rom_size = memory_region_length(machine, "gfx2");
+    rom_size = memory_region_length(REGION_GFX2);
 
-    buf = alloc_array_or_die(UINT8, rom_size);
+    buf = malloc_or_die(rom_size);
 
-    rom = memory_region(machine, "gfx2");
+    rom = memory_region(REGION_GFX2);
     memcpy (buf, rom, rom_size);
 
     for (i=0; i<rom_size/4; i++)
@@ -431,17 +440,17 @@ static void pirates_decrypt_s(running_machine *machine)
 }
 
 
-static void pirates_decrypt_oki(running_machine *machine)
+static void pirates_decrypt_oki(void)
 {
     int rom_size;
     UINT8 *buf, *rom;
     int i;
 
-    rom_size = memory_region_length(machine, "oki");
+    rom_size = memory_region_length(REGION_SOUND1);
 
-    buf = alloc_array_or_die(UINT8, rom_size);
+    buf = malloc_or_die(rom_size);
 
-    rom = memory_region(machine, "oki");
+    rom = memory_region(REGION_SOUND1);
     memcpy (buf, rom, rom_size);
 
     for (i=0; i<rom_size; i++)
@@ -455,12 +464,12 @@ static void pirates_decrypt_oki(running_machine *machine)
 
 static DRIVER_INIT( pirates )
 {
-	UINT16 *rom = (UINT16 *)memory_region(machine, "maincpu");
+	UINT16 *rom = (UINT16 *)memory_region(REGION_CPU1);
 
-	pirates_decrypt_68k(machine);
-	pirates_decrypt_p(machine);
-	pirates_decrypt_s(machine);
-	pirates_decrypt_oki(machine);
+	pirates_decrypt_68k();
+	pirates_decrypt_p();
+	pirates_decrypt_s();
+	pirates_decrypt_oki();
 
 	/* patch out protection check */
 	rom[0x62c0/2] = 0x6006; // beq -> bra
@@ -470,14 +479,14 @@ static READ16_HANDLER( genix_prot_r ) {	if(!offset)	return 0x0004; else	return 0
 
 static DRIVER_INIT( genix )
 {
-	pirates_decrypt_68k(machine);
-	pirates_decrypt_p(machine);
-	pirates_decrypt_s(machine);
-	pirates_decrypt_oki(machine);
+	pirates_decrypt_68k();
+	pirates_decrypt_p();
+	pirates_decrypt_s();
+	pirates_decrypt_oki();
 
 	/* If this value is increased then something has gone wrong and the protection failed */
 	/* Write-protect it for now */
-	memory_install_read16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x109e98, 0x109e9b, 0, 0, genix_prot_r );
+	memory_install_read16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x109e98, 0x109e9b, 0, 0, genix_prot_r );
 }
 
 

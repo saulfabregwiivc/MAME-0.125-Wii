@@ -35,13 +35,12 @@ static UINT8 blank_palette;
 
 INLINE void get_crosshair_xy(running_machine *machine, int player, int *x, int *y)
 {
-	static const char *const gunnames[] = { "LIGHT0_X", "LIGHT0_Y", "LIGHT1_X", "LIGHT1_Y" };
 	const rectangle *visarea = video_screen_get_visible_area(machine->primary_screen);
 	int width = visarea->max_x + 1 - visarea->min_x;
 	int height = visarea->max_y + 1 - visarea->min_y;
 
-	*x = ((input_port_read_safe(machine, gunnames[player * 2], 0x00) & 0xff) * width) / 255;
-	*y = ((input_port_read_safe(machine, gunnames[1 + player * 2], 0x00) & 0xff) * height) / 255;
+	*x = ((input_port_read_indexed(machine, 2 + player * 2) & 0xff) * width) / 255;
+	*y = ((input_port_read_indexed(machine, 3 + player * 2) & 0xff) * height) / 255;
 }
 
 
@@ -62,7 +61,7 @@ READ16_HANDLER( lethalj_gun_r )
 		case 4:
 		case 5:
 			/* latch the crosshair position */
-			get_crosshair_xy(space->machine, offset - 4, &beamx, &beamy);
+			get_crosshair_xy(machine, offset - 4, &beamx, &beamy);
 			gunx = beamx;
 			guny = beamy;
 			blank_palette = 1;
@@ -76,7 +75,7 @@ READ16_HANDLER( lethalj_gun_r )
 			result = guny + 4;
 			break;
 	}
-/*  logerror("%08X:lethalj_gun_r(%d) = %04X\n", cpu_get_pc(space->cpu), offset, result); */
+/*  logerror("%08X:lethalj_gun_r(%d) = %04X\n", activecpu_get_pc(), offset, result); */
 	return result;
 }
 
@@ -91,11 +90,11 @@ READ16_HANDLER( lethalj_gun_r )
 VIDEO_START( lethalj )
 {
 	/* allocate video RAM for screen */
-	screenram = auto_alloc_array(machine, UINT16, BLITTER_DEST_WIDTH * BLITTER_DEST_HEIGHT);
+	screenram = auto_malloc(BLITTER_DEST_WIDTH * BLITTER_DEST_HEIGHT * sizeof(screenram[0]));
 
 	/* predetermine blitter info */
-	blitter_base = (UINT16 *)memory_region(machine, "gfx1");
-	blitter_rows = memory_region_length(machine, "gfx1") / (2*BLITTER_SOURCE_WIDTH);
+	blitter_base = (UINT16 *)memory_region(REGION_GFX1);
+	blitter_rows = memory_region_length(REGION_GFX1) / (2*BLITTER_SOURCE_WIDTH);
 }
 
 
@@ -108,7 +107,7 @@ VIDEO_START( lethalj )
 
 static TIMER_CALLBACK( gen_ext1_int )
 {
-	cputag_set_input_line(machine, "maincpu", 0, ASSERT_LINE);
+	cpunum_set_input_line(machine, 0, 0, ASSERT_LINE);
 }
 
 
@@ -165,12 +164,12 @@ WRITE16_HANDLER( lethalj_blitter_w )
 		else
 			do_blit();
 
-		timer_set(space->machine, attotime_mul(ATTOTIME_IN_HZ(XTAL_32MHz), (blitter_data[5] + 1) * (blitter_data[7] + 1)), NULL, 0, gen_ext1_int);
+		timer_set(attotime_mul(ATTOTIME_IN_HZ(XTAL_32MHz), (blitter_data[5] + 1) * (blitter_data[7] + 1)), NULL, 0, gen_ext1_int);
 	}
 
 	/* clear the IRQ on offset 0 */
 	else if (offset == 0)
-		cputag_set_input_line(space->machine, "maincpu", 0, CLEAR_LINE);
+		cpunum_set_input_line(machine, 0, 0, CLEAR_LINE);
 }
 
 

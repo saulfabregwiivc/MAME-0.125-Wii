@@ -244,7 +244,7 @@ WRITE8_HANDLER( tceptor_bg_scroll_w )
 
 /*******************************************************************/
 
-static void decode_bg(running_machine *machine, const char * region)
+static void decode_bg(running_machine *machine, int region)
 {
 	static const gfx_layout bg_layout =
 	{
@@ -258,12 +258,12 @@ static void decode_bg(running_machine *machine, const char * region)
 	};
 
 	int gfx_index = bg;
-	UINT8 *src = memory_region(machine, region) + 0x8000;
+	UINT8 *src = memory_region(region) + 0x8000;
 	UINT8 *buffer;
 	int len = 0x8000;
 	int i;
 
-	buffer = alloc_array_or_die(UINT8, len);
+	buffer = malloc_or_die(len);
 
 	/* expand rom tc2-19.10d */
 	for (i = 0; i < len / 2; i++)
@@ -276,17 +276,27 @@ static void decode_bg(running_machine *machine, const char * region)
 	free(buffer);
 
 	/* decode the graphics */
-	machine->gfx[gfx_index] = gfx_element_alloc(machine, &bg_layout, memory_region(machine, region), 64, 2048);
+	machine->gfx[gfx_index] = allocgfx(&bg_layout);
+	decodegfx(machine->gfx[gfx_index], memory_region(region), 0, machine->gfx[gfx_index]->total_elements);
+
+	/* set the color information */
+	machine->gfx[gfx_index]->color_base = 2048;
+	machine->gfx[gfx_index]->total_colors = 64;
 }
 
 static void decode_sprite(running_machine *machine, int gfx_index, const gfx_layout *layout, const void *data)
 {
 	/* decode the graphics */
-	machine->gfx[gfx_index] = gfx_element_alloc(machine, layout, (const UINT8 *)data, 64, 1024);
+	machine->gfx[gfx_index] = allocgfx(layout);
+	decodegfx(machine->gfx[gfx_index], data, 0, machine->gfx[gfx_index]->total_elements);
+
+	/* set the color information */
+	machine->gfx[gfx_index]->color_base = 1024;
+	machine->gfx[gfx_index]->total_colors = 64;
 }
 
 // fix sprite order
-static void decode_sprite16(running_machine *machine, const char * region)
+static void decode_sprite16(running_machine *machine, int region)
 {
 	static const gfx_layout spr16_layout =
 	{
@@ -305,12 +315,12 @@ static void decode_sprite16(running_machine *machine, const char * region)
 		2*16*16
 	};
 
-	UINT8 *src = memory_region(machine, region);
-	int len = memory_region_length(machine, region);
+	UINT8 *src = memory_region(region);
+	int len = memory_region_length(region);
 	UINT8 *dst;
 	int i, y;
 
-	dst = auto_alloc_array(machine, UINT8, len);
+	dst = malloc_or_die(len);
 
 	for (i = 0; i < len / (4*4*16); i++)
 		for (y = 0; y < 16; y++)
@@ -330,10 +340,12 @@ static void decode_sprite16(running_machine *machine, const char * region)
 		}
 
 	decode_sprite(machine, sprite16, &spr16_layout, dst);
+
+	free(dst);
 }
 
 // fix sprite order
-static void decode_sprite32(running_machine *machine, const char * region)
+static void decode_sprite32(running_machine *machine, int region)
 {
 	static const gfx_layout spr32_layout =
 	{
@@ -356,14 +368,14 @@ static void decode_sprite32(running_machine *machine, const char * region)
 		2*32*32
 	};
 
-	UINT8 *src = memory_region(machine, region);
-	int len = memory_region_length(machine, region);
+	UINT8 *src = memory_region(region);
+	int len = memory_region_length(region);
 	int total = spr32_layout.total;
 	int size = spr32_layout.charincrement / 8;
 	UINT8 *dst;
 	int i;
 
-	dst = auto_alloc_array(machine, UINT8, len);
+	dst = malloc_or_die(len);
 
 	memset(dst, 0, len);
 
@@ -379,13 +391,16 @@ static void decode_sprite32(running_machine *machine, const char * region)
 	}
 
 	decode_sprite(machine, sprite32, &spr32_layout, dst);
+
+	free(dst);
 }
 
 VIDEO_START( tceptor )
 {
 	int gfx_index;
 
-	tceptor_sprite_ram_buffered = auto_alloc_array_clear(machine, UINT16, 0x200/2);
+	tceptor_sprite_ram_buffered = auto_malloc(0x200);
+	memset(tceptor_sprite_ram_buffered, 0, 0x200);
 
 	/* find first empty slot to decode gfx */
 	for (gfx_index = 0; gfx_index < MAX_GFX_ELEMENTS; gfx_index++)
@@ -394,13 +409,13 @@ VIDEO_START( tceptor )
 	assert(gfx_index + 4 <= MAX_GFX_ELEMENTS);
 
 	bg = gfx_index++;
-	decode_bg(machine, "gfx2");
+	decode_bg(machine, REGION_GFX2);
 
 	sprite16 = gfx_index++;
-	decode_sprite16(machine, "gfx3");
+	decode_sprite16(machine, REGION_GFX3);
 
 	sprite32 = gfx_index++;
-	decode_sprite32(machine, "gfx4");
+	decode_sprite32(machine, REGION_GFX4);
 
 	/* allocate temp bitmaps */
 	temp_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
@@ -409,20 +424,20 @@ VIDEO_START( tceptor )
 
 	namco_road_set_transparent_color(colortable_entry_get_value(machine->colortable, 0xfff));
 
-	tx_tilemap = tilemap_create(machine, get_tx_tile_info, tilemap_scan_cols,  8, 8, 34, 28);
+	tx_tilemap = tilemap_create(get_tx_tile_info, tilemap_scan_cols,  8, 8, 34, 28);
 
 	tilemap_set_scrollx(tx_tilemap, 0, -2*8);
 	tilemap_set_scrolly(tx_tilemap, 0, 0);
 	colortable_configure_tilemap_groups(machine->colortable, tx_tilemap, machine->gfx[0], 7);
 
-	bg1_tilemap = tilemap_create(machine, get_bg1_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
-	bg2_tilemap = tilemap_create(machine, get_bg2_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
+	bg1_tilemap = tilemap_create(get_bg1_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
+	bg2_tilemap = tilemap_create(get_bg2_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
 
-	state_save_register_global_pointer(machine, tceptor_sprite_ram_buffered, 0x200 / 2);
-	state_save_register_global(machine, bg1_scroll_x);
-	state_save_register_global(machine, bg1_scroll_y);
-	state_save_register_global(machine, bg2_scroll_x);
-	state_save_register_global(machine, bg2_scroll_y);
+	state_save_register_global_pointer(tceptor_sprite_ram_buffered, 0x200 / 2);
+	state_save_register_global(bg1_scroll_x);
+	state_save_register_global(bg1_scroll_y);
+	state_save_register_global(bg2_scroll_x);
+	state_save_register_global(bg2_scroll_y);
 }
 
 
@@ -501,16 +516,17 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			x -= 64;
 			y -= 78;
 
-			drawgfxzoom_transmask(bitmap,
-			            cliprect,
+			drawgfxzoom(bitmap,
 			            machine->gfx[gfx],
 			            code,
 			            color,
 			            flipx, flipy,
 			            x, y,
+			            cliprect,
+			            TRANSPARENCY_PENS,
+			            colortable_get_transpen_mask(machine->colortable, machine->gfx[gfx], color, SPR_TRANS_COLOR),
 			            scalex,
-			            scaley,
-			            colortable_get_transpen_mask(machine->colortable, machine->gfx[gfx], color, SPR_TRANS_COLOR));
+			            scaley);
 		}
 	}
 
@@ -534,9 +550,9 @@ VIDEO_UPDATE( tceptor )
 	int pri;
 	int bg_center = 144 - ((((bg1_scroll_x + bg2_scroll_x ) & 0x1ff) - 288) / 2);
 
-	const device_config *_2d_screen       = devtag_get_device(screen->machine, "2d");
-	const device_config *_3d_left_screen  = devtag_get_device(screen->machine, "3dleft");
-	const device_config *_3d_right_screen = devtag_get_device(screen->machine, "3dright");
+	const device_config *_2d_screen       = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "2D");
+	const device_config *_3d_left_screen  = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "3D Left");
+	const device_config *_3d_right_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "3D Right");
 
 	if (screen != _2d_screen)
 	{

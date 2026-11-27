@@ -39,11 +39,7 @@ Notes:
 */
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
 #include "sound/okim6295.h"
-
-#define MASTER_CLOCK	XTAL_12MHz
-#define SOUND_CLOCK		XTAL_45MHz
 
 static tilemap *bg_tilemap, *mlow_tilemap, *mhigh_tilemap, *tx_tilemap;
 static UINT16 *bg_videoram, *mlow_videoram, *mhigh_videoram, *tx_videoram, *sprites_buffer;
@@ -74,9 +70,9 @@ static WRITE16_HANDLER( tx_videoram_w )
 	tilemap_mark_tile_dirty(tx_tilemap,offset);
 }
 
-static WRITE16_DEVICE_HANDLER( oki1_bank_w )
+static WRITE16_HANDLER( oki1_bank_w )
 {
-	okim6295_set_bank_base(device, 0x40000 * (data & 3));
+	OKIM6295_set_bank_base(1, 0x40000 * (data & 3));
 }
 
 static WRITE16_HANDLER( sprites_commands_w )
@@ -127,7 +123,7 @@ static WRITE16_HANDLER( mwarr_brightness_w )
 	brightness = (double)(data & 0xff);
 	for (i=0;i<0x800;i++)
 	{
-		palette_set_pen_contrast(space->machine, i, brightness/255);
+		palette_set_brightness(machine, i, brightness/255);
 	}
 }
 
@@ -144,19 +140,19 @@ static ADDRESS_MAP_START( mwarr_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x103c00, 0x103fff) AM_RAM AM_BASE(&vidattrram)
 	AM_RANGE(0x104000, 0x104fff) AM_RAM_WRITE(paletteram16_xBBBBBGGGGGRRRRR_word_w) AM_BASE(&paletteram16)
 	AM_RANGE(0x108000, 0x108fff) AM_RAM AM_BASE(&spriteram16)
-	AM_RANGE(0x110000, 0x110001) AM_READ_PORT("P1_P2")
-	AM_RANGE(0x110002, 0x110003) AM_READ_PORT("SYSTEM")
-	AM_RANGE(0x110004, 0x110005) AM_READ_PORT("DSW")
-	AM_RANGE(0x110010, 0x110011) AM_DEVWRITE("oki2", oki1_bank_w)
+	AM_RANGE(0x110000, 0x110001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x110002, 0x110003) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x110004, 0x110005) AM_READ(input_port_2_word_r)
+	AM_RANGE(0x110010, 0x110011) AM_WRITE(oki1_bank_w)
 	AM_RANGE(0x110014, 0x110015) AM_WRITE(mwarr_brightness_w)
 	AM_RANGE(0x110016, 0x110017) AM_WRITE(sprites_commands_w)
 	AM_RANGE(0x110000, 0x11ffff) AM_RAM AM_BASE(&mwarr_ram)
-	AM_RANGE(0x180000, 0x180001) AM_DEVREADWRITE8("oki1", okim6295_r, okim6295_w, 0x00ff)
-	AM_RANGE(0x190000, 0x190001) AM_DEVREADWRITE8("oki2", okim6295_r, okim6295_w, 0x00ff)
+	AM_RANGE(0x180000, 0x180001) AM_READWRITE(OKIM6295_status_0_lsb_r, OKIM6295_data_0_lsb_w)
+	AM_RANGE(0x190000, 0x190001) AM_READWRITE(OKIM6295_status_1_lsb_r, OKIM6295_data_1_lsb_w)
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( mwarr )
-	PORT_START("P1_P2")
+	PORT_START
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(1)
@@ -174,14 +170,14 @@ static INPUT_PORTS_START( mwarr )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_START2 )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_VBLANK )
 	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_SPECIAL ) // otherwise it doesn't boot
 	PORT_BIT( 0xfff0, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("DSW")
+	PORT_START
 	PORT_DIPNAME( 0x0003, 0x0003, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(	  0x0003, DEF_STR( Very_Easy ) )
 	PORT_DIPSETTING(      0x0002, DEF_STR( Easy ) )
@@ -264,11 +260,11 @@ static const gfx_layout mwarr_6bpp_sprites =
 };
 
 static GFXDECODE_START( mwarr )
-	GFXDECODE_ENTRY( "gfx1", 0, mwarr_6bpp_sprites,  1024, 16 )
-	GFXDECODE_ENTRY( "gfx2", 0, mwarr_tile8_layout,	 384,  8 )
-	GFXDECODE_ENTRY( "gfx3", 0, mwarr_tile16_layout,  256,  8 )
-	GFXDECODE_ENTRY( "gfx4", 0, mwarr_tile16_layout,  128,  8 )
-	GFXDECODE_ENTRY( "gfx5", 0, mwarr_tile16_layout,    0,  8 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, mwarr_6bpp_sprites,  1024, 16 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, mwarr_tile8_layout,	 384,  8 )
+	GFXDECODE_ENTRY( REGION_GFX3, 0, mwarr_tile16_layout,  256,  8 )
+	GFXDECODE_ENTRY( REGION_GFX4, 0, mwarr_tile16_layout,  128,  8 )
+	GFXDECODE_ENTRY( REGION_GFX5, 0, mwarr_tile16_layout,    0,  8 )
 GFXDECODE_END
 
 static TILE_GET_INFO( get_bg_tile_info )
@@ -313,12 +309,12 @@ static TILE_GET_INFO( get_tx_tile_info )
 
 static VIDEO_START( mwarr )
 {
-	bg_tilemap    = tilemap_create(machine, get_bg_tile_info,   tilemap_scan_cols, 16, 16,64,16);
-	mlow_tilemap  = tilemap_create(machine, get_mlow_tile_info, tilemap_scan_cols, 16, 16,64,16);
-	mhigh_tilemap = tilemap_create(machine, get_mhigh_tile_info,tilemap_scan_cols, 16, 16,64,16);
-	tx_tilemap    = tilemap_create(machine, get_tx_tile_info,   tilemap_scan_rows,  8,  8,64,32);
+	bg_tilemap    = tilemap_create(get_bg_tile_info,   tilemap_scan_cols, 16, 16,64,16);
+	mlow_tilemap  = tilemap_create(get_mlow_tile_info, tilemap_scan_cols, 16, 16,64,16);
+	mhigh_tilemap = tilemap_create(get_mhigh_tile_info,tilemap_scan_cols, 16, 16,64,16);
+	tx_tilemap    = tilemap_create(get_tx_tile_info,   tilemap_scan_rows,  8,  8,64,32);
 
-	sprites_buffer = auto_alloc_array(machine, UINT16, 0x800);
+	sprites_buffer = auto_malloc(sizeof(UINT16) * 0x800);
 
 	tilemap_set_transparent_pen(mlow_tilemap,0);
 	tilemap_set_transparent_pen(mhigh_tilemap,0);
@@ -354,44 +350,44 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 			for(i=0;i<=dy;i++)
 			{
-				pdrawgfx_transpen( bitmap,
-						  cliprect,
+				pdrawgfx( bitmap,
 						  gfx,
 						  source[2]+i,
 						  color,
 						  flipx,0,
 						  x,y+i*16,
-						  machine->priority_bitmap,pri_mask,0 );
+						  cliprect,
+						  TRANSPARENCY_PEN,0,pri_mask );
 
 				/* wrap around x */
-				pdrawgfx_transpen( bitmap,
-						  cliprect,
+				pdrawgfx( bitmap,
 						  gfx,
 						  source[2]+i,
 						  color,
 						  flipx,0,
 						  x-1024,y+i*16,
-						  machine->priority_bitmap,pri_mask,0 );
+						  cliprect,
+						  TRANSPARENCY_PEN,0,pri_mask );
 
 				/* wrap around y */
-				pdrawgfx_transpen( bitmap,
-						  cliprect,
-						 gfx,
+				pdrawgfx( bitmap,
+						  gfx,
 						  source[2]+i,
 						  color,
 						  flipx,0,
 						  x,y-512+i*16,
-						 machine->priority_bitmap,pri_mask,0 );
+						 cliprect,
+						 TRANSPARENCY_PEN,0,pri_mask );
 
 				/* wrap around x & y */
-				pdrawgfx_transpen( bitmap,
-						  cliprect,
+				pdrawgfx( bitmap,
 						  gfx,
 						  source[2]+i,
 						  color,
 						  flipx,0,
 						  x-1024,y-512+i*16,
-						  machine->priority_bitmap,pri_mask,0 );
+						  cliprect,
+						  TRANSPARENCY_PEN,0,pri_mask );
 			}
 		}
 
@@ -403,7 +399,7 @@ static VIDEO_UPDATE( mwarr )
 {
 	int i;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	if(vidattrram[6] & 1)
 	{
@@ -454,14 +450,14 @@ static VIDEO_UPDATE( mwarr )
 }
 
 static MACHINE_DRIVER_START( mwarr )
-	MDRV_CPU_ADD("maincpu", M68000, MASTER_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(mwarr_map)
-	MDRV_CPU_VBLANK_INT("screen", irq4_line_hold)
+	MDRV_CPU_ADD(M68000, 12000000)
+	MDRV_CPU_PROGRAM_MAP(mwarr_map,0)
+	MDRV_CPU_VBLANK_INT("main", irq4_line_hold)
 
 	MDRV_GFXDECODE(mwarr)
 
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(54)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -475,22 +471,22 @@ static MACHINE_DRIVER_START( mwarr )
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki1", OKIM6295, SOUND_CLOCK/48 )
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high)
+	MDRV_SOUND_ADD(OKIM6295, 937500 )
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 
-	MDRV_SOUND_ADD("oki2", OKIM6295, SOUND_CLOCK/48 )
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high)
+	MDRV_SOUND_ADD(OKIM6295, 937500 )
+	MDRV_SOUND_CONFIG(okim6295_interface_region_2_pin7high)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 
 ROM_START( mwarr )
-	ROM_REGION( 0x100000, "maincpu", 0 ) /* 68000 Code */
+	ROM_REGION( 0x100000, REGION_CPU1, 0 ) /* 68000 Code */
 	ROM_LOAD16_BYTE( "prg_ev", 0x00000, 0x80000, CRC(d1d5e0a6) SHA1(f47955459d41c904b96de000b32cae156ee3bcba) )
 	ROM_LOAD16_BYTE( "prg_od", 0x00001, 0x80000, CRC(e5217d91) SHA1(6a5d282e8e5b98628f98530e3c47b9b398e9334e) )
 
-	ROM_REGION( 0x900000, "gfx1", 0 )
+	ROM_REGION( 0x900000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "obm-0",  0x000000, 0x80000, CRC(b4707ba1) SHA1(35330a31e9837e5f848a21fa6f589412b35a04a0) )
 	ROM_LOAD( "obm-6",  0x080000, 0x80000, CRC(f9675acc) SHA1(06e0c0c0928ace331ebd08cfeeaa2c8b5603457f) )
 	ROM_LOAD( "obm-12", 0x100000, 0x80000, CRC(6239c4dd) SHA1(128040e9517151faf15c75dc1f2d79c5a66b9e1c) )
@@ -510,39 +506,39 @@ ROM_START( mwarr )
 	ROM_LOAD( "obm-11", 0x800000, 0x80000, CRC(7bf1e4da) SHA1(4aeef3b7c23303580a851dc793e9671a2a0f421f) )
 	ROM_LOAD( "obm-17", 0x880000, 0x80000, CRC(47bd56e8) SHA1(e10569e89083165a7efe29f84167a1c15171ccaf) )
 
-	ROM_REGION( 0x100000, "gfx2", 0 )
+	ROM_REGION( 0x100000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "sf4-0",  0x000000, 0x80000, CRC(25938b2d) SHA1(6336e41eee58cab9a524b9bca08965786cc133d3) )
 	ROM_LOAD( "sf4-1",  0x080000, 0x80000, CRC(2269ce5c) SHA1(4c6169acf17bba94dc5684f5db60d5bcf73ad068) )
 
-	ROM_REGION( 0x100000, "gfx3", 0 )
+	ROM_REGION( 0x100000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "sf3-0",  0x000000, 0x80000, CRC(86cd162c) SHA1(95d5f300e3671ebe29b2331325f4d80b96988619) )
 	ROM_LOAD( "sf3-1",  0x080000, 0x80000, CRC(2e755e54) SHA1(74b1e099358a07848f7c22c71fbe2661e1ebb417) )
 
-	ROM_REGION( 0x100000, "gfx4", 0 )
+	ROM_REGION( 0x100000, REGION_GFX4, ROMREGION_DISPOSE )
 	ROM_LOAD( "sf2-0",  0x000000, 0x80000, CRC(622a1816) SHA1(b7b88a90ff69e8f2e291e1f9299708ec97ef9b77) )
 	ROM_LOAD( "sf2-1",  0x080000, 0x80000, CRC(545f89e9) SHA1(e7d52dc2da3770d7310698af47da9ff7ec32388c) )
 
-	ROM_REGION( 0x100000, "gfx5", 0 )
+	ROM_REGION( 0x100000, REGION_GFX5, ROMREGION_DISPOSE )
 	ROM_LOAD( "dw-0",   0x000000, 0x80000, CRC(b9b18d00) SHA1(4f38502c75eae88916bc58bfd5d255bac59d0813) )
 	ROM_LOAD( "dw-1",   0x080000, 0x80000, CRC(7aea0b12) SHA1(07cbcd6ddcd9ead068b0f5763829e8474b699085) )
 
-	ROM_REGION( 0x40000, "oki1", 0 ) /* Samples */
+	ROM_REGION( 0x40000, REGION_SOUND1, 0 ) /* Samples */
 	ROM_LOAD( "oki0",   0x000000, 0x40000, CRC(005811ce) SHA1(9149bc8e9cc16ce3db4e22f8cb7ea8a57a66980e) )
 
-	ROM_REGION( 0x080000, "user1", 0 ) /* Samples */
+	ROM_REGION( 0x080000, REGION_USER1, 0 ) /* Samples */
 	ROM_LOAD( "oki1",   0x000000, 0x80000, CRC(bcde2330) SHA1(452d871360fa907d2e4ebad93c3fba9a3fa32fa7) )
 
 	/* $00000-$20000 stays the same in all sound banks, */
 	/* the second half of the bank is what gets switched */
-	ROM_REGION( 0x100000, "oki2", 0 ) /* Samples */
-	ROM_COPY( "user1", 0x000000, 0x000000, 0x020000)
-	ROM_COPY( "user1", 0x000000, 0x020000, 0x020000)
-	ROM_COPY( "user1", 0x000000, 0x040000, 0x020000)
-	ROM_COPY( "user1", 0x020000, 0x060000, 0x020000)
-	ROM_COPY( "user1", 0x000000, 0x080000, 0x020000)
-	ROM_COPY( "user1", 0x040000, 0x0a0000, 0x020000)
-	ROM_COPY( "user1", 0x000000, 0x0c0000, 0x020000)
-	ROM_COPY( "user1", 0x060000, 0x0e0000, 0x020000)
+	ROM_REGION( 0x100000, REGION_SOUND2, 0 ) /* Samples */
+	ROM_COPY( REGION_USER1, 0x000000, 0x000000, 0x020000)
+	ROM_COPY( REGION_USER1, 0x000000, 0x020000, 0x020000)
+	ROM_COPY( REGION_USER1, 0x000000, 0x040000, 0x020000)
+	ROM_COPY( REGION_USER1, 0x020000, 0x060000, 0x020000)
+	ROM_COPY( REGION_USER1, 0x000000, 0x080000, 0x020000)
+	ROM_COPY( REGION_USER1, 0x040000, 0x0a0000, 0x020000)
+	ROM_COPY( REGION_USER1, 0x000000, 0x0c0000, 0x020000)
+	ROM_COPY( REGION_USER1, 0x060000, 0x0e0000, 0x020000)
 ROM_END
 
 GAME( 199?, mwarr, 0, mwarr, mwarr, 0, ROT0,  "Elettronica Video-Games S.R.L.", "Mighty Warriors", 0 )

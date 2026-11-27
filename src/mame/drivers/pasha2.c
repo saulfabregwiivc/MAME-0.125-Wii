@@ -72,13 +72,11 @@ Notes:
 *********************************************************************/
 
 #include "driver.h"
-#include "cpu/e132xs/e132xs.h"
 #include "machine/eeprom.h"
 #include "sound/okim6295.h"
 
 static UINT16 *bitmap0, *bitmap1, *wram;
 static int vbuffer = 0;
-static int old_bank;
 
 static WRITE16_HANDLER( pasha2_misc_w )
 {
@@ -86,6 +84,7 @@ static WRITE16_HANDLER( pasha2_misc_w )
 	{
 		if(data & 0x0800)
 		{
+			static int old_bank = -1;
 			int bank = data & 0xf000;
 
 			if(bank != old_bank)
@@ -94,13 +93,12 @@ static WRITE16_HANDLER( pasha2_misc_w )
 
 				switch(bank)
 				{
-					case 0x8000:
-					case 0x9000:
-					case 0xa000:
-					case 0xb000:
-					case 0xc000:
-					case 0xd000:
-						memory_set_bankptr(space->machine, 1, memory_region(space->machine, "user2") + 0x400 * (bank - 0x8000)); break;
+					case 0x8000: memory_set_bankptr(1, memory_region(REGION_USER2) + 0x400000 * 0); break;
+					case 0x9000: memory_set_bankptr(1, memory_region(REGION_USER2) + 0x400000 * 1); break;
+					case 0xa000: memory_set_bankptr(1, memory_region(REGION_USER2) + 0x400000 * 2); break;
+					case 0xb000: memory_set_bankptr(1, memory_region(REGION_USER2) + 0x400000 * 3); break;
+					case 0xc000: memory_set_bankptr(1, memory_region(REGION_USER2) + 0x400000 * 4); break;
+					case 0xd000: memory_set_bankptr(1, memory_region(REGION_USER2) + 0x400000 * 5); break;
 				}
 			}
 		}
@@ -115,10 +113,10 @@ static WRITE16_HANDLER( pasha2_palette_w )
 	offset &= 0xff;
 
 	color = (paletteram16[offset] >> 8) | (paletteram16[offset+0x100] & 0xff00);
-	palette_set_color_rgb(space->machine,offset*2+0,pal5bit(color),pal5bit(color >> 5),pal5bit(color >> 10));
+	palette_set_color_rgb(machine,offset*2+0,pal5bit(color),pal5bit(color >> 5),pal5bit(color >> 10));
 
 	color = (paletteram16[offset] & 0xff) | ((paletteram16[offset+0x100] & 0xff) << 8);
-	palette_set_color_rgb(space->machine,offset*2+1,pal5bit(color),pal5bit(color >> 5),pal5bit(color >> 10));
+	palette_set_color_rgb(machine,offset*2+1,pal5bit(color),pal5bit(color >> 5),pal5bit(color >> 10));
 }
 
 static WRITE16_HANDLER( vbuffer_set_w )
@@ -142,8 +140,8 @@ static WRITE16_HANDLER( bitmap_1_w )
 	switch(mem_mask)
 	{
 		case 0xffff:
-			bitmap_1_w(space,offset,data,0xff00);
-			bitmap_1_w(space,offset,data,0x00ff);
+			bitmap_1_w(machine,offset,data,0xff00);
+			bitmap_1_w(machine,offset,data,0x00ff);
 			return;
 
 		case 0xff00:
@@ -160,24 +158,44 @@ static WRITE16_HANDLER( bitmap_1_w )
 	COMBINE_DATA(&bitmap1[offset + vbuffer*0x20000/2]);
 }
 
-static READ16_DEVICE_HANDLER( oki_r )
+static READ16_HANDLER( oki_0_r )
 {
 	if(offset)
-		return okim6295_r(device, 0);
+		return OKIM6295_status_0_r(machine, 0);
 	else
 		return 0;
 }
 
-static WRITE16_DEVICE_HANDLER( oki_w )
+static WRITE16_HANDLER( oki_0_w )
 {
 	if(offset)
-		okim6295_w(device, 0, data);
+		OKIM6295_data_0_w(machine, 0, data);
 }
 
-static WRITE16_DEVICE_HANDLER( oki_bank_w )
+static WRITE16_HANDLER( oki_1_w )
 {
 	if(offset)
-		okim6295_set_bank_base(device, (data & 1) * 0x40000);
+		OKIM6295_data_1_w(machine, 0, data);
+}
+
+static READ16_HANDLER( oki_1_r )
+{
+	if(offset)
+		return OKIM6295_status_1_r(machine, 0);
+	else
+		return 0;
+}
+
+static WRITE16_HANDLER( oki_0_bank_w )
+{
+	if(offset)
+		OKIM6295_set_bank_base(0, (data & 1) * 0x40000);
+}
+
+static WRITE16_HANDLER( oki_1_bank_w )
+{
+	if(offset)
+		OKIM6295_set_bank_base(1, (data & 1) * 0x40000);
 }
 
 static WRITE16_HANDLER( pasha2_lamps_w )
@@ -208,26 +226,26 @@ static ADDRESS_MAP_START( pasha2_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x40078000, 0x40078001) AM_WRITENOP //once at startup -> to disable the eeprom?
 	AM_RANGE(0x80000000, 0x803fffff) AM_ROMBANK(1)
 	AM_RANGE(0xe0000000, 0xe00003ff) AM_RAM_WRITE(pasha2_palette_w) AM_BASE(&paletteram16) //tilemap? palette?
-	AM_RANGE(0xfff80000, 0xffffffff) AM_ROM AM_REGION("user1",0)
+	AM_RANGE(0xfff80000, 0xffffffff) AM_ROM AM_REGION(REGION_USER1,0)
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( pasha2_io, ADDRESS_SPACE_IO, 16 )
 	AM_RANGE(0x08, 0x0b) AM_READNOP //sound status?
 	AM_RANGE(0x18, 0x1b) AM_READNOP //sound status?
 	AM_RANGE(0x20, 0x23) AM_WRITE(pasha2_lamps_w)
-	AM_RANGE(0x40, 0x43) AM_READ_PORT("COINS")
-	AM_RANGE(0x60, 0x63) AM_READ_PORT("DSW")
-	AM_RANGE(0x80, 0x83) AM_READ_PORT("INPUTS")
+	AM_RANGE(0x40, 0x43) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x60, 0x63) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x80, 0x83) AM_READ(input_port_2_word_r)
 	AM_RANGE(0xa0, 0xa3) AM_WRITENOP //soundlatch?
 	AM_RANGE(0xc0, 0xc3) AM_WRITE(pasha2_misc_w)
-	AM_RANGE(0xe0, 0xe3) AM_DEVREADWRITE("oki1", oki_r, oki_w)
-	AM_RANGE(0xe4, 0xe7) AM_DEVREADWRITE("oki2", oki_r, oki_w)
-	AM_RANGE(0xe8, 0xeb) AM_DEVWRITE("oki1", oki_bank_w)
-	AM_RANGE(0xec, 0xef) AM_DEVWRITE("oki2", oki_bank_w)
+	AM_RANGE(0xe0, 0xe3) AM_READWRITE(oki_0_r, oki_0_w)
+	AM_RANGE(0xe4, 0xe7) AM_READWRITE(oki_1_r, oki_1_w)
+	AM_RANGE(0xe8, 0xeb) AM_WRITE(oki_0_bank_w)
+	AM_RANGE(0xec, 0xef) AM_WRITE(oki_1_bank_w)
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( pasha2 )
-	PORT_START("COINS")
+	PORT_START
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -246,7 +264,7 @@ static INPUT_PORTS_START( pasha2 )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
 	// 2 physical dip-switches
-	PORT_START("DSW")
+	PORT_START
 	PORT_DIPNAME( 0x0001, 0x0001, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
@@ -294,7 +312,7 @@ static INPUT_PORTS_START( pasha2 )
 	PORT_DIPSETTING(      0x8000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
 
-	PORT_START("INPUTS")
+	PORT_START
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(1)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(1)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(1)
@@ -315,8 +333,8 @@ INPUT_PORTS_END
 
 static VIDEO_START( pasha2 )
 {
-	bitmap0 = auto_alloc_array(machine, UINT16, 0x40000/2);
-	bitmap1 = auto_alloc_array(machine, UINT16, 0x40000/2);
+	bitmap0 = auto_malloc(0x40000);
+	bitmap1 = auto_malloc(0x40000);
 }
 
 static VIDEO_UPDATE( pasha2 )
@@ -367,23 +385,16 @@ static VIDEO_UPDATE( pasha2 )
 	return 0;
 }
 
-static MACHINE_RESET( pasha2 )
-{
-	old_bank = -1;
-	vbuffer = 0;
-}
-
 static MACHINE_DRIVER_START( pasha2 )
-	MDRV_CPU_ADD("maincpu", E116XT, 20000000*4)		/* 4x internal multiplier */
-	MDRV_CPU_PROGRAM_MAP(pasha2_map)
-	MDRV_CPU_IO_MAP(pasha2_io)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)
+	MDRV_CPU_ADD(E116XT, 20000000*4)		/* 4x internal multiplier */
+	MDRV_CPU_PROGRAM_MAP(pasha2_map,0)
+	MDRV_CPU_IO_MAP(pasha2_io,0)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)
 
-	MDRV_MACHINE_RESET(pasha2)
 	MDRV_NVRAM_HANDLER(93C46)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -398,46 +409,46 @@ static MACHINE_DRIVER_START( pasha2 )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki1", OKIM6295, 1000000)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high)
+	MDRV_SOUND_ADD(OKIM6295, 1000000)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 
-	MDRV_SOUND_ADD("oki2", OKIM6295, 1000000)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high)
+	MDRV_SOUND_ADD(OKIM6295, 1000000)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_2_pin7high)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 
 	//and ATMEL DREAM SAM9773
 MACHINE_DRIVER_END
 
 ROM_START( pasha2 )
-	ROM_REGION16_BE( 0x80000, "user1", 0 ) /* Hyperstone CPU Code */
+	ROM_REGION16_BE( 0x80000, REGION_USER1, 0 ) /* Hyperstone CPU Code */
 	ROM_LOAD( "pp2.u3",       0x00000, 0x80000, CRC(1c701273) SHA1(f465323a1d3f2fd752c51c178fafe4cc866e28d6) )
 
-	ROM_REGION16_BE( 0x400000*6, "user2", ROMREGION_ERASEFF ) /* data roms */
+	ROM_REGION16_BE( 0x400000*6, REGION_USER2, ROMREGION_ERASEFF ) /* data roms */
 	ROM_LOAD16_BYTE( "pp2-u2.u101",  0x000000, 0x200000, CRC(85c4a2d0) SHA1(452b24b74bd0b65d2d6852486e2917f94e21ecc8) )
 	ROM_LOAD16_BYTE( "pp2-u1.u101",  0x000001, 0x200000, CRC(96cbd04e) SHA1(a4e7dd61194584b3c4217674d78ab2fd96b7b2e0) )
 	ROM_LOAD16_BYTE( "pp2-u2.u102",  0x400000, 0x200000, CRC(2097d88c) SHA1(7597578e6ddca00909feac35d9d7331f783b2bd6) )
 	ROM_LOAD16_BYTE( "pp2-u1.u102",  0x400001, 0x200000, CRC(7a3492fb) SHA1(de72c4d10e17eaf2b7531f637b42cbb3d07819b5) )
 	// empty space, but no empty sockets on the pcb
 
-	ROM_REGION( 0x0800, "cpu1", 0 ) /* AT89C52 (protected) */
+	ROM_REGION( 0x0800, REGION_CPU2, 0 ) /* AT89C52 (protected) */
 	ROM_LOAD( "pasha2_at89c52",  0x0000, 0x0800, NO_DUMP ) /* MCU internal 8K flash */
 
-	ROM_REGION( 0x80000, "user3", 0 ) /* SAM9773 sound data */
+	ROM_REGION( 0x80000, REGION_USER3, 0 ) /* SAM9773 sound data */
 	ROM_LOAD( "pp2.um2",      0x00000, 0x80000, CRC(86814b37) SHA1(70f8a94410e362669570c39e00492c0d69de6b17) )
 
-	ROM_REGION( 0x80000, "oki1", 0 ) /* Oki Samples */
+	ROM_REGION( 0x80000, REGION_SOUND1, 0 ) /* Oki Samples */
 	ROM_LOAD( "pp2.um51",     0x00000, 0x80000, CRC(3b1b1a30) SHA1(1ea1266d280a2b96ac4ef9fe8ee7b1a5f7861672) )
 
-	ROM_REGION( 0x80000, "oki2", 0 ) /* Oki Samples */
+	ROM_REGION( 0x80000, REGION_SOUND2, 0 ) /* Oki Samples */
 	ROM_LOAD( "pp2.um53",     0x00000, 0x80000, CRC(8a29ad03) SHA1(3e9b0c86d8e3bb0b7691f68ad45431f6f9e8edbd) )
 ROM_END
 
 static READ16_HANDLER( pasha2_speedup_r )
 {
-	if(cpu_get_pc(space->cpu) == 0x8302)
+	if(activecpu_get_pc() == 0x8302)
 	{
-		cpu_spinuntil_int(space->cpu);
+		cpu_spinuntil_int();
 	}
 
 	return wram[(0x95744/2)+offset];
@@ -445,9 +456,9 @@ static READ16_HANDLER( pasha2_speedup_r )
 
 static DRIVER_INIT( pasha2 )
 {
-	memory_install_read16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x95744, 0x95747, 0, 0, pasha2_speedup_r );
+	memory_install_read16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x95744, 0x95747, 0, 0, pasha2_speedup_r );
 
-	memory_set_bankptr(machine, 1, memory_region(machine, "user2"));
+	memory_set_bankptr(1, memory_region(REGION_USER2));
 }
 
 GAME( 1998, pasha2, 0, pasha2, pasha2, pasha2, ROT0, "Dong Sung", "Pasha Pasha 2", GAME_IMPERFECT_SOUND )

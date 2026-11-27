@@ -7,7 +7,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/gaplus.h"
 
 
 UINT8 *gaplus_videoram;
@@ -195,7 +194,7 @@ static void starfield_init(running_machine *machine)
 
 VIDEO_START( gaplus )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan,8,8,36,28);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan,8,8,36,28);
 
 	colortable_configure_tilemap_groups(machine->colortable, bg_tilemap, machine->gfx[0], 0xff);
 
@@ -290,7 +289,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			int duplicate = spriteram_3[offs] & 0x80;
 			int x,y;
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				flipx ^= 1;
 				flipy ^= 1;
@@ -303,11 +302,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			{
 				for (x = 0;x <= sizex;x++)
 				{
-					drawgfx_transmask(bitmap,cliprect,machine->gfx[1],
+					drawgfx(bitmap,machine->gfx[1],
 						sprite + (duplicate ? 0 : (gfx_offs[y ^ (sizey * flipy)][x ^ (sizex * flipx)])),
 						color,
 						flipx,flipy,
 						sx + 16*x,sy + 16*y,
+						cliprect,TRANSPARENCY_PENS,
 						colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0xff));
 				}
 			}
@@ -318,9 +318,9 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 VIDEO_UPDATE( gaplus )
 {
 	/* flip screen control is embedded in RAM */
-	flip_screen_set(screen->machine, gaplus_spriteram[0x1f7f-0x800] & 1);
+	flip_screen_set(gaplus_spriteram[0x1f7f-0x800] & 1);
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	starfield_render(screen->machine, bitmap);
 

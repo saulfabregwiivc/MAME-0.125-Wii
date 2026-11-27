@@ -23,24 +23,22 @@ static int taito_hide_pixels;
 static VIDEO_START( ninjaw_core )
 {
 	int chips;
-	int mask;
 
-	spritelist = auto_alloc_array(machine, struct tempsprite, 0x1000);
+	spritelist = auto_malloc(0x1000 * sizeof(*spritelist));
 
-	chips = TC0100SCN_count(machine);
+	chips = number_of_TC0100SCN();
 
 	assert_always(chips > 0, "we have an erroneous TC0100SCN configuration");
 
 	TC0100SCN_vh_start(machine,chips,TC0100SCN_GFX_NUM,taito_hide_pixels,0,0,0,0,0,2);
 
-	mask = TC0110PCR_mask(machine);
-	if (mask & 1)
+	if (has_TC0110PCR())
 		TC0110PCR_vh_start(machine);
 
-	if (mask & 2)
+	if (has_second_TC0110PCR())
 		TC0110PCR_1_vh_start(machine);
 
-	if (mask & 4)
+	if (has_third_TC0110PCR())
 		TC0110PCR_2_vh_start(machine);
 
 	/* Ensure palette from correct TC0110PCR used for each screen */
@@ -128,11 +126,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		sprite_ptr->x = curx;
 		sprite_ptr->y = cury;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				sprite_ptr->code,
 				sprite_ptr->color,
 				sprite_ptr->flipx,sprite_ptr->flipy,
-				sprite_ptr->x,sprite_ptr->y,0);
+				sprite_ptr->x,sprite_ptr->y,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 
 #ifdef MAME_DEBUG
@@ -151,9 +150,9 @@ VIDEO_UPDATE( ninjaw )
 	int xoffs = 0, screen_number = -1;
 	UINT8 layer[3], nodraw;
 
-	const device_config *left_screen   = devtag_get_device(screen->machine, "lscreen");
-	const device_config *middle_screen = devtag_get_device(screen->machine, "mscreen");
-	const device_config *right_screen  = devtag_get_device(screen->machine, "rscreen");
+	const device_config *left_screen   = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "left");
+	const device_config *middle_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "middle");
+	const device_config *right_screen  = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "right");
 
 	if (screen == left_screen)
 	{
@@ -182,7 +181,7 @@ VIDEO_UPDATE( ninjaw )
 	nodraw  = TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,screen_number,layer[0],TILEMAP_DRAW_OPAQUE,0);	/* left */
 
 	/* Ensure screen blanked even when bottom layers not drawn due to disable bit */
-	if (nodraw) bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	if (nodraw) fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	/* Sprites can be under/over the layer below text layer */
 	draw_sprites(screen->machine,bitmap,cliprect,1,xoffs,8); // draw sprites with priority 1 which are under the mid layer

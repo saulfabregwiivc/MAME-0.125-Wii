@@ -15,7 +15,7 @@
 #include "debughlp.h"
 #include "debugvw.h"
 #include "textbuf.h"
-#include "debugger.h"
+#include "deprecat.h"
 #include <ctype.h>
 
 
@@ -43,7 +43,7 @@ struct _debug_command
 	char			command[32];
 	const char *	params;
 	const char *	help;
-	void			(*handler)(running_machine *machine, int ref, int params, const char **param);
+	void			(*handler)(int ref, int params, const char **param);
 	void			(*handler_ex)(int ref);
 	UINT32			flags;
 	int				ref;
@@ -61,14 +61,6 @@ static text_buffer *console_textbuf;
 static text_buffer *errorlog_textbuf;
 
 static debug_command *commandlist;
-
-
-
-/***************************************************************************
-    FUNCTION PROTOTYPES
-***************************************************************************/
-
-static void debug_console_exit(running_machine *machine);
 
 
 
@@ -95,8 +87,8 @@ void debug_console_init(running_machine *machine)
 		return;
 
 	/* print the opening lines */
-	debug_console_printf(machine, "MAME new debugger version %s\n", build_version);
-	debug_console_printf(machine, "Currently targeting %s (%s)\n", machine->gamedrv->name, machine->gamedrv->description);
+	debug_console_printf("MAME new debugger version %s\n", build_version);
+	debug_console_printf("Currently targeting %s (%s)\n", machine->gamedrv->name, machine->gamedrv->description);
 
 	/* request callback upon exiting */
 	add_exit_callback(machine, debug_console_exit);
@@ -108,7 +100,7 @@ void debug_console_init(running_machine *machine)
     system
 -------------------------------------------------*/
 
-static void debug_console_exit(running_machine *machine)
+void debug_console_exit(running_machine *machine)
 {
 	/* free allocated memory */
 	if (console_textbuf)
@@ -193,7 +185,7 @@ static void trim_parameter(char **paramptr, int keep_quotes)
     command
 -------------------------------------------------*/
 
-static CMDERR internal_execute_command(running_machine *machine, int execute, int params, char **param)
+static CMDERR internal_execute_command(int execute, int params, char **param)
 {
 	debug_command *cmd, *found = NULL;
 	int i, foundcount = 0;
@@ -205,22 +197,19 @@ static CMDERR internal_execute_command(running_machine *machine, int execute, in
 		return CMDERR_NONE;
 
 	/* the first parameter has the command and the real first parameter; separate them */
-	for (p = param[0]; *p && isspace((UINT8)*p); p++) { }
-	for (command = p; *p && !isspace((UINT8)*p); p++) { }
+	for (p = param[0]; *p && isspace(*p); p++) { }
+	for (command = p; *p && !isspace(*p); p++) { }
 	if (*p != 0)
 	{
 		*p++ = 0;
-		for ( ; *p && isspace((UINT8)*p); p++) { }
+		for ( ; *p && isspace(*p); p++) { }
 		if (*p != 0)
 			param[0] = p;
 		else
 			params = 0;
 	}
 	else
-	{
 		params = 0;
-		param[0] = NULL;
-	}
 
 	/* search the command list */
 	len = strlen(command);
@@ -258,7 +247,7 @@ static CMDERR internal_execute_command(running_machine *machine, int execute, in
 
 	/* execute the handler */
 	if (execute)
-		(*found->handler)(machine, found->ref, params, (const char **)param);
+		(*found->handler)(found->ref, params, (const char **)param);
 	return CMDERR_NONE;
 }
 
@@ -268,10 +257,10 @@ static CMDERR internal_execute_command(running_machine *machine, int execute, in
     and either executes or just validates it
 -------------------------------------------------*/
 
-static CMDERR internal_parse_command(running_machine *machine, const char *original_command, int execute)
+static CMDERR internal_parse_command(const char *original_command, int execute)
 {
 	char command[MAX_COMMAND_LENGTH], parens[MAX_COMMAND_LENGTH];
-	char *params[MAX_COMMAND_PARAMS] = { 0 };
+	char *params[MAX_COMMAND_PARAMS];
 	CMDERR result = CMDERR_NONE;
 	char *command_start;
 	char *p, c = 0;
@@ -310,7 +299,7 @@ static CMDERR internal_parse_command(running_machine *machine, const char *origi
 					case '+':	if (parendex == 0 && paramcount == 1 && p[1] == '+') isexpr = TRUE; *p = c; break;
 					case '=':	if (parendex == 0 && paramcount == 1) isexpr = TRUE; *p = c; break;
 					case 0:		foundend = TRUE; break;
-					default:	*p = tolower((UINT8)c); break;
+					default:	*p = tolower(c); break;
 				}
 			}
 		}
@@ -329,7 +318,7 @@ static CMDERR internal_parse_command(running_machine *machine, const char *origi
 		command_start = params[0];
 
 		/* allow for "do" commands */
-		if (tolower((UINT8)command_start[0] == 'd') && tolower((UINT8)command_start[1] == 'o') && isspace((UINT8)command_start[2]))
+		if (tolower(command_start[0] == 'd') && tolower(command_start[1] == 'o') && isspace(command_start[2]))
 		{
 			isexpr = TRUE;
 			command_start += 3;
@@ -339,13 +328,13 @@ static CMDERR internal_parse_command(running_machine *machine, const char *origi
 		if (isexpr && paramcount == 1)
 		{
 			UINT64 expresult;
-			EXPRERR exprerr = expression_evaluate(command_start, debug_cpu_get_visible_symtable(machine), &debug_expression_callbacks, machine, &expresult);
+			EXPRERR exprerr = expression_evaluate(command_start, debug_get_cpu_info(cpu_getactivecpu())->symtable, &expresult);
 			if (exprerr != EXPRERR_NONE)
 				return MAKE_CMDERR_EXPRESSION_ERROR(EXPRERR_ERROR_OFFSET(exprerr));
 		}
 		else
 		{
-			result = internal_execute_command(machine, execute, paramcount, &params[0]);
+			result = internal_execute_command(execute, paramcount, &params[0]);
 			if (result != CMDERR_NONE)
 				return MAKE_CMDERR(CMDERR_ERROR_CLASS(result), command_start - command);
 		}
@@ -359,31 +348,31 @@ static CMDERR internal_parse_command(running_machine *machine, const char *origi
     command string
 -------------------------------------------------*/
 
-CMDERR debug_console_execute_command(running_machine *machine, const char *command, int echo)
+CMDERR debug_console_execute_command(const char *command, int echo)
 {
 	CMDERR result;
 
 	/* echo if requested */
 	if (echo)
-		debug_console_printf(machine, ">%s\n", command);
+		debug_console_printf(">%s\n", command);
 
 	/* parse and execute */
-	result = internal_parse_command(machine, command, TRUE);
+	result = internal_parse_command(command, TRUE);
 
 	/* display errors */
 	if (result != CMDERR_NONE)
 	{
 		if (!echo)
-			debug_console_printf(machine, ">%s\n", command);
-		debug_console_printf(machine, " %*s^\n", CMDERR_ERROR_OFFSET(result), "");
-		debug_console_printf(machine, "%s\n", debug_cmderr_to_string(result));
+			debug_console_printf(">%s\n", command);
+		debug_console_printf(" %*s^\n", CMDERR_ERROR_OFFSET(result), "");
+		debug_console_printf("%s\n", debug_cmderr_to_string(result));
 	}
 
 	/* update all views */
 	if (echo)
 	{
-		debug_view_update_all(machine);
-		debugger_refresh_display(machine);
+		debug_view_update_all();
+		debug_refresh_display();
 	}
 	return result;
 }
@@ -394,9 +383,9 @@ CMDERR debug_console_execute_command(running_machine *machine, const char *comma
     command string
 -------------------------------------------------*/
 
-CMDERR debug_console_validate_command(running_machine *machine, const char *command)
+CMDERR debug_console_validate_command(const char *command)
 {
-	return internal_parse_command(machine, command, FALSE);
+	return internal_parse_command(command, FALSE);
 }
 
 
@@ -405,14 +394,15 @@ CMDERR debug_console_validate_command(running_machine *machine, const char *comm
     command handler
 -------------------------------------------------*/
 
-void debug_console_register_command(running_machine *machine, const char *command, UINT32 flags, int ref, int minparams, int maxparams, void (*handler)(running_machine *machine, int ref, int params, const char **param))
+void debug_console_register_command(const char *command, UINT32 flags, int ref, int minparams, int maxparams, void (*handler)(int ref, int params, const char **param))
 {
 	debug_command *cmd;
 
-	assert_always(mame_get_phase(machine) == MAME_PHASE_INIT, "Can only call debug_console_register_command() at init time!");
-	assert_always((machine->debug_flags & DEBUG_FLAG_ENABLED) != 0, "Cannot call debug_console_register_command() when debugger is not running");
+	assert_always(mame_get_phase(Machine) == MAME_PHASE_INIT, "Can only call debug_console_register_command() at init time!");
+	assert_always(Machine->debug_mode, "Cannot call debug_console_register_command() when debugger is not running");
 
-	cmd = auto_alloc_clear(machine, debug_command);
+	cmd = auto_malloc(sizeof(*cmd));
+	memset(cmd, 0, sizeof(*cmd));
 
 	/* fill in the command */
 	strcpy(cmd->command, command);
@@ -469,7 +459,7 @@ const char *debug_cmderr_to_string(CMDERR error)
     console
 -------------------------------------------------*/
 
-void CLIB_DECL debug_console_printf(running_machine *machine, const char *format, ...)
+void CLIB_DECL debug_console_printf(const char *format, ...)
 {
 	va_list arg;
 
@@ -480,23 +470,7 @@ void CLIB_DECL debug_console_printf(running_machine *machine, const char *format
 	text_buffer_print(console_textbuf, giant_string_buffer);
 
 	/* force an update of any console views */
-	debug_view_update_type(machine, DVT_CONSOLE);
-}
-
-
-/*-------------------------------------------------
-    debug_console_vprintf - printfs the given
-    arguments using the format to the debug
-    console
--------------------------------------------------*/
-
-void CLIB_DECL debug_console_vprintf(running_machine *machine, const char *format, va_list args)
-{
-	vsprintf(giant_string_buffer, format, args);
-	text_buffer_print(console_textbuf, giant_string_buffer);
-
-	/* force an update of any console views */
-	debug_view_update_type(machine, DVT_CONSOLE);
+	debug_view_update_type(DVT_CONSOLE);
 }
 
 
@@ -506,7 +480,7 @@ void CLIB_DECL debug_console_vprintf(running_machine *machine, const char *forma
     console
 -------------------------------------------------*/
 
-void CLIB_DECL debug_console_printf_wrap(running_machine *machine, int wrapcol, const char *format, ...)
+void CLIB_DECL debug_console_printf_wrap(int wrapcol, const char *format, ...)
 {
 	va_list arg;
 
@@ -517,7 +491,7 @@ void CLIB_DECL debug_console_printf_wrap(running_machine *machine, int wrapcol, 
 	text_buffer_print_wrap(console_textbuf, giant_string_buffer, wrapcol);
 
 	/* force an update of any console views */
-	debug_view_update_type(machine, DVT_CONSOLE);
+	debug_view_update_type(DVT_CONSOLE);
 }
 
 
@@ -543,7 +517,7 @@ void debug_errorlog_write_line(running_machine *machine, const char *line)
 		text_buffer_print(errorlog_textbuf, line);
 
 	/* force an update of any log views */
-	debug_view_update_type(machine, DVT_LOG);
+	debug_view_update_type(DVT_LOG);
 }
 
 

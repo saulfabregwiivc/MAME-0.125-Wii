@@ -118,8 +118,7 @@ typedef struct
 	int irq_line;
 
 	UINT8 port_A, port_B, port_C;
-	void (*irq_callback)(const device_config *, int);
-	const device_config *device;
+	void (*irq_callback)(int);
 
 	const UINT8 *rom;
 	int clock;
@@ -129,16 +128,8 @@ typedef struct
 	INT32 mix_level[8];
 
 	sound_stream * stream;
+	int index;
 } YMF278BChip;
-
-INLINE YMF278BChip *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_YMF278B);
-	return (YMF278BChip *)device->token;
-}
 
 static INT32 *mix;
 
@@ -264,9 +255,9 @@ static void ymf278b_envelope_next(YMF278BSlot *slot)
 	}
 }
 
-static STREAM_UPDATE( ymf278b_pcm_update )
+static void ymf278b_pcm_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
-	YMF278BChip *chip = (YMF278BChip *)param;
+	YMF278BChip *chip = param;
 	int i, j;
 	YMF278BSlot *slot = NULL;
 	INT16 sample = 0;
@@ -274,7 +265,7 @@ static STREAM_UPDATE( ymf278b_pcm_update )
 	INT32 *mixp;
 	INT32 vl, vr;
 
-	memset(mix, 0, sizeof(mix[0])*samples*2);
+	memset(mix, 0, sizeof(mix[0])*length*2);
 
 	rombase = chip->rom;
 
@@ -286,7 +277,7 @@ static STREAM_UPDATE( ymf278b_pcm_update )
 		{
 			mixp = mix;
 
-			for (j = 0; j < samples; j++)
+			for (j = 0; j < length; j++)
 			{
 				switch (slot->bits)
 				{
@@ -338,38 +329,38 @@ static STREAM_UPDATE( ymf278b_pcm_update )
 	mixp = mix;
 	vl = chip->mix_level[chip->pcm_l];
 	vr = chip->mix_level[chip->pcm_r];
-	for (i = 0; i < samples; i++)
+	for (i = 0; i < length; i++)
 	{
 		outputs[0][i] = (*mixp++ * vl) >> 16;
 		outputs[1][i] = (*mixp++ * vr) >> 16;
 	}
 }
 
-static void ymf278b_irq_check(running_machine *machine, YMF278BChip *chip)
+static void ymf278b_irq_check(YMF278BChip *chip)
 {
 	int prev_line = chip->irq_line;
 	chip->irq_line = chip->current_irq ? ASSERT_LINE : CLEAR_LINE;
 	if(chip->irq_line != prev_line && chip->irq_callback)
-		chip->irq_callback(chip->device, chip->irq_line);
+		chip->irq_callback(chip->irq_line);
 }
 
 static TIMER_CALLBACK( ymf278b_timer_a_tick )
 {
-	YMF278BChip *chip = (YMF278BChip *)ptr;
+	YMF278BChip *chip = ptr;
 	if(!(chip->enable & 0x40))
 	{
 		chip->current_irq |= 0x40;
-		ymf278b_irq_check(machine, chip);
+		ymf278b_irq_check(chip);
 	}
 }
 
 static TIMER_CALLBACK( ymf278b_timer_b_tick )
 {
-	YMF278BChip *chip = (YMF278BChip *)ptr;
+	YMF278BChip *chip = ptr;
 	if(!(chip->enable & 0x20))
 	{
 		chip->current_irq |= 0x20;
-		ymf278b_irq_check(machine, chip);
+		ymf278b_irq_check(chip);
 	}
 }
 
@@ -397,13 +388,13 @@ static void ymf278b_timer_b_reset(YMF278BChip *chip)
 		if (chip->clock != YMF278B_STD_CLOCK)
 			period = attotime_div(attotime_mul(period, chip->clock), YMF278B_STD_CLOCK);
 
-		timer_adjust_periodic(chip->timer_b, period, 0, period);
+		timer_adjust_periodic(chip->timer_a, period, 0, period);
 	}
 	else
 		timer_adjust_oneshot(chip->timer_b, attotime_never, 0);
 }
 
-static void ymf278b_A_w(running_machine *machine, YMF278BChip *chip, UINT8 reg, UINT8 data)
+static void ymf278b_A_w(YMF278BChip *chip, UINT8 reg, UINT8 data)
 {
 	switch(reg)
 	{
@@ -428,7 +419,7 @@ static void ymf278b_A_w(running_machine *machine, YMF278BChip *chip, UINT8 reg, 
 				if((old_enable ^ data) & 2)
 					ymf278b_timer_b_reset(chip);
 			}
-			ymf278b_irq_check(machine, chip);
+			ymf278b_irq_check(chip);
 			break;
 		default:
 			logerror("YMF278B:  Port A write %02x, %02x\n", reg, data);
@@ -615,82 +606,80 @@ static void ymf278b_C_w(YMF278BChip *chip, UINT8 reg, UINT8 data)
 	}
 }
 
-READ8_DEVICE_HANDLER( ymf278b_r )
+static UINT8 ymf278b_status_port_r(int num)
 {
-	YMF278BChip *chip = get_safe_token(device);
-
-	switch (offset)
-	{
-		case 0:
-			return chip->current_irq | (chip->irq_line == ASSERT_LINE ? 0x80 : 0x00);
-
-		default:
-			logerror("%s: unexpected write at offset %X to ymf278b\n", cpuexec_describe_context(device->machine), offset);
-			break;
-	}
-	return 0xff;
+	YMF278BChip *chip = sndti_token(SOUND_YMF278B, num);
+	return chip->current_irq | (chip->irq_line == ASSERT_LINE ? 0x80 : 0x00);
 }
 
-WRITE8_DEVICE_HANDLER( ymf278b_w )
+// Not implemented yet
+static UINT8 ymf278b_data_port_r(int num)
 {
-	YMF278BChip *chip = get_safe_token(device);
-
-	switch (offset)
-	{
-		case 0:
-			chip->port_A = data;
-			break;
-
-		case 1:
-			ymf278b_A_w(device->machine, chip, chip->port_A, data);
-			break;
-
-		case 2:
-			chip->port_B = data;
-			break;
-
-		case 3:
-			ymf278b_B_w(chip, chip->port_B, data);
-			break;
-
-		case 4:
-			chip->port_C = data;
-			break;
-
-		case 5:
-			ymf278b_C_w(chip, chip->port_C, data);
-			break;
-
-		default:
-			logerror("%s: unexpected write at offset %X to ymf278b = %02X\n", cpuexec_describe_context(device->machine), offset, data);
-			break;
-	}
+	return 0;
 }
 
-static void ymf278b_init(const device_config *device, YMF278BChip *chip, void (*cb)(const device_config *, int))
+static void ymf278b_control_port_A_w(int num, UINT8 data)
 {
-	chip->rom = device->region;
+	YMF278BChip *chip = sndti_token(SOUND_YMF278B, num);
+	chip->port_A = data;
+}
+
+static void ymf278b_data_port_A_w(int num, UINT8 data)
+{
+	YMF278BChip *chip = sndti_token(SOUND_YMF278B, num);
+	ymf278b_A_w(chip, chip->port_A, data);
+}
+
+static void ymf278b_control_port_B_w(int num, UINT8 data)
+{
+	YMF278BChip *chip = sndti_token(SOUND_YMF278B, num);
+	chip->port_B = data;
+}
+
+static void ymf278b_data_port_B_w(int num, UINT8 data)
+{
+	YMF278BChip *chip = sndti_token(SOUND_YMF278B, num);
+	ymf278b_B_w(chip, chip->port_B, data);
+}
+
+static void ymf278b_control_port_C_w(int num, UINT8 data)
+{
+	YMF278BChip *chip = sndti_token(SOUND_YMF278B, num);
+	chip->port_C = data;
+}
+
+static void ymf278b_data_port_C_w(int num, UINT8 data)
+{
+	YMF278BChip *chip = sndti_token(SOUND_YMF278B, num);
+	ymf278b_C_w(chip, chip->port_C, data);
+}
+
+static void ymf278b_init(YMF278BChip *chip, UINT8 *rom, void (*cb)(int), int clock)
+{
+	chip->rom = rom;
 	chip->irq_callback = cb;
-	chip->timer_a = timer_alloc(device->machine, ymf278b_timer_a_tick, chip);
-	chip->timer_b = timer_alloc(device->machine, ymf278b_timer_b_tick, chip);
+	chip->timer_a = timer_alloc(ymf278b_timer_a_tick, chip);
+	chip->timer_b = timer_alloc(ymf278b_timer_b_tick, chip);
 	chip->irq_line = CLEAR_LINE;
-	chip->clock = device->clock;
+	chip->clock = clock;
 
-	mix = auto_alloc_array(device->machine, INT32, 44100*2);
+	mix = auto_malloc(44100*2*sizeof(*mix));
 }
 
-static DEVICE_START( ymf278b )
+static void *ymf278b_start(int sndindex, int clock, const void *config)
 {
-	static const ymf278b_interface defintrf = { 0 };
-	const ymf278b_interface *intf;
+	const struct YMF278B_interface *intf;
 	int i;
-	YMF278BChip *chip = get_safe_token(device);
+	YMF278BChip *chip;
 
-	chip->device = device;
-	intf = (device->static_config != NULL) ? (const ymf278b_interface *)device->static_config : &defintrf;
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
+	chip->index = sndindex;
 
-	ymf278b_init(device, chip, intf->irq_callback);
-	chip->stream = stream_create(device, 0, 2, device->clock/768, chip, ymf278b_pcm_update);
+	intf = config;
+
+	ymf278b_init(chip, memory_region(intf->region), intf->irq_callback, clock);
+	chip->stream = stream_create(0, 2, clock/768, chip, ymf278b_pcm_update);
 
 	// Volume table, 1 = -0.375dB, 8 = -3dB, 256 = -96dB
 	for(i = 0; i < 256; i++)
@@ -709,6 +698,90 @@ static DEVICE_START( ymf278b )
 	for(i=0; i<7; i++)
 		chip->mix_level[i] = chip->volume[8*i+8];
 	chip->mix_level[7] = 0;
+
+	return chip;
+}
+
+
+READ8_HANDLER( YMF278B_status_port_0_r )
+{
+	return ymf278b_status_port_r(0);
+}
+
+READ8_HANDLER( YMF278B_data_port_0_r )
+{
+	return ymf278b_data_port_r(0);
+}
+
+WRITE8_HANDLER( YMF278B_control_port_0_A_w )
+{
+	ymf278b_control_port_A_w(0, data);
+}
+
+WRITE8_HANDLER( YMF278B_data_port_0_A_w )
+{
+	ymf278b_data_port_A_w(0, data);
+}
+
+WRITE8_HANDLER( YMF278B_control_port_0_B_w )
+{
+	ymf278b_control_port_B_w(0, data);
+}
+
+WRITE8_HANDLER( YMF278B_data_port_0_B_w )
+{
+	ymf278b_data_port_B_w(0, data);
+}
+
+WRITE8_HANDLER( YMF278B_control_port_0_C_w )
+{
+	ymf278b_control_port_C_w(0, data);
+}
+
+WRITE8_HANDLER( YMF278B_data_port_0_C_w )
+{
+	ymf278b_data_port_C_w(0, data);
+}
+
+
+READ8_HANDLER( YMF278B_status_port_1_r )
+{
+	return ymf278b_status_port_r(1);
+}
+
+READ8_HANDLER( YMF278B_data_port_1_r )
+{
+	return ymf278b_data_port_r(1);
+}
+
+WRITE8_HANDLER( YMF278B_control_port_1_A_w )
+{
+	ymf278b_control_port_A_w(1, data);
+}
+
+WRITE8_HANDLER( YMF278B_data_port_1_A_w )
+{
+	ymf278b_data_port_A_w(1, data);
+}
+
+WRITE8_HANDLER( YMF278B_control_port_1_B_w )
+{
+	ymf278b_control_port_B_w(1, data);
+}
+
+WRITE8_HANDLER( YMF278B_data_port_1_B_w )
+{
+	ymf278b_data_port_B_w(1, data);
+}
+
+WRITE8_HANDLER( YMF278B_control_port_1_C_w )
+{
+	ymf278b_control_port_C_w(1, data);
+}
+
+WRITE8_HANDLER( YMF278B_data_port_1_C_w )
+{
+	ymf278b_data_port_C_w(1, data);
 }
 
 
@@ -718,24 +791,33 @@ static DEVICE_START( ymf278b )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( ymf278b )
+static void ymf278b_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void ymf278b_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(YMF278BChip); 					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( ymf278b );		break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = ymf278b_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = ymf278b_start;			break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "YMF278B");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Yamaha FM");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "YMF278B";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Yamaha FM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

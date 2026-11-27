@@ -4,7 +4,6 @@
 ****************************************************************************/
 
 #include "driver.h"
-#include "namco52.h"
 #include "namco54.h"
 #include "galaga.h"
 
@@ -130,16 +129,17 @@ DISCRETE_SOUND_START(bosco)
 	/************************************************
      * Input register mapping
      ************************************************/
-	DISCRETE_INPUT_DATA(NAMCO_54XX_0_DATA(NODE_01))
-	DISCRETE_INPUT_DATA(NAMCO_54XX_1_DATA(NODE_01))
-	DISCRETE_INPUT_DATA(NAMCO_54XX_2_DATA(NODE_01))
-	DISCRETE_INPUT_DATA(NAMCO_52XX_P_DATA(NODE_04))
+	DISCRETE_INPUT_DATA(NAMCO_54XX_0_DATA)
+	DISCRETE_INPUT_DATA(NAMCO_54XX_1_DATA)
+	DISCRETE_INPUT_DATA(NAMCO_54XX_2_DATA)
+	DISCRETE_INPUT_DATA(NAMCO_52XX_P_DATA)
 
 	/************************************************
      * CHANL1 sound
      ************************************************/
 	DISCRETE_DAC_R1(NODE_20,
-					NAMCO_54XX_2_DATA(NODE_01),
+					1,			/* ENAB */
+					NAMCO_54XX_2_DATA,
 					4,			/* 4V - unmeasured*/
 					&bosco_54xx_dac)
 	DISCRETE_OP_AMP_FILTER(BOSCO_CHANL1_SND,
@@ -152,7 +152,8 @@ DISCRETE_SOUND_START(bosco)
      * CHANL2 sound
      ************************************************/
 	DISCRETE_DAC_R1(NODE_30,
-					NAMCO_54XX_1_DATA(NODE_01),
+					1,			/* ENAB */
+					NAMCO_54XX_1_DATA,
 					4,			/* 4V - unmeasured*/
 					&bosco_54xx_dac)
 	DISCRETE_OP_AMP_FILTER(BOSCO_CHANL2_SND,
@@ -165,7 +166,8 @@ DISCRETE_SOUND_START(bosco)
      * CHANL3 sound
      ************************************************/
 	DISCRETE_DAC_R1(NODE_40,
-					NAMCO_54XX_0_DATA(NODE_01),
+					1,			/* ENAB */
+					NAMCO_54XX_0_DATA,
 					4,			/* 4V - unmeasured*/
 					&bosco_54xx_dac)
 	DISCRETE_OP_AMP_FILTER(BOSCO_CHANL3_SND,
@@ -177,19 +179,21 @@ DISCRETE_SOUND_START(bosco)
 	/************************************************
      * CHANL4 sound
      ************************************************/
+	/* disabled until 52XX is emulated */
 	/* this circuit was simulated in SPICE and an equivalent filter circuit generated */
 	DISCRETE_DAC_R1(NODE_50,
-					NAMCO_52XX_P_DATA(NODE_04),
+					0,			/* ENAB */
+					NAMCO_52XX_P_DATA,
 					4,			/* 4V - unmeasured*/
 					&bosco_52xx_dac)
 	DISCRETE_FILTER2(NODE_51,
-					1,			/* ENAB */
+					0,			/* ENAB */
 					NODE_50,	/* INP0 */
 					80,			/* FREQ */
 					1.0 / 0.3,	/* DAMP */
 					DISC_FILTER_HIGHPASS)
 	DISCRETE_FILTER2(NODE_52,
-					1,			/* ENAB */
+					0,			/* ENAB */
 					NODE_51,	/* INP0 */
 					2400,		/* FREQ */
 					1.0 / 0.9,	/* DAMP */
@@ -310,15 +314,16 @@ DISCRETE_SOUND_START(galaga)
 	/************************************************
      * Input register mapping
      ************************************************/
-	DISCRETE_INPUT_DATA(NAMCO_54XX_0_DATA(NODE_01))
-	DISCRETE_INPUT_DATA(NAMCO_54XX_1_DATA(NODE_01))
-	DISCRETE_INPUT_DATA(NAMCO_54XX_2_DATA(NODE_01))
+	DISCRETE_INPUT_DATA(NAMCO_54XX_0_DATA)
+	DISCRETE_INPUT_DATA(NAMCO_54XX_1_DATA)
+	DISCRETE_INPUT_DATA(NAMCO_54XX_2_DATA)
 
 	/************************************************
      * CHANL1 sound
      ************************************************/
 	DISCRETE_DAC_R1(NODE_20,
-					NAMCO_54XX_2_DATA(NODE_01),
+					1,			/* ENAB */
+					NAMCO_54XX_2_DATA,
 					4,			/* 4V - unmeasured*/
 					&galaga_54xx_dac)
 	DISCRETE_OP_AMP_FILTER(GALAGA_CHANL1_SND,
@@ -331,7 +336,8 @@ DISCRETE_SOUND_START(galaga)
      * CHANL2 sound
      ************************************************/
 	DISCRETE_DAC_R1(NODE_30,
-					NAMCO_54XX_1_DATA(NODE_01),
+					1,			/* ENAB */
+					NAMCO_54XX_1_DATA,
 					4,			/* 4V - unmeasured*/
 					&galaga_54xx_dac)
 	DISCRETE_OP_AMP_FILTER(GALAGA_CHANL2_SND,
@@ -344,7 +350,8 @@ DISCRETE_SOUND_START(galaga)
      * CHANL3 sound
      ************************************************/
 	DISCRETE_DAC_R1(NODE_40,
-					NAMCO_54XX_0_DATA(NODE_01),
+					1,			/* ENAB */
+					NAMCO_54XX_0_DATA,
 					4,			/* 4V - unmeasured*/
 					&galaga_54xx_dac)
 	DISCRETE_OP_AMP_FILTER(GALAGA_CHANL3_SND,

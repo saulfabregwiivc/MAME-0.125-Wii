@@ -35,16 +35,9 @@ READ8_HANDLER( zac_s2636_r )
     else return CollisionSprite;
 }
 
-WRITE8_HANDLER( zac_s2636_w )
-{
-	zac2650_s2636_0_ram[offset] = data;
-	gfx_element_mark_dirty(space->machine->gfx[1], offset/8);
-	gfx_element_mark_dirty(space->machine->gfx[2], offset/8);
-}
-
 READ8_HANDLER( tinvader_port_0_r )
 {
-	return input_port_read(space->machine, "1E80") - CollisionBackground;
+	return input_port_read_indexed(machine, 0) - CollisionBackground;
 }
 
 /*****************************************/
@@ -65,11 +58,12 @@ static int SpriteCollision(running_machine *machine, int first,int second)
 
         /* Draw first sprite */
 
-	    drawgfx_opaque(spritebitmap,0, machine->gfx[expand],
+	    drawgfx(spritebitmap,machine->gfx[expand],
 			    first * 2,
 			    0,
 			    0,0,
-			    fx,fy);
+			    fx,fy,
+			    0, TRANSPARENCY_NONE, 0);
 
         /* Get fingerprint */
 
@@ -91,11 +85,12 @@ static int SpriteCollision(running_machine *machine, int first,int second)
 
         /* Blackout second sprite */
 
-	    drawgfx_transpen(spritebitmap,0, machine->gfx[1],
+	    drawgfx(spritebitmap,machine->gfx[1],
 			    second * 2,
 			    1,
 			    0,0,
-			    (zac2650_s2636_0_ram[second * 0x10 + 10] * 4)-22,(zac2650_s2636_0_ram[second * 0x10 + 12] * 3) + 3, 0);
+			    (zac2650_s2636_0_ram[second * 0x10 + 10] * 4)-22,(zac2650_s2636_0_ram[second * 0x10 + 12] * 3) + 3,
+			    0, TRANSPARENCY_PEN, 0);
 
         /* Remove fingerprint */
 
@@ -117,11 +112,12 @@ static int SpriteCollision(running_machine *machine, int first,int second)
 
         /* Zero bitmap */
 
-	    drawgfx_opaque(spritebitmap,0, machine->gfx[expand],
+	    drawgfx(spritebitmap,machine->gfx[expand],
 			    first * 2,
 			    1,
 			    0,0,
-			    fx,fy);
+			    fx,fy,
+			    0, TRANSPARENCY_NONE, 0);
     }
 
 	return Checksum;
@@ -136,14 +132,11 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( tinvader )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 24, 24, 32, 32);
 
 	spritebitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	tmpbitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
-
-	gfx_element_set_source(machine->gfx[1], zac2650_s2636_0_ram);
-	gfx_element_set_source(machine->gfx[2], zac2650_s2636_0_ram);
 }
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap)
@@ -177,12 +170,19 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap)
             int by       = (zac2650_s2636_0_ram[offs+12] * 3) + 3;
             int x,y;
 
+			/* 16x8 version */
+			decodechar(machine->gfx[1],spriteno,zac2650_s2636_0_ram);
+
+			/* 16x16 version */
+			decodechar(machine->gfx[2],spriteno,zac2650_s2636_0_ram);
+
             /* Sprite->Background collision detection */
-			drawgfx_transpen(bitmap,0, machine->gfx[expand],
+			drawgfx(bitmap,machine->gfx[expand],
 				    spriteno,
 					1,
 				    0,0,
-				    bx,by, 0);
+				    bx,by,
+				    0, TRANSPARENCY_PEN, 0);
 
 	        for (x = bx; x < bx + machine->gfx[expand]->width; x++)
 	        {
@@ -204,11 +204,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap)
                 }
 	        }
 
-			drawgfx_transpen(bitmap,0, machine->gfx[expand],
+			drawgfx(bitmap,machine->gfx[expand],
 				    spriteno,
 					0,
 				    0,0,
-				    bx,by, 0);
+				    bx,by,
+				    0, TRANSPARENCY_PEN, 0);
         }
     }
 

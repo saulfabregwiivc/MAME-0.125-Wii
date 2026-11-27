@@ -144,7 +144,7 @@ WRITE8_HANDLER( m57_videoram_w )
 
 VIDEO_START( m57 )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info, tilemap_scan_rows,  8, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_tile_info, tilemap_scan_rows,  8, 8, 32, 32);
 	tilemap_set_scroll_rows(bg_tilemap, 256);
 }
 
@@ -158,7 +158,7 @@ VIDEO_START( m57 )
 WRITE8_HANDLER( m57_flipscreen_w )
 {
 	/* screen flip is handled both by software and hardware */
-	flipscreen = (data & 0x01) ^ (~input_port_read(space->machine, "DSW2") & 0x01);
+	flipscreen = (data & 0x01) ^ (~input_port_read(machine, "DSW2") & 0x01);
 	tilemap_set_flip(bg_tilemap, flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
 	coin_counter_w(0,data & 0x02);
@@ -174,39 +174,11 @@ WRITE8_HANDLER( m57_flipscreen_w )
 
 static void draw_background(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
 {
-	int y,x;
-	INT16 scrolly;
+	int y;
 
-	// from 64 to 127: not wrapped
-	for (y = 64; y < 128; y++)
-		tilemap_set_scrollx(bg_tilemap, y, m57_scroll[0x40]);
-
+	for (y = 0; y < 256; y++)
+		tilemap_set_scrollx(bg_tilemap, y, (y < 64) ? 0 : (y < 128) ? m57_scroll[64] : m57_scroll[y]);
 	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
-
-	// from 128 to 255: wrapped
-	for (y = 128; y <= cliprect->max_y; y++)
-	{
-		scrolly = m57_scroll[y] + (m57_scroll[y + 0x100] << 8);
-
-		if (scrolly >= 0)
-		{
-			for (x = cliprect->min_x; x <= cliprect->max_x; x++)
-			{
-				if ((x + scrolly) <= cliprect->max_x)
-					*BITMAP_ADDR16(bitmap, y, x) = *BITMAP_ADDR16(bitmap, y, x + scrolly);
-				else
-					*BITMAP_ADDR16(bitmap, y, x) = *BITMAP_ADDR16(bitmap, y, cliprect->max_x);
-			}
-		} else {
-			for (x = cliprect->max_x; x >= cliprect->min_x; x--)
-			{
-				if ((x + scrolly) >= cliprect->min_x)
-					*BITMAP_ADDR16(bitmap, y, x) = *BITMAP_ADDR16(bitmap, y, x + scrolly);
-				else
-					*BITMAP_ADDR16(bitmap, y, x) = *BITMAP_ADDR16(bitmap, y, cliprect->min_x);
-			}
-		}
-	}
 }
 
 /*************************************
@@ -244,11 +216,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipy = !flipy;
 		}
 
-		drawgfx_transmask(bitmap,cliprect,machine->gfx[1+bank],
+		drawgfx(bitmap,machine->gfx[1+bank],
 			tile_number,
 			color,
 			flipx,flipy,
 			sx,sy,
+			cliprect,TRANSPARENCY_PENS,
 			colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 256+15));
 	}
 }

@@ -31,7 +31,7 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/m6502/m6502.h"
+#include "deprecat.h"
 #include "sound/dac.h"
 
 #include "sbrkout.lh"
@@ -85,13 +85,13 @@ static TIMER_CALLBACK( pot_trigger_callback );
 
 static MACHINE_START( sbrkout )
 {
-	memory_set_bankptr(machine, 1, &videoram[0x380]);
-	scanline_timer = timer_alloc(machine, scanline_callback, NULL);
-	pot_timer = timer_alloc(machine, pot_trigger_callback, NULL);
+	memory_set_bankptr(1, &videoram[0x380]);
+	scanline_timer = timer_alloc(scanline_callback, NULL);
+	pot_timer = timer_alloc(pot_trigger_callback, NULL);
 
-	state_save_register_global(machine, sync2_value);
-	state_save_register_global_array(machine, pot_mask);
-	state_save_register_global_array(machine, pot_trigger);
+	state_save_register_global(sync2_value);
+	state_save_register_global_array(pot_mask);
+	state_save_register_global_array(pot_trigger);
 }
 
 
@@ -117,16 +117,16 @@ static TIMER_CALLBACK( scanline_callback )
 
 	/* if this is a rising edge of 16V, assert the CPU interrupt */
 	if (scanline % 32 == 16)
-		cputag_set_input_line(machine, "maincpu", 0, ASSERT_LINE);
+		cpunum_set_input_line(machine, 0, 0, ASSERT_LINE);
 
 	/* update the DAC state */
-	dac_data_w(devtag_get_device(machine, "dac"), (videoram[0x380 + 0x11] & (scanline >> 2)) ? 255 : 0);
+	DAC_data_w(0, (videoram[0x380 + 0x11] & (scanline >> 2)) ? 255 : 0);
 
 	/* on the VBLANK, read the pot and schedule an interrupt time for it */
 	if (scanline == video_screen_get_visible_area(machine->primary_screen)->max_y + 1)
 	{
 		UINT8 potvalue = input_port_read(machine, "PADDLE");
-		timer_adjust_oneshot(pot_timer, video_screen_get_time_until_pos(machine->primary_screen, 56 + (potvalue / 2), (potvalue % 2) * 128), 0);
+		timer_adjust_oneshot(pot_timer, video_screen_get_time_until_pos(machine->primary_screen, 72 + (potvalue / 2), (potvalue % 2) * 128), 0);
 	}
 
 	/* call us back in 4 scanlines */
@@ -139,7 +139,7 @@ static TIMER_CALLBACK( scanline_callback )
 
 static WRITE8_HANDLER( irq_ack_w )
 {
-	cputag_set_input_line(space->machine, "maincpu", 0, CLEAR_LINE);
+	cpunum_set_input_line(machine, 0, 0, CLEAR_LINE);
 }
 
 
@@ -156,43 +156,43 @@ static READ8_HANDLER( switches_r )
 
 	/* DIP switches are selected by ADR0+ADR1 if ADR3 == 0 */
 	if ((offset & 0x0b) == 0x00)
-		result &= (input_port_read(space->machine, "DIPS") << 6) | 0x3f;
+		result &= (input_port_read(machine, "DIPS") << 6) | 0x3f;
 	if ((offset & 0x0b) == 0x01)
-		result &= (input_port_read(space->machine, "DIPS") << 4) | 0x3f;
+		result &= (input_port_read(machine, "DIPS") << 4) | 0x3f;
 	if ((offset & 0x0b) == 0x02)
-		result &= (input_port_read(space->machine, "DIPS") << 0) | 0x3f;
+		result &= (input_port_read(machine, "DIPS") << 0) | 0x3f;
 	if ((offset & 0x0b) == 0x03)
-		result &= (input_port_read(space->machine, "DIPS") << 2) | 0x3f;
+		result &= (input_port_read(machine, "DIPS") << 2) | 0x3f;
 
 	/* other switches are selected by ADR0+ADR1+ADR2 if ADR4 == 0 */
 	if ((offset & 0x17) == 0x00)
-		result &= (input_port_read(space->machine, "SELECT") << 7) | 0x7f;
+		result &= (input_port_read(machine, "SELECT") << 7) | 0x7f;
 	if ((offset & 0x17) == 0x04)
 		result &= ((pot_trigger[0] & ~pot_mask[0]) << 7) | 0x7f;
 	if ((offset & 0x17) == 0x05)
 		result &= ((pot_trigger[1] & ~pot_mask[1]) << 7) | 0x7f;
 	if ((offset & 0x17) == 0x06)
-		result &= input_port_read(space->machine, "SERVE");
+		result &= input_port_read(machine, "SERVE");
 	if ((offset & 0x17) == 0x07)
-		result &= (input_port_read(space->machine, "SELECT") << 6) | 0x7f;
+		result &= (input_port_read(machine, "SELECT") << 6) | 0x7f;
 
 	return result;
 }
 
 
-static void update_nmi_state(running_machine *machine)
+static void update_nmi_state(void)
 {
 	if ((pot_trigger[0] & ~pot_mask[0]) | (pot_trigger[1] & ~pot_mask[1]))
-		cputag_set_input_line(machine, "maincpu", INPUT_LINE_NMI, ASSERT_LINE);
+		cpunum_set_input_line(Machine, 0, INPUT_LINE_NMI, ASSERT_LINE);
 	else
-		cputag_set_input_line(machine, "maincpu", INPUT_LINE_NMI, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 0, INPUT_LINE_NMI, CLEAR_LINE);
 }
 
 
 static TIMER_CALLBACK( pot_trigger_callback )
 {
 	pot_trigger[param] = 1;
-	update_nmi_state(machine);
+	update_nmi_state();
 }
 
 
@@ -200,7 +200,7 @@ static WRITE8_HANDLER( pot_mask1_w )
 {
 	pot_mask[0] = ~offset & 1;
 	pot_trigger[0] = 0;
-	update_nmi_state(space->machine);
+	update_nmi_state();
 }
 
 
@@ -208,7 +208,7 @@ static WRITE8_HANDLER( pot_mask2_w )
 {
 	pot_mask[1] = ~offset & 1;
 	pot_trigger[1] = 0;
-	update_nmi_state(space->machine);
+	update_nmi_state();
 }
 
 
@@ -258,9 +258,9 @@ static WRITE8_HANDLER( coincount_w )
 
 static READ8_HANDLER( sync_r )
 {
-	int hpos = video_screen_get_hpos(space->machine->primary_screen);
-	sync2_value = (hpos >= 128 && hpos <= video_screen_get_visible_area(space->machine->primary_screen)->max_x);
-	return video_screen_get_vpos(space->machine->primary_screen);
+	int hpos = video_screen_get_hpos(machine->primary_screen);
+	sync2_value = (hpos >= 128 && hpos <= video_screen_get_visible_area(machine->primary_screen)->max_x);
+	return video_screen_get_vpos(machine->primary_screen);
 }
 
 
@@ -286,7 +286,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 static VIDEO_START( sbrkout )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 }
 
 
@@ -316,7 +316,7 @@ static VIDEO_UPDATE( sbrkout )
 		int sx = 31 * 8 - videoram[0x380 + 0x10 + ball * 2];
 		int sy = 30 * 8 - videoram[0x380 + 0x18 + ball * 2];
 
-		drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1], code, 0, 0, 0, sx, sy, 0);
+		drawgfx(bitmap, screen->machine->gfx[1], code, 0, 0, 0, sx, sy, cliprect, TRANSPARENCY_PEN, 0);
 	}
 	return 0;
 }
@@ -360,7 +360,7 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( sbrkout )
-	PORT_START("DIPS")
+	PORT_START_TAG("DIPS")
 	PORT_DIPNAME( 0x03, 0x00, DEF_STR( Language ) )
 	PORT_DIPSETTING(	0x00, DEF_STR( English ) )
 	PORT_DIPSETTING(	0x01, DEF_STR( German ) )
@@ -401,29 +401,29 @@ static INPUT_PORTS_START( sbrkout )
 	PORT_DIPSETTING(	0x80, "3" )
 	PORT_DIPSETTING(	0x00, "5" )
 
-	PORT_START("COIN")
+	PORT_START_TAG("COIN")
 	PORT_BIT( 0x3f, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_COIN1 )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_COIN2 )
 
-	PORT_START("START")
+	PORT_START_TAG("START")
 	PORT_BIT( 0x3f, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START2 )
 
-	PORT_START("SERVICE")
+	PORT_START_TAG("SERVICE")
 	PORT_BIT( 0x3f, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_TILT )
 	PORT_SERVICE( 0x80, IP_ACTIVE_LOW )
 
-	PORT_START("SERVE")
+	PORT_START_TAG("SERVE")
 	PORT_BIT( 0x7f, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_BUTTON1 )
 
-	PORT_START("PADDLE")
+	PORT_START_TAG("PADDLE")
 	PORT_BIT( 0xff, 0x00, IPT_PADDLE ) PORT_SENSITIVITY(50) PORT_KEYDELTA(10) PORT_CENTERDELTA(0)
 
-	PORT_START("SELECT")		/* IN6 - fake port, used to set the game select dial */
+	PORT_START_TAG("SELECT")		/* IN6 - fake port, used to set the game select dial */
 	PORT_CONFNAME( 0x03, 0x00, "Game Select" )
 	PORT_CONFSETTING(    0x00, "Progressive" )
 	PORT_CONFSETTING(    0x02, "Double" )
@@ -463,8 +463,8 @@ static const gfx_layout balllayout =
 
 
 static GFXDECODE_START( sbrkout )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout, 0, 1 )
-	GFXDECODE_ENTRY( "gfx2", 0, balllayout, 0, 1 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout, 0, 1 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, balllayout, 0, 1 )
 GFXDECODE_END
 
 
@@ -478,8 +478,8 @@ GFXDECODE_END
 static MACHINE_DRIVER_START( sbrkout )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M6502,MAIN_CLOCK/16) 	   /* 375 KHz? Should be 750KHz? */
-	MDRV_CPU_PROGRAM_MAP(main_map)
+	MDRV_CPU_ADD(M6502,MAIN_CLOCK/16) 	   /* 375 KHz? Should be 750KHz? */
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
 
 	MDRV_MACHINE_START(sbrkout)
 	MDRV_MACHINE_RESET(sbrkout)
@@ -489,7 +489,7 @@ static MACHINE_DRIVER_START( sbrkout )
 	MDRV_GFXDECODE(sbrkout)
 	MDRV_PALETTE_LENGTH(2)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_RAW_PARAMS(MAIN_CLOCK/2, 384, 0, 256, 262, 0, 224)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 
@@ -499,7 +499,7 @@ static MACHINE_DRIVER_START( sbrkout )
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -512,19 +512,19 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( sbrkout )
-	ROM_REGION( 0x4000, "maincpu", 0 )
+	ROM_REGION( 0x4000, REGION_CPU1, 0 )
 	ROM_LOAD( "033453.c1",    0x2800, 0x0800, CRC(a35d00e3) SHA1(53617ed1d362e82d6f45abd66056bffe23300e3b) )
 	ROM_LOAD( "033454.d1",    0x3000, 0x0800, CRC(d42ea79a) SHA1(66c9b29226cde36d1ac6d1e81f34ebb5c79eded4) )
 	ROM_LOAD( "033455.e1",    0x3800, 0x0800, CRC(e0a6871c) SHA1(1bdfa73d7b8d91e1c68b7847fc310cac314ee02d) )
 
-	ROM_REGION( 0x0400, "gfx1", 0 )
+	ROM_REGION( 0x0400, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "033280.p4",    0x0000, 0x0200, CRC(5a69ce85) SHA1(ad9078d12495c350738bdb0b1e1b6120d9e01f60) )
 	ROM_LOAD( "033281.r4",    0x0200, 0x0200, CRC(066bd624) SHA1(cfb86c7013a70b8375126b23a4e66df5f3b9186b) )
 
-	ROM_REGION( 0x0020, "gfx2", 0 )
+	ROM_REGION( 0x0020, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "033282.k6",    0x0000, 0x0020, CRC(6228736b) SHA1(bc176261dba11521df19d545ce604f8cc294287a) )
 
-	ROM_REGION( 0x0120, "proms", 0 )
+	ROM_REGION( 0x0120, REGION_PROMS, 0 )
 	ROM_LOAD( "006400.m2",    0x0000, 0x0100, CRC(b8094b4c) SHA1(82dc6799a19984f3b204ee3aeeb007e55afc8be3) )	/* sync (not used) */
 	ROM_LOAD( "006401.e2",    0x0100, 0x0020, CRC(857df8db) SHA1(06313d5bde03220b2bc313d18e50e4bb1d0cfbbb) )	/* memory mapper */
 ROM_END

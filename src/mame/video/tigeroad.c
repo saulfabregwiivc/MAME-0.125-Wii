@@ -19,10 +19,10 @@ WRITE16_HANDLER( tigeroad_videoctrl_w )
 
 		/* bit 1 flips screen */
 
-		if (flip_screen_get(space->machine) != (data & 0x02))
+		if (flip_screen_get() != (data & 0x02))
 		{
-			flip_screen_set(space->machine, data & 0x02);
-			tilemap_mark_all_tiles_dirty_all(space->machine);
+			flip_screen_set(data & 0x02);
+			tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 		}
 
 		/* bit 2 selects bg char bank */
@@ -88,7 +88,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			if (sx > 0x100) sx -= 0x200;
 			if (sy > 0x100) sy -= 0x200;
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				sx = 240 - sx;
 				sy = 240 - sy;
@@ -96,12 +96,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 				flipy = !flipy;
 			}
 
-			drawgfx_transpen(bitmap, cliprect,
-				machine->gfx[2],
+			drawgfx(bitmap, machine->gfx[2],
 				tile_number,
 				color,
 				flipx, flipy,
-				sx, 240 - sy, 15);
+				sx, 240 - sy,
+				cliprect,
+				TRANSPARENCY_PEN, 15);
 		}
 
 		source -= 4;
@@ -110,7 +111,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 static TILE_GET_INFO( get_bg_tile_info )
 {
-	UINT8 *tilerom = memory_region(machine, "gfx4");
+	UINT8 *tilerom = memory_region(REGION_GFX4);
 
 	int data = tilerom[tile_index];
 	int attr = tilerom[tile_index + 1];
@@ -141,10 +142,10 @@ static TILEMAP_MAPPER( tigeroad_tilemap_scan )
 
 VIDEO_START( tigeroad )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tigeroad_tilemap_scan,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tigeroad_tilemap_scan,
 		 32, 32, 128, 128);
 
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,
+	fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 
 	tilemap_set_transmask(bg_tilemap, 0, 0xffff, 0);
@@ -165,7 +166,5 @@ VIDEO_UPDATE( tigeroad )
 
 VIDEO_EOF( tigeroad )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
-	buffer_spriteram16_w(space, 0, 0, 0xffff);
+	buffer_spriteram16_w(machine,0,0,0xffff);
 }

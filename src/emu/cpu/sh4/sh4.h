@@ -1,6 +1,6 @@
 /*****************************************************************************
  *
- *   sh4->h
+ *   sh4.h
  *   Portable Hitachi SH-4 (SH7750 family) emulator interface
  *
  *   By R. Belmont, based on sh2.c by Juergen Buchmueller, Mariusz Wojcieszek,
@@ -8,19 +8,17 @@
  *
  *****************************************************************************/
 
-#ifndef __SH4_H__
-#define __SH4_H__
+#ifndef _SH4_H
+#define _SH4_H
 
 #include "cpuintrf.h"
 
 #define SH4_INT_NONE	-1
-enum
-{
+enum {
 	SH4_IRL0=0, SH4_IRL1, SH4_IRL2, SH4_IRL3, SH4_IRLn
 };
 
-enum
-{
+enum {
 	SH4_PC=1, SH4_SR, SH4_PR, SH4_GBR, SH4_VBR, SH4_DBR, SH4_MACH, SH4_MACL,
 	SH4_R0, SH4_R1, SH4_R2, SH4_R3, SH4_R4, SH4_R5, SH4_R6, SH4_R7,
 	SH4_R8, SH4_R9, SH4_R10, SH4_R11, SH4_R12, SH4_R13, SH4_R14, SH4_R15, SH4_EA,
@@ -32,8 +30,7 @@ enum
 	SH4_XF8, SH4_XF9, SH4_XF10, SH4_XF11, SH4_XF12, SH4_XF13, SH4_XF14, SH4_XF15
 };
 
-enum
-{
+enum {
 	SH4_INTC_NMI=23, SH4_INTC_IRLn0, SH4_INTC_IRLn1, SH4_INTC_IRLn2, SH4_INTC_IRLn3, SH4_INTC_IRLn4,
 	SH4_INTC_IRLn5, SH4_INTC_IRLn6, SH4_INTC_IRLn7, SH4_INTC_IRLn8, SH4_INTC_IRLn9, SH4_INTC_IRLnA,
 	SH4_INTC_IRLnB, SH4_INTC_IRLnC, SH4_INTC_IRLnD, SH4_INTC_IRLnE, SH4_INTC_IRL0, SH4_INTC_IRL1,
@@ -53,6 +50,18 @@ enum
 #define SH4_FPU_NINF 5
 #define SH4_FPU_qNaN 6
 #define SH4_FPU_sNaN 7
+
+enum
+{
+	CPUINFO_INT_SH4_IRLn_INPUT = CPUINFO_INT_CPU_SPECIFIC,
+	CPUINFO_INT_SH4_FRT_INPUT
+};
+
+enum
+{
+	CPUINFO_PTR_SH4_FTCSR_READ_CALLBACK = CPUINFO_PTR_CPU_SPECIFIC,
+	CPUINFO_PTR_SH4_EXTERNAL_DDT_DMA,
+};
 
 enum
 {
@@ -89,18 +98,14 @@ struct sh4_ddt_dma
 	int mode;
 };
 
-typedef void (*sh4_ftcsr_callback)(UINT32);
-
-extern CPU_GET_INFO( sh4 );
-#define CPU_SH4 CPU_GET_INFO_NAME( sh4 )
+extern void sh4_get_info(UINT32 state, cpuinfo *info);
 
 WRITE32_HANDLER( sh4_internal_w );
 READ32_HANDLER( sh4_internal_r );
 
-void sh4_set_frt_input(const device_config *device, int state);
-void sh4_set_irln_input(const device_config *device, int value);
-void sh4_set_ftcsr_callback(const device_config *device, sh4_ftcsr_callback callback);
-void sh4_dma_ddt(const device_config *device, struct sh4_ddt_dma *s);
+#ifdef ENABLE_DEBUGGER
+extern unsigned DasmSH4( char *dst, unsigned pc, UINT16 opcode );
+#endif
 
-#endif /* __SH4_H__ */
+#endif /* _SH4_H */
 

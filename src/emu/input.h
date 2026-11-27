@@ -42,7 +42,7 @@
 #define INPUT_CODE_DEVINDEX(c)			((UINT8)(((c) >> 20) & 0x0f))
 #define INPUT_CODE_ITEMCLASS(c)			((input_item_class)(((c) >> 16) & 0x0f))
 #define INPUT_CODE_MODIFIER(c)			((input_item_modifier)(((c) >> 12) & 0x0f))
-#define INPUT_CODE_ITEMID(c)			((input_item_id)(int)((c) & 0xfff))
+#define INPUT_CODE_ITEMID(c)			((int)((c) & 0xfff))
 
 /* build or modify input codes */
 #define INPUT_CODE(d,x,i,m,o)			((((d) & 0x0f) << 24) | (((x) & 0x0f) << 20) | (((i) & 0x0f) << 16) | (((m) & 0x0f) << 12) | ((o) & 0xfff))
@@ -56,15 +56,14 @@
 #define INTERNAL_CODE(x)				(INPUT_CODE_INTERNAL | ((x) & 0xfff))
 #define INPUT_CODE_INVALID				STANDARD_CODE(INVALID, 0, INVALID, NONE, INVALID)
 
-/* maximum number of axis/buttons/hats with ITEM_IDs for use by osd layer */
+/* Maximum number of axis/buttons/hats with ITEM_IDs for use by osd layer*/
+
 #define INPUT_MAX_AXIS					(8)
 #define INPUT_MAX_BUTTONS				(16)
 #define INPUT_MAX_HATS					(4)
 #define INPUT_MAX_ADD_SWITCH			(16)
 #define INPUT_MAX_ADD_ABSOLUTE			(16)
 #define INPUT_MAX_ADD_RELATIVE			(16)
-
-
 
 /***************************************************************************
     CONSTANTS
@@ -74,15 +73,13 @@
 enum _input_device_class
 {
 	DEVICE_CLASS_INVALID,
-	DEVICE_CLASS_FIRST_VALID,
-	DEVICE_CLASS_KEYBOARD = DEVICE_CLASS_FIRST_VALID,
+	DEVICE_CLASS_KEYBOARD,
 	DEVICE_CLASS_MOUSE,
 	DEVICE_CLASS_LIGHTGUN,
 	DEVICE_CLASS_JOYSTICK,
 	DEVICE_CLASS_MAXIMUM
 };
 typedef enum _input_device_class input_device_class;
-DECLARE_ENUM_OPERATORS(input_device_class)
 
 
 /* input item classes */
@@ -116,10 +113,9 @@ typedef enum _input_item_modifier input_item_modifier;
 enum _input_item_id
 {
 	ITEM_ID_INVALID,
-	ITEM_ID_FIRST_VALID,
 
 	/* standard keyboard IDs */
-	ITEM_ID_A = ITEM_ID_FIRST_VALID,
+	ITEM_ID_A,
 	ITEM_ID_B,
 	ITEM_ID_C,
 	ITEM_ID_D,
@@ -334,10 +330,9 @@ enum _input_item_id
 	ITEM_ID_MAXIMUM,
 
 	/* absolute maximum ID */
-	ITEM_ID_ABSOLUTE_MAXIMUM = 0xfff
+	ITEM_ID_ABSOLUTE_MAXIMUM = INPUT_CODE_ITEMID(~0)
 };
 typedef enum _input_item_id input_item_id;
-DECLARE_ENUM_OPERATORS(input_item_id)
 
 
 /* expanded codes referencing specific devices for input definitions */
@@ -584,19 +579,19 @@ extern const char joystick_map_4way_diagonal[];
 void input_init(running_machine *machine);
 
 /* enable or disable a device class */
-void input_device_class_enable(running_machine *machine, input_device_class devclass, UINT8 enable);
+void input_device_class_enable(input_device_class devclass, UINT8 enable);
 
 /* is a device class enabled? */
-UINT8 input_device_class_enabled(running_machine *machine, input_device_class devclass);
+UINT8 input_device_class_enabled(input_device_class devclass);
 
 /* configure default joystick maps */
-int input_device_set_joystick_map(running_machine *machine, int devindex, const char *mapstring);
+int input_device_set_joystick_map(int devindex, const char *mapstring);
 
 
 /* ----- OSD configuration and access ----- */
 
 /* add a new input device */
-input_device *input_device_add(running_machine *machine, input_device_class devclass, const char *name, void *internal);
+input_device *input_device_add(input_device_class devclass, const char *name, void *internal);
 
 /* add a new item to an input device */
 void input_device_item_add(input_device *device, const char *name, void *internal, input_item_id itemid, item_get_state_func getstate);
@@ -606,45 +601,35 @@ void input_device_item_add(input_device *device, const char *name, void *interna
 /* ----- state queries ----- */
 
 /* return the value of a particular input code */
-INT32 input_code_value(running_machine *machine, input_code code);
+INT32 input_code_value(input_code code);
 
 /* return TRUE if the given input code has been pressed */
-INT32 input_code_pressed(running_machine *machine, input_code code);
+INT32 input_code_pressed(input_code code);
 
 /* same as above, but returns TRUE only on the first call after an off->on transition */
-INT32 input_code_pressed_once(running_machine *machine, input_code code);
-
-/* translates an input_item_id to an input_code */
-input_code input_code_from_input_item_id(running_machine *machine, input_item_id itemid);
+INT32 input_code_pressed_once(input_code code);
 
 /* poll for any switch input, optionally resetting internal memory */
-input_code input_code_poll_switches(running_machine *machine, int reset);
+input_code input_code_poll_switches(int reset);
 
 /* poll for any keyboard switch input, optionally resetting internal memory */
-input_code input_code_poll_keyboard_switches(running_machine *machine, int reset);
+input_code input_code_poll_keyboard_switches(int reset);
 
 /* poll for any axis input, optionally resetting internal memory */
-input_code input_code_poll_axes(running_machine *machine, int reset);
+input_code input_code_poll_axes(int reset);
 
 
 
 /* ----- strings and tokenization ----- */
 
 /* generate the friendly name of an input code, returning the length (buffer can be NULL) */
-astring *input_code_name(running_machine *machine, astring *buffer, input_code code);
+astring *input_code_name(astring *buffer, input_code code);
 
 /* convert an input code to a token, returning the length (buffer can be NULL) */
-astring *input_code_to_token(running_machine *machine, astring *buffer, input_code code);
+astring *input_code_to_token(astring *buffer, input_code code);
 
 /* convert a token back to an input code */
-input_code input_code_from_token(running_machine *machine, const char *_token);
-
-
-
-/* ----- debugging utilities ----- */
-
-/* return TRUE if the given input code has been pressed */
-INT32 debug_global_input_code_pressed(input_code code);
+input_code input_code_from_token(const char *_token);
 
 
 #endif	/* __INPUT_H__ */

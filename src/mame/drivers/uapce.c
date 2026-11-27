@@ -25,11 +25,10 @@
 
 #include "driver.h"
 #include "deprecat.h"
-#include "cpu/z80/z80.h"
-#include "cpu/h6280/h6280.h"
-#include "sound/c6280.h"
 #include "machine/pcecommn.h"
 #include "video/vdc.h"
+#include "cpu/h6280/h6280.h"
+#include "sound/c6280.h"
 
 static UINT8 jamma_if_control_latch = 0;
 
@@ -38,11 +37,11 @@ static WRITE8_HANDLER( jamma_if_control_latch_w )
 	UINT8 diff = data ^ jamma_if_control_latch;
 	jamma_if_control_latch = data;
 
-	sound_global_enable( space->machine, (data >> 7) & 1 );
+	sound_global_enable( (data >> 7) & 1 );
 
 	if ( diff & 0x40 )
 	{
-		cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_RESET, (data & 0x40) ? CLEAR_LINE : ASSERT_LINE);
+		cpunum_set_input_line(machine, 0, INPUT_LINE_RESET, (data & 0x40) ? CLEAR_LINE : ASSERT_LINE);
 	}
 
 	// bit 3 - enable 752 Hz (D-3) square wave output
@@ -59,7 +58,7 @@ static READ8_HANDLER( jamma_if_read_dsw )
 {
 	UINT8 dsw_val;
 
-	dsw_val = input_port_read(space->machine,  "DSW" );
+	dsw_val = input_port_read(machine,  "DSW" );
 
 	if ( BIT( offset, 7 ) == 0 )
 	{
@@ -97,15 +96,15 @@ static READ8_HANDLER( jamma_if_read_dsw )
 	return dsw_val & 1;
 }
 
-static UINT8 jamma_if_read_joystick( running_machine *machine )
+static UINT8 jamma_if_read_joystick( void )
 {
 	if ( jamma_if_control_latch & 0x10 )
 	{
-		return input_port_read(machine,  "JOY" );
+		return input_port_read(Machine,  "IN" );
 	}
 	else
 	{
-		return input_port_read(machine,  "JOY" ) | 0x08;
+		return input_port_read(Machine,  "IN" ) | 0x08;
 	}
 }
 
@@ -126,7 +125,7 @@ ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( uapce )
-    PORT_START( "JOY" )
+    PORT_START_TAG( "IN" )
     PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON2 ) /* button I */
     PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 ) /* button II */
     PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON3 ) /* select */
@@ -136,7 +135,7 @@ static INPUT_PORTS_START( uapce )
     PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT )
     PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT )
 
-	PORT_START( "DSW" )
+	PORT_START_TAG( "DSW" )
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(    0x04, DEF_STR( 4C_1C ) )
 	PORT_DIPSETTING(    0x05, DEF_STR( 3C_1C ) )
@@ -159,7 +158,7 @@ static INPUT_PORTS_START( uapce )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START( "COIN" )
+	PORT_START_TAG( "COIN" )
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_IMPULSE(1)
 INPUT_PORTS_END
 
@@ -168,38 +167,33 @@ static ADDRESS_MAP_START( pce_mem , ADDRESS_SPACE_PROGRAM, 8)
 	AM_RANGE( 0x1F0000, 0x1F1FFF) AM_RAM AM_MIRROR(0x6000) AM_BASE( &pce_user_ram )
 	AM_RANGE( 0x1FE000, 0x1FE3FF) AM_READWRITE( vdc_0_r, vdc_0_w )
 	AM_RANGE( 0x1FE400, 0x1FE7FF) AM_READWRITE( vce_r, vce_w )
-	AM_RANGE( 0x1FE800, 0x1FEBFF) AM_DEVREADWRITE( "c6280", c6280_r, c6280_w )
-	AM_RANGE( 0x1FEC00, 0x1FEFFF) AM_READWRITE( h6280_timer_r, h6280_timer_w )
+	AM_RANGE( 0x1FE800, 0x1FEBFF) AM_READWRITE( C6280_r, C6280_0_w )
+	AM_RANGE( 0x1FEC00, 0x1FEFFF) AM_READWRITE( H6280_timer_r, H6280_timer_w )
 	AM_RANGE( 0x1FF000, 0x1FF3FF) AM_READWRITE( pce_joystick_r, pce_joystick_w )
-	AM_RANGE( 0x1FF400, 0x1FF7FF) AM_READWRITE( h6280_irq_status_r, h6280_irq_status_w )
+	AM_RANGE( 0x1FF400, 0x1FF7FF) AM_READWRITE( H6280_irq_status_r, H6280_irq_status_w )
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( pce_io , ADDRESS_SPACE_IO, 8)
 	AM_RANGE( 0x00, 0x03) AM_READWRITE( vdc_0_r, vdc_0_w )
 ADDRESS_MAP_END
 
-static const c6280_interface c6280_config =
-{
-	"maincpu"
-};
-
 static MACHINE_DRIVER_START( uapce )
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", H6280, PCE_MAIN_CLOCK/3)
-	MDRV_CPU_PROGRAM_MAP(pce_mem)
-	MDRV_CPU_IO_MAP(pce_io)
+	MDRV_CPU_ADD(H6280, PCE_MAIN_CLOCK/3)
+	MDRV_CPU_PROGRAM_MAP(pce_mem, 0)
+	MDRV_CPU_IO_MAP(pce_io, 0)
 	MDRV_CPU_VBLANK_INT_HACK(pce_interrupt, VDC_LPF)
 
-	MDRV_CPU_ADD("sub", Z80, 1400000)
-	MDRV_CPU_PROGRAM_MAP(z80_map)
+	MDRV_CPU_ADD(Z80, 1400000)
+	MDRV_CPU_PROGRAM_MAP(z80_map, 0)
 
-	MDRV_QUANTUM_TIME(HZ(60))
+	MDRV_INTERLEAVE(1)
 
 	MDRV_MACHINE_RESET( uapce )
 
     /* video hardware */
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_RAW_PARAMS(PCE_MAIN_CLOCK/2, VDC_WPF, 70, 70 + 512 + 32, VDC_LPF, 14, 14+242)
 
@@ -210,21 +204,20 @@ static MACHINE_DRIVER_START( uapce )
 	MDRV_VIDEO_START( pce )
 	MDRV_VIDEO_UPDATE( pce )
 
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker","rspeaker")
-	MDRV_SOUND_ADD("c6280", C6280, PCE_MAIN_CLOCK/6)
-	MDRV_SOUND_CONFIG(c6280_config)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.00)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.00)
+	MDRV_SPEAKER_STANDARD_STEREO("left","right")
+	MDRV_SOUND_ADD(C6280, PCE_MAIN_CLOCK/6)
+	MDRV_SOUND_ROUTE(0, "left", 1.00)
+	MDRV_SOUND_ROUTE(1, "right", 1.00)
 
 MACHINE_DRIVER_END
 
 ROM_START(blazlaz)
-	ROM_REGION( 0x0a0000, "maincpu", 0 )
+	ROM_REGION( 0x0a0000, REGION_CPU1, 0 )
 	ROM_LOAD( "ic1.bin", 0x000000, 0x020000, CRC(c86d44fe) SHA1(070512918e4d305db48bbda374eaff2d121909c5) )
 	ROM_LOAD( "ic2.bin", 0x020000, 0x020000, CRC(fb813309) SHA1(60d1ea45717a04d776b6837377467e81431f9bc6) )
 	ROM_LOAD( "ic3.bin", 0x080000, 0x020000, CRC(d30a2ecf) SHA1(8328b303e2ffeb694b472719e59044d41471725f) )
 
-	ROM_REGION( 0x800, "sub", 0 )
+	ROM_REGION( 0x800, REGION_CPU2, 0 )
 	ROM_LOAD( "u1.bin", 0x0000, 0x800, CRC(f5e538a9) SHA1(19ac9525c9ad6bea1789cc9e63cdb7fe949867d9) )
 ROM_END
 

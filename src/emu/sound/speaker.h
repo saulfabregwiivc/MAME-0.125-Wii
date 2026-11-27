@@ -5,32 +5,25 @@
     driven by one or more output bits
 
 **********************************************************************/
-
-#pragma once
-
-#ifndef __SPEAKER_H__
-#define __SPEAKER_H__
+#ifndef SPEAKER_H
+#define SPEAKER_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-
-typedef struct _speaker_interface speaker_interface;
-struct _speaker_interface
+struct Speaker_interface
 {
 	int num_level; 	/* optional: number of levels (if not two) */
 	const INT16 *levels; 	/* optional: pointer to level lookup table */
 };
 
-void speaker_level_w (const device_config *device, int new_level);
-
-DEVICE_GET_INFO( speaker );
-#define SOUND_SPEAKER DEVICE_GET_INFO_NAME( speaker )
+void speaker_level_w (int which, int new_level);
 
 #ifdef __cplusplus
 }
 #endif
 
 
-#endif /* __SPEAKER_H__ */
+#endif
+

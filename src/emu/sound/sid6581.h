@@ -6,10 +6,8 @@
 
 ***************************************************************************/
 
-#pragma once
-
-#ifndef __SID6581_H__
-#define __SID6581_H__
+#ifndef SID6581_H
+#define SID6581_H
 
 #include "sndintrf.h"
 
@@ -20,19 +18,15 @@ typedef enum
 } SIDTYPE;
 
 
-typedef struct _sid6581_interface sid6581_interface;
-struct _sid6581_interface
+typedef struct
 {
-	int (*ad_read)(const device_config *device, int channel);
-} ;
+	int (*ad_read)(int channel);
+} SID6581_interface;
 
 
-READ8_DEVICE_HANDLER  ( sid6581_r );
-WRITE8_DEVICE_HANDLER ( sid6581_w );
+READ8_HANDLER  ( sid6581_0_port_r );
+READ8_HANDLER  ( sid6581_1_port_r );
+WRITE8_HANDLER ( sid6581_0_port_w );
+WRITE8_HANDLER ( sid6581_1_port_w );
 
-DEVICE_GET_INFO( sid6581 );
-DEVICE_GET_INFO( sid8580 );
-#define SOUND_SID6581 DEVICE_GET_INFO_NAME( sid6581 )
-#define SOUND_SID8580 DEVICE_GET_INFO_NAME( sid8580 )
-
-#endif /* __SID6581_H__ */
+#endif /* SID6581_H */

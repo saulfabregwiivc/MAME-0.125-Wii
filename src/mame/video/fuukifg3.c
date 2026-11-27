@@ -106,19 +106,19 @@ LAYER_4BPP( 3 )
 
 VIDEO_START( fuuki32 )
 {
-	buffered_spriteram32   = auto_alloc_array(machine, UINT32, spriteram_size/4);
-	buffered_spriteram32_2 = auto_alloc_array(machine, UINT32, spriteram_size/4);
+	buffered_spriteram32   = auto_malloc(spriteram_size);
+	buffered_spriteram32_2 = auto_malloc(spriteram_size);
 
-	tilemap_0 = tilemap_create(	machine, get_tile_info_0, tilemap_scan_rows,
+	tilemap_0 = tilemap_create(	get_tile_info_0, tilemap_scan_rows,
 								 16, 16, 64,32);
 
-	tilemap_1 = tilemap_create(	machine, get_tile_info_1, tilemap_scan_rows,
+	tilemap_1 = tilemap_create(	get_tile_info_1, tilemap_scan_rows,
 								 16, 16, 64,32);
 
-	tilemap_2 = tilemap_create(	machine, get_tile_info_2, tilemap_scan_rows,
+	tilemap_2 = tilemap_create(	get_tile_info_2, tilemap_scan_rows,
 								  8,  8, 64,32);
 
-	tilemap_3 = tilemap_create(	machine, get_tile_info_3, tilemap_scan_rows,
+	tilemap_3 = tilemap_create(	get_tile_info_3, tilemap_scan_rows,
 								  8,  8, 64,32);
 
 	tilemap_set_transparent_pen(tilemap_0,0xff);	// 8 bits
@@ -162,8 +162,7 @@ VIDEO_START( fuuki32 )
 static void draw_sprites(const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect)
 {
 	int offs;
-	const gfx_element *gfx = screen->machine->gfx[0];
-	bitmap_t *priority_bitmap = screen->machine->priority_bitmap;
+
 	const rectangle *visarea = video_screen_get_visible_area(screen);
 	int max_x =	visarea->max_x+1;
 	int max_y =	visarea->max_y+1;
@@ -212,7 +211,7 @@ static void draw_sprites(const device_config *screen, bitmap_t *bitmap, const re
 		sx = (sx & 0x1ff) - (sx & 0x200);
 		sy = (sy & 0x1ff) - (sy & 0x200);
 
-		if (flip_screen_get(screen->machine))
+		if (flip_screen_get())
 		{	flipx = !flipx;		sx = max_x - sx - xnum * 16;
 			flipy = !flipy;		sy = max_y - sy - ynum * 16;	}
 
@@ -223,10 +222,10 @@ static void draw_sprites(const device_config *screen, bitmap_t *bitmap, const re
 		else		{ ystart = 0;       yend = ynum;  yinc = +1; }
 
 #if 0
-		if(!( (input_code_pressed(screen->machine, KEYCODE_V) && (((attr >> 6)&3) == 0))
-		   || (input_code_pressed(screen->machine, KEYCODE_B) && (((attr >> 6)&3) == 1))
-		   || (input_code_pressed(screen->machine, KEYCODE_N) && (((attr >> 6)&3) == 2))
-		   || (input_code_pressed(screen->machine, KEYCODE_M) && (((attr >> 6)&3) == 3))
+		if(!( (input_code_pressed(KEYCODE_V) && (((attr >> 6)&3) == 0))
+		   || (input_code_pressed(KEYCODE_B) && (((attr >> 6)&3) == 1))
+		   || (input_code_pressed(KEYCODE_N) && (((attr >> 6)&3) == 2))
+		   || (input_code_pressed(KEYCODE_M) && (((attr >> 6)&3) == 3))
 		   ))
 #endif
 
@@ -235,29 +234,30 @@ static void draw_sprites(const device_config *screen, bitmap_t *bitmap, const re
 			for (x = xstart; x != xend; x += xinc)
 			{
 				if (xzoom == (16*8) && yzoom == (16*8))
-					pdrawgfx_transpen(		bitmap,cliprect,gfx,
+					pdrawgfx(		bitmap,screen->machine->gfx[0],
 									code++,
 									attr & 0x3f,
 									flipx, flipy,
 									sx + x * 16, sy + y * 16,
-									priority_bitmap,
-									pri_mask,15	);
+									cliprect,TRANSPARENCY_PEN,15,
+									pri_mask	);
 				else
-					pdrawgfxzoom_transpen(	bitmap,cliprect,gfx,
+					pdrawgfxzoom(	bitmap,screen->machine->gfx[0],
 									code++,
 									attr & 0x3f,
 									flipx, flipy,
 									sx + (x * xzoom) / 8, sy + (y * yzoom) / 8,
-									(0x10000/0x10/8) * (xzoom + 8),(0x10000/0x10/8) * (yzoom + 8),	priority_bitmap,// nearest greater integer value to avoid holes
-									pri_mask,15	);
+									cliprect,TRANSPARENCY_PEN,15,
+									(0x10000/0x10/8) * (xzoom + 8),(0x10000/0x10/8) * (yzoom + 8),	// nearest greater integer value to avoid holes
+									pri_mask	);
 			}
 		}
 
 #ifdef MAME_DEBUG
 #if 0
-if (input_code_pressed(screen->machine, KEYCODE_X))
+if (input_code_pressed(KEYCODE_X))
 {	/* Display some info on each sprite */
-	char buf[40];
+	char buf[10];
 	sprintf(buf, "%Xx%X %X",xnum,ynum,(attr>>6)&3);
 	ui_draw_text(buf, sx, sy);
 }
@@ -341,12 +341,12 @@ VIDEO_UPDATE( fuuki32 )
 	tm_middle = pri_table[ (fuuki32_priority[0]>>16) & 0x0f ][1];
 	tm_back   = pri_table[ (fuuki32_priority[0]>>16) & 0x0f ][2];
 
-	flip_screen_set(screen->machine, (fuuki32_vregs[0x1e/4]&0x0000ffff) & 1);
+	flip_screen_set((fuuki32_vregs[0x1e/4]&0x0000ffff) & 1);
 
 	/* Layers scrolling */
 
-	scrolly_offs = ((fuuki32_vregs[0xc/4]&0xffff0000)>>16) - (flip_screen_get(screen->machine) ? 0x103 : 0x1f3);
-	scrollx_offs =  (fuuki32_vregs[0xc/4]&0x0000ffff) - (flip_screen_get(screen->machine) ? 0x2c7 : 0x3f6);
+	scrolly_offs = ((fuuki32_vregs[0xc/4]&0xffff0000)>>16) - (flip_screen_get() ? 0x103 : 0x1f3);
+	scrollx_offs =  (fuuki32_vregs[0xc/4]&0x0000ffff) - (flip_screen_get() ? 0x2c7 : 0x3f6);
 
 	layer0_scrolly = ((fuuki32_vregs[0x0/4]&0xffff0000)>>16) + scrolly_offs;
 	layer0_scrollx = ((fuuki32_vregs[0x0/4]&0x0000ffff)) + scrollx_offs;
@@ -367,8 +367,8 @@ VIDEO_UPDATE( fuuki32 )
 	tilemap_set_scrolly(tilemap_3, 0, layer2_scrolly);
 
 	/* The bg colour is the last pen i.e. 0x1fff */
-	bitmap_fill(bitmap,cliprect,(0x800*4)-1);
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(bitmap,(0x800*4)-1,cliprect);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	fuuki32_draw_layer(bitmap,cliprect, tm_back,   0, 1);
 	fuuki32_draw_layer(bitmap,cliprect, tm_middle, 0, 2);

@@ -47,14 +47,14 @@ VIDEO_START( blockhl )
 	layer_colorbase[2] = 32;
 	sprite_colorbase = 48;
 
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tile_callback);
-	K051960_vh_start(machine,"gfx2",NORMAL_PLANE_ORDER,sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,NORMAL_PLANE_ORDER,sprite_callback);
 }
 
 
 VIDEO_UPDATE( blockhl )
 {
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	K052109_tilemap_update();
 
@@ -62,6 +62,6 @@ VIDEO_UPDATE( blockhl )
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[1],0,1);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[0],0,2);
 
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,0,-1); // draw sprites with pdrawgfx
+	K051960_sprites_draw(bitmap,cliprect,0,-1); // draw sprites with pdrawgfx
 	return 0;
 }

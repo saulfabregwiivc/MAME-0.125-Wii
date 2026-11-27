@@ -6,14 +6,11 @@
     This code is heavily based on Brad Oliver's MESS implementation.
 
 ******************************************************************************/
-
 #ifndef __PPU_2C03B_H__
 #define __PPU_2C03B_H__
 
-
-/***************************************************************************
-    CONSTANTS
-***************************************************************************/
+/* increment to use more chips */
+#define MAX_PPU 2
 
 /* mirroring types */
 #define PPU_MIRROR_NONE		0
@@ -72,80 +69,63 @@ enum
 	// are non-rendering and non-vblank.
 };
 
-#define PPU_2C02	DEVICE_GET_INFO_NAME(ppu2c02)	// NTSC NES
-#define PPU_2C03B	DEVICE_GET_INFO_NAME(ppu2c03b)	// Playchoice 10
-#define PPU_2C04	DEVICE_GET_INFO_NAME(ppu2c04)	// Vs. Unisystem
-#define PPU_2C05	DEVICE_GET_INFO_NAME(ppu2c05)	// Vs. Unisystem, Famicom Titler
-#define PPU_2C07	DEVICE_GET_INFO_NAME(ppu2c07)	// PAL NES
+typedef enum
+{
+	PPU_2C02,	// NTSC NES
+	PPU_2C03B,	// Playchoice 10
+	PPU_2C04,	// Vs. Unisystem
+	PPU_2C05,	// Vs. Unisystem, Famicom Titler
+	PPU_2C07	// PAL NES
+} ppu_t;
 
 /* callback datatypes */
-typedef void (*ppu2c0x_scanline_cb)( const device_config *device, int scanline, int vblank, int blanked );
-typedef void (*ppu2c0x_hblank_cb)( const device_config *device, int scanline, int vblank, int blanked );
-typedef void (*ppu2c0x_nmi_cb)( const device_config *device, int *ppu_regs );
-typedef int  (*ppu2c0x_vidaccess_cb)( const device_config *device, int address, int data );
+typedef void (*ppu2c0x_scanline_cb)( int num, int scanline, int vblank, int blanked );
+typedef void (*ppu2c0x_hblank_cb)( int num, int scanline, int vblank, int blanked );
+typedef void (*ppu2c0x_nmi_cb)( int num, int *ppu_regs );
+typedef int  (*ppu2c0x_vidaccess_cb)( int num, int address, int data );
 
 typedef struct _ppu2c0x_interface ppu2c0x_interface;
 struct _ppu2c0x_interface
 {
-	int				gfx_layout_number;		/* gfx layout number used by each chip */
-	int				color_base;				/* color base to use per ppu */
-	int				mirroring;				/* mirroring options (PPU_MIRROR_* flag) */
-	ppu2c0x_nmi_cb	nmi_handler;			/* NMI handler */
+	ppu_t			type;							// model/version of the PPU
+	int				num;							/* number of chips ( 1 to MAX_PPU ) */
+	int				vrom_region[MAX_PPU];			/* region id of gfx vrom (or REGION_INVALID if none) */
+	int				gfx_layout_number[MAX_PPU];		/* gfx layout number used by each chip */
+	int				color_base[MAX_PPU];			/* color base to use per ppu */
+	int				mirroring[MAX_PPU];				/* mirroring options (PPU_MIRROR_* flag) */
+	ppu2c0x_nmi_cb	nmi_handler[MAX_PPU];			/* NMI handler */
+	int				vram_enabled[MAX_PPU];			/* PPU uses vram together with vrom */
 };
 
-
-/***************************************************************************
-    PROTOTYPES
-***************************************************************************/
-
-DEVICE_GET_INFO(ppu2c02);
-DEVICE_GET_INFO(ppu2c03b);
-DEVICE_GET_INFO(ppu2c04);
-DEVICE_GET_INFO(ppu2c05);
-DEVICE_GET_INFO(ppu2c07);
-
 /* routines */
-void ppu2c0x_init_palette(running_machine *machine, int first_entry ) ATTR_NONNULL(1);
+void ppu2c0x_init_palette(running_machine *machine, int first_entry );
+void ppu2c0x_init(running_machine *machine, const ppu2c0x_interface *interface );
 
-void ppu2c0x_spriteram_dma(const address_space *space, const device_config *device, const UINT8 page ) ATTR_NONNULL(1);
-void ppu2c0x_render( const device_config *device, bitmap_t *bitmap, int flipx, int flipy, int sx, int sy ) ATTR_NONNULL(1);
-int ppu2c0x_get_pixel( const device_config *device, int x, int y ) ATTR_NONNULL(1);
-int ppu2c0x_get_colorbase( const device_config *device ) ATTR_NONNULL(1);
-int ppu2c0x_get_current_scanline( const device_config *device ) ATTR_NONNULL(1);
-void ppu2c0x_set_scanline_callback( const device_config *device, ppu2c0x_scanline_cb cb ) ATTR_NONNULL(1);
-void ppu2c0x_set_hblank_callback( const device_config *device, ppu2c0x_scanline_cb cb ) ATTR_NONNULL(1);
-void ppu2c0x_set_vidaccess_callback( const device_config *device, ppu2c0x_vidaccess_cb cb ) ATTR_NONNULL(1);
-void ppu2c0x_set_scanlines_per_frame( const device_config *device, int scanlines ) ATTR_NONNULL(1);
+void ppu2c0x_reset( int num, int scan_scale );
+void ppu2c0x_set_videorom_bank( int num, int start_page, int num_pages, int bank, int bank_size );
+void ppu2c0x_set_videoram_bank( int num, int start_page, int num_pages, int bank, int bank_size );
+void ppu2c0x_spriteram_dma(int num, const UINT8 page );
+void ppu2c0x_render( int num, bitmap_t *bitmap, int flipx, int flipy, int sx, int sy );
+int ppu2c0x_get_pixel( int num, int x, int y );
+int ppu2c0x_get_colorbase( int num );
+int ppu2c0x_get_current_scanline( int num );
+void ppu2c0x_set_mirroring( int num, int mirroring );
+void ppu2c0x_set_scanline_callback( int num, ppu2c0x_scanline_cb cb );
+void ppu2c0x_set_hblank_callback( int num, ppu2c0x_scanline_cb cb );
+void ppu2c0x_set_vidaccess_callback( int num, ppu2c0x_vidaccess_cb cb );
+void ppu2c0x_set_scanlines_per_frame( int num, int scanlines );
 
-//27/12/2002 (HACK!)
-extern void (*ppu_latch)( const device_config *device, offs_t offset );
+//27/12/2002
+extern void (*ppu_latch)( offs_t offset );
 
-WRITE8_DEVICE_HANDLER( ppu2c0x_w );
-READ8_DEVICE_HANDLER( ppu2c0x_r );
+void ppu2c0x_w( int num, offs_t offset, UINT8 data );
+int ppu2c0x_r( int num, offs_t offset );
 
+/* accesors */
+READ8_HANDLER( ppu2c0x_0_r );
+READ8_HANDLER( ppu2c0x_1_r );
 
-/***************************************************************************
-    DEVICE CONFIGURATION MACROS
-***************************************************************************/
-
-#define MDRV_PPU2C02_ADD(_tag, _intrf) \
-	MDRV_DEVICE_ADD(_tag, PPU_2C02, 0) \
-	MDRV_DEVICE_CONFIG(_intrf)
-
-#define MDRV_PPU2C03B_ADD(_tag, _intrf) \
-	MDRV_DEVICE_ADD(_tag, PPU_2C03B, 0) \
-	MDRV_DEVICE_CONFIG(_intrf)
-
-#define MDRV_PPU2C04_ADD(_tag, _intrf) \
-	MDRV_DEVICE_ADD(_tag, PPU_2C04, 0) \
-	MDRV_DEVICE_CONFIG(_intrf)
-
-#define MDRV_PPU2C05_ADD(_tag, _intrf) \
-	MDRV_DEVICE_ADD(_tag, PPU_2C05, 0) \
-	MDRV_DEVICE_CONFIG(_intrf)
-
-#define MDRV_PPU2C07_ADD(_tag, _intrf) \
-	MDRV_DEVICE_ADD(_tag, PPU_2C07, 0) \
-	MDRV_DEVICE_CONFIG(_intrf)
+WRITE8_HANDLER( ppu2c0x_0_w );
+WRITE8_HANDLER( ppu2c0x_1_w );
 
 #endif /* __PPU_2C0X_H__ */

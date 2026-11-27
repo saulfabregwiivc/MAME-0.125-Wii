@@ -1,13 +1,8 @@
 #include "scsi.h"
 
-void SCSIAllocInstance( running_machine *machine, const SCSIClass *scsiClass, SCSIInstance **instance, const char *diskregion )
+void SCSIAllocInstance( const SCSIClass *scsiClass, SCSIInstance **instance, int diskId )
 {
-	SCSIAllocInstanceParams params;
-	params.instance = NULL;
-	params.diskregion = diskregion;
-	params.machine = machine;
-	scsiClass->dispatch( SCSIOP_ALLOC_INSTANCE, (void *)scsiClass, 0, &params );
-	*instance = params.instance;
+	scsiClass->dispatch( SCSIOP_ALLOC_INSTANCE, (void *)scsiClass, diskId, instance );
 }
 
 void SCSIDeleteInstance( SCSIInstance *instance )
@@ -103,11 +98,10 @@ int SCSIBase( const SCSIClass *scsiClass, int operation, void *file, INT64 intpa
 	return scsiClass->baseClass->dispatch( operation, file, intparm, ptrparm );
 }
 
-SCSIInstance *SCSIMalloc( running_machine *machine, const SCSIClass *scsiClass )
+SCSIInstance *SCSIMalloc( const SCSIClass *scsiClass )
 {
-	SCSIInstance *scsiInstance = (SCSIInstance *)alloc_array_or_die(UINT8, SCSISizeof( scsiClass ));
+	SCSIInstance *scsiInstance = (SCSIInstance *) malloc_or_die( SCSISizeof( scsiClass ) );
 	scsiInstance->scsiClass = scsiClass;
-	scsiInstance->machine = machine;
 	return scsiInstance;
 }
 

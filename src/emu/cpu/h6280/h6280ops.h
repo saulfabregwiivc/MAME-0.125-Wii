@@ -21,22 +21,23 @@
 #define _fN 0x80
 
 /* some shortcuts for improved readability */
-#define A	cpustate->a
-#define X	cpustate->x
-#define Y	cpustate->y
-#define P	cpustate->p
-#define S	cpustate->sp.b.l
+#define A	h6280.a
+#define X	h6280.x
+#define Y	h6280.y
+#define P	h6280.p
+#define S	h6280.sp.b.l
 
-#define TRANSLATED(addr)	((cpustate->mmr[(addr)>>13] << 13) | ((addr)&0x1fff))
+#define TRANSLATED(addr)	((h6280.mmr[(addr)>>13] << 13) | ((addr)&0x1fff))
+#define CHANGE_PC			do { offs_t temp = TRANSLATED(PCW); change_pc(temp); } while (0)
 #define H6280_CYCLES(cyc)											\
 	{																\
-		cpustate->ICount -= ((cyc) * cpustate->clocks_per_cycle);		\
-		cpustate->timer_value -= ((cyc) * cpustate->clocks_per_cycle);	\
+		h6280_ICount -= ((cyc) * h6280.clocks_per_cycle);			\
+		h6280.timer_value -= ((cyc) * h6280.clocks_per_cycle);		\
 	}
 
 #if LAZY_FLAGS
 
-#define NZ	cpustate->NZ
+#define NZ	h6280.NZ
 #define SET_NZ(n)				\
 	P &= ~_fT;					\
     NZ = ((n & _fN) << 8) | n
@@ -50,20 +51,20 @@
 
 #endif
 
-#define EAL cpustate->ea.b.l
-#define EAH cpustate->ea.b.h
-#define EAW cpustate->ea.w.l
-#define EAD cpustate->ea.d
+#define EAL h6280.ea.b.l
+#define EAH h6280.ea.b.h
+#define EAW h6280.ea.w.l
+#define EAD h6280.ea.d
 
-#define ZPL cpustate->zp.b.l
-#define ZPH cpustate->zp.b.h
-#define ZPW cpustate->zp.w.l
-#define ZPD cpustate->zp.d
+#define ZPL h6280.zp.b.l
+#define ZPH h6280.zp.b.h
+#define ZPW h6280.zp.w.l
+#define ZPD h6280.zp.d
 
-#define PCL cpustate->pc.b.l
-#define PCH cpustate->pc.b.h
-#define PCW cpustate->pc.w.l
-#define PCD cpustate->pc.d
+#define PCL h6280.pc.b.l
+#define PCH h6280.pc.b.h
+#define PCW h6280.pc.w.l
+#define PCD h6280.pc.d
 
 #define CLEAR_T  \
 	P &= ~_fT;
@@ -76,39 +77,40 @@
 	COMPOSE_P(0,_fB);											\
 	PUSH(P);													\
 	P = (P & ~_fD) | _fI;	/* knock out D and set I flag */	\
-	PCL = RDMEM(cpustate, vector);										\
-	PCH = RDMEM(cpustate, (vector+1));									\
+	PCL = RDMEM(vector);										\
+	PCH = RDMEM((vector+1));									\
+	CHANGE_PC;													\
 }
 
 #define CHECK_AND_TAKE_IRQ_LINES 								\
-	if ( cpustate->nmi_state != CLEAR_LINE ) {						\
-		cpustate->nmi_state = CLEAR_LINE;							\
+	if ( h6280.nmi_state != CLEAR_LINE ) {						\
+		h6280.nmi_state = CLEAR_LINE;							\
 		DO_INTERRUPT(H6280_NMI_VEC);							\
 	}															\
 	else if( !(P & _fI) )										\
 	{															\
-        if ( cpustate->irq_state[2] != CLEAR_LINE &&                \
-			 !(cpustate->irq_mask & 0x4) )							\
+        if ( h6280.irq_state[2] != CLEAR_LINE &&                \
+			 !(h6280.irq_mask & 0x4) )							\
 		{														\
  			DO_INTERRUPT(H6280_TIMER_VEC);						\
 		} else													\
-		if ( cpustate->irq_state[0] != CLEAR_LINE &&				\
-			 !(cpustate->irq_mask & 0x2) )							\
+		if ( h6280.irq_state[0] != CLEAR_LINE &&				\
+			 !(h6280.irq_mask & 0x2) )							\
 		{														\
 			DO_INTERRUPT(H6280_IRQ1_VEC);						\
-			(*cpustate->irq_callback)(cpustate->device, 0);				\
+			(*h6280.irq_callback)(0);							\
 		} else													\
-		if ( cpustate->irq_state[1] != CLEAR_LINE &&				\
-			 !(cpustate->irq_mask & 0x1) )							\
+		if ( h6280.irq_state[1] != CLEAR_LINE &&				\
+			 !(h6280.irq_mask & 0x1) )							\
 		{														\
 			DO_INTERRUPT(H6280_IRQ2_VEC);						\
-			(*cpustate->irq_callback)(cpustate->device, 1);				\
+			(*h6280.irq_callback)(1);							\
         }                                                       \
     }
 
 #define CHECK_IRQ_LINES											\
-	if ( ! cpustate->irq_pending )									\
-		cpustate->irq_pending = 2;
+	if ( ! h6280.irq_pending )									\
+		h6280.irq_pending = 2;
 
 /***************************************************************
  *  CHECK_VDC_VCE_PENALTY
@@ -123,70 +125,70 @@
 /***************************************************************
  *  RDMEM   read memory
  ***************************************************************/
-INLINE UINT8 RDMEM(h6280_Regs* cpustate, offs_t addr) {
+INLINE UINT8 RDMEM(offs_t addr) {
 	CHECK_VDC_VCE_PENALTY(addr);
-	return memory_read_byte_8le(cpustate->program, TRANSLATED(addr));
+	return program_read_byte_8le(TRANSLATED(addr));
 }
 
 /***************************************************************
  *  WRMEM   write memory
  ***************************************************************/
-INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
+INLINE void WRMEM(offs_t addr, UINT8 data) {
 	CHECK_VDC_VCE_PENALTY(addr);
-	memory_write_byte_8le(cpustate->program, TRANSLATED(addr),data);
+	program_write_byte_8le(TRANSLATED(addr),data);
 }
 
 /***************************************************************
  *  RDMEMZ   read memory - zero page
  ***************************************************************/
 #define RDMEMZ(addr) 											\
-	memory_read_byte_8le(cpustate->program, (cpustate->mmr[1] << 13) | ((addr)&0x1fff));
+	program_read_byte_8le( (h6280.mmr[1] << 13) | ((addr)&0x1fff));
 
 /***************************************************************
  *  WRMEMZ   write memory - zero page
  ***************************************************************/
 #define WRMEMZ(addr,data) 										\
-	memory_write_byte_8le(cpustate->program, (cpustate->mmr[1] << 13) | ((addr)&0x1fff),data);
+	program_write_byte_8le( (h6280.mmr[1] << 13) | ((addr)&0x1fff),data);
 
 /***************************************************************
  *  RDMEMW   read word from memory
  ***************************************************************/
 #define RDMEMW(addr)											\
-	memory_read_byte_8le(cpustate->program, TRANSLATED(addr)) \
-| ( memory_read_byte_8le(cpustate->program, TRANSLATED(addr+1)) << 8 )
+	program_read_byte_8le(TRANSLATED(addr)) \
+| ( program_read_byte_8le(TRANSLATED(addr+1)) << 8 )
 
 /***************************************************************
  *  RDZPWORD    read a word from a zero page address
  ***************************************************************/
 #define RDZPWORD(addr)											\
 	((addr&0xff)==0xff) ?										\
-		memory_read_byte_8le(cpustate->program, (cpustate->mmr[1] << 13) | ((addr)&0x1fff))				\
-		+(memory_read_byte_8le(cpustate->program, (cpustate->mmr[1] << 13) | ((addr-0xff)&0x1fff))<<8) : \
-		memory_read_byte_8le(cpustate->program, (cpustate->mmr[1] << 13) | ((addr)&0x1fff))				\
-		+(memory_read_byte_8le(cpustate->program, (cpustate->mmr[1] << 13) | ((addr+1)&0x1fff))<<8)
+		program_read_byte_8le( (h6280.mmr[1] << 13) | ((addr)&0x1fff))				\
+		+(program_read_byte_8le( (h6280.mmr[1] << 13) | ((addr-0xff)&0x1fff))<<8) : \
+		program_read_byte_8le( (h6280.mmr[1] << 13) | ((addr)&0x1fff))				\
+		+(program_read_byte_8le( (h6280.mmr[1] << 13) | ((addr+1)&0x1fff))<<8)
 
 
 /***************************************************************
  * push a register onto the stack
  ***************************************************************/
-#define PUSH(Rg) memory_write_byte_8le(cpustate->program, (cpustate->mmr[1] << 13) | cpustate->sp.d,Rg); S--
+#define PUSH(Rg) program_write_byte_8le( (h6280.mmr[1] << 13) | h6280.sp.d,Rg); S--
 
 /***************************************************************
  * pull a register from the stack
  ***************************************************************/
-#define PULL(Rg) S++; Rg = memory_read_byte_8le(cpustate->program, (cpustate->mmr[1] << 13) | cpustate->sp.d)
+#define PULL(Rg) S++; Rg = program_read_byte_8le( (h6280.mmr[1] << 13) | h6280.sp.d)
 
 /***************************************************************
  *  RDOP    read an opcode
  ***************************************************************/
 #define RDOP()													\
-	memory_decrypted_read_byte(cpustate->program, TRANSLATED(PCW))
+	cpu_readop(TRANSLATED(PCW))
 
 /***************************************************************
  *  RDOPARG read an opcode argument
  ***************************************************************/
 #define RDOPARG()												\
-	memory_raw_read_byte(cpustate->program, TRANSLATED(PCW))
+	cpu_readop_arg(TRANSLATED(PCW))
 
 /***************************************************************
  *  BRA  branch relative
@@ -200,6 +202,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 		PCW++;													\
 		EAW = PCW + (signed char)tmp;							\
 		PCD = EAD;												\
+		CHANGE_PC;												\
 	}															\
 	else														\
 	{															\
@@ -297,9 +300,9 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
  ***************************************************************/
 #define EA_IND													\
 	EA_ABS; 													\
-	tmp = RDMEM(cpustate, EAD);									\
+	tmp = RDMEM(EAD);											\
 	EAD++; 														\
-	EAH = RDMEM(cpustate, EAD);									\
+	EAH = RDMEM(EAD);											\
 	EAL = tmp
 
 /***************************************************************
@@ -308,9 +311,9 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 #define EA_IAX                                                  \
 	EA_ABS;														\
 	EAD+=X;														\
-	tmp = RDMEM(cpustate, EAD);											\
+	tmp = RDMEM(EAD);											\
 	EAD++; 	 													\
-	EAH = RDMEM(cpustate, EAD);											\
+	EAH = RDMEM(EAD);											\
 	EAL = tmp
 
 /* read a value into tmp */
@@ -320,28 +323,28 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 #define RD_ZPG	EA_ZPG; tmp = RDMEMZ(EAD)
 #define RD_ZPX	EA_ZPX; tmp = RDMEMZ(EAD)
 #define RD_ZPY	EA_ZPY; tmp = RDMEMZ(EAD)
-#define RD_ABS	EA_ABS; tmp = RDMEM(cpustate, EAD)
-#define RD_ABX	EA_ABX; tmp = RDMEM(cpustate, EAD)
-#define RD_ABY	EA_ABY; tmp = RDMEM(cpustate, EAD)
-#define RD_ZPI	EA_ZPI; tmp = RDMEM(cpustate, EAD)
-#define RD_IDX	EA_IDX; tmp = RDMEM(cpustate, EAD)
-#define RD_IDY	EA_IDY; tmp = RDMEM(cpustate, EAD)
+#define RD_ABS	EA_ABS; tmp = RDMEM(EAD)
+#define RD_ABX	EA_ABX; tmp = RDMEM(EAD)
+#define RD_ABY	EA_ABY; tmp = RDMEM(EAD)
+#define RD_ZPI	EA_ZPI; tmp = RDMEM(EAD)
+#define RD_IDX	EA_IDX; tmp = RDMEM(EAD)
+#define RD_IDY	EA_IDY; tmp = RDMEM(EAD)
 #define RD_TFL  EA_TFLG; tflagtemp = RDMEMZ(EAD)
 
 /* write a value from tmp */
 #define WR_ZPG	EA_ZPG; WRMEMZ(EAD, tmp)
 #define WR_ZPX	EA_ZPX; WRMEMZ(EAD, tmp)
 #define WR_ZPY	EA_ZPY; WRMEMZ(EAD, tmp)
-#define WR_ABS	EA_ABS; WRMEM(cpustate, EAD, tmp)
-#define WR_ABX	EA_ABX; WRMEM(cpustate, EAD, tmp)
-#define WR_ABY	EA_ABY; WRMEM(cpustate, EAD, tmp)
-#define WR_ZPI	EA_ZPI; WRMEM(cpustate, EAD, tmp)
-#define WR_IDX	EA_IDX; WRMEM(cpustate, EAD, tmp)
-#define WR_IDY	EA_IDY; WRMEM(cpustate, EAD, tmp)
+#define WR_ABS	EA_ABS; WRMEM(EAD, tmp)
+#define WR_ABX	EA_ABX; WRMEM(EAD, tmp)
+#define WR_ABY	EA_ABY; WRMEM(EAD, tmp)
+#define WR_ZPI	EA_ZPI; WRMEM(EAD, tmp)
+#define WR_IDX	EA_IDX; WRMEM(EAD, tmp)
+#define WR_IDY	EA_IDY; WRMEM(EAD, tmp)
 
 /* write back a value from tmp to the last EA */
 #define WB_ACC	A = (UINT8)tmp;
-#define WB_EA	WRMEM(cpustate, EAD, tmp)
+#define WB_EA	WRMEM(EAD, tmp)
 #define WB_EAZ	WRMEMZ(EAD, tmp)
 #define WB_TFL  WRMEMZ(EAD, tflagtemp)
 
@@ -555,15 +558,16 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
  *  set I flag, reset D flag and jump via IRQ vector
  ***************************************************************/
 #define BRK 													\
-	logerror("BRK %04x\n",PCW);									\
+	logerror("BRK %04x\n",activecpu_get_pc());	\
 	CLEAR_T;													\
 	PCW++;														\
 	PUSH(PCH);													\
 	PUSH(PCL);													\
-	PUSH(P);													\
+	PUSH(P);												\
 	P = (P & ~_fD) | _fI;										\
-	PCL = RDMEM(cpustate, H6280_IRQ2_VEC); 								\
-	PCH = RDMEM(cpustate, H6280_IRQ2_VEC+1);								\
+	PCL = RDMEM(H6280_IRQ2_VEC); 								\
+	PCH = RDMEM(H6280_IRQ2_VEC+1);								\
+	CHANGE_PC
 
 /* 6280 ********************************************************
  *  BSR Branch to subroutine
@@ -761,6 +765,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 #define JMP 													\
 	CLEAR_T;													\
 	PCD = EAD;													\
+	CHANGE_PC
 
 /* 6280 ********************************************************
  *  JSR Jump to subroutine
@@ -773,6 +778,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 	PUSH(PCH);													\
 	PUSH(PCL);													\
 	PCD = EAD;													\
+	CHANGE_PC
 
 /* 6280 ********************************************************
  *  LDA Load accumulator
@@ -951,6 +957,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 		 ((P & _fZ) ^ _fZ); 									\
 	PULL(PCL);													\
 	PULL(PCH);													\
+	CHANGE_PC;													\
 	CHECK_IRQ_LINES
 #else
 
@@ -959,6 +966,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 	P |= _fB;													\
 	PULL(PCL);													\
 	PULL(PCH);													\
+	CHANGE_PC;													\
 	CHECK_IRQ_LINES
 #endif
 
@@ -970,7 +978,8 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 	CLEAR_T;													\
 	PULL(PCL);													\
 	PULL(PCH);													\
-	PCW++;
+	PCW++;														\
+	CHANGE_PC
 
 /* 6280 ********************************************************
  *  SAX Swap accumulator and index X
@@ -1071,9 +1080,6 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 /* 6280 ********************************************************
  *  SEC Set carry flag
  ***************************************************************/
-#if defined(SEC)
-#undef SEC
-#endif
 #define SEC 													\
 	CLEAR_T;													\
 	P |= _fC
@@ -1097,7 +1103,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
  ***************************************************************/
 #define SET 													\
 	P |= _fT;													\
-	logerror("%04x: WARNING H6280 SET\n",PCW)
+	logerror("%04x: WARNING H6280 SET\n",activecpu_get_pc())
 
 /* 6280 ********************************************************
  *  SMB Set memory bit
@@ -1111,21 +1117,21 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
  ***************************************************************/
 #define ST0                                                     \
 	CLEAR_T;													\
-    memory_write_byte_8le(cpustate->io,0x0000,tmp)
+    io_write_byte_8le(0x0000,tmp)
 
 /* 6280 ********************************************************
  *  ST1 Store at hardware address 2
  ***************************************************************/
 #define ST1                                                     \
 	CLEAR_T;													\
-    memory_write_byte_8le(cpustate->io,0x0002,tmp)
+    io_write_byte_8le(0x0002,tmp)
 
 /* 6280 ********************************************************
  *  ST2 Store at hardware address 3
  ***************************************************************/
 #define ST2                                                     \
 	CLEAR_T;													\
-    memory_write_byte_8le(cpustate->io,0x0003,tmp)
+    io_write_byte_8le(0x0003,tmp)
 
 /* 6280 ********************************************************
  *  STA Store accumulator
@@ -1177,7 +1183,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 	if (!length) length = 0x10000;								\
 	H6280_CYCLES( ((6 * length) + 17) );						\
 	while ((length--) != 0) { 									\
-		WRMEM(cpustate, to,RDMEM(cpustate, from+alternate)); 						\
+		WRMEM(to,RDMEM(from+alternate)); 						\
 		to++; 													\
 		alternate ^= 1; 										\
 	}
@@ -1187,14 +1193,15 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
  ***************************************************************/
 #define TAM                                                     \
 	CLEAR_T;													\
-    if (tmp&0x01) cpustate->mmr[0] = A;                             \
-    if (tmp&0x02) cpustate->mmr[1] = A;                             \
-    if (tmp&0x04) cpustate->mmr[2] = A;                             \
-    if (tmp&0x08) cpustate->mmr[3] = A;                             \
-    if (tmp&0x10) cpustate->mmr[4] = A;                             \
-    if (tmp&0x20) cpustate->mmr[5] = A;                             \
-    if (tmp&0x40) cpustate->mmr[6] = A;                             \
-    if (tmp&0x80) cpustate->mmr[7] = A
+    if (tmp&0x01) h6280.mmr[0] = A;                             \
+    if (tmp&0x02) h6280.mmr[1] = A;                             \
+    if (tmp&0x04) h6280.mmr[2] = A;                             \
+    if (tmp&0x08) h6280.mmr[3] = A;                             \
+    if (tmp&0x10) h6280.mmr[4] = A;                             \
+    if (tmp&0x20) h6280.mmr[5] = A;                             \
+    if (tmp&0x40) h6280.mmr[6] = A;                             \
+    if (tmp&0x80) h6280.mmr[7] = A;								\
+    CHANGE_PC
 
 /* 6280 ********************************************************
  *  TAX Transfer accumulator to index X
@@ -1224,7 +1231,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 	if (!length) length = 0x10000;								\
 	H6280_CYCLES( ((6 * length) + 17) );						\
 	while ((length--) != 0) { 									\
-		WRMEM(cpustate, to,RDMEM(cpustate, from)); 									\
+		WRMEM(to,RDMEM(from)); 									\
 		to--; 													\
 		from--;													\
 	}
@@ -1242,7 +1249,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 	if (!length) length = 0x10000;								\
 	H6280_CYCLES( ((6 * length) + 17) );						\
 	while ((length--) != 0) { 									\
-		WRMEM(cpustate, to+alternate,RDMEM(cpustate, from));						\
+		WRMEM(to+alternate,RDMEM(from));						\
 		from++; 												\
 		alternate ^= 1; 										\
 	}
@@ -1259,7 +1266,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 	if (!length) length = 0x10000;								\
 	H6280_CYCLES( ((6 * length) + 17) );						\
 	while ((length--) != 0) { 									\
-		WRMEM(cpustate, to,RDMEM(cpustate, from)); 									\
+		WRMEM(to,RDMEM(from)); 									\
 		to++; 													\
 		from++;													\
 	}
@@ -1276,7 +1283,7 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
 	if (!length) length = 0x10000;								\
 	H6280_CYCLES( ((6 * length) + 17) );						\
 	while ((length--) != 0) { 									\
-		WRMEM(cpustate, to,RDMEM(cpustate, from)); 									\
+		WRMEM(to,RDMEM(from)); 									\
 		from++;													\
 	}
 
@@ -1286,14 +1293,14 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
  ***************************************************************/
 #define TMA                                                     \
 	CLEAR_T;													\
-    if (tmp&0x01) A = cpustate->mmr[0];                             \
-    if (tmp&0x02) A = cpustate->mmr[1];                             \
-    if (tmp&0x04) A = cpustate->mmr[2];                             \
-    if (tmp&0x08) A = cpustate->mmr[3];                             \
-    if (tmp&0x10) A = cpustate->mmr[4];                             \
-    if (tmp&0x20) A = cpustate->mmr[5];                             \
-    if (tmp&0x40) A = cpustate->mmr[6];                             \
-    if (tmp&0x80) A = cpustate->mmr[7]
+    if (tmp&0x01) A = h6280.mmr[0];                             \
+    if (tmp&0x02) A = h6280.mmr[1];                             \
+    if (tmp&0x04) A = h6280.mmr[2];                             \
+    if (tmp&0x08) A = h6280.mmr[3];                             \
+    if (tmp&0x10) A = h6280.mmr[4];                             \
+    if (tmp&0x20) A = h6280.mmr[5];                             \
+    if (tmp&0x40) A = h6280.mmr[6];                             \
+    if (tmp&0x80) A = h6280.mmr[7]
 
 /* 6280 ********************************************************
  * TRB  Test and reset bits
@@ -1362,10 +1369,11 @@ INLINE void WRMEM(h6280_Regs* cpustate, offs_t addr, UINT8 data) {
  * CSH Set CPU in high speed mode
  ***************************************************************/
 #define CSH														\
-	cpustate->clocks_per_cycle = 1;
+	h6280.clocks_per_cycle = 1;
 
 /* 6280 ********************************************************
  * CSL Set CPU in low speed mode
  ***************************************************************/
 #define CSL														\
-    cpustate->clocks_per_cycle = 4;
+    h6280.clocks_per_cycle = 4;
+

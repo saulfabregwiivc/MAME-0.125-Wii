@@ -5,7 +5,8 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/mcs48/mcs48.h"
+#include "deprecat.h"
+#include "cpu/i8039/i8039.h"
 #include "sound/sn76477.h"
 #include "sound/dac.h"
 #include "includes/n8080.h"
@@ -29,7 +30,7 @@ static int mono_flop[3];
 
 
 
-static const sn76477_interface sheriff_sn76477_interface =
+static const struct SN76477interface sheriff_sn76477_interface =
 {
 	RES_K(36)  ,  /* 04 */
 	RES_K(100) ,  /* 05 */
@@ -57,7 +58,7 @@ static const sn76477_interface sheriff_sn76477_interface =
 };
 
 
-static const sn76477_interface spacefev_sn76477_interface =
+static const struct SN76477interface spacefev_sn76477_interface =
 {
 	RES_K(36)  ,  /* 04 */
 	RES_K(150) ,  /* 05 */
@@ -85,7 +86,7 @@ static const sn76477_interface spacefev_sn76477_interface =
 };
 
 
-static void spacefev_update_SN76477_status(const device_config *sn)
+static void spacefev_update_SN76477_status(void)
 {
 	double dblR0 = RES_M(1.0);
 	double dblR1 = RES_M(1.5);
@@ -99,70 +100,70 @@ static void spacefev_update_SN76477_status(const device_config *sn)
 		dblR1 = 1 / (1 / RES_K(620) + 1 / dblR1); /* ? */
 	}
 
-	sn76477_decay_res_w(sn, dblR0);
+	SN76477_decay_res_w(0, dblR0);
 
-	sn76477_vco_res_w(sn, dblR1);
+	SN76477_vco_res_w(0, dblR1);
 
-	sn76477_enable_w(sn,
+	SN76477_enable_w(0,
 		!mono_flop[0] &&
 		!mono_flop[1] &&
 		!mono_flop[2]);
 
-	sn76477_vco_w(sn, mono_flop[1]);
+	SN76477_vco_w(0, mono_flop[1]);
 
-	sn76477_mixer_b_w(sn, mono_flop[0]);
+	SN76477_mixer_b_w(0, mono_flop[0]);
 }
 
 
-static void sheriff_update_SN76477_status(const device_config *sn)
+static void sheriff_update_SN76477_status(void)
 {
 	if (mono_flop[1])
 	{
-		sn76477_vco_voltage_w(sn, 5);
+		SN76477_vco_voltage_w(0, 5);
 	}
 	else
 	{
-		sn76477_vco_voltage_w(sn, 0);
+		SN76477_vco_voltage_w(0, 0);
 	}
 
-	sn76477_enable_w(sn,
+	SN76477_enable_w(0,
 		!mono_flop[0] &&
 		!mono_flop[1]);
 
-	sn76477_vco_w(sn, mono_flop[0]);
+	SN76477_vco_w(0, mono_flop[0]);
 
-	sn76477_mixer_b_w(sn, !mono_flop[0]);
+	SN76477_mixer_b_w(0, !mono_flop[0]);
 }
 
 
-static void update_SN76477_status(const device_config *device)
+static void update_SN76477_status(void)
 {
 	if (n8080_hardware == 1)
 	{
-		spacefev_update_SN76477_status(device);
+		spacefev_update_SN76477_status();
 	}
 	if (n8080_hardware == 2)
 	{
-		sheriff_update_SN76477_status(device);
+		sheriff_update_SN76477_status();
 	}
 }
 
 
-static void start_mono_flop(const device_config *sn, int n, attotime expire)
+static void start_mono_flop(int n, attotime expire)
 {
 	mono_flop[n] = 1;
 
-	update_SN76477_status(sn);
+	update_SN76477_status();
 
 	timer_adjust_oneshot(sound_timer[n], expire, n);
 }
 
 
-static void stop_mono_flop(const device_config *sn, int n)
+static void stop_mono_flop(int n)
 {
 	mono_flop[n] = 0;
 
-	update_SN76477_status(sn);
+	update_SN76477_status();
 
 	timer_adjust_oneshot(sound_timer[n], attotime_never, n);
 }
@@ -170,67 +171,65 @@ static void stop_mono_flop(const device_config *sn, int n)
 
 static TIMER_CALLBACK( stop_mono_flop_callback )
 {
-	stop_mono_flop(devtag_get_device(machine, "sn"), param);
+	stop_mono_flop(param);
 }
 
 
-static void spacefev_sound_pins_changed(running_machine *machine)
+static void spacefev_sound_pins_changed(void)
 {
-	const device_config *sn = devtag_get_device(machine, "sn");
 	UINT16 changes = ~curr_sound_pins & prev_sound_pins;
 
 	if (changes & (1 << 0x3))
 	{
-		stop_mono_flop(sn, 1);
+		stop_mono_flop(1);
 	}
 	if (changes & ((1 << 0x3) | (1 << 0x6)))
 	{
-		stop_mono_flop(sn, 2);
+		stop_mono_flop(2);
 	}
 	if (changes & (1 << 0x3))
 	{
-		start_mono_flop(sn, 0, ATTOTIME_IN_USEC(550 * 36 * 100));
+		start_mono_flop(0, ATTOTIME_IN_USEC(550 * 36 * 100));
 	}
 	if (changes & (1 << 0x6))
 	{
-		start_mono_flop(sn, 1, ATTOTIME_IN_USEC(550 * 22 * 33));
+		start_mono_flop(1, ATTOTIME_IN_USEC(550 * 22 * 33));
 	}
 	if (changes & (1 << 0x4))
 	{
-		start_mono_flop(sn, 2, ATTOTIME_IN_USEC(550 * 22 * 33));
+		start_mono_flop(2, ATTOTIME_IN_USEC(550 * 22 * 33));
 	}
 	if (changes & ((1 << 0x2) | (1 << 0x3) | (1 << 0x5)))
 	{
-		generic_pulse_irq_line(cputag_get_cpu(machine, "audiocpu"), 0);
+		cpunum_set_input_line(Machine, 1, 0, PULSE_LINE);
 	}
 }
 
 
-static void sheriff_sound_pins_changed(running_machine *machine)
+static void sheriff_sound_pins_changed(void)
 {
-	const device_config *sn = devtag_get_device(machine, "sn");
 	UINT16 changes = ~curr_sound_pins & prev_sound_pins;
 
 	if (changes & (1 << 0x6))
 	{
-		stop_mono_flop(sn, 1);
+		stop_mono_flop(1);
 	}
 	if (changes & (1 << 0x6))
 	{
-		start_mono_flop(sn, 0, ATTOTIME_IN_USEC(550 * 33 * 33));
+		start_mono_flop(0, ATTOTIME_IN_USEC(550 * 33 * 33));
 	}
 	if (changes & (1 << 0x4))
 	{
-		start_mono_flop(sn, 1, ATTOTIME_IN_USEC(550 * 33 * 33));
+		start_mono_flop(1, ATTOTIME_IN_USEC(550 * 33 * 33));
 	}
 	if (changes & ((1 << 0x2) | (1 << 0x3) | (1 << 0x5)))
 	{
-		generic_pulse_irq_line(cputag_get_cpu(machine, "audiocpu"), 0);
+		cpunum_set_input_line(Machine, 1, 0, PULSE_LINE);
 	}
 }
 
 
-static void helifire_sound_pins_changed(running_machine *machine)
+static void helifire_sound_pins_changed(void)
 {
 	UINT16 changes = ~curr_sound_pins & prev_sound_pins;
 
@@ -240,31 +239,31 @@ static void helifire_sound_pins_changed(running_machine *machine)
 
 	if (changes & (1 << 6))
 	{
-		generic_pulse_irq_line(cputag_get_cpu(machine, "audiocpu"), 0);
+		cpunum_set_input_line(Machine, 1, 0, PULSE_LINE);
 	}
 }
 
 
-static void sound_pins_changed(running_machine *machine)
+static void sound_pins_changed(void)
 {
 	if (n8080_hardware == 1)
 	{
-		spacefev_sound_pins_changed(machine);
+		spacefev_sound_pins_changed();
 	}
 	if (n8080_hardware == 2)
 	{
-		sheriff_sound_pins_changed(machine);
+		sheriff_sound_pins_changed();
 	}
 	if (n8080_hardware == 3)
 	{
-		helifire_sound_pins_changed(machine);
+		helifire_sound_pins_changed();
 	}
 
 	prev_sound_pins = curr_sound_pins;
 }
 
 
-static void delayed_sound_1(running_machine *machine, int data)
+static void delayed_sound_1(int data)
 {
 	static UINT8 prev_data = 0;
 
@@ -287,13 +286,13 @@ static void delayed_sound_1(running_machine *machine, int data)
 	{
 		if (data & ~prev_data & 0x10)
 		{
-			spacefev_start_red_cannon(machine);
+			spacefev_start_red_cannon();
 		}
 
 		spacefev_red_screen = data & 0x08;
 	}
 
-	sound_pins_changed(machine);
+	sound_pins_changed();
 
 	prev_data = data;
 }
@@ -301,11 +300,11 @@ static void delayed_sound_1(running_machine *machine, int data)
 
 static TIMER_CALLBACK( delayed_sound_1_callback )
 {
-	delayed_sound_1(machine, param);
+	delayed_sound_1(param);
 }
 
 
-static void delayed_sound_2(running_machine *machine, int data)
+static void delayed_sound_2(int data)
 {
 	curr_sound_pins &= ~(
 		(1 << 0x8) |
@@ -324,31 +323,30 @@ static void delayed_sound_2(running_machine *machine, int data)
 
 	if (n8080_hardware == 1)
 	{
-		flip_screen_set_no_update(machine, data & 0x20);
+		flip_screen_set_no_update(data & 0x20);
 	}
 	if (n8080_hardware == 3)
 	{
 		helifire_flash = data & 0x20;
 	}
 
-	sound_pins_changed(machine);
+	sound_pins_changed();
 }
 
 
 static TIMER_CALLBACK( delayed_sound_2_callback )
 {
-	delayed_sound_2(machine, param);
+	delayed_sound_2(param);
 }
 
 
 WRITE8_HANDLER( n8080_sound_1_w )
 {
-	timer_call_after_resynch(space->machine, NULL, data, delayed_sound_1_callback); /* force CPUs to sync */
+	timer_call_after_resynch(NULL, data, delayed_sound_1_callback); /* force CPUs to sync */
 }
-
 WRITE8_HANDLER( n8080_sound_2_w )
 {
-	timer_call_after_resynch(space->machine, NULL, data, delayed_sound_2_callback); /* force CPUs to sync */
+	timer_call_after_resynch(NULL, data, delayed_sound_2_callback); /* force CPUs to sync */
 }
 
 
@@ -410,13 +408,13 @@ static READ8_HANDLER( helifire_8035_p2_r )
 
 static WRITE8_HANDLER( n8080_dac_w )
 {
-	dac_data_w(devtag_get_device(space->machine, "dac"), data & 0x80);
+	DAC_data_w(0, data & 0x80);
 }
 
 
 static WRITE8_HANDLER( helifire_dac_w )
 {
-	dac_data_w(devtag_get_device(space->machine, "dac"), data * helifire_dac_volume);
+	DAC_data_w(0, data * helifire_dac_volume);
 }
 
 
@@ -436,13 +434,12 @@ static WRITE8_HANDLER( helifire_sound_ctrl_w )
 		helifire_dac_timing = DECAY_RATE * log(helifire_dac_volume);
 	}
 
-	helifire_dac_timing += attotime_to_double(timer_get_time(space->machine));
+	helifire_dac_timing += attotime_to_double(timer_get_time());
 }
 
 
 static TIMER_CALLBACK( spacefev_vco_voltage_timer )
 {
-	const device_config *sn = devtag_get_device(machine, "sn");
 	double voltage = 0;
 
 	if (mono_flop[2])
@@ -450,13 +447,13 @@ static TIMER_CALLBACK( spacefev_vco_voltage_timer )
 		voltage = 5 * (1 - exp(- attotime_to_double(timer_timeelapsed(sound_timer[2])) / 0.22));
 	}
 
-	sn76477_vco_voltage_w(sn, voltage);
+	SN76477_vco_voltage_w(0, voltage);
 }
 
 
 static TIMER_CALLBACK( helifire_dac_volume_timer )
 {
-	double t = helifire_dac_timing - attotime_to_double(timer_get_time(machine));
+	double t = helifire_dac_timing - attotime_to_double(timer_get_time());
 
 	if (helifire_dac_phase)
 	{
@@ -473,18 +470,18 @@ static MACHINE_RESET( spacefev_sound )
 {
 	n8080_hardware = 1;
 
-	timer_pulse(machine, ATTOTIME_IN_HZ(1000), NULL, 0, spacefev_vco_voltage_timer);
+	timer_pulse(ATTOTIME_IN_HZ(1000), NULL, 0, spacefev_vco_voltage_timer);
 
-	sound_timer[0] = timer_alloc(machine, stop_mono_flop_callback, NULL);
-	sound_timer[1] = timer_alloc(machine, stop_mono_flop_callback, NULL);
-	sound_timer[2] = timer_alloc(machine, stop_mono_flop_callback, NULL);
+	sound_timer[0] = timer_alloc(stop_mono_flop_callback, NULL);
+	sound_timer[1] = timer_alloc(stop_mono_flop_callback, NULL);
+	sound_timer[2] = timer_alloc(stop_mono_flop_callback, NULL);
 
 	mono_flop[0] = 0;
 	mono_flop[1] = 0;
 	mono_flop[2] = 0;
 
-	delayed_sound_1(machine, 0);
-	delayed_sound_2(machine, 0);
+	delayed_sound_1(0);
+	delayed_sound_2(0);
 }
 
 
@@ -492,14 +489,14 @@ static MACHINE_RESET( sheriff_sound )
 {
 	n8080_hardware = 2;
 
-	sound_timer[0] = timer_alloc(machine, stop_mono_flop_callback, NULL);
-	sound_timer[1] = timer_alloc(machine, stop_mono_flop_callback, NULL);
+	sound_timer[0] = timer_alloc(stop_mono_flop_callback, NULL);
+	sound_timer[1] = timer_alloc(stop_mono_flop_callback, NULL);
 
 	mono_flop[0] = 0;
 	mono_flop[1] = 0;
 
-	delayed_sound_1(machine, 0);
-	delayed_sound_2(machine, 0);
+	delayed_sound_1(0);
+	delayed_sound_2(0);
 }
 
 
@@ -507,13 +504,13 @@ static MACHINE_RESET( helifire_sound )
 {
 	n8080_hardware = 3;
 
-	timer_pulse(machine, ATTOTIME_IN_HZ(1000), NULL, 0, helifire_dac_volume_timer);
+	timer_pulse(ATTOTIME_IN_HZ(1000), NULL, 0, helifire_dac_volume_timer);
 
 	helifire_dac_volume = 1;
 	helifire_dac_timing = 0;
 
-	delayed_sound_1(machine, 0);
-	delayed_sound_2(machine, 0);
+	delayed_sound_1(0);
+	delayed_sound_2(0);
 
 	helifire_dac_phase = 0;
 }
@@ -526,42 +523,43 @@ ADDRESS_MAP_END
 
 
 static ADDRESS_MAP_START( n8080_sound_io_map, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(MCS48_PORT_T0, MCS48_PORT_T0) AM_READ(n8080_8035_t0_r)
-	AM_RANGE(MCS48_PORT_T1, MCS48_PORT_T1) AM_READ(n8080_8035_t1_r)
-	AM_RANGE(MCS48_PORT_P1, MCS48_PORT_P1) AM_READ(n8080_8035_p1_r)
+	AM_RANGE(I8039_t0, I8039_t0) AM_READ(n8080_8035_t0_r)
+	AM_RANGE(I8039_t1, I8039_t1) AM_READ(n8080_8035_t1_r)
+	AM_RANGE(I8039_p1, I8039_p1) AM_READ(n8080_8035_p1_r)
 
-	AM_RANGE(MCS48_PORT_P2, MCS48_PORT_P2) AM_WRITE(n8080_dac_w)
+	AM_RANGE(I8039_p2, I8039_p2) AM_WRITE(n8080_dac_w)
 ADDRESS_MAP_END
 
 
 static ADDRESS_MAP_START( helifire_sound_io_map, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(MCS48_PORT_T0, MCS48_PORT_T0) AM_READ(helifire_8035_t0_r)
-	AM_RANGE(MCS48_PORT_T1, MCS48_PORT_T1) AM_READ(helifire_8035_t1_r)
-	AM_RANGE(MCS48_PORT_P2, MCS48_PORT_P2) AM_READ(helifire_8035_p2_r)
+	AM_RANGE(I8039_t0, I8039_t0) AM_READ(helifire_8035_t0_r)
+	AM_RANGE(I8039_t1, I8039_t1) AM_READ(helifire_8035_t1_r)
+	AM_RANGE(I8039_p2, I8039_p2) AM_READ(helifire_8035_p2_r)
 
 	AM_RANGE(0x00, 0x7f) AM_READ(helifire_8035_external_ram_r)
 
-	AM_RANGE(MCS48_PORT_P1, MCS48_PORT_P1) AM_WRITE(helifire_dac_w)
-	AM_RANGE(MCS48_PORT_P2, MCS48_PORT_P2) AM_WRITE(helifire_sound_ctrl_w)
+	AM_RANGE(I8039_p1, I8039_p1) AM_WRITE(helifire_dac_w)
+	AM_RANGE(I8039_p2, I8039_p2) AM_WRITE(helifire_sound_ctrl_w)
 ADDRESS_MAP_END
 
 
 MACHINE_DRIVER_START( spacefev_sound )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("audiocpu", I8035, 6000000)
-	MDRV_CPU_PROGRAM_MAP(n8080_sound_cpu_map)
-	MDRV_CPU_IO_MAP(n8080_sound_io_map)
+	MDRV_CPU_ADD(I8035, 6000000)
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP(n8080_sound_cpu_map, 0)
+	MDRV_CPU_IO_MAP(n8080_sound_io_map, 0)
 
 	MDRV_MACHINE_RESET(spacefev_sound)
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 
-	MDRV_SOUND_ADD("sn", SN76477, 0)
+	MDRV_SOUND_ADD(SN76477, 0)
 	MDRV_SOUND_CONFIG(spacefev_sn76477_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.35)
 MACHINE_DRIVER_END
@@ -570,19 +568,20 @@ MACHINE_DRIVER_END
 MACHINE_DRIVER_START( sheriff_sound )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("audiocpu", I8035, 6000000)
-	MDRV_CPU_PROGRAM_MAP(n8080_sound_cpu_map)
-	MDRV_CPU_IO_MAP(n8080_sound_io_map)
+	MDRV_CPU_ADD(I8035, 6000000)
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP(n8080_sound_cpu_map, 0)
+	MDRV_CPU_IO_MAP(n8080_sound_io_map, 0)
 
 	MDRV_MACHINE_RESET(sheriff_sound)
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 
-	MDRV_SOUND_ADD("sn", SN76477, 0)
+	MDRV_SOUND_ADD(SN76477, 0)
 	MDRV_SOUND_CONFIG(sheriff_sn76477_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.35)
 MACHINE_DRIVER_END
@@ -591,15 +590,16 @@ MACHINE_DRIVER_END
 MACHINE_DRIVER_START( helifire_sound )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("audiocpu", I8035, 6000000)
-	MDRV_CPU_PROGRAM_MAP(n8080_sound_cpu_map)
-	MDRV_CPU_IO_MAP(helifire_sound_io_map)
+	MDRV_CPU_ADD(I8035, 6000000)
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP(n8080_sound_cpu_map, 0)
+	MDRV_CPU_IO_MAP(helifire_sound_io_map, 0)
 
 	MDRV_MACHINE_RESET(helifire_sound)
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 MACHINE_DRIVER_END

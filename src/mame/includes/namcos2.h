@@ -70,7 +70,6 @@ enum
 	NAMCONB1_NEBULRAY,
 	NAMCONB1_GUNBULET,
 	NAMCONB1_GSLGR94U,
-	NAMCONB1_GSLGR94J,
 	NAMCONB1_SWS95,
 	NAMCONB1_SWS96,
 	NAMCONB1_SWS97,
@@ -108,7 +107,7 @@ extern UINT16 *namcos2_sprite_ram;
 WRITE16_HANDLER( namcos2_sprite_ram_w );
 READ16_HANDLER( namcos2_sprite_ram_r );
 
-int namcos2_GetPosIrqScanline( running_machine *machine );
+int namcos2_GetPosIrqScanline( void );
 
 WRITE16_HANDLER( namcos2_gfx_ctrl_w );
 READ16_HANDLER( namcos2_gfx_ctrl_r );
@@ -146,8 +145,8 @@ READ16_HANDLER( namcos2_flap_prot_r );
 /**************************************************************/
 /*  EEPROM memory function handlers                           */
 /**************************************************************/
-#define NAMCOS2_68K_eeprom_W	namcos2_68k_eeprom_w
-#define NAMCOS2_68K_eeprom_R	namcos2_68k_eeprom_r
+#define NAMCOS2_68K_EEPROM_W	namcos2_68k_eeprom_w
+#define NAMCOS2_68K_EEPROM_R	namcos2_68k_eeprom_r
 NVRAM_HANDLER( namcos2 );
 WRITE16_HANDLER( namcos2_68k_eeprom_w );
 READ16_HANDLER( namcos2_68k_eeprom_r );
@@ -165,6 +164,7 @@ WRITE16_HANDLER( namcos2_68k_serial_comms_ram_w );
 READ16_HANDLER( namcos2_68k_serial_comms_ctrl_r );
 WRITE16_HANDLER( namcos2_68k_serial_comms_ctrl_w );
 
+extern UINT16  namcos2_68k_serial_comms_ctrl[];
 extern UINT16 *namcos2_68k_serial_comms_ram;
 
 /**************************************************************/
@@ -186,6 +186,10 @@ WRITE16_HANDLER( namcos2_68k_key_w );
 #define NAMCOS2_C148_SERIRQ 	6		/* 0x1cc000 */
 #define NAMCOS2_C148_VBLANKIRQ	7		/* 0x1ce000 */
 
+extern UINT16 namcos2_68k_master_C148[];
+extern UINT16 namcos2_68k_slave_C148[];
+extern UINT16 namcos2_68k_gpu_C148[];
+
 WRITE16_HANDLER( namcos2_68k_master_C148_w );
 READ16_HANDLER( namcos2_68k_master_C148_r );
 INTERRUPT_GEN( namcos2_68k_master_vblank );
@@ -198,26 +202,24 @@ WRITE16_HANDLER( namcos2_68k_gpu_C148_w );
 READ16_HANDLER( namcos2_68k_gpu_C148_r );
 INTERRUPT_GEN( namcos2_68k_gpu_vblank );
 
-void namcos2_adjust_posirq_timer( running_machine *machine, int scanline );
-
 /**************************************************************/
 /* MASTER CPU RAM MEMORY                                      */
 /**************************************************************/
 
-#define NAMCOS2_68K_MASTER_RAM_W	SMH_BANK(3)
-#define NAMCOS2_68K_MASTER_RAM_R	SMH_BANK(3)
+#define NAMCOS2_68K_MASTER_RAM_W	SMH_BANK3
+#define NAMCOS2_68K_MASTER_RAM_R	SMH_BANK3
 
 /**************************************************************/
 /* SLAVE CPU RAM MEMORY                                       */
 /**************************************************************/
 
-#define NAMCOS2_68K_SLAVE_RAM_W 	SMH_BANK(4)
-#define NAMCOS2_68K_SLAVE_RAM_R 	SMH_BANK(4)
+#define NAMCOS2_68K_SLAVE_RAM_W 	SMH_BANK4
+#define NAMCOS2_68K_SLAVE_RAM_R 	SMH_BANK4
 
 /**************************************************************/
 /*                                                            */
 /**************************************************************/
-#define BANKED_SOUND_ROM_R		SMH_BANK(6)
+#define BANKED_SOUND_ROM_R		SMH_BANK6
 #define CPU3_ROM1				6			/* Bank number */
 
 /**************************************************************/

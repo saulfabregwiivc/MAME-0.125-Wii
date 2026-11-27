@@ -20,6 +20,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "realbrk.h"
 
 //UINT16 *realbrk_vram_0, *realbrk_vram_1, *realbrk_vram_2, *realbrk_vregs;
@@ -36,7 +37,7 @@ WRITE16_HANDLER( realbrk_flipscreen_w )
 		coin_counter_w(0,	data & 0x0001);
 		coin_counter_w(1,	data & 0x0004);
 
-		flip_screen_set(space->machine, 	data & 0x0080);
+		flip_screen_set(	data & 0x0080);
 	}
 
 	if (ACCESSING_BITS_8_15)
@@ -153,18 +154,18 @@ WRITE16_HANDLER( realbrk_vram_2_w )
 VIDEO_START(realbrk)
 {
 	/* Backgrounds */
-	tilemap_0 = tilemap_create(machine, get_tile_info_0, tilemap_scan_rows, 16, 16, 0x40, 0x20);
-	tilemap_1 = tilemap_create(machine, get_tile_info_1, tilemap_scan_rows, 16, 16, 0x40, 0x20);
+	tilemap_0 = tilemap_create(get_tile_info_0, tilemap_scan_rows, 16, 16, 0x40, 0x20);
+	tilemap_1 = tilemap_create(get_tile_info_1, tilemap_scan_rows, 16, 16, 0x40, 0x20);
 
 	/* Text */
-	tilemap_2 = tilemap_create(machine, get_tile_info_2, tilemap_scan_rows,  8,  8, 0x40, 0x20);
+	tilemap_2 = tilemap_create(get_tile_info_2, tilemap_scan_rows,  8,  8, 0x40, 0x20);
 
 	tilemap_set_transparent_pen(tilemap_0,0);
 	tilemap_set_transparent_pen(tilemap_1,0);
 	tilemap_set_transparent_pen(tilemap_2,0);
 
-	tmpbitmap0 = auto_bitmap_alloc(machine,32,32, video_screen_get_format(machine->primary_screen));
-	tmpbitmap1 = auto_bitmap_alloc(machine,32,32, video_screen_get_format(machine->primary_screen));
+	tmpbitmap0 = auto_bitmap_alloc(32,32, video_screen_get_format(machine->primary_screen));
+	tmpbitmap1 = auto_bitmap_alloc(32,32, video_screen_get_format(machine->primary_screen));
 }
 
 /***************************************************************************
@@ -222,8 +223,8 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 	rectangle spritetile_clip;
 	spritetile_clip.min_x = 0;
 	spritetile_clip.min_y = 0;
-	spritetile_clip.max_x = 31;
-	spritetile_clip.max_y = 31;
+	spritetile_clip.max_x = 32;
+	spritetile_clip.max_y = 32;
 
 	for ( offs = 0x3000/2; offs < 0x3600/2; offs += 2/2 )
 	{
@@ -262,8 +263,8 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		xdim	=		((zoom & 0x00ff) >> 0) << (16-6+4);
 		ydim	=		((zoom & 0xff00) >> 8) << (16-6+4);
 
-		if (flip_screen_x_get(machine))	{	flipx = !flipx;		sx = (max_x << 16) - sx - xnum * xdim;	}
-		if (flip_screen_y_get(machine))	{	flipy = !flipy;		sy = (max_y << 16) - sy - ynum * ydim;	}
+		if (flip_screen_x_get())	{	flipx = !flipx;		sx = (max_x << 16) - sx - xnum * xdim;	}
+		if (flip_screen_y_get())	{	flipy = !flipy;		sy = (max_y << 16) - sy - ynum * ydim;	}
 
 		if (flipx)	{ xstart = xnum-1;  xend = -1;    xinc = -1; }
 		else		{ xstart = 0;       xend = xnum;  xinc = +1; }
@@ -297,14 +298,15 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 				// buffer the tile and rotate it into bitmap
 				if( rot )
 				{
-					bitmap_fill( tmpbitmap0, &spritetile_clip , 0);
-					bitmap_fill( tmpbitmap1, &spritetile_clip , 0);
-					drawgfxzoom_transpen(	tmpbitmap0,&spritetile_clip,machine->gfx[gfx],
+					fillbitmap( tmpbitmap0, 0, &spritetile_clip );
+					fillbitmap( tmpbitmap1, 0, &spritetile_clip );
+					drawgfxzoom(	tmpbitmap0,machine->gfx[gfx],
 									code++,
 									color,
 									flipx, flipy,
 									0,0,
-									(rot & 1 ? scaley : scalex) << 12, (rot & 1 ? scalex : scaley) << 12,0);
+									&spritetile_clip,TRANSPARENCY_PEN,0,
+									(rot & 1 ? scaley : scalex) << 12, (rot & 1 ? scalex : scaley) << 12);
 
 					// peek at the unrotated sprite
 					// copybitmap_trans( bitmap,tmpbitmap0, 0,0, 50+(x * xdim/0x10000),50+(y * ydim/0x10000), cliprect, 0 );
@@ -313,14 +315,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 				switch( rot )
 				{
 					case 0x10: // rot 90
-						copyrozbitmap_trans( tmpbitmap1, NULL, tmpbitmap0,
+						copyrozbitmap( tmpbitmap1, tmpbitmap0,
 							(UINT32)0<<16,
 							(UINT32)16<<16,
 							0 << 16,
 							-1 << 16,
 							1 << 16,
 							0 << 16,
-							0, 0 );
+							0, cliprect, TRANSPARENCY_PEN, 0, 0 );
 
 							currx = (sx - (y+1) * ydim) / 0x10000;
 							curry = (sy + x * xdim) / 0x10000;
@@ -329,14 +331,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 						break;
 
 					case 0x20: // rot 180
-						copyrozbitmap_trans( tmpbitmap1, NULL, tmpbitmap0,
+						copyrozbitmap( tmpbitmap1, tmpbitmap0,
 							(UINT32)16<<16,
 							(UINT32)16<<16,
 							-1 << 16,
 							0 << 16,
 							0 << 16,
 							-1 << 16,
-							0, 0 );
+							0, cliprect, TRANSPARENCY_PEN, 0, 0 );
 
 							currx = (sx - (x+1) * xdim) / 0x10000;
 							curry = (sy - (y+1) * ydim) / 0x10000;
@@ -345,14 +347,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 						break;
 
 					case 0x30: // rot 270
-						copyrozbitmap_trans( tmpbitmap1, NULL, tmpbitmap0,
+						copyrozbitmap( tmpbitmap1, tmpbitmap0,
 							(UINT32)16<<16,
 							(UINT32)0<<16,
 							0 << 16,
 							1 << 16,
 							-1 << 16,
 							0 << 16,
-							0, 0 );
+							0, cliprect, TRANSPARENCY_PEN, 0, 0 );
 
 							currx = (sx + y * ydim) / 0x10000;
 							curry = (sy - (x+1) * xdim) / 0x10000;
@@ -361,12 +363,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 						break;
 
 					default:
-						drawgfxzoom_transpen(	bitmap,cliprect,machine->gfx[gfx],
+						drawgfxzoom(	bitmap,machine->gfx[gfx],
 										code++,
 										color,
 										flipx, flipy,
 										currx, curry,
-										scalex << 12, scaley << 12,0);
+										cliprect,TRANSPARENCY_PEN,0,
+										scalex << 12, scaley << 12);
 						break;
 				}
 
@@ -377,12 +380,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 /* DaiDaiKakumei */
 /* layer : 0== bghigh<spr    1== bglow<spr<bghigh     2==spr<bglow    3==boarder */
-static void dai2kaku_draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect, int layer)
+static void dai2kaku_draw_sprites( bitmap_t *bitmap,const rectangle *cliprect, int layer)
 {
 	int offs;
 
-	int max_x = video_screen_get_width(machine->primary_screen);
-	int max_y = video_screen_get_height(machine->primary_screen);
+	int max_x = video_screen_get_width(Machine->primary_screen);
+	int max_y = video_screen_get_height(Machine->primary_screen);
 
 	for ( offs = 0x3000/2; offs < 0x3600/2; offs += 2/2 )
 	{
@@ -422,8 +425,8 @@ static void dai2kaku_draw_sprites(running_machine *machine, bitmap_t *bitmap,con
 		xdim	=		((zoom & 0x00ff) >> 0) << (16-6+4);
 		ydim	=		((zoom & 0xff00) >> 8) << (16-6+4);
 
-		if (flip_screen_x_get(machine))	{	flipx = !flipx;		sx = (max_x << 16) - sx - xnum * xdim;	}
-		if (flip_screen_y_get(machine))	{	flipy = !flipy;		sy = (max_y << 16) - sy - ynum * ydim;	}
+		if (flip_screen_x_get())	{	flipx = !flipx;		sx = (max_x << 16) - sx - xnum * xdim;	}
+		if (flip_screen_y_get())	{	flipy = !flipy;		sy = (max_y << 16) - sy - ynum * ydim;	}
 
 		if (flipx)	{ xstart = xnum-1;  xend = -1;    xinc = -1; }
 		else		{ xstart = 0;       xend = xnum;  xinc = +1; }
@@ -441,12 +444,13 @@ static void dai2kaku_draw_sprites(running_machine *machine, bitmap_t *bitmap,con
 				int scalex = (sx + (x + 1) * xdim) / 0x10000 - currx;
 				int scaley = (sy + (y + 1) * ydim) / 0x10000 - curry;
 
-				drawgfxzoom_transpen(	bitmap,cliprect,machine->gfx[gfx],
+				drawgfxzoom(	bitmap,Machine->gfx[gfx],
 								code++,
 								color,
 								flipx, flipy,
 								currx, curry,
-								scalex << 12, scaley << 12,0);
+								cliprect,TRANSPARENCY_PEN,0,
+								scalex << 12, scaley << 12);
 			}
 		}
 	}
@@ -502,22 +506,22 @@ VIDEO_UPDATE(realbrk)
 	tilemap_set_scrollx(tilemap_1, 0, realbrk_vregs[0x6/2]);
 
 #ifdef MAME_DEBUG
-if ( input_code_pressed(screen->machine, KEYCODE_Z) )
+if ( input_code_pressed(KEYCODE_Z) )
 {	int msk = 0;
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
-	if (input_code_pressed(screen->machine, KEYCODE_E))	msk |= 4;
-	if (input_code_pressed(screen->machine, KEYCODE_A))	msk |= 8;
+	if (input_code_pressed(KEYCODE_Q))	msk |= 1;
+	if (input_code_pressed(KEYCODE_W))	msk |= 2;
+	if (input_code_pressed(KEYCODE_E))	msk |= 4;
+	if (input_code_pressed(KEYCODE_A))	msk |= 8;
 	if (msk != 0) layers_ctrl &= msk;	}
 #endif
 
 	if (disable_video)
 	{
-		bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+		fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 		return 0;
 	}
 	else
-		bitmap_fill(bitmap,cliprect,realbrk_vregs[0xc/2] & 0x7fff);
+		fillbitmap(bitmap,realbrk_vregs[0xc/2] & 0x7fff,cliprect);
 
 	if (layers_ctrl & 2)	tilemap_draw(bitmap,cliprect,tilemap_1,0,0);
 	if (layers_ctrl & 1)	tilemap_draw(bitmap,cliprect,tilemap_0,0,0);
@@ -570,27 +574,27 @@ VIDEO_UPDATE(dai2kaku)
 	tilemap_set_scrolly( tilemap_1, 0, bgy1 );
 
 #ifdef MAME_DEBUG
-if ( input_code_pressed(screen->machine, KEYCODE_Z) )
+if ( input_code_pressed(KEYCODE_Z) )
 {	int msk = 0;
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
-	if (input_code_pressed(screen->machine, KEYCODE_E))	msk |= 4;
-	if (input_code_pressed(screen->machine, KEYCODE_A))	msk |= 8;
+	if (input_code_pressed(KEYCODE_Q))	msk |= 1;
+	if (input_code_pressed(KEYCODE_W))	msk |= 2;
+	if (input_code_pressed(KEYCODE_E))	msk |= 4;
+	if (input_code_pressed(KEYCODE_A))	msk |= 8;
 	if (msk != 0) layers_ctrl &= msk;	}
 #endif
 
 	if (disable_video)
 	{
-		bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+		fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 		return 0;
 	}
 	else
-		bitmap_fill(bitmap,cliprect,realbrk_vregs[0xc/2] & 0x7fff);
+		fillbitmap(bitmap,realbrk_vregs[0xc/2] & 0x7fff,cliprect);
 
 
 
 	// spr 0
-	if (layers_ctrl & 8)	dai2kaku_draw_sprites(screen->machine,bitmap,cliprect,2);
+	if (layers_ctrl & 8)	dai2kaku_draw_sprites(bitmap,cliprect,2);
 
 	// bglow
 	if( realbrk_vregs[8/2] & (0x8000)){
@@ -600,7 +604,7 @@ if ( input_code_pressed(screen->machine, KEYCODE_Z) )
 	}
 
 	// spr 1
-	if (layers_ctrl & 8)	dai2kaku_draw_sprites(screen->machine,bitmap,cliprect,1);
+	if (layers_ctrl & 8)	dai2kaku_draw_sprites(bitmap,cliprect,1);
 
 	// bghigh
 	if( realbrk_vregs[8/2] & (0x8000)){
@@ -610,7 +614,7 @@ if ( input_code_pressed(screen->machine, KEYCODE_Z) )
 	}
 
 	// spr 2
-	if (layers_ctrl & 8)	dai2kaku_draw_sprites(screen->machine,bitmap,cliprect,0);
+	if (layers_ctrl & 8)	dai2kaku_draw_sprites(bitmap,cliprect,0);
 
 	// fix
 	if (layers_ctrl & 4)	tilemap_draw(bitmap,cliprect,tilemap_2,0,0);

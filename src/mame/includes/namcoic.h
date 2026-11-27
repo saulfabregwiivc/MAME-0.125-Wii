@@ -91,7 +91,7 @@ C102 - Controls CPU access to ROZ Memory Area.
 /*----------- defined in drivers/namcoic.c -----------*/
 
 void namco_tilemap_init(
-		running_machine *machine, int gfxbank, void *pMaskROM,
+		int gfxbank, void *pMaskROM,
 		void (*cb)( UINT16 code, int *gfx, int *mask) );
 void namco_tilemap_draw( bitmap_t *bitmap, const rectangle *cliprect, int pri );
 void namco_tilemap_invalidate( void );
@@ -121,7 +121,7 @@ void namcos2_draw_sprites_metalhawk(running_machine *machine, bitmap_t *bitmap, 
 /* C355 Motion Object Emulation */
 
 /* for palXOR, supply either 0x0 (normal) or 0xf (palette mapping reversed) */
-void namco_obj_init( running_machine *machine, int gfxbank, int palXOR, int (*code2tile)( int code ) );
+void namco_obj_init( int gfxbank, int palXOR, int (*code2tile)( int code ) );
 void namco_obj_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int pri );
 
 WRITE16_HANDLER( namco_obj16_w );
@@ -141,11 +141,13 @@ READ32_HANDLER( namco_spritepos32_r );
 /***********************************************************************************/
 /* C169 ROZ Layer Emulation */
 
-void namco_roz_init( running_machine *machine, int gfxbank, const char *maskregion );
+void namco_roz_init( int gfxbank, int maskregion );
 void namco_roz_draw( bitmap_t *bitmap, const rectangle *cliprect, int pri );
 
 READ16_HANDLER( namco_rozcontrol16_r );
 WRITE16_HANDLER( namco_rozcontrol16_w );
+READ16_HANDLER( namco_rozbank16_r );
+WRITE16_HANDLER( namco_rozbank16_w );
 READ16_HANDLER( namco_rozvideoram16_r );
 WRITE16_HANDLER( namco_rozvideoram16_w );
 

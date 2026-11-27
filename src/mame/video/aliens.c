@@ -53,14 +53,14 @@ static void sprite_callback(int *code,int *color,int *priority_mask,int *shadow)
 
 VIDEO_START( aliens )
 {
-	paletteram = auto_alloc_array(machine, UINT8, 0x400);
+	paletteram = auto_malloc(0x400);
 
 	layer_colorbase[0] = 0;
 	layer_colorbase[1] = 4;
 	layer_colorbase[2] = 8;
 	sprite_colorbase = 16;
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tile_callback);
-	K051960_vh_start(machine,"gfx2",NORMAL_PLANE_ORDER,sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,NORMAL_PLANE_ORDER,sprite_callback);
 }
 
 
@@ -75,12 +75,12 @@ VIDEO_UPDATE( aliens )
 {
 	K052109_tilemap_update();
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,layer_colorbase[1] * 16);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,layer_colorbase[1] * 16,cliprect);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[1],0,1);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[2],0,2);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[0],0,4);
 
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,-1,-1);
+	K051960_sprites_draw(bitmap,cliprect,-1,-1);
 	return 0;
 }

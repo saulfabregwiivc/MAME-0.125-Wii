@@ -1,10 +1,10 @@
 #include "driver.h"
 #include "video/konamiic.h"
 
-#define SPRITEROM_MEM_REGION "gfx1"
-#define ZOOMROM0_MEM_REGION "gfx2"
-#define ZOOMROM1_MEM_REGION "gfx3"
-#define ZOOMROM2_MEM_REGION "gfx4"
+#define SPRITEROM_MEM_REGION REGION_GFX1
+#define ZOOMROM0_MEM_REGION REGION_GFX2
+#define ZOOMROM1_MEM_REGION REGION_GFX3
+#define ZOOMROM2_MEM_REGION REGION_GFX4
 
 static int sprite_colorbase, zoom_colorbase[3];
 static int bank0,bank1,bank2;
@@ -97,19 +97,19 @@ WRITE16_HANDLER( ultraman_gfxctrl_w )
 		if (bank0 != ((data & 0x02) >> 1))
 		{
 			bank0 = (data & 0x02) >> 1;
-			tilemap_mark_all_tiles_dirty_all(space->machine);	/* should mark only zoom0 */
+			tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);	/* should mark only zoom0 */
 		}
 		K051316_wraparound_enable(1,data & 0x04);
 		if (bank1 != ((data & 0x08) >> 3))
 		{
 			bank1 = (data & 0x08) >> 3;
-			tilemap_mark_all_tiles_dirty_all(space->machine);	/* should mark only zoom1 */
+			tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);	/* should mark only zoom1 */
 		}
 		K051316_wraparound_enable(2,data & 0x10);
 		if (bank2 != ((data & 0x20) >> 5))
 		{
 			bank2 = (data & 0x20) >> 5;
-			tilemap_mark_all_tiles_dirty_all(space->machine);	/* should mark only zoom2 */
+			tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);	/* should mark only zoom2 */
 		}
 		coin_counter_w(0, data & 0x40);
 		coin_counter_w(1, data & 0x80);
@@ -128,8 +128,8 @@ VIDEO_UPDATE( ultraman )
 {
 	K051316_zoom_draw_2(bitmap,cliprect,0,0);
 	K051316_zoom_draw_1(bitmap,cliprect,0,0);
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,0,0);
+	K051960_sprites_draw(bitmap,cliprect,0,0);
 	K051316_zoom_draw_0(bitmap,cliprect,0,0);
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,1,1);
+	K051960_sprites_draw(bitmap,cliprect,1,1);
 	return 0;
 }

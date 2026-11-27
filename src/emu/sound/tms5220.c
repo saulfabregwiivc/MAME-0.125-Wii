@@ -1,6 +1,6 @@
 /**********************************************************************************************
 
-     TMS5200/5220 simulator
+     TMS5220 simulator
 
      Written for MAME by Frank Palazzolo
      With help from Neill Corlett
@@ -10,155 +10,11 @@
      Chirp/excitation table fixes by Lord Nightmare
      Various fixes by Lord Nightmare
      Modularization by Lord Nightmare
-     Sub-interpolation-cycle parameter updating added by Lord Nightmare
-
-     Much information regarding these lpc encoding comes from US patent 4,209,844
-     US patent 4,331,836 describes the complete 51xx chip
-     US patent 4,335,277 describes the complete 52xx chip
-     Special Thanks to Larry Brantingham for answering questions regarding the chip details
-
-   TMS5200/TMS5220/TMS5220C:
-
-                 +-----------------+
-        D7(d0)   |  1           28 |  /RS
-        ADD1     |  2           27 |  /WS
-        ROMCLK   |  3           26 |  D6(d1)
-        VDD(-5)  |  4           25 |  ADD2
-        VSS(+5)  |  5           24 |  D5(d2)
-        OSC      |  6           23 |  ADD4
-        T11      |  7           22 |  D4(d3)
-        SPKR     |  8           21 |  ADD8/DATA
-        I/O      |  9           20 |  TEST
-        PROMOUT  | 10           19 |  D3(d4)
-        VREF(GND)| 11           18 |  /READY
-        D2(d5)   | 12           17 |  /INT
-        D1(d6)   | 13           16 |  M1
-        D0(d7)   | 14           15 |  M0
-                 +-----------------+
-Note the standard naming for d* data bits with 7 as MSB and 0 as LSB is in lowercase.
-TI's naming has D7 as LSB and D0 as MSB and is in uppercase
-
-TODO:
-    Implement a ready callback for pc interfaces
-    - this will be quite a challenge since for it to be really accurate
-      the whole emulation has to run in sync (lots of timers) with the
-      cpu cores.
-    If a command is still executing, /READY will be kept high until the command has
-    finished if the next command is written.
-    TMS5220C: see below.
-    tomcat has a 5220 which is not hooked up at all
-
-Notes:
-    Looping has the tms5220 hookep up directly to the cpu. However currently the
-    tms9900 cpu core does not support a ready line.
-
-    Email from Lord Nightmare having a lot more detail follows:
-
-    Yes, there is at least two more differences:
-The 5220 is 'noisier' when playing unvoiced frames than the 5220C is; I
-think the 5220C may use a different energy table (or use one value lower
-in the normal energy table) than the 5220 does, possibly only when
-playing unvoiced frames, but I can't prove this without a decap; the
-5220C's PROMOUT pin (for dumping the lpc tables as played) is
-nonfunctional due to changed design or a die bug.
-In addition, the NOP commands on the FIFO interface have been changed
-and data passed in the low bits has a meaning regarding frame length:
-commands :
-(lsb is right, msb is left; x means don't care)
-x0x0xbcc : (5220: NOP) (5220C: select frame length by cc, and b selects
-whether every frame is preceeded by 2 bits to select the frame length
-(instead of using the value set by cc)) (default is 00 for frame length
-(200 samples) and 0 for whether the preceeding 2 bits are enabled (off))
-x001xxxx: sends eight read bit commands (M0 high M1 low) to VSM and
-reads the resulting bits serially into a temporary register, which
-becomes readable as the next byte read from the tms52xx once ready goes
-active.
-
-Note the bit order of the byte read from the TMS52xx is BACKWARDS as
-compared to the actual data order as in the rom on the VSM chips! This
-was IMHO a rather silly design decision of TI. (I asked Larry
-Brantingham about this but he wasn't involved with the TMS52xx chips,
-just the 5100)
-There's ASCII data in the TI 99/4 speech module VSMs which has the bit
-order reversed on purpose because of this!
-
-x011xxxx: sends a read and branch command (M0 high, M1 high) to force
-VSM to set its data pointer to whatever the data is at its current
-pointer location is)
-x100aaaa: send a load address command (M0 low M1 high) to vsm with the 4
-'a' bits
-x101xxxx: 'speak' begins speaking from current address in the data
-pointer of the vsms
-x110xxxx: 'speak external' begins speaking from the 16 byte fifo
-x111xxxx: resets the speech synthesis core immediately; clears the bit
-offset counter in the fifo to the nearest byte 'forward ', but does NOT
-clear the fifo, annoyingly!
-
-Its also possible but inconclusive that the chirp table was changed.
-The LPC tables between the 5220 and 5220C are MOSTLY the same of not
-completely so, but as mentioned above the energy table has some sort of
-difference.
-
-
-As for which games used which chips, from the TMS5220 wikipedia page:
-
-TMS5200 AKA TMC0285: (1981 to 1983ish when supplies ran low)
-    Arcade: Zaccaria's 'money money' and 'jack rabbit'; Bally/Midway's
-'Discs of Tron' (all environmental cabs and a few upright cabs; the code
-exists on all versions for the speech though, and upright cabs can be
-upgraded to add it by hacking on a 'Squawk & Talk' pinball speech board
-(which is also TMS5200 based) with a few modded components)
-    Pinball: All Bally/Midway machines which uses the 'Squawk & Talk' board.
-    Home computer: TI 99/4 PHP1500 Speech module (along with two VSM
-serial chips); Street Electronics Corp.'s Apple II 'Echo 2' Speech
-synthesizer (early cards only)
-
-TMS5220: (mostly on things made between 1982 and 1984-1985 when supplies
-ran low)
-    Arcade: Bally/Midway's 'NFL Football'; Atari's 'Star Wars',
-'Firefox', 'Return of the Jedi', 'Road Runner', 'The Empire Strikes
-Back' (all verified with schematics); Venture Line's 'Looping' and 'Sky
-Bumper' (need verify for both); Olympia's 'Portraits' (need verify);
-Exidy's 'Victory' and 'Victor Banana' (need verify for both)
-    Pinball: Several (don't know names offhand, have not checked schematics)
-    Home computer: Street Electronics Corp.'s Apple II 'Echo 2' Speech
-synthesizer (later cards only); Texas Instruments' 'Speak and Learn'
-scanner wand unit.
-
-TMS5220C AKA TSP5220C: (on stuff made from 1984 to 1992 or so)
-    Arcade: Atari's 'Indiana Jones and the Temple of Doom', '720',
-'Gauntlet', 'Gauntlet II', 'A.P.B.', 'Paperboy', 'RoadBlasters',
-'Vindicators Pt II'(verify?), and 'Escape from the Planet of the Robot
-Monsters' (all verified except for vindicators pt 2)
-    Pinball: Several (less common than the tms5220? (not sure about
-this), mostly on later pinballs with LPC speech)
-    Home computer: Street Electronics Corp.'s 'ECHO' parallel/hobbyist
-module (6511 based), IBM PS/2 Speech adapter (parallel port connection
-device), PES Speech adapter (serial port connection)
-
 
 ***********************************************************************************************/
 
 #include "sndintrf.h"
-#include "streams.h"
 #include "tms5220.h"
-
-
-#define VERBOSE (0)
-#define LOG(x) do { if (VERBOSE) logerror x; } while (0)
-
-#define MAX_SAMPLE_CHUNK	512
-#define FIFO_SIZE 16
-
-
-enum _tms5220_variant
-{
-	variant_tms5220c,	/* TMS5220_IS_TMS5220C  TMS5220_IS_TSP5220C */
-	variant_tms5220,	/* TMS5220_IS_TMS5220 */
-	variant_tmc0285		/* TMS5220_IS_TMS5200, TMS5220_IS_CD2501 */
-};
-typedef enum _tms5220_variant tms5220_variant;
-
 
 
 /* Pull in the ROM tables */
@@ -172,13 +28,18 @@ typedef enum _tms5220_variant tms5220_variant;
 */
 
 
-typedef struct _tms5220_state tms5220_state;
-struct _tms5220_state
-{
-	/* callbacks */
-	devcb_resolved_write_line	irq_func;
+#ifndef TRUE
+	#define TRUE 1
+#endif
+#ifndef FALSE
+	#define FALSE 0
+#endif
 
+
+struct tms5220
+{
 	/* these contain data that describes the 128-bit data FIFO */
+	#define FIFO_SIZE 16
 	UINT8 fifo[FIFO_SIZE];
 	UINT8 fifo_head;
 	UINT8 fifo_tail;
@@ -203,6 +64,9 @@ struct _tms5220_state
 	UINT8 buffer_empty;		/* FIFO is empty*/
 	UINT8 irq_pin;			/* state of the IRQ pin (output) */
 
+	void (*irq_func)(int state); /* called when the state of the IRQ pin changes */
+
+
 	/* these contain data describing the current and previous voice frames */
 	UINT16 old_energy;
 	UINT16 old_pitch;
@@ -224,9 +88,9 @@ struct _tms5220_state
 
 	UINT16 previous_energy;         /* needed for lattice filter to match patent */
 
-	UINT8 interp_count;		/* number of samples within each sub-interpolation period, ranges from 0-24 */
-	UINT8 sample_count;		/* number of samples within the ENTIRE interpolation period, ranges from 0-199 */
-	UINT16 pitch_count;		/* pitch counter; provides chirp rom address */
+	UINT8 interp_count;		/* number of interp periods (0-7) */
+	UINT8 sample_count;		/* sample number within interp (0-24) */
+	UINT16 pitch_count;
 
 	INT32 u[11];
 	INT32 x[10];
@@ -235,132 +99,223 @@ struct _tms5220_state
 	INT8 excitation_data;
 
 	/* R Nabet : These have been added to emulate speech Roms */
+	int (*read_callback)(int count);
+	void (*load_address_callback)(int data);
+	void (*read_and_branch_callback)(void);
 	UINT8 schedule_dummy_read;			/* set after each load address, so that next read operation
                                               is preceded by a dummy read */
 
 	UINT8 data_register;				/* data register, used by read command */
 	UINT8 RDB_flag;					/* whether we should read data register or status register */
 
-	/* io_ready: page 3 of the datasheet specifies that READY will be asserted until
-     * data is available or processed by the system.
-     */
-
-	UINT8 io_ready;
-
-	/* flag for "true" timing involving rs/ws */
-
-	UINT8 true_timing;
-
-	/* rsws - state, rs bit 1, ws bit 0 */
-	UINT8 rs_ws;
-	UINT8 read_latch;
-	UINT8 write_latch;
-
 	/* flag for variant tmc0285/tms5200 emulation */
-	/* The TMC0285 AKA TMS5200 is an earlier variant of the TMS5220 used in
+	/* The TMC0285 AKA TMS5200 is an early variant of the TMS5220 used in
        the early releases of the Speech Module for the TI-99/4(a) computer,
        in Zaccaria's 'Money Money', and in a few other places.
-       The TMS5200 has a different set of LPC coefficients, and a different
-       chirp table than the 5220 (which is not yet dumped)
-       Due to the vast superiority of the quality of the TMS5220, TI may have
-       sold the remaining stocks of TMS5200s at a discount, and provided a
-       special encoder to use the older tables.
-       Other than those differences, the two chips are identical.
-       Another variant of the TMS5220 is the TMS5220C/TSP5220C, which replaces
-       the X0X0 'NOP' opcode with an opcode to select the number of
-       interpolations per frame to either be defined at each frame, or be fixed
-       at either 8, 6, 4, or 2. The TMS5200/5220 is always fixed at 8.
+       The TMS5200 has a bug in its state machine PLA which causes it to
+       incorrectly use the LPC K3 parameter table for both K3 and K4.
+       (the chip has the unused K4 parameter in its internal ROM, but it is
+       never accessed due to the PLA bug)
+       The bug was fixed in the quickly-released TMS5220.
+       TI may have sold the remaining stocks of TMS5200s at a discount, and
+       apparently provided a special encoder to work around the bug.
+       Other than the bug, the two chips are identical.
+       Another variant of the TMS5220 is the TMS5220C/TSP5220C, which adds
+       an additional opcode (to select the data rate).
      */
 	tms5220_variant variant;
     /* The TMS52xx has two different ways of providing output data: the
        analog speaker pin (which was usually used) and the Digital I/O pin.
-       The internal DAC used to feed the analog pin is only 8 bits, and has the
-       funny clipping/clamping logic, while the digital pin gives full 12? bit
-       resolution of the output data.
+       The internal DAC used to feed the analog pin is only 8 bits, while the
+       digital pin gives full 12? bit resolution to the output data.
      */
-	UINT8 digital_select;
-	const device_config *device;
-
-	const tms5220_interface *intf;
-	sound_stream *stream;
-	int clock;
+    UINT8 digital_select;
 };
 
 
-INLINE tms5220_state *get_safe_token(const device_config *device)
+/* Static function prototypes */
+static void process_command(struct tms5220 *tms);
+static int extract_bits(struct tms5220 *tms, int count);
+static int parse_frame(struct tms5220 *tms, int the_first_frame);
+static void check_buffer_low(struct tms5220 *tms);
+static void set_interrupt_state(struct tms5220 *tms, int state);
+static INT16 lattice_filter(void *chip);
+static INT16 clip_and_wrap(INT16 cliptemp);
+
+
+#define DEBUG_5220	0
+
+
+void *tms5220_create(int index)
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_TMS5220 ||
-		   sound_get_type(device) == SOUND_TMC0285 ||
-		   sound_get_type(device) == SOUND_TMS5200);
-	return (tms5220_state *)device->token;
+	struct tms5220 *tms;
+
+	tms = malloc_or_die(sizeof(*tms));
+	memset(tms, 0, sizeof(*tms));
+
+	state_save_register_item_array("tms5220", index, tms->fifo);
+	state_save_register_item("tms5220", index, tms->fifo_head);
+	state_save_register_item("tms5220", index, tms->fifo_tail);
+	state_save_register_item("tms5220", index, tms->fifo_count);
+	state_save_register_item("tms5220", index, tms->fifo_bits_taken);
+
+	state_save_register_item("tms5220", index, tms->tms5220_speaking);
+	state_save_register_item("tms5220", index, tms->speak_external);
+	state_save_register_item("tms5220", index, tms->talk_status);
+	state_save_register_item("tms5220", index, tms->first_frame);
+	state_save_register_item("tms5220", index, tms->last_frame);
+	state_save_register_item("tms5220", index, tms->buffer_low);
+	state_save_register_item("tms5220", index, tms->buffer_empty);
+	state_save_register_item("tms5220", index, tms->irq_pin);
+
+	state_save_register_item("tms5220", index, tms->old_energy);
+	state_save_register_item("tms5220", index, tms->old_pitch);
+	state_save_register_item_array("tms5220", index, tms->old_k);
+
+	state_save_register_item("tms5220", index, tms->new_energy);
+	state_save_register_item("tms5220", index, tms->new_pitch);
+	state_save_register_item_array("tms5220", index, tms->new_k);
+
+	state_save_register_item("tms5220", index, tms->current_energy);
+	state_save_register_item("tms5220", index, tms->current_pitch);
+	state_save_register_item_array("tms5220", index, tms->current_k);
+
+	state_save_register_item("tms5220", index, tms->target_energy);
+	state_save_register_item("tms5220", index, tms->target_pitch);
+	state_save_register_item_array("tms5220", index, tms->target_k);
+
+	state_save_register_item("tms5220", index, tms->previous_energy);
+
+	state_save_register_item("tms5220", index, tms->interp_count);
+	state_save_register_item("tms5220", index, tms->sample_count);
+	state_save_register_item("tms5220", index, tms->pitch_count);
+
+	state_save_register_item_array("tms5220", index, tms->u);
+	state_save_register_item_array("tms5220", index, tms->x);
+
+	state_save_register_item("tms5220", index, tms->RNG);
+	state_save_register_item("tms5220", index, tms->excitation_data);
+
+	state_save_register_item("tms5220", index, tms->schedule_dummy_read);
+	state_save_register_item("tms5220", index, tms->data_register);
+	state_save_register_item("tms5220", index, tms->RDB_flag);
+	state_save_register_item("tms5220", index, tms->digital_select);
+
+	return tms;
+}
+
+
+void tms5220_destroy(void *chip)
+{
+	free(chip);
+}
+
+/**********************************************************************************************
+
+     tms5220_reset -- resets the TMS5220
+
+***********************************************************************************************/
+
+void tms5220_reset_chip(void *chip)
+{
+	struct tms5220 *tms = chip;
+
+	/* initialize the FIFO */
+	/*memset(tms->fifo, 0, sizeof(tms->fifo));*/
+	tms->fifo_head = tms->fifo_tail = tms->fifo_count = tms->fifo_bits_taken = 0;
+
+	/* initialize the chip state */
+	/* Note that we do not actually clear IRQ on start-up : IRQ is even raised if tms->buffer_empty or tms->buffer_low are 0 */
+	tms->tms5220_speaking = tms->speak_external = tms->talk_status = tms->first_frame = tms->last_frame = tms->irq_pin = 0;
+	if (tms->irq_func) tms->irq_func(0);
+	tms->buffer_empty = tms->buffer_low = 1;
+
+	tms->RDB_flag = FALSE;
+
+	/* initialize the energy/pitch/k states */
+	tms->old_energy = tms->new_energy = tms->current_energy = tms->target_energy = 0;
+	tms->old_pitch = tms->new_pitch = tms->current_pitch = tms->target_pitch = 0;
+	memset(tms->old_k, 0, sizeof(tms->old_k));
+	memset(tms->new_k, 0, sizeof(tms->new_k));
+	memset(tms->current_k, 0, sizeof(tms->current_k));
+	memset(tms->target_k, 0, sizeof(tms->target_k));
+
+	/* initialize the sample generators */
+	tms->interp_count = tms->sample_count = tms->pitch_count = 0;
+        tms->RNG = 0x1FFF;
+	memset(tms->u, 0, sizeof(tms->u));
+	memset(tms->x, 0, sizeof(tms->x));
+
+	if (tms->load_address_callback)
+		(*tms->load_address_callback)(0);
+
+	tms->schedule_dummy_read = TRUE;
 }
 
 
 
-/* Static function prototypes */
-static void process_command(tms5220_state *tms);
-static int parse_frame(tms5220_state *tms, int the_first_frame);
-static void check_buffer_low(tms5220_state *tms);
-static void set_interrupt_state(tms5220_state *tms, int state);
-static INT16 lattice_filter(tms5220_state *tms);
-static INT16 clip_and_wrap(INT16 cliptemp);
-static STREAM_UPDATE( tms5220_update );
+/**********************************************************************************************
 
+     tms5220_set_irq -- sets the interrupt handler
 
-static void register_for_save_states(tms5220_state *tms)
+***********************************************************************************************/
+
+void tms5220_set_irq(void *chip, void (*func)(int))
 {
-	state_save_register_device_item_array(tms->device, 0, tms->fifo);
-	state_save_register_device_item(tms->device, 0, tms->fifo_head);
-	state_save_register_device_item(tms->device, 0, tms->fifo_tail);
-	state_save_register_device_item(tms->device, 0, tms->fifo_count);
-	state_save_register_device_item(tms->device, 0, tms->fifo_bits_taken);
+	struct tms5220 *tms = chip;
+    tms->irq_func = func;
+}
 
-	state_save_register_device_item(tms->device, 0, tms->tms5220_speaking);
-	state_save_register_device_item(tms->device, 0, tms->speak_external);
-	state_save_register_device_item(tms->device, 0, tms->talk_status);
-	state_save_register_device_item(tms->device, 0, tms->first_frame);
-	state_save_register_device_item(tms->device, 0, tms->last_frame);
-	state_save_register_device_item(tms->device, 0, tms->buffer_low);
-	state_save_register_device_item(tms->device, 0, tms->buffer_empty);
-	state_save_register_device_item(tms->device, 0, tms->irq_pin);
 
-	state_save_register_device_item(tms->device, 0, tms->old_energy);
-	state_save_register_device_item(tms->device, 0, tms->old_pitch);
-	state_save_register_device_item_array(tms->device, 0, tms->old_k);
+/**********************************************************************************************
 
-	state_save_register_device_item(tms->device, 0, tms->new_energy);
-	state_save_register_device_item(tms->device, 0, tms->new_pitch);
-	state_save_register_device_item_array(tms->device, 0, tms->new_k);
+     tms5220_set_read -- sets the speech ROM read handler
 
-	state_save_register_device_item(tms->device, 0, tms->current_energy);
-	state_save_register_device_item(tms->device, 0, tms->current_pitch);
-	state_save_register_device_item_array(tms->device, 0, tms->current_k);
+***********************************************************************************************/
 
-	state_save_register_device_item(tms->device, 0, tms->target_energy);
-	state_save_register_device_item(tms->device, 0, tms->target_pitch);
-	state_save_register_device_item_array(tms->device, 0, tms->target_k);
+void tms5220_set_read(void *chip, int (*func)(int))
+{
+	struct tms5220 *tms = chip;
+	tms->read_callback = func;
+}
 
-	state_save_register_device_item(tms->device, 0, tms->previous_energy);
 
-	state_save_register_device_item(tms->device, 0, tms->interp_count);
-	state_save_register_device_item(tms->device, 0, tms->sample_count);
-	state_save_register_device_item(tms->device, 0, tms->pitch_count);
+/**********************************************************************************************
 
-	state_save_register_device_item_array(tms->device, 0, tms->u);
-	state_save_register_device_item_array(tms->device, 0, tms->x);
+     tms5220_set_load_address -- sets the speech ROM load address handler
 
-	state_save_register_device_item(tms->device, 0, tms->RNG);
-	state_save_register_device_item(tms->device, 0, tms->excitation_data);
+***********************************************************************************************/
 
-	state_save_register_device_item(tms->device, 0, tms->schedule_dummy_read);
-	state_save_register_device_item(tms->device, 0, tms->data_register);
-	state_save_register_device_item(tms->device, 0, tms->RDB_flag);
-	state_save_register_device_item(tms->device, 0, tms->digital_select);
+void tms5220_set_load_address(void *chip, void (*func)(int))
+{
+	struct tms5220 *tms = chip;
+	tms->load_address_callback = func;
+}
 
-	state_save_register_device_item(tms->device, 0, tms->io_ready);
+
+/**********************************************************************************************
+
+     tms5220_set_read_and_branch -- sets the speech ROM read and branch handler
+
+***********************************************************************************************/
+
+void tms5220_set_read_and_branch(void *chip, void (*func)(void))
+{
+	struct tms5220 *tms = chip;
+	tms->read_and_branch_callback = func;
+}
+
+
+/**********************************************************************************************
+
+     tms5220_set_variant -- sets the tms5220 core to emulate its buggy forerunner, the tmc0285
+
+***********************************************************************************************/
+
+void tms5220_set_variant(void *chip, tms5220_variant new_variant)
+{
+	struct tms5220 *tms = chip;
+	tms->variant = new_variant;
 }
 
 
@@ -370,8 +325,10 @@ static void register_for_save_states(tms5220_state *tms)
 
 ***********************************************************************************************/
 
-static void tms5220_data_write(tms5220_state *tms, int data)
+void tms5220_data_write(void *chip, int data)
 {
+	struct tms5220 *tms = chip;
+
     /* add this byte to the FIFO */
     if (tms->fifo_count < FIFO_SIZE)
     {
@@ -383,11 +340,11 @@ static void tms5220_data_write(tms5220_state *tms, int data)
 		if (tms->speak_external)
 			tms->buffer_empty = 0;
 
-        LOG(("Added byte to FIFO (size=%2d)\n", tms->fifo_count));
+        if (DEBUG_5220) logerror("Added byte to FIFO (size=%2d)\n", tms->fifo_count);
     }
     else
     {
-        LOG(("Ran out of room in the FIFO!\n"));
+        if (DEBUG_5220) logerror("Ran out of room in the FIFO!\n");
     }
 
     /* update the buffer low state */
@@ -404,17 +361,17 @@ static void tms5220_data_write(tms5220_state *tms, int data)
      tms5220_status_read -- read status or data from the TMS5220
 
       From the data sheet:
-        bit D0(bit 7) = TS - Talk Status is active (high) when the VSP is processing speech data.
+        bit 0 = TS - Talk Status is active (high) when the VSP is processing speech data.
                 Talk Status goes active at the initiation of a Speak command or after nine
                 bytes of data are loaded into the FIFO following a Speak External command. It
                 goes inactive (low) when the stop code (Energy=1111) is processed, or
                 immediately by a buffer empty condition or a reset command.
-        bit D1(bit 6) = BL - Buffer Low is active (high) when the FIFO buffer is more than half empty.
+        bit 1 = BL - Buffer Low is active (high) when the FIFO buffer is more than half empty.
                 Buffer Low is set when the "Last-In" byte is shifted down past the half-full
                 boundary of the stack. Buffer Low is cleared when data is loaded to the stack
                 so that the "Last-In" byte lies above the half-full boundary and becomes the
                 ninth data byte of the stack.
-        bit D2(bit 5) = BE - Buffer Empty is active (high) when the FIFO buffer has run out of data
+        bit 2 = BE - Buffer Empty is active (high) when the FIFO buffer has run out of data
                 while executing a Speak External command. Buffer Empty is set when the last bit
                 of the "Last-In" byte is shifted out to the Synthesis Section. This causes
                 Talk Status to be cleared. Speed is terminated at some abnormal point and the
@@ -422,8 +379,10 @@ static void tms5220_data_write(tms5220_state *tms, int data)
 
 ***********************************************************************************************/
 
-static int tms5220_status_read(tms5220_state *tms)
+int tms5220_status_read(void *chip)
 {
+	struct tms5220 *tms = chip;
+
 	if (tms->RDB_flag)
 	{	/* if last command was read, return data register */
 		tms->RDB_flag = FALSE;
@@ -435,7 +394,7 @@ static int tms5220_status_read(tms5220_state *tms)
 		/* clear the interrupt pin */
 		set_interrupt_state(tms, 0);
 
-		LOG(("Status read: TS=%d BL=%d BE=%d\n", tms->talk_status, tms->buffer_low, tms->buffer_empty));
+		if (DEBUG_5220) logerror("Status read: TS=%d BL=%d BE=%d\n", tms->talk_status, tms->buffer_low, tms->buffer_empty);
 
 		return (tms->talk_status << 7) | (tms->buffer_low << 6) | (tms->buffer_empty << 5);
 	}
@@ -449,21 +408,22 @@ static int tms5220_status_read(tms5220_state *tms)
 
 ***********************************************************************************************/
 
-static int tms5220_ready_read(tms5220_state *tms)
+int tms5220_ready_read(void *chip)
 {
-	LOG(("io_ready %d\n", tms->io_ready));
-    return (tms->fifo_count < FIFO_SIZE-1) && tms->io_ready;
+	struct tms5220 *tms = chip;
+    return (tms->fifo_count < FIFO_SIZE-1);
 }
 
 
 /**********************************************************************************************
 
-     tms5220_cycles_to_ready -- returns the number of cycles until ready is asserted
+     tms5220_ready_read -- returns the number of cycles until ready is asserted
 
 ***********************************************************************************************/
 
-static int tms5220_cycles_to_ready(tms5220_state *tms)
+int tms5220_cycles_to_ready(void *chip)
 {
+	struct tms5220 *tms = chip;
 	int answer;
 
 
@@ -503,8 +463,9 @@ static int tms5220_cycles_to_ready(tms5220_state *tms)
 
 ***********************************************************************************************/
 
-static int tms5220_int_read(tms5220_state *tms)
+int tms5220_int_read(void *chip)
 {
+	struct tms5220 *tms = chip;
     return tms->irq_pin;
 }
 
@@ -516,8 +477,9 @@ static int tms5220_int_read(tms5220_state *tms)
 
 ***********************************************************************************************/
 
-static void tms5220_process(tms5220_state *tms, INT16 *buffer, unsigned int size)
+void tms5220_process(void *chip, INT16 *buffer, unsigned int size)
 {
+	struct tms5220 *tms = chip;
     int buf_count=0;
     int i, interp_period, bitout;
 
@@ -627,83 +589,28 @@ tryagain:
                 }
             }
         }
-        else
+        else if (tms->interp_count == 0)
         {
+            /* Update values based on step values */
+            /*mame_printf_debug("\n");*/
+
             interp_period = tms->sample_count / 25;
-	    switch(tms->interp_count)
-	    {
-                /*         PC=X  X cycle, rendering change (change for next cycle which chip is actually doing) */
-		case 0: /* PC=0, A cycle, nothing happens (calc energy) */
-                  break;
-		case 1: /* PC=0, B cycle, nothing happens (update energy) */
-		  break;
-		case 2: /* PC=1, A cycle, update energy (calc pitch) */
-		  tms->current_energy += ((tms->target_energy - tms->current_energy) >> interp_coeff[interp_period]);
-            	  break;
-                case 3: /* PC=1, B cycle, nothing happens (update pitch) */
-		  break;
-                case 4: /* PC=2, A cycle, update pitch (calc K1) */
-            	  if (tms->old_pitch != 0)
-                  tms->current_pitch += ((tms->target_pitch - tms->current_pitch) >> interp_coeff[interp_period]);
-		  break;
-                case 5: /* PC=2, B cycle, nothing happens (update K1) */
-		  break;
-		case 6: /* PC=3, A cycle, update K1 (calc K2) */
-		  tms->current_k[0] += ((tms->target_k[0] - tms->current_k[0]) >> interp_coeff[interp_period]);
-            	  break;
-                case 7: /* PC=3, B cycle, nothing happens (update K2) */
-		  break;
-		case 8: /* PC=4, A cycle, update K2 (calc K3) */
-		  tms->current_k[1] += ((tms->target_k[1] - tms->current_k[1]) >> interp_coeff[interp_period]);
-            	  break;
-                case 9: /* PC=4, B cycle, nothing happens (update K3) */
-		  break;
-		case 10: /* PC=5, A cycle, update K3 (calc K4) */
-		  tms->current_k[2] += ((tms->target_k[2] - tms->current_k[2]) >> interp_coeff[interp_period]);
-            	  break;
-                case 11: /* PC=5, B cycle, nothing happens (update K4) */
-		  break;
-		case 12: /* PC=6, A cycle, update K4 (calc K5) */
-		  tms->current_k[3] += ((tms->target_k[3] - tms->current_k[3]) >> interp_coeff[interp_period]);
-            	  break;
-                case 13: /* PC=6, B cycle, nothing happens (update K5) */
-		  break;
-		case 14: /* PC=7, A cycle, update K5 (calc K6) */
-		  tms->current_k[4] += ((tms->target_k[4] - tms->current_k[4]) >> interp_coeff[interp_period]);
-            	  break;
-                case 15: /* PC=7, B cycle, nothing happens (update K6) */
-		  break;
-		case 16: /* PC=8, A cycle, update K6 (calc K7) */
-		  tms->current_k[5] += ((tms->target_k[5] - tms->current_k[5]) >> interp_coeff[interp_period]);
-            	  break;
-                case 17: /* PC=8, B cycle, nothing happens (update K7) */
-		  break;
-		case 18: /* PC=9, A cycle, update K7 (calc K8) */
-		  tms->current_k[6] += ((tms->target_k[6] - tms->current_k[6]) >> interp_coeff[interp_period]);
-            	  break;
-                case 19: /* PC=9, B cycle, nothing happens (update K8) */
-		  break;
-		case 20: /* PC=10, A cycle, update K8 (calc K9) */
-		  tms->current_k[7] += ((tms->target_k[7] - tms->current_k[7]) >> interp_coeff[interp_period]);
-            	  break;
-                case 21: /* PC=10, B cycle, nothing happens (update K9) */
-		  break;
-		case 22: /* PC=11, A cycle, update K9 (calc K10) */
-		  tms->current_k[8] += ((tms->target_k[8] - tms->current_k[8]) >> interp_coeff[interp_period]);
-            	  break;
-                case 23: /* PC=11, B cycle, nothing happens (update K10) */
-		  break;
-		case 24: /* PC=12, A cycle, update K10 (do nothing) */
-		  tms->current_k[9] += ((tms->target_k[9] - tms->current_k[9]) >> interp_coeff[interp_period]);
-            	  break;
-	    }
+            tms->current_energy += ((tms->target_energy - tms->current_energy) >> interp_coeff[interp_period]);
+            if (tms->old_pitch != 0)
+                tms->current_pitch += ((tms->target_pitch - tms->current_pitch) >> interp_coeff[interp_period]);
+
+            /*mame_printf_debug("*** Energy = %d\n",tms->current_energy);*/
+
+            for (i = 0; i < 10; i++)
+            {
+                tms->current_k[i] += ((tms->target_k[i] - tms->current_k[i]) >> interp_coeff[interp_period]);
+            }
         }
 
         if (tms->old_energy == 0)
         {
             /* generate silent samples here */
-			tms->excitation_data = 0x00; /* This is NOT correct, the current_energy is forced to zero when we                         just passed a zero energy frame because thats what the tables hold for that value.
-                        However, this code does no harm. Will be removed later. */
+			tms->excitation_data = 0x00; /* I'm not sure if this is actually RIGHT, the current_energy may be forced to zero when we've just passed a zero energy frame. However, this does work too. May be removed later. */
         }
         else if (tms->old_pitch == 0)
         {
@@ -716,29 +623,16 @@ tryagain:
         else
         {
             /* generate voiced samples here */
-            /* US patent 4331836 Figure 14B shows, and logic would hold, that a pitch based chirp
-             * function has a chirp/peak and then a long chain of zeroes.
-             * The last entry of the chirp rom is at address 0b110011 (50d), the 51st sample,
-             * and if the address reaches that point the ADDRESS incrementer is
-             * disabled, forcing all samples beyond 50d to be == 50d
-             * (address 50d holds zeroes)
-             */
-          if (tms->pitch_count > 50)
-              tms->excitation_data = chirptable[50];
-          else /*tms->pitch_count <= 50*/
-              tms->excitation_data = chirptable[tms->pitch_count];
+			tms->excitation_data = chirptable[tms->pitch_count%sizeof(chirptable)];
         }
 
-        /* Update LFSR *20* times every sample, like patent shows */
-	for (i=0; i<20; i++)
-	{
-            bitout = ((tms->RNG >> 12) & 1) ^
-                     ((tms->RNG >> 10) & 1) ^
-                     ((tms->RNG >>  9) & 1) ^
-                     ((tms->RNG >>  0) & 1);
-            tms->RNG >>= 1;
-            tms->RNG |= bitout << 12;
-	}
+        /* Update LFSR every clock, like patent shows */
+        bitout = ((tms->RNG >> 12) & 1) ^
+                 ((tms->RNG >> 10) & 1) ^
+                 ((tms->RNG >>  9) & 1) ^
+                 ((tms->RNG >>  0) & 1);
+        tms->RNG >>= 1;
+        tms->RNG |= bitout << 12;
 
 		buffer[buf_count] = clip_and_wrap(lattice_filter(tms)); /* execute lattice filter and clipping/wrapping */
 
@@ -804,15 +698,16 @@ static INT16 clip_and_wrap(INT16 cliptemp)
 
 ***********************************************************************************************/
 
-static INT16 lattice_filter(tms5220_state *tms)
+static INT16 lattice_filter(void *chip)
 {
-   /* Lattice filter here */
-   /* Aug/05/07: redone as unrolled loop, for clarity - LN*/
-   /* Copied verbatim from table I in US patent 4,209,804:
-      notation equivalencies from table:
-      Yn(i) == tms->u[n-1]
-      Kn = tms->current_k[n-1]
-      bn = tms->x[n-1]
+        struct tms5220 *tms = chip;
+        /* Lattice filter here */
+        /* Aug/05/07: redone as unrolled loop, for clarity - LN*/
+        /* Copied verbatim from table I in US patent 4,209,804:
+           notation equivalencies from table:
+           Yn(i) == tms->u[n-1]
+           Kn = tms->current_k[n-1]
+           bn = tms->x[n-1]
     */
         tms->u[10] = (tms->excitation_data * tms->previous_energy) >> 8; /* Y(11) */
         tms->u[9] = tms->u[10] - ((tms->current_k[9] * tms->x[9]) / 32768);
@@ -846,7 +741,7 @@ static INT16 lattice_filter(tms5220_state *tms)
 
 ***********************************************************************************************/
 
-static void process_command(tms5220_state *tms)
+static void process_command(struct tms5220 *tms)
 {
     unsigned char cmd;
 
@@ -872,26 +767,26 @@ static void process_command(tms5220_state *tms)
 			if (tms->schedule_dummy_read)
 			{
 				tms->schedule_dummy_read = FALSE;
-				if (tms->intf->read)
-					(*tms->intf->read)(tms->device, 1);
+				if (tms->read_callback)
+					(*tms->read_callback)(1);
 			}
-			if (tms->intf->read)
-				tms->data_register = (*tms->intf->read)(tms->device, 8);	/* read one byte from speech ROM... */
+			if (tms->read_callback)
+				tms->data_register = (*tms->read_callback)(8);	/* read one byte from speech ROM... */
 			tms->RDB_flag = TRUE;
 			break;
 
 		case 0x30 : /* read and branch */
-			LOG(("read and branch command received\n"));
+			if (DEBUG_5220) logerror("read and branch command received\n");
 			tms->RDB_flag = FALSE;
-			if (tms->intf->read_and_branch)
-				(*tms->intf->read_and_branch)(tms->device);
+			if (tms->read_and_branch_callback)
+				(*tms->read_and_branch_callback)();
 			break;
 
 		case 0x40 : /* load address */
 			/* tms5220 data sheet says that if we load only one 4-bit nibble, it won't work.
               This code does not care about this. */
-			if (tms->intf->load_address)
-				(*tms->intf->load_address)(tms->device, cmd & 0x0f);
+			if (tms->load_address_callback)
+				(*tms->load_address_callback)(cmd & 0x0f);
 			tms->schedule_dummy_read = TRUE;
 			break;
 
@@ -899,8 +794,8 @@ static void process_command(tms5220_state *tms)
 			if (tms->schedule_dummy_read)
 			{
 				tms->schedule_dummy_read = FALSE;
-				if (tms->intf->read)
-					(*tms->intf->read)(tms->device, 1);
+				if (tms->read_callback)
+					(*tms->read_callback)(1);
 			}
 			tms->tms5220_speaking = 1;
 			tms->speak_external = 0;
@@ -929,10 +824,10 @@ static void process_command(tms5220_state *tms)
 			if (tms->schedule_dummy_read)
 			{
 				tms->schedule_dummy_read = FALSE;
-				if (tms->intf->read)
-					(*tms->intf->read)(tms->device, 1);
+				if (tms->read_callback)
+					(*tms->read_callback)(1);
 			}
-			device_reset(tms->device);
+			tms5220_reset_chip(tms);
 			break;
         }
     }
@@ -949,7 +844,7 @@ static void process_command(tms5220_state *tms)
 
 ***********************************************************************************************/
 
-static int extract_bits(tms5220_state *tms, int count)
+static int extract_bits(struct tms5220 *tms, int count)
 {
     int val = 0;
 
@@ -971,8 +866,8 @@ static int extract_bits(tms5220_state *tms, int count)
 	else
 	{
 		/* extract from speech ROM */
-		if (tms->intf->read)
-			val = (* tms->intf->read)(tms->device, count);
+		if (tms->read_callback)
+			val = (* tms->read_callback)(count);
 	}
 
     return val;
@@ -986,7 +881,7 @@ static int extract_bits(tms5220_state *tms, int count)
 
 ***********************************************************************************************/
 
-static int parse_frame(tms5220_state *tms, int the_first_frame)
+static int parse_frame(struct tms5220 *tms, int the_first_frame)
 {
 	int bits = 0;	/* number of bits in FIFO (speak external only) */
 	int indx, i, rep_flag;
@@ -1012,7 +907,7 @@ static int parse_frame(tms5220_state *tms, int the_first_frame)
 //  WARNING: This code below breaks Victory's power-on test! If you change it
 //  make sure you test Victory.
 //  {
-//      LOG(("Buffer Empty set - Last frame stop frame\n");
+//      if (DEBUG_5220) logerror("Buffer Empty set - Last frame stop frame\n");
 
 //      tms->buffer_empty = 1;
 //      return 1;
@@ -1035,7 +930,7 @@ static int parse_frame(tms5220_state *tms, int the_first_frame)
 	/* if the index is 0 or 15, we're done */
 	if (indx == 0 || indx == 15)
 	{
-		LOG(("  (4-bit energy=%d frame)\n",tms->new_energy));
+		if (DEBUG_5220) logerror("  (4-bit energy=%d frame)\n",tms->new_energy);
 
 		/* clear tms->fifo if stop frame encountered */
 		if (indx == 15)
@@ -1072,7 +967,7 @@ static int parse_frame(tms5220_state *tms, int the_first_frame)
         for (i = 0; i < 10; i++)
             tms->new_k[i] = tms->old_k[i];
 
-        LOG(("  (11-bit energy=%d pitch=%d rep=%d frame)\n", tms->new_energy, tms->new_pitch, rep_flag));
+        if (DEBUG_5220) logerror("  (11-bit energy=%d pitch=%d rep=%d frame)\n", tms->new_energy, tms->new_pitch, rep_flag);
         goto done;
     }
 
@@ -1094,7 +989,7 @@ static int parse_frame(tms5220_state *tms, int the_first_frame)
 		else
 			tms->new_k[3] = k4table[extract_bits(tms, 4)];
 
-        LOG(("  (29-bit energy=%d pitch=%d rep=%d 4K frame)\n", tms->new_energy, tms->new_pitch, rep_flag));
+        if (DEBUG_5220) logerror("  (29-bit energy=%d pitch=%d rep=%d 4K frame)\n", tms->new_energy, tms->new_pitch, rep_flag);
         goto done;
     }
 
@@ -1120,13 +1015,16 @@ static int parse_frame(tms5220_state *tms, int the_first_frame)
     tms->new_k[8] = k9table[extract_bits(tms, 3)];
     tms->new_k[9] = k10table[extract_bits(tms, 3)];
 
-    LOG(("  (50-bit energy=%d pitch=%d rep=%d 10K frame)\n", tms->new_energy, tms->new_pitch, rep_flag));
+    if (DEBUG_5220) logerror("  (50-bit energy=%d pitch=%d rep=%d 10K frame)\n", tms->new_energy, tms->new_pitch, rep_flag);
 
 done:
-	if (tms->speak_external)
-		LOG(("Parsed a frame successfully in FIFO - %d bits remaining\n", bits));
-	else
-		LOG(("Parsed a frame successfully in ROM\n"));
+	if (DEBUG_5220)
+	{
+		if (tms->speak_external)
+			logerror("Parsed a frame successfully in FIFO - %d bits remaining\n", bits);
+		else
+			logerror("Parsed a frame successfully in ROM\n");
+	}
 
 	if (the_first_frame)
 	{
@@ -1143,7 +1041,7 @@ done:
 
 ranout:
 
-    LOG(("Ran out of bits on a parse!\n"));
+    if (DEBUG_5220) logerror("Ran out of bits on a parse!\n");
 
     /* this is an error condition; mark the buffer empty and turn off speaking */
     tms->buffer_empty = 1;
@@ -1165,7 +1063,7 @@ ranout:
 
 ***********************************************************************************************/
 
-static void check_buffer_low(tms5220_state *tms)
+static void check_buffer_low(struct tms5220 *tms)
 {
     /* did we just become low? */
     if (tms->fifo_count <= 8)
@@ -1175,7 +1073,7 @@ static void check_buffer_low(tms5220_state *tms)
             set_interrupt_state(tms, 1);
         tms->buffer_low = 1;
 
-        LOG(("Buffer low set\n"));
+        if (DEBUG_5220) logerror("Buffer low set\n");
     }
 
     /* did we just become full? */
@@ -1183,7 +1081,7 @@ static void check_buffer_low(tms5220_state *tms)
     {
         tms->buffer_low = 0;
 
-        LOG(("Buffer low cleared\n"));
+        if (DEBUG_5220) logerror("Buffer low cleared\n");
     }
 }
 
@@ -1195,398 +1093,9 @@ static void check_buffer_low(tms5220_state *tms)
 
 ***********************************************************************************************/
 
-static void set_interrupt_state(tms5220_state *tms, int state)
+static void set_interrupt_state(struct tms5220 *tms, int state)
 {
-    if (tms->irq_func.write && state != tms->irq_pin)
-    	devcb_call_write_line(&tms->irq_func, !state);
+    if (tms->irq_func && state != tms->irq_pin)
+    	tms->irq_func(state);
     tms->irq_pin = state;
 }
-
-
-/**********************************************************************************************
-
-     DEVICE_START( tms5220 ) -- allocate buffers and reset the 5220
-
-***********************************************************************************************/
-
-static DEVICE_START( tms5220 )
-{
-	static const tms5220_interface dummy = { DEVCB_NULL };
-	tms5220_state *tms = get_safe_token(device);
-
-	/* set the interface and device */
-	tms->intf = device->static_config ? (const tms5220_interface *)device->static_config : &dummy;
-	tms->device = device;
-	tms->clock = device->clock;
-
-	/* resolve */
-
-	devcb_resolve_write_line(&tms->irq_func, &tms->intf->irq_func, device);
-
-	/* initialize a stream */
-	tms->stream = stream_create(device, 0, 1, device->clock / 80, tms, tms5220_update);
-
-	/* not during reset which is called frm within a write! */
-	tms->io_ready = 1;
-	tms->true_timing = 0;
-
-	tms->variant = variant_tms5220;
-	register_for_save_states(tms);
-}
-
-static DEVICE_START( tms5220c )
-{
-	tms5220_state *tms = get_safe_token(device);
-	DEVICE_START_CALL( tms5220 );
-	tms->variant = variant_tms5220c;
-}
-
-static DEVICE_START( tmc0285 )
-{
-	tms5220_state *tms = get_safe_token(device);
-	DEVICE_START_CALL( tms5220 );
-	tms->variant = variant_tmc0285;
-}
-
-
-static DEVICE_START( tms5200 )
-{
-	tms5220_state *tms = get_safe_token(device);
-	DEVICE_START_CALL( tms5220 );
-	tms->variant = variant_tmc0285;
-}
-
-
-static DEVICE_RESET( tms5220 )
-{
-	tms5220_state *tms = get_safe_token(device);
-
-	/* initialize the FIFO */
-	/*memset(tms->fifo, 0, sizeof(tms->fifo));*/
-	tms->fifo_head = tms->fifo_tail = tms->fifo_count = tms->fifo_bits_taken = 0;
-
-	/* initialize the chip state */
-	/* Note that we do not actually clear IRQ on start-up : IRQ is even raised if tms->buffer_empty or tms->buffer_low are 0 */
-	tms->tms5220_speaking = tms->speak_external = tms->talk_status = tms->first_frame = tms->last_frame = tms->irq_pin = 0;
-	set_interrupt_state(tms, 0);
-	tms->buffer_empty = tms->buffer_low = 1;
-
-	tms->RDB_flag = FALSE;
-
-	/* initialize the energy/pitch/k states */
-	tms->old_energy = tms->new_energy = tms->current_energy = tms->target_energy = 0;
-	tms->old_pitch = tms->new_pitch = tms->current_pitch = tms->target_pitch = 0;
-	memset(tms->old_k, 0, sizeof(tms->old_k));
-	memset(tms->new_k, 0, sizeof(tms->new_k));
-	memset(tms->current_k, 0, sizeof(tms->current_k));
-	memset(tms->target_k, 0, sizeof(tms->target_k));
-
-	/* initialize the sample generators */
-	tms->interp_count = tms->sample_count = tms->pitch_count = 0;
-        tms->RNG = 0x1FFF;
-	memset(tms->u, 0, sizeof(tms->u));
-	memset(tms->x, 0, sizeof(tms->x));
-
-	if (tms->intf->load_address)
-		(*tms->intf->load_address)(tms->device, 0);
-
-	tms->schedule_dummy_read = TRUE;
-}
-
-/**********************************************************************************************
-
-     True timing
-
-***********************************************************************************************/
-
-static TIMER_CALLBACK( io_ready_cb )
-{
-	tms5220_state *tms = (tms5220_state *) ptr;
-	if (param)
-	{
-		switch (tms->rs_ws)
-		{
-		case 0x02:
-			/* Write */
-		    /* bring up to date first */
-			LOG(("Service write %02x\n", tms->write_latch));
-		    stream_update(tms->stream);
-		    tms5220_data_write(tms, tms->write_latch);
-		    break;
-		case 0x01:
-			/* Read */
-		    /* bring up to date first */
-		    stream_update(tms->stream);
-		    tms->read_latch = tms5220_status_read(tms);
-			break;
-		case 0x03:
-			/* High Impedance */
-		case 0x00:
-			/* illegal */
-			break;
-		}
-	}
-	tms->io_ready = param;
-}
-
-WRITE_LINE_DEVICE_HANDLER( tms5220_rsq_w )
-{
-	tms5220_state *tms = get_safe_token(device);
-	UINT8 new_val;
-
-	tms->true_timing = 1;
-	state &= 0x01;
-
-	new_val = (tms->rs_ws & 0x01) | (state<<1);
-	if (new_val != tms->rs_ws)
-	{
-		tms->rs_ws = new_val;
-		if (new_val == 0)
-		{
-			if (tms->variant == variant_tms5220c)
-				device_reset(device);
-			else
-				/* illegal */
-				LOG(("tms5220_rs_w: illegal\n"));
-			return;
-		}
-		else if ( new_val == 3)
-		{
-			/* high impedance */
-			tms->read_latch = 0xff;
-			return;
-		}
-		if (state)
-		{
-			/* low to high */
-		}
-		else
-		{
-			/* high to low - schedule ready cycle*/
-			LOG(("Schedule write ready\n"));
-			tms->io_ready = 1;
-			/* 100 nsec from data sheet */
-			timer_set(tms->device->machine, ATTOTIME_IN_NSEC(100), tms, 0, io_ready_cb);
-			/* 25 usec in datasheet, but zaccaria won't work */
-			timer_set(tms->device->machine, ATTOTIME_IN_USEC(100), tms, 1, io_ready_cb);
-		}
-	}
-}
-
-WRITE_LINE_DEVICE_HANDLER( tms5220_wsq_w )
-{
-	tms5220_state *tms = get_safe_token(device);
-	UINT8 new_val;
-
-	tms->true_timing = 1;
-	state &= 0x01;
-	new_val = (tms->rs_ws & 0x02) | (state<<0);
-	if (new_val != tms->rs_ws)
-	{
-		tms->rs_ws = new_val;
-		if (new_val == 0)
-		{
-			if (tms->variant == variant_tms5220c)
-				device_reset(device);
-			else
-				/* illegal */
-				LOG(("tms5220_ws_w: illegal\n"));
-			return;
-		}
-		else if ( new_val == 3)
-		{
-			/* high impedance */
-			tms->read_latch = 0xff;
-			return;
-		}
-		if (state)
-		{
-			/* low to high  */
-		}
-		else
-		{
-			/* high to low - schedule ready cycle*/
-			tms->io_ready = 1;
-			timer_set(tms->device->machine, ATTOTIME_IN_NSEC(100), tms, 0, io_ready_cb);
-			timer_set(tms->device->machine, ATTOTIME_IN_USEC(25), tms, 1, io_ready_cb);
-		}
-	}
-}
-
-/**********************************************************************************************
-
-     tms5220_data_w -- write data to the sound chip
-
-***********************************************************************************************/
-
-WRITE8_DEVICE_HANDLER( tms5220_data_w )
-{
-	tms5220_state *tms = get_safe_token(device);
-
-	if (!tms->true_timing)
-	{
-		/* bring up to date first */
-	    stream_update(tms->stream);
-	    tms5220_data_write(tms, data);
-	}
-	else
-	{
-		/* actually in a write ? */
-		if (!(tms->rs_ws == 0x02))
-			LOG(("tms5220_data_w: data written outside ws, status: %02x!\n", tms->rs_ws));
-		tms->write_latch = data;
-	}
-}
-
-
-
-/**********************************************************************************************
-
-     tms5220_status_r -- read status or data from the sound chip
-
-***********************************************************************************************/
-
-READ8_DEVICE_HANDLER( tms5220_status_r )
-{
-	tms5220_state *tms = get_safe_token(device);
-	if (!tms->true_timing)
-	{
-	   /* bring up to date first */
-	    stream_update(tms->stream);
-	    return tms5220_status_read(tms);
-	}
-	else
-	{
-		/* actually in a read ? */
-		if (tms->rs_ws == 0x01)
-			return tms->read_latch;
-		else
-			LOG(("tms5220_status_r: data read outside rs!\n"));
-		return 0xff;
-	}
-}
-
-
-
-/**********************************************************************************************
-
-     tms5220_ready_r -- return the not ready status from the sound chip
-
-***********************************************************************************************/
-
-READ_LINE_DEVICE_HANDLER( tms5220_readyq_r )
-{
-	tms5220_state *tms = get_safe_token(device);
-    /* bring up to date first */
-    stream_update(tms->stream);
-    return !tms5220_ready_read(tms);
-}
-
-
-
-/**********************************************************************************************
-
-     tms5220_time_to_ready -- return the time in seconds until the ready line is asserted
-
-***********************************************************************************************/
-
-double tms5220_time_to_ready(const device_config *device)
-{
-	tms5220_state *tms = get_safe_token(device);
-	double cycles;
-
-	/* bring up to date first */
-	stream_update(tms->stream);
-	cycles = tms5220_cycles_to_ready(tms);
-	return cycles * 80.0 / tms->clock;
-}
-
-
-
-/**********************************************************************************************
-
-     tms5220_int_r -- return the int status from the sound chip
-
-***********************************************************************************************/
-
-READ_LINE_DEVICE_HANDLER( tms5220_intq_r )
-{
-	tms5220_state *tms = get_safe_token(device);
-    /* bring up to date first */
-    stream_update(tms->stream);
-    return !tms5220_int_read(tms);
-}
-
-
-
-/**********************************************************************************************
-
-     tms5220_update -- update the sound chip so that it is in sync with CPU execution
-
-***********************************************************************************************/
-
-static STREAM_UPDATE( tms5220_update )
-{
-	tms5220_state *tms = (tms5220_state *)param;
-	INT16 sample_data[MAX_SAMPLE_CHUNK];
-	stream_sample_t *buffer = outputs[0];
-
-	/* loop while we still have samples to generate */
-	while (samples)
-	{
-		int length = (samples > MAX_SAMPLE_CHUNK) ? MAX_SAMPLE_CHUNK : samples;
-		int index;
-
-		/* generate the samples and copy to the target buffer */
-		tms5220_process(tms, sample_data, length);
-		for (index = 0; index < length; index++)
-			*buffer++ = sample_data[index];
-
-		/* account for the samples */
-		samples -= length;
-	}
-}
-
-
-
-/**********************************************************************************************
-
-     tms5220_set_frequency -- adjusts the playback frequency
-
-***********************************************************************************************/
-
-void tms5220_set_frequency(const device_config *device, int frequency)
-{
-	tms5220_state *tms = get_safe_token(device);
-	stream_set_sample_rate(tms->stream, frequency / 80);
-	tms->clock = frequency;
-}
-
-
-
-/*-------------------------------------------------
-    device definition
--------------------------------------------------*/
-
-static const char DEVTEMPLATE_SOURCE[] = __FILE__;
-
-#define DEVTEMPLATE_ID(p,s)				p##tms5220##s
-#define DEVTEMPLATE_FEATURES			DT_HAS_START | DT_HAS_RESET
-#define DEVTEMPLATE_NAME				"TMS5220"
-#define DEVTEMPLATE_FAMILY				"TI Speech"
-#include "devtempl.h"
-
-#define DEVTEMPLATE_DERIVED_ID(p,s)		p##tms5220c##s
-#define DEVTEMPLATE_DERIVED_FEATURES	DT_HAS_START
-#define DEVTEMPLATE_DERIVED_NAME		"TMS5220C"
-#include "devtempl.h"
-
-#define DEVTEMPLATE_DERIVED_ID(p,s)		p##tmc0285##s
-#define DEVTEMPLATE_DERIVED_FEATURES	DT_HAS_START
-#define DEVTEMPLATE_DERIVED_NAME		"TMC0285"
-#include "devtempl.h"
-
-#define DEVTEMPLATE_DERIVED_ID(p,s)		p##tms5200##s
-#define DEVTEMPLATE_DERIVED_FEATURES	DT_HAS_START
-#define DEVTEMPLATE_DERIVED_NAME		"TMS5200"
-#include "devtempl.h"

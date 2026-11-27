@@ -11,8 +11,7 @@
 #define  NUM_CHANNELS    (8)
 
 
-typedef struct _pcm_channel pcm_channel;
-struct _pcm_channel
+struct pcm_channel
 {
 	UINT8		enable;
 	UINT8		env;
@@ -24,11 +23,10 @@ struct _pcm_channel
 };
 
 
-typedef struct _rf5c68_state rf5c68_state;
-struct _rf5c68_state
+struct rf5c68pcm
 {
 	sound_stream *		stream;
-	pcm_channel			chan[NUM_CHANNELS];
+	struct pcm_channel	chan[NUM_CHANNELS];
 	UINT8				cbank;
 	UINT8				wbank;
 	UINT8				enable;
@@ -36,30 +34,21 @@ struct _rf5c68_state
 };
 
 
-INLINE rf5c68_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_RF5C68);
-	return (rf5c68_state *)device->token;
-}
-
 
 /************************************************/
 /*    RF5C68 stream update                      */
 /************************************************/
 
-static STREAM_UPDATE( rf5c68_update )
+static void rf5c68_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	rf5c68_state *chip = (rf5c68_state *)param;
-	stream_sample_t *left = outputs[0];
-	stream_sample_t *right = outputs[1];
+	struct rf5c68pcm *chip = param;
+	stream_sample_t *left = buffer[0];
+	stream_sample_t *right = buffer[1];
 	int i, j;
 
 	/* start with clean buffers */
-	memset(left, 0, samples * sizeof(*left));
-	memset(right, 0, samples * sizeof(*right));
+	memset(left, 0, length * sizeof(*left));
+	memset(right, 0, length * sizeof(*right));
 
 	/* bail if not enabled */
 	if (!chip->enable)
@@ -68,7 +57,7 @@ static STREAM_UPDATE( rf5c68_update )
 	/* loop over channels */
 	for (i = 0; i < NUM_CHANNELS; i++)
 	{
-		pcm_channel *chan = &chip->chan[i];
+		struct pcm_channel *chan = &chip->chan[i];
 
 		/* if this channel is active, accumulate samples */
 		if (chan->enable)
@@ -77,7 +66,7 @@ static STREAM_UPDATE( rf5c68_update )
 			int rv = ((chan->pan >> 4) & 0x0f) * chan->env;
 
 			/* loop over the sample buffer */
-			for (j = 0; j < samples; j++)
+			for (j = 0; j < length; j++)
 			{
 				int sample;
 
@@ -111,7 +100,7 @@ static STREAM_UPDATE( rf5c68_update )
 	}
 
 	/* now clamp and shift the result (output is only 10 bits) */
-	for (j = 0; j < samples; j++)
+	for (j = 0; j < length; j++)
 	{
 		stream_sample_t temp;
 
@@ -132,13 +121,16 @@ static STREAM_UPDATE( rf5c68_update )
 /*    RF5C68 start                              */
 /************************************************/
 
-static DEVICE_START( rf5c68 )
+static void *rf5c68_start(int sndindex, int clock, const void *config)
 {
 	/* allocate memory for the chip */
-	rf5c68_state *chip = get_safe_token(device);
+	struct rf5c68pcm *chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
+	memset(chip->data, 0xff, sizeof(chip->data));
 
 	/* allocate the stream */
-	chip->stream = stream_create(device, 0, 2, device->clock / 384, chip, rf5c68_update);
+	chip->stream = stream_create(0, 2, clock / 384, chip, rf5c68_update);
+	return chip;
 }
 
 
@@ -146,10 +138,10 @@ static DEVICE_START( rf5c68 )
 /*    RF5C68 write register                     */
 /************************************************/
 
-WRITE8_DEVICE_HANDLER( rf5c68_w )
+WRITE8_HANDLER( RF5C68_reg_w )
 {
-	rf5c68_state *chip = get_safe_token(device);
-	pcm_channel *chan = &chip->chan[chip->cbank];
+	struct rf5c68pcm *chip = sndti_token(SOUND_RF5C68, 0);
+	struct pcm_channel *chan = &chip->chan[chip->cbank];
 	int i;
 
 	/* force the stream to update first */
@@ -212,9 +204,9 @@ WRITE8_DEVICE_HANDLER( rf5c68_w )
 /*    RF5C68 read memory                        */
 /************************************************/
 
-READ8_DEVICE_HANDLER( rf5c68_mem_r )
+READ8_HANDLER( RF5C68_r )
 {
-	rf5c68_state *chip = get_safe_token(device);
+	struct rf5c68pcm *chip = sndti_token(SOUND_RF5C68, 0);
 	return chip->data[chip->wbank * 0x1000 + offset];
 }
 
@@ -223,9 +215,9 @@ READ8_DEVICE_HANDLER( rf5c68_mem_r )
 /*    RF5C68 write memory                       */
 /************************************************/
 
-WRITE8_DEVICE_HANDLER( rf5c68_mem_w )
+WRITE8_HANDLER( RF5C68_w )
 {
-	rf5c68_state *chip = get_safe_token(device);
+	struct rf5c68pcm *chip = sndti_token(SOUND_RF5C68, 0);
 	chip->data[chip->wbank * 0x1000 + offset] = data;
 }
 
@@ -235,24 +227,33 @@ WRITE8_DEVICE_HANDLER( rf5c68_mem_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( rf5c68 )
+static void rf5c68_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void rf5c68_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(rf5c68_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( rf5c68 );			break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = rf5c68_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = rf5c68_start;				break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "RF5C68");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Ricoh PCM");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "RF5C68";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Ricoh PCM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

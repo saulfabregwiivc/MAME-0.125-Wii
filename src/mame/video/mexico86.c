@@ -1,5 +1,4 @@
 #include "driver.h"
-#include "includes/mexico86.h"
 
 UINT8 *mexico86_videoram,*mexico86_objectram;
 size_t mexico86_objectram_size;
@@ -9,12 +8,12 @@ static int charbank;
 
 WRITE8_HANDLER( mexico86_bankswitch_w )
 {
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	if ((data & 7) > 5)
 		popmessage( "Switching to invalid bank!" );
 
-	memory_set_bankptr(space->machine, 1, &RAM[0x10000 + 0x4000 * (data & 0x07)]);
+	memory_set_bankptr(1, &RAM[0x10000 + 0x4000 * (data & 0x07)]);
 
 	charbank = (data & 0x20) >> 5;
 }
@@ -32,7 +31,7 @@ VIDEO_UPDATE( mexico86 )
 	/* and sprites) are stored in the same memory region, and information on */
 	/* the background character columns is stored inthe area dd00-dd3f */
 
-	bitmap_fill(bitmap,cliprect,255);
+	fillbitmap(bitmap,255,cliprect);
 
 	sx = 0;
 /* the score display seems to be outside of the main objectram. */
@@ -88,11 +87,12 @@ if (offs >= mexico86_objectram_size+0x1c0) continue;
 				x = (sx + xc * 8) & 0xff;
 				y = (sy + yc * 8) & 0xff;
 
-				drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[0],
+				drawgfx(bitmap,screen->machine->gfx[0],
 						code,
 						color,
 						flipx,flipy,
-						x,y,15);
+						x,y,
+						cliprect,TRANSPARENCY_PEN,15);
 			}
 		}
 	}
@@ -108,7 +108,7 @@ VIDEO_UPDATE( kikikai )
 	int goffs,code,color,y;
 	int tx, ty;
 
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 	sx = 0;
 	for (offs=0; offs<mexico86_objectram_size; offs+=4)
 	{
@@ -144,20 +144,22 @@ VIDEO_UPDATE( kikikai )
 			color = (mexico86_videoram[goffs + 1] & 0xe0) >> 5;
 			goffs += 0x40;
 
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[0],
+			drawgfx(bitmap,screen->machine->gfx[0],
 					code,
 					color,
 					0,0,
-					sx&0xff,y,15);
+					sx&0xff,y,
+					cliprect,TRANSPARENCY_PEN,15);
 
 			code = mexico86_videoram[goffs] + ((mexico86_videoram[goffs + 1] & 0x1f) << 8);
 			color = (mexico86_videoram[goffs + 1] & 0xe0) >> 5;
 
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[0],
+			drawgfx(bitmap,screen->machine->gfx[0],
 					code,
 					color,
 					0,0,
-					(sx+8)&0xff,y,15);
+					(sx+8)&0xff,y,
+					cliprect,TRANSPARENCY_PEN,15);
 		}
 	}
 	return 0;

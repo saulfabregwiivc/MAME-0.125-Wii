@@ -1,11 +1,12 @@
-#pragma once
+#ifndef namco_63701x_h
+#define namco_63701x_h
 
-#ifndef __N63701X_H__
-#define __N63701X_H__
+struct namco_63701x_interface
+{
+	int region;			/* memory region; region MUST be 0x80000 bytes long */
+};
 
-WRITE8_DEVICE_HANDLER( namco_63701x_w );
+void namco_63701x_write(int offset,int data);
 
-DEVICE_GET_INFO( namco_63701x );
-#define SOUND_NAMCO_63701X DEVICE_GET_INFO_NAME( namco_63701x )
+#endif
 
-#endif /* __N63701X_H__ */

@@ -7,7 +7,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/slapfght.h"
 
 UINT8 *slapfight_videoram;
 UINT8 *slapfight_colorram;
@@ -76,15 +75,15 @@ static TILE_GET_INFO( get_fix_tile_info )
 
 VIDEO_START( perfrman )
 {
-	pf1_tilemap = tilemap_create(machine, get_pf_tile_info,tilemap_scan_rows,8,8,64,32);
+	pf1_tilemap = tilemap_create(get_pf_tile_info,tilemap_scan_rows,8,8,64,32);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 }
 
 VIDEO_START( slapfight )
 {
-	pf1_tilemap = tilemap_create(machine, get_pf1_tile_info,tilemap_scan_rows,8,8,64,32);
-	fix_tilemap = tilemap_create(machine, get_fix_tile_info,tilemap_scan_rows,8,8,64,32);
+	pf1_tilemap = tilemap_create(get_pf1_tile_info,tilemap_scan_rows,8,8,64,32);
+	fix_tilemap = tilemap_create(get_fix_tile_info,tilemap_scan_rows,8,8,64,32);
 
 	tilemap_set_transparent_pen(fix_tilemap,0);
 }
@@ -132,10 +131,10 @@ WRITE8_HANDLER( slapfight_palette_bank_w )
 	slapfight_palette_bank = offset;
 }
 
-static void slapfght_log_vram(running_machine *machine)
-{
 #ifdef MAME_DEBUG
-	if ( input_code_pressed_once(machine, KEYCODE_B) )
+static void slapfght_log_vram(void)
+{
+	if ( input_code_pressed_once(KEYCODE_B) )
 	{
 		int i;
 		for (i=0; i<0x800; i++)
@@ -143,8 +142,8 @@ static void slapfght_log_vram(running_machine *machine)
 			logerror("Offset:%03x   TileRAM:%02x   AttribRAM:%02x   SpriteRAM:%02x\n",i, videoram[i],colorram[i],spriteram[i]);
 		}
 	}
-#endif
 }
+#endif
 
 /***************************************************************************
 
@@ -172,12 +171,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 				sx = buffered_spriteram[offs+1] + 3;
 				sy = buffered_spriteram[offs+3] - 1;
 			}
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 				buffered_spriteram[offs],
 				((buffered_spriteram[offs+2] >> 1) & 3)	|
 					((buffered_spriteram[offs+2] << 2) & 4) | (slapfight_palette_bank << 3),
 				flipscreen, flipscreen,
-				sx, sy,0);
+				sx, sy,
+				cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }
@@ -199,7 +199,9 @@ VIDEO_UPDATE( perfrman )
 	tilemap_draw(bitmap,cliprect,pf1_tilemap,0,0);
 	draw_sprites(screen->machine, bitmap,cliprect,0x80);
 
-	slapfght_log_vram(screen->machine);
+#ifdef MAME_DEBUG
+	slapfght_log_vram();
+#endif
 	return 0;
 }
 
@@ -208,7 +210,7 @@ VIDEO_UPDATE( slapfight )
 {
 	int offs;
 
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	if (flipscreen) {
 		tilemap_set_scrollx( fix_tilemap,0,296);
 		tilemap_set_scrollx( pf1_tilemap,0,(*slapfight_scrollx_lo + 256 * *slapfight_scrollx_hi)+296 );
@@ -228,21 +230,25 @@ VIDEO_UPDATE( slapfight )
 	for (offs = 0;offs < spriteram_size;offs += 4)
 	{
 		if (flipscreen)
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[2],
+			drawgfx(bitmap,screen->machine->gfx[2],
 				buffered_spriteram[offs] + ((buffered_spriteram[offs+2] & 0xc0) << 2),
 				(buffered_spriteram[offs+2] & 0x1e) >> 1,
 				1,1,
-				288-(buffered_spriteram[offs+1] + ((buffered_spriteram[offs+2] & 0x01) << 8)) +18,240-buffered_spriteram[offs+3],0);
+				288-(buffered_spriteram[offs+1] + ((buffered_spriteram[offs+2] & 0x01) << 8)) +18,240-buffered_spriteram[offs+3],
+				cliprect,TRANSPARENCY_PEN,0);
 		else
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[2],
+			drawgfx(bitmap,screen->machine->gfx[2],
 				buffered_spriteram[offs] + ((buffered_spriteram[offs+2] & 0xc0) << 2),
 				(buffered_spriteram[offs+2] & 0x1e) >> 1,
 				0,0,
-				(buffered_spriteram[offs+1] + ((buffered_spriteram[offs+2] & 0x01) << 8)) - 13,buffered_spriteram[offs+3],0);
+				(buffered_spriteram[offs+1] + ((buffered_spriteram[offs+2] & 0x01) << 8)) - 13,buffered_spriteram[offs+3],
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 
 	tilemap_draw(bitmap,cliprect,fix_tilemap,0,0);
 
-	slapfght_log_vram(screen->machine);
+#ifdef MAME_DEBUG
+	slapfght_log_vram();
+#endif
 	return 0;
 }

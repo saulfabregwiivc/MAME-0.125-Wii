@@ -4,534 +4,203 @@
 /*******************************************************************************
  Shadow Handling Notes
 ********************************************************************************
- Shadows are handled by changing palette bank.
+ previously shadows were handled by toggling them on and off with a
+ shadows_visible flag.
 
- Games Not Using Shadows
+ Games Not Using Shadows?
 
  those using gwar_vh_screenrefresh (gwar, bermudat, psychos, chopper1)
     (0-15 , 15 is transparent)
 
- Games Using Shadows
+ Games Using Shadows?
 
  those using tnk3_vh_screenrefresh (tnk3, athena, fitegolf) sgladiat is similar
     (0-7  , 6  is shadow, 7  is transparent) * these are using aso colour prom convert *
+ those using tdfever_vh_screenrefresh (tdfever)
+    (0-15 , 14(13 for tdfeverj) is shadow, 15 is transparent)
+ those using ftsoccer_vh_screenrefresh (ftsoccer)
+    (0-15 , 14 is shadow/highlight, 15 is transparent)
  those using ikari_vh_screenrefresh (ikari, victroad)
     (0-7  , 6  is shadow, 7  is transparent)
- those using tdfever_vh_screenrefresh (tdfever, fsoccer)
-    (0-15 , 14 is shadow, 15 is transparent)
 
 *******************************************************************************/
 
-UINT8 *snk_tx_videoram;
-UINT8 *snk_fg_videoram;
-UINT8 *snk_bg_videoram;
 
-static tilemap *tx_tilemap;
-static tilemap *fg_tilemap;
-static tilemap *bg_tilemap;
-static int fg_scrollx, fg_scrolly, bg_scrollx, bg_scrolly;
-static int sp16_scrollx, sp16_scrolly, sp32_scrollx, sp32_scrolly;
-static UINT8 sprite_split_point;
-static int num_sprites, yscroll_mask;
-static UINT32 bg_tile_offset;
-static UINT32 tx_tile_offset;
-static int is_psychos;
+int snk_blink_parity = 0;
 
-static UINT8 empty_tile[16*16];
-static UINT8 drawmode_table[16];
+#define MAX_VRAM_SIZE (64*64*2) /* 0x2000 */
+
+
+
+
+PALETTE_INIT( snk_3bpp_shadow )
+{
+	int i;
+	PALETTE_INIT_CALL(RRRR_GGGG_BBBB);
+
+	if(!(machine->config->video_attributes & VIDEO_HAS_SHADOWS))
+		popmessage("driver should use VIDEO_HAS_SHADOWS");
+
+	/* prepare shadow draw table */
+	for(i = 0; i <= 5; i++) gfx_drawmode_table[i] = DRAWMODE_SOURCE;
+
+	gfx_drawmode_table[6] = DRAWMODE_SHADOW;
+	gfx_drawmode_table[7] = DRAWMODE_NONE;
+}
+
+PALETTE_INIT( snk_4bpp_shadow )
+{
+	int i;
+	PALETTE_INIT_CALL(RRRR_GGGG_BBBB);
+
+	if(!(machine->config->video_attributes & VIDEO_HAS_SHADOWS))
+		popmessage("driver should use VIDEO_HAS_SHADOWS");
+
+	/* prepare shadow draw table */
+	for(i = 0; i <= 13; i++) gfx_drawmode_table[i] = DRAWMODE_SOURCE;
+
+	gfx_drawmode_table[14] = DRAWMODE_SHADOW;
+	gfx_drawmode_table[15] = DRAWMODE_NONE;
+}
+
+VIDEO_START( snk )
+{
+	snk_blink_parity = 0;
+
+	tmpbitmap = auto_bitmap_alloc(512, 512, video_screen_get_format(machine->primary_screen));
+}
 
 /**************************************************************************************/
 
-PALETTE_INIT( tnk3 )
+static void tnk3_draw_background(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int scrollx, int scrolly,
+					int x_size, int y_size, int bg_type )
 {
-	int i;
-	int num_colors = 0x400;
+	const gfx_element *gfx = machine->gfx[1];
 
-	for( i=0; i<num_colors; i++ )
+	int tile_number, attributes, color, sx, sy;
+	int offs, x, y;
+
+	/* to be moved to memmap */
+	for(x=0; x<x_size; x++) for(y=0; y<y_size; y++)
 	{
-		int bit0=0,bit1,bit2,bit3,r,g,b;
+		offs = (x*y_size + y) << 1;
+		tile_number = videoram[offs];
+		attributes  = videoram[offs+1];
 
-		bit0 = (color_prom[i + 2*num_colors] >> 3) & 0x01;
-		bit1 = (color_prom[i] >> 1) & 0x01;
-		bit2 = (color_prom[i] >> 2) & 0x01;
-		bit3 = (color_prom[i] >> 3) & 0x01;
-		r = 0x0e * bit0 + 0x1f * bit1 + 0x43 * bit2 + 0x8f * bit3;
+		if(bg_type == 0)
+		{
+				/* type tnk3 */
+				tile_number |= (attributes & 0x30) << 4;
+				color = (attributes & 0xf) ^ 8;
+		}
+		else
+		{
+				/* type ikari */
+				tile_number |= (attributes & 0x03) << 8;
+				color = attributes >> 4;
+		}
 
-		bit0 = (color_prom[i + 2*num_colors] >> 2) & 0x01;
-		bit1 = (color_prom[i + num_colors] >> 2) & 0x01;
-		bit2 = (color_prom[i + num_colors] >> 3) & 0x01;
-		bit3 = (color_prom[i] >> 0) & 0x01;
-		g = 0x0e * bit0 + 0x1f * bit1 + 0x43 * bit2 + 0x8f * bit3;
+		sx = x * 512 / x_size;
+		sy = y * 512 / y_size;
 
-		bit0 = (color_prom[i + 2*num_colors] >> 0) & 0x01;
-		bit1 = (color_prom[i + 2*num_colors] >> 1) & 0x01;
-		bit2 = (color_prom[i + num_colors] >> 0) & 0x01;
-		bit3 = (color_prom[i + num_colors] >> 1) & 0x01;
-		b = 0x0e * bit0 + 0x1f * bit1 + 0x43 * bit2 + 0x8f * bit3;
+		drawgfx(tmpbitmap,gfx,tile_number,color,0,0,sx,sy,0,TRANSPARENCY_NONE,0);
+	}
+	copyscrollbitmap(bitmap,tmpbitmap,1,&scrollx,1,&scrolly,cliprect);
+}
 
-		palette_set_color(machine,i,MAKE_RGB(r,g,b));
+void tnk3_draw_text(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int bank, UINT8 *source )
+{
+	const gfx_element *gfx = machine->gfx[0];
+
+	int tile_number, color, sx, sy;
+	int x, y;
+
+	for(x=0; x<32; x++) for(y=0; y<32; y++)
+	{
+		tile_number = source[(x<<5)+y];
+
+		if(tile_number == 0x20 || tile_number == 0xff) continue;
+
+		if(bank == -1) color = 8;
+		else
+		{
+			color = tile_number >> 5;
+			tile_number |= bank << 8;
+		}
+		sx = (x+2) << 3;
+		sy = (y+1) << 3;
+
+		drawgfx(bitmap,gfx,tile_number,color,0,0,sx,sy,cliprect,TRANSPARENCY_PEN,15);
 	}
 }
 
-/**************************************************************************************/
-
-static TILEMAP_MAPPER( marvins_tx_scan_cols )
+static void tnk3_draw_status_main(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int bank, UINT8 *source, int start )
 {
-	// tilemap is 36x28, the central part is from the first RAM page and the
-	// extra 4 columns are from the second page
-	col -= 2;
-	if (col & 0x20)
-		return 0x400 + row + ((col & 0x1f) << 5);
-	else
-		return row + (col << 5);
-}
+	const gfx_element *gfx = machine->gfx[0];
 
-static TILE_GET_INFO( marvins_get_tx_tile_info )
-{
-	int code = snk_tx_videoram[tile_index];
-	int color = code >> 5;
-	SET_TILE_INFO(0,
-			tx_tile_offset + code,
-			color,
-			tile_index & 0x400 ? TILE_FORCE_LAYER0 : 0);
-}
+	int tile_number, color, sx, sy;
+	int x, y;
 
-static TILE_GET_INFO( ikari_get_tx_tile_info )
-{
-	int code = snk_tx_videoram[tile_index];
-	SET_TILE_INFO(0,
-			tx_tile_offset + code,
-			0,
-			tile_index & 0x400 ? TILE_FORCE_LAYER0 : 0);
-}
-
-static TILE_GET_INFO( gwar_get_tx_tile_info )
-{
-	int code = snk_tx_videoram[tile_index];
-	SET_TILE_INFO(0,
-			tx_tile_offset + code,
-			0,
-			0);
-}
-
-
-static TILE_GET_INFO( marvins_get_fg_tile_info )
-{
-	int code = snk_fg_videoram[tile_index];
-	SET_TILE_INFO(1,
-			code,
-			0,
-			0);
-}
-
-static TILE_GET_INFO( marvins_get_bg_tile_info )
-{
-	int code = snk_bg_videoram[tile_index];
-	SET_TILE_INFO(2,
-			code,
-			0,
-			0);
-}
-
-
-static TILE_GET_INFO( aso_get_bg_tile_info )
-{
-	int code = snk_bg_videoram[tile_index];
-	SET_TILE_INFO(1,
-			bg_tile_offset + code,
-			0,
-			0);
-}
-
-static TILE_GET_INFO( tnk3_get_bg_tile_info )
-{
-	int attr = snk_bg_videoram[2*tile_index+1];
-	int code = snk_bg_videoram[2*tile_index] | ((attr & 0x30) << 4);
-	int color = (attr & 0xf) ^ 8;
-	SET_TILE_INFO(1,
-			code,
-			color,
-			0);
-}
-
-static TILE_GET_INFO( ikari_get_bg_tile_info )
-{
-	int attr = snk_bg_videoram[2*tile_index+1];
-	int code = snk_bg_videoram[2*tile_index] | ((attr & 0x03) << 8);
-	int color = (attr & 0x70) >> 4;
-	SET_TILE_INFO(1,
-			code,
-			color,
-			0);
-}
-
-static TILE_GET_INFO( gwar_get_bg_tile_info )
-{
-	int attr = snk_bg_videoram[2*tile_index+1];
-	int code = snk_bg_videoram[2*tile_index] | ((attr & 0x0f) << 8);
-	int color = (attr & 0xf0) >> 4;
-
-	if (is_psychos)	// psychos has a separate palette bank bit
-		color &= 7;
-
-	SET_TILE_INFO(1,
-			code,
-			color,
-			0);
-
-	// bermudat, tdfever use FFFF to blank the background.
-	// (still call SET_TILE_INFO, otherwise problems might occur on boot when
-	// the tile data hasn't been initialised)
-	if (code >= machine->gfx[1]->total_elements)
-		tileinfo->pen_data = empty_tile;
-}
-
-
-/**************************************************************************************/
-
-static VIDEO_START( snk_3bpp_shadow )
-{
-	int i;
-
-	if(!(machine->config->video_attributes & VIDEO_HAS_SHADOWS))
-		fatalerror("driver should use VIDEO_HAS_SHADOWS");
-
-	/* prepare shadow draw table */
-	for(i = 0; i <= 5; i++) drawmode_table[i] = DRAWMODE_SOURCE;
-	drawmode_table[6] = (machine->config->video_attributes & VIDEO_HAS_SHADOWS) ? DRAWMODE_SHADOW : DRAWMODE_SOURCE;
-	drawmode_table[7] = DRAWMODE_NONE;
-
-	for (i = 0x000;i < 0x400;i++)
-		machine->shadow_table[i] = i | 0x200;
-}
-
-static VIDEO_START( snk_4bpp_shadow )
-{
-	int i;
-
-	if(!(machine->config->video_attributes & VIDEO_HAS_SHADOWS))
-		fatalerror("driver should use VIDEO_HAS_SHADOWS");
-
-	/* prepare shadow draw table */
-	for(i = 0; i <= 13; i++) drawmode_table[i] = DRAWMODE_SOURCE;
-	drawmode_table[14] = DRAWMODE_SHADOW;
-	drawmode_table[15] = DRAWMODE_NONE;
-
-	/* all palette entries are not affected by shadow sprites... */
-	for (i = 0x000;i < 0x400;i++)
-		machine->shadow_table[i] = i;
-	/* ... except for tilemap colors */
-	for (i = 0x200;i < 0x300;i++)
-		machine->shadow_table[i] = i + 0x100;
-}
-
-
-VIDEO_START( marvins )
-{
-	VIDEO_START_CALL(snk_3bpp_shadow);
-
-	tx_tilemap = tilemap_create(machine, marvins_get_tx_tile_info, marvins_tx_scan_cols, 8, 8, 36, 28);
-	fg_tilemap = tilemap_create(machine, marvins_get_fg_tile_info, tilemap_scan_cols,    8, 8, 64, 32);
-	bg_tilemap = tilemap_create(machine, marvins_get_bg_tile_info, tilemap_scan_cols,    8, 8, 64, 32);
-
-	tilemap_set_transparent_pen(tx_tilemap,15);
-	tilemap_set_scrolldy(tx_tilemap, 8, 8);
-
-	tilemap_set_transparent_pen(fg_tilemap,15);
-	tilemap_set_scrolldx(fg_tilemap, 15,  31);
-	tilemap_set_scrolldy(fg_tilemap,  8, -32);
-
-	tilemap_set_scrolldx(bg_tilemap, 15,  31);
-	tilemap_set_scrolldy(bg_tilemap,  8, -32);
-
-	tx_tile_offset = 0;
-}
-
-VIDEO_START( jcross )
-{
-	VIDEO_START_CALL(snk_3bpp_shadow);
-
-	tx_tilemap = tilemap_create(machine, marvins_get_tx_tile_info, marvins_tx_scan_cols, 8, 8, 36, 28);
-	bg_tilemap = tilemap_create(machine, aso_get_bg_tile_info,     tilemap_scan_cols,    8, 8, 64, 64);
-
-	tilemap_set_transparent_pen(tx_tilemap, 15);
-	tilemap_set_scrolldy(tx_tilemap, 8, 8);
-
-	tilemap_set_scrolldx(bg_tilemap, 15, 24);
-	tilemap_set_scrolldy(bg_tilemap,  8, -32);
-
-	num_sprites = 25;
-	yscroll_mask = 0x1ff;
-	bg_tile_offset = 0;
-	tx_tile_offset = 0;
-}
-
-VIDEO_START( sgladiat )
-{
-	VIDEO_START_CALL(snk_3bpp_shadow);
-
-	tx_tilemap = tilemap_create(machine, marvins_get_tx_tile_info, marvins_tx_scan_cols, 8, 8, 36, 28);
-	bg_tilemap = tilemap_create(machine, aso_get_bg_tile_info,     tilemap_scan_cols,    8, 8, 64, 32);
-
-	tilemap_set_transparent_pen(tx_tilemap, 15);
-	tilemap_set_scrolldy(tx_tilemap, 8, 8);
-
-	tilemap_set_scrolldx(bg_tilemap, 15, 24);
-	tilemap_set_scrolldy(bg_tilemap,  8, -32);
-
-	num_sprites = 25;
-	yscroll_mask = 0x0ff;
-	bg_tile_offset = 0;
-	tx_tile_offset = 0;
-}
-
-VIDEO_START( hal21 )
-{
-	VIDEO_START_CALL(jcross);
-
-	tilemap_set_scrolldy(bg_tilemap,  8, -32+256);
-
-	num_sprites = 50;
-	yscroll_mask = 0x1ff;
-}
-
-VIDEO_START( aso )
-{
-	VIDEO_START_CALL(jcross);
-
-	tilemap_set_scrolldx(bg_tilemap, 15+256, 24+256);
-
-	num_sprites = 50;
-	yscroll_mask = 0x1ff;
-}
-
-
-VIDEO_START( tnk3 )
-{
-	VIDEO_START_CALL(snk_3bpp_shadow);
-
-	tx_tilemap = tilemap_create(machine, marvins_get_tx_tile_info, marvins_tx_scan_cols, 8, 8, 36, 28);
-	bg_tilemap = tilemap_create(machine, tnk3_get_bg_tile_info,    tilemap_scan_cols,    8, 8, 64, 64);
-
-	tilemap_set_transparent_pen(tx_tilemap, 15);
-	tilemap_set_scrolldy(tx_tilemap, 8, 8);
-
-	tilemap_set_scrolldx(bg_tilemap, 15, 24);
-	tilemap_set_scrolldy(bg_tilemap,  8, -32);
-
-	num_sprites = 50;
-	yscroll_mask = 0x1ff;
-	tx_tile_offset = 0;
-}
-
-VIDEO_START( ikari )
-{
-	VIDEO_START_CALL(snk_3bpp_shadow);
-
-	tx_tilemap = tilemap_create(machine, ikari_get_tx_tile_info, marvins_tx_scan_cols,  8,  8, 36, 28);
-	bg_tilemap = tilemap_create(machine, ikari_get_bg_tile_info, tilemap_scan_cols,    16, 16, 32, 32);
-
-	tilemap_set_transparent_pen(tx_tilemap, 15);
-	tilemap_set_scrolldy(tx_tilemap, 8, 8);
-
-	tilemap_set_scrolldx(bg_tilemap, 15, 24);
-	tilemap_set_scrolldy(bg_tilemap,  8, -32);
-
-	tx_tile_offset = 0;
-}
-
-VIDEO_START( gwar )
-{
-	int i;
-
-	/* prepare drawmode table */
-	for(i = 0; i <= 14; i++) drawmode_table[i] = DRAWMODE_SOURCE;
-	drawmode_table[15] = DRAWMODE_NONE;
-
-	memset(empty_tile,0xf,sizeof(empty_tile));
-
-	tx_tilemap = tilemap_create(machine, gwar_get_tx_tile_info, tilemap_scan_cols,  8,  8, 50, 32);
-	bg_tilemap = tilemap_create(machine, gwar_get_bg_tile_info, tilemap_scan_cols, 16, 16, 32, 32);
-
-	tilemap_set_transparent_pen(tx_tilemap, 15);
-
-	tilemap_set_scrolldx(bg_tilemap, 16, 143);
-	tilemap_set_scrolldy(bg_tilemap,  0, -32);
-
-	tx_tile_offset = 0;
-
-	is_psychos = 0;
-}
-
-VIDEO_START( psychos )
-{
-	VIDEO_START_CALL(gwar);
-	is_psychos = 1;
-}
-
-VIDEO_START( tdfever )
-{
-	VIDEO_START_CALL(gwar);
-	VIDEO_START_CALL(snk_4bpp_shadow);
-}
-
-/**************************************************************************************/
-
-WRITE8_HANDLER( snk_tx_videoram_w )
-{
-	snk_tx_videoram[offset] = data;
-	tilemap_mark_tile_dirty(tx_tilemap, offset);
-}
-
-WRITE8_HANDLER( marvins_fg_videoram_w )
-{
-	snk_fg_videoram[offset] = data;
-	tilemap_mark_tile_dirty(fg_tilemap, offset);
-}
-
-WRITE8_HANDLER( marvins_bg_videoram_w )
-{
-	snk_bg_videoram[offset] = data;
-	tilemap_mark_tile_dirty(bg_tilemap, offset);
-}
-
-WRITE8_HANDLER( snk_bg_videoram_w )
-{
-	snk_bg_videoram[offset] = data;
-	tilemap_mark_tile_dirty(bg_tilemap, offset >> 1);
-}
-
-
-WRITE8_HANDLER( snk_fg_scrollx_w )
-{
-	fg_scrollx = (fg_scrollx & ~0xff) | data;
-}
-
-WRITE8_HANDLER( snk_fg_scrolly_w )
-{
-	fg_scrolly = (fg_scrolly & ~0xff) | data;
-}
-
-WRITE8_HANDLER( snk_bg_scrollx_w )
-{
-	bg_scrollx = (bg_scrollx & ~0xff) | data;
-}
-
-WRITE8_HANDLER( snk_bg_scrolly_w )
-{
-	bg_scrolly = (bg_scrolly & ~0xff) | data;
-}
-
-WRITE8_HANDLER( snk_sp16_scrollx_w )
-{
-	sp16_scrollx = (sp16_scrollx & ~0xff) | data;
-}
-
-WRITE8_HANDLER( snk_sp16_scrolly_w )
-{
-	sp16_scrolly = (sp16_scrolly & ~0xff) | data;
-}
-
-WRITE8_HANDLER( snk_sp32_scrollx_w )
-{
-	sp32_scrollx = (sp32_scrollx & ~0xff) | data;
-}
-
-WRITE8_HANDLER( snk_sp32_scrolly_w )
-{
-	sp32_scrolly = (sp32_scrolly & ~0xff) | data;
-}
-
-WRITE8_HANDLER( snk_sprite_split_point_w )
-{
-	sprite_split_point = data;
-}
-
-
-WRITE8_HANDLER( marvins_palette_bank_w )
-{
-	tilemap_set_palette_offset(bg_tilemap, data & 0x70);
-	tilemap_set_palette_offset(fg_tilemap, (data & 0x07) << 4);
-}
-
-WRITE8_HANDLER( marvins_flipscreen_w )
-{
-	flip_screen_set(space->machine, data & 0x80);
-
-	// other bits unknown
-}
-
-WRITE8_HANDLER( sgladiat_flipscreen_w )
-{
-	flip_screen_set(space->machine, data & 0x80);
-
-	tilemap_set_palette_offset(bg_tilemap, ((data & 0xf) ^ 8) << 4);
-
-	// other bits unknown
-}
-
-WRITE8_HANDLER( hal21_flipscreen_w )
-{
-	flip_screen_set(space->machine, data & 0x80);
-
-	tilemap_set_palette_offset(bg_tilemap, ((data & 0xf) ^ 8) << 4);
-	if (bg_tile_offset != ((data & 0x20) << 3))
+	for(x = start; x < start+2; x++) for(y = 0; y < 32; y++)
 	{
-		bg_tile_offset = (data & 0x20) << 3;
-		tilemap_mark_all_tiles_dirty(bg_tilemap);
+		tile_number = source[(x<<5)+y];
+
+		if(bank == -1) color = 8;
+		else
+		{
+ 			color = tile_number >> 5;
+			tile_number |= (bank << 8);
+		}
+		sx = ((x+34)&0x3f) << 3;
+		sy = (y+1) << 3;
+
+		drawgfx(bitmap,gfx,tile_number,color,0,0,sx,sy,cliprect,TRANSPARENCY_NONE,0);
 	}
-
-	// other bits unknown
 }
 
-WRITE8_HANDLER( marvins_scroll_msb_w )
+void tnk3_draw_status(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int bank, UINT8 *source )
 {
-	bg_scrollx =   (bg_scrollx   & 0xff) | ((data & 0x04) << 6);
-	fg_scrollx =   (fg_scrollx   & 0xff) | ((data & 0x02) << 7);
-	sp16_scrollx = (sp16_scrollx & 0xff) | ((data & 0x01) << 8);
+	tnk3_draw_status_main(machine,bitmap,cliprect,bank,source, 0);
+	tnk3_draw_status_main(machine,bitmap,cliprect,bank,source,30);
 }
 
-WRITE8_HANDLER( jcross_scroll_msb_w )
+static void tnk3_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int xscroll, int yscroll )
 {
-	bg_scrolly =   (bg_scrolly   & 0xff) | ((data & 0x10) << 4);
-	sp16_scrolly = (sp16_scrolly & 0xff) | ((data & 0x08) << 5);
-	bg_scrollx =   (bg_scrollx   & 0xff) | ((data & 0x02) << 7);
-	sp16_scrollx = (sp16_scrollx & 0xff) | ((data & 0x01) << 8);
+	const gfx_element *gfx = machine->gfx[2];
+
+	int tile_number, attributes, color, sx, sy;
+	int yflip;
+	int offs;
+
+	for(offs = 0; offs < 50*4; offs+=4)
+	{
+		if(*(UINT32*)(spriteram+offs) == 0 || *(UINT32*)(spriteram+offs) == -1) continue;
+
+		tile_number = spriteram[offs+1];
+		attributes  = spriteram[offs+3]; /* YBFX.CCCC */
+		if(attributes & 0x40) tile_number |= 256;
+
+		color = attributes & 0xf;
+		sx =  xscroll - spriteram[offs+2];
+		if(!(attributes & 0x80)) sx += 256;
+		sy = -yscroll + spriteram[offs];
+		if(attributes & 0x10) sy += 256;
+		sx &= 0x1ff;
+		sy &= 0x1ff;
+		if (sx > 512-16) sx -= 512;
+		if (sy > 512-16) sy -= 512;
+		yflip = attributes & 0x20;
+
+		drawgfx(bitmap,gfx,tile_number,color,0,yflip,sx,sy,cliprect,TRANSPARENCY_PEN_TABLE,7);
+	}
 }
 
-WRITE8_HANDLER( sgladiat_scroll_msb_w )
+VIDEO_UPDATE( tnk3 )
 {
-	bg_scrollx =   (bg_scrollx   & 0xff) | ((data & 0x02) << 7);
-	sp16_scrollx = (sp16_scrollx & 0xff) | ((data & 0x01) << 8);
-}
-
-WRITE8_HANDLER( aso_videoattrs_w )
-{
+	UINT8 *ram = snk_rambase - 0xd000;
+	int attributes = ram[0xc800];
 	/*
-        video attributes:
         X-------
-        -X------
-        --X-----    flip screen
-        ---X----    scrolly MSB (background)
-        ----X---    scrolly MSB (sprites)
-        -----X--
-        ------X-    scrollx MSB (background)
-        -------X    scrollx MSB (sprites)
-    */
-
-	flip_screen_set(space->machine, data & 0x20);
-
-	bg_scrolly =   (bg_scrolly   & 0xff) | ((data & 0x10) << 4);
-	sp16_scrolly = (sp16_scrolly & 0xff) | ((data & 0x08) << 5);
-	bg_scrollx =   (bg_scrollx   & 0xff) | ((data & 0x02) << 7);
-	sp16_scrollx = (sp16_scrollx & 0xff) | ((data & 0x01) << 8);
-}
-
-WRITE8_HANDLER( tnk3_videoattrs_w )
-{
-	/*
-        video attributes:
-        X-------    flip screen
         -X------    character bank (for text layer)
         --X-----
         ---X----    scrolly MSB (background)
@@ -541,281 +210,259 @@ WRITE8_HANDLER( tnk3_videoattrs_w )
         -------X    scrollx MSB (sprites)
     */
 
-	flip_screen_set(space->machine, data & 0x80);
+	/* to be moved to memmap */
+	spriteram = &ram[0xd000];
 
-	if (tx_tile_offset != ((data & 0x40) << 2))
 	{
-		tx_tile_offset = (data & 0x40) << 2;
-		tilemap_mark_all_tiles_dirty(tx_tilemap);
+		int bg_scrollx = -ram[0xcc00] + 15;
+		int bg_scrolly = -ram[0xcb00] + 8;
+		if(attributes & 0x02) bg_scrollx += 256;
+		if(attributes & 0x10) bg_scrolly += 256;
+		tnk3_draw_background(screen->machine, bitmap, cliprect, bg_scrollx, bg_scrolly, 64, 64, 0 );
 	}
 
-	bg_scrolly =   (bg_scrolly   & 0xff) | ((data & 0x10) << 4);
-	sp16_scrolly = (sp16_scrolly & 0xff) | ((data & 0x08) << 5);
-	bg_scrollx =   (bg_scrollx   & 0xff) | ((data & 0x02) << 7);
-	sp16_scrollx = (sp16_scrollx & 0xff) | ((data & 0x01) << 8);
+	{
+		int sp_scrollx = ram[0xca00] + 29;
+		int sp_scrolly = ram[0xc900] + 9;
+		if(attributes & 0x01) sp_scrollx += 256;
+		if(attributes & 0x08) sp_scrolly += 256;
+		tnk3_draw_sprites(screen->machine, bitmap, cliprect, sp_scrollx, sp_scrolly );
+	}
+
+	{
+		int bank = (attributes & 0x40) ? 1:0;
+
+		tnk3_draw_text(screen->machine, bitmap, cliprect, bank, &ram[0xf800] );
+		tnk3_draw_status(screen->machine, bitmap, cliprect, bank, &ram[0xfc00] );
+	}
+	return 0;
 }
 
-WRITE8_HANDLER( aso_bg_bank_w )
+void athena_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int xscroll, int yscroll )
 {
-	tilemap_set_palette_offset(bg_tilemap, ((data & 0xf) ^ 8) << 4);
-	if (bg_tile_offset != ((data & 0x30) << 4))
+	const gfx_element *gfx = machine->gfx[2];
+
+	int tile_number, attributes, color, sx, sy;
+	int offs;
+
+	for(offs = 0; offs < 50*4; offs+=4)
 	{
-		bg_tile_offset = (data & 0x30) << 4;
-		tilemap_mark_all_tiles_dirty(bg_tilemap);
+		if(*(UINT32*)(spriteram+offs) == 0 || *(UINT32*)(spriteram+offs) == -1) continue;
+
+		tile_number = spriteram[offs+1];
+		attributes  = spriteram[offs+3]; /* YBBX.CCCC */
+		if(attributes & 0x40) tile_number |= 256;
+		if(attributes & 0x20) tile_number |= 512;
+
+		color = attributes & 0xf;
+		sx =  xscroll - spriteram[offs+2];
+		if(!(attributes & 0x80)) sx += 256;
+		sy = -yscroll + spriteram[offs];
+		if(attributes & 0x10) sy += 256;
+		sx &= 0x1ff;
+		sy &= 0x1ff;
+		if (sx > 512-16) sx -= 512;
+		if (sy > 512-16) sy -= 512;
+
+		drawgfx(bitmap,gfx,tile_number,color,0,0,sx,sy,cliprect,TRANSPARENCY_PEN_TABLE,7);
 	}
 }
 
-WRITE8_HANDLER( ikari_bg_scroll_msb_w )
+/* Same as tnk3 but sprite attribute bit 5 is extra bank bit instead of y-flip. */
+VIDEO_UPDATE( athena )
 {
-	bg_scrollx = (bg_scrollx & 0xff) | ((data & 0x02) << 7);
-	bg_scrolly = (bg_scrolly & 0xff) | ((data & 0x01) << 8);
-}
+	UINT8 *ram = snk_rambase - 0xd000;
+	int attributes = ram[0xc800];
+	/*
+        X-------
+        -X------    character bank (for text layer)
+        --X-----
+        ---X----    scrolly MSB (background)
+        ----X---    scrolly MSB (sprites)
+        -----X--
+        ------X-    scrollx MSB (background)
+        -------X    scrollx MSB (sprites)
+    */
 
-WRITE8_HANDLER( ikari_sp_scroll_msb_w )
-{
-	sp32_scrollx = (sp32_scrollx & 0xff) | ((data & 0x20) << 3);
-	sp16_scrollx = (sp16_scrollx & 0xff) | ((data & 0x10) << 4);
-	sp32_scrolly = (sp32_scrolly & 0xff) | ((data & 0x08) << 5);
-	sp16_scrolly = (sp16_scrolly & 0xff) | ((data & 0x04) << 6);
-}
+	/* to be moved to memmap */
+	spriteram = &ram[0xd000];
 
-WRITE8_HANDLER( ikari_unknown_video_w )
-{
-	/* meaning of 0xc980 uncertain.
-       Normally 0x20, ikaria/ikarijp sets it to 0x31 during test mode.
-       Changing char bank is necessary to fix the display during the
-       hard flags test and the test grid.
-       Changing palette bank is necessary to fix colors in test mode. */
-
-if (data != 0x20 &&	// normal
-	data != 0x31 &&	// ikari test
-	data != 0xaa)	// victroad spurious during boot
-	popmessage("attrs %02x contact MAMEDEV", data);
-
-	tilemap_set_palette_offset(tx_tilemap, (data & 0x01) << 4);
-	if (tx_tile_offset != ((data & 0x10) << 4))
 	{
-		tx_tile_offset = (data & 0x10) << 4;
-		tilemap_mark_all_tiles_dirty(tx_tilemap);
-	}
-}
-
-WRITE8_HANDLER( gwar_tx_bank_w )
-{
-	tilemap_set_palette_offset(tx_tilemap, (data & 0xf) << 4);
-	if (tx_tile_offset != ((data & 0x30) << 4))
-	{
-		tx_tile_offset = (data & 0x30) << 4;
-		tilemap_mark_all_tiles_dirty(tx_tilemap);
+		int bg_scrollx = -ram[0xcc00] + 15;
+		int bg_scrolly = -ram[0xcb00] + 8;
+		if(attributes & 0x02) bg_scrollx += 256;
+		if(attributes & 0x10) bg_scrolly += 256;
+		tnk3_draw_background(screen->machine, bitmap, cliprect, bg_scrollx, bg_scrolly, 64, 64, 0 );
 	}
 
-	if (is_psychos)
-		tilemap_set_palette_offset(bg_tilemap, (data & 0x80));
-}
-
-WRITE8_HANDLER( gwar_videoattrs_w )
-{
-	flip_screen_set(space->machine, data & 0x04);
-
-	sp32_scrollx = (sp32_scrollx & 0xff) | ((data & 0x80) << 1);
-	sp16_scrollx = (sp16_scrollx & 0xff) | ((data & 0x40) << 2);
-	sp32_scrolly = (sp32_scrolly & 0xff) | ((data & 0x20) << 3);
-	sp16_scrolly = (sp16_scrolly & 0xff) | ((data & 0x10) << 4);
-	bg_scrollx =   (bg_scrollx   & 0xff) | ((data & 0x02) << 7);
-	bg_scrolly =   (bg_scrolly   & 0xff) | ((data & 0x01) << 8);
-}
-
-WRITE8_HANDLER( gwara_videoattrs_w )
-{
-	flip_screen_set(space->machine, data & 0x10);
-
-	bg_scrollx =   (bg_scrollx   & 0xff) | ((data & 0x02) << 7);
-	bg_scrolly =   (bg_scrolly   & 0xff) | ((data & 0x01) << 8);
-}
-
-WRITE8_HANDLER( gwara_sp_scroll_msb_w )
-{
-	sp32_scrollx = (sp32_scrollx & 0xff) | ((data & 0x20) << 3);
-	sp16_scrollx = (sp16_scrollx & 0xff) | ((data & 0x10) << 4);
-	sp32_scrolly = (sp32_scrolly & 0xff) | ((data & 0x08) << 5);
-	sp16_scrolly = (sp16_scrolly & 0xff) | ((data & 0x04) << 6);
-}
-
-WRITE8_HANDLER( tdfever_sp_scroll_msb_w )
-{
-	sp32_scrolly = (sp32_scrolly & 0xff) | ((data & 0x80) << 1);
-	sp32_scrollx = (sp32_scrollx & 0xff) | ((data & 0x40) << 2);
-}
-
-WRITE8_HANDLER( tdfever_spriteram_w )
-{
-	/*  partial updates avoid flickers in the fsoccer radar. */
-	if (offset < 0x80 && spriteram[offset] != data)
 	{
-		int vpos = video_screen_get_vpos(space->machine->primary_screen);
-
-		if (vpos > 0)
-			video_screen_update_partial(space->machine->primary_screen, vpos - 1);
+		int sp_scrollx = ram[0xca00] + 29;
+		int sp_scrolly = ram[0xc900] + 9;
+		if(attributes & 0x01) sp_scrollx += 256;
+		if(attributes & 0x08) sp_scrolly += 256;
+		athena_draw_sprites(screen->machine, bitmap, cliprect, sp_scrollx, sp_scrolly );
 	}
 
-	spriteram[offset] = data;
+	{
+		int bank = (attributes & 0x40) ? 1:0;
+
+		tnk3_draw_text(screen->machine, bitmap, cliprect, bank, &ram[0xf800] );
+		tnk3_draw_status(screen->machine, bitmap, cliprect, bank, &ram[0xfc00] );
+	}
+	return 0;
+}
+
+/************************************************************************************/
+
+VIDEO_START( sgladiat )
+{
+	tmpbitmap = auto_bitmap_alloc(512, 256, video_screen_get_format(machine->primary_screen));
+}
+
+static void sgladiat_draw_background(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int scrollx, int scrolly )
+{
+	const gfx_element *gfx = machine->gfx[1];
+
+	int tile_number, color, sx, sy;
+	int offs, x, y;
+
+	for(x = 0; x < 64; x++) for(y = 0; y < 32; y++)
+	{
+		offs = (x<<5)+y;
+		tile_number = videoram[offs];
+
+		color = 0;
+		sx = x << 3;
+		sy = y << 3;
+
+		drawgfx(tmpbitmap,gfx,tile_number,color,0,0,sx,sy,0,TRANSPARENCY_NONE,0);
+	}
+	copyscrollbitmap(bitmap,tmpbitmap,1,&scrollx,1,&scrolly,cliprect);
+}
+
+VIDEO_UPDATE( sgladiat )
+{
+	UINT8 *pMem = snk_rambase - 0xd000;
+	int attributes, scrollx, scrolly;
+
+	attributes = pMem[0xd300];
+
+	scrollx = -pMem[0xd700] + ((attributes & 2) ? 256:0);
+	scrolly = -pMem[0xd600];
+	scrollx += 15;
+	scrolly += 8;
+	sgladiat_draw_background(screen->machine, bitmap, cliprect, scrollx, scrolly );
+
+	scrollx = pMem[0xd500] + ((attributes & 1) ? 256:0);
+	scrolly = pMem[0xd400];
+	scrollx += 29;
+	scrolly += 9;
+	tnk3_draw_sprites(screen->machine, bitmap, cliprect, scrollx, scrolly );
+
+	tnk3_draw_text(screen->machine, bitmap, cliprect, 0, &pMem[0xf000] );
+	return 0;
 }
 
 /**************************************************************************************/
 
-static void marvins_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect,
-		const int scrollx, const int scrolly, const int from, const int to)
+static void ikari_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int start, int xscroll, int yscroll,
+				UINT8 *source, int mode )
 {
-	const gfx_element *gfx = machine->gfx[3];
-	const UINT8 *source, *finish;
-
-	source = spriteram + from*4;
-	finish = spriteram + to*4;
-
-	while( source<finish )
-	{
-		int attributes = source[3]; /* Y?F? CCCC */
-		int tile_number = source[1];
-		int sx =  scrollx + 301 - 15 - source[2] + ((attributes&0x80)?256:0);
-		int sy = -scrolly - 8 + source[0];
-		int color = attributes&0xf;
-		int flipy = (attributes&0x20);
-		int flipx = 0;
-
-		if (flip_screen_get(machine))
-		{
-			sx = 89 - 16 - sx;
-			sy = 262 - 16 - sy;
-			flipx = !flipx;
-			flipy = !flipy;
-		}
-
-		sx &= 0x1ff;
-		sy &= 0xff;
-		if (sx > 512-16) sx -= 512;
-		if (sy > 256-16) sy -= 256;
-
-		drawgfx_transtable(bitmap,cliprect,gfx,
-			tile_number,
-			color,
-			flipx, flipy,
-			sx, sy,
-			drawmode_table, machine->shadow_table);
-
-		source+=4;
-	}
-}
-
-
-static void tnk3_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, const int xscroll, const int yscroll)
-{
-	const gfx_element *gfx = machine->gfx[2];
-	const int size = gfx->width;
-	int tile_number, attributes, color, sx, sy;
-	int xflip,yflip;
-	int offs;
-
-	/* jcross and sgladiat have only 25 sprites, the others 50 */
-
-	/* jcross has 256 tiles, attribute bit 6 is unused and bit 5 is y-flip */
-	/* sgladiat and tnk3 have 512 tiles, bit 6 is bank and bit 5 is y-flip */
-	/* athena has 1024 tiles, bit 6 and bit 5 are bank */
-
-	for (offs = 0; offs < num_sprites*4; offs += 4)
-	{
-		tile_number = spriteram[offs+1];
-		attributes  = spriteram[offs+3];
-		color = attributes & 0xf;
-		sx =  xscroll + 301 - size - spriteram[offs+2];
-		sy = -yscroll + 7 - size + spriteram[offs];
-		sx += (attributes & 0x80) << 1;
-		sy += (attributes & 0x10) << 4;
-		xflip = 0;
-		yflip = 0;
-
-		if (gfx->total_elements > 256)	// all except jcross
-		{
-			tile_number |= (attributes & 0x40) << 2;
-		}
-
-		if (gfx->total_elements > 512)	// athena
-		{
-			tile_number |= (attributes & 0x20) << 4;
-		}
-		else	// all others
-		{
-			yflip = attributes & 0x20;
-		}
-
-		if (flip_screen_get(machine))
-		{
-			sx = 89 - size - sx;	// this causes slight misalignment in tnk3 but is correct for athena and fitegolf
-			sy = 262 - size - sy;
-			xflip = !xflip;
-			yflip = !yflip;
-		}
-
-		sx &= 0x1ff;
-		sy &= yscroll_mask;	// sgladiat apparently has only 256 pixels of vertical scrolling range
-		if (sx > 512-size) sx -= 512;
-		if (sy > (yscroll_mask+1)-size) sy -= (yscroll_mask+1);
-
-		drawgfx_transtable(bitmap,cliprect,gfx,
-				tile_number,
-				color,
-				xflip,yflip,
-				sx,sy,
-				drawmode_table, machine->shadow_table);
-	}
-}
-
-
-static void ikari_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect,
-		const int start, const int xscroll, const int yscroll, const UINT8 *source, const int gfxnum )
-{
-	const gfx_element *gfx = machine->gfx[gfxnum];
-	const int size = gfx->width;
+	gfx_element *gfx = machine->gfx[mode];
 	int tile_number, attributes, color, sx, sy;
 	int which, finish;
 
 	finish = (start+25)*4;
 
-	for (which = start*4; which < finish; which += 4)
+	for(which = start*4; which < finish; which+=4)
 	{
+		if(*(UINT32*)(source+which) == 0 || *(UINT32*)(source+which) == -1) continue;
+
 		tile_number = source[which+1];
 		attributes  = source[which+3];
-		color = attributes & 0xf;
-		sx =  xscroll + 300 - size - source[which+2];
-		sy = -yscroll + 7 - size + source[which];
-		sx += (attributes & 0x80) << 1;
-		sy += (attributes & 0x10) << 4;
-
-		switch (size)
+		switch(mode)
 		{
-			case 16:
+			case 2:
 				tile_number |= (attributes & 0x60) << 3;
 				break;
-
-			case 32:
-				tile_number |= (attributes & 0x40) << 2;
+			case 3:
+				if(attributes & 0x40) tile_number |= 256;
 				break;
 		}
+		color = attributes & 0xf;
+		sx =  xscroll - source[which+2];
+		if(!(attributes & 0x80)) sx += 256;
+		sy = -yscroll + source[which];
+		if(attributes & 0x10) sy += 256;
+		sx = (sx - 16) & 0x1ff;
+		sy = (sy - 16) & 0x1ff;
+		if (sx > 512-16) sx -= 512;
+		if (sy > 512-16) sy -= 512;
 
-		sx &= 0x1ff;
-		sy &= 0x1ff;
-		if (sx > 512-size) sx -= 512;
-		if (sy > 512-size) sy -= 512;
-
-		drawgfx_transtable(bitmap,cliprect,gfx,
-				tile_number,
-				color,
-				0,0,
-				sx,sy,
-				drawmode_table, machine->shadow_table);
+		drawgfx(bitmap,gfx,tile_number,color,0,0,sx,sy,cliprect,TRANSPARENCY_PEN_TABLE,7);
 	}
 }
 
+VIDEO_UPDATE( ikari )
+{
+	UINT8 *ram = snk_rambase - 0xd000;
+
+	{
+		int attributes = ram[0xc900];
+		int scrolly =  8-ram[0xc800] - ((attributes & 0x01) ? 256:0);
+		int scrollx = 13-ram[0xc880] - ((attributes & 0x02) ? 256:0);
+		tnk3_draw_background(screen->machine, bitmap, cliprect, scrollx, scrolly, 32, 32, 1 );
+	}
+
+	{
+		int attributes = ram[0xcd00];
+
+		int sp16_scrolly = -7 + ram[0xca00] + ((attributes & 0x04) ? 256:0);
+		int sp16_scrollx = 44 + ram[0xca80] + ((attributes & 0x10) ? 256:0);
+
+		int sp32_scrolly =  9 + ram[0xcb00] + ((attributes & 0x08) ? 256:0);
+		int sp32_scrollx = 28 + ram[0xcb80] + ((attributes & 0x20) ? 256:0);
+
+		ikari_draw_sprites(screen->machine, bitmap, cliprect,  0, sp16_scrollx, sp16_scrolly, &ram[0xe800], 2 );
+		ikari_draw_sprites(screen->machine, bitmap, cliprect,  0, sp32_scrollx, sp32_scrolly, &ram[0xe000], 3 );
+		ikari_draw_sprites(screen->machine, bitmap, cliprect, 25, sp16_scrollx, sp16_scrolly, &ram[0xe800], 2 );
+	}
+
+	tnk3_draw_text(screen->machine, bitmap, cliprect, -1, &ram[0xf800] );
+	tnk3_draw_status(screen->machine, bitmap, cliprect, -1, &ram[0xfc00] );
+	return 0;
+}
+
 /**************************************************************/
+
+static void tdfever_draw_bg(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int xscroll, int yscroll )
+{
+	const UINT8 *source = snk_rambase + 0x000;
+	const gfx_element *gfx = machine->gfx[1];
+
+	int tile_number, attributes, color, sx, sy;
+	int offs, x, y;
+
+	for(x = 0; x < 32; x++) for(y = 0; y < 32; y++)
+	{
+		offs = (x<<6)+(y<<1);
+		tile_number = source[offs];
+		attributes  = source[offs+1];
+
+		tile_number |= (attributes & 0xf) << 8;
+
+		color = attributes >> 4;
+		sx = x << 4;
+		sy = y << 4;
+
+		// intercept overflown tile indices
+		if(tile_number >= gfx->total_elements)
+			plot_box(tmpbitmap, sx, sy, gfx->width, gfx->height, get_black_pen(machine));
+		else
+			drawgfx(tmpbitmap,gfx,tile_number,color,0,0,sx,sy,0,TRANSPARENCY_NONE,0);
+	}
+	copyscrollbitmap(bitmap,tmpbitmap,1,&xscroll,1,&yscroll,cliprect);
+}
 
 /*
 Sprite Format
@@ -825,7 +472,7 @@ byte1: tile number
 byte2: x offset
 byte3: attributes
 
-    32x32 attributes:
+    mode 0/1 attributes:
 
     76543210
     ----xxxx (color)
@@ -833,7 +480,7 @@ byte3: attributes
     -xx----- (bank number)
     x------- (x offset bit8)
 
-    16x16 attributes:
+    mode 2 attributes:
 
     76543210
     -----xxx (color)
@@ -841,142 +488,197 @@ byte3: attributes
     -xx-x--- (bank number)
     x------- (x offset bit8)
 */
-static void tdfever_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect,
-		const int xscroll, const int yscroll, const UINT8 *source, const int gfxnum, const int hw_xflip, const int from, const int to )
+static void tdfever_draw_sp(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int xscroll, int yscroll, int mode )
 {
-	const gfx_element *gfx = machine->gfx[gfxnum];
-	const int size = gfx->width;
-	int tile_number, attributes, sx, sy, color;
-	int which;
-	int flipx, flipy;
+	const UINT8 *source = snk_rambase + ((mode==2)?0x1800:0x1000);
+	const gfx_element *gfx = machine->gfx[(mode==1)?3:2];
+	int tile_number, attributes, sx, sy, color, pen_mode;
+	int which, finish, sp_size;
 
-	for(which = from*4; which < to*4; which+=4)
+	if(mode < 0 || mode > 2) return;
+
+	pen_mode = (snk_gamegroup & 1) ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN;
+
+	if(mode == 2)
 	{
+		finish  = 64 * 4;
+		sp_size = 16;
+	}
+	else
+	{
+		finish  = 32 * 4;
+		sp_size = 32;
+	}
+
+	for(which = 0; which < finish; which+=4)
+	{
+		if(*(UINT32*)(source+which) == 0 || *(UINT32*)(source+which) == -1) continue;
+
 		tile_number = source[which+1];
 		attributes  = source[which+3];
-		color = attributes & 0x0f;
-		sx = -xscroll - 9 + source[which+2];
-		sy = -yscroll + 1 - size + source[which];
-		sx += (attributes & 0x80) << 1;
-		sy += (attributes & 0x10) << 4;
 
-		switch (size)
+		sx = xscroll + source[which+2]; if(mode==0) sx = 256-sx;
+		sy = yscroll + source[which];
+		sx += attributes<<1 & 0x100;
+		sy += attributes<<4 & 0x100;
+		sx &= 0x1ff; if(sx > 512-sp_size) sx -= 512;
+		sy &= 0x1ff; if(sy > 512-sp_size) sy -= 512;
+
+		switch(mode)
 		{
-			case 16:
-				tile_number |= ((attributes & 0x08) << 5) | ((attributes & 0x60) << 4);
-				color &= 7;	// attribute bit 3 is used for bank select
-				if (from == 0)
-					color |= 8;	// low priority sprites use the other palette bank
-				break;
+			case 2:
+				tile_number |= (attributes<<4 & 0x600) | (attributes<<5 & 0x100);
+				color = attributes & 0x07;
+			break;
 
-			case 32:
-				tile_number |= (attributes & 0x60) << 3;
-				break;
+			default:
+				tile_number |= attributes<<3 & 0x300;
+				color = attributes & 0x0f;
+				if (snk_gamegroup == 7) // ftsoccer
+					palette_set_shadow_mode(machine, ((attributes & 0x6f) == 0x60) ? 1 : 0);
 		}
 
-		flipx = hw_xflip;
-		flipy = 0;
+		drawgfx(bitmap,gfx,tile_number,color,0,0,sx,sy,cliprect,pen_mode,15);
+	}
+}
 
-		if (hw_xflip)
-			sx = 495 - size - sx;
+static void tdfever_draw_tx(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int attributes, int dx, int dy, int base )
+{
+	const UINT8 *source = snk_rambase - 0xd000 + base;
+	const gfx_element *gfx = machine->gfx[0];
 
-		if (flip_screen_get(machine))
-		{
-			sx = 495 - size - sx;
-			sy = 258 - size - sy;
-			flipx = !flipx;
-			flipy = !flipy;
-		}
+	int tile_high = (attributes & 0xf0) << 4;
+	int color = attributes & 0xf;
+	int tile_number, sx, sy;
+	int x, y;
 
-		sx &= 0x1ff;
-		sy &= 0x1ff;
-		if (sx > 512-size) sx -= 512;
-		if (sy > 512-size) sy -= 512;
+	for(x = 0; x < 64; x++) for(y = 0; y < 32; y++)
+	{
+		tile_number = source[(x<<5)+y];
 
-		drawgfx_transtable(bitmap,cliprect,gfx,
-				tile_number,
-				color,
-				flipx,flipy,
-				sx,sy,
-				drawmode_table, machine->shadow_table);
+		if(tile_number == 0x20) continue;
+
+		sx = dx + x*8;
+		sy = dy + y*8;
+
+		drawgfx(bitmap,gfx,tile_high|tile_number,color,0,0,sx,sy,cliprect,TRANSPARENCY_PEN,15);
 	}
 }
 
 /**************************************************************/
 
-VIDEO_UPDATE( marvins )
+VIDEO_UPDATE( tdfever )
 {
-	tilemap_set_scrollx(bg_tilemap, 0, bg_scrollx);
-	tilemap_set_scrolly(bg_tilemap, 0, bg_scrolly);
-	tilemap_set_scrollx(fg_tilemap, 0, fg_scrollx);
-	tilemap_set_scrolly(fg_tilemap, 0, fg_scrolly);
+	const UINT8 *ram = snk_rambase - 0xd000;
+	int i;
 
-	tilemap_draw(bitmap,cliprect,bg_tilemap,0 ,0);
-	marvins_draw_sprites(screen->machine,bitmap,cliprect, sp16_scrollx, sp16_scrolly, 0, sprite_split_point>>2 );
-	tilemap_draw(bitmap,cliprect,fg_tilemap,0 ,0);
-	marvins_draw_sprites(screen->machine,bitmap,cliprect, sp16_scrollx, sp16_scrolly, sprite_split_point>>2, 25 );
-	tilemap_draw(bitmap,cliprect,tx_tilemap,0 ,0);
+	UINT8 bg_attributes = ram[0xc880];
+	UINT8 sp_attributes = ram[0xc900];
+	UINT8 tx_attributes = ram[0xc8c0];
+	int bg_scroll_x = -ram[0xc840] + ((bg_attributes & 0x02) ? 256:0);
+	int bg_scroll_y = -ram[0xc800] + ((bg_attributes & 0x01) ? 256:0);
+	int sp_scroll_x = -ram[0xc9c0] + ((sp_attributes & 0x40) ? 0:256);
+	int sp_scroll_y = -ram[0xc980] + ((sp_attributes & 0x80) ? 256:0);
 
+	if(snk_gamegroup == 3 || snk_gamegroup == 5) // tdfever, tdfeverj
+	{
+			bg_scroll_x += 143;
+			bg_scroll_y += -32;
+			sp_scroll_x += 135;
+			sp_scroll_y += -65;
+	}
+	else if(snk_gamegroup == 7) // ftsoccer
+	{
+			bg_scroll_x += 16;
+			bg_scroll_y += 0;
+			sp_scroll_x += 40;
+			sp_scroll_y += -31;
+	}
+	tdfever_draw_bg(screen->machine, bitmap, cliprect, bg_scroll_x, bg_scroll_y );
+
+	if (snk_gamegroup == 5) // tdfeverj
+	{
+		gfx_drawmode_table[13] = DRAWMODE_SHADOW;
+		gfx_drawmode_table[14] = DRAWMODE_SOURCE;
+
+		for (i=0x10e; i<0x200; i+=0x10) palette_set_color(screen->machine,i,MAKE_RGB(snk_blink_parity,snk_blink_parity,snk_blink_parity));
+		snk_blink_parity ^= 0x7f;
+	}
+	tdfever_draw_sp(screen->machine, bitmap, cliprect, sp_scroll_x, sp_scroll_y, 0 );
+
+	tdfever_draw_tx(screen->machine, bitmap, cliprect, tx_attributes, 0, 0, 0xf800 );
 	return 0;
 }
-
-
-VIDEO_UPDATE( tnk3 )
-{
-	tilemap_set_scrollx(bg_tilemap, 0, bg_scrollx);
-	tilemap_set_scrolly(bg_tilemap, 0, bg_scrolly);
-
-	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
-	tnk3_draw_sprites(screen->machine, bitmap, cliprect, sp16_scrollx, sp16_scrolly);
-	tilemap_draw(bitmap, cliprect, tx_tilemap, 0, 0);
-
-	return 0;
-}
-
-
-VIDEO_UPDATE( ikari )
-{
-	tilemap_set_scrollx(bg_tilemap, 0, bg_scrollx);
-	tilemap_set_scrolly(bg_tilemap, 0, bg_scrolly);
-
-	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
-
-	ikari_draw_sprites(screen->machine, bitmap, cliprect,  0, sp16_scrollx, sp16_scrolly, spriteram + 0x800, 2 );
-	ikari_draw_sprites(screen->machine, bitmap, cliprect,  0, sp32_scrollx, sp32_scrolly, spriteram,         3 );
-	ikari_draw_sprites(screen->machine, bitmap, cliprect, 25, sp16_scrollx, sp16_scrolly, spriteram + 0x800, 2 );
-
-	tilemap_draw(bitmap, cliprect, tx_tilemap, 0, 0);
-	return 0;
-}
-
 
 VIDEO_UPDATE( gwar )
 {
-	tilemap_set_scrollx(bg_tilemap, 0, bg_scrollx);
-	tilemap_set_scrolly(bg_tilemap, 0, bg_scrolly);
+	const UINT8 *ram = snk_rambase - 0xd000;
+	int gwar_sp_baseaddr, gwar_tx_baseaddr;
+	UINT8 bg_attribute;
 
-	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
+	if(snk_gamegroup == 4) // gwara
+	{
+		gwar_sp_baseaddr = 0xf000;
+		gwar_tx_baseaddr = 0xc800;
+	}
+	else
+	{
+		gwar_sp_baseaddr = 0xc000;
+		gwar_tx_baseaddr = 0xf800;
+	}
 
-	tdfever_draw_sprites(screen->machine, bitmap, cliprect, sp16_scrollx, sp16_scrolly, spriteram + 0x800, 2, 0, 0, sprite_split_point );
-	tdfever_draw_sprites(screen->machine, bitmap, cliprect, sp32_scrollx, sp32_scrolly, spriteram,         3, 0, 0, 32 );
-	tdfever_draw_sprites(screen->machine, bitmap, cliprect, sp16_scrollx, sp16_scrolly, spriteram + 0x800, 2, 0, sprite_split_point, 64 );
+	bg_attribute = ram[gwar_sp_baseaddr+0x880];
 
-	tilemap_draw(bitmap, cliprect, tx_tilemap, 0, 0);
+	{
+		int bg_scroll_y, bg_scroll_x;
 
-	return 0;
-}
+		bg_scroll_x = -ram[gwar_sp_baseaddr+0x840] + 16;
+		bg_scroll_y = -ram[gwar_sp_baseaddr+0x800];
 
+		bg_scroll_x += (bg_attribute & 2) ? 256:0;
+ 		bg_scroll_y += (bg_attribute & 1) ? 256:0;
 
-VIDEO_UPDATE( tdfever )
-{
-	tilemap_set_scrollx(bg_tilemap, 0, bg_scrollx);
-	tilemap_set_scrolly(bg_tilemap, 0, bg_scrolly);
+		tdfever_draw_bg(screen->machine, bitmap, cliprect, bg_scroll_x, bg_scroll_y );
+	}
 
-	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
+	{
+		UINT8 sp_attribute = ram[gwar_sp_baseaddr+0xac0];
+		int sp16_x = -ram[gwar_sp_baseaddr+0x940] - 9;
+		int sp16_y = -ram[gwar_sp_baseaddr+0x900] - 15;
+		int sp32_x = -ram[gwar_sp_baseaddr+0x9c0] - 9;
+		int sp32_y = -ram[gwar_sp_baseaddr+0x980] - 31;
 
-	tdfever_draw_sprites(screen->machine, bitmap, cliprect, sp32_scrollx, sp32_scrolly, spriteram, 2, 1, 0, 32 );
+		if(snk_gamegroup == 2) // gwar, gwarj, gwarb, choppera
+		{
+			sp16_y += (bg_attribute & 0x10) ? 256:0;
+			sp16_x += (bg_attribute & 0x40) ? 256:0;
+			sp32_y += (bg_attribute & 0x20) ? 256:0;
+			sp32_x += (bg_attribute & 0x80) ? 256:0;
+		}
+		else
+		{
+			UINT8 spp_attribute = ram[gwar_sp_baseaddr+0xa80];
+			sp16_x += (spp_attribute & 0x10) ? 256:0;
+			sp16_y += (spp_attribute & 0x04) ? 256:0;
+			sp32_x += (spp_attribute & 0x20) ? 256:0;
+			sp32_y += (spp_attribute & 0x08) ? 256:0;
+		}
 
-	tilemap_draw(bitmap, cliprect, tx_tilemap, 0, 0);
+		if(sp_attribute & 0xf8) // improves priority
+		{
+			tdfever_draw_sp(screen->machine, bitmap, cliprect, sp16_x, sp16_y, 2 );
+			tdfever_draw_sp(screen->machine, bitmap, cliprect, sp32_x, sp32_y, 1 );
+		}
+		else
+		{
+			tdfever_draw_sp(screen->machine, bitmap, cliprect, sp32_x, sp32_y, 1 );
+			tdfever_draw_sp(screen->machine, bitmap, cliprect, sp16_x, sp16_y, 2 );
+		}
+	}
 
+	{
+		UINT8 text_attribute = ram[gwar_sp_baseaddr+0x8c0];
+		tdfever_draw_tx(screen->machine, bitmap, cliprect, text_attribute, 0, 0, gwar_tx_baseaddr );
+	}
 	return 0;
 }

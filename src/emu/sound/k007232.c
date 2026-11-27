@@ -17,7 +17,7 @@
         the bankswitching function can set this up).
 
 NS990821
-support for the k007232_VOL() macro.
+support for the K007232_VOL() macro.
 added external port callback, and functions to set the volume of the channels
 
 */
@@ -48,22 +48,13 @@ typedef struct kdacApcm
 	UINT32  		pcmlimit;
 
 	sound_stream * 	stream;
-	const k007232_interface *intf;
+	const struct K007232_interface *intf;
 	UINT32 			fncode[0x200];
 } KDAC_A_PCM;
 
 
 #define   BASE_SHIFT    (12)
 
-
-INLINE KDAC_A_PCM *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_K007232);
-	return (KDAC_A_PCM *)device->token;
-}
 
 
 #if 0
@@ -178,7 +169,7 @@ static const float kdaca_fn[][2] = {
 #endif
 
 /*************************************************************/
-static void KDAC_A_make_fncode( KDAC_A_PCM *info ){
+static void KDAC_A_make_fncode( struct kdacApcm *info ){
   int i;
 #if 0
   int i, j, k;
@@ -225,13 +216,13 @@ static void KDAC_A_make_fncode( KDAC_A_PCM *info ){
 /*    Konami PCM update                         */
 /************************************************/
 
-static STREAM_UPDATE( KDAC_A_update )
+static void KDAC_A_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int buffer_len)
 {
-  KDAC_A_PCM *info = (KDAC_A_PCM *)param;
+  struct kdacApcm *info = param;
   int i;
 
-  memset(outputs[0],0,samples * sizeof(*outputs[0]));
-  memset(outputs[1],0,samples * sizeof(*outputs[1]));
+  memset(buffer[0],0,buffer_len * sizeof(*buffer[0]));
+  memset(buffer[1],0,buffer_len * sizeof(*buffer[1]));
 
   for( i = 0; i < KDAC_A_PCM_MAX; i++ )
     {
@@ -251,7 +242,7 @@ static STREAM_UPDATE( KDAC_A_update )
 	  volB = (volB + cen) < 0x1fe ? (volB + cen) : 0x1fe;
 #endif
 
-	  for( j = 0; j < samples; j++ )
+	  for( j = 0; j < buffer_len; j++ )
 	    {
 	      old_addr = addr;
 	      addr = info->start[i] + ((info->addr[i]>>BASE_SHIFT)&0x000fffff);
@@ -291,8 +282,8 @@ static STREAM_UPDATE( KDAC_A_update )
 
 	      out = (info->pcmbuf[i][addr] & 0x7f) - 0x40;
 
-	      outputs[0][j] += out * volA;
-	      outputs[1][j] += out * volB;
+	      buffer[0][j] += out * volA;
+	      buffer[1][j] += out * volB;
 	    }
 	}
     }
@@ -302,49 +293,52 @@ static STREAM_UPDATE( KDAC_A_update )
 /************************************************/
 /*    Konami PCM start                          */
 /************************************************/
-static DEVICE_START( k007232 )
+static void *k007232_start(int sndindex, int clock, const void *config)
 {
-	static const k007232_interface defintrf = { 0 };
-	int i;
-	KDAC_A_PCM *info = get_safe_token(device);
+  int i;
+  struct kdacApcm *info;
 
-	info->intf = (device->static_config != NULL) ? (const k007232_interface *)device->static_config : &defintrf;
+  info = auto_malloc(sizeof(*info));
+  memset(info, 0, sizeof(*info));
 
-	/* Set up the chips */
+  info->intf = config;
 
-	info->pcmbuf[0] = device->region;
-	info->pcmbuf[1] = device->region;
-	info->pcmlimit  = device->regionbytes;
+  /* Set up the chips */
 
-	info->clock = device->clock;
+      info->pcmbuf[0] = (unsigned char *)memory_region(info->intf->bank);
+      info->pcmbuf[1] = (unsigned char *)memory_region(info->intf->bank);
+      info->pcmlimit  = (unsigned int)memory_region_length(info->intf->bank);
 
-	for( i = 0; i < KDAC_A_PCM_MAX; i++ )
+	info->clock = clock;
+
+      for( i = 0; i < KDAC_A_PCM_MAX; i++ )
 	{
-		info->start[i] = 0;
-		info->step[i] = 0;
-		info->play[i] = 0;
-		info->bank[i] = 0;
+	  info->start[i] = 0;
+	  info->step[i] = 0;
+	  info->play[i] = 0;
+	  info->bank[i] = 0;
 	}
-	info->vol[0][0] = 255;	/* channel A output to output A */
-	info->vol[0][1] = 0;
-	info->vol[1][0] = 0;
-	info->vol[1][1] = 255;	/* channel B output to output B */
+      info->vol[0][0] = 255;	/* channel A output to output A */
+      info->vol[0][1] = 0;
+      info->vol[1][0] = 0;
+      info->vol[1][1] = 255;	/* channel B output to output B */
 
-	for( i = 0; i < 0x10; i++ )  info->wreg[i] = 0;
+      for( i = 0; i < 0x10; i++ )  info->wreg[i] = 0;
 
-	info->stream = stream_create(device,0,2,device->clock/128,info,KDAC_A_update);
+      info->stream = stream_create(0,2,clock/128,info,KDAC_A_update);
 
-	KDAC_A_make_fncode(info);
+  KDAC_A_make_fncode(info);
+
+  return info;
 }
 
 /************************************************/
 /*    Konami PCM write register                 */
 /************************************************/
-WRITE8_DEVICE_HANDLER( k007232_w )
+static void K007232_WriteReg( int r, int v, int chip )
 {
-  KDAC_A_PCM *info = get_safe_token(device);
-  int r = offset;
-  int v = data;
+  struct kdacApcm *info = sndti_token(SOUND_K007232, chip);
+  int  data;
 
   stream_update(info->stream);
 
@@ -352,7 +346,7 @@ WRITE8_DEVICE_HANDLER( k007232_w )
 
   if (r == 0x0c){
     /* external port, usually volume control */
-    if (info->intf->portwritehandler) (*info->intf->portwritehandler)(device,v);
+    if (info->intf->portwritehandler) (*info->intf->portwritehandler)(v);
     return;
   }
   else if( r == 0x0d ){
@@ -371,17 +365,16 @@ WRITE8_DEVICE_HANDLER( k007232_w )
     switch (r){
     case 0x00:
     case 0x01:
-	{
 				/**** address step ****/
-      int idx = (((((unsigned int)info->wreg[reg_port*0x06 + 0x01])<<8)&0x0100) | (((unsigned int)info->wreg[reg_port*0x06 + 0x00])&0x00ff));
+      data = (((((unsigned int)info->wreg[reg_port*0x06 + 0x01])<<8)&0x0100) | (((unsigned int)info->wreg[reg_port*0x06 + 0x00])&0x00ff));
 #if 0
       if( !reg_port && r == 1 )
-	logerror("%04x\n" ,idx );
+	logerror("%04x\n" ,data );
 #endif
 
-      info->step[reg_port] = info->fncode[idx];
+      info->step[reg_port] = info->fncode[data];
       break;
-	}
+
     case 0x02:
     case 0x03:
     case 0x04:
@@ -405,10 +398,9 @@ WRITE8_DEVICE_HANDLER( k007232_w )
 /************************************************/
 /*    Konami PCM read register                  */
 /************************************************/
-READ8_DEVICE_HANDLER( k007232_r )
+static int K007232_ReadReg( int r, int chip )
 {
-  KDAC_A_PCM *info = get_safe_token(device);
-  int r = offset;
+  struct kdacApcm *info = sndti_token(SOUND_K007232, chip);
   int  ch = 0;
 
   if( r == 0x0005 || r == 0x000b ){
@@ -431,16 +423,46 @@ READ8_DEVICE_HANDLER( k007232_r )
 
 /*****************************************************************************/
 
-void k007232_set_volume(const device_config *device,int channel,int volumeA,int volumeB)
+WRITE8_HANDLER( K007232_write_port_0_w )
 {
-  KDAC_A_PCM *info = get_safe_token(device);
+  K007232_WriteReg(offset,data,0);
+}
+
+READ8_HANDLER( K007232_read_port_0_r )
+{
+  return K007232_ReadReg(offset,0);
+}
+
+WRITE8_HANDLER( K007232_write_port_1_w )
+{
+  K007232_WriteReg(offset,data,1);
+}
+
+READ8_HANDLER( K007232_read_port_1_r )
+{
+  return K007232_ReadReg(offset,1);
+}
+
+WRITE8_HANDLER( K007232_write_port_2_w )
+{
+  K007232_WriteReg(offset,data,2);
+}
+
+READ8_HANDLER( K007232_read_port_2_r )
+{
+  return K007232_ReadReg(offset,2);
+}
+
+void K007232_set_volume(int chip,int channel,int volumeA,int volumeB)
+{
+  struct kdacApcm *info = sndti_token(SOUND_K007232, chip);
   info->vol[channel][0] = volumeA;
   info->vol[channel][1] = volumeB;
 }
 
-void k007232_set_bank( const device_config *device, int chABank, int chBBank )
+void K007232_set_bank( int chip, int chABank, int chBBank )
 {
-  KDAC_A_PCM *info = get_safe_token(device);
+  struct kdacApcm *info = sndti_token(SOUND_K007232, chip);
   info->bank[0] = chABank<<17;
   info->bank[1] = chBBank<<17;
 }
@@ -455,24 +477,33 @@ void k007232_set_bank( const device_config *device, int chABank, int chBBank )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( k007232 )
+static void k007232_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void k007232_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(KDAC_A_PCM);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( k007232 );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */									break;
-		case DEVINFO_FCT_RESET:							/* nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = k007232_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = k007232_start;			break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "K007232");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Konami custom");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "K007232";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Konami custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

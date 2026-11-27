@@ -67,10 +67,10 @@ PALETTE_INIT( karnov )
 	}
 }
 
-void karnov_flipscreen_w(running_machine *machine, int data)
+void karnov_flipscreen_w(int data)
 {
 	flipscreen=data;
-	tilemap_set_flip_all(machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 }
 
 static void draw_background(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
@@ -90,11 +90,13 @@ static void draw_background(running_machine *machine, bitmap_t *bitmap, const re
 		color = tile >> 12;
 		tile = tile&0x7ff;
 		if (flipscreen)
-			drawgfx_opaque(bitmap_f,0,machine->gfx[1],tile,
-				color, fx, fy, 496-16*mx,496-16*my);
+			drawgfx(bitmap_f,machine->gfx[1],tile,
+				color, fx, fy, 496-16*mx,496-16*my,
+		 		0,TRANSPARENCY_NONE,0);
 		else
-			drawgfx_opaque(bitmap_f,0,machine->gfx[1],tile,
-				color, fx, fy, 16*mx,16*my);
+			drawgfx(bitmap_f,machine->gfx[1],tile,
+				color, fx, fy, 16*mx,16*my,
+		 		0,TRANSPARENCY_NONE,0);
 	}
 
 	if (!flipscreen) {
@@ -150,15 +152,17 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		}
 		else sprite2=sprite+1;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+		drawgfx(bitmap,machine->gfx[2],
 				sprite,
-				colour,fx,fy,x,y,0);
+				colour,fx,fy,x,y,
+				cliprect,TRANSPARENCY_PEN,0);
 
     	/* 1 more sprite drawn underneath */
     	if (extra)
-    		drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+    		drawgfx(bitmap,machine->gfx[2],
 				sprite2,
-				colour,fx,fy,x,y+16,0);
+				colour,fx,fy,x,y+16,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -201,9 +205,9 @@ WRITE16_HANDLER( karnov_playfield_swap_w )
 VIDEO_START( karnov )
 {
 	/* Allocate bitmaps */
-	bitmap_f = auto_bitmap_alloc(machine,512,512,video_screen_get_format(machine->primary_screen));
+	bitmap_f = auto_bitmap_alloc(512,512,video_screen_get_format(machine->primary_screen));
 
-	fix_tilemap=tilemap_create(machine, get_fix_tile_info,tilemap_scan_rows,8,8,32,32);
+	fix_tilemap=tilemap_create(get_fix_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(fix_tilemap,0);
 }
@@ -211,9 +215,9 @@ VIDEO_START( karnov )
 VIDEO_START( wndrplnt )
 {
 	/* Allocate bitmaps */
-	bitmap_f = auto_bitmap_alloc(machine,512,512,video_screen_get_format(machine->primary_screen));
+	bitmap_f = auto_bitmap_alloc(512,512,video_screen_get_format(machine->primary_screen));
 
-	fix_tilemap=tilemap_create(machine, get_fix_tile_info,tilemap_scan_cols,8,8,32,32);
+	fix_tilemap=tilemap_create(get_fix_tile_info,tilemap_scan_cols,8,8,32,32);
 
 	tilemap_set_transparent_pen(fix_tilemap,0);
 }

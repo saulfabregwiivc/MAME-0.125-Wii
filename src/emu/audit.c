@@ -22,8 +22,8 @@
     FUNCTION PROTOTYPES
 ***************************************************************************/
 
-static void audit_one_rom(core_options *options, const rom_entry *rom, const char *regiontag, const game_driver *gamedrv, UINT32 validation, audit_record *record);
-static void audit_one_disk(core_options *options, const rom_entry *rom, const game_driver *gamedrv, UINT32 validation, audit_record *record);
+static int audit_one_rom(core_options *options, const rom_entry *rom, const game_driver *gamedrv, UINT32 validation, audit_record *record);
+static int audit_one_disk(core_options *options, const rom_entry *rom, const game_driver *gamedrv, UINT32 validation, audit_record *record);
 static int rom_used_by_parent(const game_driver *gamedrv, const rom_entry *romentry, const game_driver **parent);
 
 
@@ -56,85 +56,59 @@ INLINE void set_status(audit_record *record, UINT8 status, UINT8 substatus)
 
 int audit_images(core_options *options, const game_driver *gamedrv, UINT32 validation, audit_record **audit)
 {
-	machine_config *config = machine_config_alloc(gamedrv->machine_config);
 	const rom_entry *region, *rom;
-	const rom_source *source;
 	audit_record *record;
-	int anyfound = FALSE;
-	int anyrequired = FALSE;
+	int foundany = FALSE;
 	int allshared = TRUE;
 	int records;
 
 	/* determine the number of records we will generate */
 	records = 0;
-	for (source = rom_first_source(gamedrv, config); source != NULL; source = rom_next_source(gamedrv, config, source))
-	{
-		int source_is_gamedrv = rom_source_is_gamedrv(gamedrv, source);
-		for (region = rom_first_region(gamedrv, source); region != NULL; region = rom_next_region(region))
-			for (rom = rom_first_file(region); rom != NULL; rom = rom_next_file(rom))
-				if (ROMREGION_ISROMDATA(region) || ROMREGION_ISDISKDATA(region))
-				{
-					if (source_is_gamedrv && !ROM_ISOPTIONAL(rom) && !ROM_NOGOODDUMP(rom))
-					{
-						anyrequired = TRUE;
-
-						if (allshared && !rom_used_by_parent(gamedrv, rom, NULL))
-							allshared = FALSE;
-					}
-					records++;
-				}
-	}
+	for (region = rom_first_region(gamedrv); region != NULL; region = rom_next_region(region))
+		for (rom = rom_first_file(region); rom != NULL; rom = rom_next_file(rom))
+			if (ROMREGION_ISROMDATA(region) || ROMREGION_ISDISKDATA(region))
+			{
+				if (allshared && !rom_used_by_parent(gamedrv, rom, NULL))
+					allshared = FALSE;
+				records++;
+			}
 
 	if (records > 0)
 	{
 		/* allocate memory for the records */
-		*audit = alloc_array_clear_or_die(audit_record, records);
+		*audit = malloc_or_die(sizeof(**audit) * records);
+		memset(*audit, 0, sizeof(**audit) * records);
 		record = *audit;
 
-		/* iterate over ROM sources and regions */
-		for (source = rom_first_source(gamedrv, config); source != NULL; source = rom_next_source(gamedrv, config, source))
-		{
-			int source_is_gamedrv = rom_source_is_gamedrv(gamedrv, source);
-			for (region = rom_first_region(gamedrv, source); region != NULL; region = rom_next_region(region))
+		/* iterate over regions and ROMs */
+		for (region = rom_first_region(gamedrv); region; region = rom_next_region(region))
+			for (rom = rom_first_file(region); rom; rom = rom_next_file(rom))
 			{
-				const char *regiontag = ROMREGION_ISLOADBYNAME(region) ? ROM_GETNAME(region) : NULL;
-				for (rom = rom_first_file(region); rom; rom = rom_next_file(rom))
+				int shared = rom_used_by_parent(gamedrv, rom, NULL);
+
+				/* audit a file */
+				if (ROMREGION_ISROMDATA(region))
 				{
-					/* audit a file */
-					if (ROMREGION_ISROMDATA(region))
-					{
-						audit_one_rom(options, rom, regiontag, gamedrv, validation, record);
-					}
+					if (audit_one_rom(options, rom, gamedrv, validation, record++) && (!shared || allshared))
+						foundany = TRUE;
+				}
 
-					/* audit a disk */
-					else if (ROMREGION_ISDISKDATA(region))
-					{
-						audit_one_disk(options, rom, gamedrv, validation, record);
-					}
-
-					else
-					{
-						continue;
-					}
-
-					if (source_is_gamedrv && record->status != AUDIT_STATUS_NOT_FOUND && (allshared || !rom_used_by_parent(gamedrv, rom, NULL)))
-						anyfound = TRUE;
-
-					record++;
+				/* audit a disk */
+				else if (ROMREGION_ISDISKDATA(region))
+				{
+					if (audit_one_disk(options, rom, gamedrv, validation, record++) && (!shared || allshared))
+						foundany = TRUE;
 				}
 			}
+
+		/* if we found nothing, we don't have the set at all */
+		if (!foundany)
+		{
+			free(*audit);
+			*audit = NULL;
+			records = 0;
 		}
 	}
-
-	/* if we found nothing, we don't have the set at all */
-	if (!anyfound && anyrequired)
-	{
-		free(*audit);
-		*audit = NULL;
-		records = 0;
-	}
-
-	machine_config_free(config);
 	return records;
 }
 
@@ -146,18 +120,17 @@ int audit_images(core_options *options, const game_driver *gamedrv, UINT32 valid
 
 int audit_samples(core_options *options, const game_driver *gamedrv, audit_record **audit)
 {
-	int records = 0;
-#if HAS_SAMPLES
 	machine_config *config = machine_config_alloc(gamedrv->machine_config);
-	const device_config *device;
 	audit_record *record;
-	int sampnum;
+	int sndnum, sampnum;
+	int records = 0;
 
 	/* count the number of sample records attached to this driver */
-	for (device = sound_first(config); device != NULL; device = sound_next(device))
-		if (sound_get_type(device) == SOUND_SAMPLES)
+#if HAS_SAMPLES
+	for (sndnum = 0; sndnum < ARRAY_LENGTH(config->sound); sndnum++)
+		if (config->sound[sndnum].type == SOUND_SAMPLES)
 		{
-			const samples_interface *intf = (const samples_interface *)device->static_config;
+			const struct Samplesinterface *intf = (const struct Samplesinterface *)config->sound[sndnum].config;
 
 			if (intf->samplenames != NULL)
 			{
@@ -167,20 +140,22 @@ int audit_samples(core_options *options, const game_driver *gamedrv, audit_recor
 						records++;
 			}
 		}
+#endif
 
 	/* if no records, just quit now */
 	if (records == 0)
 		goto skip;
 
 	/* allocate memory for the records */
-	*audit = alloc_array_clear_or_die(audit_record, records);
+	*audit = malloc_or_die(sizeof(**audit) * records);
+	memset(*audit, 0, sizeof(**audit) * records);
 	record = *audit;
 
 	/* now iterate over sample entries */
-	for (device = sound_first(config); device != NULL; device = sound_next(device))
-		if (sound_get_type(device) == SOUND_SAMPLES)
+	for (sndnum = 0; sndnum < ARRAY_LENGTH(config->sound); sndnum++)
+		if (config->sound[sndnum].type == SOUND_SAMPLES)
 		{
-			const samples_interface *intf = (const samples_interface *)device->static_config;
+			const struct Samplesinterface *intf = (const struct Samplesinterface *)config->sound[sndnum].config;
 			const char *sharedname = NULL;
 
 			if (intf->samplenames != NULL)
@@ -197,13 +172,13 @@ int audit_samples(core_options *options, const game_driver *gamedrv, audit_recor
 
 						/* attempt to access the file from the game driver name */
 						fname = astring_assemble_3(astring_alloc(), gamedrv->name, PATH_SEPARATOR, intf->samplenames[sampnum]);
-						filerr = mame_fopen_options(options, SEARCHPATH_SAMPLE, astring_c(fname), OPEN_FLAG_READ | OPEN_FLAG_NO_PRELOAD, &file);
+						filerr = mame_fopen_options(options, SEARCHPATH_SAMPLE, astring_c(fname), OPEN_FLAG_READ, &file);
 
 						/* attempt to access the file from the shared driver name */
 						if (filerr != FILERR_NONE && sharedname != NULL)
 						{
 							astring_assemble_3(fname, sharedname, PATH_SEPARATOR, intf->samplenames[sampnum]);
-							filerr = mame_fopen_options(options, SEARCHPATH_SAMPLE, astring_c(fname), OPEN_FLAG_READ | OPEN_FLAG_NO_PRELOAD, &file);
+							filerr = mame_fopen_options(options, SEARCHPATH_SAMPLE, astring_c(fname), OPEN_FLAG_READ, &file);
 						}
 						astring_free(fname);
 
@@ -223,7 +198,6 @@ int audit_samples(core_options *options, const game_driver *gamedrv, audit_recor
 
 skip:
 	machine_config_free(config);
-#endif /* HAS_SAMPLES */
 	return records;
 }
 
@@ -236,10 +210,11 @@ skip:
 int audit_summary(const game_driver *gamedrv, int count, const audit_record *records, int output)
 {
 	int overall_status = CORRECT;
+	int notfound = 0;
 	int recnum;
 
-	/* no count AND no records means not found */
-	if (count == 0 && records == NULL)
+	/* no count or records means not found */
+	if (count == 0 || records == NULL)
 		return NOTFOUND;
 
 	/* loop over records */
@@ -251,6 +226,10 @@ int audit_summary(const game_driver *gamedrv, int count, const audit_record *rec
 		/* skip anything that's fine */
 		if (record->substatus == SUBSTATUS_GOOD)
 			continue;
+
+		/* count the number of missing items */
+		if (record->status == AUDIT_STATUS_NOT_FOUND)
+			notfound++;
 
 		/* output the game name, file name, and length (if applicable) */
 		if (output)
@@ -318,7 +297,7 @@ int audit_summary(const game_driver *gamedrv, int count, const audit_record *rec
 		overall_status = MAX(overall_status, best_new_status);
 	}
 
-	return overall_status;
+	return (notfound == count) ? NOTFOUND : overall_status;
 }
 
 
@@ -331,9 +310,10 @@ int audit_summary(const game_driver *gamedrv, int count, const audit_record *rec
     audit_one_rom - validate a single ROM entry
 -------------------------------------------------*/
 
-static void audit_one_rom(core_options *options, const rom_entry *rom, const char *regiontag, const game_driver *gamedrv, UINT32 validation, audit_record *record)
+static int audit_one_rom(core_options *options, const rom_entry *rom, const game_driver *gamedrv, UINT32 validation, audit_record *record)
 {
 	const game_driver *drv;
+	const rom_entry *chunk;
 	UINT32 crc = 0;
 	UINT8 crcs[4];
 	int has_crc;
@@ -342,8 +322,10 @@ static void audit_one_rom(core_options *options, const rom_entry *rom, const cha
 	record->type = AUDIT_FILE_ROM;
 	record->name = ROM_GETNAME(rom);
 	record->exphash = ROM_GETHASHDATA(rom);
-	record->length = 0;
-	record->explength = rom_file_size(rom);
+
+	/* compute the expected length by summing the chunks */
+	for (chunk = rom_first_chunk(rom); chunk; chunk = rom_next_chunk(chunk))
+		record->explength += ROM_GETLENGTH(chunk);
 
 	/* see if we have a CRC and extract it if so */
 	has_crc = hash_data_extract_binary_checksum(record->exphash, HASH_CRC, crcs);
@@ -360,9 +342,9 @@ static void audit_one_rom(core_options *options, const rom_entry *rom, const cha
 		/* open the file if we can */
 		fname = astring_assemble_3(astring_alloc(), drv->name, PATH_SEPARATOR, ROM_GETNAME(rom));
 	    if (has_crc)
-			filerr = mame_fopen_crc_options(options, SEARCHPATH_ROM, astring_c(fname), crc, OPEN_FLAG_READ | OPEN_FLAG_NO_PRELOAD, &file);
+			filerr = mame_fopen_crc_options(options, SEARCHPATH_ROM, astring_c(fname), crc, OPEN_FLAG_READ, &file);
 		else
-			filerr = mame_fopen_options(options, SEARCHPATH_ROM, astring_c(fname), OPEN_FLAG_READ | OPEN_FLAG_NO_PRELOAD, &file);
+			filerr = mame_fopen_options(options, SEARCHPATH_ROM, astring_c(fname), OPEN_FLAG_READ, &file);
 		astring_free(fname);
 
 		/* if we got it, extract the hash and length */
@@ -375,32 +357,8 @@ static void audit_one_rom(core_options *options, const rom_entry *rom, const cha
 		}
 	}
 
-	/* if not found, check the region as a backup */
-	if (record->length == 0 && regiontag != NULL)
-	{
-		file_error filerr;
-		mame_file *file;
-		astring *fname;
-
-		/* open the file if we can */
-		fname = astring_assemble_3(astring_alloc(), regiontag, PATH_SEPARATOR, ROM_GETNAME(rom));
-	    if (has_crc)
-			filerr = mame_fopen_crc_options(options, SEARCHPATH_ROM, astring_c(fname), crc, OPEN_FLAG_READ | OPEN_FLAG_NO_PRELOAD, &file);
-		else
-			filerr = mame_fopen_options(options, SEARCHPATH_ROM, astring_c(fname), OPEN_FLAG_READ | OPEN_FLAG_NO_PRELOAD, &file);
-		astring_free(fname);
-
-		/* if we got it, extract the hash and length */
-		if (filerr == FILERR_NONE)
-		{
-			hash_data_copy(record->hash, mame_fhash(file, validation));
-			record->length = (UINT32)mame_fsize(file);
-			mame_fclose(file);
-		}
-	}
-
 	/* if we failed to find the file, set the appropriate status */
-	if (record->length == 0)
+	if (drv == NULL)
 	{
 		const game_driver *parent;
 
@@ -444,6 +402,9 @@ static void audit_one_rom(core_options *options, const rom_entry *rom, const cha
 		else
 			set_status(record, AUDIT_STATUS_GOOD, SUBSTATUS_GOOD);
 	}
+
+	/* return TRUE if we found anything at all */
+	return (drv != NULL);
 }
 
 
@@ -451,7 +412,7 @@ static void audit_one_rom(core_options *options, const rom_entry *rom, const cha
     audit_one_disk - validate a single disk entry
 -------------------------------------------------*/
 
-static void audit_one_disk(core_options *options, const rom_entry *rom, const game_driver *gamedrv, UINT32 validation, audit_record *record)
+static int audit_one_disk(core_options *options, const rom_entry *rom, const game_driver *gamedrv, UINT32 validation, audit_record *record)
 {
 	mame_file *source_file;
 	chd_file *source;
@@ -476,10 +437,6 @@ static void audit_one_disk(core_options *options, const rom_entry *rom, const ga
 		else if (hash_data_has_info(record->exphash, HASH_INFO_NO_DUMP))
 			set_status(record, AUDIT_STATUS_NOT_FOUND, SUBSTATUS_NOT_FOUND_NODUMP);
 
-		/* not found but optional */
-		else if (DISK_ISOPTIONAL(rom))
-			set_status(record, AUDIT_STATUS_NOT_FOUND, SUBSTATUS_NOT_FOUND_OPTIONAL);
-
 		/* not found at all */
 		else
 			set_status(record, AUDIT_STATUS_NOT_FOUND, SUBSTATUS_NOT_FOUND);
@@ -499,15 +456,11 @@ static void audit_one_disk(core_options *options, const rom_entry *rom, const ga
 
 		/* found but needs a dump */
 		if (hash_data_has_info(record->exphash, HASH_INFO_NO_DUMP))
-			set_status(record, AUDIT_STATUS_GOOD, SUBSTATUS_FOUND_NODUMP);
+			set_status(record, AUDIT_STATUS_GOOD, SUBSTATUS_GOOD_NEEDS_REDUMP);
 
 		/* incorrect hash */
 		else if (!hash_data_is_equal(record->exphash, record->hash, 0))
 			set_status(record, AUDIT_STATUS_FOUND_INVALID, SUBSTATUS_FOUND_BAD_CHECKSUM);
-
-		/* correct hash but needs a redump */
-		else if (hash_data_has_info(record->exphash, HASH_INFO_BAD_DUMP))
-			set_status(record, AUDIT_STATUS_GOOD, SUBSTATUS_GOOD_NEEDS_REDUMP);
 
 		/* just plain good */
 		else
@@ -516,6 +469,9 @@ static void audit_one_disk(core_options *options, const rom_entry *rom, const ga
 		chd_close(source);
 		mame_fclose(source_file);
 	}
+
+	/* return TRUE if we found anything at all */
+	return (source != NULL);
 }
 
 
@@ -536,7 +492,7 @@ static int rom_used_by_parent(const game_driver *gamedrv, const rom_entry *romen
 		const rom_entry *rom;
 
 		/* see if the parent has the same ROM or not */
-		for (region = rom_first_region(drv, NULL); region; region = rom_next_region(region))
+		for (region = rom_first_region(drv); region; region = rom_next_region(region))
 			for (rom = rom_first_file(region); rom; rom = rom_next_file(rom))
 				if (hash_data_is_equal(ROM_GETHASHDATA(rom), hash, 0))
 				{

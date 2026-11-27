@@ -1,7 +1,5 @@
 #include "driver.h"
 #include "video/segaic24.h"
-#include "cpu/mb86233/mb86233.h"
-#include "includes/model1.h"
 
 #define LOG_TGP_VIDEO 0
 
@@ -724,16 +722,14 @@ static float compute_specular(struct vector *normal, struct vector *light,float 
 	return 0;
 }
 
-static void push_object(running_machine *machine, UINT32 tex_adr, UINT32 poly_adr, UINT32 size)
+static void push_object(UINT32 tex_adr, UINT32 poly_adr, UINT32 size)
 {
 	int i;
 	UINT32 flags;
 	struct point *old_p0, *old_p1, *p0, *p1;
 	struct vector vn;
 	int link, type;
-#if 0
 	int dump;
-#endif
 	int lightmode;
 	float old_z;
 	struct quad cquad;
@@ -745,10 +741,8 @@ static void push_object(running_machine *machine, UINT32 tex_adr, UINT32 poly_ad
 		poly_data=(float *) poly_rom;
 
 	poly_adr &= 0x7fffff;
-#if 0
 	dump = poly_adr == 0x944ea;
 	dump = 0;
-#endif
 
 #if 0
 	if(poly_adr < 0x10000 || poly_adr >= 0x80000)
@@ -893,8 +887,8 @@ static void push_object(running_machine *machine, UINT32 tex_adr, UINT32 poly_ad
 		{
 			/*float dif=mult_vector(&vn, &view.light);
             float ln=lightparams[lightmode].a + lightparams[lightmode].d*MAX(0.0,dif);
-            cquad.col = scale_color(machine->pens[0x1000|(tgp_ram[tex_adr-0x40000] & 0x3ff)], MIN(1.0,ln));
-            cquad.col = scale_color(machine->pens[0x1000|(tgp_ram[tex_adr-0x40000] & 0x3ff)], MIN(1.0,ln));
+            cquad.col = scale_color(Machine->pens[0x1000|(tgp_ram[tex_adr-0x40000] & 0x3ff)], MIN(1.0,ln));
+            cquad.col = scale_color(Machine->pens[0x1000|(tgp_ram[tex_adr-0x40000] & 0x3ff)], MIN(1.0,ln));
             */
 			float dif=mult_vector(&vn, &view.light);
 			float spec=compute_specular(&vn,&view.light,dif,lightmode);
@@ -1069,7 +1063,7 @@ static UINT16 *push_direct(UINT16 *list)
 			b=(model1_color_xlat[(b<<8)|lumval|0x4000]>>3)&0x1f;
 			cquad.col=(r<<10)|(g<<5)|(b<<0);
 		}
-		//cquad.col  = scale_color(machine->pens[0x1000|(tgp_ram[tex_adr-0x40000] & 0x3ff)],((float) (lum>>24)) / 128.0);
+		//cquad.col  = scale_color(Machine->pens[0x1000|(tgp_ram[tex_adr-0x40000] & 0x3ff)],((float) (lum>>24)) / 128.0);
 		if(flags & 0x00002000)
 			cquad.col |= MOIRE;
 
@@ -1177,7 +1171,7 @@ WRITE16_HANDLER( model1_listctl_w )
 	LOG_TGP(("VIDEO: control=%08x\n", (listctl[1]<<16)|listctl[0]));
 }
 
-static void tgp_render(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
+static void tgp_render(bitmap_t *bitmap, const rectangle *cliprect)
 {
 	render_done = 1;
 	if((listctl[1] & 0x1f) == 0x1f) {
@@ -1206,7 +1200,7 @@ static void tgp_render(running_machine *machine, bitmap_t *bitmap, const rectang
 				// 6 = ??  draw object (57bd4, 387460, 2ad)
 
 				if(1 || zz >= 666)
-					push_object(machine, readi(list+2), readi(list+4), readi(list+6));
+					push_object(readi(list+2), readi(list+4), readi(list+6));
 				list += 8;
 				break;
 			case 2:
@@ -1332,7 +1326,7 @@ static void tgp_render(running_machine *machine, bitmap_t *bitmap, const rectang
 static void tgp_scan(void)
 {
 #if 0
-	if (input_code_pressed_once(machine, KEYCODE_F))
+	if (input_code_pressed_once(KEYCODE_F))
         {
 			FILE *fp;
 			fp=fopen("tgp-ram.bin", "w+b");
@@ -1441,59 +1435,65 @@ VIDEO_START(model1)
 
 	sys24_tile_vh_start(machine, 0x3fff);
 
-	poly_rom = (UINT32 *)memory_region(machine, "user1");
-	poly_ram = auto_alloc_array_clear(machine, UINT32, 0x400000);
-	tgp_ram = auto_alloc_array_clear(machine, UINT16, 0x100000-0x40000);
-	pointdb = auto_alloc_array_clear(machine, struct point, 1000000*2);
-	quaddb  = auto_alloc_array_clear(machine, struct quad, 1000000);
-	quadind = auto_alloc_array_clear(machine, struct quad *, 1000000);
+	poly_rom = (UINT32 *)memory_region(REGION_USER1);
+	poly_ram = auto_malloc(0x400000*4);
+	memset(poly_ram, 0, 0x400000*4);
+	tgp_ram = auto_malloc((0x100000-0x40000)*2);
+	memset(tgp_ram, 0, (0x100000-0x40000)*2);
+	pointdb = auto_malloc(1000000*2*sizeof(struct point));
+	memset(pointdb, 0, 1000000*2*sizeof(struct point));
+	quaddb  = auto_malloc(1000000*sizeof(struct quad));
+	memset(quaddb, 0, 1000000*sizeof(struct quad));
+	quadind = auto_malloc(1000000*sizeof(struct quad *));
+	memset(quadind, 0, 1000000*sizeof(struct quad *));
 
 	pointpt = pointdb;
 	quadpt = quaddb;
 	listctl[0] = listctl[1] = 0;
 
-	state_save_register_global_pointer(machine, tgp_ram, 0x100000-0x40000);
-	state_save_register_global_pointer(machine, poly_ram, 0x40000);
-	state_save_register_global_array(machine, listctl);
+	state_save_register_global_pointer(tgp_ram, 0x100000-0x40000);
+	state_save_register_global_pointer(poly_ram, 0x40000);
+	state_save_register_global_array(listctl);
 }
 
 VIDEO_UPDATE(model1)
 {
+	sys24_tile_update(screen->machine);
 #if 0
 	{
 		int mod = 0;
 		double delta;
 		delta = 1;
 
-		if(input_code_pressed(screen->machine, KEYCODE_F)) {
+		if(input_code_pressed(KEYCODE_F)) {
 			mod = 1;
 			vxx -= delta;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_G)) {
+		if(input_code_pressed(KEYCODE_G)) {
 			mod = 1;
 			vxx += delta;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_H)) {
+		if(input_code_pressed(KEYCODE_H)) {
 			mod = 1;
 			vyy -= delta;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_J)) {
+		if(input_code_pressed(KEYCODE_J)) {
 			mod = 1;
 			vyy += delta;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_K)) {
+		if(input_code_pressed(KEYCODE_K)) {
 			mod = 1;
 			vzz -= delta;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_L)) {
+		if(input_code_pressed(KEYCODE_L)) {
 			mod = 1;
 			vzz += delta;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_U)) {
+		if(input_code_pressed(KEYCODE_U)) {
 			mod = 1;
 			ayy -= 0.05;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_I)) {
+		if(input_code_pressed(KEYCODE_I)) {
 			mod = 1;
 			ayy += 0.05;
 		}
@@ -1505,15 +1505,15 @@ VIDEO_UPDATE(model1)
 	ayyc = cos(ayy);
 	ayys = sin(ayy);
 
-	bitmap_fill(screen->machine->priority_bitmap, NULL, 0);
-	bitmap_fill(bitmap, cliprect, screen->machine->pens[0]);
+	fillbitmap(priority_bitmap, 0, NULL);
+	fillbitmap(bitmap, screen->machine->pens[0], cliprect);
 
 	sys24_tile_draw(screen->machine, bitmap, cliprect, 6, 0, 0);
 	sys24_tile_draw(screen->machine, bitmap, cliprect, 4, 0, 0);
 	sys24_tile_draw(screen->machine, bitmap, cliprect, 2, 0, 0);
 	sys24_tile_draw(screen->machine, bitmap, cliprect, 0, 0, 0);
 
-	tgp_render(screen->machine, bitmap, cliprect);
+	tgp_render(bitmap, cliprect);
 
 	sys24_tile_draw(screen->machine, bitmap, cliprect, 7, 0, 0);
 	sys24_tile_draw(screen->machine, bitmap, cliprect, 5, 0, 0);

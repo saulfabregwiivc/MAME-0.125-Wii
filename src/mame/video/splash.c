@@ -78,6 +78,11 @@ static TILE_GET_INFO( get_tile_info_splash_tilemap1 )
 
 ***************************************************************************/
 
+READ16_HANDLER( splash_vram_r )
+{
+	return splash_videoram[offset];
+}
+
 WRITE16_HANDLER( splash_vram_w )
 {
 	COMBINE_DATA(&splash_videoram[offset]);
@@ -173,8 +178,8 @@ static void draw_bitmap(bitmap_t *bitmap,const rectangle *cliprect)
 
 VIDEO_START( splash )
 {
-	bg_tilemap[0] = tilemap_create(machine, get_tile_info_splash_tilemap0,tilemap_scan_rows, 8, 8,64,32);
-	bg_tilemap[1] = tilemap_create(machine, get_tile_info_splash_tilemap1,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap[0] = tilemap_create(get_tile_info_splash_tilemap0,tilemap_scan_rows, 8, 8,64,32);
+	bg_tilemap[1] = tilemap_create(get_tile_info_splash_tilemap1,tilemap_scan_rows,16,16,32,32);
 
 	tilemap_set_transparent_pen(bg_tilemap[0],0);
 	tilemap_set_transparent_pen(bg_tilemap[1],0);
@@ -225,9 +230,10 @@ static void splash_draw_sprites(running_machine *machine, bitmap_t *bitmap,const
 
 		if (attr2 & 0x80) sx += 256;
 
-		drawgfx_transpen(bitmap,cliprect,gfx,number,
+		drawgfx(bitmap,gfx,number,
 			0x10 + (attr2 & 0x0f),attr & 0x40,attr & 0x80,
-			sx-8,sy,0);
+			sx-8,sy,
+			cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -243,9 +249,10 @@ static void funystrp_draw_sprites(running_machine *machine, bitmap_t *bitmap,con
 		int attr2 = splash_spriteram[i+0x400] >> splash_sprite_attr2_shift;
 		int number = (splash_spriteram[i] & 0xff) + (attr & 0xf)*256;
 
-		drawgfx_transpen(bitmap,cliprect,gfx,number,
+		drawgfx(bitmap,gfx,number,
 			(attr2 & 0x7f),attr & 0x40,attr & 0x80,
-			sx-8,sy,0);
+			sx-8,sy,
+			cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 

@@ -28,7 +28,7 @@
 #include "sndintrf.h"
 #include "streams.h"
 #include "cpuintrf.h"
-#include "cpuexec.h"
+#include "deprecat.h"
 #include "scsp.h"
 #include "scspdsp.h"
 
@@ -177,7 +177,6 @@ struct _SLOT
 
 #define USEDSP
 
-typedef struct _SCSP SCSP;
 struct _SCSP
 {
 	union
@@ -186,7 +185,7 @@ struct _SCSP
 		UINT8 datab[0x30];
 	} udata;
 	struct _SLOT Slots[32];
-	signed short RINGBUF[128];
+	signed short RINGBUF[64];
 	unsigned char BUFPTR;
 #if FM_DELAY
 	signed short DELAYBUF[FM_DELAY];
@@ -195,7 +194,7 @@ struct _SCSP
 	unsigned char *SCSPRAM;
 	UINT32 SCSPRAM_LENGTH;
 	char Master;
-	void (*Int68kCB)(const device_config *device, int irq);
+	void (*Int68kCB)(int irq);
 	sound_stream * stream;
 
 	INT32 *buffertmpl,*buffertmpr;
@@ -225,11 +224,9 @@ struct _SCSP
 	int ARTABLE[64], DRTABLE[64];
 
 	struct _SCSPDSP DSP;
-
-	const device_config *device;
 };
 
-static void dma_scsp(const address_space *space, struct _SCSP *SCSP); 		/*SCSP DMA transfer function*/
+static void dma_scsp(struct _SCSP *SCSP); 		/*SCSP DMA transfer function*/
 #define	scsp_dgate		scsp_regs[0x16/2] & 0x4000
 #define	scsp_ddir		scsp_regs[0x16/2] & 0x2000
 #define scsp_dexe 		scsp_regs[0x16/2] & 0x1000
@@ -244,16 +241,6 @@ static int length;
 
 
 static signed short *RBUFDST;	//this points to where the sample will be stored in the RingBuf
-
-
-INLINE SCSP *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_SCSP);
-	return (SCSP *)device->token;
-}
 
 static unsigned char DecodeSCI(struct _SCSP *SCSP,unsigned char irq)
 {
@@ -272,7 +259,6 @@ static void CheckPendingIRQ(struct _SCSP *SCSP)
 {
 	UINT32 pend=SCSP->udata.data[0x20/2];
 	UINT32 en=SCSP->udata.data[0x1e/2];
-
 	if(SCSP->MidiW!=SCSP->MidiR)
 	{
 		SCSP->udata.data[0x20/2] |= 8;
@@ -283,30 +269,30 @@ static void CheckPendingIRQ(struct _SCSP *SCSP)
 	if(pend&0x40)
 		if(en&0x40)
 		{
-			SCSP->Int68kCB(SCSP->device, SCSP->IrqTimA);
+			SCSP->Int68kCB(SCSP->IrqTimA);
 			return;
 		}
 	if(pend&0x80)
 		if(en&0x80)
 		{
-			SCSP->Int68kCB(SCSP->device, SCSP->IrqTimBC);
+			SCSP->Int68kCB(SCSP->IrqTimBC);
 			return;
 		}
 	if(pend&0x100)
 		if(en&0x100)
 		{
-			SCSP->Int68kCB(SCSP->device, SCSP->IrqTimBC);
+			SCSP->Int68kCB(SCSP->IrqTimBC);
 			return;
 		}
 	if(pend&8)
 		if (en&8)
 		{
-			SCSP->Int68kCB(SCSP->device, SCSP->IrqMidi);
+			SCSP->Int68kCB(SCSP->IrqMidi);
 			SCSP->udata.data[0x20/2] &= ~8;
 			return;
 		}
 
-	SCSP->Int68kCB(SCSP->device, 0);
+	SCSP->Int68kCB(0);
 }
 
 static void ResetInterrupts(struct _SCSP *SCSP)
@@ -315,15 +301,15 @@ static void ResetInterrupts(struct _SCSP *SCSP)
 
 	if (reset & 0x40)
 	{
-		SCSP->Int68kCB(SCSP->device, -SCSP->IrqTimA);
+		SCSP->Int68kCB(-SCSP->IrqTimA);
 	}
 	if (reset & 0x180)
 	{
-		SCSP->Int68kCB(SCSP->device, -SCSP->IrqTimBC);
+		SCSP->Int68kCB(-SCSP->IrqTimBC);
 	}
 	if (reset & 0x8)
 	{
-		SCSP->Int68kCB(SCSP->device, -SCSP->IrqMidi);
+		SCSP->Int68kCB(-SCSP->IrqMidi);
 	}
 
 	CheckPendingIRQ(SCSP);
@@ -518,39 +504,40 @@ static void SCSP_StopSlot(struct _SLOT *slot,int keyoff)
 
 #define log_base_2(n) (log((double)(n))/log(2.0))
 
-static void SCSP_Init(const device_config *device, struct _SCSP *SCSP, const scsp_interface *intf)
+static void SCSP_Init(struct _SCSP *SCSP, const struct SCSPinterface *intf, int sndindex)
 {
 	int i;
 
-	memset(SCSP,0,sizeof(*SCSP));
-
-	SCSP->device = device;
 	SCSP->IrqTimA = SCSP->IrqTimBC = SCSP->IrqMidi = 0;
 	SCSP->MidiR=SCSP->MidiW=0;
 	SCSP->MidiOutR=SCSP->MidiOutW=0;
 
 	// get SCSP RAM
-	if (strcmp(device->tag, "scsp") == 0 || strcmp(device->tag, "scsp1") == 0)
 	{
-		SCSP->Master=1;
-	}
-	else
-	{
-		SCSP->Master=0;
+		memset(SCSP,0,sizeof(*SCSP));
+
+		if (sndindex == 0)
+		{
+			SCSP->Master=1;
+		}
+		else
+		{
+			SCSP->Master=0;
+		}
+
+		if (intf->region)
+		{
+			SCSP->SCSPRAM = memory_region(intf->region);
+			SCSP->SCSPRAM_LENGTH = memory_region_length(intf->region);
+			SCSP->DSP.SCSPRAM = (UINT16 *)SCSP->SCSPRAM;
+			SCSP->DSP.SCSPRAM_LENGTH =  memory_region_length(intf->region)/2;
+			SCSP->SCSPRAM += intf->roffset;
+		}
 	}
 
-	SCSP->SCSPRAM = device->region;
-	if (SCSP->SCSPRAM)
-	{
-		SCSP->SCSPRAM_LENGTH = device->regionbytes;
-		SCSP->DSP.SCSPRAM = (UINT16 *)SCSP->SCSPRAM;
-		SCSP->DSP.SCSPRAM_LENGTH = SCSP->SCSPRAM_LENGTH/2;
-		SCSP->SCSPRAM += intf->roffset;
-	}
-
-	SCSP->timerA = timer_alloc(device->machine, timerA_cb, SCSP);
-	SCSP->timerB = timer_alloc(device->machine, timerB_cb, SCSP);
-	SCSP->timerC = timer_alloc(device->machine, timerC_cb, SCSP);
+	SCSP->timerA = timer_alloc(timerA_cb, SCSP);
+	SCSP->timerB = timer_alloc(timerB_cb, SCSP);
+	SCSP->timerC = timer_alloc(timerC_cb, SCSP);
 
 	for(i=0;i<0x400;++i)
 	{
@@ -647,9 +634,11 @@ static void SCSP_Init(const device_config *device, struct _SCSP *SCSP, const scs
 		SCSP->Slots[i].base=NULL;
 	}
 
-	LFO_Init(device->machine);
-	SCSP->buffertmpl=auto_alloc_array_clear(device->machine, signed int, 44100);
-	SCSP->buffertmpr=auto_alloc_array_clear(device->machine, signed int, 44100);
+	LFO_Init();
+	SCSP->buffertmpl=(signed int*) auto_malloc(44100*sizeof(signed int));
+	SCSP->buffertmpr=(signed int*) auto_malloc(44100*sizeof(signed int));
+	memset(SCSP->buffertmpl,0,44100*sizeof(signed int));
+	memset(SCSP->buffertmpr,0,44100*sizeof(signed int));
 
 	// no "pend"
 	SCSP[0].udata.data[0x20/2] = 0;
@@ -704,8 +693,6 @@ static void SCSP_UpdateSlotReg(struct _SCSP *SCSP,int s,int r)
 
 static void SCSP_UpdateReg(struct _SCSP *SCSP, int reg)
 {
-	/* temporary hack until this is converted to a device */
-	const address_space *space = memory_find_address_space(SCSP->device->machine->firstcpu, ADDRESS_SPACE_PROGRAM);
 	switch(reg&0x3f)
 	{
 		case 0x2:
@@ -725,7 +712,7 @@ static void SCSP_UpdateReg(struct _SCSP *SCSP, int reg)
 			break;
 		case 0x6:
 		case 0x7:
-			scsp_midi_in(devtag_get_device(space->machine, "scsp"), 0, SCSP->udata.data[0x6/2]&0xff, 0);
+			SCSP_MidiIn(Machine, 0, SCSP->udata.data[0x6/2]&0xff, 0);
 			break;
 		case 0x12:
 		case 0x13:
@@ -846,7 +833,7 @@ static void SCSP_UpdateRegR(struct _SCSP *SCSP, int reg)
 				unsigned short v=SCSP->udata.data[0x5/2];
 				v&=0xff00;
 				v|=SCSP->MidiStack[SCSP->MidiR];
-				SCSP[0].Int68kCB(SCSP->device, -SCSP->IrqMidi);	// cancel the IRQ
+				SCSP[0].Int68kCB(-SCSP->IrqMidi);	// cancel the IRQ
 				if(SCSP->MidiR!=SCSP->MidiW)
 				{
 					++SCSP->MidiR;
@@ -1160,7 +1147,7 @@ static void SCSP_DoMasterSamples(struct _SCSP *SCSP, int nsamples)
 	}
 }
 
-static void dma_scsp(const address_space *space, struct _SCSP *SCSP)
+static void dma_scsp(struct _SCSP *SCSP)
 {
 	static UINT16 tmp_dma[3], *scsp_regs;
 
@@ -1183,7 +1170,7 @@ static void dma_scsp(const address_space *space, struct _SCSP *SCSP)
 	{
 		for(;SCSP->scsp_dtlg > 0;SCSP->scsp_dtlg-=2)
 		{
-			memory_write_word(space,SCSP->scsp_dmea, memory_read_word(space,0x100000|SCSP->scsp_drga));
+			program_write_word(SCSP->scsp_dmea, program_read_word(0x100000|SCSP->scsp_drga));
 			SCSP->scsp_dmea+=2;
 			SCSP->scsp_drga+=2;
 		}
@@ -1192,7 +1179,7 @@ static void dma_scsp(const address_space *space, struct _SCSP *SCSP)
 	{
 		for(;SCSP->scsp_dtlg > 0;SCSP->scsp_dtlg-=2)
 		{
-  			memory_write_word(space,0x100000|SCSP->scsp_drga,memory_read_word(space,SCSP->scsp_dmea));
+  			program_write_word(0x100000|SCSP->scsp_drga,program_read_word(SCSP->scsp_dmea));
 			SCSP->scsp_dmea+=2;
 			SCSP->scsp_drga+=2;
 		}
@@ -1208,7 +1195,7 @@ static void dma_scsp(const address_space *space, struct _SCSP *SCSP)
 
 	/*Job done,request a dma end irq*/
 	if(scsp_regs[0x1e/2] & 0x10)
-		cpu_set_input_line(device_list_find_by_index(space->machine->config->devicelist, CPU, 2),dma_transfer_end,HOLD_LINE);
+	cpunum_set_input_line(Machine, 2,dma_transfer_end,HOLD_LINE);
 }
 
 #ifdef UNUSED_FUNCTION
@@ -1219,51 +1206,54 @@ int SCSP_IRQCB(void *param)
 }
 #endif
 
-static STREAM_UPDATE( SCSP_Update )
+static void SCSP_Update(void *param, stream_sample_t **inputs, stream_sample_t **buf, int samples)
 {
-	struct _SCSP *SCSP = (struct _SCSP *)param;
-	bufferl = outputs[0];
-	bufferr = outputs[1];
+	struct _SCSP *SCSP = param;
+	bufferl = buf[0];
+	bufferr = buf[1];
 	length = samples;
 	SCSP_DoMasterSamples(SCSP, samples);
 }
 
-static DEVICE_START( scsp )
+static void *scsp_start(int sndindex, int clock, const void *config)
 {
-	const scsp_interface *intf;
+	const struct SCSPinterface *intf;
 
-	struct _SCSP *SCSP = get_safe_token(device);
+	struct _SCSP *SCSP;
 
-	intf = (const scsp_interface *)device->static_config;
+	SCSP = auto_malloc(sizeof(*SCSP));
+	memset(SCSP, 0, sizeof(*SCSP));
+
+	intf = config;
 
 	// init the emulation
-	SCSP_Init(device, SCSP, intf);
+	SCSP_Init(SCSP, intf, sndindex);
 
 	// set up the IRQ callbacks
 	{
 		SCSP->Int68kCB = intf->irq_callback;
 
-		SCSP->stream = stream_create(device, 0, 2, 44100, SCSP, SCSP_Update);
+		SCSP->stream = stream_create(0, 2, 44100, SCSP, SCSP_Update);
 	}
+
+	return SCSP;
 }
 
 
-void scsp_set_ram_base(const device_config *device, void *base)
+void SCSP_set_ram_base(int which, void *base)
 {
-	struct _SCSP *SCSP = get_safe_token(device);
+	struct _SCSP *SCSP = sndti_token(SOUND_SCSP, which);
 	if (SCSP)
 	{
-		SCSP->SCSPRAM = (unsigned char *)base;
-		SCSP->DSP.SCSPRAM = (UINT16 *)base;
-		SCSP->SCSPRAM_LENGTH = 0x80000;
-		SCSP->DSP.SCSPRAM_LENGTH = 0x80000/2;
+		SCSP->SCSPRAM = base;
+		SCSP->DSP.SCSPRAM = base;
 	}
 }
 
 
-READ16_DEVICE_HANDLER( scsp_r )
+READ16_HANDLER( SCSP_0_r )
 {
-	struct _SCSP *SCSP = get_safe_token(device);
+	struct _SCSP *SCSP = sndti_token(SOUND_SCSP, 0);
 
 	stream_update(SCSP->stream);
 
@@ -1272,9 +1262,9 @@ READ16_DEVICE_HANDLER( scsp_r )
 
 UINT32* stv_scu;
 
-WRITE16_DEVICE_HANDLER( scsp_w )
+WRITE16_HANDLER( SCSP_0_w )
 {
-	struct _SCSP *SCSP = get_safe_token(device);
+	struct _SCSP *SCSP = sndti_token(SOUND_SCSP, 0);
 	UINT16 tmp, *scsp_regs;
 
 	stream_update(SCSP->stream);
@@ -1312,7 +1302,7 @@ WRITE16_DEVICE_HANDLER( scsp_w )
 		SCSP->scsp_dtlg = scsp_regs[0x416/2] & 0x0ffe;
 		if(scsp_dexe)
 		{
-			dma_scsp(cpu_get_address_space(device->machine->firstcpu, ADDRESS_SPACE_PROGRAM), SCSP);
+			dma_scsp(SCSP);
 			scsp_regs[0x416/2]^=0x1000;//disable starting bit
 		}
 		break;
@@ -1320,7 +1310,7 @@ WRITE16_DEVICE_HANDLER( scsp_w )
 		case 0x42a:
 			if(stv_scu && !(stv_scu[40] & 0x40) /*&& scsp_regs[0x42c/2] & 0x20*/)/*Main CPU allow sound irq*/
 			{
-				cpu_set_input_line_and_vector(device->machine->firstcpu, 9, HOLD_LINE , 0x46);
+				cpunum_set_input_line_and_vector(machine, 0, 9, HOLD_LINE , 0x46);
 			    logerror("SCSP: Main CPU interrupt\n");
 			}
 		break;
@@ -1331,9 +1321,25 @@ WRITE16_DEVICE_HANDLER( scsp_w )
 	}
 }
 
-WRITE16_DEVICE_HANDLER( scsp_midi_in )
+READ16_HANDLER( SCSP_1_r )
 {
-	struct _SCSP *SCSP = get_safe_token(device);
+	struct _SCSP *SCSP = sndti_token(SOUND_SCSP, 1);
+	return SCSP_r16(SCSP, offset*2);
+}
+
+WRITE16_HANDLER( SCSP_1_w )
+{
+	struct _SCSP *SCSP = sndti_token(SOUND_SCSP, 1);
+	unsigned short tmp;
+
+	tmp = SCSP_r16(SCSP, offset*2);
+	COMBINE_DATA(&tmp);
+	SCSP_w16(SCSP, offset*2, tmp);
+}
+
+WRITE16_HANDLER( SCSP_MidiIn )
+{
+	struct _SCSP *SCSP = sndti_token(SOUND_SCSP, 0);
 
 	SCSP->MidiStack[SCSP->MidiW++]=data;
 	SCSP->MidiW &= 31;
@@ -1341,9 +1347,9 @@ WRITE16_DEVICE_HANDLER( scsp_midi_in )
 	CheckPendingIRQ(SCSP);
 }
 
-READ16_DEVICE_HANDLER( scsp_midi_out_r )
+READ16_HANDLER( SCSP_MidiOutR )
 {
-	struct _SCSP *SCSP = get_safe_token(device);
+	struct _SCSP *SCSP = sndti_token(SOUND_SCSP, 0);
 	unsigned char val;
 
 	val=SCSP->MidiStack[SCSP->MidiR++];
@@ -1357,24 +1363,33 @@ READ16_DEVICE_HANDLER( scsp_midi_out_r )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( scsp )
+static void scsp_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void scsp_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(struct _SCSP);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( scsp );		break;
-		case DEVINFO_FCT_STOP:							/* Nothing */								break;
-		case DEVINFO_FCT_RESET:							/* Nothing */								break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = scsp_set_info;			break;
+		case SNDINFO_PTR_START:							info->start = scsp_start;				break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "SCSP");					break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Sega/Yamaha custom");		break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "2.1.1");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "SCSP";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Sega/Yamaha custom";			break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "2.1.1";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

@@ -2,40 +2,8 @@
 //
 //  input.c - Win32 implementation of MAME input routines
 //
-//============================================================
-//
-//  Copyright Aaron Giles
-//  All rights reserved.
-//
-//  Redistribution and use in source and binary forms, with or
-//  without modification, are permitted provided that the
-//  following conditions are met:
-//
-//    * Redistributions of source code must retain the above
-//      copyright notice, this list of conditions and the
-//      following disclaimer.
-//    * Redistributions in binary form must reproduce the
-//      above copyright notice, this list of conditions and
-//      the following disclaimer in the documentation and/or
-//      other materials provided with the distribution.
-//    * Neither the name 'MAME' nor the names of its
-//      contributors may be used to endorse or promote
-//      products derived from this software without specific
-//      prior written permission.
-//
-//  THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND
-//  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-//  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-//  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
-//  EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-//  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-//  DAMAGE (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-//  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-//  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-//  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
-//  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//  Copyright Nicola Salmoria and the MAME Team.
+//  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //============================================================
 
@@ -50,6 +18,10 @@
 
 // undef WINNT for dinput.h to prevent duplicate definition
 #undef WINNT
+#ifdef DIRECTINPUT_VERSION
+#undef DIRECTINPUT_VERSION
+#endif
+#define DIRECTINPUT_VERSION 0x0700
 #include <dinput.h>
 
 // standard C headers
@@ -61,6 +33,7 @@
 #include "osdepend.h"
 #include "driver.h"
 #include "ui.h"
+#include "deprecat.h"
 
 // MAMEOS headers
 #include "winmain.h"
@@ -131,6 +104,7 @@ typedef struct _mouse_state mouse_state;
 struct _mouse_state
 {
 	DIMOUSESTATE2			state;
+	mouse_state *			partner;
 	LONG					raw_x, raw_y, raw_z;
 };
 
@@ -175,7 +149,6 @@ struct _device_info
 	void					(*poll)(device_info *info);
 
 	// MAME information
-	running_machine *		machine;
 	input_device *			device;
 
 	// device state
@@ -257,7 +230,7 @@ static void device_list_poll_devices(device_info *devlist_head);
 static void device_list_reset_devices(device_info *devlist_head);
 
 // generic device management
-static device_info *generic_device_alloc(running_machine *machine, device_info **devlist_head_ptr, const TCHAR *name);
+static device_info *generic_device_alloc(device_info **devlist_head_ptr, const TCHAR *name);
 static void generic_device_free(device_info *devinfo);
 static int generic_device_index(device_info *devlist_head, device_info *devinfo);
 static void generic_device_reset(device_info *devinfo);
@@ -274,7 +247,7 @@ static void win32_lightgun_poll(device_info *devinfo);
 static void dinput_init(running_machine *machine);
 static void dinput_exit(running_machine *machine);
 static HRESULT dinput_set_dword_property(LPDIRECTINPUTDEVICE device, REFGUID property_guid, DWORD object, DWORD how, DWORD value);
-static device_info *dinput_device_create(running_machine *machine, device_info **devlist_head_ptr, LPCDIDEVICEINSTANCE instance, LPCDIDATAFORMAT format1, LPCDIDATAFORMAT format2, DWORD cooperative_level);
+static device_info *dinput_device_create(device_info **devlist_head_ptr, LPCDIDEVICEINSTANCE instance, LPCDIDATAFORMAT format1, LPCDIDATAFORMAT format2, DWORD cooperative_level);
 static void dinput_device_release(device_info *devinfo);
 static const char *dinput_device_item_name(device_info *devinfo, int offset, const TCHAR *defstring, const TCHAR *suffix);
 static HRESULT dinput_device_poll(device_info *devinfo);
@@ -289,12 +262,12 @@ static INT32 dinput_joystick_pov_get_state(void *device_internal, void *item_int
 // RawInput-specific code
 static void rawinput_init(running_machine *machine);
 static void rawinput_exit(running_machine *machine);
-static device_info *rawinput_device_create(running_machine *machine, device_info **devlist_head_ptr, PRAWINPUTDEVICELIST device);
+static device_info *rawinput_device_create(device_info **devlist_head_ptr, PRAWINPUTDEVICELIST device);
 static void rawinput_device_release(device_info *info);
 static TCHAR *rawinput_device_improve_name(TCHAR *name);
-static void rawinput_keyboard_enum(running_machine *machine, PRAWINPUTDEVICELIST device);
+static void rawinput_keyboard_enum(PRAWINPUTDEVICELIST device);
 static void rawinput_keyboard_update(HANDLE device, RAWKEYBOARD *data);
-static void rawinput_mouse_enum(running_machine *machine, PRAWINPUTDEVICELIST device);
+static void rawinput_mouse_enum(PRAWINPUTDEVICELIST device);
 static void rawinput_mouse_update(HANDLE device, RAWMOUSE *data);
 static void rawinput_mouse_poll(device_info *devinfo);
 
@@ -445,6 +418,7 @@ static const int win_key_trans_table[][4] =
 };
 
 
+
 //============================================================
 //  INLINE FUNCTIONS
 //============================================================
@@ -464,7 +438,7 @@ INLINE input_item_id keyboard_map_scancode_to_itemid(int scancode)
 	// scan the table for a match
 	for (tablenum = 0; tablenum < ARRAY_LENGTH(win_key_trans_table); tablenum++)
 		if (win_key_trans_table[tablenum][DI_KEY] == scancode)
-			return (input_item_id)win_key_trans_table[tablenum][MAME_KEY];
+			return win_key_trans_table[tablenum][MAME_KEY];
 
 	// default to an "other" switch
 	return ITEM_ID_OTHER_SWITCH;
@@ -570,8 +544,8 @@ void wininput_poll(running_machine *machine)
 		winwindow_process_events_periodic(machine);
 
 		// track if mouse/lightgun is enabled, for mouse hiding purposes
-		mouse_enabled = input_device_class_enabled(machine, DEVICE_CLASS_MOUSE);
-		lightgun_enabled = input_device_class_enabled(machine, DEVICE_CLASS_LIGHTGUN);
+		mouse_enabled = input_device_class_enabled(DEVICE_CLASS_MOUSE);
+		lightgun_enabled = input_device_class_enabled(DEVICE_CLASS_LIGHTGUN);
 	}
 
 	// poll all of the devices
@@ -619,17 +593,17 @@ int wininput_should_hide_mouse(void)
 //  wininput_handle_mouse_button
 //============================================================
 
-BOOL wininput_handle_mouse_button(int button, int down, int x, int y)
+void wininput_handle_mouse_button(int button, int down, int x, int y)
 {
 	device_info *devinfo;
 
 	// ignore if not enabled
 	if (!input_enabled)
-		return FALSE;
+		return;
 
 	// only need this for shared axis hack
 	if (!lightgun_shared_axis_mode || button >= 4)
-		return FALSE;
+		return;
 
 	// choose a device based on the button
 	devinfo = lightgun_list;
@@ -662,7 +636,6 @@ BOOL wininput_handle_mouse_button(int button, int down, int x, int y)
 
 	// release the lock
 	osd_lock_release(input_lock);
-	return TRUE;
 }
 
 
@@ -688,7 +661,7 @@ BOOL wininput_handle_raw(HANDLE device)
 	// if necessary, allocate a temporary buffer and fetch the data
 	if (size > sizeof(small_buffer))
 	{
-		data = (LPBYTE)malloc(size);
+		data = malloc(size);
 		if (data == NULL)
 			return result;
 	}
@@ -726,63 +699,42 @@ BOOL wininput_handle_raw(HANDLE device)
 
 
 //============================================================
-//  wininput_vkey_for_mame_code
+//  osd_customize_inputport_list
 //============================================================
 
-int wininput_vkey_for_mame_code(input_code code)
+void osd_customize_inputport_list(input_port_default_entry *defaults)
 {
-	// only works for keyboard switches
-	if (INPUT_CODE_DEVCLASS(code) == DEVICE_CLASS_KEYBOARD && INPUT_CODE_ITEMCLASS(code) == ITEM_CLASS_SWITCH)
-	{
-		input_item_id id = INPUT_CODE_ITEMID(code);
-		int tablenum;
+	input_port_default_entry *idef = defaults;
 
-		// scan the table for a match
-		for (tablenum = 0; tablenum < ARRAY_LENGTH(win_key_trans_table); tablenum++)
-			if (win_key_trans_table[tablenum][MAME_KEY] == id)
-				return win_key_trans_table[tablenum][VIRTUAL_KEY];
-	}
-	return 0;
-}
-
-
-//============================================================
-//  osd_customize_mapping_list
-//============================================================
-
-void osd_customize_input_type_list(input_type_desc *typelist)
-{
-	input_type_desc *typedesc;
-
-	// loop over the defaults
-	for (typedesc = typelist; typedesc != NULL; typedesc = typedesc->next)
-		switch (typedesc->type)
+	// loop over all the defaults
+	for (idef = defaults; idef->type != IPT_END; idef++)
+		switch (idef->type)
 		{
 			// disable the config menu if the ALT key is down
 			// (allows ALT-TAB to switch between windows apps)
 			case IPT_UI_CONFIGURE:
-				input_seq_set_5(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_TAB, SEQCODE_NOT, KEYCODE_LALT, SEQCODE_NOT, KEYCODE_RALT);
+				input_seq_set_5(&idef->defaultseq, KEYCODE_TAB, SEQCODE_NOT, KEYCODE_LALT, SEQCODE_NOT, KEYCODE_RALT);
 				break;
 
 			// alt-enter for fullscreen
 			case IPT_OSD_1:
-				typedesc->token = "TOGGLE_FULLSCREEN";
-				typedesc->name = "Toggle Fullscreen";
-				input_seq_set_2(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_LALT, KEYCODE_ENTER);
+				idef->token = "TOGGLE_FULLSCREEN";
+				idef->name = "Toggle Fullscreen";
+				input_seq_set_2(&idef->defaultseq, KEYCODE_LALT, KEYCODE_ENTER);
 				break;
 
 #ifdef MESS
 			case IPT_OSD_2:
-				if (ui_mess_use_new_ui())
+				if (mess_use_new_ui())
 				{
-					typedesc->token = "TOGGLE_MENUBAR";
-					typedesc->name = "Toggle Menubar";
-					input_seq_set_1 (&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_SCRLOCK);
+					idef->token = "TOGGLE_MENUBAR";
+					idef->name = "Toggle Menubar";
+					input_seq_set_1 (&idef->defaultseq, KEYCODE_SCRLOCK);
 				}
 				break;
 
 			case IPT_UI_THROTTLE:
-				input_seq_set_0(&typedesc->seq[SEQ_TYPE_STANDARD]);
+				input_seq_set_0(&idef->defaultseq);
 				break;
 #endif /* MESS */
 		}
@@ -820,15 +772,15 @@ static void device_list_reset_devices(device_info *devlist_head)
 //  generic_device_alloc
 //============================================================
 
-static device_info *generic_device_alloc(running_machine *machine, device_info **devlist_head_ptr, const TCHAR *name)
+static device_info *generic_device_alloc(device_info **devlist_head_ptr, const TCHAR *name)
 {
 	device_info **curdev_ptr;
 	device_info *devinfo;
 
 	// allocate memory for the device object
-	devinfo = alloc_clear_or_die(device_info);
+	devinfo = malloc_or_die(sizeof(*devinfo));
+	memset(devinfo, 0, sizeof(*devinfo));
 	devinfo->head = devlist_head_ptr;
-	devinfo->machine = machine;
 
 	// allocate a UTF8 copy of the name
 	devinfo->name = utf8_from_tstring(name);
@@ -920,11 +872,10 @@ static void generic_device_reset(device_info *devinfo)
 
 static INT32 generic_button_get_state(void *device_internal, void *item_internal)
 {
-	device_info *devinfo = (device_info *)device_internal;
-	BYTE *itemdata = (BYTE *)item_internal;
+	BYTE *itemdata = item_internal;
 
 	// return the current state
-	poll_if_necessary(devinfo->machine);
+	poll_if_necessary(Machine);
 	return *itemdata >> 7;
 }
 
@@ -935,11 +886,10 @@ static INT32 generic_button_get_state(void *device_internal, void *item_internal
 
 static INT32 generic_axis_get_state(void *device_internal, void *item_internal)
 {
-	device_info *devinfo = (device_info *)device_internal;
-	LONG *axisdata = (LONG *)item_internal;
+	LONG *axisdata = item_internal;
 
 	// return the current state
-	poll_if_necessary(devinfo->machine);
+	poll_if_necessary(Machine);
 	return *axisdata;
 }
 
@@ -967,18 +917,18 @@ static void win32_init(running_machine *machine)
 		int axisnum, butnum;
 
 		// allocate a device
-		devinfo = generic_device_alloc(machine, &lightgun_list, gun_names[gunnum]);
+		devinfo = generic_device_alloc(&lightgun_list, gun_names[gunnum]);
 		if (devinfo == NULL)
 			break;
 
 		// add the device
-		devinfo->device = input_device_add(machine, DEVICE_CLASS_LIGHTGUN, devinfo->name, devinfo);
+		devinfo->device = input_device_add(DEVICE_CLASS_LIGHTGUN, devinfo->name, devinfo);
 
 		// populate the axes
 		for (axisnum = 0; axisnum < 2; axisnum++)
 		{
 			const char *name = utf8_from_tstring(default_axis_name[axisnum]);
-			input_device_item_add(devinfo->device, name, &devinfo->mouse.state.lX + axisnum, (input_item_id)(ITEM_ID_XAXIS + axisnum), generic_axis_get_state);
+			input_device_item_add(devinfo->device, name, &devinfo->mouse.state.lX + axisnum, ITEM_ID_XAXIS + axisnum, generic_axis_get_state);
 			free((void *)name);
 		}
 
@@ -986,7 +936,7 @@ static void win32_init(running_machine *machine)
 		for (butnum = 0; butnum < 2; butnum++)
 		{
 			const char *name = utf8_from_tstring(default_button_name(butnum));
-			input_device_item_add(devinfo->device, name, &devinfo->mouse.state.rgbButtons[butnum], (input_item_id)(ITEM_ID_BUTTON1 + butnum), generic_button_get_state);
+			input_device_item_add(devinfo->device, name, &devinfo->mouse.state.rgbButtons[butnum], ITEM_ID_BUTTON1 + butnum, generic_button_get_state);
 			free((void *)name);
 		}
 	}
@@ -1083,22 +1033,6 @@ static void win32_lightgun_poll(device_info *devinfo)
 static void dinput_init(running_machine *machine)
 {
 	HRESULT result;
-#if DIRECTINPUT_VERSION >= 0x800
-	int didevtype_keyboard = DI8DEVCLASS_KEYBOARD;
-	int didevtype_mouse = DI8DEVCLASS_POINTER;
-	int didevtype_joystick = DI8DEVCLASS_GAMECTRL;
-
-	dinput_version = DIRECTINPUT_VERSION;
-	result = DirectInput8Create(GetModuleHandle(NULL), dinput_version, &IID_IDirectInput8, (void *)&dinput, NULL);
-	if (result != DI_OK)
-	{
-		dinput_version = 0;
-		return;
-	}
-#else
-	int didevtype_keyboard = DIDEVTYPE_KEYBOARD;
-	int didevtype_mouse = DIDEVTYPE_MOUSE;
-	int didevtype_joystick = DIDEVTYPE_JOYSTICK;
 
 	// first attempt to initialize DirectInput at the current version
 	dinput_version = DIRECTINPUT_VERSION;
@@ -1120,8 +1054,6 @@ static void dinput_init(running_machine *machine)
 			}
 		}
 	}
-#endif
-
 	mame_printf_verbose("DirectInput: Using DirectInput %d\n", dinput_version >> 8);
 
 	// we need an exit callback
@@ -1131,7 +1063,7 @@ static void dinput_init(running_machine *machine)
 	if (keyboard_list == NULL)
 	{
 		// enumerate the ones we have
-		result = IDirectInput_EnumDevices(dinput, didevtype_keyboard, dinput_keyboard_enum, machine, DIEDFL_ATTACHEDONLY);
+		result = IDirectInput_EnumDevices(dinput, DIDEVTYPE_KEYBOARD, dinput_keyboard_enum, 0, DIEDFL_ATTACHEDONLY);
 		if (result != DI_OK)
 			fatalerror("DirectInput: Unable to enumerate keyboards (result=%08X)\n", (UINT32)result);
 	}
@@ -1140,13 +1072,13 @@ static void dinput_init(running_machine *machine)
 	if (mouse_list == NULL)
 	{
 		// enumerate the ones we have
-		result = IDirectInput_EnumDevices(dinput, didevtype_mouse, dinput_mouse_enum, machine, DIEDFL_ATTACHEDONLY);
+		result = IDirectInput_EnumDevices(dinput, DIDEVTYPE_MOUSE, dinput_mouse_enum, 0, DIEDFL_ATTACHEDONLY);
 		if (result != DI_OK)
 			fatalerror("DirectInput: Unable to enumerate mice (result=%08X)\n", (UINT32)result);
 	}
 
 	// initialize joystick devices
-	result = IDirectInput_EnumDevices(dinput, didevtype_joystick, dinput_joystick_enum, machine, DIEDFL_ATTACHEDONLY);
+	result = IDirectInput_EnumDevices(dinput, DIDEVTYPE_JOYSTICK, dinput_joystick_enum, 0, DIEDFL_ATTACHEDONLY);
 	if (result != DI_OK)
 		fatalerror("DirectInput: Unable to enumerate joysticks (result=%08X)\n", (UINT32)result);
 }
@@ -1197,21 +1129,21 @@ static HRESULT dinput_set_dword_property(LPDIRECTINPUTDEVICE device, REFGUID pro
 //  dinput_device_create
 //============================================================
 
-static device_info *dinput_device_create(running_machine *machine, device_info **devlist_head_ptr, LPCDIDEVICEINSTANCE instance, LPCDIDATAFORMAT format1, LPCDIDATAFORMAT format2, DWORD cooperative_level)
+static device_info *dinput_device_create(device_info **devlist_head_ptr, LPCDIDEVICEINSTANCE instance, LPCDIDATAFORMAT format1, LPCDIDATAFORMAT format2, DWORD cooperative_level)
 {
 	device_info *devinfo;
 	HRESULT result;
 
 	// allocate memory for the device object
-	devinfo = generic_device_alloc(machine, devlist_head_ptr, instance->tszInstanceName);
+	devinfo = generic_device_alloc(devlist_head_ptr, instance->tszInstanceName);
 
 	// attempt to create a device
-	result = IDirectInput_CreateDevice(dinput, WRAP_REFIID(instance->guidInstance), &devinfo->dinput.device, NULL);
+	result = IDirectInput_CreateDevice(dinput, &instance->guidInstance, &devinfo->dinput.device, NULL);
 	if (result != DI_OK)
 		goto error;
 
 	// try to get a version 2 device for it
-	result = IDirectInputDevice_QueryInterface(devinfo->dinput.device, WRAP_REFIID(IID_IDirectInputDevice2), (void **)&devinfo->dinput.device2);
+	result = IDirectInputDevice_QueryInterface(devinfo->dinput.device, &IID_IDirectInputDevice2, (void **)&devinfo->dinput.device2);
 	if (result != DI_OK)
 		devinfo->dinput.device2 = NULL;
 
@@ -1298,7 +1230,7 @@ static const char *dinput_device_item_name(device_info *devinfo, int offset, con
 		return utf8_from_tstring(namestring);
 
 	// otherwise, allocate space to add the suffix
-	combined = alloc_array_or_die(TCHAR, _tcslen(namestring) + 1 + _tcslen(suffix) + 1);
+	combined = malloc_or_die(sizeof(TCHAR) * (_tcslen(namestring) + 1 + _tcslen(suffix) + 1));
 	_tcscpy(combined, namestring);
 	_tcscat(combined, TEXT(" "));
 	_tcscat(combined, suffix);
@@ -1341,17 +1273,16 @@ static HRESULT dinput_device_poll(device_info *devinfo)
 
 static BOOL CALLBACK dinput_keyboard_enum(LPCDIDEVICEINSTANCE instance, LPVOID ref)
 {
-	running_machine *machine = (running_machine *)ref;
 	device_info *devinfo;
 	int keynum;
 
 	// allocate and link in a new device
-	devinfo = dinput_device_create(machine, &keyboard_list, instance, &c_dfDIKeyboard, NULL, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE);
+	devinfo = dinput_device_create(&keyboard_list, instance, &c_dfDIKeyboard, NULL, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE);
 	if (devinfo == NULL)
 		goto exit;
 
 	// add the device
-	devinfo->device = input_device_add(machine, DEVICE_CLASS_KEYBOARD, devinfo->name, devinfo);
+	devinfo->device = input_device_add(DEVICE_CLASS_KEYBOARD, devinfo->name, devinfo);
 	devinfo->poll = dinput_keyboard_poll;
 
 	// populate it
@@ -1397,12 +1328,11 @@ static void dinput_keyboard_poll(device_info *devinfo)
 static BOOL CALLBACK dinput_mouse_enum(LPCDIDEVICEINSTANCE instance, LPVOID ref)
 {
 	device_info *devinfo, *guninfo = NULL;
-	running_machine *machine = (running_machine *)ref;
 	int axisnum, butnum;
 	HRESULT result;
 
 	// allocate and link in a new device
-	devinfo = dinput_device_create(machine, &mouse_list, instance, &c_dfDIMouse2, &c_dfDIMouse, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE);
+	devinfo = dinput_device_create(&mouse_list, instance, &c_dfDIMouse2, &c_dfDIMouse, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE);
 	if (devinfo == NULL)
 		goto exit;
 
@@ -1410,7 +1340,7 @@ static BOOL CALLBACK dinput_mouse_enum(LPCDIDEVICEINSTANCE instance, LPVOID ref)
 	// we only support a single gun in dinput mode, so only add one
 	if (!lightgun_shared_axis_mode && devinfo == mouse_list)
 	{
-		guninfo = generic_device_alloc(machine, &lightgun_list, instance->tszInstanceName);
+		guninfo = generic_device_alloc(&lightgun_list, instance->tszInstanceName);
 		if (guninfo == NULL)
 			goto exit;
 	}
@@ -1424,11 +1354,11 @@ static BOOL CALLBACK dinput_mouse_enum(LPCDIDEVICEINSTANCE instance, LPVOID ref)
 	}
 
 	// add the device
-	devinfo->device = input_device_add(machine, DEVICE_CLASS_MOUSE, devinfo->name, devinfo);
+	devinfo->device = input_device_add(DEVICE_CLASS_MOUSE, devinfo->name, devinfo);
 	devinfo->poll = dinput_mouse_poll;
 	if (guninfo != NULL)
 	{
-		guninfo->device = input_device_add(machine, DEVICE_CLASS_LIGHTGUN, guninfo->name, guninfo);
+		guninfo->device = input_device_add(DEVICE_CLASS_LIGHTGUN, guninfo->name, guninfo);
 		guninfo->poll = win32_lightgun_poll;
 	}
 
@@ -1442,9 +1372,9 @@ static BOOL CALLBACK dinput_mouse_enum(LPCDIDEVICEINSTANCE instance, LPVOID ref)
 		const char *name = dinput_device_item_name(devinfo, offsetof(DIMOUSESTATE, lX) + axisnum * sizeof(LONG), default_axis_name[axisnum], NULL);
 
 		// add to the mouse device and optionally to the gun device as well
-		input_device_item_add(devinfo->device, name, &devinfo->mouse.state.lX + axisnum, (input_item_id)(ITEM_ID_XAXIS + axisnum), generic_axis_get_state);
+		input_device_item_add(devinfo->device, name, &devinfo->mouse.state.lX + axisnum, ITEM_ID_XAXIS + axisnum, generic_axis_get_state);
 		if (guninfo != NULL && axisnum < 2)
-			input_device_item_add(guninfo->device, name, &guninfo->mouse.state.lX + axisnum, (input_item_id)(ITEM_ID_XAXIS + axisnum), generic_axis_get_state);
+			input_device_item_add(guninfo->device, name, &guninfo->mouse.state.lX + axisnum, ITEM_ID_XAXIS + axisnum, generic_axis_get_state);
 
 		free((void *)name);
 	}
@@ -1452,14 +1382,13 @@ static BOOL CALLBACK dinput_mouse_enum(LPCDIDEVICEINSTANCE instance, LPVOID ref)
 	// populate the buttons
 	for (butnum = 0; butnum < devinfo->dinput.caps.dwButtons; butnum++)
 	{
-		FPTR offset = (FPTR)(&((DIMOUSESTATE *)NULL)->rgbButtons[butnum]);
-		const char *name = dinput_device_item_name(devinfo, offset, default_button_name(butnum), NULL);
+		const char *name = dinput_device_item_name(devinfo, offsetof(DIMOUSESTATE, rgbButtons[butnum]), default_button_name(butnum), NULL);
 
 		// add to the mouse device and optionally to the gun device as well
 		// note that the gun device points to the mouse buttons rather than its own
-		input_device_item_add(devinfo->device, name, &devinfo->mouse.state.rgbButtons[butnum], (input_item_id)(ITEM_ID_BUTTON1 + butnum), generic_button_get_state);
+		input_device_item_add(devinfo->device, name, &devinfo->mouse.state.rgbButtons[butnum], ITEM_ID_BUTTON1 + butnum, generic_button_get_state);
 		if (guninfo != NULL)
-			input_device_item_add(guninfo->device, name, &devinfo->mouse.state.rgbButtons[butnum], (input_item_id)(ITEM_ID_BUTTON1 + butnum), generic_button_get_state);
+			input_device_item_add(guninfo->device, name, &devinfo->mouse.state.rgbButtons[butnum], ITEM_ID_BUTTON1 + butnum, generic_button_get_state);
 
 		free((void *)name);
 	}
@@ -1500,12 +1429,11 @@ static BOOL CALLBACK dinput_joystick_enum(LPCDIDEVICEINSTANCE instance, LPVOID r
 {
 	DWORD cooperative_level = (HAS_WINDOW_MENU ? DISCL_BACKGROUND : DISCL_FOREGROUND) | DISCL_EXCLUSIVE;
 	int axisnum, axiscount, povnum, butnum;
-	running_machine *machine = (running_machine *)ref;
 	device_info *devinfo;
 	HRESULT result;
 
 	// allocate and link in a new device
-	devinfo = dinput_device_create(machine, &joystick_list, instance, &c_dfDIJoystick, NULL, cooperative_level);
+	devinfo = dinput_device_create(&joystick_list, instance, &c_dfDIJoystick, NULL, cooperative_level);
 	if (devinfo == NULL)
 		goto exit;
 
@@ -1530,7 +1458,7 @@ static BOOL CALLBACK dinput_joystick_enum(LPCDIDEVICEINSTANCE instance, LPVOID r
 	devinfo->dinput.caps.dwButtons = MIN(devinfo->dinput.caps.dwButtons, 128);
 
 	// add the device
-	devinfo->device = input_device_add(machine, DEVICE_CLASS_JOYSTICK, devinfo->name, devinfo);
+	devinfo->device = input_device_add(DEVICE_CLASS_JOYSTICK, devinfo->name, devinfo);
 	devinfo->poll = dinput_joystick_poll;
 
 	// populate the axes
@@ -1552,7 +1480,7 @@ static BOOL CALLBACK dinput_joystick_enum(LPCDIDEVICEINSTANCE instance, LPVOID r
 
 		// populate the item description as well
 		name = dinput_device_item_name(devinfo, offsetof(DIJOYSTATE2, lX) + axisnum * sizeof(LONG), default_axis_name[axisnum], NULL);
-		input_device_item_add(devinfo->device, name, &devinfo->joystick.state.lX + axisnum, (input_item_id)(ITEM_ID_XAXIS + axisnum), generic_axis_get_state);
+		input_device_item_add(devinfo->device, name, &devinfo->joystick.state.lX + axisnum, ITEM_ID_XAXIS + axisnum, generic_axis_get_state);
 		free((void *)name);
 
 		axiscount++;
@@ -1587,9 +1515,8 @@ static BOOL CALLBACK dinput_joystick_enum(LPCDIDEVICEINSTANCE instance, LPVOID r
 	// populate the buttons
 	for (butnum = 0; butnum < devinfo->dinput.caps.dwButtons; butnum++)
 	{
-		FPTR offset = (FPTR)(&((DIJOYSTATE2 *)NULL)->rgbButtons[butnum]);
-		const char *name = dinput_device_item_name(devinfo, offset, default_button_name(butnum), NULL);
-		input_device_item_add(devinfo->device, name, &devinfo->joystick.state.rgbButtons[butnum], (butnum < 16) ? (input_item_id)(ITEM_ID_BUTTON1 + butnum) : ITEM_ID_OTHER_SWITCH, generic_button_get_state);
+		const char *name = dinput_device_item_name(devinfo, offsetof(DIJOYSTATE2, rgbButtons[butnum]), default_button_name(butnum), NULL);
+		input_device_item_add(devinfo->device, name, &devinfo->joystick.state.rgbButtons[butnum], (butnum < 16) ? (ITEM_ID_BUTTON1 + butnum) : ITEM_ID_OTHER_SWITCH, generic_button_get_state);
 		free((void *)name);
 	}
 
@@ -1624,14 +1551,14 @@ static void dinput_joystick_poll(device_info *devinfo)
 
 static INT32 dinput_joystick_pov_get_state(void *device_internal, void *item_internal)
 {
-	device_info *devinfo = (device_info *)device_internal;
+	device_info *devinfo = device_internal;
 	int povnum = (FPTR)item_internal / 4;
 	int povdir = (FPTR)item_internal % 4;
 	INT32 result = 0;
 	DWORD pov;
 
 	// get the current state
-	poll_if_necessary(devinfo->machine);
+	poll_if_necessary(Machine);
 	pov = devinfo->joystick.state.rgdwPOV[povnum];
 
 	// if invalid, return 0
@@ -1683,7 +1610,7 @@ static void rawinput_init(running_machine *machine)
 		goto error;
 	if (device_count == 0)
 		goto error;
-	devlist = alloc_array_or_die(RAWINPUTDEVICELIST, device_count);
+	devlist = malloc_or_die(device_count * sizeof(*devlist));
 	if ((*get_rawinput_device_list)(devlist, &device_count, sizeof(*devlist)) == -1)
 		goto error;
 
@@ -1694,11 +1621,11 @@ static void rawinput_init(running_machine *machine)
 
 		// handle keyboards
 		if (device->dwType == RIM_TYPEKEYBOARD && !FORCE_DIRECTINPUT)
-			rawinput_keyboard_enum(machine, device);
+			rawinput_keyboard_enum(device);
 
 		// handle mice
 		else if (device->dwType == RIM_TYPEMOUSE && !FORCE_DIRECTINPUT)
-			rawinput_mouse_enum(machine, device);
+			rawinput_mouse_enum(device);
 	}
 
 	// finally, register to recieve raw input WM_INPUT messages
@@ -1754,7 +1681,7 @@ static void rawinput_exit(running_machine *machine)
 //  rawinput_device_create
 //============================================================
 
-static device_info *rawinput_device_create(running_machine *machine, device_info **devlist_head_ptr, PRAWINPUTDEVICELIST device)
+static device_info *rawinput_device_create(device_info **devlist_head_ptr, PRAWINPUTDEVICELIST device)
 {
 	device_info *devinfo = NULL;
 	TCHAR *tname = NULL;
@@ -1763,7 +1690,7 @@ static device_info *rawinput_device_create(running_machine *machine, device_info
 	// determine the length of the device name, allocate it, and fetch it
 	if ((*get_rawinput_device_info)(device->hDevice, RIDI_DEVICENAME, NULL, &name_length) != 0)
 		goto error;
-	tname = alloc_array_or_die(TCHAR, name_length);
+	tname = malloc_or_die(name_length * sizeof(*tname));
 	if ((*get_rawinput_device_info)(device->hDevice, RIDI_DEVICENAME, tname, &name_length) == -1)
 		goto error;
 
@@ -1773,7 +1700,7 @@ static device_info *rawinput_device_create(running_machine *machine, device_info
 
 	// improve the name and then allocate a device
 	tname = rawinput_device_improve_name(tname);
-	devinfo = generic_device_alloc(machine, devlist_head_ptr, tname);
+	devinfo = generic_device_alloc(devlist_head_ptr, tname);
 	free(tname);
 
 	// copy the handle
@@ -1801,7 +1728,7 @@ static void rawinput_device_release(device_info *devinfo)
 
 
 //============================================================
-//  rawinput_device_improve_name
+//  rawinput_device_name
 //============================================================
 
 static TCHAR *rawinput_device_improve_name(TCHAR *name)
@@ -1817,17 +1744,12 @@ static TCHAR *rawinput_device_improve_name(TCHAR *name)
 	TCHAR *chdst;
 	LONG result;
 
-	// The RAW name received is formatted as:
-	//   \??\type-id#hardware-id#instance-id#{DeviceClasses-id}
-	// XP starts with "\??\"
-	// Vista64 starts with "\\?\"
-
 	// ensure the name is something we can handle
-	if (_tcsncmp(name, TEXT("\\\\?\\"), 4) != 0 && _tcsncmp(name, TEXT("\\??\\"), 4) != 0)
+	if (_tcsncmp(name, TEXT("\\\\?\\"), 4) != 0)
 		return name;
 
 	// allocate a temporary string and concatenate the base path plus the name
-	regpath = alloc_array_or_die(TCHAR, _tcslen(basepath) + 1 + _tcslen(name));
+	regpath = malloc_or_die(sizeof(*regpath) * (_tcslen(basepath) + 1 + _tcslen(name)));
 	_tcscpy(regpath, basepath);
 	chdst = regpath + _tcslen(regpath);
 
@@ -1939,7 +1861,7 @@ convert:
 		chsrc++;
 	else
 		chsrc = regstring;
-	name = alloc_array_or_die(TCHAR, _tcslen(chsrc) + 1);
+	name = malloc_or_die(sizeof(*name) * (_tcslen(chsrc) + 1));
 	_tcscpy(name, chsrc);
 
 exit:
@@ -1958,18 +1880,18 @@ exit:
 //  rawinput_keyboard_enum
 //============================================================
 
-static void rawinput_keyboard_enum(running_machine *machine, PRAWINPUTDEVICELIST device)
+static void rawinput_keyboard_enum(PRAWINPUTDEVICELIST device)
 {
 	device_info *devinfo;
 	int keynum;
 
 	// allocate and link in a new device
-	devinfo = rawinput_device_create(machine, &keyboard_list, device);
+	devinfo = rawinput_device_create(&keyboard_list, device);
 	if (devinfo == NULL)
 		return;
 
 	// add the device
-	devinfo->device = input_device_add(machine, DEVICE_CLASS_KEYBOARD, devinfo->name, devinfo);
+	devinfo->device = input_device_add(DEVICE_CLASS_KEYBOARD, devinfo->name, devinfo);
 
 	// populate it
 	for (keynum = 0; keynum < MAX_KEYS; keynum++)
@@ -2023,13 +1945,13 @@ static void rawinput_keyboard_update(HANDLE device, RAWKEYBOARD *data)
 //  rawinput_mouse_enum
 //============================================================
 
-static void rawinput_mouse_enum(running_machine *machine, PRAWINPUTDEVICELIST device)
+static void rawinput_mouse_enum(PRAWINPUTDEVICELIST device)
 {
 	device_info *devinfo, *guninfo = NULL;
 	int axisnum, butnum;
 
 	// allocate and link in a new mouse device
-	devinfo = rawinput_device_create(machine, &mouse_list, device);
+	devinfo = rawinput_device_create(&mouse_list, device);
 	if (devinfo == NULL)
 		return;
 	devinfo->poll = rawinput_mouse_poll;
@@ -2037,16 +1959,17 @@ static void rawinput_mouse_enum(running_machine *machine, PRAWINPUTDEVICELIST de
 	// allocate a second device for the gun (unless we are using the shared axis mode)
 	if (!lightgun_shared_axis_mode)
 	{
-		guninfo = rawinput_device_create(machine, &lightgun_list, device);
+		guninfo = rawinput_device_create(&lightgun_list, device);
 		assert(guninfo != NULL);
 	}
 
 	// add the device
-	devinfo->device = input_device_add(machine, DEVICE_CLASS_MOUSE, devinfo->name, devinfo);
+	devinfo->device = input_device_add(DEVICE_CLASS_MOUSE, devinfo->name, devinfo);
 	if (guninfo != NULL)
 	{
-		guninfo->device = input_device_add(machine, DEVICE_CLASS_LIGHTGUN, guninfo->name, guninfo);
-		guninfo->poll = NULL;
+		guninfo->device = input_device_add(DEVICE_CLASS_LIGHTGUN, guninfo->name, guninfo);
+		guninfo->poll = (guninfo == lightgun_list) ? win32_lightgun_poll : NULL;
+		guninfo->mouse.partner = &devinfo->mouse;
 	}
 
 	// populate the axes
@@ -2055,9 +1978,9 @@ static void rawinput_mouse_enum(running_machine *machine, PRAWINPUTDEVICELIST de
 		const char *name = utf8_from_tstring(default_axis_name[axisnum]);
 
 		// add to the mouse device and optionally to the gun device as well
-		input_device_item_add(devinfo->device, name, &devinfo->mouse.state.lX + axisnum, (input_item_id)(ITEM_ID_XAXIS + axisnum), generic_axis_get_state);
+		input_device_item_add(devinfo->device, name, &devinfo->mouse.state.lX + axisnum, ITEM_ID_XAXIS + axisnum, generic_axis_get_state);
 		if (guninfo != NULL && axisnum < 2)
-			input_device_item_add(guninfo->device, name, &guninfo->mouse.state.lX + axisnum, (input_item_id)(ITEM_ID_XAXIS + axisnum), generic_axis_get_state);
+			input_device_item_add(guninfo->device, name, &guninfo->mouse.state.lX + axisnum, ITEM_ID_XAXIS + axisnum, generic_axis_get_state);
 
 		free((void *)name);
 	}
@@ -2068,9 +1991,10 @@ static void rawinput_mouse_enum(running_machine *machine, PRAWINPUTDEVICELIST de
 		const char *name = utf8_from_tstring(default_button_name(butnum));
 
 		// add to the mouse device and optionally to the gun device as well
-		input_device_item_add(devinfo->device, name, &devinfo->mouse.state.rgbButtons[butnum], (input_item_id)(ITEM_ID_BUTTON1 + butnum), generic_button_get_state);
+		// note that the gun device points to the mouse buttons rather than its own
+		input_device_item_add(devinfo->device, name, &devinfo->mouse.state.rgbButtons[butnum], ITEM_ID_BUTTON1 + butnum, generic_button_get_state);
 		if (guninfo != NULL)
-			input_device_item_add(guninfo->device, name, &guninfo->mouse.state.rgbButtons[butnum], (input_item_id)(ITEM_ID_BUTTON1 + butnum), generic_button_get_state);
+			input_device_item_add(guninfo->device, name, &devinfo->mouse.state.rgbButtons[butnum], ITEM_ID_BUTTON1 + butnum, generic_button_get_state);
 
 		free((void *)name);
 	}
@@ -2090,6 +2014,8 @@ static void rawinput_mouse_update(HANDLE device, RAWMOUSE *data)
 	for (devinfo = devlist; devinfo != NULL; devinfo = devinfo->next)
 		if (devinfo->rawinput.device == device)
 		{
+			mouse_state *mouseinfo = (devinfo->mouse.partner != NULL) ? devinfo->mouse.partner : &devinfo->mouse;
+
 			// if we got relative data, update it as a mouse
 			if (!(data->usFlags & MOUSE_MOVE_ABSOLUTE))
 			{
@@ -2106,19 +2032,22 @@ static void rawinput_mouse_update(HANDLE device, RAWMOUSE *data)
 			{
 				devinfo->mouse.state.lX = normalize_absolute_axis(data->lLastX, 0, 0xffff);
 				devinfo->mouse.state.lY = normalize_absolute_axis(data->lLastY, 0, 0xffff);
+
+				// also clear the polling function so win32_lightgun_poll isn't called
+				devinfo->poll = NULL;
 			}
 
 			// update the button states; always update the corresponding mouse buttons
-			if (data->usButtonFlags & RI_MOUSE_BUTTON_1_DOWN) devinfo->mouse.state.rgbButtons[0] = 0x80;
-			if (data->usButtonFlags & RI_MOUSE_BUTTON_1_UP)   devinfo->mouse.state.rgbButtons[0] = 0x00;
-			if (data->usButtonFlags & RI_MOUSE_BUTTON_2_DOWN) devinfo->mouse.state.rgbButtons[1] = 0x80;
-			if (data->usButtonFlags & RI_MOUSE_BUTTON_2_UP)   devinfo->mouse.state.rgbButtons[1] = 0x00;
-			if (data->usButtonFlags & RI_MOUSE_BUTTON_3_DOWN) devinfo->mouse.state.rgbButtons[2] = 0x80;
-			if (data->usButtonFlags & RI_MOUSE_BUTTON_3_UP)   devinfo->mouse.state.rgbButtons[2] = 0x00;
-			if (data->usButtonFlags & RI_MOUSE_BUTTON_4_DOWN) devinfo->mouse.state.rgbButtons[3] = 0x80;
-			if (data->usButtonFlags & RI_MOUSE_BUTTON_4_UP)   devinfo->mouse.state.rgbButtons[3] = 0x00;
-			if (data->usButtonFlags & RI_MOUSE_BUTTON_5_DOWN) devinfo->mouse.state.rgbButtons[4] = 0x80;
-			if (data->usButtonFlags & RI_MOUSE_BUTTON_5_UP)   devinfo->mouse.state.rgbButtons[4] = 0x00;
+			if (data->usButtonFlags & RI_MOUSE_BUTTON_1_DOWN) mouseinfo->state.rgbButtons[0] = 0x80;
+			if (data->usButtonFlags & RI_MOUSE_BUTTON_1_UP)   mouseinfo->state.rgbButtons[0] = 0x00;
+			if (data->usButtonFlags & RI_MOUSE_BUTTON_2_DOWN) mouseinfo->state.rgbButtons[1] = 0x80;
+			if (data->usButtonFlags & RI_MOUSE_BUTTON_2_UP)   mouseinfo->state.rgbButtons[1] = 0x00;
+			if (data->usButtonFlags & RI_MOUSE_BUTTON_3_DOWN) mouseinfo->state.rgbButtons[2] = 0x80;
+			if (data->usButtonFlags & RI_MOUSE_BUTTON_3_UP)   mouseinfo->state.rgbButtons[2] = 0x00;
+			if (data->usButtonFlags & RI_MOUSE_BUTTON_4_DOWN) mouseinfo->state.rgbButtons[3] = 0x80;
+			if (data->usButtonFlags & RI_MOUSE_BUTTON_4_UP)   mouseinfo->state.rgbButtons[3] = 0x00;
+			if (data->usButtonFlags & RI_MOUSE_BUTTON_5_DOWN) mouseinfo->state.rgbButtons[4] = 0x80;
+			if (data->usButtonFlags & RI_MOUSE_BUTTON_5_UP)   mouseinfo->state.rgbButtons[4] = 0x00;
 			break;
 		}
 }
@@ -2130,7 +2059,7 @@ static void rawinput_mouse_update(HANDLE device, RAWMOUSE *data)
 
 static void rawinput_mouse_poll(device_info *devinfo)
 {
-	poll_if_necessary(devinfo->machine);
+	poll_if_necessary(Machine);
 
 	// copy the accumulated raw state to the actual state
 	osd_lock_acquire(input_lock);
@@ -2160,7 +2089,7 @@ static TCHAR *reg_query_string(HKEY key, const TCHAR *path)
 		return NULL;
 
 	// allocate a buffer
-	buffer = alloc_array_or_die(TCHAR, datalen + sizeof(*buffer));
+	buffer = malloc_or_die(datalen + sizeof(*buffer));
 	buffer[datalen / sizeof(*buffer)] = 0;
 
 	// now get the actual data

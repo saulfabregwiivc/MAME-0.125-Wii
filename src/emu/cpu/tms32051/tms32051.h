@@ -1,11 +1,12 @@
-#pragma once
+#ifndef _TMS32051_H
+#define _TMS32051_H
 
-#ifndef __TMS32051_H__
-#define __TMS32051_H__
+#if (HAS_TMS32051)
+void tms32051_get_info(UINT32 state, cpuinfo *info);
+#endif
 
-CPU_GET_INFO( tms32051 );
-#define CPU_TMS32051 CPU_GET_INFO_NAME( tms32051 )
+#ifdef ENABLE_DEBUGGER
+offs_t tms32051_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
 
-CPU_DISASSEMBLE( tms32051 );
-
-#endif /* __TMS32051_H__ */
+#endif /* _TMS32051_H */

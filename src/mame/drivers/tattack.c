@@ -19,7 +19,6 @@
 ****************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 
 
 static tilemap *tmap;
@@ -50,24 +49,24 @@ static VIDEO_UPDATE( tattack )
 
 static VIDEO_START( tattack )
 {
-		tmap = tilemap_create( machine, get_tile_info,tilemap_scan_rows,8,8,32,32 );
+		tmap = tilemap_create( get_tile_info,tilemap_scan_rows,8,8,32,32 );
 }
 
 static ADDRESS_MAP_START( mem, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x0fff) AM_ROM
 //  AM_RANGE(0x4000, 0x4000) AM_READNOP $315
 	AM_RANGE(0x5000, 0x53ff) AM_RAM AM_BASE(&videoram)
-	AM_RANGE(0x7000, 0x73ff) AM_RAM AM_BASE(&colorram)	// color map ? something else .. only bits 1-3 are used
-	AM_RANGE(0x6000, 0x6000) AM_READ_PORT("DSW2")
-	AM_RANGE(0xa000, 0xa000) AM_READ_PORT("DSW1")		// dsw ? something else ?
-	AM_RANGE(0xc000, 0xc000) AM_READ_PORT("INPUTS") AM_WRITENOP
-	AM_RANGE(0xc001, 0xc002) AM_WRITENOP				// bit 7 = strobe ($302)
+	AM_RANGE(0x7000, 0x73ff) AM_RAM AM_BASE(&colorram) //color map ? something else .. only bits 1-3 are used
+	AM_RANGE(0x6000, 0x6000) AM_READ(input_port_2_r)
+	AM_RANGE(0xa000, 0xa000) AM_READ(input_port_1_r)  //dsw ? something else ?
+	AM_RANGE(0xc000, 0xc000) AM_READ(input_port_0_r)  AM_WRITENOP
+	AM_RANGE(0xc001, 0xc002) AM_WRITENOP //bit 7 = strobe ($302)
 	AM_RANGE(0xc005, 0xc007) AM_WRITENOP
 	AM_RANGE(0xe000, 0xe3ff) AM_RAM
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( tattack )
-	PORT_START("INPUTS")
+PORT_START
 	PORT_DIPNAME( 0x01, 0x00, "1-01" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -85,7 +84,7 @@ static INPUT_PORTS_START( tattack )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_BUTTON2 )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_COIN1 )
 
-	PORT_START("DSW1")
+PORT_START
 	PORT_DIPNAME( 0x01, 0x00, "DSW1 1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -94,6 +93,9 @@ static INPUT_PORTS_START( tattack )
 	PORT_DIPSETTING(    0x00, DEF_STR( 1C_1C ) )
 	PORT_DIPSETTING(    0x02, DEF_STR( 1C_2C ) )
 
+	PORT_DIPNAME( 0x02, 0x00, "DSW1 2" )
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x04, 0x00, "Time" )
 	PORT_DIPSETTING(    0x04, "112" )
 	PORT_DIPSETTING(    0x00, "5" )
@@ -113,7 +115,7 @@ static INPUT_PORTS_START( tattack )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW2")
+PORT_START
 	PORT_DIPNAME( 0x01, 0x00, "DSW2 1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -138,6 +140,7 @@ static INPUT_PORTS_START( tattack )
 	PORT_DIPNAME( 0x80, 0x00, "DSW2 8" )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+
 INPUT_PORTS_END
 
 
@@ -155,7 +158,7 @@ static const gfx_layout charlayout =
 
 
 static GFXDECODE_START( tattack )
-	GFXDECODE_ENTRY( "gfx1", 0     , charlayout,  0, 1 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0     , charlayout,  0, 1 )
 GFXDECODE_END
 
 static PALETTE_INIT( tattack  )
@@ -181,12 +184,12 @@ static PALETTE_INIT( tattack  )
 static MACHINE_DRIVER_START( tattack )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, 8000000 / 2)	/* 4 MHz ? */
-	MDRV_CPU_PROGRAM_MAP(mem)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)
+	MDRV_CPU_ADD(Z80, 8000000 / 2)	/* 4 MHz ? */
+	MDRV_CPU_PROGRAM_MAP(mem, 0)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -212,10 +215,10 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( tattack )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "rom.9a",		0x0000, 0x1000, CRC(47120994) SHA1(b6e90abbc50cba77df4c0aaf50d1f97b99e33b6d) )
 
-	ROM_REGION( 0x1000, "gfx1", 0 )
+	ROM_REGION( 0x1000, REGION_GFX1, 0 )
 	ROM_LOAD( "rom.6c",		0x0000, 0x1000, CRC(88ce45cf) SHA1(c7a43bfc9e9c2aeb75a98f723558bc88e53401a7) )
 
 ROM_END
@@ -223,7 +226,7 @@ ROM_END
 static DRIVER_INIT(tattack)
 {
 
-	UINT8 *rom = memory_region(machine, "maincpu");
+	UINT8 *rom = memory_region(REGION_CPU1);
 
 	rom[0x1b4]=0;
 	rom[0x1b5]=0;

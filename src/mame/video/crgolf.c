@@ -61,16 +61,15 @@ READ8_HANDLER( crgolf_videoram_r )
  *
  *************************************/
 
-static void get_pens(running_machine *machine, pen_t *pens)
+static void get_pens(pen_t *pens)
 {
 	offs_t offs;
-	const UINT8 *prom = memory_region(machine, "proms");
 
 	for (offs = 0; offs < NUM_PENS; offs++)
 	{
 		int bit0, bit1, bit2, r, g, b;
 
-		UINT8 data = prom[offs];
+		UINT8 data = memory_region(REGION_PROMS)[offs];
 
 		/* red component */
 		bit0 = (data >> 0) & 0x01;
@@ -104,12 +103,12 @@ static void get_pens(running_machine *machine, pen_t *pens)
 static VIDEO_START( crgolf )
 {
 	/* allocate memory for the two bitmaps */
-	crgolf_videoram_a = auto_alloc_array(machine, UINT8, VIDEORAM_SIZE);
-	crgolf_videoram_b = auto_alloc_array(machine, UINT8, VIDEORAM_SIZE);
+	crgolf_videoram_a = auto_malloc(VIDEORAM_SIZE);
+	crgolf_videoram_b = auto_malloc(VIDEORAM_SIZE);
 
 	/* register for save states */
-	state_save_register_global_pointer(machine, crgolf_videoram_a, VIDEORAM_SIZE);
-	state_save_register_global_pointer(machine, crgolf_videoram_b, VIDEORAM_SIZE);
+	state_save_register_global_pointer(crgolf_videoram_a, VIDEORAM_SIZE);
+	state_save_register_global_pointer(crgolf_videoram_b, VIDEORAM_SIZE);
 }
 
 
@@ -127,7 +126,7 @@ static VIDEO_UPDATE( crgolf )
 	offs_t offs;
 	pen_t pens[NUM_PENS];
 
-	get_pens(screen->machine, pens);
+	get_pens(pens);
 
 	/* for each byte in the video RAM */
 	for (offs = 0; offs < VIDEORAM_SIZE / 3; offs++)
@@ -206,7 +205,7 @@ MACHINE_DRIVER_START( crgolf_video )
 	MDRV_VIDEO_START(crgolf)
 	MDRV_VIDEO_UPDATE(crgolf)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_SIZE(256, 256)
 	MDRV_SCREEN_VISIBLE_AREA(0, 255, 8, 247)

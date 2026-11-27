@@ -35,7 +35,6 @@ static emu_timer *auto_animation_timer;
 
 static emu_timer *sprite_line_timer;
 
-static const UINT8 *region_zoomy;
 
 
 /*************************************
@@ -255,9 +254,9 @@ static TIMER_CALLBACK( auto_animation_timer_callback )
 }
 
 
-static void create_auto_animation_timer(running_machine *machine)
+static void create_auto_animation_timer(void)
 {
-	auto_animation_timer = timer_alloc(machine, auto_animation_timer_callback, NULL);
+	auto_animation_timer = timer_alloc(auto_animation_timer_callback, NULL);
 }
 
 
@@ -280,12 +279,12 @@ void neogeo_set_fixed_layer_source(UINT8 data)
 }
 
 
-static void draw_fixed_layer(running_machine *machine, bitmap_t *bitmap, int scanline)
+static void draw_fixed_layer(bitmap_t *bitmap, int scanline)
 {
 	int x;
 
-	UINT8* gfx_base = memory_region(machine, fixed_layer_source ? "fixed" : "fixedbios");
-	UINT32 addr_mask = memory_region_length(machine, fixed_layer_source ? "fixed" : "fixedbios") - 1;
+	UINT8* gfx_base = memory_region(fixed_layer_source ? NEOGEO_REGION_FIXED_LAYER_CARTRIDGE : NEOGEO_REGION_FIXED_LAYER_BIOS);
+	UINT32 addr_mask = memory_region_length(fixed_layer_source ? NEOGEO_REGION_FIXED_LAYER_CARTRIDGE : NEOGEO_REGION_FIXED_LAYER_BIOS) - 1;
 	UINT16 *video_data = &neogeo_videoram[0x7000 | (scanline >> 3)];
 	UINT32 *pixel_addr = BITMAP_ADDR32(bitmap, scanline, NEOGEO_HBEND);
 
@@ -334,24 +333,24 @@ if (banked)
 }
 
 		{
-			UINT8 data;
+			UINT8 data = 0;
 			int i;
 
 			UINT8 *gfx = &gfx_base[((code << 5) | (scanline & 0x07)) & addr_mask];
 			pen_t *char_pens = &pens[code_and_palette >> 12 << 4];
 
-			for (i = 0; i < 4; i++)
+			for (i = 0; i < 8; i++)
 			{
 				static const UINT32 pix_offsets[] = { 0x10, 0x18, 0x00, 0x08 };
 
-				data = gfx[pix_offsets[i]];
+				if (i & 0x01)
+					data = data >> 4;
+				else
+					data = gfx[pix_offsets[i >> 1]];
 
 				if (data & 0x0f)
 					*pixel_addr = char_pens[data & 0x0f];
-				pixel_addr++;
 
-				if (data & 0xf0)
-					*pixel_addr = char_pens[(data & 0xf0) >> 4];
 				pixel_addr++;
 			}
 		}
@@ -505,7 +504,7 @@ static void draw_sprites(bitmap_t *bitmap, int scanline)
 				}
 			}
 
-			sprite_y_and_tile = region_zoomy[(zoom_y << 8) | zoom_line];
+			sprite_y_and_tile = memory_region(NEOGEO_REGION_ZOOM_Y_TABLE)[(zoom_y << 8) | zoom_line];
 			sprite_y = sprite_y_and_tile & 0x0f;
 			tile = sprite_y_and_tile >> 4;
 
@@ -650,8 +649,12 @@ static void parse_sprites(int scanline)
 	}
 
 	/* fill the rest of the sprite list with 0, including one extra entry */
-	memset(sprite_list, 0,
-	       sizeof(sprite_list[0]) * (MAX_SPRITES_PER_LINE - active_sprite_count + 1));
+	for (; active_sprite_count <= MAX_SPRITES_PER_LINE ; active_sprite_count++)
+	{
+		*sprite_list = 0;
+
+		sprite_list++;
+	}
 }
 
 
@@ -673,9 +676,9 @@ static TIMER_CALLBACK( sprite_line_timer_callback )
 }
 
 
-static void create_sprite_line_timer(running_machine *machine)
+static void create_sprite_line_timer(void)
 {
-	sprite_line_timer = timer_alloc(machine, sprite_line_timer_callback, NULL);
+	sprite_line_timer = timer_alloc(sprite_line_timer_callback, NULL);
 }
 
 
@@ -685,12 +688,11 @@ static void start_sprite_line_timer(running_machine *machine)
 }
 
 
-static void optimize_sprite_data(running_machine *machine)
+static void optimize_sprite_data(void)
 {
 	/* convert the sprite graphics data into a format that
        allows faster blitting */
 	int i;
-	int len;
 	UINT8 *src;
 	UINT8 *dest;
 	UINT32 bit;
@@ -699,21 +701,21 @@ static void optimize_sprite_data(running_machine *machine)
        power of 2 */
 	sprite_gfx_address_mask = 0xffffffff;
 
-	len = memory_region_length(machine, "sprites");
 	for (bit = 0x80000000; bit != 0; bit >>= 1)
 	{
-		if (((len * 2) - 1) & bit)
+		if (((memory_region_length(NEOGEO_REGION_SPRITES) * 2) - 1) & bit)
 			break;
 
 		sprite_gfx_address_mask >>= 1;
 	}
 
-	sprite_gfx = auto_alloc_array_clear(machine, UINT8, sprite_gfx_address_mask + 1);
+	sprite_gfx = auto_malloc(sprite_gfx_address_mask + 1);
+	memset(sprite_gfx, 0, sprite_gfx_address_mask + 1);
 
-	src = memory_region(machine, "sprites");
+	src = memory_region(NEOGEO_REGION_SPRITES);
 	dest = sprite_gfx;
 
-	for (i = 0; i < len; i += 0x80, src += 0x80)
+	for (i = 0; i < memory_region_length(NEOGEO_REGION_SPRITES); i += 0x80, src += 0x80)
 	{
 		int y;
 
@@ -782,16 +784,16 @@ static UINT16 get_video_control(running_machine *machine)
 
 	ret = (v_counter << 7) | (neogeo_get_auto_animation_counter() & 0x0007);
 
-	if (VERBOSE) logerror("%s: video_control read (%04x)\n", cpuexec_describe_context(machine), ret);
+	if (VERBOSE) logerror("PC %06x: video_control read (%04x)\n", activecpu_get_pc(), ret);
 
 	return ret;
 }
 
 
-static void set_video_control(running_machine *machine, UINT16 data)
+static void set_video_control(UINT16 data)
 {
 	/* this does much more than this, but I'm not sure exactly what */
-	if (VERBOSE) logerror("%s: video control write %04x\n", cpuexec_describe_context(machine), data);
+	if (VERBOSE) logerror("%06x: video control write %04x\n", activecpu_get_pc(), data);
 
 	set_auto_animation_speed(data >> 8);
 	set_auto_animation_disabled(data & 0x0008);
@@ -806,7 +808,7 @@ READ16_HANDLER( neogeo_video_register_r )
 
 	/* accessing the LSB only is not mapped */
 	if (mem_mask == 0x00ff)
-		ret = neogeo_unmapped_r(space, 0, 0xffff) & 0x00ff;
+		ret = neogeo_unmapped_r(machine, 0, 0xffff) & 0x00ff;
 	else
 	{
 		switch (offset)
@@ -815,7 +817,7 @@ READ16_HANDLER( neogeo_video_register_r )
 		case 0x00:
 		case 0x01: ret = get_videoram_data(); break;
 		case 0x02: ret = get_videoram_modulo(); break;
-		case 0x03: ret = get_video_control(space->machine); break;
+		case 0x03: ret = get_video_control(machine); break;
 		}
 	}
 
@@ -837,10 +839,10 @@ WRITE16_HANDLER( neogeo_video_register_w )
 		case 0x00: set_videoram_offset(data); break;
 		case 0x01: set_videoram_data(data); break;
 		case 0x02: set_videoram_modulo(data); break;
-		case 0x03: set_video_control(space->machine, data); break;
-		case 0x04: neogeo_set_display_counter_msb(space, data); break;
-		case 0x05: neogeo_set_display_counter_lsb(space, data); break;
-		case 0x06: neogeo_acknowledge_interrupt(space->machine, data); break;
+		case 0x03: set_video_control(data); break;
+		case 0x04: neogeo_set_display_counter_msb(data); break;
+		case 0x05: neogeo_set_display_counter_lsb(data); break;
+		case 0x06: neogeo_acknowledge_interrupt(data); break;
 		case 0x07: break; /* unknown, see get_video_control */
 		}
 	}
@@ -857,10 +859,10 @@ WRITE16_HANDLER( neogeo_video_register_w )
 VIDEO_START( neogeo )
 {
 	/* allocate memory not directly mapped */
-	palettes[0] = auto_alloc_array(machine, UINT16, NUM_PENS);
-	palettes[1] = auto_alloc_array(machine, UINT16, NUM_PENS);
-	pens = auto_alloc_array(machine, pen_t, NUM_PENS);
-	neogeo_videoram = auto_alloc_array(machine, UINT16, 0x20000/2);
+	palettes[0] = auto_malloc(NUM_PENS * sizeof(UINT16));
+	palettes[1] = auto_malloc(NUM_PENS * sizeof(UINT16));
+	pens = auto_malloc(NUM_PENS * sizeof(pen_t));
+	neogeo_videoram = auto_malloc(0x20000);
 
 	/* clear allocated memory */
 	memset(palettes[0],0x00, NUM_PENS * sizeof(UINT16));
@@ -869,9 +871,9 @@ VIDEO_START( neogeo )
 	memset(neogeo_videoram,0x00, 0x20000);
 
 	compute_rgb_weights();
-	create_sprite_line_timer(machine);
-	create_auto_animation_timer(machine);
-	optimize_sprite_data(machine);
+	create_sprite_line_timer();
+	create_auto_animation_timer();
+	optimize_sprite_data();
 
 	/* initialize values that are not modified on a reset */
 	videoram_read_buffer = 0;
@@ -883,23 +885,21 @@ VIDEO_START( neogeo )
 	auto_animation_frame_counter = 0;
 
 	/* register for state saving */
-	state_save_register_global_pointer(machine, palettes[0], NUM_PENS);
-	state_save_register_global_pointer(machine, palettes[1], NUM_PENS);
-	state_save_register_global_pointer(machine, neogeo_videoram, 0x20000/2);
-	state_save_register_global(machine, videoram_read_buffer);
-	state_save_register_global(machine, videoram_modulo);
-	state_save_register_global(machine, videoram_offset);
-	state_save_register_global(machine, fixed_layer_source);
-	state_save_register_global(machine, screen_dark);
-	state_save_register_global(machine, palette_bank);
-	state_save_register_global(machine, auto_animation_speed);
-	state_save_register_global(machine, auto_animation_disabled);
-	state_save_register_global(machine, auto_animation_counter);
-	state_save_register_global(machine, auto_animation_frame_counter);
+	state_save_register_global_pointer(palettes[0], NUM_PENS);
+	state_save_register_global_pointer(palettes[1], NUM_PENS);
+	state_save_register_global_pointer(neogeo_videoram, 0x20000/2);
+	state_save_register_global(videoram_read_buffer);
+	state_save_register_global(videoram_modulo);
+	state_save_register_global(videoram_offset);
+	state_save_register_global(fixed_layer_source);
+	state_save_register_global(screen_dark);
+	state_save_register_global(palette_bank);
+	state_save_register_global(auto_animation_speed);
+	state_save_register_global(auto_animation_disabled);
+	state_save_register_global(auto_animation_counter);
+	state_save_register_global(auto_animation_frame_counter);
 
 	state_save_register_postload(machine, regenerate_pens, NULL);
-
-	region_zoomy = memory_region(machine, "zoomy");
 }
 
 
@@ -927,11 +927,11 @@ VIDEO_RESET( neogeo )
 VIDEO_UPDATE( neogeo )
 {
 	/* fill with background color first */
-	bitmap_fill(bitmap, cliprect, pens[0x0fff]);
+	fillbitmap(bitmap, pens[0x0fff], cliprect);
 
 	draw_sprites(bitmap, cliprect->min_y);
 
-	draw_fixed_layer(screen->machine, bitmap, cliprect->min_y);
+	draw_fixed_layer(bitmap, cliprect->min_y);
 
 	return 0;
 }

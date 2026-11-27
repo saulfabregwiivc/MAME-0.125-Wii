@@ -10,9 +10,9 @@
 #include "video/konamiic.h"
 #include "cpu/z80/z80.h"
 
-#define SPRITEROM_MEM_REGION "gfx1"
-#define ZOOMROM0_MEM_REGION "gfx2"
-#define ZOOMROM1_MEM_REGION "gfx3"
+#define SPRITEROM_MEM_REGION REGION_GFX1
+#define ZOOMROM0_MEM_REGION REGION_GFX2
+#define ZOOMROM1_MEM_REGION REGION_GFX3
 
 static int sprite_colorbase,zoom_colorbase[2];
 
@@ -76,12 +76,12 @@ VIDEO_START( chqflag )
 
 VIDEO_UPDATE( chqflag )
 {
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	K051316_zoom_draw_1(bitmap,cliprect,TILEMAP_DRAW_LAYER1,0);
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,0,0);
+	K051960_sprites_draw(bitmap,cliprect,0,0);
 	K051316_zoom_draw_1(bitmap,cliprect,TILEMAP_DRAW_LAYER0,0);
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,1,1);
+	K051960_sprites_draw(bitmap,cliprect,1,1);
 	K051316_zoom_draw_0(bitmap,cliprect,0,0);
 	return 0;
 }

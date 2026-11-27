@@ -21,7 +21,6 @@
 
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "sound/ay8910.h"
 
 static UINT8 *skyarmy_videoram;
@@ -58,6 +57,18 @@ static WRITE8_HANDLER( skyarmy_colorram_w )
         tilemap_mark_tile_dirty(skyarmy_tilemap,offset);
 }
 
+static WRITE8_HANDLER( skyarmy_scrollram_w )
+{
+        skyarmy_scrollram[offset] = data;
+}
+
+
+static READ8_HANDLER( skyarmy_scrollram_r )
+{
+        return skyarmy_scrollram[offset];
+}
+
+
 static PALETTE_INIT( skyarmy )
 {
 	int i;
@@ -88,7 +99,7 @@ static PALETTE_INIT( skyarmy )
 
 static VIDEO_START( skyarmy )
 {
-        skyarmy_tilemap = tilemap_create(machine, get_skyarmy_tile_info,tilemap_scan_rows,8,8,32,32);
+        skyarmy_tilemap = tilemap_create(get_skyarmy_tile_info,tilemap_scan_rows,8,8,32,32);
         tilemap_set_scroll_cols(skyarmy_tilemap,32);
 }
 
@@ -118,11 +129,12 @@ static VIDEO_UPDATE( skyarmy )
 		sy = 242-spriteram[offs];
 		flipy = (spriteram[offs+1]&0x80)>>7;
 		flipx = (spriteram[offs+1]&0x40)>>6;
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1],
+		drawgfx(bitmap,screen->machine->gfx[1],
 		spriteram[offs+1]&0x3f,
 		pal,
 		flipx,flipy,
-		sx,sy,0);
+		sx,sy,
+		cliprect,TRANSPARENCY_PEN,0);
 	}
 	return 0;
 }
@@ -131,7 +143,7 @@ static int skyarmy_nmi=0;
 
 static INTERRUPT_GEN( skyarmy_nmi_source )
 {
-	 if(skyarmy_nmi) cpu_set_input_line(device,INPUT_LINE_NMI, PULSE_LINE)	;
+	 if(skyarmy_nmi) cpunum_set_input_line(machine, 0,INPUT_LINE_NMI, PULSE_LINE)	;
 }
 
 
@@ -141,68 +153,71 @@ static WRITE8_HANDLER( nmi_enable_w )
 }
 
 
-static ADDRESS_MAP_START( skyarmy_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x7fff) AM_ROM
-	AM_RANGE(0x8000, 0x87ff) AM_RAM
-	AM_RANGE(0x8800, 0x8fff) AM_RAM_WRITE(skyarmy_videoram_w) AM_BASE(&skyarmy_videoram) /* Video RAM */
-	AM_RANGE(0x9000, 0x93ff) AM_RAM_WRITE(skyarmy_colorram_w) AM_BASE(&skyarmy_colorram) /* Color RAM */
-	AM_RANGE(0x9800, 0x983f) AM_RAM AM_BASE(&spriteram) AM_SIZE(&spriteram_size) /* Sprites */
-	AM_RANGE(0x9840, 0x985f) AM_RAM AM_BASE(&skyarmy_scrollram)  /* Scroll RAM */
-	AM_RANGE(0xa000, 0xa000) AM_READ_PORT("DSW")
-	AM_RANGE(0xa001, 0xa001) AM_READ_PORT("P1")
-	AM_RANGE(0xa002, 0xa002) AM_READ_PORT("P2")
-	AM_RANGE(0xa003, 0xa003) AM_READ_PORT("SYSTEM")
-	AM_RANGE(0xa004, 0xa004) AM_WRITE(nmi_enable_w) // ???
-	AM_RANGE(0xa005, 0xa005) AM_WRITENOP
-	AM_RANGE(0xa006, 0xa006) AM_WRITENOP
-	AM_RANGE(0xa007, 0xa007) AM_WRITENOP
+static ADDRESS_MAP_START( skyarmy_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7FFF) AM_READ(SMH_ROM)
+        AM_RANGE(0x8000, 0x87FF) AM_READ(SMH_RAM)
+        AM_RANGE(0x8800, 0x93FF) AM_READ(SMH_RAM) /* Video RAM */
+        AM_RANGE(0x9800, 0x983F) AM_READ(SMH_RAM) /* Sprites */
+        AM_RANGE(0x9840, 0x985F) AM_READ(skyarmy_scrollram_r) /* Sroll RAM */
+        AM_RANGE(0xA000, 0xA000) AM_READ(input_port_0_r)
+        AM_RANGE(0xA001, 0xA001) AM_READ(input_port_1_r)
+        AM_RANGE(0xA002, 0xA002) AM_READ(input_port_2_r)
+        AM_RANGE(0xA003, 0xA003) AM_READ(input_port_3_r)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( skyarmy_io_map, ADDRESS_SPACE_IO, 8 )
-	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x04, 0x05) AM_DEVWRITE("ay", ay8910_address_data_w)
-	AM_RANGE(0x06, 0x06) AM_DEVREAD("ay", ay8910_r)
+static ADDRESS_MAP_START( skyarmy_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7FFF) AM_WRITE(SMH_ROM)
+        AM_RANGE(0x8000, 0x87FF) AM_WRITE(SMH_RAM)
+        AM_RANGE(0x8800, 0x8BFF) AM_WRITE(skyarmy_videoram_w) AM_BASE(&skyarmy_videoram) /* Video RAM */
+        AM_RANGE(0x9000, 0x93FF) AM_WRITE(skyarmy_colorram_w) AM_BASE(&skyarmy_colorram) /* Color RAM */
+        AM_RANGE(0x9800, 0x983F) AM_WRITE(SMH_RAM) AM_BASE(&spriteram) AM_SIZE(&spriteram_size) /* Sprites */
+        AM_RANGE(0x9840, 0x985F) AM_WRITE(skyarmy_scrollram_w) AM_BASE(&skyarmy_scrollram) /* Sprites */
+        AM_RANGE(0xa004, 0xa004) AM_WRITE(nmi_enable_w) // ???
+        AM_RANGE(0xa005, 0xa005) AM_WRITE(SMH_NOP)
+        AM_RANGE(0xa006, 0xa006) AM_WRITE(SMH_NOP)
+        AM_RANGE(0xa007, 0xa007) AM_WRITE(SMH_NOP)
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( skyarmy )
-	PORT_START("DSW")
-	PORT_DIPNAME( 0x03, 0x02, DEF_STR( Lives ) )
+        PORT_START
+        PORT_DIPNAME( 0x03, 0x02, DEF_STR( Lives ) )
 	PORT_DIPSETTING(    0x00, "2" )
 	PORT_DIPSETTING(    0x01, "3" )
 	PORT_DIPSETTING(    0x02, "4" )
 	PORT_DIPSETTING(    0x03, DEF_STR (Free_Play ))
-	PORT_DIPNAME( 0x08, 0x00, DEF_STR( Coinage ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( 1C_2C ) )
-	/* coinage - bits 4-7 ? */
+        PORT_DIPNAME( 0x08, 0x00, DEF_STR( Coinage ) )
+        PORT_DIPSETTING(    0x00, DEF_STR( 1C_1C ) )
+        PORT_DIPSETTING(    0x01, DEF_STR( 1C_2C ) )
+       	/* coinage - bits 4-7 ? */
 
-	PORT_START("P1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_PLAYER(1)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_PLAYER(1)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_PLAYER(1)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(1)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_PLAYER(1)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_PLAYER(1)
-	PORT_BIT( 0xC0, IP_ACTIVE_HIGH, IPT_UNUSED )
+        PORT_START
+        PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_PLAYER(1)
+        PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_PLAYER(1)
+        PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_PLAYER(1)
+        PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(1)
+        PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_PLAYER(1)
+        PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_PLAYER(1)
+        PORT_BIT( 0xC0, IP_ACTIVE_HIGH, IPT_UNUSED )
 
-	PORT_START("P2")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_PLAYER(2)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_PLAYER(2)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_PLAYER(2)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(2)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_PLAYER(2)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_PLAYER(2)
-	PORT_BIT( 0xC0, IP_ACTIVE_HIGH, IPT_UNUSED )
+        PORT_START
+        PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_PLAYER(2)
+        PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_PLAYER(2)
+        PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_PLAYER(2)
+        PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(2)
+        PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_PLAYER(2)
+        PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_PLAYER(2)
+        PORT_BIT( 0xC0, IP_ACTIVE_HIGH, IPT_UNUSED )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_START1 )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START2 )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON3 )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON4 )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_BUTTON5 )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_BUTTON6 )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_BUTTON7 )
+        PORT_START
+        PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 )
+        PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_START1 )
+        PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START2 )
+        PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON3 )
+        PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON4 )
+        PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_BUTTON5 )
+        PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_BUTTON6 )
+        PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_BUTTON7 )
+
 INPUT_PORTS_END
 
 static const gfx_layout charlayout =
@@ -230,19 +245,30 @@ static const gfx_layout spritelayout =
 };
 
 static GFXDECODE_START( skyarmy )
-        GFXDECODE_ENTRY( "gfx1", 0, charlayout,   0, 32 )
-        GFXDECODE_ENTRY( "gfx2", 0, spritelayout, 0, 32 )
+        GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,   0, 32 )
+        GFXDECODE_ENTRY( REGION_GFX2, 0, spritelayout, 0, 32 )
 GFXDECODE_END
 
+static ADDRESS_MAP_START( readport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0x06, 0x06) AM_READ(AY8910_read_port_0_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writeport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0x04, 0x04) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x05, 0x05) AM_WRITE(AY8910_write_port_0_w)
+ADDRESS_MAP_END
+
 static MACHINE_DRIVER_START( skyarmy )
-	MDRV_CPU_ADD("maincpu", Z80,4000000)
-	MDRV_CPU_PROGRAM_MAP(skyarmy_map)
-	MDRV_CPU_IO_MAP(skyarmy_io_map)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)
+	MDRV_CPU_ADD(Z80,4000000)
+	MDRV_CPU_PROGRAM_MAP(skyarmy_readmem,skyarmy_writemem)
+	MDRV_CPU_IO_MAP(readport,writeport)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)
 	MDRV_CPU_PERIODIC_INT(skyarmy_nmi_source,650)	/* Hz */
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -258,29 +284,28 @@ static MACHINE_DRIVER_START( skyarmy )
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("ay", AY8910, 2500000)
+	MDRV_SOUND_ADD(AY8910, 2500000)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.15)
 MACHINE_DRIVER_END
 
 
 ROM_START( skyarmy )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "a1h.bin", 0x0000, 0x2000, CRC(e3fb9d70) SHA1(b8e3a6d7d6ef30c1397f9b741132c5257c16be2d) )
 	ROM_LOAD( "a2h.bin", 0x2000, 0x2000, CRC(0417653e) SHA1(4f6ad7335b5b7e85b4e16cce3c127488c02401b2) )
 	ROM_LOAD( "a3h.bin", 0x4000, 0x2000, CRC(95485e56) SHA1(c4cbcd31ba68769d2d0d0875e2a92982265339ae) )
 	ROM_LOAD( "j4.bin",  0x6000, 0x2000, CRC(843783df) SHA1(256d8375a8af7de080d456dbc6290a22473d011b) )
 
-	ROM_REGION( 0x1000, "gfx1", 0 )
-	ROM_LOAD( "13b.bin", 0x0000, 0x0800, CRC(3b0e0f7c) SHA1(2bbba10121d3e745146f50c14dc6df97de40fb96) )
-	ROM_LOAD( "15b.bin", 0x0800, 0x0800, CRC(5ccfd782) SHA1(408406ae068e5578b8a742abed1c37dcd3720fe5) )
+        ROM_REGION( 0x1000, REGION_GFX1, ROMREGION_DISPOSE )
+        ROM_LOAD( "13b.bin", 0x0000, 0x0800, CRC(3b0e0f7c) SHA1(2bbba10121d3e745146f50c14dc6df97de40fb96) )
+        ROM_LOAD( "15b.bin", 0x0800, 0x0800, CRC(5ccfd782) SHA1(408406ae068e5578b8a742abed1c37dcd3720fe5) )
 
-	ROM_REGION( 0x1000, "gfx2", 0 )
-	ROM_LOAD( "8b.bin",  0x0000, 0x0800, CRC(6ac6bd98) SHA1(e653d80ec1b0f8e07821ea781942dae3de7d238d) )
-	ROM_LOAD( "10b.bin", 0x0800, 0x0800, CRC(cada7682) SHA1(83ce8336274cb8006a445ac17a179d9ffd4d6809) )
+        ROM_REGION( 0x1000, REGION_GFX2, ROMREGION_DISPOSE )
+        ROM_LOAD( "8b.bin",  0x0000, 0x0800, CRC(6ac6bd98) SHA1(e653d80ec1b0f8e07821ea781942dae3de7d238d) )
+        ROM_LOAD( "10b.bin", 0x0800, 0x0800, CRC(cada7682) SHA1(83ce8336274cb8006a445ac17a179d9ffd4d6809) )
 
-	ROM_REGION( 0x0020, "proms", 0 )
-	ROM_LOAD( "a6.bin",  0x0000, 0x0020, CRC(c721220b) SHA1(61b3320fb616c0600d56840cb6438616c7e0c6eb) )
+        ROM_REGION( 0x0020, REGION_PROMS, 0 )
+        ROM_LOAD( "a6.bin",  0x0000, 0x0020, CRC(c721220b) SHA1(61b3320fb616c0600d56840cb6438616c7e0c6eb) )
 ROM_END
 
 GAME( 1982, skyarmy, 0, skyarmy, skyarmy, 0, ROT90, "Shoei", "Sky Army", GAME_WRONG_COLORS )
-

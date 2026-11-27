@@ -11,13 +11,13 @@
 #define LOG(x) do { if (VERBOSE) mame_printf_debug x; } while (0)
 
 /* All post-i286 CPUs have a 16MB address space */
-#define AMASK	cpustate->amask
+#define AMASK	I.amask
 
 
-#define INPUT_LINE_A20		1
+#define i8086_ICount i80286_ICount
 
-#include "i86priv.h"
 #include "i286.h"
+#include "i286intf.h"
 
 
 #include "i86time.c"
@@ -33,8 +33,7 @@ typedef union
     UINT8  b[16];   /* or as 8 bit registers */
 } i80286basicregs;
 
-typedef struct _i80286_state i80286_state;
-struct _i80286_state
+typedef struct
 {
     i80286basicregs regs;
 	UINT32 	amask;			/* address mask */
@@ -56,10 +55,7 @@ struct _i80286_state
 		UINT16 limit;
 		UINT8 rights;
 	} ldtr, tr;
-	cpu_irq_callback irq_callback;
-	const device_config *device;
-	const address_space *program;
-	const address_space *io;
+    int     (*irq_callback)(int irqline);
     INT32     AuxVal, OverVal, SignVal, ZeroVal, CarryVal, DirVal; /* 0 or non-0 valued flags */
     UINT8	ParityVal;
 	UINT8	TF, IF; 	/* 0 or 1 valued flags */
@@ -67,32 +63,23 @@ struct _i80286_state
 	INT8	nmi_state;
 	INT8	irq_state;
 	INT8	test_state;		/* PJB 03/05 */
-	UINT8 rep_in_progress;
 	INT32 	extra_cycles;       /* extra cycles for interrupts */
 
 	memory_interface	mem;
-	int icount;
-	unsigned prefix_base;
-	char seg_prefix;
-	unsigned ea;
-	UINT16 eo; /* HJB 12/13/98 effective offset of the address (before segment is added) */
-};
+} i80286_Regs;
 
-INLINE i80286_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_I80286);
-	return (i80286_state *)device->token;
-}
+static int i80286_ICount;
+
+static i80286_Regs I;
+static unsigned prefix_base;	/* base address of the latest prefix segment */
+static char seg_prefix;         /* prefix segment indicator */
 
 #define INT_IRQ 0x01
 #define NMI_IRQ 0x02
 
 static UINT8 parity_table[256];
 
-static struct i80x86_timing timing;
+static struct i80x86_timing cycles;
 
 /***************************************************************************/
 
@@ -101,7 +88,6 @@ static struct i80x86_timing timing;
 #define PREFIX86(fname) i80286##fname
 #define PREFIX186(fname) i80286##fname
 #define PREFIX286(fname) i80286##fname
-#define i8086_state i80286_state
 
 #include "ea.h"
 #include "modrm.h"
@@ -140,14 +126,13 @@ static void i80286_urinit(void)
 	}
 }
 
-static void i80286_set_a20_line(i80286_state *cpustate, int state)
+static void i80286_set_a20_line(int state)
 {
-	cpustate->amask = state ? 0x00ffffff : 0x000fffff;
+	I.amask = state ? 0x00ffffff : 0x000fffff;
 }
 
-static CPU_RESET( i80286 )
+static void i80286_reset (void)
 {
-	i80286_state *cpustate = get_safe_token(device);
 	static int urinit=1;
 
 	/* in my docu not all registers are initialized! */
@@ -157,21 +142,20 @@ static CPU_RESET( i80286 )
 
 	}
 
-	cpustate->sregs[CS] = 0xf000;
-	cpustate->base[CS] = 0xff0000;
+	I.sregs[CS] = 0xf000;
+	I.base[CS] = 0xff0000;
 	/* temporary, until I have the right reset vector working */
-	cpustate->base[CS] = cpustate->sregs[CS] << 4;
-	cpustate->pc = 0xffff0;
-	cpustate->limit[CS]=cpustate->limit[SS]=cpustate->limit[DS]=cpustate->limit[ES]=0xffff;
-	cpustate->sregs[DS]=cpustate->sregs[SS]=cpustate->sregs[ES]=0;
-	cpustate->base[DS]=cpustate->base[SS]=cpustate->base[ES]=0;
-	cpustate->msw=0xfff0;
-	cpustate->flags=2;
-	ExpandFlags(cpustate->flags);
-	cpustate->idtr.base=0;cpustate->idtr.limit=0x3ff;
-	cpustate->rep_in_progress = FALSE;
+	I.base[CS] = I.sregs[CS] << 4;
+	I.pc = 0xffff0;
+	I.limit[CS]=I.limit[SS]=I.limit[DS]=I.limit[ES]=0xffff;
+	I.sregs[DS]=I.sregs[SS]=I.sregs[ES]=0;
+	I.base[DS]=I.base[SS]=I.base[ES]=0;
+	I.msw=0xfff0;
+	I.flags=2;
+	ExpandFlags(I.flags);
+	I.idtr.base=0;I.idtr.limit=0x3ff;
 
-	CHANGE_PC(cpustate->pc);
+	CHANGE_PC(I.pc);
 
 }
 
@@ -179,119 +163,137 @@ static CPU_RESET( i80286 )
 
 /* ASG 971222 -- added these interface functions */
 
-static void set_irq_line(i80286_state *cpustate, int irqline, int state)
+static void i80286_get_context(void *dst)
 {
-	if (irqline == INPUT_LINE_NMI)
-	{
-		if (cpustate->nmi_state == state)
-			return;
-		cpustate->nmi_state = state;
+	if( dst )
+		*(i80286_Regs*)dst = I;
+}
 
-		/* on a rising edge, signal the NMI */
-		if (state != CLEAR_LINE)
-			PREFIX(_interrupt)(cpustate, I8086_NMI_INT_VECTOR);
-	}
-	else
+static void i80286_set_context(void *src)
+{
+	if( src )
 	{
-		cpustate->irq_state = state;
+		I = *(i80286_Regs*)src;
+		if (PM) {
 
-		/* if the IF is set, signal an interrupt */
-		if (state != CLEAR_LINE && cpustate->IF)
-			PREFIX(_interrupt)(cpustate, -1);
+		} else {
+			I.base[CS] = SegBase(CS);
+			I.base[DS] = SegBase(DS);
+			I.base[ES] = SegBase(ES);
+			I.base[SS] = SegBase(SS);
+		}
+		CHANGE_PC(I.pc);
 	}
 }
 
-static CPU_EXECUTE( i80286 )
+static void set_irq_line(int irqline, int state)
 {
-	i80286_state *cpustate = get_safe_token(device);
+	if (irqline == INPUT_LINE_NMI)
+	{
+		if (I.nmi_state == state)
+			return;
+		I.nmi_state = state;
 
+		/* on a rising edge, signal the NMI */
+		if (state != CLEAR_LINE)
+			PREFIX(_interrupt)(I8086_NMI_INT_VECTOR);
+	}
+	else
+	{
+		I.irq_state = state;
+
+		/* if the IF is set, signal an interrupt */
+		if (state != CLEAR_LINE && I.IF)
+			PREFIX(_interrupt)(-1);
+	}
+}
+
+static int i80286_execute(int num_cycles)
+{
 	/* copy over the cycle counts if they're not correct */
-	if (timing.id != 80286)
-		timing = i80286_cycles;
+	if (cycles.id != 80286)
+		cycles = i80286_cycles;
 
 	/* adjust for any interrupts that came in */
-	cpustate->icount = cycles;
-	cpustate->icount -= cpustate->extra_cycles;
-	cpustate->extra_cycles = 0;
+	i80286_ICount = num_cycles;
+	i80286_ICount -= I.extra_cycles;
+	I.extra_cycles = 0;
 
 	/* run until we're out */
-	while(cpustate->icount>0)
+	while(i80286_ICount>0)
 	{
-		LOG(("[%04x:%04x]=%02x\tF:%04x\tAX=%04x\tBX=%04x\tCX=%04x\tDX=%04x %d%d%d%d%d%d%d%d%d\n",cpustate->sregs[CS],cpustate->pc - cpustate->base[CS],ReadByte(cpustate->pc),cpustate->flags,cpustate->regs.w[AX],cpustate->regs.w[BX],cpustate->regs.w[CX],cpustate->regs.w[DX], cpustate->AuxVal?1:0, cpustate->OverVal?1:0, cpustate->SignVal?1:0, cpustate->ZeroVal?1:0, cpustate->CarryVal?1:0, cpustate->ParityVal?1:0,cpustate->TF, cpustate->IF, cpustate->DirVal<0?1:0));
-		debugger_instruction_hook(device, cpustate->pc);
+		LOG(("[%04x:%04x]=%02x\tF:%04x\tAX=%04x\tBX=%04x\tCX=%04x\tDX=%04x %d%d%d%d%d%d%d%d%d\n",I.sregs[CS],I.pc - I.base[CS],ReadByte(I.pc),I.flags,I.regs.w[AX],I.regs.w[BX],I.regs.w[CX],I.regs.w[DX], I.AuxVal?1:0, I.OverVal?1:0, I.SignVal?1:0, I.ZeroVal?1:0, I.CarryVal?1:0, I.ParityVal?1:0,I.TF, I.IF, I.DirVal<0?1:0));
+		CALL_DEBUGGER(I.pc);
 
-		cpustate->seg_prefix=FALSE;
-		cpustate->prevpc = cpustate->pc;
+		seg_prefix=FALSE;
+		I.prevpc = I.pc;
 
 		TABLE286 // call instruction
     }
 
 	/* adjust for any interrupts that came in */
-	cpustate->icount -= cpustate->extra_cycles;
-	cpustate->extra_cycles = 0;
+	i80286_ICount -= I.extra_cycles;
+	I.extra_cycles = 0;
 
-	return cycles - cpustate->icount;
+	return num_cycles - i80286_ICount;
 }
 
 extern int i386_dasm_one(char *buffer, UINT32 eip, const UINT8 *oprom, int mode);
 
-static CPU_DISASSEMBLE( i80286 )
+#ifdef ENABLE_DEBUGGER
+static offs_t i80286_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	return i386_dasm_one(buffer, pc, oprom, 16);
 }
+#endif /* ENABLE_DEBUGGER */
 
-static CPU_INIT( i80286 )
+static void i80286_init(int index, int clock, const void *config, int (*irqcallback)(int))
 {
-	i80286_state *cpustate = get_safe_token(device);
+	static const char type[] = "80286";
+	state_save_register_item_array(type, index, I.regs.w);
+	state_save_register_item(type, index, I.amask);
+	state_save_register_item(type, index, I.pc);
+	state_save_register_item(type, index, I.prevpc);
+	state_save_register_item(type, index, I.msw);
+	state_save_register_item_array(type, index, I.base);
+	state_save_register_item_array(type, index, I.sregs);
+	state_save_register_item_array(type, index, I.limit);
+	state_save_register_item_array(type, index, I.rights);
+	state_save_register_item(type, index, I.gdtr.base);
+	state_save_register_item(type, index, I.gdtr.limit);
+	state_save_register_item(type, index, I.idtr.base);
+	state_save_register_item(type, index, I.idtr.limit);
+	state_save_register_item(type, index, I.ldtr.sel);
+	state_save_register_item(type, index, I.ldtr.base);
+	state_save_register_item(type, index, I.ldtr.limit);
+	state_save_register_item(type, index, I.ldtr.rights);
+	state_save_register_item(type, index, I.tr.sel);
+	state_save_register_item(type, index, I.tr.base);
+	state_save_register_item(type, index, I.tr.limit);
+	state_save_register_item(type, index, I.tr.rights);
+	state_save_register_item(type, index, I.AuxVal);
+	state_save_register_item(type, index, I.OverVal);
+	state_save_register_item(type, index, I.SignVal);
+	state_save_register_item(type, index, I.ZeroVal);
+	state_save_register_item(type, index, I.CarryVal);
+	state_save_register_item(type, index, I.DirVal);
+	state_save_register_item(type, index, I.ParityVal);
+	state_save_register_item(type, index, I.TF);
+	state_save_register_item(type, index, I.IF);
+	state_save_register_item(type, index, I.int_vector);
+	state_save_register_item(type, index, I.nmi_state);
+	state_save_register_item(type, index, I.irq_state);
+	state_save_register_item(type, index, I.extra_cycles);
 
-	state_save_register_device_item_array(device, 0, cpustate->regs.w);
-	state_save_register_device_item(device, 0, cpustate->amask);
-	state_save_register_device_item(device, 0, cpustate->pc);
-	state_save_register_device_item(device, 0, cpustate->prevpc);
-	state_save_register_device_item(device, 0, cpustate->msw);
-	state_save_register_device_item_array(device, 0, cpustate->base);
-	state_save_register_device_item_array(device, 0, cpustate->sregs);
-	state_save_register_device_item_array(device, 0, cpustate->limit);
-	state_save_register_device_item_array(device, 0, cpustate->rights);
-	state_save_register_device_item(device, 0, cpustate->gdtr.base);
-	state_save_register_device_item(device, 0, cpustate->gdtr.limit);
-	state_save_register_device_item(device, 0, cpustate->idtr.base);
-	state_save_register_device_item(device, 0, cpustate->idtr.limit);
-	state_save_register_device_item(device, 0, cpustate->ldtr.sel);
-	state_save_register_device_item(device, 0, cpustate->ldtr.base);
-	state_save_register_device_item(device, 0, cpustate->ldtr.limit);
-	state_save_register_device_item(device, 0, cpustate->ldtr.rights);
-	state_save_register_device_item(device, 0, cpustate->tr.sel);
-	state_save_register_device_item(device, 0, cpustate->tr.base);
-	state_save_register_device_item(device, 0, cpustate->tr.limit);
-	state_save_register_device_item(device, 0, cpustate->tr.rights);
-	state_save_register_device_item(device, 0, cpustate->AuxVal);
-	state_save_register_device_item(device, 0, cpustate->OverVal);
-	state_save_register_device_item(device, 0, cpustate->SignVal);
-	state_save_register_device_item(device, 0, cpustate->ZeroVal);
-	state_save_register_device_item(device, 0, cpustate->CarryVal);
-	state_save_register_device_item(device, 0, cpustate->DirVal);
-	state_save_register_device_item(device, 0, cpustate->ParityVal);
-	state_save_register_device_item(device, 0, cpustate->TF);
-	state_save_register_device_item(device, 0, cpustate->IF);
-	state_save_register_device_item(device, 0, cpustate->int_vector);
-	state_save_register_device_item(device, 0, cpustate->nmi_state);
-	state_save_register_device_item(device, 0, cpustate->irq_state);
-	state_save_register_device_item(device, 0, cpustate->extra_cycles);
-	state_save_register_device_item(device, 0, cpustate->rep_in_progress);
-
-	cpustate->irq_callback = irqcallback;
-	cpustate->device = device;
-	cpustate->program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
-	cpustate->io = memory_find_address_space(device, ADDRESS_SPACE_IO);
+	I.irq_callback = irqcallback;
 
 	/* If a reset parameter is given, take it as pointer to an address mask */
-	if( device->static_config )
-		cpustate->amask = *(unsigned*)device->static_config;
+	if( config )
+		I.amask = *(unsigned*)config;
 	else
-		cpustate->amask = 0x00ffff;
+		I.amask = 0x00ffff;
 
-	configure_memory_16bit(cpustate);
+	configure_memory_16bit();
 }
 
 
@@ -302,17 +304,15 @@ static CPU_INIT( i80286 )
  * Generic set_info
  **************************************************************************/
 
-static CPU_SET_INFO( i80286 )
+static void i80286_set_info(UINT32 state, cpuinfo *info)
 {
-	i80286_state *cpustate = get_safe_token(device);
-
 	switch (state)
 	{
 		/* --- the following bits of info are set as 64-bit signed integers --- */
-		case CPUINFO_INT_INPUT_STATE + 0:				set_irq_line(cpustate, 0, info->i);				break;
-		case CPUINFO_INT_INPUT_STATE + INPUT_LINE_NMI:	set_irq_line(cpustate, INPUT_LINE_NMI, info->i);	break;
+		case CPUINFO_INT_INPUT_STATE + 0:				set_irq_line(0, info->i);				break;
+		case CPUINFO_INT_INPUT_STATE + INPUT_LINE_NMI:	set_irq_line(INPUT_LINE_NMI, info->i);	break;
 
-		case CPUINFO_INT_INPUT_STATE + INPUT_LINE_A20:	i80286_set_a20_line(cpustate, info->i);			break;
+		case CPUINFO_INT_INPUT_STATE + INPUT_LINE_A20:	i80286_set_a20_line(info->i);			break;
 
 		case CPUINFO_INT_PC:
 		case CPUINFO_INT_REGISTER + I80286_PC:
@@ -322,16 +322,16 @@ static CPU_SET_INFO( i80286 )
 			}
 			else
 			{
-				if (info->i - cpustate->base[CS] >= 0x10000)
+				if (info->i - I.base[CS] >= 0x10000)
 				{
-					cpustate->base[CS] = info->i & 0xffff0;
-					cpustate->sregs[CS] = cpustate->base[CS] >> 4;
+					I.base[CS] = info->i & 0xffff0;
+					I.sregs[CS] = I.base[CS] >> 4;
 				}
-				cpustate->pc = info->i;
+				I.pc = info->i;
 			}
 			break;
 
-		case CPUINFO_INT_REGISTER + I80286_IP:			cpustate->pc = cpustate->base[CS] + info->i;			break;
+		case CPUINFO_INT_REGISTER + I80286_IP:			I.pc = I.base[CS] + info->i;			break;
 		case CPUINFO_INT_SP:
 			if (PM)
 			{
@@ -339,33 +339,33 @@ static CPU_SET_INFO( i80286 )
 			}
 			else
 			{
-				if (info->i - cpustate->base[SS] < 0x10000)
+				if (info->i - I.base[SS] < 0x10000)
 				{
-					cpustate->regs.w[SP] = info->i - cpustate->base[SS];
+					I.regs.w[SP] = info->i - I.base[SS];
 				}
 				else
 				{
-					cpustate->base[SS] = info->i & 0xffff0;
-					cpustate->sregs[SS] = cpustate->base[SS] >> 4;
-					cpustate->regs.w[SP] = info->i & 0x0000f;
+					I.base[SS] = info->i & 0xffff0;
+					I.sregs[SS] = I.base[SS] >> 4;
+					I.regs.w[SP] = info->i & 0x0000f;
 				}
 			}
 			break;
 
-		case CPUINFO_INT_REGISTER + I80286_SP:			cpustate->regs.w[SP] = info->i; 				break;
-		case CPUINFO_INT_REGISTER + I80286_FLAGS: 		cpustate->flags = info->i;	ExpandFlags(info->i); break;
-		case CPUINFO_INT_REGISTER + I80286_AX:			cpustate->regs.w[AX] = info->i; 				break;
-		case CPUINFO_INT_REGISTER + I80286_CX:			cpustate->regs.w[CX] = info->i; 				break;
-		case CPUINFO_INT_REGISTER + I80286_DX:			cpustate->regs.w[DX] = info->i; 				break;
-		case CPUINFO_INT_REGISTER + I80286_BX:			cpustate->regs.w[BX] = info->i; 				break;
-		case CPUINFO_INT_REGISTER + I80286_BP:			cpustate->regs.w[BP] = info->i; 				break;
-		case CPUINFO_INT_REGISTER + I80286_SI:			cpustate->regs.w[SI] = info->i; 				break;
-		case CPUINFO_INT_REGISTER + I80286_DI:			cpustate->regs.w[DI] = info->i; 				break;
-		case CPUINFO_INT_REGISTER + I80286_ES:			cpustate->sregs[ES] = info->i;	cpustate->base[ES] = SegBase(ES); break;
-		case CPUINFO_INT_REGISTER + I80286_CS:			cpustate->sregs[CS] = info->i;	cpustate->base[CS] = SegBase(CS); break;
-		case CPUINFO_INT_REGISTER + I80286_SS:			cpustate->sregs[SS] = info->i;	cpustate->base[SS] = SegBase(SS); break;
-		case CPUINFO_INT_REGISTER + I80286_DS:			cpustate->sregs[DS] = info->i;	cpustate->base[DS] = SegBase(DS); break;
-		case CPUINFO_INT_REGISTER + I80286_VECTOR:		cpustate->int_vector = info->i; 				break;
+		case CPUINFO_INT_REGISTER + I80286_SP:			I.regs.w[SP] = info->i; 				break;
+		case CPUINFO_INT_REGISTER + I80286_FLAGS: 		I.flags = info->i;	ExpandFlags(info->i); break;
+		case CPUINFO_INT_REGISTER + I80286_AX:			I.regs.w[AX] = info->i; 				break;
+		case CPUINFO_INT_REGISTER + I80286_CX:			I.regs.w[CX] = info->i; 				break;
+		case CPUINFO_INT_REGISTER + I80286_DX:			I.regs.w[DX] = info->i; 				break;
+		case CPUINFO_INT_REGISTER + I80286_BX:			I.regs.w[BX] = info->i; 				break;
+		case CPUINFO_INT_REGISTER + I80286_BP:			I.regs.w[BP] = info->i; 				break;
+		case CPUINFO_INT_REGISTER + I80286_SI:			I.regs.w[SI] = info->i; 				break;
+		case CPUINFO_INT_REGISTER + I80286_DI:			I.regs.w[DI] = info->i; 				break;
+		case CPUINFO_INT_REGISTER + I80286_ES:			I.sregs[ES] = info->i;	I.base[ES] = SegBase(ES); break;
+		case CPUINFO_INT_REGISTER + I80286_CS:			I.sregs[CS] = info->i;	I.base[CS] = SegBase(CS); break;
+		case CPUINFO_INT_REGISTER + I80286_SS:			I.sregs[SS] = info->i;	I.base[SS] = SegBase(SS); break;
+		case CPUINFO_INT_REGISTER + I80286_DS:			I.sregs[DS] = info->i;	I.base[DS] = SegBase(DS); break;
+		case CPUINFO_INT_REGISTER + I80286_VECTOR:		I.int_vector = info->i; 				break;
 	}
 }
 
@@ -375,133 +375,135 @@ static CPU_SET_INFO( i80286 )
  * Generic get_info
  ****************************************************************************/
 
-CPU_GET_INFO( i80286 )
+void i80286_get_info(UINT32 state, cpuinfo *info)
 {
-	i80286_state *cpustate = (device != NULL && device->token != NULL) ? get_safe_token(device) : NULL;
-
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(i80286_state);					break;
+		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(I);					break;
 		case CPUINFO_INT_INPUT_LINES:					info->i = 1;							break;
 		case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0xff;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_LITTLE;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_LE;					break;
 		case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
 		case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;							break;
 		case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 1;							break;
-		case CPUINFO_INT_MAX_INSTRUCTION_BYTES:			info->i = 15;							break;
+		case CPUINFO_INT_MAX_INSTRUCTION_BYTES:			info->i = 8;							break;
 		case CPUINFO_INT_MIN_CYCLES:					info->i = 1;							break;
 		case CPUINFO_INT_MAX_CYCLES:					info->i = 50;							break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 16;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 24;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_DATA:	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_IO:		info->i = 16;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_IO: 		info->i = 16;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 8;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 24;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 8;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO: 		info->i = 16;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO: 		info->i = 0;					break;
 
-		case CPUINFO_INT_INPUT_STATE + 0:				info->i = cpustate->irq_state;					break;
-		case CPUINFO_INT_INPUT_STATE + INPUT_LINE_NMI:	info->i = cpustate->nmi_state;					break;
+		case CPUINFO_INT_INPUT_STATE + 0:				info->i = I.irq_state;					break;
+		case CPUINFO_INT_INPUT_STATE + INPUT_LINE_NMI:	info->i = I.nmi_state;					break;
 
-		case CPUINFO_INT_PREVIOUSPC:					info->i = cpustate->prevpc;						break;
+		case CPUINFO_INT_PREVIOUSPC:					info->i = I.prevpc;						break;
 
 		case CPUINFO_INT_PC:
-		case CPUINFO_INT_REGISTER + I80286_PC:			info->i = cpustate->pc;							break;
-		case CPUINFO_INT_REGISTER + I80286_IP:			info->i = cpustate->pc - cpustate->base[CS];			break;
-		case CPUINFO_INT_SP:							info->i = cpustate->base[SS] + cpustate->regs.w[SP];	break;
-		case CPUINFO_INT_REGISTER + I80286_SP:			info->i = cpustate->regs.w[SP];					break;
-		case CPUINFO_INT_REGISTER + I80286_FLAGS: 		cpustate->flags = CompressFlags(); info->i = cpustate->flags; break;
-		case CPUINFO_INT_REGISTER + I80286_AX:			info->i = cpustate->regs.w[AX];					break;
-		case CPUINFO_INT_REGISTER + I80286_CX:			info->i = cpustate->regs.w[CX];					break;
-		case CPUINFO_INT_REGISTER + I80286_DX:			info->i = cpustate->regs.w[DX];					break;
-		case CPUINFO_INT_REGISTER + I80286_BX:			info->i = cpustate->regs.w[BX];					break;
-		case CPUINFO_INT_REGISTER + I80286_BP:			info->i = cpustate->regs.w[BP];					break;
-		case CPUINFO_INT_REGISTER + I80286_SI:			info->i = cpustate->regs.w[SI];					break;
-		case CPUINFO_INT_REGISTER + I80286_DI:			info->i = cpustate->regs.w[DI];					break;
-		case CPUINFO_INT_REGISTER + I80286_ES:			info->i = cpustate->sregs[ES];					break;
-		case CPUINFO_INT_REGISTER + I80286_CS:			info->i = cpustate->sregs[CS];					break;
-		case CPUINFO_INT_REGISTER + I80286_SS:			info->i = cpustate->sregs[SS];					break;
-		case CPUINFO_INT_REGISTER + I80286_DS:			info->i = cpustate->sregs[DS];					break;
-		case CPUINFO_INT_REGISTER + I80286_VECTOR:		info->i = cpustate->int_vector;					break;
-		case CPUINFO_INT_REGISTER + I80286_MSW:			info->i = cpustate->msw;						break;
-		case CPUINFO_INT_REGISTER + I80286_GDTR_BASE:	info->i = cpustate->gdtr.base;					break;
-		case CPUINFO_INT_REGISTER + I80286_GDTR_LIMIT:	info->i = cpustate->gdtr.limit;					break;
-		case CPUINFO_INT_REGISTER + I80286_IDTR_BASE:	info->i = cpustate->idtr.base;					break;
-		case CPUINFO_INT_REGISTER + I80286_IDTR_LIMIT:	info->i = cpustate->idtr.limit;					break;
-		case CPUINFO_INT_REGISTER + I80286_LDTR_BASE:	info->i = cpustate->ldtr.base;					break;
-		case CPUINFO_INT_REGISTER + I80286_LDTR_LIMIT:	info->i = cpustate->ldtr.limit;					break;
-		case CPUINFO_INT_REGISTER + I80286_TR_BASE:		info->i = cpustate->tr.base;					break;
-		case CPUINFO_INT_REGISTER + I80286_TR_LIMIT:	info->i = cpustate->tr.limit;					break;
+		case CPUINFO_INT_REGISTER + I80286_PC:			info->i = I.pc;							break;
+		case CPUINFO_INT_REGISTER + I80286_IP:			info->i = I.pc - I.base[CS];			break;
+		case CPUINFO_INT_SP:							info->i = I.base[SS] + I.regs.w[SP];	break;
+		case CPUINFO_INT_REGISTER + I80286_SP:			info->i = I.regs.w[SP];					break;
+		case CPUINFO_INT_REGISTER + I80286_FLAGS: 		I.flags = CompressFlags(); info->i = I.flags; break;
+		case CPUINFO_INT_REGISTER + I80286_AX:			info->i = I.regs.w[AX];					break;
+		case CPUINFO_INT_REGISTER + I80286_CX:			info->i = I.regs.w[CX];					break;
+		case CPUINFO_INT_REGISTER + I80286_DX:			info->i = I.regs.w[DX];					break;
+		case CPUINFO_INT_REGISTER + I80286_BX:			info->i = I.regs.w[BX];					break;
+		case CPUINFO_INT_REGISTER + I80286_BP:			info->i = I.regs.w[BP];					break;
+		case CPUINFO_INT_REGISTER + I80286_SI:			info->i = I.regs.w[SI];					break;
+		case CPUINFO_INT_REGISTER + I80286_DI:			info->i = I.regs.w[DI];					break;
+		case CPUINFO_INT_REGISTER + I80286_ES:			info->i = I.sregs[ES];					break;
+		case CPUINFO_INT_REGISTER + I80286_CS:			info->i = I.sregs[CS];					break;
+		case CPUINFO_INT_REGISTER + I80286_SS:			info->i = I.sregs[SS];					break;
+		case CPUINFO_INT_REGISTER + I80286_DS:			info->i = I.sregs[DS];					break;
+		case CPUINFO_INT_REGISTER + I80286_VECTOR:		info->i = I.int_vector;					break;
+		case CPUINFO_INT_REGISTER + I80286_MSW:			info->i = I.msw;						break;
+		case CPUINFO_INT_REGISTER + I80286_GDTR_BASE:	info->i = I.gdtr.base;					break;
+		case CPUINFO_INT_REGISTER + I80286_GDTR_LIMIT:	info->i = I.gdtr.limit;					break;
+		case CPUINFO_INT_REGISTER + I80286_IDTR_BASE:	info->i = I.idtr.base;					break;
+		case CPUINFO_INT_REGISTER + I80286_IDTR_LIMIT:	info->i = I.idtr.limit;					break;
+		case CPUINFO_INT_REGISTER + I80286_LDTR_BASE:	info->i = I.ldtr.base;					break;
+		case CPUINFO_INT_REGISTER + I80286_LDTR_LIMIT:	info->i = I.ldtr.limit;					break;
+		case CPUINFO_INT_REGISTER + I80286_TR_BASE:		info->i = I.tr.base;					break;
+		case CPUINFO_INT_REGISTER + I80286_TR_LIMIT:	info->i = I.tr.limit;					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(i80286);		break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(i80286);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(i80286);				break;
-		case CPUINFO_FCT_EXIT:							info->exit = NULL;						break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(i80286);			break;
-		case CPUINFO_FCT_BURN:							info->burn = NULL;						break;
-		case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(i80286);		break;
-		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cpustate->icount;			break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = i80286_set_info;		break;
+		case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = i80286_get_context;	break;
+		case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = i80286_set_context;	break;
+		case CPUINFO_PTR_INIT:							info->init = i80286_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = i80286_reset;				break;
+		case CPUINFO_PTR_EXIT:							info->exit = NULL;						break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = i80286_execute;			break;
+		case CPUINFO_PTR_BURN:							info->burn = NULL;						break;
+#ifdef ENABLE_DEBUGGER
+		case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = i80286_dasm;		break;
+#endif /* ENABLE_DEBUGGER */
+		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &i80286_ICount;			break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "80286");				break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Intel 80286");			break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.4");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);				break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Real mode i286 emulator v1.4 by Fabrice Frances\n(initial work cpustate->based on David Hedley's pcemu)"); break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "80286");				break;
+		case CPUINFO_STR_CORE_FAMILY:					strcpy(info->s, "Intel 80286");			break;
+		case CPUINFO_STR_CORE_VERSION:					strcpy(info->s, "1.4");					break;
+		case CPUINFO_STR_CORE_FILE:						strcpy(info->s, __FILE__);				break;
+		case CPUINFO_STR_CORE_CREDITS:					strcpy(info->s, "Real mode i286 emulator v1.4 by Fabrice Frances\n(initial work I.based on David Hedley's pcemu)"); break;
 
 		case CPUINFO_STR_FLAGS:
-			cpustate->flags = CompressFlags();
+			I.flags = CompressFlags();
 			sprintf(info->s, "%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c",
-					cpustate->flags & 0x8000 ? '?' : '.',
-					cpustate->flags & 0x4000 ? '?' : '.',
-					cpustate->flags & 0x2000 ? '?' : '.',
-					cpustate->flags & 0x1000 ? '?' : '.',
-					cpustate->flags & 0x0800 ? 'O' : '.',
-					cpustate->flags & 0x0400 ? 'D' : '.',
-					cpustate->flags & 0x0200 ? 'I' : '.',
-					cpustate->flags & 0x0100 ? 'T' : '.',
-					cpustate->flags & 0x0080 ? 'S' : '.',
-					cpustate->flags & 0x0040 ? 'Z' : '.',
-					cpustate->flags & 0x0020 ? '?' : '.',
-					cpustate->flags & 0x0010 ? 'A' : '.',
-					cpustate->flags & 0x0008 ? '?' : '.',
-					cpustate->flags & 0x0004 ? 'P' : '.',
-					cpustate->flags & 0x0002 ? 'N' : '.',
-					cpustate->flags & 0x0001 ? 'C' : '.');
+					I.flags & 0x8000 ? '?' : '.',
+					I.flags & 0x4000 ? '?' : '.',
+					I.flags & 0x2000 ? '?' : '.',
+					I.flags & 0x1000 ? '?' : '.',
+					I.flags & 0x0800 ? 'O' : '.',
+					I.flags & 0x0400 ? 'D' : '.',
+					I.flags & 0x0200 ? 'I' : '.',
+					I.flags & 0x0100 ? 'T' : '.',
+					I.flags & 0x0080 ? 'S' : '.',
+					I.flags & 0x0040 ? 'Z' : '.',
+					I.flags & 0x0020 ? '?' : '.',
+					I.flags & 0x0010 ? 'A' : '.',
+					I.flags & 0x0008 ? '?' : '.',
+					I.flags & 0x0004 ? 'P' : '.',
+					I.flags & 0x0002 ? 'N' : '.',
+					I.flags & 0x0001 ? 'C' : '.');
 			break;
 
-		case CPUINFO_STR_REGISTER + I80286_PC: 			sprintf(info->s, "PC:%04X", cpustate->pc); break;
-		case CPUINFO_STR_REGISTER + I80286_IP: 			sprintf(info->s, "IP: %04X", cpustate->pc - cpustate->base[CS]); break;
-		case CPUINFO_STR_REGISTER + I80286_SP: 			sprintf(info->s, "SP: %04X", cpustate->regs.w[SP]); break;
-		case CPUINFO_STR_REGISTER + I80286_FLAGS:		sprintf(info->s, "F:%04X", cpustate->flags); break;
-		case CPUINFO_STR_REGISTER + I80286_AX: 			sprintf(info->s, "AX:%04X", cpustate->regs.w[AX]); break;
-		case CPUINFO_STR_REGISTER + I80286_CX: 			sprintf(info->s, "CX:%04X", cpustate->regs.w[CX]); break;
-		case CPUINFO_STR_REGISTER + I80286_DX: 			sprintf(info->s, "DX:%04X", cpustate->regs.w[DX]); break;
-		case CPUINFO_STR_REGISTER + I80286_BX: 			sprintf(info->s, "BX:%04X", cpustate->regs.w[BX]); break;
-		case CPUINFO_STR_REGISTER + I80286_BP: 			sprintf(info->s, "BP:%04X", cpustate->regs.w[BP]); break;
-		case CPUINFO_STR_REGISTER + I80286_SI: 			sprintf(info->s, "SI: %04X", cpustate->regs.w[SI]); break;
-		case CPUINFO_STR_REGISTER + I80286_DI: 			sprintf(info->s, "DI: %04X", cpustate->regs.w[DI]); break;
-		case CPUINFO_STR_REGISTER + I80286_CS: 			sprintf(info->s, "CS:  %04X %02X", cpustate->sregs[CS], cpustate->rights[CS]); break;
-		case CPUINFO_STR_REGISTER + I80286_CS_2: 		sprintf(info->s, "%06X %04X", cpustate->base[CS], cpustate->limit[CS]); break;
-		case CPUINFO_STR_REGISTER + I80286_SS: 			sprintf(info->s, "SS:  %04X %02X", cpustate->sregs[SS], cpustate->rights[SS]); break;
-		case CPUINFO_STR_REGISTER + I80286_SS_2: 		sprintf(info->s, "%06X %04X", cpustate->base[SS], cpustate->limit[SS]); break;
-		case CPUINFO_STR_REGISTER + I80286_DS: 			sprintf(info->s, "DS:  %04X %02X", cpustate->sregs[DS], cpustate->rights[DS]); break;
-		case CPUINFO_STR_REGISTER + I80286_DS_2: 		sprintf(info->s, "%06X %04X", cpustate->base[DS], cpustate->limit[DS]); break;
-		case CPUINFO_STR_REGISTER + I80286_ES: 			sprintf(info->s, "ES:  %04X %02X", cpustate->sregs[ES], cpustate->rights[ES]); break;
-		case CPUINFO_STR_REGISTER + I80286_ES_2: 		sprintf(info->s, "%06X %04X", cpustate->base[ES], cpustate->limit[ES]); break;
-		case CPUINFO_STR_REGISTER + I80286_VECTOR:		sprintf(info->s, "V:%02X", cpustate->int_vector); break;
-		case CPUINFO_STR_REGISTER + I80286_MSW:			sprintf(info->s, "MSW:%04X", cpustate->msw); break;
-		case CPUINFO_STR_REGISTER + I80286_TR_BASE:		sprintf(info->s, "GDTR: %06X", cpustate->gdtr.base); break;
-		case CPUINFO_STR_REGISTER + I80286_TR_LIMIT:	sprintf(info->s, "%04X", cpustate->gdtr.limit); break;
-		case CPUINFO_STR_REGISTER + I80286_GDTR_BASE:	sprintf(info->s, "IDTR: %06X", cpustate->idtr.base); break;
-		case CPUINFO_STR_REGISTER + I80286_GDTR_LIMIT:	sprintf(info->s, "%04X", cpustate->idtr.limit); break;
-		case CPUINFO_STR_REGISTER + I80286_LDTR_BASE:	sprintf(info->s, "LDTR:%04X %02X", cpustate->ldtr.sel, cpustate->ldtr.rights); break;
-		case CPUINFO_STR_REGISTER + I80286_LDTR_LIMIT:	sprintf(info->s, "%06X %04X", cpustate->ldtr.base, cpustate->ldtr.limit); break;
-		case CPUINFO_STR_REGISTER + I80286_IDTR_BASE:	sprintf(info->s, "IDTR: %06X", cpustate->idtr.base); break;
-		case CPUINFO_STR_REGISTER + I80286_IDTR_LIMIT:	sprintf(info->s, "%04X", cpustate->idtr.limit); break;
+		case CPUINFO_STR_REGISTER + I80286_PC: 			sprintf(info->s, "PC:%04X", I.pc); break;
+		case CPUINFO_STR_REGISTER + I80286_IP: 			sprintf(info->s, "IP: %04X", I.pc - I.base[CS]); break;
+		case CPUINFO_STR_REGISTER + I80286_SP: 			sprintf(info->s, "SP: %04X", I.regs.w[SP]); break;
+		case CPUINFO_STR_REGISTER + I80286_FLAGS:		sprintf(info->s, "F:%04X", I.flags); break;
+		case CPUINFO_STR_REGISTER + I80286_AX: 			sprintf(info->s, "AX:%04X", I.regs.w[AX]); break;
+		case CPUINFO_STR_REGISTER + I80286_CX: 			sprintf(info->s, "CX:%04X", I.regs.w[CX]); break;
+		case CPUINFO_STR_REGISTER + I80286_DX: 			sprintf(info->s, "DX:%04X", I.regs.w[DX]); break;
+		case CPUINFO_STR_REGISTER + I80286_BX: 			sprintf(info->s, "BX:%04X", I.regs.w[BX]); break;
+		case CPUINFO_STR_REGISTER + I80286_BP: 			sprintf(info->s, "BP:%04X", I.regs.w[BP]); break;
+		case CPUINFO_STR_REGISTER + I80286_SI: 			sprintf(info->s, "SI: %04X", I.regs.w[SI]); break;
+		case CPUINFO_STR_REGISTER + I80286_DI: 			sprintf(info->s, "DI: %04X", I.regs.w[DI]); break;
+		case CPUINFO_STR_REGISTER + I80286_CS: 			sprintf(info->s, "CS:  %04X %02X", I.sregs[CS], I.rights[CS]); break;
+		case CPUINFO_STR_REGISTER + I80286_CS_2: 		sprintf(info->s, "%06X %04X", I.base[CS], I.limit[CS]); break;
+		case CPUINFO_STR_REGISTER + I80286_SS: 			sprintf(info->s, "SS:  %04X %02X", I.sregs[SS], I.rights[SS]); break;
+		case CPUINFO_STR_REGISTER + I80286_SS_2: 		sprintf(info->s, "%06X %04X", I.base[SS], I.limit[SS]); break;
+		case CPUINFO_STR_REGISTER + I80286_DS: 			sprintf(info->s, "DS:  %04X %02X", I.sregs[DS], I.rights[DS]); break;
+		case CPUINFO_STR_REGISTER + I80286_DS_2: 		sprintf(info->s, "%06X %04X", I.base[DS], I.limit[DS]); break;
+		case CPUINFO_STR_REGISTER + I80286_ES: 			sprintf(info->s, "ES:  %04X %02X", I.sregs[ES], I.rights[ES]); break;
+		case CPUINFO_STR_REGISTER + I80286_ES_2: 		sprintf(info->s, "%06X %04X", I.base[ES], I.limit[ES]); break;
+		case CPUINFO_STR_REGISTER + I80286_VECTOR:		sprintf(info->s, "V:%02X", I.int_vector); break;
+		case CPUINFO_STR_REGISTER + I80286_MSW:			sprintf(info->s, "MSW:%04X", I.msw); break;
+		case CPUINFO_STR_REGISTER + I80286_TR_BASE:		sprintf(info->s, "GDTR: %06X", I.gdtr.base); break;
+		case CPUINFO_STR_REGISTER + I80286_TR_LIMIT:	sprintf(info->s, "%04X", I.gdtr.limit); break;
+		case CPUINFO_STR_REGISTER + I80286_GDTR_BASE:	sprintf(info->s, "IDTR: %06X", I.idtr.base); break;
+		case CPUINFO_STR_REGISTER + I80286_GDTR_LIMIT:	sprintf(info->s, "%04X", I.idtr.limit); break;
+		case CPUINFO_STR_REGISTER + I80286_LDTR_BASE:	sprintf(info->s, "LDTR:%04X %02X", I.ldtr.sel, I.ldtr.rights); break;
+		case CPUINFO_STR_REGISTER + I80286_LDTR_LIMIT:	sprintf(info->s, "%06X %04X", I.ldtr.base, I.ldtr.limit); break;
+		case CPUINFO_STR_REGISTER + I80286_IDTR_BASE:	sprintf(info->s, "IDTR: %06X", I.idtr.base); break;
+		case CPUINFO_STR_REGISTER + I80286_IDTR_LIMIT:	sprintf(info->s, "%04X", I.idtr.limit); break;
 	}
 }

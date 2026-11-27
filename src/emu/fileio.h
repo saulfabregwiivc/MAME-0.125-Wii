@@ -27,35 +27,34 @@
 ***************************************************************************/
 
 /* search paths */
-#define SEARCHPATH_RAW             NULL
-#define SEARCHPATH_LANGUAGE        NULL
-#define SEARCHPATH_DEBUGLOG        NULL
+#define SEARCHPATH_RAW			NULL
+#define SEARCHPATH_CHEAT		NULL
+#define SEARCHPATH_LANGUAGE		NULL
+#define SEARCHPATH_DEBUGLOG		NULL
 
-#define SEARCHPATH_ROM             OPTION_ROMPATH
+#define SEARCHPATH_ROM			OPTION_ROMPATH
 #ifdef MESS
-#define SEARCHPATH_IMAGE           NULL
-#define SEARCHPATH_HASH            OPTION_HASHPATH
+#define SEARCHPATH_IMAGE		NULL
+#define SEARCHPATH_HASH			OPTION_HASHPATH
 #else
-#define SEARCHPATH_IMAGE           OPTION_ROMPATH
-#define SEARCHPATH_HASH            NULL
+#define SEARCHPATH_IMAGE		OPTION_ROMPATH
+#define SEARCHPATH_HASH			NULL
 #endif
-#define SEARCHPATH_SAMPLE          OPTION_SAMPLEPATH
-#define SEARCHPATH_ARTWORK         OPTION_ARTPATH
-#define SEARCHPATH_CTRLR           OPTION_CTRLRPATH
-#define SEARCHPATH_INI             OPTION_INIPATH
-#define SEARCHPATH_FONT            OPTION_FONTPATH
-#define SEARCHPATH_CHEAT           OPTION_CHEATPATH
-#define SEARCHPATH_CROSSHAIRPATH   OPTION_CROSSHAIRPATH
+#define SEARCHPATH_SAMPLE		OPTION_SAMPLEPATH
+#define SEARCHPATH_ARTWORK		OPTION_ARTPATH
+#define SEARCHPATH_CTRLR		OPTION_CTRLRPATH
+#define SEARCHPATH_INI			OPTION_INIPATH
+#define SEARCHPATH_FONT			OPTION_FONTPATH
 
-#define SEARCHPATH_IMAGE_DIFF      OPTION_DIFF_DIRECTORY
-#define SEARCHPATH_NVRAM           OPTION_NVRAM_DIRECTORY
-#define SEARCHPATH_CONFIG          OPTION_CFG_DIRECTORY
-#define SEARCHPATH_INPUTLOG        OPTION_INPUT_DIRECTORY
-#define SEARCHPATH_STATE           OPTION_STATE_DIRECTORY
-#define SEARCHPATH_MEMCARD         OPTION_MEMCARD_DIRECTORY
-#define SEARCHPATH_SCREENSHOT      OPTION_SNAPSHOT_DIRECTORY
-#define SEARCHPATH_MOVIE           OPTION_SNAPSHOT_DIRECTORY
-#define SEARCHPATH_COMMENT         OPTION_COMMENT_DIRECTORY
+#define SEARCHPATH_IMAGE_DIFF	OPTION_DIFF_DIRECTORY
+#define SEARCHPATH_NVRAM		OPTION_NVRAM_DIRECTORY
+#define SEARCHPATH_CONFIG		OPTION_CFG_DIRECTORY
+#define SEARCHPATH_INPUTLOG		OPTION_INPUT_DIRECTORY
+#define SEARCHPATH_STATE		OPTION_STATE_DIRECTORY
+#define SEARCHPATH_MEMCARD		OPTION_MEMCARD_DIRECTORY
+#define SEARCHPATH_SCREENSHOT	OPTION_SNAPSHOT_DIRECTORY
+#define SEARCHPATH_MOVIE		OPTION_SNAPSHOT_DIRECTORY
+#define SEARCHPATH_COMMENT		OPTION_COMMENT_DIRECTORY
 
 
 
@@ -98,12 +97,6 @@ file_error mame_fopen_ram(const void *data, UINT32 length, UINT32 openflags, mam
 
 /* close an open file */
 void mame_fclose(mame_file *file);
-
-/* close an open file, and open the next entry in the original searchpath*/
-file_error mame_fclose_and_open_next(mame_file **file, const char *filename, UINT32 openflags);
-
-/* enable/disable streaming file compression via zlib; level is 0 to disable compression, or up to 9 for max compression */
-file_error mame_fcompress(mame_file *file, int compress);
 
 
 
@@ -170,12 +163,8 @@ void mame_closepath(mame_path *path);
 /* return the core_file underneath the mame_file */
 core_file *mame_core_file(mame_file *file);
 
-/* return the full filename for a given mame_file */
-const char *mame_file_full_name(mame_file *file);
-
 /* return a hash string for the file with the given functions */
 const char *mame_fhash(mame_file *file, UINT32 functions);
-
 
 
 #endif	/* __FILEIO_H__ */

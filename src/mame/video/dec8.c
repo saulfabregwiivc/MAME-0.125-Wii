@@ -41,7 +41,6 @@ sprites.
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/dec8.h"
 
 //static int scroll1[4];
 static int scroll2[4];
@@ -81,9 +80,9 @@ PALETTE_INIT( ghostb )
 {
 	int i;
 
-	for (i = 0; i < machine->config->total_colors; i++)
+	for (i = 0;i < machine->config->total_colors;i++)
 	{
-		int bit0, bit1, bit2, bit3, r, g, b;
+		int bit0,bit1,bit2,bit3,r,g,b;
 
 		bit0 = (color_prom[i] >> 0) & 0x01;
 		bit1 = (color_prom[i] >> 1) & 0x01;
@@ -101,30 +100,30 @@ PALETTE_INIT( ghostb )
 		bit3 = (color_prom[i + machine->config->total_colors] >> 3) & 0x01;
 		b = 0x0e * bit0 + 0x1f * bit1 + 0x43 * bit2 + 0x8f * bit3;
 
-		palette_set_color(machine, i, MAKE_RGB(r, g, b));
+		palette_set_color(machine,i,MAKE_RGB(r,g,b));
 	}
 }
 
 WRITE8_HANDLER( dec8_bac06_0_w )
 {
-	dec8_pf0_control[offset] = data;
+	dec8_pf0_control[offset]=data;
 }
 
 WRITE8_HANDLER( dec8_bac06_1_w )
 {
-	dec8_pf1_control[offset] = data;
+	dec8_pf1_control[offset]=data;
 }
 
 WRITE8_HANDLER( dec8_pf0_data_w )
 {
-	dec8_pf0_data[offset] = data;
-	tilemap_mark_tile_dirty(dec8_pf0_tilemap, offset / 2);
+	dec8_pf0_data[offset]=data;
+	tilemap_mark_tile_dirty(dec8_pf0_tilemap,offset/2);
 }
 
 WRITE8_HANDLER( dec8_pf1_data_w )
 {
-	dec8_pf1_data[offset] = data;
-	tilemap_mark_tile_dirty(dec8_pf1_tilemap, offset / 2);
+	dec8_pf1_data[offset]=data;
+	tilemap_mark_tile_dirty(dec8_pf1_tilemap,offset/2);
 }
 
 READ8_HANDLER( dec8_pf0_data_r )
@@ -139,50 +138,49 @@ READ8_HANDLER( dec8_pf1_data_r )
 
 WRITE8_HANDLER( dec8_videoram_w )
 {
-	videoram[offset] = data;
+	videoram[offset]=data;
 	tilemap_mark_tile_dirty( dec8_fix_tilemap,offset/2 );
 }
 
 WRITE8_HANDLER( srdarwin_videoram_w )
 {
-	videoram[offset] = data;
+	videoram[offset]=data;
 	tilemap_mark_tile_dirty( dec8_fix_tilemap,offset );
 }
 
 #ifdef UNUSED_FUNCTION
 WRITE8_HANDLER( dec8_scroll1_w )
 {
-	scroll1[offset] = data;
+	scroll1[offset]=data;
 }
 #endif
 
 WRITE8_HANDLER( dec8_scroll2_w )
 {
-	scroll2[offset] = data;
+	scroll2[offset]=data;
 }
 
 WRITE8_HANDLER( srdarwin_control_w )
 {
 	int bankaddress;
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
-	switch (offset)
-	{
+	switch (offset) {
     	case 0: /* Top 3 bits - bank switch, bottom 4 - scroll MSB */
 			bankaddress = 0x10000 + (data >> 5) * 0x4000;
-			memory_set_bankptr(space->machine, 1, &RAM[bankaddress]);
-			scroll2[0] = data & 0xf;
+			memory_set_bankptr(1,&RAM[bankaddress]);
+			scroll2[0]=data&0xf;
 			return;
 
         case 1:
-        	scroll2[1] = data;
+        	scroll2[1]=data;
         	return;
     }
 }
 
 WRITE8_HANDLER( lastmiss_control_w )
 {
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	/*
         Bit 0x0f - ROM bank switch.
@@ -191,53 +189,52 @@ WRITE8_HANDLER( lastmiss_control_w )
         Bit 0x40 - Y scroll MSB
         Bit 0x80 - Hold subcpu reset line high if clear, else low
     */
-	memory_set_bankptr(space->machine, 1, &RAM[0x10000 + (data & 0x0f) * 0x4000]);
+	memory_set_bankptr(1,&RAM[0x10000 + (data & 0x0f) * 0x4000]);
 
-	scroll2[0] = (data >> 5) & 1;
-	scroll2[2] = (data >> 6) & 1;
+	scroll2[0]=(data>>5)&1;
+	scroll2[2]=(data>>6)&1;
 
-	if (data & 0x80)
-		cputag_set_input_line(space->machine, "sub", INPUT_LINE_RESET, CLEAR_LINE);
+	if (data&0x80)
+		cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, CLEAR_LINE);
 	else
-		cputag_set_input_line(space->machine, "sub", INPUT_LINE_RESET, ASSERT_LINE);
+		cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, ASSERT_LINE);
 }
 
 WRITE8_HANDLER( shackled_control_w )
 {
 	int bankaddress;
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	/* Bottom 4 bits - bank switch, Bits 4 & 5 - Scroll MSBs */
 	bankaddress = 0x10000 + (data & 0x0f) * 0x4000;
-	memory_set_bankptr(space->machine, 1,&RAM[bankaddress]);
+	memory_set_bankptr(1,&RAM[bankaddress]);
 
-	scroll2[0] = (data >> 5) & 1;
-	scroll2[2] = (data >> 6) & 1;
+	scroll2[0]=(data>>5)&1;
+	scroll2[2]=(data>>6)&1;
 }
 
 WRITE8_HANDLER( lastmiss_scrollx_w )
 {
-	scroll2[1] = data;
+	scroll2[1]=data;
 }
 
 WRITE8_HANDLER( lastmiss_scrolly_w )
 {
-	scroll2[3] = data;
+	scroll2[3]=data;
 }
 
 WRITE8_HANDLER( gondo_scroll_w )
 {
-	switch (offset)
-	{
+	switch (offset) {
 		case 0x0:
-			scroll2[1] = data; /* X LSB */
+			scroll2[1]=data; /* X LSB */
 			break;
 		case 0x8:
-			scroll2[3] = data; /* Y LSB */
+			scroll2[3]=data; /* Y LSB */
 			break;
 		case 0x10:
-			scroll2[0] = (data >> 0) & 1; /* Bit 0: X MSB */
-			scroll2[2] = (data >> 1) & 1; /* Bit 1: Y MSB */
+			scroll2[0]=(data>>0)&1; /* Bit 0: X MSB */
+			scroll2[2]=(data>>1)&1; /* Bit 1: Y MSB */
 			/* Bit 2 is also used in Gondo & Garyoret */
 			break;
 	}
@@ -278,8 +275,7 @@ static void draw_sprites1(running_machine* machine, bitmap_t *bitmap, const rect
 		y=(y+16)%0x200;
 		x=256 - x;
 		y=256 - y;
-		if (flip_screen_get(machine))
-		{
+		if (flip_screen_get()) {
 			y=240-y;
 			x=240-x;
 			if (fx) fx=0; else fx=1;
@@ -288,23 +284,24 @@ static void draw_sprites1(running_machine* machine, bitmap_t *bitmap, const rect
 		}
 
 		/* Y Flip determines order of multi-sprite */
-		if (extra && fy)
-		{
+		if (extra && fy) {
 			sprite2=sprite;
 			sprite++;
 		}
 		else
 			sprite2=sprite+1;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				sprite,
-				colour,fx,fy,x,y,0);
+				colour,fx,fy,x,y,
+				cliprect,TRANSPARENCY_PEN,0);
 
     	/* 1 more sprite drawn underneath */
     	if (extra)
-    		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+    		drawgfx(bitmap,machine->gfx[1],
 				sprite2,
-				colour,fx,fy,x,y+16,0);
+				colour,fx,fy,x,y+16,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -350,8 +347,7 @@ static void draw_sprites2(running_machine* machine, bitmap_t *bitmap, const rect
 			inc = 1;
 		}
 
-		if (flip_screen_get(machine))
-		{
+		if (flip_screen_get()) {
 			y=240-y;
 			x=240-x;
 			if (fx) fx=0; else fx=1;
@@ -362,11 +358,12 @@ static void draw_sprites2(running_machine* machine, bitmap_t *bitmap, const rect
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x,y + mult * multi,0);
+					x,y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 			multi--;
 		}
 	}
@@ -396,8 +393,7 @@ static void srdarwin_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 		fx = buffered_spriteram[offs+1] & 0x04;
 		multi = buffered_spriteram[offs+1] & 0x10;
 
-		if (flip_screen_get(machine))
-		{
+		if (flip_screen_get()) {
 			sy=240-sy;
 			sx=240-sx;
 			if (fx) fx=0; else fx=1;
@@ -405,17 +401,19 @@ static void srdarwin_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 		}
 		else sy2=sy+16;
 
-    	drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+    	drawgfx(bitmap,machine->gfx[1],
         		code,
 				color,
-				fx,flip_screen_get(machine),
-				sx,sy,0);
+				fx,flip_screen_get(),
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
         if (multi)
-    		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+    		drawgfx(bitmap,machine->gfx[1],
 				code+1,
 				color,
-				fx,flip_screen_get(machine),
-				sx,sy2,0);
+				fx,flip_screen_get(),
+				sx,sy2,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -425,8 +423,7 @@ static void draw_characters(running_machine* machine, bitmap_t *bitmap, const re
 {
 	int mx,my,tile,color,offs;
 
-	for (offs = 0x800 - 2;offs >= 0;offs -= 2)
-	{
+	for (offs = 0x800 - 2;offs >= 0;offs -= 2) {
 		tile=videoram[offs+1]+((videoram[offs]&0xf)<<8);
 
 		if (!tile) continue;
@@ -435,8 +432,9 @@ static void draw_characters(running_machine* machine, bitmap_t *bitmap, const re
 		mx = (offs/2) % 32;
 		my = (offs/2) / 32;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
-				tile,color,0,0,8*mx,8*my,0);
+		drawgfx(bitmap,machine->gfx[0],
+				tile,color,0,0,8*mx,8*my,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 #endif
@@ -449,7 +447,7 @@ VIDEO_UPDATE( cobracom )
 	tilemap_set_scrolly( dec8_pf0_tilemap,0, (dec8_pf0_control[0x12]<<8)+dec8_pf0_control[0x13] );
 	tilemap_set_scrollx( dec8_pf1_tilemap,0, (dec8_pf1_control[0x10]<<8)+dec8_pf1_control[0x11] );
 	tilemap_set_scrolly( dec8_pf1_tilemap,0, (dec8_pf1_control[0x12]<<8)+dec8_pf1_control[0x13] );
-	flip_screen_set(screen->machine, dec8_pf0_control[0]>>7);
+	flip_screen_set(dec8_pf0_control[0]>>7);
 
 	tilemap_draw(bitmap,cliprect,dec8_pf0_tilemap,0,0);
 	draw_sprites2(screen->machine,bitmap,cliprect,1);
@@ -512,9 +510,9 @@ static TILE_GET_INFO( get_cobracom_fix_tile_info )
 
 VIDEO_START( cobracom )
 {
-	dec8_pf0_tilemap = tilemap_create(machine, get_bac0_tile_info,bac0_scan_rows,16,16,32,32);
-	dec8_pf1_tilemap = tilemap_create(machine, get_bac1_tile_info,bac0_scan_rows,16,16,32,32);
-	dec8_fix_tilemap = tilemap_create(machine, get_cobracom_fix_tile_info,tilemap_scan_rows,8,8,32,32);
+	dec8_pf0_tilemap = tilemap_create(get_bac0_tile_info,bac0_scan_rows,16,16,32,32);
+	dec8_pf1_tilemap = tilemap_create(get_bac1_tile_info,bac0_scan_rows,16,16,32,32);
+	dec8_fix_tilemap = tilemap_create(get_cobracom_fix_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(dec8_pf1_tilemap,0);
 	tilemap_set_transparent_pen(dec8_fix_tilemap,0);
@@ -527,16 +525,13 @@ VIDEO_START( cobracom )
 
 VIDEO_UPDATE( ghostb )
 {
-   if (dec8_pf0_control[0]&0x4)
-   { /* Rowscroll */
+   if (dec8_pf0_control[0]&0x4) { /* Rowscroll */
  		int offs;
 
 		tilemap_set_scroll_rows(dec8_pf0_tilemap,512);
 		for (offs = 0;offs < 512;offs+=2)
 			tilemap_set_scrollx( dec8_pf0_tilemap,offs/2, (dec8_pf0_control[0x10]<<8)+dec8_pf0_control[0x11] + (dec8_row[offs]<<8)+dec8_row[offs+1] );
-	}
-	else
-	{
+	} else {
 		tilemap_set_scroll_rows(dec8_pf0_tilemap,1);
 		tilemap_set_scrollx( dec8_pf0_tilemap,0, (dec8_pf0_control[0x10]<<8)+dec8_pf0_control[0x11] );
 	}
@@ -563,8 +558,8 @@ static TILE_GET_INFO( get_ghostb_fix_tile_info )
 
 VIDEO_START( ghostb )
 {
-	dec8_pf0_tilemap = tilemap_create(machine, get_bac0_tile_info,bac0_scan_rows,16,16,32,32);
-	dec8_fix_tilemap = tilemap_create(machine, get_ghostb_fix_tile_info,tilemap_scan_rows,8,8,32,32);
+	dec8_pf0_tilemap = tilemap_create(get_bac0_tile_info,bac0_scan_rows,16,16,32,32);
+	dec8_fix_tilemap = tilemap_create(get_ghostb_fix_tile_info,tilemap_scan_rows,8,8,32,32);
 	tilemap_set_transparent_pen(dec8_fix_tilemap,0);
 
 	game_uses_priority=0;
@@ -577,7 +572,7 @@ VIDEO_UPDATE( oscar )
 {
 	tilemap_set_scrollx( dec8_pf0_tilemap,0, (dec8_pf0_control[0x10]<<8)+dec8_pf0_control[0x11] );
 	tilemap_set_scrolly( dec8_pf0_tilemap,0, (dec8_pf0_control[0x12]<<8)+dec8_pf0_control[0x13] );
-	flip_screen_set(screen->machine, dec8_pf0_control[1]>>7);
+	flip_screen_set(dec8_pf0_control[1]>>7);
 
 	tilemap_draw(bitmap,cliprect,dec8_pf0_tilemap,TILEMAP_DRAW_LAYER1 | 0,0);
 	tilemap_draw(bitmap,cliprect,dec8_pf0_tilemap,TILEMAP_DRAW_LAYER1 | 1,0);
@@ -603,8 +598,8 @@ static TILE_GET_INFO( get_oscar_fix_tile_info )
 
 VIDEO_START( oscar )
 {
-	dec8_pf0_tilemap = tilemap_create(machine, get_bac0_tile_info,bac0_scan_rows,16,16,32,32);
-	dec8_fix_tilemap = tilemap_create(machine, get_oscar_fix_tile_info,tilemap_scan_rows,8,8,32,32);
+	dec8_pf0_tilemap = tilemap_create(get_bac0_tile_info,bac0_scan_rows,16,16,32,32);
+	dec8_fix_tilemap = tilemap_create(get_oscar_fix_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(dec8_fix_tilemap,0);
 	tilemap_set_transmask(dec8_pf0_tilemap,0,0x00ff,0xff00); /* Bottom 8 pens */
@@ -676,8 +671,8 @@ static TILE_GET_INFO( get_lastmiss_fix_tile_info )
 
 VIDEO_START( lastmiss )
 {
-	dec8_pf0_tilemap = tilemap_create(machine, get_lastmiss_tile_info,lastmiss_scan_rows,16,16,32,32);
-	dec8_fix_tilemap = tilemap_create(machine, get_lastmiss_fix_tile_info,tilemap_scan_rows,8,8,32,32);
+	dec8_pf0_tilemap = tilemap_create(get_lastmiss_tile_info,lastmiss_scan_rows,16,16,32,32);
+	dec8_fix_tilemap = tilemap_create(get_lastmiss_fix_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(dec8_fix_tilemap,0);
 	game_uses_priority=0;
@@ -685,8 +680,8 @@ VIDEO_START( lastmiss )
 
 VIDEO_START( shackled )
 {
-	dec8_pf0_tilemap = tilemap_create(machine, get_lastmiss_tile_info,lastmiss_scan_rows,16,16,32,32);
-	dec8_fix_tilemap = tilemap_create(machine, get_lastmiss_fix_tile_info,tilemap_scan_rows,8,8,32,32);
+	dec8_pf0_tilemap = tilemap_create(get_lastmiss_tile_info,lastmiss_scan_rows,16,16,32,32);
+	dec8_fix_tilemap = tilemap_create(get_lastmiss_fix_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(dec8_fix_tilemap,0);
 	tilemap_set_transmask(dec8_pf0_tilemap,0,0x000f,0xfff0); /* Bottom 12 pens */
@@ -741,8 +736,8 @@ static TILE_GET_INFO( get_srdarwin_tile_info )
 
 VIDEO_START( srdarwin )
 {
-	dec8_pf0_tilemap = tilemap_create(machine, get_srdarwin_tile_info,tilemap_scan_rows,16,16,32,16);
-	dec8_fix_tilemap = tilemap_create(machine, get_srdarwin_fix_tile_info,tilemap_scan_rows,8,8,32,32);
+	dec8_pf0_tilemap = tilemap_create(get_srdarwin_tile_info,tilemap_scan_rows,16,16,32,16);
+	dec8_fix_tilemap = tilemap_create(get_srdarwin_fix_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(dec8_fix_tilemap,0);
 	tilemap_set_transmask(dec8_pf0_tilemap,0,0xffff,0x0000); //* draw as background only
@@ -808,8 +803,8 @@ static TILE_GET_INFO( get_gondo_tile_info )
 
 VIDEO_START( gondo )
 {
-	dec8_fix_tilemap=tilemap_create(machine, get_gondo_fix_tile_info,tilemap_scan_rows,8,8,32,32);
-	dec8_pf0_tilemap=tilemap_create(machine, get_gondo_tile_info,tilemap_scan_rows,16,16,32,32);
+	dec8_fix_tilemap=tilemap_create(get_gondo_fix_tile_info,tilemap_scan_rows,8,8,32,32);
+	dec8_pf0_tilemap=tilemap_create(get_gondo_tile_info,tilemap_scan_rows,16,16,32,32);
 
 	tilemap_set_transparent_pen(dec8_fix_tilemap,0);
 	tilemap_set_transmask(dec8_pf0_tilemap,0,0x00ff,0xff00); /* Bottom 8 pens */
@@ -818,8 +813,8 @@ VIDEO_START( gondo )
 
 VIDEO_START( garyoret )
 {
-	dec8_fix_tilemap=tilemap_create(machine, get_gondo_fix_tile_info,tilemap_scan_rows,8,8,32,32);
-	dec8_pf0_tilemap=tilemap_create(machine, get_gondo_tile_info,tilemap_scan_rows,16,16,32,32);
+	dec8_fix_tilemap=tilemap_create(get_gondo_fix_tile_info,tilemap_scan_rows,8,8,32,32);
+	dec8_pf0_tilemap=tilemap_create(get_gondo_tile_info,tilemap_scan_rows,16,16,32,32);
 
 	tilemap_set_transparent_pen(dec8_fix_tilemap,0);
 	game_uses_priority=1;

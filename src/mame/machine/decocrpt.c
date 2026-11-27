@@ -598,17 +598,20 @@ static const UINT8 deco74_swap_table[0x800] =
 	4,7,2,2,1,3,4,4,1,7,0,2,5,4,7,3,7,6,1,5,6,0,7,4,1,1,5,2,2,6,7,2,
 };
 
-static void deco_decrypt(running_machine *machine,const char *rgntag,const UINT8 *xor_table,const UINT16 *address_table,const UINT8 *swap_table,int remap_only)
+static void deco_decrypt(int mem_region,const UINT8 *xor_table,const UINT16 *address_table,const UINT8 *swap_table,int remap_only)
 {
-	UINT16 *rom = (UINT16 *)memory_region(machine, rgntag);
-	int len = memory_region_length(machine, rgntag)/2;
-	UINT16 *buffer = alloc_array_or_die(UINT16, len);
+	UINT16 *rom = (UINT16 *)memory_region(mem_region);
+	int len = memory_region_length(mem_region)/2;
+	UINT16 *buffer = malloc_or_die(len*2);
 	int i;
 
+#ifdef LSB_FIRST
 	/* we work on 16-bit words but data is loaded as 8-bit, so swap bytes on LSB machines */
-	if (ENDIANNESS_NATIVE == ENDIANNESS_LITTLE)
-		for (i = 0;i < len;i++)
-			rom[i] = BIG_ENDIANIZE_INT16(rom[i]);
+	for (i = 0;i < len;i++)
+	{
+		rom[i] = (rom[i] >> 8) | (rom[i] << 8);
+	}
+#endif
 
 		memcpy(buffer,rom,len*2);
 
@@ -641,24 +644,27 @@ static void deco_decrypt(running_machine *machine,const char *rgntag,const UINT8
 
 		free(buffer);
 
+#ifdef LSB_FIRST
 	/* we work on 16-bit words but data is loaded as 8-bit, so swap bytes on LSB machines */
-	if (ENDIANNESS_NATIVE == ENDIANNESS_LITTLE)
-		for (i = 0;i < len;i++)
-			rom[i] = BIG_ENDIANIZE_INT16(rom[i]);
+	for (i = 0;i < len;i++)
+	{
+		rom[i] = (rom[i] >> 8) | (rom[i] << 8);
+	}
+#endif
 }
 
-void deco56_decrypt_gfx(running_machine *machine, const char *tag)
+void deco56_decrypt(int region)
 {
-	deco_decrypt(machine,tag,deco56_xor_table,deco56_address_table,deco56_swap_table, 0);
+	deco_decrypt(region,deco56_xor_table,deco56_address_table,deco56_swap_table, 0);
 }
 
-void deco74_decrypt_gfx(running_machine *machine, const char *tag)
+void deco74_decrypt(int region)
 {
-	deco_decrypt(machine,tag,deco74_xor_table,deco74_address_table,deco74_swap_table, 0);
+	deco_decrypt(region,deco74_xor_table,deco74_address_table,deco74_swap_table, 0);
 }
 
-void deco56_remap_gfx(running_machine *machine, const char *tag)
+void deco56_remap(int region)
 {
 	// Apply address remap, but not XOR/shift
-	deco_decrypt(machine,tag,deco56_xor_table,deco56_address_table,deco56_swap_table, 1);
+	deco_decrypt(region,deco56_xor_table,deco56_address_table,deco56_swap_table, 1);
 }

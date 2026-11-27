@@ -20,7 +20,6 @@
 #include "sndintrf.h"
 #include "streams.h"
 #include "cpuintrf.h"
-#include "cpuexec.h"
 #include "sp0250.h"
 
 /*
@@ -36,8 +35,7 @@ should be 312, but 312 = 39*8 so it doesn't look right because a divider by 39 i
 */
 #define CLOCK_DIVIDER (7*6*8)
 
-typedef struct _sp0250_state sp0250_state;
-struct _sp0250_state
+struct sp0250
 {
 	INT16 amp;
 	UINT8 pitch;
@@ -50,8 +48,7 @@ struct _sp0250_state
 	UINT8 fifo[15];
 	int fifo_pos;
 
-	const device_config *device;
-	void (*drq)(const device_config *device, int state);
+	void (*drq)(int state);
 
 	struct
 	{
@@ -59,15 +56,6 @@ struct _sp0250_state
 		INT16 z1, z2;
 	} filter[6];
 };
-
-INLINE sp0250_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_SP0250);
-	return (sp0250_state *)device->token;
-}
 
 
 static UINT16 sp0250_ga(UINT8 v)
@@ -96,7 +84,7 @@ static INT16 sp0250_gc(UINT8 v)
 	return res;
 }
 
-static void sp0250_load_values(sp0250_state *sp)
+static void sp0250_load_values(struct sp0250 *sp)
 {
 	int f;
 
@@ -118,8 +106,7 @@ static void sp0250_load_values(sp0250_state *sp)
 	sp->filter[5].B = sp0250_gc(sp->fifo[13]);
 	sp->filter[5].F = sp0250_gc(sp->fifo[14]);
 	sp->fifo_pos = 0;
-	if (sp->drq != NULL)
-		sp->drq(sp->device, ASSERT_LINE);
+	sp->drq(ASSERT_LINE);
 
 	sp->pcount = 0;
 	sp->rcount = 0;
@@ -132,16 +119,16 @@ static void sp0250_load_values(sp0250_state *sp)
 
 static TIMER_CALLBACK( sp0250_timer_tick )
 {
-	sp0250_state *sp = (sp0250_state *)ptr;
+	struct sp0250 *sp = ptr;
 	stream_update(sp->stream);
 }
 
-static STREAM_UPDATE( sp0250_update )
+static void sp0250_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	sp0250_state *sp = (sp0250_state *)param;
-	stream_sample_t *output = outputs[0];
+	struct sp0250 *sp = param;
+	stream_sample_t *output = buffer[0];
 	int i;
-	for (i = 0; i < samples; i++)
+	for (i = 0; i < length; i++)
 	{
 		if (sp->playing)
 		{
@@ -203,44 +190,33 @@ static STREAM_UPDATE( sp0250_update )
 }
 
 
-static DEVICE_START( sp0250 )
+static void *sp0250_start(int sndindex, int clock, const void *config)
 {
-	const struct sp0250_interface *intf = (const struct sp0250_interface *)device->static_config;
-	sp0250_state *sp = get_safe_token(device);
+	const struct sp0250_interface *intf = config;
+	struct sp0250 *sp;
 
-	sp->device = device;
+	sp = auto_malloc(sizeof(*sp));
+	memset(sp, 0, sizeof(*sp));
 	sp->RNG = 1;
-	sp->drq = (intf != NULL) ? intf->drq_callback : NULL;
-	if (sp->drq != NULL)
-	{
-		sp->drq(sp->device, ASSERT_LINE);
-		timer_pulse(device->machine, attotime_mul(ATTOTIME_IN_HZ(device->clock), CLOCK_DIVIDER), sp, 0, sp0250_timer_tick);
-	}
+	sp->drq = intf->drq_callback;
+	sp->drq(ASSERT_LINE);
+	timer_pulse(attotime_mul(ATTOTIME_IN_HZ(clock), CLOCK_DIVIDER), sp, 0, sp0250_timer_tick);
 
-	sp->stream = stream_create(device, 0, 1, device->clock / CLOCK_DIVIDER, sp, sp0250_update);
+	sp->stream = stream_create(0, 1, clock / CLOCK_DIVIDER, sp, sp0250_update);
+
+	return sp;
 }
 
 
-WRITE8_DEVICE_HANDLER( sp0250_w )
+WRITE8_HANDLER( sp0250_w )
 {
-	sp0250_state *sp = get_safe_token(device);
-	stream_update(sp->stream);
+	struct sp0250 *sp = sndti_token(SOUND_SP0250, 0);
 	if (sp->fifo_pos != 15)
 	{
 		sp->fifo[sp->fifo_pos++] = data;
-		if (sp->fifo_pos == 15 && sp->drq != NULL)
-			sp->drq(sp->device, CLEAR_LINE);
+		if (sp->fifo_pos == 15)
+			sp->drq(CLEAR_LINE);
 	}
-	else
-		logerror("%s: overflow SP0250 FIFO\n", cpuexec_describe_context(device->machine));
-}
-
-
-UINT8 sp0250_drq_r(const device_config *device)
-{
-	sp0250_state *sp = get_safe_token(device);
-	stream_update(sp->stream);
-	return (sp->fifo_pos == 15) ? CLEAR_LINE : ASSERT_LINE;
 }
 
 
@@ -249,24 +225,33 @@ UINT8 sp0250_drq_r(const device_config *device)
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( sp0250 )
+static void sp0250_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void sp0250_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(sp0250_state); 				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( sp0250 );			break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = sp0250_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = sp0250_start;				break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "SP0250");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "GI speech");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.1");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "SP0250";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "GI speech";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.1";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

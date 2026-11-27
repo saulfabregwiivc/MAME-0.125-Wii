@@ -5,7 +5,6 @@
  *
  *****************************************************************************/
 
-
 /* 65ce02 flags */
 #define F_C	0x01
 #define F_Z	0x02
@@ -17,53 +16,56 @@
 #define F_N	0x80
 
 /* some shortcuts for improved readability */
-#define A	cpustate->a
-#define X	cpustate->x
-#define Y	cpustate->y
-#define P	cpustate->p
-#define Z	cpustate->z
-#define B	cpustate->zp.b.h
-#define SW	cpustate->sp.w.l
-#define SPL	cpustate->sp.b.l
-#define SPH	cpustate->sp.b.h
-#define SPD	cpustate->sp.d
+#define A	m65ce02.a
+#define X	m65ce02.x
+#define Y	m65ce02.y
+#define P	m65ce02.p
+#define Z	m65ce02.z
+#define B	m65ce02.zp.b.h
+#define SW	m65ce02.sp.w.l
+#define SPL	m65ce02.sp.b.l
+#define SPH	m65ce02.sp.b.h
+#define SPD	m65ce02.sp.d
 
-#define NZ	cpustate->nz
+#define NZ	m65ce02.nz
 
-#define EAL	cpustate->ea.b.l
-#define EAH	cpustate->ea.b.h
-#define EAW	cpustate->ea.w.l
-#define EAD	cpustate->ea.d
+#define EAL	m65ce02.ea.b.l
+#define EAH	m65ce02.ea.b.h
+#define EAW	m65ce02.ea.w.l
+#define EAD	m65ce02.ea.d
 
-#define ZPL	cpustate->zp.b.l
-#define ZPH	cpustate->zp.b.h
-#define ZPW	cpustate->zp.w.l
-#define ZPD	cpustate->zp.d
+#define ZPL	m65ce02.zp.b.l
+#define ZPH	m65ce02.zp.b.h
+#define ZPW	m65ce02.zp.w.l
+#define ZPD	m65ce02.zp.d
 
-#define PCL	cpustate->pc.b.l
-#define PCH	cpustate->pc.b.h
-#define PCW	cpustate->pc.w.l
-#define PCD	cpustate->pc.d
+#define PCL	m65ce02.pc.b.l
+#define PCH	m65ce02.pc.b.h
+#define PCW	m65ce02.pc.w.l
+#define PCD	m65ce02.pc.d
 
-#define PPC	cpustate->ppc.d
+#define PPC	m65ce02.ppc.d
 
-#define RDMEM_ID(a)		cpustate->rdmem_id(cpustate->space, a)
-#define WRMEM_ID(a,d)	cpustate->wrmem_id(cpustate->space, a, d)
+#define RDMEM_ID	m65ce02.rdmem_id
+#define WRMEM_ID	m65ce02.wrmem_id
 
-#define IRQ_STATE	cpustate->irq_state
-#define AFTER_CLI	cpustate->after_cli
+#define IRQ_STATE	m65ce02.irq_state
+#define AFTER_CLI	m65ce02.after_cli
+
+#define CHANGE_PC	change_pc(PCD)
 
 /***************************************************************
  *  RDOP    read an opcode
  ***************************************************************/
-#define RDOP()	memory_decrypted_read_byte(cpustate->space, PCW++); cpustate->icount -= 1
+#define RDOP()	cpu_readop(PCW++); m65ce02_ICount -= 1
 
 /***************************************************************
  *  RDOPARG read an opcode argument
  ***************************************************************/
-#define RDOPARG()	memory_raw_read_byte(cpustate->space, PCW++); cpustate->icount -= 1
+#define RDOPARG()	cpu_readop_arg(PCW++); m65ce02_ICount -= 1
 
-#define PEEK_OP()	memory_decrypted_read_byte(cpustate->space, PCW)
+#define PEEK_OP()	cpu_readop(PCW)
 
-#define RDMEM(addr)			memory_read_byte_8le(cpustate->space, addr); cpustate->icount -= 1
-#define WRMEM(addr,data)	memory_write_byte_8le(cpustate->space, addr,data); cpustate->icount -= 1
+#define RDMEM(addr)			program_read_byte_8le(addr); m65ce02_ICount -= 1
+#define WRMEM(addr,data)	program_write_byte_8le(addr,data); m65ce02_ICount -= 1
+

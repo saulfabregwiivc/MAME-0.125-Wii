@@ -59,7 +59,7 @@ Dip sw.2
 */
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
+#include "deprecat.h"
 
 static UINT16 littlerb_vdp_address_low;
 static UINT16 littlerb_vdp_address_high;
@@ -78,7 +78,7 @@ static UINT16* littlerb_region3;
 static UINT16* littlerb_region4;
 
 
-static void littlerb_data_write(running_machine *machine, UINT16 data)
+static void littlerb_data_write(UINT16 data)
 {
 	UINT32 addr = littlerb_write_address>>4; // is this right? should we shift?
 
@@ -105,7 +105,7 @@ static void littlerb_data_write(running_machine *machine, UINT16 data)
 			r = littlerb_region2[x+1];
 			g = littlerb_region2[x+2];
 
-			palette_set_color(machine,x/3,MAKE_RGB(r,g,b));
+			palette_set_color(Machine,x/3,MAKE_RGB(r,g,b));
 		}
 
 
@@ -141,8 +141,6 @@ static void littlerb_recalc_address(void)
 
 static READ16_HANDLER( littlerb_vdp_r )
 {
-	logerror("%06x littlerb_vdp_r offs %04x mask %04x\n", cpu_get_pc(space->cpu), offset, mem_mask);
-
 	switch (offset)
 	{
 		case 0:
@@ -161,45 +159,8 @@ static READ16_HANDLER( littlerb_vdp_r )
 	return -1;
 }
 
-static int type2_writes = 0;
-static UINT32 lasttype2pc = 0;
 static WRITE16_HANDLER( littlerb_vdp_w )
 {
-
-	if (offset!=2)
-	{
-		if (type2_writes)
-		{
-			if (type2_writes>2)
-			{
-				logerror("******************************* BIG WRITE OCCURRED BEFORE THIS!!! ****************************\n");
-			}
-
-			logerror("~%06x previously wrote %08x data bytes\n", lasttype2pc, type2_writes*2);
-			type2_writes = 0;
-		}
-
-		logerror("%06x littlerb_vdp_w offs %04x data %04x mask %04x\n", cpu_get_pc(space->cpu), offset, data, mem_mask);
-	}
-	else
-	{
-		if (mem_mask==0xffff)
-		{
-			if (type2_writes==0)
-			{
-				logerror("data write started %06x %04x data %04x mask %04x\n", cpu_get_pc(space->cpu), offset, data, mem_mask);
-			}
-
-			type2_writes++;
-			lasttype2pc = cpu_get_pc(space->cpu);
-		}
-		else
-		{
-			logerror("xxx %06x littlerb_vdp_w offs %04x data %04x mask %04x\n", cpu_get_pc(space->cpu), offset, data, mem_mask);
-		}
-	}
-
-
 	switch (offset)
 	{
 		case 0:
@@ -214,7 +175,7 @@ static WRITE16_HANDLER( littlerb_vdp_w )
 
 
 		case 2:
-		littlerb_data_write(space->machine, data);
+		littlerb_data_write(data);
 		break;
 
 		case 3:
@@ -232,11 +193,11 @@ static ADDRESS_MAP_START( littlerb_main, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x060004, 0x060007) AM_WRITENOP
 	AM_RANGE(0x000000, 0x0fffff) AM_ROM
 	AM_RANGE(0x200000, 0x203fff) AM_RAM // main ram?
-	AM_RANGE(0x7c0000, 0x7c0001) AM_READ_PORT("DSW")
-	AM_RANGE(0x7e0000, 0x7e0001) AM_READ_PORT("P1")
-	AM_RANGE(0x7e0002, 0x7e0003) AM_READ_PORT("P2")
+	AM_RANGE(0x7c0000, 0x7c0001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x7e0000, 0x7e0001) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x7e0002, 0x7e0003) AM_READ(input_port_2_word_r)
 	AM_RANGE(0x700000, 0x700007) AM_READ(littlerb_vdp_r) AM_WRITE(littlerb_vdp_w)
-	AM_RANGE(0x780000, 0x780001) AM_WRITENOP
+	AM_RANGE(0x780000, 0x780001) AM_WRITE(SMH_NOP)
 
 	/* below are fake.. just to see the data */
 	AM_RANGE(0xc00000, 0xc7ffff) AM_RAM AM_BASE(&littlerb_region1)
@@ -251,7 +212,7 @@ ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( littlerb )
-	PORT_START("DSW")	/* 16bit */
+	PORT_START	/* 16bit */
 	PORT_DIPNAME( 0x0003, 0x0001, DEF_STR( Lives ) )
 	PORT_DIPSETTING(      0x0003, "2" )
 	PORT_DIPSETTING(      0x0001, "3" )
@@ -300,7 +261,7 @@ static INPUT_PORTS_START( littlerb )
 	PORT_DIPSETTING(      0x8000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
 
-	PORT_START("P1")	/* 16bit */
+	PORT_START	/* 16bit */
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(1)
@@ -320,7 +281,7 @@ static INPUT_PORTS_START( littlerb )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("P2")	/* 16bit */
+	PORT_START	/* 16bit */
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(2)
@@ -378,7 +339,7 @@ static VIDEO_UPDATE(littlerb)
 	int x,y,offs, code;
 	int xsize,ysize;
 	UINT16* spriteregion = &littlerb_region4[0x400];
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	/* the spriteram format is something like this .. */
 	for (offs=0x26/2;offs<0xc00;offs+=6) // start at 00x26?
@@ -398,19 +359,13 @@ static VIDEO_UPDATE(littlerb)
 	return 0;
 }
 
-static INTERRUPT_GEN( littlerb )
-{
-	logerror("IRQ\n");
-	cpu_set_input_line(device, 4, HOLD_LINE);
-}
-
 static MACHINE_DRIVER_START( littlerb )
-	MDRV_CPU_ADD("maincpu", M68000, 12000000)
-	MDRV_CPU_PROGRAM_MAP(littlerb_main)
-	MDRV_CPU_VBLANK_INT("screen", littlerb)
+	MDRV_CPU_ADD(M68000, 12000000)
+	MDRV_CPU_PROGRAM_MAP(littlerb_main, 0)
+	MDRV_CPU_VBLANK_INT("main", irq4_line_hold)
 
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -424,11 +379,11 @@ static MACHINE_DRIVER_START( littlerb )
 MACHINE_DRIVER_END
 
 ROM_START( littlerb )
-	ROM_REGION( 0x100000, "maincpu", 0 ) /* 68000 Code */
+	ROM_REGION( 0x100000, REGION_CPU1, 0 ) /* 68000 Code */
 	ROM_LOAD16_BYTE( "roma.u53", 0x00001, 0x80000, CRC(172fbc13) SHA1(cd165ca0d0546e2634cf182dc98004cbfb02cf9f) )
 	ROM_LOAD16_BYTE( "romb.u29", 0x00000, 0x80000, CRC(b2fb1d61) SHA1(9a9d7176c241928d07af651e5f7f21d4f019701d) )
 
-		ROM_REGION( 0x80000, "samples", 0 ) /* sound samples */
+		ROM_REGION( 0x80000, REGION_SOUND1, 0 ) /* sound samples */
 	ROM_LOAD16_BYTE( "romc.u26", 0x00001, 0x40000, CRC(f193c5b6) SHA1(95548a40e2b5064c558b36cabbf507d23678b1b2) )
 	ROM_LOAD16_BYTE( "romd.u32", 0x00000, 0x40000, CRC(d6b81583) SHA1(b7a63d18a41ccac4d3db9211de0b0cdbc914317a) )
 ROM_END

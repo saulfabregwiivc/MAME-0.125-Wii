@@ -7,72 +7,52 @@
 
 **********************************************************************/
 
-#ifndef __6526CIA_H__
-#define __6526CIA_H__
+#ifndef _6526CIA_H_
+#define _6526CIA_H_
 
-#include "devcb.h"
-
-
-/***************************************************************************
-    MACROS
-***************************************************************************/
-
-#define CIA6526R1		DEVICE_GET_INFO_NAME(cia6526r1)
-#define CIA6526R2		DEVICE_GET_INFO_NAME(cia6526r1)
-#define CIA8520			DEVICE_GET_INFO_NAME(cia8520)
-
-#define MDRV_CIA6526_ADD(_tag, _variant, _clock, _config) \
-	MDRV_DEVICE_ADD(_tag, _variant, _clock) \
-	MDRV_DEVICE_CONFIG(_config)
-
-#define MDRV_CIA8520_ADD(_tag, _clock, _config) \
-	MDRV_DEVICE_ADD(_tag, CIA8520, _clock) \
-	MDRV_DEVICE_CONFIG(_config)
-
-
-
-/***************************************************************************
-    TYPE DEFINITIONS
-***************************************************************************/
+typedef enum
+{
+	CIA6526,
+	CIA8520
+} cia_type_t;
 
 typedef struct _cia6526_interface cia6526_interface;
 struct _cia6526_interface
 {
-	devcb_write_line irq_func;
-	devcb_write_line pc_func;
-
+	cia_type_t type;
+	void (*irq_func)(int state);
+	int clock;
 	int tod_clock;
 
 	struct
 	{
-		devcb_read8 read;
-		devcb_write8 write;
+		UINT8	(*read)(void);
+		void	(*write)(UINT8);
 	} port[2];
 };
 
-
-/***************************************************************************
-    FUNCTION PROTOTYPES
-***************************************************************************/
-
-DEVICE_GET_INFO(cia6526r1);
-DEVICE_GET_INFO(cia6526r2);
-DEVICE_GET_INFO(cia8520);
-
-/* configuration */
-void cia_set_port_mask_value(const device_config *device, int port, int data);
+/* configuration and reset */
+void cia_config(int which, const cia6526_interface *intf);
+void cia_reset(void);
 
 /* reading and writing */
-READ8_DEVICE_HANDLER( cia_r );
-WRITE8_DEVICE_HANDLER( cia_w );
-void cia_clock_tod(const device_config *device);
-void cia_issue_index(const device_config *device);
-void cia_set_input_cnt(const device_config *device, int data);
-void cia_set_input_sp(const device_config *device, int data);
+UINT8 cia_read(int which, offs_t offset);
+void cia_write(int which, offs_t offset, UINT8 data);
+void cia_clock_tod(int which);
+void cia_issue_index(int which);
+void cia_set_input_cnt(int which, int data);
+void cia_set_input_sp(int which, int data);
 
 /* accessors */
-UINT8 cia_get_output_a(const device_config *device);
-UINT8 cia_get_output_b(const device_config *device);
-int cia_get_irq(const device_config *device);
+UINT8 cia_get_output_a(int which);
+UINT8 cia_get_output_b(int which);
+int cia_get_irq(int which);
 
-#endif /* __6526CIA_H__ */
+/* standard handlers */
+READ8_HANDLER( cia_0_r );
+READ8_HANDLER( cia_1_r );
+
+WRITE8_HANDLER( cia_0_w );
+WRITE8_HANDLER( cia_1_w );
+
+#endif /* _6526CIA_H_ */

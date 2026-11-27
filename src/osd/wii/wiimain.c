@@ -140,7 +140,7 @@ int main(int argc, char *argv[])
 void osd_init(running_machine *machine)
 {
 	current_machine = machine;
-	our_target = render_target_alloc(current_machine, NULL, 0);
+	our_target = render_target_alloc(NULL, 0);
 
 	if (our_target == NULL)
 		fatalerror("Error creating render target");
@@ -158,7 +158,7 @@ void osd_init(running_machine *machine)
 //  osd_wait_for_debugger
 //============================================================
 
-void osd_wait_for_debugger(const device_config *device, int firststop)
+void osd_wait_for_debugger(void)
 {
 	// we don't have a debugger, so we just return here
 }
@@ -186,10 +186,10 @@ void osd_update(running_machine *machine, int skip_redraw)
 
 
 //============================================================
-//  osd_customize_input_type_list
+//  osd_customize_inputport_list
 //============================================================
 
-void osd_customize_input_type_list(input_type_desc *typelist)
+void osd_customize_inputport_list(input_port_default_entry *defaults)
 {
 	// This function is called on startup, before reading the
 	// configuration from disk. Scan the list, and change the

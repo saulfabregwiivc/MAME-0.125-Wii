@@ -2,7 +2,6 @@
 #include "sound/vlm5030.h"
 #include "sound/msm5205.h"
 #include "sound/sn76496.h"
-#include "includes/trackfld.h"
 
 
 #define TIMER_RATE (4096/4)
@@ -23,42 +22,45 @@ static int SN76496_latch;
 
 READ8_HANDLER( trackfld_sh_timer_r )
 {
-    UINT32 clock = cpu_get_total_cycles(space->cpu) / TIMER_RATE;
+    UINT32 clock = activecpu_gettotalcycles() / TIMER_RATE;
 
     return clock & 0xF;
 }
 
-READ8_DEVICE_HANDLER( trackfld_speech_r )
+READ8_HANDLER( trackfld_speech_r )
 {
-    return vlm5030_bsy(device) ? 0x10 : 0;
+    return VLM5030_BSY() ? 0x10 : 0;
 }
 
 static int last_addr = 0;
 
-WRITE8_DEVICE_HANDLER( trackfld_sound_w )
+WRITE8_HANDLER( trackfld_sound_w )
 {
-   int changes = offset^last_addr;
-   /* A7 = data enable for VLM5030 (don't care )          */
-   /* A8 = STA pin (1->0 data data  , 0->1 start speech   */
-   /* A9 = RST pin 1=reset                                */
+    if( (offset & 0x07) == 0x03 )
+    {
+        int changes = offset^last_addr;
+        /* A7 = data enable for VLM5030 (don't care )          */
+        /* A8 = STA pin (1->0 data data  , 0->1 start speech   */
+        /* A9 = RST pin 1=reset                                */
 
-   /* A8 VLM5030 ST pin */
-   if( changes & 0x100 )
-       vlm5030_st( device, offset&0x100 );
-   /* A9 VLM5030 RST pin */
-   if( changes & 0x200 )
-       vlm5030_rst( device, offset&0x200 );
+        /* A8 VLM5030 ST pin */
+        if( changes & 0x100 )
+            VLM5030_ST( offset&0x100 );
+        /* A9 VLM5030 RST pin */
+        if( changes & 0x200 )
+            VLM5030_RST( offset&0x200 );
+    }
     last_addr = offset;
 }
 
 READ8_HANDLER( hyperspt_sh_timer_r )
 {
-    UINT32 clock = cpu_get_total_cycles(space->cpu) / TIMER_RATE;
+    UINT32 clock = activecpu_gettotalcycles() / TIMER_RATE;
 
-    return (clock & 0x3) | (vlm5030_bsy(devtag_get_device(space->machine, "vlm"))? 0x04 : 0);
+    return (clock & 0x3) | (VLM5030_BSY()? 0x04 : 0);
 }
 
-WRITE8_DEVICE_HANDLER( hyperspt_sound_w )
+WRITE8_HANDLER( hyperspt_sound_w )
 {
     int changes = offset^last_addr;
     /* A3 = data enable for VLM5030 (don't care )          */
@@ -70,10 +72,10 @@ WRITE8_DEVICE_HANDLER( hyperspt_sound_w )
 
     /* A4 VLM5030 ST pin */
     if( changes & 0x10 )
-        vlm5030_st( device, offset&0x10 );
+        VLM5030_ST( offset&0x10 );
     /* A5 VLM5030 RST pin */
     if( changes & 0x20 )
-        vlm5030_rst( device, offset&0x20 );
+        VLM5030_RST( offset&0x20 );
 
     last_addr = offset;
 }
@@ -87,7 +89,7 @@ WRITE8_HANDLER( konami_sh_irqtrigger_w )
     if (last == 0 && data)
     {
         /* setting bit 0 low then high triggers IRQ on the sound CPU */
-        cputag_set_input_line_and_vector(space->machine, "audiocpu", 0, HOLD_LINE, 0xff);
+        cpunum_set_input_line_and_vector(machine, 1,0,HOLD_LINE,0xff);
     }
 
     last = data;
@@ -100,7 +102,30 @@ WRITE8_HANDLER( konami_SN76496_latch_w )
 }
 
 
-WRITE8_DEVICE_HANDLER( konami_SN76496_w )
+WRITE8_HANDLER( konami_SN76496_0_w )
 {
-    sn76496_w(device, offset, SN76496_latch);
+    SN76496_0_w(machine, offset, SN76496_latch);
+}
+
+
+
+
+READ8_HANDLER( hyprolyb_speech_r )
+{
+	return 0x00;
+//    return ADPCM_playing(0) ? 0x10 : 0x00;
+}
+
+WRITE8_HANDLER( hyprolyb_ADPCM_data_w )
+{
+    int cmd,start,end;
+    UINT8 *RAM = memory_region(REGION_CPU3);
+
+
+    /* simulate the operation of the 6802 */
+    cmd = RAM[0xfe01 + data] + 256 * RAM[0xfe00 + data];
+    start = RAM[cmd + 1] + 256 * RAM[cmd];
+    end = RAM[cmd + 3] + 256 * RAM[cmd + 2];
+//    if (end > start)
+  //      ADPCM_play(0,start,(end - start)*2);
 }

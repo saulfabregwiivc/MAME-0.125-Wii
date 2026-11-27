@@ -38,12 +38,14 @@ also has a DSP;
  -shadow effects;
  -global rgb brightness control,separate for every plane;
 
+this hardware comes above hell on the great list of hellish things as far as emulation goes anyway ;-)
+
 Memory map:
 -----------
 
 0x00000000, 0x0007ffff  BIOS ROM
 0x00080000, 0x000fffff  Unused
-0x00100000, 0x0010007f  SMPC
+0x00100000, 0x00100080  SMPC
 0x00100080, 0x0017ffff  Unused
 0x00180000, 0x0018ffff  Back Up Ram
 0x00190000, 0x001fffff  Unused
@@ -84,17 +86,19 @@ ToDo / Notes:
 -To enter into an Advanced Test Mode,keep pressed the Test Button (F2) on the start-up.
 
 (Main issues)
--IRQs: some games have some issues with timing accurate IRQs,check/fix all of them.
+-complete the Master/Slave communication.
+-clean up the IC13 rom loading.
 -Clean-ups and split the various chips(SCU,SMPC)into their respective files.
--CD block:complete it.
--The Cart-Dev mode hangs even with the -dev bios,I would like to see what it does on the real HW.
--IC13 games on the bios dev doesn't even load the cartridge / crashes the emulation at start-up,
- rom rearrange needed?
+-CD block:complete it & add proper CD image support into MAME.
+-the Cart-Dev mode...we need the proper ST-V Cart-Dev bios to be dumped in order to
+ make this work,but probably this will never be done...
+-fix some strange sound cpu memory accesses,there are various issues about this.
 -finish the DSP core.
+-Complete the window system in VDP2 (Still in progress).
 -Add the RS232c interface (serial port),needed by fhboxers.
 -(PCB owners) check if the clocks documented in the manuals are really right for ST-V.
 -SCSP to master irq: see if there is a sound cpu mask bit.
--Does the cpu_set_clock really works?Investigate.
+-Does the cpunum_set_clock really works?Investigate.
 -We need to check every game if can be completed or there are any hanging/crash/protection
  issues on them.
 -Memo: Some tests done on the original & working PCB,to be implemented:
@@ -108,61 +112,76 @@ ToDo / Notes:
   It rotates clockwise IIRC.Also the ST-V logo when the game is in Multi mode rotates too.
  -The MIDI communication check fails even on a ST-V board,somebody needs to check if there
   is a MIDI port on the real PCB...
--All games except shienryu: add default eeprom if necessary (1P/3P games for example).
--Video emulation bugs: check stvvdp2.c file.
 
 (per-game issues)
--stress: accesses the Sound Memory Expansion Area (0x05a00000-0x05afffff), unknown purpose;
 -groovef: hangs soon after loaded,caused by two memory addresses in the Work RAM-H range.
  Kludged for now to work.
--smleague / finlarch: it randomly hangs / crashes,it works if you use a ridiculous MDRV_INTERLEAVE number,might need strict
- SH-2 synching.
 -various: find idle skip if possible.
--suikoenb/shanhigw + others: why do we get 2 credits on startup? Cause might be by a communication with the M68k
+-suikoenb/shanhigw + others: why do we get 2 credits on startup with sound enabled?
 -colmns97/puyosun/mausuke/cotton2/cottonbm: interrupt issues? we can't check the SCU mask
  on SMPC or controls fail
 -mausuke/bakubaku/grdforce: need to sort out transparency on the colour mapped sprites
--bakubaku: sound part is largely incomplete,caused by a tight loop at location PC=1048 of the sound cpu part.
--myfairld: Apparently this game gives a black screen (either test mode and in-game mode),but let it wait for about
- 10 seconds and the game will load everything.This is because of a hellishly slow m68k sub-routine located at 54c2.
- Likely to not be a bug but an in-game design issue.
--myfairld: Micronet programmers had the "great" idea to *not* use the ST-V input standards,infact
+-bakubaku: no sound? Caused by missing irq?
+-myfairld: Doesn't work with -sound enabled because of a sound ram check at relative
+ addresses of $700/$710/$720/$730,so I'm not removing the NOT_WORKING flag due of that.Also
+ Micronet programmers had the "great" idea to *not* use the ST-V input standards,infact
  joystick panel is mapped with input_port(10) instead of input_port(2),so for now use
  the mahjong panel instead.
--danchih: hanafuda panel doesn't work.
+-kiwames: the VDP1 sprites refresh is too slow,causing the "Draw by request" mode to
+ flicker.Moved back to default ATM...
+-pblbeach: Sprites are offset, because it doesn't clear vdp1 local coordinates set by bios,
+ I guess that they are cleared when some vdp1 register is written (kludged for now)
 -decathlt: Is currently using a strange protection DMA abus control,and it uses some sort of RLE
  compression/encryption that serves as a gfxdecode.
--findlove: controls doesn't work? Playing with the debugger at location $6063720 it makes it get furter,but controls
- still doesn't work,missing irq?
+-vmahjong: the vdp1 textures are too dark(women).
+-findlove: controls doesn't work?
+-Weird design choices:
+ introdon: has the working button as BUTTON2 and not BUTTON1
+ batmanfr: BUTTON1 isn't used at all.
+-seabass: Player sprite is corrupt/missing during movements,caused
+ by incomplete framebuffer switching.
+-sss: Missing backgrounds during gameplay. <- seems just too dark (night),probably
+ just the positioning isn't correct...
+-elandore: Polygons structures/textures aren't right in gameplay,known as protection
+ for the humans structures,imperfect VDP1 emulation for the dragons.
+-hanagumi: ending screens have corrupt graphics. (*untested*)
 -batmanfr: Missing sound,caused by an extra ADSP chip which is on the cart.The CPU is a
  ADSP-2181,and it's the same used by NBA Jam Extreme (ZN game).
+-twcup98: missing Tecmo logo
 -vfremix: when you play Akira, there is a problem with third match: game doesn't upload all textures
  and tiles and doesn't enable display, although gameplay is normal - wait a while to get back
- to title screen after losing a match
+ to title screen after loosing a match
 -sokyugrt: gameplay seems to be not smooth, timing?
+-kiwames: hangs on title screen
 -seabass: crashes in stvcd.c - there is no CD and we report than we have one, and game tries
  to read something, however it doesn't do it after nvram is deleted?
--Protection issues:
- \-ffreveng: boot vectors;
- \-decathlt: in-game graphics;
- \-elandore: human / dragons textures;
- \-twcup98: tecmo logo / sprite movements;
- \-astrass: text layer (kludged for now);
-
+-Here's the list of unmapped read/writes:
+*<all games>
+cpu #0 (PC=0000365C): unmapped program memory dword write to 057FFFFC = 000D0000 & FFFF0000
+cpu #0 (PC=00003654): unmapped program memory dword write to 057FFFFC = 000C0000 & FFFF0000
+*bakubaku:
+cpu #0 (PC=0601022E): unmapped program memory dword write to 02000000 = 00000000 & FFFFFFFF
+cpu #0 (PC=0601023A): unmapped program memory dword write to 02000000 = 00000000 & FFFFFFFF
 
 */
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
+#include "deprecat.h"
 #include "machine/eeprom.h"
 #include "cpu/sh2/sh2.h"
 #include "machine/stvcd.h"
 #include "machine/scudsp.h"
 #include "sound/scsp.h"
 #include "machine/stvprot.h"
-#include "includes/stv.h"
+
+extern UINT32* stv_vdp2_regs;
+extern UINT32* stv_vdp2_vram;
+extern UINT32* stv_vdp2_cram;
+extern UINT32* stv_vdp1_vram;
 
 #define USE_SLAVE 1
+/*Enable the following to play 'myfairld' without using the -nosound switch.*/
+#define UGLY_SOUND_HACK 0
 
 #ifdef MAME_DEBUG
 #define LOG_CDB  0
@@ -180,7 +199,51 @@ ToDo / Notes:
 
 #define MASTER_CLOCK_352 57272800
 #define MASTER_CLOCK_320 53748200
-#define PIXEL_CLOCK 50160000/2/4 /*hand-tuned to match fps ~59.82*/
+
+/* stvinit.c */
+DRIVER_INIT( ic13 );
+NVRAM_HANDLER( stv );
+void install_stvbios_speedups(running_machine *machine);
+DRIVER_INIT(bakubaku);
+DRIVER_INIT(mausuke);
+DRIVER_INIT(puyosun);
+DRIVER_INIT(shienryu);
+DRIVER_INIT(prikura);
+DRIVER_INIT(hanagumi);
+DRIVER_INIT(cottonbm);
+DRIVER_INIT(cotton2);
+DRIVER_INIT(fhboxers);
+DRIVER_INIT(dnmtdeka);
+DRIVER_INIT(groovef);
+DRIVER_INIT(danchih);
+DRIVER_INIT(astrass);
+DRIVER_INIT(thunt);
+DRIVER_INIT(grdforce);
+DRIVER_INIT(batmanfr);
+DRIVER_INIT(winterht);
+DRIVER_INIT(seabass);
+DRIVER_INIT(vfremix);
+DRIVER_INIT(diehard);
+DRIVER_INIT(sss);
+DRIVER_INIT(othellos);
+DRIVER_INIT(sasissu);
+DRIVER_INIT(gaxeduel);
+DRIVER_INIT(suikoenb);
+DRIVER_INIT(sokyugrt);
+DRIVER_INIT(znpwfv);
+DRIVER_INIT(twcup98);
+DRIVER_INIT(smleague);
+DRIVER_INIT(maruchan);
+DRIVER_INIT(sandor);
+DRIVER_INIT(colmns97);
+DRIVER_INIT(pblbeach);
+DRIVER_INIT(shanhigw);
+DRIVER_INIT(finlarch);
+DRIVER_INIT(elandore);
+DRIVER_INIT(rsgun);
+DRIVER_INIT(ffreveng);
+DRIVER_INIT(decathlt);
+DRIVER_INIT(nameclv3);
 
 /**************************************************************************************/
 /*to be added into a stv Header file,remember to remove all the static...*/
@@ -191,12 +254,13 @@ static UINT8 *smpc_ram;
 UINT32* stv_workram_l;
 UINT32* stv_workram_h;
 static UINT32* stv_backupram;
+extern UINT32* stv_scu;
 static UINT32* ioga;
 static UINT16* scsp_regs;
 static UINT16* sound_ram;
 
+int stv_vblank,stv_hblank;
 int stv_enable_slave_sh2;
-/*VDP2 stuff*/
 /*SMPC stuff*/
 static UINT8 NMI_reset;
 static void system_reset(void);
@@ -221,40 +285,23 @@ static INT32  scu_size_0,		/* Transfer DMA size lv 0*/
 			  scu_size_1,		/* lv 1*/
 			  scu_size_2;		/* lv 2*/
 
-static struct
-{
-	UINT8 vblank_out;
-	UINT8 vblank_in;
-	UINT8 hblank_in;
-	UINT8 timer_0;
-	UINT8 timer_1;
-	UINT8 dsp_end;
-	UINT8 sound_req;
-	UINT8 smpc;
-	UINT8 pad;
-	UINT8 dma_end[3];
-	UINT8 dma_ill;
-	UINT8 vdp1_end;
-	UINT8 abus;
-}stv_irq;
-
-static void dma_direct_lv0(const address_space *space);	/*DMA level 0 direct transfer function*/
-static void dma_direct_lv1(const address_space *space);   /*DMA level 1 direct transfer function*/
-static void dma_direct_lv2(const address_space *space);   /*DMA level 2 direct transfer function*/
-static void dma_indirect_lv0(const address_space *space); /*DMA level 0 indirect transfer function*/
-static void dma_indirect_lv1(const address_space *space); /*DMA level 1 indirect transfer function*/
-static void dma_indirect_lv2(const address_space *space); /*DMA level 2 indirect transfer function*/
+static void dma_direct_lv0(void);	/*DMA level 0 direct transfer function*/
+static void dma_direct_lv1(void);   /*DMA level 1 direct transfer function*/
+static void dma_direct_lv2(void);   /*DMA level 2 direct transfer function*/
+static void dma_indirect_lv0(void); /*DMA level 0 indirect transfer function*/
+static void dma_indirect_lv1(void); /*DMA level 1 indirect transfer function*/
+static void dma_indirect_lv2(void); /*DMA level 2 indirect transfer function*/
 
 
 int minit_boost,sinit_boost;
 attotime minit_boost_timeslice, sinit_boost_timeslice;
 
-//static int scanline;
+static int scanline;
 
 
 /*A-Bus IRQ checks,where they could be located these?*/
-#define ABUSIRQ(_irq_,_vector_) \
-	{ cputag_set_input_line_and_vector(device->machine, "maincpu", _irq_, HOLD_LINE , _vector_); }
+#define ABUSIRQ(_irq_,_vector_,_mask_) \
+	if(!(stv_scu[40] & _mask_)) { cpunum_set_input_line_and_vector(machine, 0, _irq_, HOLD_LINE , _vector_); }
 #if 0
 if(stv_scu[42] & 1)//IRQ ACK
 {
@@ -460,47 +507,47 @@ static void system_reset()
 	/*Order is surely wrong but whatever...*/
 }
 
-static UINT8 stv_SMPC_r8 (const address_space *space, int offset)
+static UINT8 stv_SMPC_r8 (running_machine *machine, int offset)
 {
 	int return_data;
 
 
 	return_data = smpc_ram[offset];
 
-	if (offset == 0x61) // ?? many games need this or the controls don't work
+	if ((offset == 0x61)) // ?? many games need this or the controls don't work
 		return_data = 0x20 ^ 0xff;
 
 	if (offset == 0x75)//PDR1 read
-		return_data = input_port_read(space->machine, "DSW1");
+		return_data = input_port_read_indexed(machine, 0);
 
 	if (offset == 0x77)//PDR2 read
-		return_data=  (0xfe | eeprom_read_bit());
+		return_data=  (0xfe | EEPROM_read_bit());
 
 //  if (offset == 0x33) //country code
-//      return_data = input_port_read(machine, "FAKE");
+//      return_data = input_port_read_indexed(machine, 7);
 
-	if (cpu_get_pc(space->cpu)==0x060020E6) return_data = 0x10;//???
+	if (activecpu_get_pc()==0x060020E6) return_data = 0x10;//???
 
-	//if(LOG_SMPC) logerror ("cpu %s (PC=%08X) SMPC: Read from Byte Offset %02x Returns %02x\n", space->cpu->tag, cpu_get_pc(space->cpu), offset, return_data);
+	//if(LOG_SMPC) logerror ("cpu #%d (PC=%08X) SMPC: Read from Byte Offset %02x Returns %02x\n", cpu_getactivecpu(), activecpu_get_pc(), offset, return_data);
 
 
 	return return_data;
 }
 
-static void stv_SMPC_w8 (const address_space *space, int offset, UINT8 data)
+static void stv_SMPC_w8 (running_machine *machine, int offset, UINT8 data)
 {
 	mame_system_time systime;
 
-	mame_get_base_datetime(space->machine, &systime);
+	mame_get_base_datetime(machine, &systime);
 
 //  if(LOG_SMPC) logerror ("8-bit SMPC Write to Offset %02x with Data %02x\n", offset, data);
 	smpc_ram[offset] = data;
 
 	if(offset == 0x75)
 	{
-		eeprom_set_clock_line((data & 0x08) ? ASSERT_LINE : CLEAR_LINE);
-		eeprom_write_bit(data & 0x10);
-		eeprom_set_cs_line((data & 0x04) ? CLEAR_LINE : ASSERT_LINE);
+		EEPROM_set_clock_line((data & 0x08) ? ASSERT_LINE : CLEAR_LINE);
+		EEPROM_write_bit(data & 0x10);
+		EEPROM_set_cs_line((data & 0x04) ? CLEAR_LINE : ASSERT_LINE);
 
 
 //      if (data & 0x01)
@@ -523,13 +570,13 @@ static void stv_SMPC_w8 (const address_space *space, int offset, UINT8 data)
 		if(!(smpc_ram[0x77] & 0x10))
 		{
 			if(LOG_SMPC) logerror("SMPC: M68k on\n");
-			cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_RESET, CLEAR_LINE);
+			cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, CLEAR_LINE);
 			en_68k = 1;
 		}
 		else
 		{
 			if(LOG_SMPC) logerror("SMPC: M68k off\n");
-			cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_RESET, ASSERT_LINE);
+			cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, ASSERT_LINE);
 			en_68k = 0;
 		}
 		//if(LOG_SMPC) logerror("SMPC: ram [0x77] = %02x\n",smpc_ram[0x77]);
@@ -549,17 +596,17 @@ static void stv_SMPC_w8 (const address_space *space, int offset, UINT8 data)
 			SMPC_CONTROL_MODE_PORT_2;
 	}
 
-	/*TODO: probably this is wrong...*/
 	if(offset == 0x7f)
 	{
 		//enable PAD irq & VDP2 external latch for port 1/2
 		EXLE1 = smpc_ram[0x7f] & 1 ? 1 : 0;
 		EXLE2 = smpc_ram[0x7f] & 2 ? 1 : 0;
 		if(EXLE1 || EXLE2)
-		{
-			//if(LOG_SMPC) logerror ("Interrupt: PAD irq at scanline %04x, Vector 0x48 Level 0x08\n",scanline);
-			cputag_set_input_line_and_vector(space->machine, "maincpu", 8, (stv_irq.pad) ? HOLD_LINE : CLEAR_LINE, 0x48);
-		}
+			if(!(stv_scu[40] & 0x0100)) /*Pad irq*/
+			{
+				if(LOG_SMPC) logerror ("Interrupt: PAD irq at scanline %04x, Vector 0x48 Level 0x08\n",scanline);
+				cpunum_set_input_line_and_vector(machine, 0, 8, HOLD_LINE , 0x48);
+			}
 	}
 
 	if (offset == 0x1f)
@@ -576,21 +623,21 @@ static void stv_SMPC_w8 (const address_space *space, int offset, UINT8 data)
 				smpc_ram[0x5f]=0x02;
 				#if USE_SLAVE
 				stv_enable_slave_sh2 = 1;
-				cputag_set_input_line(space->machine, "slave", INPUT_LINE_RESET, CLEAR_LINE);
+				cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, CLEAR_LINE);
 				#endif
 				break;
 			case 0x03:
 				if(LOG_SMPC) logerror ("SMPC: Slave OFF\n");
 				smpc_ram[0x5f]=0x03;
 				stv_enable_slave_sh2 = 0;
-				cpuexec_trigger(space->machine, 1000);
-				cputag_set_input_line(space->machine, "slave", INPUT_LINE_RESET, ASSERT_LINE);
+				cpu_trigger(machine, 1000);
+				cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, ASSERT_LINE);
 				break;
 			case 0x06:
 				if(LOG_SMPC) logerror ("SMPC: Sound ON\n");
 				/* wrong? */
 				smpc_ram[0x5f]=0x06;
-				cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_RESET, CLEAR_LINE);
+				cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, CLEAR_LINE);
 				break;
 			case 0x07:
 				if(LOG_SMPC) logerror ("SMPC: Sound OFF\n");
@@ -602,24 +649,24 @@ static void stv_SMPC_w8 (const address_space *space, int offset, UINT8 data)
 			case 0x0d:
 				if(LOG_SMPC) logerror ("SMPC: System Reset\n");
 				smpc_ram[0x5f]=0x0d;
-				cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_RESET, PULSE_LINE);
+				cpunum_set_input_line(machine, 0, INPUT_LINE_RESET, PULSE_LINE);
 				system_reset();
 				break;
 			case 0x0e:
 				if(LOG_SMPC) logerror ("SMPC: Change Clock to 352\n");
 				smpc_ram[0x5f]=0x0e;
-				cputag_set_clock(space->machine, "maincpu", MASTER_CLOCK_352/2);
-				cputag_set_clock(space->machine, "slave", MASTER_CLOCK_352/2);
-				cputag_set_clock(space->machine, "audiocpu", MASTER_CLOCK_352/5);
-				cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_NMI, PULSE_LINE); // ff said this causes nmi, should we set a timer then nmi?
+				cpunum_set_clock(machine, 0, MASTER_CLOCK_352/2);
+				cpunum_set_clock(machine, 1, MASTER_CLOCK_352/2);
+				cpunum_set_clock(machine, 2, MASTER_CLOCK_352/5);
+				cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE); // ff said this causes nmi, should we set a timer then nmi?
 				break;
 			case 0x0f:
 				if(LOG_SMPC) logerror ("SMPC: Change Clock to 320\n");
 				smpc_ram[0x5f]=0x0f;
-				cputag_set_clock(space->machine, "maincpu", MASTER_CLOCK_320/2);
-				cputag_set_clock(space->machine, "slave", MASTER_CLOCK_320/2);
-				cputag_set_clock(space->machine, "audiocpu", MASTER_CLOCK_320/5);
-				cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_NMI, PULSE_LINE); // ff said this causes nmi, should we set a timer then nmi?
+				cpunum_set_clock(machine, 0, MASTER_CLOCK_320/2);
+				cpunum_set_clock(machine, 1, MASTER_CLOCK_320/2);
+				cpunum_set_clock(machine, 2, MASTER_CLOCK_320/5);
+				cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE); // ff said this causes nmi, should we set a timer then nmi?
 				break;
 			/*"Interrupt Back"*/
 			case 0x10:
@@ -636,7 +683,7 @@ static void stv_SMPC_w8 (const address_space *space, int offset, UINT8 data)
 
 				smpc_ram[0x31]=0x00;  //?
 
-				//smpc_ram[0x33]=input_port_read(space->machine, "FAKE");
+				//smpc_ram[0x33]=input_port_read_indexed(machine, 7);
 
 				smpc_ram[0x35]=0x00;
 				smpc_ram[0x37]=0x00;
@@ -662,10 +709,10 @@ static void stv_SMPC_w8 (const address_space *space, int offset, UINT8 data)
 				smpc_ram[0x5d]=0xff;
 
 			//  /*This is for RTC,cartridge code and similar stuff...*/
-				/*System Manager(SMPC) irq*/
+			//  if(!(stv_scu[40] & 0x0080)) /*System Manager(SMPC) irq*/ /* we can't check this .. breaks controls .. probably issues elsewhere? */
 				{
-					//if(LOG_SMPC) logerror ("Interrupt: System Manager (SMPC) at scanline %04x, Vector 0x47 Level 0x08\n",scanline);
-					cputag_set_input_line_and_vector(space->machine, "maincpu", 8, (stv_irq.smpc) ? HOLD_LINE : CLEAR_LINE, 0x47);
+					if(LOG_SMPC) logerror ("Interrupt: System Manager (SMPC) at scanline %04x, Vector 0x47 Level 0x08\n",scanline);
+					cpunum_set_input_line_and_vector(machine, 0, 8, HOLD_LINE , 0x47);
 				}
 			break;
 			/* RTC write*/
@@ -689,7 +736,7 @@ static void stv_SMPC_w8 (const address_space *space, int offset, UINT8 data)
 				if(LOG_SMPC) logerror ("SMPC: NMI request\n");
 				smpc_ram[0x5f]=0x18;
 				/*NMI is unconditionally requested?*/
-				cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_NMI, PULSE_LINE);
+				cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 				break;
 			case 0x19:
 				if(LOG_SMPC) logerror ("SMPC: NMI Enable\n");
@@ -702,9 +749,10 @@ static void stv_SMPC_w8 (const address_space *space, int offset, UINT8 data)
 				smpc_ram[0x5f]=0x1a;
 				NMI_reset = 1;
 				smpc_ram[0x21] = (0x80) | ((NMI_reset & 1) << 6);
+
 				break;
 			default:
-				if(LOG_SMPC) logerror ("cpu '%s' (PC=%08X) SMPC: undocumented Command %02x\n", space->cpu->tag, cpu_get_pc(space->cpu), data);
+				if(LOG_SMPC) logerror ("cpu #%d (PC=%08X) SMPC: undocumented Command %02x\n", cpu_getactivecpu(), activecpu_get_pc(), data);
 		}
 
 		// we've processed the command, clear status flag
@@ -721,10 +769,10 @@ static READ32_HANDLER ( stv_SMPC_r32 )
 	/* registers are all byte accesses, convert here */
 	offset = offset << 2; // multiply offset by 4
 
-	if (ACCESSING_BITS_24_31)	{ byte = 0; readdata = stv_SMPC_r8(space, offset+byte) << 24; }
-	if (ACCESSING_BITS_16_23)	{ byte = 1; readdata = stv_SMPC_r8(space, offset+byte) << 16; }
-	if (ACCESSING_BITS_8_15)	{ byte = 2; readdata = stv_SMPC_r8(space, offset+byte) << 8;  }
-	if (ACCESSING_BITS_0_7)		{ byte = 3; readdata = stv_SMPC_r8(space, offset+byte) << 0;  }
+	if (ACCESSING_BITS_24_31)	{ byte = 0; readdata = stv_SMPC_r8(machine, offset+byte) << 24; }
+	if (ACCESSING_BITS_16_23)	{ byte = 1; readdata = stv_SMPC_r8(machine, offset+byte) << 16; }
+	if (ACCESSING_BITS_8_15)	{ byte = 2; readdata = stv_SMPC_r8(machine, offset+byte) << 8;  }
+	if (ACCESSING_BITS_0_7)	{ byte = 3; readdata = stv_SMPC_r8(machine, offset+byte) << 0;  }
 
 	return readdata;
 }
@@ -740,13 +788,121 @@ static WRITE32_HANDLER ( stv_SMPC_w32 )
 	if (ACCESSING_BITS_24_31)	{ byte = 0; writedata = data >> 24; }
 	if (ACCESSING_BITS_16_23)	{ byte = 1; writedata = data >> 16; }
 	if (ACCESSING_BITS_8_15)	{ byte = 2; writedata = data >> 8;  }
-	if (ACCESSING_BITS_0_7)		{ byte = 3; writedata = data >> 0;  }
+	if (ACCESSING_BITS_0_7)	{ byte = 3; writedata = data >> 0;  }
 
 	writedata &= 0xff;
 
 	offset += byte;
 
-	stv_SMPC_w8(space, offset,writedata);
+	stv_SMPC_w8(machine, offset,writedata);
+}
+
+
+/*
+(Preliminary) explaination about this:
+VBLANK-OUT is used at the start of the vblank period.It also sets the timer zero
+variable to 0.
+If the Timer Compare register is zero too,the Timer 0 irq is triggered.
+
+HBLANK-IN is used at the end of each scanline except when in VBLANK-IN/OUT periods.
+
+The timer 0 is also incremented by one at each HBLANK and checked with the value
+of the Timer Compare register;if equal,the timer 0 irq is triggered here too.
+Notice that the timer 0 compare register can be more than the VBLANK maximum range,in
+this case the timer 0 irq is simply never triggered.This is a known Sega Saturn/ST-V "bug".
+
+VBLANK-IN is used at the end of the vblank period.
+
+SCU register[36] is the timer zero compare register.
+SCU register[40] is for IRQ masking.
+*/
+
+/* to do, update bios idle skips so they work better with this arrangement.. */
+
+
+static INTERRUPT_GEN( stv_interrupt )
+{
+	scanline = 261-cpu_getiloops();
+
+	stv_hblank = 0;
+
+	if(scanline == 0)
+	{
+		if(!(stv_scu[40] & 2))/*VBLANK-OUT*/
+		{
+			if(LOG_IRQ) logerror ("Interrupt: VBlank-OUT at scanline %04x, Vector 0x41 Level 0x0e\n",scanline);
+			cpunum_set_input_line_and_vector(machine, 0, 0xe, HOLD_LINE , 0x41);
+		}
+		stv_vblank = 0;
+		#if UGLY_SOUND_HACK
+		sound_ram[0x700/2] = 0x0000;
+		sound_ram[0x710/2] = 0x0000;
+		sound_ram[0x720/2] = 0x0000;
+		sound_ram[0x730/2] = 0x0000;
+		#endif
+	}
+	else if(scanline <= 223 && scanline >= 1)/*Correct?*/
+	{
+		timer_0++;
+		timer_1++;
+		stv_hblank = 1;
+		/*TODO: check this...*/
+		/*Timer 1 handling*/
+		if((stv_scu[38] & 1))
+		{
+			if((!(stv_scu[40] & 0x10)) && (!(stv_scu[38] & 0x80)))
+			{
+				if(LOG_IRQ) logerror ("Interrupt: Timer 1 at scanline %04x, Vector 0x44 Level 0x0b\n",scanline);
+				cpunum_set_input_line_and_vector(machine, 0, 0xb, HOLD_LINE, 0x44 );
+			}
+			else if((!(stv_scu[40] & 0x10)) && (stv_scu[38] & 0x80))
+			{
+				if(timer_1 == (stv_scu[36] & 0x1ff))
+				{
+					if(LOG_IRQ) logerror ("Interrupt: Timer 1 at scanline %04x, Vector 0x44 Level 0x0b\n",scanline);
+					cpunum_set_input_line_and_vector(machine, 0, 0xb, HOLD_LINE, 0x44 );
+				}
+			}
+		}
+		if(timer_0 == (stv_scu[36] & 0x1ff))
+		{
+			if(!(stv_scu[40] & 8))/*Timer 0*/
+			{
+				if(LOG_IRQ) logerror ("Interrupt: Timer 0 at scanline %04x, Vector 0x43 Level 0x0c\n",scanline);
+				cpunum_set_input_line_and_vector(machine, 0, 0xc, HOLD_LINE, 0x43 );
+			}
+		}
+
+		/*TODO:use this *at the end* of the draw line.*/
+		if(!(stv_scu[40] & 4))/*HBLANK-IN*/
+		{
+			if(LOG_IRQ) logerror ("Interrupt: HBlank-In at scanline %04x, Vector 0x42 Level 0x0d\n",scanline);
+			cpunum_set_input_line_and_vector(machine, 0, 0xd, HOLD_LINE , 0x42);
+		}
+	}
+	else if(scanline == 224)
+	{
+		timer_0 = 0;
+		timer_1 = 0;
+
+		if(!(stv_scu[40] & 1))/*VBLANK-IN*/
+		{
+			if(LOG_IRQ) logerror ("Interrupt: VBlank IN at scanline %04x, Vector 0x40 Level 0x0f\n",scanline);
+			cpunum_set_input_line_and_vector(machine, 0, 0xf, HOLD_LINE , 0x40);
+		}
+		stv_vblank = 1;
+
+		if(timer_0 == (stv_scu[36] & 0x1ff))
+		{
+			if(!(stv_scu[40] & 8))/*Timer 0*/
+			{
+				if(LOG_IRQ) logerror ("Interrupt: Timer 0 at scanline %04x, Vector 0x43 Level 0x0c\n",scanline);
+				cpunum_set_input_line_and_vector(machine, 0, 0xc, HOLD_LINE, 0x43 );
+			}
+		}
+		if(!(stv_scu[40] & 0x2000)) /*Sprite draw end irq*/
+			cpunum_set_input_line_and_vector(machine, 0, 2, HOLD_LINE , 0x4d);
+	}
 }
 
 /*
@@ -785,78 +941,79 @@ static const UINT8 port_ad[] =
 };
 
 static UINT8 port_sel,mux_data;
-static int port_i;
 
 static READ32_HANDLER ( stv_io_r32 )
 {
-//  if(LOG_IOGA) logerror("(PC=%08X): I/O r %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, mem_mask);
-//  popmessage("SEL: %02x MUX: %02x OFF: %02x",port_sel,mux_data,offset*4);
-
-//  printf("(PC=%08X): I/O r %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, mem_mask);
+	static int i= -1;
+	//if(LOG_IOGA) logerror("(PC=%08X): I/O r %08X & %08X\n", activecpu_get_pc(), offset*4, mem_mask);
 
 	switch(offset)
 	{
-		case 0x00/4:
+		case 0:
 		switch(port_sel)
 		{
-			case 0x77: return 0xff000000|(input_port_read(space->machine, "P1") << 16) |0x0000ff00|(input_port_read(space->machine, "P2"));
+			case 0x77: return 0xff000000|(input_port_read_indexed(machine, 2) << 16) |0x0000ff00|(input_port_read_indexed(machine, 3));
 			case 0x67:
 			{
 				switch(mux_data)
 				{
 					/*Mahjong panel interface,bit wise(ACTIVE LOW)*/
-					case 0xfe:	return 0xff000000 | (input_port_read_safe(space->machine, "KEY0", 0)  << 16) | 0x0000ff00 | (input_port_read_safe(space->machine, "KEY5", 0));
-					case 0xfd:  return 0xff000000 | (input_port_read_safe(space->machine, "KEY1", 0)  << 16) | 0x0000ff00 | (input_port_read_safe(space->machine, "KEY6", 0));
-					case 0xfb:	return 0xff000000 | (input_port_read_safe(space->machine, "KEY2", 0)  << 16) | 0x0000ff00 | (input_port_read_safe(space->machine, "KEY7", 0));
-					case 0xf7:	return 0xff000000 | (input_port_read_safe(space->machine, "KEY3", 0) << 16) | 0x0000ff00 | (input_port_read_safe(space->machine, "KEY8", 0));
-					case 0xef:  return 0xff000000 | (input_port_read_safe(space->machine, "KEY4", 0) << 16) | 0x0000ff00 | (input_port_read_safe(space->machine, "KEY9", 0));
+					case 0xfe:	return 0xff000000 | (input_port_read_indexed(machine, 7)  << 16) | 0x0000ff00 | (input_port_read_indexed(machine, 12));
+					case 0xfd:  return 0xff000000 | (input_port_read_indexed(machine, 8)  << 16) | 0x0000ff00 | (input_port_read_indexed(machine, 13));
+					case 0xfb:	return 0xff000000 | (input_port_read_indexed(machine, 9)  << 16) | 0x0000ff00 | (input_port_read_indexed(machine, 14));
+					case 0xf7:	return 0xff000000 | (input_port_read_indexed(machine, 10) << 16) | 0x0000ff00 | (input_port_read_indexed(machine, 15));
+					case 0xef:  return 0xff000000 | (input_port_read_indexed(machine, 11) << 16) | 0x0000ff00 | (input_port_read_indexed(machine, 16));
 					/*Joystick panel*/
 					default:
 					//popmessage("%02x MUX DATA",mux_data);
-				    return (input_port_read(space->machine, "P1") << 16) | (input_port_read(space->machine, "P2"));
+				    return (input_port_read_indexed(machine, 2) << 16) | (input_port_read_indexed(machine, 3));
 				}
 			}
 			case 0x47:
 			{
-				if ( strcmp(space->machine->gamedrv->name,"critcrsh") == 0 )
+				if ( strcmp(machine->gamedrv->name,"critcrsh") == 0 )
 				{
 					int data1 = 0, data2 = 0;
 
 					/* Critter Crusher */
-					data1 = input_port_read(space->machine, "LIGHTX");
+					data1 = input_port_read_indexed(machine, 7);
 					data1 = BITSWAP8(data1, 2, 3, 0, 1, 6, 7, 5, 4) & 0xf3;
-					data1 |= (input_port_read(space->machine, "P1") & 1) ? 0x0 : 0x4;
-					data2 = input_port_read(space->machine, "LIGHTY");
+					data1 |= (input_port_read_indexed(machine, 2) & 1) ? 0x0 : 0x4;
+					data2 = input_port_read_indexed(machine, 8);
 					data2 = BITSWAP8(data2, 2, 3, 0, 1, 6, 7, 5, 4) & 0xf3;
-					data2 |= (input_port_read(space->machine, "P1") & 1) ? 0x0 : 0x4;
+					data2 |= (input_port_read_indexed(machine, 2) & 1) ? 0x0 : 0x4;
 
 					return 0xff000000 | data1 << 16 | 0x0000ff00 | data2;
 				}
 			}
 			//default:
-			//case 0x40: return mame_rand(space->machine);
 			default:
 			//popmessage("%02x PORT SEL",port_sel);
-			return (input_port_read(space->machine, "P1") << 16) | (input_port_read(space->machine, "P2"));
+			return (input_port_read_indexed(machine, 2) << 16) | (input_port_read_indexed(machine, 3));
 		}
-		case 0x04/4:
-		if ( strcmp(space->machine->gamedrv->name,"critcrsh") == 0 )
-			return ((input_port_read(space->machine, "SYSTEM") << 16) & ((input_port_read(space->machine, "P1") & 1) ? 0xffef0000 : 0xffff0000)) | (ioga[1]);
+		case 1:
+		if ( strcmp(machine->gamedrv->name,"critcrsh") == 0 )
+		{
+			return ((input_port_read_indexed(machine, 4) << 16) & ((input_port_read_indexed(machine, 2) & 1) ? 0xffef0000 : 0xffff0000)) | (ioga[1]);
+		}
 		else
-			return (input_port_read(space->machine, "SYSTEM") << 16) | (ioga[1]);
-
-		case 0x08/4:
+		{
+			return (input_port_read_indexed(machine, 4) << 16) | (ioga[1]);
+		}
+		case 2:
 		switch(port_sel)
 		{
-			case 0x77:	return (input_port_read(space->machine, "UNUSED") << 16) | (input_port_read(space->machine, "EXTRA"));
+			case 0x77:	return (input_port_read_indexed(machine, 5) << 16) | (input_port_read_indexed(machine, 6));
 			case 0x67:	return 0xffffffff;/**/
 			case 0x20:  return 0xffff0000 | (ioga[2] & 0xffff);
 			case 0x10:  return ((ioga[2] & 0xffff) << 16) | 0xffff;
 			case 0x60:  return 0xffffffff;/**/
 			default:
+			//popmessage("offs: 2 %02x",port_sel);
 			return 0xffffffff;
 		}
-		case 0x0c/4:
+		break;
+		case 3:
 		switch(port_sel)
 		{
 			case 0x60:  return ((ioga[2] & 0xffff) << 16) | 0xffff;
@@ -864,40 +1021,21 @@ static READ32_HANDLER ( stv_io_r32 )
 			//popmessage("offs: 3 %02x",port_sel);
 			return 0xffffffff;
 		}
-		//case 0x10/4:
-		case 0x14/4:
-		switch(port_sel)
-		{
-			case 0x77:
-			{
-				//popmessage("(PC=%06x) offs 5 %04x %02x",cpu_get_pc(space->cpu),port_sel,((ioga[5] & 0xff0000) >> 16));
-				logerror("(PC=%06x) offs 5 %04x %02x\n",cpu_get_pc(space->cpu),port_sel,((ioga[5] & 0xff0000) >> 16));
-
-				//stv_workram_h[0x8e830/4] = ((ioga[5] & 0xff0000) >> 16) ^ 0x3;
-				//stv_workram_h[0x8e834/4] = ((ioga[5] & 0xff0000) >> 16) ^ 0x3;
-				return (ioga[5] & 0xff0000) >> 16;//stv_workram_h[0x8e830/4];//sound board data
-			}
-			default: return 0xffffffff;
-		}
-		case 0x18/4:
+		break;
+		case 6:
 		switch(port_sel)
 		{
 			case 0x60:  return ioga[5];
-			case 0x77:
-			{
-				//popmessage("(PC=%06x) offs 6 %04x %02x",cpu_get_pc(space->cpu),port_sel,((ioga[5] & 0xff0000) >> 16));
-				logerror("(PC=%06x) offs 6 %04x %02x\n",cpu_get_pc(space->cpu),port_sel,((ioga[5] & 0xff0000) >> 16));
-				return 0;//sound board status,non-zero = processing
-			}
 			default:
 			//popmessage("offs: 6 %02x",port_sel);
 			return 0xffffffff;
 		}
-		case 0x1c/4:
-		if(LOG_IOGA) logerror("(PC %s=%06x) Warning: READ from PORT_AD\n", space->cpu->tag, cpu_get_pc(space->cpu));
+		break;
+		case 7:
+		if(LOG_IOGA) logerror("(PC %d=%06x) Warning: READ from PORT_AD\n",cpu_getactivecpu(), activecpu_get_pc());
 		popmessage("Read from PORT_AD");
-		port_i++;
-		return port_ad[port_i & 7];
+		i++;
+		return port_ad[i & 7];
 		default:
 		return ioga[offset];
 	}
@@ -905,16 +1043,14 @@ static READ32_HANDLER ( stv_io_r32 )
 
 static WRITE32_HANDLER ( stv_io_w32 )
 {
-//  if(LOG_IOGA) logerror("(PC=%08X): I/O w %08X = %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, data, mem_mask);
-
-//  printf("(PC=%08X): I/O w %08X = %08X & %08X\n", cpu_get_pc(space->cpu), offset*4, data, mem_mask);
+	//if(LOG_IOGA) logerror("(PC=%08X): I/O w %08X = %08X & %08X\n", activecpu_get_pc(), offset*4, data, mem_mask);
 
 	switch(offset)
 	{
-		case 0x04/4:
+		case 1:
 			if(ACCESSING_BITS_0_7)
 			{
-				/*Why does the BIOS tests these as ACTIVE HIGH? A program bug?*/
+				/*Why does the BIOS tests these as ACTIVE HIGH?A program bug?*/
 				ioga[1] = (data) & 0xff;
 				coin_counter_w(0,~data & 0x01);
 				coin_counter_w(1,~data & 0x02);
@@ -924,8 +1060,8 @@ static WRITE32_HANDLER ( stv_io_w32 )
                 other bits reserved
                 */
 			}
-			break;
-		case 0x08/4:
+		break;
+		case 2:
 			if(ACCESSING_BITS_16_23)
 			{
 				ioga[2] = data >> 16;
@@ -933,26 +1069,19 @@ static WRITE32_HANDLER ( stv_io_w32 )
 			}
 			else if(ACCESSING_BITS_0_7)
 				ioga[2] = data;
-			break;
-		case 0x0c/4:
+		break;
+		case 3:
 			if(ACCESSING_BITS_16_23)
 				ioga[3] = data;
-			break;
-		case 0x10/4:
+		break;
+		case 4:
 			if(ACCESSING_BITS_16_23)
 				port_sel = (data & 0xffff0000) >> 16;
-			break;
-		case 0x14/4:
+		break;
+		case 5:
 			if(ACCESSING_BITS_16_23)
 				ioga[5] = data;
-			break;
-		//case 0x18/4:
-		case 0x1c/4:
-			//technical bowling tests here
-			if(ACCESSING_BITS_16_23)
-				ioga[7] = data;
-			break;
-
+		break;
 	}
 }
 
@@ -1087,7 +1216,7 @@ static READ32_HANDLER( stv_scu_r32 )
 	//}
 	if (offset == 31)
 	{
-		if(LOG_SCU) logerror("(PC=%08x) DMA status reg read\n",cpu_get_pc(space->cpu));
+		if(LOG_SCU) logerror("(PC=%08x) DMA status reg read\n",activecpu_get_pc());
 		return stv_scu[offset];
 	}
 	else if ( offset == 35 )
@@ -1095,36 +1224,20 @@ static READ32_HANDLER( stv_scu_r32 )
         if(LOG_SCU) logerror( "DSP mem read at %08X\n", stv_scu[34]);
         return dsp_ram_addr_r();
     }
-    else if( offset == 41) /*IRQ reg status read*/
+    else if( offset == 41)
     {
-		if(LOG_SCU) logerror("(PC=%08x) IRQ status reg read %08x\n",cpu_get_pc(space->cpu),mem_mask);
-
-		stv_scu[41] = (stv_irq.vblank_in & 1)<<0;
-		stv_scu[41]|= (stv_irq.vblank_out & 1)<<1;
-		stv_scu[41]|= (stv_irq.hblank_in & 1)<<2;
-		stv_scu[41]|= (stv_irq.timer_0 & 1)<<3;
-		stv_scu[41]|= (stv_irq.timer_1 & 1)<<4;
-		stv_scu[41]|= (stv_irq.dsp_end & 1)<<5;
-		stv_scu[41]|= (stv_irq.sound_req & 1)<<6;
-		stv_scu[41]|= (stv_irq.smpc & 1)<<7;
-		stv_scu[41]|= (stv_irq.pad & 1)<<8;
-		stv_scu[41]|= (stv_irq.dma_end[0] & 1)<<9;
-		stv_scu[41]|= (stv_irq.dma_end[1] & 1)<<10;
-		stv_scu[41]|= (stv_irq.dma_end[2] & 1)<<11;
-		stv_scu[41]|= (stv_irq.dma_ill & 1)<<12;
-		stv_scu[41]|= (stv_irq.vdp1_end & 1)<<13;
-		stv_scu[41]|= (stv_irq.abus & 1)<<15;
-
-		return stv_scu[41] ^ 0xffffffff;
+		logerror("(PC=%08x) IRQ status reg read\n",activecpu_get_pc());
+		/*TODO:for now we're activating everything here,but we need to return the proper active irqs*/
+		return 0xffffffff;
 	}
 	else if( offset == 50 )
 	{
-		logerror("(PC=%08x) SCU version reg read\n",cpu_get_pc(space->cpu));
+		logerror("(PC=%08x) SCU version reg read\n",activecpu_get_pc());
 		return 0x00000000;/*SCU Version 0*/
 	}
     else
     {
-    	if(LOG_SCU) logerror("(PC=%08x) SCU reg read at %d = %08x\n",cpu_get_pc(space->cpu),offset,stv_scu[offset]);
+    	if(LOG_SCU) logerror("(PC=%08x) SCU reg read at %d = %08x\n",activecpu_get_pc(),offset,stv_scu[offset]);
     	return stv_scu[offset];
    	}
 }
@@ -1171,22 +1284,22 @@ static WRITE32_HANDLER( stv_scu_w32 )
 */
 		if(stv_scu[4] & 1 && ((stv_scu[5] & 7) == 7) && stv_scu[4] & 0x100)
 		{
-			if(DIRECT_MODE(0)) { dma_direct_lv0(space); }
-			else			   { dma_indirect_lv0(space); }
+			if(DIRECT_MODE(0)) { dma_direct_lv0(); }
+			else			   { dma_indirect_lv0(); }
 
 			stv_scu[4]^=1;//disable starting bit.
 
 			/*Sound IRQ*/
 			if(/*(!(stv_scu[40] & 0x40)) &&*/ scsp_to_main_irq == 1)
 			{
-				//cputag_set_input_line_and_vector(space->machine, "maincpu", 9, HOLD_LINE , 0x46);
+				//cpunum_set_input_line_and_vector(machine, 0, 9, HOLD_LINE , 0x46);
 				logerror("SCSP: Main CPU interrupt\n");
 				#if 0
 				if((scu_dst_0 & 0x7ffffff) != 0x05a00000)
 				{
 					if(!(stv_scu[40] & 0x1000))
 					{
-						cputag_set_input_line_and_vector(space->machine, "maincpu", 3, HOLD_LINE, 0x4c);
+						cpunum_set_input_line_and_vector(machine, 0, 3, HOLD_LINE, 0x4c);
 						logerror("SCU: Illegal DMA interrupt\n");
 					}
 				}
@@ -1232,15 +1345,15 @@ static WRITE32_HANDLER( stv_scu_w32 )
 		case 12:
 		if(stv_scu[12] & 1 && ((stv_scu[13] & 7) == 7) && stv_scu[12] & 0x100)
 		{
-			if(DIRECT_MODE(1)) { dma_direct_lv1(space); }
-			else			   { dma_indirect_lv1(space); }
+			if(DIRECT_MODE(1)) { dma_direct_lv1(); }
+			else			   { dma_indirect_lv1(); }
 
 			stv_scu[12]^=1;
 
 			/*Sound IRQ*/
 			if(/*(!(stv_scu[40] & 0x40)) &&*/ scsp_to_main_irq == 1)
 			{
-				//cputag_set_input_line_and_vector(space->machine, "maincpu", 9, HOLD_LINE , 0x46);
+				//cpunum_set_input_line_and_vector(machine, 0, 9, HOLD_LINE , 0x46);
 				logerror("SCSP: Main CPU interrupt\n");
 			}
 		}
@@ -1282,15 +1395,15 @@ static WRITE32_HANDLER( stv_scu_w32 )
 		case 20:
 		if(stv_scu[20] & 1 && ((stv_scu[21] & 7) == 7) && stv_scu[20] & 0x100)
 		{
-			if(DIRECT_MODE(2)) { dma_direct_lv2(space); }
-			else			   { dma_indirect_lv2(space); }
+			if(DIRECT_MODE(2)) { dma_direct_lv2(); }
+			else			   { dma_indirect_lv2(); }
 
 			stv_scu[20]^=1;
 
 			/*Sound IRQ*/
 			if(/*(!(stv_scu[40] & 0x40)) &&*/ scsp_to_main_irq == 1)
 			{
-				//cputag_set_input_line_and_vector(space->machine, "maincpu", 9, HOLD_LINE , 0x46);
+				//cpunum_set_input_line_and_vector(machine, 0, 9, HOLD_LINE , 0x46);
 				logerror("SCSP: Main CPU interrupt\n");
 			}
 		}
@@ -1312,7 +1425,7 @@ static WRITE32_HANDLER( stv_scu_w32 )
 		/*DSP section*/
 		/*Use functions so it is easier to work out*/
 		case 32:
-		dsp_prg_ctrl(space, data);
+		dsp_prg_ctrl(data);
 		if(LOG_SCU) logerror("SCU DSP: Program Control Port Access %08x\n",data);
 		break;
 		case 33:
@@ -1333,30 +1446,15 @@ static WRITE32_HANDLER( stv_scu_w32 )
 		case 40:
 		/*An interrupt is masked when his specific bit is 1.*/
 		/*Are bit 16-bit 31 for External A-Bus irq mask like the status register?*/
-
-		stv_irq.vblank_in =  (((stv_scu[40] & 0x0001)>>0) ^ 1);
-		stv_irq.vblank_out = (((stv_scu[40] & 0x0002)>>1) ^ 1);
-		stv_irq.hblank_in =  (((stv_scu[40] & 0x0004)>>2) ^ 1);
-		stv_irq.timer_0 = 	 (((stv_scu[40] & 0x0008)>>3) ^ 1);
-		stv_irq.timer_1 =    (((stv_scu[40] & 0x0010)>>4) ^ 1);
-		stv_irq.dsp_end =    (((stv_scu[40] & 0x0020)>>5) ^ 1);
-		stv_irq.sound_req =  (((stv_scu[40] & 0x0040)>>6) ^ 1);
-		stv_irq.smpc =       (((stv_scu[40] & 0x0080)>>7)); //NOTE: SCU bug
-		stv_irq.pad =        (((stv_scu[40] & 0x0100)>>8) ^ 1);
-		stv_irq.dma_end[2] = (((stv_scu[40] & 0x0200)>>9) ^ 1);
-		stv_irq.dma_end[1] = (((stv_scu[40] & 0x0400)>>10) ^ 1);
-		stv_irq.dma_end[0] = (((stv_scu[40] & 0x0800)>>11) ^ 1);
-		stv_irq.dma_ill =    (((stv_scu[40] & 0x1000)>>12) ^ 1);
-		stv_irq.vdp1_end =   (((stv_scu[40] & 0x2000)>>13) ^ 1);
-		stv_irq.abus =       (((stv_scu[40] & 0x8000)>>15) ^ 1);
+		/*What is 0x00000080 setting?Is it valid?*/
 
 		/*Take out the common settings to keep logging quiet.*/
 		if(stv_scu[40] != 0xfffffffe &&
 		   stv_scu[40] != 0xfffffffc &&
 		   stv_scu[40] != 0xffffffff)
 		{
-			if(LOG_SCU) logerror("cpu %s (PC=%08X) IRQ mask reg set %08x = %d%d%d%d|%d%d%d%d|%d%d%d%d|%d%d%d%d\n",
-			space->cpu->tag, cpu_get_pc(space->cpu),
+			if(LOG_SCU) logerror("cpu #%d (PC=%08X) IRQ mask reg set %08x = %d%d%d%d|%d%d%d%d|%d%d%d%d|%d%d%d%d\n",
+			cpu_getactivecpu(), activecpu_get_pc(),
 			stv_scu[offset],
 			stv_scu[offset] & 0x8000 ? 1 : 0, /*A-Bus irq*/
 			stv_scu[offset] & 0x4000 ? 1 : 0, /*<reserved>*/
@@ -1376,27 +1474,9 @@ static WRITE32_HANDLER( stv_scu_w32 )
 			stv_scu[offset] & 0x0001 ? 1 : 0);/*VBlank-IN*/
 		}
 		break;
-		/*Interrupt Control reg Set*/
 		case 41:
 		/*This is r/w by introdon...*/
-		if(LOG_SCU) logerror("IRQ status reg set:%08x %08x\n",stv_scu[41],mem_mask);
-
-		stv_irq.vblank_in =  ((stv_scu[41] & 0x0001)>>0);
-		stv_irq.vblank_out = ((stv_scu[41] & 0x0002)>>1);
-		stv_irq.hblank_in =  ((stv_scu[41] & 0x0004)>>2);
-		stv_irq.timer_0 =    ((stv_scu[41] & 0x0008)>>3);
-		stv_irq.timer_1 =    ((stv_scu[41] & 0x0010)>>4);
-		stv_irq.dsp_end =    ((stv_scu[41] & 0x0020)>>5);
-		stv_irq.sound_req =  ((stv_scu[41] & 0x0040)>>6);
-		stv_irq.smpc =       ((stv_scu[41] & 0x0080)>>7);
-		stv_irq.pad =        ((stv_scu[41] & 0x0100)>>8);
-		stv_irq.dma_end[2] = ((stv_scu[41] & 0x0200)>>9);
-		stv_irq.dma_end[1] = ((stv_scu[41] & 0x0400)>>10);
-		stv_irq.dma_end[0] = ((stv_scu[41] & 0x0800)>>11);
-		stv_irq.dma_ill =    ((stv_scu[41] & 0x1000)>>12);
-		stv_irq.vdp1_end =   ((stv_scu[41] & 0x2000)>>13);
-		stv_irq.abus =       ((stv_scu[41] & 0x8000)>>15);
-
+		if(LOG_SCU) logerror("IRQ status reg set:%08x\n",stv_scu[41]);
 		break;
 		case 42: if(LOG_SCU) logerror("A-Bus IRQ ACK %08x\n",stv_scu[42]); break;
 		case 49: if(LOG_SCU) logerror("SCU SDRAM set: %02x\n",stv_scu[49]); break;
@@ -1404,31 +1484,7 @@ static WRITE32_HANDLER( stv_scu_w32 )
 	}
 }
 
-/*Lv 0 DMA end irq*/
-static TIMER_CALLBACK( dma_lv0_ended )
-{
-	cputag_set_input_line_and_vector(machine, "maincpu", 5, (stv_irq.dma_end[0]) ? HOLD_LINE : CLEAR_LINE, 0x4b);
-
-	D0MV_0;
-}
-
-/*Lv 1 DMA end irq*/
-static TIMER_CALLBACK( dma_lv1_ended )
-{
-	cputag_set_input_line_and_vector(machine, "maincpu", 6, (stv_irq.dma_end[1]) ? HOLD_LINE : CLEAR_LINE, 0x4a);
-
-	D1MV_0;
-}
-
-/*Lv 2 DMA end irq*/
-static TIMER_CALLBACK( dma_lv2_ended )
-{
-	cputag_set_input_line_and_vector(machine, "maincpu", 6, (stv_irq.dma_end[2]) ? HOLD_LINE : CLEAR_LINE, 0x49);
-
-	D2MV_0;
-}
-
-static void dma_direct_lv0(const address_space *space)
+static void dma_direct_lv0()
 {
 	static UINT32 tmp_src,tmp_dst,tmp_size;
 	if(LOG_SCU) logerror("DMA lv 0 transfer START\n"
@@ -1502,18 +1558,18 @@ static void dma_direct_lv0(const address_space *space)
 	for (; scu_size_0 > 0; scu_size_0-=scu_dst_add_0)
 	{
 		if(scu_dst_add_0 == 2)
-			memory_write_word(space,scu_dst_0,memory_read_word(space,scu_src_0));
+			program_write_word(scu_dst_0,program_read_word(scu_src_0));
 		else if(scu_dst_add_0 == 8)
 		{
-			memory_write_word(space,scu_dst_0,memory_read_word(space,scu_src_0));
-			memory_write_word(space,scu_dst_0+2,memory_read_word(space,scu_src_0));
-			memory_write_word(space,scu_dst_0+4,memory_read_word(space,scu_src_0+2));
-			memory_write_word(space,scu_dst_0+6,memory_read_word(space,scu_src_0+2));
+			program_write_word(scu_dst_0,program_read_word(scu_src_0));
+			program_write_word(scu_dst_0+2,program_read_word(scu_src_0));
+			program_write_word(scu_dst_0+4,program_read_word(scu_src_0+2));
+			program_write_word(scu_dst_0+6,program_read_word(scu_src_0+2));
 		}
 		else
 		{
-			memory_write_word(space,scu_dst_0,memory_read_word(space,scu_src_0));
-			memory_write_word(space,scu_dst_0+2,memory_read_word(space,scu_src_0+2));
+			program_write_word(scu_dst_0,program_read_word(scu_src_0));
+			program_write_word(scu_dst_0+2,program_read_word(scu_src_0+2));
 		}
 
 		scu_dst_0+=scu_dst_add_0;
@@ -1525,9 +1581,8 @@ static void dma_direct_lv0(const address_space *space)
 	if(!(DWUP(0))) scu_dst_0 = tmp_dst;
 
 	if(LOG_SCU) logerror("DMA transfer END\n");
-
-	/*TODO: timing of this*/
-	timer_set(space->machine, ATTOTIME_IN_USEC(300), NULL, 0, dma_lv0_ended);
+	if(!(stv_scu[40] & 0x800))/*Lv 0 DMA end irq*/
+		cpunum_set_input_line_and_vector(Machine, 0, 5, HOLD_LINE , 0x4b);
 
 	if(scu_add_tmp & 0x80000000)
 	{
@@ -1535,9 +1590,11 @@ static void dma_direct_lv0(const address_space *space)
 		scu_src_add_0 = (scu_add_tmp & 0x00ff) >> 0;
 		scu_add_tmp^=0x80000000;
 	}
+
+	D0MV_0;
 }
 
-static void dma_direct_lv1(const address_space *space)
+static void dma_direct_lv1()
 {
 	static UINT32 tmp_src,tmp_dst,tmp_size;
 	if(LOG_SCU) logerror("DMA lv 1 transfer START\n"
@@ -1611,11 +1668,11 @@ static void dma_direct_lv1(const address_space *space)
 	for (; scu_size_1 > 0; scu_size_1-=scu_dst_add_1)
 	{
 		if(scu_dst_add_1 == 2)
-			memory_write_word(space,scu_dst_1,memory_read_word(space,scu_src_1));
+			program_write_word(scu_dst_1,program_read_word(scu_src_1));
 		else
 		{
-			memory_write_word(space,scu_dst_1,memory_read_word(space,scu_src_1));
-			memory_write_word(space,scu_dst_1+2,memory_read_word(space,scu_src_1+2));
+			program_write_word(scu_dst_1,program_read_word(scu_src_1));
+			program_write_word(scu_dst_1+2,program_read_word(scu_src_1+2));
 		}
 
 		scu_dst_1+=scu_dst_add_1;
@@ -1627,8 +1684,8 @@ static void dma_direct_lv1(const address_space *space)
 	if(!(DWUP(1))) scu_dst_1 = tmp_dst;
 
 	if(LOG_SCU) logerror("DMA transfer END\n");
-
-	timer_set(space->machine, ATTOTIME_IN_USEC(300), NULL, 0, dma_lv1_ended);
+	if(!(stv_scu[40] & 0x400))/*Lv 1 DMA end irq*/
+		cpunum_set_input_line_and_vector(Machine, 0, 6, HOLD_LINE , 0x4a);
 
 	if(scu_add_tmp & 0x80000000)
 	{
@@ -1636,9 +1693,11 @@ static void dma_direct_lv1(const address_space *space)
 		scu_src_add_1 = (scu_add_tmp & 0x00ff) >> 0;
 		scu_add_tmp^=0x80000000;
 	}
+
+	D1MV_0;
 }
 
-static void dma_direct_lv2(const address_space *space)
+static void dma_direct_lv2()
 {
 	static UINT32 tmp_src,tmp_dst,tmp_size;
 	if(LOG_SCU) logerror("DMA lv 2 transfer START\n"
@@ -1712,11 +1771,11 @@ static void dma_direct_lv2(const address_space *space)
 	for (; scu_size_2 > 0; scu_size_2-=scu_dst_add_2)
 	{
 		if(scu_dst_add_2 == 2)
-			memory_write_word(space,scu_dst_2,memory_read_word(space,scu_src_2));
+			program_write_word(scu_dst_2,program_read_word(scu_src_2));
 		else
 		{
-			memory_write_word(space,scu_dst_2,memory_read_word(space,scu_src_2));
-			memory_write_word(space,scu_dst_2+2,memory_read_word(space,scu_src_2+2));
+			program_write_word(scu_dst_2,program_read_word(scu_src_2));
+			program_write_word(scu_dst_2+2,program_read_word(scu_src_2+2));
 		}
 
 		scu_dst_2+=scu_dst_add_2;
@@ -1728,8 +1787,8 @@ static void dma_direct_lv2(const address_space *space)
 	if(!(DWUP(2))) scu_dst_2 = tmp_dst;
 
 	if(LOG_SCU) logerror("DMA transfer END\n");
-
-	timer_set(space->machine, ATTOTIME_IN_USEC(300), NULL, 0, dma_lv2_ended);
+	if(!(stv_scu[40] & 0x200))/*Lv 2 DMA end irq*/
+		cpunum_set_input_line_and_vector(Machine, 0, 6, HOLD_LINE , 0x49);
 
 	if(scu_add_tmp & 0x80000000)
 	{
@@ -1737,9 +1796,11 @@ static void dma_direct_lv2(const address_space *space)
 		scu_src_add_2 = (scu_add_tmp & 0x00ff) >> 0;
 		scu_add_tmp^=0x80000000;
 	}
+
+	D2MV_0;
 }
 
-static void dma_indirect_lv0(const address_space *space)
+static void dma_indirect_lv0()
 {
 	/*Helper to get out of the cycle*/
 	UINT8 job_done = 0;
@@ -1756,9 +1817,9 @@ static void dma_indirect_lv0(const address_space *space)
 		tmp_src = scu_index_0;
 
 		/*Thanks for Runik of Saturnin for pointing this out...*/
-		scu_size_0 = memory_read_dword(space,scu_index_0);
-		scu_src_0 =  memory_read_dword(space,scu_index_0+8);
-		scu_dst_0 =  memory_read_dword(space,scu_index_0+4);
+		scu_size_0 = program_read_dword(scu_index_0);
+		scu_src_0 =  program_read_dword(scu_index_0+8);
+		scu_dst_0 =  program_read_dword(scu_index_0+4);
 
 		/*Indirect Mode end factor*/
 		if(scu_src_0 & 0x80000000)
@@ -1782,7 +1843,7 @@ static void dma_indirect_lv0(const address_space *space)
 		for (; scu_size_0 > 0; scu_size_0-=scu_dst_add_0)
 		{
 			if(scu_dst_add_0 == 2)
-				memory_write_word(space,scu_dst_0,memory_read_word(space,scu_src_0));
+				program_write_word(scu_dst_0,program_read_word(scu_src_0));
 			else
 			{
 				/* some games, eg columns97 are a bit weird, I'm not sure this is correct
@@ -1790,24 +1851,27 @@ static void dma_indirect_lv0(const address_space *space)
                   can't access 2 byte boundaries, and the end of the sprite list never gets marked,
                   the length of the transfer is also set to a 2 byte boundary, maybe the add values
                   should be different, I don't know */
-				memory_write_word(space,scu_dst_0,memory_read_word(space,scu_src_0));
-				memory_write_word(space,scu_dst_0+2,memory_read_word(space,scu_src_0+2));
+				program_write_word(scu_dst_0,program_read_word(scu_src_0));
+				program_write_word(scu_dst_0+2,program_read_word(scu_src_0+2));
 			}
 			scu_dst_0+=scu_dst_add_0;
 			scu_src_0+=scu_src_add_0;
 		}
 
-		//if(DRUP(0))   memory_write_dword(space,tmp_src+8,scu_src_0|job_done ? 0x80000000 : 0);
-		//if(DWUP(0)) memory_write_dword(space,tmp_src+4,scu_dst_0);
+		//if(DRUP(0))   program_write_dword(tmp_src+8,scu_src_0|job_done ? 0x80000000 : 0);
+		//if(DWUP(0)) program_write_dword(tmp_src+4,scu_dst_0);
 
 		scu_index_0 = tmp_src+0xc;
 
 	}while(job_done == 0);
 
-	timer_set(space->machine, ATTOTIME_IN_USEC(300), NULL, 0, dma_lv0_ended);
+	if(!(stv_scu[40] & 0x800))/*Lv 0 DMA end irq*/
+		cpunum_set_input_line_and_vector(Machine, 0, 5, HOLD_LINE , 0x4b);
+
+	D0MV_0;
 }
 
-static void dma_indirect_lv1(const address_space *space)
+static void dma_indirect_lv1()
 {
 	/*Helper to get out of the cycle*/
 	UINT8 job_done = 0;
@@ -1823,9 +1887,9 @@ static void dma_indirect_lv1(const address_space *space)
 	do{
 		tmp_src = scu_index_1;
 
-		scu_size_1 = memory_read_dword(space,scu_index_1);
-		scu_src_1 =  memory_read_dword(space,scu_index_1+8);
-		scu_dst_1 =  memory_read_dword(space,scu_index_1+4);
+		scu_size_1 = program_read_dword(scu_index_1);
+		scu_src_1 =  program_read_dword(scu_index_1+8);
+		scu_dst_1 =  program_read_dword(scu_index_1+4);
 
 		/*Indirect Mode end factor*/
 		if(scu_src_1 & 0x80000000)
@@ -1851,7 +1915,7 @@ static void dma_indirect_lv1(const address_space *space)
 		{
 
 			if(scu_dst_add_1 == 2)
-				memory_write_word(space,scu_dst_1,memory_read_word(space,scu_src_1));
+				program_write_word(scu_dst_1,program_read_word(scu_src_1));
 			else
 			{
 				/* some games, eg columns97 are a bit weird, I'm not sure this is correct
@@ -1859,24 +1923,27 @@ static void dma_indirect_lv1(const address_space *space)
                   can't access 2 byte boundaries, and the end of the sprite list never gets marked,
                   the length of the transfer is also set to a 2 byte boundary, maybe the add values
                   should be different, I don't know */
-				memory_write_word(space,scu_dst_1,memory_read_word(space,scu_src_1));
-				memory_write_word(space,scu_dst_1+2,memory_read_word(space,scu_src_1+2));
+				program_write_word(scu_dst_1,program_read_word(scu_src_1));
+				program_write_word(scu_dst_1+2,program_read_word(scu_src_1+2));
 			}
 			scu_dst_1+=scu_dst_add_1;
 			scu_src_1+=scu_src_add_1;
 		}
 
-		//if(DRUP(1))   memory_write_dword(space,tmp_src+8,scu_src_1|job_done ? 0x80000000 : 0);
-		//if(DWUP(1)) memory_write_dword(space,tmp_src+4,scu_dst_1);
+		//if(DRUP(1))   program_write_dword(tmp_src+8,scu_src_1|job_done ? 0x80000000 : 0);
+		//if(DWUP(1)) program_write_dword(tmp_src+4,scu_dst_1);
 
 		scu_index_1 = tmp_src+0xc;
 
 	}while(job_done == 0);
 
-	timer_set(space->machine, ATTOTIME_IN_USEC(300), NULL, 0, dma_lv1_ended);
+	if(!(stv_scu[40] & 0x400))/*Lv 1 DMA end irq*/
+		cpunum_set_input_line_and_vector(Machine, 0, 6, HOLD_LINE , 0x4a);
+
+	D1MV_0;
 }
 
-static void dma_indirect_lv2(const address_space *space)
+static void dma_indirect_lv2()
 {
 	/*Helper to get out of the cycle*/
 	UINT8 job_done = 0;
@@ -1892,9 +1959,9 @@ static void dma_indirect_lv2(const address_space *space)
 	do{
 		tmp_src = scu_index_2;
 
-		scu_size_2 = memory_read_dword(space,scu_index_2);
-		scu_src_2 =  memory_read_dword(space,scu_index_2+8);
-		scu_dst_2 =  memory_read_dword(space,scu_index_2+4);
+		scu_size_2 = program_read_dword(scu_index_2);
+		scu_src_2 =  program_read_dword(scu_index_2+8);
+		scu_dst_2 =  program_read_dword(scu_index_2+4);
 
 		/*Indirect Mode end factor*/
 		if(scu_src_2 & 0x80000000)
@@ -1918,7 +1985,7 @@ static void dma_indirect_lv2(const address_space *space)
 		for (; scu_size_2 > 0; scu_size_2-=scu_dst_add_2)
 		{
 			if(scu_dst_add_2 == 2)
-				memory_write_word(space,scu_dst_2,memory_read_word(space,scu_src_2));
+				program_write_word(scu_dst_2,program_read_word(scu_src_2));
 			else
 			{
 				/* some games, eg columns97 are a bit weird, I'm not sure this is correct
@@ -1926,22 +1993,25 @@ static void dma_indirect_lv2(const address_space *space)
                   can't access 2 byte boundaries, and the end of the sprite list never gets marked,
                   the length of the transfer is also set to a 2 byte boundary, maybe the add values
                   should be different, I don't know */
-				memory_write_word(space,scu_dst_2,memory_read_word(space,scu_src_2));
-				memory_write_word(space,scu_dst_2+2,memory_read_word(space,scu_src_2+2));
+				program_write_word(scu_dst_2,program_read_word(scu_src_2));
+				program_write_word(scu_dst_2+2,program_read_word(scu_src_2+2));
 			}
 
 			scu_dst_2+=scu_dst_add_2;
 			scu_src_2+=scu_src_add_2;
 		}
 
-		//if(DRUP(2))   memory_write_dword(space,tmp_src+8,scu_src_2|job_done ? 0x80000000 : 0);
-		//if(DWUP(2)) memory_write_dword(space,tmp_src+4,scu_dst_2);
+		//if(DRUP(2))   program_write_dword(tmp_src+8,scu_src_2|job_done ? 0x80000000 : 0);
+		//if(DWUP(2)) program_write_dword(tmp_src+4,scu_dst_2);
 
 		scu_index_2 = tmp_src+0xc;
 
 	}while(job_done == 0);
 
-	timer_set(space->machine, ATTOTIME_IN_USEC(300), NULL, 0, dma_lv2_ended);
+	if(!(stv_scu[40] & 0x200))/*Lv 2 DMA end irq*/
+		cpunum_set_input_line_and_vector(Machine, 0, 6, HOLD_LINE , 0x49);
+
+	D2MV_0;
 }
 
 
@@ -1960,23 +2030,59 @@ static READ32_HANDLER( stv_sh2_soundram_r )
 	return (sound_ram[offset*2]<<16)|sound_ram[offset*2+1];
 }
 
+static READ32_HANDLER( stv_scsp_regs_r32 )
+{
+	offset <<= 1;
+	return (SCSP_0_r(machine, offset+1, 0xffff) | (SCSP_0_r(machine, offset, 0xffff)<<16));
+}
+
+static WRITE32_HANDLER( stv_scsp_regs_w32 )
+{
+	offset <<= 1;
+	SCSP_0_w(machine, offset, data>>16, mem_mask >> 16);
+	SCSP_0_w(machine, offset+1, data, mem_mask);
+}
+
 /* communication,SLAVE CPU acquires data from the MASTER CPU and triggers an irq.  *
  * Enter into Radiant Silver Gun specific menu for a test...                       */
 static WRITE32_HANDLER( minit_w )
 {
-	logerror("cpu %s (PC=%08X) MINIT write = %08x\n", space->cpu->tag, cpu_get_pc(space->cpu),data);
-	cpuexec_boost_interleave(space->machine, minit_boost_timeslice, ATTOTIME_IN_USEC(minit_boost));
-	cpuexec_trigger(space->machine, 1000);
-	sh2_set_frt_input(cputag_get_cpu(space->machine, "slave"), PULSE_LINE);
+	logerror("cpu #%d (PC=%08X) MINIT write = %08x\n",cpu_getactivecpu(), activecpu_get_pc(),data);
+	cpu_boost_interleave(minit_boost_timeslice, ATTOTIME_IN_USEC(minit_boost));
+	cpu_trigger(machine, 1000);
+	cpunum_set_info_int(1, CPUINFO_INT_SH2_FRT_INPUT, PULSE_LINE);
 }
 
 static WRITE32_HANDLER( sinit_w )
 {
-	logerror("cpu %s (PC=%08X) SINIT write = %08x\n", space->cpu->tag, cpu_get_pc(space->cpu),data);
-	cpuexec_boost_interleave(space->machine, sinit_boost_timeslice, ATTOTIME_IN_USEC(sinit_boost));
-	sh2_set_frt_input(cputag_get_cpu(space->machine, "maincpu"), PULSE_LINE);
+	logerror("cpu #%d (PC=%08X) SINIT write = %08x\n",cpu_getactivecpu(), activecpu_get_pc(),data);
+	cpu_boost_interleave(sinit_boost_timeslice, ATTOTIME_IN_USEC(sinit_boost));
+	cpunum_set_info_int(0, CPUINFO_INT_SH2_FRT_INPUT, PULSE_LINE);
 }
 
+
+extern WRITE32_HANDLER ( stv_vdp2_vram_w );
+extern READ32_HANDLER ( stv_vdp2_vram_r );
+
+extern WRITE32_HANDLER ( stv_vdp2_cram_w );
+extern READ32_HANDLER ( stv_vdp2_cram_r );
+
+extern WRITE32_HANDLER ( stv_vdp2_regs_w );
+extern READ32_HANDLER ( stv_vdp2_regs_r );
+
+extern VIDEO_START ( stv_vdp2 );
+extern VIDEO_UPDATE( stv_vdp2 );
+
+extern READ32_HANDLER( stv_vdp1_regs_r );
+extern WRITE32_HANDLER( stv_vdp1_regs_w );
+extern READ32_HANDLER ( stv_vdp1_vram_r );
+extern WRITE32_HANDLER ( stv_vdp1_vram_w );
+
+extern WRITE32_HANDLER ( stv_vdp1_framebuffer0_w );
+extern READ32_HANDLER ( stv_vdp1_framebuffer0_r );
+
+extern WRITE32_HANDLER ( stv_vdp1_framebuffer1_w );
+extern READ32_HANDLER ( stv_vdp1_framebuffer1_r );
 
 #ifdef UNUSED_FUNCTION
 static READ32_HANDLER( stv_sh2_random_r )
@@ -1986,7 +2092,7 @@ static READ32_HANDLER( stv_sh2_random_r )
 #endif
 
 static ADDRESS_MAP_START( stv_mem, ADDRESS_SPACE_PROGRAM, 32 )
-	AM_RANGE(0x00000000, 0x0007ffff) AM_ROM AM_SHARE(6)  // bios
+	AM_RANGE(0x00000000, 0x0007ffff) AM_ROM   // bios
 	AM_RANGE(0x00100000, 0x0010007f) AM_READWRITE(stv_SMPC_r32, stv_SMPC_w32)
 	AM_RANGE(0x00180000, 0x0018ffff) AM_RAM AM_SHARE(1) AM_BASE(&stv_backupram)
 	AM_RANGE(0x00200000, 0x002fffff) AM_RAM AM_MIRROR(0x100000) AM_SHARE(2) AM_BASE(&stv_workram_l)
@@ -1995,13 +2101,17 @@ static ADDRESS_MAP_START( stv_mem, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x01406f40, 0x01406f43) AM_WRITE(minit_w) // prikura seems to write here ..
 //  AM_RANGE(0x01000000, 0x01000003) AM_WRITE(minit_w) AM_MIRROR(0x00080000)
 	AM_RANGE(0x01800000, 0x01800003) AM_WRITE(sinit_w)
-	AM_RANGE(0x02000000, 0x04ffffff) AM_ROM AM_SHARE(7) AM_REGION("user1", 0) // cartridge
+	AM_RANGE(0x02000000, 0x04ffffff) AM_ROM AM_ROMBANK(1) AM_REGION(REGION_USER1, 0) // cartridge
 	AM_RANGE(0x05800000, 0x0589ffff) AM_READWRITE(stvcd_r, stvcd_w)
 	/* Sound */
-	AM_RANGE(0x05a00000, 0x05afffff) AM_READWRITE(stv_sh2_soundram_r, stv_sh2_soundram_w)
+	AM_RANGE(0x05a00000, 0x05a7ffff) AM_READWRITE(stv_sh2_soundram_r, stv_sh2_soundram_w)
 	//AM_RANGE(0x05a80000, 0x05afffff) AM_READ(stv_sh2_random_r)
-	AM_RANGE(0x05b00000, 0x05b00fff) AM_DEVREADWRITE16("scsp", scsp_r, scsp_w, 0xffffffff)
+	AM_RANGE(0x05b00000, 0x05b00fff) AM_READWRITE(stv_scsp_regs_r32, stv_scsp_regs_w32)
 	/* VDP1 */
+	/*0x05c00000-0x05c7ffff VRAM*/
+	/*0x05c80000-0x05c9ffff Frame Buffer 0*/
+	/*0x05ca0000-0x05cbffff Frame Buffer 1*/
+	/*0x05d00000-0x05d7ffff VDP1 Regs */
 	AM_RANGE(0x05c00000, 0x05c7ffff) AM_READWRITE(stv_vdp1_vram_r, stv_vdp1_vram_w)
 	AM_RANGE(0x05c80000, 0x05cbffff) AM_READWRITE(stv_vdp1_framebuffer0_r, stv_vdp1_framebuffer0_w)
 	AM_RANGE(0x05d00000, 0x05d0001f) AM_READWRITE(stv_vdp1_regs_r, stv_vdp1_regs_w)
@@ -2010,27 +2120,25 @@ static ADDRESS_MAP_START( stv_mem, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x05f80000, 0x05fbffff) AM_READWRITE(stv_vdp2_regs_r, stv_vdp2_regs_w)
 	AM_RANGE(0x05fe0000, 0x05fe00cf) AM_READWRITE(stv_scu_r32, stv_scu_w32)
 	AM_RANGE(0x06000000, 0x060fffff) AM_RAM AM_MIRROR(0x01f00000) AM_SHARE(3) AM_BASE(&stv_workram_h)
-	AM_RANGE(0x20000000, 0x2007ffff) AM_ROM AM_SHARE(6)  // bios mirror
-	AM_RANGE(0x22000000, 0x24ffffff) AM_ROM AM_SHARE(7)  // cart mirror
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( sound_mem, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x0fffff) AM_RAM AM_BASE(&sound_ram)
-	AM_RANGE(0x100000, 0x100fff) AM_DEVREADWRITE("scsp", scsp_r, scsp_w)
+	AM_RANGE(0x000000, 0x07ffff) AM_RAM AM_BASE(&sound_ram)
+	AM_RANGE(0x100000, 0x100fff) AM_READWRITE(SCSP_0_r, SCSP_0_w)
 ADDRESS_MAP_END
 
-#define STV_PLAYER_INPUTS(_n_, _b1_, _b2_, _b3_)							\
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_##_b1_ ) PORT_PLAYER(_n_)			\
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_##_b2_ ) PORT_PLAYER(_n_)			\
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_##_b3_ ) PORT_PLAYER(_n_)			\
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_UNKNOWN )							\
-	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(_n_)		\
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(_n_)		\
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(_n_)	\
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_PLAYER(_n_)
+#define STV_PLAYER_INPUTS(_n_, _b1_, _b2_, _b3_, _b4_) \
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_##_b1_         ) PORT_PLAYER(_n_) \
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_##_b2_         ) PORT_PLAYER(_n_) \
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_##_b3_         ) PORT_PLAYER(_n_) \
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_##_b4_         ) PORT_PLAYER(_n_) \
+	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN  ) PORT_PLAYER(_n_) \
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_JOYSTICK_UP    ) PORT_PLAYER(_n_) \
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(_n_) \
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT  ) PORT_PLAYER(_n_)
 
 static INPUT_PORTS_START( stv )
-	PORT_START("DSW1")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, "PDR1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -2056,7 +2164,7 @@ static INPUT_PORTS_START( stv )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW2")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, "PDR2" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -2082,20 +2190,20 @@ static INPUT_PORTS_START( stv )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("P1")
-	STV_PLAYER_INPUTS(1, BUTTON1, BUTTON2, BUTTON3)
+	PORT_START
+	STV_PLAYER_INPUTS(1, BUTTON1, BUTTON2, BUTTON3, BUTTON4)
 
-	PORT_START("P2")
-	STV_PLAYER_INPUTS(2, BUTTON1, BUTTON2, BUTTON3)
+	PORT_START
+	STV_PLAYER_INPUTS(2, BUTTON1, BUTTON2, BUTTON3, BUTTON4)
 /*
-    PORT_START("P3")
-    STV_PLAYER_INPUTS(3, BUTTON1, BUTTON2, BUTTON3)
+    PORT_START
+    STV_PLAYER_INPUTS(3, BUTTON1, BUTTON2, BUTTON3, BUTTON4)
 
-    PORT_START("P4")
-    STV_PLAYER_INPUTS(4, BUTTON1, BUTTON2, BUTTON3)
+    PORT_START
+    STV_PLAYER_INPUTS(4, BUTTON1, BUTTON2, BUTTON3, BUTTON4)
 */
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_SERVICE_NO_TOGGLE( 0x04, IP_ACTIVE_LOW )
@@ -2105,12 +2213,12 @@ static INPUT_PORTS_START( stv )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("1P Push Switch") PORT_CODE(KEYCODE_7)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("2P Push Switch") PORT_CODE(KEYCODE_8)
 
-	/* This *might* be unused... */
-	PORT_START("UNUSED")
+	/*This *might* be unused...*/
+	PORT_START
 	PORT_BIT ( 0xff, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	/* Extra button layout, used by Power Instinct 3, Suikoenbu, Elan Doree, Golden Axe Duel & Astra SuperStars */
-	PORT_START("EXTRA")
+	/*Extra button layout,used by Power Instinct 3 & Suikoenbu*/
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_PLAYER(1)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON5 ) PORT_PLAYER(1)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON6 ) PORT_PLAYER(1)
@@ -2120,9 +2228,9 @@ static INPUT_PORTS_START( stv )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON6 ) PORT_PLAYER(2)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	/* We don't need these, AFAIK the country code doesn't work either... */
+	/*We don't need these,AFAIK the country code doesn't work either...*/
 	#if 0
-	PORT_START("FAKE")	//7
+	PORT_START							//7
 	PORT_DIPNAME( 0x0f, 0x01, "Country" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Japan ) )
 	PORT_DIPSETTING(    0x02, "Asia Ntsc" )
@@ -2133,7 +2241,7 @@ static INPUT_PORTS_START( stv )
 	PORT_DIPSETTING(    0x0c, "Europe/Other Pal" )
 	PORT_DIPSETTING(    0x0d, "Sud America Pal" )
 
-	PORT_START("PAD1A")	/* Pad data 1a */
+	PORT_START	/* Pad data 1a */
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("B") PORT_CODE(KEYCODE_U)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("C") PORT_CODE(KEYCODE_Y)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("A") PORT_CODE(KEYCODE_T)
@@ -2143,16 +2251,33 @@ static INPUT_PORTS_START( stv )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("Left") PORT_CODE(KEYCODE_J)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("Right") PORT_CODE(KEYCODE_L)
 
-	PORT_START("PAD1B")	/* Pad data 1b */
+	PORT_START	/* Pad data 1b */
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("L trig") PORT_CODE(KEYCODE_A)
 	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("Z") PORT_CODE(KEYCODE_Q)
 	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("Y") PORT_CODE(KEYCODE_W)
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("X") PORT_CODE(KEYCODE_E)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("R trig") PORT_CODE(KEYCODE_S)
 	#endif
+INPUT_PORTS_END
 
-	PORT_START("UNKNOWN")
-	PORT_DIPNAME( 0x01, 0x01, "UNK" )
+static INPUT_PORTS_START( critcrsh )
+
+	PORT_INCLUDE( stv )
+
+	/* IN 7 */
+	PORT_START /* mask default type                     sens delta min max */
+	PORT_BIT( 0x3f, 0x00, IPT_LIGHTGUN_X ) PORT_CROSSHAIR(X, 1.0, 0.0, 0) PORT_MINMAX(0,0x3f) PORT_SENSITIVITY(50) PORT_KEYDELTA(1) PORT_PLAYER(1)
+
+	/* IN 8 */
+	PORT_START
+	PORT_BIT( 0x3f, 0x00, IPT_LIGHTGUN_Y ) PORT_CROSSHAIR(Y, 1.0, 0.0, 0) PORT_MINMAX(0x0,0x3f) PORT_SENSITIVITY(50) PORT_KEYDELTA(1) PORT_PLAYER(1)
+
+INPUT_PORTS_END
+
+/*Same as the regular one,but with an additional & optional mahjong panel*/
+static INPUT_PORTS_START( stvmp )
+	PORT_START
+	PORT_DIPNAME( 0x01, 0x01, "PDR1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Unknown ) )
@@ -2176,39 +2301,73 @@ static INPUT_PORTS_START( stv )
 	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-INPUT_PORTS_END
 
-static INPUT_PORTS_START( critcrsh )
-	PORT_INCLUDE( stv )
+	PORT_START
+	PORT_DIPNAME( 0x01, 0x01, "PDR2" )
+	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x10, 0x10, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(    0x10, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	/* IN 7 */
-	PORT_START("LIGHTX") /* mask default type                     sens delta min max */
-	PORT_BIT( 0x3f, 0x00, IPT_LIGHTGUN_X ) PORT_CROSSHAIR(X, 1.0, 0.0, 0) PORT_MINMAX(0,0x3f) PORT_SENSITIVITY(50) PORT_KEYDELTA(1) PORT_PLAYER(1)
+	PORT_START
+	STV_PLAYER_INPUTS(1, BUTTON1, BUTTON2, BUTTON3, BUTTON4)
 
-	/* IN 8 */
-	PORT_START("LIGHTY")
-	PORT_BIT( 0x3f, 0x00, IPT_LIGHTGUN_Y ) PORT_CROSSHAIR(Y, 1.0, 0.0, 0) PORT_MINMAX(0x0,0x3f) PORT_SENSITIVITY(50) PORT_KEYDELTA(1) PORT_PLAYER(1)
-INPUT_PORTS_END
+	PORT_START
+	STV_PLAYER_INPUTS(2, BUTTON1, BUTTON2, BUTTON3, BUTTON4)
+/*
+    PORT_START
+    STV_PLAYER_INPUTS(3, BUTTON1, BUTTON2, BUTTON3, BUTTON4)
 
-static INPUT_PORTS_START( batmanfr )
-	PORT_INCLUDE( stv )
+    PORT_START
+    STV_PLAYER_INPUTS(4, BUTTON1, BUTTON2, BUTTON3, BUTTON4)
+*/
 
-	PORT_MODIFY("P1")
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_PLAYER(1)
+	PORT_START
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN2 )
+	PORT_SERVICE_NO_TOGGLE( 0x04, IP_ACTIVE_LOW )
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE1 )
+	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_START1 )
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_START2 )
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("1P Push Switch") PORT_CODE(KEYCODE_7)
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("2P Push Switch") PORT_CODE(KEYCODE_8)
 
-	PORT_MODIFY("P2")
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_PLAYER(2)
+	/*This *might* be unused...*/
+	PORT_START
+	PORT_BIT ( 0xff, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_MODIFY("EXTRA")
-	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNUSED )
-INPUT_PORTS_END
+	/*Extra button layout,used by Power Instinct 3*/
+	PORT_START
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_PLAYER(1)
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON5 ) PORT_PLAYER(1)
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON6 ) PORT_PLAYER(1)
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_PLAYER(2)
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_BUTTON5 ) PORT_PLAYER(2)
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON6 ) PORT_PLAYER(2)
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-/* Same as the regular one, but with an additional & optional mahjong panel */
-static INPUT_PORTS_START( stvmp )
-	PORT_INCLUDE( stv )
-
-	/* Mahjong panel/player 1 side */
-	PORT_START("KEY0")	/*7*/
+	/*Mahjong panel/player 1 side*/
+	PORT_START/*7*/
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_MAHJONG_KAN )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -2218,7 +2377,7 @@ static INPUT_PORTS_START( stvmp )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_MAHJONG_M )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_MAHJONG_I )
 
-	PORT_START("KEY1")	/*8*/
+	PORT_START/*8*/
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_MAHJONG_RON )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -2228,7 +2387,7 @@ static INPUT_PORTS_START( stvmp )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_MAHJONG_N )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_MAHJONG_J )
 
-	PORT_START("KEY2")	/*9*/
+	PORT_START/*9*/
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_MAHJONG_REACH )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -2238,7 +2397,7 @@ static INPUT_PORTS_START( stvmp )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_MAHJONG_CHI )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_MAHJONG_K )
 
-	PORT_START("KEY3")	/*10*/
+	PORT_START/*10*/
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -2248,7 +2407,7 @@ static INPUT_PORTS_START( stvmp )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_MAHJONG_PON )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_MAHJONG_L )
 
-	PORT_START("KEY4")	/*11*/
+	PORT_START/*11*/
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -2258,8 +2417,8 @@ static INPUT_PORTS_START( stvmp )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_MAHJONG_FLIP_FLOP )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	/* Mahjong panel/player 2 side */
-	PORT_START("KEY5")	/*12*/
+	/*Mahjong panel/player 2 side*/
+	PORT_START/*12*/
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_MAHJONG_KAN ) PORT_PLAYER(2)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -2269,7 +2428,7 @@ static INPUT_PORTS_START( stvmp )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_MAHJONG_M ) PORT_PLAYER(2)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_MAHJONG_I ) PORT_PLAYER(2)
 
-	PORT_START("KEY6")	/*13*/
+	PORT_START/*13*/
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_MAHJONG_RON ) PORT_PLAYER(2)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -2279,7 +2438,7 @@ static INPUT_PORTS_START( stvmp )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_MAHJONG_N ) PORT_PLAYER(2)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_MAHJONG_J ) PORT_PLAYER(2)
 
-	PORT_START("KEY7")	/*14*/
+	PORT_START/*14*/
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_MAHJONG_REACH ) PORT_PLAYER(2)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -2289,7 +2448,7 @@ static INPUT_PORTS_START( stvmp )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_MAHJONG_CHI ) PORT_PLAYER(2)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_MAHJONG_K ) PORT_PLAYER(2)
 
-	PORT_START("KEY8")	/*15*/
+	PORT_START/*15*/
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -2299,7 +2458,7 @@ static INPUT_PORTS_START( stvmp )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_MAHJONG_PON ) PORT_PLAYER(2)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_MAHJONG_L ) PORT_PLAYER(2)
 
-	PORT_START("KEY9")	/*16*/
+	PORT_START/*16*/
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -2314,7 +2473,7 @@ static WRITE32_HANDLER ( w60ffc44_write )
 {
 	COMBINE_DATA(&stv_workram_h[0xffc44/4]);
 
-	logerror("cpu %s (PC=%08X): 60ffc44_write write = %08X & %08X\n", space->cpu->tag, cpu_get_pc(space->cpu), data, mem_mask);
+	logerror("cpu #%d (PC=%08X): 60ffc44_write write = %08X & %08X\n", cpu_getactivecpu(), activecpu_get_pc(), data, mem_mask);
 	//sinit_w(offset,data,mem_mask);
 }
 
@@ -2322,7 +2481,7 @@ static WRITE32_HANDLER ( w60ffc48_write )
 {
 	COMBINE_DATA(&stv_workram_h[0xffc48/4]);
 
-	logerror("cpu %s (PC=%08X): 60ffc48_write write = %08X & %08X\n", space->cpu->tag, cpu_get_pc(space->cpu), data, mem_mask);
+	logerror("cpu #%d (PC=%08X): 60ffc48_write write = %08X & %08X\n", cpu_getactivecpu(), activecpu_get_pc(), data, mem_mask);
 	//minit_w(offset,data,mem_mask);
 }
 
@@ -2342,23 +2501,17 @@ DRIVER_INIT ( stv )
 	minit_boost_timeslice = attotime_zero;
 	sinit_boost_timeslice = attotime_zero;
 
-	smpc_ram = auto_alloc_array(machine, UINT8, 0x80);
-	stv_scu = auto_alloc_array(machine, UINT32, 0x100/4);
-	scsp_regs = auto_alloc_array(machine, UINT16, 0x1000/2);
+	smpc_ram = auto_malloc (0x80);
+	stv_scu = auto_malloc (0x100);
+	scsp_regs = auto_malloc (0x1000);
 
 	install_stvbios_speedups(machine);
 
-	// do strict overwrite verification - maruchan and rsgun crash after coinup without this.
-	// cottonbm needs strict PCREL
-	// todo: test what games need this and don't turn it on for them...
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_STRICT_VERIFY|SH2DRC_STRICT_PCREL);
-	sh2drc_set_options(cputag_get_cpu(machine, "slave"), SH2DRC_STRICT_VERIFY|SH2DRC_STRICT_PCREL);
-
 	/* debug .. watch the command buffer rsgun, cottonbm etc. appear to use to communicate between cpus */
-	memory_install_write32_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x60ffc44, 0x60ffc47, 0, 0, w60ffc44_write );
-	memory_install_write32_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x60ffc48, 0x60ffc4b, 0, 0, w60ffc48_write );
-	memory_install_write32_handler(cputag_get_address_space(machine, "slave", ADDRESS_SPACE_PROGRAM), 0x60ffc44, 0x60ffc47, 0, 0, w60ffc44_write );
-	memory_install_write32_handler(cputag_get_address_space(machine, "slave", ADDRESS_SPACE_PROGRAM), 0x60ffc48, 0x60ffc4b, 0, 0, w60ffc48_write );
+	memory_install_write32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x60ffc44, 0x60ffc47, 0, 0, w60ffc44_write );
+	memory_install_write32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x60ffc48, 0x60ffc4b, 0, 0, w60ffc48_write );
+	memory_install_write32_handler(machine, 1, ADDRESS_SPACE_PROGRAM, 0x60ffc44, 0x60ffc47, 0, 0, w60ffc44_write );
+	memory_install_write32_handler(machine, 1, ADDRESS_SPACE_PROGRAM, 0x60ffc48, 0x60ffc4b, 0, 0, w60ffc48_write );
 
   	smpc_ram[0x23] = DectoBCD(systime.local_time.year /100);
     smpc_ram[0x25] = DectoBCD(systime.local_time.year %100);
@@ -2368,7 +2521,7 @@ DRIVER_INIT ( stv )
     smpc_ram[0x2d] = DectoBCD(systime.local_time.minute);
     smpc_ram[0x2f] = DectoBCD(systime.local_time.second);
     smpc_ram[0x31] = 0x00; //CTG1=0 CTG0=0 (correct??)
-//  smpc_ram[0x33] = input_port_read(machine, "FAKE");
+//  smpc_ram[0x33] = input_port_read_indexed(machine, 7);
  	smpc_ram[0x5f] = 0x10;
 
  	#ifdef MAME_DEBUG
@@ -2388,7 +2541,7 @@ DRIVER_INIT ( stv )
 #ifdef UNUSED_FUNCTION
 static void print_game_info(void)
 {
-	UINT8 *ROM = memory_region(machine, "user1");
+	UINT8 *ROM = memory_region(REGION_USER1);
 	static FILE *print_file = NULL;
 	UINT8 STR[0x100];
 	UINT32 src_i,dst_i;
@@ -2419,7 +2572,7 @@ static void print_game_info(void)
 static const gfx_layout tiles8x8x4_layout =
 {
 	8,8,
-	0x100000/(32*8/8),
+	RGN_FRAC(1,1),
 	4,
 	{ 0, 1, 2, 3 },
 	{ 0, 4, 8, 12, 16, 20, 24, 28 },
@@ -2430,7 +2583,7 @@ static const gfx_layout tiles8x8x4_layout =
 static const gfx_layout tiles16x16x4_layout =
 {
 	16,16,
-	0x100000/(32*32/8),
+	RGN_FRAC(1,1),
 	4,
 	{ 0, 1, 2, 3 },
 	{ 0, 4, 8, 12, 16, 20, 24, 28,
@@ -2447,18 +2600,18 @@ static const gfx_layout tiles16x16x4_layout =
 static const gfx_layout tiles8x8x8_layout =
 {
 	8,8,
-	0x100000/(32*8/8),
+	RGN_FRAC(1,1),
 	8,
 	{ 0, 1, 2, 3, 4, 5, 6, 7 },
 	{ 0, 8, 16, 24, 32, 40, 48, 56 },
 	{ 0*64, 1*64, 2*64, 3*64, 4*64, 5*64, 6*64, 7*64 },
-	32*8	/* really 64*8, but granularity is 32 bytes */
+	64*8
 };
 
 static const gfx_layout tiles16x16x8_layout =
 {
 	16,16,
-	0x100000/(64*16/8),
+	RGN_FRAC(1,1),
 	8,
 	{ 0, 1, 2, 3, 4, 5, 6, 7 },
 	{ 0, 8, 16, 24, 32, 40, 48, 56,
@@ -2468,32 +2621,32 @@ static const gfx_layout tiles16x16x8_layout =
 	{ 0*64, 1*64, 2*64, 3*64, 4*64, 5*64, 6*64, 7*64,
 	64*16, 64*17, 64*18, 64*19, 64*20, 64*21, 64*22, 64*23
 	},
-	64*16	/* really 128*16, but granularity is 32 bytes */
+	128*16
 };
 
 
 
 
 static GFXDECODE_START( stv )
-	GFXDECODE_ENTRY( NULL, 0, tiles8x8x4_layout,   0x00, (0x80*(2+1))  )
-	GFXDECODE_ENTRY( NULL, 0, tiles16x16x4_layout, 0x00, (0x80*(2+1))  )
-	GFXDECODE_ENTRY( NULL, 0, tiles8x8x8_layout,   0x00, (0x08*(2+1))  )
-	GFXDECODE_ENTRY( NULL, 0, tiles16x16x8_layout, 0x00, (0x08*(2+1))  )
+	GFXDECODE_ENTRY( 0, 0, tiles8x8x4_layout,   0x00, (0x80*(2+1))  )
+	GFXDECODE_ENTRY( 0, 0, tiles16x16x4_layout, 0x00, (0x80*(2+1))  )
+	GFXDECODE_ENTRY( 0, 0, tiles8x8x8_layout,   0x00, (0x08*(2+1))  )
+	GFXDECODE_ENTRY( 0, 0, tiles16x16x8_layout, 0x00, (0x08*(2+1))  )
 
 	/* vdp1 .. pointless for drawing but can help us debug */
-	GFXDECODE_ENTRY( NULL, 0, tiles8x8x4_layout,   0x00, 0x100  )
-	GFXDECODE_ENTRY( NULL, 0, tiles16x16x4_layout, 0x00, 0x100  )
-	GFXDECODE_ENTRY( NULL, 0, tiles8x8x8_layout,   0x00, 0x20  )
-	GFXDECODE_ENTRY( NULL, 0, tiles16x16x8_layout, 0x00, 0x20  )
+	GFXDECODE_ENTRY( 0, 0, tiles8x8x4_layout,   0x00, 0x100  )
+	GFXDECODE_ENTRY( 0, 0, tiles16x16x4_layout, 0x00, 0x100  )
+	GFXDECODE_ENTRY( 0, 0, tiles8x8x8_layout,   0x00, 0x20  )
+	GFXDECODE_ENTRY( 0, 0, tiles16x16x8_layout, 0x00, 0x20  )
 
 GFXDECODE_END
 
-static const sh2_cpu_core sh2_conf_master = { 0, NULL };
-static const sh2_cpu_core sh2_conf_slave  = { 1, NULL };
+static const struct sh2_config sh2_conf_master = { 0 };
+static const struct sh2_config sh2_conf_slave  = { 1 };
 
 static int scsp_last_line = 0;
 
-static void scsp_irq(const device_config *device, int irq)
+static void scsp_irq(int irq)
 {
 	// don't bother the 68k if it's off
 	if (!en_68k)
@@ -2504,202 +2657,62 @@ static void scsp_irq(const device_config *device, int irq)
 	if (irq > 0)
 	{
 		scsp_last_line = irq;
-		cputag_set_input_line(device->machine, "audiocpu", irq, ASSERT_LINE);
+		cpunum_set_input_line(Machine, 2, irq, ASSERT_LINE);
 	}
 	else if (irq < 0)
 	{
-		cputag_set_input_line(device->machine, "audiocpu", -irq, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 2, -irq, CLEAR_LINE);
 	}
 	else
 	{
-		cputag_set_input_line(device->machine, "audiocpu", scsp_last_line, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 2, scsp_last_line, CLEAR_LINE);
 	}
 }
 
-static const scsp_interface scsp_config =
+static const struct SCSPinterface scsp_interface =
 {
+	0,
 	0,
 	scsp_irq
 };
 
 static MACHINE_START( stv )
 {
-	scsp_set_ram_base(devtag_get_device(machine, "scsp"), sound_ram);
+	SCSP_set_ram_base(0, sound_ram);
 
 	// save states
-	state_save_register_global_pointer(machine, smpc_ram, 0x80);
-	state_save_register_global_pointer(machine, stv_scu, 0x100/4);
-	state_save_register_global_pointer(machine, scsp_regs, 0x1000/2);
-//  state_save_register_global(machine, stv_vblank);
-//  state_save_register_global(machine, stv_hblank);
-	state_save_register_global(machine, stv_enable_slave_sh2);
-	state_save_register_global(machine, NMI_reset);
-	state_save_register_global(machine, en_68k);
-	state_save_register_global(machine, timer_0);
-	state_save_register_global(machine, timer_1);
-//  state_save_register_global(machine, scanline);
-	state_save_register_global(machine, IOSEL1);
-	state_save_register_global(machine, IOSEL2);
-	state_save_register_global(machine, EXLE1);
-	state_save_register_global(machine, EXLE2);
-	state_save_register_global(machine, PDR1);
-	state_save_register_global(machine, PDR2);
-	state_save_register_global(machine, port_sel);
-	state_save_register_global(machine, mux_data);
-	state_save_register_global(machine, scsp_last_line);
+	state_save_register_global_pointer(smpc_ram, 0x80);
+	state_save_register_global_pointer(stv_scu, 0x100/4);
+	state_save_register_global_pointer(scsp_regs, 0x1000/2);
+	state_save_register_global(stv_vblank);
+	state_save_register_global(stv_hblank);
+	state_save_register_global(stv_enable_slave_sh2);
+	state_save_register_global(NMI_reset);
+	state_save_register_global(en_68k);
+	state_save_register_global(timer_0);
+	state_save_register_global(timer_1);
+	state_save_register_global(scanline);
+	state_save_register_global(IOSEL1);
+	state_save_register_global(IOSEL2);
+	state_save_register_global(EXLE1);
+	state_save_register_global(EXLE2);
+	state_save_register_global(PDR1);
+	state_save_register_global(PDR2);
+	state_save_register_global(port_sel);
+	state_save_register_global(mux_data);
+	state_save_register_global(scsp_last_line);
 
-	stv_register_protection_savestates(machine); // machine/stvprot.c
+	stv_register_protection_savestates(); // machine/stvprot.c
 
 	add_exit_callback(machine, stvcd_exit);
-}
-
-/*
-(Preliminary) explaination about this:
-VBLANK-OUT is used at the start of the vblank period.It also sets the timer zero
-variable to 0.
-If the Timer Compare register is zero too,the Timer 0 irq is triggered.
-
-HBLANK-IN is used at the end of each scanline except when in VBLANK-IN/OUT periods.
-
-The timer 0 is also incremented by one at each HBLANK and checked with the value
-of the Timer Compare register;if equal,the timer 0 irq is triggered here too.
-Notice that the timer 0 compare register can be more than the VBLANK maximum range,in
-this case the timer 0 irq is simply never triggered.This is a known Sega Saturn/ST-V "bug".
-
-VBLANK-IN is used at the end of the vblank period.
-
-SCU register[36] is the timer zero compare register.
-SCU register[40] is for IRQ masking.
-*/
-
-/* to do, update bios idle skips so they work better with this arrangement.. */
-
-static emu_timer *vblank_out_timer,*scan_timer,*t1_timer;
-static int h_sync,v_sync;
-static int cur_scan;
-
-#define VBLANK_OUT_IRQ	\
-timer_0 = 0; \
-{ \
-	/*if(LOG_IRQ) logerror ("Interrupt: VBlank-OUT Vector 0x41 Level 0x0e\n");*/ \
-	cputag_set_input_line_and_vector(machine, "maincpu", 0xe, (stv_irq.vblank_out) ? HOLD_LINE : CLEAR_LINE , 0x41); \
-} \
-
-#define VBLANK_IN_IRQ \
-{ \
-	/*if(LOG_IRQ) logerror ("Interrupt: VBlank IN Vector 0x40 Level 0x0f\n");*/ \
-	cputag_set_input_line_and_vector(device->machine, "maincpu", 0xf, (stv_irq.vblank_in) ? HOLD_LINE : CLEAR_LINE , 0x40); \
-} \
-
-#define HBLANK_IN_IRQ \
-timer_1 = stv_scu[37] & 0x1ff; \
-{ \
-	/*if(LOG_IRQ) logerror ("Interrupt: HBlank-In at scanline %04x, Vector 0x42 Level 0x0d\n",scanline);*/ \
-	cputag_set_input_line_and_vector(machine, "maincpu", 0xd, (stv_irq.hblank_in) ? HOLD_LINE : CLEAR_LINE, 0x42); \
-} \
-
-#define TIMER_0_IRQ \
-if(timer_0 == (stv_scu[36] & 0x3ff)) \
-{ \
-	/*if(LOG_IRQ) logerror ("Interrupt: Timer 0 at scanline %04x, Vector 0x43 Level 0x0c\n",scanline);*/ \
-	cputag_set_input_line_and_vector(machine, "maincpu", 0xc, (stv_irq.timer_0) ? HOLD_LINE : CLEAR_LINE, 0x43 ); \
-} \
-
-#define TIMER_1_IRQ	\
-if((stv_scu[38] & 1)) \
-{ \
-	if(!(stv_scu[38] & 0x80)) \
-	{ \
-		/*if(LOG_IRQ) logerror ("Interrupt: Timer 1 at point %04x, Vector 0x44 Level 0x0b\n",point);*/ \
-		cputag_set_input_line_and_vector(machine, "maincpu", 0xb, (stv_irq.timer_1) ? HOLD_LINE : CLEAR_LINE, 0x44 ); \
-	} \
-	else \
-	{ \
-		if((timer_0) == (stv_scu[36] & 0x3ff)) \
-		{ \
-			/*if(LOG_IRQ) logerror ("Interrupt: Timer 1 at point %04x, Vector 0x44 Level 0x0b\n",point);*/ \
-			cputag_set_input_line_and_vector(machine, "maincpu", 0xb, (stv_irq.timer_1) ? HOLD_LINE : CLEAR_LINE, 0x44 ); \
-		} \
-	} \
-} \
-
-#define VDP1_IRQ \
-{ \
-	cputag_set_input_line_and_vector(machine, "maincpu", 2, (stv_irq.vdp1_end) ? HOLD_LINE : CLEAR_LINE, 0x4d); \
-} \
-
-static TIMER_CALLBACK( hblank_in_irq )
-{
-	int scanline = param;
-
-//  h = video_screen_get_height(machine->primary_screen);
-//  w = video_screen_get_width(machine->primary_screen);
-
-	HBLANK_IN_IRQ;
-	TIMER_0_IRQ;
-
-	if(scanline+1 < v_sync)
-	{
-		if(stv_irq.hblank_in || stv_irq.timer_0)
-			timer_adjust_oneshot(scan_timer, video_screen_get_time_until_pos(machine->primary_screen, scanline+1, h_sync), scanline+1);
-		/*set the first Timer-1 event*/
-		cur_scan = scanline+1;
-		if(stv_irq.timer_1)
-			timer_adjust_oneshot(t1_timer, video_screen_get_time_until_pos(machine->primary_screen, scanline+1, timer_1), scanline+1);
-	}
-
-	timer_0++;
-}
-
-static TIMER_CALLBACK( timer1_irq )
-{
-	int scanline = param;
-
-	TIMER_1_IRQ;
-
-	if(stv_irq.timer_1)
-		timer_adjust_oneshot(t1_timer, video_screen_get_time_until_pos(machine->primary_screen, scanline+1, timer_1), scanline+1);
-}
-
-static TIMER_CALLBACK( vdp1_irq )
-{
-	VDP1_IRQ;
-}
-
-static TIMER_CALLBACK( vblank_out_irq )
-{
-	VBLANK_OUT_IRQ;
-}
-
-/*V-Blank-IN event*/
-static INTERRUPT_GEN( stv_interrupt )
-{
-//  scanline = 0;
-	rectangle visarea = *video_screen_get_visible_area(device->machine->primary_screen);
-
-	h_sync = visarea.max_x+1;//horz
-	v_sync = visarea.max_y+1;//vert
-
-	VBLANK_IN_IRQ;
-
-	/*Next V-Blank-OUT event*/
-	if(stv_irq.vblank_out)
-		timer_adjust_oneshot(vblank_out_timer,video_screen_get_time_until_pos(device->machine->primary_screen, 0, 0), 0);
-	/*Set the first Hblank-IN event*/
-	if(stv_irq.hblank_in || stv_irq.timer_0 || stv_irq.timer_1)
-		timer_adjust_oneshot(scan_timer, video_screen_get_time_until_pos(device->machine->primary_screen, 0, h_sync), 0);
-
-	/*TODO: timing of this one (related to the VDP1 speed)*/
-	/*      (NOTE: value shouldn't be at h_sync/v_sync position (will break shienryu))*/
-	timer_set(device->machine, video_screen_get_time_until_pos(device->machine->primary_screen,0,0), NULL, 0, vdp1_irq);
 }
 
 static MACHINE_RESET( stv )
 {
 	// don't let the slave cpu and the 68k go anywhere
-	cputag_set_input_line(machine, "slave", INPUT_LINE_RESET, ASSERT_LINE);
+	cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, ASSERT_LINE);
 	stv_enable_slave_sh2 = 0;
-	cputag_set_input_line(machine, "audiocpu", INPUT_LINE_RESET, ASSERT_LINE);
+	cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, ASSERT_LINE);
 
 	timer_0 = 0;
 	timer_1 = 0;
@@ -2707,49 +2720,42 @@ static MACHINE_RESET( stv )
 	NMI_reset = 1;
 	smpc_ram[0x21] = (0x80) | ((NMI_reset & 1) << 6);
 
-	port_sel = mux_data = 0;
-	port_i = -1;
+	cpunum_set_clock(machine, 0, MASTER_CLOCK_320/2);
+	cpunum_set_clock(machine, 1, MASTER_CLOCK_320/2);
+	cpunum_set_clock(machine, 2, MASTER_CLOCK_320/5);
 
-	cputag_set_clock(machine, "maincpu", MASTER_CLOCK_320/2);
-	cputag_set_clock(machine, "slave", MASTER_CLOCK_320/2);
-	cputag_set_clock(machine, "audiocpu", MASTER_CLOCK_320/5);
-
-	stvcd_reset(machine);
-
-	/* set the first scanline 0 timer to go off */
-	scan_timer = timer_alloc(machine, hblank_in_irq, NULL);
-	t1_timer = timer_alloc(machine, timer1_irq,NULL);
-	vblank_out_timer = timer_alloc(machine, vblank_out_irq,NULL);
-	timer_adjust_oneshot(vblank_out_timer,video_screen_get_time_until_pos(machine->primary_screen, 0, 0), 0);
-	timer_adjust_oneshot(scan_timer, video_screen_get_time_until_pos(machine->primary_screen, 224, 352), 0);
+	stvcd_reset();
 }
 
 
 static MACHINE_DRIVER_START( stv )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", SH2, MASTER_CLOCK_352/2) // 28.6364 MHz
-	MDRV_CPU_PROGRAM_MAP(stv_mem)
-	MDRV_CPU_VBLANK_INT("screen",stv_interrupt)
+	MDRV_CPU_ADD(SH2, MASTER_CLOCK_352/2) // 28.6364 MHz
+	MDRV_CPU_PROGRAM_MAP(stv_mem, 0)
+	MDRV_CPU_VBLANK_INT_HACK(stv_interrupt,264)/*264 lines,224 display lines*/
 	MDRV_CPU_CONFIG(sh2_conf_master)
 
-	MDRV_CPU_ADD("slave", SH2, MASTER_CLOCK_352/2) // 28.6364 MHz
-	MDRV_CPU_PROGRAM_MAP(stv_mem)
+	MDRV_CPU_ADD(SH2, MASTER_CLOCK_352/2) // 28.6364 MHz
+	MDRV_CPU_PROGRAM_MAP(stv_mem, 0)
 	MDRV_CPU_CONFIG(sh2_conf_slave)
 
-	MDRV_CPU_ADD("audiocpu", M68000, MASTER_CLOCK_352/5) //11.46 MHz
-	MDRV_CPU_PROGRAM_MAP(sound_mem)
+	MDRV_CPU_ADD(M68000, MASTER_CLOCK_352/5) //11.46 MHz
+	MDRV_CPU_PROGRAM_MAP(sound_mem, 0)
 
 	MDRV_MACHINE_START(stv)
 	MDRV_MACHINE_RESET(stv)
 	MDRV_NVRAM_HANDLER(stv) /* Actually 93c45 */
 
 	/* video hardware */
-	MDRV_VIDEO_ATTRIBUTES(VIDEO_UPDATE_AFTER_VBLANK)
+	MDRV_VIDEO_ATTRIBUTES(VIDEO_UPDATE_AFTER_VBLANK )
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
+	MDRV_SCREEN_REFRESH_RATE(60)
+	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(192))	// guess, needed to force video update after V-Blank OUT interrupt
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB15)
-	MDRV_SCREEN_RAW_PARAMS(PIXEL_CLOCK, 400, 0, 320, 262, 0, 224)
+	MDRV_SCREEN_SIZE(1024, 1024)
+	MDRV_SCREEN_VISIBLE_AREA(0*8, 703, 0*8, 512) // we need to use a resolution as high as the max size it can change to
 
 	MDRV_PALETTE_LENGTH(2048+(2048*2))//standard palette + extra memory for rgb brightness.
 	MDRV_GFXDECODE(stv)
@@ -2757,74 +2763,45 @@ static MACHINE_DRIVER_START( stv )
 	MDRV_VIDEO_START(stv_vdp2)
 	MDRV_VIDEO_UPDATE(stv_vdp2)
 
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("scsp", SCSP, 0)
-	MDRV_SOUND_CONFIG(scsp_config)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(SCSP, 0)
+	MDRV_SOUND_CONFIG(scsp_interface)
+	MDRV_SOUND_ROUTE(0, "left", 1.0)
+	MDRV_SOUND_ROUTE(1, "right", 1.0)
 MACHINE_DRIVER_END
 
 #define ROM_LOAD16_WORD_SWAP_BIOS(bios,name,offset,length,hash) \
 		ROMX_LOAD(name, offset, length, hash, ROM_GROUPWORD | ROM_REVERSE | ROM_BIOS(bios+1)) /* Note '+1' */
 
-/* BIOS rev info found at 0x800 (byte swapped):
-
-erp-17740  - Japan   STVB1.10J0950131  95/01/31 v1.10  - Found on a early board dated 02/1995
-epr-17951a - Japan   STVB1.13J0950425  95/04/25 v1.13
-epr-17952a - USA     STVB1.13U0950425  95/04/25 v1.13
-epr-17953a - Taiwan  STVB1.13T0950425  95/04/25 v1.13
-epr-17954a - Europe  STVB1.13E0950425  95/04/25 v1.13
-
-epr-18343  - ?????   STVB1.30S0950727  95/07/27 v1.30 - Special version used on Sports Fishing 2 (CD based)
-epr-19730  - Japan   PCD11.13J0970217  97/02/17 v1.13 - Enhanced version for CD based units?
-epr-20091  - Japan   PCS11.13J0970821  97/08/21 v1.13 - Enhanced version for ???
-
-stv110.bin  - Debug  STVB1.10D0950113  95/01/13 v1.10
-stv1061.bin - ST-V Dev Bios (1.061) - Sega 1994, Noted "ST-V Ver 1.061 94/11/25" on EPROM sticker, Coming from a S-TV SG5001A dev board
-
-Regions found listed in the BIOS:
-    Japan
-    Taiwan and Philipines
-    USA and Canada
-    Brazil
-    Korea
-    Asia PAL area
-    Europe
-    Latin America
-
-ROM_SYSTEM_BIOS( x, "saturn",      "Saturn bios" ) \
-ROM_LOAD16_WORD_SWAP_BIOS( x, "saturn.bin", 0x000000, 0x080000, CRC(653ff2d8) SHA1(20994ae7ee177ddaf3a430b010c7620dca000fb4) ) - Saturn Eu Bios
-
-*/
-
 #define STV_BIOS \
-	ROM_REGION( 0x080000, "maincpu", 0 ) /* SH2 code */ \
-	ROM_SYSTEM_BIOS( 0, "jp",   "EPR-20091 (Japan 97/08/21)" ) \
-	ROM_LOAD16_WORD_SWAP_BIOS( 0, "epr-20091.ic8",   0x000000, 0x080000, CRC(59ed40f4) SHA1(eff0f54c70bce05ff3a289bf30b1027e1c8cd117) ) \
-	ROM_SYSTEM_BIOS( 1, "jp1",  "EPR-19730 (Japan 97/02/17)" ) \
-	ROM_LOAD16_WORD_SWAP_BIOS( 1, "epr-19730.ic8",   0x000000, 0x080000, CRC(d0e0889d) SHA1(fae53107c894e0c41c49e191dbe706c9cd6e50bd) ) \
-	ROM_SYSTEM_BIOS( 2, "jp2",  "EPR-17951A (Japan 95/04/25)" ) \
-	ROM_LOAD16_WORD_SWAP_BIOS( 2, "epr-17951a.ic8",  0x000000, 0x080000, CRC(2672f9d8) SHA1(63cf4a6432f6c87952f9cf3ab0f977aed2367303) ) \
-	ROM_SYSTEM_BIOS( 3, "jp3",  "EPR-17740 (Japan 95/01/31)" ) \
-	ROM_LOAD16_WORD_SWAP_BIOS( 3, "epr-17740.ic8",   0x000000, 0x080000, CRC(5c5aa63d) SHA1(06860d96923b81afbc21e0ad32ee19487d8ff6e7) ) \
-	ROM_SYSTEM_BIOS( 4, "euro", "EPR-17954A (Europe 95/04/25)" ) \
-	ROM_LOAD16_WORD_SWAP_BIOS( 4, "epr-17954a.ic8",  0x000000, 0x080000, CRC(f7722da3) SHA1(af79cff317e5b57d49e463af16a9f616ed1eee08) ) \
-	ROM_SYSTEM_BIOS( 5, "us",   "EPR-17952A (USA 95/04/25)" ) \
-	ROM_LOAD16_WORD_SWAP_BIOS( 5, "epr-17952a.ic8",  0x000000, 0x080000, CRC(d1be2adf) SHA1(eaf1c3e5d602e1139d2090a78d7e19f04f916794) ) \
-	ROM_SYSTEM_BIOS( 6, "tw",   "EPR-17953A (Taiwan 95/04/25)" ) \
-	ROM_LOAD16_WORD_SWAP_BIOS( 6, "epr-17953a.ic8",  0x000000, 0x080000, CRC(a4c47570) SHA1(9efc73717ec8a13417e65c54344ded9fc25bf5ef) ) \
-	ROM_SYSTEM_BIOS( 7, "debug","Debug (95/01/13)" ) \
-	ROM_LOAD16_WORD_SWAP_BIOS( 7, "stv110.bin",      0x000000, 0x080000, CRC(3dfeda92) SHA1(8eb33192a57df5f3a1dfb57263054867c6b2db6d) ) \
-	ROM_SYSTEM_BIOS( 8, "dev",  "Development (bios 1.061)" ) \
-	ROM_LOAD16_WORD_SWAP_BIOS( 8, "stv1061.bin",     0x000000, 0x080000, CRC(728dbca3) SHA1(0ed2030177f0aa8285645c395ae9ad9f568ab1d6) ) \
-	\
-	ROM_REGION( 0x080000, "slave", 0 ) /* SH2 code */ \
-	ROM_COPY( "maincpu",0,0,0x080000) \
+	ROM_REGION( 0x080000, REGION_CPU1, 0 ) /* SH2 code */ \
+	ROM_SYSTEM_BIOS( 0, "japan",       "Japan (bios epr19730)" ) \
+	ROM_LOAD16_WORD_SWAP_BIOS( 0, "epr19730.ic8",   0x000000, 0x080000, CRC(d0e0889d) SHA1(fae53107c894e0c41c49e191dbe706c9cd6e50bd) ) /* jp */ \
+	ROM_SYSTEM_BIOS( 1, "japana",      "Japan (bios mp17951a)" ) \
+	ROM_LOAD16_WORD_SWAP_BIOS( 1, "mp17951a.s",     0x000000, 0x080000, CRC(2672f9d8) SHA1(63cf4a6432f6c87952f9cf3ab0f977aed2367303) ) /* jp alt */ \
+	ROM_SYSTEM_BIOS( 2, "us",          "USA (bios mp17952a)" ) \
+	ROM_LOAD16_WORD_SWAP_BIOS( 2, "mp17952a.s",     0x000000, 0x080000, CRC(d1be2adf) SHA1(eaf1c3e5d602e1139d2090a78d7e19f04f916794) ) /* us */ \
+	ROM_SYSTEM_BIOS( 3, "japanb",      "Japan (bios 20091)" ) \
+	ROM_LOAD16_WORD_SWAP_BIOS( 3, "20091.bin",      0x000000, 0x080000, CRC(59ed40f4) SHA1(eff0f54c70bce05ff3a289bf30b1027e1c8cd117) ) /* jp alt 2 */ \
+	ROM_SYSTEM_BIOS( 4, "taiwan",      "Taiwan (bios mp17953a)" ) \
+	ROM_LOAD16_WORD_SWAP_BIOS( 4, "mp17953a.ic8",   0x000000, 0x080000, CRC(a4c47570) SHA1(9efc73717ec8a13417e65c54344ded9fc25bf5ef) ) /* taiwan */ \
+	ROM_SYSTEM_BIOS( 5, "europe",      "Europe (bios mp17954a)" ) \
+	ROM_LOAD16_WORD_SWAP_BIOS( 5, "mp17954a.s",     0x000000, 0x080000, CRC(f7722da3) SHA1(af79cff317e5b57d49e463af16a9f616ed1eee08) ) /* Europe */ \
+	ROM_SYSTEM_BIOS( 6, "unknown",     "Unknown (debug?)" ) \
+	ROM_LOAD16_WORD_SWAP_BIOS( 6, "stv110.bin",     0x000000, 0x080000, CRC(3dfeda92) SHA1(8eb33192a57df5f3a1dfb57263054867c6b2db6d) ) /* ?? */ \
+	ROM_SYSTEM_BIOS( 7, "dev1061",     "Development (bios 1.061)" ) \
+	ROM_LOAD16_WORD_SWAP_BIOS( 7, "stv1061.bin",    0x000000, 0x080000, CRC(728dbca3) SHA1(0ed2030177f0aa8285645c395ae9ad9f568ab1d6) ) /* ST-V Dev Bios (1.061) - Sega 1994, Noted "ST-V Ver 1.061 94/11/25" on EPROM sticker, Coming from a S-TV SG5001A dev board */ \
+	ROM_SYSTEM_BIOS( 8, "japanc",      "Japan (bios epr17740)" ) \
+	ROM_LOAD16_WORD_SWAP_BIOS( 8, "epr-17740.bin",  0x000000, 0x080000, CRC(5c5aa63d) SHA1(06860d96923b81afbc21e0ad32ee19487d8ff6e7) ) /* ST-V Bios (Japan early) - Sega 1995, Found on a early board dated 02/1995 */ \
+	/*ROM_SYSTEM_BIOS( 9, "saturn",      "Saturn bios :)" ) */ \
+	/*ROM_LOAD16_WORD_SWAP_BIOS( 9, "saturn.bin",       0x000000, 0x080000, CRC(653ff2d8) SHA1(20994ae7ee177ddaf3a430b010c7620dca000fb4) )*/ /* Saturn Eu Bios */ \
+	ROM_REGION( 0x080000, REGION_CPU2, 0 ) /* SH2 code */ \
+	ROM_COPY( REGION_CPU1,0,0,0x080000) \
 
 ROM_START( stvbios )
 	STV_BIOS
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, ROMREGION_ERASEFF ) /* SH2 code */
 ROM_END
 
 /*
@@ -2836,8 +2813,8 @@ some of the rom names were using something else and have been renamed to match t
 
 ( add 0x2000000 for real memory map location )
 
-0x0000000 - 0x01fffff IC13 Header can be read from here .. IC13 roms are loaded on ODD bytes only
-0x0200000 - 0x03fffff IC7  Header can also be read from here.  If No IC7 is present it seems to mirror IC13, but loaded normally (mausuke)
+0x0000000 - 0x01fffff IC13 Header can be read from here ..
+0x0200000 - 0x03fffff IC7  .. or here (some games have both ic7 and ic13 but the header is in ic13 in these cases)
 0x0400000 - 0x07fffff IC2
 0x0800000 - 0x0bfffff IC3
 0x0c00000 - 0x0ffffff IC4
@@ -2859,10 +2836,11 @@ Update:Issue fixed,see stvhacks.c for more details (TODO: Clean-up that)
 ROM_START( astrass )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-
-	ROM_LOAD16_BYTE( "epr20825.13",                0x0000001, 0x0100000, CRC(94a9ad8f) SHA1(861311c14cfa9f560752aa5b023c147a539cf135) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr20825.13",                0x0000000, 0x0100000, CRC(94a9ad8f) SHA1(861311c14cfa9f560752aa5b023c147a539cf135) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr20827.2",     0x0400000, 0x0400000, CRC(65cabbb3) SHA1(5e7cb090101dc42207a4084465e419f4311b6baf) ) // good (was .12)
 	ROM_LOAD16_WORD_SWAP( "mpr20828.3",     0x0800000, 0x0400000, CRC(3934d44a) SHA1(969406b8bfac43b30f4d732702ca8cffeeefffb9) ) // good (was .13)
 	ROM_LOAD16_WORD_SWAP( "mpr20829.4",     0x0c00000, 0x0400000, CRC(814308c3) SHA1(45c3f551690224c95acd156ae8f8397667927a04) ) // good (was .14)
@@ -2872,7 +2850,7 @@ ROM_START( astrass )
 	ROM_LOAD16_WORD_SWAP( "mpr20832.8",     0x1c00000, 0x0400000, CRC(af1b0985) SHA1(d7a0e4e0a8b0556915f924bdde8c3d14e5b3423e) ) // good (was .18s)
 	ROM_LOAD16_WORD_SWAP( "mpr20833.9",     0x2000000, 0x0400000, CRC(cb6af231) SHA1(4a2e5d7c2fd6179c19cdefa84a03f9a34fbb9e70) ) // good (was .19s)
 
-	ROM_REGION32_BE( 0x11ea0, "user2", 0 )
+	ROM_REGION32_BE( 0x11ea0, REGION_USER2, 0 )
 	// protection data (text layer tiles) extracted from Saturn version
 	// stat_t.bin is name of the file from Saturn version CD
 	ROM_LOAD( "stat_t.bin", 0x0000000, 0x11ea0,  BAD_DUMP CRC(52a0b542) SHA1(2b352dee919d7e7a5d338ece1691577d0b288eca) )
@@ -2881,10 +2859,11 @@ ROM_END
 ROM_START( bakubaku )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-
-	ROM_LOAD16_BYTE( "fpr17969.13",               0x0000001, 0x0100000, CRC(bee327e5) SHA1(1d226db72d6ef68fd294f60659df7f882b25def6) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "fpr17969.13",               0x0000000, 0x0100000, CRC(bee327e5) SHA1(1d226db72d6ef68fd294f60659df7f882b25def6) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr17970.2",    0x0400000, 0x0400000, CRC(bc4d6f91) SHA1(dcc241dcabea59325decfba3fd5e113c07958422) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr17971.3",    0x0800000, 0x0400000, CRC(c780a3b3) SHA1(99587eea528a6413cacc3e4d3d1dbfff57b03dca) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr17972.4",    0x0c00000, 0x0400000, CRC(8f29815a) SHA1(e86acd8096f2aee5f5e3ddfd3abb4f5c2b11df66) ) // good
@@ -2894,10 +2873,12 @@ ROM_END
 ROM_START( colmns97 )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-
-	ROM_LOAD16_BYTE( "fpr19553.13",    0x000001, 0x100000, CRC(d4fb6a5e) SHA1(bd3cfb4f451b6c9612e42af5ddcbffa14f057329) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	/* it tests .13 at 0x000000 - 0x1fffff but reports as bad even if we put the rom there */
+	ROM_LOAD( "fpr19553.13",    0x000000, 0x100000, CRC(d4fb6a5e) SHA1(bd3cfb4f451b6c9612e42af5ddcbffa14f057329) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr19554.2",     0x400000, 0x400000, CRC(5a3ebcac) SHA1(46e3d1cf515a7ff8a8f97e5050b29dbbeb5060c0) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19555.3",     0x800000, 0x400000, CRC(74f6e6b8) SHA1(8080860550eb770e04447e344fb337748a249761) ) // good
 ROM_END
@@ -2905,7 +2886,8 @@ ROM_END
 ROM_START( cotton2 )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr20122.7",    0x0200000, 0x0200000, CRC(d616f78a) SHA1(8039dcdfdafb8327a19a1da46a67c0b3f7eee53a) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20117.2",    0x0400000, 0x0400000, CRC(893656ea) SHA1(11e3160083ba018fbd588f07061a4e55c1efbebb) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20118.3",    0x0800000, 0x0400000, CRC(1b6a1d4c) SHA1(6b234d6b2d24df7f6d400a56698c0af2f78ce0e7) ) // good
@@ -2919,7 +2901,8 @@ ROM_END
 ROM_START( cottonbm )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr21075.7",    0x0200000, 0x0200000, CRC(200b58ba) SHA1(6daad6d70a3a41172e8d9402af775c03e191232d) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr21070.2",    0x0400000, 0x0400000, CRC(56c0bf1d) SHA1(c2b564ce536c637bb723ed96683b27596e87ebe7) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr21071.3",    0x0800000, 0x0400000, CRC(2bb18df2) SHA1(e900adb94ad3f48be00a4ce33e915147dc6a8737) ) // good
@@ -2932,10 +2915,11 @@ ROM_END
 ROM_START( decathlt )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-
-	ROM_LOAD16_BYTE( "epr18967a.13",               0x0000001, 0x0100000, CRC(ac59c186) SHA1(7d4924d1e4c1b9257b58a690de988b3f6486e86f) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr18967.13",               0x0000000, 0x0100000, CRC(c0446674) SHA1(4917089d95613c9d2a936ed9fe3ebd22f461aa4f) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18968.2",    0x0400000, 0x0400000, CRC(11a891de) SHA1(1a4fa8d7e07e1d8fdc8122ef8a5b93723c007cda) ) // good (was .1)
 	ROM_LOAD16_WORD_SWAP( "mpr18969.3",    0x0800000, 0x0400000, CRC(199cc47d) SHA1(d78f7c6be7e9b43e208244c5c8722245f4c653e1) ) // good (was .2)
 	ROM_LOAD16_WORD_SWAP( "mpr18970.4",    0x0c00000, 0x0400000, CRC(8b7a509e) SHA1(8f4d36a858231764ed09b26a1141d1f055eee092) ) // good (was .3)
@@ -2943,28 +2927,13 @@ ROM_START( decathlt )
 	ROM_LOAD16_WORD_SWAP( "mpr18972.6",    0x1400000, 0x0400000, CRC(45c64fca) SHA1(ae2f678b9885426ce99b615b7f62a451f9ef83f9) ) // good (was .5)
 ROM_END
 
-ROM_START( decathlto )
-	STV_BIOS
-
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-
-	ROM_LOAD16_BYTE( "epr18967.13",               0x0000001, 0x0100000, CRC(c0446674) SHA1(4917089d95613c9d2a936ed9fe3ebd22f461aa4f) )
-
-	ROM_LOAD16_WORD_SWAP( "mpr18968.2",    0x0400000, 0x0400000, CRC(11a891de) SHA1(1a4fa8d7e07e1d8fdc8122ef8a5b93723c007cda) ) // good (was .1)
-	ROM_LOAD16_WORD_SWAP( "mpr18969.3",    0x0800000, 0x0400000, CRC(199cc47d) SHA1(d78f7c6be7e9b43e208244c5c8722245f4c653e1) ) // good (was .2)
-	ROM_LOAD16_WORD_SWAP( "mpr18970.4",    0x0c00000, 0x0400000, CRC(8b7a509e) SHA1(8f4d36a858231764ed09b26a1141d1f055eee092) ) // good (was .3)
-	ROM_LOAD16_WORD_SWAP( "mpr18971.5",    0x1000000, 0x0400000, CRC(c87c443b) SHA1(f2fedb35c80e5c4855c7aebff88186397f4d51bc) ) // good (was .4)
-	ROM_LOAD16_WORD_SWAP( "mpr18972.6",    0x1400000, 0x0400000, CRC(45c64fca) SHA1(ae2f678b9885426ce99b615b7f62a451f9ef83f9) ) // good (was .5)
-ROM_END
-
-ROM_START( diehard ) /* must use USA, Europe or Taiwan BIOS */
-	STV_BIOS
-	ROM_DEFAULT_BIOS( "us" )
-
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-
-	ROM_LOAD16_BYTE( "fpr19119.13",               0x0000001, 0x0100000, CRC(de5c4f7c) SHA1(35f670a15e9c86edbe2fe718470f5a75b5b096ac) )
-
+ROM_START( diehard )
+ 	STV_BIOS // must use USA
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "fpr19119.13",               0x0000000, 0x0100000, CRC(de5c4f7c) SHA1(35f670a15e9c86edbe2fe718470f5a75b5b096ac) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr19115.2",    0x0400000, 0x0400000, CRC(6fe06a30) SHA1(dedb90f800bae8fd9df1023eb5bec7fb6c9d0179) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19116.3",    0x0800000, 0x0400000, CRC(af9e627b) SHA1(a53921c3185a93ec95299bf1c29e744e2fa3b8c0) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19117.4",    0x0c00000, 0x0400000, CRC(74520ff1) SHA1(16c1acf878664b3bd866c9b94f3695ae892ac12f) ) // good
@@ -2974,10 +2943,11 @@ ROM_END
 ROM_START( dnmtdeka )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-
-	ROM_LOAD16_BYTE( "fpr19114.13",               0x0000001, 0x0100000, CRC(1fd22a5f) SHA1(c3d9653b12354a73a3e15f23a2ab7992ffb83e46) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "fpr19114.13",               0x0000000, 0x0100000, CRC(1fd22a5f) SHA1(c3d9653b12354a73a3e15f23a2ab7992ffb83e46) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr19115.2",    0x0400000, 0x0400000, CRC(6fe06a30) SHA1(dedb90f800bae8fd9df1023eb5bec7fb6c9d0179) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19116.3",    0x0800000, 0x0400000, CRC(af9e627b) SHA1(a53921c3185a93ec95299bf1c29e744e2fa3b8c0) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19117.4",    0x0c00000, 0x0400000, CRC(74520ff1) SHA1(16c1acf878664b3bd866c9b94f3695ae892ac12f) ) // good
@@ -2987,10 +2957,15 @@ ROM_END
 ROM_START( ejihon )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr18137.13",               0x0000001, 0x0080000, CRC(151aa9bc) SHA1(0959c60f31634816825acb57413838dcddb17d31) )
-	ROM_RELOAD( 0x100001, 0x0080000 )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr18137.13",               0x0000000, 0x0080000, CRC(151aa9bc) SHA1(0959c60f31634816825acb57413838dcddb17d31) )
+	ROM_RELOAD ( 0x0080000, 0x0080000 )
+	ROM_RELOAD ( 0x0100000, 0x0080000 )
+	ROM_RELOAD ( 0x0180000, 0x0080000 )
+	ROM_RELOAD ( 0x0200000, 0x0080000 )
+	ROM_RELOAD ( 0x0280000, 0x0080000 )
+	ROM_RELOAD ( 0x0300000, 0x0080000 )
+	ROM_RELOAD ( 0x0380000, 0x0080000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18138.2",    0x0400000, 0x0400000, CRC(f5567049) SHA1(6eb35e4b5fbda39cf7e8c42b6a568bd53a364d6d) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18139.3",    0x0800000, 0x0400000, CRC(f36b4878) SHA1(e3f63c0046bd37b7ab02fb3865b8ebcf4cf68e75) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18140.4",    0x0c00000, 0x0400000, CRC(228850a0) SHA1(d83f7fa7df08407fa45a13661393679b88800805) ) // good
@@ -3001,7 +2976,8 @@ ROM_END
 ROM_START( elandore )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr21307.7",    0x0200000, 0x0200000, CRC(966ad472) SHA1(d6db41d1c40d08eb6bce8a8a2f491e7533daf670) ) // good (was .11s)
 	ROM_LOAD16_WORD_SWAP( "mpr21301.2",    0x0400000, 0x0400000, CRC(1a23b0a0) SHA1(f9dbc7ba96dadfb00e5827622b557080449acd83) ) // good (was .12)
 	ROM_LOAD16_WORD_SWAP( "mpr21302.3",    0x0800000, 0x0400000, CRC(1c91ca33) SHA1(ae11209088e3bf8fc4a92dca850d7303ce949b29) ) // good (was .13)
@@ -3015,7 +2991,8 @@ ROM_END
 ROM_START( ffreveng )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                             0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "opr21872.7",   0x0200000, 0x0200000, CRC(32d36fee) SHA1(441c4254ef2e9301e1006d69462a850ce339314b) ) // good (was .11s)
 	ROM_LOAD16_WORD_SWAP( "mpr21873.2",   0x0400000, 0x0400000, CRC(dac5bd98) SHA1(6102035ce9eb2f83d7d9b20f989a151f45087c67) ) // good (was .12)
 	ROM_LOAD16_WORD_SWAP( "mpr21874.3",   0x0800000, 0x0400000, CRC(0a7be2f1) SHA1(e2d13f36e54d1e2cb9d584db829c04a6ff65108c) ) // good (was .13)
@@ -3029,8 +3006,11 @@ ROM_END
 ROM_START( fhboxers )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "fr18541a.13",               0x0000001, 0x0100000, CRC(8c61a17c) SHA1(a8aef27b53482923a506f7daa4b7a38653b4d8a4) ) //(header is read from here, not ic7 even if both are populated on this board)
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "fr18541a.13",               0x0000000, 0x0100000, CRC(8c61a17c) SHA1(a8aef27b53482923a506f7daa4b7a38653b4d8a4) ) //(header is read from here, not ic7 even if both are populated on this board)
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 
 	ROM_LOAD16_WORD_SWAP( "mpr18538.7",    0x0200000, 0x0200000, CRC(7b5230c5) SHA1(70cebc3281580b43adf42c37318e12159c28a13d) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18533.2",    0x0400000, 0x0400000, CRC(7181fe51) SHA1(646f95e1a5b64d721e961352cee6fd5adfd031ec) ) // good
@@ -3047,8 +3027,9 @@ ROM_END
 ROM_START( findlove )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr20424.13",               0x0000001, 0x0100000, CRC(4e61fa46) SHA1(e34624d98cbdf2dd04d997167d3c4decd2f208f7) ) //(header is read from here, not ic7 even if both are populated on this board)
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr20424.13",               0x0000000, 0x0100000, CRC(4e61fa46) SHA1(e34624d98cbdf2dd04d997167d3c4decd2f208f7) ) //(header is read from here, not ic7 even if both are populated on this board)
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
 
 	ROM_LOAD16_WORD_SWAP( "mpr20431.7",    0x0200000, 0x0200000, CRC(ea656ced) SHA1(b2d6286081bd46a89d1284a2757b87d0bca1bbde) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20426.2",    0x0400000, 0x0400000, CRC(897d1747) SHA1(f3fb2c4ef8bc2c1658907e822f2ee2b88582afdd) ) // good
@@ -3067,10 +3048,11 @@ ROM_END
 ROM_START( finlarch )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "finlarch.13",               0x0000001, 0x0100000, CRC(4505fa9e) SHA1(96c6399146cf9c8f1d27a8fb6a265f937258004a) )
-	ROM_RELOAD ( 0x0100001, 0x0080000 )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "finlarch.13",               0x0000000, 0x0100000, CRC(4505fa9e) SHA1(96c6399146cf9c8f1d27a8fb6a265f937258004a) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18257.2",    0x0400000, 0x0400000, CRC(137fdf55) SHA1(07a02fe531b3707e063498f5bc9749bd1b4cadb3) ) // good
 	ROM_RELOAD(                            0x1400000, 0x0400000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18258.3",    0x0800000, 0x0400000, CRC(f519c505) SHA1(5cad39314e46b98c24a71f1c2c10c682ef3bdcf3) ) // good
@@ -3085,10 +3067,15 @@ ROM_END
 ROM_START( gaxeduel )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr17766.13",               0x0000001, 0x0080000, CRC(a83fcd62) SHA1(4ce77ebaa0e93c6553ad8f7fb87cbdc32433402b) )
-	ROM_RELOAD( 0x0100001, 0x0080000 )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr17766.13",               0x0000000, 0x0080000, CRC(a83fcd62) SHA1(4ce77ebaa0e93c6553ad8f7fb87cbdc32433402b) )
+	ROM_RELOAD ( 0x0080000, 0x0080000 )
+	ROM_RELOAD ( 0x0100000, 0x0080000 )
+	ROM_RELOAD ( 0x0180000, 0x0080000 )
+	ROM_RELOAD ( 0x0200000, 0x0080000 )
+	ROM_RELOAD ( 0x0280000, 0x0080000 )
+	ROM_RELOAD ( 0x0300000, 0x0080000 )
+	ROM_RELOAD ( 0x0380000, 0x0080000 )
 	ROM_LOAD16_WORD_SWAP( "mpr17768.2",    0x0400000, 0x0400000, CRC(d6808a7d) SHA1(83a97bbe1160cb45b3bdcbde8adc0d9bae5ded60) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr17769.3",    0x0800000, 0x0400000, CRC(3471dd35) SHA1(24febddfe70984cebc0e6948ad718e0e6957fa82) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr17770.4",    0x0c00000, 0x0400000, CRC(06978a00) SHA1(a8d1333a9f4322e28b23724937f595805315b136) ) // good
@@ -3100,7 +3087,8 @@ ROM_END
 ROM_START( grdforce )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr20844.7",    0x0200000, 0x0200000, CRC(283e7587) SHA1(477fabc27cfe149ad17757e31f10665dcf8c0860) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20839.2",    0x0400000, 0x0400000, CRC(facd4dd8) SHA1(2582894c98b31ab719f1865d4623dad6736dc877) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20840.3",    0x0800000, 0x0400000, CRC(fe0158e6) SHA1(73460effe69fb8f16dd952271542b7803471a599) ) // good
@@ -3112,7 +3100,8 @@ ROM_END
 ROM_START( groovef )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr19820.7",    0x0200000, 0x0100000, CRC(e93c4513) SHA1(f9636529224880c49bd2cc5572bd5bf41dbf911a) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19815.2",    0x0400000, 0x0400000, CRC(1b9b14e6) SHA1(b1828c520cb108e2927a23273ebd2939dca52304) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19816.3",    0x0800000, 0x0400000, CRC(83f5731c) SHA1(2f645737f945c59a1a2fabf3b21a761be9e8c8a6) ) // good
@@ -3127,7 +3116,8 @@ ROM_END
 ROM_START( hanagumi )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr20143.7",    0x0200000, 0x0100000, CRC(7bfc38d0) SHA1(66f223e7ff2b5456a6f4185b7ab36f9cd833351a) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20138.2",    0x0400000, 0x0400000, CRC(fdcf1046) SHA1(cbb1f03879833c17feffdd6f5a4fbff06e1059a2) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20139.3",    0x0800000, 0x0400000, CRC(7f0140e5) SHA1(f2f7de7620d66a596d552e1af491a0592ebc4e51) ) // good
@@ -3145,10 +3135,11 @@ ROM_END
 ROM_START( introdon )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr18937.13",               0x0000001, 0x0080000, CRC(1f40d766) SHA1(35d9751c1b23cfbf448f2a9e9cf3b121929368ae) )
-	ROM_RELOAD( 0x0100001, 0x0080000)
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr18937.13",               0x0000000, 0x0080000, CRC(1f40d766) SHA1(35d9751c1b23cfbf448f2a9e9cf3b121929368ae) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18944.7",    0x0200000, 0x0100000, CRC(f7f75ce5) SHA1(0787ece9f89cc1847889adbf08ba5d3ccbc405de) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18939.2",    0x0400000, 0x0400000, CRC(ef95a6e6) SHA1(3026c52ad542997d5b0e621b389c0e01240cb486) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18940.3",    0x0800000, 0x0400000, CRC(cabab4cd) SHA1(b251609573c4b0ccc933188f32226855b25fd9da) ) // good
@@ -3162,10 +3153,11 @@ ROM_END
 ROM_START( kiwames )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr18737.13",               0x0000001, 0x0080000, CRC(cfad6c49) SHA1(fc69980a351ed13307706db506c79c774eabeb66) ) // bad
-	ROM_RELOAD( 0x0100001, 0x0080000)
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr18737.13",               0x0000000, 0x0080000, CRC(cfad6c49) SHA1(fc69980a351ed13307706db506c79c774eabeb66) ) // bad
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18738.2",    0x0400000, 0x0400000, CRC(4b3c175a) SHA1(b6d2438ae1d3d51950a7ed1eaadf2dae45c4e7b1) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18739.3",    0x0800000, 0x0400000, CRC(eb41fa67) SHA1(d12acebb1df9eafd17aff1841087f5017225e7e7) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18740.4",    0x0c00000, 0x0200000, CRC(9ca7962f) SHA1(a09e0db2246b34ca7efa3165afbc5ba292a95398) ) // good
@@ -3174,9 +3166,11 @@ ROM_END
 ROM_START( maruchan )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr20416.13",               0x0000001, 0x0100000, CRC(8bf0176d) SHA1(5bd468e2ffed042ee84e2ceb8712ff5883a1d824) ) // bad
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr20416.13",               0x0000000, 0x0100000, CRC(8bf0176d) SHA1(5bd468e2ffed042ee84e2ceb8712ff5883a1d824) ) // bad
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr20417.2",    0x0400000, 0x0400000, CRC(636c2a08) SHA1(47986b71d68f6a1852e4e2b03ca7b6e48e83718b) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20418.3",    0x0800000, 0x0400000, CRC(3f0d9e34) SHA1(2ec81e40ebf689d17b6421820bfb0a1280a8ef25) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20419.4",    0x0c00000, 0x0400000, CRC(ec969815) SHA1(b59782174051f5717b06f43e57dd8a2a6910d95f) ) // good
@@ -3191,7 +3185,8 @@ ROM_END
 ROM_START( myfairld )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr21000.7",    0x0200000, 0x0200000, CRC(2581c560) SHA1(5fb64f0e09583d50dfea7ad613d45aad30b677a5) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20995.2",    0x0400000, 0x0400000, CRC(1bb73f24) SHA1(8773654810de760c5dffbb561f43e259b074a61b) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20996.3",    0x0800000, 0x0400000, CRC(993c3859) SHA1(93f95e3e080a08961784482607919c1ab3eeb5e5) ) // good
@@ -3205,7 +3200,8 @@ ROM_END
 ROM_START( othellos )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr20967.7",    0x0200000, 0x0200000, CRC(efc05b97) SHA1(a533366c3aaba90dcac8f3654db9ad902efca258) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20963.2",    0x0400000, 0x0400000, CRC(2cc4f141) SHA1(8bd1998aff8615b34d119fab3637a08ed6e8e1e4) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20964.3",    0x0800000, 0x0400000, CRC(5f5cda94) SHA1(616be219a2512e80c875eddf05137c23aedf6f65) ) // good
@@ -3216,10 +3212,15 @@ ROM_END
 ROM_START( pblbeach )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr18852.13",               0x0000001, 0x0080000, CRC(d12414ec) SHA1(0f42ec9e41983781b6892622b00398a102072aa7) ) // bad
-	ROM_RELOAD ( 0x0100001, 0x0080000 )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr18852.13",               0x0000000, 0x0080000, CRC(d12414ec) SHA1(0f42ec9e41983781b6892622b00398a102072aa7) ) // bad
+	ROM_RELOAD ( 0x0080000, 0x0080000 )
+	ROM_RELOAD ( 0x0100000, 0x0080000 )
+	ROM_RELOAD ( 0x0180000, 0x0080000 )
+	ROM_RELOAD ( 0x0200000, 0x0080000 )
+	ROM_RELOAD ( 0x0280000, 0x0080000 )
+	ROM_RELOAD ( 0x0300000, 0x0080000 )
+	ROM_RELOAD ( 0x0380000, 0x0080000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18853.2",    0x0400000, 0x0400000, CRC(b9268c97) SHA1(8734e3f0e6b2849d173e3acc9d0308084a4e84fd) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18854.3",    0x0800000, 0x0400000, CRC(3113c8bc) SHA1(4e4600646ddd1978988d27430ffdf0d1d405b804) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18855.4",    0x0c00000, 0x0400000, CRC(daf6ad0c) SHA1(2a14a6a42e4eb68abb7a427e43062dfde2d13c5c) ) // good
@@ -3229,7 +3230,8 @@ ROM_END
 ROM_START( prikura )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr19337.7",    0x0200000, 0x0200000, CRC(76f69ff3) SHA1(5af2e1eb3288d70c2a1c71d0b6370125d65c7757) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19333.2",    0x0400000, 0x0400000, CRC(eb57a6a6) SHA1(cdacaa7a2fb1a343195e2ac5fd02eabf27f89ccd) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19334.3",    0x0800000, 0x0400000, CRC(c9979981) SHA1(be491a4ac118d5025d6a6f2d9267a6d52f21d2b6) ) // good
@@ -3240,10 +3242,15 @@ ROM_END
 ROM_START( puyosun )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr19531.13",               0x0000001, 0x0080000, CRC(ac81024f) SHA1(b22c7c1798fade7ae992ff83b138dd23e6292d3f) ) // bad
-	ROM_RELOAD ( 0x0100001, 0x0080000 )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr19531.13",               0x0000000, 0x0080000, CRC(ac81024f) SHA1(b22c7c1798fade7ae992ff83b138dd23e6292d3f) ) // bad
+	ROM_RELOAD ( 0x0080000, 0x0080000 )
+	ROM_RELOAD ( 0x0100000, 0x0080000 )
+	ROM_RELOAD ( 0x0180000, 0x0080000 )
+	ROM_RELOAD ( 0x0200000, 0x0080000 )
+	ROM_RELOAD ( 0x0280000, 0x0080000 )
+	ROM_RELOAD ( 0x0300000, 0x0080000 )
+	ROM_RELOAD ( 0x0380000, 0x0080000 )
 	ROM_LOAD16_WORD_SWAP( "mpr19533.2",    0x0400000, 0x0400000, CRC(17ec54ba) SHA1(d4cdc86926519291cc78980ec513e1cfc677e76e) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19534.3",    0x0800000, 0x0400000, CRC(820e4781) SHA1(7ea5626ad4e1929a5ec28a99ec12bc364df8f70d) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19535.4",    0x0c00000, 0x0400000, CRC(94fadfa4) SHA1(a7d0727cf601e00f1ea31e6bf3e591349c3f6030) ) // good
@@ -3257,22 +3264,25 @@ ROM_END
 ROM_START( rsgun )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                             0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr20958.7",   0x0200000, 0x0200000, CRC(cbe5a449) SHA1(b4744ab71ccbadda1921ba43dd1148e57c0f84c5) ) // good (was .11s)
 	ROM_LOAD16_WORD_SWAP( "mpr20959.2",   0x0400000, 0x0400000, CRC(a953330b) SHA1(965274a7297cb88e281fcbdd3ec5025c6463cc7b) ) // good (was .12)
 	ROM_LOAD16_WORD_SWAP( "mpr20960.3",   0x0800000, 0x0400000, CRC(b5ab9053) SHA1(87c5d077eb1219c35fa65b4e11d5b62e826f5236) ) // good (was .13)
 	ROM_LOAD16_WORD_SWAP( "mpr20961.4",   0x0c00000, 0x0400000, CRC(0e06295c) SHA1(0ec2842622f3e9dc5689abd58aeddc7e5603b97a) ) // good (was .14)
 	ROM_LOAD16_WORD_SWAP( "mpr20962.5",   0x1000000, 0x0400000, CRC(f1e6c7fc) SHA1(0ba0972f1bc7c56f4e0589d3e363523cea988bb0) ) // good (was .15)
 	/*Without the following the game crashes,maybe we need to mirror the previous roms in this location?*/
-	//ROM_FILL(                             0x1400000, 0x0c00000, 0x00 )
+	ROM_FILL(                             0x1400000, 0x0c00000, 0x00 )
 ROM_END
 
 ROM_START( sandor )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "sando-r.13",               0x0000001, 0x0100000, CRC(fe63a239) SHA1(01502d4494f968443581cd2c74f25967d41f775e) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "sando-r.13",               0x0000000, 0x0100000, CRC(fe63a239) SHA1(01502d4494f968443581cd2c74f25967d41f775e) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18635.8",   0x1c00000, 0x0400000, CRC(441e1368) SHA1(acb2a7e8d44c2203b8d3c7a7b70e20ffb120bebf) ) // good
 	ROM_RELOAD(                           0x0400000, 0x0400000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18636.9",   0x2000000, 0x0400000, CRC(fff1dd80) SHA1(36b8e1526a4370ae33fd4671850faf51c448bca4) ) // good
@@ -3283,26 +3293,11 @@ ROM_START( sandor )
 	ROM_RELOAD(                           0x1000000, 0x0400000 )
 ROM_END
 
-
-/*
-Treasure Hunt
-Deniam (Licensed to Sega Enterprises, Ltd), 1997
-
-PCB Number: LEX-0704
-
-This is a non-Sega-manufactured STV cart which works with Japanese and USA bioses.
-The cart is mostly the same as the Sega carts, containing not a lot except some ROMs
-and logic chips.
-
-On the top side, there are two 27C040 EPROMs and positions for 5 maskROMs, but only 4 of
-them are populated. In between the two eproms is an unpopulated position for a TSOP40 flashROM.
-On the bottom are locations for 5 maskROMs (none are populated) and also some logic ICs.
-*/
-
 ROM_START( thunt )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                             0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_BYTE( "th-ic7_2.stv",    0x0200000, 0x0080000, CRC(c4e993de) SHA1(7aa433bc2623cb19a09d4ef4c8233a2d29901020) )
 	ROM_LOAD16_BYTE( "th-ic7_1.stv",    0x0200001, 0x0080000, CRC(1355cc18) SHA1(a9b731228a807b2b01f933fe0f7dcdbadaf89b7e) )
 
@@ -3315,26 +3310,30 @@ ROM_END
 ROM_START( thuntk )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "2.ic13_2",    0x0200000, 0x0080000, CRC(6cae2926) SHA1(e8d5745b4228de24672da5017cb3dab58344f59f) )
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                             0x0000000, 0x0400000, 0x00 )
+	ROM_LOAD16_BYTE( "2.ic13_2",               0x0200000, 0x0080000, CRC(6cae2926) SHA1(e8d5745b4228de24672da5017cb3dab58344f59f) )
 	ROM_LOAD16_BYTE( "1.ic13_1",    0x0200001, 0x0080000, CRC(460727c8) SHA1(da7171b65734264e10692e3408ac93beb374c65e) )
 
 	ROM_LOAD( "bom210-10.ic2",   0x1c00000, 0x0400000, CRC(f59d0827) SHA1(2bed4b2c78e9b4e9332f576e1b264a6343f4cfff) )
-	ROM_RELOAD(                  0x0400000, 0x0400000 )
+	ROM_RELOAD(                           0x0400000, 0x0400000 )
 	ROM_LOAD( "bom210-11.ic3",   0x2000000, 0x0400000, CRC(44e5a13e) SHA1(aee3c06662a1d083f3bd01292cf2694132f63533) )
-	ROM_RELOAD(                  0x0800000, 0x0400000 )
+	ROM_RELOAD(                           0x0800000, 0x0400000 )
 	ROM_LOAD( "bom210-12.ic4",   0x2400000, 0x0400000, CRC(deabc701) SHA1(cb313ae9bf6f115682fc76647a999e12c98f6120) )
-	ROM_RELOAD(                  0x0c00000, 0x0400000 )
+	ROM_RELOAD(                           0x0c00000, 0x0400000 )
 	ROM_LOAD( "bom210-13.ic5",   0x2800000, 0x0400000, CRC(5ece1d5c) SHA1(6d88f71b485bf2b3c164fa22f1c7ecaba4b3f5b1) )
-	ROM_RELOAD(                  0x1000000, 0x0400000 )
+	ROM_RELOAD(                           0x1000000, 0x0400000 )
 ROM_END
 
 
 ROM_START( sanjeon )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "ic11",               0x0000001, 0x0200000, CRC(9abae8d4) SHA1(ddbe4c8fff8fa59d63e278e95f245145d2da8aeb) )
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "ic11",               0x0000000, 0x0200000, CRC(9abae8d4) SHA1(ddbe4c8fff8fa59d63e278e95f245145d2da8aeb) )
+	ROM_RELOAD ( 0x0100000, 0x0200000 )
+	ROM_RELOAD ( 0x0200000, 0x0200000 )
+	ROM_RELOAD ( 0x0300000, 0x0200000 )
 
 	ROM_LOAD( "ic13",    0x0400000, 0x0200000, CRC(f72c1d13) SHA1(a2b168d187034024b83fbbe2f5eec78816285da9) ) // ic2 good
 	ROM_LOAD( "ic14",    0x0600000, 0x0200000, CRC(bcd72105) SHA1(fb88a1f2589fef5d9845027646259ec8e781771b) ) // ic2 good
@@ -3353,9 +3352,11 @@ ROM_END
 ROM_START( sasissu )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr20542.13",               0x0000001, 0x0100000, CRC(0e632db5) SHA1(9bc52794892eec22d381387d13a0388042e30714) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr20542.13",               0x0000000, 0x0100000, CRC(0e632db5) SHA1(9bc52794892eec22d381387d13a0388042e30714) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr20544.2",    0x0400000, 0x0400000, CRC(661fff5e) SHA1(41f4ddda7adf004b52cc9a076606a60f31947d19) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20545.3",    0x0800000, 0x0400000, CRC(8e3a37be) SHA1(a3227cdc4f03bb088e7f9aed225b238da3283e01) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20546.4",    0x0c00000, 0x0400000, CRC(72020886) SHA1(e80bdeb11b726eb23f2283950d65d55e31a5672e) ) // good
@@ -3368,9 +3369,11 @@ ROM_END
 ROM_START( seabass )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "seabassf.13",               0x0000001, 0x0100000, CRC(6d7c39cc) SHA1(d9d1663134420b75c65ee07d7d547254785f2f83) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "seabassf.13",               0x0000000, 0x0100000, CRC(6d7c39cc) SHA1(d9d1663134420b75c65ee07d7d547254785f2f83) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr20551.2",    0x0400000, 0x0400000, CRC(9a0c6dd8) SHA1(26600372cc673ce3678945f4b5dc4e3ab31643a4) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20552.3",    0x0800000, 0x0400000, CRC(5f46b0aa) SHA1(1aa576b15971c0ffb4e08d4802246841b31b6f35) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20553.4",    0x0c00000, 0x0400000, CRC(c0f8a6b6) SHA1(2038b9231a950450267be0db24b31d8035db79ad) ) // good
@@ -3384,7 +3387,8 @@ ROM_END
 ROM_START( shanhigw )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr18341.7",    0x0200000, 0x0200000, CRC(cc5e8646) SHA1(a733616c118140ff3887d30d595533f9a1beae06) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18340.2",    0x0400000, 0x0200000, CRC(8db23212) SHA1(85d604a5c6ab97188716dbcd77d365af12a238fe) ) // good
 ROM_END
@@ -3392,20 +3396,24 @@ ROM_END
 ROM_START( shienryu )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr19631.7",    0x0200000, 0x0200000, CRC(3a4b1abc) SHA1(3b14b7fdebd4817da32ea374c15a38c695ffeff1) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19632.2",    0x0400000, 0x0400000, CRC(985fae46) SHA1(f953bde91805b97b60d2ab9270f9d2933e064d95) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19633.3",    0x0800000, 0x0400000, CRC(e2f0b037) SHA1(97861d09e10ce5d2b10bf5559574b3f489e28077) ) // good
 ROM_END
 
-ROM_START( smleague ) /* only runs with the USA bios */
-	STV_BIOS
-	ROM_DEFAULT_BIOS( "us" )
-
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr18777.13",               0x0000001, 0x0080000, CRC(8d180866) SHA1(d47ebabab6e06400312d39f68cd818852e496b96) )
-	ROM_RELOAD ( 0x0100001, 0x0080000 )
-
+ROM_START( smleague )
+	STV_BIOS // must use USA
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr18777.13",               0x0000000, 0x0080000, CRC(8d180866) SHA1(d47ebabab6e06400312d39f68cd818852e496b96) )
+	ROM_RELOAD ( 0x0080000, 0x0080000 )
+	ROM_RELOAD ( 0x0100000, 0x0080000 )
+	ROM_RELOAD ( 0x0180000, 0x0080000 )
+	ROM_RELOAD ( 0x0200000, 0x0080000 )
+	ROM_RELOAD ( 0x0280000, 0x0080000 )
+	ROM_RELOAD ( 0x0300000, 0x0080000 )
+	ROM_RELOAD ( 0x0380000, 0x0080000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18778.8",    0x1c00000, 0x0400000, CRC(25e1300e) SHA1(64f3843f62cee34a47244ad5ee78fb2aa35289e3) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18779.9",    0x2000000, 0x0400000, CRC(51e2fabd) SHA1(3aa361149af516f16d7d422596ee82014a183c2b) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18780.10",   0x2400000, 0x0400000, CRC(8cd4dd74) SHA1(9ffec1280b3965d52f643894bdfecdd792028191) ) // good
@@ -3416,9 +3424,11 @@ ROM_END
 ROM_START( sokyugrt )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "fpr19188.13",               0x0000001, 0x0100000, CRC(45a27e32) SHA1(96e1bab8bdadf7071afac2a0a6dd8fd8989f12a6) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "fpr19188.13",               0x0000000, 0x0100000, CRC(45a27e32) SHA1(96e1bab8bdadf7071afac2a0a6dd8fd8989f12a6) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr19189.2",    0x0400000, 0x0400000, CRC(0b202a3e) SHA1(6691b5af2cacd6092ec03886b78c2565953fa297) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19190.3",    0x0800000, 0x0400000, CRC(1777ded8) SHA1(dd332ac79f0a6d82b6bde35b795b2845003dd1a5) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19191.4",    0x0c00000, 0x0400000, CRC(ec6eb07b) SHA1(01fe4832ece8638ea6f4060099d9105fe8092c88) ) // good
@@ -3429,10 +3439,15 @@ ROM_END
 ROM_START( sss )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr21488.13",               0x0000001, 0x0080000, CRC(71c9def1) SHA1(a544a0b4046307172d2c1bf426ed24845f87d894) )
-	ROM_RELOAD ( 0x0100001, 0x0080000 )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr21488.13",               0x0000000, 0x0080000, CRC(71c9def1) SHA1(a544a0b4046307172d2c1bf426ed24845f87d894) )
+	ROM_RELOAD ( 0x0080000, 0x0080000 )
+	ROM_RELOAD ( 0x0100000, 0x0080000 )
+	ROM_RELOAD ( 0x0180000, 0x0080000 )
+	ROM_RELOAD ( 0x0200000, 0x0080000 )
+	ROM_RELOAD ( 0x0280000, 0x0080000 )
+	ROM_RELOAD ( 0x0300000, 0x0080000 )
+	ROM_RELOAD ( 0x0380000, 0x0080000 )
 	ROM_LOAD16_WORD_SWAP( "mpr21489.2",    0x0400000, 0x0400000, CRC(4c85152b) SHA1(78f2f1c31718d5bf631d8813daf9a11ea2a0e451) ) // ic2 good (was .12)
 	ROM_LOAD16_WORD_SWAP( "mpr21490.3",    0x0800000, 0x0400000, CRC(03da67f8) SHA1(02f9ba7549ca552291dc0ff1b631103015838bba) ) // ic3 good (was .13)
 	ROM_LOAD16_WORD_SWAP( "mpr21491.4",    0x0c00000, 0x0400000, CRC(cf7ee784) SHA1(af823df2d60d8ef3d17628b95a04136b807ca095) ) // ic4 good (was .14)
@@ -3443,9 +3458,11 @@ ROM_END
 ROM_START( suikoenb )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "fpr17834.13",               0x0000001, 0x0100000, CRC(746ef686) SHA1(e31c317991a687662a8a2a45aed411001e5f1941) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "fpr17834.13",               0x0000000, 0x0100000, CRC(746ef686) SHA1(e31c317991a687662a8a2a45aed411001e5f1941) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr17836.2",    0x0400000, 0x0400000, CRC(55e9642d) SHA1(5198291cd1dce0398eb47760db2c19eae99273b0) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr17837.3",    0x0800000, 0x0400000, CRC(13d1e667) SHA1(cd513ceb33cc20032090113b61227638cf3b3998) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr17838.4",    0x0c00000, 0x0400000, CRC(f9e70032) SHA1(8efdbcce01bdf77acfdb293545c59bf224a9c7d2) ) // good
@@ -3459,9 +3476,11 @@ ROM_END
 ROM_START( twcup98 )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr20819.13",    0x0000001, 0x0100000, CRC(d930dfc8) SHA1(f66cc955181720661a0334fe67fa5750ddf9758b) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr20819.13",    0x0000000, 0x0100000, CRC(d930dfc8) SHA1(f66cc955181720661a0334fe67fa5750ddf9758b) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr20821.2",    0x0400000, 0x0400000, CRC(2d930d23) SHA1(5fcaf4257f3639cb3aa407d2936f616499a09d97) ) // ic2 good (was .12)
 	ROM_LOAD16_WORD_SWAP( "mpr20822.3",    0x0800000, 0x0400000, CRC(8b33a5e2) SHA1(d5689ac8aad63509febe9aa4077351be09b2d8d4) ) // ic3 good (was .13)
 	ROM_LOAD16_WORD_SWAP( "mpr20823.4",    0x0c00000, 0x0400000, CRC(6e6d4e95) SHA1(c387d03ba27580c62ac0bf780915fdf41552df6f) ) // ic4 good (was .14)
@@ -3471,9 +3490,11 @@ ROM_END
 ROM_START( vfkids )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "fpr18914.13",               0x0000001, 0x0100000, CRC(cd35730a) SHA1(645b52b449766beb740ab8f99957f8f431351ceb) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "fpr18914.13",               0x0000000, 0x0100000, CRC(cd35730a) SHA1(645b52b449766beb740ab8f99957f8f431351ceb) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18916.4",    0x0c00000, 0x0400000, CRC(4aae3ddb) SHA1(b75479e73f1bce3f0c27fbd90820fa51eb1914a6) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18917.5",    0x1000000, 0x0400000, CRC(edf6edc3) SHA1(478e958f4f10a8126a00c83feca4a55ad6c25503) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr18918.6",    0x1400000, 0x0400000, CRC(d3a95036) SHA1(e300bbbb71fb06027dc539c9bbb12946770ffc95) ) // good
@@ -3488,9 +3509,11 @@ ROM_END
 ROM_START( vfremix )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr17944.13",               0x0000001, 0x0100000, CRC(a5bdc560) SHA1(d3830480a611b7d88760c672ce46a2ea74076487) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr17944.13",               0x0000000, 0x0100000, CRC(a5bdc560) SHA1(d3830480a611b7d88760c672ce46a2ea74076487) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr17946.2",    0x0400000, 0x0400000, CRC(4cb245f7) SHA1(363d9936b27043b5858c956a45736ac05aefc54e) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr17947.3",    0x0800000, 0x0400000, CRC(fef4a9fb) SHA1(1b4bd095962db769da17d3644df10f62d041e914) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr17948.4",    0x0c00000, 0x0400000, CRC(3e2b251a) SHA1(be6191c18727d7cbc6399fd4c1aaae59304af30c) ) // good
@@ -3503,7 +3526,8 @@ ROM_END
 ROM_START( vmahjong )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr19620.7",    0x0200000, 0x0200000, CRC(c98de7e5) SHA1(5346f884793bcb080aa01967e91b54ced4a9802f) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19615.2",    0x0400000, 0x0400000, CRC(c62896da) SHA1(52a5b10ca8af31295d2d700349eca038c418b522) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr19616.3",    0x0800000, 0x0400000, CRC(f62207c7) SHA1(87e60183365c6f7e62c7a0667f88df0c7f5457fd) ) // good
@@ -3517,9 +3541,11 @@ ROM_END
 ROM_START( winterht )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "fpr20108.13",    0x0000001, 0x0100000, CRC(1ef9ced0) SHA1(abc90ce341cd17bb77349d611d6879389611f0bf) ) // bad
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "fpr20108.13",    0x0000000, 0x0100000, CRC(1ef9ced0) SHA1(abc90ce341cd17bb77349d611d6879389611f0bf) ) // bad
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr20110.2",    0x0400000, 0x0400000, CRC(238ef832) SHA1(20fade5730ff8e249a1450c41bfdff6e133f4768) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20111.3",    0x0800000, 0x0400000, CRC(b0a86f69) SHA1(e66427f70413ad43fccc38423962c5eeda01094f) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20112.4",    0x0c00000, 0x0400000, CRC(3ba2b49b) SHA1(5ad154a8b774075479d791e29cbaf221d47557fc) ) // good
@@ -3532,9 +3558,11 @@ ROM_END
 ROM_START( znpwfv )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr20398.13",    0x0000001, 0x0100000, CRC(3fb56a0b) SHA1(13c2fa2d94b106d39e46f71d15fbce3607a5965a) ) // bad
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr20398.13",    0x0000000, 0x0100000, CRC(3fb56a0b) SHA1(13c2fa2d94b106d39e46f71d15fbce3607a5965a) ) // bad
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr20400.2",    0x0400000, 0x0400000, CRC(1edfbe05) SHA1(b0edd3f3d57408101ae6eb0aec742afbb4d289ca) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20401.3",    0x0800000, 0x0400000, CRC(99e98937) SHA1(e1b4d12a0b4d0fe97a62fcc085e19cce77657c99) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr20402.4",    0x0c00000, 0x0400000, CRC(4572aa60) SHA1(8b2d76ea8c6e2f472c6ee7c9b6ad6e80e6a1a85a) ) // good
@@ -3549,7 +3577,8 @@ ROM_END
 ROM_START( danchih )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_FILL(                              0x0000000, 0x0200000, 0x00 )
 	ROM_LOAD16_WORD_SWAP( "mpr21974.7",    0x0200000, 0x0200000, CRC(e7472793) SHA1(11b7b11cf492eb9cf69b50e7cfac46a5b86849ac) )// good
 	ROM_LOAD16_WORD_SWAP( "mpr21970.2",    0x0400000, 0x0400000, CRC(34dd7f4d) SHA1(d5c45da94ec5b6584049caf09516f1ad4ba3adb5) )// good
 	ROM_LOAD16_WORD_SWAP( "mpr21971.3",    0x0800000, 0x0400000, CRC(8995158c) SHA1(fbbd171d67eebf43630d6054bc1b9132f6b38183) )// good
@@ -3557,29 +3586,15 @@ ROM_START( danchih )
 	ROM_LOAD16_WORD_SWAP( "mpr21973.5",    0x1000000, 0x0400000, CRC(b0f23f14) SHA1(4e7076c29fd57bb3ef9af50a6104e39ecda94e06) )// good
 ROM_END
 
-ROM_START( danchiq )
-	STV_BIOS
-
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_WORD_SWAP( "ic22",    0x0200000, 0x0200000, CRC(e216bfc8) SHA1(7a08fa32281e272dbf5e7daea50a1800cc225c1b) )//ic 7
-	ROM_LOAD16_WORD_SWAP( "ic24",    0x0400000, 0x0200000, CRC(b95aa5ac) SHA1(2766c5414643034a0f6d746050557516bd3753df) )//ic 2
-	ROM_LOAD16_WORD_SWAP( "ic26",    0x0600000, 0x0200000, CRC(df6ebd48) SHA1(fcccafbee1b8b952b07ed0e7e86219eed9cf4a93) )
-	ROM_LOAD16_WORD_SWAP( "ic28",    0x0800000, 0x0200000, CRC(cf6a2b76) SHA1(1f7522d446d57b78d099bae553133d5e7e54ff70) )//ic 3
-	ROM_LOAD16_WORD_SWAP( "ic30",    0x0a00000, 0x0200000, CRC(0b6a9901) SHA1(b4c335199d3e49a9ae5d474b10130abc4718cdf9) )
-	ROM_LOAD16_WORD_SWAP( "ic32",    0x0c00000, 0x0200000, CRC(0b4604f5) SHA1(547cba4a80baf126e87f87529aa933587643d359) )//ic 4
-	ROM_LOAD16_WORD_SWAP( "ic34",    0x0e00000, 0x0200000, CRC(616e20fa) SHA1(45c175e79b5701db9726d157ff92eee368f4bbf9) )
-	ROM_LOAD16_WORD_SWAP( "ic36",    0x1000000, 0x0200000, CRC(43474e08) SHA1(30b3ede287d5de93c6e0219bfd0a5d7ed5b6a958) )//ic 5
-	ROM_LOAD16_WORD_SWAP( "ic23",    0x1200000, 0x0200000, CRC(d080eb71) SHA1(9c39b887697c8872f0cb655cff24282ad3b90e9b) )
-	ROM_LOAD16_WORD_SWAP( "ic25",    0x1400000, 0x0200000, CRC(9a4109e5) SHA1(ba59caac5f5a80fc52c507d8a47f322a380aa9a1) )//(Untested)
-ROM_END
-
 ROM_START( mausuke )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE(             "ic13.bin",      0x0000001, 0x0100000, CRC(b456f4cd) SHA1(91cbe703ec7c1dd45eb3b05bdfeb06e3570599d1) )
-	ROM_RELOAD_PLAIN ( 0x0200000, 0x0100000 ) // needs the rom mapped here to appear 'normal'
-	ROM_RELOAD_PLAIN ( 0x0300000, 0x0100000 )
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD(             "ic13.bin",      0x0000000, 0x0100000, CRC(b456f4cd) SHA1(91cbe703ec7c1dd45eb3b05bdfeb06e3570599d1) )
+	/* mirroring is essential on this one */
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 
 	ROM_LOAD16_WORD_SWAP( "mcj-00.2",      0x0400000, 0x0200000, CRC(4eeacd6f) SHA1(104ca230f22cd11cc536b34abd482e54791b4d0f) )// good
 	ROM_LOAD16_WORD_SWAP( "mcj-01.3",      0x0800000, 0x0200000, CRC(365a494b) SHA1(29713dfc83a9ade63ebcc7994d14cd785c4500b9) )// good
@@ -3594,7 +3609,7 @@ ROM_END
 ROM_START( batmanfr )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
 	/* Many thanks to Runik to point this out*/
 	ROM_LOAD16_BYTE( "350-mpa1.u19",    0x0000000, 0x0100000, CRC(2a5a8c3a) SHA1(374ec55a39ea909cc672e4a629422681d1f2da05) )
 	ROM_RELOAD(                         0x0200000, 0x0100000 )
@@ -3609,10 +3624,10 @@ ROM_START( batmanfr )
 	ROM_LOAD16_WORD_SWAP( "gfx6.u18",   0x1c00000, 0x0400000, CRC(c6b381a3) SHA1(46431f1e47c084a0bf85535d35af27471653b008) )
 
 	/* it also has an extra adsp sound board, i guess this isn't tested */
-	ROM_REGION( 0x080000, "wave", 0 ) /* Wave data */
+	ROM_REGION( 0x080000, REGION_USER2, 0 ) /* ADSP code */
 	ROM_LOAD( "350snda1.u52",   0x000000, 0x080000, CRC(9027e7a0) SHA1(678df530838b078964a044ce734776f391654e6c) )
 
-	ROM_REGION( 0x800000, "adsp_code", 0 ) /* ADSP code */
+	ROM_REGION( 0x800000, REGION_USER3, 0 ) /* Sound */
 	ROM_LOAD( "snd0.u48",   0x000000, 0x200000, CRC(02b1927c) SHA1(08b21d8b31b0f15c59fb5bb7eaf425e6fe04f7b5) )
 	ROM_LOAD( "snd1.u49",   0x200000, 0x200000, CRC(58b18eda) SHA1(7f3105fe04d9c0cdfd76e3323f623a4d0f7dad06) )
 	ROM_LOAD( "snd2.u50",   0x400000, 0x200000, CRC(51d626d6) SHA1(0e68b79dcb653dcba48121ca2d4f692f90afa85e) )
@@ -3635,14 +3650,18 @@ On the other side of the PCB are 2 more maskROMs, MPR-18788 @ IC9 and MPR-18789 
 
 */
 
-ROM_START( critcrsh ) /* Must use Europe or Asia BIOS */
+ROM_START( critcrsh )
 	STV_BIOS
-	ROM_DEFAULT_BIOS( "euro" )
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr-18821.ic13",  0x0000001, 0x0080000, CRC(9a6658e2) SHA1(16dbae3d9ab584713afcb403f89fe71049609245) )
-	ROM_RELOAD ( 0x0100001, 0x0080000 )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr-18821.ic13",  0x0000000, 0x0080000, CRC(9a6658e2) SHA1(16dbae3d9ab584713afcb403f89fe71049609245) )
+	ROM_RELOAD ( 0x0080000, 0x0080000 )
+	ROM_RELOAD ( 0x0100000, 0x0080000 )
+	ROM_RELOAD ( 0x0180000, 0x0080000 )
+	ROM_RELOAD ( 0x0200000, 0x0080000 )
+	ROM_RELOAD ( 0x0280000, 0x0080000 )
+	ROM_RELOAD ( 0x0300000, 0x0080000 )
+	ROM_RELOAD ( 0x0380000, 0x0080000 )
 //  ROM_LOAD16_WORD_SWAP( "mpr17946.2",    0x0400000, 0x0400000, CRC(4cb245f7) SHA1(363d9936b27043b5858c956a45736ac05aefc54e) ) // good
 //  ROM_LOAD16_WORD_SWAP( "mpr17947.3",    0x0800000, 0x0400000, CRC(fef4a9fb) SHA1(1b4bd095962db769da17d3644df10f62d041e914) ) // good
 //  ROM_LOAD16_WORD_SWAP( "mpr17948.4",    0x0c00000, 0x0400000, CRC(3e2b251a) SHA1(be6191c18727d7cbc6399fd4c1aaae59304af30c) ) // good
@@ -3656,45 +3675,50 @@ ROM_END
 ROM_START( sfish2 )
 //  STV_BIOS // - sports fishing 2 uses its own bios
 
-	ROM_REGION( 0x080000, "maincpu", 0 ) /* SH2 code */
+	ROM_REGION( 0x080000, REGION_CPU1, 0 ) /* SH2 code */
 	ROM_LOAD16_WORD_SWAP( "epr18343.bin",   0x000000, 0x080000, CRC(48e2eecf) SHA1(a38bfbd5f279525e413b18b5ed3f37f6e9e31cdc) ) /* sport fishing 2 bios */
-	ROM_REGION( 0x080000, "slave", 0 ) /* SH2 code */
-	ROM_COPY( "maincpu",0,0,0x080000)
+	ROM_REGION( 0x080000, REGION_CPU2, 0 ) /* SH2 code */
+	ROM_COPY( REGION_CPU1,0,0,0x080000)
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
 	ROM_LOAD(             "epr18427.bin",      0x0000000, 0x0100000, CRC(3f25bec8) SHA1(43a5342b882d5aec0f35a8777cb475659f43b1c4) )
 	ROM_LOAD16_WORD_SWAP( "mpr18273.ic2",	   0x0400000, 0x0200000, NO_DUMP )
 	ROM_LOAD16_WORD_SWAP( "mpr18274.ic3",      0x0800000, 0x0200000, NO_DUMP )
 	ROM_LOAD16_WORD_SWAP( "mpr18275.ic4",      0x0c00000, 0x0200000, NO_DUMP )
 
-	DISK_REGION( "cdrom" )
-	DISK_IMAGE( "sfish2", 0, SHA1(a10073d83bbbe16e16f69ad48565821576557d61) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "sfish2", 0, MD5(3c95f7e19c5475d0ffa0d89cc45a36e5) SHA1(d07e0aa09a0858b308cc2218996b2242885a2609) )
 ROM_END
 
 ROM_START( sfish2j )
 //  STV_BIOS // - sports fishing 2 uses its own bios
 
-	ROM_REGION( 0x080000, "maincpu", 0 ) /* SH2 code */
+	ROM_REGION( 0x080000, REGION_CPU1, 0 ) /* SH2 code */
 	ROM_LOAD16_WORD_SWAP( "epr18343.bin",   0x000000, 0x080000, CRC(48e2eecf) SHA1(a38bfbd5f279525e413b18b5ed3f37f6e9e31cdc) ) /* sport fishing 2 bios */
-	ROM_REGION( 0x080000, "slave", 0 ) /* SH2 code */
-	ROM_COPY( "maincpu",0,0,0x080000)
+	ROM_REGION( 0x080000, REGION_CPU2, 0 ) /* SH2 code */
+	ROM_COPY( REGION_CPU1,0,0,0x080000)
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE(             "epr18344.a",      0x0000001, 0x0100000,  CRC(5a7de018) SHA1(88e0c2a9a9d4ebf699878c0aa9737af85f95ccf8) )
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD(             "epr18344.a",      0x0000000, 0x0100000,  CRC(5a7de018) SHA1(88e0c2a9a9d4ebf699878c0aa9737af85f95ccf8) )
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr18273.ic2",	   0x0400000, 0x0200000, NO_DUMP )
 	ROM_LOAD16_WORD_SWAP( "mpr18274.ic3",      0x0800000, 0x0200000, NO_DUMP )
 
-	DISK_REGION( "cdrom" )
-	DISK_IMAGE( "sfish2", 0, SHA1(a10073d83bbbe16e16f69ad48565821576557d61) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "sfish2", 0, MD5(3c95f7e19c5475d0ffa0d89cc45a36e5) SHA1(d07e0aa09a0858b308cc2218996b2242885a2609) )
 ROM_END
 
 
 ROM_START( magzun )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "flash.ic13",               0x0000001, 0x0100000, CRC(e6f0aca0) SHA1(251d4d9c5a332d13af3a144c5eb9d8e7836bdd1b) ) // good
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "flash.ic13",               0x0000000, 0x0100000, CRC(e6f0aca0) SHA1(251d4d9c5a332d13af3a144c5eb9d8e7836bdd1b) ) // good
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 
 	ROM_LOAD16_WORD_SWAP( "mpr-19354.ic2",    0x0400000, 0x0400000, CRC(a23822e7) SHA1(10ca5d39dcaaf35b80168a08d8a18d77fba1d2ce) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr-19355.ic3",    0x0800000, 0x0400000, CRC(d70e5ebc) SHA1(2d560f6b6e693b2b91cf5ff5c4f0890cc2176f91) ) // good
@@ -3708,9 +3732,11 @@ ROM_END
 ROM_START( stress )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-	ROM_LOAD16_BYTE( "epr-21300a.ic13",    0x0000001, 0x0100000, CRC(899d829e) SHA1(b6c6da92dc108353998b29c0659d288645541519) ) // good
-
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
+	ROM_LOAD( "epr-21300a.ic13",    0x0000000, 0x0100000, CRC(899d829e) SHA1(b6c6da92dc108353998b29c0659d288645541519) ) // good
+	ROM_RELOAD ( 0x0100000, 0x0100000 )
+	ROM_RELOAD ( 0x0200000, 0x0100000 )
+	ROM_RELOAD ( 0x0300000, 0x0100000 )
 	ROM_LOAD16_WORD_SWAP( "mpr-21290.ic2",    0x0400000, 0x0400000, CRC(a49d29f3) SHA1(8f6c26fd9e94a9e03dd0029026d205cf481fe151) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr-21291.ic3",    0x0800000, 0x0400000, CRC(9452ba20) SHA1(8a9ff546901715f99bb911616c74ae30ebd7c6d7) ) // good
 	ROM_LOAD16_WORD_SWAP( "mpr-21292.ic4",    0x0c00000, 0x0400000, CRC(f60268e2) SHA1(5c2febb94553a941a68e9611617750a89c82e783) ) // good
@@ -3727,7 +3753,7 @@ ROM_END
 ROM_START( nclubv3 )
 	STV_BIOS
 
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
+	ROM_REGION32_BE( 0x3000000, REGION_USER1, 0 ) /* SH2 code */
 
 	ROM_LOAD16_WORD_SWAP( "ic22",    0x0200000, 0x0200000, CRC(b4008ed0) SHA1(acb3784acad971eb5f4920760dc23a16330e7bad) ) // OK
 	ROM_LOAD16_WORD_SWAP( "ic24",    0x0400000, 0x0200000, CRC(4e894850) SHA1(eb7c3399505a45816701197a45062b9f34e5a3e1) ) // OK
@@ -3739,33 +3765,6 @@ ROM_START( nclubv3 )
 	ROM_LOAD16_WORD_SWAP( "ic36",    0x1000000, 0x0200000, CRC(0c9df896) SHA1(4d8c18205e7aa90bfaa677ecff2b65128f2ad47c) ) // OK
 	ROM_LOAD16_WORD_SWAP( "ic23",    0x1200000, 0x0200000, CRC(bd922829) SHA1(4c6f988173e439a05a77da043d856e142b0da831) ) // OK
 	ROM_LOAD16_WORD_SWAP( "ic25",    0x1400000, 0x0200000, CRC(f77f9e24) SHA1(9a9636114e74c1fd7bd67db8005af02ef6a75ab1) ) // OK
-ROM_END
-
-ROM_START( techbowl ) // set to 1p
-	STV_BIOS
-
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-
-	ROM_LOAD16_WORD_SWAP( "ic22",    0x0200000, 0x0200000, CRC(5058db21) SHA1(eec908bbfb9ec0fdca0002e69f32c1c030086456) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic24",    0x0400000, 0x0200000, CRC(34090f6d) SHA1(b8bc344ab826d5c9584afb01dba1c720b8dbc74d) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic26",    0x0600000, 0x0200000, CRC(fb073352) SHA1(a5164aa5854ab3095f704ab73b6e4fb9ed0e0785) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic28",    0x0800000, 0x0200000, CRC(530e0ceb) SHA1(8d14eb9dbf253a4563587d256a15492384e7ca5c) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic30",    0x0a00000, 0x0200000, CRC(8d89877e) SHA1(7d76d48d64d7ac5411d714a4bb83f37e3e5b8df6) ) // OK
-ROM_END
-
-ROM_START( micrombc ) // set to 1p
-	STV_BIOS
-
-	ROM_REGION32_BE( 0x3000000, "user1", ROMREGION_ERASE00 ) /* SH2 code */
-
-	ROM_LOAD16_WORD_SWAP( "ic22",    0x0200000, 0x0200000, CRC(8385bc45) SHA1(0bd60d7560cb2313d68470d0572850a7b8c501fd) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic24",    0x0400000, 0x0200000, CRC(84ecb42f) SHA1(005dee9a0912d4b1b7f5157bc3cde96548c1e348) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic26",    0x0600000, 0x0200000, CRC(869bc19c) SHA1(638125007d331beef567c976ea6f4e7a21acdb64) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic28",    0x0800000, 0x0200000, CRC(0c3db354) SHA1(c4d43da7cea1b4d5ca3ac545afde10344a4a385b) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic30",    0x0a00000, 0x0200000, CRC(03b9eacf) SHA1(d69c10f7613d9f52042dd6cce64e74e2b1ecc2d8) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic32",    0x0c00000, 0x0200000, CRC(62c10626) SHA1(58cb0ca0330fa7a62b277ab0ff84bff65b81bb23) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic34",    0x1000000, 0x0200000, CRC(8d89877e) SHA1(7d76d48d64d7ac5411d714a4bb83f37e3e5b8df6) ) // OK
-	ROM_LOAD16_WORD_SWAP( "ic36",    0x1200000, 0x0200000, CRC(8d89877e) SHA1(7d76d48d64d7ac5411d714a4bb83f37e3e5b8df6) ) // OK
 ROM_END
 
 /*
@@ -3791,7 +3790,7 @@ by Sega titles,and this is a Sunsoft game)It's likely to be a left-over...
 
 static DRIVER_INIT( sanjeon )
 {
-	UINT8 *src    = memory_region       ( machine, "user1" );
+	UINT8 *src    = memory_region       ( REGION_USER1 );
 	int x;
 
 	for (x=0;x<0x3000000;x++)
@@ -3812,78 +3811,69 @@ static DRIVER_INIT( sanjeon )
 
 GAME( 1996, stvbios,   0, stv, stv,  stv,       ROT0,   "Sega",                      "ST-V Bios", GAME_IS_BIOS_ROOT )
 
-//GAME YEAR, NAME,     PARENT,  MACH, INP, INIT,      MONITOR
+//GBX   YEAR, NAME,      PARENT,  BIOS,    MACH,INP,  INIT,      MONITOR
 /* Playable */
-GAME( 1998, astrass,   stvbios, stv, stv,  		astrass,   	ROT0,   "Sunsoft",    			  	  	"Astra SuperStars (J 980514 V1.002)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
-GAME( 1995, bakubaku,  stvbios, stv, stv,  		stv,       	ROT0,   "Sega",     				  	"Baku Baku Animal (J 950407 V1.000)", GAME_NO_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1996, batmanfr,  stvbios, stv, batmanfr,	batmanfr, 	ROT0, 	"Acclaim",    			  	  	"Batman Forever (JUE 960507 V1.000)", GAME_NO_SOUND )
-GAME( 1996, colmns97,  stvbios, stv, stv,  		colmns97,  	ROT0,   "Sega", 	 				  	"Columns '97 (JET 961209 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1997, cotton2,   stvbios, stv, stv,  		cotton2,   	ROT0,   "Success",  				  	"Cotton 2 (JUET 970902 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1998, cottonbm,  stvbios, stv, stv,  		cottonbm,  	ROT0,   "Success",  				  	"Cotton Boomerang (JUET 980709 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1995, critcrsh,  stvbios, stv, critcrsh,	stv,   		ROT0,   "Sega", 	     			  	"Critter Crusher (EA 951204 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1999, danchih,   stvbios, stv, stvmp,		danchih,   	ROT0,   "Altron (Tecmo license)",     	"Danchi de Hanafuda (J 990607 V1.400)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 2000, danchiq,   stvbios, stv, stv,		danchih,   	ROT0,   "Altron",     					"Danchi de Quiz Okusan Yontaku Desuyo! (J 001128 V1.200)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1996, diehard,   stvbios, stv, stv,  		diehard,   	ROT0,   "Sega", 	 				  	"Die Hard Arcade (UET 960515 V1.000)", GAME_IMPERFECT_SOUND  )
-GAME( 1996, dnmtdeka,  diehard, stv, stv, 		dnmtdeka,  	ROT0,   "Sega", 	 				  	"Dynamite Deka (J 960515 V1.000)", GAME_IMPERFECT_SOUND  )
-GAME( 1995, ejihon,    stvbios, stv, stv,  		stv,       	ROT0,   "Sega", 	 				  	"Ejihon Tantei Jimusyo (J 950613 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1995, fhboxers,  stvbios, stv, stv,  		fhboxers,  	ROT0,   "Sega", 	 				  	"Funky Head Boxers (JUETBKAL 951218 V1.000)", GAME_NO_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1994, gaxeduel,  stvbios, stv, stv,  		gaxeduel,  	ROT0,   "Sega", 	     			  	"Golden Axe - The Duel (JUETL 950117 V1.000)", GAME_IMPERFECT_SOUND )
-GAME( 1998, grdforce,  stvbios, stv, stv,  		grdforce,  	ROT0,   "Success",  				  	"Guardian Force (JUET 980318 V0.105)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1998, groovef,   stvbios, stv, stv,  		groovef,   	ROT0,   "Atlus",    				  	"Power Instinct 3 - Groove On Fight (J 970416 V1.001)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1997, hanagumi,  stvbios, stv, stv,  		hanagumi,  	ROT0,   "Sega",     				  	"Hanagumi Taisen Columns - Sakura Wars (J 971007 V1.010)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
-GAME( 1996, introdon,  stvbios, stv, stv,  		stv,       	ROT0,   "Sunsoft / Success", 		  	"Karaoke Quiz Intro Don Don! (J 960213 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1995, kiwames,   stvbios, stv, stvmp,		stv,       	ROT0,   "Athena",   				  	"Pro Mahjong Kiwame S (J 951020 V1.208)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1997, maruchan,  stvbios, stv, stv,  		maruchan,  	ROT0,   "Sega / Toyosuisan", 	      	"Maru-Chan de Goo! (J 971216 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1996, mausuke,   stvbios, stv, stv,  		mausuke,   	ROT0,   "Data East",				  	"Mausuke no Ojama the World (J 960314 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1998, myfairld,  stvbios, stv, stvmp,		stv,       	ROT0,   "Micronet",                 	"Virtual Mahjong 2 - My Fair Lady (J 980608 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1998, othellos,  stvbios, stv, stv,  		othellos,  	ROT0,   "Success",  				  	"Othello Shiyouyo (J 980423 V1.002)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1995, pblbeach,  stvbios, stv, stv,  		pblbeach,  	ROT0,   "T&E Soft",                   	"Pebble Beach - The Great Shot (JUE 950913 V0.990)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1996, prikura,   stvbios, stv, stv,  		prikura,   	ROT0,   "Atlus",    				  	"Princess Clara Daisakusen (J 960910 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1996, puyosun,   stvbios, stv, stv,  		puyosun,   	ROT0,   "Compile",  				  	"Puyo Puyo Sun (J 961115 V0.001)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1998, rsgun,     stvbios, stv, stv,  		rsgun,     	ROT0,   "Treasure",   			  	  	"Radiant Silvergun (JUET 980523 V1.000)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
-GAME( 1998, sasissu,   stvbios, stv, stv,  		sasissu,   	ROT0,   "Sega", 	     			  	"Taisen Tanto-R Sashissu!! (J 980216 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1999, sanjeon,   sasissu, stv, stv,  		sanjeon,   	ROT0,   "Sega / Deniam",	          	"DaeJeon! SanJeon SuJeon (AJTUE 990412 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1997, seabass,   stvbios, stv, stv,  		seabass,   	ROT0,   "A wave inc. (Able license)",	"Sea Bass Fishing (JUET 971110 V0.001)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1995, shanhigw,  stvbios, stv, stv,  		shanhigw,  	ROT0,   "Sunsoft / Activision", 	  	"Shanghai - The Great Wall / Shanghai Triple Threat (JUE 950623 V1.005)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1997, shienryu,  stvbios, stv, stv,  		shienryu,  	ROT270, "Warashi",  				  	"Shienryu (JUET 961226 V1.000)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
-GAME( 1998, sss,       stvbios, stv, stv,  		sss,       	ROT0,   "Capcom / Cave / Victor",	  	"Steep Slope Sliders (JUET 981110 V1.000)", GAME_IMPERFECT_SOUND )
-GAME( 1995, sandor,    stvbios, stv, stv,  		sandor,    	ROT0,   "Sega", 	     			  	"Puzzle & Action: Sando-R (J 951114 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1997, thunt,     sandor,  stv, stv,  		thunt,     	ROT0,   "Sega",	                  		"Puzzle & Action: Treasure Hunt (JUET 970901 V2.00E)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1997, thuntk,    sandor,  stv, stv,  		sandor,    	ROT0,   "Sega / Deniam",           	 	"Puzzle & Action: BoMulEul Chajara (JUET 970125 V2.00K)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1996, sokyugrt,  stvbios, stv, stv,  		sokyugrt,  	ROT0,   "Raizing / 8ing",    		  	"Soukyugurentai / Terra Diver (JUET 960821 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1995, suikoenb,  stvbios, stv, stv,  		suikoenb,  	ROT0,   "Data East",                	"Suikoenbu / Outlaws of the Lost Dynasty (JUETL 950314 V2.001)", GAME_IMPERFECT_SOUND )
-GAME( 1996, vfkids,    stvbios, stv, stv,  		stv,       	ROT0,   "Sega", 	 				  	"Virtua Fighter Kids (JUET 960319 V0.000)", GAME_IMPERFECT_SOUND )
-GAME( 1997, winterht,  stvbios, stv, stv,  		winterht,  	ROT0,   "Sega", 	 				  	"Winter Heat (JUET 971012 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1997, znpwfv,    stvbios, stv, stv,  		znpwfv,    	ROT0,   "Sega", 	     			  	"Zen Nippon Pro-Wrestling Featuring Virtua (J 971123 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1998, astrass,   stvbios, stv, stv,  astrass,   ROT0,   "Sunsoft",    			  "Astra SuperStars (J 980514 V1.002)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
+GAME( 1995, bakubaku,  stvbios, stv, stv,  bakubaku,  ROT0,   "Sega",     				  "Baku Baku Animal (J 950407 V1.000)", GAME_NO_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1996, batmanfr,  stvbios, stv, stv,  batmanfr,  ROT0,   "Acclaim",    			  "Batman Forever (JUE 960507 V1.000)", GAME_NO_SOUND )
+GAME( 1996, colmns97,  stvbios, stv, stv,  colmns97,  ROT0,   "Sega", 	 				  "Columns '97 (JET 961209 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1997, cotton2,   stvbios, stv, stv,  cotton2,   ROT0,   "Success",  				  "Cotton 2 (JUET 970902 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1998, cottonbm,  stvbios, stv, stv,  cottonbm,  ROT0,   "Success",  				  "Cotton Boomerang (JUET 980709 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1995, critcrsh,  stvbios, stv, critcrsh, ic13,  ROT0, "Sega", 	     			  "Critter Crusher (EA 951204 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1999, danchih,   stvbios, stv, stvmp,danchih,   ROT0,   "Altron (Tecmo license)",   "Danchi de Hanafuda (J 990607 V1.400)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1996, diehard,   stvbios, stv, stv,  diehard,   ROT0,   "Sega", 	 				  "Die Hard Arcade (UET 960515 V1.000)", GAME_IMPERFECT_SOUND  )
+GAME( 1996, dnmtdeka,  diehard, stv, stv,  dnmtdeka,  ROT0,   "Sega", 	 				  "Dynamite Deka (J 960515 V1.000)", GAME_IMPERFECT_SOUND  )
+GAME( 1995, ejihon,    stvbios, stv, stv,  ic13,      ROT0,   "Sega", 	 				  "Ejihon Tantei Jimusyo (J 950613 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1995, fhboxers,  stvbios, stv, stv,  fhboxers,  ROT0,   "Sega", 	 				  "Funky Head Boxers (JUETBKAL 951218 V1.000)", GAME_NO_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1994, gaxeduel,  stvbios, stv, stv,  gaxeduel,  ROT0,   "Sega", 	     			  "Golden Axe - The Duel (JUETL 950117 V1.000)", GAME_IMPERFECT_SOUND )
+GAME( 1998, grdforce,  stvbios, stv, stv,  grdforce,  ROT0,   "Success",  				  "Guardian Force (JUET 980318 V0.105)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1998, groovef,   stvbios, stv, stv,  groovef,   ROT0,   "Atlus",    				  "Power Instinct 3 - Groove On Fight (J 970416 V1.001)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1997, hanagumi,  stvbios, stv, stv,  hanagumi,  ROT0,   "Sega",     				  "Hanagumi Taisen Columns - Sakura Wars (J 971007 V1.010)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
+GAME( 1996, introdon,  stvbios, stv, stv,  ic13,      ROT0,   "Sunsoft / Success", 		  "Karaoke Quiz Intro Don Don! (J 960213 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1995, kiwames,   stvbios, stv, stvmp,ic13,      ROT0,   "Athena",   				  "Pro Mahjong Kiwame S (J 951020 V1.208)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1997, maruchan,  stvbios, stv, stv,  maruchan,  ROT0,   "Sega / Toyosuisan", 	      "Maru-Chan de Goo! (J 971216 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1996, mausuke,   stvbios, stv, stv,  mausuke,   ROT0,   "Data East",				  "Mausuke no Ojama the World (J 960314 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1998, othellos,  stvbios, stv, stv,  othellos,  ROT0,   "Success",  				  "Othello Shiyouyo (J 980423 V1.002)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1995, pblbeach,  stvbios, stv, stv,  pblbeach,  ROT0,   "T&E Soft",                 "Pebble Beach - The Great Shot (JUE 950913 V0.990)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1996, prikura,   stvbios, stv, stv,  prikura,   ROT0,   "Atlus",    				  "Princess Clara Daisakusen (J 960910 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1996, puyosun,   stvbios, stv, stv,  puyosun,   ROT0,   "Compile",  				  "Puyo Puyo Sun (J 961115 V0.001)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1998, rsgun,     stvbios, stv, stv,  rsgun,     ROT0,   "Treasure",   			  "Radiant Silvergun (JUET 980523 V1.000)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
+GAME( 1998, sasissu,   stvbios, stv, stv,  sasissu,   ROT0,   "Sega", 	     			  "Taisen Tanto-R Sashissu!! (J 980216 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1999, sanjeon,   sasissu, stv, stv,  sanjeon,   ROT0,   "Sega / Deniam",	          "DaeJeon! SanJeon SuJeon (Korea)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1997, seabass,   stvbios, stv, stv,  seabass,   ROT0,   "A wave inc. (Able license)","Sea Bass Fishing (JUET 971110 V0.001)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1995, shanhigw,  stvbios, stv, stv,  shanhigw,  ROT0,   "Sunsoft / Activision", 	  "Shanghai - The Great Wall / Shanghai Triple Threat (JUE 950623 V1.005)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1997, shienryu,  stvbios, stv, stv,  shienryu,  ROT270, "Warashi",  				  "Shienryu (JUET 961226 V1.000)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
+GAME( 1995, smleague,  stvbios, stv, stv,  smleague,  ROT0,   "Sega", 	     			  "Super Major League (U 960108 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1995, finlarch,  smleague,stv, stv,  finlarch,  ROT0,   "Sega", 	     			  "Final Arch (J 950714 V1.001)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1998, sss,       stvbios, stv, stv,  sss,       ROT0,   "Capcom / Cave / Victor",	  "Steep Slope Sliders (JUET 981110 V1.000)", GAME_IMPERFECT_SOUND )
+GAME( 1995, sandor,    stvbios, stv, stv,  sandor,    ROT0,   "Sega", 	     			  "Puzzle & Action: Sando-R (J 951114 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1997, thunt,     sandor,  stv, stv,  thunt,     ROT0,   "Sega",	                  "Puzzle & Action: Treasure Hunt (JUET 970901 V2.00E)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1997, thuntk,    sandor,  stv, stv,  sandor,    ROT0,   "Sega / Deniam",            "Puzzle & Action: BoMulEul Chajara (Korea)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1996, sokyugrt,  stvbios, stv, stv,  sokyugrt,  ROT0,   "Raizing / 8ing",    		  "Soukyugurentai / Terra Diver (JUET 960821 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1995, suikoenb,  stvbios, stv, stv,  suikoenb,  ROT0,   "Data East",                "Suikoenbu / Outlaws of the Lost Dynasty (JUETL 950314 V2.001)", GAME_IMPERFECT_SOUND )
+GAME( 1996, vfkids,    stvbios, stv, stv,  ic13,      ROT0,   "Sega", 	 				  "Virtua Fighter Kids (JUET 960319 V0.000)", GAME_IMPERFECT_SOUND )
+GAME( 1997, winterht,  stvbios, stv, stv,  winterht,  ROT0,   "Sega", 	 				  "Winter Heat (JUET 971012 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1997, znpwfv,    stvbios, stv, stv,  znpwfv,    ROT0,   "Sega", 	     			  "Zen Nippon Pro-Wrestling Featuring Virtua (J 971123 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1997, nclubv3,   stvbios, stv, stv,  nameclv3,  ROT0,   "Sega", 	     			  "Name Club Ver.3 (J 970723 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS ) // seems to work, although it could do with speedups, and the printer isn't emulated..
 
 /* Almost */
-GAME( 1997, vmahjong,  stvbios, stv, stvmp,		stv,       	ROT0,   "Micronet",                 	"Virtual Mahjong (J 961214 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1998, twcup98,   stvbios, stv, stv,  		twcup98,   	ROT0,   "Tecmo",                    	"Tecmo World Cup '98 (JUET 980410 V1.000)", GAME_UNEMULATED_PROTECTION | GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS|GAME_NOT_WORKING ) // player movement
-GAME( 1995, smleague,  stvbios, stv, stv,  		smleague,  	ROT0,   "Sega", 	     			  	"Super Major League (U 960108 V1.000)", GAME_NOT_WORKING | GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1995, finlarch,  smleague,stv, stv,  		finlarch,  	ROT0,   "Sega", 	     			  	"Final Arch (J 950714 V1.001)", GAME_NOT_WORKING | GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1998, elandore,  stvbios, stv, stv,  		elandore,  	ROT0,   "Sai-Mate",   			  		"Touryuu Densetsu Elan-Doree / Elan Doree - Legend of Dragoon (JUET 980922 V1.006)", GAME_NOT_WORKING | GAME_UNEMULATED_PROTECTION | GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1997, vmahjong,  stvbios, stv, stvmp,stv,       ROT0,   "Micronet",                 "Virtual Mahjong (J 961214 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
+GAME( 1998, myfairld,  stvbios, stv, stvmp,stv,       ROT0,   "Micronet",                 "Virtual Mahjong 2 - My Fair Lady (J 980608 V1.000)", GAME_NO_SOUND | GAME_IMPERFECT_GRAPHICS | GAME_NOT_WORKING )
+GAME( 1998, twcup98,   stvbios, stv, stv,  twcup98,   ROT0,   "Tecmo",                    "Tecmo World Cup '98 (JUET 980410 V1.000)", GAME_UNEMULATED_PROTECTION | GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS|GAME_NOT_WORKING ) // player movement
+GAME( 1997, stress,    stvbios, stv, stv,  ic13,      ROT0,   "Sega", 	     			  "Stress Busters", GAME_NOT_WORKING ) // needs printer
 
-/* Unemulated printer device */
-GAME( 1998, stress,    stvbios, stv, stv,  		stv,       	ROT0,   "Sega", 	     			  	"Stress Busters (J 981020 V1.000)", GAME_NOT_WORKING | GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND )
-GAME( 1997, nclubv3,   stvbios, stv, stv,  		nameclv3,  	ROT0,   "Sega", 	     			  	"Name Club Ver.3 (J 970723 V1.000)", GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS | GAME_NOT_WORKING )
+/* Doing Something.. but not enough yet */
+GAME( 1998, elandore,  stvbios, stv, stv,  elandore,  ROT0,   "Sai-Mate",   				  "Elan Doree - Legend of Dragon (JUET 980922 V1.006)", GAME_UNEMULATED_PROTECTION | GAME_IMPERFECT_SOUND | GAME_NOT_WORKING )//japanese name?
+GAME( 1995, vfremix,   stvbios, stv, stv,  vfremix,   ROT0,   "Sega", 	     			  "Virtua Fighter Remix (JUETBKAL 950428 V1.000)", GAME_IMPERFECT_SOUND | GAME_NOT_WORKING )
+GAME( 1997, findlove,  stvbios, stv, stv,  ic13,      ROT0,   "Daiki / FCF",    			  "Find Love (J 971212 V1.000)", GAME_IMPERFECT_SOUND | GAME_NOT_WORKING )
+GAME( 1996, decathlt,  stvbios, stv, stv,  decathlt,  ROT0,   "Sega", 	     			  "Decathlete (JUET 960424 V1.000)", GAME_NO_SOUND | GAME_NOT_WORKING | GAME_UNEMULATED_PROTECTION )
 
-/* Doing something.. but not enough yet */
-GAME( 1995, vfremix,   stvbios, stv, stv,  		vfremix,   	ROT0,   "Sega", 	     			  	"Virtua Fighter Remix (JUETBKAL 950428 V1.000)", GAME_IMPERFECT_SOUND | GAME_NOT_WORKING )
-GAME( 1997, findlove,  stvbios, stv, stv,  		stv,  		ROT0,   "Daiki / FCF",    	      		"Find Love (J 971212 V1.000)", GAME_IMPERFECT_SOUND | GAME_NOT_WORKING )
-GAME( 1996, decathlt,  stvbios, stv, stv,  		decathlt,  	ROT0,   "Sega", 	     			  	"Decathlete (JUET 960709 V1.001)", GAME_NO_SOUND | GAME_NOT_WORKING | GAME_UNEMULATED_PROTECTION )
-GAME( 1996, decathlto, decathlt,stv, stv,  		decathlt, 	ROT0,  	"Sega", 	     			  	"Decathlete (JUET 960424 V1.000)", GAME_NO_SOUND | GAME_NOT_WORKING | GAME_UNEMULATED_PROTECTION )
-
-/* Gives I/O errors */
-GAME( 1996, magzun,    stvbios, stv, stv,  		stv,      	ROT0,   "Sega", 	     			  	"Magical Zunou Power (J 961031 V1.000)", GAME_NOT_WORKING )
-GAME( 1997, techbowl,  stvbios, stv, stv,  		stv,      	ROT0,   "Sega", 	     			  	"Technical Bowling (J 971212 V1.000)", GAME_NOT_WORKING )
-GAME( 1999, micrombc,  stvbios, stv, stv,  		stv,      	ROT0,   "Sega", 	     			  	"Microman Battle Charge (J 990326 V1.000)", GAME_NOT_WORKING )
-
-/* Black screen */
-GAME( 1999, ffreveng,  stvbios, stv, stv,  		ffreveng,  	ROT0,   "Capcom",     				  	"Final Fight Revenge (JUET 990714 V1.000)", GAME_UNEMULATED_PROTECTION | GAME_NO_SOUND | GAME_NOT_WORKING )
-
+/* not working,black screen */
+GAME( 1999, ffreveng,  stvbios, stv, stv,  ffreveng,  ROT0,   "Capcom",     				  "Final Fight Revenge (JUET 990714 V1.000)", GAME_UNEMULATED_PROTECTION | GAME_NO_SOUND | GAME_NOT_WORKING )
 /* CD games */
-GAME( 1995, sfish2,    0, 		stv, stv,  		stv,		ROT0,   "Sega",	     			  		"Sport Fishing 2 (UET 951106 V1.10e)", GAME_NO_SOUND | GAME_NOT_WORKING )
-GAME( 1995, sfish2j,   sfish2, 	stv, stv,  		stv,   		ROT0,   "Sega",	     			  		"Sport Fishing 2 (J 951201 V1.100)", GAME_NO_SOUND | GAME_NOT_WORKING )
+GAME( 1995, sfish2,    0, stv, stv,  ic13,    ROT0,   "Sega",	     			  "Sport Fishing 2 (UET 951106 V1.10e)", GAME_NO_SOUND | GAME_NOT_WORKING )
+GAME( 1995, sfish2j,   sfish2, stv, stv,  ic13,    ROT0,   "Sega",	     			  "Sport Fishing 2 (J 951201 V1.100)", GAME_NO_SOUND | GAME_NOT_WORKING )
+GAME( 1997, magzun,    stvbios, stv, stv,  ic13,      ROT0,   "Sega", 	     			  "Magical Zunou Power", GAME_NOT_WORKING )
 
 /*
 This is the known list of undumped ST-V games:
@@ -3892,12 +3882,10 @@ This is the known list of undumped ST-V games:
     Sport Fishing
     Aroma Club
     Movie Club
-    Name Club (other versions)
-    Print Club 2
-    Youen Denshi Mahjong Yuugi Gal Jan
-    Danchi de Quiz: Okusan 4taku Desu yo!
+    Name Club
     NBA Action (?)
     Quiz Omaeni Pipon Cho! (?)
+
 Others may exist as well...
 */
 

@@ -65,20 +65,20 @@ WRITE16_HANDLER( suna16_flipscreen_w )
 {
 	if (ACCESSING_BITS_0_7)
 	{
-		flip_screen_set(space->machine,  data & 1 );
+		flip_screen_set( data & 1 );
 		color_bank =   ( data & 4 ) >> 2;
 	}
-	if (data & ~(1|4))	logerror("CPU#0 PC %06X - Flip screen unknown bits: %04X\n", cpu_get_pc(space->cpu), data);
+	if (data & ~(1|4))	logerror("CPU#0 PC %06X - Flip screen unknown bits: %04X\n", activecpu_get_pc(), data);
 }
 
 WRITE16_HANDLER( bestbest_flipscreen_w )
 {
 	if (ACCESSING_BITS_0_7)
 	{
-		flip_screen_set(space->machine,  data & 0x10 );
+		flip_screen_set( data & 0x10 );
 //      color_bank =   ( data & 0x07 );
 	}
-	if (data & ~(0x10))	logerror("CPU#0 PC %06X - Flip screen unknown bits: %04X\n", cpu_get_pc(space->cpu), data);
+	if (data & ~(0x10))	logerror("CPU#0 PC %06X - Flip screen unknown bits: %04X\n", activecpu_get_pc(), data);
 }
 
 
@@ -92,7 +92,7 @@ WRITE16_HANDLER( bestbest_flipscreen_w )
 
 VIDEO_START( suna16 )
 {
-	paletteram16 = auto_alloc_array(machine, UINT16, machine->config->total_colors);
+	paletteram16 = auto_malloc( machine->config->total_colors * sizeof(UINT16) );
 }
 
 READ16_HANDLER( suna16_paletteram16_r )
@@ -104,7 +104,7 @@ WRITE16_HANDLER( suna16_paletteram16_w )
 {
 	offset += color_bank * 256;
 	data = COMBINE_DATA(&paletteram16[offset]);
-	palette_set_color_rgb( space->machine, offset, pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
+	palette_set_color_rgb( machine, offset, pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
 }
 
 
@@ -182,7 +182,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 				if (flipx)	tile_flipx = !tile_flipx;
 
-				if (flip_screen_get(machine))
+				if (flip_screen_get())
 				{
 					sx = max_x - sx;
 					sy = max_y - sy;
@@ -190,11 +190,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 					tile_flipy = !tile_flipy;
 				}
 
-				drawgfx_transpen(	bitmap, cliprect,machine->gfx[gfx],
+				drawgfx(	bitmap, machine->gfx[gfx],
 							(tile & 0x3fff) + bank*0x4000,
 							attr + (color_bank << 4),
 							tile_flipx, tile_flipy,
-							sx, sy,15	);
+							sx, sy,
+							cliprect,TRANSPARENCY_PEN,15	);
 
 				tile_x += tile_xinc;
 			}
@@ -218,7 +219,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 VIDEO_UPDATE( suna16 )
 {
 	/* Suna Quiz indicates the background is the last pen */
-	bitmap_fill(bitmap,cliprect,0xff);
+	fillbitmap(bitmap,0xff,cliprect);
 	draw_sprites(screen->machine, bitmap, cliprect, spriteram16, 0);
 	return 0;
 }
@@ -228,16 +229,16 @@ VIDEO_UPDATE( bestbest )
 	int layers_ctrl = -1;
 
 #ifdef MAME_DEBUG
-if (input_code_pressed(screen->machine, KEYCODE_Z))
+if (input_code_pressed(KEYCODE_Z))
 {	int msk = 0;
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
+	if (input_code_pressed(KEYCODE_Q))	msk |= 1;
+	if (input_code_pressed(KEYCODE_W))	msk |= 2;
 	if (msk != 0) layers_ctrl &= msk;
 }
 #endif
 
 	/* Suna Quiz indicates the background is the last pen */
-	bitmap_fill(bitmap,cliprect,0xff);
+	fillbitmap(bitmap,0xff,cliprect);
 	if (layers_ctrl & 1)	draw_sprites(screen->machine, bitmap, cliprect, spriteram16,   0);
 	if (layers_ctrl & 2)	draw_sprites(screen->machine, bitmap, cliprect, spriteram16_2, 1);
 	return 0;

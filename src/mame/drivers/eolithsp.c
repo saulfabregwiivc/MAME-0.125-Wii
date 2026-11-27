@@ -17,15 +17,15 @@ static int eolith_speedup_resume_scanline;
 static int eolith_vblank = 0;
 static int eolith_scanline = 0;
 
-void eolith_speedup_read(const address_space *space)
+void eolith_speedup_read(void)
 {
 	/* for debug */
-//  if ((cpu_get_pc(space->cpu)!=eolith_speedup_address) && (eolith_vblank!=1) )
-//      printf("%s:eolith speedup_read data %02x\n",cpuexec_describe_context(space->machine), eolith_vblank);
+//  if ((activecpu_get_pc()!=eolith_speedup_address) && (eolith_vblank!=1) )
+//      printf("%06x eolith speedup_read data %02x\n",activecpu_get_pc(), eolith_vblank);
 
-	if (cpu_get_pc(space->cpu)==eolith_speedup_address && eolith_vblank==0 && eolith_scanline < eolith_speedup_resume_scanline)
+	if (activecpu_get_pc()==eolith_speedup_address && eolith_vblank==0 && eolith_scanline < eolith_speedup_resume_scanline)
 	{
-		cpu_spinuntil_trigger(space->cpu, 1000);
+		cpu_spinuntil_trigger(1000);
 	}
 
 }
@@ -39,7 +39,6 @@ static const struct
 } eolith_speedup_table[] =
 {
 	/* eolith.c */
-	{ "ironfort", 0x40020854, 239 },
 	{ "hidnctch", 0x4000bba0, 239 },
 	{ "raccoon",  0x40008204, 239 },
 	{ "puzzlekg", 0x40029458, 239 },
@@ -79,7 +78,7 @@ void init_eolith_speedup(running_machine *machine)
 /* todo, use timers instead! */
 INTERRUPT_GEN( eolith_speedup )
 {
-	eolith_scanline = 261 -  cpu_getiloops(device);
+	eolith_scanline = 261 -  cpu_getiloops();
 
 	if (eolith_scanline==0)
 	{
@@ -88,7 +87,7 @@ INTERRUPT_GEN( eolith_speedup )
 
 	if (eolith_scanline==eolith_speedup_resume_scanline)
 	{
-		cpuexec_trigger(device->machine, 1000);
+		cpu_trigger(machine, 1000);
 	}
 
 	if (eolith_scanline==240)

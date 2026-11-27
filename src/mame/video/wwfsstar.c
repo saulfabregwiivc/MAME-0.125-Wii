@@ -154,7 +154,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 			number &= ~(chain - 1);
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				flipy = !flipy;
 				flipx = !flipx;
@@ -164,26 +164,26 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 			for (count=0;count<chain;count++)
 			{
-				if (flip_screen_get(machine))
+				if (flip_screen_get())
 				{
 					if (!flipy)
 					{
-						drawgfx_transpen(bitmap,cliprect,gfx,number+count,colourbank,flipx,flipy,xpos,ypos+16*count,0);
+						drawgfx(bitmap,gfx,number+count,colourbank,flipx,flipy,xpos,ypos+16*count,cliprect,TRANSPARENCY_PEN,0);
 					}
 					else
 					{
-						drawgfx_transpen(bitmap,cliprect,gfx,number+count,colourbank,flipx,flipy,xpos,ypos+(16*(chain-1))-(16*count),0);
+						drawgfx(bitmap,gfx,number+count,colourbank,flipx,flipy,xpos,ypos+(16*(chain-1))-(16*count),cliprect,TRANSPARENCY_PEN,0);
 					}
 				}
 				else
 				{
 					if (!flipy)
 					{
-						drawgfx_transpen(bitmap,cliprect,gfx,number+count,colourbank,flipx,flipy,xpos,ypos-(16*(chain-1))+(16*count),0);
+						drawgfx(bitmap,gfx,number+count,colourbank,flipx,flipy,xpos,ypos-(16*(chain-1))+(16*count),cliprect,TRANSPARENCY_PEN,0);
 					}
 					else
 					{
-						drawgfx_transpen(bitmap,cliprect,gfx,number+count,colourbank,flipx,flipy,xpos,ypos-16*count,0);
+						drawgfx(bitmap,gfx,number+count,colourbank,flipx,flipy,xpos,ypos-16*count,cliprect,TRANSPARENCY_PEN,0);
 					}
 				}
 			}
@@ -205,10 +205,10 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 VIDEO_START( wwfsstar )
 {
-	fg0_tilemap = tilemap_create(machine, get_fg0_tile_info,tilemap_scan_rows, 8, 8,32,32);
+	fg0_tilemap = tilemap_create(get_fg0_tile_info,tilemap_scan_rows, 8, 8,32,32);
 	tilemap_set_transparent_pen(fg0_tilemap,0);
 
-	bg0_tilemap = tilemap_create(machine, get_bg0_tile_info,bg0_scan, 16, 16,32,32);
+	bg0_tilemap = tilemap_create(get_bg0_tile_info,bg0_scan, 16, 16,32,32);
 	tilemap_set_transparent_pen(fg0_tilemap,0);
 }
 

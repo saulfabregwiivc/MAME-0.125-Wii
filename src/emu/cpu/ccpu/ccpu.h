@@ -8,10 +8,8 @@
 
 ***************************************************************************/
 
-#pragma once
-
-#ifndef __CCPU_H__
-#define	__CCPU_H__
+#ifndef _CCPU_H_
+#define	_CCPU_H_
 
 #include "cpuintrf.h"
 
@@ -40,14 +38,10 @@ enum
     CONFIG STRUCTURE
 ***************************************************************************/
 
-typedef UINT8 (*ccpu_input_func)(const device_config *device);
-typedef void (*ccpu_vector_func)(const device_config *device, INT16 sx, INT16 sy, INT16 ex, INT16 ey, UINT8 shift);
-
-typedef struct _ccpu_config ccpu_config;
-struct _ccpu_config
+struct CCPUConfig
 {
-	ccpu_input_func		external_input;		/* if NULL, assume JMI jumper is present */
-	ccpu_vector_func	vector_callback;
+	UINT8		(*external_input)(void);		/* if NULL, assume JMI jumper is present */
+	void		(*vector_callback)(INT16 sx, INT16 sy, INT16 ex, INT16 ey, UINT8 shift);
 };
 
 
@@ -56,11 +50,11 @@ struct _ccpu_config
     PUBLIC FUNCTIONS
 ***************************************************************************/
 
-CPU_GET_INFO( ccpu );
-#define CPU_CCPU CPU_GET_INFO_NAME( ccpu )
+void ccpu_get_info(UINT32 state, cpuinfo *info);
+void ccpu_wdt_timer_trigger(void);
 
-void ccpu_wdt_timer_trigger(const device_config *device);
+#ifdef ENABLE_DEBUGGER
+offs_t ccpu_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
 
-CPU_DISASSEMBLE( ccpu );
-
-#endif /* __CCPU_H__ */
+#endif

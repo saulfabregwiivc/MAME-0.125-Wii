@@ -40,7 +40,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 	int offs;
 
 	//FIXME: flip_screen_x should not be written!
-	flip_screen_set_no_update(machine, 1);
+	flip_screen_set_no_update(1);
 
 	for (offs = (0x1400/4)-4;offs >= 0;offs -= 4) // 0x1400 for charlien
 	{
@@ -86,7 +86,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			inc = 1;
 		}
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			y=240-y;
 			x=304-x;
@@ -98,12 +98,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		while (multi >= 0)
 		{
-			pdrawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			pdrawgfx(bitmap,machine->gfx[2],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
 					x,y + mult * multi,
-					machine->priority_bitmap,pri,0);
+					cliprect,TRANSPARENCY_PEN,0,pri);
 
 			multi--;
 		}
@@ -113,14 +113,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 VIDEO_UPDATE( simpl156 )
 {
-	bitmap_fill(screen->machine->priority_bitmap,NULL,0);
+	fillbitmap(priority_bitmap,0,NULL);
 
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 
-	bitmap_fill(bitmap,cliprect,256);
+	fillbitmap(bitmap,256,cliprect);
 
-	deco16_tilemap_2_draw(screen,bitmap,cliprect,0,2);
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,4);
+	deco16_tilemap_2_draw(bitmap,cliprect,0,2);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,4);
 
 	draw_sprites(screen->machine, bitmap,cliprect);
 	return 0;
@@ -135,22 +135,22 @@ static int simpl156_bank_callback(const int bank)
 VIDEO_START( simpl156 )
 {
 	/* allocate the ram as 16-bit (we do it here because the CPU is 32-bit) */
-	deco16_pf1_data = auto_alloc_array(machine, UINT16, 0x2000/2);
-	deco16_pf2_data = auto_alloc_array(machine, UINT16, 0x2000/2);
-	deco16_pf1_rowscroll = auto_alloc_array(machine, UINT16, 0x800/2);
-	deco16_pf2_rowscroll = auto_alloc_array(machine, UINT16, 0x800/2);
-	deco16_pf12_control = auto_alloc_array(machine, UINT16, 0x10/2);
-	paletteram16 =  auto_alloc_array(machine, UINT16, 0x1000/2);
+	deco16_pf1_data = auto_malloc(0x2000);
+	deco16_pf2_data = auto_malloc(0x2000);
+	deco16_pf1_rowscroll = auto_malloc(0x800);
+	deco16_pf2_rowscroll = auto_malloc(0x800);
+	deco16_pf12_control = auto_malloc(0x10);
+	paletteram16 =  auto_malloc(0x1000);
 
 	/* and register the allocated ram so that save states still work */
-	state_save_register_global_pointer(machine, deco16_pf1_data, 0x2000/2);
-	state_save_register_global_pointer(machine, deco16_pf2_data, 0x2000/2);
-	state_save_register_global_pointer(machine, deco16_pf1_rowscroll, 0x800/2);
-	state_save_register_global_pointer(machine, deco16_pf2_rowscroll, 0x800/2);
-	state_save_register_global_pointer(machine, deco16_pf12_control, 0x10/2);
-	state_save_register_global_pointer(machine, paletteram16, 0x1000/2);
+	state_save_register_global_pointer(deco16_pf1_data, 0x2000/2);
+	state_save_register_global_pointer(deco16_pf2_data, 0x2000/2);
+	state_save_register_global_pointer(deco16_pf1_rowscroll, 0x800/2);
+	state_save_register_global_pointer(deco16_pf2_rowscroll, 0x800/2);
+	state_save_register_global_pointer(deco16_pf12_control, 0x10/2);
+	state_save_register_global_pointer(paletteram16, 0x1000/2);
 
-	deco16_1_video_init(machine);
+	deco16_1_video_init();
 
 	deco16_set_tilemap_bank_callback(0, simpl156_bank_callback);
 	deco16_set_tilemap_bank_callback(1, simpl156_bank_callback);

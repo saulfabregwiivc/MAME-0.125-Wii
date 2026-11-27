@@ -61,16 +61,15 @@ Technology = NMOS
 */
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "sound/ay8910.h"
 
 static tilemap *bg_tilemap;
 static UINT8 *trvmadns_gfxram;
 static UINT8 *trvmadns_tileram;
-static int old_data;
 
 static WRITE8_HANDLER( trvmadns_banking_w )
 {
+	static int old = -1;
 
 	UINT8 *rom;
 	int address = 0;
@@ -80,7 +79,7 @@ static WRITE8_HANDLER( trvmadns_banking_w )
 	}
 	else if((data & 0xf0) == 0x80 || (data & 0xf0) == 0x90)
 	{
-		rom = memory_region(space->machine, "user2");
+		rom = memory_region(REGION_USER2);
 
 		switch(data & 0xf)
 		{
@@ -96,19 +95,18 @@ static WRITE8_HANDLER( trvmadns_banking_w )
 
 		address |= (data & 0x10) ? 0x10000 : 0;
 
-		memory_set_bankptr(space->machine, 1, &rom[address]);
-		memory_set_bankptr(space->machine, 2, &rom[address + 0x1000]);
+		memory_set_bankptr(1, &rom[address]);
+		memory_set_bankptr(2, &rom[address + 0x1000]);
 	}
 	else
 	{
-			if(data != old_data)
+			if(data != old)
 			{
-				old_data = data;
-				logerror("port80 = %02X\n",data);
-				//logerror("port80 = %02X\n",data);
+				printf("port80 = %02X\n",old=data);
+		//      logerror("port80 = %02X\n",old=data);
 			}
 
-		rom = memory_region(space->machine, "user1");
+		rom = memory_region(REGION_USER1);
 
 		/*
         7
@@ -134,16 +132,18 @@ static WRITE8_HANDLER( trvmadns_banking_w )
 
 		//address |= (data & 0x08) ? 0x8000 : 0;
 
-//      logerror("add = %X\n",address);
+//      printf("add = %X\n",address);
 
-		memory_set_bankptr(space->machine, 1, &rom[address]);
+		memory_set_bankptr(1, &rom[address]);
 	}
 }
 
 static WRITE8_HANDLER( trvmadns_gfxram_w )
 {
 	trvmadns_gfxram[offset] = data;
-	gfx_element_mark_dirty(space->machine->gfx[0], offset/16);
+	decodechar(machine->gfx[0], offset/16, trvmadns_gfxram);
+
+	tilemap_mark_all_tiles_dirty(bg_tilemap);
 }
 
 #ifdef UNUSED_FUNCTION
@@ -158,7 +158,7 @@ static WRITE8_HANDLER( trvmadns_palette_w )
 	g = (paletteram[offset | 1] & 0xf0) >> 4;
 	b = paletteram[offset | 1] & 0xf;
 
-	palette_set_color_rgb(space->machine, offset >> 1, pal4bit(r), pal4bit(g), pal4bit(b));
+	palette_set_color_rgb(machine, offset >> 1, pal4bit(r), pal4bit(g), pal4bit(b));
 }
 #endif
 
@@ -166,7 +166,7 @@ static WRITE8_HANDLER( w2 )
 {
 /*  static int old = -1;
     if(data!=old)
-        logerror("w2 = %02X\n",old=data);
+        printf("w2 = %02X\n",old=data);
 */
 }
 
@@ -174,7 +174,7 @@ static WRITE8_HANDLER( w3 )
 {
 /*  static int old = -1;
     if(data!=old)
-        logerror("w3 = %02X\n",old=data);
+        printf("w3 = %02X\n",old=data);
 */
 }
 
@@ -182,12 +182,12 @@ static WRITE8_HANDLER( trvmadns_tileram_w )
 {
 	if(offset==0)
 	{
-		if(cpu_get_previouspc(space->cpu)==0x29e9)// || cpu_get_previouspc(space->cpu)==0x1b3f) //29f5
+		if(activecpu_get_previouspc()==0x29e9)// || activecpu_get_previouspc()==0x1b3f) //29f5
 		{
-			cputag_set_input_line(space->machine, "maincpu", 0, HOLD_LINE);
+			cpunum_set_input_line(machine, 0, 0, HOLD_LINE);
 		}
 //      else
-//          logerror("%x \n", cpu_get_previouspc(space->cpu));
+//          printf("%x \n", activecpu_get_previouspc());
 
 	}
 
@@ -198,8 +198,8 @@ static WRITE8_HANDLER( trvmadns_tileram_w )
 
 static ADDRESS_MAP_START( cpu_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x5fff) AM_ROM
-	AM_RANGE(0x6000, 0x6fff) AM_READ(SMH_BANK(1))
-	AM_RANGE(0x7000, 0x7fff) AM_READ(SMH_BANK(2))
+	AM_RANGE(0x6000, 0x6fff) AM_READ(SMH_BANK1)
+	AM_RANGE(0x7000, 0x7fff) AM_READ(SMH_BANK2)
 	AM_RANGE(0x6000, 0x7fff) AM_WRITE(trvmadns_gfxram_w) AM_BASE(&trvmadns_gfxram)
 	AM_RANGE(0x8000, 0x87ff) AM_RAM
 	AM_RANGE(0xc000, 0xc01f) AM_RAM_WRITE(paletteram_xxxxBBBBRRRRGGGG_le_w) AM_BASE(&paletteram)
@@ -210,13 +210,14 @@ ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( io_map, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x00, 0x01) AM_DEVWRITE("ay", ay8910_address_data_w)
-	AM_RANGE(0x02, 0x02) AM_READ_PORT("IN0")
+	AM_RANGE(0x00, 0x00) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x01, 0x01) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x02, 0x02) AM_READ(input_port_0_r)
 	AM_RANGE(0x80, 0x80) AM_WRITE(trvmadns_banking_w)
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( trvmadns )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON3 )
@@ -239,7 +240,7 @@ static const gfx_layout charlayout =
 };
 
 static GFXDECODE_START( trvmadns )
-	GFXDECODE_ENTRY( NULL, 0x6000, charlayout, 0, 4 ) // doesn't matter where we point this, all the tiles are decoded while the game runs
+	GFXDECODE_ENTRY( REGION_CPU1, 0x6000, charlayout, 0, 4 ) // doesn't matter where we point this, all the tiles are decoded while the game runs
 GFXDECODE_END
 
 static TILE_GET_INFO( get_bg_tile_info )
@@ -262,37 +263,28 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 static VIDEO_START( trvmadns )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 
 	tilemap_set_transparent_pen(bg_tilemap,1);
-
-	gfx_element_set_source(machine->gfx[0], trvmadns_gfxram);
 }
 
 static VIDEO_UPDATE( trvmadns )
 {
-	bitmap_fill(bitmap,cliprect,0xd);
+	fillbitmap(bitmap,0xd,cliprect);
 
 	tilemap_draw(bitmap,cliprect,bg_tilemap,0,0);
 
 	return 0;
 }
 
-static MACHINE_RESET( trvmadns )
-{
-	old_data = -1;
-}
-
 static MACHINE_DRIVER_START( trvmadns )
-	MDRV_CPU_ADD("maincpu", Z80,10000000/2) // ?
-	MDRV_CPU_PROGRAM_MAP(cpu_map)
-	MDRV_CPU_IO_MAP(io_map)
-	MDRV_CPU_VBLANK_INT("screen", nmi_line_pulse)
-
-	MDRV_MACHINE_RESET(trvmadns)
+	MDRV_CPU_ADD(Z80,10000000/2) // ?
+	MDRV_CPU_PROGRAM_MAP(cpu_map,0)
+	MDRV_CPU_IO_MAP(io_map,0)
+	MDRV_CPU_VBLANK_INT("main", nmi_line_pulse)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -308,18 +300,18 @@ static MACHINE_DRIVER_START( trvmadns )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay", AY8910, 10000000/2/4) //?
+	MDRV_SOUND_ADD(AY8910, 10000000/2/4) //?
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 
 ROM_START( trvmadns )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "u5f lat la trivia.bin", 0x0000, 0x2000, CRC(a8fb07ea) SHA1(dcf2cccd8b98087d30b3347e69b1bf8565f95ad6) )
 	ROM_LOAD( "u6f lat green.bin",     0x2000, 0x2000, CRC(40f816f1) SHA1(a1a6a9af99edb1860bc4c8eb51859bbfbf91cae2) )
 	ROM_LOAD( "u7f lat green.bin",     0x4000, 0x2000, CRC(3e45feb0) SHA1(5ffc18ab3f6ace844242d4be52b3946c1469944a) )
 
-	ROM_REGION( 0x40000, "user1", ROMREGION_ERASEFF ) /* Question roms 1st set */
+	ROM_REGION( 0x40000, REGION_USER1, ROMREGION_ERASEFF ) /* Question roms 1st set */
 	ROM_LOAD( "row d-e 2 rebel a1.bin",   0x00000, 0x8000, CRC(92e6dcf8) SHA1(e8429fe60fadfc841ed0d69b4a815765e82723db) )
 	ROM_LOAD( "row c-d 2 rebel a2.bin",   0x08000, 0x8000, CRC(b45429be) SHA1(9285f12bc0bceb0a91fc1f2f2941825b73bdb02c) )
 	ROM_LOAD( "row d-e 2 str trk a1.bin", 0x10000, 0x8000, CRC(dc6fc7e1) SHA1(86ba730123bbb06d8290d68c042dd215bddf7629) )
@@ -333,7 +325,7 @@ ROM_START( trvmadns )
 	ROM_LOAD( "row b-c sex a3.bin",       0x38000, 0x4000, CRC(3fea2c2a) SHA1(fa403e14b057f0e6d607871adcaba85a6c77f1f9) )
 	ROM_LOAD( "row a sex a4.bin",         0x3c000, 0x4000, CRC(2d179c7b) SHA1(153240f1fcc4f53b6840eafdd9ce0fb3e52ec1aa) )
 
-	ROM_REGION( 0x20000, "user2", ROMREGION_ERASEFF ) /* Question roms 2nd set */
+	ROM_REGION( 0x20000, REGION_USER2, ROMREGION_ERASEFF ) /* Question roms 2nd set */
 	ROM_LOAD( "trivia madness.bin",       0x00000, 0x2000, CRC(5aec7cfa) SHA1(09e4eac78d975aef3af224b42b60499d759e7749) )
 	ROM_CONTINUE(                         0x0e000, 0x2000 )
 	// empty space, for 3 roms (each one max 0x8000 bytes long)

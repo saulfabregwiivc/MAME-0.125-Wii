@@ -1,6 +1,5 @@
 #include "driver.h"
 #include "profiler.h"
-#include "includes/taito_b.h"
 
 UINT16 *taitob_scroll;
 UINT16 *TC0180VCU_ram;
@@ -69,7 +68,7 @@ static UINT16 TC0180VCU_ctrl[0x10] = {0};
 *
 */
 
-static void taitob_video_control (running_machine *machine, UINT8 data)
+static void taitob_video_control (UINT8 data)
 {
 #if 0
 	if (data != video_control)
@@ -81,7 +80,7 @@ static void taitob_video_control (running_machine *machine, UINT8 data)
 	if (video_control & 0x80)
 		framebuffer_page = (~video_control & 0x40) >> 6;
 
-	tilemap_set_flip_all(machine, (video_control & 0x10) ? (TILEMAP_FLIPX | TILEMAP_FLIPY) : 0 );
+	tilemap_set_flip(ALL_TILEMAPS, (video_control & 0x10) ? (TILEMAP_FLIPX | TILEMAP_FLIPY) : 0 );
 }
 
 
@@ -129,7 +128,7 @@ WRITE16_HANDLER( taitob_v_control_w )
 			}
 			break;
 		case 7:
-			taitob_video_control( space->machine, (TC0180VCU_ctrl[offset]>>8) & 0xff );
+			taitob_video_control( (TC0180VCU_ctrl[offset]>>8) & 0xff );
 			break;
 		default:
 			break;
@@ -161,10 +160,9 @@ WRITE16_HANDLER( hitice_pixel_scroll_w )
 static void hitice_clear_pixel_bitmap(running_machine *machine)
 {
 	int i;
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
 
-    for (i = 0; i < 0x40000; i++)
-		hitice_pixelram_w(space, i, 0, 0xffff);
+    for (i = 0;i < 0x40000;i++)
+		hitice_pixelram_w(machine,i,0,0xffff);
 }
 
 static TILE_GET_INFO( get_bg_tile_info )
@@ -175,8 +173,8 @@ static TILE_GET_INFO( get_bg_tile_info )
 	SET_TILE_INFO(
 		1,
 		tile,
-		b_bg_color_base + (color & 0x3f),
-		TILE_FLIPYX((color & 0x00c0) >> 6));
+		b_bg_color_base + (color&0x3f),
+		TILE_FLIPYX((color & 0x00c0)>>6));
 }
 
 static TILE_GET_INFO( get_fg_tile_info )
@@ -187,8 +185,8 @@ static TILE_GET_INFO( get_fg_tile_info )
 	SET_TILE_INFO(
 		1,
 		tile,
-		b_fg_color_base + (color & 0x3f),
-		TILE_FLIPYX((color & 0x00c0) >> 6));
+		b_fg_color_base + (color&0x3f),
+		TILE_FLIPYX((color & 0x00c0)>>6));
 }
 
 static TILE_GET_INFO( get_tx_tile_info )
@@ -205,13 +203,13 @@ static TILE_GET_INFO( get_tx_tile_info )
 
 static VIDEO_START( taitob_core )
 {
-	framebuffer[0] = auto_bitmap_alloc(machine,512,256, video_screen_get_format(machine->primary_screen));
-	framebuffer[1] = auto_bitmap_alloc(machine,512,256, video_screen_get_format(machine->primary_screen));
+	framebuffer[0] = auto_bitmap_alloc(512,256, video_screen_get_format(machine->primary_screen));
+	framebuffer[1] = auto_bitmap_alloc(512,256, video_screen_get_format(machine->primary_screen));
 	pixel_bitmap = NULL;  /* only hitice needs this */
 
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows,     16,16,64,64);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,16,16,64,64);
-	tx_tilemap = tilemap_create(machine, get_tx_tile_info,tilemap_scan_rows, 8, 8,64,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_rows,     16,16,64,64);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_rows,16,16,64,64);
+	tx_tilemap = tilemap_create(get_tx_tile_info,tilemap_scan_rows, 8, 8,64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 	tilemap_set_transparent_pen(tx_tilemap,0);
@@ -221,18 +219,18 @@ static VIDEO_START( taitob_core )
 	tilemap_set_scrolldx(tx_tilemap,0,24*8);
 
 
-	state_save_register_global_array(machine, bg_rambank);
-	state_save_register_global_array(machine, fg_rambank);
-	state_save_register_global(machine, tx_rambank);
+	state_save_register_global_array(bg_rambank);
+	state_save_register_global_array(fg_rambank);
+	state_save_register_global(tx_rambank);
 
-	state_save_register_global_array(machine, pixel_scroll);
-	state_save_register_global(machine, framebuffer_page);
+	state_save_register_global_array(pixel_scroll);
+	state_save_register_global(framebuffer_page);
 
-	state_save_register_global(machine, video_control);
-	state_save_register_global_array(machine, TC0180VCU_ctrl);
+	state_save_register_global(video_control);
+	state_save_register_global_array(TC0180VCU_ctrl);
 
-	state_save_register_global_bitmap(machine, framebuffer[0]);
-	state_save_register_global_bitmap(machine, framebuffer[1]);
+	state_save_register_global_bitmap(framebuffer[0]);
+	state_save_register_global_bitmap(framebuffer[1]);
 }
 
 VIDEO_START( taitob_color_order0 )
@@ -279,9 +277,9 @@ VIDEO_START( hitice )
 {
   VIDEO_START_CALL(taitob_color_order0);
 
-  pixel_bitmap = auto_bitmap_alloc(machine,1024,512,video_screen_get_format(machine->primary_screen));
+  pixel_bitmap = auto_bitmap_alloc(1024,512,video_screen_get_format(machine->primary_screen));
 
-  state_save_register_global_bitmap(machine, pixel_bitmap);
+  state_save_register_global_bitmap(pixel_bitmap);
 }
 
 VIDEO_RESET( hitice )
@@ -430,21 +428,23 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
     if ( zoomx || zoomy )
     {
-      drawgfxzoom_transpen_raw (bitmap,cliprect,machine->gfx[1],
+      drawgfxzoom (bitmap,machine->gfx[1],
         code,
         color,
         flipx,flipy,
         x,y,
-        (zx << 16) / 16,(zy << 16) / 16,0);
+        cliprect,
+        TRANSPARENCY_PEN_RAW,0,(zx << 16) / 16,(zy << 16) / 16);
     }
     else
     {
-      drawgfx_transpen_raw (bitmap,cliprect,machine->gfx[1],
+      drawgfx (bitmap,machine->gfx[1],
         code,
         color,
         flipx,flipy,
         x,y,
-        0);
+        cliprect,
+        TRANSPARENCY_PEN_RAW,0);
     }
   }
 }
@@ -496,18 +496,14 @@ static void draw_framebuffer(bitmap_t *bitmap,const rectangle *cliprect,int prio
   rectangle myclip = *cliprect;
   int x,y;
 
-profiler_mark_start(PROFILER_USER1);
+profiler_mark(PROFILER_USER1);
 
   priority <<= 4;
 
 
 	if (video_control & 0x08)
 	{
-		if (priority)
-		{
-			profiler_mark_end();
-			return;
-		}
+		if (priority) return;
 
 		if (video_control & 0x10)   /*flip screen*/
 		{
@@ -591,14 +587,14 @@ profiler_mark_start(PROFILER_USER1);
 			}
 		}
 	}
-profiler_mark_end();
+profiler_mark(PROFILER_END);
 }
 
 VIDEO_UPDATE( taitob )
 {
   if ((video_control & 0x20) == 0)
   {
-    bitmap_fill(bitmap,cliprect,0);
+    fillbitmap(bitmap,0,cliprect);
     return 0;
   }
 
@@ -629,7 +625,7 @@ VIDEO_UPDATE( taitob )
 VIDEO_EOF( taitob )
 {
   if (~video_control & 0x01)
-    bitmap_fill(framebuffer[framebuffer_page],video_screen_get_visible_area(machine->primary_screen),0);
+    fillbitmap(framebuffer[framebuffer_page],0,video_screen_get_visible_area(machine->primary_screen));
 
   if (~video_control & 0x80)
     framebuffer_page ^= 1;

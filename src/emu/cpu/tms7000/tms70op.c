@@ -21,13 +21,13 @@
 
 #include "cpuintrf.h"
 
-static void illegal(tms7000_state *cpustate)
+static void illegal( void )
 {
 	/* This is a guess */
-	cpustate->icount -= 4;
+	tms7000_icount -= 4;
 }
 
-static void adc_b2a(tms7000_state *cpustate)
+static void adc_b2a( void )
 {
 	UINT16	t;
 
@@ -39,10 +39,10 @@ static void adc_b2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void adc_r2a(tms7000_state *cpustate)
+static void adc_r2a( void )
 {
 	UINT16	t;
 	UINT8	v;
@@ -57,10 +57,10 @@ static void adc_r2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void adc_r2b(tms7000_state *cpustate)
+static void adc_r2b( void )
 {
 	UINT16	t;
 	UINT8	v;
@@ -75,10 +75,10 @@ static void adc_r2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void adc_r2r(tms7000_state *cpustate)
+static void adc_r2r( void )
 {
 	UINT16	t;
 	UINT8	i,j;
@@ -94,10 +94,10 @@ static void adc_r2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void adc_i2a(tms7000_state *cpustate)
+static void adc_i2a( void )
 {
 	UINT16	t;
 	UINT8	v;
@@ -112,10 +112,10 @@ static void adc_i2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void adc_i2b(tms7000_state *cpustate)
+static void adc_i2b( void )
 {
 	UINT16	t;
 	UINT8	v;
@@ -130,10 +130,10 @@ static void adc_i2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void adc_i2r(tms7000_state *cpustate)
+static void adc_i2r( void )
 {
 	UINT16	t;
 	UINT8	i,j;
@@ -149,10 +149,10 @@ static void adc_i2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void add_b2a(tms7000_state *cpustate)
+static void add_b2a( void )
 {
 	UINT16	t;
 
@@ -164,10 +164,10 @@ static void add_b2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void add_r2a(tms7000_state *cpustate)
+static void add_r2a( void )
 {
 	UINT16	t;
 	UINT8	v;
@@ -182,10 +182,10 @@ static void add_r2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void add_r2b(tms7000_state *cpustate)
+static void add_r2b( void )
 {
 	UINT16	t;
 	UINT8	v;
@@ -200,10 +200,10 @@ static void add_r2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void add_r2r(tms7000_state *cpustate)
+static void add_r2r( void )
 {
 	UINT16	t;
 	UINT8	i,j;
@@ -219,10 +219,10 @@ static void add_r2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void add_i2a(tms7000_state *cpustate)
+static void add_i2a( void )
 {
 	UINT16	t;
 	UINT8	v;
@@ -237,10 +237,10 @@ static void add_i2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void add_i2b(tms7000_state *cpustate)
+static void add_i2b( void )
 {
 	UINT16	t;
 	UINT8	v;
@@ -255,10 +255,10 @@ static void add_i2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void add_i2r(tms7000_state *cpustate)
+static void add_i2r( void )
 {
 	UINT16	t;
 	UINT8	i,j;
@@ -274,10 +274,10 @@ static void add_i2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void and_b2a(tms7000_state *cpustate)
+static void and_b2a( void )
 {
 	UINT8	t;
 
@@ -288,10 +288,10 @@ static void and_b2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void and_r2a(tms7000_state *cpustate)
+static void and_r2a( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -305,10 +305,10 @@ static void and_r2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void and_r2b(tms7000_state *cpustate)
+static void and_r2b( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -322,10 +322,10 @@ static void and_r2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void and_r2r(tms7000_state *cpustate)
+static void and_r2r( void )
 {
 	UINT8	t;
 	UINT8	i,j;
@@ -340,10 +340,10 @@ static void and_r2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void and_i2a(tms7000_state *cpustate)
+static void and_i2a( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -357,10 +357,10 @@ static void and_i2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void and_i2b(tms7000_state *cpustate)
+static void and_i2b( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -374,10 +374,10 @@ static void and_i2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void and_i2r(tms7000_state *cpustate)
+static void and_i2r( void )
 {
 	UINT8	t;
 	UINT8	i,j;
@@ -392,10 +392,10 @@ static void and_i2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void andp_a2p(tms7000_state *cpustate)
+static void andp_a2p( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -408,10 +408,10 @@ static void andp_a2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void andp_b2p(tms7000_state *cpustate)
+static void andp_b2p( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -424,11 +424,11 @@ static void andp_b2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
 
-static void movp_i2p(tms7000_state *cpustate)
+static void movp_i2p( void )
 {
 	UINT8	i,v;
 
@@ -440,10 +440,10 @@ static void movp_i2p(tms7000_state *cpustate)
 	SET_N8(i);
 	SET_Z8(i);
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }
 
-static void andp_i2p(tms7000_state *cpustate)
+static void andp_i2p( void )
 {
 	UINT8	t;
 	UINT8	i,v;
@@ -457,38 +457,40 @@ static void andp_i2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }
 
-static void br_dir(tms7000_state *cpustate)
+static void br_dir( void )
 {
 	PAIR p;
 
 	IMMWORD( p );
 	pPC = p.d;
-	cpustate->icount -= 10;
+	CHANGE_PC;
+	tms7000_icount -= 10;
 }
 
-static void br_ind(tms7000_state *cpustate)
+static void br_ind( void )
 {
 	UINT8	v;
 
 	IMMBYTE( v );
-	PC.w.l = RRF16(cpustate,v);
+	PC.w.l = RRF16(v);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void br_inx(tms7000_state *cpustate)
+static void br_inx( void )
 {
 	PAIR p;
 
 	IMMWORD( p );
 	pPC = p.w.l + RDB;
-	cpustate->icount -= 12;
+	CHANGE_PC;
+	tms7000_icount -= 12;
 }
 
-static void btjo_b2a(tms7000_state *cpustate)
+static void btjo_b2a( void )
 {
 	UINT8	t;
 
@@ -504,16 +506,17 @@ static void btjo_b2a(tms7000_state *cpustate)
 
 		SIMMBYTE( j );
 		pPC += j;
-		cpustate->icount -= 9;
+		tms7000_icount -= 9;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 7;
+		tms7000_icount -= 7;
 	}
+	CHANGE_PC;
 }
 
-static void btjo_r2a(tms7000_state *cpustate)
+static void btjo_r2a( void )
 {
 	UINT8	t,r;
 
@@ -530,16 +533,17 @@ static void btjo_r2a(tms7000_state *cpustate)
 
 		SIMMBYTE( j );
 		pPC += j;
-		cpustate->icount -= 9;
+		tms7000_icount -= 9;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 7;
+		tms7000_icount -= 7;
 	}
+	CHANGE_PC;
 }
 
-static void btjo_r2b(tms7000_state *cpustate)
+static void btjo_r2b( void )
 {
 	UINT8	t,r;
 
@@ -556,16 +560,17 @@ static void btjo_r2b(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 12;
+		tms7000_icount -= 12;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 10;
+		tms7000_icount -= 10;
 	}
+	CHANGE_PC;
 }
 
-static void btjo_r2r(tms7000_state *cpustate)
+static void btjo_r2r( void )
 {
 	UINT8	t,r,s;
 
@@ -583,16 +588,17 @@ static void btjo_r2r(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 14;
+		tms7000_icount -= 14;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 12;
+		tms7000_icount -= 12;
 	}
+	CHANGE_PC;
 }
 
-static void btjo_i2a(tms7000_state *cpustate)
+static void btjo_i2a( void )
 {
 	UINT8	t,r;
 
@@ -609,16 +615,17 @@ static void btjo_i2a(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 11;
+		tms7000_icount -= 11;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 9;
+		tms7000_icount -= 9;
 	}
+	CHANGE_PC;
 }
 
-static void btjo_i2b(tms7000_state *cpustate)
+static void btjo_i2b( void )
 {
 	UINT8	t,i;
 
@@ -635,16 +642,17 @@ static void btjo_i2b(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 11;
+		tms7000_icount -= 11;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 9;
+		tms7000_icount -= 9;
 	}
+	CHANGE_PC;
 }
 
-static void btjo_i2r(tms7000_state *cpustate)
+static void btjo_i2r( void )
 {
 	UINT8	t,i,r;
 
@@ -662,16 +670,17 @@ static void btjo_i2r(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 13;
+		tms7000_icount -= 13;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 11;
+		tms7000_icount -= 11;
 	}
+	CHANGE_PC;
 }
 
-static void btjop_ap(tms7000_state *cpustate)
+static void btjop_ap( void )
 {
 	UINT8	t,p;
 
@@ -689,16 +698,17 @@ static void btjop_ap(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 13;
+		tms7000_icount -= 13;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 11;
+		tms7000_icount -= 11;
 	}
+	CHANGE_PC;
 }
 
-static void btjop_bp(tms7000_state *cpustate)
+static void btjop_bp( void )
 {
 	UINT8	t,p;
 
@@ -716,16 +726,17 @@ static void btjop_bp(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 12;
+		tms7000_icount -= 12;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 10;
+		tms7000_icount -= 10;
 	}
+	CHANGE_PC;
 }
 
-static void btjop_ip(tms7000_state *cpustate)
+static void btjop_ip( void )
 {
 	UINT8	t,p,i;
 
@@ -744,16 +755,17 @@ static void btjop_ip(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 14;
+		tms7000_icount -= 14;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 12;
+		tms7000_icount -= 12;
 	}
+	CHANGE_PC;
 }
 
-static void btjz_b2a(tms7000_state *cpustate)
+static void btjz_b2a( void )
 {
 	UINT8	t;
 
@@ -769,16 +781,17 @@ static void btjz_b2a(tms7000_state *cpustate)
 
 		SIMMBYTE( j );
 		pPC += j;
-		cpustate->icount -= 9;
+		tms7000_icount -= 9;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 7;
+		tms7000_icount -= 7;
 	}
+	CHANGE_PC;
 }
 
-static void btjz_r2a(tms7000_state *cpustate)
+static void btjz_r2a( void )
 {
 	UINT8	t,r;
 
@@ -795,16 +808,17 @@ static void btjz_r2a(tms7000_state *cpustate)
 
 		SIMMBYTE( j );
 		pPC += j;
-		cpustate->icount -= 9;
+		tms7000_icount -= 9;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 7;
+		tms7000_icount -= 7;
 	}
+	CHANGE_PC;
 }
 
-static void btjz_r2b(tms7000_state *cpustate)
+static void btjz_r2b( void )
 {
 	UINT8	t,r;
 
@@ -821,16 +835,17 @@ static void btjz_r2b(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 12;
+		tms7000_icount -= 12;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 10;
+		tms7000_icount -= 10;
 	}
+	CHANGE_PC;
 }
 
-static void btjz_r2r(tms7000_state *cpustate)
+static void btjz_r2r( void )
 {
 	UINT8	t,r,s;
 
@@ -848,16 +863,17 @@ static void btjz_r2r(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 14;
+		tms7000_icount -= 14;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 12;
+		tms7000_icount -= 12;
 	}
+	CHANGE_PC;
 }
 
-static void btjz_i2a(tms7000_state *cpustate)
+static void btjz_i2a( void )
 {
 	UINT8	t,r;
 
@@ -874,16 +890,17 @@ static void btjz_i2a(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 11;
+		tms7000_icount -= 11;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 9;
+		tms7000_icount -= 9;
 	}
+	CHANGE_PC;
 }
 
-static void btjz_i2b(tms7000_state *cpustate)
+static void btjz_i2b( void )
 {
 	UINT8	t,i;
 
@@ -900,16 +917,17 @@ static void btjz_i2b(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 11;
+		tms7000_icount -= 11;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 9;
+		tms7000_icount -= 9;
 	}
+	CHANGE_PC;
 }
 
-static void btjz_i2r(tms7000_state *cpustate)
+static void btjz_i2r( void )
 {
 	UINT8	t,i,r;
 
@@ -927,16 +945,17 @@ static void btjz_i2r(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 13;
+		tms7000_icount -= 13;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 11;
+		tms7000_icount -= 11;
 	}
+	CHANGE_PC;
 }
 
-static void btjzp_ap(tms7000_state *cpustate)
+static void btjzp_ap( void )
 {
 	UINT8	t,p;
 
@@ -954,16 +973,17 @@ static void btjzp_ap(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 13;
+		tms7000_icount -= 13;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 11;
+		tms7000_icount -= 11;
 	}
+	CHANGE_PC;
 }
 
-static void btjzp_bp(tms7000_state *cpustate)
+static void btjzp_bp( void )
 {
 	UINT8	t,p;
 
@@ -981,16 +1001,17 @@ static void btjzp_bp(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 12;
+		tms7000_icount -= 12;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 10;
+		tms7000_icount -= 10;
 	}
+	CHANGE_PC;
 }
 
-static void btjzp_ip(tms7000_state *cpustate)
+static void btjzp_ip( void )
 {
 	UINT8	t,p,i;
 
@@ -1009,69 +1030,72 @@ static void btjzp_ip(tms7000_state *cpustate)
 
 		SIMMBYTE(j);
 		pPC += j;
-		cpustate->icount -= 14;
+		tms7000_icount -= 14;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 12;
+		tms7000_icount -= 12;
 	}
+	CHANGE_PC;
 }
 
-static void call_dir(tms7000_state *cpustate)
+static void call_dir( void )
 {
 	PAIR	tPC;
 
 	IMMWORD( tPC );
 	PUSHWORD( PC );
 	pPC = tPC.d;
+	CHANGE_PC;
 
-	cpustate->icount -= 14;
+	tms7000_icount -= 14;
 }
 
-static void call_ind(tms7000_state *cpustate)
+static void call_ind( void )
 {
 	UINT8	v;
 
 	IMMBYTE( v );
 	PUSHWORD( PC );
-	PC.w.l = RRF16(cpustate,v);
+	PC.w.l = RRF16(v);
 
-	cpustate->icount -= 13;
+	tms7000_icount -= 13;
 }
 
-static void call_inx(tms7000_state *cpustate)
+static void call_inx( void )
 {
 	PAIR	tPC;
 
 	IMMWORD( tPC );
 	PUSHWORD( PC );
 	pPC = tPC.w.l + RDB;
-	cpustate->icount -= 16;
+	CHANGE_PC;
+	tms7000_icount -= 16;
 }
 
-static void clr_a(tms7000_state *cpustate)
+static void clr_a( void )
 {
 	WRA(0);
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void clr_b(tms7000_state *cpustate)
+static void clr_b( void )
 {
 	WRB(0);
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void clr_r(tms7000_state *cpustate)
+static void clr_r( void )
 {
 	UINT8	r;
 
 	IMMBYTE(r);
 	WM(r,0);
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void clrc(tms7000_state *cpustate)
+static void clrc( void )
 {
 	UINT8	a;
 
@@ -1081,10 +1105,10 @@ static void clrc(tms7000_state *cpustate)
 	SET_N8(a);
 	SET_Z8(a);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void cmp_ba(tms7000_state *cpustate)
+static void cmp_ba( void )
 {
 	UINT16 t;
 
@@ -1099,10 +1123,10 @@ static void cmp_ba(tms7000_state *cpustate)
 	else
 		SET_C8( ~t );
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void cmp_ra(tms7000_state *cpustate)
+static void cmp_ra( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -1119,10 +1143,10 @@ static void cmp_ra(tms7000_state *cpustate)
 	else
 		SET_C8( ~t );
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void cmp_rb(tms7000_state *cpustate)
+static void cmp_rb( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -1139,10 +1163,10 @@ static void cmp_rb(tms7000_state *cpustate)
 	else
 		SET_C8( ~t );
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void cmp_rr(tms7000_state *cpustate)
+static void cmp_rr( void )
 {
 	UINT16	t;
 	UINT8	r,s;
@@ -1160,10 +1184,10 @@ static void cmp_rr(tms7000_state *cpustate)
 	else
 		SET_C8( ~t );
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void cmp_ia(tms7000_state *cpustate)
+static void cmp_ia( void )
 {
 	UINT16	t;
 	UINT8	i;
@@ -1180,10 +1204,10 @@ static void cmp_ia(tms7000_state *cpustate)
 	else
 		SET_C8( ~t );
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void cmp_ib(tms7000_state *cpustate)
+static void cmp_ib( void )
 {
 	UINT16	t;
 	UINT8	i;
@@ -1200,10 +1224,10 @@ static void cmp_ib(tms7000_state *cpustate)
 	else
 		SET_C8( ~t );
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void cmp_ir(tms7000_state *cpustate)
+static void cmp_ir( void )
 {
 	UINT16	t;
 	UINT8	i,r;
@@ -1221,10 +1245,10 @@ static void cmp_ir(tms7000_state *cpustate)
 	else
 		SET_C8( ~t );
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void cmpa_dir(tms7000_state *cpustate)
+static void cmpa_dir( void )
 {
 	UINT16	t;
 	PAIR	i;
@@ -1241,17 +1265,17 @@ static void cmpa_dir(tms7000_state *cpustate)
 	else
 		SET_C8( ~t );
 
-	cpustate->icount -= 12;
+	tms7000_icount -= 12;
 }
 
-static void cmpa_ind(tms7000_state *cpustate)
+static void cmpa_ind( void )
 {
 	UINT16	t;
 	PAIR	p;
 	INT8	i;
 
 	IMMBYTE(i);
-	p.w.l = RRF16(cpustate,i);
+	p.w.l = RRF16(i);
 	t = RDA - RM(p.w.l);
 
 	CLR_NZC;
@@ -1263,10 +1287,10 @@ static void cmpa_ind(tms7000_state *cpustate)
 	else
 		SET_C8( ~t );
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }
 
-static void cmpa_inx(tms7000_state *cpustate)
+static void cmpa_inx( void )
 {
 	UINT16	t;
 	PAIR	i;
@@ -1283,10 +1307,10 @@ static void cmpa_inx(tms7000_state *cpustate)
 	else
 		SET_C8( ~t );
 
-	cpustate->icount -= 14;
+	tms7000_icount -= 14;
 }
 
-static void dac_b2a(tms7000_state *cpustate)
+static void dac_b2a( void )
 {
 	UINT16	t;
 
@@ -1302,10 +1326,10 @@ static void dac_b2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void dac_r2a(tms7000_state *cpustate)
+static void dac_r2a( void )
 {
 	UINT8	r;
 	UINT16	t;
@@ -1324,10 +1348,10 @@ static void dac_r2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void dac_r2b(tms7000_state *cpustate)
+static void dac_r2b( void )
 {
 	UINT8	r;
 	UINT16	t;
@@ -1346,10 +1370,10 @@ static void dac_r2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void dac_r2r(tms7000_state *cpustate)
+static void dac_r2r( void )
 {
 	UINT8	r,s;
 	UINT16	t;
@@ -1369,10 +1393,10 @@ static void dac_r2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 12;
+	tms7000_icount -= 12;
 }
 
-static void dac_i2a(tms7000_state *cpustate)
+static void dac_i2a( void )
 {
 	UINT8	i;
 	UINT16	t;
@@ -1391,10 +1415,10 @@ static void dac_i2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void dac_i2b(tms7000_state *cpustate)
+static void dac_i2b( void )
 {
 	UINT8	i;
 	UINT16	t;
@@ -1413,10 +1437,10 @@ static void dac_i2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void dac_i2r(tms7000_state *cpustate)
+static void dac_i2r( void )
 {
 	UINT8	i,r;
 	UINT16	t;
@@ -1436,10 +1460,10 @@ static void dac_i2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }
 
-static void dec_a(tms7000_state *cpustate)
+static void dec_a( void )
 {
 	UINT16 t;
 
@@ -1452,10 +1476,10 @@ static void dec_a(tms7000_state *cpustate)
 	SET_Z8(t);
 	SET_C8(~t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void dec_b(tms7000_state *cpustate)
+static void dec_b( void )
 {
 	UINT16 t;
 
@@ -1468,10 +1492,10 @@ static void dec_b(tms7000_state *cpustate)
 	SET_Z8(t);
 	SET_C8(~t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void dec_r(tms7000_state *cpustate)
+static void dec_r( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -1487,17 +1511,17 @@ static void dec_r(tms7000_state *cpustate)
 	SET_Z8(t);
 	SET_C8(~t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void decd_a(tms7000_state *cpustate)
+static void decd_a( void )
 {
 	PAIR	t;
 
 	t.w.h = 0;
-	t.w.l = RRF16(cpustate,0);
+	t.w.l = RRF16(0);
 	t.d -= 1;
-	WRF16(cpustate,0,t);
+	WRF16(0,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
@@ -1505,17 +1529,17 @@ static void decd_a(tms7000_state *cpustate)
 
 	SET_C16(~(t.d));
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void decd_b(tms7000_state *cpustate)
+static void decd_b( void )
 {
 	PAIR	t;
 
 	t.w.h = 0;
-	t.w.l = RRF16(cpustate,1);
+	t.w.l = RRF16(1);
 	t.d -= 1;
-	WRF16(cpustate,1,t);
+	WRF16(1,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
@@ -1523,19 +1547,19 @@ static void decd_b(tms7000_state *cpustate)
 
 	SET_C16(~(t.d));
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void decd_r(tms7000_state *cpustate)
+static void decd_r( void )
 {
 	UINT8	r;
 	PAIR	t;
 
 	IMMBYTE(r);
 	t.w.h = 0;
-	t.w.l = RRF16(cpustate,r);
+	t.w.l = RRF16(r);
 	t.d -= 1;
-	WRF16(cpustate,r,t);
+	WRF16(r,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
@@ -1543,16 +1567,16 @@ static void decd_r(tms7000_state *cpustate)
 
 	SET_C16(~(t.d));
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }
 
-static void dint(tms7000_state *cpustate)
+static void dint( void )
 {
 	CLR_NZCI;
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void djnz_a(tms7000_state *cpustate)
+static void djnz_a( void )
 {
 	UINT16 t;
 
@@ -1570,16 +1594,17 @@ static void djnz_a(tms7000_state *cpustate)
 
 		SIMMBYTE(s);
 		pPC += s;
-		cpustate->icount -= 7;
+		tms7000_icount -= 7;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 2;
+		tms7000_icount -= 2;
 	}
+	CHANGE_PC;
 }
 
-static void djnz_b(tms7000_state *cpustate)
+static void djnz_b( void )
 {
 	UINT16 t;
 
@@ -1597,16 +1622,17 @@ static void djnz_b(tms7000_state *cpustate)
 
 		SIMMBYTE(s);
 		pPC += s;
-		cpustate->icount -= 7;
+		tms7000_icount -= 7;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 2;
+		tms7000_icount -= 2;
 	}
+	CHANGE_PC;
 }
 
-static void djnz_r(tms7000_state *cpustate)
+static void djnz_r( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -1627,16 +1653,17 @@ static void djnz_r(tms7000_state *cpustate)
 
 		SIMMBYTE(s);
 		pPC += s;
-		cpustate->icount -= 9;
+		tms7000_icount -= 9;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 3;
+		tms7000_icount -= 3;
 	}
+	CHANGE_PC;
 }
 
-static void dsb_b2a(tms7000_state *cpustate)
+static void dsb_b2a( void )
 {
 	UINT16	t;
 
@@ -1652,10 +1679,10 @@ static void dsb_b2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void dsb_r2a(tms7000_state *cpustate)
+static void dsb_r2a( void )
 {
 	UINT8	r;
 	UINT16	t;
@@ -1674,10 +1701,10 @@ static void dsb_r2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void dsb_r2b(tms7000_state *cpustate)
+static void dsb_r2b( void )
 {
 	UINT8	r;
 	UINT16	t;
@@ -1696,10 +1723,10 @@ static void dsb_r2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void dsb_r2r(tms7000_state *cpustate)
+static void dsb_r2r( void )
 {
 	UINT8	r,s;
 	UINT16	t;
@@ -1719,10 +1746,10 @@ static void dsb_r2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 12;
+	tms7000_icount -= 12;
 }
 
-static void dsb_i2a(tms7000_state *cpustate)
+static void dsb_i2a( void )
 {
 	UINT8	i;
 	UINT16	t;
@@ -1741,10 +1768,10 @@ static void dsb_i2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void dsb_i2b(tms7000_state *cpustate)
+static void dsb_i2b( void )
 {
 	UINT8	i;
 	UINT16	t;
@@ -1763,10 +1790,10 @@ static void dsb_i2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void dsb_i2r(tms7000_state *cpustate)
+static void dsb_i2r( void )
 {
 	UINT8	r,i;
 	UINT16	t;
@@ -1786,23 +1813,23 @@ static void dsb_i2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }
 
-static void eint(tms7000_state *cpustate)
+static void eint( void )
 {
 	pSR |= (SR_N|SR_Z|SR_C|SR_I);
-	cpustate->icount -= 5;
-	tms7000_check_IRQ_lines(cpustate);
+	tms7000_icount -= 5;
+	tms7000_check_IRQ_lines();
 }
 
-static void idle(tms7000_state *cpustate)
+static void idle( void )
 {
-	cpustate->idle_state = 1;
-	cpustate->icount -= 6;
+	tms7000.idle_state = 1;
+	tms7000_icount -= 6;
 }
 
-static void inc_a(tms7000_state *cpustate)
+static void inc_a( void )
 {
 	UINT16	t;
 
@@ -1815,10 +1842,10 @@ static void inc_a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void inc_b(tms7000_state *cpustate)
+static void inc_b( void )
 {
 	UINT16	t;
 
@@ -1831,10 +1858,10 @@ static void inc_b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void inc_r(tms7000_state *cpustate)
+static void inc_r( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -1850,10 +1877,10 @@ static void inc_r(tms7000_state *cpustate)
 	SET_Z8(t);
 	SET_C8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void inv_a(tms7000_state *cpustate)
+static void inv_a( void )
 {
 	UINT16 t;
 
@@ -1864,10 +1891,10 @@ static void inv_a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void inv_b(tms7000_state *cpustate)
+static void inv_b( void )
 {
 	UINT16 t;
 
@@ -1878,10 +1905,10 @@ static void inv_b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void inv_r(tms7000_state *cpustate)
+static void inv_r( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -1896,10 +1923,10 @@ static void inv_r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void jc(tms7000_state *cpustate)
+static void jc( void )
 {
 	if( pSR & SR_C )
 	{
@@ -1907,16 +1934,17 @@ static void jc(tms7000_state *cpustate)
 
 		SIMMBYTE( s );
 		pPC += s;
-		cpustate->icount -= 7;
+		CHANGE_PC;
+		tms7000_icount -= 7;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 5;
+		tms7000_icount -= 5;
 	}
 }
 
-static void jeq(tms7000_state *cpustate)
+static void jeq( void )
 {
 	if( pSR & SR_Z )
 	{
@@ -1924,21 +1952,22 @@ static void jeq(tms7000_state *cpustate)
 
 		SIMMBYTE( s );
 		pPC += s;
-		cpustate->icount -= 7;
+		CHANGE_PC;
+		tms7000_icount -= 7;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 5;
+		tms7000_icount -= 5;
 	}
 }
 
-static void jl(tms7000_state *cpustate)
+static void jl( void )
 {
 	if( pSR & SR_C )
 	{
 		pPC++;
-		cpustate->icount -= 5;
+		tms7000_icount -= 5;
 	}
 	else
 	{
@@ -1946,20 +1975,22 @@ static void jl(tms7000_state *cpustate)
 
 		SIMMBYTE( s );
 		pPC += s;
-		cpustate->icount -= 7;
+		CHANGE_PC;
+		tms7000_icount -= 7;
 	}
 }
 
-static void jmp(tms7000_state *cpustate)
+static void jmp( void )
 {
 	INT8 s;
 
 	SIMMBYTE( s );
 	pPC += s;
-	cpustate->icount -= 7;
+	CHANGE_PC;
+	tms7000_icount -= 7;
 }
 
-static void j_jn(tms7000_state *cpustate)
+static void j_jn( void )
 {
 	if( pSR & SR_N )
 	{
@@ -1967,22 +1998,23 @@ static void j_jn(tms7000_state *cpustate)
 
 		SIMMBYTE( s );
 		pPC += s;
-		cpustate->icount -= 7;
+		CHANGE_PC;
+		tms7000_icount -= 7;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 5;
+		tms7000_icount -= 5;
 	}
 
 }
 
-static void jne(tms7000_state *cpustate)
+static void jne( void )
 {
 	if( pSR & SR_Z )
 	{
 		pPC++;
-		cpustate->icount -= 5;
+		tms7000_icount -= 5;
 	}
 	else
 	{
@@ -1990,16 +2022,17 @@ static void jne(tms7000_state *cpustate)
 
 		SIMMBYTE( s );
 		pPC += s;
-		cpustate->icount -= 7;
+		CHANGE_PC;
+		tms7000_icount -= 7;
 	}
 }
 
-static void jp(tms7000_state *cpustate)
+static void jp( void )
 {
 	if( pSR & (SR_Z|SR_N) )
 	{
 		pPC++;
-		cpustate->icount -= 5;
+		tms7000_icount -= 5;
 	}
 	else
 	{
@@ -2007,11 +2040,12 @@ static void jp(tms7000_state *cpustate)
 
 		SIMMBYTE( s );
 		pPC += s;
-		cpustate->icount -= 7;
+		CHANGE_PC;
+		tms7000_icount -= 7;
 	}
 }
 
-static void jpz(tms7000_state *cpustate)
+static void jpz( void )
 {
 	if ((pSR & SR_N) == 0 && (pSR & SR_Z) != 0)
 	{
@@ -2019,16 +2053,17 @@ static void jpz(tms7000_state *cpustate)
 
 		SIMMBYTE( s );
 		pPC += s;
-		cpustate->icount -= 7;
+		CHANGE_PC;
+		tms7000_icount -= 7;
 	}
 	else
 	{
 		pPC++;
-		cpustate->icount -= 5;
+		tms7000_icount -= 5;
 	}
 }
 
-static void lda_dir(tms7000_state *cpustate)
+static void lda_dir( void )
 {
 	UINT16	t;
 	PAIR	i;
@@ -2041,17 +2076,17 @@ static void lda_dir(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }
 
-static void lda_ind(tms7000_state *cpustate)
+static void lda_ind( void )
 {
 	UINT16	t;
 	PAIR	p;
 	INT8	i;
 
 	IMMBYTE(i);
-	p.w.l=RRF16(cpustate,i);
+	p.w.l=RRF16(i);
 	t = RM(p.w.l);
 	WRA(t);
 
@@ -2059,10 +2094,10 @@ static void lda_ind(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void lda_inx(tms7000_state *cpustate)
+static void lda_inx( void )
 {
 	UINT16	t;
 	PAIR	i;
@@ -2075,16 +2110,16 @@ static void lda_inx(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 13;
+	tms7000_icount -= 13;
 }
 
-static void ldsp(tms7000_state *cpustate)
+static void ldsp( void )
 {
 	pSP = RDB;
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void mov_a2b(tms7000_state *cpustate)
+static void mov_a2b( void )
 {
 	UINT16	t;
 
@@ -2095,10 +2130,10 @@ static void mov_a2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void mov_b2a(tms7000_state *cpustate)
+static void mov_b2a( void )
 {
 	UINT16	t;
 
@@ -2109,11 +2144,11 @@ static void mov_b2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
 
-static void mov_a2r(tms7000_state *cpustate)
+static void mov_a2r( void )
 {
 	UINT8	r;
 	UINT16	t;
@@ -2127,10 +2162,10 @@ static void mov_a2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void mov_b2r(tms7000_state *cpustate)
+static void mov_b2r( void )
 {
 	UINT8	r;
 	UINT16	t;
@@ -2144,10 +2179,10 @@ static void mov_b2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void mov_r2a(tms7000_state *cpustate)
+static void mov_r2a( void )
 {
 	UINT8	r;
 	UINT16	t;
@@ -2160,10 +2195,10 @@ static void mov_r2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void mov_r2b(tms7000_state *cpustate)
+static void mov_r2b( void )
 {
 	UINT8	r;
 	UINT16	t;
@@ -2176,10 +2211,10 @@ static void mov_r2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void mov_r2r(tms7000_state *cpustate)
+static void mov_r2r( void )
 {
 	UINT8	r,s;
 	UINT16	t;
@@ -2193,10 +2228,10 @@ static void mov_r2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void mov_i2a(tms7000_state *cpustate)
+static void mov_i2a( void )
 {
 	UINT16	t;
 
@@ -2207,10 +2242,10 @@ static void mov_i2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void mov_i2b(tms7000_state *cpustate)
+static void mov_i2b( void )
 {
 	UINT16	t;
 
@@ -2221,10 +2256,10 @@ static void mov_i2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void mov_i2r(tms7000_state *cpustate)
+static void mov_i2r( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -2237,45 +2272,45 @@ static void mov_i2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void movd_imm(tms7000_state *cpustate)
+static void movd_imm( void )
 {
 	PAIR	t;
 	UINT8	r;
 
 	IMMWORD(t);
 	IMMBYTE(r);
-	WRF16(cpustate,r,t);
+	WRF16(r,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
 	SET_Z8(t.b.h);
 
-	cpustate->icount -= 15;
+	tms7000_icount -= 15;
 
 }
 
-static void movd_r(tms7000_state *cpustate)
+static void movd_r( void )
 {
 	PAIR	t;
 	UINT8	r,s;
 
 	IMMBYTE(r);
 	IMMBYTE(s);
-	t.w.l = RRF16(cpustate,r);
-	WRF16(cpustate,s,t);
+	t.w.l = RRF16(r);
+	WRF16(s,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
 	SET_Z8(t.b.h);
 
-	cpustate->icount -= 14;
+	tms7000_icount -= 14;
 
 }
 
-static void movd_inx(tms7000_state *cpustate)
+static void movd_inx( void )
 {
 	PAIR	t;
 	UINT8	r;
@@ -2283,16 +2318,16 @@ static void movd_inx(tms7000_state *cpustate)
 	IMMWORD(t);
 	t.w.l += RDB;
 	IMMBYTE(r);
-	WRF16(cpustate,r,t);
+	WRF16(r,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
 	SET_Z8(t.b.h);
 
-	cpustate->icount -= 17;
+	tms7000_icount -= 17;
 }
 
-static void movp_a2p(tms7000_state *cpustate)
+static void movp_a2p( void )
 {
 	UINT8	p;
 	UINT16	t;
@@ -2305,10 +2340,10 @@ static void movp_a2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void movp_b2p(tms7000_state *cpustate)
+static void movp_b2p( void )
 {
 	UINT8	p;
 	UINT16	t;
@@ -2321,12 +2356,12 @@ static void movp_b2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
 #if 0
 /* this appears to be unused */
-static void movp_r2p(tms7000_state *cpustate)
+static void movp_r2p( void )
 {
 	UINT8	p,r;
 	UINT16	t;
@@ -2340,11 +2375,11 @@ static void movp_r2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }
 #endif
 
-static void movp_p2a(tms7000_state *cpustate)
+static void movp_p2a( void )
 {
 	UINT8	p;
 	UINT16	t;
@@ -2357,10 +2392,10 @@ static void movp_p2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void movp_p2b(tms7000_state *cpustate)
+static void movp_p2b( void )
 {
 	UINT8	p;
 	UINT16	t;
@@ -2373,26 +2408,26 @@ static void movp_p2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void mpy_ba(tms7000_state *cpustate)
+static void mpy_ba( void )
 {
 	PAIR t;
 
 	t.w.l = RDA * RDB;
 
-	WRF16(cpustate,0x01,t);
+	WRF16(0x01,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
 	SET_Z8(t.b.h);
 
-	cpustate->icount -= 43;
+	tms7000_icount -= 43;
 
 }
 
-static void mpy_ra(tms7000_state *cpustate)
+static void mpy_ra( void )
 {
 	PAIR	t;
 	UINT8	r;
@@ -2401,17 +2436,17 @@ static void mpy_ra(tms7000_state *cpustate)
 
 	t.w.l = RDA * RM(r);
 
-	WRF16(cpustate,0x01,t);
+	WRF16(0x01,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
 	SET_Z8(t.b.h);
 
-	cpustate->icount -= 46;
+	tms7000_icount -= 46;
 
 }
 
-static void mpy_rb(tms7000_state *cpustate)
+static void mpy_rb( void )
 {
 	PAIR	t;
 	UINT8	r;
@@ -2420,17 +2455,17 @@ static void mpy_rb(tms7000_state *cpustate)
 
 	t.w.l = RDB * RM(r);
 
-	WRF16(cpustate,0x01,t);
+	WRF16(0x01,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
 	SET_Z8(t.b.h);
 
-	cpustate->icount -= 46;
+	tms7000_icount -= 46;
 
 }
 
-static void mpy_rr(tms7000_state *cpustate)
+static void mpy_rr( void )
 {
 	PAIR	t;
 	UINT8	r,s;
@@ -2440,17 +2475,17 @@ static void mpy_rr(tms7000_state *cpustate)
 
 	t.w.l = RM(s) * RM(r);
 
-	WRF16(cpustate,0x01,t);
+	WRF16(0x01,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
 	SET_Z8(t.b.h);
 
-	cpustate->icount -= 48;
+	tms7000_icount -= 48;
 
 }
 
-static void mpy_ia(tms7000_state *cpustate)
+static void mpy_ia( void )
 {
 	PAIR	t;
 	UINT8	i;
@@ -2459,17 +2494,17 @@ static void mpy_ia(tms7000_state *cpustate)
 
 	t.w.l = RDA * i;
 
-	WRF16(cpustate,0x01,t);
+	WRF16(0x01,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
 	SET_Z8(t.b.h);
 
-	cpustate->icount -= 45;
+	tms7000_icount -= 45;
 
 }
 
-static void mpy_ib(tms7000_state *cpustate)
+static void mpy_ib( void )
 {
 	PAIR	t;
 	UINT8	i;
@@ -2478,17 +2513,17 @@ static void mpy_ib(tms7000_state *cpustate)
 
 	t.w.l = RDB * i;
 
-	WRF16(cpustate,0x01,t);
+	WRF16(0x01,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
 	SET_Z8(t.b.h);
 
-	cpustate->icount -= 45;
+	tms7000_icount -= 45;
 
 }
 
-static void mpy_ir(tms7000_state *cpustate)
+static void mpy_ir( void )
 {
 	PAIR	t;
 	UINT8	i,r;
@@ -2498,22 +2533,22 @@ static void mpy_ir(tms7000_state *cpustate)
 
 	t.w.l = RM(r) * i;
 
-	WRF16(cpustate,0x01,t);
+	WRF16(0x01,t);
 
 	CLR_NZC;
 	SET_N8(t.b.h);
 	SET_Z8(t.b.h);
 
-	cpustate->icount -= 47;
+	tms7000_icount -= 47;
 
 }
 
-static void nop(tms7000_state *cpustate)
+static void nop( void )
 {
-	cpustate->icount -= 4;
+	tms7000_icount -= 4;
 }
 
-static void or_b2a(tms7000_state *cpustate)
+static void or_b2a( void )
 {
 	UINT8	t;
 
@@ -2524,10 +2559,10 @@ static void or_b2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void or_r2a(tms7000_state *cpustate)
+static void or_r2a( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -2541,10 +2576,10 @@ static void or_r2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void or_r2b(tms7000_state *cpustate)
+static void or_r2b( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -2558,10 +2593,10 @@ static void or_r2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void or_r2r(tms7000_state *cpustate)
+static void or_r2r( void )
 {
 	UINT8	t;
 	UINT8	i,j;
@@ -2576,10 +2611,10 @@ static void or_r2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void or_i2a(tms7000_state *cpustate)
+static void or_i2a( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -2593,10 +2628,10 @@ static void or_i2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void or_i2b(tms7000_state *cpustate)
+static void or_i2b( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -2610,10 +2645,10 @@ static void or_i2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void or_i2r(tms7000_state *cpustate)
+static void or_i2r( void )
 {
 	UINT8	t;
 	UINT8	i,j;
@@ -2628,10 +2663,10 @@ static void or_i2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void orp_a2p(tms7000_state *cpustate)
+static void orp_a2p( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -2644,10 +2679,10 @@ static void orp_a2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void orp_b2p(tms7000_state *cpustate)
+static void orp_b2p( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -2660,10 +2695,10 @@ static void orp_b2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void orp_i2p(tms7000_state *cpustate)
+static void orp_i2p( void )
 {
 	UINT8	t;
 	UINT8	i,v;
@@ -2677,10 +2712,10 @@ static void orp_i2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }
 
-static void pop_a(tms7000_state *cpustate)
+static void pop_a( void )
 {
 	UINT16	t;
 
@@ -2691,10 +2726,10 @@ static void pop_a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void pop_b(tms7000_state *cpustate)
+static void pop_b( void )
 {
 	UINT16	t;
 
@@ -2705,10 +2740,10 @@ static void pop_b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void pop_r(tms7000_state *cpustate)
+static void pop_r( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -2721,20 +2756,20 @@ static void pop_r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void pop_st(tms7000_state *cpustate)
+static void pop_st( void )
 {
 	UINT16	t;
 
 	PULLBYTE(t);
 	pSR = t;
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void push_a(tms7000_state *cpustate)
+static void push_a( void )
 {
 	UINT16	t;
 
@@ -2745,10 +2780,10 @@ static void push_a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void push_b(tms7000_state *cpustate)
+static void push_b( void )
 {
 	UINT16	t;
 
@@ -2759,10 +2794,10 @@ static void push_b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void push_r(tms7000_state *cpustate)
+static void push_r( void )
 {
 	UINT16	t;
 	INT8	r;
@@ -2775,34 +2810,34 @@ static void push_r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void push_st(tms7000_state *cpustate)
+static void push_st( void )
 {
 	UINT16	t;
 	t = pSR;
 	PUSHBYTE(t);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void reti(tms7000_state *cpustate)
+static void reti( void )
 {
 	PULLWORD( PC );
 	PULLBYTE( pSR );
 
-	cpustate->icount -= 9;
-	tms7000_check_IRQ_lines(cpustate);
+	tms7000_icount -= 9;
+	tms7000_check_IRQ_lines();
 }
 
-static void rets(tms7000_state *cpustate)
+static void rets( void )
 {
 	PULLWORD( PC );
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void rl_a(tms7000_state *cpustate)
+static void rl_a( void )
 {
 	UINT16	t;
 
@@ -2818,10 +2853,10 @@ static void rl_a(tms7000_state *cpustate)
 	SET_Z8(t);
 	WRA(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void rl_b(tms7000_state *cpustate)
+static void rl_b( void )
 {
 	UINT16	t;
 
@@ -2837,10 +2872,10 @@ static void rl_b(tms7000_state *cpustate)
 	SET_Z8(t);
 	WRB(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void rl_r(tms7000_state *cpustate)
+static void rl_r( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -2858,10 +2893,10 @@ static void rl_r(tms7000_state *cpustate)
 	SET_Z8(t);
 	WM(r,t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void rlc_a(tms7000_state *cpustate)
+static void rlc_a( void )
 {
 	UINT16	t;
 	int		old_carry;
@@ -2880,10 +2915,10 @@ static void rlc_a(tms7000_state *cpustate)
 	SET_Z8(t);
 	WRA(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void rlc_b(tms7000_state *cpustate)
+static void rlc_b( void )
 {
 	UINT16	t;
 	int		old_carry;
@@ -2902,10 +2937,10 @@ static void rlc_b(tms7000_state *cpustate)
 	SET_Z8(t);
 	WRB(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void rlc_r(tms7000_state *cpustate)
+static void rlc_r( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -2926,10 +2961,10 @@ static void rlc_r(tms7000_state *cpustate)
 	SET_Z8(t);
 	WM(r,t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void rr_a(tms7000_state *cpustate)
+static void rr_a( void )
 {
 	UINT16	t;
 	int		old_bit0;
@@ -2952,10 +2987,10 @@ static void rr_a(tms7000_state *cpustate)
 
 	WRA(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void rr_b(tms7000_state *cpustate)
+static void rr_b( void )
 {
 	UINT16	t;
 	int		old_bit0;
@@ -2978,10 +3013,10 @@ static void rr_b(tms7000_state *cpustate)
 
 	WRB(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void rr_r(tms7000_state *cpustate)
+static void rr_r( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -3007,10 +3042,10 @@ static void rr_r(tms7000_state *cpustate)
 
 	WM(r,t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void rrc_a(tms7000_state *cpustate)
+static void rrc_a( void )
 {
 	UINT16	t;
 	int		old_bit0;
@@ -3031,10 +3066,10 @@ static void rrc_a(tms7000_state *cpustate)
 
 	WRA(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void rrc_b(tms7000_state *cpustate)
+static void rrc_b( void )
 {
 	UINT16	t;
 	int		old_bit0;
@@ -3055,10 +3090,10 @@ static void rrc_b(tms7000_state *cpustate)
 
 	WRB(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void rrc_r(tms7000_state *cpustate)
+static void rrc_r( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -3081,10 +3116,10 @@ static void rrc_r(tms7000_state *cpustate)
 
 	WM(r,t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void sbb_ba(tms7000_state *cpustate)
+static void sbb_ba( void )
 {
 	UINT16	t;
 
@@ -3096,10 +3131,10 @@ static void sbb_ba(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void sbb_ra(tms7000_state *cpustate)
+static void sbb_ra( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -3113,10 +3148,10 @@ static void sbb_ra(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void sbb_rb(tms7000_state *cpustate)
+static void sbb_rb( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -3130,10 +3165,10 @@ static void sbb_rb(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void sbb_rr(tms7000_state *cpustate)
+static void sbb_rr( void )
 {
 	UINT16	t;
 	UINT8	r,s;
@@ -3148,10 +3183,10 @@ static void sbb_rr(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void sbb_ia(tms7000_state *cpustate)
+static void sbb_ia( void )
 {
 	UINT16	t;
 	UINT8	i;
@@ -3165,10 +3200,10 @@ static void sbb_ia(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void sbb_ib(tms7000_state *cpustate)
+static void sbb_ib( void )
 {
 	UINT16	t;
 	UINT8	i;
@@ -3182,10 +3217,10 @@ static void sbb_ib(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void sbb_ir(tms7000_state *cpustate)
+static void sbb_ir( void )
 {
 	UINT16	t;
 	UINT8	r,i;
@@ -3200,18 +3235,18 @@ static void sbb_ir(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void setc(tms7000_state *cpustate)
+static void setc( void )
 {
 	CLR_NZC;
 	pSR |= (SR_C|SR_Z);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void sta_dir(tms7000_state *cpustate)
+static void sta_dir( void )
 {
 	UINT16	t;
 	PAIR	i;
@@ -3225,17 +3260,17 @@ static void sta_dir(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }
 
-static void sta_ind(tms7000_state *cpustate)
+static void sta_ind( void )
 {
 	UINT16	t;
 	PAIR	p;
 	INT8	r;
 
 	IMMBYTE(r);
-	p.w.l = RRF16(cpustate,r);
+	p.w.l = RRF16(r);
 	t = RDA;
 	WM(p.w.l,t);
 
@@ -3243,10 +3278,10 @@ static void sta_ind(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void sta_inx(tms7000_state *cpustate)
+static void sta_inx( void )
 {
 	UINT16	t;
 	PAIR	i;
@@ -3259,17 +3294,17 @@ static void sta_inx(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 13;
+	tms7000_icount -= 13;
 }
 
-static void stsp(tms7000_state *cpustate)
+static void stsp( void )
 {
 	WRB(pSP);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void sub_ba(tms7000_state *cpustate)
+static void sub_ba( void )
 {
 	UINT16	t;
 
@@ -3281,10 +3316,10 @@ static void sub_ba(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void sub_ra(tms7000_state *cpustate)
+static void sub_ra( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -3298,10 +3333,10 @@ static void sub_ra(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void sub_rb(tms7000_state *cpustate)
+static void sub_rb( void )
 {
 	UINT16	t;
 	UINT8	r;
@@ -3315,10 +3350,10 @@ static void sub_rb(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void sub_rr(tms7000_state *cpustate)
+static void sub_rr( void )
 {
 	UINT16	t;
 	UINT8	r,s;
@@ -3333,10 +3368,10 @@ static void sub_rr(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void sub_ia(tms7000_state *cpustate)
+static void sub_ia( void )
 {
 	UINT16	t;
 	UINT8	i;
@@ -3350,10 +3385,10 @@ static void sub_ia(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void sub_ib(tms7000_state *cpustate)
+static void sub_ib( void )
 {
 	UINT16	t;
 	UINT8	i;
@@ -3367,10 +3402,10 @@ static void sub_ib(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void sub_ir(tms7000_state *cpustate)
+static void sub_ir( void )
 {
 	UINT16	t;
 	UINT8	r,i;
@@ -3385,178 +3420,202 @@ static void sub_ir(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void trap_0(tms7000_state *cpustate)
+static void trap_0( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xfffe);
-	cpustate->icount -= 14;
+	pPC = RM16(0xfffe);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_1(tms7000_state *cpustate)
+static void trap_1( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xfffc);
-	cpustate->icount -= 14;
+	pPC = RM16(0xfffc);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_2(tms7000_state *cpustate)
+static void trap_2( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xfffa);
-	cpustate->icount -= 14;
+	pPC = RM16(0xfffa);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_3(tms7000_state *cpustate)
+static void trap_3( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xfff8);
-	cpustate->icount -= 14;
+	pPC = RM16(0xfff8);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_4(tms7000_state *cpustate)
+static void trap_4( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xfff6);
-	cpustate->icount -= 14;
+	pPC = RM16(0xfff6);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_5(tms7000_state *cpustate)
+static void trap_5( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xfff4);
-	cpustate->icount -= 14;
+	pPC = RM16(0xfff4);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_6(tms7000_state *cpustate)
+static void trap_6( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xfff2);
-	cpustate->icount -= 14;
+	pPC = RM16(0xfff2);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_7(tms7000_state *cpustate)
+static void trap_7( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xfff0);
-	cpustate->icount -= 14;
+	pPC = RM16(0xfff0);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_8(tms7000_state *cpustate)
+static void trap_8( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffee);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffee);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_9(tms7000_state *cpustate)
+static void trap_9( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffec);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffec);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_10(tms7000_state *cpustate)
+static void trap_10( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffea);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffea);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_11(tms7000_state *cpustate)
+static void trap_11( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffe8);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffe8);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_12(tms7000_state *cpustate)
+static void trap_12( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffe6);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffe6);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_13(tms7000_state *cpustate)
+static void trap_13( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffe4);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffe4);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_14(tms7000_state *cpustate)
+static void trap_14( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffe2);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffe2);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_15(tms7000_state *cpustate)
+static void trap_15( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffe0);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffe0);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_16(tms7000_state *cpustate)
+static void trap_16( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffde);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffde);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_17(tms7000_state *cpustate)
+static void trap_17( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffdc);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffdc);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_18(tms7000_state *cpustate)
+static void trap_18( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffda);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffda);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_19(tms7000_state *cpustate)
+static void trap_19( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffd8);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffd8);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_20(tms7000_state *cpustate)
+static void trap_20( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffd6);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffd6);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_21(tms7000_state *cpustate)
+static void trap_21( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffd4);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffd4);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_22(tms7000_state *cpustate)
+static void trap_22( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffd2);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffd2);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void trap_23(tms7000_state *cpustate)
+static void trap_23( void )
 {
 	PUSHWORD( PC );
-	pPC = RM16(cpustate, 0xffd0);
-	cpustate->icount -= 14;
+	pPC = RM16(0xffd0);
+	CHANGE_PC;
+	tms7000_icount -= 14;
 }
 
-static void swap_a(tms7000_state *cpustate)
+static void swap_a( void )
 {
 	UINT8	a,b;
 	UINT16	t;
@@ -3575,10 +3634,10 @@ static void swap_a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -=8;
+	tms7000_icount -=8;
 }
 
-static void swap_b(tms7000_state *cpustate)
+static void swap_b( void )
 {
 	UINT8	a,b;
 	UINT16	t;
@@ -3597,10 +3656,10 @@ static void swap_b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -=8;
+	tms7000_icount -=8;
 }
 
-static void swap_r(tms7000_state *cpustate)
+static void swap_r( void )
 {
 	UINT8	a,b,r;
 	UINT16	t;
@@ -3620,10 +3679,10 @@ static void swap_r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -=8;
+	tms7000_icount -=8;
 }
 
-static void swap_r_exl(tms7000_state *cpustate)
+static void swap_r_exl( void )
 {
 	UINT8	a,b,r;
 	UINT16	t;
@@ -3641,7 +3700,7 @@ static void swap_r_exl(tms7000_state *cpustate)
 		SET_N8(t);
 		SET_Z8(t);
 
-		cpustate->icount -= 9;	/* ?????? */
+		tms7000_icount -= 9;	/* ?????? */
 	}
 	else
 	{	/* stright swap Rn instruction */
@@ -3659,11 +3718,11 @@ static void swap_r_exl(tms7000_state *cpustate)
 		SET_N8(t);
 		SET_Z8(t);
 
-		cpustate->icount -=8;
+		tms7000_icount -=8;
 	}
 }
 
-static void tstb(tms7000_state *cpustate)
+static void tstb( void )
 {
 	UINT16	t;
 
@@ -3673,10 +3732,10 @@ static void tstb(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void xchb_a(tms7000_state *cpustate)
+static void xchb_a( void )
 {
 	UINT16	t,u;
 
@@ -3690,10 +3749,10 @@ static void xchb_a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void xchb_b(tms7000_state *cpustate)
+static void xchb_b( void )
 {
 	UINT16	t;
 /*  UINT16  u;  */
@@ -3708,10 +3767,10 @@ static void xchb_b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 6;
+	tms7000_icount -= 6;
 }
 
-static void xchb_r(tms7000_state *cpustate)
+static void xchb_r( void )
 {
 	UINT16	t,u;
 	UINT8	r;
@@ -3728,10 +3787,10 @@ static void xchb_r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void xor_b2a(tms7000_state *cpustate)
+static void xor_b2a( void )
 {
 	UINT8	t;
 
@@ -3742,10 +3801,10 @@ static void xor_b2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 5;
+	tms7000_icount -= 5;
 }
 
-static void xor_r2a(tms7000_state *cpustate)
+static void xor_r2a( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -3759,10 +3818,10 @@ static void xor_r2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void xor_r2b(tms7000_state *cpustate)
+static void xor_r2b( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -3776,10 +3835,10 @@ static void xor_r2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 8;
+	tms7000_icount -= 8;
 }
 
-static void xor_r2r(tms7000_state *cpustate)
+static void xor_r2r( void )
 {
 	UINT8	t;
 	UINT8	i,j;
@@ -3794,10 +3853,10 @@ static void xor_r2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void xor_i2a(tms7000_state *cpustate)
+static void xor_i2a( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -3811,10 +3870,10 @@ static void xor_i2a(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void xor_i2b(tms7000_state *cpustate)
+static void xor_i2b( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -3828,10 +3887,10 @@ static void xor_i2b(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 7;
+	tms7000_icount -= 7;
 }
 
-static void xor_i2r(tms7000_state *cpustate)
+static void xor_i2r( void )
 {
 	UINT8	t;
 	UINT8	i,j;
@@ -3846,10 +3905,10 @@ static void xor_i2r(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void xorp_a2p(tms7000_state *cpustate)
+static void xorp_a2p( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -3862,10 +3921,10 @@ static void xorp_a2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 10;
+	tms7000_icount -= 10;
 }
 
-static void xorp_b2p(tms7000_state *cpustate)
+static void xorp_b2p( void )
 {
 	UINT8	t;
 	UINT8	v;
@@ -3878,10 +3937,10 @@ static void xorp_b2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 9;
+	tms7000_icount -= 9;
 }
 
-static void xorp_i2p(tms7000_state *cpustate)
+static void xorp_i2p( void )
 {
 	UINT8	t;
 	UINT8	i,v;
@@ -3895,5 +3954,5 @@ static void xorp_i2p(tms7000_state *cpustate)
 	SET_N8(t);
 	SET_Z8(t);
 
-	cpustate->icount -= 11;
+	tms7000_icount -= 11;
 }

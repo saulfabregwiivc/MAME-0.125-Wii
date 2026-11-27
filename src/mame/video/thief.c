@@ -3,7 +3,6 @@
 */
 
 #include "driver.h"
-#include "video/tms9927.h"
 
 static UINT8 thief_read_mask, thief_write_mask;
 static UINT8 thief_video_control;
@@ -54,6 +53,10 @@ WRITE8_HANDLER( thief_video_control_w ){
 */
 }
 
+WRITE8_HANDLER( thief_vtcsel_w ){
+	/* TMS9927 VTAC registers */
+}
+
 WRITE8_HANDLER( thief_color_map_w ){
 /*
     --xx----    blue
@@ -64,7 +67,7 @@ WRITE8_HANDLER( thief_color_map_w ){
 	int r = intensity[(data & 0x03) >> 0];
     int g = intensity[(data & 0x0C) >> 2];
     int b = intensity[(data & 0x30) >> 4];
-	palette_set_color( space->machine,offset,MAKE_RGB(r,g,b) );
+	palette_set_color( machine,offset,MAKE_RGB(r,g,b) );
 }
 
 /***************************************************************************/
@@ -99,22 +102,17 @@ WRITE8_HANDLER( thief_videoram_w ){
 VIDEO_START( thief ){
 	memset( &thief_coprocessor, 0x00, sizeof(thief_coprocessor) );
 
-	videoram = auto_alloc_array_clear(machine, UINT8, 0x2000*4*2 );
+	videoram = auto_malloc( 0x2000*4*2 );
+	memset( videoram, 0, 0x2000*4*2 );
 
-	thief_coprocessor.image_ram = auto_alloc_array(machine, UINT8, 0x2000 );
-	thief_coprocessor.context_ram = auto_alloc_array(machine, UINT8, 0x400 );
+	thief_coprocessor.image_ram = auto_malloc( 0x2000 );
+	thief_coprocessor.context_ram = auto_malloc( 0x400 );
 }
 
 VIDEO_UPDATE( thief ){
 	UINT32 offs;
 	int flipscreen = thief_video_control&1;
 	const UINT8 *source = videoram;
-
-	if (tms9927_screen_reset(devtag_get_device(screen->machine, "tms")))
-	{
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
-		return 0;
-	}
 
 	if( thief_video_control&4 ) /* visible page */
 		source += 0x2000*4;
@@ -163,7 +161,7 @@ static UINT16 fetch_image_addr( void ){
 
 WRITE8_HANDLER( thief_blit_w ){
 	int i, offs, xoffset, dy;
-	UINT8 *gfx_rom = memory_region( space->machine, "gfx1" );
+	UINT8 *gfx_rom = memory_region( REGION_GFX1 );
 	UINT8 x = thief_coprocessor.param[SCREEN_XPOS];
 	UINT8 y = thief_coprocessor.param[SCREEN_YPOS];
 	UINT8 width = thief_coprocessor.param[BLIT_WIDTH];
@@ -197,22 +195,22 @@ WRITE8_HANDLER( thief_blit_w ){
 				if( addr<0x2000*3 ) data = gfx_rom[addr];
 			}
 			offs = (y*32+x/8+i)&0x1fff;
-			old_data = thief_videoram_r( space,offs );
+			old_data = thief_videoram_r( machine,offs );
 			if( xor_blit ){
-				thief_videoram_w( space,offs, old_data^(data>>xoffset) );
+				thief_videoram_w( machine,offs, old_data^(data>>xoffset) );
 			}
 			else {
-				thief_videoram_w( space,offs,
+				thief_videoram_w( machine,offs,
 					(old_data&(0xff00>>xoffset)) | (data>>xoffset)
 				);
 			}
 			offs = (offs+1)&0x1fff;
-			old_data = thief_videoram_r( space,offs );
+			old_data = thief_videoram_r( machine,offs );
 			if( xor_blit ){
-				thief_videoram_w( space,offs, old_data^((data<<(8-xoffset))&0xff) );
+				thief_videoram_w( machine,offs, old_data^((data<<(8-xoffset))&0xff) );
 			}
 			else {
-				thief_videoram_w( space,offs,
+				thief_videoram_w( machine,offs,
 					(old_data&(0xff>>xoffset)) | ((data<<(8-xoffset))&0xff)
 				);
 			}
@@ -240,7 +238,7 @@ READ8_HANDLER( thief_coprocessor_r ){
 				return thief_coprocessor.image_ram[addr];
 			}
 			else {
-				UINT8 *gfx_rom = memory_region( space->machine, "gfx1" );
+				UINT8 *gfx_rom = memory_region( REGION_GFX1 );
 				addr -= 0x2000;
 				if( addr<0x6000 ) return gfx_rom[addr];
 			}

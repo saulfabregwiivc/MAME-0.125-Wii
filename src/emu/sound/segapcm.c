@@ -6,8 +6,7 @@
 #include "streams.h"
 #include "segapcm.h"
 
-typedef struct _segapcm_state segapcm_state;
-struct _segapcm_state
+struct segapcm
 {
 	UINT8  *ram;
 	UINT8 low[16];
@@ -17,23 +16,14 @@ struct _segapcm_state
 	sound_stream * stream;
 };
 
-INLINE segapcm_state *get_safe_token(const device_config *device)
+static void SEGAPCM_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_SEGAPCM);
-	return (segapcm_state *)device->token;
-}
-
-static STREAM_UPDATE( SEGAPCM_update )
-{
-	segapcm_state *spcm = (segapcm_state *)param;
+	struct segapcm *spcm = param;
 	int ch;
 
 	/* clear the buffers */
-	memset(outputs[0], 0, samples*sizeof(*outputs[0]));
-	memset(outputs[1], 0, samples*sizeof(*outputs[1]));
+	memset(buffer[0], 0, length*sizeof(*buffer[0]));
+	memset(buffer[1], 0, length*sizeof(*buffer[1]));
 
 	/* loop over channels */
 	for (ch = 0; ch < 16; ch++)
@@ -53,7 +43,7 @@ static STREAM_UPDATE( SEGAPCM_update )
 			int i;
 
 			/* loop over samples on this channel */
-			for (i = 0; i < samples; i++)
+			for (i = 0; i < length; i++)
 			{
 				INT8 v = 0;
 
@@ -73,8 +63,8 @@ static STREAM_UPDATE( SEGAPCM_update )
 				v = rom[addr >> 8] - 0x80;
 
 				/* apply panning and advance */
-				outputs[0][i] += v * voll;
-				outputs[1][i] += v * volr;
+				buffer[0][i] += v * voll;
+				buffer[1][i] += v * volr;
 				addr += delta;
 			}
 
@@ -86,14 +76,17 @@ static STREAM_UPDATE( SEGAPCM_update )
 		}
 }
 
-static DEVICE_START( segapcm )
+static void *segapcm_start(int sndindex, int clock, const void *config)
 {
-	const sega_pcm_interface *intf = (const sega_pcm_interface *)device->static_config;
-	int mask, rom_mask, len;
-	segapcm_state *spcm = get_safe_token(device);
+	const struct SEGAPCMinterface *intf = config;
+	int mask, rom_mask;
+	struct segapcm *spcm;
 
-	spcm->rom = (const UINT8 *)device->region;
-	spcm->ram = auto_alloc_array(device->machine, UINT8, 0x800);
+	spcm = auto_malloc(sizeof(*spcm));
+	memset(spcm, 0, sizeof(*spcm));
+
+	spcm->rom = (const UINT8 *)memory_region(intf->region);
+	spcm->ram = auto_malloc(0x800);
 
 	memset(spcm->ram, 0xff, 0x800);
 
@@ -102,29 +95,30 @@ static DEVICE_START( segapcm )
 	if(!mask)
 		mask = BANK_MASK7>>16;
 
-	len = device->regionbytes;
-	for(rom_mask = 1; rom_mask < len; rom_mask *= 2);
+	for(rom_mask = 1; rom_mask < memory_region_length(intf->region); rom_mask *= 2);
 	rom_mask--;
 
 	spcm->bankmask = mask & (rom_mask >> spcm->bankshift);
 
-	spcm->stream = stream_create(device, 0, 2, device->clock / 128, spcm, SEGAPCM_update);
+	spcm->stream = stream_create(0, 2, clock / 128, spcm, SEGAPCM_update);
 
-	state_save_register_device_item_array(device, 0, spcm->low);
-	state_save_register_device_item_pointer(device, 0, spcm->ram, 0x800);
+	state_save_register_item_array("segapcm", sndindex, spcm->low);
+	state_save_register_item_pointer("segapcm", sndindex, spcm->ram, 0x800);
+
+	return spcm;
 }
 
 
-WRITE8_DEVICE_HANDLER( sega_pcm_w )
+WRITE8_HANDLER( SegaPCM_w )
 {
-	segapcm_state *spcm = get_safe_token(device);
+	struct segapcm *spcm = sndti_token(SOUND_SEGAPCM, 0);
 	stream_update(spcm->stream);
 	spcm->ram[offset & 0x07ff] = data;
 }
 
-READ8_DEVICE_HANDLER( sega_pcm_r )
+READ8_HANDLER( SegaPCM_r )
 {
-	segapcm_state *spcm = get_safe_token(device);
+	struct segapcm *spcm = sndti_token(SOUND_SEGAPCM, 0);
 	stream_update(spcm->stream);
 	return spcm->ram[offset & 0x07ff];
 }
@@ -135,23 +129,32 @@ READ8_DEVICE_HANDLER( sega_pcm_r )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( segapcm )
+static void segapcm_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void segapcm_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(segapcm_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( segapcm );		break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = segapcm_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = segapcm_start;			break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Sega PCM");					break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Sega custom");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "Sega PCM";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Sega custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }

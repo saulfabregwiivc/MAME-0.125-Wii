@@ -4,36 +4,8 @@
 
     Allocated string manipulation functions.
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ****************************************************************************/
 
@@ -64,8 +36,8 @@ struct _astring
     GLOBAL VARIABLES
 ***************************************************************************/
 
-static const char dummy_text[2] = { 0 };
-static const astring dummy_astring = { (char *)dummy_text, 1, { 0 } };
+static char dummy_text[2] = { 0 };
+static astring dummy_astring = { dummy_text, 1, { 0 } };
 
 
 
@@ -93,7 +65,7 @@ INLINE int ensure_room(astring *str, int length)
 
 	/* allocate a new buffer with some slop */
 	alloclen = length + 256;
-	newbuf = (char *)malloc(alloclen);
+	newbuf = malloc(alloclen);
 	if (newbuf == NULL)
 		return FALSE;
 
@@ -152,9 +124,9 @@ astring *astring_alloc(void)
 	astring *str;
 
 	/* allocate memory; if we fail, return the dummy */
-	str = (astring *)malloc(sizeof(*str));
+	str = malloc(sizeof(*str));
 	if (str == NULL)
-		return (astring *)&dummy_astring;
+		return &dummy_astring;
 	memset(str, 0, sizeof(*str));
 
 	/*  initialize the small buffer */
@@ -319,30 +291,6 @@ astring *astring_substr(astring *str, int start, int count)
 
 
 /*-------------------------------------------------
-    astring_del - delete a substring of
-    ourself, keeping everything else
--------------------------------------------------*/
-
-astring *astring_del(astring *str, int start, int count)
-{
-	int strlength = strlen(str->text);
-
-	/* ignore attempts to do this on the dummy */
-	if (str == &dummy_astring)
-		return str;
-
-	/* normalize parameters */
-	normalize_substr(&start, &count, strlength);
-
-	/* move the data and NULL-terminate */
-	if (count > 0)
-		memmove(str->text + start, str->text + start + count, strlength - (start + count));
-	str->text[strlength - count] = 0;
-	return str;
-}
-
-
-/*-------------------------------------------------
     astring_printf - printf text into an astring
 -------------------------------------------------*/
 
@@ -359,65 +307,6 @@ int astring_printf(astring *dst, const char *format, ...)
 
 	/* set the result */
 	astring_cpyc(dst, tempbuf);
-	return result;
-}
-
-
-/*-------------------------------------------------
-    astring_vprintf - vprintf text into an astring
--------------------------------------------------*/
-
-int astring_vprintf(astring *dst, const char *format, va_list args)
-{
-	char tempbuf[4096];
-	int result;
-
-	/* sprintf into the temporary buffer */
-	result = vsprintf(tempbuf, format, args);
-
-	/* set the result */
-	astring_cpyc(dst, tempbuf);
-	return result;
-}
-
-
-/*-------------------------------------------------
-    astring_catprintf - formatted printf to
-    the end of an astring
--------------------------------------------------*/
-
-int astring_catprintf(astring *dst, const char *format, ...)
-{
-	char tempbuf[4096];
-	va_list args;
-	int result;
-
-	/* sprintf into the temporary buffer */
-	va_start(args, format);
-	result = vsprintf(tempbuf, format, args);
-	va_end(args);
-
-	/* append the result */
-	astring_catc(dst, tempbuf);
-	return result;
-}
-
-
-/*-------------------------------------------------
-    astring_catprintf - formatted vprintf to
-    the end of an astring
--------------------------------------------------*/
-
-int astring_catvprintf(astring *dst, const char *format, va_list args)
-{
-	char tempbuf[4096];
-	int result;
-
-	/* sprintf into the temporary buffer */
-	result = vsprintf(tempbuf, format, args);
-
-	/* append the result */
-	astring_catc(dst, tempbuf);
 	return result;
 }
 
@@ -526,9 +415,9 @@ int astring_icmpc(const astring *str1, const char *str2)
 	const char *s1 = str1->text;
 
 	/* loop while equal until we hit the end of strings */
-	while (*s1 != 0 && *str2 != 0 && tolower((UINT8)*s1) == tolower((UINT8)*str2))
+	while (*s1 != 0 && *str2 != 0 && tolower(*s1) == tolower(*str2))
 		s1++, str2++;
-	return tolower((UINT8)*s1) - tolower((UINT8)*str2);
+	return tolower(*s1) - tolower(*str2);
 }
 
 
@@ -543,9 +432,9 @@ int astring_icmpch(const astring *str1, const char *str2, int count)
 	int result;
 
 	/* loop while equal until we hit the end of strings */
-	while (count-- > 0 && *s1 != 0 && *str2 != 0 && tolower((UINT8)*s1) == tolower((UINT8)*str2))
+	while (count-- > 0 && *s1 != 0 && *str2 != 0 && tolower(*s1) == tolower(*str2))
 		s1++, str2++;
-	result = (count == -1) ? 0 : tolower((UINT8)*s1) - tolower((UINT8)*str2);
+	result = (count == -1) ? 0 : tolower(*s1) - tolower(*str2);
 	if (result == 0 && *s1 != 0)
 		result = 1;
 	return result;
@@ -609,41 +498,6 @@ int astring_findc(const astring *str, int start, const char *search)
 }
 
 
-/*-------------------------------------------------
-    astring_replace - search in an astring for
-    another astring, replacing all instances with
-    a third and returning the number of matches
--------------------------------------------------*/
-
-int astring_replace(astring *str, int start, const astring *search, const astring *replace)
-{
-	return astring_replacec(str, start, search->text, replace->text);
-}
-
-
-/*-------------------------------------------------
-    astring_replacec - search in an astring for a
-    C string, replacing all instances with another
-    C string and returning the number of matches
--------------------------------------------------*/
-
-int astring_replacec(astring *str, int start, const char *search, const char *replace)
-{
-	int searchlen = strlen(search);
-	int replacelen = strlen(replace);
-	int matches = 0;
-	int curindex;
-
-	for (curindex = astring_findc(str, start, search); curindex != -1; curindex = astring_findc(str, curindex + replacelen, search))
-	{
-		matches++;
-		astring_del(str, curindex, searchlen);
-		astring_insc(str, curindex, replace);
-	}
-	return matches;
-}
-
-
 
 /***************************************************************************
     ASTRING UTILITIES
@@ -697,7 +551,7 @@ astring *astring_toupper(astring *str)
 
 	/* just toupper() on all characters */
 	for (text = str->text; *text != 0; text++)
-		*text = toupper((UINT8)*text);
+		*text = toupper(*text);
 
 	return str;
 }
@@ -714,7 +568,7 @@ astring *astring_tolower(astring *str)
 
 	/* just tolower() on all characters */
 	for (text = str->text; *text != 0; text++)
-		*text = tolower((UINT8)*text);
+		*text = tolower(*text);
 
 	return str;
 }
@@ -730,11 +584,11 @@ astring *astring_trimspace(astring *str)
 	char *ptr;
 
 	/* first remove stuff from the end */
-	for (ptr = str->text + strlen(str->text) - 1; ptr >= str->text && (!(*ptr & 0x80) && isspace((UINT8)*ptr)); ptr--)
+	for (ptr = str->text + strlen(str->text) - 1; ptr >= str->text && isspace(*ptr); ptr--)
 		*ptr = 0;
 
 	/* then count how much to remove from the beginning */
-	for (ptr = str->text; *ptr != 0 && (!(*ptr & 0x80) && isspace((UINT8)*ptr)); ptr++) ;
+	for (ptr = str->text; *ptr != 0 && isspace(*ptr); ptr++) ;
 	if (ptr > str->text)
 		astring_substr(str, ptr - str->text, -1);
 

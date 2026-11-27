@@ -1,7 +1,5 @@
-#pragma once
-
-#ifndef __OKIM6295_H__
-#define __OKIM6295_H__
+#ifndef OKIM6295_H
+#define OKIM6295_H
 
 /* an interface for the OKIM6295 and similar chips */
 
@@ -9,22 +7,47 @@
   Note about the playback frequency: the external clock is internally divided,
   depending on pin 7, by 132 (high) or 165 (low).
 */
-typedef struct _okim6295_interface okim6295_interface;
-struct _okim6295_interface
+struct OKIM6295interface
 {
+	int region;		/* memory region where the sample ROM lives */
 	int pin7;
 };
 
-extern const okim6295_interface okim6295_interface_pin7high;
-extern const okim6295_interface okim6295_interface_pin7low;
+extern const struct OKIM6295interface okim6295_interface_region_1_pin7high;
+extern const struct OKIM6295interface okim6295_interface_region_2_pin7high;
+extern const struct OKIM6295interface okim6295_interface_region_3_pin7high;
+extern const struct OKIM6295interface okim6295_interface_region_4_pin7high;
+
+extern const struct OKIM6295interface okim6295_interface_region_1_pin7low;
+extern const struct OKIM6295interface okim6295_interface_region_2_pin7low;
+extern const struct OKIM6295interface okim6295_interface_region_3_pin7low;
+extern const struct OKIM6295interface okim6295_interface_region_4_pin7low;
 
 
 
-void okim6295_set_bank_base(const device_config *device, int base);
-void okim6295_set_pin7(const device_config *device, int pin7);
 
-READ8_DEVICE_HANDLER( okim6295_r );
-WRITE8_DEVICE_HANDLER( okim6295_w );
+
+void OKIM6295_set_bank_base(int which, int base);
+void OKIM6295_set_pin7(int which, int pin7);
+
+READ8_HANDLER( OKIM6295_status_0_r );
+READ8_HANDLER( OKIM6295_status_1_r );
+READ8_HANDLER( OKIM6295_status_2_r );
+READ16_HANDLER( OKIM6295_status_0_lsb_r );
+READ16_HANDLER( OKIM6295_status_1_lsb_r );
+READ16_HANDLER( OKIM6295_status_2_lsb_r );
+READ16_HANDLER( OKIM6295_status_0_msb_r );
+READ16_HANDLER( OKIM6295_status_1_msb_r );
+READ16_HANDLER( OKIM6295_status_2_msb_r );
+WRITE8_HANDLER( OKIM6295_data_0_w );
+WRITE8_HANDLER( OKIM6295_data_1_w );
+WRITE8_HANDLER( OKIM6295_data_2_w );
+WRITE16_HANDLER( OKIM6295_data_0_lsb_w );
+WRITE16_HANDLER( OKIM6295_data_1_lsb_w );
+WRITE16_HANDLER( OKIM6295_data_2_lsb_w );
+WRITE16_HANDLER( OKIM6295_data_0_msb_w );
+WRITE16_HANDLER( OKIM6295_data_1_msb_w );
+WRITE16_HANDLER( OKIM6295_data_2_msb_w );
 
 /*
     To help the various custom ADPCM generators out there,
@@ -38,7 +61,5 @@ struct adpcm_state
 void reset_adpcm(struct adpcm_state *state);
 INT16 clock_adpcm(struct adpcm_state *state, UINT8 nibble);
 
-DEVICE_GET_INFO( okim6295 );
-#define SOUND_OKIM6295 DEVICE_GET_INFO_NAME( okim6295 )
 
-#endif /* __OKIM6295_H__ */
+#endif

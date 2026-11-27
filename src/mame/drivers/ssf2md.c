@@ -2,7 +2,7 @@
 #include "megadriv.h"
 
 ROM_START( ssf2ghw )
-	ROM_REGION( 0x1400000, "maincpu", 0 ) /* 68000 Code */
+	ROM_REGION( 0x1400000, REGION_CPU1, 0 ) /* 68000 Code */
 	/* Special Case, custom PCB, linear ROM mapping of 5meg */
 	ROM_LOAD16_BYTE( "rom_a", 0x000000, 0x200000,  CRC(59726521) SHA1(3120bac17f56c01ffb9d3f9e31efa0263e3774af) )
 	ROM_LOAD16_BYTE( "rom_b", 0x000001, 0x200000,  CRC(7dad5540) SHA1(9279068b2218d239fdd557dd959ac70e74853178) )
@@ -13,17 +13,17 @@ ROM_END
 static READ16_HANDLER( ssf2ghw_dsw_r )
 {
 	static const char *const dswname[3] = { "DSWA", "DSWB", "DSWC" };
-	return input_port_read(space->machine, dswname[offset]);
+	return input_port_read(machine, dswname[offset]);
 }
 
 static DRIVER_INIT( ssf2ghw )
 {
-	memory_install_write16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xA130F0, 0xA130FF, 0, 0, (write16_space_func)SMH_NOP); // custom banking is disabled (!)
-	memory_install_readwrite16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x400000, 0x5fffff, 0, 0, (read16_space_func)SMH_BANK(5), (write16_space_func)SMH_UNMAP);
+	memory_install_write16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xA130F0, 0xA130FF, 0, 0, SMH_NOP); // custom banking is disabled (!)
+	memory_install_readwrite16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x400000, 0x5fffff, 0, 0, SMH_BANK5, SMH_UNMAP);
 
-	memory_set_bankptr(machine,  5, memory_region( machine, "maincpu" ) + 0x400000 );
+	memory_set_bankptr( 5, memory_region( REGION_CPU1 )+0x400000 );
 
-	memory_install_read16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x770070, 0x770075, 0, 0, ssf2ghw_dsw_r );
+	memory_install_read16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x770070, 0x770075, 0, 0, ssf2ghw_dsw_r );
 
 	DRIVER_INIT_CALL(megadrij);
 

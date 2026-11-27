@@ -88,8 +88,7 @@ typedef struct
 	long	sample_loop;
 } VOICE;
 
-typedef struct _c140_state c140_state;
-struct _c140_state
+struct c140_info
 {
 	int sample_rate;
 	sound_stream *stream;
@@ -107,16 +106,6 @@ struct _c140_state
 	VOICE voi[MAX_VOICE];
 };
 
-INLINE c140_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_C140);
-	return (c140_state *)device->token;
-}
-
-
 static void init_voice( VOICE *v )
 {
 	v->key=0;
@@ -130,9 +119,9 @@ static void init_voice( VOICE *v )
 	v->sample_end=0;
 	v->sample_loop=0;
 }
-READ8_DEVICE_HANDLER( c140_r )
+READ8_HANDLER( C140_r )
 {
-	c140_state *info = get_safe_token(device);
+	struct c140_info *info = sndti_token(SOUND_C140, 0);
 	offset&=0x1ff;
 	return info->REG[offset];
 }
@@ -145,7 +134,7 @@ READ8_DEVICE_HANDLER( c140_r )
    is done by a small PAL or GAL external to the sound chip, which can be switched
    per-game or at least per-PCB revision as addressing range needs grow.
  */
-static long find_sample(c140_state *info, long adrs, long bank, int voice)
+static long find_sample(struct c140_info *info, long adrs, long bank, int voice)
 {
 	long newadr = 0;
 
@@ -195,9 +184,9 @@ static long find_sample(c140_state *info, long adrs, long bank, int voice)
 
 	return (newadr);
 }
-WRITE8_DEVICE_HANDLER( c140_w )
+WRITE8_HANDLER( C140_w )
 {
-	c140_state *info = get_safe_token(device);
+	struct c140_info *info = sndti_token(SOUND_C140, 0);
 	stream_update(info->stream);
 
 	offset&=0x1ff;
@@ -257,9 +246,9 @@ WRITE8_DEVICE_HANDLER( c140_w )
 	}
 }
 
-void c140_set_base(const device_config *device, void *base)
+void C140_set_base(int which, void *base)
 {
-	c140_state *info = get_safe_token(device);
+	struct c140_info *info = sndti_token(SOUND_C140, 0);
 	info->pRom = base;
 }
 
@@ -270,9 +259,9 @@ INLINE int limit(INT32 in)
 	return in;
 }
 
-static STREAM_UPDATE( update_stereo )
+static void update_stereo(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	c140_state *info = (c140_state *)param;
+	struct c140_info *info = param;
 	int		i,j;
 
 	INT32	rvol,lvol;
@@ -288,11 +277,11 @@ static STREAM_UPDATE( update_stereo )
 
 	INT16	*lmix, *rmix;
 
-	if(samples>info->sample_rate) samples=info->sample_rate;
+	if(length>info->sample_rate) length=info->sample_rate;
 
 	/* zap the contents of the mixer buffer */
-	memset(info->mixer_buffer_left, 0, samples * sizeof(INT16));
-	memset(info->mixer_buffer_right, 0, samples * sizeof(INT16));
+	memset(info->mixer_buffer_left, 0, length * sizeof(INT16));
+	memset(info->mixer_buffer_right, 0, length * sizeof(INT16));
 
 	/* get the number of voices to update */
 	voicecnt = (info->banking_type == C140_TYPE_ASIC219) ? 16 : 24;
@@ -317,7 +306,7 @@ static STREAM_UPDATE( update_stereo )
 			lvol=(vreg->volume_left*32)/MAX_VOICE; //32ch -> 24ch
 			rvol=(vreg->volume_right*32)/MAX_VOICE;
 
-			/* Set mixer outputs base pointers */
+			/* Set mixer buffer base pointers */
 			lmix = info->mixer_buffer_left;
 			rmix = info->mixer_buffer_right;
 
@@ -341,7 +330,7 @@ static STREAM_UPDATE( update_stereo )
 			{
 				//compressed PCM (maybe correct...)
 				/* Loop for enough to fill sample buffer as requested */
-				for(j=0;j<samples;j++)
+				for(j=0;j<length;j++)
 				{
 					offset += delta;
 					cnt = (offset>>16)&0x7fff;
@@ -388,7 +377,7 @@ static STREAM_UPDATE( update_stereo )
 			else
 			{
 				/* linear 8bit signed PCM */
-				for(j=0;j<samples;j++)
+				for(j=0;j<length;j++)
 				{
 					offset += delta;
 					cnt = (offset>>16)&0x7fff;
@@ -455,9 +444,9 @@ static STREAM_UPDATE( update_stereo )
 	lmix = info->mixer_buffer_left;
 	rmix = info->mixer_buffer_right;
 	{
-		stream_sample_t *dest1 = outputs[0];
-		stream_sample_t *dest2 = outputs[1];
-		for (i = 0; i < samples; i++)
+		stream_sample_t *dest1 = buffer[0];
+		stream_sample_t *dest2 = buffer[1];
+		for (i = 0; i < length; i++)
 		{
 			*dest1++ = limit(8*(*lmix++));
 			*dest2++ = limit(8*(*rmix++));
@@ -465,18 +454,22 @@ static STREAM_UPDATE( update_stereo )
 	}
 }
 
-static DEVICE_START( c140 )
+static void *c140_start(int sndindex, int clock, const void *config)
 {
-	const c140_interface *intf = (const c140_interface *)device->static_config;
-	c140_state *info = get_safe_token(device);
+	const struct C140interface *intf = config;
+	struct c140_info *info;
 
-	info->sample_rate=info->baserate=device->clock;
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
+
+	info->sample_rate=info->baserate=clock;
 
 	info->banking_type = intf->banking_type;
 
-	info->stream = stream_create(device,0,2,info->sample_rate,info,update_stereo);
+	info->stream = stream_create(0,2,info->sample_rate,info,update_stereo);
 
-	info->pRom=device->region;
+	if (intf->region)
+		info->pRom=memory_region(intf->region);
 
 	/* make decompress pcm table */		//2000.06.26 CAB
 	{
@@ -489,15 +482,16 @@ static DEVICE_START( c140 )
 		}
 	}
 
-	memset(info->REG,0,sizeof(info->REG));
+	memset(info->REG,0,0x200 );
 	{
 		int i;
 		for(i=0;i<MAX_VOICE;i++) init_voice( &info->voi[i] );
 	}
 
 	/* allocate a pair of buffers to mix into - 1 second's worth should be more than enough */
-	info->mixer_buffer_left = auto_alloc_array(device->machine, INT16, 2 * info->sample_rate);
+	info->mixer_buffer_left = auto_malloc(2 * sizeof(INT16)*info->sample_rate );
 	info->mixer_buffer_right = info->mixer_buffer_left + info->sample_rate;
+	return info;
 }
 
 
@@ -507,24 +501,33 @@ static DEVICE_START( c140 )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( c140 )
+static void c140_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void c140_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(c140_state);			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( c140 );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */								break;
-		case DEVINFO_FCT_RESET:							/* nothing */								break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = c140_set_info;			break;
+		case SNDINFO_PTR_START:							info->start = c140_start;				break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "C140");					break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Namco PCM");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");						break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "C140";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Namco PCM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

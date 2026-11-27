@@ -4,36 +4,8 @@
 
     Generic MAME CD-ROM utilties - build IDE and SCSI CD-ROMs on top of this
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ****************************************************************************
 
@@ -84,6 +56,7 @@ struct _cdrom_file
 ***************************************************************************/
 
 static chd_error read_sector_into_cache(cdrom_file *file, UINT32 lbasector, UINT32 *sectoroffs, UINT32 *tracknum);
+static chd_error parse_metadata(chd_file *chd, cdrom_toc *toc);
 
 
 
@@ -142,7 +115,7 @@ cdrom_file *cdrom_open(chd_file *chd)
 		return NULL;
 
 	/* allocate memory for the CD-ROM file */
-	file = (cdrom_file *)malloc(sizeof(cdrom_file));
+	file = malloc(sizeof(cdrom_file));
 	if (file == NULL)
 		return NULL;
 
@@ -152,7 +125,7 @@ cdrom_file *cdrom_open(chd_file *chd)
 	file->cachehunk = -1;
 
 	/* read the CD-ROM metadata */
-	err = cdrom_parse_metadata(chd, &file->cdtoc);
+	err = parse_metadata(chd, &file->cdtoc);
 	if (err != CHDERR_NONE)
 	{
 		free(file);
@@ -190,7 +163,7 @@ cdrom_file *cdrom_open(chd_file *chd)
 	file->cdtoc.tracks[i].chdframeofs = chdofs;
 
 	/* allocate a cache */
-	file->cache = (UINT8 *)malloc(chd_get_header(chd)->hunkbytes);
+	file->cache = malloc(chd_get_header(chd)->hunkbytes);
 	if (file->cache == NULL)
 	{
 		free(file);
@@ -248,24 +221,24 @@ UINT32 cdrom_read_data(cdrom_file *file, UINT32 lbasector, void *buffer, UINT32 
 	}
 	else
 	{
-		/* return 2048 bytes of mode 1 data from a 2352 byte mode 1 or 2 raw sector */
+		/* return 2048 bytes of mode1 data from a 2336 byte mode 1 or 2 raw sector */
 		if ((datatype == CD_TRACK_MODE1) && ((tracktype == CD_TRACK_MODE1_RAW) || (tracktype == CD_TRACK_MODE2_RAW)))
 		{
 			memcpy(buffer, &file->cache[(sectoroffs * CD_FRAME_SIZE) + 16], 2048);
 			return 1;
 		}
 
-		/* return 2048 bytes of mode 1 data from a mode2 form1 sector */
+		/* return 2048 bytes of mode1 data from a mode2 form1 sector */
 		if ((datatype == CD_TRACK_MODE1) && (tracktype == CD_TRACK_MODE2_FORM1))
 		{
 			memcpy(buffer, &file->cache[(sectoroffs * CD_FRAME_SIZE) + 24], 2048);
 			return 1;
 		}
 
-		/* return mode 2 2336 byte data from a 2352 byte mode 1 or 2 raw sector (skip the header) */
+		/* return mode 2 2336 byte data from a RAW sector */
 		if ((datatype == CD_TRACK_MODE2) && ((tracktype == CD_TRACK_MODE1_RAW) || (tracktype == CD_TRACK_MODE2_RAW)))
 		{
-			memcpy(buffer, &file->cache[(sectoroffs * CD_FRAME_SIZE) + 16], 2336);
+			memcpy(buffer, &file->cache[(sectoroffs * CD_FRAME_SIZE) + 16], 2048);
 			return 1;
 		}
 
@@ -555,11 +528,11 @@ static chd_error read_sector_into_cache(cdrom_file *file, UINT32 lbasector, UINT
 
 
 /*-------------------------------------------------
-    cdrom_parse_metadata - parse metadata into the
-    TOC structure
+    parse_metadata - parse metadata into the TOC
+    structure
 -------------------------------------------------*/
 
-chd_error cdrom_parse_metadata(chd_file *chd, cdrom_toc *toc)
+static chd_error parse_metadata(chd_file *chd, cdrom_toc *toc)
 {
 	static UINT32 oldmetadata[CD_METADATA_WORDS], *mrp;
 	const chd_header *header = chd_get_header(chd);
@@ -571,12 +544,12 @@ chd_error cdrom_parse_metadata(chd_file *chd, cdrom_toc *toc)
 	/* start with no tracks */
 	for (toc->numtrks = 0; toc->numtrks < CD_MAX_TRACKS; toc->numtrks++)
 	{
+		cdrom_track_info *track = &toc->tracks[toc->numtrks];
 		int tracknum = -1, frames = 0, hunks;
 		char type[11], subtype[11];
-		cdrom_track_info *track;
 
 		/* fetch the metadata for this track */
-		err = chd_get_metadata(chd, CDROM_TRACK_METADATA_TAG, toc->numtrks, metadata, sizeof(metadata), NULL, NULL, NULL);
+		err = chd_get_metadata(chd, CDROM_TRACK_METADATA_TAG, toc->numtrks, metadata, sizeof(metadata), NULL, NULL);
 		if (err != CHDERR_NONE)
 			break;
 
@@ -584,9 +557,8 @@ chd_error cdrom_parse_metadata(chd_file *chd, cdrom_toc *toc)
 		type[0] = subtype[0] = 0;
 		if (sscanf(metadata, CDROM_TRACK_METADATA_FORMAT, &tracknum, type, subtype, &frames) != 4)
 			return CHDERR_INVALID_DATA;
-		if (tracknum == 0 || tracknum > CD_MAX_TRACKS)
+		if (tracknum != toc->numtrks + 1)
 			return CHDERR_INVALID_DATA;
-		track = &toc->tracks[tracknum - 1];
 
 		/* extract the track type and determine the data size */
 		track->trktype = CD_TRACK_MODE1;
@@ -611,7 +583,7 @@ chd_error cdrom_parse_metadata(chd_file *chd, cdrom_toc *toc)
 		return CHDERR_NONE;
 
 	/* look for old-style metadata */
-	err = chd_get_metadata(chd, CDROM_OLD_METADATA_TAG, 0, oldmetadata, sizeof(oldmetadata), NULL, NULL, NULL);
+	err = chd_get_metadata(chd, CDROM_OLD_METADATA_TAG, 0, oldmetadata, sizeof(oldmetadata), NULL, NULL);
 	if (err != CHDERR_NONE)
 		return err;
 
@@ -644,29 +616,5 @@ chd_error cdrom_parse_metadata(chd_file *chd, cdrom_toc *toc)
 		}
 	}
 
-	return CHDERR_NONE;
-}
-
-
-/*-------------------------------------------------
-    cdrom_write_metadata - write metadata
--------------------------------------------------*/
-
-chd_error cdrom_write_metadata(chd_file *chd, const cdrom_toc *toc)
-{
-	chd_error err;
-	int i;
-
-	/* write the metadata */
-	for (i = 0; i < toc->numtrks; i++)
-	{
-		char metadata[256];
-		sprintf(metadata, CDROM_TRACK_METADATA_FORMAT, i + 1, cdrom_get_type_string(&toc->tracks[i]),
-				cdrom_get_subtype_string(&toc->tracks[i]), toc->tracks[i].frames);
-
-		err = chd_set_metadata(chd, CDROM_TRACK_METADATA_TAG, i, metadata, strlen(metadata) + 1, CHD_MDFLAGS_CHECKSUM);
-		if (err != CHDERR_NONE)
-			return err;
-	}
 	return CHDERR_NONE;
 }

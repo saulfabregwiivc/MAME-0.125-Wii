@@ -7,6 +7,8 @@
 #define TC0280GRD_GFX_NUM 2
 #define TC0430GRW_GFX_NUM 2
 
+extern UINT8 TC0360PRI_regs[16];
+
 struct tempsprite
 {
 	int code,color;
@@ -43,6 +45,7 @@ size_t f2_spriteext_size;
 static UINT16 spritebank[8];
 //static UINT16 spritebank_eof[8];
 static UINT16 spritebank_buffered[8];
+static UINT16 koshien_spritebank;
 
 static INT32 sprites_disabled,sprites_active_area,sprites_master_scrollx,sprites_master_scrolly;
 /* remember flip status over frames because driftout can fail to set it */
@@ -88,15 +91,15 @@ static void taitof2_core_vh_start (running_machine *machine, int sprite_type,int
 	f2_hide_pixels = hide;
 	f2_flip_hide_pixels = flip_hide;
 
-	spriteram_delayed = auto_alloc_array(machine, UINT16, spriteram_size/2);
-	spriteram_buffered = auto_alloc_array(machine, UINT16, spriteram_size/2);
-	spritelist = auto_alloc_array(machine, struct tempsprite, 0x400);
+	spriteram_delayed = auto_malloc(spriteram_size);
+	spriteram_buffered = auto_malloc(spriteram_size);
+	spritelist = auto_malloc(0x400 * sizeof(*spritelist));
 
-	chips = TC0100SCN_count(machine);
+	chips = number_of_TC0100SCN();
 
 	assert_always(chips >= 0, "erroneous TC0100SCN configuratiom");
 
-	if (has_TC0480SCP(machine))	/* it's a tc0480scp game */
+	if (has_TC0480SCP())	/* it's a tc0480scp game */
 	{
 		TC0480SCP_vh_start(machine,TC0480SCP_GFX_NUM,f2_hide_pixels,f2_tilemap_xoffs,
 		   f2_tilemap_yoffs,f2_text_xoffs,0,-1,0,f2_tilemap_col_base);
@@ -107,17 +110,17 @@ static void taitof2_core_vh_start (running_machine *machine, int sprite_type,int
 			flip_xoffs,flip_yoffs,flip_text_x_offs,flip_text_yoffs,TC0100SCN_SINGLE_VDU);
 	}
 
-	if (TC0110PCR_mask(machine) & 1)
+	if (has_TC0110PCR())
 		TC0110PCR_vh_start(machine);
 
-	if (has_TC0280GRD(machine))
-		TC0280GRD_vh_start(machine, TC0280GRD_GFX_NUM);
+	if (has_TC0280GRD())
+		TC0280GRD_vh_start(TC0280GRD_GFX_NUM);
 
-	if (has_TC0430GRW(machine))
-		TC0430GRW_vh_start(machine, TC0430GRW_GFX_NUM);
+	if (has_TC0430GRW())
+		TC0430GRW_vh_start(TC0430GRW_GFX_NUM);
 
-	if (has_TC0360PRI(machine))
-		TC0360PRI_vh_start(machine);	/* Purely for save-state purposes */
+	if (has_TC0360PRI())
+		TC0360PRI_vh_start();	/* Purely for save-state purposes */
 
 	for (i = 0; i < 8; i ++)
 	{
@@ -130,13 +133,14 @@ static void taitof2_core_vh_start (running_machine *machine, int sprite_type,int
 
 	f2_game = 0;	/* means NOT footchmp */
 
-	state_save_register_global(machine, f2_hide_pixels);
-	state_save_register_global(machine, f2_sprite_type);
-	state_save_register_global_array(machine, spritebank);
-	state_save_register_global(machine, sprites_disabled);
-	state_save_register_global(machine, sprites_active_area);
-	state_save_register_global_pointer(machine, spriteram_delayed, spriteram_size/2);
-	state_save_register_global_pointer(machine, spriteram_buffered, spriteram_size/2);
+	state_save_register_global(f2_hide_pixels);
+	state_save_register_global(f2_sprite_type);
+	state_save_register_global_array(spritebank);
+	state_save_register_global(koshien_spritebank);
+	state_save_register_global(sprites_disabled);
+	state_save_register_global(sprites_active_area);
+	state_save_register_global_pointer(spriteram_delayed, spriteram_size/2);
+	state_save_register_global_pointer(spriteram_buffered, spriteram_size/2);
 }
 
 
@@ -241,7 +245,7 @@ VIDEO_START( taitof2_deadconx )
 	taitof2_core_vh_start(machine, 0,3,3,0,0,0,0,0,0);
 }
 
-VIDEO_START( taitof2_deadconxj )
+VIDEO_START( taitof2_deadconj )
 {
 	f2_tilemap_xoffs = 0x34;
 	f2_tilemap_yoffs = - 0x05;
@@ -345,8 +349,15 @@ WRITE16_HANDLER( taitof2_spritebank_w )
 
 }
 
+READ16_HANDLER( koshien_spritebank_r )
+{
+	return koshien_spritebank;
+}
+
 WRITE16_HANDLER( koshien_spritebank_w )
 {
+	koshien_spritebank = data;
+
 	spritebank_buffered[0]=0x0000;   /* never changes */
 	spritebank_buffered[1]=0x0400;
 
@@ -358,13 +369,13 @@ WRITE16_HANDLER( koshien_spritebank_w )
 	spritebank_buffered[7] = spritebank_buffered[6] + 0x400;
 }
 
-static void taito_f2_tc360_spritemixdraw( bitmap_t *dest_bmp,const rectangle *clip,const gfx_element *gfx,
+static void taito_f2_tc360_spritemixdraw( bitmap_t *dest_bmp,const gfx_element *gfx,
 		UINT32 code,UINT32 color,int flipx,int flipy,int sx,int sy,
-		int scalex, int scaley)
+		const rectangle *clip,int scalex, int scaley)
 {
 	int pal_base = gfx->color_base + gfx->color_granularity * (color % gfx->total_colors);
-	const UINT8 *source_base = gfx_element_get_data(gfx, code % gfx->total_elements);
-	bitmap_t *priority_bitmap = gfx->machine->priority_bitmap;
+	UINT8 *source_base = gfx->gfxdata + (code % gfx->total_elements) * gfx->char_modulo;
+
 	int sprite_screen_height = (scaley*gfx->height+0x8000)>>16;
 	int sprite_screen_width = (scalex*gfx->width+0x8000)>>16;
 
@@ -436,7 +447,7 @@ static void taito_f2_tc360_spritemixdraw( bitmap_t *dest_bmp,const rectangle *cl
 
 			for( y=sy; y<ey; y++ )
 			{
-				const UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
+				UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
 				UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
 				UINT8 *pri = BITMAP_ADDR8(priority_bitmap, y, 0);
 
@@ -848,12 +859,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			}
 			else
 			{
-				drawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+				drawgfxzoom(bitmap,machine->gfx[0],
 						sprite_ptr->code,
 						sprite_ptr->color,
 						sprite_ptr->flipx,sprite_ptr->flipy,
 						sprite_ptr->x,sprite_ptr->y,
-						sprite_ptr->zoomx,sprite_ptr->zoomy,0);
+						cliprect,TRANSPARENCY_PEN,0,
+						sprite_ptr->zoomx,sprite_ptr->zoomy);
 			}
 		}
 	}
@@ -865,19 +877,21 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		sprite_ptr--;
 
 		if (!uses_tc360_mixer)
-			pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+			pdrawgfxzoom(bitmap,machine->gfx[0],
 					sprite_ptr->code,
 					sprite_ptr->color,
 					sprite_ptr->flipx,sprite_ptr->flipy,
 					sprite_ptr->x,sprite_ptr->y,
+					cliprect,TRANSPARENCY_PEN,0,
 					sprite_ptr->zoomx,sprite_ptr->zoomy,
-					machine->priority_bitmap,sprite_ptr->primask,0);
+					sprite_ptr->primask);
 		else
-			taito_f2_tc360_spritemixdraw(bitmap,cliprect,machine->gfx[0],
+			taito_f2_tc360_spritemixdraw(bitmap,machine->gfx[0],
 					sprite_ptr->code,
 					sprite_ptr->color,
 					sprite_ptr->flipx,sprite_ptr->flipy,
 					sprite_ptr->x,sprite_ptr->y,
+					cliprect,
 					sprite_ptr->zoomx,sprite_ptr->zoomy);
 	}
 }
@@ -955,7 +969,6 @@ static void taitof2_update_sprites_active_area(void)
 	}
 }
 
-
 VIDEO_EOF( taitof2_no_buffer )
 {
 	taitof2_update_sprites_active_area();
@@ -1031,27 +1044,27 @@ VIDEO_EOF( taitof2_partial_buffer_delayed_qzchikyu )
 
 
 /* SSI */
-VIDEO_UPDATE( taitof2_ssi )
+VIDEO_UPDATE( ssi )
 {
 	taitof2_handle_sprite_buffering();
 
 	/* SSI only uses sprites, the tilemap registers are not even initialized.
        (they are in Majestic 12, but the tilemaps are not used anyway) */
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);
 	draw_sprites(screen->machine, bitmap,cliprect,NULL, 0);
 	return 0;
 }
 
 
-VIDEO_UPDATE( taitof2_yesnoj )
+VIDEO_UPDATE( yesnoj )
 {
 	taitof2_handle_sprite_buffering();
 
 	TC0100SCN_tilemap_update(screen->machine);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);	/* wrong color? */
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);	/* wrong color? */
 	draw_sprites(screen->machine, bitmap,cliprect,NULL, 0);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,TC0100SCN_bottomlayer(0),0,0);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,TC0100SCN_bottomlayer(0)^1,0,0);
@@ -1066,8 +1079,8 @@ VIDEO_UPDATE( taitof2 )
 
 	TC0100SCN_tilemap_update(screen->machine);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);	/* wrong color? */
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);	/* wrong color? */
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,TC0100SCN_bottomlayer(0),0,0);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,TC0100SCN_bottomlayer(0)^1,0,0);
 	draw_sprites(screen->machine, bitmap,cliprect,NULL, 0);
@@ -1098,8 +1111,8 @@ VIDEO_UPDATE( taitof2_pri )
 
 	f2_spriteblendmode = TC0360PRI_regs[0]&0xc0;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);	/* wrong color? */
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);	/* wrong color? */
 
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[0],0,1);
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,0,layer[1],0,2);
@@ -1111,12 +1124,12 @@ VIDEO_UPDATE( taitof2_pri )
 
 
 
-static void draw_roz_layer(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,UINT32 priority)
+static void draw_roz_layer(bitmap_t *bitmap,const rectangle *cliprect,UINT32 priority)
 {
-	if (has_TC0280GRD(machine))
+	if (has_TC0280GRD())
 		TC0280GRD_zoom_draw(bitmap,cliprect,f2_pivot_xdisp,f2_pivot_ydisp,priority);
 
-	if (has_TC0430GRW(machine))
+	if (has_TC0430GRW())
 		TC0430GRW_zoom_draw(bitmap,cliprect,f2_pivot_xdisp,f2_pivot_ydisp,priority);
 }
 
@@ -1131,10 +1144,10 @@ VIDEO_UPDATE( taitof2_pri_roz )
 
 	taitof2_handle_sprite_buffering();
 
-	if (has_TC0280GRD(screen->machine))
+	if (has_TC0280GRD())
 		TC0280GRD_tilemap_update(roz_base_color);
 
-	if (has_TC0430GRW(screen->machine))
+	if (has_TC0430GRW())
 		TC0430GRW_tilemap_update(roz_base_color);
 
 	TC0100SCN_tilemap_update(screen->machine);
@@ -1157,15 +1170,15 @@ VIDEO_UPDATE( taitof2_pri_roz )
 
 	f2_spriteblendmode = TC0360PRI_regs[0]&0xc0;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);	/* wrong color? */
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);	/* wrong color? */
 
 	drawn=0;
 	for (i=0; i<16; i++)
 	{
 		if (rozpri==i)
 		{
-			draw_roz_layer(screen->machine,bitmap,cliprect,1 << drawn);
+			draw_roz_layer(bitmap,cliprect,1 << drawn);
 			f2_tilepri[drawn]=i;
 			drawn++;
 		}
@@ -1188,7 +1201,7 @@ VIDEO_UPDATE( taitof2_pri_roz )
 
 
 /* Thunderfox */
-VIDEO_UPDATE( taitof2_thundfox )
+VIDEO_UPDATE( thundfox )
 {
 	int tilepri[2][3];
 	int spritepri[4];
@@ -1220,8 +1233,8 @@ VIDEO_UPDATE( taitof2_thundfox )
 	spritepri[3] = TC0360PRI_regs[7] >> 4;
 
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);	/* wrong color? */
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);	/* wrong color? */
 
 
 	/*
@@ -1318,7 +1331,7 @@ and it changes these (and the sprite pri settings) a lot.
 
 ********************************************************************/
 
-VIDEO_UPDATE( taitof2_metalb )
+VIDEO_UPDATE( metalb )
 {
 	UINT8 layer[5], invlayer[4];
 	UINT16 priority;
@@ -1353,14 +1366,14 @@ VIDEO_UPDATE( taitof2_metalb )
 
 	f2_spriteblendmode = TC0360PRI_regs[0]&0xc0;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);
 
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[0],0,1);
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[1],0,2);
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[2],0,4);
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[3],0,8);
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[4],0,16);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[0],0,1);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[1],0,2);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[2],0,4);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[3],0,8);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[4],0,16);
 
 	draw_sprites(screen->machine, bitmap,cliprect,NULL,1);
 	return 0;
@@ -1368,7 +1381,7 @@ VIDEO_UPDATE( taitof2_metalb )
 
 
 /* Deadconx, Footchmp */
-VIDEO_UPDATE( taitof2_deadconx )
+VIDEO_UPDATE( deadconx )
 {
 	UINT8 layer[5];
 	UINT8 tilepri[5];
@@ -1400,13 +1413,13 @@ VIDEO_UPDATE( taitof2_deadconx )
 	spritepri[2] = TC0360PRI_regs[7] & 0x0f;
 	spritepri[3] = TC0360PRI_regs[7] >> 4;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);
 
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[0],0,1);
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[1],0,2);
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[2],0,4);
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[3],0,8);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[0],0,1);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[1],0,2);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[2],0,4);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[3],0,8);
 
 	{
 		int primasks[4] = {0,0,0,0};
@@ -1429,6 +1442,6 @@ VIDEO_UPDATE( taitof2_deadconx )
     that the FG layer is always on top of sprites.
     */
 
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[4],0,0);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[4],0,0);
 	return 0;
 }

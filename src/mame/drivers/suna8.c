@@ -23,7 +23,7 @@ Year + Game         Game     PCB         Epoxy CPU    Notes
 
 To Do:
 
-- Samples playing in starfigh, sparkman (AY8910 ports A&B)
+- Samples playing in rranger, starfigh, sparkman (AY8910 ports A&B)
 
 Notes:
 
@@ -43,9 +43,33 @@ Notes:
 #include "sound/3812intf.h"
 #include "sound/dac.h"
 #include "sound/samples.h"
-#include "includes/suna8.h"
 
-#define SUNA8_MASTER_CLOCK		XTAL_24MHz
+extern int suna8_text_dim; /* specifies format of text layer */
+
+extern UINT8 suna8_rombank, suna8_spritebank, suna8_palettebank;
+extern UINT8 suna8_unknown;
+
+/* Functions defined in video: */
+
+WRITE8_HANDLER( suna8_spriteram_w );			// for debug
+WRITE8_HANDLER( suna8_banked_spriteram_w );	// for debug
+
+READ8_HANDLER( suna8_banked_paletteram_r );
+READ8_HANDLER( suna8_banked_spriteram_r );
+
+WRITE8_HANDLER( suna8_banked_paletteram_w );
+WRITE8_HANDLER( brickzn_banked_paletteram_w );
+
+VIDEO_START( suna8_textdim0 );
+VIDEO_START( suna8_textdim8 );
+VIDEO_START( suna8_textdim12 );
+VIDEO_UPDATE( suna8 );
+
+/* Functions defined in audio: */
+
+WRITE8_HANDLER( suna8_play_samples_w );
+WRITE8_HANDLER( suna8_samples_number_w );
+void suna8_sh_start(void);
 
 /***************************************************************************
 
@@ -61,7 +85,7 @@ Notes:
 
 static DRIVER_INIT( hardhead )
 {
-	UINT8 *rom = memory_region(machine, "maincpu");
+	UINT8 *rom = memory_region(REGION_CPU1);
 	int i;
 
 	for (i = 0; i < 0x8000; i++)
@@ -76,15 +100,14 @@ static DRIVER_INIT( hardhead )
 			rom[i] = BITSWAP8(rom[i], 7,6,5,3,4,2,1,0) ^ 0x58;
 	}
 
-	memory_configure_bank(machine, 1, 0, 16, memory_region(machine, "maincpu") + 0x10000, 0x4000);
+	memory_configure_bank(1, 0, 16, memory_region(REGION_CPU1) + 0x10000, 0x4000);
 }
 
 /* Non encrypted bootleg */
 static DRIVER_INIT( hardhedb )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	memory_set_decrypted_region(space, 0x0000, 0x7fff, memory_region(machine, "maincpu") + 0x48000);
-	memory_configure_bank(machine, 1, 0, 16, memory_region(machine, "maincpu") + 0x10000, 0x4000);
+	memory_set_decrypted_region(0, 0x0000, 0x7fff, memory_region(REGION_CPU1) + 0x48000);
+	memory_configure_bank(1, 0, 16, memory_region(REGION_CPU1) + 0x10000, 0x4000);
 }
 
 /***************************************************************************
@@ -93,15 +116,14 @@ static DRIVER_INIT( hardhedb )
 
 /* !! BRICKZN3 !! */
 
-static UINT8 *brickzn_decrypt(running_machine *machine)
+static UINT8 *brickzn_decrypt(void)
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	UINT8	*RAM	=	memory_region(machine, "maincpu");
-	size_t	size	=	memory_region_length(machine, "maincpu");
-	UINT8   *decrypt = auto_alloc_array(machine, UINT8, size);
+	UINT8	*RAM	=	memory_region(REGION_CPU1);
+	size_t	size	=	memory_region_length(REGION_CPU1);
+	UINT8   *decrypt = auto_malloc(size);
 	int i;
 
-	memory_set_decrypted_region(space, 0x0000, 0x7fff, decrypt);
+	memory_set_decrypted_region(0, 0x0000, 0x7fff, decrypt);
 
 	/* Opcodes and data */
 	for (i = 0; i < 0x50000; i++)
@@ -138,8 +160,8 @@ static UINT8 *brickzn_decrypt(running_machine *machine)
 
 static DRIVER_INIT( brickzn )
 {
-	UINT8	*RAM	=	memory_region(machine, "maincpu");
-	UINT8   *decrypt = brickzn_decrypt(machine);
+	UINT8	*RAM	=	memory_region(REGION_CPU1);
+	UINT8   *decrypt = brickzn_decrypt();
 	int i;
 
 	// restore opcodes which for some reason shouldn't be decrypted... */
@@ -163,14 +185,14 @@ static DRIVER_INIT( brickzn )
 	decrypt[0x24b5] = 0x00;	// HALT -> NOP
 	decrypt[0x2583] = 0x00;	// HALT -> NOP
 
-	memory_configure_bank(machine, 1, 0, 16, memory_region(machine, "maincpu") + 0x10000, 0x4000);
-	memory_configure_bank_decrypted(machine, 1, 0, 16, decrypt + 0x10000, 0x4000);
+	memory_configure_bank(1, 0, 16, memory_region(REGION_CPU1) + 0x10000, 0x4000);
+	memory_configure_bank_decrypted(1, 0, 16, decrypt + 0x10000, 0x4000);
 }
 
 static DRIVER_INIT( brickzn3 )
 {
-	UINT8	*RAM	=	memory_region(machine, "maincpu");
-	UINT8   *decrypt = brickzn_decrypt(machine);
+	UINT8	*RAM	=	memory_region(REGION_CPU1);
+	UINT8   *decrypt = brickzn_decrypt();
 	int i;
 
 	// restore opcodes which for some reason shouldn't be decrypted... */
@@ -194,8 +216,8 @@ static DRIVER_INIT( brickzn3 )
 	decrypt[0x2487] = 0x00;	// HALT -> NOP
 	decrypt[0x256c] = 0x00;	// HALT -> NOP
 
-	memory_configure_bank(machine, 1, 0, 16, memory_region(machine, "maincpu") + 0x10000, 0x4000);
-	memory_configure_bank_decrypted(machine, 1, 0, 16, decrypt + 0x10000, 0x4000);
+	memory_configure_bank(1, 0, 16, memory_region(REGION_CPU1) + 0x10000, 0x4000);
+	memory_configure_bank_decrypted(1, 0, 16, decrypt + 0x10000, 0x4000);
 }
 
 
@@ -205,14 +227,13 @@ static DRIVER_INIT( brickzn3 )
 
 static DRIVER_INIT( hardhea2 )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	UINT8	*RAM	=	memory_region(machine, "maincpu");
-	size_t	size	=	memory_region_length(machine, "maincpu");
-	UINT8   *decrypt = 	auto_alloc_array(machine, UINT8, size);
+	UINT8	*RAM	=	memory_region(REGION_CPU1);
+	size_t	size	=	memory_region_length(REGION_CPU1);
+	UINT8   *decrypt = 	auto_malloc(size);
 	UINT8 x;
 	int i;
 
-	memory_set_decrypted_region(space, 0x0000, 0x7fff, decrypt);
+	memory_set_decrypted_region(0, 0x0000, 0x7fff, decrypt);
 
 	/* Address lines scrambling */
 	memcpy(decrypt, RAM, size);
@@ -281,8 +302,8 @@ rom13:  0?, 1y, 2n, 3n      ?,?,?,? (palettes)
 			RAM[i] = BITSWAP8(RAM[i], 5,6,7,4,3,2,1,0) ^ 0x41;
 	}
 
-	memory_configure_bank(machine, 1, 0, 16, memory_region(machine, "maincpu") + 0x10000, 0x4000);
-	memory_configure_bank(machine, 2, 0, 2, auto_alloc_array(machine, UINT8, 0x2000 * 2), 0x2000);
+	memory_configure_bank(1, 0, 16, memory_region(REGION_CPU1) + 0x10000, 0x4000);
+	memory_configure_bank(2, 0, 2, auto_malloc(0x2000 * 2), 0x2000);
 }
 
 
@@ -292,14 +313,13 @@ rom13:  0?, 1y, 2n, 3n      ?,?,?,? (palettes)
 
 static DRIVER_INIT( starfigh )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	UINT8	*RAM	=	memory_region(machine, "maincpu");
-	size_t	size	=	memory_region_length(machine, "maincpu");
-	UINT8   *decrypt = 	auto_alloc_array(machine, UINT8, size);
+	UINT8	*RAM	=	memory_region(REGION_CPU1);
+	size_t	size	=	memory_region_length(REGION_CPU1);
+	UINT8   *decrypt = 	auto_malloc(size);
 	UINT8 x;
 	int i;
 
-	memory_set_decrypted_region(space, 0x0000, 0x7fff, decrypt);
+	memory_set_decrypted_region(0, 0x0000, 0x7fff, decrypt);
 
 	/* Address lines scrambling */
 	memcpy(decrypt, RAM, size);
@@ -350,7 +370,7 @@ static DRIVER_INIT( starfigh )
 			RAM[i] = BITSWAP8(RAM[i], 5,6,7,4,3,2,1,0) ^ 0x45;
 	}
 
-	memory_configure_bank(machine, 1, 0, 16, memory_region(machine, "maincpu") + 0x10000, 0x4000);
+	memory_configure_bank(1, 0, 16, memory_region(REGION_CPU1) + 0x10000, 0x4000);
 }
 
 
@@ -360,14 +380,13 @@ static DRIVER_INIT( starfigh )
 
 static DRIVER_INIT( sparkman )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	UINT8	*RAM	=	memory_region(machine, "maincpu");
-	size_t	size	=	memory_region_length(machine, "maincpu");
-	UINT8   *decrypt = 	auto_alloc_array(machine, UINT8, size);
+	UINT8	*RAM	=	memory_region(REGION_CPU1);
+	size_t	size	=	memory_region_length(REGION_CPU1);
+	UINT8   *decrypt = 	auto_malloc(size);
 	UINT8 x;
 	int i;
 
-	memory_set_decrypted_region(space, 0x0000, 0x7fff, decrypt);
+	memory_set_decrypted_region(0, 0x0000, 0x7fff, decrypt);
 
 	/* Address lines scrambling */
 	memcpy(decrypt, RAM, size);
@@ -418,7 +437,7 @@ static DRIVER_INIT( sparkman )
 			RAM[i] = BITSWAP8(RAM[i], 5,6,7,4,3,2,1,0) ^ 0x44;
 	}
 
-	memory_configure_bank(machine, 1, 0, 16, memory_region(machine, "maincpu") + 0x10000, 0x4000);
+	memory_configure_bank(1, 0, 16, memory_region(REGION_CPU1) + 0x10000, 0x4000);
 }
 
 /***************************************************************************
@@ -471,12 +490,12 @@ static READ8_HANDLER( hardhead_ip_r )
 {
 	switch (*hardhead_ip)
 	{
-		case 0:	return input_port_read(space->machine, "P1");
-		case 1:	return input_port_read(space->machine, "P2");
-		case 2:	return input_port_read(space->machine, "DSW1");
-		case 3:	return input_port_read(space->machine, "DSW2");
+		case 0:	return input_port_read_indexed(machine, 0);
+		case 1:	return input_port_read_indexed(machine, 1);
+		case 2:	return input_port_read_indexed(machine, 2);
+		case 3:	return input_port_read_indexed(machine, 3);
 		default:
-			logerror("CPU #0 - PC %04X: Unknown IP read: %02X\n",cpu_get_pc(space->cpu),*hardhead_ip);
+			logerror("CPU #0 - PC %04X: Unknown IP read: %02X\n",activecpu_get_pc(),*hardhead_ip);
 			return 0xff;
 	}
 }
@@ -490,8 +509,8 @@ static WRITE8_HANDLER( hardhead_bankswitch_w )
 {
 	int bank = data & 0x0f;
 
-	if (data & ~0xef) 	logerror("CPU #0 - PC %04X: unknown bank bits: %02X\n",cpu_get_pc(space->cpu),data);
-	memory_set_bank(space->machine, 1, bank);
+	if (data & ~0xef) 	logerror("CPU #0 - PC %04X: unknown bank bits: %02X\n",activecpu_get_pc(),data);
+	memory_set_bank(1, bank);
 }
 
 
@@ -503,32 +522,47 @@ static WRITE8_HANDLER( hardhead_bankswitch_w )
 */
 static WRITE8_HANDLER( hardhead_flipscreen_w )
 {
-	flip_screen_set(space->machine,     data & 0x04);
+	flip_screen_set(    data & 0x04);
 	coin_lockout_w ( 0,	data & 0x08);
 	coin_lockout_w ( 1,	data & 0x10);
 }
 
-static ADDRESS_MAP_START( hardhead_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x7fff) AM_ROM								// ROM
-	AM_RANGE(0x8000, 0xbfff) AM_ROMBANK(1)						// Banked ROM
-	AM_RANGE(0xc000, 0xd7ff) AM_RAM								// RAM
-	AM_RANGE(0xd800, 0xd9ff) AM_RAM_WRITE(paletteram_RRRRGGGGBBBBxxxx_be_w) AM_BASE(&paletteram)	// Palette
-	AM_RANGE(0xda00, 0xda00) AM_READWRITE(hardhead_ip_r, SMH_RAM) AM_BASE(&hardhead_ip)	// Input Port Select
-	AM_RANGE(0xda80, 0xda80) AM_READWRITE(soundlatch2_r, hardhead_bankswitch_w	)	// ROM Banking
-	AM_RANGE(0xdb00, 0xdb00) AM_WRITE(soundlatch_w			)	// To Sound CPU
-	AM_RANGE(0xdb80, 0xdb80) AM_WRITE(hardhead_flipscreen_w	)	// Flip Screen + Coin Lockout
-	AM_RANGE(0xdc00, 0xdc00) AM_NOP								// <- R (after bank select)
-	AM_RANGE(0xdc80, 0xdc80) AM_NOP								// <- R (after bank select)
-	AM_RANGE(0xdd00, 0xdd00) AM_NOP								// <- R (after ip select)
-	AM_RANGE(0xdd80, 0xddff) AM_READWRITE(hardhead_protection_r, hardhead_protection_w	)	// Protection
-	AM_RANGE(0xe000, 0xffff) AM_RAM_WRITE(suna8_spriteram_w) AM_BASE(&spriteram	)	// Sprites
+static ADDRESS_MAP_START( hardhead_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_READ(SMH_ROM				)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_READ(SMH_BANK1				)	// Banked ROM
+	AM_RANGE(0xc000, 0xd7ff) AM_READ(SMH_RAM				)	// RAM
+	AM_RANGE(0xd800, 0xd9ff) AM_READ(SMH_RAM				)	// Palette
+	AM_RANGE(0xda00, 0xda00) AM_READ(hardhead_ip_r			)	// Input Ports
+	AM_RANGE(0xda80, 0xda80) AM_READ(soundlatch2_r			)	// From Sound CPU
+	AM_RANGE(0xdd80, 0xddff) AM_READ(hardhead_protection_r	)	// Protection
+	AM_RANGE(0xe000, 0xffff) AM_READ(SMH_RAM				)	// Sprites
 ADDRESS_MAP_END
 
+static ADDRESS_MAP_START( hardhead_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_WRITE(SMH_ROM				)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_WRITE(SMH_ROM				)	// Banked ROM
+	AM_RANGE(0xc000, 0xd7ff) AM_WRITE(SMH_RAM				)	// RAM
+	AM_RANGE(0xd800, 0xd9ff) AM_WRITE(paletteram_RRRRGGGGBBBBxxxx_be_w) AM_BASE(&paletteram	)	// Palette
+	AM_RANGE(0xda00, 0xda00) AM_WRITE(SMH_RAM) AM_BASE(&hardhead_ip	)	// Input Port Select
+	AM_RANGE(0xda80, 0xda80) AM_WRITE(hardhead_bankswitch_w	)	// ROM Banking
+	AM_RANGE(0xdb00, 0xdb00) AM_WRITE(soundlatch_w			)	// To Sound CPU
+	AM_RANGE(0xdb80, 0xdb80) AM_WRITE(hardhead_flipscreen_w	)	// Flip Screen + Coin Lockout
+	AM_RANGE(0xdc00, 0xdc00) AM_WRITE(SMH_NOP				)	// <- R (after bank select)
+	AM_RANGE(0xdc80, 0xdc80) AM_WRITE(SMH_NOP				)	// <- R (after bank select)
+	AM_RANGE(0xdd00, 0xdd00) AM_WRITE(SMH_NOP				)	// <- R (after ip select)
+	AM_RANGE(0xdd80, 0xddff) AM_WRITE(hardhead_protection_w	)	// Protection
+	AM_RANGE(0xe000, 0xffff) AM_WRITE(suna8_spriteram_w) AM_BASE(&spriteram	)	// Sprites
+ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( hardhead_io_map, ADDRESS_SPACE_IO, 8 )
+static ADDRESS_MAP_START( hardhead_readport, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
 	AM_RANGE(0x00, 0x00) AM_READ(SMH_NOP	)	// ? IRQ Ack
 ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( hardhead_writeport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+ADDRESS_MAP_END
+
 
 /***************************************************************************
                                 Rough Ranger
@@ -546,11 +580,11 @@ static WRITE8_HANDLER( rranger_bankswitch_w )
 	int bank = data & 0x07;
 	if ((~data & 0x10) && (bank >= 4))	bank += 4;
 
-	if (data & ~0xf7) 	logerror("CPU #0 - PC %04X: unknown bank bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0xf7) 	logerror("CPU #0 - PC %04X: unknown bank bits: %02X\n",activecpu_get_pc(),data);
 
-	memory_set_bank(space->machine, 1, bank);
+	memory_set_bank(1, bank);
 
-	flip_screen_set(space->machine,     data & 0x20);
+	flip_screen_set(    data & 0x20);
 	coin_lockout_w ( 0,	data & 0x40);
 	coin_lockout_w ( 1,	data & 0x80);
 }
@@ -565,32 +599,45 @@ static WRITE8_HANDLER( rranger_bankswitch_w )
 */
 static READ8_HANDLER( rranger_soundstatus_r )
 {
-	soundlatch2_r(space, offset);
 	return 0x02;
 }
 
-static ADDRESS_MAP_START( rranger_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x7fff) AM_ROM								// ROM
-	AM_RANGE(0x8000, 0xbfff) AM_ROMBANK(1)						// Banked ROM
-	AM_RANGE(0xc000, 0xc000) AM_READWRITE(watchdog_reset_r, soundlatch_w)	// To Sound CPU
-	AM_RANGE(0xc002, 0xc002) AM_WRITE(rranger_bankswitch_w	)	// ROM Banking
-	AM_RANGE(0xc002, 0xc002) AM_READ_PORT("P1")					// P1 (Inputs)
-	AM_RANGE(0xc003, 0xc003) AM_READ_PORT("P2")					// P2
+static ADDRESS_MAP_START( rranger_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_READ(SMH_ROM				)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_READ(SMH_BANK1				)	// Banked ROM
+	AM_RANGE(0xc000, 0xc000) AM_READ(watchdog_reset_r		)	// Watchdog (Tested!)
+	AM_RANGE(0xc002, 0xc002) AM_READ(input_port_0_r		)	// P1 (Inputs)
+	AM_RANGE(0xc003, 0xc003) AM_READ(input_port_1_r		)	// P2
 	AM_RANGE(0xc004, 0xc004) AM_READ(rranger_soundstatus_r	)	// Latch Status?
-	AM_RANGE(0xc200, 0xc200) AM_NOP								// Protection?
-	AM_RANGE(0xc280, 0xc280) AM_WRITE(SMH_NOP				)	// ? NMI Ack
-	AM_RANGE(0xc280, 0xc280) AM_READ_PORT("DSW1")				// DSW 1
-	AM_RANGE(0xc2c0, 0xc2c0) AM_READ_PORT("DSW2")				// DSW 2
-	AM_RANGE(0xc600, 0xc7ff) AM_RAM_WRITE(paletteram_RRRRGGGGBBBBxxxx_be_w) AM_BASE(&paletteram)	// Palette
-	AM_RANGE(0xc800, 0xdfff) AM_RAM								// RAM
-	AM_RANGE(0xe000, 0xffff) AM_RAM_WRITE(suna8_spriteram_w) AM_BASE(&spriteram	)	// Sprites
+	AM_RANGE(0xc200, 0xc200) AM_READ(SMH_NOP				)	// Protection?
+	AM_RANGE(0xc280, 0xc280) AM_READ(input_port_2_r		)	// DSW 1
+	AM_RANGE(0xc2c0, 0xc2c0) AM_READ(input_port_3_r		)	// DSW 2
+	AM_RANGE(0xc600, 0xc7ff) AM_READ(SMH_RAM				)	// Palette
+	AM_RANGE(0xc800, 0xdfff) AM_READ(SMH_RAM				)	// RAM
+	AM_RANGE(0xe000, 0xffff) AM_READ(SMH_RAM				)	// Sprites
 ADDRESS_MAP_END
 
+static ADDRESS_MAP_START( rranger_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_WRITE(SMH_ROM				)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_WRITE(SMH_ROM				)	// Banked ROM
+	AM_RANGE(0xc000, 0xc000) AM_WRITE(soundlatch_w			)	// To Sound CPU
+	AM_RANGE(0xc002, 0xc002) AM_WRITE(rranger_bankswitch_w	)	// ROM Banking
+	AM_RANGE(0xc200, 0xc200) AM_WRITE(SMH_NOP				)	// Protection?
+	AM_RANGE(0xc280, 0xc280) AM_WRITE(SMH_NOP				)	// ? NMI Ack
+	AM_RANGE(0xc600, 0xc7ff) AM_WRITE(paletteram_RRRRGGGGBBBBxxxx_be_w) AM_BASE(&paletteram	)	// Palette
+	AM_RANGE(0xc800, 0xdfff) AM_WRITE(SMH_RAM				)	// RAM
+	AM_RANGE(0xe000, 0xffff) AM_WRITE(suna8_spriteram_w) AM_BASE(&spriteram	)	// Sprites
+ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( rranger_io_map, ADDRESS_SPACE_IO, 8 )
+static ADDRESS_MAP_START( rranger_readport, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
 	AM_RANGE(0x00, 0x00) AM_READ(SMH_NOP	)	// ? IRQ Ack
 ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( rranger_writeport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+ADDRESS_MAP_END
+
 
 /***************************************************************************
                                 Brick Zone
@@ -609,10 +656,10 @@ static READ8_HANDLER( brickzn_c140_r )
 static WRITE8_HANDLER( brickzn_palettebank_w )
 {
 	suna8_palettebank = (data >> 1) & 1;
-	if (data & ~0x02) 	logerror("CPU #0 - PC %04X: unknown palettebank bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0x02) 	logerror("CPU #0 - PC %04X: unknown palettebank bits: %02X\n",activecpu_get_pc(),data);
 
 	/* Also used as soundlatch - depending on c0c0? */
-	soundlatch_w(space,0,data);
+	soundlatch_w(machine,0,data);
 }
 
 /*
@@ -623,8 +670,8 @@ static WRITE8_HANDLER( brickzn_palettebank_w )
 static WRITE8_HANDLER( brickzn_spritebank_w )
 {
 	suna8_spritebank = (data >> 1) & 1;
-	if (data & ~0x03) 	logerror("CPU #0 - PC %04X: unknown spritebank bits: %02X\n",cpu_get_pc(space->cpu),data);
-	flip_screen_set(space->machine,  data & 0x01 );
+	if (data & ~0x03) 	logerror("CPU #0 - PC %04X: unknown spritebank bits: %02X\n",activecpu_get_pc(),data);
+	flip_screen_set( data & 0x01 );
 }
 
 static WRITE8_HANDLER( brickzn_unknown_w )
@@ -640,29 +687,45 @@ static WRITE8_HANDLER( brickzn_rombank_w )
 {
 	int bank = data & 0x0f;
 
-	if (data & ~0x0f) 	logerror("CPU #0 - PC %04X: unknown rom bank bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0x0f) 	logerror("CPU #0 - PC %04X: unknown rom bank bits: %02X\n",activecpu_get_pc(),data);
 
-	memory_set_bank(space->machine, 1, bank);
+	memory_set_bank(1, bank);
 	suna8_rombank = data;
 }
 
-static ADDRESS_MAP_START( brickzn_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x7fff) AM_ROM										// ROM
-	AM_RANGE(0x8000, 0xbfff) AM_ROMBANK(1)								// Banked ROM
+static ADDRESS_MAP_START( brickzn_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_READ(SMH_ROM					)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_READ(SMH_BANK1					)	// Banked ROM
+	AM_RANGE(0xc100, 0xc100) AM_READ(input_port_0_r			)	// P1 (Buttons)
+	AM_RANGE(0xc101, 0xc101) AM_READ(input_port_1_r			)	// P2
+	AM_RANGE(0xc102, 0xc102) AM_READ(input_port_2_r			)	// DSW 1
+	AM_RANGE(0xc103, 0xc103) AM_READ(input_port_3_r			)	// DSW 2
+	AM_RANGE(0xc108, 0xc108) AM_READ(input_port_4_r			)	// P1 (Analog)
+	AM_RANGE(0xc10c, 0xc10c) AM_READ(input_port_5_r			)	// P2
+	AM_RANGE(0xc140, 0xc140) AM_READ(brickzn_c140_r			)	// ???
+	AM_RANGE(0xc600, 0xc7ff) AM_READ(suna8_banked_paletteram_r	)	// Palette (Banked)
+	AM_RANGE(0xc800, 0xdfff) AM_READ(SMH_RAM					)	// RAM
+	AM_RANGE(0xe000, 0xffff) AM_READ(suna8_banked_spriteram_r	)	// Sprites (Banked)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( brickzn_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_WRITE(SMH_ROM						)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_WRITE(SMH_ROM						)	// Banked ROM
 	AM_RANGE(0xc040, 0xc040) AM_WRITE(brickzn_rombank_w				)	// ROM Bank
 	AM_RANGE(0xc060, 0xc060) AM_WRITE(brickzn_spritebank_w			)	// Sprite  RAM Bank + Flip Screen
 	AM_RANGE(0xc0a0, 0xc0a0) AM_WRITE(brickzn_palettebank_w			)	// Palette RAM Bank + ?
 	AM_RANGE(0xc0c0, 0xc0c0) AM_WRITE(brickzn_unknown_w				)	// ???
-	AM_RANGE(0xc100, 0xc100) AM_READ_PORT("P1")						// P1 (Buttons)
-	AM_RANGE(0xc101, 0xc101) AM_READ_PORT("P2")						// P2
-	AM_RANGE(0xc102, 0xc102) AM_READ_PORT("DSW1")					// DSW 1
-	AM_RANGE(0xc103, 0xc103) AM_READ_PORT("DSW2")					// DSW 2
-	AM_RANGE(0xc108, 0xc108) AM_READ_PORT("TRACK1")					// P1 (Analog)
-	AM_RANGE(0xc10c, 0xc10c) AM_READ_PORT("TRACK2")					// P2
-	AM_RANGE(0xc140, 0xc140) AM_READ(brickzn_c140_r)				// ???
-	AM_RANGE(0xc600, 0xc7ff) AM_READWRITE(suna8_banked_paletteram_r, brickzn_banked_paletteram_w)	// Palette (Banked)
-	AM_RANGE(0xc800, 0xdfff) AM_RAM									// RAM
-	AM_RANGE(0xe000, 0xffff) AM_READWRITE(suna8_banked_spriteram_r, suna8_banked_spriteram_w)	// Sprites (Banked)
+	AM_RANGE(0xc600, 0xc7ff) AM_WRITE(brickzn_banked_paletteram_w	)	// Palette (Banked)
+	AM_RANGE(0xc800, 0xdfff) AM_WRITE(SMH_RAM						)	// RAM
+	AM_RANGE(0xe000, 0xffff) AM_WRITE(suna8_banked_spriteram_w		)	// Sprites (Banked)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( brickzn_readport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( brickzn_writeport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
 ADDRESS_MAP_END
 
 
@@ -676,7 +739,7 @@ static UINT8 suna8_nmi_enable;
 static WRITE8_HANDLER( hardhea2_nmi_w )
 {
 	suna8_nmi_enable = data & 0x01;
-//  if (data & ~0x01)   logerror("CPU #0 - PC %04X: unknown nmi bits: %02X\n",cpu_get_pc(space->cpu),data);
+//  if (data & ~0x01)   logerror("CPU #0 - PC %04X: unknown nmi bits: %02X\n",activecpu_get_pc(),data);
 }
 
 /*
@@ -685,8 +748,8 @@ static WRITE8_HANDLER( hardhea2_nmi_w )
 */
 static WRITE8_HANDLER( hardhea2_flipscreen_w )
 {
-	flip_screen_set(space->machine, data & 0x01);
-	if (data & ~0x01) 	logerror("CPU #0 - PC %04X: unknown flipscreen bits: %02X\n",cpu_get_pc(space->cpu),data);
+	flip_screen_set(data & 0x01);
+	if (data & ~0x01) 	logerror("CPU #0 - PC %04X: unknown flipscreen bits: %02X\n",activecpu_get_pc(),data);
 }
 
 static WRITE8_HANDLER( hardhea2_leds_w )
@@ -694,7 +757,7 @@ static WRITE8_HANDLER( hardhea2_leds_w )
 	set_led_status(0, data & 0x01);
 	set_led_status(1, data & 0x02);
 	coin_counter_w(0, data & 0x04);
-	if (data & ~0x07)	logerror("CPU#0  - PC %06X: unknown leds bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0x07)	logerror("CPU#0  - PC %06X: unknown leds bits: %02X\n",activecpu_get_pc(),data);
 }
 
 /*
@@ -705,7 +768,7 @@ static WRITE8_HANDLER( hardhea2_leds_w )
 static WRITE8_HANDLER( hardhea2_spritebank_w )
 {
 	suna8_spritebank = (data >> 1) & 1;
-	if (data & ~0x02) 	logerror("CPU #0 - PC %04X: unknown spritebank bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0x02) 	logerror("CPU #0 - PC %04X: unknown spritebank bits: %02X\n",activecpu_get_pc(),data);
 }
 
 /*
@@ -716,9 +779,9 @@ static WRITE8_HANDLER( hardhea2_rombank_w )
 {
 	int bank = data & 0x0f;
 
-	if (data & ~0x0f) 	logerror("CPU #0 - PC %04X: unknown rom bank bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0x0f) 	logerror("CPU #0 - PC %04X: unknown rom bank bits: %02X\n",activecpu_get_pc(),data);
 
-	memory_set_bank(space->machine, 1, bank);
+	memory_set_bank(1, bank);
 	suna8_rombank = data;
 }
 
@@ -733,22 +796,30 @@ static WRITE8_HANDLER( hardhea2_spritebank_1_w )
 
 static WRITE8_HANDLER( hardhea2_rambank_0_w )
 {
-	memory_set_bank(space->machine, 2, 0);
+	memory_set_bank(2, 0);
 }
 static WRITE8_HANDLER( hardhea2_rambank_1_w )
 {
-	memory_set_bank(space->machine, 2, 1);
+	memory_set_bank(2, 1);
 }
 
 
-static ADDRESS_MAP_START( hardhea2_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x7fff) AM_ROM									// ROM
-	AM_RANGE(0x8000, 0xbfff) AM_ROMBANK(1)							// Banked ROM
-	AM_RANGE(0xc000, 0xc000) AM_READ_PORT("P1")						// P1 (Inputs)
-	AM_RANGE(0xc001, 0xc001) AM_READ_PORT("P2")						// P2
-	AM_RANGE(0xc002, 0xc002) AM_READ_PORT("DSW1")					// DSW 1
-	AM_RANGE(0xc003, 0xc003) AM_READ_PORT("DSW2")					// DSW 2
-	AM_RANGE(0xc080, 0xc080) AM_READ_PORT("BUTTONS")				// vblank?
+static ADDRESS_MAP_START( hardhea2_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_READ(SMH_ROM						)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_READ(SMH_BANK1						)	// Banked ROM
+	AM_RANGE(0xc000, 0xc000) AM_READ(input_port_0_r					)	// P1 (Inputs)
+	AM_RANGE(0xc001, 0xc001) AM_READ(input_port_1_r					)	// P2
+	AM_RANGE(0xc002, 0xc002) AM_READ(input_port_2_r					)	// DSW 1
+	AM_RANGE(0xc003, 0xc003) AM_READ(input_port_3_r					)	// DSW 2
+	AM_RANGE(0xc080, 0xc080) AM_READ(input_port_4_r					)	// vblank?
+	AM_RANGE(0xc600, 0xc7ff) AM_READ(SMH_RAM						)	// Palette (Banked??)
+	AM_RANGE(0xc800, 0xdfff) AM_READ(SMH_BANK2						)	// RAM (Banked?)
+	AM_RANGE(0xe000, 0xffff) AM_READ(suna8_banked_spriteram_r		)	// Sprites (Banked)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( hardhea2_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_WRITE(SMH_ROM					)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_WRITE(SMH_ROM					)	// Banked ROM
 	AM_RANGE(0xc200, 0xc200) AM_WRITE(hardhea2_spritebank_w		)	// Sprite RAM Bank
 	AM_RANGE(0xc280, 0xc280) AM_WRITE(hardhea2_rombank_w			)	// ROM Bank (?mirrored up to c2ff?)
 
@@ -776,9 +847,9 @@ static ADDRESS_MAP_START( hardhea2_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0xc533, 0xc533) AM_WRITE(hardhea2_rambank_0_w )
 	// Protection ***
 
-	AM_RANGE(0xc600, 0xc7ff) AM_RAM_WRITE(paletteram_RRRRGGGGBBBBxxxx_be_w) AM_BASE(&paletteram	)	// Palette (Banked??)
-	AM_RANGE(0xc800, 0xdfff) AM_RAMBANK(2)							// RAM (Banked?)
-	AM_RANGE(0xe000, 0xffff) AM_READWRITE(suna8_banked_spriteram_r, suna8_banked_spriteram_w)	// Sprites (Banked)
+	AM_RANGE(0xc600, 0xc7ff) AM_WRITE(paletteram_RRRRGGGGBBBBxxxx_be_w) AM_BASE(&paletteram	)	// Palette (Banked??)
+	AM_RANGE(0xc800, 0xdfff) AM_WRITE(SMH_BANK2					)	// RAM (Banked?)
+	AM_RANGE(0xe000, 0xffff) AM_WRITE(suna8_banked_spriteram_w	)	// Sprites (Banked)
 ADDRESS_MAP_END
 
 
@@ -790,7 +861,7 @@ static UINT8 spritebank_latch;
 static WRITE8_HANDLER( starfigh_spritebank_latch_w )
 {
 	spritebank_latch = (data >> 2) & 1;
-	if (data & ~0x04) 	logerror("CPU #0 - PC %04X: unknown spritebank bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0x04) 	logerror("CPU #0 - PC %04X: unknown spritebank bits: %02X\n",activecpu_get_pc(),data);
 }
 
 static WRITE8_HANDLER( starfigh_spritebank_w )
@@ -798,22 +869,38 @@ static WRITE8_HANDLER( starfigh_spritebank_w )
 	suna8_spritebank = spritebank_latch;
 }
 
-static ADDRESS_MAP_START( starfigh_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x7fff) AM_ROM										// ROM
-	AM_RANGE(0x8000, 0xbfff) AM_ROMBANK(1)								// Banked ROM
-	AM_RANGE(0xc000, 0xc000) AM_READ_PORT("P1")						// P1 (Inputs)
-	AM_RANGE(0xc001, 0xc001) AM_READ_PORT("P2")						// P2
-	AM_RANGE(0xc002, 0xc002) AM_READ_PORT("DSW1")					// DSW 1
-	AM_RANGE(0xc003, 0xc003) AM_READ_PORT("DSW2")					// DSW 2
+static ADDRESS_MAP_START( starfigh_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_READ(SMH_ROM					)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_READ(SMH_BANK1					)	// Banked ROM
+	AM_RANGE(0xc000, 0xc000) AM_READ(input_port_0_r			)	// P1 (Inputs)
+	AM_RANGE(0xc001, 0xc001) AM_READ(input_port_1_r			)	// P2
+	AM_RANGE(0xc002, 0xc002) AM_READ(input_port_2_r			)	// DSW 1
+	AM_RANGE(0xc003, 0xc003) AM_READ(input_port_3_r			)	// DSW 2
+	AM_RANGE(0xc600, 0xc7ff) AM_READ(suna8_banked_paletteram_r	)	// Palette (Banked??)
+	AM_RANGE(0xc800, 0xdfff) AM_READ(SMH_RAM					)	// RAM
+	AM_RANGE(0xe000, 0xffff) AM_READ(suna8_banked_spriteram_r	)	// Sprites (Banked)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( starfigh_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_WRITE(SMH_ROM						)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_WRITE(SMH_ROM						)	// Banked ROM
 	AM_RANGE(0xc200, 0xc200) AM_WRITE(starfigh_spritebank_w			)	// Sprite RAM Bank
 	AM_RANGE(0xc380, 0xc3ff) AM_WRITE(starfigh_spritebank_latch_w	)	// Sprite RAM Bank
 	AM_RANGE(0xc280, 0xc280) AM_WRITE(hardhea2_rombank_w			)	// ROM Bank (?mirrored up to c2ff?)
 	AM_RANGE(0xc300, 0xc300) AM_WRITE(hardhea2_flipscreen_w			)	// Flip Screen
 	AM_RANGE(0xc400, 0xc400) AM_WRITE(hardhea2_leds_w				)	// Leds + Coin Counter
 	AM_RANGE(0xc500, 0xc500) AM_WRITE(soundlatch_w					)	// To Sound CPU
-	AM_RANGE(0xc600, 0xc7ff) AM_READWRITE(suna8_banked_paletteram_r, paletteram_RRRRGGGGBBBBxxxx_be_w) AM_BASE(&paletteram	)	// Palette (Banked??)
-	AM_RANGE(0xc800, 0xdfff) AM_RAM									// RAM
-	AM_RANGE(0xe000, 0xffff) AM_READWRITE(suna8_banked_spriteram_r, suna8_banked_spriteram_w)	// Sprites (Banked)
+	AM_RANGE(0xc600, 0xc7ff) AM_WRITE(paletteram_RRRRGGGGBBBBxxxx_be_w) AM_BASE(&paletteram	)	// Palette (Banked??)
+	AM_RANGE(0xc800, 0xdfff) AM_WRITE(SMH_RAM						)	// RAM
+	AM_RANGE(0xe000, 0xffff) AM_WRITE(suna8_banked_spriteram_w		)	// Sprites (Banked)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( starfigh_readport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( starfigh_writeport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
 ADDRESS_MAP_END
 
 
@@ -825,7 +912,7 @@ ADDRESS_MAP_END
 static WRITE8_HANDLER( sparkman_nmi_w )
 {
 	suna8_nmi_enable = data & 0x01;
-	if (data & ~0x01) 	logerror("CPU #0 - PC %04X: unknown nmi bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0x01) 	logerror("CPU #0 - PC %04X: unknown nmi bits: %02X\n",activecpu_get_pc(),data);
 }
 
 /*
@@ -834,8 +921,8 @@ static WRITE8_HANDLER( sparkman_nmi_w )
 */
 static WRITE8_HANDLER( sparkman_flipscreen_w )
 {
-	flip_screen_set(space->machine, data & 0x01);
-	if (data & ~0x01) 	logerror("CPU #0 - PC %04X: unknown flipscreen bits: %02X\n",cpu_get_pc(space->cpu),data);
+	flip_screen_set(data & 0x01);
+	if (data & ~0x01) 	logerror("CPU #0 - PC %04X: unknown flipscreen bits: %02X\n",activecpu_get_pc(),data);
 }
 
 static WRITE8_HANDLER( sparkman_leds_w )
@@ -843,7 +930,7 @@ static WRITE8_HANDLER( sparkman_leds_w )
 	set_led_status(0, data & 0x01);
 	set_led_status(1, data & 0x02);
 	coin_counter_w(0, data & 0x04);
-	if (data & ~0x07)	logerror("CPU#0  - PC %06X: unknown leds bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0x07)	logerror("CPU#0  - PC %06X: unknown leds bits: %02X\n",activecpu_get_pc(),data);
 }
 
 /*
@@ -854,7 +941,7 @@ static WRITE8_HANDLER( sparkman_leds_w )
 static WRITE8_HANDLER( sparkman_spritebank_w )
 {
 	suna8_spritebank = (data >> 1) & 1;
-	if (data & ~0x02) 	logerror("CPU #0 - PC %04X: unknown spritebank bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0x02) 	logerror("CPU #0 - PC %04X: unknown spritebank bits: %02X\n",activecpu_get_pc(),data);
 }
 
 /*
@@ -865,35 +952,43 @@ static WRITE8_HANDLER( sparkman_rombank_w )
 {
 	int bank = data & 0x0f;
 
-	if (data & ~0x0f) 	logerror("CPU #0 - PC %04X: unknown rom bank bits: %02X\n",cpu_get_pc(space->cpu),data);
+	if (data & ~0x0f) 	logerror("CPU #0 - PC %04X: unknown rom bank bits: %02X\n",activecpu_get_pc(),data);
 
-	memory_set_bank(space->machine, 1, bank);
+	memory_set_bank(1, bank);
 	suna8_rombank = data;
 }
 
 static READ8_HANDLER( sparkman_c0a3_r )
 {
-	return (video_screen_get_frame_number(space->machine->primary_screen) & 1) ? 0x80 : 0;
+	return (video_screen_get_frame_number(machine->primary_screen) & 1) ? 0x80 : 0;
 }
 
-static ADDRESS_MAP_START( sparkman_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x7fff) AM_ROM									// ROM
-	AM_RANGE(0x8000, 0xbfff) AM_ROMBANK(1)							// Banked ROM
-	AM_RANGE(0xc000, 0xc000) AM_READ_PORT("P1")						// P1 (Inputs)
-	AM_RANGE(0xc001, 0xc001) AM_READ_PORT("P2")						// P2
-	AM_RANGE(0xc002, 0xc002) AM_READ_PORT("DSW1")					// DSW 1
-	AM_RANGE(0xc003, 0xc003) AM_READ_PORT("DSW2")					// DSW 2
-	AM_RANGE(0xc080, 0xc080) AM_READ_PORT("BUTTONS")				// Buttons
+static ADDRESS_MAP_START( sparkman_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_READ(SMH_ROM					)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_READ(SMH_BANK1					)	// Banked ROM
+	AM_RANGE(0xc000, 0xc000) AM_READ(input_port_0_r			)	// P1 (Inputs)
+	AM_RANGE(0xc001, 0xc001) AM_READ(input_port_1_r			)	// P2
+	AM_RANGE(0xc002, 0xc002) AM_READ(input_port_2_r			)	// DSW 1
+	AM_RANGE(0xc003, 0xc003) AM_READ(input_port_3_r			)	// DSW 2
+	AM_RANGE(0xc080, 0xc080) AM_READ(input_port_4_r			)	// Buttons
 	AM_RANGE(0xc0a3, 0xc0a3) AM_READ(sparkman_c0a3_r			)	// ???
+	AM_RANGE(0xc600, 0xc7ff) AM_READ(SMH_RAM					)	// Palette (Banked??)
+	AM_RANGE(0xc800, 0xdfff) AM_READ(SMH_RAM					)	// RAM
+	AM_RANGE(0xe000, 0xffff) AM_READ(suna8_banked_spriteram_r	)	// Sprites (Banked)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( sparkman_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_WRITE(SMH_ROM					)	// ROM
+	AM_RANGE(0x8000, 0xbfff) AM_WRITE(SMH_ROM					)	// Banked ROM
 	AM_RANGE(0xc200, 0xc200) AM_WRITE(sparkman_spritebank_w		)	// Sprite RAM Bank
 	AM_RANGE(0xc280, 0xc280) AM_WRITE(sparkman_rombank_w		)	// ROM Bank (?mirrored up to c2ff?)
 	AM_RANGE(0xc300, 0xc300) AM_WRITE(sparkman_flipscreen_w		)	// Flip Screen
 	AM_RANGE(0xc380, 0xc380) AM_WRITE(sparkman_nmi_w			)	// ? NMI related ?
 	AM_RANGE(0xc400, 0xc400) AM_WRITE(sparkman_leds_w			)	// Leds + Coin Counter
 	AM_RANGE(0xc500, 0xc500) AM_WRITE(soundlatch_w				)	// To Sound CPU
-	AM_RANGE(0xc600, 0xc7ff) AM_RAM_WRITE(paletteram_RRRRGGGGBBBBxxxx_be_w) AM_BASE(&paletteram	)	// Palette (Banked??)
-	AM_RANGE(0xc800, 0xdfff) AM_RAM									// RAM
-	AM_RANGE(0xe000, 0xffff) AM_READWRITE(suna8_banked_spriteram_r, suna8_banked_spriteram_w	)	// Sprites (Banked)
+	AM_RANGE(0xc600, 0xc7ff) AM_WRITE(paletteram_RRRRGGGGBBBBxxxx_be_w) AM_BASE(&paletteram	)	// Palette (Banked??)
+	AM_RANGE(0xc800, 0xdfff) AM_WRITE(SMH_RAM					)	// RAM
+	AM_RANGE(0xe000, 0xffff) AM_WRITE(suna8_banked_spriteram_w	)	// Sprites (Banked)
 ADDRESS_MAP_END
 
 
@@ -909,34 +1004,60 @@ ADDRESS_MAP_END
                                 Hard Head
 ***************************************************************************/
 
-static ADDRESS_MAP_START( hardhead_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x7fff) AM_ROM	// ROM
-	AM_RANGE(0xa000, 0xa001) AM_DEVREADWRITE("ym", ym3812_r, ym3812_w)
-	AM_RANGE(0xa002, 0xa003) AM_DEVWRITE("ay", ay8910_address_data_w		)
-	AM_RANGE(0xc000, 0xc7ff) AM_RAM	// RAM
-	AM_RANGE(0xc800, 0xc800) AM_DEVREAD("ym", ym3812_status_port_r)	// ? unsure
-	AM_RANGE(0xd000, 0xd000) AM_WRITE(soundlatch2_w				)	//
+static ADDRESS_MAP_START( hardhead_sound_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_READ(SMH_ROM					)	// ROM
+	AM_RANGE(0xc000, 0xc7ff) AM_READ(SMH_RAM					)	// RAM
+	AM_RANGE(0xc800, 0xc800) AM_READ(YM3812_status_port_0_r 	)	// ? unsure
 	AM_RANGE(0xd800, 0xd800) AM_READ(soundlatch_r				)	// From Main CPU
 ADDRESS_MAP_END
 
+static ADDRESS_MAP_START( hardhead_sound_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_WRITE(SMH_ROM					)	// ROM
+	AM_RANGE(0xc000, 0xc7ff) AM_WRITE(SMH_RAM					)	// RAM
+	AM_RANGE(0xd000, 0xd000) AM_WRITE(soundlatch2_w				)	//
+	AM_RANGE(0xa000, 0xa000) AM_WRITE(YM3812_control_port_0_w	)	// YM3812
+	AM_RANGE(0xa001, 0xa001) AM_WRITE(YM3812_write_port_0_w		)
+	AM_RANGE(0xa002, 0xa002) AM_WRITE(AY8910_control_port_0_w	)	// AY8910
+	AM_RANGE(0xa003, 0xa003) AM_WRITE(AY8910_write_port_0_w		)
+ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( hardhead_sound_io_map, ADDRESS_SPACE_IO, 8 )
+static ADDRESS_MAP_START( hardhead_sound_readport, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
 	AM_RANGE(0x01, 0x01) AM_READ(SMH_NOP	)	// ? IRQ Ack
 ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( hardhead_sound_writeport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+ADDRESS_MAP_END
+
 
 
 /***************************************************************************
                                 Rough Ranger
 ***************************************************************************/
 
-static ADDRESS_MAP_START( rranger_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x7fff) AM_ROM	// ROM
-	AM_RANGE(0xa000, 0xa001) AM_DEVWRITE("ym1", ym2203_w			)	// Samples + Music
-	AM_RANGE(0xa002, 0xa003) AM_DEVWRITE("ym2", ym2203_w			)	// Music + FX
-	AM_RANGE(0xc000, 0xc7ff) AM_RAM	// RAM
-	AM_RANGE(0xd000, 0xd000) AM_WRITE(soundlatch2_w				)	// To Sound CPU
+static ADDRESS_MAP_START( rranger_sound_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_READ(SMH_ROM					)	// ROM
+	AM_RANGE(0xc000, 0xc7ff) AM_READ(SMH_RAM					)	// RAM
 	AM_RANGE(0xd800, 0xd800) AM_READ(soundlatch_r				)	// From Main CPU
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( rranger_sound_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x7fff) AM_WRITE(SMH_ROM					)	// ROM
+	AM_RANGE(0xc000, 0xc7ff) AM_WRITE(SMH_RAM					)	// RAM
+	AM_RANGE(0xd000, 0xd000) AM_WRITE(soundlatch2_w				)	//
+	AM_RANGE(0xa000, 0xa000) AM_WRITE(YM2203_control_port_0_w	)	// YM2203
+	AM_RANGE(0xa001, 0xa001) AM_WRITE(YM2203_write_port_0_w		)
+	AM_RANGE(0xa002, 0xa002) AM_WRITE(YM2203_control_port_1_w	)	// AY8910
+	AM_RANGE(0xa003, 0xa003) AM_WRITE(YM2203_write_port_1_w		)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( rranger_sound_readport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( rranger_sound_writeport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
 ADDRESS_MAP_END
 
 
@@ -944,35 +1065,56 @@ ADDRESS_MAP_END
                                 Brick Zone
 ***************************************************************************/
 
-static ADDRESS_MAP_START( brickzn_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xbfff) AM_ROM	// ROM
-	AM_RANGE(0xc000, 0xc001) AM_DEVWRITE("ym", ym3812_w	)
-	AM_RANGE(0xc002, 0xc003) AM_DEVWRITE("ay", ay8910_address_data_w		)
-	AM_RANGE(0xe000, 0xe7ff) AM_RAM	// RAM
-	AM_RANGE(0xf000, 0xf000) AM_WRITE(soundlatch2_w				)	// To PCM CPU
+static ADDRESS_MAP_START( brickzn_sound_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xbfff) AM_READ(SMH_ROM					)	// ROM
+	AM_RANGE(0xe000, 0xe7ff) AM_READ(SMH_RAM					)	// RAM
 	AM_RANGE(0xf800, 0xf800) AM_READ(soundlatch_r				)	// From Main CPU
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( brickzn_sound_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xbfff) AM_WRITE(SMH_ROM					)	// ROM
+	AM_RANGE(0xc000, 0xc000) AM_WRITE(YM3812_control_port_0_w	)	// YM3812
+	AM_RANGE(0xc001, 0xc001) AM_WRITE(YM3812_write_port_0_w		)
+	AM_RANGE(0xc002, 0xc002) AM_WRITE(AY8910_control_port_0_w	)	// AY8910
+	AM_RANGE(0xc003, 0xc003) AM_WRITE(AY8910_write_port_0_w		)
+	AM_RANGE(0xe000, 0xe7ff) AM_WRITE(SMH_RAM					)	// RAM
+	AM_RANGE(0xf000, 0xf000) AM_WRITE(soundlatch2_w				)	// To PCM CPU
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( brickzn_sound_readport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( brickzn_sound_writeport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
 ADDRESS_MAP_END
 
 
 /* PCM Z80 , 4 DACs (4 bits per sample), NO RAM !! */
 
-static ADDRESS_MAP_START( brickzn_pcm_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xffff) AM_ROM	// ROM
+static ADDRESS_MAP_START( brickzn_pcm_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xffff) AM_READ(SMH_ROM	)	// ROM
+ADDRESS_MAP_END
+static ADDRESS_MAP_START( brickzn_pcm_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xffff) AM_WRITE(SMH_ROM	)	// ROM
 ADDRESS_MAP_END
 
 
 static WRITE8_HANDLER( brickzn_pcm_w )
 {
-	static const char *const dacs[] = { "dac1", "dac2", "dac3", "dac4" };
-	dac_signed_data_w( devtag_get_device(space->machine, dacs[offset & 3]), (data & 0xf) * 0x11 );
+	DAC_signed_data_w( offset, (data & 0xf) * 0x11 );
 }
 
-
-static ADDRESS_MAP_START( brickzn_pcm_io_map, ADDRESS_SPACE_IO, 8 )
+static ADDRESS_MAP_START( brickzn_pcm_readport, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
 	AM_RANGE(0x00, 0x00) AM_READ(soundlatch2_r		)	// From Sound CPU
-	AM_RANGE(0x00, 0x03) AM_WRITE(brickzn_pcm_w		)	// 4 x DAC
 ADDRESS_MAP_END
+static ADDRESS_MAP_START( brickzn_pcm_writeport, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0x00, 0x03) AM_WRITE(brickzn_pcm_w			)	// 4 x DAC
+ADDRESS_MAP_END
+
+
 
 /***************************************************************************
 
@@ -998,13 +1140,13 @@ ADDRESS_MAP_END
 
 static INPUT_PORTS_START( hardhead )
 
-	PORT_START("P1")	// Player 1 - $da00 (ip = 0)
+	PORT_START_TAG("IN0")	// Player 1 - $da00 (ip = 0)
 	JOY(1)
 
-	PORT_START("P2")	// Player 2 - $da00 (ip = 1)
+	PORT_START_TAG("IN1")	// Player 2 - $da00 (ip = 1)
 	JOY(2)
 
-	PORT_START("DSW1")	// DSW 1 - $da00 (ip = 2)
+	PORT_START_TAG("IN2")	// DSW 1 - $da00 (ip = 2)
 	PORT_DIPNAME( 0x01, 0x00, DEF_STR( Demo_Sounds ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1030,7 +1172,7 @@ static INPUT_PORTS_START( hardhead )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW2") //DSW 2 - $da00 (ip = 3)
+	PORT_START_TAG("IN3") //DSW 2 - $da00 (ip = 3)
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Flip_Screen ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1062,13 +1204,13 @@ INPUT_PORTS_END
 
 static INPUT_PORTS_START( rranger )
 
-	PORT_START("P1")	// Player 1 - $c002
+	PORT_START_TAG("IN0")	// Player 1 - $c002
 	JOY(1)
 
-	PORT_START("P2") // Player 2 - $c003
+	PORT_START_TAG("IN1") // Player 2 - $c003
 	JOY(2)
 
-	PORT_START("DSW1") //DSW 1 - $c280
+	PORT_START_TAG("IN2") //DSW 1 - $c280
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 5C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 4C_1C ) )
@@ -1093,7 +1235,7 @@ static INPUT_PORTS_START( rranger )
 	PORT_DIPSETTING(    0x40, DEF_STR( Harder ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Hardest ) )
 
-	PORT_START("DSW2") // DSW 2 - $c2c0
+	PORT_START_TAG("IN3") // DSW 2 - $c2c0
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Flip_Screen ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1127,13 +1269,13 @@ INPUT_PORTS_END
 
 static INPUT_PORTS_START( brickzn )
 
-	PORT_START("P1") // Player 1 - $c100
+	PORT_START_TAG("IN0") // Player 1 - $c100
 	JOY(1)
 
-	PORT_START("P2") // Player 2 - $c101
+	PORT_START_TAG("IN1") // Player 2 - $c101
 	JOY(2)
 
-	PORT_START("DSW1") // DSW 1 - $c102
+	PORT_START_TAG("IN2") // DSW 1 - $c102
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coinage ) )	// rom 38:b840
 	PORT_DIPSETTING(    0x00, DEF_STR( 5C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 4C_1C ) )
@@ -1160,7 +1302,7 @@ static INPUT_PORTS_START( brickzn )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW2") // DSW 2 - $c103
+	PORT_START_TAG("IN3") // DSW 2 - $c103
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Flip_Screen ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1185,10 +1327,10 @@ static INPUT_PORTS_START( brickzn )
 	PORT_DIPSETTING(    0x40, "4" )
 	PORT_DIPSETTING(    0x00, "5" )
 
-	PORT_START("TRACK1") // Player 1 - $c108
+	PORT_START_TAG("IN4") // Player 1 - $c108
 	PORT_BIT( 0xff, 0x00, IPT_TRACKBALL_X ) PORT_SENSITIVITY(50) PORT_KEYDELTA(0) PORT_REVERSE
 
-	PORT_START("TRACK2") // Player 2 - $c10c
+	PORT_START_TAG("IN5") // Player 2 - $c10c
 	PORT_BIT( 0xff, 0x00, IPT_TRACKBALL_X ) PORT_SENSITIVITY(50) PORT_KEYDELTA(0) PORT_REVERSE
 
 INPUT_PORTS_END
@@ -1200,13 +1342,13 @@ INPUT_PORTS_END
 
 static INPUT_PORTS_START( hardhea2 )
 
-	PORT_START("P1") // Player 1 - $c000
+	PORT_START_TAG("IN0") // Player 1 - $c000
 	JOY(1)
 
-	PORT_START("P2") // Player 2 - $c001
+	PORT_START_TAG("IN1") // Player 2 - $c001
 	JOY(2)
 
-	PORT_START("DSW1") // DSW 1 - $c002
+	PORT_START_TAG("IN2") // DSW 1 - $c002
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 5C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 4C_1C ) )
@@ -1230,7 +1372,7 @@ static INPUT_PORTS_START( hardhea2 )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW2") // DSW 2 - $c003
+	PORT_START_TAG("IN3") // DSW 2 - $c003
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Flip_Screen ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1255,7 +1397,7 @@ static INPUT_PORTS_START( hardhea2 )
 	PORT_DIPSETTING(    0x40, "4" )
 	PORT_DIPSETTING(    0x00, "5" )
 
-	PORT_START("BUTTONS") // Buttons - $c080
+	PORT_START_TAG("IN4") // Buttons - $c080
 	PORT_BIT(  0x01, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 	PORT_BIT(  0x02, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 	PORT_BIT(  0x04, IP_ACTIVE_LOW,  IPT_UNKNOWN )
@@ -1274,13 +1416,13 @@ INPUT_PORTS_END
 
 static INPUT_PORTS_START( sparkman )
 
-	PORT_START("P1") // Player 1 - $c000
+	PORT_START_TAG("IN0") // Player 1 - $c000
 	JOY(1)
 
-	PORT_START("P2") // Player 2 - $c001
+	PORT_START_TAG("IN1") // Player 2 - $c001
 	JOY(2)
 
-	PORT_START("DSW1") // DSW 1 - $c002
+	PORT_START_TAG("IN2") // DSW 1 - $c002
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 5C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 4C_1C ) )
@@ -1304,7 +1446,7 @@ static INPUT_PORTS_START( sparkman )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW2") // DSW 2 - $c003
+	PORT_START_TAG("IN3") // DSW 2 - $c003
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Flip_Screen ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1329,7 +1471,7 @@ static INPUT_PORTS_START( sparkman )
 	PORT_DIPSETTING(    0x40, "4" )
 	PORT_DIPSETTING(    0x00, "5" )
 
-	PORT_START("BUTTONS") // Buttons - $c080
+	PORT_START_TAG("IN4") // Buttons - $c080
 	PORT_BIT(  0x01, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(1)
 	PORT_BIT(  0x02, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT(  0x04, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -1363,7 +1505,7 @@ static const gfx_layout layout_8x8x4 =
 };
 
 static GFXDECODE_START( suna8 )
-	GFXDECODE_ENTRY( "gfx1", 0, layout_8x8x4, 0, 16 ) // [0] Sprites
+	GFXDECODE_ENTRY( REGION_GFX1, 0, layout_8x8x4, 0, 16 ) // [0] Sprites
 GFXDECODE_END
 
 
@@ -1376,9 +1518,9 @@ GFXDECODE_END
 
 ***************************************************************************/
 
-static void soundirq(const device_config *device, int state)
+static void soundirq(int state)
 {
-	cputag_set_input_line(device->machine, "audiocpu", 0, state);
+	cpunum_set_input_line(Machine, 1, 0, state);
 }
 
 /* In games with only 2 CPUs, port A&B of the AY8910 are used
@@ -1390,17 +1532,17 @@ static void soundirq(const device_config *device, int state)
 
 /* 1 x 24 MHz crystal */
 
-static const ay8910_interface hardhead_ay8910_interface =
+static const struct AY8910interface hardhead_ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_DEVICE_HANDLER("samples", suna8_play_samples_w),
-	DEVCB_DEVICE_HANDLER("samples", suna8_samples_number_w)
+	NULL,
+	NULL,
+	suna8_play_samples_w,
+	suna8_samples_number_w
 };
 
-static const samples_interface suna8_samples_interface =
+static const struct Samplesinterface suna8_samples_interface =
 {
 	1,
 	NULL,
@@ -1410,18 +1552,19 @@ static const samples_interface suna8_samples_interface =
 static MACHINE_DRIVER_START( hardhead )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, SUNA8_MASTER_CLOCK / 4)			/* ? */
-	MDRV_CPU_PROGRAM_MAP(hardhead_map)
-	MDRV_CPU_IO_MAP(hardhead_io_map)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)	/* No NMI */
+	MDRV_CPU_ADD(Z80, 24000000 / 4)			/* ? */
+	MDRV_CPU_PROGRAM_MAP(hardhead_readmem,hardhead_writemem)
+	MDRV_CPU_IO_MAP(hardhead_readport,hardhead_writeport)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)	/* No NMI */
 
-	MDRV_CPU_ADD("audiocpu", Z80, SUNA8_MASTER_CLOCK / 4)					/* ? */
-	MDRV_CPU_PROGRAM_MAP(hardhead_sound_map)
-	MDRV_CPU_IO_MAP(hardhead_sound_io_map)
+	MDRV_CPU_ADD(Z80, 24000000 / 4)
+	/* audio CPU */					/* ? */
+	MDRV_CPU_PROGRAM_MAP(hardhead_sound_readmem,hardhead_sound_writemem)
+	MDRV_CPU_IO_MAP(hardhead_sound_readport,hardhead_sound_writeport)
 	MDRV_CPU_VBLANK_INT_HACK(irq0_line_hold,4)	/* No NMI */
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1435,21 +1578,21 @@ static MACHINE_DRIVER_START( hardhead )
 	MDRV_VIDEO_UPDATE(suna8)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("ym", YM3812, SUNA8_MASTER_CLOCK / 8)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(YM3812, 4000000)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.0)
 
-	MDRV_SOUND_ADD("ay", AY8910, SUNA8_MASTER_CLOCK / 16)
+	MDRV_SOUND_ADD(AY8910, 24000000 / 16)
 	MDRV_SOUND_CONFIG(hardhead_ay8910_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.30)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.30)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.30)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.30)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(suna8_samples_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.50)
 MACHINE_DRIVER_END
 
 
@@ -1460,33 +1603,23 @@ MACHINE_DRIVER_END
 
 /* 1 x 24 MHz crystal */
 
-static const ym2203_interface rranger_ym2203_interface =
-{
-	{
-	AY8910_LEGACY_OUTPUT,
-	AY8910_DEFAULT_LOADS,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_DEVICE_HANDLER("samples", rranger_play_samples_w),
-	DEVCB_DEVICE_HANDLER("samples", suna8_samples_number_w),
-	}
-};
-
 /* 2203 + 8910 */
 static MACHINE_DRIVER_START( rranger )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, SUNA8_MASTER_CLOCK / 4)					/* ? */
-	MDRV_CPU_PROGRAM_MAP(rranger_map)
-	MDRV_CPU_IO_MAP(rranger_io_map)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)	/* IRQ & NMI ! */
+	MDRV_CPU_ADD(Z80, 24000000 / 4)					/* ? */
+	MDRV_CPU_PROGRAM_MAP(rranger_readmem,rranger_writemem)
+	MDRV_CPU_IO_MAP(rranger_readport,rranger_writeport)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)	/* IRQ & NMI ! */
 
-	MDRV_CPU_ADD("audiocpu", Z80, SUNA8_MASTER_CLOCK / 4)					/* ? */
-	MDRV_CPU_PROGRAM_MAP(rranger_sound_map)
+	MDRV_CPU_ADD(Z80, 24000000 / 4)
+	/* audio CPU */					/* ? */
+	MDRV_CPU_PROGRAM_MAP(rranger_sound_readmem,rranger_sound_writemem)
+	MDRV_CPU_IO_MAP(rranger_sound_readport,rranger_sound_writeport)
 	MDRV_CPU_VBLANK_INT_HACK(irq0_line_hold,4)	/* NMI = retn */
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1500,21 +1633,15 @@ static MACHINE_DRIVER_START( rranger )
 	MDRV_VIDEO_UPDATE(suna8)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("ym1", YM2203, SUNA8_MASTER_CLOCK / 6)
-	MDRV_SOUND_CONFIG(rranger_ym2203_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.90)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.90)
+	MDRV_SOUND_ADD(YM2203, 4000000)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.50)
 
-	MDRV_SOUND_ADD("ym2", YM2203, SUNA8_MASTER_CLOCK / 6)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.90)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.90)
-
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
-	MDRV_SOUND_CONFIG(suna8_samples_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.50)
+	MDRV_SOUND_ADD(YM2203, 4000000)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.50)
 MACHINE_DRIVER_END
 
 
@@ -1524,34 +1651,38 @@ MACHINE_DRIVER_END
 
 /* 1 x 24 MHz crystal */
 
-static const ym3812_interface brickzn_ym3812_interface =
+static const struct YM3812interface brickzn_ym3812_interface =
 {
 	soundirq	/* IRQ Line */
 };
 
 static INTERRUPT_GEN( brickzn_interrupt )
 {
-	if (cpu_getiloops(device)) cpu_set_input_line(device, INPUT_LINE_NMI, PULSE_LINE);
-	else				 cpu_set_input_line(device, 0, HOLD_LINE);
+	if (cpu_getiloops()) cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
+	else				 cpunum_set_input_line(machine, 0, 0, HOLD_LINE);
 }
 
 static MACHINE_DRIVER_START( brickzn )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, SUNA8_MASTER_CLOCK / 4)		/* SUNA PROTECTION BLOCK */
-	MDRV_CPU_PROGRAM_MAP(brickzn_map)
+	MDRV_CPU_ADD_TAG("main", Z80, 24000000 / 4)		/* SUNA PROTECTION BLOCK */
+	MDRV_CPU_PROGRAM_MAP(brickzn_readmem,brickzn_writemem)
+	MDRV_CPU_IO_MAP(brickzn_readport,brickzn_writeport)
 //  MDRV_CPU_VBLANK_INT_HACK(brickzn_interrupt, 2)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)	// nmi breaks ramtest but is needed!
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)	// nmi breaks ramtest but is needed!
 
-	MDRV_CPU_ADD("audiocpu", Z80, SUNA8_MASTER_CLOCK / 4)	/* Z0840006PSC */
-	MDRV_CPU_PROGRAM_MAP(brickzn_sound_map)
+	MDRV_CPU_ADD_TAG("sound", Z80, 24000000 / 4)	/* Z0840006PSC */
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP(brickzn_sound_readmem,brickzn_sound_writemem)
+	MDRV_CPU_IO_MAP(brickzn_sound_readport,brickzn_sound_writeport)
 
-	MDRV_CPU_ADD("pcm", Z80, SUNA8_MASTER_CLOCK / 4)	/* Z0840006PSC */
-	MDRV_CPU_PROGRAM_MAP(brickzn_pcm_map)
-	MDRV_CPU_IO_MAP(brickzn_pcm_io_map)
+	MDRV_CPU_ADD_TAG("pcm", Z80, 24000000 / 4)	/* Z0840006PSC */
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP(brickzn_pcm_readmem,brickzn_pcm_writemem)
+	MDRV_CPU_IO_MAP(brickzn_pcm_readport,brickzn_pcm_writeport)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)	// we're using IPT_VBLANK
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1565,28 +1696,28 @@ static MACHINE_DRIVER_START( brickzn )
 	MDRV_VIDEO_UPDATE(suna8)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("ym", YM3812, SUNA8_MASTER_CLOCK / 6)
+	MDRV_SOUND_ADD(YM3812, 4000000)
 	MDRV_SOUND_CONFIG(brickzn_ym3812_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.0)
 
-	MDRV_SOUND_ADD("ay", AY8910, SUNA8_MASTER_CLOCK / 16)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.33)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.33)
+	MDRV_SOUND_ADD(AY8910, 24000000 / 16)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.33)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.33)
 
-	MDRV_SOUND_ADD("dac1", DAC, 0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.17)
+	MDRV_SOUND_ADD(DAC, 0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.17)
 
-	MDRV_SOUND_ADD("dac2", DAC, 0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.17)
+	MDRV_SOUND_ADD(DAC, 0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.17)
 
-	MDRV_SOUND_ADD("dac3", DAC, 0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.17)
+	MDRV_SOUND_ADD(DAC, 0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.17)
 
-	MDRV_SOUND_ADD("dac4", DAC, 0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.17)
+	MDRV_SOUND_ADD(DAC, 0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.17)
 MACHINE_DRIVER_END
 
 
@@ -1598,24 +1729,23 @@ MACHINE_DRIVER_END
 
 static INTERRUPT_GEN( hardhea2_interrupt )
 {
-	if (cpu_getiloops(device))
+	if (cpu_getiloops())
 	{
-		if (suna8_nmi_enable)	cpu_set_input_line(device, INPUT_LINE_NMI, PULSE_LINE);
+		if (suna8_nmi_enable)	cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 	}
-	else cpu_set_input_line(device, 0, HOLD_LINE);
+	else cpunum_set_input_line(machine, 0, 0, HOLD_LINE);
 }
 
 static MACHINE_RESET( hardhea2 )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	hardhea2_rambank_0_w(space,0,0);
+	hardhea2_rambank_0_w(machine,0,0);
 }
 
 static MACHINE_DRIVER_START( hardhea2 )
 
 	MDRV_IMPORT_FROM( brickzn )
-	MDRV_CPU_MODIFY("maincpu")			/* SUNA T568009 */
-	MDRV_CPU_PROGRAM_MAP(hardhea2_map)
+	MDRV_CPU_MODIFY("main")			/* SUNA T568009 */
+	MDRV_CPU_PROGRAM_MAP(hardhea2_readmem,hardhea2_writemem)
 	MDRV_CPU_VBLANK_INT_HACK(hardhea2_interrupt,2)	/* IRQ & NMI */
 
 	MDRV_MACHINE_RESET(hardhea2)
@@ -1627,31 +1757,33 @@ MACHINE_DRIVER_END
                                 Star Fighter
 ***************************************************************************/
 
-static const ay8910_interface starfigh_ay8910_interface =
+static const struct AY8910interface starfigh_ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_DEVICE_HANDLER("samples", suna8_play_samples_w),
-	DEVCB_DEVICE_HANDLER("samples", suna8_samples_number_w)
+	NULL,
+	NULL,
+	suna8_play_samples_w,
+	suna8_samples_number_w
 };
 
 static MACHINE_DRIVER_START( starfigh )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, SUNA8_MASTER_CLOCK / 4)					/* ? */
-	MDRV_CPU_PROGRAM_MAP(starfigh_map)
+	MDRV_CPU_ADD(Z80, 24000000 / 4)					/* ? */
+	MDRV_CPU_PROGRAM_MAP(starfigh_readmem,starfigh_writemem)
+	MDRV_CPU_IO_MAP(starfigh_readport,starfigh_writeport)
 	MDRV_CPU_VBLANK_INT_HACK(brickzn_interrupt,2)	/* IRQ & NMI */
 
 	/* The sound section is identical to that of hardhead */
-	MDRV_CPU_ADD("audiocpu", Z80, SUNA8_MASTER_CLOCK / 4)					/* ? */
-	MDRV_CPU_PROGRAM_MAP(hardhead_sound_map)
-	MDRV_CPU_IO_MAP(hardhead_sound_io_map)
+	MDRV_CPU_ADD(Z80, 24000000 / 4)
+	/* audio CPU */					/* ? */
+	MDRV_CPU_PROGRAM_MAP(hardhead_sound_readmem,hardhead_sound_writemem)
+	MDRV_CPU_IO_MAP(hardhead_sound_readport,hardhead_sound_writeport)
 	MDRV_CPU_VBLANK_INT_HACK(irq0_line_hold,4)	/* No NMI */
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1665,21 +1797,21 @@ static MACHINE_DRIVER_START( starfigh )
 	MDRV_VIDEO_UPDATE(suna8)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("ym", YM3812, SUNA8_MASTER_CLOCK / 6)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(YM3812, 4000000)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.0)
 
-	MDRV_SOUND_ADD("ay", AY8910, SUNA8_MASTER_CLOCK / 16)
+	MDRV_SOUND_ADD(AY8910, 24000000 / 16)
 	MDRV_SOUND_CONFIG(starfigh_ay8910_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.50)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(suna8_samples_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.50)
 MACHINE_DRIVER_END
 
 
@@ -1689,27 +1821,28 @@ MACHINE_DRIVER_END
 
 static INTERRUPT_GEN( sparkman_interrupt )
 {
-	if (cpu_getiloops(device))
+	if (cpu_getiloops())
 	{
-		if (suna8_nmi_enable)	cpu_set_input_line(device, INPUT_LINE_NMI, PULSE_LINE);
+		if (suna8_nmi_enable)	cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 	}
-	else cpu_set_input_line(device, 0, HOLD_LINE);
+	else cpunum_set_input_line(machine, 0, 0, HOLD_LINE);
 }
 
 static MACHINE_DRIVER_START( sparkman )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, SUNA8_MASTER_CLOCK / 4)					/* ? */
-	MDRV_CPU_PROGRAM_MAP(sparkman_map)
+	MDRV_CPU_ADD(Z80, 24000000 / 4)					/* ? */
+	MDRV_CPU_PROGRAM_MAP(sparkman_readmem,sparkman_writemem)
 	MDRV_CPU_VBLANK_INT_HACK(sparkman_interrupt,2)	/* IRQ & NMI */
 
-	MDRV_CPU_ADD("audiocpu", Z80, SUNA8_MASTER_CLOCK / 4)				/* ? */
-	MDRV_CPU_PROGRAM_MAP(hardhead_sound_map)
-	MDRV_CPU_IO_MAP(hardhead_sound_io_map)
+	MDRV_CPU_ADD(Z80, 24000000 / 4)
+	/* audio CPU */					/* ? */
+	MDRV_CPU_PROGRAM_MAP(hardhead_sound_readmem,hardhead_sound_writemem)
+	MDRV_CPU_IO_MAP(hardhead_sound_readport,hardhead_sound_writeport)
 	MDRV_CPU_VBLANK_INT_HACK(irq0_line_hold,4)	/* No NMI */
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1723,21 +1856,21 @@ static MACHINE_DRIVER_START( sparkman )
 	MDRV_VIDEO_UPDATE(suna8)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("ym", YM3812, SUNA8_MASTER_CLOCK / 6)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(YM3812, 4000000)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.0)
 
-	MDRV_SOUND_ADD("ay", AY8910, SUNA8_MASTER_CLOCK / 16)
+	MDRV_SOUND_ADD(AY8910, 24000000 / 16)
 	MDRV_SOUND_CONFIG(hardhead_ay8910_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.30)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.30)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.30)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.30)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(suna8_samples_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.50)
 MACHINE_DRIVER_END
 
 
@@ -1784,7 +1917,7 @@ Sound processor -  Z80
 ***************************************************************************/
 
 ROM_START( hardhead )
-	ROM_REGION( 0x48000, "maincpu", 0 ) /* Main Z80 Code */
+	ROM_REGION( 0x48000, REGION_CPU1, 0 ) /* Main Z80 Code */
 	ROM_LOAD( "p1",  0x00000, 0x8000, CRC(c6147926) SHA1(8d1609aaeac344c6aec102e92d34caab22a8ec64) )	// 1988,9,14
 	ROM_LOAD( "p2",  0x10000, 0x8000, CRC(faa2cf9a) SHA1(5987f146b58fcbc3aaa9c010d86022b5172bcfb4) )
 	ROM_LOAD( "p3",  0x18000, 0x8000, CRC(3d24755e) SHA1(519a179594956f7c3ddfaca362c42b453c928e25) )
@@ -1794,10 +1927,10 @@ ROM_START( hardhead )
 	ROM_LOAD( "p9",  0x38000, 0x8000, CRC(2ad430c4) SHA1(286a5b1042e077c3ae741d01311d4c91f8f87054) )
 	ROM_LOAD( "p10", 0x40000, 0x8000, CRC(b6894517) SHA1(e114a5f92b83d98215aab6e2cd943a110d118f56) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Sound Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Sound Z80 Code */
 	ROM_LOAD( "p13", 0x0000, 0x8000, CRC(493c0b41) SHA1(994a334253e905c39ec912765e8b0f4b1be900bc) )
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "p5",  0x00000, 0x8000, CRC(e9aa6fba) SHA1(f286727541f08b136a7d45e13975652bdc8fd663) )
 	ROM_RELOAD(      0x08000, 0x8000             )
 	ROM_LOAD( "p6",  0x10000, 0x8000, CRC(15d5f5dd) SHA1(4441344701fcdb2be55bdd76a8a5fd59f5de813c) )
@@ -1807,12 +1940,12 @@ ROM_START( hardhead )
 	ROM_LOAD( "p12", 0x30000, 0x8000, CRC(9582e6db) SHA1(a2b34d740e07bd35a3184365e7f3ab7476075d70) )
 	ROM_RELOAD(      0x38000, 0x8000             )
 
-	ROM_REGION( 0x8000, "samples", 0 )	/* Samples */
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "p14", 0x0000, 0x8000, CRC(41314ac1) SHA1(1ac9213b0ac4ce9fe6256e93875672e128a5d069) )
 ROM_END
 
-ROM_START( hardheadb )
-	ROM_REGION( 0x48000+0x8000, "maincpu", 0 ) /* Main Z80 Code */
+ROM_START( hardhedb )
+	ROM_REGION( 0x48000+0x8000, REGION_CPU1, 0 ) /* Main Z80 Code */
 	ROM_LOAD( "1_27512.l6",  0x48000, 0x8000, CRC(bb4aa9ac) SHA1(da6310a1034cf610139d74fc30dd13e5fbd1d8dd) ) // 1988,9,14 (already decrypted)
 	ROM_CONTINUE(			 0x00000, 0x8000 )
 	ROM_LOAD( "p2",			 0x10000, 0x8000, CRC(faa2cf9a) SHA1(5987f146b58fcbc3aaa9c010d86022b5172bcfb4) )
@@ -1823,11 +1956,11 @@ ROM_START( hardheadb )
 	ROM_LOAD( "p9",			 0x38000, 0x8000, CRC(2ad430c4) SHA1(286a5b1042e077c3ae741d01311d4c91f8f87054) )
 	ROM_LOAD( "p10",		 0x40000, 0x8000, CRC(b6894517) SHA1(e114a5f92b83d98215aab6e2cd943a110d118f56) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Sound Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Sound Z80 Code */
 	ROM_LOAD( "p13", 0x0000, 0x8000, CRC(493c0b41) SHA1(994a334253e905c39ec912765e8b0f4b1be900bc) )
 //  ROM_LOAD( "2_13_9h.rom", 0x00000, 0x8000, CRC(1b20e5ec) )
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "p5",  0x00000, 0x8000, CRC(e9aa6fba) SHA1(f286727541f08b136a7d45e13975652bdc8fd663) )
 	ROM_RELOAD(      0x08000, 0x8000             )
 	ROM_LOAD( "p6",  0x10000, 0x8000, CRC(15d5f5dd) SHA1(4441344701fcdb2be55bdd76a8a5fd59f5de813c) )
@@ -1837,12 +1970,12 @@ ROM_START( hardheadb )
 	ROM_LOAD( "p12", 0x30000, 0x8000, CRC(9582e6db) SHA1(a2b34d740e07bd35a3184365e7f3ab7476075d70) )
 	ROM_RELOAD(      0x38000, 0x8000             )
 
-	ROM_REGION( 0x8000, "samples", 0 )	/* Samples */
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "p14", 0x0000, 0x8000, CRC(41314ac1) SHA1(1ac9213b0ac4ce9fe6256e93875672e128a5d069) )
 ROM_END
 
 ROM_START( pop_hh )
-	ROM_REGION( 0x48000+0x8000, "maincpu", 0 ) /* Main Z80 Code */
+	ROM_REGION( 0x48000+0x8000, REGION_CPU1, 0 ) /* Main Z80 Code */
 	ROM_LOAD( "1_27512.l6",  0x48000, 0x8000, CRC(bb4aa9ac) SHA1(da6310a1034cf610139d74fc30dd13e5fbd1d8dd) ) // 1988,9,14 (already decrypted)
 	ROM_CONTINUE(			 0x00000, 0x8000 )
 	ROM_LOAD( "2_27256.k6",  0x10000, 0x8000, CRC(8fcc1248) SHA1(5da0b7dc63f7bc00e81e9e5bac02ee6b0076ffaa) )
@@ -1853,10 +1986,10 @@ ROM_START( pop_hh )
 	ROM_LOAD( "p9",          0x38000, 0x8000, CRC(2ad430c4) SHA1(286a5b1042e077c3ae741d01311d4c91f8f87054) ) // 9_27256.j8
 	ROM_LOAD( "10_27256.i8", 0x40000, 0x8000, CRC(84fc6574) SHA1(ab33e6c656f25e65bb08d0a2689693df83cab43d) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Sound Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Sound Z80 Code */
 	ROM_LOAD( "p13", 0x0000, 0x8000, CRC(493c0b41) SHA1(994a334253e905c39ec912765e8b0f4b1be900bc) ) // 13_27256.i10
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "p5",  0x00000, 0x8000, CRC(e9aa6fba) SHA1(f286727541f08b136a7d45e13975652bdc8fd663) ) // 5_27256.d6
 	ROM_RELOAD(      0x08000, 0x8000             )
 	ROM_LOAD( "p6",  0x10000, 0x8000, CRC(15d5f5dd) SHA1(4441344701fcdb2be55bdd76a8a5fd59f5de813c) ) // 6_27256.a6
@@ -1866,7 +1999,7 @@ ROM_START( pop_hh )
 	ROM_LOAD( "p12", 0x30000, 0x8000, CRC(9582e6db) SHA1(a2b34d740e07bd35a3184365e7f3ab7476075d70) ) // 12_27256.a8
 	ROM_RELOAD(      0x38000, 0x8000             )
 
-	ROM_REGION( 0x8000, "samples", 0 )	/* Samples */
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "p14", 0x0000, 0x8000, CRC(41314ac1) SHA1(1ac9213b0ac4ce9fe6256e93875672e128a5d069) ) // 14_27256.m11
 ROM_END
 
@@ -1929,7 +2062,7 @@ Sound processor - Z80
 ***************************************************************************/
 
 ROM_START( rranger )
-	ROM_REGION( 0x48000, "maincpu", 0 )		/* Main Z80 Code */
+	ROM_REGION( 0x48000, REGION_CPU1, 0 )		/* Main Z80 Code */
 	ROM_LOAD( "1",  0x00000, 0x8000, CRC(4fb4f096) SHA1(c5ac3e04080cdcf570769918587e8cf8d455fc30) )	// V 2.0 1988,4,15
 	ROM_LOAD( "2",  0x10000, 0x8000, CRC(ff65af29) SHA1(90f9a0c862e2a9da0343446a325961ab29d26b4b) )
 	ROM_LOAD( "3",  0x18000, 0x8000, CRC(64e09436) SHA1(077f0d38d489562532d5f7678434a85ca04d373c) )
@@ -1938,13 +2071,13 @@ ROM_START( rranger )
 	ROM_LOAD( "r5", 0x38000, 0x8000, CRC(6a7ca1c3) SHA1(0f0b508e9b20909e9efa07b42d67732082b6940b) )
 	ROM_CONTINUE(   0x28000, 0x8000             )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Sound Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Sound Z80 Code */
 	ROM_LOAD( "14", 0x0000, 0x8000, CRC(11c83aa1) SHA1(d1f75096528b220a3f858eac62e3b4111fa013de) )
 
-	ROM_REGION( 0x8000, "samples", 0 )	/* Samples */
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "15", 0x0000, 0x8000, CRC(28c2c87e) SHA1(ec0d92140ef44df822f2229e79b915e051caa033) )
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "6",  0x00000, 0x8000, CRC(57543643) SHA1(59c7717321314678e61b50767e168eb2a73147d3) )
 	ROM_LOAD( "7",  0x08000, 0x8000, CRC(9f35dbfa) SHA1(8a8f158ad7f0bc6b43eaa95959af3ab58cf14d6d) )
 	ROM_LOAD( "8",  0x10000, 0x8000, CRC(f400db89) SHA1(a07b226af40cac5a20739bb8f4226909724fda86) )
@@ -1956,7 +2089,7 @@ ROM_START( rranger )
 ROM_END
 
 ROM_START( sranger )
-	ROM_REGION( 0x48000, "maincpu", 0 )		/* Main Z80 Code */
+	ROM_REGION( 0x48000, REGION_CPU1, 0 )		/* Main Z80 Code */
 	ROM_LOAD( "r1", 0x00000, 0x8000, CRC(4eef1ede) SHA1(713074400e27f6983f97ce73e522a1d687961317) )	// V 2.0 1988,4,15
 	ROM_LOAD( "2",  0x10000, 0x8000, CRC(ff65af29) SHA1(90f9a0c862e2a9da0343446a325961ab29d26b4b) )
 	ROM_LOAD( "3",  0x18000, 0x8000, CRC(64e09436) SHA1(077f0d38d489562532d5f7678434a85ca04d373c) )
@@ -1965,13 +2098,13 @@ ROM_START( sranger )
 	ROM_LOAD( "r5", 0x38000, 0x8000, CRC(6a7ca1c3) SHA1(0f0b508e9b20909e9efa07b42d67732082b6940b) )
 	ROM_CONTINUE(   0x28000, 0x8000             )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Sound Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Sound Z80 Code */
 	ROM_LOAD( "14", 0x0000, 0x8000, CRC(11c83aa1) SHA1(d1f75096528b220a3f858eac62e3b4111fa013de) )
 
-	ROM_REGION( 0x8000, "samples", 0 )	/* Samples */
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "15", 0x0000, 0x8000, CRC(28c2c87e) SHA1(ec0d92140ef44df822f2229e79b915e051caa033) )
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "r6",  0x00000, 0x8000, CRC(4f11fef3) SHA1(f48f3051a5ab681da0fd0a7107ea0c833993247a) )
 	ROM_LOAD( "7",   0x08000, 0x8000, CRC(9f35dbfa) SHA1(8a8f158ad7f0bc6b43eaa95959af3ab58cf14d6d) )
 	ROM_LOAD( "8",   0x10000, 0x8000, CRC(f400db89) SHA1(a07b226af40cac5a20739bb8f4226909724fda86) )
@@ -1983,7 +2116,7 @@ ROM_START( sranger )
 ROM_END
 
 ROM_START( srangerb )
-	ROM_REGION( 0x48000, "maincpu", 0 )		/* Main Z80 Code */
+	ROM_REGION( 0x48000, REGION_CPU1, 0 )		/* Main Z80 Code */
 	ROM_LOAD( "r1bt", 0x00000, 0x8000, CRC(40635e7c) SHA1(741290ad640e941774d496a329cd29198ab83463) )	// NYWACORPORATION LTD 88-1-07
 	ROM_LOAD( "2",    0x10000, 0x8000, CRC(ff65af29) SHA1(90f9a0c862e2a9da0343446a325961ab29d26b4b) )
 	ROM_LOAD( "3",    0x18000, 0x8000, CRC(64e09436) SHA1(077f0d38d489562532d5f7678434a85ca04d373c) )
@@ -1993,13 +2126,13 @@ ROM_START( srangerb )
 	ROM_CONTINUE(     0x28000, 0x8000             )
 	ROM_LOAD( "r5bt", 0x28000, 0x8000, BAD_DUMP CRC(f7f391b5) SHA1(a0a8de1d9d7876f5c4b26e34d5e54ec79529c2da) )	// wrong length
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Sound Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Sound Z80 Code */
 	ROM_LOAD( "14", 0x0000, 0x8000, CRC(11c83aa1) SHA1(d1f75096528b220a3f858eac62e3b4111fa013de) )
 
-	ROM_REGION( 0x8000, "samples", 0 )	/* Samples */
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "15", 0x0000, 0x8000, CRC(28c2c87e) SHA1(ec0d92140ef44df822f2229e79b915e051caa033) )
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "r6",  0x00000, 0x8000, CRC(4f11fef3) SHA1(f48f3051a5ab681da0fd0a7107ea0c833993247a) )
 	ROM_LOAD( "7",   0x08000, 0x8000, CRC(9f35dbfa) SHA1(8a8f158ad7f0bc6b43eaa95959af3ab58cf14d6d) )
 	ROM_LOAD( "8",   0x10000, 0x8000, CRC(f400db89) SHA1(a07b226af40cac5a20739bb8f4226909724fda86) )
@@ -2011,7 +2144,7 @@ ROM_START( srangerb )
 ROM_END
 
 ROM_START( srangerw )
-	ROM_REGION( 0x48000, "maincpu", 0 )		/* Main Z80 Code */
+	ROM_REGION( 0x48000, REGION_CPU1, 0 )		/* Main Z80 Code */
 	ROM_LOAD( "w1", 0x00000, 0x8000, CRC(2287d3fc) SHA1(cc2dab587ca50fc4371d2861ac842cd81370f868) )	// 88,2,28
 	ROM_LOAD( "2",  0x10000, 0x8000, CRC(ff65af29) SHA1(90f9a0c862e2a9da0343446a325961ab29d26b4b) )
 	ROM_LOAD( "3",  0x18000, 0x8000, CRC(64e09436) SHA1(077f0d38d489562532d5f7678434a85ca04d373c) )
@@ -2020,13 +2153,13 @@ ROM_START( srangerw )
 	ROM_LOAD( "r5", 0x38000, 0x8000, CRC(6a7ca1c3) SHA1(0f0b508e9b20909e9efa07b42d67732082b6940b) )
 	ROM_CONTINUE(   0x28000, 0x8000             )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Sound Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Sound Z80 Code */
 	ROM_LOAD( "14", 0x0000, 0x8000, CRC(11c83aa1) SHA1(d1f75096528b220a3f858eac62e3b4111fa013de) )
 
-	ROM_REGION( 0x8000, "samples", 0 )	/* Samples */
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "15", 0x0000, 0x8000, CRC(28c2c87e) SHA1(ec0d92140ef44df822f2229e79b915e051caa033) )
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "w6",  0x00000, 0x8000, CRC(312ecda6) SHA1(db11259e10da5f7f2b7b306482a08835597dbde4) )
 	ROM_LOAD( "7",   0x08000, 0x8000, CRC(9f35dbfa) SHA1(8a8f158ad7f0bc6b43eaa95959af3ab58cf14d6d) )
 	ROM_LOAD( "8",   0x10000, 0x8000, CRC(f400db89) SHA1(a07b226af40cac5a20739bb8f4226909724fda86) )
@@ -2068,18 +2201,18 @@ Large epoxy(?) module near the cpu's.
 ***************************************************************************/
 
 ROM_START( brickzn )
-	ROM_REGION( 0x50000, "maincpu", 0 )		/* Main Z80 Code */
+	ROM_REGION( 0x50000, REGION_CPU1, 0 )		/* Main Z80 Code */
 	ROM_LOAD( "brickzon.009", 0x00000, 0x08000, CRC(1ea68dea) SHA1(427152a26b062c5e77089de49c1da69369d4d557) )	// V5.0 1992,3,3
 	ROM_LOAD( "brickzon.008", 0x10000, 0x20000, CRC(c61540ba) SHA1(08c0ede591b229427b910ca6bb904a6146110be8) )
 	ROM_LOAD( "brickzon.007", 0x30000, 0x20000, CRC(ceed12f1) SHA1(9006726b75a65455afb1194298bade8fa2207b4a) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Music Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Music Z80 Code */
 	ROM_LOAD( "brickzon.010", 0x00000, 0x10000, CRC(4eba8178) SHA1(9a214a1acacdc124529bc9dde73a8e884fc70293) )
 
-	ROM_REGION( 0x10000, "pcm", 0 )		/* PCM Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU3, 0 )		/* PCM Z80 Code */
 	ROM_LOAD( "brickzon.011", 0x00000, 0x10000, CRC(6c54161a) SHA1(ea216d9f45b441acd56b9fed81a83e3bfe299fbd) )
 
-	ROM_REGION( 0xc0000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0xc0000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "brickzon.002", 0x00000, 0x20000, CRC(241f0659) SHA1(71b577bf7097b3b367d068df42f991d515f9003a) )
 	ROM_LOAD( "brickzon.001", 0x20000, 0x20000, CRC(6970ada9) SHA1(5cfe5dcf25af7aff67ee5d78eb963d598251025f) )
 	ROM_LOAD( "brickzon.003", 0x40000, 0x20000, CRC(2e4f194b) SHA1(86da1a582ea274f2af96d3e3e2ac72bcaf3638cb) )
@@ -2089,18 +2222,18 @@ ROM_START( brickzn )
 ROM_END
 
 ROM_START( brickzn3 )
-	ROM_REGION( 0x50000, "maincpu", 0 )		/* Main Z80 Code */
+	ROM_REGION( 0x50000, REGION_CPU1, 0 )		/* Main Z80 Code */
 	ROM_LOAD( "39",           0x00000, 0x08000, CRC(043380bd) SHA1(7eea7cc7d754815df233879b4a9d3d88eac5b28d) )	// V3.0 1992,1,23
 	ROM_LOAD( "38",           0x10000, 0x20000, CRC(e16216e8) SHA1(e88ae97e8a632823d5f1fe500954b6f6542407d5) )
 	ROM_LOAD( "brickzon.007", 0x30000, 0x20000, CRC(ceed12f1) SHA1(9006726b75a65455afb1194298bade8fa2207b4a) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Music Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Music Z80 Code */
 	ROM_LOAD( "brickzon.010", 0x00000, 0x10000, CRC(4eba8178) SHA1(9a214a1acacdc124529bc9dde73a8e884fc70293) )
 
-	ROM_REGION( 0x10000, "pcm", 0 )		/* PCM Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU3, 0 )		/* PCM Z80 Code */
 	ROM_LOAD( "brickzon.011", 0x00000, 0x10000, CRC(6c54161a) SHA1(ea216d9f45b441acd56b9fed81a83e3bfe299fbd) )
 
-	ROM_REGION( 0xc0000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0xc0000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "35",           0x00000, 0x20000, CRC(b463dfcf) SHA1(35c8a4a0c5b62a087a2cb70bc5b7815f5bb2d973) )
 	ROM_LOAD( "brickzon.004", 0x20000, 0x20000, CRC(2be5f335) SHA1(dc870a3c5303cb2ea1fea4a25f53db016ed5ecee) )
 	ROM_LOAD( "brickzon.006", 0x40000, 0x20000, CRC(bbf31081) SHA1(1fdbd0e0853082345225e18df340184a7a604b78) )
@@ -2148,20 +2281,20 @@ Sound is a Yamaha YM3812 and a  AY-3-8910A
 ***************************************************************************/
 
 ROM_START( hardhea2 )
-	ROM_REGION( 0x50000, "maincpu", 0 )		/* Main Z80 Code */
+	ROM_REGION( 0x50000, REGION_CPU1, 0 )		/* Main Z80 Code */
 	ROM_LOAD( "hrd-hd9",  0x00000, 0x08000, CRC(69c4c307) SHA1(0dfde1dcda51b5b1740aff9e96cb877a428a3e04) )	// V 2.0 1991,2,12
 	ROM_LOAD( "hrd-hd10", 0x10000, 0x10000, CRC(77ec5b0a) SHA1(2d3e24c208904a7884e585e08e5818fd9f8b5391) )
 	ROM_LOAD( "hrd-hd11", 0x20000, 0x10000, CRC(12af8f8e) SHA1(1b33a060b70900042fdae00f7dec325228d566f5) )
 	ROM_LOAD( "hrd-hd12", 0x30000, 0x10000, CRC(35d13212) SHA1(2fd03077b89ec9e55d2758b7f9cada970f0bdd91) )
 	ROM_LOAD( "hrd-hd13", 0x40000, 0x10000, CRC(3225e7d7) SHA1(2da9d1ce182dab8d9e09772e6899676b84c7458c) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Music Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Music Z80 Code */
 	ROM_LOAD( "hrd-hd14", 0x00000, 0x08000, CRC(79a3be51) SHA1(30bc67cd3a936615c6931f8e15953425dff59611) )
 
-	ROM_REGION( 0x10000, "pcm", 0 )		/* PCM Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU3, 0 )		/* PCM Z80 Code */
 	ROM_LOAD( "hrd-hd15", 0x00000, 0x10000, CRC(bcbd88c3) SHA1(79782d598d9d764de70c54fc07ff9bf0f7d13d62) )
 
-	ROM_REGION( 0x80000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "hrd-hd1",  0x00000, 0x10000, CRC(7e7b7a58) SHA1(1a74260dda64aafcb046c8add92a54655bbc74e4) )
 	ROM_LOAD( "hrd-hd2",  0x10000, 0x10000, CRC(303ec802) SHA1(533c29d9bb54415410c5d3c5af234b8b040190de) )
 	ROM_LOAD( "hrd-hd3",  0x20000, 0x10000, CRC(3353b2c7) SHA1(a3ec0fc2a97e7e0bc72fafd5897cb1dd4cd32197) )
@@ -2180,20 +2313,20 @@ ROM_END
 ***************************************************************************/
 
 ROM_START( starfigh )
-	ROM_REGION( 0x50000, "maincpu", 0 )		/* Main Z80 Code */
+	ROM_REGION( 0x50000, REGION_CPU1, 0 )		/* Main Z80 Code */
 	ROM_LOAD( "starfgtr.l1", 0x00000, 0x08000, CRC(f93802c6) SHA1(4005b06b69dd440dfb6385766386a1168e73288f) )	// V.1
 	ROM_LOAD( "starfgtr.j1", 0x10000, 0x10000, CRC(fcfcf08a) SHA1(65fe1666aa5092f820b337bcbcbed7accdec440d) )
 	ROM_LOAD( "starfgtr.i1", 0x20000, 0x10000, CRC(6935fcdb) SHA1(f47812f6716ccf52dd7ab8522c29e059f1e38f31) )
 	ROM_LOAD( "starfgtr.l3", 0x30000, 0x10000, CRC(50c072a4) SHA1(e48ec5a786ef245e5b2b72390824b6b7c449a74b) )	// 0xxxxxxxxxxxxxxx = 0xFF (ROM Test: OK)
 	ROM_LOAD( "starfgtr.j3", 0x40000, 0x10000, CRC(3fe3c714) SHA1(ccc9a33cf29c0e43ae8ab91f08438a89c777c186) )	// clear text here
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Music Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Music Z80 Code */
 	ROM_LOAD( "starfgtr.m8", 0x0000, 0x8000, CRC(ae3b0691) SHA1(41e004d09522cf7ddce6e4adc68841ad5553264a) )
 
-	ROM_REGION( 0x8000, "samples", 0 )	/* Samples */
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "starfgtr.q10", 0x0000, 0x8000, CRC(fa510e94) SHA1(e2742385a4ba152dbc89534e4350d1d9ad49730f) )
 
-	ROM_REGION( 0x100000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "starfgtr.e4", 0x00000, 0x10000, CRC(54c0ca3d) SHA1(87f785502beb8a52d47bd48275d695ee303054f8) )
 	ROM_RELOAD(              0x20000, 0x10000             )
 	ROM_LOAD( "starfgtr.d4", 0x10000, 0x10000, CRC(4313ba40) SHA1(3c41f99dc40136517f172b3525987d8909f877c3) )
@@ -2228,17 +2361,17 @@ Sound is a Yamaha YM3812 and a  AY-3-8910A
 ***************************************************************************/
 
 ROM_START( sparkman )
-	ROM_REGION( 0x50000, "maincpu", 0 )		/* Main Z80 Code */
+	ROM_REGION( 0x50000, REGION_CPU1, 0 )		/* Main Z80 Code */
 	ROM_LOAD( "sparkman.e7", 0x00000, 0x08000, CRC(d89c5780) SHA1(177f0ae21c00575a7eb078e86f3a790fc95211e4) )	/* "SPARK MAN MAIN PROGRAM 1989,8,12 K.H.T (SUNA ELECTRPNICS) V 2.0 SOULE KOREA" */
 	ROM_LOAD( "sparkman.g7", 0x10000, 0x10000, CRC(48b4a31e) SHA1(771d1f1a2ce950ce2b661a4081471e98a7a7d53e) )
 	ROM_LOAD( "sparkman.g8", 0x20000, 0x10000, CRC(b8a4a557) SHA1(10251b49fb44fb1e7c71fde8fe9544df29d27346) )
 	ROM_LOAD( "sparkman.i7", 0x30000, 0x10000, CRC(f5f38e1f) SHA1(25f0abbac1298fad1f8e7202db05e48c3598bc88) )
 	ROM_LOAD( "sparkman.i8", 0x40000, 0x10000,  CRC(e54eea25) SHA1(b8ea884ee1a24953b6406f2d1edf103700f542d2) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )		/* Music Z80 Code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )		/* Music Z80 Code */
 	ROM_LOAD( "sparkman.h11", 0x00000, 0x08000, CRC(06822f3d) SHA1(d30592cecbcd4dbf67e5a8d9c151d60b3232a54d) )
 
-	ROM_REGION( 0x80000, "gfx1", ROMREGION_INVERT )	/* Sprites */
+	ROM_REGION( 0x80000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_INVERT )	/* Sprites */
 	ROM_LOAD( "sparkman.u4", 0x00000, 0x10000, CRC(17c16ce4) SHA1(b4127e9aedab69193bef1d85e68003e225913417) )
 	ROM_LOAD( "sparkman.t1", 0x10000, 0x10000, CRC(2e474203) SHA1(a407126d92e529568129d5246f89d51330ff5d32) )
 	ROM_LOAD( "sparkman.r1", 0x20000, 0x08000, CRC(7115cfe7) SHA1(05fde6279a1edc97e79b1ff3f72b2da400a6a409) )
@@ -2249,10 +2382,10 @@ ROM_START( sparkman )
 	ROM_LOAD( "sparkman.r2", 0x60000, 0x08000, CRC(6904bde2) SHA1(c426fa0c29b1874c729b981467f219c422f863aa) )
 	ROM_LOAD( "sparkman.u2", 0x70000, 0x10000, CRC(e6551db9) SHA1(bed2a9ba72895f3ba876b4e0a41c33ea8a3c5af2) )
 
-	ROM_REGION( 0x8000, "samples", 0 )		/* Samples */
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )		/* Samples */
 	ROM_LOAD( "sparkman.b10", 0x0000, 0x8000, CRC(46c7d4d8) SHA1(99f38cc044390ee4646498667ad2bf536ce91e8f) )
 
-	ROM_REGION( 0x8000, "samples2", 0 )		/* Samples */
+	ROM_REGION( 0x8000, REGION_SOUND2, 0 )		/* Samples */
 	ROM_LOAD( "sprkman.b11", 0x0000, 0x8000, CRC(d6823a62) SHA1(f8ce748aa7bdc9c95799dd111fd872717e46d416) )
 ROM_END
 
@@ -2267,21 +2400,21 @@ ROM_END
 
 static DRIVER_INIT( suna8 )
 {
-	memory_configure_bank(machine, 1, 0, 16, memory_region(machine, "maincpu") + 0x10000, 0x4000);
+	memory_configure_bank(1, 0, 16, memory_region(REGION_CPU1) + 0x10000, 0x4000);
 }
 
 /* Working Games */
-GAME( 1988, rranger,  0,        rranger,  rranger,  suna8,    ROT0,  "SunA (Sharp Image license)", "Rough Ranger (v2.0)", 0)
-GAME( 1988, hardhead, 0,        hardhead, hardhead, hardhead, ROT0,  "SunA", "Hard Head" , 0)
-GAME( 1988, hardheadb,hardhead, hardhead, hardhead, hardhedb, ROT0,  "bootleg", "Hard Head (bootleg)" , 0)
-GAME( 1988, pop_hh,   hardhead, hardhead, hardhead, hardhedb, ROT0,  "bootleg", "Popper (Hard Head bootleg)" , 0)
-GAME( 1991, hardhea2, 0,        hardhea2, hardhea2, hardhea2, ROT0,  "SunA", "Hard Head 2 (v2.0)" , 0 )
+GAME( 1988, rranger,  0,        rranger,  rranger,  suna8,    ROT0,  "SunA (Sharp Image license)", "Rough Ranger (v2.0)", GAME_IMPERFECT_SOUND )
+GAME( 1988, hardhead, 0,        hardhead, hardhead, hardhead, ROT0,  "SunA",                       "Hard Head"									, 0)
+GAME( 1988, hardhedb, hardhead, hardhead, hardhead, hardhedb, ROT0,  "bootleg",                    "Hard Head (bootleg)"						, 0)
+GAME( 1988, pop_hh,   hardhead, hardhead, hardhead, hardhedb, ROT0,  "bootleg",                    "Popper (Hard Head bootleg)"				, 0)
+GAME( 1991, hardhea2, 0,        hardhea2, hardhea2, hardhea2, ROT0,  "SunA",                       "Hard Head 2 (v2.0)"                       , 0 )
 
 /* Non Working Games */
-GAME( 1988, sranger,  rranger,  rranger,  rranger,  suna8,    ROT0,  "SunA", "Super Ranger (v2.0)", GAME_NOT_WORKING )
-GAME( 1988, srangerb, rranger,  rranger,  rranger,  suna8,    ROT0,  "bootleg", "Super Ranger (bootleg)", GAME_NOT_WORKING )
-GAME( 1988, srangerw, rranger,  rranger,  rranger,  suna8,    ROT0,  "SunA (WDK license)", "Super Ranger (WDK)", GAME_NOT_WORKING )
-GAME( 1989, sparkman, 0,        sparkman, sparkman, sparkman, ROT0,  "SunA", "Spark Man (v 2.0)", GAME_NOT_WORKING )
-GAME( 1990, starfigh, 0,        starfigh, hardhea2, starfigh, ROT90, "SunA", "Star Fighter (v1)", GAME_NOT_WORKING )
-GAME( 1992, brickzn,  0,        brickzn,  brickzn,  brickzn,  ROT90, "SunA", "Brick Zone (v5.0)", GAME_NOT_WORKING )
-GAME( 1992, brickzn3, brickzn,  brickzn,  brickzn,  brickzn3, ROT90, "SunA", "Brick Zone (v4.0)", GAME_NOT_WORKING )
+GAME( 1988, sranger,  rranger, rranger,  rranger,	suna8,        ROT0,  "SunA",    "Super Ranger (v2.0)",           GAME_NOT_WORKING )
+GAME( 1988, srangerb, rranger, rranger,  rranger,	suna8,        ROT0,  "bootleg", "Super Ranger (bootleg)",        GAME_NOT_WORKING )
+GAME( 1988, srangerw, rranger, rranger,  rranger,	suna8,        ROT0,  "SunA (WDK license)", "Super Ranger (WDK)", GAME_NOT_WORKING )
+GAME( 1989, sparkman, 0,       sparkman, sparkman, sparkman, ROT0,  "SunA",    "Spark Man (v 2.0)",             GAME_NOT_WORKING )
+GAME( 1990, starfigh, 0,       starfigh, hardhea2, starfigh, ROT90, "SunA",    "Star Fighter (v1)",             GAME_NOT_WORKING )
+GAME( 1992, brickzn,  0,       brickzn,  brickzn,  brickzn,  ROT90, "SunA",    "Brick Zone (v5.0)",             GAME_NOT_WORKING )
+GAME( 1992, brickzn3, brickzn, brickzn,  brickzn,  brickzn3, ROT90, "SunA",    "Brick Zone (v4.0)",             GAME_NOT_WORKING )

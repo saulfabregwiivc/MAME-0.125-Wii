@@ -4,13 +4,11 @@
 
 *************************************************************************/
 
-#include "sound/samples.h"
-
 /*----------- defined in audio/meadows.c -----------*/
 
-SAMPLES_START( meadows_sh_start );
-void meadows_sh_dac_w(running_machine *machine, int data);
-void meadows_sh_update(running_machine *machine);
+void meadows_sh_start(void);
+void meadows_sh_dac_w(int data);
+void meadows_sh_update(void);
 extern UINT8 meadows_0c00;
 extern UINT8 meadows_0c01;
 extern UINT8 meadows_0c02;

@@ -100,22 +100,18 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( espial )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_scroll_cols(bg_tilemap, 32);
-
-	state_save_register_global(machine, flipscreen);
 }
 
 VIDEO_START( netwars )
 {
 	/* Net Wars has a tile map that's twice as big as Espial's */
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,32,64);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,32,64);
 
 	tilemap_set_scroll_cols(bg_tilemap, 32);
 	tilemap_set_scrolldy(bg_tilemap, 0, 0x100);
-
-	state_save_register_global(machine, flipscreen);
 }
 
 
@@ -157,7 +153,7 @@ WRITE8_HANDLER( espial_flipscreen_w )
 {
 	flipscreen = data;
 
-	tilemap_set_flip(bg_tilemap, flipscreen ? TILEMAP_FLIPX | TILEMAP_FLIPY : 0);
+	tilemap_set_flip(0, flipscreen ? TILEMAP_FLIPX | TILEMAP_FLIPY : 0);
 }
 
 
@@ -200,34 +196,39 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		{
 			if (flipscreen)
 			{
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 						code,color,
 						flipx,flipy,
-						sx,sy + 16,0);
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+						sx,sy + 16,
+						cliprect,TRANSPARENCY_PEN,0);
+				drawgfx(bitmap,machine->gfx[1],
 						code + 1,
 						color,
 						flipx,flipy,
-						sx,sy,0);
+						sx,sy,
+						cliprect,TRANSPARENCY_PEN,0);
 			}
 			else
 			{
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 						code,color,
 						flipx,flipy,
-						sx,sy - 16,0);
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+						sx,sy - 16,
+						cliprect,TRANSPARENCY_PEN,0);
+				drawgfx(bitmap,machine->gfx[1],
 						code + 1,color,
 						flipx,flipy,
-						sx,sy,0);
+						sx,sy,
+						cliprect,TRANSPARENCY_PEN,0);
 			}
 		}
 		else
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 					code,color,
 					flipx,flipy,
-					sx,sy,0);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }

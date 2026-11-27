@@ -1,6 +1,5 @@
 #include "driver.h"
 #include "video/konamiic.h"
-#include "includes/xmen.h"
 
 
 static int layer_colorbase[3],sprite_colorbase,bg_colorbase;
@@ -51,8 +50,8 @@ VIDEO_START( xmen )
 {
 	K053251_vh_start(machine);
 
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,xmen_tile_callback);
-	K053247_vh_start(machine,"gfx2",53,-2,NORMAL_PLANE_ORDER,xmen_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,xmen_tile_callback);
+	K053247_vh_start(machine,REGION_GFX2,53,-2,NORMAL_PLANE_ORDER,xmen_sprite_callback);
 }
 
 static bitmap_t * screen_right;
@@ -63,12 +62,12 @@ VIDEO_START( xmen6p )
 {
 	K053251_vh_start(machine);
 
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,xmen_tile_callback);
-	K053247_vh_start(machine,"gfx2",53,-2,NORMAL_PLANE_ORDER,xmen_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,xmen_tile_callback);
+	K053247_vh_start(machine,REGION_GFX2,53,-2,NORMAL_PLANE_ORDER,xmen_sprite_callback);
 	K053247_export_config(&K053247_ram, NULL, NULL, NULL, NULL);
 
-	screen_left = auto_bitmap_alloc(machine, 64*8, 32*8, BITMAP_FORMAT_INDEXED16);
-	screen_right = auto_bitmap_alloc(machine, 64*8, 32*8, BITMAP_FORMAT_INDEXED16);
+	screen_left = auto_bitmap_alloc(64*8, 32*8, BITMAP_FORMAT_INDEXED16);
+	screen_right = auto_bitmap_alloc(64*8, 32*8, BITMAP_FORMAT_INDEXED16);
 }
 
 
@@ -117,26 +116,33 @@ VIDEO_UPDATE( xmen )
 
 	sortlayers(layer,layerpri);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 	/* note the '+1' in the background color!!! */
-	bitmap_fill(bitmap,cliprect,16 * bg_colorbase+1);
+	fillbitmap(bitmap,16 * bg_colorbase+1,cliprect);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[layer[0]],0,1);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[layer[1]],0,2);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[layer[2]],0,4);
 
-/* this isn't supported anymore and it is unsure if still needed; keeping here for reference
-    pdrawgfx_shadow_lowpri = 1; fix shadows of boulders in front of feet */
+	pdrawgfx_shadow_lowpri = 1;	/* fix shadows of boulders in front of feet */
 	K053247_sprites_draw(screen->machine, bitmap,cliprect);
 	return 0;
 }
+
+extern UINT16 xmen_current_frame;
+extern UINT16*xmen6p_spriteramleft;
+extern UINT16*xmen6p_spriteramright;
+extern UINT16*xmen6p_tilemapleft;
+extern UINT16*xmen6p_tilemapright;
+extern WRITE8_HANDLER( K052109_w );
+
 
 
 VIDEO_UPDATE( xmen6p )
 {
 	int x,y;
 
- 	const device_config *left_screen   = devtag_get_device(screen->machine, "lscreen");
-	const device_config *right_screen  = devtag_get_device(screen->machine, "rscreen");
+ 	const device_config *left_screen   = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "left");
+	const device_config *right_screen  = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "right");
 
 	if (screen == left_screen)
 		for(y=0;y<32*8;y++)
@@ -163,13 +169,12 @@ VIDEO_UPDATE( xmen6p )
 /* my lefts and rights are mixed up in several places.. */
 VIDEO_EOF( xmen6p )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
 	int layer[3];
 	bitmap_t * renderbitmap;
 	rectangle cliprect;
 	int offset;
 
-	xmen_current_frame ^= 0x01;
+	xmen_current_frame ^=0x8000;
 
 //  const rectangle *visarea = video_screen_get_visible_area(machine->primary_screen);
 //  cliprect.min_x = visarea->min_x;
@@ -178,25 +183,27 @@ VIDEO_EOF( xmen6p )
 //  cliprect.max_y = visarea->max_y;
 
 	cliprect.min_x = 0;
-	cliprect.max_x = 64 * 8 - 1;
-	cliprect.min_y = 2 * 8;
-	cliprect.max_y = 30 * 8 - 1;
+	cliprect.max_x = 64*8-1;
+	cliprect.min_y = 2*8;
+	cliprect.max_y = 30*8-1;
 
 
-	if (xmen_current_frame & 0x01)
+
+
+	if (xmen_current_frame&0x8000)
 	{
 
 			/* copy the desired spritelist to the chip */
-		memcpy(K053247_ram, xmen6p_spriteramright, 0x1000);
+		memcpy(K053247_ram,xmen6p_spriteramright,0x1000);
 		/* we write the entire content of the tileram to the chip to ensure
            everything gets marked as dirty and the desired tilemap is rendered
 
            this is not very efficient!
            */
-		for (offset = 0; offset < (0xc000 / 2); offset++)
+		for (offset=0;offset<(0xc000/2);offset++)
 		{
 //          K052109_lsb_w
-			K052109_w(space, offset, xmen6p_tilemapright[offset] & 0x00ff);
+			K052109_w(machine,offset,xmen6p_tilemapright[offset]&0x00ff);
 		}
 
 
@@ -205,18 +212,20 @@ VIDEO_EOF( xmen6p )
 	else
 	{
 		/* copy the desired spritelist to the chip */
-		memcpy(K053247_ram, xmen6p_spriteramleft, 0x1000);
+		memcpy(K053247_ram,xmen6p_spriteramleft,0x1000);
 
 		/* we write the entire content of the tileram to the chip to ensure
            everything gets marked as dirty and the desired tilemap is rendered
 
            this is not very efficient!
            */
-		for (offset = 0; offset < (0xc000 / 2); offset++)
+		for (offset=0;offset<(0xc000/2);offset++)
 		{
 //          K052109_lsb_w
-			K052109_w(space, offset, xmen6p_tilemapleft[offset] & 0x00ff);
+			K052109_w(machine,offset,xmen6p_tilemapleft[offset]&0x00ff);
 		}
+
+
 
 
 		renderbitmap = screen_left;
@@ -240,14 +249,15 @@ VIDEO_EOF( xmen6p )
 
 	sortlayers(layer,layerpri);
 
-	bitmap_fill(machine->priority_bitmap, &cliprect, 0);
+	fillbitmap(priority_bitmap,0,&cliprect);
 	/* note the '+1' in the background color!!! */
-	bitmap_fill(renderbitmap, &cliprect, 16 * bg_colorbase + 1);
-	tilemap_draw(renderbitmap, &cliprect, K052109_tilemap[layer[0]], 0, 1);
-	tilemap_draw(renderbitmap, &cliprect, K052109_tilemap[layer[1]], 0, 2);
-	tilemap_draw(renderbitmap, &cliprect, K052109_tilemap[layer[2]], 0, 4);
+	fillbitmap(renderbitmap,16 * bg_colorbase+1,&cliprect);
+	tilemap_draw(renderbitmap,&cliprect,K052109_tilemap[layer[0]],0,1);
+	tilemap_draw(renderbitmap,&cliprect,K052109_tilemap[layer[1]],0,2);
+	tilemap_draw(renderbitmap,&cliprect,K052109_tilemap[layer[2]],0,4);
 
-/* this isn't supported anymore and it is unsure if still needed; keeping here for reference
-    pdrawgfx_shadow_lowpri = 1; fix shadows of boulders in front of feet */
-	K053247_sprites_draw(machine, renderbitmap, &cliprect);
+	pdrawgfx_shadow_lowpri = 1;	/* fix shadows of boulders in front of feet */
+	K053247_sprites_draw(machine, renderbitmap,&cliprect);
+
 }
+

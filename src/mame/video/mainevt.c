@@ -72,8 +72,8 @@ VIDEO_START( mainevt )
 	layer_colorbase[2] = 4;
 	sprite_colorbase = 12;
 
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,mainevt_tile_callback);
-	K051960_vh_start(machine,"gfx2",NORMAL_PLANE_ORDER,mainevt_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,mainevt_tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,NORMAL_PLANE_ORDER,mainevt_sprite_callback);
 }
 
 VIDEO_START( dv )
@@ -83,8 +83,8 @@ VIDEO_START( dv )
 	layer_colorbase[2] = 4;
 	sprite_colorbase = 8;
 
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,dv_tile_callback);
-	K051960_vh_start(machine,"gfx2",NORMAL_PLANE_ORDER,dv_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,dv_tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,NORMAL_PLANE_ORDER,dv_sprite_callback);
 }
 
 /*****************************************************************************/
@@ -93,13 +93,13 @@ VIDEO_UPDATE( mainevt )
 {
 	K052109_tilemap_update();
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[1],TILEMAP_DRAW_OPAQUE,1);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[2],1,2);	/* low priority part of layer */
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[2],0,4);	/* high priority part of layer */
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[0],0,8);
 
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,-1,-1);
+	K051960_sprites_draw(bitmap,cliprect,-1,-1);
 	return 0;
 }
 
@@ -109,7 +109,7 @@ VIDEO_UPDATE( dv )
 
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[1],TILEMAP_DRAW_OPAQUE,0);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[2],0,0);
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,0,0);
+	K051960_sprites_draw(bitmap,cliprect,0,0);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[0],0,0);
 	return 0;
 }

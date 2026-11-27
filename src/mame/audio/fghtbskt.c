@@ -12,20 +12,16 @@ static INT16 *samplebuf;
 WRITE8_HANDLER( fghtbskt_samples_w )
 {
 	if( data & 1 )
-	{
-		const device_config *samples = devtag_get_device(space->machine, "samples");
-		sample_start_raw(samples, 0, samplebuf + ((data & 0xf0) << 8), 0x2000, 8000, 0);
-	}
+		sample_start_raw(0, samplebuf + ((data & 0xf0) << 8), 0x2000, 8000, 0);
 }
 
-SAMPLES_START( fghtbskt_sh_start )
+void fghtbskt_sh_start(void)
 {
-	running_machine *machine = device->machine;
-	int i, len = memory_region_length(machine, "samples");
-	UINT8 *ROM = memory_region(machine, "samples");
+	int i;
+	UINT8 *ROM = memory_region(REGION_SOUND1);
 
-	samplebuf = auto_alloc_array(machine, INT16, len);
+	samplebuf = auto_malloc(memory_region_length(REGION_SOUND1) * 2);
 
-	for(i=0;i<len;i++)
+	for(i=0;i<memory_region_length(REGION_SOUND1);i++)
 		samplebuf[i] = ((INT8)(ROM[i] ^ 0x80)) * 256;
 }

@@ -1,11 +1,20 @@
 /* machine/n64.c - contains N64 hardware emulation shared between MAME and MESS */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/mips/mips3.h"
-#include "cpu/mips/mips3com.h"
+#include "sound/custom.h"
 #include "streams.h"
 #include "includes/n64.h"
 #include "sound/dmadac.h"
+
+#ifdef LSB_FIRST
+	#define BYTE_ADDR_XOR		3
+	#define WORD_ADDR_XOR		1
+#else
+	#define BYTE_ADDR_XOR		0
+	#define WORD_ADDR_XOR		0
+#endif
 
 UINT32 *rdram;
 UINT32 *rsp_imem;
@@ -18,217 +27,32 @@ static UINT32 mi_version;
 static UINT32 mi_interrupt = 0;
 static UINT32 mi_intr_mask = 0;
 
-static const device_config *dmadac[2];
+extern int fb_width;
 
-void signal_rcp_interrupt(running_machine *machine, int interrupt)
+void signal_rcp_interrupt(int interrupt)
 {
 	if (mi_intr_mask & interrupt)
 	{
 		mi_interrupt |= interrupt;
 
-		cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ0, ASSERT_LINE);
+		cpunum_set_input_line(Machine, 0, INPUT_LINE_IRQ0, ASSERT_LINE);
 	}
 }
 
-void clear_rcp_interrupt(running_machine *machine, int interrupt)
+void clear_rcp_interrupt(int interrupt)
 {
 	mi_interrupt &= ~interrupt;
 
 	//if (!mi_interrupt)
 	{
-		cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ0, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 0, INPUT_LINE_IRQ0, CLEAR_LINE);
 	}
 }
-UINT8 is64_buffer[0x10000];
-
-READ32_HANDLER( n64_is64_r )
-{
-    switch(offset)
-    {
-        case 0x0000/4:
-            return 0x49533634;
-
-        case 0x0004/4:
-        case 0x0008/4:
-        case 0x000c/4:
-        case 0x0010/4:
-        case 0x0014/4:
-        case 0x0018/4:
-        case 0x001c/4:
-            return 0;
-
-        default:
-            return ( is64_buffer[(offset << 2) + 0] << 24 ) |
-                   ( is64_buffer[(offset << 2) + 1] << 16 ) |
-                   ( is64_buffer[(offset << 2) + 2] <<  8 ) |
-                   ( is64_buffer[(offset << 2) + 3] <<  0 );
-    }
-}
-
-WRITE32_HANDLER( n64_is64_w )
-{
-    int i = 0;
-
-    switch(offset)
-    {
-        case 0x0014/4:
-            for(i = 0x20; i < (0x20 + data); i++)
-            {
-                printf( "%c", is64_buffer[i] );
-                if(is64_buffer[i] == 0x0a)
-                {
-                    printf( "%c", 0x0d );
-                }
-                is64_buffer[i] = 0;
-            }
-            break;
-
-        default:
-            is64_buffer[(offset << 2) + 0] = (data >> 24) & 0x000000ff;
-            is64_buffer[(offset << 2) + 1] = (data >> 16) & 0x000000ff;
-            is64_buffer[(offset << 2) + 2] = (data >>  8) & 0x000000ff;
-            is64_buffer[(offset << 2) + 3] = (data >>  0) & 0x000000ff;
-            break;
-    }
-}
-
-READ32_HANDLER( n64_open_r )
-{
-    UINT32 retval = (offset << 2) & 0x0000ffff;
-    retval = (retval << 16) | retval;
-    return retval;
-}
-
-WRITE32_HANDLER( n64_open_w )
-{
-    // Do nothing
-}
-
-// RDRAM registers
-static UINT32 rdram_config;
-static UINT32 rdram_device_id;
-static UINT32 rdram_delay;
-static UINT32 rdram_mode;
-static UINT32 rdram_ref_interval;
-static UINT32 rdram_ref_row;
-static UINT32 rdram_ras_interval;
-static UINT32 rdram_min_interval;
-static UINT32 rdram_addr_select;
-static UINT32 rdram_device_manuf;
-
-READ32_HANDLER( n64_rdram_reg_r )
-{
-    switch (offset)
-    {
-        case 0x00/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            return rdram_config;
-
-        case 0x04/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            return rdram_device_id;
-
-        case 0x08/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            return rdram_delay;
-
-        case 0x0c/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            return rdram_mode;
-
-        case 0x10/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            return rdram_ref_interval;
-
-        case 0x14/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            return rdram_ref_row;
-
-        case 0x18/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            return rdram_ras_interval;
-
-        case 0x1c/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            return rdram_min_interval;
-
-        case 0x20/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            return rdram_addr_select;
-
-        case 0x24/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            return rdram_device_manuf;
-
-        default:
-            logerror("rdram_reg_r: %08X, %08X at %08X\n", offset, mem_mask, cpu_get_pc(space->cpu));
-            break;
-    }
-    return 0;
-}
-
-WRITE32_HANDLER( n64_rdram_reg_w )
-{
-    switch (offset)
-    {
-        case 0x00/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            rdram_config = data;
-            break;
-
-        case 0x04/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            rdram_device_id = data;
-            break;
-
-        case 0x08/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            rdram_delay = data;
-            break;
-
-        case 0x0c/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            rdram_mode = data;
-            break;
-
-        case 0x10/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            rdram_ref_interval = data;
-            break;
-
-        case 0x14/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            rdram_ref_row = data;
-            break;
-
-        case 0x18/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            rdram_ras_interval = data;
-            break;
-
-        case 0x1c/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            rdram_min_interval = data;
-            break;
-
-        case 0x20/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            rdram_addr_select = data;
-            break;
-
-        case 0x24/4:            // RDRAM_CONFIG_REG / RDRAM_DEVICE_TYPE_REG
-            rdram_device_manuf = data;
-            break;
-
-        default:
-            logerror("mi_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, cpu_get_pc(space->cpu));
-            break;
-    }
-}
-
-// Memory Interface (MI)
-
-UINT32 mi_mode;
-
-#define MI_CLR_INIT             0x0080      /* Bit  7: clear init mode */
-#define MI_SET_INIT             0x0100      /* Bit  8: set init mode */
-#define MI_CLR_EBUS             0x0200      /* Bit  9: clear ebus test */
-#define MI_SET_EBUS             0x0400      /* Bit 10: set ebus test mode */
-#define MI_CLR_DP_INTR          0x0800      /* Bit 11: clear dp interrupt */
-#define MI_CLR_RDRAM            0x1000      /* Bit 12: clear RDRAM reg */
-#define MI_SET_RDRAM            0x2000      /* Bit 13: set RDRAM reg mode */
-#define MI_MODE_INIT            0x0080      /* Bit  7: init mode */
-#define MI_MODE_EBUS            0x0100      /* Bit  8: ebus test mode */
-#define MI_MODE_RDRAM           0x0200      /* Bit  9: RDRAM reg mode */
 
 READ32_HANDLER( n64_mi_reg_r )
 {
 	switch (offset)
 	{
-        case 0x00/4:            // MI_MODE_REG
-            return mi_mode;
-
 		case 0x04/4:			// MI_VERSION_REG
 			return mi_version;
 
@@ -239,7 +63,7 @@ READ32_HANDLER( n64_mi_reg_r )
 			return mi_intr_mask;
 
 		default:
-			logerror("mi_reg_r: %08X, %08X at %08X\n", offset, mem_mask, cpu_get_pc(space->cpu));
+			logerror("mi_reg_r: %08X, %08X at %08X\n", offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 
@@ -251,15 +75,9 @@ WRITE32_HANDLER( n64_mi_reg_w )
 	switch (offset)
 	{
 		case 0x00/4:		// MI_INIT_MODE_REG
-            if (data & MI_CLR_INIT)     mi_mode &= ~MI_MODE_INIT;
-            if (data & MI_SET_INIT)     mi_mode |=  MI_MODE_INIT;
-            if (data & MI_CLR_EBUS)     mi_mode &= ~MI_MODE_EBUS;
-            if (data & MI_SET_EBUS)     mi_mode |=  MI_MODE_EBUS;
-            if (data & MI_CLR_RDRAM)    mi_mode &= ~MI_MODE_RDRAM;
-            if (data & MI_SET_RDRAM)    mi_mode |=  MI_MODE_RDRAM;
-            if (data & MI_CLR_DP_INTR)
+			if (data & 0x0800)
 			{
-				clear_rcp_interrupt(space->machine, DP_INTERRUPT);
+				clear_rcp_interrupt(DP_INTERRUPT);
 			}
 			break;
 
@@ -269,59 +87,23 @@ WRITE32_HANDLER( n64_mi_reg_w )
 
 		case 0x0c/4:		// MI_INTR_MASK_REG
 		{
-            if (data & 0x0001)
-            {
-                mi_intr_mask &= ~0x1;      // clear SP mask
-            }
-            if (data & 0x0002)
-            {
-                mi_intr_mask |= 0x1;           // set SP mask
-            }
-            if (data & 0x0004)
-            {
-                mi_intr_mask &= ~0x2;      // clear SI mask
-            }
-            if (data & 0x0008)
-            {
-                mi_intr_mask |= 0x2;           // set SI mask
-            }
-            if (data & 0x0010)
-            {
-                mi_intr_mask &= ~0x4;      // clear AI mask
-            }
-            if (data & 0x0020)
-            {
-                mi_intr_mask |= 0x4;           // set AI mask
-            }
-            if (data & 0x0040)
-            {
-                mi_intr_mask &= ~0x8;      // clear VI mask
-            }
-            if (data & 0x0080)
-            {
-                mi_intr_mask |= 0x8;           // set VI mask
-            }
-            if (data & 0x0100)
-            {
-                mi_intr_mask &= ~0x10;     // clear PI mask
-            }
-            if (data & 0x0200)
-            {
-                mi_intr_mask |= 0x10;      // set PI mask
-            }
-            if (data & 0x0400)
-            {
-                mi_intr_mask &= ~0x20;     // clear DP mask
-            }
-            if (data & 0x0800)
-            {
-                mi_intr_mask |= 0x20;      // set DP mask
-            }
+			if (data & 0x0001) mi_intr_mask &= ~0x1;		// clear SP mask
+			if (data & 0x0002) mi_intr_mask |= 0x1;			// set SP mask
+			if (data & 0x0004) mi_intr_mask &= ~0x2;		// clear SI mask
+			if (data & 0x0008) mi_intr_mask |= 0x2;			// set SI mask
+			if (data & 0x0010) mi_intr_mask &= ~0x4;		// clear AI mask
+			if (data & 0x0020) mi_intr_mask |= 0x4;			// set AI mask
+			if (data & 0x0040) mi_intr_mask &= ~0x8;		// clear VI mask
+			if (data & 0x0080) mi_intr_mask |= 0x8;			// set VI mask
+			if (data & 0x0100) mi_intr_mask &= ~0x10;		// clear PI mask
+			if (data & 0x0200) mi_intr_mask |= 0x10;		// set PI mask
+			if (data & 0x0400) mi_intr_mask &= ~0x20;		// clear DP mask
+			if (data & 0x0800) mi_intr_mask |= 0x20;		// set DP mask
 			break;
 		}
 
 		default:
-			logerror("mi_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, cpu_get_pc(space->cpu));
+			logerror("mi_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 }
@@ -345,6 +127,7 @@ static void sp_dma(int direction)
 {
 	UINT8 *src, *dst;
 	int i, c;
+	//int cpu = cpu_getactivecpu();
 
 	if (sp_dma_length == 0)
 	{
@@ -356,7 +139,7 @@ static void sp_dma(int direction)
 	{
 		//fatalerror("sp_dma (%s): sp_dma_length unaligned %08X\n", cpu ? "RSP" : "R4300i", sp_dma_length);
 		//sp_dma_length = sp_dma_length & ~3;
-        sp_dma_length = (sp_dma_length + 7) & ~7;
+        sp_dma_length = (sp_dma_length + 3) & ~3;
 
 		//sp_dma_length &= ~3;
 	}
@@ -384,9 +167,7 @@ static void sp_dma(int direction)
 
 	if ((sp_mem_addr & 0xfff) + (sp_dma_length) > 0x1000)
 	{
-		printf("sp_dma: dma out of memory area: %08X, %08X\n", sp_mem_addr, sp_dma_length);
-		//fatalerror("sp_dma: dma out of memory area: %08X, %08X\n", sp_mem_addr, sp_dma_length);
-		sp_dma_length = 0x1000 - (sp_mem_addr & 0xfff);
+		fatalerror("sp_dma: dma out of memory area: %08X, %08X\n", sp_mem_addr, sp_dma_length);
 	}
 
 	if (direction == 0)		// RDRAM -> I/DMEM
@@ -427,24 +208,24 @@ static void sp_dma(int direction)
 	}
 }
 
-static void sp_set_status(const device_config *device, UINT32 status)
+static void sp_set_status(UINT32 status)
 {
 	if (status & 0x1)
 	{
-		//cpuexec_trigger(device->machine, 6789);
+		//cpu_trigger(Machine, 6789);
 
-		cpu_set_input_line(device, INPUT_LINE_HALT, ASSERT_LINE);
-        cpu_set_reg(device, RSP_SR, cpu_get_reg(device, RSP_SR) | RSP_STATUS_HALT);
+		cpunum_set_input_line(Machine, 1, INPUT_LINE_HALT, ASSERT_LINE);
+        cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_HALT);
 		//rsp_sp_status |= SP_STATUS_HALT;
 	}
 	if (status & 0x2)
 	{
 		//rsp_sp_status |= SP_STATUS_BROKE;
-        cpu_set_reg(device, RSP_SR, cpu_get_reg(device, RSP_SR) | RSP_STATUS_BROKE);
+        cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_BROKE);
 
-        if (cpu_get_reg(device, RSP_SR) & RSP_STATUS_INTR_BREAK)
+        if (cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & RSP_STATUS_INTR_BREAK)
 		{
-			signal_rcp_interrupt(device->machine, SP_INTERRUPT);
+			signal_rcp_interrupt(SP_INTERRUPT);
 		}
 	}
 }
@@ -463,7 +244,7 @@ READ32_HANDLER( n64_sp_reg_r )
 			return (sp_dma_skip << 20) | (sp_dma_count << 12) | sp_dma_length;
 
 		case 0x10/4:		// SP_STATUS_REG
-            return cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR);
+            return cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR);
 
 		case 0x14/4:		// SP_DMA_FULL_REG
 			return 0;
@@ -472,15 +253,7 @@ READ32_HANDLER( n64_sp_reg_r )
 			return 0;
 
 		case 0x1c/4:		// SP_SEMAPHORE_REG
-            if( sp_semaphore )
-            {
-                return 0;
-            }
-            else
-            {
-                sp_semaphore = 1;
-                return 1;
-            }
+			return sp_semaphore;
 
         case 0x20/4:        // DP_CMD_START
         case 0x24/4:        // DP_CMD_END
@@ -493,10 +266,10 @@ READ32_HANDLER( n64_sp_reg_r )
             return 0;
 
         case 0x40000/4:     // PC
-            return cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_PC) & 0x00000fff;
+            return cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_PC) & 0x00000fff;
 
         default:
-            logerror("sp_reg_r: %08X, %08X at %08X\n", offset, mem_mask, cpu_get_pc(space->cpu));
+            logerror("sp_reg_r: %08X, %08X at %08X\n", offset, mem_mask, activecpu_get_pc());
             break;
 	}
 
@@ -538,11 +311,11 @@ WRITE32_HANDLER( n64_sp_reg_w )
                 {
                     //if (first_rsp)
                     //{
-                    //  cpu_spinuntil_trigger(space->cpu, 6789);
+                    //  cpu_spinuntil_trigger(6789);
 
                         // printf( "Clearing RSP_STATUS_HALT\n" );
-                        cputag_set_input_line(space->machine, "rsp", INPUT_LINE_HALT, CLEAR_LINE);
-                        cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_HALT );
+                        cpunum_set_input_line(machine, 1, INPUT_LINE_HALT, CLEAR_LINE);
+                        cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_HALT );
                         // RSP_STATUS &= ~RSP_STATUS_HALT;
                     //}
                     //else
@@ -553,140 +326,140 @@ WRITE32_HANDLER( n64_sp_reg_w )
                 if (data & 0x00000002)      // set halt
                 {
                     // printf( "Setting RSP_STATUS_HALT\n" );
-                    cputag_set_input_line(space->machine, "rsp", INPUT_LINE_HALT, ASSERT_LINE);
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_HALT );
+                    cpunum_set_input_line(machine, 1, INPUT_LINE_HALT, ASSERT_LINE);
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_HALT );
                     // RSP_STATUS |= RSP_STATUS_HALT;
                 }
                 if (data & 0x00000004)
                 {
                     //printf( "Clearing RSP_STATUS_BROKE\n" );
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_BROKE );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_BROKE );
                     // RSP_STATUS &= ~RSP_STATUS_BROKE;     // clear broke
                 }
                 if (data & 0x00000008)      // clear interrupt
                 {
-                    clear_rcp_interrupt(space->machine, SP_INTERRUPT);
+                    clear_rcp_interrupt(SP_INTERRUPT);
                 }
                 if (data & 0x00000010)      // set interrupt
                 {
-                    signal_rcp_interrupt(space->machine, SP_INTERRUPT);
+                    signal_rcp_interrupt(SP_INTERRUPT);
                 }
                 if (data & 0x00000020)
                 {
                     // printf( "Clearing RSP_STATUS_SSTEP\n" );
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_SSTEP );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_SSTEP );
                     // RSP_STATUS &= ~RSP_STATUS_SSTEP;     // clear single step
                 }
                 if (data & 0x00000040)
                 {
                     //printf( "Setting RSP_STATUS_SSTEP\n" );
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_SSTEP );
-                    if( !( cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ( RSP_STATUS_BROKE | RSP_STATUS_HALT ) ) )
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_SSTEP );
+                    if( !( cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ( RSP_STATUS_BROKE | RSP_STATUS_HALT ) ) )
                     {
-                        cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_STEPCNT, 1 );
+                        cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_STEPCNT, 1 );
                     }
                     // RSP_STATUS |= RSP_STATUS_SSTEP;      // set single step
                 }
                 if (data & 0x00000080)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_INTR_BREAK );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_INTR_BREAK );
                     // RSP_STATUS &= ~RSP_STATUS_INTR_BREAK;    // clear interrupt on break
                 }
                 if (data & 0x00000100)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_INTR_BREAK );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_INTR_BREAK );
                     // RSP_STATUS |= RSP_STATUS_INTR_BREAK; // set interrupt on break
                 }
                 if (data & 0x00000200)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_SIGNAL0 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_SIGNAL0 );
                     // RSP_STATUS &= ~RSP_STATUS_SIGNAL0;       // clear signal 0
                 }
                 if (data & 0x00000400)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_SIGNAL0 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_SIGNAL0 );
                     // RSP_STATUS |= RSP_STATUS_SIGNAL0;        // set signal 0
                 }
                 if (data & 0x00000800)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_SIGNAL1 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_SIGNAL1 );
                     // RSP_STATUS &= ~RSP_STATUS_SIGNAL1;       // clear signal 1
                 }
                 if (data & 0x00001000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_SIGNAL1 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_SIGNAL1 );
                     // RSP_STATUS |= RSP_STATUS_SIGNAL1;        // set signal 1
                 }
                 if (data & 0x00002000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_SIGNAL2 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_SIGNAL2 );
                     // RSP_STATUS &= ~RSP_STATUS_SIGNAL2;       // clear signal 2
                 }
                 if (data & 0x00004000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_SIGNAL2 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_SIGNAL2 );
                     // RSP_STATUS |= RSP_STATUS_SIGNAL2;        // set signal 2
                 }
                 if (data & 0x00008000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_SIGNAL3 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_SIGNAL3 );
                     // RSP_STATUS &= ~RSP_STATUS_SIGNAL3;       // clear signal 3
                 }
                 if (data & 0x00010000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_SIGNAL3 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_SIGNAL3 );
                     // RSP_STATUS |= RSP_STATUS_SIGNAL3;        // set signal 3
                 }
                 if (data & 0x00020000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_SIGNAL4 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_SIGNAL4 );
                     // RSP_STATUS &= ~RSP_STATUS_SIGNAL4;       // clear signal 4
                 }
                 if (data & 0x00040000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_SIGNAL4 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_SIGNAL4 );
                     // RSP_STATUS |= RSP_STATUS_SIGNAL4;        // set signal 4
                 }
                 if (data & 0x00080000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_SIGNAL5 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_SIGNAL5 );
                     // RSP_STATUS &= ~RSP_STATUS_SIGNAL5;       // clear signal 5
                 }
                 if (data & 0x00100000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_SIGNAL5 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_SIGNAL5 );
                     // RSP_STATUS |= RSP_STATUS_SIGNAL5;        // set signal 5
                 }
                 if (data & 0x00200000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_SIGNAL6 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_SIGNAL6 );
                     // RSP_STATUS &= ~RSP_STATUS_SIGNAL6;       // clear signal 6
                 }
                 if (data & 0x00400000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_SIGNAL6 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_SIGNAL6 );
                     // RSP_STATUS |= RSP_STATUS_SIGNAL6;        // set signal 6
                 }
                 if (data & 0x00800000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) & ~RSP_STATUS_SIGNAL7 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) & ~RSP_STATUS_SIGNAL7 );
                     // RSP_STATUS &= ~RSP_STATUS_SIGNAL7;       // clear signal 7
                 }
                 if (data & 0x01000000)
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR, cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_SR) | RSP_STATUS_SIGNAL7 );
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_SR, cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_SR) | RSP_STATUS_SIGNAL7 );
                     // RSP_STATUS |= RSP_STATUS_SIGNAL7;        // set signal 7
                 }
                 break;
             }
 
 			case 0x1c/4:		// SP_SEMAPHORE_REG
-                sp_semaphore = 0;
+				sp_semaphore = data;
 		//      mame_printf_debug("sp_semaphore = %08X\n", sp_semaphore);
 				break;
 
 			default:
-				logerror("sp_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, cpu_get_pc(space->cpu));
+				logerror("sp_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, activecpu_get_pc());
 				break;
 		}
 	}
@@ -696,18 +469,18 @@ WRITE32_HANDLER( n64_sp_reg_w )
         {
             case 0x00/4:        // SP_PC_REG
                 //printf( "Setting PC to: %08x\n", 0x04001000 | (data & 0xfff ) );
-                if( cpu_get_reg(cputag_get_cpu(space->machine, "rsp"), RSP_NEXTPC) != 0xffffffff )
+                if( cpunum_get_info_int(1, CPUINFO_INT_REGISTER + RSP_NEXTPC) != 0xffffffff )
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_NEXTPC, 0x04001000 | (data & 0xfff));
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_NEXTPC, 0x04001000 | (data & 0xfff));
                 }
                 else
                 {
-                    cpu_set_reg(cputag_get_cpu(space->machine, "rsp"), RSP_PC, 0x04001000 | (data & 0xfff));
+                    cpunum_set_info_int(1, CPUINFO_INT_REGISTER + RSP_PC, 0x04001000 | (data & 0xfff));
                 }
                 break;
 
             default:
-                logerror("sp_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, cpu_get_pc(space->cpu));
+                logerror("sp_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, activecpu_get_pc());
                 break;
 		}
 	}
@@ -720,9 +493,9 @@ UINT32 dp_current;
 UINT32 dp_status = 0;
 
 
-void dp_full_sync(running_machine *machine)
+void dp_full_sync(void)
 {
-	signal_rcp_interrupt(machine, DP_INTERRUPT);
+	signal_rcp_interrupt(DP_INTERRUPT);
 }
 
 READ32_HANDLER( n64_dp_reg_r )
@@ -742,7 +515,7 @@ READ32_HANDLER( n64_dp_reg_r )
 			return dp_status;
 
 		default:
-			logerror("dp_reg_r: %08X, %08X at %08X\n", offset, mem_mask, cpu_get_pc(space->cpu));
+			logerror("dp_reg_r: %08X, %08X at %08X\n", offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 
@@ -760,7 +533,7 @@ WRITE32_HANDLER( n64_dp_reg_w )
 
 		case 0x04/4:		// DP_END_REG
 			dp_end = data;
-			rdp_process_list(space->machine);
+			rdp_process_list();
 			break;
 
 		case 0x0c/4:		// DP_STATUS_REG
@@ -773,7 +546,7 @@ WRITE32_HANDLER( n64_dp_reg_w )
 			break;
 
 		default:
-			logerror("dp_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, cpu_get_pc(space->cpu));
+			logerror("dp_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 }
@@ -793,47 +566,8 @@ const rsp_config n64_rsp_config =
 UINT32 n64_vi_width; // This needs to be non-static
 UINT32 n64_vi_origin;
 UINT32 n64_vi_control;
-UINT32 n64_vi_blank;
 static UINT32 n64_vi_burst, n64_vi_vsync,  n64_vi_hsync,  n64_vi_leap,  n64_vi_hstart, n64_vi_vstart;
 static UINT32 n64_vi_intr,  n64_vi_vburst, n64_vi_xscale, n64_vi_yscale;
-
-
-static void n64_vi_recalculate_resolution(running_machine *machine)
-{
-    int x_start = (n64_vi_hstart & 0x03ff0000) >> 16;
-    int x_end = n64_vi_hstart & 0x000003ff;
-    int y_start = ((n64_vi_vstart & 0x03ff0000) >> 16) / 2;
-    int y_end = (n64_vi_vstart & 0x000003ff) / 2;
-    int width = ((n64_vi_xscale & 0x00000fff) * (x_end - x_start)) / 0x400;
-    int height = ((n64_vi_yscale & 0x00000fff) * (y_end - y_start)) / 0x400;
-    rectangle visarea = *video_screen_get_visible_area(machine->primary_screen);
-    attoseconds_t period = video_screen_get_frame_period(machine->primary_screen).attoseconds;
-
-    if (width == 0 || height == 0)
-    {
-        n64_vi_blank = 1;
-    }
-    else
-    {
-        n64_vi_blank = 0;
-    }
-
-    if (width == 0)
-        width = 1;
-
-    if (height == 0)
-        height = 1;
-
-    if (width > 640)
-        width = 640;
-
-    if (height > 480)
-        height = 480;
-
-    visarea.max_x = width - 1;
-    visarea.max_y = height - 1;
-    video_screen_configure(machine->primary_screen, width, 525, &visarea, period);
-}
 
 READ32_HANDLER( n64_vi_reg_r )
 {
@@ -849,7 +583,7 @@ READ32_HANDLER( n64_vi_reg_r )
             return n64_vi_intr;
 
 		case 0x10/4:		// VI_CURRENT_REG
-			return video_screen_get_vpos(space->machine->primary_screen);
+			return video_screen_get_vpos(machine->primary_screen);
 
 		case 0x14/4:		// VI_BURST_REG
             return n64_vi_burst;
@@ -879,7 +613,7 @@ READ32_HANDLER( n64_vi_reg_r )
             return n64_vi_yscale;
 
 		default:
-			logerror("vi_reg_r: %08X, %08X at %08X\n", offset, mem_mask, cpu_get_pc(space->cpu));
+			logerror("vi_reg_r: %08X, %08X at %08X\n", offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 	return 0;
@@ -892,7 +626,12 @@ WRITE32_HANDLER( n64_vi_reg_w )
 		case 0x00/4:		// VI_CONTROL_REG
             if ((n64_vi_control & 0x40) != (data & 0x40))
 			{
-                n64_vi_recalculate_resolution(space->machine);
+				int width = video_screen_get_width(machine->primary_screen);
+				rectangle visarea = *video_screen_get_visible_area(machine->primary_screen);
+				attoseconds_t period = video_screen_get_frame_period(machine->primary_screen).attoseconds;
+
+				visarea.max_y = (data & 0x40) ? 479 : 239;
+				video_screen_configure(machine->primary_screen, width, visarea.max_y + 1, &visarea, period);
 			}
             n64_vi_control = data;
 			break;
@@ -904,7 +643,12 @@ WRITE32_HANDLER( n64_vi_reg_w )
 		case 0x08/4:		// VI_WIDTH_REG
             if (n64_vi_width != data && data > 0)
 			{
-                n64_vi_recalculate_resolution(space->machine);
+				int height = video_screen_get_height(machine->primary_screen);
+				rectangle visarea = *video_screen_get_visible_area(machine->primary_screen);
+				attoseconds_t period = video_screen_get_frame_period(machine->primary_screen).attoseconds;
+
+				visarea.max_x = data-1;
+				video_screen_configure(machine->primary_screen, visarea.max_x + 1, height, &visarea, period);
 			}
             n64_vi_width = data;
 		    fb_width = data;
@@ -915,7 +659,7 @@ WRITE32_HANDLER( n64_vi_reg_w )
 			break;
 
 		case 0x10/4:		// VI_CURRENT_REG
-			clear_rcp_interrupt(space->machine, VI_INTERRUPT);
+			clear_rcp_interrupt(VI_INTERRUPT);
 			break;
 
 		case 0x14/4:		// VI_BURST_REG
@@ -936,12 +680,10 @@ WRITE32_HANDLER( n64_vi_reg_w )
 
 		case 0x24/4:		// VI_H_START_REG
             n64_vi_hstart = data;
-            n64_vi_recalculate_resolution(space->machine);
 			break;
 
 		case 0x28/4:		// VI_V_START_REG
             n64_vi_vstart = data;
-            n64_vi_recalculate_resolution(space->machine);
 			break;
 
 		case 0x2c/4:		// VI_V_BURST_REG
@@ -950,12 +692,10 @@ WRITE32_HANDLER( n64_vi_reg_w )
 
 		case 0x30/4:		// VI_X_SCALE_REG
             n64_vi_xscale = data;
-            n64_vi_recalculate_resolution(space->machine);
 			break;
 
 		case 0x34/4:		// VI_Y_SCALE_REG
             n64_vi_yscale = data;
-            n64_vi_recalculate_resolution(space->machine);
 			break;
 
         /*
@@ -966,7 +706,7 @@ WRITE32_HANDLER( n64_vi_reg_w )
             break;
 
 		default:
-			logerror("vi_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, cpu_get_pc(space->cpu));
+			logerror("vi_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 }
@@ -984,7 +724,7 @@ static emu_timer *audio_timer;
 
 #define AUDIO_DMA_DEPTH     2
 
-static void start_audio_dma(running_machine *machine);
+static void start_audio_dma(void);
 
 typedef struct
 {
@@ -997,7 +737,7 @@ static int audio_fifo_wpos = 0;
 static int audio_fifo_rpos = 0;
 static int audio_fifo_num = 0;
 
-static void audio_fifo_push(running_machine *machine, UINT32 address, UINT32 length)
+static void audio_fifo_push(UINT32 address, UINT32 length)
 {
     AUDIO_DMA *current;
 
@@ -1027,12 +767,12 @@ static void audio_fifo_push(running_machine *machine, UINT32 address, UINT32 len
 
     if (! (ai_status & 0x40000000))
     {
-        signal_rcp_interrupt(machine, AI_INTERRUPT);
-        start_audio_dma(machine);
+        signal_rcp_interrupt(AI_INTERRUPT);
+        start_audio_dma();
     }
 }
 
-static void audio_fifo_pop(running_machine *machine)
+static void audio_fifo_pop(void)
 {
     audio_fifo_rpos++;
     audio_fifo_num--;
@@ -1050,7 +790,7 @@ static void audio_fifo_pop(running_machine *machine)
     if (audio_fifo_num < AUDIO_DMA_DEPTH)
     {
         ai_status &= ~0x80000001;   // FIFO not full
-        signal_rcp_interrupt(machine, AI_INTERRUPT);
+        signal_rcp_interrupt(AI_INTERRUPT);
     }
 }
 
@@ -1066,7 +806,7 @@ static AUDIO_DMA *audio_fifo_get_top(void)
     }
 }
 
-static void start_audio_dma(running_machine *machine)
+static void start_audio_dma(void)
 {
     INT16 *ram = (INT16*)rdram;
     AUDIO_DMA *current = audio_fifo_get_top();
@@ -1083,9 +823,7 @@ static void start_audio_dma(running_machine *machine)
 
 //  mame_printf_debug("DACDMA: %x for %x bytes\n", current->address, current->length);
 
-	dmadac[0] = devtag_get_device(machine, "dac1");
-	dmadac[1] = devtag_get_device(machine, "dac2");
-    dmadac_transfer(&dmadac[0], 2, 2, 2, current->length/4, ram);
+    dmadac_transfer(0, 2, 2, 2, current->length/4, ram);
 
     ai_status |= 0x40000000;
 
@@ -1096,13 +834,13 @@ static void start_audio_dma(running_machine *machine)
 
 static TIMER_CALLBACK( audio_timer_callback )
 {
-    audio_fifo_pop(machine);
+    audio_fifo_pop();
 
     // keep playing if there's another DMA queued
     if (audio_fifo_get_top() != NULL)
     {
-        start_audio_dma(machine);
-        signal_rcp_interrupt(machine, AI_INTERRUPT);
+        start_audio_dma();
+        signal_rcp_interrupt(AI_INTERRUPT);
     }
     else
     {
@@ -1122,7 +860,7 @@ READ32_HANDLER( n64_ai_reg_r )
             }
             else if (ai_status & 0x40000000)
             {
-                double secs_left = attotime_to_double(attotime_sub(timer_firetime(audio_timer),timer_get_time(space->machine)));
+                double secs_left = attotime_to_double(attotime_sub(timer_firetime(audio_timer),timer_get_time()));
                 unsigned int samples_left = secs_left * DACRATE_NTSC / (ai_dacrate + 1);
                 return samples_left * 4;
             }
@@ -1133,7 +871,7 @@ READ32_HANDLER( n64_ai_reg_r )
             return ai_status;
 
         default:
-            logerror("ai_reg_r: %08X, %08X at %08X\n", offset, mem_mask, cpu_get_pc(space->cpu));
+            logerror("ai_reg_r: %08X, %08X at %08X\n", offset, mem_mask, activecpu_get_pc());
             break;
     }
 
@@ -1147,30 +885,30 @@ WRITE32_HANDLER( n64_ai_reg_w )
     switch (offset)
     {
         case 0x00/4:        // AI_DRAM_ADDR_REG
-//          mame_printf_debug("ai_dram_addr = %08X at %08X\n", data, cpu_get_pc(space->cpu));
+//          mame_printf_debug("ai_dram_addr = %08X at %08X\n", data, activecpu_get_pc());
             ai_dram_addr = data & 0xffffff;
             break;
 
         case 0x04/4:        // AI_LEN_REG
-//          mame_printf_debug("ai_len = %08X at %08X\n", data, cpu_get_pc(space->cpu));
+//          mame_printf_debug("ai_len = %08X at %08X\n", data, activecpu_get_pc());
             ai_len = data & 0x3ffff;        // Hardware v2.0 has 18 bits, v1.0 has 15 bits
-            audio_fifo_push(space->machine, ai_dram_addr, ai_len);
+            audio_fifo_push(ai_dram_addr, ai_len);
             break;
 
         case 0x08/4:        // AI_CONTROL_REG
-//          mame_printf_debug("ai_control = %08X at %08X\n", data, cpu_get_pc(space->cpu));
+//          mame_printf_debug("ai_control = %08X at %08X\n", data, activecpu_get_pc());
             ai_control = data;
             break;
 
         case 0x0c/4:
-            clear_rcp_interrupt(space->machine, AI_INTERRUPT);
+            clear_rcp_interrupt(AI_INTERRUPT);
             break;
 
         case 0x10/4:        // AI_DACRATE_REG
             ai_dacrate = data & 0x3fff;
-            dmadac_set_frequency(&dmadac[0], 2, (double)DACRATE_NTSC / (double)(ai_dacrate+1));
+            dmadac_set_frequency(0, 2, (double)DACRATE_NTSC / (double)(ai_dacrate+1));
             printf( "frequency: %f\n", (double)DACRATE_NTSC / (double)(ai_dacrate+1) );
-            dmadac_enable(&dmadac[0], 2, 1);
+            dmadac_enable(0, 2, 1);
             break;
 
         case 0x14/4:        // AI_BITRATE_REG
@@ -1179,7 +917,7 @@ WRITE32_HANDLER( n64_ai_reg_w )
             break;
 
         default:
-            logerror("ai_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, cpu_get_pc(space->cpu));
+            logerror("ai_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, activecpu_get_pc());
             break;
     }
 }
@@ -1189,17 +927,6 @@ WRITE32_HANDLER( n64_ai_reg_w )
 
 static UINT32 pi_dram_addr, pi_cart_addr;
 static UINT32 pi_first_dma = 1;
-static UINT32 pi_rd_len = 0;
-static UINT32 pi_wr_len = 0;
-static UINT32 pi_status = 0;
-static UINT32 pi_bsd_dom1_lat = 0;
-static UINT32 pi_bsd_dom1_pwd = 0;
-static UINT32 pi_bsd_dom1_pgs = 0;
-static UINT32 pi_bsd_dom1_rls = 0;
-static UINT32 pi_bsd_dom2_lat = 0;
-static UINT32 pi_bsd_dom2_pwd = 0;
-static UINT32 pi_bsd_dom2_pgs = 0;
-static UINT32 pi_bsd_dom2_rls = 0;
 
 READ32_HANDLER( n64_pi_reg_r )
 {
@@ -1212,34 +939,10 @@ READ32_HANDLER( n64_pi_reg_r )
 			return pi_cart_addr;
 
 		case 0x10/4:		// PI_STATUS_REG
-			return pi_status;
-
-        case 0x14/4:        // PI_BSD_DOM1_LAT
-            return pi_bsd_dom1_lat;
-
-        case 0x18/4:        // PI_BSD_DOM1_PWD
-            return pi_bsd_dom1_pwd;
-
-        case 0x1c/4:        // PI_BSD_DOM1_PGS
-            return pi_bsd_dom1_pgs;
-
-        case 0x20/4:        // PI_BSD_DOM1_RLS
-            return pi_bsd_dom1_rls;
-
-        case 0x24/4:        // PI_BSD_DOM2_LAT
-            return pi_bsd_dom2_lat;
-
-        case 0x28/4:        // PI_BSD_DOM2_PWD
-            return pi_bsd_dom2_pwd;
-
-        case 0x2c/4:        // PI_BSD_DOM2_PGS
-            return pi_bsd_dom2_pgs;
-
-        case 0x30/4:        // PI_BSD_DOM2_RLS
-            return pi_bsd_dom2_rls;
+			return 0;
 
 		default:
-			logerror("pi_reg_r: %08X, %08X at %08X\n", offset, mem_mask, cpu_get_pc(space->cpu));
+			logerror("pi_reg_r: %08X, %08X at %08X\n", offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 	return 0;
@@ -1265,7 +968,6 @@ WRITE32_HANDLER( n64_pi_reg_w )
 		{
 			int i;
 			UINT32 dma_length = (data + 1);
-            pi_rd_len = data;
 
 			/*if (dma_length & 3)
             {
@@ -1278,14 +980,14 @@ WRITE32_HANDLER( n64_pi_reg_w )
 			{
 				for (i=0; i < dma_length; i++)
 				{
-					UINT8 b = memory_read_byte(space, pi_dram_addr);
-					memory_write_byte(space, pi_cart_addr, b);
+					UINT8 b = program_read_byte_32be(pi_dram_addr);
+					program_write_byte_32be(pi_cart_addr, b);
 					pi_cart_addr += 1;
 					pi_dram_addr += 1;
 				}
 			}
 
-			signal_rcp_interrupt(space->machine, PI_INTERRUPT);
+			signal_rcp_interrupt(PI_INTERRUPT);
 			break;
 		}
 
@@ -1293,7 +995,6 @@ WRITE32_HANDLER( n64_pi_reg_w )
 		{
 			int i;
 			UINT32 dma_length = (data + 1);
-            pi_wr_len = data;
 
 			if (dma_length & 3)
             {
@@ -1306,24 +1007,24 @@ WRITE32_HANDLER( n64_pi_reg_w )
 			{
 				for (i=0; i < dma_length; i++)
 				{
-					/*UINT32 d = memory_read_dword(space, pi_cart_addr);
-                    memory_write_dword(space, pi_dram_addr, d);
+					/*UINT32 d = program_read_dword_32be(pi_cart_addr);
+                    program_write_dword_32be(pi_dram_addr, d);
                     pi_cart_addr += 4;
                     pi_dram_addr += 4;*/
 
-					UINT8 b = memory_read_byte(space, pi_cart_addr);
-					memory_write_byte(space, pi_dram_addr, b);
+					UINT8 b = program_read_byte_32be(pi_cart_addr);
+					program_write_byte_32be(pi_dram_addr, b);
 					pi_cart_addr += 1;
 					pi_dram_addr += 1;
 				}
 			}
-			signal_rcp_interrupt(space->machine, PI_INTERRUPT);
+			signal_rcp_interrupt(PI_INTERRUPT);
 
 			if (pi_first_dma)
 			{
 				// TODO: CIC-6105 has different address...
-				memory_write_dword(space, 0x00000318, 0x400000);
-				memory_write_dword(space, 0x000003f0, 0x800000);
+				program_write_dword_32be(0x00000318, 0x400000);
+				program_write_dword_32be(0x000003f0, 0x800000);
 				pi_first_dma = 0;
 			}
 
@@ -1334,90 +1035,24 @@ WRITE32_HANDLER( n64_pi_reg_w )
 		{
 			if (data & 0x2)
 			{
-				clear_rcp_interrupt(space->machine, PI_INTERRUPT);
+				clear_rcp_interrupt(PI_INTERRUPT);
 			}
 			break;
 		}
 
-        case 0x14/4:        // PI_BSD_DOM1_LAT
-            pi_bsd_dom1_lat = data;
-            break;
-
-        case 0x18/4:        // PI_BSD_DOM1_PWD
-            pi_bsd_dom1_pwd = data;
-            break;
-
-        case 0x1c/4:        // PI_BSD_DOM1_PGS
-            pi_bsd_dom1_pgs = data;
-            break;
-
-        case 0x20/4:        // PI_BSD_DOM1_RLS
-            pi_bsd_dom1_rls = data;
-            break;
-
-        case 0x24/4:        // PI_BSD_DOM2_LAT
-            pi_bsd_dom2_lat = data;
-            break;
-
-        case 0x28/4:        // PI_BSD_DOM2_PWD
-            pi_bsd_dom2_pwd = data;
-            break;
-
-        case 0x2c/4:        // PI_BSD_DOM2_PGS
-            pi_bsd_dom2_pgs = data;
-            break;
-
-        case 0x30/4:        // PI_BSD_DOM2_RLS
-            pi_bsd_dom2_rls = data;
-            break;
-
 		default:
-			logerror("pi_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, cpu_get_pc(space->cpu));
+			logerror("pi_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 }
 
 // RDRAM Interface
-UINT32 ri_mode = 0;
-UINT32 ri_config = 0;
-UINT32 ri_current_load = 0;
-UINT32 ri_select = 0;
-UINT32 ri_count = 0;
-UINT32 ri_latency = 0;
-UINT32 ri_rerror = 0;
-UINT32 ri_werror = 0;
-
 READ32_HANDLER( n64_ri_reg_r )
 {
-    //printf( "n64_ri_reg_r: 0x%02x/4 (%08x)\n", offset << 2, mem_mask );
 	switch (offset)
 	{
-        case 0x00/4: // RI_MODE_REG
-            return ri_mode;
-
-        case 0x04/4: // RI_CONFIG_REG
-            return ri_config;
-
-        case 0x08/4: // RI_CURRENT_LOAD_REG
-            return ri_current_load;
-
-        case 0x0c/4: // RI_SELECT_REG
-            return ri_select;
-
-        case 0x10/4: // RI_COUNT_REG
-            return ri_count;
-
-        case 0x14/4: // RI_LATENCY_REG
-            return ri_latency;
-
-        case 0x18/4: // RI_RERROR_REG
-            return ri_rerror;
-
-        case 0x1c/4: // RI_WERROR_REG
-            return ri_werror;
-
 		default:
-			logerror("ri_reg_r: %08X, %08X at %08X\n", offset, mem_mask, cpu_get_pc(space->cpu));
+			logerror("ri_reg_r: %08X, %08X at %08X\n", offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 
@@ -1426,43 +1061,10 @@ READ32_HANDLER( n64_ri_reg_r )
 
 WRITE32_HANDLER( n64_ri_reg_w )
 {
-    //printf( "n64_ri_reg_w: 0x%02x/4 = %08x (%08x)\n", offset << 2, data, mem_mask );
 	switch (offset)
 	{
-        case 0x00/4: // RI_MODE_REG
-            ri_mode = data;
-            break;
-
-        case 0x04/4: // RI_CONFIG_REG
-            ri_config = data;
-            break;
-
-        case 0x08/4: // RI_CURRENT_LOAD_REG
-            ri_current_load = data;
-            break;
-
-        case 0x0c/4: // RI_SELECT_REG
-            ri_select = data;
-            break;
-
-        case 0x10/4: // RI_COUNT_REG
-            ri_count = data;
-            break;
-
-        case 0x14/4: // RI_LATENCY_REG
-            ri_latency = data;
-            break;
-
-        case 0x18/4: // RI_RERROR_REG
-            ri_rerror = data;
-            break;
-
-        case 0x1c/4: // RI_WERROR_REG
-            ri_werror = data;
-            break;
-
 		default:
-			logerror("ri_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, cpu_get_pc(space->cpu));
+			logerror("ri_reg_w: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, activecpu_get_pc());
 			break;
 	}
 }
@@ -1472,8 +1074,6 @@ static UINT8 pif_ram[0x40];
 static UINT8 pif_cmd[0x40];
 static UINT32 si_dram_addr = 0;
 static UINT32 si_pif_addr = 0;
-static UINT32 si_pif_addr_rd64b = 0;
-static UINT32 si_pif_addr_wr64b = 0;
 static UINT32 si_status = 0;
 
 static UINT8 eeprom[512];
@@ -1574,9 +1174,6 @@ static int pif_channel_handle_command(running_machine *machine, int channel, int
 		{
 			UINT16 buttons = 0;
 			INT8 x = 0, y = 0;
-			/* add here tags for P2, P3 and P4 when implemented */
-			static const char *const portnames[] = { "P1", "P1_ANALOG_X", "P1_ANALOG_Y" };
-
 			if (slength != 1 || rlength != 4)
 			{
 				fatalerror("handle_pif: read button values (bytes to send %d, bytes to receive %d)\n", slength, rlength);
@@ -1586,9 +1183,9 @@ static int pif_channel_handle_command(running_machine *machine, int channel, int
 			{
 				case 0:
 				{
-                    buttons = input_port_read(machine, portnames[(channel*3) + 0]);
-                    x = input_port_read(machine, portnames[(channel*3) + 1]) - 128;
-                    y = input_port_read(machine, portnames[(channel*3) + 2]) - 128;
+                    buttons = input_port_read_indexed(machine, (channel*3) + 0);
+                    x = input_port_read_indexed(machine, (channel*3) + 1) - 128;
+                    y = input_port_read_indexed(machine, (channel*3) + 2) - 128;
 
 					rdata[0] = (buttons >> 8) & 0xff;
 					rdata[1] = (buttons >> 0) & 0xff;
@@ -1726,7 +1323,7 @@ static int pif_channel_handle_command(running_machine *machine, int channel, int
 			}
 			//mame_printf_debug("\n");
 
-			//rdata[0] = 0;
+			rdata[0] = 0;
 
 			return 1;
 		}
@@ -1885,15 +1482,15 @@ static void pif_dma(running_machine *machine, int direction)
 	}
 
 	si_status |= 0x1000;
-	signal_rcp_interrupt(machine, SI_INTERRUPT);
+	signal_rcp_interrupt(SI_INTERRUPT);
 }
 
 READ32_HANDLER( n64_si_reg_r )
 {
 	switch (offset)
 	{
-		//case 0x00/4:      // SI_DRAM_ADDR_REG
-			//return si_dram_addr;
+		case 0x00/4:		// SI_DRAM_ADDR_REG
+			return si_dram_addr;
 
 		case 0x18/4:		// SI_STATUS_REG
 			return si_status;
@@ -1913,20 +1510,18 @@ WRITE32_HANDLER( n64_si_reg_w )
 		case 0x04/4:		// SI_PIF_ADDR_RD64B_REG
 			// PIF RAM -> RDRAM
 			si_pif_addr = data;
-            si_pif_addr_rd64b = data;
-            pif_dma(space->machine, 0);
+            pif_dma(machine, 0);
 			break;
 
 		case 0x10/4:		// SI_PIF_ADDR_WR64B_REG
 			// RDRAM -> PIF RAM
 			si_pif_addr = data;
-            si_pif_addr_wr64b = data;
-            pif_dma(space->machine, 1);
+            pif_dma(machine, 1);
 			break;
 
 		case 0x18/4:		// SI_STATUS_REG
 			si_status &= ~0x1000;
-			clear_rcp_interrupt(space->machine, SI_INTERRUPT);
+			clear_rcp_interrupt(SI_INTERRUPT);
 			break;
 
 		default:
@@ -1940,23 +1535,21 @@ static UINT32 cic_status = 0x00000000;
 READ32_HANDLER( n64_pif_ram_r )
 {
     /*mame_printf_debug( "pif_ram_r: %08X, %08X = %08X\n", offset << 2, mem_mask, ( ( pif_ram[offset*4+0] << 24 ) | ( pif_ram[offset*4+1] << 16 ) | ( pif_ram[offset*4+2] <<  8 ) | ( pif_ram[offset*4+3] <<  0 ) ) & mem_mask );*/
-    if(!space->debugger_access)
+    if( offset == ( 0x24 / 4 ) )
     {
-    	if( offset == ( 0x24 / 4 ) )
-    	{
-    	    cic_status = 0x00000080;
-    	}
-    	if( offset == ( 0x3C / 4 ) )
-    	{
-    	    return cic_status;
-    	}
-	}
+        cic_status = 0x00000080;
+    }
+    if( offset == ( 0x3C / 4 ) )
+    {
+        return cic_status;
+    }
     return ( ( pif_ram[offset*4+0] << 24 ) | ( pif_ram[offset*4+1] << 16 ) | ( pif_ram[offset*4+2] <<  8 ) | ( pif_ram[offset*4+3] <<  0 ) ) & mem_mask;
 }
 
 WRITE32_HANDLER( n64_pif_ram_w )
 {
     /*mame_printf_debug("pif_ram_w: %08X, %08X, %08X\n", data, offset << 4, mem_mask);*/
+    /*
     if( mem_mask & 0xff000000 )
     {
         pif_ram[offset*4+0] = ( data >> 24 ) & 0x000000ff;
@@ -1973,25 +1566,18 @@ WRITE32_HANDLER( n64_pif_ram_w )
     {
         pif_ram[offset*4+3] = ( data >>  0 ) & 0x000000ff;
     }
+    */
 
-    signal_rcp_interrupt(space->machine, SI_INTERRUPT);
+    signal_rcp_interrupt(SI_INTERRUPT);
 }
 
 //static UINT16 crc_seed = 0x3f;
 
-MACHINE_START( n64 )
-{
-	mips3drc_set_options(cputag_get_cpu(machine, "maincpu"), MIPS3DRC_FASTEST_OPTIONS + MIPS3DRC_STRICT_VERIFY);
-
-		/* configure fast RAM regions for DRC */
-	mips3drc_add_fastram(cputag_get_cpu(machine, "maincpu"), 0x00000000, 0x007fffff, FALSE, rdram);
-}
-
-MACHINE_RESET( n64 )
+void n64_machine_reset(void)
 {
 	int i;
-	//UINT32 *pif_rom   = (UINT32*)memory_region(machine, "user1");
-	UINT32 *cart = (UINT32*)memory_region(machine, "user2");
+	//UINT32 *pif_rom   = (UINT32*)memory_region(REGION_USER1);
+	UINT32 *cart = (UINT32*)memory_region(REGION_USER2);
 	UINT64 boot_checksum;
 
 	mi_version = 0;
@@ -2043,10 +1629,19 @@ MACHINE_RESET( n64 )
 
 	cic_status = 0;
 
-	audio_timer = timer_alloc(machine, audio_timer_callback, NULL);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_DRC_OPTIONS, MIPS3DRC_FASTEST_OPTIONS + MIPS3DRC_STRICT_VERIFY);
+
+		/* configure fast RAM regions for DRC */
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_SELECT, 0);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_START, 0x00000000);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_END, 0x007fffff);
+	cpunum_set_info_ptr(0, CPUINFO_PTR_MIPS3_FASTRAM_BASE, rdram);
+	cpunum_set_info_int(0, CPUINFO_INT_MIPS3_FASTRAM_READONLY, 0);
+
+	audio_timer = timer_alloc(audio_timer_callback, NULL);
 	timer_adjust_oneshot(audio_timer, attotime_never, 0);
 
-	cputag_set_input_line(machine, "rsp", INPUT_LINE_HALT, ASSERT_LINE);
+	cpunum_set_input_line(Machine, 1, INPUT_LINE_HALT, ASSERT_LINE);
 
     // bootcode differs between CIC-chips, so we can use its checksum to detect the CIC-chip
     boot_checksum = 0;
@@ -2058,57 +1653,162 @@ MACHINE_RESET( n64 )
     if (boot_checksum == U64(0x000000d057e84864))
     {
         // CIC-NUS-6101
-        printf("CIC-NUS-6102 detected\n");
-        pif_ram[0x24] = 0x00;
-        pif_ram[0x25] = 0x02;
-        pif_ram[0x26] = 0x3f;
-        pif_ram[0x27] = 0x3f;
+        mame_printf_debug("CIC-NUS-6101 detected\n");
         // crc_seed = 0x3f;
-    }
-    else if (boot_checksum == U64(0x000000cffb830843) || boot_checksum == U64(0x000000d0027fdf31))
-    {
-        // CIC-NUS-6103
-        printf("CIC-NUS-6101 detected\n");
-        // crc_seed = 0x78;
         pif_ram[0x24] = 0x00;
-        pif_ram[0x25] = 0x06;
+        pif_ram[0x25] = 0x04;
         pif_ram[0x26] = 0x3f;
         pif_ram[0x27] = 0x3f;
     }
     else if (boot_checksum == U64(0x000000d6499e376b))
     {
         // CIC-NUS-6103
-        printf("CIC-NUS-6103 detected\n");
+        mame_printf_debug("CIC-NUS-6103 detected\n");
         // crc_seed = 0x78;
         pif_ram[0x24] = 0x00;
-        pif_ram[0x25] = 0x02;
+        pif_ram[0x25] = 0x04;
         pif_ram[0x26] = 0x78;
-        pif_ram[0x27] = 0x3f;
+        pif_ram[0x27] = 0x78;
     }
     else if (boot_checksum == U64(0x0000011a4a1604b6))
     {
         // CIC-NUS-6105
-        printf("CIC-NUS-6105 detected\n");
+        mame_printf_debug("CIC-NUS-6105 detected\n");
         // crc_seed = 0x91;
 
         // first_rsp = 0;
         pif_ram[0x24] = 0x00;
-        pif_ram[0x25] = 0x02;
+        pif_ram[0x25] = 0x04;
         pif_ram[0x26] = 0x91;
-        pif_ram[0x27] = 0x3f;
+        pif_ram[0x27] = 0x91;
     }
     else if (boot_checksum == U64(0x000000d6d5de4ba0))
     {
         // CIC-NUS-6106
-        printf("CIC-NUS-6106 detected\n");
+        mame_printf_debug("CIC-NUS-6106 detected\n");
         // crc_seed = 0x85;
         pif_ram[0x24] = 0x00;
-        pif_ram[0x25] = 0x02;
+        pif_ram[0x25] = 0x04;
         pif_ram[0x26] = 0x85;
-        pif_ram[0x27] = 0x3f;
+        pif_ram[0x27] = 0x85;
     }
     else
     {
-        printf("Unknown BootCode Checksum %08X%08X\n", (UINT32)(boot_checksum>>32),(UINT32)(boot_checksum));
+        mame_printf_debug("Unknown BootCode Checksum %08X%08X\n", (UINT32)(boot_checksum>>32),(UINT32)(boot_checksum));
     }
+
+    /*
+    // bootcode differs between CIC-chips, so we can use its checksum to detect the CIC-chip
+    boot_checksum = 0;
+    for (i=0x40; i < 0x1000; i+=4)
+    {
+        boot_checksum += cart[i/4]+i;
+    }
+
+    if (boot_checksum == U64(0x000000d057e84864))
+    {
+        // CIC-NUS-6101
+        mame_printf_debug("CIC-NUS-6101 detected\n");
+        crc_seed = 0x3f;
+    }
+    else if (boot_checksum == U64(0x000000d6499e376b))
+    {
+        // CIC-NUS-6103
+        mame_printf_debug("CIC-NUS-6103 detected\n");
+        crc_seed = 0x78;
+    }
+    else if (boot_checksum == U64(0x0000011a4a1604b6))
+    {
+        // CIC-NUS-6105
+        mame_printf_debug("CIC-NUS-6105 detected\n");
+        crc_seed = 0x91;
+
+        first_rsp = 0;
+    }
+    else if (boot_checksum == U64(0x000000d6d5de4ba0))
+    {
+        // CIC-NUS-6106
+        mame_printf_debug("CIC-NUS-6106 detected\n");
+        crc_seed = 0x85;
+    }
+    else
+    {
+        mame_printf_debug("Unknown BootCode Checksum %08X%08X\n", (UINT32)(boot_checksum>>32),(UINT32)(boot_checksum));
+    }
+
+    // The PIF Boot ROM is not dumped, the following code simulates it
+
+    // clear all registers
+    for (i=1; i < 32; i++)
+    {
+        *pif_rom++ = 0x00000000 | 0 << 21 | 0 << 16 | i << 11 | 0x20;       // ADD ri, r0, r0
+    }
+
+    // R20 <- 0x00000001
+    *pif_rom++ = 0x34000000 | 20 << 16 | 0x0001;                    // ORI r20, r0, 0x0001
+
+    // R22 <- 0x0000003F
+    *pif_rom++ = 0x34000000 | 22 << 16 | crc_seed;                  // ORI r22, r0, 0x003f
+
+    // R29 <- 0xA4001FF0
+    *pif_rom++ = 0x3c000000 | 29 << 16 | 0xa400;                    // LUI r29, 0xa400
+    *pif_rom++ = 0x34000000 | 29 << 21 | 29 << 16 | 0x1ff0;         // ORI r29, r29, 0x1ff0
+
+    // clear CP0 registers
+    for (i=0; i < 32; i++)
+    {
+        *pif_rom++ = 0x40000000 | 4 << 21 | 0 << 16 | i << 11;      // MTC2 cp0ri, r0
+    }
+
+    // Random <- 0x0000001F
+    *pif_rom++ = 0x34000000 | 1 << 16 | 0x001f;
+    *pif_rom++ = 0x40000000 | 4 << 21 | 1 << 16 | 1 << 11;          // MTC2 Random, r1
+
+    // Status <- 0x70400004
+    *pif_rom++ = 0x3c000000 | 1 << 16 | 0x7040;                     // LUI r1, 0x7040
+    *pif_rom++ = 0x34000000 | 1 << 21 | 1 << 16 | 0x0004;           // ORI r1, r1, 0x0004
+    *pif_rom++ = 0x40000000 | 4 << 21 | 1 << 16 | 12 << 11;         // MTC2 Status, r1
+
+    // PRId <- 0x00000B00
+    *pif_rom++ = 0x34000000 | 1 << 16 | 0x0b00;                     // ORI r1, r0, 0x0b00
+    *pif_rom++ = 0x40000000 | 4 << 21 | 1 << 16 | 15 << 11;         // MTC2 PRId, r1
+
+    // Config <- 0x0006E463
+    *pif_rom++ = 0x3c000000 | 1 << 16 | 0x0006;                     // LUI r1, 0x0006
+    *pif_rom++ = 0x34000000 | 1 << 21 | 1 << 16 | 0xe463;           // ORI r1, r1, 0xe463
+    *pif_rom++ = 0x40000000 | 4 << 21 | 1 << 16 | 16 << 11;         // MTC2 Config, r1
+
+    // (0xa4300004) <- 0x01010101
+    *pif_rom++ = 0x3c000000 | 1 << 16 | 0x0101;                     // LUI r1, 0x0101
+    *pif_rom++ = 0x34000000 | 1 << 21 | 1 << 16 | 0x0101;           // ORI r1, r1, 0x0101
+    *pif_rom++ = 0x3c000000 | 3 << 16 | 0xa430;                     // LUI r3, 0xa430
+    *pif_rom++ = 0xac000000 | 3 << 21 | 1 << 16 | 0x0004;           // SW r1, 0x0004(r3)
+
+    // Copy 0xb0000000...1fff -> 0xa4000000...1fff
+    *pif_rom++ = 0x34000000 | 3 << 16 | 0x0400;                     // ORI r3, r0, 0x0400
+    *pif_rom++ = 0x3c000000 | 4 << 16 | 0xb000;                     // LUI r4, 0xb000
+    *pif_rom++ = 0x3c000000 | 5 << 16 | 0xa400;                     // LUI r5, 0xa400
+    *pif_rom++ = 0x8c000000 | 4 << 21 | 1 << 16;                    // LW r1, 0x0000(r4)
+    *pif_rom++ = 0xac000000 | 5 << 21 | 1 << 16;                    // SW r1, 0x0000(r5)
+    *pif_rom++ = 0x20000000 | 4 << 21 | 4 << 16 | 0x0004;           // ADDI r4, r4, 0x0004
+    *pif_rom++ = 0x20000000 | 5 << 21 | 5 << 16 | 0x0004;           // ADDI r5, r5, 0x0004
+    *pif_rom++ = 0x20000000 | 3 << 21 | 3 << 16 | 0xffff;           // ADDI r3, r3, -1
+    *pif_rom++ = 0x14000000 | 3 << 21 | 0 << 16 | 0xfffa;           // BNE r3, r0, -6
+    *pif_rom++ = 0x00000000;
+
+    *pif_rom++ = 0x34000000 | 3 << 16 | 0x0000;                     // ORI r3, r0, 0x0000
+    *pif_rom++ = 0x34000000 | 4 << 16 | 0x0000;                     // ORI r4, r0, 0x0000
+    *pif_rom++ = 0x34000000 | 5 << 16 | 0x0000;                     // ORI r5, r0, 0x0000
+
+    // Zelda and DK64 need these
+    *pif_rom++ = 0x3c000000 | 9 << 16 | 0xa400;
+    *pif_rom++ = 0x34000000 | 9 << 21 | 9 << 16 | 0x1ff0;
+    *pif_rom++ = 0x3c000000 | 11 << 16 | 0xa400;
+    *pif_rom++ = 0x3c000000 | 31 << 16 | 0xffff;
+    *pif_rom++ = 0x34000000 | 31 << 21 | 31 << 16 | 0xffff;
+
+    *pif_rom++ = 0x3c000000 | 1 << 16 | 0xa400;                     // LUI r1, 0xa400
+    *pif_rom++ = 0x34000000 | 1 << 21 | 1 << 16 | 0x0040;           // ORI r1, r1, 0x0040
+    *pif_rom++ = 0x00000000 | 1 << 21 | 0x8;                        // JR r1
+    */
 }

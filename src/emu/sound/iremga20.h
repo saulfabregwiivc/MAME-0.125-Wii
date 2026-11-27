@@ -3,15 +3,14 @@
     Irem GA20 PCM Sound Chip
 
 *********************************************************/
-#pragma once
-
 #ifndef __IREMGA20_H__
 #define __IREMGA20_H__
 
-WRITE8_DEVICE_HANDLER( irem_ga20_w );
-READ8_DEVICE_HANDLER( irem_ga20_r );
+struct IremGA20_interface {
+	int region;					/* memory region of sample ROM(s) */
+};
 
-DEVICE_GET_INFO( iremga20 );
-#define SOUND_IREMGA20 DEVICE_GET_INFO_NAME( iremga20 )
+WRITE16_HANDLER( IremGA20_w );
+READ16_HANDLER( IremGA20_r );
 
 #endif /* __IREMGA20_H__ */

@@ -179,8 +179,15 @@ static const int        ENVCNT[ 0x20 ]
                                     /* Returns SUSTAIN rate         */
 
 /* Handle endianness */
-#define LEtoME16( x ) LITTLE_ENDIANIZE_INT16(x)
-#define MEtoLE16( x ) LITTLE_ENDIANIZE_INT16(x)
+#ifndef LSB_FIRST
+#define LEtoME16( x )                                                \
+    ( ( ( ( x ) >> 8 ) & 0xFF ) | ( ( ( x ) << 8 ) & 0xFF00 ) )
+#define MEtoLE16( x )                                                \
+    ( ( ( ( x ) >> 8 ) & 0xFF ) | ( ( ( x ) << 8 ) & 0xFF00 ) )
+#else
+#define LEtoME16( x )   ( x )
+#define MEtoLE16( x )   ( x )
+#endif
 
 /*========== PROCEDURES ==========*/
 
@@ -189,13 +196,11 @@ static int AdvanceEnvelope          /* Run envelope step & retn ENVX*/
     int                 v           /* Voice to process envelope for*/
     );
 
-static STREAM_UPDATE( snes_sh_update );
-
 /* Privately shared functions (for internal library use only) */
 
 /***** DSP_Reset *****/
 
-static void DSP_Reset                      /* Reset emulated DSP           */
+void DSP_Reset                      /* Reset emulated DSP           */
     ( void )
 {
 int                     i;
@@ -230,7 +235,7 @@ DSPregs[ 0x5C ]  = 0;
 
 /***** DSP_Update *****/
 
-static void DSP_Update                     /* Mix one sample of audio      */
+void DSP_Update                     /* Mix one sample of audio      */
     (
     short *             sound_ptr   /* Pointer to mix audio into    */
     )
@@ -238,9 +243,9 @@ static void DSP_Update                     /* Mix one sample of audio      */
 int                     V;
 #ifndef NO_ECHO
 int                     echo_base;
+#endif
 int                     echol;
 int                     echor;
-#endif
 int                     envx;
 int                     m;
 int                     outl;
@@ -286,10 +291,8 @@ if( noise_cnt <= 0 )
     }
 outl  = 0;
 outr  = 0;
-#ifndef NO_ECHO
 echol = 0;
 echor = 0;
-#endif
 for( v = 0, m = 1, V = 0; v < 8; v++, V += 16, m <<= 1 )
     {
     vp = &voice_state[ v ];
@@ -599,7 +602,8 @@ for( v = 0, m = 1, V = 0; v < 8; v++, V += 16, m <<= 1 )
 #ifdef DBG_INTRP
         fprintf(
                stderr,
-               "V%d: mixfrac=%d: [%d]*%d + [%d]*%d + [%d]*%d + [%d]*%d = %d\n",
+               "V%d: mixfrac=%d: [%d]*%d + [%d]*%d + [%d]*%d + [%d]*%d "\
+                "= %d\n",
                v,
                vl,
                G1[ vl ],
@@ -627,10 +631,8 @@ for( v = 0, m = 1, V = 0; v < 8; v++, V += 16, m <<= 1 )
     outr += vr;
     if( DSPregs[ 0x4D ] & m )
         {
-#ifndef NO_ECHO
         echol += vl;
         echor += vr;
-#endif
         }
     }
 outl = ( outl * ( signed char )DSPregs[ 0x0C ] ) >> 7;
@@ -1133,13 +1135,12 @@ static TIMER_CALLBACK( snes_spc_timer  )
 	}
 }
 
-static DEVICE_START( snes_sound )
+void *snes_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
 	UINT8 ii;
 
 	/* put IPL image at the top of RAM */
-	memcpy(snes_ipl_region, memory_region(machine, "user5"), 64);
+	memcpy(snes_ipl_region, memory_region(REGION_USER5), 64);
 
 	/* default to ROM visible */
 	spc_ram[0xf1] = 0x80;
@@ -1151,42 +1152,30 @@ static DEVICE_START( snes_sound )
 		spc_port_out[ii] = 0;
 	}
 
-	channel = stream_create( device, 0, 2, 32000, NULL, snes_sh_update );
+	channel = stream_create( 0, 2, 32000, NULL, snes_sh_update );
 
 	/* Initialize the timers */
-	timers[0].timer = timer_alloc(machine, snes_spc_timer , NULL);
+	timers[0].timer = timer_alloc( snes_spc_timer , NULL);
 	timer_adjust_periodic( timers[0].timer, ATTOTIME_IN_HZ(8000), 0, ATTOTIME_IN_HZ(8000) );
 	timer_enable( timers[0].timer, 0 );
-	timers[1].timer = timer_alloc(machine, snes_spc_timer , NULL);
+	timers[1].timer = timer_alloc( snes_spc_timer , NULL);
 	timer_adjust_periodic( timers[1].timer, ATTOTIME_IN_HZ(8000), 1, ATTOTIME_IN_HZ(8000) );
 	timer_enable( timers[1].timer, 0 );
-	timers[2].timer = timer_alloc(machine, snes_spc_timer , NULL);
+	timers[2].timer = timer_alloc( snes_spc_timer , NULL);
 	timer_adjust_periodic( timers[2].timer, ATTOTIME_IN_HZ(64000), 2, ATTOTIME_IN_HZ(64000) );
 	timer_enable( timers[2].timer, 0 );
 
 	DSP_Reset();
+
+	return auto_malloc(1);
 }
 
-DEVICE_GET_INFO( snes_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(snes_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "SNES Custom");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-
-static STREAM_UPDATE( snes_sh_update )
+void snes_sh_update( void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length )
 {
 	int i;
 	short mix[2];
 
-	for (i = 0; i < samples; i++)
+	for (i = 0; i < length; i++)
 	{
 		mix[0] = mix[1] = 0;
 		DSP_Update(mix);
@@ -1236,23 +1225,16 @@ READ8_HANDLER( spc_io_r )
 {
 	switch( offset )	/* Offset is from 0x00f0 */
 	{
-		case 0x0: //FIXME: Super Bomberman PBW reads from there, is it really write-only?
-			return 0;
-		case 0x1:
-			return 0; //Super Kick Boxing reads port 1 and wants it to be zero.
 		case 0x2:		/* Register address */
 			return spc_ram[0xf2];
 		case 0x3:		/* Register data */
-			return snes_dsp_io_r( space, spc_ram[0xf2] );
+			return snes_dsp_io_r( machine, spc_ram[0xf2] );
 		case 0x4:		/* Port 0 */
 		case 0x5:		/* Port 1 */
 		case 0x6:		/* Port 2 */
 		case 0x7:		/* Port 3 */
-//          mame_printf_debug("SPC: rd %02x @ %d, PC=%x\n", spc_port_in[offset-4], offset-4, cpu_get_pc(space->cpu));
+//          mame_printf_debug("SPC: rd %02x @ %d, PC=%x\n", spc_port_in[offset-4], offset-4, activecpu_get_pc());
 			return spc_port_in[offset - 4];
-		case 0x8: //normal RAM, can be read even if the ram disabled flag ($f0 bit 1) is active
-		case 0x9:
-			return spc_ram[0xf0 + offset];
 		case 0xA:		/* Timer 0 */
 		case 0xB:		/* Timer 1 */
 		case 0xC:		/* Timer 2 */
@@ -1264,19 +1246,15 @@ READ8_HANDLER( spc_io_r )
 			UINT8 value = spc_ram[0xf0 + offset] & 0xf;
 			spc_ram[0xf0 + offset] = 0;
 			return value;
-		}
 	}
-
-	return 0;
+	}
+	return 0xff;
 }
 
 WRITE8_HANDLER( spc_io_w )
 {
 	switch( offset )	/* Offset is from 0x00f0 */
 	{
-		case 0x0:
-			printf("Warning: write to SOUND TEST register with data %02x!\n",data);
-			break;
 		case 0x1:		/* Control */
 			if( data & 0x1 && !timers[0].enabled )
 			{
@@ -1314,7 +1292,7 @@ WRITE8_HANDLER( spc_io_w )
 			{
 				if (data & 0x80)
 				{
-					memcpy(snes_ipl_region, memory_region(space->machine, "user5"), 64);
+					memcpy(snes_ipl_region, memory_region(REGION_USER5), 64);
 				}
 				else
 				{
@@ -1325,15 +1303,15 @@ WRITE8_HANDLER( spc_io_w )
 		case 0x2:		/* Register address */
 			break;
 		case 0x3:		/* Register data */
-			snes_dsp_io_w( space, spc_ram[0xf2], data );
+			snes_dsp_io_w( machine, spc_ram[0xf2], data );
 			break;
 		case 0x4:		/* Port 0 */
 		case 0x5:		/* Port 1 */
 		case 0x6:		/* Port 2 */
 		case 0x7:		/* Port 3 */
-//          mame_printf_debug("SPC: %02x to APU @ %d (PC=%x)\n", data, offset&3, cpu_get_pc(space->cpu));
+//          mame_printf_debug("SPC: %02x to APU @ %d (PC=%x)\n", data, offset&3, activecpu_get_pc());
 			spc_port_out[offset - 4] = data;
-			cpuexec_boost_interleave(space->machine, attotime_zero, ATTOTIME_IN_USEC(20));
+			cpu_boost_interleave(attotime_zero, ATTOTIME_IN_USEC(20));
 			break;
 		case 0xA:		/* Timer 0 */
 		case 0xB:		/* Timer 1 */

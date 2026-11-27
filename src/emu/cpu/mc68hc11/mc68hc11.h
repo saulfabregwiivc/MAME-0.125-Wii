@@ -1,14 +1,13 @@
-#pragma once
-
-#ifndef __MC68HC11_H__
-#define __MC68HC11_H__
+#ifndef _MC68HC11_H
+#define _MC68HC11_H
 
 #include "cpuintrf.h"
 
-CPU_DISASSEMBLE( hc11 );
+#ifdef ENABLE_DEBUGGER
+offs_t hc11_disasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
 
-CPU_GET_INFO( mc68hc11 );
-#define CPU_MC68HC11 CPU_GET_INFO_NAME( mc68hc11 )
+void mc68hc11_get_info(UINT32 state, cpuinfo *info);
 
 
 #define MC68HC11_IO_PORTA			0x00
@@ -30,14 +29,4 @@ CPU_GET_INFO( mc68hc11 );
 #define MC68HC11_IO_AD6				0x16
 #define MC68HC11_IO_AD7				0x17
 
-#define MC68HC11_IRQ_LINE			0
-
-typedef struct _hc11_config hc11_config;
-struct _hc11_config
-{
-	int has_extended_io; // I/O enable flag
-	int internal_ram_size;
-};
-
-
-#endif /* __MC68HC11_H__ */
+#endif

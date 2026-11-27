@@ -79,7 +79,6 @@ NOTE: Series 8 and above are version 1.03a (currently in findout.c)
 */
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "machine/8255ppi.h"
 #include "machine/ticket.h"
 #include "sound/dac.h"
@@ -120,7 +119,12 @@ static WRITE8_HANDLER( getrivia_bitmap_w )
 	if (mask & 0x01) *BITMAP_ADDR16(tmpbitmap, sy, sx+7) = (bits & 0x01) ? fg : bg;
 }
 
-static WRITE8_DEVICE_HANDLER( lamps_w )
+static READ8_HANDLER( port1_r )
+{
+	return input_port_read_indexed(machine, 1) | (ticket_dispenser_0_r(machine, 0) >> 5);
+}
+
+static WRITE8_HANDLER( lamps_w )
 {
 	/* 5 button lamps */
 	set_led_status(0,data & 0x01);
@@ -136,25 +140,23 @@ static WRITE8_DEVICE_HANDLER( lamps_w )
 	set_led_status(6,data & 0x80);
 }
 
-static WRITE8_DEVICE_HANDLER( sound_w )
+static WRITE8_HANDLER( sound_w )
 {
-	const address_space *space = cputag_get_address_space(device->machine, "cpu", ADDRESS_SPACE_PROGRAM);
-
 	/* bit 3 - coin lockout, lamp10 in poker / lamp6 in trivia test modes */
 	coin_lockout_global_w(~data & 0x08);
 	set_led_status(9,data & 0x08);
 
 	/* bit 5 - ticket out in trivia games */
-	ticket_dispenser_w(space, 0, (data & 0x20)<< 2);
+	ticket_dispenser_w(machine,0, (data & 0x20)<< 2);
 
 	/* bit 6 enables NMI */
-	interrupt_enable_w(space, 0, data & 0x40);
+	interrupt_enable_w(machine,0,data & 0x40);
 
 	/* bit 7 goes directly to the sound amplifier */
-	dac_data_w(devtag_get_device(device->machine, "dac"), ((data & 0x80) >> 7) * 255);
+	DAC_data_w(0,((data & 0x80) >> 7) * 255);
 }
 
-static WRITE8_DEVICE_HANDLER( sound2_w )
+static WRITE8_HANDLER( sound2_w )
 {
 	/* bit 3,6 - coin lockout, lamp10+11 in selection test mode */
 	coin_lockout_w(0, ~data & 0x08);
@@ -168,73 +170,71 @@ static WRITE8_DEVICE_HANDLER( sound2_w )
 	set_led_status(12,data & 0x20);
 
 	/* bit 7 goes directly to the sound amplifier */
-	dac_data_w(devtag_get_device(device->machine, "dac"), ((data & 0x80) >> 7) * 255);
+	DAC_data_w(0,((data & 0x80) >> 7) * 255);
 }
 
-static WRITE8_DEVICE_HANDLER( lamps2_w )
+static WRITE8_HANDLER( lamps2_w )
 {
 	/* bit 4 - play/raise button lamp, lamp 9 in poker test mode  */
 	set_led_status(8,data & 0x10);
 }
 
-static WRITE8_DEVICE_HANDLER( nmi_w )
+static WRITE8_HANDLER( nmi_w )
 {
-	const address_space *space = cputag_get_address_space(device->machine, "cpu", ADDRESS_SPACE_PROGRAM);
-
 	/* bit 4 - play/raise button lamp, lamp 9 in selection test mode  */
 	set_led_status(8,data & 0x10);
 
 	/* bit 6 enables NMI */
-	interrupt_enable_w(space, 0, data & 0x40);
+	interrupt_enable_w(machine,0,data & 0x40);
 }
 
 static WRITE8_HANDLER( banksel_1_1_w )
 {
-	memory_set_bankptr(space->machine, 1,memory_region(space->machine, "cpu") + 0x10000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x10000);
 }
 static WRITE8_HANDLER( banksel_2_1_w )
 {
-	memory_set_bankptr(space->machine, 1,memory_region(space->machine, "cpu") + 0x14000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x14000);
 }
 static WRITE8_HANDLER( banksel_3_1_w )
 {
-	memory_set_bankptr(space->machine, 1,memory_region(space->machine, "cpu") + 0x18000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x18000);
 }
 static WRITE8_HANDLER( banksel_4_1_w )
 {
-	memory_set_bankptr(space->machine, 1,memory_region(space->machine, "cpu") + 0x1c000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x1c000);
 }
 static WRITE8_HANDLER( banksel_5_1_w )
 {
-	memory_set_bankptr(space->machine, 1,memory_region(space->machine, "cpu") + 0x20000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x20000);
 }
 static WRITE8_HANDLER( banksel_1_2_w )
 {
-	memory_set_bankptr(space->machine, 1,memory_region(space->machine, "cpu") + 0x12000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x12000);
 }
 static WRITE8_HANDLER( banksel_2_2_w )
 {
-	memory_set_bankptr(space->machine, 1,memory_region(space->machine, "cpu") + 0x16000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x16000);
 }
 static WRITE8_HANDLER( banksel_3_2_w )
 {
-	memory_set_bankptr(space->machine, 1,memory_region(space->machine, "cpu") + 0x1a000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x1a000);
 }
 static WRITE8_HANDLER( banksel_4_2_w )
 {
-	memory_set_bankptr(space->machine, 1,memory_region(space->machine, "cpu") + 0x1e000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x1e000);
 }
 static WRITE8_HANDLER( banksel_5_2_w )
 {
-	memory_set_bankptr(space->machine, 1,memory_region(space->machine, "cpu") + 0x22000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x22000);
 }
 
 static ADDRESS_MAP_START( getrivia_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_ROM
 	AM_RANGE(0x2000, 0x3fff) AM_ROMBANK(1)
 	AM_RANGE(0x4000, 0x47ff) AM_RAM AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
-	AM_RANGE(0x4800, 0x4803) AM_DEVREADWRITE("ppi8255_0", ppi8255_r, ppi8255_w)
-	AM_RANGE(0x5000, 0x5003) AM_DEVREADWRITE("ppi8255_1", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x4800, 0x4803) AM_DEVREADWRITE(PPI8255, "ppi8255_0", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x5000, 0x5003) AM_DEVREADWRITE(PPI8255, "ppi8255_1", ppi8255_r, ppi8255_w)
 	AM_RANGE(0x600f, 0x600f) AM_WRITE(banksel_5_1_w)
 	AM_RANGE(0x6017, 0x6017) AM_WRITE(banksel_4_1_w)
 	AM_RANGE(0x601b, 0x601b) AM_WRITE(banksel_3_1_w)
@@ -259,8 +259,8 @@ static ADDRESS_MAP_START( gselect_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x4401, 0x4401) AM_WRITE(banksel_1_2_w)
 	AM_RANGE(0x4402, 0x4402) AM_WRITE(banksel_2_1_w)
 	AM_RANGE(0x4403, 0x4403) AM_WRITE(banksel_2_2_w)
-	AM_RANGE(0x4800, 0x4803) AM_DEVREADWRITE("ppi8255_0", ppi8255_r, ppi8255_w)
-	AM_RANGE(0x5000, 0x5003) AM_DEVREADWRITE("ppi8255_1", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x4800, 0x4803) AM_DEVREADWRITE(PPI8255, "ppi8255_0", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x5000, 0x5003) AM_DEVREADWRITE(PPI8255, "ppi8255_1", ppi8255_r, ppi8255_w)
 	AM_RANGE(0x8000, 0x8002) AM_WRITE(SMH_RAM) AM_BASE(&drawctrl)
 	AM_RANGE(0xc000, 0xffff) AM_RAM_WRITE(getrivia_bitmap_w) AM_BASE(&videoram)
 ADDRESS_MAP_END
@@ -270,8 +270,8 @@ static ADDRESS_MAP_START( amuse_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_ROM
 	AM_RANGE(0x2000, 0x3fff) AM_ROMBANK(1)
 	AM_RANGE(0x4000, 0x47ff) AM_RAM AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
-	AM_RANGE(0x4800, 0x4803) AM_DEVREADWRITE("ppi8255_0", ppi8255_r, ppi8255_w)
-	AM_RANGE(0x5000, 0x5003) AM_DEVREADWRITE("ppi8255_1", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x4800, 0x4803) AM_DEVREADWRITE(PPI8255, "ppi8255_0", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x5000, 0x5003) AM_DEVREADWRITE(PPI8255, "ppi8255_1", ppi8255_r, ppi8255_w)
 	AM_RANGE(0x606f, 0x606f) AM_WRITE(banksel_5_1_w)
 	AM_RANGE(0x6077, 0x6077) AM_WRITE(banksel_4_1_w)
 	AM_RANGE(0x607b, 0x607b) AM_WRITE(banksel_3_1_w)
@@ -286,8 +286,8 @@ static ADDRESS_MAP_START( gepoker_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_ROM
 	AM_RANGE(0x2000, 0x3fff) AM_ROMBANK(1)
 	AM_RANGE(0x4000, 0x47ff) AM_RAM AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
-	AM_RANGE(0x4800, 0x4803) AM_DEVREADWRITE("ppi8255_0", ppi8255_r, ppi8255_w)
-	AM_RANGE(0x5000, 0x5003) AM_DEVREADWRITE("ppi8255_1", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x4800, 0x4803) AM_DEVREADWRITE(PPI8255, "ppi8255_0", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x5000, 0x5003) AM_DEVREADWRITE(PPI8255, "ppi8255_1", ppi8255_r, ppi8255_w)
 	AM_RANGE(0x60ef, 0x60ef) AM_WRITE(banksel_3_1_w)
 	AM_RANGE(0x60f7, 0x60f7) AM_WRITE(banksel_2_2_w)
 	AM_RANGE(0x60fb, 0x60fb) AM_WRITE(banksel_2_1_w)
@@ -301,7 +301,7 @@ ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( gselect )
-	PORT_START("DSWA")
+	PORT_START      /* DSW A */
 	PORT_DIPNAME( 0x01, 0x01, "Poker: Discard Cards" )
 	PORT_DIPSETTING(    0x01, "5" )
 	PORT_DIPSETTING(    0x00, "3" )
@@ -326,7 +326,7 @@ static INPUT_PORTS_START( gselect )
 	PORT_DIPSETTING(    0x20, "65" )
 	PORT_DIPSETTING(    0x00, "70" )
 
-	PORT_START("IN0")
+	PORT_START_TAG("IN0")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_IMPULSE(2)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN2 ) PORT_IMPULSE(2)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE2 ) PORT_IMPULSE(2) PORT_NAME("Button 12 ?")
@@ -336,7 +336,7 @@ static INPUT_PORTS_START( gselect )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON9 ) PORT_IMPULSE(2) PORT_NAME ("Play / Raise")
 
-	PORT_START("IN1")
+	PORT_START	/* IN1 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_IMPULSE(2)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_IMPULSE(2)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_IMPULSE(2)
@@ -347,7 +347,7 @@ static INPUT_PORTS_START( gselect )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON7 ) PORT_IMPULSE(2) PORT_NAME ("Stand")
 /*  Button 8, 6, 7 order verified in test mode switch test */
 
-	PORT_START("IN2")
+	PORT_START
 	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNKNOWN )
 INPUT_PORTS_END
 
@@ -360,7 +360,7 @@ static INPUT_PORTS_START( gepoker )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( getrivia )
-	PORT_START("DSWA")
+	PORT_START_TAG("DSWA")
 	PORT_DIPNAME( 0x03, 0x01, "Questions" )
 	PORT_DIPSETTING(    0x00, "4" )
 	PORT_DIPSETTING(    0x01, "5" )
@@ -385,19 +385,19 @@ static INPUT_PORTS_START( getrivia )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("IN0")
+	PORT_START_TAG("IN0")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_IMPULSE(2) PORT_CONDITION("DSWA", 0x40, PORTCOND_EQUALS, 0x40)
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON6 ) PORT_IMPULSE(2) PORT_CONDITION("DSWA", 0x40, PORTCOND_EQUALS, 0x00) PORT_NAME ("Start in no coins mode")
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN2 ) PORT_IMPULSE(2) PORT_CONDITION("DSWA", 0x40, PORTCOND_EQUALS, 0x40)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNKNOWN ) PORT_CONDITION("DSWA", 0x40, PORTCOND_EQUALS, 0x00)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(ticket_dispenser_0_port_r, 0)		/* ticket status */
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_SPECIAL )		/* ticket status */
 	PORT_SERVICE( 0x08, IP_ACTIVE_LOW )
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("IN1")
+	PORT_START	/* IN1 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON3 )
@@ -417,49 +417,50 @@ static INPUT_PORTS_START( sextriv1 )
 INPUT_PORTS_END
 
 
+
 static const ppi8255_interface getrivia_ppi8255_intf[2] =
 {
 	{
-		DEVCB_INPUT_PORT("DSWA"),	/* Port A read */
-		DEVCB_INPUT_PORT("IN0"),	/* Port B read */
-		DEVCB_NULL,					/* Port C read */
-		DEVCB_NULL,					/* Port A write */
-		DEVCB_NULL,					/* Port B write */
-		DEVCB_HANDLER(sound_w)		/* Port C write */
+		input_port_0_r,			/* Port A read */
+		port1_r,				/* Port B read */
+		NULL,					/* Port C read */
+		NULL,					/* Port A write */
+		NULL,					/* Port B write */
+		sound_w					/* Port C write */
 	},
 	{
-		DEVCB_INPUT_PORT("IN1"),	/* Port A read */
-		DEVCB_NULL,					/* Port B read */
-		DEVCB_NULL,					/* Port C read */
-		DEVCB_NULL,					/* Port A write */
-		DEVCB_HANDLER(lamps_w),		/* Port B write */
-		DEVCB_HANDLER(lamps2_w)		/* Port C write */
+		input_port_2_r,			/* Port A read */
+		NULL,					/* Port B read */
+		NULL,					/* Port C read */
+		NULL,					/* Port A write */
+		lamps_w,				/* Port B write */
+		lamps2_w				/* Port C write */
 	}
 };
 
 static const ppi8255_interface gselect_ppi8255_intf[2] =
 {
 	{
-		DEVCB_INPUT_PORT("DSWA"),	/* Port A read */
-		DEVCB_INPUT_PORT("IN0"),	/* Port B read */
-		DEVCB_NULL,					/* Port C read */
-		DEVCB_NULL,					/* Port A write */
-		DEVCB_NULL,					/* Port B write */
-		DEVCB_HANDLER(sound2_w)				/* Port C write */
+		input_port_0_r,			/* Port A read */
+		input_port_1_r,			/* Port B read */
+		NULL,					/* Port C read */
+		NULL,					/* Port A write */
+		NULL,					/* Port B write */
+		sound2_w				/* Port C write */
 	},
 	{
-		DEVCB_INPUT_PORT("IN1"),	/* Port A read */
-		DEVCB_NULL,					/* Port B read */
-		DEVCB_INPUT_PORT("IN2"),	/* Port C read */
-		DEVCB_NULL,					/* Port A write */
-		DEVCB_HANDLER(lamps_w),		/* Port B write */
-		DEVCB_HANDLER(nmi_w)		/* Port C write */
+		input_port_2_r,			/* Port A read */
+		NULL,					/* Port B read */
+		input_port_3_r,			/* Port C read */
+		NULL,					/* Port A write */
+		lamps_w,				/* Port B write */
+		nmi_w					/* Port C write */
 	}
 };
 
 static MACHINE_RESET( getrivia )
 {
-	ticket_dispenser_init(machine, 100, 1, 1);
+	ticket_dispenser_init(100, 1, 1);
 }
 
 static MACHINE_RESET( gselect )
@@ -467,12 +468,12 @@ static MACHINE_RESET( gselect )
 }
 
 static MACHINE_DRIVER_START( getrivia )
-	MDRV_CPU_ADD("cpu",Z80,4000000) /* 4 MHz */
-	MDRV_CPU_PROGRAM_MAP(getrivia_map)
-	MDRV_CPU_VBLANK_INT("screen", nmi_line_pulse)
+	MDRV_CPU_ADD_TAG("cpu",Z80,4000000) /* 4 MHz */
+	MDRV_CPU_PROGRAM_MAP(getrivia_map,0)
+	MDRV_CPU_VBLANK_INT("main", nmi_line_pulse)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -487,13 +488,16 @@ static MACHINE_DRIVER_START( getrivia )
 	MDRV_VIDEO_START(generic_bitmapped)
 	MDRV_VIDEO_UPDATE(generic_bitmapped)
 
-	MDRV_PPI8255_ADD( "ppi8255_0", getrivia_ppi8255_intf[0] )
-	MDRV_PPI8255_ADD( "ppi8255_1", getrivia_ppi8255_intf[1] )
+	MDRV_DEVICE_ADD( "ppi8255_0", PPI8255 )
+	MDRV_DEVICE_CONFIG( getrivia_ppi8255_intf[0] )
+
+	MDRV_DEVICE_ADD( "ppi8255_1", PPI8255 )
+	MDRV_DEVICE_CONFIG( getrivia_ppi8255_intf[1] )
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -503,12 +507,15 @@ static MACHINE_DRIVER_START( gselect )
 	MDRV_IMPORT_FROM(getrivia)
 
 	MDRV_CPU_MODIFY("cpu")
-	MDRV_CPU_PROGRAM_MAP(gselect_map)
+	MDRV_CPU_PROGRAM_MAP(gselect_map,0)
 
 	MDRV_MACHINE_RESET(gselect)
 
-	MDRV_PPI8255_RECONFIG( "ppi8255_0", gselect_ppi8255_intf[0] )
-	MDRV_PPI8255_RECONFIG( "ppi8255_1", gselect_ppi8255_intf[1] )
+	MDRV_DEVICE_MODIFY( "ppi8255_0", PPI8255 )
+	MDRV_DEVICE_CONFIG( gselect_ppi8255_intf[0] )
+
+	MDRV_DEVICE_MODIFY( "ppi8255_1", PPI8255 )
+	MDRV_DEVICE_CONFIG( gselect_ppi8255_intf[1] )
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( amuse )
@@ -517,7 +524,7 @@ static MACHINE_DRIVER_START( amuse )
 	MDRV_IMPORT_FROM(getrivia)
 
 	MDRV_CPU_MODIFY("cpu")
-	MDRV_CPU_PROGRAM_MAP(amuse_map)
+	MDRV_CPU_PROGRAM_MAP(amuse_map,0)
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( gepoker )
@@ -526,7 +533,7 @@ static MACHINE_DRIVER_START( gepoker )
 	MDRV_IMPORT_FROM(getrivia)
 
 	MDRV_CPU_MODIFY("cpu")
-	MDRV_CPU_PROGRAM_MAP(gepoker_map)
+	MDRV_CPU_PROGRAM_MAP(gepoker_map,0)
 MACHINE_DRIVER_END
 
 /***************************************************
@@ -542,19 +549,11 @@ PCB labeled M075
 ****************************************************/
 
 ROM_START( jokpoker )
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "m075.1", 0x00000, 0x1000, CRC(ad42465b) SHA1(3f06847a9aecb0592f99419dba9be5f18005d57b) ) /* rom board UMV-1A */
 	ROM_LOAD( "m075.2", 0x01000, 0x1000, CRC(bd129fc2) SHA1(2e05ba34922c16d127be32941447013efea05bcd) )
 	ROM_LOAD( "m075.3", 0x02000, 0x1000, CRC(45725bc9) SHA1(9e6dcbec955ef8190f2307ddb367b24b7f34338d) )
 ROM_END
-
-ROM_START( jokpokera )
-	ROM_REGION( 0x24000, "cpu", 0 )
-	ROM_LOAD( "jpbiwr930-1.bin", 0x00000, 0x2000, CRC(d0f4fec5) SHA1(5fcc72522df66464759d5ba3d5209bc7a3a80002) )  /* rom board UMV-7C */
-	ROM_LOAD( "jpbiwr930-2.bin", 0x02000, 0x2000, CRC(824d1aee) SHA1(6eebde351c3b5bbed3796846d8d651b41ed6f84a) )
-ROM_END
-
-
 
 /***************************************************
 Rom board is UVM-1B
@@ -567,7 +566,7 @@ Contains:
 ****************************************************/
 
 ROM_START( superbwl )
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "super_bowl.1", 0x00000, 0x1000, CRC(82edf064) SHA1(8a26377590282f51fb39d013452ba11252e7dd05) ) /* rom board UMV-1B */
 	ROM_LOAD( "super_bowl.2", 0x01000, 0x1000, CRC(2438dd1f) SHA1(26bbd1cb3d0d5b93f61b92ff95948ac9de060715) )
 	ROM_LOAD( "super_bowl.3", 0x02000, 0x1000, CRC(9b111430) SHA1(9aaa755f3e4b369477c1a0525c994a19fe0f6107) )
@@ -597,7 +596,7 @@ Note: Question roms that contain "#1" (or 2 ect)
 ****************************************************/
 
 ROM_START( gtsers1 ) /* Series 1 (Complete) */
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "prog101c_right", 0x00000, 0x2000, CRC(767f0e46) SHA1(5de7b54876fcbfb2328174ffe6b656ffea886fcb) ) /* rom board UMV 10 B */
 	ROM_LOAD( "prog101c_left",  0x0a000, 0x2000, CRC(24c0a097) SHA1(b8de58baecb92775e0882cd6eca3b9e07cf7c5a5) )
 	/* Question roms */
@@ -609,7 +608,7 @@ ROM_START( gtsers1 ) /* Series 1 (Complete) */
 ROM_END
 
 ROM_START( gtsers2 ) /* Series 2 (Complete - question roms dated 2/9) */
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "prog101c_right", 0x00000, 0x2000, CRC(767f0e46) SHA1(5de7b54876fcbfb2328174ffe6b656ffea886fcb) ) /* rom board UMV 10 B */
 	ROM_LOAD( "prog101c_left",  0x0a000, 0x2000, CRC(24c0a097) SHA1(b8de58baecb92775e0882cd6eca3b9e07cf7c5a5) )
 	/* Question roms */
@@ -621,7 +620,7 @@ ROM_START( gtsers2 ) /* Series 2 (Complete - question roms dated 2/9) */
 ROM_END
 
 ROM_START( gtsers3 ) /* Series 3 (Complete - question roms dated 3/9) */
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "prog102b_right",   0x00000, 0x2000, CRC(e8391f71) SHA1(a955eff87d622d4fcfd25f6d888c48ff82556879) )
 	ROM_LOAD( "prog102b_left",    0x0a000, 0x2000, CRC(cc7b45a7) SHA1(c708f56feb36c1241358a42bb7dce25b799f1f0b) )
 	/* Question roms */
@@ -633,7 +632,7 @@ ROM_START( gtsers3 ) /* Series 3 (Complete - question roms dated 3/9) */
 ROM_END
 
 ROM_START( gtsers4 ) /* Series 4 (Incomplete - question roms dated 4/9) */
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "prog102c_right", 0x00000, 0x2000, CRC(76fdc3a3) SHA1(212e09644b9cab334aad22ec5860e8638c6ba3fa) )
 	ROM_LOAD( "prog102c_left",  0x0a000, 0x2000, CRC(901fb2f9) SHA1(98e49c74d89c4911a1f4d5ccf3e6cf3226c6a178) )
 	/* Question roms */
@@ -645,7 +644,7 @@ ROM_START( gtsers4 ) /* Series 4 (Incomplete - question roms dated 4/9) */
 ROM_END
 
 ROM_START( gtsers5 ) /* Series 5 (Incomplete - question roms dated 5/9) */
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "prog102c_right", 0x00000, 0x2000, CRC(76fdc3a3) SHA1(212e09644b9cab334aad22ec5860e8638c6ba3fa) )
 	ROM_LOAD( "prog102c_left",  0x0a000, 0x2000, CRC(901fb2f9) SHA1(98e49c74d89c4911a1f4d5ccf3e6cf3226c6a178) )
 	/* Question roms */
@@ -657,7 +656,7 @@ ROM_START( gtsers5 ) /* Series 5 (Incomplete - question roms dated 5/9) */
 ROM_END
 
 ROM_START( gtsers7 ) /* Series 7 (Incomplete - question roms dated 7/9?) */
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "prog102c_right", 0x00000, 0x2000, CRC(76fdc3a3) SHA1(212e09644b9cab334aad22ec5860e8638c6ba3fa) )
 	ROM_LOAD( "prog102c_left",  0x0a000, 0x2000, CRC(901fb2f9) SHA1(98e49c74d89c4911a1f4d5ccf3e6cf3226c6a178) )
 	/* Question roms */
@@ -669,7 +668,7 @@ ROM_START( gtsers7 ) /* Series 7 (Incomplete - question roms dated 7/9?) */
 ROM_END
 
 ROM_START( gtsersa ) /* alt or older version questions */
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "prog102c_right", 0x00000, 0x2000, CRC(76fdc3a3) SHA1(212e09644b9cab334aad22ec5860e8638c6ba3fa) )
 	ROM_LOAD( "prog102c_left",  0x0a000, 0x2000, CRC(901fb2f9) SHA1(98e49c74d89c4911a1f4d5ccf3e6cf3226c6a178) )
 	/* Question roms */
@@ -681,7 +680,7 @@ ROM_START( gtsersa ) /* alt or older version questions */
 ROM_END
 
 ROM_START( gtsersb ) /* alt or older version questions */
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "prog102c_right", 0x00000, 0x2000, CRC(76fdc3a3) SHA1(212e09644b9cab334aad22ec5860e8638c6ba3fa) )
 	ROM_LOAD( "prog102c_left",  0x0a000, 0x2000, CRC(901fb2f9) SHA1(98e49c74d89c4911a1f4d5ccf3e6cf3226c6a178) )
 	/* Question roms */
@@ -693,7 +692,7 @@ ROM_START( gtsersb ) /* alt or older version questions */
 ROM_END
 
 ROM_START( sextriv1 )
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "prog1_right",   0x00000, 0x2000, CRC(73abcd12) SHA1(3b985f25a11507878cef6d11420e215065fb0906) )
 	ROM_LOAD( "prog1_left",    0x0a000, 0x2000, CRC(04ee6ecd) SHA1(28342fcdcf36b34fa93f1a985163ca5aab03defe) )
 	/* Question roms */
@@ -704,7 +703,7 @@ ROM_START( sextriv1 )
 ROM_END
 
 ROM_START( sextriv2 )
-	ROM_REGION( 0x24000, "cpu", 0 )
+	ROM_REGION( 0x24000, REGION_CPU1, 0 )
 	ROM_LOAD( "prog1_right",     0x00000, 0x2000, CRC(73abcd12) SHA1(3b985f25a11507878cef6d11420e215065fb0906) )
 	ROM_LOAD( "prog1_left",      0x0a000, 0x2000, CRC(04ee6ecd) SHA1(28342fcdcf36b34fa93f1a985163ca5aab03defe) )
 	/* Question roms */
@@ -736,7 +735,7 @@ sets as the alt set also included that name on the labels
 ****************************************************/
 
 ROM_START( gs4002 )
-	ROM_REGION( 0x18000, "cpu", 0 )
+	ROM_REGION( 0x18000, REGION_CPU1, 0 )
 	ROM_LOAD( "4-1.1",          0x00000, 0x2000, CRC(a456e456) SHA1(f36b96ac31ce0f128ecb94f94d1dbdd88ee03c77) ) /* V16M 5-4-84 */
 	/* Banked roms */
 	ROM_LOAD( "bljk_3-16-84.2", 0x10000, 0x2000, CRC(c3785523) SHA1(090f324fc7adb0a36b189cf04086f0e050895ee4) )
@@ -746,7 +745,7 @@ ROM_START( gs4002 )
 ROM_END
 
 ROM_START( gs4002a )
-	ROM_REGION( 0x18000, "cpu", 0 )
+	ROM_REGION( 0x18000, REGION_CPU1, 0 )
 	ROM_LOAD( "4-1.1",          0x00000, 0x2000, CRC(a456e456) SHA1(f36b96ac31ce0f128ecb94f94d1dbdd88ee03c77) ) /* V16M 5-4-84 */
 	/* Banked roms */
 	ROM_LOAD( "bljk_3-16-84.2", 0x10000, 0x2000, CRC(c3785523) SHA1(090f324fc7adb0a36b189cf04086f0e050895ee4) )
@@ -796,7 +795,7 @@ The ICB set is known as the M105 set as some label sets included that name.
 */
 
 ROM_START( gepoker ) /* v50.02 with most roms for ICB dated 8-16-84 */
-	ROM_REGION( 0x1b000, "cpu", ROMREGION_ERASEFF )
+	ROM_REGION( 0x1b000, REGION_CPU1, ROMREGION_ERASEFF )
 	ROM_LOAD( "control_icb_8-16",    0x00000, 0x2000, CRC(0103963d) SHA1(9bc646e721048b84111e0686eaca23bc24eee3e2) )
 	ROM_LOAD( "high_icb_6-25-85-5",  0x0e000, 0x2000, CRC(dfb6592e) SHA1(d68de9f537d3c14279dc576424d195bb266e3897) )
 	/* Banked roms */
@@ -808,19 +807,18 @@ ROM_START( gepoker ) /* v50.02 with most roms for ICB dated 8-16-84 */
 ROM_END
 
 ROM_START( gepoker1 ) /* v50.02 with roms for ICB dated 9-30-86 */
-	ROM_REGION( 0x1b000, "cpu", ROMREGION_ERASEFF )
+	ROM_REGION( 0x1b000, REGION_CPU1, ROMREGION_ERASEFF )
 	ROM_LOAD( "control_icb_9-30",    0x00000, 0x2000, CRC(08b996f2) SHA1(5f5efb5015ec9571cc94734c18debfadaa28f585) )
 	ROM_LOAD( "high_icb_6-25-85-5a", 0x0e000, 0x2000, CRC(6ddc1750) SHA1(ee19206b7f4a98e3e7647414127f4e09b3e9134f) )
 	/* Banked roms */
 	ROM_LOAD( "jokerpoker_icb_9-30-86",    0x10000, 0x2000, CRC(a1473367) SHA1(9b37ccafc02704e8f1d61150326494e86148d84e) )
 	ROM_LOAD( "blackjack_icb_9-30-86",     0x12000, 0x2000, CRC(82804184) SHA1(2e2e6a80c99c8eb226dc54c1d32d0bf24de300a4) )
 	ROM_LOAD( "casinoslots_icb_9-30-86",   0x14000, 0x2000, CRC(713c3963) SHA1(a9297c04fc44522ca6891516a2c744712132896a) )
-	ROM_LOAD( "beatthespread_icb_9-30-86", 0x16000, 0x2000, CRC(93654d2a) SHA1(3aa5a54b91867c03182e93a7f1607545503a33f7) )
-	ROM_LOAD( "instantbingo_t24_10-07-86", 0x18000, 0x2000, CRC(de87ed0a) SHA1(4a26d93368c1a39dd38aabe450c34203101f0ef7) ) /* Found with this set, is it compatible or an operater swap? */
+	ROM_LOAD( "instantbingo_t24_10-07-86", 0x16000, 0x2000, CRC(de87ed0a) SHA1(4a26d93368c1a39dd38aabe450c34203101f0ef7) ) /* Found with this set, is it compatible or an operater swap? */
 ROM_END
 
 ROM_START( gepoker2 ) /* v50.02 with control dated 9-30-84 */
-	ROM_REGION( 0x1b000, "cpu", ROMREGION_ERASEFF )
+	ROM_REGION( 0x1b000, REGION_CPU1, ROMREGION_ERASEFF )
 	ROM_LOAD( "control_icb_9-30",  0x00000, 0x2000, CRC(08b996f2) SHA1(5f5efb5015ec9571cc94734c18debfadaa28f585) )
 	ROM_LOAD( "high_icb_6-25a",    0x0e000, 0x2000, CRC(6ddc1750) SHA1(ee19206b7f4a98e3e7647414127f4e09b3e9134f) )
 	/* Banked roms */
@@ -829,7 +827,7 @@ ROM_START( gepoker2 ) /* v50.02 with control dated 9-30-84 */
 ROM_END
 
 ROM_START( amuse ) /* v50.08 with most roms for IAM dated 8-16-84 */
-	ROM_REGION( 0x24000, "cpu", ROMREGION_ERASEFF )
+	ROM_REGION( 0x24000, REGION_CPU1, ROMREGION_ERASEFF )
 	ROM_LOAD( "control_iam_8-16",  0x00000, 0x4000, CRC(345434b9) SHA1(ec880f6f5e90aa971937e0270701e323f6a83671) ) /* all roms were 27128, twice the size of other sets */
 	ROM_LOAD( "high_iam_8-16",     0x08000, 0x4000, CRC(57000fb7) SHA1(144723eb528c4816b9aa4b0ba77d2723c6442546) ) /* Is only the 1st half used by the board / program? */
 	/* Banked roms */
@@ -842,11 +840,10 @@ ROM_END
 
 static DRIVER_INIT( setbank )
 {
-	memory_set_bankptr(machine, 1,memory_region(machine, "cpu") + 0x2000);
+	memory_set_bankptr(1,memory_region(REGION_CPU1) + 0x2000);
 }
 
 GAME( 1982, jokpoker, 0,        gselect,  gselect,  setbank, ROT0, "Greyhound Electronics", "Joker Poker (Version 16.03B)",            GAME_WRONG_COLORS | GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
-GAME( 1983, jokpokera,jokpoker, gselect,  gselect,  setbank, ROT0, "Greyhound Electronics", "Joker Poker (Version 16.03BI)",            GAME_WRONG_COLORS | GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS | GAME_NOT_WORKING )
 GAME( 1982, superbwl, 0,        gselect,  gselect,  setbank, ROT0, "Greyhound Electronics", "Super Bowl (Version 16.03B)",             GAME_WRONG_COLORS | GAME_IMPERFECT_SOUND | GAME_IMPERFECT_GRAPHICS )
 
 GAME( 1982, gs4002,   0,        gselect,  gselect,  0,       ROT0, "Greyhound Electronics", "Selection (Version 40.02TMB, set 1)",     GAME_WRONG_COLORS | GAME_IMPERFECT_SOUND )

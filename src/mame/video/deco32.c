@@ -1,4 +1,5 @@
 #include "driver.h"
+#include "deprecat.h"
 #include "deco16ic.h"
 #include "deco32.h"
 
@@ -156,7 +157,7 @@ WRITE32_HANDLER( deco32_nonbuffered_palette_w )
 	g = (paletteram32[offset] >> 8) & 0xff;
 	r = (paletteram32[offset] >> 0) & 0xff;
 
-	palette_set_color(space->machine,offset,MAKE_RGB(r,g,b));
+	palette_set_color(machine,offset,MAKE_RGB(r,g,b));
 }
 
 WRITE32_HANDLER( deco32_buffered_palette_w )
@@ -167,7 +168,7 @@ WRITE32_HANDLER( deco32_buffered_palette_w )
 
 WRITE32_HANDLER( deco32_palette_dma_w )
 {
-	const int m=space->machine->config->total_colors;
+	const int m=machine->config->total_colors;
 	int r,g,b,i;
 
 	for (i=0; i<m; i++) {
@@ -184,7 +185,7 @@ WRITE32_HANDLER( deco32_palette_dma_w )
 				g = (paletteram32[i] >> 8) & 0xff;
 				r = (paletteram32[i] >> 0) & 0xff;
 
-				palette_set_color(space->machine,i,MAKE_RGB(r,g,b));
+				palette_set_color(machine,i,MAKE_RGB(r,g,b));
 			}
 		}
 	}
@@ -207,8 +208,8 @@ static void captaven_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
         Word 2:
             0xf000: Block height
             0x0f00: Block width
-            0x0080: Unused?
-            0x0040: Priority
+            0x00c0: Unused?
+            0x0020: Priority
             0x001f: Colour
         Word 3:
             0xffff: Sprite value
@@ -224,23 +225,10 @@ static void captaven_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 		if (sy==0x00000108 && !sprite)
 			continue; //fix!!!!!
 
-		if ((spritedata[offs+2]&0x60)==0x00)
-		{
-			prival = 0; // above everything
-		}
-		else if ((spritedata[offs+2]&0x60)==0x20)
-		{
-			prival = 0xfff0; // above the 2nd playfield
-		}
-		else if ((spritedata[offs+2]&0x60)==0x40)
-		{
-			prival = 0xfffc; // above the 1st playfield
-		}
+		if (spritedata[offs+2]&0x20)
+			prival=0;
 		else
-		{
-			// never used?
-			prival = 0xfffe; // under everything
-		}
+			prival=2;
 
 		sx = spritedata[offs+1];
 
@@ -253,7 +241,7 @@ static void captaven_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 		fx = !(spritedata[offs+0]&0x4000);
 		fy = !(spritedata[offs+0]&0x8000);
 
-		if (!flip_screen_get(machine)) {
+		if (!flip_screen_get()) {
 			sx = sx & 0x01ff;
 			sy = sy & 0x01ff;
 			if (sx>0x180) sx=-(0x200 - sx);
@@ -279,20 +267,12 @@ static void captaven_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 
 		for (x=0; x<w; x++) {
 			for (y=0; y<h; y++) {
-				pdrawgfx_transpen(bitmap,cliprect,machine->gfx[gfxbank],
+				pdrawgfx(bitmap,machine->gfx[gfxbank],
 						sprite + y + h * x,
 						colour,
 						fx,fy,
 						sx + x_mult * (w-x),sy + y_mult * (h-y),
-						machine->priority_bitmap,prival,0);
-
-				// wrap-around y
-				pdrawgfx_transpen(bitmap,cliprect,machine->gfx[gfxbank],
-						sprite + y + h * x,
-						colour,
-						fx,fy,
-						sx + x_mult * (w-x),sy + y_mult * (h-y) - 512,
-						machine->priority_bitmap,prival,0);
+						cliprect,TRANSPARENCY_PEN,0,prival);
 			}
 		}
 	}
@@ -305,7 +285,7 @@ static void fghthist_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 	for (offs = 0x400 - 4; offs >= 0; offs -=4)
 	{
 		int x,y,sprite,colour,multi,fx,fy,inc,flash,mult,pri=0;
-		int alpha = 0xff;
+		int trans;
 
 		sprite = spritedata[offs+1] & 0xffff;
 
@@ -313,13 +293,14 @@ static void fghthist_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 		flash=y&0x1000;
 		if (flash && (video_screen_get_frame_number(machine->primary_screen) & 1)) continue;
 
+		trans=TRANSPARENCY_PEN;
 		x = spritedata[offs+2];
 		colour = (x >>9) & colourmask;
 
 		if ((y&0x8000))
-			pri=1;
+			pri=8;
 		else
-			pri=4;
+			pri=128;
 
 		fx = y & 0x2000;
 		fy = y & 0x4000;
@@ -346,13 +327,12 @@ static void fghthist_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 
 		while (multi >= 0)
 		{
-			deco16_pdrawgfx(
-					bitmap,cliprect,machine->gfx[gfxbank],
+			deco16_pdrawgfx(bitmap,machine->gfx[gfxbank],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
 					x,y + mult * multi,
-					0,pri,1<<gfxbank, 1, alpha);
+					cliprect,trans,0,pri,1<<gfxbank, 1);
 
 			multi--;
 		}
@@ -364,12 +344,14 @@ static void fghthist_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
     Bottom 8 bits per pixel is palettised sprite data, top 8 is
     colour/alpha/priority.
 */
-static void deco32_draw_sprite(bitmap_t *dest,const rectangle *clip,const gfx_element *gfx,
-		UINT32 code,UINT32 priority,int flipx,int flipy,int sx,int sy)
+static void deco32_draw_sprite(bitmap_t *dest,const gfx_element *gfx,
+		UINT32 code,UINT32 priority,int flipx,int flipy,int sx,int sy,
+		const rectangle *clip)
 {
-	const UINT8 *code_base = gfx_element_get_data(gfx, code % gfx->total_elements);
 	int ox,oy,cx,cy;
 	int x_index,y_index,x,y;
+
+	int source_base = (code % gfx->total_elements) * gfx->height;
 
 	/* check bounds */
 	ox = sx;
@@ -389,7 +371,7 @@ static void deco32_draw_sprite(bitmap_t *dest,const rectangle *clip,const gfx_el
 
 	for( y=0; y<16-cy; y++ )
 	{
-		const UINT8 *source = code_base + y_index * gfx->line_modulo;
+		UINT8 *source = gfx->gfxdata + ((source_base+y_index) * gfx->line_modulo);
 		UINT16 *destb = BITMAP_ADDR16(dest, sy, 0);
 
 		if (flipx) { source+=15-(sx-ox); x_index=-1; } else { x_index=1; source+=(sx-ox); }
@@ -419,7 +401,7 @@ static void nslasher_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 	for (offs = 0; offs<0x400; offs+=4)
 	{
 		int x,y,sprite,colour,multi,fx,fy,inc,flash,mult; /*,pri=0,spri=0;*/
-		//int trans;
+		int trans;
 
 		sprite = spritedata[offs+1] & 0xffff;
 
@@ -427,7 +409,7 @@ static void nslasher_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 		flash=y&0x1000;
 		if (flash && (video_screen_get_frame_number(machine->primary_screen) & 1)) continue;
 
-		//trans=TRANSPARENCY_PEN;
+		trans=TRANSPARENCY_PEN;
 		x = spritedata[offs+2];
 
 		// Prepare colour, priority and alpha info
@@ -461,22 +443,22 @@ static void nslasher_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 
 		while (multi >= 0)
 		{
-			deco32_draw_sprite(bitmap,cliprect,machine->gfx[gfxbank],
+			deco32_draw_sprite(bitmap,machine->gfx[gfxbank],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x,y + mult * multi);
+					x,y + mult * multi,
+					cliprect);
 
 			multi--;
 		}
 	}
 }
 
-INLINE void dragngun_drawgfxzoom(
-		bitmap_t *dest_bmp,const rectangle *clip,const gfx_element *gfx,
+INLINE void dragngun_drawgfxzoom( bitmap_t *dest_bmp,const gfx_element *gfx,
 		UINT32 code,UINT32 color,int flipx,int flipy,int sx,int sy,
-		int transparent_color,
-		int scalex, int scaley,bitmap_t *pri_buffer,UINT32 pri_mask, int sprite_screen_width, int  sprite_screen_height, UINT8 alpha )
+		const rectangle *clip,int transparency,int transparent_color,
+		int scalex, int scaley,bitmap_t *pri_buffer,UINT32 pri_mask, int sprite_screen_width, int  sprite_screen_height )
 {
 	rectangle myclip;
 
@@ -508,8 +490,8 @@ INLINE void dragngun_drawgfxzoom(
 	{
 		if( gfx )
 		{
-			const pen_t *pal = &gfx->machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
-			const UINT8 *code_base = gfx_element_get_data(gfx, code % gfx->total_elements);
+			const pen_t *pal = &Machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
+			int source_base = (code % gfx->total_elements) * gfx->height;
 
 			if (sprite_screen_width && sprite_screen_height)
 			{
@@ -574,14 +556,14 @@ INLINE void dragngun_drawgfxzoom(
 				{ /* skip if inner loop doesn't draw anything */
 					int y;
 
-					/* case 1: no alpha */
-					if (alpha == 0xff)
+					/* case 1: TRANSPARENCY_PEN */
+					if (transparency == TRANSPARENCY_PEN)
 					{
 						if (pri_buffer)
 						{
 							for( y=sy; y<ey; y++ )
 							{
-								const UINT8 *source = code_base + (y_index>>16) * gfx->line_modulo;
+								UINT8 *source = gfx->gfxdata + (source_base+(y_index>>16)) * gfx->line_modulo;
 								UINT32 *dest = BITMAP_ADDR32(dest_bmp, y, 0);
 								UINT8 *pri = BITMAP_ADDR8(pri_buffer, y, 0);
 
@@ -605,7 +587,7 @@ INLINE void dragngun_drawgfxzoom(
 						{
 							for( y=sy; y<ey; y++ )
 							{
-								const UINT8 *source = code_base + (y_index>>16) * gfx->line_modulo;
+								UINT8 *source = gfx->gfxdata + (source_base+(y_index>>16)) * gfx->line_modulo;
 								UINT32 *dest = BITMAP_ADDR32(dest_bmp, y, 0);
 
 								int x, x_index = x_index_base;
@@ -621,14 +603,14 @@ INLINE void dragngun_drawgfxzoom(
 						}
 					}
 
-					/* alpha-blended */
-					else
+					/* case 6: TRANSPARENCY_ALPHA */
+					if (transparency == TRANSPARENCY_ALPHA)
 					{
 						if (pri_buffer)
 						{
 							for( y=sy; y<ey; y++ )
 							{
-								const UINT8 *source = code_base + (y_index>>16) * gfx->line_modulo;
+								UINT8 *source = gfx->gfxdata + (source_base+(y_index>>16)) * gfx->line_modulo;
 								UINT32 *dest = BITMAP_ADDR32(dest_bmp, y, 0);
 								UINT8 *pri = BITMAP_ADDR8(pri_buffer, y, 0);
 
@@ -639,7 +621,7 @@ INLINE void dragngun_drawgfxzoom(
 									if( c != transparent_color )
 									{
 										if (((1 << pri[x]) & pri_mask) == 0)
-											dest[x] = alpha_blend_r32(dest[x], pal[c], alpha);
+											dest[x] = alpha_blend32(dest[x], pal[c]);
 										pri[x] = 31;
 									}
 									x_index += dx;
@@ -652,14 +634,14 @@ INLINE void dragngun_drawgfxzoom(
 						{
 							for( y=sy; y<ey; y++ )
 							{
-								const UINT8 *source = code_base + (y_index>>16) * gfx->line_modulo;
+								UINT8 *source = gfx->gfxdata + (source_base+(y_index>>16)) * gfx->line_modulo;
 								UINT32 *dest = BITMAP_ADDR32(dest_bmp, y, 0);
 
 								int x, x_index = x_index_base;
 								for( x=sx; x<ex; x++ )
 								{
 									int c = source[x_index>>16];
-									if( c != transparent_color ) dest[x] = alpha_blend_r32(dest[x], pal[c], alpha);
+									if( c != transparent_color ) dest[x] = alpha_blend32(dest[x], pal[c]);
 									x_index += dx;
 								}
 
@@ -730,7 +712,7 @@ static void dragngun_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 
 	for (offs = 0;offs < 0x800;offs += 8)
 	{
-		int sx,sy,colour,fx,fy,w,h,x,y,bx,by,alpha,scalex,scaley;
+		int sx,sy,colour,fx,fy,w,h,x,y,bx,by,trans,scalex,scaley;
 		int zoomx,zoomy;
 		int xpos,ypos;
 
@@ -760,9 +742,9 @@ static void dragngun_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 		colour = spritedata[offs+6]&0x1f;
 
 		if (spritedata[offs+6]&0x80)
-			alpha=0x80;
+			trans=TRANSPARENCY_ALPHA;
 		else
-			alpha=0xff;
+			trans=TRANSPARENCY_PEN;
 
 		fx = spritedata[offs+4]&0x8000;
 		fy = spritedata[offs+5]&0x8000;
@@ -819,21 +801,20 @@ static void dragngun_draw_sprites(running_machine* machine, bitmap_t *bitmap, co
 				sprite&=0x7fff;
 
 				if (zoomx!=0x10000 || zoomy!=0x10000)
-					dragngun_drawgfxzoom(
-						bitmap,cliprect,machine->gfx[bank],
+					dragngun_drawgfxzoom(bitmap,machine->gfx[bank],
 						sprite,
 						colour,
 						fx,fy,
 						xpos>>16,ypos>>16,
-						15,zoomx,zoomy,NULL,0,
-						((xpos+(zoomx<<4))>>16) - (xpos>>16), ((ypos+(zoomy<<4))>>16) - (ypos>>16), alpha );
+						cliprect,trans,15,zoomx,zoomy,NULL,0,
+						((xpos+(zoomx<<4))>>16) - (xpos>>16), ((ypos+(zoomy<<4))>>16) - (ypos>>16) );
 				else
-					drawgfx_alpha(bitmap,cliprect,machine->gfx[bank],
+					drawgfx(bitmap,machine->gfx[bank],
 						sprite,
 						colour,
 						fx,fy,
 						xpos>>16,ypos>>16,
-						15,alpha);
+						cliprect,trans,15);
 
 				if (fx)
 					xpos-=zoomx<<4;
@@ -968,11 +949,11 @@ static TILE_GET_INFO( get_ll_pf4_tile_info )
 
 VIDEO_START( captaven )
 {
-	pf1_tilemap = tilemap_create(machine, get_pf1_tile_info,    tilemap_scan_rows, 8, 8,64,32);
-	pf1a_tilemap =tilemap_create(machine, get_pf1a_tile_info,   deco16_scan_rows,16,16,64,32);
-	pf2_tilemap = tilemap_create(machine, get_pf2_tile_info,    deco16_scan_rows,16,16,64,32);
-	pf3_tilemap = tilemap_create(machine, get_ca_pf3_tile_info, tilemap_scan_rows,16,16,32,32);
-	deco32_raster_display_list=auto_alloc_array(machine, UINT16, 10 * 256 / 2);
+	pf1_tilemap = tilemap_create(get_pf1_tile_info,    tilemap_scan_rows, 8, 8,64,32);
+	pf1a_tilemap =tilemap_create(get_pf1a_tile_info,   deco16_scan_rows,16,16,64,32);
+	pf2_tilemap = tilemap_create(get_pf2_tile_info,    deco16_scan_rows,16,16,64,32);
+	pf3_tilemap = tilemap_create(get_ca_pf3_tile_info, tilemap_scan_rows,16,16,32,32);
+	deco32_raster_display_list=auto_malloc(10 * 256);
 	memset(deco32_raster_display_list, 0, 10 * 256);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
@@ -987,14 +968,14 @@ VIDEO_START( captaven )
 
 VIDEO_START( fghthist )
 {
-	pf1_tilemap = tilemap_create(machine, get_pf1_tile_info, tilemap_scan_rows, 8, 8,64,32);
-	pf2_tilemap = tilemap_create(machine, get_pf2_tile_info, deco16_scan_rows, 16,16,64,32);
-	pf3_tilemap = tilemap_create(machine, get_pf3_tile_info, deco16_scan_rows, 16,16,64,32);
-	pf4_tilemap = tilemap_create(machine, get_pf4_tile_info, deco16_scan_rows, 16,16,64,32);
+	pf1_tilemap = tilemap_create(get_pf1_tile_info, tilemap_scan_rows, 8, 8,64,32);
+	pf2_tilemap = tilemap_create(get_pf2_tile_info, deco16_scan_rows,16,16,64,32);
+	pf3_tilemap = tilemap_create(get_pf3_tile_info, deco16_scan_rows,16,16,64,32);
+	pf4_tilemap = tilemap_create(get_pf4_tile_info, deco16_scan_rows,     16,16,64,32);
 	pf1a_tilemap =0;
-	dirty_palette = auto_alloc_array(machine, UINT8, 4096);
+	dirty_palette = auto_malloc(4096);
 
-	deco_allocate_sprite_bitmap(machine);
+	deco_allocate_sprite_bitmap();
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 	tilemap_set_transparent_pen(pf2_tilemap,0);
@@ -1007,13 +988,13 @@ VIDEO_START( fghthist )
 
 VIDEO_START( dragngun )
 {
-	pf1_tilemap = tilemap_create(machine, get_pf1_tile_info,    tilemap_scan_rows, 8, 8,64,32);
-	pf2_tilemap = tilemap_create(machine, get_pf2_tile_info,    deco16_scan_rows,16,16,64,32);
-	pf3_tilemap = tilemap_create(machine, get_ll_pf3_tile_info, deco16_scan_rows,16,16,64,32);
-	pf4_tilemap = tilemap_create(machine, get_ll_pf4_tile_info, deco16_scan_rows,     16,16,64,32);
-	pf1a_tilemap =tilemap_create(machine, get_pf1a_tile_info,   deco16_scan_rows,16,16,64,32);
-	dirty_palette = auto_alloc_array(machine, UINT8, 4096);
-	deco32_raster_display_list = auto_alloc_array(machine, UINT16, 10 * 256 / 2);
+	pf1_tilemap = tilemap_create(get_pf1_tile_info,    tilemap_scan_rows, 8, 8,64,32);
+	pf2_tilemap = tilemap_create(get_pf2_tile_info,    deco16_scan_rows,16,16,64,32);
+	pf3_tilemap = tilemap_create(get_ll_pf3_tile_info, deco16_scan_rows,16,16,64,32);
+	pf4_tilemap = tilemap_create(get_ll_pf4_tile_info, deco16_scan_rows,     16,16,64,32);
+	pf1a_tilemap =tilemap_create(get_pf1a_tile_info,   deco16_scan_rows,16,16,64,32);
+	dirty_palette = auto_malloc(4096);
+	deco32_raster_display_list = auto_malloc(10 * 256);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 	tilemap_set_transparent_pen(pf2_tilemap,0);
@@ -1023,19 +1004,20 @@ VIDEO_START( dragngun )
 
 	deco32_pf2_colourbank=deco32_pf4_colourbank=0;
 
-	state_save_register_global(machine, dragngun_sprite_ctrl);
+	alpha_set_level(0x80);
+	state_save_register_global(dragngun_sprite_ctrl);
 	has_ace_ram=0;
 }
 
 VIDEO_START( lockload )
 {
-	pf1_tilemap = tilemap_create(machine, get_pf1_tile_info,    tilemap_scan_rows, 8, 8,64,32);
-	pf2_tilemap = tilemap_create(machine, get_pf2_tile_info,    deco16_scan_rows,16,16,64,32);
-	pf3_tilemap = tilemap_create(machine, get_ll_pf3_tile_info, deco16_scan_rows,16,16,32,32);
-	pf4_tilemap = tilemap_create(machine, get_ll_pf4_tile_info, deco16_scan_rows,     16,16,32,32);
-	pf1a_tilemap =tilemap_create(machine, get_pf1a_tile_info,   deco16_scan_rows,16,16,64,32);
-	dirty_palette = auto_alloc_array(machine, UINT8, 4096);
-	deco32_raster_display_list = auto_alloc_array(machine, UINT16, 10 * 256 / 2);
+	pf1_tilemap = tilemap_create(get_pf1_tile_info,    tilemap_scan_rows, 8, 8,64,32);
+	pf2_tilemap = tilemap_create(get_pf2_tile_info,    deco16_scan_rows,16,16,64,32);
+	pf3_tilemap = tilemap_create(get_ll_pf3_tile_info, deco16_scan_rows,16,16,32,32);
+	pf4_tilemap = tilemap_create(get_ll_pf4_tile_info, deco16_scan_rows,     16,16,32,32);
+	pf1a_tilemap =tilemap_create(get_pf1a_tile_info,   deco16_scan_rows,16,16,64,32);
+	dirty_palette = auto_malloc(4096);
+	deco32_raster_display_list = auto_malloc(10 * 256);
 	memset(deco32_raster_display_list, 0, 10 * 256);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
@@ -1046,7 +1028,8 @@ VIDEO_START( lockload )
 
 	deco32_pf2_colourbank=deco32_pf4_colourbank=0;
 
-	state_save_register_global(machine, dragngun_sprite_ctrl);
+	alpha_set_level(0x80);
+	state_save_register_global(dragngun_sprite_ctrl);
 	has_ace_ram=0;
 }
 
@@ -1054,18 +1037,18 @@ VIDEO_START( nslasher )
 {
 	int width, height;
 
-	pf1_tilemap = tilemap_create(machine, get_pf1_tile_info, tilemap_scan_rows, 8, 8,64,32);
-	pf2_tilemap = tilemap_create(machine, get_pf2_tile_info, deco16_scan_rows,16,16,64,32);
-	pf3_tilemap = tilemap_create(machine, get_pf3_tile_info, deco16_scan_rows,16,16,64,32);
-	pf4_tilemap = tilemap_create(machine, get_pf4_tile_info, deco16_scan_rows,     16,16,64,32);
+	pf1_tilemap = tilemap_create(get_pf1_tile_info, tilemap_scan_rows, 8, 8,64,32);
+	pf2_tilemap = tilemap_create(get_pf2_tile_info, deco16_scan_rows,16,16,64,32);
+	pf3_tilemap = tilemap_create(get_pf3_tile_info, deco16_scan_rows,16,16,64,32);
+	pf4_tilemap = tilemap_create(get_pf4_tile_info, deco16_scan_rows,     16,16,64,32);
 	pf1a_tilemap =0;
-	dirty_palette = auto_alloc_array(machine, UINT8, 4096);
+	dirty_palette = auto_malloc(4096);
 
 	width = video_screen_get_width(machine->primary_screen);
 	height = video_screen_get_height(machine->primary_screen);
-	sprite0_mix_bitmap=auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16 );
-	sprite1_mix_bitmap=auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16 );
-	tilemap_alpha_bitmap=auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16 );
+	sprite0_mix_bitmap=auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16 );
+	sprite1_mix_bitmap=auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16 );
+	tilemap_alpha_bitmap=auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16 );
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 	tilemap_set_transparent_pen(pf2_tilemap,0);
@@ -1075,7 +1058,8 @@ VIDEO_START( nslasher )
 	deco32_raster_display_list=0;
 	deco32_pf2_colourbank=16;
 	deco32_pf4_colourbank=16;
-	state_save_register_global(machine, deco32_pri);
+	state_save_register_global(deco32_pri);
+	alpha_set_level(0x80);
 	has_ace_ram=1;
 }
 
@@ -1232,8 +1216,8 @@ VIDEO_UPDATE( captaven )
 	int pf1_enable,pf2_enable,pf3_enable;
 	static int last_pf3_bank;
 
-	flip_screen_set(screen->machine, deco32_pf12_control[0]&0x80);
-	tilemap_set_flip_all(screen->machine,flip_screen_get(screen->machine) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	flip_screen_set(deco32_pf12_control[0]&0x80);
+	tilemap_set_flip(ALL_TILEMAPS,flip_screen_get() ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
 	deco32_setup_scroll(pf1_tilemap, 256,(deco32_pf12_control[5]>>0)&0xff,(deco32_pf12_control[6]>>0)&0xff,deco32_pf12_control[2],deco32_pf12_control[1],deco32_pf1_rowscroll,deco32_pf1_rowscroll+0x200);
 	deco32_setup_scroll(pf1a_tilemap,512,(deco32_pf12_control[5]>>0)&0xff,(deco32_pf12_control[6]>>0)&0xff,deco32_pf12_control[2],deco32_pf12_control[1],deco32_pf1_rowscroll,deco32_pf1_rowscroll+0x200);
@@ -1258,38 +1242,37 @@ VIDEO_UPDATE( captaven )
 	tilemap_set_enable(pf2_tilemap,pf2_enable);
 	tilemap_set_enable(pf3_tilemap,pf3_enable);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 	if ((deco32_pri&1)==0) {
 		if (pf3_enable)
-			tilemap_draw(bitmap,cliprect,pf3_tilemap,TILEMAP_DRAW_OPAQUE,1);
+			tilemap_draw(bitmap,cliprect,pf3_tilemap,TILEMAP_DRAW_OPAQUE,0);
 		else
-			bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+			fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 
 		if (deco32_raster_display_position)
-			tilemap_raster_draw(bitmap,cliprect,0,2);
+			tilemap_raster_draw(bitmap,cliprect,0,1);
 		else
-			tilemap_draw(bitmap,cliprect,pf2_tilemap,0,2);
+			tilemap_draw(bitmap,cliprect,pf2_tilemap,0,1);
 	} else {
 		if (pf2_enable) {
 			if (deco32_raster_display_position)
-				tilemap_raster_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
+				tilemap_raster_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
 			else
-				tilemap_draw(bitmap,cliprect,pf2_tilemap,0,1);
+				tilemap_draw(bitmap,cliprect,pf2_tilemap,0,0);
 		}
 		else
-			bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+			fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 
-		tilemap_draw(bitmap,cliprect,pf3_tilemap,0,2);
+		tilemap_draw(bitmap,cliprect,pf3_tilemap,0,1);
 	}
-
-	/* PF1 can be in 8x8 mode or 16x16 mode */
-	if (deco32_pf12_control[6]&0x80)
-		tilemap_draw(bitmap,cliprect,pf1_tilemap,0,4);
-	else
-		tilemap_draw(bitmap,cliprect,pf1a_tilemap,0,4);
 
 	captaven_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram32,3);
 
+	/* PF1 can be in 8x8 mode or 16x16 mode */
+	if (deco32_pf12_control[6]&0x80)
+		tilemap_draw(bitmap,cliprect,pf1_tilemap,0,0);
+	else
+		tilemap_draw(bitmap,cliprect,pf1a_tilemap,0,0);
 	return 0;
 }
 
@@ -1329,7 +1312,7 @@ VIDEO_UPDATE( dragngun )
 	tilemap_set_enable(pf4_tilemap, deco32_pf34_control[5]&0x8000);
 
 	if ((deco32_pf34_control[5]&0x8000)==0)
-		bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+		fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 
 	tilemap_draw(bitmap,cliprect,pf4_tilemap,0,0);
 	tilemap_draw(bitmap,cliprect,pf3_tilemap,0,0);
@@ -1415,19 +1398,11 @@ VIDEO_UPDATE( fghthist )
 
 	/* Draw screen */
 	deco16_clear_sprite_priority_bitmap();
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,screen->machine->pens[0x000]); // Palette index not confirmed
-	tilemap_draw(bitmap,cliprect,pf4_tilemap,0,0);
-	if(deco32_pri&1)
-	{
-		tilemap_draw(bitmap,cliprect,pf2_tilemap,0,0);
-		tilemap_draw(bitmap,cliprect,pf3_tilemap,0,2);
-	}
-	else
-	{
-		tilemap_draw(bitmap,cliprect,pf3_tilemap,0,0);
-		tilemap_draw(bitmap,cliprect,pf2_tilemap,0,2);
-	}
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,screen->machine->pens[0x000],cliprect); // Palette index not confirmed
+	tilemap_draw(bitmap,cliprect,pf4_tilemap,0,1);
+	tilemap_draw(bitmap,cliprect,pf3_tilemap,0,4);
+	tilemap_draw(bitmap,cliprect,pf2_tilemap,0,16);
 	fghthist_draw_sprites(screen->machine, bitmap, cliprect, buffered_spriteram32,3,0, 0xf);
 	tilemap_draw(bitmap,cliprect,pf1_tilemap,0,0);
 	return 0;
@@ -1441,18 +1416,16 @@ VIDEO_UPDATE( fghthist )
     blending support - it can't be done in-place on the final framebuffer
     without a lot of support bitmaps.
 */
-static void mixDualAlphaSprites(bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx0, const gfx_element *gfx1, int mixAlphaTilemap)
+static void mixDualAlphaSprites(running_machine* machine, bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx0, const gfx_element *gfx1, int mixAlphaTilemap)
 {
-	running_machine *machine = gfx0->machine;
-	const pen_t *pens = machine->pens;
-	const pen_t *pal0 = &pens[gfx0->color_base];
-	const pen_t *pal1 = &pens[gfx1->color_base];
-	const pen_t *pal2 = &pens[machine->gfx[(deco32_pri&1) ? 1 : 2]->color_base];
+	const pen_t *pal0 = &machine->pens[gfx0->color_base];
+	const pen_t *pal1 = &machine->pens[gfx1->color_base];
+	const pen_t *pal2 = &machine->pens[(deco32_pri&1) ? machine->gfx[1]->color_base : machine->gfx[2]->color_base];
 	int x,y;
 
 	/* Mix sprites into main bitmap, based on priority & alpha */
 	for (y=8; y<248; y++) {
-		UINT8* tilemapPri=BITMAP_ADDR8(machine->priority_bitmap, y, 0);
+		UINT8* tilemapPri=BITMAP_ADDR8(priority_bitmap, y, 0);
 		UINT16* sprite0=BITMAP_ADDR16(sprite0_mix_bitmap, y, 0);
 		UINT16* sprite1=BITMAP_ADDR16(sprite1_mix_bitmap, y, 0);
 		UINT32* destLine=BITMAP_ADDR32(bitmap, y, 0);
@@ -1508,11 +1481,13 @@ static void mixDualAlphaSprites(bitmap_t *bitmap, const rectangle *cliprect, con
                         Pri 2 -
                         Pri 3 -
                     */
+					alpha_set_level(0x80);
 
 					/* Alpha values are tied to ACE ram... */
 					//int alpha=((deco32_ace_ram[0x0 + (((priColAlphaPal1&0xf0)>>4)/2)]) * 8)-1;
 					//if (alpha<0)
 					//  alpha=0;
+					//alpha_set_level(255-alpha);
 
 					/* I don't really understand how object ACE ram is really hooked up,
                         the only obvious place in Night Slashers is the stagecoach in level 2 */
@@ -1520,14 +1495,14 @@ static void mixDualAlphaSprites(bitmap_t *bitmap, const rectangle *cliprect, con
 					if (pri1==0 && (((priColAlphaPal0&0xff)==0 || ((pri0&0x3)!=0 && (pri0&0x3)!=1 && (pri0&0x3)!=2))))
 					{
 						if ((deco32_pri&1)==0 || ((deco32_pri&1)==1 && tilemapPri[x]<4) || ((deco32_pri&1)==1 && mixAlphaTilemap))
-							destLine[x]=alpha_blend_r32(destLine[x], pal1[(priColAlphaPal1&0xff) + (gfx1->color_granularity * col1)], 0x80);
+							destLine[x]=alpha_blend32(destLine[x], pal1[(priColAlphaPal1&0xff) + (gfx1->color_granularity * col1)]);
 					}
 					else if (pri1==1 && ((priColAlphaPal0&0xff)==0 || ((pri0&0x3)!=0 && (pri0&0x3)!=1 && (pri0&0x3)!=2)))
-						destLine[x]=alpha_blend_r32(destLine[x], pal1[(priColAlphaPal1&0xff) + (gfx1->color_granularity * col1)], 0x80);
+						destLine[x]=alpha_blend32(destLine[x], pal1[(priColAlphaPal1&0xff) + (gfx1->color_granularity * col1)]);
 					else if (pri1==2)// TOdo
-						destLine[x]=alpha_blend_r32(destLine[x], pal1[(priColAlphaPal1&0xff) + (gfx1->color_granularity * col1)], 0x80);
+						destLine[x]=alpha_blend32(destLine[x], pal1[(priColAlphaPal1&0xff) + (gfx1->color_granularity * col1)]);
 					else if (pri1==3)// TOdo
-						destLine[x]=alpha_blend_r32(destLine[x], pal1[(priColAlphaPal1&0xff) + (gfx1->color_granularity * col1)], 0x80);
+						destLine[x]=alpha_blend32(destLine[x], pal1[(priColAlphaPal1&0xff) + (gfx1->color_granularity * col1)]);
 				}
 				else
 				{
@@ -1561,8 +1536,9 @@ static void mixDualAlphaSprites(bitmap_t *bitmap, const rectangle *cliprect, con
 						int alpha=((deco32_ace_ram[0x17 + (((p&0xf0)>>4)/2)]) * 8)-1;
 						if (alpha<0)
 							alpha=0;
+						alpha_set_level(255-alpha);
 
-						destLine[x]=alpha_blend_r32(destLine[x], pal2[p], 255-alpha);
+						destLine[x]=alpha_blend32(destLine[x], pal2[p]);
 					}
 				}
 			}
@@ -1613,18 +1589,20 @@ VIDEO_UPDATE( nslasher )
 	if (deco32_ace_ram_dirty)
 		updateAceRam(screen->machine);
 
-	bitmap_fill(sprite0_mix_bitmap,cliprect,0);
-	bitmap_fill(sprite1_mix_bitmap,cliprect,0);
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(sprite0_mix_bitmap,0,cliprect);
+	fillbitmap(sprite1_mix_bitmap,0,cliprect);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(tilemap_alpha_bitmap,0,cliprect);
 	if ((deco32_pf34_control[5]&0x8000)==0)
-		bitmap_fill(bitmap,cliprect,screen->machine->pens[0x200]);
+		fillbitmap(bitmap,screen->machine->pens[0x200],cliprect);
 
 	/* Draw sprites to temporary bitmaps, saving alpha & priority info for later mixing */
 	nslasher_draw_sprites(screen->machine,sprite0_mix_bitmap,cliprect,buffered_spriteram32,3);
 	nslasher_draw_sprites(screen->machine,sprite1_mix_bitmap,cliprect,buffered_spriteram32_2,4);
 
 	/* Render alpha-blended tilemap to seperate buffer for proper mixing */
-	bitmap_fill(tilemap_alpha_bitmap,cliprect,0);
+	if (alphaTilemap)
+		fillbitmap(tilemap_alpha_bitmap,0,cliprect);
 
 	/* Draw playfields & sprites */
 	if (deco32_pri&2)
@@ -1653,7 +1631,7 @@ VIDEO_UPDATE( nslasher )
 		}
 	}
 
-	mixDualAlphaSprites(bitmap, cliprect, screen->machine->gfx[3], screen->machine->gfx[4], alphaTilemap);
+	mixDualAlphaSprites(screen->machine, bitmap, cliprect, screen->machine->gfx[3], screen->machine->gfx[4], alphaTilemap);
 
 	tilemap_draw(bitmap,cliprect,pf1_tilemap,0,0);
 	return 0;

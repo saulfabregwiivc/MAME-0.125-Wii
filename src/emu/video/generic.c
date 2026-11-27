@@ -10,6 +10,7 @@
 *********************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "generic.h"
 
 
@@ -204,9 +205,9 @@ INLINE UINT32 paletteram32_be(offs_t offset)
     shift values
 -------------------------------------------------*/
 
-INLINE void set_color_444(running_machine *machine, pen_t color, int rshift, int gshift, int bshift, UINT16 data)
+INLINE void set_color_444(pen_t color, int rshift, int gshift, int bshift, UINT16 data)
 {
-	palette_set_color_rgb(machine, color, pal4bit(data >> rshift), pal4bit(data >> gshift), pal4bit(data >> bshift));
+	palette_set_color_rgb(Machine, color, pal4bit(data >> rshift), pal4bit(data >> gshift), pal4bit(data >> bshift));
 }
 
 
@@ -216,7 +217,7 @@ INLINE void set_color_444(running_machine *machine, pen_t color, int rshift, int
     shift values
 -------------------------------------------------*/
 
-INLINE void set_color_4444(running_machine *machine, pen_t color, int ishift, int rshift, int gshift, int bshift, UINT16 data)
+INLINE void set_color_4444(pen_t color, int ishift, int rshift, int gshift, int bshift, UINT16 data)
 {
 	static const UINT8 ztable[16] =
 		{ 0x0, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8, 0x9, 0xa, 0xb, 0xc, 0xd, 0xe, 0xf, 0x10, 0x11 };
@@ -227,7 +228,7 @@ INLINE void set_color_4444(running_machine *machine, pen_t color, int ishift, in
 	g = ((data >> gshift) & 15) * i;
 	b = ((data >> bshift) & 15) * i;
 
-	palette_set_color_rgb(machine, color, r, g, b);
+	palette_set_color_rgb(Machine, color, r, g, b);
 }
 
 
@@ -237,9 +238,9 @@ INLINE void set_color_4444(running_machine *machine, pen_t color, int ishift, in
     shift values
 -------------------------------------------------*/
 
-INLINE void set_color_555(running_machine *machine, pen_t color, int rshift, int gshift, int bshift, UINT16 data)
+INLINE void set_color_555(pen_t color, int rshift, int gshift, int bshift, UINT16 data)
 {
-	palette_set_color_rgb(machine, color, pal5bit(data >> rshift), pal5bit(data >> gshift), pal5bit(data >> bshift));
+	palette_set_color_rgb(Machine, color, pal5bit(data >> rshift), pal5bit(data >> gshift), pal5bit(data >> bshift));
 }
 
 
@@ -249,9 +250,9 @@ INLINE void set_color_555(running_machine *machine, pen_t color, int rshift, int
     shift values
 -------------------------------------------------*/
 
-INLINE void set_color_888(running_machine *machine, pen_t color, int rshift, int gshift, int bshift, UINT32 data)
+INLINE void set_color_888(pen_t color, int rshift, int gshift, int bshift, UINT32 data)
 {
-	palette_set_color_rgb(machine, color, (data >> rshift) & 0xff, (data >> gshift) & 0xff, (data >> bshift) & 0xff);
+	palette_set_color_rgb(Machine, color, (data >> rshift) & 0xff, (data >> gshift) & 0xff, (data >> bshift) & 0xff);
 }
 
 
@@ -294,8 +295,8 @@ void generic_video_init(running_machine *machine)
 	spriteram_3_size = 0;
 	tmpbitmap = NULL;
 	flip_screen_x = flip_screen_y = 0;
-	state_save_register_item(machine, "video", NULL, 0, flip_screen_x);
-	state_save_register_item(machine, "video", NULL, 0, flip_screen_y);
+	state_save_register_item("video", 0, flip_screen_x);
+	state_save_register_item("video", 0, flip_screen_y);
 }
 
 
@@ -315,7 +316,7 @@ VIDEO_START( generic_bitmapped )
 	tmpbitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
 	/* ensure the contents of the bitmap are saved */
-	state_save_register_bitmap(machine, "video", NULL, 0, "tmpbitmap", tmpbitmap);
+	state_save_register_bitmap("video", 0, "tmpbitmap", tmpbitmap);
 }
 
 
@@ -367,7 +368,7 @@ equal to the size of normal spriteram.
 
     Spriteram size _must_ be declared in the memory map:
 
-    { 0x120000, 0x1207ff, SMH_BANK(2), &spriteram, &spriteram_size },
+    { 0x120000, 0x1207ff, SMH_BANK2, &spriteram, &spriteram_size },
 
     Then the video driver must draw the sprites from the buffered_spriteram
 pointer.  The function buffer_spriteram_w() is used to simulate hardware
@@ -447,14 +448,14 @@ void buffer_spriteram_2(UINT8 *ptr, int length)
     updateflip - handle global flipping
 -------------------------------------------------*/
 
-static void updateflip(running_machine *machine)
+static void updateflip(void)
 {
-	int width = video_screen_get_width(machine->primary_screen);
-	int height = video_screen_get_height(machine->primary_screen);
-	attoseconds_t period = video_screen_get_frame_period(machine->primary_screen).attoseconds;
-	rectangle visarea = *video_screen_get_visible_area(machine->primary_screen);
+	int width = video_screen_get_width(Machine->primary_screen);
+	int height = video_screen_get_height(Machine->primary_screen);
+	attoseconds_t period = video_screen_get_frame_period(Machine->primary_screen).attoseconds;
+	rectangle visarea = *video_screen_get_visible_area(Machine->primary_screen);
 
-	tilemap_set_flip_all(machine,(TILEMAP_FLIPX & flip_screen_x) | (TILEMAP_FLIPY & flip_screen_y));
+	tilemap_set_flip(ALL_TILEMAPS,(TILEMAP_FLIPX & flip_screen_x) | (TILEMAP_FLIPY & flip_screen_y));
 
 	if (flip_screen_x)
 	{
@@ -473,7 +474,7 @@ static void updateflip(running_machine *machine)
 		visarea.max_y = temp;
 	}
 
-	video_screen_configure(machine->primary_screen, width, height, &visarea, period);
+	video_screen_configure(Machine->primary_screen, width, height, &visarea, period);
 }
 
 
@@ -481,10 +482,10 @@ static void updateflip(running_machine *machine)
     flip_screen_set - set global flip
 -------------------------------------------------*/
 
-void flip_screen_set(running_machine *machine, int on)
+void flip_screen_set(int on)
 {
-	flip_screen_x_set(machine, on);
-	flip_screen_y_set(machine, on);
+	flip_screen_x_set(on);
+	flip_screen_y_set(on);
 }
 
 
@@ -493,7 +494,7 @@ void flip_screen_set(running_machine *machine, int on)
        do not call update_flip.
 -------------------------------------------------*/
 
-void flip_screen_set_no_update(running_machine *machine, int on)
+void flip_screen_set_no_update(int on)
 {
 	/* flip_screen_y is not updated on purpose
      * this function is for drivers which
@@ -508,13 +509,13 @@ void flip_screen_set_no_update(running_machine *machine, int on)
     flip_screen_x_set - set global horizontal flip
 -------------------------------------------------*/
 
-void flip_screen_x_set(running_machine *machine, int on)
+void flip_screen_x_set(int on)
 {
 	if (on) on = ~0;
 	if (flip_screen_x != on)
 	{
 		flip_screen_x = on;
-		updateflip(machine);
+		updateflip();
 	}
 }
 
@@ -523,13 +524,13 @@ void flip_screen_x_set(running_machine *machine, int on)
     flip_screen_y_set - set global vertical flip
 -------------------------------------------------*/
 
-void flip_screen_y_set(running_machine *machine, int on)
+void flip_screen_y_set(int on)
 {
 	if (on) on = ~0;
 	if (flip_screen_y != on)
 	{
 		flip_screen_y = on;
-		updateflip(machine);
+		updateflip();
 	}
 }
 
@@ -538,7 +539,7 @@ void flip_screen_y_set(running_machine *machine, int on)
     flip_screen_get - get global flip
 -------------------------------------------------*/
 
-int flip_screen_get(running_machine *machine)
+int flip_screen_get(void)
 {
 	return flip_screen_x;
 }
@@ -548,7 +549,7 @@ int flip_screen_get(running_machine *machine)
     flip_screen_x_get - get global x flip
 -------------------------------------------------*/
 
-int flip_screen_x_get(running_machine *machine)
+int flip_screen_x_get(void)
 {
 	return flip_screen_x;
 }
@@ -558,31 +559,15 @@ int flip_screen_x_get(running_machine *machine)
     flip_screen_get - get global y flip
 -------------------------------------------------*/
 
-int flip_screen_y_get(running_machine *machine)
+int flip_screen_y_get(void)
 {
 	return flip_screen_y;
 }
 
 
-
 /***************************************************************************
     COMMON PALETTE INITIALIZATION
 ***************************************************************************/
-
-/*-------------------------------------------------
-    black - completely black palette
--------------------------------------------------*/
-
-PALETTE_INIT( all_black )
-{
-	int i;
-
-	for (i = 0; i < machine->config->total_colors; i++)
-	{
-		palette_set_color(machine,i,RGB_BLACK); /* black */
-	}
-}
-
 
 /*-------------------------------------------------
     black_and_white - basic 2-color black & white
@@ -592,28 +577,6 @@ PALETTE_INIT( black_and_white )
 {
 	palette_set_color(machine,0,RGB_BLACK); /* black */
 	palette_set_color(machine,1,RGB_WHITE); /* white */
-}
-
-
-/*-------------------------------------------------
-    monochrome_amber - 2-color black & amber
--------------------------------------------------*/
-
-PALETTE_INIT( monochrome_amber )
-{
-	palette_set_color(machine, 0, RGB_BLACK); /* black */
-	palette_set_color_rgb(machine, 1, 0xf7, 0xaa, 0x00); /* amber */
-}
-
-
-/*-------------------------------------------------
-    monochrome_green - 2-color black & green
--------------------------------------------------*/
-
-PALETTE_INIT( monochrome_green )
-{
-	palette_set_color(machine, 0, RGB_BLACK); /* black */
-	palette_set_color_rgb(machine, 1, 0x00, 0xff, 0x00); /* green */
 }
 
 
@@ -714,7 +677,7 @@ PALETTE_INIT( RRRRR_GGGGGG_BBBBB )
 WRITE8_HANDLER( paletteram_RRRGGGBB_w )
 {
 	paletteram[offset] = data;
-	palette_set_color_rgb(space->machine, offset, pal3bit(data >> 5), pal3bit(data >> 2), pal2bit(data >> 0));
+	palette_set_color_rgb(machine, offset, pal3bit(data >> 5), pal3bit(data >> 2), pal2bit(data >> 0));
 }
 
 
@@ -725,7 +688,7 @@ WRITE8_HANDLER( paletteram_RRRGGGBB_w )
 WRITE8_HANDLER( paletteram_BBGGGRRR_w )
 {
 	paletteram[offset] = data;
-	palette_set_color_rgb(space->machine, offset, pal3bit(data >> 0), pal3bit(data >> 3), pal2bit(data >> 6));
+	palette_set_color_rgb(machine, offset, pal3bit(data >> 0), pal3bit(data >> 3), pal2bit(data >> 6));
 }
 
 
@@ -738,23 +701,9 @@ WRITE8_HANDLER( paletteram_BBGGRRII_w )
 	int i = (data >> 0) & 3;
 
 	paletteram[offset] = data;
-	palette_set_color_rgb(space->machine, offset, pal4bit(((data >> 0) & 0x0c) | i),
+	palette_set_color_rgb(machine, offset, pal4bit(((data >> 0) & 0x0c) | i),
 	                                   pal4bit(((data >> 2) & 0x0c) | i),
 	                                   pal4bit(((data >> 4) & 0x0c) | i));
-}
-
-/*-------------------------------------------------
-    II-BB-GG-RR writes
--------------------------------------------------*/
-
-WRITE8_HANDLER( paletteram_IIBBGGRR_w )
-{
-	int i = (data >> 6) & 3;
-
-	paletteram[offset] = data;
-	palette_set_color_rgb(space->machine, offset, pal4bit(((data << 2) & 0x0c) | i),
-	                                   pal4bit(((data >> 0) & 0x0c) | i),
-	                                   pal4bit(((data >> 2) & 0x0c) | i));
 }
 
 
@@ -770,31 +719,31 @@ WRITE8_HANDLER( paletteram_IIBBGGRR_w )
 WRITE8_HANDLER( paletteram_xxxxBBBBGGGGRRRR_le_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset / 2, 0, 4, 8, paletteram16_le(offset));
+	set_color_444(offset / 2, 0, 4, 8, paletteram16_le(offset));
 }
 
 WRITE8_HANDLER( paletteram_xxxxBBBBGGGGRRRR_be_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset / 2, 0, 4, 8, paletteram16_be(offset));
+	set_color_444(offset / 2, 0, 4, 8, paletteram16_be(offset));
 }
 
 WRITE8_HANDLER( paletteram_xxxxBBBBGGGGRRRR_split1_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset, 0, 4, 8, paletteram16_split(offset));
+	set_color_444(offset, 0, 4, 8, paletteram16_split(offset));
 }
 
 WRITE8_HANDLER( paletteram_xxxxBBBBGGGGRRRR_split2_w )
 {
 	paletteram_2[offset] = data;
-	set_color_444(space->machine, offset, 0, 4, 8, paletteram16_split(offset));
+	set_color_444(offset, 0, 4, 8, paletteram16_split(offset));
 }
 
 WRITE16_HANDLER( paletteram16_xxxxBBBBGGGGRRRR_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_444(space->machine, offset, 0, 4, 8, paletteram16[offset]);
+	set_color_444(offset, 0, 4, 8, paletteram16[offset]);
 }
 
 
@@ -805,31 +754,31 @@ WRITE16_HANDLER( paletteram16_xxxxBBBBGGGGRRRR_word_w )
 WRITE8_HANDLER( paletteram_xxxxBBBBRRRRGGGG_le_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset / 2, 4, 0, 8, paletteram16_le(offset));
+	set_color_444(offset / 2, 4, 0, 8, paletteram16_le(offset));
 }
 
 WRITE8_HANDLER( paletteram_xxxxBBBBRRRRGGGG_be_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset / 2, 4, 0, 8, paletteram16_be(offset));
+	set_color_444(offset / 2, 4, 0, 8, paletteram16_be(offset));
 }
 
 WRITE8_HANDLER( paletteram_xxxxBBBBRRRRGGGG_split1_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset, 4, 0, 8, paletteram16_split(offset));
+	set_color_444(offset, 4, 0, 8, paletteram16_split(offset));
 }
 
 WRITE8_HANDLER( paletteram_xxxxBBBBRRRRGGGG_split2_w )
 {
 	paletteram_2[offset] = data;
-	set_color_444(space->machine, offset, 4, 0, 8, paletteram16_split(offset));
+	set_color_444(offset, 4, 0, 8, paletteram16_split(offset));
 }
 
 WRITE16_HANDLER( paletteram16_xxxxBBBBRRRRGGGG_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_444(space->machine, offset, 4, 0, 8, paletteram16[offset]);
+	set_color_444(offset, 4, 0, 8, paletteram16[offset]);
 }
 
 
@@ -840,13 +789,13 @@ WRITE16_HANDLER( paletteram16_xxxxBBBBRRRRGGGG_word_w )
 WRITE8_HANDLER( paletteram_xxxxRRRRBBBBGGGG_split1_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset, 8, 0, 4, paletteram16_split(offset));
+	set_color_444(offset, 8, 0, 4, paletteram16_split(offset));
 }
 
 WRITE8_HANDLER( paletteram_xxxxRRRRBBBBGGGG_split2_w )
 {
 	paletteram_2[offset] = data;
-	set_color_444(space->machine, offset, 8, 0, 4, paletteram16_split(offset));
+	set_color_444(offset, 8, 0, 4, paletteram16_split(offset));
 }
 
 
@@ -857,31 +806,19 @@ WRITE8_HANDLER( paletteram_xxxxRRRRBBBBGGGG_split2_w )
 WRITE8_HANDLER( paletteram_xxxxRRRRGGGGBBBB_le_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset / 2, 8, 4, 0, paletteram16_le(offset));
+	set_color_444(offset / 2, 8, 4, 0, paletteram16_le(offset));
 }
 
 WRITE8_HANDLER( paletteram_xxxxRRRRGGGGBBBB_be_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset / 2, 8, 4, 0, paletteram16_be(offset));
-}
-
-WRITE8_HANDLER( paletteram_xxxxRRRRGGGGBBBB_split1_w )
-{
-	paletteram[offset] = data;
-	set_color_444(space->machine, offset, 8, 4, 0, paletteram16_split(offset));
-}
-
-WRITE8_HANDLER( paletteram_xxxxRRRRGGGGBBBB_split2_w )
-{
-	paletteram_2[offset] = data;
-	set_color_444(space->machine, offset, 8, 4, 0, paletteram16_split(offset));
+	set_color_444(offset / 2, 8, 4, 0, paletteram16_be(offset));
 }
 
 WRITE16_HANDLER( paletteram16_xxxxRRRRGGGGBBBB_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_444(space->machine, offset, 8, 4, 0, paletteram16[offset]);
+	set_color_444(offset, 8, 4, 0, paletteram16[offset]);
 }
 
 
@@ -892,25 +829,25 @@ WRITE16_HANDLER( paletteram16_xxxxRRRRGGGGBBBB_word_w )
 WRITE8_HANDLER( paletteram_RRRRGGGGBBBBxxxx_be_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset / 2, 12, 8, 4, paletteram16_be(offset));
+	set_color_444(offset / 2, 12, 8, 4, paletteram16_be(offset));
 }
 
 WRITE8_HANDLER( paletteram_RRRRGGGGBBBBxxxx_split1_w )
 {
 	paletteram[offset] = data;
-	set_color_444(space->machine, offset, 12, 8, 4, paletteram16_split(offset));
+	set_color_444(offset, 12, 8, 4, paletteram16_split(offset));
 }
 
 WRITE8_HANDLER( paletteram_RRRRGGGGBBBBxxxx_split2_w )
 {
 	paletteram_2[offset] = data;
-	set_color_444(space->machine, offset, 12, 8, 4, paletteram16_split(offset));
+	set_color_444(offset, 12, 8, 4, paletteram16_split(offset));
 }
 
 WRITE16_HANDLER( paletteram16_RRRRGGGGBBBBxxxx_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_444(space->machine, offset, 12, 8, 4, paletteram16[offset]);
+	set_color_444(offset, 12, 8, 4, paletteram16[offset]);
 }
 
 
@@ -926,31 +863,31 @@ WRITE16_HANDLER( paletteram16_RRRRGGGGBBBBxxxx_word_w )
 WRITE8_HANDLER( paletteram_xBBBBBGGGGGRRRRR_le_w )
 {
 	paletteram[offset] = data;
-	set_color_555(space->machine, offset / 2, 0, 5, 10, paletteram16_le(offset));
+	set_color_555(offset / 2, 0, 5, 10, paletteram16_le(offset));
 }
 
 WRITE8_HANDLER( paletteram_xBBBBBGGGGGRRRRR_be_w )
 {
 	paletteram[offset] = data;
-	set_color_555(space->machine, offset / 2, 0, 5, 10, paletteram16_be(offset));
+	set_color_555(offset / 2, 0, 5, 10, paletteram16_be(offset));
 }
 
 WRITE8_HANDLER( paletteram_xBBBBBGGGGGRRRRR_split1_w )
 {
 	paletteram[offset] = data;
-	set_color_555(space->machine, offset, 0, 5, 10, paletteram16_split(offset));
+	set_color_555(offset, 0, 5, 10, paletteram16_split(offset));
 }
 
 WRITE8_HANDLER( paletteram_xBBBBBGGGGGRRRRR_split2_w )
 {
 	paletteram_2[offset] = data;
-	set_color_555(space->machine, offset, 0, 5, 10, paletteram16_split(offset));
+	set_color_555(offset, 0, 5, 10, paletteram16_split(offset));
 }
 
 WRITE16_HANDLER( paletteram16_xBBBBBGGGGGRRRRR_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_555(space->machine, offset, 0, 5, 10, paletteram16[offset]);
+	set_color_555(offset, 0, 5, 10, paletteram16[offset]);
 }
 
 
@@ -961,13 +898,13 @@ WRITE16_HANDLER( paletteram16_xBBBBBGGGGGRRRRR_word_w )
 WRITE8_HANDLER( paletteram_xBBBBBRRRRRGGGGG_split1_w )
 {
 	paletteram[offset] = data;
-	set_color_555(space->machine, offset, 5, 0, 10, paletteram16_split(offset));
+	set_color_555(offset, 5, 0, 10, paletteram16_split(offset));
 }
 
 WRITE8_HANDLER( paletteram_xBBBBBRRRRRGGGGG_split2_w )
 {
 	paletteram_2[offset] = data;
-	set_color_555(space->machine, offset, 5, 0, 10, paletteram16_split(offset));
+	set_color_555(offset, 5, 0, 10, paletteram16_split(offset));
 }
 
 
@@ -978,25 +915,13 @@ WRITE8_HANDLER( paletteram_xBBBBBRRRRRGGGGG_split2_w )
 WRITE8_HANDLER( paletteram_xRRRRRGGGGGBBBBB_le_w )
 {
 	paletteram[offset] = data;
-	set_color_555(space->machine, offset / 2, 10, 5, 0, paletteram16_le(offset));
-}
-
-WRITE8_HANDLER( paletteram_xRRRRRGGGGGBBBBB_split1_w )
-{
-	paletteram[offset] = data;
-	set_color_555(space->machine, offset, 10, 5, 0, paletteram16_split(offset));
-}
-
-WRITE8_HANDLER( paletteram_xRRRRRGGGGGBBBBB_split2_w )
-{
-	paletteram_2[offset] = data;
-	set_color_555(space->machine, offset, 10, 5, 0, paletteram16_split(offset));
+	set_color_555(offset / 2, 10, 5, 0, paletteram16_le(offset));
 }
 
 WRITE16_HANDLER( paletteram16_xRRRRRGGGGGBBBBB_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_555(space->machine, offset, 10, 5, 0, paletteram16[offset]);
+	set_color_555(offset, 10, 5, 0, paletteram16[offset]);
 }
 
 
@@ -1007,7 +932,7 @@ WRITE16_HANDLER( paletteram16_xRRRRRGGGGGBBBBB_word_w )
 WRITE16_HANDLER( paletteram16_xGGGGGRRRRRBBBBB_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_555(space->machine, offset, 5, 10, 0, paletteram16[offset]);
+	set_color_555(offset, 5, 10, 0, paletteram16[offset]);
 }
 
 
@@ -1018,7 +943,7 @@ WRITE16_HANDLER( paletteram16_xGGGGGRRRRRBBBBB_word_w )
 WRITE16_HANDLER( paletteram16_xGGGGGBBBBBRRRRR_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_555(space->machine, offset, 0, 10, 5, paletteram16[offset]);
+	set_color_555(offset, 0, 10, 5, paletteram16[offset]);
 }
 
 
@@ -1029,7 +954,7 @@ WRITE16_HANDLER( paletteram16_xGGGGGBBBBBRRRRR_word_w )
 WRITE16_HANDLER( paletteram16_GGGGGRRRRRBBBBBx_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_555(space->machine, offset, 6, 11, 1, paletteram16[offset]);
+	set_color_555(offset, 6, 11, 1, paletteram16[offset]);
 }
 
 /*-------------------------------------------------
@@ -1039,7 +964,7 @@ WRITE16_HANDLER( paletteram16_GGGGGRRRRRBBBBBx_word_w )
 WRITE16_HANDLER( paletteram16_RRRRRGGGGGBBBBBx_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_555(space->machine, offset, 11, 6, 1, paletteram16[offset]);
+	set_color_555(offset, 11, 6, 1, paletteram16[offset]);
 }
 
 
@@ -1051,7 +976,7 @@ WRITE16_HANDLER( paletteram16_RRRRGGGGBBBBRGBx_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
 	data = paletteram16[offset];
-	palette_set_color_rgb(space->machine, offset, pal5bit(((data >> 11) & 0x1e) | ((data >> 3) & 0x01)),
+	palette_set_color_rgb(machine, offset, pal5bit(((data >> 11) & 0x1e) | ((data >> 3) & 0x01)),
 	                                       pal5bit(((data >>  7) & 0x1e) | ((data >> 2) & 0x01)),
 	                                       pal5bit(((data >>  3) & 0x1e) | ((data >> 1) & 0x01)));
 }
@@ -1069,7 +994,7 @@ WRITE16_HANDLER( paletteram16_RRRRGGGGBBBBRGBx_word_w )
 WRITE16_HANDLER( paletteram16_IIIIRRRRGGGGBBBB_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_4444(space->machine, offset, 12, 8, 4, 0, paletteram16[offset]);
+	set_color_4444(offset, 12, 8, 4, 0, paletteram16[offset]);
 }
 
 
@@ -1080,7 +1005,7 @@ WRITE16_HANDLER( paletteram16_IIIIRRRRGGGGBBBB_word_w )
 WRITE16_HANDLER( paletteram16_RRRRGGGGBBBBIIII_word_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_4444(space->machine, offset, 0, 12, 8, 4, paletteram16[offset]);
+	set_color_4444(offset, 0, 12, 8, 4, paletteram16[offset]);
 }
 
 
@@ -1096,7 +1021,7 @@ WRITE16_HANDLER( paletteram16_RRRRGGGGBBBBIIII_word_w )
 WRITE16_HANDLER( paletteram16_xrgb_word_be_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_888(space->machine, offset / 2, 16, 8, 0, paletteram32_be(offset));
+	set_color_888(offset / 2, 16, 8, 0, paletteram32_be(offset));
 }
 
 
@@ -1107,5 +1032,5 @@ WRITE16_HANDLER( paletteram16_xrgb_word_be_w )
 WRITE16_HANDLER( paletteram16_xbgr_word_be_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	set_color_888(space->machine, offset / 2, 0, 8, 16, paletteram32_be(offset));
+	set_color_888(offset / 2, 0, 8, 16, paletteram32_be(offset));
 }

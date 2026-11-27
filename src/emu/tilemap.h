@@ -188,7 +188,7 @@
         VIDEO_START( mydriver )
         {
             // first create the tilemap
-            tmap = tilemap_create(machine,
+            tmap = tilemap_create(
                     my_get_info,            // pointer to your get_info
                     tilemap_scan_rows,      // standard row-major mapper
                     8,8,                    // 8x8 tiles
@@ -279,7 +279,8 @@
         TILEMAP_DRAW_LAYER0 is assumed.
 
     * If you want to render with alpha blending, you can call
-        tilemap_draw() with the TILEMAP_DRAW_ALPHA flag.
+        tilemap_draw() with the TILEMAP_DRAW_ALPHA flag. To configure the
+        amount of alpha blending, call alpha_set_level() ahead of time.
 
     * To configure more complex pen-to-layer mapping, use the
         tilemap_map_pens_to_layer() call. This call takes a group number
@@ -298,12 +299,15 @@
 #define __TILEMAP_H__
 
 #include "mamecore.h"
-#include "drawgfx.h"
 
 
 /***************************************************************************
     CONSTANTS
 ***************************************************************************/
+
+/* ALL_TILEMAPS may be used with: tilemap_set_flip, tilemap_mark_all_tiles_dirty */
+#define ALL_TILEMAPS					NULL
+
 
 /* maximum number of groups */
 #define TILEMAP_NUM_GROUPS				256
@@ -316,8 +320,7 @@
 #define TILEMAP_DRAW_LAYER1				0x20		/* draw layer 1 */
 #define TILEMAP_DRAW_LAYER2				0x40		/* draw layer 2 */
 #define TILEMAP_DRAW_OPAQUE				0x80		/* draw everything, even transparent stuff */
-#define TILEMAP_DRAW_ALPHA_FLAG			0x100		/* draw with alpha blending (in the upper 8 bits) */
-#define TILEMAP_DRAW_ALPHA(x)			(TILEMAP_DRAW_ALPHA_FLAG | (rgb_clamp(x) << 24))
+#define TILEMAP_DRAW_ALPHA				0x100		/* draw with alpha blending */
 #define TILEMAP_DRAW_ALL_CATEGORIES		0x200		/* draw all categories */
 
 
@@ -387,11 +390,9 @@ struct _tile_data
 	const UINT8 *	pen_data;		/* required */
 	const UINT8 *	mask_data;		/* required */
 	pen_t			palette_base;	/* defaults to 0 */
-	UINT8			category;		/* defaults to 0; range from 0..15 */
+	UINT8 			category;		/* defaults to 0; range from 0..15 */
 	UINT8			group;			/* defaults to 0; range from 0..TILEMAP_NUM_GROUPS */
-	UINT8			flags;			/* defaults to 0; one or more of TILE_* flags above */
-	UINT8			pen_mask;		/* defaults to 0xff; mask to apply to pen_data while rendering the tile */
-	UINT8			gfxnum;			/* defaults to 0xff; specify index of machine->gfx for auto-invalidation on dirty */
+	UINT8 			flags;			/* defaults to 0; one or more of TILE_* flags above */
 };
 
 
@@ -400,6 +401,14 @@ typedef void (*tile_get_info_func)(running_machine *machine, tile_data *tileinfo
 
 /* callback function to map a column,row pair to a memory index */
 typedef tilemap_memory_index (*tilemap_mapper_func)(UINT32 col, UINT32 row, UINT32 num_cols, UINT32 num_rows);
+
+
+
+/***************************************************************************
+    GLOBAL VARIABLES
+***************************************************************************/
+
+extern bitmap_t *priority_bitmap;
 
 
 
@@ -418,12 +427,12 @@ void tilemap_init(running_machine *machine);
 /* ----- tilemap creation and configuration ----- */
 
 /* create a new tilemap; note that tilemaps are tracked by the core so there is no dispose */
-tilemap *tilemap_create(running_machine *machine, tile_get_info_func tile_get_info, tilemap_mapper_func mapper, int tilewidth, int tileheight, int cols, int rows);
+tilemap *tilemap_create(tile_get_info_func tile_get_info, tilemap_mapper_func mapper, int tilewidth, int tileheight, int cols, int rows);
 
 /* specify a parameter to be passed into the tile_get_info callback */
 void tilemap_set_user_data(tilemap *tmap, void *user_data);
 
-/* specify an offset to be added to each pixel before looking up the palette.
+/* specify an offset to be added to each pixel before looking up the palette
  * The offset only applies at final rendering time (e.g., tilemap_draw())
  * It does not apply to the cached pixmap, which is provided by tilemap_get_pixmap().
  */
@@ -432,11 +441,8 @@ void tilemap_set_palette_offset(tilemap *tmap, UINT32 offset);
 /* set an enable flag for the tilemap; if 0, requests to draw the tilemap are ignored */
 void tilemap_set_enable(tilemap *tmap, int enable);
 
-/* set a global flip for the tilemap */
+/* set a global flip for the tilemap; ALL_TILEMAPS can be passed here as well */
 void tilemap_set_flip(tilemap *tmap, UINT32 attributes);
-
-/* set a global flip for all tilemaps */
-void tilemap_set_flip_all(running_machine *machine, UINT32 attributes);
 
 
 
@@ -445,11 +451,8 @@ void tilemap_set_flip_all(running_machine *machine, UINT32 attributes);
 /* mark a single tile dirty based on its memory index */
 void tilemap_mark_tile_dirty(tilemap *tmap, tilemap_memory_index memory_index);
 
-/* mark all the tiles dirty in a tilemap */
+/* mark all the tiles in a tilemap dirty; ALL_TILEMAPS can be passed here as well */
 void tilemap_mark_all_tiles_dirty(tilemap *tmap);
-
-/* mark all the tiles dirty in all tilemaps */
-void tilemap_mark_all_tiles_dirty_all(running_machine *machine);
 
 
 
@@ -521,13 +524,13 @@ void tilemap_draw_roz_primask(bitmap_t *dest, const rectangle *cliprect, tilemap
 /* ----- indexed tilemap handling ----- */
 
 /* return the number of tilemaps */
-int tilemap_count(running_machine *machine);
+int tilemap_count(void);
 
 /* return the size of an indexed tilemap */
-void tilemap_size_by_index(running_machine *machine, int number, UINT32 *width, UINT32 *height);
+void tilemap_size_by_index(int number, UINT32 *width, UINT32 *height);
 
 /* render an indexed tilemap with fixed characteristics (no priority) */
-void tilemap_draw_by_index(running_machine *machine, bitmap_t *dest, int number, UINT32 scrollx, UINT32 scrolly);
+void tilemap_draw_by_index(bitmap_t *dest, int number, UINT32 scrollx, UINT32 scrolly);
 
 
 
@@ -558,14 +561,13 @@ TILEMAP_MAPPER( tilemap_scan_cols_flip_xy );
 
 INLINE void tileinfo_set(running_machine *machine, tile_data *tileinfo, int gfxnum, int rawcode, int rawcolor, int flags)
 {
-	const gfx_element *gfx = machine->gfx[gfxnum];
+	const gfx_element *	gfx = machine->gfx[gfxnum];
 	int code = rawcode % gfx->total_elements;
-	tileinfo->pen_data = gfx_element_get_data(gfx, code);
+	tileinfo->pen_data = gfx->gfxdata + code * gfx->char_modulo;
 	tileinfo->palette_base = gfx->color_base + gfx->color_granularity * rawcolor;
 	tileinfo->flags = flags;
 	if (gfx->flags & GFX_ELEMENT_PACKED)
 		tileinfo->flags |= TILE_4BPP;
-	tileinfo->gfxnum = gfxnum;
 }
 
 

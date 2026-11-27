@@ -13,31 +13,28 @@ Sound:  OKI6295
 
 Input:  Microtouch touch screen
 Other:  Dallas NVRAM + optional RTC
-
 To Do:
- - Coin optics
- - Correct sound banking
- - Proper protection emulation in tm4k and later games (where is DS1204 mapped?)
- - Find cause and fix hang in Solitaire Erotic (all Touchmaster version hang in this game)
+
+- Coin optics
+- Correct sound banking
+- Proper protection emulation in tm4k and later games (where is DS1204 mapped?)
+- Find cause and fix hang in Solitaire Erotic (all Touchmaster version hang in this game)
 
 To be dumped and added:
 
-Touch Master 6000 <-- There doesn't seem to be a "6000" version
+Touch Master 2000
+Touch Master 6000
 Touch Master 7000 *
-Touch Master 8000 *
+Touch Master 8000 *(?)
 
 * There is a reported "Minnesota" version with modifications due to legal issues
   Touch Master (current set) is a Euro version, all other sets are "DOMESTIC" (AKA "Standard").
   Is there a Touch Master 6000?  TM5K is version 7.10, then TM7K is version 8, TM8K is version 9.xx
-
-- There are known regional versions like California, Minnesota and likely others.  The difference
-  between regional sets are not known at this time.
-
-- Starting with Touch Master 2000, each later version is a chipswap for the mainboard.
+  Starting with Touch Master 2000, each later version is a chipswap for the mainboard.
    IE: Touch Master 8000 chips can update any Touch Master mainboard 2000 through 7000
   Each version (IE: 2000, 3000, 7000 ect) has different girls for Strip Poker ;-)
 
-Touch Master 8000 part lists (from service bulletin):
+Touch Master 8000 part lists:
 
 A-5343-60194-3  U8  Sound
 A-5343-60194-2  U51 Program code
@@ -50,7 +47,8 @@ A-5343-60194-8  U40 Graphics
 A-5343-60194-9  U41 Graphics
 A-21657-007     Security Key
 
-The above set is an undumped alternate set, maybe a Euro or special version.
+Known Versions not dumped:
+  Touch Master 8000 V9.04 (from service bulletin)
 
 +---------------------------------------------------------------+
 |  W24257AK                          GRAPHICS.U37  GRAPHICS.U39 |
@@ -63,7 +61,7 @@ The above set is an undumped alternate set, maybe a Euro or special version.
 |                                                               |
 |  DS1225AB.U62                      XC3042A     W241024AJ (x2) |
 |                                                               |
-|   3.664MHZ  24MHz                              W241024AJ (x2) |
+|   8.664MHZ  24MHz                              W241024AJ (x2) |
 | SCN68681       CY7C128A       SOUND.U8    32MHz               |
 |     LED2 LED1  CY7C128A                                       |
 |    U62                              M6295                     |
@@ -102,23 +100,11 @@ To Do:
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
 #include "deprecat.h"
 #include "sound/okim6295.h"
-#include "machine/eepromdev.h"
+#include "machine/eeprom.h"
 #include "machine/microtch.h"
 #include "machine/68681.h"
-
-/***************************************************************************
-
-                                 General
-
-***************************************************************************/
-
-static struct
-{
-	const device_config *duart68681;
-} tmaster_devices;
 
 /***************************************************************************
 
@@ -127,13 +113,13 @@ static struct
 ***************************************************************************/
 
 static int okibank;
-static WRITE16_DEVICE_HANDLER( tmaster_oki_bank_w )
+static WRITE16_HANDLER( tmaster_oki_bank_w )
 {
 	if (ACCESSING_BITS_8_15)
 	{
 		// data & 0x0800?
 		okibank = ((data >> 8) & 3);
-		okim6295_set_bank_base(device, okibank * 0x40000);
+		OKIM6295_set_bank_base(0, okibank * 0x40000);
 	}
 
 	if (ACCESSING_BITS_0_7)
@@ -148,22 +134,24 @@ static WRITE16_DEVICE_HANDLER( tmaster_oki_bank_w )
 
 ***************************************************************************/
 
-static void duart_irq_handler(const device_config *device, UINT8 vector)
+static void duart_irq_handler(UINT8 vector)
 {
-	cputag_set_input_line_and_vector(device->machine, "maincpu", 4, HOLD_LINE, vector);
+	cpunum_set_input_line_and_vector(Machine, 0, 4, HOLD_LINE, vector);
 };
 
-static void duart_tx(const device_config *device, int channel, UINT8 data)
+static void duart_tx(int channel, UINT8 data)
 {
 	if ( channel == 0 )
 	{
+		//logerror( "duart->microtouch: %02x %c\n", data, (char)data);
 		microtouch_rx(1, &data);
 	}
 };
 
-static void microtouch_tx(running_machine *machine, UINT8 data)
+static void microtouch_tx(UINT8 data)
 {
-	duart68681_rx_data(tmaster_devices.duart68681, 0, data);
+	//logerror( "microtouch->duart: %02x %c\n", data, (char)data);
+	duart_68681_rx_data(0, data);
 }
 
 
@@ -186,11 +174,11 @@ static READ16_HANDLER(rtc_r)
 {
 	mame_system_time systime;
 
-	mame_get_current_datetime(space->machine, &systime);
+	mame_get_current_datetime(Machine, &systime);
 	rtc_ram[0x1] = binary_to_BCD(systime.local_time.second);
 	rtc_ram[0x2] = binary_to_BCD(systime.local_time.minute);
 	rtc_ram[0x3] = binary_to_BCD(systime.local_time.hour);
-	rtc_ram[0x4] = binary_to_BCD(systime.local_time.weekday);
+	rtc_ram[0x4] = binary_to_BCD(systime.local_time.weekday+1);
 	rtc_ram[0x5] = binary_to_BCD(systime.local_time.mday);
 	rtc_ram[0x6] = binary_to_BCD(systime.local_time.month+1);
 	rtc_ram[0x7] = binary_to_BCD(systime.local_time.year % 100);
@@ -212,11 +200,10 @@ static WRITE16_HANDLER(rtc_w)
                                 Video & Blitter
 
 
-    Offset:     Bits:                     Value:
+    Offset:     Bits:           Value:
 
-        00
-
-        02      fedc ba-- ---- ----
+        02
+                fedc ba-- ---- ----
                 ---- --9- ---- ----       Layer 1 Buffer To Display
                 ---- ---8 ---- ----       Layer 0 Buffer To Display
                 ---- ---- 7654 3210
@@ -240,17 +227,10 @@ static WRITE16_HANDLER(rtc_w)
                 ---- ---- ---- --1-       Flip Y
                 ---- ---- ---- ---0       Flip X
 
-    Addr Register:
-
-                fedc ba98 ---- ----       Solid Fill Pen
+        12      fedc ba98 ---- ----       Solid Fill Pen
                 ---- ---- 7654 3210       Source Address (high)
 
-    Color Register:
-
-                fedc ba98 ---- ----       Source Pen (Pen Replacement Mode)
-                ---- ---- 7654 3210       Palette (0-f) / Destination Pen (Pen Replacement Mode)
-
-    A write to the source address (mid) triggers the blit.
+    A write to the source address (high) triggers the blit.
     A the end of the blit, a level 2 IRQ is issued.
 
 ***************************************************************************/
@@ -259,7 +239,6 @@ static bitmap_t *tmaster_bitmap[2][2];	// 2 layers, 2 buffers per layer
 static UINT16 *tmaster_regs;
 static UINT16 tmaster_color;
 static UINT16 tmaster_addr;
-static UINT32 tmaster_gfx_offs, tmaster_gfx_size;
 static int (*compute_addr) (UINT16 reg_low, UINT16 reg_mid, UINT16 reg_high);
 
 static int tmaster_compute_addr(UINT16 reg_low, UINT16 reg_mid, UINT16 reg_high)
@@ -298,20 +277,20 @@ static VIDEO_UPDATE( tmaster )
 	int layers_ctrl = -1;
 
 #ifdef MAME_DEBUG
-	if (input_code_pressed(screen->machine, KEYCODE_Z))
+	if (input_code_pressed(KEYCODE_Z))
 	{
 		int mask = 0;
-		if (input_code_pressed(screen->machine, KEYCODE_Q))	mask |= 1;
-		if (input_code_pressed(screen->machine, KEYCODE_W))	mask |= 2;
+		if (input_code_pressed(KEYCODE_Q))	mask |= 1;
+		if (input_code_pressed(KEYCODE_W))	mask |= 2;
 		if (mask != 0) layers_ctrl &= mask;
 	}
 #endif
 
 
-	bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+	if (layers_ctrl & 1)	copybitmap			(bitmap,tmaster_bitmap[0][(tmaster_regs[0x02/2]>>8)&1],0,0,0,0,cliprect);
+	else					fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 
-	if (layers_ctrl & 1)	copybitmap_trans(bitmap, tmaster_bitmap[0][(tmaster_regs[0x02/2]>>8)&1], 0,0,0,0, cliprect, 0xff);
-	if (layers_ctrl & 2)	copybitmap_trans(bitmap, tmaster_bitmap[1][(tmaster_regs[0x02/2]>>9)&1], 0,0,0,0, cliprect, 0xff);
+	if (layers_ctrl & 2)	copybitmap_trans	(bitmap,tmaster_bitmap[1][(tmaster_regs[0x02/2]>>9)&1],0,0,0,0,cliprect,0xff);
 
 	return 0;
 }
@@ -319,6 +298,10 @@ static VIDEO_UPDATE( tmaster )
 static WRITE16_HANDLER( tmaster_color_w )
 {
 	COMBINE_DATA( &tmaster_color );
+#if 0
+	if (tmaster_color & ~7)
+		logerror("%06x: color %04x\n", activecpu_get_pc(), tmaster_color);
+#endif
 }
 
 static WRITE16_HANDLER( tmaster_addr_w )
@@ -326,13 +309,14 @@ static WRITE16_HANDLER( tmaster_addr_w )
 	COMBINE_DATA( &tmaster_addr );
 }
 
-static void tmaster_draw(running_machine *machine)
+static void tmaster_draw(void)
 {
 	int x,y,x0,x1,y0,y1,dx,dy,flipx,flipy,sx,sy,sw,sh, addr, mode, layer,buffer, color;
 
-	UINT8 *gfxdata	=	memory_region( machine, "blitter" ) + tmaster_gfx_offs;
+	UINT8 *gfxdata	=	memory_region( REGION_GFX1 );
+	size_t size		=	memory_region_length( REGION_GFX1 );
 
-	UINT16 pen;
+	UINT16 data;
 
 	bitmap_t *bitmap;
 
@@ -352,12 +336,10 @@ static void tmaster_draw(running_machine *machine)
 
 	addr <<= 1;
 
-#ifdef MAME_DEBUG
 #if 0
-	logerror("%s: blit w %03x, h %02x, x %03x, y %02x, src %06x, fill/addr %04x, repl/color %04x, mode %02x\n", cpuexec_describe_context(machine),
-			sw,sh,sx,sy, addr, tmaster_addr, tmaster_color, mode
+	logerror("%06x: blit w %03x, h %02x, x %03x, y %02x, addr %06x, mode %02x\n", activecpu_get_pc(),
+			sw,sh,sx,sy, addr, mode
 	);
-#endif
 #endif
 
 	flipx = mode & 1;
@@ -372,67 +354,37 @@ static void tmaster_draw(running_machine *machine)
 	sx = (sx & 0x7fff) - (sx & 0x8000);
 	sy = (sy & 0x7fff) - (sy & 0x8000);
 
-	color = (tmaster_color & 0x0f) << 8;
+	color = (tmaster_color & 7) << 8;
 
 	switch (mode & 0x20)
 	{
 		case 0x00:							// blit with transparency
-			if (addr > tmaster_gfx_size - sw*sh)
+			if (addr > size - sw*sh)
 			{
-				logerror("%s: blit error, addr %06x out of bounds\n", cpuexec_describe_context(machine),addr);
-				addr = tmaster_gfx_size - sw*sh;
+				logerror("%06x: blit error, addr %06x out of bounds\n", activecpu_get_pc(),addr);
+				addr = size - sw*sh;
 			}
-
-			if ( mode & 0x200 )
-			{
-				// copy from ROM, replacing occurrences of src pen with dst pen
-
-				UINT8 dst_pen = (tmaster_color >> 8) & 0xff;
-				UINT8 src_pen = (tmaster_color >> 0) & 0xff;
-
-				for (y = y0; y != y1; y += dy)
-				{
-					for (x = x0; x != x1; x += dx)
-					{
-						pen = gfxdata[addr++];
-
-						if (pen == src_pen)
-							pen = dst_pen;
-
-						if ((pen != 0xff) && (sx + x >= 0) && (sx + x < 400) && (sy + y >= 0) && (sy + y < 256))
-							*BITMAP_ADDR16(bitmap, sy + y, sx + x) = pen + color;
-					}
-				}
-			}
-			else
-			{
-				// copy from ROM as is
-
-				for (y = y0; y != y1; y += dy)
-				{
-					for (x = x0; x != x1; x += dx)
-					{
-						pen = gfxdata[addr++];
-
-						if ((pen != 0xff) && (sx + x >= 0) && (sx + x < 400) && (sy + y >= 0) && (sy + y < 256))
-							*BITMAP_ADDR16(bitmap, sy + y, sx + x) = pen + color;
-					}
-				}
-			}
-			break;
-
-		case 0x20:							// solid fill
-			pen = ((tmaster_addr >> 8) & 0xff) + color;
-
-			if ((pen & 0xff) == 0xff)
-				pen = 0xff;
 
 			for (y = y0; y != y1; y += dy)
 			{
 				for (x = x0; x != x1; x += dx)
 				{
+					data = gfxdata[addr++];
+
+					if ((data != 0xff) && (sx + x >= 0) && (sx + x < 400) && (sy + y >= 0) && (sy + y < 256))
+						*BITMAP_ADDR16(bitmap, sy + y, sx + x) = data + color;
+				}
+			}
+			break;
+
+		case 0x20:							// solid fill
+			data = ((tmaster_addr >> 8) & 0xff) + color;
+			for (y = y0; y != y1; y += dy)
+			{
+				for (x = x0; x != x1; x += dx)
+				{
 					if ((sx + x >= 0) && (sx + x < 400) && (sy + y >= 0) && (sy + y < 256))
-						*BITMAP_ADDR16(bitmap, sy + y, sx + x) = pen;
+						*BITMAP_ADDR16(bitmap, sy + y, sx + x) = data;
 				}
 			}
 			break;
@@ -446,8 +398,8 @@ static WRITE16_HANDLER( tmaster_blitter_w )
 	switch (offset*2)
 	{
 		case 0x0e:
-			tmaster_draw(space->machine);
-			cputag_set_input_line(space->machine, "maincpu", 2, HOLD_LINE);
+			tmaster_draw();
+			cpunum_set_input_line(machine, 0, 2, HOLD_LINE);
 			break;
 	}
 }
@@ -469,7 +421,7 @@ static READ16_HANDLER( tmaster_blitter_r )
 
 static READ16_HANDLER( tmaster_coins_r )
 {
-	return input_port_read(space->machine, "COIN")|(mame_rand(space->machine)&0x0800);
+	return input_port_read(machine, "COIN")|(mame_rand(Machine)&0x0800);
 }
 
 static ADDRESS_MAP_START( tmaster_map, ADDRESS_SPACE_PROGRAM, 16 )
@@ -480,20 +432,20 @@ static ADDRESS_MAP_START( tmaster_map, ADDRESS_SPACE_PROGRAM, 16 )
 
 	AM_RANGE( 0x300010, 0x300011 ) AM_READ( tmaster_coins_r )
 
-	AM_RANGE( 0x300020, 0x30003f ) AM_DEVREADWRITE8( "duart68681", duart68681_r, duart68681_w, 0xff )
+	AM_RANGE( 0x300020, 0x30003f ) AM_READWRITE( duart_68681_r, duart_68681_w )
 
-	AM_RANGE( 0x300040, 0x300041 ) AM_DEVWRITE( "oki", tmaster_oki_bank_w )
+	AM_RANGE( 0x300040, 0x300041 ) AM_WRITE( tmaster_oki_bank_w )
 
 	AM_RANGE( 0x300070, 0x300071 ) AM_WRITE( tmaster_addr_w )
 
 	AM_RANGE( 0x500000, 0x500011 ) AM_WRITE( tmaster_blitter_w ) AM_BASE( &tmaster_regs )
 	AM_RANGE( 0x500010, 0x500011 ) AM_READ ( tmaster_blitter_r )
 
-	AM_RANGE( 0x580000, 0x580001 ) AM_WRITENOP // often
+	AM_RANGE( 0x580000, 0x580001 ) AM_WRITE(SMH_NOP) // often
 
-	AM_RANGE( 0x600000, 0x601fff ) AM_READWRITE( SMH_RAM, paletteram16_xBBBBBGGGGGRRRRR_word_w ) AM_BASE(&paletteram16)
+	AM_RANGE( 0x600000, 0x600fff ) AM_READWRITE( SMH_RAM, paletteram16_xBBBBBGGGGGRRRRR_word_w ) AM_BASE(&paletteram16) // looks like palettes, maybe
 
-	AM_RANGE( 0x800000, 0x800001 ) AM_DEVREADWRITE8( "oki", okim6295_r, okim6295_w, 0x00ff )
+	AM_RANGE( 0x800000, 0x800001 ) AM_READWRITE( OKIM6295_status_0_lsb_r, OKIM6295_data_0_lsb_w )
 
 	AM_RANGE( 0x800010, 0x800011 ) AM_WRITE( tmaster_color_w )
 ADDRESS_MAP_END
@@ -503,26 +455,9 @@ ADDRESS_MAP_END
                                 Galaxy Games
 ***************************************************************************/
 
-// ROM/RAM Banking
+// NVRAM
 
-#define GALGAMES_BANK_000000_R	1
-#define GALGAMES_BANK_000000_W	2
-#define GALGAMES_BANK_200000_R	3
-#define GALGAMES_BANK_200000_W	4
-#define GALGAMES_BANK_240000_R	5
-
-#define GALGAMES_RAM	0
-#define GALGAMES_ROM0	1
-#define GALGAMES_ROM1	2
-#define GALGAMES_ROM2	3
-#define GALGAMES_ROM3	4
-
-static UINT16 *galgames_ram;
-static UINT16 galgames_cart;
-
-// NVRAM (5 x EEPROM)
-
-static const eeprom_interface galgames_eeprom_interface =
+static const struct EEPROM_interface galgames_eeprom_interface =
 {
 	10,					// address bits 10
 	8,					// data bits    8
@@ -535,35 +470,34 @@ static const eeprom_interface galgames_eeprom_interface =
 	1					// reset_delay
 };
 
-#define GALGAMES_EEPROM_BIOS  "eeprom_bios"
-#define GALGAMES_EEPROM_CART1 "eeprom_cart1"
-#define GALGAMES_EEPROM_CART2 "eeprom_cart2"
-#define GALGAMES_EEPROM_CART3 "eeprom_cart3"
-#define GALGAMES_EEPROM_CART4 "eeprom_cart4"
-
-static const char *const galgames_eeprom_names[5] = { GALGAMES_EEPROM_BIOS, GALGAMES_EEPROM_CART1, GALGAMES_EEPROM_CART2, GALGAMES_EEPROM_CART3, GALGAMES_EEPROM_CART4 };
-
 static READ16_HANDLER( galgames_eeprom_r )
 {
-	const device_config *eeprom = devtag_get_device(space->machine, galgames_eeprom_names[galgames_cart]);
-
-	return eepromdev_read_bit(eeprom) ? 0x80 : 0x00;
+	return EEPROM_read_bit() ? 0x80 : 0x00;
 }
 
 static WRITE16_HANDLER( galgames_eeprom_w )
 {
 	if (data & ~0x0003)
-		logerror("CPU #0 PC: %06X - Unknown EEPROM bit written %04X\n",cpu_get_pc(space->cpu),data);
+		logerror("CPU #0 PC: %06X - Unknown EEPROM bit written %04X\n",activecpu_get_pc(),data);
 
 	if ( ACCESSING_BITS_0_7 )
 	{
-		const device_config *eeprom = devtag_get_device(space->machine, galgames_eeprom_names[galgames_cart]);
-
 		// latch the bit
-		eepromdev_write_bit(eeprom, data & 0x0001);
+		EEPROM_write_bit(data & 0x0001);
 
 		// clock line asserted: write latch or select next bit to read
-		eepromdev_set_clock_line(eeprom, (data & 0x0002) ? ASSERT_LINE : CLEAR_LINE );
+		EEPROM_set_clock_line((data & 0x0002) ? ASSERT_LINE : CLEAR_LINE );
+	}
+}
+
+static NVRAM_HANDLER( galgames )
+{
+	if (read_or_write)
+		EEPROM_save(file);
+	else
+	{
+		EEPROM_init(&galgames_eeprom_interface);
+		if (file)	EEPROM_load(file);
 	}
 }
 
@@ -587,9 +521,7 @@ static WRITE16_HANDLER( galgames_palette_data_w )
 		palette_data[palette_index] = data & 0xff;
 		if (++palette_index == 3)
 		{
-			int palette_base;
-			for (palette_base = 0; palette_base < 0x1000; palette_base += 0x100)
-				palette_set_color(space->machine, palette_offset + palette_base, MAKE_RGB(palette_data[0], palette_data[1], palette_data[2]));
+			palette_set_color(machine, palette_offset, MAKE_RGB(palette_data[0], palette_data[1], palette_data[2]));
 			palette_index = 0;
 			palette_offset++;
 		}
@@ -599,59 +531,24 @@ static WRITE16_HANDLER( galgames_palette_data_w )
 // Sound
 static READ16_HANDLER( galgames_okiram_r )
 {
-	return memory_region(space->machine, "oki")[offset] | 0xff00;
+	return memory_region(REGION_SOUND1)[offset] | 0xff00;
 }
 static WRITE16_HANDLER( galgames_okiram_w )
 {
 	if (ACCESSING_BITS_0_7)
-		memory_region(space->machine, "oki")[offset] = data & 0xff;
+		memory_region(REGION_SOUND1)[offset] = data & 0xff;
 }
 
-// Carts (preliminary, PIC communication is not implemented)
 
-static void galgames_update_rombank(running_machine *machine, UINT32 cart)
-{
-	galgames_cart = cart;
-
-	tmaster_gfx_offs = 0x200000 * cart;
-
-	if (memory_get_bank(machine, GALGAMES_BANK_000000_R) == GALGAMES_RAM)
-		memory_set_bank(machine, GALGAMES_BANK_200000_R, GALGAMES_ROM0 + galgames_cart);	// rom
-
-	memory_set_bank(machine, GALGAMES_BANK_240000_R, GALGAMES_ROM0 + galgames_cart);	// rom
-}
+// Carts communication (preliminary, no cart is dumped yet)
 
 static WRITE16_HANDLER( galgames_cart_sel_w )
 {
 	// cart selection (0 1 2 3 4 7)
 
+	// 7 resets the eeprom
 	if (ACCESSING_BITS_0_7)
-	{
-		int i;
-
-		switch( data & 0xff )
-		{
-			case 0x07:		// 7 resets the eeprom
-				for (i = 0; i < 5; i++)
-					eepromdev_set_cs_line(devtag_get_device(space->machine, galgames_eeprom_names[i]), ASSERT_LINE);
-				break;
-
-			case 0x00:
-			case 0x01:
-			case 0x02:
-			case 0x03:
-			case 0x04:
-				eepromdev_set_cs_line(devtag_get_device(space->machine, galgames_eeprom_names[data & 0xff]), CLEAR_LINE);
-				galgames_update_rombank(space->machine, data & 0xff);
-				break;
-
-			default:
-				eepromdev_set_cs_line(devtag_get_device(space->machine, galgames_eeprom_names[0]), CLEAR_LINE);
-				galgames_update_rombank(space->machine, 0);
-				logerror("%06x: unknown cart sel = %04x\n", cpu_get_pc(space->cpu), data);
-				break;
-		}
-	}
+		EEPROM_set_cs_line(((data&0xff) == 0x07) ? ASSERT_LINE : CLEAR_LINE);
 }
 
 static READ16_HANDLER( galgames_cart_clock_r )
@@ -668,15 +565,14 @@ static WRITE16_HANDLER( galgames_cart_clock_w )
 		// ROM/RAM banking
 		if ((data & 0xf7) == 0x05)
 		{
-			memory_set_bank(space->machine, GALGAMES_BANK_000000_R, GALGAMES_RAM);	// ram
-			galgames_update_rombank(space->machine, galgames_cart);
-			logerror("%06x: romram bank = %04x\n", cpu_get_pc(space->cpu), data);
+			memory_set_bank(1, 1);	// ram
+			memory_set_bank(3, 0);	// rom
+			logerror("%06x: romram bank = %04x\n", activecpu_get_pc(), data);
 		}
 		else
 		{
-			memory_set_bank(space->machine, GALGAMES_BANK_000000_R, GALGAMES_ROM0);	// rom
-			memory_set_bank(space->machine, GALGAMES_BANK_200000_R, GALGAMES_RAM);	// ram
-			logerror("%06x: unknown romram bank = %04x\n", cpu_get_pc(space->cpu), data);
+			memory_set_bank(1, 0);	// rom
+			logerror("%06x: unknown romram bank = %04x\n", activecpu_get_pc(), data);
 		}
 	}
 }
@@ -697,10 +593,10 @@ static READ16_HANDLER( dummy_read_01 )
 
 static ADDRESS_MAP_START( galgames_map, ADDRESS_SPACE_PROGRAM, 16 )
 
-	AM_RANGE( 0x000000, 0x03ffff ) AM_READWRITE(SMH_BANK(GALGAMES_BANK_000000_R), SMH_BANK(GALGAMES_BANK_000000_W)) AM_BASE( &galgames_ram )
-	AM_RANGE( 0x040000, 0x1fffff ) AM_ROM AM_REGION( "maincpu", 0x40000 )
-	AM_RANGE( 0x200000, 0x23ffff ) AM_READWRITE(SMH_BANK(GALGAMES_BANK_200000_R), SMH_BANK(GALGAMES_BANK_200000_W))
-	AM_RANGE( 0x240000, 0x3fffff ) AM_READ(SMH_BANK(GALGAMES_BANK_240000_R))
+	AM_RANGE( 0x000000, 0x03ffff ) AM_READWRITE(SMH_BANK1, SMH_BANK2)
+	AM_RANGE( 0x040000, 0x1fffff ) AM_ROM AM_REGION( REGION_CPU1, 0 )
+	AM_RANGE( 0x200000, 0x23ffff ) AM_READWRITE(SMH_BANK3, SMH_BANK4)
+	AM_RANGE( 0x240000, 0x3fffff ) AM_ROM AM_REGION( REGION_CPU1, 0 )
 
 	AM_RANGE( 0x400000, 0x400011 ) AM_WRITE( tmaster_blitter_w ) AM_BASE( &tmaster_regs )
 	AM_RANGE( 0x400012, 0x400013 ) AM_WRITE( tmaster_addr_w )
@@ -712,22 +608,22 @@ static ADDRESS_MAP_START( galgames_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE( 0x800020, 0x80003f ) AM_NOP	// ?
 	AM_RANGE( 0x900000, 0x900001 ) AM_WRITE( watchdog_reset16_w )
 
-	AM_RANGE( 0xa00000, 0xa00001 ) AM_DEVREADWRITE8( "oki", okim6295_r, okim6295_w, 0x00ff )
+	AM_RANGE( 0xa00000, 0xa00001 ) AM_READWRITE( OKIM6295_status_0_lsb_r, OKIM6295_data_0_lsb_w )
 	AM_RANGE( 0xb00000, 0xb7ffff ) AM_READWRITE( galgames_okiram_r, galgames_okiram_w ) // (only low bytes tested) 4x N341024SJ-15
 
 	AM_RANGE( 0xc00000, 0xc00001 ) AM_WRITE( galgames_palette_offset_w )
 	AM_RANGE( 0xc00002, 0xc00003 ) AM_WRITE( galgames_palette_data_w )
 
-	AM_RANGE( 0xd00000, 0xd00001 ) AM_READ_PORT("TRACKBALL_1_X")
+	AM_RANGE( 0xd00000, 0xd00001 ) AM_READ ( input_port_0_word_r )	// trackball p1 x
 	AM_RANGE( 0xd00000, 0xd00001 ) AM_WRITE( SMH_NOP )
-	AM_RANGE( 0xd00002, 0xd00003 ) AM_READ_PORT("TRACKBALL_1_Y")
-	AM_RANGE( 0xd00004, 0xd00005 ) AM_READ_PORT("TRACKBALL_2_X")
-	AM_RANGE( 0xd00006, 0xd00007 ) AM_READ_PORT("TRACKBALL_2_Y")
-	AM_RANGE( 0xd00008, 0xd00009 ) AM_READ_PORT("P1")
-	AM_RANGE( 0xd0000a, 0xd0000b ) AM_READ_PORT("P2")
-	AM_RANGE( 0xd0000c, 0xd0000d ) AM_READ_PORT("SYSTEM") AM_WRITENOP
+	AM_RANGE( 0xd00002, 0xd00003 ) AM_READ ( input_port_1_word_r )	// trackball p1 y
+	AM_RANGE( 0xd00004, 0xd00005 ) AM_READ ( input_port_2_word_r )	// trackball p2 x
+	AM_RANGE( 0xd00006, 0xd00007 ) AM_READ ( input_port_3_word_r )	// trackball p2 y
+	AM_RANGE( 0xd00008, 0xd00009 ) AM_READ ( input_port_4_word_r )
+	AM_RANGE( 0xd0000a, 0xd0000b ) AM_READ ( input_port_5_word_r )
+	AM_RANGE( 0xd0000c, 0xd0000d ) AM_READWRITE( input_port_6_word_r, SMH_NOP )
 
-	AM_RANGE( 0xd0000e, 0xd0000f ) AM_WRITE( galgames_cart_sel_w )
+	AM_RANGE( 0xd0000e, 0xd0000f ) AM_WRITE ( galgames_cart_sel_w )
 	AM_RANGE( 0xd00010, 0xd00011 ) AM_READWRITE( galgames_eeprom_r, galgames_eeprom_w )
 	AM_RANGE( 0xd00012, 0xd00013 ) AM_READWRITE( galgames_cart_data_r, galgames_cart_data_w )
 	AM_RANGE( 0xd00014, 0xd00015 ) AM_READWRITE( galgames_cart_clock_r, galgames_cart_clock_w )
@@ -741,51 +637,63 @@ ADDRESS_MAP_END
 
 ***************************************************************************/
 static INPUT_PORTS_START( tm )
-	PORT_INCLUDE( microtouch )
+	PORT_INCLUDE(microtouch)
 
-	PORT_START("COIN")
-	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_COIN5 )	// "M. Coin 1 Input"
-	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_COIN6 )	// "M. Coin 2 Input"
-	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_BILL1 ) PORT_IMPULSE(2)	// "DBV Input"
-	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_UNKNOWN )	// service coin?
-	PORT_SERVICE_NO_TOGGLE( 0x0020, IP_ACTIVE_LOW )
-	PORT_BIT( 0x0040, IP_ACTIVE_LOW, IPT_SERVICE1 )	// "Calibrate"
-	PORT_BIT( 0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x0400, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x0800, IP_ACTIVE_HIGH, IPT_SPECIAL )
-	PORT_BIT( 0x1000, IP_ACTIVE_LOW, IPT_COIN1 )	// "E. Coin 1" (ECA?) tmaster defaults to e. coin,
-	PORT_BIT( 0x2000, IP_ACTIVE_LOW, IPT_COIN2 )	// "E. Coin 2" (ECA?) rather than m. coin
-	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_COIN3 )	// "E. Coin 3" (ECA?) so they're coin1-coin4
-	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_COIN4 )	// "E. Coin 4" (ECA?)
+	PORT_START_TAG("COIN") // IN3
+	PORT_BIT( 0x0001, IP_ACTIVE_LOW,  IPT_UNKNOWN  )	// m. coin 1 (coin optics?)
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW,  IPT_UNKNOWN  )	// m. coin 2 (coin optics?)
+	PORT_BIT( 0x0004, IP_ACTIVE_LOW,  IPT_UNKNOWN  )	// dbv input (coin optics?)
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
+	PORT_BIT( 0x0010, IP_ACTIVE_LOW,  IPT_COIN1    )	// (service coin?)
+	PORT_SERVICE_NO_TOGGLE( 0x0020, IP_ACTIVE_LOW  )
+	PORT_BIT( 0x0040, IP_ACTIVE_LOW,  IPT_SERVICE1 )	// calibrate
+	PORT_BIT( 0x0080, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
+	PORT_BIT( 0x0100, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
+	PORT_BIT( 0x0200, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
+	PORT_BIT( 0x0400, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
+	PORT_BIT( 0x0800, IP_ACTIVE_HIGH, IPT_SPECIAL  )
+	PORT_BIT( 0x1000, IP_ACTIVE_LOW,  IPT_COIN1    ) PORT_IMPULSE(2)	// e. coin 1
+	PORT_BIT( 0x2000, IP_ACTIVE_LOW,  IPT_UNKNOWN  )			// e. coin 2
+	PORT_BIT( 0x4000, IP_ACTIVE_LOW,  IPT_UNKNOWN  )			// e. coin 3
+	PORT_BIT( 0x8000, IP_ACTIVE_LOW,  IPT_UNKNOWN  )			// e. coin 4
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( tmaster )
-	PORT_INCLUDE( microtouch )
+	PORT_INCLUDE(microtouch)
 
-	PORT_START("COIN")
-	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_COIN1 ) 	// "M. Coin 1 Input"
-	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_COIN2 ) 	// "M. Coin 2 Input"
-	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_BILL1 ) PORT_IMPULSE(2)	// "DBV Input"
-	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_SERVICE_NO_TOGGLE( 0x0020, IP_ACTIVE_LOW )
-	PORT_BIT( 0x0040, IP_ACTIVE_LOW, IPT_SERVICE1 )	// "Calibrate"
-	PORT_BIT( 0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x0400, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x0800, IP_ACTIVE_HIGH, IPT_SPECIAL )
-	PORT_BIT( 0x1000, IP_ACTIVE_LOW, IPT_COIN3 )	// "E. Coin 1" (ECA mech) The rest of the tm games
-	PORT_BIT( 0x2000, IP_ACTIVE_LOW, IPT_COIN4 )	// "E. Coin 2" (ECA mech) Default to m. coin
-	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_COIN5 )	// "E. Coin 3" (ECA mech) So these are coin3-coin6
-	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_COIN6 )	// "E. Coin 4" (ECA mech)
+	PORT_START_TAG("COIN") // IN3
+	PORT_BIT( 0x0001, IP_ACTIVE_LOW,  IPT_COIN1    ) PORT_IMPULSE(2)	// m. coin 1 (coin optics?)
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW,  IPT_UNKNOWN  )			// m. coin 2 (coin optics?)
+	PORT_BIT( 0x0004, IP_ACTIVE_LOW,  IPT_UNKNOWN  )			// dbv input (coin optics?)
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
+	PORT_BIT( 0x0010, IP_ACTIVE_LOW,  IPT_COIN1    )	// (service coin?)
+	PORT_SERVICE_NO_TOGGLE( 0x0020, IP_ACTIVE_LOW  )
+	PORT_BIT( 0x0040, IP_ACTIVE_LOW,  IPT_SERVICE1 )	// calibrate
+	PORT_BIT( 0x0080, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
+	PORT_BIT( 0x0100, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
+	PORT_BIT( 0x0200, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
+	PORT_BIT( 0x0400, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
+	PORT_BIT( 0x0800, IP_ACTIVE_HIGH, IPT_SPECIAL  )
+	PORT_BIT( 0x1000, IP_ACTIVE_LOW,  IPT_UNKNOWN  )	// e. coin 1
+	PORT_BIT( 0x2000, IP_ACTIVE_LOW,  IPT_UNKNOWN  )	// e. coin 2
+	PORT_BIT( 0x4000, IP_ACTIVE_LOW,  IPT_UNKNOWN  )	// e. coin 3
+	PORT_BIT( 0x8000, IP_ACTIVE_LOW,  IPT_UNKNOWN  )	// e. coin 4
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( galgames )
-	PORT_START("P1")
+	PORT_START_TAG("TRACKBALL_1_X")
+	PORT_BIT( 0xff, 0x00, IPT_TRACKBALL_X ) PORT_SENSITIVITY(25) PORT_KEYDELTA(5) PORT_PLAYER(1) PORT_RESET
+
+	PORT_START_TAG("TRACKBALL_1_Y")
+	PORT_BIT( 0xff, 0x00, IPT_TRACKBALL_Y ) PORT_SENSITIVITY(25) PORT_KEYDELTA(5) PORT_PLAYER(1) PORT_RESET
+
+	PORT_START_TAG("TRACKBALL_2_X")
+	PORT_BIT( 0xff, 0x00, IPT_TRACKBALL_X ) PORT_SENSITIVITY(25) PORT_KEYDELTA(5) PORT_PLAYER(2) PORT_RESET
+
+	PORT_START_TAG("TRACKBALL_2_Y")
+	PORT_BIT( 0xff, 0x00, IPT_TRACKBALL_Y ) PORT_SENSITIVITY(25) PORT_KEYDELTA(5) PORT_PLAYER(2) PORT_RESET
+
+	PORT_START_TAG("IN4")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -796,7 +704,7 @@ static INPUT_PORTS_START( galgames )
 	PORT_BIT( 0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0xff00, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("P2")
+	PORT_START_TAG("IN5")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -807,28 +715,16 @@ static INPUT_PORTS_START( galgames )
 	PORT_BIT( 0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0xff00, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")
+	PORT_START_TAG("IN6")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_COIN1 )	// CS 1 (coin)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_COIN2 )	// CS 2 (coin)
-	PORT_SERVICE( 0x0004, IP_ACTIVE_HIGH )	// System Check
+	PORT_SERVICE_NO_TOGGLE( 0x0004, IP_ACTIVE_LOW )	// System Check
 	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0040, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0xff00, IP_ACTIVE_LOW, IPT_UNKNOWN )
-
-	PORT_START("TRACKBALL_1_X")
-	PORT_BIT( 0xff, 0x00, IPT_TRACKBALL_X ) PORT_SENSITIVITY(25) PORT_KEYDELTA(5) PORT_PLAYER(1) PORT_RESET
-
-	PORT_START("TRACKBALL_1_Y")
-	PORT_BIT( 0xff, 0x00, IPT_TRACKBALL_Y ) PORT_SENSITIVITY(25) PORT_KEYDELTA(5) PORT_PLAYER(1) PORT_RESET
-
-	PORT_START("TRACKBALL_2_X")
-	PORT_BIT( 0xff, 0x00, IPT_TRACKBALL_X ) PORT_SENSITIVITY(25) PORT_KEYDELTA(5) PORT_PLAYER(2) PORT_RESET
-
-	PORT_START("TRACKBALL_2_Y")
-	PORT_BIT( 0xff, 0x00, IPT_TRACKBALL_Y ) PORT_SENSITIVITY(25) PORT_KEYDELTA(5) PORT_PLAYER(2) PORT_RESET
 INPUT_PORTS_END
 
 
@@ -840,64 +736,45 @@ INPUT_PORTS_END
 
 static MACHINE_START( tmaster )
 {
-	microtouch_init(machine, microtouch_tx, 0);
-}
-
-static MACHINE_RESET( tmaster )
-{
-	tmaster_gfx_offs = 0;
-	tmaster_gfx_size = memory_region_length(machine, "blitter");
-
-	tmaster_devices.duart68681 = devtag_get_device( machine, "duart68681" );
+	duart_68681_init(0, duart_irq_handler, duart_tx);
+	microtouch_init(microtouch_tx, 0);
 }
 
 static INTERRUPT_GEN( tm3k_interrupt )
 {
-	switch (cpu_getiloops(device))
+	switch (cpu_getiloops())
 	{
-		case 0:		cpu_set_input_line(device, 2, HOLD_LINE);	break;
-		case 1:		cpu_set_input_line(device, 3, HOLD_LINE);	break;
-		default:	cpu_set_input_line(device, 1, HOLD_LINE);	break;
+		case 0:		cpunum_set_input_line(machine, 0, 2, HOLD_LINE);	break;
+		case 1:		cpunum_set_input_line(machine, 0, 3, HOLD_LINE);	break;
+		default:	cpunum_set_input_line(machine, 0, 1, HOLD_LINE);	break;
 	}
 }
 
-static const duart68681_config tmaster_duart68681_config =
-{
-
-	duart_irq_handler,
-	duart_tx,
-	NULL,
-	NULL
-};
-
 static MACHINE_DRIVER_START( tm3k )
-	MDRV_CPU_ADD("maincpu", M68000, XTAL_24MHz / 2) /* 12MHz */
-	MDRV_CPU_PROGRAM_MAP(tmaster_map)
+	MDRV_CPU_ADD_TAG("main", M68000, XTAL_24MHz / 2) /* 12MHz */
+	MDRV_CPU_PROGRAM_MAP(tmaster_map,0)
 	MDRV_CPU_VBLANK_INT_HACK(tm3k_interrupt,2+20) // ??
 
 	MDRV_MACHINE_START(tmaster)
-	MDRV_MACHINE_RESET(tmaster)
-
-	MDRV_DUART68681_ADD( "duart68681", XTAL_8_664MHz / 2 /*??*/, tmaster_duart68681_config )
-
 	MDRV_NVRAM_HANDLER(generic_0fill)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE(400, 256)
 	MDRV_SCREEN_VISIBLE_AREA(0, 400-1, 0, 256-1)
 
-	MDRV_PALETTE_LENGTH(0x1000)
+	MDRV_PALETTE_LENGTH(0x800)
 
 	MDRV_VIDEO_START(tmaster)
 	MDRV_VIDEO_UPDATE(tmaster)
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki",OKIM6295, XTAL_32MHz / 16) /* 2MHz */
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // clock frequency & pin 7 not verified
+	MDRV_SOUND_ADD_TAG("OKI",OKIM6295, XTAL_32MHz / 16) /* 2MHz */
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high) // clock frequency & pin 7 not verified
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -905,65 +782,48 @@ MACHINE_DRIVER_END
 static MACHINE_DRIVER_START( tm )
 	MDRV_IMPORT_FROM(tm3k)
 
-	MDRV_SOUND_REPLACE("oki",OKIM6295, 1122000)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // clock frequency & pin 7 not verified
+	MDRV_SOUND_REPLACE("OKI",OKIM6295, 1122000)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high) // clock frequency & pin 7 not verified
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 
 static INTERRUPT_GEN( galgames_interrupt )
 {
-	switch (cpu_getiloops(device))
+	switch (cpu_getiloops())
 	{
-		case 0:		cpu_set_input_line(device, 3, HOLD_LINE);	break;
+		case 0:		cpunum_set_input_line(machine, 0, 3, HOLD_LINE);	break;
 					// lev 2 triggered at the end of a blit
-		default:	cpu_set_input_line(device, 1, HOLD_LINE);	break;
+		default:	cpunum_set_input_line(machine, 0, 1, HOLD_LINE);	break;
 	}
 }
 
 static MACHINE_RESET( galgames )
 {
-	tmaster_gfx_offs = 0;
-	tmaster_gfx_size = 0x200000;
+	memory_set_bank(1, 0);	// rom
+	memory_set_bank(3, 1);	// ram
 
-	memory_set_bank(machine, GALGAMES_BANK_000000_R, GALGAMES_ROM0);	// rom
-	memory_set_bank(machine, GALGAMES_BANK_000000_W, GALGAMES_RAM);		// ram
-
-	memory_set_bank(machine, GALGAMES_BANK_200000_R, GALGAMES_RAM);		// ram
-	memory_set_bank(machine, GALGAMES_BANK_200000_W, GALGAMES_RAM);		// ram
-
-	memory_set_bank(machine, GALGAMES_BANK_240000_R, GALGAMES_ROM0);	// rom
-
-	galgames_update_rombank(machine, 0);
-
-	device_reset(cputag_get_cpu(machine, "maincpu"));
+	memory_set_bank(2, 0);	// ram
+	memory_set_bank(4, 0);	// ram
 }
 
-static UINT8 *galgames_eeprom_data = NULL;
-
 static MACHINE_DRIVER_START( galgames )
-	MDRV_CPU_ADD("maincpu", M68000, XTAL_24MHz / 2)
-	MDRV_CPU_PROGRAM_MAP(galgames_map)
+	MDRV_CPU_ADD_TAG("main", M68000, XTAL_24MHz / 2)
+	MDRV_CPU_PROGRAM_MAP(galgames_map,0)
 	MDRV_CPU_VBLANK_INT_HACK(galgames_interrupt, 1+20)	// ??
 
-	// 5 EEPROMs on the motherboard (for BIOS + 4 Carts)
-	MDRV_EEPROM_ADD(GALGAMES_EEPROM_BIOS,  galgames_eeprom_interface, 0, galgames_eeprom_data)
-	MDRV_EEPROM_ADD(GALGAMES_EEPROM_CART1, galgames_eeprom_interface, 0, galgames_eeprom_data)
-	MDRV_EEPROM_ADD(GALGAMES_EEPROM_CART2, galgames_eeprom_interface, 0, galgames_eeprom_data)
-	MDRV_EEPROM_ADD(GALGAMES_EEPROM_CART3, galgames_eeprom_interface, 0, galgames_eeprom_data)
-	MDRV_EEPROM_ADD(GALGAMES_EEPROM_CART4, galgames_eeprom_interface, 0, galgames_eeprom_data)
-
+	MDRV_NVRAM_HANDLER( galgames )
 	MDRV_MACHINE_RESET( galgames )
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_SIZE(400, 256)
 	MDRV_SCREEN_VISIBLE_AREA(0, 400-1, 0, 256-1)
 
-	MDRV_PALETTE_LENGTH(0x1000)	// only 0x100 used
+	MDRV_PALETTE_LENGTH(0x800)	// only 0x100 used
 
 	MDRV_VIDEO_START(galgames)
 	MDRV_VIDEO_UPDATE(tmaster)
@@ -971,22 +831,10 @@ static MACHINE_DRIVER_START( galgames )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki", OKIM6295, XTAL_24MHz / 8)	// ??
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7low) // clock frequency & pin 7 not verified
+	MDRV_SOUND_ADD(OKIM6295, XTAL_24MHz / 8)	// ??
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7low) // clock frequency & pin 7 not verified
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
-
-/*
-    Each cartridge contains a PIC, that should provide, among other things, the following header:
-
-    4345 5331 3939 3700 0c10 ffb3 3c00 0000       "CES1997"
-    fffe f2f7 8557 c119 0000 0000 2340 188e
-*/
-static MACHINE_DRIVER_START( galgame2 )
-	MDRV_IMPORT_FROM(galgames)
-//  MDRV_CPU_ADD("pic", PIC12C508, XTAL_24MHz / 2)
-MACHINE_DRIVER_END
-
 
 /***************************************************************************
 
@@ -1011,58 +859,20 @@ Xlinx XC3042a
 ***************************************************************************/
 
 ROM_START( tm )
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
+	ROM_REGION( 0x200000, REGION_CPU1, 0 ) // 68000 Code
 	ROM_LOAD16_BYTE( "tmaster.u51", 0x000000, 0x080000, CRC(edaa5874) SHA1(48b99bc7f5a6453def265967ca7d8eefdf9dc97b) ) /* Ver: 3.00 Euro 11-25-96 */
 	ROM_LOAD16_BYTE( "tmaster.u52", 0x000001, 0x080000, CRC(e9fd30fc) SHA1(d91ea05d5f574603883336729fb9df705688945d) ) /* Ver: 3.00 Euro 11-25-96 */
 
-	ROM_REGION( 0x400000, "blitter", ROMREGION_ERASE )	// Blitter gfx
+	ROM_REGION( 0x400000, REGION_GFX1, ROMREGION_ERASE )	// Blitter gfx
 	ROM_LOAD16_BYTE( "tmaster.u38", 0x100000, 0x080000, CRC(68885ef6) SHA1(010602b59c33c3e490491a296ddaf8952e315b83) )
 	ROM_LOAD16_BYTE( "tmaster.u36", 0x100001, 0x080000, CRC(204096ec) SHA1(9239923b7eedb6003c63ef2e8ff224edee657bbc) )
 	// unused gap
 	ROM_LOAD16_BYTE( "tmaster.u39", 0x300000, 0x080000, CRC(cbb716cb) SHA1(4e8d8f6cbfb25a8161ff8fe7505d6b209650dd2b) )
 	ROM_LOAD16_BYTE( "tmaster.u37", 0x300001, 0x080000, CRC(e0b6a9f7) SHA1(7e057ca87833c682e5be03668469259bbdefbf20) )
 
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 ) // Samples
 	ROM_LOAD( "tmaster.u8", 0x40000, 0x040000, CRC(f39ad4cf) SHA1(9bcb9a5dd3636d6541eeb3e737c7253ab0ed4e8d) )
 	ROM_CONTINUE(           0xc0000, 0x040000 )
-ROM_END
-
-/***************************************************************************
-
-Touchmaster 2000
-by Midway (c) 1996
-touchscreen game
-
-Name_Board Location        Version               Use             Checksum
--------------------------------------------------------------------------
-TM2K_v402.u51              4.02 Game Program & Cpu instructions   c625
-TM2K_v402.u52              4.02 Game Program & Cpu instructions   e8a7
-
-TM2K_graphic.u36           4.0  Video Images & Graphics           20cb
-TM2K_graphic.u37           4.0  Video Images & Graphics           f5cf
-TM2K_graphic.u38           4.0  Video Images & Graphics           14c7
-TM2K_graphic.u39           4.0  Video Images & Graphics           043e
-TM2K_sound.u8              4.0  Audio Program & sounds            9307
-u62 (NOT INCLUDED)         N/A  Battery Memory Module             N/A
-
-Does not require a security key
-
-***************************************************************************/
-
-ROM_START( tm2k )
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
-	ROM_LOAD16_BYTE( "tm2k_v402.u51", 0x000000, 0x100000, CRC(fa6d168c) SHA1(c458d1114c658ac963a22cdb74ee5ea489ddcbba) ) /* Ver: 4.02 Standard 5-30-97 */
-	ROM_LOAD16_BYTE( "tm2k_v402.u52", 0x000001, 0x100000, CRC(4e9c2d42) SHA1(67e34778f21010c43c1247179faa3f7ede5ad8d0) ) /* Ver: 4.02 Standard 5-30-97 */
-
-	ROM_REGION( 0x400000, "blitter", ROMREGION_ERASE )	// Blitter gfx
-	ROM_LOAD16_BYTE( "tm2k_graphic.u38", 0x100000, 0x080000, CRC(22bb6cc5) SHA1(fc6cfd4e1e6e1455d648a7b63f2c8e37cdfe86d6) )
-	ROM_LOAD16_BYTE( "tm2k_graphic.u36", 0x100001, 0x080000, CRC(7f0840ac) SHA1(1c3af419d571579a3f2c561617d55914d28ef22b) )
-	ROM_LOAD16_BYTE( "tm2k_graphic.u39", 0x300000, 0x080000, CRC(059e1bd8) SHA1(7451c1cfa0d090b0566e353738a1ffba732a8ad2) )
-	ROM_LOAD16_BYTE( "tm2k_graphic.u37", 0x300001, 0x080000, CRC(4cf65950) SHA1(74d49166da19ecc4b8fc1e8e3f01361dfb645eea) )
-
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
-	ROM_LOAD( "tm2k_sound.u8", 0x40000, 0x040000, CRC(f39ad4cf) SHA1(9bcb9a5dd3636d6541eeb3e737c7253ab0ed4e8d) )
-	ROM_CONTINUE(              0xc0000, 0x040000 )
 ROM_END
 
 /***************************************************************************
@@ -1106,11 +916,11 @@ xc3042A      www.xilinx.com
 ***************************************************************************/
 
 ROM_START( tm3k )
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
+	ROM_REGION( 0x200000, REGION_CPU1, 0 ) // 68000 Code
 	ROM_LOAD16_BYTE( "tm3k_v502.u51", 0x000000, 0x100000, CRC(6267e2bd) SHA1(c81e5cd059a9ad2f6a36261738e39740a1a3a03f) ) /* TOUCHMASTER 3000 U51 DOMESTIC 5.02 (Standard 11-17-97) (yellow label) */
 	ROM_LOAD16_BYTE( "tm3k_v502.u52", 0x000001, 0x100000, CRC(836fdf1e) SHA1(2ee9c0929950afb72f172b253d6c392e9a698037) ) /* TOUCHMASTER 3000 U52 DOMESTIC 5.02 (Standard 11-17-97) (yellow label) */
 
-	ROM_REGION( 0x600000, "blitter", 0 )	// Blitter gfx
+	ROM_REGION( 0x600000, REGION_GFX1, 0 )	// Blitter gfx
 	ROM_LOAD16_BYTE( "tm3k_graphic.u38", 0x000000, 0x100000, CRC(a6683899) SHA1(d05024390917cdb1871d030996da8e1eb6460918) ) /* Labeled TOUCHMASTER U38 STANDARD 5.0 (pink label) */
 	ROM_LOAD16_BYTE( "tm3k_graphic.u36", 0x000001, 0x100000, CRC(7bde520d) SHA1(77750b689e2f0d47804042456e54bbd9c28deeac) ) /* Labeled TOUCHMASTER U36 STANDARD 5.0 (pink label) */
 	ROM_LOAD16_BYTE( "tm3k_graphic.u39", 0x200000, 0x100000, CRC(206b56a6) SHA1(09e5e05bffd0a09abd24d668e2c59b56f2c79134) ) /* Labeled TOUCHMASTER U39 STANDARD 5.0 (pink label) */
@@ -1118,16 +928,16 @@ ROM_START( tm3k )
 	ROM_LOAD16_BYTE( "tm3k_graphic.u41", 0x400000, 0x100000, CRC(c35c0536) SHA1(a29fd88e8f3e124f6e84012c3573616f6447eeaa) ) /* Labeled TOUCHMASTER U41 STANDARD 5.0 (pink label) */
 	ROM_LOAD16_BYTE( "tm3k_graphic.u40", 0x400001, 0x100000, CRC(353df7ca) SHA1(d6c5d5449af6b6a3acee219778583904c5b554b4) ) /* Labeled TOUCHMASTER U40 STANDARD 5.0 (pink label) */
 
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 ) // Samples
 	ROM_LOAD( "tm3k_sound.u8", 0x00000, 0x100000, CRC(d0ae33c1) SHA1(a079def9a086a091fcc4493a44fec756d2470415) ) /* Labeled TOUCHMASTER U8 5.0 (green label) */
 ROM_END
 
 ROM_START( tm3ka )
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
+	ROM_REGION( 0x200000, REGION_CPU1, 0 ) // 68000 Code
 	ROM_LOAD16_BYTE( "tm3k_v501.u51", 0x000000, 0x100000, CRC(c9522279) SHA1(e613b791f831271722f05b7e96c35519fa9fc174) ) /* TOUCHMASTER 3000 U51 DOMESTIC 5.01 (Standard 11-4-97) (yellow label) */
 	ROM_LOAD16_BYTE( "tm3k_v501.u52", 0x000001, 0x100000, CRC(8c6a0db7) SHA1(6b0eae60ea471cd8c4001749ac2677d8d4532567) ) /* TOUCHMASTER 3000 U52 DOMESTIC 5.01 (Standard 11-4-97) (yellow label) */
 
-	ROM_REGION( 0x600000, "blitter", 0 )	// Blitter gfx
+	ROM_REGION( 0x600000, REGION_GFX1, 0 )	// Blitter gfx
 	ROM_LOAD16_BYTE( "tm3k_graphic.u38", 0x000000, 0x100000, CRC(a6683899) SHA1(d05024390917cdb1871d030996da8e1eb6460918) ) /* Labeled TOUCHMASTER U38 STANDARD 5.0 (pink label) */
 	ROM_LOAD16_BYTE( "tm3k_graphic.u36", 0x000001, 0x100000, CRC(7bde520d) SHA1(77750b689e2f0d47804042456e54bbd9c28deeac) ) /* Labeled TOUCHMASTER U36 STANDARD 5.0 (pink label) */
 	ROM_LOAD16_BYTE( "tm3k_graphic.u39", 0x200000, 0x100000, CRC(206b56a6) SHA1(09e5e05bffd0a09abd24d668e2c59b56f2c79134) ) /* Labeled TOUCHMASTER U39 STANDARD 5.0 (pink label) */
@@ -1135,7 +945,7 @@ ROM_START( tm3ka )
 	ROM_LOAD16_BYTE( "tm3k_graphic.u41", 0x400000, 0x100000, CRC(c35c0536) SHA1(a29fd88e8f3e124f6e84012c3573616f6447eeaa) ) /* Labeled TOUCHMASTER U41 STANDARD 5.0 (pink label) */
 	ROM_LOAD16_BYTE( "tm3k_graphic.u40", 0x400001, 0x100000, CRC(353df7ca) SHA1(d6c5d5449af6b6a3acee219778583904c5b554b4) ) /* Labeled TOUCHMASTER U40 STANDARD 5.0 (pink label) */
 
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 ) // Samples
 	ROM_LOAD( "tm3k_sound.u8", 0x00000, 0x100000, CRC(d0ae33c1) SHA1(a079def9a086a091fcc4493a44fec756d2470415) ) /* Labeled TOUCHMASTER U8 5.0 (green label) */
 ROM_END
 
@@ -1169,11 +979,11 @@ xc3042A      www.xilinx.com
 ***************************************************************************/
 
 ROM_START( tm4k )
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
+	ROM_REGION( 0x200000, REGION_CPU1, 0 ) // 68000 Code
 	ROM_LOAD16_BYTE( "tm4k_v602.u51", 0x000000, 0x100000, CRC(3d8d7848) SHA1(31638f23cdd5e6cfbb2270e953f84fe1bd437950) ) /* TOUCHMASTER 4000 U51 DOMESTIC  6.02 (Standard 4-14-98) */
 	ROM_LOAD16_BYTE( "tm4k_v602.u52", 0x000001, 0x100000, CRC(6d412871) SHA1(ae27c7723b292daf6682c53bafac22e4a3cd1ece) ) /* TOUCHMASTER 4000 U52 DOMESTIC  6.02 (Standard 4-14-98) */
 
-	ROM_REGION( 0x600000, "blitter", 0 )	// Blitter gfx
+	ROM_REGION( 0x600000, REGION_GFX1, 0 )	// Blitter gfx
 	ROM_LOAD16_BYTE( "tm4k_graphic.u38", 0x000000, 0x100000, CRC(a6683899) SHA1(d05024390917cdb1871d030996da8e1eb6460918) ) /* Mask rom labeled 5341-15746-03 U38 VIDEO IMAGE */
 	ROM_LOAD16_BYTE( "tm4k_graphic.u36", 0x000001, 0x100000, CRC(7bde520d) SHA1(77750b689e2f0d47804042456e54bbd9c28deeac) ) /* Mask rom labeled 5341-15746-01 U36 VIDEO IMAGE */
 	ROM_LOAD16_BYTE( "tm4k_graphic.u39", 0x200000, 0x100000, CRC(bac88cfb) SHA1(26ed169296b890c5f5b50c418c15299355a6592f) ) /* Mask rom labeled 5341-15746-04 U39 VIDEO IMAGE */
@@ -1181,7 +991,7 @@ ROM_START( tm4k )
 	ROM_LOAD16_BYTE( "tm4k_graphic.u41", 0x400000, 0x100000, CRC(e97edb1e) SHA1(75510676cf1692ad03efd4ccd57d25af1cc8ef2a) ) /* Mask rom labeled 5341-15746-06 U41 VIDEO IMAGE */
 	ROM_LOAD16_BYTE( "tm4k_graphic.u40", 0x400001, 0x100000, CRC(f6771a09) SHA1(74f71d5e910006c83a38170f24aa811c38a3e020) ) /* Mask rom labeled 5341-15746-05 U40 VIDEO IMAGE */
 
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 ) // Samples
 	ROM_LOAD( "tm4k_sound.u8", 0x00000, 0x100000, CRC(48c3782b) SHA1(bfe105ddbde8bbbd84665dfdd565d6d41926834a) ) /* Mask rom labeled 5341-15746-07 U8 SOUND IMAGE */
 ROM_END
 
@@ -1209,16 +1019,15 @@ tm5k_sound.u8              7.0  Audio Program & sounds          F474
 J12 DALLAS DS1204V         N/A  Security Key (required for this Version) - Labeled A-21657-004
 -----------------------------------------------------------------------------------
 
-* EPROM versions are labeled with white labels
 
 ***************************************************************************/
 
 ROM_START( tm5k )
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
+	ROM_REGION( 0x200000, REGION_CPU1, 0 ) // 68000 Code
 	ROM_LOAD16_BYTE( "tm5k_v7_10.u51", 0x000000, 0x100000, CRC(df0bd25e) SHA1(db1a197ed4c868743397f3823f3f1d42b9329f80) ) /* TOUCHMASTER 5000 U51 DOMESTIC 7.10 (Standard 10-9-98) (tan label) */
 	ROM_LOAD16_BYTE( "tm5k_v7_10.u52", 0x000001, 0x100000, CRC(ddf9e8dc) SHA1(3228f2eba067bdf1bd639116bffc589585ea3e72) ) /* TOUCHMASTER 5000 U52 DOMESTIC 7.10 (Standard 10-9-98) (tan label) */
 
-	ROM_REGION( 0x600000, "blitter", 0 )	// Blitter gfx
+	ROM_REGION( 0x600000, REGION_GFX1, 0 )	// Blitter gfx
 	ROM_LOAD16_BYTE( "tm5k_graphic.u38", 0x000000, 0x100000, CRC(93038e7c) SHA1(448f69bf51ac992f6b35b471cba9675c67984cd7) ) /* Mask rom labeled 5341-15951-07 U38 VIDEO IMAGE */
 	ROM_LOAD16_BYTE( "tm5k_graphic.u36", 0x000001, 0x100000, CRC(5453a44a) SHA1(094439a56336ca933b0b7ede8c057546d1d490b2) ) /* Mask rom labeled 5341-15951-06 U36 VIDEO IMAGE */
 	ROM_LOAD16_BYTE( "tm5k_graphic.u39", 0x200000, 0x100000, CRC(1349fdc7) SHA1(5118983be584455320f0d6006133f38e6a8ee0d8) ) /* Mask rom labeled 5341-15951-05 U39 VIDEO IMAGE */
@@ -1226,41 +1035,7 @@ ROM_START( tm5k )
 	ROM_LOAD16_BYTE( "tm5k_graphic.u41", 0x400000, 0x100000, CRC(c8717fef) SHA1(fbd13321db0f35b7bdf207468f28792a7666bb2e) ) /* Mask rom labeled 5341-15951-09 U41 VIDEO IMAGE */
 	ROM_LOAD16_BYTE( "tm5k_graphic.u40", 0x400001, 0x100000, CRC(cff3f962) SHA1(2389d94ffa0eaf2d2f62315822273db031eea033) ) /* Mask rom labeled 5341-15951-08 U40 VIDEO IMAGE */
 
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
-	ROM_LOAD( "tm5k_sound.u8", 0x00000, 0x100000, CRC(c6070a60) SHA1(2dc20bf2217a36374b5a691133ad43f53dbe29ca) ) /* Mask rom labeled 5341-15951-03 U8 VIDEO IMAGE */
-ROM_END
-
-ROM_START( tm5kca ) /* California only version */
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
-	ROM_LOAD16_BYTE( "tm5kca_v7_10.u51", 0x000000, 0x100000, CRC(7c03708f) SHA1(e1f8198bc03c1f9d2a00662b589fd66fdcc7a2de) ) /* TOUCHMASTER 5000 U51 CALIFORNIA 7.10 (CA. 10-9-98) (tan label) */
-	ROM_LOAD16_BYTE( "tm5kca_v7_10.u52", 0x000001, 0x100000, CRC(f1413295) SHA1(ad6b57c590bdae063b0e4a1abcb3b13ee52cd6db) ) /* TOUCHMASTER 5000 U52 CALIFORNIA 7.10 (CA. 10-9-98) (tan label) */
-
-	ROM_REGION( 0x600000, "blitter", 0 )	// Blitter gfx
-	ROM_LOAD16_BYTE( "tm5k_graphic.u38", 0x000000, 0x100000, CRC(93038e7c) SHA1(448f69bf51ac992f6b35b471cba9675c67984cd7) ) /* Mask rom labeled 5341-15951-07 U38 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm5k_graphic.u36", 0x000001, 0x100000, CRC(5453a44a) SHA1(094439a56336ca933b0b7ede8c057546d1d490b2) ) /* Mask rom labeled 5341-15951-06 U36 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm5k_graphic.u39", 0x200000, 0x100000, CRC(1349fdc7) SHA1(5118983be584455320f0d6006133f38e6a8ee0d8) ) /* Mask rom labeled 5341-15951-05 U39 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm5k_graphic.u37", 0x200001, 0x100000, CRC(8bcc376c) SHA1(0588f6f96090b26a3ce0eb3a933a5cc9d8ce742d) ) /* Mask rom labeled 5341-15951-04 U37 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm5k_graphic.u41", 0x400000, 0x100000, CRC(c8717fef) SHA1(fbd13321db0f35b7bdf207468f28792a7666bb2e) ) /* Mask rom labeled 5341-15951-09 U41 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm5k_graphic.u40", 0x400001, 0x100000, CRC(cff3f962) SHA1(2389d94ffa0eaf2d2f62315822273db031eea033) ) /* Mask rom labeled 5341-15951-08 U40 VIDEO IMAGE */
-
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
-	ROM_LOAD( "tm5k_sound.u8", 0x00000, 0x100000, CRC(c6070a60) SHA1(2dc20bf2217a36374b5a691133ad43f53dbe29ca) ) /* Mask rom labeled 5341-15951-03 U8 VIDEO IMAGE */
-ROM_END
-
-ROM_START( tm5ka )
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
-	ROM_LOAD16_BYTE( "tm5k_v7_01.u51", 0x000000, 0x100000, CRC(3ff68213) SHA1(ec4939899a69f56d2437c806fdd0a5b50e58ec6a) ) /* TOUCHMASTER 5000 U51 DOMESTIC 7.01 (Standard 8-21-98) (pink label) */
-	ROM_LOAD16_BYTE( "tm5k_v7_01.u52", 0x000001, 0x100000, CRC(b3de607c) SHA1(4ede5b8c50177d1934a3b93d311a240ef354c450) ) /* TOUCHMASTER 5000 U52 DOMESTIC 7.01 (Standard 8-21-98) (pink label) */
-
-	ROM_REGION( 0x600000, "blitter", 0 )	// Blitter gfx
-	ROM_LOAD16_BYTE( "tm5k_graphic.u38", 0x000000, 0x100000, CRC(93038e7c) SHA1(448f69bf51ac992f6b35b471cba9675c67984cd7) ) /* Mask rom labeled 5341-15951-07 U38 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm5k_graphic.u36", 0x000001, 0x100000, CRC(5453a44a) SHA1(094439a56336ca933b0b7ede8c057546d1d490b2) ) /* Mask rom labeled 5341-15951-06 U36 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm5k_graphic.u39", 0x200000, 0x100000, CRC(1349fdc7) SHA1(5118983be584455320f0d6006133f38e6a8ee0d8) ) /* Mask rom labeled 5341-15951-05 U39 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm5k_graphic.u37", 0x200001, 0x100000, CRC(8bcc376c) SHA1(0588f6f96090b26a3ce0eb3a933a5cc9d8ce742d) ) /* Mask rom labeled 5341-15951-04 U37 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm5k_graphic.u41", 0x400000, 0x100000, CRC(c8717fef) SHA1(fbd13321db0f35b7bdf207468f28792a7666bb2e) ) /* Mask rom labeled 5341-15951-09 U41 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm5k_graphic.u40", 0x400001, 0x100000, CRC(cff3f962) SHA1(2389d94ffa0eaf2d2f62315822273db031eea033) ) /* Mask rom labeled 5341-15951-08 U40 VIDEO IMAGE */
-
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 ) // Samples
 	ROM_LOAD( "tm5k_sound.u8", 0x00000, 0x100000, CRC(c6070a60) SHA1(2dc20bf2217a36374b5a691133ad43f53dbe29ca) ) /* Mask rom labeled 5341-15951-03 U8 VIDEO IMAGE */
 ROM_END
 
@@ -1296,11 +1071,11 @@ J12 DALLAS DS1204V         N/A  Security Key (required for this Version) - Label
 ***************************************************************************/
 
 ROM_START( tm7k )
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
+	ROM_REGION( 0x200000, REGION_CPU1, 0 ) // 68000 Code
 	ROM_LOAD16_BYTE( "tm7k_v804.u51", 0x000000, 0x100000, CRC(2461af04) SHA1(9cf37c04db0297ff8f9f316fd476d6d5d1c39acf) ) /* TOUCHMASTER 7000 U51 DOMESTIC 8.04 (Standard 06/02/99) (orange label) */
 	ROM_LOAD16_BYTE( "tm7k_v804.u52", 0x000001, 0x100000, CRC(5d39fad2) SHA1(85e8d110b88e1099117ab7963eaee47dc86ec7c5) ) /* TOUCHMASTER 7000 U52 DOMESTIC 8.04 (Standard 06/02/99) (orange label) */
 
-	ROM_REGION( 0x600000, "blitter", 0 )	// Blitter gfx
+	ROM_REGION( 0x600000, REGION_GFX1, 0 )	// Blitter gfx
 	ROM_LOAD16_BYTE( "tm7k_graphic.u38", 0x000000, 0x100000, CRC(93038e7c) SHA1(448f69bf51ac992f6b35b471cba9675c67984cd7) ) /* Mask rom labeled 5341-16262-07 U38 VIDEO IMAGE */
 	ROM_LOAD16_BYTE( "tm7k_graphic.u36", 0x000001, 0x100000, CRC(5453a44a) SHA1(094439a56336ca933b0b7ede8c057546d1d490b2) ) /* Mask rom labeled 5341-16262-06 U36 VIDEO IMAGE */
 	ROM_LOAD16_BYTE( "tm7k_graphic.u39", 0x200000, 0x100000, CRC(26af8da8) SHA1(02555b1597a4962f1fd0c3ffc89e5c8338aa3085) ) /* Mask rom labeled 5341-16262-05 U39 VIDEO IMAGE */
@@ -1308,16 +1083,16 @@ ROM_START( tm7k )
 	ROM_LOAD16_BYTE( "tm7k_graphic.u41", 0x400000, 0x100000, CRC(99b6edda) SHA1(c0ee2834fdbfbc1159a6d08c45552d4d9c1c4ea4) ) /* Mask rom labeled 5341-16262-09 U41 VIDEO IMAGE */
 	ROM_LOAD16_BYTE( "tm7k_graphic.u40", 0x400001, 0x100000, CRC(a3925379) SHA1(74836325ab10466e23105a3b54fc706c0dd5f06c) ) /* Mask rom labeled 5341-16262-08 U40 VIDEO IMAGE */
 
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 ) // Samples
 	ROM_LOAD( "tm7k_sound.u8", 0x00000, 0x100000, CRC(c6070a60) SHA1(2dc20bf2217a36374b5a691133ad43f53dbe29ca) ) /* Mask rom labeled 5341-16262-03 U8 SOUND */
 ROM_END
 
 ROM_START( tm7ka )
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
+	ROM_REGION( 0x200000, REGION_CPU1, 0 ) // 68000 Code
 	ROM_LOAD16_BYTE( "tm7k_v800.u51", 0x000000, 0x100000, CRC(83ec3da7) SHA1(37fa7183e7acc2eab35ac431d99cbbfe4862979e) ) /* TOUCHMASTER 7000 U51 DOMESTIC 8.00 (Standard 03/26/99) (orange label) */
 	ROM_LOAD16_BYTE( "tm7k_v800.u52", 0x000001, 0x100000, CRC(e2004282) SHA1(aa73029f31e2062cabedfcd778db97b314624ae8) ) /* TOUCHMASTER 7000 U52 DOMESTIC 8.00 (Standard 03/26/99) (orange label) */
 
-	ROM_REGION( 0x600000, "blitter", 0 )	// Blitter gfx
+	ROM_REGION( 0x600000, REGION_GFX1, 0 )	// Blitter gfx
 	ROM_LOAD16_BYTE( "tm7k_graphic.u38", 0x000000, 0x100000, CRC(93038e7c) SHA1(448f69bf51ac992f6b35b471cba9675c67984cd7) ) /* Labeled GRAPHIC U38  8.0 (orange label) */
 	ROM_LOAD16_BYTE( "tm7k_graphic.u36", 0x000001, 0x100000, CRC(5453a44a) SHA1(094439a56336ca933b0b7ede8c057546d1d490b2) ) /* Labeled GRAPHIC U36  8.0 (orange label) */
 	ROM_LOAD16_BYTE( "tm7k_graphic.u39", 0x200000, 0x100000, CRC(26af8da8) SHA1(02555b1597a4962f1fd0c3ffc89e5c8338aa3085) ) /* Labeled GRAPHIC U39  8.0 (orange label) */
@@ -1325,70 +1100,8 @@ ROM_START( tm7ka )
 	ROM_LOAD16_BYTE( "tm7k_graphic.u41", 0x400000, 0x100000, CRC(99b6edda) SHA1(c0ee2834fdbfbc1159a6d08c45552d4d9c1c4ea4) ) /* Labeled GRAPHIC U41  8.0 (orange label) */
 	ROM_LOAD16_BYTE( "tm7k_graphic.u40", 0x400001, 0x100000, CRC(a3925379) SHA1(74836325ab10466e23105a3b54fc706c0dd5f06c) ) /* Labeled GRAPHIC U40  8.0 (orange label) */
 
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 ) // Samples
 	ROM_LOAD( "tm7k_sound.u8", 0x00000, 0x100000, CRC(c6070a60) SHA1(2dc20bf2217a36374b5a691133ad43f53dbe29ca) ) /* Labeled SOUND U8  8.0 (orange label) */
-ROM_END
-
-ROM_START( tm7keval ) /* FREEPLAY ONLY / NOT FOR RELEASE / FOR EVALUATION ONLY */
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
-	ROM_LOAD16_BYTE( "tm7k_v81x.u51", 0x000000, 0x100000, CRC(57c88287) SHA1(1008bbcd137ede321be4cc2ad22e3982d880471b) ) /* TOUCHMASTER 7000 U51 8.1X (ASI Standard 03/08/99) (white label) */
-	ROM_LOAD16_BYTE( "tm7k_v81x.u52", 0x000001, 0x100000, CRC(e45d69bb) SHA1(9e8a42924a9cd573cbd2f3164d0fb468eee7ff51) ) /* TOUCHMASTER 7000 U52 8.1X (ASI Standard 03/08/99) (white label) */
-
-	ROM_REGION( 0x600000, "blitter", 0 )	// Blitter gfx
-	ROM_LOAD16_BYTE( "tm7k_graphic.u38", 0x000000, 0x100000, CRC(93038e7c) SHA1(448f69bf51ac992f6b35b471cba9675c67984cd7) ) /* TOUCHMASTER EDCE V8.X U38 (white label) */
-	ROM_LOAD16_BYTE( "tm7k_graphic.u36", 0x000001, 0x100000, CRC(5453a44a) SHA1(094439a56336ca933b0b7ede8c057546d1d490b2) ) /* TOUCHMASTER DB7F V8.X U36 (white label) */
-	ROM_LOAD16_BYTE( "tm7k_graphic.u39", 0x200000, 0x100000, CRC(26af8da8) SHA1(02555b1597a4962f1fd0c3ffc89e5c8338aa3085) ) /* TOUCHMASTER 2BB6 V8.X U39 (white label) */
-	ROM_LOAD16_BYTE( "tm7k_graphic.u37", 0x200001, 0x100000, CRC(9a705043) SHA1(cffb31859544c1c4082be78b3bca5ad9cd0d2a45) ) /* TOUCHMASTER 7461 V8.X U37 (white label) */
-	ROM_LOAD16_BYTE( "tm7k_v8x.u41",     0x400000, 0x100000, CRC(d15757f0) SHA1(d09a83dc00812a4208d5684e8cfba1f5d1e3f097) ) /* TOUCHMASTER 335E V8.X U41 (white label) */
-	ROM_LOAD16_BYTE( "tm7k_v8x.u40",     0x400001, 0x100000, CRC(d3596f63) SHA1(a2474bc1a73b5782f8169b0529a535269ea82440) ) /* TOUCHMASTER 7987 V8.X U40 (white label) */
-
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
-	ROM_LOAD( "tm7k_sound.u8", 0x00000, 0x100000, CRC(c6070a60) SHA1(2dc20bf2217a36374b5a691133ad43f53dbe29ca) ) /* Labeled SOUND U8  8.0 (orange label) */
-ROM_END
-
-/***************************************************************************
-
-Touchmaster 8000
-by Midway (c) 2000
-touchscreen game
-
-All chips are ST M27C801 (some kits/upgrades used mask roms)
----------------------------
-
-Name Board Location        Version               Use                      Checksum
------------------------------------------------------------------------------------
-tm8k_v904.u51              9.04 Game Program & Cpu instructions D40F
-tm8k_v904.u52              9.04 Game Program & Cpu instructions 53B2
-
-tm8k_graphic.u36           9.0  Video Images & Graphics         AD8D
-tm8k_graphic.u37           9.0  Video Images & Graphics         AF83
-tm8k_graphic.u38           9.0  Video Images & Graphics         6BCF
-tm8k_graphic.u39           9.0  Video Images & Graphics         C8A6
-tm8k_graphic.u40           9.0  Video Images & Graphics         B8C7
-tm8k_graphic.u41           9.0  Video Images & Graphics         EF93
-tm8k_sound.u8              9.0  Audio Program & sounds          F474 (same as TM5K & TM7K)
-
-J12 DALLAS DS1204V         N/A  Security Key (required for this Version) - Labeled A-21657-007
------------------------------------------------------------------------------------
-
-
-***************************************************************************/
-
-ROM_START( tm8k )
-	ROM_REGION( 0x200000, "maincpu", 0 ) // 68000 Code
-	ROM_LOAD16_BYTE( "tm8k_v904.u51", 0x000000, 0x100000, CRC(28864ec8) SHA1(e703f9ee350dd915102e784bbd04445a95b7d0a5) ) /* TOUCHMASTER 8000 U51 DOMESTIC 9.04 (Standard 04/25/00) */
-	ROM_LOAD16_BYTE( "tm8k_v904.u52", 0x000001, 0x100000, CRC(c123eec2) SHA1(3e9c84755b18a4fd900068f385ee47107771391d) ) /* TOUCHMASTER 8000 U52 DOMESTIC 9.04 (Standard 04/25/00) */
-
-	ROM_REGION( 0x600000, "blitter", 0 )	// Blitter gfx
-	ROM_LOAD16_BYTE( "tm8k_graphic.u38", 0x000000, 0x100000, CRC(2a971d46) SHA1(6ca4067e9fa40053df415e670b2e853915319dbb) ) /* Mask rom labeled 5341-16513-07 U38 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm8k_graphic.u36", 0x000001, 0x100000, CRC(3bde285e) SHA1(87bf60034665542fb0240b7479adfffb7ba9fad7) ) /* Mask rom labeled 5341-16513-06 U36 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm8k_graphic.u39", 0x200000, 0x100000, CRC(58c6c1d8) SHA1(cc11863c4ea46bde7ea4775075f4328be6d6c6d1) ) /* Mask rom labeled 5341-16513-05 U39 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm8k_graphic.u37", 0x200001, 0x100000, CRC(c0992f7a) SHA1(e4e1ef2414f2f0a784c775f39123122c08950403) ) /* Mask rom labeled 5341-16513-04 U37 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm8k_graphic.u41", 0x400000, 0x100000, CRC(d8bdb82e) SHA1(9bdee261591ccff8a57c5454644f84f8992f614f) ) /* Mask rom labeled 5341-16513-09 U41 VIDEO IMAGE */
-	ROM_LOAD16_BYTE( "tm8k_graphic.u40", 0x400001, 0x100000, CRC(0c3d6347) SHA1(7ef19018c180abf412a8ff9f278b00c2b4321cc2) ) /* Mask rom labeled 5341-16513-08 U40 VIDEO IMAGE */
-
-	ROM_REGION( 0x100000, "oki", 0 ) // Samples
-	ROM_LOAD( "tm8k_sound.u8", 0x00000, 0x100000, CRC(c6070a60) SHA1(2dc20bf2217a36374b5a691133ad43f53dbe29ca) ) /* Mask rom labeled 5341-16513-03 U8 SOUND */
 ROM_END
 
 /***************************************************************************
@@ -1404,14 +1117,16 @@ More information here : http://www.cesgames.com/museum/galaxy/index.html
 
 ----
 
-Board silkscreened  237-0211-00
-                    REV.-D
+Board silkscreend  237-0211-00
+                   REV.-D
 
 Cartridge based mother board
 Holds up to 4 cartridges
 Chips labeled
     GALAXY U1 V1.90 12/1/98
     GALAXY U2 V1.90 12/1/98
+
+NAMCO 307 Cartridge has surface mount Flash chips in it (not dumped).
 
 Motorola MC68HC000FN12
 24 MHz oscillator
@@ -1429,69 +1144,26 @@ PAL16V8H-15 @ U45   red dot on it
 
 ***************************************************************************/
 
-#define GALGAMES_BIOS_ROMS \
-	ROM_SYSTEM_BIOS( 0, "0",   "v1.90" ) \
-	ROMX_LOAD( "galaxy.u2", 0x000000, 0x100000, CRC(e51ff184) SHA1(aaa795f2c15ec29b3ceeb5c917b643db0dbb7083), ROM_SKIP(1) | ROM_BIOS(1) ) \
-	ROMX_LOAD( "galaxy.u1", 0x000001, 0x100000, CRC(c6d7bc6d) SHA1(93c032f9aa38cbbdda59a8a25ff9f38f7ad9c760), ROM_SKIP(1) | ROM_BIOS(1) )
-
-#define GALGAMES_MB_PALS \
-	ROM_REGION( 0xa00, "pals", 0) \
-	ROM_LOAD( "16v8h-blue.u24",    0x000, 0x117, NO_DUMP ) \
-	ROM_LOAD( "16v8h-yellow.u25",  0x200, 0x117, NO_DUMP ) \
-	ROM_LOAD( "16v8h-magenta.u26", 0x400, 0x117, NO_DUMP ) \
-	ROM_LOAD( "16v8h-green.u27",   0x600, 0x117, NO_DUMP ) \
-	ROM_LOAD( "16v8h-red.u45",     0x800, 0x117, NO_DUMP )
-
 ROM_START( galgbios )
-	ROM_REGION( 0x200000, "maincpu", 0 )
-	GALGAMES_BIOS_ROMS
+	ROM_REGION( 0x200000 + 0x40000, REGION_CPU1, 0 )
+	ROM_LOAD16_BYTE( "galaxy.u2", 0x1c0000, 0x020000, CRC(e51ff184) SHA1(aaa795f2c15ec29b3ceeb5c917b643db0dbb7083) )
+	ROM_CONTINUE(                 0x000000, 0x0e0000 )
+	ROM_LOAD16_BYTE( "galaxy.u1", 0x1c0001, 0x020000, CRC(c6d7bc6d) SHA1(93c032f9aa38cbbdda59a8a25ff9f38f7ad9c760) )
+	ROM_CONTINUE(                 0x000001, 0x0e0000 )
+	ROM_FILL(                     0x200000, 0x040000, 0)	// RAM
 
-	ROM_REGION( 0x200000, "blitter", 0 )
-	ROM_COPY( "maincpu", 0, 0, 0x200000 )
+	ROM_REGION( 0x200000, REGION_GFX1, 0 )
+	ROM_LOAD16_BYTE( "galaxy.u2", 0x000000, 0x100000, CRC(e51ff184) SHA1(aaa795f2c15ec29b3ceeb5c917b643db0dbb7083) )
+	ROM_LOAD16_BYTE( "galaxy.u1", 0x000001, 0x100000, CRC(c6d7bc6d) SHA1(93c032f9aa38cbbdda59a8a25ff9f38f7ad9c760) )
 
-	ROM_REGION( 0x40000, "oki", ROMREGION_ERASE )
+	ROM_REGION( 0x40000, REGION_SOUND1, ROMREGION_ERASE )
 	// RAM, filled by the 68000 and fed to the OKI
-
-	GALGAMES_MB_PALS
-ROM_END
-
-/***************************************************************************
-
-Galaxy Games StarPak 2
-
-NAMCO 307 Cartridge, has surface mount Flash chips in it:
-
-.u1 am29f800BB
-.u2 am29f800BB
-.u4 pic 12c508
-
-Board silkscreened  237-0209-00
-                    REV.-C
-
-***************************************************************************/
-
-ROM_START( galgame2 )
-	ROM_REGION( 0x200000 * 2, "maincpu", 0 )
-	GALGAMES_BIOS_ROMS
-	ROM_LOAD16_BYTE( "namco.u2",  0x200000, 0x100000, CRC(f43c0c54) SHA1(4a13946c3d173b0e4ab25b01849574fa3302b417) )
-	ROM_LOAD16_BYTE( "namco.u1",  0x200001, 0x100000, CRC(b8c34a8b) SHA1(40d3b35f573d2bd2ae1c7d876c55fc436864fa3f) )
-
-	ROM_REGION( 0x9db, "pic", 0 )
-	ROM_LOAD( "namco.u4", 0x000, 0x9db, CRC(63ec1224) SHA1(2966b2aa431e6b8d46cbba18a6fc4de7395caa04) )
-
-	ROM_REGION( 0x200000 * 2, "blitter", 0 )
-	ROM_COPY( "maincpu", 0, 0, 0x200000 * 2 )
-
-	ROM_REGION( 0x40000, "oki", ROMREGION_ERASE )
-	// RAM, filled by the 68000 and fed to the OKI
-
-	GALGAMES_MB_PALS
 ROM_END
 
 
 static DRIVER_INIT( tm4k )
 {
-	UINT16 *ROM = (UINT16 *)memory_region( machine, "maincpu" );
+	UINT16 *ROM = (UINT16 *)memory_region( REGION_CPU1 );
 
 	// protection
 	ROM[0x83476/2] = 0x4e75;
@@ -1512,7 +1184,7 @@ Protection starts:
 
 static DRIVER_INIT( tm5k )
 {
-	UINT16 *ROM = (UINT16 *)memory_region( machine, "maincpu" );
+	UINT16 *ROM = (UINT16 *)memory_region( REGION_CPU1 );
 
 	// protection
 	ROM[0x96002/2] = 0x4e75;
@@ -1533,42 +1205,9 @@ Protection starts:
 
 }
 
-static DRIVER_INIT( tm5kca )
-{
-	UINT16 *ROM = (UINT16 *)memory_region( machine, "maincpu" );
-
-	// protection
-	ROM[0x95ffe/2] = 0x4e75;
-
-	ROM[0x95fcc/2] = 0x6002;
-	ROM[0x95ff4/2] = 0x6002;
-
-}
-
-static DRIVER_INIT( tm5ka )
-{
-	UINT16 *ROM = (UINT16 *)memory_region( machine, "maincpu" );
-
-	// protection
-	ROM[0x96b30/2] = 0x4e75;
-
-	ROM[0x96ae6/2] = 0x601a;
-	ROM[0x96b26/2] = 0x6002;
-/*
-Protection starts:
-
- 96AD6: addi.w  #$384, D0       0640 0384
- 96ADA: move.w  D0, $207cb4.l   33C0 0020 7CB4
- 96AE0: btst    #$7, ($1,A5)    082D 0007 0001
- 96AE6: beq     $96b02          671A           <-- First patch goes here
-
-*/
-
-}
-
 static DRIVER_INIT( tm7k )
 {
-	UINT16 *ROM = (UINT16 *)memory_region( machine, "maincpu" );
+	UINT16 *ROM = (UINT16 *)memory_region( REGION_CPU1 );
 
 	// protection
 	ROM[0x81730/2] = 0x4e75;
@@ -1591,7 +1230,7 @@ Protection starts:
 
 static DRIVER_INIT( tm7ka )
 {
-	UINT16 *ROM = (UINT16 *)memory_region( machine, "maincpu" );
+	UINT16 *ROM = (UINT16 *)memory_region( REGION_CPU1 );
 
 	// protection
 	ROM[0x81594/2] = 0x4e75;
@@ -1612,118 +1251,21 @@ Protection starts:
 
 }
 
-static DRIVER_INIT( tm7keval ) /* kit came with a security key labeled A-21657-004, which is a TM5000 key */
-{
-	UINT16 *ROM = (UINT16 *)memory_region( machine, "maincpu" );
-
-	// protection
-	ROM[0x8949e/2] = 0x4e75;
-
-	ROM[0x8946c/2] = 0x6002;
-	ROM[0x89494/2] = 0x6002;
-/*
-Protection starts:
-
- 8945A: addi.w  #$384, D0       0640 0384
- 8945E: move.w  D0, $2074E4.l   33C0 0020 74E4
- 89464: moveq   #$f, D0         700F
- 89466: and.w   (A4), D0        C054
- 89468: cmpi.w  #$3, D0         0C40 0003
- 8946C: bcs     $89470          6502          <-- First patch goes here
-
-*/
-
-}
-
-static DRIVER_INIT( tm8k )
-{
-	UINT16 *ROM = (UINT16 *)memory_region( machine, "maincpu" );
-
-	// protection
-	ROM[0x78b70/2] = 0x4e75;
-
-	ROM[0x78b40/2] = 0x6004;
-	ROM[0x78b68/2] = 0x6002;
-/*
-Protection starts:
-
- 78B2E: addi.w  #$76c, D0       0640 076C
- 78B32: move.w  D0, $206FC2.l   33C0 0020 6FC2
- 78B38: moveq   #$f, D0         700F
- 78B3A: and.w   (A4), D0        C054
- 78B3C: cmpi.w  #$3, D0         0C40 0003
- 78B40: bcs     $78B46          6504          <-- First patch goes here
-
-*/
-
-}
-
 static DRIVER_INIT( galgames )
 {
-	UINT8 *ROM	=	memory_region(machine, "maincpu");
-	int cart;
+	// configure memory banks
+	memory_configure_bank(1, 0, 2, memory_region(REGION_CPU1)+0x1c0000, 0x40000);
+	memory_configure_bank(3, 0, 2, memory_region(REGION_CPU1)+0x1c0000, 0x40000);
 
-	// RAM bank at 0x000000-0x03ffff and 0x200000-0x23ffff
-	// ROM bank at 0x000000-0x1fffff and 0x200000-0x3fffff (bios)
-
-	memory_configure_bank(machine, GALGAMES_BANK_000000_R, GALGAMES_RAM,  1, galgames_ram, 0x40000);
-	memory_configure_bank(machine, GALGAMES_BANK_000000_R, GALGAMES_ROM0, 1, ROM+0x000000, 0x40000);
-
-	memory_configure_bank(machine, GALGAMES_BANK_000000_W, GALGAMES_RAM,  1, galgames_ram, 0x40000);
-
-	memory_configure_bank(machine, GALGAMES_BANK_200000_R, GALGAMES_RAM,  1, galgames_ram, 0x40000);
-	memory_configure_bank(machine, GALGAMES_BANK_200000_R, GALGAMES_ROM0, 1, ROM+0x000000, 0x40000);
-
-	memory_configure_bank(machine, GALGAMES_BANK_200000_W, GALGAMES_RAM,  1, galgames_ram, 0x40000);
-
-	memory_configure_bank(machine, GALGAMES_BANK_240000_R, GALGAMES_ROM0, 1, ROM+0x040000, 0x1c0000);
-
-	// More ROM banks at 0x200000-0x3fffff (carts)
-
-	for (cart = 1; cart <= 4; cart++)
-	{
-		UINT8 *CART = memory_region(machine, "maincpu");
-
-		if  (0x200000 * (cart+1) <= memory_region_length(machine, "maincpu"))
-			CART += 0x200000 * cart;
-
-		memory_configure_bank(machine, GALGAMES_BANK_200000_R, GALGAMES_ROM0+cart, 1, CART,          0x40000);
-		memory_configure_bank(machine, GALGAMES_BANK_240000_R, GALGAMES_ROM0+cart, 1, CART+0x040000, 0x1c0000);
-	}
+	memory_configure_bank(2, 0, 1, memory_region(REGION_CPU1)+0x200000, 0x40000);
+	memory_configure_bank(4, 0, 1, memory_region(REGION_CPU1)+0x200000, 0x40000);
 }
 
-static DRIVER_INIT( galgame2 )
-{
-	UINT16 *ROM = (UINT16 *)memory_region( machine, "maincpu" );
-
-	// Patch BIOS to see the game code as first cartridge (until the PIC therein is emulated)
-	ROM[0x118da/2] = 0x4a06;
-	ROM[0x118dc/2] = 0x6704;
-	ROM[0x118de/2] = 0x7000;
-	ROM[0x118e0/2] = 0x6002;
-	ROM[0x118e2/2] = 0x7001;
-	ROM[0x118e4/2] = 0x4e71;
-	ROM[0x118e6/2] = 0x4e71;
-	ROM[0x118e8/2] = 0x4e71;
-
-	// Cartdridge check on game selection screen
-	ROM[0x12da0/2] = 0x4e71;
-
-	DRIVER_INIT_CALL( galgames );
-}
-
-
-GAME( 1996, tm,       0,        tm,       tm,       0,        ROT0, "Midway",                                  "Touchmaster (v3.00 Euro)",            0 )
-GAME( 1996, tm2k,     0,        tm3k,     tmaster,  0,        ROT0, "Midway",                                  "Touchmaster 2000 (v4.02 Standard)",   0 )
-GAME( 1997, tm3k,     0,        tm3k,     tmaster,  0,        ROT0, "Midway",                                  "Touchmaster 3000 (v5.02 Standard)",   0 )
-GAME( 1997, tm3ka,    tm3k,     tm3k,     tmaster,  0,        ROT0, "Midway",                                  "Touchmaster 3000 (v5.01 Standard)",   0 )
-GAME( 1998, tm4k,     0,        tm3k,     tmaster,  tm4k,     ROT0, "Midway",                                  "Touchmaster 4000 (v6.02 Standard)",   0 )
-GAME( 1998, tm5k,     0,        tm3k,     tmaster,  tm5k,     ROT0, "Midway",                                  "Touchmaster 5000 (v7.10 Standard)",   0 )
-GAME( 1998, tm5kca,   tm5k,     tm3k,     tmaster,  tm5kca,   ROT0, "Midway",                                  "Touchmaster 5000 (v7.10 California)", 0 )
-GAME( 1998, tm5ka,    tm5k,     tm3k,     tmaster,  tm5ka,    ROT0, "Midway",                                  "Touchmaster 5000 (v7.01 Standard)",   0 )
-GAME( 1999, tm7k,     0,        tm3k,     tmaster,  tm7k,     ROT0, "Midway",                                  "Touchmaster 7000 (v8.04 Standard)",   0 )
-GAME( 1999, tm7ka,    tm7k,     tm3k,     tmaster,  tm7ka,    ROT0, "Midway",                                  "Touchmaster 7000 (v8.00 Standard)",   0 )
-GAME( 1999, tm7keval, tm7k,     tm3k,     tmaster,  tm7keval, ROT0, "Midway",                                  "Touchmaster 7000 (v8.1X Evaluation)", 0 )
-GAME( 2000, tm8k,     0,        tm3k,     tmaster,  tm8k,     ROT0, "Midway",                                  "Touchmaster 8000 (v9.04 Standard)",   0 )
-GAME( 1998, galgbios, 0,        galgames, galgames, galgames, ROT0, "Creative Electronics & Software",         "Galaxy Games (BIOS v1.90)",           GAME_IS_BIOS_ROOT )
-GAME( 1998, galgame2, galgbios, galgame2, galgames, galgame2, ROT0, "Creative Electronics & Software / Namco", "Galaxy Games StarPak 2",              0 )
+GAME( 1996, tm,       0,    tm,       tm,       0,        ROT0, "Midway",                         "Touchmaster (v3.00 Euro)",           0 )
+GAME( 1997, tm3k,     0,    tm3k,     tmaster,  0,        ROT0, "Midway",                         "Touchmaster 3000 (v5.02 Standard)",  0 )
+GAME( 1997, tm3ka,    tm3k, tm3k,     tmaster,  0,        ROT0, "Midway",                         "Touchmaster 3000 (v5.01 Standard)",  0 )
+GAME( 1998, tm4k,     0,    tm3k,     tmaster,  tm4k,     ROT0, "Midway",                         "Touchmaster 4000 (v6.02 Standard)",  0 )
+GAME( 1998, tm5k,     0,    tm3k,     tmaster,  tm5k,     ROT0, "Midway",                         "Touchmaster 5000 (v7.10 Standard)",  0 )
+GAME( 1999, tm7k,     0,    tm3k,     tmaster,  tm7k,     ROT0, "Midway",                         "Touchmaster 7000 (v8.04 Standard)",  0 )
+GAME( 1999, tm7ka,    tm7k, tm3k,     tmaster,  tm7ka,    ROT0, "Midway",                         "Touchmaster 7000 (v8.00 Standard)",  0 )
+GAME( 1998, galgbios, 0,    galgames, galgames, galgames, ROT0, "Creative Electonics & Software", "Galaxy Games (BIOS v1.90)", GAME_IS_BIOS_ROOT )

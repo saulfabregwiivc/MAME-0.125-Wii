@@ -9,85 +9,7 @@
 */
 
 /*
-Raiden DX
-Seibu Kaihatsu, 1994
-
-This readme covers Raiden DX and to some extent Raiden II
-which uses an almost identical PCB.
-
-PCB Layout
-----------
-
-(C) 1993 RAIDEN II DX SEIBU KAIHATSU INC.,o
-|----------------------------------------------------------|
-|      1    2   3   4   5   6    7      8      9     10    |
-|LA4460    M6295  PCM  Z80     6116                       A|
-|   YM2151 M6295   6    5      6116    28.63636MHz        B|
-|     VOL   YM3012                                         |
-|HB-45A            |------|                               C|
-|HB-2       4560   |SIE150| 6116      |---------|          |
-|RC220             |      | 6116      | SEI252  |         D|
-|                  |------| 6116      |SB05-106 |          |
-|                           6116      |(QFP208) |         E|
-|J                                    |         |         F|
-|A    DSW2(8)                         |---------|          |
-|M                                                        G|
-|M    DSW1(8)                                   CXK58258   |
-|A          |---------|OBJ-1    OBJ-2           CXK58258  H|
-|           | SEI360  |                         CXK58258  J|
-|           |SB06-1937|DX_OBJ-3 DX_OBJ-4        CXK58258  K|
-|           |(QFP160) |  PAL1               |---------|   L|
-|           |         |                     |SEI1000  |   M|
-| |------|  |---------|  1H      3H         |SB01-001 |   N|
-| |SEI200|         32MHz                    |(QFP184) |    |
-| |      |CY7C185        2H      4H         |         |   P|
-| |------|CY7C185                           |---------|    |
-|                                                         Q|
-|                        PAL2 PAL3             |----|     R|
-|                                              |V30 |      |
-| DX_BACK-1  DX_BACK-2   7   COPX-D2           |----|     S|
-|----------------------------------------------------------|
-Notes:
-      V30 clock    - 16.000MHz [32/2]. Chip is stamped "NEC D70116HG-16 V30 NEC '84" (QFP52)
-      Z80 clock    - 3.579545MHz [28.63636/8]
-      YM2151 clock - 3.579545MHz [28.63636/8]
-      M6295 clocks - 1.022MHz [28.63636/28] and pin 7 HIGH (both)
-      CXK58258     - Sony CXK58258 32k x8 SRAM (= 62256)
-      CY7C185      - Cypress CY7C185 8k x8 SRAM (= 6264)
-      6116         - 2k x8 SRAM
-      HB-45A       - Seibu custom ceramic module sound DAC (SIP20)
-      HB-2         - Seibu custom ceramic module connected to coin counters (SIP10)
-      RC220        - Custom resistor network module used for inputs (SIP14)
-      VSync        - 55.4859Hz  \
-      HSync        - 15.5586kHz / measured via EL4583
-      PAL1         - AMI 18CV8 stamped 'JJ5004' (DIP20)
-      PAL2         - AMI 18CV8 stamped 'JJ5002' (DIP20)
-      PAL3         - AMI 18CV8 stamped 'JJ5001' (DIP20)
-      ROMs         - *PCM      - 2M MaskROM stamped 'RAIDEN 2 PCM' at location U1018 (DIP32)
-                     6         - 27C020 EPROM labelled 'SEIBU 6' at location U1017 (DIP32)
-                     5         - 27C512 EPROM labelled 'SEIBU 5' at location U1110 (DIP28)
-                     *OBJ-1    - 16M MaskROM stamped 'RAIDEN 2 OBJ-1' at location U0811 (DIP42)
-                     *OBJ-2    - 16M MaskROM stamped 'RAIDEN 2 OBJ-2' at location U082 (DIP42)
-                     DX_OBJ-3  - 16M MaskROM stamped 'DX OBJ-3' at location U0837 (DIP42)
-                     DX_OBJ-4  - 16M MaskROM stamped 'DX OBJ-4' at location U0836 (DIP42)
-                     1H        - 27C4001 EPROM labelled 'SEIBU 1H' at location U1210 (DIP32)
-                     2H        - 27C4001 EPROM labelled 'SEIBU 2H' at location U1211 (DIP32)
-                     3H        - 27C4001 EPROM labelled 'SEIBU 3H' at location U129 (DIP32)
-                     4H        - 27C4001 EPROM labelled 'SEIBU 4H' at location U1212 (DIP32)
-                     DX_BACK-1 - 16M MaskROM stamped 'DX BACK-1' at location U075 (DIP42)
-                     DX_BACK-2 - 16M MaskROM stamped 'DX BACK-2' at location U0714 (DIP42)
-                     7         - 27C210 EPROM labelled 'SEIBU 7' at location U0724 (DIP40)
-                     *COPX-D2  - 2M MaskROM stamped 'COPX-D2' at location U0313 (DIP40)
-
-                     * = these ROMs are soldered-in and match ROMs from the original Raiden II PCB
-
-      SEIBU Custom ICs -
-                        SIE150 (QFP100)
-                        SEI252 SB05-106 (QFP208)
-                        SEI0200 TC110G21AF 0076 (QFP100)
-                        SEI360 SB06-1937 (QFP160)
-                        SEI1000 SB01-001 (QFP184)
-
+Raiden 2 Hardware
 
 Games on this PCB / Similar PCBs
  Raiden 2
@@ -136,19 +58,17 @@ Current Problem(s) - in order of priority
 */
 
 #include "driver.h"
-#include "cpu/nec/nec.h"
 #include "cpu/z80/z80.h"
 #include "audio/seibu.h"
 #include "machine/eeprom.h"
 #include "sound/okim6295.h"
-#include "machine/seicop.h"
-#include "includes/raiden2.h"
 
+/* in machine/r2crypt.c */
+extern void raiden2_decrypt_sprites(void);
 
 static tilemap *background_layer,*midground_layer,*foreground_layer,*text_layer;
 static UINT16 *back_data,*fore_data,*mid_data, *w1ram;
-static int bg_bank, fg_bank, mid_bank;
-static int bg_col, fg_col, mid_col;
+static int bg_bank=0, fg_bank=6, mid_bank=1, bg_col=0, fg_col=1, mid_col=2;
 
 static int tick;
 static UINT16 *mainram;
@@ -160,6 +80,11 @@ static void combine32(UINT32 *val, int offset, UINT16 data, UINT16 mem_mask)
 	UINT16 *dest = (UINT16 *)val + BYTE_XOR_LE(offset);
 	COMBINE_DATA(dest);
 }
+
+/* machine/seicop.c */
+extern READ16_HANDLER( raiden2_cop2_r );
+extern WRITE16_HANDLER( raiden2_cop2_w );
+//extern void cop_init(void);
 
 
 
@@ -175,11 +100,11 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 //  static int ytlim = 1;
 //  static int xtlim = 1;
 
-//  if ( input_code_pressed_once(machine, KEYCODE_Q) ) ytlim--;
-//  if ( input_code_pressed_once(machine, KEYCODE_W) ) ytlim++;
+//  if ( input_code_pressed_once(KEYCODE_Q) ) ytlim--;
+//  if ( input_code_pressed_once(KEYCODE_W) ) ytlim++;
 
-//  if ( input_code_pressed_once(machine, KEYCODE_A) ) xtlim--;
-//  if ( input_code_pressed_once(machine, KEYCODE_S) ) xtlim++;
+//  if ( input_code_pressed_once(KEYCODE_A) ) xtlim--;
+//  if ( input_code_pressed_once(KEYCODE_S) ) xtlim++;
 
 
 	/*00 ???? ????  (colour / priority?)
@@ -240,14 +165,15 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		{
 			for (ytiles = 0; ytiles < ytlim; ytiles++)
 			{
-				drawgfx_transpen(
+				drawgfx(
 						bitmap,
-						cliprect,
 						gfx,
 						tile_number,
 						colr,
 						yflip,xflip,
-						sx+xstep*xtiles,sy+ystep*ytiles,15);
+						sx+xstep*xtiles,sy+ystep*ytiles,
+						cliprect,
+						TRANSPARENCY_PEN,15);
 
 				tile_number++;
 			}
@@ -341,10 +267,10 @@ static void set_scroll(tilemap *tm, int plane)
 
 static VIDEO_START( raiden2 )
 {
-	text_layer       = tilemap_create(machine, get_text_tile_info, tilemap_scan_rows,  8, 8, 64,32 );
-	background_layer = tilemap_create(machine, get_back_tile_info, tilemap_scan_rows, 16,16, 32,32 );
-	midground_layer  = tilemap_create(machine, get_mid_tile_info,  tilemap_scan_rows, 16,16, 32,32 );
-	foreground_layer = tilemap_create(machine, get_fore_tile_info, tilemap_scan_rows, 16,16, 32,32 );
+	text_layer       = tilemap_create(get_text_tile_info, tilemap_scan_rows,  8, 8, 64,32 );
+	background_layer = tilemap_create(get_back_tile_info, tilemap_scan_rows, 16,16, 32,32 );
+	midground_layer  = tilemap_create(get_mid_tile_info,  tilemap_scan_rows, 16,16, 32,32 );
+	foreground_layer = tilemap_create(get_fore_tile_info, tilemap_scan_rows, 16,16, 32,32 );
 
 	tilemap_set_transparent_pen(midground_layer, 15);
 	tilemap_set_transparent_pen(foreground_layer, 15);
@@ -454,80 +380,80 @@ static VIDEO_UPDATE ( raiden2 )
 		int mod = 0;
 		tick = 0;
 
-		if(input_code_pressed(screen->machine, KEYCODE_R)) {
+		if(input_code_pressed(KEYCODE_R)) {
 			mod = 1;
 			bg_bank++;
 			if(bg_bank == 8)
 				bg_bank = 0;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_T)) {
+		if(input_code_pressed(KEYCODE_T)) {
 			mod = 1;
 			if(bg_bank == 0)
 				bg_bank = 8;
 			bg_bank--;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_Y)) {
+		if(input_code_pressed(KEYCODE_Y)) {
 			mod = 1;
 			mid_bank++;
 			if(mid_bank == 8)
 				mid_bank = 0;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_U)) {
+		if(input_code_pressed(KEYCODE_U)) {
 			mod = 1;
 			if(mid_bank == 0)
 				mid_bank = 8;
 			mid_bank--;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_O)) {
+		if(input_code_pressed(KEYCODE_O)) {
 			mod = 1;
 			fg_bank++;
 			if(fg_bank == 8)
 				fg_bank = 0;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_I)) {
+		if(input_code_pressed(KEYCODE_I)) {
 			mod = 1;
 			if(fg_bank == 0)
 				fg_bank = 8;
 			fg_bank--;
 		}
 
-		if(input_code_pressed(screen->machine, KEYCODE_D)) {
+		if(input_code_pressed(KEYCODE_D)) {
 			mod = 1;
 			bg_col++;
 			if(bg_col == 8)
 				bg_col = 0;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_F)) {
+		if(input_code_pressed(KEYCODE_F)) {
 			mod = 1;
 			if(bg_col == 0)
 				bg_col = 8;
 			bg_col--;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_G)) {
+		if(input_code_pressed(KEYCODE_G)) {
 			mod = 1;
 			mid_col++;
 			if(mid_col == 8)
 				mid_col = 0;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_H)) {
+		if(input_code_pressed(KEYCODE_H)) {
 			mod = 1;
 			if(mid_col == 0)
 				mid_col = 8;
 			mid_col--;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_J)) {
+		if(input_code_pressed(KEYCODE_J)) {
 			mod = 1;
 			fg_col++;
 			if(fg_col == 8)
 				fg_col = 0;
 		}
-		if(input_code_pressed(screen->machine, KEYCODE_K)) {
+		if(input_code_pressed(KEYCODE_K)) {
 			mod = 1;
 			if(fg_col == 0)
 				fg_col = 8;
 			fg_col--;
 		}
-		if(mod || input_code_pressed(screen->machine, KEYCODE_L)) {
+		if(mod || input_code_pressed(KEYCODE_L)) {
 			popmessage("b:%x.%x m:%x.%x f:%x.%x %d%d%d", bg_bank, bg_col, mid_bank, mid_col, fg_bank, fg_col, info_1, info_2, info_3);
 			tilemap_mark_all_tiles_dirty(background_layer);
 			tilemap_mark_all_tiles_dirty(midground_layer);
@@ -537,18 +463,18 @@ static VIDEO_UPDATE ( raiden2 )
 #endif
 #endif
 
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
-	if (!input_code_pressed(screen->machine, KEYCODE_Q))
+	if (!input_code_pressed(KEYCODE_Q))
 		tilemap_draw(bitmap, cliprect, background_layer, 0, 0);
-	if (!input_code_pressed(screen->machine, KEYCODE_W))
+	if (!input_code_pressed(KEYCODE_W))
 		tilemap_draw(bitmap, cliprect, midground_layer, 0, 0);
-	if (!input_code_pressed(screen->machine, KEYCODE_E))
+	if (!input_code_pressed(KEYCODE_E))
 		tilemap_draw(bitmap, cliprect, foreground_layer, 0, 0);
 
 	draw_sprites(screen->machine, bitmap, cliprect, 0);
 
-	if (!input_code_pressed(screen->machine, KEYCODE_A))
+	if (!input_code_pressed(KEYCODE_A))
 		tilemap_draw(bitmap, cliprect, text_layer, 0, 0);
 
 	return 0;
@@ -566,7 +492,7 @@ static VIDEO_UPDATE ( raiden2 )
 static INTERRUPT_GEN( raiden2_interrupt )
 {
 
-	cpu_set_input_line_and_vector(device, 0, HOLD_LINE, 0xc0/4);	/* VBL */
+	cpunum_set_input_line_and_vector(machine, cpunum, 0, HOLD_LINE, 0xc0/4);	/* VBL */
 	logerror("VSYNC\n");
 }
 
@@ -682,18 +608,18 @@ WRITE16_HANDLER(sprcpt_flags_2_w)
 // XXX
 // write only: 4c0 4c1 500 501 502 503
 
-static UINT16 handle_io_r(const address_space *space, int offset)
+static UINT16 handle_io_r(int offset)
 {
-	logerror("io_r %04x, %04x (%x)\n", offset*2, mainram[offset], cpu_get_pc(space->cpu));
+	logerror("io_r %04x, %04x (%x)\n", offset*2, mainram[offset], activecpu_get_pc());
 	return mainram[offset];
 }
 
-static void handle_io_w(const address_space *space, int offset, UINT16 data, UINT16 mem_mask)
+static void handle_io_w(int offset, UINT16 data, UINT16 mem_mask)
 {
 	COMBINE_DATA(&mainram[offset]);
 	switch(offset) {
 	default:
-		logerror("io_w %04x, %04x & %04x (%x)\n", offset*2, data, mem_mask, cpu_get_pc(space->cpu));
+		logerror("io_w %04x, %04x & %04x (%x)\n", offset*2, data, mem_mask, activecpu_get_pc());
 	}
 }
 
@@ -702,7 +628,7 @@ static READ16_HANDLER(any_r)
 	c_r[offset]++;
 
 	if(offset >= 0x400/2 && offset < 0x800/2)
-		return handle_io_r(space, offset);
+		return handle_io_r(offset);
 
 	return mainram[offset];
 }
@@ -711,22 +637,22 @@ static WRITE16_HANDLER(any_w)
 {
 	int show = 0;
 	if(offset >= 0x400/2 && offset < 0x800/2)
-		handle_io_w(space, offset, data, mem_mask);
+		handle_io_w(offset, data, mem_mask);
 
 	c_w[offset]++;
-	//  logerror("mainram_w %04x, %02x (%x)\n", offset, data, cpu_get_pc(space->cpu));
+	//  logerror("mainram_w %04x, %02x (%x)\n", offset, data, activecpu_get_pc());
 	if(mainram[offset] != data && offset >= 0x400 && offset < 0x800) {
 		if(0 &&
 		   offset != 0x4c0/2 && offset != 0x500/2 &&
 		   offset != 0x444/2 && offset != 0x6de/2 && offset != 0x47e/2 &&
 		   offset != 0x4a0/2 && offset != 0x620/2 && offset != 0x6c6/2 &&
 		   offset != 0x628/2 && offset != 0x62a/2)
-			logerror("mainram_w %04x, %04x & %04x (%x)\n", offset*2, data, mem_mask, cpu_get_pc(space->cpu));
+			logerror("mainram_w %04x, %04x & %04x (%x)\n", offset*2, data, mem_mask, activecpu_get_pc());
 	}
 
 	if(0 && c_w[offset]>1000 && !c_r[offset]) {
 		if(offset != 0x4c0/2 && (offset<0x500/2 || offset > 0x503/2))
-			logerror("mainram_w %04x, %04x & %04x [%d.%d] (%x)\n", offset*2, data, mem_mask, c_w[offset], c_r[offset], cpu_get_pc(space->cpu));
+			logerror("mainram_w %04x, %04x & %04x [%d.%d] (%x)\n", offset*2, data, mem_mask, c_w[offset], c_r[offset], activecpu_get_pc());
 	}
 
 	//  if(offset == 0x471 || (offset >= 0xb146 && offset < 0xb156))
@@ -737,10 +663,10 @@ static WRITE16_HANDLER(any_w)
 	//  show = offset == 0x704 || offset == 0x710 || offset == 0x71c;
 
 	if(show)
-		logerror("mainram_w %04x, %04x & %04x (%x)\n", offset*2, data, mem_mask, cpu_get_pc(space->cpu));
+		logerror("mainram_w %04x, %04x & %04x (%x)\n", offset*2, data, mem_mask, activecpu_get_pc());
 
 	//  if(offset == 0x700)
-	//      cpu_setbank(2, memory_region(space->machine, "user1")+0x20000*data);
+	//      cpu_setbank(2, memory_region(REGION_USER1)+0x20000*data);
 
 	COMBINE_DATA(&mainram[offset]);
 }
@@ -749,7 +675,7 @@ static WRITE16_HANDLER(w1x)
 {
 	COMBINE_DATA(&w1ram[offset]);
 	if(0 && offset < 0x800/2)
-		logerror("w1x %05x, %04x & %04x (%05x)\n", offset*2+0x10000, data, mem_mask, cpu_get_pc(space->cpu));
+		logerror("w1x %05x, %04x & %04x (%05x)\n", offset*2+0x10000, data, mem_mask, activecpu_get_pc());
 }
 
 #ifdef UNUSED_FUNCTION
@@ -801,7 +727,7 @@ static void r2_dt(UINT16 sc, UINT16 cc, UINT16 ent, UINT16 tm, UINT16 x, UINT16 
 	logerror("Draw tilemap %04x:%04x  %04x %04x  %04x %04x, bank %d\n",
 			 sc, cc, ent, tm, x, y, bank);
 
-	//  cpu_setbank(2, memory_region(machine, "user1")+0x20000*bank);
+	//  cpu_setbank(2, memory_region(REGION_USER1)+0x20000*bank);
 }
 
 static void r2_6f6c(UINT16 cc, UINT16 v1, UINT16 v2)
@@ -809,31 +735,24 @@ static void r2_6f6c(UINT16 cc, UINT16 v1, UINT16 v2)
 //  int bank = 0;
 	logerror("6f6c: 9800:%04x  %04x %04x\n",
 			 cc, v1, v2);
-	//  cpu_setbank(2, memory_region(machine, "user1")+0x20000*bank);
+	//  cpu_setbank(2, memory_region(REGION_USER1)+0x20000*bank);
 }
 #endif
 
-static void common_reset(void)
-{
-	bg_bank=0;
-	fg_bank=6;
-	mid_bank=1;
-	bg_col=0;
-	fg_col=1;
-	mid_col=2;
-}
-
 static MACHINE_RESET(raiden2)
 {
-	common_reset();
 	sprcpt_init();
-	MACHINE_RESET_CALL(seibu_sound);
+	MACHINE_RESET_CALL(seibu_sound_1);
 
 	//cop_init();
 }
 
 
 /* MEMORY MAPS */
+
+extern UINT16* cop_mcu_ram;
+extern WRITE16_HANDLER( raiden2_mcu_w );
+extern READ16_HANDLER( raiden2_mcu_r );
 
 static ADDRESS_MAP_START( raiden2_mem, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x00400, 0x007ff) AM_READWRITE(raiden2_mcu_r, raiden2_mcu_w) AM_BASE(&cop_mcu_ram)
@@ -860,7 +779,7 @@ ADDRESS_MAP_END
 static INPUT_PORTS_START( raiden2 )
 	SEIBU_COIN_INPUTS	/* coin inputs read through sound cpu */
 
-	PORT_START("P1")	/* IN0 */
+	PORT_START	/* IN0 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(1)
@@ -870,7 +789,7 @@ static INPUT_PORTS_START( raiden2 )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("P2")	/* IN1 */
+	PORT_START	/* IN1 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(2)
@@ -880,24 +799,24 @@ static INPUT_PORTS_START( raiden2 )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("DSWA")	/* Dip switch A  */
-	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coin_A ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( 4C_1C ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( 3C_1C ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( 2C_1C ) )
-	PORT_DIPSETTING(    0x07, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(    0x06, DEF_STR( 1C_2C ) )
-	PORT_DIPSETTING(    0x05, DEF_STR( 1C_3C ) )
-	PORT_DIPSETTING(    0x03, DEF_STR( 1C_4C ) )
+	PORT_START	/* Dip switch A  */
+	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coin_A ))
+	PORT_DIPSETTING(    0x01, DEF_STR( 4C_1C ))
+	PORT_DIPSETTING(    0x02, DEF_STR( 3C_1C ))
+	PORT_DIPSETTING(    0x04, DEF_STR( 2C_1C ))
+	PORT_DIPSETTING(    0x07, DEF_STR( 1C_1C ))
+	PORT_DIPSETTING(    0x06, DEF_STR( 1C_2C ))
+	PORT_DIPSETTING(    0x05, DEF_STR( 1C_3C ))
+	PORT_DIPSETTING(    0x03, DEF_STR( 1C_4C ))
 	PORT_DIPSETTING(    0x00, DEF_STR( Free_Play ) )
-	PORT_DIPNAME( 0x38, 0x38, DEF_STR( Coin_B ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( 4C_1C ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( 3C_1C ) )
-	PORT_DIPSETTING(    0x20, DEF_STR( 2C_1C ) )
-	PORT_DIPSETTING(    0x38, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(    0x30, DEF_STR( 1C_2C ) )
-	PORT_DIPSETTING(    0x28, DEF_STR( 1C_3C ) )
-	PORT_DIPSETTING(    0x18, DEF_STR( 1C_4C ) )
+	PORT_DIPNAME( 0x38, 0x38, DEF_STR( Coin_B ))
+	PORT_DIPSETTING(    0x08, DEF_STR( 4C_1C ))
+	PORT_DIPSETTING(    0x10, DEF_STR( 3C_1C ))
+	PORT_DIPSETTING(    0x20, DEF_STR( 2C_1C ))
+	PORT_DIPSETTING(    0x38, DEF_STR( 1C_1C ))
+	PORT_DIPSETTING(    0x30, DEF_STR( 1C_2C ))
+	PORT_DIPSETTING(    0x28, DEF_STR( 1C_3C ))
+	PORT_DIPSETTING(    0x18, DEF_STR( 1C_4C ))
 	PORT_DIPSETTING(    0x00, DEF_STR( Free_Play ) )
 	PORT_DIPNAME( 0x40, 0x40, "Starting Coin" )
 	PORT_DIPSETTING(    0x40, DEF_STR( Normal ) )
@@ -906,30 +825,30 @@ static INPUT_PORTS_START( raiden2 )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")	/* Dip switch B */
-	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ) )
+	PORT_START	/* Dip switch B */
+	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ))
 	PORT_DIPSETTING(    0x03, DEF_STR( Normal ) )
 	PORT_DIPSETTING(    0x02, DEF_STR( Easy ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Hard ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Very_Hard ) )
-	PORT_DIPNAME( 0x0c, 0x0c, DEF_STR( Lives ) )
+	PORT_DIPNAME( 0x0c, 0x0c, DEF_STR( Lives ))
 	PORT_DIPSETTING(    0x00, "1" )
 	PORT_DIPSETTING(    0x04, "4" )
 	PORT_DIPSETTING(    0x08, "2" )
 	PORT_DIPSETTING(    0x0c, "3" )
-	PORT_DIPNAME( 0x30, 0x30, DEF_STR( Bonus_Life ) )
+	PORT_DIPNAME( 0x30, 0x30, DEF_STR( Bonus_Life ))
 	PORT_DIPSETTING(    0x30, "200000 500000" )
 	PORT_DIPSETTING(    0x20, "400000 1000000" )
 	PORT_DIPSETTING(    0x10, "1000000 3000000" )
 	PORT_DIPSETTING(    0x00, "No Extend" )
 	PORT_DIPNAME( 0x40, 0x40, "Demo Sound" )
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Off ))
 	PORT_DIPSETTING(    0x40, DEF_STR( On ) )
 	PORT_DIPNAME( 0x80, 0x80, "Test Mode" )
-	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ))
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")	/* START BUTTONS */
+	PORT_START	/* START BUTTONS */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -940,7 +859,7 @@ INPUT_PORTS_END
 static INPUT_PORTS_START( raidendx )
 	SEIBU_COIN_INPUTS	/* coin inputs read through sound cpu */
 
-	PORT_START("P1")	/* IN0 */
+	PORT_START	/* IN0 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(1)
@@ -950,7 +869,7 @@ static INPUT_PORTS_START( raidendx )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("P2")	/* IN1 */
+	PORT_START	/* IN1 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(2)
@@ -960,24 +879,24 @@ static INPUT_PORTS_START( raidendx )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("DSWA")	/* Dip switch A  */
-	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coin_A ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( 4C_1C ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( 3C_1C ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( 2C_1C ) )
-	PORT_DIPSETTING(    0x07, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(    0x06, DEF_STR( 1C_2C ) )
-	PORT_DIPSETTING(    0x05, DEF_STR( 1C_3C ) )
-	PORT_DIPSETTING(    0x03, DEF_STR( 1C_4C ) )
+	PORT_START	/* Dip switch A  */
+	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coin_A ))
+	PORT_DIPSETTING(    0x01, DEF_STR( 4C_1C ))
+	PORT_DIPSETTING(    0x02, DEF_STR( 3C_1C ))
+	PORT_DIPSETTING(    0x04, DEF_STR( 2C_1C ))
+	PORT_DIPSETTING(    0x07, DEF_STR( 1C_1C ))
+	PORT_DIPSETTING(    0x06, DEF_STR( 1C_2C ))
+	PORT_DIPSETTING(    0x05, DEF_STR( 1C_3C ))
+	PORT_DIPSETTING(    0x03, DEF_STR( 1C_4C ))
 	PORT_DIPSETTING(    0x00, DEF_STR( Free_Play ) )
-	PORT_DIPNAME( 0x38, 0x38, DEF_STR( Coin_B ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( 4C_1C ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( 3C_1C ) )
-	PORT_DIPSETTING(    0x20, DEF_STR( 2C_1C ) )
-	PORT_DIPSETTING(    0x38, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(    0x30, DEF_STR( 1C_2C ) )
-	PORT_DIPSETTING(    0x28, DEF_STR( 1C_3C ) )
-	PORT_DIPSETTING(    0x18, DEF_STR( 1C_4C ) )
+	PORT_DIPNAME( 0x38, 0x38, DEF_STR( Coin_B ))
+	PORT_DIPSETTING(    0x08, DEF_STR( 4C_1C ))
+	PORT_DIPSETTING(    0x10, DEF_STR( 3C_1C ))
+	PORT_DIPSETTING(    0x20, DEF_STR( 2C_1C ))
+	PORT_DIPSETTING(    0x38, DEF_STR( 1C_1C ))
+	PORT_DIPSETTING(    0x30, DEF_STR( 1C_2C ))
+	PORT_DIPSETTING(    0x28, DEF_STR( 1C_3C ))
+	PORT_DIPSETTING(    0x18, DEF_STR( 1C_4C ))
 	PORT_DIPSETTING(    0x00, DEF_STR( Free_Play ) )
 	PORT_DIPNAME( 0x40, 0x40, "Starting Coin" )
 	PORT_DIPSETTING(    0x40, DEF_STR( Normal ) )
@@ -986,13 +905,13 @@ static INPUT_PORTS_START( raidendx )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")	/* Dip switch B  */
-	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ) )
+	PORT_START	/* Dip switch B  */
+	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ))
 	PORT_DIPSETTING(    0x03, DEF_STR( Normal ) )
 	PORT_DIPSETTING(    0x02, DEF_STR( Easy ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Hard ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Very_Hard ) )
-	PORT_DIPNAME( 0x0c, 0x0c, DEF_STR( Lives ) )
+	PORT_DIPNAME( 0x0c, 0x0c, DEF_STR( Lives ))
 	PORT_DIPSETTING(    0x00, "1" )
 	PORT_DIPSETTING(    0x04, "4" )
 	PORT_DIPSETTING(    0x08, "2" )
@@ -1004,13 +923,13 @@ static INPUT_PORTS_START( raidendx )
 	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x40, 0x40, "Demo Sound" )
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Off ))
 	PORT_DIPSETTING(    0x40, DEF_STR( On ) )
 	PORT_DIPNAME( 0x80, 0x80, "Test Mode" )
-	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ))
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")	/* START BUTTONS */
+	PORT_START	/* START BUTTONS */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNUSED )
@@ -1066,9 +985,9 @@ static const gfx_layout raiden2_spritelayout =
 };
 
 static GFXDECODE_START( raiden2 )
-	GFXDECODE_ENTRY( "gfx1", 0x00000, raiden2_charlayout,   0x700, 128 )
-	GFXDECODE_ENTRY( "gfx2", 0x00000, raiden2_tilelayout,   0x400, 128 )
-	GFXDECODE_ENTRY( "gfx3", 0x00000, raiden2_spritelayout, 0x000, 128 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0x00000, raiden2_charlayout,   0x700, 128 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0x00000, raiden2_tilelayout,   0x400, 128 )
+	GFXDECODE_ENTRY( REGION_GFX3, 0x00000, raiden2_spritelayout, 0x000, 128 )
 GFXDECODE_END
 
 
@@ -1077,9 +996,9 @@ GFXDECODE_END
 static MACHINE_DRIVER_START( raiden2 )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", V30,XTAL_32MHz/2) /* verified on pcb */
-	MDRV_CPU_PROGRAM_MAP(raiden2_mem)
-	MDRV_CPU_VBLANK_INT("screen", raiden2_interrupt)
+	MDRV_CPU_ADD(V30,XTAL_32MHz/2) /* verified on pcb */
+	MDRV_CPU_PROGRAM_MAP(raiden2_mem, 0)
+	MDRV_CPU_VBLANK_INT("main", raiden2_interrupt)
 
 	MDRV_MACHINE_RESET(raiden2)
 
@@ -1089,8 +1008,8 @@ static MACHINE_DRIVER_START( raiden2 )
 	/* video hardware */
 	MDRV_VIDEO_ATTRIBUTES(VIDEO_UPDATE_AFTER_VBLANK)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
-	MDRV_SCREEN_REFRESH_RATE(55.47)    /* verified on pcb */
+	MDRV_SCREEN_ADD("main", RASTER)
+	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate *//2)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 #if 1
@@ -1142,35 +1061,35 @@ YM2151   OKI M6295 VOI2  Z8400A
 */
 
 ROM_START( raiden2 )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD16_BYTE("prg0",   0x000000, 0x80000, CRC(09475ec4) SHA1(05027f2d8f9e11fcbd485659eda68ada286dae32) )
 	ROM_RELOAD(0x100000, 0x80000)
 	ROM_LOAD16_BYTE("prg1",   0x000001, 0x80000, CRC(4609b5f2) SHA1(272d2aa75b8ea4d133daddf42c4fc9089093df2e) )
 	ROM_RELOAD(0x100001, 0x80000)
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "snd",  0x000000, 0x08000, CRC(f51a28f9) SHA1(7ae2e2ba0c8159a544a8fd2bb0c2c694ba849302) )
 	ROM_CONTINUE(0x10000,0x8000)
-	ROM_COPY( "audiocpu", 0, 0x018000, 0x08000 )
+	ROM_COPY( REGION_CPU2, 0, 0x018000, 0x08000 )
 
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "px0",	0x000000,	0x020000,	CRC(c9ec9469) SHA1(a29f480a1bee073be7a177096ef58e1887a5af24) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	ROM_LOAD( "bg1",   0x000000, 0x200000, CRC(e61ad38e) SHA1(63b06cd38db946ad3fc5c1482dc863ef80b58fec) )
 	ROM_LOAD( "bg2",   0x200000, 0x200000, CRC(a694a4bb) SHA1(39c2614d0effc899fe58f735604283097769df77) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	ROM_LOAD32_WORD( "obj1",  0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) )
 	ROM_LOAD32_WORD( "obj2",  0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) )
 	ROM_LOAD32_WORD( "obj3",  0x400000, 0x200000, CRC(897a0322) SHA1(abb2737a2446da5b364fc2d96524b43d808f4126) )
 	ROM_LOAD32_WORD( "obj4",  0x400002, 0x200000, CRC(b676e188) SHA1(19cc838f1ccf9c4203cd0e5365e5d99ff3a4ff0f) )
 
-	ROM_REGION( 0x080000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x080000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "voi1", 0x00000, 0x80000, CRC(f340457b) SHA1(8169acb24c82f68d223a31af38ee36eb6cb3adf4) )
 
-	ROM_REGION( 0x080000, "oki2", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x080000, REGION_SOUND2, 0 )	/* ADPCM samples */
 	ROM_LOAD( "voi2", 0x00000, 0x80000, CRC(d321ff54) SHA1(b61e602525f36eb28a1408ffb124abfbb6a08706) )
 ROM_END
 
@@ -1180,6 +1099,8 @@ ROM_END
 Raiden II by SEIBU KAIHATSU INC. (1993)
 ---------------------------------------
 malcor
+
+
 
 Location      Type      File ID    Checksum
 -------------------------------------------
@@ -1195,65 +1116,65 @@ S5 U0724     27C1024     ROM7        966D
 /* does this have worse sound hardware or are we just missing roms? */
 
 ROM_START( raiden2a )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD16_BYTE("prg0",   0x000000, 0x80000, CRC(09475ec4) SHA1(05027f2d8f9e11fcbd485659eda68ada286dae32) ) // rom1
 	ROM_RELOAD(0x100000, 0x80000)
 	ROM_LOAD16_BYTE("rom2e",  0x000001, 0x80000, CRC(458d619c) SHA1(842bf0eeb5d192a6b188f4560793db8dad697683) )
 	ROM_RELOAD(0x100001, 0x80000)
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "rom5",  0x000000, 0x10000, CRC(8f130589) SHA1(e58c8beaf9f27f063ffbcb0ab4600123c25ce6f3) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "px0",	0x000000,	0x020000,	CRC(c9ec9469) SHA1(a29f480a1bee073be7a177096ef58e1887a5af24) ) // rom7
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD( "bg1",   0x000000, 0x200000, CRC(e61ad38e) SHA1(63b06cd38db946ad3fc5c1482dc863ef80b58fec) )
 	ROM_LOAD( "bg2",   0x200000, 0x200000, CRC(a694a4bb) SHA1(39c2614d0effc899fe58f735604283097769df77) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD32_WORD( "obj1",  0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) )
 	ROM_LOAD32_WORD( "obj2",  0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) )
 	ROM_LOAD32_WORD( "obj3",  0x400000, 0x200000, CRC(897a0322) SHA1(abb2737a2446da5b364fc2d96524b43d808f4126) )
 	ROM_LOAD32_WORD( "obj4",  0x400002, 0x200000, CRC(b676e188) SHA1(19cc838f1ccf9c4203cd0e5365e5d99ff3a4ff0f) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "rom6", 0x00000, 0x40000, CRC(fb0fca23) SHA1(4b2217b121a66c5ab6015537609cf908ffedaf86) )
 
-	ROM_REGION( 0x100000, "oki2", ROMREGION_ERASEFF )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, ROMREGION_ERASEFF )	/* ADPCM samples */
 ROM_END
 
 ROM_START( raiden2b )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD16_BYTE("prg0",   0x000000, 0x80000, CRC(09475ec4) SHA1(05027f2d8f9e11fcbd485659eda68ada286dae32) ) // rom1
 	ROM_RELOAD(0x100000, 0x80000)
 	ROM_LOAD16_BYTE("rom2j",  0x000001, 0x80000, CRC(e4e4fb4c) SHA1(7ccf33fe9a1cddf0c7e80d7ed66d615a828b3bb9) )
 	ROM_RELOAD(0x100001, 0x80000)
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "rom5",  0x000000, 0x10000, CRC(8f130589) SHA1(e58c8beaf9f27f063ffbcb0ab4600123c25ce6f3) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "px0",	0x000000,	0x020000,	CRC(c9ec9469) SHA1(a29f480a1bee073be7a177096ef58e1887a5af24) ) // rom7
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD( "bg1",   0x000000, 0x200000, CRC(e61ad38e) SHA1(63b06cd38db946ad3fc5c1482dc863ef80b58fec) )
 	ROM_LOAD( "bg2",   0x200000, 0x200000, CRC(a694a4bb) SHA1(39c2614d0effc899fe58f735604283097769df77) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD32_WORD( "obj1",  0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) )
 	ROM_LOAD32_WORD( "obj2",  0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) )
 	ROM_LOAD32_WORD( "obj3",  0x400000, 0x200000, CRC(897a0322) SHA1(abb2737a2446da5b364fc2d96524b43d808f4126) )
 	ROM_LOAD32_WORD( "obj4",  0x400002, 0x200000, CRC(b676e188) SHA1(19cc838f1ccf9c4203cd0e5365e5d99ff3a4ff0f) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "rom6", 0x00000, 0x40000, CRC(fb0fca23) SHA1(4b2217b121a66c5ab6015537609cf908ffedaf86) )
 
-	ROM_REGION( 0x100000, "oki2", ROMREGION_ERASEFF )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, ROMREGION_ERASEFF )	/* ADPCM samples */
 ROM_END
 
 /*
@@ -1296,64 +1217,64 @@ CUSTOM:       SEI150
 
 
 ROM_START( raiden2c )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD16_BYTE("prg0",   0x000000, 0x80000, CRC(09475ec4) SHA1(05027f2d8f9e11fcbd485659eda68ada286dae32) ) // rom1
 	ROM_RELOAD(0x100000, 0x80000)
 	ROM_LOAD16_BYTE("rom2j",  0x000001, 0x80000, CRC(e4e4fb4c) SHA1(7ccf33fe9a1cddf0c7e80d7ed66d615a828b3bb9) )
 	ROM_RELOAD(0x100001, 0x80000)
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "rd2_5.110",  0x000000, 0x10000,  CRC(c2028ba2) SHA1(f6a9322b669ff82dea6ecf52ad3bd5d0901cce1b) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "px0",	0x000000,	0x020000,	CRC(c9ec9469) SHA1(a29f480a1bee073be7a177096ef58e1887a5af24) ) // rom7
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD( "bg1",   0x000000, 0x200000, CRC(e61ad38e) SHA1(63b06cd38db946ad3fc5c1482dc863ef80b58fec) )
 	ROM_LOAD( "bg2",   0x200000, 0x200000, CRC(a694a4bb) SHA1(39c2614d0effc899fe58f735604283097769df77) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD32_WORD( "obj1",  0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) )
 	ROM_LOAD32_WORD( "obj2",  0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) )
 	ROM_LOAD32_WORD( "obj3",  0x400000, 0x200000, CRC(897a0322) SHA1(abb2737a2446da5b364fc2d96524b43d808f4126) )
 	ROM_LOAD32_WORD( "obj4",  0x400002, 0x200000, CRC(b676e188) SHA1(19cc838f1ccf9c4203cd0e5365e5d99ff3a4ff0f) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "rom6", 0x00000, 0x40000, CRC(fb0fca23) SHA1(4b2217b121a66c5ab6015537609cf908ffedaf86) )
 
-	ROM_REGION( 0x100000, "oki2", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, 0 )	/* ADPCM samples */
 	ROM_LOAD( "r2_voi2.bin", 0x00000, 0x40000, CRC(8cf0d17e) SHA1(0fbe0b1e1ca5360c7c8329331408e3d799b4714c) )
 ROM_END
 
 ROM_START( raiden2d )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD16_BYTE("seibu1",   0x000000, 0x80000, CRC(c1fc70f5) SHA1(a054f5ae9583972c406d9cf871340d5e072d71a3) )
 	ROM_RELOAD(0x100000, 0x80000)
 	ROM_LOAD16_BYTE("seibu2",   0x000001, 0x80000, CRC(28d5365f) SHA1(21efe29c2d373229c2ff302d86e59c2c94fa6d03) )
 	ROM_RELOAD(0x100001, 0x80000)
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "seibu5",  0x000000, 0x10000, CRC(5db9f922) SHA1(8257aab98657fe44df19d2a48d85fcf65b3d98c6) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "seibu7",	0x000000,	0x020000, CRC(c9ec9469) SHA1(a29f480a1bee073be7a177096ef58e1887a5af24) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	ROM_LOAD( "bg1",   0x000000, 0x200000, CRC(e61ad38e) SHA1(63b06cd38db946ad3fc5c1482dc863ef80b58fec) )
 	ROM_LOAD( "bg2",   0x200000, 0x200000, CRC(a694a4bb) SHA1(39c2614d0effc899fe58f735604283097769df77) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	ROM_LOAD32_WORD( "obj1",  0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) )
 	ROM_LOAD32_WORD( "obj2",  0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) )
 	ROM_LOAD32_WORD( "obj3",  0x400000, 0x200000, CRC(897a0322) SHA1(abb2737a2446da5b364fc2d96524b43d808f4126) )
 	ROM_LOAD32_WORD( "obj4",  0x400002, 0x200000, CRC(b676e188) SHA1(19cc838f1ccf9c4203cd0e5365e5d99ff3a4ff0f) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "seibu6", 0x00000, 0x40000, CRC(fb0fca23) SHA1(4b2217b121a66c5ab6015537609cf908ffedaf86) )
 
-	ROM_REGION( 0x100000, "oki2", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, 0 )	/* ADPCM samples */
 	ROM_LOAD( "r2_voi2.bin", 0x00000, 0x40000, CRC(8cf0d17e) SHA1(0fbe0b1e1ca5360c7c8329331408e3d799b4714c) )
 ROM_END
 
@@ -1371,211 +1292,366 @@ on a black background whereas the hard version has a sepia shot
 of an ascending fighter.
 
 The entire FAQ is available here:
+
 http://www.gamefaqs.com/coinop/arcade/game/10729.html
+
+Note:
+This dump only contains the ROMS which differ from
+the current available dump.
+
+Documentation:
+
+Name         Size     CRC32
+--------------------------------
+raiden2.jpg   822390  0x6babdbaf
+
+Roms:
+
+Name         Size     CRC32       Chip Type
+-------------------------------------------
+r2_prg_0.bin  524288  0x2abc848c  27C240
+r2_prg_1.bin  524288  0x509ade43  27C240
+r2_fx0.bin    131072  0xc709bdf6  27C1024
+r2_snd.bin     65536  0x6bad0a3e  27C512
+r2_voi1.bin   262144  0x488d050f  27C020
+r2_voi2.bin   262144  0x8cf0d17e  TC534000P Dumped as 27C040. 1'st and
+                                            2'nd half identical. Cut in
+                                            half.
 
 */
 
 ROM_START( raiden2e )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD16_BYTE("r2_prg_0.bin",   0x000000, 0x80000, CRC(2abc848c) SHA1(1df4276d0074fcf1267757fa0b525a980a520f3d) )
 	ROM_RELOAD(0x100000, 0x80000)
 	ROM_LOAD16_BYTE("r2_prg_1.bin",   0x000001, 0x80000, CRC(509ade43) SHA1(7cdee7bb00a6a1c7899d10b96385d54c261f6f5a) )
 	ROM_RELOAD(0x100001, 0x80000)
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "r2_snd.bin",  0x000000, 0x10000, CRC(6bad0a3e) SHA1(eb7ae42353e1984cd60b569c26cdbc3b025a7da6) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "r2_fx0.bin",	0x000000,	0x020000,	CRC(c709bdf6) SHA1(0468d90412b7590d67eaadc0a5e3537cd5e73943) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	ROM_LOAD( "bg1",   0x000000, 0x200000, CRC(e61ad38e) SHA1(63b06cd38db946ad3fc5c1482dc863ef80b58fec) )
 	ROM_LOAD( "bg2",   0x200000, 0x200000, CRC(a694a4bb) SHA1(39c2614d0effc899fe58f735604283097769df77) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	ROM_LOAD32_WORD( "obj1",  0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) )
 	ROM_LOAD32_WORD( "obj2",  0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) )
 	ROM_LOAD32_WORD( "obj3",  0x400000, 0x200000, CRC(897a0322) SHA1(abb2737a2446da5b364fc2d96524b43d808f4126) )
 	ROM_LOAD32_WORD( "obj4",  0x400002, 0x200000, CRC(b676e188) SHA1(19cc838f1ccf9c4203cd0e5365e5d99ff3a4ff0f) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "r2_voi1.bin", 0x00000, 0x40000, CRC(488d050f) SHA1(fde2fd64fea6bc39e1a42885d21d362bc6be2ac2) )
 
-	ROM_REGION( 0x100000, "oki2", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, 0 )	/* ADPCM samples */
 	ROM_LOAD( "r2_voi2.bin", 0x00000, 0x40000, CRC(8cf0d17e) SHA1(0fbe0b1e1ca5360c7c8329331408e3d799b4714c) )
 ROM_END
 
 ROM_START( raiden2f )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD16_BYTE("r2.1",  0x000000, 0x80000, CRC(d7041be4) SHA1(3cf97132fba6f7b00c9059265f4e9f0bf1505b71) )
 	ROM_RELOAD(0x100000, 0x80000)
 	ROM_LOAD16_BYTE("r2.2",  0x000001, 0x80000, CRC(bf7577ec) SHA1(98576af78760b8aef1ef3efe1ba963977c89d225) )
 	ROM_RELOAD(0x100001, 0x80000)
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "r2.5",  0x000000, 0x10000, CRC(f5f835af) SHA1(5be82ebc582d0da919e9ae1b9e64528bb295efc7) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "r2.7",	0x000000,	0x020000,	CRC(c7aa4d00) SHA1(9ad99d3891598c1ea3f12318400ee67666da56dd) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD( "bg1",   0x000000, 0x200000, CRC(e61ad38e) SHA1(63b06cd38db946ad3fc5c1482dc863ef80b58fec) )
 	ROM_LOAD( "bg2",   0x200000, 0x200000, CRC(a694a4bb) SHA1(39c2614d0effc899fe58f735604283097769df77) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD32_WORD( "obj1",  0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) )
 	ROM_LOAD32_WORD( "obj2",  0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) )
 	ROM_LOAD32_WORD( "obj3",  0x400000, 0x200000, CRC(897a0322) SHA1(abb2737a2446da5b364fc2d96524b43d808f4126) )
 	ROM_LOAD32_WORD( "obj4",  0x400002, 0x200000, CRC(b676e188) SHA1(19cc838f1ccf9c4203cd0e5365e5d99ff3a4ff0f) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "r2.6", 0x00000, 0x40000, CRC(fab9f8e4) SHA1(b1eff154c4f766b2d272ac6a57f8d54c9e39e3bb) )
 
-	ROM_REGION( 0x100000, "oki2", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, 0 )	/* ADPCM samples */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD( "voi2", 0x00000, 0x80000, CRC(d321ff54) SHA1(b61e602525f36eb28a1408ffb124abfbb6a08706) )
 ROM_END
 
 /* Raiden DX sets */
 
+/*
+
+Raiden DX
+Metrotainment (licensed?)
+Seibu Kaihatsu Inc, 1994
+
+This game runs on Raiden II hardware using Nec V30 CPU
+
+PCB Layout
+----------
+
+|--------------------------------------------------|
+| YM2151 M6295 DX_PCM.3A  Z80     6116             |
+|        M6295 DX_6.3B    DX_5.5B 6116             |
+|                                      28.63636MHz |
+|    YM3012                6116                    |
+|                          6116                    |
+|                  SIE150  6116        SEI252      |
+|J                         6116        SB05-106    |
+|A    DSW2                                         |
+|M    DSW1        DX_OBJ1.4H  DX_OBJ2.6H           |
+|M                                        62256    |
+|A     SEI360     DX_OBJ3.4K  DX_OBJ4.6K  62256    |
+|      SB06-1937   PAL                    62256    |
+|                                         62256    |
+|                   DX_1H.4N DX3H.6N               |
+| SEI0200           DX_2H.4P DX4H.6P    SEI1000    |
+| TC110G21AF  6264    32MHz             SB01-001   |
+|             6264                                 |
+|                         PAL  PAL                 |
+| DX_BACK1.1S DX_BACK2.2S  DX_7.4S  COPX-D2.6S V30 |
+|--------------------------------------------------|
+
+Notes:
+      V30 clock: 16.000MHz
+      Z80 clock: 3.57955MHz
+      YM2151 clock:3.57955MHz
+      M6295 clock: 1.022MHz, Sample Rate: /132
+      VSync: 58Hz
+      HSync: 15.59kHz
+
+      NOTE! DX_1H.4N is bad (ROM was blown, I get a different read each time). The rest of the program ROMs are ok.
+      The PCB was only partially working originally (locks up almost immediately on power-up). I replaced the program ROMs from a
+      different set and it works, but locks up after a few minutes and the colors are bad ;-(
+      The intention of this particular dump is to complete the archive of the BG and OBJ ROMs that are soldered-in and are
+      not in the other dumps, and to better document the hardware :-)
+*/
 ROM_START( raidndx )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD32_BYTE("dx_1h.4n",   0x000000, 0x80000, BAD_DUMP CRC(7624c36b) SHA1(84c17f2988031210d06536710e1eac558f4290a1) ) // bad
 	ROM_LOAD32_BYTE("dx_2h.4p",   0x000001, 0x80000, CRC(4940fdf3) SHA1(c87e307ed7191802583bee443c7c8e4f4e33db25) )
 	ROM_LOAD32_BYTE("dx_3h.6n",   0x000002, 0x80000, CRC(6c495bcf) SHA1(fb6153ecc443dabc829dda6f8d11234ad48de88a) )
 	ROM_LOAD32_BYTE("dx_4h.6k",   0x000003, 0x80000, CRC(9ed6335f) SHA1(66975204b120915f23258a431e19dbc017afd912) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "dx_5.5b",  0x000000, 0x10000,  CRC(8c46857a) SHA1(8b269cb20adf960ba4eb594d8add7739dbc9a837) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "dx_7.4s",	0x000000,	0x020000,	CRC(c73986d4) SHA1(d29345077753bda53560dedc95dd23f329e521d9) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	ROM_LOAD( "dx_back1.1s",   0x000000, 0x200000, CRC(90970355) SHA1(d71d57cd550a800f583550365102adb7b1b779fc) )
 	ROM_LOAD( "dx_back2.2s",   0x200000, 0x200000, CRC(5799af3e) SHA1(85d6532abd769da77bcba70bd2e77915af40f987) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	ROM_LOAD32_WORD( "obj1",        0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) ) /* Shared with original Raiden 2 */
 	ROM_LOAD32_WORD( "obj2",        0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) ) /* Shared with original Raiden 2 */
 	ROM_LOAD32_WORD( "dx_obj3.4k",  0x400000, 0x200000, CRC(ba381227) SHA1(dfc4d659aca1722a981fa56a31afabe66f444d5d) )
 	ROM_LOAD32_WORD( "dx_obj4.6k",  0x400002, 0x200000, CRC(65e50d19) SHA1(c46147b4132abce7314b46bf419ce4773e024b05) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "dx_6.3b",   0x00000, 0x40000, CRC(9a9196da) SHA1(3d1ee67fb0d40a231ce04d10718f07ffb76db455) )
 
-	ROM_REGION( 0x100000, "oki2", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, 0 )	/* ADPCM samples */
 	ROM_LOAD( "dx_pcm.3a", 0x00000, 0x40000, CRC(8cf0d17e) SHA1(0fbe0b1e1ca5360c7c8329331408e3d799b4714c) )
 
-	ROM_REGION( 0x40000, "user2", 0 )	/* COPDX */
+	ROM_REGION( 0x40000, REGION_USER2, 0 )	/* COPDX */
 	ROM_LOAD( "copx-d2.6s",   0x00000, 0x40000, CRC(a6732ff9) SHA1(c4856ec77869d9098da24b1bb3d7d58bb74b4cda) )
 ROM_END
+/*
+
+Raiden DX, Seibu License, Japan Version
+
+Note:
+This dump only contains dumps from
+the EPROMS. I have not dumped the OTP's.
+
+This dump is from the first revision
+of the PCB. The board is labeled:
+
+"(C) 1993 RAIDEN II DX SEIBU KAIHATSU INC.,o"
+
+As far as I can see this PCB is exactly the same
+as the RAIDEN 2 PCB I have dumped earlier.
+
+There exists a newer version which only contains SMD chips.
+
+Documentation:
+
+Name          Size    CRC32
+--------------------------------
+rdx_pcb.jpg   662446  0x282a5e53
+rdx_dip.jpg   541975  0x340664ec  200 DPI
+
+Roms:
+
+Name          Size    CRC32       Chip Type
+-------------------------------------------
+rdxj_1.bin    524288  0xb5b32885  27C4001
+rdxj_2.bin    524288  0x7efd581d  27C4001
+rdxj_3.bin    524288  0x55ec0e1d  27C4001
+rdxj_4.bin    524288  0xf8fb31b4  27C4001
+rdxj_5.bin     65536  0x8c46857a  27C512
+rdxj_6.bin    262144  0x9a9196da  27C020
+rdxj_7.bin    131072  0xc73986d4  27C210
+
+*/
 
 ROM_START( raidndxj )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD32_BYTE("rdxj_1.bin",   0x000000, 0x80000, CRC(b5b32885) SHA1(fb3c592b2436d347103c17bd765176062be95fa2) )
 	ROM_LOAD32_BYTE("rdxj_2.bin",   0x000001, 0x80000, CRC(7efd581d) SHA1(4609a0d8afb3d62a38b461089295efed47beea91) )
 	ROM_LOAD32_BYTE("rdxj_3.bin",   0x000002, 0x80000, CRC(55ec0e1d) SHA1(6be7f268df51311a817c1c329a578b38abb659ae) )
 	ROM_LOAD32_BYTE("rdxj_4.bin",   0x000003, 0x80000, CRC(f8fb31b4) SHA1(b72fd7cbbebcf3d1b2253c309fcfa60674776467) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "dx_5.5b",  0x000000, 0x10000,  CRC(8c46857a) SHA1(8b269cb20adf960ba4eb594d8add7739dbc9a837) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "dx_7.4s",	0x000000,	0x020000,	CRC(c73986d4) SHA1(d29345077753bda53560dedc95dd23f329e521d9) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD( "dx_back1.1s",   0x000000, 0x200000, CRC(90970355) SHA1(d71d57cd550a800f583550365102adb7b1b779fc) )
 	ROM_LOAD( "dx_back2.2s",   0x200000, 0x200000, CRC(5799af3e) SHA1(85d6532abd769da77bcba70bd2e77915af40f987) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD32_WORD( "obj1",        0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) ) /* Shared with original Raiden 2 */
 	ROM_LOAD32_WORD( "obj2",        0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) ) /* Shared with original Raiden 2 */
 	ROM_LOAD32_WORD( "dx_obj3.4k",  0x400000, 0x200000, CRC(ba381227) SHA1(dfc4d659aca1722a981fa56a31afabe66f444d5d) )
 	ROM_LOAD32_WORD( "dx_obj4.6k",  0x400002, 0x200000, CRC(65e50d19) SHA1(c46147b4132abce7314b46bf419ce4773e024b05) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "dx_6.3b",   0x00000, 0x40000, CRC(9a9196da) SHA1(3d1ee67fb0d40a231ce04d10718f07ffb76db455) )
 	/* not from this set, assumed to be the same */
 
-	ROM_REGION( 0x100000, "oki2", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, 0 )	/* ADPCM samples */
 	ROM_LOAD( "dx_pcm.3a", 0x00000, 0x40000, CRC(8cf0d17e) SHA1(0fbe0b1e1ca5360c7c8329331408e3d799b4714c) )
 
-	ROM_REGION( 0x40000, "user2", 0 )	/* COPDX */
-	/* not from this set, assumed to be the same */
+	ROM_REGION( 0x40000, REGION_USER2, 0 )	/* COPDX */
+		/* not from this set, assumed to be the same */
 	ROM_LOAD( "copx-d2.6s",   0x00000, 0x40000, CRC(a6732ff9) SHA1(c4856ec77869d9098da24b1bb3d7d58bb74b4cda) )
 ROM_END
 
-ROM_START( raidndxt )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
-	ROM_LOAD32_BYTE("1d.u1210", 0x000000, 0x80000, CRC(14d725fc) SHA1(f12806f64f069fdc4ee29b309a32f7ca00b36f93) )
-	ROM_LOAD32_BYTE("2d.u1211", 0x000001, 0x80000, CRC(5e7e45cb) SHA1(94eff893b5335c522f1c063c3175b9bac87b0a25) )
-	ROM_LOAD32_BYTE("3d.u129",  0x000002, 0x80000, CRC(f0a47e67) SHA1(8cbd21993077b2e01295db6e343cae9e0e4bfefe) )
-	ROM_LOAD32_BYTE("4d.u1212", 0x000003, 0x80000, CRC(6bde6edc) SHA1(c3565a55b858c10659fd9b93b1cd92bc39e6446d) )
+/*
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
-	ROM_LOAD( "5.u1110", 0x000000, 0x10000, CRC(8c46857a) SHA1(8b269cb20adf960ba4eb594d8add7739dbc9a837) )
+Raiden DX, 1993 Seibu
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
-	ROM_LOAD( "7.u0724", 0x000000, 0x020000, CRC(c73986d4) SHA1(d29345077753bda53560dedc95dd23f329e521d9) )
+CPU: NEC V30
+SND: YM2151, 2x OKI 6295
+OSC: 32.000Mhz, 28.6360 Mhz
+Dips: 2x 8position. see attached zip DIPS.ZIP, for Dip info
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
-	ROM_LOAD( "dx_back-1.u075",  0x000000, 0x200000, CRC(90970355) SHA1(d71d57cd550a800f583550365102adb7b1b779fc) )
-	ROM_LOAD( "dx_back-2.u0714", 0x200000, 0x200000, CRC(5799af3e) SHA1(85d6532abd769da77bcba70bd2e77915af40f987) )
+Other (square socket mounted) chips, SEI1000SB01-001, SEI360 SB06-1937, SEI252 SB05-106, SEI0200 TC110G21AF, SIE150 W (then a triangle symbol then)40101
+btw, the last chip is labelled SIE, its not a typo  :)
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
-	ROM_LOAD32_WORD( "obj-1.u0811", 0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) ) /* Shared with original Raiden 2 */
-	ROM_LOAD32_WORD( "obj-2.u082",  0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) ) /* Shared with original Raiden 2 */
-	ROM_LOAD32_WORD( "dx_obj-3.u0837", 0x400000, 0x200000, CRC(ba381227) SHA1(dfc4d659aca1722a981fa56a31afabe66f444d5d) )
-	ROM_LOAD32_WORD( "dx_obj-4.u0836", 0x400002, 0x200000, CRC(65e50d19) SHA1(c46147b4132abce7314b46bf419ce4773e024b05) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
-	ROM_LOAD( "6.u1017", 0x00000, 0x40000, CRC(9a9196da) SHA1(3d1ee67fb0d40a231ce04d10718f07ffb76db455) )
+I also see a chip labelled COPX-D2 (C) Rise Corp. 1992, likely a protection CPU  :(
 
-	ROM_REGION( 0x100000, "oki2", 0 )	/* ADPCM samples */
-	ROM_LOAD( "pcm.u1018", 0x00000, 0x40000, CRC(8cf0d17e) SHA1(0fbe0b1e1ca5360c7c8329331408e3d799b4714c) )
+Raiden DX is actually Raiden II with some changed BG and OBJ roms.
+It uses many of the roms from Raiden II, including some chips labelled....
 
-	ROM_REGION( 0x40000, "user2", 0 )	/* COPDX */
-	ROM_LOAD( "copx-d2.u0313", 0x00000, 0x40000, CRC(a6732ff9) SHA1(c4856ec77869d9098da24b1bb3d7d58bb74b4cda) )
+RAIDEN II-PCM
+RAIDEN 2 OBJ1
+RAIDEN 2 OBJ2
+
+
+These chips are particular to Raiden DX...
+
+DX BACK-1  TC5316200CP
+DX BACK-2  TC5316200CP
+DX OBJ3    TC5316200CP
+DX OBJ4    TC5316200CP
+
+DX-1D      27C4000
+DX-2D      27C4000
+DX-3D      27C4000
+DX-4D      27C4000
+DX-5       27C512
+DX-6       27020
+DX-7       27C1024
+
+Unfortunately, my reader doesnt support 42 pin roms, so i can not dump the BACK and OBJ roms.
+
+*/
+
+ROM_START( raidndxa )
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
+	ROM_LOAD32_BYTE("dx-1d.bin",   0x000000, 0x80000, CRC(14d725fc) SHA1(f12806f64f069fdc4ee29b309a32f7ca00b36f93) )
+	ROM_LOAD32_BYTE("dx-2d.bin",   0x000001, 0x80000, CRC(5e7e45cb) SHA1(94eff893b5335c522f1c063c3175b9bac87b0a25) )
+	ROM_LOAD32_BYTE("dx-3d.bin",   0x000002, 0x80000, CRC(f0a47e67) SHA1(8cbd21993077b2e01295db6e343cae9e0e4bfefe) )
+	ROM_LOAD32_BYTE("dx-4d.bin",   0x000003, 0x80000, CRC(6bde6edc) SHA1(c3565a55b858c10659fd9b93b1cd92bc39e6446d) )
+
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
+	ROM_LOAD( "dx_5.5b",  0x000000, 0x10000,  CRC(8c46857a) SHA1(8b269cb20adf960ba4eb594d8add7739dbc9a837) )
+
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
+	ROM_LOAD( "dx_7.4s",	0x000000,	0x020000,	CRC(c73986d4) SHA1(d29345077753bda53560dedc95dd23f329e521d9) )
+
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
+	/* not from this set, assumed to be the same */
+	ROM_LOAD( "dx_back1.1s",   0x000000, 0x200000, CRC(90970355) SHA1(d71d57cd550a800f583550365102adb7b1b779fc) )
+	ROM_LOAD( "dx_back2.2s",   0x200000, 0x200000, CRC(5799af3e) SHA1(85d6532abd769da77bcba70bd2e77915af40f987) )
+
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
+	/* not from this set, assumed to be the same */
+	ROM_LOAD32_WORD( "obj1",        0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) ) /* Shared with original Raiden 2 */
+	ROM_LOAD32_WORD( "obj2",        0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) ) /* Shared with original Raiden 2 */
+	ROM_LOAD32_WORD( "dx_obj3.4k",  0x400000, 0x200000, CRC(ba381227) SHA1(dfc4d659aca1722a981fa56a31afabe66f444d5d) )
+	ROM_LOAD32_WORD( "dx_obj4.6k",  0x400002, 0x200000, CRC(65e50d19) SHA1(c46147b4132abce7314b46bf419ce4773e024b05) )
+
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
+	ROM_LOAD( "dx_6.3b",   0x00000, 0x40000, CRC(9a9196da) SHA1(3d1ee67fb0d40a231ce04d10718f07ffb76db455) )
+	/* not from this set, assumed to be the same */
+
+	ROM_REGION( 0x100000, REGION_SOUND2, 0 )	/* ADPCM samples */
+	ROM_LOAD( "dx_pcm.3a", 0x00000, 0x40000, CRC(8cf0d17e) SHA1(0fbe0b1e1ca5360c7c8329331408e3d799b4714c) )
+
+	ROM_REGION( 0x40000, REGION_USER2, 0 )	/* COPDX */
+		/* not from this set, assumed to be the same */
+	ROM_LOAD( "copx-d2.6s",   0x00000, 0x40000, CRC(a6732ff9) SHA1(c4856ec77869d9098da24b1bb3d7d58bb74b4cda) )
 ROM_END
 
 ROM_START( raidndxm )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD32_BYTE("1d.bin",   0x000000, 0x80000, CRC(22b155ae) SHA1(388151e2c8fb301bd5bc66a974e9fe16816ae0bc) )
 	ROM_LOAD32_BYTE("2d.bin",   0x000001, 0x80000, CRC(2be98ca8) SHA1(491e990405b0ad3de45bdbcc2453af9215ae19c8) )
 	ROM_LOAD32_BYTE("3d.bin",   0x000002, 0x80000, CRC(b4785576) SHA1(aa5eee7b0c635c6d18a7fc1e037bf570a677dd90) )
 	ROM_LOAD32_BYTE("4d.bin",   0x000003, 0x80000, CRC(5a77f7b4) SHA1(aa757e6308893ca63963170c5b1743de7c7ab034) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "dx_5.5b",  0x000000, 0x10000,  CRC(8c46857a) SHA1(8b269cb20adf960ba4eb594d8add7739dbc9a837) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "dx_7.4s",	0x000000,	0x020000,	CRC(c73986d4) SHA1(d29345077753bda53560dedc95dd23f329e521d9) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD( "dx_back1.1s",   0x000000, 0x200000, CRC(90970355) SHA1(d71d57cd550a800f583550365102adb7b1b779fc) )
 	ROM_LOAD( "dx_back2.2s",   0x200000, 0x200000, CRC(5799af3e) SHA1(85d6532abd769da77bcba70bd2e77915af40f987) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	/* not from this set, assumed to be the same */
 	ROM_LOAD32_WORD( "obj1",        0x000000, 0x200000, CRC(ff08ef0b) SHA1(a1858430e8171ca8bab785457ef60e151b5e5cf1) ) /* Shared with original Raiden 2 */
 	ROM_LOAD32_WORD( "obj2",        0x000002, 0x200000, CRC(638eb771) SHA1(9774cc070e71668d7d1d20795502dccd21ca557b) ) /* Shared with original Raiden 2 */
 	ROM_LOAD32_WORD( "dx_obj3.4k",  0x400000, 0x200000, CRC(ba381227) SHA1(dfc4d659aca1722a981fa56a31afabe66f444d5d) )
 	ROM_LOAD32_WORD( "dx_obj4.6k",  0x400002, 0x200000, CRC(65e50d19) SHA1(c46147b4132abce7314b46bf419ce4773e024b05) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "dx_6.3b",   0x00000, 0x40000, CRC(9a9196da) SHA1(3d1ee67fb0d40a231ce04d10718f07ffb76db455) )
 	/* not from this set, assumed to be the same */
 
-	ROM_REGION( 0x100000, "oki2", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, 0 )	/* ADPCM samples */
 	ROM_LOAD( "dx_pcm.3a", 0x00000, 0x40000, CRC(8cf0d17e) SHA1(0fbe0b1e1ca5360c7c8329331408e3d799b4714c) )
 
-	ROM_REGION( 0x40000, "user2", 0 )	/* COPDX */
+	ROM_REGION( 0x40000, REGION_USER2, 0 )	/* COPDX */
 		/* not from this set, assumed to be the same */
 	ROM_LOAD( "copx-d2.6s",   0x00000, 0x40000, CRC(a6732ff9) SHA1(c4856ec77869d9098da24b1bb3d7d58bb74b4cda) )
 ROM_END
@@ -1583,187 +1659,157 @@ ROM_END
 
 /* Zero Team sets */
 
+
 ROM_START( zeroteam )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD32_BYTE("1.5k",   0x000000, 0x40000, CRC(25aa5ba4) SHA1(40e6047620fbd195c87ac3763569af099096eff9) )
 	ROM_LOAD32_BYTE("3.6k",   0x000002, 0x40000, CRC(ec79a12b) SHA1(515026a2fca92555284ac49818499af7395783d3) )
 	ROM_LOAD32_BYTE("2.6l",   0x000001, 0x40000, CRC(54f3d359) SHA1(869744185746d55c60d2f48eabe384a8499e00fd) )
 	ROM_LOAD32_BYTE("4.5l",   0x000003, 0x40000, CRC(a017b8d0) SHA1(4a93ff1ab18f4b61c7ef580995f64840c19ce6b9) )
 
-	ROM_REGION( 0x40000, "user2", 0 )	/* COPDX */
+	ROM_REGION( 0x40000, REGION_USER2, 0 )	/* COPDX */
 	ROM_LOAD( "copx-d2",   0x00000, 0x40000, CRC(a6732ff9) SHA1(c4856ec77869d9098da24b1bb3d7d58bb74b4cda) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "sound",  0x000000, 0x10000, CRC(7ec1fbc3) SHA1(48299d6530f641b18764cc49e283c347d0918a47) ) // 5.5c
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD16_BYTE( "7.5s",	0x000000,	0x010000,	CRC(9f6aa0f0) SHA1(1caad7092c07723d12a07aa363ae2aa69cb6be0d) )
 	ROM_LOAD16_BYTE( "8.5r",	0x000001,	0x010000,	CRC(68f7dddc) SHA1(6938fa974c6ef028751982fdabd6a3820b0d30a8) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	ROM_LOAD( "back-1",   0x000000, 0x100000, CRC(8b7f9219) SHA1(3412b6f8a4fe245e521ddcf185a53f2f4520eb57) )
 	ROM_LOAD( "back-2",   0x100000, 0x080000, CRC(ce61c952) SHA1(52a843c8ba428b121fab933dd3b313b2894d80ac) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
 	ROM_LOAD32_WORD( "obj-1",  0x000000, 0x200000, CRC(45be8029) SHA1(adc164f9dede9a86b96a4d709e9cba7d2ad0e564) )
 	ROM_LOAD32_WORD( "obj-2",  0x000002, 0x200000, CRC(cb61c19d) SHA1(151a2ce9c32f3321a974819e9b165dddc31c8153) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "6.pcm", 0x00000, 0x40000,  CRC(48be32b1) SHA1(969d2191a3c46871ee8bf93088b3cecce3eccf0c) ) // 6.4a
 
-	ROM_REGION( 0x100000, "oki2", ROMREGION_ERASEFF )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, ROMREGION_ERASEFF )	/* ADPCM samples */
 ROM_END
 
-ROM_START( zeroteama )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+ROM_START( zeroteaa )
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD32_BYTE("1.bin",   0x000000, 0x40000, CRC(bd7b3f3a) SHA1(896413901a429d0efa3290f61920063c81730e9b) )
 	ROM_LOAD32_BYTE("3.bin",   0x000002, 0x40000, CRC(19e02822) SHA1(36c9b887eaa9b9b67d65c55e8f7eefd08fe0be15) )
 	ROM_LOAD32_BYTE("2.bin",   0x000001, 0x40000, CRC(0580b7e8) SHA1(d4416264aa5acdaa781ebcf51f128b3e665cc903) )
 	ROM_LOAD32_BYTE("4.bin",   0x000003, 0x40000, CRC(cc666385) SHA1(23a8878315b6009dcc1f27e49572e5be29f6a1a6) )
 
-	ROM_REGION( 0x40000, "user2", 0 )	/* COPDX */
+	ROM_REGION( 0x40000, REGION_USER2, 0 )	/* COPDX */
 	ROM_LOAD( "copx-d2",   0x00000, 0x40000, CRC(a6732ff9) SHA1(c4856ec77869d9098da24b1bb3d7d58bb74b4cda) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "5.bin",  0x000000, 0x10000, CRC(efc484ca) SHA1(c34b8e3e7f4c2967bc6414348993478ed637d338) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD16_BYTE( "7.bin",	0x000000,	0x010000, CRC(eb10467f) SHA1(fc7d576dc41bc878ff20f0370e669e19d54fcefb) )
 	ROM_LOAD16_BYTE( "8.bin",	0x000001,	0x010000, CRC(a0b2a09a) SHA1(9b1f6c732000b84b1ad635f332ebead5d65cc491) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	ROM_LOAD( "back-1",   0x000000, 0x100000, CRC(8b7f9219) SHA1(3412b6f8a4fe245e521ddcf185a53f2f4520eb57) )
 	ROM_LOAD( "back-2",   0x100000, 0x080000, CRC(ce61c952) SHA1(52a843c8ba428b121fab933dd3b313b2894d80ac) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
 	ROM_LOAD32_WORD( "obj-1",  0x000000, 0x200000, CRC(45be8029) SHA1(adc164f9dede9a86b96a4d709e9cba7d2ad0e564) )
 	ROM_LOAD32_WORD( "obj-2",  0x000002, 0x200000, CRC(cb61c19d) SHA1(151a2ce9c32f3321a974819e9b165dddc31c8153) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "6.pcm", 0x00000, 0x40000,  CRC(48be32b1) SHA1(969d2191a3c46871ee8bf93088b3cecce3eccf0c) ) // 6.bin
 
-	ROM_REGION( 0x100000, "oki2", ROMREGION_ERASEFF )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, ROMREGION_ERASEFF )	/* ADPCM samples */
 ROM_END
 
-ROM_START( zeroteams )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+ROM_START( zerotsel )
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD32_BYTE("1_sel.bin",   0x000000, 0x40000, CRC(d99d6273) SHA1(21dccd5d71c720b8364406835812b3c9defaff6c) )
 	ROM_LOAD32_BYTE("3_sel.bin",   0x000002, 0x40000, CRC(0a9fe0b1) SHA1(3588fe19788f77d07e9b5ab8182b94362ffd0024) )
 	ROM_LOAD32_BYTE("2_sel.bin",   0x000001, 0x40000, CRC(4e114e74) SHA1(fcccbb68c6b7ffe8d109ed3a1ec9120d338398f9) )
 	ROM_LOAD32_BYTE("4_sel.bin",   0x000003, 0x40000, CRC(0df8ba94) SHA1(e07dce6cf3c3cfe1ea3b7f01e18833c1da5ed1dc) )
 
-	ROM_REGION( 0x40000, "user2", 0 )	/* COPDX */
+	ROM_REGION( 0x40000, REGION_USER2, 0 )	/* COPDX */
 	ROM_LOAD( "copx-d2",   0x00000, 0x40000, CRC(a6732ff9) SHA1(c4856ec77869d9098da24b1bb3d7d58bb74b4cda) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "5_sel.bin",  0x000000, 0x10000, CRC(ed91046c) SHA1(de815c999aeeb814d3f091d5a9ac34ea9a388ddb) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD16_BYTE( "7.5s",	0x000000,	0x010000,	CRC(9f6aa0f0) SHA1(1caad7092c07723d12a07aa363ae2aa69cb6be0d) )
 	ROM_LOAD16_BYTE( "8.5r",	0x000001,	0x010000,	CRC(68f7dddc) SHA1(6938fa974c6ef028751982fdabd6a3820b0d30a8) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	ROM_LOAD( "back-1",   0x000000, 0x100000, CRC(8b7f9219) SHA1(3412b6f8a4fe245e521ddcf185a53f2f4520eb57) )
 	ROM_LOAD( "back-2",   0x100000, 0x080000, CRC(ce61c952) SHA1(52a843c8ba428b121fab933dd3b313b2894d80ac) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
 	ROM_LOAD32_WORD( "obj-1",  0x000000, 0x200000, CRC(45be8029) SHA1(adc164f9dede9a86b96a4d709e9cba7d2ad0e564) )
 	ROM_LOAD32_WORD( "obj-2",  0x000002, 0x200000, CRC(cb61c19d) SHA1(151a2ce9c32f3321a974819e9b165dddc31c8153) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "6.pcm", 0x00000, 0x40000,  CRC(48be32b1) SHA1(969d2191a3c46871ee8bf93088b3cecce3eccf0c) ) // 6.bin
 
-	ROM_REGION( 0x100000, "oki2", ROMREGION_ERASEFF )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, ROMREGION_ERASEFF )	/* ADPCM samples */
 ROM_END
 
 /* set contained only program roms, was marked as 'non-encrytped' but program isn't encrypted anyway?! */
-ROM_START( zeroteamb )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+ROM_START( zeroteab )
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD32_BYTE("z1",   0x000000, 0x40000, CRC(157743d0) SHA1(f9c84c9025319f76807ef0e79f1ee1599f915b45) )
 	ROM_LOAD32_BYTE("z3",   0x000002, 0x40000, CRC(fea7e4e8) SHA1(08c4bdff82362ae4bcf86fa56fcfc384bbf82b71) )
 	ROM_LOAD32_BYTE("z2",   0x000001, 0x40000, CRC(21d68f62) SHA1(8aa85b38e8f36057ef6c7dce5a2878958ce93ce8) )
 	ROM_LOAD32_BYTE("z4",   0x000003, 0x40000, CRC(ce8fe6c2) SHA1(69627867c7866e43e771ab85014553117044d18d) )
 
-	ROM_REGION( 0x40000, "user2", 0 )	/* COPDX */
+	ROM_REGION( 0x40000, REGION_USER2, 0 )	/* COPDX */
 	ROM_LOAD( "copx-d2",   0x00000, 0x40000, CRC(a6732ff9) SHA1(c4856ec77869d9098da24b1bb3d7d58bb74b4cda) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "sound",  0x000000, 0x10000, CRC(7ec1fbc3) SHA1(48299d6530f641b18764cc49e283c347d0918a47) ) // 5.5c
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD16_BYTE( "7.5s",	0x000000,	0x010000,	CRC(9f6aa0f0) SHA1(1caad7092c07723d12a07aa363ae2aa69cb6be0d) )
 	ROM_LOAD16_BYTE( "8.5r",	0x000001,	0x010000,	CRC(68f7dddc) SHA1(6938fa974c6ef028751982fdabd6a3820b0d30a8) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	ROM_LOAD( "back-1",   0x000000, 0x100000, CRC(8b7f9219) SHA1(3412b6f8a4fe245e521ddcf185a53f2f4520eb57) )
 	ROM_LOAD( "back-2",   0x100000, 0x080000, CRC(ce61c952) SHA1(52a843c8ba428b121fab933dd3b313b2894d80ac) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
 	ROM_LOAD32_WORD( "obj-1",  0x000000, 0x200000, CRC(45be8029) SHA1(adc164f9dede9a86b96a4d709e9cba7d2ad0e564) )
 	ROM_LOAD32_WORD( "obj-2",  0x000002, 0x200000, CRC(cb61c19d) SHA1(151a2ce9c32f3321a974819e9b165dddc31c8153) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "6.pcm", 0x00000, 0x40000,  CRC(48be32b1) SHA1(969d2191a3c46871ee8bf93088b3cecce3eccf0c) ) // 6.4a
 
-	ROM_REGION( 0x100000, "oki2", ROMREGION_ERASEFF )	/* ADPCM samples */
-ROM_END
-
-ROM_START( zeroteamc )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
-	ROM_LOAD32_BYTE("b1.024",   0x000000, 0x40000, CRC(528de3b9) SHA1(9ca8cdc0212f2540e852d20ab4c04f68b967d024) )
-	ROM_LOAD32_BYTE("b3.023",   0x000002, 0x40000, CRC(3688739a) SHA1(f98f461fb8e7804b3b4020a5e3762d36d6458a62) )
-	ROM_LOAD32_BYTE("b2.025",   0x000001, 0x40000, CRC(5176015e) SHA1(6b372564b2f1b1f56cae0c98f4ca588b784bfa3d) )
-	ROM_LOAD32_BYTE("b4.026",   0x000003, 0x40000, CRC(c79925cb) SHA1(aaff9f626ec61bc0ff038ebd722fe361dccc49fb) )
-
-	ROM_REGION( 0x40000, "user2", 0 )	/* COPDX */
-	ROM_LOAD( "copx-d2",   0x00000, 0x40000, CRC(a6732ff9) SHA1(c4856ec77869d9098da24b1bb3d7d58bb74b4cda) )
-
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
-	ROM_LOAD( "5.bin",  0x000000, 0x10000, CRC(efc484ca) SHA1(c34b8e3e7f4c2967bc6414348993478ed637d338) )
-
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
-	ROM_LOAD16_BYTE( "b7.072",	0x000000,	0x010000, CRC(30ec0241) SHA1(a0d0be9458bf97cb9764fb85c988bb816710475e) )
-	ROM_LOAD16_BYTE( "b8.077",	0x000001,	0x010000, CRC(e18b3a75) SHA1(3d52bba8d47d0d9108ee79014fd64d6e856a3fde) )
-
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
-	ROM_LOAD( "back-1",   0x000000, 0x100000, CRC(8b7f9219) SHA1(3412b6f8a4fe245e521ddcf185a53f2f4520eb57) )
-	ROM_LOAD( "back-2",   0x100000, 0x080000, CRC(ce61c952) SHA1(52a843c8ba428b121fab933dd3b313b2894d80ac) )
-
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
-	ROM_LOAD32_WORD( "obj-1",  0x000000, 0x200000, CRC(45be8029) SHA1(adc164f9dede9a86b96a4d709e9cba7d2ad0e564) )
-	ROM_LOAD32_WORD( "obj-2",  0x000002, 0x200000, CRC(cb61c19d) SHA1(151a2ce9c32f3321a974819e9b165dddc31c8153) )
-
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
-	ROM_LOAD( "6.105", 0x00000, 0x40000,  CRC(b4a6e899) SHA1(175ab656db3c3258ff10eede89890f62435d2298) )
-
-	ROM_REGION( 0x100000, "oki2", ROMREGION_ERASEFF )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, ROMREGION_ERASEFF )	/* ADPCM samples */
 ROM_END
 
 /* Different hardware, uses COPX-D3 for protection  */
 ROM_START( nzerotea )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
+	ROM_REGION( 0x200000, REGION_USER1, 0 ) /* v30 main cpu */
 	ROM_LOAD16_BYTE("prg1",   0x000000, 0x80000, CRC(3c7d9410) SHA1(25f2121b6c2be73f11263934266901ed5d64d2ee) )
 	ROM_LOAD16_BYTE("prg2",   0x000001, 0x80000, CRC(6cba032d) SHA1(bf5d488cd578fff09e62e3650efdee7658033e3f) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* 64k code for sound Z80 */
 	ROM_LOAD( "sound",  0x000000, 0x10000, CRC(7ec1fbc3) SHA1(48299d6530f641b18764cc49e283c347d0918a47) )
 
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x020000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD16_BYTE( "fix1",	0x000000,	0x010000,	CRC(0c4895b0) SHA1(f595dbe5a19edb8a06ea60105ee26b95db4a2619) )
 	ROM_LOAD16_BYTE( "fix2",	0x000001,	0x010000,	CRC(07d8e387) SHA1(52f54a6a4830592784cdf643a5f255aa3db53e50) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	ROM_LOAD( "back-1",   0x000000, 0x100000, CRC(8b7f9219) SHA1(3412b6f8a4fe245e521ddcf185a53f2f4520eb57) )
 	ROM_LOAD( "back-2",   0x100000, 0x080000, CRC(ce61c952) SHA1(52a843c8ba428b121fab933dd3b313b2894d80ac) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) (diff encrypt to raiden2? ) */
 	ROM_LOAD32_WORD( "obj-1",  0x000000, 0x200000, CRC(45be8029) SHA1(adc164f9dede9a86b96a4d709e9cba7d2ad0e564) )
 	ROM_LOAD32_WORD( "obj-2",  0x000002, 0x200000, CRC(cb61c19d) SHA1(151a2ce9c32f3321a974819e9b165dddc31c8153) )
 
-	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "6.pcm", 0x00000, 0x40000,  CRC(48be32b1) SHA1(969d2191a3c46871ee8bf93088b3cecce3eccf0c) )
 
-	ROM_REGION( 0x100000, "oki2", ROMREGION_ERASEFF )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND2, ROMREGION_ERASEFF )	/* ADPCM samples */
 ROM_END
 
 
@@ -1834,115 +1880,42 @@ Notes
 
 
 ROM_START( r2dx_v33 )
-	ROM_REGION( 0x400000, "maincpu", 0 ) /* v33 main cpu */
+	ROM_REGION( 0x400000, REGION_CPU1, 0 ) /* v33 main cpu */
 	ROM_LOAD("prg.223",   0x000000, 0x400000, CRC(b3dbcf98) SHA1(30d6ec2090531c8c579dff74c4898889902d7d87) )
 
-	ROM_REGION( 0x20000, "cpu1", ROMREGION_ERASE00 ) /* 64k code for sound Z80 */
+	ROM_REGION( 0x20000, REGION_CPU2, ROMREGION_ERASE00 ) /* 64k code for sound Z80 */
 	/* nothing?  no z80*/
 
-	ROM_REGION( 0x040000, "gfx1", 0 ) /* chars */
+	ROM_REGION( 0x040000, REGION_GFX1, ROMREGION_DISPOSE ) /* chars */
 	ROM_LOAD( "fix.613",	0x000000,	0x040000,	CRC(3da27e39) SHA1(3d446990bf36dd0a3f8fadb68b15bed54904c8b5) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* background gfx */
 	ROM_LOAD( "bg.612",   0x000000, 0x400000, CRC(162c61e9) SHA1(bd0a6a29804b84196ba6bf3402e9f30a25da9269) )
 
-	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (encrypted) */
+	ROM_REGION( 0x800000, REGION_GFX3, ROMREGION_DISPOSE ) /* sprite gfx (encrypted) */
 	ROM_LOAD32_WORD( "obj1.724",  0x000000, 0x400000, CRC(7d218985) SHA1(777241a533defcbea3d7e735f309478d260bad52) )
 	ROM_LOAD32_WORD( "obj2.725",  0x000002, 0x400000, CRC(b09434d9) SHA1(da75252b7693ab791fece4c10b8a4910edb76c88) )
 
-	ROM_REGION( 0x100000, "oki", 0 )	/* ADPCM samples */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )	/* ADPCM samples */
 	ROM_LOAD( "pcm.099", 0x00000, 0x100000, CRC(97ca2907) SHA1(bfe8189300cf72089d0beaeab8b1a0a1a4f0a5b6) )
 
-	ROM_REGION( 0x40000, "user2", 0 )	/* COPDX */
+	ROM_REGION( 0x40000, REGION_USER2, 0 )	/* COPDX */
 	ROM_LOAD( "copx_d3.357",   0x00000, 0x20000, CRC(fa2cf3ad) SHA1(13eee40704d3333874b6e3da9ee7d969c6dc662a) )
 ROM_END
 
-/*
-
-X Se Dae Quiz
-Seibu/Dream Island, 1995
-
-This game runs on a Zero Team PCB
-
-PCB Layout
-ZERO TEAM-V2 SEIBU KAIHATSU INC.
-|----------------------------------------|
-|LA4460 YM2151 M6295 9  Z80    Y         |
-|HB-46A1 YM3014 SEI150 8                 |
-|VOL      6116     6116  28.6362MHz 6116 |
-|                  6116   SEI251    6116 |
-|J HB-2                            62256 |
-|A                  OBJ-2  OBJ-1   62256 |
-|M                                 62256 |
-|M      SW1(8) PAL    1      3     62256 |
-|A             PAL    4      2  SEI1000  |
-|   SW2(8)     6264                      |
-|          PAL 6264          X           |
-|   SW3(8)       SEI0200  5    D71011    |
-|         7     BG-1      6         V30  |
-|----------------------------------------|
-Notes:
-      PCB is identical to standard Zero Team PCB
-      with the following differences....
-      1. X - location for COPX ROM, not populated
-      2. Y - location for battery, not populated
-      3. NEC V30 and NEC D71011 are located on a sub board and
-         the surface-mounted V30 (UPD70116) is not populated
-      4. ROM7 is located in a 8M-DIP42 to 4M-DIP40 adapter and is a 27C4002 EPROM
-      5. ROM8 has the top 4 pins hanging out of the DIP28 socket and is a 27C1001
-         EPROM. Pins 30,31 & 32 are tied together and pin 2 is tied to the SEI150
-         with a wire.
-*/
-
-ROM_START( xsedae )
-	ROM_REGION( 0x200000, "user1", 0 ) /* v30 main cpu */
-	ROM_LOAD32_BYTE("1.u024",   0x000000, 0x40000, CRC(185437f9) SHA1(e46950b6a549d11dc57105dd7d9cb512a8ecbe70) )
-	ROM_LOAD32_BYTE("3.u023",   0x000002, 0x40000, CRC(293fd6c1) SHA1(8b1a231f4bedbf9c0f347330e13fdf092b9888b4) )
-	ROM_LOAD32_BYTE("2.u025",   0x000001, 0x40000, CRC(a2b052df) SHA1(e8bf9ab3d5d4e601ea9386e1f2d4e017b025407e) )
-	ROM_LOAD32_BYTE("4.u026",   0x000003, 0x40000, CRC(5adf20bf) SHA1(42a0bb5a460c656675b2c432c043fc61a9049276) )
-
-	ROM_REGION( 0x40000, "user2", ROMREGION_ERASEFF )	/* COPDX */
-	/* Not populated */
-
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* 64k code for sound Z80 */
-	ROM_LOAD( "8.u1110",  0x000000, 0x20000, CRC(2dc2f81a) SHA1(0f6605042e0e295b4256b43dbdf5d53daebe1a9a) )
-
-	ROM_REGION( 0x020000, "gfx1", 0 ) /* chars */
-	ROM_LOAD16_BYTE( "5.u077",	0x000000,	0x010000, CRC(478deced) SHA1(88cd72cb76bbc1c4255c3dfae4b9a10af9b050b2) )
- 	ROM_LOAD16_BYTE( "6.u072",	0x000001,	0x010000, CRC(a788402d) SHA1(8a1ac4760cf75cd2e32c1d15f36ad15cce3d411b) )
-
- 	ROM_REGION( 0x400000, "gfx2", 0 ) /* background gfx */
- 	ROM_LOAD( "bg-1.u075",   0x000000, 0x100000, CRC(ac087560) SHA1(b6473b20c55ec090961cfc46a024b3c5b707ec25) )
- 	ROM_LOAD( "7.u0714",     0x100000, 0x080000, CRC(296105dc) SHA1(c2b80d681646f504b03c2dde13e37b1d820f82d2) )
-
- 	ROM_REGION( 0x800000, "gfx3", 0 ) /* sprite gfx (not encrypted) */
- 	ROM_LOAD32_WORD( "obj-1.u0811",  0x000000, 0x100000, CRC(e65f1b4e) SHA1(b04be9af41ce868e64071715252c4ff228891cf0) )
- 	ROM_LOAD32_WORD( "obj-2.u082",   0x000002, 0x100000, CRC(e753e7ad) SHA1(643ab39ac1b7df686a16b1ed6fdcb686720ca8e8) )
-
- 	ROM_REGION( 0x100000, "oki1", 0 )	/* ADPCM samples */
- 	ROM_LOAD( "9.u105", 0x00000, 0x40000, CRC(a7a0c5f9) SHA1(7882681ac152642aa4f859071f195842068b214b) )
-
- 	ROM_REGION( 0x100000, "oki2", ROMREGION_ERASEFF )	/* ADPCM samples */
-ROM_END
 
 static DRIVER_INIT (raiden2)
 {
 	/* wrong , there must be some banking this just stops it crashing */
-	UINT8 *RAM = memory_region(machine, "user1");
+	UINT8 *RAM = memory_region(REGION_USER1);
 
-	memory_set_bankptr(machine, 1,&RAM[0x100000]);
-	memory_set_bankptr(machine, 2,&RAM[0x040000]);
+	memory_set_bankptr(1,&RAM[0x100000]);
+	memory_set_bankptr(2,&RAM[0x040000]);
 
-	raiden2_decrypt_sprites(machine);
+	raiden2_decrypt_sprites();
 }
 
-static DRIVER_INIT (xsedae)
-{
-	/* wrong , there must be some banking this just stops it crashing */
-	UINT8 *RAM = memory_region(machine, "user1");
-	memory_set_bankptr(machine, 1,&RAM[0x100000]);
-	memory_set_bankptr(machine, 2,&RAM[0x040000]);
-}
+
 
 
 static const UINT8 r2_v33_default_eeprom_type1[32] =
@@ -1954,15 +1927,15 @@ static const UINT8 r2_v33_default_eeprom_type1[32] =
 static NVRAM_HANDLER( rdx_v33 )
 {
 	if (read_or_write)
-		eeprom_save(file);
+		EEPROM_save(file);
 	else
 	{
-		eeprom_init(machine, &eeprom_interface_93C46);
+		EEPROM_init(&eeprom_interface_93C46);
 
-		if (file) eeprom_load(file);
+		if (file) EEPROM_load(file);
 		else
 		{
-			eeprom_set_data(r2_v33_default_eeprom_type1,32);
+			EEPROM_set_data(r2_v33_default_eeprom_type1,32);
 		}
 	}
 }
@@ -1972,9 +1945,9 @@ static WRITE16_HANDLER( rdx_v33_eeprom_w )
 {
 	if (ACCESSING_BITS_0_7)
 	{
-		eeprom_set_clock_line((data & 0x10) ? ASSERT_LINE : CLEAR_LINE);
-		eeprom_write_bit(data & 0x20);
-		eeprom_set_cs_line((data & 0x08) ? CLEAR_LINE : ASSERT_LINE);
+		EEPROM_set_clock_line((data & 0x10) ? ASSERT_LINE : CLEAR_LINE);
+		EEPROM_write_bit(data & 0x20);
+		EEPROM_set_cs_line((data & 0x08) ? CLEAR_LINE : ASSERT_LINE);
 
 		if (data&0xc7) logerror("eeprom_w extra bits used %04x\n",data);
 	}
@@ -1986,7 +1959,7 @@ static WRITE16_HANDLER( rdx_v33_eeprom_w )
 
 static READ16_HANDLER( rdx_v33_eeprom_r )
 {
-	return input_port_read(space->machine, "SYSTEM");
+	return input_port_read_indexed(machine, 0) | (EEPROM_read_bit()<<4);
 }
 
 
@@ -2002,17 +1975,15 @@ static WRITE16_HANDLER( mcu_prog_w2 )
 {
 	mcu_prog[mcu_prog_offs*2+1] = data;
 
-/* Uncommented until actively worked on
-    {
-        FILE *fp;
-        fp=fopen("rdx_v33.dmp", "w+b");
-        if (fp)
-        {
-            fwrite(mcu_prog, 0x400, 2, fp);
-            fclose(fp);
-        }
-    }
-*/
+	{
+		FILE *fp;
+		fp=fopen("rdx_v33.dmp", "w+b");
+		if (fp)
+		{
+			fwrite(mcu_prog, 0x400, 2, fp);
+			fclose(fp);
+		}
+	}
 }
 
 static WRITE16_HANDLER( mcu_prog_offs_w )
@@ -2022,8 +1993,19 @@ static WRITE16_HANDLER( mcu_prog_offs_w )
 
 static READ16_HANDLER( r2_playerin_r )
 {
-	return input_port_read(space->machine, "INPUT");
+	return input_port_read_indexed(machine, 1);
 }
+static READ16_HANDLER( rdx_v33_oki_r )
+{
+	return OKIM6295_status_0_r(machine,0);
+}
+
+static WRITE16_HANDLER( rdx_v33_oki_w )
+{
+	if (ACCESSING_BITS_0_7) OKIM6295_data_0_w(machine, 0, data & 0x00ff);
+	if (ACCESSING_BITS_8_15) logerror("rdx_v33_oki_w MSB %04x\n",data);
+}
+
 static READ16_HANDLER( rdx_v33_unknown_r )
 {
 	return 0x00;
@@ -2055,8 +2037,8 @@ static ADDRESS_MAP_START( rdx_v33_map, ADDRESS_SPACE_PROGRAM, 16 )
 
 	AM_RANGE(0x006b0, 0x006b1) AM_WRITE(mcu_prog_w)
 	AM_RANGE(0x006b2, 0x006b3) AM_WRITE(mcu_prog_w2)
-	AM_RANGE(0x006b4, 0x006b5) AM_WRITENOP
-	AM_RANGE(0x006b6, 0x006b7) AM_WRITENOP
+	AM_RANGE(0x006b4, 0x006b5) AM_WRITE(SMH_NOP)
+	AM_RANGE(0x006b6, 0x006b7) AM_WRITE(SMH_NOP)
 
 	AM_RANGE(0x006bc, 0x006bd) AM_WRITE(mcu_prog_offs_w)
 
@@ -2073,7 +2055,7 @@ static ADDRESS_MAP_START( rdx_v33_map, ADDRESS_SPACE_PROGRAM, 16 )
 
 	AM_RANGE(0x00762, 0x00763) AM_READ(rdx_v33_unknown2_r)
 
-	AM_RANGE(0x00780, 0x00781) AM_DEVREADWRITE8("oki", okim6295_r, okim6295_w, 0x00ff) // single OKI chip on this version
+	AM_RANGE(0x00780, 0x00781) AM_READWRITE(rdx_v33_oki_r, rdx_v33_oki_w) // single OKI chip on this version
 
 	AM_RANGE(0x00800, 0x0087f) AM_RAM // copies eeprom here?
 	AM_RANGE(0x00880, 0x0bfff) AM_RAM
@@ -2105,20 +2087,22 @@ static ADDRESS_MAP_START( rdx_v33_map, ADDRESS_SPACE_PROGRAM, 16 )
 ADDRESS_MAP_END
 
 
+
+
 static INPUT_PORTS_START( rdx_v33 )
-   PORT_START("SYSTEM")
+   PORT_START
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_SERVICE1 )
 	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x0010, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
+	PORT_BIT( 0x0010, IP_ACTIVE_HIGH, IPT_SPECIAL ) 	/* 0x0010 = eeprom */
 	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_DIPNAME( 0x0040, 0x0040, "Test Mode" )
-	PORT_DIPSETTING(      0x0040, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0040, DEF_STR( Off ))
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
 	PORT_BIT( 0xff80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("INPUT")
+	PORT_START
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(1)
@@ -2144,27 +2128,21 @@ INPUT_PORTS_END
 
 static INTERRUPT_GEN( rdx_v33_interrupt )
 {
-	cpu_set_input_line_and_vector(device, 0, HOLD_LINE, 0xc0/4);	/* VBL */
+	cpunum_set_input_line_and_vector(machine, cpu_getactivecpu(), 0, HOLD_LINE, 0xc0/4);	/* VBL */
 	logerror("VSYNC\n");
-}
-
-static MACHINE_RESET( rdx_v33 )
-{
-	common_reset();
 }
 
 static MACHINE_DRIVER_START( rdx_v33 )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", V33, 32000000/2 ) // ?
-	MDRV_CPU_PROGRAM_MAP(rdx_v33_map)
-	MDRV_CPU_VBLANK_INT("screen", rdx_v33_interrupt)
+	MDRV_CPU_ADD(V33, 32000000/2 ) // ?
+	MDRV_CPU_PROGRAM_MAP(rdx_v33_map, 0)
+	MDRV_CPU_VBLANK_INT("main", rdx_v33_interrupt)
 
-	MDRV_MACHINE_RESET(rdx_v33)
 	MDRV_NVRAM_HANDLER(rdx_v33)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -2180,8 +2158,8 @@ static MACHINE_DRIVER_START( rdx_v33 )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki", OKIM6295, 1000000)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // clock frequency & pin 7 not verified
+	MDRV_SOUND_ADD(OKIM6295, 1000000)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high) // clock frequency & pin 7 not verified
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -2189,23 +2167,22 @@ MACHINE_DRIVER_END
 
 static DRIVER_INIT(rdx_v33)
 {
-	UINT8 *prg = memory_region(machine, "maincpu");
-	memory_set_bankptr(machine, 1,&prg[0x020000]);
-	memory_set_bankptr(machine, 2,&prg[0x030000]);
-	memory_set_bankptr(machine, 3,&prg[0x040000]);
-	memory_set_bankptr(machine, 4,&prg[0x050000]);
-	memory_set_bankptr(machine, 5,&prg[0x060000]);
-	memory_set_bankptr(machine, 6,&prg[0x070000]);
-	memory_set_bankptr(machine, 7,&prg[0x080000]);
-	memory_set_bankptr(machine, 8,&prg[0x090000]);
-	memory_set_bankptr(machine, 9,&prg[0x0a0000]);
-	memory_set_bankptr(machine, 10,&prg[0x0b0000]);
-	memory_set_bankptr(machine, 11,&prg[0x0c0000]);
-	memory_set_bankptr(machine, 12,&prg[0x0d0000]);
-	memory_set_bankptr(machine, 13,&prg[0x0e0000]);
-	memory_set_bankptr(machine, 14,&prg[0x0f0000]);
+	memory_set_bankptr(1,&memory_region(REGION_CPU1)[0x020000]);
+	memory_set_bankptr(2,&memory_region(REGION_CPU1)[0x030000]);
+	memory_set_bankptr(3,&memory_region(REGION_CPU1)[0x040000]);
+	memory_set_bankptr(4,&memory_region(REGION_CPU1)[0x050000]);
+	memory_set_bankptr(5,&memory_region(REGION_CPU1)[0x060000]);
+	memory_set_bankptr(6,&memory_region(REGION_CPU1)[0x070000]);
+	memory_set_bankptr(7,&memory_region(REGION_CPU1)[0x080000]);
+	memory_set_bankptr(8,&memory_region(REGION_CPU1)[0x090000]);
+	memory_set_bankptr(9,&memory_region(REGION_CPU1)[0x0a0000]);
+	memory_set_bankptr(10,&memory_region(REGION_CPU1)[0x0b0000]);
+	memory_set_bankptr(11,&memory_region(REGION_CPU1)[0x0c0000]);
+	memory_set_bankptr(12,&memory_region(REGION_CPU1)[0x0d0000]);
+	memory_set_bankptr(13,&memory_region(REGION_CPU1)[0x0e0000]);
+	memory_set_bankptr(14,&memory_region(REGION_CPU1)[0x0f0000]);
 
-	raiden2_decrypt_sprites(machine);
+	raiden2_decrypt_sprites();
 }
 
 
@@ -2219,15 +2196,13 @@ GAME( 1993, raiden2d, raiden2, raiden2,  raiden2,  raiden2,  ROT270, "Seibu Kaih
 GAME( 1993, raiden2e, raiden2, raiden2,  raiden2,  raiden2,  ROT270, "Seibu Kaihatsu", "Raiden 2 (set 6, Easy Version)", GAME_NOT_WORKING|GAME_NO_SOUND)
 GAME( 1993, raiden2f, raiden2, raiden2,  raiden2,  raiden2,  ROT270, "Seibu Kaihatsu", "Raiden 2 (set 7)", GAME_NOT_WORKING|GAME_NO_SOUND)
 GAME( 1993, raidndx,  0,       raiden2,  raidendx, raiden2,  ROT270, "Seibu Kaihatsu", "Raiden DX (set 1)", GAME_NOT_WORKING|GAME_NO_SOUND)
+GAME( 1993, raidndxa, raidndx, raiden2,  raidendx, raiden2,  ROT270, "Seibu Kaihatsu", "Raiden DX (set 2)", GAME_NOT_WORKING|GAME_NO_SOUND)
 GAME( 1993, raidndxm, raidndx, raiden2,  raidendx, raiden2,  ROT270, "Seibu Kaihatsu", "Raiden DX (Metrotainment license)", GAME_NOT_WORKING|GAME_NO_SOUND)
 GAME( 1993, raidndxj, raidndx, raiden2,  raidendx, raiden2,  ROT270, "Seibu Kaihatsu", "Raiden DX (Japan)", GAME_NOT_WORKING|GAME_NO_SOUND)
-GAME( 1993, raidndxt, raidndx, raiden2,  raidendx, raiden2,  ROT270, "Seibu Kaihatsu", "Raiden DX (Tuning license)", GAME_NOT_WORKING|GAME_NO_SOUND)
 GAME( 1993, zeroteam, 0,       raiden2,  raiden2,  raiden2,  ROT0,   "Seibu Kaihatsu", "Zero Team (set 1)", GAME_NOT_WORKING|GAME_NO_SOUND)
-GAME( 1993, zeroteama,zeroteam,raiden2,  raiden2,  raiden2,  ROT0,   "Seibu Kaihatsu", "Zero Team (set 2)", GAME_NOT_WORKING|GAME_NO_SOUND)
-GAME( 1993, zeroteamb,zeroteam,raiden2,  raiden2,  raiden2,  ROT0,   "Seibu Kaihatsu", "Zero Team (set 3)", GAME_NOT_WORKING|GAME_NO_SOUND)
-GAME( 1993, zeroteamc,zeroteam,raiden2,  raiden2,  raiden2,  ROT0,   "Seibu Kaihatsu", "Zero Team (set 4)", GAME_NOT_WORKING|GAME_NO_SOUND)
-GAME( 1993, zeroteams,zeroteam,raiden2,  raiden2,  raiden2,  ROT0,   "Seibu Kaihatsu", "Zero Team Selection", GAME_NOT_WORKING|GAME_NO_SOUND)
-GAME( 1995, xsedae,   0,       raiden2,  raiden2,  xsedae,   ROT0,   "Dream Island",   "X Se Dae Quiz", GAME_NOT_WORKING|GAME_NO_SOUND)
+GAME( 1993, zeroteaa, zeroteam,raiden2,  raiden2,  raiden2,  ROT0,   "Seibu Kaihatsu", "Zero Team (set 2)", GAME_NOT_WORKING|GAME_NO_SOUND)
+GAME( 1993, zeroteab, zeroteam,raiden2,  raiden2,  raiden2,  ROT0,   "Seibu Kaihatsu", "Zero Team (set 3)", GAME_NOT_WORKING|GAME_NO_SOUND)
+GAME( 1993, zerotsel, zeroteam,raiden2,  raiden2,  raiden2,  ROT0,   "Seibu Kaihatsu", "Zero Team Selection", GAME_NOT_WORKING|GAME_NO_SOUND)
 
 // 'V33 system type_b' - uses V33 CPU, COPX-D3 external protection rom, but still has the proper sound system
 GAME( 1993, nzerotea, zeroteam,raiden2,  raiden2,  raiden2,  ROT0,   "Seibu Kaihatsu", "New Zero Team", GAME_NOT_WORKING|GAME_NO_SOUND) // this uses a v33 and COPD3

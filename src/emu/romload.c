@@ -16,17 +16,10 @@
 #include "harddisk.h"
 #include "config.h"
 #include "ui.h"
+#include "deprecat.h"
 
 
-#define LOG_LOAD 0
-#define LOG(x) do { if (LOG_LOAD) debugload x; } while(0)
-
-
-/***************************************************************************
-    CONSTANTS
-***************************************************************************/
-
-#define TEMPBUFFER_MAX_SIZE		(1024 * 1024 * 1024)
+//#define LOG_LOAD
 
 
 
@@ -38,7 +31,6 @@ typedef struct _open_chd open_chd;
 struct _open_chd
 {
 	open_chd *			next;					/* pointer to next in the list */
-	const char *		region;					/* disk region we came from */
 	chd_file *			origchd;				/* handle to the original CHD */
 	mame_file *			origfile;				/* file handle to the original CHD file */
 	chd_file *			diffchd;				/* handle to the diff CHD */
@@ -46,29 +38,20 @@ struct _open_chd
 };
 
 
-typedef struct _romload_private rom_load_data;
-struct _romload_private
-{
-	running_machine *machine;			/* machine object where needed */
-	int				system_bios;		/* the system BIOS we wish to load */
 
-	int				warnings;			/* warning count during processing */
-	int				errors;				/* error count during processing */
+/***************************************************************************
+    GLOBAL VARIABLES
+***************************************************************************/
 
-	int				romsloaded;			/* current ROMs loaded count */
-	int				romstotal;			/* total number of ROMs to read */
-	UINT32			romsloadedsize;		/* total size of ROMs loaded so far */
-	UINT32			romstotalsize;		/* total size of ROMs to read */
+/* disks */
+static open_chd *chd_list;
+static open_chd **chd_list_tailptr;
 
-	mame_file *		file;				/* current file */
-	open_chd *		chd_list;			/* disks */
-	open_chd **		chd_list_tailptr;
+/* system BIOS */
+static int system_bios;
 
-	UINT8 *			regionbase;			/* base of current region */
-	UINT32			regionlength;		/* length of current region */
+static int total_rom_load_warnings;
 
-	astring *		errorstring;		/* error string */
-};
 
 
 /***************************************************************************
@@ -83,53 +66,13 @@ static void rom_exit(running_machine *machine);
     HARD DISK HANDLING
 ***************************************************************************/
 
-/*-------------------------------------------------
-    get_disk_handle - return a pointer to the
-    CHD file associated with the given region
--------------------------------------------------*/
-
-chd_file *get_disk_handle(running_machine *machine, const char *region)
+chd_file *get_disk_handle(int diskindex)
 {
 	open_chd *curdisk;
-
-	for (curdisk = machine->romload_data->chd_list; curdisk != NULL; curdisk = curdisk->next)
-		if (strcmp(curdisk->region, region) == 0)
-			return (curdisk->diffchd != NULL) ? curdisk->diffchd : curdisk->origchd;
+	for (curdisk = chd_list; curdisk != NULL && diskindex-- != 0; curdisk = curdisk->next) ;
+	if (curdisk != NULL)
+		return (curdisk->diffchd != NULL) ? curdisk->diffchd : curdisk->origchd;
 	return NULL;
-}
-
-
-/*-------------------------------------------------
-    add_disk_handle - add a disk to the to the
-    list of CHD files
--------------------------------------------------*/
-
-static void add_disk_handle(running_machine *machine, open_chd *chd)
-{
-	romload_private *romload_data = machine->romload_data;
-
-	*romload_data->chd_list_tailptr = auto_alloc(machine, open_chd);
-	**romload_data->chd_list_tailptr = *chd;
-	romload_data->chd_list_tailptr = &(*romload_data->chd_list_tailptr)->next;
-}
-
-
-/*-------------------------------------------------
-    set_disk_handle - set a pointer to the CHD
-    file associated with the given region
--------------------------------------------------*/
-
-void set_disk_handle(running_machine *machine, const char *region, mame_file *file, chd_file *chdfile)
-{
-	open_chd chd = { 0 };
-
-	/* note the region we are in */
-	chd.region = region;
-	chd.origchd = chdfile;
-	chd.origfile = file;
-
-	/* we're okay, add to the list of disks */
-	add_disk_handle(machine, &chd);
 }
 
 
@@ -139,83 +82,13 @@ void set_disk_handle(running_machine *machine, const char *region, mame_file *fi
 ***************************************************************************/
 
 /*-------------------------------------------------
-    rom_source_is_gamedrv - return TRUE if the
-    given rom_source refers to the game driver
-    itself
--------------------------------------------------*/
-
-int rom_source_is_gamedrv(const game_driver *drv, const rom_source *source)
-{
-	return ((const game_driver *)source == drv);
-}
-
-
-/*-------------------------------------------------
-    rom_first_source - return pointer to first ROM
-    source
--------------------------------------------------*/
-
-const rom_source *rom_first_source(const game_driver *drv, const machine_config *config)
-{
-	const device_config *device;
-
-	/* if the driver has a ROM pointer, that's what we want */
-	if (drv->rom != NULL)
-		return (rom_source *)drv;
-
-	/* otherwise, look through devices */
-	if (config != NULL)
-		for (device = config->devicelist; device != NULL; device = device->next)
-		{
-			const rom_entry *devromp = (const rom_entry *)device_get_info_ptr(device, DEVINFO_PTR_ROM_REGION);
-			if (devromp != NULL)
-				return (rom_source *)device;
-		}
-	return NULL;
-}
-
-
-/*-------------------------------------------------
-    rom_next_source - return pointer to next ROM
-    source
--------------------------------------------------*/
-
-const rom_source *rom_next_source(const game_driver *drv, const machine_config *config, const rom_source *previous)
-{
-	const device_config *device;
-
-	/* if the previous was the driver, we want the first device */
-	if (rom_source_is_gamedrv(drv, previous))
-		device = (config != NULL) ? config->devicelist : NULL;
-	else
-		device = ((const device_config *)previous)->next;
-
-	/* look for further devices with ROM definitions */
-	for ( ; device != NULL; device = device->next)
-	{
-		const rom_entry *devromp = (const rom_entry *)device_get_info_ptr(device, DEVINFO_PTR_ROM_REGION);
-		if (devromp != NULL)
-			return (rom_source *)device;
-	}
-	return NULL;
-}
-
-
-/*-------------------------------------------------
     rom_first_region - return pointer to first ROM
     region
 -------------------------------------------------*/
 
-const rom_entry *rom_first_region(const game_driver *drv, const rom_source *source)
+const rom_entry *rom_first_region(const game_driver *drv)
 {
-	const rom_entry *romp;
-
-	if (source == NULL || rom_source_is_gamedrv(drv, source))
-		romp = drv->rom;
-	else
-		romp = (const rom_entry *)device_get_info_ptr((const device_config *)source, DEVINFO_PTR_ROM_REGION);
-
-	return (romp != NULL && !ROMENTRY_ISEND(romp)) ? romp : NULL;
+	return (drv->rom != NULL && !ROMENTRY_ISEND(drv->rom)) ? drv->rom : NULL;
 }
 
 
@@ -262,48 +135,25 @@ const rom_entry *rom_next_file(const rom_entry *romp)
 
 
 /*-------------------------------------------------
-    rom_region_name - return the appropriate name
-    for a rom region
+    rom_first_chunk - return pointer to first ROM
+    chunk
 -------------------------------------------------*/
 
-astring *rom_region_name(astring *result, const game_driver *drv, const rom_source *source, const rom_entry *romp)
+const rom_entry *rom_first_chunk(const rom_entry *romp)
 {
-	if (rom_source_is_gamedrv(drv, source))
-		astring_cpyc(result, ROMREGION_GETTAG(romp));
-	else
-	{
-		const device_config *device = (const device_config *)source;
-		astring_printf(result, "%s:%s", device->tag, ROMREGION_GETTAG(romp));
-	}
-	return result;
+	return (ROMENTRY_ISFILE(romp)) ? romp : NULL;
 }
 
 
 /*-------------------------------------------------
-    rom_file_size - return the expected size of a
-    file given the ROM description
+    rom_next_chunk - return pointer to next ROM
+    chunk
 -------------------------------------------------*/
 
-UINT32 rom_file_size(const rom_entry *romp)
+const rom_entry *rom_next_chunk(const rom_entry *romp)
 {
-	UINT32 maxlength = 0;
-
-	/* loop until we run out of reloads */
-	do
-	{
-		UINT32 curlength;
-
-		/* loop until we run out of continues/ignores */
-		curlength = ROM_GETLENGTH(romp++);
-		while (ROMENTRY_ISCONTINUE(romp) || ROMENTRY_ISIGNORE(romp))
-			curlength += ROM_GETLENGTH(romp++);
-
-		/* track the maximum length */
-		maxlength = MAX(maxlength, curlength);
-	}
-	while (ROMENTRY_ISRELOAD(romp));
-
-	return maxlength;
+	romp++;
+	return (ROMENTRY_ISCONTINUE(romp) || ROMENTRY_ISIGNORE(romp)) ? romp : NULL;
 }
 
 
@@ -313,6 +163,7 @@ UINT32 rom_file_size(const rom_entry *romp)
 
 static void CLIB_DECL ATTR_PRINTF(1,2) debugload(const char *string, ...)
 {
+#ifdef LOG_LOAD
 	static int opened;
 	va_list arg;
 	FILE *f;
@@ -325,6 +176,7 @@ static void CLIB_DECL ATTR_PRINTF(1,2) debugload(const char *string, ...)
 		va_end(arg);
 		fclose(f);
 	}
+#endif
 }
 
 
@@ -333,53 +185,44 @@ static void CLIB_DECL ATTR_PRINTF(1,2) debugload(const char *string, ...)
     from SystemBios structure and OPTION_BIOS
 -------------------------------------------------*/
 
-static void determine_bios_rom(rom_load_data *romdata)
+static int determine_bios_rom(rom_load_data *romdata, const rom_entry *romp)
 {
 	const char *specbios = options_get_string(mame_options(), OPTION_BIOS);
-	const char *defaultname = NULL;
 	const rom_entry *rom;
-	int default_no = 1;
 	int bios_count = 0;
-
-	romdata->system_bios = 0;
-
-	/* first determine the default BIOS name */
-	for (rom = romdata->machine->gamedrv->rom; !ROMENTRY_ISEND(rom); rom++)
-		if (ROMENTRY_ISDEFAULT_BIOS(rom))
-			defaultname = ROM_GETNAME(rom);
+	int bios_no = 0;
 
 	/* look for a BIOS with a matching name */
-	for (rom = romdata->machine->gamedrv->rom; !ROMENTRY_ISEND(rom); rom++)
+	for (rom = romp; !ROMENTRY_ISEND(rom); rom++)
 		if (ROMENTRY_ISSYSTEM_BIOS(rom))
 		{
-			const char *biosname = ROM_GETNAME(rom);
+			const char *biosname = ROM_GETHASHDATA(rom);
 			int bios_flags = ROM_GETBIOSFLAGS(rom);
-			char bios_number[20];
+			char bios_number[3];
 
 			/* Allow '-bios n' to still be used */
 			sprintf(bios_number, "%d", bios_flags - 1);
 			if (strcmp(bios_number, specbios) == 0 || strcmp(biosname, specbios) == 0)
-				romdata->system_bios = bios_flags;
-			if (defaultname != NULL && strcmp(biosname, defaultname) == 0)
-				default_no = bios_flags;
+				bios_no = bios_flags;
 			bios_count++;
 		}
 
 	/* if none found, use the default */
-	if (romdata->system_bios == 0 && bios_count > 0)
+	if (bios_no == 0 && bios_count > 0)
 	{
 		/* if we got neither an empty string nor 'default' then warn the user */
-		if (specbios[0] != 0 && strcmp(specbios, "default") != 0 && romdata != NULL)
+		if (specbios[0] != 0 && strcmp(specbios, "default") != 0)
 		{
-			astring_catprintf(romdata->errorstring, "%s: invalid bios\n", specbios);
+			sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s: invalid bios\n", specbios);
 			romdata->warnings++;
 		}
 
 		/* set to default */
-		romdata->system_bios = default_no;
+		bios_no = 1;
 	}
 
-	LOG(("Using System BIOS: %d\n", romdata->system_bios));
+	debugload("Using System BIOS: %d\n", bios_no);
+	return bios_no;
 }
 
 
@@ -388,24 +231,22 @@ static void determine_bios_rom(rom_load_data *romdata)
     that will need to be loaded
 -------------------------------------------------*/
 
-static void count_roms(rom_load_data *romdata)
+static int count_roms(const rom_entry *romp)
 {
 	const rom_entry *region, *rom;
-	const rom_source *source;
-
-	/* start with 0 */
-	romdata->romstotal = 0;
-	romdata->romstotalsize = 0;
+	int count = 0;
 
 	/* loop over regions, then over files */
-	for (source = rom_first_source(romdata->machine->gamedrv, romdata->machine->config); source != NULL; source = rom_next_source(romdata->machine->gamedrv, romdata->machine->config, source))
-		for (region = rom_first_region(romdata->machine->gamedrv, source); region != NULL; region = rom_next_region(region))
-			for (rom = rom_first_file(region); rom != NULL; rom = rom_next_file(rom))
-				if (ROM_GETBIOSFLAGS(rom) == 0 || ROM_GETBIOSFLAGS(rom) == romdata->system_bios)
-				{
-					romdata->romstotal++;
-					romdata->romstotalsize += rom_file_size(rom);
-				}
+	for (region = romp; region; region = rom_next_region(region))
+		for (rom = rom_first_file(region); rom; rom = rom_next_file(rom))
+		{
+			int bios_flags = ROM_GETBIOSFLAGS(rom);
+			if (!bios_flags || (bios_flags == system_bios)) /* alternate bios sets */
+				count++;
+		}
+
+	/* return the total count */
+	return count;
 }
 
 
@@ -414,10 +255,10 @@ static void count_roms(rom_load_data *romdata)
     random data
 -------------------------------------------------*/
 
-static void fill_random(running_machine *machine, UINT8 *base, UINT32 length)
+static void fill_random(UINT8 *base, UINT32 length)
 {
 	while (length--)
-		*base++ = mame_rand(machine);
+		*base++ = mame_rand(Machine);
 }
 
 
@@ -431,21 +272,21 @@ static void handle_missing_file(rom_load_data *romdata, const rom_entry *romp)
 	/* optional files are okay */
 	if (ROM_ISOPTIONAL(romp))
 	{
-		astring_catprintf(romdata->errorstring, "OPTIONAL %s NOT FOUND\n", ROM_GETNAME(romp));
+		sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "OPTIONAL %s NOT FOUND\n", ROM_GETNAME(romp));
 		romdata->warnings++;
 	}
 
 	/* no good dumps are okay */
 	else if (ROM_NOGOODDUMP(romp))
 	{
-		astring_catprintf(romdata->errorstring, "%s NOT FOUND (NO GOOD DUMP KNOWN)\n", ROM_GETNAME(romp));
+		sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s NOT FOUND (NO GOOD DUMP KNOWN)\n", ROM_GETNAME(romp));
 		romdata->warnings++;
 	}
 
 	/* anything else is bad */
 	else
 	{
-		astring_catprintf(romdata->errorstring, "%s NOT FOUND\n", ROM_GETNAME(romp));
+		sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s NOT FOUND\n", ROM_GETNAME(romp));
 		romdata->errors++;
 	}
 }
@@ -457,7 +298,7 @@ static void handle_missing_file(rom_load_data *romdata, const rom_entry *romp)
     correct checksums for a given ROM
 -------------------------------------------------*/
 
-static void dump_wrong_and_correct_checksums(rom_load_data *romdata, const char *hash, const char *acthash)
+static void dump_wrong_and_correct_checksums(rom_load_data* romdata, const char* hash, const char* acthash)
 {
 	unsigned i;
 	char chksum[256];
@@ -467,13 +308,13 @@ static void dump_wrong_and_correct_checksums(rom_load_data *romdata, const char 
 	found_functions = hash_data_used_functions(hash) & hash_data_used_functions(acthash);
 
 	hash_data_print(hash, found_functions, chksum);
-	astring_catprintf(romdata->errorstring, "    EXPECTED: %s\n", chksum);
+	sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "    EXPECTED: %s\n", chksum);
 
 	/* We dump informations only of the functions for which MAME provided
         a correct checksum. Other functions we might have calculated are
         useless here */
 	hash_data_print(acthash, found_functions, chksum);
-	astring_catprintf(romdata->errorstring, "       FOUND: %s\n", chksum);
+	sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "       FOUND: %s\n", chksum);
 
 	/* For debugging purposes, we check if the checksums available in the
        driver are correctly specified or not. This can be done by checking
@@ -490,7 +331,7 @@ static void dump_wrong_and_correct_checksums(rom_load_data *romdata, const char 
 		for (i = 0; i < HASH_NUM_FUNCTIONS; i++)
 			if (wrong_functions & (1 << i))
 			{
-				astring_catprintf(romdata->errorstring,
+				sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)],
 					"\tInvalid %s checksum treated as 0 (check leading zeros)\n",
 					hash_function_name(1 << i));
 
@@ -505,13 +346,13 @@ static void dump_wrong_and_correct_checksums(rom_load_data *romdata, const char 
     and hash signatures of a file
 -------------------------------------------------*/
 
-static void verify_length_and_hash(rom_load_data *romdata, const char *name, UINT32 explength, const char *hash)
+static void verify_length_and_hash(rom_load_data *romdata, const char *name, UINT32 explength, const char* hash)
 {
 	UINT32 actlength;
 	const char* acthash;
 
 	/* we've already complained if there is no file */
-	if (romdata->file == NULL)
+	if (!romdata->file)
 		return;
 
 	/* get the length and CRC from the file */
@@ -521,21 +362,21 @@ static void verify_length_and_hash(rom_load_data *romdata, const char *name, UIN
 	/* verify length */
 	if (explength != actlength)
 	{
-		astring_catprintf(romdata->errorstring, "%s WRONG LENGTH (expected: %08x found: %08x)\n", name, explength, actlength);
+		sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s WRONG LENGTH (expected: %08x found: %08x)\n", name, explength, actlength);
 		romdata->warnings++;
 	}
 
 	/* If there is no good dump known, write it */
 	if (hash_data_has_info(hash, HASH_INFO_NO_DUMP))
 	{
-			astring_catprintf(romdata->errorstring, "%s NO GOOD DUMP KNOWN\n", name);
+			sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s NO GOOD DUMP KNOWN\n", name);
 		romdata->warnings++;
 	}
 	/* verify checksums */
 	else if (!hash_data_is_equal(hash, acthash, 0))
 	{
 		/* otherwise, it's just bad */
-		astring_catprintf(romdata->errorstring, "%s WRONG CHECKSUMS:\n", name);
+		sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s WRONG CHECKSUMS:\n", name);
 
 		dump_wrong_and_correct_checksums(romdata, hash, acthash);
 
@@ -544,7 +385,7 @@ static void verify_length_and_hash(rom_load_data *romdata, const char *name, UIN
 	/* If it matches, but it is actually a bad dump, write it */
 	else if (hash_data_has_info(hash, HASH_INFO_BAD_DUMP))
 	{
-		astring_catprintf(romdata->errorstring, "%s ROM NEEDS REDUMP\n",name);
+		sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s ROM NEEDS REDUMP\n",name);
 		romdata->warnings++;
 	}
 }
@@ -555,16 +396,16 @@ static void verify_length_and_hash(rom_load_data *romdata, const char *name, UIN
     messages about ROM loading to the user
 -------------------------------------------------*/
 
-static void display_loading_rom_message(rom_load_data *romdata, const char *name)
+static void display_loading_rom_message(const char *name, rom_load_data *romdata)
 {
 	char buffer[200];
 
 	if (name != NULL)
-		sprintf(buffer, "Loading (%d%%)", (UINT32)(100 * (UINT64)romdata->romsloadedsize / (UINT64)romdata->romstotalsize));
+		sprintf(buffer, "Loading (%d%%)", 100 * romdata->romsloaded / romdata->romstotal);
 	else
 		sprintf(buffer, "Loading Complete");
 
-	ui_set_startup_text(romdata->machine, buffer, FALSE);
+	ui_set_startup_text(Machine, buffer, FALSE);
 }
 
 
@@ -575,32 +416,28 @@ static void display_loading_rom_message(rom_load_data *romdata, const char *name
 
 static void display_rom_load_results(rom_load_data *romdata)
 {
+	int region;
+
 	/* final status display */
-	display_loading_rom_message(romdata, NULL);
+	display_loading_rom_message(NULL, romdata);
 
 	/* if we had errors, they are fatal */
 	if (romdata->errors != 0)
 	{
-		const char *rgntag, *nextrgntag;
-
 		/* clean up any regions */
-		for (rgntag = memory_region_next(romdata->machine, NULL); rgntag != NULL; rgntag = nextrgntag)
-		{
-			nextrgntag = memory_region_next(romdata->machine, rgntag);
-			memory_region_free(romdata->machine, rgntag);
-		}
+		for (region = 0; region < MAX_MEMORY_REGIONS; region++)
+			free_memory_region(Machine, region);
 
 		/* create the error message and exit fatally */
-		mame_printf_error("%s", astring_c(romdata->errorstring));
-		astring_free(romdata->errorstring);
-		fatalerror_exitcode(romdata->machine, MAMERR_MISSING_FILES, "ERROR: required files are missing, the "GAMENOUN" cannot be run.");
+		strcat(romdata->errorbuf, "ERROR: required files are missing, the game cannot be run.");
+		fatalerror_exitcode(MAMERR_MISSING_FILES, "%s", romdata->errorbuf);
 	}
 
 	/* if we had warnings, output them, but continue */
 	if (romdata->warnings)
 	{
-		astring_catc(romdata->errorstring, "WARNING: the "GAMENOUN" might not run correctly.");
-		mame_printf_warning("%s\n", astring_c(romdata->errorstring));
+		strcat(romdata->errorbuf, "WARNING: the game might not run correctly.");
+		mame_printf_warning("%s\n", romdata->errorbuf);
 	}
 }
 
@@ -610,31 +447,45 @@ static void display_rom_load_results(rom_load_data *romdata)
     byte swapping and inverting data as necessary
 -------------------------------------------------*/
 
-static void region_post_process(rom_load_data *romdata, const char *rgntag)
+static void region_post_process(rom_load_data *romdata, const rom_entry *regiondata)
 {
-	UINT32 regionlength = memory_region_length(romdata->machine, rgntag);
-	UINT32 regionflags = memory_region_flags(romdata->machine, rgntag);
-	UINT8 *regionbase = memory_region(romdata->machine, rgntag);
-	int endianness = ((regionflags & ROMREGION_ENDIANMASK) == ROMREGION_LE) ? ENDIANNESS_LITTLE : ENDIANNESS_BIG;
-	int datawidth = 1 << ((regionflags & ROMREGION_WIDTHMASK) >> 8);
+	int type = ROMREGION_GETTYPE(regiondata);
+	int datawidth = ROMREGION_GETWIDTH(regiondata) / 8;
+	int littleendian = ROMREGION_ISLITTLEENDIAN(regiondata);
 	UINT8 *base;
 	int i, j;
 
-	LOG(("+ datawidth=%d little=%d\n", datawidth, endianness == ENDIANNESS_LITTLE));
+	debugload("+ datawidth=%d little=%d\n", datawidth, littleendian);
+
+	/* if this is a CPU region, override with the CPU width and endianness */
+	if (type >= REGION_CPU1 && type < REGION_CPU1 + MAX_CPU)
+	{
+		cpu_type cputype = Machine->config->cpu[type - REGION_CPU1].type;
+		if (cputype != CPU_DUMMY)
+		{
+			datawidth = cputype_databus_width(cputype, ADDRESS_SPACE_PROGRAM) / 8;
+			littleendian = (cputype_endianness(cputype) == CPU_IS_LE);
+			debugload("+ CPU region #%d: datawidth=%d little=%d\n", type - REGION_CPU1, datawidth, littleendian);
+		}
+	}
 
 	/* if the region is inverted, do that now */
-	if (regionflags & ROMREGION_INVERTMASK)
+	if (ROMREGION_ISINVERTED(regiondata))
 	{
-		LOG(("+ Inverting region\n"));
-		for (i = 0, base = regionbase; i < regionlength; i++)
+		debugload("+ Inverting region\n");
+		for (i = 0, base = romdata->regionbase; i < romdata->regionlength; i++)
 			*base++ ^= 0xff;
 	}
 
 	/* swap the endianness if we need to */
-	if (datawidth > 1 && endianness != ENDIANNESS_NATIVE)
+#ifdef LSB_FIRST
+	if (datawidth > 1 && !littleendian)
+#else
+	if (datawidth > 1 && littleendian)
+#endif
 	{
-		LOG(("+ Byte swapping region\n"));
-		for (i = 0, base = regionbase; i < regionlength; i += datawidth)
+		debugload("+ Byte swapping region\n");
+		for (i = 0, base = romdata->regionbase; i < romdata->regionlength; i += datawidth)
 		{
 			UINT8 temp[8];
 			memcpy(temp, base, datawidth);
@@ -650,51 +501,35 @@ static void region_post_process(rom_load_data *romdata, const char *rgntag)
     up the parent and loading by checksum
 -------------------------------------------------*/
 
-static int open_rom_file(rom_load_data *romdata, const char *regiontag, const rom_entry *romp)
+static int open_rom_file(rom_load_data *romdata, const rom_entry *romp)
 {
 	file_error filerr = FILERR_NOT_FOUND;
-	UINT32 romsize = rom_file_size(romp);
 	const game_driver *drv;
-	int has_crc = FALSE;
-	UINT8 crcbytes[4];
-	UINT32 crc = 0;
+
+	++romdata->romsloaded;
 
 	/* update status display */
-	display_loading_rom_message(romdata, ROM_GETNAME(romp));
+	display_loading_rom_message(ROM_GETNAME(romp), romdata);
 
-	/* extract CRC to use for searching */
-	has_crc = hash_data_extract_binary_checksum(ROM_GETHASHDATA(romp), HASH_CRC, crcbytes);
-	if (has_crc)
-		crc = (crcbytes[0] << 24) | (crcbytes[1] << 16) | (crcbytes[2] << 8) | crcbytes[3];
-
-	/* attempt reading up the chain through the parents. It automatically also
+	/* Attempt reading up the chain through the parents. It automatically also
        attempts any kind of load by checksum supported by the archives. */
 	romdata->file = NULL;
-	for (drv = romdata->machine->gamedrv; romdata->file == NULL && drv != NULL; drv = driver_get_clone(drv))
-		if (drv->name != NULL && *drv->name != 0)
+	for (drv = Machine->gamedrv; !romdata->file && drv; drv = driver_get_clone(drv))
+		if (drv->name && *drv->name)
 		{
-			astring *fname = astring_assemble_3(astring_alloc(), drv->name, PATH_SEPARATOR, ROM_GETNAME(romp));
-			if (has_crc)
+			UINT8 crcs[4];
+			astring *fname;
+
+			fname = astring_assemble_3(astring_alloc(), drv->name, PATH_SEPARATOR, ROM_GETNAME(romp));
+			if (hash_data_extract_binary_checksum(ROM_GETHASHDATA(romp), HASH_CRC, crcs))
+			{
+				UINT32 crc = (crcs[0] << 24) | (crcs[1] << 16) | (crcs[2] << 8) | crcs[3];
 				filerr = mame_fopen_crc(SEARCHPATH_ROM, astring_c(fname), crc, OPEN_FLAG_READ, &romdata->file);
+			}
 			else
 				filerr = mame_fopen(SEARCHPATH_ROM, astring_c(fname), OPEN_FLAG_READ, &romdata->file);
 			astring_free(fname);
 		}
-
-	/* if the region is load by name, load the ROM from there */
-	if (romdata->file == NULL && regiontag != NULL)
-	{
-		astring *fname = astring_assemble_3(astring_alloc(), regiontag, PATH_SEPARATOR, ROM_GETNAME(romp));
-		if (has_crc)
-			filerr = mame_fopen_crc(SEARCHPATH_ROM, astring_c(fname), crc, OPEN_FLAG_READ, &romdata->file);
-		else
-			filerr = mame_fopen(SEARCHPATH_ROM, astring_c(fname), OPEN_FLAG_READ, &romdata->file);
-		astring_free(fname);
-	}
-
-	/* update counters */
-	romdata->romsloaded++;
-	romdata->romsloadedsize += romsize;
 
 	/* return the result */
 	return (filerr == FILERR_NONE);
@@ -709,12 +544,12 @@ static int open_rom_file(rom_load_data *romdata, const char *regiontag, const ro
 static int rom_fread(rom_load_data *romdata, UINT8 *buffer, int length)
 {
 	/* files just pass through */
-	if (romdata->file != NULL)
+	if (romdata->file)
 		return mame_fread(romdata->file, buffer, length);
 
 	/* otherwise, fill with randomness */
 	else
-		fill_random(romdata->machine, buffer, length);
+		fill_random(buffer, length);
 
 	return length;
 }
@@ -735,11 +570,9 @@ static int read_rom_data(rom_load_data *romdata, const rom_entry *romp)
 	int reversed = ROM_ISREVERSED(romp);
 	int numgroups = (numbytes + groupsize - 1) / groupsize;
 	UINT8 *base = romdata->regionbase + ROM_GETOFFSET(romp);
-	UINT32 tempbufsize;
-	UINT8 *tempbuf;
 	int i;
 
-	LOG(("Loading ROM data: offs=%X len=%X mask=%02X group=%d skip=%d reverse=%d\n", ROM_GETOFFSET(romp), numbytes, datamask, groupsize, skip, reversed));
+	debugload("Loading ROM data: offs=%X len=%X mask=%02X group=%d skip=%d reverse=%d\n", ROM_GETOFFSET(romp), numbytes, datamask, groupsize, skip, reversed);
 
 	/* make sure the length was an even multiple of the group size */
 	if (numbytes % groupsize != 0)
@@ -757,28 +590,21 @@ static int read_rom_data(rom_load_data *romdata, const rom_entry *romp)
 	if (datamask == 0xff && (groupsize == 1 || !reversed) && skip == 0)
 		return rom_fread(romdata, base, numbytes);
 
-	/* use a temporary buffer for complex loads */
-	tempbufsize = MIN(TEMPBUFFER_MAX_SIZE, numbytes);
-	tempbuf = alloc_array_or_die(UINT8, tempbufsize);
-
 	/* chunky reads for complex loads */
 	skip += groupsize;
-	while (numbytes > 0)
+	while (numbytes)
 	{
-		int evengroupcount = (tempbufsize / groupsize) * groupsize;
+		int evengroupcount = (sizeof(romdata->tempbuf) / groupsize) * groupsize;
 		int bytesleft = (numbytes > evengroupcount) ? evengroupcount : numbytes;
-		UINT8 *bufptr = tempbuf;
+		UINT8 *bufptr = romdata->tempbuf;
 
 		/* read as much as we can */
-		LOG(("  Reading %X bytes into buffer\n", bytesleft));
-		if (rom_fread(romdata, bufptr, bytesleft) != bytesleft)
-		{
-			free(tempbuf);
+		debugload("  Reading %X bytes into buffer\n", bytesleft);
+		if (rom_fread(romdata, romdata->tempbuf, bytesleft) != bytesleft)
 			return 0;
-		}
 		numbytes -= bytesleft;
 
-		LOG(("  Copying to %p\n", base));
+		debugload("  Copying to %p\n", base);
 
 		/* unmasked cases */
 		if (datamask == 0xff)
@@ -834,9 +660,7 @@ static int read_rom_data(rom_load_data *romdata, const rom_entry *romp)
 				}
 		}
 	}
-	free(tempbuf);
-
-	LOG(("  All done\n"));
+	debugload("  All done\n");
 	return ROM_GETLENGTH(romp);
 }
 
@@ -870,7 +694,7 @@ static void fill_rom_data(rom_load_data *romdata, const rom_entry *romp)
 static void copy_rom_data(rom_load_data *romdata, const rom_entry *romp)
 {
 	UINT8 *base = romdata->regionbase + ROM_GETOFFSET(romp);
-	const char *srcrgntag = ROM_GETNAME(romp);
+	int srcregion = ROM_GETFLAGS(romp) >> 24;
 	UINT32 numbytes = ROM_GETLENGTH(romp);
 	UINT32 srcoffs = (FPTR)ROM_GETHASHDATA(romp);  /* srcoffset in place of hashdata */
 	UINT8 *srcbase;
@@ -884,12 +708,12 @@ static void copy_rom_data(rom_load_data *romdata, const rom_entry *romp)
 		fatalerror("Error in RomModule definition: COPY has an invalid length\n");
 
 	/* make sure the source was valid */
-	srcbase = memory_region(romdata->machine, srcrgntag);
-	if (srcbase == NULL)
+	srcbase = memory_region(srcregion);
+	if (!srcbase)
 		fatalerror("Error in RomModule definition: COPY from an invalid region\n");
 
 	/* make sure we find within the region space */
-	if (srcoffs + numbytes > memory_region_length(romdata->machine, srcrgntag))
+	if (srcoffs + numbytes > memory_region_length(srcregion))
 		fatalerror("Error in RomModule definition: COPY out of source memory region space\n");
 
 	/* fill the data */
@@ -902,7 +726,7 @@ static void copy_rom_data(rom_load_data *romdata, const rom_entry *romp)
     for a region
 -------------------------------------------------*/
 
-static void process_rom_entries(rom_load_data *romdata, const char *regiontag, const rom_entry *romp)
+static void process_rom_entries(rom_load_data *romdata, const rom_entry *romp)
 {
 	UINT32 lastflags = 0;
 
@@ -932,60 +756,67 @@ static void process_rom_entries(rom_load_data *romdata, const char *regiontag, c
 		/* handle files */
 		else if (ROMENTRY_ISFILE(romp))
 		{
-			int irrelevantbios = (ROM_GETBIOSFLAGS(romp) != 0 && ROM_GETBIOSFLAGS(romp) != romdata->system_bios);
-			const rom_entry *baserom = romp;
-			int explength = 0;
-
-			/* open the file if it is a non-BIOS or matches the current BIOS */
-			LOG(("Opening ROM file: %s\n", ROM_GETNAME(romp)));
-			if (!irrelevantbios && !open_rom_file(romdata, regiontag, romp))
-				handle_missing_file(romdata, romp);
-
-			/* loop until we run out of reloads */
-			do
+			int bios_flags = ROM_GETBIOSFLAGS(romp);
+			if (!bios_flags || (bios_flags == system_bios)) /* alternate bios sets */
 			{
-				/* loop until we run out of continues/ignores */
+				const rom_entry *baserom = romp;
+				int explength = 0;
+
+				/* open the file */
+				debugload("Opening ROM file: %s\n", ROM_GETNAME(romp));
+				if (!open_rom_file(romdata, romp))
+					handle_missing_file(romdata, romp);
+
+				/* loop until we run out of reloads */
 				do
 				{
-					rom_entry modified_romp = *romp++;
-					int readresult;
+					/* loop until we run out of continues/ignores */
+					do
+					{
+						rom_entry modified_romp = *romp++;
+						int readresult;
 
-					/* handle flag inheritance */
-					if (!ROM_INHERITSFLAGS(&modified_romp))
-						lastflags = modified_romp._flags;
-					else
-						modified_romp._flags = (modified_romp._flags & ~ROM_INHERITEDFLAGS) | lastflags;
+						/* handle flag inheritance */
+						if (!ROM_INHERITSFLAGS(&modified_romp))
+							lastflags = modified_romp._flags;
+						else
+							modified_romp._flags = (modified_romp._flags & ~ROM_INHERITEDFLAGS) | lastflags;
 
-					explength += ROM_GETLENGTH(&modified_romp);
+						explength += ROM_GETLENGTH(&modified_romp);
 
-					/* attempt to read using the modified entry */
-					if (!ROMENTRY_ISIGNORE(&modified_romp) && !irrelevantbios)
-						readresult = read_rom_data(romdata, &modified_romp);
+						/* attempt to read using the modified entry */
+						if (!ROMENTRY_ISIGNORE(&modified_romp))
+							readresult = read_rom_data(romdata, &modified_romp);
+					}
+					while (ROMENTRY_ISCONTINUE(romp) || ROMENTRY_ISIGNORE(romp));
+
+					/* if this was the first use of this file, verify the length and CRC */
+					if (baserom)
+					{
+						debugload("Verifying length (%X) and checksums\n", explength);
+						verify_length_and_hash(romdata, ROM_GETNAME(baserom), explength, ROM_GETHASHDATA(baserom));
+						debugload("Verify finished\n");
+					}
+
+					/* reseek to the start and clear the baserom so we don't reverify */
+					if (romdata->file)
+						mame_fseek(romdata->file, 0, SEEK_SET);
+					baserom = NULL;
+					explength = 0;
 				}
-				while (ROMENTRY_ISCONTINUE(romp) || ROMENTRY_ISIGNORE(romp));
+				while (ROMENTRY_ISRELOAD(romp));
 
-				/* if this was the first use of this file, verify the length and CRC */
-				if (baserom)
+				/* close the file */
+				if (romdata->file)
 				{
-					LOG(("Verifying length (%X) and checksums\n", explength));
-					verify_length_and_hash(romdata, ROM_GETNAME(baserom), explength, ROM_GETHASHDATA(baserom));
-					LOG(("Verify finished\n"));
+					debugload("Closing ROM file\n");
+					mame_fclose(romdata->file);
+					romdata->file = NULL;
 				}
-
-				/* reseek to the start and clear the baserom so we don't reverify */
-				if (romdata->file != NULL)
-					mame_fseek(romdata->file, 0, SEEK_SET);
-				baserom = NULL;
-				explength = 0;
 			}
-			while (ROMENTRY_ISRELOAD(romp));
-
-			/* close the file */
-			if (romdata->file != NULL)
+			else
 			{
-				LOG(("Closing ROM file\n"));
-				mame_fclose(romdata->file);
-				romdata->file = NULL;
+				romp++; /* skip over file */
 			}
 		}
 		else
@@ -997,7 +828,7 @@ static void process_rom_entries(rom_load_data *romdata, const char *regiontag, c
 
 
 /*-------------------------------------------------
-    open_disk_image - open a disk image, searching
+    open_disk_image - open a DISK image, searching
     up the parent and loading by checksum
 -------------------------------------------------*/
 
@@ -1008,16 +839,14 @@ chd_error open_disk_image(const game_driver *gamedrv, const rom_entry *romp, mam
 
 
 /*-------------------------------------------------
-    open_disk_image_options - open a disk image,
-    searching up the parent and loading by
-    checksum
+    open_disk_image_options - open a DISK image, searching
+    up the parent and loading by checksum
 -------------------------------------------------*/
 
 chd_error open_disk_image_options(core_options *options, const game_driver *gamedrv, const rom_entry *romp, mame_file **image_file, chd_file **image_chd)
 {
 	const game_driver *drv, *searchdrv;
 	const rom_entry *region, *rom;
-	const rom_source *source;
 	file_error filerr;
 	chd_error err;
 
@@ -1029,13 +858,6 @@ chd_error open_disk_image_options(core_options *options, const game_driver *game
 	for (searchdrv = gamedrv; searchdrv != NULL && filerr != FILERR_NONE; searchdrv = driver_get_clone(searchdrv))
 	{
 		astring *fname = astring_assemble_4(astring_alloc(), searchdrv->name, PATH_SEPARATOR, ROM_GETNAME(romp), ".chd");
-		filerr = mame_fopen_options(options, SEARCHPATH_IMAGE, astring_c(fname), OPEN_FLAG_READ, image_file);
-		astring_free(fname);
-	}
-
-	if (filerr != FILERR_NONE)
-	{
-		astring *fname = astring_assemble_2(astring_alloc(), ROM_GETNAME(romp), ".chd");
 		filerr = mame_fopen_options(options, SEARCHPATH_IMAGE, astring_c(fname), OPEN_FLAG_READ, image_file);
 		astring_free(fname);
 	}
@@ -1058,44 +880,36 @@ chd_error open_disk_image_options(core_options *options, const game_driver *game
 	/* otherwise, look at our parents for a CHD with an identical checksum */
 	/* and try to open that */
 	for (drv = gamedrv; drv != NULL; drv = driver_get_clone(drv))
-		for (source = rom_first_source(drv, NULL); source != NULL; source = rom_next_source(drv, NULL, source))
-			for (region = rom_first_region(drv, source); region != NULL; region = rom_next_region(region))
-				if (ROMREGION_ISDISKDATA(region))
-					for (rom = rom_first_file(region); rom != NULL; rom = rom_next_file(rom))
+		for (region = rom_first_region(drv); region != NULL; region = rom_next_region(region))
+			if (ROMREGION_ISDISKDATA(region))
+				for (rom = rom_first_file(region); rom != NULL; rom = rom_next_file(rom))
 
-						/* look for a differing name but with the same hash data */
-						if (strcmp(ROM_GETNAME(romp), ROM_GETNAME(rom)) != 0 &&
-							hash_data_is_equal(ROM_GETHASHDATA(romp), ROM_GETHASHDATA(rom), 0))
+					/* look for a differing name but with the same hash data */
+					if (strcmp(ROM_GETNAME(romp), ROM_GETNAME(rom)) != 0 &&
+						hash_data_is_equal(ROM_GETHASHDATA(romp), ROM_GETHASHDATA(rom), 0))
+					{
+						/* attempt to open the properly named file, scanning up through parent directories */
+						filerr = FILERR_NOT_FOUND;
+						for (searchdrv = drv; searchdrv != NULL && filerr != FILERR_NONE; searchdrv = driver_get_clone(searchdrv))
 						{
-							/* attempt to open the properly named file, scanning up through parent directories */
-							filerr = FILERR_NOT_FOUND;
-							for (searchdrv = drv; searchdrv != NULL && filerr != FILERR_NONE; searchdrv = driver_get_clone(searchdrv))
-							{
-								astring *fname = astring_assemble_4(astring_alloc(), searchdrv->name, PATH_SEPARATOR, ROM_GETNAME(rom), ".chd");
-								filerr = mame_fopen_options(options, SEARCHPATH_IMAGE, astring_c(fname), OPEN_FLAG_READ, image_file);
-								astring_free(fname);
-							}
-
-							if (filerr != FILERR_NONE)
-							{
-								astring *fname = astring_assemble_2(astring_alloc(), ROM_GETNAME(rom), ".chd");
-								filerr = mame_fopen_options(options, SEARCHPATH_IMAGE, astring_c(fname), OPEN_FLAG_READ, image_file);
-								astring_free(fname);
-							}
-
-							/* did the file open succeed? */
-							if (filerr == FILERR_NONE)
-							{
-								/* try to open the CHD */
-								err = chd_open_file(mame_core_file(*image_file), CHD_OPEN_READ, NULL, image_chd);
-								if (err == CHDERR_NONE)
-									return err;
-
-								/* close the file on failure */
-								mame_fclose(*image_file);
-								*image_file = NULL;
-							}
+							astring *fname = astring_assemble_4(astring_alloc(), searchdrv->name, PATH_SEPARATOR, ROM_GETNAME(rom), ".chd");
+							filerr = mame_fopen_options(options, SEARCHPATH_IMAGE, astring_c(fname), OPEN_FLAG_READ, image_file);
+							astring_free(fname);
 						}
+
+						/* did the file open succeed? */
+						if (filerr == FILERR_NONE)
+						{
+							/* try to open the CHD */
+							err = chd_open_file(mame_core_file(*image_file), CHD_OPEN_READ, NULL, image_chd);
+							if (err == CHDERR_NONE)
+								return err;
+
+							/* close the file on failure */
+							mame_fclose(*image_file);
+							*image_file = NULL;
+						}
+					}
 
 	return err;
 }
@@ -1115,12 +929,12 @@ static chd_error open_disk_diff(const game_driver *drv, const rom_entry *romp, c
 	*diff_chd = NULL;
 
 	/* try to open the diff */
-	LOG(("Opening differencing image file: %s\n", astring_c(fname)));
+	debugload("Opening differencing image file: %s\n", astring_c(fname));
 	filerr = mame_fopen(SEARCHPATH_IMAGE_DIFF, astring_c(fname), OPEN_FLAG_READ | OPEN_FLAG_WRITE, diff_file);
 	if (filerr != FILERR_NONE)
 	{
 		/* didn't work; try creating it instead */
-		LOG(("Creating differencing image: %s\n", astring_c(fname)));
+		debugload("Creating differencing image: %s\n", astring_c(fname));
 		filerr = mame_fopen(SEARCHPATH_IMAGE_DIFF, astring_c(fname), OPEN_FLAG_READ | OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS, diff_file);
 		if (filerr != FILERR_NONE)
 		{
@@ -1134,7 +948,7 @@ static chd_error open_disk_diff(const game_driver *drv, const rom_entry *romp, c
 			goto done;
 	}
 
-	LOG(("Opening differencing image file: %s\n", astring_c(fname)));
+	debugload("Opening differencing image file: %s\n", astring_c(fname));
 	err = chd_open_file(mame_core_file(*diff_file), CHD_OPEN_READWRITE, source, diff_chd);
 	if (err != CHDERR_NONE)
 		goto done;
@@ -1155,12 +969,10 @@ done:
     for a region
 -------------------------------------------------*/
 
-static void process_disk_entries(rom_load_data *romdata, const char *regiontag, const rom_entry *romp)
+static void process_disk_entries(rom_load_data *romdata, const rom_entry *romp)
 {
-	astring *filename = astring_alloc();
-
 	/* loop until we hit the end of this region */
-	for ( ; !ROMENTRY_ISREGIONEND(romp); romp++)
+	while (!ROMENTRY_ISREGIONEND(romp))
 	{
 		/* handle files */
 		if (ROMENTRY_ISFILE(romp))
@@ -1168,47 +980,46 @@ static void process_disk_entries(rom_load_data *romdata, const char *regiontag, 
 			char acthash[HASH_BUF_SIZE];
 			open_chd chd = { 0 };
 			chd_header header;
+			astring *filename;
 			chd_error err;
 
-			/* note the region we are in */
-			chd.region = regiontag;
-
 			/* make the filename of the source */
-			filename = astring_assemble_2(filename, ROM_GETNAME(romp), ".chd");
+			filename = astring_assemble_2(astring_alloc(), ROM_GETNAME(romp), ".chd");
 
 			/* first open the source drive */
-			LOG(("Opening disk image: %s\n", astring_c(filename)));
-			err = open_disk_image(romdata->machine->gamedrv, romp, &chd.origfile, &chd.origchd);
+			debugload("Opening disk image: %s\n", astring_c(filename));
+			err = open_disk_image(Machine->gamedrv, romp, &chd.origfile, &chd.origchd);
 			if (err != CHDERR_NONE)
 			{
-				if (err == CHDERR_FILE_NOT_FOUND)
-					astring_catprintf(romdata->errorstring, "%s NOT FOUND\n", astring_c(filename));
+				if (err == CHDERR_UNSUPPORTED_VERSION)
+					sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s UNSUPPORTED CHD VERSION\n", astring_c(filename));
 				else
-					astring_catprintf(romdata->errorstring, "%s CHD ERROR: %s\n", astring_c(filename), chd_error_string(err));
+					sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s NOT FOUND\n", astring_c(filename));
 
 				/* if this is NO_DUMP, keep going, though the system may not be able to handle it */
-				if (hash_data_has_info(ROM_GETHASHDATA(romp), HASH_INFO_NO_DUMP) || DISK_ISOPTIONAL(romp))
+				if (hash_data_has_info(ROM_GETHASHDATA(romp), HASH_INFO_NO_DUMP))
 					romdata->warnings++;
 				else
 					romdata->errors++;
-				continue;
+				goto next;
 			}
 
 			/* get the header and extract the MD5/SHA1 */
 			header = *chd_get_header(chd.origchd);
 			hash_data_clear(acthash);
+			hash_data_insert_binary_checksum(acthash, HASH_MD5, header.md5);
 			hash_data_insert_binary_checksum(acthash, HASH_SHA1, header.sha1);
 
-			/* verify the hash */
+			/* verify the MD5 */
 			if (!hash_data_is_equal(ROM_GETHASHDATA(romp), acthash, 0))
 			{
-				astring_catprintf(romdata->errorstring, "%s WRONG CHECKSUMS:\n", astring_c(filename));
+				sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s WRONG CHECKSUMS:\n", astring_c(filename));
 				dump_wrong_and_correct_checksums(romdata, ROM_GETHASHDATA(romp), acthash);
 				romdata->warnings++;
 			}
 			else if (hash_data_has_info(ROM_GETHASHDATA(romp), HASH_INFO_BAD_DUMP))
 			{
-				astring_catprintf(romdata->errorstring, "%s CHD NEEDS REDUMP\n", astring_c(filename));
+				sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s CHD NEEDS REDUMP\n", astring_c(filename));
 				romdata->warnings++;
 			}
 
@@ -1216,156 +1027,119 @@ static void process_disk_entries(rom_load_data *romdata, const char *regiontag, 
 			if (!DISK_ISREADONLY(romp))
 			{
 				/* try to open or create the diff */
-				err = open_disk_diff(romdata->machine->gamedrv, romp, chd.origchd, &chd.difffile, &chd.diffchd);
+				err = open_disk_diff(Machine->gamedrv, romp, chd.origchd, &chd.difffile, &chd.diffchd);
 				if (err != CHDERR_NONE)
 				{
-					astring_catprintf(romdata->errorstring, "%s DIFF CHD ERROR: %s\n", astring_c(filename), chd_error_string(err));
+					if (err == CHDERR_UNSUPPORTED_VERSION)
+						sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s UNSUPPORTED CHD VERSION\n", astring_c(filename));
+					else
+						sprintf(&romdata->errorbuf[strlen(romdata->errorbuf)], "%s: CAN'T OPEN DIFF FILE\n", astring_c(filename));
 					romdata->errors++;
-					continue;
+					goto next;
 				}
 			}
 
 			/* we're okay, add to the list of disks */
-			LOG(("Assigning to handle %d\n", DISK_GETINDEX(romp)));
-			add_disk_handle(romdata->machine, &chd);
+			debugload("Assigning to handle %d\n", DISK_GETINDEX(romp));
+			*chd_list_tailptr = auto_malloc(sizeof(**chd_list_tailptr));
+			**chd_list_tailptr = chd;
+			chd_list_tailptr = &(*chd_list_tailptr)->next;
+next:
+			romp++;
+			astring_free(filename);
 		}
 	}
-	astring_free(filename);
 }
 
 
 /*-------------------------------------------------
-    normalize_flags_for_cpu - modify the region
-    flags for the given CPU index
+    rom_init - new, more flexible ROM
+    loading system
 -------------------------------------------------*/
 
-static UINT32 normalize_flags_for_cpu(running_machine *machine, UINT32 startflags, const char *rgntag)
+void rom_init(running_machine *machine, const rom_entry *romp)
 {
-	const device_config *device = cputag_get_cpu(machine, rgntag);
-	if (device != NULL)
-	{
-		int buswidth;
-
-		/* set the endianness */
-		startflags &= ~ROMREGION_ENDIANMASK;
-		if (cpu_get_endianness(device) == ENDIANNESS_LITTLE)
-			startflags |= ROMREGION_LE;
-		else
-			startflags |= ROMREGION_BE;
-
-		/* set the width */
-		startflags &= ~ROMREGION_WIDTHMASK;
-		buswidth = cpu_get_databus_width(device, ADDRESS_SPACE_PROGRAM);
-		if (buswidth <= 8)
-			startflags |= ROMREGION_8BIT;
-		else if (buswidth <= 16)
-			startflags |= ROMREGION_16BIT;
-		else if (buswidth <= 32)
-			startflags |= ROMREGION_32BIT;
-		else
-			startflags |= ROMREGION_64BIT;
-	}
-	return startflags;
-}
-
-
-/*-------------------------------------------------
-    process_region_list - process a region list
--------------------------------------------------*/
-
-static void process_region_list(rom_load_data *romdata)
-{
-	astring *regiontag = astring_alloc();
-	const rom_source *source;
+	const rom_entry *regionlist[REGION_MAX];
 	const rom_entry *region;
+	static rom_load_data romdata;
+	int regnum;
 
-	/* loop until we hit the end */
-	for (source = rom_first_source(romdata->machine->gamedrv, romdata->machine->config); source != NULL; source = rom_next_source(romdata->machine->gamedrv, romdata->machine->config, source))
-		for (region = rom_first_region(romdata->machine->gamedrv, source); region != NULL; region = rom_next_region(region))
-		{
-			UINT32 regionlength = ROMREGION_GETLENGTH(region);
-			UINT32 regionflags = ROMREGION_GETFLAGS(region);
-
-			rom_region_name(regiontag, romdata->machine->gamedrv, source, region);
-			LOG(("Processing region \"%s\" (length=%X)\n", astring_c(regiontag), regionlength));
-
-			/* the first entry must be a region */
-			assert(ROMENTRY_ISREGION(region));
-
-			/* if this is a CPU region, override with the CPU width and endianness */
-			if (cputag_get_cpu(romdata->machine, astring_c(regiontag)) != NULL)
-				regionflags = normalize_flags_for_cpu(romdata->machine, regionflags, astring_c(regiontag));
-
-			/* remember the base and length */
-			romdata->regionbase = memory_region_alloc(romdata->machine, astring_c(regiontag), regionlength, regionflags);
-			romdata->regionlength = regionlength;
-			LOG(("Allocated %X bytes @ %p\n", romdata->regionlength, romdata->regionbase));
-
-			/* clear the region if it's requested */
-			if (ROMREGION_ISERASE(region))
-				memset(romdata->regionbase, ROMREGION_GETERASEVAL(region), romdata->regionlength);
-
-			/* or if it's sufficiently small (<= 4MB) */
-			else if (romdata->regionlength <= 0x400000)
-				memset(romdata->regionbase, 0, romdata->regionlength);
-
-#ifdef MAME_DEBUG
-			/* if we're debugging, fill region with random data to catch errors */
-			else
-				fill_random(romdata->machine, romdata->regionbase, romdata->regionlength);
-#endif
-
-			/* now process the entries in the region */
-			if (ROMREGION_ISROMDATA(region))
-				process_rom_entries(romdata, ROMREGION_ISLOADBYNAME(region) ? ROMREGION_GETTAG(region) : NULL, region + 1);
-			else if (ROMREGION_ISDISKDATA(region))
-				process_disk_entries(romdata, ROMREGION_GETTAG(region), region + 1);
-		}
-
-	/* now go back and post-process all the regions */
-	for (source = rom_first_source(romdata->machine->gamedrv, romdata->machine->config); source != NULL; source = rom_next_source(romdata->machine->gamedrv, romdata->machine->config, source))
-		for (region = rom_first_region(romdata->machine->gamedrv, source); region != NULL; region = rom_next_region(region))
-			region_post_process(romdata, ROMREGION_GETTAG(region));
-
-	astring_free(regiontag);
-}
-
-
-/*-------------------------------------------------
-    rom_init - load the ROMs and open the disk
-    images associated with the given machine
--------------------------------------------------*/
-
-void rom_init(running_machine *machine)
-{
-	rom_load_data *romdata;
-
-	/* allocate private data */
-	machine->romload_data = romdata = auto_alloc_clear(machine, romload_private);
+	/* if no roms, bail */
+	if (romp == NULL)
+		return;
 
 	/* make sure we get called back on the way out */
 	add_exit_callback(machine, rom_exit);
 
+	/* reset the region list */
+	memset((void *)regionlist, 0, sizeof(regionlist));
+
 	/* reset the romdata struct */
-	romdata->machine = machine;
-	romdata->errorstring = astring_alloc();
+	memset(&romdata, 0, sizeof(romdata));
 
-	/* figure out which BIOS we are using */
-	determine_bios_rom(romdata);
+	/* determine the correct biosset to load based on OPTION_BIOS string */
+	system_bios = determine_bios_rom(&romdata, romp);
 
-	/* count the total number of ROMs */
-	count_roms(romdata);
+	romdata.romstotal = count_roms(romp);
 
 	/* reset the disk list */
-	romdata->chd_list = NULL;
-	romdata->chd_list_tailptr = &machine->romload_data->chd_list;
+	chd_list = NULL;
+	chd_list_tailptr = &chd_list;
 
-	/* process the ROM entries we were passed */
-	process_region_list(romdata);
+	/* loop until we hit the end */
+	for (region = romp, regnum = 0; region; region = rom_next_region(region), regnum++)
+	{
+		int regiontype = ROMREGION_GETTYPE(region);
+
+		debugload("Processing region %02X (length=%X)\n", regiontype, ROMREGION_GETLENGTH(region));
+
+		/* the first entry must be a region */
+		assert(ROMENTRY_ISREGION(region));
+
+		/* remember the base and length */
+		romdata.regionbase = new_memory_region(machine, regiontype, ROMREGION_GETLENGTH(region), ROMREGION_GETFLAGS(region));
+		romdata.regionlength = ROMREGION_GETLENGTH(region);
+		debugload("Allocated %X bytes @ %p\n", romdata.regionlength, romdata.regionbase);
+
+		/* clear the region if it's requested */
+		if (ROMREGION_ISERASE(region))
+			memset(romdata.regionbase, ROMREGION_GETERASEVAL(region), romdata.regionlength);
+
+		/* or if it's sufficiently small (<= 4MB) */
+		else if (romdata.regionlength <= 0x400000)
+			memset(romdata.regionbase, 0, romdata.regionlength);
+
+#ifdef MAME_DEBUG
+		/* if we're debugging, fill region with random data to catch errors */
+		else
+			fill_random(romdata.regionbase, romdata.regionlength);
+#endif
+
+		/* now process the entries in the region */
+		if (ROMREGION_ISROMDATA(region))
+			process_rom_entries(&romdata, region + 1);
+		else if (ROMREGION_ISDISKDATA(region))
+			process_disk_entries(&romdata, region + 1);
+
+		/* add this region to the list */
+		if (regiontype < REGION_MAX)
+			regionlist[regiontype] = region;
+	}
+
+	/* post-process the regions */
+	for (regnum = 0; regnum < REGION_MAX; regnum++)
+		if (regionlist[regnum])
+		{
+			debugload("Post-processing region %02X\n", regnum);
+			romdata.regionlength = memory_region_length(regnum);
+			romdata.regionbase = memory_region(regnum);
+			region_post_process(&romdata, regionlist[regnum]);
+		}
 
 	/* display the results and exit */
-	display_rom_load_results(romdata);
-	astring_free(romdata->errorstring);
+	total_rom_load_warnings = romdata.warnings;
+
+	display_rom_load_results(&romdata);
 }
 
 
@@ -1375,18 +1149,15 @@ void rom_init(running_machine *machine)
 
 static void rom_exit(running_machine *machine)
 {
-	const char *rgntag, *nextrgntag;
 	open_chd *curchd;
+	int i;
 
 	/* free the memory allocated for various regions */
-	for (rgntag = memory_region_next(machine, NULL); rgntag != NULL; rgntag = nextrgntag)
-	{
-		nextrgntag = memory_region_next(machine, rgntag);
-		memory_region_free(machine, rgntag);
-	}
+	for (i = 0; i < MAX_MEMORY_REGIONS; i++)
+		free_memory_region(machine, i);
 
 	/* close all hard drives */
-	for (curchd = machine->romload_data->chd_list; curchd != NULL; curchd = curchd->next)
+	for (curchd = chd_list; curchd != NULL; curchd = curchd->next)
 	{
 		if (curchd->diffchd != NULL)
 			chd_close(curchd->diffchd);
@@ -1400,12 +1171,7 @@ static void rom_exit(running_machine *machine)
 }
 
 
-/*-------------------------------------------------
-    rom_load_warnings - return the number of
-    warnings we generated
--------------------------------------------------*/
-
-int rom_load_warnings(running_machine *machine)
+int rom_load_warnings(void)
 {
-	return machine->romload_data->warnings;
+	return total_rom_load_warnings;
 }

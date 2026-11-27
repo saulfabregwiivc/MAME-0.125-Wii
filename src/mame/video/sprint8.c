@@ -128,8 +128,8 @@ VIDEO_START( sprint8 )
 	helper1 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	helper2 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	tilemap1 = tilemap_create(machine, get_tile_info1, tilemap_scan_rows, 16, 8, 32, 32);
-	tilemap2 = tilemap_create(machine, get_tile_info2, tilemap_scan_rows, 16, 8, 32, 32);
+	tilemap1 = tilemap_create(get_tile_info1, tilemap_scan_rows, 16, 8, 32, 32);
+	tilemap2 = tilemap_create(get_tile_info2, tilemap_scan_rows, 16, 8, 32, 32);
 
 	tilemap_set_scrolly(tilemap1, 0, +24);
 	tilemap_set_scrolly(tilemap2, 0, +24);
@@ -150,18 +150,19 @@ static void draw_sprites(running_machine *machine, bitmap_t* bitmap, const recta
 		if (code & 0x80)
 			x |= 0x100;
 
-		drawgfx_transpen(bitmap, cliprect, machine->gfx[2],
+		drawgfx(bitmap, machine->gfx[2],
 			code ^ 7,
 			i,
 			!(code & 0x10), !(code & 0x08),
-			496 - x, y - 31, 0);
+			496 - x, y - 31,
+			cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
 
 static TIMER_CALLBACK( sprint8_collision_callback )
 {
-	sprint8_set_collision(machine, param);
+	sprint8_set_collision(param);
 }
 
 
@@ -182,7 +183,7 @@ VIDEO_EOF( sprint8 )
 
 	tilemap_draw(helper2, visarea, tilemap2, 0, 0);
 
-	bitmap_fill(helper1, visarea, 0x20);
+	fillbitmap(helper1, 0x20, visarea);
 
 	draw_sprites(machine, helper1, visarea);
 
@@ -193,7 +194,7 @@ VIDEO_EOF( sprint8 )
 
 		for (x = visarea->min_x; x <= visarea->max_x; x++)
 			if (p1[x] != 0x20 && p2[x] == 0x23)
-				timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, y + 24, x), NULL,
+				timer_set(video_screen_get_time_until_pos(machine->primary_screen, y + 24, x), NULL,
 						  colortable_entry_get_value(machine->colortable, p1[x]),
 						  sprint8_collision_callback);
 	}

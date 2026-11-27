@@ -12,507 +12,363 @@ The timer seems to follow these rules:
 ***************************************************************************/
 
 #include "driver.h"
-#include "6532riot.h"
+#include "deprecat.h"
+#include "machine/6532riot.h"
 
-
-/***************************************************************************
-    CONSTANTS
-***************************************************************************/
-
-enum
+struct riot6532
 {
-	TIMER_IDLE,
-	TIMER_COUNTING,
-	TIMER_FINISHING
-};
+	const struct riot6532_interface *intf;
 
-#define TIMER_FLAG		0x80
-#define PA7_FLAG		0x40
+	UINT8 in_a;
+	UINT8 out_a;
+	UINT8 in_b;
+	UINT8 out_b;
+	UINT8 ddr_a;
+	UINT8 ddr_b;
 
+	int shift;
 
+	int pa7_enable;
+	int pa7_direction;	/* 0x80 = high-to-low, 0x00 = low-to-high */
+	int pa7_flag;
+	UINT8 pa7;
 
-/***************************************************************************
-    TYPE DEFINITIONS
-***************************************************************************/
+	int timer_irq_enable;
+	int timer_irq;
+	emu_timer	*counter_timer;
 
-typedef struct _riot6532_port riot6532_port;
-struct _riot6532_port
-{
-	UINT8					in;
-	UINT8					out;
-	UINT8			 		ddr;
-	devcb_resolved_read8	in_func;
-	devcb_resolved_write8	out_func;
+	int clock;
 };
 
 
-typedef struct _riot6532_state riot6532_state;
-struct _riot6532_state
+static struct riot6532 r6532[MAX_R6532];
+
+
+INLINE void r6532_set_timer(int which, UINT8 count)
 {
-	const device_config *device;
-	const riot6532_interface *intf;
-	int				index;
-
-	riot6532_port	port[2];
-
-	devcb_resolved_write_line	irq_func;
-
-	UINT8			irqstate;
-	UINT8			irqenable;
-
-	UINT8 			pa7dir;		/* 0x80 = high-to-low, 0x00 = low-to-high */
-	UINT8 			pa7prev;
-
-	UINT8			timershift;
-	UINT8			timerstate;
-	emu_timer *		timer;
-};
-
-
-
-/***************************************************************************
-    INLINE FUNCTIONS
-***************************************************************************/
-
-/*-------------------------------------------------
-    get_safe_token - convert a device's token
-    into a riot6532_state
--------------------------------------------------*/
-
-INLINE riot6532_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == RIOT6532);
-	return (riot6532_state *)device->token;
+	timer_adjust_oneshot( r6532[which].counter_timer, attotime_mul(ATTOTIME_IN_HZ(r6532[which].clock), (count << r6532[which].shift) + 1), which );
 }
 
 
-/*-------------------------------------------------
-    update_irqstate - update the IRQ state
-    based on interrupt enables
--------------------------------------------------*/
-
-INLINE void update_irqstate(const device_config *device)
+static TIMER_CALLBACK( r6532_irq_timer_callback )
 {
-	riot6532_state *riot = get_safe_token(device);
-	int state = (riot->irqstate & riot->irqenable);
+	int which = param;
 
-	if (riot->irq_func.write != NULL)
-		devcb_call_write_line(&riot->irq_func, (state != 0) ? ASSERT_LINE : CLEAR_LINE);
-	else
-		logerror("%s:6532RIOT chip #%d: no irq callback function\n", cpuexec_describe_context(device->machine), riot->index);
-}
-
-
-/*-------------------------------------------------
-    apply_ddr - combine inputs and outputs
-    according to the DDR
--------------------------------------------------*/
-
-INLINE UINT8 apply_ddr(const riot6532_port *port)
-{
-	return (port->out & port->ddr) | (port->in & ~port->ddr);
-}
-
-
-/*-------------------------------------------------
-    update_pa7_state - see if PA7 has changed
-    and signal appropriately
--------------------------------------------------*/
-
-INLINE void update_pa7_state(const device_config *device)
-{
-	riot6532_state *riot = get_safe_token(device);
-	UINT8 data = apply_ddr(&riot->port[0]) & 0x80;
-
-	/* if the state changed in the correct direction, set the PA7 flag and update IRQs */
-	if ((riot->pa7prev ^ data) && (riot->pa7dir ^ data) == 0)
+	if ( r6532[which].timer_irq_enable )
 	{
-		riot->irqstate |= PA7_FLAG;
-		update_irqstate(device);
-	}
-	riot->pa7prev = data;
-}
-
-
-/*-------------------------------------------------
-    get_timer - return the current timer value
--------------------------------------------------*/
-
-INLINE UINT8 get_timer(riot6532_state *riot)
-{
-	/* if idle, return 0 */
-	if (riot->timerstate == TIMER_IDLE)
-		return 0;
-
-	/* if counting, return the number of ticks remaining */
-	else if (riot->timerstate == TIMER_COUNTING)
-		return attotime_to_ticks(timer_timeleft(riot->timer), riot->device->clock) >> riot->timershift;
-
-	/* if finishing, return the number of ticks without the shift */
-	else
-		return attotime_to_ticks(timer_timeleft(riot->timer), riot->device->clock);
-}
-
-
-
-/***************************************************************************
-    INTERNAL FUNCTIONS
-***************************************************************************/
-
-/*-------------------------------------------------
-    timer_end_callback - callback to process the
-    timer
--------------------------------------------------*/
-
-static TIMER_CALLBACK( timer_end_callback )
-{
-	const device_config *device = (const device_config *)ptr;
-	riot6532_state *riot = get_safe_token(device);
-
-	assert(riot->timerstate != TIMER_IDLE);
-
-	/* if we finished counting, switch to the finishing state */
-	if (riot->timerstate == TIMER_COUNTING)
-	{
-		riot->timerstate = TIMER_FINISHING;
-		timer_adjust_oneshot(riot->timer, ticks_to_attotime(256, device->clock), 0);
-
-		/* signal timer IRQ as well */
-		riot->irqstate |= TIMER_FLAG;
-		update_irqstate(device);
-	}
-
-	/* if we finished finishing, keep spinning */
-	else if (riot->timerstate == TIMER_FINISHING)
-	{
-		timer_adjust_oneshot(riot->timer, ticks_to_attotime(256, device->clock), 0);
-	}
-}
-
-
-
-/***************************************************************************
-    I/O ACCESS
-***************************************************************************/
-
-/*-------------------------------------------------
-    riot6532_w - master I/O write access
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER( riot6532_w )
-{
-	riot6532_state *riot = get_safe_token(device);
-
-	/* if A4 == 1 and A2 == 1, we are writing to the timer */
-	if ((offset & 0x14) == 0x14)
-	{
-		static const UINT8 timershift[4] = { 0, 3, 6, 10 };
-		attotime curtime = timer_get_time(device->machine);
-		INT64 target;
-
-		/* A0-A1 contain the timer divisor */
-		riot->timershift = timershift[offset & 3];
-
-		/* A3 contains the timer IRQ enable */
-		if (offset & 8)
-			riot->irqenable |= TIMER_FLAG;
+		r6532[which].timer_irq = 1;
+		if (r6532[which].intf->irq_func)
+			(*r6532[which].intf->irq_func)(ASSERT_LINE);
 		else
-			riot->irqenable &= ~TIMER_FLAG;
-
-		/* writes here clear the timer flag */
-		if (riot->timerstate != TIMER_FINISHING || get_timer(riot) != 0xff)
-			riot->irqstate &= ~TIMER_FLAG;
-		update_irqstate(device);
-
-		/* update the timer */
-		riot->timerstate = TIMER_COUNTING;
-		target = attotime_to_ticks(curtime, device->clock) + 1 + (data << riot->timershift);
-		timer_adjust_oneshot(riot->timer, attotime_sub(ticks_to_attotime(target, device->clock), curtime), 0);
+			logerror("6532RIOT chip #%d: Interrupt is asserted but there is no callback function.  PC: %08X\n", which, safe_activecpu_get_pc());
 	}
+}
 
-	/* if A4 == 0 and A2 == 1, we are writing to the edge detect control */
-	else if ((offset & 0x14) == 0x04)
+
+static void r6532_pa7_check(int which){
+	UINT8 data = ( ( r6532[which].ddr_a & r6532[which].out_a ) | ( ~r6532[which].ddr_a & r6532[which].in_a ) ) & 0x80;
+	if ((r6532[which].pa7 ^ data) && (r6532[which].pa7_direction ^ data))
 	{
-		/* A1 contains the A7 IRQ enable */
-		if (offset & 2)
-			riot->irqenable |= PA7_FLAG;
-		else
-			riot->irqenable &= ~PA7_FLAG;
-
-		/* A0 specifies the edge detect direction: 0=negative, 1=positive */
-		riot->pa7dir = (offset & 1) << 7;
+		r6532[which].pa7_flag = 1;
+		if (r6532[which].pa7_enable)
+		{
+			if (r6532[which].intf->irq_func)
+				(*r6532[which].intf->irq_func)(ASSERT_LINE);
+			else
+				logerror("6532RIOT chip #%d: Interrupt is asserted but there is no callback function.  PC: %08X\n", which, safe_activecpu_get_pc());
+		}
 	}
+	r6532[which].pa7 = data;
+}
 
-	/* if A4 == anything and A2 == 0, we are writing to the I/O section */
-	else
+
+void r6532_write(int which, offs_t offset, UINT8 data)
+{
+	if (offset & 4)
 	{
-		/* A1 selects the port */
-		riot6532_port *port = &riot->port[(offset >> 1) & 1];
-
-		/* if A0 == 1, we are writing to the port's DDR */
-		if (offset & 1)
-			port->ddr = data;
-
-		/* if A0 == 0, we are writing to the port's output */
+		if (offset & 0x10)
+		{
+			switch (offset & 3)
+			{
+			case 0:
+				r6532[which].shift = 0;
+				break;
+			case 1:
+				r6532[which].shift = 3;
+				break;
+			case 2:
+				r6532[which].shift = 6;
+				break;
+			case 3:
+				r6532[which].shift = 10;
+				break;
+			}
+			r6532[which].timer_irq_enable = (offset & 8);
+			r6532_set_timer( which, data );
+		}
 		else
 		{
-			port->out = data;
-			if (port->out_func.write != NULL)
-				devcb_call_write8(&port->out_func, 0, data);
-			else
-				logerror("%s:6532RIOT chip %s: Port %c is being written to but has no handler. %02X\n", cpuexec_describe_context(device->machine), device->tag, 'A' + (offset & 1), data);
+			r6532[which].pa7_enable = (offset & 2) >> 1;
+			r6532[which].pa7_direction = ( offset & 1 ) << 7;
 		}
+	}
+	else
+	{
+		offset &= 3;
 
-		/* writes to port A need to update the PA7 state */
-		if (port == &riot->port[0])
-			update_pa7_state(device);
+		switch (offset)
+		{
+		case 0:
+			r6532[which].out_a = data;
+			if (r6532[which].ddr_a)
+			{
+				UINT8 write_data = ( r6532[which].ddr_a & r6532[which].out_a ) | ( ~r6532[which].ddr_a & 0xFF );
+				if (r6532[which].intf->out_a_func)
+					r6532[which].intf->out_a_func(Machine, 0, write_data);
+				else
+					logerror("6532RIOT chip #%d: Port A is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), write_data);
+				/* Check for PA7 change */
+				r6532_pa7_check(which);
+			}
+			break;
+		case 1:
+			r6532[which].ddr_a = data;
+			r6532_pa7_check(which);
+			break;
+		case 2:
+			r6532[which].out_b = data;
+			if (r6532[which].ddr_b)
+			{
+				UINT8 write_data = ( r6532[which].ddr_b & r6532[which].out_b ) | ( ~r6532[which].ddr_b & 0xFF );
+				if (r6532[which].intf->out_b_func)
+					r6532[which].intf->out_b_func(Machine, 0, write_data);
+				else
+					logerror("6532RIOT chip #%d: Port B is being written to but has no handler.  PC: %08X - %02X\n", which, safe_activecpu_get_pc(), write_data);
+			}
+			break;
+		case 3:
+			r6532[which].ddr_b = data;
+			break;
+		}
 	}
 }
 
 
-/*-------------------------------------------------
-    riot6532_r - master I/O read access
--------------------------------------------------*/
-
-READ8_DEVICE_HANDLER( riot6532_r )
+INLINE UINT8 r6532_read_timer(int which)
 {
-	riot6532_state *riot = get_safe_token(device);
+	int timer_cycles_left = ( attotime_to_double(timer_timeleft( r6532[which].counter_timer )) * r6532[which].clock ) - 1;
+	if ( timer_cycles_left >= 0)
+	{
+		timer_cycles_left = timer_cycles_left >> r6532[which].shift;
+	}
+	else
+	{
+		if (timer_cycles_left != -1)
+		{
+			if (r6532[which].intf->irq_func && r6532[which].timer_irq)
+				(*r6532[which].intf->irq_func)(CLEAR_LINE);
+			else
+				logerror("6532RIOT chip #%d: Interrupt is cleared but there is no callback function.  PC: %08X\n", which, safe_activecpu_get_pc());
+
+			/* Timer flag is cleared, so adjust the target */
+			timer_cycles_left = ( timer_cycles_left > -256 ) ? timer_cycles_left & 0xFF : 0;
+			r6532_set_timer( which, timer_cycles_left );
+		}
+	}
+	return timer_cycles_left;
+}
+
+
+void r6532_set_input_a(int which, UINT8 data)
+{
+	r6532[which].in_a = data;
+	/* Check for PA7 change */
+	r6532_pa7_check(which);
+}
+
+
+void r6532_set_input_b(int which, UINT8 data)
+{
+	r6532[which].in_b = data;
+}
+
+
+INLINE UINT8 r6532_read_irq_flags(int which)
+{
+	int timer_cycles_left = ( attotime_to_double(timer_timeleft( r6532[which].counter_timer )) * r6532[which].clock ) - 1;
+	int res = 0;
+
+	if ( timer_cycles_left < 0 )
+	{
+		res |= 0x80;
+		if ( timer_cycles_left < -1 )
+		{
+			if ( r6532[which].intf->irq_func)
+				(*r6532[which].intf->irq_func)(CLEAR_LINE);
+			else
+				logerror("6532RIOT chip #%d: Interrupt is cleared but there is no callback function.  PC: %08X\n", which, safe_activecpu_get_pc());
+
+			/* Timer flag is cleared, so adjust the target */
+			r6532_set_timer( which, timer_cycles_left > -256 ? timer_cycles_left & 0xFF : 0 );
+		}
+	}
+
+	if (r6532[which].pa7_flag)
+	{
+		res |= 0x40;
+		r6532[which].pa7_flag = 0;
+
+		if (r6532[which].intf->irq_func && timer_cycles_left != -1)
+			(*r6532[which].intf->irq_func)(CLEAR_LINE);
+		else
+			logerror("6532RIOT chip #%d: Interrupt is cleared but there is no callback function.  PC: %08X\n", which, safe_activecpu_get_pc());
+	}
+
+	return res;
+}
+
+
+UINT8 r6532_read(int which, offs_t offset)
+{
 	UINT8 val = 0;
 
-	/* if A2 == 1 and A0 == 1, we are reading interrupt flags */
-	if ((offset & 0x05) == 0x05)
+	switch (offset & 7)
 	{
-		val = riot->irqstate;
-
-		/* implicitly clears the PA7 flag */
-		riot->irqstate &= ~PA7_FLAG;
-		update_irqstate(device);
-	}
-
-	/* if A2 == 1 and A0 == 0, we are reading the timer */
-	else if ((offset & 0x05) == 0x04)
-	{
-		val = get_timer(riot);
-
-		/* A3 contains the timer IRQ enable */
-		if (offset & 8)
-			riot->irqenable |= TIMER_FLAG;
+	case 0:
+		if (r6532[which].intf->in_a_func)
+			r6532[which].in_a = r6532[which].intf->in_a_func(Machine, 0);
 		else
-			riot->irqenable &= ~TIMER_FLAG;
-
-		/* implicitly clears the timer flag */
-		if (riot->timerstate != TIMER_FINISHING || val != 0xff)
-			riot->irqstate &= ~TIMER_FLAG;
-		update_irqstate(device);
-	}
-
-	/* if A2 == 0 and A0 == anything, we are reading from ports */
-	else
-	{
-		/* A1 selects the port */
-		riot6532_port *port = &riot->port[(offset >> 1) & 1];
-
-		/* if A0 == 1, we are reading the port's DDR */
-		if (offset & 1)
-			val = port->ddr;
-
-		/* if A0 == 0, we are reading the port as an input */
+			logerror("6532RIOT chip #%d: Port A is being read but has no handler.  PC: %08X\n", which, safe_activecpu_get_pc());
+		val = ( r6532[which].ddr_a & r6532[which].out_a ) | ( ~r6532[which].ddr_a & r6532[which].in_a );
+		/* Check for PA7 change */
+		r6532_pa7_check(which);
+		break;
+	case 1:
+		val = r6532[which].ddr_a;
+		break;
+	case 2:
+		if (r6532[which].intf->in_b_func)
+			r6532[which].in_b = r6532[which].intf->in_b_func(Machine, 0);
 		else
-		{
-			/* call the input callback if it exists */
-			if (port->in_func.read != NULL)
-			{
-				port->in = devcb_call_read8(&port->in_func, 0);
+			logerror("6532RIOT chip #%d: Port B is being read but has no handler.  PC: %08X\n", which, safe_activecpu_get_pc());
 
-				/* changes to port A need to update the PA7 state */
-				if (port == &riot->port[0])
-					update_pa7_state(device);
-			}
-			else
-				logerror("%s:6532RIOT chip %s: Port %c is being read but has no handler\n", cpuexec_describe_context(device->machine), device->tag, 'A' + (offset & 1));
-
-			/* apply the DDR to the result */
-			val = apply_ddr(port);
-		}
+		val = ( r6532[which].ddr_b & r6532[which].out_b ) | ( ~r6532[which].ddr_b & r6532[which].in_b );
+		break;
+	case 3:
+		val = r6532[which].ddr_b;
+		break;
+	case 4:
+	case 6:
+		r6532[which].timer_irq_enable = offset & 8;
+		val = r6532_read_timer(which);
+		break;
+	case 5:
+	case 7:
+		val = r6532_read_irq_flags(which);
+		break;
 	}
+
 	return val;
 }
 
 
-/*-------------------------------------------------
-    riot6532_porta_in_set - set port A input
-    value
--------------------------------------------------*/
-
-void riot6532_porta_in_set(const device_config *device, UINT8 data, UINT8 mask)
+void r6532_set_clock(int which, int clock)
 {
-	riot6532_state *riot = get_safe_token(device);
-	riot->port[0].in = (riot->port[0].in & ~mask) | (data & mask);
-	update_pa7_state(device);
+	r6532[which].clock = clock;
 }
 
 
-/*-------------------------------------------------
-    riot6532_portb_in_set - set port B input
-    value
--------------------------------------------------*/
-
-void riot6532_portb_in_set(const device_config *device, UINT8 data, UINT8 mask)
+void r6532_reset(int which)
 {
-	riot6532_state *riot = get_safe_token(device);
-	riot->port[1].in = (riot->port[1].in & ~mask) | (data & mask);
+	r6532[which].out_a = 0;
+	r6532[which].out_b = 0;
+	r6532[which].ddr_a = 0;
+	r6532[which].ddr_b = 0;
+
+	r6532[which].shift = 10;
+
+	r6532[which].counter_timer = timer_alloc(r6532_irq_timer_callback, NULL);
+
+	r6532_set_timer( which, 0xFF );
+
+	r6532[which].pa7_enable = 0;
+	r6532[which].pa7_direction = 0x80;
+	r6532[which].pa7_flag = 0;
+	r6532[which].pa7 = 0;
+
+	r6532[which].timer_irq_enable = 0;
+	r6532[which].timer_irq = 0;
+
+	if (r6532[which].intf->irq_func)
+		(*r6532[which].intf->irq_func)(CLEAR_LINE);
+	else
+		logerror("6532RIOT chip #%d: Interrupt is cleared but there is no callback function.  PC: %08X\n", which, safe_activecpu_get_pc());
 }
 
 
-/*-------------------------------------------------
-    riot6532_porta_in_get - return port A input
-    value
--------------------------------------------------*/
-
-UINT8 riot6532_porta_in_get(const device_config *device)
+void r6532_config(int which, const struct riot6532_interface* intf)
 {
-	riot6532_state *riot = get_safe_token(device);
-	return riot->port[0].in;
+	assert_always(mame_get_phase(Machine) == MAME_PHASE_INIT, "Can only call r6532_init at init time!");
+	assert_always( which < MAX_R6532, "which exceeds maximum number of configured r6532s!" );
+
+	r6532[which].intf = intf;
+
+	/* Default clock is CPU #0 clock */
+	r6532_set_clock( which, cpunum_get_clock(0) );
 }
 
 
-/*-------------------------------------------------
-    riot6532_portb_in_get - return port B input
-    value
--------------------------------------------------*/
+WRITE8_HANDLER( r6532_0_w ) { r6532_write(0, offset, data); }
+WRITE8_HANDLER( r6532_1_w ) { r6532_write(1, offset, data); }
+WRITE8_HANDLER( r6532_2_w ) { r6532_write(2, offset, data); }
+WRITE8_HANDLER( r6532_3_w ) { r6532_write(3, offset, data); }
+WRITE8_HANDLER( r6532_4_w ) { r6532_write(4, offset, data); }
+WRITE8_HANDLER( r6532_5_w ) { r6532_write(5, offset, data); }
+WRITE8_HANDLER( r6532_6_w ) { r6532_write(6, offset, data); }
+WRITE8_HANDLER( r6532_7_w ) { r6532_write(7, offset, data); }
 
-UINT8 riot6532_portb_in_get(const device_config *device)
-{
-	riot6532_state *riot = get_safe_token(device);
-	return riot->port[1].in;
-}
+READ8_HANDLER( r6532_0_r ) { return r6532_read(0, offset); }
+READ8_HANDLER( r6532_1_r ) { return r6532_read(1, offset); }
+READ8_HANDLER( r6532_2_r ) { return r6532_read(2, offset); }
+READ8_HANDLER( r6532_3_r ) { return r6532_read(3, offset); }
+READ8_HANDLER( r6532_4_r ) { return r6532_read(4, offset); }
+READ8_HANDLER( r6532_5_r ) { return r6532_read(5, offset); }
+READ8_HANDLER( r6532_6_r ) { return r6532_read(6, offset); }
+READ8_HANDLER( r6532_7_r ) { return r6532_read(7, offset); }
 
+WRITE8_HANDLER( r6532_0_porta_w) { r6532_set_input_a(0, data); }
+WRITE8_HANDLER( r6532_1_porta_w) { r6532_set_input_a(1, data); }
+WRITE8_HANDLER( r6532_2_porta_w) { r6532_set_input_a(2, data); }
+WRITE8_HANDLER( r6532_3_porta_w) { r6532_set_input_a(3, data); }
+WRITE8_HANDLER( r6532_4_porta_w) { r6532_set_input_a(4, data); }
+WRITE8_HANDLER( r6532_5_porta_w) { r6532_set_input_a(5, data); }
+WRITE8_HANDLER( r6532_6_porta_w) { r6532_set_input_a(6, data); }
+WRITE8_HANDLER( r6532_7_porta_w) { r6532_set_input_a(7, data); }
 
-/*-------------------------------------------------
-    riot6532_porta_in_get - return port A output
-    value
--------------------------------------------------*/
+WRITE8_HANDLER( r6532_0_portb_w) { r6532_set_input_b(0, data); }
+WRITE8_HANDLER( r6532_1_portb_w) { r6532_set_input_b(1, data); }
+WRITE8_HANDLER( r6532_2_portb_w) { r6532_set_input_b(2, data); }
+WRITE8_HANDLER( r6532_3_portb_w) { r6532_set_input_b(3, data); }
+WRITE8_HANDLER( r6532_4_portb_w) { r6532_set_input_b(4, data); }
+WRITE8_HANDLER( r6532_5_portb_w) { r6532_set_input_b(5, data); }
+WRITE8_HANDLER( r6532_6_portb_w) { r6532_set_input_b(6, data); }
+WRITE8_HANDLER( r6532_7_portb_w) { r6532_set_input_b(7, data); }
 
-UINT8 riot6532_porta_out_get(const device_config *device)
-{
-	riot6532_state *riot = get_safe_token(device);
-	return riot->port[0].out;
-}
+READ8_HANDLER( r6532_0_porta_r) { return r6532[0].in_a; }
+READ8_HANDLER( r6532_1_porta_r) { return r6532[1].in_a; }
+READ8_HANDLER( r6532_2_porta_r) { return r6532[2].in_a; }
+READ8_HANDLER( r6532_3_porta_r) { return r6532[3].in_a; }
+READ8_HANDLER( r6532_4_porta_r) { return r6532[4].in_a; }
+READ8_HANDLER( r6532_5_porta_r) { return r6532[5].in_a; }
+READ8_HANDLER( r6532_6_porta_r) { return r6532[6].in_a; }
+READ8_HANDLER( r6532_7_porta_r) { return r6532[7].in_a; }
 
+READ8_HANDLER( r6532_0_portb_r) { return r6532[0].in_b; }
+READ8_HANDLER( r6532_1_portb_r) { return r6532[1].in_b; }
+READ8_HANDLER( r6532_2_portb_r) { return r6532[2].in_b; }
+READ8_HANDLER( r6532_3_portb_r) { return r6532[3].in_b; }
+READ8_HANDLER( r6532_4_portb_r) { return r6532[4].in_b; }
+READ8_HANDLER( r6532_5_portb_r) { return r6532[5].in_b; }
+READ8_HANDLER( r6532_6_portb_r) { return r6532[6].in_b; }
+READ8_HANDLER( r6532_7_portb_r) { return r6532[7].in_b; }
 
-/*-------------------------------------------------
-    riot6532_portb_in_get - return port B output
-    value
--------------------------------------------------*/
-
-UINT8 riot6532_portb_out_get(const device_config *device)
-{
-	riot6532_state *riot = get_safe_token(device);
-	return riot->port[1].out;
-}
-
-
-/***************************************************************************
-    DEVICE INTERFACE
-***************************************************************************/
-
-/*-------------------------------------------------
-    riot6532_portb_r - return port B output
-    value
--------------------------------------------------*/
-
-static DEVICE_START( riot6532 )
-{
-	riot6532_state *riot = get_safe_token(device);
-
-	/* validate arguments */
-	assert(device != NULL);
-	assert(device->tag != NULL);
-	assert(strlen(device->tag) < 20);
-
-	/* set static values */
-	riot->device = device;
-	riot->intf = (riot6532_interface *)device->static_config;
-	riot->index = device_list_index(device->machine->config->devicelist, RIOT6532, device->tag);
-
-	/* configure the ports */
-	devcb_resolve_read8(&riot->port[0].in_func, &riot->intf->in_a_func, device);
-	devcb_resolve_write8(&riot->port[0].out_func, &riot->intf->out_a_func, device);
-	devcb_resolve_read8(&riot->port[1].in_func, &riot->intf->in_b_func, device);
-	devcb_resolve_write8(&riot->port[1].out_func, &riot->intf->out_b_func, device);
-
-	/* resolve irq func */
-	devcb_resolve_write_line(&riot->irq_func, &riot->intf->irq_func, device);
-
-	/* allocate timers */
-	riot->timer = timer_alloc(device->machine, timer_end_callback, (void *)device);
-
-	/* register for save states */
-	state_save_register_device_item(device, 0, riot->port[0].in);
-	state_save_register_device_item(device, 0, riot->port[0].out);
-	state_save_register_device_item(device, 0, riot->port[0].ddr);
-	state_save_register_device_item(device, 0, riot->port[1].in);
-	state_save_register_device_item(device, 0, riot->port[1].out);
-	state_save_register_device_item(device, 0, riot->port[1].ddr);
-
-	state_save_register_device_item(device, 0, riot->irqstate);
-	state_save_register_device_item(device, 0, riot->irqenable);
-
-	state_save_register_device_item(device, 0, riot->pa7dir);
-	state_save_register_device_item(device, 0, riot->pa7prev);
-
-	state_save_register_device_item(device, 0, riot->timershift);
-	state_save_register_device_item(device, 0, riot->timerstate);
-}
-
-
-static DEVICE_RESET( riot6532 )
-{
-	riot6532_state *riot = get_safe_token(device);
-
-	/* reset I/O states */
-	riot->port[0].out = 0;
-	riot->port[0].ddr = 0;
-	riot->port[1].out = 0;
-	riot->port[1].ddr = 0;
-
-	/* reset IRQ states */
-	riot->irqenable = 0;
-	riot->irqstate = 0;
-	update_irqstate(device);
-
-	/* reset PA7 states */
-	riot->pa7dir = 0;
-	riot->pa7prev = 0;
-
-	/* reset timer states */
-	riot->timershift = 0;
-	riot->timerstate = TIMER_IDLE;
-	timer_adjust_oneshot(riot->timer, attotime_never, 0);
-}
-
-
-DEVICE_GET_INFO( riot6532 )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(riot6532_state);		break;
-		case DEVINFO_INT_INLINE_CONFIG_BYTES:			info->i = 0;							break;
-		case DEVINFO_INT_CLASS:							info->i = DEVICE_CLASS_PERIPHERAL;		break;
-
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(riot6532);break;
-		case DEVINFO_FCT_STOP:							/* Nothing */							break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(riot6532);break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "6532 (RIOT)");			break;
-		case DEVINFO_STR_FAMILY:						strcpy(info->s, "I/O devices");			break;
-		case DEVINFO_STR_VERSION:						strcpy(info->s, "1.0");					break;
-		case DEVINFO_STR_SOURCE_FILE:					strcpy(info->s, __FILE__);				break;
-		case DEVINFO_STR_CREDITS:						strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
-	}
-}

@@ -19,7 +19,7 @@ static tilemap *quizdna_fg_tilemap;
 
 static UINT8 quizdna_bg_xscroll[2];
 
-static int quizdna_flipscreen;
+static int quizdna_flipscreen = -1;
 static int quizdna_video_enable;
 
 
@@ -37,7 +37,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 static TILE_GET_INFO( get_fg_tile_info )
 {
 	int code,col,x,y;
-	UINT8 *FG = memory_region(machine, "user1");
+	UINT8 *FG = memory_region(REGION_USER1);
 
 	x = tile_index & 0x1f;
 	y = FG[(tile_index >> 5) & 0x1f] & 0x3f;
@@ -56,23 +56,18 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( quizdna )
 {
-	quizdna_flipscreen = -1;
-	quizdna_video_enable = 0;
-	quizdna_bg_xscroll[0] = 0;
-	quizdna_bg_xscroll[1] = 0;
+	quizdna_bg_ram = auto_malloc(0x2000);
+	quizdna_fg_ram = auto_malloc(0x1000);
 
-	quizdna_bg_ram = auto_alloc_array(machine, UINT8, 0x2000);
-	quizdna_fg_ram = auto_alloc_array(machine, UINT8, 0x1000);
-
-	quizdna_bg_tilemap = tilemap_create( machine, get_bg_tile_info,tilemap_scan_rows,8,8,64,32 );
-	quizdna_fg_tilemap = tilemap_create( machine, get_fg_tile_info,tilemap_scan_rows,16,8,32,32 );
+	quizdna_bg_tilemap = tilemap_create( get_bg_tile_info,tilemap_scan_rows,8,8,64,32 );
+	quizdna_fg_tilemap = tilemap_create( get_fg_tile_info,tilemap_scan_rows,16,8,32,32 );
 
 	tilemap_set_transparent_pen( quizdna_fg_tilemap,0 );
 }
 
 WRITE8_HANDLER( quizdna_bg_ram_w )
 {
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 	quizdna_bg_ram[offset] = data;
 	RAM[0x12000+offset] = data;
 
@@ -83,7 +78,7 @@ WRITE8_HANDLER( quizdna_fg_ram_w )
 {
 	int i;
 	int offs = offset & 0xfff;
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	RAM[0x10000+offs] = data;
 	RAM[0x11000+offs] = data; /* mirror */
@@ -119,7 +114,7 @@ WRITE8_HANDLER( quizdna_screen_ctrl_w )
 
 	quizdna_flipscreen = tmp;
 
-	flip_screen_set(space->machine, tmp);
+	flip_screen_set(tmp);
 	tilemap_set_scrolldx( quizdna_fg_tilemap, 64, -64 +16);
 }
 
@@ -137,7 +132,7 @@ WRITE8_HANDLER( paletteram_xBGR_RRRR_GGGG_BBBB_w )
 	g = ((d0 >> 3) & 0x1e) | ((d1 >> 5) & 1);
 	b = ((d0 << 1) & 0x1e) | ((d1 >> 6) & 1);
 
-	palette_set_color_rgb(space->machine,offs/2,pal5bit(r),pal5bit(g),pal5bit(b));
+	palette_set_color_rgb(machine,offs/2,pal5bit(r),pal5bit(g),pal5bit(b));
 }
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
@@ -181,11 +176,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		{
 			y &= 0x1ff;
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			drawgfx(bitmap,machine->gfx[2],
 					code ^ i,
 					col,
 					fx,fy,
-					x,y,0);
+					x,y,
+					cliprect,TRANSPARENCY_PEN,0);
 
 			y += dy;
 		}
@@ -201,6 +197,6 @@ VIDEO_UPDATE( quizdna )
 		tilemap_draw(bitmap, cliprect, quizdna_fg_tilemap, 0, 0);
 	}
 	else
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+		fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 	return 0;
 }

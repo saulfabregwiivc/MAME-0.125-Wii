@@ -113,13 +113,13 @@ WRITE8_HANDLER( redclash_gfxbank_w )
 	if (gfxbank != (data & 0x01))
 	{
 		gfxbank = data & 0x01;
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
 WRITE8_HANDLER( redclash_flipscreen_w )
 {
-	flip_screen_set(space->machine, data & 0x01);
+	flip_screen_set(data & 0x01);
 }
 
 void redclash_set_stars_enable( UINT8 on ); //temp
@@ -167,7 +167,7 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( redclash )
 {
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,
+	fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 
 	tilemap_set_transparent_pen(fg_tilemap, 0);
@@ -200,17 +200,19 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 					{
 						int code = ((spriteram[offs + i + 1] & 0xf0) >> 4) + ((gfxbank & 1) << 4);
 
-						drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+						drawgfx(bitmap,machine->gfx[3],
 								code,
 								color,
 								0,0,
-								sx,sy - 16,0);
+								sx,sy - 16,
+								cliprect,TRANSPARENCY_PEN,0);
 						/* wraparound */
-						drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+						drawgfx(bitmap,machine->gfx[3],
 								code,
 								color,
 								0,0,
-								sx - 256,sy - 16,0);
+								sx - 256,sy - 16,
+								cliprect,TRANSPARENCY_PEN,0);
 						break;
 					}
 
@@ -220,30 +222,33 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 							int code = ((spriteram[offs + i + 1] & 0xf8) >> 3) + ((gfxbank & 1) << 5);
 							int bank = (spriteram[offs + i + 1] & 0x02) >> 1;
 
-							drawgfx_transpen(bitmap,cliprect,machine->gfx[4+bank],
+							drawgfx(bitmap,machine->gfx[4+bank],
 									code,
 									color,
 									0,0,
-									sx,sy - 16,0);
+									sx,sy - 16,
+									cliprect,TRANSPARENCY_PEN,0);
 						}
 						else
 						{
 							int code = ((spriteram[offs + i + 1] & 0xf0) >> 4) + ((gfxbank & 1) << 4);
 
-							drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+							drawgfx(bitmap,machine->gfx[2],
 									code,
 									color,
 									0,0,
-									sx,sy - 16,0);
+									sx,sy - 16,
+									cliprect,TRANSPARENCY_PEN,0);
 						}
 						break;
 
 					case 1:	/* 8x8 */
-						drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+						drawgfx(bitmap,machine->gfx[1],
 								spriteram[offs + i + 1],// + 4 * (spriteram[offs + i + 2] & 0x10),
 								color,
 								0,0,
-								sx,sy - 16,0);
+								sx,sy - 16,
+								cliprect,TRANSPARENCY_PEN,0);
 						break;
 
 					case 0:
@@ -255,7 +260,7 @@ popmessage("unknown sprite size 0");
 	}
 }
 
-static void draw_bullets(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
+static void draw_bullets(bitmap_t *bitmap, const rectangle *cliprect )
 {
 	int offs;
 
@@ -265,7 +270,7 @@ static void draw_bullets(running_machine *machine, bitmap_t *bitmap, const recta
 		int sx = 8 * offs + (videoram[offs] & 0x07);	/* ?? */
 		int sy = 0xff - videoram[offs + 0x20];
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 		}
@@ -416,10 +421,10 @@ VIDEO_EOF( redclash )
 
 VIDEO_UPDATE( redclash )
 {
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 	redclash_draw_stars(bitmap, cliprect, 0x60, 0, 0x00, 0xff);
 	draw_sprites(screen->machine, bitmap, cliprect);
-	draw_bullets(screen->machine, bitmap, cliprect);
+	draw_bullets(bitmap, cliprect);
 	tilemap_draw(bitmap, cliprect, fg_tilemap, 0, 0);
 	return 0;
 }

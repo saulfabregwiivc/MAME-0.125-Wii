@@ -59,12 +59,12 @@ static TILE_GET_INFO( get_tile_info2 )
 
 VIDEO_START( othldrby )
 {
-	bg_tilemap[0] = tilemap_create(machine, get_tile_info0,tilemap_scan_rows,16,16,32,32);
-	bg_tilemap[1] = tilemap_create(machine, get_tile_info1,tilemap_scan_rows,16,16,32,32);
-	bg_tilemap[2] = tilemap_create(machine, get_tile_info2,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap[0] = tilemap_create(get_tile_info0,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap[1] = tilemap_create(get_tile_info1,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap[2] = tilemap_create(get_tile_info2,tilemap_scan_rows,16,16,32,32);
 
-	vram = auto_alloc_array(machine, UINT16, VIDEORAM_SIZE);
-	buf_spriteram = auto_alloc_array(machine, UINT16, 2*SPRITERAM_SIZE);
+	vram = auto_malloc(VIDEORAM_SIZE * sizeof(vram[0]));
+	buf_spriteram = auto_malloc(2*SPRITERAM_SIZE * sizeof(buf_spriteram[0]));
 
 	buf_spriteram2 = buf_spriteram + SPRITERAM_SIZE;
 
@@ -121,7 +121,7 @@ WRITE16_HANDLER( othldrby_vreg_w )
 	if (vreg_addr < VREG_SIZE)
 		vreg[vreg_addr++] = data;
 	else
-		popmessage("%06x: VREG OUT OF BOUNDS %04x",cpu_get_pc(space->cpu),vreg_addr);
+		popmessage("%06x: VREG OUT OF BOUNDS %04x",activecpu_get_pc(),vreg_addr);
 }
 
 
@@ -153,7 +153,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		sizex = (buf_spriteram[offs+2] & 0x000f) + 1;
 		sizey = (buf_spriteram[offs+3] & 0x000f) + 1;
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			flipx = !flipx;
 			flipy = !flipy;
@@ -165,11 +165,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		{
 			for (x = 0;x < sizex;x++)
 			{
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+				drawgfx(bitmap,machine->gfx[0],
 						code + x + sizex * y,
 						color,
 						flipx,flipy,
-						(sx + (flipx ? (-8*(x+1)+1) : 8*x) - vreg[6]+44) & 0x1ff,(sy + (flipy ? (-8*(y+1)+1) : 8*y) - vreg[7]-9) & 0x1ff,0);
+						(sx + (flipx ? (-8*(x+1)+1) : 8*x) - vreg[6]+44) & 0x1ff,(sy + (flipy ? (-8*(y+1)+1) : 8*y) - vreg[7]-9) & 0x1ff,
+						cliprect,TRANSPARENCY_PEN,0);
 			}
 		}
 	}
@@ -180,11 +181,11 @@ VIDEO_UPDATE( othldrby )
 	int layer;
 
 
-	flip_screen_set(screen->machine, vreg[0x0f] & 0x80);
+	flip_screen_set(vreg[0x0f] & 0x80);
 
 	for (layer = 0;layer < 3;layer++)
 	{
-		if (flip_screen_get(screen->machine))
+		if (flip_screen_get())
 		{
 			tilemap_set_scrollx(bg_tilemap[layer],0,vreg[2*layer]+59);
 			tilemap_set_scrolly(bg_tilemap[layer],0,vreg[2*layer+1]+248);
@@ -196,9 +197,9 @@ VIDEO_UPDATE( othldrby )
 		}
 	}
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	for (layer = 0;layer < 3;layer++)
 		tilemap_draw(bitmap,cliprect,bg_tilemap[layer],0,0);

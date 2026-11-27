@@ -1,4 +1,5 @@
 #include "driver.h"
+#include "deprecat.h"
 #include "includes/amiga.h"
 #include "cdrom.h"
 #include "coreutil.h"
@@ -78,7 +79,7 @@ static void amiga_akiko_exit(running_machine* machine)
 
 void amiga_akiko_init(running_machine* machine)
 {
-	i2cmem_init( machine, 0, I2CMEM_SLAVE_ADDRESS, NVRAM_PAGE_SIZE, NVRAM_SIZE, NULL );
+	i2cmem_init( 0, I2CMEM_SLAVE_ADDRESS, NVRAM_PAGE_SIZE, NVRAM_SIZE, NULL );
 
 	akiko.c2p_input_index = 0;
 	akiko.c2p_output_index = 0;
@@ -102,10 +103,10 @@ void amiga_akiko_init(running_machine* machine)
 	akiko.cdrom_cmd_start = 0;
 	akiko.cdrom_cmd_end = 0;
 	akiko.cdrom_cmd_resp = 0;
-	akiko.cdrom = cdrom_open(get_disk_handle(machine, "cdrom"));
+	akiko.cdrom = cdrom_open(get_disk_handle(0));
 	akiko.cdrom_toc = NULL;
-	akiko.dma_timer = timer_alloc(machine, akiko_dma_proc, NULL);
-	akiko.frame_timer = timer_alloc(machine, akiko_frame_proc, NULL);
+	akiko.dma_timer = timer_alloc(akiko_dma_proc, NULL);
+	akiko.frame_timer = timer_alloc(akiko_frame_proc, NULL);
 
 	add_exit_callback(machine, amiga_akiko_exit);
 
@@ -122,7 +123,7 @@ void amiga_akiko_init(running_machine* machine)
 
 		akiko.cdrom_numtracks = cdrom_get_last_track(akiko.cdrom)+3;
 
-		akiko.cdrom_toc = auto_alloc_array(machine, UINT8, 13*akiko.cdrom_numtracks);
+		akiko.cdrom_toc = (UINT8*)auto_malloc(13*akiko.cdrom_numtracks);
 		memset( akiko.cdrom_toc, 0, 13*akiko.cdrom_numtracks);
 
 		p = akiko.cdrom_toc;
@@ -159,18 +160,18 @@ void amiga_akiko_init(running_machine* machine)
 	}
 }
 
-static void akiko_nvram_write(running_machine *machine, UINT32 data)
+static void akiko_nvram_write(UINT32 data)
 {
 	akiko.i2c_scl_out = BIT(data,31);
 	akiko.i2c_sda_out = BIT(data,30);
 	akiko.i2c_scl_dir = BIT(data,15);
 	akiko.i2c_sda_dir = BIT(data,14);
 
-	i2cmem_write( machine, 0, I2CMEM_SCL, akiko.i2c_scl_out );
-	i2cmem_write( machine, 0, I2CMEM_SDA, akiko.i2c_sda_out );
+	i2cmem_write( 0, I2CMEM_SCL, akiko.i2c_scl_out );
+	i2cmem_write( 0, I2CMEM_SDA, akiko.i2c_sda_out );
 }
 
-static UINT32 akiko_nvram_read(running_machine *machine)
+static UINT32 akiko_nvram_read(void)
 {
 	UINT32	v = 0;
 
@@ -189,7 +190,7 @@ static UINT32 akiko_nvram_read(running_machine *machine)
 	}
 	else
 	{
-		v |= i2cmem_read( machine, 0, I2CMEM_SDA ) << 30;
+		v |= i2cmem_read( 0, I2CMEM_SDA ) << 30;
 	}
 
 	v |= akiko.i2c_scl_dir << 15;
@@ -240,6 +241,7 @@ static UINT32 akiko_c2p_read(void)
 	return val;
 }
 
+#if LOG_AKIKO
 static const char *const akiko_reg_names[] =
 {
 	/*0*/	"ID",
@@ -259,7 +261,7 @@ static const char *const akiko_reg_names[] =
 	/*E*/	"C2P"
 };
 
-static const char* get_akiko_reg_name(int reg)
+const char* get_akiko_reg_name(int reg)
 {
 	if (reg < 0xf )
 	{
@@ -270,6 +272,7 @@ static const char* get_akiko_reg_name(int reg)
 		return "???";
 	}
 }
+#endif
 
 /*************************************
  *
@@ -277,35 +280,35 @@ static const char* get_akiko_reg_name(int reg)
  *
  ************************************/
 
-static void akiko_cdda_stop( running_machine *machine )
+static void akiko_cdda_stop( void )
 {
-	const device_config *cdda = cdda_from_cdrom(machine, akiko.cdrom);
+	int cddanum = cdda_num_from_cdrom(akiko.cdrom);
 
-	if (cdda != NULL)
+	if (cddanum != -1)
 	{
-		cdda_stop_audio(cdda);
+		cdda_stop_audio(cddanum);
 		timer_reset( akiko.frame_timer, attotime_never );
 	}
 }
 
-static void akiko_cdda_play( running_machine *machine, UINT32 lba, UINT32 num_blocks )
+static void akiko_cdda_play( UINT32 lba, UINT32 num_blocks )
 {
-	const device_config *cdda = cdda_from_cdrom(machine, akiko.cdrom);
-	if (cdda != NULL)
+	int cddanum = cdda_num_from_cdrom(akiko.cdrom);
+	if (cddanum != -1)
 	{
-		cdda_start_audio(cdda, lba, num_blocks);
+		cdda_start_audio(cddanum, lba, num_blocks);
 		timer_adjust_oneshot( akiko.frame_timer, ATTOTIME_IN_HZ( 75 ), 0 );
 	}
 }
 
-static void akiko_cdda_pause( running_machine *machine, int pause )
+static void akiko_cdda_pause( int pause )
 {
-	const device_config *cdda = cdda_from_cdrom(machine, akiko.cdrom);
-	if (cdda != NULL)
+	int cddanum = cdda_num_from_cdrom(akiko.cdrom);
+	if (cddanum != -1)
 	{
-		if (cdda_audio_active(cdda) && cdda_audio_paused(cdda) != pause )
+		if (cdda_audio_active(cddanum) && cdda_audio_paused(cddanum) != pause )
 		{
-			cdda_pause_audio(cdda, pause);
+			cdda_pause_audio(cddanum, pause);
 
 			if ( pause )
 			{
@@ -319,19 +322,19 @@ static void akiko_cdda_pause( running_machine *machine, int pause )
 	}
 }
 
-static UINT8 akiko_cdda_getstatus( running_machine *machine, UINT32 *lba )
+static UINT8 akiko_cdda_getstatus( UINT32 *lba )
 {
-	const device_config *cdda = cdda_from_cdrom(machine, akiko.cdrom);
+	int cddanum = cdda_num_from_cdrom(akiko.cdrom);
 
 	if ( lba ) *lba = 0;
 
-	if (cdda != NULL)
+	if (cddanum != -1)
 	{
-		if (cdda_audio_active(cdda))
+		if (cdda_audio_active(cddanum))
 		{
-			if ( lba ) *lba = cdda_get_audio_lba(cdda);
+			if ( lba ) *lba = cdda_get_audio_lba(cddanum);
 
-			if (cdda_audio_paused(cdda))
+			if (cdda_audio_paused(cddanum))
 			{
 				return 0x12;	/* audio paused */
 			}
@@ -340,7 +343,7 @@ static UINT8 akiko_cdda_getstatus( running_machine *machine, UINT32 *lba )
 				return 0x11;	/* audio in progress */
 			}
 		}
-		else if (cdda_audio_ended(cdda))
+		else if (cdda_audio_ended(cddanum))
 		{
 			return 0x13;	/* audio ended */
 		}
@@ -349,30 +352,32 @@ static UINT8 akiko_cdda_getstatus( running_machine *machine, UINT32 *lba )
 	return 0x15;	/* no audio status */
 }
 
-static void akiko_set_cd_status( running_machine *machine, UINT32 status )
+static void akiko_set_cd_status( UINT32 status )
 {
 	akiko.cdrom_status[0] |= status;
 
 	if ( akiko.cdrom_status[0] & akiko.cdrom_status[1] )
 	{
-		if (LOG_AKIKO_CD) logerror( "Akiko CD IRQ\n" );
-		amiga_custom_w(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), REG_INTREQ, 0x8000 | INTENA_PORTS, 0xffff);
+#if LOG_AKIKO_CD
+		logerror( "Akiko CD IRQ\n" );
+#endif
+		amiga_custom_w(Machine, REG_INTREQ, 0x8000 | INTENA_PORTS, 0xffff);
 	}
 }
 
 static TIMER_CALLBACK(akiko_frame_proc)
 {
-	const device_config *cdda = cdda_from_cdrom(machine, akiko.cdrom);
+	int cddanum = cdda_num_from_cdrom(akiko.cdrom);
 
 	(void)param;
 
-	if (cdda != NULL)
+	if (cddanum != -1)
 	{
-		UINT8	s = akiko_cdda_getstatus(machine, NULL);
+		UINT8	s = akiko_cdda_getstatus(NULL);
 
 		if ( s == 0x11 )
 		{
-			akiko_set_cd_status( machine, 0x80000000 );	/* subcode ready */
+			akiko_set_cd_status( 0x80000000 );	/* subcode ready */
 		}
 
 		timer_adjust_oneshot( akiko.frame_timer, ATTOTIME_IN_HZ( 75 ), 0 );
@@ -408,36 +413,58 @@ static TIMER_CALLBACK(akiko_dma_proc)
 		UINT32	track = cdrom_get_track( akiko.cdrom, akiko.cdrom_lba_cur );
 		UINT32	datasize = cdrom_get_toc( akiko.cdrom )->tracks[track].datasize;
 		UINT32	subsize = cdrom_get_toc( akiko.cdrom )->tracks[track].subsize;
+		UINT32	secsize = datasize + subsize;
 		int		i;
 
-		UINT32	curmsf = lba_to_msf( akiko.cdrom_lba_cur );
-		memset( buf, 0, 16 );
-
-		buf[3] = akiko.cdrom_lba_cur - akiko.cdrom_lba_start;
-		memset( &buf[4], 0xff, 8 );
-
-		buf[12] = (curmsf >> 16) & 0xff;
-		buf[13] = (curmsf >> 8) & 0xff;
-		buf[14] = curmsf & 0xff;
-		buf[15] = 0x01; /* mode1 */
-
-		datasize = 2048;
-		if ( !cdrom_read_data( akiko.cdrom, akiko.cdrom_lba_cur, &buf[16], CD_TRACK_MODE1 ) )
+		if ( secsize <= (2352-16) )
 		{
-			logerror( "AKIKO: Read error trying to read sector %08x!\n", akiko.cdrom_lba_cur );
-			return;
-		}
+			UINT32	curmsf = lba_to_msf( akiko.cdrom_lba_cur );
+			memset( buf, 0, 16 );
 
-		if ( subsize )
-		{
-			if ( !cdrom_read_subcode( akiko.cdrom, akiko.cdrom_lba_cur, &buf[16+datasize] ) )
+			buf[3] = akiko.cdrom_lba_cur - akiko.cdrom_lba_start;
+			memset( &buf[4], 0xff, 8 );
+
+			buf[12] = (curmsf >> 16) & 0xff;
+			buf[13] = (curmsf >> 8) & 0xff;
+			buf[14] = curmsf & 0xff;
+			buf[15] = 0x01; /* mode1 */
+
+			if ( !cdrom_read_data( akiko.cdrom, akiko.cdrom_lba_cur, &buf[16], CD_TRACK_RAW_DONTCARE ) )
 			{
-				logerror( "AKIKO: Read error trying to read subcode for sector %08x!\n", akiko.cdrom_lba_cur );
+				logerror( "AKIKO: Read error trying to read sector %08x!\n", akiko.cdrom_lba_cur );
 				return;
+			}
+
+			if ( subsize )
+			{
+				if ( !cdrom_read_subcode( akiko.cdrom, akiko.cdrom_lba_cur, &buf[16+datasize] ) )
+				{
+					logerror( "AKIKO: Read error trying to read subcode for sector %08x!\n", akiko.cdrom_lba_cur );
+					return;
+				}
+			}
+		}
+		else
+		{
+			if ( !cdrom_read_data( akiko.cdrom, akiko.cdrom_lba_cur, buf, CD_TRACK_RAW_DONTCARE) )
+			{
+				logerror( "AKIKO: Read error trying to read sector %08x!\n", akiko.cdrom_lba_cur );
+				return;
+			}
+
+			if ( subsize )
+			{
+				if ( !cdrom_read_subcode( akiko.cdrom, akiko.cdrom_lba_cur, &buf[datasize] ) )
+				{
+					logerror( "AKIKO: Read error trying to read subcode for sector %08x!\n", akiko.cdrom_lba_cur );
+					return;
+				}
 			}
 		}
 
-		if (LOG_AKIKO_CD) logerror( "DMA: sector %d - address %08x\n", akiko.cdrom_lba_cur, akiko.cdrom_address[0] + (index*4096) );
+#if LOG_AKIKO_CD
+		logerror( "DMA: sector %d - address %08x\n", akiko.cdrom_lba_cur, akiko.cdrom_address[0] + (index*4096) );
+#endif
 
 		for( i = 0; i < 2352; i += 2 )
 		{
@@ -456,7 +483,7 @@ static TIMER_CALLBACK(akiko_dma_proc)
 	}
 
 	if ( akiko.cdrom_readreqmask == 0 )
-		akiko_set_cd_status(machine, 0x04000000);
+		akiko_set_cd_status(0x04000000);
 	else
 		timer_adjust_oneshot( akiko.dma_timer, ATTOTIME_IN_USEC( CD_SECTOR_TIME / akiko.cdrom_speed ), 0 );
 }
@@ -477,7 +504,7 @@ static void akiko_start_dma( void )
 	timer_adjust_oneshot( akiko.dma_timer, ATTOTIME_IN_USEC( CD_SECTOR_TIME / akiko.cdrom_speed ), 0 );
 }
 
-static void akiko_setup_response( const address_space *space, int len, UINT8 *r1 )
+static void akiko_setup_response( int len, UINT8 *r1 )
 {
 	int		resp_addr = akiko.cdrom_address[1];
 	UINT8	resp_csum = 0xff;
@@ -496,12 +523,12 @@ static void akiko_setup_response( const address_space *space, int len, UINT8 *r1
 
 	for( i = 0; i < len; i++ )
 	{
-		memory_write_byte( space, resp_addr + ((akiko.cdrom_cmd_resp + i) & 0xff), resp_buffer[i] );
+		program_write_byte( resp_addr + ((akiko.cdrom_cmd_resp + i) & 0xff), resp_buffer[i] );
 	}
 
 	akiko.cdrom_cmd_resp = (akiko.cdrom_cmd_resp+len) & 0xff;
 
-	akiko_set_cd_status( space->machine, 0x10000000 ); /* new data available */
+	akiko_set_cd_status( 0x10000000 ); /* new data available */
 }
 
 static TIMER_CALLBACK( akiko_cd_delayed_cmd )
@@ -512,7 +539,7 @@ static TIMER_CALLBACK( akiko_cd_delayed_cmd )
 	if ( akiko.cdrom_status[0] & 0x10000000 )
 		return;
 
-	cddastatus = akiko_cdda_getstatus(machine, NULL);
+	cddastatus = akiko_cdda_getstatus(NULL);
 
 	if ( cddastatus == 0x11 || cddastatus == 0x12 )
 		return;
@@ -524,15 +551,16 @@ static TIMER_CALLBACK( akiko_cd_delayed_cmd )
 
 	if ( param == 0x05 )
 	{
-		const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-		if (LOG_AKIKO_CD) logerror( "AKIKO: Completing Command %d\n", param );
+#if LOG_AKIKO_CD
+		logerror( "AKIKO: Completing Command %d\n", param );
+#endif
 
 		resp[0] = 0x06;
 
 		if ( akiko.cdrom == NULL || akiko.cdrom_numtracks == 0 )
 		{
 			resp[1] = 0x80;
-			akiko_setup_response( space, 15, resp );
+			akiko_setup_response( 15, resp );
 		}
 		else
 		{
@@ -541,12 +569,12 @@ static TIMER_CALLBACK( akiko_cd_delayed_cmd )
 
 			akiko.cdrom_track_index = ( akiko.cdrom_track_index + 1 ) % akiko.cdrom_numtracks;
 
-			akiko_setup_response( space, 15, resp );
+			akiko_setup_response( 15, resp );
 		}
 	}
 }
 
-static void akiko_update_cdrom(const address_space *space)
+static void akiko_update_cdrom( void )
 {
 	UINT8	resp[32], cmdbuf[32];
 
@@ -556,40 +584,42 @@ static void akiko_update_cdrom(const address_space *space)
 	while ( akiko.cdrom_cmd_start != akiko.cdrom_cmd_end )
 	{
 		UINT32	cmd_addr = akiko.cdrom_address[1] + 0x200 + akiko.cdrom_cmd_start;
-		int		cmd = memory_read_byte( space, cmd_addr );
+		int		cmd = program_read_byte( cmd_addr );
 
 		memset( resp, 0, sizeof( resp ) );
 		resp[0] = cmd;
 
 		cmd &= 0x0f;
 
-		if (LOG_AKIKO_CD) logerror( "CDROM command: %02X\n", cmd );
+#if LOG_AKIKO_CD
+		logerror( "CDROM command: %02X\n", cmd );
+#endif
 
 		if ( cmd == 0x02 ) /* pause audio */
 		{
 			resp[1] = 0x00;
 
-			if ( akiko_cdda_getstatus(space->machine, NULL) == 0x11 )
+			if ( akiko_cdda_getstatus(NULL) == 0x11 )
 				resp[1] = 0x08;
 
-			akiko_cdda_pause( space->machine, 1 );
+			akiko_cdda_pause( 1 );
 
 			akiko.cdrom_cmd_start = (akiko.cdrom_cmd_start+2) & 0xff;
 
-			akiko_setup_response( space, 2, resp );
+			akiko_setup_response( 2, resp );
 		}
 		else if ( cmd == 0x03 ) /* unpause audio (and check audiocd playing status) */
 		{
 			resp[1] = 0x00;
 
-			if ( akiko_cdda_getstatus(space->machine, NULL) == 0x11 )
+			if ( akiko_cdda_getstatus(NULL) == 0x11 )
 				resp[1] = 0x08;
 
-			akiko_cdda_pause( space->machine, 0 );
+			akiko_cdda_pause( 0 );
 
 			akiko.cdrom_cmd_start = (akiko.cdrom_cmd_start+2) & 0xff;
 
-			akiko_setup_response( space, 2, resp );
+			akiko_setup_response( 2, resp );
 		}
 		else if ( cmd == 0x04 ) /* seek/read/play cd multi command */
 		{
@@ -598,7 +628,7 @@ static void akiko_update_cdrom(const address_space *space)
 
 			for( i = 0; i < 13; i++ )
 			{
-				cmdbuf[i] = memory_read_byte( space, cmd_addr );
+				cmdbuf[i] = program_read_byte( cmd_addr );
 				cmd_addr &= 0xffffff00;
 				cmd_addr += ( akiko.cdrom_cmd_start + i + 1 ) & 0xff;
 			}
@@ -608,20 +638,22 @@ static void akiko_update_cdrom(const address_space *space)
 			if ( akiko.cdrom == NULL || akiko.cdrom_numtracks == 0 )
 			{
 				resp[1] = 0x80;
-				akiko_setup_response( space, 2, resp );
+				akiko_setup_response( 2, resp );
 			}
 			else
 			{
 				startpos = lba_from_triplet( &cmdbuf[1] );
 				endpos = lba_from_triplet( &cmdbuf[4] );
 
-				akiko_cdda_stop(space->machine);
+				akiko_cdda_stop();
 
 				resp[1] = 0x00;
 
 				if ( cmdbuf[7] == 0x80 )
 				{
-					if (LOG_AKIKO_CD) logerror( "%s:AKIKO CD: Data read - start lba: %08x - end lba: %08x\n", cpuexec_describe_context(space->machine), startpos, endpos );
+#if LOG_AKIKO_CD
+					logerror( "AKIKO CD: PC:%06x Data read - start lba: %08x - end lba: %08x\n", safe_activecpu_get_pc(), startpos, endpos );
+#endif
 					akiko.cdrom_speed = (cmdbuf[8] & 0x40) ? 2 : 1;
 					akiko.cdrom_lba_start = startpos;
 					akiko.cdrom_lba_end = endpos;
@@ -631,12 +663,14 @@ static void akiko_update_cdrom(const address_space *space)
 				else if ( cmdbuf[10] & 0x04 )
 				{
 					logerror( "AKIKO CD: Audio Play - start lba: %08x - end lba: %08x\n", startpos, endpos );
-					akiko_cdda_play( space->machine, startpos, endpos - startpos );
+					akiko_cdda_play( startpos, endpos - startpos );
 					resp[1] = 0x08;
 				}
 				else
 				{
-					if (LOG_AKIKO_CD) logerror( "AKIKO CD: Seek - start lba: %08x - end lba: %08x\n", startpos, endpos );
+#if LOG_AKIKO_CD
+					logerror( "AKIKO CD: Seek - start lba: %08x - end lba: %08x\n", startpos, endpos );
+#endif
 					akiko.cdrom_track_index = 0;
 
 					for( i = 0; i < cdrom_get_last_track(akiko.cdrom); i++ )
@@ -651,14 +685,14 @@ static void akiko_update_cdrom(const address_space *space)
 					}
 				}
 
-				akiko_setup_response( space, 2, resp );
+				akiko_setup_response( 2, resp );
 			}
 		}
 		else if ( cmd == 0x05 ) /* read toc */
 		{
 			akiko.cdrom_cmd_start = (akiko.cdrom_cmd_start+3) & 0xff;
 
-			timer_set( space->machine, ATTOTIME_IN_MSEC(1), NULL, resp[0], akiko_cd_delayed_cmd );
+			timer_set( ATTOTIME_IN_MSEC(1), NULL, resp[0], akiko_cd_delayed_cmd );
 
 			break;
 		}
@@ -668,7 +702,7 @@ static void akiko_update_cdrom(const address_space *space)
 
 			resp[1] = 0x00;
 
-			(void)akiko_cdda_getstatus( space->machine, &lba );
+			(void)akiko_cdda_getstatus( &lba );
 
 			if ( lba > 0 )
 			{
@@ -704,7 +738,7 @@ static void akiko_update_cdrom(const address_space *space)
 				resp[1] = 0x80;
 			}
 
-			akiko_setup_response( space, 15, resp );
+			akiko_setup_response( 15, resp );
 		}
 		else if ( cmd == 0x07 )	/* check door status */
 		{
@@ -715,7 +749,7 @@ static void akiko_update_cdrom(const address_space *space)
 			if ( akiko.cdrom == NULL || akiko.cdrom_numtracks == 0 )
 				resp[1] = 0x80;
 
-			akiko_setup_response( space, 20, resp );
+			akiko_setup_response( 20, resp );
 			break;
 		}
 		else
@@ -729,15 +763,17 @@ READ32_HANDLER(amiga_akiko32_r)
 {
 	UINT32		retval;
 
-	if ( LOG_AKIKO && offset < (0x30/4) )
+#if LOG_AKIKO
+	if ( offset < (0x30/4) )
 	{
-		logerror( "Reading AKIKO reg %0x [%s] at PC=%06x\n", offset, get_akiko_reg_name(offset), cpu_get_pc(space->cpu) );
+		logerror( "Reading AKIKO reg %0x [%s] at PC=%06x\n", offset, get_akiko_reg_name(offset), activecpu_get_pc() );
 	}
+#endif
 
 	switch( offset )
 	{
 		case 0x00/4:	/* ID */
-			if ( akiko.cdrom != NULL ) cdda_set_cdrom(devtag_get_device(space->machine, "cdda"), akiko.cdrom);
+			if ( akiko.cdrom != NULL ) cdda_set_cdrom(0, akiko.cdrom);
 			return 0x0000cafe;
 
 		case 0x04/4:	/* CDROM STATUS 1 */
@@ -753,7 +789,7 @@ READ32_HANDLER(amiga_akiko32_r)
 			return akiko.cdrom_address[1];
 
 		case 0x18/4:	/* CDROM COMMAND 1 */
-			akiko_update_cdrom(space);
+			akiko_update_cdrom();
 			retval = akiko.cdrom_cmd_start;
 			retval <<= 8;
 			retval |= akiko.cdrom_cmd_resp;
@@ -761,7 +797,7 @@ READ32_HANDLER(amiga_akiko32_r)
 			return retval;
 
 		case 0x1C/4:	/* CDROM COMMAND 2 */
-			akiko_update_cdrom(space);
+			akiko_update_cdrom();
 			retval = akiko.cdrom_cmd_end;
 			retval <<= 16;
 			return retval;
@@ -775,7 +811,7 @@ READ32_HANDLER(amiga_akiko32_r)
 			return retval;
 
 		case 0x30/4:	/* NVRAM */
-			return akiko_nvram_read(space->machine);
+			return akiko_nvram_read();
 
 		case 0x38/4:	/* C2P */
 			return akiko_c2p_read();
@@ -789,10 +825,12 @@ READ32_HANDLER(amiga_akiko32_r)
 
 WRITE32_HANDLER(amiga_akiko32_w)
 {
-	if ( LOG_AKIKO && offset < (0x30/4) )
+#if LOG_AKIKO
+	if ( offset < (0x30/4) )
 	{
-		logerror( "Writing AKIKO reg %0x [%s] with %08x at PC=%06x\n", offset, get_akiko_reg_name(offset), data, cpu_get_pc(space->cpu) );
+		logerror( "Writing AKIKO reg %0x [%s] with %08x at PC=%06x\n", offset, get_akiko_reg_name(offset), data, activecpu_get_pc() );
 	}
+#endif
 
 	switch( offset )
 	{
@@ -820,18 +858,20 @@ WRITE32_HANDLER(amiga_akiko32_w)
 			if ( ACCESSING_BITS_8_15 )
 				akiko.cdrom_cmd_resp = ( data >> 8 ) & 0xff;
 
-			akiko_update_cdrom(space);
+			akiko_update_cdrom();
 			break;
 
 		case 0x1C/4:	/* CDROM COMMAND 2 */
 			if ( ACCESSING_BITS_16_23 )
 				akiko.cdrom_cmd_end = ( data >> 16 ) & 0xff;
 
-			akiko_update_cdrom(space);
+			akiko_update_cdrom();
 			break;
 
 		case 0x20/4:	/* CDROM DMA SECTOR READ REQUEST WRITE */
-			if (LOG_AKIKO_CD) logerror( "Read Req mask W: data %08x - mem mask %08x\n", data, mem_mask );
+#if LOG_AKIKO_CD
+			logerror( "Read Req mask W: data %08x - mem mask %08x\n", data, mem_mask );
+#endif
 			if ( ACCESSING_BITS_16_31 )
 			{
 				akiko.cdrom_readreqmask = (data >> 16);
@@ -840,7 +880,9 @@ WRITE32_HANDLER(amiga_akiko32_w)
 			break;
 
 		case 0x24/4:	/* CDROM DMA ENABLE? */
-			if (LOG_AKIKO_CD) logerror( "DMA enable W: data %08x - mem mask %08x\n", data, mem_mask );
+#if LOG_AKIKO_CD
+			logerror( "DMA enable W: data %08x - mem mask %08x\n", data, mem_mask );
+#endif
 			if ( ( akiko.cdrom_dmacontrol ^ data ) & 0x04000000 )
 			{
 				if ( data & 0x04000000 )
@@ -850,7 +892,7 @@ WRITE32_HANDLER(amiga_akiko32_w)
 			break;
 
 		case 0x30/4:
-			akiko_nvram_write(space->machine, data);
+			akiko_nvram_write(data);
 			break;
 
 		case 0x38/4:

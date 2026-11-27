@@ -2,40 +2,8 @@
 //
 //  output.c - Win32 implementation of MAME output routines
 //
-//============================================================
-//
-//  Copyright Aaron Giles
-//  All rights reserved.
-//
-//  Redistribution and use in source and binary forms, with or
-//  without modification, are permitted provided that the
-//  following conditions are met:
-//
-//    * Redistributions of source code must retain the above
-//      copyright notice, this list of conditions and the
-//      following disclaimer.
-//    * Redistributions in binary form must reproduce the
-//      above copyright notice, this list of conditions and
-//      the following disclaimer in the documentation and/or
-//      other materials provided with the distribution.
-//    * Neither the name 'MAME' nor the names of its
-//      contributors may be used to endorse or promote
-//      products derived from this software without specific
-//      prior written permission.
-//
-//  THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND
-//  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-//  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-//  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
-//  EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-//  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-//  DAMAGE (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-//  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-//  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-//  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
-//  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//  Copyright Nicola Salmoria and the MAME Team.
+//  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //============================================================
 
@@ -46,6 +14,7 @@
 // MAME headers
 #include "osdepend.h"
 #include "driver.h"
+#include "deprecat.h"
 
 // MAMEOS headers
 #include "output.h"
@@ -142,9 +111,6 @@ void winoutput_init(running_machine *machine)
 						NULL);
 	assert(output_hwnd != NULL);
 
-	// set a pointer to the running machine
-	SetWindowLongPtr(output_hwnd, GWLP_USERDATA, (LONG_PTR)machine);
-
 	// allocate message ids
 	om_mame_start = RegisterWindowMessage(OM_MAME_START);
 	assert(om_mame_start != 0);
@@ -221,9 +187,6 @@ static int create_window_class(void)
 
 static LRESULT CALLBACK output_window_proc(HWND wnd, UINT message, WPARAM wparam, LPARAM lparam)
 {
-	LONG_PTR ptr = GetWindowLongPtr(wnd, GWLP_USERDATA);
-	running_machine *machine = (running_machine *)ptr;
-
 	// register a new client
 	if (message == om_mame_register_client)
 		return register_client((HWND)wparam, lparam);
@@ -234,7 +197,7 @@ static LRESULT CALLBACK output_window_proc(HWND wnd, UINT message, WPARAM wparam
 
 	// get a string for an ID
 	else if (message == om_mame_get_id_string)
-		return send_id_string(machine, (HWND)wparam, lparam);
+		return send_id_string(Machine, (HWND)wparam, lparam);
 
 	else
 		return DefWindowProc(wnd, message, wparam, lparam);
@@ -260,7 +223,7 @@ static LRESULT register_client(HWND hwnd, LPARAM id)
 		}
 
 	// add us to the end
-	*client = alloc_or_die(registered_client);
+	*client = malloc_or_die(sizeof(**client));
 	(*client)->next = NULL;
 	(*client)->id = id;
 	(*client)->hwnd = hwnd;
@@ -288,7 +251,6 @@ static LRESULT unregister_client(HWND hwnd, LPARAM id)
 			*client = (*client)->next;
 			free(temp);
 			found = TRUE;
-			break;
 		}
 
 	// return an error if not found
@@ -319,7 +281,7 @@ static LRESULT send_id_string(running_machine *machine, HWND hwnd, LPARAM id)
 
 	// allocate memory for the message
 	datalen = sizeof(*temp) + strlen(name);
-	temp = (copydata_id_string *)alloc_array_or_die(UINT8, datalen);
+	temp = malloc_or_die(datalen);
 	temp->id = id;
 	strcpy(temp->string, name);
 

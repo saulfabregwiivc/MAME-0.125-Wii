@@ -8,8 +8,7 @@
 #define DEFAULT_SAMPLE_RATE (48000 * 4)
 
 
-typedef struct _dac_state dac_state;
-struct _dac_state
+struct dac_info
 {
 	sound_stream	*channel;
 	INT16			output;
@@ -18,29 +17,20 @@ struct _dac_state
 };
 
 
-INLINE dac_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_DAC);
-	return (dac_state *)device->token;
-}
 
-
-static STREAM_UPDATE( DAC_update )
+static void DAC_update(void *param,stream_sample_t **inputs, stream_sample_t **_buffer,int length)
 {
-	dac_state *info = (dac_state *)param;
-	stream_sample_t *buffer = outputs[0];
+	struct dac_info *info = param;
+	stream_sample_t *buffer = _buffer[0];
 	INT16 out = info->output;
 
-	while (samples--) *(buffer++) = out;
+	while (length--) *(buffer++) = out;
 }
 
 
-void dac_data_w(const device_config *device, UINT8 data)
+void DAC_data_w(int num,UINT8 data)
 {
-	dac_state *info = get_safe_token(device);
+	struct dac_info *info = sndti_token(SOUND_DAC, num);
 	INT16 out = info->UnsignedVolTable[data];
 
 	if (info->output != out)
@@ -52,9 +42,9 @@ void dac_data_w(const device_config *device, UINT8 data)
 }
 
 
-void dac_signed_data_w(const device_config *device, UINT8 data)
+void DAC_signed_data_w(int num,UINT8 data)
 {
-	dac_state *info = get_safe_token(device);
+	struct dac_info *info = sndti_token(SOUND_DAC, num);
 	INT16 out = info->SignedVolTable[data];
 
 	if (info->output != out)
@@ -66,9 +56,9 @@ void dac_signed_data_w(const device_config *device, UINT8 data)
 }
 
 
-void dac_data_16_w(const device_config *device, UINT16 data)
+void DAC_data_16_w(int num,UINT16 data)
 {
-	dac_state *info = get_safe_token(device);
+	struct dac_info *info = sndti_token(SOUND_DAC, num);
 	INT16 out = data >> 1;		/* range      0..32767 */
 
 	if (info->output != out)
@@ -80,9 +70,9 @@ void dac_data_16_w(const device_config *device, UINT16 data)
 }
 
 
-void dac_signed_data_16_w(const device_config *device, UINT16 data)
+void DAC_signed_data_16_w(int num,UINT16 data)
 {
-	dac_state *info = get_safe_token(device);
+	struct dac_info *info = sndti_token(SOUND_DAC, num);
 	INT16 out = (INT32)data - (INT32)0x08000;	/* range -32768..32767 */
 						/* casts avoid potential overflow on some ABIs */
 
@@ -95,9 +85,10 @@ void dac_signed_data_16_w(const device_config *device, UINT16 data)
 }
 
 
-static void DAC_build_voltable(dac_state *info)
+static void DAC_build_voltable(struct dac_info *info)
 {
 	int i;
+
 
 	/* build volume table (linear) */
 	for (i = 0;i < 256;i++)
@@ -108,29 +99,55 @@ static void DAC_build_voltable(dac_state *info)
 }
 
 
-static DEVICE_START( dac )
+static void *dac_start(int sndindex, int clock, const void *config)
 {
-	dac_state *info = get_safe_token(device);
+	struct dac_info *info;
+
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
 	DAC_build_voltable(info);
 
-	info->channel = stream_create(device,0,1,device->clock ? device->clock : DEFAULT_SAMPLE_RATE,info,DAC_update);
+	info->channel = stream_create(0,1,clock ? clock : DEFAULT_SAMPLE_RATE,info,DAC_update);
 	info->output = 0;
 
-	state_save_register_device_item(device, 0, info->output);
+	state_save_register_item("dac", sndindex, info->output);
+
+	return info;
 }
 
 
 
-WRITE8_DEVICE_HANDLER( dac_w )
+WRITE8_HANDLER( DAC_0_data_w )
 {
-	dac_data_w(device, data);
+	DAC_data_w(0,data);
 }
 
-WRITE8_DEVICE_HANDLER( dac_signed_w )
+WRITE8_HANDLER( DAC_1_data_w )
 {
-	dac_signed_data_w(device, data);
+	DAC_data_w(1,data);
 }
+
+WRITE8_HANDLER( DAC_2_data_w )
+{
+	DAC_data_w(2,data);
+}
+
+WRITE8_HANDLER( DAC_0_signed_data_w )
+{
+	DAC_signed_data_w(0,data);
+}
+
+WRITE8_HANDLER( DAC_1_signed_data_w )
+{
+	DAC_signed_data_w(1,data);
+}
+
+WRITE8_HANDLER( DAC_2_signed_data_w )
+{
+	DAC_signed_data_w(2,data);
+}
+
 
 
 
@@ -138,23 +155,33 @@ WRITE8_DEVICE_HANDLER( dac_signed_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( dac )
+static void dac_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void dac_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(dac_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( dac );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */								break;
-		case DEVINFO_FCT_RESET:							/* nothing */								break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = dac_set_info;			break;
+		case SNDINFO_PTR_START:							info->start = dac_start;				break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "DAC");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "DAC");						break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");						break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "DAC";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "TI Speech";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
+

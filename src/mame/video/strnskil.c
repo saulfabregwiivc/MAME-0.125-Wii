@@ -56,10 +56,10 @@ WRITE8_HANDLER( strnskil_scrl_ctrl_w )
 {
 	strnskil_scrl_ctrl = data >> 5;
 
-	if (flip_screen_get(space->machine) != (data & 0x08))
+	if (flip_screen_get() != (data & 0x08))
 	{
-		flip_screen_set(space->machine, data & 0x08);
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		flip_screen_set(data & 0x08);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -74,7 +74,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( strnskil )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_cols,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_cols,
 		 8, 8, 32, 32);
 
 	tilemap_set_scroll_rows(bg_tilemap, 32);
@@ -88,14 +88,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	{
 		int code = spriteram[offs + 1];
 		int color = spriteram[offs + 2] & 0x3f;
-		int flipx = flip_screen_x_get(machine);
-		int flipy = flip_screen_y_get(machine);
+		int flipx = flip_screen_x_get();
+		int flipy = flip_screen_y_get();
 
 		int sx = spriteram[offs + 3];
 		int sy = spriteram[offs];
 		int px, py;
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			px = 240 - sx + 0; /* +2 or +0 ? */
 			py = sy;
@@ -111,11 +111,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		if (sx > 248)
 			sx = sx - 256;
 
-		drawgfx_transmask(bitmap, cliprect,
-			machine->gfx[1],
+		drawgfx(bitmap, machine->gfx[1],
 			code, color,
 			flipx, flipy,
 			px, py,
+			cliprect,
+			TRANSPARENCY_PENS,
 			colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0));
 	}
 }
@@ -123,13 +124,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 VIDEO_UPDATE( strnskil )
 {
 	int row;
-	const UINT8 *usr1 = memory_region(screen->machine, "user1");
 
 	for (row = 0; row < 32; row++)
 	{
 		if (strnskil_scrl_ctrl != 0x07)
 		{
-			switch (usr1[strnskil_scrl_ctrl * 32 + row])
+			switch (memory_region(REGION_USER1)[strnskil_scrl_ctrl * 32 + row])
 			{
 			case 2:
 				tilemap_set_scrollx(bg_tilemap, row, -~strnskil_xscroll[1]);

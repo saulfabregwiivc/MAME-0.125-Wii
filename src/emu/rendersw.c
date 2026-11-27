@@ -42,10 +42,6 @@
 #define NO_DEST_READ 0
 #endif
 
-#if !defined(BILINEAR_FILTER)
-#define BILINEAR_FILTER 0
-#endif
-
 
 
 /***************************************************************************
@@ -57,7 +53,6 @@
 
 #include "mamecore.h"
 #include "eminline.h"
-#include "video/rgbutil.h"
 #include "render.h"
 #include <math.h>
 
@@ -104,32 +99,13 @@ static UINT32 cosine_table[2049];
     INLINE FUNCTIONS
 ***************************************************************************/
 
-/*-------------------------------------------------
-    round_nearest - round to nearest in a
-    predictable way
--------------------------------------------------*/
-
 INLINE float round_nearest(float f)
 {
 	return floor(f + 0.5f);
 }
 
 
-/*------------------------------------------------------------------------
-    ycc_to_rgb - convert YCC to RGB; the YCC pixel
-    contains Y in the LSB, Cb << 8, and Cr << 16
-    This actually a YCbCr conversion,
-    details my be found in chapter 6.4 ff of
-    http://softwarecommunity.intel.com/isn/downloads/softwareproducts/pdfs/346495.pdf
-    The document also contains the constants below as floats.
---------------------------------------------------------------------------*/
-
-INLINE UINT8 clamp16_shift8(UINT32 x)
-{
-	return (((INT32) x < 0) ? 0 : (x > 65535 ? 255: x >> 8));
-}
-
-INLINE UINT32 ycc_to_rgb(UINT32 ycc)
+INLINE UINT32 ycc_to_rgb(UINT8 y, UINT8 cb, UINT8 cr)
 {
 	/* original equations:
 
@@ -152,326 +128,23 @@ INLINE UINT32 ycc_to_rgb(UINT32 ycc)
         R = clip(( 298 * Y - 298 * 16                        + 409 * Cr - 409 * 128 + 128) >> 8)
         G = clip(( 298 * Y - 298 * 16 - 100 * Cb + 100 * 128 - 208 * Cr + 208 * 128 + 128) >> 8)
         B = clip(( 298 * Y - 298 * 16 + 516 * Cb - 516 * 128                        + 128) >> 8)
-
-        Now combine constants:
-
-        R = clip(( 298 * Y            + 409 * Cr - 56992) >> 8)
-        G = clip(( 298 * Y - 100 * Cb - 208 * Cr + 34784) >> 8)
-        B = clip(( 298 * Y + 516 * Cb            - 70688) >> 8)
-
-        Define common = 298 * y - 56992. This will save one addition
-
-        R = clip(( common            + 409 * Cr -     0) >> 8)
-        G = clip(( common - 100 * Cb - 208 * Cr + 91776) >> 8)
-        B = clip(( common + 516 * Cb            - 13696) >> 8)
-
     */
-    UINT8 y = ycc;
-    UINT8 cb = ycc >> 8;
-    UINT8 cr = ycc >> 16;
-	UINT32 r, g, b, common;
+	int r, g, b, common;
 
-	common = 298 * y - 56992;
-	r = (common +            409 * cr);
-	g = (common - 100 * cb - 208 * cr + 91776);
-	b = (common + 516 * cb - 13696);
+	common = 298 * y - 298 * 16;
+	r = (common +                        409 * cr - 409 * 128 + 128) >> 8;
+	g = (common - 100 * cb + 100 * 128 - 208 * cr + 208 * 128 + 128) >> 8;
+	b = (common + 516 * cb - 516 * 128                        + 128) >> 8;
 
-	/* Now clamp and shift back */
-	return MAKE_RGB(clamp16_shift8(r), clamp16_shift8(g), clamp16_shift8(b));
+	if (r < 0) r = 0;
+	else if (r > 255) r = 255;
+	if (g < 0) g = 0;
+	else if (g > 255) g = 255;
+	if (b < 0) b = 0;
+	else if (b > 255) b = 255;
+
+	return MAKE_RGB(r, g, b);
 }
-
-/*-------------------------------------------------
-    get_texel_palette16_nearest - return the
-    nearest neighbor texel from a palettized
-    16bpp source
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_palette16_nearest(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT16 *texbase = (const UINT16 *)texture->base + (curv >> 16) * texture->rowpixels + (curu >> 16);
-	return texture->palette[texbase[0]];
-}
-
-
-/*-------------------------------------------------
-    get_texel_palette16_bilinear - return a
-    bilinear filtered texel from a palettized
-    16bpp source
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_palette16_bilinear(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT16 *texbase = (const UINT16 *)texture->base;
-	rgb_t pix00, pix01, pix10, pix11;
-	INT32 u0, u1, v0, v1;
-
-	u0 = curu >> 16;
-	u1 = 1;
-	if (u0 < 0) u0 = u1 = 0;
-	else if (u0 + 1 >= texture->width) u0 = texture->width - 1, u1 = 0;
-	v0 = curv >> 16;
-	v1 = texture->rowpixels;
-	if (v0 < 0) v0 = v1 = 0;
-	else if (v0 + 1 >= texture->height) v0 = texture->height - 1, v1 = 0;
-
-	texbase += v0 * texture->rowpixels + u0;
-
-	pix00 = texture->palette[texbase[0]];
-	pix01 = texture->palette[texbase[u1]];
-	pix10 = texture->palette[texbase[v1]];
-	pix11 = texture->palette[texbase[u1 + v1]];
-	return rgb_bilinear_filter(pix00, pix01, pix10, pix11, curu >> 8, curv >> 8);
-}
-
-
-/*-------------------------------------------------
-    get_texel_palette16a_nearest - return the
-    nearest neighbor texel from a palettized
-    16bpp source
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_palette16a_nearest(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT16 *texbase = (const UINT16 *)texture->base + (curv >> 16) * texture->rowpixels + (curu >> 16);
-	return texture->palette[texbase[0]];
-}
-
-
-/*-------------------------------------------------
-    get_texel_palette16a_bilinear - return a
-    bilinear filtered texel from a palettized
-    16bpp source
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_palette16a_bilinear(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT16 *texbase = (const UINT16 *)texture->base;
-	rgb_t pix00, pix01, pix10, pix11;
-	INT32 u0, u1, v0, v1;
-
-	u0 = curu >> 16;
-	u1 = 1;
-	if (u0 < 0) u0 = u1 = 0;
-	else if (u0 + 1 >= texture->width) u0 = texture->width - 1, u1 = 0;
-	v0 = curv >> 16;
-	v1 = texture->rowpixels;
-	if (v0 < 0) v0 = v1 = 0;
-	else if (v0 + 1 >= texture->height) v0 = texture->height - 1, v1 = 0;
-
-	texbase += v0 * texture->rowpixels + u0;
-
-	pix00 = texture->palette[texbase[0]];
-	pix01 = texture->palette[texbase[u1]];
-	pix10 = texture->palette[texbase[v1]];
-	pix11 = texture->palette[texbase[u1 + v1]];
-	return rgba_bilinear_filter(pix00, pix01, pix10, pix11, curu >> 8, curv >> 8);
-}
-
-
-/*-------------------------------------------------
-    get_texel_rgb15_nearest - return the
-    nearest neighbor texel from a 15bpp RGB source
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_rgb15_nearest(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT16 *texbase = (const UINT16 *)texture->base + (curv >> 16) * texture->rowpixels + (curu >> 16);
-	return texbase[0];
-}
-
-
-/*-------------------------------------------------
-    get_texel_rgb15_bilinear - return the
-    bilinear filtered texel from a 15bpp RGB
-    source
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_rgb15_bilinear(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT16 *texbase = (const UINT16 *)texture->base;
-	rgb_t pix00, pix01, pix10, pix11, filtered;
-	INT32 u0, u1, v0, v1;
-
-	u0 = curu >> 16;
-	u1 = 1;
-	if (u0 < 0) u0 = u1 = 0;
-	else if (u0 + 1 >= texture->width) u0 = texture->width - 1, u1 = 0;
-	v0 = curv >> 16;
-	v1 = texture->rowpixels;
-	if (v0 < 0) v0 = v1 = 0;
-	else if (v0 + 1 >= texture->height) v0 = texture->height - 1, v1 = 0;
-
-	texbase += v0 * texture->rowpixels + u0;
-
-	pix00 = texbase[0];
-	pix01 = texbase[u1];
-	pix10 = texbase[v1];
-	pix11 = texbase[u1 + v1];
-	pix00 = ((pix00 & 0x7fe0) << 6) | (pix00 & 0x1f);
-	pix01 = ((pix01 & 0x7fe0) << 6) | (pix01 & 0x1f);
-	pix10 = ((pix10 & 0x7fe0) << 6) | (pix10 & 0x1f);
-	pix11 = ((pix11 & 0x7fe0) << 6) | (pix11 & 0x1f);
-	filtered = rgb_bilinear_filter(pix00, pix01, pix10, pix11, curu >> 8, curv >> 8);
-	return (filtered & 0x1f) | ((filtered & 0x1ff800) >> 6);
-}
-
-
-/*-------------------------------------------------
-    get_texel_yuy16_nearest - return the
-    nearest neighbor texel from a 16bpp YCbCr
-    source (pixel is returned as Cr-Cb-Y
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_yuy16_nearest(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT16 *texbase = (const UINT16 *)texture->base + (curv >> 16) * texture->rowpixels + (curu >> 17) * 2;
-	return (texbase[(curu >> 16) & 1] >> 8) | ((texbase[0] & 0xff) << 8) | ((texbase[1] & 0xff) << 16);
-}
-
-
-/*-------------------------------------------------
-    get_texel_yuy16_bilinear - return the
-    nearest neighbor texel from a 16bpp YCbCr
-    source (pixel is returned as Cr-Cb-Y
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_yuy16_bilinear(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT16 *texbase = (const UINT16 *)texture->base;
-	rgb_t pix00, pix01, pix10, pix11;
-	INT32 u0, u1, v0, v1;
-
-	u0 = curu >> 16;
-	u1 = 1;
-	if (u0 < 0) u0 = u1 = 0;
-	else if (u0 + 1 >= texture->width) u0 = texture->width - 1, u1 = 0;
-	v0 = curv >> 16;
-	v1 = texture->rowpixels;
-	if (v0 < 0) v0 = v1 = 0;
-	else if (v0 + 1 >= texture->height) v0 = texture->height - 1, v1 = 0;
-
-	texbase += v0 * texture->rowpixels + (u0 & ~1);
-
-	if ((curu & 0x10000) == 0)
-	{
-		rgb_t cbcr = ((texbase[0] & 0xff) << 8) | ((texbase[1] & 0xff) << 16);
-		pix00 = (texbase[0] >> 8) | cbcr;
-		pix01 = (texbase[u1] >> 8) | cbcr;
-		cbcr = ((texbase[v1 + 0] & 0xff) << 8) | ((texbase[v1 + 1] & 0xff) << 16);
-		pix10 = (texbase[v1 + 0] >> 8) | cbcr;
-		pix11 = (texbase[v1 + u1] >> 8) | cbcr;
-	}
-	else
-	{
-		rgb_t cbcr = ((texbase[0] & 0xff) << 8) | ((texbase[1] & 0xff) << 16);
-		pix00 = (texbase[1] >> 8) | cbcr;
-		if (u1 != 0)
-		{
-			cbcr = ((texbase[2] & 0xff) << 8) | ((texbase[3] & 0xff) << 16);
-			pix01 = (texbase[2] >> 8) | cbcr;
-		}
-		else
-			pix01 = pix00;
-		cbcr = ((texbase[v1 + 0] & 0xff) << 8) | ((texbase[v1 + 1] & 0xff) << 16);
-		pix10 = (texbase[v1 + 1] >> 8) | cbcr;
-		if (u1 != 0)
-		{
-			cbcr = ((texbase[v1 + 2] & 0xff) << 8) | ((texbase[v1 + 3] & 0xff) << 16);
-			pix11 = (texbase[v1 + 2] >> 8) | cbcr;
-		}
-		else
-			pix11 = pix10;
-	}
-	return rgb_bilinear_filter(pix00, pix01, pix10, pix11, curu >> 8, curv >> 8);
-}
-
-
-/*-------------------------------------------------
-    get_texel_rgb32_nearest - return the
-    nearest neighbor texel from a 32bpp RGB source
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_rgb32_nearest(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT32 *texbase = (const UINT32 *)texture->base + (curv >> 16) * texture->rowpixels + (curu >> 16);
-	return texbase[0];
-}
-
-
-/*-------------------------------------------------
-    get_texel_rgb32_bilinear - return the
-    bilinear filtered texel from a 32bpp RGB
-    source
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_rgb32_bilinear(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT32 *texbase = (const UINT32 *)texture->base;
-	rgb_t pix00, pix01, pix10, pix11;
-	INT32 u0, u1, v0, v1;
-
-	u0 = curu >> 16;
-	u1 = 1;
-	if (u0 < 0) u0 = u1 = 0;
-	else if (u0 + 1 >= texture->width) u0 = texture->width - 1, u1 = 0;
-	v0 = curv >> 16;
-	v1 = texture->rowpixels;
-	if (v0 < 0) v0 = v1 = 0;
-	else if (v0 + 1 >= texture->height) v0 = texture->height - 1, v1 = 0;
-
-	texbase += v0 * texture->rowpixels + u0;
-
-	pix00 = texbase[0];
-	pix01 = texbase[u1];
-	pix10 = texbase[v1];
-	pix11 = texbase[u1 + v1];
-	return rgb_bilinear_filter(pix00, pix01, pix10, pix11, curu >> 8, curv >> 8);
-}
-
-
-/*-------------------------------------------------
-    get_texel_argb32_nearest - return the
-    nearest neighbor texel from a 32bpp ARGB
-    source
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_argb32_nearest(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT32 *texbase = (const UINT32 *)texture->base + (curv >> 16) * texture->rowpixels + (curu >> 16);
-	return texbase[0];
-}
-
-
-/*-------------------------------------------------
-    get_texel_argb32_bilinear - return the
-    bilinear filtered texel from a 32bpp ARGB
-    source
--------------------------------------------------*/
-
-INLINE UINT32 get_texel_argb32_bilinear(const render_texinfo *texture, INT32 curu, INT32 curv)
-{
-	const UINT32 *texbase = (const UINT32 *)texture->base;
-	rgb_t pix00, pix01, pix10, pix11;
-	INT32 u0, u1, v0, v1;
-
-	u0 = curu >> 16;
-	u1 = 1;
-	if (u0 < 0) u0 = u1 = 0;
-	else if (u0 + 1 >= texture->width) u0 = texture->width - 1, u1 = 0;
-	v0 = curv >> 16;
-	v1 = texture->rowpixels;
-	if (v0 < 0) v0 = v1 = 0;
-	else if (v0 + 1 >= texture->height) v0 = texture->height - 1, v1 = 0;
-
-	texbase += v0 * texture->rowpixels + u0;
-
-	pix00 = texbase[0];
-	pix01 = texbase[u1];
-	pix10 = texbase[v1];
-	pix11 = texbase[u1 + v1];
-	return rgba_bilinear_filter(pix00, pix01, pix10, pix11, curu >> 8, curv >> 8);
-}
-
 
 #endif
 
@@ -519,14 +192,6 @@ INLINE UINT32 get_texel_argb32_bilinear(const render_texinfo *texture, INT32 cur
 #undef SOURCE32_TO_DEST
 #define SOURCE32_TO_DEST(pix)	(pix)
 #endif
-#endif
-
-/* texel functions */
-#undef GET_TEXEL
-#if BILINEAR_FILTER
-#define GET_TEXEL(type)				get_texel_##type##_##bilinear
-#else
-#define GET_TEXEL(type)				get_texel_##type##_##nearest
 #endif
 
 
@@ -839,13 +504,16 @@ static void FUNC_PREFIX(draw_rect)(const render_primitive *prim, void *dstdata, 
 
 static void FUNC_PREFIX(draw_quad_palette16_none)(const render_primitive *prim, void *dstdata, UINT32 pitch, quad_setup_data *setup)
 {
+	UINT16 *texbase = prim->texture.base;
+	const rgb_t *palbase = prim->texture.palette;
+	UINT32 texrp = prim->texture.rowpixels;
 	INT32 dudx = setup->dudx;
 	INT32 dvdx = setup->dvdx;
 	INT32 endx = setup->endx;
 	INT32 x, y;
 
 	/* ensure all parameters are valid */
-	assert(prim->texture.palette != NULL);
+	assert(palbase != NULL);
 
 	/* fast case: no coloring, no alpha */
 	if (prim->color.r >= 1.0f && prim->color.g >= 1.0f && prim->color.b >= 1.0f && IS_OPAQUE(prim->color.a))
@@ -860,7 +528,7 @@ static void FUNC_PREFIX(draw_quad_palette16_none)(const render_primitive *prim, 
 			/* loop over cols */
 			for (x = setup->startx; x < endx; x++)
 			{
-				UINT32 pix = GET_TEXEL(palette16)(&prim->texture, curu, curv);
+				UINT32 pix = palbase[texbase[(curv >> 16) * texrp + (curu >> 16)]];
 				*dest++ = SOURCE32_TO_DEST(pix);
 				curu += dudx;
 				curv += dvdx;
@@ -890,7 +558,7 @@ static void FUNC_PREFIX(draw_quad_palette16_none)(const render_primitive *prim, 
 			/* loop over cols */
 			for (x = setup->startx; x < endx; x++)
 			{
-				UINT32 pix = GET_TEXEL(palette16)(&prim->texture, curu, curv);
+				UINT32 pix = palbase[texbase[(curv >> 16) * texrp + (curu >> 16)]];
 				UINT32 r = (SOURCE32_R(pix) * sr) >> 8;
 				UINT32 g = (SOURCE32_G(pix) * sg) >> 8;
 				UINT32 b = (SOURCE32_B(pix) * sb) >> 8;
@@ -926,7 +594,7 @@ static void FUNC_PREFIX(draw_quad_palette16_none)(const render_primitive *prim, 
 			/* loop over cols */
 			for (x = setup->startx; x < endx; x++)
 			{
-				UINT32 pix = GET_TEXEL(palette16)(&prim->texture, curu, curv);
+				UINT32 pix = palbase[texbase[(curv >> 16) * texrp + (curu >> 16)]];
 				UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 				UINT32 r = (SOURCE32_R(pix) * sr + DEST_R(dpix) * invsa) >> 8;
 				UINT32 g = (SOURCE32_G(pix) * sg + DEST_G(dpix) * invsa) >> 8;
@@ -948,13 +616,16 @@ static void FUNC_PREFIX(draw_quad_palette16_none)(const render_primitive *prim, 
 
 static void FUNC_PREFIX(draw_quad_palette16_add)(const render_primitive *prim, void *dstdata, UINT32 pitch, quad_setup_data *setup)
 {
+	UINT16 *texbase = prim->texture.base;
+	const rgb_t *palbase = prim->texture.palette;
+	UINT32 texrp = prim->texture.rowpixels;
 	INT32 dudx = setup->dudx;
 	INT32 dvdx = setup->dvdx;
 	INT32 endx = setup->endx;
 	INT32 x, y;
 
 	/* ensure all parameters are valid */
-	assert(prim->texture.palette != NULL);
+	assert(palbase != NULL);
 
 	/* fast case: no coloring, no alpha */
 	if (prim->color.r >= 1.0f && prim->color.g >= 1.0f && prim->color.b >= 1.0f && IS_OPAQUE(prim->color.a))
@@ -969,7 +640,7 @@ static void FUNC_PREFIX(draw_quad_palette16_add)(const render_primitive *prim, v
 			/* loop over cols */
 			for (x = setup->startx; x < endx; x++)
 			{
-				UINT32 pix = GET_TEXEL(palette16)(&prim->texture, curu, curv);
+				UINT32 pix = palbase[texbase[(curv >> 16) * texrp + (curu >> 16)]];
 				if ((pix & 0xffffff) != 0)
 				{
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
@@ -1010,7 +681,7 @@ static void FUNC_PREFIX(draw_quad_palette16_add)(const render_primitive *prim, v
 			/* loop over cols */
 			for (x = setup->startx; x < endx; x++)
 			{
-				UINT32 pix = GET_TEXEL(palette16)(&prim->texture, curu, curv);
+				UINT32 pix = palbase[texbase[(curv >> 16) * texrp + (curu >> 16)]];
 				if ((pix & 0xffffff) != 0)
 				{
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
@@ -1042,13 +713,16 @@ static void FUNC_PREFIX(draw_quad_palette16_add)(const render_primitive *prim, v
 
 static void FUNC_PREFIX(draw_quad_palettea16_alpha)(const render_primitive *prim, void *dstdata, UINT32 pitch, quad_setup_data *setup)
 {
+	UINT16 *texbase = prim->texture.base;
+	const rgb_t *palbase = prim->texture.palette;
+	UINT32 texrp = prim->texture.rowpixels;
 	INT32 dudx = setup->dudx;
 	INT32 dvdx = setup->dvdx;
 	INT32 endx = setup->endx;
 	INT32 x, y;
 
 	/* ensure all parameters are valid */
-	assert(prim->texture.palette != NULL);
+	assert(palbase != NULL);
 
 	/* fast case: no coloring, no alpha */
 	if (prim->color.r >= 1.0f && prim->color.g >= 1.0f && prim->color.b >= 1.0f && IS_OPAQUE(prim->color.a))
@@ -1063,7 +737,7 @@ static void FUNC_PREFIX(draw_quad_palettea16_alpha)(const render_primitive *prim
 			/* loop over cols */
 			for (x = setup->startx; x < endx; x++)
 			{
-				UINT32 pix = GET_TEXEL(palette16a)(&prim->texture, curu, curv);
+				UINT32 pix = palbase[texbase[(curv >> 16) * texrp + (curu >> 16)]];
 				UINT32 ta = pix >> 24;
 				if (ta != 0)
 				{
@@ -1106,7 +780,7 @@ static void FUNC_PREFIX(draw_quad_palettea16_alpha)(const render_primitive *prim
 			/* loop over cols */
 			for (x = setup->startx; x < endx; x++)
 			{
-				UINT32 pix = GET_TEXEL(palette16a)(&prim->texture, curu, curv);
+				UINT32 pix = palbase[texbase[(curv >> 16) * texrp + (curu >> 16)]];
 				UINT32 ta = (pix >> 24) * sa;
 				if (ta != 0)
 				{
@@ -1139,7 +813,9 @@ static void FUNC_PREFIX(draw_quad_palettea16_alpha)(const render_primitive *prim
 
 static void FUNC_PREFIX(draw_quad_yuy16_none)(const render_primitive *prim, void *dstdata, UINT32 pitch, quad_setup_data *setup)
 {
+	UINT16 *texbase = prim->texture.base;
 	const rgb_t *palbase = prim->texture.palette;
+	UINT32 texrp = prim->texture.rowpixels;
 	INT32 dudx = setup->dudx;
 	INT32 dvdx = setup->dvdx;
 	INT32 endx = setup->endx;
@@ -1161,7 +837,8 @@ static void FUNC_PREFIX(draw_quad_yuy16_none)(const render_primitive *prim, void
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = ycc_to_rgb(GET_TEXEL(yuy16)(&prim->texture, curu, curv));
+					const UINT16 *spix = &texbase[(curv >> 16) * texrp + (curu >> 17) * 2];
+					UINT32 pix = ycc_to_rgb(spix[(curu >> 16) & 1] >> 8, spix[0], spix[1]);
 					*dest++ = SOURCE32_TO_DEST(pix);
 					curu += dudx;
 					curv += dvdx;
@@ -1174,7 +851,8 @@ static void FUNC_PREFIX(draw_quad_yuy16_none)(const render_primitive *prim, void
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = ycc_to_rgb(GET_TEXEL(yuy16)(&prim->texture, curu, curv));
+					const UINT16 *spix = &texbase[(curv >> 16) * texrp + (curu >> 17) * 2];
+					UINT32 pix = ycc_to_rgb(palbase[spix[(curu >> 16) & 1] >> 8], spix[0], spix[1]);
 					*dest++ = SOURCE32_TO_DEST(pix);
 					curu += dudx;
 					curv += dvdx;
@@ -1208,7 +886,8 @@ static void FUNC_PREFIX(draw_quad_yuy16_none)(const render_primitive *prim, void
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = ycc_to_rgb(GET_TEXEL(yuy16)(&prim->texture, curu, curv));
+					const UINT16 *spix = &texbase[(curv >> 16) * texrp + (curu >> 17) * 2];
+					UINT32 pix = ycc_to_rgb(spix[(curu >> 16) & 1] >> 8, spix[0], spix[1]);
 					UINT32 r = (SOURCE32_R(pix) * sr) >> 8;
 					UINT32 g = (SOURCE32_G(pix) * sg) >> 8;
 					UINT32 b = (SOURCE32_B(pix) * sb) >> 8;
@@ -1225,7 +904,8 @@ static void FUNC_PREFIX(draw_quad_yuy16_none)(const render_primitive *prim, void
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = ycc_to_rgb(GET_TEXEL(yuy16)(&prim->texture, curu, curv));
+					const UINT16 *spix = &texbase[(curv >> 16) * texrp + (curu >> 17) * 2];
+					UINT32 pix = ycc_to_rgb(palbase[spix[(curu >> 16) & 1] >> 8], spix[0], spix[1]);
 					UINT32 r = (SOURCE32_R(pix) * sr) >> 8;
 					UINT32 g = (SOURCE32_G(pix) * sg) >> 8;
 					UINT32 b = (SOURCE32_B(pix) * sb) >> 8;
@@ -1265,7 +945,8 @@ static void FUNC_PREFIX(draw_quad_yuy16_none)(const render_primitive *prim, void
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = ycc_to_rgb(GET_TEXEL(yuy16)(&prim->texture, curu, curv));
+					const UINT16 *spix = &texbase[(curv >> 16) * texrp + (curu >> 17) * 2];
+					UINT32 pix = ycc_to_rgb(spix[(curu >> 16) & 1] >> 8, spix[0], spix[1]);
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 					UINT32 r = (SOURCE32_R(pix) * sr + DEST_R(dpix) * invsa) >> 8;
 					UINT32 g = (SOURCE32_G(pix) * sg + DEST_G(dpix) * invsa) >> 8;
@@ -1283,7 +964,8 @@ static void FUNC_PREFIX(draw_quad_yuy16_none)(const render_primitive *prim, void
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = ycc_to_rgb(GET_TEXEL(yuy16)(&prim->texture, curu, curv));
+					const UINT16 *spix = &texbase[(curv >> 16) * texrp + (curu >> 17) * 2];
+					UINT32 pix = ycc_to_rgb(palbase[spix[(curu >> 16) & 1] >> 8], spix[0], spix[1]);
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 					UINT32 r = (SOURCE32_R(pix) * sr + DEST_R(dpix) * invsa) >> 8;
 					UINT32 g = (SOURCE32_G(pix) * sg + DEST_G(dpix) * invsa) >> 8;
@@ -1310,7 +992,9 @@ static void FUNC_PREFIX(draw_quad_yuy16_none)(const render_primitive *prim, void
 
 static void FUNC_PREFIX(draw_quad_rgb15)(const render_primitive *prim, void *dstdata, UINT32 pitch, quad_setup_data *setup)
 {
+	UINT16 *texbase = prim->texture.base;
 	const rgb_t *palbase = prim->texture.palette;
+	UINT32 texrp = prim->texture.rowpixels;
 	INT32 dudx = setup->dudx;
 	INT32 dvdx = setup->dvdx;
 	INT32 endx = setup->endx;
@@ -1332,7 +1016,7 @@ static void FUNC_PREFIX(draw_quad_rgb15)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb15)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					*dest++ = SOURCE15_TO_DEST(pix);
 					curu += dudx;
 					curv += dvdx;
@@ -1345,7 +1029,7 @@ static void FUNC_PREFIX(draw_quad_rgb15)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb15)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 r = palbase[(pix >> 10) & 0x1f] >> SRCSHIFT_R;
 					UINT32 g = palbase[(pix >> 5) & 0x1f] >> SRCSHIFT_G;
 					UINT32 b = palbase[(pix >> 0) & 0x1f] >> SRCSHIFT_B;
@@ -1383,7 +1067,7 @@ static void FUNC_PREFIX(draw_quad_rgb15)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb15)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 r = (SOURCE15_R(pix) * sr) >> 8;
 					UINT32 g = (SOURCE15_G(pix) * sg) >> 8;
 					UINT32 b = (SOURCE15_B(pix) * sb) >> 8;
@@ -1400,7 +1084,7 @@ static void FUNC_PREFIX(draw_quad_rgb15)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb15)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 r = (palbase[(pix >> 10) & 0x1f] * sr) >> (8 + SRCSHIFT_R);
 					UINT32 g = (palbase[(pix >> 5) & 0x1f] * sg) >> (8 + SRCSHIFT_G);
 					UINT32 b = (palbase[(pix >> 0) & 0x1f] * sb) >> (8 + SRCSHIFT_B);
@@ -1440,7 +1124,7 @@ static void FUNC_PREFIX(draw_quad_rgb15)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb15)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 					UINT32 r = (SOURCE15_R(pix) * sr + DEST_R(dpix) * invsa) >> 8;
 					UINT32 g = (SOURCE15_G(pix) * sg + DEST_G(dpix) * invsa) >> 8;
@@ -1458,7 +1142,7 @@ static void FUNC_PREFIX(draw_quad_rgb15)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb15)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 					UINT32 r = ((palbase[(pix >> 10) & 0x1f] >> SRCSHIFT_R) * sr + DEST_R(dpix) * invsa) >> 8;
 					UINT32 g = ((palbase[(pix >> 5) & 0x1f] >> SRCSHIFT_G) * sg + DEST_G(dpix) * invsa) >> 8;
@@ -1486,7 +1170,9 @@ static void FUNC_PREFIX(draw_quad_rgb15)(const render_primitive *prim, void *dst
 
 static void FUNC_PREFIX(draw_quad_rgb32)(const render_primitive *prim, void *dstdata, UINT32 pitch, quad_setup_data *setup)
 {
+	UINT32 *texbase = prim->texture.base;
 	const rgb_t *palbase = prim->texture.palette;
+	UINT32 texrp = prim->texture.rowpixels;
 	INT32 dudx = setup->dudx;
 	INT32 dvdx = setup->dvdx;
 	INT32 endx = setup->endx;
@@ -1508,7 +1194,7 @@ static void FUNC_PREFIX(draw_quad_rgb32)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					*dest++ = SOURCE32_TO_DEST(pix);
 					curu += dudx;
 					curv += dvdx;
@@ -1521,7 +1207,7 @@ static void FUNC_PREFIX(draw_quad_rgb32)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 r = palbase[(pix >> 16) & 0xff] >> SRCSHIFT_R;
 					UINT32 g = palbase[(pix >> 8) & 0xff] >> SRCSHIFT_G;
 					UINT32 b = palbase[(pix >> 0) & 0xff] >> SRCSHIFT_B;
@@ -1559,7 +1245,7 @@ static void FUNC_PREFIX(draw_quad_rgb32)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 r = (SOURCE32_R(pix) * sr) >> 8;
 					UINT32 g = (SOURCE32_G(pix) * sg) >> 8;
 					UINT32 b = (SOURCE32_B(pix) * sb) >> 8;
@@ -1576,7 +1262,7 @@ static void FUNC_PREFIX(draw_quad_rgb32)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 r = (palbase[(pix >> 16) & 0xff] * sr) >> (8 + SRCSHIFT_R);
 					UINT32 g = (palbase[(pix >> 8) & 0xff] * sg) >> (8 + SRCSHIFT_G);
 					UINT32 b = (palbase[(pix >> 0) & 0xff] * sb) >> (8 + SRCSHIFT_B);
@@ -1616,7 +1302,7 @@ static void FUNC_PREFIX(draw_quad_rgb32)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 					UINT32 r = (SOURCE32_R(pix) * sr + DEST_R(dpix) * invsa) >> 8;
 					UINT32 g = (SOURCE32_G(pix) * sg + DEST_G(dpix) * invsa) >> 8;
@@ -1634,146 +1320,12 @@ static void FUNC_PREFIX(draw_quad_rgb32)(const render_primitive *prim, void *dst
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(rgb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 					UINT32 r = ((palbase[(pix >> 16) & 0xff] >> SRCSHIFT_R) * sr + DEST_R(dpix) * invsa) >> 8;
 					UINT32 g = ((palbase[(pix >> 8) & 0xff] >> SRCSHIFT_G) * sg + DEST_G(dpix) * invsa) >> 8;
 					UINT32 b = ((palbase[(pix >> 0) & 0xff] >> SRCSHIFT_B) * sb + DEST_B(dpix) * invsa) >> 8;
 
-					*dest++ = DEST_ASSEMBLE_RGB(r, g, b);
-					curu += dudx;
-					curv += dvdx;
-				}
-			}
-		}
-	}
-}
-
-
-/*-------------------------------------------------
-    draw_quad_rgb32_add - perform
-    rasterization by using RGB add
--------------------------------------------------*/
-
-static void FUNC_PREFIX(draw_quad_rgb32_add)(const render_primitive *prim, void *dstdata, UINT32 pitch, quad_setup_data *setup)
-{
-	const rgb_t *palbase = prim->texture.palette;
-	INT32 dudx = setup->dudx;
-	INT32 dvdx = setup->dvdx;
-	INT32 endx = setup->endx;
-	INT32 x, y;
-
-	/* simply can't do this without reading from the dest */
-	if (NO_DEST_READ)
-		return;
-
-	/* fast case: no coloring, no alpha */
-	if (prim->color.r >= 1.0f && prim->color.g >= 1.0f && prim->color.b >= 1.0f && IS_OPAQUE(prim->color.a))
-	{
-		/* loop over rows */
-		for (y = setup->starty; y < setup->endy; y++)
-		{
-			PIXEL_TYPE *dest = (PIXEL_TYPE *)dstdata + y * pitch + setup->startx;
-			INT32 curu = setup->startu + (y - setup->starty) * setup->dudy;
-			INT32 curv = setup->startv + (y - setup->starty) * setup->dvdy;
-
-			/* no lookup case */
-			if (palbase == NULL)
-			{
-				/* loop over cols */
-				for (x = setup->startx; x < endx; x++)
-				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
-					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
-					UINT32 r = SOURCE32_R(pix) + DEST_R(dpix);
-					UINT32 g = SOURCE32_G(pix) + DEST_G(dpix);
-					UINT32 b = SOURCE32_B(pix) + DEST_B(dpix);
-					r = (r | -(r >> (8 - SRCSHIFT_R))) & (0xff >> SRCSHIFT_R);
-					g = (g | -(g >> (8 - SRCSHIFT_G))) & (0xff >> SRCSHIFT_G);
-					b = (b | -(b >> (8 - SRCSHIFT_B))) & (0xff >> SRCSHIFT_B);
-					*dest++ = DEST_ASSEMBLE_RGB(r, g, b);
-					curu += dudx;
-					curv += dvdx;
-				}
-			}
-
-			/* lookup case */
-			else
-			{
-				/* loop over cols */
-				for (x = setup->startx; x < endx; x++)
-				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
-					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
-					UINT32 r = (palbase[(pix >> 16) & 0xff] >> SRCSHIFT_R) + DEST_R(dpix);
-					UINT32 g = (palbase[(pix >> 8) & 0xff] >> SRCSHIFT_G) + DEST_G(dpix);
-					UINT32 b = (palbase[(pix >> 0) & 0xff] >> SRCSHIFT_B) + DEST_B(dpix);
-					r = (r | -(r >> (8 - SRCSHIFT_R))) & (0xff >> SRCSHIFT_R);
-					g = (g | -(g >> (8 - SRCSHIFT_G))) & (0xff >> SRCSHIFT_G);
-					b = (b | -(b >> (8 - SRCSHIFT_B))) & (0xff >> SRCSHIFT_B);
-					*dest++ = DEST_ASSEMBLE_RGB(r, g, b);
-					curu += dudx;
-					curv += dvdx;
-				}
-			}
-		}
-	}
-
-	/* alpha and/or coloring case */
-	else
-	{
-		UINT32 sr = (UINT32)(256.0f * prim->color.r);
-		UINT32 sg = (UINT32)(256.0f * prim->color.g);
-		UINT32 sb = (UINT32)(256.0f * prim->color.b);
-		UINT32 sa = (UINT32)(256.0f * prim->color.a);
-
-		/* clamp R,G,B and inverse A to 0-256 range */
-		if (sr > 0x100) { if ((INT32)sr < 0) sr = 0; else sr = 0x100; }
-		if (sg > 0x100) { if ((INT32)sg < 0) sg = 0; else sg = 0x100; }
-		if (sb > 0x100) { if ((INT32)sb < 0) sb = 0; else sb = 0x100; }
-		if (sa > 0x100) { if ((INT32)sa < 0) sa = 0; else sa = 0x100; }
-
-		/* loop over rows */
-		for (y = setup->starty; y < setup->endy; y++)
-		{
-			PIXEL_TYPE *dest = (PIXEL_TYPE *)dstdata + y * pitch + setup->startx;
-			INT32 curu = setup->startu + (y - setup->starty) * setup->dudy;
-			INT32 curv = setup->startv + (y - setup->starty) * setup->dvdy;
-
-			/* no lookup case */
-			if (palbase == NULL)
-			{
-				/* loop over cols */
-				for (x = setup->startx; x < endx; x++)
-				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
-					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
-					UINT32 r = ((SOURCE32_R(pix) * sr * sa) >> 16) + DEST_R(dpix);
-					UINT32 g = ((SOURCE32_G(pix) * sg * sa) >> 16) + DEST_G(dpix);
-					UINT32 b = ((SOURCE32_B(pix) * sb * sa) >> 16) + DEST_B(dpix);
-					r = (r | -(r >> (8 - SRCSHIFT_R))) & (0xff >> SRCSHIFT_R);
-					g = (g | -(g >> (8 - SRCSHIFT_G))) & (0xff >> SRCSHIFT_G);
-					b = (b | -(b >> (8 - SRCSHIFT_B))) & (0xff >> SRCSHIFT_B);
-					*dest++ = DEST_ASSEMBLE_RGB(r, g, b);
-					curu += dudx;
-					curv += dvdx;
-				}
-			}
-
-			/* lookup case */
-			else
-			{
-				/* loop over cols */
-				for (x = setup->startx; x < endx; x++)
-				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
-					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
-					UINT32 r = ((palbase[(pix >> 16) & 0xff] * sr * sa) >> (16 + SRCSHIFT_R)) + DEST_R(dpix);
-					UINT32 g = ((palbase[(pix >> 8) & 0xff] * sr * sa) >> (16 + SRCSHIFT_R)) + DEST_G(dpix);
-					UINT32 b = ((palbase[(pix >> 0) & 0xff] * sr * sa) >> (16 + SRCSHIFT_R)) + DEST_B(dpix);
-					r = (r | -(r >> (8 - SRCSHIFT_R))) & (0xff >> SRCSHIFT_R);
-					g = (g | -(g >> (8 - SRCSHIFT_G))) & (0xff >> SRCSHIFT_G);
-					b = (b | -(b >> (8 - SRCSHIFT_B))) & (0xff >> SRCSHIFT_B);
 					*dest++ = DEST_ASSEMBLE_RGB(r, g, b);
 					curu += dudx;
 					curv += dvdx;
@@ -1796,7 +1348,9 @@ static void FUNC_PREFIX(draw_quad_rgb32_add)(const render_primitive *prim, void 
 
 static void FUNC_PREFIX(draw_quad_argb32_alpha)(const render_primitive *prim, void *dstdata, UINT32 pitch, quad_setup_data *setup)
 {
+	UINT32 *texbase = prim->texture.base;
 	const rgb_t *palbase = prim->texture.palette;
+	UINT32 texrp = prim->texture.rowpixels;
 	INT32 dudx = setup->dudx;
 	INT32 dvdx = setup->dvdx;
 	INT32 endx = setup->endx;
@@ -1818,7 +1372,7 @@ static void FUNC_PREFIX(draw_quad_argb32_alpha)(const render_primitive *prim, vo
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 ta = pix >> 24;
 					if (ta != 0)
 					{
@@ -1842,7 +1396,7 @@ static void FUNC_PREFIX(draw_quad_argb32_alpha)(const render_primitive *prim, vo
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 ta = pix >> 24;
 					if (ta != 0)
 					{
@@ -1889,7 +1443,7 @@ static void FUNC_PREFIX(draw_quad_argb32_alpha)(const render_primitive *prim, vo
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 ta = (pix >> 24) * sa;
 					if (ta != 0)
 					{
@@ -1914,7 +1468,7 @@ static void FUNC_PREFIX(draw_quad_argb32_alpha)(const render_primitive *prim, vo
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 ta = (pix >> 24) * sa;
 					if (ta != 0)
 					{
@@ -1943,7 +1497,9 @@ static void FUNC_PREFIX(draw_quad_argb32_alpha)(const render_primitive *prim, vo
 
 static void FUNC_PREFIX(draw_quad_argb32_multiply)(const render_primitive *prim, void *dstdata, UINT32 pitch, quad_setup_data *setup)
 {
+	UINT32 *texbase = prim->texture.base;
 	const rgb_t *palbase = prim->texture.palette;
+	UINT32 texrp = prim->texture.rowpixels;
 	INT32 dudx = setup->dudx;
 	INT32 dvdx = setup->dvdx;
 	INT32 endx = setup->endx;
@@ -1969,7 +1525,7 @@ static void FUNC_PREFIX(draw_quad_argb32_multiply)(const render_primitive *prim,
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 					UINT32 r = (SOURCE32_R(pix) * DEST_R(dpix)) >> (8 - SRCSHIFT_R);
 					UINT32 g = (SOURCE32_G(pix) * DEST_G(dpix)) >> (8 - SRCSHIFT_G);
@@ -1985,7 +1541,7 @@ static void FUNC_PREFIX(draw_quad_argb32_multiply)(const render_primitive *prim,
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 					UINT32 r = (palbase[(pix >> 16) & 0xff] * DEST_R(dpix)) >> 8;
 					UINT32 g = (palbase[(pix >> 8) & 0xff] * DEST_G(dpix)) >> 8;
@@ -2024,7 +1580,7 @@ static void FUNC_PREFIX(draw_quad_argb32_multiply)(const render_primitive *prim,
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 					UINT32 r = (SOURCE32_R(pix) * sr * DEST_R(dpix)) >> (16 - SRCSHIFT_R);
 					UINT32 g = (SOURCE32_G(pix) * sg * DEST_G(dpix)) >> (16 - SRCSHIFT_G);
@@ -2040,7 +1596,7 @@ static void FUNC_PREFIX(draw_quad_argb32_multiply)(const render_primitive *prim,
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 dpix = NO_DEST_READ ? 0 : *dest;
 					UINT32 r = (palbase[(pix >> 16) & 0xff] * sr * DEST_R(dpix)) >> 16;
 					UINT32 g = (palbase[(pix >> 8) & 0xff] * sg * DEST_G(dpix)) >> 16;
@@ -2063,7 +1619,9 @@ static void FUNC_PREFIX(draw_quad_argb32_multiply)(const render_primitive *prim,
 
 static void FUNC_PREFIX(draw_quad_argb32_add)(const render_primitive *prim, void *dstdata, UINT32 pitch, quad_setup_data *setup)
 {
+	UINT32 *texbase = prim->texture.base;
 	const rgb_t *palbase = prim->texture.palette;
+	UINT32 texrp = prim->texture.rowpixels;
 	INT32 dudx = setup->dudx;
 	INT32 dvdx = setup->dvdx;
 	INT32 endx = setup->endx;
@@ -2089,7 +1647,7 @@ static void FUNC_PREFIX(draw_quad_argb32_add)(const render_primitive *prim, void
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 ta = pix >> 24;
 					if (ta != 0)
 					{
@@ -2114,7 +1672,7 @@ static void FUNC_PREFIX(draw_quad_argb32_add)(const render_primitive *prim, void
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 ta = pix >> 24;
 					if (ta != 0)
 					{
@@ -2162,7 +1720,7 @@ static void FUNC_PREFIX(draw_quad_argb32_add)(const render_primitive *prim, void
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 ta = (pix >> 24) * sa;
 					if (ta != 0)
 					{
@@ -2187,7 +1745,7 @@ static void FUNC_PREFIX(draw_quad_argb32_add)(const render_primitive *prim, void
 				/* loop over cols */
 				for (x = setup->startx; x < endx; x++)
 				{
-					UINT32 pix = GET_TEXEL(argb32)(&prim->texture, curu, curv);
+					UINT32 pix = texbase[(curv >> 16) * texrp + (curu >> 16)];
 					UINT32 ta = (pix >> 24) * sa;
 					if (ta != 0)
 					{
@@ -2259,16 +1817,9 @@ static void FUNC_PREFIX(setup_and_draw_textured_quad)(const render_primitive *pr
 	setup.startu = round_nearest(65536.0f * (float)prim->texture.width * prim->texcoords.tl.u);
 	setup.startv = round_nearest(65536.0f * (float)prim->texture.height * prim->texcoords.tl.v);
 
-	/* advance U/V to the middle of the first texel */
+	/* advance U/V to the middle of the first pixel */
 	setup.startu += (setup.dudx + setup.dudy) / 2;
 	setup.startv += (setup.dvdx + setup.dvdy) / 2;
-
-	/* if we're bilinear filtering, we need to offset u/v by half a texel */
-	if (BILINEAR_FILTER)
-	{
-		setup.startu -= 0x8000;
-		setup.startv -= 0x8000;
-	}
 
 	/* render based on the texture coordinates */
 	switch (prim->flags & (PRIMFLAG_TEXFORMAT_MASK | PRIMFLAG_BLENDMODE_MASK))
@@ -2299,10 +1850,6 @@ static void FUNC_PREFIX(setup_and_draw_textured_quad)(const render_primitive *pr
 		case PRIMFLAG_TEXFORMAT(TEXFORMAT_RGB32) | PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA):
 		case PRIMFLAG_TEXFORMAT(TEXFORMAT_ARGB32) | PRIMFLAG_BLENDMODE(BLENDMODE_NONE):
 			FUNC_PREFIX(draw_quad_rgb32)(prim, dstdata, pitch, &setup);
-			break;
-
-		case PRIMFLAG_TEXFORMAT(TEXFORMAT_RGB32) | PRIMFLAG_BLENDMODE(BLENDMODE_ADD):
-			FUNC_PREFIX(draw_quad_rgb32_add)(prim, dstdata, pitch, &setup);
 			break;
 
 		case PRIMFLAG_TEXFORMAT(TEXFORMAT_ARGB32) | PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA):

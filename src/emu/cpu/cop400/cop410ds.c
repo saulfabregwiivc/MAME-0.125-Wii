@@ -11,7 +11,7 @@
 
 #include "cpuintrf.h"
 
-CPU_DISASSEMBLE( cop410 )
+offs_t cop410_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	UINT8 opcode = oprom[0];
 	UINT8 next_opcode = oprom[1];
@@ -229,10 +229,6 @@ CPU_DISASSEMBLE( cop410 )
 
 				case 0x2E:
 					sprintf(buffer, "INL");
-					break;
-
-				case 0x38:
-					sprintf(buffer, "HALT");
 					break;
 
 				case 0x3A:

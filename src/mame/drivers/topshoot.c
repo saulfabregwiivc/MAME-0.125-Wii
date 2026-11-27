@@ -1,3 +1,4 @@
+
 /*
 
 Sun Mixing board, looks like a hacked up Genesis clone.
@@ -133,15 +134,12 @@ connector, but of course, I can be wrong.
 */
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
-#include "cpu/m68000/m68000.h"
-#include "sound/sn76496.h"
-#include "sound/2612intf.h"
+#include "deprecat.h"
+#include "genesis.h"
 
-#include "megadriv.h"
 
 static INPUT_PORTS_START( topshoot ) /* Top Shooter Input Ports */
-	PORT_START("IN0")	/* 16bit */
+	PORT_START	/* 16bit */
 	PORT_DIPNAME( 0x0001, 0x0000, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
@@ -192,22 +190,125 @@ static INPUT_PORTS_START( topshoot ) /* Top Shooter Input Ports */
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
 INPUT_PORTS_END
 
+static ADDRESS_MAP_START( topshoot_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x0fffff) AM_READ(SMH_ROM)					/* Cartridge Program Rom */
+//  AM_RANGE(0x200000, 0x20007f) AM_READ(SMH_RAM)
+//  AM_RANGE(0x200040, 0x200041) AM_READ(input_port_0_word_r)       // ??
+//  AM_RANGE(0x200050, 0x200051) AM_READ(input_port_0_word_r)       // ??
+	AM_RANGE(0x202000, 0x2023ff) AM_READ(SMH_RAM)
+	AM_RANGE(0x400004, 0x400005) AM_READ(input_port_0_word_r)       // ??
+	AM_RANGE(0xa10000, 0xa1001f) AM_READ(input_port_0_word_r)
+	AM_RANGE(0xa11100, 0xa11101) AM_READ(input_port_0_word_r)		// ??
+
+
+	AM_RANGE(0xa00000, 0xa0ffff) AM_READ(genesis_68k_to_z80_r)
+	AM_RANGE(0xc00000, 0xc0001f) AM_READ(genesis_vdp_r)				/* VDP Access */
+	AM_RANGE(0xe00000, 0xe1ffff) AM_READ(SMH_BANK3)
+	AM_RANGE(0xfe0000, 0xfeffff) AM_READ(SMH_BANK4)
+	AM_RANGE(0xff0000, 0xffffff) AM_READ(SMH_RAM)					/* Main Ram */
+ADDRESS_MAP_END
+
+
+static ADDRESS_MAP_START( topshoot_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x0fffff) AM_WRITE(SMH_ROM)					/* Cartridge Program Rom */
+//  AM_RANGE(0x200000, 0x20007f) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x200000, 0x2023ff) AM_WRITE(SMH_RAM) // tested
+	AM_RANGE(0xa10000, 0xa1001f) AM_WRITE(genesis_io_w) AM_BASE(&genesis_io_ram)				/* Genesis Input */
+	AM_RANGE(0xa11000, 0xa11203) AM_WRITE(genesis_ctrl_w)
+	AM_RANGE(0xa00000, 0xa0ffff) AM_WRITE(genesis_68k_to_z80_w)
+	AM_RANGE(0xc00000, 0xc0001f) AM_WRITE(genesis_vdp_w)				/* VDP Access */
+	AM_RANGE(0xfe0000, 0xfeffff) AM_WRITE(SMH_BANK4)
+	AM_RANGE(0xff0000, 0xffffff) AM_WRITE(SMH_RAM) AM_BASE(&genesis_68k_ram)/* Main Ram */
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( genesis_z80_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+ 	AM_RANGE(0x0000, 0x1fff) AM_READ(SMH_BANK1)
+ 	AM_RANGE(0x2000, 0x3fff) AM_READ(SMH_BANK2) /* mirror */
+	AM_RANGE(0x4000, 0x7fff) AM_READ(genesis_z80_r)
+	AM_RANGE(0x8000, 0xffff) AM_READ(genesis_z80_bank_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( genesis_z80_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x1fff) AM_WRITE(SMH_BANK1) AM_BASE(&genesis_z80_ram)
+ 	AM_RANGE(0x2000, 0x3fff) AM_WRITE(SMH_BANK2) /* mirror */
+	AM_RANGE(0x4000, 0x7fff) AM_WRITE(genesis_z80_w)
+ // AM_RANGE(0x8000, 0xffff) AM_WRITE(genesis_z80_bank_w)
+ADDRESS_MAP_END
+
+
+static MACHINE_DRIVER_START( genesis_base )
+	/*basic machine hardware */
+	MDRV_CPU_ADD_TAG("main", M68000, MASTER_CLOCK / 7)
+	MDRV_CPU_VBLANK_INT("main", genesis_vblank_interrupt)
+
+	MDRV_CPU_ADD_TAG("sound", Z80, MASTER_CLOCK / 15)
+	MDRV_CPU_PROGRAM_MAP(genesis_z80_readmem, genesis_z80_writemem)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold) /* from vdp at scanline 0xe0 */
+
+	MDRV_INTERLEAVE(100)
+
+	MDRV_MACHINE_START(genesis)
+	MDRV_MACHINE_RESET(genesis)
+
+	/* video hardware */
+	MDRV_VIDEO_ATTRIBUTES(VIDEO_HAS_SHADOWS | VIDEO_HAS_HIGHLIGHTS)
+
+	MDRV_SCREEN_ADD("main", RASTER)
+	MDRV_SCREEN_REFRESH_RATE(60)
+	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
+	MDRV_SCREEN_SIZE(342,262)
+	MDRV_SCREEN_VISIBLE_AREA(0, 319, 0, 223)
+
+	MDRV_PALETTE_LENGTH(64)
+
+	MDRV_VIDEO_START(genesis)
+	MDRV_VIDEO_UPDATE(genesis)
+
+	/* sound hardware */
+	MDRV_SPEAKER_STANDARD_MONO("mono")
+
+	MDRV_SOUND_ADD(YM3438, MASTER_CLOCK/7)
+	MDRV_SOUND_ROUTE(0, "mono", 0.50)
+	MDRV_SOUND_ROUTE(1, "mono", 0.50)
+MACHINE_DRIVER_END
+
+
+static MACHINE_DRIVER_START( topshoot )
+	/* basic machine hardware */
+	MDRV_IMPORT_FROM( genesis_base )
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(topshoot_readmem,topshoot_writemem)
+
+	/* video hardware */
+	MDRV_VIDEO_START(genesis)
+	MDRV_SCREEN_MODIFY("main")
+	MDRV_SCREEN_VISIBLE_AREA(0, 319, 0, 223)
+
+	/* sound hardware */
+	MDRV_SOUND_ADD(SN76496, MASTER_CLOCK/15)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
+MACHINE_DRIVER_END
 
 ROM_START( topshoot ) /* Top Shooter (c)1995 Sun Mixing */
-	ROM_REGION( 0x200000, "maincpu", 0 )
+	ROM_REGION( 0x200000, REGION_CPU1, 0 )
 	ROM_LOAD16_BYTE( "tc574000ad_u11_2.bin", 0x000000, 0x080000, CRC(b235c4d9) SHA1(fbb308a5f6e769f3277824cb6a3b50c308969ac2) )
 	ROM_LOAD16_BYTE( "tc574000ad_u12_1.bin", 0x000001, 0x080000, CRC(e826f6ad) SHA1(23ec8bb608f954d3b915f061e7076c0c63b8259e) )
 ROM_END
 
+static READ16_HANDLER( vdp_fake_r )
+{
+	return mame_rand(Machine);
+}
+
 static DRIVER_INIT(topshoot)
 {
-	/* set up preliminary input ports (not working yet!) */
-	memory_install_read_port_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x400004, 0x400005, 0, 0, "IN0");	//correct?
-	memory_install_read_port_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xa11100, 0xa11101, 0, 0, "IN0");	//correct?
+	/* hack -- fix vdp emulation instead */
+	memory_install_read16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xC00004, 0xC00005, 0, 0, vdp_fake_r);
 
-	DRIVER_INIT_CALL(megadriv);
+	memory_set_bankptr(3, memory_region(REGION_CPU1) );
+	memory_set_bankptr(4, genesis_68k_ram );
 }
 
 
 /* Sun Mixing Hardware, very close to actual Genesis */
-GAME( 1995, topshoot,  0,        md_bootleg, topshoot, topshoot, ROT0, "Sun Mixing",                  "Top Shooter",GAME_NOT_WORKING )
+GAME( 1995, topshoot,  0,        topshoot, topshoot, topshoot, ROT0, "Sun Mixing",                  "Top Shooter",GAME_NOT_WORKING )

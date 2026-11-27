@@ -2,44 +2,44 @@
 
 INLINE UINT8 READ8(UINT32 a)
 {
-	return ppc.read8(ppc.program, a);
+	return ppc.read8(a);
 }
 
 INLINE UINT16 READ16(UINT32 a)
 {
 	if( a & 0x1 )
-		return ppc.read16_unaligned(ppc.program, a);
+		return ppc.read16_unaligned(a);
 	else
-		return ppc.read16(ppc.program, a);
+		return ppc.read16(a);
 }
 
 INLINE UINT32 READ32(UINT32 a)
 {
 	if( a & 0x3 )
-		return ppc.read32_unaligned(ppc.program, a);
+		return ppc.read32_unaligned(a);
 	else
-		return ppc.read32(ppc.program, a);
+		return ppc.read32(a);
 }
 
 INLINE UINT64 READ64(UINT32 a)
 {
 	if( a & 0x7 )
-		return ppc.read64_unaligned(ppc.program, a);
+		return ppc.read64_unaligned(a);
 	else
-		return ppc.read64(ppc.program, a);
+		return ppc.read64(a);
 }
 
 INLINE void WRITE8(UINT32 a, UINT8 d)
 {
-	ppc.write8(ppc.program, a, d);
+	ppc.write8(a, d);
 }
 
 INLINE void WRITE16(UINT32 a, UINT16 d)
 {
 	if( a & 0x1 )
-		ppc.write16_unaligned(ppc.program, a, d);
+		ppc.write16_unaligned(a, d);
 	else
-		ppc.write16(ppc.program, a, d);
+		ppc.write16(a, d);
 }
 
 INLINE void WRITE32(UINT32 a, UINT32 d)
@@ -51,56 +51,58 @@ INLINE void WRITE32(UINT32 a, UINT32 d)
 	}
 
 	if( a & 0x3 )
-		ppc.write32_unaligned(ppc.program, a, d);
+		ppc.write32_unaligned(a, d);
 	else
-		ppc.write32(ppc.program, a, d);
+		ppc.write32(a, d);
 }
 
 INLINE void WRITE64(UINT32 a, UINT64 d)
 {
 	if( a & 0x7 )
-		ppc.write64_unaligned(ppc.program, a, d);
+		ppc.write64_unaligned(a, d);
 	else
-		ppc.write64(ppc.program, a, d);
+		ppc.write64(a, d);
 }
 
 /***********************************************************************/
 
-static UINT16 ppc_read16_unaligned(const address_space *space, UINT32 a)
+#if (HAS_PPC601||HAS_PPC602||HAS_PPC603||HAS_PPC604||HAS_MPC8240)
+static UINT16 ppc_read16_unaligned(UINT32 a)
 {
-	return ((UINT16)ppc.read8(space, a+0) << 8) | ((UINT16)ppc.read8(space, a+1) << 0);
+	return ((UINT16)ppc.read8(a+0) << 8) | ((UINT16)ppc.read8(a+1) << 0);
 }
 
-static UINT32 ppc_read32_unaligned(const address_space *space, UINT32 a)
+static UINT32 ppc_read32_unaligned(UINT32 a)
 {
-	return ((UINT32)ppc.read8(space, a+0) << 24) | ((UINT32)ppc.read8(space, a+1) << 16) |
-				   ((UINT32)ppc.read8(space, a+2) << 8) | ((UINT32)ppc.read8(space, a+3) << 0);
+	return ((UINT32)ppc.read8(a+0) << 24) | ((UINT32)ppc.read8(a+1) << 16) |
+				   ((UINT32)ppc.read8(a+2) << 8) | ((UINT32)ppc.read8(a+3) << 0);
 }
 
-static UINT64 ppc_read64_unaligned(const address_space *space, UINT32 a)
+static UINT64 ppc_read64_unaligned(UINT32 a)
 {
-	return ((UINT64)READ32(space, a+0) << 32) | (UINT64)(READ32(space, a+4));
+	return ((UINT64)READ32(a+0) << 32) | (UINT64)(READ32(a+4));
 }
 
-static void ppc_write16_unaligned(const address_space *space, UINT32 a, UINT16 d)
+static void ppc_write16_unaligned(UINT32 a, UINT16 d)
 {
-	ppc.write8(space, a+0, (UINT8)(d >> 8));
-	ppc.write8(space, a+1, (UINT8)(d));
+	ppc.write8(a+0, (UINT8)(d >> 8));
+	ppc.write8(a+1, (UINT8)(d));
 }
 
-static void ppc_write32_unaligned(const address_space *space, UINT32 a, UINT32 d)
+static void ppc_write32_unaligned(UINT32 a, UINT32 d)
 {
-	ppc.write8(space, a+0, (UINT8)(d >> 24));
-	ppc.write8(space, a+1, (UINT8)(d >> 16));
-	ppc.write8(space, a+2, (UINT8)(d >> 8));
-	ppc.write8(space, a+3, (UINT8)(d >> 0));
+	ppc.write8(a+0, (UINT8)(d >> 24));
+	ppc.write8(a+1, (UINT8)(d >> 16));
+	ppc.write8(a+2, (UINT8)(d >> 8));
+	ppc.write8(a+3, (UINT8)(d >> 0));
 }
 
-static void ppc_write64_unaligned(const address_space *space, UINT32 a, UINT64 d)
+static void ppc_write64_unaligned(UINT32 a, UINT64 d)
 {
-	ppc.write32(space, a+0, (UINT32)(d >> 32));
-	ppc.write32(space, a+4, (UINT32)(d));
+	ppc.write32(a+0, (UINT32)(d >> 32));
+	ppc.write32(a+4, (UINT32)(d));
 }
+#endif
 
 /***********************************************************************/
 
@@ -207,7 +209,7 @@ static int ppc_translate_address(offs_t *addr_ptr, int flags)
 					| (((ppc.sdr1 & 0x01FF) & (hash >> 10)) << 16)
 					| ((hash & 0x03FF) << 6);
 
-				pteg_ptr[hash_type] = memory_get_read_ptr(ppc->program, pteg_address);
+				pteg_ptr[hash_type] = memory_get_read_ptr(cpu_getactivecpu(), ADDRESS_SPACE_PROGRAM, pteg_address);
 				if (pteg_ptr[hash_type])
 				{
 					for (i = 0; i < 8; i++)
@@ -294,6 +296,7 @@ exception:
 	}
 }
 
+#if (HAS_PPC602||HAS_PPC603)
 static int ppc_translate_address_cb(int space, offs_t *addr)
 {
 	int success = 1;
@@ -305,76 +308,82 @@ static int ppc_translate_address_cb(int space, offs_t *addr)
 	}
 	return success;
 }
+#endif
 
-static UINT8 ppc_read8_translated(const address_space *space, offs_t address)
+static UINT8 ppc_read8_translated(offs_t address)
 {
 	ppc_translate_address(&address, PPC_TRANSLATE_DATA | PPC_TRANSLATE_READ);
-	return memory_read_byte_64be(space, address);
+	return program_read_byte_64be(address);
 }
 
-static UINT16 ppc_read16_translated(const address_space *space, offs_t address)
+static UINT16 ppc_read16_translated(offs_t address)
 {
 	ppc_translate_address(&address, PPC_TRANSLATE_DATA | PPC_TRANSLATE_READ);
-	return memory_read_word_64be(space, address);
+	return program_read_word_64be(address);
 }
 
-static UINT32 ppc_read32_translated(const address_space *space, offs_t address)
+static UINT32 ppc_read32_translated(offs_t address)
 {
 	ppc_translate_address(&address, PPC_TRANSLATE_DATA | PPC_TRANSLATE_READ);
-	return memory_read_dword_64be(space, address);
+	return program_read_dword_64be(address);
 }
 
-static UINT64 ppc_read64_translated(const address_space *space, offs_t address)
+static UINT64 ppc_read64_translated(offs_t address)
 {
 	ppc_translate_address(&address, PPC_TRANSLATE_DATA | PPC_TRANSLATE_READ);
-	return memory_read_qword_64be(space, address);
+	return program_read_qword_64be(address);
 }
 
-static void ppc_write8_translated(const address_space *space, offs_t address, UINT8 data)
+static void ppc_write8_translated(offs_t address, UINT8 data)
 {
 	ppc_translate_address(&address, PPC_TRANSLATE_DATA | PPC_TRANSLATE_WRITE);
-	memory_write_byte_64be(space, address, data);
+	program_write_byte_64be(address, data);
 }
 
-static void ppc_write16_translated(const address_space *space, offs_t address, UINT16 data)
+static void ppc_write16_translated(offs_t address, UINT16 data)
 {
 	ppc_translate_address(&address, PPC_TRANSLATE_DATA | PPC_TRANSLATE_WRITE);
-	memory_write_word_64be(space, address, data);
+	program_write_word_64be(address, data);
 }
 
-static void ppc_write32_translated(const address_space *space, offs_t address, UINT32 data)
+static void ppc_write32_translated(offs_t address, UINT32 data)
 {
 	ppc_translate_address(&address, PPC_TRANSLATE_DATA | PPC_TRANSLATE_WRITE);
-	memory_write_dword_64be(space, address, data);
+	program_write_dword_64be(address, data);
 }
 
-static void ppc_write64_translated(const address_space *space, offs_t address, UINT64 data)
+static void ppc_write64_translated(offs_t address, UINT64 data)
 {
 	ppc_translate_address(&address, PPC_TRANSLATE_DATA | PPC_TRANSLATE_WRITE);
-	memory_write_qword_64be(space, address, data);
+	program_write_qword_64be(address, data);
 }
 
 #ifndef PPC_DRC
-static UINT32 ppc_readop_translated(const address_space *space, offs_t address)
+#if (HAS_PPC601||HAS_PPC602||HAS_PPC603||HAS_MPC8240)
+static UINT32 ppc_readop_translated(offs_t address)
 {
 	ppc_translate_address(&address, PPC_TRANSLATE_CODE | PPC_TRANSLATE_READ);
-	return memory_read_dword_64be(space, address);
+	return program_read_dword_64be(address);
 }
+#endif
 #endif
 
 /***********************************************************************/
 
 
-static CPU_DISASSEMBLE( ppc )
+#ifdef ENABLE_DEBUGGER
+static offs_t ppc_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	UINT32 op;
 	op = BIG_ENDIANIZE_INT32(*((UINT32 *) oprom));
 	return ppc_dasm_one(buffer, pc, op);
 }
+#endif /* ENABLE_DEBUGGER */
 
 /***********************************************************************/
 
-static CPU_READOP( ppc )
+#if (HAS_PPC601||HAS_PPC602||HAS_PPC603||HAS_PPC604||HAS_MPC8240)
+static int ppc_readop(UINT32 offset, int size, UINT64 *value)
 {
 	if (!(ppc.msr & MSR_IR))
 		return 0;
@@ -385,17 +394,17 @@ static CPU_READOP( ppc )
 	{
 		switch(size)
 		{
-			case 1:	*value = memory_read_byte(ppc.program, offset);	break;
-			case 2:	*value = memory_read_word(ppc.program, offset);	break;
-			case 4:	*value = memory_read_dword(ppc.program, offset);	break;
-			case 8:	*value = memory_read_qword(ppc.program, offset);	break;
+			case 1:	*value = program_read_byte(offset);	break;
+			case 2:	*value = program_read_word(offset);	break;
+			case 4:	*value = program_read_dword(offset);	break;
+			case 8:	*value = program_read_qword(offset);	break;
 		}
 	}
 
 	return 1;
 }
 
-static CPU_READ( ppc )
+static int ppc_read(int space, UINT32 offset, int size, UINT64 *value)
 {
 	if (!(ppc.msr & MSR_DR))
 		return 0;
@@ -406,17 +415,17 @@ static CPU_READ( ppc )
 	{
 		switch(size)
 		{
-			case 1:	*value = memory_read_byte(ppc.program, offset);	break;
-			case 2:	*value = memory_read_word(ppc.program, offset);	break;
-			case 4:	*value = memory_read_dword(ppc.program, offset);	break;
-			case 8:	*value = memory_read_qword(ppc.program, offset);	break;
+			case 1:	*value = program_read_byte(offset);	break;
+			case 2:	*value = program_read_word(offset);	break;
+			case 4:	*value = program_read_dword(offset);	break;
+			case 8:	*value = program_read_qword(offset);	break;
 		}
 	}
 
 	return 1;
 }
 
-static CPU_WRITE( ppc )
+static int ppc_write(int space, UINT32 offset, int size, UINT64 value)
 {
 	if (!(ppc.msr & MSR_DR))
 		return 0;
@@ -425,12 +434,13 @@ static CPU_WRITE( ppc )
 	{
 		switch(size)
 		{
-			case 1:	memory_write_byte(ppc.program, offset, value);	break;
-			case 2:	memory_write_word(ppc.program, offset, value);	break;
-			case 4:	memory_write_dword(ppc.program, offset, value);	break;
-			case 8:	memory_write_qword(ppc.program, offset, value);	break;
+			case 1:	program_write_byte(offset, value);	break;
+			case 2:	program_write_word(offset, value);	break;
+			case 4:	program_write_dword(offset, value);	break;
+			case 8:	program_write_qword(offset, value);	break;
 		}
 	}
 
 	return 1;
 }
+#endif

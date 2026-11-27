@@ -41,21 +41,21 @@ WRITE8_HANDLER( pbaction_colorram2_w )
 WRITE8_HANDLER( pbaction_scroll_w )
 {
 	scroll = data - 3;
-	if (flip_screen_get(space->machine)) scroll = -scroll;
+	if (flip_screen_get()) scroll = -scroll;
 	tilemap_set_scrollx(bg_tilemap, 0, scroll);
 	tilemap_set_scrollx(fg_tilemap, 0, scroll);
 }
 
 WRITE8_HANDLER( pbaction_flipscreen_w )
 {
-	flip_screen_set(space->machine, data & 0x01);
+	flip_screen_set(data & 0x01);
 }
 
 static TILE_GET_INFO( get_bg_tile_info )
 {
 	int attr = colorram[tile_index];
 	int code = videoram[tile_index] + 0x10 * (attr & 0x70);
-	int color = attr & 0x07;
+	int color = attr & 0x0f;
 	int flags = (attr & 0x80) ? TILE_FLIPY : 0;
 
 	SET_TILE_INFO(1, code, color, flags);
@@ -73,10 +73,10 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( pbaction )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,
+	fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 
 	tilemap_set_transparent_pen(fg_tilemap, 0);
@@ -100,7 +100,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			sy = 241-spriteram[offs+2];
 		flipx = spriteram[offs+1] & 0x40;
 		flipy =	spriteram[offs+1] & 0x80;
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			if (spriteram[offs] & 0x80)
 			{
@@ -116,11 +116,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[(spriteram[offs] & 0x80) ? 3 : 2],	/* normal or double size */
+		drawgfx(bitmap,machine->gfx[(spriteram[offs] & 0x80) ? 3 : 2],	/* normal or double size */
 				spriteram[offs],
 				spriteram[offs + 1] & 0x0f,
 				flipx,flipy,
-				sx + (flip_screen_get(machine) ? scroll : -scroll), sy,0);
+				sx + (flip_screen_get() ? scroll : -scroll), sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 

@@ -7,12 +7,10 @@
      Additional tweaking by Aaron Giles
      Various fixes by Lord Nightmare
      Additional enhancements by Couriersud
-     Sub-interpolation-cycle parameter updating added by Lord Nightmare
 
      Todo:
         - implement CS
         - implement missing commands
-        - TMS5110_CMD_TEST_TALK is only partially implemented
 
      TMS5100:
 
@@ -32,9 +30,6 @@
         PROM OUT | 13           16 |  NC
         VSS      | 14           15 |  M0
                  +-----------------+
-
-        T11: Sync for serial data out
-
 
     M58817
 
@@ -61,10 +56,7 @@
 ***********************************************************************************************/
 
 #include "sndintrf.h"
-#include "streams.h"
 #include "tms5110.h"
-
-#define MAX_SAMPLE_CHUNK		512
 
 #define MAX_K					10
 #define MAX_SCALE_BITS			6
@@ -75,24 +67,6 @@
 #define SUBTYPE_TMS5110			4
 #define FIFO_SIZE 				64
 #define MAX_CHIRP_SIZE			51
-
-/* Variants */
-
-#define TMS5110_IS_5110A	(1)
-#define TMS5110_IS_5100		(2)
-#define TMS5110_IS_5110		(3)
-
-#define TMS5110_IS_CD2801	TMS5110_IS_5100
-#define TMS5110_IS_TMC0281	TMS5110_IS_5100
-
-#define TMS5110_IS_CD2802	TMS5110_IS_5110
-#define TMS5110_IS_M58817	TMS5110_IS_5110
-
-/* States for CTL */
-
-#define CTL_STATE_INPUT 		(0)
-#define CTL_STATE_OUTPUT 		(1)
-#define CTL_STATE_NEXT_OUTPUT 	(2)
 
 struct tms5100_coeffs
 {
@@ -108,8 +82,7 @@ struct tms5100_coeffs
 	INT8			interp_coeff[8];
 };
 
-typedef struct _tms5110_state tms5110_state;
-struct _tms5110_state
+struct tms5110
 {
 	/* coefficient tables */
 	int variant;				/* Variant of the 5110 - see tms5110.h */
@@ -129,7 +102,6 @@ struct _tms5110_state
 	UINT8 speaking_now;
 	UINT8 speak_delay_frames;
 	UINT8 talk_status;
-	UINT8 state;
 
 	/* Rom interface */
 	UINT32 address;
@@ -138,9 +110,8 @@ struct _tms5110_state
 	UINT8  addr_bit;
 
 	/* external callback */
-	int (*M0_callback)(const device_config *);
-	void (*set_load_address)(const device_config *, int);
-	const device_config *device;
+	int (*M0_callback)(void);
+	void (*set_load_address)(int);
 
 	/* these contain data describing the current and previous voice frames */
 	UINT16 old_energy;
@@ -168,14 +139,6 @@ struct _tms5110_state
 	INT32 x[11];
 
 	INT32 RNG;	/* the random noise generator configuration is: 1 + x + x^3 + x^4 + x^13 */
-
-	const tms5110_interface *intf;
-	const UINT8 *table;
-	sound_stream *stream;
-	INT32 speech_rom_bitnum;
-
-	emu_timer *romclk_timer;
-	UINT8 romclk_state;
 };
 
 
@@ -184,34 +147,16 @@ struct _tms5110_state
 
 
 
-INLINE tms5110_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_TMS5110 ||
-		   sound_get_type(device) == SOUND_TMS5100 ||
-		   sound_get_type(device) == SOUND_TMS5110A ||
-		   sound_get_type(device) == SOUND_CD2801 ||
-		   sound_get_type(device) == SOUND_TMC0281 ||
-		   sound_get_type(device) == SOUND_CD2802 ||
-		   sound_get_type(device) == SOUND_M58817);
-	return (tms5110_state *)device->token;
-}
-
-
 /* Static function prototypes */
-static void tms5110_set_variant(tms5110_state *tms, int variant);
-static void tms5110_PDC_set(tms5110_state *tms, int data);
-static void tms5110_process(tms5110_state *tms, INT16 *buffer, unsigned int size);
-static void parse_frame(tms5110_state *tms);
-static STREAM_UPDATE( tms5110_update );
+static void parse_frame(struct tms5110 *tms);
 
 
 #define DEBUG_5110	0
 
-void tms5110_set_variant(tms5110_state *tms, int variant)
+void tms5110_set_variant(void *chip, int variant)
 {
+	struct tms5110 *tms = chip;
+
 	switch (variant)
 	{
 		case TMS5110_IS_5110A:
@@ -230,60 +175,134 @@ void tms5110_set_variant(tms5110_state *tms, int variant)
 	tms->variant = variant;
 }
 
-
-static void register_for_save_states(tms5110_state *tms)
+void *tms5110_create(int index, int variant)
 {
-	state_save_register_device_item_array(tms->device, 0, tms->fifo);
-	state_save_register_device_item(tms->device, 0, tms->fifo_head);
-	state_save_register_device_item(tms->device, 0, tms->fifo_tail);
-	state_save_register_device_item(tms->device, 0, tms->fifo_count);
+	struct tms5110 *tms;
 
-	state_save_register_device_item(tms->device, 0, tms->PDC);
-	state_save_register_device_item(tms->device, 0, tms->CTL_pins);
-	state_save_register_device_item(tms->device, 0, tms->speaking_now);
-	state_save_register_device_item(tms->device, 0, tms->speak_delay_frames);
-	state_save_register_device_item(tms->device, 0, tms->talk_status);
-	state_save_register_device_item(tms->device, 0, tms->state);
+	tms = malloc_or_die(sizeof(*tms));
+	memset(tms, 0, sizeof(*tms));
 
-	state_save_register_device_item(tms->device, 0, tms->old_energy);
-	state_save_register_device_item(tms->device, 0, tms->old_pitch);
-	state_save_register_device_item_array(tms->device, 0, tms->old_k);
+	tms5110_set_variant(tms, variant);
 
-	state_save_register_device_item(tms->device, 0, tms->new_energy);
-	state_save_register_device_item(tms->device, 0, tms->new_pitch);
-	state_save_register_device_item_array(tms->device, 0, tms->new_k);
+	state_save_register_item_array("tms5110", index, tms->fifo);
+	state_save_register_item("tms5110", index, tms->fifo_head);
+	state_save_register_item("tms5110", index, tms->fifo_tail);
+	state_save_register_item("tms5110", index, tms->fifo_count);
 
-	state_save_register_device_item(tms->device, 0, tms->current_energy);
-	state_save_register_device_item(tms->device, 0, tms->current_pitch);
-	state_save_register_device_item_array(tms->device, 0, tms->current_k);
+	state_save_register_item("tms5110", index, tms->PDC);
+	state_save_register_item("tms5110", index, tms->CTL_pins);
+	state_save_register_item("tms5110", index, tms->speaking_now);
+	state_save_register_item("tms5110", index, tms->speak_delay_frames);
+	state_save_register_item("tms5110", index, tms->talk_status);
 
-	state_save_register_device_item(tms->device, 0, tms->target_energy);
-	state_save_register_device_item(tms->device, 0, tms->target_pitch);
-	state_save_register_device_item_array(tms->device, 0, tms->target_k);
+	state_save_register_item("tms5110", index, tms->old_energy);
+	state_save_register_item("tms5110", index, tms->old_pitch);
+	state_save_register_item_array("tms5110", index, tms->old_k);
 
-	state_save_register_device_item(tms->device, 0, tms->interp_count);
-	state_save_register_device_item(tms->device, 0, tms->sample_count);
-	state_save_register_device_item(tms->device, 0, tms->pitch_count);
+	state_save_register_item("tms5110", index, tms->new_energy);
+	state_save_register_item("tms5110", index, tms->new_pitch);
+	state_save_register_item_array("tms5110", index, tms->new_k);
 
-	state_save_register_device_item(tms->device, 0, tms->next_is_address);
-	state_save_register_device_item(tms->device, 0, tms->address);
-	state_save_register_device_item(tms->device, 0, tms->schedule_dummy_read);
-	state_save_register_device_item(tms->device, 0, tms->addr_bit);
+	state_save_register_item("tms5110", index, tms->current_energy);
+	state_save_register_item("tms5110", index, tms->current_pitch);
+	state_save_register_item_array("tms5110", index, tms->current_k);
 
-	state_save_register_device_item_array(tms->device, 0, tms->x);
+	state_save_register_item("tms5110", index, tms->target_energy);
+	state_save_register_item("tms5110", index, tms->target_pitch);
+	state_save_register_item_array("tms5110", index, tms->target_k);
 
-	state_save_register_device_item(tms->device, 0, tms->RNG);
+	state_save_register_item("tms5110", index, tms->interp_count);
+	state_save_register_item("tms5110", index, tms->sample_count);
+	state_save_register_item("tms5110", index, tms->pitch_count);
+
+	state_save_register_item("tms5110", index, tms->next_is_address);
+	state_save_register_item("tms5110", index, tms->address);
+	state_save_register_item("tms5110", index, tms->schedule_dummy_read);
+	state_save_register_item("tms5110", index, tms->addr_bit);
+
+	state_save_register_item_array("tms5110", index, tms->x);
+
+	state_save_register_item("tms5110", index, tms->RNG);
+
+	return tms;
+}
+
+
+void tms5110_destroy(void *chip)
+{
+	free(chip);
 }
 
 
 
+
+/**********************************************************************************************
+
+     tms5110_reset -- resets the TMS5110
+
+***********************************************************************************************/
+
+void tms5110_reset_chip(void *chip)
+{
+	struct tms5110 *tms = chip;
+
+	/* initialize the FIFO */
+	memset(tms->fifo, 0, sizeof(tms->fifo));
+	tms->fifo_head = tms->fifo_tail = tms->fifo_count = 0;
+
+	/* initialize the chip state */
+	tms->speaking_now = tms->speak_delay_frames = tms->talk_status = 0;
+	tms->CTL_pins = 0;
+		tms->RNG = 0x1fff;
+
+	/* initialize the energy/pitch/k states */
+	tms->old_energy = tms->new_energy = tms->current_energy = tms->target_energy = 0;
+	tms->old_pitch = tms->new_pitch = tms->current_pitch = tms->target_pitch = 0;
+	memset(tms->old_k, 0, sizeof(tms->old_k));
+	memset(tms->new_k, 0, sizeof(tms->new_k));
+	memset(tms->current_k, 0, sizeof(tms->current_k));
+	memset(tms->target_k, 0, sizeof(tms->target_k));
+
+	/* initialize the sample generators */
+	tms->interp_count = tms->sample_count = tms->pitch_count = 0;
+	memset(tms->x, 0, sizeof(tms->x));
+	tms->next_is_address = FALSE;
+	tms->address = 0;
+	tms->schedule_dummy_read = TRUE;
+	tms->addr_bit = 0;
+}
+
+
+/******************************************************************************************
+
+     tms5110_set_M0_callback -- set M0 callback for the TMS5110
+
+******************************************************************************************/
+
+void tms5110_set_M0_callback(void *chip, int (*func)(void))
+{
+	struct tms5110 *tms = chip;
+	tms->M0_callback = func;
+}
+
+/******************************************************************************************
+
+     tms5110_set_load_address -- set M0 callback for the TMS5110
+
+******************************************************************************************/
+
+void tms5110_set_load_address(void *chip, void (*func)(int))
+{
+	struct tms5110 *tms = chip;
+	tms->set_load_address = func;
+}
 
 /******************************************************************************************
 
      FIFO_data_write -- handle bit data write to the TMS5110 (as a result of toggling M0 pin)
 
 ******************************************************************************************/
-static void FIFO_data_write(tms5110_state *tms, int data)
+static void FIFO_data_write(struct tms5110 *tms, int data)
 {
 	/* add this bit to the FIFO */
 	if (tms->fifo_count < FIFO_SIZE)
@@ -307,7 +326,7 @@ static void FIFO_data_write(tms5110_state *tms, int data)
 
 ******************************************************************************************/
 
-static int extract_bits(tms5110_state *tms, int count)
+static int extract_bits(struct tms5110 *tms, int count)
 {
 	int val = 0;
 
@@ -320,14 +339,14 @@ static int extract_bits(tms5110_state *tms, int count)
 	return val;
 }
 
-static void request_bits(tms5110_state *tms, int no)
+static void request_bits(struct tms5110 *tms, int no)
 {
 int i;
 	for (i=0; i<no; i++)
 	{
 		if (tms->M0_callback)
 		{
-			int data = (*tms->M0_callback)(tms->device);
+			int data = (*tms->M0_callback)();
 			FIFO_data_write(tms, data);
 		}
 		else
@@ -335,13 +354,13 @@ int i;
 	}
 }
 
-static void perform_dummy_read(tms5110_state *tms)
+static void perform_dummy_read(struct tms5110 *tms)
 {
 	if (tms->schedule_dummy_read)
 	{
 		if (tms->M0_callback)
 		{
-			int data = (*tms->M0_callback)(tms->device);
+			int data = (*tms->M0_callback)();
 				if (DEBUG_5110) logerror("TMS5110 performing dummy read; value read = %1i\n", data&1);
 		}
 			else
@@ -350,6 +369,41 @@ static void perform_dummy_read(tms5110_state *tms)
 	}
 }
 
+/**********************************************************************************************
+
+     tms5110_status_read -- read status from the TMS5110
+
+        bit 0 = TS - Talk Status is active (high) when the VSP is processing speech data.
+                Talk Status goes active at the initiation of a SPEAK command.
+                It goes inactive (low) when the stop code (Energy=1111) is processed, or
+                immediately(?????? not TMS5110) by a RESET command.
+        TMS5110 datasheets mention this is only available as a result of executing
+                TEST TALK command.
+
+
+***********************************************************************************************/
+
+int tms5110_status_read(void *chip)
+{
+	struct tms5110 *tms = chip;
+	if (DEBUG_5110) logerror("Status read: TS=%d\n", tms->talk_status);
+
+	return (tms->talk_status << 0); /*CTL1 = still talking ? */
+}
+
+
+
+/**********************************************************************************************
+
+     tms5110_ready_read -- returns the ready state of the TMS5110
+
+***********************************************************************************************/
+
+int tms5110_ready_read(void *chip)
+{
+	struct tms5110 *tms = chip;
+	return (tms->fifo_count < FIFO_SIZE-1);
+}
 
 
 
@@ -359,10 +413,11 @@ static void perform_dummy_read(tms5110_state *tms)
 
 ***********************************************************************************************/
 
-void tms5110_process(tms5110_state *tms, INT16 *buffer, unsigned int size)
+void tms5110_process(void *chip, INT16 *buffer, unsigned int size)
 {
+	struct tms5110 *tms = chip;
 	int buf_count=0;
-	int i, interp_period, bitout;
+	int i, interp_period;
 	INT16 Y11, cliptemp;
 
 	/* if we're not speaking, fill with nothingness */
@@ -411,7 +466,7 @@ void tms5110_process(tms5110_state *tms, INT16 *buffer, unsigned int size)
 			/* if the old frame was a stop frame, exit and do not process any more frames */
 			if (tms->old_energy == COEFF_ENERGY_SENTINEL)
 			{
-				if (DEBUG_5110) logerror("processing frame: stop frame\n");
+				/*if (DEBUG_5110) logerror("processing frame: stop frame\n");*/
 				tms->target_energy = tms->current_energy = 0;
 				tms->speaking_now = tms->talk_status = 0;
 				tms->interp_count = tms->sample_count = tms->pitch_count = 0;
@@ -487,79 +542,28 @@ void tms5110_process(tms5110_state *tms, INT16 *buffer, unsigned int size)
 					tms->target_k[i] = tms->new_k[i];
 			}
 		}
-		else
+		else if (tms->interp_count == 0)
 		{
+			/* interpolate (update) values based on step values */
+			/*logerror("\n");*/
+
 			interp_period = tms->sample_count / 25;
-			switch(tms->interp_count)
+			tms->current_energy += (tms->target_energy - tms->current_energy) / tms->coeff->interp_coeff[interp_period];
+			tms->current_pitch += (tms->target_pitch - tms->current_pitch) / tms->coeff->interp_coeff[interp_period];
+
+			/*logerror("*** Energy = %d\n",current_energy);*/
+
+			for (i = 0; i < tms->coeff->num_k; i++)
 			{
-				/*         PC=X  X cycle, rendering change (change for next cycle which chip is actually doing) */
-				case 0: /* PC=0, A cycle, nothing happens (calc energy) */
-				break;
-				case 1: /* PC=0, B cycle, nothing happens (update energy) */
-				break;
-				case 2: /* PC=1, A cycle, update energy (calc pitch) */
-				tms->current_energy += ((tms->target_energy - tms->current_energy) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 3: /* PC=1, B cycle, nothing happens (update pitch) */
-				break;
-				case 4: /* PC=2, A cycle, update pitch (calc K1) */
-				tms->current_pitch += ((tms->target_pitch - tms->current_pitch) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 5: /* PC=2, B cycle, nothing happens (update K1) */
-				break;
-				case 6: /* PC=3, A cycle, update K1 (calc K2) */
-				tms->current_k[0] += ((tms->target_k[0] - tms->current_k[0]) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 7: /* PC=3, B cycle, nothing happens (update K2) */
-				break;
-				case 8: /* PC=4, A cycle, update K2 (calc K3) */
-				tms->current_k[1] += ((tms->target_k[1] - tms->current_k[1]) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 9: /* PC=4, B cycle, nothing happens (update K3) */
-				break;
-				case 10: /* PC=5, A cycle, update K3 (calc K4) */
-				tms->current_k[2] += ((tms->target_k[2] - tms->current_k[2]) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 11: /* PC=5, B cycle, nothing happens (update K4) */
-				break;
-				case 12: /* PC=6, A cycle, update K4 (calc K5) */
-				tms->current_k[3] += ((tms->target_k[3] - tms->current_k[3]) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 13: /* PC=6, B cycle, nothing happens (update K5) */
-				break;
-				case 14: /* PC=7, A cycle, update K5 (calc K6) */
-				tms->current_k[4] += ((tms->target_k[4] - tms->current_k[4]) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 15: /* PC=7, B cycle, nothing happens (update K6) */
-				break;
-				case 16: /* PC=8, A cycle, update K6 (calc K7) */
-				tms->current_k[5] += ((tms->target_k[5] - tms->current_k[5]) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 17: /* PC=8, B cycle, nothing happens (update K7) */
-				break;
-				case 18: /* PC=9, A cycle, update K7 (calc K8) */
-				tms->current_k[6] += ((tms->target_k[6] - tms->current_k[6]) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 19: /* PC=9, B cycle, nothing happens (update K8) */
-				break;
-				case 20: /* PC=10, A cycle, update K8 (calc K9) */
-				tms->current_k[7] += ((tms->target_k[7] - tms->current_k[7]) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 21: /* PC=10, B cycle, nothing happens (update K9) */
-				break;
-				case 22: /* PC=11, A cycle, update K9 (calc K10) */
-				tms->current_k[8] += ((tms->target_k[8] - tms->current_k[8]) >> tms->coeff->interp_coeff[interp_period]);
-				break;
-				case 23: /* PC=11, B cycle, nothing happens (update K10) */
-				break;
-				case 24: /* PC=12, A cycle, update K10 (do nothing) */
-				tms->current_k[9] += ((tms->target_k[9] - tms->current_k[9]) >> tms->coeff->interp_coeff[interp_period]);
-				break;
+				tms->current_k[i] += (tms->target_k[i] - tms->current_k[i]) / tms->coeff->interp_coeff[interp_period];
 			}
 		}
 
 
-		/* calculate the output */
+
+
+
+	/* calculate the output */
 
 		if (tms->current_energy == 0)
 		{
@@ -568,42 +572,38 @@ void tms5110_process(tms5110_state *tms, INT16 *buffer, unsigned int size)
 		}
 		else if (tms->old_pitch == 0)
 		{
+			int bitout, randbit;
+
 			/* generate unvoiced samples here */
 			if (tms->RNG&1)
-				current_val = -64; /* according to the patent it is (either + or -) half of the maximum value in the chirp table */
+				randbit = -64; /* according to the patent it is (either + or -) half of the maximum value in the chirp table */
 			else
-				current_val = 64;
+				randbit = 64;
 
-		}
-		else
-		{
-	                 /* generate voiced samples here */
-            /* US patent 4331836 Figure 14B shows, and logic would hold, that a pitch based chirp
-             * function has a chirp/peak and then a long chain of zeroes.
-             * The last entry of the chirp rom is at address 0b110011 (50d), the 51st sample,
-             * and if the address reaches that point the ADDRESS incrementer is
-             * disabled, forcing all samples beyond 50d to be == 50d
-             * (address 50d holds zeroes)
-             */
-
-	  /*if (tms->coeff->subtype & (SUBTYPE_TMS5100 | SUBTYPE_M58817))*/
-
-		if (tms->pitch_count > 50)
-			current_val = tms->coeff->chirptable[50];
-		else
-			current_val = tms->coeff->chirptable[tms->pitch_count];
-		}
-
-		/* Update LFSR *20* times every sample, like patent shows */
-		for (i=0; i<20; i++)
-		{
 			bitout = ((tms->RNG>>12)&1) ^
-				 ((tms->RNG>>10)&1) ^
-				 ((tms->RNG>> 9)&1) ^
-				 ((tms->RNG>> 0)&1);
+					 ((tms->RNG>>10)&1) ^
+					 ((tms->RNG>> 9)&1) ^
+					 ((tms->RNG>> 0)&1);
 			tms->RNG >>= 1;
 			tms->RNG |= (bitout<<12);
+
+			current_val = randbit;
 		}
+		else
+		{
+			/* generate voiced samples here */
+			if (tms->coeff->subtype & (SUBTYPE_TMS5100 | SUBTYPE_M58817))
+			{
+				if (tms->pitch_count > 50)
+					current_val = 0;
+				else
+					current_val = tms->coeff->chirptable[tms->pitch_count];
+
+			}
+			else
+				current_val = (tms->coeff->chirptable[tms->pitch_count%sizeof(tms->coeff->chirptable)]);
+		}
+
 
 		/* Lattice filter here */
 
@@ -671,32 +671,33 @@ empty:
 
 
 
+
+/******************************************************************************************
+
+     CTL_set -- set CTL pins named CTL1, CTL2, CTL4 and CTL8
+
+******************************************************************************************/
+
+void tms5110_CTL_set(void *chip, int data)
+{
+	struct tms5110 *tms = chip;
+	tms->CTL_pins = data & 0xf;
+}
+
 /******************************************************************************************
 
      PDC_set -- set Processor Data Clock. Execute CTL_pins command on hi-lo transition.
 
 ******************************************************************************************/
 
-void tms5110_PDC_set(tms5110_state *tms, int data)
+void tms5110_PDC_set(void *chip, int data)
 {
+	struct tms5110 *tms = chip;
 	if (tms->PDC != (data & 0x1) )
 	{
 		tms->PDC = data & 0x1;
 		if (tms->PDC == 0) /* toggling 1->0 processes command on CTL_pins */
 		{
-			/* first pdc toggles output, next toggles input */
-			switch (tms->state)
-			{
-			case CTL_STATE_INPUT:
-				/* continue */
-				break;
-			case CTL_STATE_NEXT_OUTPUT:
-				tms->state = CTL_STATE_OUTPUT;
-				return;
-			case CTL_STATE_OUTPUT:
-				tms->state = CTL_STATE_INPUT;
-				return;
-			}
 			/* the only real commands we handle now are SPEAK and RESET */
 			if (tms->next_is_address)
 			{
@@ -705,7 +706,7 @@ void tms5110_PDC_set(tms5110_state *tms, int data)
 				tms->addr_bit = (tms->addr_bit + 4) % 12;
 				tms->schedule_dummy_read = TRUE;
 				if (tms->set_load_address)
-					tms->set_load_address(tms->device, tms->address);
+					tms->set_load_address(tms->address);
 			}
 			else
 			{
@@ -720,7 +721,7 @@ void tms5110_PDC_set(tms5110_state *tms, int data)
 
 				case TMS5110_CMD_RESET:
 					perform_dummy_read(tms);
-					device_reset(tms->device);
+					tms5110_reset_chip(tms);
 					break;
 
 				case TMS5110_CMD_READ_BIT:
@@ -735,10 +736,6 @@ void tms5110_PDC_set(tms5110_state *tms, int data)
 
 				case TMS5110_CMD_LOAD_ADDRESS:
 					tms->next_is_address = TRUE;
-					break;
-
-				case TMS5110_CMD_TEST_TALK:
-					tms->state = CTL_STATE_NEXT_OUTPUT;
 					break;
 
 				default:
@@ -759,7 +756,7 @@ void tms5110_PDC_set(tms5110_state *tms, int data)
 
 ******************************************************************************************/
 
-static void parse_frame(tms5110_state *tms)
+static void parse_frame(struct tms5110 *tms)
 {
 	int bits, indx, i, rep_flag, ene;
 
@@ -905,349 +902,3 @@ static const unsigned int example_word_TEN[619]={
 };
 #endif
 
-
-static int speech_rom_read_bit(const device_config *device)
-{
-	tms5110_state *tms = get_safe_token(device);
-
-	int r;
-
-	if (tms->speech_rom_bitnum<0)
-		r = 0;
-	else
-		r = (tms->table[tms->speech_rom_bitnum >> 3] >> (0x07 - (tms->speech_rom_bitnum & 0x07))) & 1;
-
-	tms->speech_rom_bitnum++;
-
-	return r;
-}
-
-static void speech_rom_set_addr(const device_config *device, int addr)
-{
-	tms5110_state *tms = get_safe_token(device);
-
-	tms->speech_rom_bitnum = addr * 8 - 1;
-}
-
-/******************************************************************************
-
-     DEVICE_START( tms5110 ) -- allocate buffers and reset the 5110
-
-******************************************************************************/
-
-static DEVICE_START( tms5110 )
-{
-	static const tms5110_interface dummy = { 0 };
-	tms5110_state *tms = get_safe_token(device);
-
-	tms->intf = device->static_config ? (const tms5110_interface *)device->static_config : &dummy;
-	tms->table = device->region;
-
-	tms->device = device;
-	tms5110_set_variant(tms, TMS5110_IS_5110A);
-
-	assert_always(tms != NULL, "Error creating TMS5110 chip");
-
-	/* initialize a stream */
-	tms->stream = stream_create(device, 0, 1, device->clock / 80, tms, tms5110_update);
-
-	if (tms->table == NULL)
-	{
-		assert_always(tms->intf->M0_callback != NULL, "Missing _mandatory_ 'M0_callback' function pointer in the TMS5110 interface\n  This function is used by TMS5110 to call for a single bits\n  needed to generate the speech\n  Aborting startup...\n");
-	    tms->M0_callback = tms->intf->M0_callback;
-	    tms->set_load_address = tms->intf->load_address;
-	}
-	else
-	{
-	    tms->M0_callback = speech_rom_read_bit;
-	    tms->set_load_address = speech_rom_set_addr;
-	}
-
-	tms->state = CTL_STATE_INPUT; /* most probably not defined */
-
-	register_for_save_states(tms);
-}
-
-static DEVICE_START( tms5100 )
-{
-	tms5110_state *tms = get_safe_token(device);
-	DEVICE_START_CALL( tms5110 );
-	tms5110_set_variant(tms, TMS5110_IS_5100);
-}
-
-static DEVICE_START( tms5110a )
-{
-	tms5110_state *tms = get_safe_token(device);
-	DEVICE_START_CALL( tms5110 );
-	tms5110_set_variant(tms, TMS5110_IS_5110A);
-}
-
-static DEVICE_START( cd2801 )
-{
-	tms5110_state *tms = get_safe_token(device);
-	DEVICE_START_CALL( tms5110 );
-	tms5110_set_variant(tms, TMS5110_IS_CD2801);
-}
-
-static DEVICE_START( tmc0281 )
-{
-	tms5110_state *tms = get_safe_token(device);
-	DEVICE_START_CALL( tms5110 );
-	tms5110_set_variant(tms, TMS5110_IS_TMC0281);
-}
-
-static DEVICE_START( cd2802 )
-{
-	tms5110_state *tms = get_safe_token(device);
-	DEVICE_START_CALL( tms5110 );
-	tms5110_set_variant(tms, TMS5110_IS_CD2802);
-}
-
-static DEVICE_START( m58817 )
-{
-	tms5110_state *tms = get_safe_token(device);
-	DEVICE_START_CALL( tms5110 );
-	tms5110_set_variant(tms, TMS5110_IS_M58817);
-}
-
-
-static DEVICE_RESET( tms5110 )
-{
-	tms5110_state *tms = get_safe_token(device);
-
-	/* initialize the FIFO */
-	memset(tms->fifo, 0, sizeof(tms->fifo));
-	tms->fifo_head = tms->fifo_tail = tms->fifo_count = 0;
-
-	/* initialize the chip state */
-	tms->speaking_now = tms->speak_delay_frames = tms->talk_status = 0;
-	tms->CTL_pins = 0;
-		tms->RNG = 0x1fff;
-
-	/* initialize the energy/pitch/k states */
-	tms->old_energy = tms->new_energy = tms->current_energy = tms->target_energy = 0;
-	tms->old_pitch = tms->new_pitch = tms->current_pitch = tms->target_pitch = 0;
-	memset(tms->old_k, 0, sizeof(tms->old_k));
-	memset(tms->new_k, 0, sizeof(tms->new_k));
-	memset(tms->current_k, 0, sizeof(tms->current_k));
-	memset(tms->target_k, 0, sizeof(tms->target_k));
-
-	/* initialize the sample generators */
-	tms->interp_count = tms->sample_count = tms->pitch_count = 0;
-	memset(tms->x, 0, sizeof(tms->x));
-	tms->next_is_address = FALSE;
-	tms->address = 0;
-	tms->schedule_dummy_read = TRUE;
-	tms->addr_bit = 0;
-}
-
-
-
-/******************************************************************************
-
-     tms5110_ctl_w -- write Control Command to the sound chip
-commands like Speech, Reset, etc., are loaded into the chip via the CTL pins
-
-******************************************************************************/
-
-WRITE8_DEVICE_HANDLER( tms5110_ctl_w )
-{
-	tms5110_state *tms = get_safe_token(device);
-
-    /* bring up to date first */
-    stream_update(tms->stream);
-	tms->CTL_pins = data & 0xf;
-}
-
-
-/******************************************************************************
-
-     tms5110_pdc_w -- write to PDC pin on the sound chip
-
-******************************************************************************/
-
-WRITE8_DEVICE_HANDLER( tms5110_pdc_w )
-{
-	tms5110_state *tms = get_safe_token(device);
-
-    /* bring up to date first */
-    stream_update(tms->stream);
-    tms5110_PDC_set(tms, data);
-}
-
-
-
-/******************************************************************************
-
-     tms5110_ctl_r -- read status from the sound chip
-
-        bit 0 = TS - Talk Status is active (high) when the VSP is processing speech data.
-                Talk Status goes active at the initiation of a SPEAK command.
-                It goes inactive (low) when the stop code (Energy=1111) is processed, or
-                immediately(?????? not TMS5110) by a RESET command.
-        TMS5110 datasheets mention this is only available as a result of executing
-                TEST TALK command.
-
-                FIXME: data read not implemented, CTL1 only available after TALK command
-
-******************************************************************************/
-
-READ8_DEVICE_HANDLER( tms5110_ctl_r )
-{
-	tms5110_state *tms = get_safe_token(device);
-
-    /* bring up to date first */
-    stream_update(tms->stream);
-    if (tms->state == CTL_STATE_OUTPUT)
-    {
-		//if (DEBUG_5110) logerror("Status read (status=%2d)\n", tms->talk_status);
-    	return (tms->talk_status << 0); /*CTL1 = still talking ? */
-    }
-    else
-    {
-		//if (DEBUG_5110) logerror("Status read (not in output mode)\n");
-    	return (0);
-    }
-}
-
-READ8_DEVICE_HANDLER( m58817_status_r )
-{
-	tms5110_state *tms = get_safe_token(device);
-
-    /* bring up to date first */
-    stream_update(tms->stream);
-    return (tms->talk_status << 0); /*CTL1 = still talking ? */
-}
-
-/******************************************************************************
-
-     tms5110_romclk_r -- read status of romclk
-
-******************************************************************************/
-
-static TIMER_CALLBACK( romclk_timer_cb )
-{
-	tms5110_state *tms = get_safe_token((const device_config *) ptr);
-	tms->romclk_state = !tms->romclk_state;
-}
-
-READ8_DEVICE_HANDLER( tms5110_romclk_r )
-{
-	tms5110_state *tms = get_safe_token(device);
-
-    /* bring up to date first */
-    stream_update(tms->stream);
-
-    /* create and start timer if necessary */
-    if (tms->romclk_timer == NULL)
-    {
-    	tms->romclk_timer = timer_alloc(device->machine, romclk_timer_cb, (void *) device);
-    	timer_adjust_periodic(tms->romclk_timer, ATTOTIME_IN_HZ(device->clock / 40), 0, ATTOTIME_IN_HZ(device->clock / 40));
-    }
-    return tms->romclk_state;
-}
-
-
-
-/******************************************************************************
-
-     tms5110_ready_r -- return the not ready status from the sound chip
-
-******************************************************************************/
-
-int tms5110_ready_r(const device_config *device)
-{
-	tms5110_state *tms = get_safe_token(device);
-
-    /* bring up to date first */
-    stream_update(tms->stream);
-    return (tms->fifo_count < FIFO_SIZE-1);
-}
-
-
-
-/******************************************************************************
-
-     tms5110_update -- update the sound chip so that it is in sync with CPU execution
-
-******************************************************************************/
-
-static STREAM_UPDATE( tms5110_update )
-{
-	tms5110_state *tms = (tms5110_state *)param;
-	INT16 sample_data[MAX_SAMPLE_CHUNK];
-	stream_sample_t *buffer = outputs[0];
-
-	/* loop while we still have samples to generate */
-	while (samples)
-	{
-		int length = (samples > MAX_SAMPLE_CHUNK) ? MAX_SAMPLE_CHUNK : samples;
-		int index;
-
-		/* generate the samples and copy to the target buffer */
-		tms5110_process(tms, sample_data, length);
-		for (index = 0; index < length; index++)
-			*buffer++ = sample_data[index];
-
-		/* account for the samples */
-		samples -= length;
-	}
-}
-
-
-
-/******************************************************************************
-
-     tms5110_set_frequency -- adjusts the playback frequency
-
-******************************************************************************/
-
-void tms5110_set_frequency(const device_config *device, int frequency)
-{
-	tms5110_state *tms = get_safe_token(device);
-	stream_set_sample_rate(tms->stream, frequency / 80);
-}
-
-
-
-/*-------------------------------------------------
-    device definition
--------------------------------------------------*/
-
-static const char DEVTEMPLATE_SOURCE[] = __FILE__;
-
-#define DEVTEMPLATE_ID(p,s)				p##tms5110##s
-#define DEVTEMPLATE_FEATURES			DT_HAS_START | DT_HAS_RESET
-#define DEVTEMPLATE_NAME				"TMS5110"
-#define DEVTEMPLATE_FAMILY				"TI Speech"
-#include "devtempl.h"
-
-#define DEVTEMPLATE_DERIVED_ID(p,s)		p##tms5100##s
-#define DEVTEMPLATE_DERIVED_FEATURES	DT_HAS_START
-#define DEVTEMPLATE_DERIVED_NAME		"TMS5100"
-#include "devtempl.h"
-
-#define DEVTEMPLATE_DERIVED_ID(p,s)		p##tms5110a##s
-#define DEVTEMPLATE_DERIVED_FEATURES	DT_HAS_START
-#define DEVTEMPLATE_DERIVED_NAME		"TMS5110A"
-#include "devtempl.h"
-
-#define DEVTEMPLATE_DERIVED_ID(p,s)		p##cd2801##s
-#define DEVTEMPLATE_DERIVED_FEATURES	DT_HAS_START
-#define DEVTEMPLATE_DERIVED_NAME		"CD2801"
-#include "devtempl.h"
-
-#define DEVTEMPLATE_DERIVED_ID(p,s)		p##tmc0281##s
-#define DEVTEMPLATE_DERIVED_FEATURES	DT_HAS_START
-#define DEVTEMPLATE_DERIVED_NAME		"TMC0281"
-#include "devtempl.h"
-
-#define DEVTEMPLATE_DERIVED_ID(p,s)		p##cd2802##s
-#define DEVTEMPLATE_DERIVED_FEATURES	DT_HAS_START
-#define DEVTEMPLATE_DERIVED_NAME		"CD2802"
-#include "devtempl.h"
-
-#define DEVTEMPLATE_DERIVED_ID(p,s)		p##m58817##s
-#define DEVTEMPLATE_DERIVED_FEATURES	DT_HAS_START
-#define DEVTEMPLATE_DERIVED_NAME		"M58817"
-#include "devtempl.h"

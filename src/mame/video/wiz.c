@@ -37,11 +37,11 @@ static int palette_bank;
 
 VIDEO_START( wiz )
 {
-	state_save_register_global_array(machine, char_bank);
-	state_save_register_global_array(machine, palbank);
-	state_save_register_global(machine, flipx);
-	state_save_register_global(machine, flipy);
-	state_save_register_global(machine, bgpen);
+	state_save_register_global_array(char_bank);
+	state_save_register_global_array(palbank);
+	state_save_register_global(flipx);
+	state_save_register_global(flipy);
+	state_save_register_global(bgpen);
 }
 
 /***************************************************************************
@@ -147,11 +147,12 @@ static void draw_background(running_machine *machine, bitmap_t *bitmap, const re
 		if (flipx) sx = 31 - sx;
 
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[bank],
+		drawgfx(bitmap,machine->gfx[bank],
 			videoram[offs],
 			col + 8 * palette_bank,
 			flipx,flipy,
-			8*sx,scroll,0);
+			8*sx,scroll,
+			cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -185,11 +186,12 @@ static void draw_foreground(running_machine *machine, bitmap_t *bitmap, const re
 		if (flipx) sx = 31 - sx;
 
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[char_bank[1]],
+		drawgfx(bitmap,machine->gfx[char_bank[1]],
 			wiz_videoram2[offs],
 			col + 8 * palette_bank,
 			flipx,flipy,
-			8*sx,scroll,0);
+			8*sx,scroll,
+			cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -212,18 +214,19 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,
 		if ( flipx) sx = 240 - sx;
 		if (!flipy) sy = 240 - sy;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[bank],
+		drawgfx(bitmap,machine->gfx[bank],
 				sprite_ram[offs + 1],
 				(sprite_ram[offs + 2] & 0x07) + 8 * palette_bank,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
 
 VIDEO_UPDATE( kungfut )
 {
-	bitmap_fill(bitmap,cliprect,bgpen);
+	fillbitmap(bitmap,bgpen,cliprect);
 	draw_background(screen->machine, bitmap, cliprect, 2 + char_bank[0] , 0);
 	draw_foreground(screen->machine, bitmap, cliprect, 0);
 	draw_sprites(screen->machine, bitmap, cliprect, spriteram_2, 4);
@@ -236,7 +239,7 @@ VIDEO_UPDATE( wiz )
 	int bank;
 	const rectangle* visible_area;
 
-	bitmap_fill(bitmap,cliprect,bgpen);
+	fillbitmap(bitmap,bgpen,cliprect);
 	draw_background(screen->machine, bitmap, cliprect, 2 + ((char_bank[0] << 1) | char_bank[1]), 0);
 	draw_foreground(screen->machine, bitmap, cliprect, 0);
 
@@ -252,7 +255,7 @@ VIDEO_UPDATE( wiz )
 
 VIDEO_UPDATE( stinger )
 {
-	bitmap_fill(bitmap,cliprect,bgpen);
+	fillbitmap(bitmap,bgpen,cliprect);
 	draw_background(screen->machine, bitmap, cliprect, 2 + char_bank[0], 1);
 	draw_foreground(screen->machine, bitmap, cliprect, 1);
 	draw_sprites(screen->machine, bitmap, cliprect, spriteram_2, 4);

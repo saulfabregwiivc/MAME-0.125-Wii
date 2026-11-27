@@ -39,8 +39,9 @@ To Do:
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/tetrisp2.h"
 
+
+extern UINT16 tetrisp2_systemregs[0x10];
 
 /* Variables needed by driver: */
 
@@ -56,7 +57,6 @@ UINT16 *rocknms_sub_vram_rot, *rocknms_sub_rotregs;
 
 UINT16 *rocknms_sub_priority;
 
-static int flipscreen_old;
 
 /***************************************************************************
 
@@ -71,14 +71,14 @@ WRITE16_HANDLER( tetrisp2_palette_w )
 {
 	data = COMBINE_DATA(&paletteram16[offset]);
 	if ((offset & 1) == 0)
-		palette_set_color_rgb(space->machine,offset/2,pal5bit(data >> 1),pal5bit(data >> 6),pal5bit(data >> 11));
+		palette_set_color_rgb(machine,offset/2,pal5bit(data >> 1),pal5bit(data >> 6),pal5bit(data >> 11));
 }
 
 WRITE16_HANDLER( rocknms_sub_palette_w )
 {
 	data = COMBINE_DATA(&paletteram16_2[offset]);
 	if ((offset & 1) == 0)
-		palette_set_color_rgb(space->machine,(0x8000 + (offset/2)),pal5bit(data >> 1),pal5bit(data >> 6),pal5bit(data >> 11));
+		palette_set_color_rgb(machine,(0x8000 + (offset/2)),pal5bit(data >> 1),pal5bit(data >> 6),pal5bit(data >> 11));
 }
 
 
@@ -90,6 +90,17 @@ WRITE16_HANDLER( rocknms_sub_palette_w )
 
 
 ***************************************************************************/
+
+READ16_HANDLER( tetrisp2_priority_r )
+{
+	return tetrisp2_priority[offset];
+}
+
+READ16_HANDLER( rocknms_sub_priority_r )
+{
+	return rocknms_sub_priority[offset];
+}
+
 
 WRITE16_HANDLER( tetrisp2_priority_w )
 {
@@ -259,17 +270,15 @@ WRITE16_HANDLER( rocknms_sub_vram_rot_w )
 
 VIDEO_START( tetrisp2 )
 {
-	flipscreen_old = -1;
-
-	tilemap_bg = tilemap_create(	machine, get_tile_info_bg,tilemap_scan_rows,
+	tilemap_bg = tilemap_create(	get_tile_info_bg,tilemap_scan_rows,
 
 								16,16,NX_0,NY_0);
 
-	tilemap_fg = tilemap_create(	machine, get_tile_info_fg,tilemap_scan_rows,
+	tilemap_fg = tilemap_create(	get_tile_info_fg,tilemap_scan_rows,
 
 								8,8,NX_1,NY_1);
 
-	tilemap_rot = tilemap_create(	machine, get_tile_info_rot,tilemap_scan_rows,
+	tilemap_rot = tilemap_create(	get_tile_info_rot,tilemap_scan_rows,
 
 								16,16,NX_0*2,NY_0*2);
 
@@ -286,17 +295,15 @@ VIDEO_START( nndmseal )
 
 VIDEO_START( rockntread )
 {
-	flipscreen_old = -1;
-
-	tilemap_bg = tilemap_create(	machine, get_tile_info_bg,tilemap_scan_rows,
+	tilemap_bg = tilemap_create(	get_tile_info_bg,tilemap_scan_rows,
 
 								16, 16, 256, 16);	// rockn ms(main),1,2,3,4
 
-	tilemap_fg = tilemap_create(	machine, get_tile_info_fg,tilemap_scan_rows,
+	tilemap_fg = tilemap_create(	get_tile_info_fg,tilemap_scan_rows,
 
 								8, 8, 64, 64);
 
-	tilemap_rot = tilemap_create(	machine, get_tile_info_rot,tilemap_scan_rows,
+	tilemap_rot = tilemap_create(	get_tile_info_rot,tilemap_scan_rows,
 
 								16, 16, 128, 128);
 
@@ -308,19 +315,33 @@ VIDEO_START( rockntread )
 
 VIDEO_START( rocknms )
 {
-	VIDEO_START_CALL( rockntread );
+	tilemap_bg = tilemap_create(get_tile_info_bg,tilemap_scan_rows,
 
-	tilemap_sub_bg = tilemap_create(machine, get_tile_info_rocknms_sub_bg,tilemap_scan_rows,
+					16, 16, 256, 16);	// rockn ms(main),1,2,3,4
 
-					16, 16, 32, 256);	// rockn ms(sub)
-
-	tilemap_sub_fg = tilemap_create(machine, get_tile_info_rocknms_sub_fg,tilemap_scan_rows,
+	tilemap_fg = tilemap_create(get_tile_info_fg,tilemap_scan_rows,
 
 					8, 8, 64, 64);
 
-	tilemap_sub_rot = tilemap_create( machine, get_tile_info_rocknms_sub_rot,tilemap_scan_rows,
+	tilemap_rot = tilemap_create(get_tile_info_rot,tilemap_scan_rows,
 
 					16, 16, 128, 128);
+
+	tilemap_sub_bg = tilemap_create(get_tile_info_rocknms_sub_bg,tilemap_scan_rows,
+
+					16, 16, 32, 256);	// rockn ms(sub)
+
+	tilemap_sub_fg = tilemap_create(get_tile_info_rocknms_sub_fg,tilemap_scan_rows,
+
+					8, 8, 64, 64);
+
+	tilemap_sub_rot = tilemap_create( get_tile_info_rocknms_sub_rot,tilemap_scan_rows,
+
+					16, 16, 128, 128);
+
+	tilemap_set_transparent_pen(tilemap_bg, 0);
+	tilemap_set_transparent_pen(tilemap_fg, 0);
+	tilemap_set_transparent_pen(tilemap_rot, 0);
 
 	tilemap_set_transparent_pen(tilemap_sub_bg, 0);
 	tilemap_set_transparent_pen(tilemap_sub_fg, 0);
@@ -473,13 +494,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		{
 			for (x = xstart; x != xend; x += xinc)
 			{
-				pdrawgfx_transpen(bitmap, &clip,
-						machine->gfx[gfxnum],
+				pdrawgfx(bitmap, machine->gfx[gfxnum],
 						code++,
 						color,
 						flipx, flipy,
 						sx + x * 8, sy + y * 8,
-						machine->priority_bitmap, primask, 0);
+						&clip,
+						TRANSPARENCY_PEN, 0, primask);
 			}
 			code	+=	(0x100/8) - xnum;
 		}
@@ -497,6 +518,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 VIDEO_UPDATE( tetrisp2 )
 {
+	static int flipscreen_old = -1;
 	int flipscreen;
 	int asc_pri;
 	int scr_pri;
@@ -506,14 +528,14 @@ VIDEO_UPDATE( tetrisp2 )
 	flipscreen = (tetrisp2_systemregs[0x00] & 0x02);
 
 	/* Black background color */
-	bitmap_fill(bitmap, cliprect, 0);
-	bitmap_fill(screen->machine->priority_bitmap, NULL, 0);
+	fillbitmap(bitmap, 0, cliprect);
+	fillbitmap(priority_bitmap, 0, NULL);
 
 	/* Flip Screen */
 	if (flipscreen != flipscreen_old)
 	{
 		flipscreen_old = flipscreen;
-		tilemap_set_flip_all(screen->machine, flipscreen ? (TILEMAP_FLIPX | TILEMAP_FLIPY) : 0);
+		tilemap_set_flip(ALL_TILEMAPS, flipscreen ? (TILEMAP_FLIPX | TILEMAP_FLIPY) : 0);
 	}
 
 	/* Flip Screen */
@@ -581,6 +603,7 @@ VIDEO_UPDATE( tetrisp2 )
 
 VIDEO_UPDATE( rockntread )
 {
+	static int flipscreen_old = -1;
 	int flipscreen;
 	int asc_pri;
 	int scr_pri;
@@ -590,14 +613,14 @@ VIDEO_UPDATE( rockntread )
 	flipscreen = (tetrisp2_systemregs[0x00] & 0x02);
 
 	/* Black background color */
-	bitmap_fill(bitmap, cliprect, 0);
-	bitmap_fill(screen->machine->priority_bitmap, NULL, 0);
+	fillbitmap(bitmap, 0, cliprect);
+	fillbitmap(priority_bitmap, 0, NULL);
 
 	/* Flip Screen */
 	if (flipscreen != flipscreen_old)
 	{
 		flipscreen_old = flipscreen;
-		tilemap_set_flip_all(screen->machine, flipscreen ? (TILEMAP_FLIPX | TILEMAP_FLIPY) : 0);
+		tilemap_set_flip(ALL_TILEMAPS, flipscreen ? (TILEMAP_FLIPX | TILEMAP_FLIPY) : 0);
 	}
 
 	/* Flip Screen */
@@ -672,8 +695,8 @@ VIDEO_UPDATE( rocknms )
 	int scr_pri;
 	int rot_pri;
 
-	const device_config *left_screen  = devtag_get_device(screen->machine, "lscreen");
-	const device_config *right_screen = devtag_get_device(screen->machine, "rscreen");
+	const device_config *left_screen  = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "left");
+	const device_config *right_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "right");
 
 	/* Black background color */
 	if (screen == left_screen)
@@ -685,8 +708,8 @@ VIDEO_UPDATE( rocknms )
 		tilemap_set_scrollx(tilemap_sub_rot, 0, rocknms_sub_rotregs[ 0 ] + 0x400);
 		tilemap_set_scrolly(tilemap_sub_rot, 0, rocknms_sub_rotregs[ 2 ] + 0x400);
 
-		bitmap_fill(bitmap, cliprect, screen->machine->pens[0x0000]);
-		bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
+		fillbitmap(bitmap, screen->machine->pens[0x0000], cliprect);
+		fillbitmap(priority_bitmap, 0, cliprect);
 
 		asc_pri = scr_pri = rot_pri = 0;
 
@@ -738,8 +761,8 @@ VIDEO_UPDATE( rocknms )
 		tilemap_set_scrolly(tilemap_rot, 0, tetrisp2_rotregs[ 2 ] + 0x400);
 
 		/* Black background color */
-		bitmap_fill(bitmap, cliprect, screen->machine->pens[0x0000]);
-		bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
+		fillbitmap(bitmap, screen->machine->pens[0x0000], cliprect);
+		fillbitmap(priority_bitmap, 0, cliprect);
 
 		asc_pri = scr_pri = rot_pri = 0;
 

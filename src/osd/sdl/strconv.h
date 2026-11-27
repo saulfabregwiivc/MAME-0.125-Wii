@@ -7,8 +7,8 @@
 //
 //============================================================
 
-#ifndef __SDLSTRCONV__
-#define __SDLSTRCONV__
+#ifndef __SDL_STRCONV__
+#define __SDL_STRCONV__
 
 #include "mamecore.h"
 
@@ -32,5 +32,5 @@ char *utf8_from_wstring(const WCHAR *s) ATTR_MALLOC;
 
 
 
-#endif // __SDLSTRCONV__
+#endif // __SDL_STRCONV__
 

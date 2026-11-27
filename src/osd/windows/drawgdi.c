@@ -2,40 +2,8 @@
 //
 //  drawgdi.c - Win32 GDI drawing
 //
-//============================================================
-//
-//  Copyright Aaron Giles
-//  All rights reserved.
-//
-//  Redistribution and use in source and binary forms, with or
-//  without modification, are permitted provided that the
-//  following conditions are met:
-//
-//    * Redistributions of source code must retain the above
-//      copyright notice, this list of conditions and the
-//      following disclaimer.
-//    * Redistributions in binary form must reproduce the
-//      above copyright notice, this list of conditions and
-//      the following disclaimer in the documentation and/or
-//      other materials provided with the distribution.
-//    * Neither the name 'MAME' nor the names of its
-//      contributors may be used to endorse or promote
-//      products derived from this software without specific
-//      prior written permission.
-//
-//  THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND
-//  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-//  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-//  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
-//  EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-//  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-//  DAMAGE (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-//  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-//  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-//  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
-//  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//  Copyright Nicola Salmoria and the MAME Team.
+//  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //============================================================
 
@@ -45,7 +13,6 @@
 
 // MAME headers
 #include "mamecore.h"
-#include "restrack.h"
 
 // MAMEOS headers
 #include "window.h"
@@ -121,7 +88,8 @@ static int drawgdi_window_init(win_window_info *window)
 	int i;
 
 	// allocate memory for our structures
-	gdi = alloc_clear_or_die(gdi_info);
+	gdi = malloc_or_die(sizeof(*gdi));
+	memset(gdi, 0, sizeof(*gdi));
 	window->drawdata = gdi;
 
 	// fill in the bitmap info header
@@ -154,7 +122,7 @@ static int drawgdi_window_init(win_window_info *window)
 
 static void drawgdi_window_destroy(win_window_info *window)
 {
-	gdi_info *gdi = (gdi_info *)window->drawdata;
+	gdi_info *gdi = window->drawdata;
 
 	// skip if nothing
 	if (gdi == NULL)
@@ -189,7 +157,7 @@ static const render_primitive_list *drawgdi_window_get_primitives(win_window_inf
 
 static int drawgdi_window_draw(win_window_info *window, HDC dc, int update)
 {
-	gdi_info *gdi = (gdi_info *)window->drawdata;
+	gdi_info *gdi = window->drawdata;
 	int width, height, pitch;
 	RECT bounds;
 
@@ -209,7 +177,7 @@ static int drawgdi_window_draw(win_window_info *window, HDC dc, int update)
 	if (pitch * height * 4 > gdi->bmsize)
 	{
 		gdi->bmsize = pitch * height * 4 * 2;
-		gdi->bmdata = (UINT8 *)realloc(gdi->bmdata, gdi->bmsize);
+		gdi->bmdata = realloc(gdi->bmdata, gdi->bmsize);
 	}
 
 	// draw the primitives to the bitmap

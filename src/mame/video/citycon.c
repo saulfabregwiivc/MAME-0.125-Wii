@@ -7,6 +7,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 
 
 
@@ -41,7 +42,7 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 static TILE_GET_INFO( get_bg_tile_info )
 {
-	UINT8 *rom = memory_region(machine, "gfx4");
+	UINT8 *rom = memory_region(REGION_GFX4);
 	int code = rom[0x1000 * bg_image + tile_index];
 	SET_TILE_INFO(
 			3 + bg_image,
@@ -60,8 +61,8 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( citycon )
 {
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,citycon_scan,8,8,128,32);
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,citycon_scan,     8,8,128,32);
+	fg_tilemap = tilemap_create(get_fg_tile_info,citycon_scan,8,8,128,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,citycon_scan,     8,8,128,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 	tilemap_set_scroll_rows(fg_tilemap,32);
@@ -99,7 +100,7 @@ WRITE8_HANDLER( citycon_background_w )
 
 	/* bit 0 flips screen */
 	/* it is also used to multiplex player 1 and player 2 controls */
-	flip_screen_set(space->machine, data & 0x01);
+	flip_screen_set(data & 0x01);
 
 	/* bits 1-3 are unknown */
 //  if ((data & 0x0e) != 0) logerror("background register = %02x\n",data);
@@ -119,26 +120,27 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		sx = spriteram[offs + 3];
 		sy = 239 - spriteram[offs];
 		flipx = ~spriteram[offs + 2] & 0x10;
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 238 - sy;
 			flipx = !flipx;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[spriteram[offs + 1] & 0x80 ? 2 : 1],
+		drawgfx(bitmap,machine->gfx[spriteram[offs + 1] & 0x80 ? 2 : 1],
 				spriteram[offs + 1] & 0x7f,
 				spriteram[offs + 2] & 0x0f,
-				flipx,flip_screen_get(machine),
-				sx,sy,0);
+				flipx,flip_screen_get(),
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
 
-INLINE void changecolor_RRRRGGGGBBBBxxxx(running_machine *machine, int color,int indx)
+INLINE void changecolor_RRRRGGGGBBBBxxxx(int color,int indx)
 {
 	int data = paletteram[2*indx | 1] | (paletteram[2*indx] << 8);
-	palette_set_color_rgb(machine,color,pal4bit(data >> 12),pal4bit(data >> 8),pal4bit(data >> 4));
+	palette_set_color_rgb(Machine,color,pal4bit(data >> 12),pal4bit(data >> 8),pal4bit(data >> 4));
 }
 
 VIDEO_UPDATE( citycon )
@@ -153,7 +155,7 @@ VIDEO_UPDATE( citycon )
 		int i;
 
 		for (i = 0;i < 4;i++)
-			changecolor_RRRRGGGGBBBBxxxx(screen->machine, 640 + 4*offs + i,512 + 4*indx + i);
+			changecolor_RRRRGGGGBBBBxxxx(640 + 4*offs + i,512 + 4*indx + i);
 	}
 
 

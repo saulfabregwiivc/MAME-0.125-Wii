@@ -5,14 +5,19 @@
  *
  **********************************************************************************************/
 
-#pragma once
+#ifndef BSMT2000_H
+#define BSMT2000_H
 
-#ifndef __BSMT2000_H__
-#define __BSMT2000_H__
+struct BSMT2000interface
+{
+	int region;						/* memory region where the sample ROM lives */
+};
 
-WRITE16_DEVICE_HANDLER( bsmt2000_data_w );
+WRITE16_HANDLER( BSMT2000_data_0_w );
 
-DEVICE_GET_INFO( bsmt2000 );
-#define SOUND_BSMT2000 DEVICE_GET_INFO_NAME( bsmt2000 )
+extern const struct BSMT2000interface bsmt2000_interface_region_1;
+extern const struct BSMT2000interface bsmt2000_interface_region_2;
+extern const struct BSMT2000interface bsmt2000_interface_region_3;
+extern const struct BSMT2000interface bsmt2000_interface_region_4;
 
-#endif /* __BSMT2000_H__ */
+#endif

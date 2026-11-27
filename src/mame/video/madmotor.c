@@ -11,9 +11,9 @@
 UINT16 *madmotor_pf1_rowscroll;
 UINT16 *madmotor_pf1_data,*madmotor_pf2_data,*madmotor_pf3_data;
 
-UINT16 *madmotor_pf1_control;
-UINT16 *madmotor_pf2_control;
-UINT16 *madmotor_pf3_control;
+static UINT16 madmotor_pf1_control[16];
+static UINT16 madmotor_pf2_control[16];
+static UINT16 madmotor_pf3_control[16];
 
 static int flipscreen;
 static tilemap *madmotor_pf1_tilemap,*madmotor_pf2_tilemap,*madmotor_pf3_tilemap,*madmotor_pf3a_tilemap;
@@ -113,10 +113,10 @@ static TILE_GET_INFO( get_pf3a_tile_info )
 
 VIDEO_START( madmotor )
 {
-	madmotor_pf1_tilemap = tilemap_create(machine, get_pf1_tile_info, pf1_scan,  8, 8, 64,64);
-	madmotor_pf2_tilemap = tilemap_create(machine, get_pf2_tile_info, pf2_scan, 16,16, 32,32);
-	madmotor_pf3_tilemap = tilemap_create(machine, get_pf3_tile_info, pf3_scan,      16,16, 32,64);
-	madmotor_pf3a_tilemap= tilemap_create(machine, get_pf3a_tile_info,pf3a_scan,     16,16,128,16);
+	madmotor_pf1_tilemap = tilemap_create(get_pf1_tile_info, pf1_scan,  8, 8, 64,64);
+	madmotor_pf2_tilemap = tilemap_create(get_pf2_tile_info, pf2_scan, 16,16, 32,32);
+	madmotor_pf3_tilemap = tilemap_create(get_pf3_tile_info, pf3_scan,      16,16, 32,64);
+	madmotor_pf3a_tilemap= tilemap_create(get_pf3a_tile_info,pf3a_scan,     16,16,128,16);
 
 	tilemap_set_transparent_pen(madmotor_pf1_tilemap,0);
 	tilemap_set_transparent_pen(madmotor_pf2_tilemap,0);
@@ -124,6 +124,21 @@ VIDEO_START( madmotor )
 }
 
 /******************************************************************************/
+
+READ16_HANDLER( madmotor_pf1_data_r )
+{
+	return madmotor_pf1_data[offset];
+}
+
+READ16_HANDLER( madmotor_pf2_data_r )
+{
+	return madmotor_pf2_data[offset];
+}
+
+READ16_HANDLER( madmotor_pf3_data_r )
+{
+	return madmotor_pf3_data[offset];
+}
 
 WRITE16_HANDLER( madmotor_pf1_data_w )
 {
@@ -146,6 +161,31 @@ WRITE16_HANDLER( madmotor_pf3_data_w )
 
 	/* Mark the dirty position on the 2048 x 256 version */
 	tilemap_mark_tile_dirty(madmotor_pf3a_tilemap,offset);
+}
+
+WRITE16_HANDLER( madmotor_pf1_control_w )
+{
+	COMBINE_DATA(&madmotor_pf1_control[offset]);
+}
+
+WRITE16_HANDLER( madmotor_pf2_control_w )
+{
+	COMBINE_DATA(&madmotor_pf2_control[offset]);
+}
+
+WRITE16_HANDLER( madmotor_pf3_control_w )
+{
+	COMBINE_DATA(&madmotor_pf3_control[offset]);
+}
+
+READ16_HANDLER( madmotor_pf1_rowscroll_r )
+{
+	return madmotor_pf1_rowscroll[offset];
+}
+
+WRITE16_HANDLER( madmotor_pf1_rowscroll_w )
+{
+	COMBINE_DATA(&madmotor_pf1_rowscroll[offset]);
 }
 
 /******************************************************************************/
@@ -204,11 +244,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			{
 				if ((color & pri_mask) == pri_val &&
 							(!flash || (video_screen_get_frame_number(machine->primary_screen) & 1)))
-					drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+					drawgfx(bitmap,machine->gfx[3],
 							code - y * incy + h * x,
 							color,
 							flipx,flipy,
-							sx + mult * x,sy + mult * y,0);
+							sx + mult * x,sy + mult * y,
+							cliprect,TRANSPARENCY_PEN,0);
 			}
 
 			offs += 4;
@@ -231,7 +272,7 @@ VIDEO_UPDATE( madmotor )
 		flipscreen=1;
 	else
 		flipscreen=0;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
 	/* Setup scroll registers */
 	for (offs = 0;offs < 512;offs++)

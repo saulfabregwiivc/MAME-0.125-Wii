@@ -57,7 +57,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			inc = 1;
 		}
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			y=240-y;
 			x=304-x;
@@ -69,11 +69,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			drawgfx(bitmap,machine->gfx[2],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x,y + mult * multi,0);
+					x,y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 
 			multi--;
 		}
@@ -84,19 +85,19 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 VIDEO_START(supbtime)
 {
-	deco16_1_video_init(machine);
+	deco16_1_video_init();
 }
 
 VIDEO_UPDATE(supbtime)
 {
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 
-	bitmap_fill(bitmap,cliprect,768);
+	fillbitmap(bitmap,768,cliprect);
 
-	deco16_tilemap_2_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_2_draw(bitmap,cliprect,0,0);
 	draw_sprites(screen->machine, bitmap,cliprect);
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }
 

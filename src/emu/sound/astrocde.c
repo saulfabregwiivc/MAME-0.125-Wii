@@ -44,8 +44,7 @@
 #include "astrocde.h"
 
 
-typedef struct _astrocade_state astrocade_state;
-struct _astrocade_state
+struct astrocade_info
 {
 	sound_stream *stream;		/* sound stream */
 
@@ -70,16 +69,6 @@ struct _astrocade_state
 };
 
 
-INLINE astrocade_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_ASTROCADE);
-	return (astrocade_state *)device->token;
-}
-
-
 
 /*************************************
  *
@@ -87,10 +76,10 @@ INLINE astrocade_state *get_safe_token(const device_config *device)
  *
  *************************************/
 
-static STREAM_UPDATE( astrocade_update )
+static void astrocade_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int samples)
 {
-	astrocade_state *chip = (astrocade_state *)param;
-	stream_sample_t *dest = outputs[0];
+	struct astrocade_info *chip = param;
+	stream_sample_t *dest = buffer[0];
 	UINT16 noise_state;
 	UINT8 master_count;
 	UINT8 noise_clock;
@@ -207,9 +196,9 @@ static STREAM_UPDATE( astrocade_update )
  *
  *************************************/
 
-static DEVICE_RESET( astrocade )
+static void astrocade_reset(void *_chip)
 {
-	astrocade_state *chip = get_safe_token(device);
+	struct astrocade_info *chip = _chip;
 
 	memset(chip->reg, 0, sizeof(chip->reg));
 
@@ -230,30 +219,33 @@ static DEVICE_RESET( astrocade )
 }
 
 
+
 /*************************************
  *
  *  Save state registration
  *
  *************************************/
 
-static void astrocade_state_save_register(astrocade_state *chip, const device_config *device)
+static void astrocade_state_save_register(struct astrocade_info *chip, int sndindex)
 {
-	state_save_register_device_item_array(device, 0, chip->reg);
+	state_save_register_item_array("globals", sndindex, chip->reg);
 
-	state_save_register_device_item(device, 0, chip->master_count);
-	state_save_register_device_item(device, 0, chip->vibrato_clock);
+	state_save_register_item_array("astrocade", sndindex, chip->reg);
 
-	state_save_register_device_item(device, 0, chip->noise_clock);
-	state_save_register_device_item(device, 0, chip->noise_state);
+	state_save_register_item("astrocade", sndindex, chip->master_count);
+	state_save_register_item("astrocade", sndindex, chip->vibrato_clock);
 
-	state_save_register_device_item(device, 0, chip->a_count);
-	state_save_register_device_item(device, 0, chip->a_state);
+	state_save_register_item("astrocade", sndindex, chip->noise_clock);
+	state_save_register_item("astrocade", sndindex, chip->noise_state);
 
-	state_save_register_device_item(device, 0, chip->b_count);
-	state_save_register_device_item(device, 0, chip->b_state);
+	state_save_register_item("astrocade", sndindex, chip->a_count);
+	state_save_register_item("astrocade", sndindex, chip->a_state);
 
-	state_save_register_device_item(device, 0, chip->c_count);
-	state_save_register_device_item(device, 0, chip->c_state);
+	state_save_register_item("astrocade", sndindex, chip->b_count);
+	state_save_register_item("astrocade", sndindex, chip->b_state);
+
+	state_save_register_item("astrocade", sndindex, chip->c_count);
+	state_save_register_item("astrocade", sndindex, chip->c_state);
 }
 
 
@@ -264,21 +256,27 @@ static void astrocade_state_save_register(astrocade_state *chip, const device_co
  *
  *************************************/
 
-static DEVICE_START( astrocade )
+static void *astrocade_start(int sndindex, int clock, const void *config)
 {
-	astrocade_state *chip = get_safe_token(device);
+	struct astrocade_info *chip;
 	int i;
+
+	/* allocate the chip memory */
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
 
 	/* generate a bitswap table for the noise */
 	for (i = 0; i < 256; i++)
 		chip->bitswap[i] = BITSWAP8(i, 0,1,2,3,4,5,6,7);
 
 	/* allocate a stream for output */
-	chip->stream = stream_create(device, 0, 1, device->clock, chip, astrocade_update);
+	chip->stream = stream_create(0, 1, clock, chip, astrocade_update);
 
 	/* reset state */
-	DEVICE_RESET_CALL(astrocade);
-	astrocade_state_save_register(chip, device);
+	astrocade_reset(chip);
+	astrocade_state_save_register(chip, sndindex);
+
+	return chip;
 }
 
 
@@ -289,20 +287,33 @@ static DEVICE_START( astrocade )
  *
  *************************************/
 
-WRITE8_DEVICE_HANDLER( astrocade_sound_w )
+static void astrocade_sound_w(UINT8 num, offs_t offset, UINT8 data)
 {
-	astrocade_state *chip = get_safe_token(device);
-
-	if ((offset & 8) != 0)
-		offset = (offset >> 8) & 7;
-	else
-		offset &= 7;
+	struct astrocade_info *chip = sndti_token(SOUND_ASTROCADE, num);
 
 	/* update */
 	stream_update(chip->stream);
 
 	/* stash the new register value */
 	chip->reg[offset & 7] = data;
+}
+
+
+WRITE8_HANDLER( astrocade_sound1_w )
+{
+	if ((offset & 8) != 0)
+		astrocade_sound_w(0, (offset >> 8) & 7, data);
+	else
+		astrocade_sound_w(0, offset & 7, data);
+}
+
+
+WRITE8_HANDLER( astrocade_sound2_w )
+{
+	if ((offset & 8) != 0)
+		astrocade_sound_w(1, (offset >> 8) & 7, data);
+	else
+		astrocade_sound_w(1, offset & 7, data);
 }
 
 
@@ -313,22 +324,32 @@ WRITE8_DEVICE_HANDLER( astrocade_sound_w )
  *
  *************************************/
 
-DEVICE_GET_INFO( astrocade )
+static void astrocade_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void astrocade_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(astrocade_state);					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( astrocade );		break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( astrocade );		break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = astrocade_set_info;	break;
+		case SNDINFO_PTR_START:							info->start = astrocade_start;			break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							info->reset = astrocade_reset;			break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Astrocade");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Bally");							break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "2.0");								break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);							break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "Astrocade";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Bally";						break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "2.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }

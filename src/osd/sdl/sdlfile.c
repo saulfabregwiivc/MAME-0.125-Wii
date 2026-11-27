@@ -13,7 +13,7 @@
 #ifdef SDLMAME_LINUX
 #define __USE_LARGEFILE64
 #endif
-#ifndef SDLMAME_BSD
+#ifndef SDLMAME_FREEBSD
 #define _XOPEN_SOURCE 500
 #endif
 
@@ -26,8 +26,6 @@
 #include <string.h>
 #include <ctype.h>
 #include <errno.h>
-
-#include <fat.h>
 
 // MAME headers
 #include "osdepend.h"
@@ -54,26 +52,6 @@ struct _osd_file
 	char 		filename[1];
 };
 
-static BOOL files_initialized = FALSE;
-
-static void wii_mount_fs()
-{
-	// Give the USB IO time to warm up
-	sleep(1);
-	//uSyncInit();
-	if (fatInitDefault())
-		if (chdir("usb:/mame/") == 0 || chdir("sd:/mame/") == 0)
-			files_initialized = TRUE;
-
-	if (!files_initialized)
-		fatalerror("Couldn't mount any filesystem. Failing horribly...");
-}
-
-INLINE void OSD_MOUNT_FS()
-{
-	if (!files_initialized)
-		wii_mount_fs();
-}
 
 //============================================================
 //  error_to_file_error
@@ -85,7 +63,6 @@ static file_error error_to_file_error(UINT32 error)
 	switch (error)
 	{
 	case ENOENT:
-	case ENOTDIR:
 		return FILERR_NOT_FOUND;
 
 	case EACCES:
@@ -118,17 +95,14 @@ file_error osd_open(const char *path, UINT32 openflags, osd_file **file, UINT64 
 	UINT32 access;
 	const char *src;
 	char *dst;
-	#ifndef GEKKO
-	#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_BSD) || defined(SDLMAME_OS2)
+        #if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_FREEBSD) || defined(SDLMAME_OS2)
 	struct stat st;
 	#else
 	struct stat64 st;
 	#endif
-	#endif
 	char *tmpstr, *envstr;
 	int i, j;
 	file_error filerr = FILERR_NONE;
-	OSD_MOUNT_FS();
 
 	tmpstr = NULL;
 
@@ -196,7 +170,7 @@ file_error osd_open(const char *path, UINT32 openflags, osd_file **file, UINT64 
 			strcat(tmpstr, &envstr[i]);
 		}
 		else
-			fprintf(stderr, "Warning: osd_open environment variable %s not found.\n", envstr);
+			fprintf(stderr, "Warning: Environment variable %s not found.\n", envstr);
 		free(envstr);
 	}
 
@@ -205,7 +179,7 @@ file_error osd_open(const char *path, UINT32 openflags, osd_file **file, UINT64 
 	#endif
 
 	// attempt to open the file
-        #if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_BSD) || defined(SDLMAME_OS2)
+        #if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_FREEBSD) || defined(SDLMAME_OS2)
 	(*file)->handle = open(tmpstr, access, 0666);
 	#else
 	(*file)->handle = open64(tmpstr, access, 0666);
@@ -228,7 +202,7 @@ file_error osd_open(const char *path, UINT32 openflags, osd_file **file, UINT64 
 				// attempt to reopen the file
 				if (error == NO_ERROR)
 				{
-		                        #if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_BSD) || defined(SDLMAME_OS2)
+		                        #if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_FREEBSD) || defined(SDLMAME_OS2)
 					(*file)->handle = open(tmpstr, access, 0666);
 					#else
 					(*file)->handle = open64(tmpstr, access, 0666);
@@ -248,18 +222,14 @@ file_error osd_open(const char *path, UINT32 openflags, osd_file **file, UINT64 
 	}
 
 	// get the file size
-	#ifdef GEKKO
-	*filesize = (UINT64) lseek((*file)->handle, 0, SEEK_END);
-	lseek((*file)->handle, 0, SEEK_SET);
-	#else
-	#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_BSD) || defined(SDLMAME_OS2)
+        #if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_FREEBSD) || defined(SDLMAME_OS2)
 	fstat((*file)->handle, &st);
 	#else
 	fstat64((*file)->handle, &st);
 	#endif
 
 	*filesize = (UINT64)st.st_size;
-	#endif
+
 
 error:
 	// cleanup
@@ -282,7 +252,7 @@ file_error osd_read(osd_file *file, void *buffer, UINT64 offset, UINT32 count, U
 {
 	ssize_t result;
 
-#if defined(SDLMAME_DARWIN) || defined(SDLMAME_BSD)
+#if defined(SDLMAME_DARWIN) || defined(SDLMAME_FREEBSD)
 	result = pread(file->handle, buffer, count, offset);
 	if (result < 0)
 #elif defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_OS2)
@@ -310,7 +280,7 @@ file_error osd_write(osd_file *file, const void *buffer, UINT64 offset, UINT32 c
 {
 	UINT32 result;
 
-#if defined(SDLMAME_DARWIN) || defined(SDLMAME_BSD)
+#if defined(SDLMAME_DARWIN) || defined(SDLMAME_FREEBSD)
 	result = pwrite(file->handle, buffer, count, offset);
 	if (!result)
 #elif defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_OS2)
@@ -349,7 +319,6 @@ file_error osd_close(osd_file *file)
 
 file_error osd_rmfile(const char *filename)
 {
-	OSD_MOUNT_FS();
 	if (unlink(filename) == -1)
 	{
 		return error_to_file_error(errno);                                                
@@ -367,7 +336,6 @@ static UINT32 create_path_recursive(char *path)
 	char *sep = strrchr(path, PATHSEPCH);
 	UINT32 filerr;
 	struct stat st;
-	OSD_MOUNT_FS();
 
 	// if there's still a separator, and it's not the root, nuke it and recurse
 	if (sep != NULL && sep > path && sep[0] != ':' && sep[-1] != PATHSEPCH)
@@ -491,25 +459,21 @@ file_error osd_copyfile(const char *destfile, const char *srcfile)
 //  osd_stat
 //============================================================
 
-#ifndef SDLMAME_WIN32
 osd_directory_entry *osd_stat(const char *path)
 {
-	int err;
 	osd_directory_entry *result = NULL;
-	#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_BSD) || defined(SDLMAME_OS2)
+	#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_FREEBSD) || defined(SDLMAME_OS2)
 	struct stat st;
 	#else
 	struct stat64 st;
 	#endif
 	
-	#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_BSD) || defined(SDLMAME_OS2)
-	err = stat(path, &st);
+	#if defined(SDLMAME_DARWIN) || defined(SDLMAME_WIN32) || defined(SDLMAME_NO64BITIO) || defined(SDLMAME_FREEBSD) || defined(SDLMAME_OS2)
+	stat(path, &st);
 	#else
-	err = stat64(path, &st);
+	stat64(path, &st);
 	#endif
-
-	if( err == -1) return NULL;
-
+	
 	// create an osd_directory_entry; be sure to make sure that the caller can
 	// free all resources by just freeing the resulting osd_directory_entry
 	result = (osd_directory_entry *) malloc(sizeof(*result) + strlen(path) + 1);
@@ -520,5 +484,4 @@ osd_directory_entry *osd_stat(const char *path)
 	
 	return result;
 }
-#endif
 #endif

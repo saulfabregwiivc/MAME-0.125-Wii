@@ -140,18 +140,20 @@ INLINE void ppc403_check_interrupts(void)
 	}
 }
 
-static CPU_RESET( ppc403 )
+static void ppc403_reset(void)
 {
 	ppc.pc = ppc.npc = 0xfffffffc;
 
 	ppc_set_msr(0);
+	change_pc(ppc.pc);
 }
 
-static CPU_EXECUTE( ppc403 )
+static int ppc403_execute(int cycles)
 {
 	UINT32 fit_trigger_cycle;
 	ppc_icount = cycles;
 	ppc_tb_base_icount = cycles;
+	change_pc(ppc.npc);
 
 	fit_trigger_cycle = 0x7fffffff;
 
@@ -175,7 +177,7 @@ static CPU_EXECUTE( ppc403 )
 	{
 		UINT32 opcode;
 
-		debugger_instruction_hook(device, ppc.pc);
+		CALL_DEBUGGER(ppc.pc);
 		ppc.pc = ppc.npc;
 		ppc.npc += 4;
 		opcode = ROPCODE(ppc.pc);
@@ -268,6 +270,7 @@ void ppc403_exception(int exception)
 				ppc_set_msr(msr);
 
 				ppc.npc = EVPR | 0x0500;
+				change_pc(ppc.npc);
 
 				ppc.interrupt_pending &= ~0x1;
 			}
@@ -292,6 +295,7 @@ void ppc403_exception(int exception)
 					ppc.npc = 0xfff00000 | 0x0700;
 				else
 					ppc.npc = EVPR | 0x0700;
+				change_pc(ppc.npc);
 			break;
 		}
 
@@ -313,6 +317,7 @@ void ppc403_exception(int exception)
 					ppc.npc = 0xfff00000 | 0x0c00;
 				else
 					ppc.npc = EVPR | 0x0c00;
+				change_pc(ppc.npc);
 			break;
 		}
 
@@ -332,6 +337,7 @@ void ppc403_exception(int exception)
 				ppc_set_msr(msr);
 
 				ppc.npc = EVPR | 0x1000;
+				change_pc(ppc.npc);
 
 				ppc.tsr |= 0x08000000;		// PIT interrupt
 				ppc.interrupt_pending &= ~0x2;
@@ -355,7 +361,8 @@ void ppc403_exception(int exception)
 				ppc_set_msr(msr);
 
 				ppc.npc = EVPR | 0x1010;
-			ppc.interrupt_pending &= ~0x4;
+				change_pc(ppc.npc);
+				ppc.interrupt_pending &= ~0x4;
 			}
 			break;
 		}
@@ -375,6 +382,7 @@ void ppc403_exception(int exception)
 			ppc_set_msr(msr);
 
 			ppc.npc = EVPR | 0x1020;
+			change_pc(ppc.npc);
 			break;
 		}
 
@@ -394,6 +402,7 @@ void ppc403_exception(int exception)
 
 			EXISR |= 0x80000000;
 			ppc.npc = EVPR | 0x100;
+			change_pc(ppc.npc);
 			break;
 		}
 
@@ -415,7 +424,7 @@ static void ppc403_set_irq_line(int irqline, int state)
 
 				if (ppc.irq_callback)
 				{
-					ppc.irq_callback(ppc.device, irqline);
+					ppc.irq_callback(irqline);
 				}
 			}
 		}
@@ -425,7 +434,7 @@ static void ppc403_set_irq_line(int irqline, int state)
 			ppc.exisr &= ~mask;
 		}
 	}
-	else if (irqline == PPC_IRQ_SPU_RX)
+	else if (irqline == PPC403_SPU_RX)
 	{
 		UINT32 mask = 0x08000000;
 		if (state) {
@@ -435,7 +444,7 @@ static void ppc403_set_irq_line(int irqline, int state)
 			}
 		}
 	}
-	else if (irqline == PPC_IRQ_SPU_TX)
+	else if (irqline == PPC403_SPU_TX)
 	{
 		UINT32 mask = 0x04000000;
 		if (state) {
@@ -445,7 +454,7 @@ static void ppc403_set_irq_line(int irqline, int state)
 			}
 		}
 	}
-	else if (irqline == PPC_IRQ_CRITICAL)
+	else if (irqline == PPC403_CRITICAL_IRQ)
 	{
 		if (state) {
 			if (EXIER & 0x80000000) {
@@ -522,6 +531,7 @@ static void ppc_rfci(UINT32 op)
 	msr = ppc.srr3;
 	ppc_set_msr( msr );
 
+	change_pc(ppc.npc);
 }
 #endif
 
@@ -611,14 +621,12 @@ static void ppc403_spu_w(UINT32 a, UINT8 d)
 			ppc.spu.sprc = d;
 			if (ppc.spu.sprc & 0x80)	/* enable RX */
 			{
-				/*
-                int baud_rate;
-                if (ppc.iocr & 0x2) {
-                    baud_rate = (3686400 / (ppc.spu.brd + 1)) / 16;
-                } else {
-                    baud_rate = (33333333 / (ppc.spu.brd + 1)) / 16;
-                }
-                */
+				int baud_rate;
+				if (ppc.iocr & 0x2) {
+					baud_rate = (3686400 / (ppc.spu.brd + 1)) / 16;
+				} else {
+					baud_rate = (33333333 / (ppc.spu.brd + 1)) / 16;
+				}
 
 				/* check if serial port is hooked to a DMA channel */
 				/* if so, do a DMA operation */
@@ -637,7 +645,7 @@ static void ppc403_spu_w(UINT32 a, UINT8 d)
 
 						for (i=0; i < length; i++)
 						{
-							memory_write_byte_32be(ppc.program, ppc.dma[ch].da++, spu_rx_dma_ptr[i]);
+							program_write_byte_32be(ppc.dma[ch].da++, spu_rx_dma_ptr[i]);
 						}
 					}
 
@@ -653,9 +661,9 @@ static void ppc403_spu_w(UINT32 a, UINT8 d)
 					ppc.spu.spls = 0x80;
 
 #ifndef PPC_DRC
-					ppc403_set_irq_line(PPC_IRQ_SPU_RX, ASSERT_LINE);
+					ppc403_set_irq_line(PPC403_SPU_RX, ASSERT_LINE);
 #else
-					ppcdrc403_set_irq_line(PPC_IRQ_SPU_RX, ASSERT_LINE);
+					ppcdrc403_set_irq_line(PPC403_SPU_RX, ASSERT_LINE);
 #endif
 				}
 			}
@@ -670,7 +678,7 @@ static void ppc403_spu_w(UINT32 a, UINT8 d)
 
 		case 0x9:
 			ppc.spu.sptb = d;
-			ppc403_spu_tx_callback(NULL/* Machine */, NULL, cpunum_get_active());
+			ppc403_spu_tx_callback(NULL/* Machine */, NULL, cpu_getactivecpu());
 			break;
 
 		default:
@@ -690,9 +698,9 @@ void ppc403_spu_rx(UINT8 data)
 	/* generate interrupt if DMA is disabled and RBR interrupt is enabled */
 	if (((ppc.spu.sprc >> 5) & 0x3) == 0x01) {
 #ifndef PPC_DRC
-		ppc403_set_irq_line(PPC_IRQ_SPU_RX, ASSERT_LINE);
+		ppc403_set_irq_line(PPC403_SPU_RX, ASSERT_LINE);
 #else
-		ppcdrc403_set_irq_line(PPC_IRQ_SPU_RX, ASSERT_LINE);
+		ppcdrc403_set_irq_line(PPC403_SPU_RX, ASSERT_LINE);
 #endif
 	}
 }
@@ -714,9 +722,9 @@ static TIMER_CALLBACK( ppc403_spu_tx_callback )
 		/* generate interrupt if DMA is disabled and TBR interrupt is enabled */
 		if (((ppc.spu.sptc >> 5) & 0x3) == 0x01) {
 #ifndef PPC_DRC
-			ppc403_set_irq_line(PPC_IRQ_SPU_TX, ASSERT_LINE);
+			ppc403_set_irq_line(PPC403_SPU_TX, ASSERT_LINE);
 #else
-			ppcdrc403_set_irq_line(PPC_IRQ_SPU_TX, ASSERT_LINE);
+			ppcdrc403_set_irq_line(PPC403_SPU_TX, ASSERT_LINE);
 #endif
 		}
 	}
@@ -812,15 +820,15 @@ static void ppc403_dma_exec(int ch)
 							int length = ppc.dma[ch].ct;
 
 							for( i=0; i < length; i++ ) {
-								spu_tx_dma_ptr[i] = memory_read_byte_32be(ppc.program, ppc.dma[ch].da++);
+								spu_tx_dma_ptr[i] = program_read_byte_32be(ppc.dma[ch].da++);
 							}
 							spu_tx_dma_handler(length);
 						}
 
 #ifndef PPC_DRC
-						ppc403_set_irq_line(PPC_IRQ_SPU_TX, ASSERT_LINE);
+						ppc403_set_irq_line(PPC403_SPU_TX, ASSERT_LINE);
 #else
-						ppcdrc403_set_irq_line(PPC_IRQ_SPU_TX, ASSERT_LINE);
+						ppcdrc403_set_irq_line(PPC403_SPU_TX, ASSERT_LINE);
 #endif
 					}
 					else {
@@ -909,47 +917,47 @@ static void ppc403_dma_exec(int ch)
 
 /*********************************************************************************/
 
-static UINT8 ppc403_read8(const address_space *space, UINT32 a)
+static UINT8 ppc403_read8(UINT32 a)
 {
 	if(a >= 0x40000000 && a <= 0x4000000f)		/* Serial Port */
 		return ppc403_spu_r(a);
-	return memory_read_byte_32be(space, a);
+	return program_read_byte_32be(a);
 }
 
-#define ppc403_read16	memory_read_word_32be
-#define ppc403_read32	memory_read_dword_32be
+#define ppc403_read16	program_read_word_32be
+#define ppc403_read32	program_read_dword_32be
 
-static void ppc403_write8(const address_space *space, UINT32 a, UINT8 d)
+static void ppc403_write8(UINT32 a, UINT8 d)
 {
 	if( a >= 0x40000000 && a <= 0x4000000f )		/* Serial Port */
 	{
 		ppc403_spu_w(a, d);
 		return;
 	}
-	memory_write_byte_32be(space, a, d);
+	program_write_byte_32be(a, d);
 }
 
-#define ppc403_write16	memory_write_word_32be
-#define ppc403_write32	memory_write_dword_32be
+#define ppc403_write16	program_write_word_32be
+#define ppc403_write32	program_write_dword_32be
 
-static UINT16 ppc403_read16_unaligned(const address_space *space, UINT32 a)
+static UINT16 ppc403_read16_unaligned(UINT32 a)
 {
 	fatalerror("ppc: Unaligned read16 %08X at %08X", a, ppc.pc);
 	return 0;
 }
 
-static UINT32 ppc403_read32_unaligned(const address_space *space, UINT32 a)
+static UINT32 ppc403_read32_unaligned(UINT32 a)
 {
 	fatalerror("ppc: Unaligned read32 %08X at %08X", a, ppc.pc);
 	return 0;
 }
 
-static void ppc403_write16_unaligned(const address_space *space, UINT32 a, UINT16 d)
+static void ppc403_write16_unaligned(UINT32 a, UINT16 d)
 {
 	fatalerror("ppc: Unaligned write16 %08X, %04X at %08X", a, d, ppc.pc);
 }
 
-static void ppc403_write32_unaligned(const address_space *space, UINT32 a, UINT32 d)
+static void ppc403_write32_unaligned(UINT32 a, UINT32 d)
 {
 	fatalerror("ppc: Unaligned write32 %08X, %08X at %08X", a, d, ppc.pc);
 }

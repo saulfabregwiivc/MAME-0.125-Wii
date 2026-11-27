@@ -64,8 +64,8 @@
 */
 
 #include "driver.h"
-#include "cpu/i386/i386.h"
 #include "devconv.h"
+#include "deprecat.h"
 #include "machine/8237dma.h"
 #include "machine/pic8259.h"
 #include "machine/pit8253.h"
@@ -75,6 +75,7 @@
 #include "machine/8042kbdc.h"
 #include "machine/pckeybrd.h"
 #include "machine/idectrl.h"
+#include "cpu/i386/i386.h"
 #include "sound/dmadac.h"
 
 #define SPEEDUP_HACKS	1
@@ -87,8 +88,7 @@ static UINT8 pal[768];
 static UINT32 *main_ram;
 
 static UINT32 disp_ctrl_reg[256/4];
-static int frame_width;
-static int frame_height;
+static int frame_width = 1, frame_height = 1;
 
 static UINT32 memory_ctrl_reg[256/4];
 static int pal_index = 0;
@@ -117,8 +117,6 @@ static emu_timer *sound_timer;
 static UINT8 ad1847_regs[16];
 static UINT32 ad1847_sample_counter = 0;
 static UINT32 ad1847_sample_rate;
-
-static const device_config *dmadac[2];
 
 static struct {
 	const device_config	*pit8254;
@@ -180,14 +178,12 @@ static VIDEO_START(mediagx)
 	}
 }
 
-static void draw_char(bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx, int ch, int att, int x, int y)
+static void draw_char(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx, int ch, int att, int x, int y)
 {
 	int i,j;
-	const UINT8 *dp;
+	UINT8 *dp;
 	int index = 0;
-	const pen_t *pens = gfx->machine->pens;
-
-	dp = gfx_element_get_data(gfx, ch);
+	dp = gfx->gfxdata + ch * gfx->char_modulo;
 
 	for (j=y; j < y+8; j++)
 	{
@@ -196,11 +192,11 @@ static void draw_char(bitmap_t *bitmap, const rectangle *cliprect, const gfx_ele
 		{
 			UINT8 pen = dp[index++];
 			if (pen)
-				p[i] = pens[gfx->color_base + (att & 0xf)];
+				p[i] = machine->pens[gfx->color_base + (att & 0xf)];
 			else
 			{
 				if (((att >> 4) & 7) > 0)
-					p[i] = pens[gfx->color_base + ((att >> 4) & 0x7)];
+					p[i] = machine->pens[gfx->color_base + ((att >> 4) & 0x7)];
 			}
 		}
 	}
@@ -313,8 +309,8 @@ static void draw_cga(running_machine *machine, bitmap_t *bitmap, const rectangle
 			int att1 = (cga[index] >> 24) & 0xff;
 			int ch1 = (cga[index] >> 16) & 0xff;
 
-			draw_char(bitmap, cliprect, gfx, ch0, att0, i*8, j*8);
-			draw_char(bitmap, cliprect, gfx, ch1, att1, (i*8)+8, j*8);
+			draw_char(machine, bitmap, cliprect, gfx, ch0, att0, i*8, j*8);
+			draw_char(machine, bitmap, cliprect, gfx, ch1, att1, (i*8)+8, j*8);
 			index++;
 		}
 	}
@@ -322,7 +318,7 @@ static void draw_cga(running_machine *machine, bitmap_t *bitmap, const rectangle
 
 static VIDEO_UPDATE(mediagx)
 {
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	draw_framebuffer(screen->machine, bitmap, cliprect);
 
@@ -342,12 +338,12 @@ static READ32_HANDLER( disp_ctrl_r )
 		case DC_TIMING_CFG:
 			r |= 0x40000000;
 
-			if (video_screen_get_vpos(space->machine->primary_screen) >= frame_height)
+			if (video_screen_get_vpos(machine->primary_screen) >= frame_height)
 				r &= ~0x40000000;
 
 #if SPEEDUP_HACKS
 			// wait for vblank speedup
-			cpu_spinuntil_int(space->cpu);
+			cpu_spinuntil_int();
 #endif
 			break;
 	}
@@ -463,63 +459,66 @@ static void mediagx_config_reg_w(UINT8 data)
 	mediagx_config_regs[mediagx_config_reg_sel] = data;
 }
 
-static READ8_DEVICE_HANDLER( io20_r )
+static READ32_HANDLER( io20_r )
 {
-	UINT8 r = 0;
+	UINT32 r = 0;
+	// 0x20 - 0x21, PIC
+	if (ACCESSING_BITS_0_15)
+	{
+		r |= read32le_with_read8_device_handler( pic8259_r, mediagx_devices.pic8259_1, offset, mem_mask);
+	}
 
 	// 0x22, 0x23, Cyrix configuration registers
-	if (offset == 0x02)
+	if (ACCESSING_BITS_16_23)
 	{
+
 	}
-	else if (offset == 0x03)
+	if (ACCESSING_BITS_24_31)
 	{
-		r = mediagx_config_reg_r();
-	}
-	else
-	{
-		r = pic8259_r(device, offset);
+		r |= mediagx_config_reg_r() << 24;
 	}
 	return r;
 }
 
-static WRITE8_DEVICE_HANDLER( io20_w )
+static WRITE32_HANDLER( io20_w )
 {
+	// 0x20 - 0x21, PIC
+	if (ACCESSING_BITS_0_15)
+	{
+		write32le_with_write8_device_handler( pic8259_w, mediagx_devices.pic8259_1, offset, data, mem_mask);
+	}
+
 	// 0x22, 0x23, Cyrix configuration registers
-	if (offset == 0x02)
+	if (ACCESSING_BITS_16_23)
 	{
-		mediagx_config_reg_sel = data;
+		mediagx_config_reg_sel = (data >> 16) & 0xff;
 	}
-	else if (offset == 0x03)
+	if (ACCESSING_BITS_24_31)
 	{
-		mediagx_config_reg_w(data);
-	}
-	else
-	{
-		pic8259_w(device, offset, data);
+		mediagx_config_reg_w((data >> 24) & 0xff);
 	}
 }
 
 static READ32_HANDLER( parallel_port_r )
 {
 	UINT32 r = 0;
-	//static const char *const portnames[] = { "IN0", "IN1", "IN2", "IN3", "IN4", "IN5", "IN6", "IN7", "IN8" }; // but parallel_pointer takes values 0 -> 23
 
 	if (ACCESSING_BITS_8_15)
 	{
-		UINT8 nibble = parallel_latched;//(input_port_read_safe(space->machine, portnames[parallel_pointer / 3], 0) >> (4 * (parallel_pointer % 3))) & 15;
+		UINT8 nibble = parallel_latched;//(input_port_read_indexed(machine, parallel_pointer / 3) >> (4 * (parallel_pointer % 3))) & 15;
 		r |= ((~nibble & 0x08) << 12) | ((nibble & 0x07) << 11);
-		logerror("%08X:parallel_port_r()\n", cpu_get_pc(space->cpu));
+		logerror("%08X:parallel_port_r()\n", activecpu_get_pc());
 /*      if (controls_data == 0x18)
         {
-            r |= input_port_read(space->machine, "IN0") << 8;
+            r |= input_port_read_indexed(machine, 0) << 8;
         }
         else if (controls_data == 0x60)
         {
-            r |= input_port_read(space->machine, "IN1") << 8;
+            r |= input_port_read_indexed(machine, 1) << 8;
         }
         else if (controls_data == 0xff ||  controls_data == 0x50)
         {
-            r |= input_port_read(space->machine, "IN2") << 8;
+            r |= input_port_read_indexed(machine, 2) << 8;
         }
 
         //r |= control_read << 8;*/
@@ -534,8 +533,6 @@ static READ32_HANDLER( parallel_port_r )
 
 static WRITE32_HANDLER( parallel_port_w )
 {
-	static const char *const portnames[] = { "IN0", "IN1", "IN2", "IN3", "IN4", "IN5", "IN6", "IN7", "IN8" };	// but parallel_pointer takes values 0 -> 23
-
 	COMBINE_DATA( &parport );
 
 	if (ACCESSING_BITS_0_7)
@@ -555,9 +552,9 @@ static WRITE32_HANDLER( parallel_port_w )
                 7x..ff = advance pointer
         */
 
-		logerror("%08X:", cpu_get_pc(space->cpu));
+		logerror("%08X:", activecpu_get_pc());
 
-		parallel_latched = (input_port_read_safe(space->machine, portnames[parallel_pointer / 3], 0) >> (4 * (parallel_pointer % 3))) & 15;
+		parallel_latched = (input_port_read_indexed(machine, parallel_pointer / 3) >> (4 * (parallel_pointer % 3))) & 15;
 //      parallel_pointer++;
 //      logerror("[%02X] Advance pointer to %d\n", data, parallel_pointer);
 		switch (data & 0xfc)
@@ -615,7 +612,7 @@ static WRITE32_HANDLER( parallel_port_w )
 	}
 }
 
-static UINT32 cx5510_pci_r(const device_config *busdevice, const device_config *device, int function, int reg, UINT32 mem_mask)
+static UINT32 cx5510_pci_r(int function, int reg, UINT32 mem_mask)
 {
 //  mame_printf_debug("CX5510: PCI read %d, %02X, %08X\n", function, reg, mem_mask);
 
@@ -627,7 +624,7 @@ static UINT32 cx5510_pci_r(const device_config *busdevice, const device_config *
 	return cx5510_regs[reg/4];
 }
 
-static void cx5510_pci_w(const device_config *busdevice, const device_config *device, int function, int reg, UINT32 data, UINT32 mem_mask)
+static void cx5510_pci_w(int function, int reg, UINT32 data, UINT32 mem_mask)
 {
 //  mame_printf_debug("CX5510: PCI write %d, %02X, %08X, %08X\n", function, reg, data, mem_mask);
 	COMBINE_DATA(cx5510_regs + (reg/4));
@@ -640,14 +637,14 @@ static TIMER_CALLBACK( sound_timer_callback )
 	ad1847_sample_counter = 0;
 	timer_adjust_oneshot(sound_timer, ATTOTIME_IN_MSEC(10), 0);
 
-	dmadac_transfer(&dmadac[0], 1, 0, 1, dacl_ptr, dacl);
-	dmadac_transfer(&dmadac[1], 1, 0, 1, dacr_ptr, dacr);
+	dmadac_transfer(0, 1, 0, 1, dacl_ptr, dacl);
+	dmadac_transfer(1, 1, 0, 1, dacr_ptr, dacr);
 
 	dacl_ptr = 0;
 	dacr_ptr = 0;
 }
 
-static void ad1847_reg_write(running_machine *machine, int reg, UINT8 data)
+static void ad1847_reg_write(int reg, UINT8 data)
 {
 	static const int divide_factor[] = { 3072, 1536, 896, 768, 448, 384, 512, 2560 };
 
@@ -664,7 +661,7 @@ static void ad1847_reg_write(running_machine *machine, int reg, UINT8 data)
 				ad1847_sample_rate = 24576000 / divide_factor[(data >> 1) & 0x7];
 			}
 
-			dmadac_set_frequency(&dmadac[0], 2, ad1847_sample_rate);
+			dmadac_set_frequency(0, 2, ad1847_sample_rate);
 
 			if (data & 0x20)
 			{
@@ -715,7 +712,7 @@ static WRITE32_HANDLER( ad1847_w )
 	else if (offset == 3)
 	{
 		int reg = (data >> 8) & 0xf;
-		ad1847_reg_write(space->machine, reg, data & 0xff);
+		ad1847_reg_write(reg, data & 0xff);
 	}
 }
 
@@ -734,8 +731,7 @@ static READ8_HANDLER(at_page8_r)
 {
 	UINT8 data = at_pages[offset % 0x10];
 
-	switch(offset % 8)
-	{
+	switch(offset % 8) {
 	case 1:
 		data = dma_offset[(offset / 8) & 1][2];
 		break;
@@ -757,8 +753,7 @@ static WRITE8_HANDLER(at_page8_w)
 {
 	at_pages[offset % 0x10] = data;
 
-	switch(offset % 8)
-	{
+	switch(offset % 8) {
 	case 1:
 		dma_offset[(offset / 8) & 1][2] = data;
 		break;
@@ -775,54 +770,50 @@ static WRITE8_HANDLER(at_page8_w)
 }
 
 
-static DMA8237_HRQ_CHANGED( pc_dma_hrq_changed )
-{
-	cputag_set_input_line(device->machine, "maincpu", INPUT_LINE_HALT, state ? ASSERT_LINE : CLEAR_LINE);
-
-	/* Assert HLDA */
-	dma8237_set_hlda( device, state );
-}
-
-
 static DMA8237_MEM_READ( pc_dma_read_byte )
 {
-	const address_space *space = cputag_get_address_space(device->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
+	UINT8 result;
 	offs_t page_offset = (((offs_t) dma_offset[0][channel]) << 16)
 		& 0xFF0000;
 
-	return memory_read_byte(space, page_offset + offset);
+	cpuintrf_push_context(0);
+	result = program_read_byte(page_offset + offset);
+	cpuintrf_pop_context();
+
+	return result;
 }
 
 
 static DMA8237_MEM_WRITE( pc_dma_write_byte )
 {
-	const address_space *space = cputag_get_address_space(device->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
 	offs_t page_offset = (((offs_t) dma_offset[0][channel]) << 16)
 		& 0xFF0000;
 
-	memory_write_byte(space, page_offset + offset, data);
+	cpuintrf_push_context(0);
+	program_write_byte(page_offset + offset, data);
+	cpuintrf_pop_context();
 }
 
 
 static const struct dma8237_interface dma8237_1_config =
 {
-	XTAL_14_31818MHz/3,
+	0,
+	1.0e-6, // 1us
 
-	pc_dma_hrq_changed,
 	pc_dma_read_byte,
 	pc_dma_write_byte,
 
-	{ NULL, NULL, NULL, NULL },
-	{ NULL, NULL, NULL, NULL },
+	{ 0, 0, NULL, NULL },
+	{ 0, 0, NULL, NULL },
 	NULL
 };
 
 
 static const struct dma8237_interface dma8237_2_config =
 {
-	XTAL_14_31818MHz/3,
+	0,
+	1.0e-6, // 1us
 
-	NULL,
 	NULL,
 	NULL,
 
@@ -844,24 +835,24 @@ static ADDRESS_MAP_START( mediagx_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x40008300, 0x400083ff) AM_READWRITE(disp_ctrl_r, disp_ctrl_w)
 	AM_RANGE(0x40008400, 0x400084ff) AM_READWRITE(memory_ctrl_r, memory_ctrl_w)
 	AM_RANGE(0x40800000, 0x40bfffff) AM_RAM AM_BASE(&vram)
-	AM_RANGE(0xfffc0000, 0xffffffff) AM_ROM AM_REGION("bios", 0)	/* System BIOS */
+	AM_RANGE(0xfffc0000, 0xffffffff) AM_ROM AM_REGION(REGION_USER1, 0)	/* System BIOS */
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START(mediagx_io, ADDRESS_SPACE_IO, 32)
-	AM_RANGE(0x0000, 0x001f) AM_DEVREADWRITE8("dma8237_1", dma8237_r, dma8237_w, 0xffffffff)
-	AM_RANGE(0x0020, 0x003f) AM_DEVREADWRITE8("pic8259_master", io20_r, io20_w, 0xffffffff)
-	AM_RANGE(0x0040, 0x005f) AM_DEVREADWRITE8("pit8254", pit8253_r, pit8253_w, 0xffffffff)
+	AM_RANGE(0x0000, 0x001f) AM_DEVREADWRITE8(DMA8237, "dma8237_1", dma8237_r, dma8237_w, 0xffffffff)
+	AM_RANGE(0x0020, 0x0023) AM_READWRITE(io20_r, io20_w)
+	AM_RANGE(0x0040, 0x005f) AM_DEVREADWRITE8(PIT8254, "pit8254", pit8253_r, pit8253_w, 0xffffffff)
 	AM_RANGE(0x0060, 0x006f) AM_READWRITE(kbdc8042_32le_r,			kbdc8042_32le_w)
 	AM_RANGE(0x0070, 0x007f) AM_READWRITE(mc146818_port32le_r,		mc146818_port32le_w)
 	AM_RANGE(0x0080, 0x009f) AM_READWRITE8(at_page8_r,				at_page8_w, 0xffffffff)
-	AM_RANGE(0x00a0, 0x00bf) AM_DEVREADWRITE8("pic8259_slave", pic8259_r, pic8259_w, 0xffffffff)
-	AM_RANGE(0x00c0, 0x00df) AM_DEVREADWRITE8("dma8237_2", at_dma8237_2_r, at_dma8237_2_w, 0xffffffff)
+	AM_RANGE(0x00a0, 0x00af) AM_DEVREADWRITE8(PIC8259, "pic8259_2", pic8259_r, pic8259_w, 0xffffffff)
+	AM_RANGE(0x00c0, 0x00cf) AM_DEVREADWRITE8(DMA8237, "dma8237_2", at_dma8237_2_r, at_dma8237_2_w, 0xffffffff)
 	AM_RANGE(0x00e8, 0x00eb) AM_NOP		// I/O delay port
-	AM_RANGE(0x01f0, 0x01f7) AM_DEVREADWRITE("ide", ide_r, ide_w)
+	AM_RANGE(0x01f0, 0x01f7) AM_DEVREADWRITE(IDE_CONTROLLER, "ide", ide_r, ide_w)
 	AM_RANGE(0x0378, 0x037b) AM_READWRITE(parallel_port_r, parallel_port_w)
-	AM_RANGE(0x03f0, 0x03ff) AM_DEVREADWRITE("ide", fdc_r, fdc_w)
+	AM_RANGE(0x03f0, 0x03ff) AM_DEVREADWRITE(IDE_CONTROLLER, "ide", fdc_r, fdc_w)
 	AM_RANGE(0x0400, 0x04ff) AM_READWRITE(ad1847_r, ad1847_w)
-	AM_RANGE(0x0cf8, 0x0cff) AM_DEVREADWRITE("pcibus", pci_32le_r,	pci_32le_w)
+	AM_RANGE(0x0cf8, 0x0cff) AM_READWRITE(pci_32le_r,				pci_32le_w)
 ADDRESS_MAP_END
 
 /*****************************************************************************/
@@ -882,14 +873,14 @@ static const gfx_layout CGA_charlayout =
 
 static GFXDECODE_START( CGA )
 /* Support up to four CGA fonts */
-	GFXDECODE_ENTRY( "gfx1", 0x0000, CGA_charlayout,              0, 256 )   /* Font 0 */
-	GFXDECODE_ENTRY( "gfx1", 0x0800, CGA_charlayout,              0, 256 )   /* Font 1 */
-	GFXDECODE_ENTRY( "gfx1", 0x1000, CGA_charlayout,              0, 256 )   /* Font 2 */
-	GFXDECODE_ENTRY( "gfx1", 0x1800, CGA_charlayout,              0, 256 )   /* Font 3*/
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0000, CGA_charlayout,              0, 256 )   /* Font 0 */
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0800, CGA_charlayout,              0, 256 )   /* Font 1 */
+	GFXDECODE_ENTRY( REGION_GFX1, 0x1000, CGA_charlayout,              0, 256 )   /* Font 2 */
+	GFXDECODE_ENTRY( REGION_GFX1, 0x1800, CGA_charlayout,              0, 256 )   /* Font 3*/
 GFXDECODE_END
 
 static INPUT_PORTS_START(mediagx)
-	PORT_START("IN0")
+	PORT_START
 	PORT_SERVICE_NO_TOGGLE( 0x001, IP_ACTIVE_HIGH )
 	PORT_BIT( 0x002, IP_ACTIVE_HIGH, IPT_SERVICE1 )
 	PORT_BIT( 0x004, IP_ACTIVE_HIGH, IPT_SERVICE2 )
@@ -903,42 +894,42 @@ static INPUT_PORTS_START(mediagx)
 	PORT_BIT( 0x400, IP_ACTIVE_HIGH, IPT_START3 )
 	PORT_BIT( 0x800, IP_ACTIVE_HIGH, IPT_START4 )
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_BIT( 0x00f, IP_ACTIVE_HIGH, IPT_BUTTON1 )
 	PORT_BIT( 0x0f0, IP_ACTIVE_HIGH, IPT_BUTTON2 )
 	PORT_BIT( 0xf00, IP_ACTIVE_HIGH, IPT_BUTTON3 )
 
-	PORT_START("IN2")
+	PORT_START
 	PORT_BIT( 0x00f, IP_ACTIVE_HIGH, IPT_BUTTON4 )
 	PORT_BIT( 0x0f0, IP_ACTIVE_HIGH, IPT_BUTTON5 )
 	PORT_BIT( 0xf00, IP_ACTIVE_HIGH, IPT_BUTTON6 )
 
-	PORT_START("IN3")
+	PORT_START
 	PORT_BIT( 0x00f, IP_ACTIVE_HIGH, IPT_BUTTON7 )
 	PORT_BIT( 0x0f0, IP_ACTIVE_HIGH, IPT_BUTTON8 )
 	PORT_BIT( 0xf00, IP_ACTIVE_HIGH, IPT_BUTTON9 )
 
-	PORT_START("IN4")
+	PORT_START
 	PORT_BIT( 0x00f, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_PLAYER(2)
 	PORT_BIT( 0x0f0, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_PLAYER(2)
 	PORT_BIT( 0xf00, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_PLAYER(2)
 
-	PORT_START("IN5")
+	PORT_START
 	PORT_BIT( 0x00f, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_PLAYER(3)
 	PORT_BIT( 0x0f0, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_PLAYER(3)
 	PORT_BIT( 0xf00, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_PLAYER(3)
 
-	PORT_START("IN6")
+	PORT_START
 	PORT_BIT( 0x00f, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP )
 	PORT_BIT( 0x0f0, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN )
 	PORT_BIT( 0xf00, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT )
 
-	PORT_START("IN7")
+	PORT_START
 	PORT_BIT( 0x00f, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_PLAYER(2)
 	PORT_BIT( 0x0f0, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_PLAYER(2)
 	PORT_BIT( 0xf00, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_PLAYER(2)
 
-	PORT_START("IN8")
+	PORT_START
 	PORT_BIT( 0x00f, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_PLAYER(3)
 	PORT_BIT( 0x0f0, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_PLAYER(3)
 	PORT_BIT( 0xf00, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_PLAYER(3)
@@ -957,32 +948,29 @@ static IRQ_CALLBACK(irq_callback)
 
 static MACHINE_START(mediagx)
 {
-	mediagx_devices.pit8254 = devtag_get_device( machine, "pit8254" );
-	mediagx_devices.pic8259_1 = devtag_get_device( machine, "pic8259_master" );
-	mediagx_devices.pic8259_2 = devtag_get_device( machine, "pic8259_slave" );
-	mediagx_devices.dma8237_1 = devtag_get_device( machine, "dma8237_1" );
-	mediagx_devices.dma8237_2 = devtag_get_device( machine, "dma8237_2" );
+	mediagx_devices.pit8254 = device_list_find_by_tag( machine->config->devicelist, PIT8254, "pit8254" );
+	mediagx_devices.pic8259_1 = device_list_find_by_tag( machine->config->devicelist, PIC8259, "pic8259_1" );
+	mediagx_devices.pic8259_2 = device_list_find_by_tag( machine->config->devicelist, PIC8259, "pic8259_2" );
+	mediagx_devices.dma8237_1 = device_list_find_by_tag( machine->config->devicelist, DMA8237, "dma8237_1" );
+	mediagx_devices.dma8237_2 = device_list_find_by_tag( machine->config->devicelist, DMA8237, "dma8237_2" );
 }
 
 static MACHINE_RESET(mediagx)
 {
-	UINT8 *rom = memory_region(machine, "bios");
+	UINT8 *rom = memory_region(REGION_USER1);
 
-	cpu_set_irq_callback(cputag_get_cpu(machine, "maincpu"), irq_callback);
+	cpunum_set_irq_callback(0, irq_callback);
 
 	memcpy(bios_ram, rom, 0x40000);
-	device_reset(cputag_get_cpu(machine, "maincpu"));
 
-	dacl = auto_alloc_array(machine, INT16, 65536);
-	dacr = auto_alloc_array(machine, INT16, 65536);
+	dacl = auto_malloc(65536 * sizeof(INT16));
+	dacr = auto_malloc(65536 * sizeof(INT16));
 
-	sound_timer = timer_alloc(machine, sound_timer_callback, NULL);
+	sound_timer = timer_alloc(sound_timer_callback, NULL);
 	timer_adjust_oneshot(sound_timer, ATTOTIME_IN_MSEC(10), 0);
 
-	dmadac[0] = devtag_get_device(machine, "dac1");
-	dmadac[1] = devtag_get_device(machine, "dac2");
-	dmadac_enable(&dmadac[0], 2, 1);
-	devtag_reset(machine, "ide");
+	dmadac_enable(0, 2, 1);
+	devtag_reset(machine, IDE_CONTROLLER, "ide");
 }
 
 /*************************************************************
@@ -991,14 +979,12 @@ static MACHINE_RESET(mediagx)
  *
  *************************************************************/
 
-static PIC8259_SET_INT_LINE( mediagx_pic8259_1_set_int_line )
-{
-	cputag_set_input_line(device->machine, "maincpu", 0, interrupt ? HOLD_LINE : CLEAR_LINE);
+static PIC8259_SET_INT_LINE( mediagx_pic8259_1_set_int_line ) {
+	cpunum_set_input_line(device->machine, 0, 0, interrupt ? HOLD_LINE : CLEAR_LINE);
 }
 
 
-static PIC8259_SET_INT_LINE( mediagx_pic8259_2_set_int_line )
-{
+static PIC8259_SET_INT_LINE( mediagx_pic8259_2_set_int_line ) {
 	pic8259_set_irq_line( mediagx_devices.pic8259_1, 2, interrupt);
 }
 
@@ -1030,12 +1016,15 @@ static const struct pit8253_config mediagx_pit8254_config =
 	{
 		{
 			4772720/4,				/* heartbeat IRQ */
-			pc_timer0_w
+			pc_timer0_w,
+			NULL
 		}, {
 			4772720/4,				/* dram refresh */
+			NULL,
 			NULL
 		}, {
 			4772720/4,				/* pio port c pin 4, and speaker polling enough */
+			NULL,
 			NULL
 		}
 	}
@@ -1045,32 +1034,34 @@ static const struct pit8253_config mediagx_pit8254_config =
 static MACHINE_DRIVER_START(mediagx)
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", MEDIAGX, 166000000)
-	MDRV_CPU_PROGRAM_MAP(mediagx_map)
-	MDRV_CPU_IO_MAP(mediagx_io)
+	MDRV_CPU_ADD(MEDIAGX, 166000000)
+	MDRV_CPU_PROGRAM_MAP(mediagx_map, 0)
+	MDRV_CPU_IO_MAP(mediagx_io, 0)
 
 	MDRV_MACHINE_START(mediagx)
 	MDRV_MACHINE_RESET(mediagx)
 
-	MDRV_PCI_BUS_ADD("pcibus", 0)
-	MDRV_PCI_BUS_DEVICE(18, NULL, cx5510_pci_r, cx5510_pci_w)
+	MDRV_DEVICE_ADD( "pit8254", PIT8254 )
+	MDRV_DEVICE_CONFIG( mediagx_pit8254_config )
 
-	MDRV_PIT8254_ADD( "pit8254", mediagx_pit8254_config )
+	MDRV_DEVICE_ADD( "dma8237_1", DMA8237 )
+	MDRV_DEVICE_CONFIG( dma8237_1_config )
 
-	MDRV_DMA8237_ADD( "dma8237_1", dma8237_1_config )
+	MDRV_DEVICE_ADD( "dma8237_2", DMA8237 )
+	MDRV_DEVICE_CONFIG( dma8237_2_config )
 
-	MDRV_DMA8237_ADD( "dma8237_2", dma8237_2_config )
+	MDRV_DEVICE_ADD( "pic8259_1", PIC8259 )
+	MDRV_DEVICE_CONFIG( mediagx_pic8259_1_config )
 
-	MDRV_PIC8259_ADD( "pic8259_master", mediagx_pic8259_1_config )
+	MDRV_DEVICE_ADD( "pic8259_2", PIC8259 )
+	MDRV_DEVICE_CONFIG( mediagx_pic8259_2_config )
 
-	MDRV_PIC8259_ADD( "pic8259_slave", mediagx_pic8259_2_config )
-
-	MDRV_IDE_CONTROLLER_ADD("ide", ide_interrupt)
+	MDRV_IDE_CONTROLLER_ADD("ide", 0, ide_interrupt)
 
 	MDRV_NVRAM_HANDLER( mc146818 )
 
  	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_SIZE(640, 480)
@@ -1083,21 +1074,21 @@ static MACHINE_DRIVER_START(mediagx)
 	MDRV_VIDEO_UPDATE(mediagx)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("dac1", DMADAC, 0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.0)
+	MDRV_SOUND_ADD(DMADAC, 0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.0)
 
-	MDRV_SOUND_ADD("dac2", DMADAC, 0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(DMADAC, 0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.0)
 MACHINE_DRIVER_END
 
-static void set_gate_a20(running_machine *machine, int a20)
+static void set_gate_a20(int a20)
 {
-	cputag_set_input_line(machine, "maincpu", INPUT_LINE_A20, a20);
+	cpunum_set_input_line(Machine, 0, INPUT_LINE_A20, a20);
 }
 
-static void keyboard_interrupt(running_machine *machine, int state)
+static void keyboard_interrupt(int state)
 {
 	pic8259_set_irq_line(mediagx_devices.pic8259_1, 1, state);
 }
@@ -1107,8 +1098,7 @@ static void ide_interrupt(const device_config *device, int state)
 	pic8259_set_irq_line(mediagx_devices.pic8259_2, 6, state);
 }
 
-static int mediagx_get_out2(running_machine *machine)
-{
+static int mediagx_get_out2(running_machine *machine) {
 	return pit8253_get_output( mediagx_devices.pit8254, 2 );
 }
 
@@ -1117,19 +1107,25 @@ static const struct kbdc8042_interface at8042 =
 	KBDC8042_AT386, set_gate_a20, keyboard_interrupt, mediagx_get_out2
 };
 
-static void mediagx_set_keyb_int(running_machine *machine, int state)
+static const struct pci_device_info cx5510 =
 {
+	cx5510_pci_r,
+	cx5510_pci_w
+};
+
+static void mediagx_set_keyb_int(int state) {
 	pic8259_set_irq_line(mediagx_devices.pic8259_1, 1, state);
 }
 
 static void init_mediagx(running_machine *machine)
 {
-	frame_width = frame_height = 1;
+	init_pc_common(PCCOMMON_KEYBOARD_AT,mediagx_set_keyb_int);
+	mc146818_init(MC146818_STANDARD);
 
-	init_pc_common(machine, PCCOMMON_KEYBOARD_AT,mediagx_set_keyb_int);
-	mc146818_init(machine, MC146818_STANDARD);
+	pci_init();
+	pci_add_device(0, 18, &cx5510);
 
-	kbdc8042_init(machine, &at8042);
+	kbdc8042_init(&at8042);
 }
 
 #if SPEEDUP_HACKS
@@ -1139,36 +1135,36 @@ struct _speedup_entry
 {
 	UINT32			offset;
 	UINT32			pc;
+	UINT32			hits;
 };
 
-static const speedup_entry *speedup_table;
-static UINT32 speedup_hits[12];
+static speedup_entry *speedup_table;
 static int speedup_count;
 
-INLINE UINT32 generic_speedup(const address_space *space, int idx)
+INLINE UINT32 generic_speedup(speedup_entry *entry)
 {
-	if (cpu_get_pc(space->cpu) == speedup_table[idx].pc)
+	if (activecpu_get_pc() == entry->pc)
 	{
-		speedup_hits[idx]++;
-		cpu_spinuntil_int(space->cpu);
+		entry->hits++;
+		cpu_spinuntil_int();
 	}
-	return main_ram[speedup_table[idx].offset/4];
+	return main_ram[entry->offset/4];
 }
 
-static READ32_HANDLER( speedup0_r ) { return generic_speedup(space, 0); }
-static READ32_HANDLER( speedup1_r ) { return generic_speedup(space, 1); }
-static READ32_HANDLER( speedup2_r ) { return generic_speedup(space, 2); }
-static READ32_HANDLER( speedup3_r ) { return generic_speedup(space, 3); }
-static READ32_HANDLER( speedup4_r ) { return generic_speedup(space, 4); }
-static READ32_HANDLER( speedup5_r ) { return generic_speedup(space, 5); }
-static READ32_HANDLER( speedup6_r ) { return generic_speedup(space, 6); }
-static READ32_HANDLER( speedup7_r ) { return generic_speedup(space, 7); }
-static READ32_HANDLER( speedup8_r ) { return generic_speedup(space, 8); }
-static READ32_HANDLER( speedup9_r ) { return generic_speedup(space, 9); }
-static READ32_HANDLER( speedup10_r ) { return generic_speedup(space, 10); }
-static READ32_HANDLER( speedup11_r ) { return generic_speedup(space, 11); }
+static READ32_HANDLER( speedup0_r ) { return generic_speedup(&speedup_table[0]); }
+static READ32_HANDLER( speedup1_r ) { return generic_speedup(&speedup_table[1]); }
+static READ32_HANDLER( speedup2_r ) { return generic_speedup(&speedup_table[2]); }
+static READ32_HANDLER( speedup3_r ) { return generic_speedup(&speedup_table[3]); }
+static READ32_HANDLER( speedup4_r ) { return generic_speedup(&speedup_table[4]); }
+static READ32_HANDLER( speedup5_r ) { return generic_speedup(&speedup_table[5]); }
+static READ32_HANDLER( speedup6_r ) { return generic_speedup(&speedup_table[6]); }
+static READ32_HANDLER( speedup7_r ) { return generic_speedup(&speedup_table[7]); }
+static READ32_HANDLER( speedup8_r ) { return generic_speedup(&speedup_table[8]); }
+static READ32_HANDLER( speedup9_r ) { return generic_speedup(&speedup_table[9]); }
+static READ32_HANDLER( speedup10_r ) { return generic_speedup(&speedup_table[10]); }
+static READ32_HANDLER( speedup11_r ) { return generic_speedup(&speedup_table[11]); }
 
-static const read32_space_func speedup_handlers[] =
+static const read32_machine_func speedup_handlers[] =
 {
 	speedup0_r,		speedup1_r,		speedup2_r,		speedup3_r,
 	speedup4_r,		speedup5_r,		speedup6_r,		speedup7_r,
@@ -1181,11 +1177,11 @@ static void report_speedups(running_machine *machine)
 	int i;
 
 	for (i = 0; i < speedup_count; i++)
-		printf("Speedup %2d: offs=%06X pc=%06X hits=%d\n", i, speedup_table[i].offset, speedup_table[i].pc, speedup_hits[i]);
+		printf("Speedup %2d: offs=%06X pc=%06X hits=%d\n", i, speedup_table[i].offset, speedup_table[i].pc, speedup_table[i].hits);
 }
 #endif
 
-static void install_speedups(running_machine *machine, const speedup_entry *entries, int count)
+static void install_speedups(running_machine *machine, speedup_entry *entries, int count)
 {
 	int i;
 
@@ -1195,14 +1191,14 @@ static void install_speedups(running_machine *machine, const speedup_entry *entr
 	speedup_count = count;
 
 	for (i = 0; i < count; i++)
-		memory_install_read32_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), entries[i].offset, entries[i].offset + 3, 0, 0, speedup_handlers[i]);
+		memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, entries[i].offset, entries[i].offset + 3, 0, 0, speedup_handlers[i]);
 
 #ifdef MAME_DEBUG
 	add_exit_callback(machine, report_speedups);
 #endif
 }
 
-static const speedup_entry a51site4_speedups[] =
+static speedup_entry a51site4_speedups[] =
 {
 	{ 0x5504c, 0x0363e },
 	{ 0x5f11c, 0x0363e },
@@ -1229,17 +1225,17 @@ static DRIVER_INIT( a51site4 )
 
 /*****************************************************************************/
 
-ROM_START( a51site4 )
-	ROM_REGION32_LE(0x40000, "bios", 0)
+ROM_START(a51site4)
+	ROM_REGION32_LE(0x40000, REGION_USER1, 0)
 	ROM_LOAD("tinybios.rom", 0x00000, 0x40000, CRC(5ee189cc) SHA1(0b0d9321a4c59b1deea6854923e655a4d8c4fcfe))
 
-	ROM_REGION(0x08100, "gfx1", 0)
+	ROM_REGION(0x08100, REGION_GFX1, 0)
     ROM_LOAD("cga.chr",     0x00000, 0x01000, CRC(42009069) SHA1(ed08559ce2d7f97f68b9f540bddad5b6295294dd))
 
-	DISK_REGION( "ide" )
-	DISK_IMAGE( "a51site4", 0, SHA1(48496666d1613700ae9274f9a5361ea5bbaebea0) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "a51site4", 0, MD5(be0dd1a6f0bba175c25da3d056fa426d) SHA1(49dee1b903a37b99266cc3e19227942c3cf75821) )
 ROM_END
 
 /*****************************************************************************/
 
-GAME( 1998, a51site4, 0,	mediagx, mediagx, a51site4,	ROT0,   "Atari Games",  "Area 51: Site 4", GAME_NOT_WORKING )
+GAME(1998, a51site4, 0,	mediagx, mediagx, a51site4,	ROT0,   "Atari Games",  "Area 51: Site 4", GAME_NOT_WORKING)

@@ -24,7 +24,7 @@ Sound: AY-3-8912
 */
 
 #include "driver.h"
-#include "cpu/m6809/m6809.h"
+#include "deprecat.h"
 #include "video/mc6845.h"
 #include "sound/ay8910.h"
 
@@ -41,12 +41,12 @@ extern UINT8 *usgames_videoram,*usgames_charram;
 
 static WRITE8_HANDLER( usgames_rombank_w )
 {
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 //  logerror ("BANK WRITE? -%02x-\n",data);
 //popmessage("%02x",data);
 
-	memory_set_bankptr(space->machine,  1,&RAM[ 0x10000 + 0x4000 * data] );
+	memory_set_bankptr( 1,&RAM[ 0x10000 + 0x4000 * data] );
 }
 
 static WRITE8_HANDLER( lamps1_w )
@@ -70,62 +70,122 @@ static WRITE8_HANDLER( lamps2_w )
 
 static ADDRESS_MAP_START( usgames_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_RAM AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
-	AM_RANGE(0x2000, 0x2000) AM_READ_PORT("DSW")
-	AM_RANGE(0x2010, 0x2010) AM_READ_PORT("INPUTS")
+	AM_RANGE(0x2000, 0x2000) AM_READ(input_port_1_r)
+	AM_RANGE(0x2010, 0x2010) AM_READ(input_port_0_r)
 	AM_RANGE(0x2020, 0x2020) AM_WRITE(lamps1_w)
 	AM_RANGE(0x2030, 0x2030) AM_WRITE(lamps2_w)
-	AM_RANGE(0x2040, 0x2040) AM_DEVWRITE("crtc", mc6845_address_w)
-	AM_RANGE(0x2041, 0x2041) AM_READ_PORT("UNK1")
-	AM_RANGE(0x2041, 0x2041) AM_DEVWRITE("crtc", mc6845_register_w)
+	AM_RANGE(0x2040, 0x2040) AM_DEVWRITE(MC6845, "crtc", mc6845_address_w)
+	AM_RANGE(0x2041, 0x2041) AM_READ(input_port_2_r)
+	AM_RANGE(0x2041, 0x2041) AM_DEVWRITE(MC6845, "crtc", mc6845_register_w)
 	AM_RANGE(0x2060, 0x2060) AM_WRITE(usgames_rombank_w)
-	AM_RANGE(0x2070, 0x2070) AM_READ_PORT("UNK2")
-	AM_RANGE(0x2400, 0x2401) AM_DEVWRITE("ay", ay8910_address_data_w)
+	AM_RANGE(0x2070, 0x2070) AM_READ(input_port_3_r)
+	AM_RANGE(0x2400, 0x2400) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x2401, 0x2401) AM_WRITE(AY8910_write_port_0_w)
 	AM_RANGE(0x2800, 0x2fff) AM_RAM_WRITE(usgames_charram_w) AM_BASE(&usgames_charram)
 	AM_RANGE(0x3000, 0x3fff) AM_RAM_WRITE(usgames_videoram_w) AM_BASE(&usgames_videoram)
-	AM_RANGE(0x4000, 0x7fff) AM_READWRITE(SMH_BANK(1), SMH_ROM)
+	AM_RANGE(0x4000, 0x7fff) AM_READWRITE(SMH_BANK1, SMH_ROM)
 	AM_RANGE(0x8000, 0xffff) AM_ROM
 ADDRESS_MAP_END
 
 
 static ADDRESS_MAP_START( usg185_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_RAM AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
-	AM_RANGE(0x2000, 0x2001) AM_DEVWRITE("ay", ay8910_address_data_w)
-	AM_RANGE(0x2400, 0x2400) AM_READ_PORT("DSW")
-	AM_RANGE(0x2410, 0x2410) AM_READ_PORT("INPUTS")
+	AM_RANGE(0x2000, 0x2000) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x2001, 0x2001) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x2400, 0x2400) AM_READ(input_port_1_r)
+	AM_RANGE(0x2410, 0x2410) AM_READ(input_port_0_r)
 	AM_RANGE(0x2420, 0x2420) AM_WRITE(lamps1_w)
 	AM_RANGE(0x2430, 0x2430) AM_WRITE(lamps2_w)
-	AM_RANGE(0x2440, 0x2440) AM_DEVWRITE("crtc", mc6845_address_w)
-	AM_RANGE(0x2441, 0x2441) AM_READ_PORT("UNK1")
-	AM_RANGE(0x2441, 0x2441) AM_DEVWRITE("crtc", mc6845_register_w)
+	AM_RANGE(0x2440, 0x2440) AM_DEVWRITE(MC6845, "crtc", mc6845_address_w)
+	AM_RANGE(0x2441, 0x2441) AM_READ(input_port_2_r)
+	AM_RANGE(0x2441, 0x2441) AM_DEVWRITE(MC6845, "crtc", mc6845_register_w)
 	AM_RANGE(0x2460, 0x2460) AM_WRITE(usgames_rombank_w)
-	AM_RANGE(0x2470, 0x2470) AM_READ_PORT("UNK2")
+	AM_RANGE(0x2470, 0x2470) AM_READ(input_port_3_r)
 	AM_RANGE(0x2800, 0x2fff) AM_RAM_WRITE(usgames_charram_w) AM_BASE(&usgames_charram)
 	AM_RANGE(0x3000, 0x3fff) AM_RAM_WRITE(usgames_videoram_w) AM_BASE(&usgames_videoram)
-	AM_RANGE(0x4000, 0x7fff) AM_READWRITE(SMH_BANK(1), SMH_ROM)
+	AM_RANGE(0x4000, 0x7fff) AM_READWRITE(SMH_BANK1, SMH_ROM)
 	AM_RANGE(0x8000, 0xffff) AM_ROM
 ADDRESS_MAP_END
 
+#define USGIN0\
+	PORT_START_TAG("IN0")\
+	PORT_BIT(0x01, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Button 1") PORT_CODE(KEYCODE_Z)\
+	PORT_BIT(0x02, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_NAME("Button 2") PORT_CODE(KEYCODE_X)\
+	PORT_BIT(0x04, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_NAME("Button 3") PORT_CODE(KEYCODE_C)\
+	PORT_BIT(0x08, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_NAME("Button 4") PORT_CODE(KEYCODE_V)\
+	PORT_BIT(0x10, IP_ACTIVE_LOW, IPT_BUTTON5 ) PORT_NAME("Button 5") PORT_CODE(KEYCODE_B)\
+	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )\
+	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+
+#define USGIN2 \
+	PORT_START_TAG("IN2")\
+	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x10, 0x10, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x10, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+
+#define USGIN3\
+	PORT_START_TAG("IN3")\
+	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x10, 0x10, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x10, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )\
+	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )\
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )\
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+
 
 static INPUT_PORTS_START( usg32 )
-	PORT_START("INPUTS")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Button 1") PORT_CODE(KEYCODE_Z)
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_NAME("Button 2") PORT_CODE(KEYCODE_X)
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_NAME("Button 3") PORT_CODE(KEYCODE_C)
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_NAME("Button 4") PORT_CODE(KEYCODE_V)
-	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_BUTTON5 ) PORT_NAME("Button 5") PORT_CODE(KEYCODE_B)
-	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
-	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW")
-	PORT_DIPNAME( 0x01, 0x01, "Service Keyboard Attached?" )	// Not actually a DIP, when keyboard is plugged in, this goes low
+	USGIN0
+
+	PORT_START_TAG("DSW")
+	PORT_DIPNAME( 0x01, 0x01, "Service Keyboard Attached?" ) //Not actually a DIP, when keyboard is plugged in, this goes low
 	PORT_DIPSETTING(    0x01, DEF_STR( No ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
-	PORT_SERVICE_NO_TOGGLE( 0x02, IP_ACTIVE_HIGH )
+	PORT_SERVICE_NO_TOGGLE(0x02, IP_ACTIVE_HIGH)
 	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -141,67 +201,41 @@ static INPUT_PORTS_START( usg32 )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_SPECIAL ) // +12 Volts?
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_VBLANK )
 
-	PORT_START("UNK1")
-	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x10, 0x10, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("UNK2")
-	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x10, 0x10, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	USGIN2
+
+	USGIN3
 INPUT_PORTS_END
 
-/* From here, the hardware was slightly upgraded, but not too different. */
-static INPUT_PORTS_START( usg83 )
-	PORT_INCLUDE( usg32 )
 
-	PORT_MODIFY("DSW")
+static INPUT_PORTS_START( usg83 ) //From here, the hardware was slightly upgraded, but not too different.
+
+    USGIN0
+
+	PORT_START
+	PORT_DIPNAME( 0x01, 0x01, "Service Keyboard Attached?" ) //Not actually a DIP, when keyboard is plugged in, this goes low
+	PORT_DIPSETTING(    0x01, DEF_STR( No ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
+	PORT_SERVICE_NO_TOGGLE(0x02, IP_ACTIVE_HIGH)
 	PORT_DIPNAME( 0x04, 0x04, "Test_Switch" )
 	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x10, 0x10, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(    0x10, DEF_STR( No ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
+	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_SPECIAL ) // +12 Volts?
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_VBLANK )
+
+    USGIN2
+
+	USGIN3
+
 INPUT_PORTS_END
 
 
@@ -218,36 +252,22 @@ static const gfx_layout charlayout =
 };
 
 static GFXDECODE_START( usgames )
-	GFXDECODE_ENTRY( NULL, 0x2800, charlayout, 0, 256 )
+	GFXDECODE_ENTRY( REGION_CPU1, 0x2800, charlayout, 0, 256 )
 GFXDECODE_END
 
-
-static const mc6845_interface mc6845_intf =
-{
-	"screen",	/* screen we are acting on */
-	8,			/* number of pixels per video memory address */
-	NULL,		/* before pixel update callback */
-	NULL,		/* row update callback */
-	NULL,		/* after pixel update callback */
-	DEVCB_NULL,	/* callback for display state changes */
-	DEVCB_NULL,	/* callback for cursor state changes */
-	DEVCB_NULL,	/* HSYNC callback */
-	DEVCB_NULL,	/* VSYNC callback */
-	NULL		/* update address callback */
-};
 
 
 static MACHINE_DRIVER_START( usg32 )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M6809, 2000000) /* ?? */
-	MDRV_CPU_PROGRAM_MAP(usgames_map)
-	MDRV_CPU_PERIODIC_INT(irq0_line_hold,5*60) /* ?? */
+	MDRV_CPU_ADD_TAG("main", M6809, 2000000) /* ?? */
+	MDRV_CPU_PROGRAM_MAP(usgames_map,0)
+	MDRV_CPU_VBLANK_INT_HACK(irq0_line_hold,5) /* ?? */
 
 	MDRV_NVRAM_HANDLER(generic_0fill)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -261,25 +281,25 @@ static MACHINE_DRIVER_START( usg32 )
 	MDRV_VIDEO_START(usgames)
 	MDRV_VIDEO_UPDATE(usgames)
 
-	MDRV_MC6845_ADD("crtc", MC6845, XTAL_18MHz / 16, mc6845_intf)
+	MDRV_DEVICE_ADD("crtc", MC6845)
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay", AY8910, 2000000)
+	MDRV_SOUND_ADD(AY8910, 2000000)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( usg185 )
 	MDRV_IMPORT_FROM(usg32)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(usg185_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(usg185_map,0)
 MACHINE_DRIVER_END
 
 
 
 ROM_START( usg32 )
-	ROM_REGION( 0x80000, "maincpu", 0 )
+	ROM_REGION( 0x80000, REGION_CPU1, 0 )
 	ROM_LOAD( "usg32-0.bin", 0x08000, 0x08000, CRC(bc313387) SHA1(8df2e2736f14e965303993ae4105176bdd59f49d) )
 	/* for the banked region */
 	ROM_LOAD( "usg32-1.bin", 0x18000, 0x08000, CRC(baaea800) SHA1(1f35b8c0d40a923488c591497a3c3806d6d104e1) )
@@ -290,7 +310,7 @@ ROM_END
 
 /* You can't change the status of "Sexy Triv I" and "Sexy Triv II" */
 ROM_START( usg83 )
-	ROM_REGION( 0x80000, "maincpu", 0 )
+	ROM_REGION( 0x80000, REGION_CPU1, 0 )
 	ROM_LOAD( "grom08-3.rom", 0x08000, 0x08000, CRC(aae84186) SHA1(8385b5c1dded1ea6f90c277b045778c7110a45db) )
 	/* for the banked region */
 	ROM_LOAD( "usg83-1.bin", 0x18000, 0x08000, CRC(7b520b6f) SHA1(2231e63fecc6e9026dd4b6ee3e21a74cc0e0ae44) )
@@ -301,7 +321,7 @@ ROM_END
 
 /* Similar to 'usg83', but you can change the status of "Sexy Triv I" */
 ROM_START( usg83x )
-	ROM_REGION( 0x80000, "maincpu", 0 )
+	ROM_REGION( 0x80000, REGION_CPU1, 0 )
 	ROM_LOAD( "usg83-0.bin", 0x08000, 0x08000, CRC(4ad9b6e0) SHA1(54940619511b37577bbcd9d05b941079ba793c72) )
 	/* for the banked region */
 	ROM_LOAD( "usg83-1.bin", 0x18000, 0x08000, CRC(7b520b6f) SHA1(2231e63fecc6e9026dd4b6ee3e21a74cc0e0ae44) )
@@ -312,7 +332,7 @@ ROM_END
 
 /* Similar to 'usg83', but "Sport Triv" and "Rush Hour" aren't available by default */
 ROM_START( usg82 )
-	ROM_REGION( 0x80000, "maincpu", 0 )
+	ROM_REGION( 0x80000, REGION_CPU1, 0 )
 	ROM_LOAD( "rom0.rom",   0x08000, 0x08000, CRC(09c20b78) SHA1(8b622fef536e98e22866a15c6a5b5da583169e8c) )
 	/* for the banked region */
 	ROM_LOAD( "grom1.rom",   0x18000, 0x08000, CRC(915a9ff4) SHA1(5007210ed46a9cea530c18a8c4a67b07b87cb781) )
@@ -351,7 +371,7 @@ PCB Layout
 */
 
 ROM_START( usg182 )
-	ROM_REGION( 0x80000, "maincpu", 0 )
+	ROM_REGION( 0x80000, REGION_CPU1, 0 )
 	ROM_LOAD( "grom0.u12",    0x08000, 0x08000, CRC(f5a053c1) SHA1(ae2740cd9af0af7a74a88720ebafd785bfc8614b) )
 	/* for the banked region */
 	ROM_LOAD( "grom4.u36",    0x10000, 0x10000, CRC(b104744d) SHA1(fa2128c39a135b119ef625eed447afa523f912c0) )
@@ -362,7 +382,7 @@ ROM_END
 
 
 ROM_START( usg185 ) // an upgraded 182?
-	ROM_REGION( 0x80000, "maincpu", 0 )
+	ROM_REGION( 0x80000, REGION_CPU1, 0 )
 	ROM_LOAD( "usg182.u12",   0x08000, 0x08000, CRC(2f4ed125) SHA1(6ea2ce263b8abe8d283d1c85d403ec908a422448) )
 	/* for the banked region */
 	ROM_LOAD( "usg185.u36",   0x10000, 0x10000, CRC(b104744d) SHA1(fa2128c39a135b119ef625eed447afa523f912c0) ) // ROM 4
@@ -373,7 +393,7 @@ ROM_END
 
 
 ROM_START( usg252 )
-	ROM_REGION( 0x80000, "maincpu", 0 )
+	ROM_REGION( 0x80000, REGION_CPU1, 0 )
 	ROM_LOAD( "usg252.u12",   0x08000, 0x08000, CRC(766a855a) SHA1(e67ca9944d92192de423de6aa8a60f2e28b17db1) )
 	/* for the banked region */
 	ROM_LOAD( "usg252.u28",   0x1c000, 0x04000, CRC(d44d2ffa) SHA1(8bd756418b4f8ad11cb0f2044fb91c63d7771497) )	// ROM 2

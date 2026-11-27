@@ -1,54 +1,41 @@
 /*
  * STmicroelectronics TIMEKEEPER SRAM
  *
- * Supports:
- *           M48T02
- *           M48T35
- *           M48T58
- *           MK48T08
+ * Supports: MK48T08, M48T02 & M48T58
  *
  */
 
 #if !defined( TIMEKPR_H )
 #define TIMEKPR_H ( 1 )
 
-typedef struct _timekeeper_config timekeeper_config;
-struct _timekeeper_config
-{
-	const char *data;
-};
+extern void timekeeper_init( int chip, int type, UINT8 *data );
 
-#define M48T02 DEVICE_GET_INFO_NAME(m48t02)
-DEVICE_GET_INFO(m48t02);
+#define MAX_TIMEKEEPER_CHIPS ( 1 )
 
-#define MDRV_M48T02_ADD(_tag) \
-	MDRV_DEVICE_ADD(_tag, M48T02, 0)
+#define TIMEKEEPER_M48T58 ( 1 )
+#define TIMEKEEPER_M48T02 ( 2 )
+#define TIMEKEEPER_MK48T08 ( 3 )
+#define TIMEKEEPER_MIDZEUS2 ( 4 )
 
+/* nvram handlers */
 
-#define M48T35 DEVICE_GET_INFO_NAME(m48t35)
-DEVICE_GET_INFO(m48t35);
+extern NVRAM_HANDLER( timekeeper_0 );
 
-#define MDRV_M48T35_ADD(_tag) \
-	MDRV_DEVICE_ADD(_tag, M48T35, 0)
+/* 8bit memory handlers */
 
+extern READ8_HANDLER( timekeeper_0_r );
+extern WRITE8_HANDLER( timekeeper_0_w );
 
-#define M48T58 DEVICE_GET_INFO_NAME(m48t58)
-DEVICE_GET_INFO(m48t58);
+/* 16bit memory handlers */
 
-#define MDRV_M48T58_ADD(_tag) \
-	MDRV_DEVICE_ADD(_tag, M48T58, 0)
+extern READ16_HANDLER( timekeeper_0_msb16_r );
+extern WRITE16_HANDLER( timekeeper_0_msb16_w );
 
+/* 32bit memory handlers */
 
-#define MK48T08 DEVICE_GET_INFO_NAME(mk48t08)
-DEVICE_GET_INFO(mk48t08);
-
-#define MDRV_MK48T08_ADD(_tag) \
-	MDRV_DEVICE_ADD(_tag, MK48T08, 0)
-
-
-/* memory handlers */
-
-WRITE8_DEVICE_HANDLER( timekeeper_w );
-READ8_DEVICE_HANDLER( timekeeper_r );
+extern READ32_HANDLER( timekeeper_0_32be_r );
+extern WRITE32_HANDLER( timekeeper_0_32be_w );
+extern READ32_HANDLER( timekeeper_0_32le_lsb16_r );
+extern WRITE32_HANDLER( timekeeper_0_32le_lsb16_w );
 
 #endif

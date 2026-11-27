@@ -1,7 +1,5 @@
-#pragma once
-
-#ifndef __SH4REGS_H__
-#define __SH4REGS_H__
+#ifndef _SH4REGS_H
+#define _SH4REGS_H
 
 /* 00000001111111100000000011111100 */
 #define PTEH 	0x2000 	/* FF000000 */
@@ -156,4 +154,4 @@
 #define SDINT 	0x3E05 	/* FFF00014 */
 #define SIZEREGS 15878
 
-#endif /* __SH4REGS_H__ */
+#endif

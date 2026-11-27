@@ -198,13 +198,13 @@ Line ram memory map:
 Playfield tile info:
     0xc000 0000 - X/Y Flip
     0x3000 ffff - Tile index
-    0x0c00 0000 - Extra planes enable (00 = 4bpp, 01 = 5bpp, 10 = unused?, 11 = 6bpp)
+    0x0dff 0000 - Colour (top 2 bits use not clear, always set)
     0x0200 0000 - Alpha blend mode
-    0x01ff 0000 - Colour
 
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "taito_f3.h"
 #include "ui.h"
 
@@ -215,11 +215,13 @@ Playfield tile info:
 static tilemap *pf1_tilemap,*pf2_tilemap,*pf3_tilemap,*pf4_tilemap;
 static tilemap *pixel_layer,*vram_layer;
 static UINT32 *spriteram32_buffered;
+static int vram_dirty[256];
+static int pivot_changed,vram_changed;
 static UINT32 f3_control_0[8];
 static UINT32 f3_control_1[8];
 static int flipscreen;
-static UINT8 sprite_extra_planes;
-static UINT8 sprite_pen_mask;
+
+static UINT8 *pivot_dirty;
 
 static UINT32 *f3_pf_data_1,*f3_pf_data_2,*f3_pf_data_3,*f3_pf_data_4;
 
@@ -241,39 +243,39 @@ static const struct F3config *f3_game_config;
 
 static const struct F3config f3_config_table[] =
 {
-	/* Name    Extend  Lag */
-	{ RINGRAGE,  0,     2 },
-	{ ARABIANM,  0,     2 },
-	{ RIDINGF,   1,     1 },
-	{ GSEEKER,   0,     1 },
-	{ COMMANDW,  1,     1 },
-	{ SCFINALS,  0,     1 },
-	{ TRSTAR,    1,     0 },
-	{ GUNLOCK,   1,     2 },
-	{ LIGHTBR,   1,     2 },
-	{ KAISERKN,  0,     2 },
-	{ DARIUSG,   0,     2 },
-	{ BUBSYMPH,  1,     1 },
-	{ SPCINVDX,  1,     1 },
-	{ HTHERO95,  0,     1 },
-	{ QTHEATER,  1,     1 },
-	{ EACTION2,  1,     2 },
-	{ RECALH,    1,     1 },
-	{ SPCINV95,  0,     1 },
-	{ TWINQIX,   1,     1 },
-	{ QUIZHUHU,  1,     1 },
-	{ PBOBBLE2,  0,     1 },
-	{ GEKIRIDO,  0,     1 },
-	{ KTIGER2,   0,     0 },
-	{ BUBBLEM,   1,     1 },
-	{ CLEOPATR,  0,     1 },
-	{ PBOBBLE3,  0,     1 },
-	{ ARKRETRN,  1,     1 },
-	{ KIRAMEKI,  0,     1 },
-	{ PUCHICAR,  1,     1 },
-	{ PBOBBLE4,  0,     1 },
-	{ POPNPOP,   1,     1 },
-	{ LANDMAKR,  1,     1 },
+	/* Name    Extend  Sprite Lag */
+	{ RINGRAGE,  0,       2 },
+	{ ARABIANM,  0,       2 },
+	{ RIDINGF,   1,       1 },
+	{ GSEEKER,   0,       1 },
+	{ TRSTAR,    1,       0 },
+	{ GUNLOCK,   1,       2 },
+	{ TWINQIX,   1,       1 },
+	{ SCFINALS,  0,       1 },
+	{ LIGHTBR,   1,       2 },
+	{ KAISERKN,  0,       2 },
+	{ DARIUSG,   0,       2 },
+	{ BUBSYMPH,  1,       1 },
+	{ SPCINVDX,  1,       1 },
+	{ QTHEATER,  1,       1 },
+	{ HTHERO95,  0,       1 },
+	{ SPCINV95,  0,       1 },
+	{ EACTION2,  1,       2 },
+	{ QUIZHUHU,  1,       1 },
+	{ PBOBBLE2,  0,       1 },
+	{ GEKIRIDO,  0,       1 },
+	{ KTIGER2,   0,       0 },
+	{ BUBBLEM,   1,       1 },
+	{ CLEOPATR,  0,       1 },
+	{ PBOBBLE3,  0,       1 },
+	{ ARKRETRN,  1,       1 },
+	{ KIRAMEKI,  0,       1 },
+	{ PUCHICAR,  1,       1 },
+	{ PBOBBLE4,  0,       1 },
+	{ POPNPOP,   1,       1 },
+	{ LANDMAKR,  1,       1 },
+	{ RECALH,    1,       1 },
+	{ COMMANDW,  1,       1 },
 	{0}
 };
 
@@ -290,7 +292,7 @@ static struct tempsprite *spritelist;
 static const struct tempsprite *sprite_end;
 
 static void get_sprite_info(running_machine *machine, const UINT32 *spriteram32_ptr);
-static int sprite_lag;
+static int sprite_lag=1;
 static UINT8 sprite_pri_usage=0;
 
 struct f3_playfield_line_inf
@@ -345,68 +347,21 @@ pri_alp_bitmap
 1--- ----    alpha level b b000
 1111 1111    opaque pixel
 */
-static int f3_alpha_level_2as;
-static int f3_alpha_level_2ad;
-static int f3_alpha_level_3as;
-static int f3_alpha_level_3ad;
-static int f3_alpha_level_2bs;
-static int f3_alpha_level_2bd;
-static int f3_alpha_level_3bs;
-static int f3_alpha_level_3bd;
-static int alpha_level_last;
+static int f3_alpha_level_2as=127;
+static int f3_alpha_level_2ad=127;
+static int f3_alpha_level_3as=127;
+static int f3_alpha_level_3ad=127;
+static int f3_alpha_level_2bs=127;
+static int f3_alpha_level_2bd=127;
+static int f3_alpha_level_3bs=127;
+static int f3_alpha_level_3bd=127;
 
 static void init_alpha_blend_func(void);
 
-static int width_mask;
-static int twidth_mask;
-static int twidth_mask_bit;
-
+static int width_mask=0x1ff;
+static int twidth_mask=0x1f,twidth_mask_bit=5;
 static UINT8 *tile_opaque_sp;
-static UINT8 *tile_opaque_pf[4];
-
-
-static UINT8 add_sat[256][256];
-
-static int alpha_s_1_1;
-static int alpha_s_1_2;
-static int alpha_s_1_4;
-static int alpha_s_1_5;
-static int alpha_s_1_6;
-static int alpha_s_1_8;
-static int alpha_s_1_9;
-static int alpha_s_1_a;
-
-static int alpha_s_2a_0;
-static int alpha_s_2a_4;
-static int alpha_s_2a_8;
-
-static int alpha_s_2b_0;
-static int alpha_s_2b_4;
-static int alpha_s_2b_8;
-
-static int alpha_s_3a_0;
-static int alpha_s_3a_1;
-static int alpha_s_3a_2;
-
-static int alpha_s_3b_0;
-static int alpha_s_3b_1;
-static int alpha_s_3b_2;
-
-static UINT32 dval;
-static UINT8 pval;
-static UINT8 tval;
-static UINT8 pdest_2a;
-static UINT8 pdest_2b;
-static int tr_2a;
-static int tr_2b;
-static UINT8 pdest_3a;
-static UINT8 pdest_3b;
-static int tr_3a;
-static int tr_3b;
-
-static int (*dpix_n[8][16])(UINT32 s_pix);
-static int (**dpix_lp[5])(UINT32 s_pix);
-static int (**dpix_sp[9])(UINT32 s_pix);
+static UINT8 *tile_opaque_pf;
 
 
 /******************************************************************************/
@@ -488,19 +443,14 @@ static void print_debug_info(bitmap_t *bitmap)
 INLINE void get_tile_info(running_machine *machine, tile_data *tileinfo, int tile_index, UINT32 *gfx_base)
 {
 	UINT32 tile=gfx_base[tile_index];
-	UINT8 abtype=(tile>>(16+9)) & 1;
-	// tiles can be configured to use 4, 5, or 6 bpp data.
-	// if tiles use more than 4bpp, the bottom bits of the color code must be masked out.
-	// This fixes (at least) the rain in round 6 of Arabian Magic.
-	UINT8 extra_planes = ((tile>>(16+10)) & 3);	// 0 = 4bpp, 1 = 5bpp, 2 = unused?, 3 = 6bpp
+	UINT8 abtype=(tile>>(16+9))&0x1f;
 
 	SET_TILE_INFO(
 			1,
 			tile&0xffff,
-			(tile>>16) & 0x1ff & (~extra_planes),
+			(tile>>16)&0x1ff,
 			TILE_FLIPYX( tile >> 30 ));
 	tileinfo->category =  abtype&1;		/* alpha blending type */
-	tileinfo->pen_mask = (extra_planes << 4) | 0x0f;
 }
 
 static TILE_GET_INFO( get_tile_info1 )
@@ -595,32 +545,15 @@ VIDEO_EOF( f3 )
 VIDEO_START( f3 )
 {
 	const struct F3config *pCFG=&f3_config_table[0];
-	int width, height, i;
-
-	f3_alpha_level_2as=127;
-	f3_alpha_level_2ad=127;
-	f3_alpha_level_3as=127;
-	f3_alpha_level_3ad=127;
-	f3_alpha_level_2bs=127;
-	f3_alpha_level_2bd=127;
-	f3_alpha_level_3bs=127;
-	f3_alpha_level_3bd=127;
-	alpha_level_last = -1;
-
-	pdest_2a = 0x10;
-	pdest_2b = 0x20;
-	tr_2a = 0;
-	tr_2b = 1;
-	pdest_3a = 0x40;
-	pdest_3b = 0x80;
-	tr_3a = 0;
-	tr_3b = 1;
+	int tile, width, height;
 
 	spritelist=0;
 	spriteram32_buffered=0;
+	pivot_dirty=0;
 	pf_line_inf=0;
 	pri_alp_bitmap=0;
 	tile_opaque_sp=0;
+	tile_opaque_pf=0;
 
 	/* Setup individual game */
 	do {
@@ -634,10 +567,10 @@ VIDEO_START( f3 )
 	f3_game_config=pCFG;
 
 	if (f3_game_config->extend) {
-		pf1_tilemap = tilemap_create(machine, get_tile_info1,tilemap_scan_rows,16,16,64,32);
-		pf2_tilemap = tilemap_create(machine, get_tile_info2,tilemap_scan_rows,16,16,64,32);
-		pf3_tilemap = tilemap_create(machine, get_tile_info3,tilemap_scan_rows,16,16,64,32);
-		pf4_tilemap = tilemap_create(machine, get_tile_info4,tilemap_scan_rows,16,16,64,32);
+		pf1_tilemap = tilemap_create(get_tile_info1,tilemap_scan_rows,16,16,64,32);
+		pf2_tilemap = tilemap_create(get_tile_info2,tilemap_scan_rows,16,16,64,32);
+		pf3_tilemap = tilemap_create(get_tile_info3,tilemap_scan_rows,16,16,64,32);
+		pf4_tilemap = tilemap_create(get_tile_info4,tilemap_scan_rows,16,16,64,32);
 
 		f3_pf_data_1=f3_pf_data+0x0000;
 		f3_pf_data_2=f3_pf_data+0x0800;
@@ -649,10 +582,10 @@ VIDEO_START( f3 )
 		twidth_mask_bit=6;
 
 	} else {
-		pf1_tilemap = tilemap_create(machine, get_tile_info1,tilemap_scan_rows,16,16,32,32);
-		pf2_tilemap = tilemap_create(machine, get_tile_info2,tilemap_scan_rows,16,16,32,32);
-		pf3_tilemap = tilemap_create(machine, get_tile_info3,tilemap_scan_rows,16,16,32,32);
-		pf4_tilemap = tilemap_create(machine, get_tile_info4,tilemap_scan_rows,16,16,32,32);
+		pf1_tilemap = tilemap_create(get_tile_info1,tilemap_scan_rows,16,16,32,32);
+		pf2_tilemap = tilemap_create(get_tile_info2,tilemap_scan_rows,16,16,32,32);
+		pf3_tilemap = tilemap_create(get_tile_info3,tilemap_scan_rows,16,16,32,32);
+		pf4_tilemap = tilemap_create(get_tile_info4,tilemap_scan_rows,16,16,32,32);
 
 		f3_pf_data_1=f3_pf_data+0x0000;
 		f3_pf_data_2=f3_pf_data+0x0400;
@@ -664,19 +597,19 @@ VIDEO_START( f3 )
 		twidth_mask_bit=5;
 	}
 
-	spriteram32_buffered = auto_alloc_array(machine, UINT32, 0x10000/4);
-	spritelist = auto_alloc_array(machine, struct tempsprite, 0x400);
+	spriteram32_buffered = (UINT32 *)auto_malloc(0x10000);
+	spritelist = auto_malloc(0x400 * sizeof(*spritelist));
 	sprite_end = spritelist;
-	vram_layer = tilemap_create(machine, get_tile_info_vram,tilemap_scan_rows,8,8,64,64);
-	pixel_layer = tilemap_create(machine, get_tile_info_pixel,tilemap_scan_cols,8,8,64,32);
-	pf_line_inf = auto_alloc_array(machine, struct f3_playfield_line_inf, 5);
-	sa_line_inf = auto_alloc_array(machine, struct f3_spritealpha_line_inf, 1);
+	vram_layer = tilemap_create(get_tile_info_vram,tilemap_scan_rows,8,8,64,64);
+	pixel_layer = tilemap_create(get_tile_info_pixel,tilemap_scan_cols,8,8,64,32);
+	pivot_dirty = (UINT8 *)auto_malloc(2048);
+	pf_line_inf = auto_malloc(5 * sizeof(struct f3_playfield_line_inf));
+	sa_line_inf = auto_malloc(1 * sizeof(struct f3_spritealpha_line_inf));
 	width = video_screen_get_width(machine->primary_screen);
 	height = video_screen_get_height(machine->primary_screen);
-	pri_alp_bitmap = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED8 );
-	tile_opaque_sp = auto_alloc_array(machine, UINT8, machine->gfx[2]->total_elements);
-	for (i=0; i<4; i++)
-		tile_opaque_pf[i] = auto_alloc_array(machine, UINT8, machine->gfx[1]->total_elements);
+	pri_alp_bitmap = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED8 );
+	tile_opaque_sp = (UINT8 *)auto_malloc(machine->gfx[2]->total_elements);
+	tile_opaque_pf = (UINT8 *)auto_malloc(machine->gfx[1]->total_elements);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 	tilemap_set_transparent_pen(pf2_tilemap,0);
@@ -685,8 +618,7 @@ VIDEO_START( f3 )
 	tilemap_set_transparent_pen(vram_layer,0);
 	tilemap_set_transparent_pen(pixel_layer,0);
 
-	/* Palettes have 4 bpp indexes despite up to 6 bpp data. The unused */
-	/* top bits in the gfx data are cleared later.                      */
+	/* Palettes have 4 bpp indexes despite up to 6 bpp data */
 	machine->gfx[1]->color_granularity=16;
 	machine->gfx[2]->color_granularity=16;
 
@@ -694,11 +626,13 @@ VIDEO_START( f3 )
 	memset(spriteram32_buffered,0,spriteram_size);
 	memset(spriteram32,0,spriteram_size);
 
-	state_save_register_global_array(machine, f3_control_0);
-	state_save_register_global_array(machine, f3_control_1);
+	state_save_register_global_array(f3_control_0);
+	state_save_register_global_array(f3_control_1);
 
-	gfx_element_set_source(machine->gfx[0], (UINT8 *)f3_vram);
-	gfx_element_set_source(machine->gfx[3], (UINT8 *)f3_pivot_ram);
+	for (tile = 0;tile < 256;tile++)
+		vram_dirty[tile]=1;
+	for (tile = 0;tile < 2048;tile++)
+		pivot_dirty[tile]=1;
 
 	f3_skip_this_frame=0;
 
@@ -714,7 +648,7 @@ VIDEO_START( f3 )
 		{
 			int x,y;
 			int chk_trans_or_opa=0;
-			const UINT8 *dp = gfx_element_get_data(sprite_gfx, c);
+			UINT8 *dp = sprite_gfx->gfxdata + c * sprite_gfx->char_modulo;
 			for (y = 0;y < sprite_gfx->height;y++)
 			{
 				for (x = 0;x < sprite_gfx->width;x++)
@@ -737,27 +671,18 @@ VIDEO_START( f3 )
 		for (c = 0;c < pf_gfx->total_elements;c++)
 		{
 			int x,y;
-			int extra_planes; /* 0 = 4bpp, 1=5bpp, 2=?, 3=6bpp */
-
-			for (extra_planes=0; extra_planes<4; extra_planes++)
+			int chk_trans_or_opa=0;
+			UINT8 *dp = pf_gfx->gfxdata + c * pf_gfx->char_modulo;
+			for (y = 0;y < pf_gfx->height;y++)
 			{
-				int chk_trans_or_opa=0;
-				UINT8 extra_mask = ((extra_planes << 4) | 0x0f);
-				const UINT8 *dp = gfx_element_get_data(pf_gfx, c);
-
-				for (y = 0;y < pf_gfx->height;y++)
+				for (x = 0;x < pf_gfx->width;x++)
 				{
-					for (x = 0;x < pf_gfx->width;x++)
-					{
-						if(!(dp[x] & extra_mask))
-							chk_trans_or_opa|=2;
-						else
-							chk_trans_or_opa|=1;
-					}
-					dp += pf_gfx->line_modulo;
+					if(!dp[x]) chk_trans_or_opa|=2;
+					else	   chk_trans_or_opa|=1;
 				}
-				tile_opaque_pf[extra_planes][c]=chk_trans_or_opa;
+				dp += pf_gfx->line_modulo;
 			}
+			tile_opaque_pf[c]=chk_trans_or_opa;
 		}
 	}
 }
@@ -811,13 +736,15 @@ WRITE32_HANDLER( f3_videoram_w )
 WRITE32_HANDLER( f3_vram_w )
 {
 	COMBINE_DATA(&f3_vram[offset]);
-	gfx_element_mark_dirty(space->machine->gfx[0], offset/8);
+	vram_dirty[offset/8]=1;
+	vram_changed=1;
 }
 
 WRITE32_HANDLER( f3_pivot_w )
 {
 	COMBINE_DATA(&f3_pivot_ram[offset]);
-	gfx_element_mark_dirty(space->machine->gfx[3], offset/8);
+	pivot_dirty[offset/8]=1;
+	pivot_changed=1;
 }
 
 WRITE32_HANDLER( f3_lineram_w )
@@ -886,10 +813,53 @@ WRITE32_HANDLER( f3_palette_24bit_w )
 		b = (paletteram32[offset] >> 0) & 0xff;
 	}
 
-	palette_set_color(space->machine,offset,MAKE_RGB(r,g,b));
+	palette_set_color(machine,offset,MAKE_RGB(r,g,b));
 }
 
 /******************************************************************************/
+
+static UINT8 add_sat[256][256];
+
+static int alpha_s_1_1;
+static int alpha_s_1_2;
+static int alpha_s_1_4;
+static int alpha_s_1_5;
+static int alpha_s_1_6;
+static int alpha_s_1_8;
+static int alpha_s_1_9;
+static int alpha_s_1_a;
+
+static int alpha_s_2a_0;
+static int alpha_s_2a_4;
+static int alpha_s_2a_8;
+
+static int alpha_s_2b_0;
+static int alpha_s_2b_4;
+static int alpha_s_2b_8;
+
+static int alpha_s_3a_0;
+static int alpha_s_3a_1;
+static int alpha_s_3a_2;
+
+static int alpha_s_3b_0;
+static int alpha_s_3b_1;
+static int alpha_s_3b_2;
+
+static UINT32 dval;
+static UINT8 pval;
+static UINT8 tval;
+static UINT8 pdest_2a = 0x10;
+static UINT8 pdest_2b = 0x20;
+static int tr_2a = 0;
+static int tr_2b = 1;
+static UINT8 pdest_3a = 0x40;
+static UINT8 pdest_3b = 0x80;
+static int tr_3a = 0;
+static int tr_3b = 1;
+
+static int (*dpix_n[8][16])(UINT32 s_pix);
+static int (**dpix_lp[5])(UINT32 s_pix);
+static int (**dpix_sp[9])(UINT32 s_pix);
 
 /*============================================================================*/
 
@@ -937,9 +907,15 @@ INLINE void f3_alpha_set_level(void)
 
 /*============================================================================*/
 
-#define COLOR1 BYTE4_XOR_LE(0)
-#define COLOR2 BYTE4_XOR_LE(1)
-#define COLOR3 BYTE4_XOR_LE(2)
+#ifdef LSB_FIRST
+#define COLOR1 0
+#define COLOR2 1
+#define COLOR3 2
+#else
+#define COLOR1 3
+#define COLOR2 2
+#define COLOR3 1
+#endif
 
 
 
@@ -1585,13 +1561,12 @@ static void visible_tile_check(running_machine *machine,
 	for(i=0;i<tile_num;i++)
 	{
 		UINT32 tile=pf_base[(tile_index)&twidth_mask];
-		UINT8  extra_planes = (tile>>(16+10)) & 3;
 		if(tile&0xffff)
 		{
 			trans_all=0;
 			if(opaque_all)
 			{
-				if(tile_opaque_pf[extra_planes][(tile&0xffff)%total_elements]!=1) opaque_all=0;
+				if(tile_opaque_pf[(tile&0xffff)%total_elements]!=1) opaque_all=0;
 			}
 
 			if(alpha_mode==1)
@@ -2220,6 +2195,7 @@ static void scanline_draw(running_machine *machine, bitmap_t *bitmap, const rect
 
 	while(1)
 	{
+		static int alpha_level_last=-1;
 		int pos;
 		int pri[5],alpha_mode[5],alpha_mode_flag[5],alpha_level;
 		UINT16 sprite_alpha;
@@ -2394,9 +2370,6 @@ static void scanline_draw(running_machine *machine, bitmap_t *bitmap, const rect
 				{
 					if(alpha_type==1)
 					{
-						/* if (f3_alpha_level_2as==0   && f3_alpha_level_2ad==255)
-                         *     alpha_mode[i]=3; alpha_mode_flag[i] |= 0x80;}
-                         * will display continue screen in gseeker (mt 00026) */
 						if     (f3_alpha_level_2as==0   && f3_alpha_level_2ad==255) alpha_mode[i]=0;
 						else if(f3_alpha_level_2as==255 && f3_alpha_level_2ad==0  ) alpha_mode[i]=1;
 					}
@@ -2544,13 +2517,11 @@ static void scanline_draw(running_machine *machine, bitmap_t *bitmap, const rect
 
 				/*
                     sprite priority==playfield priority
-                        GSEEKER (plane leaving hangar) --> sprite
                         BUBSYMPH (title)       ---> sprite
                         DARIUSG (ZONE V' BOSS) ---> playfield
                 */
 
 				if (f3_game == BUBSYMPH ) sp++;		//BUBSYMPH (title)
-				if (f3_game == GSEEKER ) sp++;		//GSEEKER (plane leaving hangar)
 
 					 if(		  sp>l0) sprite[0]|=sflg;
 				else if(sp<=l0 && sp>l1) sprite[1]|=sflg;
@@ -2595,7 +2566,7 @@ static void scanline_draw(running_machine *machine, bitmap_t *bitmap, const rect
 /******************************************************************************/
 
 #define PSET_T					\
-	c = *source & sprite_pen_mask;	\
+	c = *source;				\
 	if(c)						\
 	{							\
 		p=*pri;					\
@@ -2610,7 +2581,7 @@ static void scanline_draw(running_machine *machine, bitmap_t *bitmap, const rect
 	p=*pri;						\
 	if(!p || p==0xff)			\
 	{							\
-		*dest = pal[*source & sprite_pen_mask];	\
+		*dest = pal[*source];	\
 		*pri = pri_dst;			\
 	}
 
@@ -2619,12 +2590,12 @@ static void scanline_draw(running_machine *machine, bitmap_t *bitmap, const rect
 	dest++;						\
 	pri++;
 
-INLINE void f3_drawgfx(
-		bitmap_t *dest_bmp,const rectangle *clip,const gfx_element *gfx,
+INLINE void f3_drawgfx( bitmap_t *dest_bmp,const gfx_element *gfx,
 		UINT32 code,
 		UINT32 color,
 		int flipx,int flipy,
 		int sx,int sy,
+		const rectangle *clip,
 		UINT8 pri_dst)
 {
 	rectangle myclip;
@@ -2650,8 +2621,8 @@ INLINE void f3_drawgfx(
 
 	if( gfx )
 	{
-		const pen_t *pal = &gfx->machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
-		const UINT8 *code_base = gfx_element_get_data(gfx, code % gfx->total_elements);
+		const pen_t *pal = &Machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
+		int source_base = (code % gfx->total_elements) * 16;
 
 		{
 			/* compute sprite increment per screen pixel */
@@ -2717,14 +2688,14 @@ INLINE void f3_drawgfx(
 				{
 					int y=ey-sy;
 					int x=(ex-sx-1)|(tile_opaque_sp[code % gfx->total_elements]<<4);
-					const UINT8 *source0 = code_base + y_index * 16 + x_index_base;
+					UINT8 *source0 = gfx->gfxdata + (source_base+y_index) * 16 + x_index_base;
 					UINT32 *dest0 = BITMAP_ADDR32(dest_bmp, sy, sx);
 					UINT8 *pri0 = BITMAP_ADDR8(pri_alp_bitmap, sy, sx);
 					int yadv = dest_bmp->rowpixels;
 					dy=dy*16;
 					while(1)
 					{
-						const UINT8 *source = source0;
+						UINT8 *source = source0;
 						UINT32 *dest = dest0;
 						UINT8 *pri = pri0;
 
@@ -2782,12 +2753,12 @@ INLINE void f3_drawgfx(
 #undef NEXT_P
 
 
-INLINE void f3_drawgfxzoom(
-		bitmap_t *dest_bmp,const rectangle *clip,const gfx_element *gfx,
+INLINE void f3_drawgfxzoom(bitmap_t *dest_bmp,const gfx_element *gfx,
 		UINT32 code,
 		UINT32 color,
 		int flipx,int flipy,
 		int sx,int sy,
+		const rectangle *clip,
 		int scalex, int scaley,
 		UINT8 pri_dst)
 {
@@ -2814,8 +2785,8 @@ INLINE void f3_drawgfxzoom(
 
 	if( gfx )
 	{
-		const pen_t *pal = &gfx->machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
-		const UINT8 *code_base = gfx_element_get_data(gfx, code % gfx->total_elements);
+		const pen_t *pal = &Machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
+		int source_base = (code % gfx->total_elements) * 16;
 
 		{
 			/* compute sprite increment per screen pixel */
@@ -2882,14 +2853,14 @@ INLINE void f3_drawgfxzoom(
 					int y;
 					for( y=sy; y<ey; y++ )
 					{
-						const UINT8 *source = code_base + (y_index>>16) * 16;
+						UINT8 *source = gfx->gfxdata + (source_base+(y_index>>16)) * 16;
 						UINT32 *dest = BITMAP_ADDR32(dest_bmp, y, 0);
 						UINT8 *pri = BITMAP_ADDR8(pri_alp_bitmap, y, 0);
 
 						int x, x_index = x_index_base;
 						for( x=sx; x<ex; x++ )
 						{
-							int c = source[x_index>>16] & sprite_pen_mask;
+							int c = source[x_index>>16];
 							if(c)
 							{
 								UINT8 p=pri[x];
@@ -2966,9 +2937,6 @@ static void get_sprite_info(running_machine *machine, const UINT32 *spriteram32_
                 cntrl&0x0010 = ???
                 cntrl&0x0020 = ???
             */
-
-			sprite_extra_planes = (cntrl & 0x0300) >> 8;	// 0 = 4bpp, 1 = 5bpp, 2 = unused?, 3 = 6bpp
-			sprite_pen_mask = (sprite_extra_planes << 4) | 0x0f;
 
 			/* Sprite bank select */
 			if (cntrl&1) {
@@ -3191,10 +3159,6 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 	sprite_ptr = sprite_end;
 	sprite_pri_usage=0;
-
-	// if sprites use more than 4bpp, the bottom bits of the color code must be masked out.
-	// This fixes (at least) stage 1 battle ships and attract mode explosions in Ray Force.
-
 	while (sprite_ptr != spritelist)
 	{
 		int pri;
@@ -3204,20 +3168,20 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		sprite_pri_usage|=1<<pri;
 
 		if(sprite_ptr->zoomx==16 && sprite_ptr->zoomy==16)
-			f3_drawgfx(
-					bitmap,cliprect,sprite_gfx,
+			f3_drawgfx(bitmap,sprite_gfx,
 					sprite_ptr->code,
-					sprite_ptr->color & (~sprite_extra_planes),
+					sprite_ptr->color,
 					sprite_ptr->flipx,sprite_ptr->flipy,
 					sprite_ptr->x,sprite_ptr->y,
+					cliprect,
 					pri);
 		else
-			f3_drawgfxzoom(
-					bitmap,cliprect,sprite_gfx,
+			f3_drawgfxzoom(bitmap,sprite_gfx,
 					sprite_ptr->code,
-					sprite_ptr->color & (~sprite_extra_planes),
+					sprite_ptr->color,
 					sprite_ptr->flipx,sprite_ptr->flipy,
 					sprite_ptr->x,sprite_ptr->y,
+					cliprect,
 					sprite_ptr->zoomx,sprite_ptr->zoomy,
 					pri);
 	}
@@ -3228,9 +3192,30 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 VIDEO_UPDATE( f3 )
 {
 	UINT32 sy_fix[5],sx_fix[5];
+	int tile;
 
 	f3_skip_this_frame=0;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+
+	/* Dynamically decode VRAM chars if dirty */
+	if (vram_changed)
+		for (tile = 0;tile < 256;tile++)
+			if (vram_dirty[tile]) {
+				decodechar(screen->machine->gfx[0],tile,(UINT8 *)f3_vram);
+				tilemap_mark_all_tiles_dirty(vram_layer); // TODO
+				//tilemap_mark_tile_dirty(vram_layer,tile);
+				vram_dirty[tile]=0;
+			}
+
+	/* Decode chars & mark tilemap dirty */
+	if (pivot_changed)
+		for (tile = 0;tile < 2048;tile++)
+			if (pivot_dirty[tile]) {
+				decodechar(screen->machine->gfx[3],tile,(UINT8 *)f3_pivot_ram);
+				tilemap_mark_tile_dirty(pixel_layer,tile);
+				pivot_dirty[tile]=0;
+			}
+	pivot_changed=vram_changed=0;
 
 	/* Setup scroll */
 	sy_fix[0]=((f3_control_0[2]&0xffff0000)>> 7) + (1<<16);
@@ -3263,7 +3248,7 @@ VIDEO_UPDATE( f3 )
 		sy_fix[4]=-sy_fix[4];
 	}
 
-	bitmap_fill(pri_alp_bitmap,cliprect,0);
+	fillbitmap(pri_alp_bitmap,0,cliprect);
 
 	/* sprites */
 	if (sprite_lag==0)

@@ -514,12 +514,12 @@ unsigned dasm_hyperstone(char *buffer, unsigned pc, const UINT8 *oprom, unsigned
 					lim = op & 0xfff;
 				}
 
-				sprintf(buffer, "XM%x %s, %s, $%x", (UINT8)(float) pow(2.0, xcode), dest, source, lim);
+				sprintf(buffer, "XM%x %s, %s, $%x", (UINT8)(float) pow(2, xcode), dest, source, lim);
 
 			}
 			else
 			{
-				sprintf(buffer, "XX%x %s, %s, 0", (UINT8)(float) pow(2.0, (xcode - 4)), dest, source);
+				sprintf(buffer, "XX%x %s, %s, 0", (UINT8)(float) pow(2, (xcode - 4)), dest, source);
 			}
 
 			break;
@@ -2132,9 +2132,4 @@ unsigned dasm_hyperstone(char *buffer, unsigned pc, const UINT8 *oprom, unsigned
 	}
 
 	return size | flags | DASMFLAG_SUPPORTED;
-}
-
-CPU_DISASSEMBLE( hyperstone_generic )
-{
-	return dasm_hyperstone( buffer, pc, oprom, 0, 0 );
 }

@@ -3,7 +3,7 @@
     Seibu Sound System v1.02, designed 1986 by Seibu Kaihatsu
 
     The Seibu sound system comprises of a Z80A, a YM3812, a YM3931*, and
-    an Oki MSM6295.  As well as sound the Z80 can controls coins and pass
+    an Oki MSM6205.  As well as sound the Z80 can controls coins and pass
     data to the main cpu.  There are a few little quirks that make it
     worthwhile emulating in a seperate file:
 
@@ -34,6 +34,7 @@
 
 #include "driver.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "audio/seibu.h"
 #include "sound/3812intf.h"
 #include "sound/2151intf.h"
@@ -102,14 +103,13 @@ static UINT8 decrypt_opcode(int a,int src)
 	return src;
 }
 
-void seibu_sound_decrypt(running_machine *machine,const char *cpu,int length)
+void seibu_sound_decrypt(int cpu_region,int length)
 {
-	const address_space *space = cputag_get_address_space(machine, cpu, ADDRESS_SPACE_PROGRAM);
-	UINT8 *decrypt = auto_alloc_array(machine, UINT8, length);
-	UINT8 *rom = memory_region(machine, cpu);
+	UINT8 *decrypt = auto_malloc(length);
+	UINT8 *rom = memory_region(cpu_region);
 	int i;
 
-	memory_set_decrypted_region(space, 0x0000, (length < 0x10000) ? (length - 1) : 0x1fff, decrypt);
+	memory_set_decrypted_region(cpu_region - REGION_CPU1, 0x0000, (length < 0x10000) ? (length - 1) : 0x1fff, decrypt);
 
 	for (i = 0;i < length;i++)
 	{
@@ -120,7 +120,7 @@ void seibu_sound_decrypt(running_machine *machine,const char *cpu,int length)
 	}
 
 	if (length > 0x10000)
-		memory_configure_bank_decrypted(machine, 1, 0, (length - 0x10000) / 0x8000, decrypt + 0x10000, 0x8000);
+		memory_configure_bank_decrypted(1, 0, (length - 0x10000) / 0x8000, decrypt + 0x10000, 0x8000);
 }
 
 
@@ -130,8 +130,7 @@ void seibu_sound_decrypt(running_machine *machine,const char *cpu,int length)
     Handlers for early Seibu/Tad games with dual channel ADPCM
 */
 
-typedef struct _seibu_adpcm_state seibu_adpcm_state;
-struct _seibu_adpcm_state
+static struct seibu_adpcm_state
 {
 	struct adpcm_state adpcm;
 	sound_stream *stream;
@@ -140,11 +139,11 @@ struct _seibu_adpcm_state
 	UINT8 playing;
 	UINT8 allocated;
 	UINT8 *base;
-};
+} seibu_adpcm[2];
 
-static STREAM_UPDATE( seibu_adpcm_callback )
+static void seibu_adpcm_callback(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int samples)
 {
-	seibu_adpcm_state *state = (seibu_adpcm_state *)param;
+	struct seibu_adpcm_state *state = param;
 	stream_sample_t *dest = outputs[0];
 
 	while (state->playing && samples > 0)
@@ -159,7 +158,7 @@ static STREAM_UPDATE( seibu_adpcm_callback )
 				state->playing = 0;
 		}
 
-		*dest++ = clock_adpcm(&state->adpcm, val) << 4;
+		*dest++ = clock_adpcm(&state->adpcm, val);
 		samples--;
 	}
 	while (samples > 0)
@@ -169,83 +168,108 @@ static STREAM_UPDATE( seibu_adpcm_callback )
 	}
 }
 
-static DEVICE_START( seibu_adpcm )
+static void *seibu_adpcm_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
-	seibu_adpcm_state *state = (seibu_adpcm_state *)device->token;
+	int i;
 
-	state->playing = 0;
-	state->stream = stream_create(device, 0, 1, device->clock, state, seibu_adpcm_callback);
-	state->base = memory_region(machine, "adpcm");
-	reset_adpcm(&state->adpcm);
+	for (i = 0; i < 2; i++)
+		if (!seibu_adpcm[i].allocated)
+		{
+			struct seibu_adpcm_state *state = &seibu_adpcm[i];
+			state->allocated = 1;
+			state->playing = 0;
+			state->stream = stream_create(0, 1, clock, state, seibu_adpcm_callback);
+			state->base = memory_region(REGION_SOUND1);
+			reset_adpcm(&state->adpcm);
+			return state;
+		}
+	return NULL;
 }
 
-DEVICE_GET_INFO( seibu_adpcm )
+static void seibu_adpcm_stop(void *token)
 {
-	switch (state)
-	{
-		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(seibu_adpcm_state);			break;
-
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(seibu_adpcm);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Seibu ADPCM");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
+	struct seibu_adpcm_state *state = token;
+	state->allocated = 0;
 }
-
 
 // "decrypt" is a bit flowery here, as it's probably just line-swapping to
 // simplify PCB layout/routing rather than intentional protection, but it
 // still fits, especially since the Z80s for all these games are truly encrypted.
 
-void seibu_adpcm_decrypt(running_machine *machine, const char *region)
+void seibu_adpcm_decrypt(int region)
 {
-	UINT8 *ROM = memory_region(machine, region);
-	int len = memory_region_length(machine, region);
+	UINT8 *ROM = memory_region(region);
 	int i;
 
-	for (i = 0; i < len; i++)
+	for (i = 0; i < memory_region_length(region); i++)
 	{
 		ROM[i] = BITSWAP8(ROM[i], 7, 5, 3, 1, 6, 4, 2, 0);
 	}
 }
 
-WRITE8_DEVICE_HANDLER( seibu_adpcm_adr_w )
+WRITE8_HANDLER( seibu_adpcm_adr_1_w )
 {
-	seibu_adpcm_state *state = (seibu_adpcm_state *)device->token;
-
-	if (state->stream)
-		stream_update(state->stream);
+	if (seibu_adpcm[0].stream)
+		stream_update(seibu_adpcm[0].stream);
 	if (offset)
 	{
-		state->end = data<<8;
+		seibu_adpcm[0].end = data<<8;
 	}
 	else
 	{
-		state->current = data<<8;
-		state->nibble = 4;
+		seibu_adpcm[0].current = data<<8;
+		seibu_adpcm[0].nibble = 4;
 	}
 }
 
-WRITE8_DEVICE_HANDLER( seibu_adpcm_ctl_w )
+WRITE8_HANDLER( seibu_adpcm_ctl_1_w )
 {
-	seibu_adpcm_state *state = (seibu_adpcm_state *)device->token;
-
 	// sequence is 00 02 01 each time.
-	if (state->stream)
-		stream_update(state->stream);
+	if (seibu_adpcm[0].stream)
+		stream_update(seibu_adpcm[0].stream);
 	switch (data)
 	{
 		case 0:
-			state->playing = 0;
+			seibu_adpcm[0].playing = 0;
 			break;
 		case 2:
 			break;
 		case 1:
-			state->playing = 1;
+			seibu_adpcm[0].playing = 1;
+			break;
+
+	}
+}
+
+WRITE8_HANDLER( seibu_adpcm_adr_2_w )
+{
+	if (seibu_adpcm[1].stream)
+		stream_update(seibu_adpcm[1].stream);
+	if (offset)
+	{
+		seibu_adpcm[1].end = (data<<8) + 0x10000;
+	}
+	else
+	{
+		seibu_adpcm[1].current = (data<<8) + 0x10000;
+		seibu_adpcm[1].nibble = 4;
+	}
+}
+
+WRITE8_HANDLER( seibu_adpcm_ctl_2_w )
+{
+	// sequence is 00 02 01 each time.
+	if (seibu_adpcm[1].stream)
+		stream_update(seibu_adpcm[1].stream);
+	switch (data)
+	{
+		case 0:
+			seibu_adpcm[1].playing = 0;
+			break;
+		case 2:
+			break;
+		case 1:
+			seibu_adpcm[1].playing = 1;
 			break;
 
 	}
@@ -253,7 +277,7 @@ WRITE8_DEVICE_HANDLER( seibu_adpcm_ctl_w )
 
 /***************************************************************************/
 
-static const device_config *sound_cpu;
+static int sound_cpu;
 
 enum
 {
@@ -292,14 +316,14 @@ static void update_irq_lines(running_machine *machine, int param)
 	}
 
 	if ((irq1 & irq2) == 0xff)	/* no IRQs pending */
-		cpu_set_input_line(sound_cpu,0,CLEAR_LINE);
+		cpunum_set_input_line(machine, sound_cpu,0,CLEAR_LINE);
 	else	/* IRQ pending */
-		cpu_set_input_line_and_vector(sound_cpu,0,ASSERT_LINE,irq1 & irq2);
+		cpunum_set_input_line_and_vector(machine, sound_cpu,0,ASSERT_LINE,irq1 & irq2);
 }
 
 WRITE8_HANDLER( seibu_irq_clear_w )
 {
-	update_irq_lines(space->machine, VECTOR_INIT);
+	update_irq_lines(machine, VECTOR_INIT);
 }
 
 WRITE8_HANDLER( seibu_rst10_ack_w )
@@ -309,35 +333,48 @@ WRITE8_HANDLER( seibu_rst10_ack_w )
 
 WRITE8_HANDLER( seibu_rst18_ack_w )
 {
-	update_irq_lines(space->machine, RST18_CLEAR);
+	update_irq_lines(machine, RST18_CLEAR);
 }
 
-void seibu_ym3812_irqhandler(const device_config *device, int linestate)
+void seibu_ym3812_irqhandler(int linestate)
 {
-	update_irq_lines(device->machine, linestate ? RST10_ASSERT : RST10_CLEAR);
+	update_irq_lines(Machine, linestate ? RST10_ASSERT : RST10_CLEAR);
 }
 
-void seibu_ym2151_irqhandler(const device_config *device, int linestate)
+void seibu_ym2151_irqhandler(int linestate)
 {
-	update_irq_lines(device->machine, linestate ? RST10_ASSERT : RST10_CLEAR);
+	update_irq_lines(Machine, linestate ? RST10_ASSERT : RST10_CLEAR);
 }
 
-void seibu_ym2203_irqhandler(const device_config *device, int linestate)
+void seibu_ym2203_irqhandler(int linestate)
 {
-	update_irq_lines(device->machine, linestate ? RST10_ASSERT : RST10_CLEAR);
+	update_irq_lines(Machine, linestate ? RST10_ASSERT : RST10_CLEAR);
 }
 
 /***************************************************************************/
 
-MACHINE_RESET( seibu_sound )
+/* Use this if the sound cpu is cpu 1 */
+MACHINE_RESET( seibu_sound_1 )
 {
-	int romlength = memory_region_length(machine, "audiocpu");
-	UINT8 *rom = memory_region(machine, "audiocpu");
+	int romlength = memory_region_length(REGION_CPU2);
+	UINT8 *rom = memory_region(REGION_CPU2);
 
-	sound_cpu=cputag_get_cpu(machine, "audiocpu");
+	sound_cpu=1;
 	update_irq_lines(machine, VECTOR_INIT);
 	if (romlength > 0x10000)
-		memory_configure_bank(machine, 1, 0, (romlength - 0x10000) / 0x8000, rom + 0x10000, 0x8000);
+		memory_configure_bank(1, 0, (romlength - 0x10000) / 0x8000, rom + 0x10000, 0x8000);
+}
+
+/* Use this if the sound cpu is cpu 2 */
+MACHINE_RESET( seibu_sound_2 )
+{
+	int romlength = memory_region_length(REGION_CPU3);
+	UINT8 *rom = memory_region(REGION_CPU3);
+
+	sound_cpu=2;
+	update_irq_lines(machine, VECTOR_INIT);
+	if (romlength > 0x10000)
+		memory_configure_bank(1, 0, (romlength - 0x10000) / 0x8000, rom + 0x10000, 0x8000);
 }
 
 /***************************************************************************/
@@ -347,7 +384,7 @@ static int main2sub_pending,sub2main_pending;
 
 WRITE8_HANDLER( seibu_bank_w )
 {
-	memory_set_bank(space->machine, 1, data & 1);
+	memory_set_bank(1, data & 1);
 }
 
 WRITE8_HANDLER( seibu_coin_w )
@@ -380,7 +417,7 @@ static WRITE8_HANDLER( seibu_pending_w )
 
 READ16_HANDLER( seibu_main_word_r )
 {
-	//logerror("%06x: seibu_main_word_r(%x)\n",cpu_get_pc(space->cpu),offset);
+	//logerror("%06x: seibu_main_word_r(%x)\n",activecpu_get_pc(),offset);
 	switch (offset)
 	{
 		case 2:
@@ -389,14 +426,14 @@ READ16_HANDLER( seibu_main_word_r )
 		case 5:
 			return main2sub_pending ? 1 : 0;
 		default:
-			//logerror("%06x: seibu_main_word_r(%x)\n",cpu_get_pc(space->cpu),offset);
+			//logerror("%06x: seibu_main_word_r(%x)\n",activecpu_get_pc(),offset);
 			return 0xffff;
 	}
 }
 
 WRITE16_HANDLER( seibu_main_word_w )
 {
-	//printf("%06x: seibu_main_word_w(%x,%02x)\n",cpu_get_pc(space->cpu),offset,data);
+	//logerror("%06x: seibu_main_word_w(%x,%02x)\n",activecpu_get_pc(),offset,data);
 	if (ACCESSING_BITS_0_7)
 	{
 		switch (offset)
@@ -406,18 +443,15 @@ WRITE16_HANDLER( seibu_main_word_w )
 				main2sub[offset] = data;
 				break;
 			case 4:
-				if (strcmp(space->machine->gamedrv->name, "sdgndmps") == 0)
-					update_irq_lines(space->machine, RST10_ASSERT);
-				update_irq_lines(space->machine, RST18_ASSERT);
+				update_irq_lines(machine, RST18_ASSERT);
 				break;
-			case 2: //Sengoku Mahjong writes here
 			case 6:
 				/* just a guess */
 				sub2main_pending = 0;
 				main2sub_pending = 1;
 				break;
 			default:
-				//logerror("%06x: seibu_main_word_w(%x,%02x)\n",cpu_get_pc(space->cpu),offset,data);
+				//logerror("%06x: seibu_main_word_w(%x,%02x)\n",activecpu_get_pc(),offset,data);
 				break;
 		}
 	}
@@ -425,12 +459,12 @@ WRITE16_HANDLER( seibu_main_word_w )
 
 READ8_HANDLER( seibu_main_v30_r )
 {
-	return seibu_main_word_r(space,offset/2,0xffff) >> (8 * (offset & 1));
+	return seibu_main_word_r(machine,offset/2,0xffff) >> (8 * (offset & 1));
 }
 
 WRITE8_HANDLER( seibu_main_v30_w )
 {
-	seibu_main_word_w(space,offset/2,data << (8 * (offset & 1)),0x00ff << (8 * (offset & 1)));
+	seibu_main_word_w(machine,offset/2,data << (8 * (offset & 1)),0x00ff << (8 * (offset & 1)));
 }
 
 WRITE16_HANDLER( seibu_main_mustb_w )
@@ -440,27 +474,33 @@ WRITE16_HANDLER( seibu_main_mustb_w )
 
 //  logerror("seibu_main_mustb_w: %x -> %x %x\n", data, main2sub[0], main2sub[1]);
 
-	update_irq_lines(space->machine, RST18_ASSERT);
+	update_irq_lines(machine, RST18_ASSERT);
 }
 
 /***************************************************************************/
 
-const ym3812_interface seibu_ym3812_interface =
+const struct YM3812interface seibu_ym3812_interface =
 {
 	seibu_ym3812_irqhandler
 };
 
-const ym2151_interface seibu_ym2151_interface =
+const struct CustomSound_interface seibu_adpcm_interface =
+{
+	seibu_adpcm_start,
+	seibu_adpcm_stop
+};
+
+const struct YM2151interface seibu_ym2151_interface =
 {
 	seibu_ym2151_irqhandler
 };
 
-const ym2203_interface seibu_ym2203_interface =
+const struct YM2203interface seibu_ym2203_interface =
 {
 	{
 		AY8910_LEGACY_OUTPUT,
 		AY8910_DEFAULT_LOADS,
-		DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL
+		NULL, NULL, NULL, NULL
 	},
 	seibu_ym2203_irqhandler
 };
@@ -475,13 +515,14 @@ ADDRESS_MAP_START( seibu_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x4002, 0x4002) AM_WRITE(seibu_rst10_ack_w)
 	AM_RANGE(0x4003, 0x4003) AM_WRITE(seibu_rst18_ack_w)
 	AM_RANGE(0x4007, 0x4007) AM_WRITE(seibu_bank_w)
-	AM_RANGE(0x4008, 0x4009) AM_DEVREADWRITE("ym", ym3812_r, ym3812_w)
+	AM_RANGE(0x4008, 0x4008) AM_READWRITE(YM3812_status_port_0_r, YM3812_control_port_0_w)
+	AM_RANGE(0x4009, 0x4009) AM_WRITE(YM3812_write_port_0_w)
 	AM_RANGE(0x4010, 0x4011) AM_READ(seibu_soundlatch_r)
 	AM_RANGE(0x4012, 0x4012) AM_READ(seibu_main_data_pending_r)
 	AM_RANGE(0x4013, 0x4013) AM_READ_PORT("COIN")
 	AM_RANGE(0x4018, 0x4019) AM_WRITE(seibu_main_data_w)
 	AM_RANGE(0x401b, 0x401b) AM_WRITE(seibu_coin_w)
-	AM_RANGE(0x6000, 0x6000) AM_DEVREADWRITE("oki", okim6295_r, okim6295_w)
+	AM_RANGE(0x6000, 0x6000) AM_READWRITE(OKIM6295_status_0_r, OKIM6295_data_0_w)
 	AM_RANGE(0x8000, 0xffff) AM_ROMBANK(1)
 ADDRESS_MAP_END
 
@@ -494,13 +535,14 @@ ADDRESS_MAP_START( seibu2_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x4002, 0x4002) AM_WRITE(seibu_rst10_ack_w)
 	AM_RANGE(0x4003, 0x4003) AM_WRITE(seibu_rst18_ack_w)
 	AM_RANGE(0x4007, 0x4007) AM_WRITE(seibu_bank_w)
-	AM_RANGE(0x4008, 0x4009) AM_DEVREADWRITE("ym", ym2151_r, ym2151_w)
+	AM_RANGE(0x4008, 0x4008) AM_WRITE(YM2151_register_port_0_w)
+	AM_RANGE(0x4009, 0x4009) AM_READWRITE(YM2151_status_port_0_r, YM2151_data_port_0_w)
 	AM_RANGE(0x4010, 0x4011) AM_READ(seibu_soundlatch_r)
 	AM_RANGE(0x4012, 0x4012) AM_READ(seibu_main_data_pending_r)
 	AM_RANGE(0x4013, 0x4013) AM_READ_PORT("COIN")
 	AM_RANGE(0x4018, 0x4019) AM_WRITE(seibu_main_data_w)
 	AM_RANGE(0x401b, 0x401b) AM_WRITE(seibu_coin_w)
-	AM_RANGE(0x6000, 0x6000) AM_DEVREADWRITE("oki", okim6295_r, okim6295_w)
+	AM_RANGE(0x6000, 0x6000) AM_READWRITE(OKIM6295_status_0_r, OKIM6295_data_0_w)
 	AM_RANGE(0x8000, 0xffff) AM_ROMBANK(1)
 ADDRESS_MAP_END
 
@@ -512,14 +554,15 @@ ADDRESS_MAP_START( seibu2_raiden2_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x4002, 0x4002) AM_WRITE(seibu_rst10_ack_w)
 	AM_RANGE(0x4003, 0x4003) AM_WRITE(seibu_rst18_ack_w)
 	AM_RANGE(0x4007, 0x4007) AM_WRITE(seibu_bank_w)
-	AM_RANGE(0x4008, 0x4009) AM_DEVREADWRITE("ym", ym2151_r, ym2151_w)
+	AM_RANGE(0x4008, 0x4008) AM_WRITE(YM2151_register_port_0_w)
+	AM_RANGE(0x4009, 0x4009) AM_READWRITE(YM2151_status_port_0_r, YM2151_data_port_0_w)
 	AM_RANGE(0x4010, 0x4011) AM_READ(seibu_soundlatch_r)
 	AM_RANGE(0x4012, 0x4012) AM_READ(seibu_main_data_pending_r)
 	AM_RANGE(0x4013, 0x4013) AM_READ_PORT("COIN")
 	AM_RANGE(0x4018, 0x4019) AM_WRITE(seibu_main_data_w)
 	AM_RANGE(0x401b, 0x401b) AM_WRITE(seibu_coin_w)
-	AM_RANGE(0x6000, 0x6000) AM_DEVREADWRITE("oki1", okim6295_r, okim6295_w)
-	AM_RANGE(0x6002, 0x6002) AM_DEVREADWRITE("oki2", okim6295_r, okim6295_w)
+	AM_RANGE(0x6000, 0x6000) AM_READWRITE(OKIM6295_status_0_r, OKIM6295_data_0_w)
+	AM_RANGE(0x6002, 0x6002) AM_READWRITE(OKIM6295_status_1_r, OKIM6295_data_1_w)
 	AM_RANGE(0x8000, 0xffff) AM_ROMBANK(1)
 ADDRESS_MAP_END
 
@@ -532,13 +575,15 @@ ADDRESS_MAP_START( seibu3_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x4002, 0x4002) AM_WRITE(seibu_rst10_ack_w)
 	AM_RANGE(0x4003, 0x4003) AM_WRITE(seibu_rst18_ack_w)
 	AM_RANGE(0x4007, 0x4007) AM_WRITE(seibu_bank_w)
-	AM_RANGE(0x4008, 0x4009) AM_DEVREADWRITE("ym1", ym2203_r, ym2203_w)
+	AM_RANGE(0x4008, 0x4008) AM_READWRITE(YM2203_status_port_0_r, YM2203_control_port_0_w)
+	AM_RANGE(0x4009, 0x4009) AM_READWRITE(YM2203_read_port_0_r, YM2203_write_port_0_w)
 	AM_RANGE(0x4010, 0x4011) AM_READ(seibu_soundlatch_r)
 	AM_RANGE(0x4012, 0x4012) AM_READ(seibu_main_data_pending_r)
 	AM_RANGE(0x4013, 0x4013) AM_READ_PORT("COIN")
 	AM_RANGE(0x4018, 0x4019) AM_WRITE(seibu_main_data_w)
 	AM_RANGE(0x401b, 0x401b) AM_WRITE(seibu_coin_w)
-	AM_RANGE(0x6008, 0x6009) AM_DEVREADWRITE("ym2", ym2203_r, ym2203_w)
+	AM_RANGE(0x6008, 0x6008) AM_READWRITE(YM2203_status_port_1_r, YM2203_control_port_1_w)
+	AM_RANGE(0x6009, 0x6009) AM_READWRITE(YM2203_read_port_1_r, YM2203_write_port_1_w)
 	AM_RANGE(0x8000, 0xffff) AM_ROMBANK(1)
 ADDRESS_MAP_END
 
@@ -549,17 +594,19 @@ ADDRESS_MAP_START( seibu3_adpcm_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x4001, 0x4001) AM_WRITE(seibu_irq_clear_w)
 	AM_RANGE(0x4002, 0x4002) AM_WRITE(seibu_rst10_ack_w)
 	AM_RANGE(0x4003, 0x4003) AM_WRITE(seibu_rst18_ack_w)
-	AM_RANGE(0x4005, 0x4006) AM_DEVWRITE("adpcm1", seibu_adpcm_adr_w)
+	AM_RANGE(0x4005, 0x4006) AM_WRITE(seibu_adpcm_adr_1_w)
 	AM_RANGE(0x4007, 0x4007) AM_WRITE(seibu_bank_w)
-	AM_RANGE(0x4008, 0x4009) AM_DEVREADWRITE("ym1", ym2203_r, ym2203_w)
+	AM_RANGE(0x4008, 0x4008) AM_READWRITE(YM2203_status_port_0_r, YM2203_control_port_0_w)
+	AM_RANGE(0x4009, 0x4009) AM_READWRITE(YM2203_read_port_0_r, YM2203_write_port_0_w)
 	AM_RANGE(0x4010, 0x4011) AM_READ(seibu_soundlatch_r)
 	AM_RANGE(0x4012, 0x4012) AM_READ(seibu_main_data_pending_r)
 	AM_RANGE(0x4013, 0x4013) AM_READ_PORT("COIN")
 	AM_RANGE(0x4018, 0x4019) AM_WRITE(seibu_main_data_w)
-	AM_RANGE(0x401a, 0x401a) AM_DEVWRITE("adpcm1", seibu_adpcm_ctl_w)
+	AM_RANGE(0x401a, 0x401a) AM_WRITE(seibu_adpcm_ctl_1_w)
 	AM_RANGE(0x401b, 0x401b) AM_WRITE(seibu_coin_w)
-	AM_RANGE(0x6005, 0x6006) AM_DEVWRITE("adpcm2", seibu_adpcm_adr_w)
-	AM_RANGE(0x6008, 0x6009) AM_DEVREADWRITE("ym2", ym2203_r, ym2203_w)
-	AM_RANGE(0x601a, 0x601a) AM_DEVWRITE("adpcm2", seibu_adpcm_ctl_w)
+	AM_RANGE(0x6005, 0x6006) AM_WRITE(seibu_adpcm_adr_2_w)
+	AM_RANGE(0x6008, 0x6008) AM_READWRITE(YM2203_status_port_1_r, YM2203_control_port_1_w)
+	AM_RANGE(0x6009, 0x6009) AM_READWRITE(YM2203_read_port_1_r, YM2203_write_port_1_w)
+	AM_RANGE(0x601a, 0x601a) AM_WRITE(seibu_adpcm_ctl_2_w)
 	AM_RANGE(0x8000, 0xffff) AM_ROMBANK(1)
 ADDRESS_MAP_END

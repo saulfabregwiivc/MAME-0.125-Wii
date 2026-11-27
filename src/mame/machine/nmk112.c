@@ -18,12 +18,9 @@
 static UINT8 page_mask;
 
 static UINT8 current_bank[8];
-static const char *region[2];
 
-void NMK112_init(UINT8 disable_page_mask, const char *rgn0, const char *rgn1)
+void NMK112_init(UINT8 disable_page_mask)
 {
-	region[0] = rgn0;
-	region[1] = rgn1;
 	memset(current_bank, ~0, sizeof(current_bank));
 	page_mask = ~disable_page_mask;
 }
@@ -34,8 +31,8 @@ WRITE8_HANDLER( NMK112_okibank_w )
 	int banknum	=	offset & 3;
 	int paged	=	(page_mask & (1 << chip));
 
-	UINT8 *rom	=	memory_region(space->machine, region[chip]);
-	int size			=	memory_region_length(space->machine, region[chip]) - 0x40000;
+	UINT8 *rom	=	memory_region(REGION_SOUND1 + chip);
+	int size			=	memory_region_length(REGION_SOUND1 + chip) - 0x40000;
 	int bankaddr		=	(data * BANKSIZE) % size;
 
 	if (current_bank[offset] == data) return;
@@ -59,6 +56,6 @@ WRITE16_HANDLER( NMK112_okibank_lsb_w )
 {
 	if (ACCESSING_BITS_0_7)
 	{
-		NMK112_okibank_w(space, offset, data & 0xff);
+		NMK112_okibank_w(machine, offset, data & 0xff);
 	}
 }

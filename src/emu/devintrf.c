@@ -10,7 +10,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpuintrf.h"
 
 
 
@@ -21,17 +20,6 @@
 #define TEMP_STRING_POOL_ENTRIES		16
 #define MAX_STRING_LENGTH				256
 
-// ->started states
-//
-// Only 0 and 1 are externally visible in practice, making it a
-// boolean //for external users
-
-enum {
-	DEVICE_STOPPED = 0,
-	DEVICE_STARTED = 1,
-	DEVICE_STARTING = 2,
-	DEVICE_DELAYED = 3
-};
 
 
 /***************************************************************************
@@ -49,7 +37,6 @@ static int temp_string_pool_index;
 
 static void device_list_stop(running_machine *machine);
 static void device_list_reset(running_machine *machine);
-static void set_default_string(UINT32 state, char *buffer);
 
 
 
@@ -62,7 +49,7 @@ static void set_default_string(UINT32 state, char *buffer);
     a temporary string buffer
 -------------------------------------------------*/
 
-static char *get_temp_string_buffer(void)
+INLINE char *get_temp_string_buffer(void)
 {
 	char *string = &temp_string_pool[temp_string_pool_index++ % TEMP_STRING_POOL_ENTRIES][0];
 	string[0] = 0;
@@ -92,11 +79,12 @@ INLINE int device_matches_type(const device_config *device, device_type type)
     end of a device list
 -------------------------------------------------*/
 
-device_config *device_list_add(device_config **listheadptr, const device_config *owner, device_type type, const char *tag, UINT32 clock)
+device_config *device_list_add(device_config **listheadptr, device_type type, const char *tag)
 {
-	device_config **devptr, **tempdevptr;
-	device_config *device, *tempdevice;
+	device_config **devptr;
+	device_config *device;
 	UINT32 configlen;
+	deviceinfo info;
 
 	assert(listheadptr != NULL);
 	assert(type != NULL);
@@ -104,48 +92,23 @@ device_config *device_list_add(device_config **listheadptr, const device_config 
 
 	/* find the end of the list, and ensure no duplicates along the way */
 	for (devptr = listheadptr; *devptr != NULL; devptr = &(*devptr)->next)
-		if (strcmp(tag, (*devptr)->tag) == 0)
-			fatalerror("Attempted to add duplicate device: type=%s tag=%s\n", device_get_name(*devptr), tag);
+		if (type == (*devptr)->type && strcmp(tag, (*devptr)->tag) == 0)
+			fatalerror("Attempted to add duplicate device: type=%s tag=%s\n", devtype_name(type), tag);
 
 	/* get the size of the inline config */
 	configlen = (UINT32)devtype_get_info_int(type, DEVINFO_INT_INLINE_CONFIG_BYTES);
 
 	/* allocate a new device */
-	device = (device_config *)alloc_array_or_die(UINT8, sizeof(*device) + strlen(tag));
+	device = malloc_or_die(sizeof(*device) + strlen(tag) + configlen);
 
-	/* populate device relationships */
+	/* populate all fields */
 	device->next = NULL;
-	device->owner = (device_config *)owner;
-	device->typenext = NULL;
-	device->classnext = NULL;
-
-	/* populate device properties */
 	device->type = type;
-	device->devclass = (device_class)(INT32)devtype_get_info_int(type, DEVINFO_INT_CLASS);
-
-	/* populate device configuration */
-	device->clock = clock;
-	memset((void *)device->address_map, 0, sizeof(device->address_map));
-	if ((device->clock & 0xff000000) == 0xff000000)
-	{
-		assert(device->owner != NULL);
-		device->clock = device->owner->clock * ((device->clock >> 12) & 0xfff) / ((device->clock >> 0) & 0xfff);
-	}
+	device->class = devtype_get_info_int(type, DEVINFO_INT_CLASS);
 	device->static_config = NULL;
-	/* this can hold floating point values, so make sure it's aligned properly */
-	device->inline_config = (configlen == 0) ? NULL : alloc_array_or_die(UINT8, configlen);
-
-	/* ensure live fields are all cleared */
-	device->machine = NULL;
-	device->started = DEVICE_STOPPED;
+	device->inline_config = (configlen == 0) ? NULL : (device->tag + strlen(tag) + 1);
 	device->token = NULL;
-	device->tokenbytes = 0;
-	device->region = NULL;
-	device->regionbytes = 0;
-	memset((void *)device->space, 0, sizeof(device->space));
-	device->execute = NULL;
-
-	/* append the tag */
+	device->machine = NULL;
 	strcpy(device->tag, tag);
 
 	/* reset the inline_config to 0 */
@@ -153,18 +116,23 @@ device_config *device_list_add(device_config **listheadptr, const device_config 
 		memset(device->inline_config, 0, configlen);
 
 	/* fetch function pointers to the core functions */
+	info.set_info = NULL;
+	(*type)(NULL, DEVINFO_FCT_SET_INFO, &info);
+	device->set_info = info.set_info;
 
-	/* before adding us to the global list, add us to the end of the type list */
-	tempdevice = (device_config *)device_list_first(*listheadptr, type);
-	for (tempdevptr = &tempdevice; *tempdevptr != NULL; tempdevptr = &(*tempdevptr)->typenext) ;
-	*tempdevptr = device;
+	info.start = NULL;
+	(*type)(NULL, DEVINFO_FCT_START, &info);
+	device->start = info.start;
 
-	/* and to the end of the class list */
-	tempdevice = (device_config *)device_list_class_first(*listheadptr, device->devclass);
-	for (tempdevptr = &tempdevice; *tempdevptr != NULL; tempdevptr = &(*tempdevptr)->classnext) ;
-	*tempdevptr = device;
+	info.stop = NULL;
+	(*type)(NULL, DEVINFO_FCT_STOP, &info);
+	device->stop = info.stop;
 
-	/* link us to the end of the master list and return */
+	info.reset = NULL;
+	(*type)(NULL, DEVINFO_FCT_RESET, &info);
+	device->reset = info.reset;
+
+	/* link us to the end and return */
 	*devptr = device;
 	return device;
 }
@@ -175,99 +143,28 @@ device_config *device_list_add(device_config **listheadptr, const device_config 
     device list
 -------------------------------------------------*/
 
-void device_list_remove(device_config **listheadptr, const char *tag)
+void device_list_remove(device_config **listheadptr, device_type type, const char *tag)
 {
-	device_config **devptr, **tempdevptr;
-	device_config *device, *tempdevice;
+	device_config **devptr;
+	device_config *device;
 
 	assert(listheadptr != NULL);
+	assert(type != NULL);
 	assert(tag != NULL);
 
 	/* find the device in the list */
 	for (devptr = listheadptr; *devptr != NULL; devptr = &(*devptr)->next)
-		if (strcmp(tag, (*devptr)->tag) == 0)
+		if (type == (*devptr)->type && strcmp(tag, (*devptr)->tag) == 0)
 			break;
-	device = *devptr;
-	if (device == NULL)
-		fatalerror("Attempted to remove non-existant device: tag=%s\n", tag);
-
-	/* before removing us from the global list, remove us from the type list */
-	tempdevice = (device_config *)device_list_first(*listheadptr, device->type);
-	for (tempdevptr = &tempdevice; *tempdevptr != device; tempdevptr = &(*tempdevptr)->typenext) ;
-	assert(*tempdevptr == device);
-	*tempdevptr = device->typenext;
-
-	/* and from the class list */
-	tempdevice = (device_config *)device_list_class_first(*listheadptr, device->devclass);
-	for (tempdevptr = &tempdevice; *tempdevptr != device; tempdevptr = &(*tempdevptr)->classnext) ;
-	assert(*tempdevptr == device);
-	*tempdevptr = device->classnext;
+	if (*devptr == NULL)
+		fatalerror("Attempted to remove non-existant device: type=%s tag=%s\n", devtype_name(type), tag);
 
 	/* remove the device from the list */
+	device = *devptr;
 	*devptr = device->next;
 
 	/* free the device object */
 	free(device);
-}
-
-
-/*-------------------------------------------------
-    device_build_tag - build a tag that combines
-    the device's name and the given tag
--------------------------------------------------*/
-
-const char *device_build_tag(astring *dest, const device_config *device, const char *tag)
-{
-	if (device != NULL)
-	{
-		astring_cpyc(dest, device->tag);
-		astring_catc(dest, ":");
-		astring_catc(dest, tag);
-	}
-	else
-		astring_cpyc(dest, tag);
-	return astring_c(dest);
-}
-
-
-/*-------------------------------------------------
-    device_inherit_tag - build a tag with the same
-    device prefix as the source tag
--------------------------------------------------*/
-
-const char *device_inherit_tag(astring *dest, const char *sourcetag, const char *tag)
-{
-	const char *divider = strrchr(sourcetag, ':');
-	if (divider != NULL)
-	{
-		astring_cpych(dest, sourcetag, divider + 1 - sourcetag);
-		astring_catc(dest, tag);
-	}
-	else
-		astring_cpyc(dest, tag);
-	return astring_c(dest);
-}
-
-
-/*-------------------------------------------------
-    device_get_contract - find a given contract
-    on a device
--------------------------------------------------*/
-
-const device_contract *device_get_contract(const device_config *device, const char *name)
-{
-	const device_contract *contract = (const device_contract *)device_get_info_ptr(device, DEVINFO_PTR_CONTRACT_LIST);
-
-	/* if no contracts, obviously we don't have it */
-	if (contract == NULL)
-		return NULL;
-
-	/* scan forward through the array looking for a match */
-	for ( ; contract->name != NULL; contract++)
-		if (strcmp(name, contract->name) == 0)
-			return contract;
-
-	return NULL;
 }
 
 
@@ -287,20 +184,11 @@ int device_list_items(const device_config *listhead, device_type type)
 	const device_config *curdev;
 	int count = 0;
 
-	/* locate all devices */
-	if (type == DEVICE_TYPE_WILDCARD)
-	{
-		for (curdev = listhead; curdev != NULL; curdev = curdev->next)
-			count++;
-	}
+	assert(type != NULL);
 
-	/* locate all devices of a given type */
-	else
-	{
-		for (curdev = listhead; curdev != NULL && curdev->type != type; curdev = curdev->next) ;
-		for ( ; curdev != NULL; curdev = curdev->typenext)
-			count++;
-	}
+	/* locate all devices */
+	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+		count += device_matches_type(curdev, type);
 
 	return count;
 }
@@ -316,13 +204,12 @@ const device_config *device_list_first(const device_config *listhead, device_typ
 {
 	const device_config *curdev;
 
-	/* first of any device type */
-	if (type == DEVICE_TYPE_WILDCARD)
-		return listhead;
+	/* scan forward starting with the list head */
+	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+		if (device_matches_type(curdev, type))
+			return curdev;
 
-	/* first of a given type */
-	for (curdev = listhead; curdev != NULL && curdev->type != type; curdev = curdev->next) ;
-	return curdev;
+	return NULL;
 }
 
 
@@ -334,51 +221,37 @@ const device_config *device_list_first(const device_config *listhead, device_typ
 
 const device_config *device_list_next(const device_config *prevdevice, device_type type)
 {
-	assert(prevdevice != NULL);
-	return (type == DEVICE_TYPE_WILDCARD) ? prevdevice->next : prevdevice->typenext;
-}
-
-
-/*-------------------------------------------------
-    device_list_find_by_tag - retrieve a device
-    configuration based on a type and tag;
-    DEVICE_TYPE_WILDCARD is allowed
--------------------------------------------------*/
-
-const device_config *device_list_find_by_tag(const device_config *listhead, const char *tag)
-{
 	const device_config *curdev;
 
-	assert(tag != NULL);
+	assert(prevdevice != NULL);
 
-	/* locate among all devices */
-	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
-		if (strcmp(tag, curdev->tag) == 0)
+	/* scan forward starting with the item after the previous one */
+	for (curdev = prevdevice->next; curdev != NULL; curdev = curdev->next)
+		if (device_matches_type(curdev, type))
 			return curdev;
 
-	/* fail */
 	return NULL;
 }
 
 
 /*-------------------------------------------------
-    device_find_child_by_tag - retrieve a child
-    device configuration based on a tag
+    device_list_find_by_tag - retrieve a device
+    configuration based on a type and tag
 -------------------------------------------------*/
 
-const device_config *device_find_child_by_tag(const device_config *owner, const char *tag)
+const device_config *device_list_find_by_tag(const device_config *listhead, device_type type, const char *tag)
 {
-	astring *tempstring;
-	const device_config *child;
+	const device_config *curdev;
 
-	assert(owner != NULL);
 	assert(tag != NULL);
 
-	tempstring = astring_alloc();
-	child = device_list_find_by_tag(owner->machine->config->devicelist, device_build_tag(tempstring, owner, tag));
-	astring_free(tempstring);
+	/* find the device in the list */
+	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+		if (device_matches_type(curdev, type) && strcmp(tag, curdev->tag) == 0)
+			return curdev;
 
-	return child;
+	/* fail */
+	return NULL;
 }
 
 
@@ -393,30 +266,17 @@ int device_list_index(const device_config *listhead, device_type type, const cha
 	const device_config *curdev;
 	int index = 0;
 
+	assert(type != NULL);
 	assert(tag != NULL);
 
-	/* locate among all devices */
-	if (type == DEVICE_TYPE_WILDCARD)
-	{
-		for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+	/* locate all devices */
+	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+		if (device_matches_type(curdev, type))
 		{
 			if (strcmp(tag, curdev->tag) == 0)
 				return index;
 			index++;
 		}
-	}
-
-	/* locate among all devices of a given type */
-	else
-	{
-		for (curdev = listhead; curdev != NULL && curdev->type != type; curdev = curdev->next) ;
-		for ( ; curdev != NULL; curdev = curdev->typenext)
-		{
-			if (strcmp(tag, curdev->tag) == 0)
-				return index;
-			index++;
-		}
-	}
 
 	return -1;
 }
@@ -431,22 +291,13 @@ const device_config *device_list_find_by_index(const device_config *listhead, de
 {
 	const device_config *curdev;
 
-	/* locate among all devices */
-	if (type == DEVICE_TYPE_WILDCARD)
-	{
-		for (curdev = listhead; curdev != NULL; curdev = curdev->next)
-			if (index-- == 0)
-				return curdev;
-	}
+	assert(type != NULL);
+	assert(index >= 0);
 
-	/* locate among all devices of a given type */
-	else
-	{
-		for (curdev = listhead; curdev != NULL && curdev->type != type; curdev = curdev->next) ;
-		for ( ; curdev != NULL; curdev = curdev->typenext)
-			if (index-- == 0)
-				return curdev;
-	}
+	/* find the device in the list */
+	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+		if (device_matches_type(curdev, type) && index-- == 0)
+			return curdev;
 
 	/* fail */
 	return NULL;
@@ -463,15 +314,14 @@ const device_config *device_list_find_by_index(const device_config *listhead, de
     items of a given class
 -------------------------------------------------*/
 
-int device_list_class_items(const device_config *listhead, device_class devclass)
+int device_list_class_items(const device_config *listhead, device_class class)
 {
 	const device_config *curdev;
 	int count = 0;
 
-	/* locate all devices of a given class */
-	for (curdev = listhead; curdev != NULL && curdev->devclass != devclass; curdev = curdev->next) ;
-	for ( ; curdev != NULL; curdev = curdev->classnext)
-		count++;
+	/* locate all devices */
+	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+		count += (curdev->class == class);
 
 	return count;
 }
@@ -482,13 +332,16 @@ int device_list_class_items(const device_config *listhead, device_class devclass
     device in the list of a given class
 -------------------------------------------------*/
 
-const device_config *device_list_class_first(const device_config *listhead, device_class devclass)
+const device_config *device_list_class_first(const device_config *listhead, device_class class)
 {
 	const device_config *curdev;
 
-	/* first of a given class */
-	for (curdev = listhead; curdev != NULL && curdev->devclass != devclass; curdev = curdev->next) ;
-	return curdev;
+	/* scan forward starting with the list head */
+	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+		if (curdev->class == class)
+			return curdev;
+
+	return NULL;
 }
 
 
@@ -497,10 +350,39 @@ const device_config *device_list_class_first(const device_config *listhead, devi
     device in the list of a given class
 -------------------------------------------------*/
 
-const device_config *device_list_class_next(const device_config *prevdevice, device_class devclass)
+const device_config *device_list_class_next(const device_config *prevdevice, device_class class)
 {
+	const device_config *curdev;
+
 	assert(prevdevice != NULL);
-	return prevdevice->classnext;
+
+	/* scan forward starting with the item after the previous one */
+	for (curdev = prevdevice->next; curdev != NULL; curdev = curdev->next)
+		if (curdev->class == class)
+			return curdev;
+
+	return NULL;
+}
+
+
+/*-------------------------------------------------
+    device_list_class_find_by_tag - retrieve a
+    device configuration based on a class and tag
+-------------------------------------------------*/
+
+const device_config *device_list_class_find_by_tag(const device_config *listhead, device_class class, const char *tag)
+{
+	const device_config *curdev;
+
+	assert(tag != NULL);
+
+	/* find the device in the list */
+	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+		if (curdev->class == class && strcmp(tag, curdev->tag) == 0)
+			return curdev;
+
+	/* fail */
+	return NULL;
 }
 
 
@@ -509,21 +391,21 @@ const device_config *device_list_class_next(const device_config *prevdevice, dev
     device based on its class and tag
 -------------------------------------------------*/
 
-int device_list_class_index(const device_config *listhead, device_class devclass, const char *tag)
+int device_list_class_index(const device_config *listhead, device_class class, const char *tag)
 {
 	const device_config *curdev;
 	int index = 0;
 
 	assert(tag != NULL);
 
-	/* locate among all devices of a given class */
-	for (curdev = listhead; curdev != NULL && curdev->devclass != devclass; curdev = curdev->next) ;
-	for ( ; curdev != NULL; curdev = curdev->classnext)
-	{
-		if (strcmp(tag, curdev->tag) == 0)
-			return index;
-		index++;
-	}
+	/* locate all devices */
+	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+		if (curdev->class == class)
+		{
+			if (strcmp(tag, curdev->tag) == 0)
+				return index;
+			index++;
+		}
 
 	return -1;
 }
@@ -535,14 +417,15 @@ int device_list_class_index(const device_config *listhead, device_class devclass
     index
 -------------------------------------------------*/
 
-const device_config *device_list_class_find_by_index(const device_config *listhead, device_class devclass, int index)
+const device_config *device_list_class_find_by_index(const device_config *listhead, device_class class, int index)
 {
 	const device_config *curdev;
 
-	/* locate among all devices of a given class */
-	for (curdev = listhead; curdev != NULL && curdev->devclass != devclass; curdev = curdev->next) ;
-	for ( ; curdev != NULL; curdev = curdev->classnext)
-		if (index-- == 0)
+	assert(index >= 0);
+
+	/* find the device in the list */
+	for (curdev = listhead; curdev != NULL; curdev = curdev->next)
+		if (curdev->class == class && index-- == 0)
 			return curdev;
 
 	/* fail */
@@ -556,23 +439,6 @@ const device_config *device_list_class_find_by_index(const device_config *listhe
 ***************************************************************************/
 
 /*-------------------------------------------------
-    device_list_attach_machine - "attach" a
-    running_machine to its list of devices
--------------------------------------------------*/
-
-void device_list_attach_machine(running_machine *machine)
-{
-	device_config *device;
-
-	assert(machine != NULL);
-
-	/* iterate over devices and assign the machine to them */
-	for (device = (device_config *)machine->config->devicelist; device != NULL; device = device->next)
-		device->machine = machine;
-}
-
-
-/*-------------------------------------------------
     device_list_start - start the configured list
     of devices for a machine
 -------------------------------------------------*/
@@ -580,8 +446,6 @@ void device_list_attach_machine(running_machine *machine)
 void device_list_start(running_machine *machine)
 {
 	device_config *device;
-	int numstarted = 0;
-	int devcount = 0;
 
 	assert(machine != NULL);
 
@@ -589,78 +453,28 @@ void device_list_start(running_machine *machine)
 	add_reset_callback(machine, device_list_reset);
 	add_exit_callback(machine, device_list_stop);
 
-	/* iterate over devices and allocate memory for them */
+	/* iterate over devices and start them */
 	for (device = (device_config *)machine->config->devicelist; device != NULL; device = device->next)
 	{
-		int spacenum;
+		UINT32 tokenlen;
 
-		assert(!device->started);
-		assert(device->machine == machine);
 		assert(device->token == NULL);
 		assert(device->type != NULL);
+		assert(device->start != NULL);
 
-		devcount++;
-
-		/* get the size of the token data; we do it directly because we can't call device_get_info_* with no token */
-		device->tokenbytes = device_get_info_int(device, DEVINFO_INT_TOKEN_BYTES);
-		if (device->tokenbytes == 0)
-			fatalerror("Device %s specifies a 0 token length!\n", device_get_name(device));
+		/* get the size of the token data */
+		tokenlen = (UINT32)devtype_get_info_int(device->type, DEVINFO_INT_TOKEN_BYTES);
+		if (tokenlen == 0)
+			fatalerror("Device %s specifies a 0 token length!\n", devtype_name(device->type));
 
 		/* allocate memory for the token */
-		device->token = alloc_array_clear_or_die(UINT8, device->tokenbytes);
+		device->token = malloc_or_die(tokenlen);
+		memset(device->token, 0, tokenlen);
 
-		/* fill in the remaining runtime fields */
-		device->region = memory_region(machine, device->tag);
-		device->regionbytes = memory_region_length(machine, device->tag);
-		for (spacenum = 0; spacenum < ADDRESS_SPACES; spacenum++)
-			device->space[spacenum] = memory_find_address_space(device, spacenum);
-		device->execute = (device_execute_func)device_get_info_fct(device, DEVINFO_FCT_EXECUTE);
+		/* call the start function */
+		device->machine = machine;
+		(*device->start)(device);
 	}
-
-	/* iterate until we've started everything */
-	while (numstarted < devcount)
-	{
-		int prevstarted = numstarted;
-
-		/* iterate over devices and start them */
-		for (device = (device_config *)machine->config->devicelist; device != NULL; device = device->next)
-		{
-			device_start_func start = (device_start_func)device_get_info_fct(device, DEVINFO_FCT_START);
-			assert(start != NULL);
-
-			if (!device->started)
-			{
-				device->started = DEVICE_STARTING;
-				(*start)(device);
-
-				/* if the start was delayed, move back to the stopped state, otherwise count it */
-				if (device->started == DEVICE_DELAYED)
-					device->started = DEVICE_STOPPED;
-				else
-				{
-					device->started = DEVICE_STARTED;
-					numstarted++;
-				}
-			}
-		}
-
-		/* if we didn't start anything new, we're in trouble */
-		if (numstarted == prevstarted)
-			fatalerror("Circular dependency in device startup; unable to start %d/%d devices\n", devcount - numstarted, devcount);
-	}
-}
-
-
-/*-------------------------------------------------
-    device_delay_init - delay the startup of a
-    given device for dependency reasons
--------------------------------------------------*/
-
-void device_delay_init(const device_config *device)
-{
-	if (device->started != DEVICE_STARTING && device->started != DEVICE_DELAYED)
-		fatalerror("Error: Calling device_delay_init on a device not in the process of starting.");
-	((device_config *)device)->started = DEVICE_DELAYED;
 }
 
 
@@ -678,25 +492,18 @@ static void device_list_stop(running_machine *machine)
 	/* iterate over devices and stop them */
 	for (device = (device_config *)machine->config->devicelist; device != NULL; device = device->next)
 	{
-		device_stop_func stop = (device_stop_func)device_get_info_fct(device, DEVINFO_FCT_STOP);
-
 		assert(device->token != NULL);
 		assert(device->type != NULL);
 
 		/* if we have a stop function, call it */
-		if (stop != NULL)
-			(*stop)(device);
+		if (device->stop != NULL)
+			(*device->stop)(device);
 
 		/* free allocated memory for the token */
 		if (device->token != NULL)
 			free(device->token);
-
-		/* reset all runtime fields */
 		device->token = NULL;
-		device->tokenbytes = 0;
 		device->machine = NULL;
-		device->region = NULL;
-		device->regionbytes = 0;
 	}
 }
 
@@ -725,30 +532,28 @@ static void device_list_reset(running_machine *machine)
 
 void device_reset(const device_config *device)
 {
-	device_reset_func reset;
-
 	assert(device != NULL);
 	assert(device->token != NULL);
 	assert(device->type != NULL);
 
 	/* if we have a reset function, call it */
-	reset = (device_reset_func)device_get_info_fct(device, DEVINFO_FCT_RESET);
-	if (reset != NULL)
-		(*reset)(device);
+	if (device->reset != NULL)
+		(*device->reset)(device);
 }
 
 
-/*-------------------------------------------------
-    device_set_clock - change the clock on a
-    device
--------------------------------------------------*/
-
-void device_set_clock(const device_config *device, UINT32 clock)
+void devtag_reset(running_machine *machine, device_type type, const char *tag)
 {
-	device_config *devicerw = (device_config *)device;
+	const device_config *device;
 
-	/* not much for now */
-	devicerw->clock = clock;
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("devtag_reset failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	device_reset(device);
 }
 
 
@@ -756,6 +561,68 @@ void device_set_clock(const device_config *device, UINT32 clock)
 /***************************************************************************
     DEVICE INFORMATION GETTERS
 ***************************************************************************/
+
+/*-------------------------------------------------
+    devtag_get_token - return the token associated
+    with an allocated device
+-------------------------------------------------*/
+
+void *devtag_get_token(running_machine *machine, device_type type, const char *tag)
+{
+	const device_config *device;
+
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("devtag_get_token failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	return device->token;
+}
+
+
+/*-------------------------------------------------
+    devtag_get_static_config - return a pointer to
+    the static configuration for a device based on
+    type and tag
+-------------------------------------------------*/
+
+const void *devtag_get_static_config(running_machine *machine, device_type type, const char *tag)
+{
+	const device_config *device;
+
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("devtag_get_static_config failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	return device->static_config;
+}
+
+
+/*-------------------------------------------------
+    devtag_get_inline_config - return a pointer to
+    the inline configuration for a device based on
+    type and tag
+-------------------------------------------------*/
+
+const void *devtag_get_inline_config(running_machine *machine, device_type type, const char *tag)
+{
+	const device_config *device;
+
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("devtag_get_inline_config failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	return device->inline_config;
+}
+
 
 /*-------------------------------------------------
     device_get_info_int - return an integer state
@@ -767,6 +634,7 @@ INT64 device_get_info_int(const device_config *device, UINT32 state)
 	deviceinfo info;
 
 	assert(device != NULL);
+	assert(device->token != NULL);
 	assert(device->type != NULL);
 	assert(state >= DEVINFO_INT_FIRST && state <= DEVINFO_INT_LAST);
 
@@ -774,6 +642,22 @@ INT64 device_get_info_int(const device_config *device, UINT32 state)
 	info.i = 0;
 	(*device->type)(device, state, &info);
 	return info.i;
+}
+
+
+INT64 devtag_get_info_int(running_machine *machine, device_type type, const char *tag, UINT32 state)
+{
+	const device_config *device;
+
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+	assert(state >= DEVINFO_INT_FIRST && state <= DEVINFO_INT_LAST);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("devtag_get_info_int failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	return device_get_info_int(device, state);
 }
 
 
@@ -787,6 +671,7 @@ void *device_get_info_ptr(const device_config *device, UINT32 state)
 	deviceinfo info;
 
 	assert(device != NULL);
+	assert(device->token != NULL);
 	assert(device->type != NULL);
 	assert(state >= DEVINFO_PTR_FIRST && state <= DEVINFO_PTR_LAST);
 
@@ -794,6 +679,22 @@ void *device_get_info_ptr(const device_config *device, UINT32 state)
 	info.p = NULL;
 	(*device->type)(device, state, &info);
 	return info.p;
+}
+
+
+void *devtag_get_info_ptr(running_machine *machine, device_type type, const char *tag, UINT32 state)
+{
+	const device_config *device;
+
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+	assert(state >= DEVINFO_INT_FIRST && state <= DEVINFO_INT_LAST);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("devtag_get_info_ptr failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	return device_get_info_ptr(device, state);
 }
 
 
@@ -807,6 +708,7 @@ genf *device_get_info_fct(const device_config *device, UINT32 state)
 	deviceinfo info;
 
 	assert(device != NULL);
+	assert(device->token != NULL);
 	assert(device->type != NULL);
 	assert(state >= DEVINFO_FCT_FIRST && state <= DEVINFO_FCT_LAST);
 
@@ -814,6 +716,22 @@ genf *device_get_info_fct(const device_config *device, UINT32 state)
 	info.f = 0;
 	(*device->type)(device, state, &info);
 	return info.f;
+}
+
+
+genf *devtag_get_info_fct(running_machine *machine, device_type type, const char *tag, UINT32 state)
+{
+	const device_config *device;
+
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+	assert(state >= DEVINFO_INT_FIRST && state <= DEVINFO_INT_LAST);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("device_get_info_fct failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	return device_get_info_fct(device, state);
 }
 
 
@@ -827,15 +745,30 @@ const char *device_get_info_string(const device_config *device, UINT32 state)
 	deviceinfo info;
 
 	assert(device != NULL);
+	assert(device->token != NULL);
 	assert(device->type != NULL);
 	assert(state >= DEVINFO_STR_FIRST && state <= DEVINFO_STR_LAST);
 
 	/* retrieve the value */
 	info.s = get_temp_string_buffer();
 	(*device->type)(device, state, &info);
-	if (info.s[0] == 0)
-		set_default_string(state, info.s);
 	return info.s;
+}
+
+
+const char *devtag_get_info_string(running_machine *machine, device_type type, const char *tag, UINT32 state)
+{
+	const device_config *device;
+
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+	assert(state >= DEVINFO_INT_FIRST && state <= DEVINFO_INT_LAST);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("device_get_info_string failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	return device_get_info_string(device, state);
 }
 
 
@@ -865,26 +798,6 @@ INT64 devtype_get_info_int(device_type type, UINT32 state)
 
 
 /*-------------------------------------------------
-    devtype_get_info_int - return a function
-    pointer from a device type (does not need to
-    be allocated)
--------------------------------------------------*/
-
-genf *devtype_get_info_fct(device_type type, UINT32 state)
-{
-	deviceinfo info;
-
-	assert(type != NULL);
-	assert(state >= DEVINFO_FCT_FIRST && state <= DEVINFO_FCT_LAST);
-
-	/* retrieve the value */
-	info.f = 0;
-	(*type)(NULL, state, &info);
-	return info.f;
-}
-
-
-/*-------------------------------------------------
     devtype_get_info_string - return a string value
     from a device type (does not need to be
     allocated)
@@ -900,30 +813,118 @@ const char *devtype_get_info_string(device_type type, UINT32 state)
 	/* retrieve the value */
 	info.s = get_temp_string_buffer();
 	(*type)(NULL, state, &info);
-	if (info.s[0] == 0)
-		set_default_string(state, info.s);
 	return info.s;
 }
 
 
 
 /***************************************************************************
-    DEFAULT HANDLERS
+    DEVICE INFORMATION SETTERS
 ***************************************************************************/
 
 /*-------------------------------------------------
-    set_default_string - compute a default string
-    if none is provided
+    device_set_info_int - set an integer state
+    value for an allocated device
 -------------------------------------------------*/
 
-static void set_default_string(UINT32 state, char *buffer)
+void device_set_info_int(const device_config *device, UINT32 state, INT64 data)
 {
-	switch (state)
-	{
-		case DEVINFO_STR_NAME:			strcpy(buffer, "Custom");						break;
-		case DEVINFO_STR_FAMILY:		strcpy(buffer, "Custom");						break;
-		case DEVINFO_STR_VERSION:		strcpy(buffer, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:	strcpy(buffer, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:		strcpy(buffer, "Copyright Nicola Salmoria and the MAME Team"); break;
-	}
+	deviceinfo info;
+
+	assert(device != NULL);
+	assert(device->token != NULL);
+	assert(device->type != NULL);
+	assert(state >= DEVINFO_INT_FIRST && state <= DEVINFO_INT_LAST);
+
+	/* set the value */
+	info.i = data;
+	(*device->set_info)(device, state, &info);
+}
+
+
+void devtag_set_info_int(running_machine *machine, device_type type, const char *tag, UINT32 state, INT64 data)
+{
+	const device_config *device;
+
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+	assert(state >= DEVINFO_INT_FIRST && state <= DEVINFO_INT_LAST);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("devtag_set_info_int failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	device_set_info_int(device, state, data);
+}
+
+
+/*-------------------------------------------------
+    device_set_info_ptr - set a pointer state
+    value for an allocated device
+-------------------------------------------------*/
+
+void device_set_info_ptr(const device_config *device, UINT32 state, void *data)
+{
+	deviceinfo info;
+
+	assert(device != NULL);
+	assert(device->token != NULL);
+	assert(device->type != NULL);
+	assert(state >= DEVINFO_PTR_FIRST && state <= DEVINFO_PTR_LAST);
+
+	/* set the value */
+	info.p = data;
+	(*device->set_info)(device, state, &info);
+}
+
+
+void devtag_set_info_ptr(running_machine *machine, device_type type, const char *tag, UINT32 state, void *data)
+{
+	const device_config *device;
+
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+	assert(state >= DEVINFO_INT_FIRST && state <= DEVINFO_INT_LAST);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("devtag_set_info_ptr failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	device_set_info_ptr(device, state, data);
+}
+
+
+/*-------------------------------------------------
+    device_set_info_fct - set a function pointer
+    state value for an allocated device
+-------------------------------------------------*/
+
+void device_set_info_fct(const device_config *device, UINT32 state, genf *data)
+{
+	deviceinfo info;
+
+	assert(device != NULL);
+	assert(device->token != NULL);
+	assert(device->type != NULL);
+	assert(state >= DEVINFO_FCT_FIRST && state <= DEVINFO_FCT_LAST);
+
+	/* set the value */
+	info.f = data;
+	(*device->set_info)(device, state, &info);
+}
+
+
+void devtag_set_info_fct(running_machine *machine, device_type type, const char *tag, UINT32 state, genf *data)
+{
+	const device_config *device;
+
+	assert(machine != NULL);
+	assert(type != NULL);
+	assert(tag != NULL);
+	assert(state >= DEVINFO_INT_FIRST && state <= DEVINFO_INT_LAST);
+
+	device = device_list_find_by_tag(machine->config->devicelist, type, tag);
+	if (device == NULL)
+		fatalerror("devtag_set_info_fct failed to find device: type=%s tag=%s\n", devtype_name(type), tag);
+	device_set_info_fct(device, state, data);
 }

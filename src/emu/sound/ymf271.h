@@ -1,22 +1,17 @@
-#pragma once
+#ifndef _YMF271_H_
+#define _YMF271_H_
 
-#ifndef __YMF271_H__
-#define __YMF271_H__
-
-#include "devcb.h"
-
-typedef struct _ymf271_interface ymf271_interface;
-struct _ymf271_interface
+struct YMF271interface
 {
-	devcb_read8 ext_read;		/* external memory read */
-	devcb_write8 ext_write;	/* external memory write */
-	void (*irq_callback)(const device_config *device, int state);	/* irq callback */
+	int region;			/* memory region of sample ROMs */
+	read8_machine_func ext_read;		/* external memory read */
+	write8_machine_func ext_write;	/* external memory write */
+	void (*irq_callback)(int state);	/* irq callback */
 };
 
-READ8_DEVICE_HANDLER( ymf271_r );
-WRITE8_DEVICE_HANDLER( ymf271_w );
+READ8_HANDLER( YMF271_0_r );
+WRITE8_HANDLER( YMF271_0_w );
+READ8_HANDLER( YMF271_1_r );
+WRITE8_HANDLER( YMF271_1_w );
 
-DEVICE_GET_INFO( ymf271 );
-#define SOUND_YMF271 DEVICE_GET_INFO_NAME( ymf271 )
-
-#endif /* __YMF271_H__ */
+#endif

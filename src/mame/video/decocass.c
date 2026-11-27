@@ -35,6 +35,11 @@ size_t decocass_objectram_size;
 
 static tilemap *fg_tilemap, *bg_tilemap_l, *bg_tilemap_r;
 
+static char *sprite_dirty;
+static char *char_dirty;
+static char *tile_dirty;
+static char object_dirty;
+
 static rectangle bg_tilemap_l_clip;
 static rectangle bg_tilemap_r_clip;
 
@@ -76,20 +81,20 @@ static const UINT32 tile_offset[32*32] = {
 /********************************************
     state saving setup
  ********************************************/
-void decocass_video_state_save_init(running_machine *machine)
+void decocass_video_state_save_init(void)
 {
-	state_save_register_global(machine, watchdog_count);
-	state_save_register_global(machine, watchdog_flip);
-	state_save_register_global(machine, color_missiles);
-	state_save_register_global(machine, color_center_bot);
-	state_save_register_global(machine, mode_set);
-	state_save_register_global(machine, back_h_shift);
-	state_save_register_global(machine, back_vl_shift);
-	state_save_register_global(machine, back_vr_shift);
-	state_save_register_global(machine, part_h_shift);
-	state_save_register_global(machine, part_v_shift);
-	state_save_register_global(machine, center_h_shift_space);
-	state_save_register_global(machine, center_v_shift);
+	state_save_register_global(watchdog_count);
+	state_save_register_global(watchdog_flip);
+	state_save_register_global(color_missiles);
+	state_save_register_global(color_center_bot);
+	state_save_register_global(mode_set);
+	state_save_register_global(back_h_shift);
+	state_save_register_global(back_vl_shift);
+	state_save_register_global(back_vr_shift);
+	state_save_register_global(part_h_shift);
+	state_save_register_global(part_v_shift);
+	state_save_register_global(center_h_shift_space);
+	state_save_register_global(center_v_shift);
 }
 
 /********************************************
@@ -159,10 +164,10 @@ static void draw_object(running_machine* machine, bitmap_t *bitmap, const rectan
 	else
 		sx = 91 - (part_h_shift & 0x7f);
 
-	drawgfx_transpen(bitmap, cliprect, machine->gfx[3], 0, color, 0, 0, sx + 64, sy, 0);
-	drawgfx_transpen(bitmap, cliprect, machine->gfx[3], 1, color, 0, 0, sx, sy, 0);
-	drawgfx_transpen(bitmap, cliprect, machine->gfx[3], 0, color, 0, 1, sx + 64, sy - 64, 0);
-	drawgfx_transpen(bitmap, cliprect, machine->gfx[3], 1, color, 0, 1, sx, sy - 64, 0);
+	drawgfx(bitmap, machine->gfx[3], 0, color, 0, 0, sx + 64, sy, cliprect, TRANSPARENCY_PEN, 0);
+	drawgfx(bitmap, machine->gfx[3], 1, color, 0, 0, sx, sy, cliprect, TRANSPARENCY_PEN, 0);
+	drawgfx(bitmap, machine->gfx[3], 0, color, 0, 1, sx + 64, sy - 64, cliprect, TRANSPARENCY_PEN, 0);
+	drawgfx(bitmap, machine->gfx[3], 1, color, 0, 1, sx, sy - 64, cliprect, TRANSPARENCY_PEN, 0);
 }
 
 static void draw_center(bitmap_t *bitmap, const rectangle *cliprect)
@@ -203,16 +208,18 @@ WRITE8_HANDLER( decocass_paletteram_w )
      * (ME/ input on 1st paletteram, inverter -> ME/ on 2nd)
      */
 	offset = (offset & 31) ^ 16;
-	colortable_palette_set_color(space->machine->colortable, offset, MAKE_RGB(pal3bit(~data >> 0), pal3bit(~data >> 3), pal2bit(~data >> 6)));
+	colortable_palette_set_color(machine->colortable, offset, MAKE_RGB(pal3bit(~data >> 0), pal3bit(~data >> 3), pal2bit(~data >> 6)));
 }
 
 WRITE8_HANDLER( decocass_charram_w )
 {
+	if (data == decocass_charram[offset])
+		return;
 	decocass_charram[offset] = data;
 	/* dirty sprite */
-	gfx_element_mark_dirty(space->machine->gfx[1], (offset >> 5) & 255);
+	sprite_dirty[(offset >> 5) & 255] = 1;
 	/* dirty char */
-	gfx_element_mark_dirty(space->machine->gfx[0], (offset >> 3) & 1023);
+	char_dirty[(offset >> 3) & 1023] = 1;
 }
 
 
@@ -238,9 +245,11 @@ static void mark_bg_tile_dirty(offs_t offset)
 
 WRITE8_HANDLER( decocass_tileram_w )
 {
+	if (data == decocass_tileram[offset])
+		return;
 	decocass_tileram[offset] = data;
 	/* dirty tile (64 bytes per tile) */
-	gfx_element_mark_dirty(space->machine->gfx[2], (offset / 64) & 15);
+	tile_dirty[(offset / 64) & 15] = 1;
 	/* first 1KB of tile RAM is shared with tilemap RAM */
 	if (offset < decocass_bgvideoram_size)
 		mark_bg_tile_dirty( offset );
@@ -248,14 +257,17 @@ WRITE8_HANDLER( decocass_tileram_w )
 
 WRITE8_HANDLER( decocass_objectram_w )
 {
+	if (data == decocass_objectram[offset])
+		return;
 	decocass_objectram[offset] = data;
 	/* dirty the object */
-	gfx_element_mark_dirty(space->machine->gfx[3], 0);
-	gfx_element_mark_dirty(space->machine->gfx[3], 1);
+	object_dirty = 1;
 }
 
 WRITE8_HANDLER( decocass_bgvideoram_w )
 {
+	if (data == decocass_bgvideoram[offset])
+		return;
 	decocass_bgvideoram[offset] = data;
 	mark_bg_tile_dirty( offset );
 }
@@ -415,7 +427,7 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap, const recta
 		flipx = sprite_ram[offs + 0] & 0x04;
 		flipy = sprite_ram[offs + 0] & 0x02;
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy + sprite_y_adjust_flip_screen;
@@ -426,25 +438,27 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap, const recta
 
 		sy -= sprite_y_adjust;
 
-		drawgfx_transpen(bitmap,cliprect, machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				sprite_ram[offs + interleave],
 				color,
 				flipx,flipy,
-				sx,sy, 0);
+				sx,sy,
+				cliprect, TRANSPARENCY_PEN, 0);
 
-		sy += (flip_screen_get(machine) ? -256 : 256);
+		sy += (flip_screen_get() ? -256 : 256);
 
 		// Wrap around
-		drawgfx_transpen(bitmap,cliprect, machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				sprite_ram[offs + interleave],
 				color,
 				flipx,flipy,
-				sx,sy, 0);
+				sx,sy,
+				cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
 
-static void draw_missiles(running_machine *machine,bitmap_t *bitmap, const rectangle *cliprect,
+static void draw_missiles(bitmap_t *bitmap, const rectangle *cliprect,
 						int missile_y_adjust, int missile_y_adjust_flip_screen,
 						UINT8 *missile_ram, int interleave)
 {
@@ -458,7 +472,7 @@ static void draw_missiles(running_machine *machine,bitmap_t *bitmap, const recta
 
 		sy = 255 - missile_ram[offs + 0*interleave];
 		sx = 255 - missile_ram[offs + 2*interleave];
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy + missile_y_adjust_flip_screen;
@@ -474,7 +488,7 @@ static void draw_missiles(running_machine *machine,bitmap_t *bitmap, const recta
 
 		sy = 255 - missile_ram[offs + 1*interleave];
 		sx = 255 - missile_ram[offs + 3*interleave];
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy + missile_y_adjust_flip_screen;
@@ -491,34 +505,101 @@ static void draw_missiles(running_machine *machine,bitmap_t *bitmap, const recta
 }
 
 
+static void decode_modified(running_machine* machine, UINT8 *sprite_ram, int interleave)
+{
+	int i,offs;
+
+	/* decode dirty characters */
+	for (offs = decocass_fgvideoram_size - 1;offs >= 0;offs--)
+	{
+		int code;
+
+		code = decocass_fgvideoram[offs] + 256 * (decocass_colorram[offs] & 3);
+
+		switch (char_dirty[code])
+		{
+		case 1:
+			decodechar(machine->gfx[0],code,decocass_charram);
+			char_dirty[code] = 2;
+			/* fall through */
+		case 2:
+			tilemap_mark_tile_dirty(fg_tilemap, offs);
+			break;
+		default:
+			break;
+		}
+	}
+
+	for (i = 0; i < 1024; i++)
+	{
+		if (char_dirty[i] == 2)
+			char_dirty[i] = 0;
+	}
+
+	/* decode dirty sprites */
+	for (i = 0, offs = 0;i < 8; i++, offs += 4*interleave)
+	{
+		int code;
+
+		code  = sprite_ram[offs + interleave];
+		if (sprite_dirty[code])
+		{
+			sprite_dirty[code] = 0;
+
+			decodechar(machine->gfx[1],code,decocass_charram);
+		}
+	}
+
+	/* decode dirty tiles */
+	for (offs = 0; offs < decocass_bgvideoram_size; offs++)
+	{
+		int code = (decocass_tileram[offs] >> 4) & 15;
+
+		if (tile_dirty[code])
+		{
+			tile_dirty[code] = 0;
+
+			decodechar(machine->gfx[2],code,decocass_tileram);
+
+			/* mark all visible tiles dirty */
+			for (i = offs; i < decocass_bgvideoram_size; i++)
+				if (code == ((decocass_tileram[i] >> 4) & 15))
+					mark_bg_tile_dirty(i);
+		}
+	}
+
+	/* decode object if it is dirty */
+	if (object_dirty)
+	{
+		decodechar(machine->gfx[3], 0, decocass_objectram);
+		decodechar(machine->gfx[3], 1, decocass_objectram);
+		object_dirty = 0;
+	}
+}
+
 VIDEO_START( decocass )
 {
-	bg_tilemap_l = tilemap_create( machine, get_bg_l_tile_info, bgvideoram_scan_cols,  16, 16, 32, 32 );
-	bg_tilemap_r = tilemap_create( machine, get_bg_r_tile_info, bgvideoram_scan_cols,  16, 16, 32, 32 );
-	fg_tilemap = tilemap_create( machine, get_fg_tile_info, fgvideoram_scan_cols,   8,  8, 32, 32 );
+	sprite_dirty = auto_malloc(256);
+	char_dirty = auto_malloc(1024);
+	tile_dirty = auto_malloc(16);
+
+	bg_tilemap_l = tilemap_create( get_bg_l_tile_info, bgvideoram_scan_cols,  16, 16, 32, 32 );
+	bg_tilemap_r = tilemap_create( get_bg_r_tile_info, bgvideoram_scan_cols,  16, 16, 32, 32 );
+	fg_tilemap = tilemap_create( get_fg_tile_info, fgvideoram_scan_cols,   8,  8, 32, 32 );
 
 	tilemap_set_transparent_pen( bg_tilemap_l, 0 );
 	tilemap_set_transparent_pen( bg_tilemap_r, 0 );
 	tilemap_set_transparent_pen( fg_tilemap, 0 );
 
 	bg_tilemap_l_clip = *video_screen_get_visible_area(machine->primary_screen);
-	bg_tilemap_l_clip.max_y = 256 / 2 - 1;
+	bg_tilemap_l_clip.max_y = video_screen_get_height(machine->primary_screen) / 2;
 
 	bg_tilemap_r_clip = *video_screen_get_visible_area(machine->primary_screen);
-	bg_tilemap_r_clip.min_y = 256 / 2;
+	bg_tilemap_r_clip.min_y = video_screen_get_height(machine->primary_screen) / 2;
 
 	/* background videroam bits D0-D3 are shared with the tileram */
 	decocass_bgvideoram = decocass_tileram;
 	decocass_bgvideoram_size = 0x0400;	/* d000-d3ff */
-
-	gfx_element_set_source(machine->gfx[0], decocass_charram);
-	gfx_element_set_source(machine->gfx[1], decocass_charram);
-	gfx_element_set_source(machine->gfx[2], decocass_tileram);
-	gfx_element_set_source(machine->gfx[3], decocass_objectram);
-
-	/* This should ensure that the fake 17th tile is left blank
-     * now that dirty-tile tracking is handled by the core */
-	gfx_element_decode(machine->gfx[2], 16);
 }
 
 VIDEO_UPDATE( decocass )
@@ -526,18 +607,30 @@ VIDEO_UPDATE( decocass )
 	int scrollx, scrolly_l, scrolly_r;
 	rectangle clip;
 
-	if (0xc0 != (input_port_read(screen->machine, "IN2") & 0xc0))  /* coin slots assert an NMI */
-		cputag_set_input_line(screen->machine, "maincpu", INPUT_LINE_NMI, ASSERT_LINE);
+	if (0xc0 != (input_port_read_indexed(screen->machine, 2) & 0xc0))  /* coin slots assert an NMI */
+		cpunum_set_input_line(screen->machine, 0, INPUT_LINE_NMI, ASSERT_LINE);
 
 	if (0 == (watchdog_flip & 0x04))
 		watchdog_reset(screen->machine);
 	else if (watchdog_count-- > 0)
 		watchdog_reset(screen->machine);
 
+#if TAPE_UI_DISPLAY
+	if (tape_timer)
+	{
+		attotime tape_time = decocass_adjust_tape_time(tape_time0);
+		popmessage("%c%c [%05.1fs] %c%c",
+			(tape_dir < 0 && tape_speed) ? '<' : ' ',
+			(tape_dir < 0) ? '<' : ' ',
+			attotime_to_double(tape_time),
+			(tape_dir > 0) ? '>' : ' ',
+			(tape_dir > 0 && tape_speed) ? '>' : ' ');
+	}
+#endif
 #ifdef MAME_DEBUG
 	{
 		static int showmsg;
-		if (input_code_pressed_once(screen->machine, KEYCODE_I))
+		if (input_code_pressed_once(KEYCODE_I))
 			showmsg ^= 1;
 		if (showmsg)
 			popmessage("mode:$%02x cm:$%02x ccb:$%02x h:$%02x vl:$%02x vr:$%02x ph:$%02x pv:$%02x ch:$%02x cv:$%02x",
@@ -554,7 +647,9 @@ VIDEO_UPDATE( decocass )
 	}
 #endif
 
-	bitmap_fill( bitmap, cliprect , 0);
+	fillbitmap( bitmap, 0, cliprect );
+
+	decode_modified(screen->machine, decocass_fgvideoram, 0x20 );
 
 	scrolly_l = back_vl_shift;
 	scrolly_r = 256 - back_vr_shift;
@@ -613,7 +708,7 @@ VIDEO_UPDATE( decocass )
 	}
 	tilemap_draw(bitmap,cliprect, fg_tilemap, 0, 0);
 	draw_sprites(screen->machine,bitmap,cliprect, (color_center_bot >> 1) & 1, 0, 0, decocass_fgvideoram, 0x20);
-	draw_missiles(screen->machine,bitmap,cliprect, 1, 0, decocass_colorram, 0x20);
+	draw_missiles(bitmap,cliprect, 1, 0, decocass_colorram, 0x20);
 	return 0;
 }
 

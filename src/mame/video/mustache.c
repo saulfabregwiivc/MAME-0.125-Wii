@@ -52,10 +52,10 @@ WRITE8_HANDLER( mustache_videoram_w )
 
 WRITE8_HANDLER (mustache_video_control_w)
 {
-	if (flip_screen_get(space->machine) != (data & 0x01))
+	if (flip_screen_get() != (data & 0x01))
 	{
-		flip_screen_set(space->machine, data & 0x01);
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		flip_screen_set(data & 0x01);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 
 	/* tile bank */
@@ -63,7 +63,7 @@ WRITE8_HANDLER (mustache_video_control_w)
 	if ((control_byte ^ data) & 0x08)
 	{
 		control_byte = data;
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -88,7 +88,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( mustache )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows_flip_x,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows_flip_x,
 		 8, 8, 64, 32);
 
 	tilemap_set_scroll_rows(bg_tilemap, 4);
@@ -116,22 +116,23 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		if ((control_byte & 0xa))
 			clip.max_y = visarea->max_y;
 		else
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 				clip.min_y = visarea->min_y + 56;
 			else
 				clip.max_y = visarea->max_y - 56;
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy;
 		}
 
-		drawgfx_transpen(bitmap,&clip,gfx,
+		drawgfx(bitmap,gfx,
 				code,
 				color,
-				flip_screen_get(machine),flip_screen_get(machine),
-				sx,sy,0);
+				flip_screen_get(),flip_screen_get(),
+				sx,sy,
+				&clip,TRANSPARENCY_PEN,0);
 	}
 }
 

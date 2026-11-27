@@ -8,7 +8,7 @@
 
 #include "driver.h"
 #include "streams.h"
-#include "includes/gomoku.h"
+#include "sound/custom.h"
 
 
 /* 4 voices max */
@@ -53,13 +53,13 @@ static short *mixer_buffer_2;
 
 
 /* build a table to divide by the number of voices; gain is specified as gain*16 */
-static void make_mixer_table(running_machine *machine, int voices, int gain)
+static int make_mixer_table(int voices, int gain)
 {
 	int count = voices * 128;
 	int i;
 
 	/* allocate memory */
-	mixer_table = auto_alloc_array(machine, INT16, 256 * voices);
+	mixer_table = auto_malloc(256 * voices * sizeof(INT16));
 
 	/* find the middle of the table */
 	mixer_lookup = mixer_table + (128 * voices);
@@ -72,11 +72,13 @@ static void make_mixer_table(running_machine *machine, int voices, int gain)
 		mixer_lookup[ i] = val;
 		mixer_lookup[-i] = -val;
 	}
+
+	return 0;
 }
 
 
 /* generate sound to the mix buffer in mono */
-static STREAM_UPDATE( gomoku_update_mono )
+static void gomoku_update_mono(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
 	stream_sample_t *buffer = outputs[0];
 	sound_channel *voice;
@@ -86,12 +88,12 @@ static STREAM_UPDATE( gomoku_update_mono )
 	/* if no sound, we're done */
 	if (sound_enable == 0)
 	{
-		memset(buffer, 0, samples * sizeof(*buffer));
+		memset(buffer, 0, length * sizeof(*buffer));
 		return;
 	}
 
 	/* zap the contents of the mixer buffer */
-	memset(mixer_buffer, 0, samples * sizeof(short));
+	memset(mixer_buffer, 0, length * sizeof(short));
 
 	/* loop over each voice and add its contribution */
 	for (ch = 0, voice = channel_list; voice < last_channel; ch++, voice++)
@@ -113,7 +115,7 @@ static STREAM_UPDATE( gomoku_update_mono )
 			mix = mixer_buffer;
 
 			/* add our contribution */
-			for (i = 0; i < samples; i++)
+			for (i = 0; i < length; i++)
 			{
 				c += f;
 
@@ -154,33 +156,33 @@ static STREAM_UPDATE( gomoku_update_mono )
 
 	/* mix it down */
 	mix = mixer_buffer;
-	for (i = 0; i < samples; i++)
+	for (i = 0; i < length; i++)
 		*buffer++ = mixer_lookup[*mix++];
 }
 
 
 
-static DEVICE_START( gomoku_sound )
+void *gomoku_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
 	sound_channel *voice;
 	int ch;
 
 	/* get stream channels */
-	stream = stream_create(device, 0, 1, samplerate, NULL, gomoku_update_mono);
+	stream = stream_create(0, 1, samplerate, NULL, gomoku_update_mono);
 
 	/* allocate a pair of buffers to mix into - 1 second's worth should be more than enough */
-	mixer_buffer = auto_alloc_array(machine, short, 2 * samplerate);
+	mixer_buffer = auto_malloc(2 * sizeof(short) * samplerate);
 	mixer_buffer_2 = mixer_buffer + samplerate;
 
 	/* build the mixer table */
-	make_mixer_table(machine, 8, defgain);
+	if (make_mixer_table(8, defgain))
+		return NULL;
 
 	/* extract globals from the interface */
 	num_voices = MAX_VOICES;
 	last_channel = channel_list + num_voices;
 
-	sound_rom = memory_region(machine, "gomoku");
+	sound_rom = memory_region(REGION_SOUND1);
 
 	/* start with sound enabled, many games don't have a sound enable register */
 	sound_enable = 1;
@@ -194,20 +196,8 @@ static DEVICE_START( gomoku_sound )
 		voice->volume = 0;
 		voice->oneshotplaying = 0;
 	}
-}
 
-
-DEVICE_GET_INFO( gomoku_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(gomoku_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Gomoku Custom");				break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
+	return auto_malloc(1);
 }
 
 

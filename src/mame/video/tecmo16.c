@@ -68,15 +68,15 @@ VIDEO_START( fstarfrc )
 	int height = video_screen_get_height(machine->primary_screen);
 
 	/* set up tile layers */
-	tile_bitmap_bg = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
-	tile_bitmap_fg = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	tile_bitmap_bg = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
+	tile_bitmap_fg = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 
 	/* set up sprites */
-	sprite_bitmap = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	sprite_bitmap = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 
-	fg_tilemap = tilemap_create(machine, fg_get_tile_info,tilemap_scan_rows,16,16,32,32);
-	bg_tilemap = tilemap_create(machine, bg_get_tile_info,tilemap_scan_rows,16,16,32,32);
-	tx_tilemap = tilemap_create(machine, tx_get_tile_info,tilemap_scan_rows, 8, 8,64,32);
+	fg_tilemap = tilemap_create(fg_get_tile_info,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap = tilemap_create(bg_get_tile_info,tilemap_scan_rows,16,16,32,32);
+	tx_tilemap = tilemap_create(tx_get_tile_info,tilemap_scan_rows, 8, 8,64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 	tilemap_set_transparent_pen(bg_tilemap,0);
@@ -93,15 +93,15 @@ VIDEO_START( ginkun )
 	int height = video_screen_get_height(machine->primary_screen);
 
 	/* set up tile layers */
-	tile_bitmap_bg = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
-	tile_bitmap_fg = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	tile_bitmap_bg = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
+	tile_bitmap_fg = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 
 	/* set up sprites */
-	sprite_bitmap = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	sprite_bitmap = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 
-	fg_tilemap = tilemap_create(machine, fg_get_tile_info,tilemap_scan_rows,16,16,64,32);
-	bg_tilemap = tilemap_create(machine, bg_get_tile_info,tilemap_scan_rows,16,16,64,32);
-	tx_tilemap = tilemap_create(machine, tx_get_tile_info,tilemap_scan_rows, 8, 8,64,32);
+	fg_tilemap = tilemap_create(fg_get_tile_info,tilemap_scan_rows,16,16,64,32);
+	bg_tilemap = tilemap_create(bg_get_tile_info,tilemap_scan_rows,16,16,64,32);
+	tx_tilemap = tilemap_create(tx_get_tile_info,tilemap_scan_rows, 8, 8,64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 	tilemap_set_transparent_pen(bg_tilemap,0);
@@ -116,15 +116,15 @@ VIDEO_START( riot )
 	int height = video_screen_get_height(machine->primary_screen);
 
 	/* set up tile layers */
-	tile_bitmap_bg = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
-	tile_bitmap_fg = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	tile_bitmap_bg = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
+	tile_bitmap_fg = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 
 	/* set up sprites */
-	sprite_bitmap = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	sprite_bitmap = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 
-	fg_tilemap = tilemap_create(machine, fg_get_tile_info,tilemap_scan_rows,16,16,64,32);
-	bg_tilemap = tilemap_create(machine, bg_get_tile_info,tilemap_scan_rows,16,16,64,32);
-	tx_tilemap = tilemap_create(machine, tx_get_tile_info,tilemap_scan_rows, 8, 8,64,32);
+	fg_tilemap = tilemap_create(fg_get_tile_info,tilemap_scan_rows,16,16,64,32);
+	bg_tilemap = tilemap_create(bg_get_tile_info,tilemap_scan_rows,16,16,64,32);
+	tx_tilemap = tilemap_create(tx_get_tile_info,tilemap_scan_rows, 8, 8,64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 	tilemap_set_transparent_pen(bg_tilemap,0);
@@ -170,7 +170,7 @@ WRITE16_HANDLER( tecmo16_charram_w )
 WRITE16_HANDLER( tecmo16_flipscreen_w )
 {
 	flipscreen = data & 0x01;
-	flip_screen_set(space->machine, flipscreen);
+	flip_screen_set(flipscreen);
 }
 
 /******************************************************************************/
@@ -251,9 +251,9 @@ static void blendbitmaps(running_machine *machine,
 		const pen_t *paldata = machine->pens;
 		UINT32 *end;
 
-		UINT16 *sd1 = (UINT16 *)src1->base;												/* source data   */
-		UINT16 *sd2 = (UINT16 *)src2->base;
-		UINT16 *sd3 = (UINT16 *)src3->base;
+		UINT16 *sd1 = src1->base;												/* source data   */
+		UINT16 *sd2 = src2->base;
+		UINT16 *sd3 = src3->base;
 
 		int sw = ex-sx+1;														/* source width  */
 		int sh = ey-sy+1;														/* source height */
@@ -411,28 +411,31 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap_bg, bitmap_t
 							sx = 256 - (xpos + 8*(!flipx?(sizex-1-x):x) + 8);
 							sy = 256 - (ypos + 8*(!flipy?(sizey-1-y):y) + 8);
 						}
-						pdrawgfx_transpen_raw(bitmap,cliprect,machine->gfx[2],
+						pdrawgfx(bitmap,machine->gfx[2],
 								code + layout[y][x],
 								machine->gfx[2]->color_base + color * machine->gfx[2]->color_granularity,
 								flipx,flipy,
 								sx,sy,
-								machine->priority_bitmap, priority_mask,0);
+								cliprect,TRANSPARENCY_PEN_RAW,0,
+								priority_mask);
 
 						/* wrap around x */
-						pdrawgfx_transpen_raw(bitmap,cliprect,machine->gfx[2],
+						pdrawgfx(bitmap,machine->gfx[2],
 								code + layout[y][x],
 								machine->gfx[2]->color_base + color * machine->gfx[2]->color_granularity,
 								flipx,flipy,
 								sx-512,sy,
-								machine->priority_bitmap, priority_mask,0);
+								cliprect,TRANSPARENCY_PEN_RAW,0,
+								priority_mask);
 
 						/* wrap around x */
-						pdrawgfx_transpen_raw(bitmap,cliprect,machine->gfx[2],
+						pdrawgfx(bitmap,machine->gfx[2],
 								code + layout[y][x],
 								machine->gfx[2]->color_base + color * machine->gfx[2]->color_granularity,
 								flipx,flipy,
 								sx+512,sy,
-								machine->priority_bitmap, priority_mask,0);
+								cliprect,TRANSPARENCY_PEN_RAW,0,
+								priority_mask);
 					}
 				}
 			}
@@ -454,28 +457,31 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap_bg, bitmap_t
 							sx = 256 - (xpos + 8*(!flipx?(sizex-1-x):x) + 8);
 							sy = 256 - (ypos + 8*(!flipy?(sizey-1-y):y) + 8);
 						}
-						pdrawgfx_transpen_raw(bitmap,cliprect,machine->gfx[2],
+						pdrawgfx(bitmap,machine->gfx[2],
 								code + layout[y][x],
 								machine->gfx[2]->color_base + color * machine->gfx[2]->color_granularity,
 								flipx,flipy,
 								sx,sy,
-								machine->priority_bitmap, priority_mask,0);
+								cliprect,TRANSPARENCY_PEN_RAW,0,
+								priority_mask);
 
 						/* wrap around x */
-						pdrawgfx_transpen_raw(bitmap,cliprect,machine->gfx[2],
+						pdrawgfx(bitmap,machine->gfx[2],
 								code + layout[y][x],
 								machine->gfx[2]->color_base + color * machine->gfx[2]->color_granularity,
 								flipx,flipy,
 								sx-512,sy,
-								machine->priority_bitmap, priority_mask,0);
+								cliprect,TRANSPARENCY_PEN_RAW,0,
+								priority_mask);
 
 						/* wrap around x */
-						pdrawgfx_transpen_raw(bitmap,cliprect,machine->gfx[2],
+						pdrawgfx(bitmap,machine->gfx[2],
 								code + layout[y][x],
 								machine->gfx[2]->color_base + color * machine->gfx[2]->color_granularity,
 								flipx,flipy,
 								sx+512,sy,
-								machine->priority_bitmap, priority_mask,0);
+								cliprect,TRANSPARENCY_PEN_RAW,0,
+								priority_mask);
 					}
 				}
 			}
@@ -487,11 +493,11 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap_bg, bitmap_t
 
 VIDEO_UPDATE( tecmo16 )
 {
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
-	bitmap_fill(tile_bitmap_bg, cliprect, 0x300);
-	bitmap_fill(tile_bitmap_fg,     cliprect, 0);
-	bitmap_fill(sprite_bitmap,      cliprect, 0);
+	fillbitmap(tile_bitmap_bg, 0x300, cliprect);
+	fillbitmap(tile_bitmap_fg,     0, cliprect);
+	fillbitmap(sprite_bitmap,      0, cliprect);
 
 	/* draw tilemaps into a 16-bit bitmap */
 	tilemap_draw(tile_bitmap_bg, cliprect,bg_tilemap, 0, 1);

@@ -1,4 +1,5 @@
 #include "driver.h"
+#include "deprecat.h"
 #include "sound/es5506.h"
 #include "includes/taito_f3.h"
 #include "taito_en.h"
@@ -10,14 +11,14 @@ static UINT32	es5510_gpr_latch;
 static emu_timer *timer_68681=NULL;
 static int timer_mode,m68681_imr;
 
-//static int es_tmp=1;
+static int es_tmp=1;
 
 #define M68000_CLOCK	16000000
 #define M68681_CLOCK	2000000 /* Actually X1, not the main clock */
 
 enum { TIMER_SINGLESHOT, TIMER_PULSE };
 
-static READ16_HANDLER(f3_68000_share_r)
+READ16_HANDLER(f3_68000_share_r)
 {
 	if ((offset&3)==0) return (f3_shared_ram[offset/4]&0xff000000)>>16;
 	if ((offset&3)==1) return (f3_shared_ram[offset/4]&0x00ff0000)>>8;
@@ -25,7 +26,7 @@ static READ16_HANDLER(f3_68000_share_r)
 	return (f3_shared_ram[offset/4]&0x000000ff)<<8;
 }
 
-static WRITE16_HANDLER(f3_68000_share_w)
+WRITE16_HANDLER(f3_68000_share_w)
 {
 	if ((offset&3)==0) f3_shared_ram[offset/4]=(f3_shared_ram[offset/4]&0x00ffffff)|((data&0xff00)<<16);
 	else if ((offset&3)==1) f3_shared_ram[offset/4]=(f3_shared_ram[offset/4]&0xff00ffff)|((data&0xff00)<<8);
@@ -33,9 +34,9 @@ static WRITE16_HANDLER(f3_68000_share_w)
 	else f3_shared_ram[offset/4]=(f3_shared_ram[offset/4]&0xffffff00)|((data&0xff00)>>8);
 }
 
-static WRITE16_HANDLER( f3_es5505_bank_w )
+WRITE16_HANDLER( f3_es5505_bank_w )
 {
-	UINT32 max_banks_this_game=(memory_region_length(space->machine, "ensoniq.0")/0x200000)-1;
+	UINT32 max_banks_this_game=(memory_region_length(REGION_SOUND1)/0x200000)-1;
 
 #if 0
 {
@@ -47,10 +48,10 @@ static WRITE16_HANDLER( f3_es5505_bank_w )
 
 	/* mask out unused bits */
 	data &= max_banks_this_game;
-	es5505_voice_bank_w(devtag_get_device(space->machine, "ensoniq"),offset,data<<20);
+	ES5505_voice_bank_0_w(offset,data<<20);
 }
 
-static WRITE16_HANDLER( f3_volume_w )
+WRITE16_HANDLER( f3_volume_w )
 {
 	static UINT16 channel[8],last_l,last_r;
 	static int latch;
@@ -71,42 +72,39 @@ static WRITE16_HANDLER( f3_volume_w )
 static TIMER_CALLBACK( taito_en_timer_callback )
 {
 	/* Only cause IRQ if the mask is set to allow it */
-	if (m68681_imr & 0x08)
-	{
-		cpu_set_input_line_vector(cputag_get_cpu(machine, "audiocpu"), 6, vector_reg);
-		cputag_set_input_line(machine, "audiocpu", 6, ASSERT_LINE);
-		imr_status |= 0x08;
+	if (m68681_imr&8) {
+		cpunum_set_input_line_vector(1, 6, vector_reg);
+		cpunum_set_input_line(machine, 1, 6, ASSERT_LINE);
+		imr_status|=0x8;
 	}
 }
 
-void f3_68681_reset(running_machine *machine)
+void f3_68681_reset(void)
 {
-	timer_68681 = timer_alloc(machine, taito_en_timer_callback, NULL);
+	timer_68681 = timer_alloc(taito_en_timer_callback, NULL);
 }
 
-static READ16_HANDLER(f3_68681_r)
+READ16_HANDLER(f3_68681_r)
 {
-	if (offset == 0x05)
-	{
-		int ret = imr_status;
-		imr_status = 0;
+	if (offset==0x5) {
+		int ret=imr_status;
+		imr_status=0;
 		return ret;
 	}
 
-	if (offset == 0x0e)
+	if (offset==0xe)
 		return 1;
 
 	/* IRQ ack */
-	if (offset == 0x0f)
-	{
-		cputag_set_input_line(space->machine, "audiocpu", 6, CLEAR_LINE);
+	if (offset==0xf) {
+		cpunum_set_input_line(machine, 1, 6, CLEAR_LINE);
 		return 0;
 	}
 
 	return 0xff;
 }
 
-static WRITE16_HANDLER(f3_68681_w)
+WRITE16_HANDLER(f3_68681_w)
 {
 	switch (offset) {
 		case 0x04: /* ACR */
@@ -123,7 +121,7 @@ static WRITE16_HANDLER(f3_68681_w)
 				case 3:
 					logerror("Counter:  X1/Clk - divided by 16, counter is %04x, so interrupt every %d cycles\n",counter,(M68000_CLOCK/M68681_CLOCK)*counter*16);
 					timer_mode=TIMER_SINGLESHOT;
-					timer_adjust_oneshot(timer_68681, cpu_clocks_to_attotime(space->cpu, (M68000_CLOCK/M68681_CLOCK)*counter*16), 0);
+					timer_adjust_oneshot(timer_68681, ATTOTIME_IN_CYCLES((M68000_CLOCK/M68681_CLOCK)*counter*16,1), 0);
 					break;
 				case 4:
 					logerror("Timer:  Unimplemented external IP2\n");
@@ -134,7 +132,7 @@ static WRITE16_HANDLER(f3_68681_w)
 				case 6:
 					logerror("Timer:  X1/Clk, counter is %04x, so interrupt every %d cycles\n",counter,(M68000_CLOCK/M68681_CLOCK)*counter);
 					timer_mode=TIMER_PULSE;
-					timer_adjust_periodic(timer_68681, cpu_clocks_to_attotime(space->cpu, (M68000_CLOCK/M68681_CLOCK)*counter), 0, cpu_clocks_to_attotime(space->cpu, (M68000_CLOCK/M68681_CLOCK)*counter));
+					timer_adjust_periodic(timer_68681, ATTOTIME_IN_CYCLES((M68000_CLOCK/M68681_CLOCK)*counter,1), 0, ATTOTIME_IN_CYCLES((M68000_CLOCK/M68681_CLOCK)*counter,1));
 					break;
 				case 7:
 					logerror("Timer:  Unimplemented X1/Clk - divided by 16\n");
@@ -166,9 +164,9 @@ static WRITE16_HANDLER(f3_68681_w)
 	}
 }
 
-static READ16_HANDLER(es5510_dsp_r)
+READ16_HANDLER(es5510_dsp_r)
 {
-//  logerror("%06x: DSP read offset %04x (data is %04x)\n",cpu_get_pc(space->cpu),offset,es5510_dsp_ram[offset]);
+//  logerror("%06x: DSP read offset %04x (data is %04x)\n",activecpu_get_pc(),offset,es5510_dsp_ram[offset]);
 //  if (es_tmp) return es5510_dsp_ram[offset];
 /*
     switch (offset) {
@@ -180,7 +178,7 @@ static READ16_HANDLER(es5510_dsp_r)
 */
 //  offset<<=1;
 
-//if (offset<7 && es5510_dsp_ram[0]!=0xff) return mame_rand(space->machine)%0xffff;
+//if (offset<7 && es5510_dsp_ram[0]!=0xff) return mame_rand(Machine)%0xffff;
 
 	if (offset==0x12) return 0;
 
@@ -190,12 +188,12 @@ static READ16_HANDLER(es5510_dsp_r)
 	return es5510_dsp_ram[offset];
 }
 
-static WRITE16_HANDLER(es5510_dsp_w)
+WRITE16_HANDLER(es5510_dsp_w)
 {
-	UINT8 *snd_mem = (UINT8 *)memory_region(space->machine, "ensoniq.0");
+	UINT8 *snd_mem = (UINT8 *)memory_region(REGION_SOUND1);
 
 //  if (offset>4 && offset!=0x80  && offset!=0xa0  && offset!=0xc0  && offset!=0xe0)
-//      logerror("%06x: DSP write offset %04x %04x\n",cpu_get_pc(space->cpu),offset,data);
+//      logerror("%06x: DSP write offset %04x %04x\n",activecpu_get_pc(),offset,data);
 
 	COMBINE_DATA(&es5510_dsp_ram[offset]);
 
@@ -210,9 +208,9 @@ static WRITE16_HANDLER(es5510_dsp_w)
 
 			/* Check if a GPR is selected */
 			if (data<0xc0) {
-				//es_tmp=0;
+				es_tmp=0;
 				es5510_gpr_latch=es5510_gpr[data];
-			}// else es_tmp=1;
+			} else es_tmp=1;
 			break;
 
 		case 0xa0: /* Write select - GPR */
@@ -236,7 +234,7 @@ static UINT16 *sound_ram;
 ADDRESS_MAP_START( f3_sound_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x000000, 0x00ffff) AM_RAM AM_MIRROR(0x30000) AM_SHARE(1) AM_BASE(&sound_ram)
 	AM_RANGE(0x140000, 0x140fff) AM_READWRITE(f3_68000_share_r, f3_68000_share_w)
-	AM_RANGE(0x200000, 0x20001f) AM_DEVREADWRITE("ensoniq", es5505_r, es5505_w)
+	AM_RANGE(0x200000, 0x20001f) AM_READWRITE(ES5505_data_0_r, ES5505_data_0_w)
 	AM_RANGE(0x260000, 0x2601ff) AM_READWRITE(es5510_dsp_r, es5510_dsp_w)
 	AM_RANGE(0x280000, 0x28001f) AM_READWRITE(f3_68681_r, f3_68681_w)
 	AM_RANGE(0x300000, 0x30003f) AM_WRITE(f3_es5505_bank_w)
@@ -247,27 +245,30 @@ ADDRESS_MAP_START( f3_sound_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0xff0000, 0xffffff) AM_RAM AM_SHARE(1)	// mirror
 ADDRESS_MAP_END
 
-void taito_f3_soundsystem_reset(running_machine *machine)
+void taito_f3_soundsystem_reset(void)
 {
 	/* Sound cpu program loads to 0xc00000 so we use a bank */
-	UINT16 *ROM = (UINT16 *)memory_region(machine, "audiocpu");
-	memory_set_bankptr(machine, 1,&ROM[0x80000]);
-	memory_set_bankptr(machine, 2,&ROM[0x90000]);
-	memory_set_bankptr(machine, 3,&ROM[0xa0000]);
+	UINT16 *ROM = (UINT16 *)memory_region(REGION_CPU2);
+	memory_set_bankptr(1,&ROM[0x80000]);
+	memory_set_bankptr(2,&ROM[0x90000]);
+	memory_set_bankptr(3,&ROM[0xa0000]);
 
 	sound_ram[0]=ROM[0x80000]; /* Stack and Reset vectors */
 	sound_ram[1]=ROM[0x80001];
 	sound_ram[2]=ROM[0x80002];
 	sound_ram[3]=ROM[0x80003];
 
-	/* reset CPU to catch any banking of startup vectors */
-	device_reset(cputag_get_cpu(machine, "audiocpu"));
-	//cputag_set_input_line(machine, "audiocpu", INPUT_LINE_RESET, ASSERT_LINE);
+	//cpunum_set_input_line(Machine, 1, INPUT_LINE_RESET, ASSERT_LINE);
 }
 
-const es5505_interface es5505_taito_f3_config =
+const struct ES5505interface es5505_interface =
 {
-	"ensoniq.0",	/* Bank 0: Unused by F3 games? */
-	"ensoniq.0",	/* Bank 1: All games seem to use this */
-	NULL /* irq */
+	REGION_SOUND1,	/* Bank 0: Unused by F3 games? */
+	REGION_SOUND1,	/* Bank 1: All games seem to use this */
+	0 /* irq */
 };
+
+
+
+
+

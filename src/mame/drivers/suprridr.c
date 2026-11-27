@@ -80,7 +80,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "suprridr.h"
 #include "sound/ay8910.h"
 
@@ -104,7 +103,7 @@ static WRITE8_HANDLER( nmi_enable_w )
 static INTERRUPT_GEN( main_nmi_gen )
 {
 	if (nmi_enable)
-		cpu_set_input_line(device, INPUT_LINE_NMI, PULSE_LINE);
+		cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 }
 
 
@@ -118,17 +117,17 @@ static INTERRUPT_GEN( main_nmi_gen )
 static TIMER_CALLBACK( delayed_sound_w )
 {
 	sound_data = param;
-	cputag_set_input_line(machine, "audiocpu", 0, ASSERT_LINE);
+	cpunum_set_input_line(machine, 1, 0, ASSERT_LINE);
 }
 
 
 static WRITE8_HANDLER( sound_data_w )
 {
-	timer_call_after_resynch(space->machine, NULL, data, delayed_sound_w);
+	timer_call_after_resynch(NULL, data, delayed_sound_w);
 }
 
 
-static READ8_DEVICE_HANDLER( sound_data_r )
+static READ8_HANDLER( sound_data_r )
 {
 	return sound_data;
 }
@@ -136,7 +135,7 @@ static READ8_DEVICE_HANDLER( sound_data_r )
 
 static WRITE8_HANDLER( sound_irq_ack_w )
 {
-	cputag_set_input_line(space->machine, "audiocpu", 0, CLEAR_LINE);
+	cpunum_set_input_line(machine, 1, 0, CLEAR_LINE);
 }
 
 
@@ -169,9 +168,9 @@ static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x9800, 0x983f) AM_RAM
 	AM_RANGE(0x9840, 0x987f) AM_RAM AM_BASE(&spriteram)
 	AM_RANGE(0x9880, 0x9bff) AM_RAM
-	AM_RANGE(0xa000, 0xa000) AM_READ_PORT("INPUTS")
-	AM_RANGE(0xa800, 0xa800) AM_READ_PORT("SYSTEM")
-	AM_RANGE(0xb000, 0xb000) AM_READ_PORT("DSW") AM_WRITE(nmi_enable_w)
+	AM_RANGE(0xa000, 0xa000) AM_READ(input_port_0_r)
+	AM_RANGE(0xa800, 0xa800) AM_READ(input_port_1_r)
+	AM_RANGE(0xb000, 0xb000) AM_READWRITE(input_port_2_r, nmi_enable_w)
 	AM_RANGE(0xb002, 0xb003) AM_WRITE(coin_lock_w)
 	AM_RANGE(0xb006, 0xb006) AM_WRITE(suprridr_flipx_w)
 	AM_RANGE(0xb007, 0xb007) AM_WRITE(suprridr_flipy_w)
@@ -205,10 +204,10 @@ ADDRESS_MAP_END
 static ADDRESS_MAP_START( sound_portmap, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
 	AM_RANGE(0x00, 0x00) AM_WRITE(sound_irq_ack_w)
-	AM_RANGE(0x8c, 0x8d) AM_DEVWRITE("ay1", ay8910_address_data_w)
-	AM_RANGE(0x8d, 0x8d) AM_DEVREAD("ay1", ay8910_r)
-	AM_RANGE(0x8e, 0x8f) AM_DEVWRITE("ay2", ay8910_address_data_w)
-	AM_RANGE(0x8f, 0x8f) AM_DEVREAD("ay2", ay8910_r)
+	AM_RANGE(0x8c, 0x8c) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x8d, 0x8d) AM_READWRITE(AY8910_read_port_0_r, AY8910_write_port_0_w)
+	AM_RANGE(0x8e, 0x8e) AM_WRITE(AY8910_control_port_1_w)
+	AM_RANGE(0x8f, 0x8f) AM_READWRITE(AY8910_read_port_1_r, AY8910_write_port_1_w)
 ADDRESS_MAP_END
 
 
@@ -229,26 +228,26 @@ static CUSTOM_INPUT( suprridr_control_r )
 
 	/* screen flip multiplexes controls */
 	if (suprridr_is_screen_flipped())
-		ret = input_port_read(field->port->machine, SUPRRIDR_P2_CONTROL_PORT_TAG);
+		ret = input_port_read(machine, SUPRRIDR_P2_CONTROL_PORT_TAG);
 	else
-		ret = input_port_read(field->port->machine, SUPRRIDR_P1_CONTROL_PORT_TAG);
+		ret = input_port_read(machine, SUPRRIDR_P1_CONTROL_PORT_TAG);
 
 	return ret;
 }
 
 
 static INPUT_PORTS_START( suprridr )
-	PORT_START("INPUTS")
-	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(suprridr_control_r, NULL)
+	PORT_START		/* IN0 */
+	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(suprridr_control_r, 0)
 
-	PORT_START("SYSTEM")
+	PORT_START		/* IN1 */
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_SERVICE1 )
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START1 )
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_START2 )
 	PORT_BIT( 0xf0, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("DSW")
+	PORT_START		/* DSW0 */
 	PORT_DIPNAME( 0x07, 0x01, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 2C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 1C_1C ) )
@@ -273,7 +272,7 @@ static INPUT_PORTS_START( suprridr )
 	PORT_DIPSETTING(	0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(	0x80, DEF_STR( On ) )
 
-	PORT_START(SUPRRIDR_P1_CONTROL_PORT_TAG)
+	PORT_START_TAG(SUPRRIDR_P1_CONTROL_PORT_TAG)
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_2WAY
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_2WAY
 	PORT_BIT( 0x0c, IP_ACTIVE_HIGH, IPT_UNKNOWN )
@@ -281,7 +280,7 @@ static INPUT_PORTS_START( suprridr )
 	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_BUTTON2 )
 	PORT_BIT( 0xc0, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START(SUPRRIDR_P2_CONTROL_PORT_TAG)
+	PORT_START_TAG(SUPRRIDR_P2_CONTROL_PORT_TAG)
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_2WAY PORT_COCKTAIL
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_2WAY PORT_COCKTAIL
 	PORT_BIT( 0x0c, IP_ACTIVE_HIGH, IPT_UNKNOWN )
@@ -323,9 +322,9 @@ static const gfx_layout spritelayout =
 
 
 static GFXDECODE_START( suprridr )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,    0, 2 )
-	GFXDECODE_ENTRY( "gfx2", 0, charlayout,   32, 2 )
-	GFXDECODE_ENTRY( "gfx3", 0, spritelayout, 64, 2 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,    0, 2 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, charlayout,   32, 2 )
+	GFXDECODE_ENTRY( REGION_GFX3, 0, spritelayout, 64, 2 )
 GFXDECODE_END
 
 
@@ -336,14 +335,14 @@ GFXDECODE_END
  *
  *************************************/
 
-static const ay8910_interface ay8910_config =
+static const struct AY8910interface ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_HANDLER(sound_data_r),
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL
+	sound_data_r,
+	NULL,
+	NULL,
+	NULL
 };
 
 
@@ -357,17 +356,18 @@ static const ay8910_interface ay8910_config =
 static MACHINE_DRIVER_START( suprridr )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, XTAL_49_152MHz/16)		/* 3 MHz */
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_IO_MAP(main_portmap)
-	MDRV_CPU_VBLANK_INT("screen", main_nmi_gen)
+	MDRV_CPU_ADD(Z80, XTAL_49_152MHz/16)		/* 3 MHz */
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_IO_MAP(main_portmap,0)
+	MDRV_CPU_VBLANK_INT("main", main_nmi_gen)
 
-	MDRV_CPU_ADD("audiocpu", Z80, 10000000/4)		/* 2.5 MHz */
-	MDRV_CPU_PROGRAM_MAP(sound_map)
-	MDRV_CPU_IO_MAP(sound_portmap)
+	MDRV_CPU_ADD(Z80, 10000000/4)		/* 2.5 MHz */
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP(sound_map,0)
+	MDRV_CPU_IO_MAP(sound_portmap,0)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -384,11 +384,11 @@ static MACHINE_DRIVER_START( suprridr )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, XTAL_49_152MHz/32)
+	MDRV_SOUND_ADD(AY8910, XTAL_49_152MHz/32)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("ay2", AY8910, XTAL_49_152MHz/32)
-	MDRV_SOUND_CONFIG(ay8910_config)
+	MDRV_SOUND_ADD(AY8910, XTAL_49_152MHz/32)
+	MDRV_SOUND_CONFIG(ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
 
@@ -401,7 +401,7 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( suprridr )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "sr8",    0x0000, 0x1000, CRC(4a1f0a6c) SHA1(cabdeafa3b9828d7a6e056fb037abb90484bb33a) )
 	ROM_LOAD( "sr7",    0x1000, 0x1000, CRC(523ee717) SHA1(dd2a53a56b0f29b4d02c4207a7260b345cab0074) )
 	ROM_LOAD( "sr4",    0x2000, 0x1000, CRC(300370ae) SHA1(bf43d800e1b2a5353625c1012d22df6419292d7d) )
@@ -414,23 +414,23 @@ ROM_START( suprridr )
 	ROM_LOAD( "2",      0xd000, 0x1000, CRC(2b3c638e) SHA1(af397cc9137888ccc503aff1b3554744a2327a4c) )
 	ROM_LOAD( "3",      0xe000, 0x1000, CRC(2abdb5f4) SHA1(3003b3f5e70712339bf0d88e45ca0dd7ca8cf7d0) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "sr9",    0x0000, 0x1000, CRC(1c5dba78) SHA1(c2232221ae9960295055fcf1bd75d798136e694c) )
 
-	ROM_REGION( 0x2000, "gfx1", 0 )
+	ROM_REGION( 0x2000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "sr10",   0x0000, 0x1000, CRC(a57ac8d0) SHA1(1d4424dcbecb75b0e3e4ef5d296e252e7e9056ff) )
 	ROM_LOAD( "sr11",   0x1000, 0x1000, CRC(aa7ec7b2) SHA1(bbc6a1022c15ffbf0f6f9828674c8c9947e7ea5a) )
 
-	ROM_REGION( 0x2000, "gfx2", 0 )
+	ROM_REGION( 0x2000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "sr15",   0x0000, 0x1000, CRC(744f3405) SHA1(4df5932e15e68ba10f8b13ed5a59cc7d54af7b80) )
 	ROM_LOAD( "sr16",   0x1000, 0x1000, CRC(3e1a876b) SHA1(15b1c40c4a6e8e3e4702699396ce0885027ab6d1) )
 
-	ROM_REGION( 0x3000, "gfx3", 0 )
+	ROM_REGION( 0x3000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "sr12",   0x0000, 0x1000, CRC(81494fe8) SHA1(056de41952e6fd564ecc0ecb718caf467c03bfed) )
 	ROM_LOAD( "sr13",   0x1000, 0x1000, CRC(63e94648) SHA1(05fdd285f6040aa349082845fcadd6bfbd2da2f5) )
 	ROM_LOAD( "sr14",   0x2000, 0x1000, CRC(277a70af) SHA1(2235b369f1a30443f058bfe895b0d2dd294b587c) )
 
-	ROM_REGION( 0x0060, "proms", 0 )
+	ROM_REGION( 0x0060, REGION_PROMS, ROMREGION_DISPOSE )
 	ROM_LOAD( "clr.1b", 0x0000, 0x0020, CRC(87a79fe8) SHA1(b0e982cfd7c2c8669841cf26625cd0912f4038f3) )
 	ROM_LOAD( "clr.9c", 0x0020, 0x0020, CRC(10d63240) SHA1(74b1c53dacb5d30cd4cf189dda6b452d88dd22f3) )
 	ROM_LOAD( "clr.8a", 0x0040, 0x0020, CRC(917eabcd) SHA1(df417ca42a4e9e7d32b443e73efaaf395f31e44a) )

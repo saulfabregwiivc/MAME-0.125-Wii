@@ -9,7 +9,6 @@
 #include "sndintrf.h"
 #include "streams.h"
 #include "cpuintrf.h"
-#include "cpuexec.h"
 #include "ics2115.h"
 
 #define ICS2115LOGERROR 0
@@ -41,11 +40,9 @@
 
 enum { V_ON = 1, V_DONE = 2 };
 
-typedef struct _ics2115_state ics2115_state;
-struct _ics2115_state
-{
-	const ics2115_interface *intf;
-	const device_config *device;
+struct ics2115{
+	const struct ics2115_interface *intf;
+	int index;
 	UINT8 *rom;
 	INT16 *ulaw;
 
@@ -68,16 +65,21 @@ struct _ics2115_state
 	sound_stream * stream;
 };
 
-INLINE ics2115_state *get_safe_token(const device_config *device)
+static int caller_get_pc(void)
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_ICS2115);
-	return (ics2115_state *)device->token;
+	int pc = activecpu_get_pc();
+#if 0
+	if(pc == 0x14b || pc == 0x26e || pc == 0x284 || pc == 0x28d ||
+	   pc == 0x290 || pc == 0x299 || pc == 0x2a2 || pc == 0x2b3) {
+		int sp = z80_get_reg(Z80_SP);
+		pc = cpu_readmem16(sp)|(cpu_readmem16((UINT16)(sp+1)) << 8);
+	}
+#endif
+
+	return pc;
 }
 
-static void recalc_irq(ics2115_state *chip)
+static void recalc_irq(struct ics2115 *chip)
 {
 	int i;
     int irq = 0;
@@ -89,19 +91,19 @@ static void recalc_irq(ics2115_state *chip)
 	if(irq != chip->irq_on) {
 		chip->irq_on = irq;
 		if(chip->intf->irq_cb)
-			chip->intf->irq_cb(chip->device, irq ? ASSERT_LINE : CLEAR_LINE);
+			chip->intf->irq_cb(irq ? ASSERT_LINE : CLEAR_LINE);
 	}
 }
 
 
-static STREAM_UPDATE( update )
+static void update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	ics2115_state *chip = (ics2115_state *)param;
+	struct ics2115 *chip = param;
 	int osc, i;
 	int rec_irq = 0;
 
-	memset(outputs[0], 0, samples*sizeof(*outputs[0]));
-	memset(outputs[1], 0, samples*sizeof(*outputs[0]));
+	memset(buffer[0], 0, length*sizeof(*buffer[0]));
+	memset(buffer[1], 0, length*sizeof(*buffer[0]));
 
 	for(osc = 0; osc < 32; osc++)
 		if(chip->voice[osc].state & V_ON) {
@@ -117,7 +119,7 @@ static STREAM_UPDATE( update )
 			if (ICS2115LOGERROR) logerror("ICS2115: KEYRUN %02d adr=%08x end=%08x delta=%08x\n",
 					 osc, adr, end, delta);
 
-			for(i=0; i<samples; i++) {
+			for(i=0; i<length; i++) {
 				INT32 v = chip->rom[badr|(adr >> 12)];
 				if(conf & 1)
 					v = chip->ulaw[v];
@@ -125,8 +127,8 @@ static STREAM_UPDATE( update )
 					v = ((INT8)v) << 6;
 
 				v = (v*vol)>>(16+5);
-				outputs[0][i] += v;
-				outputs[1][i] += v;
+				buffer[0][i] += v;
+				buffer[1][i] += v;
 				adr += delta;
 				if(adr >= end) {
 					if (ICS2115LOGERROR) logerror("ICS2115: KEYDONE %2d\n", osc);
@@ -144,7 +146,7 @@ static STREAM_UPDATE( update )
 		recalc_irq(chip);
 }
 
-static void keyon(ics2115_state *chip, int osc)
+static void keyon(struct ics2115 *chip, int osc)
 {
 	if (ICS2115LOGERROR) logerror("ICS2115: KEYON %2d conf:%02x vctl:%02x a:%07x.%03x l:%05x.%x e:%05x.%x v:%03x f:%d\n",
 			 osc,
@@ -164,19 +166,19 @@ static void keyon(ics2115_state *chip, int osc)
 
 static TIMER_CALLBACK( timer_cb_0 )
 {
-	ics2115_state *chip = (ics2115_state *)ptr;
+	struct ics2115 *chip = ptr;
 	chip->irq_pend |= 1<<0;
 	recalc_irq(chip);
 }
 
 static TIMER_CALLBACK( timer_cb_1 )
 {
-	ics2115_state *chip = (ics2115_state *)ptr;
+	struct ics2115 *chip = ptr;
 	chip->irq_pend |= 1<<1;
 	recalc_irq(chip);
 }
 
-static void recalc_timer(ics2115_state *chip, int timer)
+static void recalc_timer(struct ics2115 *chip, int timer)
 {
 	UINT64 period = 1000000000 * chip->timer[timer].scale*chip->timer[timer].preset / 33868800;
 	if(period)
@@ -200,16 +202,14 @@ static void recalc_timer(ics2115_state *chip, int timer)
 }
 
 
-static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
+static void ics2115_reg_w(struct ics2115 *chip, UINT8 reg, UINT8 data, int msb)
 {
-	running_machine *machine = chip->device->machine;
-
 	switch(reg) {
 	case 0x00: // [osc] Oscillator Configuration
 		if(msb) {
 			chip->voice[chip->osc].conf = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: conf = %02x\n", cpuexec_describe_context(machine), chip->osc,
-					 chip->voice[chip->osc].conf);
+			if (ICS2115LOGERROR) logerror("ICS2115: %2d: conf = %02x (%04x)\n", chip->osc,
+					 chip->voice[chip->osc].conf, caller_get_pc());
 		}
 		break;
 
@@ -219,8 +219,8 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 			chip->voice[chip->osc].fc = (chip->voice[chip->osc].fc & 0xff)|(data << 8);
 		else
 			chip->voice[chip->osc].fc = (chip->voice[chip->osc].fc & 0xff00)|data;
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: fc = %04x (%dHz)\n", cpuexec_describe_context(machine), chip->osc,
-				 chip->voice[chip->osc].fc, chip->voice[chip->osc].fc*33075/1024);
+		if (ICS2115LOGERROR) logerror("ICS2115: %2d: fc = %04x (%dHz) (%04x)\n", chip->osc,
+				 chip->voice[chip->osc].fc, chip->voice[chip->osc].fc*33075/1024, caller_get_pc());
 		break;
 
 	case 0x02: // [osc] Wavesample loop start address 19-4
@@ -228,15 +228,15 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 			chip->voice[chip->osc].strth = (chip->voice[chip->osc].strth & 0xff)|(data << 8);
 		else
 			chip->voice[chip->osc].strth = (chip->voice[chip->osc].strth & 0xff00)|data;
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: strth = %04x\n", cpuexec_describe_context(machine), chip->osc,
-				 chip->voice[chip->osc].strth);
+		if (ICS2115LOGERROR) logerror("ICS2115: %2d: strth = %04x (%04x)\n", chip->osc,
+				 chip->voice[chip->osc].strth, caller_get_pc());
 		break;
 
 	case 0x03: // [osc] Wavesample loop start address 3-0.3-0
 		if(msb) {
 			chip->voice[chip->osc].strtl = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: strtl = %02x\n", cpuexec_describe_context(machine), chip->osc,
-					 chip->voice[chip->osc].strtl);
+			if (ICS2115LOGERROR) logerror("ICS2115: %2d: strtl = %02x (%04x)\n", chip->osc,
+					 chip->voice[chip->osc].strtl, caller_get_pc());
 		}
 		break;
 
@@ -245,31 +245,31 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 			chip->voice[chip->osc].endh = (chip->voice[chip->osc].endh & 0xff)|(data << 8);
 		else
 			chip->voice[chip->osc].endh = (chip->voice[chip->osc].endh & 0xff00)|data;
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: endh = %04x\n", cpuexec_describe_context(machine), chip->osc,
-				 chip->voice[chip->osc].endh);
+		if (ICS2115LOGERROR) logerror("ICS2115: %2d: endh = %04x (%04x)\n", chip->osc,
+				 chip->voice[chip->osc].endh, caller_get_pc());
 		break;
 
 	case 0x05: // [osc] Wavesample loop end address 3-0.3-0
 		if(msb) {
 			chip->voice[chip->osc].endl = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: endl = %02x\n", cpuexec_describe_context(machine), chip->osc,
-					 chip->voice[chip->osc].endl);
+			if (ICS2115LOGERROR) logerror("ICS2115: %2d: endl = %02x (%04x)\n", chip->osc,
+					 chip->voice[chip->osc].endl, caller_get_pc());
 		}
 		break;
 
 	case 0x07: // [osc] Volume Start
 		if(msb) {
 			chip->voice[chip->osc].vstart = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: vstart = %02x\n", cpuexec_describe_context(machine), chip->osc,
-					 chip->voice[chip->osc].vstart);
+			if (ICS2115LOGERROR) logerror("ICS2115: %2d: vstart = %02x (%04x)\n", chip->osc,
+					 chip->voice[chip->osc].vstart, caller_get_pc());
 		}
 		break;
 
 	case 0x08: // [osc] Volume End
 		if(msb) {
 			chip->voice[chip->osc].vend = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: vend = %02x\n", cpuexec_describe_context(machine), chip->osc,
-					 chip->voice[chip->osc].vend);
+			if (ICS2115LOGERROR) logerror("ICS2115: %2d: vend = %02x (%04x)\n", chip->osc,
+					 chip->voice[chip->osc].vend, caller_get_pc());
 		}
 		break;
 
@@ -278,8 +278,8 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 			chip->voice[chip->osc].volacc = (chip->voice[chip->osc].volacc & 0xff)|(data << 8);
 		else
 			chip->voice[chip->osc].volacc = (chip->voice[chip->osc].volacc & 0xff00)|data;
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: volacc = %04x\n", cpuexec_describe_context(machine), chip->osc,
-				 chip->voice[chip->osc].volacc);
+		if (ICS2115LOGERROR) logerror("ICS2115: %2d: volacc = %04x (%04x)\n", chip->osc,
+				 chip->voice[chip->osc].volacc, caller_get_pc());
 		break;
 
 	case 0x0a: // [osc] Wavesample address 19-4
@@ -287,8 +287,8 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 			chip->voice[chip->osc].addrh = (chip->voice[chip->osc].addrh & 0xff)|(data << 8);
 		else
 			chip->voice[chip->osc].addrh = (chip->voice[chip->osc].addrh & 0xff00)|data;
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: addrh = %04x\n", cpuexec_describe_context(machine), chip->osc,
-				 chip->voice[chip->osc].addrh);
+		if (ICS2115LOGERROR) logerror("ICS2115: %2d: addrh = %04x (%04x)\n", chip->osc,
+				 chip->voice[chip->osc].addrh, caller_get_pc());
 		break;
 
 	case 0x0b: // [osc] Wavesample address 3-0.8-0
@@ -296,32 +296,32 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 			chip->voice[chip->osc].addrl = (chip->voice[chip->osc].addrl & 0xff)|(data << 8);
 		else
 			chip->voice[chip->osc].addrl = (chip->voice[chip->osc].addrl & 0xff00)|data;
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: addrl = %04x\n", cpuexec_describe_context(machine), chip->osc,
-				 chip->voice[chip->osc].addrl);
+		if (ICS2115LOGERROR) logerror("ICS2115: %2d: addrl = %04x (%04x)\n", chip->osc,
+				 chip->voice[chip->osc].addrl, caller_get_pc());
 		break;
 
 
 	case 0x0c: // [osc] Pan
 		if(msb) {
 			chip->voice[chip->osc].pan = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: pan = %02x\n", cpuexec_describe_context(machine), chip->osc,
-					 chip->voice[chip->osc].pan);
+			if (ICS2115LOGERROR) logerror("ICS2115: %2d: pan = %02x (%04x)\n", chip->osc,
+					 chip->voice[chip->osc].pan, caller_get_pc());
 		}
 		break;
 
 	case 0x0d: // [osc] Volume Enveloppe Control
 		if(msb) {
 			chip->voice[chip->osc].vctl = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: vctl = %02x\n", cpuexec_describe_context(machine), chip->osc,
-					 chip->voice[chip->osc].vctl);
+			if (ICS2115LOGERROR) logerror("ICS2115: %2d: vctl = %02x (%04x)\n", chip->osc,
+					 chip->voice[chip->osc].vctl, caller_get_pc());
 		}
 		break;
 
 	case 0x10: // [osc] Oscillator Control
 		if(msb) {
 			chip->voice[chip->osc].ctl = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: ctl = %02x\n", cpuexec_describe_context(machine), chip->osc,
-					 chip->voice[chip->osc].ctl);
+			if (ICS2115LOGERROR) logerror("ICS2115: %2d: ctl = %02x (%04x)\n", chip->osc,
+					 chip->voice[chip->osc].ctl, caller_get_pc());
 			if(data == 0)
 				keyon(chip, chip->osc);
 		}
@@ -330,15 +330,15 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 	case 0x11: // [osc] Wavesample static address 27-20
 		if(msb) {
 			chip->voice[chip->osc].saddr = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: saddr = %02x\n", cpuexec_describe_context(machine), chip->osc,
-					 chip->voice[chip->osc].saddr);
+			if (ICS2115LOGERROR) logerror("ICS2115: %2d: saddr = %02x (%04x)\n", chip->osc,
+					 chip->voice[chip->osc].saddr, caller_get_pc());
 		}
 		break;
 
 	case 0x40: // Timer 1 Preset
 		if(!msb) {
 			chip->timer[0].preset = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: t1preset = %d\n", cpuexec_describe_context(machine), chip->timer[0].preset);
+			if (ICS2115LOGERROR) logerror("ICS2115: t1preset = %d (%04x)\n", chip->timer[0].preset, caller_get_pc());
 			recalc_timer(chip, 0);
 		}
 		break;
@@ -346,7 +346,7 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 	case 0x41: // Timer 2 Preset
 		if(!msb) {
 			chip->timer[1].preset = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: t2preset = %d\n", cpuexec_describe_context(machine), chip->timer[1].preset);
+			if (ICS2115LOGERROR) logerror("ICS2115: t2preset = %d (%04x)\n", chip->timer[1].preset, caller_get_pc());
 			recalc_timer(chip, 1);
 		}
 		break;
@@ -354,7 +354,7 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 	case 0x42: // Timer 1 Prescaler
 		if(!msb) {
 			chip->timer[0].scale = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: t1scale = %d\n", cpuexec_describe_context(machine), chip->timer[0].scale);
+			if (ICS2115LOGERROR) logerror("ICS2115: t1scale = %d (%04x)\n", chip->timer[0].scale, caller_get_pc());
 			recalc_timer(chip, 0);
 		}
 		break;
@@ -362,7 +362,7 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 	case 0x43: // Timer 2 Prescaler
 		if(!msb) {
 			chip->timer[1].scale = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: t2scale = %d\n", cpuexec_describe_context(machine), chip->timer[1].scale);
+			if (ICS2115LOGERROR) logerror("ICS2115: t2scale = %d (%04x)\n", chip->timer[1].scale, caller_get_pc());
 			recalc_timer(chip, 1);
 		}
 		break;
@@ -370,7 +370,7 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 	case 0x4a: // IRQ Enable
 		if(!msb) {
 			chip->irq_en = data;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: irq_en = %02x\n", cpuexec_describe_context(machine), chip->irq_en);
+			if (ICS2115LOGERROR) logerror("ICS2115: irq_en = %02x (%04x)\n", chip->irq_en, caller_get_pc());
 			recalc_irq(chip);
 		}
 		break;
@@ -378,22 +378,20 @@ static void ics2115_reg_w(ics2115_state *chip, UINT8 reg, UINT8 data, int msb)
 	case 0x4f: // Oscillator Address being Programmed
 		if(!msb) {
 			chip->osc = data & 31;
-			if (ICS2115LOGERROR) logerror("%s:ICS2115: oscnumber = %d\n", cpuexec_describe_context(machine), chip->osc);
+			if (ICS2115LOGERROR) logerror("ICS2115: oscnumber = %d (%04x)\n", chip->osc, caller_get_pc());
 		}
 		break;
 
 	default:
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: write %02x, %02x:%d\n", cpuexec_describe_context(machine), reg, data, msb);
+		if (ICS2115LOGERROR) logerror("ICS2115: write %02x, %02x:%d (%04x)\n", reg, data, msb, caller_get_pc());
 	}
 }
 
-static UINT16 ics2115_reg_r(ics2115_state *chip, UINT8 reg)
+static UINT16 ics2115_reg_r(struct ics2115 *chip, UINT8 reg)
 {
-	running_machine *machine = chip->device->machine;
-
 	switch(reg) {
 	case 0x0d: // [osc] Volume Enveloppe Control
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: read vctl\n", cpuexec_describe_context(machine), chip->osc);
+		if (ICS2115LOGERROR) logerror("ICS2115: %2d: read vctl (%04x)\n", chip->osc, caller_get_pc());
 		//      res = chip->voice[chip->osc].vctl << 8;
 		// may expect |8 on voice irq with &40 == 0
 		// may expect |8 on reg 0 on voice irq with &80 == 0
@@ -410,57 +408,60 @@ static UINT16 ics2115_reg_r(ics2115_state *chip, UINT8 reg)
 				res = 0x40 | osc; // 0x40 ? 0x80 ?
 				break;
 			}
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: read irqv %02x\n", cpuexec_describe_context(machine), res);
+		if (ICS2115LOGERROR) logerror("ICS2115: read irqv %02x (%04x)\n", res, caller_get_pc());
 		return res << 8;
 	}
 
 	case 0x40: // Timer 0 clear irq
-		//      if (ICS2115LOGERROR) logerror("%s:ICS2115: clear timer 0\n", cpuexec_describe_context(machine));
+		//      if (ICS2115LOGERROR) logerror("ICS2115: clear timer 0 (%04x)\n", caller_get_pc());
 		chip->irq_pend &= ~(1<<0);
 		recalc_irq(chip);
 		return chip->timer[0].preset;
 
 	case 0x41: // Timer 1 clear irq
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: clear timer 1\n", cpuexec_describe_context(machine));
+		if (ICS2115LOGERROR) logerror("ICS2115: clear timer 1 (%04x)\n", caller_get_pc());
 		chip->irq_pend &= ~(1<<1);
 		recalc_irq(chip);
 		return chip->timer[1].preset;
 
 	case 0x43: // Timer status
-		//      if (ICS2115LOGERROR) logerror("%s:ICS2115: read timer status %02x\n", cpuexec_describe_context(machine), chip->irq_pend & 3);
+		//      if (ICS2115LOGERROR) logerror("ICS2115: read timer status %02x (%04x)\n", chip->irq_pend & 3, caller_get_pc());
 		return chip->irq_pend & 3;
 
 	case 0x4a: // IRQ Pending
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: read irq_pend %02x\n", cpuexec_describe_context(machine), chip->irq_pend);
+		if (ICS2115LOGERROR) logerror("ICS2115: read irq_pend %02x (%04x)\n", chip->irq_pend, caller_get_pc());
 		return chip->irq_pend;
 
 	case 0x4b: // Address of Interrupting Oscillator
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: %2d: read intoscaddr\n", cpuexec_describe_context(machine), chip->osc);
+		if (ICS2115LOGERROR) logerror("ICS2115: %2d: read intoscaddr (%04x)\n", chip->osc, caller_get_pc());
 		return 0x80;
 
 	case 0x4c: // Chip revision
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: read revision\n", cpuexec_describe_context(machine));
+		if (ICS2115LOGERROR) logerror("ICS2115: read revision (%04x)\n", caller_get_pc());
 		return 0x01;
 
 	default:
-		if (ICS2115LOGERROR) logerror("%s:ICS2115: read %02x unmapped\n", cpuexec_describe_context(machine), reg);
+		if (ICS2115LOGERROR) logerror("ICS2115: read %02x unmapped (%04x)\n", reg, caller_get_pc());
 		return 0;
 	}
 }
 
 
-static DEVICE_START( ics2115 )
+static void *ics2115_start(int sndindex, int clock, const void *config)
 {
-	ics2115_state *chip = get_safe_token(device);
+	struct ics2115 *chip;
 	int i;
 
-	chip->device = device;
-	chip->intf = (const ics2115_interface *)device->static_config;
-	chip->rom = device->region;
-	chip->timer[0].timer = timer_alloc(device->machine, timer_cb_0, chip);
-	chip->timer[1].timer = timer_alloc(device->machine, timer_cb_1, chip);
-	chip->ulaw = auto_alloc_array(device->machine, INT16, 256);
-	chip->stream = stream_create(device, 0, 2, 33075, chip, update);
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
+
+	chip->intf = config;
+	chip->index = sndindex;
+	chip->rom = memory_region(chip->intf->region);
+	chip->timer[0].timer = timer_alloc(timer_cb_0, chip);
+	chip->timer[1].timer = timer_alloc(timer_cb_1, chip);
+	chip->ulaw = auto_malloc(256*sizeof(INT16));
+	chip->stream = stream_create(0, 2, 33075, chip, update);
 
 	for(i=0; i<256; i++) {
 		UINT8 c = ~i;
@@ -473,11 +474,13 @@ static DEVICE_START( ics2115 )
 			v = v-33;
 		chip->ulaw[i] = v;
 	}
+
+	return chip;
 }
 
-READ8_DEVICE_HANDLER( ics2115_r )
+READ8_HANDLER( ics2115_r )
 {
-	ics2115_state *chip = get_safe_token(device);
+	struct ics2115 *chip = sndti_token(SOUND_ICS2115, 0);
 	switch(offset) {
 	case 0: {
 		UINT8 res = 0;
@@ -492,7 +495,7 @@ READ8_DEVICE_HANDLER( ics2115_r )
 					break;
 				}
 		}
-		//      if (ICS2115LOGERROR) logerror("%s:ICS2115: read status %02x\n", cpuexec_describe_context(space->machine), res);
+		//      if (ICS2115LOGERROR) logerror("ICS2115: read status %02x (%04x)\n", res, caller_get_pc());
 
 		return res;
 	}
@@ -506,9 +509,9 @@ READ8_DEVICE_HANDLER( ics2115_r )
 	}
 }
 
-WRITE8_DEVICE_HANDLER( ics2115_w )
+WRITE8_HANDLER( ics2115_w )
 {
-	ics2115_state *chip = get_safe_token(device);
+	struct ics2115 *chip = sndti_token(SOUND_ICS2115, 0);
 	switch(offset) {
 	case 1:
 		chip->reg = data;
@@ -520,12 +523,12 @@ WRITE8_DEVICE_HANDLER( ics2115_w )
 		ics2115_reg_w(chip, chip->reg, data, 1);
 		break;
 	}
-	//  if (ICS2115LOGERROR) logerror("ICS2115: wi %d, %02x\n", cpuexec_describe_context(space->machine), offset, data);
+	//  if (ICS2115LOGERROR) logerror("ICS2115: wi %d, %02x (%04x)\n", offset, data, caller_get_pc());
 }
 
-static DEVICE_RESET( ics2115 )
+static void ics2115_reset(void *_chip)
 {
-	ics2115_state *chip = get_safe_token(device);
+	struct ics2115 *chip = _chip;
 	chip->irq_en = 0;
 	chip->irq_pend = 0;
 	memset(chip->voice, 0, sizeof(chip->voice));
@@ -543,24 +546,33 @@ static DEVICE_RESET( ics2115 )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( ics2115 )
+static void ics2115_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void ics2115_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(ics2115_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( ics2115 );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */									break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( ics2115 );		break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = ics2115_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = ics2115_start;			break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							info->reset = ics2115_reset;			break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "ICS2115");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "ICS");							break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.01");						break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "ICS2115";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "ICS";						break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.01";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

@@ -61,8 +61,8 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( portrait )
 {
-	background = tilemap_create( machine, get_bg_tile_info, tilemap_scan_rows,       16, 16, 32, 32 );
-	foreground = tilemap_create( machine, get_fg_tile_info, tilemap_scan_rows,  16, 16, 32, 32 );
+	background = tilemap_create( get_bg_tile_info, tilemap_scan_rows,       16, 16, 32, 32 );
+	foreground = tilemap_create( get_fg_tile_info, tilemap_scan_rows,  16, 16, 32, 32 );
 
 		tilemap_set_transparent_pen( foreground, 0 );
 }
@@ -137,10 +137,11 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				tilenum,color,
 				0,fy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 
 		source += 0x10;
 	}

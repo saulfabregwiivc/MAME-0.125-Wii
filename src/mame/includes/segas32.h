@@ -23,13 +23,13 @@ WRITE16_HANDLER( brival_protection_w );
 
 READ16_HANDLER( darkedge_protection_r );
 WRITE16_HANDLER( darkedge_protection_w );
-void darkedge_fd1149_vblank(const device_config *device);
+void darkedge_fd1149_vblank(void);
 WRITE16_HANDLER( jleague_protection_w );
 
 READ16_HANDLER( dbzvrvs_protection_r );
 WRITE16_HANDLER( dbzvrvs_protection_w );
 
-void decrypt_ga2_protrom(running_machine *machine);
+void decrypt_ga2_protrom(void);
 READ16_HANDLER( ga2_dpram_r );
 WRITE16_HANDLER( ga2_dpram_w );
 
@@ -51,7 +51,7 @@ VIDEO_START(system32);
 VIDEO_START(multi32);
 VIDEO_UPDATE(system32);
 VIDEO_UPDATE(multi32);
-void system32_set_vblank(running_machine *machine, int state);
+void system32_set_vblank(int state);
 
 READ16_HANDLER( system32_videoram_r );
 WRITE16_HANDLER( system32_videoram_w );

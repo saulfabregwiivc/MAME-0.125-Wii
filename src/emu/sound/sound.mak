@@ -18,7 +18,12 @@ SOUNDOBJ = $(EMUOBJ)/sound
 # Core sound types
 #-------------------------------------------------
 
+SOUNDDEFS += -DHAS_CUSTOM=$(if $(filter CUSTOM,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_SAMPLES=$(if $(filter SAMPLES,$(SOUNDS)),1,0)
+
+ifneq ($(filter CUSTOM,$(SOUNDS)),)
+SOUNDOBJS += $(SOUNDOBJ)/custom.o
+endif
 
 ifneq ($(filter SAMPLES,$(SOUNDS)),)
 SOUNDOBJS += $(SOUNDOBJ)/samples.o
@@ -78,7 +83,6 @@ endif
 $(SOUNDOBJ)/discrete.o:	$(SOUNDSRC)/discrete.c \
 						$(SOUNDSRC)/discrete.h \
 						$(SOUNDSRC)/disc_dev.c \
-						$(SOUNDSRC)/disc_sys.c \
 						$(SOUNDSRC)/disc_flt.c \
 						$(SOUNDSRC)/disc_inp.c \
 						$(SOUNDSRC)/disc_mth.c \
@@ -194,30 +198,6 @@ endif
 
 
 #-------------------------------------------------
-# RCA CDP1863
-#-------------------------------------------------
-
-SOUNDDEFS += -DHAS_CDP1863=$(if $(filter CDP1863,$(SOUNDS)),1,0)
-
-ifneq ($(filter CDP1863,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/cdp1863.o
-endif
-
-
-
-#-------------------------------------------------
-# RCA CDP1864
-#-------------------------------------------------
-
-SOUNDDEFS += -DHAS_CDP1864=$(if $(filter CDP1864,$(SOUNDS)),1,0)
-
-ifneq ($(filter CDP1864,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/cdp1864.o
-endif
-
-
-
-#-------------------------------------------------
 # RCA CDP1869
 #-------------------------------------------------
 
@@ -328,7 +308,9 @@ endif
 SOUNDDEFS += -DHAS_NAMCO=$(if $(filter NAMCO,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_NAMCO_15XX=$(if $(filter NAMCO_15XX,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_NAMCO_CUS30=$(if $(filter NAMCO_CUS30,$(SOUNDS)),1,0)
+SOUNDDEFS += -DHAS_NAMCO_52XX=$(if $(filter NAMCO_52XX,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_NAMCO_63701X=$(if $(filter NAMCO_63701X,$(SOUNDS)),1,0)
+SOUNDDEFS += -DHAS_NAMCONA=$(if $(filter NAMCONA,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_C140=$(if $(filter C140,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_C352=$(if $(filter C352,$(SOUNDS)),1,0)
 
@@ -336,8 +318,16 @@ ifneq ($(filter NAMCO NAMCO_15XX NAMCO_CUS30,$(SOUNDS)),)
 SOUNDOBJS += $(SOUNDOBJ)/namco.o
 endif
 
+ifneq ($(filter NAMCO_52XX,$(SOUNDS)),)
+SOUNDOBJS += $(SOUNDOBJ)/namco52.o
+endif
+
 ifneq ($(filter NAMCO_63701X,$(SOUNDS)),)
 SOUNDOBJS += $(SOUNDOBJ)/n63701x.o
+endif
+
+ifneq ($(filter NAMCONA,$(SOUNDS)),)
+SOUNDOBJS += $(SOUNDOBJ)/namcona.o
 endif
 
 ifneq ($(filter C140,$(SOUNDS)),)
@@ -346,18 +336,6 @@ endif
 
 ifneq ($(filter C352,$(SOUNDS)),)
 SOUNDOBJS += $(SOUNDOBJ)/c352.o
-endif
-
-
-
-#-------------------------------------------------
-# National Semiconductor Digitalker
-#-------------------------------------------------
-
-SOUNDDEFS += -DHAS_DIGITALKER=$(if $(filter DIGITALKER,$(SOUNDS)),1,0)
-
-ifneq ($(filter DIGITALKER,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/digitalk.o
 endif
 
 
@@ -392,9 +370,7 @@ endif
 
 SOUNDDEFS += -DHAS_MSM5205=$(if $(filter MSM5205,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_MSM5232=$(if $(filter MSM5232,$(SOUNDS)),1,0)
-SOUNDDEFS += -DHAS_OKIM6376=$(if $(filter OKIM6376,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_OKIM6295=$(if $(filter OKIM6295,$(SOUNDS)),1,0)
-SOUNDDEFS += -DHAS_OKIM6258=$(if $(filter OKIM6258,$(SOUNDS)),1,0)
 
 ifneq ($(filter MSM5205,$(SOUNDS)),)
 SOUNDOBJS += $(SOUNDOBJ)/msm5205.o
@@ -404,16 +380,8 @@ ifneq ($(filter MSM5232,$(SOUNDS)),)
 SOUNDOBJS += $(SOUNDOBJ)/msm5232.o
 endif
 
-ifneq ($(filter OKIM6376,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/okim6376.o
-endif
-
 ifneq ($(filter OKIM6295,$(SOUNDS)),)
 SOUNDOBJS += $(SOUNDOBJ)/okim6295.o
-endif
-
-ifneq ($(filter OKIM6258,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/okim6258.o
 endif
 
 
@@ -490,15 +458,10 @@ endif
 #-------------------------------------------------
 
 SOUNDDEFS += -DHAS_ST0016=$(if $(filter ST0016,$(SOUNDS)),1,0)
-SOUNDDEFS += -DHAS_NILE=$(if $(filter NILE,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_X1_010=$(if $(filter X1_010,$(SOUNDS)),1,0)
 
 ifneq ($(filter ST0016,$(SOUNDS)),)
 SOUNDOBJS += $(SOUNDOBJ)/st0016.o
-endif
-
-ifneq ($(filter NILE,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/nile.o
 endif
 
 ifneq ($(filter X1_010,$(SOUNDS)),)
@@ -520,30 +483,6 @@ endif
 
 ifneq ($(filter SID8580,$(SOUNDS)),)
 SOUNDOBJS += $(SOUNDOBJ)/sid6581.o $(SOUNDOBJ)/sid.o $(SOUNDOBJ)/sidenvel.o $(SOUNDOBJ)/sidvoice.o
-endif
-
-
-
-#-------------------------------------------------
-# SNK(?) custom stereo sn76489a clone
-#-------------------------------------------------
-
-SOUNDDEFS += -DHAS_T6W28=$(if $(filter T6W28,$(SOUNDS)),1,0)
-
-ifneq ($(filter T6W28,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/t6w28.o
-endif
-
-
-
-#-------------------------------------------------
-# SNK custom wave generator
-#-------------------------------------------------
-
-SOUNDDEFS += -DHAS_SNKWAVE=$(if $(filter SNKWAVE,$(SOUNDS)),1,0)
-
-ifneq ($(filter SNKWAVE,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/snkwave.o
 endif
 
 
@@ -645,15 +584,24 @@ endif
 # Texas Instruments TMS5110 speech synthesizers
 #-------------------------------------------------
 
+SOUNDDEFS += -DHAS_TMS5100=$(if $(filter TMS5100,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_TMS5110=$(if $(filter TMS5110,$(SOUNDS)),1,0)
+SOUNDDEFS += -DHAS_TMS5110A=$(if $(filter TMS5110A,$(SOUNDS)),1,0)
+SOUNDDEFS += -DHAS_CD2801=$(if $(filter CD2801,$(SOUNDS)),1,0)
+SOUNDDEFS += -DHAS_TMC0281=$(if $(filter TMC0281,$(SOUNDS)),1,0)
+SOUNDDEFS += -DHAS_CD2802=$(if $(filter CD2802,$(SOUNDS)),1,0)
+SOUNDDEFS += -DHAS_M58817=$(if $(filter M58817,$(SOUNDS)),1,0)
+SOUNDDEFS += -DHAS_TMS5110=$(if $(filter TMS5110,$(SOUNDS)),1,0)
+SOUNDDEFS += -DHAS_TMC0285=$(if $(filter TMC0285,$(SOUNDS)),1,0)
+SOUNDDEFS += -DHAS_TMS5200=$(if $(filter TMS5200,$(SOUNDS)),1,0)
 SOUNDDEFS += -DHAS_TMS5220=$(if $(filter TMS5220,$(SOUNDS)),1,0)
 
-ifneq ($(filter TMS5110,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/tms5110.o
+ifneq ($(filter TMS5100 TMS5110 TMS5110A CD2801 TMC0281 CD2802 M58817,$(SOUNDS)),)
+SOUNDOBJS += $(SOUNDOBJ)/tms5110.o $(SOUNDOBJ)/5110intf.o
 endif
 
-ifneq ($(filter TMS5220,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/tms5220.o
+ifneq ($(filter TMC0285 TMS5200 TMS5220,$(SOUNDS)),)
+SOUNDOBJS += $(SOUNDOBJ)/tms5220.o $(SOUNDOBJ)/5220intf.o
 endif
 
 
@@ -746,19 +694,15 @@ SOUNDOBJS += $(SOUNDOBJ)/2610intf.o $(SOUNDOBJ)/ay8910.o $(SOUNDOBJ)/fm.o $(SOUN
 endif
 
 ifneq ($(filter YM2612 YM3438,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/2612intf.o $(SOUNDOBJ)/ay8910.o $(SOUNDOBJ)/fm2612.o
+SOUNDOBJS += $(SOUNDOBJ)/2612intf.o $(SOUNDOBJ)/ay8910.o $(SOUNDOBJ)/fm.o
 endif
 
-ifneq ($(filter YM3812,$(SOUNDS)),)
+ifneq ($(filter YM3812 YM3526,$(SOUNDS)),)
 SOUNDOBJS += $(SOUNDOBJ)/3812intf.o $(SOUNDOBJ)/fmopl.o
 endif
 
-ifneq ($(filter YM3526,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/3526intf.o $(SOUNDOBJ)/fmopl.o
-endif
-
 ifneq ($(filter Y8950,$(SOUNDS)),)
-SOUNDOBJS += $(SOUNDOBJ)/8950intf.o $(SOUNDOBJ)/fmopl.o $(SOUNDOBJ)/ymdeltat.o
+SOUNDOBJS += $(SOUNDOBJ)/3812intf.o $(SOUNDOBJ)/fmopl.o $(SOUNDOBJ)/ymdeltat.o
 endif
 
 ifneq ($(filter YMF262,$(SOUNDS)),)

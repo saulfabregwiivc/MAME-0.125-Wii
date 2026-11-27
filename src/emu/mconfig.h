@@ -15,18 +15,12 @@
 #define __MCONFIG_H__
 
 #include "devintrf.h"
-#include "cpuexec.h"
-#include "sndintrf.h"
 #include <stddef.h>
 
 
 /***************************************************************************
     CONSTANTS
 ***************************************************************************/
-
-/* by convention, tags should all lowercase and this length or less */
-#define MAX_TAG_LENGTH			15
-
 
 /* token types */
 enum
@@ -38,26 +32,27 @@ enum
 	MCONFIG_TOKEN_DEVICE_ADD,
 	MCONFIG_TOKEN_DEVICE_REMOVE,
 	MCONFIG_TOKEN_DEVICE_MODIFY,
-	MCONFIG_TOKEN_DEVICE_CLOCK,
-	MCONFIG_TOKEN_DEVICE_MAP,
 	MCONFIG_TOKEN_DEVICE_CONFIG,
 	MCONFIG_TOKEN_DEVICE_CONFIG_DATA32,
 	MCONFIG_TOKEN_DEVICE_CONFIG_DATA64,
 	MCONFIG_TOKEN_DEVICE_CONFIG_DATAFP32,
-	MCONFIG_TOKEN_DEVICE_CONFIG_CUSTOM_1,
-	MCONFIG_TOKEN_DEVICE_CONFIG_CUSTOM_2,
-	MCONFIG_TOKEN_DEVICE_CONFIG_CUSTOM_3,
-	MCONFIG_TOKEN_DEVICE_CONFIG_CUSTOM_4,
-	MCONFIG_TOKEN_DEVICE_CONFIG_CUSTOM_5,
-	MCONFIG_TOKEN_DEVICE_CONFIG_CUSTOM_6,
-	MCONFIG_TOKEN_DEVICE_CONFIG_CUSTOM_7,
-	MCONFIG_TOKEN_DEVICE_CONFIG_CUSTOM_8,
-	MCONFIG_TOKEN_DEVICE_CONFIG_CUSTOM_9,
-	MCONFIG_TOKEN_DEVICE_CONFIG_CUSTOM_FREE,
+	MCONFIG_TOKEN_DEVICE_CONFIG_DATAFP64,
+
+	MCONFIG_TOKEN_CPU_ADD,
+	MCONFIG_TOKEN_CPU_MODIFY,
+	MCONFIG_TOKEN_CPU_REMOVE,
+	MCONFIG_TOKEN_CPU_REPLACE,
+	MCONFIG_TOKEN_CPU_FLAGS,
+	MCONFIG_TOKEN_CPU_CONFIG,
+	MCONFIG_TOKEN_CPU_PROGRAM_MAP,
+	MCONFIG_TOKEN_CPU_DATA_MAP,
+	MCONFIG_TOKEN_CPU_IO_MAP,
+	MCONFIG_TOKEN_CPU_VBLANK_INT,
+	MCONFIG_TOKEN_CPU_VBLANK_INT_HACK,
+	MCONFIG_TOKEN_CPU_PERIODIC_INT,
 
 	MCONFIG_TOKEN_DRIVER_DATA,
-	MCONFIG_TOKEN_QUANTUM_TIME,
-	MCONFIG_TOKEN_QUANTUM_PERFECT_CPU,
+	MCONFIG_TOKEN_INTERLEAVE,
 	MCONFIG_TOKEN_WATCHDOG_VBLANK,
 	MCONFIG_TOKEN_WATCHDOG_TIME,
 
@@ -79,6 +74,13 @@ enum
 
 	MCONFIG_TOKEN_SOUND_START,
 	MCONFIG_TOKEN_SOUND_RESET,
+
+	MCONFIG_TOKEN_SOUND_ADD,
+	MCONFIG_TOKEN_SOUND_REMOVE,
+	MCONFIG_TOKEN_SOUND_MODIFY,
+	MCONFIG_TOKEN_SOUND_CONFIG,
+	MCONFIG_TOKEN_SOUND_REPLACE,
+	MCONFIG_TOKEN_SOUND_ROUTE,
 };
 
 
@@ -117,8 +119,8 @@ struct _machine_config
 {
 	UINT32					driver_data_size;		/* amount of memory needed for driver_data */
 
-	attotime				minimum_quantum;		/* minimum scheduling quantum */
-	const char *			perfect_cpu_quantum;	/* tag of CPU to use for "perfect" scheduling */
+	cpu_config				cpu[MAX_CPU];			/* array of CPUs in the system */
+	UINT32					cpu_slices_per_frame;	/* number of times to interleave execution per frame */
 	INT32					watchdog_vblank_count;	/* number of VBLANKs until the watchdog kills us */
 	attotime				watchdog_time;			/* length of time until the watchdog kills us */
 
@@ -135,9 +137,11 @@ struct _machine_config
 
 	palette_init_func		init_palette;			/* one-time palette init callback  */
 	video_start_func		video_start;			/* one-time video start callback */
-	video_reset_func		video_reset;			/* video reset callback */
+	sound_reset_func		video_reset;			/* video reset callback */
 	video_eof_func			video_eof;				/* end-of-frame video callback */
 	video_update_func 		video_update; 			/* video update callback */
+
+	sound_config			sound[MAX_SOUND];		/* array of sound chips in the system */
 
 	sound_start_func		sound_start;			/* one-time sound start callback */
 	sound_reset_func		sound_reset;			/* sound reset callback */
@@ -160,6 +164,7 @@ union _machine_config_token
 	const gfx_decode_entry *gfxdecode;
 	const addrmap_token *addrmap;
 	device_type devtype;
+	void (*interrupt)(running_machine *machine, int cpunum);
 	driver_init_func driver_init;
 	nvram_handler_func nvram_handler;
 	memcard_handler_func memcard_handler;
@@ -175,67 +180,153 @@ union _machine_config_token
 };
 
 
-/* helper macro for returning the size of a field within a struct; similar to offsetof() */
-#define structsizeof(_struct, _field) sizeof(((_struct *)NULL)->_field)
-
 
 /* start/end tags for the machine driver */
-#define MACHINE_DRIVER_NAME(_name) \
-	machine_config_##_name
-
 #define MACHINE_DRIVER_START(_name) \
-	const machine_config_token MACHINE_DRIVER_NAME(_name)[] = {
+	const machine_config_token machine_config_##_name[] = {
 
 #define MACHINE_DRIVER_END \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_END, 8) };
 
 /* use this to declare external references to a machine driver */
 #define MACHINE_DRIVER_EXTERN(_name) \
-	extern const machine_config_token MACHINE_DRIVER_NAME(_name)[]
+	extern const machine_config_token machine_config_##_name[]
 
 
 /* importing data from other machine drivers */
 #define MDRV_IMPORT_FROM(_name) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_INCLUDE, 8), \
-	TOKEN_PTR(tokenptr, MACHINE_DRIVER_NAME(_name)),
+	TOKEN_PTR(tokenptr, machine_config_##_name),
+
+
+/* add/remove/config devices */
+#define MDRV_DEVICE_ADD(_tag, _type) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_DEVICE_ADD, 8), \
+	TOKEN_PTR(devtype, _type), \
+	TOKEN_STRING(_tag),
+
+#define MDRV_DEVICE_REMOVE(_tag, _type) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_DEVICE_REMOVE, 8), \
+	TOKEN_PTR(devtype, _type), \
+	TOKEN_STRING(_tag),
+
+#define MDRV_DEVICE_MODIFY(_tag, _type)	\
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_DEVICE_MODIFY, 8), \
+	TOKEN_PTR(devtype, _type), \
+	TOKEN_STRING(_tag),
+
+#define MDRV_DEVICE_CONFIG(_config) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_DEVICE_CONFIG, 8), \
+	TOKEN_PTR(voidptr, &(_config)),
+
+#define MDRV_DEVICE_CONFIG_DATA32(_struct, _field, _val) \
+	TOKEN_UINT32_PACK3(MCONFIG_TOKEN_DEVICE_CONFIG_DATA32, 8, sizeof(((_struct *)NULL)->_field), 6, offsetof(_struct, _field), 12), \
+	TOKEN_UINT32((UINT32)(_val)),
+
+#define MDRV_DEVICE_CONFIG_DATA64(_struct, _field, _val) \
+	TOKEN_UINT32_PACK3(MCONFIG_TOKEN_DEVICE_CONFIG_DATA64, 8, sizeof(((_struct *)NULL)->_field), 6, offsetof(_struct, _field), 12), \
+	TOKEN_UINT64((UINT64)(_val)),
+
+#define MDRV_DEVICE_CONFIG_DATAFP32(_struct, _field, _val, _fixbits) \
+	TOKEN_UINT32_PACK4(MCONFIG_TOKEN_DEVICE_CONFIG_DATAFP32, 8, sizeof(((_struct *)NULL)->_field), 6, _fixbits, 6, offsetof(_struct, _field), 12), \
+	TOKEN_UINT32((INT32)((float)(_val) * (float)(1 << (_fixbits)))),
+
+#define MDRV_DEVICE_CONFIG_DATAFP64(_struct, _field, _val, _fixbits) \
+	TOKEN_UINT32_PACK4(MCONFIG_TOKEN_DEVICE_CONFIG_DATAFP64, 8, sizeof(((_struct *)NULL)->_field), 6, _fixbits, 6, offsetof(_struct, _field), 12), \
+	TOKEN_UINT64((INT64)((float)(_val) * (float)((UINT64)1 << (_fixbits)))),
+
+#ifdef PTR64
+#define MDRV_DEVICE_CONFIG_DATAPTR(_struct, _field, _val) MDRV_DEVICE_CONFIG_DATA64(_struct, _field, _val)
+#else
+#define MDRV_DEVICE_CONFIG_DATAPTR(_struct, _field, _val) MDRV_DEVICE_CONFIG_DATA32(_struct, _field, _val)
+#endif
+
+
+/* add/modify/remove/replace CPUs */
+#define MDRV_CPU_ADD_TAG(_tag, _type, _clock) \
+	TOKEN_UINT64_PACK3(MCONFIG_TOKEN_CPU_ADD, 8, CPU_##_type, 24, _clock, 32), \
+	TOKEN_STRING(_tag),
+
+#define MDRV_CPU_ADD(_type, _clock) \
+	MDRV_CPU_ADD_TAG(NULL, _type, _clock)
+
+#define MDRV_CPU_MODIFY(_tag) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_CPU_MODIFY, 8), \
+	TOKEN_STRING(_tag),
+
+#define MDRV_CPU_REMOVE(_tag) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_CPU_REMOVE, 8), \
+	TOKEN_STRING(_tag),
+
+#define MDRV_CPU_REPLACE(_tag, _type, _clock) \
+	TOKEN_UINT64_PACK3(MCONFIG_TOKEN_CPU_REPLACE, 8, CPU_##_type, 24, _clock, 32), \
+	TOKEN_STRING(_tag),
+
+
+/* CPU parameters */
+#define MDRV_CPU_FLAGS(_flags) \
+	TOKEN_UINT32_PACK2(MCONFIG_TOKEN_CPU_FLAGS, 8, _flags, 24),
+
+#define MDRV_CPU_CONFIG(_config) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_CPU_CONFIG, 8), \
+	TOKEN_PTR(voidptr, &(_config)),
+
+#define MDRV_CPU_PROGRAM_MAP(_map1, _map2) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_CPU_PROGRAM_MAP, 8), \
+	TOKEN_PTR(voidptr, address_map_##_map1), \
+	TOKEN_PTR(voidptr, address_map_##_map2), \
+
+#define MDRV_CPU_DATA_MAP(_map1, _map2)	\
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_CPU_DATA_MAP, 8), \
+	TOKEN_PTR(voidptr, address_map_##_map1), \
+	TOKEN_PTR(voidptr, address_map_##_map2), \
+
+#define MDRV_CPU_IO_MAP(_map1, _map2) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_CPU_IO_MAP, 8), \
+	TOKEN_PTR(voidptr, address_map_##_map1), \
+	TOKEN_PTR(voidptr, address_map_##_map2), \
+
+#define MDRV_CPU_VBLANK_INT(_tag, _func) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_CPU_VBLANK_INT, 8), \
+	TOKEN_STRING(_tag), \
+	TOKEN_PTR(interrupt, _func),
+
+#define MDRV_CPU_PERIODIC_INT(_func, _rate)	\
+	TOKEN_UINT32_PACK2(MCONFIG_TOKEN_CPU_PERIODIC_INT, 8, _rate, 24), \
+	TOKEN_PTR(interrupt, _func),
 
 
 /* core parameters */
 #define MDRV_DRIVER_DATA(_struct) \
 	TOKEN_UINT32_PACK2(MCONFIG_TOKEN_DRIVER_DATA, 8, sizeof(_struct), 24),
 
-#define MDRV_QUANTUM_TIME(_time) \
-	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_QUANTUM_TIME, 8), \
-	TOKEN_UINT64(UINT64_ATTOTIME_IN_##_time),
-
-#define MDRV_QUANTUM_PERFECT_CPU(_cputag) \
-	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_QUANTUM_PERFECT_CPU, 8), \
-	TOKEN_STRING(_cputag),
+#define MDRV_INTERLEAVE(_interleave) \
+	TOKEN_UINT32_PACK2(MCONFIG_TOKEN_INTERLEAVE, 8, _interleave, 24),
 
 #define MDRV_WATCHDOG_VBLANK_INIT(_count) \
 	TOKEN_UINT32_PACK2(MCONFIG_TOKEN_WATCHDOG_VBLANK, 8, _count, 24),
 
 #define MDRV_WATCHDOG_TIME_INIT(_time) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_WATCHDOG_TIME, 8), \
-	TOKEN_UINT64(UINT64_ATTOTIME_IN_##_time),
+	TOKEN_UINT64(_time),
 
 
 /* core functions */
 #define MDRV_MACHINE_START(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_MACHINE_START, 8), \
-	TOKEN_PTR(machine_start, MACHINE_START_NAME(_func)),
+	TOKEN_PTR(machine_start, machine_start_##_func),
 
 #define MDRV_MACHINE_RESET(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_MACHINE_RESET, 8), \
-	TOKEN_PTR(machine_reset, MACHINE_RESET_NAME(_func)),
+	TOKEN_PTR(machine_reset, machine_reset_##_func),
 
 #define MDRV_NVRAM_HANDLER(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_NVRAM_HANDLER, 8), \
-	TOKEN_PTR(nvram_handler, NVRAM_HANDLER_NAME(_func)),
+	TOKEN_PTR(nvram_handler, nvram_handler_##_func),
 
 #define MDRV_MEMCARD_HANDLER(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_MEMCARD_HANDLER, 8), \
-	TOKEN_PTR(memcard_handler, MEMCARD_HANDLER_NAME(_func)),
+	TOKEN_PTR(memcard_handler, memcard_handler_##_func),
 
 
 /* core video parameters */
@@ -244,7 +335,7 @@ union _machine_config_token
 
 #define MDRV_GFXDECODE(_gfx) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_GFXDECODE, 8), \
-	TOKEN_PTR(gfxdecode, GFXDECODE_NAME(_gfx)),
+	TOKEN_PTR(gfxdecode, gfxdecodeinfo_##_gfx),
 
 #define MDRV_PALETTE_LENGTH(_length) \
 	TOKEN_UINT32_PACK2(MCONFIG_TOKEN_PALETTE_LENGTH, 8, _length, 24),
@@ -257,134 +348,83 @@ union _machine_config_token
 /* core video functions */
 #define MDRV_PALETTE_INIT(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_PALETTE_INIT, 8), \
-	TOKEN_PTR(palette_init, PALETTE_INIT_NAME(_func)),
+	TOKEN_PTR(palette_init, palette_init_##_func),
 
 #define MDRV_VIDEO_START(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_VIDEO_START, 8), \
-	TOKEN_PTR(video_start, VIDEO_START_NAME(_func)),
+	TOKEN_PTR(video_start, video_start_##_func),
 
 #define MDRV_VIDEO_RESET(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_VIDEO_RESET, 8), \
-	TOKEN_PTR(video_reset, VIDEO_RESET_NAME(_func)),
+	TOKEN_PTR(video_reset, video_reset_##_func),
 
 #define MDRV_VIDEO_EOF(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_VIDEO_EOF, 8), \
-	TOKEN_PTR(video_eof, VIDEO_EOF_NAME(_func)),
+	TOKEN_PTR(video_eof, video_eof_##_func),
 
 #define MDRV_VIDEO_UPDATE(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_VIDEO_UPDATE, 8), \
-	TOKEN_PTR(video_update, VIDEO_UPDATE_NAME(_func)),
+	TOKEN_PTR(video_update, video_update_##_func),
+
+
+/* add/remove speakers */
+#define MDRV_SPEAKER_ADD(_tag, _x, _y, _z) \
+	MDRV_DEVICE_ADD(_tag, SPEAKER_OUTPUT) \
+	MDRV_DEVICE_CONFIG_DATAFP32(speaker_config, x, _x, 24) \
+	MDRV_DEVICE_CONFIG_DATAFP32(speaker_config, y, _y, 24) \
+	MDRV_DEVICE_CONFIG_DATAFP32(speaker_config, z, _z, 24)
+
+#define MDRV_SPEAKER_REMOVE(_tag) \
+	MDRV_DEVICE_REMOVE(_tag, SPEAKER_OUTPUT)
+
+#define MDRV_SPEAKER_STANDARD_MONO(_tag) \
+	MDRV_SPEAKER_ADD(_tag, 0.0, 0.0, 1.0)
+
+#define MDRV_SPEAKER_STANDARD_STEREO(_tagl, _tagr) \
+	MDRV_SPEAKER_ADD(_tagl, -0.2, 0.0, 1.0) \
+	MDRV_SPEAKER_ADD(_tagr, 0.2, 0.0, 1.0)
 
 
 /* core sound functions */
 #define MDRV_SOUND_START(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_SOUND_START, 8), \
-	TOKEN_PTR(sound_start, SOUND_START_NAME(_func)),
+	TOKEN_PTR(sound_start, sound_start_##_func),
 
 #define MDRV_SOUND_RESET(_func) \
 	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_SOUND_RESET, 8), \
-	TOKEN_PTR(sound_start, SOUND_RESET_NAME(_func)),
+	TOKEN_PTR(sound_start, sound_reset_##_func),
 
 
-/* add/remove devices */
-#define MDRV_DEVICE_ADD(_tag, _type, _clock) \
-	TOKEN_UINT64_PACK2(MCONFIG_TOKEN_DEVICE_ADD, 8, _clock, 32), \
-	TOKEN_PTR(devtype, _type), \
+/* add/remove/replace sounds */
+#define MDRV_SOUND_ADD_TAG(_tag, _type, _clock) \
+	TOKEN_UINT64_PACK3(MCONFIG_TOKEN_SOUND_ADD, 8, SOUND_##_type, 24, _clock, 32), \
 	TOKEN_STRING(_tag),
 
-#define MDRV_DEVICE_REMOVE(_tag) \
-	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_DEVICE_REMOVE, 8), \
+#define MDRV_SOUND_ADD(_type, _clock) \
+	MDRV_SOUND_ADD_TAG(NULL, _type, _clock)
+
+#define MDRV_SOUND_REMOVE(_tag) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_SOUND_REMOVE, 8), \
 	TOKEN_STRING(_tag),
 
-#define MDRV_DEVICE_MODIFY(_tag)	\
-	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_DEVICE_MODIFY, 8), \
+#define MDRV_SOUND_MODIFY(_tag) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_SOUND_MODIFY, 8), \
 	TOKEN_STRING(_tag),
 
-
-/* configure devices */
-#define MDRV_DEVICE_CONFIG(_config) \
-	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_DEVICE_CONFIG, 8), \
+#define MDRV_SOUND_CONFIG(_config) \
+	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_SOUND_CONFIG, 8), \
 	TOKEN_PTR(voidptr, &(_config)),
 
-#define MDRV_DEVICE_CONFIG_CLEAR() \
-	TOKEN_UINT32_PACK1(MCONFIG_TOKEN_DEVICE_CONFIG, 8), \
-	TOKEN_PTR(voidptr, NULL),
+#define MDRV_SOUND_REPLACE(_tag, _type, _clock) \
+	TOKEN_UINT64_PACK3(MCONFIG_TOKEN_SOUND_REPLACE, 8, SOUND_##_type, 24, _clock, 32), \
+	TOKEN_STRING(_tag),
 
-#define MDRV_DEVICE_CLOCK(_clock) \
-	TOKEN_UINT64_PACK2(MCONFIG_TOKEN_DEVICE_CLOCK, 8, _clock, 32),
+#define MDRV_SOUND_ROUTE_EX(_output, _target, _gain, _input)			\
+	TOKEN_UINT64_PACK4(MCONFIG_TOKEN_SOUND_ROUTE, 8, _output, 12, _input, 12, (UINT32)((float)(_gain) * 16777216.0f), 32), \
+	TOKEN_STRING(_target),
 
-#define MDRV_DEVICE_ADDRESS_MAP(_space, _map) \
-	TOKEN_UINT32_PACK2(MCONFIG_TOKEN_DEVICE_MAP, 8, _space, 8), \
-	TOKEN_PTR(addrmap, (const addrmap_token *)ADDRESS_MAP_NAME(_map)),
-
-#define MDRV_DEVICE_PROGRAM_MAP(_map) \
-	MDRV_DEVICE_ADDRESS_MAP(ADDRESS_SPACE_PROGRAM, _map)
-
-#define MDRV_DEVICE_DATA_MAP(_map) \
-	MDRV_DEVICE_ADDRESS_MAP(ADDRESS_SPACE_DATA, _map)
-
-#define MDRV_DEVICE_IO_MAP(_map) \
-	MDRV_DEVICE_ADDRESS_MAP(ADDRESS_SPACE_IO, _map)
-
-
-
-/* inline device configurations that require 32 bits of storage in the token */
-#define MDRV_DEVICE_CONFIG_DATA32_EXPLICIT(_size, _offset, _val) \
-	TOKEN_UINT32_PACK3(MCONFIG_TOKEN_DEVICE_CONFIG_DATA32, 8, _size, 4, _offset, 12), \
-	TOKEN_UINT32((UINT32)(_val)),
-
-#define MDRV_DEVICE_CONFIG_DATA32(_struct, _field, _val) \
-	MDRV_DEVICE_CONFIG_DATA32_EXPLICIT(structsizeof(_struct, _field), offsetof(_struct, _field), _val)
-
-#define MDRV_DEVICE_CONFIG_DATA32_ARRAY(_struct, _field, _index, _val) \
-	MDRV_DEVICE_CONFIG_DATA32_EXPLICIT(structsizeof(_struct, _field[0]), offsetof(_struct, _field) + (_index) * structsizeof(_struct, _field[0]), _val)
-
-#define MDRV_DEVICE_CONFIG_DATA32_ARRAY_MEMBER(_struct, _field, _index, _memstruct, _member, _val) \
-	MDRV_DEVICE_CONFIG_DATA32_EXPLICIT(structsizeof(_memstruct, _member), offsetof(_struct, _field) + (_index) * structsizeof(_struct, _field[0]) + offsetof(_memstruct, _member), _val)
-
-
-/* inline device configurations that require 32 bits of fixed-point storage in the token */
-#define MDRV_DEVICE_CONFIG_DATAFP32_EXPLICIT(_size, _offset, _val, _fixbits) \
-	TOKEN_UINT32_PACK4(MCONFIG_TOKEN_DEVICE_CONFIG_DATAFP32, 8, _size, 4, _fixbits, 6, _offset, 12), \
-	TOKEN_UINT32((INT32)((float)(_val) * (float)(1 << (_fixbits)))),
-
-#define MDRV_DEVICE_CONFIG_DATAFP32(_struct, _field, _val, _fixbits) \
-	MDRV_DEVICE_CONFIG_DATAFP32_EXPLICIT(structsizeof(_struct, _field), offsetof(_struct, _field), _val, _fixbits)
-
-#define MDRV_DEVICE_CONFIG_DATAFP32_ARRAY(_struct, _field, _index, _val, _fixbits) \
-	MDRV_DEVICE_CONFIG_DATAFP32_EXPLICIT(structsizeof(_struct, _field[0]), offsetof(_struct, _field) + (_index) * structsizeof(_struct, _field[0]), _val, _fixbits)
-
-#define MDRV_DEVICE_CONFIG_DATAFP32_ARRAY_MEMBER(_struct, _field, _index, _memstruct, _member, _val, _fixbits) \
-	MDRV_DEVICE_CONFIG_DATAFP32_EXPLICIT(structsizeof(_memstruct, _member), offsetof(_struct, _field) + (_index) * structsizeof(_struct, _field[0]) + offsetof(_memstruct, _member), _val, _fixbits)
-
-
-/* inline device configurations that require 64 bits of storage in the token */
-#define MDRV_DEVICE_CONFIG_DATA64_EXPLICIT(_size, _offset, _val) \
-	TOKEN_UINT32_PACK3(MCONFIG_TOKEN_DEVICE_CONFIG_DATA64, 8, _size, 4, _offset, 12), \
-	TOKEN_UINT64((UINT64)(_val)),
-
-#define MDRV_DEVICE_CONFIG_DATA64(_struct, _field, _val) \
-	MDRV_DEVICE_CONFIG_DATA64_EXPLICIT(structsizeof(_struct, _field), offsetof(_struct, _field), _val)
-
-#define MDRV_DEVICE_CONFIG_DATA64_ARRAY(_struct, _field, _index, _val) \
-	MDRV_DEVICE_CONFIG_DATA64_EXPLICIT(structsizeof(_struct, _field[0]), offsetof(_struct, _field) + (_index) * structsizeof(_struct, _field[0]), _val)
-
-#define MDRV_DEVICE_CONFIG_DATA64_ARRAY_MEMBER(_struct, _field, _index, _memstruct, _member, _val) \
-	MDRV_DEVICE_CONFIG_DATA64_EXPLICIT(structsizeof(_memstruct, _member), offsetof(_struct, _field) + (_index) * structsizeof(_struct, _field[0]) + offsetof(_memstruct, _member), _val)
-
-
-/* inline device configurations that require a pointer-sized amount of storage in the token */
-#ifdef PTR64
-#define MDRV_DEVICE_CONFIG_DATAPTR_EXPLICIT(_struct, _size, _offset) MDRV_DEVICE_CONFIG_DATA64_EXPLICIT(_struct, _size, _offset)
-#define MDRV_DEVICE_CONFIG_DATAPTR(_struct, _field, _val) MDRV_DEVICE_CONFIG_DATA64(_struct, _field, _val)
-#define MDRV_DEVICE_CONFIG_DATAPTR_ARRAY(_struct, _field, _index, _val) MDRV_DEVICE_CONFIG_DATA64_ARRAY(_struct, _field, _index, _val)
-#define MDRV_DEVICE_CONFIG_DATAPTR_ARRAY_MEMBER(_struct, _field, _index, _memstruct, _member, _val) MDRV_DEVICE_CONFIG_DATA64_ARRAY_MEMBER(_struct, _field, _index, _memstruct, _member, _val)
-#else
-#define MDRV_DEVICE_CONFIG_DATAPTR_EXPLICIT(_struct, _size, _offset) MDRV_DEVICE_CONFIG_DATA32_EXPLICIT(_struct, _size, _offset)
-#define MDRV_DEVICE_CONFIG_DATAPTR(_struct, _field, _val) MDRV_DEVICE_CONFIG_DATA32(_struct, _field, _val)
-#define MDRV_DEVICE_CONFIG_DATAPTR_ARRAY(_struct, _field, _index, _val) MDRV_DEVICE_CONFIG_DATA32_ARRAY(_struct, _field, _index, _val)
-#define MDRV_DEVICE_CONFIG_DATAPTR_ARRAY_MEMBER(_struct, _field, _index, _memstruct, _member, _val) MDRV_DEVICE_CONFIG_DATA32_ARRAY_MEMBER(_struct, _field, _index, _memstruct, _member, _val)
-#endif
+#define MDRV_SOUND_ROUTE(_output, _target, _gain) \
+	MDRV_SOUND_ROUTE_EX(_output, _target, _gain, -1)
 
 
 
@@ -400,6 +440,18 @@ machine_config *machine_config_alloc(const machine_config_token *tokens);
 
 /* release memory allocated for a machine configuration */
 void machine_config_free(machine_config *config);
+
+
+
+
+
+cpu_config *machine_config_add_cpu(machine_config *machine, const char *tag, cpu_type type, int cpuclock);
+cpu_config *machine_config_find_cpu(machine_config *machine, const char *tag);
+void machine_config_remove_cpu(machine_config *machine, const char *tag);
+
+sound_config *machine_config_add_sound(machine_config *machine, const char *tag, sound_type type, int clock);
+sound_config *machine_config_find_sound(machine_config *machine, const char *tag);
+void machine_config_remove_sound(machine_config *machine, const char *tag);
 
 
 #endif	/* __MCONFIG_H__ */

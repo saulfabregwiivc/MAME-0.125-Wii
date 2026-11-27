@@ -3,28 +3,21 @@
 */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "debugger.h"
 #include "cpu/mb86233/mb86233.h"
-#include "cpu/v60/v60.h"
-#include "includes/model1.h"
-
-#define TGP_FUNCTION(name) void name(running_machine *machine)
-typedef void (*tgp_func)(running_machine *machine);
-
 
 enum {FIFO_SIZE = 256};
 enum {MAT_STACK_SIZE = 32};
 
 int model1_dump;
 
-static offs_t pushpc;
-
 static int fifoin_rpos, fifoin_wpos;
 static UINT32 fifoin_data[FIFO_SIZE];
 static int model1_swa;
 
 static int fifoin_cbcount;
-static tgp_func fifoin_cb;
+static void (*fifoin_cb)(void);
 
 static INT32 fifoout_rpos, fifoout_wpos;
 static UINT32 fifoout_data[FIFO_SIZE];
@@ -42,11 +35,11 @@ static UINT16 ram_adr, ram_latch[2], ram_scanadr;
 static UINT32 *ram_data;
 static float tgp_vr_base[4];
 
-static UINT32 fifoout_pop(const address_space *space)
+static UINT32 fifoout_pop(void)
 {
 	UINT32 v;
 	if(fifoout_wpos == fifoout_rpos) {
-		fatalerror("TGP FIFOOUT underflow (%x)", cpu_get_pc(space->cpu));
+		fatalerror("TGP FIFOOUT underflow (%x)", activecpu_get_pc());
 	}
 	v = fifoout_data[fifoout_rpos++];
 	if(fifoout_rpos == FIFO_SIZE)
@@ -88,9 +81,9 @@ static UINT32 fifoin_pop(void)
 	return v;
 }
 
-static void fifoin_push(const address_space *space, UINT32 data)
+static void fifoin_push(UINT32 data)
 {
-	//  logerror("TGP FIFOIN write %08x (%x)\n", data, cpu_get_pc(space->cpu));
+	//  logerror("TGP FIFOIN write %08x (%x)\n", data, activecpu_get_pc());
 	fifoin_data[fifoin_wpos++] = data;
 	if(fifoin_wpos == FIFO_SIZE)
 		fifoin_wpos = 0;
@@ -98,7 +91,7 @@ static void fifoin_push(const address_space *space, UINT32 data)
 		logerror("TGP FIFOIN overflow\n");
 	fifoin_cbcount--;
 	if(!fifoin_cbcount)
-		fifoin_cb(space->machine);
+		fifoin_cb();
 }
 
 static float fifoin_pop_f(void)
@@ -106,8 +99,8 @@ static float fifoin_pop_f(void)
 	return u2f(fifoin_pop());
 }
 
-static TGP_FUNCTION( function_get_vf );
-static TGP_FUNCTION( function_get_swa );
+static void function_get_vf(void);
+static void function_get_swa(void);
 
 static void next_fn(void)
 {
@@ -149,87 +142,87 @@ static float ram_get_f(void)
 	return u2f(ram_data[ram_scanadr++]);
 }
 
-static TGP_FUNCTION( fadd )
+static void fadd(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 	float r = a+b;
-	logerror("TGP fadd %f+%f=%f (%x)\n", a, b, r, pushpc);
+	logerror("TGP fadd %f+%f=%f (%x)\n", a, b, r, activecpu_get_pc());
 	fifoout_push_f(r);
 	next_fn();
 }
 
-static TGP_FUNCTION( fsub )
+static void fsub(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 	float r = a-b;
 	model1_dump = 1;
-	logerror("TGP fsub %f-%f=%f (%x)\n", a, b, r, pushpc);
+	logerror("TGP fsub %f-%f=%f (%x)\n", a, b, r, activecpu_get_pc());
 	fifoout_push_f(r);
 	next_fn();
 }
 
-static TGP_FUNCTION( fmul )
+static void fmul(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 	float r = a*b;
-	logerror("TGP fmul %f*%f=%f (%x)\n", a, b, r, pushpc);
+	logerror("TGP fmul %f*%f=%f (%x)\n", a, b, r, activecpu_get_pc());
 	fifoout_push_f(r);
 	next_fn();
 }
 
-static TGP_FUNCTION( fdiv )
+static void fdiv(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 //  float r = !b ? 1e39 : a/b;
 	float r = !b ? 0 : a * (1/b);
-	logerror("TGP fdiv %f/%f=%f (%x)\n", a, b, r, pushpc);
+	logerror("TGP fdiv %f/%f=%f (%x)\n", a, b, r, activecpu_get_pc());
 	fifoout_push_f(r);
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_push )
+static void matrix_push(void)
 {
 	if(mat_stack_pos != MAT_STACK_SIZE) {
 		memcpy(mat_stack[mat_stack_pos], cmat, sizeof(cmat));
 		mat_stack_pos++;
 	}
-	logerror("TGP matrix_push (depth=%d, pc=%x)\n", mat_stack_pos, pushpc);
+	logerror("TGP matrix_push (depth=%d, pc=%x)\n", mat_stack_pos, activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_pop )
+static void matrix_pop(void)
 {
 	if(mat_stack_pos) {
 		mat_stack_pos--;
 		memcpy(cmat, mat_stack[mat_stack_pos], sizeof(cmat));
 	}
-	logerror("TGP matrix_pop (depth=%d, pc=%x)\n", mat_stack_pos, pushpc);
+	logerror("TGP matrix_pop (depth=%d, pc=%x)\n", mat_stack_pos, activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_write )
+static void matrix_write(void)
 {
 	int i;
 	for(i=0; i<12; i++)
 		cmat[i] = fifoin_pop_f();
 	logerror("TGP matrix_write %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f) (%x)\n",
 			 cmat[0], cmat[1], cmat[2], cmat[3], cmat[4], cmat[5], cmat[6], cmat[7], cmat[8], cmat[9], cmat[10], cmat[11],
-			 pushpc);
+			 activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( clear_stack )
+static void clear_stack(void)
 {
-	logerror("TGP clear_stack (%x)\n", pushpc);
+	logerror("TGP clear_stack (%x)\n", activecpu_get_pc());
 	mat_stack_pos = 0;
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_mul )
+static void matrix_mul(void)
 {
 	float m[12];
 	float a = fifoin_pop_f();
@@ -244,7 +237,7 @@ static TGP_FUNCTION( matrix_mul )
 	float j = fifoin_pop_f();
 	float k = fifoin_pop_f();
 	float l = fifoin_pop_f();
-	logerror("TGP matrix_mul %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, h, i, j, k, l, pushpc);
+	logerror("TGP matrix_mul %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, h, i, j, k, l, activecpu_get_pc());
 	m[0]  = a*cmat[0] + b*cmat[3] + c*cmat[6];
 	m[1]  = a*cmat[1] + b*cmat[4] + c*cmat[7];
 	m[2]  = a*cmat[2] + b*cmat[5] + c*cmat[8];
@@ -262,11 +255,11 @@ static TGP_FUNCTION( matrix_mul )
 	next_fn();
 }
 
-static TGP_FUNCTION( anglev )
+static void anglev(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
-	logerror("TGP anglev %f, %f (%x)\n", a, b, pushpc);
+	logerror("TGP anglev %f, %f (%x)\n", a, b, activecpu_get_pc());
 	if(!b) {
 		if(a>=0)
 			fifoout_push(0);
@@ -282,7 +275,7 @@ static TGP_FUNCTION( anglev )
 	next_fn();
 }
 
-static TGP_FUNCTION( f11 )
+static void f11(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -302,44 +295,44 @@ static TGP_FUNCTION( f11 )
 	(void)g;
 	(void)h;
 	(void)i;
-	logerror("TGP f11 %f, %f, %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, h, i, pushpc);
+	logerror("TGP f11 %f, %f, %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, h, i, activecpu_get_pc());
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	next_fn();
 }
 
-static TGP_FUNCTION( normalize )
+static void normalize(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 	float c = fifoin_pop_f();
 	float n = (a*a+b*b+c*c) / sqrt(a*a+b*b+c*c);
-	logerror("TGP normalize %f, %f, %f (%x)\n", a, b, c, pushpc);
+	logerror("TGP normalize %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
 	fifoout_push_f(a/n);
 	fifoout_push_f(b/n);
 	fifoout_push_f(c/n);
 	next_fn();
 }
 
-static TGP_FUNCTION( acc_seti )
+static void acc_seti(void)
 {
 	INT32 a = fifoin_pop();
 	model1_dump = 1;
-	logerror("TGP acc_seti %d (%x)\n", a, pushpc);
+	logerror("TGP acc_seti %d (%x)\n", a, activecpu_get_pc());
 	acc = a;
 	next_fn();
 }
 
-static TGP_FUNCTION( track_select )
+static void track_select(void)
 {
 	INT32 a = fifoin_pop();
-	logerror("TGP track_select %d (%x)\n", a, pushpc);
+	logerror("TGP track_select %d (%x)\n", a, activecpu_get_pc());
 	tgp_vr_select = a;
 	next_fn();
 }
 
-static TGP_FUNCTION( f14 )
+static void f14(void)
 {
 	tgp_vr_base[0] = fifoin_pop_f();
 	tgp_vr_base[1] = fifoin_pop_f();
@@ -349,20 +342,20 @@ static TGP_FUNCTION( f14 )
 	next_fn();
 }
 
-static TGP_FUNCTION( f15_swa )
+static void f15_swa(void)
 {
-	logerror("TGP f15_swa (%x)\n", pushpc);
+	logerror("TGP f15_swa (%x)\n", activecpu_get_pc());
 
 	next_fn();
 }
 
-static TGP_FUNCTION( anglep )
+static void anglep(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 	float c = fifoin_pop_f();
 	float d = fifoin_pop_f();
-	logerror("TGP anglep %f, %f, %f, %f (%x)\n", a, b, c, d, pushpc);
+	logerror("TGP anglep %f, %f, %f, %f (%x)\n", a, b, c, d, activecpu_get_pc());
 	c = a - c;
 	d = b - d;
 	if(!d) {
@@ -380,9 +373,9 @@ static TGP_FUNCTION( anglep )
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_ident )
+static void matrix_ident(void)
 {
-	logerror("TGP matrix_ident (%x)\n", pushpc);
+	logerror("TGP matrix_ident (%x)\n", activecpu_get_pc());
 	memset(cmat, 0, sizeof(cmat));
 	cmat[0] = 1.0;
 	cmat[4] = 1.0;
@@ -390,17 +383,17 @@ static TGP_FUNCTION( matrix_ident )
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_read )
+static void matrix_read(void)
 {
 	int i;
 	logerror("TGP matrix_read (%f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f) (%x)\n",
-			 cmat[0], cmat[1], cmat[2], cmat[3], cmat[4], cmat[5], cmat[6], cmat[7], cmat[8], cmat[9], cmat[10], cmat[11], pushpc);
+			 cmat[0], cmat[1], cmat[2], cmat[3], cmat[4], cmat[5], cmat[6], cmat[7], cmat[8], cmat[9], cmat[10], cmat[11], activecpu_get_pc());
 	for(i=0; i<12; i++)
 		fifoout_push_f(cmat[i]);
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_trans )
+static void matrix_trans(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -412,12 +405,12 @@ static TGP_FUNCTION( matrix_trans )
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_scale )
+static void matrix_scale(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 	float c = fifoin_pop_f();
-	logerror("TGP matrix_scale %f, %f, %f (%x)\n", a, b, c, pushpc);
+	logerror("TGP matrix_scale %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
 	cmat[0] *= a;
 	cmat[1] *= a;
 	cmat[2] *= a;
@@ -430,13 +423,13 @@ static TGP_FUNCTION( matrix_scale )
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_rotx )
+static void matrix_rotx(void)
 {
 	INT16 a = fifoin_pop();
 	float s = tsin(a);
 	float c = tcos(a);
 	float t1, t2;
-	logerror("TGP matrix_rotx %d (%x)\n", a, pushpc);
+	logerror("TGP matrix_rotx %d (%x)\n", a, activecpu_get_pc());
 	t1 = cmat[3];
 	t2 = cmat[6];
 	cmat[3] = c*t1-s*t2;
@@ -452,14 +445,14 @@ static TGP_FUNCTION( matrix_rotx )
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_roty )
+static void matrix_roty(void)
 {
 	INT16 a = fifoin_pop();
 	float s = tsin(a);
 	float c = tcos(a);
 	float t1, t2;
 
-	logerror("TGP matrix_roty %d (%x)\n", a, pushpc);
+	logerror("TGP matrix_roty %d (%x)\n", a, activecpu_get_pc());
 	t1 = cmat[6];
 	t2 = cmat[0];
 	cmat[6] = c*t1-s*t2;
@@ -475,14 +468,14 @@ static TGP_FUNCTION( matrix_roty )
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_rotz )
+static void matrix_rotz(void)
 {
 	INT16 a = fifoin_pop();
 	float s = tsin(a);
 	float c = tcos(a);
 	float t1, t2;
 
-	logerror("TGP matrix_rotz %d (%x)\n", a, pushpc);
+	logerror("TGP matrix_rotz %d (%x)\n", a, activecpu_get_pc());
 	t1 = cmat[0];
 	t2 = cmat[3];
 	cmat[0] = c*t1-s*t2;
@@ -498,13 +491,13 @@ static TGP_FUNCTION( matrix_rotz )
 	next_fn();
 }
 
-static TGP_FUNCTION( track_read_quad )
+static void track_read_quad(void)
 {
-	const UINT32 *tgp_data = (const UINT32 *)memory_region(machine, "user2");
+	const UINT32 *tgp_data = (const UINT32 *)memory_region(REGION_USER2);
 	UINT32 a = fifoin_pop();
 	int offd;
 
-	logerror("TGP track_read_quad %d (%x)\n", a, pushpc);
+	logerror("TGP track_read_quad %d (%x)\n", a, activecpu_get_pc());
 
 	offd = tgp_data[0x20+tgp_vr_select] + 16*a;
 	fifoout_push(tgp_data[offd]);
@@ -522,7 +515,7 @@ static TGP_FUNCTION( track_read_quad )
 	next_fn();
 }
 
-static TGP_FUNCTION( f24_swa )
+static void f24_swa(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -538,17 +531,17 @@ static TGP_FUNCTION( f24_swa )
 	(void)e;
 	(void)f;
 	(void)g;
-	logerror("TGP f24_swa %f, %f, %f, %f, %f, %f, %x (%x)\n", a, b, c, d, e, f, g, pushpc);
+	logerror("TGP f24_swa %f, %f, %f, %f, %f, %f, %x (%x)\n", a, b, c, d, e, f, g, activecpu_get_pc());
 	fifoout_push_f(0);
 	next_fn();
 }
 
-static TGP_FUNCTION( transform_point )
+static void transform_point(void)
 {
 	float x = fifoin_pop_f();
 	float y = fifoin_pop_f();
 	float z = fifoin_pop_f();
-	logerror("TGP transform_point %f, %f, %f (%x)\n", x, y, z, pushpc);
+	logerror("TGP transform_point %f, %f, %f (%x)\n", x, y, z, activecpu_get_pc());
 
 	fifoout_push_f(cmat[0]*x+cmat[3]*y+cmat[6]*z+cmat[9]);
 	fifoout_push_f(cmat[1]*x+cmat[4]*y+cmat[7]*z+cmat[10]);
@@ -556,42 +549,42 @@ static TGP_FUNCTION( transform_point )
 	next_fn();
 }
 
-static TGP_FUNCTION( fcos_m1 )
+static void fcos_m1(void)
 {
     INT16 a = fifoin_pop();
-	logerror("TGP fcos %d (%x)\n", a, pushpc);
+	logerror("TGP fcos %d (%x)\n", a, activecpu_get_pc());
 	fifoout_push_f(tcos(a));
 	next_fn();
 }
 
-static TGP_FUNCTION( fsin_m1 )
+static void fsin_m1(void)
 {
     INT16 a = fifoin_pop();
-	logerror("TGP fsin %d (%x)\n", a, pushpc);
+	logerror("TGP fsin %d (%x)\n", a, activecpu_get_pc());
 	fifoout_push_f(tsin(a));
 	next_fn();
 }
 
-static TGP_FUNCTION( fcosm_m1 )
+static void fcosm_m1(void)
 {
     INT16 a = fifoin_pop();
 	float b = fifoin_pop_f();
-	logerror("TGP fcosm %d, %f (%x)\n", a, b, pushpc);
+	logerror("TGP fcosm %d, %f (%x)\n", a, b, activecpu_get_pc());
 	fifoout_push_f(b*tcos(a));
 	next_fn();
 }
 
-static TGP_FUNCTION( fsinm_m1 )
+static void fsinm_m1(void)
 {
     INT16 a = fifoin_pop();
 	float b = fifoin_pop_f();
 	model1_dump = 1;
-	logerror("TGP fsinm %d, %f (%x)\n", a, b, pushpc);
+	logerror("TGP fsinm %d, %f (%x)\n", a, b, activecpu_get_pc());
 	fifoout_push_f(b*tsin(a));
 	next_fn();
 }
 
-static TGP_FUNCTION( distance3 )
+static void distance3(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -599,7 +592,7 @@ static TGP_FUNCTION( distance3 )
 	float d = fifoin_pop_f();
 	float e = fifoin_pop_f();
 	float f = fifoin_pop_f();
-	logerror("TGP distance3 (%f, %f, %f), (%f, %f, %f) (%x)\n", a, b, c, d, e, f, pushpc);
+	logerror("TGP distance3 (%f, %f, %f), (%f, %f, %f) (%x)\n", a, b, c, d, e, f, activecpu_get_pc());
 	a -= d;
 	b -= e;
 	c -= f;
@@ -607,70 +600,70 @@ static TGP_FUNCTION( distance3 )
 	next_fn();
 }
 
-static TGP_FUNCTION( ftoi )
+static void ftoi(void)
 {
 	float a = fifoin_pop_f();
-	logerror("TGP ftoi %f (%x)\n", a, pushpc);
+	logerror("TGP ftoi %f (%x)\n", a, activecpu_get_pc());
 	fifoout_push((int)a);
 	next_fn();
 }
 
-static TGP_FUNCTION( itof )
+static void itof(void)
 {
 	INT32 a = fifoin_pop();
-	logerror("TGP itof %d (%x)\n", a, pushpc);
+	logerror("TGP itof %d (%x)\n", a, activecpu_get_pc());
 	fifoout_push_f(a);
 	next_fn();
 }
 
-static TGP_FUNCTION( acc_set )
+static void acc_set(void)
 {
 	float a = fifoin_pop_f();
-	logerror("TGP acc_set %f (%x)\n", a, pushpc);
+	logerror("TGP acc_set %f (%x)\n", a, activecpu_get_pc());
 	acc = a;
 	next_fn();
 }
 
-static TGP_FUNCTION( acc_get )
+static void acc_get(void)
 {
-	logerror("TGP acc_get (%x)\n", pushpc);
+	logerror("TGP acc_get (%x)\n", activecpu_get_pc());
 	fifoout_push_f(acc);
 	next_fn();
 }
 
-static TGP_FUNCTION( acc_add )
+static void acc_add(void)
 {
 	float a = fifoin_pop_f();
-	logerror("TGP acc_add %f (%x)\n", a, pushpc);
+	logerror("TGP acc_add %f (%x)\n", a, activecpu_get_pc());
 	acc += a;
 	next_fn();
 }
 
-static TGP_FUNCTION( acc_sub )
+static void acc_sub(void)
 {
 	float a = fifoin_pop_f();
-	logerror("TGP acc_sub %f (%x)\n", a, pushpc);
+	logerror("TGP acc_sub %f (%x)\n", a, activecpu_get_pc());
 	acc -= a;
 	next_fn();
 }
 
-static TGP_FUNCTION( acc_mul )
+static void acc_mul(void)
 {
 	float a = fifoin_pop_f();
-	logerror("TGP acc_mul %f (%x)\n", a, pushpc);
+	logerror("TGP acc_mul %f (%x)\n", a, activecpu_get_pc());
 	acc *= a;
 	next_fn();
 }
 
-static TGP_FUNCTION( acc_div )
+static void acc_div(void)
 {
 	float a = fifoin_pop_f();
-	logerror("TGP acc_div %f (%x)\n", a, pushpc);
+	logerror("TGP acc_div %f (%x)\n", a, activecpu_get_pc());
 	acc /= a;
 	next_fn();
 }
 
-static TGP_FUNCTION( f42 )
+static void f42(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -678,8 +671,8 @@ static TGP_FUNCTION( f42 )
 	(void)a;
 	(void)b;
 	(void)c;
-	logerror("TGP f42 %f, %f, %f (%x)\n", a, b, c, pushpc);
-	//  fifoout_push_f((mame_rand(machine) % 1000) - 500);
+	logerror("TGP f42 %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
+	//  fifoout_push_f((mame_rand(Machine) % 1000) - 500);
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	fifoout_push_f(0);
@@ -692,7 +685,7 @@ static TGP_FUNCTION( f42 )
 
 // r = (x2 + y2 + z2)1/2,     f = tan-1(y/(x2+z2)1/2),     q = tan-1(z/x)
 
-static TGP_FUNCTION( xyz2rqf )
+static void xyz2rqf(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -701,7 +694,7 @@ static TGP_FUNCTION( xyz2rqf )
 	(void)a;
 	(void)b;
 	(void)c;
-	logerror("TGP xyz2rqf %f, %f, %f (%x)\n", a, b, c, pushpc);
+	logerror("TGP xyz2rqf %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
 	fifoout_push_f((a*a+b*b+c*c)/sqrt(a*a+b*b+c*c));
 	norm = sqrt(a*a+c*c);
 	if(!c) {
@@ -730,7 +723,7 @@ static TGP_FUNCTION( xyz2rqf )
 	next_fn();
 }
 
-static TGP_FUNCTION( f43 )
+static void f43(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -744,7 +737,7 @@ static TGP_FUNCTION( f43 )
 	(void)d;
 	(void)e;
 	(void)f;
-	logerror("TGP f43 %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, pushpc);
+	logerror("TGP f43 %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, activecpu_get_pc());
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	fifoout_push_f(0);
@@ -752,7 +745,7 @@ static TGP_FUNCTION( f43 )
 	next_fn();
 }
 
-static TGP_FUNCTION( f43_swa )
+static void f43_swa(void)
 {
 	float a = fifoin_pop_f();
 	int b = fifoin_pop();
@@ -760,32 +753,32 @@ static TGP_FUNCTION( f43_swa )
 	(void)a;
 	(void)b;
 	(void)c;
-	logerror("TGP f43_swa %f, %d, %d (%x)\n", a, b, c, pushpc);
+	logerror("TGP f43_swa %f, %d, %d (%x)\n", a, b, c, activecpu_get_pc());
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	next_fn();
 }
 
-static TGP_FUNCTION( f44 )
+static void f44(void)
 {
 	float a = fifoin_pop_f();
 	(void)a;
-	logerror("TGP f44 %f (%x)\n", a, pushpc);
+	logerror("TGP f44 %f (%x)\n", a, activecpu_get_pc());
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_sdir )
+static void matrix_sdir(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 	float c = fifoin_pop_f();
 	float norm = sqrt(a*a+b*b+c*c);
 	float t[9], m[9];
-	logerror("TGP matrix_sdir %f, %f, %f (%x)\n", a, b, c, pushpc);
+	logerror("TGP matrix_sdir %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
 
 	memset(t, 0, sizeof(t));
 
@@ -828,21 +821,21 @@ static TGP_FUNCTION( matrix_sdir )
 	next_fn();
 }
 
-static TGP_FUNCTION( f45 )
+static void f45(void)
 {
 	float a = fifoin_pop_f();
 	(void)a;
-	logerror("TGP f45 %f (%x)\n", a, pushpc);
+	logerror("TGP f45 %f (%x)\n", a, activecpu_get_pc());
 	fifoout_push_f(0);
 	next_fn();
 }
 
-static TGP_FUNCTION( vlength )
+static void vlength(void)
 {
 	float a = fifoin_pop_f() - tgp_vr_base[0];
 	float b = fifoin_pop_f() - tgp_vr_base[1];
 	float c = fifoin_pop_f() - tgp_vr_base[2];
-	logerror("TGP vlength %f, %f, %f (%x)\n", a, b, c, pushpc);
+	logerror("TGP vlength %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
 
 	a = (a*a+b*b+c*c);
 	b = 1/sqrt(a);
@@ -852,31 +845,31 @@ static TGP_FUNCTION( vlength )
 	next_fn();
 }
 
-static TGP_FUNCTION( f47 )
+static void f47(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 	float c = fifoin_pop_f();
-	logerror("TGP f47 %f, %f, %f (%x)\n", a, b, c, pushpc);
+	logerror("TGP f47 %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
 	fifoout_push_f(a+c);
 	fifoout_push_f(b+c);
 	next_fn();
 }
 
-static TGP_FUNCTION( track_read_info )
+static void track_read_info(void)
 {
-	const UINT32 *tgp_data = (const UINT32 *)memory_region(machine, "user2");
+	const UINT32 *tgp_data = (const UINT32 *)memory_region(REGION_USER2);
     UINT16 a = fifoin_pop();
 	int offd;
 
-	logerror("TGP track_read_info %d (%x)\n", a, pushpc);
+	logerror("TGP track_read_info %d (%x)\n", a, activecpu_get_pc());
 
 	offd = tgp_data[0x20+tgp_vr_select] + 16*a;
 	fifoout_push(tgp_data[offd+15]);
 	next_fn();
 }
 
-static TGP_FUNCTION( colbox_set )
+static void colbox_set(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -890,7 +883,7 @@ static TGP_FUNCTION( colbox_set )
 	float j = fifoin_pop_f();
 	float k = fifoin_pop_f();
 	float l = fifoin_pop_f();
-	logerror("TGP colbox_set %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, h, i, j, k, l, pushpc);
+	logerror("TGP colbox_set %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, h, i, j, k, l, activecpu_get_pc());
 	tgp_vr_cbox[ 0] = a;
 	tgp_vr_cbox[ 1] = b;
 	tgp_vr_cbox[ 2] = c;
@@ -906,7 +899,7 @@ static TGP_FUNCTION( colbox_set )
 	next_fn();
 }
 
-static TGP_FUNCTION( colbox_test )
+static void colbox_test(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -914,7 +907,7 @@ static TGP_FUNCTION( colbox_test )
 	(void)a;
 	(void)b;
 	(void)c;
-	logerror("TGP colbox_test %f, %f, %f (%x)\n", a, b, c, pushpc);
+	logerror("TGP colbox_test %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
 
 	// #### Wrong, need to check with the tgp_vr_cbox coordinates
 	// Game only test sign, negative = collision
@@ -922,7 +915,7 @@ static TGP_FUNCTION( colbox_test )
 	next_fn();
 }
 
-static TGP_FUNCTION( f49_swa )
+static void f49_swa(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -936,11 +929,11 @@ static TGP_FUNCTION( f49_swa )
 	(void)d;
 	(void)e;
 	(void)f;
-	logerror("TGP f49_swa %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, pushpc);
+	logerror("TGP f49_swa %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( f50_swa )
+static void f50_swa(void)
 {
     float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -950,18 +943,18 @@ static TGP_FUNCTION( f50_swa )
 	(void)b;
 	(void)c;
 	(void)d;
-	logerror("TGP f50_swa %f, %f, %f, %f (%x)\n", a, b, c, d, pushpc);
+	logerror("TGP f50_swa %f, %f, %f, %f (%x)\n", a, b, c, d, activecpu_get_pc());
 	fifoout_push_f(d);
 	next_fn();
 }
 
-static TGP_FUNCTION( f52 )
+static void f52(void)
 {
-	logerror("TGP f52 (%x)\n", pushpc);
+	logerror("TGP f52 (%x)\n", activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_rdir )
+static void matrix_rdir(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -970,7 +963,7 @@ static TGP_FUNCTION( matrix_rdir )
 	float t1, t2;
 	(void)b;
 
-	logerror("TGP matrix_rdir %f, %f, %f (%x)\n", a, b, c, pushpc);
+	logerror("TGP matrix_rdir %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
 
 	if(!norm) {
 		c = 1;
@@ -1010,9 +1003,9 @@ static void tri_calc_pq(float ax, float ay, float bx, float by, float cx, float 
 	*t2 = (bx*py-by*px)/d;
 }
 
-static TGP_FUNCTION( track_lookup )
+static void track_lookup(void)
 {
-	const UINT32 *tgp_data = (const UINT32 *)memory_region(machine, "user2");
+	const UINT32 *tgp_data = (const UINT32 *)memory_region(REGION_USER2);
 	float a = fifoin_pop_f();
 	UINT32 b = fifoin_pop();
 	float c = fifoin_pop_f();
@@ -1023,7 +1016,7 @@ static TGP_FUNCTION( track_lookup )
 	UINT32 behaviour, entry;
 	float height;
 
-	logerror("TGP track_lookup %f, 0x%x, %f, %f (%x)\n", a, b, c, d, pushpc);
+	logerror("TGP track_lookup %f, 0x%x, %f, %f (%x)\n", a, b, c, d, activecpu_get_pc());
 
 	offi = tgp_data[0x10+tgp_vr_select] + b;
 	offd = tgp_data[0x20+tgp_vr_select];
@@ -1068,7 +1061,7 @@ static TGP_FUNCTION( track_lookup )
 	next_fn();
 }
 
-static TGP_FUNCTION( f56 )
+static void f56(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -1085,76 +1078,76 @@ static TGP_FUNCTION( f56 )
 	(void)f;
 	(void)g;
 
-	logerror("TGP f56 %f, %f, %f, %f, %f, %f, %d (%x)\n", a, b, c, d, e, f, g, pushpc);
+	logerror("TGP f56 %f, %f, %f, %f, %f, %f, %d (%x)\n", a, b, c, d, e, f, g, activecpu_get_pc());
 	fifoout_push(0);
 	next_fn();
 }
 
-static TGP_FUNCTION( f57 )
+static void f57(void)
 {
-	logerror("TGP f57 (%x)\n", pushpc);
+	logerror("TGP f57 (%x)\n", activecpu_get_pc());
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_readt )
+static void matrix_readt(void)
 {
-	logerror("TGP matrix_readt (%x)\n", pushpc);
+	logerror("TGP matrix_readt (%x)\n", activecpu_get_pc());
 	fifoout_push_f(cmat[9]);
 	fifoout_push_f(cmat[10]);
 	fifoout_push_f(cmat[11]);
 	next_fn();
 }
 
-static TGP_FUNCTION( acc_geti )
+static void acc_geti(void)
 {
-	logerror("TGP acc_geti (%x)\n", pushpc);
+	logerror("TGP acc_geti (%x)\n", activecpu_get_pc());
 	fifoout_push((int)acc);
 	next_fn();
 }
 
-static TGP_FUNCTION( f60 )
+static void f60(void)
 {
-	logerror("TGP f60 (%x)\n", pushpc);
+	logerror("TGP f60 (%x)\n", activecpu_get_pc());
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	fifoout_push_f(0);
 	next_fn();
 }
 
-static TGP_FUNCTION( col_setcirc )
+static void col_setcirc(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 	float c = fifoin_pop_f();
-	logerror("TGP col_setcirc %f, %f, %f (%x)\n", a, b, c, pushpc);
+	logerror("TGP col_setcirc %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
 	tgp_vr_circx = a;
 	tgp_vr_circy = b;
 	tgp_vr_circrad = c;
 	next_fn();
 }
 
-static TGP_FUNCTION( col_testpt )
+static void col_testpt(void)
 {
 	float x, y;
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
-	logerror("TGP col_testpt %f, %f (%x)\n", a, b, pushpc);
+	logerror("TGP col_testpt %f, %f (%x)\n", a, b, activecpu_get_pc());
 	x = a - tgp_vr_circx;
 	y = b - tgp_vr_circy;
 	fifoout_push_f(((x*x+y*y)/sqrt(x*x+y*y)) - tgp_vr_circrad);
 	next_fn();
 }
 
-static TGP_FUNCTION( push_and_ident )
+static void push_and_ident(void)
 {
 	if(mat_stack_pos != MAT_STACK_SIZE) {
 		memcpy(mat_stack[mat_stack_pos], cmat, sizeof(cmat));
 		mat_stack_pos++;
 	}
-	logerror("TGP push_and_ident (depth=%d, pc=%x)\n", mat_stack_pos, pushpc);
+	logerror("TGP push_and_ident (depth=%d, pc=%x)\n", mat_stack_pos, activecpu_get_pc());
 	memset(cmat, 0, sizeof(cmat));
 	cmat[0] = 1.0;
 	cmat[4] = 1.0;
@@ -1162,7 +1155,7 @@ static TGP_FUNCTION( push_and_ident )
 	next_fn();
 }
 
-static TGP_FUNCTION( catmull_rom )
+static void catmull_rom(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -1180,7 +1173,7 @@ static TGP_FUNCTION( catmull_rom )
 	float m2, m3;
 	float w1, w2, w3, w4;
 
-	logerror("TGP catmull_rom %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, h, i, j, k, l, m, pushpc);
+	logerror("TGP catmull_rom %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, h, i, j, k, l, m, activecpu_get_pc());
 
 	m2 = m*m;
 	m3 = m*m*m;
@@ -1196,27 +1189,27 @@ static TGP_FUNCTION( catmull_rom )
 	next_fn();
 }
 
-static TGP_FUNCTION( distance )
+static void distance(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
 	float c = fifoin_pop_f();
 	float d = fifoin_pop_f();
-	logerror("TGP distance (%f, %f), (%f, %f) (%x)\n", a, b, c, d, pushpc);
+	logerror("TGP distance (%f, %f), (%f, %f) (%x)\n", a, b, c, d, activecpu_get_pc());
 	c -= a;
 	d -= b;
 	fifoout_push_f((c*c+d*d)/sqrt(c*c+d*d));
 	next_fn();
 }
 
-static TGP_FUNCTION( car_move )
+static void car_move(void)
 {
 	INT16 a = fifoin_pop();
 	float b = fifoin_pop_f();
 	float c = fifoin_pop_f();
 	float d = fifoin_pop_f();
 	float dx, dy;
-	logerror("TGP car_move (%d, %f), (%f, %f) (%x)\n", a, b, c, d, pushpc);
+	logerror("TGP car_move (%d, %f), (%f, %f) (%x)\n", a, b, c, d, activecpu_get_pc());
 
 	dx = b*tsin(a);
 	dy = b*tcos(a);
@@ -1228,7 +1221,7 @@ static TGP_FUNCTION( car_move )
 	next_fn();
 }
 
-static TGP_FUNCTION( cpa )
+static void cpa(void)
 {
 	float dv_x, dv_y, dv_z, dv2, dw_x, dw_y, dw_z, dt;
 
@@ -1244,7 +1237,7 @@ static TGP_FUNCTION( cpa )
 	float j = fifoin_pop_f();
 	float k = fifoin_pop_f();
 	float l = fifoin_pop_f();
-	logerror("TGP cpa %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, h, i, j, k, l, pushpc);
+	logerror("TGP cpa %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, h, i, j, k, l, activecpu_get_pc());
 
 	dv_x = (b-a) - (d-c);
 	dv_y = (f-e) - (h-g);
@@ -1272,29 +1265,29 @@ static TGP_FUNCTION( cpa )
 	next_fn();
 }
 
-static TGP_FUNCTION( vmat_store )
+static void vmat_store(void)
 {
 	UINT32 a = fifoin_pop();
 	if(a<21)
 		memcpy(mat_vector[a], cmat, sizeof(cmat));
 	else
 		logerror("TGP ERROR bad vector index\n");
-	logerror("TGP vmat_store %d (%x)\n", a, pushpc);
+	logerror("TGP vmat_store %d (%x)\n", a, activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( vmat_restore )
+static void vmat_restore(void)
 {
 	UINT32 a = fifoin_pop();
 	if(a<21)
 		memcpy(cmat, mat_vector[a], sizeof(cmat));
 	else
 		logerror("TGP ERROR bad vector index\n");
-	logerror("TGP vmat_restore %d (%x)\n", a, pushpc);
+	logerror("TGP vmat_restore %d (%x)\n", a, activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( vmat_mul )
+static void vmat_mul(void)
 {
 	UINT32 a = fifoin_pop();
 	UINT32 b = fifoin_pop();
@@ -1313,14 +1306,14 @@ static TGP_FUNCTION( vmat_mul )
 		mat_vector[b][11] = mat_vector[a][ 9]*cmat[2] + mat_vector[a][10]*cmat[5] + mat_vector[a][11]*cmat[8] + cmat[11];
 	} else
 		logerror("TGP ERROR bad vector index\n");
-	logerror("TGP vmat_mul %d, %d (%x)\n", a, b, pushpc);
+	logerror("TGP vmat_mul %d, %d (%x)\n", a, b, activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( vmat_read )
+static void vmat_read(void)
 {
 	UINT32 a = fifoin_pop();
-	logerror("TGP vmat_read %d (%x)\n", a, pushpc);
+	logerror("TGP vmat_read %d (%x)\n", a, activecpu_get_pc());
 	if(a<21) {
 		int i;
 		for(i=0; i<12; i++)
@@ -1334,18 +1327,18 @@ static TGP_FUNCTION( vmat_read )
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_rtrans )
+static void matrix_rtrans(void)
 {
-	logerror("TGP matrix_rtrans (%x)\n", pushpc);
+	logerror("TGP matrix_rtrans (%x)\n", activecpu_get_pc());
 	fifoout_push_f(cmat[ 9]);
 	fifoout_push_f(cmat[10]);
 	fifoout_push_f(cmat[11]);
 	next_fn();
 }
 
-static TGP_FUNCTION( matrix_unrot )
+static void matrix_unrot(void)
 {
-	logerror("TGP matrix_unrot (%x)\n", pushpc);
+	logerror("TGP matrix_unrot (%x)\n", activecpu_get_pc());
 	memset(cmat, 0, 9*sizeof(cmat[0]));
 	cmat[0] = 1.0;
 	cmat[4] = 1.0;
@@ -1353,41 +1346,41 @@ static TGP_FUNCTION( matrix_unrot )
 	next_fn();
 }
 
-static TGP_FUNCTION( f80 )
+static void f80(void)
 {
-	logerror("TGP f80 (%x)\n", pushpc);
+	logerror("TGP f80 (%x)\n", activecpu_get_pc());
 	//  cmat[9] = cmat[10] = cmat[11] = 0;
 	next_fn();
 }
 
-static TGP_FUNCTION( vmat_save )
+static void vmat_save(void)
 {
 	UINT32 a = fifoin_pop();
 	int i;
-	logerror("TGP vmat_save 0x%x (%x)\n", a, pushpc);
+	logerror("TGP vmat_save 0x%x (%x)\n", a, activecpu_get_pc());
 	for(i=0; i<16; i++)
 		memcpy(ram_data+a+0x10*i, mat_vector[i], sizeof(cmat));
 	next_fn();
 }
 
-static TGP_FUNCTION( vmat_load )
+static void vmat_load(void)
 {
 	UINT32 a = fifoin_pop();
 	int i;
-	logerror("TGP vmat_load 0x%x (%x)\n", a, pushpc);
+	logerror("TGP vmat_load 0x%x (%x)\n", a, activecpu_get_pc());
 	for(i=0; i<16; i++)
 		memcpy(mat_vector[i], ram_data+a+0x10*i, sizeof(cmat));
 	next_fn();
 }
 
-static TGP_FUNCTION( ram_setadr )
+static void ram_setadr(void)
 {
     ram_scanadr = fifoin_pop() - 0x8000;
-	logerror("TGP f0 ram_setadr 0x%x (%x)\n", ram_scanadr+0x8000, pushpc);
+	logerror("TGP f0 ram_setadr 0x%x (%x)\n", ram_scanadr+0x8000, activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( groundbox_test )
+static void groundbox_test(void)
 {
 	int out_x, out_y, out_z;
 	float x, y, z;
@@ -1395,7 +1388,7 @@ static TGP_FUNCTION( groundbox_test )
 	float b = fifoin_pop_f();
 	float c = fifoin_pop_f();
 
-	logerror("TGP groundbox_test %f, %f, %f (%x)\n", a, b, c, pushpc);
+	logerror("TGP groundbox_test %f, %f, %f (%x)\n", a, b, c, activecpu_get_pc());
 	x = cmat[0]*a+cmat[3]*b+cmat[6]*c+cmat[9];
 	y = cmat[1]*a+cmat[4]*b+cmat[7]*c+cmat[10];
 	z = cmat[2]*a+cmat[5]*b+cmat[8]*c+cmat[11];
@@ -1410,7 +1403,7 @@ static TGP_FUNCTION( groundbox_test )
 	next_fn();
 }
 
-static TGP_FUNCTION( f89 )
+static void f89(void)
 {
     UINT32 a = fifoin_pop();
 	UINT32 b = fifoin_pop();
@@ -1419,12 +1412,12 @@ static TGP_FUNCTION( f89 )
 	(void)a;
 	(void)b;
 	(void)c;
-	logerror("TGP list set base 0x%x, 0x%x, %d, length=%d (%x)\n", a, b, c, d, pushpc);
+	logerror("TGP list set base 0x%x, 0x%x, %d, length=%d (%x)\n", a, b, c, d, activecpu_get_pc());
 	list_length = d;
 	next_fn();
 }
 
-static TGP_FUNCTION( f92 )
+static void f92(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -1434,31 +1427,31 @@ static TGP_FUNCTION( f92 )
 	(void)b;
 	(void)c;
 	(void)d;
-	logerror("TGP f92 %f, %f, %f, %f (%x)\n", a, b, c, d, pushpc);
+	logerror("TGP f92 %f, %f, %f, %f (%x)\n", a, b, c, d, activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( f93 )
+static void f93(void)
 {
 	float a = fifoin_pop_f();
 	(void)a;
-	logerror("TGP f93 %f (%x)\n", a, pushpc);
+	logerror("TGP f93 %f (%x)\n", a, activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( f94 )
+static void f94(void)
 {
 	UINT32 a = fifoin_pop();
 	(void)a;
-	logerror("TGP f94 %d (%x)\n", a, pushpc);
+	logerror("TGP f94 %d (%x)\n", a, activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( vmat_flatten )
+static void vmat_flatten(void)
 {
 	int i;
 	float m[12];
-	logerror("TGP vmat_flatten (%x)\n", pushpc);
+	logerror("TGP vmat_flatten (%x)\n", activecpu_get_pc());
 
 	for(i=0; i<16; i++) {
 		memcpy(m, mat_vector[i], sizeof(cmat));
@@ -1480,62 +1473,62 @@ static TGP_FUNCTION( vmat_flatten )
 	next_fn();
 }
 
-static TGP_FUNCTION( vmat_load1 )
+static void vmat_load1(void)
 {
 	UINT32 a = fifoin_pop();
-	logerror("TGP vmat_load1 0x%x (%x)\n", a, pushpc);
+	logerror("TGP vmat_load1 0x%x (%x)\n", a, activecpu_get_pc());
 	memcpy(cmat, ram_data+a, sizeof(cmat));
 	next_fn();
 }
 
-static TGP_FUNCTION( ram_trans )
+static void ram_trans(void)
 {
 	float a = ram_get_f();
 	float b = ram_get_f();
 	float c = ram_get_f();
-	logerror("TGP ram_trans (%x)\n", pushpc);
+	logerror("TGP ram_trans (%x)\n", activecpu_get_pc());
 	cmat[ 9] += cmat[0]*a+cmat[3]*b+cmat[6]*c;
 	cmat[10] += cmat[1]*a+cmat[4]*b+cmat[7]*c;
 	cmat[11] += cmat[2]*a+cmat[5]*b+cmat[8]*c;
 	next_fn();
 }
 
-static TGP_FUNCTION( f98_load )
+static void f98_load(void)
 {
 	int i;
 	for(i=0; i<list_length; i++) {
 		float f = fifoin_pop_f();
 		(void)f;
-		logerror("TGP load list (%2d/%2d) %f (%x)\n", i, list_length, f, pushpc);
+		logerror("TGP load list (%2d/%2d) %f (%x)\n", i, list_length, f, activecpu_get_pc());
 	}
 	next_fn();
 }
 
-static TGP_FUNCTION( f98 )
+static void f98(void)
 {
     UINT32 a = fifoin_pop();
 	(void)a;
-	logerror("TGP load list start %d (%x)\n", a, pushpc);
+	logerror("TGP load list start %d (%x)\n", a, activecpu_get_pc());
 	fifoin_cbcount = list_length;
 	fifoin_cb = f98_load;
 }
 
-static TGP_FUNCTION( f99 )
+static void f99(void)
 {
-	logerror("TGP f99 (%x)\n", pushpc);
+	logerror("TGP f99 (%x)\n", activecpu_get_pc());
 	next_fn();
 }
 
-static TGP_FUNCTION( f100 )
+static void f100(void)
 {
 	int i;
-	logerror("TGP f100 get list (%x)\n", pushpc);
+	logerror("TGP f100 get list (%x)\n", activecpu_get_pc());
 	for(i=0; i<list_length; i++)
-		fifoout_push_f((mame_rand(machine) % 1000)/100.0);
+		fifoout_push_f((mame_rand(Machine) % 1000)/100.0);
 	next_fn();
 }
 
-static TGP_FUNCTION( groundbox_set )
+static void groundbox_set(void)
 {
 	float a = fifoin_pop_f();
 	float b = fifoin_pop_f();
@@ -1544,7 +1537,7 @@ static TGP_FUNCTION( groundbox_set )
 	float e = fifoin_pop_f();
 	float f = fifoin_pop_f();
 	float g = fifoin_pop_f();
-	logerror("TGP groundbox_set %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, pushpc);
+	logerror("TGP groundbox_set %f, %f, %f, %f, %f, %f, %f (%x)\n", a, b, c, d, e, f, g, activecpu_get_pc());
 	tgp_vf_xmin = e;
 	tgp_vf_xmax = d;
 	tgp_vf_zmin = g;
@@ -1556,7 +1549,7 @@ static TGP_FUNCTION( groundbox_set )
 	next_fn();
 }
 
-static TGP_FUNCTION( f102 )
+static void f102(void)
 {
 	static int ccount = 0;
 	float px, py, pz;
@@ -1571,7 +1564,7 @@ static TGP_FUNCTION( f102 )
 
 	ccount++;
 
-	logerror("TGP f0 mve_calc %f, %f, %f, %f, %f, %d, %d, %d (%d) (%x)\n", a, b, c, d, e, f, g, h, ccount, pushpc);
+	logerror("TGP f0 mve_calc %f, %f, %f, %f, %f, %d, %d, %d (%d) (%x)\n", a, b, c, d, e, f, g, h, ccount, activecpu_get_pc());
 
 	px = u2f(ram_data[ram_scanadr+0x16]);
 	py = u2f(ram_data[ram_scanadr+0x17]);
@@ -1609,16 +1602,16 @@ static TGP_FUNCTION( f102 )
 	next_fn();
 }
 
-static TGP_FUNCTION( f103 )
+static void f103(void)
 {
     ram_scanadr = fifoin_pop() - 0x8000;
-	logerror("TGP f0 mve_setadr 0x%x (%x)\n", ram_scanadr, pushpc);
+	logerror("TGP f0 mve_setadr 0x%x (%x)\n", ram_scanadr, activecpu_get_pc());
 	ram_get_i();
 	next_fn();
 }
 
 struct function {
-	tgp_func cb;
+	void (*cb)(void);
 	int count;
 };
 
@@ -1816,14 +1809,14 @@ static const struct function ftab_swa[] = {
 };
 
 
-static TGP_FUNCTION( dump )
+static void dump(void)
 {
-	logerror("TGP FIFOIN write %08x (%x)\n", fifoin_pop(), pushpc);
+	logerror("TGP FIFOIN write %08x (%x)\n", fifoin_pop(), activecpu_get_pc());
 	fifoin_cbcount = 1;
 	fifoin_cb = dump;
 }
 
-static TGP_FUNCTION( function_get_vf )
+static void function_get_vf(void)
 {
 	UINT32 f = fifoin_pop() >> 23;
 
@@ -1838,15 +1831,15 @@ static TGP_FUNCTION( function_get_vf )
 		fifoin_cb = ftab_vf[f].cb;
 		//      logerror("TGP function %d request, %d parameters\n", f, fifoin_cbcount);
 		if(!fifoin_cbcount)
-			fifoin_cb(machine);
+			fifoin_cb();
 	} else {
-		logerror("TGP function %d unimplemented (%x)\n", f, pushpc);
+		logerror("TGP function %d unimplemented (%x)\n", f, activecpu_get_pc());
 		fifoin_cbcount = 1;
 		fifoin_cb = dump;
 	}
 }
 
-static TGP_FUNCTION( function_get_swa )
+static void function_get_swa(void)
 {
 	UINT32 f = fifoin_pop();
 
@@ -1861,9 +1854,9 @@ static TGP_FUNCTION( function_get_swa )
 		fifoin_cb = ftab_swa[f].cb;
 		//      logerror("TGP function %d request, %d parameters\n", f, fifoin_cbcount);
 		if(!fifoin_cbcount)
-			fifoin_cb(machine);
+			fifoin_cb();
 	} else {
-		logerror("TGP function %d unimplemented (%x)\n", f, pushpc);
+		logerror("TGP function %d unimplemented (%x)\n", f, activecpu_get_pc());
 		fifoin_cbcount = 1;
 		fifoin_cb = dump;
 	}
@@ -1873,7 +1866,7 @@ READ16_HANDLER( model1_tgp_copro_r )
 {
 	static UINT32 cur;
 	if(!offset) {
-		cur = fifoout_pop(space);
+		cur = fifoout_pop();
 		return cur;
 	} else
 		return cur >> 16;
@@ -1884,8 +1877,7 @@ WRITE16_HANDLER( model1_tgp_copro_w )
 	static UINT32 cur;
 	if(offset) {
 		cur = (cur & 0x0000ffff) | (data << 16);
-		pushpc = cpu_get_pc(space->cpu);
-		fifoin_push(space, cur);
+		fifoin_push(cur);
 	} else
 		cur = (cur & 0xffff0000) | data;
 }
@@ -1903,7 +1895,7 @@ WRITE16_HANDLER( model1_tgp_copro_adr_w )
 READ16_HANDLER( model1_tgp_copro_ram_r )
 {
 	if(!offset) {
-		logerror("TGP f0 ram read %04x, %08x (%f) (%x)\n", ram_adr, ram_data[ram_adr], u2f(ram_data[ram_adr]), cpu_get_pc(space->cpu));
+		logerror("TGP f0 ram read %04x, %08x (%f) (%x)\n", ram_adr, ram_data[ram_adr], u2f(ram_data[ram_adr]), activecpu_get_pc());
 		return ram_data[ram_adr];
 	} else
 		return ram_data[ram_adr++] >> 16;
@@ -1914,16 +1906,16 @@ WRITE16_HANDLER( model1_tgp_copro_ram_w )
 	COMBINE_DATA(ram_latch+offset);
 	if(offset) {
 		UINT32 v = ram_latch[0]|(ram_latch[1]<<16);
-		logerror("TGP f0 ram write %04x, %08x (%f) (%x)\n", ram_adr, v, u2f(v), cpu_get_pc(space->cpu));
+		logerror("TGP f0 ram write %04x, %08x (%f) (%x)\n", ram_adr, v, u2f(v), activecpu_get_pc());
 		ram_data[ram_adr] = v;
 		ram_adr++;
 	}
 }
 
-void model1_tgp_reset(running_machine *machine, int swa)
+void model1_tgp_reset(int swa)
 {
 	ram_adr = 0;
-	ram_data = auto_alloc_array(machine, UINT32, 0x10000);
+	ram_data = auto_malloc(0x10000*4);
 	memset(ram_data, 0, 0x10000*4);
 
 	fifoout_rpos = 0;
@@ -1942,22 +1934,22 @@ void model1_tgp_reset(running_machine *machine, int swa)
 	model1_swa = swa;
 	next_fn();
 
-	state_save_register_global_pointer(machine, ram_data, 0x10000);
-	state_save_register_global(machine, ram_adr);
-	state_save_register_global(machine, ram_scanadr);
-	state_save_register_global_array(machine, ram_latch);
-	state_save_register_global(machine, fifoout_rpos);
-	state_save_register_global(machine, fifoout_wpos);
-	state_save_register_global_array(machine, fifoout_data);
-	state_save_register_global(machine, fifoin_rpos);
-	state_save_register_global(machine, fifoin_wpos);
-	state_save_register_global_array(machine, fifoin_data);
-	state_save_register_global_array(machine, cmat);
-	state_save_register_global_2d_array(machine, mat_stack);
-	state_save_register_global_2d_array(machine, mat_vector);
-	state_save_register_global(machine, mat_stack_pos);
-	state_save_register_global(machine, acc);
-	state_save_register_global(machine, list_length);
+	state_save_register_global_pointer(ram_data, 0x10000);
+	state_save_register_global(ram_adr);
+	state_save_register_global(ram_scanadr);
+	state_save_register_global_array(ram_latch);
+	state_save_register_global(fifoout_rpos);
+	state_save_register_global(fifoout_wpos);
+	state_save_register_global_array(fifoout_data);
+	state_save_register_global(fifoin_rpos);
+	state_save_register_global(fifoin_wpos);
+	state_save_register_global_array(fifoin_data);
+	state_save_register_global_array(cmat);
+	state_save_register_global_2d_array(mat_stack);
+	state_save_register_global_2d_array(mat_vector);
+	state_save_register_global(mat_stack_pos);
+	state_save_register_global(acc);
+	state_save_register_global(list_length);
 }
 
 /*********************************** Virtua Racing ***********************************/
@@ -1969,10 +1961,10 @@ static int copro_fifoin_rpos, copro_fifoin_wpos;
 static UINT32 copro_fifoin_data[FIFO_SIZE];
 static int copro_fifoin_num;
 
-void model1_vr_tgp_reset( running_machine *machine )
+void model1_vr_tgp_reset( void )
 {
 	ram_adr = 0;
-	ram_data = auto_alloc_array(machine, UINT32, 0x8000);
+	ram_data = auto_malloc(0x8000*4);
 	memset(ram_data, 0, 0x8000*4);
 
 	copro_fifoout_rpos = 0;
@@ -1984,7 +1976,7 @@ void model1_vr_tgp_reset( running_machine *machine )
 }
 
 /* FIFO */
-static int copro_fifoin_pop(const device_config *device, UINT32 *result)
+static int copro_fifoin_pop(UINT32 *result)
 {
 	UINT32 r;
 
@@ -2007,11 +1999,11 @@ static int copro_fifoin_pop(const device_config *device, UINT32 *result)
 	return 1;
 }
 
-static void copro_fifoin_push(const address_space *space, UINT32 data)
+static void copro_fifoin_push(UINT32 data)
 {
 	if (copro_fifoin_num == FIFO_SIZE)
 	{
-		fatalerror("Copro FIFOIN overflow (at %08X)", cpu_get_pc(space->cpu));
+		fatalerror("Copro FIFOIN overflow (at %08X)", activecpu_get_pc());
 		return;
 	}
 
@@ -2025,16 +2017,17 @@ static void copro_fifoin_push(const address_space *space, UINT32 data)
 	copro_fifoin_num++;
 }
 
-static UINT32 copro_fifoout_pop(const address_space *space)
+static UINT32 copro_fifoout_pop(void)
 {
 	UINT32 r;
 
 	if (copro_fifoout_num == 0)
 	{
 		// Reading from empty FIFO causes the v60 to enter wait state
-		v60_stall(cputag_get_cpu(space->machine, "maincpu"));
+		extern void v60_stall(void);
+		v60_stall();
 
-		timer_call_after_resynch(space->machine, NULL, 0, NULL);
+		timer_call_after_resynch(NULL, 0, NULL);
 
 		return 0;
 	}
@@ -2051,11 +2044,11 @@ static UINT32 copro_fifoout_pop(const address_space *space)
 	return r;
 }
 
-static void copro_fifoout_push(const device_config *device, UINT32 data)
+static void copro_fifoout_push(UINT32 data)
 {
 	if (copro_fifoout_num == FIFO_SIZE)
 	{
-		fatalerror("Copro FIFOOUT overflow (at %08X)", cpu_get_pc(device));
+		fatalerror("Copro FIFOOUT overflow (at %08X)", activecpu_get_pc());
 		return;
 	}
 
@@ -2084,7 +2077,7 @@ READ16_HANDLER( model1_tgp_vr_adr_r )
 	if ( ram_adr == 0 && copro_fifoin_num != 0 )
 	{
 		/* spin the main cpu and let the TGP catch up */
-		cpu_spinuntil_time(space->cpu, ATTOTIME_IN_USEC(100));
+		cpu_spinuntil_time(ATTOTIME_IN_USEC(100));
 	}
 
 	return ram_adr;
@@ -2110,7 +2103,7 @@ READ16_HANDLER( model1_vr_tgp_ram_r )
 		if ( ram_adr == 0 && r == 0xffff )
 		{
 			/* if the TGP is busy, spin some more */
-			cpu_spinuntil_time(space->cpu, ATTOTIME_IN_USEC(100));
+			cpu_spinuntil_time(ATTOTIME_IN_USEC(100));
 		}
 
 		if ( ram_adr & 0x8000 )
@@ -2139,7 +2132,7 @@ READ16_HANDLER( model1_vr_tgp_r )
 
 	if (!offset)
 	{
-		cur = copro_fifoout_pop(space);
+		cur = copro_fifoout_pop();
 		return cur;
 	}
 	else
@@ -2153,23 +2146,22 @@ WRITE16_HANDLER( model1_vr_tgp_w )
 	if (offset)
 	{
 		cur = (cur & 0x0000ffff) | (data << 16);
-		copro_fifoin_push(space, cur);
+		copro_fifoin_push(cur);
 	}
 	else
 		cur = (cur & 0xffff0000) | data;
 }
 
 /* TGP config */
-const mb86233_cpu_core model1_vr_tgp_config =
+const struct mb86233_config model1_vr_tgp_config =
 {
 	copro_fifoin_pop,
-	copro_fifoout_push,
-	"user5"
+	copro_fifoout_push
 };
 
 /* TGP memory map */
 ADDRESS_MAP_START( model1_vr_tgp_map, ADDRESS_SPACE_PROGRAM, 32 )
-	AM_RANGE(0x00000000, 0x000007ff) AM_RAM AM_REGION("tgp", 0)
+	AM_RANGE(0x00000000, 0x000007ff) AM_RAM AM_REGION(REGION_CPU3, 0)
 	AM_RANGE(0x00400000, 0x00407fff) AM_READWRITE(copro_ram_r, copro_ram_w)
-	AM_RANGE(0xff800000, 0xff87ffff) AM_ROM AM_REGION("user2", 0)
+	AM_RANGE(0xff800000, 0xff87ffff) AM_ROM AM_REGION(REGION_USER2, 0)
 ADDRESS_MAP_END

@@ -2,7 +2,7 @@
 //
 //  input.c - SDL implementation of MAME input routines
 //
-//  Copyright (c) 1996-2009, Nicola Salmoria and the MAME Team.
+//  Copyright (c) 1996-2007, Nicola Salmoria and the MAME Team.
 //  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //  SDLMAME by Olivier Galibert and R. Belmont
@@ -16,22 +16,19 @@
 #include <SDL/SDL.h>
 #include <ctype.h>
 #include <stddef.h>
-#ifdef GEKKO
-#include <wiiuse/wpad.h>
-#include <limits.h>
-#endif
 
 // MAME headers
 #include "osdepend.h"
-#include "driver.h"
-#include "ui.h"
 
 // MAMEOS headers
 #include "window.h"
 #include "input.h"
 #include "osdsdl.h"
 
-#include "uiinput.h"
+#ifdef MESS
+#include "uimess.h"
+#include "inputx.h"
+#endif
 
 // winnt.h defines this
 #ifdef DELETE
@@ -50,22 +47,23 @@ enum
 	POVDIR_DOWN
 };
 
-#define MAX_KEYS			256
-#define MAX_AXES			32
-#define MAX_BUTTONS			32
-#define MAX_HATS			8
-#define MAX_POV				4
-#define MAX_DEVMAP_ENTRIES	16
-
-//============================================================
-//  MACROS
-//============================================================
-
 // introduced in 1.3
 
 #ifndef SDLK_INDEX
 #define SDLK_INDEX(x)		(x)
 #endif
+
+#define MAX_KEYS			256
+#define MAX_AXES			8
+#define MAX_BUTTONS			32
+#define MAX_HATS			8
+#define MAX_POV				4
+#define MAX_JOYSTICKS		16
+
+//============================================================
+//  MACROS
+//============================================================
+
 
 //============================================================
 //  TYPEDEFS
@@ -121,7 +119,6 @@ struct _device_info
 	};
 };
 
-
 //============================================================
 //  LOCAL VARIABLES
 //============================================================
@@ -130,47 +127,37 @@ struct _device_info
 static osd_lock *			input_lock;
 static UINT8				input_paused;
 
-static sdl_window_info *	focus_window = NULL;
-
-// input buffer - only for SDLMAME_EVENTS_IN_WORKER_THREAD
-#define MAX_BUF_EVENTS 		(500)		/* 100 not enough for SDL 1.3 */
+#ifdef SDLMAME_WIN32
+// input buffer
+#define MAX_BUF_EVENTS 			(100)
 static SDL_Event			event_buf[MAX_BUF_EVENTS];
-static int					event_buf_count;
+static int				event_buf_count;
+#endif
 
 // keyboard states
-static device_info *		keyboard_list;
+static device_info *			keyboard_list;
 
 // mouse states
-static UINT8				app_has_mouse_focus;
 static UINT8				mouse_enabled;
-static device_info *		mouse_list;
+static device_info *			mouse_list;
 
 // lightgun states
 static UINT8				lightgun_enabled;
-static device_info *		lightgun_list;
+static device_info *			lightgun_list;
 
 // joystick states
-static device_info *		joystick_list;
+static device_info *			joystick_list;
 
 // joystick mapper
-
-typedef struct _device_map_t device_map_t;
-struct _device_map_t 
+static struct 
 {
-	struct {
-		char	*name;
-		int		physical;
-	} map[MAX_DEVMAP_ENTRIES];
-	int 	logical[MAX_DEVMAP_ENTRIES];
-	int     initialized;
-};
+	char	*name;
+	int		physical;
+} joy_map[MAX_JOYSTICKS];
 
-static device_map_t joy_map;
-static device_map_t mouse_map;
-static device_map_t keyboard_map;
+static int joy_logical[MAX_JOYSTICKS];
 
 static int sixaxis_mode;
-
 
 //============================================================
 //  PROTOTYPES
@@ -181,7 +168,7 @@ static void sdlinput_exit(running_machine *machine);
 
 // deivce list management
 static void device_list_reset_devices(device_info *devlist_head);
-static void device_list_free_devices(device_info **devlist_head);
+static void device_list_free_devices(device_info *devlist_head);
 
 // generic device management
 static device_info *generic_device_alloc(device_info **devlist_head_ptr, const char *name);
@@ -191,7 +178,6 @@ static void generic_device_reset(device_info *devinfo);
 static INT32 generic_button_get_state(void *device_internal, void *item_internal);
 static INT32 generic_axis_get_state(void *device_internal, void *item_internal);
 static device_info *generic_device_find_index(device_info *devlist_head, int index);
-
 
 //============================================================
 //  KEYBOARD/JOYSTICK LIST
@@ -211,13 +197,6 @@ struct _kt_table {
 #if (SDL_VERSION_ATLEAST(1,3,0))
 
 #define OSD_SDL_INDEX(x) (x)
-#define OSD_SDL_INDEX_KEYSYM(keysym) ((keysym)->scancode)
-
-#define GET_WINDOW(ev) window_from_id((ev)->windowID)
-// FIXME: sdl does not properly report the window for certain ops.
-#define GET_FOCUS_WINDOW(ev) focus_window
-//#define GET_FOCUS_WINDOW(ev) window_from_id((ev)->windowID)
-
 
 #define KTT_ENTRY0(MAME, SDL, VK, AS, UI) { ITEM_ID_ ## MAME, SDL_SCANCODE_ ## SDL, "ITEM_ID_" #MAME, (char *) UI }
 #define KTT_ENTRY1(MAME, SDL) KTT_ENTRY0(MAME, SDL, MAME, MAME, #MAME)
@@ -340,9 +319,6 @@ static kt_table sdl_key_trans_table[] =
 #else
 
 #define OSD_SDL_INDEX(x) (SDLK_INDEX(x)-SDLK_FIRST)
-#define OSD_SDL_INDEX_KEYSYM(keysym) (OSD_SDL_INDEX((keysym)->sym))
-#define GET_WINDOW(ev) sdl_window_list
-#define GET_FOCUS_WINDOW(ev) sdl_window_list
 
 #define KTT_ENTRY0(MAME, SDL, VK, AS, UI) { ITEM_ID_ ## MAME, SDLK_ ## SDL, "ITEM_ID_" #MAME, (char *) UI }
 #define KTT_ENTRY1(MAME, SDL) KTT_ENTRY0(MAME, SDL, MAME, MAME, #MAME)
@@ -464,7 +440,9 @@ static kt_table sdl_key_trans_table[] =
 };
 #endif
 
+
 typedef struct _key_lookup_table key_lookup_table;
+
 struct _key_lookup_table 
 {
 	int code;
@@ -542,23 +520,94 @@ static key_lookup_table sdl_lookup_table[] =
 };
 #endif
 
+#ifdef MESS
+extern int win_use_natural_keyboard;
+static const INT32 mess_keytrans[][2] =
+{
+	{ SDLK_ESCAPE,	UCHAR_MAMEKEY(ESC) },
+	{ SDLK_F1,		UCHAR_MAMEKEY(F1) },
+	{ SDLK_F2,		UCHAR_MAMEKEY(F2) },
+	{ SDLK_F3,		UCHAR_MAMEKEY(F3) },
+	{ SDLK_F4,		UCHAR_MAMEKEY(F4) },
+	{ SDLK_F5,		UCHAR_MAMEKEY(F5) },
+	{ SDLK_F6,		UCHAR_MAMEKEY(F6) },
+	{ SDLK_F7,		UCHAR_MAMEKEY(F7) },
+	{ SDLK_F8,		UCHAR_MAMEKEY(F8) },
+	{ SDLK_F9,		UCHAR_MAMEKEY(F9) },
+	{ SDLK_F10,		UCHAR_MAMEKEY(F10) },
+	{ SDLK_F11,		UCHAR_MAMEKEY(F11) },
+	{ SDLK_F12,		UCHAR_MAMEKEY(F12) },
+	{ SDLK_LCTRL,	        UCHAR_MAMEKEY(LCONTROL) },
+	{ SDLK_RCTRL,	        UCHAR_MAMEKEY(RCONTROL) },
+	{ SDLK_NUMLOCK,	        UCHAR_MAMEKEY(NUMLOCK) },
+	{ SDLK_CAPSLOCK,	UCHAR_MAMEKEY(CAPSLOCK) },
+	{ SDLK_SCROLLOCK,	UCHAR_MAMEKEY(SCRLOCK) },
+	{ SDLK_KP0,	UCHAR_MAMEKEY(0_PAD) },
+	{ SDLK_KP1,	UCHAR_MAMEKEY(1_PAD) },
+	{ SDLK_KP2,	UCHAR_MAMEKEY(2_PAD) },
+	{ SDLK_KP3,	UCHAR_MAMEKEY(3_PAD) },
+	{ SDLK_KP4,	UCHAR_MAMEKEY(4_PAD) },
+	{ SDLK_KP5,	UCHAR_MAMEKEY(5_PAD) },
+	{ SDLK_KP6,	UCHAR_MAMEKEY(6_PAD) },
+	{ SDLK_KP7,	UCHAR_MAMEKEY(7_PAD) },
+	{ SDLK_KP8,	UCHAR_MAMEKEY(8_PAD) },
+	{ SDLK_KP9,	UCHAR_MAMEKEY(9_PAD) },
+	{ SDLK_KP_PERIOD,	UCHAR_MAMEKEY(DEL_PAD) },
+	{ SDLK_KP_PLUS,		UCHAR_MAMEKEY(PLUS_PAD) },
+	{ SDLK_KP_MINUS,	UCHAR_MAMEKEY(MINUS_PAD) },
+	{ SDLK_INSERT,	UCHAR_MAMEKEY(INSERT) },
+	{ SDLK_DELETE,	UCHAR_MAMEKEY(DEL) },
+	{ SDLK_HOME,		UCHAR_MAMEKEY(HOME) },
+	{ SDLK_END,		UCHAR_MAMEKEY(END) },
+	{ SDLK_PAGEUP,		UCHAR_MAMEKEY(PGUP) },
+	{ SDLK_PAGEDOWN, 	UCHAR_MAMEKEY(PGDN) },
+	{ SDLK_UP,		UCHAR_MAMEKEY(UP) },
+	{ SDLK_DOWN,		UCHAR_MAMEKEY(DOWN) },
+	{ SDLK_LEFT,		UCHAR_MAMEKEY(LEFT) },
+	{ SDLK_RIGHT,		UCHAR_MAMEKEY(RIGHT) },
+	{ SDLK_PAUSE,		UCHAR_MAMEKEY(PAUSE) },
+};
+#endif
 
 //============================================================
 //  INLINE FUNCTIONS
 //============================================================
+#if 0
+INLINE INT32 normalize_absolute_axis(INT32 raw, INT32 rawmin, INT32 rawmax)
+{
+	INT32 center = (rawmax + rawmin) / 2;
 
-static int devmap_leastfree(device_map_t *devmap)
+	// make sure we have valid data
+	if (rawmin >= rawmax)
+		return raw;
+	
+	// above center
+	if (raw >= center)
+	{
+		INT32 result = (INT64)(raw - center) * (INT64)INPUT_ABSOLUTE_MAX / (INT64)(rawmax - center);
+		return MIN(result, INPUT_ABSOLUTE_MAX);
+	}
+	
+	// below center
+	else
+	{
+		INT32 result = -((INT64)(center - raw) * (INT64)-INPUT_ABSOLUTE_MIN / (INT64)(center - rawmin));
+		return MAX(result, INPUT_ABSOLUTE_MIN);
+	}
+}
+#endif
+static int joy_map_leastfree(void)
 {
 	int i;
-	for (i=0;i<MAX_DEVMAP_ENTRIES;i++)
+	for (i=0;i<MAX_JOYSTICKS;i++)
 	{
-		if (*devmap->map[i].name == 0)
+		if (*joy_map[i].name == 0)
 			return i;
 	}
 	return -1;
 }
 
-static char *remove_spaces(running_machine *machine, const char *s)
+static char *remove_spaces(const char *s)
 {
 	char *r, *p;
 	static const char *def_name[] = { "Unknown" };
@@ -568,12 +617,12 @@ static char *remove_spaces(running_machine *machine, const char *s)
 
 	if (strlen(s) == 0)
 	{
-		r = auto_alloc_array(machine, char, strlen((char *)def_name) + 1);
+		r = auto_malloc(strlen((char *)def_name) + 1);
 		strcpy(r, (char *)def_name);
 		return r;
 	}
 
-	r = auto_alloc_array(machine, char, strlen(s) + 1);
+	r = auto_malloc(strlen(s) + 1);
 	p = r;
 	while (*s)
 	{
@@ -591,89 +640,68 @@ static char *remove_spaces(running_machine *machine, const char *s)
 	return r;
 }
 
-static void devmap_register(device_map_t *devmap, int physical_idx, char *name)
-{
-	int found = 0;
-	int stick, i;
-
-	for (i=0;i<MAX_DEVMAP_ENTRIES;i++)
-	{
-		if (strcmp(name,devmap->map[i].name) == 0 && devmap->map[i].physical < 0)
-		{
-			devmap->map[i].physical = physical_idx;
-			found = 1;
-			devmap->logical[physical_idx] = i;
-		}
-	}
-	if (found == 0)
-	{
-		stick = devmap_leastfree(devmap);
-		devmap->map[stick].physical = physical_idx;
-		devmap->map[stick].name = name;
-		devmap->logical[physical_idx] = stick;
-	}
-	
-}
-
 //============================================================
 //  init_joymap
 //============================================================
 
-static void devmap_init(running_machine *machine, device_map_t *devmap, const char *opt, int max_devices, const char *label)
+static void init_joymap(void)
 {
-	int dev;
-	char defname[20];
-	
-	assert(max_devices <= MAX_DEVMAP_ENTRIES); 
-	
-	for (dev = 0; dev < MAX_DEVMAP_ENTRIES; dev++)
-	{
-		devmap->map[dev].name = (char *)"";
-		devmap->map[dev].physical = -1;
-		devmap->logical[dev] = -1;
-	}
-	devmap->initialized = 0;
-	
-	for (dev = 0; dev < max_devices; dev++)
-	{
-		const char *dev_name;
-		sprintf(defname, "%s%d", opt, dev + 1);
+	int stick;
 
-		dev_name = options_get_string(mame_options(), defname);
-		if (dev_name && *dev_name && strcmp(dev_name,SDLOPTVAL_AUTO))
+	for (stick=0; stick < MAX_JOYSTICKS; stick++)
+	{
+		joy_map[stick].name = (char *)"";
+		joy_map[stick].physical = -1;
+		joy_logical[stick] = -1;
+	}
+		
+	if (options_get_bool(mame_options(), SDLOPTION_JOYMAP))
+	{
+		FILE *joymap_file;
+		int line = 1;
+		char *joymap_filename;
+	
+		joymap_filename = (char *)options_get_string(mame_options(), SDLOPTION_JOYMAP_FILE);
+		mame_printf_verbose("Joymap: Start reading joymap_file %s\n", joymap_filename);
+
+		joymap_file = fopen(joymap_filename, "r");
+
+		if (joymap_file == NULL)
 		{
-			devmap->map[dev].name = remove_spaces(machine, dev_name);
-			mame_printf_verbose("%s: Logical id %d: %s\n", label, dev + 1, joy_map.map[dev].name);
-			devmap->initialized = 1;
+			mame_printf_warning( "Joymap: Unable to open joymap %s - using default mapping\n", joymap_filename);
+		}
+		else
+		{
+			int i, logical;
+			char buf[256];
+			char name[65];
+			
+			while (!feof(joymap_file) && fgets(buf, 255, joymap_file))
+			{
+				if (*buf && buf[0] && buf[0] != '#')
+				{
+					buf[255]=0;
+					i=strlen(buf);
+					if (i && buf[i-1] == '\n')
+						buf[i-1] = 0;
+					memset(name, 0, 65);
+					logical = -1;
+					sscanf(buf, "%x %64c\n", &logical, name);
+					if ((logical >=0 ) && (logical < MAX_JOYSTICKS))
+					{
+						joy_map[logical].name = remove_spaces(name);
+						mame_printf_verbose("Joymap: Logical id %d: %s\n", logical, joy_map[logical].name);
+					}
+					else
+						mame_printf_warning("Joymap: Error reading map: Line %d: %s\n", line, buf);
+				}
+				line++;
+			}
+			fclose(joymap_file);
+			mame_printf_verbose("Joymap: Processed %d lines\n", line);
 		}
 	}
 }
-
-static device_info *devmap_class_register(running_machine *machine, device_map_t *devmap, 
-		int index, device_info **devlist, input_device_class devclass)
-{
-	device_info *devinfo = NULL;
-	char tempname[20];
-
-	if (*devmap->map[index].name == 0)
-	{
-		/* only map place holders if there were mappings specified is enabled */
-		if (devmap->initialized)
-		{
-			sprintf(tempname, "NC%d", index);
-			devinfo = generic_device_alloc(devlist, tempname);
-			devinfo->device = input_device_add(machine, devclass, devinfo->name, devinfo);
-		}
-		return NULL;
-	}
-	else
-	{
-		devinfo = generic_device_alloc(devlist, devmap->map[index].name);
-		devinfo->device = input_device_add(machine, devclass, devinfo->name, devinfo);
-	}
-	return devinfo;
-}
-
 
 //============================================================
 //  sdlinput_register_joysticks
@@ -682,29 +710,62 @@ static device_info *devmap_class_register(running_machine *machine, device_map_t
 static void sdlinput_register_joysticks(running_machine *machine)
 {
 	device_info *devinfo;
-	int physical_stick, axis, button, hat, stick;
+	int physical_stick, axis, button, hat, stick, i;
 	char tempname[512];
 	SDL_Joystick *joy;
 
-	devmap_init(machine, &joy_map, SDLOPTION_JOYINDEX, 8, "Joystick mapping");
+	init_joymap();
 
 	mame_printf_verbose("Joystick: Start initialization\n");
 	for (physical_stick = 0; physical_stick < SDL_NumJoysticks(); physical_stick++)
 	{
-		char *joy_name = remove_spaces(machine, SDL_JoystickName(physical_stick));
+		char *joy_name = remove_spaces(SDL_JoystickName(physical_stick));
+		int found = 0;
 		
-		devmap_register(&joy_map, physical_stick, joy_name);
+		for (i=0;i<MAX_JOYSTICKS;i++)
+		{
+			if (strcmp(joy_name,joy_map[i].name) == 0 && joy_map[i].physical < 0)
+			{
+				joy_map[i].physical = physical_stick;
+				found = 1;
+				joy_logical[physical_stick] = i;
+			}
+		}
+		if (found == 0)
+		{
+			stick = joy_map_leastfree();
+			joy_map[stick].physical = physical_stick;
+			joy_map[stick].name = joy_name;
+			joy_logical[physical_stick] = stick;
+		}
 	}
 
-	for (stick = 0; stick < MAX_DEVMAP_ENTRIES; stick++)
+	for (stick = 0; stick < MAX_JOYSTICKS; stick++)
 	{
-		devinfo = devmap_class_register(machine, &joy_map, stick, &joystick_list, DEVICE_CLASS_JOYSTICK);
+		if (*joy_map[stick].name == 0)
+		{
+			devinfo = NULL;
+			/* only map place holders if remapjoys is enabled */
+			if (options_get_bool(mame_options(), SDLOPTION_JOYMAP))
+			{
+				sprintf(tempname, "NC%d", stick);
+				devinfo = generic_device_alloc(&joystick_list, tempname);
+				devinfo->device = input_device_add(DEVICE_CLASS_JOYSTICK, devinfo->name, devinfo);
+			}
+		}
+		else
+		{
+			devinfo = generic_device_alloc(&joystick_list, joy_map[stick].name);
+			devinfo->device = input_device_add(DEVICE_CLASS_JOYSTICK, devinfo->name, devinfo);
+		}
+		
 
-		if (devinfo == NULL)
+		physical_stick = joy_map[stick].physical;
+		
+		if (physical_stick < 0)
 			continue;
 		
-		physical_stick = joy_map.map[stick].physical;
-		
+		// loop over all axes
 		joy = SDL_JoystickOpen(physical_stick);
 
 		devinfo->joystick.device = joy;
@@ -728,7 +789,7 @@ static void sdlinput_register_joysticks(running_machine *machine)
 			sprintf(tempname, "A%d %s", axis, devinfo->name);
 			input_device_item_add(devinfo->device, tempname, &devinfo->joystick.axes[axis], itemid, generic_axis_get_state);
 		}
-					     
+
 		// loop over all buttons
 		for (button = 0; button < SDL_JoystickNumButtons(joy); button++)
 		{
@@ -770,135 +831,6 @@ static void sdlinput_register_joysticks(running_machine *machine)
 }
 
 //============================================================
-//  sdlinput_register_joysticks
-//============================================================
-
-#ifdef GEKKO
-static void sdlinput_register_mice(running_machine *machine)
-{
-	int index, wiimote;
-	
-	mouse_enabled = options_get_bool(mame_options(), OPTION_MOUSE);
-
-	if (mouse_enabled)
-	{
-		input_device_class_enable(machine, DEVICE_CLASS_LIGHTGUN, TRUE);
-		WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
-		WPAD_SetVRes(WPAD_CHAN_ALL, gx_screenWidth(), 480);
-	}
-
-	devmap_init(machine, &mouse_map, SDLOPTION_MOUSEINDEX, 4, "Wiimote mapping");
-
-	for (wiimote = 0; wiimote < 4; wiimote++)
-	{
-		char *mouse_name = remove_spaces(machine, SDL_JoystickName(wiimote));
-		
-		devmap_register(&mouse_map, wiimote, mouse_name);
-	}
-
-	mame_printf_verbose("Wiimote: Start initialization\n");
-	for (index = 0; index < 4; index++)
-	{
-		device_info *devinfo;
-		char defname[90];
-
-		devinfo = devmap_class_register(machine, &mouse_map, index, &mouse_list, DEVICE_CLASS_LIGHTGUN);
-
-		if (devinfo == NULL)
-			continue;
-	
-		// add the axes
-		sprintf(defname, "X %s", devinfo->name);
-		input_device_item_add(devinfo->device, defname, &devinfo->mouse.lX, ITEM_ID_XAXIS, generic_axis_get_state);
-		sprintf(defname, "Y %s", devinfo->name);
-		input_device_item_add(devinfo->device, defname, &devinfo->mouse.lY, ITEM_ID_YAXIS, generic_axis_get_state);
-
-		mame_printf_verbose("Wiimote: Registered %s\n", devinfo->name);
-	}
-	mame_printf_verbose("Wiimote: End initialization\n");
-}
-#elif (SDL_VERSION_ATLEAST(1,3,0))
-static void sdlinput_register_mice(running_machine *machine)
-{
-	int index, physical_mouse;
-	
-	mouse_enabled = options_get_bool(mame_options(), OPTION_MOUSE);
-
-	devmap_init(machine, &mouse_map, SDLOPTION_MOUSEINDEX, 8, "Mouse mapping");
-
-	for (physical_mouse = 0; physical_mouse < SDL_GetNumMice(); physical_mouse++)
-	{
-		char *mouse_name = remove_spaces(machine, SDL_GetMouseName(physical_mouse));
-		
-		devmap_register(&mouse_map, physical_mouse, mouse_name);
-	}
-
-	mame_printf_verbose("Mouse: Start initialization\n");
-	for (index = 0; index < MAX_DEVMAP_ENTRIES; index++)
-	{
-		device_info *devinfo;
-		char defname[90];
-		int button;
-
-		devinfo = devmap_class_register(machine, &mouse_map, index, &mouse_list, DEVICE_CLASS_MOUSE);
-
-		if (devinfo == NULL)
-			continue;
-	
-		// add the axes
-		sprintf(defname, "X %s", devinfo->name);
-		input_device_item_add(devinfo->device, defname, &devinfo->mouse.lX, ITEM_ID_XAXIS, generic_axis_get_state);
-		sprintf(defname, "Y %s", devinfo->name);
-		input_device_item_add(devinfo->device, defname, &devinfo->mouse.lY, ITEM_ID_YAXIS, generic_axis_get_state);
-	
-		for (button = 0; button < 4; button++)
-		{
-			sprintf(defname, "B%d", button + 1);
-	
-			input_device_item_add(devinfo->device, defname, &devinfo->mouse.buttons[button], ITEM_ID_BUTTON1+button, generic_button_get_state);
-		}
-	
-		if (0 && mouse_enabled)
-			SDL_SetRelativeMouseMode(index, 1);
-		mame_printf_verbose("Mouse: Registered %s\n", devinfo->name);
-	}
-	mame_printf_verbose("Mouse: End initialization\n");
-}
-#else
-static void sdlinput_register_mice(running_machine *machine)
-{
-	device_info *devinfo;
-	char defname[20];
-	int button;
-	
-	mame_printf_verbose("Mouse: Start initialization\n");
-
-	mouse_map.logical[0] = 0;
-
-	// SDL 1.2 has only 1 mouse - 1.3+ will also change that, so revisit this then
-	devinfo = generic_device_alloc(&mouse_list, "System mouse");
-	devinfo->device = input_device_add(machine, DEVICE_CLASS_MOUSE, devinfo->name, devinfo);
-
-	mouse_enabled = options_get_bool(mame_options(), OPTION_MOUSE);
-	
-	// add the axes
-	input_device_item_add(devinfo->device, "X", &devinfo->mouse.lX, ITEM_ID_XAXIS, generic_axis_get_state);
-	input_device_item_add(devinfo->device, "Y", &devinfo->mouse.lY, ITEM_ID_YAXIS, generic_axis_get_state);
-
-	for (button = 0; button < 4; button++)
-	{
-		sprintf(defname, "B%d", button + 1);
-
-		input_device_item_add(devinfo->device, defname, &devinfo->mouse.buttons[button], ITEM_ID_BUTTON1+button, generic_button_get_state);
-	}
-
-	mame_printf_verbose("Mouse: Registered %s\n", devinfo->name);
-	mame_printf_verbose("Mouse: End initialization\n");
-}
-#endif
-
-
-//============================================================
 //  lookup_sdl_code
 //============================================================
 
@@ -914,7 +846,6 @@ static int lookup_sdl_code(const char *scode)
 	}
 	return -1;
 }
-
 
 //============================================================
 //  lookup_mame_code
@@ -950,150 +881,107 @@ static int lookup_mame_code(const char *scode)
 }
 #endif
 
-
 //============================================================
-//  sdlinput_read_keymap
-//============================================================
-
-static kt_table * sdlinput_read_keymap(running_machine *machine)
-{
-	char *keymap_filename;
-	kt_table *key_trans_table;
-	FILE *keymap_file;
-	int line = 1;
-	int index,i, sk, vk, ak;
-	char buf[256];
-	char mks[21];
-	char sks[21];
-	char kns[21];
-
-	if (!options_get_bool(mame_options(), SDLOPTION_KEYMAP))
-		return sdl_key_trans_table;
-
-	keymap_filename = (char *)options_get_string(mame_options(), SDLOPTION_KEYMAP_FILE);
-	mame_printf_verbose("Keymap: Start reading keymap_file %s\n", keymap_filename);
-
-	keymap_file = fopen(keymap_filename, "r");
-	if (keymap_file == NULL)
-	{
-		mame_printf_warning( "Keymap: Unable to open keymap %s, using default\n", keymap_filename);
-		return sdl_key_trans_table;
-	}
-
-	key_trans_table = auto_alloc_array(machine, kt_table, ARRAY_LENGTH(sdl_key_trans_table));
-	memcpy((void *) key_trans_table, sdl_key_trans_table, sizeof(sdl_key_trans_table));
-	
-	while (!feof(keymap_file))
-	{
-		fgets(buf, 255, keymap_file);
-		if (*buf && buf[0] && buf[0] != '#')
-		{
-			buf[255]=0;
-			i=strlen(buf);
-			if (i && buf[i-1] == '\n')
-				buf[i-1] = 0;
-			mks[0]=0;
-			sks[0]=0;
-			memset(kns, 0, 21);
-			sscanf(buf, "%20s %20s %x %x %20c\n",
-					mks, sks, &vk, &ak, kns);
-			
-			index=lookup_mame_index(mks);
-			sk = lookup_sdl_code(sks);
-
-			if ( sk >= 0 && index >=0) 
-			{
-				key_trans_table[index].sdl_key = sk;
-				// vk and ak are not really needed
-				//key_trans_table[index][VIRTUAL_KEY] = vk;
-				//key_trans_table[index][ASCII_KEY] = ak;
-				key_trans_table[index].ui_name = auto_alloc_array(machine, char, strlen(kns)+1);
-				strcpy(key_trans_table[index].ui_name, kns);
-				mame_printf_verbose("Keymap: Mapped <%s> to <%s> with ui-text <%s>\n", sks, mks, kns);
-			}
-			else
-				mame_printf_warning("Keymap: Error on line %d - %s key not found: %s\n", line, (sk<0) ? "sdl" : "mame", buf);
-		}
-		line++;
-	}
-	fclose(keymap_file);
-	mame_printf_verbose("Keymap: Processed %d lines\n", line);
-	
-	return key_trans_table;
-}
-
-
-//============================================================
-//  sdlinput_register_keyboards
+//  sdlinput_init
 //============================================================
 
-#if (SDL_VERSION_ATLEAST(1,3,0))
-static void sdlinput_register_keyboards(running_machine *machine)
-{
-	int physical_keyboard;
-	int index;
-	kt_table *key_trans_table;
-
-	key_trans_table = sdlinput_read_keymap(machine);
-
-	devmap_init(machine, &keyboard_map, SDLOPTION_KEYBINDEX, 8, "Keyboard mapping");
-
-	for (physical_keyboard = 0; physical_keyboard < SDL_GetNumKeyboards(); physical_keyboard++)
-	{
-		char defname[90];
-		snprintf(defname, sizeof(defname)-1, "Keyboard #%d", physical_keyboard + 1);
-		
-		devmap_register(&keyboard_map, physical_keyboard, defname);
-	}
-
-	mame_printf_verbose("Keyboard: Start initialization\n");
-	for (index = 0; index < MAX_DEVMAP_ENTRIES; index++)
-	{
-		device_info *devinfo;
-		char defname[90];
-		int keynum;
-
-		devinfo = devmap_class_register(machine, &keyboard_map, index, &keyboard_list, DEVICE_CLASS_KEYBOARD);
-
-		if (devinfo == NULL)
-			continue;
-	
-		// populate it
-		for (keynum = 0; sdl_key_trans_table[keynum].mame_key >= 0; keynum++)
-		{
-			input_item_id itemid;
-			
-			itemid = key_trans_table[keynum].mame_key;
-
-			// generate the default / modified name
-			snprintf(defname, sizeof(defname)-1, "%s", key_trans_table[keynum].ui_name);
-			
-			// add the item to the device
-			input_device_item_add(devinfo->device, defname, &devinfo->keyboard.state[OSD_SDL_INDEX(key_trans_table[keynum].sdl_key)], itemid, generic_button_get_state);
-		}
-
-		mame_printf_verbose("Keyboard: Registered %s\n", devinfo->name);
-	}
-	mame_printf_verbose("Keyboard: End initialization\n");
-}
-#else
-static void sdlinput_register_keyboards(running_machine *machine)
+void sdlinput_init(running_machine *machine)
 {
 	device_info *devinfo;
+	int keynum, button;
 	char defname[20];
-	int keynum;
 	kt_table *key_trans_table;
+	kt_table *ktt_alloc = NULL;
 
-	key_trans_table = sdlinput_read_keymap(machine);
+	keyboard_list = NULL;
+	joystick_list = NULL;
+	mouse_list = NULL;
+	lightgun_list = NULL;
 
-	keyboard_map.logical[0] = 0;
-	
-	mame_printf_verbose("Keyboard: Start initialization\n");
+	// get Sixaxis special mode info
+	sixaxis_mode = options_get_bool(mame_options(), SDLOPTION_SIXAXIS);
+
+	// we need pause and exit callbacks
+	add_pause_callback(machine, sdlinput_pause);
+	add_exit_callback(machine, sdlinput_exit);
+
+	if (options_get_bool(mame_options(), SDLOPTION_KEYMAP))
+	{
+		char *keymap_filename;
+		FILE *keymap_file;
+		int line = 1;
+
+		keymap_filename = (char *)options_get_string(mame_options(), SDLOPTION_KEYMAP_FILE);
+		mame_printf_verbose("Keymap: Start reading keymap_file %s\n", keymap_filename);
+
+		keymap_file = fopen(keymap_filename, "r");
+
+		if (keymap_file == NULL)
+		{
+			mame_printf_warning( "Keymap: Unable to open keymap %s, using default\n", keymap_filename);
+			key_trans_table = sdl_key_trans_table;
+		}
+		else
+		{
+			int index,i, sk, vk, ak;
+			char buf[256];
+			char mks[21];
+			char sks[21];
+			char kns[21];
+			
+			ktt_alloc = malloc_or_die(sizeof(sdl_key_trans_table));
+			key_trans_table = ktt_alloc;
+			memcpy((void *) key_trans_table, sdl_key_trans_table, sizeof(sdl_key_trans_table));
+			while (!feof(keymap_file))
+			{
+				fgets(buf, 255, keymap_file);
+				if (*buf && buf[0] && buf[0] != '#')
+				{
+					buf[255]=0;
+					i=strlen(buf);
+					if (i && buf[i-1] == '\n')
+						buf[i-1] = 0;
+					mks[0]=0;
+					sks[0]=0;
+					memset(kns, 0, 21);
+					sscanf(buf, "%20s %20s %x %x %20c\n",
+							mks, sks, &vk, &ak, kns);
+					
+					index=lookup_mame_index(mks);
+					sk = lookup_sdl_code(sks);
+
+					if ( sk >= 0 && index >=0) 
+					{
+						key_trans_table[index].sdl_key = sk;
+						// vk and ak are not really needed
+						//key_trans_table[index][VIRTUAL_KEY] = vk;
+						//key_trans_table[index][ASCII_KEY] = ak;
+						key_trans_table[index].ui_name = auto_malloc(strlen(kns)+1);
+						strcpy(key_trans_table[index].ui_name, kns);
+						mame_printf_verbose("Keymap: Mapped <%s> to <%s> with ui-text <%s>\n", sks, mks, kns);
+					}
+					else
+						mame_printf_warning("Keymap: Error on line %d - %s key not found: %s\n", line, (sk<0) ? "sdl" : "mame", buf);
+				}
+				line++;
+			}
+			fclose(keymap_file);
+			mame_printf_verbose("Keymap: Processed %d lines\n", line);
+		}
+	}
+	else
+	{
+		key_trans_table = sdl_key_trans_table;
+	}
+
+	// allocate a lock for input synchronizations
+	input_lock = osd_lock_alloc();
+	assert_always(input_lock != NULL, "Failed to allocate input_lock");
 
 	// SDL 1.2 only has 1 keyboard (1.3+ will have multiple, this must be revisited then)
 	// add it now
 	devinfo = generic_device_alloc(&keyboard_list, "System keyboard");
-	devinfo->device = input_device_add(machine, DEVICE_CLASS_KEYBOARD, devinfo->name, devinfo);
+	devinfo->device = input_device_add(DEVICE_CLASS_KEYBOARD, devinfo->name, devinfo);
 
 	// populate it
 	for (keynum = 0; sdl_key_trans_table[keynum].mame_key >= 0; keynum++)
@@ -1110,46 +998,20 @@ static void sdlinput_register_keyboards(running_machine *machine)
 		input_device_item_add(devinfo->device, defname, &devinfo->keyboard.state[OSD_SDL_INDEX(key_trans_table[keynum].sdl_key)], itemid, generic_button_get_state);
 	}
 
-	mame_printf_verbose("Keyboard: Registered %s\n", devinfo->name);
-	mame_printf_verbose("Keyboard: End initialization\n");
-}
-#endif
+	// SDL 1.2 has only 1 mouse - 1.3+ will also change that, so revisit this then
+	devinfo = generic_device_alloc(&mouse_list, "System mouse");
+	devinfo->device = input_device_add(DEVICE_CLASS_MOUSE, devinfo->name, devinfo);
 
-//============================================================
-//  sdlinput_init
-//============================================================
+	// add the axes
+	input_device_item_add(devinfo->device, "X", &devinfo->mouse.lX, ITEM_ID_XAXIS, generic_axis_get_state);
+	input_device_item_add(devinfo->device, "Y", &devinfo->mouse.lY, ITEM_ID_YAXIS, generic_axis_get_state);
 
-void sdlinput_init(running_machine *machine)
-{
-	keyboard_list = NULL;
-	joystick_list = NULL;
-	mouse_list = NULL;
-	lightgun_list = NULL;
-	
-	app_has_mouse_focus = 1;
-
-	// we need pause and exit callbacks
-	add_pause_callback(machine, sdlinput_pause);
-	add_exit_callback(machine, sdlinput_exit);
-
-	// allocate a lock for input synchronizations
-	input_lock = osd_lock_alloc();
-	assert_always(input_lock != NULL, "Failed to allocate input_lock");
-
-	// register the keyboards
-	sdlinput_register_keyboards(machine);
-
-	// register the mice
-	sdlinput_register_mice(machine);
-
-	if (machine->debug_flags & DEBUG_FLAG_ENABLED)
+	for (button = 0; button < 4; button++)
 	{
-		mame_printf_warning("Debug Build: Disabling input grab for -debug\n");
-		mouse_enabled = 0;
-	}
+		sprintf(defname, "B%d", button + 1);
 
-	// get Sixaxis special mode info
-	sixaxis_mode = options_get_bool(mame_options(), SDLOPTION_SIXAXIS);
+		input_device_item_add(devinfo->device, defname, &devinfo->mouse.buttons[button], ITEM_ID_BUTTON1+button, generic_button_get_state);
+	}
 
 	// register the joysticks
 	sdlinput_register_joysticks(machine);
@@ -1159,6 +1021,9 @@ void sdlinput_init(running_machine *machine)
 	device_list_reset_devices(mouse_list);
 	device_list_reset_devices(joystick_list);
 	
+	// clean up
+	if (ktt_alloc)
+		free(ktt_alloc);
 }
 
 
@@ -1183,22 +1048,9 @@ static void sdlinput_exit(running_machine *machine)
 	osd_lock_free(input_lock);
 
 	// free all devices
-	device_list_free_devices(&keyboard_list);
-	device_list_free_devices(&mouse_list);
-	device_list_free_devices(&joystick_list);
-}
-
-
-//============================================================
-//  sdlinput_get_focus_window
-//============================================================
-
-sdl_window_info *sdlinput_get_focus_window(running_machine *machine)
-{
-	if (focus_window)  // only be set on SDL >= 1.3
-		return focus_window;
-	else
-		return sdl_window_list;
+	device_list_free_devices(keyboard_list);
+	device_list_free_devices(mouse_list);
+	device_list_free_devices(joystick_list);
 }
 
 
@@ -1206,111 +1058,49 @@ sdl_window_info *sdlinput_get_focus_window(running_machine *machine)
 //  sdlinput_poll
 //============================================================
 
-#if (SDL_VERSION_ATLEAST(1,3,0))
-INLINE sdl_window_info * window_from_id(SDL_WindowID windowID)
-{
-	sdl_window_info *w;
-	
-	for (w = sdl_window_list; w != NULL; w = w->next)
-	{
-		//printf("w->window_id: %d\n", w->window_id);
-		if (w->window_id == windowID)
-		{
-			return w;
-		}
-	}
-	return NULL;
-}
-
-#if SDL13_COMBINE_RESIZE
-INLINE void resize_all_windows(void)
-{
-	sdl_window_info *w;
-	osd_ticks_t now = osd_ticks();
-	
-	for (w = sdl_window_list; w != NULL; w = w->next)
-	{
-		if (w->resize_width && w->resize_height && ((now - w->last_resize) > osd_ticks_per_second() / 10))
-		{
-			sdlwindow_resize(w, w->resize_width, w->resize_height);
-			w->resize_width = 0;
-			w->resize_height = 0;
-		}
-	}
-}
-#endif
-
-#endif
-
-void sdlinput_process_events_buf(running_machine *machine)
+#ifdef SDLMAME_WIN32
+void sdlinput_process_events_buf(void)
 {
 	SDL_Event event;
 
-	if (SDLMAME_EVENTS_IN_WORKER_THREAD)
+	osd_lock_acquire(input_lock);
+	while(SDL_PollEvent(&event)) 
 	{
-		osd_lock_acquire(input_lock);
-	#if (SDL_VERSION_ATLEAST(1,3,0))
-		/* Make sure we get all pending events */
-		SDL_PumpEvents();
-	#endif
-		while(SDL_PollEvent(&event)) 
-		{
-			if (event_buf_count < MAX_BUF_EVENTS)
-				event_buf[event_buf_count++] = event;
-			else
-				mame_printf_warning("Event Buffer Overflow!\n");	
-		}
-		osd_lock_release(input_lock);
+		if (event_buf_count < MAX_BUF_EVENTS)
+			event_buf[event_buf_count++] = event;
+		else
+			mame_printf_warning("Event Buffer Overflow!\n");	
 	}
+	osd_lock_release(input_lock);
 }
-
+#endif
 
 void sdlinput_poll(running_machine *machine)
 {
 	device_info *devinfo;
 	SDL_Event event;
-	int index;
-
-	// only for SDLMAME_EVENTS_IN_WORKER_THREAD
+#ifdef SDLMAME_WIN32
 	SDL_Event			loc_event_buf[MAX_BUF_EVENTS];
 	int					loc_event_buf_count;
 	int bufp;
-#ifdef GEKKO
-	ir_t ir;
 #endif
 
-	for (index=0; ;index++)
-	{
-		devinfo = generic_device_find_index( mouse_list, index);
-		if (devinfo == NULL)
-			break;
-		devinfo->mouse.lX = 0;
-		devinfo->mouse.lY = 0;
-	}
+	devinfo = mouse_list;
+	devinfo->mouse.lX = 0;
+	devinfo->mouse.lY = 0;
 
-	if (SDLMAME_EVENTS_IN_WORKER_THREAD)
-	{
-		osd_lock_acquire(input_lock);
-		memcpy(loc_event_buf, event_buf, sizeof(event_buf));
-		loc_event_buf_count = event_buf_count;
-		event_buf_count = 0;
-		osd_lock_release(input_lock);
-		bufp = 0;
-	}
-	
-	while (TRUE) 
-	{
-		if (SDLMAME_EVENTS_IN_WORKER_THREAD)
-		{
-			if (bufp >= loc_event_buf_count)
-				break;
-			event = loc_event_buf[bufp++];
-		}
-		else
-		{
-			if (!SDL_PollEvent(&event))
-				break;
-		}
+#ifdef SDLMAME_WIN32
+	osd_lock_acquire(input_lock);
+	memcpy(loc_event_buf, event_buf, sizeof(event_buf));
+	loc_event_buf_count = event_buf_count;
+	event_buf_count = 0;
+	osd_lock_release(input_lock);
+	bufp = 0;
+	while (bufp < loc_event_buf_count) {
+		event = loc_event_buf[bufp++];
+#else
+	while(SDL_PollEvent(&event)) {
+#endif
 
 		if (event.type == SDL_KEYUP && 
 		    event.key.keysym.sym == SDLK_CAPSLOCK)
@@ -1319,20 +1109,48 @@ void sdlinput_poll(running_machine *machine)
 			event.type = SDL_KEYDOWN;
 		}
 		switch(event.type) {
+		case SDL_QUIT:
+			mame_schedule_exit(machine);
+			break;
 		case SDL_KEYDOWN:
-			devinfo = generic_device_find_index( keyboard_list, keyboard_map.logical[event.key.which]);
-			//printf("Key down %d %d %s\n", event.key.which, event.key.keysym.scancode, devinfo->name);
-			devinfo->keyboard.state[OSD_SDL_INDEX_KEYSYM(&event.key.keysym)] = 0x80;
-#if (!SDL_VERSION_ATLEAST(1,3,0))
-			ui_input_push_char_event(machine, sdl_window_list->target, (unicode_char) event.key.keysym.unicode);
+			#ifdef MESS
+			if (win_use_natural_keyboard)
+			{
+				int translated = 0, i;
+
+				for (i = 0; i < sizeof(mess_keytrans) / sizeof(mess_keytrans[0]); i++)
+				{
+					if (event.key.keysym.sym == mess_keytrans[i][0])
+					{
+						translated = 1;
+						inputx_postc(mess_keytrans[i][1]);
+					}
+				}
+
+				if (!translated)
+				{
+					inputx_postc(event.key.keysym.unicode);
+				}
+			}
+			#endif
+
+			devinfo = keyboard_list;
+#if (SDL_VERSION_ATLEAST(1,3,0))
+			devinfo->keyboard.state[OSD_SDL_INDEX(event.key.keysym.scancode)] = 0x80;
+#else
+			devinfo->keyboard.state[OSD_SDL_INDEX(event.key.keysym.sym)] = 0x80;
 #endif
 			break;
 		case SDL_KEYUP:
-			devinfo = generic_device_find_index( keyboard_list, keyboard_map.logical[event.key.which]);
-			devinfo->keyboard.state[OSD_SDL_INDEX_KEYSYM(&event.key.keysym)] = 0x00;
+			devinfo = keyboard_list;
+#if (SDL_VERSION_ATLEAST(1,3,0))
+			devinfo->keyboard.state[OSD_SDL_INDEX(event.key.keysym.scancode)] = 0x0;
+#else
+			devinfo->keyboard.state[OSD_SDL_INDEX(event.key.keysym.sym)] = 0x0;
+#endif
 			break;
 		case SDL_JOYAXISMOTION:
-			devinfo = generic_device_find_index(joystick_list, joy_map.logical[event.jaxis.which]);
+			devinfo = generic_device_find_index(joystick_list, joy_logical[event.jaxis.which]);
 			if (devinfo)
 			{
 				if (sixaxis_mode)
@@ -1343,11 +1161,9 @@ void sdlinput_poll(running_machine *machine)
 					{
 						devinfo->joystick.axes[event.jaxis.axis] = (event.jaxis.value * 2); 
 					}
-					else
+					if ((axis == 12) || (axis == 13))
 					{
-						int magic = (event.jaxis.value / 2) + 16384;
-
-						devinfo->joystick.axes[event.jaxis.axis] = magic;
+						devinfo->joystick.axes[event.jaxis.axis] = (event.jaxis.value / 2) + 16383; 
 					}
 				}
 				else
@@ -1357,10 +1173,10 @@ void sdlinput_poll(running_machine *machine)
 			}
 			break;
 		case SDL_JOYHATMOTION:
-			devinfo = generic_device_find_index(joystick_list, joy_map.logical[event.jhat.which]);
+			devinfo = generic_device_find_index(joystick_list, joy_logical[event.jhat.which]);
 			if (devinfo)
 			{
-				if (event.jhat.value & SDL_HAT_UP)
+				if (event.jhat.value == SDL_HAT_UP)
 				{
 					devinfo->joystick.hatsU[event.jhat.hat] = 0x80;
 				}
@@ -1368,7 +1184,7 @@ void sdlinput_poll(running_machine *machine)
 				{
 					devinfo->joystick.hatsU[event.jhat.hat] = 0;
 				}
-				if (event.jhat.value & SDL_HAT_DOWN)
+				if (event.jhat.value == SDL_HAT_DOWN)
 				{
 					devinfo->joystick.hatsD[event.jhat.hat] = 0x80;
 				}
@@ -1376,7 +1192,7 @@ void sdlinput_poll(running_machine *machine)
 				{
 					devinfo->joystick.hatsD[event.jhat.hat] = 0;
 				}
-				if (event.jhat.value & SDL_HAT_LEFT)
+				if (event.jhat.value == SDL_HAT_LEFT)
 				{
 					devinfo->joystick.hatsL[event.jhat.hat] = 0x80;
 				}
@@ -1384,7 +1200,7 @@ void sdlinput_poll(running_machine *machine)
 				{
 					devinfo->joystick.hatsL[event.jhat.hat] = 0;
 				}
-				if (event.jhat.value & SDL_HAT_RIGHT)
+				if (event.jhat.value == SDL_HAT_RIGHT)
 				{
 					devinfo->joystick.hatsR[event.jhat.hat] = 0x80;
 				}
@@ -1396,203 +1212,30 @@ void sdlinput_poll(running_machine *machine)
 			break;
 		case SDL_JOYBUTTONDOWN:
 		case SDL_JOYBUTTONUP:
-			devinfo = generic_device_find_index(joystick_list, joy_map.logical[event.jbutton.which]);
+			devinfo = generic_device_find_index(joystick_list, joy_logical[event.jbutton.which]);
 			if (devinfo)
 			{
 				devinfo->joystick.buttons[event.jbutton.button] = (event.jbutton.state == SDL_PRESSED) ? 0x80 : 0; 
 			}
 			break;
 		case SDL_MOUSEBUTTONDOWN:
-			devinfo = generic_device_find_index(mouse_list, mouse_map.logical[event.button.which]);
+			devinfo = mouse_list;
 			devinfo->mouse.buttons[event.button.button-1] = 0x80; 
-			//printf("But down %d %d %d %d %s\n", event.button.which, event.button.button, event.button.x, event.button.y, devinfo->name);
-			if (event.button.button == 1)
-			{
-				// FIXME Move static declaration
-				static osd_ticks_t last_click = 0;
-				static int last_x = 0;
-				static int last_y = 0;
-				int cx, cy;
-				osd_ticks_t click = osd_ticks() * 1000 / osd_ticks_per_second();
-				sdl_window_info *window = GET_FOCUS_WINDOW(&event.button);
-				if (window != NULL && window->xy_to_render_target(window, event.button.x,event.button.y, &cx, &cy) )
-				{
-					ui_input_push_mouse_down_event(machine, window->target, cx, cy); 
-					// FIXME Parameter ?
-					if ((click-last_click < 250) 
-							&& (cx >= last_x - 4 && cx <= last_x  + 4)
-							&& (cy >= last_y - 4 && cy <= last_y  + 4) )
-					{
-						last_click = 0;
-						ui_input_push_mouse_double_click_event(machine, window->target, cx, cy);
-					}
-					else
-					{
-						last_click = click;
-						last_x = cx;
-						last_y = cy;
-					}
-				}
-			}
 			break;
 		case SDL_MOUSEBUTTONUP:
-			devinfo = generic_device_find_index(mouse_list, mouse_map.logical[event.button.which]);
+			devinfo = mouse_list;
 			devinfo->mouse.buttons[event.button.button-1] = 0; 
-			//printf("But up %d %d %d %d\n", event.button.which, event.button.button, event.button.x, event.button.y);
-
-			if (event.button.button == 1)
-			{
-				int cx, cy;
-				sdl_window_info *window = GET_FOCUS_WINDOW(&event.button);
-				
-				if (window != NULL && window->xy_to_render_target(window, event.button.x,event.button.y, &cx, &cy) )
-				{
-					ui_input_push_mouse_up_event(machine, window->target, cx, cy); 
-				}
-			}
 			break;
 		case SDL_MOUSEMOTION:
-			devinfo = generic_device_find_index(mouse_list, mouse_map.logical[event.motion.which]);
-#if (SDL_VERSION_ATLEAST(1,3,0))
-			// FIXME: may apply to 1.2 as well ...
-			//printf("Motion %d %d %d %s\n", event.motion.which, event.motion.x, event.motion.y, devinfo->name);
-			devinfo->mouse.lX += event.motion.xrel * INPUT_RELATIVE_PER_PIXEL; 
-			devinfo->mouse.lY += event.motion.yrel * INPUT_RELATIVE_PER_PIXEL;
-#else
+			devinfo = mouse_list;
 			devinfo->mouse.lX = event.motion.xrel * INPUT_RELATIVE_PER_PIXEL; 
-			devinfo->mouse.lY = event.motion.yrel * INPUT_RELATIVE_PER_PIXEL;
-#endif
-			{
-				int cx=-1, cy=-1;
-				sdl_window_info *window = GET_FOCUS_WINDOW(&event.motion);
-
-				if (window != NULL && window->xy_to_render_target(window, event.motion.x, event.motion.y, &cx, &cy) )
-					ui_input_push_mouse_move_event(machine, window->target, cx, cy); 
-			}
-			break;
-#if (!SDL_VERSION_ATLEAST(1,3,0))
-		case SDL_APPMOUSEFOCUS:
-			app_has_mouse_focus = event.active.gain;
-			if (!event.active.gain)
-			{
-				sdl_window_info *window = GET_FOCUS_WINDOW(&event.motion);
-				ui_input_push_mouse_leave_event(machine, window->target);
-			}
-			break;
-		case SDL_QUIT:
-			mame_schedule_exit(machine);
+			devinfo->mouse.lY = event.motion.yrel * INPUT_RELATIVE_PER_PIXEL; 
 			break;
 		case SDL_VIDEORESIZE:
 			sdlwindow_resize(sdl_window_list, event.resize.w, event.resize.h);
 			break;
-#else
-		case SDL_TEXTINPUT:
-			if (*event.text.text)
-			{
-				sdl_window_info *window = GET_FOCUS_WINDOW(&event.text);
-				unicode_char result;
-				if (window != NULL )
-				{
-					osd_uchar_from_osdchar(&result, event.text.text, 1);
-					ui_input_push_char_event(machine, window->target, result);
-				}
-			}
-			break;
-		case SDL_WINDOWEVENT:
-		{
-			sdl_window_info *window = GET_WINDOW(&event.window);
-			
-			if (window == NULL)
-				break;
-			
-			switch (event.window.event)
-			{
-			case SDL_WINDOWEVENT_CLOSE:
-				mame_schedule_exit(machine);
-				break;
-			case  SDL_WINDOWEVENT_LEAVE:
-			{
-				ui_input_push_mouse_leave_event(machine, window->target);
-				app_has_mouse_focus = 0;
-				break;
-			}
-			case SDL_WINDOWEVENT_MOVED:
-				sdlwindow_clear(window);
-				focus_window = window;
-				break;
-			case SDL_WINDOWEVENT_RESIZED:
-#if SDL13_COMBINE_RESIZE
-				window->resize_width = event.window.data1;
-				window->resize_height = event.window.data2;
-				window->last_resize = osd_ticks();
-#else
-				if (event.window.data1 != window->width || event.window.data2 != window->height)
-					sdlwindow_resize(window, event.window.data1, event.window.data2);
-#endif
-				focus_window = window;
-				break;
-			case SDL_WINDOWEVENT_ENTER:
-				app_has_mouse_focus = 1;
-				/* fall through */
-			case SDL_WINDOWEVENT_FOCUS_GAINED:
-			case SDL_WINDOWEVENT_EXPOSED:
-			case SDL_WINDOWEVENT_MAXIMIZED:  
-			case SDL_WINDOWEVENT_RESTORED:
-				focus_window = window;
-				break;
-			}
-			break;
-		}
-#endif
 		}
 	}
-#ifdef GEKKO
-	for (index = 0; index < 4; index++)
-	{
-		devinfo = generic_device_find_index(mouse_list, mouse_map.logical[index]);
-		WPAD_IR(index, &ir);
-
-		if (ir.valid)
-		{
-			devinfo->mouse.lX = (ir.x - (gx_screenWidth() / 2)) * INPUT_ABSOLUTE_MAX / (gx_screenWidth() / 2);
-			devinfo->mouse.lY = (ir.y - 240) * INPUT_ABSOLUTE_MAX / 240;
-		}
-		else
-		{
-			 // Should make offscreen reloading work
-			devinfo->mouse.lX = INPUT_ABSOLUTE_MAX+1;
-			devinfo->mouse.lY = INPUT_ABSOLUTE_MAX+1;
-		}
-	}
-#endif
-#if SDL13_COMBINE_RESIZE
-	resize_all_windows();
-#endif
-}
-
-	
-//============================================================
-//  sdlinput_release_keys
-//============================================================
-
-
-void  sdlinput_release_keys(running_machine *machine)
-{
-	// FIXME: SDL >= 1.3 will nuke the window event buffer when
-	// a window is closed. This will leave keys in a pressed
-	// state when a window is destroyed and recreated.
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	device_info *devinfo;
-	int index;
-
-	for (index = 0; ;index++)
-	{
-		devinfo = generic_device_find_index( keyboard_list, index);
-		if (devinfo == NULL)
-			break;
-		memset(&devinfo->keyboard.state, 0, sizeof(devinfo->keyboard.state));
-	}
-#endif	
 }
 
 
@@ -1600,7 +1243,7 @@ void  sdlinput_release_keys(running_machine *machine)
 //  sdlinput_should_hide_mouse
 //============================================================
 
-int sdlinput_should_hide_mouse(running_machine *machine)
+int sdlinput_should_hide_mouse(void)
 {
 	// if we are paused, no
 	if (input_paused)
@@ -1608,9 +1251,6 @@ int sdlinput_should_hide_mouse(running_machine *machine)
 	
 	// if neither mice nor lightguns enabled in the core, then no
 	if (!mouse_enabled && !lightgun_enabled)
-		return FALSE;
-	
-	if (!app_has_mouse_focus)
 		return FALSE;
 	
 	// otherwise, yes
@@ -1622,44 +1262,45 @@ int sdlinput_should_hide_mouse(running_machine *machine)
 //  osd_customize_inputport_list
 //============================================================
 
-void osd_customize_input_type_list(input_type_desc *typelist)
+void osd_customize_inputport_list(input_port_default_entry *defaults)
 {
+	input_port_default_entry *idef = defaults;
 	#ifdef MESS
 	int mameid_code ,ui_code;
 	#endif
-	input_type_desc *typedesc;
-	
-	// loop over the defaults
-	for (typedesc = typelist; typedesc != NULL; typedesc = typedesc->next)
+
+	// loop over all the defaults
+	while (idef->type != IPT_END)
 	{
-		switch (typedesc->type)
+		// map in some OSD-specific keys
+		switch (idef->type)
 		{
 			#ifdef MESS
 			// configurable UI mode switch
 			case IPT_UI_TOGGLE_UI:
 				mameid_code = lookup_mame_code((const char *)options_get_string(mame_options(), SDLOPTION_UIMODEKEY));
 				ui_code = INPUT_CODE(DEVICE_CLASS_KEYBOARD, 0, ITEM_CLASS_SWITCH, ITEM_MODIFIER_NONE, mameid_code);
-				input_seq_set_1(&typedesc->seq[SEQ_TYPE_STANDARD], ui_code);
+				input_seq_set_1(&idef->defaultseq, ui_code);
 				break;
 			#endif
 			// alt-enter for fullscreen
 			case IPT_OSD_1:
-				typedesc->token = "TOGGLE_FULLSCREEN";
-				typedesc->name = "Toggle Fullscreen";
-				input_seq_set_2(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_ENTER, KEYCODE_LALT);
+				idef->token = "TOGGLE_FULLSCREEN";
+				idef->name = "Toggle Fullscreen";
+				input_seq_set_2(&idef->defaultseq, KEYCODE_ENTER, KEYCODE_LALT);
 				break;
 
 			// disable UI_SELECT when LALT is down, this stops selecting
 			// things in the menu when toggling fullscreen with LALT+ENTER
 /*			case IPT_UI_SELECT:
-				input_seq_set_3(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_ENTER, SEQCODE_NOT, KEYCODE_LALT);
+				input_seq_set_3(&idef->defaultseq, KEYCODE_ENTER, SEQCODE_NOT, KEYCODE_LALT);
 				break;*/
 
 			// page down for fastforward (must be OSD_3 as per src/emu/ui.c)
 			case IPT_UI_FAST_FORWARD:
-				typedesc->token = "FAST_FORWARD";
-				typedesc->name = "Fast Forward";
-				input_seq_set_1(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_PGDN);
+				idef->token = "FAST_FORWARD";
+				idef->name = "Fast Forward";
+				input_seq_set_1(&idef->defaultseq, KEYCODE_PGDN);
 				break;
 			
 			// OSD hotkeys use LCTRL and start at F3, they start at
@@ -1669,107 +1310,109 @@ void osd_customize_input_type_list(input_type_desc *typelist)
 
 			// LCTRL-F3 to toggle fullstretch
 			case IPT_OSD_2:
-				typedesc->token = "TOGGLE_FULLSTRETCH";
-				typedesc->name = "Toggle Uneven stretch";
-				input_seq_set_2(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F3, KEYCODE_LCONTROL);
+				idef->token = "TOGGLE_FULLSTRETCH";
+				idef->name = "Toggle Uneven stretch";
+				input_seq_set_2(&idef->defaultseq, KEYCODE_F3, KEYCODE_LCONTROL);
 				break;
 			// add a Not lcrtl condition to the reset key
 			case IPT_UI_SOFT_RESET:
-				input_seq_set_5(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F3, SEQCODE_NOT, KEYCODE_LCONTROL, SEQCODE_NOT, KEYCODE_LSHIFT);
+				input_seq_set_5(&idef->defaultseq, KEYCODE_F3, SEQCODE_NOT, KEYCODE_LCONTROL, SEQCODE_NOT, KEYCODE_LSHIFT);
 				break;
 			
 			// LCTRL-F4 to toggle keep aspect
 			case IPT_OSD_4:
-				typedesc->token = "TOGGLE_KEEP_ASPECT";
-				typedesc->name = "Toggle Keepaspect";
-				input_seq_set_2(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F4, KEYCODE_LCONTROL);
+				idef->token = "TOGGLE_KEEP_ASPECT";
+				idef->name = "Toggle Keepaspect";
+				input_seq_set_2(&idef->defaultseq, KEYCODE_F4, KEYCODE_LCONTROL);
 				break;
 			// add a Not lcrtl condition to the show gfx key
 			case IPT_UI_SHOW_GFX:
-				input_seq_set_3(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F4, SEQCODE_NOT, KEYCODE_LCONTROL);
+				input_seq_set_3(&idef->defaultseq, KEYCODE_F4, SEQCODE_NOT, KEYCODE_LCONTROL);
 				break;
 			
 			// LCTRL-F5 to toggle OpenGL filtering
 			case IPT_OSD_5:
-				typedesc->token = "TOGGLE_FILTER";
-				typedesc->name = "Toggle Filter";
-				input_seq_set_2(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F5, KEYCODE_LCONTROL);
+				idef->token = "TOGGLE_FILTER";
+				idef->name = "Toggle Filter";
+				input_seq_set_2(&idef->defaultseq, KEYCODE_F5, KEYCODE_LCONTROL);
 				break;
 			// add a Not lcrtl condition to the toggle debug key
 			case IPT_UI_TOGGLE_DEBUG:
-				input_seq_set_3(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F5, SEQCODE_NOT, KEYCODE_LCONTROL);
+				input_seq_set_3(&idef->defaultseq, KEYCODE_F5, SEQCODE_NOT, KEYCODE_LCONTROL);
 				break;
 			
 			// LCTRL-F6 to decrease OpenGL prescaling
 			case IPT_OSD_6:
-				typedesc->token = "DECREASE_PRESCALE";
-				typedesc->name = "Decrease Prescaling";
-				input_seq_set_2(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F6, KEYCODE_LCONTROL);
+				idef->token = "DECREASE_PRESCALE";
+				idef->name = "Decrease Prescaling";
+				input_seq_set_2(&idef->defaultseq, KEYCODE_F6, KEYCODE_LCONTROL);
 				break;
 			// add a Not lcrtl condition to the toggle cheat key
 			case IPT_UI_TOGGLE_CHEAT:
-				input_seq_set_3(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F6, SEQCODE_NOT, KEYCODE_LCONTROL);
+				input_seq_set_3(&idef->defaultseq, KEYCODE_F6, SEQCODE_NOT, KEYCODE_LCONTROL);
 				break;
 			
 			// LCTRL-F7 to increase OpenGL prescaling
 			case IPT_OSD_7:
-				typedesc->token = "INCREASE_PRESCALE";
-				typedesc->name = "Increase Prescaling";
-				input_seq_set_2(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F7, KEYCODE_LCONTROL);
+				idef->token = "INCREASE_PRESCALE";
+				idef->name = "Increase Prescaling";
+				input_seq_set_2(&idef->defaultseq, KEYCODE_F7, KEYCODE_LCONTROL);
 				break;
 			// add a Not lcrtl condition to the load state key
 			case IPT_UI_LOAD_STATE:
-				input_seq_set_5(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F7, SEQCODE_NOT, KEYCODE_LCONTROL, SEQCODE_NOT, KEYCODE_LSHIFT);
+				input_seq_set_5(&idef->defaultseq, KEYCODE_F7, SEQCODE_NOT, KEYCODE_LCONTROL, SEQCODE_NOT, KEYCODE_LSHIFT);
 				break;
 			
 			// LCTRL-F8 to decrease prescaling effect #
 			case IPT_OSD_8:
-				if (osd_use_unsupported()) {
-					typedesc->token = "DECREASE_EFFECT";
-					typedesc->name = "Decrease Effect";
-					input_seq_set_2(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F8, KEYCODE_LCONTROL);
+				if (sdl_use_unsupported()) {
+					idef->token = "DECREASE_EFFECT";
+					idef->name = "Decrease Effect";
+					input_seq_set_2(&idef->defaultseq, KEYCODE_F8, KEYCODE_LCONTROL);
 				}
 				break;
 			// add a Not lcrtl condition to frameskip decrease
 			case IPT_UI_FRAMESKIP_DEC:
-				if (osd_use_unsupported())
-					input_seq_set_3(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F8, SEQCODE_NOT, KEYCODE_LCONTROL);
+				if (sdl_use_unsupported())
+					input_seq_set_3(&idef->defaultseq, KEYCODE_F8, SEQCODE_NOT, KEYCODE_LCONTROL);
 				break;
 			
 			// LCTRL-F9 to increase prescaling effect #
 			case IPT_OSD_9:
-				if (osd_use_unsupported()) {
-					typedesc->token = "INCREASE_EFFECT";
-					typedesc->name = "Increase Effect";
-					input_seq_set_2(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F9, KEYCODE_LCONTROL);
+				if (sdl_use_unsupported()) {
+					idef->token = "INCREASE_EFFECT";
+					idef->name = "Increase Effect";
+					input_seq_set_2(&idef->defaultseq, KEYCODE_F9, KEYCODE_LCONTROL);
 				}
 				break;
 			// add a Not lcrtl condition to frameskip increase
 			case IPT_UI_FRAMESKIP_INC:
-				if (osd_use_unsupported())
-					input_seq_set_3(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F9, SEQCODE_NOT, KEYCODE_LCONTROL);
+				if (sdl_use_unsupported())
+					input_seq_set_3(&idef->defaultseq, KEYCODE_F9, SEQCODE_NOT, KEYCODE_LCONTROL);
 				break;
 			
 			// LCTRL-F10 to toggle the renderer (software vs opengl)
 			case IPT_OSD_10:
-				typedesc->token = "TOGGLE_RENDERER";
-				typedesc->name = "Toggle OpenGL/software rendering";
-				input_seq_set_2(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F10, KEYCODE_LCONTROL);
+				idef->token = "TOGGLE_RENDERER";
+				idef->name = "Toggle OpenGL/software rendering";
+				input_seq_set_2(&idef->defaultseq, KEYCODE_F10, KEYCODE_LCONTROL);
 				break;
 			// add a Not lcrtl condition to the throttle key
 			case IPT_UI_THROTTLE:
-				input_seq_set_3(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_F10, SEQCODE_NOT, KEYCODE_LCONTROL);
+				input_seq_set_3(&idef->defaultseq, KEYCODE_F10, SEQCODE_NOT, KEYCODE_LCONTROL);
 				break;
 			
 			// disable the config menu if the ALT key is down
 			// (allows ALT-TAB to switch between apps)
 			case IPT_UI_CONFIGURE:
-				input_seq_set_5(&typedesc->seq[SEQ_TYPE_STANDARD], KEYCODE_TAB, SEQCODE_NOT, KEYCODE_LALT, SEQCODE_NOT, KEYCODE_RALT);
+				input_seq_set_5(&idef->defaultseq, KEYCODE_TAB, SEQCODE_NOT, KEYCODE_LALT, SEQCODE_NOT, KEYCODE_RALT);
 				break;
 		}
+
+		// find the next one
+		idef++;
 	}
 }
-
 
 //============================================================
 //  device_list_reset_devices
@@ -1783,24 +1426,21 @@ static void device_list_reset_devices(device_info *devlist_head)
 		generic_device_reset(curdev);
 }
 
-
 //============================================================
 //  device_list_free_devices
 //============================================================
 
-static void device_list_free_devices(device_info **devlist_head)
+static void device_list_free_devices(device_info *devlist_head)
 {
 	device_info *curdev, *next;
 	
-	for (curdev = *devlist_head; curdev != NULL; )
+	for (curdev = devlist_head; curdev != NULL; )
 	{
 		next = curdev->next;
 		generic_device_free(curdev);
 		curdev = next;
 	}
-	*devlist_head = NULL;
 }
-
 
 //============================================================
 //  generic_device_alloc
@@ -1812,7 +1452,7 @@ static device_info *generic_device_alloc(device_info **devlist_head_ptr, const c
 	device_info *devinfo;
 
 	// allocate memory for the device object
-	devinfo = alloc_or_die(device_info);
+	devinfo = malloc_or_die(sizeof(*devinfo));
 	memset(devinfo, 0, sizeof(*devinfo));
 	devinfo->head = devlist_head_ptr;
 	
@@ -1875,7 +1515,6 @@ static int generic_device_index(device_info *devlist_head, device_info *devinfo)
 	}
 	return -1;
 }
-
 
 static device_info *generic_device_find_index(device_info *devlist_head, int index)
 {

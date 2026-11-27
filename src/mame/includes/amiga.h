@@ -10,6 +10,8 @@ Ernesto Corvi & Mariusz Wojcieszek
 #ifndef __AMIGA_H__
 #define __AMIGA_H__
 
+#include "sound/custom.h"
+
 
 /* A bit of a trick here: some registers are 32-bit. In order to efficiently */
 /* read them on both big-endian and little-endian systems, we store the custom */
@@ -141,18 +143,14 @@ Ernesto Corvi & Mariusz Wojcieszek
 #define REG_BPLCON0		(0x100/2)	/* W  A D    Bit plane control register (misc. control bits) */
 #define REG_BPLCON1		(0x102/2)	/* W    D    Bit plane control reg. (scroll value PF1, PF2) */
 #define REG_BPLCON2		(0x104/2)	/* W    D    Bit plane control reg. (priority control) */
-#define REG_BPLCON3		(0x106/2)	/* W    D    Bit plane control reg (enhanced features) */
 #define REG_BPL1MOD		(0x108/2)	/* W  A      Bit plane modulo (odd planes) */
 #define REG_BPL2MOD		(0x10A/2)	/* W  A      Bit Plane modulo (even planes) */
-#define REG_BPLCON4		(0x10C/2)	/* W    D    Bit plane control reg. (display masks) */
 #define REG_BPL1DAT		(0x110/2)	/* W    D    Bit plane 1 data (parallel-to-serial convert) */
 #define REG_BPL2DAT		(0x112/2)	/* W    D    Bit plane 2 data (parallel-to-serial convert) */
 #define REG_BPL3DAT		(0x114/2)	/* W    D    Bit plane 3 data (parallel-to-serial convert) */
 #define REG_BPL4DAT		(0x116/2)	/* W    D    Bit plane 4 data (parallel-to-serial convert) */
 #define REG_BPL5DAT		(0x118/2)	/* W    D    Bit plane 5 data (parallel-to-serial convert) */
 #define REG_BPL6DAT		(0x11A/2)	/* W    D    Bit plane 6 data (parallel-to-serial convert) */
-#define REG_BPL7DAT		(0x11C/2)	/* W    D    Bit plane 7 data (parallel-to-serial convert) */
-#define REG_BPL8DAT		(0x11E/2)	/* W    D    Bit plane 8 data (parallel-to-serial convert) */
 #define REG_SPR0PTH		(0x120/2)	/* W  A      Sprite 0 pointer (high 3 bits) */
 #define REG_SPR0PTL		(0x122/2)	/* W  A      Sprite 0 pointer (low 15 bits) */
 #define REG_SPR1PTH		(0x124/2)	/* W  A      Sprite 1 pointer (high 3 bits) */
@@ -233,8 +231,6 @@ Ernesto Corvi & Mariusz Wojcieszek
 #define REG_COLOR29		(0x1BA/2)	/* W    D    Color table 29 */
 #define REG_COLOR30		(0x1BC/2)	/* W    D    Color table 30 */
 #define REG_COLOR31		(0x1BE/2)	/* W    D    Color table 31 */
-#define REG_DIWHIGH		(0x1E4/2)	/* W  A D    Display window upper bits for start/stop */
-#define REG_FMODE		(0x1FC/2)	/* W  A D    Fetch mode */
 
 /* DMACON bit layout */
 #define DMACON_AUD0EN	0x0001
@@ -259,7 +255,7 @@ Ernesto Corvi & Mariusz Wojcieszek
 #define BPLCON0_ERSY	0x0002
 #define BPLCON0_LACE	0x0004
 #define BPLCON0_LPEN	0x0008
-#define BPLCON0_BPU3	0x0010
+#define BPLCON0_RSVED2	0x0010
 #define BPLCON0_RSVED3	0x0020
 #define BPLCON0_RSVED4	0x0040
 #define BPLCON0_RSVED5	0x0080
@@ -313,18 +309,28 @@ struct _amiga_machine_interface
 {
 	UINT32 chip_ram_mask;
 
-	UINT16 (*joy0dat_r)(running_machine *machine);
-	UINT16 (*joy1dat_r)(running_machine *machine);
-	void (*potgo_w)(running_machine *machine, UINT16 data);
+	UINT8 (*cia_0_portA_r)(void);
+	UINT8 (*cia_0_portB_r)(void);
+	void (*cia_0_portA_w)(UINT8 data);
+	void (*cia_0_portB_w)(UINT8 data);
 
-	UINT16 (*dskbytr_r)(running_machine *machine);
-	void (*dsklen_w)(running_machine *machine, UINT16 data);
+	UINT8 (*cia_1_portA_r)(void);
+	UINT8 (*cia_1_portB_r)(void);
+	void (*cia_1_portA_w)(UINT8 data);
+	void (*cia_1_portB_w)(UINT8 data);
 
-	void (*serdat_w)(running_machine *machine, UINT16 data);
+	UINT16 (*joy0dat_r)(void);
+	UINT16 (*joy1dat_r)(void);
+	void (*potgo_w)(UINT16 data);
 
-	void (*scanline0_callback)(running_machine *machine);
-	void (*reset_callback)(running_machine *machine);
-	void (*nmi_callback)(running_machine *machine);
+	UINT16 (*dskbytr_r)(void);
+	void (*dsklen_w)(UINT16 data);
+
+	void (*serdat_w)(UINT16 data);
+
+	void (*scanline0_callback)(void);
+	void (*reset_callback)(void);
+	void (*nmi_callback)(void);
 
 	UINT32 flags;
 };
@@ -346,10 +352,10 @@ struct _amiga_autoconfig_device
 	UINT16		mfr_number;			/* manufacturers number */
 	UINT32		serial_number;		/* serial number */
 	UINT16		rom_vector;			/* ROM vector offset */
-	UINT8		(*int_control_r)(running_machine *machine); /* interrupt control read */
-	void		(*int_control_w)(running_machine *machine, UINT8 data); /* interrupt control write */
-	void		(*install)(running_machine *machine, offs_t base); /* memory installation */
-	void		(*uninstall)(running_machine *machine, offs_t base); /* memory uninstallation */
+	UINT8		(*int_control_r)(void); /* interrupt control read */
+	void		(*int_control_w)(UINT8 data); /* interrupt control write */
+	void		(*install)(offs_t base); /* memory installation */
+	void		(*uninstall)(offs_t base); /* memory uninstallation */
 };
 
 
@@ -367,9 +373,8 @@ extern const char *const amiga_custom_names[0x100];
 
 extern UINT16 (*amiga_chip_ram_r)(offs_t offset);
 extern void (*amiga_chip_ram_w)(offs_t offset, UINT16 data);
-extern void amiga_chip_ram_w8(offs_t offset, UINT8 data);
 
-void amiga_machine_config(running_machine *machine, const amiga_machine_interface *intf);
+void amiga_machine_config(const amiga_machine_interface *intf);
 
 MACHINE_RESET( amiga );
 
@@ -381,24 +386,19 @@ WRITE16_HANDLER( amiga_cia_w );
 READ16_HANDLER( amiga_custom_r );
 WRITE16_HANDLER( amiga_custom_w );
 
-void amiga_serial_in_w(running_machine *machine, UINT16 data);
-attotime amiga_get_serial_char_period(running_machine *machine);
+void amiga_serial_in_w(UINT16 data);
+attotime amiga_get_serial_char_period(void);
 
-void amiga_add_autoconfig(running_machine *machine, const amiga_autoconfig_device *device);
+void amiga_add_autoconfig(const amiga_autoconfig_device *device);
 READ16_HANDLER( amiga_autoconfig_r );
 WRITE16_HANDLER( amiga_autoconfig_w );
-
-void amiga_cia_0_irq(const device_config *device, int state);
-void amiga_cia_1_irq(const device_config *device, int state);
 
 const amiga_machine_interface *amiga_get_interface(void);
 
 
 /*----------- defined in audio/amiga.c -----------*/
 
-DEVICE_GET_INFO( amiga_sound );
-#define SOUND_AMIGA DEVICE_GET_INFO_NAME(amiga_sound)
-
+void *amiga_sh_start(int clock, const struct CustomSound_interface *config);
 void amiga_audio_update(void);
 void amiga_audio_data_w(int which, UINT16 data);
 
@@ -415,19 +415,5 @@ void amiga_set_genlock_color(UINT16 color);
 void amiga_render_scanline(running_machine *machine, bitmap_t *bitmap, int scanline);
 void amiga_sprite_dma_reset(int which);
 void amiga_sprite_enable_comparitor(int which, int enable);
-
-/*----------- defined in video/amigaaga.c -----------*/
-
-VIDEO_START( amiga_aga );
-VIDEO_UPDATE( amiga_aga );
-
-UINT32 amiga_aga_gethvpos(const device_config *screen);
-void aga_copper_setpc(UINT32 pc);
-void amiga_aga_set_genlock_color(UINT16 color);
-void amiga_aga_render_scanline(running_machine *machine, bitmap_t *bitmap, int scanline);
-void amiga_aga_sprite_dma_reset(int which);
-void amiga_aga_sprite_enable_comparitor(int which, int enable);
-void aga_palette_write(int color_reg, UINT16 data);
-void aga_diwhigh_written(int written);
 
 #endif /* __AMIGA_H__ */

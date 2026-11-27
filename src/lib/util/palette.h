@@ -4,36 +4,8 @@
 
     Core palette routines.
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
@@ -68,8 +40,8 @@ typedef struct _palette_client palette_client;
 ***************************************************************************/
 
 /* macros to assemble rgb_t values */
-#define MAKE_ARGB(a,r,g,b) 	((((rgb_t)(a) & 0xff) << 24) | (((rgb_t)(r) & 0xff) << 16) | (((rgb_t)(g) & 0xff) << 8) | ((rgb_t)(b) & 0xff))
-#define MAKE_RGB(r,g,b)		(MAKE_ARGB(255,r,g,b))
+#define MAKE_RGB(r,g,b) 	((((rgb_t)(r) & 0xff) << 16) | (((rgb_t)(g) & 0xff) << 8) | ((rgb_t)(b) & 0xff))
+#define MAKE_ARGB(a,r,g,b)	(MAKE_RGB(r,g,b) | (((rgb_t)(a) & 0xff) << 24))
 
 /* macros to extract components from rgb_t values */
 #define RGB_ALPHA(rgb)		(((rgb) >> 24) & 0xff)
@@ -78,8 +50,8 @@ typedef struct _palette_client palette_client;
 #define RGB_BLUE(rgb)		((rgb) & 0xff)
 
 /* common colors */
-#define RGB_BLACK			(MAKE_ARGB(255,0,0,0))
-#define RGB_WHITE			(MAKE_ARGB(255,255,255,255))
+#define RGB_BLACK			(MAKE_RGB(0,0,0))
+#define RGB_WHITE			(MAKE_RGB(255,255,255))
 
 
 
@@ -108,9 +80,6 @@ int palette_get_num_colors(palette_t *palette);
 
 /* return the number of groups managed by the palette */
 int palette_get_num_groups(palette_t *palette);
-
-/* return the maximum allowed index (i.e., length of arrays returned by palette_entry_list*) */
-int palette_get_max_index(palette_t *palette);
 
 /* return the index of the black entry */
 UINT32 palette_get_black_entry(palette_t *palette);
@@ -159,15 +128,6 @@ const rgb_t *palette_entry_list_adjusted_rgb15(palette_t *palette);
 
 
 /* ----- palette adjustments ----- */
-
-/* set the overall brightness for the palette */
-void palette_set_brightness(palette_t *palette, float brightness);
-
-/* set the overall contrast for the palette */
-void palette_set_contrast(palette_t *palette, float contrast);
-
-/* set the overall gamma for the palette */
-void palette_set_gamma(palette_t *palette, float gamma);
 
 /* set the contrast adjustment for a single palette index */
 void palette_entry_set_contrast(palette_t *palette, UINT32 index, float contrast);

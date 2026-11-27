@@ -566,7 +566,7 @@ WRITE##bits##_DEVICE_HANDLER( name##_w )							\
 WRITE##bits##_DEVICE_HANDLER( name##_w )							\
 {																	\
 	if (cond)														\
-		func(handler, device, offset, data, mem_mask);				\
+		return func(handler, device, offset, data, mem_mask);		\
 }
 
 

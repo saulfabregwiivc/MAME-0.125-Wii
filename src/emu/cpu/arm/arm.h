@@ -1,7 +1,5 @@
-#pragma once
-
-#ifndef __ARM_H__
-#define __ARM_H__
+#ifndef ARM_H
+#define ARM_H
 
 #include "cpuintrf.h"
 
@@ -16,8 +14,11 @@
  *  PUBLIC FUNCTIONS
  ***************************************************************************************************/
 
-extern CPU_GET_INFO( arm );
-#define CPU_ARM CPU_GET_INFO_NAME( arm )
+extern void arm_get_info(UINT32 state, cpuinfo *info);
+
+#ifdef ENABLE_DEBUGGER
+extern UINT32 arm_disasm( char *pBuf, UINT32 pc, UINT32 opcode );
+#endif
 
 enum
 {
@@ -28,4 +29,4 @@ enum
 	ARM32_IR13, ARM32_IR14, ARM32_SR13, ARM32_SR14
 };
 
-#endif /* __ARM_H__ */
+#endif /* ARM_H */

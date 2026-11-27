@@ -3,49 +3,45 @@
 #include "tiaintf.h"
 #include "tiasound.h"
 
-typedef struct _tia_state tia_state;
-struct _tia_state
+struct tia_info
 {
 	sound_stream * channel;
 	void *chip;
 };
 
-INLINE tia_state *get_safe_token(const device_config *device)
+
+static void tia_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_TIA);
-	return (tia_state *)device->token;
+	struct tia_info *info = param;
+	tia_process(info->chip, buffer[0], length);
 }
 
 
-static STREAM_UPDATE( tia_update )
+static void *tia_start(int sndindex, int clock, const void *config)
 {
-	tia_state *info = (tia_state *)param;
-	tia_process(info->chip, outputs[0], samples);
+	struct tia_info *info;
+
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
+
+	info->channel = stream_create(0, 1, clock, info, tia_update);
+
+	info->chip = tia_sound_init(clock, clock, 16);
+	if (!info->chip)
+		return NULL;
+
+    return info;
 }
 
-
-static DEVICE_START( tia )
+static void tia_stop(void *token)
 {
-	tia_state *info = get_safe_token(device);
-
-	info->channel = stream_create(device, 0, 1, device->clock, info, tia_update);
-
-	info->chip = tia_sound_init(device->clock, device->clock, 16);
-	assert_always(info->chip != NULL, "Error creating TIA chip");
-}
-
-static DEVICE_STOP( tia )
-{
-	tia_state *info = get_safe_token(device);
+	struct tia_info *info = (struct tia_info*)token;
 	tia_sound_free(info->chip);
 }
 
-WRITE8_DEVICE_HANDLER( tia_sound_w )
+WRITE8_HANDLER( tia_sound_w )
 {
-	tia_state *info = get_safe_token(device);
+	struct tia_info *info = sndti_token(SOUND_TIA, 0);
 	stream_update(info->channel);
 	tia_write(info->chip, offset, data);
 }
@@ -57,24 +53,33 @@ WRITE8_DEVICE_HANDLER( tia_sound_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( tia )
+static void tia_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void tia_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(tia_state); 			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( tia );		break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( tia );			break;
-		case DEVINFO_FCT_RESET:							/* Nothing */								break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = tia_set_info;			break;
+		case SNDINFO_PTR_START:							info->start = tia_start;				break;
+		case SNDINFO_PTR_STOP:							info->stop = tia_stop;					break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "TIA");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Atari custom");			break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");						break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "TIA";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Atari custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

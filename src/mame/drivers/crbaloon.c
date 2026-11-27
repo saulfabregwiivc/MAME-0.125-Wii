@@ -15,7 +15,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "crbaloon.h"
 
 
@@ -54,9 +53,9 @@ static void pc3092_reset(void)
 }
 
 
-static void pc3092_update(running_machine *machine)
+static void pc3092_update(void)
 {
-	flip_screen_set(machine, (pc3092_data[1] & 0x01) ? TRUE : FALSE);
+	flip_screen_set((pc3092_data[1] & 0x01) ? TRUE : FALSE);
 }
 
 
@@ -64,9 +63,9 @@ static WRITE8_HANDLER( pc3092_w )
 {
 	pc3092_data[offset] = data & 0x0f;
 
-	if (LOG_PC3092) logerror("%04X:  write PC3092 #%d = 0x%02x\n", cpu_get_pc(space->cpu), offset, pc3092_data[offset]);
+	if (LOG_PC3092) logerror("%04X:  write PC3092 #%d = 0x%02x\n", safe_activecpu_get_pc(), offset, pc3092_data[offset]);
 
-	pc3092_update(space->machine);
+	pc3092_update();
 }
 
 
@@ -76,11 +75,11 @@ static CUSTOM_INPUT( pc3092_r )
 
 	/* enable coin & start input? Wild guess!!! */
 	if (pc3092_data[1] & 0x02)
-		ret = input_port_read(field->port->machine, "PC3092");
+		ret = input_port_read(machine, "PC3092");
 	else
 		ret = 0x00;
 
-	if (LOG_PC3092) logerror("%s:  read  PC3092 = 0x%02x\n", cpuexec_describe_context(field->port->machine), ret);
+	if (LOG_PC3092) logerror("%04X:  read  PC3092 = 0x%02x\n", safe_activecpu_get_pc(), ret);
 
 	return ret;
 }
@@ -144,9 +143,9 @@ static READ8_HANDLER( pc3259_r )
 		break;
 	}
 
-	if (LOG_PC3259) logerror("%04X:  read PC3259 #%d = 0x%02x\n", cpu_get_pc(space->cpu), reg, ret);
+	if (LOG_PC3259) logerror("%04X:  read PC3259 #%d = 0x%02x\n", safe_activecpu_get_pc(), reg, ret);
 
-	return ret | (input_port_read(space->machine, "DSW1") & 0xf0);
+	return ret | (input_port_read(machine, "DSW1") & 0xf0);
 }
 
 
@@ -159,34 +158,37 @@ static READ8_HANDLER( pc3259_r )
 
 static WRITE8_HANDLER( port_sound_w )
 {
-	const device_config *discrete = devtag_get_device(space->machine, "discrete");
-	const device_config *sn = devtag_get_device(space->machine, "sn");
-
 	/* D0 - interrupt enable - also goes to PC3259 as /HTCTRL */
-	cpu_interrupt_enable(cputag_get_cpu(space->machine, "maincpu"), (data & 0x01) ? TRUE : FALSE);
+	cpu_interrupt_enable(0, (data & 0x01) ? TRUE : FALSE);
 	crbaloon_set_clear_collision_address((data & 0x01) ? TRUE : FALSE);
 
 	/* D1 - SOUND STOP */
-	sound_global_enable(space->machine, (data & 0x02) ? TRUE : FALSE);
+	sound_global_enable((data & 0x02) ? TRUE : FALSE);
 
 	/* D2 - unlabeled - music enable */
-	crbaloon_audio_set_music_enable(discrete, 0, (data & 0x04) ? TRUE : FALSE);
+	crbaloon_audio_set_music_enable(machine, (data & 0x04) ? TRUE : FALSE);
 
 	/* D3 - EXPLOSION */
-	crbaloon_audio_set_explosion_enable(sn, (data & 0x08) ? TRUE : FALSE);
+	crbaloon_audio_set_explosion_enable((data & 0x08) ? TRUE : FALSE);
 
 	/* D4 - BREATH */
-	crbaloon_audio_set_breath_enable(sn, (data & 0x10) ? TRUE : FALSE);
+	crbaloon_audio_set_breath_enable((data & 0x10) ? TRUE : FALSE);
 
 	/* D5 - APPEAR */
-	crbaloon_audio_set_appear_enable(sn, (data & 0x20) ? TRUE : FALSE);
+	crbaloon_audio_set_appear_enable((data & 0x20) ? TRUE : FALSE);
 
 	/* D6 - unlabeled - laugh enable */
-	crbaloon_audio_set_laugh_enable(discrete, 0, (data & 0x40) ? TRUE : FALSE);
+	crbaloon_audio_set_laugh_enable(machine, (data & 0x40) ? TRUE : FALSE);
 
 	/* D7 - unlabeled - goes to PC3259 pin 16 */
 
 	pc3259_update();
+}
+
+
+static WRITE8_HANDLER( port_music_w )
+{
+	crbaloon_audio_set_music_freq(machine, data);
 }
 
 
@@ -221,15 +223,15 @@ static ADDRESS_MAP_START( main_io_map, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x02, 0x02) AM_MIRROR(0x0c) AM_MASK(0x0c) AM_READ(pc3259_r)
 	AM_RANGE(0x03, 0x03) AM_MIRROR(0x0c) AM_READ_PORT("IN1")
 
-	AM_RANGE(0x00, 0x00) AM_WRITENOP	/* not connected */
-	AM_RANGE(0x01, 0x01) AM_WRITENOP /* watchdog */
+	AM_RANGE(0x00, 0x00) AM_WRITE(SMH_NOP)	/* not connected */
+	AM_RANGE(0x01, 0x01) AM_WRITE(SMH_NOP) /* watchdog */
 	AM_RANGE(0x02, 0x04) AM_WRITE(SMH_RAM) AM_BASE(&crbaloon_spriteram)
-	AM_RANGE(0x05, 0x05) AM_DEVWRITE("discrete", crbaloon_audio_set_music_freq)
+	AM_RANGE(0x05, 0x05) AM_WRITE(port_music_w)
 	AM_RANGE(0x06, 0x06) AM_WRITE(port_sound_w)
 	AM_RANGE(0x07, 0x0b) AM_WRITE(pc3092_w) AM_BASE(&pc3092_data)
-	AM_RANGE(0x0c, 0x0c) AM_WRITENOP /* MSK - to PC3259 */
-	AM_RANGE(0x0d, 0x0d) AM_WRITENOP /* schematics has it in a box marked "NOT USE" */
-	AM_RANGE(0x0e, 0x0f) AM_WRITENOP
+	AM_RANGE(0x0c, 0x0c) AM_WRITE(SMH_NOP) /* MSK - to PC3259 */
+	AM_RANGE(0x0d, 0x0d) AM_WRITE(SMH_NOP) /* schematics has it in a box marked "NOT USE" */
+	AM_RANGE(0x0e, 0x0f) AM_WRITE(SMH_NOP)
 ADDRESS_MAP_END
 
 
@@ -241,7 +243,7 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( crbaloon )
-	PORT_START("DSW0")
+	PORT_START_TAG("DSW0")
 	PORT_DIPNAME( 0x01, 0x01, "Test?" ) PORT_DIPLOCATION("SW A:1")
 	PORT_DIPSETTING(    0x01, "I/O Check?" )
 	PORT_DIPSETTING(    0x00, "RAM Check?" )
@@ -266,7 +268,7 @@ static INPUT_PORTS_START( crbaloon )
 	PORT_DIPSETTING(    0xe0, DEF_STR( 1C_4C ) )
 	PORT_DIPSETTING(    0x00, "Disable" )
 
-	PORT_START("IN0")
+	PORT_START_TAG("IN0")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY
@@ -276,7 +278,7 @@ static INPUT_PORTS_START( crbaloon )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_COCKTAIL
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_COCKTAIL
 
-	PORT_START("DSW1")
+	PORT_START_TAG("DSW1")
 	PORT_BIT( 0x0f, IP_ACTIVE_HIGH, IPT_SPECIAL )	/* PC3259 */
 	PORT_DIPNAME( 0x10, 0x10, "Invulnerability") PORT_DIPLOCATION("SW B:1")
 	PORT_DIPSETTING(    0x10, DEF_STR( Off ) )
@@ -291,25 +293,25 @@ static INPUT_PORTS_START( crbaloon )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("IN1")
+	PORT_START_TAG("IN1")
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) ) PORT_DIPLOCATION("SW B:5")
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Name Reset")
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE1 )
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_TILT )
-	PORT_BIT( 0xf0, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(pc3092_r, NULL)
+	PORT_BIT( 0xf0, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(pc3092_r, 0)
 
-	PORT_START("PC3092")
+	PORT_START_TAG("PC3092")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN1 )
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("VR2")
+	PORT_START_TAG("VR2")
 	PORT_ADJUSTER(50, "VR2 - Beep")
 
-	PORT_START("VR3")
+	PORT_START_TAG("VR3")
 	PORT_ADJUSTER(50, "VR3 - Music")
 
 INPUT_PORTS_END
@@ -329,7 +331,7 @@ static const gfx_layout charlayout =
 
 
 static GFXDECODE_START( crbaloon )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout, 0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout, 0, 16 )
 GFXDECODE_END
 
 
@@ -342,12 +344,9 @@ GFXDECODE_END
 
 static MACHINE_RESET( crballoon )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_IO);
-	const device_config *discrete = devtag_get_device(machine, "discrete");
-
 	pc3092_reset();
-	port_sound_w(space, 0, 0);
-	crbaloon_audio_set_music_freq(discrete, 0, 0);
+	port_sound_w(machine, 0, 0);
+	port_music_w(machine, 0, 0);
 }
 
 
@@ -361,10 +360,10 @@ static MACHINE_RESET( crballoon )
 static MACHINE_DRIVER_START( crbaloon )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, CRBALOON_MASTER_XTAL / 3)
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_IO_MAP(main_io_map)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)
+	MDRV_CPU_ADD(Z80, CRBALOON_MASTER_XTAL / 3)
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_IO_MAP(main_io_map,0)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)
 
 	MDRV_MACHINE_RESET(crballoon)
 
@@ -377,7 +376,7 @@ static MACHINE_DRIVER_START( crbaloon )
 	MDRV_PALETTE_LENGTH(32)
 	MDRV_PALETTE_INIT(crbaloon)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -398,7 +397,7 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( crbaloon )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "cl01.bin",     0x0000, 0x0800, CRC(9d4eef0b) SHA1(a8dd814ac2612073982123c91fa62deaf5bee242) )
 	ROM_LOAD( "cl02.bin",     0x0800, 0x0800, CRC(10f7a6f7) SHA1(e672a7dcdaae08b202cfc2e19033846ebb267e1b) )
 	ROM_LOAD( "cl03.bin",     0x1000, 0x0800, CRC(44ed6030) SHA1(8bbf5d9e893710138be15e56682037f128c83527) )
@@ -406,16 +405,16 @@ ROM_START( crbaloon )
 	ROM_LOAD( "cl05.bin",     0x2000, 0x0800, CRC(c8f1e2be) SHA1(a4603ce0268fa987f7f780702b6ca04e28759674) )
 	ROM_LOAD( "cl06.bin",     0x2800, 0x0800, CRC(7d465691) SHA1(f5dc7abe8db232f702419d126cee6607ea6a5168) )
 
-	ROM_REGION( 0x0800, "gfx1", 0 )
+	ROM_REGION( 0x0800, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "cl07.bin",     0x0000, 0x0800, CRC(2c1fbea8) SHA1(41cf2aef74d56173057886512d989f6fa3682056) )
 
-	ROM_REGION( 0x0800, "gfx2", 0 )
+	ROM_REGION( 0x0800, REGION_GFX2, 0 )
 	ROM_LOAD( "cl08.bin",     0x0000, 0x0800, CRC(ba898659) SHA1(4291059b113ff91896f1f61a4c14956716edfe1e) )
 ROM_END
 
 
-ROM_START( crbaloon2 )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+ROM_START( crbalon2 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "cl01.bin",     0x0000, 0x0800, CRC(9d4eef0b) SHA1(a8dd814ac2612073982123c91fa62deaf5bee242) )
 	ROM_LOAD( "crazybal.ep2", 0x0800, 0x0800, CRC(87572086) SHA1(dba842c7c4cb16154ae0da43d71f8f03a56441c3) )
 	ROM_LOAD( "crazybal.ep3", 0x1000, 0x0800, CRC(575fe995) SHA1(829db1da27cc9b706db6d9563bd271ffcd42be4a) )
@@ -423,10 +422,10 @@ ROM_START( crbaloon2 )
 	ROM_LOAD( "cl05.bin",     0x2000, 0x0800, CRC(c8f1e2be) SHA1(a4603ce0268fa987f7f780702b6ca04e28759674) )
 	ROM_LOAD( "crazybal.ep6", 0x2800, 0x0800, CRC(fed6ff5c) SHA1(e6ed276949fd1511c6abe97026793193fda36e92) )
 
-	ROM_REGION( 0x0800, "gfx1", 0 )
+	ROM_REGION( 0x0800, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "cl07.bin",     0x0000, 0x0800, CRC(2c1fbea8) SHA1(41cf2aef74d56173057886512d989f6fa3682056) )
 
-	ROM_REGION( 0x0800, "gfx2", 0 )
+	ROM_REGION( 0x0800, REGION_GFX2, 0 )
 	ROM_LOAD( "cl08.bin",     0x0000, 0x0800, CRC(ba898659) SHA1(4291059b113ff91896f1f61a4c14956716edfe1e) )
 ROM_END
 
@@ -439,4 +438,4 @@ ROM_END
  *************************************/
 
 GAME( 1980, crbaloon, 0,		crbaloon, crbaloon, 0, ROT90, "Taito Corporation", "Crazy Balloon (set 1)", GAME_IMPERFECT_SOUND | GAME_SUPPORTS_SAVE )
-GAME( 1980, crbaloon2,crbaloon, crbaloon, crbaloon, 0, ROT90, "Taito Corporation", "Crazy Balloon (set 2)", GAME_IMPERFECT_SOUND | GAME_SUPPORTS_SAVE )
+GAME( 1980, crbalon2, crbaloon, crbaloon, crbaloon, 0, ROT90, "Taito Corporation", "Crazy Balloon (set 2)", GAME_IMPERFECT_SOUND | GAME_SUPPORTS_SAVE )

@@ -31,15 +31,6 @@
  *   - The Prescaler rate was incorrectly being zeroed, instead of the      *
  *     actual Prescaler counter in the CLRWDT and SLEEP instructions.       *
  *   - Added masking to the FSR register. Upper unused bits are always 1.   *
- *  TLP (27-Aug-2009) Ver 1.13                                              *
- *   - Indirect addressing was not taking into account special purpose      *
- *     memory mapped locations.                                             *
- *   - 'iorlw' instruction was saving the result to memory instead of       *
- *     the W register.                                                      *
- *   - 'tris' instruction no longer modifies Port-C on PIC models that      *
- *     do not have Port-C implemented.                                      *
- *  TLP (07-Sep-2009) Ver 1.14                                              *
- *   - Edge sense control for the T0 count input was incorrectly reversed   *
  *                                                                          *
  *                                                                          *
  *  **** Notes: ****                                                        *
@@ -60,14 +51,33 @@
  *                                                                          *
  \**************************************************************************/
 
+
+
 #include "debugger.h"
 #include "pic16c5x.h"
 
 
+#define CLK 1	/* 1 cycle equals 4 Q-clock ticks */
 
 
-typedef struct _pic16c5x_state pic16c5x_state;
-struct _pic16c5x_state
+#ifndef INLINE
+#define INLINE static inline
+#endif
+
+
+#define M_RDRAM(A)		(((A) < 8) ? R.internalram[A] : PIC16C5x_RAM_RDMEM(A))
+#define M_WRTRAM(A,V)	do { if ((A) < 8) R.internalram[A] = (V); else PIC16C5x_RAM_WRMEM(A,V); } while (0)
+#define M_RDOP(A)		PIC16C5x_RDOP(A)
+#define M_RDOP_ARG(A)	PIC16C5x_RDOP_ARG(A)
+#define P_IN(A)			PIC16C5x_In(A)
+#define P_OUT(A,V)		PIC16C5x_Out(A,V)
+#define S_T0_IN			PIC16C5x_T0_In
+#define ADDR_MASK		0x7ff
+
+
+
+
+typedef struct
 {
 	/******************** CPU Internal Registers *******************/
 	UINT16	PC;
@@ -83,72 +93,21 @@ struct _pic16c5x_state
 	UINT16	STACK[2];
 	UINT16	prescaler;	/* Note: this is really an 8-bit register */
 	PAIR	opcode;
-	UINT8	*internalram;
+	UINT8	internalram[8];
+} pic16C5x_Regs;
 
-	int		icount;
-	int		reset_vector;
-	int		picmodel;
-	int		delay_timer;
-	UINT16	temp_config;
-	UINT8	old_T0;
-	INT8	old_data;
-	UINT8	picRAMmask;
-	int		inst_cycles;
-
-
-	const	device_config *device;
-	const	address_space *program;
-	const	address_space *data;
-	const	address_space *io;
-};
-
-INLINE pic16c5x_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_PIC16C54 ||
-		   cpu_get_type(device) == CPU_PIC16C55 ||
-		   cpu_get_type(device) == CPU_PIC16C56 ||
-		   cpu_get_type(device) == CPU_PIC16C57 ||
-		   cpu_get_type(device) == CPU_PIC16C58);
-	return (pic16c5x_state *)device->token;
-}
-
-
-/* opcode table entry */
-typedef struct _pic16c5x_opcode pic16c5x_opcode;
-struct _pic16c5x_opcode
-{
-	UINT8	cycles;
-	void 	(*function)(pic16c5x_state *);
-};
-
-
-INLINE void update_internalram_ptr(pic16c5x_state *cpustate)
-{
-	cpustate->internalram = (UINT8 *)memory_get_write_ptr(cpustate->data, 0x00);
-}
-
-
-
-
-#define PIC16C5x_RDOP(A)         (memory_decrypted_read_word(cpustate->program, (A)<<1))
-#define PIC16C5x_RAM_RDMEM(A)    ((UINT8)memory_read_byte_8le(cpustate->data, A))
-#define PIC16C5x_RAM_WRMEM(A,V)  (memory_write_byte_8le(cpustate->data, A,V))
-#define PIC16C5x_In(Port)        ((UINT8)memory_read_byte_8le(cpustate->io, (Port)))
-#define PIC16C5x_Out(Port,Value) (memory_write_byte_8le(cpustate->io, (Port),Value))
-/************  Read the state of the T0 Clock input signal  ************/
-#define PIC16C5x_T0_In           (memory_read_byte_8le(cpustate->io, PIC16C5x_T0))
-
-#define M_RDRAM(A)		(((A) < 8) ? cpustate->internalram[A] : PIC16C5x_RAM_RDMEM(A))
-#define M_WRTRAM(A,V)	do { if ((A) < 8) cpustate->internalram[A] = (V); else PIC16C5x_RAM_WRMEM(A,V); } while (0)
-#define M_RDOP(A)		PIC16C5x_RDOP(A)
-#define P_IN(A)			PIC16C5x_In(A)
-#define P_OUT(A,V)		PIC16C5x_Out(A,V)
-#define S_T0_IN			PIC16C5x_T0_In
-#define ADDR_MASK		0x7ff
-
+static pic16C5x_Regs R;
+static UINT16 temp_config;
+static UINT8  old_T0;
+static INT8   old_data;
+static UINT8  picRAMmask;
+static int    inst_cycles;
+static int    delay_timer;
+static int    picmodel;
+static int    pic16C5x_reset_vector;
+static int    pic16C5x_icount;
+typedef void (*opcode_fn) (void);
+static const unsigned cycles_000_other[16];
 
 
 #define TMR0	internalram[1]
@@ -158,16 +117,16 @@ INLINE void update_internalram_ptr(pic16c5x_state *cpustate)
 #define PORTA	internalram[5]
 #define PORTB	internalram[6]
 #define PORTC	internalram[7]
-#define INDF	M_RDRAM(cpustate->FSR)
+#define INDF	M_RDRAM(R.FSR)
 
-#define ADDR	(cpustate->opcode.b.l & 0x1f)
+#define ADDR	(R.opcode.b.l & 0x1f)
 
-#define  RISING_EDGE_T0  (( (int)(T0_in - cpustate->old_T0) > 0) ? 1 : 0)
-#define FALLING_EDGE_T0  (( (int)(T0_in - cpustate->old_T0) < 0) ? 1 : 0)
+#define POSITIVE_EDGE_T0  (( (int)(T0_in-old_T0) > 0) ? 1 : 0)
+#define NEGATIVE_EDGE_T0  (( (int)(old_T0-T0_in) > 0) ? 1 : 0)
 
 
 /********  The following is the Status Flag register definition.  *********/
-			/* | 7 | 6 | 5 |  4 |  3 | 2 |  1 | 0 | */
+			/* | 7 | 6 | 5 |  4 |  3 | 2 | 1  | 0 | */
 			/* |    PA     | TO | PD | Z | DC | C | */
 #define PA_REG		0xe0	/* PA   Program Page Preselect - bit 8 is unused here */
 #define TO_FLAG		0x10	/* TO   Time Out flag (WatchDog) */
@@ -176,12 +135,12 @@ INLINE void update_internalram_ptr(pic16c5x_state *cpustate)
 #define DC_FLAG		0x02	/* DC   Digit Carry/Borrow flag (Nibble) */
 #define C_FLAG		0x01	/* C    Carry/Borrow Flag (Byte) */
 
-#define PA		(cpustate->STATUS & PA_REG)
-#define TO		(cpustate->STATUS & TO_FLAG)
-#define PD		(cpustate->STATUS & PD_FLAG)
-#define ZERO	(cpustate->STATUS & Z_FLAG)
-#define DC		(cpustate->STATUS & DC_FLAG)
-#define CARRY	(cpustate->STATUS & C_FLAG)
+#define PA		(R.STATUS & PA_REG)
+#define TO		(R.STATUS & TO_FLAG)
+#define PD		(R.STATUS & PD_FLAG)
+#define ZERO	(R.STATUS & Z_FLAG)
+#define DC		(R.STATUS & DC_FLAG)
+#define CARRY	(R.STATUS & C_FLAG)
 
 
 /********  The following is the Option Flag register definition.  *********/
@@ -192,10 +151,10 @@ INLINE void update_internalram_ptr(pic16c5x_state *cpustate)
 #define PSA_FLAG	0x08	/* PSA      Prescaler Assignment bit */
 #define PS_REG		0x07	/* PS       Prescaler Rate select */
 
-#define T0CS	(cpustate->OPTION & T0CS_FLAG)
-#define T0SE	(cpustate->OPTION & T0SE_FLAG)
-#define PSA		(cpustate->OPTION & PSA_FLAG)
-#define PS		(cpustate->OPTION & PS_REG)
+#define T0CS	(R.OPTION & T0CS_FLAG)
+#define T0SE	(R.OPTION & T0SE_FLAG)
+#define PSA		(R.OPTION & PSA_FLAG)
+#define PS		(R.OPTION & PS_REG)
 
 
 /********  The following is the Config Flag register definition.  *********/
@@ -205,187 +164,174 @@ INLINE void update_internalram_ptr(pic16c5x_state *cpustate)
 #define WDTE_FLAG	0x04	/* WDTE     WatchDog Timer enable */
 #define FOSC_FLAG	0x03	/* FOSC     Oscillator source select */
 
-#define WDTE	(cpustate->CONFIG & WDTE_FLAG)
-#define FOSC	(cpustate->CONFIG & FOSC_FLAG)
+#define WDTE	(R.CONFIG & WDTE_FLAG)
+#define FOSC	(R.CONFIG & FOSC_FLAG)
 
 
 /************************************************************************
  *  Shortcuts
  ************************************************************************/
 
-#define CLR(flagreg, flag) ( flagreg &= (UINT8)(~flag) )
-#define SET(flagreg, flag) ( flagreg |=  flag )
-
-
 /* Easy bit position selectors */
-#define POS	 ((cpustate->opcode.b.l >> 5) & 7)
+#define POS	 ((R.opcode.b.l >> 5) & 7)
 static const unsigned int bit_clr[8] = { 0xfe, 0xfd, 0xfb, 0xf7, 0xef, 0xdf, 0xbf, 0x7f };
 static const unsigned int bit_set[8] = { 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80 };
 
 
+INLINE void CLR(UINT16 flag) { R.STATUS &= ~flag; }
+INLINE void SET(UINT16 flag) { R.STATUS |=  flag; }
 
-INLINE void CALCULATE_Z_FLAG(pic16c5x_state *cpustate)
+
+
+INLINE void CALCULATE_Z_FLAG(void)
 {
-	if (cpustate->ALU == 0) SET(cpustate->STATUS, Z_FLAG);
-	else CLR(cpustate->STATUS, Z_FLAG);
+	if (R.ALU == 0) SET(Z_FLAG);
+	else CLR(Z_FLAG);
 }
 
-INLINE void CALCULATE_ADD_CARRY(pic16c5x_state *cpustate)
+INLINE void CALCULATE_ADD_CARRY(void)
 {
-	if ((UINT8)(cpustate->old_data) > (UINT8)(cpustate->ALU)) {
-		SET(cpustate->STATUS, C_FLAG);
+	if ((UINT8)(old_data) > (UINT8)(R.ALU)) {
+		SET(C_FLAG);
 	}
 	else {
-		CLR(cpustate->STATUS, C_FLAG);
+		CLR(C_FLAG);
 	}
 }
 
-INLINE void CALCULATE_ADD_DIGITCARRY(pic16c5x_state *cpustate)
+INLINE void CALCULATE_ADD_DIGITCARRY(void)
 {
-	if (((UINT8)(cpustate->old_data) & 0x0f) > ((UINT8)(cpustate->ALU) & 0x0f)) {
-		SET(cpustate->STATUS, DC_FLAG);
+	if (((UINT8)(old_data) & 0x0f) > ((UINT8)(R.ALU) & 0x0f)) {
+		SET(DC_FLAG);
 	}
 	else {
-		CLR(cpustate->STATUS, DC_FLAG);
+		CLR(DC_FLAG);
 	}
 }
 
-INLINE void CALCULATE_SUB_CARRY(pic16c5x_state *cpustate)
+INLINE void CALCULATE_SUB_CARRY(void)
 {
-	if ((UINT8)(cpustate->old_data) < (UINT8)(cpustate->ALU)) {
-		CLR(cpustate->STATUS, C_FLAG);
+	if ((UINT8)(old_data) < (UINT8)(R.ALU)) {
+		CLR(C_FLAG);
 	}
 	else {
-		SET(cpustate->STATUS, C_FLAG);
+		SET(C_FLAG);
 	}
 }
 
-INLINE void CALCULATE_SUB_DIGITCARRY(pic16c5x_state *cpustate)
+INLINE void CALCULATE_SUB_DIGITCARRY(void)
 {
-	if (((UINT8)(cpustate->old_data) & 0x0f) < ((UINT8)(cpustate->ALU) & 0x0f)) {
-		CLR(cpustate->STATUS, DC_FLAG);
+	if (((UINT8)(old_data) & 0x0f) < ((UINT8)(R.ALU) & 0x0f)) {
+		CLR(DC_FLAG);
 	}
 	else {
-		SET(cpustate->STATUS, DC_FLAG);
+		SET(DC_FLAG);
 	}
 }
 
 
 
-INLINE UINT16 POP_STACK(pic16c5x_state *cpustate)
+INLINE UINT16 POP_STACK(void)
 {
-	UINT16 data = cpustate->STACK[1];
-	cpustate->STACK[1] = cpustate->STACK[0];
+	UINT16 data = R.STACK[1];
+	R.STACK[1] = R.STACK[0];
 	return (data & ADDR_MASK);
 }
-INLINE void PUSH_STACK(pic16c5x_state *cpustate, UINT16 data)
+INLINE void PUSH_STACK(UINT16 data)
 {
-	cpustate->STACK[0] = cpustate->STACK[1];
-	cpustate->STACK[1] = (data & ADDR_MASK);
+	R.STACK[0] = R.STACK[1];
+	R.STACK[1] = (data & ADDR_MASK);
 }
 
 
-
-INLINE UINT8 GET_REGFILE(pic16c5x_state *cpustate, offs_t addr)	/* Read from internal memory */
+INLINE UINT8 GET_REGFILE(offs_t addr)	/* Read from internal memory */
 {
 	UINT8 data;
 
-	if (addr == 0) {						/* Indirect addressing  */
-		addr = (cpustate->FSR & cpustate->picRAMmask);
+	if ((picmodel == 0x16C57) || (picmodel == 0x16C58))
+	{
+		addr |= (R.FSR & 0x60);		/* FSR used for banking */
 	}
-
-	if ((cpustate->picmodel == 0x16C57) || (cpustate->picmodel == 0x16C58)) {
-		addr |= (cpustate->FSR & 0x60);		/* FSR bits 6-5 are used for banking in direct mode */
-	}
-
 	if ((addr & 0x10) == 0) addr &= 0x0f;
 
 	switch(addr)
 	{
-		case 00:	/* Not an actual register, so return 0 */
-					data = 0;
+		case 00:	addr = (R.FSR & picRAMmask);
+					if (addr == 0) { data = 0; break; }
+					if ((addr & 0x10) == 0) addr &= 0x0f;
+					data = M_RDRAM(addr);			/* Indirect address */
 					break;
-		case 04:	data = (cpustate->FSR | (UINT8)(~cpustate->picRAMmask));
-					break;
+		case 04:	data = (R.FSR | (~picRAMmask)); break;
 		case 05:	data = P_IN(0);
-					data &= cpustate->TRISA;
-					data |= ((UINT8)(~cpustate->TRISA) & cpustate->PORTA);
-					data &= 0x0f;		/* 4-bit port (only lower 4 bits used) */
+					data &= R.TRISA;
+					data |= (~R.TRISA & R.PORTA);
+					data &= 0xf;		/* 4-bit port (only lower 4 bits used) */
 					break;
 		case 06:	data = P_IN(1);
-					data &= cpustate->TRISB;
-					data |= ((UINT8)(~cpustate->TRISB) & cpustate->PORTB);
+					data &= R.TRISB;
+					data |= (~R.TRISB & R.PORTB);
 					break;
-		case 07:	if ((cpustate->picmodel == 0x16C55) || (cpustate->picmodel == 0x16C57)) {
+		case 07:	if ((picmodel == 0x16C55) || (picmodel == 0x16C57)) {
 						data = P_IN(2);
-						data &= cpustate->TRISC;
-						data |= ((UINT8)(~cpustate->TRISC) & cpustate->PORTC);
+						data &= R.TRISC;
+						data |= (~R.TRISC & R.PORTC);
 					}
-					else {				/* PIC16C54, PIC16C56, PIC16C58 */
+					else {		/* PIC16C54, PIC16C56, PIC16C58 */
 						data = M_RDRAM(addr);
 					}
 					break;
-		default:	data = M_RDRAM(addr);
-					break;
+		default:	data = M_RDRAM(addr); break;
 	}
+
 	return data;
 }
 
-INLINE void STORE_REGFILE(pic16c5x_state *cpustate, offs_t addr, UINT8 data)	/* Write to internal memory */
+INLINE void STORE_REGFILE(offs_t addr, UINT8 data)	/* Write to internal memory */
 {
-	if (addr == 0) {						/* Indirect addressing  */
-		addr = (cpustate->FSR & cpustate->picRAMmask);
+	if ((picmodel == 0x16C57) || (picmodel == 0x16C58))
+	{
+		addr |= (R.FSR & 0x60);
 	}
-
-	if ((cpustate->picmodel == 0x16C57) || (cpustate->picmodel == 0x16C58)) {
-		addr |= (cpustate->FSR & 0x60);		/* FSR bits 6-5 are used for banking in direct mode */
-	}
-
 	if ((addr & 0x10) == 0) addr &= 0x0f;
 
 	switch(addr)
 	{
-		case 00:	/* Not an actual register, nothing to save */
-					break;
-		case 01:	cpustate->delay_timer = 2;		/* Timer starts after next two instructions */
-					if (PSA == 0) cpustate->prescaler = 0;	/* Must clear the Prescaler */
-					cpustate->TMR0 = data;
-					break;
-		case 02:	cpustate->PCL = data;
-					cpustate->PC = ((cpustate->STATUS & PA_REG) << 4) | data;
-					break;
-		case 03:	cpustate->STATUS &= (UINT8)(~PA_REG); cpustate->STATUS |= (data & PA_REG);
-					break;
-		case 04:	cpustate->FSR = (data | (UINT8)(~cpustate->picRAMmask));
-					break;
-		case 05:	data &= 0x0f;		/* 4-bit port (only lower 4 bits used) */
-					P_OUT(0,data & (UINT8)(~cpustate->TRISA)); cpustate->PORTA = data;
-					break;
-		case 06:	P_OUT(1,data & (UINT8)(~cpustate->TRISB)); cpustate->PORTB = data;
-					break;
-		case 07:	if ((cpustate->picmodel == 0x16C55) || (cpustate->picmodel == 0x16C57)) {
-						P_OUT(2,data & (UINT8)(~cpustate->TRISC));
-						cpustate->PORTC = data;
+		case 00:	addr = (R.FSR & picRAMmask);
+					if (addr == 0) break;
+					if ((addr & 0x10) == 0) addr &= 0x0f;
+					M_WRTRAM(addr, data); break;	/* Indirect address */
+		case 01:	delay_timer = 2;		/* Timer starts after next two instructions */
+					if (PSA == 0) R.prescaler = 0;	/* Must clear the Prescaler */
+					R.TMR0 = data; break;
+		case 02:	R.PCL = data;
+					R.PC = ((R.STATUS & PA_REG) << 4) | data; break;
+		case 03:	R.STATUS &= ~PA_REG; R.STATUS |= (data & PA_REG); break;
+		case 04:	R.FSR = (data | (~picRAMmask)); break;
+		case 05:	data &= 0xf;		/* 4-bit port (only lower 4 bits used) */
+					P_OUT(0,data & (~R.TRISA)); R.PORTA = data; break;
+		case 06:	P_OUT(1,data & (~R.TRISB)); R.PORTB = data; break;
+		case 07:	if ((picmodel == 0x16C55) || (picmodel == 0x16C57)) {
+						P_OUT(2,data & (~R.TRISC));
+						R.PORTC = data;
 					}
 					else {		/* PIC16C54, PIC16C56, PIC16C58 */
 						M_WRTRAM(addr, data);
 					}
 					break;
-		default:	M_WRTRAM(addr, data);
-					break;
+		default:	M_WRTRAM(addr, data); break;
 	}
 }
 
 
-INLINE void STORE_RESULT(pic16c5x_state *cpustate, offs_t addr, UINT8 data)
+INLINE void STORE_RESULT(offs_t addr, UINT8 data)
 {
-	if (cpustate->opcode.b.l & 0x20)
+	if (R.opcode.b.l & 0x20)
 	{
-		STORE_REGFILE(cpustate, addr, data);
+		STORE_REGFILE(addr, data);
 	}
 	else
 	{
-		cpustate->W = data;
+		R.W = data;
 	}
 }
 
@@ -398,324 +344,343 @@ INLINE void STORE_RESULT(pic16c5x_state *cpustate, offs_t addr, UINT8 data)
 /* the opcode call function. This function is never called. */
 
 
-static void illegal(pic16c5x_state *cpustate)
+static void illegal(void)
 {
-	logerror("PIC16C5x:  PC=%03x,  Illegal opcode = %04x\n", (cpustate->PC-1), cpustate->opcode.w.l);
+	logerror("PIC16C5x:  PC=%03x,  Illegal opcode = %04x\n", (R.PC-1), R.opcode.w.l);
 }
 
 
-static void addwf(pic16c5x_state *cpustate)
+static void addwf(void)
 {
-	cpustate->old_data = GET_REGFILE(cpustate, ADDR);
-	cpustate->ALU = cpustate->old_data + cpustate->W;
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	CALCULATE_Z_FLAG(cpustate);
-	CALCULATE_ADD_CARRY(cpustate);
-	CALCULATE_ADD_DIGITCARRY(cpustate);
+	old_data = GET_REGFILE(ADDR);
+	R.ALU = old_data + R.W;
+	STORE_RESULT(ADDR, R.ALU);
+	CALCULATE_Z_FLAG();
+	CALCULATE_ADD_CARRY();
+	CALCULATE_ADD_DIGITCARRY();
 }
 
-static void andwf(pic16c5x_state *cpustate)
+static void andwf(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR) & cpustate->W;
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	CALCULATE_Z_FLAG(cpustate);
+	R.ALU = GET_REGFILE(ADDR) & R.W;
+	STORE_RESULT(ADDR, R.ALU);
+	CALCULATE_Z_FLAG();
 }
 
-static void andlw(pic16c5x_state *cpustate)
+static void andlw(void)
 {
-	cpustate->ALU = cpustate->opcode.b.l & cpustate->W;
-	cpustate->W = cpustate->ALU;
-	CALCULATE_Z_FLAG(cpustate);
+	R.ALU = R.opcode.b.l & R.W;
+	R.W = R.ALU;
+	CALCULATE_Z_FLAG();
 }
 
-static void bcf(pic16c5x_state *cpustate)
+static void bcf(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR);
-	cpustate->ALU &= bit_clr[POS];
-	STORE_REGFILE(cpustate, ADDR, cpustate->ALU);
+	R.ALU = GET_REGFILE(ADDR);
+	R.ALU &= bit_clr[POS];
+	STORE_REGFILE(ADDR, R.ALU);
 }
 
-static void bsf(pic16c5x_state *cpustate)
+static void bsf(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR);
-	cpustate->ALU |= bit_set[POS];
-	STORE_REGFILE(cpustate, ADDR, cpustate->ALU);
+	R.ALU = GET_REGFILE(ADDR);
+	R.ALU |= bit_set[POS];
+	STORE_REGFILE(ADDR, R.ALU);
 }
 
-static void btfss(pic16c5x_state *cpustate)
+static void btfss(void)
 {
-	if ((GET_REGFILE(cpustate, ADDR) & bit_set[POS]) == bit_set[POS])
+	if ((GET_REGFILE(ADDR) & bit_set[POS]) == bit_set[POS])
 	{
-		cpustate->PC++ ;
-		cpustate->PCL = cpustate->PC & 0xff;
-		cpustate->inst_cycles += 1;		/* Add NOP cycles */
+		R.PC++ ;
+		R.PCL = R.PC & 0xff;
+		inst_cycles += cycles_000_other[0];		/* Add NOP cycles */
 	}
 }
 
-static void btfsc(pic16c5x_state *cpustate)
+static void btfsc(void)
 {
-	if ((GET_REGFILE(cpustate, ADDR) & bit_set[POS]) == 0)
+	if ((GET_REGFILE(ADDR) & bit_set[POS]) == 0)
 	{
-		cpustate->PC++ ;
-		cpustate->PCL = cpustate->PC & 0xff;
-		cpustate->inst_cycles += 1;		/* Add NOP cycles */
+		R.PC++ ;
+		R.PCL = R.PC & 0xff;
+		inst_cycles += cycles_000_other[0];		/* Add NOP cycles */
 	}
 }
 
-static void call(pic16c5x_state *cpustate)
+static void call(void)
 {
-	PUSH_STACK(cpustate, cpustate->PC);
-	cpustate->PC = ((cpustate->STATUS & PA_REG) << 4) | cpustate->opcode.b.l;
-	cpustate->PC &= 0x6ff;
-	cpustate->PCL = cpustate->PC & 0xff;
+	PUSH_STACK(R.PC);
+	R.PC = ((R.STATUS & PA_REG) << 4) | R.opcode.b.l;
+	R.PC &= 0x6ff;
+	R.PCL = R.PC & 0xff;
 }
 
-static void clrw(pic16c5x_state *cpustate)
+static void clrw(void)
 {
-	cpustate->W = 0;
-	SET(cpustate->STATUS, Z_FLAG);
+	R.W = 0;
+	SET(Z_FLAG);
 }
 
-static void clrf(pic16c5x_state *cpustate)
+static void clrf(void)
 {
-	STORE_REGFILE(cpustate, ADDR, 0);
-	SET(cpustate->STATUS, Z_FLAG);
+	STORE_REGFILE(ADDR, 0);
+	SET(Z_FLAG);
 }
 
-static void clrwdt(pic16c5x_state *cpustate)
+static void clrwdt(void)
 {
-	cpustate->WDT = 0;
-	if (PSA) cpustate->prescaler = 0;
-	SET(cpustate->STATUS, TO_FLAG);
-	SET(cpustate->STATUS, PD_FLAG);
+	R.WDT = 0;
+	if (PSA) R.prescaler = 0;
+	SET(TO_FLAG);
+	SET(PD_FLAG);
 }
 
-static void comf(pic16c5x_state *cpustate)
+static void comf(void)
 {
-	cpustate->ALU = (UINT8)(~(GET_REGFILE(cpustate, ADDR)));
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	CALCULATE_Z_FLAG(cpustate);
+	R.ALU = ~(GET_REGFILE(ADDR));
+	STORE_RESULT(ADDR, R.ALU);
+	CALCULATE_Z_FLAG();
 }
 
-static void decf(pic16c5x_state *cpustate)
+static void decf(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR) - 1;
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	CALCULATE_Z_FLAG(cpustate);
+	R.ALU = GET_REGFILE(ADDR) - 1;
+	STORE_RESULT(ADDR, R.ALU);
+	CALCULATE_Z_FLAG();
 }
 
-static void decfsz(pic16c5x_state *cpustate)
+static void decfsz(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR) - 1;
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	if (cpustate->ALU == 0)
+	R.ALU = GET_REGFILE(ADDR) - 1;
+	STORE_RESULT(ADDR, R.ALU);
+	if (R.ALU == 0)
 	{
-		cpustate->PC++ ;
-		cpustate->PCL = cpustate->PC & 0xff;
-		cpustate->inst_cycles += 1;		/* Add NOP cycles */
+		R.PC++ ;
+		R.PCL = R.PC & 0xff;
+		inst_cycles += cycles_000_other[0];		/* Add NOP cycles */
 	}
 }
 
-static void goto_op(pic16c5x_state *cpustate)
+static void goto_op(void)
 {
-	cpustate->PC = ((cpustate->STATUS & PA_REG) << 4) | (cpustate->opcode.w.l & 0x1ff);
-	cpustate->PC &= ADDR_MASK;
-	cpustate->PCL = cpustate->PC & 0xff;
+	R.PC = ((R.STATUS & PA_REG) << 4) | (R.opcode.w.l & 0x1ff);
+	R.PC &= ADDR_MASK;
+	R.PCL = R.PC & 0xff;
 }
 
-static void incf(pic16c5x_state *cpustate)
+static void incf(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR) + 1;
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	CALCULATE_Z_FLAG(cpustate);
+	R.ALU = GET_REGFILE(ADDR) + 1;
+	STORE_RESULT(ADDR, R.ALU);
+	CALCULATE_Z_FLAG();
 }
 
-static void incfsz(pic16c5x_state *cpustate)
+static void incfsz(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR) + 1;
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	if (cpustate->ALU == 0)
+	R.ALU = GET_REGFILE(ADDR) + 1;
+	STORE_RESULT(ADDR, R.ALU);
+	if (R.ALU == 0)
 	{
-		cpustate->PC++ ;
-		cpustate->PCL = cpustate->PC & 0xff;
-		cpustate->inst_cycles += 1;		/* Add NOP cycles */
+		R.PC++ ;
+		R.PCL = R.PC & 0xff;
+		inst_cycles += cycles_000_other[0];		/* Add NOP cycles */
 	}
 }
 
-static void iorlw(pic16c5x_state *cpustate)
+static void iorlw(void)
 {
-	cpustate->ALU = cpustate->opcode.b.l | cpustate->W;
-	cpustate->W = cpustate->ALU;
-	CALCULATE_Z_FLAG(cpustate);
+	R.ALU = R.opcode.b.l | R.W;
+	STORE_RESULT(ADDR, R.ALU);
+	CALCULATE_Z_FLAG();
 }
 
-static void iorwf(pic16c5x_state *cpustate)
+static void iorwf(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR) | cpustate->W;
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	CALCULATE_Z_FLAG(cpustate);
+	R.ALU = GET_REGFILE(ADDR) | R.W;
+	STORE_RESULT(ADDR, R.ALU);
+	CALCULATE_Z_FLAG();
 }
 
-static void movf(pic16c5x_state *cpustate)
+static void movf(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR);
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	CALCULATE_Z_FLAG(cpustate);
+	R.ALU = GET_REGFILE(ADDR);
+	STORE_RESULT(ADDR, R.ALU);
+	CALCULATE_Z_FLAG();
 }
 
-static void movlw(pic16c5x_state *cpustate)
+static void movlw(void)
 {
-	cpustate->W = cpustate->opcode.b.l;
+	R.W = R.opcode.b.l;
 }
 
-static void movwf(pic16c5x_state *cpustate)
+static void movwf(void)
 {
-	STORE_REGFILE(cpustate, ADDR, cpustate->W);
+	STORE_REGFILE(ADDR, R.W);
 }
 
-static void nop(pic16c5x_state *cpustate)
+static void nop(void)
 {
 	/* Do nothing */
 }
 
-static void option(pic16c5x_state *cpustate)
+static void option(void)
 {
-	cpustate->OPTION = cpustate->W & (T0CS_FLAG | T0SE_FLAG | PSA_FLAG | PS_REG);
+	R.OPTION = R.W & 0x3f;
 }
 
-static void retlw(pic16c5x_state *cpustate)
+static void retlw(void)
 {
-	cpustate->W = cpustate->opcode.b.l;
-	cpustate->PC = POP_STACK(cpustate);
-	cpustate->PCL = cpustate->PC & 0xff;
+	R.W = R.opcode.b.l;
+	R.PC = POP_STACK();
+	R.PCL = R.PC & 0xff;
 }
 
-static void rlf(pic16c5x_state *cpustate)
+static void rlf(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR);
-	cpustate->ALU <<= 1;
-	if (cpustate->STATUS & C_FLAG) cpustate->ALU |= 1;
-	if (GET_REGFILE(cpustate, ADDR) & 0x80) SET(cpustate->STATUS, C_FLAG);
-	else CLR(cpustate->STATUS, C_FLAG);
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
+	R.ALU = GET_REGFILE(ADDR);
+	R.ALU <<= 1;
+	if (R.STATUS & C_FLAG) R.ALU |= 1;
+	if (GET_REGFILE(ADDR) & 0x80) SET(C_FLAG);
+	else CLR(C_FLAG);
+	STORE_RESULT(ADDR, R.ALU);
 }
 
-static void rrf(pic16c5x_state *cpustate)
+static void rrf(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR);
-	cpustate->ALU >>= 1;
-	if (cpustate->STATUS & C_FLAG) cpustate->ALU |= 0x80;
-	if (GET_REGFILE(cpustate, ADDR) & 1) SET(cpustate->STATUS, C_FLAG);
-	else CLR(cpustate->STATUS, C_FLAG);
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
+	R.ALU = GET_REGFILE(ADDR);
+	R.ALU >>= 1;
+	if (R.STATUS & C_FLAG) R.ALU |= 0x80;
+	if (GET_REGFILE(ADDR) & 1) SET(C_FLAG);
+	else CLR(C_FLAG);
+	STORE_RESULT(ADDR, R.ALU);
 }
 
-static void sleepic(pic16c5x_state *cpustate)
+static void sleepic(void)
 {
-	if (WDTE) cpustate->WDT = 0;
-	if (PSA) cpustate->prescaler = 0;
-	SET(cpustate->STATUS, TO_FLAG);
-	CLR(cpustate->STATUS, PD_FLAG);
+	if (WDTE) R.WDT = 0;
+	if (PSA) R.prescaler = 0;
+	SET(TO_FLAG);
+	CLR(PD_FLAG);
 }
 
-static void subwf(pic16c5x_state *cpustate)
+static void subwf(void)
 {
-	cpustate->old_data = GET_REGFILE(cpustate, ADDR);
-	cpustate->ALU = cpustate->old_data - cpustate->W;
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	CALCULATE_Z_FLAG(cpustate);
-	CALCULATE_SUB_CARRY(cpustate);
-	CALCULATE_SUB_DIGITCARRY(cpustate);
+	old_data = GET_REGFILE(ADDR);
+	R.ALU = old_data - R.W;
+	STORE_RESULT(ADDR, R.ALU);
+	CALCULATE_Z_FLAG();
+	CALCULATE_SUB_CARRY();
+	CALCULATE_SUB_DIGITCARRY();
 }
 
-static void swapf(pic16c5x_state *cpustate)
+static void swapf(void)
 {
-	cpustate->ALU  = ((GET_REGFILE(cpustate, ADDR) << 4) & 0xf0);
-	cpustate->ALU |= ((GET_REGFILE(cpustate, ADDR) >> 4) & 0x0f);
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
+	R.ALU  = ((GET_REGFILE(ADDR) << 4) & 0xf0);
+	R.ALU |= ((GET_REGFILE(ADDR) >> 4) & 0x0f);
+	STORE_RESULT(ADDR, R.ALU);
 }
 
-static void tris(pic16c5x_state *cpustate)
+static void tris(void)
 {
-	switch(cpustate->opcode.b.l & 0x7)
+	switch(R.opcode.b.l & 0x7)
 	{
-		case 05:	if   (cpustate->TRISA == cpustate->W) break;
-					else { cpustate->TRISA = cpustate->W | 0xf0; P_OUT(0,cpustate->PORTA & (UINT8)(~cpustate->TRISA) & 0x0f); break; }
-		case 06:	if   (cpustate->TRISB == cpustate->W) break;
-					else { cpustate->TRISB = cpustate->W; P_OUT(1,cpustate->PORTB & (UINT8)(~cpustate->TRISB)); break; }
-		case 07:	if ((cpustate->picmodel == 0x16C55) || (cpustate->picmodel == 0x16C57)) {
-						if   (cpustate->TRISC == cpustate->W) break;
-						else { cpustate->TRISC = cpustate->W; P_OUT(2,cpustate->PORTC & (UINT8)(~cpustate->TRISC)); break; }
-					}
-					else {
-						illegal(cpustate); break;
-					}
-		default:	illegal(cpustate); break;
+		case 05:	if (R.TRISA == R.W) break;
+					else R.TRISA = R.W; P_OUT(0,R.PORTA & (~R.TRISA) & 0xf); break;
+		case 06:	if (R.TRISB == R.W) break;
+					else R.TRISB = R.W; P_OUT(1,R.PORTB & (~R.TRISB)); break;
+		case 07:	if (R.TRISC == R.W) break;
+					else R.TRISC = R.W; P_OUT(2,R.PORTC & (~R.TRISC)); break;
+		default:	illegal(); break;
 	}
 }
 
-static void xorlw(pic16c5x_state *cpustate)
+static void xorlw(void)
 {
-	cpustate->ALU = cpustate->W ^ cpustate->opcode.b.l;
-	cpustate->W = cpustate->ALU;
-	CALCULATE_Z_FLAG(cpustate);
+	R.ALU = R.W ^ R.opcode.b.l;
+	R.W = R.ALU;
+	CALCULATE_Z_FLAG();
 }
 
-static void xorwf(pic16c5x_state *cpustate)
+static void xorwf(void)
 {
-	cpustate->ALU = GET_REGFILE(cpustate, ADDR) ^ cpustate->W;
-	STORE_RESULT(cpustate, ADDR, cpustate->ALU);
-	CALCULATE_Z_FLAG(cpustate);
+	R.ALU = GET_REGFILE(ADDR) ^ R.W;
+	STORE_RESULT(ADDR, R.ALU);
+	CALCULATE_Z_FLAG();
 }
-
 
 
 
 /***********************************************************************
- *  Opcode Table (Cycles, Instruction)
+ *  Cycle Timings
  ***********************************************************************/
 
-static const pic16c5x_opcode opcode_main[256]=
+static const unsigned cycles_main[256]=
 {
-/*00*/  {1, nop		},{0, illegal	},{1, movwf		},{1, movwf		},{1, clrw		},{0, illegal	},{1, clrf		},{1, clrf		},
-/*08*/  {1, subwf	},{1, subwf		},{1, subwf		},{1, subwf		},{1, decf		},{1, decf		},{1, decf		},{1, decf		},
-/*10*/  {1, iorwf	},{1, iorwf		},{1, iorwf		},{1, iorwf		},{1, andwf		},{1, andwf		},{1, andwf		},{1, andwf		},
-/*18*/  {1, xorwf	},{1, xorwf		},{1, xorwf		},{1, xorwf		},{1, addwf		},{1, addwf		},{1, addwf		},{1, addwf		},
-/*20*/  {1, movf	},{1, movf		},{1, movf		},{1, movf		},{1, comf		},{1, comf		},{1, comf		},{1, comf		},
-/*28*/  {1, incf	},{1, incf		},{1, incf		},{1, incf		},{1, decfsz	},{1, decfsz	},{1, decfsz	},{1, decfsz	},
-/*30*/  {1, rrf		},{1, rrf		},{1, rrf		},{1, rrf		},{1, rlf		},{1, rlf		},{1, rlf		},{1, rlf		},
-/*38*/  {1, swapf	},{1, swapf		},{1, swapf		},{1, swapf		},{1, incfsz	},{1, incfsz	},{1, incfsz	},{1, incfsz	},
-/*40*/  {1, bcf		},{1, bcf		},{1, bcf		},{1, bcf		},{1, bcf		},{1, bcf		},{1, bcf		},{1, bcf		},
-/*48*/  {1, bcf		},{1, bcf		},{1, bcf		},{1, bcf		},{1, bcf		},{1, bcf		},{1, bcf		},{1, bcf		},
-/*50*/  {1, bsf		},{1, bsf		},{1, bsf		},{1, bsf		},{1, bsf		},{1, bsf		},{1, bsf		},{1, bsf		},
-/*58*/  {1, bsf		},{1, bsf		},{1, bsf		},{1, bsf		},{1, bsf		},{1, bsf		},{1, bsf		},{1, bsf		},
-/*60*/  {1, btfsc	},{1, btfsc		},{1, btfsc		},{1, btfsc		},{1, btfsc		},{1, btfsc		},{1, btfsc		},{1, btfsc		},
-/*68*/  {1, btfsc	},{1, btfsc		},{1, btfsc		},{1, btfsc		},{1, btfsc		},{1, btfsc		},{1, btfsc		},{1, btfsc		},
-/*70*/  {1, btfss	},{1, btfss		},{1, btfss		},{1, btfss		},{1, btfss		},{1, btfss		},{1, btfss		},{1, btfss		},
-/*78*/  {1, btfss	},{1, btfss		},{1, btfss		},{1, btfss		},{1, btfss		},{1, btfss		},{1, btfss		},{1, btfss		},
-/*80*/  {2, retlw	},{2, retlw		},{2, retlw		},{2, retlw		},{2, retlw		},{2, retlw		},{2, retlw		},{2, retlw		},
-/*88*/  {2, retlw	},{2, retlw		},{2, retlw		},{2, retlw		},{2, retlw		},{2, retlw		},{2, retlw		},{2, retlw		},
-/*90*/  {2, call	},{2, call		},{2, call		},{2, call		},{2, call		},{2, call		},{2, call		},{2, call		},
-/*98*/  {2, call	},{2, call		},{2, call		},{2, call		},{2, call		},{2, call		},{2, call		},{2, call		},
-/*A0*/  {2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},
-/*A8*/  {2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},
-/*B0*/  {2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},
-/*B8*/  {2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},{2, goto_op	},
-/*C0*/  {1, movlw	},{1, movlw		},{1, movlw		},{1, movlw		},{1, movlw		},{1, movlw		},{1, movlw		},{1, movlw		},
-/*C8*/  {1, movlw	},{1, movlw		},{1, movlw		},{1, movlw		},{1, movlw		},{1, movlw		},{1, movlw		},{1, movlw		},
-/*D0*/  {1, iorlw	},{1, iorlw		},{1, iorlw		},{1, iorlw		},{1, iorlw		},{1, iorlw		},{1, iorlw		},{1, iorlw		},
-/*D8*/  {1, iorlw	},{1, iorlw		},{1, iorlw		},{1, iorlw		},{1, iorlw		},{1, iorlw		},{1, iorlw		},{1, iorlw		},
-/*E0*/  {1, andlw	},{1, andlw		},{1, andlw		},{1, andlw		},{1, andlw		},{1, andlw		},{1, andlw		},{1, andlw		},
-/*E8*/  {1, andlw	},{1, andlw		},{1, andlw		},{1, andlw		},{1, andlw		},{1, andlw		},{1, andlw		},{1, andlw		},
-/*F0*/  {1, xorlw	},{1, xorlw		},{1, xorlw		},{1, xorlw		},{1, xorlw		},{1, xorlw		},{1, xorlw		},{1, xorlw		},
-/*F8*/  {1, xorlw	},{1, xorlw		},{1, xorlw		},{1, xorlw		},{1, xorlw		},{1, xorlw		},{1, xorlw		},{1, xorlw		}
+/*00*/	1*CLK, 0*CLK, 1*CLK, 1*CLK, 1*CLK, 0*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*10*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*20*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*30*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*40*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*50*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*60*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*70*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*80*/	2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK,
+/*90*/	2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK,
+/*A0*/	2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK,
+/*B0*/	2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK, 2*CLK,
+/*C0*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*D0*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*E0*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK,
+/*F0*/	1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK
+};
+
+static const opcode_fn opcode_main[256]=
+{
+/*00*/  nop,	illegal,movwf,	movwf,	clrw,	illegal,clrf,	clrf,
+/*08*/  subwf,	subwf,	subwf,	subwf,	decf,	decf,	decf,	decf,
+/*10*/  iorwf,	iorwf,	iorwf,	iorwf,	andwf,	andwf,	andwf,	andwf,
+/*18*/  xorwf,	xorwf,	xorwf,	xorwf,	addwf,	addwf,	addwf,	addwf,
+/*20*/  movf,	movf,	movf,	movf,	comf,	comf,	comf,	comf,
+/*28*/  incf,	incf,	incf,	incf,	decfsz,	decfsz,	decfsz,	decfsz,
+/*30*/  rrf,	rrf,	rrf,	rrf,	rlf,	rlf,	rlf,	rlf,
+/*38*/  swapf,	swapf,	swapf,	swapf,	incfsz,	incfsz,	incfsz,	incfsz,
+/*40*/  bcf,	bcf,	bcf,	bcf,	bcf,	bcf,	bcf,	bcf,
+/*48*/  bcf,	bcf,	bcf,	bcf,	bcf,	bcf,	bcf,	bcf,
+/*50*/  bsf,	bsf,	bsf,	bsf,	bsf,	bsf,	bsf,	bsf,
+/*58*/  bsf,	bsf,	bsf,	bsf,	bsf,	bsf,	bsf,	bsf,
+/*60*/  btfsc,	btfsc,	btfsc,	btfsc,	btfsc,	btfsc,	btfsc,	btfsc,
+/*68*/  btfsc,	btfsc,	btfsc,	btfsc,	btfsc,	btfsc,	btfsc,	btfsc,
+/*70*/  btfss,	btfss,	btfss,	btfss,	btfss,	btfss,	btfss,	btfss,
+/*78*/  btfss,	btfss,	btfss,	btfss,	btfss,	btfss,	btfss,	btfss,
+/*80*/  retlw,	retlw,	retlw,	retlw,	retlw,	retlw,	retlw,	retlw,
+/*88*/  retlw,	retlw,	retlw,	retlw,	retlw,	retlw,	retlw,	retlw,
+/*90*/  call,	call,	call,	call,	call,	call,	call,	call,
+/*98*/  call,	call,	call,	call,	call,	call,	call,	call,
+/*A0*/  goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,
+/*A8*/  goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,
+/*B0*/  goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,
+/*B8*/  goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,goto_op,
+/*C0*/  movlw,	movlw,	movlw,	movlw,	movlw,	movlw,	movlw,	movlw,
+/*C8*/  movlw,	movlw,	movlw,	movlw,	movlw,	movlw,	movlw,	movlw,
+/*D0*/  iorlw,	iorlw,	iorlw,	iorlw,	iorlw,	iorlw,	iorlw,	iorlw,
+/*D8*/  iorlw,	iorlw,	iorlw,	iorlw,	iorlw,	iorlw,	iorlw,	iorlw,
+/*E0*/  andlw,	andlw,	andlw,	andlw,	andlw,	andlw,	andlw,	andlw,
+/*E8*/  andlw,	andlw,	andlw,	andlw,	andlw,	andlw,	andlw,	andlw,
+/*F0*/  xorlw,	xorlw,	xorlw,	xorlw,	xorlw,	xorlw,	xorlw,	xorlw,
+/*F8*/  xorlw,	xorlw,	xorlw,	xorlw,	xorlw,	xorlw,	xorlw,	xorlw
 };
 
 
-static const pic16c5x_opcode opcode_00x[16]=
+static const unsigned cycles_000_other[16]=
 {
-/*00*/  {1, nop		},{0, illegal	},{1, option	},{1, sleepic	},{1, clrwdt	},{1, tris		},{1, tris		},{1, tris		},
-/*08*/  {0, illegal	},{0, illegal	},{0, illegal	},{0, illegal	},{0, illegal	},{0, illegal	},{0, illegal	},{0, illegal	}
+/*00*/	1*CLK, 0*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 1*CLK, 0*CLK, 0*CLK, 0*CLK, 0*CLK, 0*CLK, 0*CLK, 0*CLK, 0*CLK
+};
+
+static const opcode_fn opcode_000_other[16]=
+{
+/*00*/  nop,	illegal,option,	sleepic,clrwdt,	tris,	tris,	tris,
+/*08*/  illegal,illegal,illegal,illegal,illegal,illegal,illegal,illegal
 };
 
 
@@ -724,49 +689,35 @@ static const pic16c5x_opcode opcode_00x[16]=
  *  Inits CPU emulation
  ****************************************************************************/
 
-static CPU_INIT( pic16c5x )
+static void pic16C5x_init(int index, int clock, const void *config, int (*irqcallback)(int))
 {
-	pic16c5x_state *cpustate = get_safe_token(device);
-
-	cpustate->device = device;
-	cpustate->program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
-	cpustate->data = memory_find_address_space(device, ADDRESS_SPACE_DATA);
-	cpustate->io = memory_find_address_space(device, ADDRESS_SPACE_IO);
-
-	/* ensure the internal ram pointers are set before get_info is called */
-	update_internalram_ptr(cpustate);
-
-	state_save_register_device_item(device, 0, cpustate->W);
-	state_save_register_device_item(device, 0, cpustate->ALU);
-	state_save_register_device_item(device, 0, cpustate->OPTION);
-	state_save_register_device_item(device, 0, cpustate->TMR0);
-	state_save_register_device_item(device, 0, cpustate->PCL);
-	state_save_register_device_item(device, 0, cpustate->STATUS);
-	state_save_register_device_item(device, 0, cpustate->FSR);
-	state_save_register_device_item(device, 0, cpustate->PORTA);
-	state_save_register_device_item(device, 0, cpustate->PORTB);
-	state_save_register_device_item(device, 0, cpustate->PORTC);
-	state_save_register_device_item(device, 0, cpustate->TRISA);
-	state_save_register_device_item(device, 0, cpustate->TRISB);
-	state_save_register_device_item(device, 0, cpustate->TRISC);
-	state_save_register_device_item(device, 0, cpustate->old_T0);
-	state_save_register_device_item(device, 0, cpustate->old_data);
-	state_save_register_device_item(device, 0, cpustate->picRAMmask);
-	state_save_register_device_item(device, 0, cpustate->WDT);
-	state_save_register_device_item(device, 0, cpustate->prescaler);
-	state_save_register_device_item(device, 0, cpustate->STACK[0]);
-	state_save_register_device_item(device, 0, cpustate->STACK[1]);
-	state_save_register_device_item(device, 0, cpustate->PC);
-	state_save_register_device_item(device, 0, cpustate->PREVPC);
-	state_save_register_device_item(device, 0, cpustate->CONFIG);
-	state_save_register_device_item(device, 0, cpustate->opcode.d);
-	state_save_register_device_item(device, 0, cpustate->delay_timer);
-	state_save_register_device_item(device, 0, cpustate->picmodel);
-	state_save_register_device_item(device, 0, cpustate->reset_vector);
-
-	state_save_register_device_item(device, 0, cpustate->icount);
-	state_save_register_device_item(device, 0, cpustate->temp_config);
-	state_save_register_device_item(device, 0, cpustate->inst_cycles);
+	state_save_register_item("pic16C5x", index, old_data);
+	state_save_register_item("pic16C5x", index, R.W);
+	state_save_register_item("pic16C5x", index, R.ALU);
+	state_save_register_item("pic16C5x", index, R.OPTION);
+	state_save_register_item("pic16C5x", index, R.TMR0);
+	state_save_register_item("pic16C5x", index, R.PCL);
+	state_save_register_item("pic16C5x", index, R.STATUS);
+	state_save_register_item("pic16C5x", index, R.FSR);
+	state_save_register_item("pic16C5x", index, R.PORTA);
+	state_save_register_item("pic16C5x", index, R.PORTB);
+	state_save_register_item("pic16C5x", index, R.PORTC);
+	state_save_register_item("pic16C5x", index, R.TRISA);
+	state_save_register_item("pic16C5x", index, R.TRISB);
+	state_save_register_item("pic16C5x", index, R.TRISC);
+	state_save_register_item("pic16C5x", index, old_T0);
+	state_save_register_item("pic16C5x", index, picRAMmask);
+	state_save_register_item("pic16C5x", index, R.WDT);
+	state_save_register_item("pic16C5x", index, R.prescaler);
+	state_save_register_item("pic16C5x", index, R.STACK[0]);
+	state_save_register_item("pic16C5x", index, R.STACK[1]);
+	state_save_register_item("pic16C5x", index, R.PC);
+	state_save_register_item("pic16C5x", index, R.PREVPC);
+	state_save_register_item("pic16C5x", index, R.CONFIG);
+	state_save_register_item("pic16C5x", index, R.opcode.d);
+	state_save_register_item("pic16C5x", index, delay_timer);
+	state_save_register_item("pic16C5x", index, picmodel);
+	state_save_register_item("pic16C5x", index, pic16C5x_reset_vector);
 }
 
 
@@ -774,35 +725,33 @@ static CPU_INIT( pic16c5x )
  *  Reset registers to their initial values
  ****************************************************************************/
 
-static void pic16c5x_reset_regs(pic16c5x_state *cpustate)
+static void pic16C5x_reset_regs(void)
 {
-	cpustate->PC     = cpustate->reset_vector;
-	cpustate->CONFIG = cpustate->temp_config;
-	cpustate->TRISA  = 0xff;
-	cpustate->TRISB  = 0xff;
-	cpustate->TRISC  = 0xff;
-	cpustate->OPTION = (T0CS_FLAG | T0SE_FLAG | PSA_FLAG | PS_REG);
-	cpustate->PCL    = 0xff;
-	cpustate->FSR   |= (UINT8)(~cpustate->picRAMmask);
-	cpustate->PORTA &= 0x0f;
-	cpustate->prescaler = 0;
-	cpustate->delay_timer = 0;
-	cpustate->old_T0 = 0;
-	cpustate->inst_cycles = 0;
+	R.PC     = pic16C5x_reset_vector;
+	R.CONFIG = temp_config;
+	R.TRISA  = 0xff;
+	R.TRISB  = 0xff;
+	R.TRISC  = 0xff;
+	R.OPTION = 0x3f;
+	R.PCL    = 0xff;
+	R.FSR   |= (~picRAMmask);
+	R.PORTA &= 0x0f;
+	R.prescaler = 0;
+	delay_timer = 0;
+	old_T0      = 0;
+	inst_cycles = 0;
 }
 
-static void pic16c5x_soft_reset(pic16c5x_state *cpustate)
+static void pic16C5x_soft_reset(void)
 {
-	SET(cpustate->STATUS, (TO_FLAG | PD_FLAG | Z_FLAG | DC_FLAG | C_FLAG));
-	pic16c5x_reset_regs(cpustate);
+	R.STATUS &= 0x1f;
+	pic16C5x_reset_regs();
 }
 
-void pic16c5x_set_config(const device_config *cpu, int data)
+void pic16c5x_config(int data)
 {
-	pic16c5x_state *cpustate = get_safe_token(cpu);
-
 	logerror("Writing %04x to the PIC16C5x config register\n",data);
-	cpustate->temp_config = (data & 0xfff);
+	temp_config = (data & 0xfff);
 }
 
 
@@ -810,7 +759,7 @@ void pic16c5x_set_config(const device_config *cpu, int data)
  *  Shut down CPU emulation
  ****************************************************************************/
 
-static CPU_EXIT( pic16c5x )
+static void pic16C5x_exit (void)
 {
 	/* nothing to do */
 }
@@ -820,7 +769,7 @@ static CPU_EXIT( pic16c5x )
  *  WatchDog
  ****************************************************************************/
 
-static void pic16c5x_update_watchdog(pic16c5x_state *cpustate, int counts)
+static void pic16C5x_update_watchdog(int counts)
 {
 	/* WatchDog is set up to count 18,000 (0x464f hex) ticks to provide */
 	/* the timeout period of 0.018ms based on a 4MHz input clock. */
@@ -829,29 +778,29 @@ static void pic16c5x_update_watchdog(pic16c5x_state *cpustate, int counts)
 
 	/* If the current instruction is CLRWDT or SLEEP, don't update the WDT */
 
-	if ((cpustate->opcode.w.l != 3) && (cpustate->opcode.w.l != 4))
+	if ((R.opcode.w.l != 3) && (R.opcode.w.l != 4))
 	{
-		UINT16 old_WDT = cpustate->WDT;
+		UINT16 old_WDT = R.WDT;
 
-		cpustate->WDT -= counts;
+		R.WDT -= counts;
 
-		if (cpustate->WDT > 0x464f) {
-			cpustate->WDT = 0x464f - (0xffff - cpustate->WDT);
+		if (R.WDT > 0x464f) {
+			R.WDT = 0x464f - (0xffff - R.WDT);
 		}
 
-		if (((old_WDT != 0) && (old_WDT < cpustate->WDT)) || (cpustate->WDT == 0))
+		if (((old_WDT != 0) && (old_WDT < R.WDT)) || (R.WDT == 0))
 		{
 			if (PSA) {
-				cpustate->prescaler++;
-				if (cpustate->prescaler >= (1 << PS)) {	/* Prescale values from 1 to 128 */
-					cpustate->prescaler = 0;
-					CLR(cpustate->STATUS, TO_FLAG);
-					pic16c5x_soft_reset(cpustate);
+				R.prescaler++;
+				if (R.prescaler >= (1 << PS)) {	/* Prescale values from 1 to 128 */
+					R.prescaler = 0;
+					CLR(TO_FLAG);
+					pic16C5x_soft_reset();
 				}
 			}
 			else {
-				CLR(cpustate->STATUS, TO_FLAG);
-				pic16c5x_soft_reset(cpustate);
+				CLR(TO_FLAG);
+				pic16C5x_soft_reset();
 			}
 		}
 	}
@@ -862,17 +811,17 @@ static void pic16c5x_update_watchdog(pic16c5x_state *cpustate, int counts)
  *  Update Timer
  ****************************************************************************/
 
-static void pic16c5x_update_timer(pic16c5x_state *cpustate, int counts)
+static void pic16C5x_update_timer(int counts)
 {
 	if (PSA == 0) {
-		cpustate->prescaler += counts;
-		if (cpustate->prescaler >= (2 << PS)) {	/* Prescale values from 2 to 256 */
-			cpustate->TMR0 += (cpustate->prescaler / (2 << PS));
-			cpustate->prescaler %= (2 << PS);	/* Overflow prescaler */
+		R.prescaler += counts;
+		if (R.prescaler >= (2 << PS)) {	/* Prescale values from 2 to 256 */
+			R.TMR0 += (R.prescaler / (2 << PS));
+			R.prescaler %= (2 << PS);	/* Overflow prescaler */
 		}
 	}
 	else {
-		cpustate->TMR0 += counts;
+		R.TMR0 += counts;
 	}
 }
 
@@ -881,110 +830,124 @@ static void pic16c5x_update_timer(pic16c5x_state *cpustate, int counts)
  *  Execute IPeriod. Return 0 if emulation should be stopped
  ****************************************************************************/
 
-static CPU_EXECUTE( pic16c5x )
+static int pic16C5x_execute(int cycles)
 {
-	pic16c5x_state *cpustate = get_safe_token(device);
-	UINT8 T0_in;
-
-	update_internalram_ptr(cpustate);
-
-	cpustate->icount = cycles;
+	int T0_in;
+	pic16C5x_icount = cycles;
 
 	do
 	{
 		if (PD == 0)						/* Sleep Mode */
 		{
-			cpustate->inst_cycles = 1;
-			debugger_instruction_hook(device, cpustate->PC);
+			inst_cycles = (1*CLK);
+			CALL_DEBUGGER(R.PC);
 			if (WDTE) {
-				pic16c5x_update_watchdog(cpustate, 1);
+				pic16C5x_update_watchdog(1*CLK);
 			}
 		}
 		else
 		{
-			cpustate->PREVPC = cpustate->PC;
+			R.PREVPC = R.PC;
 
-			debugger_instruction_hook(device, cpustate->PC);
+			CALL_DEBUGGER(R.PC);
 
-			cpustate->opcode.d = M_RDOP(cpustate->PC);
-			cpustate->PC++;
-			cpustate->PCL++;
+			R.opcode.d = M_RDOP(R.PC);
+			R.PC++;
+			R.PCL++;
 
-			if ((cpustate->opcode.w.l & 0xff0) != 0x000)	{	/* Do all opcodes except the 00? ones */
-				cpustate->inst_cycles = opcode_main[((cpustate->opcode.w.l >> 4) & 0xff)].cycles;
-				(*opcode_main[((cpustate->opcode.w.l >> 4) & 0xff)].function)(cpustate);
+			if ((R.opcode.w.l & 0xff0) != 0x000)	{	/* Do all opcodes except the 00? ones */
+				inst_cycles = cycles_main[((R.opcode.w.l >> 4) & 0xff)];
+				(*(opcode_main[((R.opcode.w.l >> 4) & 0xff)]))();
 			}
 			else {	/* Opcode 0x00? has many opcodes in its minor nibble */
-				cpustate->inst_cycles = opcode_00x[(cpustate->opcode.b.l & 0x1f)].cycles;
-				(*opcode_00x[(cpustate->opcode.b.l & 0x1f)].function)(cpustate);
+				inst_cycles = cycles_000_other[(R.opcode.b.l & 0x1f)];
+				(*(opcode_000_other[(R.opcode.b.l & 0x1f)]))();
 			}
 
 			if (T0CS) {						/* Count mode */
 				T0_in = S_T0_IN;
-				if (T0_in) T0_in = 1;
-				if (T0SE) {					/* Count falling edge T0 input */
-					if (FALLING_EDGE_T0) {
-						pic16c5x_update_timer(cpustate, 1);
+				if (T0SE) {					/* Count rising edge */
+					if (POSITIVE_EDGE_T0) {
+						pic16C5x_update_timer(1);
 					}
 				}
-				else {						/* Count rising edge T0 input */
-					if (RISING_EDGE_T0) {
-						pic16c5x_update_timer(cpustate, 1);
+				else {						/* Count falling edge */
+					if (NEGATIVE_EDGE_T0) {
+						pic16C5x_update_timer(1);
 					}
 				}
-				cpustate->old_T0 = T0_in;
+				old_T0 = T0_in;
 			}
 			else {							/* Timer mode */
-				if (cpustate->delay_timer) {
-					cpustate->delay_timer--;
+				if (delay_timer) {
+					delay_timer--;
 				}
 				else {
-					pic16c5x_update_timer(cpustate, cpustate->inst_cycles);
+					pic16C5x_update_timer((inst_cycles/CLK));
 				}
 			}
 			if (WDTE) {
-				pic16c5x_update_watchdog(cpustate, cpustate->inst_cycles);
+				pic16C5x_update_watchdog((inst_cycles/CLK));
 			}
 		}
 
-		cpustate->icount -= cpustate->inst_cycles;
+		pic16C5x_icount -= inst_cycles;
 
-	} while (cpustate->icount > 0);
+	} while (pic16C5x_icount>0);
 
-	return cycles - cpustate->icount;
+	return cycles - pic16C5x_icount;
 }
 
+
+/****************************************************************************
+ *  Get all registers in given buffer
+ ****************************************************************************/
+
+static void pic16C5x_get_context (void *dst)
+{
+	if( dst )
+		*(pic16C5x_Regs*)dst = R;
+}
+
+
+/****************************************************************************
+ *  Set all registers to given values
+ ****************************************************************************/
+
+static void pic16C5x_set_context (void *src)
+{
+	if (src)
+		R = *(pic16C5x_Regs*)src;
+}
 
 
 /**************************************************************************
  *  Generic set_info
  **************************************************************************/
 
-static CPU_SET_INFO( pic16c5x )
+static void pic16C5x_set_info(UINT32 state, cpuinfo *info)
 {
-	pic16c5x_state *cpustate = get_safe_token(device);
-
 	switch (state)
 	{
 		/* --- the following bits of info are set as 64-bit signed integers --- */
 		case CPUINFO_INT_PC:
-		case CPUINFO_INT_REGISTER + PIC16C5x_PC:		cpustate->PC = info->i; cpustate->PCL = info->i & 0xff ;break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_PC:		R.PC = info->i; R.PCL = info->i & 0xff ;break;
 		/* This is actually not a stack pointer, but the stack contents */
 		/* Stack is a 2 level First In Last Out stack */
 		case CPUINFO_INT_SP:
-		case CPUINFO_INT_REGISTER + PIC16C5x_STK1:		cpustate->STACK[1] = info->i;					break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_STK0:		cpustate->STACK[0] = info->i;					break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_W:			cpustate->W      = info->i;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_ALU:		cpustate->ALU    = info->i;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_STR:		cpustate->STATUS = info->i;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_OPT:		cpustate->OPTION = info->i & (T0CS_FLAG | T0SE_FLAG | PSA_FLAG | PS_REG);	break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_TMR0:		cpustate->TMR0   = info->i;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_WDT:		cpustate->WDT    = info->i;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_PSCL:		cpustate->prescaler = info->i;					break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_PRTA:		cpustate->PORTA  = info->i & 0x0f;				break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_PRTB:		cpustate->PORTB  = info->i;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_PRTC:		cpustate->PORTC  = info->i;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_FSR:		cpustate->FSR    = ((info->i & cpustate->picRAMmask) | (UINT8)(~cpustate->picRAMmask));	break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_STK1:		R.STACK[1] = info->i;					break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_STK0:		R.STACK[0] = info->i;					break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_W:		    R.W      = info->i;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_ALU:		R.ALU    = info->i;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_STR:		R.STATUS = info->i;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_OPT:		R.OPTION = info->i;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_TMR0:		R.TMR0   = info->i;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_WDT:		R.WDT    = info->i;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_PSCL:		R.prescaler = info->i;					break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_PRTA:		R.PORTA  = info->i;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_PRTB:		R.PORTB  = info->i;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_PRTC:		R.PORTC  = info->i;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_FSR:		R.FSR    = (info->i & picRAMmask);		break;
 	}
 }
 
@@ -994,108 +957,111 @@ static CPU_SET_INFO( pic16c5x )
  *  Generic get_info
  **************************************************************************/
 
-static CPU_GET_INFO( pic16c5x )
+static void pic16C5x_get_info(UINT32 state, cpuinfo *info)
 {
-	pic16c5x_state *cpustate = (device != NULL && device->token != NULL) ? get_safe_token(device) : NULL;
-
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(pic16c5x_state);	break;
-		case CPUINFO_INT_INPUT_LINES:					info->i = 1;						break;
-		case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;						break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_LITTLE;		break;
-		case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;						break;
-		case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 4;						break;
-		case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 2;						break;
-		case CPUINFO_INT_MAX_INSTRUCTION_BYTES:			info->i = 2;						break;
-		case CPUINFO_INT_MIN_CYCLES:					info->i = 1;						break;
-		case CPUINFO_INT_MAX_CYCLES:					info->i = 2;						break;
+		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(R);					break;
+		case CPUINFO_INT_INPUT_LINES:					info->i = 0;							break;
+		case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;							break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_LE;					break;
+		case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
+		case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 4;							break;
+		case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 2;							break;
+		case CPUINFO_INT_MAX_INSTRUCTION_BYTES:			info->i = 2;							break;
+		case CPUINFO_INT_MIN_CYCLES:					info->i = 1*CLK;						break;
+		case CPUINFO_INT_MAX_CYCLES:					info->i = 10*CLK;						break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:			info->i = 16;						break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM:			info->i = 9;						break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM:			info->i = -1;						break;
-		case CPUINFO_INT_DATABUS_WIDTH_DATA:			info->i = 8;						break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA:			info->i = 5;						break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_DATA:			info->i = 0;						break;
-		case CPUINFO_INT_DATABUS_WIDTH_IO:				info->i = 8;						break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_IO:				info->i = 5;						break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_IO:				info->i = 0;						break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 16;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 9;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = -1;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 8;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 5;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 8;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO: 		info->i = 5;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO: 		info->i = 0;					break;
 
-		case CPUINFO_INT_PREVIOUSPC:					info->i = cpustate->PREVPC;						break;
+		case CPUINFO_INT_PREVIOUSPC:					info->i = R.PREVPC;						break;
 
 		case CPUINFO_INT_PC:
-		case CPUINFO_INT_REGISTER + PIC16C5x_PC:		info->i = cpustate->PC;							break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_PC:		info->i = R.PC;							break;
 		/* This is actually not a stack pointer, but the stack contents */
 		case CPUINFO_INT_SP:
-		case CPUINFO_INT_REGISTER + PIC16C5x_STK1:		info->i = cpustate->STACK[1];					break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_STK0:		info->i = cpustate->STACK[0];					break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_W:			info->i = cpustate->W;							break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_ALU:		info->i = cpustate->ALU;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_STR:		info->i = cpustate->STATUS;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_OPT:		info->i = cpustate->OPTION;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_TMR0:		info->i = cpustate->TMR0;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_WDT:		info->i = cpustate->WDT;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_PSCL:		info->i = cpustate->prescaler;					break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_PRTA:		info->i = cpustate->PORTA;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_PRTB:		info->i = cpustate->PORTB;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_PRTC:		info->i = cpustate->PORTC;						break;
-		case CPUINFO_INT_REGISTER + PIC16C5x_FSR:		info->i = ((cpustate->FSR & cpustate->picRAMmask) | (UINT8)(~cpustate->picRAMmask));	break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_STK1:		info->i = R.STACK[1];					break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_STK0:		info->i = R.STACK[0];					break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_W:   		info->i = R.W;							break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_ALU: 		info->i = R.ALU;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_STR: 		info->i = R.STATUS;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_OPT: 		info->i = R.OPTION;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_TMR0:		info->i = R.TMR0;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_WDT: 		info->i = R.WDT;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_PSCL:		info->i = R.prescaler;					break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_PRTA:		info->i = R.PORTA;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_PRTB:		info->i = R.PORTB;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_PRTC:		info->i = R.PORTC;						break;
+		case CPUINFO_INT_REGISTER + PIC16C5x_FSR: 		info->i = (R.FSR & picRAMmask);			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(pic16c5x);	break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(pic16c5x);			break;
-		case CPUINFO_FCT_RESET:							/* set per-CPU */								break;
-		case CPUINFO_FCT_EXIT:							info->exit = CPU_EXIT_NAME(pic16c5x);			break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(pic16c5x);		break;
-		case CPUINFO_FCT_BURN:							info->burn = NULL;								break;
-		case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(pic16c5x);	break;
-		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cpustate->icount;				break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = pic16C5x_set_info;		break;
+		case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = pic16C5x_get_context; break;
+		case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = pic16C5x_set_context; break;
+		case CPUINFO_PTR_INIT:							info->init = pic16C5x_init;				break;
+		case CPUINFO_PTR_RESET:							/* set per-CPU */						break;
+		case CPUINFO_PTR_EXIT:							info->exit = pic16C5x_exit;				break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = pic16C5x_execute;		break;
+		case CPUINFO_PTR_BURN:							info->burn = NULL;						break;
+#ifdef ENABLE_DEBUGGER
+		case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = pic16C5x_dasm;		break;
+#endif /* ENABLE_DEBUGGER */
+		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &pic16C5x_icount;		break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PIC16C5x");					break;
-		case DEVINFO_STR_FAMILY:						strcpy(info->s, "Microchip");					break;
-		case DEVINFO_STR_VERSION:						strcpy(info->s, "1.14");						break;
-		case DEVINFO_STR_SOURCE_FILE:					strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:						strcpy(info->s, "Copyright Tony La Porta");		break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PIC16C5x");			break;
+		case CPUINFO_STR_CORE_FAMILY:					strcpy(info->s, "Microchip");			break;
+		case CPUINFO_STR_CORE_VERSION:					strcpy(info->s, "1.12");				break;
+		case CPUINFO_STR_CORE_FILE:						strcpy(info->s, __FILE__);				break;
+		case CPUINFO_STR_CORE_CREDITS:					strcpy(info->s, "Copyright Tony La Porta"); break;
 
 		case CPUINFO_STR_FLAGS:
 			sprintf(info->s, "%01x%c%c%c%c%c %c%c%c%03x",
-				(cpustate->STATUS & 0xe0) >> 5,
-				cpustate->STATUS & 0x10 ? '.':'O',		/* WDT Overflow */
-				cpustate->STATUS & 0x08 ? 'P':'D',		/* Power/Down */
-				cpustate->STATUS & 0x04 ? 'Z':'.',		/* Zero */
-				cpustate->STATUS & 0x02 ? 'c':'b',		/* Nibble Carry/Borrow */
-				cpustate->STATUS & 0x01 ? 'C':'B',		/* Carry/Borrow */
+				(R.STATUS & 0xe0) >> 5,
+				R.STATUS & 0x10 ? '.':'O',		/* WDT Overflow */
+				R.STATUS & 0x08 ? 'P':'D',		/* Power/Down */
+				R.STATUS & 0x04 ? 'Z':'.',		/* Zero */
+				R.STATUS & 0x02 ? 'c':'b',		/* Nibble Carry/Borrow */
+				R.STATUS & 0x01 ? 'C':'B',		/* Carry/Borrow */
 
-				cpustate->OPTION & 0x20 ? 'C':'T',		/* Counter/Timer */
-				cpustate->OPTION & 0x10 ? 'N':'P',		/* Negative/Positive */
-				cpustate->OPTION & 0x08 ? 'W':'T',		/* WatchDog/Timer */
-				cpustate->OPTION & 0x08 ? (1<<(cpustate->OPTION&7)) : (2<<(cpustate->OPTION&7)) );
+				R.OPTION & 0x20 ? 'C':'T',		/* Counter/Timer */
+				R.OPTION & 0x10 ? 'N':'P',		/* Negative/Positive */
+				R.OPTION & 0x08 ? 'W':'T',		/* WatchDog/Timer */
+				R.OPTION & 0x08 ? (1<<(R.OPTION&7)) : (2<<(R.OPTION&7)) );
 			break;
 
-		case CPUINFO_STR_REGISTER + PIC16C5x_PC:		sprintf(info->s, "PC:%03X",   cpustate->PC);				break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_W:			sprintf(info->s, "W:%02X",    cpustate->W);					break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_ALU:		sprintf(info->s, "ALU:%02X",  cpustate->ALU);				break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_STR:		sprintf(info->s, "STR:%02X",  cpustate->STATUS);			break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_TMR0:		sprintf(info->s, "TMR:%02X",  cpustate->TMR0);				break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_WDT:		sprintf(info->s, "WDT:%04X",  cpustate->WDT);				break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_OPT:		sprintf(info->s, "OPT:%02X",  cpustate->OPTION);			break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_STK0:		sprintf(info->s, "STK0:%03X", cpustate->STACK[0]);			break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_STK1:		sprintf(info->s, "STK1:%03X", cpustate->STACK[1]);			break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_PRTA:		sprintf(info->s, "PRTA:%01X", ((cpustate->PORTA) & 0x0f));	break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_PRTB:		sprintf(info->s, "PRTB:%02X", cpustate->PORTB);				break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_PRTC:		sprintf(info->s, "PRTC:%02X", cpustate->PORTC);				break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_TRSA:		sprintf(info->s, "TRSA:%01X", ((cpustate->TRISA) & 0x0f));	break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_TRSB:		sprintf(info->s, "TRSB:%02X", cpustate->TRISB);				break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_TRSC:		sprintf(info->s, "TRSC:%02X", cpustate->TRISC);				break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_FSR:		sprintf(info->s, "FSR:%02X",  ((cpustate->FSR) & cpustate->picRAMmask) | (UINT8)(~cpustate->picRAMmask));	break;
-		case CPUINFO_STR_REGISTER + PIC16C5x_PSCL:		sprintf(info->s, "PSCL:%c%02X", ((cpustate->OPTION & 0x08) ? 'W':'T'), cpustate->prescaler);	break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_PC:   		sprintf(info->s, "PC:%03X",   R.PC); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_W:    		sprintf(info->s, "W:%02X",    R.W); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_ALU:  		sprintf(info->s, "ALU:%02X",  R.ALU); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_STR:  		sprintf(info->s, "STR:%02X",  R.STATUS); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_TMR0: 		sprintf(info->s, "TMR:%02X",  R.TMR0); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_WDT:  		sprintf(info->s, "WDT:%04X",  R.WDT); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_OPT:  		sprintf(info->s, "OPT:%02X",  R.OPTION); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_STK0: 		sprintf(info->s, "STK0:%03X", R.STACK[0]); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_STK1: 		sprintf(info->s, "STK1:%03X", R.STACK[1]); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_PRTA: 		sprintf(info->s, "PRTA:%01X", ((R.PORTA) & 0xf)); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_PRTB: 		sprintf(info->s, "PRTB:%02X", R.PORTB); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_PRTC: 		sprintf(info->s, "PRTC:%02X", R.PORTC); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_TRSA: 		sprintf(info->s, "TRSA:%01X", ((R.TRISA) & 0xf)); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_TRSB: 		sprintf(info->s, "TRSB:%02X", R.TRISB); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_TRSC: 		sprintf(info->s, "TRSC:%02X", R.TRISC); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_FSR:  		sprintf(info->s, "FSR:%02X",  ((R.FSR) & picRAMmask)); break;
+		case CPUINFO_STR_REGISTER + PIC16C5x_PSCL: 		sprintf(info->s, "PSCL:%c%02X", ((R.OPTION & 0x08) ? 'W':'T'), R.prescaler); break;
 	}
 }
 
 
 
+#if (HAS_PIC16C54)
 /****************************************************************************
  *  Internal Memory Map
  ****************************************************************************/
@@ -1105,9 +1071,7 @@ static ADDRESS_MAP_START( pic16c54_rom, ADDRESS_SPACE_PROGRAM, 16 )
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( pic16c54_ram, ADDRESS_SPACE_DATA, 8 )
-	AM_RANGE(0x00, 0x07) AM_RAM
-	AM_RANGE(0x08, 0x0f) AM_RAM
-	AM_RANGE(0x10, 0x1f) AM_RAM
+	AM_RANGE(0x00, 0x1f) AM_RAM
 ADDRESS_MAP_END
 
 
@@ -1115,18 +1079,15 @@ ADDRESS_MAP_END
  *  PIC16C54 Reset
  ****************************************************************************/
 
-static CPU_RESET( pic16c54 )
+static void pic16C54_reset(void)
 {
-	pic16c5x_state *cpustate = get_safe_token(device);
-
-	update_internalram_ptr(cpustate);
-
-	cpustate->picmodel = 0x16C54;
-	cpustate->picRAMmask = 0x1f;
-	cpustate->reset_vector = 0x1ff;
-	pic16c5x_reset_regs(cpustate);
-	CLR(cpustate->STATUS, PA_REG);
-	SET(cpustate->STATUS, (TO_FLAG | PD_FLAG));
+	picmodel = 0x16C54;
+	picRAMmask = 0x1f;
+	pic16C5x_reset_vector = 0x1ff;
+	pic16C5x_reset_regs();
+	R.STATUS = 0x00;
+	SET(TO_FLAG);
+	SET(PD_FLAG);
 }
 
 
@@ -1134,26 +1095,25 @@ static CPU_RESET( pic16c54 )
  *  CPU-specific get_info
  **************************************************************************/
 
-CPU_GET_INFO( pic16c54 )
+void pic16C54_get_info(UINT32 state, cpuinfo *info)
 {
 	switch (state)
 	{
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM:			info->i = 9;							break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA:			info->i = 5;							break;
-
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(pic16c54);					break;
-		case CPUINFO_PTR_INTERNAL_MEMORY_MAP_PROGRAM:	info->internal_map16 = ADDRESS_MAP_NAME(pic16c54_rom);	break;
-		case CPUINFO_PTR_INTERNAL_MEMORY_MAP_DATA:		info->internal_map8 = ADDRESS_MAP_NAME(pic16c54_ram);	break;
+		case CPUINFO_PTR_RESET:							info->reset = pic16C54_reset;			break;
+		case CPUINFO_PTR_INTERNAL_MEMORY_MAP + ADDRESS_SPACE_PROGRAM:	info->internal_map16 = address_map_pic16c54_rom; break;
+		case CPUINFO_PTR_INTERNAL_MEMORY_MAP + ADDRESS_SPACE_DATA:		info->internal_map8 = address_map_pic16c54_ram; break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PIC16C54");			break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PIC16C54");			break;
 
-		default:										CPU_GET_INFO_CALL(pic16c5x);			break;
+		default:										pic16C5x_get_info(state, info);			break;
 	}
 }
+#endif
 
 
+#if (HAS_PIC16C55)
 /****************************************************************************
  *  Internal Memory Map
  ****************************************************************************/
@@ -1163,9 +1123,7 @@ static ADDRESS_MAP_START( pic16c55_rom, ADDRESS_SPACE_PROGRAM, 16 )
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( pic16c55_ram, ADDRESS_SPACE_DATA, 8 )
-	AM_RANGE(0x00, 0x07) AM_RAM
-	AM_RANGE(0x08, 0x0f) AM_RAM
-	AM_RANGE(0x10, 0x1f) AM_RAM
+	AM_RANGE(0x00, 0x1f) AM_RAM
 ADDRESS_MAP_END
 
 
@@ -1173,18 +1131,15 @@ ADDRESS_MAP_END
  *  PIC16C55 Reset
  ****************************************************************************/
 
-static CPU_RESET( pic16c55 )
+static void pic16C55_reset(void)
 {
-	pic16c5x_state *cpustate = get_safe_token(device);
-
-	update_internalram_ptr(cpustate);
-
-	cpustate->picmodel = 0x16C55;
-	cpustate->picRAMmask = 0x1f;
-	cpustate->reset_vector = 0x1ff;
-	pic16c5x_reset_regs(cpustate);
-	CLR(cpustate->STATUS, PA_REG);
-	SET(cpustate->STATUS, (TO_FLAG | PD_FLAG));
+	picmodel = 0x16C55;
+	picRAMmask = 0x1f;
+	pic16C5x_reset_vector = 0x1ff;
+	pic16C5x_reset_regs();
+	R.STATUS = 0x00;
+	SET(TO_FLAG);
+	SET(PD_FLAG);
 }
 
 
@@ -1192,26 +1147,25 @@ static CPU_RESET( pic16c55 )
  *  CPU-specific get_info
  **************************************************************************/
 
-CPU_GET_INFO( pic16c55 )
+void pic16C55_get_info(UINT32 state, cpuinfo *info)
 {
 	switch (state)
 	{
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM:			info->i = 9;							break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA:			info->i = 5;							break;
-
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(pic16c55);					break;
-		case CPUINFO_PTR_INTERNAL_MEMORY_MAP_PROGRAM:	info->internal_map16 = ADDRESS_MAP_NAME(pic16c55_rom);	break;
-		case CPUINFO_PTR_INTERNAL_MEMORY_MAP_DATA:		info->internal_map8 = ADDRESS_MAP_NAME(pic16c55_ram);	break;
+		case CPUINFO_PTR_RESET:							info->reset = pic16C55_reset;			break;
+		case CPUINFO_PTR_INTERNAL_MEMORY_MAP + ADDRESS_SPACE_PROGRAM:	info->internal_map16 = address_map_pic16c55_rom; break;
+		case CPUINFO_PTR_INTERNAL_MEMORY_MAP + ADDRESS_SPACE_DATA:		info->internal_map8 = address_map_pic16c55_ram; break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PIC16C55");			break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PIC16C55");			break;
 
-		default:										CPU_GET_INFO_CALL(pic16c5x);			break;
+		default:										pic16C5x_get_info(state, info);			break;
 	}
 }
+#endif
 
 
+#if (HAS_PIC16C56)
 /****************************************************************************
  *  Internal Memory Map
  ****************************************************************************/
@@ -1221,9 +1175,7 @@ static ADDRESS_MAP_START( pic16c56_rom, ADDRESS_SPACE_PROGRAM, 16 )
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( pic16c56_ram, ADDRESS_SPACE_DATA, 8 )
-	AM_RANGE(0x00, 0x07) AM_RAM
-	AM_RANGE(0x08, 0x0f) AM_RAM
-	AM_RANGE(0x10, 0x1f) AM_RAM
+	AM_RANGE(0x00, 0x1f) AM_RAM
 ADDRESS_MAP_END
 
 
@@ -1231,18 +1183,15 @@ ADDRESS_MAP_END
  *  PIC16C56 Reset
  ****************************************************************************/
 
-static CPU_RESET( pic16c56 )
+static void pic16C56_reset(void)
 {
-	pic16c5x_state *cpustate = get_safe_token(device);
-
-	update_internalram_ptr(cpustate);
-
-	cpustate->picmodel = 0x16C56;
-	cpustate->picRAMmask = 0x1f;
-	cpustate->reset_vector = 0x3ff;
-	pic16c5x_reset_regs(cpustate);
-	CLR(cpustate->STATUS, PA_REG);
-	SET(cpustate->STATUS, (TO_FLAG | PD_FLAG));
+	picmodel = 0x16C56;
+	picRAMmask = 0x1f;
+	pic16C5x_reset_vector = 0x3ff;
+	pic16C5x_reset_regs();
+	R.STATUS = 0x00;
+	SET(TO_FLAG);
+	SET(PD_FLAG);
 }
 
 
@@ -1250,26 +1199,27 @@ static CPU_RESET( pic16c56 )
  *  CPU-specific get_info
  **************************************************************************/
 
-CPU_GET_INFO( pic16c56 )
+void pic16C56_get_info(UINT32 state, cpuinfo *info)
 {
 	switch (state)
 	{
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM:			info->i = 10;							break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA:			info->i = 5;							break;
-
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(pic16c56);					break;
-		case CPUINFO_PTR_INTERNAL_MEMORY_MAP_PROGRAM:	info->internal_map16 = ADDRESS_MAP_NAME(pic16c56_rom);	break;
-		case CPUINFO_PTR_INTERNAL_MEMORY_MAP_DATA:		info->internal_map8 = ADDRESS_MAP_NAME(pic16c56_ram);	break;
+		case CPUINFO_PTR_RESET:							info->reset = pic16C56_reset;			break;
+		case CPUINFO_PTR_INTERNAL_MEMORY_MAP + ADDRESS_SPACE_PROGRAM:	info->internal_map16 = address_map_pic16c56_rom; break;
+		case CPUINFO_PTR_INTERNAL_MEMORY_MAP + ADDRESS_SPACE_DATA:		info->internal_map8 = address_map_pic16c56_ram; break;
+
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 10;					break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PIC16C56");			break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PIC16C56");			break;
 
-		default:										CPU_GET_INFO_CALL(pic16c5x);			break;
+		default:										pic16C5x_get_info(state, info);			break;
 	}
 }
+#endif
 
 
+#if (HAS_PIC16C57)
 /****************************************************************************
  *  Internal Memory Map
  ****************************************************************************/
@@ -1279,9 +1229,7 @@ static ADDRESS_MAP_START( pic16c57_rom, ADDRESS_SPACE_PROGRAM, 16 )
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( pic16c57_ram, ADDRESS_SPACE_DATA, 8 )
-	AM_RANGE(0x00, 0x07) AM_RAM AM_MIRROR(0x60)
-	AM_RANGE(0x08, 0x0f) AM_RAM AM_MIRROR(0x60)
-	AM_RANGE(0x10, 0x1f) AM_RAM
+	AM_RANGE(0x00, 0x1f) AM_RAM
 	AM_RANGE(0x30, 0x3f) AM_RAM
 	AM_RANGE(0x50, 0x5f) AM_RAM
 	AM_RANGE(0x70, 0x7f) AM_RAM
@@ -1292,18 +1240,15 @@ ADDRESS_MAP_END
  *  PIC16C57 Reset
  ****************************************************************************/
 
-static CPU_RESET( pic16c57 )
+static void pic16C57_reset(void)
 {
-	pic16c5x_state *cpustate = get_safe_token(device);
-
-	update_internalram_ptr(cpustate);
-
-	cpustate->picmodel = 0x16C57;
-	cpustate->picRAMmask = 0x7f;
-	cpustate->reset_vector = 0x7ff;
-	pic16c5x_reset_regs(cpustate);
-	CLR(cpustate->STATUS, PA_REG);
-	SET(cpustate->STATUS, (TO_FLAG | PD_FLAG));
+	picmodel = 0x16C57;
+	picRAMmask = 0x7f;
+	pic16C5x_reset_vector = 0x7ff;
+	pic16C5x_reset_regs();
+	R.STATUS = 0x00;
+	SET(TO_FLAG);
+	SET(PD_FLAG);
 }
 
 
@@ -1311,25 +1256,28 @@ static CPU_RESET( pic16c57 )
  *  CPU-specific get_info
  **************************************************************************/
 
-CPU_GET_INFO( pic16c57 )
+void pic16C57_get_info(UINT32 state, cpuinfo *info)
 {
 	switch (state)
 	{
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 11;									break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 7;									break;
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(pic16c57);					break;
-		case CPUINFO_PTR_INTERNAL_MEMORY_MAP_PROGRAM:	info->internal_map16 = ADDRESS_MAP_NAME(pic16c57_rom);	break;
-		case CPUINFO_PTR_INTERNAL_MEMORY_MAP_DATA:		info->internal_map8 = ADDRESS_MAP_NAME(pic16c57_ram);	break;
+		case CPUINFO_PTR_RESET:							info->reset = pic16C57_reset;			break;
+		case CPUINFO_PTR_INTERNAL_MEMORY_MAP + ADDRESS_SPACE_PROGRAM:	info->internal_map16 = address_map_pic16c57_rom; break;
+		case CPUINFO_PTR_INTERNAL_MEMORY_MAP + ADDRESS_SPACE_DATA:		info->internal_map8 = address_map_pic16c57_ram; break;
+
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 11;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 7;					break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PIC16C57");			break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PIC16C57");			break;
 
-		default:										CPU_GET_INFO_CALL(pic16c5x);			break;
+		default:										pic16C5x_get_info(state, info);			break;
 	}
 }
+#endif
 
 
+#if (HAS_PIC16C58)
 /****************************************************************************
  *  Internal Memory Map
  ****************************************************************************/
@@ -1339,9 +1287,7 @@ static ADDRESS_MAP_START( pic16c58_rom, ADDRESS_SPACE_PROGRAM, 16 )
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( pic16c58_ram, ADDRESS_SPACE_DATA, 8 )
-	AM_RANGE(0x00, 0x07) AM_RAM AM_MIRROR(0x60)
-	AM_RANGE(0x08, 0x0f) AM_RAM AM_MIRROR(0x60)
-	AM_RANGE(0x10, 0x1f) AM_RAM
+	AM_RANGE(0x00, 0x1f) AM_RAM
 	AM_RANGE(0x30, 0x3f) AM_RAM
 	AM_RANGE(0x50, 0x5f) AM_RAM
 	AM_RANGE(0x70, 0x7f) AM_RAM
@@ -1352,18 +1298,15 @@ ADDRESS_MAP_END
  *  PIC16C58 Reset
  ****************************************************************************/
 
-static CPU_RESET( pic16c58 )
+static void pic16C58_reset(void)
 {
-	pic16c5x_state *cpustate = get_safe_token(device);
-
-	update_internalram_ptr(cpustate);
-
-	cpustate->picmodel = 0x16C58;
-	cpustate->picRAMmask = 0x7f;
-	cpustate->reset_vector = 0x7ff;
-	pic16c5x_reset_regs(cpustate);
-	CLR(cpustate->STATUS, PA_REG);
-	SET(cpustate->STATUS, (TO_FLAG | PD_FLAG));
+	picmodel = 0x16C58;
+	picRAMmask = 0x7f;
+	pic16C5x_reset_vector = 0x7ff;
+	pic16C5x_reset_regs();
+	R.STATUS = 0x00;
+	SET(TO_FLAG);
+	SET(PD_FLAG);
 }
 
 
@@ -1371,20 +1314,22 @@ static CPU_RESET( pic16c58 )
  *  CPU-specific get_info
  **************************************************************************/
 
-CPU_GET_INFO( pic16c58 )
+void pic16C58_get_info(UINT32 state, cpuinfo *info)
 {
 	switch (state)
 	{
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 11;								break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 7;								break;
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(pic16c58);					break;
-		case CPUINFO_PTR_INTERNAL_MEMORY_MAP_PROGRAM:	info->internal_map16 = ADDRESS_MAP_NAME(pic16c58_rom);	break;
-		case CPUINFO_PTR_INTERNAL_MEMORY_MAP_DATA:		info->internal_map8 = ADDRESS_MAP_NAME(pic16c58_ram);	break;
+		case CPUINFO_PTR_RESET:							info->reset = pic16C58_reset;			break;
+		case CPUINFO_PTR_INTERNAL_MEMORY_MAP + ADDRESS_SPACE_PROGRAM:	info->internal_map16 = address_map_pic16c58_rom; break;
+		case CPUINFO_PTR_INTERNAL_MEMORY_MAP + ADDRESS_SPACE_DATA:		info->internal_map8 = address_map_pic16c58_ram; break;
+
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 11;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 7;					break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "PIC16C58");			break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "PIC16C58");			break;
 
-		default:										CPU_GET_INFO_CALL(pic16c5x);			break;
+		default:										pic16C5x_get_info(state, info);			break;
 	}
 }
+#endif

@@ -47,22 +47,20 @@
 
 #define IDE_CONFIG_REGISTERS			0x10
 
-#define BANK(b, v) (((v) << 4) | (b))
+#define IDE_ADDR_CONFIG_UNK				0x034
+#define IDE_ADDR_CONFIG_REGISTER		0x038
+#define IDE_ADDR_CONFIG_DATA			0x03c
 
-#define IDE_BANK0_DATA					BANK(0, 0)
-#define IDE_BANK0_ERROR					BANK(0, 1)
-#define IDE_BANK0_SECTOR_COUNT			BANK(0, 2)
-#define IDE_BANK0_SECTOR_NUMBER			BANK(0, 3)
-#define IDE_BANK0_CYLINDER_LSB			BANK(0, 4)
-#define IDE_BANK0_CYLINDER_MSB			BANK(0, 5)
-#define IDE_BANK0_HEAD_NUMBER			BANK(0, 6)
-#define IDE_BANK0_STATUS_COMMAND		BANK(0, 7)
+#define IDE_ADDR_DATA					0x1f0
+#define IDE_ADDR_ERROR					0x1f1
+#define IDE_ADDR_SECTOR_COUNT			0x1f2
+#define IDE_ADDR_SECTOR_NUMBER			0x1f3
+#define IDE_ADDR_CYLINDER_LSB			0x1f4
+#define IDE_ADDR_CYLINDER_MSB			0x1f5
+#define IDE_ADDR_HEAD_NUMBER			0x1f6
+#define IDE_ADDR_STATUS_COMMAND			0x1f7
 
-#define IDE_BANK1_STATUS_CONTROL		BANK(1, 6)
-
-#define IDE_BANK2_CONFIG_UNK			BANK(2, 4)
-#define IDE_BANK2_CONFIG_REGISTER		BANK(2, 8)
-#define IDE_BANK2_CONFIG_DATA			BANK(2, 0xc)
+#define IDE_ADDR_STATUS_CONTROL			0x3f6
 
 #define IDE_COMMAND_READ_MULTIPLE		0x20
 #define IDE_COMMAND_READ_MULTIPLE_ONCE	0x21
@@ -81,9 +79,6 @@
 #define IDE_COMMAND_ATAPI_IDENTIFY		0xa1
 #define IDE_COMMAND_RECALIBRATE			0x10
 #define IDE_COMMAND_IDLE_IMMEDIATE		0xe1
-#define IDE_COMMAND_TAITO_GNET_UNLOCK_1 0xfe
-#define IDE_COMMAND_TAITO_GNET_UNLOCK_2 0xfc
-#define IDE_COMMAND_TAITO_GNET_UNLOCK_3 0x0f
 
 #define IDE_ERROR_NONE					0x00
 #define IDE_ERROR_DEFAULT				0x01
@@ -123,7 +118,7 @@ struct _ide_state
 	UINT8			verify_only;
 
 	UINT8			dma_active;
-	const address_space *dma_space;
+	UINT8			dma_cpu;
 	UINT8			dma_address_xor;
 	UINT8			dma_last_buffer;
 	offs_t			dma_address;
@@ -149,7 +144,6 @@ struct _ide_state
 	UINT8			config_register[IDE_CONFIG_REGISTERS];
 	UINT8			config_register_num;
 
-	chd_file       *handle;
 	hard_disk_file *disk;
 	emu_timer *		last_status_timer;
 	emu_timer *		reset_timer;
@@ -158,8 +152,6 @@ struct _ide_state
 	UINT8			user_password_enable;
 	const UINT8 *	master_password;
 	const UINT8 *	user_password;
-
-	UINT8			gnetreadlock;
 };
 
 
@@ -178,8 +170,8 @@ static TIMER_CALLBACK( read_sector_done_callback );
 static void read_first_sector(ide_state *ide);
 static void read_next_sector(ide_state *ide);
 
-static UINT32 ide_controller_read(const device_config *device, int bank, offs_t offset, int size);
-static void ide_controller_write(const device_config *device, int bank, offs_t offset, int size, UINT32 data);
+static UINT32 ide_controller_read(const device_config *device, offs_t offset, int size);
+static void ide_controller_write(const device_config *device, offs_t offset, int size, UINT32 data);
 
 
 
@@ -204,7 +196,7 @@ INLINE ide_state *get_safe_token(const device_config *device)
 
 INLINE void signal_interrupt(ide_state *ide)
 {
-	const ide_config *config = (const ide_config *)ide->device->inline_config;
+	const ide_config *config = ide->device->inline_config;
 
 	LOG(("IDE interrupt assert\n"));
 
@@ -218,7 +210,7 @@ INLINE void signal_interrupt(ide_state *ide)
 
 INLINE void clear_interrupt(ide_state *ide)
 {
-	const ide_config *config = (const ide_config *)ide->device->inline_config;
+	const ide_config *config = ide->device->inline_config;
 
 	LOG(("IDE interrupt clear\n"));
 
@@ -236,7 +228,7 @@ INLINE void clear_interrupt(ide_state *ide)
 
 static TIMER_CALLBACK( delayed_interrupt )
 {
-	ide_state *ide = (ide_state *)ptr;
+	ide_state *ide = ptr;
 	ide->status &= ~IDE_STATUS_BUSY;
 	signal_interrupt(ide);
 }
@@ -244,7 +236,7 @@ static TIMER_CALLBACK( delayed_interrupt )
 
 static TIMER_CALLBACK( delayed_interrupt_buffer_ready )
 {
-	ide_state *ide = (ide_state *)ptr;
+	ide_state *ide = ptr;
 	ide->status &= ~IDE_STATUS_BUSY;
 	ide->status |= IDE_STATUS_BUFFER_READY;
 	signal_interrupt(ide);
@@ -259,9 +251,9 @@ INLINE void signal_delayed_interrupt(ide_state *ide, attotime time, int buffer_r
 
 	/* set a timer */
 	if (buffer_ready)
-		timer_set(ide->device->machine, time, ide, 0, delayed_interrupt_buffer_ready);
+		timer_set(time, ide, 0, delayed_interrupt_buffer_ready);
 	else
-		timer_set(ide->device->machine, time, ide, 0, delayed_interrupt);
+		timer_set(time, ide, 0, delayed_interrupt);
 }
 
 
@@ -276,11 +268,6 @@ UINT8 *ide_get_features(const device_config *device)
 	return ide->features;
 }
 
-void ide_set_gnet_readlock(const device_config *device, const UINT8 onoff)
-{
-	ide_state *ide = get_safe_token(device);
-	ide->gnetreadlock = onoff;
-}
 
 void ide_set_master_password(const device_config *device, const UINT8 *password)
 {
@@ -302,7 +289,7 @@ void ide_set_user_password(const device_config *device, const UINT8 *password)
 
 static TIMER_CALLBACK( reset_callback )
 {
-	device_reset((const device_config *)ptr);
+	device_reset(ptr);
 }
 
 
@@ -431,19 +418,19 @@ static void swap_strncpy(UINT8 *dst, const char *src, int field_size_in_words)
 {
 	int i;
 
-	assert(strlen(src) <= (field_size_in_words*2));
-
-	for (i = 0; i < strlen(src); i++)
+	for (i = 0; i < field_size_in_words * 2 && src[i] != 0; i++)
 		dst[i ^ 1] = src[i];
 	for ( ; i < field_size_in_words * 2; i++)
 		dst[i ^ 1] = ' ';
 }
 
 
-static void ide_generate_features(ide_state *ide)
+static void ide_build_features(ide_state *ide)
 {
 	int total_sectors = ide->num_cylinders * ide->num_heads * ide->num_sectors;
 	int sectors_per_track = ide->num_heads * ide->num_sectors;
+
+	memset(ide->buffer, 0, IDE_DISK_SECTOR_SIZE);
 
 	/* basic geometry */
 	ide->features[ 0*2+0] = 0x5a;						/*  0: configuration bits */
@@ -597,12 +584,6 @@ static void ide_generate_features(ide_state *ide)
 }
 
 
-static void ide_build_features(ide_state *ide)
-{
-	memset(ide->features, 0, IDE_DISK_SECTOR_SIZE);
-	if (chd_get_metadata (ide->handle, HARD_DISK_IDENT_METADATA_TAG, 0, ide->features, IDE_DISK_SECTOR_SIZE, 0, 0, 0) != CHDERR_NONE)
-		ide_generate_features (ide);
-}
 
 /*************************************
  *
@@ -612,7 +593,7 @@ static void ide_build_features(ide_state *ide)
 
 static TIMER_CALLBACK( security_error_done )
 {
-	ide_state *ide = (ide_state *)ptr;
+	ide_state *ide = ptr;
 
 	/* clear error state */
 	ide->status &= ~IDE_STATUS_ERROR;
@@ -626,7 +607,7 @@ static void security_error(ide_state *ide)
 	ide->status &= ~IDE_STATUS_DRIVE_READY;
 
 	/* just set a timer and mark ourselves error */
-	timer_set(ide->device->machine, TIME_SECURITY_ERROR, ide, 0, security_error_done);
+	timer_set(TIME_SECURITY_ERROR, ide, 0, security_error_done);
 }
 
 
@@ -691,17 +672,17 @@ static void write_buffer_to_dma(ide_state *ide)
 			}
 
 			/* fetch the address */
-			ide->dma_address = memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor);
-			ide->dma_address |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 8;
-			ide->dma_address |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 16;
-			ide->dma_address |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 24;
+			ide->dma_address = cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor);
+			ide->dma_address |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 8;
+			ide->dma_address |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 16;
+			ide->dma_address |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 24;
 			ide->dma_address &= 0xfffffffe;
 
 			/* fetch the length */
-			ide->dma_bytes_left = memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor);
-			ide->dma_bytes_left |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 8;
-			ide->dma_bytes_left |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 16;
-			ide->dma_bytes_left |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 24;
+			ide->dma_bytes_left = cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor);
+			ide->dma_bytes_left |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 8;
+			ide->dma_bytes_left |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 16;
+			ide->dma_bytes_left |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 24;
 			ide->dma_last_buffer = (ide->dma_bytes_left >> 31) & 1;
 			ide->dma_bytes_left &= 0xfffe;
 			if (ide->dma_bytes_left == 0)
@@ -711,7 +692,7 @@ static void write_buffer_to_dma(ide_state *ide)
 		}
 
 		/* write the next byte */
-		memory_write_byte(ide->dma_space, ide->dma_address++, *data++);
+		cpunum_write_byte(ide->dma_cpu, ide->dma_address++, *data++);
 		ide->dma_bytes_left--;
 	}
 }
@@ -721,12 +702,6 @@ static void read_sector_done(ide_state *ide)
 {
 	int lba = lba_address(ide), count = 0;
 
-	/* GNET readlock check */
-	if (ide->gnetreadlock) {
-		ide->status &= ~IDE_STATUS_ERROR;
-		ide->status &= ~IDE_STATUS_BUSY;
-		return;
-	}
 	/* now do the read */
 	if (ide->disk)
 		count = hard_disk_read(ide->disk, lba, ide->buffer);
@@ -786,7 +761,7 @@ static void read_sector_done(ide_state *ide)
 
 static TIMER_CALLBACK( read_sector_done_callback )
 {
-	read_sector_done((ide_state *)ptr);
+	read_sector_done(ptr);
 }
 
 
@@ -807,10 +782,10 @@ static void read_first_sector(ide_state *ide)
 			seek_time = TIME_SEEK_MULTISECTOR;
 
 		ide->cur_lba = new_lba;
-		timer_set(ide->device->machine, seek_time, ide, 0, read_sector_done_callback);
+		timer_set(seek_time, ide, 0, read_sector_done_callback);
 	}
 	else
-		timer_set(ide->device->machine, TIME_PER_SECTOR, ide, 0, read_sector_done_callback);
+		timer_set(TIME_PER_SECTOR, ide, 0, read_sector_done_callback);
 }
 
 
@@ -826,11 +801,11 @@ static void read_next_sector(ide_state *ide)
 			read_sector_done(ide);
 		else
 			/* just set a timer */
-			timer_set(ide->device->machine, ATTOTIME_IN_USEC(1), ide, 0, read_sector_done_callback);
+			timer_set(ATTOTIME_IN_USEC(1), ide, 0, read_sector_done_callback);
 	}
 	else
 		/* just set a timer */
-		timer_set(ide->device->machine, TIME_PER_SECTOR, ide, 0, read_sector_done_callback);
+		timer_set(TIME_PER_SECTOR, ide, 0, read_sector_done_callback);
 }
 
 
@@ -863,13 +838,13 @@ static void continue_write(ide_state *ide)
 		else
 		{
 			/* set a timer to do the write */
-			timer_set(ide->device->machine, TIME_PER_SECTOR, ide, 0, write_sector_done_callback);
+			timer_set(TIME_PER_SECTOR, ide, 0, write_sector_done_callback);
 		}
 	}
 	else
 	{
 		/* set a timer to do the write */
-		timer_set(ide->device->machine, TIME_PER_SECTOR, ide, 0, write_sector_done_callback);
+		timer_set(TIME_PER_SECTOR, ide, 0, write_sector_done_callback);
 	}
 }
 
@@ -895,17 +870,17 @@ static void read_buffer_from_dma(ide_state *ide)
 			}
 
 			/* fetch the address */
-			ide->dma_address = memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor);
-			ide->dma_address |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 8;
-			ide->dma_address |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 16;
-			ide->dma_address |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 24;
+			ide->dma_address = cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor);
+			ide->dma_address |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 8;
+			ide->dma_address |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 16;
+			ide->dma_address |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 24;
 			ide->dma_address &= 0xfffffffe;
 
 			/* fetch the length */
-			ide->dma_bytes_left = memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor);
-			ide->dma_bytes_left |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 8;
-			ide->dma_bytes_left |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 16;
-			ide->dma_bytes_left |= memory_read_byte(ide->dma_space, ide->dma_descriptor++ ^ ide->dma_address_xor) << 24;
+			ide->dma_bytes_left = cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor);
+			ide->dma_bytes_left |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 8;
+			ide->dma_bytes_left |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 16;
+			ide->dma_bytes_left |= cpunum_read_byte(ide->dma_cpu, ide->dma_descriptor++ ^ ide->dma_address_xor) << 24;
 			ide->dma_last_buffer = (ide->dma_bytes_left >> 31) & 1;
 			ide->dma_bytes_left &= 0xfffe;
 			if (ide->dma_bytes_left == 0)
@@ -915,7 +890,7 @@ static void read_buffer_from_dma(ide_state *ide)
 		}
 
 		/* read the next byte */
-		*data++ = memory_read_byte(ide->dma_space, ide->dma_address++);
+		*data++ = cpunum_read_byte(ide->dma_cpu, ide->dma_address++);
 		ide->dma_bytes_left--;
 	}
 }
@@ -988,7 +963,7 @@ static void write_sector_done(ide_state *ide)
 
 static TIMER_CALLBACK( write_sector_done_callback )
 {
-	write_sector_done((ide_state *)ptr);
+	write_sector_done(ptr);
 }
 
 
@@ -1001,8 +976,6 @@ static TIMER_CALLBACK( write_sector_done_callback )
 
 static void handle_command(ide_state *ide, UINT8 command)
 {
-	UINT8 key[5];
-
 	/* implicitly clear interrupts here */
 	clear_interrupt(ide);
 
@@ -1185,47 +1158,9 @@ static void handle_command(ide_state *ide, UINT8 command)
 			signal_interrupt(ide);
 			break;
 
-		case IDE_COMMAND_TAITO_GNET_UNLOCK_1:
-			LOGPRINT(("IDE GNET Unlock 1\n"));
-
-			ide->sector_count = 1;
-			ide->status |= IDE_STATUS_DRIVE_READY;
-			ide->status &= ~IDE_STATUS_ERROR;
-			signal_interrupt(ide);
-			break;
-
-		case IDE_COMMAND_TAITO_GNET_UNLOCK_2:
-			LOGPRINT(("IDE GNET Unlock 2\n"));
-
-			/* reset the buffer */
-			ide->buffer_offset = 0;
-			ide->sectors_until_int = 0;
-			ide->dma_active = 0;
-
-			/* mark the buffer ready */
-			ide->status |= IDE_STATUS_BUFFER_READY;
-			signal_interrupt(ide);
-			break;
-
-		case IDE_COMMAND_TAITO_GNET_UNLOCK_3:
-			LOGPRINT(("IDE GNET Unlock 3\n"));
-
-			/* key check */
-			chd_get_metadata (ide->handle, HARD_DISK_KEY_METADATA_TAG, 0, key, 5, 0, 0, 0);
-			if ((ide->precomp_offset == key[0]) && (ide->sector_count == key[1]) && (ide->cur_sector == key[2]) && (ide->cur_cylinder == (((UINT16)key[4]<<8)|key[3])))
-			{
-				ide->gnetreadlock= 0;
-			}
-
-			/* update flags */
-			ide->status |= IDE_STATUS_DRIVE_READY;
-			ide->status &= ~IDE_STATUS_ERROR;
-			signal_interrupt(ide);
-			break;
-
 		default:
 			LOGPRINT(("IDE unknown command (%02X)\n", command));
-			debugger_break(ide->device->machine);
+			DEBUGGER_BREAK;
 			break;
 	}
 }
@@ -1238,33 +1173,33 @@ static void handle_command(ide_state *ide, UINT8 command)
  *
  *************************************/
 
-static UINT32 ide_controller_read(const device_config *device, int bank, offs_t offset, int size)
+static UINT32 ide_controller_read(const device_config *device, offs_t offset, int size)
 {
 	ide_state *ide = get_safe_token(device);
 	UINT32 result = 0;
 
 	/* logit */
-//  if (BANK(bank, offset) != IDE_BANK0_DATA && BANK(bank, offset) != IDE_BANK0_STATUS_COMMAND && BANK(bank, offset) != IDE_BANK1_STATUS_CONTROL)
-		LOG(("%s:IDE read at %d:%X, size=%d\n", cpuexec_describe_context(device->machine), bank, offset, size));
+//  if (offset != IDE_ADDR_DATA && offset != IDE_ADDR_STATUS_COMMAND && offset != IDE_ADDR_STATUS_CONTROL)
+		LOG(("%08X:IDE read at %03X, size=%d\n", activecpu_get_previouspc(), offset, size));
 
-	switch (BANK(bank, offset))
+	switch (offset)
 	{
 		/* unknown config register */
-		case IDE_BANK2_CONFIG_UNK:
+		case IDE_ADDR_CONFIG_UNK:
 			return ide->config_unknown;
 
 		/* active config register */
-		case IDE_BANK2_CONFIG_REGISTER:
+		case IDE_ADDR_CONFIG_REGISTER:
 			return ide->config_register_num;
 
 		/* data from active config register */
-		case IDE_BANK2_CONFIG_DATA:
+		case IDE_ADDR_CONFIG_DATA:
 			if (ide->config_register_num < IDE_CONFIG_REGISTERS)
 				return ide->config_register[ide->config_register_num];
 			return 0;
 
 		/* read data if there's data to be read */
-		case IDE_BANK0_DATA:
+		case IDE_ADDR_DATA:
 			if (ide->status & IDE_STATUS_BUFFER_READY)
 			{
 				/* fetch the correct amount of data */
@@ -1280,40 +1215,40 @@ static UINT32 ide_controller_read(const device_config *device, int bank, offs_t 
 				/* if we're at the end of the buffer, handle it */
 				if (ide->buffer_offset >= IDE_DISK_SECTOR_SIZE)
 				{
-					LOG(("%s:IDE completed PIO read\n", cpuexec_describe_context(device->machine)));
+					LOG(("%08X:IDE completed PIO read\n", activecpu_get_previouspc()));
 					continue_read(ide);
 				}
 			}
 			break;
 
 		/* return the current error */
-		case IDE_BANK0_ERROR:
+		case IDE_ADDR_ERROR:
 			return ide->error;
 
 		/* return the current sector count */
-		case IDE_BANK0_SECTOR_COUNT:
+		case IDE_ADDR_SECTOR_COUNT:
 			return ide->sector_count;
 
 		/* return the current sector */
-		case IDE_BANK0_SECTOR_NUMBER:
+		case IDE_ADDR_SECTOR_NUMBER:
 			return ide->cur_sector;
 
 		/* return the current cylinder LSB */
-		case IDE_BANK0_CYLINDER_LSB:
+		case IDE_ADDR_CYLINDER_LSB:
 			return ide->cur_cylinder & 0xff;
 
 		/* return the current cylinder MSB */
-		case IDE_BANK0_CYLINDER_MSB:
+		case IDE_ADDR_CYLINDER_MSB:
 			return ide->cur_cylinder >> 8;
 
 		/* return the current head */
-		case IDE_BANK0_HEAD_NUMBER:
+		case IDE_ADDR_HEAD_NUMBER:
 			return ide->cur_head_reg;
 
 		/* return the current status and clear any pending interrupts */
-		case IDE_BANK0_STATUS_COMMAND:
+		case IDE_ADDR_STATUS_COMMAND:
 		/* return the current status but don't clear interrupts */
-		case IDE_BANK1_STATUS_CONTROL:
+		case IDE_ADDR_STATUS_CONTROL:
 			result = ide->status;
 			if (attotime_compare(timer_timeelapsed(ide->last_status_timer), TIME_PER_ROTATION) > 0)
 			{
@@ -1322,16 +1257,19 @@ static UINT32 ide_controller_read(const device_config *device, int bank, offs_t 
 			}
 
 			/* clear interrutps only when reading the real status */
-			if (BANK(bank, offset) == IDE_BANK0_STATUS_COMMAND)
+			if (offset == IDE_ADDR_STATUS_COMMAND)
 			{
 				if (ide->interrupt_pending)
 					clear_interrupt(ide);
 			}
+
+			/* take a bit of time to speed up people who poll hard */
+			activecpu_adjust_icount(-100);
 			break;
 
 		/* log anything else */
 		default:
-			logerror("%s:unknown IDE read at %03X, size=%d\n", cpuexec_describe_context(device->machine), offset, size);
+			logerror("%08X:unknown IDE read at %03X, size=%d\n", activecpu_get_previouspc(), offset, size);
 			break;
 	}
 
@@ -1347,34 +1285,34 @@ static UINT32 ide_controller_read(const device_config *device, int bank, offs_t 
  *
  *************************************/
 
-static void ide_controller_write(const device_config *device, int bank, offs_t offset, int size, UINT32 data)
+static void ide_controller_write(const device_config *device, offs_t offset, int size, UINT32 data)
 {
 	ide_state *ide = get_safe_token(device);
 
 	/* logit */
-	if (BANK(bank, offset) != IDE_BANK0_DATA)
-		LOG(("%s:IDE write to %d:%X = %08X, size=%d\n", cpuexec_describe_context(device->machine), bank, offset, data, size));
-	//  fprintf(stderr, "ide write %03x %02x size=%d\n", offset, data, size);
-	switch (BANK(bank, offset))
+	if (offset != IDE_ADDR_DATA)
+		LOG(("%08X:IDE write to %03X = %08X, size=%d\n", activecpu_get_previouspc(), offset, data, size));
+
+	switch (offset)
 	{
 		/* unknown config register */
-		case IDE_BANK2_CONFIG_UNK:
+		case IDE_ADDR_CONFIG_UNK:
 			ide->config_unknown = data;
 			break;
 
 		/* active config register */
-		case IDE_BANK2_CONFIG_REGISTER:
+		case IDE_ADDR_CONFIG_REGISTER:
 			ide->config_register_num = data;
 			break;
 
 		/* data from active config register */
-		case IDE_BANK2_CONFIG_DATA:
+		case IDE_ADDR_CONFIG_DATA:
 			if (ide->config_register_num < IDE_CONFIG_REGISTERS)
 				ide->config_register[ide->config_register_num] = data;
 			break;
 
 		/* write data */
-		case IDE_BANK0_DATA:
+		case IDE_ADDR_DATA:
 			if (ide->status & IDE_STATUS_BUFFER_READY)
 			{
 				/* store the correct amount of data */
@@ -1390,8 +1328,10 @@ static void ide_controller_write(const device_config *device, int bank, offs_t o
 				/* if we're at the end of the buffer, handle it */
 				if (ide->buffer_offset >= IDE_DISK_SECTOR_SIZE)
 				{
-					LOG(("%s:IDE completed PIO write\n", cpuexec_describe_context(device->machine)));
-					if (ide->command == IDE_COMMAND_SECURITY_UNLOCK)
+					LOG(("%08X:IDE completed PIO write\n", activecpu_get_previouspc()));
+					if (ide->command != IDE_COMMAND_SECURITY_UNLOCK)
+						continue_write(ide);
+					else
 					{
 						if (ide->user_password_enable && memcmp(ide->buffer, ide->user_password, 2 + 32) == 0)
 						{
@@ -1403,7 +1343,7 @@ static void ide_controller_write(const device_config *device, int bank, offs_t o
 							LOGPRINT(("IDE Unlocked master password\n"));
 							ide->master_password_enable = 0;
 						}
-						if (PRINTF_IDE_PASSWORD)
+#if PRINTF_IDE_PASSWORD
 						{
 							int i;
 
@@ -1417,8 +1357,9 @@ static void ide_controller_write(const device_config *device, int bank, offs_t o
 							}
 							mame_printf_debug("\n");
 						}
+#endif
 
-						/* clear the busy and error flags */
+						/* clear the busy adn error flags */
 						ide->status &= ~IDE_STATUS_ERROR;
 						ide->status &= ~IDE_STATUS_BUSY;
 						ide->status &= ~IDE_STATUS_BUFFER_READY;
@@ -1428,58 +1369,37 @@ static void ide_controller_write(const device_config *device, int bank, offs_t o
 						else
 							ide->status |= IDE_STATUS_DRIVE_READY;
 					}
-					else if (ide->command == IDE_COMMAND_TAITO_GNET_UNLOCK_2)
-					{
-						UINT8 key[5] = { 0, 0, 0, 0, 0 };
-						int i, bad = 0;
-						chd_get_metadata (ide->handle, HARD_DISK_KEY_METADATA_TAG, 0, key, 5, 0, 0, 0);
-
-						for (i=0; !bad && i<512; i++)
-							bad = ((i < 2 || i >= 7) && ide->buffer[i]) || ((i >= 2 && i < 7) && ide->buffer[i] != key[i-2]);
-
-						ide->status &= ~IDE_STATUS_BUSY;
-						ide->status &= ~IDE_STATUS_BUFFER_READY;
-						if (bad)
-							ide->status |= IDE_STATUS_ERROR;
-						else {
-							ide->status &= ~IDE_STATUS_ERROR;
-							ide->gnetreadlock= 0;
-						}
-					}
-					else
-						continue_write(ide);
-
 				}
 			}
 			break;
 
 		/* precompensation offset?? */
-		case IDE_BANK0_ERROR:
+		case IDE_ADDR_ERROR:
 			ide->precomp_offset = data;
 			break;
 
 		/* sector count */
-		case IDE_BANK0_SECTOR_COUNT:
+		case IDE_ADDR_SECTOR_COUNT:
 			ide->sector_count = data ? data : 256;
 			break;
 
 		/* current sector */
-		case IDE_BANK0_SECTOR_NUMBER:
+		case IDE_ADDR_SECTOR_NUMBER:
 			ide->cur_sector = data;
 			break;
 
 		/* current cylinder LSB */
-		case IDE_BANK0_CYLINDER_LSB:
+		case IDE_ADDR_CYLINDER_LSB:
 			ide->cur_cylinder = (ide->cur_cylinder & 0xff00) | (data & 0xff);
 			break;
 
 		/* current cylinder MSB */
-		case IDE_BANK0_CYLINDER_MSB:
+		case IDE_ADDR_CYLINDER_MSB:
 			ide->cur_cylinder = (ide->cur_cylinder & 0x00ff) | ((data & 0xff) << 8);
 			break;
 
 		/* current head */
-		case IDE_BANK0_HEAD_NUMBER:
+		case IDE_ADDR_HEAD_NUMBER:
 			ide->cur_head = data & 0x0f;
 			ide->cur_head_reg = data;
 			// drive index = data & 0x10
@@ -1487,12 +1407,12 @@ static void ide_controller_write(const device_config *device, int bank, offs_t o
 			break;
 
 		/* command */
-		case IDE_BANK0_STATUS_COMMAND:
+		case IDE_ADDR_STATUS_COMMAND:
 			handle_command(ide, data);
 			break;
 
 		/* adapter control */
-		case IDE_BANK1_STATUS_CONTROL:
+		case IDE_ADDR_STATUS_CONTROL:
 			ide->adapter_control = data;
 
 			/* handle controller reset */
@@ -1519,7 +1439,7 @@ static UINT32 ide_bus_master_read(const device_config *device, offs_t offset, in
 {
 	ide_state *ide = get_safe_token(device);
 
-	LOG(("%s:ide_bus_master_read(%d, %d)\n", cpuexec_describe_context(device->machine), offset, size));
+	LOG(("%08X:ide_bus_master_read(%d, %d)\n", activecpu_get_previouspc(), offset, size));
 
 	/* command register */
 	if (offset == 0)
@@ -1548,7 +1468,7 @@ static void ide_bus_master_write(const device_config *device, offs_t offset, int
 {
 	ide_state *ide = get_safe_token(device);
 
-	LOG(("%s:ide_bus_master_write(%d, %d, %08X)\n", cpuexec_describe_context(device->machine), offset, size, data));
+	LOG(("%08X:ide_bus_master_write(%d, %d, %08X)\n", activecpu_get_previouspc(), offset, size, data));
 
 	/* command register */
 	if (offset == 0)
@@ -1567,6 +1487,8 @@ static void ide_bus_master_write(const device_config *device, offs_t offset, int
 			ide->dma_bytes_left = 0;
 			ide->dma_last_buffer = 0;
 			ide->dma_descriptor = ide->bus_master_descriptor;
+			ide->dma_cpu = cpu_getactivecpu();
+			ide->dma_address_xor = (activecpu_endianness() == CPU_IS_LE) ? 0 : 3;
 
 			/* if we're going live, start the pending read/write */
 			if (ide->dma_active)
@@ -1621,7 +1543,8 @@ static void ide_bus_master_write(const device_config *device, offs_t offset, int
 */
 int ide_bus_r(const device_config *device, int select, int offset)
 {
-	return ide_controller_read(device, select ? 1 : 0, offset, select == 0 && offset == 0 ? 2 : 1);
+	offset += select ? 0x3f0 : 0x1f0;
+	return ide_controller_read(device, offset, (offset == 0x1f0) ? 2 : 1);
 }
 
 /*
@@ -1635,31 +1558,21 @@ int ide_bus_r(const device_config *device, int select, int offset)
 */
 void ide_bus_w(const device_config *device, int select, int offset, int data)
 {
-	if (select == 0 && offset == 0)
-		ide_controller_write(device, 0, 0, 2, data);
+	offset += select ? 0x3f0 : 0x1f0;
+	if (offset == 0x1f0)
+		ide_controller_write(device, offset, 2, data);
 	else
-		ide_controller_write(device, select ? 1 : 0, offset, 1, data & 0xff);
+		ide_controller_write(device, offset, 1, data & 0xff);
 }
 
-UINT32 ide_controller_r(const device_config *device, int reg, int size)
+int ide_controller_r(const device_config *device, int reg)
 {
-	if (reg >= 0x1f0 && reg < 0x1f8)
-		return ide_controller_read(device, 0, reg & 7, size);
-	if (reg >= 0x3f0 && reg < 0x3f8)
-		return ide_controller_read(device, 1, reg & 7, size);
-	if (reg >= 0x030 && reg < 0x040)
-		return ide_controller_read(device, 2, reg & 0xf, size);
-	return 0xffffffff;
+	return ide_controller_read(device, reg, 1);
 }
 
-void ide_controller_w(const device_config *device, int reg, int size, UINT32 data)
+void ide_controller_w(const device_config *device, int reg, int data)
 {
-	if (reg >= 0x1f0 && reg < 0x1f8)
-		ide_controller_write(device, 0, reg & 7, size, data);
-	if (reg >= 0x3f0 && reg < 0x3f8)
-		ide_controller_write(device, 1, reg & 7, size, data);
-	if (reg >= 0x030 && reg < 0x040)
-		ide_controller_write(device, 2, reg & 0xf, size, data);
+	ide_controller_write(device, reg, 1, data);
 }
 
 
@@ -1676,7 +1589,7 @@ READ32_DEVICE_HANDLER( ide_controller32_r )
 	offset *= 4;
 	size = convert_to_offset_and_size32(&offset, mem_mask);
 
-	return ide_controller_r(device, offset, size) << ((offset & 3) * 8);
+	return ide_controller_read(device, offset, size) << ((offset & 3) * 8);
 }
 
 
@@ -1686,42 +1599,10 @@ WRITE32_DEVICE_HANDLER( ide_controller32_w )
 
 	offset *= 4;
 	size = convert_to_offset_and_size32(&offset, mem_mask);
-	data = data >> ((offset & 3) * 8);
 
-	ide_controller_w(device, offset, size, data);
+	ide_controller_write(device, offset, size, data >> ((offset & 3) * 8));
 }
 
-
-READ32_DEVICE_HANDLER( ide_controller32_pcmcia_r )
-{
-	int size;
-	UINT32 res = 0xffffffff;
-
-	offset *= 4;
-	size = convert_to_offset_and_size32(&offset, mem_mask);
-
-	if (offset >= 0x000 && offset < 0x008)
-		res = ide_controller_read(device, 0, offset & 7, size);
-	if (offset >= 0x008 && offset < 0x010)
-		res = ide_controller_read(device, 1, offset & 7, size);
-
-	return res << ((offset & 3) * 8);
-}
-
-
-WRITE32_DEVICE_HANDLER( ide_controller32_pcmcia_w )
-{
-	int size;
-
-	offset *= 4;
-	size = convert_to_offset_and_size32(&offset, mem_mask);
-	data = data >> ((offset & 3) * 8);
-
-	if (offset >= 0x000 && offset < 0x008)
-		ide_controller_write(device, 0, offset & 7, size, data);
-	if (offset >= 0x008 && offset < 0x010)
-		ide_controller_write(device, 1, offset & 7, size, data);
-}
 
 READ32_DEVICE_HANDLER( ide_bus_master32_r )
 {
@@ -1759,7 +1640,7 @@ READ16_DEVICE_HANDLER( ide_controller16_r )
 	offset *= 2;
 	size = convert_to_offset_and_size16(&offset, mem_mask);
 
-	return ide_controller_r(device, offset, size) << ((offset & 1) * 8);
+	return ide_controller_read(device, offset, size) << ((offset & 1) * 8);
 }
 
 
@@ -1770,7 +1651,7 @@ WRITE16_DEVICE_HANDLER( ide_controller16_w )
 	offset *= 2;
 	size = convert_to_offset_and_size16(&offset, mem_mask);
 
-	ide_controller_w(device, offset, size, data >> ((offset & 1) * 8));
+	ide_controller_write(device, offset, size, data >> ((offset & 1) * 8));
 }
 
 
@@ -1788,6 +1669,7 @@ static DEVICE_START( ide_controller )
 	ide_state *ide = get_safe_token(device);
 	const hard_disk_info *hdinfo;
 	const ide_config *config;
+	char unique_tag[50];
 
 	/* validate some basic stuff */
 	assert(device != NULL);
@@ -1800,18 +1682,8 @@ static DEVICE_START( ide_controller )
 	ide->device = device;
 
 	/* set MAME harddisk handle */
-	config = (const ide_config *)device->inline_config;
-	ide->handle = get_disk_handle(device->machine, (config->master != NULL) ? config->master : device->tag);
-	ide->disk = hard_disk_open(ide->handle);
-	assert_always(config->slave == NULL, "IDE controller does not yet support slave drives\n");
-
-	/* find the bus master space */
-	if (config->bmcpu != NULL)
-	{
-		ide->dma_space = memory_find_address_space(cputag_get_cpu(device->machine, config->bmcpu), config->bmspace);
-		assert_always(ide->dma_space != NULL, "IDE controller bus master space not found!");
-		ide->dma_address_xor = (ide->dma_space->endianness == ENDIANNESS_LITTLE) ? 0 : 3;
-	}
+	config = device->inline_config;
+	ide->disk = hard_disk_open(get_disk_handle(config->disknum));
 
 	/* get and copy the geometry */
 	if (ide->disk != NULL)
@@ -1822,62 +1694,68 @@ static DEVICE_START( ide_controller )
 			ide->num_cylinders = hdinfo->cylinders;
 			ide->num_sectors = hdinfo->sectors;
 			ide->num_heads = hdinfo->heads;
-			if (PRINTF_IDE_COMMANDS) mame_printf_debug("CHS: %d %d %d\n", ide->num_cylinders, ide->num_heads, ide->num_sectors);
+#if PRINTF_IDE_COMMANDS
+			mame_printf_debug("CHS: %d %d %d\n", ide->num_cylinders, ide->num_heads, ide->num_sectors);
+#endif
 		}
-
-		/* build the features page */
-		ide_build_features(ide);
 	}
 
+	/* build the features page */
+	ide_build_features(ide);
+
 	/* create a timer for timing status */
-	ide->last_status_timer = timer_alloc(device->machine, NULL, NULL);
-	ide->reset_timer = timer_alloc(device->machine, reset_callback, (void *)device);
+	ide->last_status_timer = timer_alloc(NULL, NULL);
+	ide->reset_timer = timer_alloc(reset_callback, (void *)device);
+
+	/* create the name for save states */
+	assert(strlen(device->tag) < 30);
+	state_save_combine_module_and_tag(unique_tag, "ide_controller", device->tag);
 
 	/* register ide states */
-	state_save_register_device_item(device, 0, ide->adapter_control);
-	state_save_register_device_item(device, 0, ide->status);
-	state_save_register_device_item(device, 0, ide->error);
-	state_save_register_device_item(device, 0, ide->command);
-	state_save_register_device_item(device, 0, ide->interrupt_pending);
-	state_save_register_device_item(device, 0, ide->precomp_offset);
+	state_save_register_item(unique_tag, 0, ide->adapter_control);
+	state_save_register_item(unique_tag, 0, ide->status);
+	state_save_register_item(unique_tag, 0, ide->error);
+	state_save_register_item(unique_tag, 0, ide->command);
+	state_save_register_item(unique_tag, 0, ide->interrupt_pending);
+	state_save_register_item(unique_tag, 0, ide->precomp_offset);
 
-	state_save_register_device_item_array(device, 0, ide->buffer);
-	state_save_register_device_item_array(device, 0, ide->features);
-	state_save_register_device_item(device, 0, ide->buffer_offset);
-	state_save_register_device_item(device, 0, ide->sector_count);
+	state_save_register_item_array(unique_tag, 0, ide->buffer);
+	state_save_register_item_array(unique_tag, 0, ide->features);
+	state_save_register_item(unique_tag, 0, ide->buffer_offset);
+	state_save_register_item(unique_tag, 0, ide->sector_count);
 
-	state_save_register_device_item(device, 0, ide->block_count);
-	state_save_register_device_item(device, 0, ide->sectors_until_int);
+	state_save_register_item(unique_tag, 0, ide->block_count);
+	state_save_register_item(unique_tag, 0, ide->sectors_until_int);
 
-	state_save_register_device_item(device, 0, ide->dma_active);
-	state_save_register_device_item(device, 0, ide->dma_last_buffer);
-	state_save_register_device_item(device, 0, ide->dma_address);
-	state_save_register_device_item(device, 0, ide->dma_descriptor);
-	state_save_register_device_item(device, 0, ide->dma_bytes_left);
+	state_save_register_item(unique_tag, 0, ide->dma_active);
+	state_save_register_item(unique_tag, 0, ide->dma_cpu);
+	state_save_register_item(unique_tag, 0, ide->dma_address_xor);
+	state_save_register_item(unique_tag, 0, ide->dma_last_buffer);
+	state_save_register_item(unique_tag, 0, ide->dma_address);
+	state_save_register_item(unique_tag, 0, ide->dma_descriptor);
+	state_save_register_item(unique_tag, 0, ide->dma_bytes_left);
 
-	state_save_register_device_item(device, 0, ide->bus_master_command);
-	state_save_register_device_item(device, 0, ide->bus_master_status);
-	state_save_register_device_item(device, 0, ide->bus_master_descriptor);
+	state_save_register_item(unique_tag, 0, ide->bus_master_command);
+	state_save_register_item(unique_tag, 0, ide->bus_master_status);
+	state_save_register_item(unique_tag, 0, ide->bus_master_descriptor);
 
-	state_save_register_device_item(device, 0, ide->cur_cylinder);
-	state_save_register_device_item(device, 0, ide->cur_sector);
-	state_save_register_device_item(device, 0, ide->cur_head);
-	state_save_register_device_item(device, 0, ide->cur_head_reg);
+	state_save_register_item(unique_tag, 0, ide->cur_cylinder);
+	state_save_register_item(unique_tag, 0, ide->cur_sector);
+	state_save_register_item(unique_tag, 0, ide->cur_head);
+	state_save_register_item(unique_tag, 0, ide->cur_head_reg);
 
-	state_save_register_device_item(device, 0, ide->cur_lba);
+	state_save_register_item(unique_tag, 0, ide->cur_lba);
 
-	state_save_register_device_item(device, 0, ide->num_cylinders);
-	state_save_register_device_item(device, 0, ide->num_sectors);
-	state_save_register_device_item(device, 0, ide->num_heads);
+	state_save_register_item(unique_tag, 0, ide->num_cylinders);
+	state_save_register_item(unique_tag, 0, ide->num_sectors);
+	state_save_register_item(unique_tag, 0, ide->num_heads);
 
-	state_save_register_device_item(device, 0, ide->config_unknown);
-	state_save_register_device_item_array(device, 0, ide->config_register);
-	state_save_register_device_item(device, 0, ide->config_register_num);
+	state_save_register_item(unique_tag, 0, ide->config_unknown);
+	state_save_register_item_array(unique_tag, 0, ide->config_register);
+	state_save_register_item(unique_tag, 0, ide->config_register_num);
 
-	state_save_register_device_item(device, 0, ide->master_password_enable);
-	state_save_register_device_item(device, 0, ide->user_password_enable);
-
-	state_save_register_device_item(device, 0, ide->gnetreadlock);
+	state_save_register_item(unique_tag, 0, ide->master_password_enable);
+	state_save_register_item(unique_tag, 0, ide->user_password_enable);
 }
 
 
@@ -1909,10 +1787,22 @@ static DEVICE_RESET( ide_controller )
 	ide->status = IDE_STATUS_DRIVE_READY | IDE_STATUS_SEEK_COMPLETE;
 	ide->error = IDE_ERROR_DEFAULT;
 	ide->buffer_offset = 0;
-	ide->gnetreadlock = 0;
 	ide->master_password_enable = (ide->master_password != NULL);
 	ide->user_password_enable = (ide->user_password != NULL);
 	clear_interrupt(ide);
+}
+
+
+/*-------------------------------------------------
+    device set info callback
+-------------------------------------------------*/
+
+static DEVICE_SET_INFO( ide_controller )
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
 }
 
 
@@ -1930,15 +1820,16 @@ DEVICE_GET_INFO( ide_controller )
 		case DEVINFO_INT_CLASS:					info->i = DEVICE_CLASS_PERIPHERAL;		break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
+		case DEVINFO_FCT_SET_INFO:				info->set_info = DEVICE_SET_INFO_NAME(ide_controller); break;
 		case DEVINFO_FCT_START:					info->start = DEVICE_START_NAME(ide_controller); break;
 		case DEVINFO_FCT_STOP:					info->stop = DEVICE_STOP_NAME(ide_controller); break;
 		case DEVINFO_FCT_RESET:					info->reset = DEVICE_RESET_NAME(ide_controller);break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:					strcpy(info->s, "IDE Controller");		break;
-		case DEVINFO_STR_FAMILY:				strcpy(info->s, "Disk Controller");		break;
-		case DEVINFO_STR_VERSION:				strcpy(info->s, "1.0");					break;
-		case DEVINFO_STR_SOURCE_FILE:			strcpy(info->s, __FILE__);				break;
-		case DEVINFO_STR_CREDITS:				strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case DEVINFO_STR_NAME:					info->s = "IDE Controller";				break;
+		case DEVINFO_STR_FAMILY:				info->s = "Disk Controller";			break;
+		case DEVINFO_STR_VERSION:				info->s = "1.0";						break;
+		case DEVINFO_STR_SOURCE_FILE:			info->s = __FILE__;						break;
+		case DEVINFO_STR_CREDITS:				info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }

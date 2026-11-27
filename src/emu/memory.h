@@ -2,7 +2,7 @@
 
     memory.h
 
-    Functions which handle device memory accesses.
+    Functions which handle the CPU memory accesses.
 
     Copyright Nicola Salmoria and the MAME Team.
     Visit http://mamedev.org for licensing and usage restrictions.
@@ -15,9 +15,8 @@
 #define __MEMORY_H__
 
 #include "mamecore.h"
+#include "devintrf.h"
 #include "tokenize.h"
-#include "astring.h"
-
 
 
 /***************************************************************************
@@ -27,10 +26,9 @@
 /* address spaces */
 enum
 {
-	ADDRESS_SPACE_0,				/* first address space */
-	ADDRESS_SPACE_1,				/* second address space */
-	ADDRESS_SPACE_2,				/* third address space */
-	ADDRESS_SPACE_3,				/* fourth address space */
+	ADDRESS_SPACE_PROGRAM = 0,		/* program address space */
+	ADDRESS_SPACE_DATA,				/* data address space */
+	ADDRESS_SPACE_IO,				/* I/O address space */
 	ADDRESS_SPACES					/* maximum number of address spaces */
 };
 
@@ -40,14 +38,13 @@ enum
 {
 	STATIC_INVALID = 0,									/* invalid - should never be used */
 	STATIC_BANK1 = 1,									/* first memory bank */
-	/* entries 1-96 are for fixed banks 1-96 specified by the driver */
-	/* entries 97-122 are for dynamically allocated internal banks */
-	STATIC_BANKMAX = 122,								/* last memory bank */
+	/* entries 1-32 are for fixed banks 1-32 specified by the driver */
+	/* entries 33-67 are for dynamically allocated internal banks */
+	STATIC_BANKMAX = 67,								/* last memory bank */
 	STATIC_RAM,											/* RAM - reads/writes map to dynamic banks */
 	STATIC_ROM,											/* ROM - reads = RAM; writes = UNMAP */
 	STATIC_NOP,											/* NOP - reads = unmapped value; writes = no-op */
 	STATIC_UNMAP,										/* unmapped - same as NOP except we log errors */
-	STATIC_WATCHPOINT,									/* watchpoint - used internally */
 	STATIC_COUNT										/* total number of static handlers */
 };
 
@@ -86,49 +83,27 @@ enum
     TYPE DEFINITIONS
 ***************************************************************************/
 
-/* handler_data and subtable_data are opaque types used to hold information about a particular handler */
+/* handler_data is an opaque type used to hold information about a particular handler */
 typedef struct _handler_data handler_data;
-typedef struct _subtable_data subtable_data;
-
-/* direct_range is an opaque type used to track ranges for direct access */
-typedef struct _direct_range direct_range;
-
-/* forward-declare the address_space structure */
-typedef struct _address_space address_space;
 
 
 /* offsets and addresses are 32-bit (for now...) */
 typedef UINT32	offs_t;
 
 
-/* direct_read_data contains state data for direct read access */
-typedef struct _direct_read_data direct_read_data;
-struct _direct_read_data
-{
-	UINT8 *					raw;				/* direct access data pointer (raw) */
-	UINT8 *					decrypted;			/* direct access data pointer (decrypted) */
-	offs_t					bytemask;			/* byte address mask */
-	offs_t					bytestart;			/* minimum valid byte address */
-	offs_t					byteend;			/* maximum valid byte address */
-	UINT8		 			entry;				/* live entry */
-	direct_range *			rangelist[256];		/* list of ranges for each entry */
-	direct_range *			freerangelist;		/* list of recycled range entries */
-};
+/* opcode base adjustment handler */
+typedef offs_t	(*opbase_handler_func) (ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t address);
 
 
-/* direct region update handler */
-typedef offs_t	(*direct_update_func) (ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t address, ATTR_UNUSED direct_read_data *direct);
-
-
-/* space read/write handlers */
-typedef UINT8	(*read8_space_func)  (ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset);
-typedef void	(*write8_space_func) (ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT8 data);
-typedef UINT16	(*read16_space_func) (ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT16 mem_mask);
-typedef void	(*write16_space_func)(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT16 data, ATTR_UNUSED UINT16 mem_mask);
-typedef UINT32	(*read32_space_func) (ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT32 mem_mask);
-typedef void	(*write32_space_func)(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT32 data, ATTR_UNUSED UINT32 mem_mask);
-typedef UINT64	(*read64_space_func) (ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT64 mem_mask);
-typedef void	(*write64_space_func)(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT64 data, ATTR_UNUSED UINT64 mem_mask);
+/* machine read/write handlers */
+typedef UINT8	(*read8_machine_func)  (ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset);
+typedef void	(*write8_machine_func) (ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT8 data);
+typedef UINT16	(*read16_machine_func) (ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT16 mem_mask);
+typedef void	(*write16_machine_func)(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT16 data, ATTR_UNUSED UINT16 mem_mask);
+typedef UINT32	(*read32_machine_func) (ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT32 mem_mask);
+typedef void	(*write32_machine_func)(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT32 data, ATTR_UNUSED UINT32 mem_mask);
+typedef UINT64	(*read64_machine_func) (ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT64 mem_mask);
+typedef void	(*write64_machine_func)(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT64 data, ATTR_UNUSED UINT64 mem_mask);
 
 
 /* device read/write handlers */
@@ -146,21 +121,23 @@ typedef void	(*write64_device_func)(ATTR_UNUSED const device_config *device, ATT
 typedef struct _data_accessors data_accessors;
 struct _data_accessors
 {
-	UINT8		(*read_byte)(const address_space *space, offs_t byteaddress);
-	UINT16		(*read_word)(const address_space *space, offs_t byteaddress);
-	UINT16		(*read_word_masked)(const address_space *space, offs_t byteaddress, UINT16 mask);
-	UINT32		(*read_dword)(const address_space *space, offs_t byteaddress);
-	UINT32		(*read_dword_masked)(const address_space *space, offs_t byteaddress, UINT32 mask);
-	UINT64		(*read_qword)(const address_space *space, offs_t byteaddress);
-	UINT64		(*read_qword_masked)(const address_space *space, offs_t byteaddress, UINT64 mask);
+	void		(*change_pc)(offs_t byteaddress);
 
-	void		(*write_byte)(const address_space *space, offs_t byteaddress, UINT8 data);
-	void		(*write_word)(const address_space *space, offs_t byteaddress, UINT16 data);
-	void		(*write_word_masked)(const address_space *space, offs_t byteaddress, UINT16 data, UINT16 mask);
-	void		(*write_dword)(const address_space *space, offs_t byteaddress, UINT32 data);
-	void		(*write_dword_masked)(const address_space *space, offs_t byteaddress, UINT32 data, UINT32 mask);
-	void		(*write_qword)(const address_space *space, offs_t byteaddress, UINT64 data);
-	void		(*write_qword_masked)(const address_space *space, offs_t byteaddress, UINT64 data, UINT64 mask);
+	UINT8		(*read_byte)(offs_t byteaddress);
+	UINT16		(*read_word)(offs_t byteaddress);
+	UINT16		(*read_word_masked)(offs_t byteaddress, UINT16 mask);
+	UINT32		(*read_dword)(offs_t byteaddress);
+	UINT32		(*read_dword_masked)(offs_t byteaddress, UINT32 mask);
+	UINT64		(*read_qword)(offs_t byteaddress);
+	UINT64		(*read_qword_masked)(offs_t byteaddress, UINT64 mask);
+
+	void		(*write_byte)(offs_t byteaddress, UINT8 data);
+	void		(*write_word)(offs_t byteaddress, UINT16 data);
+	void		(*write_word_masked)(offs_t byteaddress, UINT16 data, UINT16 mask);
+	void		(*write_dword)(offs_t byteaddress, UINT32 data);
+	void		(*write_dword_masked)(offs_t byteaddress, UINT32 data, UINT32 mask);
+	void		(*write_qword)(offs_t byteaddress, UINT64 data);
+	void		(*write_qword_masked)(offs_t byteaddress, UINT64 data, UINT64 mask);
 };
 
 
@@ -169,10 +146,10 @@ typedef union _read_handler read_handler;
 union _read_handler
 {
 	genf *					generic;			/* generic function pointer */
-	read8_space_func		shandler8;			/* 8-bit space read handler */
-	read16_space_func		shandler16;			/* 16-bit space read handler */
-	read32_space_func		shandler32;			/* 32-bit space read handler */
-	read64_space_func		shandler64;			/* 64-bit space read handler */
+	read8_machine_func		mhandler8;			/* 8-bit machine read handler */
+	read16_machine_func		mhandler16;			/* 16-bit machine read handler */
+	read32_machine_func		mhandler32;			/* 32-bit machine read handler */
+	read64_machine_func		mhandler64;			/* 64-bit machine read handler */
 	read8_device_func		dhandler8;			/* 8-bit device read handler */
 	read16_device_func		dhandler16;			/* 16-bit device read handler */
 	read32_device_func		dhandler32;			/* 32-bit device read handler */
@@ -185,10 +162,10 @@ typedef union _write_handler write_handler;
 union _write_handler
 {
 	genf *					generic;			/* generic function pointer */
-	write8_space_func		shandler8;			/* 8-bit space write handler */
-	write16_space_func		shandler16;			/* 16-bit space write handler */
-	write32_space_func		shandler32;			/* 32-bit space write handler */
-	write64_space_func		shandler64;			/* 64-bit space write handler */
+	write8_machine_func		mhandler8;			/* 8-bit machine write handler */
+	write16_machine_func	mhandler16;			/* 16-bit machine write handler */
+	write32_machine_func	mhandler32;			/* 32-bit machine write handler */
+	write64_machine_func	mhandler64;			/* 64-bit machine write handler */
 	write8_device_func		dhandler8;			/* 8-bit device write handler */
 	write16_device_func		dhandler16;			/* 16-bit device write handler */
 	write32_device_func		dhandler32;			/* 32-bit device write handler */
@@ -211,9 +188,6 @@ typedef struct _address_map_entry address_map_entry;
 struct _address_map_entry
 {
 	address_map_entry *		next;				/* pointer to the next entry */
-	astring *				read_devtag_string;	/* string used to hold derived names */
-	astring *				write_devtag_string;/* string used to hold derived names */
-	astring *				region_string;		/* string used to hold derived names */
 
 	offs_t					addrstart;			/* start address */
 	offs_t					addrend;			/* end address */
@@ -223,20 +197,21 @@ struct _address_map_entry
 	UINT8					read_bits;			/* bits for the read handler callback (0=default, 1=8, 2=16, 3=32) */
 	UINT8					read_mask;			/* mask bits indicating which subunits to process */
 	const char *			read_name;			/* read handler callback name */
+	device_type				read_devtype;		/* read device type for device references */
 	const char *			read_devtag;		/* read tag for the relevant device */
-	const char *			read_porttag;		/* tag for input port reading */
 	write_handler 			write;				/* write handler callback */
 	UINT8					write_bits;			/* bits for the write handler callback (0=default, 1=8, 2=16, 3=32) */
 	UINT8					write_mask;			/* mask bits indicating which subunits to process */
 	const char *			write_name;			/* write handler callback name */
+	device_type				write_devtype;		/* read device type for device references */
 	const char *			write_devtag;		/* read tag for the relevant device */
 	UINT32					share;				/* index of a shared memory block */
 	void **					baseptr;			/* receives pointer to memory (optional) */
 	size_t *				sizeptr;			/* receives size of area in bytes (optional) */
 	UINT32					baseptroffs_plus1;	/* offset of base pointer within driver_data, plus 1 */
 	UINT32					sizeptroffs_plus1;	/* offset of size pointer within driver_data, plus 1 */
-	const char *			region;				/* tag of region containing the memory backing this entry */
-	offs_t					rgnoffs;			/* offset within the region */
+	UINT32					region;				/* region containing the memory backing this entry */
+	offs_t					region_offs;		/* offset within the region */
 
 	void *					memory;				/* pointer to memory backing this entry */
 	offs_t					bytestart;			/* byte-adjusted start address */
@@ -258,47 +233,16 @@ struct _address_map
 };
 
 
-/* address_table contains information about read/write accesses within an address space */
-typedef struct _address_table address_table;
-struct _address_table
-{
-	UINT8 *					table;				/* pointer to base of table */
-	UINT8 					subtable_alloc;		/* number of subtables allocated */
-	subtable_data *			subtable; 			/* info about each subtable */
-	handler_data *			handlers[256];		/* array of user-installed handlers */
-};
-
-
 /* address_space holds live information about an address space */
-/* Declared above: typedef struct _address_space address_space; */
+typedef struct _address_space address_space;
 struct _address_space
 {
-	address_space *			next;				/* next address space in the global list */
-	running_machine *		machine;			/* reference to the owning machine */
-	const device_config *	cpu;				/* reference to the owning device */
-	address_map *			map;				/* original memory map */
-	const char *			name;				/* friendly name of the address space */
-	UINT8 *					readlookup;			/* live lookup table for reads */
-	UINT8 *					writelookup;		/* live lookup table for writes */
-	data_accessors		 	accessors;			/* data access handlers */
-	direct_read_data		direct;				/* fast direct-access read info */
-	direct_update_func 		directupdate;		/* fast direct-access update callback */
-	UINT64					unmap;				/* unmapped value */
-	offs_t					addrmask;			/* physical address mask */
-	offs_t					bytemask;			/* byte-converted physical address mask */
-	offs_t					logaddrmask;		/* logical address mask */
-	offs_t					logbytemask;		/* byte-converted logical address mask */
-	UINT8					spacenum;			/* address space index */
-	UINT8					endianness;			/* endianness of this space */
-	INT8					ashift;				/* address shift */
-	UINT8					abits;				/* address bits */
-	UINT8 					dbits;				/* data bits */
-	UINT8					addrchars;			/* number of characters to use for physical addresses */
-	UINT8					logaddrchars;		/* number of characters to use for logical addresses */
-	UINT8					debugger_access;	/* treat accesses as coming from the debugger */
-	UINT8					log_unmap;			/* log unmapped accesses in this space? */
-	address_table			read;				/* memory read lookup table */
-	address_table			write;				/* memory write lookup table */
+	offs_t					bytemask;			/* byte-adjusted address mask */
+	UINT8 *					readlookup;			/* read table lookup */
+	UINT8 *					writelookup;		/* write table lookup */
+	handler_data *			readhandlers;		/* read handlers */
+	handler_data *			writehandlers;		/* write handlers */
+	const data_accessors *	accessors;			/* pointers to the data access handlers */
 };
 
 
@@ -310,6 +254,7 @@ union _addrmap_token
 	const addrmap_token *	tokenptr;
 	read_handler			read;				/* generic read handlers */
 	write_handler			write;				/* generic write handlers */
+	device_type				devtype;			/* device type */
 	UINT8 **				memptr;				/* memory pointer */
 	size_t *				sizeptr;			/* size pointer */
 };
@@ -320,13 +265,14 @@ typedef union _addrmap8_token addrmap8_token;
 union _addrmap8_token
 {
 	TOKEN_COMMON_FIELDS
-	const addrmap8_token *	tokenptr;
-	read8_space_func		sread;				/* pointer to native space read handler */
-	write8_space_func		swrite;				/* pointer to native space write handler */
+	const addrmap_token *	tokenptr;
+	read8_machine_func		mread;				/* pointer to native machine read handler */
+	write8_machine_func		mwrite;				/* pointer to native machine write handler */
 	read8_device_func		dread;				/* pointer to native device read handler */
 	write8_device_func		dwrite;				/* pointer to native device write handler */
 	read_handler			read;				/* generic read handlers */
 	write_handler			write;				/* generic write handlers */
+	device_type				devtype;			/* device type */
 	UINT8 **				memptr;				/* memory pointer */
 	size_t *				sizeptr;			/* size pointer */
 };
@@ -337,17 +283,18 @@ typedef union _addrmap16_token addrmap16_token;
 union _addrmap16_token
 {
 	TOKEN_COMMON_FIELDS
-	const addrmap16_token *	tokenptr;
-	read16_space_func		sread;				/* pointer to native read handler */
-	write16_space_func 		swrite;				/* pointer to native write handler */
+	const addrmap_token *	tokenptr;
+	read16_machine_func		mread;				/* pointer to native read handler */
+	write16_machine_func 	mwrite;				/* pointer to native write handler */
 	read16_device_func		dread;				/* pointer to native device read handler */
 	write16_device_func		dwrite;				/* pointer to native device write handler */
-	read8_space_func		sread8;				/* pointer to 8-bit space read handler */
-	write8_space_func		swrite8;			/* pointer to 8-bit space write handler */
+	read8_machine_func		mread8;				/* pointer to 8-bit machine read handler */
+	write8_machine_func		mwrite8;			/* pointer to 8-bit machine write handler */
 	read8_device_func		dread8;				/* pointer to 8-bit device read handler */
 	write8_device_func		dwrite8;			/* pointer to 8-bit device write handler */
 	read_handler			read;				/* generic read handlers */
 	write_handler			write;				/* generic write handlers */
+	device_type				devtype;			/* device type */
 	UINT16 **				memptr;				/* memory pointer */
 	size_t *				sizeptr;			/* size pointer */
 };
@@ -358,21 +305,22 @@ typedef union _addrmap32_token addrmap32_token;
 union _addrmap32_token
 {
 	TOKEN_COMMON_FIELDS
-	const addrmap32_token *	tokenptr;
-	read32_space_func		sread;				/* pointer to native read handler */
-	write32_space_func 		swrite;				/* pointer to native write handler */
+	const addrmap_token *	tokenptr;
+	read32_machine_func		mread;				/* pointer to native read handler */
+	write32_machine_func 	mwrite;				/* pointer to native write handler */
 	read32_device_func		dread;				/* pointer to native device read handler */
 	write32_device_func		dwrite;				/* pointer to native device write handler */
-	read8_space_func		sread8;				/* pointer to 8-bit space read handler */
-	write8_space_func		swrite8;			/* pointer to 8-bit space write handler */
+	read8_machine_func		mread8;				/* pointer to 8-bit machine read handler */
+	write8_machine_func		mwrite8;			/* pointer to 8-bit machine write handler */
 	read8_device_func		dread8;				/* pointer to 8-bit device read handler */
 	write8_device_func		dwrite8;			/* pointer to 8-bit device write handler */
-	read16_space_func		sread16;			/* pointer to 16-bit space read handler */
-	write16_space_func		swrite16;			/* pointer to 16-bit space write handler */
+	read16_machine_func		mread16;			/* pointer to 16-bit machine read handler */
+	write16_machine_func	mwrite16;			/* pointer to 16-bit machine write handler */
 	read16_device_func		dread16;			/* pointer to 16-bit device read handler */
 	write16_device_func		dwrite16;			/* pointer to 16-bit device write handler */
 	read_handler			read;				/* generic read handlers */
 	write_handler			write;				/* generic write handlers */
+	device_type				devtype;			/* device type */
 	UINT32 **				memptr;				/* memory pointer */
 	size_t *				sizeptr;			/* size pointer */
 };
@@ -383,25 +331,26 @@ typedef union _addrmap64_token addrmap64_token;
 union _addrmap64_token
 {
 	TOKEN_COMMON_FIELDS
-	const addrmap64_token *	tokenptr;
-	read64_space_func		sread;				/* pointer to native read handler */
-	write64_space_func 		swrite;				/* pointer to native write handler */
+	const addrmap_token *	tokenptr;
+	read64_machine_func		mread;				/* pointer to native read handler */
+	write64_machine_func 	mwrite;				/* pointer to native write handler */
 	read64_device_func		dread;				/* pointer to native device read handler */
 	write64_device_func		dwrite;				/* pointer to native device write handler */
-	read8_space_func		sread8;				/* pointer to 8-bit space read handler */
-	write8_space_func		swrite8;			/* pointer to 8-bit space write handler */
+	read8_machine_func		mread8;				/* pointer to 8-bit machine read handler */
+	write8_machine_func		mwrite8;			/* pointer to 8-bit machine write handler */
 	read8_device_func		dread8;				/* pointer to 8-bit device read handler */
 	write8_device_func		dwrite8;			/* pointer to 8-bit device write handler */
-	read16_space_func		sread16;			/* pointer to 16-bit space read handler */
-	write16_space_func		swrite16;			/* pointer to 16-bit space write handler */
+	read16_machine_func		mread16;			/* pointer to 16-bit machine read handler */
+	write16_machine_func	mwrite16;			/* pointer to 16-bit machine write handler */
 	read16_device_func		dread16;			/* pointer to 16-bit device read handler */
 	write16_device_func		dwrite16;			/* pointer to 16-bit device write handler */
-	read32_space_func		sread32;			/* pointer to 32-bit space read handler */
-	write32_space_func		swrite32;			/* pointer to 32-bit space write handler */
+	read32_machine_func		mread32;			/* pointer to 32-bit machine read handler */
+	write32_machine_func	mwrite32;			/* pointer to 32-bit machine write handler */
 	read32_device_func		dread32;			/* pointer to 32-bit device read handler */
 	write32_device_func		dwrite32;			/* pointer to 32-bit device write handler */
 	read_handler			read;				/* generic read handlers */
 	write_handler			write;				/* generic write handlers */
+	device_type				devtype;			/* device type */
 	UINT64 **				memptr;				/* memory pointer */
 	size_t *				sizeptr;			/* size pointer */
 };
@@ -413,18 +362,18 @@ union _addrmap64_token
 ***************************************************************************/
 
 /* opcode base adjustment handler function macro */
-#define DIRECT_UPDATE_HANDLER(name)		offs_t name(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t address, direct_read_data *direct)
+#define OPBASE_HANDLER(name)			offs_t name(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t address)
 
 
-/* space read/write handler function macros */
-#define READ8_HANDLER(name) 			UINT8  name(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset)
-#define WRITE8_HANDLER(name) 			void   name(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT8 data)
-#define READ16_HANDLER(name)			UINT16 name(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT16 mem_mask)
-#define WRITE16_HANDLER(name)			void   name(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT16 data, ATTR_UNUSED UINT16 mem_mask)
-#define READ32_HANDLER(name)			UINT32 name(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT32 mem_mask)
-#define WRITE32_HANDLER(name)			void   name(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT32 data, ATTR_UNUSED UINT32 mem_mask)
-#define READ64_HANDLER(name)			UINT64 name(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT64 mem_mask)
-#define WRITE64_HANDLER(name)			void   name(ATTR_UNUSED const address_space *space, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT64 data, ATTR_UNUSED UINT64 mem_mask)
+/* machine read/write handler function macros */
+#define READ8_HANDLER(name) 			UINT8  name(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset)
+#define WRITE8_HANDLER(name) 			void   name(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT8 data)
+#define READ16_HANDLER(name)			UINT16 name(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT16 mem_mask)
+#define WRITE16_HANDLER(name)			void   name(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT16 data, ATTR_UNUSED UINT16 mem_mask)
+#define READ32_HANDLER(name)			UINT32 name(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT32 mem_mask)
+#define WRITE32_HANDLER(name)			void   name(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT32 data, ATTR_UNUSED UINT32 mem_mask)
+#define READ64_HANDLER(name)			UINT64 name(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT64 mem_mask)
+#define WRITE64_HANDLER(name)			void   name(ATTR_UNUSED running_machine *machine, ATTR_UNUSED offs_t offset, ATTR_UNUSED UINT64 data, ATTR_UNUSED UINT64 mem_mask)
 
 
 /* device read/write handler function macros */
@@ -443,7 +392,39 @@ union _addrmap64_token
 #define SMH_ROM							((void *)STATIC_ROM)
 #define SMH_NOP							((void *)STATIC_NOP)
 #define SMH_UNMAP						((void *)STATIC_UNMAP)
-#define SMH_BANK(n)						((void *)(FPTR)(STATIC_BANK1 + (n) - 1))
+#define SMH_BANK(n)						((void *)(STATIC_BANK1 + (n) - 1))
+#define SMH_BANK1						SMH_BANK(1)
+#define SMH_BANK2						SMH_BANK(2)
+#define SMH_BANK3						SMH_BANK(3)
+#define SMH_BANK4						SMH_BANK(4)
+#define SMH_BANK5						SMH_BANK(5)
+#define SMH_BANK6						SMH_BANK(6)
+#define SMH_BANK7						SMH_BANK(7)
+#define SMH_BANK8						SMH_BANK(8)
+#define SMH_BANK9						SMH_BANK(9)
+#define SMH_BANK10						SMH_BANK(10)
+#define SMH_BANK11						SMH_BANK(11)
+#define SMH_BANK12						SMH_BANK(12)
+#define SMH_BANK13						SMH_BANK(13)
+#define SMH_BANK14						SMH_BANK(14)
+#define SMH_BANK15						SMH_BANK(15)
+#define SMH_BANK16						SMH_BANK(16)
+#define SMH_BANK17						SMH_BANK(17)
+#define SMH_BANK18						SMH_BANK(18)
+#define SMH_BANK19						SMH_BANK(19)
+#define SMH_BANK20						SMH_BANK(20)
+#define SMH_BANK21						SMH_BANK(21)
+#define SMH_BANK22						SMH_BANK(22)
+#define SMH_BANK23						SMH_BANK(23)
+#define SMH_BANK24						SMH_BANK(24)
+#define SMH_BANK25						SMH_BANK(25)
+#define SMH_BANK26						SMH_BANK(26)
+#define SMH_BANK27						SMH_BANK(27)
+#define SMH_BANK28						SMH_BANK(28)
+#define SMH_BANK29						SMH_BANK(29)
+#define SMH_BANK30						SMH_BANK(30)
+#define SMH_BANK31						SMH_BANK(31)
+#define SMH_BANK32						SMH_BANK(32)
 
 
 /* helper macro for merging data with the memory mask */
@@ -467,107 +448,130 @@ union _addrmap64_token
 #define ACCESSING_BITS_32_63			((mem_mask & U64(0xffffffff00000000)) != 0)
 
 
+/* bank switching for CPU cores */
+#define change_pc(byteaddress)			memory_set_opbase(byteaddress)
+
+
 /* opcode range safety check */
-#define memory_address_outside_direct_region(S,A)	((UNEXPECTED((A) < (S)->direct.bytestart) || UNEXPECTED((A) > (S)->direct.byteend)))
+#define address_is_unsafe(A)			((UNEXPECTED((A) < opcode_memory_min) || UNEXPECTED((A) > opcode_memory_max)))
+
+
+/* unsafe opcode and opcode argument reading */
+#define cpu_opptr_unsafe(A)				((void *)&opcode_base[(A) & opcode_mask])
+#define cpu_readop_unsafe(A)			(opcode_base[(A) & opcode_mask])
+#define cpu_readop16_unsafe(A)			(*(UINT16 *)&opcode_base[(A) & opcode_mask])
+#define cpu_readop32_unsafe(A)			(*(UINT32 *)&opcode_base[(A) & opcode_mask])
+#define cpu_readop64_unsafe(A)			(*(UINT64 *)&opcode_base[(A) & opcode_mask])
+#define cpu_readop_arg_unsafe(A)		(opcode_arg_base[(A) & opcode_mask])
+#define cpu_readop_arg16_unsafe(A)		(*(UINT16 *)&opcode_arg_base[(A) & opcode_mask])
+#define cpu_readop_arg32_unsafe(A)		(*(UINT32 *)&opcode_arg_base[(A) & opcode_mask])
+#define cpu_readop_arg64_unsafe(A)		(*(UINT64 *)&opcode_arg_base[(A) & opcode_mask])
 
 
 /* wrappers for dynamic read handler installation */
-#define memory_install_read_handler(space, start, end, mask, mirror, rhandler) \
-	_memory_install_handler(space, start, end, mask, mirror, rhandler, (FPTR)NULL, #rhandler, NULL)
-#define memory_install_read8_handler(space, start, end, mask, mirror, rhandler) \
-	_memory_install_handler8(space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
-#define memory_install_read16_handler(space, start, end, mask, mirror, rhandler) \
-	_memory_install_handler16(space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
-#define memory_install_read32_handler(space, start, end, mask, mirror, rhandler) \
-	_memory_install_handler32(space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
-#define memory_install_read64_handler(space, start, end, mask, mirror, rhandler) \
-	_memory_install_handler64(space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
+#define memory_install_read_handler(machine, cpu, space, start, end, mask, mirror, rhandler) \
+	_memory_install_handler(machine, cpu, space, start, end, mask, mirror, rhandler, (FPTR)NULL, #rhandler, NULL)
+#define memory_install_read8_handler(machine, cpu, space, start, end, mask, mirror, rhandler) \
+	_memory_install_handler8(machine, cpu, space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
+#define memory_install_read16_handler(machine, cpu, space, start, end, mask, mirror, rhandler) \
+	_memory_install_handler16(machine, cpu, space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
+#define memory_install_read32_handler(machine, cpu, space, start, end, mask, mirror, rhandler) \
+	_memory_install_handler32(machine, cpu, space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
+#define memory_install_read64_handler(machine, cpu, space, start, end, mask, mirror, rhandler) \
+	_memory_install_handler64(machine, cpu, space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
 
-#define memory_install_read_device_handler(space, device, start, end, mask, mirror, rhandler) \
-	_memory_install_device_handler(space, device, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
-#define memory_install_read8_device_handler(space, device, start, end, mask, mirror, rhandler) \
-	_memory_install_device_handler8(space, device, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
-#define memory_install_read16_device_handler(space, device, start, end, mask, mirror, rhandler) \
-	_memory_install_device_handler16(space, device, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
-#define memory_install_read32_device_handler(space, device, start, end, mask, mirror, rhandler) \
-	_memory_install_device_handler32(space, device, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
-#define memory_install_read64_device_handler(space, device, start, end, mask, mirror, rhandler) \
-	_memory_install_device_handler64(space, device, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
+#define memory_install_read_device_handler(device, cpu, space, start, end, mask, mirror, rhandler) \
+	_memory_install_device_handler(device, cpu, space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
+#define memory_install_read8_device_handler(device, cpu, space, start, end, mask, mirror, rhandler) \
+	_memory_install_device_handler8(device, cpu, space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
+#define memory_install_read16_device_handler(device, cpu, space, start, end, mask, mirror, rhandler) \
+	_memory_install_device_handler16(device, cpu, space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
+#define memory_install_read32_device_handler(device, cpu, space, start, end, mask, mirror, rhandler) \
+	_memory_install_device_handler32(device, cpu, space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
+#define memory_install_read64_device_handler(device, cpu, space, start, end, mask, mirror, rhandler) \
+	_memory_install_device_handler64(device, cpu, space, start, end, mask, mirror, rhandler, NULL, #rhandler, NULL)
 
 
 /* wrappers for dynamic write handler installation */
-#define memory_install_write_handler(space, start, end, mask, mirror, whandler) \
-	_memory_install_handler(space, start, end, mask, mirror, (FPTR)NULL, whandler, NULL, #whandler)
-#define memory_install_write8_handler(space, start, end, mask, mirror, whandler) \
-	_memory_install_handler8(space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
-#define memory_install_write16_handler(space, start, end, mask, mirror, whandler) \
-	_memory_install_handler16(space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
-#define memory_install_write32_handler(space, start, end, mask, mirror, whandler) \
-	_memory_install_handler32(space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
-#define memory_install_write64_handler(space, start, end, mask, mirror, whandler) \
-	_memory_install_handler64(space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
+#define memory_install_write_handler(machine, cpu, space, start, end, mask, mirror, whandler) \
+	_memory_install_handler(machine, cpu, space, start, end, mask, mirror, (FPTR)NULL, whandler, NULL, #whandler)
+#define memory_install_write8_handler(machine, cpu, space, start, end, mask, mirror, whandler) \
+	_memory_install_handler8(machine, cpu, space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
+#define memory_install_write16_handler(machine, cpu, space, start, end, mask, mirror, whandler) \
+	_memory_install_handler16(machine, cpu, space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
+#define memory_install_write32_handler(machine, cpu, space, start, end, mask, mirror, whandler) \
+	_memory_install_handler32(machine, cpu, space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
+#define memory_install_write64_handler(machine, cpu, space, start, end, mask, mirror, whandler) \
+	_memory_install_handler64(machine, cpu, space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
 
-#define memory_install_write_device_handler(space, device, start, end, mask, mirror, whandler) \
-	_memory_install_device_handler(space, device, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
-#define memory_install_write8_device_handler(space, device, start, end, mask, mirror, whandler) \
-	_memory_install_device_handler8(space, device, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
-#define memory_install_write16_device_handler(space, device, start, end, mask, mirror, whandler) \
-	_memory_install_device_handler16(space, device, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
-#define memory_install_write32_device_handler(space, device, start, end, mask, mirror, whandler) \
-	_memory_install_device_handler32(space, device, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
-#define memory_install_write64_device_handler(space, device, start, end, mask, mirror, whandler) \
-	_memory_install_device_handler64(space, device, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
+#define memory_install_write_device_handler(device, cpu, space, start, end, mask, mirror, whandler) \
+	_memory_install_device_handler(device, cpu, space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
+#define memory_install_write8_device_handler(device, cpu, space, start, end, mask, mirror, whandler) \
+	_memory_install_device_handler8(device, cpu, space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
+#define memory_install_write16_device_handler(device, cpu, space, start, end, mask, mirror, whandler) \
+	_memory_install_device_handler16(device, cpu, space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
+#define memory_install_write32_device_handler(device, cpu, space, start, end, mask, mirror, whandler) \
+	_memory_install_device_handler32(device, cpu, space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
+#define memory_install_write64_device_handler(device, cpu, space, start, end, mask, mirror, whandler) \
+	_memory_install_device_handler64(device, cpu, space, start, end, mask, mirror, NULL, whandler, NULL, #whandler)
 
 
 /* wrappers for dynamic read/write handler installation */
-#define memory_install_readwrite_handler(space, start, end, mask, mirror, rhandler, whandler) \
-	_memory_install_handler(space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
-#define memory_install_readwrite8_handler(space, start, end, mask, mirror, rhandler, whandler) \
-	_memory_install_handler8(space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
-#define memory_install_readwrite16_handler(space, start, end, mask, mirror, rhandler, whandler) \
-	_memory_install_handler16(space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
-#define memory_install_readwrite32_handler(space, start, end, mask, mirror, rhandler, whandler) \
-	_memory_install_handler32(space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
-#define memory_install_readwrite64_handler(space, start, end, mask, mirror, rhandler, whandler) \
-	_memory_install_handler64(space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
+#define memory_install_readwrite_handler(machine, cpu, space, start, end, mask, mirror, rhandler, whandler) \
+	_memory_install_handler(machine, cpu, space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
+#define memory_install_readwrite8_handler(machine, cpu, space, start, end, mask, mirror, rhandler, whandler) \
+	_memory_install_handler8(machine, cpu, space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
+#define memory_install_readwrite16_handler(machine, cpu, space, start, end, mask, mirror, rhandler, whandler) \
+	_memory_install_handler16(machine, cpu, space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
+#define memory_install_readwrite32_handler(machine, cpu, space, start, end, mask, mirror, rhandler, whandler) \
+	_memory_install_handler32(machine, cpu, space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
+#define memory_install_readwrite64_handler(machine, cpu, space, start, end, mask, mirror, rhandler, whandler) \
+	_memory_install_handler64(machine, cpu, space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
 
-#define memory_install_readwrite_device_handler(space, device, start, end, mask, mirror, rhandler, whandler) \
-	_memory_install_device_handler(space, device, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
-#define memory_install_readwrite8_device_handler(space, device, start, end, mask, mirror, rhandler, whandler) \
-	_memory_install_device_handler8(space, device, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
-#define memory_install_readwrite16_device_handler(space, device, start, end, mask, mirror, rhandler, whandler) \
-	_memory_install_device_handler16(space, device, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
-#define memory_install_readwrite32_device_handler(space, device, start, end, mask, mirror, rhandler, whandler) \
-	_memory_install_device_handler32(space, device, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
-#define memory_install_readwrite64_device_handler(space, device, start, end, mask, mirror, rhandler, whandler) \
-	_memory_install_device_handler64(space, device, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
+#define memory_install_readwrite_device_handler(device, cpu, space, start, end, mask, mirror, rhandler, whandler) \
+	_memory_install_device_handler(device, cpu, space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
+#define memory_install_readwrite8_device_handler(device, cpu, space, start, end, mask, mirror, rhandler, whandler) \
+	_memory_install_device_handler8(device, cpu, space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
+#define memory_install_readwrite16_device_handler(device, cpu, space, start, end, mask, mirror, rhandler, whandler) \
+	_memory_install_device_handler16(device, cpu, space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
+#define memory_install_readwrite32_device_handler(device, cpu, space, start, end, mask, mirror, rhandler, whandler) \
+	_memory_install_device_handler32(device, cpu, space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
+#define memory_install_readwrite64_device_handler(device, cpu, space, start, end, mask, mirror, rhandler, whandler) \
+	_memory_install_device_handler64(device, cpu, space, start, end, mask, mirror, rhandler, whandler, #rhandler, #whandler)
 
 
 /* macros for accessing bytes and words within larger chunks */
+#ifdef LSB_FIRST
 
-/* read/write a byte to a 16-bit space */
-#define BYTE_XOR_BE(a)  				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(1,0))
-#define BYTE_XOR_LE(a)  				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(0,1))
+#define BYTE_XOR_BE(a)  				((a) ^ 1)		/* read/write a byte to a 16-bit space */
+#define BYTE_XOR_LE(a)  				(a)
+#define BYTE4_XOR_BE(a) 				((a) ^ 3)		/* read/write a byte to a 32-bit space */
+#define BYTE4_XOR_LE(a) 				(a)
+#define WORD_XOR_BE(a)  				((a) ^ 2)		/* read/write a word to a 32-bit space */
+#define WORD_XOR_LE(a)  				(a)
+#define BYTE8_XOR_BE(a) 				((a) ^ 7)		/* read/write a byte to a 64-bit space */
+#define BYTE8_XOR_LE(a) 				(a)
+#define WORD2_XOR_BE(a)  				((a) ^ 6)		/* read/write a word to a 64-bit space */
+#define WORD2_XOR_LE(a)  				(a)
+#define DWORD_XOR_BE(a)  				((a) ^ 4)		/* read/write a dword to a 64-bit space */
+#define DWORD_XOR_LE(a)  				(a)
 
-/* read/write a byte to a 32-bit space */
-#define BYTE4_XOR_BE(a) 				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(3,0))
-#define BYTE4_XOR_LE(a) 				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(0,3))
+#else
 
-/* read/write a word to a 32-bit space */
-#define WORD_XOR_BE(a)  				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(2,0))
-#define WORD_XOR_LE(a)  				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(0,2))
+#define BYTE_XOR_BE(a)  				(a)
+#define BYTE_XOR_LE(a)  				((a) ^ 1)		/* read/write a byte to a 16-bit space */
+#define BYTE4_XOR_BE(a) 				(a)
+#define BYTE4_XOR_LE(a) 				((a) ^ 3)		/* read/write a byte to a 32-bit space */
+#define WORD_XOR_BE(a)  				(a)
+#define WORD_XOR_LE(a)  				((a) ^ 2)		/* read/write a word to a 32-bit space */
+#define BYTE8_XOR_BE(a) 				(a)
+#define BYTE8_XOR_LE(a) 				((a) ^ 7)		/* read/write a byte to a 64-bit space */
+#define WORD2_XOR_BE(a)  				(a)
+#define WORD2_XOR_LE(a)  				((a) ^ 6)		/* read/write a word to a 64-bit space */
+#define DWORD_XOR_BE(a)  				(a)
+#define DWORD_XOR_LE(a)  				((a) ^ 4)		/* read/write a dword to a 64-bit space */
 
-/* read/write a byte to a 64-bit space */
-#define BYTE8_XOR_BE(a) 				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(7,0))
-#define BYTE8_XOR_LE(a) 				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(0,7))
-
-/* read/write a word to a 64-bit space */
-#define WORD2_XOR_BE(a)  				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(6,0))
-#define WORD2_XOR_LE(a)  				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(0,6))
-
-/* read/write a dword to a 64-bit space */
-#define DWORD_XOR_BE(a)  				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(4,0))
-#define DWORD_XOR_LE(a)  				((a) ^ NATIVE_ENDIAN_VALUE_LE_BE(0,4))
+#endif
 
 
 
@@ -605,9 +609,8 @@ union _addrmap64_token
 
 
 /* start/end tags for the address map */
-#define ADDRESS_MAP_NAME(_name) address_map_##_name
 #define ADDRESS_MAP_START(_name, _space, _bits) \
-	const addrmap##_bits##_token ADDRESS_MAP_NAME(_name)[] = { \
+	const addrmap##_bits##_token address_map_##_name[] = { \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_START, 8, _space, 8, _bits, 8),
 
 #define ADDRESS_MAP_END \
@@ -615,7 +618,7 @@ union _addrmap64_token
 
 /* use this to declare external references to an address map */
 #define ADDRESS_MAP_EXTERN(_name, _bits) \
-	extern const addrmap##_bits##_token ADDRESS_MAP_NAME(_name)[]
+	extern const addrmap##_bits##_token address_map_##_name[]
 
 
 /* global controls */
@@ -632,7 +635,7 @@ union _addrmap64_token
 /* importing data from other address maps */
 #define AM_IMPORT_FROM(_name) \
 	TOKEN_UINT32_PACK1(ADDRMAP_TOKEN_INCLUDE, 8), \
-	TOKEN_PTR(tokenptr, ADDRESS_MAP_NAME(_name)),
+	TOKEN_PTR(tokenptr, address_map_##_name),
 
 
 /* address ranges */
@@ -648,99 +651,106 @@ union _addrmap64_token
 
 #define AM_READ(_handler) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_READ, 8, 0, 8, 0, 8), \
-	TOKEN_PTR(sread, _handler), \
+	TOKEN_PTR(mread, _handler), \
 	TOKEN_STRING(#_handler),
 
 #define AM_READ8(_handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_READ, 8, 8, 8, UNITMASK8(_unitmask), 8), \
-	TOKEN_PTR(sread8, _handler), \
+	TOKEN_PTR(mread8, _handler), \
 	TOKEN_STRING(#_handler),
 
 #define AM_READ16(_handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_READ, 8, 16, 8, UNITMASK16(_unitmask), 8), \
-	TOKEN_PTR(sread16, _handler), \
+	TOKEN_PTR(mread16, _handler), \
 	TOKEN_STRING(#_handler),
 
 #define AM_READ32(_handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_READ, 8, 32, 8, UNITMASK32(_unitmask), 8), \
-	TOKEN_PTR(sread32, _handler), \
+	TOKEN_PTR(mread32, _handler), \
 	TOKEN_STRING(#_handler),
 
 #define AM_WRITE(_handler) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_WRITE, 8, 0, 8, 0, 8), \
-	TOKEN_PTR(swrite, _handler), \
+	TOKEN_PTR(mwrite, _handler), \
 	TOKEN_STRING(#_handler),
 
 #define AM_WRITE8(_handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_WRITE, 8, 8, 8, UNITMASK8(_unitmask), 8), \
-	TOKEN_PTR(swrite8, _handler), \
+	TOKEN_PTR(mwrite8, _handler), \
 	TOKEN_STRING(#_handler),
 
 #define AM_WRITE16(_handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_WRITE, 8, 16, 8, UNITMASK16(_unitmask), 8), \
-	TOKEN_PTR(swrite16, _handler), \
+	TOKEN_PTR(mwrite16, _handler), \
 	TOKEN_STRING(#_handler),
 
 #define AM_WRITE32(_handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_WRITE, 8, 32, 8, UNITMASK32(_unitmask), 8), \
-	TOKEN_PTR(swrite32, _handler), \
+	TOKEN_PTR(mwrite32, _handler), \
 	TOKEN_STRING(#_handler),
 
-#define AM_DEVREAD(_tag, _handler) \
+#define AM_DEVREAD(_type, _tag, _handler) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_DEVICE_READ, 8, 0, 8, 0, 8), \
 	TOKEN_PTR(dread, _handler), \
 	TOKEN_STRING(#_handler), \
+	TOKEN_PTR(devtype, _type), \
 	TOKEN_STRING(_tag),
 
-#define AM_DEVREAD8(_tag, _handler, _unitmask) \
+#define AM_DEVREAD8(_type, _tag, _handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_DEVICE_READ, 8, 8, 8, UNITMASK8(_unitmask), 8), \
 	TOKEN_PTR(dread8, _handler), \
 	TOKEN_STRING(#_handler), \
+	TOKEN_PTR(devtype, _type), \
 	TOKEN_STRING(_tag),
 
-#define AM_DEVREAD16(_tag, _handler, _unitmask) \
+#define AM_DEVREAD16(_type, _tag, _handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_DEVICE_READ, 8, 16, 8, UNITMASK16(_unitmask), 8), \
 	TOKEN_PTR(dread16, _handler), \
 	TOKEN_STRING(#_handler), \
+	TOKEN_PTR(devtype, _type), \
 	TOKEN_STRING(_tag),
 
-#define AM_DEVREAD32(_tag, _handler, _unitmask) \
+#define AM_DEVREAD32(_type, _tag, _handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_DEVICE_READ, 8, 32, 8, UNITMASK32(_unitmask), 8), \
 	TOKEN_PTR(dread32, _handler), \
 	TOKEN_STRING(#_handler), \
+	TOKEN_PTR(devtype, _type), \
 	TOKEN_STRING(_tag),
 
-#define AM_DEVWRITE(_tag, _handler) \
+#define AM_DEVWRITE(_type, _tag, _handler) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_DEVICE_WRITE, 8, 0, 8, 0, 8), \
 	TOKEN_PTR(dwrite, _handler), \
 	TOKEN_STRING(#_handler), \
+	TOKEN_PTR(devtype, _type), \
 	TOKEN_STRING(_tag),
 
-#define AM_DEVWRITE8(_tag, _handler, _unitmask) \
+#define AM_DEVWRITE8(_type, _tag, _handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_DEVICE_WRITE, 8, 8, 8, UNITMASK8(_unitmask), 8), \
 	TOKEN_PTR(dwrite8, _handler), \
 	TOKEN_STRING(#_handler), \
+	TOKEN_PTR(devtype, _type), \
 	TOKEN_STRING(_tag),
 
-#define AM_DEVWRITE16(_tag, _handler, _unitmask) \
+#define AM_DEVWRITE16(_type, _tag, _handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_DEVICE_WRITE, 8, 16, 8, UNITMASK16(_unitmask), 8), \
 	TOKEN_PTR(dwrite16, _handler), \
 	TOKEN_STRING(#_handler), \
+	TOKEN_PTR(devtype, _type), \
 	TOKEN_STRING(_tag),
 
-#define AM_DEVWRITE32(_tag, _handler, _unitmask) \
+#define AM_DEVWRITE32(_type, _tag, _handler, _unitmask) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_DEVICE_WRITE, 8, 32, 8, UNITMASK32(_unitmask), 8), \
 	TOKEN_PTR(dwrite32, _handler), \
 	TOKEN_STRING(#_handler), \
+	TOKEN_PTR(devtype, _type), \
 	TOKEN_STRING(_tag),
 
 #define AM_READ_PORT(_tag) \
 	TOKEN_UINT32_PACK3(ADDRMAP_TOKEN_READ_PORT, 8, 0, 8, 0, 8), \
 	TOKEN_STRING(_tag),
 
-#define AM_REGION(_tag, _offs) \
-	TOKEN_UINT64_PACK2(ADDRMAP_TOKEN_REGION, 8, _offs, 32), \
-	TOKEN_STRING(_tag),
+#define AM_REGION(_region, _offs) \
+	TOKEN_UINT64_PACK3(ADDRMAP_TOKEN_REGION, 8, _region, 24, _offs, 32),
 
 #define AM_SHARE(_index) \
 	TOKEN_UINT32_PACK2(ADDRMAP_TOKEN_SHARE, 8, _index, 24),
@@ -762,14 +772,14 @@ union _addrmap64_token
 
 /* common shortcuts */
 #define AM_READWRITE(_read,_write)			AM_READ(_read) AM_WRITE(_write)
-#define AM_READWRITE8(_read,_write,_mask)	AM_READ8(_read,_mask) AM_WRITE8(_write,_mask)
-#define AM_READWRITE16(_read,_write,_mask)	AM_READ16(_read,_mask) AM_WRITE16(_write,_mask)
-#define AM_READWRITE32(_read,_write,_mask)	AM_READ32(_read,_mask) AM_WRITE32(_write,_mask)
+#define AM_READWRITE8(_read,_write,_shift)	AM_READ8(_read,_shift) AM_WRITE8(_write,_shift)
+#define AM_READWRITE16(_read,_write,_shift)	AM_READ16(_read,_shift) AM_WRITE16(_write,_shift)
+#define AM_READWRITE32(_read,_write,_shift)	AM_READ32(_read,_shift) AM_WRITE32(_write,_shift)
 
-#define AM_DEVREADWRITE(_tag,_read,_write) AM_DEVREAD(_tag,_read) AM_DEVWRITE(_tag,_write)
-#define AM_DEVREADWRITE8(_tag,_read,_write,_mask) AM_DEVREAD8(_tag,_read,_mask) AM_DEVWRITE8(_tag,_write,_mask)
-#define AM_DEVREADWRITE16(_tag,_read,_write,_mask) AM_DEVREAD16(_tag,_read,_mask) AM_DEVWRITE16(_tag,_write,_mask)
-#define AM_DEVREADWRITE32(_tag,_read,_write,_mask) AM_DEVREAD32(_tag,_read,_mask) AM_DEVWRITE32(_tag,_write,_mask)
+#define AM_DEVREADWRITE(_type,_tag,_read,_write) AM_DEVREAD(_type,_tag,_read) AM_DEVWRITE(_type,_tag,_write)
+#define AM_DEVREADWRITE8(_type,_tag,_read,_write,_shift) AM_DEVREAD8(_type,_tag,_read,_shift) AM_DEVWRITE8(_type,_tag,_write,_shift)
+#define AM_DEVREADWRITE16(_type,_tag,_read,_write,_shift) AM_DEVREAD16(_type,_tag,_read,_shift) AM_DEVWRITE16(_type,_tag,_write,_shift)
+#define AM_DEVREADWRITE32(_type,_tag,_read,_write,_shift) AM_DEVREAD32(_type,_tag,_read,_shift) AM_DEVWRITE32(_type,_tag,_write,_shift)
 
 #define AM_ROM								AM_READ(SMH_ROM)
 #define AM_ROMBANK(_bank)					AM_READ(SMH_BANK(_bank))
@@ -790,6 +800,14 @@ union _addrmap64_token
     GLOBAL VARIABLES
 ***************************************************************************/
 
+extern UINT8 			opcode_entry;				/* current entry for opcode fetching */
+extern UINT8 *			opcode_base;				/* opcode ROM base */
+extern UINT8 *			opcode_arg_base;			/* opcode RAM base */
+extern offs_t			opcode_mask;				/* mask to apply to the opcode address */
+extern offs_t			opcode_memory_min;			/* opcode memory minimum */
+extern offs_t			opcode_memory_max;			/* opcode memory maximum */
+extern address_space	active_address_space[];		/* address spaces */
+
 extern const char *const address_space_names[ADDRESS_SPACES];
 
 
@@ -804,468 +822,504 @@ extern const char *const address_space_names[ADDRESS_SPACES];
 /* initialize the memory system */
 void memory_init(running_machine *machine);
 
-/* find an address space in our internal list; for faster access use device->space[] after device is started */
-const address_space *memory_find_address_space(const device_config *device, int spacenum);
+/* set the current memory context */
+void memory_set_context(int activecpu);
+
+/* get a pointer to the set of memory accessor functions based on the address space,
+   databus width, and endianness */
+const data_accessors *memory_get_accessors(int spacenum, int databits, int endianness);
 
 
 
 /* ----- address maps ----- */
 
-/* build and allocate an address map for a device's address space */
-address_map *address_map_alloc(const device_config *device, const game_driver *driver, int spacenum);
+/* build and allocate an address map for a CPU's address space */
+address_map *address_map_alloc(const machine_config *drv, int cpunum, int spacenum);
 
 /* release allocated memory for an address map */
 void address_map_free(address_map *map);
 
+/* return a pointer to the constructed address map for a CPU's address space */
+const address_map *memory_get_address_map(int cpunum, int spacenum);
 
 
-/* ----- direct access control ----- */
+
+/* ----- opcode base control ----- */
 
 /* registers an address range as having a decrypted data pointer */
-void memory_set_decrypted_region(const address_space *space, offs_t addrstart, offs_t addrend, void *base) ATTR_NONNULL(1, 4);
+void memory_set_decrypted_region(int cpunum, offs_t addrstart, offs_t addrend, void *base);
 
-/* register a handler for opcode base changes on a given device */
-direct_update_func memory_set_direct_update_handler(const address_space *space, direct_update_func function) ATTR_NONNULL(1);
+/* register a handler for opcode base changes on a given CPU */
+opbase_handler_func memory_set_opbase_handler(int cpunum, opbase_handler_func function);
 
-/* called by device cores to update the opcode base for the given address */
-int memory_set_direct_region(const address_space *space, offs_t *byteaddress) ATTR_NONNULL(1, 2);
-
-/* return a pointer the memory byte provided in the given address space, or NULL if it is not mapped to a bank */
-void *memory_get_read_ptr(const address_space *space, offs_t byteaddress) ATTR_NONNULL(1);
-
-/* return a pointer the memory byte provided in the given address space, or NULL if it is not mapped to a writeable bank */
-void *memory_get_write_ptr(const address_space *space, offs_t byteaddress) ATTR_NONNULL(1);
+/* called by CPU cores to update the opcode base for the given address */
+void memory_set_opbase(offs_t byteaddress);
 
 
 
-/* ----- memory banking ----- */
+/* return a base pointer to memory */
+void *		memory_get_read_ptr(int cpunum, int spacenum, offs_t byteaddress);
+void *		memory_get_write_ptr(int cpunum, int spacenum, offs_t byteaddress);
+void *		memory_get_op_ptr(int cpunum, offs_t byteaddress, int arg);
 
-/* configure the addresses for a bank */
-void memory_configure_bank(running_machine *machine, int banknum, int startentry, int numentries, void *base, offs_t stride) ATTR_NONNULL(1, 5);
-
-/* configure the decrypted addresses for a bank */
-void memory_configure_bank_decrypted(running_machine *machine, int banknum, int startentry, int numentries, void *base, offs_t stride) ATTR_NONNULL(1, 5);
-
-/* select one pre-configured entry to be the new bank base */
-void memory_set_bank(running_machine *machine, int banknum, int entrynum) ATTR_NONNULL(1);
-
-/* return the currently selected bank */
-int memory_get_bank(running_machine *machine, int banknum) ATTR_NONNULL(1);
-
-/* set the absolute address of a bank base */
-void memory_set_bankptr(running_machine *machine, int banknum, void *base) ATTR_NONNULL(1, 3);
-
-/* return the index of an unused bank */
-int memory_find_unused_bank(running_machine *machine) ATTR_NONNULL(1);
+/* memory banking */
+void		memory_configure_bank(int banknum, int startentry, int numentries, void *base, offs_t stride);
+void		memory_configure_bank_decrypted(int banknum, int startentry, int numentries, void *base, offs_t stride);
+void		memory_set_bank(int banknum, int entrynum);
+int 		memory_get_bank(int banknum);
+void		memory_set_bankptr(int banknum, void *base);
 
 
+/* debugging */
+void		memory_set_debugger_access(int debugger);
+void		memory_set_log_unmap(int spacenum, int log);
+int			memory_get_log_unmap(int spacenum);
 
-/* ----- dynamic address space mapping ----- */
+/* dynamic address space mapping */
+void *		_memory_install_handler  (running_machine *machine, int cpunum, int spacenum, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, FPTR rhandler, FPTR whandler, const char *rhandler_name, const char *whandler_name);
+UINT8 *		_memory_install_handler8 (running_machine *machine, int cpunum, int spacenum, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read8_machine_func rhandler, write8_machine_func whandler, const char *rhandler_name, const char *whandler_name);
+UINT16 *	_memory_install_handler16(running_machine *machine, int cpunum, int spacenum, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read16_machine_func rhandler, write16_machine_func whandler, const char *rhandler_name, const char *whandler_name);
+UINT32 *	_memory_install_handler32(running_machine *machine, int cpunum, int spacenum, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read32_machine_func rhandler, write32_machine_func whandler, const char *rhandler_name, const char *whandler_name);
+UINT64 *	_memory_install_handler64(running_machine *machine, int cpunum, int spacenum, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read64_machine_func rhandler, write64_machine_func whandler, const char *rhandler_name, const char *whandler_name);
 
-/* install a new memory handler into the given address space, returning a pointer to the memory backing it, if present */
-void *_memory_install_handler(const address_space *space, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, FPTR rhandler, FPTR whandler, const char *rhandler_name, const char *whandler_name) ATTR_NONNULL(1);
+/* dynamic device address space mapping */
+void *		_memory_install_device_handler  (const device_config *device, int cpunum, int spacenum, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, FPTR rhandler, FPTR whandler, const char *rhandler_name, const char *whandler_name);
+UINT8 *		_memory_install_device_handler8 (const device_config *device, int cpunum, int spacenum, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read8_device_func rhandler, write8_device_func whandler, const char *rhandler_name, const char *whandler_name);
+UINT16 *	_memory_install_device_handler16(const device_config *device, int cpunum, int spacenum, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read16_device_func rhandler, write16_device_func whandler, const char *rhandler_name, const char *whandler_name);
+UINT32 *	_memory_install_device_handler32(const device_config *device, int cpunum, int spacenum, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read32_device_func rhandler, write32_device_func whandler, const char *rhandler_name, const char *whandler_name);
+UINT64 *	_memory_install_device_handler64(const device_config *device, int cpunum, int spacenum, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read64_device_func rhandler, write64_device_func whandler, const char *rhandler_name, const char *whandler_name);
 
-/* same as above but explicitly for 8-bit handlers */
-UINT8 *_memory_install_handler8(const address_space *space, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read8_space_func rhandler, write8_space_func whandler, const char *rhandler_name, const char *whandler_name) ATTR_NONNULL(1);
-
-/* same as above but explicitly for 16-bit handlers */
-UINT16 *_memory_install_handler16(const address_space *space, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read16_space_func rhandler, write16_space_func whandler, const char *rhandler_name, const char *whandler_name) ATTR_NONNULL(1);
-
-/* same as above but explicitly for 32-bit handlers */
-UINT32 *_memory_install_handler32(const address_space *space, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read32_space_func rhandler, write32_space_func whandler, const char *rhandler_name, const char *whandler_name) ATTR_NONNULL(1);
-
-/* same as above but explicitly for 64-bit handlers */
-UINT64 *_memory_install_handler64(const address_space *space, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read64_space_func rhandler, write64_space_func whandler, const char *rhandler_name, const char *whandler_name) ATTR_NONNULL(1);
-
-/* install a new device memory handler into the given address space, returning a pointer to the memory backing it, if present */
-void *_memory_install_device_handler(const address_space *space, const device_config *device, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, FPTR rhandler, FPTR whandler, const char *rhandler_name, const char *whandler_name) ATTR_NONNULL(1, 2);
-
-/* same as above but explicitly for 8-bit handlers */
-UINT8 *_memory_install_device_handler8(const address_space *space, const device_config *device, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read8_device_func rhandler, write8_device_func whandler, const char *rhandler_name, const char *whandler_name) ATTR_NONNULL(1, 2);
-
-/* same as above but explicitly for 16-bit handlers */
-UINT16 *_memory_install_device_handler16(const address_space *space, const device_config *device, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read16_device_func rhandler, write16_device_func whandler, const char *rhandler_name, const char *whandler_name) ATTR_NONNULL(1, 2);
-
-/* same as above but explicitly for 32-bit handlers */
-UINT32 *_memory_install_device_handler32(const address_space *space, const device_config *device, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read32_device_func rhandler, write32_device_func whandler, const char *rhandler_name, const char *whandler_name) ATTR_NONNULL(1, 2);
-
-/* same as above but explicitly for 64-bit handlers */
-UINT64 *_memory_install_device_handler64(const address_space *space, const device_config *device, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, read64_device_func rhandler, write64_device_func whandler, const char *rhandler_name, const char *whandler_name) ATTR_NONNULL(1, 2);
-
-/* install a new input port handler into the given address space */
-void memory_install_read_port_handler(const address_space *space, offs_t addrstart, offs_t addrend, offs_t addrmask, offs_t addrmirror, const char *tag) ATTR_NONNULL(1, 6);
-
-
-
-/* ----- debugger helpers ----- */
-
-/* return a string describing the handler at a particular offset */
-const char *memory_get_handler_string(const address_space *space, int read0_or_write1, offs_t byteaddress);
-
-/* enable/disable read watchpoint tracking for a given address space */
-void memory_enable_read_watchpoints(const address_space *space, int enable);
-
-/* enable/disable write watchpoint tracking for a given address space */
-void memory_enable_write_watchpoints(const address_space *space, int enable);
-
-/* control whether subsequent accesses are treated as coming from the debugger */
-void memory_set_debugger_access(const address_space *space, int debugger);
-
-/* sets whether unmapped memory accesses should be logged or not */
-void memory_set_log_unmap(const address_space *space, int log);
-
-/* gets whether unmapped memory accesses are being logged or not */
-int	memory_get_log_unmap(const address_space *space);
-
-/* dump the internal memory tables to the given file */
-void memory_dump(running_machine *machine, FILE *file);
+/* memory debugging */
+void 		memory_dump(FILE *file);
+const char *memory_get_handler_string(int read0_or_write1, int cpunum, int spacenum, offs_t byteaddress);
 
 
 
 /***************************************************************************
-    INLINE FUNCTIONS
+    HELPER MACROS AND INLINES
 ***************************************************************************/
 
-/*-------------------------------------------------
-    memory_address_to_byte - convert an address in
-    the specified address space to a byte offset
--------------------------------------------------*/
+/* generic memory access */
+INLINE UINT8  program_read_byte (offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_PROGRAM].accessors->read_byte)(byteaddress); }
+INLINE UINT16 program_read_word (offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_PROGRAM].accessors->read_word)(byteaddress); }
+INLINE UINT32 program_read_dword(offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_PROGRAM].accessors->read_dword)(byteaddress); }
+INLINE UINT64 program_read_qword(offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_PROGRAM].accessors->read_qword)(byteaddress); }
 
-INLINE offs_t memory_address_to_byte(const address_space *space, offs_t address)
-{
-	return (space->ashift < 0) ? (address << -space->ashift) : (address >> space->ashift);
-}
+INLINE void	program_write_byte (offs_t byteaddress, UINT8  data) { (*active_address_space[ADDRESS_SPACE_PROGRAM].accessors->write_byte)(byteaddress, data); }
+INLINE void	program_write_word (offs_t byteaddress, UINT16 data) { (*active_address_space[ADDRESS_SPACE_PROGRAM].accessors->write_word)(byteaddress, data); }
+INLINE void	program_write_dword(offs_t byteaddress, UINT32 data) { (*active_address_space[ADDRESS_SPACE_PROGRAM].accessors->write_dword)(byteaddress, data); }
+INLINE void	program_write_qword(offs_t byteaddress, UINT64 data) { (*active_address_space[ADDRESS_SPACE_PROGRAM].accessors->write_qword)(byteaddress, data); }
 
+INLINE UINT8  data_read_byte (offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_DATA].accessors->read_byte)(byteaddress); }
+INLINE UINT16 data_read_word (offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_DATA].accessors->read_word)(byteaddress); }
+INLINE UINT32 data_read_dword(offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_DATA].accessors->read_dword)(byteaddress); }
+INLINE UINT64 data_read_qword(offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_DATA].accessors->read_qword)(byteaddress); }
 
-/*-------------------------------------------------
-    memory_address_to_byte_end - convert an address
-    in the specified address space to a byte
-    offset specifying the last byte covered by
-    the address
--------------------------------------------------*/
+INLINE void	data_write_byte (offs_t byteaddress, UINT8  data) { (*active_address_space[ADDRESS_SPACE_DATA].accessors->write_byte)(byteaddress, data); }
+INLINE void	data_write_word (offs_t byteaddress, UINT16 data) { (*active_address_space[ADDRESS_SPACE_DATA].accessors->write_word)(byteaddress, data); }
+INLINE void	data_write_dword(offs_t byteaddress, UINT32 data) { (*active_address_space[ADDRESS_SPACE_DATA].accessors->write_dword)(byteaddress, data); }
+INLINE void	data_write_qword(offs_t byteaddress, UINT64 data) { (*active_address_space[ADDRESS_SPACE_DATA].accessors->write_qword)(byteaddress, data); }
 
-INLINE offs_t memory_address_to_byte_end(const address_space *space, offs_t address)
-{
-	return (space->ashift < 0) ? ((address << -space->ashift) | ((1 << -space->ashift) - 1)) : (address >> space->ashift);
-}
+INLINE UINT8  io_read_byte (offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_IO].accessors->read_byte)(byteaddress); }
+INLINE UINT16 io_read_word (offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_IO].accessors->read_word)(byteaddress); }
+INLINE UINT32 io_read_dword(offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_IO].accessors->read_dword)(byteaddress); }
+INLINE UINT64 io_read_qword(offs_t byteaddress) { return (*active_address_space[ADDRESS_SPACE_IO].accessors->read_qword)(byteaddress); }
 
+INLINE void	io_write_byte (offs_t byteaddress, UINT8  data) { (*active_address_space[ADDRESS_SPACE_IO].accessors->write_byte)(byteaddress, data); }
+INLINE void	io_write_word (offs_t byteaddress, UINT16 data) { (*active_address_space[ADDRESS_SPACE_IO].accessors->write_word)(byteaddress, data); }
+INLINE void	io_write_dword(offs_t byteaddress, UINT32 data) { (*active_address_space[ADDRESS_SPACE_IO].accessors->write_dword)(byteaddress, data); }
+INLINE void	io_write_qword(offs_t byteaddress, UINT64 data) { (*active_address_space[ADDRESS_SPACE_IO].accessors->write_qword)(byteaddress, data); }
 
-/*-------------------------------------------------
-    memory_byte_to_address - convert a byte offset
-    to an address in the specified address space
--------------------------------------------------*/
+/* safe opcode and opcode argument reading */
+UINT8	cpu_readop_safe(offs_t byteaddress);
+UINT16	cpu_readop16_safe(offs_t byteaddress);
+UINT32	cpu_readop32_safe(offs_t byteaddress);
+UINT64	cpu_readop64_safe(offs_t byteaddress);
+UINT8	cpu_readop_arg_safe(offs_t byteaddress);
+UINT16	cpu_readop_arg16_safe(offs_t byteaddress);
+UINT32	cpu_readop_arg32_safe(offs_t byteaddress);
+UINT64	cpu_readop_arg64_safe(offs_t byteaddress);
 
-INLINE offs_t memory_byte_to_address(const address_space *space, offs_t address)
-{
-	return (space->ashift < 0) ? (address >> -space->ashift) : (address << space->ashift);
-}
-
-
-/*-------------------------------------------------
-    memory_byte_to_address_end - convert a byte
-    offset to an address in the specified address
-    space specifying the last address covered by
-    the byte
--------------------------------------------------*/
-
-INLINE offs_t memory_byte_to_address_end(const address_space *space, offs_t address)
-{
-	return (space->ashift < 0) ? (address >> -space->ashift) : ((address << space->ashift) | ((1 << space->ashift) - 1));
-}
-
-
-/*-------------------------------------------------
-    memory_read_byte/word/dword/qword - read a
-    value from the specified address space
--------------------------------------------------*/
-
-INLINE UINT8 memory_read_byte(const address_space *space, offs_t byteaddress)
-{
-	return (*space->accessors.read_byte)(space, byteaddress);
-}
-
-INLINE UINT16 memory_read_word(const address_space *space, offs_t byteaddress)
-{
-	return (*space->accessors.read_word)(space, byteaddress);
-}
-
-INLINE UINT16 memory_read_word_masked(const address_space *space, offs_t byteaddress, UINT16 mask)
-{
-	return (*space->accessors.read_word_masked)(space, byteaddress, mask);
-}
-
-INLINE UINT32 memory_read_dword(const address_space *space, offs_t byteaddress)
-{
-	return (*space->accessors.read_dword)(space, byteaddress);
-}
-
-INLINE UINT32 memory_read_dword_masked(const address_space *space, offs_t byteaddress, UINT32 mask)
-{
-	return (*space->accessors.read_dword_masked)(space, byteaddress, mask);
-}
-
-INLINE UINT64 memory_read_qword(const address_space *space, offs_t byteaddress)
-{
-	return (*space->accessors.read_qword)(space, byteaddress);
-}
-
-INLINE UINT64 memory_read_qword_masked(const address_space *space, offs_t byteaddress, UINT64 mask)
-{
-	return (*space->accessors.read_qword_masked)(space, byteaddress, mask);
-}
-
-
-/*-------------------------------------------------
-    memory_write_byte/word/dword/qword - write a
-    value to the specified address space
--------------------------------------------------*/
-
-INLINE void memory_write_byte(const address_space *space, offs_t byteaddress, UINT8 data)
-{
-	(*space->accessors.write_byte)(space, byteaddress, data);
-}
-
-INLINE void memory_write_word(const address_space *space, offs_t byteaddress, UINT16 data)
-{
-	(*space->accessors.write_word)(space, byteaddress, data);
-}
-
-INLINE void memory_write_word_masked(const address_space *space, offs_t byteaddress, UINT16 data, UINT16 mask)
-{
-	(*space->accessors.write_word_masked)(space, byteaddress, data, mask);
-}
-
-INLINE void memory_write_dword(const address_space *space, offs_t byteaddress, UINT32 data)
-{
-	(*space->accessors.write_dword)(space, byteaddress, data);
-}
-
-INLINE void memory_write_dword_masked(const address_space *space, offs_t byteaddress, UINT32 data, UINT32 mask)
-{
-	(*space->accessors.write_dword_masked)(space, byteaddress, data, mask);
-}
-
-INLINE void memory_write_qword(const address_space *space, offs_t byteaddress, UINT64 data)
-{
-	(*space->accessors.write_qword)(space, byteaddress, data);
-}
-
-INLINE void memory_write_qword_masked(const address_space *space, offs_t byteaddress, UINT64 data, UINT64 mask)
-{
-	(*space->accessors.write_qword_masked)(space, byteaddress, data, mask);
-}
-
-
-/*-------------------------------------------------
-    memory_decrypted_read_byte/word/dword/qword -
-    read a value from the specified address space
-    using the direct addressing mechanism and
-    the decrypted base pointer
--------------------------------------------------*/
-
-INLINE void *memory_decrypted_read_ptr(const address_space *space, offs_t byteaddress)
-{
-	if (!memory_address_outside_direct_region(space, byteaddress) || memory_set_direct_region(space, &byteaddress))
-		return &space->direct.decrypted[byteaddress & space->direct.bytemask];
-	return NULL;
-}
-
-INLINE UINT8 memory_decrypted_read_byte(const address_space *space, offs_t byteaddress)
-{
-	if (!memory_address_outside_direct_region(space, byteaddress) || memory_set_direct_region(space, &byteaddress))
-		return space->direct.decrypted[byteaddress & space->direct.bytemask];
-	return memory_read_byte(space, byteaddress);
-}
-
-INLINE UINT16 memory_decrypted_read_word(const address_space *space, offs_t byteaddress)
-{
-	if (!memory_address_outside_direct_region(space, byteaddress) || memory_set_direct_region(space, &byteaddress))
-		return *(UINT16 *)&space->direct.decrypted[byteaddress & space->direct.bytemask];
-	return memory_read_word(space, byteaddress);
-}
-
-INLINE UINT32 memory_decrypted_read_dword(const address_space *space, offs_t byteaddress)
-{
-	if (!memory_address_outside_direct_region(space, byteaddress) || memory_set_direct_region(space, &byteaddress))
-		return *(UINT32 *)&space->direct.decrypted[byteaddress & space->direct.bytemask];
-	return memory_read_dword(space, byteaddress);
-}
-
-INLINE UINT64 memory_decrypted_read_qword(const address_space *space, offs_t byteaddress)
-{
-	if (!memory_address_outside_direct_region(space, byteaddress) || memory_set_direct_region(space, &byteaddress))
-		return *(UINT64 *)&space->direct.decrypted[byteaddress & space->direct.bytemask];
-	return memory_read_qword(space, byteaddress);
-}
-
-
-/*-------------------------------------------------
-    memory_raw_read_byte/word/dword/qword -
-    read a value from the specified address space
-    using the direct addressing mechanism and
-    the raw base pointer
--------------------------------------------------*/
-
-INLINE void *memory_raw_read_ptr(const address_space *space, offs_t byteaddress)
-{
-	if (!memory_address_outside_direct_region(space, byteaddress) || memory_set_direct_region(space, &byteaddress))
-		return &space->direct.raw[byteaddress & space->direct.bytemask];
-	return NULL;
-}
-
-INLINE UINT8 memory_raw_read_byte(const address_space *space, offs_t byteaddress)
-{
-	if (!memory_address_outside_direct_region(space, byteaddress) || memory_set_direct_region(space, &byteaddress))
-		return space->direct.raw[byteaddress & space->direct.bytemask];
-	return memory_read_byte(space, byteaddress);
-}
-
-INLINE UINT16 memory_raw_read_word(const address_space *space, offs_t byteaddress)
-{
-	if (!memory_address_outside_direct_region(space, byteaddress) || memory_set_direct_region(space, &byteaddress))
-		return *(UINT16 *)&space->direct.raw[byteaddress & space->direct.bytemask];
-	return memory_read_word(space, byteaddress);
-}
-
-INLINE UINT32 memory_raw_read_dword(const address_space *space, offs_t byteaddress)
-{
-	if (!memory_address_outside_direct_region(space, byteaddress) || memory_set_direct_region(space, &byteaddress))
-		return *(UINT32 *)&space->direct.raw[byteaddress & space->direct.bytemask];
-	return memory_read_dword(space, byteaddress);
-}
-
-INLINE UINT64 memory_raw_read_qword(const address_space *space, offs_t byteaddress)
-{
-	if (!memory_address_outside_direct_region(space, byteaddress) || memory_set_direct_region(space, &byteaddress))
-		return *(UINT64 *)&space->direct.raw[byteaddress & space->direct.bytemask];
-	return memory_read_qword(space, byteaddress);
-}
-
+/* opcode and opcode argument reading */
+INLINE void * cpu_opptr(offs_t byteaddress)			{ if (address_is_unsafe(byteaddress)) { memory_set_opbase(byteaddress); } return cpu_opptr_unsafe(byteaddress); }
+INLINE UINT8  cpu_readop(offs_t byteaddress)		{ if (address_is_unsafe(byteaddress)) { memory_set_opbase(byteaddress); } return cpu_readop_unsafe(byteaddress); }
+INLINE UINT16 cpu_readop16(offs_t byteaddress)		{ if (address_is_unsafe(byteaddress)) { memory_set_opbase(byteaddress); } return cpu_readop16_unsafe(byteaddress); }
+INLINE UINT32 cpu_readop32(offs_t byteaddress)		{ if (address_is_unsafe(byteaddress)) { memory_set_opbase(byteaddress); } return cpu_readop32_unsafe(byteaddress); }
+INLINE UINT64 cpu_readop64(offs_t byteaddress)		{ if (address_is_unsafe(byteaddress)) { memory_set_opbase(byteaddress); } return cpu_readop64_unsafe(byteaddress); }
+INLINE UINT8  cpu_readop_arg(offs_t byteaddress)	{ if (address_is_unsafe(byteaddress)) { memory_set_opbase(byteaddress); } return cpu_readop_arg_unsafe(byteaddress); }
+INLINE UINT16 cpu_readop_arg16(offs_t byteaddress)	{ if (address_is_unsafe(byteaddress)) { memory_set_opbase(byteaddress); } return cpu_readop_arg16_unsafe(byteaddress); }
+INLINE UINT32 cpu_readop_arg32(offs_t byteaddress)	{ if (address_is_unsafe(byteaddress)) { memory_set_opbase(byteaddress); } return cpu_readop_arg32_unsafe(byteaddress); }
+INLINE UINT64 cpu_readop_arg64(offs_t byteaddress)	{ if (address_is_unsafe(byteaddress)) { memory_set_opbase(byteaddress); } return cpu_readop_arg64_unsafe(byteaddress); }
 
 
 /***************************************************************************
     FUNCTION PROTOTYPES FOR CORE READ/WRITE ROUTINES
 ***************************************************************************/
 
-/* declare generic address space handlers */
-UINT8 memory_read_byte_8le(const address_space *space, offs_t address);
-UINT16 memory_read_word_8le(const address_space *space, offs_t address);
-UINT16 memory_read_word_masked_8le(const address_space *space, offs_t address, UINT16 mask);
-UINT32 memory_read_dword_8le(const address_space *space, offs_t address);
-UINT32 memory_read_dword_masked_8le(const address_space *space, offs_t address, UINT32 mask);
-UINT64 memory_read_qword_8le(const address_space *space, offs_t address);
-UINT64 memory_read_qword_masked_8le(const address_space *space, offs_t address, UINT64 mask);
-void memory_write_byte_8le(const address_space *space, offs_t address, UINT8 data);
-void memory_write_word_8le(const address_space *space, offs_t address, UINT16 data);
-void memory_write_word_masked_8le(const address_space *space, offs_t address, UINT16 data, UINT16 mask);
-void memory_write_dword_8le(const address_space *space, offs_t address, UINT32 data);
-void memory_write_dword_masked_8le(const address_space *space, offs_t address, UINT32 data, UINT32 mask);
-void memory_write_qword_8le(const address_space *space, offs_t address, UINT64 data);
-void memory_write_qword_masked_8le(const address_space *space, offs_t address, UINT64 data, UINT64 mask);
+/* declare program address space handlers */
+UINT8 program_read_byte_8le(offs_t address);
+UINT16 program_read_word_8le(offs_t address);
+UINT16 program_read_word_masked_8le(offs_t address, UINT16 mask);
+UINT32 program_read_dword_8le(offs_t address);
+UINT32 program_read_dword_masked_8le(offs_t address, UINT32 mask);
+UINT64 program_read_qword_8le(offs_t address);
+UINT64 program_read_qword_masked_8le(offs_t address, UINT64 mask);
+void program_write_byte_8le(offs_t address, UINT8 data);
+void program_write_word_8le(offs_t address, UINT16 data);
+void program_write_word_masked_8le(offs_t address, UINT16 data, UINT16 mask);
+void program_write_dword_8le(offs_t address, UINT32 data);
+void program_write_dword_masked_8le(offs_t address, UINT32 data, UINT32 mask);
+void program_write_qword_8le(offs_t address, UINT64 data);
+void program_write_qword_masked_8le(offs_t address, UINT64 data, UINT64 mask);
 
-UINT8 memory_read_byte_8be(const address_space *space, offs_t address);
-UINT16 memory_read_word_8be(const address_space *space, offs_t address);
-UINT16 memory_read_word_masked_8be(const address_space *space, offs_t address, UINT16 mask);
-UINT32 memory_read_dword_8be(const address_space *space, offs_t address);
-UINT32 memory_read_dword_masked_8be(const address_space *space, offs_t address, UINT32 mask);
-UINT64 memory_read_qword_8be(const address_space *space, offs_t address);
-UINT64 memory_read_qword_masked_8be(const address_space *space, offs_t address, UINT64 mask);
-void memory_write_byte_8be(const address_space *space, offs_t address, UINT8 data);
-void memory_write_word_8be(const address_space *space, offs_t address, UINT16 data);
-void memory_write_word_masked_8be(const address_space *space, offs_t address, UINT16 data, UINT16 mask);
-void memory_write_dword_8be(const address_space *space, offs_t address, UINT32 data);
-void memory_write_dword_masked_8be(const address_space *space, offs_t address, UINT32 data, UINT32 mask);
-void memory_write_qword_8be(const address_space *space, offs_t address, UINT64 data);
-void memory_write_qword_masked_8be(const address_space *space, offs_t address, UINT64 data, UINT64 mask);
+UINT8 program_read_byte_8be(offs_t address);
+UINT16 program_read_word_8be(offs_t address);
+UINT16 program_read_word_masked_8be(offs_t address, UINT16 mask);
+UINT32 program_read_dword_8be(offs_t address);
+UINT32 program_read_dword_masked_8be(offs_t address, UINT32 mask);
+UINT64 program_read_qword_8be(offs_t address);
+UINT64 program_read_qword_masked_8be(offs_t address, UINT64 mask);
+void program_write_byte_8be(offs_t address, UINT8 data);
+void program_write_word_8be(offs_t address, UINT16 data);
+void program_write_word_masked_8be(offs_t address, UINT16 data, UINT16 mask);
+void program_write_dword_8be(offs_t address, UINT32 data);
+void program_write_dword_masked_8be(offs_t address, UINT32 data, UINT32 mask);
+void program_write_qword_8be(offs_t address, UINT64 data);
+void program_write_qword_masked_8be(offs_t address, UINT64 data, UINT64 mask);
 
-UINT8 memory_read_byte_16le(const address_space *space, offs_t address);
-UINT16 memory_read_word_16le(const address_space *space, offs_t address);
-UINT16 memory_read_word_masked_16le(const address_space *space, offs_t address, UINT16 mask);
-UINT32 memory_read_dword_16le(const address_space *space, offs_t address);
-UINT32 memory_read_dword_masked_16le(const address_space *space, offs_t address, UINT32 mask);
-UINT64 memory_read_qword_16le(const address_space *space, offs_t address);
-UINT64 memory_read_qword_masked_16le(const address_space *space, offs_t address, UINT64 mask);
-void memory_write_byte_16le(const address_space *space, offs_t address, UINT8 data);
-void memory_write_word_16le(const address_space *space, offs_t address, UINT16 data);
-void memory_write_word_masked_16le(const address_space *space, offs_t address, UINT16 data, UINT16 mask);
-void memory_write_dword_16le(const address_space *space, offs_t address, UINT32 data);
-void memory_write_dword_masked_16le(const address_space *space, offs_t address, UINT32 data, UINT32 mask);
-void memory_write_qword_16le(const address_space *space, offs_t address, UINT64 data);
-void memory_write_qword_masked_16le(const address_space *space, offs_t address, UINT64 data, UINT64 mask);
+UINT8 program_read_byte_16le(offs_t address);
+UINT16 program_read_word_16le(offs_t address);
+UINT16 program_read_word_masked_16le(offs_t address, UINT16 mask);
+UINT32 program_read_dword_16le(offs_t address);
+UINT32 program_read_dword_masked_16le(offs_t address, UINT32 mask);
+UINT64 program_read_qword_16le(offs_t address);
+UINT64 program_read_qword_masked_16le(offs_t address, UINT64 mask);
+void program_write_byte_16le(offs_t address, UINT8 data);
+void program_write_word_16le(offs_t address, UINT16 data);
+void program_write_word_masked_16le(offs_t address, UINT16 data, UINT16 mask);
+void program_write_dword_16le(offs_t address, UINT32 data);
+void program_write_dword_masked_16le(offs_t address, UINT32 data, UINT32 mask);
+void program_write_qword_16le(offs_t address, UINT64 data);
+void program_write_qword_masked_16le(offs_t address, UINT64 data, UINT64 mask);
 
-UINT8 memory_read_byte_16be(const address_space *space, offs_t address);
-UINT16 memory_read_word_16be(const address_space *space, offs_t address);
-UINT16 memory_read_word_masked_16be(const address_space *space, offs_t address, UINT16 mask);
-UINT32 memory_read_dword_16be(const address_space *space, offs_t address);
-UINT32 memory_read_dword_masked_16be(const address_space *space, offs_t address, UINT32 mask);
-UINT64 memory_read_qword_16be(const address_space *space, offs_t address);
-UINT64 memory_read_qword_masked_16be(const address_space *space, offs_t address, UINT64 mask);
-void memory_write_byte_16be(const address_space *space, offs_t address, UINT8 data);
-void memory_write_word_16be(const address_space *space, offs_t address, UINT16 data);
-void memory_write_word_masked_16be(const address_space *space, offs_t address, UINT16 data, UINT16 mask);
-void memory_write_dword_16be(const address_space *space, offs_t address, UINT32 data);
-void memory_write_dword_masked_16be(const address_space *space, offs_t address, UINT32 data, UINT32 mask);
-void memory_write_qword_16be(const address_space *space, offs_t address, UINT64 data);
-void memory_write_qword_masked_16be(const address_space *space, offs_t address, UINT64 data, UINT64 mask);
+UINT8 program_read_byte_16be(offs_t address);
+UINT16 program_read_word_16be(offs_t address);
+UINT16 program_read_word_masked_16be(offs_t address, UINT16 mask);
+UINT32 program_read_dword_16be(offs_t address);
+UINT32 program_read_dword_masked_16be(offs_t address, UINT32 mask);
+UINT64 program_read_qword_16be(offs_t address);
+UINT64 program_read_qword_masked_16be(offs_t address, UINT64 mask);
+void program_write_byte_16be(offs_t address, UINT8 data);
+void program_write_word_16be(offs_t address, UINT16 data);
+void program_write_word_masked_16be(offs_t address, UINT16 data, UINT16 mask);
+void program_write_dword_16be(offs_t address, UINT32 data);
+void program_write_dword_masked_16be(offs_t address, UINT32 data, UINT32 mask);
+void program_write_qword_16be(offs_t address, UINT64 data);
+void program_write_qword_masked_16be(offs_t address, UINT64 data, UINT64 mask);
 
-UINT8 memory_read_byte_32le(const address_space *space, offs_t address);
-UINT16 memory_read_word_32le(const address_space *space, offs_t address);
-UINT16 memory_read_word_masked_32le(const address_space *space, offs_t address, UINT16 mask);
-UINT32 memory_read_dword_32le(const address_space *space, offs_t address);
-UINT32 memory_read_dword_masked_32le(const address_space *space, offs_t address, UINT32 mask);
-UINT64 memory_read_qword_32le(const address_space *space, offs_t address);
-UINT64 memory_read_qword_masked_32le(const address_space *space, offs_t address, UINT64 mask);
-void memory_write_byte_32le(const address_space *space, offs_t address, UINT8 data);
-void memory_write_word_32le(const address_space *space, offs_t address, UINT16 data);
-void memory_write_word_masked_32le(const address_space *space, offs_t address, UINT16 data, UINT16 mask);
-void memory_write_dword_32le(const address_space *space, offs_t address, UINT32 data);
-void memory_write_dword_masked_32le(const address_space *space, offs_t address, UINT32 data, UINT32 mask);
-void memory_write_qword_32le(const address_space *space, offs_t address, UINT64 data);
-void memory_write_qword_masked_32le(const address_space *space, offs_t address, UINT64 data, UINT64 mask);
+UINT8 program_read_byte_32le(offs_t address);
+UINT16 program_read_word_32le(offs_t address);
+UINT16 program_read_word_masked_32le(offs_t address, UINT16 mask);
+UINT32 program_read_dword_32le(offs_t address);
+UINT32 program_read_dword_masked_32le(offs_t address, UINT32 mask);
+UINT64 program_read_qword_32le(offs_t address);
+UINT64 program_read_qword_masked_32le(offs_t address, UINT64 mask);
+void program_write_byte_32le(offs_t address, UINT8 data);
+void program_write_word_32le(offs_t address, UINT16 data);
+void program_write_word_masked_32le(offs_t address, UINT16 data, UINT16 mask);
+void program_write_dword_32le(offs_t address, UINT32 data);
+void program_write_dword_masked_32le(offs_t address, UINT32 data, UINT32 mask);
+void program_write_qword_32le(offs_t address, UINT64 data);
+void program_write_qword_masked_32le(offs_t address, UINT64 data, UINT64 mask);
 
-UINT8 memory_read_byte_32be(const address_space *space, offs_t address);
-UINT16 memory_read_word_32be(const address_space *space, offs_t address);
-UINT16 memory_read_word_masked_32be(const address_space *space, offs_t address, UINT16 mask);
-UINT32 memory_read_dword_32be(const address_space *space, offs_t address);
-UINT32 memory_read_dword_masked_32be(const address_space *space, offs_t address, UINT32 mask);
-UINT64 memory_read_qword_32be(const address_space *space, offs_t address);
-UINT64 memory_read_qword_masked_32be(const address_space *space, offs_t address, UINT64 mask);
-void memory_write_byte_32be(const address_space *space, offs_t address, UINT8 data);
-void memory_write_word_32be(const address_space *space, offs_t address, UINT16 data);
-void memory_write_word_masked_32be(const address_space *space, offs_t address, UINT16 data, UINT16 mask);
-void memory_write_dword_32be(const address_space *space, offs_t address, UINT32 data);
-void memory_write_dword_masked_32be(const address_space *space, offs_t address, UINT32 data, UINT32 mask);
-void memory_write_qword_32be(const address_space *space, offs_t address, UINT64 data);
-void memory_write_qword_masked_32be(const address_space *space, offs_t address, UINT64 data, UINT64 mask);
+UINT8 program_read_byte_32be(offs_t address);
+UINT16 program_read_word_32be(offs_t address);
+UINT16 program_read_word_masked_32be(offs_t address, UINT16 mask);
+UINT32 program_read_dword_32be(offs_t address);
+UINT32 program_read_dword_masked_32be(offs_t address, UINT32 mask);
+UINT64 program_read_qword_32be(offs_t address);
+UINT64 program_read_qword_masked_32be(offs_t address, UINT64 mask);
+void program_write_byte_32be(offs_t address, UINT8 data);
+void program_write_word_32be(offs_t address, UINT16 data);
+void program_write_word_masked_32be(offs_t address, UINT16 data, UINT16 mask);
+void program_write_dword_32be(offs_t address, UINT32 data);
+void program_write_dword_masked_32be(offs_t address, UINT32 data, UINT32 mask);
+void program_write_qword_32be(offs_t address, UINT64 data);
+void program_write_qword_masked_32be(offs_t address, UINT64 data, UINT64 mask);
 
-UINT8 memory_read_byte_64le(const address_space *space, offs_t address);
-UINT16 memory_read_word_64le(const address_space *space, offs_t address);
-UINT16 memory_read_word_masked_64le(const address_space *space, offs_t address, UINT16 mask);
-UINT32 memory_read_dword_64le(const address_space *space, offs_t address);
-UINT32 memory_read_dword_masked_64le(const address_space *space, offs_t address, UINT32 mask);
-UINT64 memory_read_qword_64le(const address_space *space, offs_t address);
-UINT64 memory_read_qword_masked_64le(const address_space *space, offs_t address, UINT64 mask);
-void memory_write_byte_64le(const address_space *space, offs_t address, UINT8 data);
-void memory_write_word_64le(const address_space *space, offs_t address, UINT16 data);
-void memory_write_word_masked_64le(const address_space *space, offs_t address, UINT16 data, UINT16 mask);
-void memory_write_dword_64le(const address_space *space, offs_t address, UINT32 data);
-void memory_write_dword_masked_64le(const address_space *space, offs_t address, UINT32 data, UINT32 mask);
-void memory_write_qword_64le(const address_space *space, offs_t address, UINT64 data);
-void memory_write_qword_masked_64le(const address_space *space, offs_t address, UINT64 data, UINT64 mask);
+UINT8 program_read_byte_64le(offs_t address);
+UINT16 program_read_word_64le(offs_t address);
+UINT16 program_read_word_masked_64le(offs_t address, UINT16 mask);
+UINT32 program_read_dword_64le(offs_t address);
+UINT32 program_read_dword_masked_64le(offs_t address, UINT32 mask);
+UINT64 program_read_qword_64le(offs_t address);
+UINT64 program_read_qword_masked_64le(offs_t address, UINT64 mask);
+void program_write_byte_64le(offs_t address, UINT8 data);
+void program_write_word_64le(offs_t address, UINT16 data);
+void program_write_word_masked_64le(offs_t address, UINT16 data, UINT16 mask);
+void program_write_dword_64le(offs_t address, UINT32 data);
+void program_write_dword_masked_64le(offs_t address, UINT32 data, UINT32 mask);
+void program_write_qword_64le(offs_t address, UINT64 data);
+void program_write_qword_masked_64le(offs_t address, UINT64 data, UINT64 mask);
 
-UINT8 memory_read_byte_64be(const address_space *space, offs_t address);
-UINT16 memory_read_word_64be(const address_space *space, offs_t address);
-UINT16 memory_read_word_masked_64be(const address_space *space, offs_t address, UINT16 mask);
-UINT32 memory_read_dword_64be(const address_space *space, offs_t address);
-UINT32 memory_read_dword_masked_64be(const address_space *space, offs_t address, UINT32 mask);
-UINT64 memory_read_qword_64be(const address_space *space, offs_t address);
-UINT64 memory_read_qword_masked_64be(const address_space *space, offs_t address, UINT64 mask);
-void memory_write_byte_64be(const address_space *space, offs_t address, UINT8 data);
-void memory_write_word_64be(const address_space *space, offs_t address, UINT16 data);
-void memory_write_word_masked_64be(const address_space *space, offs_t address, UINT16 data, UINT16 mask);
-void memory_write_dword_64be(const address_space *space, offs_t address, UINT32 data);
-void memory_write_dword_masked_64be(const address_space *space, offs_t address, UINT32 data, UINT32 mask);
-void memory_write_qword_64be(const address_space *space, offs_t address, UINT64 data);
-void memory_write_qword_masked_64be(const address_space *space, offs_t address, UINT64 data, UINT64 mask);
+UINT8 program_read_byte_64be(offs_t address);
+UINT16 program_read_word_64be(offs_t address);
+UINT16 program_read_word_masked_64be(offs_t address, UINT16 mask);
+UINT32 program_read_dword_64be(offs_t address);
+UINT32 program_read_dword_masked_64be(offs_t address, UINT32 mask);
+UINT64 program_read_qword_64be(offs_t address);
+UINT64 program_read_qword_masked_64be(offs_t address, UINT64 mask);
+void program_write_byte_64be(offs_t address, UINT8 data);
+void program_write_word_64be(offs_t address, UINT16 data);
+void program_write_word_masked_64be(offs_t address, UINT16 data, UINT16 mask);
+void program_write_dword_64be(offs_t address, UINT32 data);
+void program_write_dword_masked_64be(offs_t address, UINT32 data, UINT32 mask);
+void program_write_qword_64be(offs_t address, UINT64 data);
+void program_write_qword_masked_64be(offs_t address, UINT64 data, UINT64 mask);
+
+
+/* declare data address space handlers */
+UINT8 data_read_byte_8le(offs_t address);
+UINT16 data_read_word_8le(offs_t address);
+UINT16 data_read_word_masked_8le(offs_t address, UINT16 mask);
+UINT32 data_read_dword_8le(offs_t address);
+UINT32 data_read_dword_masked_8le(offs_t address, UINT32 mask);
+UINT64 data_read_qword_8le(offs_t address);
+UINT64 data_read_qword_masked_8le(offs_t address, UINT64 mask);
+void data_write_byte_8le(offs_t address, UINT8 data);
+void data_write_word_8le(offs_t address, UINT16 data);
+void data_write_word_masked_8le(offs_t address, UINT16 data, UINT16 mask);
+void data_write_dword_8le(offs_t address, UINT32 data);
+void data_write_dword_masked_8le(offs_t address, UINT32 data, UINT32 mask);
+void data_write_qword_8le(offs_t address, UINT64 data);
+void data_write_qword_masked_8le(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 data_read_byte_8be(offs_t address);
+UINT16 data_read_word_8be(offs_t address);
+UINT16 data_read_word_masked_8be(offs_t address, UINT16 mask);
+UINT32 data_read_dword_8be(offs_t address);
+UINT32 data_read_dword_masked_8be(offs_t address, UINT32 mask);
+UINT64 data_read_qword_8be(offs_t address);
+UINT64 data_read_qword_masked_8be(offs_t address, UINT64 mask);
+void data_write_byte_8be(offs_t address, UINT8 data);
+void data_write_word_8be(offs_t address, UINT16 data);
+void data_write_word_masked_8be(offs_t address, UINT16 data, UINT16 mask);
+void data_write_dword_8be(offs_t address, UINT32 data);
+void data_write_dword_masked_8be(offs_t address, UINT32 data, UINT32 mask);
+void data_write_qword_8be(offs_t address, UINT64 data);
+void data_write_qword_masked_8be(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 data_read_byte_16le(offs_t address);
+UINT16 data_read_word_16le(offs_t address);
+UINT16 data_read_word_masked_16le(offs_t address, UINT16 mask);
+UINT32 data_read_dword_16le(offs_t address);
+UINT32 data_read_dword_masked_16le(offs_t address, UINT32 mask);
+UINT64 data_read_qword_16le(offs_t address);
+UINT64 data_read_qword_masked_16le(offs_t address, UINT64 mask);
+void data_write_byte_16le(offs_t address, UINT8 data);
+void data_write_word_16le(offs_t address, UINT16 data);
+void data_write_word_masked_16le(offs_t address, UINT16 data, UINT16 mask);
+void data_write_dword_16le(offs_t address, UINT32 data);
+void data_write_dword_masked_16le(offs_t address, UINT32 data, UINT32 mask);
+void data_write_qword_16le(offs_t address, UINT64 data);
+void data_write_qword_masked_16le(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 data_read_byte_16be(offs_t address);
+UINT16 data_read_word_16be(offs_t address);
+UINT16 data_read_word_masked_16be(offs_t address, UINT16 mask);
+UINT32 data_read_dword_16be(offs_t address);
+UINT32 data_read_dword_masked_16be(offs_t address, UINT32 mask);
+UINT64 data_read_qword_16be(offs_t address);
+UINT64 data_read_qword_masked_16be(offs_t address, UINT64 mask);
+void data_write_byte_16be(offs_t address, UINT8 data);
+void data_write_word_16be(offs_t address, UINT16 data);
+void data_write_word_masked_16be(offs_t address, UINT16 data, UINT16 mask);
+void data_write_dword_16be(offs_t address, UINT32 data);
+void data_write_dword_masked_16be(offs_t address, UINT32 data, UINT32 mask);
+void data_write_qword_16be(offs_t address, UINT64 data);
+void data_write_qword_masked_16be(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 data_read_byte_32le(offs_t address);
+UINT16 data_read_word_32le(offs_t address);
+UINT16 data_read_word_masked_32le(offs_t address, UINT16 mask);
+UINT32 data_read_dword_32le(offs_t address);
+UINT32 data_read_dword_masked_32le(offs_t address, UINT32 mask);
+UINT64 data_read_qword_32le(offs_t address);
+UINT64 data_read_qword_masked_32le(offs_t address, UINT64 mask);
+void data_write_byte_32le(offs_t address, UINT8 data);
+void data_write_word_32le(offs_t address, UINT16 data);
+void data_write_word_masked_32le(offs_t address, UINT16 data, UINT16 mask);
+void data_write_dword_32le(offs_t address, UINT32 data);
+void data_write_dword_masked_32le(offs_t address, UINT32 data, UINT32 mask);
+void data_write_qword_32le(offs_t address, UINT64 data);
+void data_write_qword_masked_32le(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 data_read_byte_32be(offs_t address);
+UINT16 data_read_word_32be(offs_t address);
+UINT16 data_read_word_masked_32be(offs_t address, UINT16 mask);
+UINT32 data_read_dword_32be(offs_t address);
+UINT32 data_read_dword_masked_32be(offs_t address, UINT32 mask);
+UINT64 data_read_qword_32be(offs_t address);
+UINT64 data_read_qword_masked_32be(offs_t address, UINT64 mask);
+void data_write_byte_32be(offs_t address, UINT8 data);
+void data_write_word_32be(offs_t address, UINT16 data);
+void data_write_word_masked_32be(offs_t address, UINT16 data, UINT16 mask);
+void data_write_dword_32be(offs_t address, UINT32 data);
+void data_write_dword_masked_32be(offs_t address, UINT32 data, UINT32 mask);
+void data_write_qword_32be(offs_t address, UINT64 data);
+void data_write_qword_masked_32be(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 data_read_byte_64le(offs_t address);
+UINT16 data_read_word_64le(offs_t address);
+UINT16 data_read_word_masked_64le(offs_t address, UINT16 mask);
+UINT32 data_read_dword_64le(offs_t address);
+UINT32 data_read_dword_masked_64le(offs_t address, UINT32 mask);
+UINT64 data_read_qword_64le(offs_t address);
+UINT64 data_read_qword_masked_64le(offs_t address, UINT64 mask);
+void data_write_byte_64le(offs_t address, UINT8 data);
+void data_write_word_64le(offs_t address, UINT16 data);
+void data_write_word_masked_64le(offs_t address, UINT16 data, UINT16 mask);
+void data_write_dword_64le(offs_t address, UINT32 data);
+void data_write_dword_masked_64le(offs_t address, UINT32 data, UINT32 mask);
+void data_write_qword_64le(offs_t address, UINT64 data);
+void data_write_qword_masked_64le(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 data_read_byte_64be(offs_t address);
+UINT16 data_read_word_64be(offs_t address);
+UINT16 data_read_word_masked_64be(offs_t address, UINT16 mask);
+UINT32 data_read_dword_64be(offs_t address);
+UINT32 data_read_dword_masked_64be(offs_t address, UINT32 mask);
+UINT64 data_read_qword_64be(offs_t address);
+UINT64 data_read_qword_masked_64be(offs_t address, UINT64 mask);
+void data_write_byte_64be(offs_t address, UINT8 data);
+void data_write_word_64be(offs_t address, UINT16 data);
+void data_write_word_masked_64be(offs_t address, UINT16 data, UINT16 mask);
+void data_write_dword_64be(offs_t address, UINT32 data);
+void data_write_dword_masked_64be(offs_t address, UINT32 data, UINT32 mask);
+void data_write_qword_64be(offs_t address, UINT64 data);
+void data_write_qword_masked_64be(offs_t address, UINT64 data, UINT64 mask);
+
+
+/* declare io address space handlers */
+UINT8 io_read_byte_8le(offs_t address);
+UINT16 io_read_word_8le(offs_t address);
+UINT16 io_read_word_masked_8le(offs_t address, UINT16 mask);
+UINT32 io_read_dword_8le(offs_t address);
+UINT32 io_read_dword_masked_8le(offs_t address, UINT32 mask);
+UINT64 io_read_qword_8le(offs_t address);
+UINT64 io_read_qword_masked_8le(offs_t address, UINT64 mask);
+void io_write_byte_8le(offs_t address, UINT8 data);
+void io_write_word_8le(offs_t address, UINT16 data);
+void io_write_word_masked_8le(offs_t address, UINT16 data, UINT16 mask);
+void io_write_dword_8le(offs_t address, UINT32 data);
+void io_write_dword_masked_8le(offs_t address, UINT32 data, UINT32 mask);
+void io_write_qword_8le(offs_t address, UINT64 data);
+void io_write_qword_masked_8le(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 io_read_byte_8be(offs_t address);
+UINT16 io_read_word_8be(offs_t address);
+UINT16 io_read_word_masked_8be(offs_t address, UINT16 mask);
+UINT32 io_read_dword_8be(offs_t address);
+UINT32 io_read_dword_masked_8be(offs_t address, UINT32 mask);
+UINT64 io_read_qword_8be(offs_t address);
+UINT64 io_read_qword_masked_8be(offs_t address, UINT64 mask);
+void io_write_byte_8be(offs_t address, UINT8 data);
+void io_write_word_8be(offs_t address, UINT16 data);
+void io_write_word_masked_8be(offs_t address, UINT16 data, UINT16 mask);
+void io_write_dword_8be(offs_t address, UINT32 data);
+void io_write_dword_masked_8be(offs_t address, UINT32 data, UINT32 mask);
+void io_write_qword_8be(offs_t address, UINT64 data);
+void io_write_qword_masked_8be(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 io_read_byte_16le(offs_t address);
+UINT16 io_read_word_16le(offs_t address);
+UINT16 io_read_word_masked_16le(offs_t address, UINT16 mask);
+UINT32 io_read_dword_16le(offs_t address);
+UINT32 io_read_dword_masked_16le(offs_t address, UINT32 mask);
+UINT64 io_read_qword_16le(offs_t address);
+UINT64 io_read_qword_masked_16le(offs_t address, UINT64 mask);
+void io_write_byte_16le(offs_t address, UINT8 data);
+void io_write_word_16le(offs_t address, UINT16 data);
+void io_write_word_masked_16le(offs_t address, UINT16 data, UINT16 mask);
+void io_write_dword_16le(offs_t address, UINT32 data);
+void io_write_dword_masked_16le(offs_t address, UINT32 data, UINT32 mask);
+void io_write_qword_16le(offs_t address, UINT64 data);
+void io_write_qword_masked_16le(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 io_read_byte_16be(offs_t address);
+UINT16 io_read_word_16be(offs_t address);
+UINT16 io_read_word_masked_16be(offs_t address, UINT16 mask);
+UINT32 io_read_dword_16be(offs_t address);
+UINT32 io_read_dword_masked_16be(offs_t address, UINT32 mask);
+UINT64 io_read_qword_16be(offs_t address);
+UINT64 io_read_qword_masked_16be(offs_t address, UINT64 mask);
+void io_write_byte_16be(offs_t address, UINT8 data);
+void io_write_word_16be(offs_t address, UINT16 data);
+void io_write_word_masked_16be(offs_t address, UINT16 data, UINT16 mask);
+void io_write_dword_16be(offs_t address, UINT32 data);
+void io_write_dword_masked_16be(offs_t address, UINT32 data, UINT32 mask);
+void io_write_qword_16be(offs_t address, UINT64 data);
+void io_write_qword_masked_16be(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 io_read_byte_32le(offs_t address);
+UINT16 io_read_word_32le(offs_t address);
+UINT16 io_read_word_masked_32le(offs_t address, UINT16 mask);
+UINT32 io_read_dword_32le(offs_t address);
+UINT32 io_read_dword_masked_32le(offs_t address, UINT32 mask);
+UINT64 io_read_qword_32le(offs_t address);
+UINT64 io_read_qword_masked_32le(offs_t address, UINT64 mask);
+void io_write_byte_32le(offs_t address, UINT8 data);
+void io_write_word_32le(offs_t address, UINT16 data);
+void io_write_word_masked_32le(offs_t address, UINT16 data, UINT16 mask);
+void io_write_dword_32le(offs_t address, UINT32 data);
+void io_write_dword_masked_32le(offs_t address, UINT32 data, UINT32 mask);
+void io_write_qword_32le(offs_t address, UINT64 data);
+void io_write_qword_masked_32le(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 io_read_byte_32be(offs_t address);
+UINT16 io_read_word_32be(offs_t address);
+UINT16 io_read_word_masked_32be(offs_t address, UINT16 mask);
+UINT32 io_read_dword_32be(offs_t address);
+UINT32 io_read_dword_masked_32be(offs_t address, UINT32 mask);
+UINT64 io_read_qword_32be(offs_t address);
+UINT64 io_read_qword_masked_32be(offs_t address, UINT64 mask);
+void io_write_byte_32be(offs_t address, UINT8 data);
+void io_write_word_32be(offs_t address, UINT16 data);
+void io_write_word_masked_32be(offs_t address, UINT16 data, UINT16 mask);
+void io_write_dword_32be(offs_t address, UINT32 data);
+void io_write_dword_masked_32be(offs_t address, UINT32 data, UINT32 mask);
+void io_write_qword_32be(offs_t address, UINT64 data);
+void io_write_qword_masked_32be(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 io_read_byte_64le(offs_t address);
+UINT16 io_read_word_64le(offs_t address);
+UINT16 io_read_word_masked_64le(offs_t address, UINT16 mask);
+UINT32 io_read_dword_64le(offs_t address);
+UINT32 io_read_dword_masked_64le(offs_t address, UINT32 mask);
+UINT64 io_read_qword_64le(offs_t address);
+UINT64 io_read_qword_masked_64le(offs_t address, UINT64 mask);
+void io_write_byte_64le(offs_t address, UINT8 data);
+void io_write_word_64le(offs_t address, UINT16 data);
+void io_write_word_masked_64le(offs_t address, UINT16 data, UINT16 mask);
+void io_write_dword_64le(offs_t address, UINT32 data);
+void io_write_dword_masked_64le(offs_t address, UINT32 data, UINT32 mask);
+void io_write_qword_64le(offs_t address, UINT64 data);
+void io_write_qword_masked_64le(offs_t address, UINT64 data, UINT64 mask);
+
+UINT8 io_read_byte_64be(offs_t address);
+UINT16 io_read_word_64be(offs_t address);
+UINT16 io_read_word_masked_64be(offs_t address, UINT16 mask);
+UINT32 io_read_dword_64be(offs_t address);
+UINT32 io_read_dword_masked_64be(offs_t address, UINT32 mask);
+UINT64 io_read_qword_64be(offs_t address);
+UINT64 io_read_qword_masked_64be(offs_t address, UINT64 mask);
+void io_write_byte_64be(offs_t address, UINT8 data);
+void io_write_word_64be(offs_t address, UINT16 data);
+void io_write_word_masked_64be(offs_t address, UINT16 data, UINT16 mask);
+void io_write_dword_64be(offs_t address, UINT32 data);
+void io_write_dword_masked_64be(offs_t address, UINT32 data, UINT32 mask);
+void io_write_qword_64be(offs_t address, UINT64 data);
+void io_write_qword_masked_64be(offs_t address, UINT64 data, UINT64 mask);
+
 
 #endif	/* __MEMORY_H__ */

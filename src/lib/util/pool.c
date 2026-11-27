@@ -4,36 +4,8 @@
 
     Resource pool code
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
@@ -72,8 +44,6 @@ typedef struct _object_entry object_entry;
 struct _object_entry
 {
 	object_entry *		next;
-	object_entry *		globalnext;
-	object_entry *		globalprev;
 	objtype_entry *		type;
 	void *				object;
 	size_t 				size;
@@ -95,7 +65,6 @@ struct _object_entry_block
 struct _object_pool
 {
 	object_entry *		hashtable[POOL_HASH_SIZE];
-	object_entry *		globallist;
 	object_entry *		freelist;
 	object_entry_block *blocklist;
 	objtype_entry *		typelist;
@@ -108,6 +77,7 @@ struct _object_pool_iterator
 {
 	object_pool *		pool;
 	object_type			type;
+	int					hashnum;
 	object_entry *		last;
 };
 
@@ -168,7 +138,7 @@ object_pool *pool_alloc(void (*fail)(const char *message))
 	object_pool *pool;
 
 	/* allocate memory for the pool itself */
-	pool = (object_pool *)malloc(sizeof(*pool));
+	pool = malloc(sizeof(*pool));
 	if (pool == NULL)
 		return NULL;
 	memset(pool, 0, sizeof(*pool));
@@ -196,7 +166,7 @@ void pool_type_register(object_pool *pool, object_type type, const char *friendl
 	if (newtype == NULL)
 	{
 		/* allocate a new entry */
-		newtype = (objtype_entry *)malloc(sizeof(*newtype));
+		newtype = malloc(sizeof(*newtype));
 		if (newtype == NULL)
 		{
 			report_failure(pool, "Error adding new type %s\n", friendly);
@@ -223,25 +193,30 @@ void pool_type_register(object_pool *pool, object_type type, const char *friendl
 
 void pool_clear(object_pool *pool)
 {
-	object_entry *entry, *next;
+	int hashnum;
 
-	/* iterate over all entries in the global list and free them */
-	for (entry = pool->globallist; entry != NULL; entry = next)
+	/* iterate over hash buckets */
+	for (hashnum = 0; hashnum < ARRAY_LENGTH(pool->hashtable); hashnum++)
 	{
-		/* remember the next entry */
-		next = entry->globalnext;
+		object_entry *entry, *next;
 
-		/* call the destructor */
-		(*entry->type->destructor)(entry->object, entry->size);
+		/* iterate over entries in this hash bucket and free them */
+		for (entry = pool->hashtable[hashnum]; entry != NULL; entry = next)
+		{
+			/* remember the next entry */
+			next = entry->next;
 
-		/* add ourself to the free list */
-		entry->next = pool->freelist;
-		entry->globalnext = entry->globalprev = NULL;
-		pool->freelist = entry;
+			/* call the destructor */
+			(*entry->type->destructor)(entry->object, entry->size);
+
+			/* add ourself to the free list */
+			entry->next = pool->freelist;
+			pool->freelist = entry;
+		}
+
+		/* reset the list we just walked */
+		pool->hashtable[hashnum] = NULL;
 	}
-
-	/* zap the hashtable */
-	memset(pool->hashtable, 0, sizeof(pool->hashtable));
 }
 
 
@@ -314,7 +289,7 @@ void *pool_object_add_file_line(object_pool *pool, object_type _type, void *obje
 		int entrynum;
 
 		/* if we need a new block, allocate that now */
-		block = (object_entry_block *)malloc(sizeof(*block));
+		block = malloc(sizeof(*block));
 		if (block == NULL)
 			return NULL;
 		memset(block, 0, sizeof(*block));
@@ -342,14 +317,7 @@ void *pool_object_add_file_line(object_pool *pool, object_type _type, void *obje
 	entry->file = file;
 	entry->line = line;
 
-	/* hook us into the global list */
-	if (pool->globallist != NULL)
-		pool->globallist->globalprev = entry;
-	entry->globalprev = NULL;
-	entry->globalnext = pool->globallist;
-	pool->globallist = entry;
-
-	/* hook up to the appropriate hash table */
+	/* hook us into the list */
 	entry->next = pool->hashtable[hashnum];
 	pool->hashtable[hashnum] = entry;
 	return object;
@@ -375,14 +343,6 @@ void *pool_object_remove(object_pool *pool, void *object, int destruct)
 			/* call the destructor */
 			if (destruct)
 				(*entry->type->destructor)(entry->object, entry->size);
-
-			/* remove us from the global list */
-			if (entry->globalprev != NULL)
-				entry->globalprev->globalnext = entry->globalnext;
-			if (entry->globalnext != NULL)
-				entry->globalnext->globalprev = entry->globalprev;
-			if (pool->globallist == entry)
-				pool->globallist = entry->globalnext;
 
 			/* remove us from the list */
 			*entryptr = entry->next;
@@ -431,7 +391,7 @@ object_pool_iterator *pool_iterate_begin(object_pool *pool, object_type type)
 	object_pool_iterator *iter;
 
 	/* allocate the iterator */
-	iter = (object_pool_iterator *)malloc(sizeof(*iter));
+	iter = malloc(sizeof(*iter));
 	if (iter == NULL)
 		return NULL;
 	memset(iter, 0, sizeof(*iter));
@@ -439,6 +399,7 @@ object_pool_iterator *pool_iterate_begin(object_pool *pool, object_type type)
 	/* fill it in */
 	iter->pool = pool;
 	iter->type = type;
+	iter->hashnum = 0;
 	iter->last = NULL;
 	return iter;
 }
@@ -451,22 +412,26 @@ object_pool_iterator *pool_iterate_begin(object_pool *pool, object_type type)
 
 int pool_iterate_next(object_pool_iterator *iter, void **objectptr, size_t *sizeptr, object_type *typeptr)
 {
-	/* if no previous entry, find the first */
-	if (iter->last == NULL)
-		iter->last = iter->pool->globallist;
-	else
-		iter->last = iter->last->globalnext;
-
-	/* stop when we get one */
-	if (iter->last != NULL)
+	/* advance from the last one */
+	while (iter->hashnum < ARRAY_LENGTH(iter->pool->hashtable))
 	{
-		if (objectptr != NULL)
-			*objectptr = iter->last;
-		if (sizeptr != NULL)
-			*sizeptr = iter->last->size;
-		if (typeptr != NULL)
-			*typeptr = iter->last->type->type;
-		return TRUE;
+		/* if the last entry is non-NULL, advance */
+		if (iter->last == NULL)
+			iter->last = iter->pool->hashtable[iter->hashnum++];
+		else
+			iter->last = iter->last->next;
+
+		/* stop when we get one */
+		if (iter->last != NULL)
+		{
+			if (objectptr != NULL)
+				*objectptr = iter->last;
+			if (sizeptr != NULL)
+				*sizeptr = iter->last->size;
+			if (typeptr != NULL)
+				*typeptr = iter->last->type->type;
+			return TRUE;
+		}
 	}
 
 	/* nothing left */
@@ -533,7 +498,7 @@ void *pool_realloc_file_line(object_pool *pool, void *ptr, size_t size, const ch
 
 char *pool_strdup_file_line(object_pool *pool, const char *str, const char *file, int line)
 {
-	char *ptr = (char *)pool_malloc_file_line(pool, strlen(str) + 1, file, line);
+	char *ptr = pool_malloc_file_line(pool, strlen(str) + 1, file, line);
 	if (ptr != NULL)
 		strcpy(ptr, str);
 	return ptr;

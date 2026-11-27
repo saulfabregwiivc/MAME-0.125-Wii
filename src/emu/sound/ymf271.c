@@ -14,6 +14,7 @@
 
 #include <math.h>
 #include "sndintrf.h"
+#include "deprecat.h"
 #include "streams.h"
 #include "ymf271.h"
 
@@ -33,7 +34,7 @@
 #define ALFO_MAX		(+65536)
 #define ALFO_MIN		(0)
 
-//#define log2(n) (log((float) n)/log((float) 2))
+#define log2(n) (log((float) n)/log((float) 2))
 
 typedef struct
 {
@@ -107,13 +108,13 @@ typedef struct
 	UINT8 ext_read;
 
 	const UINT8 *rom;
-	devcb_resolved_read8 ext_mem_read;
-	devcb_resolved_write8 ext_mem_write;
-	void (*irq_callback)(const device_config *, int);
+	read8_machine_func ext_mem_read;
+	write8_machine_func ext_mem_write;
+	void (*irq_callback)(int);
 
+	int index;
 	UINT32 clock;
 	sound_stream * stream;
-	const device_config *device;
 } YMF271Chip;
 
 // slot mapping assists
@@ -162,25 +163,8 @@ static const double DCTime[] =
 
     There appears to be at least 2 errors in the table from the original manual.
 
-    Both 201 & 202 where listed as 3.74490.  202 has be changed to 3.91513 which was computed based on formulas by OG & Nicola
-    232 was listed as 13.35547.  We use 14.35547 as this is the correct value based on the formula listed below:
-
-LFO period seems easy to compute:
-
-int lfo_period(int entry)
-{
-  int ma, ex;
-  entry = 256-entry;
-  ma = entry & 15;
-  ex = entry >> 4;
-  if(ex)
-    return (ma | 16) << (ex+6);
-  else
-    return ma << 7;
-}
-
-lfo_freq = 44100 / lfo_period
-
+    Both 201 & 202 where listed as 3.74490.  202 has be changed to 3.92000 which is "about right"
+    232 was listed as 13.35547.  We use 14.35547 as it apears to be the correct value
 */
 
 static const double LFO_frequency_table[256] =
@@ -210,7 +194,7 @@ static const double LFO_frequency_table[256] =
 	1.34583,	1.38924,	1.43555,	1.48505,	1.53809,	1.59509,	1.65640,	1.72266,
 	1.79443,	1.87245,	1.95756,	2.05078,	2.15332,	2.26665,	2.39258,	2.53332,
 	2.69165,	2.77848,	2.87109,	2.97010,	3.07617,	3.19010,	3.31280,	3.44531,
-	3.58887,	3.74490,	3.91513,	4.10156,	4.30664,	4.53331,	4.78516,	5.06664,
+	3.58887,	3.74490,	3.92000,	4.10156,	4.30664,	4.53331,	4.78516,	5.06664,
 	5.38330,	5.55696,	5.74219,	5.94019,	6.15234,	6.38021,	6.62560,	6.89062,
 	7.17773,	7.48981,	7.83026,	8.20312,	8.61328,	9.06661,	9.57031,	10.13327,
 	10.76660,	11.11391,	11.48438,	11.88039,	12.30469,	12.76042,	13.25120,	13.78125,
@@ -268,16 +252,6 @@ static const int feedback_level[8] = { 0, 1, 2, 4, 8, 16, 32, 64 };
 static int channel_attenuation[16];
 static int total_level[128];
 static int env_volume_table[256];
-
-INLINE YMF271Chip *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_YMF271);
-	return (YMF271Chip *)device->token;
-}
-
 
 INLINE int GET_KEYSCALED_RATE(int rate, int keycode, int keyscale)
 {
@@ -702,14 +676,14 @@ INLINE INT32 calculate_1op_fm_1(YMF271Chip *chip, int slotnum)
 	return slot_output;
 }
 
-static STREAM_UPDATE( ymf271_update )
+static void ymf271_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
 	int i, j;
 	int op;
 	INT32 *mixp;
-	YMF271Chip *chip = (YMF271Chip *)param;
+	YMF271Chip *chip = param;
 
-	memset(mix, 0, sizeof(mix[0])*samples*2);
+	memset(mix, 0, sizeof(mix[0])*length*2);
 
 	for (j = 0; j < 12; j++)
 	{
@@ -734,7 +708,7 @@ static STREAM_UPDATE( ymf271_update )
 
 				if (chip->slots[slot1].active)
 				{
-					for (i = 0; i < samples; i++)
+					for (i = 0; i < length; i++)
 					{
 						INT64 output1 = 0, output2 = 0, output3 = 0, output4 = 0, phase_mod1 = 0, phase_mod2 = 0;
 						switch (chip->slots[slot1].algorithm)
@@ -920,7 +894,7 @@ static STREAM_UPDATE( ymf271_update )
 					mixp = &mix[0];
 					if (chip->slots[slot1].active)
 					{
-						for (i = 0; i < samples; i++)
+						for (i = 0; i < length; i++)
 						{
 							INT64 output1 = 0, output2 = 0, phase_mod = 0;
 							switch (chip->slots[slot1].algorithm & 3)
@@ -973,7 +947,7 @@ static STREAM_UPDATE( ymf271_update )
 
 				if (chip->slots[slot1].active)
 				{
-					for (i = 0; i < samples; i++)
+					for (i = 0; i < length; i++)
 					{
 						INT64 output1 = 0, output2 = 0, output3 = 0, phase_mod = 0;
 						switch (chip->slots[slot1].algorithm & 7)
@@ -1055,16 +1029,16 @@ static STREAM_UPDATE( ymf271_update )
 					}
 				}
 
-				update_pcm(chip, j + (3*12), mixp, samples);
+				update_pcm(chip, j + (3*12), mixp, length);
 				break;
 			}
 
 			case 3:		// PCM
 			{
-				update_pcm(chip, j + (0*12), mixp, samples);
-				update_pcm(chip, j + (1*12), mixp, samples);
-				update_pcm(chip, j + (2*12), mixp, samples);
-				update_pcm(chip, j + (3*12), mixp, samples);
+				update_pcm(chip, j + (0*12), mixp, length);
+				update_pcm(chip, j + (1*12), mixp, length);
+				update_pcm(chip, j + (2*12), mixp, length);
+				update_pcm(chip, j + (3*12), mixp, length);
 				break;
 			}
 
@@ -1073,7 +1047,7 @@ static STREAM_UPDATE( ymf271_update )
 	}
 
 	mixp = &mix[0];
-	for (i = 0; i < samples; i++)
+	for (i = 0; i < length; i++)
 	{
 		outputs[0][i] = (*mixp++)>>2;
 		outputs[1][i] = (*mixp++)>>2;
@@ -1375,34 +1349,34 @@ static void ymf271_write_pcm(YMF271Chip *chip, int data)
 
 static TIMER_CALLBACK( ymf271_timer_a_tick )
 {
-	YMF271Chip *chip = (YMF271Chip *)ptr;
+	YMF271Chip *chip = ptr;
 
 	chip->status |= 1;
 
 	if (chip->enable & 4)
 	{
 		chip->irqstate |= 1;
-		if (chip->irq_callback) chip->irq_callback(chip->device, 1);
+		if (chip->irq_callback) chip->irq_callback(1);
 	}
 }
 
 static TIMER_CALLBACK( ymf271_timer_b_tick )
 {
-	YMF271Chip *chip = (YMF271Chip *)ptr;
+	YMF271Chip *chip = ptr;
 
 	chip->status |= 2;
 
 	if (chip->enable & 8)
 	{
 		chip->irqstate |= 2;
-		if (chip->irq_callback) chip->irq_callback(chip->device, 1);
+		if (chip->irq_callback) chip->irq_callback(1);
 	}
 }
 
 static UINT8 ymf271_read_ext_memory(YMF271Chip *chip, UINT32 address)
 {
-	if( chip->ext_mem_read.read ) {
-		return devcb_call_read8(&chip->ext_mem_read, address);
+	if( chip->ext_mem_read ) {
+		return chip->ext_mem_read(Machine,address);
 	} else {
 		if( address < 0x800000)
 			return chip->rom[address];
@@ -1412,7 +1386,9 @@ static UINT8 ymf271_read_ext_memory(YMF271Chip *chip, UINT32 address)
 
 static void ymf271_write_ext_memory(YMF271Chip *chip, UINT32 address, UINT8 data)
 {
-	devcb_call_write8(&chip->ext_mem_write, address, data);
+	if( chip->ext_mem_write ) {
+		chip->ext_mem_write(Machine, address, data);
+	}
 }
 
 static void ymf271_write_timer(YMF271Chip *chip, int data)
@@ -1477,7 +1453,7 @@ static void ymf271_write_timer(YMF271Chip *chip, int data)
 					chip->irqstate &= ~1;
 					chip->status &= ~1;
 
-					if (chip->irq_callback) chip->irq_callback(chip->device, 0);
+					if (chip->irq_callback) chip->irq_callback(0);
 
 					//period = (double)(256.0 - chip->timerAVal ) * ( 384.0 * 4.0 / (double)CLOCK);
 					period = attotime_mul(ATTOTIME_IN_HZ(chip->clock), 384 * (1024 - chip->timerAVal));
@@ -1489,7 +1465,7 @@ static void ymf271_write_timer(YMF271Chip *chip, int data)
 					chip->irqstate &= ~2;
 					chip->status &= ~2;
 
-					if (chip->irq_callback) chip->irq_callback(chip->device, 0);
+					if (chip->irq_callback) chip->irq_callback(0);
 
 					period = attotime_mul(ATTOTIME_IN_HZ(chip->clock), 384 * 16 * (256 - chip->timerBVal));
 
@@ -1521,9 +1497,9 @@ static void ymf271_write_timer(YMF271Chip *chip, int data)
 	}
 }
 
-WRITE8_DEVICE_HANDLER( ymf271_w )
+static void ymf271_w(int chipnum, int offset, int data)
 {
-	YMF271Chip *chip = get_safe_token(device);
+	YMF271Chip *chip = sndti_token(SOUND_YMF271, chipnum);
 
 	switch (offset)
 	{
@@ -1566,10 +1542,10 @@ WRITE8_DEVICE_HANDLER( ymf271_w )
 	}
 }
 
-READ8_DEVICE_HANDLER( ymf271_r )
+static int ymf271_r(int chipnum, int offset)
 {
 	UINT8 value;
-	YMF271Chip *chip = get_safe_token(device);
+	YMF271Chip *chip = sndti_token(SOUND_YMF271, chipnum);
 
 	switch(offset)
 	{
@@ -1585,13 +1561,13 @@ READ8_DEVICE_HANDLER( ymf271_r )
 	return 0;
 }
 
-static void init_tables(running_machine *machine)
+static void init_tables(void)
 {
 	int i,j;
 
 	for (i=0; i < ARRAY_LENGTH(wavetable); i++)
 	{
-		wavetable[i] = auto_alloc_array(machine, INT16, SIN_LEN);
+		wavetable[i] = auto_malloc(SIN_LEN * sizeof(INT16));
 	}
 
 	for (i=0; i < SIN_LEN; i++)
@@ -1644,7 +1620,6 @@ static void init_tables(running_machine *machine)
 			case 1: plfo[3] = PLFO_MAX - ftri_wave; break;
 			case 2: plfo[3] = 0 - ftri_wave; break;
 			case 3: plfo[3] = 0 - (PLFO_MAX - ftri_wave); break;
-			default: plfo[3] = 0; break;
 		}
 
 		for (j=0; j < 4; j++)
@@ -1670,113 +1645,117 @@ static void init_tables(running_machine *machine)
 		alfo_table[3][i] = (i < (LFO_LENGTH/2)) ? ALFO_MAX-tri_wave : tri_wave;
 	}
 
-	mix = auto_alloc_array(machine, INT32, 48000*2);
+	mix = auto_malloc(48000*2*sizeof(*mix));
 }
 
-static void init_state(YMF271Chip *chip, const device_config *device)
+static void init_state(YMF271Chip *chip)
 {
-	int i;
+	int i, instance;
 
-	for (i = 0; i < ARRAY_LENGTH(chip->slots); i++)
+	for (i = 0; i < sizeof(chip->slots) / sizeof(chip->slots[0]); i++)
 	{
-		state_save_register_device_item(device, i, chip->slots[i].extout);
-		state_save_register_device_item(device, i, chip->slots[i].lfoFreq);
-		state_save_register_device_item(device, i, chip->slots[i].pms);
-		state_save_register_device_item(device, i, chip->slots[i].ams);
-		state_save_register_device_item(device, i, chip->slots[i].detune);
-		state_save_register_device_item(device, i, chip->slots[i].multiple);
-		state_save_register_device_item(device, i, chip->slots[i].tl);
-		state_save_register_device_item(device, i, chip->slots[i].keyscale);
-		state_save_register_device_item(device, i, chip->slots[i].ar);
-		state_save_register_device_item(device, i, chip->slots[i].decay1rate);
-		state_save_register_device_item(device, i, chip->slots[i].decay2rate);
-		state_save_register_device_item(device, i, chip->slots[i].decay1lvl);
-		state_save_register_device_item(device, i, chip->slots[i].relrate);
-		state_save_register_device_item(device, i, chip->slots[i].fns);
-		state_save_register_device_item(device, i, chip->slots[i].block);
-		state_save_register_device_item(device, i, chip->slots[i].feedback);
-		state_save_register_device_item(device, i, chip->slots[i].waveform);
-		state_save_register_device_item(device, i, chip->slots[i].accon);
-		state_save_register_device_item(device, i, chip->slots[i].algorithm);
-		state_save_register_device_item(device, i, chip->slots[i].ch0_level);
-		state_save_register_device_item(device, i, chip->slots[i].ch1_level);
-		state_save_register_device_item(device, i, chip->slots[i].ch2_level);
-		state_save_register_device_item(device, i, chip->slots[i].ch3_level);
-		state_save_register_device_item(device, i, chip->slots[i].startaddr);
-		state_save_register_device_item(device, i, chip->slots[i].loopaddr);
-		state_save_register_device_item(device, i, chip->slots[i].endaddr);
-		state_save_register_device_item(device, i, chip->slots[i].fs);
-		state_save_register_device_item(device, i, chip->slots[i].srcnote);
-		state_save_register_device_item(device, i, chip->slots[i].srcb);
-		state_save_register_device_item(device, i, chip->slots[i].step);
-		state_save_register_device_item(device, i, chip->slots[i].stepptr);
-		state_save_register_device_item(device, i, chip->slots[i].active);
-		state_save_register_device_item(device, i, chip->slots[i].bits);
-		state_save_register_device_item(device, i, chip->slots[i].volume);
-		state_save_register_device_item(device, i, chip->slots[i].env_state);
-		state_save_register_device_item(device, i, chip->slots[i].env_attack_step);
-		state_save_register_device_item(device, i, chip->slots[i].env_decay1_step);
-		state_save_register_device_item(device, i, chip->slots[i].env_decay2_step);
-		state_save_register_device_item(device, i, chip->slots[i].env_release_step);
-		state_save_register_device_item(device, i, chip->slots[i].feedback_modulation0);
-		state_save_register_device_item(device, i, chip->slots[i].feedback_modulation1);
-		state_save_register_device_item(device, i, chip->slots[i].lfo_phase);
-		state_save_register_device_item(device, i, chip->slots[i].lfo_step);
-		state_save_register_device_item(device, i, chip->slots[i].lfo_amplitude);
+		instance = chip->index * (sizeof(chip->slots) / sizeof(chip->slots[0])) + i;
+
+		state_save_register_item("ymf271", instance, chip->slots[i].extout);
+		state_save_register_item("ymf271", instance, chip->slots[i].lfoFreq);
+		state_save_register_item("ymf271", instance, chip->slots[i].pms);
+		state_save_register_item("ymf271", instance, chip->slots[i].ams);
+		state_save_register_item("ymf271", instance, chip->slots[i].detune);
+		state_save_register_item("ymf271", instance, chip->slots[i].multiple);
+		state_save_register_item("ymf271", instance, chip->slots[i].tl);
+		state_save_register_item("ymf271", instance, chip->slots[i].keyscale);
+		state_save_register_item("ymf271", instance, chip->slots[i].ar);
+		state_save_register_item("ymf271", instance, chip->slots[i].decay1rate);
+		state_save_register_item("ymf271", instance, chip->slots[i].decay2rate);
+		state_save_register_item("ymf271", instance, chip->slots[i].decay1lvl);
+		state_save_register_item("ymf271", instance, chip->slots[i].relrate);
+		state_save_register_item("ymf271", instance, chip->slots[i].fns);
+		state_save_register_item("ymf271", instance, chip->slots[i].block);
+		state_save_register_item("ymf271", instance, chip->slots[i].feedback);
+		state_save_register_item("ymf271", instance, chip->slots[i].waveform);
+		state_save_register_item("ymf271", instance, chip->slots[i].accon);
+		state_save_register_item("ymf271", instance, chip->slots[i].algorithm);
+		state_save_register_item("ymf271", instance, chip->slots[i].ch0_level);
+		state_save_register_item("ymf271", instance, chip->slots[i].ch1_level);
+		state_save_register_item("ymf271", instance, chip->slots[i].ch2_level);
+		state_save_register_item("ymf271", instance, chip->slots[i].ch3_level);
+		state_save_register_item("ymf271", instance, chip->slots[i].startaddr);
+		state_save_register_item("ymf271", instance, chip->slots[i].loopaddr);
+		state_save_register_item("ymf271", instance, chip->slots[i].endaddr);
+		state_save_register_item("ymf271", instance, chip->slots[i].fs);
+		state_save_register_item("ymf271", instance, chip->slots[i].srcnote);
+		state_save_register_item("ymf271", instance, chip->slots[i].srcb);
+		state_save_register_item("ymf271", instance, chip->slots[i].step);
+		state_save_register_item("ymf271", instance, chip->slots[i].stepptr);
+		state_save_register_item("ymf271", instance, chip->slots[i].active);
+		state_save_register_item("ymf271", instance, chip->slots[i].bits);
+		state_save_register_item("ymf271", instance, chip->slots[i].volume);
+		state_save_register_item("ymf271", instance, chip->slots[i].env_state);
+		state_save_register_item("ymf271", instance, chip->slots[i].env_attack_step);
+		state_save_register_item("ymf271", instance, chip->slots[i].env_decay1_step);
+		state_save_register_item("ymf271", instance, chip->slots[i].env_decay2_step);
+		state_save_register_item("ymf271", instance, chip->slots[i].env_release_step);
+		state_save_register_item("ymf271", instance, chip->slots[i].feedback_modulation0);
+		state_save_register_item("ymf271", instance, chip->slots[i].feedback_modulation1);
+		state_save_register_item("ymf271", instance, chip->slots[i].lfo_phase);
+		state_save_register_item("ymf271", instance, chip->slots[i].lfo_step);
+		state_save_register_item("ymf271", instance, chip->slots[i].lfo_amplitude);
 	}
 
 	for (i = 0; i < sizeof(chip->groups) / sizeof(chip->groups[0]); i++)
 	{
-		state_save_register_device_item(device, i, chip->groups[i].sync);
-		state_save_register_device_item(device, i, chip->groups[i].pfm);
+		instance = chip->index * (sizeof(chip->groups) / sizeof(chip->groups[0])) + i;
+		state_save_register_item("ymf271", instance, chip->groups[i].sync);
+		state_save_register_item("ymf271", instance, chip->groups[i].pfm);
 	}
 
-	state_save_register_device_item(device, 0, chip->timerA);
-	state_save_register_device_item(device, 0, chip->timerB);
-	state_save_register_device_item(device, 0, chip->timerAVal);
-	state_save_register_device_item(device, 0, chip->timerBVal);
-	state_save_register_device_item(device, 0, chip->irqstate);
-	state_save_register_device_item(device, 0, chip->status);
-	state_save_register_device_item(device, 0, chip->enable);
-	state_save_register_device_item(device, 0, chip->reg0);
-	state_save_register_device_item(device, 0, chip->reg1);
-	state_save_register_device_item(device, 0, chip->reg2);
-	state_save_register_device_item(device, 0, chip->reg3);
-	state_save_register_device_item(device, 0, chip->pcmreg);
-	state_save_register_device_item(device, 0, chip->timerreg);
-	state_save_register_device_item(device, 0, chip->ext_address);
-	state_save_register_device_item(device, 0, chip->ext_read);
+	state_save_register_item("ymf271", chip->index, chip->timerA);
+	state_save_register_item("ymf271", chip->index, chip->timerB);
+	state_save_register_item("ymf271", chip->index, chip->timerAVal);
+	state_save_register_item("ymf271", chip->index, chip->timerBVal);
+	state_save_register_item("ymf271", chip->index, chip->irqstate);
+	state_save_register_item("ymf271", chip->index, chip->status);
+	state_save_register_item("ymf271", chip->index, chip->enable);
+	state_save_register_item("ymf271", chip->index, chip->reg0);
+	state_save_register_item("ymf271", chip->index, chip->reg1);
+	state_save_register_item("ymf271", chip->index, chip->reg2);
+	state_save_register_item("ymf271", chip->index, chip->reg3);
+	state_save_register_item("ymf271", chip->index, chip->pcmreg);
+	state_save_register_item("ymf271", chip->index, chip->timerreg);
+	state_save_register_item("ymf271", chip->index, chip->ext_address);
+	state_save_register_item("ymf271", chip->index, chip->ext_read);
 }
 
-static void ymf271_init(const device_config *device, YMF271Chip *chip, UINT8 *rom, void (*cb)(const device_config *,int), const devcb_read8 *ext_read, const devcb_write8 *ext_write)
+static void ymf271_init(YMF271Chip *chip, UINT8 *rom, void (*cb)(int), read8_machine_func ext_read, write8_machine_func ext_write)
 {
-	chip->timA = timer_alloc(device->machine, ymf271_timer_a_tick, chip);
-	chip->timB = timer_alloc(device->machine, ymf271_timer_b_tick, chip);
+	chip->timA = timer_alloc(ymf271_timer_a_tick, chip);
+	chip->timB = timer_alloc(ymf271_timer_b_tick, chip);
 
 	chip->rom = rom;
 	chip->irq_callback = cb;
 
-	devcb_resolve_read8(&chip->ext_mem_read, ext_read, device);
-	devcb_resolve_write8(&chip->ext_mem_write, ext_write, device);
+	chip->ext_mem_read = ext_read;
+	chip->ext_mem_write = ext_write;
 
-	init_tables(device->machine);
-	init_state(chip, device);
+	init_tables();
+	init_state(chip);
 }
 
-static DEVICE_START( ymf271 )
+static void *ymf271_start(int sndindex, int clock, const void *config)
 {
-	static const ymf271_interface defintrf = { DEVCB_NULL };
-	const ymf271_interface *intf;
+	const struct YMF271interface *intf;
 	int i;
-	YMF271Chip *chip = get_safe_token(device);
+	YMF271Chip *chip;
 
-	chip->device = device;
-	chip->clock = device->clock;
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
+	chip->index = sndindex;
+	chip->clock = clock;
 
-	intf = (device->static_config != NULL) ? (const ymf271_interface *)device->static_config : &defintrf;
+	intf = config;
 
-	ymf271_init(device, chip, device->region, intf->irq_callback, &intf->ext_read, &intf->ext_write);
-	chip->stream = stream_create(device, 0, 2, device->clock/384, chip, ymf271_update);
+	ymf271_init(chip, memory_region(intf->region), intf->irq_callback, intf->ext_read, intf->ext_write);
+	chip->stream = stream_create(0, 2, clock/384, chip, ymf271_update);
 
 	for (i = 0; i < 256; i++)
 	{
@@ -1792,12 +1771,34 @@ static DEVICE_START( ymf271 )
 		double db = 0.75 * (double)i;
 		total_level[i] = (int)(65536.0 / pow(10.0, db / 20.0));
 	}
+
+	return chip;
 }
 
-static DEVICE_RESET( ymf271 )
+READ8_HANDLER( YMF271_0_r )
+{
+	return ymf271_r(0, offset);
+}
+
+WRITE8_HANDLER( YMF271_0_w )
+{
+	ymf271_w(0, offset, data);
+}
+
+READ8_HANDLER( YMF271_1_r )
+{
+	return ymf271_r(1, offset);
+}
+
+WRITE8_HANDLER( YMF271_1_w )
+{
+	ymf271_w(1, offset, data);
+}
+
+static void ymf271_reset(void *token)
 {
 	int i;
-	YMF271Chip *chip = get_safe_token(device);
+	YMF271Chip *chip = (YMF271Chip*)token;
 
 	for (i = 0; i < 48; i++)
 	{
@@ -1810,23 +1811,32 @@ static DEVICE_RESET( ymf271 )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( ymf271 )
+static void ymf271_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void ymf271_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(YMF271Chip); 					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( ymf271 );			break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( ymf271 );			break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = ymf271_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = ymf271_start;				break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							info->reset = ymf271_reset;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "YMF271");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Yamaha FM");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "YMF271";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Yamaha FM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }

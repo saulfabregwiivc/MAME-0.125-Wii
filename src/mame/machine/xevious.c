@@ -29,14 +29,14 @@ static char battles_sound_played;
 static TIMER_CALLBACK( battles_nmi_generate );
 
 
-void battles_customio_init(running_machine *machine)
+void battles_customio_init(void)
 {
 	battles_customio_command = 0;
 	battles_customio_prev_command = 0;
 	battles_customio_command_count = 0;
 	battles_customio_data = 0;
 	battles_sound_played = 0;
-	nmi_timer = timer_alloc(machine, battles_nmi_generate, NULL);
+	nmi_timer = timer_alloc(battles_nmi_generate, NULL);
 }
 
 
@@ -45,22 +45,16 @@ static TIMER_CALLBACK( battles_nmi_generate )
 
 	battles_customio_prev_command = battles_customio_command;
 
-	if( battles_customio_command & 0x10 )
-	{
-		if( battles_customio_command_count == 0 )
-		{
-			cputag_set_input_line(machine, "sub3", INPUT_LINE_NMI, PULSE_LINE);
+	if( battles_customio_command & 0x10 ){
+		if( battles_customio_command_count == 0 ){
+			cpunum_set_input_line(machine, 3, INPUT_LINE_NMI, PULSE_LINE);
+		}else{
+			cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
+			cpunum_set_input_line(machine, 3, INPUT_LINE_NMI, PULSE_LINE);
 		}
-		else
-		{
-			cputag_set_input_line(machine, "maincpu", INPUT_LINE_NMI, PULSE_LINE);
-			cputag_set_input_line(machine, "sub3", INPUT_LINE_NMI, PULSE_LINE);
-		}
-	}
-	else
-	{
-		cputag_set_input_line(machine, "maincpu", INPUT_LINE_NMI, PULSE_LINE);
-		cputag_set_input_line(machine, "sub3", INPUT_LINE_NMI, PULSE_LINE);
+	}else{
+		cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
+		cpunum_set_input_line(machine, 3, INPUT_LINE_NMI, PULSE_LINE);
 	}
 	battles_customio_command_count++;
 }
@@ -68,7 +62,7 @@ static TIMER_CALLBACK( battles_nmi_generate )
 
 READ8_HANDLER( battles_customio0_r )
 {
-	logerror("CPU0 %04x: custom I/O Read = %02x\n",cpu_get_pc(space->cpu),battles_customio_command);
+	logerror("CPU0 %04x: custom I/O Read = %02x\n",activecpu_get_pc(),battles_customio_command);
 	return battles_customio_command;
 }
 
@@ -76,7 +70,7 @@ READ8_HANDLER( battles_customio3_r )
 {
 	int	return_data;
 
-	if( cpu_get_pc(space->cpu) == 0xAE ){
+	if( activecpu_get_pc() == 0xAE ){
 		/* CPU4 0xAA - 0xB9 : waiting for MB8851 ? */
 		return_data =	( (battles_customio_command & 0x10) << 3)
 						| 0x00
@@ -86,7 +80,7 @@ READ8_HANDLER( battles_customio3_r )
 						| 0x60
 						| (battles_customio_prev_command & 0x0f);
 	}
-	logerror("CPU3 %04x: custom I/O Read = %02x\n",cpu_get_pc(space->cpu),return_data);
+	logerror("CPU3 %04x: custom I/O Read = %02x\n",activecpu_get_pc(),return_data);
 
 	return return_data;
 }
@@ -94,7 +88,7 @@ READ8_HANDLER( battles_customio3_r )
 
 WRITE8_HANDLER( battles_customio0_w )
 {
-	logerror("CPU0 %04x: custom I/O Write = %02x\n",cpu_get_pc(space->cpu),data);
+	logerror("CPU0 %04x: custom I/O Write = %02x\n",activecpu_get_pc(),data);
 
 	battles_customio_command = data;
 	battles_customio_command_count = 0;
@@ -111,7 +105,7 @@ WRITE8_HANDLER( battles_customio0_w )
 
 WRITE8_HANDLER( battles_customio3_w )
 {
-	logerror("CPU3 %04x: custom I/O Write = %02x\n",cpu_get_pc(space->cpu),data);
+	logerror("CPU3 %04x: custom I/O Write = %02x\n",activecpu_get_pc(),data);
 
 	battles_customio_command = data;
 }
@@ -120,27 +114,27 @@ WRITE8_HANDLER( battles_customio3_w )
 
 READ8_HANDLER( battles_customio_data0_r )
 {
-	logerror("CPU0 %04x: custom I/O parameter %02x Read = %02x\n",cpu_get_pc(space->cpu),offset,battles_customio_data);
+	logerror("CPU0 %04x: custom I/O parameter %02x Read = %02x\n",activecpu_get_pc(),offset,battles_customio_data);
 
 	return battles_customio_data;
 }
 
 READ8_HANDLER( battles_customio_data3_r )
 {
-	logerror("CPU3 %04x: custom I/O parameter %02x Read = %02x\n",cpu_get_pc(space->cpu),offset,battles_customio_data);
+	logerror("CPU3 %04x: custom I/O parameter %02x Read = %02x\n",activecpu_get_pc(),offset,battles_customio_data);
 	return battles_customio_data;
 }
 
 
 WRITE8_HANDLER( battles_customio_data0_w )
 {
-	logerror("CPU0 %04x: custom I/O parameter %02x Write = %02x\n",cpu_get_pc(space->cpu),offset,data);
+	logerror("CPU0 %04x: custom I/O parameter %02x Write = %02x\n",activecpu_get_pc(),offset,data);
 	battles_customio_data = data;
 }
 
 WRITE8_HANDLER( battles_customio_data3_w )
 {
-	logerror("CPU3 %04x: custom I/O parameter %02x Write = %02x\n",cpu_get_pc(space->cpu),offset,data);
+	logerror("CPU3 %04x: custom I/O parameter %02x Write = %02x\n",activecpu_get_pc(),offset,data);
 	battles_customio_data = data;
 }
 
@@ -158,14 +152,13 @@ WRITE8_HANDLER( battles_CPU4_coin_w )
 
 WRITE8_HANDLER( battles_noise_sound_w )
 {
-	logerror("CPU3 %04x: 50%02x Write = %02x\n",cpu_get_pc(space->cpu),offset,data);
+	logerror("CPU3 %04x: 50%02x Write = %02x\n",activecpu_get_pc(),offset,data);
 	if( (battles_sound_played == 0) && (data == 0xFF) ){
-		const device_config *samples = devtag_get_device(space->machine, "samples");
 		if( customio[0] == 0x40 ){
-			sample_start (samples, 0, 0, 0);
+			sample_start (0, 0, 0);
 		}
 		else{
-			sample_start (samples, 0, 1, 0);
+			sample_start (0, 1, 0);
 		}
 	}
 	battles_sound_played = data;
@@ -177,16 +170,16 @@ READ8_HANDLER( battles_input_port_r )
 	switch ( offset )
 	{
 		default:
-		case 0: return ~BITSWAP8(input_port_read(space->machine, "IN0H"),7,6,5,4,2,3,1,0);
-		case 1: return ~input_port_read(space->machine, "IN1L");
-		case 2: return ~input_port_read(space->machine, "IN1H");
-		case 3: return ~input_port_read(space->machine, "IN0L");
+		case 0: return ~BITSWAP8(input_port_read_indexed(machine, 0),6,7,5,4,3,2,1,0) >> 4;
+		case 1: return ~input_port_read_indexed(machine, 1) & 0x0f;
+		case 2: return ~input_port_read_indexed(machine, 1) >> 4;
+		case 3: return ~input_port_read_indexed(machine, 0) & 0x0f;
 	}
 }
 
 
 INTERRUPT_GEN( battles_interrupt_4 )
 {
-	cpu_set_input_line(device, 0, HOLD_LINE);
+	cpunum_set_input_line(machine, 3, 0, HOLD_LINE);
 }
 

@@ -82,10 +82,9 @@ Stephh's notes :
 */
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
+#include "deprecat.h"
 #include "cpu/upd7810/upd7810.h"
 #include "sound/okim6295.h"
-#include "includes/fitfight.h"
 
 
 UINT16 *fitfight_spriteram;
@@ -102,6 +101,12 @@ UINT16 *fof_txt_tileram;
 char bbprot_kludge;
 
 static UINT16 fitfight_700000_data = 0;
+
+WRITE16_HANDLER( fof_bak_tileram_w );
+WRITE16_HANDLER( fof_mid_tileram_w );
+WRITE16_HANDLER( fof_txt_tileram_w );
+VIDEO_START(fitfight);
+VIDEO_UPDATE(fitfight);
 
 static READ16_HANDLER(fitfight_700000_r)
 {
@@ -139,10 +144,10 @@ static ADDRESS_MAP_START( fitfight_main_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x100000, 0x100001) AM_WRITE(SMH_RAM) AM_BASE(&fof_100000)
 	//written at scanline 5, allways 1. Used by histryma/fitfight @0x0000ec2c/@0x0000f076
 
-	AM_RANGE(0x200000, 0x200001) AM_READ_PORT("P1_P2")
-	AM_RANGE(0x300000, 0x300001) AM_READ_PORT("EXTRA")	// for 'histryma' only
-	AM_RANGE(0x400000, 0x400001) AM_READ_PORT("SYSTEM_DSW2")
-	AM_RANGE(0x500000, 0x500001) AM_READ_PORT("DSW3_DSW1")
+	AM_RANGE(0x200000, 0x200001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x300000, 0x300001) AM_READ(input_port_1_word_r)	// for 'histryma' only
+	AM_RANGE(0x400000, 0x400001) AM_READ(input_port_2_word_r)
+	AM_RANGE(0x500000, 0x500001) AM_READ(input_port_3_word_r)
 
 	AM_RANGE(0x600000, 0x600001) AM_WRITE(SMH_RAM) AM_BASE(&fof_600000)
 	//  Is 0x600000 controlling the slave audio CPU? data is 0x1111000zzzzzzzzz (9 sign. bits)
@@ -190,10 +195,10 @@ static ADDRESS_MAP_START( bbprot_main_map, ADDRESS_SPACE_PROGRAM, 16 )
 
 	AM_RANGE(0x100000, 0x100001) AM_WRITE(SMH_RAM) AM_BASE(&fof_100000)
 
-	AM_RANGE(0x300000, 0x300001) AM_READ_PORT("P1_P2")
-	AM_RANGE(0x380000, 0x380001) AM_READ_PORT("EXTRA")
-	AM_RANGE(0x400000, 0x400001) AM_READ_PORT("SYSTEM_DSW2")
-	AM_RANGE(0x480000, 0x480001) AM_READ_PORT("DSW3_DSW1")
+	AM_RANGE(0x300000, 0x300001) AM_READ(input_port_0_word_r)
+	AM_RANGE(0x380000, 0x380001) AM_READ(input_port_1_word_r)
+	AM_RANGE(0x400000, 0x400001) AM_READ(input_port_2_word_r)
+	AM_RANGE(0x480000, 0x480001) AM_READ(input_port_3_word_r)
 
 	AM_RANGE(0x600000, 0x600001) AM_WRITE(SMH_RAM) AM_BASE(&fof_600000)
 
@@ -221,42 +226,42 @@ ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( snd_mem, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x3fff) AM_ROM
-	AM_RANGE(0x4000, 0x7fff) AM_READ(SMH_BANK(1))	/* ??? External ROM */
+	AM_RANGE(0x4000, 0x7fff) AM_READ(SMH_BANK1)	/* ??? External ROM */
 	AM_RANGE(0x8000, 0x87ff) AM_RAM
 	AM_RANGE(0xff00, 0xffff) AM_RAM
 ADDRESS_MAP_END
 
 static READ8_HANDLER(snd_porta_r)
 {
-	//mame_printf_debug("PA R @%x\n",cpu_get_pc(space->cpu));
-	return mame_rand(space->machine);
+	//mame_printf_debug("PA R @%x\n",activecpu_get_pc());
+	return mame_rand(Machine);
 }
 
 static READ8_HANDLER(snd_portb_r)
 {
-	//mame_printf_debug("PB R @%x\n",cpu_get_pc(space->cpu));
-	return mame_rand(space->machine);
+	//mame_printf_debug("PB R @%x\n",activecpu_get_pc());
+	return mame_rand(Machine);
 }
 
 static READ8_HANDLER(snd_portc_r)
 {
-	//mame_printf_debug("PC R @%x\n",cpu_get_pc(space->cpu));
-	return mame_rand(space->machine);
+	//mame_printf_debug("PC R @%x\n",activecpu_get_pc());
+	return mame_rand(Machine);
 }
 
 static WRITE8_HANDLER(snd_porta_w)
 {
-	//mame_printf_debug("PA W %x @%x\n",data,cpu_get_pc(space->cpu));
+	//mame_printf_debug("PA W %x @%x\n",data,activecpu_get_pc());
 }
 
 static WRITE8_HANDLER(snd_portb_w)
 {
-	//mame_printf_debug("PB W %x @%x\n",data,cpu_get_pc(space->cpu));
+	//mame_printf_debug("PB W %x @%x\n",data,activecpu_get_pc());
 }
 
 static WRITE8_HANDLER(snd_portc_w)
 {
-	//mame_printf_debug("PC W %x @%x\n",data,cpu_get_pc(space->cpu));
+	//mame_printf_debug("PC W %x @%x\n",data,activecpu_get_pc());
 }
 
 static ADDRESS_MAP_START( snd_io, ADDRESS_SPACE_IO, 8 )
@@ -267,7 +272,7 @@ ADDRESS_MAP_END
 
 static INTERRUPT_GEN( snd_irq )
 {
-	cpu_set_input_line(device,UPD7810_INTF2,HOLD_LINE);
+	cpunum_set_input_line(machine, 1,UPD7810_INTF2,HOLD_LINE);
 }
 
 static const UPD7810_CONFIG sound_cpu_config =
@@ -277,12 +282,10 @@ static const UPD7810_CONFIG sound_cpu_config =
 };
 
 
-// #define PRIORITY_EASINESS_TO_PLAY
-
 /* I've put the inputs the same way they can be read in the "test mode" */
 
 static INPUT_PORTS_START( fitfight )
-	PORT_START("P1_P2")	// 0x200000.w
+	PORT_START	// 0x200000.w
 	/* players inputs -> 0xe022cc.w */
 	PORT_BIT(  0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(1)
 	PORT_BIT(  0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(1)
@@ -301,10 +304,10 @@ static INPUT_PORTS_START( fitfight )
 	PORT_BIT(  0x4000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT(  0x8000, IP_ACTIVE_LOW, IPT_START2 )
 
-	PORT_START("EXTRA")	// 0x300000.w (unused)
+	PORT_START	// 0x300000.w (unused)
 	PORT_BIT(  0xffff, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("SYSTEM_DSW2")	// 0x400000.w
+	PORT_START	// 0x400000.w
 	/* LSB : system inputs -> 0xe022cf.b */
 	PORT_BIT(  0x0001, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT(  0x0002, IP_ACTIVE_LOW, IPT_COIN2 )
@@ -315,7 +318,7 @@ static INPUT_PORTS_START( fitfight )
 	PORT_BIT(  0x0040, IP_ACTIVE_LOW, IPT_UNKNOWN )			// "Fault" (= "Tilt" ?)
 	PORT_BIT(  0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	/* MSB : SW2 -> 0xe04c26.b (cpl) */
-	PORT_DIPNAME( 0xf800, 0xf800, "Time" ) PORT_DIPLOCATION("SW2:5,4,3,2,1")
+	PORT_DIPNAME( 0xf800, 0xf800, "Time" )
 	PORT_DIPSETTING(      0xf000, "02" )
 	PORT_DIPSETTING(      0xe800, "05" )
 	PORT_DIPSETTING(      0xe000, "08" )
@@ -348,7 +351,7 @@ static INPUT_PORTS_START( fitfight )
 	PORT_DIPSETTING(      0x0800, "89" )
 	PORT_DIPSETTING(      0x0000, "92" )
 	PORT_DIPSETTING(      0xf800, "99" )
-	PORT_DIPNAME( 0x0700, 0x0700, "First Credit" ) PORT_DIPLOCATION("SW2:8,7,6")
+	PORT_DIPNAME( 0x0700, 0x0700, "First Credit" )
 	PORT_DIPSETTING(      0x0000, DEF_STR( 8C_1C ) )
 	PORT_DIPSETTING(      0x0100, DEF_STR( 7C_1C ) )
 	PORT_DIPSETTING(      0x0200, DEF_STR( 6C_1C ) )
@@ -358,9 +361,9 @@ static INPUT_PORTS_START( fitfight )
 	PORT_DIPSETTING(      0x0600, DEF_STR( 2C_1C ) )
 	PORT_DIPSETTING(      0x0700, DEF_STR( 1C_1C ) )
 
-	PORT_START("DSW3_DSW1")	// 0x500000.w
+	PORT_START	// 0x500000.w
 	/* MSB : SW3 -> 0xe04c24.b (cpl) */
-	PORT_DIPNAME( 0xe000, 0xe000, "Next Credit" ) PORT_DIPLOCATION("SW3:3,2,1")
+	PORT_DIPNAME( 0xe000, 0xe000, "Next Credit" )
 	PORT_DIPSETTING(      0x0000, DEF_STR( 4C_1C ) )
 	PORT_DIPSETTING(      0x4000, DEF_STR( 2C_1C ) )
 	PORT_DIPSETTING(      0x2000, DEF_STR( 3C_2C ) )
@@ -369,7 +372,7 @@ static INPUT_PORTS_START( fitfight )
 	PORT_DIPSETTING(      0xa000, DEF_STR( 1C_3C ) )
 	PORT_DIPSETTING(      0x8000, DEF_STR( 1C_4C ) )
 	PORT_DIPSETTING(      0x6000, DEF_STR( 1C_6C ) )
-	PORT_DIPNAME( 0x1c00, 0x1000, DEF_STR( Difficulty ) ) PORT_DIPLOCATION("SW3:6,5,4")
+	PORT_DIPNAME( 0x1c00, 0x1000, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(      0x1c00, DEF_STR( Easiest ) )
 	PORT_DIPSETTING(      0x1800, DEF_STR( Easier ) )
 	PORT_DIPSETTING(      0x1400, DEF_STR( Easy ) )
@@ -378,16 +381,16 @@ static INPUT_PORTS_START( fitfight )
 	PORT_DIPSETTING(      0x0800, DEF_STR( Hard ) )
 	PORT_DIPSETTING(      0x0400, DEF_STR( Hard ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( Hardest ) )
-	PORT_DIPNAME( 0x0200, 0x0000, DEF_STR( Free_Play ) ) PORT_DIPLOCATION("SW3:7")
+	PORT_DIPNAME( 0x0200, 0x0000, DEF_STR( Free_Play ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0200, DEF_STR( On ) )
 	PORT_SERVICE( 0x0100, IP_ACTIVE_LOW )
 	/* LSB : SW1 -> 0xe04c25.b (cpl) */
-	PORT_DIPNAME( 0x0080, 0x0080, DEF_STR( Demo_Sounds ) ) PORT_DIPLOCATION("SW1:1")	// To be confirmed
+	PORT_DIPNAME( 0x0080, 0x0080, DEF_STR( Demo_Sounds ) )	// To be confirmed
 	PORT_DIPSETTING(      0x0000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0080, DEF_STR( On ) )
-	PORT_DIPNAME( 0x0070, 0x0060, "Needed Points/Maximum Rounds" ) PORT_DIPLOCATION("SW1:4,3,2")	// see notes
-	PORT_DIPSETTING(      0x0070, "Endless" )
+	PORT_DIPNAME( 0x0070, 0x0060, "Needed Points/Maximum Rounds" )	// see notes
+//  PORT_DIPSETTING(      0x0070, "Endless" )
 	PORT_DIPSETTING(      0x0060, "1/2" )
 	PORT_DIPSETTING(      0x0050, "2/3" )
 	PORT_DIPSETTING(      0x0040, "2/4" )
@@ -395,16 +398,22 @@ static INPUT_PORTS_START( fitfight )
 	PORT_DIPSETTING(      0x0020, "3/6" )
 	PORT_DIPSETTING(      0x0010, "4/7" )
 	PORT_DIPSETTING(      0x0000, "4/8" )
-	PORT_DIPNAME( 0x0008, 0x0000, "Select All Players" ) PORT_DIPLOCATION("SW1:5")		// in a 1 player game
+	PORT_DIPNAME( 0x0008, 0x0000, "Select All Players" )		// in a 1 player game
 	PORT_DIPSETTING(      0x0008, DEF_STR( No ) )			// only Ryo and Robert available
 	PORT_DIPSETTING(      0x0000, DEF_STR( Yes ) )
-	PORT_DIPUNKNOWN_DIPLOC( 0x0004, 0x0004, "SW1:6" )
-	PORT_DIPUNKNOWN_DIPLOC( 0x0002, 0x0002, "SW1:7" )		// must be Off during P.O.S.T. !
-	PORT_DIPUNKNOWN_DIPLOC( 0x0001, 0x0001, "SW1:8" )
+	PORT_DIPNAME( 0x0004, 0x0004, DEF_STR( Unused ) )
+	PORT_DIPSETTING(      0x0004, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x0002, 0x0002, DEF_STR( Unused ) )		// must be Off during P.O.S.T. !
+	PORT_DIPSETTING(      0x0002, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x0001, 0x0001, DEF_STR( Unused ) )
+	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( histryma )
-	PORT_START("P1_P2")	// 0x200000.w
+	PORT_START	// 0x200000.w
 	/* players inputs -> 0xe02cf2.w and 0xe02cf8.w */
 	PORT_BIT(  0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(1)
 	PORT_BIT(  0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(1)
@@ -423,7 +432,7 @@ static INPUT_PORTS_START( histryma )
 	PORT_BIT(  0x4000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT(  0x8000, IP_ACTIVE_LOW, IPT_START2 )
 
-	PORT_START("EXTRA")	// 0x300000.w
+	PORT_START	// 0x300000.w
 	/* LSB : players extra inputs -> 0xe02cf5.b and 0xe02cfb.b */
 	PORT_BIT(  0x0001, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT(  0x0002, IP_ACTIVE_LOW, IPT_BUTTON6 ) PORT_PLAYER(1)
@@ -436,7 +445,7 @@ static INPUT_PORTS_START( histryma )
 	/* MSB : unused */
 	PORT_BIT(  0xff00, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("SYSTEM_DSW2")	// 0x400000.w
+	PORT_START	// 0x400000.w
 	/* LSB : system inputs -> 0xe02cf7.b and 0xe02cfd.b */
 	PORT_BIT(  0x0001, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT(  0x0002, IP_ACTIVE_LOW, IPT_COIN2 )
@@ -447,12 +456,10 @@ static INPUT_PORTS_START( histryma )
 	PORT_BIT(  0x0040, IP_ACTIVE_LOW, IPT_UNKNOWN )			// "Fault" (= "Tilt" ?)
 	PORT_BIT(  0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN )			// "Test" (duplicated)
 	/* MSB : SW2 -> 0xe05874.b (cpl) */
-	PORT_DIPNAME( 0xf800, 0x0000, "Time" ) PORT_DIPLOCATION("SW2:5,4,3,2,1")
-	#ifndef PRIORITY_EASINESS_TO_PLAY
-	  PORT_DIPSETTING(      0xf800, "15" )                // duplicated setting
-	  PORT_DIPSETTING(      0xf000, "15" )                // duplicated setting
-	  PORT_DIPSETTING(      0xe800, "15" )                // duplicated setting
-	#endif
+	PORT_DIPNAME( 0xf800, 0x0000, "Time" )
+//  PORT_DIPSETTING(      0xf800, "15" )                // duplicated setting
+//  PORT_DIPSETTING(      0xf000, "15" )                // duplicated setting
+//  PORT_DIPSETTING(      0xe800, "15" )                // duplicated setting
 	PORT_DIPSETTING(      0xe000, "15" )
 	PORT_DIPSETTING(      0xd800, "18" )
 	PORT_DIPSETTING(      0xd000, "21" )
@@ -482,7 +489,7 @@ static INPUT_PORTS_START( histryma )
 	PORT_DIPSETTING(      0x1000, "93" )
 	PORT_DIPSETTING(      0x0800, "96" )
 	PORT_DIPSETTING(      0x0000, "99" )
-	PORT_DIPNAME( 0x0700, 0x0700, DEF_STR( Coin_A ) ) PORT_DIPLOCATION("SW2:8,7,6")
+	PORT_DIPNAME( 0x0700, 0x0700, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(      0x0200, DEF_STR( 6C_1C ) )
 	PORT_DIPSETTING(      0x0300, DEF_STR( 5C_1C ) )
 	PORT_DIPSETTING(      0x0400, DEF_STR( 4C_1C ) )
@@ -492,9 +499,9 @@ static INPUT_PORTS_START( histryma )
 	PORT_DIPSETTING(      0x0000, DEF_STR( 4C_3C ) )
 	PORT_DIPSETTING(      0x0700, DEF_STR( 1C_1C ) )
 
-	PORT_START("DSW3_DSW1")	// 0x500000.w
+	PORT_START	// 0x500000.w
 	/* MSB : SW3 -> 0xe05872.b (cpl) */
-	PORT_DIPNAME( 0xe000, 0xe000, DEF_STR( Coin_B ) ) PORT_DIPLOCATION("SW3:3,2,1")
+	PORT_DIPNAME( 0xe000, 0xe000, DEF_STR( Coin_B ) )
 	PORT_DIPSETTING(      0xe000, DEF_STR( 1C_1C ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( 3C_4C ) )
 	PORT_DIPSETTING(      0x2000, DEF_STR( 2C_3C ) )
@@ -503,25 +510,25 @@ static INPUT_PORTS_START( histryma )
 	PORT_DIPSETTING(      0x8000, DEF_STR( 1C_4C ) )
 	PORT_DIPSETTING(      0x6000, DEF_STR( 1C_5C ) )
 	PORT_DIPSETTING(      0x4000, DEF_STR( 1C_6C ) )
-	PORT_DIPNAME( 0x1c00, 0x1000, DEF_STR( Difficulty ) ) PORT_DIPLOCATION("SW3:6,5,4")
+	PORT_DIPNAME( 0x1c00, 0x1000, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(      0x1c00, DEF_STR( Easiest ) )
 	PORT_DIPSETTING(      0x1800, DEF_STR( Easier ) )
 	PORT_DIPSETTING(      0x1400, DEF_STR( Easy ) )
 	PORT_DIPSETTING(      0x1000, DEF_STR( Normal ) )
 	PORT_DIPSETTING(      0x0c00, DEF_STR( Medium ) )
 	PORT_DIPSETTING(      0x0800, DEF_STR( Hard ) )
-	PORT_DIPSETTING(      0x0400, DEF_STR( Harder ) )
+	PORT_DIPSETTING(      0x0400, DEF_STR( Hard ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( Hardest ) )
-	PORT_DIPNAME( 0x0200, 0x0000, DEF_STR( Free_Play ) ) PORT_DIPLOCATION("SW3:7")
+	PORT_DIPNAME( 0x0200, 0x0000, DEF_STR( Free_Play ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0200, DEF_STR( On ) )
-	PORT_SERVICE_DIPLOC( 0x0100, IP_ACTIVE_LOW, "SW3:8" )
+	PORT_SERVICE( 0x0100, IP_ACTIVE_LOW )
 	/* LSB : SW1 -> 0xe05873.b (cpl) */
-	PORT_DIPNAME( 0x0080, 0x0080, DEF_STR( Demo_Sounds ) ) PORT_DIPLOCATION("SW1:1")	// To be confirmed
+	PORT_DIPNAME( 0x0080, 0x0080, DEF_STR( Demo_Sounds ) )	// To be confirmed
 	PORT_DIPSETTING(      0x0000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0080, DEF_STR( On ) )
-	PORT_DIPNAME( 0x0070, 0x0060, "Needed Points/Maximum Points" ) PORT_DIPLOCATION("SW1:4,3,2")	// see notes
-	PORT_DIPSETTING(      0x0070, "Endless" )               // ends on a draw
+	PORT_DIPNAME( 0x0070, 0x0060, "Needed Points/Maximum Points" )	// see notes
+//  PORT_DIPSETTING(      0x0070, "Endless" )               // ends on a draw
 	PORT_DIPSETTING(      0x0060, "1/2" )
 	PORT_DIPSETTING(      0x0050, "2/3" )
 	PORT_DIPSETTING(      0x0040, "2/4" )
@@ -529,12 +536,18 @@ static INPUT_PORTS_START( histryma )
 	PORT_DIPSETTING(      0x0020, "3/6" )
 	PORT_DIPSETTING(      0x0010, "4/7" )
 	PORT_DIPSETTING(      0x0000, "4/8" )
-	PORT_DIPNAME( 0x0008, 0x0000, "Buttons" ) PORT_DIPLOCATION("SW1:5")	// 3 or 6 buttons as default ?
+	PORT_DIPNAME( 0x0008, 0x0000, "Buttons" )				// 3 or 6 buttons as default ?
 	PORT_DIPSETTING(      0x0008, "3" )
 	PORT_DIPSETTING(      0x0000, "6" )
-	PORT_DIPUNKNOWN_DIPLOC( 0x0004, 0x0004, "SW1:6" )
-	PORT_DIPUNKNOWN_DIPLOC( 0x0002, 0x0002, "SW1:7" )		// must be Off during P.O.S.T. !
-	PORT_DIPUNKNOWN_DIPLOC( 0x0001, 0x0001, "SW1:8" )
+	PORT_DIPNAME( 0x0004, 0x0004, DEF_STR( Unused ) )
+	PORT_DIPSETTING(      0x0004, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x0002, 0x0002, DEF_STR( Unused ) )		// must be Off during P.O.S.T. !
+	PORT_DIPSETTING(      0x0002, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x0001, 0x0001, DEF_STR( Unused ) )
+	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
 INPUT_PORTS_END
 
 /* Check inputs again when video emulation is better */
@@ -542,7 +555,7 @@ INPUT_PORTS_END
    (the only difference being that there is no "Needed Points/Maximum Points"
    Dip Switch, the value always being set to "2/3") */
 static INPUT_PORTS_START( bbprot )
-	PORT_START("P1_P2")	// 0x300000.w
+	PORT_START	// 0x300000.w
 	/* players inputs -> 0xe0545e.w and 0xe05464.w */
 	PORT_BIT(  0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(1)
 	PORT_BIT(  0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(1)
@@ -561,7 +574,7 @@ static INPUT_PORTS_START( bbprot )
 	PORT_BIT(  0x4000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT(  0x8000, IP_ACTIVE_LOW, IPT_START2 )
 
-	PORT_START("EXTRA")	// 0x380000.w
+	PORT_START	// 0x380000.w
 	/* LSB : players extra inputs -> 0xe05461.b and 0xe05467.b */
 	PORT_BIT(  0x0001, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT(  0x0002, IP_ACTIVE_LOW, IPT_BUTTON6 ) PORT_PLAYER(1)
@@ -574,7 +587,7 @@ static INPUT_PORTS_START( bbprot )
 	/* MSB : unused */
 	PORT_BIT(  0xff00, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("SYSTEM_DSW2")	// 0x400000.w
+	PORT_START	// 0x400000.w
 	/* LSB : system inputs -> 0xe05463.b and 0xe05469.b */
 	PORT_BIT(  0x0001, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT(  0x0002, IP_ACTIVE_LOW, IPT_COIN2 )
@@ -585,12 +598,10 @@ static INPUT_PORTS_START( bbprot )
 	PORT_BIT(  0x0040, IP_ACTIVE_LOW, IPT_UNKNOWN )			// "Fault" (= "Tilt" ?)
 	PORT_BIT(  0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN )			// "Test" (duplicated)
 	/* MSB : SW2 -> 0xe07e84.b (cpl) */
-	PORT_DIPNAME( 0xf800, 0x0000, "Time" ) PORT_DIPLOCATION("SW2:5,4,3,2,1")
-	#ifndef PRIORITY_EASINESS_TO_PLAY
-	  PORT_DIPSETTING(      0xf800, "15" )                // duplicated setting
-	  PORT_DIPSETTING(      0xf000, "15" )                // duplicated setting
-	  PORT_DIPSETTING(      0xe800, "15" )                // duplicated setting
-	#endif
+	PORT_DIPNAME( 0xf800, 0x0000, "Time" )
+//  PORT_DIPSETTING(      0xf800, "15" )                // duplicated setting
+//  PORT_DIPSETTING(      0xf000, "15" )                // duplicated setting
+//  PORT_DIPSETTING(      0xe800, "15" )                // duplicated setting
 	PORT_DIPSETTING(      0xe000, "15" )
 	PORT_DIPSETTING(      0xd800, "18" )
 	PORT_DIPSETTING(      0xd000, "21" )
@@ -620,7 +631,7 @@ static INPUT_PORTS_START( bbprot )
 	PORT_DIPSETTING(      0x1000, "93" )
 	PORT_DIPSETTING(      0x0800, "96" )
 	PORT_DIPSETTING(      0x0000, "99" )
-	PORT_DIPNAME( 0x0700, 0x0700, DEF_STR( Coin_A ) ) PORT_DIPLOCATION("SW2:8,7,6")
+	PORT_DIPNAME( 0x0700, 0x0700, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(      0x0200, DEF_STR( 6C_1C ) )
 	PORT_DIPSETTING(      0x0300, DEF_STR( 5C_1C ) )
 	PORT_DIPSETTING(      0x0400, DEF_STR( 4C_1C ) )
@@ -630,9 +641,9 @@ static INPUT_PORTS_START( bbprot )
 	PORT_DIPSETTING(      0x0000, DEF_STR( 4C_3C ) )
 	PORT_DIPSETTING(      0x0700, DEF_STR( 1C_1C ) )
 
-	PORT_START("DSW3_DSW1")	// 0x480000.w
+	PORT_START	// 0x480000.w
 	/* MSB : SW3 -> 0xe07e82.b (cpl) */
-	PORT_DIPNAME( 0xe000, 0xe000, DEF_STR( Coin_B ) ) PORT_DIPLOCATION("SW3:3,2,1")
+	PORT_DIPNAME( 0xe000, 0xe000, DEF_STR( Coin_B ) )
 	PORT_DIPSETTING(      0xe000, DEF_STR( 1C_1C ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( 3C_4C ) )
 	PORT_DIPSETTING(      0x2000, DEF_STR( 2C_3C ) )
@@ -641,7 +652,7 @@ static INPUT_PORTS_START( bbprot )
 	PORT_DIPSETTING(      0x8000, DEF_STR( 1C_4C ) )
 	PORT_DIPSETTING(      0x6000, DEF_STR( 1C_5C ) )
 	PORT_DIPSETTING(      0x4000, DEF_STR( 1C_6C ) )
-	PORT_DIPNAME( 0x1c00, 0x1000, DEF_STR( Difficulty ) ) PORT_DIPLOCATION("SW3:6,5,4")
+	PORT_DIPNAME( 0x1c00, 0x1000, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(      0x1c00, DEF_STR( Easiest ) )
 	PORT_DIPSETTING(      0x1800, DEF_STR( Easier ) )
 	PORT_DIPSETTING(      0x1400, DEF_STR( Easy ) )
@@ -650,23 +661,35 @@ static INPUT_PORTS_START( bbprot )
 	PORT_DIPSETTING(      0x0800, DEF_STR( Hard ) )
 	PORT_DIPSETTING(      0x0400, DEF_STR( Hard ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( Hardest ) )
-	PORT_DIPNAME( 0x0200, 0x0000, DEF_STR( Free_Play ) ) PORT_DIPLOCATION("SW3:7")
+	PORT_DIPNAME( 0x0200, 0x0000, DEF_STR( Free_Play ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0200, DEF_STR( On ) )
-	PORT_SERVICE_DIPLOC( 0x0100, IP_ACTIVE_LOW, "SW3:8" )
+	PORT_SERVICE( 0x0100, IP_ACTIVE_LOW )
 	/* LSB : SW1 -> 0xe07e83.b (cpl) */
-	PORT_DIPNAME( 0x0080, 0x0080, DEF_STR( Demo_Sounds ) ) PORT_DIPLOCATION("SW1:1")	// To be confirmed
+	PORT_DIPNAME( 0x0080, 0x0080, DEF_STR( Demo_Sounds ) )	// To be confirmed
 	PORT_DIPSETTING(      0x0000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0080, DEF_STR( On ) )
-	PORT_DIPUNKNOWN_DIPLOC( 0x0040, 0x0040, "SW1:2" )
-	PORT_DIPUNKNOWN_DIPLOC( 0x0020, 0x0020, "SW1:3" )
-	PORT_DIPUNKNOWN_DIPLOC( 0x0010, 0x0010, "SW1:4" )
-	PORT_DIPNAME( 0x0008, 0x0000, "Buttons" ) PORT_DIPLOCATION("SW1:5")	// 3 or 6 buttons as default ?
+	PORT_DIPNAME( 0x0040, 0x0040, DEF_STR( Unused ) )
+	PORT_DIPSETTING(      0x0040, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x0020, 0x0020, DEF_STR( Unused ) )
+	PORT_DIPSETTING(      0x0020, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x0010, 0x0010, DEF_STR( Unused ) )
+	PORT_DIPSETTING(      0x0010, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x0008, 0x0000, "Buttons" )				// 3 or 6 buttons as default ?
 	PORT_DIPSETTING(      0x0008, "3" )
 	PORT_DIPSETTING(      0x0000, "6" )
-	PORT_DIPUNKNOWN_DIPLOC( 0x0004, 0x0004, "SW1:6" )
-	PORT_DIPUNKNOWN_DIPLOC( 0x0002, 0x0002, "SW1:7" )		// must be Off during P.O.S.T. !
-	PORT_DIPUNKNOWN_DIPLOC( 0x0001, 0x0001, "SW1:8" )
+	PORT_DIPNAME( 0x0004, 0x0004, DEF_STR( Unused ) )
+	PORT_DIPSETTING(      0x0004, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x0002, 0x0002, DEF_STR( Unused ) )		// must be Off during P.O.S.T. !
+	PORT_DIPSETTING(      0x0002, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x0001, 0x0001, DEF_STR( Unused ) )
+	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
 INPUT_PORTS_END
 
 
@@ -711,37 +734,38 @@ static const gfx_layout bbprot_sprite_layout =
 };
 
 static GFXDECODE_START( fitfight )
-	GFXDECODE_ENTRY( "gfx1", 0, fof_tile_layout,   0x000, 256  ) /* tx tiles */
-	GFXDECODE_ENTRY( "gfx1", 0, fof_tile_layout,   0x200, 256  ) /* mid tiles */
-	GFXDECODE_ENTRY( "gfx1", 0, fof_tile_layout,   0x400, 256  ) /* bg tiles */
-	GFXDECODE_ENTRY( "gfx2", 0, fof_sprite_layout, 0x600, 256  ) /* sprites */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, fof_tile_layout,   0x000, 256  ) /* tx tiles */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, fof_tile_layout,   0x200, 256  ) /* mid tiles */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, fof_tile_layout,   0x400, 256  ) /* bg tiles */
+	GFXDECODE_ENTRY( REGION_GFX2, 0, fof_sprite_layout, 0x600, 256  ) /* sprites */
 
 GFXDECODE_END
 
 static GFXDECODE_START( prot )
-	GFXDECODE_ENTRY( "gfx1", 0, fof_tile_layout,     0x0000, 256  ) /* tx tiles */
-	GFXDECODE_ENTRY( "gfx1", 0, fof_tile_layout,     0x0800, 256  ) /* mid tiles */
-	GFXDECODE_ENTRY( "gfx1", 0, fof_tile_layout,     0x1000, 256  ) /* bg tiles */
-	GFXDECODE_ENTRY( "gfx2", 0, bbprot_sprite_layout,0x1800, 256  ) /* sprites */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, fof_tile_layout,     0x0000, 256  ) /* tx tiles */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, fof_tile_layout,     0x0800, 256  ) /* mid tiles */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, fof_tile_layout,     0x1000, 256  ) /* bg tiles */
+	GFXDECODE_ENTRY( REGION_GFX2, 0, bbprot_sprite_layout,0x1800, 256  ) /* sprites */
 
 GFXDECODE_END
 
 
 static MACHINE_DRIVER_START( fitfight )
-	MDRV_CPU_ADD("maincpu",M68000, 12000000)
-	MDRV_CPU_PROGRAM_MAP(fitfight_main_map)
-	MDRV_CPU_VBLANK_INT("screen", irq2_line_hold)
+	MDRV_CPU_ADD_TAG("main",M68000, 12000000)
+	MDRV_CPU_PROGRAM_MAP(fitfight_main_map,0)
+	MDRV_CPU_VBLANK_INT("main", irq2_line_hold)
 
-	MDRV_CPU_ADD("audiocpu", UPD7810, 12000000)
+	MDRV_CPU_ADD(UPD7810, 12000000)
+	/* audio CPU */
 	MDRV_CPU_CONFIG(sound_cpu_config)
-	MDRV_CPU_PROGRAM_MAP(snd_mem)
-	MDRV_CPU_IO_MAP(snd_io)
-	MDRV_CPU_VBLANK_INT("screen", snd_irq)
+	MDRV_CPU_PROGRAM_MAP(snd_mem, 0)
+	MDRV_CPU_IO_MAP(snd_io, 0)
+	MDRV_CPU_VBLANK_INT("main", snd_irq)
 
 	MDRV_GFXDECODE(fitfight)
 
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -755,20 +779,20 @@ static MACHINE_DRIVER_START( fitfight )
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki", OKIM6295, 1333333) // ~8080Hz ??? TODO: find out the real frequency
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7low)
+	MDRV_SOUND_ADD(OKIM6295, 1333333) // ~8080Hz ??? TODO: find out the real frequency
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7low)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( bbprot )
-	MDRV_CPU_ADD("maincpu",M68000, 12000000)
-	MDRV_CPU_PROGRAM_MAP(bbprot_main_map)
-	MDRV_CPU_VBLANK_INT("screen", irq2_line_hold)
+	MDRV_CPU_ADD_TAG("main",M68000, 12000000)
+	MDRV_CPU_PROGRAM_MAP(bbprot_main_map,0)
+	MDRV_CPU_VBLANK_INT("main", irq2_line_hold)
 
 	MDRV_GFXDECODE(prot)
 
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -782,8 +806,8 @@ static MACHINE_DRIVER_START( bbprot )
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("oki", OKIM6295, 1333333) // ~8080Hz ??? TODO: find out the real frequency
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7low)
+	MDRV_SOUND_ADD(OKIM6295, 1333333) // ~8080Hz ??? TODO: find out the real frequency
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7low)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -810,25 +834,25 @@ running!), but incredibly fun to see such a thing :) Hope you enjoy it!
 ***/
 
 ROM_START( fitfight )
-	ROM_REGION( 0x100000, "maincpu", 0 ) /* 68000 Code */
+	ROM_REGION( 0x100000, REGION_CPU1, 0 ) /* 68000 Code */
 	ROM_LOAD16_BYTE( "u138_ff1.bin", 0x000001, 0x080000, CRC(165600fe) SHA1(b1987dbf34abdb6d08bdf7f71b256b62125e6517) )
 	ROM_LOAD16_BYTE( "u125_ff1.bin", 0x000000, 0x080000, CRC(2f9bdb66) SHA1(4c1ade349f1219d448453b27d4a7517966912ffa) )
 
-	ROM_REGION( 0x01c000, "audiocpu", 0 ) /* Sound Program */
+	ROM_REGION( 0x01c000, REGION_CPU2, 0 ) /* Sound Program */
 	ROM_LOAD( "u23_ff1.bin",  0x000000, 0x004000, CRC(e2d6d768) SHA1(233e5501ffda8db48341fa66f16b630544803a89) )
 	ROM_CONTINUE(          0x010000, 0x00c000 )
 
-	ROM_REGION( 0x100000, "oki", 0 ) /* OKI Samples? */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 ) /* OKI Samples? */
 	ROM_LOAD( "h7e_ff1.bin",  0x000000, 0x080000, CRC(3e12dfd8) SHA1(8f21abfc6a6aac9ad3fafe97d0279739c7b9fab9) ) //seems to be a merge of 2 0x040000 roms
 	ROM_LOAD( "h18e_ff1.bin", 0x080000, 0x080000, CRC(a7f36dbe) SHA1(206efb7f32d6123ed3e22790ff38dd0a8e1626d7) ) //seems to be a merge of 2 0x040000 roms
 
-	ROM_REGION( 0x100000, "gfx1", 0 ) /* GFX */
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE ) /* GFX */
 	ROM_LOAD( "p1_ff1.bin",   0x0c0000, 0x040000, CRC(542593b3) SHA1(068d9b5dc98a8353462705c64d2d287f270510a9) )
 	ROM_LOAD( "p2_ff1.bin",   0x080000, 0x040000, CRC(fc517470) SHA1(45f33de393a89301051ec865ba665ad3366e29f7) )
 	ROM_LOAD( "p4_ff1.bin",   0x040000, 0x040000, CRC(a8754268) SHA1(c03ea06ba79ff799399d17dc0eb86f5a7e2e3f8e) )
 	ROM_LOAD( "p8_ff1.bin",   0x000000, 0x040000, CRC(bd55182a) SHA1(5253565fc2b73c70d9cbc8dbc9b0a201b21efa91) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* Sprites */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* Sprites */
 	ROM_LOAD( "s1_ff1.bin",   0x300000, 0x080000, CRC(90a57445) SHA1(44a88de1377d685c2bc185187b5ba151d900792d) )
 	ROM_LOAD( "s1_ff1h.bin",  0x380000, 0x080000, CRC(07e23f95) SHA1(c2af437199f352264e5238547f9d14639cb6f329) )
 
@@ -864,25 +888,25 @@ It was dumped from a faulty board, wich doesn't boot, but with intact eproms :)
 ***/
 
 ROM_START( histryma )
-	ROM_REGION( 0x100000, "maincpu", 0 ) /* 68000 Code */
+	ROM_REGION( 0x100000, REGION_CPU1, 0 ) /* 68000 Code */
 	ROM_LOAD16_BYTE( "l_th.bin", 0x000001, 0x080000, CRC(5af9356a) SHA1(f3d797dcc528a3a2a4f0ebbf07d59bd2cc868622) )
 	ROM_LOAD16_BYTE( "r_th.bin", 0x000000, 0x080000, CRC(1a44b504) SHA1(621d95b67d413da3e8a90c0cde494b2529b92407) )
 
-	ROM_REGION( 0x01c000, "audiocpu", 0 ) /* Sound Program */
+	ROM_REGION( 0x01c000, REGION_CPU2, 0 ) /* Sound Program */
 	ROM_LOAD( "y61f.bin",  0x000000, 0x004000, CRC(b588525a) SHA1(b768bd75d6351430f9656289146119e9c0308554) )
 	ROM_CONTINUE(          0x010000, 0x00c000 )
 
-	ROM_REGION( 0x100000, "oki", 0 ) /* OKI Samples? */
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 ) /* OKI Samples? */
 	ROM_LOAD( "u7_th.bin",  0x000000, 0x080000, CRC(88b41ef5) SHA1(565e2c4554dde79cd2da8b8a181b3378818223cc) ) //seems to be a merge of 2 0x040000 roms
 	ROM_LOAD( "u18_th.bin", 0x080000, 0x080000, CRC(a734cd77) SHA1(3fe4cba6f6d691dfc4775de634e6e39bf4bb08b8) ) //seems to be a merge of 2 0x040000 roms
 
-	ROM_REGION( 0x100000, "gfx1", 0 ) /* GFX */
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE ) /* GFX */
 	ROM_LOAD( "p1_th.bin",   0x0c0000, 0x040000, CRC(501c5336) SHA1(1743221d73d59ba40ddad3f69bc4aa1a51c29962) )
 	ROM_LOAD( "p2_th.bin",   0x080000, 0x040000, CRC(f50666c7) SHA1(46856e70426388c9704eed94d4dbbbe5674b9be6) )
 	ROM_LOAD( "p4_th.bin",   0x040000, 0x040000, CRC(c70223cf) SHA1(d3ee1b73a22a0aaab909141b32696c6b48f2b7ee) )
 	ROM_LOAD( "p8_th.bin",   0x000000, 0x040000, CRC(8104b963) SHA1(ed02c3be16b8e94d9316391fe0f9fcf39679c1de) )
 
-	ROM_REGION( 0x400000, "gfx2", 0 ) /* Sprites */
+	ROM_REGION( 0x400000, REGION_GFX2, ROMREGION_DISPOSE ) /* Sprites */
 	ROM_LOAD( "s1_th.bin",   0x300000, 0x080000, CRC(e9c2d27a) SHA1(f47cc318f4a3db84858b4d302be4063f3bb1b071) )
 	ROM_LOAD( "s1h_th.bin",  0x380000, 0x080000, CRC(d806c92e) SHA1(4781dd08755cd91f3d09ff418a9d13744d888922) )
 
@@ -929,19 +953,17 @@ but with a different date wrote on the stickers, those are the ??_DD_MM.bin file
 ***/
 
 ROM_START( bbprot )
-	ROM_REGION( 0x100000, "maincpu", 0 ) /* 68000 Code */
+	ROM_REGION( 0x100000, REGION_CPU1, 0 ) /* 68000 Code */
 	ROM_LOAD16_BYTE( "l_bb.bin", 0x000001, 0x080000, CRC(2b7b9a9a) SHA1(51088358814cc337af150526ac7fd6216c102299) )
 	ROM_LOAD16_BYTE( "r_bb.bin", 0x000000, 0x080000, CRC(28480f3e) SHA1(b89533fd01781e1b83c98b0b61a77f554fbdb4f3) )
 
-	ROM_REGION( 0x100000, "oki", ROMREGION_ERASEFF ) /* OKI Samples? */
-
-	ROM_REGION( 0x200000, "gfx1", 0 ) /* BG GFX */
+	ROM_REGION( 0x200000, REGION_GFX1, ROMREGION_DISPOSE ) /* BG GFX */
 	ROM_LOAD( "p1_29_11.bin",   0x180000, 0x080000, CRC(e7da36c1) SHA1(c7ea40b57088145019c1be3e34ba9e94c60bef78) )
 	ROM_LOAD( "p2_29_11.bin",   0x100000, 0x080000, CRC(0411e1aa) SHA1(99ae1a45848f8227899989334f3035222bd5da39) )
 	ROM_LOAD( "p4_29_11.bin",   0x080000, 0x080000, CRC(885942bf) SHA1(d9bde8c12be7d02dde442873e0852c7c85478254) )
 	ROM_LOAD( "p8_29_11.bin",   0x000000, 0x080000, CRC(44f94575) SHA1(90c1a97e70d312b4475ce2d333e110e027c377b9) )
 
-	ROM_REGION( 0x780000, "gfx2", 0 ) /* Sprites */
+	ROM_REGION( 0x780000, REGION_GFX2, ROMREGION_DISPOSE ) /* Sprites */
 	ROM_LOAD( "s1_21_12.bin",  0x600000, 0x080000, CRC(0b396256) SHA1(6e69641cd012e60618a68386342108d04e826e3c) )
 	ROM_LOAD( "s1_x.bin",      0x700000, 0x080000, CRC(b95dfbb8) SHA1(b37452900b07bc13bc9d1702ef1ff737ff0f393c) )
 	ROM_LOAD( "s1_h.bin",      0x680000, 0x080000, CRC(d20b6ac3) SHA1(8b6a5f1da47be456da528ddaaf18e2321261683e) )
@@ -967,17 +989,17 @@ ROM_END
 
 static DRIVER_INIT( fitfight )
 {
-//  UINT16 *mem16 = (UINT16 *)memory_region(machine, "maincpu");
-//  mem16[0x0165B2/2] = 0x4e71; // for now so it boots
-	memory_install_read16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x700000, 0x700001, 0, 0, fitfight_700000_r);
+//  UINT16 *mem16 = (UINT16 *)memory_region(REGION_CPU1);
+//  mem16[0x0165B2/2]=0x4e71; // for now so it boots
+	memory_install_read16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x700000, 0x700001, 0, 0, fitfight_700000_r);
 	bbprot_kludge = 0;
 }
 
 static DRIVER_INIT( histryma )
 {
-//  UINT16 *mem16 = (UINT16 *)memory_region(machine, "maincpu");
-//  mem16[0x017FDC/2] = 0x4e71; // for now so it boots
-	memory_install_read16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x700000, 0x700001, 0, 0, histryma_700000_r);
+//  UINT16 *mem16 = (UINT16 *)memory_region(REGION_CPU1);
+//  mem16[0x017FDC/2]=0x4e71; // for now so it boots
+	memory_install_read16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x700000, 0x700001, 0, 0, histryma_700000_r);
 	bbprot_kludge = 0;
 }
 

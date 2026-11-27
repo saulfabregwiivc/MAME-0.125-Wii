@@ -7,6 +7,7 @@ Namco System 21 Video Hardware
 */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "namcos2.h"
 #include "namcoic.h"
 #include "namcos21.h"
@@ -64,13 +65,13 @@ READ16_HANDLER( winrun_gpu_videoram_r )
 } /* winrun_gpu_videoram_r */
 
 static void
-AllocatePolyFrameBuffer( running_machine *machine )
+AllocatePolyFrameBuffer( void )
 {
-	mpPolyFrameBufferZ     = auto_alloc_array(machine, UINT16, FRAMEBUFFER_SIZE_IN_BYTES/2 );
-	mpPolyFrameBufferPens  = auto_alloc_array(machine, UINT16, FRAMEBUFFER_SIZE_IN_BYTES/2 );
+	mpPolyFrameBufferZ     = auto_malloc( FRAMEBUFFER_SIZE_IN_BYTES );
+	mpPolyFrameBufferPens  = auto_malloc( FRAMEBUFFER_SIZE_IN_BYTES );
 
-	mpPolyFrameBufferZ2    = auto_alloc_array(machine, UINT16, FRAMEBUFFER_SIZE_IN_BYTES/2 );
-	mpPolyFrameBufferPens2 = auto_alloc_array(machine, UINT16, FRAMEBUFFER_SIZE_IN_BYTES/2 );
+	mpPolyFrameBufferZ2    = auto_malloc( FRAMEBUFFER_SIZE_IN_BYTES );
+	mpPolyFrameBufferPens2 = auto_malloc( FRAMEBUFFER_SIZE_IN_BYTES );
 
 	namcos21_ClearPolyFrameBuffer();
 	namcos21_ClearPolyFrameBuffer();
@@ -129,17 +130,17 @@ VIDEO_START( namcos21 )
 {
 	if( namcos2_gametype == NAMCOS21_WINRUN91 )
 	{
-		videoram = auto_alloc_array(machine, UINT8, 0x80000);
+		videoram = auto_malloc(0x80000);
 	}
-	AllocatePolyFrameBuffer(machine);
-	namco_obj_init(machine,
+	AllocatePolyFrameBuffer();
+	namco_obj_init(
 		0,		/* gfx bank */
 		0xf,	/* reverse palette mapping */
 		objcode2tile );
 } /* VIDEO_START( namcos21 ) */
 
 static void
-update_palette( running_machine *machine )
+update_palette( void )
 {
 	int i;
 	INT16 data1,data2;
@@ -171,7 +172,7 @@ update_palette( running_machine *machine )
 		g = data1&0xff;
 		b = data2&0xff;
 
-		palette_set_color( machine,i, MAKE_RGB(r,g,b) );
+		palette_set_color( Machine,i, MAKE_RGB(r,g,b) );
 	}
 } /* update_palette */
 
@@ -180,13 +181,12 @@ VIDEO_UPDATE( namcos21 )
 {
 	int pivot = 3;
 	int pri;
-	update_palette(screen->machine);
-	bitmap_fill( bitmap, cliprect , 0xff);
+	update_palette();
+	fillbitmap( bitmap, 0xff, cliprect );
 
 	if( namcos2_gametype != NAMCOS21_WINRUN91 )
 	{ /* draw low priority 2d sprites */
 		namco_obj_draw(screen->machine, bitmap, cliprect, 2 );
-		namco_obj_draw(screen->machine, bitmap, cliprect, 14 );	//driver's eyes
 	}
 
 	CopyVisiblePolyFrameBuffer( bitmap, cliprect,0x7fc0,0x7ffe );
@@ -206,7 +206,6 @@ VIDEO_UPDATE( namcos21 )
 		{
 			namco_obj_draw(screen->machine, bitmap, cliprect, pri );
 		}
-			namco_obj_draw(screen->machine, bitmap, cliprect, 15 );	//driver's eyes
 	}
 	else
 	{ /* winrun bitmap layer */
@@ -254,14 +253,14 @@ typedef struct
 	double z;
 } edge;
 
-#define SWAP(T,A,B) { const T *temp = A; A = B; B = temp; }
+#define SWAP(A,B) { const void *temp = A; A = B; B = temp; }
 
 static void
 renderscanline_flat( const edge *e1, const edge *e2, int sy, unsigned color, int depthcueenable )
 {
 	if( e1->x > e2->x )
 	{
-		SWAP(edge,e1,e2);
+		SWAP(e1,e2);
 	}
 
 	{
@@ -300,11 +299,6 @@ renderscanline_flat( const edge *e1, const edge *e2, int sy, unsigned color, int
 							depth = (zz>>10)*0x100;
 							pen += depth;
 						}
-						else if( namcos2_gametype == NAMCOS21_DRIVERS_EYES )
-						{
-							depth = (zz>>10)*0x100;
-							pen -= depth;
-						}
 						else
 						{
 							depth = (zz>>11)*0x200;
@@ -335,11 +329,11 @@ rendertri(
 	{
 		if( v0->y > v1->y )
 		{
-			SWAP(vertex,v0,v1);
+			SWAP(v0,v1);
 		}
 		else if( v1->y > v2->y )
 		{
-			SWAP(vertex,v1,v2);
+			SWAP(v1,v2);
 		}
 		else
 		{
@@ -450,13 +444,10 @@ namcos21_DrawQuad( int sx[4], int sy[4], int zcode[4], int color )
         0x4000..0x5fff  polygon palette bank1 (0x10 sets of 0x200 colors or 0x20 sets of 0x100 colors)
         0x6000..0x7fff  polygon palette bank2 (0x10 sets of 0x200 colors or 0x20 sets of 0x100 colors)
     */
-	if( namcos2_gametype == NAMCOS21_WINRUN91 )
+	if( namcos2_gametype == NAMCOS21_WINRUN91 ||
+		 namcos2_gametype == NAMCOS21_DRIVERS_EYES )
 	{
 		color = 0x4000|(color&0xff);
-	}
-	else if ( namcos2_gametype == NAMCOS21_DRIVERS_EYES )
-	{
-		color = 0x3f00|(color&0xff);
 	}
 	else
 	{ /* map color code to hardware pen */

@@ -17,7 +17,6 @@
  * based on info found on an artikel for the tandy trs80 pc2
  *
  *****************************************************************************/
-
 #include "debugger.h"
 
 #include "lh5801.h"
@@ -26,8 +25,7 @@
 
 #define LOG(x)	do { if (VERBOSE) logerror x; } while (0)
 
-enum
-{
+enum {
 	LH5801_T=1,
 	LH5801_P,
 	LH5801_S,
@@ -45,12 +43,9 @@ enum
 	LH5801_IRQ_STATE
 };
 
-typedef struct _lh5810_state lh5801_state;
-struct _lh5810_state
+typedef struct
 {
-	const lh5801_cpu_core *config;
-	const device_config *device;
-	const address_space *program;
+	const LH5801_CONFIG *config;
 
 	PAIR s, p, u, x, y;
 	int tm; //9 bit
@@ -64,29 +59,23 @@ struct _lh5810_state
 	int irq_state;
 
 	int idle;
-	int icount;
-};
+} LH5801_Regs;
 
-INLINE lh5801_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_LH5801);
-	return (lh5801_state *)device->token;
-}
+static int lh5801_icount = 0;
 
-#define P cpustate->p.w.l
-#define S cpustate->s.w.l
-#define U cpustate->u.w.l
-#define UL cpustate->u.b.l
-#define UH cpustate->u.b.h
-#define X cpustate->x.w.l
-#define XL cpustate->x.b.l
-#define XH cpustate->x.b.h
-#define Y cpustate->y.w.l
-#define YL cpustate->y.b.l
-#define YH cpustate->y.b.h
+static LH5801_Regs lh5801= { 0 };
+
+#define P lh5801.p.w.l
+#define S lh5801.s.w.l
+#define U lh5801.u.w.l
+#define UL lh5801.u.b.l
+#define UH lh5801.u.b.h
+#define X lh5801.x.w.l
+#define XL lh5801.x.b.l
+#define XH lh5801.x.b.h
+#define Y lh5801.y.w.l
+#define YL lh5801.y.b.l
+#define YH lh5801.y.b.h
 
 #define C 0x01
 #define IE 0x02
@@ -99,50 +88,61 @@ INLINE lh5801_state *get_safe_token(const device_config *device)
  ***************************************************************/
 #include "5801tbl.c"
 
-static CPU_INIT( lh5801 )
+static void lh5801_init(int cpu, int clock, const void *config, int (*irqcallback)(int))
 {
-	lh5801_state *cpustate = get_safe_token(device);
-
-	memset(cpustate, 0, sizeof(*cpustate));
-	cpustate->config = (const lh5801_cpu_core *) device->static_config;
-	cpustate->device = device;
-	cpustate->program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
+	memset(&lh5801, 0, sizeof(lh5801));
+	lh5801.config = (const LH5801_CONFIG *) config;
 }
 
-static CPU_RESET( lh5801 )
+static void lh5801_reset(void)
 {
-	lh5801_state *cpustate = get_safe_token(device);
+	P = (program_read_byte(0xfffe)<<8) | program_read_byte(0xffff);
 
-	P = (memory_read_byte(cpustate->program, 0xfffe)<<8) | memory_read_byte(cpustate->program, 0xffff);
+	change_pc(P);
 
-	cpustate->idle=0;
+	lh5801.idle=0;
 }
 
-static CPU_EXECUTE( lh5801 )
+static void lh5801_get_context (void *dst)
 {
-	lh5801_state *cpustate = get_safe_token(device);
+	if( dst )
+		*(LH5801_Regs*)dst = lh5801;
+}
 
-	cpustate->icount = cycles;
+static void lh5801_set_context (void *src)
+{
+	if( src )
+	{
+		lh5801 = *(LH5801_Regs*)src;
+		change_pc(P);
+	}
+}
 
-	if (cpustate->idle) {
-		cpustate->icount=0;
+static int lh5801_execute(int cycles)
+{
+	lh5801_icount = cycles;
+
+	change_pc(P);
+
+	if (lh5801.idle) {
+		lh5801_icount=0;
 	} else {
 		do
 		{
-			cpustate->oldpc = P;
+			lh5801.oldpc = P;
 
-			debugger_instruction_hook(device, P);
-			lh5801_instruction(cpustate);
+			CALL_DEBUGGER(P);
+			lh5801_instruction();
 
-		} while (cpustate->icount > 0);
+		} while (lh5801_icount > 0);
 	}
 
-	return cycles - cpustate->icount;
+	return cycles - lh5801_icount;
 }
 
-static void set_irq_line(lh5801_state *cpustate, int irqline, int state)
+static void set_irq_line(int irqline, int state)
 {
-	cpustate->idle=0;
+	lh5801.idle=0;
 }
 
 
@@ -151,13 +151,12 @@ static void set_irq_line(lh5801_state *cpustate, int irqline, int state)
  * Generic set_info
  **************************************************************************/
 
-static CPU_SET_INFO( lh5801 )
+static void lh5801_set_info(UINT32 state, cpuinfo *info)
 {
-	lh5801_state *cpustate = get_safe_token(device);
 	switch (state)
 	{
 		/* --- the following bits of info are set as 64-bit signed integers --- */
-		case CPUINFO_INT_INPUT_STATE:					set_irq_line(cpustate, 0, info->i);				break;
+		case CPUINFO_INT_INPUT_STATE:					set_irq_line(0, info->i);				break;
 
 		case CPUINFO_INT_PC:
 		case CPUINFO_INT_REGISTER + LH5801_P:			P = info->i;							break;
@@ -166,12 +165,12 @@ static CPU_SET_INFO( lh5801 )
 		case CPUINFO_INT_REGISTER + LH5801_U:			U = info->i;							break;
 		case CPUINFO_INT_REGISTER + LH5801_X:			X = info->i;							break;
 		case CPUINFO_INT_REGISTER + LH5801_Y:			Y = info->i;							break;
-		case CPUINFO_INT_REGISTER + LH5801_T:			cpustate->t = info->i;						break;
-		case CPUINFO_INT_REGISTER + LH5801_TM:			cpustate->tm = info->i;					break;
-		case CPUINFO_INT_REGISTER + LH5801_BF:			cpustate->bf = info->i;					break;
-		case CPUINFO_INT_REGISTER + LH5801_PV:			cpustate->pv = info->i;					break;
-		case CPUINFO_INT_REGISTER + LH5801_PU:			cpustate->pu = info->i;					break;
-		case CPUINFO_INT_REGISTER + LH5801_DP:			cpustate->dp = info->i;					break;
+		case CPUINFO_INT_REGISTER + LH5801_T:			lh5801.t = info->i;						break;
+		case CPUINFO_INT_REGISTER + LH5801_TM:			lh5801.tm = info->i;					break;
+		case CPUINFO_INT_REGISTER + LH5801_BF:			lh5801.bf = info->i;					break;
+		case CPUINFO_INT_REGISTER + LH5801_PV:			lh5801.pv = info->i;					break;
+		case CPUINFO_INT_REGISTER + LH5801_PU:			lh5801.pu = info->i;					break;
+		case CPUINFO_INT_REGISTER + LH5801_DP:			lh5801.dp = info->i;					break;
 	}
 }
 
@@ -181,17 +180,15 @@ static CPU_SET_INFO( lh5801 )
  * Generic get_info
  **************************************************************************/
 
-CPU_GET_INFO( lh5801 )
+void lh5801_get_info(UINT32 state, cpuinfo *info)
 {
-	lh5801_state *cpustate = (device != NULL && device->token != NULL) ? get_safe_token(device) : NULL;
-
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(lh5801_state);			break;
+		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(lh5801);				break;
 		case CPUINFO_INT_INPUT_LINES:					info->i = 2;							break;
 		case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_LITTLE;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_LE;					break;
 		case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
 		case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;							break;
 		case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 1;							break;
@@ -199,19 +196,19 @@ CPU_GET_INFO( lh5801 )
 		case CPUINFO_INT_MIN_CYCLES:					info->i = 2;							break;
 		case CPUINFO_INT_MAX_CYCLES:					info->i = 19;							break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 8;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 16;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_DATA:	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_IO:		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_IO: 		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 8;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 16;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO: 		info->i = 0;					break;
 
-		case CPUINFO_INT_INPUT_STATE:					info->i = cpustate->irq_state;				break;
+		case CPUINFO_INT_INPUT_STATE:					info->i = lh5801.irq_state;				break;
 
-		case CPUINFO_INT_PREVIOUSPC:					info->i = cpustate->oldpc;					break;
+		case CPUINFO_INT_PREVIOUSPC:					info->i = lh5801.oldpc;					break;
 
 		case CPUINFO_INT_PC:
 		case CPUINFO_INT_REGISTER + LH5801_P:			info->i = P;							break;
@@ -220,55 +217,59 @@ CPU_GET_INFO( lh5801 )
 		case CPUINFO_INT_REGISTER + LH5801_U:			info->i = U;							break;
 		case CPUINFO_INT_REGISTER + LH5801_X:			info->i = X;							break;
 		case CPUINFO_INT_REGISTER + LH5801_Y:			info->i = Y;							break;
-		case CPUINFO_INT_REGISTER + LH5801_T:			info->i = cpustate->t;						break;
-		case CPUINFO_INT_REGISTER + LH5801_TM:			info->i = cpustate->tm;					break;
-		case CPUINFO_INT_REGISTER + LH5801_IN:			info->i = cpustate->config->in(device);			break;
-		case CPUINFO_INT_REGISTER + LH5801_BF:			info->i = cpustate->bf;					break;
-		case CPUINFO_INT_REGISTER + LH5801_PV:			info->i = cpustate->pv;					break;
-		case CPUINFO_INT_REGISTER + LH5801_PU:			info->i = cpustate->pu;					break;
-		case CPUINFO_INT_REGISTER + LH5801_DP:			info->i = cpustate->dp;					break;
+		case CPUINFO_INT_REGISTER + LH5801_T:			info->i = lh5801.t;						break;
+		case CPUINFO_INT_REGISTER + LH5801_TM:			info->i = lh5801.tm;					break;
+		case CPUINFO_INT_REGISTER + LH5801_IN:			info->i = lh5801.config->in();			break;
+		case CPUINFO_INT_REGISTER + LH5801_BF:			info->i = lh5801.bf;					break;
+		case CPUINFO_INT_REGISTER + LH5801_PV:			info->i = lh5801.pv;					break;
+		case CPUINFO_INT_REGISTER + LH5801_PU:			info->i = lh5801.pu;					break;
+		case CPUINFO_INT_REGISTER + LH5801_DP:			info->i = lh5801.dp;					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(lh5801);		break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(lh5801);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(lh5801);				break;
-		case CPUINFO_FCT_EXIT:							info->exit = NULL;						break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(lh5801);			break;
-		case CPUINFO_FCT_BURN:							info->burn = NULL;						break;
-		case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(lh5801);		break;
-		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cpustate->icount;			break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = lh5801_set_info;		break;
+		case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = lh5801_get_context;	break;
+		case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = lh5801_set_context;	break;
+		case CPUINFO_PTR_INIT:							info->init = lh5801_init;				break;
+		case CPUINFO_PTR_RESET:							info->reset = lh5801_reset;				break;
+		case CPUINFO_PTR_EXIT:							info->exit = NULL;						break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = lh5801_execute;			break;
+		case CPUINFO_PTR_BURN:							info->burn = NULL;						break;
+#ifdef ENABLE_DEBUGGER
+		case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = lh5801_dasm;		break;
+#endif /* ENABLE_DEBUGGER */
+		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &lh5801_icount;			break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "LH5801"); break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "LH5801"); break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0alpha"); break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__); break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Peter Trauner, all rights reserved."); break;
+		case CPUINFO_STR_NAME:							strcpy(info->s = cpuintrf_temp_str(), "LH5801"); break;
+		case CPUINFO_STR_CORE_FAMILY:					strcpy(info->s = cpuintrf_temp_str(), "LH5801"); break;
+		case CPUINFO_STR_CORE_VERSION:					strcpy(info->s = cpuintrf_temp_str(), "1.0alpha"); break;
+		case CPUINFO_STR_CORE_FILE:						strcpy(info->s = cpuintrf_temp_str(), __FILE__); break;
+		case CPUINFO_STR_CORE_CREDITS:					strcpy(info->s = cpuintrf_temp_str(), "Copyright Peter Trauner, all rights reserved."); break;
 
 		case CPUINFO_STR_FLAGS:
-			sprintf(info->s, "%s%s%s%s%s%s%s%s",
-				cpustate->t&0x80?"1":"0",
-				cpustate->t&0x40?"1":"0",
-				cpustate->t&0x20?"1":"0",
-				cpustate->t&0x10?"H":".",
-				cpustate->t&8?"V":".",
-				cpustate->t&4?"Z":".",
-				cpustate->t&2?"I":".",
-				cpustate->t&1?"C":".");
+			sprintf(info->s = cpuintrf_temp_str(), "%s%s%s%s%s%s%s%s",
+				lh5801.t&0x80?"1":"0",
+				lh5801.t&0x40?"1":"0",
+				lh5801.t&0x20?"1":"0",
+				lh5801.t&0x10?"H":".",
+				lh5801.t&8?"V":".",
+				lh5801.t&4?"Z":".",
+				lh5801.t&2?"I":".",
+				lh5801.t&1?"C":".");
 			break;
 
-		case CPUINFO_STR_REGISTER + LH5801_P:			sprintf(info->s, "P:%04X", cpustate->p.w.l); break;
-		case CPUINFO_STR_REGISTER + LH5801_S:			sprintf(info->s, "S:%04X", cpustate->s.w.l); break;
-		case CPUINFO_STR_REGISTER + LH5801_U:			sprintf(info->s, "U:%04X", cpustate->u.w.l); break;
-		case CPUINFO_STR_REGISTER + LH5801_X:			sprintf(info->s, "X:%04X", cpustate->x.w.l); break;
-		case CPUINFO_STR_REGISTER + LH5801_Y:			sprintf(info->s, "Y:%04X", cpustate->y.w.l); break;
-		case CPUINFO_STR_REGISTER + LH5801_T:			sprintf(info->s, "T:%02X", cpustate->t); break;
-		case CPUINFO_STR_REGISTER + LH5801_A:			sprintf(info->s, "A:%02X", cpustate->a); break;
-		case CPUINFO_STR_REGISTER + LH5801_TM:			sprintf(info->s, "TM:%03X", cpustate->tm); break;
-		case CPUINFO_STR_REGISTER + LH5801_IN:			sprintf(info->s, "IN:%02X", cpustate->config->in(device)); break;
-		case CPUINFO_STR_REGISTER + LH5801_PV:			sprintf(info->s, "PV:%04X", cpustate->pv); break;
-		case CPUINFO_STR_REGISTER + LH5801_PU:			sprintf(info->s, "PU:%04X", cpustate->pu); break;
-		case CPUINFO_STR_REGISTER + LH5801_BF:			sprintf(info->s, "BF:%04X", cpustate->bf); break;
-		case CPUINFO_STR_REGISTER + LH5801_DP:			sprintf(info->s, "DP:%04X", cpustate->dp); break;
+		case CPUINFO_STR_REGISTER + LH5801_P:			sprintf(info->s = cpuintrf_temp_str(), "P:%04X", lh5801.p.w.l); break;
+		case CPUINFO_STR_REGISTER + LH5801_S:			sprintf(info->s = cpuintrf_temp_str(), "S:%04X", lh5801.s.w.l); break;
+		case CPUINFO_STR_REGISTER + LH5801_U:			sprintf(info->s = cpuintrf_temp_str(), "U:%04X", lh5801.u.w.l); break;
+		case CPUINFO_STR_REGISTER + LH5801_X:			sprintf(info->s = cpuintrf_temp_str(), "X:%04X", lh5801.x.w.l); break;
+		case CPUINFO_STR_REGISTER + LH5801_Y:			sprintf(info->s = cpuintrf_temp_str(), "Y:%04X", lh5801.y.w.l); break;
+		case CPUINFO_STR_REGISTER + LH5801_T:			sprintf(info->s = cpuintrf_temp_str(), "T:%02X", lh5801.t); break;
+		case CPUINFO_STR_REGISTER + LH5801_A:			sprintf(info->s = cpuintrf_temp_str(), "A:%02X", lh5801.a); break;
+		case CPUINFO_STR_REGISTER + LH5801_TM:			sprintf(info->s = cpuintrf_temp_str(), "TM:%03X", lh5801.tm); break;
+		case CPUINFO_STR_REGISTER + LH5801_IN:			sprintf(info->s = cpuintrf_temp_str(), "IN:%02X", lh5801.config->in()); break;
+		case CPUINFO_STR_REGISTER + LH5801_PV:			sprintf(info->s = cpuintrf_temp_str(), "PV:%04X", lh5801.pv); break;
+		case CPUINFO_STR_REGISTER + LH5801_PU:			sprintf(info->s = cpuintrf_temp_str(), "PU:%04X", lh5801.pu); break;
+		case CPUINFO_STR_REGISTER + LH5801_BF:			sprintf(info->s = cpuintrf_temp_str(), "BF:%04X", lh5801.bf); break;
+		case CPUINFO_STR_REGISTER + LH5801_DP:			sprintf(info->s = cpuintrf_temp_str(), "DP:%04X", lh5801.dp); break;
 	}
 }

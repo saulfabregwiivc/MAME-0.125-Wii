@@ -83,23 +83,24 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		code = spriteram16[offs+2] >> codeshift;
 		color = (spriteram16[offs+1] & 0x3e00) >> 9;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color/colordiv+48,
 				flipx,0,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
 
 VIDEO_START( sderby )
 {
-	sderby_tilemap = tilemap_create(machine, get_sderby_tile_info,tilemap_scan_rows, 16, 16,32,32);
-	sderby_md_tilemap = tilemap_create(machine, get_sderby_md_tile_info,tilemap_scan_rows, 16, 16,32,32);
+	sderby_tilemap = tilemap_create(get_sderby_tile_info,tilemap_scan_rows, 16, 16,32,32);
+	sderby_md_tilemap = tilemap_create(get_sderby_md_tile_info,tilemap_scan_rows, 16, 16,32,32);
 
 	tilemap_set_transparent_pen(sderby_md_tilemap,0);
 
-	sderby_fg_tilemap = tilemap_create(machine, get_sderby_fg_tile_info,tilemap_scan_rows, 8, 8,64,32);
+	sderby_fg_tilemap = tilemap_create(get_sderby_fg_tile_info,tilemap_scan_rows, 8, 8,64,32);
 	tilemap_set_transparent_pen(sderby_fg_tilemap,0);
 }
 

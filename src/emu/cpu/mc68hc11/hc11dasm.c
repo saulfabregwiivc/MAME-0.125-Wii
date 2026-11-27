@@ -7,8 +7,7 @@
 #include "cpuintrf.h"
 #include <stdarg.h>
 
-enum
-{
+enum {
 	EA_IMM8 = 1,
 	EA_IMM16,
 	EA_EXT,
@@ -463,7 +462,7 @@ static const M68HC11_OPCODE opcode_table_page2[256] =
 	{ "?",				0,						},
 	{ "?",				0,						},
 	{ "?",				0,						},
-	{ "cpy",			EA_IMM16,				},
+	{ "cpy",			EA_IMM8,				},
 	{ "?",				0,						},
 	{ "?",				0,						},
 	{ "xgdy",			0,						},
@@ -1283,7 +1282,7 @@ static UINT32 decode_opcode(UINT32 pc, const M68HC11_OPCODE *op_table)
 	return flags;
 }
 
-CPU_DISASSEMBLE( hc11 )
+offs_t hc11_disasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	UINT32 flags = 0;
 	UINT8 opcode;

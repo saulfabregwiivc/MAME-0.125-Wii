@@ -13,8 +13,6 @@
 #include <string.h>
 #include <stdlib.h>
 
-typedef unsigned char UINT8;
-
 #define ARRAY_LENGTH(x)		(sizeof(x) / sizeof(x[0]))
 #define BUILD_WINDOWS		(0)
 #define BUILD_WINUI			(1)
@@ -125,13 +123,13 @@ static int parse_version_digit(const char *str, int *position)
 {
 	int value = 0;
 
-	while (str[*position] != 0 && !isspace((UINT8)str[*position]) && !isdigit((UINT8)str[*position]))
+	while (str[*position] != 0 && !isspace(str[*position]) && !isdigit(str[*position]))
 		(*position)++;
 
-	if (str[*position] != 0 && isdigit((UINT8)str[*position]))
+	if (str[*position] != 0 && isdigit(str[*position]))
 	{
 		sscanf(&str[*position], "%d", &value);
-		while (isdigit((UINT8)str[*position]))
+		while (isdigit(str[*position]))
 			(*position)++;
 	}
 	return value;
@@ -235,7 +233,7 @@ int main(int argc, char *argv[])
 	fseek(f, 0, SEEK_SET);
 
 	// allocate a buffer
-	buffer = (char *)malloc(size + 1);
+	buffer = malloc(size + 1);
 	if (buffer == NULL)
 	{
 		fclose(f);
@@ -250,11 +248,7 @@ int main(int argc, char *argv[])
 
 	// parse out version string
 	if (parse_version(buffer, &v.version_major, &v.version_minor, &v.version_build, &v.version_string))
-	{
-		free(buffer);
-		fprintf(stderr, "Error parsing version from '%s'\n", buffer);
 		return 1;
-	}
 
 	if (build == BUILD_MESS)
 	{

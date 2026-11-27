@@ -48,7 +48,7 @@ To Do:
 
   - see notes in video file -
 
-  Daraku is missing some screen blend effects
+  Sol Divid's music is not correct, related to sh-2 timers.
 
 
 *-----------------------------------*
@@ -270,6 +270,7 @@ Notes:
 */
 
 #include "driver.h"
+#include "deprecat.h"
 
 #include "cpu/sh2/sh2.h"
 #include "machine/eeprom.h"
@@ -314,11 +315,11 @@ static const gfx_layout layout_16x16x8 =
 };
 
 static GFXDECODE_START( psikyosh )
-	GFXDECODE_ENTRY( "gfx1", 0, layout_16x16x4, 0x000, 0x100 ) // 4bpp tiles
-	GFXDECODE_ENTRY( "gfx1", 0, layout_16x16x8, 0x000, 0x100 ) // 8bpp tiles
+	GFXDECODE_ENTRY( REGION_GFX1, 0, layout_16x16x4, 0x000, 0x100 ) // 4bpp tiles
+	GFXDECODE_ENTRY( REGION_GFX1, 0, layout_16x16x8, 0x000, 0x100 ) // 8bpp tiles
 GFXDECODE_END
 
-static const eeprom_interface eeprom_interface_93C56 =
+static const struct EEPROM_interface eeprom_interface_93C56 =
 {
 	8,		// address bits 8
 	8,		// data bits    8
@@ -335,24 +336,24 @@ static NVRAM_HANDLER(93C56)
 {
 	if (read_or_write)
 	{
-		eeprom_save(file);
+		EEPROM_save(file);
 	}
 	else
 	{
-		eeprom_init(machine, &eeprom_interface_93C56);
+		EEPROM_init(&eeprom_interface_93C56);
 		if (file)
 		{
-			eeprom_load(file);
+			EEPROM_load(file);
 		}
 		else	// these games want the eeprom all zeros by default
 		{
-			UINT32 length, size;
+			int length;
 			UINT8 *dat;
 
-			dat = (UINT8 *)eeprom_get_data_pointer(&length, &size);
-			memset(dat, 0, length * size);
+			dat = EEPROM_get_data_pointer(&length);
+			memset(dat, 0, length);
 
- 			if (use_factory_eeprom!=eeprom_0) /* Set the EEPROM to Factory Defaults for games needing them*/
+ 			if (use_factory_eeprom!=EEPROM_0) /* Set the EEPROM to Factory Defaults for games needing them*/
  			{
 				UINT8 eeprom_data[0x100];
 				int i;
@@ -361,38 +362,25 @@ static NVRAM_HANDLER(93C56)
 
 				memcpy(eeprom_data, factory_eeprom, 0x10);
 
-  				if (use_factory_eeprom==eeprom_DARAKU) /* Daraku, replace top 10 bytes with defaults (different to other games) */
+  				if (use_factory_eeprom==EEPROM_DARAKU) /* Daraku, replace top 10 bytes with defaults (different to other games) */
  					memcpy(eeprom_data, daraku_eeprom, 0x10);
 
-				if (use_factory_eeprom==eeprom_S1945III) /* S1945iii suffers from corruption on highscore unless properly initialised at the end of the eeprom */
+				if (use_factory_eeprom==EEPROM_S1945III) /* S1945iii suffers from corruption on highscore unless properly initialised at the end of the eeprom */
  					memcpy(eeprom_data+0xf0, s1945iii_eeprom, 0x10);
 
- 				if (use_factory_eeprom==eeprom_DRAGNBLZ) /* Dragnblz too */
+ 				if (use_factory_eeprom==EEPROM_DRAGNBLZ) /* Dragnblz too */
  					memcpy(eeprom_data+0xf0, dragnblz_eeprom, 0x10);
 
- 				if (use_factory_eeprom==eeprom_GNBARICH) /* Might as well do Gnbarich as well, otherwise the highscore is incorrect */
+ 				if (use_factory_eeprom==EEPROM_GNBARICH) /* Might as well do Gnbarich as well, otherwise the highscore is incorrect */
  					memcpy(eeprom_data+0xf0, gnbarich_eeprom, 0x10);
 
-				if (use_factory_eeprom==eeprom_USER1) /* load a default eeprom for TGM2 / TGM2+ as it requires more data initalized */
-					memcpy(eeprom_data, memory_region(machine, "user1"), 0x100);
-
- 				if (use_factory_eeprom==eeprom_MJGTASTE) /* We don't emulate the Mahjong panel yet, so default it to joystick */
+ 				if (use_factory_eeprom==EEPROM_MJGTASTE) /* We don't emulate the Mahjong panel yet, so default it to joystick */
 				{
  					memcpy(eeprom_data+0x00, mjgtaste_eeprom, 0x10);
 					memcpy(eeprom_data+0xf0, mjgtaste_eeprom, 0x10);
 				}
 
-
-
-				eeprom_set_data(eeprom_data,0x100);
-			}
-			else if (memory_region(machine,"user1")) /* if there is an eeprom in the romdef, use that */
- 			{
-				UINT8 eeprom_data[0x100];
- 				printf("user1\n");
- 				memcpy(eeprom_data, memory_region(machine,"user1"), 0x100);
- 				eeprom_set_data(eeprom_data,0x100);
-
+				EEPROM_set_data(eeprom_data,0x100);
 			}
 		}
 	}
@@ -402,9 +390,9 @@ static WRITE32_HANDLER( psh_eeprom_w )
 {
 	if (ACCESSING_BITS_24_31)
 	{
-		eeprom_write_bit((data & 0x20000000) ? 1 : 0);
-		eeprom_set_cs_line((data & 0x80000000) ? CLEAR_LINE : ASSERT_LINE);
-		eeprom_set_clock_line((data & 0x40000000) ? ASSERT_LINE : CLEAR_LINE);
+		EEPROM_write_bit((data & 0x20000000) ? 1 : 0);
+		EEPROM_set_cs_line((data & 0x80000000) ? CLEAR_LINE : ASSERT_LINE);
+		EEPROM_set_clock_line((data & 0x40000000) ? ASSERT_LINE : CLEAR_LINE);
 
 		return;
 	}
@@ -416,7 +404,7 @@ static READ32_HANDLER( psh_eeprom_r )
 {
 	if (ACCESSING_BITS_24_31)
 	{
-		return input_port_read(space->machine, "JP4");
+		return ((EEPROM_read_bit() << 28) | (input_port_read_indexed(machine, 4) << 24)); /* EEPROM | Region */
 	}
 
 	logerror("Unk EEPROM read mask %x\n", mem_mask);
@@ -426,17 +414,12 @@ static READ32_HANDLER( psh_eeprom_r )
 
 static INTERRUPT_GEN(psikyosh_interrupt)
 {
-	cpu_set_input_line(device, 4, ASSERT_LINE);
+	cpunum_set_input_line(machine, 0, 4, HOLD_LINE);
 }
 
-// VBL handler writes 0x00 on entry, 0xc0 on exit
-// bit 0 controls game speed on readback, mechanism is a little weird
-static WRITE32_HANDLER( psikyosh_irqctrl_w )
+static READ32_HANDLER(io32_r)
 {
-	if (!(data & 0x00c00000))
-	{
-		cputag_set_input_line(space->machine, "maincpu", 4, CLEAR_LINE);
-	}
+	return ((input_port_read_indexed(machine, 0) << 24) | (input_port_read_indexed(machine, 1) << 16) | (input_port_read_indexed(machine, 2) << 8) | (input_port_read_indexed(machine, 3) << 0));
 }
 
 static WRITE32_HANDLER( paletteram32_RRRRRRRRGGGGGGGGBBBBBBBBxxxxxxxx_dword_w )
@@ -448,7 +431,7 @@ static WRITE32_HANDLER( paletteram32_RRRRRRRRGGGGGGGGBBBBBBBBxxxxxxxx_dword_w )
 	g = ((paletteram32[offset] & 0x00ff0000) >>16);
 	r = ((paletteram32[offset] & 0xff000000) >>24);
 
-	palette_set_color(space->machine,offset,MAKE_RGB(r,g,b));
+	palette_set_color(machine,offset,MAKE_RGB(r,g,b));
 }
 
 static WRITE32_HANDLER( psikyosh_vidregs_w )
@@ -460,8 +443,8 @@ static WRITE32_HANDLER( psikyosh_vidregs_w )
 	{
 		if (ACCESSING_BITS_0_15)	// Bank
 		{
-			UINT8 *ROM = memory_region(space->machine, "gfx1");
-			memory_set_bankptr(space->machine, 2,&ROM[0x20000 * (psikyosh_vidregs[offset]&0xfff)]); /* Bank comes from vidregs */
+			UINT8 *ROM = memory_region(REGION_GFX1);
+			memory_set_bankptr(2,&ROM[0x20000 * (psikyosh_vidregs[offset]&0xfff)]); /* Bank comes from vidregs */
 		}
 	}
 #endif
@@ -472,82 +455,157 @@ static UINT32 sample_offs = 0;
 
 static READ32_HANDLER( psh_sample_r ) /* Send sample data for test */
 {
-	UINT8 *ROM = memory_region(space->machine, "ymf");
+	UINT8 *ROM = memory_region(REGION_SOUND1);
 
 	return ROM[sample_offs++]<<16;
 }
 #endif
 
+static READ32_HANDLER( psh_ymf_fm_r )
+{
+	return YMF278B_status_port_0_r(machine,0)<<24; /* Also, bit 0 being high indicates not ready to send sample data for test */
+}
 
-static ADDRESS_MAP_START( ps3v1_map, ADDRESS_SPACE_PROGRAM, 32 )
-	AM_RANGE(0x00000000, 0x000fffff) AM_ROM					// program ROM (1 meg)
-	AM_RANGE(0x02000000, 0x021fffff) AM_ROMBANK(1) // data ROM
-	AM_RANGE(0x03000000, 0x03003fff) AM_RAM AM_BASE(&spriteram32) AM_SIZE(&spriteram_size)	// sprites (might be a bit longer)
-	AM_RANGE(0x03004000, 0x0300ffff) AM_RAM AM_BASE(&psikyosh_bgram) // backgrounds
-	AM_RANGE(0x03040000, 0x03044fff) AM_RAM_WRITE(paletteram32_RRRRRRRRGGGGGGGGBBBBBBBBxxxxxxxx_dword_w) AM_BASE(&paletteram32) // palette..
-	AM_RANGE(0x03050000, 0x030501ff) AM_RAM AM_BASE(&psikyosh_zoomram) // a gradient sometimes ...
-	AM_RANGE(0x0305ffdc, 0x0305ffdf) AM_READNOP AM_WRITE(psikyosh_irqctrl_w) // also writes to this address - might be vblank reads?
-	AM_RANGE(0x0305ffe0, 0x0305ffff) AM_RAM_WRITE(psikyosh_vidregs_w) AM_BASE(&psikyosh_vidregs) //  video registers
-	AM_RANGE(0x05000000, 0x05000003) AM_DEVREAD8("ymf", ymf278b_r, 0xffffffff) // read YMF status
-	AM_RANGE(0x05000000, 0x05000007) AM_DEVWRITE8("ymf", ymf278b_w, 0xffffffff)
-	AM_RANGE(0x05800000, 0x05800003) AM_READ_PORT("INPUTS")
-	AM_RANGE(0x05800004, 0x05800007) AM_READWRITE(psh_eeprom_r,psh_eeprom_w)
-	AM_RANGE(0x06000000, 0x060fffff) AM_RAM	AM_BASE(&psh_ram) // main RAM (1 meg)
+static WRITE32_HANDLER( psh_ymf_fm_w )
+{
+	if (ACCESSING_BITS_24_31)	// FM bank 1 address (OPL2/OPL3 compatible)
+	{
+		YMF278B_control_port_0_A_w(machine, 0, data>>24);
+	}
+
+	if (ACCESSING_BITS_16_23)	// FM bank 1 data
+	{
+		YMF278B_data_port_0_A_w(machine, 0, data>>16);
+	}
+
+	if (ACCESSING_BITS_8_15)	// FM bank 2 address (OPL3/YMF 262 extended)
+	{
+		YMF278B_control_port_0_B_w(machine, 0, data>>8);
+	}
+
+	if (ACCESSING_BITS_0_7)	// FM bank 2 data
+	{
+		YMF278B_data_port_0_B_w(machine, 0, data);
+	}
+}
+
+static WRITE32_HANDLER( psh_ymf_pcm_w )
+{
+	if (ACCESSING_BITS_24_31)	// PCM address (OPL4/YMF 278B extended)
+	{
+		YMF278B_control_port_0_C_w(machine, 0, data>>24);
+
+#if ROMTEST
+		if (data>>24 == 0x06)	// Reset Sample reading (They always write this code immediately before reading data)
+		{
+			sample_offs = 0;
+		}
+#endif
+	}
+
+	if (ACCESSING_BITS_16_23)	// PCM data
+	{
+		YMF278B_data_port_0_C_w(machine, 0, data>>16);
+	}
+}
+
+static ADDRESS_MAP_START( ps3v1_readmem, ADDRESS_SPACE_PROGRAM, 32 )
+	AM_RANGE(0x00000000, 0x000fffff) AM_READ(SMH_ROM)	// program ROM (1 meg)
+	AM_RANGE(0x02000000, 0x021fffff) AM_READ(SMH_BANK1) // data ROM
+	AM_RANGE(0x03000000, 0x03003fff) AM_READ(SMH_RAM)	// sprites
+	AM_RANGE(0x03004000, 0x0300ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x03040000, 0x03044fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x03050000, 0x030501ff) AM_READ(SMH_RAM)
+	AM_RANGE(0x0305ffdc, 0x0305ffdf) AM_READ(SMH_NOP) // also writes to this address - might be vblank reads?
+	AM_RANGE(0x0305ffe0, 0x0305ffff) AM_READ(SMH_RAM) //  video registers
+	AM_RANGE(0x05000000, 0x05000003) AM_READ(psh_ymf_fm_r) // read YMF status
+	AM_RANGE(0x05800000, 0x05800003) AM_READ(io32_r)
+	AM_RANGE(0x05800004, 0x05800007) AM_READ(psh_eeprom_r)
+	AM_RANGE(0x06000000, 0x060fffff) AM_READ(SMH_RAM) // main RAM (1 meg)
 
 #if ROMTEST
 	AM_RANGE(0x05000004, 0x05000007) AM_READ(psh_sample_r) // data for rom tests (Used to verify Sample rom)
-	AM_RANGE(0x03060000, 0x0307ffff) AM_ROMBANK(2) // data for rom tests (gfx), data is controlled by vidreg
-	AM_RANGE(0x04060000, 0x0407ffff) AM_ROMBANK(2) // data for rom tests (gfx) (Mirrored?)
+	AM_RANGE(0x03060000, 0x0307ffff) AM_READ(SMH_BANK2) // data for rom tests (gfx), data is controlled by vidreg
+	AM_RANGE(0x04060000, 0x0407ffff) AM_READ(SMH_BANK2) // data for rom tests (gfx) (Mirrored?)
 #endif
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( ps5_map, ADDRESS_SPACE_PROGRAM, 32 )
-	AM_RANGE(0x00000000, 0x000fffff) AM_ROM // program ROM (1 meg)
-	AM_RANGE(0x03000000, 0x03000003) AM_READ_PORT("INPUTS")
-	AM_RANGE(0x03000004, 0x03000007) AM_READ_PORT("JP4") AM_WRITE(psh_eeprom_w)
-	AM_RANGE(0x03100000, 0x03100003) AM_DEVREAD8("ymf", ymf278b_r, 0xffffffff)
-	AM_RANGE(0x03100000, 0x03100007) AM_DEVWRITE8("ymf", ymf278b_w, 0xffffffff)
-	AM_RANGE(0x04000000, 0x04003fff) AM_RAM AM_BASE(&spriteram32) AM_SIZE(&spriteram_size)
-	AM_RANGE(0x04004000, 0x0400ffff) AM_RAM AM_BASE(&psikyosh_bgram) // backgrounds
-	AM_RANGE(0x04040000, 0x04044fff) AM_RAM_WRITE(paletteram32_RRRRRRRRGGGGGGGGBBBBBBBBxxxxxxxx_dword_w) AM_BASE(&paletteram32)
-	AM_RANGE(0x04050000, 0x040501ff) AM_RAM AM_BASE(&psikyosh_zoomram)
-	AM_RANGE(0x0405ffdc, 0x0405ffdf) AM_READNOP AM_WRITE(psikyosh_irqctrl_w) // also writes to this address - might be vblank reads?
-	AM_RANGE(0x0405ffe0, 0x0405ffff) AM_RAM_WRITE(psikyosh_vidregs_w) AM_BASE(&psikyosh_vidregs) // video registers
-	AM_RANGE(0x05000000, 0x0507ffff) AM_ROMBANK(1) // data ROM
-	AM_RANGE(0x06000000, 0x060fffff) AM_RAM  AM_BASE(&psh_ram)
+static ADDRESS_MAP_START( ps3v1_writemem, ADDRESS_SPACE_PROGRAM, 32 )
+	AM_RANGE(0x00000000, 0x000fffff) AM_WRITE(SMH_ROM)	// program ROM (1 meg)
+	AM_RANGE(0x02000000, 0x021fffff) AM_WRITE(SMH_ROM) // data ROM
+	AM_RANGE(0x03000000, 0x03003fff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram32) AM_SIZE(&spriteram_size)	// sprites (might be a bit longer)
+	AM_RANGE(0x03004000, 0x0300ffff) AM_WRITE(SMH_RAM) AM_BASE(&psikyosh_bgram) // backgrounds
+	AM_RANGE(0x03040000, 0x03044fff) AM_WRITE(paletteram32_RRRRRRRRGGGGGGGGBBBBBBBBxxxxxxxx_dword_w) AM_BASE(&paletteram32) // palette..
+	AM_RANGE(0x03050000, 0x030501ff) AM_WRITE(SMH_RAM) AM_BASE(&psikyosh_zoomram) // a gradient sometimes ...
+	AM_RANGE(0x0305ffdc, 0x0305ffdf) AM_WRITE(SMH_RAM) // also reads from this address
+	AM_RANGE(0x0305ffe0, 0x0305ffff) AM_WRITE(psikyosh_vidregs_w) AM_BASE(&psikyosh_vidregs) //  video registers
+	AM_RANGE(0x05000000, 0x05000003) AM_WRITE(psh_ymf_fm_w) // first 2 OPL4 register banks
+	AM_RANGE(0x05000004, 0x05000007) AM_WRITE(psh_ymf_pcm_w) // third OPL4 register bank
+	AM_RANGE(0x05800004, 0x05800007) AM_WRITE(psh_eeprom_w)
+	AM_RANGE(0x06000000, 0x060fffff) AM_WRITE(SMH_RAM) AM_BASE(&psh_ram) // work RAM
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( ps5_readmem, ADDRESS_SPACE_PROGRAM, 32 )
+	AM_RANGE(0x00000000, 0x000fffff) AM_READ(SMH_ROM) // program ROM (1 meg)
+	AM_RANGE(0x03000000, 0x03000003) AM_READ(io32_r)
+	AM_RANGE(0x03000004, 0x03000007) AM_READ(psh_eeprom_r)
+	AM_RANGE(0x03100000, 0x03100003) AM_READ(psh_ymf_fm_r)
+	AM_RANGE(0x04000000, 0x04003fff) AM_READ(SMH_RAM)	// sprites
+	AM_RANGE(0x04004000, 0x0400ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x04040000, 0x04044fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x04050000, 0x040501ff) AM_READ(SMH_RAM)
+	AM_RANGE(0x0405ffdc, 0x0405ffdf) AM_READ(SMH_NOP) // also writes to this address - might be vblank reads?
+	AM_RANGE(0x0405ffe0, 0x0405ffff) AM_READ(SMH_RAM) // video registers
+	AM_RANGE(0x05000000, 0x0507ffff) AM_READ(SMH_BANK1) // data ROM
+	AM_RANGE(0x06000000, 0x060fffff) AM_READ(SMH_RAM)
 
 #if ROMTEST
 	AM_RANGE(0x03100004, 0x03100007) AM_READ(psh_sample_r) // data for rom tests (Used to verify Sample rom)
-	AM_RANGE(0x04060000, 0x0407ffff) AM_ROMBANK(2) // data for rom tests (gfx), data is controlled by vidreg
+	AM_RANGE(0x04060000, 0x0407ffff) AM_READ(SMH_BANK2) // data for rom tests (gfx), data is controlled by vidreg
 #endif
 ADDRESS_MAP_END
 
+static ADDRESS_MAP_START( ps5_writemem, ADDRESS_SPACE_PROGRAM, 32 )
+	AM_RANGE(0x00000000, 0x000fffff) AM_WRITE(SMH_ROM)	// program ROM (1 meg)
+	AM_RANGE(0x03000004, 0x03000007) AM_WRITE(psh_eeprom_w)
+	AM_RANGE(0x03100000, 0x03100003) AM_WRITE(psh_ymf_fm_w) // first 2 OPL4 register banks
+	AM_RANGE(0x03100004, 0x03100007) AM_WRITE(psh_ymf_pcm_w) // third OPL4 register bank
+	AM_RANGE(0x04000000, 0x04003fff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram32) AM_SIZE(&spriteram_size)
+	AM_RANGE(0x04004000, 0x0400ffff) AM_WRITE(SMH_RAM) AM_BASE(&psikyosh_bgram) // backgrounds
+	AM_RANGE(0x04040000, 0x04044fff) AM_WRITE(paletteram32_RRRRRRRRGGGGGGGGBBBBBBBBxxxxxxxx_dword_w) AM_BASE(&paletteram32)
+	AM_RANGE(0x04050000, 0x040501ff) AM_WRITE(SMH_RAM) AM_BASE(&psikyosh_zoomram)
+	AM_RANGE(0x0405ffdc, 0x0405ffdf) AM_WRITE(SMH_RAM) // also reads from this address
+	AM_RANGE(0x0405ffe0, 0x0405ffff) AM_WRITE(psikyosh_vidregs_w) AM_BASE(&psikyosh_vidregs) // video registers
+	AM_RANGE(0x05000000, 0x0507ffff) AM_WRITE(SMH_ROM) // data ROM
+	AM_RANGE(0x06000000, 0x060fffff) AM_WRITE(SMH_RAM) AM_BASE(&psh_ram)
+ADDRESS_MAP_END
 
-static void irqhandler(const device_config *device, int linestate)
+static void irqhandler(int linestate)
 {
 	if (linestate)
-		cputag_set_input_line(device->machine, "maincpu", 12, ASSERT_LINE);
+		cpunum_set_input_line(Machine, 0, 12, ASSERT_LINE);
 	else
-		cputag_set_input_line(device->machine, "maincpu", 12, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 0, 12, CLEAR_LINE);
 }
 
-static const ymf278b_interface ymf278b_config =
+static const struct YMF278B_interface ymf278b_interface =
 {
+	REGION_SOUND1,
 	irqhandler
 };
 
 static MACHINE_DRIVER_START( psikyo3v1 )
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", SH2, MASTER_CLOCK/2)
-	MDRV_CPU_PROGRAM_MAP(ps3v1_map)
-	MDRV_CPU_VBLANK_INT("screen", psikyosh_interrupt)
+	MDRV_CPU_ADD_TAG("main", SH2, MASTER_CLOCK/2)
+	MDRV_CPU_PROGRAM_MAP(ps3v1_readmem,ps3v1_writemem)
+	MDRV_CPU_VBLANK_INT("main", psikyosh_interrupt)
 
 	MDRV_NVRAM_HANDLER(93C56)
 
 	/* video hardware */
 	MDRV_VIDEO_ATTRIBUTES(VIDEO_BUFFERS_SPRITERAM ) /* If using alpha */
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
@@ -562,214 +620,236 @@ static MACHINE_DRIVER_START( psikyo3v1 )
 	MDRV_VIDEO_UPDATE(psikyosh)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("ymf", YMF278B, MASTER_CLOCK/2)
-	MDRV_SOUND_CONFIG(ymf278b_config)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(YMF278B, MASTER_CLOCK/2)
+	MDRV_SOUND_CONFIG(ymf278b_interface)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.0)
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( psikyo5 )
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(psikyo3v1)
 
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(ps5_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(ps5_readmem,ps5_writemem)
 MACHINE_DRIVER_END
 
+#if 0
 static MACHINE_DRIVER_START( psikyo5_240 )
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(psikyo3v1)
 
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(ps5_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(ps5_readmem,ps5_writemem)
 
 	/* It probably has a register to change visarea */
-	MDRV_SCREEN_MODIFY("screen")
+	MDRV_SCREEN_MODIFY("main")
 	MDRV_SCREEN_VISIBLE_AREA(0, 40*8-1, 0, 30*8-1)
 MACHINE_DRIVER_END
+#endif
 
-static INPUT_PORTS_START( common )
-	PORT_START("INPUTS")
-	PORT_BIT( 0x00000001, IP_ACTIVE_LOW, IPT_COIN1 )
-	PORT_BIT( 0x00000002, IP_ACTIVE_LOW, IPT_COIN2 )
-	PORT_BIT( 0x00000004, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00000008, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00000010, IP_ACTIVE_LOW, IPT_SERVICE1 )
-	PORT_SERVICE_NO_TOGGLE( 0x00000020, IP_ACTIVE_LOW )
-	PORT_DIPNAME( 0x00000040, 0x00000040, "Debug" )		/* Debug stuff. Resets EEPROM? */
-	PORT_DIPSETTING(          0x00000040, DEF_STR( Off ) )
-	PORT_DIPSETTING(          0x00000000, DEF_STR( On ) )
-	PORT_BIT( 0x00000080, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00000100, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00000200, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00000400, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00000800, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00001000, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00002000, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00004000, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00008000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_BIT( 0x00010000, IP_ACTIVE_LOW, IPT_START2 )
-	PORT_BIT( 0x00020000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
-	PORT_BIT( 0x00040000, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(2)
-	PORT_BIT( 0x00080000, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2)
-	PORT_BIT( 0x00100000, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_PLAYER(2)
-	PORT_BIT( 0x00200000, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(2)
-	PORT_BIT( 0x00400000, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(2)
-	PORT_BIT( 0x00800000, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(2)
-	PORT_BIT( 0x01000000, IP_ACTIVE_LOW, IPT_START1 )
-	PORT_BIT( 0x02000000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(1)
-	PORT_BIT( 0x04000000, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(1)
-	PORT_BIT( 0x08000000, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(1)
-	PORT_BIT( 0x10000000, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_PLAYER(1)
-	PORT_BIT( 0x20000000, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(1)
-	PORT_BIT( 0x40000000, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(1)
-	PORT_BIT( 0x80000000, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(1)
-INPUT_PORTS_END
+#define UNUSED_PORT \
+	PORT_START_TAG("IN2")/* not read? */ \
+	PORT_BIT(  0x01, IP_ACTIVE_LOW, IPT_UNKNOWN ) \
+	PORT_BIT(  0x02, IP_ACTIVE_LOW, IPT_UNKNOWN ) \
+	PORT_BIT(  0x04, IP_ACTIVE_LOW, IPT_UNKNOWN ) \
+	PORT_BIT(  0x08, IP_ACTIVE_LOW, IPT_UNKNOWN ) \
+	PORT_BIT(  0x10, IP_ACTIVE_LOW, IPT_UNKNOWN ) \
+	PORT_BIT(  0x20, IP_ACTIVE_LOW, IPT_UNKNOWN ) \
+	PORT_BIT(  0x40, IP_ACTIVE_LOW, IPT_UNKNOWN ) \
+	PORT_BIT(  0x80, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
+#define PORT_COIN( debug ) \
+	PORT_START_TAG("IN3") /* System inputs */ \
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1    ) \
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN2    ) \
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNKNOWN  ) \
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_UNKNOWN  ) \
+	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_SERVICE1 ) \
+	PORT_SERVICE_NO_TOGGLE(0x20, IP_ACTIVE_LOW) \
+	PORT_DIPNAME( 0x40, debug, "Debug" ) /* Must be high for dragnblz, low for others (Resets EEPROM?). Debug stuff */ \
+	PORT_DIPSETTING(    0x40, DEF_STR( Off ) ) \
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) ) \
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNKNOWN  )
+
+#define PSIKYOSH_PORT_PLAYER( player, start, button1, button2, button3 ) \
+	PORT_BIT(  0x01, IP_ACTIVE_LOW, start ) \
+	PORT_BIT(  0x02, IP_ACTIVE_LOW, button3 ) PORT_PLAYER(player) \
+	PORT_BIT(  0x04, IP_ACTIVE_LOW, button2 ) PORT_PLAYER(player) \
+	PORT_BIT(  0x08, IP_ACTIVE_LOW, button1 ) PORT_PLAYER(player) \
+	PORT_BIT(  0x10, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT  ) PORT_PLAYER(player) \
+	PORT_BIT(  0x20, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_PLAYER(player) \
+	PORT_BIT(  0x40, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN  ) PORT_PLAYER(player) \
+	PORT_BIT(  0x80, IP_ACTIVE_LOW, IPT_JOYSTICK_UP    ) PORT_PLAYER(player)
 
 static INPUT_PORTS_START( s1945ii )
-	PORT_INCLUDE( common )
+	PORT_START_TAG("IN0")
+	PSIKYOSH_PORT_PLAYER( 1, IPT_START1, IPT_BUTTON1, IPT_BUTTON2, IPT_UNKNOWN )
+	PORT_START_TAG("IN1")
+	PSIKYOSH_PORT_PLAYER( 2, IPT_START2, IPT_BUTTON1, IPT_BUTTON2, IPT_UNKNOWN )
 
-	PORT_MODIFY("INPUTS")
-	PORT_BIT( 0x00020000, IP_ACTIVE_LOW, IPT_UNKNOWN )	/* No button 3 */
-	PORT_BIT( 0x02000000, IP_ACTIVE_LOW, IPT_UNKNOWN )	/* No button 3 */
+	UNUSED_PORT
+	PORT_COIN( 0x40 )
 
-	PORT_START("JP4")	/* jumper pads on the PCB */
-	PORT_DIPNAME( 0x01000000, 0x01000000, DEF_STR( Region ) )
-	PORT_DIPSETTING(          0x00000000, DEF_STR( Japan ) )
-	PORT_DIPSETTING(          0x01000000, DEF_STR( World ) )
-	PORT_BIT( 0x10000000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
+	PORT_START_TAG("IN4") /* jumper pads on the PCB */
+	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Region ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Japan ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( World ) )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( soldivid )
-	PORT_INCLUDE( common )
+	PORT_START_TAG("IN0")
+	PSIKYOSH_PORT_PLAYER( 1, IPT_START1, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
+	PORT_START_TAG("IN1")
+	PSIKYOSH_PORT_PLAYER( 2, IPT_START2, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
 
-	PORT_START("JP4")	/* jumper pads on the PCB */
-	PORT_DIPNAME( 0x01000000, 0x01000000, DEF_STR( Region ) )
-	PORT_DIPSETTING(          0x00000000, DEF_STR( Japan ) )
-	PORT_DIPSETTING(          0x01000000, DEF_STR( World ) )
-	PORT_BIT( 0x10000000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
+	UNUSED_PORT
+	PORT_COIN( 0x40 )
+
+	PORT_START_TAG("IN4")/* jumper pads on the PCB */
+	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Region ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Japan ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( World ) )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( daraku )
-	PORT_INCLUDE( common )
+	PORT_START_TAG("IN0")
+	PSIKYOSH_PORT_PLAYER( 1, IPT_START1, IPT_BUTTON1, IPT_BUTTON2, IPT_UNKNOWN )
+	PORT_START_TAG("IN1")
+	PSIKYOSH_PORT_PLAYER( 2, IPT_START2, IPT_BUTTON1, IPT_BUTTON2, IPT_UNKNOWN )
 
-	PORT_MODIFY("INPUTS")
-	PORT_BIT( 0x00000400, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_PLAYER(2)
-	PORT_BIT( 0x00000800, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
-	PORT_BIT( 0x00004000, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_PLAYER(1)
-	PORT_BIT( 0x00008000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(1)
-	PORT_BIT( 0x00020000, IP_ACTIVE_LOW, IPT_UNKNOWN )	/* No button 3 here */
-	PORT_BIT( 0x02000000, IP_ACTIVE_LOW, IPT_UNKNOWN )	/* No button 3 here */
+	PORT_START_TAG("IN2")  /* more controls */
+	PORT_BIT(  0x01, IP_ACTIVE_LOW, IPT_UNKNOWN                      )
+	PORT_BIT(  0x02, IP_ACTIVE_LOW, IPT_UNKNOWN                      )
+	PORT_BIT(  0x04, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_PLAYER(2)
+	PORT_BIT(  0x08, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
+	PORT_BIT(  0x10, IP_ACTIVE_LOW, IPT_UNKNOWN                      )
+	PORT_BIT(  0x20, IP_ACTIVE_LOW, IPT_UNKNOWN                      )
+	PORT_BIT(  0x40, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_PLAYER(1)
+	PORT_BIT(  0x80, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(1)
 
-	PORT_START("JP4")	/* jumper pads on the PCB */
-	PORT_DIPNAME( 0x01000000, 0x01000000, DEF_STR( Region ) )
-	PORT_DIPSETTING(          0x00000000, DEF_STR( Japan ) )
-	PORT_DIPSETTING(          0x01000000, DEF_STR( World ) ) /* Title screen is different, English is default now */
-	PORT_BIT( 0x10000000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
+	PORT_COIN( 0x40 )
+
+	PORT_START_TAG("IN4")/* jumper pads on the PCB */
+	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Region ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Japan ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( World ) ) /* Title screen is different, English is default now */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( sbomberb )
-	PORT_INCLUDE( common )
-	/* If Debug is HIGH then you can perform rom test, but EEPROM resets? */
+	PORT_START_TAG("IN0")
+	PSIKYOSH_PORT_PLAYER( 1, IPT_START1, IPT_BUTTON1, IPT_BUTTON2, IPT_UNKNOWN )
+	PORT_START_TAG("IN1")
+	PSIKYOSH_PORT_PLAYER( 2, IPT_START2, IPT_BUTTON1, IPT_BUTTON2, IPT_UNKNOWN )
 
-	PORT_MODIFY("INPUTS")
-	PORT_BIT( 0x00020000, IP_ACTIVE_LOW, IPT_UNKNOWN )	/* No button 3 */
-	PORT_BIT( 0x02000000, IP_ACTIVE_LOW, IPT_UNKNOWN )	/* No button 3 */
+	UNUSED_PORT
+	PORT_COIN( 0x40 ) /* If HIGH then you can perform rom test, but EEPROM resets? */
 
-	PORT_START("JP4")	/* jumper pads on the PCB */
-	PORT_DIPNAME( 0x01000000, 0x01000000, DEF_STR( Region ) )
-	PORT_DIPSETTING(          0x00000000, DEF_STR( Japan ) )
-	PORT_DIPSETTING(          0x01000000, DEF_STR( World ) )
-	PORT_BIT( 0x10000000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
+	PORT_START_TAG("IN4")/* jumper pads on the PCB */
+	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Region ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Japan ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( World ) )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( gunbird2 ) /* Different Region */
-	PORT_INCLUDE( common )
-	/* If Debug is HIGH then you can perform rom test, but EEPROM resets */
+	PORT_START_TAG("IN0")
+	PSIKYOSH_PORT_PLAYER( 1, IPT_START1, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
+	PORT_START_TAG("IN1")
+	PSIKYOSH_PORT_PLAYER( 2, IPT_START2, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
 
-	PORT_START("JP4")	/* jumper pads on the PCB */
-	PORT_DIPNAME( 0x03000000, 0x02000000, DEF_STR( Region ) )
-	PORT_DIPSETTING(          0x00000000, DEF_STR( Japan ) )
-	PORT_DIPSETTING(          0x01000000, "International Ver A." )
-	PORT_DIPSETTING(          0x02000000, "International Ver B." )
-	PORT_BIT( 0x10000000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
+	UNUSED_PORT
+	PORT_COIN( 0x40 ) /* If HIGH then you can perform rom test, but EEPROM resets */
+
+	PORT_START_TAG("IN4")/* jumper pads on the PCB */
+	PORT_DIPNAME( 0x03, 0x02, DEF_STR( Region ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Japan ) )
+	PORT_DIPSETTING(    0x01, "International Ver A." )
+	PORT_DIPSETTING(    0x02, "International Ver B." )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( s1945iii ) /* Different Region again */
-	PORT_INCLUDE( common )
-	/* If Debug is HIGH then you can perform rom test, EEPROM doesn't reset */
+	PORT_START_TAG("IN0")
+	PSIKYOSH_PORT_PLAYER( 1, IPT_START1, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
+	PORT_START_TAG("IN1")
+	PSIKYOSH_PORT_PLAYER( 2, IPT_START2, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
 
-	PORT_START("JP4")	/* jumper pads on the PCB */
-	PORT_DIPNAME( 0x03000000, 0x01000000, DEF_STR( Region ) )
-	PORT_DIPSETTING(          0x00000000, DEF_STR( Japan ) )
-	PORT_DIPSETTING(          0x02000000, "International Ver A." )
-	PORT_DIPSETTING(          0x01000000, "International Ver B." )
-	PORT_BIT( 0x10000000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
+	UNUSED_PORT
+	PORT_COIN( 0x40 ) /* If HIGH then you can perform rom test, EEPROM doesn't reset */
+
+	PORT_START_TAG("IN4")/* IN4 jumper pads on the PCB */
+	PORT_DIPNAME( 0x03, 0x01, DEF_STR( Region ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Japan ) )
+	PORT_DIPSETTING(    0x02, "International Ver A." )
+	PORT_DIPSETTING(    0x01, "International Ver B." )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( dragnblz ) /* Security requires bit high */
-	PORT_INCLUDE( common )
+	PORT_START_TAG("IN0")
+	PSIKYOSH_PORT_PLAYER( 1, IPT_START1, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
+	PORT_START_TAG("IN1")
+	PSIKYOSH_PORT_PLAYER( 2, IPT_START2, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
 
-	PORT_MODIFY("INPUTS")
-	PORT_DIPNAME( 0x00000040, 0x00000000, "Debug" )		/* Must be HIGH (Or Security Error), so can perform test */
-	PORT_DIPSETTING(          0x00000040, DEF_STR( Off ) )
-	PORT_DIPSETTING(          0x00000000, DEF_STR( On ) )
+	UNUSED_PORT
 
-	PORT_START("JP4")	/* jumper pads on the PCB */
-	PORT_DIPNAME( 0x03000000, 0x01000000, DEF_STR( Region ) )
-	PORT_DIPSETTING(          0x00000000, DEF_STR( Japan ) )
-	PORT_DIPSETTING(          0x02000000, "International Ver A." )
-	PORT_DIPSETTING(          0x01000000, "International Ver B." )
-	PORT_BIT( 0x10000000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
+	PORT_COIN( 0 ) /* Must be HIGH (Or Security Error), so can perform test */
+
+	PORT_START_TAG("IN4")/* jumper pads on the PCB */
+	PORT_DIPNAME( 0x03, 0x01, DEF_STR( Region ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Japan ) )
+	PORT_DIPSETTING(    0x02, "International Ver A." )
+	PORT_DIPSETTING(    0x01, "International Ver B." )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( gnbarich ) /* Same as S1945iii except only one button */
-	PORT_INCLUDE( common )
-	/* If Debug is HIGH then you can perform rom test, but EEPROM resets? */
+	PORT_START_TAG("IN0")
+	PSIKYOSH_PORT_PLAYER( 1, IPT_START1, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
+	PORT_START_TAG("IN1")
+	PSIKYOSH_PORT_PLAYER( 2, IPT_START2, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
 
-	PORT_START("JP4")	/* jumper pads on the PCB */
-	PORT_DIPNAME( 0x03000000, 0x01000000, DEF_STR( Region ) )
-	PORT_DIPSETTING(          0x00000000, DEF_STR( Japan ) )
-	PORT_DIPSETTING(          0x02000000, "International Ver A." )
-	PORT_DIPSETTING(          0x01000000, "International Ver B." )
-	PORT_BIT( 0x10000000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
-INPUT_PORTS_END
+	UNUSED_PORT
+	PORT_COIN( 0x40 ) /* If HIGH then you can perform rom test, but EEPROM resets? */
 
-static INPUT_PORTS_START( tgm2 )
-	PORT_INCLUDE( common )
-
-	PORT_START("JP4")	/* jumper pads on the PCB */
-//  PORT_DIPNAME( 0x03000000, 0x01000000, DEF_STR( Region ) )
-//  PORT_DIPSETTING(          0x00000000, DEF_STR( Japan ) )
-//  PORT_DIPSETTING(          0x02000000, "International Ver A." )
-//  PORT_DIPSETTING(          0x01000000, "International Ver B." )
-	PORT_BIT( 0x10000000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
+	PORT_START_TAG("IN4")/* jumper pads on the PCB */
+	PORT_DIPNAME( 0x03, 0x01, DEF_STR( Region ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Japan ) )
+	PORT_DIPSETTING(    0x02, "International Ver A." )
+	PORT_DIPSETTING(    0x01, "International Ver B." )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( mjgtaste ) /* This will need the Mahjong inputs */
-	PORT_INCLUDE( common )
+	PORT_START_TAG("IN0")
+	PSIKYOSH_PORT_PLAYER( 1, IPT_START1, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
+	PORT_START_TAG("IN1")
+	PSIKYOSH_PORT_PLAYER( 2, IPT_START2, IPT_BUTTON1, IPT_BUTTON2, IPT_BUTTON3 )
 
-	PORT_START("JP4")	/* jumper pads on the PCB */
-//  PORT_DIPNAME( 0x03000000, 0x01000000, DEF_STR( Region ) )
-//  PORT_DIPSETTING(          0x00000000, DEF_STR( Japan ) )
-//  PORT_DIPSETTING(          0x02000000, "International Ver A." )
-//  PORT_DIPSETTING(          0x01000000, "International Ver B." )
-	PORT_BIT( 0x10000000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)
+	UNUSED_PORT
+	PORT_COIN( 0x40 )
+
+	PORT_START_TAG("IN4")/* jumper pads on the PCB */
+//  PORT_DIPNAME( 0x03, 0x01, DEF_STR( Region ) )
+//  PORT_DIPSETTING(    0x00, DEF_STR( Japan ) )
+//  PORT_DIPSETTING(    0x02, "International Ver A." )
+//  PORT_DIPSETTING(    0x01, "International Ver B." )
 INPUT_PORTS_END
 
+
+#if ROMTEST
+#define ROMTEST_GFX 0
+#else
+#define ROMTEST_GFX ROMREGION_DISPOSE
+#endif
 
 /* PS3 */
 
 ROM_START( soldivid )
-	ROM_REGION( 0x100000, "maincpu", 0)
+	ROM_REGION( 0x100000, REGION_CPU1, 0)
 	ROM_LOAD32_WORD_SWAP( "2-prog_l.u18", 0x000002, 0x080000, CRC(cf179b04) SHA1(343f00a81cffd44334a4db81b6b828b7cf73c1e8) )
 	ROM_LOAD32_WORD_SWAP( "1-prog_h.u17", 0x000000, 0x080000, CRC(f467d1c4) SHA1(a011e6f310a54f09efa0bf4597783cd78c05ad6f) )
 
-	ROM_REGION( 0x3800000, "gfx1", 0 )
+	ROM_REGION( 0x3800000, REGION_GFX1, ROMTEST_GFX )
 	/* This Space Empty! */
 	ROM_LOAD32_WORD_SWAP( "4l.u10", 0x2000000, 0x400000, CRC(9eb9f269) SHA1(4a4d90eefe62b5462f5ed5e062eea7b6b4900f85) )
 	ROM_LOAD32_WORD_SWAP( "4h.u31", 0x2000002, 0x400000, CRC(7c76cfe7) SHA1(14e291e840a4afe3802fe1847615c5e806d7492a) )
@@ -778,16 +858,16 @@ ROM_START( soldivid )
 	ROM_LOAD32_WORD_SWAP( "6l.u8",  0x3000000, 0x400000, CRC(f01b816e) SHA1(2a0d86c1c106eef539028aa9ebe49d13216a6b9c) )
 	ROM_LOAD32_WORD_SWAP( "6h.u37", 0x3000002, 0x400000, CRC(fdd57361) SHA1(f58d91acde1f4e6d4f0e8dcd1b23aa5092d89916) )
 
-	ROM_REGION( 0x400000, "ymf", 0 )
+	ROM_REGION( 0x400000, REGION_SOUND1, 0 )
 	ROM_LOAD( "sound.bin", 0x000000, 0x400000, CRC(e98f8d45) SHA1(7791c0f31d08f37c6ec65e7cecf8ef54ca73b1fd) )
 ROM_END
 
 ROM_START( s1945ii )
-	ROM_REGION( 0x100000, "maincpu", 0) /* Code */
+	ROM_REGION( 0x100000, REGION_CPU1, 0) /* Code */
 	ROM_LOAD32_WORD_SWAP( "2_prog_l.u18", 0x000002, 0x080000, CRC(20a911b8) SHA1(82ba7b93bd621fc45a4dc2722752077b59a0a233) )
 	ROM_LOAD32_WORD_SWAP( "1_prog_h.u17", 0x000000, 0x080000, CRC(4c0fe85e) SHA1(74f810a1c3e9d629c8b190f68d73ce07b11f77b7) )
 
-	ROM_REGION( 0x2000000, "gfx1", 0 )	/* Tiles */
+	ROM_REGION( 0x2000000, REGION_GFX1, ROMTEST_GFX )	/* Tiles */
 	ROM_LOAD32_WORD( "0l.u4",    0x0000000, 0x400000, CRC(bfacf98d) SHA1(19954f12881e6e95e808bd1f2c2f5a425786727f) )
 	ROM_LOAD32_WORD( "0h.u13",   0x0000002, 0x400000, CRC(1266f67c) SHA1(cf93423a827aa92aa54afbbecf8509d2590edc9b) )
 	ROM_LOAD32_WORD( "1l.u3",    0x0800000, 0x400000, CRC(2d3332c9) SHA1(f2e54100a48061bfd589e8765f59ca051176a38b) )
@@ -797,7 +877,7 @@ ROM_START( s1945ii )
 	ROM_LOAD32_WORD( "3l.u1",    0x1800000, 0x400000, CRC(a6c3704e) SHA1(cb9881e4235cc8e4bcca4c6ccbd8d8d8634e3624) )
 	ROM_LOAD32_WORD( "3h.u19",   0x1800002, 0x400000, CRC(4cd3ca70) SHA1(5b0a6ea4fe0e821cebe6e840596f648e24dded51) )
 
-	ROM_REGION( 0x800000, "ymf", 0 ) /* Samples */
+	ROM_REGION( 0x800000, REGION_SOUND1, 0 ) /* Samples */
 	ROM_LOAD( "sound.u32", 0x000000, 0x400000, CRC(ba680ca7) SHA1(b645896e297aad426784aa656bff738e1b33c2a2) )
 	ROM_RELOAD ( 0x400000, 0x400000 )
 	/* 0x400000 - 0x7fffff allocated but left blank, it randomly reads from here on the
@@ -806,12 +886,12 @@ ROM_END
 
 ROM_START( daraku )
 	/* main program */
-	ROM_REGION( 0x200000, "maincpu", 0)
+	ROM_REGION( 0x200000, REGION_CPU1, 0)
 	ROM_LOAD32_WORD_SWAP( "4_prog_l.u18", 0x000002, 0x080000, CRC(660b4609) SHA1(ee6b5606fae41881c3e671ee642baae5c03331ca) )
 	ROM_LOAD32_WORD_SWAP( "3_prog_h.u17", 0x000000, 0x080000, CRC(7a9cf601) SHA1(8df464ce3fd02b30dd2ab77828594f4916375fd5) )
 	ROM_LOAD16_WORD_SWAP( "prog.u16",     0x100000, 0x100000, CRC(3742e990) SHA1(dd4b8777e57245151b3d520ed1bdab207530420b) )
 
-	ROM_REGION( 0x3400000, "gfx1", 0 )
+	ROM_REGION( 0x3400000, REGION_GFX1, ROMTEST_GFX )
 	ROM_LOAD32_WORD( "0l.u4",  0x0000000, 0x400000, CRC(565d8427) SHA1(090ce9213c530d29e488cfb89bb39fd7169985d5) )
 	ROM_LOAD32_WORD( "0h.u13", 0x0000002, 0x400000, CRC(9a602630) SHA1(ab176490b36aec7ce30d1cf20b57c02c926c59d3) )
 	ROM_LOAD32_WORD( "1l.u3",  0x0800000, 0x400000, CRC(ac5ce8e1) SHA1(7df6a04ea2530cc669581474e8b8ee6f59caae1b) )
@@ -827,16 +907,16 @@ ROM_START( daraku )
 	ROM_LOAD32_WORD( "6l.u8",  0x3000000, 0x200000, CRC(9f008d1b) SHA1(9607e09bde430eefe126569a6e251114bc8f754b) )
 	ROM_LOAD32_WORD( "6h.u37", 0x3000002, 0x200000, CRC(acd2d0e3) SHA1(dee96bdf3b8efde1298b73c5e7dd62abcdc101cf) )
 
-	ROM_REGION( 0x400000, "ymf", 0 ) /* Samples */
+	ROM_REGION( 0x400000, REGION_SOUND1, 0 ) /* Samples */
 	ROM_LOAD( "sound.u32", 0x000000, 0x400000, CRC(ef2c781d) SHA1(1313f082f6dbe4da0efaf261226085eb7325667f) )
 ROM_END
 
 ROM_START( sbomberb )
-	ROM_REGION( 0x100000, "maincpu", 0)
+	ROM_REGION( 0x100000, REGION_CPU1, 0)
 	ROM_LOAD32_WORD_SWAP( "1-b_pr_l.u18", 0x000002, 0x080000, CRC(52d12225) SHA1(0a31a5d557414e7bf51dc6f7fbdd417a20b78df1) )
 	ROM_LOAD32_WORD_SWAP( "1-b_pr_h.u17", 0x000000, 0x080000, CRC(1bbd0345) SHA1(c6ccb7c97cc9e9ea298c1883d1dd5563907a7255) )
 
-	ROM_REGION( 0x2800000, "gfx1", 0 )
+	ROM_REGION( 0x2800000, REGION_GFX1, ROMTEST_GFX )
 	ROM_LOAD32_WORD( "0l.u4",  0x0000000, 0x400000, CRC(b7e4ac51) SHA1(70e802b6235932116496a77ee0c78a256e85aff3) )
 	ROM_LOAD32_WORD( "0h.u13", 0x0000002, 0x400000, CRC(235e6c27) SHA1(c597d7b5bef4edac1474ad0024cfb33eb1257106) )
 	ROM_LOAD32_WORD( "1l.u3",  0x0800000, 0x400000, CRC(3c88c48c) SHA1(d1ce4ab60ba18449bbd96e29c310e060a0bb6de6) )
@@ -848,19 +928,19 @@ ROM_START( sbomberb )
 	ROM_LOAD32_WORD( "4l.u10", 0x2000000, 0x400000, CRC(e491d593) SHA1(12a7f6c282969be342b70443b8c802a399571245) )
 	ROM_LOAD32_WORD( "4h.u31", 0x2000002, 0x400000, CRC(7bdd377a) SHA1(e357c98f82b8ea3ae4fd8eae6c1ad2dfb500db9c) )
 
-	ROM_REGION( 0x400000, "ymf", 0 ) /* Samples */
+	ROM_REGION( 0x400000, REGION_SOUND1, 0 ) /* Samples */
 	ROM_LOAD( "sound.u32", 0x000000, 0x400000, CRC(85cbff69) SHA1(34c7f4d337111de2064f84214294b6bdc37bf16c) )
 ROM_END
 
 /* PS5 */
 
 ROM_START( gunbird2 )
-	ROM_REGION( 0x180000, "maincpu", 0)
+	ROM_REGION( 0x180000, REGION_CPU1, 0)
 	ROM_LOAD32_WORD_SWAP( "2_prog_l.u16", 0x000002, 0x080000, CRC(76f934f0) SHA1(cf197796d66f15639a6b3d5311c18da33cefd06b) )
 	ROM_LOAD32_WORD_SWAP( "1_prog_h.u17", 0x000000, 0x080000, CRC(7328d8bf) SHA1(c640de1ab5b32400b2d77e0dc6e3ee0f78ab7803) )
 	ROM_LOAD16_WORD_SWAP( "3_pdata.u1",   0x100000, 0x080000, CRC(a5b697e6) SHA1(947f124fa585c2cf77c6571af7559bd652897b89) )
 
-	ROM_REGION( 0x3800000, "gfx1", 0 )
+	ROM_REGION( 0x3800000, REGION_GFX1, ROMTEST_GFX )
 	ROM_LOAD32_WORD( "0l.u3",  0x0000000, 0x800000, CRC(5c826bc8) SHA1(74fb6b242b4c5fe5365cfcc3029ed6da4cf3a621) )
 	ROM_LOAD32_WORD( "0h.u10", 0x0000002, 0x800000, CRC(3df0cb6c) SHA1(271d276fa0f63d84e458223316a9517865fc2255) )
 	ROM_LOAD32_WORD( "1l.u4",  0x1000000, 0x800000, CRC(1558358d) SHA1(e3b9c3da4e9b29ffa9568b57d14fe2b600aead68) )
@@ -870,17 +950,17 @@ ROM_START( gunbird2 )
 	ROM_LOAD32_WORD( "3l.u6",  0x3000000, 0x400000, CRC(0229d37f) SHA1(f9d98d1d2dda2d552b2a46c76b4c7fc84b1aa4c6) )
 	ROM_LOAD32_WORD( "3h.u13", 0x3000002, 0x400000, CRC(f41bbf2b) SHA1(b705274e392541e2f513a4ae4bae543c03be0913) )
 
-	ROM_REGION( 0x400000, "ymf", 0 ) /* Samples */
+	ROM_REGION( 0x400000, REGION_SOUND1, 0 ) /* Samples */
 	ROM_LOAD( "sound.u9", 0x000000, 0x400000, CRC(f19796ab) SHA1(b978f0550ebd675e8ce9d9edcfcc3f6214e49e8b) )
 ROM_END
 
 ROM_START( s1945iii )
-	ROM_REGION( 0x180000, "maincpu", 0)
+	ROM_REGION( 0x180000, REGION_CPU1, 0)
 	ROM_LOAD32_WORD_SWAP( "2_progl.u16", 0x000002, 0x080000, CRC(5d5d385f) SHA1(67b3bcabd71cf084bcea7a59939281a8d6257059) )
 	ROM_LOAD32_WORD_SWAP( "1_progh.u17", 0x000000, 0x080000, CRC(1b8a5a18) SHA1(718a176bd48e16f964fcb07c568b5227cfc0515f) )
 	ROM_LOAD16_WORD_SWAP( "3_data.u1",   0x100000, 0x080000, CRC(8ff5f7d3) SHA1(420a3d7f2d5ab6a56789d36b418431f12f5f73f5) )
 
-	ROM_REGION( 0x3800000, "gfx1", 0 )
+	ROM_REGION( 0x3800000, REGION_GFX1, ROMTEST_GFX )
 	ROM_LOAD32_WORD( "0l.u3",  0x0000000, 0x800000, CRC(70a0d52c) SHA1(c9d9534da59123b577dc22020273b94ccdeeb67d) )
 	ROM_LOAD32_WORD( "0h.u10", 0x0000002, 0x800000, CRC(4dcd22b4) SHA1(2df7a7d08df17d2a62d574fccc8ba40aaae21a13) )
 	ROM_LOAD32_WORD( "1l.u4",  0x1000000, 0x800000, CRC(de1042ff) SHA1(468f6dfd5c1f2084c573b6851e314ff2826dc350) )
@@ -890,7 +970,7 @@ ROM_START( s1945iii )
 	ROM_LOAD32_WORD( "3l.u6",  0x3000000, 0x400000, CRC(f693438c) SHA1(d70e25a3f56aae6575c696d9b7b6d7a9d04f0104) )
 	ROM_LOAD32_WORD( "3h.u13", 0x3000002, 0x400000, CRC(2d0c334f) SHA1(74d94abb34484c7b79dbb989645f53124e53e3b7) )
 
-	ROM_REGION( 0x800000, "ymf", 0 ) /* Samples */
+	ROM_REGION( 0x800000, REGION_SOUND1, 0 ) /* Samples */
 	ROM_LOAD( "sound.u9", 0x000000, 0x400000, CRC(c5374beb) SHA1(d13e12cbd249246d953c45bb3bfa576a0ec75595) )
 	ROM_RELOAD ( 0x400000, 0x400000 )
 ROM_END
@@ -898,11 +978,11 @@ ROM_END
 /* PS5v2 */
 
 ROM_START( dragnblz )
-	ROM_REGION( 0x100000, "maincpu", 0)
+	ROM_REGION( 0x100000, REGION_CPU1, 0)
 	ROM_LOAD32_WORD_SWAP( "2prog_h.u21",   0x000000, 0x080000, CRC(fc5eade8) SHA1(e5d05543641e4a3900b0d42e0d5f75734683d635) )
 	ROM_LOAD32_WORD_SWAP( "1prog_l.u22",   0x000002, 0x080000, CRC(95d6fd02) SHA1(2b2830e7fa66cbd13666191762bfddc40571caec) )
 
-	ROM_REGION( 0x2c00000, "gfx1", 0 )	/* Sprites */
+	ROM_REGION( 0x2c00000, REGION_GFX1, ROMTEST_GFX )	/* Sprites */
 	ROM_LOAD32_WORD( "1l.u4",  0x0400000, 0x200000, CRC(c2eb565c) SHA1(07e41b36cc03a87f28d091754fdb0d1a7316a532) )
 	ROM_LOAD32_WORD( "1h.u12", 0x0400002, 0x200000, CRC(23cb46b7) SHA1(005b7cc40eea103688a64a72c219c7535970dbfb) )
 	ROM_LOAD32_WORD( "2l.u5",  0x0800000, 0x200000, CRC(bc256aea) SHA1(1f1d678e8a63513a95f296b8a07d2ea485d1e53f) )
@@ -924,26 +1004,23 @@ ROM_START( dragnblz )
 	ROM_LOAD32_WORD( "10l.u58",0x2800000, 0x200000, CRC(a3f5c7f8) SHA1(d17478ca3e7ef46270f350ffa35d43acb05b1185) )
 	ROM_LOAD32_WORD( "10h.u59",0x2800002, 0x200000, CRC(30e304c4) SHA1(1d866276bfe7f7524306a880d225aaf11ac2e5dd) )
 
-	ROM_REGION( 0x800000, "ymf", 0 ) /* Samples */
+	ROM_REGION( 0x800000, REGION_SOUND1, 0 ) /* Samples */
 	ROM_LOAD( "snd0.u52", 0x000000, 0x200000, CRC(7fd1b225) SHA1(6aa61021ada51393bbb34fd1aea00b8feccc8197) )
 ROM_END
 
-/*
-
-Starting with Gunbarich and including Mahjong G-Taste, Psikyo started to "recycle" left over Dragon Blaze PCBs.
-  Psikyo would replace some of the Dragon Blaze roms with the new game roms leaving many of the surface mounted
-  roms intact.  The new games don't use or access the left over roms, but the PCB needs the roms filled to function.
-
-  The hidden rom tests in Gunbarich and Mahjong G-Teste shows the games only uses the new game roms.
-
-*/
-
+/* Most of the roms on this board are from Dragon Blaze and not used by the game, they're needed for the board to
+   work, but the content doesn't matter. */
 ROM_START( gnbarich )
-	ROM_REGION( 0x100000, "maincpu", 0)
+	ROM_REGION( 0x100000, REGION_CPU1, 0)
 	ROM_LOAD32_WORD_SWAP( "2-prog_l.u21",   0x000000, 0x080000, CRC(c136cd9c) SHA1(ab66c4f5196a66a97dbb5832336a203421cf40fa) )
 	ROM_LOAD32_WORD_SWAP( "1-prog_h.u22",   0x000002, 0x080000, CRC(6588fc96) SHA1(3db29fcf17e8b2aee465319b557bd3e45bc966b2) )
 
-	ROM_REGION( 0x2c00000, "gfx1", 0 )	/* Sprites */
+	ROM_REGION( 0x2c00000, REGION_GFX1, ROMTEST_GFX )	/* Sprites */
+	/* Gunbarich doesn't actually use 1-5 and 10, they're on the board, but all the gfx are in 6-9
+       The game was an upgrade to Dragon Blaze, only some of the roms were replaced however it
+       appears the board needs to be fully populated to work correctly so the Dragon Blaze roms
+       were left on it.  After hooking up hidden rom test we can see only the 8 roms we load are
+       tested */
 //  ROM_LOAD32_WORD( "1l.u4",  0x0400000, 0x200000, CRC(c2eb565c) SHA1(07e41b36cc03a87f28d091754fdb0d1a7316a532) ) /* From Dragon Blaze */
 //  ROM_LOAD32_WORD( "1h.u12", 0x0400002, 0x200000, CRC(23cb46b7) SHA1(005b7cc40eea103688a64a72c219c7535970dbfb) ) /* From Dragon Blaze */
 //  ROM_LOAD32_WORD( "2l.u5",  0x0800000, 0x200000, CRC(bc256aea) SHA1(1f1d678e8a63513a95f296b8a07d2ea485d1e53f) ) /* From Dragon Blaze */
@@ -965,16 +1042,19 @@ ROM_START( gnbarich )
 //  ROM_LOAD32_WORD( "10l.u58",0x2800000, 0x200000, CRC(a3f5c7f8) SHA1(d17478ca3e7ef46270f350ffa35d43acb05b1185) ) /* From Dragon Blaze */
 //  ROM_LOAD32_WORD( "10h.u59",0x2800002, 0x200000, CRC(30e304c4) SHA1(1d866276bfe7f7524306a880d225aaf11ac2e5dd) ) /* From Dragon Blaze */
 
-	ROM_REGION( 0x800000, "ymf", 0 ) /* Samples */
+	ROM_REGION( 0x800000, REGION_SOUND1, 0 ) /* Samples */
 	ROM_LOAD( "snd0.u52", 0x000000, 0x200000, CRC(7b10436b) SHA1(c731fcce024e286a677ca10a91761c1ee06094a5) )
 ROM_END
 
+/* Most of the roms on this board are from Dragon Blaze and not used by the game, they're needed for the board to
+   work, but the content doesn't matter. */
 ROM_START( mjgtaste )
-	ROM_REGION( 0x100000, "maincpu", 0)
+	ROM_REGION( 0x100000, REGION_CPU1, 0)
 	ROM_LOAD32_WORD_SWAP( "2.u21",   0x000000, 0x080000, CRC(5f2041dc) SHA1(f3862ffdb8df0cf921ce1cb0236935731e7729a7) )
 	ROM_LOAD32_WORD_SWAP( "1.u22",   0x000002, 0x080000, CRC(f5ff7876) SHA1(4c909db9c97f29fd79df6dacd29762688701b973) )
 
-	ROM_REGION( 0x2c00000, "gfx1", ROMREGION_ERASE00 )	/* Sprites */
+	/* exact number of gfx / sound roms may be incorrect */
+	ROM_REGION( 0x2c00000, REGION_GFX1, ROMTEST_GFX | ROMREGION_ERASE00 )	/* Sprites */
 	ROM_LOAD32_WORD( "1l.u4",  0x0400000, 0x200000, CRC(30da42b1) SHA1(8485f2c0e7769b50b95d962afe14fa7ae74cd887) )
 	ROM_LOAD32_WORD( "1h.u12", 0x0400002, 0x200000, CRC(629c1d44) SHA1(61909091328bb7b6d3e6e0bff91e14c9b4b86c2c) )
 	ROM_LOAD32_WORD( "2l.u5",  0x0800000, 0x200000, CRC(1f6126ab) SHA1(e9fc70ca42798c04a4d4e1ef1113a59477c77fdc) )
@@ -996,139 +1076,216 @@ ROM_START( mjgtaste )
 //  ROM_LOAD32_WORD( "10l.u58",0x2800000, 0x200000, CRC(a3f5c7f8) SHA1(d17478ca3e7ef46270f350ffa35d43acb05b1185) ) /* From Dragon Blaze */
 //  ROM_LOAD32_WORD( "10h.u59",0x2800002, 0x200000, CRC(30e304c4) SHA1(1d866276bfe7f7524306a880d225aaf11ac2e5dd) ) /* From Dragon Blaze */
 
-	ROM_REGION( 0x800000, "ymf", 0 ) /* Samples */
+	ROM_REGION( 0x800000, REGION_SOUND1, 0 ) /* Samples - Not Dumped */
 	ROM_LOAD( "snd0.u52", 0x000000, 0x400000, CRC(0179f018) SHA1(16ae63e021230356777342ed902e02407a1a1b82) )
 ROM_END
 
-ROM_START( tgm2 )
-	ROM_REGION( 0x100000, "maincpu", 0)
-	ROM_LOAD32_WORD_SWAP( "2.u21",   0x000000, 0x080000, CRC(b19f6c31) SHA1(c58346c575db71262aebc3993743cb031c41e4af) )
-	ROM_LOAD32_WORD_SWAP( "1.u22",   0x000002, 0x080000, CRC(c521bf24) SHA1(0ee5b9f74b6b8bcc01b2270c53f30d99e877ed64) )
+/* are these right? should i fake the counter return?
+   'speedups / idle skipping isn't needed for 'hotgmck, hgkairak'
+   as the core catches and skips the idle loops automatically'
+*/
 
-	ROM_REGION( 0x3000000, "gfx1", 0 )	/* Sprites */
-	// Lower positions not populated
-	ROM_LOAD32_WORD( "81ts_3l.u6",   0x0c00000, 0x200000, CRC(d77cff9c) SHA1(93ee48c350110ebf9a80cca95c599c90a523147d) )
-	ROM_LOAD32_WORD( "82ts_3h.u14",  0x0c00002, 0x200000, CRC(f012b583) SHA1(907e1c93cbfa6a0285f96c53f5ccb63e313053d7) )
-	ROM_LOAD32_WORD( "83ts_4l.u7",   0x1000000, 0x200000, CRC(078cafc3) SHA1(26e47c8f0aaa461e69e9f40ee61ce4b4cc480776) )
-	ROM_LOAD32_WORD( "84ts_4h.u15",  0x1000002, 0x200000, CRC(1f91446b) SHA1(81b43156c6a0f4e63dcc9e7c1e9dd54bcba38240) )
-	ROM_LOAD32_WORD( "85ts_5l.u8",   0x1400000, 0x200000, CRC(40fbd259) SHA1(6b8cbfc6232e04785fd232158b3f4d56fadb0c7d) )
-	ROM_LOAD32_WORD( "86ts_5h.u16",  0x1400002, 0x200000, CRC(186c935f) SHA1(0cab30c2ec4df3dc35b4c9de63d29bd0bc99afdb) )
-	ROM_LOAD32_WORD( "87ts_6l.u1",   0x1800000, 0x200000, CRC(c17dc48a) SHA1(4399bfc253fb1cd4ef1081d7350c73df3a0f7441) )
-	ROM_LOAD32_WORD( "88ts_6h.u2",   0x1800002, 0x200000, CRC(e4dba5da) SHA1(24db1e19f4df94ba3a22fba59e4fd065921db1c5) )
-	ROM_LOAD32_WORD( "89ts_7l.u19",  0x1c00000, 0x200000, CRC(dab1b2c5) SHA1(114fd7717b97cdfd605ab7e2a354190c41ba4a82) )
-	ROM_LOAD32_WORD( "90ts_7h.u20",  0x1c00002, 0x200000, CRC(aae696b3) SHA1(9ac27365719c1700f647911dc324a0e2aacea172) )
-	ROM_LOAD32_WORD( "91ts_8l.u28",  0x2000000, 0x200000, CRC(e953ace1) SHA1(c6cdfd807a7a84b86378c3585aeb7c0cb066f8a1) )
-	ROM_LOAD32_WORD( "92ts_8h.u29",  0x2000002, 0x200000, CRC(9da3b976) SHA1(ce1e4eb93760749200ede45703412868ca29a5e7) )
-	ROM_LOAD32_WORD( "93ts_9l.u41",  0x2400000, 0x200000, CRC(233087fe) SHA1(c4adb307ce11ef558fd23b299ce7f458de581446) )
-	ROM_LOAD32_WORD( "94ts_9h.u42",  0x2400002, 0x200000, CRC(9da831c7) SHA1(42698697aa85df088745b2d37ec89b01adce700f) )
-	ROM_LOAD32_WORD( "95ts_10l.u58", 0x2800000, 0x200000, CRC(303a5240) SHA1(5816d1922e85bc27a2a13cdd183d9e67c7ddb2e1) )
-	ROM_LOAD32_WORD( "96ts_10h.u59", 0x2800002, 0x200000, CRC(2240ebf6) SHA1(b61f93a18dd9d94fb57d95745d4df2e41a0371ff) )
+static READ32_HANDLER( soldivid_speedup_r )
+{
+ /*
+PC  : 0001AE74: MOV.L   @R14,R1
+PC  : 0001AE76: ADD     #$01,R1
+PC  : 0001AE78: MOV.L   R1,@R14
+PC  : 0001AE7A: MOV.L   @($7C,PC),R3
+PC  : 0001AE7C: MOV.L   @R3,R0
+PC  : 0001AE7E: TST     R0,R0
+PC  : 0001AE80: BT      $0001AE74
+*/
+	if (activecpu_get_pc()==0x0001AFAC) cpu_spinuntil_int(); // Character Select + InGame
+	if (activecpu_get_pc()==0x0001AE76) cpu_spinuntil_int(); // Everything Else?
 
-	ROM_REGION( 0x800000, "ymf", 0 ) /* Samples */
-	ROM_LOAD( "97ts_snd.u52", 0x000000, 0x400000, CRC(9155eca6) SHA1(f0b4f68462d8a465c39815d3b7fd9818788132ae) )
+	return psh_ram[0x00000C/4];
+}
 
-	ROM_REGION( 0x100, "user1", 0 ) /* Default Eeprom (contains scores etc.) */
-	// might need byteswapping to reprogram actual chip
-	ROM_LOAD( "tgm2.default.nv", 0x000, 0x100, CRC(50e2348c) SHA1(d17d2739c97a1d93a95dcc9f11feb1f6f228729e) )
-ROM_END
+static READ32_HANDLER( s1945ii_speedup_r )
+{
+/*
+PC  : 0609FC68: MOV.L   @R13,R1  // R13 is 600000C  R1 is counter  (read from r13)
+PC  : 0609FC6A: ADD     #$01,R1  // add 1 to counter
+PC  : 0609FC6C: MOV.L   R1,@R13  // write it back
+PC  : 0609FC6E: MOV.L   @($3C,PC),R3 // 609fdac into r3
+PC  : 0609FC70: MOV.L   @R3,R0  // whats there into r0
+PC  : 0609FC72: TST     R0,R0 // test
+PC  : 0609FC74: BT      $0609FC68
+*/
+	if (activecpu_get_pc()==0x609FC6A) cpu_spinuntil_int(); // Title Screens
+	if (activecpu_get_pc()==0x609FED4) cpu_spinuntil_int(); // In Game
+	if (activecpu_get_pc()==0x60A0172) cpu_spinuntil_int(); // Attract Demo
 
-ROM_START( tgm2p )
-	ROM_REGION( 0x100000, "maincpu", 0)
-	ROM_LOAD32_WORD_SWAP( "2b.u21",   0x000000, 0x080000, CRC(38bc626c) SHA1(783e8413b11f1fa08d331b09ef4ed63f62b87ead) )
-	ROM_LOAD32_WORD_SWAP( "1b.u22",   0x000002, 0x080000, CRC(7599fb19) SHA1(3f7e81756470c173cc17a7e7dee91437571fd0c3) )
+	return psh_ram[0x00000C/4];
+}
 
-	ROM_REGION( 0x3000000, "gfx1", 0 )	/* Sprites */
-	// Lower positions not populated
-	ROM_LOAD32_WORD( "81ts_3l.u6",   0x0c00000, 0x200000, CRC(d77cff9c) SHA1(93ee48c350110ebf9a80cca95c599c90a523147d) )
-	ROM_LOAD32_WORD( "82ts_3h.u14",  0x0c00002, 0x200000, CRC(f012b583) SHA1(907e1c93cbfa6a0285f96c53f5ccb63e313053d7) )
-	ROM_LOAD32_WORD( "83ts_4l.u7",   0x1000000, 0x200000, CRC(078cafc3) SHA1(26e47c8f0aaa461e69e9f40ee61ce4b4cc480776) )
-	ROM_LOAD32_WORD( "84ts_4h.u15",  0x1000002, 0x200000, CRC(1f91446b) SHA1(81b43156c6a0f4e63dcc9e7c1e9dd54bcba38240) )
-	ROM_LOAD32_WORD( "85ts_5l.u8",   0x1400000, 0x200000, CRC(40fbd259) SHA1(6b8cbfc6232e04785fd232158b3f4d56fadb0c7d) )
-	ROM_LOAD32_WORD( "86ts_5h.u16",  0x1400002, 0x200000, CRC(186c935f) SHA1(0cab30c2ec4df3dc35b4c9de63d29bd0bc99afdb) )
-	ROM_LOAD32_WORD( "87ts_6l.u1",   0x1800000, 0x200000, CRC(c17dc48a) SHA1(4399bfc253fb1cd4ef1081d7350c73df3a0f7441) )
-	ROM_LOAD32_WORD( "88ts_6h.u2",   0x1800002, 0x200000, CRC(e4dba5da) SHA1(24db1e19f4df94ba3a22fba59e4fd065921db1c5) )
-	ROM_LOAD32_WORD( "89ts_7l.u19",  0x1c00000, 0x200000, CRC(dab1b2c5) SHA1(114fd7717b97cdfd605ab7e2a354190c41ba4a82) )
-	ROM_LOAD32_WORD( "90ts_7h.u20",  0x1c00002, 0x200000, CRC(aae696b3) SHA1(9ac27365719c1700f647911dc324a0e2aacea172) )
-	ROM_LOAD32_WORD( "91ts_8l.u28",  0x2000000, 0x200000, CRC(e953ace1) SHA1(c6cdfd807a7a84b86378c3585aeb7c0cb066f8a1) )
-	ROM_LOAD32_WORD( "92ts_8h.u29",  0x2000002, 0x200000, CRC(9da3b976) SHA1(ce1e4eb93760749200ede45703412868ca29a5e7) )
-	ROM_LOAD32_WORD( "93ts_9l.u41",  0x2400000, 0x200000, CRC(233087fe) SHA1(c4adb307ce11ef558fd23b299ce7f458de581446) )
-	ROM_LOAD32_WORD( "94ts_9h.u42",  0x2400002, 0x200000, CRC(9da831c7) SHA1(42698697aa85df088745b2d37ec89b01adce700f) )
-	ROM_LOAD32_WORD( "95ts_10l.u58", 0x2800000, 0x200000, CRC(303a5240) SHA1(5816d1922e85bc27a2a13cdd183d9e67c7ddb2e1) )
-	ROM_LOAD32_WORD( "96ts_10h.u59", 0x2800002, 0x200000, CRC(2240ebf6) SHA1(b61f93a18dd9d94fb57d95745d4df2e41a0371ff) )
+static READ32_HANDLER( daraku_speedup_r )
+{
+/*
+PC  : 00047618: MOV.L   @($BC,PC),R0
+PC  : 0004761A: MOV.L   @R0,R1
+PC  : 0004761C: ADD     #$01,R1
+PC  : 0004761E: MOV.L   R1,@R0
+PC  : 00047620: MOV.L   @($BC,PC),R3
+PC  : 00047622: MOV.L   @R3,R0
+PC  : 00047624: TST     R0,R0
+PC  : 00047626: BT      $00047618
+*/
+	if (activecpu_get_pc()==0x0004761C) cpu_spinuntil_int(); // title
+	if (activecpu_get_pc()==0x00047978) cpu_spinuntil_int(); // ingame
 
-	ROM_REGION( 0x800000, "ymf", 0 ) /* Samples */
-	ROM_LOAD( "97ts_snd.u52", 0x000000, 0x400000, CRC(9155eca6) SHA1(f0b4f68462d8a465c39815d3b7fd9818788132ae) )
+	return psh_ram[0x00000C/4];
+}
 
-	ROM_REGION( 0x100, "user1", 0 ) /* Default Eeprom (contains scores etc.) */
-	// might need byteswapping to reprogram actual chip
-	ROM_LOAD( "tgm2p.default.nv", 0x000, 0x100, CRC(b2328b40) SHA1(e6cda4d6f4e91b9f78d2ca84a5eee6c3bd03fe02) )
-ROM_END
+static READ32_HANDLER( sbomberb_speedup_r )
+{
+/*
+PC  : 060A10EC: MOV.L   @R13,R3
+PC  : 060A10EE: ADD     #$01,R3
+PC  : 060A10F0: MOV.L   R3,@R13
+PC  : 060A10F2: MOV.L   @($34,PC),R1
+PC  : 060A10F4: MOV.L   @R1,R2
+PC  : 060A10F6: TST     R2,R2
+PC  : 060A10F8: BT      $060A10EC
+*/
+	if (activecpu_get_pc()==0x060A10EE) cpu_spinuntil_int(); // title
+	if (activecpu_get_pc()==0x060A165A) cpu_spinuntil_int(); // attract
+	if (activecpu_get_pc()==0x060A1382) cpu_spinuntil_int(); // game
+
+	return psh_ram[0x00000C/4];
+}
+
+static READ32_HANDLER( gunbird2_speedup_r )
+{
+/*
+PC  : 06028972: MOV.L   @R14,R3   // r14 is 604000c on this one
+PC  : 06028974: MOV.L   @($D4,PC),R1
+PC  : 06028976: ADD     #$01,R3
+PC  : 06028978: MOV.L   R3,@R14
+PC  : 0602897A: MOV.L   @R1,R2
+PC  : 0602897C: TST     R2,R2
+PC  : 0602897E: BT      $06028972
+*/
+	if (activecpu_get_pc()==0x06028974) cpu_spinuntil_int();
+	if (activecpu_get_pc()==0x06028E64) cpu_spinuntil_int();
+	if (activecpu_get_pc()==0x06028BE6) cpu_spinuntil_int();
+
+	return psh_ram[0x04000C/4];
+}
+
+static READ32_HANDLER( s1945iii_speedup_r )
+{
+	if (activecpu_get_pc()==0x0602B464) cpu_spinuntil_int(); // start up text
+	if (activecpu_get_pc()==0x0602B6E2) cpu_spinuntil_int(); // intro attract
+	if (activecpu_get_pc()==0x0602BC1E) cpu_spinuntil_int(); // game attract
+	if (activecpu_get_pc()==0x0602B97C) cpu_spinuntil_int(); // game
+
+	return psh_ram[0x06000C/4];
+}
+
+
+static READ32_HANDLER( dragnblz_speedup_r )
+{
+	if (activecpu_get_pc()==0x06027440) cpu_spinuntil_int(); // startup texts
+	if (activecpu_get_pc()==0x060276E6) cpu_spinuntil_int(); // attract intro
+	if (activecpu_get_pc()==0x06027C74) cpu_spinuntil_int(); // attract game
+	if (activecpu_get_pc()==0x060279A8) cpu_spinuntil_int(); // game
+
+	return psh_ram[0x006000C/4];
+}
+
+static READ32_HANDLER( gnbarich_speedup_r )
+{
+/*
+PC  :0602CAE6: MOV.L   @R14,R3 // R14 = 0x606000C
+PC  :0602CAE8: MOV.L   @($F4,PC),R1
+PC  :0602CAEA: ADD     #$01,R3
+PC  :0602CAEC: MOV.L   R3,@R14 // R14 = 0x606000C
+PC  :0602CAEE: MOV.L   @R1,R2
+PC  :0602CAF0: TST     R2,R2
+PC  :0602CAF2: BT      $0602CAE6
+*/
+
+	if (activecpu_get_pc()==0x0602CAE8) cpu_spinuntil_int(); // title logos
+	if (activecpu_get_pc()==0x0602CD88) cpu_spinuntil_int(); // attract intro
+	if (activecpu_get_pc()==0x0602D2F0) cpu_spinuntil_int(); // game attract
+	if (activecpu_get_pc()==0x0602D042) cpu_spinuntil_int(); // game play
+
+	return psh_ram[0x006000C/4];
+}
+
+static READ32_HANDLER( mjgtaste_speedup_r )
+{
+
+	if (activecpu_get_pc()==0x6031f04) {cpu_spinuntil_int();return psh_ram[0x006000C/4];} // title logos
+	if (activecpu_get_pc()==0x603214c) {cpu_spinuntil_int();return psh_ram[0x006000C/4];} // attract game
+
+//  mame_printf_debug("at %08x\n",activecpu_get_pc());
+
+	return psh_ram[0x006000C/4];
+}
+
 
 
 static DRIVER_INIT( soldivid )
 {
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_FASTEST_OPTIONS);
-	use_factory_eeprom = eeprom_0;
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x600000c, 0x600000f, 0, 0, soldivid_speedup_r );
+	use_factory_eeprom=EEPROM_0;
 }
 
 static DRIVER_INIT( s1945ii )
 {
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_FASTEST_OPTIONS);
-	use_factory_eeprom = eeprom_DEFAULT;
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x600000c, 0x600000f, 0, 0, s1945ii_speedup_r );
+	use_factory_eeprom=EEPROM_DEFAULT;
 }
 
 static DRIVER_INIT( daraku )
 {
-	UINT8 *RAM = memory_region(machine, "maincpu");
-	memory_set_bankptr(machine, 1, &RAM[0x100000]);
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_FASTEST_OPTIONS);
-	use_factory_eeprom = eeprom_DARAKU;
+	UINT8 *RAM = memory_region(REGION_CPU1);
+	memory_set_bankptr(1,&RAM[0x100000]);
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x600000c, 0x600000f, 0, 0, daraku_speedup_r );
+	use_factory_eeprom=EEPROM_DARAKU;
 }
 
 static DRIVER_INIT( sbomberb )
 {
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_FASTEST_OPTIONS);
-	use_factory_eeprom = eeprom_DEFAULT;
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x600000c, 0x600000f, 0, 0, sbomberb_speedup_r );
+	use_factory_eeprom=EEPROM_DEFAULT;
 }
 
 static DRIVER_INIT( gunbird2 )
 {
-	UINT8 *RAM = memory_region(machine, "maincpu");
-	memory_set_bankptr(machine, 1, &RAM[0x100000]);
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_FASTEST_OPTIONS);
-	use_factory_eeprom = eeprom_DEFAULT;
+	UINT8 *RAM = memory_region(REGION_CPU1);
+	memory_set_bankptr(1,&RAM[0x100000]);
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x604000c, 0x604000f, 0, 0, gunbird2_speedup_r );
+	use_factory_eeprom=EEPROM_DEFAULT;
 }
 
 static DRIVER_INIT( s1945iii )
 {
-	UINT8 *RAM = memory_region(machine, "maincpu");
-	memory_set_bankptr(machine, 1, &RAM[0x100000]);
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_FASTEST_OPTIONS);
-	use_factory_eeprom = eeprom_S1945III;
+	UINT8 *RAM = memory_region(REGION_CPU1);
+	memory_set_bankptr(1,&RAM[0x100000]);
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x606000c, 0x606000f, 0, 0, s1945iii_speedup_r );
+	use_factory_eeprom=EEPROM_S1945III;
 }
 
 static DRIVER_INIT( dragnblz )
 {
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_FASTEST_OPTIONS);
-	use_factory_eeprom = eeprom_DRAGNBLZ;
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x606000c, 0x606000f, 0, 0, dragnblz_speedup_r );
+	use_factory_eeprom=EEPROM_DRAGNBLZ;
 }
 
 static DRIVER_INIT( gnbarich )
 {
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_FASTEST_OPTIONS);
-	use_factory_eeprom = eeprom_GNBARICH;
-}
-
-static DRIVER_INIT( tgm2 )
-{
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_FASTEST_OPTIONS);
-	use_factory_eeprom = eeprom_USER1;
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x606000c, 0x606000f, 0, 0, gnbarich_speedup_r );
+	use_factory_eeprom=EEPROM_GNBARICH;
 }
 
 static DRIVER_INIT( mjgtaste )
 {
-	sh2drc_set_options(cputag_get_cpu(machine, "maincpu"), SH2DRC_FASTEST_OPTIONS);
-	use_factory_eeprom = eeprom_MJGTASTE;
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x606000c, 0x606000f, 0, 0, mjgtaste_speedup_r );
+	use_factory_eeprom=EEPROM_MJGTASTE;
 	/* needs to install mahjong controls too (can select joystick in test mode tho) */
 }
 
@@ -1136,7 +1293,7 @@ static DRIVER_INIT( mjgtaste )
 /*     YEAR  NAME      PARENT    MACHINE    INPUT     INIT      MONITOR COMPANY   FULLNAME FLAGS */
 
 /* ps3-v1 */
-GAME( 1997, soldivid, 0,        psikyo3v1,   soldivid, soldivid, ROT0,   "Psikyo", "Sol Divide - The Sword Of Darkness", GAME_IMPERFECT_SOUND ) // Music missing since SH2 DRC added
+GAME( 1997, soldivid, 0,        psikyo3v1,   soldivid, soldivid, ROT0,   "Psikyo", "Sol Divide - The Sword Of Darkness", GAME_IMPERFECT_SOUND ) // Music Tempo
 GAME( 1997, s1945ii,  0,        psikyo3v1,   s1945ii,  s1945ii,  ROT270, "Psikyo", "Strikers 1945 II", GAME_IMPERFECT_GRAPHICS ) // linescroll/zoom
 GAME( 1998, daraku,   0,        psikyo3v1,   daraku,   daraku,   ROT0,   "Psikyo", "Daraku Tenshi - The Fallen Angels", 0 )
 GAME( 1998, sbomberb, 0,        psikyo3v1,   sbomberb, sbomberb, ROT270, "Psikyo", "Space Bomber (ver. B)", 0 )
@@ -1147,7 +1304,5 @@ GAME( 1999, s1945iii, 0,        psikyo5,     s1945iii, s1945iii, ROT270, "Psikyo
 
 /* ps5v2 */
 GAME( 2000, dragnblz, 0,        psikyo5,     dragnblz, dragnblz, ROT270, "Psikyo", "Dragon Blaze", 0 )
-GAME( 2000, tgm2,     0,        psikyo5_240, tgm2,     tgm2,     ROT0,   "Arika",  "Tetris the Absolute The Grand Master 2", 0 )
-GAME( 2000, tgm2p,    tgm2,     psikyo5_240, tgm2,     tgm2,     ROT0,   "Arika",  "Tetris the Absolute The Grand Master 2 Plus", 0 )
 GAME( 2001, gnbarich, 0,        psikyo5,     gnbarich, gnbarich, ROT270, "Psikyo", "Gunbarich", 0 )
 GAME( 2002, mjgtaste, 0,        psikyo5,     mjgtaste, mjgtaste, ROT0,   "Psikyo", "Mahjong G-Taste", 0 )

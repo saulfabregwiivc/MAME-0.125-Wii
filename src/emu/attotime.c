@@ -24,8 +24,153 @@ const attotime 		attotime_never = STATIC_ATTOTIME_IN_SEC(ATTOTIME_MAX_SECONDS);
 
 
 /***************************************************************************
+    CONVERSION HELPERS
+***************************************************************************/
+
+/*-------------------------------------------------
+    attotime_to_attoseconds - convert a attotime
+    to attoseconds, clamping to maximum positive/
+    negative values
+-------------------------------------------------*/
+
+attoseconds_t attotime_to_attoseconds(attotime _time)
+{
+	/* positive values between 0 and 1 second */
+	if (_time.seconds == 0)
+		return _time.attoseconds;
+
+	/* negative values between -1 and 0 seconds */
+	else if (_time.seconds == -1)
+		return _time.attoseconds - ATTOSECONDS_PER_SECOND;
+
+	/* out-of-range positive values */
+	else if (_time.seconds > 0)
+		return ATTOSECONDS_PER_SECOND;
+
+	/* out-of-range negative values */
+	else
+		return -ATTOSECONDS_PER_SECOND;
+}
+
+
+
+/***************************************************************************
     CORE MATH FUNCTIONS
 ***************************************************************************/
+
+/*-------------------------------------------------
+    attotime_add - add two attotimes
+-------------------------------------------------*/
+
+attotime attotime_add(attotime _time1, attotime _time2)
+{
+	attotime result;
+
+	/* if one of the items is attotime_never, return attotime_never */
+	if (_time1.seconds >= ATTOTIME_MAX_SECONDS || _time2.seconds >= ATTOTIME_MAX_SECONDS)
+		return attotime_never;
+
+	/* add the seconds and attoseconds */
+	result.attoseconds = _time1.attoseconds + _time2.attoseconds;
+	result.seconds = _time1.seconds + _time2.seconds;
+
+	/* normalize and return */
+	if (result.attoseconds >= ATTOSECONDS_PER_SECOND)
+	{
+		result.attoseconds -= ATTOSECONDS_PER_SECOND;
+		result.seconds++;
+	}
+
+	/* overflow */
+	if (result.seconds >= ATTOTIME_MAX_SECONDS)
+		return attotime_never;
+	return result;
+}
+
+
+/*-------------------------------------------------
+    attotime_add_attoseconds - add attoseconds
+    to a attotime
+-------------------------------------------------*/
+
+attotime attotime_add_attoseconds(attotime _time1, attoseconds_t _attoseconds)
+{
+	attotime result;
+
+	/* if one of the items is attotime_never, return attotime_never */
+	if (_time1.seconds >= ATTOTIME_MAX_SECONDS)
+		return attotime_never;
+
+	/* add the seconds and attoseconds */
+	result.attoseconds = _time1.attoseconds + _attoseconds;
+	result.seconds = _time1.seconds;
+
+	/* normalize and return */
+	if (result.attoseconds >= ATTOSECONDS_PER_SECOND)
+	{
+		result.attoseconds -= ATTOSECONDS_PER_SECOND;
+		result.seconds++;
+	}
+
+	/* overflow */
+	if (result.seconds >= ATTOTIME_MAX_SECONDS)
+		return attotime_never;
+	return result;
+}
+
+
+/*-------------------------------------------------
+    attotime_sub - subtract two attotimes
+-------------------------------------------------*/
+
+attotime attotime_sub(attotime _time1, attotime _time2)
+{
+	attotime result;
+
+	/* if time1 is attotime_never, return attotime_never */
+	if (_time1.seconds >= ATTOTIME_MAX_SECONDS)
+		return attotime_never;
+
+	/* add the seconds and attoseconds */
+	result.attoseconds = _time1.attoseconds - _time2.attoseconds;
+	result.seconds = _time1.seconds - _time2.seconds;
+
+	/* normalize and return */
+	if (result.attoseconds < 0)
+	{
+		result.attoseconds += ATTOSECONDS_PER_SECOND;
+		result.seconds--;
+	}
+	return result;
+}
+
+
+/*-------------------------------------------------
+    attotime_sub_attoseconds - subtract
+    attoseconds from a attotime
+-------------------------------------------------*/
+
+attotime attotime_sub_attoseconds(attotime _time1, attoseconds_t _attoseconds)
+{
+	attotime result;
+
+	/* if time1 is attotime_never, return attotime_never */
+	if (_time1.seconds >= ATTOTIME_MAX_SECONDS)
+		return attotime_never;
+
+	/* add the seconds and attoseconds */
+	result.attoseconds = _time1.attoseconds - _attoseconds;
+	result.seconds = _time1.seconds;
+
+	/* normalize and return */
+	if (result.attoseconds < 0)
+	{
+		result.attoseconds += ATTOSECONDS_PER_SECOND;
+		result.seconds--;
+	}
+	return result;
+}
+
 
 /*-------------------------------------------------
     attotime_mul - multiply an attotime by
@@ -111,13 +256,65 @@ attotime attotime_div(attotime _time1, UINT32 factor)
 }
 
 
+/*-------------------------------------------------
+    attotime_compare - compare two attotimes
+-------------------------------------------------*/
+
+int attotime_compare(attotime _time1, attotime _time2)
+{
+	if (_time1.seconds > _time2.seconds)
+		return 1;
+	if (_time1.seconds < _time2.seconds)
+		return -1;
+	if (_time1.attoseconds > _time2.attoseconds)
+		return 1;
+	if (_time1.attoseconds < _time2.attoseconds)
+		return -1;
+	return 0;
+}
+
+
+/*-------------------------------------------------
+    attotime_min - return the minimum of two
+    attotimes
+-------------------------------------------------*/
+
+attotime attotime_min(attotime _time1, attotime _time2)
+{
+	if (_time1.seconds > _time2.seconds)
+		return _time2;
+	if (_time1.seconds < _time2.seconds)
+		return _time1;
+	if (_time1.attoseconds > _time2.attoseconds)
+		return _time2;
+	return _time1;
+}
+
+
+/*-------------------------------------------------
+    attotime_max - return the maximum of two
+    attotimes
+-------------------------------------------------*/
+
+attotime attotime_max(attotime _time1, attotime _time2)
+{
+	if (_time1.seconds > _time2.seconds)
+		return _time1;
+	if (_time1.seconds < _time2.seconds)
+		return _time2;
+	if (_time1.attoseconds > _time2.attoseconds)
+		return _time1;
+	return _time2;
+}
+
+
 
 /***************************************************************************
     MISC UTILITIES
 ***************************************************************************/
 
 /*-------------------------------------------------
-    attotime_string - return a temporary
+    attotime_compare - return a temporary
     printable string describing an attotime
 -------------------------------------------------*/
 
@@ -135,12 +332,6 @@ const char *attotime_string(attotime _time, int precision)
 	else if (precision <= 9)
 	{
 		UINT32 upper = _time.attoseconds / ATTOSECONDS_PER_SECOND_SQRT;
-		int temp = precision;
-		while (temp < 9)
-		{
-			upper /= 10;
-			temp++;
-		}
 		sprintf(buffer, "%d.%0*d", _time.seconds, precision, upper);
 	}
 
@@ -149,12 +340,6 @@ const char *attotime_string(attotime _time, int precision)
 	{
 		UINT32 lower;
 		UINT32 upper = divu_64x32_rem(_time.attoseconds, ATTOSECONDS_PER_SECOND_SQRT, &lower);
-		int temp = precision;
-		while (temp < 18)
-		{
-			lower /= 10;
-			temp++;
-		}
 		sprintf(buffer, "%d.%09d%0*d", _time.seconds, upper, precision - 9, lower);
 	}
 	return buffer;

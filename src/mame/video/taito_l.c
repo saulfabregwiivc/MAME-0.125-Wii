@@ -1,5 +1,5 @@
 #include "driver.h"
-#include "includes/taito_l.h"
+#include "deprecat.h"
 
 
 extern UINT8 *taitol_rambanks;
@@ -24,8 +24,8 @@ static UINT8 buff_spriteram[SPRITERAM_SIZE];
 
 static TILE_GET_INFO( get_bg18_tile_info )
 {
-	int attr = taitol_rambanks[2*tile_index+0x8000+1];
-	int code = taitol_rambanks[2*tile_index+0x8000]
+	int attr = taitol_rambanks[2*tile_index+0x4000+1];
+	int code = taitol_rambanks[2*tile_index+0x4000]
 			| ((attr & 0x03) << 8)
 			| ((bankc[(attr & 0xc) >> 2]) << 10)
 			| (horshoes_gfxbank << 12);
@@ -39,8 +39,8 @@ static TILE_GET_INFO( get_bg18_tile_info )
 
 static TILE_GET_INFO( get_bg19_tile_info )
 {
-	int attr = taitol_rambanks[2*tile_index+0x9000+1];
-	int code = taitol_rambanks[2*tile_index+0x9000]
+	int attr = taitol_rambanks[2*tile_index+0x5000+1];
+	int code = taitol_rambanks[2*tile_index+0x5000]
 			| ((attr & 0x03) << 8)
 			| ((bankc[(attr & 0xc) >> 2]) << 10)
 			| (horshoes_gfxbank << 12);
@@ -54,8 +54,8 @@ static TILE_GET_INFO( get_bg19_tile_info )
 
 static TILE_GET_INFO( get_ch1a_tile_info )
 {
-	int attr = taitol_rambanks[2*tile_index+0xa000+1];
-	int code = taitol_rambanks[2*tile_index+0xa000]|((attr&0x01)<<8)|((attr&0x04)<<7);
+	int attr = taitol_rambanks[2*tile_index+0x6000+1];
+	int code = taitol_rambanks[2*tile_index+0x6000]|((attr&0x01)<<8)|((attr&0x04)<<7);
 
 	SET_TILE_INFO(
 			2,
@@ -76,9 +76,9 @@ VIDEO_START( taitol )
 {
 	int i;
 
-	bg18_tilemap = tilemap_create(machine, get_bg18_tile_info,tilemap_scan_rows,8,8,64,32);
-	bg19_tilemap = tilemap_create(machine, get_bg19_tile_info,tilemap_scan_rows,     8,8,64,32);
-	ch1a_tilemap = tilemap_create(machine, get_ch1a_tile_info,tilemap_scan_rows,8,8,64,32);
+	bg18_tilemap = tilemap_create(get_bg18_tile_info,tilemap_scan_rows,8,8,64,32);
+	bg19_tilemap = tilemap_create(get_bg19_tile_info,tilemap_scan_rows,     8,8,64,32);
+	ch1a_tilemap = tilemap_create(get_ch1a_tile_info,tilemap_scan_rows,8,8,64,32);
 
 	bankc[0] = bankc[1] = bankc[2] = bankc[3] = 0;
 	horshoes_gfxbank = 0;
@@ -119,7 +119,7 @@ WRITE8_HANDLER( taitol_bankc_w )
 	if (bankc[offset] != data)
 	{
 		bankc[offset] = data;
-//      logerror("Bankc %d, %02x (%04x)\n", offset, data, cpu_get_pc(space->cpu));
+//      logerror("Bankc %d, %02x (%04x)\n", offset, data, activecpu_get_pc());
 
 		tilemap_mark_all_tiles_dirty(bg18_tilemap);
 		tilemap_mark_all_tiles_dirty(bg19_tilemap);
@@ -134,7 +134,7 @@ READ8_HANDLER( taitol_bankc_r )
 
 WRITE8_HANDLER( taitol_control_w )
 {
-//  logerror("Control Write %02x (%04x)\n", data, cpu_get_pc(space->cpu));
+//  logerror("Control Write %02x (%04x)\n", data, activecpu_get_pc());
 
 	cur_ctrl = data;
 //popmessage("%02x",data);
@@ -147,73 +147,81 @@ WRITE8_HANDLER( taitol_control_w )
 
 	/* bit 4 flip screen */
 	flipscreen = data & 0x10;
-	tilemap_set_flip_all(space->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
 	/* bit 5 display enable - handled in vh_screenrefresh() */
 }
 
 READ8_HANDLER( taitol_control_r )
 {
-//  logerror("Control Read %02x (%04x)\n", cur_ctrl, cpu_get_pc(space->cpu));
+//  logerror("Control Read %02x (%04x)\n", cur_ctrl, activecpu_get_pc());
 	return cur_ctrl;
 }
 
-void taitol_chardef14_m(running_machine *machine, int offset)
+void taitol_chardef14_m(int offset)
 {
-	gfx_element_mark_dirty(machine->gfx[2], offset/32 + 0);
+	decodechar(Machine->gfx[2], offset/32,     taitol_rambanks);
+	tilemap_mark_all_tiles_dirty(ch1a_tilemap);
 }
 
-void taitol_chardef15_m(running_machine *machine, int offset)
+void taitol_chardef15_m(int offset)
 {
-	gfx_element_mark_dirty(machine->gfx[2], offset/32 + 128);
+	decodechar(Machine->gfx[2], offset/32+128, taitol_rambanks);
+	tilemap_mark_all_tiles_dirty(ch1a_tilemap);
 }
 
-void taitol_chardef16_m(running_machine *machine, int offset)
+void taitol_chardef16_m(int offset)
 {
-	gfx_element_mark_dirty(machine->gfx[2], offset/32 + 256);
+	decodechar(Machine->gfx[2], offset/32+256, taitol_rambanks);
+	tilemap_mark_all_tiles_dirty(ch1a_tilemap);
 }
 
-void taitol_chardef17_m(running_machine *machine, int offset)
+void taitol_chardef17_m(int offset)
 {
-	gfx_element_mark_dirty(machine->gfx[2], offset/32 + 384);
+	decodechar(Machine->gfx[2], offset/32+384, taitol_rambanks);
+	tilemap_mark_all_tiles_dirty(ch1a_tilemap);
 }
 
-void taitol_chardef1c_m(running_machine *machine, int offset)
+void taitol_chardef1c_m(int offset)
 {
-	gfx_element_mark_dirty(machine->gfx[2], offset/32 + 512);
+	decodechar(Machine->gfx[2], offset/32+512, taitol_rambanks + 0x4000);
+	tilemap_mark_all_tiles_dirty(ch1a_tilemap);
 }
 
-void taitol_chardef1d_m(running_machine *machine, int offset)
+void taitol_chardef1d_m(int offset)
 {
-	gfx_element_mark_dirty(machine->gfx[2], offset/32 + 640);
+	decodechar(Machine->gfx[2], offset/32+640, taitol_rambanks + 0x4000);
+	tilemap_mark_all_tiles_dirty(ch1a_tilemap);
 }
 
-void taitol_chardef1e_m(running_machine *machine, int offset)
+void taitol_chardef1e_m(int offset)
 {
-	gfx_element_mark_dirty(machine->gfx[2], offset/32 + 768);
+	decodechar(Machine->gfx[2], offset/32+768, taitol_rambanks + 0x4000);
+	tilemap_mark_all_tiles_dirty(ch1a_tilemap);
 }
 
-void taitol_chardef1f_m(running_machine *machine, int offset)
+void taitol_chardef1f_m(int offset)
 {
-	gfx_element_mark_dirty(machine->gfx[2], offset/32 + 896);
+	decodechar(Machine->gfx[2], offset/32+896, taitol_rambanks + 0x4000);
+	tilemap_mark_all_tiles_dirty(ch1a_tilemap);
 }
 
-void taitol_bg18_m(running_machine *machine, int offset)
+void taitol_bg18_m(int offset)
 {
 	tilemap_mark_tile_dirty(bg18_tilemap,offset/2);
 }
 
-void taitol_bg19_m(running_machine *machine, int offset)
+void taitol_bg19_m(int offset)
 {
 	tilemap_mark_tile_dirty(bg19_tilemap,offset/2);
 }
 
-void taitol_char1a_m(running_machine *machine, int offset)
+void taitol_char1a_m(int offset)
 {
 	tilemap_mark_tile_dirty(ch1a_tilemap,offset/2);
 }
 
-void taitol_obj1b_m(running_machine *machine, int offset)
+void taitol_obj1b_m(int offset)
 {
 #if 0
 	if (offset>=0x3f0 && offset<=0x3ff)
@@ -277,13 +285,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			flipy = !flipy;
 		}
 
-		pdrawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		pdrawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
 				sx,sy,
-				machine->priority_bitmap,
-				(color & 0x08) ? 0xaa : 0x00,0);
+				cliprect,TRANSPARENCY_PEN,0,
+				(color & 0x08) ? 0xaa : 0x00);
 	}
 }
 
@@ -293,24 +301,24 @@ VIDEO_UPDATE( taitol )
 	int dx,dy;
 
 
-	dx = taitol_rambanks[0xb3f4]|(taitol_rambanks[0xb3f5]<<8);
+	dx = taitol_rambanks[0x73f4]|(taitol_rambanks[0x73f5]<<8);
 	if (flipscreen)
 		dx = ((dx & 0xfffc) | ((dx - 3) & 0x0003)) ^ 0xf;
-	dy = taitol_rambanks[0xb3f6];
+	dy = taitol_rambanks[0x73f6];
 	tilemap_set_scrollx(bg18_tilemap,0,-dx);
 	tilemap_set_scrolly(bg18_tilemap,0,-dy);
 
-	dx = taitol_rambanks[0xb3fc]|(taitol_rambanks[0xb3fd]<<8);
+	dx = taitol_rambanks[0x73fc]|(taitol_rambanks[0x73fd]<<8);
 	if (flipscreen)
 		dx = ((dx & 0xfffc) | ((dx - 3) & 0x0003)) ^ 0xf;
-	dy = taitol_rambanks[0xb3fe];
+	dy = taitol_rambanks[0x73fe];
 	tilemap_set_scrollx(bg19_tilemap,0,-dx);
 	tilemap_set_scrolly(bg19_tilemap,0,-dy);
 
 
 	if (cur_ctrl & 0x20)	/* display enable */
 	{
-		bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+		fillbitmap(priority_bitmap,0,cliprect);
 
 		tilemap_draw(bitmap,cliprect,bg19_tilemap,0,0);
 
@@ -323,7 +331,7 @@ VIDEO_UPDATE( taitol )
 		tilemap_draw(bitmap,cliprect,ch1a_tilemap,0,0);
 	}
 	else
-		bitmap_fill(bitmap,cliprect,screen->machine->pens[0]);
+		fillbitmap(bitmap,screen->machine->pens[0],cliprect);
 	return 0;
 }
 
@@ -331,7 +339,7 @@ VIDEO_UPDATE( taitol )
 
 VIDEO_EOF( taitol )
 {
-	UINT8 *spriteram = taitol_rambanks + 0xb000;
+	UINT8 *spriteram = taitol_rambanks + 0x7000;
 
 	memcpy(buff_spriteram,spriteram,SPRITERAM_SIZE);
 }

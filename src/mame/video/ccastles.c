@@ -41,9 +41,9 @@ VIDEO_START( ccastles )
 	static const int resistances[3] = { 22000, 10000, 4700 };
 
 	/* get pointers to our PROMs */
-	syncprom = memory_region(machine, "proms") + 0x000;
-	wpprom = memory_region(machine, "proms") + 0x200;
-	priprom = memory_region(machine, "proms") + 0x300;
+	syncprom = memory_region(REGION_PROMS) + 0x000;
+	wpprom = memory_region(REGION_PROMS) + 0x200;
+	priprom = memory_region(REGION_PROMS) + 0x300;
 
 	/* compute the color output resistor weights at startup */
 	compute_resistor_weights(0,	255, -1.0,
@@ -55,10 +55,10 @@ VIDEO_START( ccastles )
 	spritebitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
 	/* register for savestates */
-	state_save_register_global_array(machine, video_control);
-	state_save_register_global_array(machine, bitmode_addr);
-	state_save_register_global(machine, hscroll);
-	state_save_register_global(machine, vscroll);
+	state_save_register_global_array(video_control);
+	state_save_register_global_array(bitmode_addr);
+	state_save_register_global(hscroll);
+	state_save_register_global(vscroll);
 }
 
 
@@ -71,7 +71,7 @@ VIDEO_START( ccastles )
 
 WRITE8_HANDLER( ccastles_hscroll_w )
 {
-	video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen));
+	video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
 	hscroll = data;
 }
 
@@ -124,7 +124,7 @@ WRITE8_HANDLER( ccastles_paletteram_w )
 	bit2 = (~b >> 2) & 0x01;
 	b = combine_3_weights(bweights, bit0, bit1, bit2);
 
-	palette_set_color(space->machine, offset & 0x1f, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset & 0x1f, MAKE_RGB(r, g, b));
 }
 
 
@@ -280,7 +280,7 @@ VIDEO_UPDATE( ccastles )
 	int x, y, offs;
 
 	/* draw the sprites */
-	bitmap_fill(spritebitmap, cliprect, 0x0f);
+	fillbitmap(spritebitmap, 0x0f, cliprect);
 	for (offs = 0; offs < 320/2; offs += 4)
 	{
 		int x = spriteaddr[offs+3];
@@ -288,7 +288,7 @@ VIDEO_UPDATE( ccastles )
 		int which = spriteaddr[offs];
 		int color = spriteaddr[offs+2] >> 7;
 
-		drawgfx_transpen(spritebitmap, cliprect, screen->machine->gfx[0], which, color, flip, flip, x, y, 7);
+		drawgfx(spritebitmap, screen->machine->gfx[0], which, color, flip, flip, x, y, cliprect, TRANSPARENCY_PEN, 7);
 	}
 
 	/* draw the bitmap to the screen, looping over Y */

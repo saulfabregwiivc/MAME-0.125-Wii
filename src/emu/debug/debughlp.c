@@ -69,7 +69,6 @@ static const help_item static_help_list[] =
 		"  Watchpoints\n"
 		"  Expressions\n"
 		"  Comments\n"
-		"  Cheats\n"
 	},
 	{
 		"general",
@@ -79,7 +78,7 @@ static const help_item static_help_list[] =
 		"\n"
 		"  help [<topic>] -- get help on a particular topic\n"
 		"  do <expression> -- evaluates the given expression\n"
-		"  symlist [<cpu>] -- lists registered symbols\n"
+		"  symlist [<cpunum>] -- lists registered symbols\n"
 		"  softreset -- executes a soft reset\n"
 		"  hardreset -- executes a hard reset\n"
 		"  print <item>[,...] -- prints one or more <item>s to the console\n"
@@ -96,16 +95,16 @@ static const help_item static_help_list[] =
 		"Memory Commands\n"
 		"Type help <command> for further details on each command\n"
 		"\n"
-		"  dasm <filename>,<address>,<length>[,<opcodes>[,<cpu>]] -- disassemble to the given file\n"
+		"  dasm <filename>,<address>,<length>[,<opcodes>[,<cpunum>]] -- disassemble to the given file\n"
 		"  f[ind] <address>,<length>[,<data>[,...]] -- search program memory for data\n"
 		"  f[ind]d <address>,<length>[,<data>[,...]] -- search data memory for data\n"
 		"  f[ind]i <address>,<length>[,<data>[,...]] -- search I/O memory for data\n"
-		"  dump <filename>,<address>,<length>[,<size>[,<ascii>[,<cpu>]]] -- dump program memory as text\n"
-		"  dumpd <filename>,<address>,<length>[,<size>[,<ascii>[,<cpu>]]] -- dump data memory as text\n"
-		"  dumpi <filename>,<address>,<length>[,<size>[,<ascii>[,<cpu>]]] -- dump I/O memory as text\n"
-		"  save <filename>,<address>,<length>[,<cpu>] -- save binary program memory to the given file\n"
-		"  saved <filename>,<address>,<length>[,<cpu>] -- save binary data memory to the given file\n"
-		"  savei <filename>,<address>,<length>[,<cpu>] -- save binary I/O memory to the given file\n"
+		"  dump <filename>,<address>,<length>[,<size>[,<ascii>[,<cpunum>]]] -- dump program memory as text\n"
+		"  dumpd <filename>,<address>,<length>[,<size>[,<ascii>[,<cpunum>]]] -- dump data memory as text\n"
+		"  dumpi <filename>,<address>,<length>[,<size>[,<ascii>[,<cpunum>]]] -- dump I/O memory as text\n"
+		"  save <filename>,<address>,<length>[,<cpunum>] -- save binary program memory to the given file\n"
+		"  saved <filename>,<address>,<length>[,<cpunum>] -- save binary data memory to the given file\n"
+		"  savei <filename>,<address>,<length>[,<cpunum>] -- save binary I/O memory to the given file\n"
 		"  map <address> -- map logical program address to physical address and bank\n"
 		"  mapd <address> -- map logical data address to physical address and bank\n"
 		"  mapi <address> -- map logical I/O address to physical address and bank\n"
@@ -117,19 +116,19 @@ static const help_item static_help_list[] =
 		"Execution Commands\n"
 		"Type help <command> for further details on each command\n"
 		"\n"
-		"  s[tep] [<count>=1] -- single steps for <count> instructions (F11)\n"
-		"  o[ver] [<count>=1] -- single steps over <count> instructions (F10)\n"
+		"  s[tep] [<count>=1] -- single steps for <count> instructions (F12)\n"
+		"  o[ver] [<count>=1] -- single steps over <count> instructions (F11)\n"
 		"  out -- single steps until the current subroutine/exception handler is exited (Shift-F11)\n"
 		"  g[o] [<address>] -- resumes execution, sets temp breakpoint at <address> (F5)\n"
 		"  gi[nt] [<irqline>] -- resumes execution, setting temp breakpoint if <irqline> is taken (F7)\n"
 		"  gt[ime] <milliseconds> -- resumes execution until the given delay has elapsed\n"
 		"  gv[blank] -- resumes execution, setting temp breakpoint on the next VBLANK (F8)\n"
 		"  n[ext] -- executes until the next CPU switch (F6)\n"
-		"  focus <cpu> -- focuses debugger only on <cpu>\n"
-		"  ignore [<cpu>[,<cpu>[,...]]] -- stops debugging on <cpu>\n"
-		"  observe [<cpu>[,<cpu>[,...]]] -- resumes debugging on <cpu>\n"
-		"  trace {<filename>|OFF}[,<cpu>[,<action>]] -- trace the given CPU to a file (defaults to active CPU)\n"
-		"  traceover {<filename>|OFF}[,<cpu>[,<action>]] -- trace the given CPU to a file, but skip subroutines (defaults to active CPU)\n"
+		"  focus <cpunum> -- focuses debugger only on <cpunum>\n"
+		"  ignore [<cpunum>[,<cpunum>[,...]]] -- stops debugging on <cpunum>\n"
+		"  observe [<cpunum>[,<cpunum>[,...]]] -- resumes debugging on <cpunum>\n"
+		"  trace {<filename>|OFF}[,<cpunum>[,<action>]] -- trace the given CPU to a file (defaults to active CPU)\n"
+		"  traceover {<filename>|OFF}[,<cpunum>[,<action>]] -- trace the given CPU to a file, but skip subroutines (defaults to active CPU)\n"
 		"  traceflush -- flushes all open trace files\n"
 	},
 	{
@@ -157,7 +156,7 @@ static const help_item static_help_list[] =
 		"  wpdisable [<wpnum>] -- disables a given watchpoint or all if no <wpnum> specified\n"
 		"  wpenable [<wpnum>] -- enables a given watchpoint or all if no <wpnum> specified\n"
 		"  wplist -- lists all the watchpoints\n"
-		"  hotspot [<cpu>,[<depth>[,<hits>]]] -- attempt to find hotspots\n"
+		"  hotspot [<cpunum>,[<depth>[,<hits>]]] -- attempt to find hotspots\n"
 	},
 	{
 		"expressions",
@@ -205,19 +204,6 @@ static const help_item static_help_list[] =
 		"\n"
 	},
 	{
-		"cheats",
-		"\n"
-		"Cheat Commands\n"
-		"Type help <command> for further details on each command\n"
-		"\n"
-		"  cheatinit [<address>,<length>[,<cpu>]] -- initialize the cheat search to the selected memory area\n"
-		"  cheatrange <address>,<length> -- add to the cheat search the selected memory area\n"
-		"  cheatnext <condition>[,<comparisonvalue>] -- continue cheat search comparing with the the last value\n"
-		"  cheatnextf <condition>[,<comparisonvalue>] -- continue cheat search comparing with the the first value\n"
-		"  cheatlist [<filename>] -- show the list of cheat search matches or save them to <filename>\n"
-		"  cheatundo -- undo the last cheat search (state only)\n"
-	},
-	{
 		"do",
 		"\n"
 		"  do <expression>\n"
@@ -233,10 +219,10 @@ static const help_item static_help_list[] =
 	{
 		"symlist",
 		"\n"
-		"  symlist [<cpu>]\n"
+		"  symlist [<cpunum>]\n"
 		"\n"
-		"Lists registered symbols. If <cpu> is not specified, then symbols in the global symbol table are "
-		"displayed; otherwise, the symbols for <cpu>'s specific CPU are displayed. Symbols are listed "
+		"Lists registered symbols. If <cpunum> is not specified, then symbols in the global symbol table are "
+		"displayed; otherwise, the symbols for <cpunum>'s specific CPU are displayed. Symbols are listed "
 		"alphabetically. Read-only symbols are flagged with an asterisk.\n"
 		"\n"
 		"Examples:\n"
@@ -391,14 +377,14 @@ static const help_item static_help_list[] =
 	{
 		"dasm",
 		"\n"
-		"  dasm <filename>,<address>,<length>[,<opcodes>[,<cpu>]]\n"
+		"  dasm <filename>,<address>,<length>[,<opcodes>[,<cpunum>]]\n"
 		"\n"
 		"The dasm command disassembles program memory to the file specified in the <filename> parameter. "
 		"<address> indicates the address of the start of disassembly, and <length> indicates how much "
 		"memory to disassemble. The range <address> through <address>+<length>-1 inclusive will be "
 		"output to the file. By default, the raw opcode data is output with each line. The optional "
 		"<opcodes> parameter can be used to enable (1) or disable(0) this feature. Finally, you can "
-		"disassemble code from another CPU by specifying the <cpu> parameter.\n"
+		"disassemble code from another CPU by specifying the <cpunum> parameter.\n"
 		"\n"
 		"Examples:\n"
 		"\n"
@@ -445,7 +431,7 @@ static const help_item static_help_list[] =
 	{
 		"dump",
 		"\n"
-		"  dump[{d|i}] <filename>,<address>,<length>[,<size>[,<ascii>[,<cpu>]]]\n"
+		"  dump[{d|i}] <filename>,<address>,<length>[,<size>[,<ascii>[,<cpunum>]]]\n"
 		"\n"
 		"The dump/dumpd/dumpi commands dump memory to the text file specified in the <filename> "
 		"parameter. 'dump' will dump program space memory, while 'dumpd' will dump data space memory "
@@ -456,7 +442,7 @@ static const help_item static_help_list[] =
 		"<size> parameter, which can be used to group the data in 1, 2, 4 or 8-byte chunks. The optional "
 		"<ascii> parameter can be used to enable (1) or disable (0) the output of ASCII characters to the "
 		"right of each line; by default, this is enabled. Finally, you can dump memory from another CPU "
-		"by specifying the <cpu> parameter.\n"
+		"by specifying the <cpunum> parameter.\n"
 		"\n"
 		"Examples:\n"
 		"\n"
@@ -471,14 +457,14 @@ static const help_item static_help_list[] =
 	{
 		"save",
 		"\n"
-		"  save[{d|i}] <filename>,<address>,<length>[,<cpu>]\n"
+		"  save[{d|i}] <filename>,<address>,<length>[,<cpunum>]\n"
 		"\n"
 		"The save/saved/savei commands save raw memory to the binary file specified in the <filename> "
 		"parameter. 'save' will save program space memory, while 'saved' will save data space memory "
 		"and 'savei' will save I/O space memory. <address> indicates the address of the start of saving, "
 		"and <length> indicates how much memory to save. The range <address> through <address>+<length>-1 "
 		"inclusive will be output to the file. You can also save memory from another CPU by specifying the "
-		"<cpu> parameter.\n"
+		"<cpunum> parameter.\n"
 		"\n"
 		"Examples:\n"
 		"\n"
@@ -624,9 +610,9 @@ static const help_item static_help_list[] =
 	{
 		"focus",
 		"\n"
-		"  focus <cpu>\n"
+		"  focus <cpunum>\n"
 		"\n"
-		"Sets the debugger focus exclusively to the given <cpu>. This is equivalent to specifying "
+		"Sets the debugger focus exclusively to the given <cpunum>. This is equivalent to specifying "
 		"'ignore' on all other CPUs.\n"
 		"\n"
 		"Examples:\n"
@@ -637,11 +623,11 @@ static const help_item static_help_list[] =
 	{
 		"ignore",
 		"\n"
-		"  ignore [<cpu>[,<cpu>[,...]]]\n"
+		"  ignore [<cpunum>[,<cpunum>[,...]]]\n"
 		"\n"
-		"Ignores the specified <cpu> in the debugger. This means that you won't ever see execution "
+		"Ignores the specified <cpunum> in the debugger. This means that you won't ever see execution "
 		"on that CPU, nor will you be able to set breakpoints on that CPU. To undo this change use "
-		"the 'observe' command. You can specify multiple <cpu>s in a single command. Note also that "
+		"the 'observe' command. You can specify multiple <cpunum>s in a single command. Note also that "
 		"you are not permitted to ignore all CPUs; at least one must be active at all times.\n"
 		"\n"
 		"Examples:\n"
@@ -658,10 +644,10 @@ static const help_item static_help_list[] =
 	{
 		"observe",
 		"\n"
-		"  observe [<cpu>[,<cpu>[,...]]]\n"
+		"  observe [<cpunum>[,<cpunum>[,...]]]\n"
 		"\n"
-		"Re-enables interaction with the specified <cpu> in the debugger. This command undoes the "
-		"effects of the 'ignore' command. You can specify multiple <cpu>s in a single command.\n"
+		"Re-enables interaction with the specified <cpunum> in the debugger. This command undoes the "
+		"effects of the 'ignore' command. You can specify multiple <cpunum>s in a single command.\n"
 		"\n"
 		"Examples:\n"
 		"\n"
@@ -677,9 +663,9 @@ static const help_item static_help_list[] =
 	{
 		"trace",
 		"\n"
-		"  trace {<filename>|OFF}[,<cpu>[,<action>]]\n"
+		"  trace {<filename>|OFF}[,<cpunum>[,<action>]]\n"
 		"\n"
-		"Starts or stops tracing of the execution of the specified <cpu>. If <cpu> is omitted, "
+		"Starts or stops tracing of the execution of the specified <cpunum>. If <cpunum> is omitted, "
 		"the currently active CPU is specified. When enabling tracing, specify the filename in the "
 		"<filename> parameter. To disable tracing, substitute the keyword 'off' for <filename>. If you "
 		"wish to log additional information on each trace, you can append an <action> parameter which "
@@ -709,13 +695,13 @@ static const help_item static_help_list[] =
 	{
 		"traceover",
 		"\n"
-		"  traceover {<filename>|OFF}[,<cpu>[,<action>]]\n"
+		"  traceover {<filename>|OFF}[,<cpunum>[,<action>]]\n"
 		"\n"
-		"Starts or stops tracing of the execution of the specified <cpu>. When tracing reaches "
+		"Starts or stops tracing of the execution of the specified <cpunum>. When tracing reaches "
 		"a subroutine or call, tracing will skip over the subroutine. The same algorithm is used as is "
 		"used in the step over command. This means that traceover will not work properly when calls "
 		"are recusive or the return address is not immediately following the call instruction. If "
-		"<cpu> is omitted, the currently active CPU is specified. When enabling tracing, specify the "
+		"<cpunum> is omitted, the currently active CPU is specified. When enabling tracing, specify the "
 		"filename in the <filename> parameter. To disable tracing, substitute the keyword 'off' for "
 		"<filename>. If you wish to log additional information on each trace, you can append an <action> "
 		"parameter which is a command that is executed before each trace is logged. Generally, this is "
@@ -943,10 +929,10 @@ static const help_item static_help_list[] =
 	{
 		"hotspot",
 		"\n"
-		"  hotspot [<cpu>,[<depth>[,<hits>]]]\n"
+		"  hotspot [<cpunum>,[<depth>[,<hits>]]]\n"
 		"\n"
 		"The hotspot command attempts to help locate hotspots in the code where speedup opportunities "
-		"might be present. <cpu>, which defaults to the currently active CPU, specified which "
+		"might be present. <cpunum>, which defaults to the currently active CPU, specified which "
 		"processor's memory to track. <depth>, which defaults to 64, controls the depth of the search "
 		"buffer. The search buffer tracks the last <depth> memory reads from unique PCs. The <hits> "
 		"parameter, which defaults to 250, specifies the minimum number of hits to report.\n"
@@ -1043,155 +1029,6 @@ static const help_item static_help_list[] =
 		"comdelete 10\n"
 		"  Deletes the comment at code address 0x10 (using the current memory bank settings)\n"
 		"\n"
-	},
-	{
-		"cheatinit",
-		"\n"
-		"  cheatinit [<sign><width><swap>,[<address>,<length>[,<cpu>]]]\n"
-		"\n"
-		"The cheatinit command initializes the cheat search to the selected memory area.\n"
-		"If no parameter is specified the cheat search is initialized to all changeable memory of the main cpu.\n"
-		"<sign> can be s(signed) or u(unsigned)\n"
-		"<width> can be b(8 bit), w(16 bit), d(32 bit) or q(64 bit)\n"
-		"<swap> append s for swapped search\n"
-		"\n"
-		"Examples:\n"
-		"\n"
-		"cheatinit ub,0x1000,0x10\n"
-		"  Initialize the cheat search from 0x1000 to 0x1010 of the first CPU.\n"
-		"\n"
-		"cheatinit sw,0x2000,0x1000,1\n"
-		"  Initialize the cheat search with width of 2 byte in signed mode from 0x2000 to 0x3000 of the second CPU.\n"
-		"\n"
-		"cheatinit uds,0x0000,0x1000\n"
-		"  Initialize the cheat search with width of 4 byte swapped from 0x0000 to 0x1000.\n"
-	},
-	{
-		"cheatrange",
-		"\n"
-		"  cheatrange <address>,<length>\n"
-		"\n"
-		"The cheatrange command adds the selected memory area to the cheat search.\n"
-		"Before using cheatrange it is necessary to initialize the cheat search with cheatinit.\n"
-		"\n"
-		"Examples:\n"
-		"\n"
-		"cheatrange 0x1000,0x10\n"
-		"  Add the bytes from 0x1000 to 0x1010 to the cheat search.\n"
-	},
-	{
-		"cheatnext",
-		"\n"
-		"  cheatnext <condition>[,<comparisonvalue>]\n"
-		"\n"
-		"The cheatnext command will make comparisons with the last search matches.\n"
-		"Possible <condition>:\n"
-		"  all\n"
-		"   no <comparisonvalue> needed.\n"
-		"   use to update the last value without changing the current matches.\n"
-		"  equal [eq]\n"
-		"   without <comparisonvalue> search for all bytes that are equal to the last search.\n"
-		"   with <comparisonvalue> search for all bytes that are equal to the <comparisonvalue>.\n"
-		"  notequal [ne]\n"
-		"   without <comparisonvalue> search for all bytes that are not equal to the last search.\n"
-		"   with <comparisonvalue> search for all bytes that are not equal to the <comparisonvalue>.\n"
-		"  decrease [de, +]\n"
-		"   without <comparisonvalue> search for all bytes that have decreased since the last search.\n"
-		"   with <comparisonvalue> search for all bytes that have decreased by the <comparisonvalue> since the last search.\n"
-		"  increase [in, -]\n"
-		"   without <comparisonvalue> search for all bytes that have increased since the last search.\n"
-		"   with <comparisonvalue> search for all bytes that have increased by the <comparisonvalue> since the last search.\n"
-		"  decreaseorequal [deeq]\n"
-		"   no <comparisonvalue> needed.\n"
-		"   search for all bytes that have decreased or have same value since the last search.\n"
-		"  increaseorequal [ineq]\n"
-		"   no <comparisonvalue> needed.\n"
-		"   search for all bytes that have decreased or have same value since the last search.\n"
-		"  smallerof [lt]\n"
-		"   without <comparisonvalue> this condition is invalid\n"
-		"   with <comparisonvalue> search for all bytes that are smaller than the <comparisonvalue>.\n"
-		"  greaterof [gt]\n"
-		"   without <comparisonvalue> this condition is invalid\n"
-		"   with <comparisonvalue> search for all bytes that are larger than the <comparisonvalue>.\n"
-		"\n"
-		"Examples:\n"
-		"\n"
-		"cheatnext increase\n"
-		"  search for all bytes that have increased since the last search.\n"
-		"\n"
-		"cheatnext decrease, 1\n"
-		"  search for all bytes that have decreased by 1 since the last search.\n"
-	},
-	{
-		"cheatnextf",
-		"\n"
-		"  cheatnextf <condition>[,<comparisonvalue>]\n"
-		"\n"
-		"The cheatnextf command will make comparisons with the initial search.\n"
-		"Possible <condition>:\n"
-		"  all\n"
-		"   no <comparisonvalue> needed.\n"
-		"   use to update the last value without changing the current matches.\n"
-		"  equal [eq]\n"
-		"   without <comparisonvalue> search for all bytes that are equal to the initial search.\n"
-		"   with <comparisonvalue> search for all bytes that are equal to the <comparisonvalue>.\n"
-		"  notequal [ne]\n"
-		"   without <comparisonvalue> search for all bytes that are not equal to the initial search.\n"
-		"   with <comparisonvalue> search for all bytes that are not equal to the <comparisonvalue>.\n"
-		"  decrease [de, +]\n"
-		"   without <comparisonvalue> search for all bytes that have decreased since the initial search.\n"
-		"   with <comparisonvalue> search for all bytes that have decreased by the <comparisonvalue> since the initial search.\n"
-		"  increase [in, -]\n"
-		"   without <comparisonvalue> search for all bytes that have increased since the initial search.\n"
-		"   with <comparisonvalue> search for all bytes that have increased by the <comparisonvalue> since the initial search.\n"
-		"  decreaseorequal [deeq]\n"
-		"   no <comparisonvalue> needed.\n"
-		"   search for all bytes that have decreased or have same value since the initial search.\n"
-		"  increaseorequal [ineq]\n"
-		"   no <comparisonvalue> needed.\n"
-		"   search for all bytes that have decreased or have same value since the initial search.\n"
-		"  smallerof [lt]\n"
-		"   without <comparisonvalue> this condition is invalid.\n"
-		"   with <comparisonvalue> search for all bytes that are smaller than the <comparisonvalue>.\n"
-		"  greaterof [gt]\n"
-		"   without <comparisonvalue> this condition is invalid.\n"
-		"   with <comparisonvalue> search for all bytes that are larger than the <comparisonvalue>.\n"
-		"\n"
-		"Examples:\n"
-		"\n"
-		"cheatnextf increase\n"
-		"  search for all bytes that have increased since the initial search.\n"
-		"\n"
-		"cheatnextf decrease, 1\n"
-		"  search for all bytes that have decreased by 1 since the initial search.\n"
-	},
-	{
-		"cheatlist",
-		"\n"
-		"  cheatlist [<filename>]\n"
-		"\n"
-		"Without <filename> show the list of matches in the debug console.\n"
-		"With <filename> save the list of matches in basic xml format to <filename>.\n"
-		"\n"
-		"Examples:\n"
-		"\n"
-		"cheatlist\n"
-		"  Show the current matches in the debug console.\n"
-		"cheatlist cheat.txt\n"
-		"  Save the current matches to cheat.txt.\n"
-	},
-	{
-		"cheatundo",
-		"\n"
-		"  cheatundo\n"
-		"\n"
-		"Undo the results of the last search.\n"
-		"The undo command has no effect on the last value.\n"
-		"\n"
-		"Examples:\n"
-		"\n"
-		"cheatundo\n"
-		"  Undo the last search (state only).\n"
 	}
 };
 
@@ -1211,7 +1048,7 @@ const char *debug_get_help(const char *tag)
 
 	/* make a lowercase copy of the tag */
 	for (i = 0; i <= taglen; i++)
-		tagcopy[i] = tolower((UINT8)tag[i]);
+		tagcopy[i] = tolower(tag[i]);
 
 	/* find a match */
 	for (i = 0; i < sizeof(static_help_list) / sizeof(static_help_list[0]); i++)

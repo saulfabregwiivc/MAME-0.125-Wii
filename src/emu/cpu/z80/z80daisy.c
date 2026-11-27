@@ -6,59 +6,25 @@
 
 ***************************************************************************/
 
-#include "driver.h"
+#include "cpuintrf.h"
 #include "z80daisy.h"
 
 
-struct _z80_daisy_state
-{
-	z80_daisy_state *		next;			/* next device */
-	const device_config *	device;			/* associated device */
-	z80_daisy_irq_state		irq_state;		/* IRQ state callback */
-	z80_daisy_irq_ack		irq_ack;		/* IRQ ack callback */
-	z80_daisy_irq_reti		irq_reti;		/* IRQ reti callback */
-};
-
-
-z80_daisy_state *z80daisy_init(const device_config *cpudevice, const z80_daisy_chain *daisy)
-{
-	astring *tempstring = astring_alloc();
-	z80_daisy_state *head = NULL;
-	z80_daisy_state **tailptr = &head;
-
-	/* create a linked list of devices */
-	for ( ; daisy->devname != NULL; daisy++)
-	{
-		*tailptr = auto_alloc(cpudevice->machine, z80_daisy_state);
-		(*tailptr)->next = NULL;
-		(*tailptr)->device = devtag_get_device(cpudevice->machine, device_inherit_tag(tempstring, cpudevice->tag, daisy->devname));
-		if ((*tailptr)->device == NULL)
-			fatalerror("Unable to locate device '%s'", daisy->devname);
-		(*tailptr)->irq_state = (z80_daisy_irq_state)device_get_info_fct((*tailptr)->device, DEVINFO_FCT_IRQ_STATE);
-		(*tailptr)->irq_ack = (z80_daisy_irq_ack)device_get_info_fct((*tailptr)->device, DEVINFO_FCT_IRQ_ACK);
-		(*tailptr)->irq_reti = (z80_daisy_irq_reti)device_get_info_fct((*tailptr)->device, DEVINFO_FCT_IRQ_RETI);
-		tailptr = &(*tailptr)->next;
-	}
-
-	astring_free(tempstring);
-	return head;
-}
-
-
-void z80daisy_reset(z80_daisy_state *daisy)
+void z80daisy_reset(const struct z80_irq_daisy_chain *daisy)
 {
 	/* loop over all devices and call their reset function */
-	for ( ; daisy != NULL; daisy = daisy->next)
-		device_reset(daisy->device);
+	for ( ; daisy->param != -1; daisy++)
+		if (daisy->reset)
+			(*daisy->reset)(daisy->param);
 }
 
 
-int z80daisy_update_irq_state(z80_daisy_state *daisy)
+int z80daisy_update_irq_state(const struct z80_irq_daisy_chain *daisy)
 {
 	/* loop over all devices; dev[0] is highest priority */
-	for ( ; daisy != NULL; daisy = daisy->next)
+	for ( ; daisy->param != -1; daisy++)
 	{
-		int state = (*daisy->irq_state)(daisy->device);
+		int state = (*daisy->irq_state)(daisy->param);
 
 		/* if this device is asserting the INT line, that's the one we want */
 		if (state & Z80_DAISY_INT)
@@ -73,16 +39,16 @@ int z80daisy_update_irq_state(z80_daisy_state *daisy)
 }
 
 
-int z80daisy_call_ack_device(z80_daisy_state *daisy)
+int z80daisy_call_ack_device(const struct z80_irq_daisy_chain *daisy)
 {
 	/* loop over all devices; dev[0] is the highest priority */
-	for ( ; daisy != NULL; daisy = daisy->next)
+	for ( ; daisy->param != -1; daisy++)
 	{
-		int state = (*daisy->irq_state)(daisy->device);
+		int state = (*daisy->irq_state)(daisy->param);
 
 		/* if this device is asserting the INT line, that's the one we want */
 		if (state & Z80_DAISY_INT)
-			return (*daisy->irq_ack)(daisy->device);
+			return (*daisy->irq_ack)(daisy->param);
 	}
 
 	logerror("z80daisy_call_ack_device: failed to find an device to ack!\n");
@@ -90,17 +56,17 @@ int z80daisy_call_ack_device(z80_daisy_state *daisy)
 }
 
 
-void z80daisy_call_reti_device(z80_daisy_state *daisy)
+void z80daisy_call_reti_device(const struct z80_irq_daisy_chain *daisy)
 {
 	/* loop over all devices; dev[0] is the highest priority */
-	for ( ; daisy != NULL; daisy = daisy->next)
+	for ( ; daisy->param != -1; daisy++)
 	{
-		int state = (*daisy->irq_state)(daisy->device);
+		int state = (*daisy->irq_state)(daisy->param);
 
 		/* if this device is asserting the IEO line, that's the one we want */
 		if (state & Z80_DAISY_IEO)
 		{
-			(*daisy->irq_reti)(daisy->device);
+			(*daisy->irq_reti)(daisy->param);
 			return;
 		}
 	}

@@ -46,7 +46,6 @@
 */
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
 #include "cpu/mips/psx.h"
 #include "includes/psx.h"
 #include "machine/konamigx.h"
@@ -67,7 +66,7 @@ static WRITE32_HANDLER( soundr3k_w )
 		sndto000[ ( offset << 1 ) + 1 ] = data >> 16;
 		if( offset == 3 )
 		{
-			cputag_set_input_line(space->machine, "soundcpu", 1, HOLD_LINE );
+			cpunum_set_input_line(machine, 1, 1, HOLD_LINE );
 		}
 	}
 	if( ACCESSING_BITS_0_15 )
@@ -108,14 +107,14 @@ static NVRAM_HANDLER( konamigq_93C46 )
 {
 	if( read_or_write )
 	{
-		eeprom_save( file );
+		EEPROM_save( file );
 	}
 	else
 	{
-		eeprom_init( machine, &eeprom_interface_93C46 );
+		EEPROM_init( &eeprom_interface_93C46 );
 		if( file )
 		{
-			eeprom_load( file );
+			EEPROM_load( file );
 		}
 		else
 		{
@@ -131,17 +130,22 @@ static NVRAM_HANDLER( konamigq_93C46 )
 				0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
 			};
 
-			eeprom_set_data( def_eeprom, 128 );
+			EEPROM_set_data( def_eeprom, 128 );
 		}
 	}
 }
 
 static WRITE32_HANDLER( eeprom_w )
 {
-	eeprom_write_bit( ( data & 0x01 ) ? 1 : 0 );
-	eeprom_set_clock_line( ( data & 0x04 ) ? ASSERT_LINE : CLEAR_LINE );
-	eeprom_set_cs_line( ( data & 0x02 ) ? CLEAR_LINE : ASSERT_LINE );
-	cputag_set_input_line(space->machine, "soundcpu", INPUT_LINE_RESET, ( data & 0x40 ) ? CLEAR_LINE : ASSERT_LINE );
+	EEPROM_write_bit( ( data & 0x01 ) ? 1 : 0 );
+	EEPROM_set_clock_line( ( data & 0x04 ) ? ASSERT_LINE : CLEAR_LINE );
+	EEPROM_set_cs_line( ( data & 0x02 ) ? CLEAR_LINE : ASSERT_LINE );
+	cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, ( data & 0x40 ) ? CLEAR_LINE : ASSERT_LINE );
+}
+
+static CUSTOM_INPUT( eeprom_bit_r )
+{
+	return EEPROM_read_bit();
 }
 
 /* PCM RAM */
@@ -175,15 +179,15 @@ static ADDRESS_MAP_START( konamigq_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x1f180000, 0x1f180003) AM_WRITE(eeprom_w)
 	AM_RANGE(0x1f198000, 0x1f198003) AM_WRITENOP    		/* cabinet lamps? */
 	AM_RANGE(0x1f1a0000, 0x1f1a0003) AM_WRITENOP    		/* indicates gun trigger */
-	AM_RANGE(0x1f200000, 0x1f200003) AM_READ_PORT("GUNX1")
-	AM_RANGE(0x1f208000, 0x1f208003) AM_READ_PORT("GUNY1")
-	AM_RANGE(0x1f210000, 0x1f210003) AM_READ_PORT("GUNX2")
-	AM_RANGE(0x1f218000, 0x1f218003) AM_READ_PORT("GUNY2")
-	AM_RANGE(0x1f220000, 0x1f220003) AM_READ_PORT("GUNX3")
-	AM_RANGE(0x1f228000, 0x1f228003) AM_READ_PORT("GUNY3")
-	AM_RANGE(0x1f230000, 0x1f230003) AM_READ_PORT("P1_P2")
-	AM_RANGE(0x1f230004, 0x1f230007) AM_READ_PORT("P3_SERVICE")
-	AM_RANGE(0x1f238000, 0x1f238003) AM_READ_PORT("DSW")
+	AM_RANGE(0x1f200000, 0x1f200003) AM_READ(input_port_0_dword_r)
+	AM_RANGE(0x1f208000, 0x1f208003) AM_READ(input_port_1_dword_r)
+	AM_RANGE(0x1f210000, 0x1f210003) AM_READ(input_port_2_dword_r)
+	AM_RANGE(0x1f218000, 0x1f218003) AM_READ(input_port_3_dword_r)
+	AM_RANGE(0x1f220000, 0x1f220003) AM_READ(input_port_4_dword_r)
+	AM_RANGE(0x1f228000, 0x1f228003) AM_READ(input_port_5_dword_r)
+	AM_RANGE(0x1f230000, 0x1f230003) AM_READ(input_port_6_dword_r)
+	AM_RANGE(0x1f230004, 0x1f230007) AM_READ(input_port_7_dword_r)
+	AM_RANGE(0x1f238000, 0x1f238003) AM_READ(input_port_8_dword_r)
 	AM_RANGE(0x1f300000, 0x1f5fffff) AM_READWRITE(pcmram_r, pcmram_w)
 	AM_RANGE(0x1f680000, 0x1f68001f) AM_READWRITE(mb89371_r, mb89371_w)
 	AM_RANGE(0x1f780000, 0x1f780003) AM_WRITENOP /* watchdog? */
@@ -203,7 +207,7 @@ static ADDRESS_MAP_START( konamigq_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x1f801c00, 0x1f801dff) AM_NOP
 	AM_RANGE(0x1f802020, 0x1f802033) AM_RAM /* ?? */
 	AM_RANGE(0x1f802040, 0x1f802043) AM_WRITENOP
-	AM_RANGE(0x1fc00000, 0x1fc7ffff) AM_ROM AM_SHARE(2) AM_REGION("user1", 0) /* bios */
+	AM_RANGE(0x1fc00000, 0x1fc7ffff) AM_ROM AM_SHARE(2) AM_REGION(REGION_USER1, 0) /* bios */
 	AM_RANGE(0x80000000, 0x803fffff) AM_RAM AM_SHARE(1) /* ram mirror */
 	AM_RANGE(0x9fc00000, 0x9fc7ffff) AM_ROM AM_SHARE(2) /* bios mirror */
 	AM_RANGE(0xa0000000, 0xa03fffff) AM_RAM AM_SHARE(1) /* ram mirror */
@@ -220,11 +224,11 @@ static READ16_HANDLER( dual539_r )
 	data = 0;
 	if( ACCESSING_BITS_0_7 )
 	{
-		data |= k054539_r( devtag_get_device(space->machine, "konami2"), offset );
+		data |= K054539_1_r( machine, offset );
 	}
 	if( ACCESSING_BITS_8_15 )
 	{
-		data |= k054539_r( devtag_get_device(space->machine, "konami1"), offset ) << 8;
+		data |= K054539_0_r( machine, offset ) << 8;
 	}
 	return data;
 }
@@ -233,11 +237,11 @@ static WRITE16_HANDLER( dual539_w )
 {
 	if( ACCESSING_BITS_0_7 )
 	{
-		k054539_w( devtag_get_device(space->machine, "konami2"), offset, data );
+		K054539_1_w( machine, offset, data );
 	}
 	if( ACCESSING_BITS_8_15 )
 	{
-		k054539_w( devtag_get_device(space->machine, "konami1"), offset, data >> 8 );
+		K054539_0_w( machine, offset, data >> 8 );
 	}
 }
 
@@ -251,47 +255,35 @@ static WRITE16_HANDLER( sndcomm68k_w )
 	sndtor3k[ offset ] = data;
 }
 
-static READ16_HANDLER(tms57002_data_word_r)
-{
-	return 0;
-}
-
-static WRITE16_HANDLER(tms57002_data_word_w)
-{
-}
-
-static READ16_HANDLER(tms57002_status_word_r)
-{
-	return 0;
-}
-
-static WRITE16_HANDLER(tms57002_control_word_w)
-{
-}
-
 /* 68000 memory handling */
-static ADDRESS_MAP_START( konamigq_sound_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x07ffff) AM_ROM
-	AM_RANGE(0x100000, 0x10ffff) AM_RAM
-	AM_RANGE(0x200000, 0x2004ff) AM_READWRITE(dual539_r,dual539_w)
-	AM_RANGE(0x300000, 0x300001) AM_READWRITE(tms57002_data_word_r,tms57002_data_word_w)
-	AM_RANGE(0x400000, 0x40000f) AM_WRITE(sndcomm68k_w)
+static ADDRESS_MAP_START( sndreadmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x07ffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x100000, 0x10ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0x200000, 0x2004ff) AM_READ(dual539_r)
+	AM_RANGE(0x300000, 0x300001) AM_READ(tms57002_data_word_r)
 	AM_RANGE(0x400010, 0x40001f) AM_READ(sndcomm68k_r)
-	AM_RANGE(0x500000, 0x500001) AM_READWRITE(tms57002_status_word_r,tms57002_control_word_w)
-	AM_RANGE(0x580000, 0x580001) AM_WRITENOP /* ?? */
+	AM_RANGE(0x500000, 0x500001) AM_READ(tms57002_status_word_r)
 ADDRESS_MAP_END
 
+static ADDRESS_MAP_START( sndwritemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x100000, 0x10ffff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x200000, 0x2004ff) AM_WRITE(dual539_w)
+	AM_RANGE(0x300000, 0x300001) AM_WRITE(tms57002_data_word_w)
+	AM_RANGE(0x400000, 0x40000f) AM_WRITE(sndcomm68k_w)
+	AM_RANGE(0x500000, 0x500001) AM_WRITE(tms57002_control_word_w)
+	AM_RANGE(0x580000, 0x580001) AM_WRITE(SMH_NOP) /* ?? */
+ADDRESS_MAP_END
 
-static const k054539_interface k054539_config =
+static const struct K054539interface k054539_interface =
 {
-	"shared"
+	REGION_SOUND1
 };
 
 /* SCSI */
 
 static UINT8 sector_buffer[ 512 ];
 
-static void scsi_dma_read( running_machine *machine, UINT32 n_address, INT32 n_size )
+static void scsi_dma_read( UINT32 n_address, INT32 n_size )
 {
 	int i;
 	int n_this;
@@ -324,20 +316,20 @@ static void scsi_dma_read( running_machine *machine, UINT32 n_address, INT32 n_s
 	}
 }
 
-static void scsi_dma_write( running_machine *machine, UINT32 n_address, INT32 n_size )
+static void scsi_dma_write( UINT32 n_address, INT32 n_size )
 {
 }
 
-static void scsi_irq(running_machine *machine)
+static void scsi_irq(void)
 {
-	psx_irq_set(machine, 0x400);
+	psx_irq_set(0x400);
 }
 
 static const SCSIConfigTable dev_table =
 {
 	1, /* 1 SCSI device */
 	{
-		{ SCSI_ID_0, "disk", SCSI_DEVICE_HARDDISK } /* SCSI ID 0, using CHD 0, and it's a HDD */
+		{ SCSI_ID_0, 0, SCSI_DEVICE_HARDDISK } /* SCSI ID 0, using CHD 0, and it's a HDD */
 	}
 };
 
@@ -351,7 +343,7 @@ static DRIVER_INIT( konamigq )
 {
 	psx_driver_init(machine);
 
-	m_p_n_pcmram = memory_region( machine, "shared" ) + 0x80000;
+	m_p_n_pcmram = memory_region( REGION_SOUND1 ) + 0x80000;
 }
 
 static void konamigq_exit(running_machine *machine)
@@ -362,30 +354,32 @@ static void konamigq_exit(running_machine *machine)
 static MACHINE_START( konamigq )
 {
 	/* init the scsi controller and hook up it's DMA */
-	am53cf96_init(machine, &scsi_intf);
+	am53cf96_init(&scsi_intf);
 	add_exit_callback(machine, konamigq_exit);
 	psx_dma_install_read_handler(5, scsi_dma_read);
 	psx_dma_install_write_handler(5, scsi_dma_write);
 
-	state_save_register_global_pointer(machine, m_p_n_pcmram, 0x380000);
-	state_save_register_global_array(machine, sndto000);
-	state_save_register_global_array(machine, sndtor3k);
-	state_save_register_global_array(machine, sector_buffer);
+	state_save_register_global_pointer(m_p_n_pcmram, 0x380000);
+	state_save_register_global_array(sndto000);
+	state_save_register_global_array(sndtor3k);
+	state_save_register_global_array(sector_buffer);
 }
 
 static MACHINE_RESET( konamigq )
 {
-	psx_machine_init(machine);
+	psx_machine_init();
+	tms57002_init();
 }
 
 static MACHINE_DRIVER_START( konamigq )
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu",  PSXCPU, XTAL_67_7376MHz )
-	MDRV_CPU_PROGRAM_MAP( konamigq_map)
-	MDRV_CPU_VBLANK_INT("screen", psx_vblank)
+	MDRV_CPU_ADD( PSXCPU, XTAL_67_7376MHz )
+	MDRV_CPU_PROGRAM_MAP( konamigq_map, 0 )
+	MDRV_CPU_VBLANK_INT("main", psx_vblank)
 
-	MDRV_CPU_ADD( "soundcpu", M68000, 8000000 )
-	MDRV_CPU_PROGRAM_MAP( konamigq_sound_map)
+	MDRV_CPU_ADD_TAG( "sound", M68000, 8000000 )
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP( sndreadmem, sndwritemem )
 	MDRV_CPU_PERIODIC_INT( irq2_line_hold, 480 )
 
 	MDRV_MACHINE_START( konamigq )
@@ -393,7 +387,7 @@ static MACHINE_DRIVER_START( konamigq )
 	MDRV_NVRAM_HANDLER( konamigq_93C46 )
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE( 60 )
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC( 0 ))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -407,39 +401,46 @@ static MACHINE_DRIVER_START( konamigq )
 	MDRV_VIDEO_UPDATE( psx )
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("konami1", K054539, 48000)
-	MDRV_SOUND_CONFIG(k054539_config)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(K054539, 48000)
+	MDRV_SOUND_CONFIG(k054539_interface)
+	MDRV_SOUND_ROUTE(0, "left", 1.0)
+	MDRV_SOUND_ROUTE(1, "right", 1.0)
 
-	MDRV_SOUND_ADD("konami2", K054539, 48000)
-	MDRV_SOUND_CONFIG(k054539_config)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(K054539, 48000)
+	MDRV_SOUND_CONFIG(k054539_interface)
+	MDRV_SOUND_ROUTE(0, "left", 1.0)
+	MDRV_SOUND_ROUTE(1, "right", 1.0)
 MACHINE_DRIVER_END
 
 static INPUT_PORTS_START( konamigq )
-	PORT_START("GUNX1")
+	/* IN 0 */
+	PORT_START
 	PORT_BIT( 0x01ff, 0x011d, IPT_LIGHTGUN_X ) PORT_CROSSHAIR(X, 1.0, 0.0, 0) PORT_MINMAX( 0x007d, 0x01bc ) PORT_SENSITIVITY(25) PORT_KEYDELTA(15) PORT_PLAYER(1)
 
-	PORT_START("GUNY1")
+	/* IN 1 */
+	PORT_START
 	PORT_BIT( 0x00ff, 0x0078, IPT_LIGHTGUN_Y ) PORT_CROSSHAIR(Y, 1.0, 0.0, 0) PORT_MINMAX( 0x0000, 0x00ef ) PORT_SENSITIVITY(25) PORT_KEYDELTA(15) PORT_PLAYER(1)
 
-	PORT_START("GUNX2")
+	/* IN 2 */
+	PORT_START
 	PORT_BIT( 0x01ff, 0x011d, IPT_LIGHTGUN_X ) PORT_CROSSHAIR(X, 1.0, 0.0, 0) PORT_MINMAX( 0x007d, 0x01bc ) PORT_SENSITIVITY(25) PORT_KEYDELTA(15) PORT_PLAYER(2)
 
-	PORT_START("GUNY2")
+	/* IN 3 */
+	PORT_START
 	PORT_BIT( 0x00ff, 0x0078, IPT_LIGHTGUN_Y ) PORT_CROSSHAIR(Y, 1.0, 0.0, 0) PORT_MINMAX( 0x0000, 0x00ef ) PORT_SENSITIVITY(25) PORT_KEYDELTA(15) PORT_PLAYER(2)
 
-	PORT_START("GUNX3")
+	/* IN 4 */
+	PORT_START
 	PORT_BIT( 0x01ff, 0x011d, IPT_LIGHTGUN_X ) PORT_CROSSHAIR(X, 1.0, 0.0, 0) PORT_MINMAX( 0x007d, 0x01bc ) PORT_SENSITIVITY(25) PORT_KEYDELTA(15) PORT_PLAYER(3)
 
-	PORT_START("GUNY3")
+	/* IN 5 */
+	PORT_START
 	PORT_BIT( 0x00ff, 0x0078, IPT_LIGHTGUN_Y ) PORT_CROSSHAIR(Y, 1.0, 0.0, 0) PORT_MINMAX( 0x0000, 0x00ef ) PORT_SENSITIVITY(25) PORT_KEYDELTA(15) PORT_PLAYER(3)
 
-	PORT_START("P1_P2")
+	/* IN 6 */
+	PORT_START
 	PORT_BIT( 0x000001, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x000002, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x000004, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -457,7 +458,8 @@ static INPUT_PORTS_START( konamigq )
 	PORT_BIT( 0x400000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x800000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("P3_SERVICE")
+	/* IN 7 */
+	PORT_START
 	PORT_BIT( 0x000001, IP_ACTIVE_LOW, IPT_COIN3 )
 	PORT_BIT( 0x000002, IP_ACTIVE_LOW, IPT_START3 )
 	PORT_BIT( 0x000004, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -475,7 +477,8 @@ static INPUT_PORTS_START( konamigq )
 	PORT_BIT( 0x400000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x800000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("DSW")
+	/* IN 8 */
+	PORT_START
 	PORT_DIPNAME( 0x00000001, 0x01, DEF_STR( Stereo ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Stereo ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Mono ) )
@@ -496,21 +499,21 @@ static INPUT_PORTS_START( konamigq )
 	PORT_DIPSETTING(    0x00, "Independent" )
 	PORT_BIT( 0x00000040, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x00000080, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x00010000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM( eeprom_bit_r, NULL )
+	PORT_BIT( 0x00010000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM( eeprom_bit_r, 0 )
 INPUT_PORTS_END
 
 ROM_START( cryptklr )
-	ROM_REGION( 0x80000, "soundcpu", 0 ) /* 68000 sound program */
+	ROM_REGION( 0x80000, REGION_CPU2, 0 ) /* 68000 sound program */
 	ROM_LOAD16_WORD_SWAP( "420a01.2g", 0x000000, 0x080000, CRC(84fc2613) SHA1(e06f4284614d33c76529eb43b168d095200a9eac) )
 
-	ROM_REGION( 0x400000, "shared", 0 )
+	ROM_REGION( 0x400000, REGION_SOUND1, 0 )
 	ROM_LOAD( "420a02.3m",    0x000000, 0x080000, CRC(2169c3c4) SHA1(6d525f10385791e19eb1897d18f0bab319640162) )
 
-	ROM_REGION32_LE( 0x080000, "user1", 0 ) /* bios */
+	ROM_REGION32_LE( 0x080000, REGION_USER1, 0 ) /* bios */
 	ROM_LOAD( "420b03.27p",   0x0000000, 0x080000, CRC(aab391b1) SHA1(bf9dc7c0c8168c22a4be266fe6a66d3738df916b) )
 
-	DISK_REGION( "disk" )
-	DISK_IMAGE( "420uaa04", 0, SHA1(67cb1418fc0de2a89fc61847dc9efb9f1bebb347) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "420uaa04", 0, MD5(179464886f58a2e14b284e3813227a86) SHA1(18fe867c44982bacf0d3ff8453487cd06425a6b7) )
 ROM_END
 
 GAME( 1995, cryptklr, 0, konamigq, konamigq, konamigq, ROT0, "Konami", "Crypt Killer (GQ420 UAA)", GAME_IMPERFECT_GRAPHICS )

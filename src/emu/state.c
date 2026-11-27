@@ -11,20 +11,18 @@
 
     Save state file format:
 
-    00..07  'MAMESAVE'
-    08      Format version (this is format 2)
-    09      Flags
-    0A..1B  Game name padded with \0
-    1C..1F  Signature
-    20..end Save game data (compressed)
-
-    Data is always written as native-endian.
-    Data is converted from the endiannness it was written upon load.
+     0.. 7  'MAMESAVE"
+     8      Format version (this is format 1)
+     9      Flags
+     a..13  Game name padded with \0
+    14..17  Signature
+    18..end Save game data
 
 ***************************************************************************/
 
 #include "driver.h"
 #include "astring.h"
+#include "deprecat.h"
 #include <zlib.h>
 
 
@@ -43,8 +41,9 @@
     CONSTANTS
 ***************************************************************************/
 
-#define SAVE_VERSION		2
-#define HEADER_SIZE			32
+#define SAVE_VERSION		1
+
+#define TAG_STACK_SIZE		4
 
 /* Available flags */
 enum
@@ -58,46 +57,30 @@ enum
     TYPE DEFINITIONS
 ***************************************************************************/
 
-typedef struct _state_entry state_entry;
-struct _state_entry
+typedef struct _ss_entry ss_entry;
+struct _ss_entry
 {
-	state_entry *		next;				/* pointer to next entry */
-	running_machine *	machine;			/* pointer back to the owning machine */
-	void *				data;				/* pointer to the memory to save/restore */
-	astring *			name;				/* full name */
-	UINT8				typesize;			/* size of the raw data type */
-	UINT32				typecount;			/* number of items */
-	UINT32				offset;				/* offset within the final structure */
+	ss_entry *		next;				/* pointer to next entry */
+	void *			data;				/* pointer to the memory to save/restore */
+	astring *		name;				/* full name */
+	UINT8			typesize;			/* size of the raw data type */
+	UINT32			typecount;			/* number of items */
+	int				tag;				/* saving tag */
+	UINT32			offset;				/* offset within the final structure */
 };
 
 
-typedef struct _state_callback state_callback;
-struct _state_callback
+typedef struct _ss_func ss_func;
+struct _ss_func
 {
-	state_callback *	next;				/* pointer to next entry */
-	running_machine *	machine;			/* pointer back to the owning machine */
-	void *				param;				/* function parameter */
+	ss_func *		next;				/* pointer to next entry */
 	union
 	{
-		state_presave_func presave;			/* presave callback */
-		state_postload_func postload;		/* postload callback */
-	} func;									/* function pointers */
-};
-
-
-/* In mame.h: typedef struct _state_private state_private; */
-struct _state_private
-{
-	UINT8				reg_allowed;		/* are registrations allowed? */
-	int					illegal_regs;		/* number of illegal registrations */
-
-	state_entry *		entrylist;			/* list of live entries */
-	state_callback *	prefunclist;		/* presave function list */
-	state_callback *	postfunclist;		/* postsave function list */
-
-	UINT8 *				ioarray;			/* array where we accumulate all the data */
-	UINT32				ioarraysize;		/* size of the array */
-	mame_file *			iofile;				/* file currently in use */
+		state_presave_func presave;		/* presave callback */
+		state_postload_func postload;	/* postload callback */
+	} func;								/* function pointers */
+	void *			param;				/* function parameter */
+	int				tag;				/* saving tag */
 };
 
 
@@ -105,6 +88,20 @@ struct _state_private
 /***************************************************************************
     GLOBAL VARIABLES
 ***************************************************************************/
+
+static int ss_illegal_regs;
+static ss_entry *ss_registry;
+static ss_func *ss_prefunc_reg;
+static ss_func *ss_postfunc_reg;
+
+static int ss_tag_stack[TAG_STACK_SIZE];
+static int ss_tag_stack_index;
+static int ss_current_tag;
+static UINT8 ss_registration_allowed;
+
+static UINT8 *ss_dump_array;
+static mame_file *ss_dump_file;
+static UINT32 ss_dump_size;
 
 #ifdef MESS
 static const char ss_magic_num[8] = { 'M', 'E', 'S', 'S', 'S', 'A', 'V', 'E' };
@@ -115,42 +112,14 @@ static const char ss_magic_num[8] = { 'M', 'A', 'M', 'E', 'S', 'A', 'V', 'E' };
 
 
 /***************************************************************************
-    INLINE FUNCTIONS
+    FUNCTION PROTOTYPES
 ***************************************************************************/
 
-/*-------------------------------------------------
-    flip_data - reverse the endianness of a
-    block of  data
--------------------------------------------------*/
+static void ss_c2(UINT8 *, UINT32);
+static void ss_c4(UINT8 *, UINT32);
+static void ss_c8(UINT8 *, UINT32);
 
-INLINE void flip_data(state_entry *entry)
-{
-	UINT16 *data16;
-	UINT32 *data32;
-	UINT64 *data64;
-	int count;
-
-	switch (entry->typesize)
-	{
-		case 2:
-			data16 = (UINT16 *)entry->data;
-			for (count = 0; count < entry->typecount; count++)
-				data16[count] = FLIPENDIAN_INT16(data16[count]);
-			break;
-
-		case 4:
-			data32 = (UINT32 *)entry->data;
-			for (count = 0; count < entry->typecount; count++)
-				data32[count] = FLIPENDIAN_INT32(data32[count]);
-			break;
-
-		case 8:
-			data64 = (UINT64 *)entry->data;
-			for (count = 0; count < entry->typecount; count++)
-				data64[count] = FLIPENDIAN_INT64(data64[count]);
-			break;
-	}
-}
+static void (*const ss_conv[])(UINT8 *, UINT32) = { 0, 0, ss_c2, 0, ss_c4, 0, 0, 0, ss_c8 };
 
 
 
@@ -165,24 +134,59 @@ INLINE void flip_data(state_entry *entry)
 
 void state_init(running_machine *machine)
 {
-	machine->state_data = auto_alloc_clear(machine, state_private);
+	ss_illegal_regs = 0;
+	ss_current_tag = 0;
+	ss_tag_stack_index = 0;
+	ss_registration_allowed = FALSE;
+}
+
+
+
+/***************************************************************************
+    TAGGING
+***************************************************************************/
+
+/*-------------------------------------------------
+    state_save_push_tag - push the current tag
+    onto the stack and set a new tag
+-------------------------------------------------*/
+
+void state_save_push_tag(int tag)
+{
+	if (ss_tag_stack_index == TAG_STACK_SIZE - 1)
+		fatalerror("state_save tag stack overflow");
+	ss_tag_stack[ss_tag_stack_index++] = ss_current_tag;
+	ss_current_tag = tag;
 }
 
 
 /*-------------------------------------------------
-    state_save_get_reg_count - return the number
-    of total registrations so far
+    state_save_pop_tag - pop the tag from the top
+    of the stack
 -------------------------------------------------*/
 
-int state_save_get_reg_count(running_machine *machine)
+void state_save_pop_tag(void)
 {
-	state_private *global = machine->state_data;
-	state_entry *entry;
+	if (ss_tag_stack_index == 0)
+		fatalerror("state_save tag stack underflow");
+	ss_current_tag = ss_tag_stack[--ss_tag_stack_index];
+}
+
+
+/*-------------------------------------------------
+    state_save_get_reg_count - count the number of
+    registered entries on the current tag
+-------------------------------------------------*/
+
+int state_save_get_reg_count(void)
+{
+	ss_entry *entry;
 	int count = 0;
 
-	/* count entries */
-	for (entry = global->entrylist; entry != NULL; entry = entry->next)
-		count++;
+	/* iterate over entries with matching tags */
+	for (entry = ss_registry; entry; entry = entry->next)
+		if (entry->tag == ss_current_tag)
+			count++;
 
 	return count;
 }
@@ -198,12 +202,10 @@ int state_save_get_reg_count(running_machine *machine)
     registrations to happen
 -------------------------------------------------*/
 
-void state_save_allow_registration(running_machine *machine, int allowed)
+void state_save_allow_registration(int allowed)
 {
 	/* allow/deny registration */
-	machine->state_data->reg_allowed = allowed;
-	if (!allowed)
-		state_save_dump_registry(machine);
+	ss_registration_allowed = allowed;
 }
 
 
@@ -212,9 +214,9 @@ void state_save_allow_registration(running_machine *machine, int allowed)
     whether or not registrations are allowed
 -------------------------------------------------*/
 
-int state_save_registration_allowed(running_machine *machine)
+int state_save_registration_allowed(void)
 {
-	return machine->state_data->reg_allowed;
+	return ss_registration_allowed;
 }
 
 
@@ -223,56 +225,53 @@ int state_save_registration_allowed(running_machine *machine)
     array of data in memory
 -------------------------------------------------*/
 
-void state_save_register_memory(running_machine *machine, const char *module, const char *tag, UINT32 index, const char *name, void *val, UINT32 valsize, UINT32 valcount)
+void state_save_register_memory(const char *module, UINT32 instance, const char *name, void *val, UINT32 valsize, UINT32 valcount)
 {
-	state_private *global = machine->state_data;
-	state_entry **entryptr, *next;
+	ss_entry **entry, *next;
 	astring *totalname;
 
 	assert(valsize == 1 || valsize == 2 || valsize == 4 || valsize == 8);
 
 	/* check for invalid timing */
-	if (!global->reg_allowed)
+	if (!ss_registration_allowed)
 	{
-		logerror("Attempt to register save state entry after state registration is closed! module %s tag %s name %s\n",module, tag, name);
-		if (machine->gamedrv->flags & GAME_SUPPORTS_SAVE)
-			fatalerror("Attempt to register save state entry after state registration is closed! module %s tag %s name %s\n", module, tag, name);
-		global->illegal_regs++;
+		logerror("Attempt to register save state entry after state registration is closed! module %s name %s\n",module,name);
+		if (Machine->gamedrv->flags & GAME_SUPPORTS_SAVE)
+			fatalerror("Attempt to register save state entry after state registration is closed! module %s name %s\n",module,name);
+		ss_illegal_regs++;
 		return;
 	}
 
 	/* create the full name */
 	totalname = astring_alloc();
-	if (tag != NULL)
-		astring_printf(totalname, "%s/%s/%X/%s", module, tag, index, name);
-	else
-		astring_printf(totalname, "%s/%X/%s", module, index, name);
+	astring_printf(totalname, "%X/%s/%X/%s", ss_current_tag, module, instance, name);
 
 	/* look for duplicates and an entry to insert in front of */
-	for (entryptr = &global->entrylist; *entryptr != NULL; entryptr = &(*entryptr)->next)
+	for (entry = &ss_registry; *entry; entry = &(*entry)->next)
 	{
 		/* stop if the next guy's string is greater than ours */
-		int cmpval = astring_cmp((*entryptr)->name, totalname);
+		int cmpval = astring_cmp((*entry)->name, totalname);
 		if (cmpval > 0)
 			break;
 
 		/* error if we are equal */
-		if (cmpval == 0)
-			fatalerror("Duplicate save state registration entry (%s)", astring_c(totalname));
+		if ((*entry)->tag == ss_current_tag && cmpval == 0)
+			fatalerror("Duplicate save state registration entry (%d, %s)", ss_current_tag, astring_c(totalname));
 	}
 
 	/* didn't find one; allocate a new one */
-	next = *entryptr;
-	*entryptr = alloc_clear_or_die(state_entry);
+	next = *entry;
+	*entry = malloc_or_die(sizeof(**entry));
+	memset(*entry, 0, sizeof(**entry));
 
 	/* fill in the rest */
-	(*entryptr)->next      = next;
-	(*entryptr)->machine   = machine;
-	(*entryptr)->data      = val;
-	(*entryptr)->name      = totalname;
-	(*entryptr)->typesize  = valsize;
-	(*entryptr)->typecount = valcount;
-	restrack_register_object(OBJTYPE_STATEREG, *entryptr, 0, __FILE__, __LINE__);
+	(*entry)->next      = next;
+	(*entry)->data      = val;
+	(*entry)->name      = totalname;
+	(*entry)->typesize  = valsize;
+	(*entry)->typecount = valcount;
+	(*entry)->tag       = ss_current_tag;
+	restrack_register_object(OBJTYPE_STATEREG, *entry, 0, __FILE__, __LINE__);
 }
 
 
@@ -281,9 +280,9 @@ void state_save_register_memory(running_machine *machine, const char *module, co
     bitmap to be saved
 -------------------------------------------------*/
 
-void state_save_register_bitmap(running_machine *machine, const char *module, const char *tag, UINT32 index, const char *name, bitmap_t *val)
+void state_save_register_bitmap(const char *module, UINT32 instance, const char *name, bitmap_t *val)
 {
-	state_save_register_memory(machine, module, tag, index, name, val->base, val->bpp / 8, val->rowpixels * val->height);
+	state_save_register_memory(module, instance, name, val->base, val->bpp / 8, val->rowpixels * val->height);
 }
 
 
@@ -299,27 +298,26 @@ void state_save_register_bitmap(running_machine *machine, const char *module, co
 
 void state_save_register_presave(running_machine *machine, state_presave_func func, void *param)
 {
-	state_private *global = machine->state_data;
-	state_callback **cbptr;
+	ss_func **cur;
 
 	/* check for invalid timing */
-	if (!global->reg_allowed)
+	if (!ss_registration_allowed)
 		fatalerror("Attempt to register callback function after state registration is closed!");
 
 	/* scan for duplicates and push through to the end */
-	for (cbptr = &global->prefunclist; *cbptr != NULL; cbptr = &(*cbptr)->next)
-		if ((*cbptr)->func.presave == func && (*cbptr)->param == param)
-			fatalerror("Duplicate save state function (%p, %p)", param, func);
+	for (cur = &ss_prefunc_reg; *cur; cur = &(*cur)->next)
+		if ((*cur)->func.presave == func && (*cur)->param == param && (*cur)->tag == ss_current_tag)
+			fatalerror("Duplicate save state function (%d, %p, %p)", ss_current_tag, param, func);
 
 	/* allocate a new entry */
-	*cbptr = alloc_or_die(state_callback);
+	*cur = malloc_or_die(sizeof(ss_func));
 
 	/* fill it in */
-	(*cbptr)->next         = NULL;
-	(*cbptr)->machine      = machine;
-	(*cbptr)->func.presave = func;
-	(*cbptr)->param        = param;
-	restrack_register_object(OBJTYPE_STATEREG, *cbptr, 1, __FILE__, __LINE__);
+	(*cur)->next         = NULL;
+	(*cur)->func.presave = func;
+	(*cur)->param        = param;
+	(*cur)->tag          = ss_current_tag;
+	restrack_register_object(OBJTYPE_STATEREG, *cur, 1, __FILE__, __LINE__);
 }
 
 
@@ -330,27 +328,26 @@ void state_save_register_presave(running_machine *machine, state_presave_func fu
 
 void state_save_register_postload(running_machine *machine, state_postload_func func, void *param)
 {
-	state_private *global = machine->state_data;
-	state_callback **cbptr;
+	ss_func **cur;
 
 	/* check for invalid timing */
-	if (!global->reg_allowed)
+	if (!ss_registration_allowed)
 		fatalerror("Attempt to register callback function after state registration is closed!");
 
 	/* scan for duplicates and push through to the end */
-	for (cbptr = &global->postfunclist; *cbptr != NULL; cbptr = &(*cbptr)->next)
-		if ((*cbptr)->func.postload == func && (*cbptr)->param == param)
-			fatalerror("Duplicate save state function (%p, %p)", param, func);
+	for (cur = &ss_postfunc_reg; *cur; cur = &(*cur)->next)
+		if ((*cur)->func.postload == func && (*cur)->param == param && (*cur)->tag == ss_current_tag)
+			fatalerror("Duplicate save state function (%d, %p, %p)", ss_current_tag, param, func);
 
 	/* allocate a new entry */
-	*cbptr = alloc_or_die(state_callback);
+	*cur = malloc_or_die(sizeof(ss_func));
 
 	/* fill it in */
-	(*cbptr)->next          = NULL;
-	(*cbptr)->machine       = machine;
-	(*cbptr)->func.postload = func;
-	(*cbptr)->param         = param;
-	restrack_register_object(OBJTYPE_STATEREG, *cbptr, 2, __FILE__, __LINE__);
+	(*cur)->next          = NULL;
+	(*cur)->func.postload = func;
+	(*cur)->param         = param;
+	(*cur)->tag           = ss_current_tag;
+	restrack_register_object(OBJTYPE_STATEREG, *cur, 2, __FILE__, __LINE__);
 }
 
 
@@ -364,21 +361,28 @@ void state_save_register_postload(running_machine *machine, state_postload_func 
     to the current resource tag
 -------------------------------------------------*/
 
-static void func_free(state_callback **rootptr, void *ptr)
+static void func_free(ss_func **root, void *ptr)
 {
-	state_callback **cbptr;
+	ss_func **func;
 
 	/* iterate over the function list */
-	for (cbptr = rootptr; *cbptr != NULL; cbptr = &(*cbptr)->next)
-		if (*cbptr == ptr)
+	for (func = root; *func; )
+	{
+		/* if this entry matches, free it */
+		if (*func == ptr)
 		{
-			state_callback *cb = *cbptr;
+			ss_func *func_to_free = *func;
 
 			/* de-link us from the list and free our memory */
-			*cbptr = (*cbptr)->next;
-			free(cb);
+			*func = (*func)->next;
+			free(func_to_free);
 			break;
 		}
+
+		/* otherwise, advance */
+		else
+			func = &(*func)->next;
+	}
 }
 
 
@@ -390,45 +394,90 @@ static void func_free(state_callback **rootptr, void *ptr)
 
 void state_destructor(void *ptr, size_t size)
 {
-	state_private *global = NULL;
-
 	/* size of 0 means an entry */
 	if (size == 0)
 	{
-		state_entry **entryptr;
+		ss_entry **entry;
 
 		/* iterate over entries */
-		global = ((state_entry *)ptr)->machine->state_data;
-		for (entryptr = &global->entrylist; *entryptr != NULL; entryptr = &(*entryptr)->next)
-			if (*entryptr == ptr)
+		for (entry = &ss_registry; *entry; )
+		{
+			/* if this entry matches, free it */
+			if (*entry == ptr)
 			{
-				state_entry *entry = *entryptr;
+				ss_entry *entry_to_free = *entry;
 
 				/* de-link us from the list and free our memory */
-				*entryptr = (*entryptr)->next;
-				astring_free(entry->name);
-				free(entry);
+				*entry = (*entry)->next;
+				astring_free(entry_to_free->name);
+				free(entry_to_free);
 				break;
 			}
+
+			/* if not a match, move on */
+			else
+				entry = &(*entry)->next;
+		}
 	}
 
 	/* size of 1 means a pre function */
 	else if (size == 1)
-	{
-		global = ((state_callback *)ptr)->machine->state_data;
-		func_free(&global->prefunclist, ptr);
-	}
+		func_free(&ss_prefunc_reg, ptr);
 
 	/* size of 2 means a post function */
 	else if (size == 2)
-	{
-		global = ((state_callback *)ptr)->machine->state_data;
-		func_free(&global->postfunclist, ptr);
-	}
+		func_free(&ss_postfunc_reg, ptr);
 
 	/* if we're clear of all registrations, reset the invalid counter */
-	if (global != NULL && global->entrylist == NULL && global->prefunclist == NULL && global->postfunclist == NULL)
-		global->illegal_regs = 0;
+	if (ss_registry == NULL && ss_prefunc_reg == NULL && ss_postfunc_reg == NULL)
+		ss_illegal_regs = 0;
+}
+
+
+
+/***************************************************************************
+    ENDIAN CONVERSION
+***************************************************************************/
+
+/*-------------------------------------------------
+    ss_c2 - byte swap an array of 16-bit data
+-------------------------------------------------*/
+
+static void ss_c2(UINT8 *data, UINT32 size)
+{
+	UINT16 *convert = (UINT16 *)data;
+	unsigned i;
+
+	for (i = 0; i < size; i++)
+		convert[i] = FLIPENDIAN_INT16(convert[i]);
+}
+
+
+/*-------------------------------------------------
+    ss_c4 - byte swap an array of 32-bit data
+-------------------------------------------------*/
+
+static void ss_c4(UINT8 *data, UINT32 size)
+{
+	UINT32 *convert = (UINT32 *)data;
+	unsigned i;
+
+	for (i = 0; i < size; i++)
+		convert[i] = FLIPENDIAN_INT32(convert[i]);
+}
+
+
+/*-------------------------------------------------
+    ss_c8 - byte swap an array of 64-bit data
+-------------------------------------------------*/
+
+static void ss_c8(UINT8 *data, UINT32 size)
+{
+	UINT64 *convert = (UINT64 *)data;
+	unsigned i;
+
+	for (i = 0; i < size; i++)
+		convert[i] = FLIPENDIAN_INT64(convert[i]);
 }
 
 
@@ -438,18 +487,43 @@ void state_destructor(void *ptr, size_t size)
 ***************************************************************************/
 
 /*-------------------------------------------------
+    compute_size_and_offsets - compute the total
+    size and offsets of each individual item
+-------------------------------------------------*/
+
+static int compute_size_and_offsets(void)
+{
+	ss_entry *entry;
+	int total_size;
+
+	/* start with the header size */
+	total_size = 0x18;
+
+	/* iterate over entries */
+	for (entry = ss_registry; entry; entry = entry->next)
+	{
+		/* note the offset and accumulate a total size */
+		entry->offset = total_size;
+		total_size += entry->typesize * entry->typecount;
+	}
+
+	/* return the total size */
+	return total_size;
+}
+
+
+/*-------------------------------------------------
     get_signature - compute the signature, which
     is a CRC over the structure of the data
 -------------------------------------------------*/
 
-static UINT32 get_signature(running_machine *machine)
+static UINT32 get_signature(void)
 {
-	state_private *global = machine->state_data;
-	state_entry *entry;
+	ss_entry *entry;
 	UINT32 crc = 0;
 
 	/* iterate over entries */
-	for (entry = global->entrylist; entry != NULL; entry = entry->next)
+	for (entry = ss_registry; entry; entry = entry->next)
 	{
 		UINT32 temp[2];
 
@@ -459,7 +533,7 @@ static UINT32 get_signature(running_machine *machine)
 		/* add the type and size to the CRC */
 		temp[0] = LITTLE_ENDIANIZE_INT32(entry->typecount);
 		temp[1] = LITTLE_ENDIANIZE_INT32(entry->typesize);
-		crc = crc32(crc, (UINT8 *)&temp[0], sizeof(temp));
+		crc = crc32(crc, (UINT8 *)&temp[0], 8);
 	}
 
 	return crc;
@@ -468,7 +542,7 @@ static UINT32 get_signature(running_machine *machine)
 
 
 /***************************************************************************
-    SAVE STATE FILE PROCESSING
+    STATE FILE VALIDATION
 ***************************************************************************/
 
 /*-------------------------------------------------
@@ -476,45 +550,46 @@ static UINT32 get_signature(running_machine *machine)
     header
 -------------------------------------------------*/
 
-static state_save_error validate_header(const UINT8 *header, const char *gamename, UINT32 signature,
+static int validate_header(const UINT8 *header, const char *gamename, UINT32 signature,
 	void (CLIB_DECL *errormsg)(const char *fmt, ...), const char *error_prefix)
 {
 	/* check magic number */
 	if (memcmp(header, ss_magic_num, 8))
 	{
-		if (errormsg != NULL)
-			(*errormsg)("%sThis is not a " APPNAME " save file", error_prefix);
-		return STATERR_INVALID_HEADER;
+		if (errormsg)
+			errormsg("%sThis is not a " APPNAME " save file", error_prefix);
+		return -1;
 	}
 
 	/* check save state version */
 	if (header[8] != SAVE_VERSION)
 	{
-		if (errormsg != NULL)
-			(*errormsg)("%sWrong version in save file (version %d, expected %d)", error_prefix, header[8], SAVE_VERSION);
-		return STATERR_INVALID_HEADER;
+		if (errormsg)
+			errormsg("%sWrong version in save file (%d, 1 expected)", error_prefix, header[8]);
+		return -1;
 	}
 
 	/* check gamename, if we were asked to */
-	if (gamename != NULL && strncmp(gamename, (const char *)&header[0x0a], 0x1c - 0x0a))
+	if (gamename && strcmp(gamename, (const char *)&header[10]))
 	{
-		if (errormsg != NULL)
-			(*errormsg)("%s'File is not a valid savestate file for game '%s'.", error_prefix, gamename);
-		return STATERR_INVALID_HEADER;
+		if (errormsg)
+			errormsg("%s'%s' is not a valid savestate file for game '%s'.", error_prefix, gamename);
+		return -1;
 	}
 
 	/* check signature, if we were asked to */
-	if (signature != 0)
+	if (signature)
 	{
-		UINT32 rawsig = *(UINT32 *)&header[0x1c];
-		if (signature != LITTLE_ENDIANIZE_INT32(rawsig))
+		UINT32 rawsig = *(UINT32 *)&header[0x14];
+		UINT32 filesig = LITTLE_ENDIANIZE_INT32(rawsig);
+		if (signature != filesig)
 		{
-			if (errormsg != NULL)
-				(*errormsg)("%sIncompatible save file (signature %08x, expected %08x)", error_prefix, LITTLE_ENDIANIZE_INT32(rawsig), signature);
-			return STATERR_INVALID_HEADER;
+			if (errormsg)
+				errormsg("%sIncompatible save file (signature %08x, expected %08x)", error_prefix, filesig, signature);
+			return -1;
 		}
 	}
-	return STATERR_NONE;
+	return 0;
 }
 
 
@@ -523,23 +598,22 @@ static state_save_error validate_header(const UINT8 *header, const char *gamenam
     a valid save state
 -------------------------------------------------*/
 
-state_save_error state_save_check_file(running_machine *machine, mame_file *file, const char *gamename, void (CLIB_DECL *errormsg)(const char *fmt, ...))
+int state_save_check_file(mame_file *file, const char *gamename, int validate_signature, void (CLIB_DECL *errormsg)(const char *fmt, ...))
 {
-	UINT8 header[HEADER_SIZE];
 	UINT32 signature = 0;
+	UINT8 header[0x18];
 
 	/* if we want to validate the signature, compute it */
-	if (machine != NULL)
-		signature = get_signature(machine);
+	if (validate_signature)
+		signature = get_signature();
 
 	/* seek to the beginning and read the header */
-	mame_fcompress(file, FCOMPRESS_NONE);
 	mame_fseek(file, 0, SEEK_SET);
 	if (mame_fread(file, header, sizeof(header)) != sizeof(header))
 	{
-		if (errormsg != NULL)
-			(*errormsg)("Could not read " APPNAME " save file header");
-		return STATERR_READ_ERROR;
+		if (errormsg)
+			errormsg("Could not read " APPNAME " save file header");
+		return -1;
 	}
 
 	/* let the generic header check work out the rest */
@@ -547,101 +621,206 @@ state_save_error state_save_check_file(running_machine *machine, mame_file *file
 }
 
 
+
+/***************************************************************************
+    SAVE STATE PROCESSING
+***************************************************************************/
+
 /*-------------------------------------------------
-    state_save_write_file - writes the data to
-    a file
+    state_save_save_begin - begin the process of
+    saving
 -------------------------------------------------*/
 
-state_save_error state_save_write_file(running_machine *machine, mame_file *file)
+int state_save_save_begin(mame_file *file)
 {
-	state_private *global = machine->state_data;
-	UINT32 signature = get_signature(machine);
-	UINT8 header[HEADER_SIZE];
-	state_callback *func;
-	state_entry *entry;
-
 	/* if we have illegal registrations, return an error */
-	if (global->illegal_regs > 0)
-		return STATERR_ILLEGAL_REGISTRATIONS;
+	if (ss_illegal_regs > 0)
+		return 1;
 
-	/* generate the header */
-	memcpy(&header[0], ss_magic_num, 8);
-	header[8] = SAVE_VERSION;
-	header[9] = NATIVE_ENDIAN_VALUE_LE_BE(0, SS_MSB_FIRST);
-	strncpy((char *)&header[0x0a], machine->gamedrv->name, 0x1c - 0x0a);
-	*(UINT32 *)&header[0x1c] = LITTLE_ENDIANIZE_INT32(signature);
+	LOG(("Beginning save\n"));
+	ss_dump_file = file;
 
-	/* write the header and turn on compression for the rest of the file */
-	mame_fcompress(file, FCOMPRESS_NONE);
-	mame_fseek(file, 0, SEEK_SET);
-	if (mame_fwrite(file, header, sizeof(header)) != sizeof(header))
-		return STATERR_WRITE_ERROR;
-	mame_fcompress(file, FCOMPRESS_MEDIUM);
+	/* compute the total dump size and the offsets of each element */
+	ss_dump_size = compute_size_and_offsets();
+	LOG(("   total size %u\n", ss_dump_size));
 
-	/* call the pre-save functions */
-	for (func = global->prefunclist; func != NULL; func = func->next)
-		(*func->func.presave)(machine, func->param);
-
-	/* then write all the data */
-	for (entry = global->entrylist; entry != NULL; entry = entry->next)
-	{
-		UINT32 totalsize = entry->typesize * entry->typecount;
-		if (mame_fwrite(file, entry->data, totalsize) != totalsize)
-			return STATERR_WRITE_ERROR;
-	}
-	return STATERR_NONE;
+	/* allocate memory for the array */
+	ss_dump_array = malloc_or_die(ss_dump_size);
+	return 0;
 }
 
 
 /*-------------------------------------------------
-    state_save_read_file - read the data from a
-    file
+    state_save_save_continue - save within the
+    current tag
 -------------------------------------------------*/
 
-state_save_error state_save_read_file(running_machine *machine, mame_file *file)
+void state_save_save_continue(void)
 {
-	state_private *global = machine->state_data;
-	UINT32 signature = get_signature(machine);
-	UINT8 header[HEADER_SIZE];
-	state_callback *func;
-	state_entry *entry;
-	int flip;
+	ss_entry *entry;
+	ss_func *func;
+	int count = 0;
 
-	/* if we have illegal registrations, return an error */
-	if (global->illegal_regs > 0)
-		return STATERR_ILLEGAL_REGISTRATIONS;
+	LOG(("Saving tag %d\n", ss_current_tag));
 
-	/* read the header and turn on compression for the rest of the file */
-	mame_fcompress(file, FCOMPRESS_NONE);
-	mame_fseek(file, 0, SEEK_SET);
-	if (mame_fread(file, header, sizeof(header)) != sizeof(header))
-		return STATERR_READ_ERROR;
-	mame_fcompress(file, FCOMPRESS_MEDIUM);
+	/* call the pre-save functions */
+	LOG(("  calling pre-save functions\n"));
+
+	/* iterate over the list of functions */
+	for (func = ss_prefunc_reg; func; func = func->next)
+		if (func->tag == ss_current_tag)
+		{
+			count++;
+			(*func->func.presave)(Machine, func->param);
+		}
+	LOG(("    %d functions called\n", count));
+
+	/* then copy in all the data */
+	LOG(("  copying data\n"));
+
+	/* iterate over entries with matching tags */
+	for (entry = ss_registry; entry; entry = entry->next)
+		if (entry->tag == ss_current_tag)
+		{
+			memcpy(ss_dump_array + entry->offset, entry->data, entry->typesize * entry->typecount);
+			LOG(("    %s: %x..%x\n", astring_c(entry->name), entry->offset, entry->offset + entry->typesize * entry->typecount - 1));
+		}
+}
+
+
+/*-------------------------------------------------
+    state_save_save_finish - finish saving the
+    file by writing the header and closing
+-------------------------------------------------*/
+
+void state_save_save_finish(void)
+{
+	UINT32 signature;
+	UINT8 flags = 0;
+
+	LOG(("Finishing save\n"));
+
+	/* compute the flags */
+#ifndef LSB_FIRST
+	flags |= SS_MSB_FIRST;
+#endif
+
+	/* build up the header */
+	memcpy(ss_dump_array, ss_magic_num, 8);
+	ss_dump_array[8] = SAVE_VERSION;
+	ss_dump_array[9] = flags;
+	memset(ss_dump_array+0xa, 0, 10);
+	strcpy((char *)ss_dump_array+0xa, Machine->gamedrv->name);
+
+	/* copy in the signature */
+	signature = get_signature();
+	*(UINT32 *)&ss_dump_array[0x14] = LITTLE_ENDIANIZE_INT32(signature);
+
+	/* write the file */
+	mame_fwrite(ss_dump_file, ss_dump_array, ss_dump_size);
+
+	/* free memory and reset the global states */
+	free(ss_dump_array);
+	ss_dump_array = NULL;
+	ss_dump_size = 0;
+	ss_dump_file = NULL;
+}
+
+
+
+/***************************************************************************
+    LOAD STATE PROCESSING
+***************************************************************************/
+
+/*-------------------------------------------------
+    state_save_load_begin - begin the process
+    of loading the state
+-------------------------------------------------*/
+
+int state_save_load_begin(mame_file *file)
+{
+	LOG(("Beginning load\n"));
+
+	/* read the file into memory */
+	ss_dump_size = mame_fsize(file);
+	ss_dump_array = malloc_or_die(ss_dump_size);
+	ss_dump_file = file;
+	mame_fread(ss_dump_file, ss_dump_array, ss_dump_size);
 
 	/* verify the header and report an error if it doesn't match */
-	if (validate_header(header, machine->gamedrv->name, signature, popmessage, "Error: ")  != STATERR_NONE)
-		return STATERR_INVALID_HEADER;
-
-	/* determine whether or not to flip the data when done */
-	flip = NATIVE_ENDIAN_VALUE_LE_BE((header[9] & SS_MSB_FIRST) != 0, (header[9] & SS_MSB_FIRST) == 0);
-
-	/* read all the data, flipping if necessary */
-	for (entry = global->entrylist; entry != NULL; entry = entry->next)
+	if (validate_header(ss_dump_array, NULL, get_signature(), popmessage, "Error: "))
 	{
-		UINT32 totalsize = entry->typesize * entry->typecount;
-		if (mame_fread(file, entry->data, totalsize) != totalsize)
-			return STATERR_READ_ERROR;
-
-		/* handle flipping */
-		if (flip)
-			flip_data(entry);
+		free(ss_dump_array);
+		ss_dump_array = NULL;
+		ss_dump_size = 0;
+		ss_dump_file = NULL;
+		return 1;
 	}
 
-	/* call the post-load functions */
-	for (func = global->postfunclist; func != NULL; func = func->next)
-		(*func->func.postload)(machine, func->param);
+	/* compute the total size and offset of all the entries */
+	compute_size_and_offsets();
+	return 0;
+}
 
-	return STATERR_NONE;
+
+/*-------------------------------------------------
+    state_save_load_continue - load all state in
+    the current tag
+-------------------------------------------------*/
+
+void state_save_load_continue(void)
+{
+	ss_entry *entry;
+	ss_func *func;
+	int need_convert;
+	int count = 0;
+
+	/* first determine whether or not we need to convert the endianness of the data */
+#ifdef LSB_FIRST
+	need_convert = (ss_dump_array[9] & SS_MSB_FIRST) != 0;
+#else
+	need_convert = (ss_dump_array[9] & SS_MSB_FIRST) == 0;
+#endif
+
+	LOG(("Loading tag %d\n", ss_current_tag));
+	LOG(("  copying data\n"));
+
+	/* iterate over entries with matching tags */
+	for (entry = ss_registry; entry; entry = entry->next)
+		if (entry->tag == ss_current_tag)
+		{
+			memcpy(entry->data, ss_dump_array + entry->offset, entry->typesize * entry->typecount);
+			if (need_convert && ss_conv[entry->typesize])
+				(*ss_conv[entry->typesize])(entry->data, entry->typecount);
+			LOG(("    %s: %x..%x\n", astring_c(entry->name), entry->offset, entry->offset + entry->typesize * entry->typecount - 1));
+		}
+
+	/* call the post-load functions */
+	LOG(("  calling post-load functions\n"));
+	for (func = ss_postfunc_reg; func; func = func->next)
+		if (func->tag == ss_current_tag)
+		{
+			count++;
+			(*func->func.postload)(Machine, func->param);
+		}
+	LOG(("    %d functions called\n", count));
+}
+
+
+/*-------------------------------------------------
+    state_save_load_finish - complete the process
+    of loading the state
+-------------------------------------------------*/
+
+void state_save_load_finish(void)
+{
+	LOG(("Finishing load\n"));
+
+	/* free memory and reset the global states */
+	free(ss_dump_array);
+	ss_dump_array = NULL;
+	ss_dump_size = 0;
+	ss_dump_file = NULL;
 }
 
 
@@ -655,12 +834,11 @@ state_save_error state_save_read_file(running_machine *machine, mame_file *file)
     with the given index
 -------------------------------------------------*/
 
-const char *state_save_get_indexed_item(running_machine *machine, int index, void **base, UINT32 *valsize, UINT32 *valcount)
+const char *state_save_get_indexed_item(int index, void **base, UINT32 *valsize, UINT32 *valcount)
 {
-	state_private *global = machine->state_data;
-	state_entry *ss;
+	ss_entry *ss;
 
-	for (ss = global->entrylist; ss != NULL; ss = ss->next)
+	for (ss = ss_registry; ss != NULL; ss = ss->next)
 		if (index-- == 0)
 		{
 			if (base != NULL)
@@ -677,16 +855,62 @@ const char *state_save_get_indexed_item(running_machine *machine, int index, voi
 
 
 /*-------------------------------------------------
+    state_save_combine_module_and_tag - creates
+    a name from a given module and tag that can
+    be used as the first agrument to the
+    state_save_register_item family of functions
+-------------------------------------------------*/
+
+void state_save_combine_module_and_tag(char *dest, const char *module, const char *tag)
+{
+	astring *module_lower;
+	astring *tag_lower;
+	astring *combined;
+
+	/* validate arguments */
+	assert(dest != NULL);
+	assert(module != NULL);
+	assert(tag != NULL);
+	assert(strlen(module) > 0);
+	assert(strlen(tag) > 0);
+
+	/* allocate objects */
+	module_lower = astring_alloc();
+	tag_lower = astring_alloc();
+	combined = astring_alloc();
+
+	/* convert both arguments to lower case for case insenstive comparisson */
+	astring_tolower(astring_cpyc(module_lower, module));
+	astring_tolower(astring_cpyc(tag_lower, tag));
+
+	/* if the tag contains the module name, just use the tag as the combined name */
+	if (astring_find(tag_lower, 0, module_lower) >= 0)
+		astring_cpyc(combined, tag);
+
+	/* otherwise combine the module and the tag */
+	else
+		astring_assemble_3(combined, module, ".", tag);
+
+	/* copy the result to the destination array */
+	strcpy(dest, astring_c(combined));
+
+	/* free the objects */
+	astring_free(module_lower);
+	astring_free(tag_lower);
+	astring_free(combined);
+}
+
+
+/*-------------------------------------------------
     state_save_dump_registry - dump the registry
     to the logfile
 -------------------------------------------------*/
 
-void state_save_dump_registry(running_machine *machine)
+void state_save_dump_registry(void)
 {
-	state_private *global = machine->state_data;
-	state_entry *entry;
+	ss_entry *entry;
 
-	for (entry = global->entrylist; entry; entry=entry->next)
+	for (entry = ss_registry; entry; entry=entry->next)
 		LOG(("%s: %d x %d\n", astring_c(entry->name), entry->typesize, entry->typecount));
 }
 

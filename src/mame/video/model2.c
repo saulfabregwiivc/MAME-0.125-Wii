@@ -86,12 +86,19 @@
 
 *********************************************************************************************************************************/
 #include "driver.h"
-#include "eminline.h"
 #include "video/segaic24.h"
 #include "video/poly.h"
-#include "includes/model2.h"
+#include "eminline.h"
 
 #define DEBUG 0
+
+extern UINT32 geo_read_start_address;
+extern UINT32 geo_write_start_address;
+extern UINT32 *model2_bufferram;
+extern UINT32 *model2_colorxlat;
+extern UINT32 *model2_textureram0;
+extern UINT32 *model2_textureram1;
+extern UINT32 *model2_lumaram;
 
 static poly_manager *poly;
 
@@ -137,7 +144,7 @@ typedef struct
 	UINT16				z;
 	UINT16				texheader[4];
 	UINT8				luma;
-} _quad;
+} quad;
 
 typedef struct _poly_extra_data poly_extra_data;
 struct _poly_extra_data
@@ -331,15 +338,15 @@ static raster_state raster;
  *
  *******************************************/
 
-static void model2_3d_init( running_machine *machine, UINT16 *texture_rom )
+static void model2_3d_init( UINT16 *texture_rom )
 {
 	memset( &raster, 0, sizeof( raster_state ) );
 
 	raster.texture_rom = texture_rom;
-	raster.texture_ram = auto_alloc_array(machine, UINT16, 0x10000);
-	raster.log_ram = auto_alloc_array(machine, UINT8, 0x40000);
-	raster.tri_list = auto_alloc_array(machine, triangle, MAX_TRIANGLES);
-	raster.tri_sorted_list = auto_alloc_array(machine, triangle *, 0x10000);
+	raster.texture_ram = auto_malloc(0x10000 * sizeof(UINT16));
+	raster.log_ram = auto_malloc(0x40000 * sizeof(UINT8));
+	raster.tri_list = auto_malloc(MAX_TRIANGLES * sizeof(triangle));
+	raster.tri_sorted_list = auto_malloc(0x10000 * sizeof( triangle * ));
 }
 
 /*******************************************
@@ -361,7 +368,7 @@ void model2_3d_set_zclip( UINT8 clip )
 
 static void model2_3d_process_quad( UINT32 attr )
 {
-	_quad		object;
+	quad		object;
 	UINT16		*th, *tp;
 	INT32		tho;
 	UINT32		cull, i;
@@ -511,7 +518,7 @@ static void model2_3d_process_quad( UINT32 attr )
 			if ( ztri != NULL )
 			{
 				while( ztri->next != NULL )
-					ztri = (triangle *)ztri->next;
+					ztri = ztri->next;
 			}
 
 			/* go through the clipped vertex list, adding triangles */
@@ -748,7 +755,7 @@ static void model2_3d_process_triangle( UINT32 attr )
 			if ( ztri != NULL )
 			{
 				while( ztri->next != NULL )
-					ztri = (triangle *)ztri->next;
+					ztri = ztri->next;
 			}
 
 			/* go through the clipped vertex list, adding triangles */
@@ -929,7 +936,7 @@ static const poly_draw_scanline_func render_funcs[8] =
 
 static void model2_3d_render( bitmap_t *bitmap, triangle *tri, const rectangle *cliprect )
 {
-	poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+	poly_extra_data *extra = poly_get_extra_data(poly);
 	UINT8		renderer;
 	rectangle	vp;
 
@@ -1031,7 +1038,7 @@ static void model2_3d_frame_end( bitmap_t *bitmap, const rectangle *cliprect )
 		return;
 
 #if DEBUG
-	if (input_code_pressed(machine, KEYCODE_Q))
+	if (input_code_pressed(KEYCODE_Q))
 	{
 		UINT32	i;
 
@@ -1085,7 +1092,7 @@ static void model2_3d_frame_end( bitmap_t *bitmap, const rectangle *cliprect )
 				model2_3d_project( tri );
 				model2_3d_render( bitmap, tri, cliprect );
 
-				tri = (triangle *)tri->next;
+				tri = tri->next;
 			}
 		}
 	}
@@ -1312,13 +1319,13 @@ static geo_state geo;
  *
  *******************************************/
 
-static void geo_init( running_machine *machine, UINT32 *polygon_rom )
+static void geo_init( UINT32 *polygon_rom )
 {
 	memset( &geo, 0, sizeof( geo_state ) );
 
 	geo.polygon_rom = polygon_rom;
-	geo.polygon_ram0 = auto_alloc_array(machine, UINT32, 0x8000);
-	geo.polygon_ram1 = auto_alloc_array(machine, UINT32, 0x8000);
+	geo.polygon_ram0 = auto_malloc(0x8000 * sizeof(UINT32));
+	geo.polygon_ram1 = auto_malloc(0x8000 * sizeof(UINT32));
 }
 
 /*******************************************
@@ -2703,14 +2710,14 @@ VIDEO_START(model2)
 	sys24_tile_vh_start(machine, 0x3fff);
 	sys24_bitmap = bitmap_alloc(width, height+4, BITMAP_FORMAT_INDEXED16);
 
-	poly = poly_alloc(machine, 4000, sizeof(poly_extra_data), 0);
+	poly = poly_alloc(4000, sizeof(poly_extra_data), 0);
 	add_exit_callback(machine, model2_exit);
 
 	/* initialize the geometry engine */
-	geo_init( machine, (UINT32*)memory_region(machine, "user2") );
+	geo_init( (UINT32*)memory_region(REGION_USER2) );
 
 	/* initialize the hardware rasterizer */
-	model2_3d_init( machine, (UINT16*)memory_region(machine, "user3") );
+	model2_3d_init( (UINT16*)memory_region(REGION_USER3) );
 }
 
 static void convert_bitmap( running_machine *machine, bitmap_t *dst, bitmap_t *src, const rectangle *rect )
@@ -2734,8 +2741,9 @@ VIDEO_UPDATE(model2)
 {
 	logerror("--- frame ---\n");
 
-	bitmap_fill(bitmap, cliprect, screen->machine->pens[0]);
-	bitmap_fill(sys24_bitmap, cliprect, 0);
+	sys24_tile_update(screen->machine);
+	fillbitmap(bitmap, screen->machine->pens[0], cliprect);
+	fillbitmap(sys24_bitmap, 0, cliprect);
 
 	sys24_tile_draw(screen->machine, sys24_bitmap, cliprect, 7, 0, 0);
 	sys24_tile_draw(screen->machine, sys24_bitmap, cliprect, 6, 0, 0);
@@ -2753,7 +2761,7 @@ VIDEO_UPDATE(model2)
 	/* have the rasterizer output the frame */
 	model2_3d_frame_end( bitmap, cliprect );
 
-	bitmap_fill(sys24_bitmap, cliprect, 0);
+	fillbitmap(sys24_bitmap, 0, cliprect);
 	sys24_tile_draw(screen->machine, sys24_bitmap, cliprect, 3, 0, 0);
 	sys24_tile_draw(screen->machine, sys24_bitmap, cliprect, 2, 0, 0);
 	sys24_tile_draw(screen->machine, sys24_bitmap, cliprect, 1, 0, 0);

@@ -1,3 +1,8 @@
+/*----------- defined in drivers/namcona1.c -----------*/
+
+extern int namcona1_gametype;
+
+
 /*----------- defined in video/namcona1.c -----------*/
 
 enum
@@ -20,6 +25,7 @@ enum
 extern UINT16 *namcona1_workram;
 extern UINT16 *namcona1_vreg;
 extern UINT16 *namcona1_scroll;
+extern UINT16 *namcona1_sparevram;
 
 extern WRITE16_HANDLER( namcona1_videoram_w );
 extern READ16_HANDLER( namcona1_videoram_r );

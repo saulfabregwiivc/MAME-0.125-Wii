@@ -1,19 +1,8 @@
-#pragma once
-
-#ifndef __C6280_H__
-#define __C6280_H__
-
-typedef struct _c6280_interface c6280_interface;
-struct _c6280_interface
-{
-	const char *	cpu;
-};
+#ifndef _C6280_H_
+#define _C6280_H_
 
 /* Function prototypes */
-WRITE8_DEVICE_HANDLER( c6280_w );
-READ8_DEVICE_HANDLER( c6280_r );
-
-DEVICE_GET_INFO( c6280 );
-#define SOUND_C6280 DEVICE_GET_INFO_NAME( c6280 )
-
-#endif /* __C6280_H__ */
+WRITE8_HANDLER( C6280_0_w );
+WRITE8_HANDLER( C6280_1_w );
+READ8_HANDLER( C6280_r );
+#endif /* _C6280_H_ */

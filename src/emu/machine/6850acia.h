@@ -1,21 +1,7 @@
-/*********************************************************************
+#ifndef ACIA6850_H
+#define ACIA6850_H
 
-    6850acia.h
-
-    6850 ACIA code
-
-*********************************************************************/
-
-#ifndef __ACIA6850_H__
-#define __ACIA6850_H__
-
-#include "devcb.h"
-
-/***************************************************************************
-    MACROS
-***************************************************************************/
-
-#define ACIA6850		DEVICE_GET_INFO_NAME(acia6850)
+#define MAX_ACIA 4
 
 #define ACIA6850_STATUS_RDRF	0x01
 #define ACIA6850_STATUS_TDRE	0x02
@@ -26,50 +12,85 @@
 #define ACIA6850_STATUS_PE		0x40
 #define ACIA6850_STATUS_IRQ		0x80
 
-#define MDRV_ACIA6850_ADD(_tag, _config) \
-	MDRV_DEVICE_ADD(_tag, ACIA6850, 0) \
-	MDRV_DEVICE_CONFIG(_config)
-
-#define ACIA6850_INTERFACE(_name) \
-	const acia6850_interface(_name) =
-
-
-/***************************************************************************
-    TYPE DEFINITIONS
-***************************************************************************/
-
-typedef struct _acia6850_interface acia6850_interface;
-struct _acia6850_interface
+struct acia6850_interface
 {
 	int	tx_clock;
 	int	rx_clock;
 
-	devcb_read_line		in_rx_func;
-	devcb_write_line	out_tx_func;
+	UINT8 *rx_pin;
+	UINT8 *tx_pin;
+	UINT8 *cts_pin;
+	UINT8 *rts_pin;
+	UINT8 *dcd_pin;
 
-	devcb_read_line		in_cts_func;
-	devcb_write_line	out_rts_func;
-	devcb_read_line		in_dcd_func;
-
-	devcb_write_line	out_irq_func;
+	void (*int_callback)(int state);
 };
 
+void acia6850_config(int which, const struct acia6850_interface *intf);
 
-/***************************************************************************
-    FUNCTION PROTOTYPES
-***************************************************************************/
+void acia_tx_clock_in(int which);
+void acia_rx_clock_in(int which);
 
-DEVICE_GET_INFO( acia6850 );
+void acia6850_set_rx_clock(int which, int clock);
+void acia6850_set_tx_clock(int which, int clock);
 
-void acia6850_tx_clock_in(const device_config *device) ATTR_NONNULL(1);
-void acia6850_rx_clock_in(const device_config *device) ATTR_NONNULL(1);
+WRITE8_HANDLER( acia6850_0_ctrl_w );
+WRITE8_HANDLER( acia6850_1_ctrl_w );
+WRITE8_HANDLER( acia6850_2_ctrl_w );
+WRITE8_HANDLER( acia6850_3_ctrl_w );
 
-void acia6850_set_rx_clock(const device_config *device, int clock) ATTR_NONNULL(1);
-void acia6850_set_tx_clock(const device_config *device, int clock) ATTR_NONNULL(1);
+WRITE8_HANDLER( acia6850_0_data_w );
+WRITE8_HANDLER( acia6850_1_data_w );
+WRITE8_HANDLER( acia6850_2_data_w );
+WRITE8_HANDLER( acia6850_3_data_w );
 
-WRITE8_DEVICE_HANDLER( acia6850_ctrl_w );
-READ8_DEVICE_HANDLER( acia6850_stat_r );
-WRITE8_DEVICE_HANDLER( acia6850_data_w );
-READ8_DEVICE_HANDLER( acia6850_data_r );
+READ8_HANDLER( acia6850_0_stat_r );
+READ8_HANDLER( acia6850_1_stat_r );
+READ8_HANDLER( acia6850_2_stat_r );
+READ8_HANDLER( acia6850_3_stat_r );
 
-#endif /* __ACIA6850_H__ */
+READ8_HANDLER( acia6850_0_data_r );
+READ8_HANDLER( acia6850_1_data_r );
+READ8_HANDLER( acia6850_2_data_r );
+READ8_HANDLER( acia6850_3_data_r );
+
+READ16_HANDLER( acia6850_0_stat_lsb_r );
+READ16_HANDLER( acia6850_1_stat_lsb_r );
+READ16_HANDLER( acia6850_2_stat_lsb_r );
+READ16_HANDLER( acia6850_3_stat_lsb_r );
+
+READ16_HANDLER( acia6850_0_stat_msb_r );
+READ16_HANDLER( acia6850_1_stat_msb_r );
+READ16_HANDLER( acia6850_2_stat_msb_r );
+READ16_HANDLER( acia6850_3_stat_msb_r );
+
+READ16_HANDLER( acia6850_0_data_lsb_r );
+READ16_HANDLER( acia6850_1_data_lsb_r );
+READ16_HANDLER( acia6850_2_data_lsb_r );
+READ16_HANDLER( acia6850_3_data_lsb_r );
+
+READ16_HANDLER( acia6850_0_data_msb_r );
+READ16_HANDLER( acia6850_1_data_msb_r );
+READ16_HANDLER( acia6850_2_data_msb_r );
+READ16_HANDLER( acia6850_3_data_msb_r );
+
+WRITE16_HANDLER( acia6850_0_ctrl_msb_w );
+WRITE16_HANDLER( acia6850_1_ctrl_msb_w );
+WRITE16_HANDLER( acia6850_2_ctrl_msb_w );
+WRITE16_HANDLER( acia6850_3_ctrl_msb_w );
+
+WRITE16_HANDLER( acia6850_0_ctrl_lsb_w );
+WRITE16_HANDLER( acia6850_1_ctrl_lsb_w );
+WRITE16_HANDLER( acia6850_2_ctrl_lsb_w );
+WRITE16_HANDLER( acia6850_3_ctrl_lsb_w );
+
+WRITE16_HANDLER( acia6850_0_data_msb_w );
+WRITE16_HANDLER( acia6850_1_data_msb_w );
+WRITE16_HANDLER( acia6850_2_data_msb_w );
+WRITE16_HANDLER( acia6850_3_data_msb_w );
+
+WRITE16_HANDLER( acia6850_0_data_lsb_w );
+WRITE16_HANDLER( acia6850_1_data_lsb_w );
+WRITE16_HANDLER( acia6850_2_data_lsb_w );
+WRITE16_HANDLER( acia6850_3_data_lsb_w );
+#endif

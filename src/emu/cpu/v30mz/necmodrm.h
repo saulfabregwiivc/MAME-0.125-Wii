@@ -9,27 +9,27 @@ static struct {
 	} RM;
 } Mod_RM;
 
-#define RegWord(ModRM) cpustate->regs.w[Mod_RM.reg.w[ModRM]]
-#define RegByte(ModRM) cpustate->regs.b[Mod_RM.reg.b[ModRM]]
+#define RegWord(ModRM) I.regs.w[Mod_RM.reg.w[ModRM]]
+#define RegByte(ModRM) I.regs.b[Mod_RM.reg.b[ModRM]]
 
 #define GetRMWord(ModRM) \
-	((ModRM) >= 0xc0 ? cpustate->regs.w[Mod_RM.RM.w[ModRM]] : ( (*GetEA[ModRM])(cpustate), ReadWord( cpustate->ea ) ))
+	((ModRM) >= 0xc0 ? I.regs.w[Mod_RM.RM.w[ModRM]] : ( (*GetEA[ModRM])(), ReadWord( EA ) ))
 
 #define PutbackRMWord(ModRM,val) 			     \
 { 							     \
-	if (ModRM >= 0xc0) cpustate->regs.w[Mod_RM.RM.w[ModRM]]=val; \
-    else WriteWord(cpustate->ea,val);  \
+	if (ModRM >= 0xc0) I.regs.w[Mod_RM.RM.w[ModRM]]=val; \
+    else WriteWord(EA,val);  \
 }
 
-#define GetnextRMWord ReadWord((cpustate->ea&0xf0000)|((cpustate->ea+2)&0xffff))
+#define GetnextRMWord ReadWord((EA&0xf0000)|((EA+2)&0xffff))
 
 #define PutRMWord(ModRM,val)				\
 {							\
 	if (ModRM >= 0xc0)				\
-		cpustate->regs.w[Mod_RM.RM.w[ModRM]]=val;	\
+		I.regs.w[Mod_RM.RM.w[ModRM]]=val;	\
 	else {						\
-		(*GetEA[ModRM])(cpustate);			\
-		WriteWord( cpustate->ea ,val);			\
+		(*GetEA[ModRM])();			\
+		WriteWord( EA ,val);			\
 	}						\
 }
 
@@ -37,41 +37,41 @@ static struct {
 {							\
 	WORD val;					\
 	if (ModRM >= 0xc0)				\
-		FETCHWORD(cpustate->regs.w[Mod_RM.RM.w[ModRM]]) \
+		FETCHWORD(I.regs.w[Mod_RM.RM.w[ModRM]]) \
 	else {						\
-		(*GetEA[ModRM])(cpustate);			\
+		(*GetEA[ModRM])();			\
 		FETCHWORD(val)				\
-		WriteWord( cpustate->ea , val);			\
+		WriteWord( EA , val);			\
 	}						\
 }
 
 #define GetRMByte(ModRM) \
-	((ModRM) >= 0xc0 ? cpustate->regs.b[Mod_RM.RM.b[ModRM]] : ReadByte( (*GetEA[ModRM])(cpustate) ))
+	((ModRM) >= 0xc0 ? I.regs.b[Mod_RM.RM.b[ModRM]] : ReadByte( (*GetEA[ModRM])() ))
 
 #define PutRMByte(ModRM,val)				\
 {							\
 	if (ModRM >= 0xc0)				\
-		cpustate->regs.b[Mod_RM.RM.b[ModRM]]=val;	\
+		I.regs.b[Mod_RM.RM.b[ModRM]]=val;	\
 	else						\
-		WriteByte( (*GetEA[ModRM])(cpustate) ,val); 	\
+		WriteByte( (*GetEA[ModRM])() ,val); 	\
 }
 
 #define PutImmRMByte(ModRM) 				\
 {							\
 	if (ModRM >= 0xc0)				\
-		cpustate->regs.b[Mod_RM.RM.b[ModRM]]=FETCH; 	\
+		I.regs.b[Mod_RM.RM.b[ModRM]]=FETCH; 	\
 	else {						\
-		(*GetEA[ModRM])(cpustate);			\
-		WriteByte( cpustate->ea , FETCH );		\
+		(*GetEA[ModRM])();			\
+		WriteByte( EA , FETCH );		\
 	}						\
 }
 
 #define PutbackRMByte(ModRM,val)			\
 {							\
 	if (ModRM >= 0xc0)				\
-		cpustate->regs.b[Mod_RM.RM.b[ModRM]]=val;	\
+		I.regs.b[Mod_RM.RM.b[ModRM]]=val;	\
 	else						\
-		WriteByte(cpustate->ea,val);			\
+		WriteByte(EA,val);			\
 }
 
 #define DEF_br8							\
@@ -96,9 +96,9 @@ static struct {
 
 #define DEF_ald8						\
 	UINT32 src = FETCH;					\
-	UINT32 dst = cpustate->regs.b[AL]
+	UINT32 dst = I.regs.b[AL]
 
 #define DEF_axd16						\
 	UINT32 src = FETCH; 				\
-	UINT32 dst = cpustate->regs.w[AW];			\
+	UINT32 dst = I.regs.w[AW];			\
     src += (FETCH << 8)

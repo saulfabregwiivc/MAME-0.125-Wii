@@ -20,42 +20,40 @@ Known A-board revisions:
 
 NAME                                        Year  B-board #      B-board PALs      C-board #         CPS-B #           C-board PALs
 ------------------------------------------- ----  --------  ---------------------  ---------  -----------------------  -------------
-Forgotten Worlds / Lost Worlds              1988  88618B-2  LWCHR            LWIO  None       CPS-B-01  DL-0411-10001  N/A
-  (alt B-board revision)                          88621B-2  LW621            LWIO  None       CPS-B-01  DL-0411-10001  N/A
-Ghouls 'n Ghosts (World / US)               1988  88620-B-2 DM620            LWIO  None       CPS-B-01  DL-0411-10001  N/A
+Forgotten Worlds / Lost Worlds              1988  88618B-2  LWCHR            LWIO  None       CPS-B-01  DL-0411-10001  None
+  (alt B-board revision)                          88621B-2  LW621            LWIO  ?
+Ghouls 'n Ghosts (World / US)               1988  88620B-2  DM620            LWIO  None       CPS-B-01  DL-0411-10001  None
   (alt B-board revision - Japan)                  88622B-2  DM22A            LWIO  88622-C-1  CPS-B-01  DL-0411-10001  None
-  (alt B-board revision - Japan)                  91634B-2  DAM63B    BPRG1  IOB1  92631C-6   CPS-B-21  DL-0921-10014  C632  IOC1
 Strider                                     1989  89624B-2  ST24M1           LWIO  88622-C-1  CPS-B-01  DL-0411-10001  None
   (alt B-board revision)                          89624B-2  ST24M2           LWIO  88622-C-2  CPS-B-01  DL-0411-10001  None
   (alt B-board revision)                          89624B-3  ST24B2           LWIO  88622-C-2  CPS-B-01  DL-0411-10001  None
   (alt B-board revision - Japan)                  ?         ST22B            ?
 Dynasty Wars                                1989  89624B-3  TK24B?           ?     88622-C-2  CPS-B-02  DL-0411-10002  None
-  (alt B-board revision - Japan)                  88622B-3  TK22B            LWIO
+  (alt B-board revision - Japan)                  88622B-3  TK22B            IOB1
 Willow                                      1989  89624B-3  WL24B            LWIO  88622-C-4  CPS-B-03  DL-0411-10003  None
   (alt B-board revision - Japan)                  88622B-3  WL22B            LWIO  88622-C-2  CPS-B-03  DL-0411-10003  None
 UN Squadron / Area 88                       1989  89624B-3  AR24B            LWIO  88622-C-4  CPS-B-11  DL-0411-10004  None
   (alt B-board revision - Japan)                  88622B-2  AR22B            LWIO
-  (alt B-board revision - Japan)                  88622B-3  AR22B            LWIO
 Final Fight (first rev)                     1989  89624B-3  S224B            IOB1  88622-C-5  CPS-B-04  DL-0411-10005  None
 Final Fight (US/Japan 900112)                                                      ?          CPS-B-04@ DL-0411-10001  None
 Final Fight (US 900613)                           89624B-3                   IOB1  88622-C-5  CPS-B-05  DL-0411-10006  None
 Final Fight (Japan 900305) (alt B-board revision) 88622B-2  S222B            LWIO  88622-C-5  CPS-B-02  DL-0411-10002  None
 1941                                        1990  ?         YI24B            ?     88622-C-5  CPS-B-05  DL-0411-10006  ?
-  (alt B-board revision - Japan)                  ?         YI22B?           ?
+  (alt B-board revision - Japan)                  ?         ?                ?
 Mercs                                       1990  89624B-3  O224B            IOB1  90628-C-1  CPS-B-12  DL-0411-10007  C628
-  (alt B-board revision - Japan)                  ?         O222B?           ?
+  (alt B-board revision - Japan)                  ?         ?                ?
   (alt C-board revision)                                                           90628-C-2
 Magic Sword                                 1990  89624B-3  MS24B            IOB1  88622-C-5  CPS-B-13  DL-0411-10008  None
   (alt B-board revision - Japan)                  89625B-1  MS22B            IOB1
 Chiki Chiki Boys / Mega Twins               1990  89624B-3  CK24B            IOB1  88622-C-5  CPS-B-14  DL-0411-10009  None
-  (alt B-board revision - Japan)                  ?         CK22B?           ?
+  (alt B-board revision - Japan)                  ?         ?                ?
 Nemo                                        1990  89624B-3  NM24B            IOB1  88622-C-5  CPS-B-15  DL-0411-10010  None
   (alt B-board revision - Japan)                  89625B-1  NM22B            ?
 Carrier Air Wing / U.S. Navy                1990  89624B-3  CA24B            IOB1  88622-C-5  CPS-B-16  DL-0411-10011  None
   (alt B-board revision - Japan)                  89625B-1  CA22B            LWIO
 Street Fighter II (910214)                  1991  90629B-2  STF29            IOB1  90632C-1   CPS-B-17  DL-0411-10012  C632
 Street Fighter II (US 910206)                                                                 CPS-B-17  DL-0411-10012
-Street Fighter II (US 910228)                                                ??               CPS-B-18  DL-0411-10013  C632B
+Street Fighter II (US 910228)                                                                 CPS-B-18  DL-0411-10013  C632B
 Street Fighter II (Japan 910306)                                                              CPS-B-12  DL-0411-10007
 Street Fighter II (US 910318)                                                                 CPS-B-05  DL-0411-10006
 Street Fighter II (US 910411)                                                                 CPS-B-15  DL-0411-10010
@@ -63,22 +61,22 @@ Street Fighter II (World 910522)                                                
 Street Fighter II (US 910522)                                                                 CPS-B-14  DL-0411-10009
 Street Fighter II (US 911101)                                                                 CPS-B-17  DL-0411-10012
 Street Fighter II (Japan 911210)                                                              CPS-B-13  DL-0411-10008
-Three Wonders*                              1991  89624B-3  RT24B            IOB1  90630C-4   CPS-B-21  DL-0921-10014        IOC1
+Three Wonders*                              1991  89624B-3  RT24B            LWIO  90630C-4   CPS-B-21  DL-0921-10014        IOC1
   (alt B-board revision - Japan)                  89625B-1  RT22B            IOB1
-  (alt B-board revision)                          91634B-2  RT63B?    BPRG1? IOB1
+  (alt B-board revision)                          91634B-2  ?                IOB1
 King of Dragons*                            1991  90629B-3  KD29B            IOB1  90631C-5   CPS-B-21  DL-0921-10014  C632  IOC1
 Captain Commando*                           1991  91635B-2  CC63B     CCPRG  IOB1  90631C-5   CPS-B-21  DL-0921-10014  C632  IOC1
 Knights of the Round*                       1991  91635B-2  KR63B     BPRG1  IOB1  90631C-5   CPS-B-21  DL-0921-10014  C632  IOC1
-  (alt B-board revision)                          ?         KR29B?           ?
+  (alt B-board revision)                          ?         ?                ?
 Street Fighter II' Champion Edition         1992  91635B-2  S9263B    BPRG1  IOB1  92631C-6   CPS-B-21  DL-0921-10014  C632  IOC1
   (alt B-board revision - Japan)                  91634B-2  S9263B    BPRG1  IOB1
 Varth (World)                               1992  89624B-3  VA24B            IOB1  88622-C-5  CPS-B-04  DL-0411-10005  None
   (alt B-board revision - US)                     ?         VA63B?           ?
-Varth (Japan)*                                    88622B-3  VA22B            LWIO  92641C-1   CPS-B-21  DL-0921-10014        IOC1
+Varth (Japan)*                                    ?         ?                      ?          CPS-B-21  DL-0921-10014  ?
 Capcom World 2*                             1992  ?         Q522B            IOB1  ?          CPS-B-21  DL-0921-10014        IOC1
 Quiz and Dragons (US)*                      1992  89625B-1  QD22B            IOB1  92641C-1   CPS-B-21  DL-0921-10014        IOC1
-Quiz and Dragons (Japan)                    1994  ?         ?                IOB1  ?          CPS-B-21  DL-0921-10014        IOC1
-Warriors of Fate*                           1992  91634B-2  TK263B    BPRG1  IOB1  92641C-1   CPS-B-21  DL-0921-10014        IOC1
+Quiz and Dragons (Japan)*                   1994  ?         ?                IOB1  ?          CPS-B-21  DL-0921-10014        IOC1
+Warriors of Fate*                           1992  ?         TK263B    BPRG1  IOB1  92641C-1   CPS-B-21  DL-0921-10014        IOC1
 Street Fighter II Turbo Hyper Fighting      1992  91635B-2  S9263B    BPRG1  IOB1  92631C-6   CPS-B-21  DL-0921-10014  C632  IOC1
 Cadillacs and Dinosaurs*                    1993  ?         CD63B     BPRG1  IOB1  92641C-1   CPS-B-21  DL-0921-10014        IOC1
 Punisher*                                   1993  91635B-2  PS63B     BPRG1  IOB1  92641C-1   CPS-B-21  DL-0921-10014        IOC1
@@ -87,7 +85,7 @@ Muscle Bomber Duo*                          1993  ?         ?                   
 Quiz Tonosama no Yabou 2                    1995  ?         ?                      ?          ?
 Pnickies                                    1994  ?         ?                      ?          CPS-B-21? DL-0921-10014? ?
 Pang 3                                      1995  94916-10  CP1B1F,CP1B8K,CP1B9KA  92631C-6   CPS-B-21  DL-0921-10014  C632  IOC1
-Megaman the Power Battle                    1995  91634B-2  RCM63B    BPRG1  IOB1  92631C-6   CPS-B-21  DL-0921-10014  C632  IOC1
+Megaman the Power Battle                    1995  91634B-2  RCM63B   BPRG1   IOB1  ?          CPS-B-21  DL-0921-10014  C632  IOC1
 
 @actually CPS-B-01, the original number was scratched out and "04" stamped over it
 *denotes Suicide Battery
@@ -415,7 +413,7 @@ static const struct CPS1config *cps1_game_config;
 #define CPS_B_21_BT1 0x32,0x0800, 0x0e,0x0c,0x0a,0x08, 0x06,0x04,0x02,  0x28,{0x26,0x24,0x22,0x20},0x30, {0x20,0x04,0x08,0x12,0x12}
 #define CPS_B_21_BT2  -1,   -1,   0x1e,0x1c,0x1a,0x18,  -1, 0x0c,0x0a,  0x20,{0x2e,0x2c,0x2a,0x28},0x30, {0x30,0x08,0x30,0x00,0x00}
 #define CPS_B_21_BT3  -1,   -1,   0x06,0x04,0x02,0x00, 0x0e,0x0c,0x0a,  0x20,{0x2e,0x2c,0x2a,0x28},0x30, {0x20,0x12,0x12,0x00,0x00}
-#define CPS_B_21_BT4  -1,   -1,   0x06,0x04,0x02,0x00, 0x1e,0x1c,0x1a,  0x28,{0x26,0x24,0x22,0x20},0x30, {0x20,0x10,0x02,0x00,0x00}
+#define CPS_B_21_BT4  -1,   -1,   0x06,0x04,0x02,0x00, 0x1e,0x1c,0x0a,  0x28,{0x26,0x24,0x22,0x20},0x30, {0x20,0x10,0x02,0x00,0x00}
 #define CPS_B_21_BT5 0x32,  -1,   0x0e,0x0c,0x0a,0x08, 0x1e,0x1c,0x1a,  0x20,{0x2e,0x2c,0x2a,0x28},0x30, {0x20,0x04,0x02,0x00,0x00}
 #define CPS_B_21_BT6  -1,   -1,    -1,  -1,  -1,  -1,   -1,  -1,  -1,   0x20,{0x2e,0x2c,0x2a,0x28},0x30, {0x20,0x14,0x14,0x00,0x00}
 #define CPS_B_21_BT7  -1,   -1,    -1,  -1,  -1,  -1,   -1,  -1,  -1,   0x2c,{ -1,  -1,  -1,  -1 },0x12, {0x14,0x02,0x14,0x00,0x00}
@@ -424,7 +422,7 @@ static const struct CPS1config *cps1_game_config;
 #define CPS_B_21_QS3 0x0e,0x0c00,  -1,  -1,  -1,  -1,  0x2c, -1,  -1,   0x12,{0x14,0x16,0x08,0x0a},0x0c, {0x04,0x02,0x20,0x00,0x00}
 #define CPS_B_21_QS4 0x2e,0x0c01,  -1,  -1,  -1,  -1,  0x1c,0x1e,0x08,  0x16,{0x00,0x02,0x28,0x2a},0x2c, {0x04,0x08,0x10,0x00,0x00}
 #define CPS_B_21_QS5 0x1e,0x0c02,  -1,  -1,  -1,  -1,  0x0c, -1,  -1,   0x2a,{0x2c,0x2e,0x30,0x32},0x1c, {0x04,0x08,0x10,0x00,0x00}
-#define HACK_B_1      -1,   -1,    -1,  -1,  -1,  -1,   -1,  -1,  -1,   0x14,{0x12,0x10,0x0e,0x0c},0x0a, {0x0e,0x0e,0x0e,0x30,0x30}
+#define HACK_B_1      -1,   -1,    -1,  -1,  -1,  -1,   -1,  -1,  -1,   0x14,{0x12,0x10,0x0e,0x0c},0x1c, {0xff,0xff,0xff,0x00,0x00}
 
 /*
 CPS_B_21_DEF is CPS-B-21 at default settings (no battery)
@@ -432,9 +430,6 @@ CPS_B_21_BTx are various battery configurations
 CPS_B_21_QSx are various battery configurations in Q-Sound games
 */
 
-
-// LWCHR and LW621 are equivalent as far as the game is concerned, though the
-// equations are different
 
 #define mapper_LWCHR	{ 0x8000, 0x8000, 0, 0 }, mapper_LWCHR_table
 static const struct gfx_range mapper_LWCHR_table[] =
@@ -455,40 +450,8 @@ static const struct gfx_range mapper_LWCHR_table[] =
 	{ 0 }
 };
 
-#define mapper_LW621	{ 0x8000, 0x8000, 0, 0 }, mapper_LW621_table
-static const struct gfx_range mapper_LW621_table[] =
-{
-	// verified from PAL dump (PAL @ 1A):
-	// bank 0 = pin 18
-	// bank 1 = pin 14
-	// pins 19, 16, 17, and 12 give an alternate half-size mapping which would
-	// allow to use smaller ROMs:
-	// pin 19
-	// 0 00000-03fff
-	// pin 16
-	// 0 04000-07fff
-	// 1 00000-1ffff
-	// pin 17
-	// 2 00000-1ffff
-	// 3 00000-1ffff
-	// 4 00000-1ffff
-	// pin 12
-	// 3 00000-1ffff
-	//
-	// note that allowed codes go up to 0x1ffff but physical ROM is half that size
 
-	/* type            start    end      bank */
-	{ GFXTYPE_SPRITES, 0x00000, 0x07fff, 0 },
-	{ GFXTYPE_SCROLL1, 0x00000, 0x1ffff, 0 },
-
-	{ GFXTYPE_STARS,   0x00000, 0x1ffff, 1 },
-	{ GFXTYPE_SCROLL2, 0x00000, 0x1ffff, 1 },
-	{ GFXTYPE_SCROLL3, 0x00000, 0x1ffff, 1 },
-	{ 0 }
-};
-
-
-// DM620, DM22A and DAM63B are equivalent as far as the game is concerned, though
+// DM620 and DM22A are equivalent as far as the game is concerned, though
 // the equations are quite different
 
 #define mapper_DM620	{ 0x8000, 0x2000, 0x2000, 0 }, mapper_DM620_table
@@ -530,24 +493,6 @@ static const struct gfx_range mapper_DM22A_table[] =
 	{ GFXTYPE_SCROLL3, 0x00000, 0x1ffff, 2 },
 
 	{ GFXTYPE_SPRITES, 0x02000, 0x03fff, 3 },
-	{ 0 }
-};
-
-#define mapper_DAM63B	{ 0x8000, 0x8000, 0, 0 }, mapper_DAM63B_table
-static const struct gfx_range mapper_DAM63B_table[] =
-{
-	// verified from PAL dump:
-	// bank0 = pin 19 (ROMs 1,3) & pin 18 (ROMs 2,4)
-	// bank1 = pin 17 (ROMs 5,7) & pin 16 (ROMs 6,8)
-	// pins 12,13,14,15 are always enabled
-
-	/* type            start   end     bank */
-	{ GFXTYPE_SPRITES, 0x00000, 0x01fff, 0 },
-	{ GFXTYPE_SCROLL1, 0x02000, 0x02fff, 0 },
-	{ GFXTYPE_SCROLL2, 0x04000, 0x07fff, 0 },
-
-	{ GFXTYPE_SCROLL3, 0x00000, 0x1ffff, 1 },
-	{ GFXTYPE_SPRITES, 0x02000, 0x03fff, 1 },
 	{ 0 }
 };
 
@@ -718,7 +663,7 @@ static const struct gfx_range mapper_AR22B_table[] =
 	// verified from PAL dump:
 	// bank 0 = pin 19 (ROMs 1,5, 9,13,17,24,32,38)
 	// bank 1 = pin 16 (ROMs 2,6,10,14,18,25,33,39)
-	// pins 12 and 14 are tristated
+	// pin 14 is always enabled and pin 12 looks wrong
 
 	/* type            start   end     bank */
 	{ GFXTYPE_SPRITES, 0x0000, 0x2fff, 0 },
@@ -1022,23 +967,6 @@ static const struct gfx_range mapper_S9263B_table[] =
 };
 
 
-// VA22B and VA63B are equivalent, but since we could dump both PALs we are
-// documenting both.
-
-#define mapper_VA22B	{ 0x4000, 0x4000, 0, 0 }, mapper_VA22B_table
-static const struct gfx_range mapper_VA22B_table[] =
-{
-	// verified from PAL dump:
-	// bank 0 = pin 19 (ROMs 1,5, 9,13,17,24,32,38)
-	// bank 1 = pin 16 (ROMs 2,6,10,14,18,25,33,39)
-	// pin 12 and pin 14 are never enabled
-
-	/* type                                                                  start    end      bank */
-	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL1 | GFXTYPE_SCROLL2 | GFXTYPE_SCROLL3, 0x00000, 0x03fff, 0 },
-	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL1 | GFXTYPE_SCROLL2 | GFXTYPE_SCROLL3, 0x04000, 0x07fff, 1 },
-	{ 0 }
-};
-
 #define mapper_VA63B	{ 0x8000, 0, 0, 0 }, mapper_VA63B_table
 static const struct gfx_range mapper_VA63B_table[] =
 {
@@ -1046,8 +974,11 @@ static const struct gfx_range mapper_VA63B_table[] =
 	// bank0 = pin 19 (ROMs 1,3) & pin 18 (ROMs 2,4)
 	// pins 12,13,14,15,16,17 are never enabled
 
-	/* type                                                                  start    end      bank */
-	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL1 | GFXTYPE_SCROLL2 | GFXTYPE_SCROLL3, 0x00000, 0x07fff, 0 },
+	/* type            start   end     bank */
+	{ GFXTYPE_SPRITES, 0x0000, 0x7fff, 0 },
+	{ GFXTYPE_SCROLL1, 0x0000, 0x7fff, 0 },
+	{ GFXTYPE_SCROLL2, 0x0000, 0x7fff, 0 },
+	{ GFXTYPE_SCROLL3, 0x0000, 0x7fff, 0 },
 	{ 0 }
 };
 
@@ -1066,14 +997,12 @@ static const struct gfx_range mapper_Q522B_table[] =
 #define mapper_TK263B	{ 0x8000, 0x8000, 0, 0 }, mapper_TK263B_table
 static const struct gfx_range mapper_TK263B_table[] =
 {
-	// verified from PAL dump:
-	// bank0 = pin 19 (ROMs 1,3) & pin 18 (ROMs 2,4)
-	// bank1 = pin 17 (ROMs 5,7) & pin 16 (ROMs 6,8)
-	// pins 12,13,14,15 are always enabled
+	/* type                              start   end     bank */
+	{ GFXTYPE_SPRITES,                   0x0000, 0x7fff, 0 },
 
-	/* type                                                                  start    end      bank */
-	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL1 | GFXTYPE_SCROLL2 | GFXTYPE_SCROLL3, 0x00000, 0x07fff, 0 },
-	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL1 | GFXTYPE_SCROLL2 | GFXTYPE_SCROLL3, 0x08000, 0x0ffff, 1 },
+	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL2, 0x8000, 0xcfff, 1 },
+	{ GFXTYPE_SCROLL1,                   0xd000, 0xdfff, 1 },
+	{ GFXTYPE_SCROLL3,                   0xe000, 0xffff, 1 },
 	{ 0 }
 };
 
@@ -1161,17 +1090,16 @@ static const struct gfx_range mapper_qtono2_table[] =
 #define mapper_RCM63B	{ 0x8000, 0x8000, 0x8000, 0x8000 }, mapper_RCM63B_table
 static const struct gfx_range mapper_RCM63B_table[] =
 {
-	// verified from PAL dump:
-	// bank0 = pin 19 (ROMs 1,3) & pin 18 (ROMs 2,4)
-	// bank1 = pin 17 (ROMs 5,7) & pin 16 (ROMs 6,8)
-	// bank0 = pin 15 (ROMs 10,12) & pin 14 (ROMs 11,13)
-	// bank1 = pin 13 (ROMs 14,16) & pin 12 (ROMs 15,17)
+	/* type                              start    end      bank */
+	{ GFXTYPE_SCROLL1,                   0x00000, 0x017ff, 0 },
+	{ GFXTYPE_SPRITES,                   0x01800, 0x07fff, 0 },
 
-	/* type                                                                  start    end      bank */
-	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL1 | GFXTYPE_SCROLL2 | GFXTYPE_SCROLL3, 0x00000, 0x07fff, 0 },
-	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL1 | GFXTYPE_SCROLL2 | GFXTYPE_SCROLL3, 0x08000, 0x0ffff, 1 },
-	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL1 | GFXTYPE_SCROLL2 | GFXTYPE_SCROLL3, 0x10000, 0x17fff, 2 },
-	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL1 | GFXTYPE_SCROLL2 | GFXTYPE_SCROLL3, 0x18000, 0x1ffff, 3 },
+	{ GFXTYPE_SPRITES,                   0x08000, 0x0ffff, 1 },
+
+	{ GFXTYPE_SPRITES | GFXTYPE_SCROLL2, 0x10000, 0x17fff, 2 },
+
+	{ GFXTYPE_SCROLL2,                   0x18000, 0x19fff, 3 },
+	{ GFXTYPE_SCROLL3,                   0x1a000, 0x1ffff, 3 },
 	{ 0 }
 };
 
@@ -1233,18 +1161,16 @@ static const struct gfx_range mapper_cps2_table[] =
 static const struct CPS1config cps1_config_table[]=
 {
 	/* name       CPSB         gfx mapper   in2  in3  out2   kludge */
-	{"forgottn", CPS_B_01,     mapper_LW621 },
-	{"forgottnu",CPS_B_01,     mapper_LWCHR },
+	{"forgottn", CPS_B_01,     mapper_LWCHR },
+	{"forgottu", CPS_B_01,     mapper_LWCHR },
 	{"lostwrld", CPS_B_01,     mapper_LWCHR },
-	{"lostwrldo",CPS_B_01,     mapper_LWCHR },
 	{"ghouls",   CPS_B_01,     mapper_DM620 },
 	{"ghoulsu",  CPS_B_01,     mapper_DM620 },
 	{"daimakai", CPS_B_01,     mapper_DM22A },	// equivalent to DM620
-	{"daimakair",CPS_B_21_DEF, mapper_DAM63B },	// equivalent to DM620, also CPS_B_21_DEF is equivalent to CPS_B_01
 	{"strider",  CPS_B_01,     mapper_ST24M1 },
-	{"striderua",CPS_B_01,     mapper_ST24M1 },
-	{"striderj", CPS_B_01,     mapper_ST22B },	// equivalent to ST24M1
-	{"striderjr",CPS_B_01,     mapper_ST24M1 },
+	{"stridrua", CPS_B_01,     mapper_ST24M1 },
+	{"striderj", CPS_B_01,     mapper_ST24M1 },
+	{"stridrja", CPS_B_01,     mapper_ST22B },	// equivalent to ST24M1
 	{"dynwar",   CPS_B_02,     mapper_TK22B },
 	{"dynwaru",  CPS_B_02,     mapper_TK22B },
 	{"dynwarj",  CPS_B_02,     mapper_TK22B },
@@ -1280,7 +1206,6 @@ static const struct CPS1config cps1_config_table[]=
 	{"cawingj",  CPS_B_16,     mapper_CA22B },	// equivalent to CA24B
 	{"sf2",      CPS_B_11,     mapper_STF29,  0x36 },
 	{"sf2eb",    CPS_B_17,     mapper_STF29,  0x36 },
-	{"sf2ebbl",  CPS_B_17,     mapper_STF29,  0x36, 0, 0, 1  },
 	{"sf2ua",    CPS_B_17,     mapper_STF29,  0x36 },
 	{"sf2ub",    CPS_B_17,     mapper_STF29,  0x36 },
 	{"sf2ud",    CPS_B_05,     mapper_STF29,  0x36 },
@@ -1291,24 +1216,20 @@ static const struct CPS1config cps1_config_table[]=
 	{"sf2j",     CPS_B_13,     mapper_STF29,  0x36 },
 	{"sf2ja",    CPS_B_17,     mapper_STF29,  0x36 },
 	{"sf2jc",    CPS_B_12,     mapper_STF29,  0x36 },
-	{"sf2qp1",   CPS_B_17,     mapper_STF29,  0x36 },
 	/* from here onwards the CPS-B board has suicide battery and multiply protection */
 	{"3wonders", CPS_B_21_BT1, mapper_RT24B },
-	{"3wondersu",CPS_B_21_BT1, mapper_RT24B },
+	{"3wonderu", CPS_B_21_BT1, mapper_RT24B },
 	{"wonder3",  CPS_B_21_BT1, mapper_RT22B },	// equivalent to RT24B
-	{"3wondersh",CPS_B_02    , mapper_RT24B },	/* Not 100% sure of the CPS B-ID */
 	{"kod",      CPS_B_21_BT2, mapper_KD29B,  0x36, 0, 0x34 },
 	{"kodu",     CPS_B_21_BT2, mapper_KD29B,  0x36, 0, 0x34 },
 	{"kodj",     CPS_B_21_BT2, mapper_KD29B,  0x36, 0, 0x34 },
 	{"kodb",     CPS_B_21_BT2, mapper_KD29B,  0x36, 0, 0x34 },	/* bootleg, doesn't use multiply protection */
 	{"captcomm", CPS_B_21_BT3, mapper_CC63B,  0x36, 0x38, 0x34 },
-	{"captcommu",CPS_B_21_BT3, mapper_CC63B,  0x36, 0x38, 0x34 },
-	{"captcommj",CPS_B_21_BT3, mapper_CC63B,  0x36, 0x38, 0x34 },
-	{"captcommb",CPS_B_21_BT3, mapper_CC63B,  0x36, 0x38, 0x34 },
+	{"captcomu", CPS_B_21_BT3, mapper_CC63B,  0x36, 0x38, 0x34 },
+	{"captcomj", CPS_B_21_BT3, mapper_CC63B,  0x36, 0x38, 0x34 },
 	{"knights",  CPS_B_21_BT4, mapper_KR63B,  0x36, 0, 0x34 },
 	{"knightsu", CPS_B_21_BT4, mapper_KR63B,  0x36, 0, 0x34 },
 	{"knightsj", CPS_B_21_BT4, mapper_KR63B,  0x36, 0, 0x34 },
-	{"knightsb", CPS_B_21_BT4, mapper_KR63B,  0x36, 0, 0x34 },
 	{"sf2ce",    CPS_B_21_DEF, mapper_S9263B, 0x36 },
 	{"sf2ceua",  CPS_B_21_DEF, mapper_S9263B, 0x36 },
 	{"sf2ceub",  CPS_B_21_DEF, mapper_S9263B, 0x36 },
@@ -1316,14 +1237,11 @@ static const struct CPS1config cps1_config_table[]=
 	{"sf2cej",   CPS_B_21_DEF, mapper_S9263B, 0x36 },
 	{"sf2rb",    CPS_B_21_DEF, mapper_S9263B, 0x36 },
 	{"sf2rb2",   CPS_B_21_DEF, mapper_S9263B, 0x36 },
-	{"sf2rb3",   CPS_B_21_DEF, mapper_S9263B, 0x36 },
 	{"sf2red",   CPS_B_21_DEF, mapper_S9263B, 0x36 },
 	{"sf2v004",  CPS_B_21_DEF, mapper_S9263B, 0x36 },
-	{"sf2acc",   CPS_B_21_DEF, mapper_S9263B, 0x36 },
 	{"sf2accp2", CPS_B_21_DEF, mapper_S9263B, 0x36 },
-	{"sf2dkot2", CPS_B_21_DEF, mapper_S9263B, 0x36 },
 	{"sf2m1",    CPS_B_21_DEF, mapper_S9263B, 0x36 },
-	{"sf2m2",    CPS_B_21_DEF, mapper_S9263B, 0x36, 0, 0, 1 },
+	{"sf2m2",    CPS_B_21_DEF, mapper_S9263B, 0x36 },
 	{"sf2m3",    CPS_B_21_DEF, mapper_S9263B, 0x36 },
 	{"sf2m4",    HACK_B_1,     mapper_S9263B, 0x36, 0, 0, 1 },
 	{"sf2m5",    CPS_B_21_DEF, mapper_S9263B, 0x36, 0, 0, 1 },
@@ -1331,30 +1249,23 @@ static const struct CPS1config cps1_config_table[]=
 	{"sf2m7",    CPS_B_21_DEF, mapper_S9263B, 0x36, 0, 0, 1 },
 	{"sf2yyc",   CPS_B_21_DEF, mapper_S9263B, 0x36, 0, 0, 1 },
 	{"sf2koryu", CPS_B_21_DEF, mapper_S9263B, 0x36, 0, 0, 1 },
-	{"sf2mdt",   CPS_B_21_DEF, mapper_S9263B, 0x36, 0, 0, 1 },
 	{"varth",    CPS_B_04,     mapper_VA63B },	/* CPSB test has been patched out (60=0008) register is also written to, possibly leftover from development */
 	{"varthr1",  CPS_B_04,     mapper_VA63B },	/* CPSB test has been patched out (60=0008) register is also written to, possibly leftover from development */
 	{"varthu",   CPS_B_04,     mapper_VA63B },	/* CPSB test has been patched out (60=0008) register is also written to, possibly leftover from development */
-	{"varthj",   CPS_B_21_BT5, mapper_VA22B },	/* CPSB test has been patched out (72=0001) register is also written to, possibly leftover from development */
+	{"varthj",   CPS_B_21_BT5, mapper_VA63B },	/* CPSB test has been patched out (72=0001) register is also written to, possibly leftover from development */
 	{"cworld2j", CPS_B_21_BT6, mapper_Q522B,  0x36, 0, 0x34 },	/* (ports 36, 34 probably leftover input code from another game) */
 	{"wof",      CPS_B_21_DEF, mapper_TK263B },	/* bootleg? */
 	{"wofa",     CPS_B_21_DEF, mapper_TK263B },	/* bootleg? */
 	{"wofu",     CPS_B_21_QS1, mapper_TK263B },
 	{"wofj",     CPS_B_21_QS1, mapper_TK263B },
-	{"wofhfh",   CPS_B_21_DEF, mapper_TK263B, 0x36 }, /* Chinese bootleg */
 	{"dino",     CPS_B_21_QS2, mapper_CD63B },	/* layer enable never used */
 	{"dinou",    CPS_B_21_QS2, mapper_CD63B },	/* layer enable never used */
 	{"dinoj",    CPS_B_21_QS2, mapper_CD63B },	/* layer enable never used */
-	{"dinopic",  CPS_B_21_QS2, mapper_CD63B },	/* layer enable never used */
-	{"dinopic2", CPS_B_21_QS2, mapper_CD63B },	/* layer enable never used */
 	{"punisher", CPS_B_21_QS3, mapper_PS63B },
-	{"punisheru",CPS_B_21_QS3, mapper_PS63B },
-	{"punisherj",CPS_B_21_QS3, mapper_PS63B },
-	{"punipic",  CPS_B_21_QS3, mapper_PS63B },
-	{"punipic2", CPS_B_21_QS3, mapper_PS63B },
-	{"punipic3", CPS_B_21_QS3, mapper_PS63B },
+	{"punishru", CPS_B_21_QS3, mapper_PS63B },
+	{"punishrj", CPS_B_21_QS3, mapper_PS63B },
 	{"slammast", CPS_B_21_QS4, mapper_MB63B },
-	{"slammastu",CPS_B_21_QS4, mapper_MB63B },
+	{"slammasu", CPS_B_21_QS4, mapper_MB63B },
 	{"mbomberj", CPS_B_21_QS4, mapper_MB63B },
 	{"mbombrd",  CPS_B_21_QS5, mapper_MB63B },
 	{"mbombrdj", CPS_B_21_QS5, mapper_MB63B },
@@ -1506,13 +1417,13 @@ static MACHINE_RESET( cps )
 	if (strcmp(gamename, "sf2rb" )==0)
 	{
 		/* Patch out protection check */
-		UINT16 *rom = (UINT16 *)memory_region(machine, "maincpu");
+		UINT16 *rom = (UINT16 *)memory_region(REGION_CPU1);
 		rom[0xe5464/2] = 0x6012;
 	}
 	if (strcmp(gamename, "sf2rb2" )==0)
 	{
 		/* Patch out protection check */
-		UINT16 *rom = (UINT16 *)memory_region(machine, "maincpu");
+		UINT16 *rom = (UINT16 *)memory_region(REGION_CPU1);
 		rom[0xe5332/2] = 0x6014;
 	}
 
@@ -1523,13 +1434,13 @@ static MACHINE_RESET( cps )
            by the cpu core as a 32-bit branch. This branch would make the
            game crash (address error, since it would branch to an odd address)
            if location 180ca6 (outside ROM space) isn't 0. Protection check? */
-		UINT16 *rom = (UINT16 *)memory_region(machine, "maincpu");
+		UINT16 *rom = (UINT16 *)memory_region(REGION_CPU1);
 		rom[0x11756/2] = 0x4e71;
 	}
 	else if (strcmp(gamename, "ghouls" )==0)
 	{
 		/* Patch out self-test... it takes forever */
-		UINT16 *rom = (UINT16 *)memory_region(machine, "maincpu");
+		UINT16 *rom = (UINT16 *)memory_region(REGION_CPU1);
 		rom[0x61964/2] = 0x4ef9;
 		rom[0x61966/2] = 0x0000;
 		rom[0x61968/2] = 0x0400;
@@ -1569,11 +1480,7 @@ WRITE16_HANDLER( cps1_cps_a_w )
     fixes glitches in the ghouls intro, but it might happen at next vblank.
     */
 	if (offset == CPS1_PALETTE_BASE)
-		cps1_build_palette(space->machine, cps1_base(CPS1_PALETTE_BASE,cps1_palette_align));
-
-	// pzloop2 write to register 24 on startup. This is probably just a bug.
-	if (offset == 0x24/2 && cps_version == 2)
-		return;
+		cps1_build_palette(machine, cps1_base(CPS1_PALETTE_BASE,cps1_palette_align));
 
 	if (offset > CPS1_VIDEOCONTROL)
 		popmessage("write to CPS-A register %02x contact MAMEDEV", offset*2);
@@ -1599,18 +1506,13 @@ READ16_HANDLER( cps1_cps_b_r )
 				cps1_cps_b_regs[cps1_game_config->mult_factor2/2]) >> 16;
 
 	if (offset == cps1_game_config->in2_addr/2)	/* Extra input ports (on C-board) */
-		return input_port_read(space->machine, "IN2");
+		return input_port_read(machine, "IN2");
 
 	if (offset == cps1_game_config->in3_addr/2)	/* Player 4 controls (on C-board) ("Captain Commando") */
-		return input_port_read(space->machine, "IN3");
+		return input_port_read(machine, "IN3");
 
 	if (cps_version == 2)
 	{
-		if (offset == 0x10/2)
-		{
-			// UNKNOWN--only mmatrix appears to read this, and I'm not sure if the result is actuallyused
-			return cps1_cps_b_regs[0x10/2];
-		}
 		if (offset == 0x12/2)
 		{
 			return cps1_cps_b_regs[0x12/2];
@@ -1681,8 +1583,7 @@ WRITE16_HANDLER( cps1_cps_b_w )
 			offset != cps1_game_config->priority[2]/2 &&
 			offset != cps1_game_config->priority[3]/2 &&
 			offset != cps1_game_config->palette_control/2 &&
-			offset != cps1_game_config->out2_addr/2 &&
-			!cps1_game_config->bootleg_kludge)
+			offset != cps1_game_config->out2_addr/2)
 		popmessage("CPS-B write %04x to port %02x contact MAMEDEV", data, offset*2);
 }
 
@@ -1696,11 +1597,11 @@ INLINE int cps2_port(int offset)
 
 
 
-static void cps1_gfx_decode(running_machine *machine)
+static void cps1_gfx_decode(void)
 {
-	int size=memory_region_length(machine, "gfx");
+	int size=memory_region_length(REGION_GFX1);
 	int i,j,gfxsize;
-	UINT8 *cps1_gfx = memory_region(machine, "gfx");
+	UINT8 *cps1_gfx = memory_region(REGION_GFX1);
 
 
 	gfxsize=size/4;
@@ -1751,29 +1652,29 @@ static void unshuffle(UINT64 *buf,int len)
 	}
 }
 
-static void cps2_gfx_decode(running_machine *machine)
+static void cps2_gfx_decode(void)
 {
 	const int banksize=0x200000;
-	int size=memory_region_length(machine, "gfx");
+	int size=memory_region_length(REGION_GFX1);
 	int i;
 
 	for (i = 0;i < size;i += banksize)
-		unshuffle((UINT64 *)(memory_region(machine, "gfx") + i),banksize/8);
+		unshuffle((UINT64 *)(memory_region(REGION_GFX1) + i),banksize/8);
 
-	cps1_gfx_decode(machine);
+	cps1_gfx_decode();
 }
 
 
 DRIVER_INIT( cps1 )
 {
-	cps1_gfx_decode(machine);
+	cps1_gfx_decode();
 }
 
 
 
 DRIVER_INIT( cps2_video )
 {
-	cps2_gfx_decode(machine);
+	cps2_gfx_decode();
 
 	cps1_scanline1 = 262;
 	cps1_scanline2 = 262;
@@ -1861,7 +1762,7 @@ void cps1_get_video_base(void )
 	enablemask = cps1_game_config->layer_enable_mask[0] | cps1_game_config->layer_enable_mask[1]
 			| cps1_game_config->layer_enable_mask[2]
 			| cps1_game_config->layer_enable_mask[3] | cps1_game_config->layer_enable_mask[4];
-	if (((layercontrol & ~enablemask) & 0x003e) != 0)
+	if (((layercontrol & ~enablemask) & 0xc03e) != 0)
 		popmessage("layer %02x contact MAMEDEV",layercontrol&0xc03f);
 }
 
@@ -1951,7 +1852,6 @@ static TILEMAP_MAPPER( tilemap2_scan )
 	return (row & 0x07) + ((col & 0x3f) << 3) + ((row & 0x38) << 6);
 }
 
-static UINT8 empty_tile8x8[8*8];
 static UINT8 empty_tile[32*32/2];
 
 static TILE_GET_INFO( get_tile0_info )
@@ -1977,7 +1877,7 @@ static TILE_GET_INFO( get_tile0_info )
 	// for out of range tiles, switch to fully transparent data
 	// (but still call SET_TILE_INFO, otherwise problems might occur on boot e.g. unsquad)
 	if (code == -1)
-		tileinfo->pen_data = empty_tile8x8;
+		tileinfo->pen_data = empty_tile;
 }
 
 static TILE_GET_INFO( get_tile1_info )
@@ -2046,26 +1946,27 @@ static VIDEO_START( cps )
 
 	MACHINE_RESET_CALL(cps);
 
-	cps1_bg_tilemap[0] = tilemap_create(machine, get_tile0_info,tilemap0_scan, 8, 8,64,64);
-	cps1_bg_tilemap[1] = tilemap_create(machine, get_tile1_info,tilemap1_scan,16,16,64,64);
-	cps1_bg_tilemap[2] = tilemap_create(machine, get_tile2_info,tilemap2_scan,32,32,64,64);
+	cps1_bg_tilemap[0] = tilemap_create(get_tile0_info,tilemap0_scan, 8, 8,64,64);
+	cps1_bg_tilemap[1] = tilemap_create(get_tile1_info,tilemap1_scan,16,16,64,64);
+	cps1_bg_tilemap[2] = tilemap_create(get_tile2_info,tilemap2_scan,32,32,64,64);
 
 	/* front masks will change at runtime to handle sprite occluding */
 	cps1_update_transmasks();
 
-	memset(empty_tile8x8,0x0f,sizeof(empty_tile8x8));
-	memset(empty_tile,0xff,sizeof(empty_tile));	// 16x16 and 32x32 use packed graphics, 8x8 does not
+	memset(empty_tile,0xff,sizeof(empty_tile));
 
 	for (i = 0;i < cps1_palette_entries*16;i++)
 	{
 		palette_set_color(machine,i,MAKE_RGB(0,0,0));
 	}
 
-    cps1_buffered_obj = auto_alloc_array_clear(machine, UINT16, cps1_obj_size/2);
+    cps1_buffered_obj = auto_malloc (cps1_obj_size);
+    memset(cps1_buffered_obj, 0x00, cps1_obj_size);
 
 	if (cps_version==2)
 	{
-		cps2_buffered_obj = auto_alloc_array_clear(machine, UINT16, cps2_obj_size/2);
+		cps2_buffered_obj = auto_malloc (cps2_obj_size);
+		memset(cps2_buffered_obj, 0x00, cps2_obj_size);
 	}
 
 	memset(cps1_gfxram, 0, cps1_gfxram_size);   /* Clear GFX RAM */
@@ -2214,20 +2115,20 @@ static void cps1_render_sprites(running_machine *machine, bitmap_t *bitmap, cons
 {
 #define DRAWSPRITE(CODE,COLOR,FLIPX,FLIPY,SX,SY)					\
 {																	\
-	if (flip_screen_get(machine))											\
-		pdrawgfx_transpen(bitmap,\
-				cliprect,machine->gfx[2],							\
+	if (flip_screen_get())											\
+		pdrawgfx(bitmap,machine->gfx[2],							\
 				CODE,												\
 				COLOR,												\
 				!(FLIPX),!(FLIPY),									\
-				511-16-(SX),255-16-(SY),							machine->priority_bitmap,0x02,15);					\
+				511-16-(SX),255-16-(SY),							\
+				cliprect,TRANSPARENCY_PEN,15,0x02);					\
 	else															\
-		pdrawgfx_transpen(bitmap,\
-				cliprect,machine->gfx[2],							\
+		pdrawgfx(bitmap,machine->gfx[2],							\
 				CODE,												\
 				COLOR,												\
 				FLIPX,FLIPY,										\
-				SX,SY,												machine->priority_bitmap,0x02,15);					\
+				SX,SY,												\
+				cliprect,TRANSPARENCY_PEN,15,0x02);					\
 }
 
 
@@ -2450,20 +2351,20 @@ static void cps2_render_sprites(running_machine *machine, bitmap_t *bitmap,const
 {
 #define DRAWSPRITE(CODE,COLOR,FLIPX,FLIPY,SX,SY)									\
 {																					\
-	if (flip_screen_get(machine))															\
-		pdrawgfx_transpen(bitmap,\
-				cliprect,machine->gfx[2],											\
+	if (flip_screen_get())															\
+		pdrawgfx(bitmap,machine->gfx[2],											\
 				CODE,																\
 				COLOR,																\
 				!(FLIPX),!(FLIPY),													\
-				511-16-(SX),255-16-(SY),											machine->priority_bitmap,primasks[priority],15);					\
+				511-16-(SX),255-16-(SY),											\
+				cliprect,TRANSPARENCY_PEN,15,primasks[priority]);					\
 	else																			\
-		pdrawgfx_transpen(bitmap,\
-				cliprect,machine->gfx[2],											\
+		pdrawgfx(bitmap,machine->gfx[2],											\
 				CODE,																\
 				COLOR,																\
 				FLIPX,FLIPY,														\
-				SX,SY,																machine->priority_bitmap,primasks[priority],15);					\
+				SX,SY,																\
+				cliprect,TRANSPARENCY_PEN,15,primasks[priority]);					\
 }
 
 	int i;
@@ -2472,7 +2373,7 @@ static void cps2_render_sprites(running_machine *machine, bitmap_t *bitmap,const
 	int yoffs = 16-cps2_port(CPS2_OBJ_YOFFS);
 
 #ifdef MAME_DEBUG
-	if (input_code_pressed(machine, KEYCODE_Z) && input_code_pressed(machine, KEYCODE_R))
+	if (input_code_pressed(KEYCODE_Z) && input_code_pressed(KEYCODE_R))
 	{
 		return;
 	}
@@ -2596,12 +2497,12 @@ static void cps2_render_sprites(running_machine *machine, bitmap_t *bitmap,const
 static void cps1_render_stars(const device_config *screen, bitmap_t *bitmap,const rectangle *cliprect)
 {
 	int offs;
-	UINT8 *stars_rom = memory_region(screen->machine, "stars");
+	UINT8 *stars_rom = memory_region(REGION_GFX2);
 
 	if (!stars_rom && (cps1_stars_enabled[0] || cps1_stars_enabled[1]))
 	{
 #ifdef MAME_DEBUG
-//      popmessage("stars enabled but no stars ROM");
+		popmessage("stars enabled but no stars ROM");
 #endif
 		return;
 	}
@@ -2617,7 +2518,7 @@ static void cps1_render_stars(const device_config *screen, bitmap_t *bitmap,cons
 				int sy = (offs % 256);
 				sx = (sx - stars2x + (col & 0x1f)) & 0x1ff;
 				sy = (sy - stars2y) & 0xff;
-				if (flip_screen_get(screen->machine))
+				if (flip_screen_get())
 				{
 					sx = 511 - sx;
 					sy = 255 - sy;
@@ -2643,7 +2544,7 @@ static void cps1_render_stars(const device_config *screen, bitmap_t *bitmap,cons
 				int sy = (offs % 256);
 				sx = (sx - stars1x + (col & 0x1f)) & 0x1ff;
 				sy = (sy - stars1y) & 0xff;
-				if (flip_screen_get(screen->machine))
+				if (flip_screen_get())
 				{
 					sx = 511 - sx;
 					sy = 255 - sy;
@@ -2703,7 +2604,7 @@ VIDEO_UPDATE( cps1 )
 	int videocontrol = cps1_cps_a_regs[CPS1_VIDEOCONTROL];
 
 
-	flip_screen_set(screen->machine, videocontrol & 0x8000);
+	flip_screen_set(videocontrol & 0x8000);
 
 	layercontrol = cps1_cps_b_regs[cps1_game_config->layer_control/2];
 
@@ -2749,7 +2650,7 @@ VIDEO_UPDATE( cps1 )
 	{
 		// CPS1 games use pen 0xbff as background color; this is used in 3wonders,
 		// mtwins (explosion during attract), mercs (intermission).
-		bitmap_fill(bitmap,cliprect,0xbff);
+		fillbitmap(bitmap,0xbff,cliprect);
 	}
 	else
 	{
@@ -2758,7 +2659,7 @@ VIDEO_UPDATE( cps1 )
 		// Maybe Capcom changed the background handling due to the problems that
 		// it caused on several monitors (because the background extended into the
 		// blanking area instead of going black, causing the monitor to clip).
-		bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+		fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 	}
 
 	cps1_render_stars(screen, bitmap,cliprect);
@@ -2768,7 +2669,7 @@ VIDEO_UPDATE( cps1 )
 	l1 = (layercontrol >> 0x08) & 03;
 	l2 = (layercontrol >> 0x0a) & 03;
 	l3 = (layercontrol >> 0x0c) & 03;
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	if (cps_version == 1)
 	{
@@ -2798,7 +2699,7 @@ if (	(cps2_port(CPS2_OBJ_BASE) != 0x7080 && cps2_port(CPS2_OBJ_BASE) != 0x7000) 
 			cps2_port(CPS2_OBJ_UK1),
 			cps2_port(CPS2_OBJ_UK2));
 
-if (0 && input_code_pressed(screen->machine, KEYCODE_Z))
+if (0 && input_code_pressed(KEYCODE_Z))
 	popmessage("order: %d (%d) %d (%d) %d (%d) %d (%d)",l0,l0pri,l1,l1pri,l2,l2pri,l3,l3pri);
 #endif
 

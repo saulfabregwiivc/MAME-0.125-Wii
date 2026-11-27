@@ -533,7 +533,6 @@ Newer version of the I/O chip ?
 ***************************************************************************/
 
 #include "driver.h"
-#include "drawgfxm.h"
 #include "taitoic.h"
 
 #define TOPSPEED_ROAD_COLORS
@@ -542,11 +541,11 @@ Newer version of the I/O chip ?
 /* These scanline drawing routines lifted from Taito F3: optimise / merge ? */
 
 INLINE void taitoic_drawscanline(
-		bitmap_t *bitmap,const rectangle *cliprect,int x,int y,
-		const UINT16 *src,int transparent,UINT32 orient,bitmap_t *priority,int pri)
+		bitmap_t *bitmap,int x,int y,
+		const UINT16 *src,int transparent,UINT32 orient,int pri, const rectangle *cliprect)
 {
 	UINT16 *dsti = BITMAP_ADDR16(bitmap, y, x);
-	UINT8 *dstp = BITMAP_ADDR8(priority, y, x);
+	UINT8 *dstp = BITMAP_ADDR8(priority_bitmap, y, x);
 	int length=cliprect->max_x - cliprect->min_x + 1;
 
 	src+=cliprect->min_x;
@@ -578,93 +577,95 @@ INLINE void taitoic_drawscanline(
 /* Note: various assumptions are made in these routines, typically that
    only CPU#0 is of interest. If in doubt, check the routine. */
 
-static int has_write_handler8(const device_config *cpu, write8_space_func handler)
+static int has_write_handler(int cpunum, write16_machine_func handler)
 {
-	if (cpu != NULL)
-	{
-		const address_space *space = cpu_get_address_space(cpu, ADDRESS_SPACE_PROGRAM);
-		const address_map_entry *entry;
-
-		if (space != NULL && space->map != NULL)
-			for (entry = space->map->entrylist; entry != NULL; entry = entry->next)
-				if (entry->write.shandler8 == handler)
-					return 1;
-	}
+	const address_map *map = memory_get_address_map(cpunum, ADDRESS_SPACE_PROGRAM);
+	const address_map_entry *entry;
+	for (entry = map->entrylist; entry != NULL; entry = entry->next)
+		if (entry->write.mhandler16 == handler)
+			return 1;
 
 	return 0;
 }
 
-static int has_write_handler(const device_config *cpu, write16_space_func handler)
+int number_of_TC0100SCN(void)
 {
-	if (cpu != NULL)
-	{
-		const address_space *space = cpu_get_address_space(cpu, ADDRESS_SPACE_PROGRAM);
-		const address_map_entry *entry;
+	int has_chip[3] = {0,0,0};
 
-		if (space != NULL && space->map != NULL)
-			for (entry = space->map->entrylist; entry != NULL; entry = entry->next)
-				if (entry->write.shandler16 == handler)
-					return 1;
-	}
+	/* scan the memory handlers and see how many TC0100SCN are used */
+	if (has_write_handler(0, TC0100SCN_word_0_w) ||
+		has_write_handler(0, TC0100SCN_dual_screen_w) ||
+		has_write_handler(0, TC0100SCN_triple_screen_w))
+		has_chip[0] = 1;
 
-	return 0;
-}
+	if (has_write_handler(0, TC0100SCN_word_1_w))
+		has_chip[1] = 1;
 
-int TC0100SCN_count(running_machine *machine)
-{
-	int mask = (has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0100SCN_word_0_w) ||
-		has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0100SCN_dual_screen_w) ||
-		has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0100SCN_triple_screen_w)) ? 1 : 0;
-	mask |= has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0100SCN_word_1_w) << 1;
-	mask |= has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0100SCN_word_2_w) << 2;
+	if (has_write_handler(0, TC0100SCN_word_2_w))
+		has_chip[2] = 1;
 
 	/* Catch illegal configurations */
 	/* TODO: we should give an appropriate warning */
-	assert_always(mask == 0 || mask == 1 || mask == 3 || mask == 7, "Invalid TC0110PCR configuration");
-	return BIT(mask, 0) + BIT(mask, 1) + BIT(mask, 2);
+
+	if (!has_chip[0] && (has_chip[1] || has_chip[2]))
+		return -1;
+
+	if (!has_chip[1] && has_chip[2])
+		return -1;
+
+	return (has_chip[0] + has_chip[1] + has_chip[2]);
 }
 
 
-int TC0110PCR_mask(running_machine *machine)
+int has_TC0110PCR(void)
 {
-	int mask = (has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0110PCR_word_w) ||
-			has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0110PCR_step1_word_w) ||
-			has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0110PCR_step1_rbswap_word_w) ||
-			has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0110PCR_step1_4bpg_word_w)) ? 1 : 0;
-	mask |= has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0110PCR_step1_word_1_w) << 1;
-	mask |= has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0110PCR_step1_word_2_w) << 2;
-	return mask;
+	return	has_write_handler(0, TC0110PCR_word_w) ||
+			has_write_handler(0, TC0110PCR_step1_word_w) ||
+			has_write_handler(0, TC0110PCR_step1_rbswap_word_w) ||
+			has_write_handler(0, TC0110PCR_step1_4bpg_word_w);
 }
 
-int has_TC0150ROD(running_machine *machine)
+int has_second_TC0110PCR(void)
 {
-	return	has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0150ROD_word_w) ||
-			has_write_handler(cputag_get_cpu(machine, "audiocpu"), TC0150ROD_word_w) ||
-			has_write_handler(cputag_get_cpu(machine, "sub"), TC0150ROD_word_w);
+	return	has_write_handler(0, TC0110PCR_step1_word_1_w);
 }
 
-
-int has_TC0280GRD(running_machine *machine)
+int has_third_TC0110PCR(void)
 {
-	return	has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0280GRD_word_w);
+	return	has_write_handler(0, TC0110PCR_step1_word_2_w);
 }
 
 
-int has_TC0360PRI(running_machine *machine)
+int has_TC0150ROD(void)
 {
-	return	has_write_handler8(cputag_get_cpu(machine, "maincpu"), TC0360PRI_w);
+	return	has_write_handler(0, TC0150ROD_word_w) ||
+			has_write_handler(1, TC0150ROD_word_w) ||
+			has_write_handler(2, TC0150ROD_word_w);
 }
 
 
-int has_TC0430GRW(running_machine *machine)
+int has_TC0280GRD(void)
 {
-	return	has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0430GRW_word_w);
+	return	has_write_handler(0, TC0280GRD_word_w);
 }
 
 
-int has_TC0480SCP(running_machine *machine)
+int has_TC0360PRI(void)
 {
-	return	has_write_handler(cputag_get_cpu(machine, "maincpu"), TC0480SCP_word_w);
+	return	has_write_handler(0, TC0360PRI_halfword_w) ||
+			has_write_handler(0, TC0360PRI_halfword_swap_w);
+}
+
+
+int has_TC0430GRW(void)
+{
+	return	has_write_handler(0, TC0430GRW_word_w);
+}
+
+
+int has_TC0480SCP(void)
+{
+	return	has_write_handler(0, TC0480SCP_word_w);
 }
 
 
@@ -797,24 +798,25 @@ void PC080SN_vh_start(running_machine *machine,int chips,int gfxnum,int x_offset
 
 		if (!PC080SN_dblwidth)	/* standard tilemaps */
 		{
-			PC080SN_tilemap[i][0] = tilemap_create(machine, PC080SN_get_tile_info[i][0],tilemap_scan_rows,8,8,64,64);
-			PC080SN_tilemap[i][1] = tilemap_create(machine, PC080SN_get_tile_info[i][1],tilemap_scan_rows,8,8,64,64);
+			PC080SN_tilemap[i][0] = tilemap_create(PC080SN_get_tile_info[i][0],tilemap_scan_rows,8,8,64,64);
+			PC080SN_tilemap[i][1] = tilemap_create(PC080SN_get_tile_info[i][1],tilemap_scan_rows,8,8,64,64);
 		}
 		else	/* double width tilemaps */
 		{
-			PC080SN_tilemap[i][0] = tilemap_create(machine, PC080SN_get_tile_info[i][0],tilemap_scan_rows,8,8,128,64);
-			PC080SN_tilemap[i][1] = tilemap_create(machine, PC080SN_get_tile_info[i][1],tilemap_scan_rows,8,8,128,64);
+			PC080SN_tilemap[i][0] = tilemap_create(PC080SN_get_tile_info[i][0],tilemap_scan_rows,8,8,128,64);
+			PC080SN_tilemap[i][1] = tilemap_create(PC080SN_get_tile_info[i][1],tilemap_scan_rows,8,8,128,64);
 		}
 
-		PC080SN_ram[i] = auto_alloc_array_clear(machine, UINT16, PC080SN_RAM_SIZE/2);
+		PC080SN_ram[i] = auto_malloc(PC080SN_RAM_SIZE);
 
 		PC080SN_bg_ram[i][0]       = PC080SN_ram[i] + 0x0000 /2;
 		PC080SN_bg_ram[i][1]       = PC080SN_ram[i] + 0x8000 /2;
 		PC080SN_bgscroll_ram[i][0] = PC080SN_ram[i] + 0x4000 /2;
 		PC080SN_bgscroll_ram[i][1] = PC080SN_ram[i] + 0xc000 /2;
+		memset(PC080SN_ram[i],0,PC080SN_RAM_SIZE);
 
-		state_save_register_item_pointer(machine, "PC080SN", NULL, i, PC080SN_ram[i], PC080SN_RAM_SIZE/2);
-		state_save_register_item_array(machine, "PC080SN", NULL, i, PC080SN_ctrl[i]);
+		state_save_register_item_pointer("PC080SN", i, PC080SN_ram[i], PC080SN_RAM_SIZE/2);
+		state_save_register_item_array("PC080SN", i, PC080SN_ctrl[i]);
 		state_save_register_postload(machine, PC080SN_restore_scroll, (void *)(FPTR)i);
 
 		/* use the given gfx set for bg tiles */
@@ -1068,7 +1070,7 @@ static UINT16 topspeed_get_road_pixel_color(UINT16 pixel,UINT16 color)
 }
 
 
-static void topspeed_custom_draw(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int chip,int layer,int flags,
+static void topspeed_custom_draw(bitmap_t *bitmap,const rectangle *cliprect,int chip,int layer,int flags,
 							UINT32 priority,UINT16 *color_ctrl_ram)
 {
 	UINT16 *dst16,*src16;
@@ -1147,7 +1149,10 @@ static void topspeed_custom_draw(running_machine *machine,bitmap_t *bitmap,const
 			}
 		}
 
-		taitoic_drawscanline(bitmap,cliprect,0,y,scanline,(flags & TILEMAP_DRAW_OPAQUE)?0:1,ROT0,machine->priority_bitmap,priority);
+		if (flags & TILEMAP_DRAW_OPAQUE)
+			taitoic_drawscanline(bitmap,0,y,scanline,0,ROT0,priority,cliprect);
+		else
+			taitoic_drawscanline(bitmap,0,y,scanline,1,ROT0,priority,cliprect);
 
 		y_index++;
 		if (!machine_flip) y++; else y--;
@@ -1175,9 +1180,9 @@ void PC080SN_tilemap_draw_offset(bitmap_t *bitmap,const rectangle *cliprect,int 
 	tilemap_set_scrolldy(PC080SN_tilemap[chip][layer], basedy, basedyflip);
 }
 
-void PC080SN_tilemap_draw_special(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int chip,int layer,int flags,UINT32 priority,UINT16 *ram)
+void PC080SN_tilemap_draw_special(bitmap_t *bitmap,const rectangle *cliprect,int chip,int layer,int flags,UINT32 priority,UINT16 *ram)
 {
-	topspeed_custom_draw(machine,bitmap,cliprect,chip,layer,flags,priority,ram);
+	topspeed_custom_draw(bitmap,cliprect,chip,layer,flags,priority,ram);
 }
 
 
@@ -1209,7 +1214,7 @@ static int PC090OJ_xoffs,PC090OJ_yoffs;
 
 
 
-void PC090OJ_vh_start(running_machine *machine,int gfxnum,int x_offset,int y_offset,int use_buffer)
+void PC090OJ_vh_start(int gfxnum,int x_offset,int y_offset,int use_buffer)
 {
 	/* use the given gfx set */
 	PC090OJ_gfxnum = gfxnum;
@@ -1219,12 +1224,15 @@ void PC090OJ_vh_start(running_machine *machine,int gfxnum,int x_offset,int y_off
 
 	PC090OJ_buffer = use_buffer;
 
-	PC090OJ_ram = auto_alloc_array_clear(machine, UINT16, PC090OJ_RAM_SIZE/2);
-	PC090OJ_ram_buffered = auto_alloc_array_clear(machine, UINT16, PC090OJ_RAM_SIZE/2);
+	PC090OJ_ram = auto_malloc(PC090OJ_RAM_SIZE);
+	PC090OJ_ram_buffered = auto_malloc(PC090OJ_RAM_SIZE);
 
-	state_save_register_global_pointer(machine, PC090OJ_ram, PC090OJ_RAM_SIZE/2);
-	state_save_register_global_pointer(machine, PC090OJ_ram_buffered, PC090OJ_RAM_SIZE/2);
-	state_save_register_global(machine, PC090OJ_ctrl);
+	memset(PC090OJ_ram,0,PC090OJ_RAM_SIZE);
+	memset(PC090OJ_ram_buffered,0,PC090OJ_RAM_SIZE);
+
+	state_save_register_global_pointer(PC090OJ_ram, PC090OJ_RAM_SIZE/2);
+	state_save_register_global_pointer(PC090OJ_ram_buffered, PC090OJ_RAM_SIZE/2);
+	state_save_register_global(PC090OJ_ctrl);
 }
 
 READ16_HANDLER( PC090OJ_word_0_r )	// in case we find a game using 2...
@@ -1317,13 +1325,13 @@ void PC090OJ_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rect
 		x += PC090OJ_xoffs;
 		y += PC090OJ_yoffs;
 
-		pdrawgfx_transpen(bitmap,cliprect,machine->gfx[PC090OJ_gfxnum],
+		pdrawgfx(bitmap,machine->gfx[PC090OJ_gfxnum],
 				code,
 				color,
 				flipx,flipy,
 				x,y,
-				machine->priority_bitmap,
-				priority ? 0xfc : 0xf0,0);
+				cliprect,TRANSPARENCY_PEN,0,
+				priority ? 0xfc : 0xf0);
 	}
 }
 
@@ -1353,6 +1361,8 @@ static UINT16 TC0080VCO_bg0_scrollx,TC0080VCO_bg0_scrolly,
 
 static tilemap *TC0080VCO_tilemap[3];
 
+static UINT8 *TC0080VCO_char_dirty;
+static int TC0080VCO_chars_dirty;
 static int TC0080VCO_bg_gfx,TC0080VCO_tx_gfx;
 static int TC0080VCO_bg_xoffs,TC0080VCO_bg_yoffs;
 static int TC0080VCO_bg_flip_yoffs;
@@ -1442,14 +1452,25 @@ static TILE_GET_INFO( TC0080VCO_get_tx_tile_info )
 
 /* Is this endian-correct ??? */
 
-#define XOR(a) WORD_XOR_BE(a)
-
 static const gfx_layout TC0080VCO_charlayout =
 {
 	8, 8,	/* 8x8 pixels */
 	256,	/* 256 chars */
+
+// can't be 4bpp as it becomes opaque in Ainferno...
+//  4,      /* 4 bits per pixel */
+//#ifdef LSB_FIRST
+//  { 0x10000*8 + 8, 0x10000*8, 8, 0 },
+//#else
+//  { 0x10000*8, 0x10000*8 + 8, 0, 8 },
+//#endif
+
 	3,		/* 3 bits per pixel */
-	{ 0x10000*8 + XOR(2)*4, XOR(0)*4, XOR(2)*4 },
+#ifdef LSB_FIRST
+	{ 0x10000*8, 8, 0 },
+#else
+	{ 0x10000*8 + 8, 0, 8 },
+#endif
 	{ 0, 1, 2, 3, 4, 5, 6, 7 },
 	{ 16*0, 16*1, 16*2, 16*3, 16*4, 16*5, 16*6, 16*7 },
 	16*8
@@ -1475,6 +1496,12 @@ static void TC0080VCO_set_layer_ptrs(void)
 	TC0080VCO_scroll_ram    = TC0080VCO_ram + 0x20800/2;
 }
 
+static void TC0080VCO_dirty_chars(void)
+{
+	memset(TC0080VCO_char_dirty,1,TC0080VCO_TOTAL_CHARS);
+	TC0080VCO_chars_dirty = 1;
+}
+
 static void TC0080VCO_restore_scroll(void)
 {
 	TC0080VCO_flipscreen = TC0080VCO_scroll_ram[0] & 0x0c00;
@@ -1493,6 +1520,7 @@ static void TC0080VCO_restore_scroll(void)
 static STATE_POSTLOAD( TC0080VCO_postload )
 {
 	TC0080VCO_set_layer_ptrs();
+	TC0080VCO_dirty_chars();
 	TC0080VCO_restore_scroll();
 }
 
@@ -1505,10 +1533,11 @@ void TC0080VCO_vh_start(running_machine *machine, int gfxnum,int has_fg0,int bg_
 	TC0080VCO_bg_flip_yoffs = bg_flip_yoffs;	/* usually -2 */
 	TC0080VCO_has_tx = has_fg0;	/* for debugging only */
 
-	TC0080VCO_tilemap[0] = tilemap_create(machine, TC0080VCO_get_bg0_tile_info_0,tilemap_scan_rows,16,16,64,64);
-	TC0080VCO_tilemap[1] = tilemap_create(machine, TC0080VCO_get_bg1_tile_info_0,tilemap_scan_rows,16,16,64,64);
-	TC0080VCO_ram = auto_alloc_array_clear(machine, UINT16, TC0080VCO_RAM_SIZE/2);
+	TC0080VCO_tilemap[0] = tilemap_create(TC0080VCO_get_bg0_tile_info_0,tilemap_scan_rows,16,16,64,64);
+	TC0080VCO_tilemap[1] = tilemap_create(TC0080VCO_get_bg1_tile_info_0,tilemap_scan_rows,16,16,64,64);
+	TC0080VCO_ram = auto_malloc(TC0080VCO_RAM_SIZE);
 
+	memset( TC0080VCO_ram,0,TC0080VCO_RAM_SIZE );
 	TC0080VCO_set_layer_ptrs();
 
 	/* use the given gfx set for bg tiles*/
@@ -1522,12 +1551,15 @@ void TC0080VCO_vh_start(running_machine *machine, int gfxnum,int has_fg0,int bg_
 	tilemap_set_scrolldy(TC0080VCO_tilemap[0],TC0080VCO_bg_yoffs,TC0080VCO_bg_flip_yoffs);
 	tilemap_set_scrolldy(TC0080VCO_tilemap[1],TC0080VCO_bg_yoffs,TC0080VCO_bg_flip_yoffs);
 
-	state_save_register_global_pointer(machine, TC0080VCO_ram, TC0080VCO_RAM_SIZE/2);
-	state_save_register_global(machine, TC0080VCO_has_tx);
+	state_save_register_global_pointer(TC0080VCO_ram, TC0080VCO_RAM_SIZE/2);
+	state_save_register_global(TC0080VCO_has_tx);
 
 	/* Perform extra initialisations for text layer */
 	{
-		TC0080VCO_tilemap[2] = tilemap_create(machine, TC0080VCO_get_tx_tile_info,tilemap_scan_rows,8,8,64,64);
+		TC0080VCO_tilemap[2] = tilemap_create(TC0080VCO_get_tx_tile_info,tilemap_scan_rows,8,8,64,64);
+		TC0080VCO_char_dirty = auto_malloc(TC0080VCO_TOTAL_CHARS);
+
+		TC0080VCO_dirty_chars();
 
 	 	/* find first empty slot to decode gfx */
 		for (gfx_index = 0; gfx_index < MAX_GFX_ELEMENTS; gfx_index++)
@@ -1536,7 +1568,10 @@ void TC0080VCO_vh_start(running_machine *machine, int gfxnum,int has_fg0,int bg_
 		assert(gfx_index != MAX_GFX_ELEMENTS);
 
 		/* create the char set (gfx will then be updated dynamically from RAM) */
-		machine->gfx[gfx_index] = gfx_element_alloc(machine, &TC0080VCO_charlayout, (UINT8 *)TC0080VCO_char_ram, 64, 0);
+		machine->gfx[gfx_index] = allocgfx(&TC0080VCO_charlayout);
+
+		/* set the color information */
+		machine->gfx[gfx_index]->total_colors = 64;	// is this correct ?
 		TC0080VCO_tx_gfx = gfx_index;
 
 		tilemap_set_scrolldx(TC0080VCO_tilemap[2],0,0);
@@ -1594,7 +1629,8 @@ WRITE16_HANDLER( TC0080VCO_word_w )
 
 	if (offset < 0x1000/2)
 	{
-		gfx_element_mark_dirty(space->machine->gfx[TC0080VCO_tx_gfx], offset / 8);
+		TC0080VCO_char_dirty[offset / 8] = 1;
+		TC0080VCO_chars_dirty = 1;
 #if 0
 		if (!TC0080VCO_has_tx)
 		{
@@ -1625,7 +1661,8 @@ WRITE16_HANDLER( TC0080VCO_word_w )
 
 	else if (offset < 0x11000/2)
 	{
-		gfx_element_mark_dirty(space->machine->gfx[TC0080VCO_tx_gfx], (offset - 0x10000/2) / 8);
+		TC0080VCO_char_dirty[(offset - 0x10000/2) / 8] = 1;
+		TC0080VCO_chars_dirty = 1;
 #if 0
 		if (!TC0080VCO_has_tx)
 		{
@@ -1654,7 +1691,7 @@ WRITE16_HANDLER( TC0080VCO_word_w )
 	else if (offset < 0x20800/2)	/* sprite ram */
 	{}
 	else if (offset < 0x20fff/2)
-		TC0080VCO_scrollram_w(space,offset-(0x20800/2),TC0080VCO_ram[offset],mem_mask);
+		TC0080VCO_scrollram_w(machine,offset-(0x20800/2),TC0080VCO_ram[offset],mem_mask);
 }
 
 
@@ -1680,12 +1717,46 @@ void TC0080VCO_tilemap_update(running_machine *machine)
 	tilemap_set_scrolly(TC0080VCO_tilemap[1],0, TC0080VCO_bg1_scrolly);
 	tilemap_set_scrollx(TC0080VCO_tilemap[2],0,0);	/* no scroll (maybe) */
 	tilemap_set_scrolly(TC0080VCO_tilemap[2],0,0);
+
+	/* Decode any characters that have changed */
+
+	if (TC0080VCO_chars_dirty)
+	{
+		int tile_index;
+
+		for (tile_index = 0;tile_index < 64*64;tile_index++)
+		{
+			int attr = TC0080VCO_tx_ram_0[tile_index >> 1];
+
+			/* should this be reversed in flipscreen ?? */
+			if (tile_index & 1)	/* each word has 2 chars */
+			{
+				attr = (attr &0xff);
+			}
+			else
+			{
+				attr = (attr &0xff00) >> 8;
+			}
+
+			if (TC0080VCO_char_dirty[attr])
+				tilemap_mark_tile_dirty(TC0080VCO_tilemap[2],tile_index);
+		}
+
+		for (j = 0;j < TC0080VCO_TOTAL_CHARS;j++)
+		{
+			if (TC0080VCO_char_dirty[j])
+				decodechar(machine->gfx[TC0080VCO_tx_gfx],j,
+					(UINT8 *)TC0080VCO_char_ram);
+			TC0080VCO_char_dirty[j] = 0;
+		}
+		TC0080VCO_chars_dirty = 0;
+	}
 }
 
 
 /* NB: orientation_flipx code in following routine has not been tested */
 
-static void TC0080VCO_bg0_tilemap_draw(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int flags,UINT32 priority)
+static void TC0080VCO_bg0_tilemap_draw(bitmap_t *bitmap,const rectangle *cliprect,int flags,UINT32 priority)
 {
 	UINT16 zoom = TC0080VCO_scroll_ram[6];
 	int zx, zy;
@@ -1717,7 +1788,7 @@ static void TC0080VCO_bg0_tilemap_draw(running_machine *machine,bitmap_t *bitmap
 		int max_x = cliprect->max_x;
 		int min_y = cliprect->min_y;
 		int max_y = cliprect->max_y;
-		int screen_width = max_x + 1;
+		int screen_width = max_x - min_x + 1;
 		int width_mask=0x3ff;	/* underlying tilemap */
 
 
@@ -1824,7 +1895,10 @@ static void TC0080VCO_bg0_tilemap_draw(running_machine *machine,bitmap_t *bitmap
 //                      scanline,0,0,rot,priority);
 
 /*** NEW ***/
-			taitoic_drawscanline(bitmap,cliprect,0,y,scanline,(flags & TILEMAP_DRAW_OPAQUE)?0:1,ROT0,machine->priority_bitmap,priority);
+			if (flags & TILEMAP_DRAW_OPAQUE)
+				taitoic_drawscanline(bitmap,0,y,scanline,0,ROT0,priority,cliprect);
+			else
+				taitoic_drawscanline(bitmap,0,y,scanline,1,ROT0,priority,cliprect);
 /***********/
 
 			y_index += zoomy;
@@ -1835,18 +1909,6 @@ static void TC0080VCO_bg0_tilemap_draw(running_machine *machine,bitmap_t *bitmap
 	}
 }
 
-
-#define PIXEL_OP_COPY_TRANS0_SET_PRIORITY(DEST, PRIORITY, SOURCE) 					\
-do																					\
-{																					\
-	UINT32 srcdata = (SOURCE);														\
-	if (srcdata != 0)																\
-	{																				\
-		(DEST) = SOURCE;															\
-		(PRIORITY) = privalue;														\
-	}																				\
-}																					\
-while (0)																			\
 
 static void TC0080VCO_bg1_tilemap_draw(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,int flags,UINT32 priority)
 {
@@ -1914,24 +1976,12 @@ static void TC0080VCO_bg1_tilemap_draw(running_machine *machine, bitmap_t *bitma
 					- (max_y + min_y) * (zy-0x10000);
 		}
 
-		{
-			bitmap_t *dest = bitmap;
-			bitmap_t *src = srcbitmap;
-			INT32 startx = sx;
-			INT32 starty = sy;
-			INT32 incxx = zx;
-			INT32 incxy = 0;
-			INT32 incyx = 0;
-			INT32 incyy = zy;
-			int wraparound = 0;
-			UINT32 privalue = priority;
-			bitmap_t *priority = machine->priority_bitmap;
-
-			if (dest->bpp == 16)
-				COPYROZBITMAP_CORE(UINT16, PIXEL_OP_COPY_TRANS0_SET_PRIORITY, UINT8);
-			else
-				COPYROZBITMAP_CORE(UINT32, PIXEL_OP_COPY_TRANS0_SET_PRIORITY, UINT8);
-		}
+		copyrozbitmap(bitmap,srcbitmap,
+			sx, sy,
+			zx, 0, 0, zy,
+			0,					/* why no wraparound ?? */
+			cliprect,
+			TRANSPARENCY_PEN, 0, priority);
 	}
 }
 
@@ -1948,11 +1998,11 @@ void TC0080VCO_tilemap_draw(running_machine *machine, bitmap_t *bitmap,const rec
 	{
 		case 0:
 			if (disable & 0x01) return;
-			TC0080VCO_bg0_tilemap_draw(machine,bitmap,cliprect,flags,priority);
+			TC0080VCO_bg0_tilemap_draw(bitmap,cliprect,flags,priority);
 			break;
 		case 1:
 			if (disable & 0x02) return;
-			TC0080VCO_bg1_tilemap_draw(machine,bitmap,cliprect,flags,priority);
+			TC0080VCO_bg1_tilemap_draw(machine, bitmap,cliprect,flags,priority);
 			break;
 		case 2:
 			if (disable & 0x04) return;
@@ -1992,6 +2042,8 @@ static int TC0100SCN_bgscrollx[TC0100SCN_MAX_CHIPS],TC0100SCN_bgscrolly[TC0100SC
 static tilemap *TC0100SCN_tilemap[TC0100SCN_MAX_CHIPS][3][2];
 static rectangle TC0100SCN_cliprect[TC0100SCN_MAX_CHIPS];
 
+static char *TC0100SCN_char_dirty[TC0100SCN_MAX_CHIPS];
+static int TC0100SCN_chars_dirty[TC0100SCN_MAX_CHIPS];
 static int TC0100SCN_bg_gfx[TC0100SCN_MAX_CHIPS],TC0100SCN_tx_gfx[TC0100SCN_MAX_CHIPS];
 static int TC0100SCN_bg_col_mult,TC0100SCN_bg_tilemask,TC0100SCN_tx_col_mult;
 static INT32 TC0100SCN_gfxbank,TC0100SCN_chip_colbank[3],TC0100SCN_colbank[3];
@@ -2122,7 +2174,11 @@ static const gfx_layout TC0100SCN_charlayout =
 	8,8,	/* 8*8 characters */
 	256,	/* 256 characters */
 	2,	/* 2 bits per pixel */
-	{ XOR(0)*4, XOR(2)*4 },
+#ifdef LSB_FIRST
+	{ 8, 0 },
+#else
+	{ 0, 8 },
+#endif
 	{ 0, 1, 2, 3, 4, 5, 6, 7 },
 	{ 0*16, 1*16, 2*16, 3*16, 4*16, 5*16, 6*16, 7*16 },
 	16*8	/* every sprite takes 16 consecutive bytes */
@@ -2187,6 +2243,12 @@ static void TC0100SCN_dirty_tilemaps(int chip)
 	tilemap_mark_all_tiles_dirty(TC0100SCN_tilemap[chip][2][TC0100SCN_dblwidth[chip]]);
 }
 
+static void TC0100SCN_dirty_chars(int chip)
+{
+	memset(TC0100SCN_char_dirty[chip],1,TC0100SCN_TOTAL_CHARS);
+	TC0100SCN_chars_dirty[chip] = 1;
+}
+
 static void TC0100SCN_restore_scroll(int chip)
 {
 	int flip;
@@ -2216,6 +2278,7 @@ static STATE_POSTLOAD( TC0100SCN_postload )
 	int chip = (FPTR)param;
 
 	TC0100SCN_set_layer_ptrs(chip);
+	TC0100SCN_dirty_chars(chip);
 	TC0100SCN_restore_scroll(chip);
 }
 
@@ -2239,14 +2302,14 @@ void TC0100SCN_vh_start(running_machine *machine, int chips,int gfxnum,int x_off
 			screen = machine->primary_screen;
 
 		/* Single width versions */
-		TC0100SCN_tilemap[i][0][0] = tilemap_create(machine, TC0100SCN_get_tile_info[i][0],tilemap_scan_rows,8,8,64,64);
-		TC0100SCN_tilemap[i][1][0] = tilemap_create(machine, TC0100SCN_get_tile_info[i][1],tilemap_scan_rows,8,8,64,64);
-		TC0100SCN_tilemap[i][2][0] = tilemap_create(machine, TC0100SCN_get_tile_info[i][2],tilemap_scan_rows,8,8,64,64);
+		TC0100SCN_tilemap[i][0][0] = tilemap_create(TC0100SCN_get_tile_info[i][0],tilemap_scan_rows,8,8,64,64);
+		TC0100SCN_tilemap[i][1][0] = tilemap_create(TC0100SCN_get_tile_info[i][1],tilemap_scan_rows,8,8,64,64);
+		TC0100SCN_tilemap[i][2][0] = tilemap_create(TC0100SCN_get_tile_info[i][2],tilemap_scan_rows,8,8,64,64);
 
 		/* Double width versions */
-		TC0100SCN_tilemap[i][0][1] = tilemap_create(machine, TC0100SCN_get_tile_info[i][0],tilemap_scan_rows,8,8,128,64);
-		TC0100SCN_tilemap[i][1][1] = tilemap_create(machine, TC0100SCN_get_tile_info[i][1],tilemap_scan_rows,8,8,128,64);
-		TC0100SCN_tilemap[i][2][1] = tilemap_create(machine, TC0100SCN_get_tile_info[i][2],tilemap_scan_rows,8,8,128,32);
+		TC0100SCN_tilemap[i][0][1] = tilemap_create(TC0100SCN_get_tile_info[i][0],tilemap_scan_rows,8,8,128,64);
+		TC0100SCN_tilemap[i][1][1] = tilemap_create(TC0100SCN_get_tile_info[i][1],tilemap_scan_rows,8,8,128,64);
+		TC0100SCN_tilemap[i][2][1] = tilemap_create(TC0100SCN_get_tile_info[i][2],tilemap_scan_rows,8,8,128,32);
 
 		/* Set up clipping for multi-TC0100SCN games. We assume
            this code won't ever affect single screen games:
@@ -2257,14 +2320,17 @@ void TC0100SCN_vh_start(running_machine *machine, int chips,int gfxnum,int x_off
 
 		TC0100SCN_cliprect[i] = myclip;
 
-		TC0100SCN_ram[i] = auto_alloc_array_clear(machine, UINT16, TC0100SCN_RAM_SIZE/2);
+		TC0100SCN_ram[i] = auto_malloc(TC0100SCN_RAM_SIZE);
+		TC0100SCN_char_dirty[i] = auto_malloc(TC0100SCN_TOTAL_CHARS);
 
 		TC0100SCN_set_layer_ptrs(i);
+		TC0100SCN_dirty_chars(i);
+		memset(TC0100SCN_ram[i],0,TC0100SCN_RAM_SIZE);
 
 		{
-			state_save_register_item_pointer(machine, "TC0100SCN", NULL, i, TC0100SCN_ram[i], TC0100SCN_RAM_SIZE/2);
-			state_save_register_item_array(machine, "TC0100SCN", NULL, i, TC0100SCN_ctrl[i]);
-			state_save_register_item(machine, "TC0100SCN", NULL, i, TC0100SCN_dblwidth[i]);
+			state_save_register_item_pointer("TC0100SCN", i, TC0100SCN_ram[i], TC0100SCN_RAM_SIZE/2);
+			state_save_register_item_array("TC0100SCN", i, TC0100SCN_ctrl[i]);
+			state_save_register_item("TC0100SCN", i, TC0100SCN_dblwidth[i]);
 		}
 
 		state_save_register_postload(machine, TC0100SCN_postload, (void *)(FPTR)i);
@@ -2276,7 +2342,11 @@ void TC0100SCN_vh_start(running_machine *machine, int chips,int gfxnum,int x_off
 		assert(gfx_index != MAX_GFX_ELEMENTS);
 
 		/* create the char set (gfx will then be updated dynamically from RAM) */
-		machine->gfx[gfx_index] = gfx_element_alloc(machine, &TC0100SCN_charlayout, (UINT8 *)TC0100SCN_char_ram[i], 64, 0);
+		machine->gfx[gfx_index] = allocgfx(&TC0100SCN_charlayout);
+
+		/* set the color information */
+		machine->gfx[gfx_index]->total_colors = 64;
+
 		TC0100SCN_tx_gfx[i] = gfx_index;
 
 		/* use the given gfx set for bg tiles; 2nd/3rd chips will
@@ -2343,7 +2413,7 @@ void TC0100SCN_vh_start(running_machine *machine, int chips,int gfxnum,int x_off
 	}
 
 	TC0100SCN_gfxbank= 0;	/* Mjnquest uniquely banks tiles */
-	state_save_register_global(machine, TC0100SCN_gfxbank);
+	state_save_register_global(TC0100SCN_gfxbank);
 
 	TC0100SCN_bg_tilemask = 0xffff;	/* Mjnquest has 0x7fff tilemask */
 
@@ -2378,7 +2448,7 @@ READ16_HANDLER( TC0100SCN_word_2_r )
 	return TC0100SCN_ram[2][offset];
 }
 
-static void TC0100SCN_word_w(const address_space *space,int chip,offs_t offset,UINT16 data,UINT32 mem_mask)
+static void TC0100SCN_word_w(int chip,offs_t offset,UINT16 data,UINT32 mem_mask)
 {
 	COMBINE_DATA(&TC0100SCN_ram[chip][offset]);
 	if (!TC0100SCN_dblwidth[chip])
@@ -2388,7 +2458,10 @@ static void TC0100SCN_word_w(const address_space *space,int chip,offs_t offset,U
 		else if (offset < 0x3000)
 			tilemap_mark_tile_dirty(TC0100SCN_tilemap[chip][2][0],(offset & 0x0fff));
 		else if (offset < 0x3800)
-			gfx_element_mark_dirty(space->machine->gfx[TC0100SCN_tx_gfx[chip]], (offset - 0x3000) / 8);
+		{
+			TC0100SCN_char_dirty[chip][(offset - 0x3000) / 8] = 1;
+			TC0100SCN_chars_dirty[chip] = 1;
+		}
 		else if (offset >= 0x4000 && offset < 0x6000)
 			tilemap_mark_tile_dirty(TC0100SCN_tilemap[chip][1][0],(offset & 0x1fff) / 2);
 	}
@@ -2399,7 +2472,10 @@ static void TC0100SCN_word_w(const address_space *space,int chip,offs_t offset,U
 		else if (offset >= 0x4000 && offset < 0x8000)
 			tilemap_mark_tile_dirty(TC0100SCN_tilemap[chip][1][1],(offset & 0x3fff) / 2);
 		else if (offset >= 0x8800 && offset < 0x9000)
-			gfx_element_mark_dirty(space->machine->gfx[TC0100SCN_tx_gfx[chip]], (offset - 0x8800) / 8);
+		{
+			TC0100SCN_char_dirty[chip][(offset - 0x8800) / 8] = 1;
+			TC0100SCN_chars_dirty[chip] = 1;
+		}
 		else if (offset >= 0x9000)
 			tilemap_mark_tile_dirty(TC0100SCN_tilemap[chip][2][1],(offset & 0x0fff));
 	}
@@ -2407,30 +2483,30 @@ static void TC0100SCN_word_w(const address_space *space,int chip,offs_t offset,U
 
 WRITE16_HANDLER( TC0100SCN_word_0_w )
 {
-	TC0100SCN_word_w(space,0,offset,data,mem_mask);
+	TC0100SCN_word_w(0,offset,data,mem_mask);
 }
 
 WRITE16_HANDLER( TC0100SCN_word_1_w )
 {
-	TC0100SCN_word_w(space,1,offset,data,mem_mask);
+	TC0100SCN_word_w(1,offset,data,mem_mask);
 }
 
 WRITE16_HANDLER( TC0100SCN_word_2_w )
 {
-	TC0100SCN_word_w(space,2,offset,data,mem_mask);
+	TC0100SCN_word_w(2,offset,data,mem_mask);
 }
 
 WRITE16_HANDLER( TC0100SCN_dual_screen_w )
 {
-	TC0100SCN_word_0_w(space,offset,data,mem_mask);
-	TC0100SCN_word_1_w(space,offset,data,mem_mask);
+	TC0100SCN_word_0_w(machine,offset,data,mem_mask);
+	TC0100SCN_word_1_w(machine,offset,data,mem_mask);
 }
 
 WRITE16_HANDLER( TC0100SCN_triple_screen_w )
 {
-	TC0100SCN_word_0_w(space,offset,data,mem_mask);
-	TC0100SCN_word_1_w(space,offset,data,mem_mask);
-	TC0100SCN_word_2_w(space,offset,data,mem_mask);
+	TC0100SCN_word_0_w(machine,offset,data,mem_mask);
+	TC0100SCN_word_1_w(machine,offset,data,mem_mask);
+	TC0100SCN_word_2_w(machine,offset,data,mem_mask);
 }
 
 
@@ -2450,7 +2526,7 @@ READ16_HANDLER( TC0100SCN_ctrl_word_2_r )
 }
 
 
-static void TC0100SCN_ctrl_word_w(const address_space *space,int chip,offs_t offset,UINT16 data,UINT32 mem_mask)
+static void TC0100SCN_ctrl_word_w(int chip,offs_t offset,UINT16 data,UINT32 mem_mask)
 {
 	COMBINE_DATA(&TC0100SCN_ctrl[chip][offset]);
 
@@ -2496,9 +2572,6 @@ static void TC0100SCN_ctrl_word_w(const address_space *space,int chip,offs_t off
 
 				/* and ensure full redraw of the tilemaps */
 				TC0100SCN_dirty_tilemaps(chip);
-
-				/* reset the pointer to the text characters (and dirty them all) */
-				gfx_element_set_source(space->machine->gfx[TC0100SCN_tx_gfx[chip]], (UINT8 *)TC0100SCN_char_ram[chip]);
 			}
 
 			break;
@@ -2522,57 +2595,57 @@ static void TC0100SCN_ctrl_word_w(const address_space *space,int chip,offs_t off
 
 WRITE16_HANDLER( TC0100SCN_ctrl_word_0_w )
 {
-	TC0100SCN_ctrl_word_w(space,0,offset,data,mem_mask);
+	TC0100SCN_ctrl_word_w(0,offset,data,mem_mask);
 }
 
 WRITE16_HANDLER( TC0100SCN_ctrl_word_1_w )
 {
-	TC0100SCN_ctrl_word_w(space,1,offset,data,mem_mask);
+	TC0100SCN_ctrl_word_w(1,offset,data,mem_mask);
 }
 
 WRITE16_HANDLER( TC0100SCN_ctrl_word_2_w )
 {
-	TC0100SCN_ctrl_word_w(space,2,offset,data,mem_mask);
+	TC0100SCN_ctrl_word_w(2,offset,data,mem_mask);
 }
 
 
 READ32_HANDLER( TC0100SCN_ctrl_long_r )
 {
-	return (TC0100SCN_ctrl_word_0_r(space,offset*2,0xffff)<<16)|TC0100SCN_ctrl_word_0_r(space,offset*2+1,0xffff);
+	return (TC0100SCN_ctrl_word_0_r(machine,offset*2,0xffff)<<16)|TC0100SCN_ctrl_word_0_r(machine,offset*2+1,0xffff);
 }
 
 WRITE32_HANDLER( TC0100SCN_ctrl_long_w )
 {
-	if (ACCESSING_BITS_16_31) TC0100SCN_ctrl_word_w(space,0,offset*2,data>>16,mem_mask>>16);
-	if (ACCESSING_BITS_0_15) TC0100SCN_ctrl_word_w(space,0,(offset*2)+1,data&0xffff,mem_mask&0xffff);
+	if (ACCESSING_BITS_16_31) TC0100SCN_ctrl_word_w(0,offset*2,data>>16,mem_mask>>16);
+	if (ACCESSING_BITS_0_15) TC0100SCN_ctrl_word_w(0,(offset*2)+1,data&0xffff,mem_mask&0xffff);
 }
 
 READ32_HANDLER( TC0100SCN_long_r )
 {
-	return (TC0100SCN_word_0_r(space,offset*2,0xffff)<<16)|TC0100SCN_word_0_r(space,offset*2+1,0xffff);
+	return (TC0100SCN_word_0_r(machine,offset*2,0xffff)<<16)|TC0100SCN_word_0_r(machine,offset*2+1,0xffff);
 }
 
 WRITE32_HANDLER( TC0100SCN_long_w )
 {
 	if (ACCESSING_BITS_16_31)
 	{
-		int oldword = TC0100SCN_word_0_r(space,offset*2,0xffff);
+		int oldword = TC0100SCN_word_0_r(machine,offset*2,0xffff);
 		int newword = data>>16;
 		if (!ACCESSING_BITS_16_23)
 			newword |= (oldword &0x00ff);
 		if (!ACCESSING_BITS_24_31)
 			newword |= (oldword &0xff00);
-		TC0100SCN_word_0_w(space,offset*2,newword,0xffff);
+		TC0100SCN_word_0_w(machine,offset*2,newword,0xffff);
 	}
 	if (ACCESSING_BITS_0_15)
 	{
-		int oldword = TC0100SCN_word_0_r(space,(offset*2)+1,0xffff);
+		int oldword = TC0100SCN_word_0_r(machine,(offset*2)+1,0xffff);
 		int newword = data&0xffff;
 		if (!ACCESSING_BITS_0_7)
 			newword |= (oldword &0x00ff);
 		if (!ACCESSING_BITS_8_15)
 			newword |= (oldword &0xff00);
-		TC0100SCN_word_0_w(space,(offset*2)+1,newword,0xffff);
+		TC0100SCN_word_0_w(machine,(offset*2)+1,newword,0xffff);
 	}
 }
 
@@ -2594,10 +2667,33 @@ void TC0100SCN_tilemap_update(running_machine *machine)
 			tilemap_set_scrollx(TC0100SCN_tilemap[chip][1][TC0100SCN_dblwidth[chip]],
 					(j + TC0100SCN_fgscrolly[chip]) & 0x1ff,
 					TC0100SCN_fgscrollx[chip] - TC0100SCN_fgscroll_ram[chip][j]);
+
+		/* Decode any characters that have changed */
+		if (TC0100SCN_chars_dirty[chip])
+		{
+			int tile_index;
+
+
+			for (tile_index = 0;tile_index < 64*64;tile_index++)
+			{
+				int attr = TC0100SCN_tx_ram[chip][tile_index];
+				if (TC0100SCN_char_dirty[chip][attr & 0xff])
+					tilemap_mark_tile_dirty(TC0100SCN_tilemap[chip][2][TC0100SCN_dblwidth[chip]],tile_index);
+			}
+
+			for (j = 0;j < TC0100SCN_TOTAL_CHARS;j++)
+			{
+				if (TC0100SCN_char_dirty[chip][j])
+					decodechar(machine->gfx[TC0100SCN_tx_gfx[chip]],j,
+					(UINT8 *)TC0100SCN_char_ram[chip]);
+				TC0100SCN_char_dirty[chip][j] = 0;
+			}
+			TC0100SCN_chars_dirty[chip] = 0;
+		}
 	}
 }
 
-static void TC0100SCN_tilemap_draw_fg(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int chip, tilemap* tmap, int flags, UINT32 priority)
+static void TC0100SCN_tilemap_draw_fg(bitmap_t *bitmap,const rectangle *cliprect, int chip, tilemap* tmap ,int flags, UINT32 priority)
 {
 	const bitmap_t *src_bitmap = tilemap_get_pixmap(tmap);
 	int width_mask, height_mask, x, y, p;
@@ -2628,9 +2724,9 @@ static void TC0100SCN_tilemap_draw_fg(running_machine *machine, bitmap_t *bitmap
 			if ((p&0xf)!=0 || (flags & TILEMAP_DRAW_OPAQUE))
 			{
 				*BITMAP_ADDR16(bitmap, y, x + cliprect->min_x) = p;
-				if (machine->priority_bitmap)
+				if (priority_bitmap)
 				{
-					UINT8 *pri = BITMAP_ADDR8(machine->priority_bitmap, y, 0);
+					UINT8 *pri = BITMAP_ADDR8(priority_bitmap, y, 0);
 					pri[x + cliprect->min_x]|=priority;
 				}
 			}
@@ -2659,7 +2755,7 @@ if (disable != 0 && disable != 3 && disable != 7)
 			break;
 		case 1:
 			if (disable & 0x02) return 1;
-			TC0100SCN_tilemap_draw_fg(machine,bitmap,&clip,chip,TC0100SCN_tilemap[chip][1][TC0100SCN_dblwidth[chip]],flags,priority);
+			TC0100SCN_tilemap_draw_fg(bitmap,&clip,chip,TC0100SCN_tilemap[chip][1][TC0100SCN_dblwidth[chip]],flags,priority);
 			break;
 		case 2:
 			if (disable & 0x04) return 1;
@@ -2695,22 +2791,22 @@ static TILE_GET_INFO( TC0280GRD_get_tile_info )
 }
 
 
-void TC0280GRD_vh_start(running_machine *machine, int gfxnum)
+void TC0280GRD_vh_start(int gfxnum)
 {
-	TC0280GRD_ram = auto_alloc_array(machine, UINT16, TC0280GRD_RAM_SIZE/2);
-	TC0280GRD_tilemap = tilemap_create(machine, TC0280GRD_get_tile_info,tilemap_scan_rows,8,8,64,64);
+	TC0280GRD_ram = auto_malloc(TC0280GRD_RAM_SIZE);
+	TC0280GRD_tilemap = tilemap_create(TC0280GRD_get_tile_info,tilemap_scan_rows,8,8,64,64);
 
-	state_save_register_global_pointer(machine, TC0280GRD_ram, TC0280GRD_RAM_SIZE/2);
-	state_save_register_global_array(machine, TC0280GRD_ctrl);
+	state_save_register_global_pointer(TC0280GRD_ram, TC0280GRD_RAM_SIZE/2);
+	state_save_register_global_array(TC0280GRD_ctrl);
 
 	tilemap_set_transparent_pen(TC0280GRD_tilemap,0);
 
 	TC0280GRD_gfxnum = gfxnum;
 }
 
-void TC0430GRW_vh_start(running_machine *machine, int gfxnum)
+void TC0430GRW_vh_start(int gfxnum)
 {
-	TC0280GRD_vh_start(machine, gfxnum);
+	TC0280GRD_vh_start(gfxnum);
 }
 
 READ16_HANDLER( TC0280GRD_word_r )
@@ -2720,7 +2816,7 @@ READ16_HANDLER( TC0280GRD_word_r )
 
 READ16_HANDLER( TC0430GRW_word_r )
 {
-	return TC0280GRD_word_r(space,offset,mem_mask);
+	return TC0280GRD_word_r(machine,offset,mem_mask);
 }
 
 WRITE16_HANDLER( TC0280GRD_word_w )
@@ -2731,7 +2827,7 @@ WRITE16_HANDLER( TC0280GRD_word_w )
 
 WRITE16_HANDLER( TC0430GRW_word_w )
 {
-	TC0280GRD_word_w(space,offset,data,mem_mask);
+	TC0280GRD_word_w(machine,offset,data,mem_mask);
 }
 
 WRITE16_HANDLER( TC0280GRD_ctrl_word_w )
@@ -2741,7 +2837,7 @@ WRITE16_HANDLER( TC0280GRD_ctrl_word_w )
 
 WRITE16_HANDLER( TC0430GRW_ctrl_word_w )
 {
-	TC0280GRD_ctrl_word_w(space,offset,data,mem_mask);
+	TC0280GRD_ctrl_word_w(machine,offset,data,mem_mask);
 }
 
 void TC0280GRD_tilemap_update(int base_color)
@@ -2800,9 +2896,9 @@ void TC0430GRW_zoom_draw(bitmap_t *bitmap,const rectangle *cliprect,int xoffset,
 
 UINT8 TC0360PRI_regs[16];
 
-void TC0360PRI_vh_start(running_machine *machine)
+void TC0360PRI_vh_start(void)
 {
-	state_save_register_global_array(machine, TC0360PRI_regs);
+	state_save_register_global_array(TC0360PRI_regs);
 }
 
 WRITE8_HANDLER( TC0360PRI_w )
@@ -2818,6 +2914,34 @@ if (offset >= 0x0a)
 		regs[0x04],regs[0x05],regs[0x06],regs[0x07],
 		regs[0x08],regs[0x09]);
 #endif
+}
+
+WRITE16_HANDLER( TC0360PRI_halfword_w )
+{
+	if (ACCESSING_BITS_0_7)
+	{
+		TC0360PRI_w(machine,offset,data & 0xff);
+#if 0
+if (data & 0xff00)
+{ logerror("CPU #0 PC %06x: warning - write %02x to MSB of TC0360PRI address %02x\n",activecpu_get_pc(),data,offset); }
+	else
+{ logerror("CPU #0 PC %06x: warning - write %02x to MSB of TC0360PRI address %02x\n",activecpu_get_pc(),data,offset); }
+#endif
+	}
+}
+
+WRITE16_HANDLER( TC0360PRI_halfword_swap_w )
+{
+	if (ACCESSING_BITS_8_15)
+	{
+		TC0360PRI_w(machine,offset,(data >> 8) & 0xff);
+#if 0
+if (data & 0xff)
+{ logerror("CPU #0 PC %06x: warning - write %02x to LSB of TC0360PRI address %02x\n",activecpu_get_pc(),data,offset); }
+	else
+{ logerror("CPU #0 PC %06x: warning - write %02x to LSB of TC0360PRI address %02x\n",activecpu_get_pc(),data,offset); }
+#endif
+	}
 }
 
 
@@ -2840,6 +2964,8 @@ int TC0480SCP_pri_reg;
 
 /* We keep two tilemaps for each of the 5 actual tilemaps: one at standard width, one double */
 static tilemap *TC0480SCP_tilemap[5][2];
+static char *TC0480SCP_char_dirty;
+static int TC0480SCP_chars_dirty;
 static int TC0480SCP_bg_gfx,TC0480SCP_tx_gfx;
 static INT32 TC0480SCP_tile_colbase,TC0480SCP_dblwidth;
 static int TC0480SCP_x_offs,TC0480SCP_y_offs;
@@ -2907,7 +3033,11 @@ static const gfx_layout TC0480SCP_charlayout =
 	256,	/* 256 characters */
 	4,	/* 4 bits per pixel */
 	{ 0, 1, 2, 3 },
-	{ XOR(3)*4, XOR(2)*4, XOR(1)*4, XOR(0)*4, XOR(7)*4, XOR(6)*4, XOR(5)*4, XOR(4)*4 },
+#ifdef LSB_FIRST
+	{ 1*4, 0*4, 3*4, 2*4, 5*4, 4*4, 7*4, 6*4 },
+#else
+	{ 3*4, 2*4, 1*4, 0*4, 7*4, 6*4, 5*4, 4*4 },
+#endif
 	{ 0*32, 1*32, 2*32, 3*32, 4*32, 5*32, 6*32, 7*32 },
 	32*8	/* every sprite takes 32 consecutive bytes */
 };
@@ -2957,6 +3087,12 @@ static void TC0480SCP_dirty_tilemaps(void)
 	tilemap_mark_all_tiles_dirty(TC0480SCP_tilemap[2][TC0480SCP_dblwidth]);
 	tilemap_mark_all_tiles_dirty(TC0480SCP_tilemap[3][TC0480SCP_dblwidth]);
 	tilemap_mark_all_tiles_dirty(TC0480SCP_tilemap[4][TC0480SCP_dblwidth]);
+}
+
+static void TC0480SCP_dirty_chars(void)
+{
+	memset(TC0480SCP_char_dirty,1,TC0480SCP_TOTAL_CHARS);
+	TC0480SCP_chars_dirty = 1;
 }
 
 static void TC0480SCP_restore_scroll(void)
@@ -3025,6 +3161,7 @@ static void TC0480SCP_restore_scroll(void)
 static STATE_POSTLOAD( TC0480SCP_postload )
 {
 	TC0480SCP_set_layer_ptrs();
+	TC0480SCP_dirty_chars();
 	TC0480SCP_restore_scroll();
 }
 
@@ -3042,26 +3179,29 @@ void TC0480SCP_vh_start(running_machine *machine, int gfxnum,int pixels,int x_of
 		TC0480SCP_dblwidth=0;
 
 		/* Single width versions */
-		TC0480SCP_tilemap[0][0] = tilemap_create(machine, tc480_get_tile_info[0],tilemap_scan_rows,16,16,32,32);
-		TC0480SCP_tilemap[1][0] = tilemap_create(machine, tc480_get_tile_info[1],tilemap_scan_rows,16,16,32,32);
-		TC0480SCP_tilemap[2][0] = tilemap_create(machine, tc480_get_tile_info[2],tilemap_scan_rows,16,16,32,32);
-		TC0480SCP_tilemap[3][0] = tilemap_create(machine, tc480_get_tile_info[3],tilemap_scan_rows,16,16,32,32);
-		TC0480SCP_tilemap[4][0] = tilemap_create(machine, tc480_get_tile_info[4],tilemap_scan_rows,8,8,64,64);
+		TC0480SCP_tilemap[0][0] = tilemap_create(tc480_get_tile_info[0],tilemap_scan_rows,16,16,32,32);
+		TC0480SCP_tilemap[1][0] = tilemap_create(tc480_get_tile_info[1],tilemap_scan_rows,16,16,32,32);
+		TC0480SCP_tilemap[2][0] = tilemap_create(tc480_get_tile_info[2],tilemap_scan_rows,16,16,32,32);
+		TC0480SCP_tilemap[3][0] = tilemap_create(tc480_get_tile_info[3],tilemap_scan_rows,16,16,32,32);
+		TC0480SCP_tilemap[4][0] = tilemap_create(tc480_get_tile_info[4],tilemap_scan_rows,8,8,64,64);
 
 		/* Double width versions */
-		TC0480SCP_tilemap[0][1] = tilemap_create(machine, tc480_get_tile_info[0],tilemap_scan_rows,16,16,64,32);
-		TC0480SCP_tilemap[1][1] = tilemap_create(machine, tc480_get_tile_info[1],tilemap_scan_rows,16,16,64,32);
-		TC0480SCP_tilemap[2][1] = tilemap_create(machine, tc480_get_tile_info[2],tilemap_scan_rows,16,16,64,32);
-		TC0480SCP_tilemap[3][1] = tilemap_create(machine, tc480_get_tile_info[3],tilemap_scan_rows,16,16,64,32);
-		TC0480SCP_tilemap[4][1] = tilemap_create(machine, tc480_get_tile_info[4],tilemap_scan_rows,8,8,64,64);
+		TC0480SCP_tilemap[0][1] = tilemap_create(tc480_get_tile_info[0],tilemap_scan_rows,16,16,64,32);
+		TC0480SCP_tilemap[1][1] = tilemap_create(tc480_get_tile_info[1],tilemap_scan_rows,16,16,64,32);
+		TC0480SCP_tilemap[2][1] = tilemap_create(tc480_get_tile_info[2],tilemap_scan_rows,16,16,64,32);
+		TC0480SCP_tilemap[3][1] = tilemap_create(tc480_get_tile_info[3],tilemap_scan_rows,16,16,64,32);
+		TC0480SCP_tilemap[4][1] = tilemap_create(tc480_get_tile_info[4],tilemap_scan_rows,8,8,64,64);
 
-		TC0480SCP_ram = auto_alloc_array_clear(machine, UINT16, TC0480SCP_RAM_SIZE/2);
+		TC0480SCP_ram = auto_malloc(TC0480SCP_RAM_SIZE);
+		TC0480SCP_char_dirty = auto_malloc(TC0480SCP_TOTAL_CHARS);
 
 		TC0480SCP_set_layer_ptrs();
+		TC0480SCP_dirty_chars();
+		memset(TC0480SCP_ram,0,TC0480SCP_RAM_SIZE);
 
-		state_save_register_global_pointer(machine, TC0480SCP_ram, TC0480SCP_RAM_SIZE/2);
-		state_save_register_global_array(machine, TC0480SCP_ctrl);
-		state_save_register_global(machine, TC0480SCP_dblwidth);
+		state_save_register_global_pointer(TC0480SCP_ram, TC0480SCP_RAM_SIZE/2);
+		state_save_register_global_array(TC0480SCP_ctrl);
+		state_save_register_global(TC0480SCP_dblwidth);
 		state_save_register_postload(machine, TC0480SCP_postload, NULL);
 
 		/* find first empty slot to decode gfx */
@@ -3071,7 +3211,11 @@ void TC0480SCP_vh_start(running_machine *machine, int gfxnum,int pixels,int x_of
 		assert(gfx_index != MAX_GFX_ELEMENTS);
 
 		/* create the char set (gfx will then be updated dynamically from RAM) */
-		machine->gfx[gfx_index] = gfx_element_alloc(machine, &TC0480SCP_charlayout, (UINT8 *)TC0480SCP_char_ram, 64, 0);
+		machine->gfx[gfx_index] = allocgfx(&TC0480SCP_charlayout);
+
+		/* set the color information */
+		machine->gfx[gfx_index]->total_colors = 64;
+
 		TC0480SCP_tx_gfx = gfx_index;
 
 		/* use the given gfx set for bg tiles */
@@ -3136,43 +3280,43 @@ void TC0480SCP_vh_start(running_machine *machine, int gfxnum,int pixels,int x_of
 
 READ32_HANDLER( TC0480SCP_ctrl_long_r )
 {
-	return (TC0480SCP_ctrl_word_r(space,offset*2,0xffff)<<16)|TC0480SCP_ctrl_word_r(space,offset*2+1,0xffff);
+	return (TC0480SCP_ctrl_word_r(machine,offset*2,0xffff)<<16)|TC0480SCP_ctrl_word_r(machine,offset*2+1,0xffff);
 }
 
 /* TODO: byte access ? */
 
 WRITE32_HANDLER( TC0480SCP_ctrl_long_w )
 {
-	if (ACCESSING_BITS_16_31) TC0480SCP_ctrl_word_w(space,offset*2,data>>16,mem_mask>>16);
-	if (ACCESSING_BITS_0_15) TC0480SCP_ctrl_word_w(space,(offset*2)+1,data&0xffff,mem_mask&0xffff);
+	if (ACCESSING_BITS_16_31) TC0480SCP_ctrl_word_w(machine,offset*2,data>>16,mem_mask>>16);
+	if (ACCESSING_BITS_0_15) TC0480SCP_ctrl_word_w(machine,(offset*2)+1,data&0xffff,mem_mask&0xffff);
 }
 
 READ32_HANDLER( TC0480SCP_long_r )
 {
-	return (TC0480SCP_word_r(space,offset*2,0xffff)<<16)|TC0480SCP_word_r(space,offset*2+1,0xffff);
+	return (TC0480SCP_word_r(machine,offset*2,0xffff)<<16)|TC0480SCP_word_r(machine,offset*2+1,0xffff);
 }
 
 WRITE32_HANDLER( TC0480SCP_long_w )
 {
 	if (ACCESSING_BITS_16_31)
 	{
-		int oldword = TC0480SCP_word_r(space,offset*2,0xffff);
+		int oldword = TC0480SCP_word_r(machine,offset*2,0xffff);
 		int newword = data>>16;
 		if (!ACCESSING_BITS_16_23)
 			newword |= (oldword &0x00ff);
 		if (!ACCESSING_BITS_24_31)
 			newword |= (oldword &0xff00);
-		TC0480SCP_word_w(space,offset*2,newword,0xffff);
+		TC0480SCP_word_w(machine,offset*2,newword,0xffff);
 	}
 	if (ACCESSING_BITS_0_15)
 	{
-		int oldword = TC0480SCP_word_r(space,(offset*2)+1,0xffff);
+		int oldword = TC0480SCP_word_r(machine,(offset*2)+1,0xffff);
 		int newword = data&0xffff;
 		if (!ACCESSING_BITS_0_7)
 			newword |= (oldword &0x00ff);
 		if (!ACCESSING_BITS_8_15)
 			newword |= (oldword &0xff00);
-		TC0480SCP_word_w(space,(offset*2)+1,newword,0xffff);
+		TC0480SCP_word_w(machine,(offset*2)+1,newword,0xffff);
 	}
 }
 
@@ -3181,7 +3325,7 @@ READ16_HANDLER( TC0480SCP_word_r )
 	return TC0480SCP_ram[offset];
 }
 
-static void TC0480SCP_word_write(const address_space *space,offs_t offset,UINT16 data,UINT32 mem_mask)
+static void TC0480SCP_word_write(offs_t offset,UINT16 data,UINT32 mem_mask)
 {
 	COMBINE_DATA(&TC0480SCP_ram[offset]);
 
@@ -3202,7 +3346,8 @@ static void TC0480SCP_word_write(const address_space *space,offs_t offset,UINT16
 		}
 		else if (offset <= 0x7fff)
 		{
-			gfx_element_mark_dirty(space->machine->gfx[TC0480SCP_tx_gfx], (offset - 0x7000) / 16);
+			TC0480SCP_char_dirty[(offset - 0x7000) / 16] = 1;
+			TC0480SCP_chars_dirty = 1;
 		}
 	}
 	else
@@ -3222,14 +3367,15 @@ static void TC0480SCP_word_write(const address_space *space,offs_t offset,UINT16
 		}
 		else if (offset <= 0x7fff)
 		{
-			gfx_element_mark_dirty(space->machine->gfx[TC0480SCP_tx_gfx], (offset - 0x7000) / 16);
+			TC0480SCP_char_dirty[(offset - 0x7000) / 16] = 1;
+			TC0480SCP_chars_dirty = 1;
 		}
 	}
 }
 
 WRITE16_HANDLER( TC0480SCP_word_w )
 {
-	TC0480SCP_word_write(space,offset,data,mem_mask);
+	TC0480SCP_word_write(offset,data,mem_mask);
 }
 
 READ16_HANDLER( TC0480SCP_ctrl_word_r )
@@ -3394,6 +3540,28 @@ void TC0480SCP_tilemap_update(running_machine *machine)
 			}
 		}
 	}
+
+	/* Decode any characters that have changed */
+	if (TC0480SCP_chars_dirty)
+	{
+		int tile_index;
+
+		for (tile_index = 0;tile_index < 64*64;tile_index++)
+		{
+			int attr = TC0480SCP_tx_ram[tile_index];
+			if (TC0480SCP_char_dirty[attr & 0xff])
+				tilemap_mark_tile_dirty(TC0480SCP_tilemap[4][TC0480SCP_dblwidth],tile_index);
+		}
+
+		for (j = 0;j < TC0480SCP_TOTAL_CHARS;j++)
+		{
+			if (TC0480SCP_char_dirty[j])
+				decodechar(machine->gfx[TC0480SCP_tx_gfx],j,
+					(UINT8 *)TC0480SCP_char_ram);
+			TC0480SCP_char_dirty[j] = 0;
+		}
+		TC0480SCP_chars_dirty = 0;
+	}
 }
 
 
@@ -3433,7 +3601,7 @@ Historical Issues
 
 **********************************************************************/
 
-static void TC0480SCP_bg01_draw(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int layer,int flags,UINT32 priority)
+static void TC0480SCP_bg01_draw(bitmap_t *bitmap,const rectangle *cliprect,int layer,int flags,UINT32 priority)
 {
 	/* X-axis zoom offers expansion only: 0 = no zoom, 0xff = max
        Y-axis zoom offers expansion/compression: 0x7f = no zoom, 0xff = max
@@ -3530,7 +3698,10 @@ static void TC0480SCP_bg01_draw(running_machine *machine,bitmap_t *bitmap,const 
 				}
 			}
 
-			taitoic_drawscanline(bitmap,cliprect,0,y,scanline,(flags & TILEMAP_DRAW_OPAQUE)?0:1,ROT0,machine->priority_bitmap,priority);
+			if (flags & TILEMAP_DRAW_OPAQUE)
+				taitoic_drawscanline(bitmap,0,y,scanline,0,ROT0,priority,cliprect);
+			else
+				taitoic_drawscanline(bitmap,0,y,scanline,1,ROT0,priority,cliprect);
 
 			y_index += zoomy;
 			if (!machine_flip) y++; else y--;
@@ -3581,7 +3752,7 @@ flipscreen.
 
 ****************************************************************/
 
-static void TC0480SCP_bg23_draw(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int layer,int flags,UINT32 priority)
+static void TC0480SCP_bg23_draw(bitmap_t *bitmap,const rectangle *cliprect,int layer,int flags,UINT32 priority)
 {
 	bitmap_t *srcbitmap = tilemap_get_pixmap(TC0480SCP_tilemap[layer][TC0480SCP_dblwidth]);
 	bitmap_t *flagsbitmap = tilemap_get_flagsmap
@@ -3693,7 +3864,10 @@ static void TC0480SCP_bg23_draw(running_machine *machine,bitmap_t *bitmap,const 
 			}
 		}
 
-		taitoic_drawscanline(bitmap,cliprect,0,y,scanline,(flags & TILEMAP_DRAW_OPAQUE)?0:1,ROT0,machine->priority_bitmap,priority);
+		if (flags & TILEMAP_DRAW_OPAQUE)
+			taitoic_drawscanline(bitmap,0,y,scanline,0,ROT0,priority,cliprect);
+		else
+			taitoic_drawscanline(bitmap,0,y,scanline,1,ROT0,priority,cliprect);
 
 		y_index += zoomy;
 		if (!machine_flip) y++; else y--;
@@ -3704,23 +3878,23 @@ static void TC0480SCP_bg23_draw(running_machine *machine,bitmap_t *bitmap,const 
 
 
 
-void TC0480SCP_tilemap_draw(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int layer,int flags,UINT32 priority)
+void TC0480SCP_tilemap_draw(bitmap_t *bitmap,const rectangle *cliprect,int layer,int flags,UINT32 priority)
 {
 	/* no layer disable bits */
 
 	switch (layer)
 	{
 		case 0:
-			TC0480SCP_bg01_draw(machine,bitmap,cliprect,0,flags,priority);
+			TC0480SCP_bg01_draw(bitmap,cliprect,0,flags,priority);
 			break;
 		case 1:
-			TC0480SCP_bg01_draw(machine,bitmap,cliprect,1,flags,priority);
+			TC0480SCP_bg01_draw(bitmap,cliprect,1,flags,priority);
 			break;
 		case 2:
-			TC0480SCP_bg23_draw(machine,bitmap,cliprect,2,flags,priority);
+			TC0480SCP_bg23_draw(bitmap,cliprect,2,flags,priority);
 			break;
 		case 3:
-			TC0480SCP_bg23_draw(machine,bitmap,cliprect,3,flags,priority);
+			TC0480SCP_bg23_draw(bitmap,cliprect,3,flags,priority);
 			break;
 		case 4:
 			tilemap_draw(bitmap,cliprect,TC0480SCP_tilemap[4][TC0480SCP_dblwidth],flags,priority);
@@ -3765,11 +3939,11 @@ WRITE16_HANDLER( TC0150ROD_word_w )
 	COMBINE_DATA(&TC0150ROD_ram[offset]);
 }
 
-void TC0150ROD_vh_start(running_machine *machine)
+void TC0150ROD_vh_start(void)
 {
-	TC0150ROD_ram = auto_alloc_array(machine, UINT16, TC0150ROD_RAM_SIZE/2);
+	TC0150ROD_ram = auto_malloc(TC0150ROD_RAM_SIZE);
 
-	state_save_register_global_pointer(machine, TC0150ROD_ram, TC0150ROD_RAM_SIZE/2);
+	state_save_register_global_pointer(TC0150ROD_ram, TC0150ROD_RAM_SIZE/2);
 }
 
 
@@ -3936,7 +4110,7 @@ lookup table from rom for the TaitoZ sprites.
 
 ******************************************************************************/
 
-void TC0150ROD_draw(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,int y_offs,int palette_offs,int type,int road_trans,UINT32 low_priority,UINT32 high_priority)
+void TC0150ROD_draw(bitmap_t *bitmap,const rectangle *cliprect,int y_offs,int palette_offs,int type,int road_trans,UINT32 low_priority,UINT32 high_priority)
 {
 #ifdef MAME_DEBUG
 	static int dislayer[6];	/* Road Layer toggles to help get road correct */
@@ -3947,7 +4121,7 @@ void TC0150ROD_draw(running_machine *machine, bitmap_t *bitmap,const rectangle *
 	UINT16 roada_line[512],roadb_line[512];
 	UINT16 *dst16;
 	UINT16 *roada,*roadb;
-	UINT16 *roadgfx = (UINT16 *)memory_region(machine, "gfx3");
+	UINT16 *roadgfx = (UINT16 *)memory_region(REGION_GFX3);
 
 	UINT16 pixel,color,gfx_word;
 	UINT16 roada_clipl,roada_clipr,roada_bodyctrl;
@@ -3977,36 +4151,36 @@ void TC0150ROD_draw(running_machine *machine, bitmap_t *bitmap,const rectangle *
 	int priority_switch_line = (road_ctrl & 0x00ff) - y_offs;
 
 #ifdef MAME_DEBUG
-	if (input_code_pressed_once (machine, KEYCODE_X))
+	if (input_code_pressed_once (KEYCODE_X))
 	{
 		dislayer[0] ^= 1;
 		popmessage("RoadA body: %01x",dislayer[0]);
 	}
 
-	if (input_code_pressed_once (machine, KEYCODE_C))
+	if (input_code_pressed_once (KEYCODE_C))
 	{
 		dislayer[1] ^= 1;
 		popmessage("RoadA l-edge: %01x",dislayer[1]);
 	}
 
-	if (input_code_pressed_once (machine, KEYCODE_V))
+	if (input_code_pressed_once (KEYCODE_V))
 	{
 		dislayer[2] ^= 1;
 		popmessage("RoadA r-edge: %01x",dislayer[2]);
 	}
 
-	if (input_code_pressed_once (machine, KEYCODE_B))
+	if (input_code_pressed_once (KEYCODE_B))
 	{
 		dislayer[3] ^= 1;
 		popmessage("RoadB body: %01x",dislayer[3]);
 	}
 
-	if (input_code_pressed_once (machine, KEYCODE_N))
+	if (input_code_pressed_once (KEYCODE_N))
 	{
 		dislayer[4] ^= 1;
 		popmessage("RoadB l-edge: %01x",dislayer[4]);
 	}
-	if (input_code_pressed_once (machine, KEYCODE_M))
+	if (input_code_pressed_once (KEYCODE_M))
 	{
 		dislayer[5] ^= 1;
 		popmessage("RoadB r-edge: %01x",dislayer[5]);
@@ -4491,7 +4665,10 @@ void TC0150ROD_draw(running_machine *machine, bitmap_t *bitmap,const rectangle *
 				}
 			}
 
-			taitoic_drawscanline(bitmap,cliprect,0,y,scanline,1,ROT0,machine->priority_bitmap,(y > priority_switch_line)?high_priority:low_priority);
+			if (y > priority_switch_line)
+				taitoic_drawscanline(bitmap,0,y,scanline,1,ROT0,high_priority,cliprect);
+			else
+				taitoic_drawscanline(bitmap,0,y,scanline,1,ROT0,low_priority,cliprect);
 		}
 
 		y++;
@@ -4561,9 +4738,9 @@ static STATE_POSTLOAD( TC0110PCR_restore_colors )
 
 void TC0110PCR_vh_start(running_machine *machine)
 {
-	TC0110PCR_ram[0] = auto_alloc_array(machine, UINT16, TC0110PCR_RAM_SIZE);
+	TC0110PCR_ram[0] = auto_malloc(TC0110PCR_RAM_SIZE * sizeof(*TC0110PCR_ram[0]));
 
-	state_save_register_global_pointer(machine, TC0110PCR_ram[0], TC0110PCR_RAM_SIZE);
+	state_save_register_global_pointer(TC0110PCR_ram[0], TC0110PCR_RAM_SIZE);
 	state_save_register_postload(machine, TC0110PCR_restore_colors, (void *)0);
 
 	TC0110PCR_type = 0;	/* default, xBBBBBGGGGGRRRRR */
@@ -4571,17 +4748,17 @@ void TC0110PCR_vh_start(running_machine *machine)
 
 void TC0110PCR_1_vh_start(running_machine *machine)
 {
-	TC0110PCR_ram[1] = auto_alloc_array(machine, UINT16, TC0110PCR_RAM_SIZE);
+	TC0110PCR_ram[1] = auto_malloc(TC0110PCR_RAM_SIZE * sizeof(*TC0110PCR_ram[1]));
 
-	state_save_register_global_pointer(machine, TC0110PCR_ram[1], TC0110PCR_RAM_SIZE);
+	state_save_register_global_pointer(TC0110PCR_ram[1], TC0110PCR_RAM_SIZE);
 	state_save_register_postload(machine, TC0110PCR_restore_colors, (void *)1);
 }
 
 void TC0110PCR_2_vh_start(running_machine *machine)
 {
-	TC0110PCR_ram[2] = auto_alloc_array(machine, UINT16, TC0110PCR_RAM_SIZE);
+	TC0110PCR_ram[2] = auto_malloc(TC0110PCR_RAM_SIZE * sizeof(*TC0110PCR_ram[2]));
 
-	state_save_register_global_pointer(machine, TC0110PCR_ram[2], TC0110PCR_RAM_SIZE);
+	state_save_register_global_pointer(TC0110PCR_ram[2], TC0110PCR_RAM_SIZE);
 	state_save_register_postload(machine, TC0110PCR_restore_colors, (void *)2);
 }
 
@@ -4593,7 +4770,7 @@ READ16_HANDLER( TC0110PCR_word_r )
 			return TC0110PCR_ram[0][(TC0110PCR_addr[0])];
 
 		default:
-logerror("PC %06x: warning - read TC0110PCR address %02x\n",cpu_get_pc(space->cpu),offset);
+logerror("PC %06x: warning - read TC0110PCR address %02x\n",activecpu_get_pc(),offset);
 			return 0xff;
 	}
 }
@@ -4606,7 +4783,7 @@ READ16_HANDLER( TC0110PCR_word_1_r )
 			return TC0110PCR_ram[1][(TC0110PCR_addr[1])];
 
 		default:
-logerror("PC %06x: warning - read second TC0110PCR address %02x\n",cpu_get_pc(space->cpu),offset);
+logerror("PC %06x: warning - read second TC0110PCR address %02x\n",activecpu_get_pc(),offset);
 			return 0xff;
 	}
 }
@@ -4619,7 +4796,7 @@ READ16_HANDLER( TC0110PCR_word_2_r )
 			return TC0110PCR_ram[2][(TC0110PCR_addr[2])];
 
 		default:
-logerror("PC %06x: warning - read third TC0110PCR address %02x\n",cpu_get_pc(space->cpu),offset);
+logerror("PC %06x: warning - read third TC0110PCR address %02x\n",activecpu_get_pc(),offset);
 			return 0xff;
 	}
 }
@@ -4637,12 +4814,12 @@ WRITE16_HANDLER( TC0110PCR_word_w )
 		case 1:
 		{
 			TC0110PCR_ram[0][(TC0110PCR_addr[0])] = data & 0xffff;
-			palette_set_color_rgb(space->machine,TC0110PCR_addr[0],pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
+			palette_set_color_rgb(machine,TC0110PCR_addr[0],pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
 			break;
 		}
 
 		default:
-logerror("PC %06x: warning - write %04x to TC0110PCR address %02x\n",cpu_get_pc(space->cpu),data,offset);
+logerror("PC %06x: warning - write %04x to TC0110PCR address %02x\n",activecpu_get_pc(),data,offset);
 			break;
 	}
 }
@@ -4659,12 +4836,12 @@ WRITE16_HANDLER( TC0110PCR_step1_word_w )
 		case 1:
 		{
 			TC0110PCR_ram[0][(TC0110PCR_addr[0])] = data & 0xffff;
-			palette_set_color_rgb(space->machine,TC0110PCR_addr[0],pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
+			palette_set_color_rgb(machine,TC0110PCR_addr[0],pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
 			break;
 		}
 
 		default:
-logerror("PC %06x: warning - write %04x to TC0110PCR address %02x\n",cpu_get_pc(space->cpu),data,offset);
+logerror("PC %06x: warning - write %04x to TC0110PCR address %02x\n",activecpu_get_pc(),data,offset);
 			break;
 	}
 }
@@ -4682,12 +4859,12 @@ WRITE16_HANDLER( TC0110PCR_step1_word_1_w )
 		{
 			TC0110PCR_ram[1][(TC0110PCR_addr[1])] = data & 0xffff;
 			/* change a color in the second color area (4096-8191) */
-			palette_set_color_rgb(space->machine,TC0110PCR_addr[1] + 4096,pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
+			palette_set_color_rgb(machine,TC0110PCR_addr[1] + 4096,pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
 			break;
 		}
 
 		default:
-logerror("PC %06x: warning - write %04x to second TC0110PCR offset %02x\n",cpu_get_pc(space->cpu),data,offset);
+logerror("PC %06x: warning - write %04x to second TC0110PCR offset %02x\n",activecpu_get_pc(),data,offset);
 			break;
 	}
 }
@@ -4705,12 +4882,12 @@ WRITE16_HANDLER( TC0110PCR_step1_word_2_w )
 		{
 			TC0110PCR_ram[2][(TC0110PCR_addr[2])] = data & 0xffff;
 			/* change a color in the second color area (8192-12288) */
-			palette_set_color_rgb(space->machine,TC0110PCR_addr[2] + 8192,pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
+			palette_set_color_rgb(machine,TC0110PCR_addr[2] + 8192,pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
 			break;
 		}
 
 		default:
-logerror("PC %06x: warning - write %04x to third TC0110PCR offset %02x\n",cpu_get_pc(space->cpu),data,offset);
+logerror("PC %06x: warning - write %04x to third TC0110PCR offset %02x\n",activecpu_get_pc(),data,offset);
 			break;
 	}
 }
@@ -4729,12 +4906,12 @@ WRITE16_HANDLER( TC0110PCR_step1_rbswap_word_w )
 		case 1:
 		{
 			TC0110PCR_ram[0][(TC0110PCR_addr[0])] = data & 0xffff;
-			palette_set_color_rgb(space->machine,TC0110PCR_addr[0],pal5bit(data >> 10),pal5bit(data >> 5),pal5bit(data >> 0));
+			palette_set_color_rgb(machine,TC0110PCR_addr[0],pal5bit(data >> 10),pal5bit(data >> 5),pal5bit(data >> 0));
 			break;
 		}
 
 		default:
-logerror("PC %06x: warning - write %04x to TC0110PCR offset %02x\n",cpu_get_pc(space->cpu),data,offset);
+logerror("PC %06x: warning - write %04x to TC0110PCR offset %02x\n",activecpu_get_pc(),data,offset);
 			break;
 	}
 }
@@ -4753,12 +4930,12 @@ WRITE16_HANDLER( TC0110PCR_step1_4bpg_word_w )
 		case 1:
 		{
 			TC0110PCR_ram[0][(TC0110PCR_addr[0])] = data & 0xffff;
-			palette_set_color_rgb(space->machine,TC0110PCR_addr[0],pal4bit(data >> 0),pal4bit(data >> 4),pal4bit(data >> 8));
+			palette_set_color_rgb(machine,TC0110PCR_addr[0],pal4bit(data >> 0),pal4bit(data >> 4),pal4bit(data >> 8));
 			break;
 		}
 
 		default:
-logerror("PC %06x: warning - write %04x to TC0110PCR address %02x\n",cpu_get_pc(space->cpu),data,offset);
+logerror("PC %06x: warning - write %04x to TC0110PCR address %02x\n",activecpu_get_pc(),data,offset);
 			break;
 	}
 }
@@ -4774,25 +4951,25 @@ READ8_HANDLER( TC0220IOC_r )
 	switch (offset)
 	{
 		case 0x00:	/* IN00-07 (DSA) */
-			return input_port_read(space->machine, "DSWA");
+			return input_port_read_indexed(machine, 0);
 
 		case 0x01:	/* IN08-15 (DSB) */
-			return input_port_read(space->machine, "DSWB");
+			return input_port_read_indexed(machine, 1);
 
 		case 0x02:	/* IN16-23 (1P) */
-			return input_port_read(space->machine, "IN0");
+			return input_port_read_indexed(machine, 2);
 
 		case 0x03:	/* IN24-31 (2P) */
-			return input_port_read(space->machine, "IN1");
+			return input_port_read_indexed(machine, 3);
 
 		case 0x04:	/* coin counters and lockout */
 			return TC0220IOC_regs[4];
 
 		case 0x07:	/* INB0-7 (coin) */
-			return input_port_read(space->machine, "IN2");
+			return input_port_read_indexed(machine, 4);
 
 		default:
-logerror("PC %06x: warning - read TC0220IOC address %02x\n",cpu_get_pc(space->cpu),offset);
+logerror("PC %06x: warning - read TC0220IOC address %02x\n",activecpu_get_pc(),offset);
 			return 0xff;
 	}
 }
@@ -4804,7 +4981,7 @@ WRITE8_HANDLER( TC0220IOC_w )
 	switch (offset)
 	{
 		case 0x00:
-			watchdog_reset(space->machine);
+			watchdog_reset(machine);
 			break;
 
 		case 0x04:	/* coin counters and lockout, hi nibble irrelevant */
@@ -4814,12 +4991,12 @@ WRITE8_HANDLER( TC0220IOC_w )
 			coin_counter_w(1,data & 0x08);
 
 //if (data &0xf0)
-//logerror("PC %06x: warning - write %02x to TC0220IOC address %02x\n",cpu_get_pc(space->cpu),data,offset);
+//logerror("PC %06x: warning - write %02x to TC0220IOC address %02x\n",activecpu_get_pc(),data,offset);
 
 			break;
 
 		default:
-logerror("PC %06x: warning - write %02x to TC0220IOC address %02x\n",cpu_get_pc(space->cpu),data,offset);
+logerror("PC %06x: warning - write %02x to TC0220IOC address %02x\n",activecpu_get_pc(),data,offset);
 			break;
 	}
 }
@@ -4836,12 +5013,92 @@ WRITE8_HANDLER( TC0220IOC_port_w )
 
 READ8_HANDLER( TC0220IOC_portreg_r )
 {
-	return TC0220IOC_r(space, TC0220IOC_port);
+	return TC0220IOC_r(machine, TC0220IOC_port);
 }
 
 WRITE8_HANDLER( TC0220IOC_portreg_w )
 {
-	TC0220IOC_w(space, TC0220IOC_port, data);
+	TC0220IOC_w(machine, TC0220IOC_port, data);
+}
+
+READ16_HANDLER( TC0220IOC_halfword_port_r )
+{
+	return TC0220IOC_port_r( machine, offset );
+}
+
+WRITE16_HANDLER( TC0220IOC_halfword_port_w )
+{
+	if (ACCESSING_BITS_0_7)
+		TC0220IOC_port_w( machine, offset, data & 0xff );
+}
+
+READ16_HANDLER( TC0220IOC_halfword_portreg_r )
+{
+	return TC0220IOC_portreg_r( machine, offset );
+}
+
+WRITE16_HANDLER( TC0220IOC_halfword_portreg_w )
+{
+	if (ACCESSING_BITS_0_7)
+		TC0220IOC_portreg_w( machine, offset, data & 0xff );
+}
+
+READ16_HANDLER( TC0220IOC_halfword_byteswap_port_r )
+{
+	return TC0220IOC_port_r( machine, offset ) << 8;
+}
+
+WRITE16_HANDLER( TC0220IOC_halfword_byteswap_port_w )
+{
+	if (ACCESSING_BITS_8_15)
+		TC0220IOC_port_w( machine, offset, (data>>8) & 0xff );
+}
+
+READ16_HANDLER( TC0220IOC_halfword_byteswap_portreg_r )
+{
+	return TC0220IOC_portreg_r( machine, offset )<<8;
+}
+
+WRITE16_HANDLER( TC0220IOC_halfword_byteswap_portreg_w )
+{
+	if (ACCESSING_BITS_8_15)
+		TC0220IOC_portreg_w( machine, offset, (data>>8) & 0xff );
+}
+
+READ16_HANDLER( TC0220IOC_halfword_r )
+{
+	return TC0220IOC_r(machine,offset);
+}
+
+WRITE16_HANDLER( TC0220IOC_halfword_w )
+{
+	if (ACCESSING_BITS_0_7)
+		TC0220IOC_w(machine,offset,data & 0xff);
+	else
+	{
+		/* qtorimon writes here the coin counters - bug? */
+		TC0220IOC_w(machine,offset,(data >> 8) & 0xff);
+
+		if (offset)		/* ainferno writes watchdog in msb */
+logerror("CPU #0 PC %06x: warning - write to MSB of TC0220IOC address %02x\n",activecpu_get_pc(),offset);
+	}
+}
+
+READ16_HANDLER( TC0220IOC_halfword_byteswap_r )
+{
+	return TC0220IOC_halfword_r(machine,offset,mem_mask) << 8;
+}
+
+WRITE16_HANDLER( TC0220IOC_halfword_byteswap_w )
+{
+	if (ACCESSING_BITS_8_15)
+		TC0220IOC_w(machine,offset,(data >> 8) & 0xff);
+	else
+	{
+		TC0220IOC_w(machine,offset,data & 0xff);
+
+logerror("CPU #0 PC %06x: warning - write to LSB of TC0220IOC address %02x\n",activecpu_get_pc(),offset);
+	}
 }
 
 
@@ -4855,25 +5112,25 @@ READ8_HANDLER( TC0510NIO_r )
 	switch (offset)
 	{
 		case 0x00:	/* DSA */
-			return input_port_read(space->machine, "DSWA");
+			return input_port_read_indexed(machine, 0);
 
 		case 0x01:	/* DSB */
-			return input_port_read(space->machine, "DSWB");
+			return input_port_read_indexed(machine, 1);
 
 		case 0x02:	/* 1P */
-			return input_port_read(space->machine, "IN0");
+			return input_port_read_indexed(machine, 2);
 
 		case 0x03:	/* 2P */
-			return input_port_read(space->machine, "IN1");
+			return input_port_read_indexed(machine, 3);
 
 		case 0x04:	/* coin counters and lockout */
 			return TC0510NIO_regs[4];
 
 		case 0x07:	/* coin */
-			return input_port_read(space->machine, "IN2");
+			return input_port_read_indexed(machine, 4);
 
 		default:
-logerror("PC %06x: warning - read TC0510NIO address %02x\n",cpu_get_pc(space->cpu),offset);
+logerror("PC %06x: warning - read TC0510NIO address %02x\n",activecpu_get_pc(),offset);
 			return 0xff;
 	}
 }
@@ -4885,7 +5142,7 @@ WRITE8_HANDLER( TC0510NIO_w )
 	switch (offset)
 	{
 		case 0x00:
-			watchdog_reset(space->machine);
+			watchdog_reset(machine);
 			break;
 
 		case 0x04:	/* coin counters and lockout */
@@ -4896,36 +5153,36 @@ WRITE8_HANDLER( TC0510NIO_w )
 			break;
 
 		default:
-logerror("PC %06x: warning - write %02x to TC0510NIO address %02x\n",cpu_get_pc(space->cpu),data,offset);
+logerror("PC %06x: warning - write %02x to TC0510NIO address %02x\n",activecpu_get_pc(),data,offset);
 			break;
 	}
 }
 
 READ16_HANDLER( TC0510NIO_halfword_r )
 {
-	return TC0510NIO_r(space,offset);
+	return TC0510NIO_r(machine,offset);
 }
 
 WRITE16_HANDLER( TC0510NIO_halfword_w )
 {
 	if (ACCESSING_BITS_0_7)
-		TC0510NIO_w(space,offset,data & 0xff);
+		TC0510NIO_w(machine,offset,data & 0xff);
 	else
 	{
 		/* driftout writes the coin counters here - bug? */
-logerror("CPU #0 PC %06x: warning - write to MSB of TC0510NIO address %02x\n",cpu_get_pc(space->cpu),offset);
-		TC0510NIO_w(space,offset,(data >> 8) & 0xff);
+logerror("CPU #0 PC %06x: warning - write to MSB of TC0510NIO address %02x\n",activecpu_get_pc(),offset);
+		TC0510NIO_w(machine,offset,(data >> 8) & 0xff);
 	}
 }
 
 READ16_HANDLER( TC0510NIO_halfword_wordswap_r )
 {
-	return TC0510NIO_halfword_r(space,offset ^ 1,mem_mask);
+	return TC0510NIO_halfword_r(machine,offset ^ 1,mem_mask);
 }
 
 WRITE16_HANDLER( TC0510NIO_halfword_wordswap_w )
 {
-	TC0510NIO_halfword_w(space,offset ^ 1,data,mem_mask);
+	TC0510NIO_halfword_w(machine,offset ^ 1,data,mem_mask);
 }
 
 
@@ -4938,25 +5195,25 @@ READ8_HANDLER( TC0640FIO_r )
 	switch (offset)
 	{
 		case 0x00:	/* DSA */
-			return input_port_read(space->machine, "DSWA");
+			return input_port_read_indexed(machine, 0);
 
 		case 0x01:	/* DSB */
-			return input_port_read(space->machine, "DSWB");
+			return input_port_read_indexed(machine, 1);
 
 		case 0x02:	/* 1P */
-			return input_port_read(space->machine, "IN0");
+			return input_port_read_indexed(machine, 2);
 
 		case 0x03:	/* 2P */
-			return input_port_read(space->machine, "IN1");
+			return input_port_read_indexed(machine, 3);
 
 		case 0x04:	/* coin counters and lockout */
 			return TC0640FIO_regs[4];
 
 		case 0x07:	/* coin */
-			return input_port_read(space->machine, "IN2");
+			return input_port_read_indexed(machine, 4);
 
 		default:
-logerror("PC %06x: warning - read TC0640FIO address %02x\n",cpu_get_pc(space->cpu),offset);
+logerror("PC %06x: warning - read TC0640FIO address %02x\n",activecpu_get_pc(),offset);
 			return 0xff;
 	}
 }
@@ -4968,7 +5225,7 @@ WRITE8_HANDLER( TC0640FIO_w )
 	switch (offset)
 	{
 		case 0x00:
-			watchdog_reset(space->machine);
+			watchdog_reset(machine);
 			break;
 
 		case 0x04:	/* coin counters and lockout */
@@ -4979,40 +5236,40 @@ WRITE8_HANDLER( TC0640FIO_w )
 			break;
 
 		default:
-logerror("PC %06x: warning - write %02x to TC0640FIO address %02x\n",cpu_get_pc(space->cpu),data,offset);
+logerror("PC %06x: warning - write %02x to TC0640FIO address %02x\n",activecpu_get_pc(),data,offset);
 			break;
 	}
 }
 
 READ16_HANDLER( TC0640FIO_halfword_r )
 {
-	return TC0640FIO_r(space,offset);
+	return TC0640FIO_r(machine,offset);
 }
 
 WRITE16_HANDLER( TC0640FIO_halfword_w )
 {
 	if (ACCESSING_BITS_0_7)
-		TC0640FIO_w(space,offset,data & 0xff);
+		TC0640FIO_w(machine,offset,data & 0xff);
 	else
 	{
-		TC0640FIO_w(space,offset,(data >> 8) & 0xff);
-logerror("CPU #0 PC %06x: warning - write to MSB of TC0640FIO address %02x\n",cpu_get_pc(space->cpu),offset);
+		TC0640FIO_w(machine,offset,(data >> 8) & 0xff);
+logerror("CPU #0 PC %06x: warning - write to MSB of TC0640FIO address %02x\n",activecpu_get_pc(),offset);
 	}
 }
 
 READ16_HANDLER( TC0640FIO_halfword_byteswap_r )
 {
-	return TC0640FIO_halfword_r(space,offset,mem_mask) << 8;
+	return TC0640FIO_halfword_r(machine,offset,mem_mask) << 8;
 }
 
 WRITE16_HANDLER( TC0640FIO_halfword_byteswap_w )
 {
 	if (ACCESSING_BITS_8_15)
-		TC0640FIO_w(space,offset,(data >> 8) & 0xff);
+		TC0640FIO_w(machine,offset,(data >> 8) & 0xff);
 	else
 	{
-		TC0640FIO_w(space,offset,data & 0xff);
-logerror("CPU #0 PC %06x: warning - write to LSB of TC0640FIO address %02x\n",cpu_get_pc(space->cpu),offset);
+		TC0640FIO_w(machine,offset,data & 0xff);
+logerror("CPU #0 PC %06x: warning - write to LSB of TC0640FIO address %02x\n",activecpu_get_pc(),offset);
 	}
 }
 

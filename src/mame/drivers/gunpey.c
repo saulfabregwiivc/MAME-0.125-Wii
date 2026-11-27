@@ -46,7 +46,7 @@ Notes:
 */
 
 #include "driver.h"
-#include "cpu/nec/nec.h"
+#include "deprecat.h"
 
 static UINT16 *unkram;
 static UINT16 *mainram;
@@ -73,7 +73,7 @@ static READ16_HANDLER(unk_r)
 	// 40,41,44 = ?
 	// 4a = flags?
 		if(offset==0xc9/2 )//|| offset==0x40 || offset==0x41 || offset==0x44)
-			return mame_rand(space->machine);
+			return mame_rand(Machine);
 	return unkram[offset];
 }
 
@@ -87,7 +87,7 @@ static WRITE16_HANDLER(main_w)
 static READ16_HANDLER(main_r)
 {
 	if(offset>0x502d/2 && offset<0x56c0/2)
-		logerror("R %x @%x\n",offset*2,cpu_get_pc(space->cpu));
+		logerror("R %x @%x\n",offset*2,activecpu_get_pc());
 	return mainram[offset];
 }
 
@@ -114,20 +114,20 @@ ADDRESS_MAP_END
 
 static INTERRUPT_GEN( gunpey_interrupt )
 {
-	cpu_set_input_line_and_vector(device,0,HOLD_LINE,0x200/4);
+	cpunum_set_input_line_and_vector(machine, 0,0,HOLD_LINE,0x200/4);
 }
 
 /***************************************************************************************/
 static MACHINE_DRIVER_START( gunpey )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", V30, 57242400 / 4)
-	MDRV_CPU_PROGRAM_MAP(mem_map)
-	MDRV_CPU_IO_MAP(io_map)
-	MDRV_CPU_VBLANK_INT("screen", gunpey_interrupt)
+	MDRV_CPU_ADD(V30, 57242400 / 4)
+	MDRV_CPU_PROGRAM_MAP(mem_map,0)
+	MDRV_CPU_IO_MAP(io_map,0)
+	MDRV_CPU_VBLANK_INT("main", gunpey_interrupt)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -152,16 +152,16 @@ INPUT_PORTS_END
 
 
 ROM_START( gunpey )
-	ROM_REGION( 0x100000, "maincpu", 0 ) /* V30 code */
+	ROM_REGION( 0x100000, REGION_CPU1, 0 ) /* V30 code */
 	ROM_LOAD16_BYTE( "gp_rom1.021",  0x00000, 0x80000, CRC(07a589a7) SHA1(06c4140ffd5f74b3d3ddfc424f43fcd08d903490) )
 	ROM_LOAD16_BYTE( "gp_rom2.022",  0x00001, 0x80000, CRC(f66bc4cf) SHA1(54931d878d228c535b9e2bf22a0a3e41756f0fe5) )
 
-	ROM_REGION( 0x400000*2, "gfx1", 0 )
+	ROM_REGION( 0x400000*2, REGION_GFX1, 0 )
 	ROM_LOAD( "gp_rom3.025",  0x00000, 0x400000,  CRC(f2d1f9f0) SHA1(0d20301fd33892074508b9d127456eae80cc3a1c) )
 	ROM_LOAD( "gp_rom4.525",  0x400000, 0x400000, CRC(78dd1521) SHA1(91d2046c60e3db348f29f776def02e3ef889f2c1) )
 
 
-	ROM_REGION( 0x400000, "unknown", 0 )
+	ROM_REGION( 0x400000, REGION_SOUND1, 0 )
 	ROM_LOAD( "gp_rom5.622",  0x00000, 0x400000,  CRC(f79903e0) SHA1(4fd50b4138e64a48ec1504eb8cd172a229e0e965))
 
 ROM_END

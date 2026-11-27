@@ -21,403 +21,265 @@ D0  explosion enable        gates a noise generator
 #include "driver.h"
 #include "streams.h"
 #include "bzone.h"
+#include "sound/custom.h"
 
-#include "sound/discrete.h"
-#include "sound/pokey.h"
-
-/* This sets an amount of gain boost to apply to the final signal
- * that will drive it into clipping.  The slider is ajusted by the
- * reverse factor, so that the final result is not clipped.
- * This allows for the user to easily adjust the sound into the clipping
- * range so it sounds more like a real cabinet.
- */
-#define BZ_FINAL_GAIN	2
-
-#define BZ_NOISE_CLOCK		12000
-
-#define TTL_OUT 3.4
-
-/*************************************
- *
- *  Discrete Sound Defines
- *
- *************************************/
-
-/* Discrete Sound Input Nodes */
-#define BZ_INPUT			NODE_01		/* at M2 LS273 */
-#define BZ_INP_EXPLO		NODE_10_00
-#define BZ_INP_EXPLOLS		NODE_10_01
-#define BZ_INP_SHELL		NODE_10_02
-#define BZ_INP_SHELLLS		NODE_10_03
-#define BZ_INP_ENGREV		NODE_10_04
-#define BZ_INP_SOUNDEN		NODE_10_05
-#define BZ_INP_STARTLED		NODE_10_06
-#define BZ_INP_MOTEN		NODE_10_07
-
-/* Adjusters */
-#define BZ_R11_POT			NODE_11
-
-/* Discrete Sound Output Nodes */
-#define BZ_NOISE			NODE_20
-#define BZ_SHELL_SND		NODE_21
-#define BZ_EXPLOSION_SND	NODE_22
-#define BZ_ENGINE_SND		NODE_23
-#define BZ_POKEY_SND		NODE_24
-
-/* Parts List - Resistors */
-#define BZ_R5			RES_K(1)
-#define BZ_R6			RES_K(4.7)
-#define BZ_R7			RES_K(1)
-#define BZ_R8			RES_K(100)
-#define BZ_R9			RES_K(22)
-#define BZ_R10			RES_K(100)
-#define BZ_R11			RES_K(250)
-#define BZ_R12			RES_K(33)
-#define BZ_R13			RES_K(10)
-#define BZ_R14			RES_K(22)
-#define BZ_R15			RES_K(1)
-#define BZ_R16			RES_K(1)
-#define BZ_R17			RES_K(22)
-#define BZ_R18			RES_K(10)
-#define BZ_R19			RES_K(33)
-#define BZ_R20			RES_K(33)
-#define BZ_R21			RES_K(33)
-#define BZ_R25			RES_K(100)
-#define BZ_R26			RES_K(33)
-#define BZ_R27			RES_K(330)
-#define BZ_R28			RES_K(100)
-#define BZ_R29			RES_K(22)
-#define BZ_R30			RES_K(10)
-#define BZ_R31			RES_K(100)
-#define BZ_R32			RES_K(330)
-#define BZ_R33			RES_K(330)
-#define BZ_R34			RES_K(33)
-#define BZ_R35			RES_K(33)
-
-/* Parts List - Capacitors */
-#define BZ_C9			CAP_U(4.7)
-#define BZ_C11			CAP_U(0.015)
-#define BZ_C13			CAP_U(10)
-#define BZ_C14			CAP_U(10)
-#define BZ_C20			CAP_U(0.1)
-#define BZ_C21			CAP_U(0.0047)
-#define BZ_C22			CAP_U(0.0047)
-#define BZ_C29			CAP_U(0.47)
-
-/*************************************
- *
- *  Discrete Sound static structs
- *
- *************************************/
+#define OUTPUT_RATE (6000*4)
 
 
-static const discrete_lfsr_desc bzone_lfsr =
+/* Statics */
+static INT16 *discharge = NULL;
+#define EXP(charge,n) (charge ? 0x7fff - discharge[0x7fff-n] : discharge[n])
+
+static sound_stream *channel;
+static int latch;
+static int poly_counter;
+static int poly_shift;
+
+static int explosion_clock;
+static int explosion_out;
+static int explosion_amp;
+static int explosion_amp_counter;
+
+static int shell_clock;
+static int shell_out;
+static int shell_amp;
+static int shell_amp_counter;
+
+static int motor_counter;
+static int motor_counter_a;
+static int motor_counter_b;
+static int motor_rate;
+static int motor_rate_new;
+static int motor_rate_counter;
+static int motor_amp;
+static int motor_amp_new;
+static int motor_amp_step;
+static int motor_amp_counter;
+
+WRITE8_HANDLER( bzone_sounds_w )
 {
-	DISC_CLK_IS_FREQ,
-	16,			          	/* Bit Length */
-	0,			          	/* Reset Value */
-	3,			          	/* Use Bit 10 (QC of second LS164) as F0 input 0 */
-	14,			          	/* Use Bit 23 (QH of third LS164) as F0 input 1 */
-	DISC_LFSR_XOR,			/* F0 is XOR */
-	DISC_LFSR_NOT_IN0, 		/* F1 is inverted F0*/
-	DISC_LFSR_REPLACE,	  	/* F2 replaces the shifted register contents */
-	0x000001,		      	/* Everything is shifted into the first bit only */
-	DISC_LFSR_FLAG_OUTPUT_SR_SN1, /* output the complete shift register to sub node 1*/
-	15		          	/* Output bit */
-};
+	if( data == latch )
+		return;
 
-static const discrete_op_amp_filt_info bzone_explo_0 =
-{
-		BZ_R18 + BZ_R19, 0, 0, 0, 		/* r1, r2, r3, r4 */
-		BZ_R33,							/* rF */
-		BZ_C22, 0, 0,					/* c1, c2, c3 */
-		0,								/* vRef - not used */
-		22, 0							/* vP, vN */
-};
+	stream_update(channel);
+    latch = data;
 
-static const discrete_op_amp_filt_info bzone_explo_1 =
-{
-		BZ_R18, 0, 0, 0, 				/* r1, r2, r3, r4 */
-		BZ_R33,							/* rF */
-		BZ_C22, 0, 0,					/* c1, c2, c3 */
-		0,								/* vRef - not used */
-		22, 0							/* vP, vN */
-};
-
-static const discrete_op_amp_filt_info bzone_shell_0 =
-{
-		BZ_R13 + BZ_R12, 0, 0, 0, 		/* r1, r2, r3, r4 */
-		BZ_R32,							/* rF */
-		BZ_C21, 0, 0,					/* c1, c2, c3 */
-		0,								/* vRef - not used */
-		22, 0							/* vP, vN */
-};
-
-static const discrete_op_amp_filt_info bzone_shell_1 =
-{
-		BZ_R13, 0, 0, 0, 				/* r1, r2, r3, r4 */
-		BZ_R32,							/* rF */
-		BZ_C21, 0, 0,					/* c1, c2, c3 */
-		0,								/* vRef - not used */
-		22, 0							/* vP, vN */
-};
-
-static const discrete_555_desc bzone_vco_desc =
-{
-	DISC_555_OUT_DC,
-	5.0,
-	DEFAULT_555_CHARGE,
-	1.0 // Logic output
-};
-
-static const discrete_mixer_desc bzone_eng_mixer_desc =
-{
-	DISC_MIXER_IS_RESISTOR,
-	{BZ_R20, BZ_R21, BZ_R34, BZ_R35},
-	{0, 0, 0, 0},
-	{0, 0, 0, 0},
-	0, 0,
-	BZ_C29,
-	0, /* no out cap */
-	0, TTL_OUT		/* inputs are logic */
-};
-
-static const discrete_mixer_desc bzone_final_mixer_desc =
-{
-	DISC_MIXER_IS_RESISTOR,
-	{BZ_R25, BZ_R28, BZ_R26 + BZ_R20 / 4, BZ_R27},
-	{0, 0, 0, 0},
-	{0, 0, 0, 0},
-	0, BZ_R29,
-	0,
-	BZ_C20, /* The speakers are driven by a +/- signal, just using the cap is good enough */
-	0, 1
-};
-
-
-/************************************************************************
- *
- * Custom Battlezone filter
- *
- *         .------.         r2           c
- *         |     O|-----+--ZZZZ--+-------||---------.
- *         | 4066 |     |        |                  |
- *  IN0 >--|c    I|-.   Z r1     |       r5         |
- *         '------' |   Z        +------ZZZZ--------+
- *                  |   Z        |                  |
- *                 gnd  |        |           |\     |
- *                     gnd       |           | \    |
- *                               '-----------|- \   |
- *            r3                             |   >--+----> Netlist Node
- *  IN1 >----ZZZZ----------------+-----------|+ /
- *                               |           | /
- *                               Z r4        |/
- *                               Z
- *                               Z
- *                               |           VP = B+
- *                              gnd
- *
- ************************************************************************/
-#define BZONE_CUSTOM_FILTER__IN0	DISCRETE_INPUT(0)
-#define BZONE_CUSTOM_FILTER__IN1	DISCRETE_INPUT(1)
-#define BZONE_CUSTOM_FILTER__R1		DISCRETE_INPUT(2)
-#define BZONE_CUSTOM_FILTER__R2		DISCRETE_INPUT(3)
-#define BZONE_CUSTOM_FILTER__R3		DISCRETE_INPUT(4)
-#define BZONE_CUSTOM_FILTER__R4		DISCRETE_INPUT(5)
-#define BZONE_CUSTOM_FILTER__R5		DISCRETE_INPUT(6)
-#define BZONE_CUSTOM_FILTER__C		DISCRETE_INPUT(7)
-#define BZONE_CUSTOM_FILTER__VP		DISCRETE_INPUT(8)
-
-struct bzone_custom_filter_context
-{
-	double	v_in1_gain;
-	double	v_p;
-	double	exponent;
-	double	gain[2];
-};
-
-#define CD4066_R_ON		270
-
-static DISCRETE_STEP(bzone_custom_filter)
-{
-	struct bzone_custom_filter_context *context = (struct bzone_custom_filter_context *)node->context;
-
-	int		in0 = (BZONE_CUSTOM_FILTER__IN0 == 0) ? 0 : 1;
-	double 	v;
-
-	if (BZONE_CUSTOM_FILTER__IN1 > 0)
-		v = 0;
-
-	v = BZONE_CUSTOM_FILTER__IN1 * context->v_in1_gain * context->gain[in0];
-	if (v > context->v_p) v = context->v_p;
-	if (v < 0) v = 0;
-
-	node->output[0] += (v - node->output[0]) * context->exponent;
+    sound_global_enable(latch & 0x20);
 }
 
-static DISCRETE_RESET(bzone_custom_filter)
+static void bzone_sound_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
-	struct bzone_custom_filter_context   *context = (struct bzone_custom_filter_context *)node->context;
+	stream_sample_t *buffer = outputs[0];
+	while( length-- )
+	{
+		static int last_val = 0;
+		int sum = 0;
 
-	context->gain[0] = BZONE_CUSTOM_FILTER__R1 + BZONE_CUSTOM_FILTER__R2;
-	context->gain[0] = BZONE_CUSTOM_FILTER__R5 / context->gain[0] + 1;
-	context->gain[1] = RES_2_PARALLEL(CD4066_R_ON, BZONE_CUSTOM_FILTER__R1) + BZONE_CUSTOM_FILTER__R2;
-	context->gain[1] = BZONE_CUSTOM_FILTER__R5 / context->gain[1] + 1;
-	context->v_in1_gain = RES_VOLTAGE_DIVIDER(BZONE_CUSTOM_FILTER__R3, BZONE_CUSTOM_FILTER__R4);
-	context->v_p = BZONE_CUSTOM_FILTER__VP - OP_AMP_VP_RAIL_OFFSET;
-	context->exponent = RC_CHARGE_EXP(BZONE_CUSTOM_FILTER__R5 * BZONE_CUSTOM_FILTER__C);;
-	node->output[0] = 0;
+		/* polynome shifter H5 and H4 (LS164) clocked with 6kHz */
+		poly_counter -= 6000;
+		while( poly_counter <= 0 )
+		{
+			int clock;
+
+			poly_counter += OUTPUT_RATE;
+			if( ((poly_shift & 0x0008) == 0) == ((poly_shift & 0x4000) == 0) )
+				poly_shift = (poly_shift << 1) | 1;
+			else
+				poly_shift <<= 1;
+
+			/* NAND gate J4 */
+			clock = ((poly_shift & 0x7000) == 0x7000) ? 0 : 1;
+
+			/* raising edge on pin 3 of J5 (LS74)? */
+			if( clock && !explosion_clock )
+				explosion_out ^= 1;
+
+			/* save explo clock level */
+			explosion_clock = clock;
+
+			/* input 11 of J5 (LS74) */
+			clock = (poly_shift >> 15) & 1;
+
+			/* raising edge on pin 11 of J5 (LS74)? */
+			if( clock && !shell_clock )
+				shell_out ^= 1;
+
+			/* save shell clock level */
+			shell_clock = clock;
+		}
+
+		/* explosion enable: charge C14 */
+		if( latch & 0x01 )
+			explosion_amp = 32767;
+
+		/* explosion output? */
+		if( explosion_out )
+		{
+			if( explosion_amp > 0 )
+			{
+				/*
+                 * discharge C14 through R17 + R16
+                 * time constant is 10e-6 * 23000 = 0.23 seconds
+                 * (samples were decaying much slower: 1/4th rate? )
+                 */
+				explosion_amp_counter -= (int)(32767 / (0.23*4));
+				if( explosion_amp_counter < 0 )
+				{
+					int n = (-explosion_amp_counter / OUTPUT_RATE) + 1;
+					explosion_amp_counter += n * OUTPUT_RATE;
+					if( (explosion_amp -= n) < 0 )
+						explosion_amp = 0;
+				}
+			}
+			/*
+             * I don't know the amplification of the op-amp
+             * and feedback, so the loud/soft values are arbitrary
+             */
+			if( latch & 0x02 )	/* explosion loud ? */
+				sum += EXP(0,explosion_amp)/3;
+			else
+				sum += EXP(0,explosion_amp)/4;
+		}
+
+		/* shell enable: charge C9 */
+		if( latch & 0x04 )
+			shell_amp = 32767;
+
+		/* shell output? */
+		if( shell_out )
+		{
+			if( shell_amp > 0 )
+			{
+				/*
+                 * discharge C9 through R14 + R15
+                 * time constant is 4.7e-6 * 23000 = 0.1081 seconds
+                 * (samples were decaying much slower: 1/4th rate? )
+                 */
+				shell_amp_counter -= (int)(32767 / (0.1081*4));
+				if( shell_amp_counter < 0 )
+				{
+					int n = (-shell_amp_counter / OUTPUT_RATE) + 1;
+					shell_amp_counter += n * OUTPUT_RATE;
+					if( (shell_amp -= n) < 0 )
+						shell_amp = 0;
+				}
+			}
+			/*
+             * I don't know the amplification of the op-amp
+             * and feedback, so the loud/soft values are arbitrary
+             */
+			if( latch & 0x08 )	/* shell loud ? */
+				sum += EXP(0,shell_amp)/3;
+			else
+				sum += EXP(0,shell_amp)/4;
+		}
+
+		if( latch & 0x80 )
+		{
+			/* NE5555 timer
+             * C = 0.018u, Ra = 100k, Rb = 125k
+             * charge time = 0.693 * (Ra + Rb) * C = 3870us
+             * discharge time = 0.693 * Rb * C = 1559.25us
+             * freq approx. 184 Hz
+             * I have no idea what frequencies are coming from the NE555
+             * with "MOTOR REV EN" being high or low. I took 240Hz as
+             * higher rate and sweep up or down to the new rate in 0.25s
+             */
+			motor_rate_new = (latch & 0x10) ? 240 : 184;
+			if( motor_rate != motor_rate_new )
+			{
+				/* sweep rate to new rate */
+				motor_rate_counter -= (int)((240 - 184) / 0.25);
+				while( motor_rate_counter <= 0 )
+				{
+					motor_rate_counter += OUTPUT_RATE;
+					motor_rate += (motor_rate < motor_rate_new) ? +1 : -1;
+				}
+			}
+			motor_counter -= motor_rate;
+			while( motor_counter <= 0 )
+			{
+				double r0, r1;
+
+				motor_counter += OUTPUT_RATE;
+
+				r0 = 1.0/1e12;
+				r1 = 1.0/1e12;
+
+				if( ++motor_counter_a == 16 )
+					motor_counter_a = 6;
+				if( ++motor_counter_b == 16 )
+					motor_counter_b = 4;
+
+				if( motor_counter_a & 8 )	/* bit 3 */
+					r1 += 1.0/33000;
+				else
+					r0 += 1.0/33000;
+				if( motor_counter_a == 15 ) /* ripple carry */
+					r1 += 1.0/33000;
+				else
+					r0 += 1.0/33000;
+
+				if( motor_counter_b & 8 )	/* bit 3 */
+					r1 += 1.0/33000;
+				else
+					r0 += 1.0/33000;
+				if( motor_counter_b == 15 ) /* ripple carry */
+					r1 += 1.0/33000;
+				else
+					r0 += 1.0/33000;
+
+				/* new voltage at C29 */
+				r0 = 1.0/r0;
+				r1 = 1.0/r1;
+				motor_amp_new = (int)(32767 * r0 / (r0 + r1));
+
+				/* charge/discharge C29 (0.47uF) */
+				if( motor_amp_new > motor_amp )
+					motor_amp_step = (int)((motor_amp_new - motor_amp) / (r1*0.47e-6));
+				else
+					motor_amp_step = (int)((motor_amp - motor_amp_new) / (r0*0.47e-6));
+			}
+			if( motor_amp != motor_amp_new )
+			{
+				motor_amp_counter -= motor_amp_step;
+				if( motor_amp_counter < 0 )
+				{
+					int n = (-motor_amp_counter / OUTPUT_RATE) + 1;
+					motor_amp_counter += n * OUTPUT_RATE;
+					if( motor_amp > motor_amp_new )
+					{
+						motor_amp -= n;
+						if( motor_amp < motor_amp_new )
+							motor_amp = motor_amp_new;
+					}
+					else
+					{
+						motor_amp += n;
+						if( motor_amp > motor_amp_new )
+							motor_amp = motor_amp_new;
+					}
+				}
+			}
+			sum += EXP((motor_amp<motor_amp_new),motor_amp)/3;
+		}
+
+		*buffer++ = (sum + last_val) / 2;
+
+		/* crude 75% low pass filter */
+		last_val = (sum + last_val * 3) / 4;
+	}
 }
 
-static const discrete_custom_info bzone_custom_filter =
+void *bzone_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	DISCRETE_CUSTOM_MODULE( bzone_custom_filter, struct bzone_custom_filter_context),
-	NULL
-};
+    int i;
 
+	discharge = (INT16 *)auto_malloc(32768 * sizeof(INT16));
+    for( i = 0; i < 0x8000; i++ )
+		discharge[0x7fff-i] = (INT16) (0x7fff/exp(1.0*i/4096));
 
-/*************************************
- *
- *  Discrete Sound Blocks
- *
- *************************************/
+	channel = stream_create(0, 1, OUTPUT_RATE, 0, bzone_sound_update);
 
-static DISCRETE_SOUND_START(bzone)
-
-	/************************************************/
-	/* Input register mapping for Battlezone        */
-	/************************************************/
-	DISCRETE_INPUT_DATA(BZ_INPUT)
-	/* decode the bits */
-	DISCRETE_BITS_DECODE(NODE_10, BZ_INPUT, 0, 7, 1)      		 /* IC M2, bits 0 - 7 */
-
-	/* the pot is 250K, but we will use a smaller range to get a better adjustment range */
-	DISCRETE_ADJUSTMENT_TAG(BZ_R11_POT, RES_K(75), RES_K(10), DISC_LINADJ, "R11")
-
-
-	/************************************************/
-	/* NOISE                                        */
-	/************************************************/
-
-	/* 12Khz clock is divided by two by B4 74LS109 */
-	DISCRETE_LFSR_NOISE(BZ_NOISE,								/* IC H4, pin 13 */
-		1, 1, BZ_NOISE_CLOCK / 2, 1.0, 0, 0.5, &bzone_lfsr)
-
-	/* divide by 2 */
-	DISCRETE_COUNTER(NODE_31,									/* IC J5, pin 8 */
-		1, 0, BZ_NOISE, 0, 1, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE)
-
-	DISCRETE_BITS_DECODE(NODE_32, NODE_SUB(BZ_NOISE, 1), 11, 14, 1)		/* IC H4, pins 6, 10, 11, 12 */
-	DISCRETE_LOGIC_NAND4(NODE_33,								/* IC J4, pin 8 */
-		NODE_32_00, NODE_32_01, NODE_32_02, NODE_32_03)			/* LSFR bits 11-14 */
-	/* divide by 2 */
-	DISCRETE_COUNTER(NODE_34,									/* IC J5, pin 6 */
-		1, 0, NODE_33, 0, 1, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE)
-
-	/************************************************/
-	/* Shell                                        */
-	/************************************************/
-	DISCRETE_RC_CIRCUIT_1(NODE_40,					/* IC J3, pin 9 */
-		BZ_INP_SHELL, NODE_31,						/* INP0, INP1 */
-		BZ_R14 + BZ_R15, BZ_C9)
-	DISCRETE_CUSTOM9(BZ_SHELL_SND,					/* IC K5, pin 1 */
-		BZ_INP_EXPLOLS, NODE_40,					/* IN0, IN1 */
-		BZ_R12, BZ_R13, BZ_R14, BZ_R15, BZ_R32,
-		BZ_C21,
-		22,											/* B+ of op-amp */
-		&bzone_custom_filter)
-
-	/************************************************/
-	/* Explosion                                    */
-	/************************************************/
-
-	DISCRETE_RC_CIRCUIT_1(NODE_50,					/* IC J3, pin 3 */
-		BZ_INP_EXPLO, NODE_34,						/* INP0, INP1 */
-		BZ_R17 + BZ_R16, BZ_C14)
-	DISCRETE_CUSTOM9(BZ_EXPLOSION_SND,				/* IC K5, pin 1 */
-		BZ_INP_EXPLOLS, NODE_50,					/* IN0, IN1 */
-		BZ_R19, BZ_R18, BZ_R17, BZ_R16, BZ_R33,
-		BZ_C22,
-		22,											/* B+ of op-amp */
-		&bzone_custom_filter)
-	/************************************************/
-	/* Engine                                       */
-	/************************************************/
-
-	DISCRETE_SWITCH(NODE_61,								/* effect of IC L4, pin 2 */
-		1, BZ_INP_ENGREV,									/* ENAB, SWITCH */
-		5.0 * RES_VOLTAGE_DIVIDER(BZ_R7, BZ_R6),			/* INP0 */
-		5.0 * RES_VOLTAGE_DIVIDER(BZ_R7, RES_2_PARALLEL(CD4066_R_ON + BZ_R5, BZ_R6)))	/* INP1 */
-	/* R5, R6, R7 all affect the following circuit charge discharge rates */
-	/* they are not emulated as their effect is less the the 5% component tolerance */
-	DISCRETE_RCDISC3(NODE_62,								/* IC K5, pin 7 */
-		1, NODE_61, BZ_R8, BZ_R9, BZ_C13, -0.5)
-
-	DISCRETE_555_ASTABLE_CV(NODE_63,						/* IC F3, pin 3 */
-		1,													/* RESET */
-		BZ_R10, BZ_R11_POT, BZ_C11,
-		NODE_62,											/* CV - IC F3, pin 5 */
-		&bzone_vco_desc)
-
-	DISCRETE_LOGIC_INVERT(NODE_64, BZ_INP_MOTEN)
-	DISCRETE_COUNTER(NODE_65,								/* IC F4 */
-		1, NODE_64, NODE_63,								/* ENAB, RESET, CLK */
-		4, 15, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE)		/* MIN, MAX, DIR, INIT, CLKTYPE */
-	DISCRETE_TRANSFORM2(NODE_66, NODE_65, 7, "01>") 		/* QD - IC F4, pin 11 */
-	DISCRETE_TRANSFORM2(NODE_67, NODE_65, 15, "01=") 		/* Ripple - IC F4, pin 15 */
-
-	DISCRETE_COUNTER(NODE_68,								/* IC F5 */
-		1, NODE_64, NODE_63,								/* ENAB, RESET, CLK */
-		6, 15, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE)		/* MIN, MAX, DIR, INIT, CLKTYPE */
-	DISCRETE_TRANSFORM2(NODE_69, NODE_68, 7, "01>") 		/* QD - IC F5, pin 11 */
-	DISCRETE_TRANSFORM2(NODE_70, NODE_68, 15, "01=") 		/* Ripple - IC F5, pin 15 */
-
-	DISCRETE_MIXER4(BZ_ENGINE_SND, 1, NODE_66, NODE_67, NODE_69, NODE_70, &bzone_eng_mixer_desc)
-
-	/************************************************/
-	/* FINAL MIX                                    */
-	/************************************************/
-	/* We won't bother emulating the final gain of op-amp IC K5, pin 14.
-     * There signal never reaches a value where it clips, so we will
-     * just output the final 16-bit level.
-     */
-
-	/* not sure about pokey output levels - below is just a estimate to get a 5V signal */
-	DISCRETE_INPUTX_STREAM(BZ_POKEY_SND, 0, 5.0 / 11000, 0)
-
-	DISCRETE_MIXER4(NODE_280,
-		BZ_INP_SOUNDEN,
-		BZ_SHELL_SND, BZ_EXPLOSION_SND, BZ_ENGINE_SND, BZ_POKEY_SND,
-		&bzone_final_mixer_desc)
-	DISCRETE_OUTPUT(NODE_280, 50000 * BZ_FINAL_GAIN)
-
-DISCRETE_SOUND_END
-
-static const pokey_interface bzone_pokey_interface =
-{
-	{ DEVCB_NULL },
-	DEVCB_INPUT_PORT("IN3")
-};
-
-WRITE8_DEVICE_HANDLER( bzone_sounds_w )
-{
-	discrete_sound_w(device, BZ_INPUT, data);
-
-	output_set_value("startled", (data >> 6) & 1);
-    sound_global_enable(device->machine, data & 0x20);
+    return auto_malloc(1);
 }
-
-
-MACHINE_DRIVER_START( bzone_audio )
-
-	MDRV_SPEAKER_STANDARD_MONO("mono")
-
-	MDRV_SOUND_ADD("pokey",  POKEY, BZONE_MASTER_CLOCK / 8)
-	MDRV_SOUND_CONFIG(bzone_pokey_interface)
-	MDRV_SOUND_ROUTE_EX(0, "discrete", 1.0, 0)
-
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
-	MDRV_SOUND_CONFIG_DISCRETE(bzone)
-
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0 / BZ_FINAL_GAIN)
-MACHINE_DRIVER_END

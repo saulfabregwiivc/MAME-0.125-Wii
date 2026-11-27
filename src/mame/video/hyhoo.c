@@ -22,7 +22,7 @@ static int hyhoo_highcolorflag;
 static int hyhoo_flipscreen;
 
 static bitmap_t *hyhoo_tmpbitmap;
-static void hyhoo_gfxdraw(running_machine *machine);
+static void hyhoo_gfxdraw(void);
 
 
 WRITE8_HANDLER( hyhoo_blitter_w )
@@ -30,15 +30,15 @@ WRITE8_HANDLER( hyhoo_blitter_w )
 	switch (offset)
 	{
 		case 0x00:	blitter_src_addr = (blitter_src_addr & 0xff00) | data;
-					nb1413m3_gfxradr_l_w(space, 0, data); break;
+					nb1413m3_gfxradr_l_w(machine, 0, data); break;
 		case 0x01:	blitter_src_addr = (blitter_src_addr & 0x00ff) | (data << 8);
-					nb1413m3_gfxradr_h_w(space, 0, data); break;
+					nb1413m3_gfxradr_h_w(machine, 0, data); break;
 		case 0x02:	blitter_destx = data; break;
 		case 0x03:	blitter_desty = data; break;
 		case 0x04:	blitter_sizex = data; break;
 		case 0x05:	blitter_sizey = data;
 					/* writing here also starts the blit */
-					hyhoo_gfxdraw(space->machine);
+					hyhoo_gfxdraw();
 					break;
 		case 0x06:	blitter_direction_x = (data >> 0) & 0x01;
 					blitter_direction_y = (data >> 1) & 0x01;
@@ -52,17 +52,16 @@ WRITE8_HANDLER( hyhoo_blitter_w )
 
 WRITE8_HANDLER( hyhoo_romsel_w )
 {
-	int gfxlen = memory_region_length(space->machine, "gfx1");
 	hyhoo_gfxrom = (((data & 0xc0) >> 4) + (data & 0x03));
 	hyhoo_highcolorflag = data;
-	nb1413m3_gfxrombank_w(space, 0, data);
+	nb1413m3_gfxrombank_w(machine, 0, data);
 
-	if ((0x20000 * hyhoo_gfxrom) > (gfxlen - 1))
+	if ((0x20000 * hyhoo_gfxrom) > (memory_region_length(REGION_GFX1) - 1))
 	{
 #ifdef MAME_DEBUG
 		popmessage("GFXROM BANK OVER!!");
 #endif
-		hyhoo_gfxrom &= (gfxlen / 0x20000 - 1);
+		hyhoo_gfxrom &= (memory_region_length(REGION_GFX1) / 0x20000 - 1);
 	}
 }
 
@@ -72,9 +71,9 @@ static TIMER_CALLBACK( blitter_timer_callback )
 	nb1413m3_busyflag = 1;
 }
 
-static void hyhoo_gfxdraw(running_machine *machine)
+void hyhoo_gfxdraw(void)
 {
-	UINT8 *GFX = memory_region(machine, "gfx1");
+	UINT8 *GFX = memory_region(REGION_GFX1);
 
 	int x, y;
 	int dx1, dx2, dy;
@@ -82,7 +81,7 @@ static void hyhoo_gfxdraw(running_machine *machine)
 	int sizex, sizey;
 	int skipx, skipy;
 	int ctrx, ctry;
-	int gfxaddr, gfxlen;
+	int gfxaddr;
 	UINT8 color, color1, color2;
 	int r, g, b;
 	pen_t pen;
@@ -116,14 +115,13 @@ static void hyhoo_gfxdraw(running_machine *machine)
 		skipy = -1;
 	}
 
-	gfxlen = memory_region_length(machine, "gfx1");
 	gfxaddr = (hyhoo_gfxrom << 17) + (blitter_src_addr << 1);
 
 	for (y = starty, ctry = sizey; ctry >= 0; y += skipy, ctry--)
 	{
 		for (x = startx, ctrx = sizex; ctrx >= 0; x += skipx, ctrx--)
 		{
-			if ((gfxaddr > (gfxlen - 1)))
+			if ((gfxaddr > (memory_region_length(REGION_GFX1) - 1)))
 			{
 #ifdef MAME_DEBUG
 				popmessage("GFXROM ADDRESS OVER!!");
@@ -228,7 +226,7 @@ static void hyhoo_gfxdraw(running_machine *machine)
 	}
 
 	nb1413m3_busyflag = 0;
-	timer_set(machine, attotime_mul(ATTOTIME_IN_HZ(400000), nb1413m3_busyctr), NULL, 0, blitter_timer_callback);
+	timer_set(attotime_mul(ATTOTIME_IN_HZ(400000), nb1413m3_busyctr), NULL, 0, blitter_timer_callback);
 }
 
 
@@ -243,7 +241,7 @@ VIDEO_UPDATE( hyhoo )
 	if (hyhoo_dispflag)
 		copybitmap(bitmap, hyhoo_tmpbitmap, hyhoo_flipscreen, hyhoo_flipscreen, 0, 0, cliprect);
 	else
-		bitmap_fill(bitmap, cliprect, RGB_BLACK);
+		fillbitmap(bitmap, RGB_BLACK, cliprect);
 
 	return 0;
 }

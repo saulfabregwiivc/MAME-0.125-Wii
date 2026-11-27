@@ -7,6 +7,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/m6809/m6809.h"
 #include "balsente.h"
 #include "sound/cem3394.h"
@@ -16,16 +17,16 @@
 
 
 /* local prototypes */
-static void poly17_init(running_machine *machine);
-static void counter_set_out(running_machine *machine, int which, int gate);
+static void poly17_init(void);
+static void counter_set_out(int which, int gate);
 static TIMER_CALLBACK( counter_callback );
 static TIMER_CALLBACK( clock_counter_0_ff );
 static void update_grudge_steering(running_machine *machine);
 
 /* global data */
 UINT8 balsente_shooter;
-static UINT8 balsente_shooter_x;
-static UINT8 balsente_shooter_y;
+UINT8 balsente_shooter_x;
+UINT8 balsente_shooter_y;
 UINT8 balsente_adc_shift;
 UINT16 *shrike_shared;
 UINT16 *shrike_io;
@@ -83,7 +84,6 @@ static UINT8 m6850_sound_output;
 
 /* noise generator states */
 static UINT32 noise_position[6];
-static const device_config *cem_device[6];
 
 /* game-specific states */
 static UINT8 nstocker_bits;
@@ -103,7 +103,7 @@ static UINT8 grudge_last_steering[3];
 
 static TIMER_CALLBACK( irq_off )
 {
-	cputag_set_input_line(machine, "maincpu", M6809_IRQ_LINE, CLEAR_LINE);
+	cpunum_set_input_line(machine, 0, M6809_IRQ_LINE, CLEAR_LINE);
 }
 
 
@@ -116,10 +116,10 @@ static TIMER_CALLBACK( interrupt_timer )
 		timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, param + 64, 0), param + 64);
 
 	/* IRQ starts on scanline 0, 64, 128, etc. */
-	cputag_set_input_line(machine, "maincpu", M6809_IRQ_LINE, ASSERT_LINE);
+	cpunum_set_input_line(machine, 0, M6809_IRQ_LINE, ASSERT_LINE);
 
 	/* it will turn off on the next HBLANK */
-	timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, param, BALSENTE_HBSTART), NULL, 0, irq_off);
+	timer_set(video_screen_get_time_until_pos(machine->primary_screen, param, BALSENTE_HBSTART), NULL, 0, irq_off);
 
 	/* if this is Grudge Match, update the steering */
 	if (grudge_steering_result & 0x80)
@@ -133,8 +133,8 @@ static TIMER_CALLBACK( interrupt_timer )
 		/* we latch the beam values on the first interrupt after VBLANK */
 		if (param == 64 && balsente_shooter)
 		{
-			balsente_shooter_x = input_port_read(machine, "FAKEX");
-			balsente_shooter_y = input_port_read(machine, "FAKEY");
+			balsente_shooter_x = input_port_read_indexed(machine, 8);
+			balsente_shooter_y = input_port_read_indexed(machine, 9);
 		}
 
 		/* which bits get returned depends on which scanline we're at */
@@ -148,22 +148,21 @@ static TIMER_CALLBACK( interrupt_timer )
 
 MACHINE_RESET( balsente )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
 	int numbanks, i;
 
 	/* create the polynomial tables */
-	poly17_init(machine);
+	poly17_init();
 
 	/* reset counters; counter 2's gate is tied high */
 	memset(counter, 0, sizeof(counter));
-	counter[1].timer = timer_alloc(machine, counter_callback, NULL);
-	counter[2].timer = timer_alloc(machine, counter_callback, NULL);
+	counter[1].timer = timer_alloc(counter_callback, NULL);
+	counter[2].timer = timer_alloc(counter_callback, NULL);
 	counter[2].gate = 1;
 
 	/* reset the manual counter 0 clock */
 	counter_control = 0x00;
 	counter_0_ff = 0;
-	counter_0_timer = timer_alloc(machine, clock_counter_0_ff, NULL);
+	counter_0_timer = timer_alloc(clock_counter_0_ff, NULL);
 	counter_0_timer_active = 0;
 
 	/* reset the ADC states */
@@ -178,76 +177,66 @@ MACHINE_RESET( balsente )
 	grudge_steering_result = 0;
 
 	/* reset the 6850 chips */
-	balsente_m6850_w(space, 0, 3);
-	balsente_m6850_sound_w(space, 0, 3);
+	balsente_m6850_w(machine, 0, 3);
+	balsente_m6850_sound_w(machine, 0, 3);
 
 	/* reset the noise generator */
 	memset(noise_position, 0, sizeof(noise_position));
 
-	/* find the CEM devices */
-	for (i = 0; i < ARRAY_LENGTH(cem_device); i++)
-	{
-		char name[10];
-		sprintf(name, "cem%d", i+1);
-		cem_device[i] = devtag_get_device(machine, name);
-		assert(cem_device[i] != NULL);
-	}
-
 	/* point the banks to bank 0 */
-	numbanks = (memory_region_length(machine, "maincpu") > 0x40000) ? 16 : 8;
-	memory_configure_bank(machine, 1, 0, numbanks, &memory_region(machine, "maincpu")[0x10000], 0x6000);
-	memory_configure_bank(machine, 2, 0, numbanks, &memory_region(machine, "maincpu")[0x12000], 0x6000);
-	memory_set_bank(space->machine, 1, 0);
-	memory_set_bank(space->machine, 2, 0);
-	device_reset(cputag_get_cpu(machine, "maincpu"));
+	numbanks = (memory_region_length(REGION_CPU1) > 0x40000) ? 16 : 8;
+	memory_configure_bank(1, 0, numbanks, &memory_region(REGION_CPU1)[0x10000], 0x6000);
+	memory_configure_bank(2, 0, numbanks, &memory_region(REGION_CPU1)[0x12000], 0x6000);
+	memory_set_bank(1, 0);
+	memory_set_bank(2, 0);
 
 	/* start a timer to generate interrupts */
-	scanline_timer = timer_alloc(machine, interrupt_timer, NULL);
+	scanline_timer = timer_alloc(interrupt_timer, NULL);
 	timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), 0);
 
 	/* register for saving */
 	for (i = 0; i < 3; i++)
 	{
-		state_save_register_item(machine, "8253counter", NULL, i, counter[i].timer_active);
-		state_save_register_item(machine, "8253counter", NULL, i, counter[i].initial);
-		state_save_register_item(machine, "8253counter", NULL, i, counter[i].count);
-		state_save_register_item(machine, "8253counter", NULL, i, counter[i].gate);
-		state_save_register_item(machine, "8253counter", NULL, i, counter[i].out);
-		state_save_register_item(machine, "8253counter", NULL, i, counter[i].mode);
-		state_save_register_item(machine, "8253counter", NULL, i, counter[i].readbyte);
-		state_save_register_item(machine, "8253counter", NULL, i, counter[i].writebyte);
+		state_save_register_item("8253counter", i, counter[i].timer_active);
+		state_save_register_item("8253counter", i, counter[i].initial);
+		state_save_register_item("8253counter", i, counter[i].count);
+		state_save_register_item("8253counter", i, counter[i].gate);
+		state_save_register_item("8253counter", i, counter[i].out);
+		state_save_register_item("8253counter", i, counter[i].mode);
+		state_save_register_item("8253counter", i, counter[i].readbyte);
+		state_save_register_item("8253counter", i, counter[i].writebyte);
 	}
 
-	state_save_register_global(machine, counter_control);
-	state_save_register_global(machine, counter_0_ff);
-	state_save_register_global(machine, counter_0_timer_active);
+	state_save_register_global(counter_control);
+	state_save_register_global(counter_0_ff);
+	state_save_register_global(counter_0_timer_active);
 
-	state_save_register_global_array(machine, analog_input_data);
-	state_save_register_global(machine, adc_value);
+	state_save_register_global_array(analog_input_data);
+	state_save_register_global(adc_value);
 
-	state_save_register_global(machine, dac_value);
-	state_save_register_global(machine, dac_register);
-	state_save_register_global(machine, chip_select);
+	state_save_register_global(dac_value);
+	state_save_register_global(dac_register);
+	state_save_register_global(chip_select);
 
-	state_save_register_global(machine, m6850_status);
-	state_save_register_global(machine, m6850_control);
-	state_save_register_global(machine, m6850_input);
-	state_save_register_global(machine, m6850_output);
-	state_save_register_global(machine, m6850_data_ready);
+	state_save_register_global(m6850_status);
+	state_save_register_global(m6850_control);
+	state_save_register_global(m6850_input);
+	state_save_register_global(m6850_output);
+	state_save_register_global(m6850_data_ready);
 
-	state_save_register_global(machine, m6850_sound_status);
-	state_save_register_global(machine, m6850_sound_control);
-	state_save_register_global(machine, m6850_sound_input);
-	state_save_register_global(machine, m6850_sound_output);
+	state_save_register_global(m6850_sound_status);
+	state_save_register_global(m6850_sound_control);
+	state_save_register_global(m6850_sound_input);
+	state_save_register_global(m6850_sound_output);
 
-	state_save_register_global_array(machine, noise_position);
+	state_save_register_global_array(noise_position);
 
-	state_save_register_global(machine, nstocker_bits);
-	state_save_register_global(machine, spiker_expand_color);
-	state_save_register_global(machine, spiker_expand_bgcolor);
-	state_save_register_global(machine, spiker_expand_bits);
-	state_save_register_global(machine, grudge_steering_result);
-	state_save_register_global_array(machine, grudge_last_steering);
+	state_save_register_global(nstocker_bits);
+	state_save_register_global(spiker_expand_color);
+	state_save_register_global(spiker_expand_bgcolor);
+	state_save_register_global(spiker_expand_bits);
+	state_save_register_global(grudge_steering_result);
+	state_save_register_global_array(grudge_last_steering);
 }
 
 
@@ -267,14 +256,14 @@ MACHINE_RESET( balsente )
 #define POLY17_SHR	10
 #define POLY17_ADD	0x18000
 
-static void poly17_init(running_machine *machine)
+static void poly17_init(void)
 {
 	UINT32 i, x = 0;
 	UINT8 *p, *r;
 
 	/* allocate memory */
-	p = poly17 = auto_alloc_array(machine, UINT8, POLY17_SIZE + 1);
-	r = rand17 = auto_alloc_array(machine, UINT8, POLY17_SIZE + 1);
+	p = poly17 = auto_malloc(POLY17_SIZE + 1);
+	r = rand17 = auto_malloc(POLY17_SIZE + 1);
 
 	/* generate the polynomial */
 	for (i = 0; i < POLY17_SIZE; i++)
@@ -289,27 +278,11 @@ static void poly17_init(running_machine *machine)
 }
 
 
-void balsente_noise_gen(const device_config *device, int count, short *buffer)
+void balsente_noise_gen(int chip, int count, short *buffer)
 {
-	int chip;
-	UINT32 step, noise_counter;
-
-	/* find the chip we are referring to */
-	for (chip = 0; chip < ARRAY_LENGTH(cem_device); chip++)
-	{
-		if (device == cem_device[chip])
-			break;
-		else if (cem_device[chip] == NULL)
-		{
-			cem_device[chip] = device;
-			break;
-		}
-	}
-	assert(chip < ARRAY_LENGTH(cem_device));
-
 	/* noise generator runs at 100kHz */
-	step = (100000 << 14) / CEM3394_SAMPLE_RATE;
-	noise_counter = noise_position[chip];
+	UINT32 step = (100000 << 14) / CEM3394_SAMPLE_RATE;
+	UINT32 noise_counter = noise_position[chip];
 
 	while (count--)
 	{
@@ -340,7 +313,7 @@ READ8_HANDLER( balsente_random_num_r )
 	UINT32 cc;
 
 	/* CPU runs at 1.25MHz, noise source at 100kHz --> multiply by 12.5 */
-	cc = cpu_get_total_cycles(space->cpu);
+	cc = activecpu_gettotalcycles();
 
 	/* 12.5 = 8 + 4 + 0.5 */
 	cc = (cc << 3) + (cc << 2) + (cc >> 1);
@@ -358,8 +331,8 @@ READ8_HANDLER( balsente_random_num_r )
 WRITE8_HANDLER( balsente_rombank_select_w )
 {
 	/* the bank number comes from bits 4-6 */
-	memory_set_bank(space->machine, 1, (data >> 4) & 7);
-	memory_set_bank(space->machine, 2, (data >> 4) & 7);
+	memory_set_bank(1, (data >> 4) & 7);
+	memory_set_bank(2, (data >> 4) & 7);
 }
 
 
@@ -369,20 +342,20 @@ WRITE8_HANDLER( balsente_rombank2_select_w )
 	int bank = data & 7;
 
 	/* top bit controls which half of the ROMs to use (Name that Tune only) */
-	if (memory_region_length(space->machine, "maincpu") > 0x40000) bank |= (data >> 4) & 8;
+	if (memory_region_length(REGION_CPU1) > 0x40000) bank |= (data >> 4) & 8;
 
 	/* when they set the AB bank, it appears as though the CD bank is reset */
 	if (data & 0x20)
 	{
-		memory_set_bank(space->machine, 1, bank);
-		memory_set_bank(space->machine, 2, 6);
+		memory_set_bank(1, bank);
+		memory_set_bank(2, 6);
 	}
 
 	/* set both banks */
 	else
 	{
-		memory_set_bank(space->machine, 1, bank);
-		memory_set_bank(space->machine, 2, bank);
+		memory_set_bank(1, bank);
+		memory_set_bank(2, bank);
 	}
 }
 
@@ -419,7 +392,7 @@ WRITE8_HANDLER( balsente_misc_output_w )
  *
  *************************************/
 
-static void m6850_update_io(running_machine *machine)
+static void m6850_update_io(void)
 {
 	UINT8 new_state;
 
@@ -475,12 +448,12 @@ static void m6850_update_io(running_machine *machine)
 	/* apply the change */
 	if (new_state && !(m6850_status & 0x80))
 	{
-		cputag_set_input_line(machine, "maincpu", M6809_FIRQ_LINE, ASSERT_LINE);
+		cpunum_set_input_line(Machine, 0, M6809_FIRQ_LINE, ASSERT_LINE);
 		m6850_status |= 0x80;
 	}
 	else if (!new_state && (m6850_status & 0x80))
 	{
-		cputag_set_input_line(machine, "maincpu", M6809_FIRQ_LINE, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 0, M6809_FIRQ_LINE, CLEAR_LINE);
 		m6850_status &= ~0x80;
 	}
 
@@ -493,12 +466,12 @@ static void m6850_update_io(running_machine *machine)
 	/* apply the change */
 	if (new_state && !(m6850_sound_status & 0x80))
 	{
-		cputag_set_input_line(machine, "audiocpu", INPUT_LINE_NMI, ASSERT_LINE);
+		cpunum_set_input_line(Machine, 1, INPUT_LINE_NMI, ASSERT_LINE);
 		m6850_sound_status |= 0x80;
 	}
 	else if (!new_state && (m6850_sound_status & 0x80))
 	{
-		cputag_set_input_line(machine, "audiocpu", INPUT_LINE_NMI, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 1, INPUT_LINE_NMI, CLEAR_LINE);
 		m6850_sound_status &= ~0x80;
 	}
 }
@@ -528,7 +501,7 @@ READ8_HANDLER( balsente_m6850_r )
 
 		/* clear the overrun and receive buffer full bits */
 		m6850_status &= ~0x21;
-		m6850_update_io(space->machine);
+		m6850_update_io();
 	}
 
 	return result;
@@ -540,7 +513,7 @@ static TIMER_CALLBACK( m6850_data_ready_callback )
 	/* set the output data byte and indicate that we're ready to go */
 	m6850_output = param;
 	m6850_data_ready = 1;
-	m6850_update_io(machine);
+	m6850_update_io();
 }
 
 
@@ -548,11 +521,11 @@ static TIMER_CALLBACK( m6850_w_callback )
 {
 	/* indicate that the transmit buffer is no longer empty and update the I/O state */
 	m6850_status &= ~0x02;
-	m6850_update_io(machine);
+	m6850_update_io();
 
 	/* set a timer for 500usec later to actually transmit the data */
 	/* (this is very important for several games, esp Snacks'n Jaxson) */
-	timer_set(machine, ATTOTIME_IN_USEC(500), NULL, param, m6850_data_ready_callback);
+	timer_set(ATTOTIME_IN_USEC(500), NULL, param, m6850_data_ready_callback);
 }
 
 
@@ -564,12 +537,12 @@ WRITE8_HANDLER( balsente_m6850_w )
 		m6850_control = data;
 
 		/* re-update since interrupt enables could have been modified */
-		m6850_update_io(space->machine);
+		m6850_update_io();
 	}
 
 	/* output register is at offset 1; set a timer to synchronize the CPUs */
 	else
-		timer_call_after_resynch(space->machine, NULL, data, m6850_w_callback);
+		timer_call_after_resynch(NULL, data, m6850_w_callback);
 }
 
 
@@ -597,7 +570,7 @@ READ8_HANDLER( balsente_m6850_sound_r )
 
 		/* clear the overrun and receive buffer full bits */
 		m6850_sound_status &= ~0x21;
-		m6850_update_io(space->machine);
+		m6850_update_io();
 	}
 
 	return result;
@@ -618,7 +591,7 @@ WRITE8_HANDLER( balsente_m6850_sound_w )
 	}
 
 	/* re-update since interrupt enables could have been modified */
-	m6850_update_io(space->machine);
+	m6850_update_io();
 }
 
 
@@ -632,14 +605,13 @@ WRITE8_HANDLER( balsente_m6850_sound_w )
 INTERRUPT_GEN( balsente_update_analog_inputs )
 {
 	int i;
-	static const char *const analog[] = { "AN0", "AN1", "AN2", "AN3" };
 
 	/* the analog input system helpfully scales the value read by the percentage of time */
 	/* into the current frame we are; unfortunately, this is bad for us, since the analog */
 	/* ports are read once a frame, just at varying intervals. To get around this, we */
 	/* read all the analog inputs at VBLANK time and just return the cached values. */
 	for (i = 0; i < 4; i++)
-		analog_input_data[i] = input_port_read(device->machine, analog[i]);
+		analog_input_data[i] = input_port_read_indexed(machine, 4 + i);
 }
 
 
@@ -689,7 +661,7 @@ WRITE8_HANDLER( balsente_adc_select_w )
 	/* set a timer to go off and read the value after 50us */
 	/* it's important that we do this for Mini Golf */
 logerror("adc_select %d\n", offset & 7);
-	timer_set(space->machine, ATTOTIME_IN_USEC(50), NULL, offset & 7, adc_finished);
+	timer_set(ATTOTIME_IN_USEC(50), NULL, offset & 7, adc_finished);
 }
 
 
@@ -747,7 +719,7 @@ INLINE void counter_update_count(int which)
  *
  *************************************/
 
-static void counter_set_gate(running_machine *machine, int which, int gate)
+static void counter_set_gate(int which, int gate)
 {
 	int oldgate = counter[which].gate;
 
@@ -767,7 +739,7 @@ static void counter_set_gate(running_machine *machine, int which, int gate)
 		/* mode 1 waits for the gate to trigger the counter */
 		if (counter[which].mode == 1)
 		{
-			counter_set_out(machine, which, 0);
+			counter_set_out(which, 0);
 
 			/* add one to the count; technically, OUT goes low on the next clock pulse */
 			/* and then starts counting down; it's important that we don't count the first one */
@@ -780,15 +752,15 @@ static void counter_set_gate(running_machine *machine, int which, int gate)
 }
 
 
-static void counter_set_out(running_machine *machine, int which, int out)
+static void counter_set_out(int which, int out)
 {
 	/* OUT on counter 2 is hooked to the /INT line on the Z80 */
 	if (which == 2)
-		cputag_set_input_line(machine, "audiocpu", 0, out ? ASSERT_LINE : CLEAR_LINE);
+		cpunum_set_input_line(Machine, 1, 0, out ? ASSERT_LINE : CLEAR_LINE);
 
 	/* OUT on counter 0 is hooked to the GATE line on counter 1 */
 	else if (which == 0)
-		counter_set_gate(machine, 1, !out);
+		counter_set_gate(1, !out);
 
 	/* remember the out state */
 	counter[which].out = out;
@@ -804,7 +776,7 @@ static TIMER_CALLBACK( counter_callback )
 	/* set the state of the OUT line */
 	/* mode 0 and 1: when firing, transition OUT to high */
 	if (counter[param].mode == 0 || counter[param].mode == 1)
-		counter_set_out(machine, param, 1);
+		counter_set_out(param, 1);
 
 	/* no other modes handled currently */
 }
@@ -867,7 +839,7 @@ WRITE8_HANDLER( balsente_counter_8253_w )
 
 			/* if the counter is in mode 0, a write here will reset the OUT state */
 			if (counter[which].mode == 0)
-				counter_set_out(space->machine, which, 0);
+				counter_set_out(which, 0);
 
 			/* write the LSB */
 			if (counter[which].writebyte == 0)
@@ -896,7 +868,7 @@ WRITE8_HANDLER( balsente_counter_8253_w )
 
 				/* if the counter is in mode 1, a write here will set the OUT state */
 				if (counter[which].mode == 1)
-					counter_set_out(space->machine, which, 1);
+					counter_set_out(which, 1);
 			}
 			break;
 
@@ -907,14 +879,14 @@ WRITE8_HANDLER( balsente_counter_8253_w )
 
 			/* if the counter was in mode 0, a write here will reset the OUT state */
 			if (((counter[which].mode >> 1) & 7) == 0)
-				counter_set_out(space->machine, which, 0);
+				counter_set_out(which, 0);
 
 			/* set the mode */
 			counter[which].mode = (data >> 1) & 7;
 
 			/* if the counter is in mode 0, a write here will reset the OUT state */
 			if (counter[which].mode == 0)
-				counter_set_out(space->machine, which, 0);
+				counter_set_out(which, 0);
 			break;
 	}
 }
@@ -966,17 +938,17 @@ static void update_counter_0_timer(void)
 	/* find the counter with the maximum frequency */
 	/* this is used to calibrate the timers at startup */
 	for (i = 0; i < 6; i++)
-		if (cem3394_get_parameter(cem_device[i], CEM3394_FINAL_GAIN) < 10.0)
+		if (cem3394_get_parameter(i, CEM3394_FINAL_GAIN) < 10.0)
 		{
 			double tempfreq;
 
 			/* if the filter resonance is high, then they're calibrating the filter frequency */
-			if (cem3394_get_parameter(cem_device[i], CEM3394_FILTER_RESONANCE) > 0.9)
-				tempfreq = cem3394_get_parameter(cem_device[i], CEM3394_FILTER_FREQENCY);
+			if (cem3394_get_parameter(i, CEM3394_FILTER_RESONANCE) > 0.9)
+				tempfreq = cem3394_get_parameter(i, CEM3394_FILTER_FREQENCY);
 
 			/* otherwise, they're calibrating the VCO frequency */
 			else
-				tempfreq = cem3394_get_parameter(cem_device[i], CEM3394_VCO_FREQUENCY);
+				tempfreq = cem3394_get_parameter(i, CEM3394_VCO_FREQUENCY);
 
 			if (tempfreq > maxfreq) maxfreq = tempfreq;
 		}
@@ -1021,7 +993,7 @@ WRITE8_HANDLER( balsente_counter_control_w )
 	{
 		int ch;
 		for (ch = 0; ch < 6; ch++)
-			sound_set_output_gain(cem_device[ch], 0, (data & 0x01) ? 1.0 : 0);
+			sndti_set_output_gain(SOUND_CEM3394, ch, 0, (data & 0x01) ? 1.0 : 0);
 	}
 
 	/* bit D1 is hooked to counter 0's gate */
@@ -1039,14 +1011,14 @@ WRITE8_HANDLER( balsente_counter_control_w )
 	}
 
 	/* set the actual gate afterwards, since we need to know the old value above */
-	counter_set_gate(space->machine, 0, (data >> 1) & 1);
+	counter_set_gate(0, (data >> 1) & 1);
 
 	/* bits D2 and D4 control the clear/reset flags on the flip-flop that feeds counter 0 */
-	if (!(data & 0x04)) set_counter_0_ff(space->machine, 1);
-	if (!(data & 0x10)) set_counter_0_ff(space->machine, 0);
+	if (!(data & 0x04)) set_counter_0_ff(machine, 1);
+	if (!(data & 0x10)) set_counter_0_ff(machine, 0);
 
 	/* bit 5 clears the NMI interrupt; recompute the I/O state now */
-	m6850_update_io(space->machine);
+	m6850_update_io();
 }
 
 
@@ -1082,20 +1054,17 @@ WRITE8_HANDLER( balsente_chip_select_w )
 	for (i = 0; i < 6; i++)
 		if ((diffchip & (1 << i)) && (data & (1 << i)))
 		{
-#if LOG_CEM_WRITES
 			double temp = 0;
 
 			/* remember the previous value */
-			temp =
-#endif
-				cem3394_get_parameter(cem_device[i], reg);
+			temp = cem3394_get_parameter(i, reg);
 
 			/* set the voltage */
-			cem3394_set_voltage(cem_device[i], reg, voltage);
+			cem3394_set_voltage(i, reg, voltage);
 
 			/* only log changes */
 #if LOG_CEM_WRITES
-			if (temp != cem3394_get_parameter(cem_device[i], reg))
+			if (temp != cem3394_get_parameter(i, reg))
 			{
 				static const char *const names[] =
 				{
@@ -1108,7 +1077,7 @@ WRITE8_HANDLER( balsente_chip_select_w )
 					"PULSE_WIDTH",
 					"WAVE_SELECT"
 				};
-				logerror("s%04X:   CEM#%d:%s=%f\n", cpu_get_previouspc(space->cpu), i, names[dac_register], voltage);
+				logerror("s%04X:   CEM#%d:%s=%f\n", activecpu_get_previouspc(), i, names[dac_register], voltage);
 			}
 #endif
 		}
@@ -1132,8 +1101,8 @@ WRITE8_HANDLER( balsente_dac_data_w )
 	if ((chip_select & 0x3f) != 0x3f)
 	{
 		UINT8 temp = chip_select;
-		balsente_chip_select_w(space, 0, 0x3f);
-		balsente_chip_select_w(space, 0, temp);
+		balsente_chip_select_w(machine, 0, 0x3f);
+		balsente_chip_select_w(machine, 0, temp);
 	}
 }
 
@@ -1151,9 +1120,9 @@ WRITE8_HANDLER( balsente_register_addr_w )
  *
  *************************************/
 
-CUSTOM_INPUT( nstocker_bits_r )
+READ8_HANDLER( nstocker_port2_r )
 {
-	return nstocker_bits;
+	return (input_port_read_indexed(machine, 2) & 0xf0) | nstocker_bits;
 }
 
 
@@ -1198,9 +1167,9 @@ static void update_grudge_steering(running_machine *machine)
 	INT8 diff[3];
 
 	/* read the current steering values */
-	wheel[0] = input_port_read(machine, "AN0");
-	wheel[1] = input_port_read(machine, "AN1");
-	wheel[2] = input_port_read(machine, "AN2");
+	wheel[0] = input_port_read_indexed(machine, 4);
+	wheel[1] = input_port_read_indexed(machine, 5);
+	wheel[2] = input_port_read_indexed(machine, 6);
 
 	/* diff the values */
 	diff[0] = wheel[0] - grudge_last_steering[0];
@@ -1235,7 +1204,7 @@ static void update_grudge_steering(running_machine *machine)
 
 READ8_HANDLER( grudge_steering_r )
 {
-	logerror("%04X:grudge_steering_r(@%d)\n", cpu_get_pc(space->cpu), video_screen_get_vpos(space->machine->primary_screen));
+	logerror("%04X:grudge_steering_r(@%d)\n", activecpu_get_pc(), video_screen_get_vpos(machine->primary_screen));
 	grudge_steering_result |= 0x80;
 	return grudge_steering_result;
 }

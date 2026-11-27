@@ -5,14 +5,14 @@
 *************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
-#include "machine/rescap.h"
+#include "rescap.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "cpu/m6502/m6502.h"
 #include "machine/6821pia.h"
-#include "machine/6532riot.h"
 #include "sound/hc55516.h"
-#include "sound/tms5220.h"
+#include "sound/5220intf.h"
+#include "sound/custom.h"
 #include "exidy.h"
 
 
@@ -50,7 +50,16 @@ enum
 static UINT8 riot_irq_state;
 
 /* 6532 variables */
-static const device_config *riot;
+static emu_timer *riot_timer;
+static UINT8 riot_irq_flag;
+static UINT8 riot_timer_irq_enable;
+static UINT8 riot_PA7_irq_enable;
+static UINT8 riot_porta_data;
+static UINT8 riot_porta_ddr;
+static UINT8 riot_portb_data;
+static UINT8 riot_portb_ddr;
+static int riot_clock_divisor;
+static UINT8 riot_state;
 
 /* 6840 variables */
 struct sh6840_timer_channel
@@ -74,10 +83,10 @@ static struct sh6840_timer_channel sh6840_timer[3];
 static INT16 sh6840_volume[3];
 static UINT8 sh6840_MSB;
 static UINT8 sh6840_LFSR_oldxor = 0; /* should be saved in savestate */
-static UINT32 sh6840_LFSR_0;/* ditto */
-static UINT32 sh6840_LFSR_1;/* ditto */
-static UINT32 sh6840_LFSR_2;/* ditto */
-static UINT32 sh6840_LFSR_3;/* ditto */
+static UINT32 sh6840_LFSR_0 = 0xffffffff;/* ditto */
+static UINT32 sh6840_LFSR_1 = 0xffffffff;/* ditto */
+static UINT32 sh6840_LFSR_2 = 0xffffffff;/* ditto */
+static UINT32 sh6840_LFSR_3 = 0xffffffff;/* ditto */
 static UINT32 sh6840_clocks_per_sample;
 static UINT32 sh6840_clock_count;
 
@@ -107,14 +116,23 @@ static double freq_to_step;
 
 /*************************************
  *
+ *  Prototypes
+ *
+ *************************************/
+
+static TIMER_CALLBACK( riot_interrupt );
+
+
+
+/*************************************
+ *
  *  Interrupt generation helper
  *
  *************************************/
 
-static WRITE_LINE_DEVICE_HANDLER( update_irq_state )
+static void update_irq_state(/* unused */ int state)
 {
-	const device_config *pia = devtag_get_device(device->machine, "pia1");
-	cputag_set_input_line(device->machine, "audiocpu", M6502_IRQ_LINE, (pia6821_get_irq_b(pia) | riot_irq_state) ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 1, M6502_IRQ_LINE, (pia_get_irq_b(1) | riot_irq_state) ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
@@ -218,56 +236,17 @@ INLINE int sh6840_update_noise(int clocks)
 
 /*************************************
  *
- *  6840 state saving
- *
- *************************************/
-
-static void sh6840_register_state_globals(running_machine *machine)
-{
-    state_save_register_global_array(machine, sh6840_volume);
-    state_save_register_global(machine, sh6840_MSB);
-    state_save_register_global(machine, sh6840_LFSR_oldxor);
-    state_save_register_global(machine, sh6840_LFSR_0);
-    state_save_register_global(machine, sh6840_LFSR_1);
-    state_save_register_global(machine, sh6840_LFSR_2);
-    state_save_register_global(machine, sh6840_LFSR_3);
-    state_save_register_global(machine, sh6840_clock_count);
-    state_save_register_global(machine, exidy_sfxctrl);
-    state_save_register_global(machine, sh6840_timer[0].cr);
-    state_save_register_global(machine, sh6840_timer[0].state);
-    state_save_register_global(machine, sh6840_timer[0].leftovers);
-    state_save_register_global(machine, sh6840_timer[0].timer);
-    state_save_register_global(machine, sh6840_timer[0].clocks);
-    state_save_register_global(machine, sh6840_timer[0].counter.w);
-    state_save_register_global(machine, sh6840_timer[1].cr);
-    state_save_register_global(machine, sh6840_timer[1].state);
-    state_save_register_global(machine, sh6840_timer[1].leftovers);
-    state_save_register_global(machine, sh6840_timer[1].timer);
-    state_save_register_global(machine, sh6840_timer[1].clocks);
-    state_save_register_global(machine, sh6840_timer[1].counter.w);
-    state_save_register_global(machine, sh6840_timer[2].cr);
-    state_save_register_global(machine, sh6840_timer[2].state);
-    state_save_register_global(machine, sh6840_timer[2].leftovers);
-    state_save_register_global(machine, sh6840_timer[2].timer);
-    state_save_register_global(machine, sh6840_timer[2].clocks);
-    state_save_register_global(machine, sh6840_timer[2].counter.w);
-}
-
-
-
-/*************************************
- *
  *  Core sound generation
  *
  *************************************/
 
-static STREAM_UPDATE( exidy_stream_update )
+static void exidy_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
 	int noisy = ((sh6840_timer[0].cr & sh6840_timer[1].cr & sh6840_timer[2].cr & 0x02) == 0);
 	stream_sample_t *buffer = outputs[0];
 
 	/* loop over samples */
-	while (samples--)
+	while (length--)
 	{
 		struct sh6840_timer_channel *t;
 		struct sh8253_timer_channel *c;
@@ -377,27 +356,23 @@ static STREAM_UPDATE( exidy_stream_update )
  *
  *************************************/
 
-static DEVICE_START( common_sh_start )
+void *exidy_sh6840_sh_start(int clock, const struct CustomSound_interface *config)
 {
 	int sample_rate = SH8253_CLOCK;
 
 	sh6840_clocks_per_sample = (int)((double)SH6840_CLOCK / (double)sample_rate * (double)(1 << 24));
 
 	/* allocate the stream */
-	exidy_stream = stream_create(device, 0, 1, sample_rate, NULL, exidy_stream_update);
+	exidy_stream = stream_create(0, 1, sample_rate, NULL, exidy_stream_update);
 
-    sh6840_register_state_globals(device->machine);
-}
-
-static DEVICE_START( exidy_sound )
-{
 	/* indicate no additional hardware */
 	has_sh8253  = FALSE;
 	has_tms5220 = FALSE;
 	has_mc3417 = FALSE;
 
-	DEVICE_START_CALL(common_sh_start);
+	return auto_malloc(1);
 }
+
 
 
 /*************************************
@@ -406,7 +381,7 @@ static DEVICE_START( exidy_sound )
  *
  *************************************/
 
-static DEVICE_RESET( common_sh_reset )
+void exidy_sh6840_sh_reset(void *token)
 {
 	/* 6840 */
 	memset(sh6840_timer, 0, sizeof(sh6840_timer));
@@ -414,7 +389,6 @@ static DEVICE_RESET( common_sh_reset )
 	sh6840_volume[0] = 0;
 	sh6840_volume[1] = 0;
 	sh6840_volume[2] = 0;
-    sh6840_clock_count = 0;
 	exidy_sfxctrl = 0;
 
 	/* LFSR */
@@ -425,127 +399,182 @@ static DEVICE_RESET( common_sh_reset )
 	sh6840_LFSR_3 = 0xffffffff;
 }
 
-static DEVICE_RESET( exidy_sound )
-{
-	DEVICE_RESET_CALL(common_sh_reset);
-}
-
-
-DEVICE_GET_INFO( exidy_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(exidy_sound);	break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(exidy_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Exidy SFX");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
 
 
 /*************************************
  *
- *  6532 interface
+ *  6532 RIOT timer callback
  *
  *************************************/
 
-static void r6532_irq(const device_config *device, int state)
+static TIMER_CALLBACK( riot_interrupt )
 {
-	riot_irq_state = (state == ASSERT_LINE) ? 1 : 0;
-	update_irq_state(device, 0);
-}
-
-
-static WRITE8_DEVICE_HANDLER( r6532_porta_w )
-{
-	if (has_mc3417)
-		cputag_set_input_line(device->machine, "cvsdcpu", INPUT_LINE_RESET, (data & 0x10) ? CLEAR_LINE : ASSERT_LINE);
-
-	if (has_tms5220)
+	/* if we're doing the initial interval counting... */
+	if (riot_state == RIOT_COUNT)
 	{
-		const device_config *tms = devtag_get_device(device->machine, "tms");
-		logerror("(%f)%s:TMS5220 data write = %02X\n", attotime_to_double(timer_get_time(device->machine)), cpuexec_describe_context(device->machine), riot6532_porta_out_get(riot));
-		tms5220_data_w(tms, 0, data);
-	}
-}
+		/* generate the IRQ */
+		riot_irq_flag |= 0x80;
+		riot_irq_state = riot_timer_irq_enable;
+		update_irq_state(0);
 
-static READ8_DEVICE_HANDLER( r6532_porta_r )
-{
-	if (has_tms5220)
-	{
-		const device_config *tms = devtag_get_device(device->machine, "tms");
-		logerror("(%f)%s:TMS5220 status read = %02X\n", attotime_to_double(timer_get_time(device->machine)), cpuexec_describe_context(device->machine), tms5220_status_r(tms, 0));
-		return tms5220_status_r(tms, 0);
+		/* now start counting clock cycles down */
+		riot_state = RIOT_POST_COUNT;
+		timer_adjust_oneshot(riot_timer, attotime_mul(ATTOTIME_IN_HZ(SH6532_CLOCK), 0xff), 0);
 	}
+
+	/* if not, we are done counting down */
 	else
-		return 0xff;
-}
-
-static WRITE8_DEVICE_HANDLER( r6532_portb_w )
-{
-	if (has_tms5220)
 	{
-		const device_config *tms = devtag_get_device(device->machine, "tms");
-
-		tms5220_rsq_w(tms, data & 0x01);
-		tms5220_wsq_w(tms, (data >> 1) & 0x01);
+		riot_state = RIOT_IDLE;
+		timer_adjust_oneshot(riot_timer, attotime_never, 0);
 	}
 }
-
-
-static READ8_DEVICE_HANDLER( r6532_portb_r )
-{
-	UINT8 newdata = riot6532_portb_in_get(device);
-	if (has_tms5220)
-	{
-		const device_config *tms = devtag_get_device(device->machine, "tms");
-		newdata &= ~0x0c;
-		if (tms5220_readyq_r(tms)) newdata |= 0x04;
-		if (tms5220_intq_r(tms)) newdata |= 0x08;
-	}
-	return newdata;
-}
-
-
-static const riot6532_interface r6532_interface =
-{
-	DEVCB_HANDLER(r6532_porta_r),	/* port A read handler */
-	DEVCB_HANDLER(r6532_portb_r),	/* port B read handler */
-	DEVCB_HANDLER(r6532_porta_w),	/* port A write handler */
-	DEVCB_HANDLER(r6532_portb_w),	/* port B write handler */
-	DEVCB_LINE(r6532_irq)			/* IRQ callback */
-};
 
 
 
 /*************************************
  *
- *  8253 state saving
+ *  6532 RIOT write handler
  *
  *************************************/
 
-
-static void sh8253_register_state_globals(running_machine *machine)
+static WRITE8_HANDLER( exidy_shriot_w )
 {
-    state_save_register_global(machine, sh8253_timer[0].clstate);
-    state_save_register_global(machine, sh8253_timer[0].enable);
-    state_save_register_global(machine, sh8253_timer[0].count);
-    state_save_register_global(machine, sh8253_timer[0].step);
-    state_save_register_global(machine, sh8253_timer[0].fraction);
-    state_save_register_global(machine, sh8253_timer[1].clstate);
-    state_save_register_global(machine, sh8253_timer[1].enable);
-    state_save_register_global(machine, sh8253_timer[1].count);
-    state_save_register_global(machine, sh8253_timer[1].step);
-    state_save_register_global(machine, sh8253_timer[1].fraction);
-    state_save_register_global(machine, sh8253_timer[2].clstate);
-    state_save_register_global(machine, sh8253_timer[2].enable);
-    state_save_register_global(machine, sh8253_timer[2].count);
-    state_save_register_global(machine, sh8253_timer[2].step);
-    state_save_register_global(machine, sh8253_timer[2].fraction);
+	/* I/O is done if A2 == 0 */
+	if ((offset & 0x04) == 0)
+	{
+		switch (offset & 0x03)
+		{
+			case 0:	/* port A */
+				if (has_mc3417)
+					cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, (data & 0x10) ? CLEAR_LINE : ASSERT_LINE);
+				riot_porta_data = (riot_porta_data & ~riot_porta_ddr) | (data & riot_porta_ddr);
+				break;
+
+			case 1:	/* port A DDR */
+				riot_porta_ddr = data;
+				break;
+
+			case 2:	/* port B */
+				if (has_tms5220)
+				{
+					if (!(data & 0x01) && (riot_portb_data & 0x01))
+					{
+						riot_porta_data = tms5220_status_r(machine, 0);
+						logerror("(%f)%04X:TMS5220 status read = %02X\n", attotime_to_double(timer_get_time()), activecpu_get_previouspc(), riot_porta_data);
+					}
+					if (!(data & 0x02) && (riot_portb_data & 0x02))
+					{
+						logerror("(%f)%04X:TMS5220 data write = %02X\n", attotime_to_double(timer_get_time()), activecpu_get_previouspc(), riot_porta_data);
+						tms5220_data_w(machine, 0, riot_porta_data);
+					}
+				}
+				riot_portb_data = (riot_portb_data & ~riot_portb_ddr) | (data & riot_portb_ddr);
+				break;
+
+			case 3:	/* port B DDR */
+				riot_portb_ddr = data;
+				break;
+		}
+	}
+
+	/* PA7 edge detect control if A2 == 1 and A4 == 0 */
+	else if ((offset & 0x10) == 0)
+	{
+		riot_PA7_irq_enable = offset & 0x03;
+	}
+
+	/* timer enable if A2 == 1 and A4 == 1 */
+	else
+	{
+		static const int divisors[4] = { 1, 8, 64, 1024 };
+
+		/* make sure the IRQ state is clear */
+		if (riot_state != RIOT_COUNT)
+			riot_irq_flag &= ~0x80;
+		riot_irq_state = 0;
+		update_irq_state(0);
+
+		/* set the enable from the offset */
+		riot_timer_irq_enable = (offset & 0x08) ? 1 : 0;
+
+		/* set a new timer */
+		riot_clock_divisor = divisors[offset & 0x03];
+		timer_adjust_oneshot(riot_timer, attotime_mul(ATTOTIME_IN_HZ(SH6532_CLOCK), data * riot_clock_divisor), 0);
+		riot_state = RIOT_COUNT;
+	}
 }
+
+
+
+/*************************************
+ *
+ *  6532 RIOT read handler
+ *
+ *************************************/
+
+static READ8_HANDLER( exidy_shriot_r )
+{
+	/* I/O is done if A2 == 0 */
+	if ((offset & 0x04) == 0)
+	{
+		switch (offset & 0x03)
+		{
+			case 0x00:	/* port A */
+				return riot_porta_data;
+
+			case 0x01:	/* port A DDR */
+				return riot_porta_ddr;
+
+			case 0x02:	/* port B */
+				if (has_tms5220)
+				{
+					riot_portb_data &= ~0x0c;
+					if (!tms5220_ready_r()) riot_portb_data |= 0x04;
+					if (!tms5220_int_r()) riot_portb_data |= 0x08;
+				}
+				return riot_portb_data;
+
+			case 0x03:	/* port B DDR */
+				return riot_portb_ddr;
+		}
+	}
+
+	/* interrupt flags are read if A2 == 1 and A0 == 1 */
+	else if (offset & 0x01)
+	{
+		int temp = riot_irq_flag;
+		riot_irq_flag = 0;
+		riot_irq_state = 0;
+		update_irq_state(0);
+		return temp;
+	}
+
+	/* timer count is read if A2 == 1 and A0 == 0 */
+	else
+	{
+		/* set the enable from the offset */
+		riot_timer_irq_enable = offset & 0x08;
+
+		/* compute the timer based on the current state */
+		switch (riot_state)
+		{
+			case RIOT_IDLE:
+				return 0x00;
+
+			case RIOT_COUNT:
+				return attotime_to_double(timer_timeleft(riot_timer)) * SH6532_CLOCK / riot_clock_divisor;
+
+			case RIOT_POST_COUNT:
+				return attotime_to_double(timer_timeleft(riot_timer)) * SH6532_CLOCK;
+		}
+	}
+
+	logerror("Undeclared RIOT read: %x  PC:%x\n",offset,activecpu_get_pc());
+	return 0xff;
+}
+
+
 
 /*************************************
  *
@@ -606,7 +635,8 @@ static READ8_HANDLER( exidy_sh8253_r )
 
 static READ8_HANDLER( exidy_sh6840_r )
 {
-	logerror("%04X:exidy_sh6840_r - unexpected read", cpu_get_pc(space->cpu));
+	fatalerror("exidy_sh6840_r - unexpected read");
+
 	return 0;
 }
 
@@ -710,107 +740,91 @@ static WRITE8_HANDLER( exidy_sound_filter_w )
  *
  *************************************/
 
-static const pia6821_interface venture_pia0_intf =
+static const pia6821_interface venture_pia_0_intf =
 {
-	DEVCB_NULL,		/* port A in */
-	DEVCB_NULL,		/* port B in */
-	DEVCB_NULL,		/* line CA1 in */
-	DEVCB_NULL,		/* line CB1 in */
-	DEVCB_NULL,		/* line CA2 in */
-	DEVCB_NULL,		/* line CB2 in */
-	DEVCB_DEVICE_HANDLER("pia1", pia6821_portb_w),		/* port A out */
-	DEVCB_DEVICE_HANDLER("pia1", pia6821_porta_w),		/* port B out */
-	DEVCB_DEVICE_HANDLER("pia1", pia6821_cb1_w),		/* line CA2 out */
-	DEVCB_DEVICE_HANDLER("pia1", pia6821_ca1_w),		/* port CB2 out */
-	DEVCB_NULL,		/* IRQA */
-	DEVCB_NULL		/* IRQB */
+	/*inputs : A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ pia_1_portb_w, pia_1_porta_w, pia_1_cb1_w, pia_1_ca1_w,
+	/*irqs   : A/B             */ 0, 0
 };
 
 
-static const pia6821_interface venture_pia1_intf =
+static const pia6821_interface venture_pia_1_intf =
 {
-	DEVCB_NULL,		/* port A in */
-	DEVCB_NULL,		/* port B in */
-	DEVCB_NULL,		/* line CA1 in */
-	DEVCB_NULL,		/* line CB1 in */
-	DEVCB_NULL,		/* line CA2 in */
-	DEVCB_NULL,		/* line CB2 in */
-	DEVCB_DEVICE_HANDLER("pia0", pia6821_portb_w),		/* port A out */
-	DEVCB_DEVICE_HANDLER("pia0", pia6821_porta_w),		/* port B out */
-	DEVCB_DEVICE_HANDLER("pia0", pia6821_cb1_w),		/* line CA2 out */
-	DEVCB_DEVICE_HANDLER("pia0", pia6821_ca1_w),		/* port CB2 out */
-	DEVCB_NULL,		/* IRQA */
-	DEVCB_LINE(update_irq_state)		/* IRQB */
+	/*inputs : A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ pia_0_portb_w, pia_0_porta_w, pia_0_cb1_w, pia_0_ca1_w,
+	/*irqs   : A/B             */ 0, update_irq_state
 };
 
 
-static DEVICE_START( venture_common_sh_start )
+static void *venture_common_sh_start(int clock, const struct CustomSound_interface *config, int _has_tms5220)
 {
-	running_machine *machine = device->machine;
+	int i;
 
-	DEVICE_START_CALL(common_sh_start);
-
-	riot = devtag_get_device(machine, "riot");
+	void *ret = exidy_sh6840_sh_start(clock, config);
 
 	has_sh8253  = TRUE;
-	has_tms5220 = FALSE;
+	has_tms5220 = _has_tms5220;
 
 	/* determine which sound hardware is installed */
-	has_mc3417 = (devtag_get_device(device->machine, "cvsd") != NULL);
+	has_mc3417 = FALSE;
+	for (i = 0; i < MAX_SOUND; i++)
+	{
+		if (Machine->config->sound[i].type == SOUND_MC3417)
+			has_mc3417 = TRUE;
+	}
+
+	/* 6532 */
+    riot_timer = timer_alloc(riot_interrupt, NULL);
 
 	/* 8253 */
 	freq_to_step = (double)(1 << 24) / (double)SH8253_CLOCK;
 
-    state_save_register_global(machine, riot_irq_state);
-    sh8253_register_state_globals(device->machine);
+	return ret;
 }
 
 
-static DEVICE_START( venture_sound )
+static void *venture_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	DEVICE_START_CALL(venture_common_sh_start);
+	pia_config(0, &venture_pia_0_intf);
+	pia_config(1, &venture_pia_1_intf);
+
+	return venture_common_sh_start(clock, config, FALSE);
 }
 
 
-static DEVICE_RESET( venture_sound )
+static void venture_sh_reset(void *token)
 {
-	DEVICE_RESET_CALL(common_sh_reset);
+	exidy_sh6840_sh_reset(token);
 
 	/* PIA */
-	devtag_reset(device->machine, "pia0");
-	devtag_reset(device->machine, "pia1");
+	pia_reset();
 
 	/* 6532 */
-	device_reset(riot);
+	riot_irq_flag = 0;
+	riot_timer_irq_enable = 0;
+	riot_porta_data = 0xff;
+	riot_portb_data = 0xff;
+	riot_clock_divisor = 1;
+	riot_state = RIOT_IDLE;
 
 	/* 8253 */
 	memset(sh8253_timer, 0, sizeof(sh8253_timer));
 }
 
 
-static DEVICE_GET_INFO( venture_sound )
+static const struct CustomSound_interface venture_custom_interface =
 {
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(venture_sound);	break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(venture_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Exidy SFX+PSG");				break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-
-#define SOUND_EXIDY_VENTURE DEVICE_GET_INFO_NAME( venture_sound )
+	venture_sh_start,
+	0,
+	venture_sh_reset
+};
 
 
 static ADDRESS_MAP_START( venture_audio_map, ADDRESS_SPACE_PROGRAM, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0x7fff)
 	AM_RANGE(0x0000, 0x007f) AM_MIRROR(0x0780) AM_RAM
-	AM_RANGE(0x0800, 0x087f) AM_MIRROR(0x0780) AM_DEVREADWRITE("riot", riot6532_r, riot6532_w)
-	AM_RANGE(0x1000, 0x1003) AM_MIRROR(0x07fc) AM_DEVREADWRITE("pia1", pia6821_r, pia6821_w)
+	AM_RANGE(0x0800, 0x087f) AM_MIRROR(0x0780) AM_READWRITE(exidy_shriot_r, exidy_shriot_w)
+	AM_RANGE(0x1000, 0x1003) AM_MIRROR(0x07fc) AM_READWRITE(pia_1_r, pia_1_w)
 	AM_RANGE(0x1800, 0x1803) AM_MIRROR(0x07fc) AM_READWRITE(exidy_sh8253_r, exidy_sh8253_w)
 	AM_RANGE(0x2000, 0x27ff) AM_WRITE(exidy_sound_filter_w)
 	AM_RANGE(0x2800, 0x2807) AM_MIRROR(0x07f8) AM_READWRITE(exidy_sh6840_r, exidy_sh6840_w)
@@ -821,17 +835,13 @@ ADDRESS_MAP_END
 
 MACHINE_DRIVER_START( venture_audio )
 
-	MDRV_CPU_ADD("audiocpu", M6502, 3579545/4)
-	MDRV_CPU_PROGRAM_MAP(venture_audio_map)
-
-	MDRV_RIOT6532_ADD("riot", SH6532_CLOCK, r6532_interface)
-
-	MDRV_PIA6821_ADD("pia0", venture_pia0_intf)
-	MDRV_PIA6821_ADD("pia1", venture_pia1_intf)
+	MDRV_CPU_ADD(M6502, 3579545/4)
+	MDRV_CPU_PROGRAM_MAP(venture_audio_map,0)
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("custom", EXIDY_VENTURE, 0)
+	MDRV_SOUND_ADD(CUSTOM, 0)
+	MDRV_SOUND_CONFIG(venture_custom_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
@@ -846,10 +856,10 @@ MACHINE_DRIVER_END
 static WRITE8_HANDLER( mtrap_voiceio_w )
 {
 	if (!(offset & 0x10))
-		hc55516_digit_w(devtag_get_device(space->machine, "cvsd"), data & 1);
+		hc55516_digit_w(0, data & 1);
 
 	if (!(offset & 0x20))
-		riot6532_portb_in_set(riot, data & 1, 0xff);
+		riot_portb_data = data & 1;
 }
 
 
@@ -857,15 +867,15 @@ static READ8_HANDLER( mtrap_voiceio_r )
 {
 	if (!(offset & 0x80))
 	{
-		UINT8 porta = riot6532_porta_out_get(riot);
-		UINT8 data = (porta & 0x06) >> 1;
-		data |= (porta & 0x01) << 2;
-		data |= (porta & 0x08);
+		int data = (riot_porta_data & 0x06) >> 1;
+		data |= (riot_porta_data & 0x01) << 2;
+		data |= (riot_porta_data & 0x08);
+
 		return data;
 	}
 
 	if (!(offset & 0x40))
-		return hc55516_clock_state_r(devtag_get_device(space->machine, "cvsd")) << 7;
+		return hc55516_clock_state_r(0) << 7;
 
 	return 0;
 }
@@ -885,12 +895,12 @@ ADDRESS_MAP_END
 
 MACHINE_DRIVER_START( mtrap_cvsd_audio )
 
-	MDRV_CPU_ADD("cvsdcpu", Z80, CVSD_Z80_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(cvsd_map)
-	MDRV_CPU_IO_MAP(cvsd_iomap)
+	MDRV_CPU_ADD(Z80, CVSD_Z80_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(cvsd_map,0)
+	MDRV_CPU_IO_MAP(cvsd_iomap,0)
 
 	/* audio hardware */
-	MDRV_SOUND_ADD("cvsd", MC3417, CVSD_CLOCK)
+	MDRV_SOUND_ADD(MC3417, CVSD_CLOCK)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.80)
 MACHINE_DRIVER_END
 
@@ -911,12 +921,11 @@ static UINT8 victory_sound_response_ack_clk;	/* 7474 @ F4 */
 
 READ8_HANDLER( victory_sound_response_r )
 {
-	const device_config *pia1 = devtag_get_device(space->machine, "pia1");
-	UINT8 ret = pia6821_get_output_b(pia1);
+	UINT8 ret = pia_get_output_b(1);
 
-	if (VICTORY_LOG_SOUND) logerror("%04X:!!!! Sound response read = %02X\n", cpu_get_previouspc(space->cpu), ret);
+	if (VICTORY_LOG_SOUND) logerror("%04X:!!!! Sound response read = %02X\n", activecpu_get_previouspc(), ret);
 
-	pia6821_cb1_w(pia1, 0, 0);
+	pia_set_input_cb1(1, 0);
 
 	return ret;
 }
@@ -924,10 +933,9 @@ READ8_HANDLER( victory_sound_response_r )
 
 READ8_HANDLER( victory_sound_status_r )
 {
-	const device_config *pia1 = devtag_get_device(space->machine, "pia1");
-	UINT8 ret = (pia6821_ca1_r(pia1, 0) << 7) | (pia6821_cb1_r(pia1, 0) << 6);
+	UINT8 ret = (pia_get_input_ca1(1) << 7) | (pia_get_input_cb1(1) << 6);
 
-	if (VICTORY_LOG_SOUND) logerror("%04X:!!!! Sound status read = %02X\n", cpu_get_previouspc(space->cpu), ret);
+	if (VICTORY_LOG_SOUND) logerror("%04X:!!!! Sound status read = %02X\n", activecpu_get_previouspc(), ret);
 
 	return ret;
 }
@@ -935,107 +943,82 @@ READ8_HANDLER( victory_sound_status_r )
 
 static TIMER_CALLBACK( delayed_command_w )
 {
-	const device_config *pia1 = devtag_get_device(machine, "pia1");
-	pia6821_set_input_a(pia1, param, 0);
-	pia6821_ca1_w(pia1, 0, 0);
+	pia_set_input_a(1, param, 0);
+	pia_set_input_ca1(1, 0);
 }
 
 WRITE8_HANDLER( victory_sound_command_w )
 {
-	if (VICTORY_LOG_SOUND) logerror("%04X:!!!! Sound command = %02X\n", cpu_get_previouspc(space->cpu), data);
+	if (VICTORY_LOG_SOUND) logerror("%04X:!!!! Sound command = %02X\n", activecpu_get_previouspc(), data);
 
-	timer_call_after_resynch(space->machine, NULL, data, delayed_command_w);
+	timer_call_after_resynch(NULL, data, delayed_command_w);
 }
 
 
-static WRITE8_DEVICE_HANDLER( victory_sound_irq_clear_w )
+static WRITE8_HANDLER( victory_sound_irq_clear_w )
 {
-	if (VICTORY_LOG_SOUND) logerror("%s:!!!! Sound IRQ clear = %02X\n", cpuexec_describe_context(device->machine), data);
+	if (VICTORY_LOG_SOUND) logerror("%04X:!!!! Sound IRQ clear = %02X\n", activecpu_get_previouspc(), data);
 
-	if (!data) pia6821_ca1_w(device, 0, 1);
+	if (!data) pia_set_input_ca1(1, 1);
 }
 
 
-static WRITE8_DEVICE_HANDLER( victory_main_ack_w )
+static WRITE8_HANDLER( victory_main_ack_w )
 {
-	if (VICTORY_LOG_SOUND) logerror("%s:!!!! Sound Main ACK W = %02X\n", cpuexec_describe_context(device->machine), data);
+	if (VICTORY_LOG_SOUND) logerror("%04X:!!!! Sound Main ACK W = %02X\n", activecpu_get_previouspc(), data);
 
 	if (victory_sound_response_ack_clk && !data)
-		pia6821_cb1_w(device, 0, 1);
+		pia_set_input_cb1(1, 1);
 
 	victory_sound_response_ack_clk = data;
 }
 
 
-static const pia6821_interface victory_pia1_intf =
+static const pia6821_interface victory_pia_e5_intf =
 {
-	DEVCB_NULL,		/* port A in */
-	DEVCB_NULL,		/* port B in */
-	DEVCB_NULL,		/* line CA1 in */
-	DEVCB_NULL,		/* line CB1 in */
-	DEVCB_NULL,		/* line CA2 in */
-	DEVCB_NULL,		/* line CB2 in */
-	DEVCB_NULL,		/* port A out */
-	DEVCB_NULL,		/* port B out */
-	DEVCB_HANDLER(victory_sound_irq_clear_w),	/* line CA2 out */
-	DEVCB_HANDLER(victory_main_ack_w),			/* port CB2 out */
-	DEVCB_NULL,		/* IRQA */
-	DEVCB_LINE(update_irq_state)				/* IRQB */
+	/*inputs : A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, 0, victory_sound_irq_clear_w, victory_main_ack_w,
+	/*irqs   : A/B             */ 0, update_irq_state
 };
 
 
-
-static DEVICE_START( victory_sound )
+static void *victory_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	state_save_register_global(device->machine, victory_sound_response_ack_clk);
+	pia_config(1, &victory_pia_e5_intf);
 
-	DEVICE_START_CALL(venture_common_sh_start);
-	has_tms5220 = TRUE;
+	state_save_register_global(victory_sound_response_ack_clk);
+
+	return venture_common_sh_start(clock, config, TRUE);
 }
 
 
-static DEVICE_RESET( victory_sound )
+static void victory_sh_reset(void *token)
 {
-	const device_config *pia1 = devtag_get_device(device->machine, "pia1");
-
-	DEVICE_RESET_CALL(common_sh_reset);
-	device_reset(pia1);
-	device_reset(riot);
-	memset(sh8253_timer, 0, sizeof(sh8253_timer));
+	venture_sh_reset(token);
 
 	/* the flip-flop @ F4 is reset */
 	victory_sound_response_ack_clk = 0;
-	pia6821_cb1_w(pia1, 0, 1);
+	pia_set_input_cb1(1, 1);
 
 	/* these two lines shouldn't be needed, but it avoids the log entry
        as the sound CPU checks port A before the main CPU ever writes to it */
-	pia6821_set_input_a(pia1, 0, 0);
-	pia6821_ca1_w(pia1, 0, 1);
+	pia_set_input_a(1, 0, 0);
+	pia_set_input_ca1(1, 1);
 }
 
 
-static DEVICE_GET_INFO( victory_sound )
+static const struct CustomSound_interface victory_custom_interface =
 {
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(victory_sound);	break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(victory_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Exidy SFX+PSG+Speech");		break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-
-#define SOUND_EXIDY_VICTORY DEVICE_GET_INFO_NAME( victory_sound )
+	victory_sh_start,
+	0,
+	victory_sh_reset,
+};
 
 
 static ADDRESS_MAP_START( victory_audio_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x00ff) AM_MIRROR(0x0f00) AM_RAM
-	AM_RANGE(0x1000, 0x107f) AM_MIRROR(0x0f80) AM_DEVREADWRITE("riot", riot6532_r, riot6532_w)
-	AM_RANGE(0x2000, 0x2003) AM_MIRROR(0x0ffc) AM_DEVREADWRITE("pia1", pia6821_r, pia6821_w)
+	AM_RANGE(0x1000, 0x107f) AM_MIRROR(0x0f80) AM_READWRITE(exidy_shriot_r, exidy_shriot_w)
+	AM_RANGE(0x2000, 0x2003) AM_MIRROR(0x0ffc) AM_READWRITE(pia_1_r, pia_1_w)
 	AM_RANGE(0x3000, 0x3003) AM_MIRROR(0x0ffc) AM_READWRITE(exidy_sh8253_r, exidy_sh8253_w)
 	AM_RANGE(0x4000, 0x4fff) AM_NOP
 	AM_RANGE(0x5000, 0x5007) AM_MIRROR(0x0ff8) AM_READWRITE(exidy_sh6840_r, exidy_sh6840_w)
@@ -1047,17 +1030,15 @@ ADDRESS_MAP_END
 
 MACHINE_DRIVER_START( victory_audio )
 
-	MDRV_CPU_ADD("audiocpu", M6502, VICTORY_AUDIO_CPU_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(victory_audio_map)
-
-	MDRV_RIOT6532_ADD("riot", SH6532_CLOCK, r6532_interface)
-	MDRV_PIA6821_ADD("pia1", victory_pia1_intf)
+	MDRV_CPU_ADD(M6502, VICTORY_AUDIO_CPU_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(victory_audio_map,0)
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("custom", EXIDY_VICTORY, 0)
+	MDRV_SOUND_ADD(CUSTOM, 0)
+	MDRV_SOUND_CONFIG(victory_custom_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 
-	MDRV_SOUND_ADD("tms", TMS5220, 640000)
+	MDRV_SOUND_ADD(TMS5220, 640000)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END

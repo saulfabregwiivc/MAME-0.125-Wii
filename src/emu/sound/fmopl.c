@@ -22,12 +22,12 @@ Revision History:
 
 14-06-2003 Jarek Burczynski:
  - implemented all of the status register flags in Y8950 emulation
- - renamed y8950_set_delta_t_memory() parameters from _rom_ to _mem_ since
+ - renamed Y8950SetDeltaTMemory() parameters from _rom_ to _mem_ since
    they can be either RAM or ROM
 
 08-10-2002 Jarek Burczynski (thanks to Dox for the YM3526 chip)
- - corrected ym3526_read() to always set bit 2 and bit 1
-   to HIGH state - identical to ym3812_read (verified on real YM3526)
+ - corrected YM3526Read() to always set bit 2 and bit 1
+   to HIGH state - identical to YM3812Read (verified on real YM3526)
 
 04-28-2002 Jarek Burczynski:
  - binary exact Envelope Generator (verified on real YM3812);
@@ -35,7 +35,7 @@ Revision History:
    rates are 2 times slower and volume resolution is one bit less
  - modified interface functions (they no longer return pointer -
    that's internal to the emulator now):
-    - new wrapper functions for OPLCreate: ym3526_init(), ym3812_init() and y8950_init()
+    - new wrapper functions for OPLCreate: YM3526Init(), YM3812Init() and Y8950Init()
  - corrected 'off by one' error in feedback calculations (when feedback is off)
  - enabled waveform usage (credit goes to Vlad Romascanu and zazzal22)
  - speeded up noise generator calculations (Nicola Salmoria)
@@ -68,8 +68,12 @@ Revision History:
 */
 
 #include <math.h>
-#include "sndintrf.h"
+
+#include "sndintrf.h"		/* use M.A.M.E. */
+#include "deprecat.h"		/* use M.A.M.E. */
+
 #include "ymdeltat.h"
+
 #include "fmopl.h"
 
 
@@ -182,8 +186,10 @@ static FILE *sample[1];
 	#endif
 #endif
 
-#define LOG_CYM_FILE 0
-static FILE * cymfile = NULL;
+/* #define LOG_CYM_FILE */
+#ifdef LOG_CYM_FILE
+	FILE * cymfile = NULL;
+#endif
 
 
 
@@ -1187,9 +1193,9 @@ static int init_tables(void)
 		/* we never reach zero here due to ((i*2)+1) */
 
 		if (m>0.0)
-			o = 8*log(1.0/m)/log(2.0);	/* convert to 'decibels' */
+			o = 8*log(1.0/m)/log(2);	/* convert to 'decibels' */
 		else
-			o = 8*log(-1.0/m)/log(2.0);	/* convert to 'decibels' */
+			o = 8*log(-1.0/m)/log(2);	/* convert to 'decibels' */
 
 		o = o / (ENV_STEP/4);
 
@@ -1452,11 +1458,13 @@ static void OPLWriteReg(FM_OPL *OPL, int r, int v)
 	r &= 0xff;
 	v &= 0xff;
 
-	if (LOG_CYM_FILE && (cymfile) && (r!=0) )
+#ifdef LOG_CYM_FILE
+	if ((cymfile) && (r!=0) )
 	{
 		fputc( (unsigned char)r, cymfile );
 		fputc( (unsigned char)v, cymfile );
 	}
+#endif
 
 
 	switch(r&0xe0)
@@ -1713,6 +1721,7 @@ static void OPLWriteReg(FM_OPL *OPL, int r, int v)
 	}
 }
 
+#ifdef LOG_CYM_FILE
 static TIMER_CALLBACK( cymfile_callback )
 {
 	if (cymfile)
@@ -1720,9 +1729,10 @@ static TIMER_CALLBACK( cymfile_callback )
 		fputc( (unsigned char)0, cymfile );
 	}
 }
+#endif
 
 /* lock/unlock for common table */
-static int OPL_LockTable(const device_config *device)
+static int OPL_LockTable(void)
 {
 	num_lock++;
 	if(num_lock>1) return 0;
@@ -1737,14 +1747,13 @@ static int OPL_LockTable(const device_config *device)
 		return -1;
 	}
 
-	if (LOG_CYM_FILE)
-	{
-		cymfile = fopen("3812_.cym","wb");
-		if (cymfile)
-			timer_pulse ( device->machine, ATTOTIME_IN_HZ(110), NULL, 0, cymfile_callback); /*110 Hz pulse timer*/
-		else
-			logerror("Could not create file 3812_.cym\n");
-	}
+#ifdef LOG_CYM_FILE
+	cymfile = fopen("3812_.cym","wb");
+	if (cymfile)
+		timer_pulse ( ATTOTIME_IN_HZ(110), 0, cymfile_callback); /*110 Hz pulse timer*/
+	else
+		logerror("Could not create file 3812_.cym\n");
+#endif
 
 	return 0;
 }
@@ -1759,9 +1768,11 @@ static void OPL_UnLockTable(void)
 	cur_chip = NULL;
 	OPLCloseTable();
 
-	if (cymfile)
-		fclose (cymfile);
+#ifdef LOG_CYM_FILE
+	fclose (cymfile);
 	cymfile = NULL;
+#endif
+
 }
 
 static void OPLResetChip(FM_OPL *OPL)
@@ -1868,43 +1879,48 @@ static STATE_POSTLOAD( OPL_postload )
 }
 
 
-static void OPLsave_state_channel(const device_config *device, OPL_CH *CH)
+static void OPLsave_state_channel(const char *name, int num, OPL_CH *CH)
 {
 	int slot, ch;
+	char state_name[20];
+	static const char slot_array[2] = { 1, 2 };
 
 	for( ch=0 ; ch < 9 ; ch++, CH++ )
 	{
 		/* channel */
-		state_save_register_device_item(device, ch, CH->block_fnum);
-		state_save_register_device_item(device, ch, CH->kcode);
+		sprintf(state_name, "%s.CH%d", name,ch);
+		state_save_register_item(state_name, num, CH->block_fnum);
+		state_save_register_item(state_name, num, CH->kcode);
 		/* slots */
 		for( slot=0 ; slot < 2 ; slot++ )
 		{
 			OPL_SLOT *SLOT = &CH->SLOT[slot];
 
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->ar);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->dr);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->rr);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->KSR);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->ksl);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->mul);
+			sprintf(state_name, "%s.CH%d.SLOT%d", name, ch, slot_array[slot]);
 
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->Cnt);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->FB);
-			state_save_register_device_item_array(device, ch * 2 + slot, SLOT->op1_out);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->CON);
+			state_save_register_item(state_name, num, SLOT->ar);
+			state_save_register_item(state_name, num, SLOT->dr);
+			state_save_register_item(state_name, num, SLOT->rr);
+			state_save_register_item(state_name, num, SLOT->KSR);
+			state_save_register_item(state_name, num, SLOT->ksl);
+			state_save_register_item(state_name, num, SLOT->mul);
 
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->eg_type);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->state);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->TL);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->volume);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->sl);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->key);
+			state_save_register_item(state_name, num, SLOT->Cnt);
+			state_save_register_item(state_name, num, SLOT->FB);
+			state_save_register_item_array(state_name, num, SLOT->op1_out);
+			state_save_register_item(state_name, num, SLOT->CON);
 
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->AMmask);
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->vib);
+			state_save_register_item(state_name, num, SLOT->eg_type);
+			state_save_register_item(state_name, num, SLOT->state);
+			state_save_register_item(state_name, num, SLOT->TL);
+			state_save_register_item(state_name, num, SLOT->volume);
+			state_save_register_item(state_name, num, SLOT->sl);
+			state_save_register_item(state_name, num, SLOT->key);
 
-			state_save_register_device_item(device, ch * 2 + slot, SLOT->wavetable);
+			state_save_register_item(state_name, num, SLOT->AMmask);
+			state_save_register_item(state_name, num, SLOT->vib);
+
+			state_save_register_item(state_name, num, SLOT->wavetable);
 		}
 	}
 }
@@ -1912,63 +1928,63 @@ static void OPLsave_state_channel(const device_config *device, OPL_CH *CH)
 
 /* Register savestate for a virtual YM3812/YM3526Y8950 */
 
-static void OPL_save_state(FM_OPL *OPL, const device_config *device)
+static void OPL_save_state(FM_OPL *OPL, const char *statename, int index)
 {
-	OPLsave_state_channel(device, OPL->P_CH);
+	OPLsave_state_channel(statename, index, OPL->P_CH);
 
-	state_save_register_device_item(device, 0, OPL->eg_cnt);
-	state_save_register_device_item(device, 0, OPL->eg_timer);
+	state_save_register_item(statename, index, OPL->eg_cnt);
+	state_save_register_item(statename, index, OPL->eg_timer);
 
-	state_save_register_device_item(device, 0, OPL->rhythm);
+	state_save_register_item(statename, index, OPL->rhythm);
 
-	state_save_register_device_item(device, 0, OPL->lfo_am_depth);
-	state_save_register_device_item(device, 0, OPL->lfo_pm_depth_range);
-	state_save_register_device_item(device, 0, OPL->lfo_am_cnt);
-	state_save_register_device_item(device, 0, OPL->lfo_pm_cnt);
+	state_save_register_item(statename, index, OPL->lfo_am_depth);
+	state_save_register_item(statename, index, OPL->lfo_pm_depth_range);
+	state_save_register_item(statename, index, OPL->lfo_am_cnt);
+	state_save_register_item(statename, index, OPL->lfo_pm_cnt);
 
-	state_save_register_device_item(device, 0, OPL->noise_rng);
-	state_save_register_device_item(device, 0, OPL->noise_p);
+	state_save_register_item(statename, index, OPL->noise_rng);
+	state_save_register_item(statename, index, OPL->noise_p);
 
 	if( OPL->type & OPL_TYPE_WAVESEL )
 	{
-		state_save_register_device_item(device, 0, OPL->wavesel);
+		state_save_register_item(statename, index, OPL->wavesel);
 	}
 
-	state_save_register_device_item_array(device, 0, OPL->T);
-	state_save_register_device_item_array(device, 0, OPL->st);
+	state_save_register_item_array(statename, index, OPL->T);
+	state_save_register_item_array(statename, index, OPL->st);
 
 #if BUILD_Y8950
 	if ( (OPL->type & OPL_TYPE_ADPCM) && (OPL->deltat) )
 	{
-		YM_DELTAT_savestate(device, OPL->deltat);
+		YM_DELTAT_savestate(statename, index, OPL->deltat);
 	}
 
 	if ( OPL->type & OPL_TYPE_IO )
 	{
-		state_save_register_device_item(device, 0, OPL->portDirection);
-		state_save_register_device_item(device, 0, OPL->portLatch);
+		state_save_register_item(statename, index, OPL->portDirection);
+		state_save_register_item(statename, index, OPL->portLatch);
 	}
 #endif
 
-	state_save_register_device_item(device, 0, OPL->address);
-	state_save_register_device_item(device, 0, OPL->status);
-	state_save_register_device_item(device, 0, OPL->statusmask);
-	state_save_register_device_item(device, 0, OPL->mode);
+	state_save_register_item(statename, index, OPL->address);
+	state_save_register_item(statename, index, OPL->status);
+	state_save_register_item(statename, index, OPL->statusmask);
+	state_save_register_item(statename, index, OPL->mode);
 
-	state_save_register_postload(device->machine, OPL_postload, OPL);
+	state_save_register_postload(Machine, OPL_postload, OPL);
 }
 
 
 /* Create one of virtual YM3812/YM3526/Y8950 */
 /* 'clock' is chip clock in Hz  */
 /* 'rate'  is sampling rate  */
-static FM_OPL *OPLCreate(const device_config *device, UINT32 clock, UINT32 rate, int type)
+static FM_OPL *OPLCreate(int type, UINT32 clock, UINT32 rate)
 {
 	char *ptr;
 	FM_OPL *OPL;
 	int state_size;
 
-	if (OPL_LockTable(device) == -1) return NULL;
+	if (OPL_LockTable() ==-1) return NULL;
 
 	/* calculate OPL state size */
 	state_size  = sizeof(FM_OPL);
@@ -1978,7 +1994,7 @@ static FM_OPL *OPLCreate(const device_config *device, UINT32 clock, UINT32 rate,
 #endif
 
 	/* allocate memory block */
-	ptr = (char *)malloc(state_size);
+	ptr = malloc(state_size);
 
 	if (ptr==NULL)
 		return NULL;
@@ -2155,62 +2171,62 @@ static int OPLTimerOver(FM_OPL *OPL,int c)
 
 #if (BUILD_YM3812)
 
-void * ym3812_init(const device_config *device, UINT32 clock, UINT32 rate)
+void * YM3812Init(int sndindex, UINT32 clock, UINT32 rate)
 {
 	/* emulator create */
-	FM_OPL *YM3812 = OPLCreate(device,clock,rate,OPL_TYPE_YM3812);
+	FM_OPL *YM3812 = OPLCreate(OPL_TYPE_YM3812,clock,rate);
 	if (YM3812)
 	{
-		OPL_save_state(YM3812, device);
-		ym3812_reset_chip(YM3812);
+		OPL_save_state(YM3812, "YM3812", sndindex);
+		YM3812ResetChip(YM3812);
 	}
 	return YM3812;
 }
 
-void ym3812_shutdown(void *chip)
+void YM3812Shutdown(void *chip)
 {
-	FM_OPL *YM3812 = (FM_OPL *)chip;
+	FM_OPL *YM3812 = chip;
 
 	/* emulator shutdown */
 	OPLDestroy(YM3812);
 }
-void ym3812_reset_chip(void *chip)
+void YM3812ResetChip(void *chip)
 {
-	FM_OPL *YM3812 = (FM_OPL *)chip;
+	FM_OPL *YM3812 = chip;
 	OPLResetChip(YM3812);
 }
 
-int ym3812_write(void *chip, int a, int v)
+int YM3812Write(void *chip, int a, int v)
 {
-	FM_OPL *YM3812 = (FM_OPL *)chip;
+	FM_OPL *YM3812 = chip;
 	return OPLWrite(YM3812, a, v);
 }
 
-unsigned char ym3812_read(void *chip, int a)
+unsigned char YM3812Read(void *chip, int a)
 {
-	FM_OPL *YM3812 = (FM_OPL *)chip;
+	FM_OPL *YM3812 = chip;
 	/* YM3812 always returns bit2 and bit1 in HIGH state */
 	return OPLRead(YM3812, a) | 0x06 ;
 }
-int ym3812_timer_over(void *chip, int c)
+int YM3812TimerOver(void *chip, int c)
 {
-	FM_OPL *YM3812 = (FM_OPL *)chip;
+	FM_OPL *YM3812 = chip;
 	return OPLTimerOver(YM3812, c);
 }
 
-void ym3812_set_timer_handler(void *chip, OPL_TIMERHANDLER timer_handler, void *param)
+void YM3812SetTimerHandler(void *chip, OPL_TIMERHANDLER timer_handler, void *param)
 {
-	FM_OPL *YM3812 = (FM_OPL *)chip;
+	FM_OPL *YM3812 = chip;
 	OPLSetTimerHandler(YM3812, timer_handler, param);
 }
-void ym3812_set_irq_handler(void *chip,OPL_IRQHANDLER IRQHandler,void *param)
+void YM3812SetIRQHandler(void *chip,OPL_IRQHANDLER IRQHandler,void *param)
 {
-	FM_OPL *YM3812 = (FM_OPL *)chip;
+	FM_OPL *YM3812 = chip;
 	OPLSetIRQHandler(YM3812, IRQHandler, param);
 }
-void ym3812_set_update_handler(void *chip,OPL_UPDATEHANDLER UpdateHandler,void *param)
+void YM3812SetUpdateHandler(void *chip,OPL_UPDATEHANDLER UpdateHandler,void *param)
 {
-	FM_OPL *YM3812 = (FM_OPL *)chip;
+	FM_OPL *YM3812 = chip;
 	OPLSetUpdateHandler(YM3812, UpdateHandler, param);
 }
 
@@ -2222,9 +2238,9 @@ void ym3812_set_update_handler(void *chip,OPL_UPDATEHANDLER UpdateHandler,void *
 ** '*buffer' is the output buffer pointer
 ** 'length' is the number of samples that should be generated
 */
-void ym3812_update_one(void *chip, OPLSAMPLE *buffer, int length)
+void YM3812UpdateOne(void *chip, OPLSAMPLE *buffer, int length)
 {
-	FM_OPL		*OPL = (FM_OPL *)chip;
+	FM_OPL		*OPL = chip;
 	UINT8		rhythm = OPL->rhythm&0x20;
 	OPLSAMPLE	*buf = buffer;
 	int i;
@@ -2291,61 +2307,61 @@ void ym3812_update_one(void *chip, OPLSAMPLE *buffer, int length)
 
 #if (BUILD_YM3526)
 
-void *ym3526_init(const device_config *device, UINT32 clock, UINT32 rate)
+void *YM3526Init(int sndindex, UINT32 clock, UINT32 rate)
 {
 	/* emulator create */
-	FM_OPL *YM3526 = OPLCreate(device,clock,rate,OPL_TYPE_YM3526);
+	FM_OPL *YM3526 = OPLCreate(OPL_TYPE_YM3526,clock,rate);
 	if (YM3526)
 	{
-		OPL_save_state(YM3526, device);
-		ym3526_reset_chip(YM3526);
+		OPL_save_state(YM3526, "YM3526", sndindex);
+		YM3526ResetChip(YM3526);
 	}
 	return YM3526;
 }
 
-void ym3526_shutdown(void *chip)
+void YM3526Shutdown(void *chip)
 {
-	FM_OPL *YM3526 = (FM_OPL *)chip;
+	FM_OPL *YM3526 = chip;
 	/* emulator shutdown */
 	OPLDestroy(YM3526);
 }
-void ym3526_reset_chip(void *chip)
+void YM3526ResetChip(void *chip)
 {
-	FM_OPL *YM3526 = (FM_OPL *)chip;
+	FM_OPL *YM3526 = chip;
 	OPLResetChip(YM3526);
 }
 
-int ym3526_write(void *chip, int a, int v)
+int YM3526Write(void *chip, int a, int v)
 {
-	FM_OPL *YM3526 = (FM_OPL *)chip;
+	FM_OPL *YM3526 = chip;
 	return OPLWrite(YM3526, a, v);
 }
 
-unsigned char ym3526_read(void *chip, int a)
+unsigned char YM3526Read(void *chip, int a)
 {
-	FM_OPL *YM3526 = (FM_OPL *)chip;
+	FM_OPL *YM3526 = chip;
 	/* YM3526 always returns bit2 and bit1 in HIGH state */
 	return OPLRead(YM3526, a) | 0x06 ;
 }
-int ym3526_timer_over(void *chip, int c)
+int YM3526TimerOver(void *chip, int c)
 {
-	FM_OPL *YM3526 = (FM_OPL *)chip;
+	FM_OPL *YM3526 = chip;
 	return OPLTimerOver(YM3526, c);
 }
 
-void ym3526_set_timer_handler(void *chip, OPL_TIMERHANDLER timer_handler, void *param)
+void YM3526SetTimerHandler(void *chip, OPL_TIMERHANDLER timer_handler, void *param)
 {
-	FM_OPL *YM3526 = (FM_OPL *)chip;
+	FM_OPL *YM3526 = chip;
 	OPLSetTimerHandler(YM3526, timer_handler, param);
 }
-void ym3526_set_irq_handler(void *chip,OPL_IRQHANDLER IRQHandler,void *param)
+void YM3526SetIRQHandler(void *chip,OPL_IRQHANDLER IRQHandler,void *param)
 {
-	FM_OPL *YM3526 = (FM_OPL *)chip;
+	FM_OPL *YM3526 = chip;
 	OPLSetIRQHandler(YM3526, IRQHandler, param);
 }
-void ym3526_set_update_handler(void *chip,OPL_UPDATEHANDLER UpdateHandler,void *param)
+void YM3526SetUpdateHandler(void *chip,OPL_UPDATEHANDLER UpdateHandler,void *param)
 {
-	FM_OPL *YM3526 = (FM_OPL *)chip;
+	FM_OPL *YM3526 = chip;
 	OPLSetUpdateHandler(YM3526, UpdateHandler, param);
 }
 
@@ -2357,9 +2373,9 @@ void ym3526_set_update_handler(void *chip,OPL_UPDATEHANDLER UpdateHandler,void *
 ** '*buffer' is the output buffer pointer
 ** 'length' is the number of samples that should be generated
 */
-void ym3526_update_one(void *chip, OPLSAMPLE *buffer, int length)
+void YM3526UpdateOne(void *chip, OPLSAMPLE *buffer, int length)
 {
-	FM_OPL		*OPL = (FM_OPL *)chip;
+	FM_OPL		*OPL = chip;
 	UINT8		rhythm = OPL->rhythm&0x20;
 	OPLSAMPLE	*buf = buffer;
 	int i;
@@ -2429,19 +2445,19 @@ void ym3526_update_one(void *chip, OPLSAMPLE *buffer, int length)
 
 static void Y8950_deltat_status_set(void *chip, UINT8 changebits)
 {
-	FM_OPL *Y8950 = (FM_OPL *)chip;
+	FM_OPL *Y8950 = chip;
 	OPL_STATUS_SET(Y8950, changebits);
 }
 static void Y8950_deltat_status_reset(void *chip, UINT8 changebits)
 {
-	FM_OPL *Y8950 = (FM_OPL *)chip;
+	FM_OPL *Y8950 = chip;
 	OPL_STATUS_RESET(Y8950, changebits);
 }
 
-void *y8950_init(const device_config *device, UINT32 clock, UINT32 rate)
+void *Y8950Init(int sndindex, UINT32 clock, UINT32 rate)
 {
 	/* emulator create */
-	FM_OPL *Y8950 = OPLCreate(device,clock,rate,OPL_TYPE_Y8950);
+	FM_OPL *Y8950 = OPLCreate(OPL_TYPE_Y8950,clock,rate);
 	if (Y8950)
 	{
 		Y8950->deltat->status_set_handler = Y8950_deltat_status_set;
@@ -2453,61 +2469,61 @@ void *y8950_init(const device_config *device, UINT32 clock, UINT32 rate)
 		/*Y8950->deltat->write_time = 10.0 / clock;*/		/* a single byte write takes 10 cycles of main clock */
 		/*Y8950->deltat->read_time  = 8.0 / clock;*/		/* a single byte read takes 8 cycles of main clock */
 		/* reset */
-		OPL_save_state(Y8950, device);
-		y8950_reset_chip(Y8950);
+		OPL_save_state(Y8950, "Y8950", sndindex);
+		Y8950ResetChip(Y8950);
 	}
 
 	return Y8950;
 }
 
-void y8950_shutdown(void *chip)
+void Y8950Shutdown(void *chip)
 {
-	FM_OPL *Y8950 = (FM_OPL *)chip;
+	FM_OPL *Y8950 = chip;
 	/* emulator shutdown */
 	OPLDestroy(Y8950);
 }
-void y8950_reset_chip(void *chip)
+void Y8950ResetChip(void *chip)
 {
-	FM_OPL *Y8950 = (FM_OPL *)chip;
+	FM_OPL *Y8950 = chip;
 	OPLResetChip(Y8950);
 }
 
-int y8950_write(void *chip, int a, int v)
+int Y8950Write(void *chip, int a, int v)
 {
-	FM_OPL *Y8950 = (FM_OPL *)chip;
+	FM_OPL *Y8950 = chip;
 	return OPLWrite(Y8950, a, v);
 }
 
-unsigned char y8950_read(void *chip, int a)
+unsigned char Y8950Read(void *chip, int a)
 {
-	FM_OPL *Y8950 = (FM_OPL *)chip;
+	FM_OPL *Y8950 = chip;
 	return OPLRead(Y8950, a);
 }
-int y8950_timer_over(void *chip, int c)
+int Y8950TimerOver(void *chip, int c)
 {
-	FM_OPL *Y8950 = (FM_OPL *)chip;
+	FM_OPL *Y8950 = chip;
 	return OPLTimerOver(Y8950, c);
 }
 
-void y8950_set_timer_handler(void *chip, OPL_TIMERHANDLER timer_handler, void *param)
+void Y8950SetTimerHandler(void *chip, OPL_TIMERHANDLER timer_handler, void *param)
 {
-	FM_OPL *Y8950 = (FM_OPL *)chip;
+	FM_OPL *Y8950 = chip;
 	OPLSetTimerHandler(Y8950, timer_handler, param);
 }
-void y8950_set_irq_handler(void *chip,OPL_IRQHANDLER IRQHandler,void *param)
+void Y8950SetIRQHandler(void *chip,OPL_IRQHANDLER IRQHandler,void *param)
 {
-	FM_OPL *Y8950 = (FM_OPL *)chip;
+	FM_OPL *Y8950 = chip;
 	OPLSetIRQHandler(Y8950, IRQHandler, param);
 }
-void y8950_set_update_handler(void *chip,OPL_UPDATEHANDLER UpdateHandler,void *param)
+void Y8950SetUpdateHandler(void *chip,OPL_UPDATEHANDLER UpdateHandler,void *param)
 {
-	FM_OPL *Y8950 = (FM_OPL *)chip;
+	FM_OPL *Y8950 = chip;
 	OPLSetUpdateHandler(Y8950, UpdateHandler, param);
 }
 
-void y8950_set_delta_t_memory(void *chip, void * deltat_mem_ptr, int deltat_mem_size )
+void Y8950SetDeltaTMemory(void *chip, void * deltat_mem_ptr, int deltat_mem_size )
 {
-	FM_OPL		*OPL = (FM_OPL *)chip;
+	FM_OPL		*OPL = chip;
 	OPL->deltat->memory = (UINT8 *)(deltat_mem_ptr);
 	OPL->deltat->memory_size = deltat_mem_size;
 }
@@ -2519,10 +2535,10 @@ void y8950_set_delta_t_memory(void *chip, void * deltat_mem_ptr, int deltat_mem_
 ** '*buffer' is the output buffer pointer
 ** 'length' is the number of samples that should be generated
 */
-void y8950_update_one(void *chip, OPLSAMPLE *buffer, int length)
+void Y8950UpdateOne(void *chip, OPLSAMPLE *buffer, int length)
 {
 	int i;
-	FM_OPL		*OPL = (FM_OPL *)chip;
+	FM_OPL		*OPL = chip;
 	UINT8		rhythm  = OPL->rhythm&0x20;
 	YM_DELTAT	*DELTAT = OPL->deltat;
 	OPLSAMPLE	*buf    = buffer;
@@ -2590,17 +2606,17 @@ void y8950_update_one(void *chip, OPLSAMPLE *buffer, int length)
 
 }
 
-void y8950_set_port_handler(void *chip,OPL_PORTHANDLER_W PortHandler_w,OPL_PORTHANDLER_R PortHandler_r,void * param)
+void Y8950SetPortHandler(void *chip,OPL_PORTHANDLER_W PortHandler_w,OPL_PORTHANDLER_R PortHandler_r,void * param)
 {
-	FM_OPL		*OPL = (FM_OPL *)chip;
+	FM_OPL		*OPL = chip;
 	OPL->porthandler_w = PortHandler_w;
 	OPL->porthandler_r = PortHandler_r;
 	OPL->port_param = param;
 }
 
-void y8950_set_keyboard_handler(void *chip,OPL_PORTHANDLER_W KeyboardHandler_w,OPL_PORTHANDLER_R KeyboardHandler_r,void * param)
+void Y8950SetKeyboardHandler(void *chip,OPL_PORTHANDLER_W KeyboardHandler_w,OPL_PORTHANDLER_R KeyboardHandler_r,void * param)
 {
-	FM_OPL		*OPL = (FM_OPL *)chip;
+	FM_OPL		*OPL = chip;
 	OPL->keyboardhandler_w = KeyboardHandler_w;
 	OPL->keyboardhandler_r = KeyboardHandler_r;
 	OPL->keyboard_param = param;

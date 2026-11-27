@@ -38,7 +38,7 @@ WRITE8_HANDLER( kchamp_colorram_w )
 
 WRITE8_HANDLER( kchamp_flipscreen_w )
 {
-	flip_screen_set(space->machine, data & 0x01);
+	flip_screen_set(data & 0x01);
 }
 
 static TILE_GET_INFO( get_bg_tile_info )
@@ -51,7 +51,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( kchamp )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 }
 
@@ -80,7 +80,7 @@ static void kchamp_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
         int sx = spriteram[offs + 3] - 8;
         int sy = 247 - spriteram[offs];
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy;
@@ -88,7 +88,8 @@ static void kchamp_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
 			flipy = !flipy;
 		}
 
-        drawgfx_transpen(bitmap, cliprect, machine->gfx[bank], code, color, flipx, flipy, sx, sy, 0);
+        drawgfx(bitmap, machine->gfx[bank], code, color, flipx, flipy, sx, sy,
+            cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
@@ -107,7 +108,7 @@ static void kchampvs_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
         int sx = spriteram[offs + 3];
         int sy = 240 - spriteram[offs];
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy;
@@ -115,7 +116,8 @@ static void kchampvs_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 			flipy = !flipy;
 		}
 
-        drawgfx_transpen(bitmap, cliprect, machine->gfx[bank], code, color, flipx, flipy, sx, sy, 0);
+        drawgfx(bitmap, machine->gfx[bank], code, color, flipx, flipy, sx, sy,
+            cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 

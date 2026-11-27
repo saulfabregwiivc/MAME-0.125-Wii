@@ -94,8 +94,7 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap, const recta
 					int zw = ox + (((x + 1) * xscale + (1 << 11)) >> 12) - sx;
 					int zh = oy + (((y + 1) * yscale + (1 << 11)) >> 12) - sy;
 
-					drawgfxzoom_transpen(bitmap,
-					            cliprect,
+					drawgfxzoom(bitmap,
 					            machine->gfx[0],
 					            c,
 					            color,
@@ -103,17 +102,18 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap, const recta
 					            flipy,
 					            sx,
 					            sy,
+					            cliprect,
+					            TRANSPARENCY_PEN,
+					            0,
 					            (zw << 16) / 16,
-					            (zh << 16) / 16,
-					            0);
+					            (zh << 16) / 16);
 				}
 				else
 				{
 					int sx = ox + (x << 4);
 					int sy = oy + (y << 4);
 
-					drawgfx_transpen(bitmap,
-					        cliprect,
+					drawgfx(bitmap,
 					        machine->gfx[0],
 					        c,
 					        color,
@@ -121,6 +121,8 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap, const recta
 					        flipy,
 					        sx,
 					        sy,
+					        cliprect,
+					        TRANSPARENCY_PEN,
 					        0);
 				}
 			}
@@ -139,8 +141,8 @@ VIDEO_START( djmain )
 	 	{{ 0, 0}, {0, 0}, {0, 0}, {0, 0}}
 	};
 
-	K056832_vh_start(machine, "gfx2", K056832_BPP_4dj, 1, scrolld, game_tile_callback, 1);
-	K055555_vh_start(machine);
+	K056832_vh_start(machine, REGION_GFX2, K056832_BPP_4dj, 1, scrolld, game_tile_callback, 1);
+	K055555_vh_start();
 
 	K056832_set_LayerOffset(0, -92, -27);
 	// K056832_set_LayerOffset(1, -87, -27);
@@ -171,7 +173,7 @@ VIDEO_UPDATE( djmain )
 				order[j] = temp;
 			}
 
-	bitmap_fill(bitmap, cliprect, screen->machine->pens[0]);
+	fillbitmap(bitmap, screen->machine->pens[0], cliprect);
 
 	for (i = 0; i < NUM_LAYERS + 1; i++)
 	{

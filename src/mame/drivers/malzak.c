@@ -34,32 +34,6 @@
   '4' and pressing button 1 three times.  Then the POT is set to position
   '1' to go back to the game.
 
-  Guru Notes:
-  This board looks like an early proto, it's hand etched, with
-  a ton of wire mods. I'm told the game is kind of like Scramble.
-  It's probably _ultra_ rare too.
-
-  The board looks like pure crap actually, with lot's of resistors
-  jumpering tracks and a partial harness that is wired directly to
-  the logic chips which has been *ruthlessly* chopped off!
-
-  Here's what I can see.....
-
-  EPROMs (x5, dumped, MALZAK.1 by itself, the other 4 grouped together)
-  S 8039 2650AI (DIP 40)
-  S 8051 2636N (DIP 40)
-  S 8112 2636N (DIP 40)
-  5101 (SRAM, x3)
-  6MHz Xtal
-  2114 (SRAM, x4)
-  SAA 5020 (DIP 24)
-  SAA 5050 (DIP 28)
-  SN76477 (x2, DIP28)
-  INS/DP8212N P8212 (x2, DIP 24)
-  plenty of logic chips, resistors, caps etc
-
-  Note: There's no PALs or PROMs
-
 */
 
 #include "driver.h"
@@ -86,12 +60,12 @@ WRITE8_HANDLER( malzak_playfield_w );
 
 static READ8_HANDLER( fake_VRLE_r )
 {
-	return (malzak_s2636_0_ram[0xcb] & 0x3f) + (video_screen_get_vblank(space->machine->primary_screen)*0x40);
+	return (malzak_s2636_0_ram[0xcb] & 0x3f) + (video_screen_get_vblank(machine->primary_screen)*0x40);
 }
 
 static READ8_HANDLER( bank_r )
 {
-	UINT8* bank = memory_region(space->machine, "user2");
+	UINT8* bank = memory_region(REGION_USER2);
 
 	return bank[offset + (malzak_bank1 * 0x0400)];
 }
@@ -101,7 +75,7 @@ static READ8_HANDLER( s2636_portA_r )
 	// POT switch position, read from port A of the first S2636
 	// Not sure of the correct values to return, but these should
 	// do based on the game code.
-	switch(input_port_read(space->machine, "POT"))
+	switch(input_port_read_indexed(machine, 1))
 	{
 		case 0:  // Normal play
 			return 0xf0;
@@ -171,7 +145,7 @@ static WRITE8_HANDLER( port40_w )
 //  Bits 1-3 are all set high upon death, until the game continues
 //  Bit 6 is used only in Malzak II, and is set high after checking
 //        the selected version
-//  logerror("S2650 [0x%04x]: port 0x40 write: 0x%02x\n", cpu_get_pc(cputag_get_cpu(space->machine, "maincpu")), data);
+//  logerror("S2650 [0x%04x]: port 0x40 write: 0x%02x\n",cpunum_get_physical_pc_byte(0),data);
 	if(data & 0x40)
 		malzak_bank1 = 1;
 	else
@@ -205,11 +179,11 @@ static ADDRESS_MAP_START( malzak_io_map, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x00, 0x00) AM_READ(collision_r) // returns where a collision can occur.
 	AM_RANGE(0x40, 0x40) AM_WRITE(port40_w)  // possibly sound codes for dual SN76477s
 	AM_RANGE(0x60, 0x60) AM_WRITE(port60_w)  // possibly playfield scroll X offset
-    AM_RANGE(0x80, 0x80) AM_READ_PORT("IN0")  //controls
-	AM_RANGE(0xa0, 0xa0) AM_WRITENOP  // echoes I/O port read from port 0x80
+    AM_RANGE(0x80, 0x80) AM_READ(input_port_0_r)  //controls
+	AM_RANGE(0xa0, 0xa0) AM_WRITE(SMH_NOP)  // echoes I/O port read from port 0x80
 	AM_RANGE(0xc0, 0xc0) AM_WRITE(portc0_w)  // possibly playfield row selection for writing and/or collisions
 	AM_RANGE(S2650_DATA_PORT, S2650_DATA_PORT) AM_READ(s2650_data_r)  // read upon death
-    AM_RANGE(S2650_SENSE_PORT, S2650_SENSE_PORT) AM_READ_PORT("SENSE")
+    AM_RANGE(S2650_SENSE_PORT, S2650_SENSE_PORT) AM_READ(input_port_2_r)
 ADDRESS_MAP_END
 
 
@@ -218,7 +192,7 @@ static INPUT_PORTS_START( malzak )
 	/* Malzak has an 8-way stick
        and only one button (firing and bomb dropping on the same button) */
 
-	PORT_START("IN0")		/* I/O port 0x80 */
+	PORT_START /* I/O port 0x80 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN )
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START1 )
@@ -228,10 +202,10 @@ static INPUT_PORTS_START( malzak )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT  )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP    )
 
-    PORT_START("POT")
-    /* No POT switch on Malzak as far as I know */
+    PORT_START
+    // No POT switch on Malzak as far as I know
 
-	PORT_START("SENSE")		/* SENSE */
+	PORT_START	/* SENSE */
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
 
 INPUT_PORTS_END
@@ -241,7 +215,7 @@ static INPUT_PORTS_START( malzak2 )
 	/* Same as Malzak, but with additional POT switch, and
        possibly a reset button too. */
 
-	PORT_START("IN0")		/* I/O port 0x80 */
+	PORT_START /* I/O port 0x80 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN )
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START1 )
@@ -251,14 +225,14 @@ static INPUT_PORTS_START( malzak2 )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT  )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP    )
 
-    PORT_START("POT")		/* Fake DIP switch to handle the POT switch */
+    PORT_START  // Fake DIP switch to handle the POT switch.
 	PORT_DIPNAME( 0x03, 0x00, "POT switch position" )
 	PORT_DIPSETTING( 0x00, "1" )  // Normal play
 	PORT_DIPSETTING( 0x01, "2" )
 	PORT_DIPSETTING( 0x02, "3" )
 	PORT_DIPSETTING( 0x03, "4" )  // Change settings
 
-	PORT_START("SENSE")		/* SENSE */
+	PORT_START	/* SENSE */
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
 
 INPUT_PORTS_END
@@ -316,10 +290,10 @@ static const gfx_layout saa5050_lolayout =
 
 
 static GFXDECODE_START( malzak )
-	GFXDECODE_ENTRY( "gfx1", 0x0000, charlayout,         0,  16 )
-	GFXDECODE_ENTRY( "gfx2", 0x0000, saa5050_charlayout, 0, 128 )
-	GFXDECODE_ENTRY( "gfx2", 0x0000, saa5050_hilayout,   0, 128 )
-	GFXDECODE_ENTRY( "gfx2", 0x0000, saa5050_lolayout,   0, 128 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0000, charlayout,         0,  16 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0x0000, saa5050_charlayout, 0, 128 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0x0000, saa5050_hilayout,   0, 128 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0x0000, saa5050_lolayout,   0, 128 )
 GFXDECODE_END
 
 
@@ -335,7 +309,7 @@ static PALETTE_INIT( malzak )
 }
 
 
-static const sn76477_interface sn76477_intf =
+static const struct SN76477interface sn76477_intf =
 {
 	0,	/* N/C */		/*  4  noise_res         */
 	0,	/* N/C */		/*  5  filter_res        */
@@ -366,12 +340,12 @@ static const sn76477_interface sn76477_intf =
 static MACHINE_DRIVER_START( malzak )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", S2650, 3800000/4)
-	MDRV_CPU_PROGRAM_MAP(malzak_map)
-	MDRV_CPU_IO_MAP(malzak_io_map)
+	MDRV_CPU_ADD_TAG("main", S2650, 3800000/4)
+	MDRV_CPU_PROGRAM_MAP(malzak_map,0)
+	MDRV_CPU_IO_MAP(malzak_io_map,0)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(50)
 	//MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(SAA5050_VBLANK))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -390,11 +364,11 @@ static MACHINE_DRIVER_START( malzak )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("sn1", SN76477, 0)
+	MDRV_SOUND_ADD(SN76477, 0)
 	MDRV_SOUND_CONFIG(sn76477_intf)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("sn2", SN76477, 0)
+	MDRV_SOUND_ADD(SN76477, 0)
 	MDRV_SOUND_CONFIG(sn76477_intf)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
@@ -402,14 +376,14 @@ MACHINE_DRIVER_END
 static MACHINE_DRIVER_START( malzak2 )
 	MDRV_IMPORT_FROM( malzak )
 
-	MDRV_CPU_MODIFY( "maincpu" )
-	MDRV_CPU_PROGRAM_MAP(malzak2_map)
+	MDRV_CPU_MODIFY( "main" )
+	MDRV_CPU_PROGRAM_MAP(malzak2_map,0)
 
 	MDRV_NVRAM_HANDLER( generic_0fill )
 MACHINE_DRIVER_END
 
 ROM_START( malzak )
-	ROM_REGION( 0x8000, "maincpu", 0 )
+	ROM_REGION( 0x8000, REGION_CPU1, 0 )
 	ROM_LOAD( "malzak.5",     0x0000, 0x0800, CRC(75355c98) SHA1(7036ed5d9ee38585b1a6bc204d410d5fb5ddd81f) )
 	ROM_CONTINUE( 0x2000, 0x0800 )
 	ROM_LOAD( "malzak.4",     0x0800, 0x0400, CRC(744c81e3) SHA1(c08d6df3cf2808a5f99d8247fc19a59be88121a9) )
@@ -418,19 +392,19 @@ ROM_START( malzak )
 	ROM_LOAD( "malzak.3",     0x4400, 0x0800, CRC(b947229e) SHA1(37b88b5aa91a483fcfe60a9bdd67a66f6378c487) )
 
 	// Screen data
-	ROM_REGION(0x0800, "user2", 0)
+	ROM_REGION(0x0800, REGION_USER2, 0)
 	ROM_LOAD( "malzak.2",     0x0000, 0x0800, CRC(2a12ad67) SHA1(f89a50b62311a170004c061abd8dedc3ebd84748) )
 
-	ROM_REGION( 0x0800, "gfx1", 0 )
+	ROM_REGION( 0x0800, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "malzak.1",     0x0000, 0x0800, CRC(74d5ff7b) SHA1(cae326370dc83b86542f9d070e2dc91b1b833356) )
 
-	ROM_REGION(0x01000, "gfx2",0) // SAA5050 internal character ROM
+	ROM_REGION(0x01000, REGION_GFX2,0) // SAA5050 internal character ROM
 	ROM_LOAD("p2000.chr", 0x0140, 0x08c0, BAD_DUMP CRC(78c17e3e) SHA1(4e1c59dc484505de1dc0b1ba7e5f70a54b0d4ccc) )
 
 ROM_END
 
 ROM_START( malzak2 )
-	ROM_REGION( 0x8000, "maincpu", 0 )
+	ROM_REGION( 0x8000, REGION_CPU1, 0 )
 	ROM_LOAD( "malz1a.bin",   0x000000, 0x000800, CRC(5c3cb14c) SHA1(2d3b5703cb9a47e34aa593f0e8d42d4e67c167d9) )
 	ROM_CONTINUE( 0x2000, 0x0800 )
 
@@ -442,13 +416,13 @@ ROM_START( malzak2 )
 	ROM_LOAD( "malz3c.bin",     0x4400, 0x0800, CRC(54d6a02e) SHA1(80c550d74da770689fe451cb0ee8e550a63b1b96) )
 
 	// Screen data
-	ROM_REGION(0x0800, "user2", 0)
+	ROM_REGION(0x0800, REGION_USER2, 0)
 	ROM_LOAD( "malz4d.bin",     0x0000, 0x0800, CRC(5c6ca415) SHA1(e7571519ac7911507d2c1cf975a7663f41321cb9) )
 
-	ROM_REGION( 0x0800, "gfx1", 0 )
+	ROM_REGION( 0x0800, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "malzak.1",     0x0000, 0x0800, CRC(74d5ff7b) SHA1(cae326370dc83b86542f9d070e2dc91b1b833356) )
 
-	ROM_REGION(0x01000, "gfx2",0) // SAA5050 internal character ROM
+	ROM_REGION(0x01000, REGION_GFX2,0) // SAA5050 internal character ROM
 	ROM_LOAD("p2000.chr", 0x0140, 0x08c0, BAD_DUMP CRC(78c17e3e) SHA1(4e1c59dc484505de1dc0b1ba7e5f70a54b0d4ccc) )
 
 ROM_END

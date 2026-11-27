@@ -3,7 +3,6 @@
 #include "video/rgbutil.h"
 #include "eminline.h"
 #include <math.h>
-#include "includes/model3.h"
 
 
 #define pz  p[0]
@@ -73,9 +72,14 @@ static void translate_matrix_stack(float x, float y, float z);
 static void traverse_list(UINT32 address);
 static void draw_block(UINT32 address);
 static void draw_viewport(int pri, UINT32 address);
-static void invalidate_texture(int page, int texx, int texy, int texwidth, int texheight);
 
 /*****************************************************************************/
+
+extern int model3_irq_state;
+
+extern int model3_step;
+
+extern UINT32 *model3_vrom;
 
 UINT64 *paletteram64;
 
@@ -119,40 +123,14 @@ static cached_texture *texcache[2][1024/32][2048/32];
 static int list_depth = 0;
 
 
-static int tick = 0;
-static int debug_layer_disable = 0;
-
-
-static UINT64 vid_reg0;
-
-/* matrix stack */
-#define MATRIX_STACK_SIZE	256
-
-static int matrix_stack_ptr = 0;
-static MATRIX matrix_stack[MATRIX_STACK_SIZE];
-
-#ifdef UNUSED_DEFINITION
-static const int num_bits[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
-#endif
-
-static MATRIX coordinate_system;
-static float viewport_focal_length;
-static int viewport_region_x;
-static int viewport_region_y;
-static int viewport_region_width;
-static int viewport_region_height;
-
-static PLANE clip_plane[5];
-
-static UINT32 matrix_base_address;
-
-
 #define BYTE_REVERSE32(x)		(((x >> 24) & 0xff) | \
 								((x >> 8) & 0xff00) | \
 								((x << 8) & 0xff0000) | \
 								((x << 24) & 0xff000000))
 
 #define BYTE_REVERSE16(x)		(((x >> 8) & 0xff) | ((x << 8) & 0xff00))
+
+static void invalidate_texture(int page, int texx, int texy, int texwidth, int texheight);
 
 
 static void model3_exit(running_machine *machine)
@@ -166,41 +144,40 @@ VIDEO_START( model3 )
 {
 	int width, height;
 
-	poly = poly_alloc(machine, 4000, sizeof(poly_extra_data), 0);
+	poly = poly_alloc(4000, sizeof(poly_extra_data), 0);
 	add_exit_callback(machine, model3_exit);
 
 	width = video_screen_get_width(machine->primary_screen);
 	height = video_screen_get_height(machine->primary_screen);
 	bitmap3d = video_screen_auto_bitmap_alloc(machine->primary_screen);
-	zbuffer = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED32);
+	zbuffer = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED32);
 
-	m3_char_ram = auto_alloc_array_clear(machine, UINT64, 0x100000/8);
-	m3_tile_ram = auto_alloc_array_clear(machine, UINT64, 0x8000/8);
+	m3_char_ram = auto_malloc(0x100000);
+	m3_tile_ram = auto_malloc(0x8000);
 
-	pal_lookup = auto_alloc_array_clear(machine, UINT16, 65536);
+	memset(m3_char_ram, 0, 0x100000);
+	memset(m3_tile_ram, 0, 0x8000);
 
-	texture_fifo = auto_alloc_array_clear(machine, UINT32, 0x100000/4);
+	pal_lookup = auto_malloc(65536*2);
+	memset(pal_lookup, 0, 65536*2);
+
+	texture_fifo = auto_malloc(0x100000);
 
 	/* 2x 4MB texture sheets */
-	texture_ram[0] = auto_alloc_array(machine, UINT16, 0x400000/2);
-	texture_ram[1] = auto_alloc_array(machine, UINT16, 0x400000/2);
+	texture_ram[0] = auto_malloc(0x400000);
+	texture_ram[1] = auto_malloc(0x400000);
 
 	/* 1MB Display List RAM */
-	display_list_ram = auto_alloc_array_clear(machine, UINT32, 0x100000/4);
+	display_list_ram = auto_malloc(0x100000);
 	/* 4MB for nodes (< Step 2.0 have only 2MB) */
-	culling_ram = auto_alloc_array_clear(machine, UINT32, 0x400000/4);
+	culling_ram = auto_malloc(0x400000);
 	/* 4MB Polygon RAM */
-	polygon_ram = auto_alloc_array_clear(machine, UINT32, 0x400000/4);
+	polygon_ram = auto_malloc(0x400000);
 
-	tick = 0;
-	debug_layer_disable = 0;
-	vid_reg0 = 0;
-
-	viewport_focal_length = 300.;
-	viewport_region_x = 0;
-	viewport_region_y = 0;
-	viewport_region_width = 496;
-	viewport_region_height = 384;
+	memset(display_list_ram, 0, 0x100000);
+	memset(culling_ram, 0, 0x400000);
+	memset(polygon_ram, 0, 0x400000);
+	memset(texture_fifo, 0, 0x100000);
 
 	init_matrix_stack();
 }
@@ -270,7 +247,7 @@ static void draw_tile_8bit(bitmap_t *bitmap, int tx, int ty, int tilenum)
 		tile += 8;
 	}
 }
-#ifdef UNUSED_FUNCTION
+#if 0
 static void draw_texture_sheet(bitmap_t *bitmap, const rectangle *cliprect)
 {
 	int x,y;
@@ -380,6 +357,9 @@ static void copy_screen(bitmap_t *bitmap, const rectangle *cliprect)
 }
 #endif
 
+static int tick = 0;
+static int debug_layer_disable = 0;
+
 VIDEO_UPDATE( model3 )
 {
 	int layer_scroll_x[4], layer_scroll_y[4];
@@ -410,19 +390,19 @@ VIDEO_UPDATE( model3 )
 	if( tick >= 5 ) {
 		tick = 0;
 
-		if( input_code_pressed(screen->machine, KEYCODE_Y) )
+		if( input_code_pressed(KEYCODE_Y) )
 			debug_layer_disable ^= 0x1;
-		if( input_code_pressed(screen->machine, KEYCODE_U) )
+		if( input_code_pressed(KEYCODE_U) )
 			debug_layer_disable ^= 0x2;
-		if( input_code_pressed(screen->machine, KEYCODE_I) )
+		if( input_code_pressed(KEYCODE_I) )
 			debug_layer_disable ^= 0x4;
-		if( input_code_pressed(screen->machine, KEYCODE_O) )
+		if( input_code_pressed(KEYCODE_O) )
 			debug_layer_disable ^= 0x8;
-		if( input_code_pressed(screen->machine, KEYCODE_T) )
+		if( input_code_pressed(KEYCODE_T) )
 			debug_layer_disable ^= 0x10;
 	}
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	if (!(debug_layer_disable & 0x8))
 		draw_layer(bitmap, cliprect, 3, (model3_layer_enable >> 3) & 0x1);
@@ -433,8 +413,8 @@ VIDEO_UPDATE( model3 )
 	if( !(debug_layer_disable & 0x10) )
 	{
 //      if(real3d_display_list) {
-//          bitmap_fill(zbuffer, cliprect, 0);
-//          bitmap_fill(bitmap3d, cliprect, 0x8000);
+//          fillbitmap(zbuffer, 0, cliprect);
+//          fillbitmap(bitmap3d, 0x8000, cliprect);
 //          real3d_traverse_display_list();
 //      }
 		copybitmap_trans(bitmap, bitmap3d, 0, 0, 0, 0, cliprect, 0x8000);
@@ -476,6 +456,7 @@ WRITE64_HANDLER(model3_tile_w)
 	COMBINE_DATA(&m3_tile_ram[offset]);
 }
 
+static UINT64 vid_reg0;
 READ64_HANDLER(model3_vid_reg_r)
 {
 	switch(offset)
@@ -495,7 +476,7 @@ WRITE64_HANDLER(model3_vid_reg_w)
 	{
 		case 0x00/8:	logerror("vid_reg0: %08X%08X\n", (UINT32)(data>>32),(UINT32)(data)); vid_reg0 = data; break;
 		case 0x08/8:	break;		/* ??? */
-		case 0x10/8:	model3_set_irq_line(space->machine, (data >> 56) & 0x0f, CLEAR_LINE); break;		/* VBL IRQ Ack */
+		case 0x10/8:	model3_irq_state &= ~(data >> 56); break;		/* VBL IRQ Ack */
 
 		case 0x20/8:	model3_layer_enable = (data >> 52);	break;
 
@@ -574,7 +555,7 @@ static cached_texture *get_texture(int page, int texx, int texy, int texwidth, i
 			return tex;
 
 	/* create a new texture */
-	tex = (cached_texture *)alloc_array_or_die(UINT8, sizeof(cached_texture) + (2 * pixwidth * 2 * pixheight) * sizeof(rgb_t));
+	tex = malloc_or_die(sizeof(cached_texture) + (2 * pixwidth * 2 * pixheight) * sizeof(rgb_t));
 	tex->width = texwidth;
 	tex->height = texheight;
 	tex->format = format;
@@ -730,7 +711,7 @@ INLINE void write_texture16(int xpos, int ypos, int width, int height, int page,
 	}
 }
 
-#ifdef UNUSED_FUNCTION
+#ifdef UNUSED_FUNCTON
 INLINE void write_texture8(int xpos, int ypos, int width, int height, int page, UINT16 *data)
 {
 	int x,y,i,j;
@@ -811,70 +792,70 @@ void real3d_display_list_end(void)
 		};
 	}
 	texture_fifo_pos = 0;
-	bitmap_fill(zbuffer, NULL, 0);
-	bitmap_fill(bitmap3d, NULL, 0x8000);
+	fillbitmap(zbuffer, 0, NULL);
+	fillbitmap(bitmap3d, 0x8000, NULL);
 	real3d_traverse_display_list();
 //  real3d_display_list = 1;
 }
 
-void real3d_display_list1_dma(const address_space *space, UINT32 src, UINT32 dst, int length, int byteswap)
+void real3d_display_list1_dma(UINT32 src, UINT32 dst, int length, int byteswap)
 {
 	int i;
 	int d = (dst & 0xffffff) / 4;
 	for(i=0; i < length; i+=4) {
 		UINT32 w;
 		if (byteswap) {
-			w = BYTE_REVERSE32(memory_read_dword(space, src));
+			w = BYTE_REVERSE32(program_read_dword_64le(src^4));
 		} else {
-			w = memory_read_dword(space, src);
+			w = program_read_dword_64le(src^4);
 		}
 		display_list_ram[d++] = w;
 		src += 4;
 	}
 }
 
-void real3d_display_list2_dma(const address_space *space, UINT32 src, UINT32 dst, int length, int byteswap)
+void real3d_display_list2_dma(UINT32 src, UINT32 dst, int length, int byteswap)
 {
 	int i;
 	int d = (dst & 0xffffff) / 4;
 	for(i=0; i < length; i+=4) {
 		UINT32 w;
 		if (byteswap) {
-			w = BYTE_REVERSE32(memory_read_dword(space, src));
+			w = BYTE_REVERSE32(program_read_dword_64le(src^4));
 		} else {
-			w = memory_read_dword(space, src);
+			w = program_read_dword_64le(src^4);
 		}
 		culling_ram[d++] = w;
 		src += 4;
 	}
 }
 
-void real3d_vrom_texture_dma(const address_space *space, UINT32 src, UINT32 dst, int length, int byteswap)
+void real3d_vrom_texture_dma(UINT32 src, UINT32 dst, int length, int byteswap)
 {
 	if((dst & 0xff) == 0) {
 
 		UINT32 address, header;
 
 		if (byteswap) {
-			address = BYTE_REVERSE32(memory_read_dword(space, (src+0)));
-			header = BYTE_REVERSE32(memory_read_dword(space, (src+4)));
+			address = BYTE_REVERSE32(program_read_dword_64le((src+0)^4));
+			header = BYTE_REVERSE32(program_read_dword_64le((src+4)^4));
 		} else {
-			address = memory_read_dword(space, (src+0));
-			header = memory_read_dword(space, (src+4));
+			address = program_read_dword_64le((src+0)^4);
+			header = program_read_dword_64le((src+4)^4);
 		}
 		real3d_upload_texture(header, (UINT32*)&model3_vrom[address]);
 	}
 }
 
-void real3d_texture_fifo_dma(const address_space *space, UINT32 src, int length, int byteswap)
+void real3d_texture_fifo_dma(UINT32 src, int length, int byteswap)
 {
 	int i;
 	for(i=0; i < length; i+=4) {
 		UINT32 w;
 		if (byteswap) {
-			w = BYTE_REVERSE32(memory_read_dword(space, src));
+			w = BYTE_REVERSE32(program_read_dword_64le(src^4));
 		} else {
-			w = memory_read_dword(space, src);
+			w = program_read_dword_64le(src^4);
 		}
 		texture_fifo[texture_fifo_pos] = w;
 		texture_fifo_pos++;
@@ -882,16 +863,16 @@ void real3d_texture_fifo_dma(const address_space *space, UINT32 src, int length,
 	}
 }
 
-void real3d_polygon_ram_dma(const address_space *space, UINT32 src, UINT32 dst, int length, int byteswap)
+void real3d_polygon_ram_dma(UINT32 src, UINT32 dst, int length, int byteswap)
 {
 	int i;
 	int d = (dst & 0xffffff) / 4;
 	for(i=0; i < length; i+=4) {
 		UINT32 w;
 		if (byteswap) {
-			w = BYTE_REVERSE32(memory_read_dword(space, src));
+			w = BYTE_REVERSE32(program_read_dword_64le(src^4));
 		} else {
-			w = memory_read_dword(space, src);
+			w = program_read_dword_64le(src^4);
 		}
 		polygon_ram[d++] = w;
 		src += 4;
@@ -907,7 +888,7 @@ WRITE64_HANDLER( real3d_cmd_w )
 /*****************************************************************************/
 /* matrix and vector operations */
 
-#ifdef UNUSED_FUNCTION
+#ifdef UNUSED_FUNCTON
 INLINE float dot_product(VECTOR a, VECTOR b)
 {
 	return (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]) + (a[3] * b[3]);
@@ -942,6 +923,12 @@ static void matrix_multiply(MATRIX a, MATRIX b, MATRIX *out)
 	memcpy(out, &tmp, sizeof(MATRIX));
 }
 
+/* matrix stack */
+#define MATRIX_STACK_SIZE	256
+
+static int matrix_stack_ptr = 0;
+static MATRIX matrix_stack[MATRIX_STACK_SIZE];
+
 static void init_matrix_stack(void)
 {
 	/* initialize the first matrix as identity */
@@ -970,7 +957,7 @@ static void get_top_matrix(MATRIX *out)
 	memcpy( out, &matrix_stack[matrix_stack_ptr], sizeof(MATRIX));
 }
 
-static void push_matrix_stack(void)
+void push_matrix_stack(void)
 {
 	matrix_stack_ptr++;
 	if (matrix_stack_ptr >= MATRIX_STACK_SIZE)
@@ -979,19 +966,19 @@ static void push_matrix_stack(void)
 	memcpy( &matrix_stack[matrix_stack_ptr], &matrix_stack[matrix_stack_ptr-1], sizeof(MATRIX));
 }
 
-static void pop_matrix_stack(void)
+void pop_matrix_stack(void)
 {
 	matrix_stack_ptr--;
 	if (matrix_stack_ptr < 0)
 		fatalerror("pop_matrix_stack: matrix stack underflow");
 }
 
-static void multiply_matrix_stack(MATRIX matrix)
+void multiply_matrix_stack(MATRIX matrix)
 {
 	matrix_multiply(matrix, matrix_stack[matrix_stack_ptr], &matrix_stack[matrix_stack_ptr]);
 }
 
-static void translate_matrix_stack(float x, float y, float z)
+void translate_matrix_stack(float x, float y, float z)
 {
 	MATRIX tm;
 
@@ -1078,9 +1065,22 @@ static int clip_polygon(const poly_vertex *v, int num_vertices, PLANE cp, poly_v
 	return clip_verts;
 }
 
+#ifdef UNUSED_DEFINITION
+static const int num_bits[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+#endif
+
+static MATRIX coordinate_system;
+static float viewport_focal_length = 300;
+static int viewport_region_x = 0;
+static int viewport_region_y = 0;
+static int viewport_region_width = 496;
+static int viewport_region_height = 384;
+
+static PLANE clip_plane[5];
+
 static void render_one(TRIANGLE *tri)
 {
-	poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+	poly_extra_data *extra = poly_get_extra_data(poly);
 	poly_draw_scanline_func callback = NULL;
 
 	tri->v[0].pz = 1.0f / tri->v[0].pz;
@@ -1124,7 +1124,7 @@ static void draw_model(UINT32 addr)
 	UINT32 *model = (addr >= 0x100000) ? &model3_vrom[addr] :  &polygon_ram[addr];
 	UINT32 header[7];
 	int index = 0;
-	int last_polygon = FALSE, back_face = FALSE;
+	int last_polygon = FALSE;
 	int num_vertices;
 	int i, v, vi;
 	float fixed_point_fraction;
@@ -1216,7 +1216,7 @@ static void draw_model(UINT32 addr)
 		sn[1] *= coordinate_system[1][2];
 		sn[2] *= coordinate_system[2][0];
 
-		/* TODO: depth bias */
+		/* TODO: backface culling */
 		/* transform vertices */
 		for (i = 0; i < num_vertices; i++)
 		{
@@ -1245,67 +1245,55 @@ static void draw_model(UINT32 addr)
 		num_vertices = clip_polygon(clip_vert, num_vertices, clip_plane[3], clip_vert);
 		num_vertices = clip_polygon(clip_vert, num_vertices, clip_plane[4], clip_vert);
 
-		/* backface culling */
-		if( (header[6] & 0x800000) && (!(header[1] & 0x0010)) )	{
-			if(sn[0]*clip_vert[0].x + sn[1]*clip_vert[0].y + sn[2]*clip_vert[0].pz >0)
-				back_face = 1;
-			else
-				back_face = 0;
+		/* homogeneous Z-divide, screen-space transformation */
+		for(i=0; i < num_vertices; i++) {
+			float ooz = 1.0f / clip_vert[i].pz;
+			clip_vert[i].x = ((clip_vert[i].x * ooz) * viewport_focal_length) + center_x;
+			clip_vert[i].y = ((clip_vert[i].y * ooz) * viewport_focal_length) + center_y;
 		}
-		else
-			back_face = 0;	//no culling for transparent or two-sided polygons
 
-		if(!back_face)	{
-			/* homogeneous Z-divide, screen-space transformation */
-			for(i=0; i < num_vertices; i++) {
-				float ooz = 1.0f / clip_vert[i].pz;
-				clip_vert[i].x = ((clip_vert[i].x * ooz) * viewport_focal_length) + center_x;
-				clip_vert[i].y = ((clip_vert[i].y * ooz) * viewport_focal_length) + center_y;
-			}
-
-			// lighting
-			if ((header[6] & 0x10000) == 0)
+		// lighting
+		if ((header[6] & 0x10000) == 0)
+		{
+			dot = dot_product3(sn, parallel_light);
+			intensity = ((dot * parallel_light_intensity) + ambient_light_intensity) * 256.0f;
+			if (intensity > 256)
 			{
-				dot = dot_product3(sn, parallel_light);
-				intensity = ((dot * parallel_light_intensity) + ambient_light_intensity) * 256.0f;
-				if (intensity > 256)
-				{
-					intensity = 256;
-				}
-				if (intensity < 0)
-				{
-					intensity = 0;
-				}
-			}
-			else
-			{
-				// apply luminosity
 				intensity = 256;
 			}
-
-			for (i=2; i < num_vertices; i++)
+			if (intensity < 0)
 			{
-				memcpy(&tri.v[0], &clip_vert[0], sizeof(poly_vertex));
-				memcpy(&tri.v[1], &clip_vert[i-1], sizeof(poly_vertex));
-				memcpy(&tri.v[2], &clip_vert[i], sizeof(poly_vertex));
-				tri.texture_x 				= ((header[4] & 0x1f) << 1) | ((header[5] >> 7) & 0x1);
-				tri.texture_y 				= (header[5] & 0x1f);
-				tri.texture_width			= ((header[3] >> 3) & 0x7);
-				tri.texture_height			= (header[3] & 0x7);
-				tri.texture_format			= (header[6] >> 7) & 0x7;
-				tri.transparency			= polygon_transparency;
-				tri.intensity 				= intensity;
-				tri.color 					= color;
-
-				tri.param	= 0;
-				tri.param 	|= (header[4] & 0x40) ? TRI_PARAM_TEXTURE_PAGE : 0;
-				tri.param	|= (header[6] & 0x4000000) ? TRI_PARAM_TEXTURE_ENABLE : 0;
-				tri.param	|= (header[2] & 0x2) ? TRI_PARAM_TEXTURE_MIRROR_U : 0;
-				tri.param	|= (header[2] & 0x1) ? TRI_PARAM_TEXTURE_MIRROR_V : 0;
-				tri.param   |= (header[6] & 0x80000000) ? TRI_PARAM_ALPHA_TEST : 0;
-
-				render_one(&tri);
+				intensity = 0;
 			}
+		}
+		else
+		{
+			// apply luminosity
+			intensity = 256;
+		}
+
+		for (i=2; i < num_vertices; i++)
+		{
+			memcpy(&tri.v[0], &clip_vert[0], sizeof(poly_vertex));
+			memcpy(&tri.v[1], &clip_vert[i-1], sizeof(poly_vertex));
+			memcpy(&tri.v[2], &clip_vert[i], sizeof(poly_vertex));
+			tri.texture_x 				= ((header[4] & 0x1f) << 1) | ((header[5] >> 7) & 0x1);
+			tri.texture_y 				= (header[5] & 0x1f);
+			tri.texture_width			= ((header[3] >> 3) & 0x7);
+			tri.texture_height			= (header[3] & 0x7);
+			tri.texture_format			= (header[6] >> 7) & 0x7;
+			tri.transparency			= polygon_transparency;
+			tri.intensity 				= intensity;
+			tri.color 					= color;
+
+			tri.param	= 0;
+			tri.param 	|= (header[4] & 0x40) ? TRI_PARAM_TEXTURE_PAGE : 0;
+			tri.param	|= (header[6] & 0x4000000) ? TRI_PARAM_TEXTURE_ENABLE : 0;
+			tri.param	|= (header[2] & 0x2) ? TRI_PARAM_TEXTURE_MIRROR_U : 0;
+			tri.param	|= (header[2] & 0x1) ? TRI_PARAM_TEXTURE_MIRROR_V : 0;
+			tri.param   |= (header[6] & 0x80000000) ? TRI_PARAM_ALPHA_TEST : 0;
+
+			render_one(&tri);
 		}
 
 		++polynum;
@@ -1315,6 +1303,8 @@ static void draw_model(UINT32 addr)
 
 /*****************************************************************************/
 /* display list parser */
+
+static UINT32 matrix_base_address;
 
 static UINT32 *get_memory_pointer(UINT32 address)
 {

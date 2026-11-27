@@ -70,12 +70,12 @@ PALETTE_INIT( magmax )
 VIDEO_START( magmax )
 {
 	int i,v;
-	UINT8 * prom14D = memory_region(machine, "user2");
+	UINT8 * prom14D = memory_region(REGION_USER2);
 
 	/* Set up save state */
-	state_save_register_global(machine, flipscreen);
+	state_save_register_global(flipscreen);
 
-	prom_tab = auto_alloc_array(machine, UINT32, 256);
+	prom_tab = auto_malloc(256 * sizeof(UINT32));
 
 	/* Allocate temporary bitmap */
  	tmpbitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
@@ -98,16 +98,16 @@ VIDEO_UPDATE( magmax )
 
 	/* copy the background graphics */
 	if (*magmax_vreg & 0x40)		/* background disable */
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 	else
 	{
 		int v;
-		UINT8 * rom18B = memory_region(screen->machine, "user1");
+		UINT8 * rom18B = memory_region(REGION_USER1);
 		UINT32 scroll_h = (*magmax_scroll_x) & 0x3fff;
 		UINT32 scroll_v = (*magmax_scroll_y) & 0xff;
 
 		/*clear background-over-sprites bitmap*/
-		bitmap_fill(tmpbitmap, NULL, 0);
+		fillbitmap(tmpbitmap, 0, NULL);
 
 		for (v = 2*8; v < 30*8; v++) /*only for visible area*/
 		{
@@ -167,10 +167,10 @@ VIDEO_UPDATE( magmax )
 				UINT16 line_data_flip_x[256];
 				for (i=0; i<256; i++)
 					line_data_flip_x[i] = line_data[255-i];
-				draw_scanline16(bitmap, 0, 255-v, 256, line_data_flip_x, NULL);
+				draw_scanline16(bitmap, 0, 255-v, 256, line_data_flip_x, NULL , -1);
 			}
 			else
-				draw_scanline16(bitmap, 0, v, 256, line_data, NULL);
+				draw_scanline16(bitmap, 0, v, 256, line_data, NULL, -1);
 		}
 	}
 
@@ -203,11 +203,12 @@ VIDEO_UPDATE( magmax )
 			if (code & 0x80)	/* sprite bankswitch */
 				code += (*magmax_vreg & 0x30) * 0x8;
 
-			drawgfx_transmask(bitmap, cliprect, screen->machine->gfx[1],
+			drawgfx(bitmap, screen->machine->gfx[1],
 					code,
 					color,
 					flipx, flipy,
 					sx, sy,
+					cliprect, TRANSPARENCY_PENS,
 					colortable_get_transpen_mask(screen->machine->colortable, screen->machine->gfx[1], color, 0x1f));
 		}
 	}
@@ -233,11 +234,12 @@ VIDEO_UPDATE( magmax )
 				sy = 31 - sy;
 			}
 
-			drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[0],
+			drawgfx(bitmap, screen->machine->gfx[0],
 					code,
 					0,
 					flipscreen, flipscreen,
-					8 * sx, 8 * sy, 0x0f);
+					8 * sx, 8 * sy,
+					cliprect, TRANSPARENCY_PEN, 0x0f);
 		}
 	}
 	return 0;

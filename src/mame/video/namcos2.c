@@ -1,7 +1,7 @@
 /* video hardware for Namco System II */
 
 #include "driver.h"
-
+#include "deprecat.h"
 #include "namcos2.h"
 #include "namcoic.h"
 
@@ -207,30 +207,21 @@ WRITE16_HANDLER( namcos2_68k_roz_ram_w )
 {
 	COMBINE_DATA(&namcos2_68k_roz_ram[offset]);
 	tilemap_mark_tile_dirty(tilemap_roz,offset);
-//      if( input_code_pressed(space->machine, KEYCODE_Q) )
+//      if( input_code_pressed(KEYCODE_Q) )
 //      {
-//          debugger_break(space->machine);
+//          DEBUGGER_BREAK;
 //      }
 }
 
 /**************************************************************************/
 
-static UINT16
-GetPaletteRegister( int which )
-{
-	const UINT16 *source = &namcos2_68k_palette_ram[0x3000/2];
-	return ((source[which*2]&0xff)<<8) | (source[which*2+1]&0xff);
-}
-
 READ16_HANDLER( namcos2_68k_video_palette_r )
 {
 	if( (offset&0x1800) == 0x1800 )
 	{
-		/* palette register */
 		offset &= 0x180f;
-
-		/* registers 6,7: unmapped? */
-		if (offset > 0x180b) return 0xff;
+		if( offset == 0x180d ) return 0xff;
+		if( offset == 0x180f ) return 0xff;
 	}
 	return namcos2_68k_palette_ram[offset];
 } /* namcos2_68k_video_palette_r */
@@ -239,42 +230,15 @@ WRITE16_HANDLER( namcos2_68k_video_palette_w )
 {
 	if( (offset&0x1800) == 0x1800 )
 	{
-		/* palette register */
 		offset &= 0x180f;
-
-		if( ACCESSING_BITS_0_7 ) data&=0xff;
-		else data>>=8;
-
-		switch (offset) {
-			/* registers 0-3: clipping */
-
-			/* register 4: ? */
-			/* sets using it:
-            assault:    $0020
-            burnforc:   $0130 after titlescreen
-            dirtfoxj:   $0108 at game start
-            finalap1/2/3:   $00C0
-            finehour:   $0168 after titlescreen
-            fourtrax:   $00E8 and $00F0
-            luckywld:   $00E8 at titlescreen, $00A0 in game and $0118 if in tunnel
-            suzuka8h1/2:    $00E8 and $00A0 */
-			case 0x1808: case 0x1809:
-				// if (data^namcos2_68k_palette_ram[offset]) printf("%04X\n",data<<((~offset&1)<<3)|namcos2_68k_palette_ram[offset^1]<<((offset&1)<<3));
-				break;
-
-			/* register 5: POSIRQ scanline (only 8 bits used) */
-			/*case 0x180a:*/ case 0x180b:
-				if (data^namcos2_68k_palette_ram[offset]) {
-					namcos2_68k_palette_ram[offset] = data;
-					namcos2_adjust_posirq_timer(space->machine,namcos2_GetPosIrqScanline(space->machine));
-				}
-				break;
-
-			/* registers 6,7: nothing? */
-			default: break;
+		if( ACCESSING_BITS_0_7 )
+		{
+			namcos2_68k_palette_ram[offset] = data;
 		}
-
-		namcos2_68k_palette_ram[offset] = data;
+		else
+		{
+			namcos2_68k_palette_ram[offset] = data>>8;
+		}
 	}
 	else
 	{
@@ -282,15 +246,29 @@ WRITE16_HANDLER( namcos2_68k_video_palette_w )
 	}
 } /* namcos2_68k_video_palette_w */
 
+static UINT16
+GetPaletteRegister( int which )
+{
+	const UINT16 *source = &namcos2_68k_palette_ram[0x3000/2];
+	return ((source[which*2]&0xff)<<8) | (source[which*2+1]&0xff);
+}
 
 int
-namcos2_GetPosIrqScanline( running_machine *machine )
+namcos2_GetPosIrqScanline( void )
 {
-	return (GetPaletteRegister(5) - 32) & 0xff;
+	/* PaleteRegister(4)? used by Finest Hour; pc=0x356e */
+	int scanline = GetPaletteRegister(5) - 34;
+	int height = video_screen_get_height(Machine->primary_screen);
+	if( scanline<0 )
+		scanline = 0;
+	else if( scanline > height )
+		scanline = height;
+
+	return scanline;
 } /* namcos2_GetPosIrqScanline */
 
 static void
-UpdatePalette( running_machine *machine )
+UpdatePalette( void )
 {
 	int bank;
 	for( bank=0; bank<0x20; bank++ )
@@ -303,7 +281,7 @@ UpdatePalette( running_machine *machine )
 			int r = namcos2_68k_palette_ram[offset | 0x0000] & 0x00ff;
 			int g = namcos2_68k_palette_ram[offset | 0x0800] & 0x00ff;
 			int b = namcos2_68k_palette_ram[offset | 0x1000] & 0x00ff;
-			palette_set_color(machine,pen++,MAKE_RGB(r,g,b));
+			palette_set_color(Machine,pen++,MAKE_RGB(r,g,b));
 			offset++;
 		}
 	}
@@ -312,13 +290,19 @@ UpdatePalette( running_machine *machine )
 /**************************************************************************/
 
 static void
-DrawSpriteInit( running_machine *machine )
+DrawSpriteInit( void )
 {
 	int i;
 	/* set table for sprite color == 0x0f */
+	for(i = 0;i <= 253;i++)
+	{
+		gfx_drawmode_table[i] = DRAWMODE_SOURCE;
+	}
+	gfx_drawmode_table[254] = DRAWMODE_SHADOW;
+	gfx_drawmode_table[255] = DRAWMODE_NONE;
 	for( i = 0; i<16*256; i++ )
 	{
-		machine->shadow_table[i] = i+0x2000;
+		Machine->shadow_table[i] = i+0x2000;
 	}
 }
 
@@ -336,10 +320,10 @@ READ16_HANDLER( namcos2_sprite_ram_r )
 
 VIDEO_START( namcos2 )
 {
-	namco_tilemap_init(machine,2,memory_region(machine, "gfx4"),TilemapCB);
-	tilemap_roz = tilemap_create(machine, get_tile_info_roz,tilemap_scan_rows,8,8,256,256);
+	namco_tilemap_init(2,memory_region(REGION_GFX4),TilemapCB);
+	tilemap_roz = tilemap_create(get_tile_info_roz,tilemap_scan_rows,8,8,256,256);
 	tilemap_set_transparent_pen(tilemap_roz,0xff);
-	DrawSpriteInit(machine);
+	DrawSpriteInit();
 }
 
 static void
@@ -350,7 +334,10 @@ ApplyClip( rectangle *clip, const rectangle *cliprect )
 	clip->min_y = GetPaletteRegister(2) - 0x21;
 	clip->max_y = GetPaletteRegister(3) - 0x21 - 1;
 	/* intersect with master clip rectangle */
-	sect_rect(clip, cliprect);
+	if( clip->min_x < cliprect->min_x ){ clip->min_x = cliprect->min_x; }
+	if( clip->min_y < cliprect->min_y ){ clip->min_y = cliprect->min_y; }
+	if( clip->max_x > cliprect->max_x ){ clip->max_x = cliprect->max_x; }
+	if( clip->max_y > cliprect->max_y ){ clip->max_y = cliprect->max_y; }
 } /* ApplyClip */
 
 VIDEO_UPDATE( namcos2_default )
@@ -358,8 +345,8 @@ VIDEO_UPDATE( namcos2_default )
 	rectangle clip;
 	int pri;
 
-	UpdatePalette(screen->machine);
-	bitmap_fill( bitmap, cliprect , get_black_pen(screen->machine));
+	UpdatePalette();
+	fillbitmap( bitmap, get_black_pen(screen->machine), cliprect );
 	ApplyClip( &clip, cliprect );
 
 	/* HACK: enable ROZ layer only if it has priority > 0 */
@@ -385,8 +372,8 @@ VIDEO_UPDATE( namcos2_default )
 
 VIDEO_START( finallap )
 {
-	namco_tilemap_init(machine,2,memory_region(machine, "gfx4"),TilemapCB);
-	DrawSpriteInit(machine);
+	namco_tilemap_init(2,memory_region(REGION_GFX4),TilemapCB);
+	DrawSpriteInit();
 	namco_road_init(machine, 3);
 }
 
@@ -395,8 +382,8 @@ VIDEO_UPDATE( finallap )
 	rectangle clip;
 	int pri;
 
-	UpdatePalette(screen->machine);
-	bitmap_fill( bitmap, cliprect , get_black_pen(screen->machine));
+	UpdatePalette();
+	fillbitmap( bitmap, get_black_pen(screen->machine), cliprect );
 	ApplyClip( &clip, cliprect );
 
 	for( pri=0; pri<16; pri++ )
@@ -415,11 +402,11 @@ VIDEO_UPDATE( finallap )
 
 VIDEO_START( luckywld )
 {
-	namco_tilemap_init(machine,2,memory_region(machine, "gfx4"),TilemapCB);
-	namco_obj_init( machine, 0, 0x0, NULL );
+	namco_tilemap_init(2,memory_region(REGION_GFX4),TilemapCB);
+	namco_obj_init( 0, 0x0, NULL );
 	if( namcos2_gametype==NAMCOS2_LUCKY_AND_WILD )
 	{
-		namco_roz_init( machine, 1, "gfx5" );
+		namco_roz_init( 1, REGION_GFX5 );
 	}
 	if( namcos2_gametype!=NAMCOS2_STEEL_GUNNER_2 )
 	{
@@ -432,8 +419,8 @@ VIDEO_UPDATE( luckywld )
 	rectangle clip;
 	int pri;
 
-	UpdatePalette(screen->machine);
-	bitmap_fill( bitmap, cliprect , get_black_pen(screen->machine));
+	UpdatePalette();
+	fillbitmap( bitmap, get_black_pen(screen->machine), cliprect );
 	ApplyClip( &clip, cliprect );
 
 	for( pri=0; pri<16; pri++ )
@@ -456,8 +443,8 @@ VIDEO_UPDATE( luckywld )
 
 VIDEO_START( sgunner )
 {
-	namco_tilemap_init(machine,2,memory_region(machine, "gfx4"),TilemapCB);
-	namco_obj_init( machine, 0, 0x0, NULL );
+	namco_tilemap_init(2,memory_region(REGION_GFX4),TilemapCB);
+	namco_obj_init( 0, 0x0, NULL );
 }
 
 VIDEO_UPDATE( sgunner )
@@ -465,8 +452,8 @@ VIDEO_UPDATE( sgunner )
 	rectangle clip;
 	int pri;
 
-	UpdatePalette(screen->machine);
-	bitmap_fill( bitmap, cliprect , get_black_pen(screen->machine));
+	UpdatePalette();
+	fillbitmap( bitmap, get_black_pen(screen->machine), cliprect );
 	ApplyClip( &clip, cliprect );
 
 	for( pri=0; pri<8; pri++ )
@@ -482,8 +469,8 @@ VIDEO_UPDATE( sgunner )
 
 VIDEO_START( metlhawk )
 {
-	namco_tilemap_init(machine,2,memory_region(machine, "gfx4"),TilemapCB);
-	namco_roz_init( machine, 1, "gfx5" );
+	namco_tilemap_init(2,memory_region(REGION_GFX4),TilemapCB);
+	namco_roz_init( 1, REGION_GFX5 );
 }
 
 VIDEO_UPDATE( metlhawk )
@@ -491,8 +478,8 @@ VIDEO_UPDATE( metlhawk )
 	rectangle clip;
 	int pri;
 
-	UpdatePalette(screen->machine);
-	bitmap_fill( bitmap, cliprect , get_black_pen(screen->machine));
+	UpdatePalette();
+	fillbitmap( bitmap, get_black_pen(screen->machine), cliprect );
 	ApplyClip( &clip, cliprect );
 
 	for( pri=0; pri<16; pri++ )

@@ -23,12 +23,12 @@ static offs_t blitter_addr;
 
 static void generate_interrupt(running_machine *machine, int state)
 {
-	cputag_set_input_line(machine, "maincpu", M6809_FIRQ_LINE, state);
+	cpunum_set_input_line(machine, 0, M6809_FIRQ_LINE, state);
 }
 
 static const struct tms34061_interface tms34061intf =
 {
-	"screen",				/* the screen we are acting on */
+	"main",					/* the screen we are acting on */
 	8,						/* VRAM address is (row << rowshift) | col */
 	0x10000,				/* size of video RAM */
 	generate_interrupt		/* interrupt gen callback */
@@ -67,7 +67,7 @@ WRITE8_HANDLER( capbowl_tms34061_w )
 		col ^= 2;
 
 	/* Row address (RA0-RA8) is not dependent on the offset */
-	tms34061_w(space, col, *capbowl_rowaddress, func, data);
+	tms34061_w(col, *capbowl_rowaddress, func, data);
 }
 
 
@@ -82,7 +82,7 @@ READ8_HANDLER( capbowl_tms34061_r )
 		col ^= 2;
 
 	/* Row address (RA0-RA8) is not dependent on the offset */
-	return tms34061_r(space, col, *capbowl_rowaddress, func);
+	return tms34061_r(col, *capbowl_rowaddress, func);
 }
 
 
@@ -110,7 +110,7 @@ WRITE8_HANDLER( bowlrama_blitter_w )
 			break;
 
 		default:
-			logerror("PC=%04X Write to unsupported blitter address %02X Data=%02X\n", cpu_get_pc(space->cpu), offset, data);
+			logerror("PC=%04X Write to unsupported blitter address %02X Data=%02X\n", activecpu_get_pc(), offset, data);
 			break;
 	}
 }
@@ -118,7 +118,7 @@ WRITE8_HANDLER( bowlrama_blitter_w )
 
 READ8_HANDLER( bowlrama_blitter_r )
 {
-	UINT8 data = memory_region(space->machine, "gfx1")[blitter_addr];
+	UINT8 data = memory_region(REGION_GFX1)[blitter_addr];
 	UINT8 result = 0;
 
 	switch (offset)
@@ -141,7 +141,7 @@ READ8_HANDLER( bowlrama_blitter_r )
 			break;
 
 		default:
-			logerror("PC=%04X Read from unsupported blitter address %02X\n", cpu_get_pc(space->cpu), offset);
+			logerror("PC=%04X Read from unsupported blitter address %02X\n", activecpu_get_pc(), offset);
 			break;
 	}
 
@@ -175,7 +175,7 @@ VIDEO_UPDATE( capbowl )
 	/* if we're blanked, just fill with black */
 	if (state.blanked)
 	{
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+		fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 		return 0;
 	}
 

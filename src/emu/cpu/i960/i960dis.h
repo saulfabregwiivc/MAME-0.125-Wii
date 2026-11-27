@@ -1,14 +1,15 @@
-#ifndef __I960DIS_H__
-#define __I960DIS_H__
+#ifndef _I960DISASSEMBLER_H
+#define _I960DISASSEMBLER_H
 
-typedef struct _disassemble_t disassemble_t;
-struct _disassemble_t
+typedef struct
 {
 	char		*buffer;	// output buffer
 	unsigned long	IP;
 	unsigned long	IPinc;
 	const UINT8 *oprom;
 	UINT32 disflags;
-};
+} disassemble_t;
 
-#endif /* __I960DIS_H__ */
+char *i960_disassemble(disassemble_t *diss);
+
+#endif // _I960DISASSEMBLER_H

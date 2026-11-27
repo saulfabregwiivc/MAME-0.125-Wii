@@ -46,6 +46,10 @@ Registers:
 
     *1 : when 0 is specified, hardware interrupt is caused(allways return soon)
 
+Hardcoded Values:
+
+    PCM ROM region:     REGION_SOUND1
+
 ***************************************************************************/
 
 #include "sndintrf.h"
@@ -79,14 +83,12 @@ typedef struct {
 	unsigned char	reserve[2];
 } X1_010_CHANNEL;
 
-typedef struct _x1_010_state x1_010_state;
-struct _x1_010_state
+struct x1_010_info
 {
 	/* Variables only used here */
 	int	rate;								// Output sampling rate (Hz)
 	sound_stream *	stream;					// Stream handle
 	int	address;							// address eor data
-	const UINT8 *region;					// region name
 	int	sound_enable;						// sound output enable/disable
 	UINT8	reg[0x2000];				// X1-010 Register & wave form area
 	UINT8	HI_WORD_BUF[0x2000];			// X1-010 16bit access ram check avoidance work
@@ -99,43 +101,33 @@ struct _x1_010_state
 /* mixer tables and internal buffers */
 //static short  *mixer_buffer = NULL;
 
-INLINE x1_010_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_X1_010);
-	return (x1_010_state *)device->token;
-}
-
 
 /*--------------------------------------------------------------
  generate sound to the mix buffer
 --------------------------------------------------------------*/
-static STREAM_UPDATE( seta_update )
+static void seta_update( void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length )
 {
-	x1_010_state *info = (x1_010_state *)param;
+	struct x1_010_info *info = param;
 	X1_010_CHANNEL	*reg;
 	int		ch, i, volL, volR, freq;
 	register INT8	*start, *end, data;
 	register UINT8	*env;
 	register UINT32	smp_offs, smp_step, env_offs, env_step, delta;
-	const UINT8 *snd1 = info->region;
 
 	// mixer buffer zero clear
-	memset( outputs[0], 0, samples*sizeof(*outputs[0]) );
-	memset( outputs[1], 0, samples*sizeof(*outputs[1]) );
+	memset( buffer[0], 0, length*sizeof(*buffer[0]) );
+	memset( buffer[1], 0, length*sizeof(*buffer[1]) );
 
 //  if( info->sound_enable == 0 ) return;
 
 	for( ch = 0; ch < SETA_NUM_CHANNELS; ch++ ) {
 		reg = (X1_010_CHANNEL *)&(info->reg[ch*sizeof(X1_010_CHANNEL)]);
 		if( (reg->status&1) != 0 ) {							// Key On
-			stream_sample_t *bufL = outputs[0];
-			stream_sample_t *bufR = outputs[1];
+			stream_sample_t *bufL = buffer[0];
+			stream_sample_t *bufR = buffer[1];
 			if( (reg->status&2) == 0 ) {						// PCM sampling
-				start    = (INT8 *)(reg->start      *0x1000+snd1);
-				end      = (INT8 *)((0x100-reg->end)*0x1000+snd1);
+				start    = (INT8 *)(reg->start      *0x1000+memory_region(REGION_SOUND1));
+				end      = (INT8 *)((0x100-reg->end)*0x1000+memory_region(REGION_SOUND1));
 				volL     = ((reg->volume>>4)&0xf)*VOL_BASE;
 				volR     = ((reg->volume>>0)&0xf)*VOL_BASE;
 				smp_offs = info->smp_offset[ch];
@@ -148,7 +140,7 @@ static STREAM_UPDATE( seta_update )
 					LOG_SOUND(( "Play sample %p - %p, channel %X volume %d:%d freq %X step %X offset %X\n",
 						start, end, ch, volL, volR, freq, smp_step, smp_offs ));
 				}
-				for( i = 0; i < samples; i++ ) {
+				for( i = 0; i < length; i++ ) {
 					delta = smp_offs>>FREQ_BASE_BITS;
 					// sample ended?
 					if( start+delta >= end ) {
@@ -175,7 +167,7 @@ static STREAM_UPDATE( seta_update )
 					LOG_SOUND(( "Play waveform %X, channel %X volume %X freq %4X step %X offset %X\n",
 						reg->volume, ch, reg->end, freq, smp_step, smp_offs ));
 				}
-				for( i = 0; i < samples; i++ ) {
+				for( i = 0; i < length; i++ ) {
 					int vol;
 					delta = env_offs>>ENV_BASE_BITS;
 	 				// Envelope one shot mode
@@ -201,15 +193,17 @@ static STREAM_UPDATE( seta_update )
 
 
 
-static DEVICE_START( x1_010 )
+static void *x1_010_start(int sndindex, int clock, const void *config)
 {
 	int i;
-	const x1_010_interface *intf = (const x1_010_interface *)device->static_config;
-	x1_010_state *info = get_safe_token(device);
+	const struct x1_010_interface *intf = config;
+	struct x1_010_info *info;
 
-	info->region		= device->region;
-	info->base_clock	= device->clock;
-	info->rate			= device->clock / 1024;
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
+
+	info->base_clock	= clock;
+	info->rate			= clock / 1024;
 	info->address		= intf->adr;
 
 	for( i = 0; i < SETA_NUM_CHANNELS; i++ ) {
@@ -217,16 +211,18 @@ static DEVICE_START( x1_010 )
 		info->env_offset[i] = 0;
 	}
 	/* Print some more debug info */
-	LOG_SOUND(("masterclock = %d rate = %d\n", device->clock, info->rate ));
+	LOG_SOUND(("masterclock = %d rate = %d\n", clock, info->rate ));
 
 	/* get stream channels */
-	info->stream = stream_create(device,0,2,info->rate,info,seta_update);
+	info->stream = stream_create(0,2,info->rate,info,seta_update);
+
+	return info;
 }
 
 
-void seta_sound_enable_w(const device_config *device, int data)
+void seta_sound_enable_w(int data)
 {
-	x1_010_state *info = get_safe_token(device);
+	struct x1_010_info *info = sndti_token(SOUND_X1_010, 0);
 	info->sound_enable = data;
 }
 
@@ -235,9 +231,9 @@ void seta_sound_enable_w(const device_config *device, int data)
 /* Use these for 8 bit CPUs */
 
 
-READ8_DEVICE_HANDLER( seta_sound_r )
+READ8_HANDLER( seta_sound_r )
 {
-	x1_010_state *info = get_safe_token(device);
+	struct x1_010_info *info = sndti_token(SOUND_X1_010, 0);
 	offset ^= info->address;
 	return info->reg[offset];
 }
@@ -245,9 +241,9 @@ READ8_DEVICE_HANDLER( seta_sound_r )
 
 
 
-WRITE8_DEVICE_HANDLER( seta_sound_w )
+WRITE8_HANDLER( seta_sound_w )
 {
-	x1_010_state *info = get_safe_token(device);
+	struct x1_010_info *info = sndti_token(SOUND_X1_010, 0);
 	int channel, reg;
 	offset ^= info->address;
 
@@ -259,7 +255,7 @@ WRITE8_DEVICE_HANDLER( seta_sound_w )
 	 	info->smp_offset[channel] = 0;
 	 	info->env_offset[channel] = 0;
 	}
-	LOG_REGISTER_WRITE(("%s: offset %6X : data %2X\n", cpuexec_describe_context(device->machine), offset, data ));
+	LOG_REGISTER_WRITE(("PC: %06X : offset %6X : data %2X\n", activecpu_get_pc(), offset, data ));
 	info->reg[offset] = data;
 }
 
@@ -268,23 +264,23 @@ WRITE8_DEVICE_HANDLER( seta_sound_w )
 
 /* Use these for 16 bit CPUs */
 
-READ16_DEVICE_HANDLER( seta_sound_word_r )
+READ16_HANDLER( seta_sound_word_r )
 {
-	x1_010_state *info = get_safe_token(device);
+	struct x1_010_info *info = sndti_token(SOUND_X1_010, 0);
 	UINT16	ret;
 
 	ret = info->HI_WORD_BUF[offset]<<8;
-	ret += (seta_sound_r( device, offset )&0xff);
-	LOG_REGISTER_READ(( "%s: Read X1-010 Offset:%04X Data:%04X\n", cpuexec_describe_context(device->machine), offset, ret ));
+	ret += (seta_sound_r( machine, offset )&0xff);
+	LOG_REGISTER_READ(( "Read X1-010 PC:%06X Offset:%04X Data:%04X\n", activecpu_get_pc(), offset, ret ));
 	return ret;
 }
 
-WRITE16_DEVICE_HANDLER( seta_sound_word_w )
+WRITE16_HANDLER( seta_sound_word_w )
 {
-	x1_010_state *info = get_safe_token(device);
+	struct x1_010_info *info = sndti_token(SOUND_X1_010, 0);
 	info->HI_WORD_BUF[offset] = (data>>8)&0xff;
-	seta_sound_w( device, offset, data&0xff );
-	LOG_REGISTER_WRITE(( "%s: Write X1-010 Offset:%04X Data:%04X\n", cpuexec_describe_context(device->machine), offset, data ));
+	seta_sound_w( machine, offset, data&0xff );
+	LOG_REGISTER_WRITE(( "Write X1-010 PC:%06X Offset:%04X Data:%04X\n", activecpu_get_pc(), offset, data ));
 }
 
 
@@ -293,24 +289,33 @@ WRITE16_DEVICE_HANDLER( seta_sound_word_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( x1_010 )
+static void x1_010_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void x1_010_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(x1_010_state); 			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( x1_010 );			break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = x1_010_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = x1_010_start;				break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "X1-010");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Seta custom");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "X1-010";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Seta custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

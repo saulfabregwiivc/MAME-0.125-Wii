@@ -132,13 +132,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		if (x >= 0x180)		x -= 0x200;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0], code,color, flipx,flipy, x,y,0);
+		drawgfx(bitmap,machine->gfx[0], code,color, flipx,flipy, x,y, cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
 VIDEO_UPDATE( fantland )
 {
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 	draw_sprites(screen->machine,bitmap,cliprect);
 
 	return 0;

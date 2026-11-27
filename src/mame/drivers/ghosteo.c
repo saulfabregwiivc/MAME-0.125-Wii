@@ -52,7 +52,6 @@ Hopper, Ticket Counter, Prize System (Option)
 */
 
 #include "driver.h"
-#include "cpu/arm7/arm7.h"
 #include "cpu/arm7/arm7core.h"
 
 static UINT32 *system_memory;
@@ -78,7 +77,7 @@ static struct lcd_config
 
 static READ32_HANDLER( r1 )
 {
-//  int pc = cpu_get_pc(space->cpu);
+//  int pc = activecpu_get_pc();
 //  if(pc != 0x9a0 && pc != 0x7b4) printf("r1 @ %X\n",pc);
 
 	return 1;
@@ -86,8 +85,8 @@ static READ32_HANDLER( r1 )
 
 static READ32_HANDLER( r2 )
 {
-//  int pc = cpu_get_pc(space->cpu);
-//  if(pc != 0xd64 && pc != 0xd3c )printf("r2 @ %X\n",pc);
+//  int pc = activecpu_get_pc();
+//  if(pc != 0xd64 && pc != 0xd3c ) printf("r2 @ %X\n",pc);
 
 	return 2;
 }
@@ -99,13 +98,23 @@ static int flash_addr_step = 0;
 
 static WRITE32_HANDLER( flash_reg_w )
 {
+	static int old[3];
+
 	COMBINE_DATA(&flash_regs[offset]);
+
+
+	if(old[offset] != flash_regs[offset])
+	{
+		old[offset] = flash_regs[offset];
+
+//      printf("reg %d) %02X\n",offset,old[offset] = flash_regs[offset]);
+//      logerror("reg %d) %02X\n",offset,old[offset] = flash_regs[offset]);
+	}
 
 	switch(offset)
 	{
 	case 0:
-		//if((flash_regs[offset] & 0xff) != 0x60)
-		//  printf("%08x\n",flash_regs[offset]);
+
 		break;
 	case 1:
 		break;
@@ -138,21 +147,16 @@ static READ32_HANDLER( flash_reg_r )
 
 static READ32_HANDLER( flash_r )
 {
-	UINT8 *flash = (UINT8 *)memory_region(space->machine, "user1");
+	UINT8 *flash = (UINT8 *)memory_region(REGION_USER1);
 	UINT8 value = flash[flash_addr];
-	flash_addr = (flash_addr + 1) % memory_region_length(space->machine, "user1");
+	flash_addr = (flash_addr + 1) % memory_region_length(REGION_USER1);
 	return value;
 }
 
 static READ32_HANDLER( flash_ecc_r )
 {
-	//TODO
 
-	if((flash_addr & 0x0fff) == 0)
-	{
-		//printf("%08x\n",flash_addr);
-		return 1;
-	}
+	//TODO
 
 	return 0;
 }
@@ -212,7 +216,7 @@ static READ32_HANDLER( lcd_control_r )
 	{
 		case 0x00/4:
 		{
-			int line_val = video_screen_get_vpos(space->machine->primary_screen) & 0x3ff;
+			int line_val = video_screen_get_vpos(machine->primary_screen) & 0x3ff;
 			return (lcd_control[offset] & ~(0x3ff << 18)) | ((lcd.line_val - line_val) << 18);
 		}
 
@@ -241,7 +245,7 @@ static WRITE32_HANDLER( lcd_control_w )
 	{
 		case 0x00/4:
 		{
-			int line_val = video_screen_get_vpos(space->machine->primary_screen) & 0x3ff;
+			int line_val = video_screen_get_vpos(machine->primary_screen) & 0x3ff;
 			int bpp_mode = (lcd_control[offset] & 0x1e) >> 1;
 			int screen_type = (lcd_control[offset] & 0x60) >> 5;
 
@@ -288,8 +292,8 @@ static WRITE32_HANDLER( lcd_control_w )
 
 		case 0x14/4:
 		{
-			UINT32 lcd_bank = (lcd_control[offset] >> 21) & 0x1ff;
-			UINT32 lcd_base_u = (lcd_control[offset] >> 0) & 0x1fffff;
+			int lcd_bank = (lcd_control[offset] >> 21) & 0x1ff;
+			int lcd_base_u = (lcd_control[offset] >> 0) & 0x1fffff;
 
 			lcd.lcd_bank = lcd_bank;
 			lcd.lcd_base_u = lcd_base_u;
@@ -299,11 +303,9 @@ static WRITE32_HANDLER( lcd_control_w )
 
 		case 0x18/4:
 		{
-			UINT32 lcd_base_sel = (lcd_control[offset] >> 0) & 0x1fffff;
+			int lcd_base_sel = (lcd_control[offset] >> 0) & 0x1fffff;
 
 			lcd.lcd_base_sel = lcd_base_sel;
-
-			//popmessage("%08x",lcd.lcd_base_sel);
 
 			break;
 		}
@@ -324,11 +326,8 @@ static WRITE32_HANDLER( lcd_control_w )
 
 static READ32_HANDLER( io_port_r )
 {
-//  printf("%08x\n",offset*4);
-
 	switch(offset)
 	{
-
 		case 0x64/4:
 		{
 			static int input = 0;
@@ -350,14 +349,13 @@ static READ32_HANDLER( io_port_r )
 static WRITE32_HANDLER( io_port_w )
 {
 	COMBINE_DATA(&io_port[offset]);
-//  printf("[%08x] <- %08x\n",offset*4,data);
 }
 
 
 static ADDRESS_MAP_START( bballoon_map, ADDRESS_SPACE_PROGRAM, 32 )
-	AM_RANGE(0x00000000, 0x00000fff) AM_ROM AM_REGION("user1", 0)
+	AM_RANGE(0x00000000, 0x00000fff) AM_ROM AM_REGION(REGION_USER1, 0)
 	AM_RANGE(0x30000000, 0x31ffffff) AM_RAM AM_BASE(&system_memory)
-	AM_RANGE(0x40000000, 0x40000fff) AM_ROM AM_REGION("user1", 0) // mirror? seems so
+	AM_RANGE(0x40000000, 0x40000fff) AM_ROM AM_REGION(REGION_USER1, 0) // mirror? seems so
 	AM_RANGE(0x48000000, 0x48000033) AM_RAM // memory controller
 
 	AM_RANGE(0x4d000000, 0x4d00001f) AM_READWRITE(lcd_control_r,lcd_control_w) AM_BASE(&lcd_control)
@@ -388,19 +386,19 @@ static VIDEO_START( bballoon )
 static int b=0;
 static VIDEO_UPDATE( bballoon )
 {
-	if(input_code_pressed_once(screen->machine, KEYCODE_Q))
+	if(input_code_pressed_once(KEYCODE_Q))
 	{
 		irq_en ^= 1;
 		printf("en = %d\n",irq_en);
 	}
 
-	if(input_code_pressed(screen->machine, KEYCODE_W))
+	if(input_code_pressed_once(KEYCODE_W))
 	{
 
 		printf("b = %d\n",++b);
 	}
 
-	if(input_code_pressed(screen->machine, KEYCODE_E))
+	if(input_code_pressed_once(KEYCODE_E))
 	{
 
 		printf("b = %d\n",--b);
@@ -419,29 +417,21 @@ static VIDEO_UPDATE( bballoon )
 
 		int start_addr = (lcd.lcd_bank << 22) - 0x30000000;
 
-		//popmessage("%08x %08x %08x",lcd.lcd_bank,lcd.lcd_base_sel,lcd.lcd_base_u);
-
 		if(start_addr > 0x1ffffff)
 			printf("max = %X\n",start_addr);
 		else
 		{
-			UINT32* videoram = system_memory + start_addr/4 + lcd.lcd_base_u/4;
+			//printf("addr = %X\n",start_addr + lcd.lcd_base_u);
+
+			UINT32* videoram = system_memory + start_addr/4 + lcd.lcd_base_u/4 + 0x10000*b;
 			int x,y,count;
 
-			//popmessage("%08x %08x %d",lcd.lcd_base_u,lcd.lcd_base_sel,test);
+			// probably wrong...
 
-			/*temp until I understand...*/
-			switch(lcd.lcd_base_sel)
+			count = 0;
+			for (y=0;y <= cliprect->max_y;y++)
 			{
-				case 0x1aac00: count = -81920; break;
-				case 0x192c00: count = -57344; break;
-				default: count = 0;
-			}
-			//count = test;//lcd.lcd_base_sel/4;
-
-			for (y=0;y <= 600;y++)
-			{
-				for (x=0;x < 400;x++)
+				for (x=0;x <= cliprect->max_x/2;x+=2)
 				{
 					UINT32 color;
 					UINT32 b;
@@ -451,22 +441,24 @@ static VIDEO_UPDATE( bballoon )
 					color = (videoram[count] >> 16) & 0xffff;
 
 					b = (color & 0x001f) << 3;
-					g = (color & 0x07e0) >> 3;
-					r = (color & 0xf800) >> 8;
-					if(((x*2)+1)<cliprect->max_x && y<cliprect->max_y)
-					*BITMAP_ADDR32(bitmap, y, x*2+1) = b | (g<<8) | (r<<16);
+					g = (color & 0x07e0) >> 2;
+					r = (color & 0xf800) >> 6;
+
+					*BITMAP_ADDR32(bitmap, y, x*2+0) = b | (g<<8) | (r<<16);
 
 					color = videoram[count] & 0xffff;
 
 					b = (color & 0x001f) << 3;
-					g = (color & 0x07e0) >> 3;
-					r = (color & 0xf800) >> 8;
-					if(((x*2)+0)<cliprect->max_x && y<cliprect->max_y)
-					*BITMAP_ADDR32(bitmap, y, x*2+0) = b | (g<<8) | (r<<16);
+					g = (color & 0x07e0) >> 2;
+					r = (color & 0xf800) >> 6;
+
+					*BITMAP_ADDR32(bitmap, y, x*2+1) = b | (g<<8) | (r<<16);
 
 					count++;
 				}
 			}
+
+
 		}
 
 	}
@@ -481,28 +473,26 @@ static VIDEO_UPDATE( bballoon )
 static INTERRUPT_GEN( bballoon_interrupt )
 {
 	if(irq_en)
-	cpu_set_input_line(device, ARM7_IRQ_LINE, HOLD_LINE);
-	//cpu_set_input_line(device, ARM7_FIRQ_LINE, HOLD_LINE);
+		cpunum_set_input_line(machine, 0, ARM7_IRQ_LINE, PULSE_LINE);
+		//cpunum_set_input_line(machine, 0, ARM7_FIRQ_LINE, PULSE_LINE);
 
-//  irq_en = 0;
+	irq_en = 0;
 }
 
 static MACHINE_DRIVER_START( bballoon )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", ARM7, 24000000)
-	MDRV_CPU_PROGRAM_MAP(bballoon_map)
-	MDRV_CPU_VBLANK_INT("screen", bballoon_interrupt)
+	MDRV_CPU_ADD(ARM7, 24000000)
+	MDRV_CPU_PROGRAM_MAP(bballoon_map,0)
+	MDRV_CPU_VBLANK_INT("main", bballoon_interrupt)
 
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
-	MDRV_SCREEN_SIZE(320, 256)
-	MDRV_SCREEN_VISIBLE_AREA(0, 320-1, 0, 256-1)
-//  MDRV_SCREEN_SIZE(1024, 1024)
-//  MDRV_SCREEN_VISIBLE_AREA(0, 1023, 0, 1023)
+	MDRV_SCREEN_SIZE(1024, 1024)
+	MDRV_SCREEN_VISIBLE_AREA(0, 319, 0, 239)
 
 	MDRV_PALETTE_LENGTH(256)
 
@@ -548,33 +538,23 @@ Notes:
       U16        - 27C801 8MBit EPROM
       U20        - 29F040 EEPROM
       IC42S16800 - ISSI IC42S16800 4(2)M x 8(16) Bits x 4 Banks (128MBit) SDRAM
-
-      QS1000     - QDSP QS1000 AdMOS 9638R, Wavetable Audio chip, clock input of 24.000MHz (QFP100)
-                   see http://www.hwass.co.kr/product.htm for more info on QS100x chips.
-      QS1001A    - QDSP QS1001A 512k x8 MaskROM (SOP32)
-
-      qs1001a.u17 was not dumped from this PCB, but is a standard sample rom found on many Eolith games
-                  see eolith.c and vegaeo.c drivers
 */
 
 ROM_START( bballoon )
-	ROM_REGION( 0x2000000, "user1", 0 ) /* ARM 32 bit code */
+	ROM_REGION( 0x2000000, REGION_USER1, 0 ) /* ARM 32 bit code */
 	ROM_LOAD( "flash.u1",     0x000000, 0x2000000, CRC(73285634) SHA1(4d0210c1bebdf3113a99978ffbcd77d6ee854168) )
 
 	// banked every 0x10000 bytes ?
-	ROM_REGION( 0x080000, "user2", 0 )
+	ROM_REGION( 0x080000, REGION_USER2, 0 )
 	ROM_LOAD( "b2.u20",       0x000000, 0x080000, CRC(0a12334c) SHA1(535b5b34f28435517218100d70147d87809f485a) )
 
-	ROM_REGION( 0x100000, "sfx", 0 ) /* QDSP samples (SFX) */
+	ROM_REGION( 0x100000, REGION_SOUND2, 0 ) // sound wave
 	ROM_LOAD( "b1.u16",       0x000000, 0x100000, CRC(c42c1c85) SHA1(e1f49d556ffd6bc27142a7784c3bb8e37999857d) )
-
-	ROM_REGION( 0x080000, "wavetable", 0 ) /* QDSP wavetable rom */
-	ROM_LOAD( "qs1001a.u17",  0x000000, 0x80000, CRC(d13c6407) SHA1(57b14f97c7d4f9b5d9745d3571a0b7115fbe3176) )
 ROM_END
 
 static DRIVER_INIT( bballoon )
 {
-	UINT8 *flash = (UINT8 *)memory_region(machine, "user1");
+	UINT8 *flash = (UINT8 *)memory_region(REGION_USER1);
 
 	// nop flash ECC checks
 

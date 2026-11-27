@@ -167,27 +167,27 @@ static void video_start_cyberbal_common(running_machine* machine, int screens)
 	atarimo_1_slipram = &current_slip[1];
 
 	/* initialize the playfield */
-	atarigen_playfield_tilemap = tilemap_create(machine, get_playfield_tile_info, tilemap_scan_rows,  16,8, 64,64);
+	atarigen_playfield_tilemap = tilemap_create(get_playfield_tile_info, tilemap_scan_rows,  16,8, 64,64);
 
 	/* initialize the motion objects */
 	atarimo_init(machine, 0, &mo0desc);
 
 	/* initialize the alphanumerics */
-	atarigen_alpha_tilemap = tilemap_create(machine, get_alpha_tile_info, tilemap_scan_rows,  16,8, 64,32);
+	atarigen_alpha_tilemap = tilemap_create(get_alpha_tile_info, tilemap_scan_rows,  16,8, 64,32);
 	tilemap_set_transparent_pen(atarigen_alpha_tilemap, 0);
 
 	/* allocate the second screen if necessary */
 	if (screens == 2)
 	{
 		/* initialize the playfield */
-		atarigen_playfield2_tilemap = tilemap_create(machine, get_playfield2_tile_info, tilemap_scan_rows,  16,8, 64,64);
+		atarigen_playfield2_tilemap = tilemap_create(get_playfield2_tile_info, tilemap_scan_rows,  16,8, 64,64);
 		tilemap_set_scrollx(atarigen_playfield2_tilemap, 0, 0);
 
 		/* initialize the motion objects */
 		atarimo_init(machine, 1, &mo1desc);
 
 		/* initialize the alphanumerics */
-		atarigen_alpha2_tilemap = tilemap_create(machine, get_alpha2_tile_info, tilemap_scan_rows,  16,8, 64,32);
+		atarigen_alpha2_tilemap = tilemap_create(get_alpha2_tile_info, tilemap_scan_rows,  16,8, 64,32);
 		tilemap_set_scrollx(atarigen_alpha2_tilemap, 0, 0);
 		tilemap_set_transparent_pen(atarigen_alpha2_tilemap, 0);
 	}
@@ -246,7 +246,7 @@ INLINE void set_palette_entry(running_machine *machine, int entry, UINT16 value)
 WRITE16_HANDLER( cyberbal_paletteram_0_w )
 {
 	COMBINE_DATA(&cyberbal_paletteram_0[offset]);
-	set_palette_entry(space->machine, offset, cyberbal_paletteram_0[offset]);
+	set_palette_entry(machine, offset, cyberbal_paletteram_0[offset]);
 }
 
 READ16_HANDLER( cyberbal_paletteram_0_r )
@@ -258,7 +258,7 @@ READ16_HANDLER( cyberbal_paletteram_0_r )
 WRITE16_HANDLER( cyberbal_paletteram_1_w )
 {
 	COMBINE_DATA(&cyberbal_paletteram_1[offset]);
-	set_palette_entry(space->machine, offset + 0x800, cyberbal_paletteram_1[offset]);
+	set_palette_entry(machine, offset + 0x800, cyberbal_paletteram_1[offset]);
 }
 
 READ16_HANDLER( cyberbal_paletteram_1_r )
@@ -354,9 +354,9 @@ static void update_one_screen(const device_config *screen, bitmap_t *bitmap, con
 	rectangle *visarea = (rectangle *)video_screen_get_visible_area(screen);
 
 	/* for 2p games, the left screen is the main screen */
-	const device_config *left_screen = devtag_get_device(screen->machine, "lscreen");
+	const device_config *left_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "left");
 	if (left_screen == NULL)
-		left_screen = devtag_get_device(screen->machine, "screen");
+		left_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "main");
 
 	/* draw the playfield */
 	tilemap_draw(bitmap, cliprect, (screen == left_screen) ? atarigen_playfield_tilemap : atarigen_playfield2_tilemap, 0, 0);

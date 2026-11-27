@@ -5,24 +5,30 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/nemesis.h"
 
+UINT16 *nemesis_videoram1b;
+UINT16 *nemesis_videoram2b;
+UINT16 *nemesis_videoram1f;
+UINT16 *nemesis_videoram2f;
 
-UINT16 *nemesis_videoram1;
-UINT16 *nemesis_videoram2;
-UINT16 *nemesis_colorram1;
-UINT16 *nemesis_colorram2;
 UINT16 *nemesis_characterram;
 size_t nemesis_characterram_size;
-UINT16 *nemesis_xscroll1, *nemesis_xscroll2;
-UINT16 *nemesis_yscroll1, *nemesis_yscroll2;
+UINT16 *nemesis_xscroll1,*nemesis_xscroll2,*nemesis_yscroll;
+UINT16 *nemesis_yscroll1,*nemesis_yscroll2;
 
 static int spriteram_words;
 static int tilemap_flip;
 static int flipscreen;
-static UINT8 irq_port_last;
 
 static tilemap *background, *foreground;
+
+static UINT8 *blank_characterdata; /* pseudo character */
+
+/* gfxram dirty flags */
+
+/* we should be able to draw sprite gfx directly without caching to GfxElements */
+
+static UINT8 *sprite_dirty[8];
 
 static const struct
 {
@@ -36,86 +42,62 @@ sprite_data[8] =
 	{  8,  8, 0 }, { 16,  8, 6 }, {  8, 16, 3 }, { 16, 16, 1 }
 };
 
-static UINT8 blank_tile[8*8];
-
-
 static TILE_GET_INFO( get_bg_tile_info )
 {
-	int code,color,flags,mask,layer;
-
-	code = nemesis_videoram2[tile_index];
-	color = nemesis_colorram2[tile_index];
+	int code,color,flags;
+	code = nemesis_videoram1f[tile_index];
+	color = nemesis_videoram2f[tile_index];
 	flags = 0;
-
-	if (color & 0x80) flags |= TILE_FLIPX;
-	if (code & 0x0800) flags |= TILE_FLIPY;
+	if ( color & 0x80)  flags |= TILE_FLIPX;
+	if ( code & 0x0800) flags |= TILE_FLIPY;
 	if ((~code & 0x2000) || ((code & 0xc000) == 0x4000))
-		 flags |= TILE_FORCE_LAYER0;		/* no transparency */
+		 flags |= TILE_FORCE_LAYER0;
 	if (code & 0xf800) {
-		SET_TILE_INFO( 0, code & 0x7ff, color & 0x7f, flags );
+		SET_TILE_INFO( 0, code&0x7ff, color&0x7f, flags );
 	} else {
-		SET_TILE_INFO( 0, 0, 0x00, 0 );
-		tileinfo->pen_data = blank_tile;
+		SET_TILE_INFO( 0, 0x800, 0x00, 0 );
 	}
-
-	mask = (code & 0x1000) >> 12;
-	layer = (code & 0x4000) >> 14;
-	if (mask && !layer)
-		layer = 1;
-
-	tileinfo->category = mask | (layer << 1);
+	tileinfo->category = (code & 0x1000)>>12;
 }
 
 static TILE_GET_INFO( get_fg_tile_info )
 {
-	int code,color,flags,mask,layer;
-
-	code = nemesis_videoram1[tile_index];
-	color = nemesis_colorram1[tile_index];
+	int code,color,flags;
+	code = nemesis_videoram1b[tile_index];
+	color = nemesis_videoram2b[tile_index];
 	flags = 0;
-
-	if (color & 0x80) flags |= TILE_FLIPX;
-	if (code & 0x0800) flags |= TILE_FLIPY;
+	if ( color & 0x80)  flags |= TILE_FLIPX;
+	if ( code & 0x0800) flags |= TILE_FLIPY;
 	if ((~code & 0x2000) || ((code & 0xc000) == 0x4000))
-		 flags |= TILE_FORCE_LAYER0;		/* no transparency */
+		 flags |= TILE_FORCE_LAYER0;
 	if (code & 0xf800) {
-		SET_TILE_INFO( 0, code & 0x7ff, color & 0x7f, flags );
+		SET_TILE_INFO( 0, code&0x7ff, color&0x7f, flags );
 	} else {
-		SET_TILE_INFO( 0, 0, 0x00, 0 );
-		tileinfo->pen_data = blank_tile;
+		SET_TILE_INFO( 0, 0x800, 0x00, 0 );
 	}
-
-	mask = (code & 0x1000) >> 12;
-	layer = (code & 0x4000) >> 14;
-	if (mask && !layer)
-		layer = 1;
-
-	tileinfo->category = mask | (layer << 1);
+	tileinfo->category = (code & 0x1000)>>12;
 }
 
-
-WRITE16_HANDLER( nemesis_gfx_flipx_word_w )
+WRITE16_HANDLER( nemesis_gfx_flipx_w )
 {
 	if (ACCESSING_BITS_0_7)
 	{
 		flipscreen = data & 0x01;
-
-		if (data & 0x01)
+		if (flipscreen)
 			tilemap_flip |= TILEMAP_FLIPX;
 		else
 			tilemap_flip &= ~TILEMAP_FLIPX;
 
-		tilemap_set_flip_all(space->machine, tilemap_flip);
+		tilemap_set_flip(ALL_TILEMAPS, tilemap_flip);
 	}
-
-	if (ACCESSING_BITS_8_15)
+	else
 	{
-		if (data & 0x0100)
-			cputag_set_input_line_and_vector(space->machine, "audiocpu", 0, HOLD_LINE, 0xff);
+		if (data & 0x100)
+			cpunum_set_input_line_and_vector(machine, 1, 0, HOLD_LINE, 0xff);
 	}
 }
 
-WRITE16_HANDLER( nemesis_gfx_flipy_word_w )
+WRITE16_HANDLER( nemesis_gfx_flipy_w )
 {
 	if (ACCESSING_BITS_0_7)
 	{
@@ -124,49 +106,9 @@ WRITE16_HANDLER( nemesis_gfx_flipy_word_w )
 		else
 			tilemap_flip &= ~TILEMAP_FLIPY;
 
-		tilemap_set_flip_all(space->machine, tilemap_flip);
+		tilemap_set_flip(ALL_TILEMAPS, tilemap_flip);
 	}
 }
-
-
-WRITE16_HANDLER( salamand_control_port_word_w )
-{
-	if (ACCESSING_BITS_0_7)
-	{
-		UINT8 accessing_bits = data ^ irq_port_last;
-
-		nemesis_irq_on = data & 0x01;
-		nemesis_irq2_on = data & 0x02;
-		flipscreen = data & 0x04;
-
-		if (data & 0x04)
-			tilemap_flip |= TILEMAP_FLIPX;
-		else
-			tilemap_flip &= ~TILEMAP_FLIPX;
-
-		if (data & 0x08)
-			tilemap_flip |= TILEMAP_FLIPY;
-		else
-			tilemap_flip &= ~TILEMAP_FLIPY;
-
-		if (accessing_bits & 0x0c)
-			tilemap_set_flip_all(space->machine, tilemap_flip);
-
-		irq_port_last = data;
-	}
-
-	if (ACCESSING_BITS_8_15)
-	{
-		coin_lockout_w(0, data & 0x0200);
-		coin_lockout_w(1, data & 0x0400);
-
-		if (data & 0x0800)
-			cputag_set_input_line(space->machine, "audiocpu", 0, HOLD_LINE);
-
-		hcrash_selected_ip = (~data & 0x1000) >> 12;		/* citybomb steering & accel */
-	}
-}
-
 
 WRITE16_HANDLER( nemesis_palette_word_w )
 {
@@ -193,23 +135,20 @@ WRITE16_HANDLER( nemesis_palette_word_w )
 	bit4=(data >>  3)&1;
 	bit5=(data >>  4)&1;
 	r = MULTIPLIER;
-	r = pow (r/255.0, 2)*255;
 	bit1=(data >>  5)&1;
 	bit2=(data >>  6)&1;
 	bit3=(data >>  7)&1;
 	bit4=(data >>  8)&1;
 	bit5=(data >>  9)&1;
 	g = MULTIPLIER;
-	g = pow (g/255.0, 2)*255;
 	bit1=(data >>  10)&1;
 	bit2=(data >>  11)&1;
 	bit3=(data >>  12)&1;
 	bit4=(data >>  13)&1;
 	bit5=(data >>  14)&1;
 	b = MULTIPLIER;
-	b = pow (b/255.0, 2)*255;
 
-	palette_set_color(space->machine,offset,MAKE_RGB(r,g,b));
+	palette_set_color(machine,offset,MAKE_RGB(r,g,b));
 }
 
 WRITE16_HANDLER( salamander_palette_word_w )
@@ -218,32 +157,29 @@ WRITE16_HANDLER( salamander_palette_word_w )
 	offset &= ~1;
 
 	data = ((paletteram16[offset] << 8) & 0xff00) | (paletteram16[offset+1] & 0xff);
-	palette_set_color_rgb(space->machine,offset / 2,pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
+	palette_set_color_rgb(machine,offset / 2,pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
 }
 
-
-WRITE16_HANDLER( nemesis_videoram1_word_w )
+WRITE16_HANDLER( nemesis_videoram1b_word_w )
 {
-	COMBINE_DATA(nemesis_videoram1 + offset);
-	tilemap_mark_tile_dirty( foreground, offset );
+	COMBINE_DATA(nemesis_videoram1b + offset);
+	tilemap_mark_tile_dirty( foreground,offset );
+}
+WRITE16_HANDLER( nemesis_videoram1f_word_w )
+{
+	COMBINE_DATA(nemesis_videoram1f + offset);
+	tilemap_mark_tile_dirty( background,offset );
 }
 
-WRITE16_HANDLER( nemesis_videoram2_word_w )
+WRITE16_HANDLER( nemesis_videoram2b_word_w )
 {
-	COMBINE_DATA(nemesis_videoram2 + offset);
-	tilemap_mark_tile_dirty( background, offset );
+	COMBINE_DATA(nemesis_videoram2b + offset);
+	tilemap_mark_tile_dirty( foreground,offset );
 }
-
-WRITE16_HANDLER( nemesis_colorram1_word_w )
+WRITE16_HANDLER( nemesis_videoram2f_word_w )
 {
-	COMBINE_DATA(nemesis_colorram1 + offset);
-	tilemap_mark_tile_dirty( foreground, offset );
-}
-
-WRITE16_HANDLER( nemesis_colorram2_word_w )
-{
-	COMBINE_DATA(nemesis_colorram2 + offset);
-	tilemap_mark_tile_dirty( background, offset );
+	COMBINE_DATA(nemesis_videoram2f + offset);
+	tilemap_mark_tile_dirty( background,offset );
 }
 
 
@@ -261,39 +197,22 @@ WRITE16_HANDLER( nemesis_characterram_word_w )
 		{
 			int w = sprite_data[i].width;
 			int h = sprite_data[i].height;
-			gfx_element_mark_dirty(space->machine->gfx[sprite_data[i].char_type], offset * 4 / (w * h));
+			sprite_dirty[i][offset * 4 / (w * h)] = 1;
 		}
 	}
-}
-
-
-static STATE_POSTLOAD( nemesis_postload )
-{
-	int i,offs;
-
-	for (offs=0; offs<nemesis_characterram_size; offs++)
-	{
-		for (i=0; i<8; i++)
-		{
-			int w = sprite_data[i].width;
-			int h = sprite_data[i].height;
-			gfx_element_mark_dirty(machine->gfx[sprite_data[i].char_type], offs * 4 / (w * h));
-		}
-	}
-	tilemap_mark_all_tiles_dirty(background);
-	tilemap_mark_all_tiles_dirty(foreground);
 }
 
 
 /* claim a palette dirty array */
 VIDEO_START( nemesis )
 {
+	int i;
 	spriteram_words = spriteram_size / 2;
 
-	background = tilemap_create(machine,
+	background = tilemap_create(
 		get_bg_tile_info, tilemap_scan_rows,  8,8, 64,32 );
 
-	foreground = tilemap_create(machine,
+	foreground = tilemap_create(
 		get_fg_tile_info, tilemap_scan_rows,  8,8, 64,32 );
 
 	tilemap_set_transparent_pen( background, 0 );
@@ -301,29 +220,25 @@ VIDEO_START( nemesis )
 	tilemap_set_scroll_rows( background, 256 );
 	tilemap_set_scroll_rows( foreground, 256 );
 
-	memset(nemesis_characterram, 0, nemesis_characterram_size);
+	for (i=0; i<8; i++)
+	{
+		int w = sprite_data[i].width;
+		int h = sprite_data[i].height;
+		int size = 0x20000 / (w * h);
+		sprite_dirty[i] = auto_malloc(size);
+		memset(sprite_dirty[i], 1, size);
+	}
 
-	gfx_element_set_source(machine->gfx[0], (UINT8 *)nemesis_characterram);
-	gfx_element_set_source(machine->gfx[1], (UINT8 *)nemesis_characterram);
-	gfx_element_set_source(machine->gfx[2], (UINT8 *)nemesis_characterram);
-	gfx_element_set_source(machine->gfx[3], (UINT8 *)nemesis_characterram);
-	gfx_element_set_source(machine->gfx[4], (UINT8 *)nemesis_characterram);
-	gfx_element_set_source(machine->gfx[5], (UINT8 *)nemesis_characterram);
-	gfx_element_set_source(machine->gfx[6], (UINT8 *)nemesis_characterram);
-	gfx_element_set_source(machine->gfx[7], (UINT8 *)nemesis_characterram);
+	memset(nemesis_characterram,0,nemesis_characterram_size);
+
+
+	blank_characterdata = auto_malloc(32*8/8*(2048+1));
+	memset(blank_characterdata,0x00,32*8/8*(2048+1));
+	decodechar(machine->gfx[0],0x800,(UINT8 *)blank_characterdata);
 
 	flipscreen = 0;
 	tilemap_flip = 0;
-	irq_port_last = 0;
-
-	/* Set up save state */
-	state_save_register_global(machine, spriteram_words);
-	state_save_register_global(machine, tilemap_flip);
-	state_save_register_global(machine, flipscreen);
-	state_save_register_global(machine, irq_port_last);
-	state_save_register_postload(machine, nemesis_postload, NULL);
 }
-
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
 {
@@ -369,12 +284,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 			if (zoom != 0xFF || code!=0)
 			{
-				size = spriteram16[adress+1];
-				zoom += (size & 0xc0) << 2;
+				size=spriteram16[adress+1];
+				zoom+=(size&0xc0)<<2;
 
-				sx = spriteram16[adress+5] & 0xff;
-				sy = spriteram16[adress+6] & 0xff;
-				if (spriteram16[adress+4] & 0x01)
+				sx = spriteram16[adress+5]&0xff;
+				sy = spriteram16[adress+6]&0xff;
+				if(spriteram16[adress+4]&1)
 					sx-=0x100;	/* fixes left side clip */
 				color = (spriteram16[adress+4] & 0x1e) >> 1;
 				flipx = spriteram16[adress+1] & 0x01;
@@ -388,7 +303,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 				if( zoom )
 				{
-					zoom = ((1<<16) * 0x80 / zoom) + 0x02ab;
+					zoom = ((1<<16)*0x80/zoom) + 0x02ab;
 					if (flipscreen)
 					{
 						sx = 256 - ((zoom * w) >> 16) - sx;
@@ -396,13 +311,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 						flipx = !flipx;
 						flipy = !flipy;
 					}
-					pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[char_type],
+					pdrawgfxzoom(bitmap,machine->gfx[char_type],
 						code,
 						color,
 						flipx,flipy,
 						sx,sy,
+						cliprect,TRANSPARENCY_PEN,0,
 						zoom,zoom,
-						machine->priority_bitmap,0xffcc,0 );
+						0xfff0 );
 				}
 			} /* if sprite */
 		} /* for loop */
@@ -411,13 +327,96 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 /******************************************************************************/
 
+static void update_gfx(running_machine *machine)
+{
+	int offs,code;
+	int bAnyDirty;
+
+	bAnyDirty = 0;
+	for (offs = spriteram_words - 1;offs >= 0;offs --)
+	{
+		if (sprite_dirty[4][offs])
+		{
+			decodechar(machine->gfx[0],offs,(UINT8 *)nemesis_characterram);
+			bAnyDirty = 1;
+			sprite_dirty[4][offs] = 0;
+		}
+	}
+	if( bAnyDirty )
+	{
+		tilemap_mark_all_tiles_dirty( background );
+		tilemap_mark_all_tiles_dirty( foreground );
+	}
+
+	for (offs = 0;offs < spriteram_words;offs += 8)
+	{
+		int char_type;
+		int zoom;
+
+		zoom = spriteram16[offs+2] & 0xff;
+		if (!(spriteram16[offs+2] & 0xff00) && ((spriteram16[offs+3] & 0xff00) != 0xff00))
+			code = spriteram16[offs+3] + ((spriteram16[offs+4] & 0xc0) << 2);
+		else
+			code = (spriteram16[offs+3] & 0xff) + ((spriteram16[offs+4] & 0xc0) << 2);
+
+		if (zoom != 0xFF || code!=0)
+		{
+			int size = spriteram16[offs+1];
+			int idx = (size >> 3) & 7;
+			int w, h;
+
+			w = sprite_data[idx].width;
+			h = sprite_data[idx].height;
+			code = code * 8 * 16 / (w * h);
+			char_type = sprite_data[idx].char_type;
+			if (sprite_dirty[idx][code] == 1)
+			{
+				decodechar(machine->gfx[char_type],code,(UINT8 *)nemesis_characterram);
+				sprite_dirty[idx][code] = 0;
+			}
+		}
+	}
+}
+
+/******************************************************************************/
+
 VIDEO_UPDATE( nemesis )
+{
+	int offs;
+
+	update_gfx(screen->machine);
+
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);
+
+	tilemap_set_scrolly( background, 0, (nemesis_yscroll[0x180] & 0xff) );
+
+	for (offs = 0;offs < 256;offs++)
+	{
+		tilemap_set_scrollx( background, offs,
+			(nemesis_xscroll2[offs] & 0xff) + ((nemesis_xscroll2[0x100 + offs] & 0x01) << 8) - (flipscreen ? 0x107 : 0) );
+		tilemap_set_scrollx( foreground, offs,
+			(nemesis_xscroll1[offs] & 0xff) + ((nemesis_xscroll1[0x100 + offs] & 0x01) << 8) - (flipscreen ? 0x107 : 0) );
+	}
+
+	tilemap_draw(bitmap,cliprect,background,0,1);
+	tilemap_draw(bitmap,cliprect,foreground,0,2);
+	tilemap_draw(bitmap,cliprect,background,1,4);
+	tilemap_draw(bitmap,cliprect,foreground,1,8);
+
+	draw_sprites(screen->machine,bitmap,cliprect);
+	return 0;
+}
+
+VIDEO_UPDATE( salamand )
 {
 	int offs;
 	rectangle clip;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);
+	update_gfx(screen->machine);
+
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);
 
 	clip.min_x = 0;
 	clip.max_x = 255;
@@ -429,39 +428,26 @@ VIDEO_UPDATE( nemesis )
 
 	for (offs = 0; offs < 64; offs++)
 	{
-		int offset_x = offs;
-
-		if (flipscreen)
-			offset_x = (offs + 0x20) & 0x3f;
-
-		tilemap_set_scrolly( background, offs, nemesis_yscroll2[offset_x] );
-		tilemap_set_scrolly( foreground, offs, nemesis_yscroll1[offset_x] );
+		tilemap_set_scrolly( background, offs, nemesis_yscroll1[offs] );
+		tilemap_set_scrolly( foreground, offs, nemesis_yscroll2[offs] );
 	}
 
 	for (offs = cliprect->min_y; offs <= cliprect->max_y; offs++)
 	{
-		int i;
-		int offset_y = offs;
-
 		clip.min_y = offs;
 		clip.max_y = offs;
 
-		if (flipscreen)
-			offset_y = 255 - offs;
+		tilemap_set_scrollx( background, 0,
+			((nemesis_xscroll2[offs] & 0xff) + ((nemesis_xscroll2[0x100 + offs] & 1) << 8)) );
+		tilemap_set_scrollx( foreground, 0,
+			((nemesis_xscroll1[offs] & 0xff) + ((nemesis_xscroll1[0x100 + offs] & 1) << 8)) );
 
-		tilemap_set_scrollx( background, 0, (nemesis_xscroll2[offset_y] & 0xff) + ((nemesis_xscroll2[0x100 + offset_y] & 0x01) << 8) - (flipscreen ? 0x107 : 0) );
-		tilemap_set_scrollx( foreground, 0, (nemesis_xscroll1[offset_y] & 0xff) + ((nemesis_xscroll1[0x100 + offset_y] & 0x01) << 8) - (flipscreen ? 0x107 : 0) );
-
-		for (i=0; i<4; i+=2)
-		{
-			tilemap_draw(bitmap, &clip, background, TILEMAP_DRAW_CATEGORY(i+0), 1);
-			tilemap_draw(bitmap, &clip, background, TILEMAP_DRAW_CATEGORY(i+1), 2);
-			tilemap_draw(bitmap, &clip, foreground, TILEMAP_DRAW_CATEGORY(i+0), 1);
-			tilemap_draw(bitmap, &clip, foreground, TILEMAP_DRAW_CATEGORY(i+1), 2);
-		}
+		tilemap_draw(bitmap,&clip,foreground,0,1);
+		tilemap_draw(bitmap,&clip,background,0,2);
+		tilemap_draw(bitmap,&clip,foreground,1,4);
+		tilemap_draw(bitmap,&clip,background,1,8);
 	}
 
 	draw_sprites(screen->machine,bitmap,cliprect);
-
 	return 0;
 }

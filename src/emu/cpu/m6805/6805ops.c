@@ -13,17 +13,13 @@ HNZC
 
 */
 
-#define OP_HANDLER(_name) INLINE void _name (m6805_Regs* cpustate)
-
-#define OP_HANDLER_BIT(_name) INLINE void _name (m6805_Regs* cpustate, UINT8 bit)
-
-OP_HANDLER( illegal )
+static void illegal( void )
 {
 	logerror("M6805: illegal opcode\n");
 }
 
 /* $00/$02/$04/$06/$08/$0A/$0C/$0E BRSET direct,relative ---- */
-OP_HANDLER_BIT( brset )
+INLINE void brset (UINT8 bit)
 {
 	UINT8 t,r;
 	DIRBYTE(r);
@@ -38,14 +34,14 @@ OP_HANDLER_BIT( brset )
 		if (t==0xfd)
 		{
 			/* speed up busy loops */
-			if(cpustate->iCount > 0)
-				cpustate->iCount = 0;
+			if(m6805_ICount > 0)
+				m6805_ICount = 0;
 		}
 	}
 }
 
 /* $01/$03/$05/$07/$09/$0B/$0D/$0F BRCLR direct,relative ---- */
-OP_HANDLER_BIT( brclr )
+INLINE void brclr (UINT8 bit)
 {
 	UINT8 t,r;
 	DIRBYTE(r);
@@ -60,14 +56,14 @@ OP_HANDLER_BIT( brclr )
 		if (t==0xfd)
 		{
 			/* speed up busy loops */
-			if(cpustate->iCount > 0)
-				cpustate->iCount = 0;
+			if(m6805_ICount > 0)
+				m6805_ICount = 0;
 	    }
 	}
 }
 
 /* $10/$12/$14/$16/$18/$1A/$1C/$1E BSET direct ---- */
-OP_HANDLER_BIT( bset )
+INLINE void bset (UINT8 bit)
 {
 	UINT8 t,r;
 	DIRBYTE(t); r=t|bit;
@@ -75,7 +71,7 @@ OP_HANDLER_BIT( bset )
 }
 
 /* $11/$13/$15/$17/$19/$1B/$1D/$1F BCLR direct ---- */
-OP_HANDLER_BIT( bclr)
+INLINE void bclr (UINT8 bit)
 {
 	UINT8 t,r;
 	DIRBYTE(t); r=t&(~bit);
@@ -83,133 +79,130 @@ OP_HANDLER_BIT( bclr)
 }
 
 /* $20 BRA relative ---- */
-OP_HANDLER( bra )
+INLINE void bra( void )
 {
 	UINT8 t;
-	IMMBYTE(t);
-	PC+=SIGNED(t);
+	IMMBYTE(t);PC+=SIGNED(t);
 	if (t==0xfe)
 	{
 		/* speed up busy loops */
-		if(cpustate->iCount > 0)
-			cpustate->iCount = 0;
+		if(m6805_ICount > 0)
+			m6805_ICount = 0;
     }
 }
 
 /* $21 BRN relative ---- */
-OP_HANDLER( brn )
+INLINE void brn( void )
 {
 	UINT8 t;
 	IMMBYTE(t);
 }
 
 /* $22 BHI relative ---- */
-OP_HANDLER( bhi )
+INLINE void bhi( void )
 {
 	BRANCH( !(CC&(CFLAG|ZFLAG)) );
 }
 
 /* $23 BLS relative ---- */
-OP_HANDLER( bls )
+INLINE void bls( void )
 {
 	BRANCH( CC&(CFLAG|ZFLAG) );
 }
 
 /* $24 BCC relative ---- */
-OP_HANDLER( bcc )
+INLINE void bcc( void )
 {
 	BRANCH( !(CC&CFLAG) );
 }
 
 /* $25 BCS relative ---- */
-OP_HANDLER( bcs )
+INLINE void bcs( void )
 {
 	BRANCH( CC&CFLAG );
 }
 
 /* $26 BNE relative ---- */
-OP_HANDLER( bne )
+INLINE void bne( void )
 {
 	BRANCH( !(CC&ZFLAG) );
 }
 
 /* $27 BEQ relative ---- */
-OP_HANDLER( beq )
+INLINE void beq( void )
 {
 	BRANCH( CC&ZFLAG );
 }
 
 /* $28 BHCC relative ---- */
-OP_HANDLER( bhcc )
+INLINE void bhcc( void )
 {
 	BRANCH( !(CC&HFLAG) );
 }
 
 /* $29 BHCS relative ---- */
-OP_HANDLER( bhcs )
+INLINE void bhcs( void )
 {
 	BRANCH( CC&HFLAG );
 }
 
 /* $2a BPL relative ---- */
-OP_HANDLER( bpl )
+INLINE void bpl( void )
 {
 	BRANCH( !(CC&NFLAG) );
 }
 
 /* $2b BMI relative ---- */
-OP_HANDLER( bmi )
+INLINE void bmi( void )
 {
 	BRANCH( CC&NFLAG );
 }
 
 /* $2c BMC relative ---- */
-OP_HANDLER( bmc )
+INLINE void bmc( void )
 {
 	BRANCH( !(CC&IFLAG) );
 }
 
 /* $2d BMS relative ---- */
-OP_HANDLER( bms )
+INLINE void bms( void )
 {
 	BRANCH( CC&IFLAG );
 }
 
 /* $2e BIL relative ---- */
-OP_HANDLER( bil )
+INLINE void bil( void )
 {
 	if(SUBTYPE==SUBTYPE_HD63705)
 	{
-		BRANCH( cpustate->nmi_state!=CLEAR_LINE );
+		BRANCH( m6805.nmi_state!=CLEAR_LINE );
 	}
 	else
 	{
-		BRANCH( cpustate->irq_state[0]!=CLEAR_LINE );
+		BRANCH( m6805.irq_state[0]!=CLEAR_LINE );
 	}
 }
 
 /* $2f BIH relative ---- */
-OP_HANDLER( bih )
+INLINE void bih( void )
 {
 	if(SUBTYPE==SUBTYPE_HD63705)
 	{
-		BRANCH( cpustate->nmi_state==CLEAR_LINE );
+		BRANCH( m6805.nmi_state==CLEAR_LINE );
 	}
 	else
 	{
-		BRANCH( cpustate->irq_state[0]==CLEAR_LINE );
+		BRANCH( m6805.irq_state[0]==CLEAR_LINE );
 	}
 }
 
 /* $30 NEG direct -*** */
-OP_HANDLER( neg_di )
+INLINE void neg_di( void )
 {
 	UINT8 t;
 	UINT16 r;
-	DIRBYTE(t);
-	r=-t;
-	CLR_NZC;
-	SET_FLAGS8(0,t,r);
+	DIRBYTE(t); r=-t;
+	CLR_NZC; SET_FLAGS8(0,t,r);
 	WM(EAD,r);
 }
 
@@ -218,19 +211,16 @@ OP_HANDLER( neg_di )
 /* $32 ILLEGAL */
 
 /* $33 COM direct -**1 */
-OP_HANDLER( com_di )
+INLINE void com_di( void )
 {
 	UINT8 t;
-	DIRBYTE(t);
-	t = ~t;
-	CLR_NZ;
-	SET_NZ8(t);
-	SEC;
+	DIRBYTE(t); t = ~t;
+	CLR_NZ; SET_NZ8(t); SEC;
 	WM(EAD,t);
 }
 
 /* $34 LSR direct -0** */
-OP_HANDLER( lsr_di )
+INLINE void lsr_di( void )
 {
 	UINT8 t;
 	DIRBYTE(t);
@@ -244,7 +234,7 @@ OP_HANDLER( lsr_di )
 /* $35 ILLEGAL */
 
 /* $36 ROR direct -*** */
-OP_HANDLER( ror_di )
+INLINE void ror_di( void )
 {
 	UINT8 t,r;
 	DIRBYTE(t);
@@ -257,7 +247,7 @@ OP_HANDLER( ror_di )
 }
 
 /* $37 ASR direct ?*** */
-OP_HANDLER( asr_di )
+INLINE void asr_di( void )
 {
 	UINT8 t;
 	DIRBYTE(t);
@@ -268,7 +258,7 @@ OP_HANDLER( asr_di )
 }
 
 /* $38 LSL direct ?*** */
-OP_HANDLER( lsl_di )
+INLINE void lsl_di( void )
 {
 	UINT8 t;
 	UINT16 r;
@@ -280,7 +270,7 @@ OP_HANDLER( lsl_di )
 }
 
 /* $39 ROL direct -*** */
-OP_HANDLER( rol_di )
+INLINE void rol_di( void )
 {
 	UINT16 t,r;
 	DIRBYTE(t);
@@ -292,7 +282,7 @@ OP_HANDLER( rol_di )
 }
 
 /* $3a DEC direct -**- */
-OP_HANDLER( dec_di )
+INLINE void dec_di( void )
 {
 	UINT8 t;
 	DIRBYTE(t);
@@ -304,7 +294,7 @@ OP_HANDLER( dec_di )
 /* $3b ILLEGAL */
 
 /* $3c INC direct -**- */
-OP_HANDLER( inc_di )
+INLINE void inc_di( void )
 {
 	UINT8 t;
 	DIRBYTE(t);
@@ -314,7 +304,7 @@ OP_HANDLER( inc_di )
 }
 
 /* $3d TST direct -**- */
-OP_HANDLER( tst_di )
+INLINE void tst_di( void )
 {
 	UINT8 t;
 	DIRBYTE(t);
@@ -324,7 +314,7 @@ OP_HANDLER( tst_di )
 /* $3e ILLEGAL */
 
 /* $3f CLR direct -0100 */
-OP_HANDLER( clr_di )
+INLINE void clr_di( void )
 {
 	DIRECT;
 	CLR_NZC; SEZ;
@@ -332,7 +322,7 @@ OP_HANDLER( clr_di )
 }
 
 /* $40 NEGA inherent ?*** */
-OP_HANDLER( nega )
+INLINE void nega( void )
 {
 	UINT16 r;
 	r = -A;
@@ -345,7 +335,7 @@ OP_HANDLER( nega )
 /* $42 ILLEGAL */
 
 /* $43 COMA inherent -**1 */
-OP_HANDLER( coma )
+INLINE void coma( void )
 {
 	A = ~A;
 	CLR_NZ;
@@ -354,7 +344,7 @@ OP_HANDLER( coma )
 }
 
 /* $44 LSRA inherent -0** */
-OP_HANDLER( lsra )
+INLINE void lsra( void )
 {
 	CLR_NZC;
 	CC |= (A & 0x01);
@@ -365,7 +355,7 @@ OP_HANDLER( lsra )
 /* $45 ILLEGAL */
 
 /* $46 RORA inherent -*** */
-OP_HANDLER( rora )
+INLINE void rora( void )
 {
 	UINT8 r;
 	r = (CC & 0x01) << 7;
@@ -377,7 +367,7 @@ OP_HANDLER( rora )
 }
 
 /* $47 ASRA inherent ?*** */
-OP_HANDLER( asra )
+INLINE void asra( void )
 {
 	CLR_NZC;
 	CC |= (A & 0x01);
@@ -386,7 +376,7 @@ OP_HANDLER( asra )
 }
 
 /* $48 LSLA inherent ?*** */
-OP_HANDLER( lsla )
+INLINE void lsla( void )
 {
 	UINT16 r;
 	r = A << 1;
@@ -396,7 +386,7 @@ OP_HANDLER( lsla )
 }
 
 /* $49 ROLA inherent -*** */
-OP_HANDLER( rola )
+INLINE void rola( void )
 {
 	UINT16 t,r;
 	t = A;
@@ -408,7 +398,7 @@ OP_HANDLER( rola )
 }
 
 /* $4a DECA inherent -**- */
-OP_HANDLER( deca )
+INLINE void deca( void )
 {
 	--A;
 	CLR_NZ;
@@ -418,7 +408,7 @@ OP_HANDLER( deca )
 /* $4b ILLEGAL */
 
 /* $4c INCA inherent -**- */
-OP_HANDLER( inca )
+INLINE void inca( void )
 {
 	++A;
 	CLR_NZ;
@@ -426,7 +416,7 @@ OP_HANDLER( inca )
 }
 
 /* $4d TSTA inherent -**- */
-OP_HANDLER( tsta )
+INLINE void tsta( void )
 {
 	CLR_NZ;
 	SET_NZ8(A);
@@ -435,7 +425,7 @@ OP_HANDLER( tsta )
 /* $4e ILLEGAL */
 
 /* $4f CLRA inherent -010 */
-OP_HANDLER( clra )
+INLINE void clra( void )
 {
 	A = 0;
 	CLR_NZ;
@@ -443,7 +433,7 @@ OP_HANDLER( clra )
 }
 
 /* $50 NEGX inherent ?*** */
-OP_HANDLER( negx )
+INLINE void negx( void )
 {
 	UINT16 r;
 	r = -X;
@@ -457,7 +447,7 @@ OP_HANDLER( negx )
 /* $52 ILLEGAL */
 
 /* $53 COMX inherent -**1 */
-OP_HANDLER( comx )
+INLINE void comx( void )
 {
 	X = ~X;
 	CLR_NZ;
@@ -466,7 +456,7 @@ OP_HANDLER( comx )
 }
 
 /* $54 LSRX inherent -0** */
-OP_HANDLER( lsrx )
+INLINE void lsrx( void )
 {
 	CLR_NZC;
 	CC |= (X & 0x01);
@@ -477,7 +467,7 @@ OP_HANDLER( lsrx )
 /* $55 ILLEGAL */
 
 /* $56 RORX inherent -*** */
-OP_HANDLER( rorx )
+INLINE void rorx( void )
 {
 	UINT8 r;
 	r = (CC & 0x01) << 7;
@@ -489,7 +479,7 @@ OP_HANDLER( rorx )
 }
 
 /* $57 ASRX inherent ?*** */
-OP_HANDLER( asrx )
+INLINE void asrx( void )
 {
 	CLR_NZC;
 	CC |= (X & 0x01);
@@ -498,7 +488,7 @@ OP_HANDLER( asrx )
 }
 
 /* $58 ASLX inherent ?*** */
-OP_HANDLER( aslx )
+INLINE void aslx( void )
 {
 	UINT16 r;
 	r = X << 1;
@@ -508,7 +498,7 @@ OP_HANDLER( aslx )
 }
 
 /* $59 ROLX inherent -*** */
-OP_HANDLER( rolx )
+INLINE void rolx( void )
 {
 	UINT16 t,r;
 	t = X;
@@ -520,7 +510,7 @@ OP_HANDLER( rolx )
 }
 
 /* $5a DECX inherent -**- */
-OP_HANDLER( decx )
+INLINE void decx( void )
 {
 	--X;
 	CLR_NZ;
@@ -530,7 +520,7 @@ OP_HANDLER( decx )
 /* $5b ILLEGAL */
 
 /* $5c INCX inherent -**- */
-OP_HANDLER( incx )
+INLINE void incx( void )
 {
 	++X;
 	CLR_NZ;
@@ -538,7 +528,7 @@ OP_HANDLER( incx )
 }
 
 /* $5d TSTX inherent -**- */
-OP_HANDLER( tstx )
+INLINE void tstx( void )
 {
 	CLR_NZ;
 	SET_NZ8(X);
@@ -547,7 +537,7 @@ OP_HANDLER( tstx )
 /* $5e ILLEGAL */
 
 /* $5f CLRX inherent -010 */
-OP_HANDLER( clrx )
+INLINE void clrx( void )
 {
 	X = 0;
 	CLR_NZC;
@@ -555,7 +545,7 @@ OP_HANDLER( clrx )
 }
 
 /* $60 NEG indexed, 1 byte offset -*** */
-OP_HANDLER( neg_ix1 )
+INLINE void neg_ix1( void )
 {
 	UINT8 t;
 	UINT16 r;
@@ -569,7 +559,7 @@ OP_HANDLER( neg_ix1 )
 /* $62 ILLEGAL */
 
 /* $63 COM indexed, 1 byte offset -**1 */
-OP_HANDLER( com_ix1 )
+INLINE void com_ix1( void )
 {
 	UINT8 t;
 	IDX1BYTE(t); t = ~t;
@@ -578,7 +568,7 @@ OP_HANDLER( com_ix1 )
 }
 
 /* $64 LSR indexed, 1 byte offset -0** */
-OP_HANDLER( lsr_ix1 )
+INLINE void lsr_ix1( void )
 {
 	UINT8 t;
 	IDX1BYTE(t);
@@ -592,7 +582,7 @@ OP_HANDLER( lsr_ix1 )
 /* $65 ILLEGAL */
 
 /* $66 ROR indexed, 1 byte offset -*** */
-OP_HANDLER( ror_ix1 )
+INLINE void ror_ix1( void )
 {
 	UINT8 t,r;
 	IDX1BYTE(t);
@@ -605,7 +595,7 @@ OP_HANDLER( ror_ix1 )
 }
 
 /* $67 ASR indexed, 1 byte offset ?*** */
-OP_HANDLER( asr_ix1 )
+INLINE void asr_ix1( void )
 {
 	UINT8 t;
 	IDX1BYTE(t);
@@ -616,7 +606,7 @@ OP_HANDLER( asr_ix1 )
 }
 
 /* $68 LSL indexed, 1 byte offset ?*** */
-OP_HANDLER( lsl_ix1 )
+INLINE void lsl_ix1( void )
 {
 	UINT8 t;
 	UINT16 r;
@@ -628,7 +618,7 @@ OP_HANDLER( lsl_ix1 )
 }
 
 /* $69 ROL indexed, 1 byte offset -*** */
-OP_HANDLER( rol_ix1 )
+INLINE void rol_ix1( void )
 {
 	UINT16 t,r;
 	IDX1BYTE(t);
@@ -640,7 +630,7 @@ OP_HANDLER( rol_ix1 )
 }
 
 /* $6a DEC indexed, 1 byte offset -**- */
-OP_HANDLER( dec_ix1 )
+INLINE void dec_ix1( void )
 {
 	UINT8 t;
 	IDX1BYTE(t);
@@ -652,7 +642,7 @@ OP_HANDLER( dec_ix1 )
 /* $6b ILLEGAL */
 
 /* $6c INC indexed, 1 byte offset -**- */
-OP_HANDLER( inc_ix1 )
+INLINE void inc_ix1( void )
 {
 	UINT8 t;
 	IDX1BYTE(t);
@@ -662,7 +652,7 @@ OP_HANDLER( inc_ix1 )
 }
 
 /* $6d TST indexed, 1 byte offset -**- */
-OP_HANDLER( tst_ix1 )
+INLINE void tst_ix1( void )
 {
 	UINT8 t;
 	IDX1BYTE(t);
@@ -672,7 +662,7 @@ OP_HANDLER( tst_ix1 )
 /* $6e ILLEGAL */
 
 /* $6f CLR indexed, 1 byte offset -0100 */
-OP_HANDLER( clr_ix1 )
+INLINE void clr_ix1( void )
 {
 	INDEXED1;
 	CLR_NZC; SEZ;
@@ -680,7 +670,7 @@ OP_HANDLER( clr_ix1 )
 }
 
 /* $70 NEG indexed -*** */
-OP_HANDLER( neg_ix )
+INLINE void neg_ix( void )
 {
 	UINT8 t;
 	UINT16 r;
@@ -694,7 +684,7 @@ OP_HANDLER( neg_ix )
 /* $72 ILLEGAL */
 
 /* $73 COM indexed -**1 */
-OP_HANDLER( com_ix )
+INLINE void com_ix( void )
 {
 	UINT8 t;
 	IDXBYTE(t); t = ~t;
@@ -703,7 +693,7 @@ OP_HANDLER( com_ix )
 }
 
 /* $74 LSR indexed -0** */
-OP_HANDLER( lsr_ix )
+INLINE void lsr_ix( void )
 {
 	UINT8 t;
 	IDXBYTE(t);
@@ -717,7 +707,7 @@ OP_HANDLER( lsr_ix )
 /* $75 ILLEGAL */
 
 /* $76 ROR indexed -*** */
-OP_HANDLER( ror_ix )
+INLINE void ror_ix( void )
 {
 	UINT8 t,r;
 	IDXBYTE(t);
@@ -730,7 +720,7 @@ OP_HANDLER( ror_ix )
 }
 
 /* $77 ASR indexed ?*** */
-OP_HANDLER( asr_ix )
+INLINE void asr_ix( void )
 {
 	UINT8 t;
 	IDXBYTE(t);
@@ -742,7 +732,7 @@ OP_HANDLER( asr_ix )
 }
 
 /* $78 LSL indexed ?*** */
-OP_HANDLER( lsl_ix )
+INLINE void lsl_ix( void )
 {
 	UINT8 t;
 	UINT16 r;
@@ -752,7 +742,7 @@ OP_HANDLER( lsl_ix )
 }
 
 /* $79 ROL indexed -*** */
-OP_HANDLER( rol_ix )
+INLINE void rol_ix( void )
 {
 	UINT16 t,r;
 	IDXBYTE(t);
@@ -764,7 +754,7 @@ OP_HANDLER( rol_ix )
 }
 
 /* $7a DEC indexed -**- */
-OP_HANDLER( dec_ix )
+INLINE void dec_ix( void )
 {
 	UINT8 t;
 	IDXBYTE(t);
@@ -776,7 +766,7 @@ OP_HANDLER( dec_ix )
 /* $7b ILLEGAL */
 
 /* $7c INC indexed -**- */
-OP_HANDLER( inc_ix )
+INLINE void inc_ix( void )
 {
 	UINT8 t;
 	IDXBYTE(t);
@@ -786,7 +776,7 @@ OP_HANDLER( inc_ix )
 }
 
 /* $7d TST indexed -**- */
-OP_HANDLER( tst_ix )
+INLINE void tst_ix( void )
 {
 	UINT8 t;
 	IDXBYTE(t);
@@ -796,7 +786,7 @@ OP_HANDLER( tst_ix )
 /* $7e ILLEGAL */
 
 /* $7f CLR indexed -0100 */
-OP_HANDLER( clr_ix )
+INLINE void clr_ix( void )
 {
 	INDEXED;
 	CLR_NZC; SEZ;
@@ -804,12 +794,13 @@ OP_HANDLER( clr_ix )
 }
 
 /* $80 RTI inherent #### */
-OP_HANDLER( rti )
+INLINE void rti( void )
 {
 	PULLBYTE(CC);
 	PULLBYTE(A);
 	PULLBYTE(X);
 	PULLWORD(pPC);
+	change_pc(PC);
 #if IRQ_LEVEL_DETECT
 	if( m6805.irq_state != CLEAR_LINE && (CC & IFLAG) == 0 )
 		m6805.pending_interrupts |= M6805_INT_IRQ;
@@ -817,22 +808,24 @@ OP_HANDLER( rti )
 }
 
 /* $81 RTS inherent ---- */
-OP_HANDLER( rts )
+INLINE void rts( void )
 {
 	PULLWORD(pPC);
+	change_pc(PC);
 }
 
 /* $82 ILLEGAL */
 
 /* $83 SWI absolute indirect ---- */
-OP_HANDLER( swi )
+INLINE void swi( void )
 {
-	PUSHWORD(cpustate->pc);
-	PUSHBYTE(cpustate->x);
-	PUSHBYTE(cpustate->a);
-	PUSHBYTE(cpustate->cc);
+	PUSHWORD(m6805.pc);
+	PUSHBYTE(m6805.x);
+	PUSHBYTE(m6805.a);
+	PUSHBYTE(m6805.cc);
 	SEI;
-	if(SUBTYPE==SUBTYPE_HD63705) RM16( cpustate, 0x1ffa, &pPC ); else RM16( cpustate, 0xfffc, &pPC );
+	if(SUBTYPE==SUBTYPE_HD63705) RM16( 0x1ffa, &pPC ); else RM16( 0xfffc, &pPC );
+	change_pc(PC);
 }
 
 /* $84 ILLEGAL */
@@ -874,7 +867,7 @@ OP_HANDLER( swi )
 /* $96 ILLEGAL */
 
 /* $97 TAX inherent ---- */
-OP_HANDLER( tax )
+INLINE void tax (void)
 {
 	X = A;
 }
@@ -888,26 +881,26 @@ OP_HANDLER( tax )
 /* $9B SEI */
 
 /* $9C RSP inherent ---- */
-OP_HANDLER( rsp )
+INLINE void rsp (void)
 {
 	S = SP_MASK;
 }
 
 /* $9D NOP inherent ---- */
-OP_HANDLER( nop )
+INLINE void nop (void)
 {
 }
 
 /* $9E ILLEGAL */
 
 /* $9F TXA inherent ---- */
-OP_HANDLER( txa )
+INLINE void txa (void)
 {
 	A = X;
 }
 
 /* $a0 SUBA immediate ?*** */
-OP_HANDLER( suba_im )
+INLINE void suba_im( void )
 {
 	UINT16	  t,r;
 	IMMBYTE(t);
@@ -918,7 +911,7 @@ OP_HANDLER( suba_im )
 }
 
 /* $a1 CMPA immediate ?*** */
-OP_HANDLER( cmpa_im )
+INLINE void cmpa_im( void )
 {
 	UINT16	  t,r;
 	IMMBYTE(t);
@@ -928,7 +921,7 @@ OP_HANDLER( cmpa_im )
 }
 
 /* $a2 SBCA immediate ?*** */
-OP_HANDLER( sbca_im )
+INLINE void sbca_im( void )
 {
 	UINT16	  t,r;
 	IMMBYTE(t);
@@ -939,7 +932,7 @@ OP_HANDLER( sbca_im )
 }
 
 /* $a3 CPX immediate -*** */
-OP_HANDLER( cpx_im )
+INLINE void cpx_im( void )
 {
 	UINT16	  t,r;
 	IMMBYTE(t);
@@ -949,7 +942,7 @@ OP_HANDLER( cpx_im )
 }
 
 /* $a4 ANDA immediate -**- */
-OP_HANDLER( anda_im )
+INLINE void anda_im( void )
 {
 	UINT8 t;
 	IMMBYTE(t);
@@ -959,7 +952,7 @@ OP_HANDLER( anda_im )
 }
 
 /* $a5 BITA immediate -**- */
-OP_HANDLER( bita_im )
+INLINE void bita_im( void )
 {
 	UINT8 t,r;
 	IMMBYTE(t);
@@ -969,7 +962,7 @@ OP_HANDLER( bita_im )
 }
 
 /* $a6 LDA immediate -**- */
-OP_HANDLER( lda_im )
+INLINE void lda_im( void )
 {
 	IMMBYTE(A);
 	CLR_NZ;
@@ -979,7 +972,7 @@ OP_HANDLER( lda_im )
 /* $a7 ILLEGAL */
 
 /* $a8 EORA immediate -**- */
-OP_HANDLER( eora_im )
+INLINE void eora_im( void )
 {
 	UINT8 t;
 	IMMBYTE(t);
@@ -989,7 +982,7 @@ OP_HANDLER( eora_im )
 }
 
 /* $a9 ADCA immediate **** */
-OP_HANDLER( adca_im )
+INLINE void adca_im( void )
 {
 	UINT16 t,r;
 	IMMBYTE(t);
@@ -1001,7 +994,7 @@ OP_HANDLER( adca_im )
 }
 
 /* $aa ORA immediate -**- */
-OP_HANDLER( ora_im )
+INLINE void ora_im( void )
 {
 	UINT8 t;
 	IMMBYTE(t);
@@ -1011,7 +1004,7 @@ OP_HANDLER( ora_im )
 }
 
 /* $ab ADDA immediate **** */
-OP_HANDLER( adda_im )
+INLINE void adda_im( void )
 {
 	UINT16 t,r;
 	IMMBYTE(t);
@@ -1025,16 +1018,16 @@ OP_HANDLER( adda_im )
 /* $ac ILLEGAL */
 
 /* $ad BSR ---- */
-OP_HANDLER( bsr )
+INLINE void bsr( void )
 {
 	UINT8 t;
 	IMMBYTE(t);
-	PUSHWORD(cpustate->pc);
+	PUSHWORD(m6805.pc);
 	PC += SIGNED(t);
 }
 
 /* $ae LDX immediate -**- */
-OP_HANDLER( ldx_im )
+INLINE void ldx_im( void )
 {
 	IMMBYTE(X);
 	CLR_NZ;
@@ -1044,7 +1037,7 @@ OP_HANDLER( ldx_im )
 /* $af ILLEGAL */
 
 /* $b0 SUBA direct ?*** */
-OP_HANDLER( suba_di )
+INLINE void suba_di( void )
 {
 	UINT16	  t,r;
 	DIRBYTE(t);
@@ -1055,7 +1048,7 @@ OP_HANDLER( suba_di )
 }
 
 /* $b1 CMPA direct ?*** */
-OP_HANDLER( cmpa_di )
+INLINE void cmpa_di( void )
 {
 	UINT16	  t,r;
 	DIRBYTE(t);
@@ -1065,7 +1058,7 @@ OP_HANDLER( cmpa_di )
 }
 
 /* $b2 SBCA direct ?*** */
-OP_HANDLER( sbca_di )
+INLINE void sbca_di( void )
 {
 	UINT16	  t,r;
 	DIRBYTE(t);
@@ -1076,7 +1069,7 @@ OP_HANDLER( sbca_di )
 }
 
 /* $b3 CPX direct -*** */
-OP_HANDLER( cpx_di )
+INLINE void cpx_di( void )
 {
 	UINT16	  t,r;
 	DIRBYTE(t);
@@ -1086,7 +1079,7 @@ OP_HANDLER( cpx_di )
 }
 
 /* $b4 ANDA direct -**- */
-OP_HANDLER( anda_di )
+INLINE void anda_di( void )
 {
 	UINT8 t;
 	DIRBYTE(t);
@@ -1096,7 +1089,7 @@ OP_HANDLER( anda_di )
 }
 
 /* $b5 BITA direct -**- */
-OP_HANDLER( bita_di )
+INLINE void bita_di( void )
 {
 	UINT8 t,r;
 	DIRBYTE(t);
@@ -1106,7 +1099,7 @@ OP_HANDLER( bita_di )
 }
 
 /* $b6 LDA direct -**- */
-OP_HANDLER( lda_di )
+INLINE void lda_di( void )
 {
 	DIRBYTE(A);
 	CLR_NZ;
@@ -1114,7 +1107,7 @@ OP_HANDLER( lda_di )
 }
 
 /* $b7 STA direct -**- */
-OP_HANDLER( sta_di )
+INLINE void sta_di( void )
 {
 	CLR_NZ;
 	SET_NZ8(A);
@@ -1123,7 +1116,7 @@ OP_HANDLER( sta_di )
 }
 
 /* $b8 EORA direct -**- */
-OP_HANDLER( eora_di )
+INLINE void eora_di( void )
 {
 	UINT8 t;
 	DIRBYTE(t);
@@ -1133,7 +1126,7 @@ OP_HANDLER( eora_di )
 }
 
 /* $b9 ADCA direct **** */
-OP_HANDLER( adca_di )
+INLINE void adca_di( void )
 {
 	UINT16 t,r;
 	DIRBYTE(t);
@@ -1145,7 +1138,7 @@ OP_HANDLER( adca_di )
 }
 
 /* $ba ORA direct -**- */
-OP_HANDLER( ora_di )
+INLINE void ora_di( void )
 {
 	UINT8 t;
 	DIRBYTE(t);
@@ -1155,7 +1148,7 @@ OP_HANDLER( ora_di )
 }
 
 /* $bb ADDA direct **** */
-OP_HANDLER( adda_di )
+INLINE void adda_di( void )
 {
 	UINT16 t,r;
 	DIRBYTE(t);
@@ -1167,22 +1160,24 @@ OP_HANDLER( adda_di )
 }
 
 /* $bc JMP direct -*** */
-OP_HANDLER( jmp_di )
+INLINE void jmp_di( void )
 {
 	DIRECT;
 	PC = EA;
+	change_pc(PC);
 }
 
 /* $bd JSR direct ---- */
-OP_HANDLER( jsr_di )
+INLINE void jsr_di( void )
 {
 	DIRECT;
-	PUSHWORD(cpustate->pc);
+	PUSHWORD(m6805.pc);
 	PC = EA;
+	change_pc(PC);
 }
 
 /* $be LDX direct -**- */
-OP_HANDLER( ldx_di )
+INLINE void ldx_di( void )
 {
 	DIRBYTE(X);
 	CLR_NZ;
@@ -1190,7 +1185,7 @@ OP_HANDLER( ldx_di )
 }
 
 /* $bf STX direct -**- */
-OP_HANDLER( stx_di )
+INLINE void stx_di( void )
 {
 	CLR_NZ;
 	SET_NZ8(X);
@@ -1199,7 +1194,7 @@ OP_HANDLER( stx_di )
 }
 
 /* $c0 SUBA extended ?*** */
-OP_HANDLER( suba_ex )
+INLINE void suba_ex( void )
 {
 	UINT16	  t,r;
 	EXTBYTE(t);
@@ -1210,7 +1205,7 @@ OP_HANDLER( suba_ex )
 }
 
 /* $c1 CMPA extended ?*** */
-OP_HANDLER( cmpa_ex )
+INLINE void cmpa_ex( void )
 {
 	UINT16	  t,r;
 	EXTBYTE(t);
@@ -1220,7 +1215,7 @@ OP_HANDLER( cmpa_ex )
 }
 
 /* $c2 SBCA extended ?*** */
-OP_HANDLER( sbca_ex )
+INLINE void sbca_ex( void )
 {
 	UINT16	  t,r;
 	EXTBYTE(t);
@@ -1231,7 +1226,7 @@ OP_HANDLER( sbca_ex )
 }
 
 /* $c3 CPX extended -*** */
-OP_HANDLER( cpx_ex )
+INLINE void cpx_ex( void )
 {
 	UINT16	  t,r;
 	EXTBYTE(t);
@@ -1241,7 +1236,7 @@ OP_HANDLER( cpx_ex )
 }
 
 /* $c4 ANDA extended -**- */
-OP_HANDLER( anda_ex )
+INLINE void anda_ex( void )
 {
 	UINT8 t;
 	EXTBYTE(t);
@@ -1251,7 +1246,7 @@ OP_HANDLER( anda_ex )
 }
 
 /* $c5 BITA extended -**- */
-OP_HANDLER( bita_ex )
+INLINE void bita_ex( void )
 {
 	UINT8 t,r;
 	EXTBYTE(t);
@@ -1261,7 +1256,7 @@ OP_HANDLER( bita_ex )
 }
 
 /* $c6 LDA extended -**- */
-OP_HANDLER( lda_ex )
+INLINE void lda_ex( void )
 {
 	EXTBYTE(A);
 	CLR_NZ;
@@ -1269,7 +1264,7 @@ OP_HANDLER( lda_ex )
 }
 
 /* $c7 STA extended -**- */
-OP_HANDLER( sta_ex )
+INLINE void sta_ex( void )
 {
 	CLR_NZ;
 	SET_NZ8(A);
@@ -1278,7 +1273,7 @@ OP_HANDLER( sta_ex )
 }
 
 /* $c8 EORA extended -**- */
-OP_HANDLER( eora_ex )
+INLINE void eora_ex( void )
 {
 	UINT8 t;
 	EXTBYTE(t);
@@ -1288,7 +1283,7 @@ OP_HANDLER( eora_ex )
 }
 
 /* $c9 ADCA extended **** */
-OP_HANDLER( adca_ex )
+INLINE void adca_ex( void )
 {
 	UINT16 t,r;
 	EXTBYTE(t);
@@ -1300,7 +1295,7 @@ OP_HANDLER( adca_ex )
 }
 
 /* $ca ORA extended -**- */
-OP_HANDLER( ora_ex )
+INLINE void ora_ex( void )
 {
 	UINT8 t;
 	EXTBYTE(t);
@@ -1310,7 +1305,7 @@ OP_HANDLER( ora_ex )
 }
 
 /* $cb ADDA extended **** */
-OP_HANDLER( adda_ex )
+INLINE void adda_ex( void )
 {
 	UINT16 t,r;
 	EXTBYTE(t);
@@ -1322,22 +1317,24 @@ OP_HANDLER( adda_ex )
 }
 
 /* $cc JMP extended -*** */
-OP_HANDLER( jmp_ex )
+INLINE void jmp_ex( void )
 {
 	EXTENDED;
 	PC = EA;
+	change_pc(PC);
 }
 
 /* $cd JSR extended ---- */
-OP_HANDLER( jsr_ex )
+INLINE void jsr_ex( void )
 {
 	EXTENDED;
-	PUSHWORD(cpustate->pc);
+	PUSHWORD(m6805.pc);
 	PC = EA;
+	change_pc(PC);
 }
 
 /* $ce LDX extended -**- */
-OP_HANDLER( ldx_ex )
+INLINE void ldx_ex( void )
 {
 	EXTBYTE(X);
 	CLR_NZ;
@@ -1345,7 +1342,7 @@ OP_HANDLER( ldx_ex )
 }
 
 /* $cf STX extended -**- */
-OP_HANDLER( stx_ex )
+INLINE void stx_ex( void )
 {
 	CLR_NZ;
 	SET_NZ8(X);
@@ -1354,7 +1351,7 @@ OP_HANDLER( stx_ex )
 }
 
 /* $d0 SUBA indexed, 2 byte offset ?*** */
-OP_HANDLER( suba_ix2 )
+INLINE void suba_ix2( void )
 {
 	UINT16	  t,r;
 	IDX2BYTE(t);
@@ -1365,7 +1362,7 @@ OP_HANDLER( suba_ix2 )
 }
 
 /* $d1 CMPA indexed, 2 byte offset ?*** */
-OP_HANDLER( cmpa_ix2 )
+INLINE void cmpa_ix2( void )
 {
 	UINT16	  t,r;
 	IDX2BYTE(t);
@@ -1375,7 +1372,7 @@ OP_HANDLER( cmpa_ix2 )
 }
 
 /* $d2 SBCA indexed, 2 byte offset ?*** */
-OP_HANDLER( sbca_ix2 )
+INLINE void sbca_ix2( void )
 {
 	UINT16	  t,r;
 	IDX2BYTE(t);
@@ -1386,7 +1383,7 @@ OP_HANDLER( sbca_ix2 )
 }
 
 /* $d3 CPX indexed, 2 byte offset -*** */
-OP_HANDLER( cpx_ix2 )
+INLINE void cpx_ix2( void )
 {
 	UINT16	  t,r;
 	IDX2BYTE(t);
@@ -1396,7 +1393,7 @@ OP_HANDLER( cpx_ix2 )
 }
 
 /* $d4 ANDA indexed, 2 byte offset -**- */
-OP_HANDLER( anda_ix2 )
+INLINE void anda_ix2( void )
 {
 	UINT8 t;
 	IDX2BYTE(t);
@@ -1406,7 +1403,7 @@ OP_HANDLER( anda_ix2 )
 }
 
 /* $d5 BITA indexed, 2 byte offset -**- */
-OP_HANDLER( bita_ix2 )
+INLINE void bita_ix2( void )
 {
 	UINT8 t,r;
 	IDX2BYTE(t);
@@ -1416,7 +1413,7 @@ OP_HANDLER( bita_ix2 )
 }
 
 /* $d6 LDA indexed, 2 byte offset -**- */
-OP_HANDLER( lda_ix2 )
+INLINE void lda_ix2( void )
 {
 	IDX2BYTE(A);
 	CLR_NZ;
@@ -1424,7 +1421,7 @@ OP_HANDLER( lda_ix2 )
 }
 
 /* $d7 STA indexed, 2 byte offset -**- */
-OP_HANDLER( sta_ix2 )
+INLINE void sta_ix2( void )
 {
 	CLR_NZ;
 	SET_NZ8(A);
@@ -1433,7 +1430,7 @@ OP_HANDLER( sta_ix2 )
 }
 
 /* $d8 EORA indexed, 2 byte offset -**- */
-OP_HANDLER( eora_ix2 )
+INLINE void eora_ix2( void )
 {
 	UINT8 t;
 	IDX2BYTE(t);
@@ -1443,7 +1440,7 @@ OP_HANDLER( eora_ix2 )
 }
 
 /* $d9 ADCA indexed, 2 byte offset **** */
-OP_HANDLER( adca_ix2 )
+INLINE void adca_ix2( void )
 {
 	UINT16 t,r;
 	IDX2BYTE(t);
@@ -1455,7 +1452,7 @@ OP_HANDLER( adca_ix2 )
 }
 
 /* $da ORA indexed, 2 byte offset -**- */
-OP_HANDLER( ora_ix2 )
+INLINE void ora_ix2( void )
 {
 	UINT8 t;
 	IDX2BYTE(t);
@@ -1465,7 +1462,7 @@ OP_HANDLER( ora_ix2 )
 }
 
 /* $db ADDA indexed, 2 byte offset **** */
-OP_HANDLER( adda_ix2 )
+INLINE void adda_ix2( void )
 {
 	UINT16 t,r;
 	IDX2BYTE(t);
@@ -1477,22 +1474,24 @@ OP_HANDLER( adda_ix2 )
 }
 
 /* $dc JMP indexed, 2 byte offset -*** */
-OP_HANDLER( jmp_ix2 )
+INLINE void jmp_ix2( void )
 {
 	INDEXED2;
 	PC = EA;
+	change_pc(PC);
 }
 
 /* $dd JSR indexed, 2 byte offset ---- */
-OP_HANDLER( jsr_ix2 )
+INLINE void jsr_ix2( void )
 {
 	INDEXED2;
-	PUSHWORD(cpustate->pc);
+	PUSHWORD(m6805.pc);
 	PC = EA;
+	change_pc(PC);
 }
 
 /* $de LDX indexed, 2 byte offset -**- */
-OP_HANDLER( ldx_ix2 )
+INLINE void ldx_ix2( void )
 {
 	IDX2BYTE(X);
 	CLR_NZ;
@@ -1500,7 +1499,7 @@ OP_HANDLER( ldx_ix2 )
 }
 
 /* $df STX indexed, 2 byte offset -**- */
-OP_HANDLER( stx_ix2 )
+INLINE void stx_ix2( void )
 {
 	CLR_NZ;
 	SET_NZ8(X);
@@ -1509,7 +1508,7 @@ OP_HANDLER( stx_ix2 )
 }
 
 /* $e0 SUBA indexed, 1 byte offset ?*** */
-OP_HANDLER( suba_ix1 )
+INLINE void suba_ix1( void )
 {
 	UINT16	  t,r;
 	IDX1BYTE(t);
@@ -1520,7 +1519,7 @@ OP_HANDLER( suba_ix1 )
 }
 
 /* $e1 CMPA indexed, 1 byte offset ?*** */
-OP_HANDLER( cmpa_ix1 )
+INLINE void cmpa_ix1( void )
 {
 	UINT16	  t,r;
 	IDX1BYTE(t);
@@ -1530,7 +1529,7 @@ OP_HANDLER( cmpa_ix1 )
 }
 
 /* $e2 SBCA indexed, 1 byte offset ?*** */
-OP_HANDLER( sbca_ix1 )
+INLINE void sbca_ix1( void )
 {
 	UINT16	  t,r;
 	IDX1BYTE(t);
@@ -1541,7 +1540,7 @@ OP_HANDLER( sbca_ix1 )
 }
 
 /* $e3 CPX indexed, 1 byte offset -*** */
-OP_HANDLER( cpx_ix1 )
+INLINE void cpx_ix1( void )
 {
 	UINT16	  t,r;
 	IDX1BYTE(t);
@@ -1551,7 +1550,7 @@ OP_HANDLER( cpx_ix1 )
 }
 
 /* $e4 ANDA indexed, 1 byte offset -**- */
-OP_HANDLER( anda_ix1 )
+INLINE void anda_ix1( void )
 {
 	UINT8 t;
 	IDX1BYTE(t);
@@ -1561,7 +1560,7 @@ OP_HANDLER( anda_ix1 )
 }
 
 /* $e5 BITA indexed, 1 byte offset -**- */
-OP_HANDLER( bita_ix1 )
+INLINE void bita_ix1( void )
 {
 	UINT8 t,r;
 	IDX1BYTE(t);
@@ -1571,7 +1570,7 @@ OP_HANDLER( bita_ix1 )
 }
 
 /* $e6 LDA indexed, 1 byte offset -**- */
-OP_HANDLER( lda_ix1 )
+INLINE void lda_ix1( void )
 {
 	IDX1BYTE(A);
 	CLR_NZ;
@@ -1579,7 +1578,7 @@ OP_HANDLER( lda_ix1 )
 }
 
 /* $e7 STA indexed, 1 byte offset -**- */
-OP_HANDLER( sta_ix1 )
+INLINE void sta_ix1( void )
 {
 	CLR_NZ;
 	SET_NZ8(A);
@@ -1588,7 +1587,7 @@ OP_HANDLER( sta_ix1 )
 }
 
 /* $e8 EORA indexed, 1 byte offset -**- */
-OP_HANDLER( eora_ix1 )
+INLINE void eora_ix1( void )
 {
 	UINT8 t;
 	IDX1BYTE(t);
@@ -1598,7 +1597,7 @@ OP_HANDLER( eora_ix1 )
 }
 
 /* $e9 ADCA indexed, 1 byte offset **** */
-OP_HANDLER( adca_ix1 )
+INLINE void adca_ix1( void )
 {
 	UINT16 t,r;
 	IDX1BYTE(t);
@@ -1610,7 +1609,7 @@ OP_HANDLER( adca_ix1 )
 }
 
 /* $ea ORA indexed, 1 byte offset -**- */
-OP_HANDLER( ora_ix1 )
+INLINE void ora_ix1( void )
 {
 	UINT8 t;
 	IDX1BYTE(t);
@@ -1620,7 +1619,7 @@ OP_HANDLER( ora_ix1 )
 }
 
 /* $eb ADDA indexed, 1 byte offset **** */
-OP_HANDLER( adda_ix1 )
+INLINE void adda_ix1( void )
 {
 	UINT16 t,r;
 	IDX1BYTE(t);
@@ -1632,22 +1631,24 @@ OP_HANDLER( adda_ix1 )
 }
 
 /* $ec JMP indexed, 1 byte offset -*** */
-OP_HANDLER( jmp_ix1 )
+INLINE void jmp_ix1( void )
 {
 	INDEXED1;
 	PC = EA;
+	change_pc(PC);
 }
 
 /* $ed JSR indexed, 1 byte offset ---- */
-OP_HANDLER( jsr_ix1 )
+INLINE void jsr_ix1( void )
 {
 	INDEXED1;
-	PUSHWORD(cpustate->pc);
+	PUSHWORD(m6805.pc);
 	PC = EA;
+	change_pc(PC);
 }
 
 /* $ee LDX indexed, 1 byte offset -**- */
-OP_HANDLER( ldx_ix1 )
+INLINE void ldx_ix1( void )
 {
 	IDX1BYTE(X);
 	CLR_NZ;
@@ -1655,7 +1656,7 @@ OP_HANDLER( ldx_ix1 )
 }
 
 /* $ef STX indexed, 1 byte offset -**- */
-OP_HANDLER( stx_ix1 )
+INLINE void stx_ix1( void )
 {
 	CLR_NZ;
 	SET_NZ8(X);
@@ -1664,7 +1665,7 @@ OP_HANDLER( stx_ix1 )
 }
 
 /* $f0 SUBA indexed ?*** */
-OP_HANDLER( suba_ix )
+INLINE void suba_ix( void )
 {
 	UINT16	  t,r;
 	IDXBYTE(t);
@@ -1675,7 +1676,7 @@ OP_HANDLER( suba_ix )
 }
 
 /* $f1 CMPA indexed ?*** */
-OP_HANDLER( cmpa_ix )
+INLINE void cmpa_ix( void )
 {
 	UINT16	  t,r;
 	IDXBYTE(t);
@@ -1685,7 +1686,7 @@ OP_HANDLER( cmpa_ix )
 }
 
 /* $f2 SBCA indexed ?*** */
-OP_HANDLER( sbca_ix )
+INLINE void sbca_ix( void )
 {
 	UINT16	  t,r;
 	IDXBYTE(t);
@@ -1696,7 +1697,7 @@ OP_HANDLER( sbca_ix )
 }
 
 /* $f3 CPX indexed -*** */
-OP_HANDLER( cpx_ix )
+INLINE void cpx_ix( void )
 {
 	UINT16	  t,r;
 	IDXBYTE(t);
@@ -1706,7 +1707,7 @@ OP_HANDLER( cpx_ix )
 }
 
 /* $f4 ANDA indexed -**- */
-OP_HANDLER( anda_ix )
+INLINE void anda_ix( void )
 {
 	UINT8 t;
 	IDXBYTE(t);
@@ -1716,7 +1717,7 @@ OP_HANDLER( anda_ix )
 }
 
 /* $f5 BITA indexed -**- */
-OP_HANDLER( bita_ix )
+INLINE void bita_ix( void )
 {
 	UINT8 t,r;
 	IDXBYTE(t);
@@ -1726,7 +1727,7 @@ OP_HANDLER( bita_ix )
 }
 
 /* $f6 LDA indexed -**- */
-OP_HANDLER( lda_ix )
+INLINE void lda_ix( void )
 {
 	IDXBYTE(A);
 	CLR_NZ;
@@ -1734,7 +1735,7 @@ OP_HANDLER( lda_ix )
 }
 
 /* $f7 STA indexed -**- */
-OP_HANDLER( sta_ix )
+INLINE void sta_ix( void )
 {
 	CLR_NZ;
 	SET_NZ8(A);
@@ -1743,7 +1744,7 @@ OP_HANDLER( sta_ix )
 }
 
 /* $f8 EORA indexed -**- */
-OP_HANDLER( eora_ix )
+INLINE void eora_ix( void )
 {
 	UINT8 t;
 	IDXBYTE(t);
@@ -1753,7 +1754,7 @@ OP_HANDLER( eora_ix )
 }
 
 /* $f9 ADCA indexed **** */
-OP_HANDLER( adca_ix )
+INLINE void adca_ix( void )
 {
 	UINT16 t,r;
 	IDXBYTE(t);
@@ -1765,7 +1766,7 @@ OP_HANDLER( adca_ix )
 }
 
 /* $fa ORA indexed -**- */
-OP_HANDLER( ora_ix )
+INLINE void ora_ix( void )
 {
 	UINT8 t;
 	IDXBYTE(t);
@@ -1775,7 +1776,7 @@ OP_HANDLER( ora_ix )
 }
 
 /* $fb ADDA indexed **** */
-OP_HANDLER( adda_ix )
+INLINE void adda_ix( void )
 {
 	UINT16 t,r;
 	IDXBYTE(t);
@@ -1787,22 +1788,24 @@ OP_HANDLER( adda_ix )
 }
 
 /* $fc JMP indexed -*** */
-OP_HANDLER( jmp_ix )
+INLINE void jmp_ix( void )
 {
 	INDEXED;
 	PC = EA;
+	change_pc(PC);
 }
 
 /* $fd JSR indexed ---- */
-OP_HANDLER( jsr_ix )
+INLINE void jsr_ix( void )
 {
 	INDEXED;
-	PUSHWORD(cpustate->pc);
+	PUSHWORD(m6805.pc);
 	PC = EA;
+	change_pc(PC);
 }
 
 /* $fe LDX indexed -**- */
-OP_HANDLER( ldx_ix )
+INLINE void ldx_ix( void )
 {
 	IDXBYTE(X);
 	CLR_NZ;
@@ -1810,7 +1813,7 @@ OP_HANDLER( ldx_ix )
 }
 
 /* $ff STX indexed -**- */
-OP_HANDLER( stx_ix )
+INLINE void stx_ix( void )
 {
 	CLR_NZ;
 	SET_NZ8(X);

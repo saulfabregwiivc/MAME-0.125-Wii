@@ -108,7 +108,7 @@ WRITE8_HANDLER( shaolins_palettebank_w )
 	if (palettebank != (data & 0x07))
 	{
 		palettebank = data & 0x07;
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -124,10 +124,10 @@ WRITE8_HANDLER( shaolins_nmi_w )
 {
 	shaolins_nmi_enable = data;
 
-	if (flip_screen_get(space->machine) != (data & 0x01))
+	if (flip_screen_get() != (data & 0x01))
 	{
-		flip_screen_set(space->machine, data & 0x01);
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		flip_screen_set(data & 0x01);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -143,7 +143,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( shaolins )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 
 	tilemap_set_scroll_cols(bg_tilemap, 32);
@@ -164,7 +164,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			int sx = 240 - spriteram[offs + 6];
 			int sy = 248 - spriteram[offs + 4];
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				sx = 240 - sx;
 				sy = 248 - sy;
@@ -172,10 +172,11 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 				flipy = !flipy;
 			}
 
-			drawgfx_transmask(bitmap, cliprect,machine->gfx[1],
+			drawgfx(bitmap, machine->gfx[1],
 				code, color,
 				flipx, flipy,
 				sx, sy,
+				cliprect,TRANSPARENCY_PENS,
 				colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, palettebank << 5));
 		}
 	}

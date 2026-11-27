@@ -107,16 +107,16 @@ WRITE8_HANDLER( mikie_palettebank_w )
 	if (palettebank != (data & 0x07))
 	{
 		palettebank = data & 0x07;
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
 WRITE8_HANDLER( mikie_flipscreen_w )
 {
-	if (flip_screen_get(space->machine) != (data & 0x01))
+	if (flip_screen_get() != (data & 0x01))
 	{
-		flip_screen_set(space->machine, data & 0x01);
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		flip_screen_set(data & 0x01);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -131,7 +131,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( mikie )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 }
 
@@ -149,17 +149,18 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int flipx = ~spriteram[offs] & 0x10;
 		int flipy = spriteram[offs] & 0x20;
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sy = 242 - sy;
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap, cliprect,
-			machine->gfx[gfxbank],
+		drawgfx(bitmap, machine->gfx[gfxbank],
 			code, color,
 			flipx,flipy,
-			sx,sy, 0);
+			sx,sy,
+			cliprect,
+			TRANSPARENCY_PEN, 0);
 	}
 }
 

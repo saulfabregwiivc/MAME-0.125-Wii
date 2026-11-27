@@ -1,7 +1,6 @@
 /* Raiden 2 Sprite Decryption */
 
 #include "driver.h"
-#include "includes/raiden2.h"
 
 /* INIT */
 
@@ -248,24 +247,24 @@ static UINT32 trans(UINT32 v, UINT32 x)
   return r;
 }
 
-void raiden2_decrypt_sprites(running_machine *machine)
+void raiden2_decrypt_sprites(void)
 {
   int i;
-  UINT32 *data = (UINT32 *)memory_region(machine, "gfx3");
+  UINT32 *data = (UINT32 *)memory_region(REGION_GFX3);
   for(i=0; i<0x800000/4; i++) {
     UINT32 x1, v1, y1;
 
     int idx = i & 0xff;
-    //int i2;
-    //int idx2;
+    int i2;
+    int idx2;
 
-    //idx2 = ((i>>7) & 0x3ff) | ((i>>8) & 0x400);
+    idx2 = ((i>>7) & 0x3ff) | ((i>>8) & 0x400);
     if(i & 0x008000)
       idx ^= 1;
     if(i & 0x100000)
       idx ^= 256;
 
-    //i2 = i >> 8;
+    i2 = i >> 8;
 
     v1 = sw(yrot(data[i], gr(i)));
 

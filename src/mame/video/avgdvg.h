@@ -6,7 +6,7 @@ extern UINT8 *mhavoc_colorram;
 extern UINT16 *quantum_colorram;
 extern UINT16 *quantum_vectorram;
 
-CUSTOM_INPUT( avgdvg_done_r );
+int avgdvg_done(void);
 WRITE8_HANDLER( avgdvg_go_w );
 WRITE8_HANDLER( avgdvg_reset_w );
 WRITE16_HANDLER( avgdvg_go_word_w );
@@ -23,7 +23,6 @@ VIDEO_START( avg_mhavoc );
 VIDEO_START( avg_starwars );
 VIDEO_START( avg_quantum );
 VIDEO_START( avg_bzone );
-VIDEO_START( avg_tomcat );
 
 MACHINE_RESET( avgdvg );
 

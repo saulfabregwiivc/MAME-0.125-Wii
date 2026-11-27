@@ -48,12 +48,12 @@ WRITE8_HANDLER( jrpacman_bgpriority_w );
 
 /*----------- defined in machine/pacplus.c -----------*/
 
-void pacplus_decode(running_machine *machine);
+void pacplus_decode(void);
 
 
 /*----------- defined in machine/jumpshot.c -----------*/
 
-void jumpshot_decode(running_machine *machine);
+void jumpshot_decode(void);
 
 
 /*----------- defined in machine/theglobp.c -----------*/
@@ -61,6 +61,11 @@ void jumpshot_decode(running_machine *machine);
 MACHINE_RESET( theglobp );
 READ8_HANDLER( theglobp_decrypt_rom );
 
+
+/*----------- defined in machine/mspacman.c -----------*/
+
+MACHINE_RESET( mspacman );
+WRITE8_HANDLER( mspacman_activate_rom );
 
 /*----------- defined in machine/acitya.c -------------*/
 

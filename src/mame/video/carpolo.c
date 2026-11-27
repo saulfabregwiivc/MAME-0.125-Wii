@@ -162,19 +162,13 @@ VIDEO_START( carpolo )
 {
 	bitmap_format format = video_screen_get_format(machine->primary_screen);
 
-	sprite_sprite_collision_bitmap1 = auto_bitmap_alloc(machine, SPRITE_WIDTH*2, SPRITE_HEIGHT*2, format);
-	sprite_sprite_collision_bitmap2 = auto_bitmap_alloc(machine, SPRITE_WIDTH*2, SPRITE_HEIGHT*2, format);
+	sprite_sprite_collision_bitmap1 = auto_bitmap_alloc(SPRITE_WIDTH*2, SPRITE_HEIGHT*2, format);
+	sprite_sprite_collision_bitmap2 = auto_bitmap_alloc(SPRITE_WIDTH*2, SPRITE_HEIGHT*2, format);
 
-	sprite_goal_collision_bitmap1 = auto_bitmap_alloc(machine, SPRITE_WIDTH+GOAL_WIDTH, SPRITE_HEIGHT+GOAL_HEIGHT, format);
-	sprite_goal_collision_bitmap2 = auto_bitmap_alloc(machine, SPRITE_WIDTH+GOAL_WIDTH, SPRITE_HEIGHT+GOAL_HEIGHT, format);
+	sprite_goal_collision_bitmap1 = auto_bitmap_alloc(SPRITE_WIDTH+GOAL_WIDTH, SPRITE_HEIGHT+GOAL_HEIGHT, format);
+	sprite_goal_collision_bitmap2 = auto_bitmap_alloc(SPRITE_WIDTH+GOAL_WIDTH, SPRITE_HEIGHT+GOAL_HEIGHT, format);
 
-	sprite_border_collision_bitmap = auto_bitmap_alloc(machine, SPRITE_WIDTH, SPRITE_HEIGHT, format);
-
-    state_save_register_global_bitmap(machine, sprite_sprite_collision_bitmap1);
-    state_save_register_global_bitmap(machine, sprite_sprite_collision_bitmap2);
-    state_save_register_global_bitmap(machine, sprite_goal_collision_bitmap1);
-    state_save_register_global_bitmap(machine, sprite_goal_collision_bitmap2);
-    state_save_register_global_bitmap(machine, sprite_border_collision_bitmap);
+	sprite_border_collision_bitmap = auto_bitmap_alloc(SPRITE_WIDTH, SPRITE_HEIGHT, format);
 }
 
 
@@ -196,17 +190,18 @@ static void draw_alpha_line(running_machine *machine, bitmap_t *bitmap, const re
 		code = carpolo_alpharam[alpha_line * 32 + x] >> 2;
 		col  = carpolo_alpharam[alpha_line * 32 + x] & 0x03;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+		drawgfx(bitmap,machine->gfx[2],
 				code,col,
 				0,0,
-				x*8,video_line*8,0);
+				x*8,video_line*8,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
 
-static void remap_sprite_code(running_machine *machine, int bank, int code, int *remapped_code, int *flipy)
+static void remap_sprite_code(int bank, int code, int *remapped_code, int *flipy)
 {
-	UINT8* PROM = memory_region(machine, "user1");
+	UINT8* PROM = memory_region(REGION_USER1);
 
 	code = (bank << 4) | code;
 	*remapped_code = PROM[code] & 0x0f;
@@ -219,21 +214,23 @@ static void draw_sprite(running_machine *machine, bitmap_t *bitmap, const rectan
 {
 	int remapped_code, flipy;
 
-	remap_sprite_code(machine, bank, code, &remapped_code, &flipy);
+	remap_sprite_code(bank, code, &remapped_code, &flipy);
 
 	x = 240 - x;
 	y = 240 - y;
 
-	drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+	drawgfx(bitmap,machine->gfx[0],
 			remapped_code, col,
 			0, flipy,
-			x, y,0);
+			x, y,
+			cliprect,TRANSPARENCY_PEN,0);
 
 	/* draw with wrap around */
-	drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+	drawgfx(bitmap,machine->gfx[0],
 			remapped_code, col,
 			0, flipy,
-			(INT16)x - 256, y,0);
+			(INT16)x - 256, y,
+			cliprect,TRANSPARENCY_PEN,0);
 }
 
 
@@ -280,18 +277,20 @@ VIDEO_UPDATE( carpolo )
 
 	/* left goal - position determined by bit 6 of the
        horizontal and vertical timing PROMs */
-	drawgfxzoom_transpen(bitmap,cliprect,screen->machine->gfx[1],
+	drawgfxzoom(bitmap,screen->machine->gfx[1],
 				0,0,
 				0,0,
 				LEFT_GOAL_X,GOAL_Y,
-				0x20000,0x20000,0);
+				cliprect,TRANSPARENCY_PEN,0,
+				0x20000,0x20000);
 
 	/* right goal */
-	drawgfxzoom_transpen(bitmap,cliprect,screen->machine->gfx[1],
+	drawgfxzoom(bitmap,screen->machine->gfx[1],
 				0,1,
 				1,0,
 				RIGHT_GOAL_X,GOAL_Y,
-				0x20000,0x20000,0);
+				cliprect,TRANSPARENCY_PEN,0,
+				0x20000,0x20000);
 
 	/* special char - bit 0 of 0x0f enables it,
                       bit 1 marked as WIDE, but never appears to be set */
@@ -374,18 +373,20 @@ static int check_sprite_sprite_collision(running_machine *machine,
 
 		normalize_coordinates(&x1, &y1, &x2, &y2);
 
-		bitmap_fill(sprite_sprite_collision_bitmap1, 0, 0);
-		bitmap_fill(sprite_sprite_collision_bitmap2, 0, 0);
+		fillbitmap(sprite_sprite_collision_bitmap1, 0, 0);
+		fillbitmap(sprite_sprite_collision_bitmap2, 0, 0);
 
-		drawgfx_opaque(sprite_sprite_collision_bitmap1,0,machine->gfx[0],
+		drawgfx(sprite_sprite_collision_bitmap1,machine->gfx[0],
 				code1,0,
 				0,flipy1,
-				x1,y1);
+				x1,y1,
+				0,TRANSPARENCY_NONE,0);
 
-		drawgfx_opaque(sprite_sprite_collision_bitmap2,0,machine->gfx[0],
+		drawgfx(sprite_sprite_collision_bitmap2,machine->gfx[0],
 				code2,0,
 				0,flipy2,
-				x2,y2);
+				x2,y2,
+				0,TRANSPARENCY_NONE,0);
 
 		for (x = x1; x < x1 + SPRITE_WIDTH; x++)
 			for (y = y1; y < y1 + SPRITE_HEIGHT; y++)
@@ -427,19 +428,21 @@ static int check_sprite_left_goal_collision(running_machine *machine, int x1, in
 
 		normalize_coordinates(&x1, &y1, &x2, &y2);
 
-		bitmap_fill(sprite_goal_collision_bitmap1, 0, 0);
-		bitmap_fill(sprite_goal_collision_bitmap2, 0, 0);
+		fillbitmap(sprite_goal_collision_bitmap1, 0, 0);
+		fillbitmap(sprite_goal_collision_bitmap2, 0, 0);
 
-		drawgfx_opaque(sprite_goal_collision_bitmap1,0,machine->gfx[0],
+		drawgfx(sprite_goal_collision_bitmap1,machine->gfx[0],
 				code1,0,
 				0,flipy1,
-				x1,y1);
+				x1,y1,
+				0,TRANSPARENCY_NONE,0);
 
-		drawgfxzoom_transpen(sprite_goal_collision_bitmap2,0,machine->gfx[1],
+		drawgfxzoom(sprite_goal_collision_bitmap2,machine->gfx[1],
 					0,0,
 					0,0,
 					x2,y2,
-					0x20000,0x20000,0);
+					0,TRANSPARENCY_PEN,0,
+					0x20000,0x20000);
 
 		for (x = x1; x < x1 + SPRITE_WIDTH; x++)
 			for (y = y1; y < y1 + SPRITE_HEIGHT; y++)
@@ -484,19 +487,21 @@ static int check_sprite_right_goal_collision(running_machine *machine, int x1, i
 
 		normalize_coordinates(&x1, &y1, &x2, &y2);
 
-		bitmap_fill(sprite_goal_collision_bitmap1, 0, 0);
-		bitmap_fill(sprite_goal_collision_bitmap2, 0, 0);
+		fillbitmap(sprite_goal_collision_bitmap1, 0, 0);
+		fillbitmap(sprite_goal_collision_bitmap2, 0, 0);
 
-		drawgfx_opaque(sprite_goal_collision_bitmap1,0,machine->gfx[0],
+		drawgfx(sprite_goal_collision_bitmap1,machine->gfx[0],
 				code1,0,
 				0,flipy1,
-				x1,y1);
+				x1,y1,
+				0,TRANSPARENCY_NONE,0);
 
-		drawgfxzoom_transpen(sprite_goal_collision_bitmap2,0,machine->gfx[1],
+		drawgfxzoom(sprite_goal_collision_bitmap2,machine->gfx[1],
 					0,1,
 					1,0,
 					x2,y2,
-					0x20000,0x20000,0);
+					0,TRANSPARENCY_PEN,0,
+					0x20000,0x20000);
 
 		for (x = x1; x < x1 + SPRITE_WIDTH; x++)
 			for (y = y1; y < y1 + SPRITE_HEIGHT; y++)
@@ -532,10 +537,11 @@ static int check_sprite_border_collision(running_machine *machine, UINT8 x1, UIN
 	x1 = 240 - x1;
 	y1 = 240 - y1;
 
-	drawgfx_opaque(sprite_border_collision_bitmap,0,machine->gfx[0],
+	drawgfx(sprite_border_collision_bitmap,machine->gfx[0],
 			code1,0,
 			0,flipy1,
-			0,0);
+			0,0,
+			0,TRANSPARENCY_NONE,0);
 
 	for (x = 0; x < SPRITE_WIDTH; x++)
 		for (y = 0; y < SPRITE_HEIGHT; y++)
@@ -573,23 +579,23 @@ VIDEO_EOF( carpolo )
 
 	car1_x = carpolo_spriteram[0x00];
 	car1_y = carpolo_spriteram[0x01];
-	remap_sprite_code(machine, 0, carpolo_spriteram[0x0c] & 0x0f, &car1_code, &car1_flipy);
+	remap_sprite_code(0, carpolo_spriteram[0x0c] & 0x0f, &car1_code, &car1_flipy);
 
 	car2_x = carpolo_spriteram[0x02];
 	car2_y = carpolo_spriteram[0x03];
-	remap_sprite_code(machine, 0, carpolo_spriteram[0x0c] >> 4,   &car2_code, &car2_flipy);
+	remap_sprite_code(0, carpolo_spriteram[0x0c] >> 4,   &car2_code, &car2_flipy);
 
 	car3_x = carpolo_spriteram[0x04];
 	car3_y = carpolo_spriteram[0x05];
-	remap_sprite_code(machine, 0, carpolo_spriteram[0x0d] & 0x0f, &car3_code, &car3_flipy);
+	remap_sprite_code(0, carpolo_spriteram[0x0d] & 0x0f, &car3_code, &car3_flipy);
 
 	car4_x = carpolo_spriteram[0x06];
 	car4_y = carpolo_spriteram[0x07];
-	remap_sprite_code(machine, 0, carpolo_spriteram[0x0d] >> 4,   &car4_code, &car4_flipy);
+	remap_sprite_code(0, carpolo_spriteram[0x0d] >> 4,   &car4_code, &car4_flipy);
 
 	ball_x = carpolo_spriteram[0x08];
 	ball_y = carpolo_spriteram[0x09];
-	remap_sprite_code(machine, 1, carpolo_spriteram[0x0e] & 0x0f, &ball_code, &ball_flipy);
+	remap_sprite_code(1, carpolo_spriteram[0x0e] & 0x0f, &ball_code, &ball_flipy);
 
 
 	/* cars 1 and 2 */
@@ -597,42 +603,42 @@ VIDEO_EOF( carpolo )
 									  car1_x, car1_y, car1_code, car1_flipy,
 									  car2_x, car2_y, car2_code, car2_flipy,
 									  &col_x, &col_y))
-		carpolo_generate_car_car_interrupt(machine, 0, 1);
+		carpolo_generate_car_car_interrupt(0, 1);
 
 	/* cars 1 and 3 */
 	else if (check_sprite_sprite_collision(machine,
 										   car1_x, car1_y, car1_code, car1_flipy,
 										   car3_x, car3_y, car3_code, car3_flipy,
 										   &col_x, &col_y))
-		carpolo_generate_car_car_interrupt(machine, 0, 2);
+		carpolo_generate_car_car_interrupt(0, 2);
 
 	/* cars 1 and 4 */
 	else if (check_sprite_sprite_collision(machine,
 										   car1_x, car1_y, car1_code, car1_flipy,
 										   car4_x, car4_y, car4_code, car4_flipy,
 										   &col_x, &col_y))
-		carpolo_generate_car_car_interrupt(machine, 0, 3);
+		carpolo_generate_car_car_interrupt(0, 3);
 
 	/* cars 2 and 3 */
 	else if (check_sprite_sprite_collision(machine,
 										   car2_x, car2_y, car2_code, car2_flipy,
 										   car3_x, car3_y, car3_code, car3_flipy,
 										   &col_x, &col_y))
-		carpolo_generate_car_car_interrupt(machine, 1, 2);
+		carpolo_generate_car_car_interrupt(1, 2);
 
 	/* cars 2 and 4 */
 	else if (check_sprite_sprite_collision(machine,
 										   car2_x, car2_y, car2_code, car2_flipy,
 										   car4_x, car4_y, car4_code, car4_flipy,
 										   &col_x, &col_y))
-		carpolo_generate_car_car_interrupt(machine, 1, 3);
+		carpolo_generate_car_car_interrupt(1, 3);
 
 	/* cars 3 and 4 */
 	else if (check_sprite_sprite_collision(machine,
 										   car3_x, car3_y, car3_code, car3_flipy,
 										   car4_x, car4_y, car4_code, car4_flipy,
 										   &col_x, &col_y))
-		carpolo_generate_car_car_interrupt(machine, 2, 3);
+		carpolo_generate_car_car_interrupt(2, 3);
 
 
 
@@ -641,51 +647,51 @@ VIDEO_EOF( carpolo )
 									  car1_x, car1_y, car1_code, car1_flipy,
 									  ball_x, ball_y, ball_code, ball_flipy,
 									  &col_x, &col_y))
-		carpolo_generate_car_ball_interrupt(machine, 0, col_x, col_y);
+		carpolo_generate_car_ball_interrupt(0, col_x, col_y);
 
 	else if (check_sprite_sprite_collision(machine,
 										   car2_x, car2_y, car2_code, car2_flipy,
 									  	   ball_x, ball_y, ball_code, ball_flipy,
 										   &col_x, &col_y))
-		carpolo_generate_car_ball_interrupt(machine, 1, col_x, col_y);
+		carpolo_generate_car_ball_interrupt(1, col_x, col_y);
 
 	else if (check_sprite_sprite_collision(machine,
 										   car3_x, car3_y, car3_code, car3_flipy,
 									  	   ball_x, ball_y, ball_code, ball_flipy,
 										   &col_x, &col_y))
-		carpolo_generate_car_ball_interrupt(machine, 2, col_x, col_y);
+		carpolo_generate_car_ball_interrupt(2, col_x, col_y);
 
 	else if (check_sprite_sprite_collision(machine,
 										   car4_x, car4_y, car4_code, car4_flipy,
 									  	   ball_x, ball_y, ball_code, ball_flipy,
 										   &col_x, &col_y))
-		carpolo_generate_car_ball_interrupt(machine, 3, col_x, col_y);
+		carpolo_generate_car_ball_interrupt(3, col_x, col_y);
 
 
 	/* check car-goal collision */
 	if (check_sprite_left_goal_collision(machine, car1_x, car1_y, car1_code, car1_flipy, 1))
-		carpolo_generate_car_goal_interrupt(machine, 0, 0);
+		carpolo_generate_car_goal_interrupt(0, 0);
 
 	else if (check_sprite_right_goal_collision(machine, car1_x, car1_y, car1_code, car1_flipy, 1))
-		carpolo_generate_car_goal_interrupt(machine, 0, 1);
+		carpolo_generate_car_goal_interrupt(0, 1);
 
 	else if (check_sprite_left_goal_collision(machine, car2_x, car2_y, car2_code, car2_flipy, 1))
-		carpolo_generate_car_goal_interrupt(machine, 1, 0);
+		carpolo_generate_car_goal_interrupt(1, 0);
 
 	else if (check_sprite_right_goal_collision(machine, car2_x, car2_y, car2_code, car2_flipy, 1))
-		carpolo_generate_car_goal_interrupt(machine, 1, 1);
+		carpolo_generate_car_goal_interrupt(1, 1);
 
 	else if (check_sprite_left_goal_collision(machine, car3_x, car3_y, car3_code, car3_flipy, 1))
-		carpolo_generate_car_goal_interrupt(machine, 2, 0);
+		carpolo_generate_car_goal_interrupt(2, 0);
 
 	else if (check_sprite_right_goal_collision(machine, car3_x, car3_y, car3_code, car3_flipy, 1))
-		carpolo_generate_car_goal_interrupt(machine, 2, 1);
+		carpolo_generate_car_goal_interrupt(2, 1);
 
 	else if (check_sprite_left_goal_collision(machine, car4_x, car4_y, car4_code, car4_flipy, 1))
-		carpolo_generate_car_goal_interrupt(machine, 3, 0);
+		carpolo_generate_car_goal_interrupt(3, 0);
 
 	else if (check_sprite_right_goal_collision(machine, car4_x, car4_y, car4_code, car4_flipy, 1))
-		carpolo_generate_car_goal_interrupt(machine, 3, 1);
+		carpolo_generate_car_goal_interrupt(3, 1);
 
 
 	/* check ball collision with static screen elements */
@@ -694,18 +700,18 @@ VIDEO_EOF( carpolo )
 
 		col = check_sprite_left_goal_collision(machine, ball_x, ball_y, ball_code, ball_flipy, 0);
 
-		if (col == 1)  carpolo_generate_ball_screen_interrupt(machine, 0x05);
-		if (col == 2)  carpolo_generate_ball_screen_interrupt(machine, 0x03);
+		if (col == 1)  carpolo_generate_ball_screen_interrupt(0x05);
+		if (col == 2)  carpolo_generate_ball_screen_interrupt(0x03);
 
 
 		col = check_sprite_right_goal_collision(machine, ball_x, ball_y, ball_code, ball_flipy, 0);
 
-		if (col == 1)  carpolo_generate_ball_screen_interrupt(machine, 0x05 | 0x08);
-		if (col == 2)  carpolo_generate_ball_screen_interrupt(machine, 0x03 | 0x08);
+		if (col == 1)  carpolo_generate_ball_screen_interrupt(0x05 | 0x08);
+		if (col == 2)  carpolo_generate_ball_screen_interrupt(0x03 | 0x08);
 
 
 		if (check_sprite_border_collision(machine, ball_x, ball_y, ball_code, ball_flipy))
-			carpolo_generate_ball_screen_interrupt(machine, 0x06);
+			carpolo_generate_ball_screen_interrupt(0x06);
 	}
 
 
@@ -716,25 +722,25 @@ VIDEO_EOF( carpolo )
 		col = check_sprite_border_collision(machine, car1_x, car1_y, car1_code, car1_flipy);
 
 		if (col)
-			carpolo_generate_car_border_interrupt(machine, 0, (col == 2));
+			carpolo_generate_car_border_interrupt(0, (col == 2));
 		else
 		{
 			col = check_sprite_border_collision(machine, car2_x, car2_y, car2_code, car2_flipy);
 
 			if (col)
-				carpolo_generate_car_border_interrupt(machine, 1, (col == 2));
+				carpolo_generate_car_border_interrupt(1, (col == 2));
 			else
 			{
 				col = check_sprite_border_collision(machine, car3_x, car3_y, car3_code, car3_flipy);
 
 				if (col)
-					carpolo_generate_car_border_interrupt(machine, 2, (col == 2));
+					carpolo_generate_car_border_interrupt(2, (col == 2));
 				else
 				{
 					col = check_sprite_border_collision(machine, car4_x, car4_y, car4_code, car4_flipy);
 
 					if (col)
-						carpolo_generate_car_border_interrupt(machine, 3, (col == 2));
+						carpolo_generate_car_border_interrupt(3, (col == 2));
 				}
 			}
 		}

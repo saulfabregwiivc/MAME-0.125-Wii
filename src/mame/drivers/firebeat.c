@@ -109,7 +109,7 @@
 */
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
+#include "deprecat.h"
 #include "cpu/powerpc/ppc.h"
 #include "machine/intelfsh.h"
 #include "machine/scsicd.h"
@@ -140,8 +140,8 @@ static GCU_REGS gcu[2];
 
 static VIDEO_START(firebeat)
 {
-	gcu[0].vram = auto_alloc_array(machine, UINT32, 0x2000000/4);
-	gcu[1].vram = auto_alloc_array(machine, UINT32, 0x2000000/4);
+	gcu[0].vram = auto_malloc(0x2000000);
+	gcu[1].vram = auto_malloc(0x2000000);
 	memset(gcu[0].vram, 0, 0x2000000);
 	memset(gcu[1].vram, 0, 0x2000000);
 }
@@ -476,7 +476,7 @@ static VIDEO_UPDATE(firebeat)
 	else
 		chip = 1;
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	if (mame_stricmp(screen->machine->gamedrv->name, "popn7") == 0)
 	{
@@ -508,7 +508,7 @@ static VIDEO_UPDATE(firebeat)
 	if (tick >= 5)
 	{
 		tick = 0;
-		if (input_code_pressed(screen->machine, KEYCODE_0))
+		if (input_code_pressed(KEYCODE_0))
 		{
 			layer++;
 			if (layer > 2)
@@ -518,7 +518,7 @@ static VIDEO_UPDATE(firebeat)
 		}
 
 		/*
-        if (input_code_pressed_once(screen->machine, KEYCODE_9))
+        if (input_code_pressed_once(KEYCODE_9))
         {
             FILE *file = fopen("vram0.bin", "wb");
             int i;
@@ -563,7 +563,6 @@ static UINT32 GCU_r(int chip, UINT32 offset, UINT32 mem_mask)
 	switch(reg)
 	{
 		case 0x78:		/* GCU Status */
-			/* ppd checks bits 0x0041 of the upper halfword on interrupt */
 			return 0xffff0005;
 
 		default:
@@ -579,17 +578,13 @@ static void GCU_w(running_machine *machine, int chip, UINT32 offset, UINT32 data
 
 	if (reg != 0x70 && chip == 0)
 	{
-		//printf("%s:gcu%d_w: %08X, %08X, %08X at %08X\n", cpuexec_describe_context(machine), chip, data, offset, mem_mask);
-		//logerror("%s:gcu%d_w: %08X, %08X, %08X at %08X\n", ccpuexec_describe_context(machine), hip, data, offset, mem_mask);
+		//printf("gcu%d_w: %08X, %08X, %08X at %08X\n", chip, data, offset, mem_mask, activecpu_get_pc());
+		//logerror("gcu%d_w: %08X, %08X, %08X at %08X\n", chip, data, offset, mem_mask, activecpu_get_pc());
 	}
 
 	switch(reg)
 	{
 		case 0x10:		/* ??? */
-			/* IRQ clear/enable; ppd writes bit off then on in response to interrupt */
-			/* it enables bits 0x41, but 0x01 seems to be the one it cares about */
-			if (ACCESSING_BITS_16_31 && (data & 0x0001) == 0)
-				cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ0, CLEAR_LINE);
 			break;
 
 		case 0x30:
@@ -658,7 +653,7 @@ static READ32_HANDLER(gcu0_r)
 
 static WRITE32_HANDLER(gcu0_w)
 {
-	GCU_w(space->machine, 0, offset, data, mem_mask);
+	GCU_w(machine, 0, offset, data, mem_mask);
 }
 
 static READ32_HANDLER(gcu1_r)
@@ -668,7 +663,7 @@ static READ32_HANDLER(gcu1_r)
 
 static WRITE32_HANDLER(gcu1_w)
 {
-	GCU_w(space->machine, 1, offset, data, mem_mask);
+	GCU_w(machine, 1, offset, data, mem_mask);
 }
 
 /*****************************************************************************/
@@ -679,15 +674,15 @@ static READ32_HANDLER(input_r)
 
 	if (ACCESSING_BITS_24_31)
 	{
-		r |= (input_port_read(space->machine, "IN0") & 0xff) << 24;
+		r |= (input_port_read_indexed(machine, 0) & 0xff) << 24;
 	}
 	if (ACCESSING_BITS_8_15)
 	{
-		r |= (input_port_read(space->machine, "IN1") & 0xff) << 8;
+		r |= (input_port_read_indexed(machine, 1) & 0xff) << 8;
 	}
 	if (ACCESSING_BITS_0_7)
 	{
-		r |= (input_port_read(space->machine, "IN2") & 0xff);
+		r |= (input_port_read_indexed(machine, 2) & 0xff);
 	}
 
 	return r;
@@ -697,11 +692,11 @@ static READ32_HANDLER( sensor_r )
 {
 	if (offset == 0)
 	{
-		return input_port_read(space->machine, "SENSOR1") | 0x01000100;
+		return input_port_read_indexed(machine, 3) | 0x01000100;
 	}
 	else
 	{
-		return input_port_read(space->machine, "SENSOR2") | 0x01000100;
+		return input_port_read_indexed(machine, 4) | 0x01000100;
 	}
 }
 
@@ -855,14 +850,9 @@ static UINT8  atapi_scsi_packet[32*1024];
 static int atapi_data_ptr, atapi_xferlen, atapi_xfermod, atapi_cdata_wait;
 static int atapi_drivesel;
 
-static void atapi_cause_irq(running_machine *machine)
+static void atapi_cause_irq(void)
 {
-	cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ4, ASSERT_LINE);
-}
-
-static void atapi_clear_irq(running_machine *machine)
-{
-	cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ4, CLEAR_LINE);
+	cpunum_set_input_line(Machine, 0, INPUT_LINE_IRQ4, ASSERT_LINE);
 }
 
 static void atapi_exit(running_machine* machine)
@@ -884,9 +874,9 @@ static void atapi_init(running_machine *machine)
 	atapi_cdata_wait = 0;
 
 	// allocate two SCSI CD-ROM devices
-	SCSIAllocInstance( machine, SCSI_DEVICE_CDROM, &atapi_device_data[0], "scsi0" );
+	SCSIAllocInstance( SCSI_DEVICE_CDROM, &atapi_device_data[0], 0 );
 	// TODO: the slave drive can be either CD-ROM, DVD-ROM or HDD
-	SCSIAllocInstance( machine, SCSI_DEVICE_CDROM, &atapi_device_data[1], "scsi1" );
+	SCSIAllocInstance( SCSI_DEVICE_CDROM, &atapi_device_data[1], 1 );
 	add_exit_callback(machine, atapi_exit);
 }
 
@@ -905,7 +895,7 @@ static void atapi_reset(void)
 
 
 
-static UINT16 atapi_command_reg_r(running_machine *machine, int reg)
+static UINT16 atapi_command_reg_r(int reg)
 {
 	int i, data;
 	static UINT8 temp_data[64*1024];
@@ -918,7 +908,7 @@ static UINT16 atapi_command_reg_r(running_machine *machine, int reg)
 		if (atapi_data_ptr == 0)
 		{
 			//printf("ATAPI: dropping DRQ\n");
-			atapi_cause_irq(machine);
+			atapi_cause_irq();
 			atapi_regs[ATAPI_REG_CMDSTATUS] = 0;
 
 			// get the data from the device
@@ -938,7 +928,7 @@ static UINT16 atapi_command_reg_r(running_machine *machine, int reg)
 		if (atapi_xfermod && atapi_data_ptr == (atapi_xferlen/2))
 		{
 			//printf("ATAPI: DRQ interrupt\n");
-			atapi_cause_irq(machine);
+			atapi_cause_irq();
 			atapi_regs[ATAPI_REG_CMDSTATUS] |= ATAPI_STAT_DRQ;
 			atapi_data_ptr = 0;
 
@@ -962,19 +952,17 @@ static UINT16 atapi_command_reg_r(running_machine *machine, int reg)
 	}
 	else
 	{
-		if (reg == ATAPI_REG_CMDSTATUS)
-			atapi_clear_irq(machine);
 		return atapi_regs[reg];
 	}
 }
 
-static void atapi_command_reg_w(running_machine *machine, int reg, UINT16 data)
+static void atapi_command_reg_w(int reg, UINT16 data)
 {
 	int i;
 
 	if (reg == ATAPI_REG_DATA)
 	{
-//      printf("%s:ATAPI: packet write %04x\n", cpuexec_describe_context(device->machine), data);
+//      printf("ATAPI: packet write %04x at %08X\n", data, activecpu_get_pc());
 		atapi_data[atapi_data_ptr] = data;
 		atapi_data_ptr++;
 
@@ -994,7 +982,7 @@ static void atapi_command_reg_w(running_machine *machine, int reg, UINT16 data)
 				SCSIWriteData( atapi_device_data[atapi_drivesel], atapi_scsi_packet, atapi_cdata_wait );
 
 				// assert IRQ
-				atapi_cause_irq(machine);
+				atapi_cause_irq();
 
 				// not sure here, but clear DRQ at least?
 				atapi_regs[ATAPI_REG_CMDSTATUS] = 0;
@@ -1011,7 +999,7 @@ static void atapi_command_reg_w(running_machine *machine, int reg, UINT16 data)
 			atapi_regs[ATAPI_REG_CMDSTATUS] |= ATAPI_STAT_BSY;
 
 			// assert IRQ
-			atapi_cause_irq(machine);
+			atapi_cause_irq();
 
 			// decompose SCSI packet into proper byte order
 			for (i = 0; i < 16; i += 2)
@@ -1173,12 +1161,12 @@ static READ32_HANDLER( atapi_command_r )
 //  printf("atapi_command_r: %08X, %08X\n", offset, mem_mask);
 	if (ACCESSING_BITS_16_31)
 	{
-		r = atapi_command_reg_r(space->machine, offset*2);
+		r = atapi_command_reg_r(offset*2);
 		return ATAPI_ENDIAN(r) << 16;
 	}
 	else
 	{
-		r = atapi_command_reg_r(space->machine, (offset*2) + 1);
+		r = atapi_command_reg_r((offset*2) + 1);
 		return ATAPI_ENDIAN(r) << 0;
 	}
 }
@@ -1189,11 +1177,11 @@ static WRITE32_HANDLER( atapi_command_w )
 
 	if (ACCESSING_BITS_16_31)
 	{
-		atapi_command_reg_w(space->machine, offset*2, ATAPI_ENDIAN((data >> 16) & 0xffff));
+		atapi_command_reg_w(offset*2, ATAPI_ENDIAN((data >> 16) & 0xffff));
 	}
 	else
 	{
-		atapi_command_reg_w(space->machine, (offset*2) + 1, ATAPI_ENDIAN((data >> 0) & 0xffff));
+		atapi_command_reg_w((offset*2) + 1, ATAPI_ENDIAN((data >> 0) & 0xffff));
 	}
 }
 
@@ -1236,19 +1224,19 @@ static READ32_HANDLER( comm_uart_r )
 
 	if (ACCESSING_BITS_24_31)
 	{
-		r |= pc16552d_0_r(space, (offset*4)+0) << 24;
+		r |= pc16552d_0_r(machine, (offset*4)+0) << 24;
 	}
 	if (ACCESSING_BITS_16_23)
 	{
-		r |= pc16552d_0_r(space, (offset*4)+1) << 16;
+		r |= pc16552d_0_r(machine, (offset*4)+1) << 16;
 	}
 	if (ACCESSING_BITS_8_15)
 	{
-		r |= pc16552d_0_r(space, (offset*4)+2) << 8;
+		r |= pc16552d_0_r(machine, (offset*4)+2) << 8;
 	}
 	if (ACCESSING_BITS_0_7)
 	{
-		r |= pc16552d_0_r(space, (offset*4)+3) << 0;
+		r |= pc16552d_0_r(machine, (offset*4)+3) << 0;
 	}
 
 	return r;
@@ -1258,26 +1246,26 @@ static WRITE32_HANDLER( comm_uart_w )
 {
 	if (ACCESSING_BITS_24_31)
 	{
-		pc16552d_0_w(space, (offset*4)+0, (data >> 24) & 0xff);
+		pc16552d_0_w(machine, (offset*4)+0, (data >> 24) & 0xff);
 	}
 	if (ACCESSING_BITS_16_23)
 	{
-		pc16552d_0_w(space, (offset*4)+1, (data >> 16) & 0xff);
+		pc16552d_0_w(machine, (offset*4)+1, (data >> 16) & 0xff);
 	}
 	if (ACCESSING_BITS_8_15)
 	{
-		pc16552d_0_w(space, (offset*4)+2, (data >> 8) & 0xff);
+		pc16552d_0_w(machine, (offset*4)+2, (data >> 8) & 0xff);
 	}
 	if (ACCESSING_BITS_0_7)
 	{
-		pc16552d_0_w(space, (offset*4)+3, (data >> 0) & 0xff);
+		pc16552d_0_w(machine, (offset*4)+3, (data >> 0) & 0xff);
 	}
 }
 
-static void comm_uart_irq_callback(running_machine *machine, int channel, int value)
+static void comm_uart_irq_callback(int channel, int value)
 {
 	// TODO
-	//cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ2, ASSERT_LINE);
+	//cpunum_set_input_line(Machine, 0, INPUT_LINE_IRQ2, ASSERT_LINE);
 }
 
 /*****************************************************************************/
@@ -1331,11 +1319,42 @@ static WRITE32_HANDLER( rtc_w )
 
 /*****************************************************************************/
 
+static READ32_HANDLER( sound_r )
+{
+	UINT32 r = 0;
+
+//  printf("sound_r: %08X, %08X\n", offset, mem_mask);
+
+	if (ACCESSING_BITS_24_31)	/* External RAM read */
+	{
+		r |= YMZ280B_data_0_r(machine, offset) << 24;
+	}
+	if (ACCESSING_BITS_16_23)
+	{
+		r |= YMZ280B_status_0_r(machine, offset) << 16;
+	}
+
+	return r;
+}
+
+static WRITE32_HANDLER( sound_w )
+{
+//  printf("sound_w: %08X, %08X, %08X\n", offset, data, mem_mask);
+	if (ACCESSING_BITS_24_31)
+	{
+		YMZ280B_register_0_w(machine, offset, (data >> 24) & 0xff);
+	}
+	if (ACCESSING_BITS_16_23)
+	{
+		YMZ280B_data_0_w(machine, offset, (data >> 16) & 0xff);
+	}
+}
+
 static const int cab_data[2] = { 0x0, 0x8 };
 static const int kbm_cab_data[2] = { 0x2, 0x8 };
 static const int ppd_cab_data[2] = { 0x1, 0x9 };
 static int cab_data_ptr = 0;
-static const int * cur_cab_data;
+static const int * cur_cab_data = cab_data;
 
 static READ32_HANDLER( cabinet_r )
 {
@@ -1364,11 +1383,11 @@ static READ32_HANDLER( keyboard_wheel_r )
 {
 	if (offset == 0)		// Keyboard Wheel (P1)
 	{
-		return input_port_read(space->machine, "WHEEL_P1") << 24;
+		return input_port_read_indexed(machine, 3) << 24;
 	}
 	else if (offset == 2)	// Keyboard Wheel (P2)
 	{
-		return input_port_read(space->machine, "WHEEL_P2") << 24;
+		return input_port_read_indexed(machine, 4) << 24;
 	}
 
 	return 0;
@@ -1380,7 +1399,7 @@ static READ32_HANDLER( midi_uart_r )
 
 	if (ACCESSING_BITS_24_31)
 	{
-		r |= pc16552d_1_r(space, offset >> 6) << 24;
+		r |= pc16552d_1_r(machine, offset >> 6) << 24;
 	}
 
 	return r;
@@ -1390,31 +1409,27 @@ static WRITE32_HANDLER( midi_uart_w )
 {
 	if (ACCESSING_BITS_24_31)
 	{
-		pc16552d_1_w(space, offset >> 6, (data >> 24) & 0xff);
+		pc16552d_1_w(machine, offset >> 6, (data >> 24) & 0xff);
 	}
 }
 
-static void midi_uart_irq_callback(running_machine *machine, int channel, int value)
+static void midi_uart_irq_callback(int channel, int value)
 {
 	if (channel == 0)
 	{
-		if ((extend_board_irq_enable & 0x02) == 0 && value != CLEAR_LINE)
+		if ((extend_board_irq_enable & 0x02) == 0)
 		{
 			extend_board_irq_active |= 0x02;
-			cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ1, ASSERT_LINE);
+			cpunum_set_input_line(Machine, 0, INPUT_LINE_IRQ1, ASSERT_LINE);
 		}
-		else
-			cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ1, CLEAR_LINE);
 	}
 	else
 	{
-		if ((extend_board_irq_enable & 0x01) == 0 && value != CLEAR_LINE)
+		if ((extend_board_irq_enable & 0x01) == 0)
 		{
 			extend_board_irq_active |= 0x01;
-			cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ1, ASSERT_LINE);
+			cpunum_set_input_line(Machine, 0, INPUT_LINE_IRQ1, ASSERT_LINE);
 		}
-		else
-			cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ1, CLEAR_LINE);
 	}
 }
 
@@ -1451,13 +1466,12 @@ static const int keyboard_notes[24] =
 static TIMER_CALLBACK( keyboard_timer_callback )
 {
 	static const int kb_uart_channel[2] = { 1, 0 };
-	static const char *const keynames[] = { "KEYBOARD_P1", "KEYBOARD_P2" };
 	int keyboard;
 	int i;
 
 	for (keyboard=0; keyboard < 2; keyboard++)
 	{
-		UINT32 kbstate = input_port_read(machine, keynames[keyboard]);
+		UINT32 kbstate = input_port_read_indexed(machine, 5 + keyboard);
 		int uart_channel = kb_uart_channel[keyboard];
 
 		if (kbstate != keyboard_state[keyboard])
@@ -1469,23 +1483,23 @@ static TIMER_CALLBACK( keyboard_timer_callback )
 				if ((keyboard_state[keyboard] & (1 << i)) != 0 && (kbstate & (1 << i)) == 0)
 				{
 					// key was on, now off -> send Note Off message
-					pc16552d_rx_data(machine, 1, uart_channel, 0x80);
-					pc16552d_rx_data(machine, 1, uart_channel, kbnote);
-					pc16552d_rx_data(machine, 1, uart_channel, 0x7f);
+					pc16552d_rx_data(1, uart_channel, 0x80);
+					pc16552d_rx_data(1, uart_channel, kbnote);
+					pc16552d_rx_data(1, uart_channel, 0x7f);
 				}
 				else if ((keyboard_state[keyboard] & (1 << i)) == 0 && (kbstate & (1 << i)) != 0)
 				{
 					// key was off, now on -> send Note On message
-					pc16552d_rx_data(machine, 1, uart_channel, 0x90);
-					pc16552d_rx_data(machine, 1, uart_channel, kbnote);
-					pc16552d_rx_data(machine, 1, uart_channel, 0x7f);
+					pc16552d_rx_data(1, uart_channel, 0x90);
+					pc16552d_rx_data(1, uart_channel, kbnote);
+					pc16552d_rx_data(1, uart_channel, 0x7f);
 				}
 			}
 		}
 		else
 		{
 			// no messages, send Active Sense message instead
-			pc16552d_rx_data(machine, 1, uart_channel, 0xfe);
+			pc16552d_rx_data(1, uart_channel, 0xfe);
 		}
 
 		keyboard_state[keyboard] = kbstate;
@@ -1546,7 +1560,7 @@ static WRITE32_HANDLER( lamp_output_w )
 
 static WRITE32_HANDLER( lamp_output_kbm_w )
 {
-	lamp_output_w(space, offset, data, mem_mask);
+	lamp_output_w(machine, offset, data, mem_mask);
 
 	if (ACCESSING_BITS_24_31)
 	{
@@ -1565,7 +1579,7 @@ static WRITE32_HANDLER( lamp_output_kbm_w )
 
 static WRITE32_HANDLER( lamp_output_ppp_w )
 {
-	lamp_output_w(space, offset, data, mem_mask);
+	lamp_output_w(machine, offset, data, mem_mask);
 
 	// ParaParaParadise lamps (active high)
 	// 0x00000100 Left
@@ -1612,7 +1626,7 @@ static WRITE32_HANDLER( lamp_output2_w )
 
 static WRITE32_HANDLER( lamp_output2_ppp_w )
 {
-	lamp_output2_w(space, offset, data, mem_mask);
+	lamp_output2_w(machine, offset, data, mem_mask);
 
 	// ParaParaParadise lamps (active high)
 	// 0x00010000 Top LED 0
@@ -1646,7 +1660,7 @@ static WRITE32_HANDLER( lamp_output3_w )
 
 static WRITE32_HANDLER( lamp_output3_ppp_w )
 {
-	lamp_output3_w(space, offset, data, mem_mask);
+	lamp_output3_w(machine, offset, data, mem_mask);
 
 	// ParaParaParadise lamps (active high)
 	// 0x00010000 Lamp 0
@@ -1729,18 +1743,7 @@ static READ16_HANDLER(spu_unk_r)
 
 /*****************************************************************************/
 
-static UINT32 *work_ram;
-static MACHINE_START( firebeat )
-{
-	/* set conservative DRC options */
-	ppcdrc_set_options(cputag_get_cpu(machine, "maincpu"), PPCDRC_COMPATIBLE_OPTIONS);
-
-	/* configure fast RAM regions for DRC */
-	ppcdrc_add_fastram(cputag_get_cpu(machine, "maincpu"), 0x00000000, 0x01ffffff, FALSE, work_ram);
-}
-
 static ADDRESS_MAP_START( firebeat_map, ADDRESS_SPACE_PROGRAM, 32 )
-	AM_RANGE(0x00000000, 0x01ffffff) AM_RAM AM_BASE(&work_ram)
 	AM_RANGE(0x70000000, 0x70000fff) AM_READWRITE(midi_uart_r, midi_uart_w)
 	AM_RANGE(0x70006000, 0x70006003) AM_WRITE(extend_board_irq_w)
 	AM_RANGE(0x70008000, 0x7000800f) AM_READ(keyboard_wheel_r)
@@ -1748,7 +1751,7 @@ static ADDRESS_MAP_START( firebeat_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x74000000, 0x740003ff) AM_READWRITE(ppc_spu_share_r, ppc_spu_share_w) // SPU shared RAM
 	AM_RANGE(0x7d000200, 0x7d00021f) AM_READ(cabinet_r)
 	AM_RANGE(0x7d000340, 0x7d000347) AM_READ(sensor_r)
-	AM_RANGE(0x7d000400, 0x7d000403) AM_DEVREADWRITE8("ymz", ymz280b_r, ymz280b_w, 0xffff0000)
+	AM_RANGE(0x7d000400, 0x7d000403) AM_READWRITE(sound_r, sound_w)
 	AM_RANGE(0x7d000800, 0x7d000803) AM_READ(input_r)
 	AM_RANGE(0x7d400000, 0x7d5fffff) AM_READWRITE(flashram_r, flashram_w)
 	AM_RANGE(0x7d800000, 0x7dbfffff) AM_READWRITE(soundflash_r, soundflash_w)
@@ -1758,7 +1761,8 @@ static ADDRESS_MAP_START( firebeat_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x7e800100, 0x7e8001ff) AM_READWRITE(gcu1_r, gcu1_w)
 	AM_RANGE(0x7fe00000, 0x7fe0000f) AM_READWRITE(atapi_command_r, atapi_command_w)
 	AM_RANGE(0x7fe80000, 0x7fe8000f) AM_READWRITE(atapi_control_r, atapi_control_w)
-	AM_RANGE(0x7ff80000, 0x7fffffff) AM_ROM AM_REGION("user1", 0)		/* System BIOS */
+	AM_RANGE(0x80000000, 0x81ffffff) AM_RAM
+	AM_RANGE(0xfff80000, 0xffffffff) AM_ROM AM_REGION(REGION_USER1, 0)		/* System BIOS */
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( spu_map, ADDRESS_SPACE_PROGRAM, 16 )
@@ -1769,7 +1773,7 @@ ADDRESS_MAP_END
 
 /*****************************************************************************/
 
-static READ8_DEVICE_HANDLER( soundram_r )
+static READ8_HANDLER( soundram_r )
 {
 	if (offset >= 0 && offset < 0x200000)
 	{
@@ -1782,14 +1786,20 @@ static READ8_DEVICE_HANDLER( soundram_r )
 	return 0;
 }
 
-static void sound_irq_callback(const device_config *device, int state)
+static WRITE8_HANDLER( soundram_w )
 {
 }
 
-static const ymz280b_interface ymz280b_intf =
+static void sound_irq_callback(int state)
 {
+}
+
+static const struct YMZ280Binterface ymz280b_intf =
+{
+	REGION_SOUND1,
 	sound_irq_callback,			// irq
-	DEVCB_HANDLER(soundram_r)
+	soundram_r,
+	soundram_w,
 };
 
 static NVRAM_HANDLER(firebeat)
@@ -1804,17 +1814,17 @@ static NVRAM_HANDLER(firebeat)
 	}
 	else
 	{
-		rtc65271_init(machine, xram, NULL);
+		rtc65271_init(xram, NULL);
 
 		if (file != NULL)
 		{
-			rtc65271_file_load(machine, file);
+			rtc65271_file_load(file);
 		}
 	}
 }
 
 static INPUT_PORTS_START(ppp)
-	PORT_START("IN0")
+	PORT_START_TAG("IN0")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 )			// Left
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON2 )			// Right
 	PORT_SERVICE_NO_TOGGLE( 0x04, IP_ACTIVE_LOW) 			// Test
@@ -1823,22 +1833,22 @@ static INPUT_PORTS_START(ppp)
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_START1 )				// Start / Ok
 	PORT_BIT( 0xc0, IP_ACTIVE_HIGH, IPT_UNUSED )
 
-	PORT_START("IN1")
+	PORT_START_TAG("IN1")
 	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("IN2")
+	PORT_START_TAG("IN2")
 	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNKNOWN )	/* Dip switches */
 
 	// ParaParaParadise has 24 sensors, grouped into groups of 3 for each sensor bar
 	// Sensors 15...23 are only used by the Korean version of PPP, which has 8 sensor bars
 
-	PORT_START("SENSOR1")
+	PORT_START_TAG("SENSOR1")
 	PORT_BIT( 0x00070000, IP_ACTIVE_HIGH, IPT_BUTTON3 )		// Sensor 0, 1, 2  (Sensor bar 1)
 	PORT_BIT( 0x00380000, IP_ACTIVE_HIGH, IPT_BUTTON4 )		// Sensor 3, 4, 5  (Sensor bar 2)
 	PORT_BIT( 0x00c00001, IP_ACTIVE_HIGH, IPT_BUTTON5 )		// Sensor 6, 7, 8  (Sensor bar 3)
 	PORT_BIT( 0x0000000e, IP_ACTIVE_HIGH, IPT_BUTTON6 )		// Sensor 9, 10,11 (Sensor bar 4)
 
-	PORT_START("SENSOR2")
+	PORT_START_TAG("SENSOR2")
 	PORT_BIT( 0x00070000, IP_ACTIVE_HIGH, IPT_BUTTON7 )		// Sensor 12,13,14 (Sensor bar 5)
 	PORT_BIT( 0x00380000, IP_ACTIVE_HIGH, IPT_BUTTON8 )		// Sensor 15,16,17 (Sensor bar 6)   (unused by PPP)
 	PORT_BIT( 0x00c00001, IP_ACTIVE_HIGH, IPT_BUTTON9 )		// Sensor 18,19,20 (Sensor bar 7)   (unused by PPP)
@@ -1847,7 +1857,7 @@ static INPUT_PORTS_START(ppp)
 INPUT_PORTS_END
 
 static INPUT_PORTS_START(kbm)
-	PORT_START("IN0")
+	PORT_START_TAG("IN0")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_START1 )				// Start P1
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_START2 )				// Start P2
 	PORT_SERVICE_NO_TOGGLE( 0x04, IP_ACTIVE_LOW) 			// Test
@@ -1855,20 +1865,20 @@ static INPUT_PORTS_START(kbm)
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_COIN1 )				// Coin
 	PORT_BIT( 0xe0, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("IN1")
+	PORT_START_TAG("IN1")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNKNOWN )			// e-Amusement
 	PORT_BIT( 0xfe, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("IN2")
+	PORT_START_TAG("IN2")
 	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNKNOWN )	/* Dip switches */
 
-	PORT_START("WHEEL_P1")			// Keyboard modulation wheel (P1)
+	PORT_START_TAG("WHEEL_P1")			// Keyboard modulation wheel (P1)
 	PORT_BIT( 0xff, 0x80, IPT_PADDLE_V ) PORT_MINMAX(0xff, 0x00) PORT_SENSITIVITY(30) PORT_KEYDELTA(10)
 
-	PORT_START("WHEEL_P2")			// Keyboard modulation wheel (P2)
+	PORT_START_TAG("WHEEL_P2")			// Keyboard modulation wheel (P2)
 	PORT_BIT( 0xff, 0x80, IPT_PADDLE_V ) PORT_MINMAX(0xff, 0x00) PORT_SENSITIVITY(30) PORT_KEYDELTA(10)
 
-	PORT_START("KEYBOARD_P1")
+	PORT_START_TAG("KEYBOARD_P1")
 	PORT_BIT( 0x000001, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("P1 C1") PORT_CODE(KEYCODE_Q)
 	PORT_BIT( 0x000002, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("P1 C1#") PORT_CODE(KEYCODE_W)
 	PORT_BIT( 0x000004, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("P1 D1") PORT_CODE(KEYCODE_E)
@@ -1894,7 +1904,7 @@ static INPUT_PORTS_START(kbm)
 	PORT_BIT( 0x400000, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("P1 A2#") PORT_CODE(KEYCODE_B)
 	PORT_BIT( 0x800000, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("P1 B2") PORT_CODE(KEYCODE_N)
 
-	PORT_START("KEYBOARD_P2")
+	PORT_START_TAG("KEYBOARD_P2")
 	PORT_BIT( 0x000001, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("P2 C1") PORT_CODE(KEYCODE_Q)
 	PORT_BIT( 0x000002, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("P2 C1#") PORT_CODE(KEYCODE_W)
 	PORT_BIT( 0x000004, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("P2 D1") PORT_CODE(KEYCODE_E)
@@ -1923,7 +1933,7 @@ static INPUT_PORTS_START(kbm)
 INPUT_PORTS_END
 
 static INPUT_PORTS_START(popn)
-	PORT_START("IN0")
+	PORT_START_TAG("IN0")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 )			// Switch 1
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON2 )			// Switch 2
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON3 )			// Switch 3
@@ -1933,7 +1943,7 @@ static INPUT_PORTS_START(popn)
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON7 )			// Switch 7
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON8 )			// Switch 8
 
-	PORT_START("IN1")
+	PORT_START_TAG("IN1")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON9 )			// Switch 9
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN1 )				// Coin
@@ -1943,7 +1953,7 @@ static INPUT_PORTS_START(popn)
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("Service") PORT_CODE(KEYCODE_7)		// Service
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("IN2")
+	PORT_START_TAG("IN2")
 	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNKNOWN )	/* Dip switches */
 
 INPUT_PORTS_END
@@ -1956,14 +1966,14 @@ static INTERRUPT_GEN(firebeat_interrupt)
 	// IRQ 2: Main board UART
 	// IRQ 4: ATAPI
 
-	cpu_set_input_line(device, INPUT_LINE_IRQ0, ASSERT_LINE);
+	cpunum_set_input_line(machine, 0, INPUT_LINE_IRQ0, ASSERT_LINE);
 }
 
 static MACHINE_RESET( firebeat )
 {
 	void *cd;
 	int i;
-	UINT8 *sound = memory_region(machine, "ymz");
+	UINT8 *sound = memory_region(REGION_SOUND1);
 
 	for (i=0; i < 0x200000; i++)
 	{
@@ -1972,22 +1982,27 @@ static MACHINE_RESET( firebeat )
 	}
 
 	SCSIGetDevice( atapi_device_data[1], &cd );
-	cdda_set_cdrom(devtag_get_device(machine, "cdda"), cd);
+	cdda_set_cdrom(0, cd);
 }
+
+static const ppc_config firebeat_ppc_cfg =
+{
+	PPC_MODEL_403GCX
+};
 
 static MACHINE_DRIVER_START(firebeat)
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", PPC403GCX, 66000000)
-	MDRV_CPU_PROGRAM_MAP(firebeat_map)
-	MDRV_CPU_VBLANK_INT("screen", firebeat_interrupt)
+	MDRV_CPU_ADD(PPC403, 66000000)
+	MDRV_CPU_CONFIG(firebeat_ppc_cfg)
+	MDRV_CPU_PROGRAM_MAP(firebeat_map, 0)
+	MDRV_CPU_VBLANK_INT("main", firebeat_interrupt)
 
-	MDRV_MACHINE_START(firebeat)
 	MDRV_MACHINE_RESET(firebeat)
 	MDRV_NVRAM_HANDLER(firebeat)
 
  	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -2001,25 +2016,26 @@ static MACHINE_DRIVER_START(firebeat)
 	MDRV_VIDEO_UPDATE(firebeat)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("ymz", YMZ280B, 16934400)
+	MDRV_SOUND_ADD(YMZ280B, 16934400)
 	MDRV_SOUND_CONFIG(ymz280b_intf)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+	MDRV_SOUND_ROUTE(0, "left", 1.0)
+	MDRV_SOUND_ROUTE(1, "right", 1.0)
 
-	MDRV_SOUND_ADD("cdda", CDDA, 0)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(CDDA, 0)
+	MDRV_SOUND_ROUTE(0, "left", 1.0)
+	MDRV_SOUND_ROUTE(1, "right", 1.0)
 
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START(firebeat2)
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", PPC403GCX, 66000000)
-	MDRV_CPU_PROGRAM_MAP(firebeat_map)
-	MDRV_CPU_VBLANK_INT("lscreen", firebeat_interrupt)
+	MDRV_CPU_ADD(PPC403, 66000000)
+	MDRV_CPU_CONFIG(firebeat_ppc_cfg)
+	MDRV_CPU_PROGRAM_MAP(firebeat_map, 0)
+	MDRV_CPU_VBLANK_INT("left", firebeat_interrupt)
 
 	MDRV_MACHINE_RESET(firebeat)
 	MDRV_NVRAM_HANDLER(firebeat)
@@ -2028,14 +2044,14 @@ static MACHINE_DRIVER_START(firebeat2)
 	MDRV_PALETTE_LENGTH(32768)
 	MDRV_PALETTE_INIT(RRRRR_GGGGG_BBBBB)
 
-	MDRV_SCREEN_ADD("lscreen", RASTER)
+	MDRV_SCREEN_ADD("left", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_SIZE(640, 480)
 	MDRV_SCREEN_VISIBLE_AREA(0, 639, 0, 479)
 
-	MDRV_SCREEN_ADD("rscreen", RASTER)
+	MDRV_SCREEN_ADD("right", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
@@ -2046,24 +2062,24 @@ static MACHINE_DRIVER_START(firebeat2)
 	MDRV_VIDEO_UPDATE(firebeat)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("ymz", YMZ280B, 16934400)
+	MDRV_SOUND_ADD(YMZ280B, 16934400)
 	MDRV_SOUND_CONFIG(ymz280b_intf)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+	MDRV_SOUND_ROUTE(0, "left", 1.0)
+	MDRV_SOUND_ROUTE(1, "right", 1.0)
 
-	MDRV_SOUND_ADD("cdda", CDDA, 0)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+	MDRV_SOUND_ADD(CDDA, 0)
+	MDRV_SOUND_ROUTE(0, "left", 1.0)
+	MDRV_SOUND_ROUTE(1, "right", 1.0)
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START(firebeat_spu)
 
 	MDRV_IMPORT_FROM(firebeat)
 
-	MDRV_CPU_ADD("audiocpu", M68000, 16000000)
-	MDRV_CPU_PROGRAM_MAP(spu_map)
+	MDRV_CPU_ADD(M68000, 16000000)
+	MDRV_CPU_PROGRAM_MAP(spu_map, 0)
 
 MACHINE_DRIVER_END
 
@@ -2212,46 +2228,48 @@ static int ibutton_w(UINT8 data)
 	return r;
 }
 
-static void security_w(const device_config *device, UINT8 data)
+static void security_w(UINT8 data)
 {
 	int r = ibutton_w(data);
 	if (r >= 0)
-		ppc4xx_spu_receive_byte(cputag_get_cpu(device->machine, "maincpu"), r);
+	{
+		ppc403_spu_rx(r & 0xff);
+	}
 }
 
 /*****************************************************************************/
 
-static void init_lights(running_machine *machine, write32_space_func out1, write32_space_func out2, write32_space_func out3)
+static void init_lights(running_machine *machine, write32_machine_func out1, write32_machine_func out2, write32_machine_func out3)
 {
 	if(!out1) out1 = lamp_output_w;
 	if(!out2) out1 = lamp_output2_w;
 	if(!out3) out1 = lamp_output3_w;
 
-	memory_install_write32_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x7d000804, 0x7d000807, 0, 0, out1);
-	memory_install_write32_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x7d000320, 0x7d000323, 0, 0, out2);
-	memory_install_write32_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x7d000324, 0x7d000327, 0, 0, out3);
+	memory_install_write32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x7d000804, 0x7d000807, 0, 0, out1);
+	memory_install_write32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x7d000320, 0x7d000323, 0, 0, out2);
+	memory_install_write32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x7d000324, 0x7d000327, 0, 0, out3);
 }
 
 static void init_firebeat(running_machine *machine)
 {
-	UINT8 *rom = memory_region(machine, "user2");
+	UINT8 *rom = memory_region(REGION_USER2);
 
 	atapi_init(machine);
-	intelflash_init(machine, 0, FLASH_FUJITSU_29F016A, NULL);
-	intelflash_init(machine, 1, FLASH_FUJITSU_29F016A, NULL);
-	intelflash_init(machine, 2, FLASH_FUJITSU_29F016A, NULL);
+	intelflash_init(0, FLASH_FUJITSU_29F016A, NULL);
+	intelflash_init(1, FLASH_FUJITSU_29F016A, NULL);
+	intelflash_init(2, FLASH_FUJITSU_29F016A, NULL);
 
-	rtc65271_init(machine, xram, NULL);
+	rtc65271_init(xram, NULL);
 
-	pc16552d_init(machine, 0, 19660800, comm_uart_irq_callback, 0);		// Network UART
-	pc16552d_init(machine, 1, 24000000, midi_uart_irq_callback, 0);		// MIDI UART
+	pc16552d_init(0, 19660800, comm_uart_irq_callback, 0);		// Network UART
+	pc16552d_init(1, 24000000, midi_uart_irq_callback, 0);		// MIDI UART
 
 	extend_board_irq_enable = 0x3f;
 	extend_board_irq_active = 0x00;
 
 	cur_cab_data = cab_data;
 
-	ppc4xx_spu_set_tx_handler(cputag_get_cpu(machine, "maincpu"), security_w);
+	ppc403_install_spu_tx_handler(security_w);
 
 	set_ibutton(rom);
 
@@ -2272,10 +2290,10 @@ static DRIVER_INIT(ppd)
 	cur_cab_data = ppd_cab_data;
 }
 
-static void init_keyboard(running_machine *machine)
+static void init_keyboard(void)
 {
 	// set keyboard timer
-	keyboard_timer = timer_alloc(machine, keyboard_timer_callback, NULL);
+	keyboard_timer = timer_alloc(keyboard_timer_callback, NULL);
 	timer_adjust_periodic(keyboard_timer, ATTOTIME_IN_MSEC(10), 0, ATTOTIME_IN_MSEC(10));
 }
 
@@ -2284,7 +2302,7 @@ static DRIVER_INIT(kbm)
 	init_firebeat(machine);
 	init_lights(machine, lamp_output_kbm_w, NULL, NULL);
 
-	init_keyboard(machine);
+	init_keyboard();
 
 	cur_cab_data = kbm_cab_data;
 }
@@ -2293,117 +2311,105 @@ static DRIVER_INIT(kbm)
 /*****************************************************************************/
 
 ROM_START( ppp )
-	ROM_REGION32_BE(0x80000, "user1", 0)
+	ROM_REGION32_BE(0x80000, REGION_USER1, 0)
 	ROM_LOAD16_WORD_SWAP("977jaa03.e21", 0x00000, 0x80000, CRC(7b83362a) SHA1(2857a93be58636c10a8d180dbccf2caeeaaff0e2))
 
-	ROM_REGION(0x400000, "ymz", ROMREGION_ERASE00)
+	ROM_REGION(0x400000, REGION_SOUND1, ROMREGION_ERASE00)
 
-	ROM_REGION(0xc0, "user2", 0)	// Security dongle
+	ROM_REGION(0xc0, REGION_USER2, 0)	// Security dongle
 	ROM_LOAD("gq977-ja", 0x00, 0xc0, BAD_DUMP CRC(55b5abdb) SHA1(d8da5bac005235480a1815bd0a79c3e8a63ebad1))
 
-	DISK_REGION( "scsi0" )
-	DISK_IMAGE_READONLY( "977jaa01", 0, SHA1(59c03d8eb366167feef741d42d9d8b54bfeb3c1e) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE_READONLY( "977jaa01", 0, MD5(9abc766b72dab28db920f3d264fc2254) SHA1(05bce40c3b241cd1f634d6688ec179a86f57da9f) )
 
 	// TODO: the audio CD is not dumped
 ROM_END
 
 ROM_START( kbm )
-	ROM_REGION32_BE(0x80000, "user1", 0)
+	ROM_REGION32_BE(0x80000, REGION_USER1, 0)
 	ROM_LOAD16_WORD_SWAP("974a03.e21", 0x00000, 0x80000, CRC(ef9a932d) SHA1(6299d3b9823605e519dbf1f105b59a09197df72f))
 
-	ROM_REGION(0x400000, "ymz", ROMREGION_ERASE00)
+	ROM_REGION(0x400000, REGION_SOUND1, ROMREGION_ERASE00)
 
-	ROM_REGION(0xc0, "user2", ROMREGION_ERASE00)	// Security dongle
+	ROM_REGION(0xc0, REGION_USER2, ROMREGION_ERASE00)	// Security dongle
 	ROM_LOAD("gq974-ja", 0x00, 0xc0, BAD_DUMP CRC(4578f29b) SHA1(faaeaf6357c1e86e898e7017566cfd2fc7ee3d6f))
 
-	DISK_REGION( "scsi0" )
-	DISK_IMAGE_READONLY( "974jac01", 0, SHA1(c6145d7090e44c87f71ba626620d2ae2596a75ca) )
-
-	DISK_REGION( "scsi1" )
-	DISK_IMAGE_READONLY( "974jaa02", 1, SHA1(3b9946083239eb5687f66a49df24568bffa4fbbd) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE_READONLY( "974jac01", 0, SHA1(18179bf23519d5b0c82c72e8f47dfaa4d2c4a3e2) MD5(cb68cf69e55aa33429f149f474e2c96e) )
+	DISK_IMAGE_READONLY( "974jaa02", 1, SHA1(8d78a91d98967a232c4b98628e2db25df0a7f8bd) MD5(5cb0100791294559fedccc2a9a46fd86) )
 ROM_END
 
 ROM_START( kbm2nd )
-	ROM_REGION32_BE(0x80000, "user1", 0)
+	ROM_REGION32_BE(0x80000, REGION_USER1, 0)
 	ROM_LOAD16_WORD_SWAP("974a03.e21", 0x00000, 0x80000, CRC(ef9a932d) SHA1(6299d3b9823605e519dbf1f105b59a09197df72f))
 
-	ROM_REGION(0x400000, "ymz", ROMREGION_ERASE00)
+	ROM_REGION(0x400000, REGION_SOUND1, ROMREGION_ERASE00)
 
-	ROM_REGION(0xc0, "user2", ROMREGION_ERASE00)	// Security dongle
+	ROM_REGION(0xc0, REGION_USER2, ROMREGION_ERASE00)	// Security dongle
 	ROM_LOAD("gca01-ja", 0x00, 0xc0, BAD_DUMP CRC(2bda339d) SHA1(031cb3f44e7a89cd62a9ba948f3d19d53a325abd))
 
-	DISK_REGION( "scsi0" )
-	DISK_IMAGE_READONLY( "a01jaa01", 0, SHA1(37bc3879719b3d3c6bc8a5691abd7aa4aec87d45) )
-
-	DISK_REGION( "scsi1" )
-	DISK_IMAGE_READONLY( "a01jaa02", 1, SHA1(a3fdeee0f85a7a9718c0fb1cc642ac22d3eff8db) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE_READONLY( "a01jaa01", 0, SHA1(87c21dc6b9fe8d9f696985cfd9dc14a23f0932fe) MD5(0eff2ca8ebef1fd8815d1d7cb0c2383a) )
+	DISK_IMAGE_READONLY( "a01jaa02", 1, SHA1(fabfcc02f97c867c361df7b9539e6b77f369b73f) MD5(25679474e987d0dd83a0db2bad24bc14) )
 ROM_END
 
 ROM_START( kbm3rd )
-	ROM_REGION32_BE(0x80000, "user1", 0)
+	ROM_REGION32_BE(0x80000, REGION_USER1, 0)
 	ROM_LOAD16_WORD_SWAP("974a03.e21", 0x00000, 0x80000, CRC(ef9a932d) SHA1(6299d3b9823605e519dbf1f105b59a09197df72f))
 
-	ROM_REGION(0x400000, "ymz", ROMREGION_ERASE00)
+	ROM_REGION(0x400000, REGION_SOUND1, ROMREGION_ERASE00)
 
-	ROM_REGION(0xc0, "user2", 0)	// Security dongle
+	ROM_REGION(0xc0, REGION_USER2, 0)	// Security dongle
 	ROM_LOAD("gca12-ja", 0x00, 0xc0, BAD_DUMP CRC(cf01dc15) SHA1(da8d208233487ebe65a0a9826fc72f1f459baa26))
 
-	DISK_REGION( "scsi0" )
-	DISK_IMAGE_READONLY( "a12jaa01", 0, SHA1(10f2284248e51b1adf0fde173df72ad97fe0e5c8) )
-
-	DISK_REGION( "scsi1" )
-	DISK_IMAGE_READONLY( "a12jaa02", 1, SHA1(1256ce9d71350d355a256f83c7b319f0e6e84525) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE_READONLY( "a12jaa01", 0, MD5(130a11bd229d9c30bd6d9ffeaf94926e) SHA1(6b595b17260b0ca17d04d7911616d5ff88158f26) )
+	DISK_IMAGE_READONLY( "a12jaa02", 1, MD5(10ff654cf3d9b833ecbe72a395e7bb60) SHA1(4adddc8e028111169889bfb99007238da5f4d330) )
 ROM_END
 
 ROM_START( popn7 )
-	ROM_REGION32_BE(0x80000, "user1", 0)
+	ROM_REGION32_BE(0x80000, REGION_USER1, 0)
 	ROM_LOAD16_WORD_SWAP("a02jaa03.e21", 0x00000, 0x80000, CRC(43ecc093) SHA1(637df5b546cf7409dd4752dc471674fe2a046599))
 
-	ROM_REGION(0x400000, "ymz", ROMREGION_ERASE00)
+	ROM_REGION(0x400000, REGION_SOUND1, ROMREGION_ERASE00)
 
-	ROM_REGION(0xc0, "user2", ROMREGION_ERASE00)	// Security dongle
+	ROM_REGION(0xc0, REGION_USER2, ROMREGION_ERASE00)	// Security dongle
 	ROM_LOAD("gcb00-ja", 0x00, 0xc0, BAD_DUMP CRC(cc28625a) SHA1(e7de79ae72fdbd22328c9de74dfa17b5e6ae43b6))
 
-	ROM_REGION(0x80000, "audiocpu", 0)			// SPU 68K program
+	ROM_REGION(0x80000, REGION_CPU2, 0)			// SPU 68K program
 	ROM_LOAD16_WORD_SWAP("a02jaa04.3q", 0x00000, 0x80000, CRC(8c6000dd) SHA1(94ab2a66879839411eac6c673b25143d15836683))
 
-	DISK_REGION( "scsi0" )
-	DISK_IMAGE_READONLY( "b00jab01", 0, SHA1(604fd460befcb5c53ae230155b83dec3a0b668d7) )
-
-	DISK_REGION( "scsi1" )
-	DISK_IMAGE_READONLY( "b00jaa02", 1, SHA1(9e226f6b377ea72514d58dd350578b7dad12a70a) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE_READONLY( "b00jab01", 0, SHA1(7462586f67b5c3b015ac581ad0afc089fcd6f537) MD5(af9a249b23783d53ff27ea7dc7e6735c) )
+	DISK_IMAGE_READONLY( "b00jaa02", 1, SHA1(fea9439f14304d865830fb34f8781346d95a1df7) MD5(cf4c4f7c2321fcca6d86e8c144261752) )
 ROM_END
 
 ROM_START( ppd )
-	ROM_REGION32_BE(0x80000, "user1", 0)
+	ROM_REGION32_BE(0x80000, REGION_USER1, 0)
 	ROM_LOAD16_WORD_SWAP("977jaa03.e21", 0x00000, 0x80000, CRC(7b83362a) SHA1(2857a93be58636c10a8d180dbccf2caeeaaff0e2))
 
-	ROM_REGION(0x400000, "ymz", ROMREGION_ERASE00)
+	ROM_REGION(0x400000, REGION_SOUND1, ROMREGION_ERASE00)
 
-	ROM_REGION(0xc0, "user2", ROMREGION_ERASE00)	// Security dongle
+	ROM_REGION(0xc0, REGION_USER2, ROMREGION_ERASE00)	// Security dongle
 	ROM_LOAD("gq977-ko", 0x00, 0xc0, BAD_DUMP CRC(ee743323) SHA1(2042e45879795557ad3cc21b37962f6bf54da60d))
 
-	DISK_REGION( "scsi0" )
-	DISK_IMAGE_READONLY( "977kaa01", 0, SHA1(7af9f4949ffa10ea5fc18b6c88c2abc710df3cf9) )
-
-	DISK_REGION( "scsi1" )
-	DISK_IMAGE_READONLY( "977kaa02", 1, SHA1(cfca3cbc41c6203c3f3b482a6be5f63d33a8a966) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE_READONLY( "977kaa01", 0, SHA1(7069c1e42bf994ccdfcf6ff0dda9c5de94f1cc65) MD5(f499cb458d823200dc96fe9cef5c08c8) )
+	DISK_IMAGE_READONLY( "977kaa02", 1, SHA1(45d5cda77f789351260bbd6f9c47a5fa93998133) MD5(b58978a81931058fe28825b6147b1bed) )
 ROM_END
 
 ROM_START( ppp11 )
-	ROM_REGION32_BE(0x80000, "user1", 0)
+	ROM_REGION32_BE(0x80000, REGION_USER1, 0)
 	ROM_LOAD16_WORD_SWAP("977jaa03.e21", 0x00000, 0x80000, CRC(7b83362a) SHA1(2857a93be58636c10a8d180dbccf2caeeaaff0e2))
 
-	ROM_REGION(0x400000, "ymz", ROMREGION_ERASE00)
+	ROM_REGION(0x400000, REGION_SOUND1, ROMREGION_ERASE00)
 
-	ROM_REGION(0xc0, "user2", ROMREGION_ERASE00)	// Security dongle
+	ROM_REGION(0xc0, REGION_USER2, ROMREGION_ERASE00)	// Security dongle
 	ROM_LOAD("gq977-ja", 0x00, 0xc0, BAD_DUMP CRC(55b5abdb) SHA1(d8da5bac005235480a1815bd0a79c3e8a63ebad1))
 
-	DISK_REGION( "scsi0" )
-	DISK_IMAGE_READONLY( "gc977jaa01", 0, SHA1(6b93dd38029ea68f9572126e48d618edce68fbce) )
-
-	DISK_REGION( "scsi1" )
-	DISK_IMAGE_READONLY( "gc977jaa02", 1, SHA1(b853a6f4edcaceb609fe2a3d6a18d4ac62bd3822) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE_READONLY( "gc977jaa01", 0, SHA1(aa43526971dad6502e4b9583d8f5c18d93ced820) MD5(161ab0096d8def5ef133eec872afc645) )
+	DISK_IMAGE_READONLY( "gc977jaa02", 1, SHA1(4a0edf424e091c33db91b00edf7c7246754cc8bb) MD5(9cb7cb79d2f0a47e994cfb91847ca190) )
 ROM_END
 
 /*****************************************************************************/

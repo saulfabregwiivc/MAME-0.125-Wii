@@ -24,8 +24,7 @@
 ***************************************************************************/
 
 /* preferred font height; use ui_get_line_height() to get actual height */
-#define UI_TARGET_FONT_ROWS		(15)
-#define UI_TARGET_FONT_HEIGHT	(1.0f / (float)UI_TARGET_FONT_ROWS)
+#define UI_TARGET_FONT_HEIGHT	(1.0f / 25.0f)
 #define UI_MAX_FONT_HEIGHT		(1.0f / 15.0f)
 
 /* width of lines drawn in the UI */
@@ -38,25 +37,9 @@
 /* handy colors */
 #define ARGB_WHITE				MAKE_ARGB(0xff,0xff,0xff,0xff)
 #define ARGB_BLACK				MAKE_ARGB(0xff,0x00,0x00,0x00)
-#define UI_BORDER_COLOR			MAKE_ARGB(0xff,0xff,0xff,0xff)
-#define UI_BACKGROUND_COLOR		MAKE_ARGB(0xe0,0x10,0x10,0x30)
-#define UI_GFXVIEWER_BG_COLOR	MAKE_ARGB(0xe0,0x10,0x10,0x30)
-#define UI_GREEN_COLOR			MAKE_ARGB(0xe0,0x10,0x60,0x10)
-#define UI_YELLOW_COLOR			MAKE_ARGB(0xe0,0x60,0x60,0x10)
-#define UI_RED_COLOR			MAKE_ARGB(0xf0,0x60,0x10,0x10)
-#define UI_UNAVAILABLE_COLOR	MAKE_ARGB(0xff,0x40,0x40,0x40)
-#define UI_TEXT_COLOR			MAKE_ARGB(0xff,0xff,0xff,0xff)
-#define UI_TEXT_BG_COLOR		MAKE_ARGB(0xe0,0x00,0x00,0x00)
-#define UI_SUBITEM_COLOR		MAKE_ARGB(0xff,0xff,0xff,0xff)
-#define UI_CLONE_COLOR			MAKE_ARGB(0xff,0x80,0x80,0x80)
-#define UI_SELECTED_COLOR		MAKE_ARGB(0xff,0xff,0xff,0x00)
-#define UI_SELECTED_BG_COLOR	MAKE_ARGB(0xe0,0x80,0x80,0x00)
-#define UI_MOUSEOVER_COLOR		MAKE_ARGB(0xff,0xff,0xff,0x80)
-#define UI_MOUSEOVER_BG_COLOR	MAKE_ARGB(0x70,0x40,0x40,0x00)
-#define UI_MOUSEDOWN_COLOR		MAKE_ARGB(0xff,0xff,0xff,0x80)
-#define UI_MOUSEDOWN_BG_COLOR	MAKE_ARGB(0xb0,0x60,0x60,0x00)
-#define UI_DIPSW_COLOR			MAKE_ARGB(0xff,0xff,0xff,0x00)
-#define UI_SLIDER_COLOR			MAKE_ARGB(0xff,0xff,0xff,0xff)
+#define UI_FILLCOLOR			MAKE_ARGB(0xe0,0x10,0x10,0x30)
+#define UI_YELLOWCOLOR			MAKE_ARGB(0xe0,0x60,0x60,0x10)
+#define UI_REDCOLOR				MAKE_ARGB(0xf0,0x60,0x10,0x10)
 
 /* cancel return value for a UI handler */
 #define UI_HANDLER_CANCEL		((UINT32)~0)
@@ -85,36 +68,13 @@ enum
 	DRAW_OPAQUE
 };
 
-#define SLIDER_NOCHANGE		0x12345678
-
-
-
-/***************************************************************************
-    TYPE DEFINITIONS
-***************************************************************************/
-
-typedef INT32 (*slider_update)(running_machine *machine, void *arg, astring *string, INT32 newval);
-
-typedef struct _slider_state slider_state;
-struct _slider_state
-{
-	slider_state *	next;				/* pointer to next slider */
-	slider_update	update;				/* callback */
-	void *			arg;				/* argument */
-	INT32			minval;				/* minimum value */
-	INT32			defval;				/* default value */
-	INT32			maxval;				/* maximum value */
-	INT32			incval;				/* increment value */
-	char			description[1];		/* textual description */
-};
-
 
 
 /***************************************************************************
     MACROS
 ***************************************************************************/
 
-#define ui_draw_message_window(text) ui_draw_text_box(text, JUSTIFY_LEFT, 0.5f, 0.5f, UI_BACKGROUND_COLOR)
+#define ui_draw_message_window(text) ui_draw_text_box(text, JUSTIFY_LEFT, 0.5f, 0.5f, UI_FILLCOLOR)
 
 
 
@@ -171,13 +131,11 @@ int ui_get_show_profiler(void);
 /* force the menus to display */
 void ui_show_menu(void);
 
-/* return true if a menu is displayed */
+/* return true if a menu or the slider is displayed */
 int ui_is_menu_active(void);
+int ui_is_slider_active(void);
 
 /* print the game info string into a buffer */
-astring *game_info_astring(running_machine *machine, astring *string);
-
-/* get the list of sliders */
-const slider_state *ui_get_slider_list(void);
+int sprintf_game_info(running_machine *machine, char *buffer);
 
 #endif	/* __USRINTRF_H__ */

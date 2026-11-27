@@ -7,7 +7,6 @@
 ***************************************************************************/
 #include "driver.h"
 #include <ctype.h>
-#include "includes/bublbobl.h"
 
 
 
@@ -21,7 +20,6 @@ VIDEO_UPDATE( bublbobl )
 	int offs;
 	int sx,sy,xc,yc;
 	int gfx_num,gfx_attr,gfx_offs;
-	const UINT8 *prom;
 	const UINT8 *prom_line;
 
 
@@ -30,15 +28,14 @@ VIDEO_UPDATE( bublbobl )
 	/* the background character columns is stored in the area dd00-dd3f */
 
 	/* This clears & redraws the entire screen each pass */
-	bitmap_fill(bitmap,cliprect,255);
+	fillbitmap(bitmap,255,cliprect);
 
 	if (!bublbobl_video_enable) return 0;
 
 	sx = 0;
 
-	prom = memory_region(screen->machine, "proms");
 	for (offs = 0;offs < bublbobl_objectram_size;offs += 4)
-	{
+    {
 		/* skip empty sprites */
 		/* this is dword aligned so the UINT32 * cast shouldn't give problems */
 		/* on any architecture */
@@ -47,7 +44,7 @@ VIDEO_UPDATE( bublbobl )
 
 		gfx_num = bublbobl_objectram[offs + 1];
 		gfx_attr = bublbobl_objectram[offs + 3];
-		prom_line = prom + 0x80 + ((gfx_num & 0xe0) >> 1);
+		prom_line = memory_region(REGION_PROMS) + 0x80 + ((gfx_num & 0xe0) >> 1);
 
 		gfx_offs = ((gfx_num & 0x1f) * 0x80);
 		if ((gfx_num & 0xa0) == 0xa0)
@@ -78,7 +75,7 @@ VIDEO_UPDATE( bublbobl )
 				x = sx + xc * 8;
 				y = (sy + yc * 8) & 0xff;
 
-				if (flip_screen_get(screen->machine))
+				if (flip_screen_get())
 				{
 					x = 248 - x;
 					y = 248 - y;
@@ -86,11 +83,12 @@ VIDEO_UPDATE( bublbobl )
 					flipy = !flipy;
 				}
 
-				drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[0],
+				drawgfx(bitmap,screen->machine->gfx[0],
 						code,
 						color,
 						flipx,flipy,
-						x,y,15);
+						x,y,
+						cliprect,TRANSPARENCY_PEN,15);
 			}
 		}
 

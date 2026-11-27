@@ -7,6 +7,7 @@
 #include "driver.h"
 #include "profiler.h"
 #include "cpu/tms34010/tms34010.h"
+#include "cpu/tms34010/34010ops.h"
 #include "video/tlc34076.h"
 #include "artmagic.h"
 
@@ -58,13 +59,8 @@ INLINE UINT16 *address_to_vram(offs_t *address)
 
 VIDEO_START( artmagic )
 {
-	blitter_base = (UINT16 *)memory_region(machine, "gfx1");
-	blitter_mask = memory_region_length(machine, "gfx1")/2 - 1;
-
-	state_save_register_global_array(machine, artmagic_xor);
-	state_save_register_global(machine, artmagic_is_stoneball);
-	state_save_register_global_array(machine, blitter_data);
-	state_save_register_global(machine, blitter_page);
+	blitter_base = (UINT16 *)memory_region(REGION_GFX1);
+	blitter_mask = memory_region_length(REGION_GFX1)/2 - 1;
 }
 
 
@@ -75,7 +71,7 @@ VIDEO_START( artmagic )
  *
  *************************************/
 
-void artmagic_to_shiftreg(const address_space *space, offs_t address, UINT16 *data)
+void artmagic_to_shiftreg(offs_t address, UINT16 *data)
 {
 	UINT16 *vram = address_to_vram(&address);
 	if (vram)
@@ -83,7 +79,7 @@ void artmagic_to_shiftreg(const address_space *space, offs_t address, UINT16 *da
 }
 
 
-void artmagic_from_shiftreg(const address_space *space, offs_t address, UINT16 *data)
+void artmagic_from_shiftreg(offs_t address, UINT16 *data)
 {
 	UINT16 *vram = address_to_vram(&address);
 	if (vram)
@@ -98,7 +94,7 @@ void artmagic_from_shiftreg(const address_space *space, offs_t address, UINT16 *
  *
  *************************************/
 
-static void execute_blit(running_machine *machine)
+static void execute_blit(void)
 {
 	UINT16 *dest = blitter_page ? artmagic_vram0 : artmagic_vram1;
 	int offset = ((blitter_data[1] & 0xff) << 16) | blitter_data[0];
@@ -117,8 +113,8 @@ static void execute_blit(running_machine *machine)
 	static int hit_index;
 	static FILE *f;
 
-	logerror("%s:Blit from %06X to (%d,%d) %dx%d -- %04X %04X %04X %04X %04X %04X %04X %04X\n",
-				cpuexec_describe_context(machine), offset, x, y, w, h,
+	logerror("%08X:Blit from %06X to (%d,%d) %dx%d -- %04X %04X %04X %04X %04X %04X %04X %04X\n",
+				activecpu_get_pc(), offset, x, y, w, h,
 				blitter_data[0], blitter_data[1],
 				blitter_data[2], blitter_data[3],
 				blitter_data[4], blitter_data[5],
@@ -135,8 +131,8 @@ static void execute_blit(running_machine *machine)
 		hit_list[hit_index++] = offset;
 
 		fprintf(f, "----------------------\n"
-				   "%s:Blit from %06X to (%d,%d) %dx%d -- %04X %04X %04X %04X %04X %04X %04X %04X\n",
-					cpuexec_describe_context(machine), offset, x, y, w, h,
+				   "%08X:Blit from %06X to (%d,%d) %dx%d -- %04X %04X %04X %04X %04X %04X %04X %04X\n",
+					activecpu_get_pc(), offset, x, y, w, h,
 					blitter_data[0], blitter_data[1],
 					blitter_data[2], blitter_data[3],
 					blitter_data[4], blitter_data[5],
@@ -200,7 +196,7 @@ static void execute_blit(running_machine *machine)
 }
 #endif
 
-	profiler_mark_start(PROFILER_VIDEO);
+	profiler_mark(PROFILER_VIDEO);
 
 	last = 0;
 	sy = y;
@@ -305,10 +301,10 @@ static void execute_blit(running_machine *machine)
 		offset += w/4;
 	}
 
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 
 #if (!INSTANT_BLIT)
-	blitter_busy_until = attotime_add(timer_get_time(machine), ATTOTIME_IN_NSEC(w*h*20));
+	blitter_busy_until = attotime_add(timer_get_time(), ATTOTIME_IN_NSEC(w*h*20));
 #endif
 }
 
@@ -322,7 +318,7 @@ READ16_HANDLER( artmagic_blitter_r )
     */
 	UINT16 result = 0xffef | (blitter_page << 4);
 #if (!INSTANT_BLIT)
-	if (attotime_compare(timer_get_time(space->machine), blitter_busy_until) < 0)
+	if (attotime_compare(timer_get_time(), blitter_busy_until) < 0)
 		result ^= 6;
 #endif
 	return result;
@@ -335,7 +331,7 @@ WRITE16_HANDLER( artmagic_blitter_w )
 
 	/* offset 3 triggers the blit */
 	if (offset == 3)
-		execute_blit(space->machine);
+		execute_blit();
 
 	/* offset 4 contains the target page */
 	else if (offset == 4)

@@ -70,7 +70,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/suna8.h"
 
 #define TILEMAPS 0
 
@@ -78,6 +77,14 @@ static int suna8_text_dim; /* specifies format of text layer */
 
 UINT8 suna8_rombank, suna8_spritebank, suna8_palettebank;
 UINT8 suna8_unknown;
+
+/* Functions defined in video: */
+
+WRITE8_HANDLER( suna8_spriteram_w );			// for debug
+WRITE8_HANDLER( suna8_banked_spriteram_w );	// for debug
+
+VIDEO_START( suna8 );
+VIDEO_UPDATE( suna8 );
 
 
 /***************************************************************************
@@ -90,8 +97,8 @@ static int tiles, rombank, page;
 static TILE_GET_INFO( get_tile_info )
 {
 	UINT8 code, attr;
-	if (input_code_pressed(screen->machine, KEYCODE_X))
-	{	UINT8 *rom = memory_region(machine, REGION_CPU1) + 0x10000 + 0x4000*rombank;
+	if (input_code_pressed(KEYCODE_X))
+	{	UINT8 *rom = memory_region(REGION_CPU1) + 0x10000 + 0x4000*rombank;
 		code = rom[ 2 * tile_index + 0 ];
 		attr = rom[ 2 * tile_index + 1 ];	}
 	else
@@ -158,24 +165,24 @@ WRITE8_HANDLER( brickzn_banked_paletteram_w )
 			(((rgb & (1<<0x6))?1:0)<<2) |
 			(((rgb & (1<<0x7))?1:0)<<3);
 
-	palette_set_color_rgb(space->machine,offset/2,pal4bit(r),pal4bit(g),pal4bit(b));
+	palette_set_color_rgb(machine,offset/2,pal4bit(r),pal4bit(g),pal4bit(b));
 }
 
 
 
-static void suna8_vh_start_common(running_machine *machine, int dim)
+static void suna8_vh_start_common(int dim)
 {
 	suna8_text_dim = dim;
 	if (!(suna8_text_dim > 0))
 	{
-		paletteram	=	auto_alloc_array(machine, UINT8, 0x200 * 2);
-		spriteram	=	auto_alloc_array(machine, UINT8, 0x2000 * 2);
+		paletteram	=	auto_malloc(0x200 * 2);
+		spriteram	=	auto_malloc(0x2000 * 2);
 		suna8_spritebank  = 0;
 		suna8_palettebank = 0;
 	}
 
 #if TILEMAPS
-	bg_tilemap = tilemap_create(	machine, get_tile_info, tilemap_scan_cols,
+	bg_tilemap = tilemap_create(	get_tile_info, tilemap_scan_cols,
 
 								8,8,0x20*((suna8_text_dim > 0)?4:8),0x20);
 
@@ -183,9 +190,9 @@ static void suna8_vh_start_common(running_machine *machine, int dim)
 #endif
 }
 
-VIDEO_START( suna8_textdim0 )	{ suna8_vh_start_common(machine, 0);  }
-VIDEO_START( suna8_textdim8 )	{ suna8_vh_start_common(machine, 8);  }
-VIDEO_START( suna8_textdim12 )	{ suna8_vh_start_common(machine, 12); }
+VIDEO_START( suna8_textdim0 )	{ suna8_vh_start_common(0);  }
+VIDEO_START( suna8_textdim8 )	{ suna8_vh_start_common(8);  }
+VIDEO_START( suna8_textdim12 )	{ suna8_vh_start_common(12); }
 
 /***************************************************************************
 
@@ -310,15 +317,16 @@ static void draw_normal_sprites(running_machine *machine, bitmap_t *bitmap,const
 				if (flipx)	tile_flipx = !tile_flipx;
 				if (flipy)	tile_flipy = !tile_flipy;
 
-				if (flip_screen_get(machine))
+				if (flip_screen_get())
 				{	sx = max_x - sx;	tile_flipx = !tile_flipx;
 					sy = max_y - sy;	tile_flipy = !tile_flipy;	}
 
-				drawgfx_transpen(	bitmap,cliprect,machine->gfx[0],
+				drawgfx(	bitmap,machine->gfx[0],
 							tile + (attr & 0x3)*0x100 + gfxbank,
 							((attr >> 2) & 0xf) | colorbank,	// hardhea2 player2
 							tile_flipx, tile_flipy,
-							sx, sy,15);
+							sx, sy,
+							cliprect,TRANSPARENCY_PEN,15);
 			}
 		}
 
@@ -374,15 +382,16 @@ static void draw_text_sprites(running_machine *machine, bitmap_t *bitmap,const r
 				int sx		=	 x + tx * 8;
 				int sy		=	(y + real_ty * 8) & 0xff;
 
-				if (flip_screen_get(machine))
+				if (flip_screen_get())
 				{	sx = max_x - sx;	flipx = !flipx;
 					sy = max_y - sy;	flipy = !flipy;	}
 
-				drawgfx_transpen(	bitmap,cliprect,machine->gfx[0],
+				drawgfx(	bitmap,machine->gfx[0],
 							tile + (attr & 0x3)*0x100 + bank,
 							(attr >> 2) & 0xf,
 							flipx, flipy,
-							sx, sy,15);
+							sx, sy,
+							cliprect,TRANSPARENCY_PEN,15);
 			}
 		}
 
@@ -400,20 +409,20 @@ static void draw_text_sprites(running_machine *machine, bitmap_t *bitmap,const r
 VIDEO_UPDATE( suna8 )
 {
 	/* see hardhead, hardhea2 test mode (press button 2 for both players) */
-	bitmap_fill(bitmap,cliprect,0xff);
+	fillbitmap(bitmap,0xff,cliprect);
 
 #ifdef MAME_DEBUG
 #if TILEMAPS
-	if (input_code_pressed(screen->machine, KEYCODE_Z) || input_code_pressed(screen->machine, KEYCODE_X))
+	if (input_code_pressed(KEYCODE_Z) || input_code_pressed(KEYCODE_X))
 	{
-		int max_tiles = memory_region_length(machine, "gfx1") / (0x400 * 0x20);
+		int max_tiles = memory_region_length(REGION_GFX1) / (0x400 * 0x20);
 
-		if (input_code_pressed_once(screen->machine, KEYCODE_Q))	{ page--;	tilemap_mark_all_tiles_dirty_all(screen->machine);	}
-		if (input_code_pressed_once(screen->machine, KEYCODE_W))	{ page++;	tilemap_mark_all_tiles_dirty_all(screen->machine);	}
-		if (input_code_pressed_once(screen->machine, KEYCODE_E))	{ tiles--;	tilemap_mark_all_tiles_dirty_all(screen->machine);	}
-		if (input_code_pressed_once(screen->machine, KEYCODE_R))	{ tiles++;	tilemap_mark_all_tiles_dirty_all(screen->machine);	}
-		if (input_code_pressed_once(screen->machine, KEYCODE_A))	{ rombank--;	tilemap_mark_all_tiles_dirty_all(screen->machine);	}
-		if (input_code_pressed_once(screen->machine, KEYCODE_S))	{ rombank++;	tilemap_mark_all_tiles_dirty_all(screen->machine);	}
+		if (input_code_pressed_once(KEYCODE_Q))	{ page--;	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);	}
+		if (input_code_pressed_once(KEYCODE_W))	{ page++;	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);	}
+		if (input_code_pressed_once(KEYCODE_E))	{ tiles--;	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);	}
+		if (input_code_pressed_once(KEYCODE_R))	{ tiles++;	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);	}
+		if (input_code_pressed_once(KEYCODE_A))	{ rombank--;	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);	}
+		if (input_code_pressed_once(KEYCODE_S))	{ rombank++;	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);	}
 
 		rombank  &= 0xf;
 		page  &= (suna8_text_dim > 0)?3:7;

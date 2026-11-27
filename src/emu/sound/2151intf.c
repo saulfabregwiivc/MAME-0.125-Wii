@@ -8,137 +8,230 @@
 
 #include "sndintrf.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "fm.h"
 #include "2151intf.h"
 #include "ym2151.h"
 
 
-typedef struct _ym2151_state ym2151_state;
-struct _ym2151_state
+struct ym2151_info
 {
-	sound_stream *			stream;
-	emu_timer *				timer[2];
-	void *					chip;
-	UINT8					lastreg;
-	const ym2151_interface *intf;
+	sound_stream *	stream;
+	emu_timer *	timer[2];
+	void *			chip;
+	const struct YM2151interface *intf;
 };
 
 
-INLINE ym2151_state *get_safe_token(const device_config *device)
+static void ym2151_update(void *param, stream_sample_t **inputs, stream_sample_t **buffers, int length)
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_YM2151);
-	return (ym2151_state *)device->token;
+	struct ym2151_info *info = param;
+	YM2151UpdateOne(info->chip, buffers, length);
 }
 
 
-static STREAM_UPDATE( ym2151_update )
+static STATE_POSTLOAD( ym2151_postload )
 {
-	ym2151_state *info = (ym2151_state *)param;
-	ym2151_update_one(info->chip, outputs, samples);
+	struct ym2151_info *info = param;
+	YM2151Postload(machine, info->chip);
 }
 
 
-static STATE_POSTLOAD( ym2151intf_postload )
+static void *ym2151_start(int sndindex, int clock, const void *config)
 {
-	ym2151_state *info = (ym2151_state *)param;
-	ym2151_postload(machine, info->chip);
-}
-
-
-static DEVICE_START( ym2151 )
-{
-	static const ym2151_interface dummy = { 0 };
-	ym2151_state *info = get_safe_token(device);
+	static const struct YM2151interface dummy = { 0 };
+	struct ym2151_info *info;
 	int rate;
 
-	info->intf = device->static_config ? (const ym2151_interface *)device->static_config : &dummy;
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
-	rate = device->clock/64;
+	info->intf = config ? config : &dummy;
+
+	rate = clock/64;
 
 	/* stream setup */
-	info->stream = stream_create(device,0,2,rate,info,ym2151_update);
+	info->stream = stream_create(0,2,rate,info,ym2151_update);
 
-	info->chip = ym2151_init(device,device->clock,rate);
-	assert_always(info->chip != NULL, "Error creating YM2151 chip");
+	info->chip = YM2151Init(sndindex,clock,rate);
 
-	state_save_register_postload(device->machine, ym2151intf_postload, info);
+	state_save_register_postload(Machine, ym2151_postload, info);
 
-	ym2151_set_irq_handler(info->chip,info->intf->irqhandler);
-	ym2151_set_port_write_handler(info->chip,info->intf->portwritehandler);
-}
-
-
-static DEVICE_STOP( ym2151 )
-{
-	ym2151_state *info = get_safe_token(device);
-	ym2151_shutdown(info->chip);
-}
-
-static DEVICE_RESET( ym2151 )
-{
-	ym2151_state *info = get_safe_token(device);
-	ym2151_reset_chip(info->chip);
-}
-
-
-READ8_DEVICE_HANDLER( ym2151_r )
-{
-	ym2151_state *token = get_safe_token(device);
-
-	if (offset & 1)
+	if (info->chip != 0)
 	{
-		stream_update(token->stream);
-		return ym2151_read_status(token->chip);
+		YM2151SetIrqHandler(info->chip,info->intf->irqhandler);
+		YM2151SetPortWriteHandler(info->chip,info->intf->portwritehandler);
+		return info;
 	}
-	else
-		return 0xff;	/* confirmed on a real YM2151 */
+	return NULL;
 }
 
-WRITE8_DEVICE_HANDLER( ym2151_w )
+
+static void ym2151_stop(void *token)
 {
-	ym2151_state *token = get_safe_token(device);
+	struct ym2151_info *info = token;
+	YM2151Shutdown(info->chip);
+}
 
-	if (offset & 1)
-	{
-		stream_update(token->stream);
-		ym2151_write_reg(token->chip, token->lastreg, data);
-	}
+static void ym2151_reset(void *token)
+{
+	struct ym2151_info *info = token;
+	YM2151ResetChip(info->chip);
+}
+
+static int lastreg0,lastreg1,lastreg2;
+
+READ8_HANDLER( YM2151_status_port_0_r )
+{
+	struct ym2151_info *token = sndti_token(SOUND_YM2151, 0);
+	return YM2151ReadStatus(token->chip);
+}
+
+READ8_HANDLER( YM2151_status_port_1_r )
+{
+	struct ym2151_info *token = sndti_token(SOUND_YM2151, 1);
+	return YM2151ReadStatus(token->chip);
+}
+
+READ8_HANDLER( YM2151_status_port_2_r )
+{
+	struct ym2151_info *token = sndti_token(SOUND_YM2151, 2);
+	return YM2151ReadStatus(token->chip);
+}
+
+WRITE8_HANDLER( YM2151_register_port_0_w )
+{
+	lastreg0 = data;
+}
+WRITE8_HANDLER( YM2151_register_port_1_w )
+{
+	lastreg1 = data;
+}
+WRITE8_HANDLER( YM2151_register_port_2_w )
+{
+	lastreg2 = data;
+}
+
+WRITE8_HANDLER( YM2151_data_port_0_w )
+{
+	struct ym2151_info *token = sndti_token(SOUND_YM2151, 0);
+	stream_update(token->stream);
+	YM2151WriteReg(token->chip,lastreg0,data);
+}
+
+WRITE8_HANDLER( YM2151_data_port_1_w )
+{
+	struct ym2151_info *token = sndti_token(SOUND_YM2151, 1);
+	stream_update(token->stream);
+	YM2151WriteReg(token->chip,lastreg1,data);
+}
+
+WRITE8_HANDLER( YM2151_data_port_2_w )
+{
+	struct ym2151_info *token = sndti_token(SOUND_YM2151, 2);
+	stream_update(token->stream);
+	YM2151WriteReg(token->chip,lastreg2,data);
+}
+
+WRITE8_HANDLER( YM2151_word_0_w )
+{
+	if (offset)
+		YM2151_data_port_0_w(machine,0,data);
 	else
-		token->lastreg = data;
+		YM2151_register_port_0_w(machine,0,data);
+}
+
+WRITE8_HANDLER( YM2151_word_1_w )
+{
+	if (offset)
+		YM2151_data_port_1_w(machine,0,data);
+	else
+		YM2151_register_port_1_w(machine,0,data);
+}
+
+READ16_HANDLER( YM2151_status_port_0_lsb_r )
+{
+	return YM2151_status_port_0_r(machine,0);
+}
+
+READ16_HANDLER( YM2151_status_port_1_lsb_r )
+{
+	return YM2151_status_port_1_r(machine,0);
+}
+
+READ16_HANDLER( YM2151_status_port_2_lsb_r )
+{
+	return YM2151_status_port_2_r(machine,0);
 }
 
 
-READ8_DEVICE_HANDLER( ym2151_status_port_r ) { return ym2151_r(device, 1); }
+WRITE16_HANDLER( YM2151_register_port_0_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		YM2151_register_port_0_w(machine, 0, data & 0xff);
+}
 
-WRITE8_DEVICE_HANDLER( ym2151_register_port_w ) { ym2151_w(device, 0, data); }
-WRITE8_DEVICE_HANDLER( ym2151_data_port_w ) { ym2151_w(device, 1, data); }
+WRITE16_HANDLER( YM2151_register_port_1_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		YM2151_register_port_1_w(machine, 0, data & 0xff);
+}
 
+WRITE16_HANDLER( YM2151_register_port_2_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		YM2151_register_port_2_w(machine, 0, data & 0xff);
+}
+
+WRITE16_HANDLER( YM2151_data_port_0_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		YM2151_data_port_0_w(machine, 0, data & 0xff);
+}
+
+WRITE16_HANDLER( YM2151_data_port_1_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		YM2151_data_port_1_w(machine, 0, data & 0xff);
+}
+
+WRITE16_HANDLER( YM2151_data_port_2_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		YM2151_data_port_2_w(machine, 0, data & 0xff);
+}
 
 
 /**************************************************************************
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( ym2151 )
+static void ym2151_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void ym2151_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(ym2151_state);					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( ym2151 );		break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( ym2151 );		break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( ym2151 );		break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = ym2151_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = ym2151_start;				break;
+		case SNDINFO_PTR_STOP:							info->stop = ym2151_stop;				break;
+		case SNDINFO_PTR_RESET:							info->reset = ym2151_reset;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "YM2151");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Yamaha FM");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "YM2151";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Yamaha FM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }

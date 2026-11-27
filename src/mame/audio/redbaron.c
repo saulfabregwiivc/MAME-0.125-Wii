@@ -18,6 +18,7 @@
 #include "driver.h"
 #include "streams.h"
 #include "bzone.h"
+#include "sound/custom.h"
 #include "sound/pokey.h"
 
 #define OUTPUT_RATE		(48000)
@@ -55,18 +56,16 @@ WRITE8_HANDLER( redbaron_sounds_w )
     rb_input_select = data & 1;
 }
 
-#ifdef UNUSED_FUNCTION
-WRITE8_DEVICE_HANDLER( redbaron_pokey_w )
+WRITE8_HANDLER( redbaron_pokey_w )
 {
     if( latch & 0x20 )
-        pokey_w(device, offset, data);
+        pokey1_w(machine, offset, data);
 }
-#endif
 
-static STREAM_UPDATE( redbaron_sound_update )
+static void redbaron_sound_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
 	stream_sample_t *buffer = outputs[0];
-	while( samples-- )
+	while( length-- )
 	{
 		int sum = 0;
 
@@ -170,12 +169,12 @@ static STREAM_UPDATE( redbaron_sound_update )
 	}
 }
 
-static DEVICE_START( redbaron_sound )
+void *redbaron_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	int i;
+    int i;
 
-	vol_lookup = auto_alloc_array(device->machine, INT16, 32768);
-	for( i = 0; i < 0x8000; i++ )
+	vol_lookup = (INT16 *)auto_malloc(32768 * sizeof(INT16));
+    for( i = 0; i < 0x8000; i++ )
 		vol_lookup[0x7fff-i] = (INT16) (0x7fff/exp(1.0*i/4096));
 
 	for( i = 0; i < 16; i++ )
@@ -206,23 +205,9 @@ static DEVICE_START( redbaron_sound )
 		r0 = 1.0/r0;
 		r1 = 1.0/r1;
 		vol_crash[i] = 32767 * r0 / (r0 + r1);
-	}
+    }
 
-	channel = stream_create(device, 0, 1, OUTPUT_RATE, 0, redbaron_sound_update);
+	channel = stream_create(0, 1, OUTPUT_RATE, 0, redbaron_sound_update);
+
+    return auto_malloc(1);
 }
-
-
-DEVICE_GET_INFO( redbaron_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(redbaron_sound);break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Red Baron Custom");			break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-

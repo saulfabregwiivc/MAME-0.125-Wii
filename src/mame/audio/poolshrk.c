@@ -26,6 +26,7 @@ static const discrete_555_cc_desc poolshrk_score_vco =
 	DISC_555_OUT_SQW,
 	5,		// B+ voltage of 555
 	DEFAULT_555_VALUES,
+	5,		// B+ voltage of the Constant Current source
 	0.7		// Q3 junction voltage
 };
 
@@ -74,7 +75,7 @@ DISCRETE_SOUND_START(poolshrk)
 	/* Bump is just a triggered 128V signal         */
 	/************************************************/
 	DISCRETE_SQUAREWFIX(NODE_20, POOLSHRK_BUMP_EN, 15750.0/2.0/128.0, 3.4, 50.0, 3.4/2, 0.0)	// 128V signal 3.4V
-	DISCRETE_RCFILTER(POOLSHRK_BUMP_SND, NODE_20, 470, 4.7e-6)	// Filtered by R53/C14
+	DISCRETE_RCFILTER(POOLSHRK_BUMP_SND, 1, NODE_20, 470, 4.7e-6)	// Filtered by R53/C14
 
 	/************************************************/
 	/* Score is a triggered 0-15 count of the       */
@@ -92,11 +93,11 @@ DISCRETE_SOUND_START(poolshrk)
 	                 NODE_31,				// Clock enabled by F8, pin 13
 	                 POOLSHRK_SCORE_EN,		// Reset/triggered by score
 	                 15750.0/2.0/64.0,		// 64V signal
-	                 0, 15, 1,				// 4 bit binary up counter
+	                 15, 1,					// 4 bit binary up counter
 	                 0, DISC_CLK_IS_FREQ)	// Cleared to 0
-	DISCRETE_TRANSFORM2(NODE_31, NODE_30, 15, "01=!")	// TC output of E8, pin 15. (inverted)
+	DISCRETE_TRANSFORM2(NODE_31, 1, NODE_30, 15, "01=!")	// TC output of E8, pin 15. (inverted)
 
-	DISCRETE_DAC_R1(NODE_32,	// Base of Q3
+	DISCRETE_DAC_R1(NODE_32, 1,	// Base of Q3
 			NODE_30,	// IC E8, Q0-Q3
 			3.4,		// TTL ON level = 3.4V
 			&poolshrk_score_v_dac)
@@ -108,8 +109,8 @@ DISCRETE_SOUND_START(poolshrk)
 			0, 0, 0,	// No rBias, rGnd or rDischarge
 			&poolshrk_score_vco)
 	DISCRETE_COUNTER(NODE_34, 1, 0,	// IC D9, pin 9
-			NODE_33,				// from IC C9, pin 3
-			0, 1, 1, 0, DISC_CLK_ON_R_EDGE)	// /2 counter on rising edge
+			NODE_33,	// from IC C9, pin 3
+			1, 1, 0, DISC_CLK_ON_R_EDGE)	// /2 counter on rising edge
 	DISCRETE_GAIN(POOLSHRK_SCORE_SND, NODE_34, 3.4)
 
 
@@ -131,15 +132,15 @@ DISCRETE_SOUND_START(poolshrk)
 	/* not at TC, so the click is counted once.     */
 	/* This should also happen on the original PCB. */
 	/************************************************/
-	DISCRETE_LOGIC_OR(NODE_40, POOLSHRK_CLICK_EN , NODE_39)	// gate K9, pin 11
+	DISCRETE_LOGIC_OR(NODE_40 ,1 ,POOLSHRK_CLICK_EN , NODE_39)	// gate K9, pin 11
 	DISCRETE_COUNTER(NODE_41,				// Counter J9 (9316 is a 74161)
 	                 NODE_42,				// Clock enabled by F8, pin 1
 	                 NODE_40,				// Reset/triggered by K9, pin 11
 	                 15750.0/2.0/2.0,		// 2V signal
-	                 0, 15, 1,				// 4 bit binary up counter
+	                 15, 1,					// 4 bit binary up counter
 	                 0, DISC_CLK_IS_FREQ)	// Cleared to 0
-	DISCRETE_TRANSFORM2(NODE_42, NODE_41, 15, "01=!")	// TC output of J9, pin 15. Modified to function as F8 clock enable
-	DISCRETE_TRANSFORM3(POOLSHRK_CLICK_SND, NODE_41, 1, 3.4, "01&2*")	// Q0 output of J9, pin 14.  Set to proper amplitude
+	DISCRETE_TRANSFORM2(NODE_42, 1, NODE_41, 15, "01=!")	// TC output of J9, pin 15. Modified to function as F8 clock enable
+	DISCRETE_TRANSFORM3(POOLSHRK_CLICK_SND, 1, NODE_41, 1, 3.4, "01&2*")	// Q0 output of J9, pin 14.  Set to proper amplitude
 
 	/************************************************/
 	/* Final mix and output.                        */
@@ -155,22 +156,22 @@ DISCRETE_SOUND_END
  *
  *************************************/
 
-WRITE8_DEVICE_HANDLER( poolshrk_scratch_sound_w )
+WRITE8_HANDLER( poolshrk_scratch_sound_w )
 {
-	discrete_sound_w(device, POOLSHRK_SCRATCH_SND, offset & 1);
+	discrete_sound_w(machine, POOLSHRK_SCRATCH_SND, offset & 1);
 }
 
-WRITE8_DEVICE_HANDLER( poolshrk_score_sound_w )
+WRITE8_HANDLER( poolshrk_score_sound_w )
 {
-	discrete_sound_w(device, POOLSHRK_SCORE_EN, 1); /* this will trigger the sound code for 1 sample */
+	discrete_sound_w(machine, POOLSHRK_SCORE_EN, 1); /* this will trigger the sound code for 1 sample */
 }
 
-WRITE8_DEVICE_HANDLER( poolshrk_click_sound_w )
+WRITE8_HANDLER( poolshrk_click_sound_w )
 {
-	discrete_sound_w(device, POOLSHRK_CLICK_EN, 1); /* this will trigger the sound code for 1 sample */
+	discrete_sound_w(machine, POOLSHRK_CLICK_EN, 1); /* this will trigger the sound code for 1 sample */
 }
 
-WRITE8_DEVICE_HANDLER( poolshrk_bump_sound_w )
+WRITE8_HANDLER( poolshrk_bump_sound_w )
 {
-	discrete_sound_w(device, POOLSHRK_BUMP_EN, offset & 1);
+	discrete_sound_w(machine, POOLSHRK_BUMP_EN, offset & 1);
 }

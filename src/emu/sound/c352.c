@@ -29,7 +29,7 @@ enum {
 	C352_FLG_KEYOFF		= 0x2000,	// Keyoff
 	C352_FLG_LOOPTRG	= 0x1000,	// Loop Trigger
 	C352_FLG_LOOPHIST	= 0x0800,	// Loop History
-	C352_FLG_FM	 		= 0x0400,	// Frequency Modulation
+	C352_FLG_FM	 	= 0x0400,	// Frequency Modulation
 	C352_FLG_PHASERL	= 0x0200,	// Rear Left invert phase 180 degrees
 	C352_FLG_PHASEFL	= 0x0100,	// Front Left invert phase 180 degrees
 	C352_FLG_PHASEFR	= 0x0080,	// invert phase 180 degrees (e.g. flip sign of sample)
@@ -65,14 +65,15 @@ typedef struct
 	UINT32	pos;
 } c352_ch_t;
 
-typedef struct _c352_state c352_state;
-struct _c352_state
+struct c352_info
 {
 	sound_stream *stream;
 	c352_ch_t c352_ch[32];
 	unsigned char *c352_rom_samples;
-	UINT32 c352_rom_length;
+	int c352_region;
 	int sample_rate_base;
+
+	INT16 level_table[256];
 
 	long	channel_l[2048*2];
 	long	channel_r[2048*2];
@@ -83,17 +84,8 @@ struct _c352_state
 	unsigned int mseq_reg;
 };
 
-INLINE c352_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_C352);
-	return (c352_state *)device->token;
-}
-
 // noise generator
-static int get_mseq_bit(c352_state *info)
+static int get_mseq_bit(struct c352_info *info)
 {
 	unsigned int mask = (1 << (7 - 1));
 	unsigned int reg = info->mseq_reg;
@@ -113,7 +105,7 @@ static int get_mseq_bit(c352_state *info)
 	return (reg & 1);
 }
 
-static void c352_mix_one_channel(c352_state *info, unsigned long ch, long sample_count)
+static void c352_mix_one_channel(struct c352_info *info, unsigned long ch, long sample_count)
 {
 	int i;
 
@@ -122,7 +114,7 @@ static void c352_mix_one_channel(c352_state *info, unsigned long ch, long sample
 	UINT16 noisecnt;
 	INT32 frequency, delta, offset, cnt, flag;
 	UINT32 bank;
-	UINT32 pos, len;
+	UINT32 pos;
 
 	frequency = info->c352_ch[ch].pitch;
 	delta=frequency;
@@ -135,7 +127,6 @@ static void c352_mix_one_channel(c352_state *info, unsigned long ch, long sample
 	noisecnt = info->c352_ch[ch].noisecnt;
 	noisebuf = info->c352_ch[ch].noisebuf;
 
-	len = info->c352_rom_length;
 	for(i = 0 ; (i < sample_count) && (flag & C352_FLG_BUSY) ; i++)
 	{
 		offset += delta;
@@ -145,7 +136,7 @@ static void c352_mix_one_channel(c352_state *info, unsigned long ch, long sample
 			offset &= 0xffff;
 		}
 
-		if (pos > len)
+		if (pos > (UINT32)memory_region_length(info->c352_region))
 		{
 			info->c352_ch[ch].flag &= ~C352_FLG_BUSY;
 			return;
@@ -335,26 +326,26 @@ static void c352_mix_one_channel(c352_state *info, unsigned long ch, long sample
 }
 
 
-static STREAM_UPDATE( c352_update )
+static void c352_update(void *param, stream_sample_t **inputs, stream_sample_t **buf, int sample_count)
 {
-	c352_state *info = (c352_state *)param;
+	struct c352_info *info = param;
 	int i, j;
-	stream_sample_t *bufferl = outputs[0];
-	stream_sample_t *bufferr = outputs[1];
-	stream_sample_t *bufferl2 = outputs[2];
-	stream_sample_t *bufferr2 = outputs[3];
+	stream_sample_t *bufferl = buf[0];
+	stream_sample_t *bufferr = buf[1];
+	stream_sample_t *bufferl2 = buf[2];
+	stream_sample_t *bufferr2 = buf[3];
 
-	for(i = 0 ; i < samples ; i++)
+	for(i = 0 ; i < sample_count ; i++)
 	{
 	       info->channel_l[i] = info->channel_r[i] = info->channel_l2[i] = info->channel_r2[i] = 0;
 	}
 
 	for (j = 0 ; j < 32 ; j++)
 	{
-		c352_mix_one_channel(info, j, samples);
+		c352_mix_one_channel(info, j, sample_count);
 	}
 
-	for(i = 0 ; i < samples ; i++)
+	for(i = 0 ; i < sample_count ; i++)
 	{
 		*bufferl++ = (short) (info->channel_l[i] >>3);
 		*bufferr++ = (short) (info->channel_r[i] >>3);
@@ -363,7 +354,7 @@ static STREAM_UPDATE( c352_update )
 	}
 }
 
-static unsigned short c352_read_reg16(c352_state *info, unsigned long address)
+static unsigned short c352_read_reg16(struct c352_info *info, unsigned long address)
 {
 	unsigned long	chan;
 	unsigned short	val;
@@ -389,7 +380,7 @@ static unsigned short c352_read_reg16(c352_state *info, unsigned long address)
 	return val;
 }
 
-static void c352_write_reg16(c352_state *info, unsigned long address, unsigned short val)
+static void c352_write_reg16(struct c352_info *info, unsigned long address, unsigned short val)
 {
 	unsigned long	chan;
 	int i;
@@ -491,7 +482,7 @@ static void c352_write_reg16(c352_state *info, unsigned long address, unsigned s
 	}
 }
 
-static void c352_init(c352_state *info, const device_config *device)
+static void c352_init(struct c352_info *info, int sndindex)
 {
 	int i;
 	double x_max = 32752.0;
@@ -520,51 +511,70 @@ static void c352_init(c352_state *info, const device_config *device)
 	// register save state info
 	for (i = 0; i < 32; i++)
 	{
-		state_save_register_device_item(device, i, info->c352_ch[i].vol_l);
-		state_save_register_device_item(device, i, info->c352_ch[i].vol_r);
-		state_save_register_device_item(device, i, info->c352_ch[i].vol_l2);
-		state_save_register_device_item(device, i, info->c352_ch[i].vol_r2);
-		state_save_register_device_item(device, i, info->c352_ch[i].bank);
-		state_save_register_device_item(device, i, info->c352_ch[i].noise);
-		state_save_register_device_item(device, i, info->c352_ch[i].noisebuf);
-		state_save_register_device_item(device, i, info->c352_ch[i].noisecnt);
-		state_save_register_device_item(device, i, info->c352_ch[i].pitch);
-		state_save_register_device_item(device, i, info->c352_ch[i].start_addr);
-		state_save_register_device_item(device, i, info->c352_ch[i].end_addr);
-		state_save_register_device_item(device, i, info->c352_ch[i].repeat_addr);
-		state_save_register_device_item(device, i, info->c352_ch[i].flag);
-		state_save_register_device_item(device, i, info->c352_ch[i].start);
-		state_save_register_device_item(device, i, info->c352_ch[i].repeat);
-		state_save_register_device_item(device, i, info->c352_ch[i].current_addr);
-		state_save_register_device_item(device, i, info->c352_ch[i].pos);
+		char cname[32];
+
+		sprintf(cname, "C352 v %02d", i);
+
+		state_save_register_item(cname, sndindex, info->c352_ch[i].vol_l);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].vol_r);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].vol_l2);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].vol_r2);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].bank);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].noise);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].noisebuf);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].noisecnt);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].pitch);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].start_addr);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].end_addr);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].repeat_addr);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].flag);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].start);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].repeat);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].current_addr);
+		state_save_register_item(cname, sndindex, info->c352_ch[i].pos);
+	}
+
+	for (i = 0; i < 256; i++)
+	{
+	      double max_level = 255.0;
+
+	      info->level_table[255-i] = (int) (pow (10.0, (double) i / 256.0 * -20.0 / 20.0) * max_level);
 	}
 }
 
-static DEVICE_START( c352 )
+static void *c352_start(int sndindex, int clock, const void *config)
 {
-	c352_state *info = get_safe_token(device);
+	const struct C352interface *intf;
+	struct c352_info *info;
 
-	info->c352_rom_samples = device->region;
-	info->c352_rom_length = device->regionbytes;
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
-	info->sample_rate_base = device->clock / 192;
+	intf = config;
 
-	info->stream = stream_create(device, 0, 4, info->sample_rate_base, info, c352_update);
+	info->c352_rom_samples = memory_region(intf->region);
+	info->c352_region = intf->region;
 
-	c352_init(info, device);
+	info->sample_rate_base = clock / 192;
+
+	info->stream = stream_create(0, 4, info->sample_rate_base, info, c352_update);
+
+	c352_init(info, sndindex);
+
+	return info;
 }
 
 
-READ16_DEVICE_HANDLER( c352_r )
+READ16_HANDLER( c352_0_r )
 {
-	return(c352_read_reg16(get_safe_token(device), offset*2));
+	return(c352_read_reg16(sndti_token(SOUND_C352, 0), offset*2));
 }
 
-WRITE16_DEVICE_HANDLER( c352_w )
+WRITE16_HANDLER( c352_0_w )
 {
 	if (mem_mask == 0xffff)
 	{
-		c352_write_reg16(get_safe_token(device), offset*2, data);
+		c352_write_reg16(sndti_token(SOUND_C352, 0), offset*2, data);
 	}
 	else
 	{
@@ -582,24 +592,33 @@ WRITE16_DEVICE_HANDLER( c352_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( c352 )
+static void c352_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void c352_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(c352_state);			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( c352 );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */								break;
-		case DEVINFO_FCT_RESET:							/* nothing */								break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = c352_set_info;			break;
+		case SNDINFO_PTR_START:							info->start = c352_start;				break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "C352");					break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Namco PCM");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.1");						break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "C352";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Namco PCM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.1";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

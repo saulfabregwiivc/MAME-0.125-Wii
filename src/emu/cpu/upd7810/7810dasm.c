@@ -5369,7 +5369,7 @@ static offs_t Dasm( char *buffer, offs_t pc, const struct dasm_s *dasmXX, const 
 	UINT32 flags = 0;
 
 	t = dasmXX[op].token;
-	a = (const char *)dasmXX[op].args;
+	a = dasmXX[op].args;
 
 	/* 0 token means prefix opcode (use table from args) */
 	if (0 == t)
@@ -5378,7 +5378,7 @@ static offs_t Dasm( char *buffer, offs_t pc, const struct dasm_s *dasmXX, const 
 
 		op2 = oprom[idx++];
 		t = p_dasm[op2].token;
-		a = (const char *)p_dasm[op2].args;
+		a = p_dasm[op2].args;
 	}
 
 	buffer += sprintf(buffer, "%-8.8s", token[t]);
@@ -5442,23 +5442,21 @@ static offs_t Dasm( char *buffer, offs_t pc, const struct dasm_s *dasmXX, const 
 	return idx | flags | DASMFLAG_SUPPORTED;
 }
 
-CPU_DISASSEMBLE( upd7810 )
+offs_t upd7810_dasm( char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram )
 {
 	return Dasm( buffer, pc, dasmXX_7810, oprom, opram, 1 );
 }
 
-CPU_DISASSEMBLE( upd7807 )
+offs_t upd7807_dasm( char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram )
 {
 	return Dasm( buffer, pc, dasmXX_7807, oprom, opram, 1 );
 }
 
-CPU_DISASSEMBLE( upd7801 )
-{
+offs_t upd7801_dasm( char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram ) {
 	return Dasm( buffer, pc, dasmXX_7801, oprom, opram, 0 );
 }
 
-CPU_DISASSEMBLE( upd78c05 )
-{
+offs_t upd78c05_dasm( char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram ) {
 	return Dasm( buffer, pc, dasmXX_78c05, oprom, opram, 0 );
 }
 

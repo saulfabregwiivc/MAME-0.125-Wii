@@ -88,14 +88,14 @@ VIDEO_START( thoop2 )
 {
 	int i;
 
-	pant[0] = tilemap_create(machine, get_tile_info_thoop2_screen0,tilemap_scan_rows,16,16,32,32);
-	pant[1] = tilemap_create(machine, get_tile_info_thoop2_screen1,tilemap_scan_rows,16,16,32,32);
+	pant[0] = tilemap_create(get_tile_info_thoop2_screen0,tilemap_scan_rows,16,16,32,32);
+	pant[1] = tilemap_create(get_tile_info_thoop2_screen1,tilemap_scan_rows,16,16,32,32);
 
 	tilemap_set_transmask(pant[0],0,0xff01,0x00ff); /* pens 1-7 opaque, pens 0, 8-15 transparent */
 	tilemap_set_transmask(pant[1],0,0xff01,0x00ff); /* pens 1-7 opaque, pens 0, 8-15 transparent */
 
 	for (i = 0; i < 5; i++){
-		sprite_table[i] = auto_alloc_array(machine, int, 512);
+		sprite_table[i] = auto_malloc(512*sizeof(int));
 	}
 }
 
@@ -186,9 +186,10 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 				ex = xflip ? (spr_size-1-x) : x;
 				ey = yflip ? (spr_size-1-y) : y;
 
-				drawgfx_transpen(bitmap,cliprect,gfx,number + x_offset[ex] + y_offset[ey],
+				drawgfx(bitmap,gfx,number + x_offset[ex] + y_offset[ey],
 						color,xflip,yflip,
-						sx-0x0f+x*8,sy+y*8,0);
+						sx-0x0f+x*8,sy+y*8,
+						cliprect,TRANSPARENCY_PEN,0);
 			}
 		}
 	}
@@ -210,7 +211,7 @@ VIDEO_UPDATE( thoop2 )
 
 	thoop2_sort_sprites();
 
-	bitmap_fill( bitmap, cliprect , 0);
+	fillbitmap( bitmap, 0, cliprect );
 
 	tilemap_draw(bitmap,cliprect,pant[1],TILEMAP_DRAW_LAYER1 | 3,0);
 	tilemap_draw(bitmap,cliprect,pant[0],TILEMAP_DRAW_LAYER1 | 3,0);

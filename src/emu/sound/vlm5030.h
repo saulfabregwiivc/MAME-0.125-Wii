@@ -1,29 +1,25 @@
-#pragma once
+#ifndef VLM5030_h
+#define VLM5030_h
 
-#ifndef __VLM5030_H__
-#define __VLM5030_H__
-
-typedef struct _vlm5030_interface vlm5030_interface;
-struct _vlm5030_interface
+struct VLM5030interface
 {
+	int memory_region;  /* memory region of speech rom    */
 	int memory_size;    /* memory size of speech rom (0=memory region length) */
 };
 
 /* set speech rom address */
-void vlm5030_set_rom(const device_config *device, void *speech_rom);
+void VLM5030_set_rom(void *speech_rom);
 
 /* get BSY pin level */
-int vlm5030_bsy(const device_config *device);
+int VLM5030_BSY(void);
 /* latch contoll data */
-WRITE8_DEVICE_HANDLER( vlm5030_data_w );
+WRITE8_HANDLER( VLM5030_data_w );
 /* set RST pin level : reset / set table address A8-A15 */
-void vlm5030_rst (const device_config *device, int pin );
+void VLM5030_RST (int pin );
 /* set VCU pin level : ?? unknown */
-void vlm5030_vcu(const device_config *device, int pin );
+void VLM5030_VCU(int pin );
 /* set ST pin level  : set table address A0-A7 / start speech */
-void vlm5030_st(const device_config *device, int pin );
+void VLM5030_ST(int pin );
 
-DEVICE_GET_INFO( vlm5030 );
-#define SOUND_VLM5030 DEVICE_GET_INFO_NAME( vlm5030 )
+#endif
 
-#endif /* __VLM5030_H__ */

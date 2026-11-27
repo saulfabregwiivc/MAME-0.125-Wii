@@ -38,7 +38,7 @@ static emu_timer *frogs_croak_timer;
 
 static const discrete_555_desc frogsZip555m =
 {
-	DISC_555_OUT_CAP | DISC_555_OUT_DC | DISC_555_TRIGGER_IS_LOGIC,
+	DISC_555_TRIGGER_IS_LOGIC | DISC_555_OUT_DC | DISC_555_OUT_CAP,
 	12,		// B+ voltage of 555
 	DEFAULT_555_VALUES
 };
@@ -48,6 +48,7 @@ static const discrete_555_cc_desc frogsZip555cc =
 	DISC_555_OUT_CAP | DISC_555_OUT_DC,
 	12,		// B+ voltage of 555
 	DEFAULT_555_VALUES,
+	12,		// B+ voltage of the Constant Current source
 	0.6		// Q13 Vbe
 };
 
@@ -73,7 +74,7 @@ static DISCRETE_SOUND_START(frogs)
 	DISCRETE_INPUT_NOT(FROGS_CAPTURE_EN)
 	DISCRETE_INPUT_NOT(FROGS_SPLASH_EN)
 
-	DISCRETE_ADJUSTMENT_TAG(FROGS_R93, RES_M(1), RES_K(10), DISC_LOGADJ, "R93")
+	DISCRETE_ADJUSTMENT_TAG(FROGS_R93, 1, RES_M(1), RES_K(10), DISC_LOGADJ, "R93")
 
 	DISCRETE_555_MSTABLE(NODE_30, 1, FROGS_TONGUE_EN, RES_K(100), CAP_U(1), &frogsZip555m)
 
@@ -90,7 +91,7 @@ static DISCRETE_SOUND_START(frogs)
      * of the output stage on the charge stage.  So I added some values
      * to get a similar waveshape to the breadboarded circuit.
      */
-	DISCRETE_TRANSFORM5(NODE_31, 12, NODE_30, .5, RES_K(22)/RES_K(39), 0, "012-P4>*3*-")
+	DISCRETE_TRANSFORM5(NODE_31, 1, 12, NODE_30, .5, RES_K(22)/RES_K(39), 0, "012-P4>*3*-")
 
 	DISCRETE_555_CC(NODE_32, 1, NODE_31, RES_K(1.1), CAP_U(0.14), 0, RES_K(100), 500, &frogsZip555cc)
 
@@ -112,7 +113,7 @@ static const char *const frogs_sample_names[] =
 	0
 };
 
-static const samples_interface frogs_samples_interface =
+static const struct Samplesinterface frogs_samples_interface =
 {
 	5,	/* 5 channels */
 	frogs_sample_names
@@ -120,11 +121,11 @@ static const samples_interface frogs_samples_interface =
 
 
 MACHINE_DRIVER_START( frogs_audio )
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(frogs_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.35)
 
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
+	MDRV_SOUND_ADD(DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(frogs)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
@@ -132,39 +133,36 @@ MACHINE_DRIVER_END
 
 static TIMER_CALLBACK( frogs_croak_callback )
 {
-	const device_config *samples = devtag_get_device(machine, "samples");
-	sample_stop(samples, 2);
+	sample_stop(2);
 }
 
 
 MACHINE_START( frogs_audio )
 {
-	frogs_croak_timer = timer_alloc(machine, frogs_croak_callback, NULL);
+	frogs_croak_timer = timer_alloc(frogs_croak_callback, NULL);
 }
 
 
 WRITE8_HANDLER( frogs_audio_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	const device_config *discrete = devtag_get_device(space->machine, "discrete");
 	static int last_croak = 0;
 	static int last_buzzz = 0;
 	int new_croak = data & 0x08;
 	int new_buzzz = data & 0x10;
 
-//  discrete_sound_w(discrete, FROGS_HOP_EN, data & 0x01);
-//  discrete_sound_w(discrete, FROGS_JUMP_EN, data & 0x02);
-	discrete_sound_w(discrete, FROGS_TONGUE_EN, data & 0x04);
-//  discrete_sound_w(discrete, FROGS_CAPTURE_EN, data & 0x08);
-//  discrete_sound_w(discrete, FROGS_FLY_EN, data & 0x10);
-//  discrete_sound_w(discrete, FROGS_SPLASH_EN, data & 0x80);
+//  discrete_sound_w(machine, FROGS_HOP_EN, data & 0x01);
+//  discrete_sound_w(machine, FROGS_JUMP_EN, data & 0x02);
+	discrete_sound_w(machine, FROGS_TONGUE_EN, data & 0x04);
+//  discrete_sound_w(machine, FROGS_CAPTURE_EN, data & 0x08);
+//  discrete_sound_w(machine, FROGS_FLY_EN, data & 0x10);
+//  discrete_sound_w(machine, FROGS_SPLASH_EN, data & 0x80);
 
 	if (data & 0x01)
-		sample_start (samples, 3, 3, 0);	// Hop
+		sample_start (3, 3, 0);	// Hop
 	if (data & 0x02)
-		sample_start (samples, 0, 0, 0);	// Boing
+		sample_start (0, 0, 0);	// Boing
 	if (new_croak)
-		sample_start (samples, 2, 2, 0);	// Croak
+		sample_start (2, 2, 0);	// Croak
 	else
 	{
 		if (last_croak)
@@ -187,12 +185,12 @@ WRITE8_HANDLER( frogs_audio_w )
          * 12 seconds.
          */
 		if (!last_buzzz)
-			sample_start (samples, 1, 1, 1);	// Buzzz
+			sample_start (1, 1, 1);	// Buzzz
 	}
 	else
-		sample_stop(samples, 1);
+		sample_stop(1);
 	if (data & 0x80)
-		sample_start (samples, 4, 4, 0);	// Splash
+		sample_start (4, 4, 0);	// Splash
 
 	last_croak = new_croak;
 	last_buzzz = new_buzzz;
@@ -222,62 +220,53 @@ WRITE8_HANDLER( frogs_audio_w )
 
 
 static const discrete_mixer_desc headon_mixer =
-{
-	DISC_MIXER_IS_RESISTOR,
-	{RES_K(130), RES_K(130), RES_K(100), RES_K(100), RES_K(100), RES_K(10)},   // 130 = 390/3, Bonus Res is dummy
-	{0,0,0,0,0},	// no variable resistors
-	{0,0,0,0,CAP_N(470),0},
-	0, RES_K(100),
-	0,
-	CAP_U(1),		// not in schematics, used to suppress DC
-	0, 1
-};
+	{DISC_MIXER_IS_RESISTOR,
+		{RES_K(130), RES_K(130), RES_K(100), RES_K(100), RES_K(100), RES_K(10)},   // 130 = 390/3, Bonus Res is dummy
+		{0,0,0,0,0},	// no variable resistors
+		{0,0,0,0,CAP_N(470),0},
+		0, RES_K(100),
+		0,
+		CAP_U(1),		// not in schematics, used to suppress DC
+		0, 1};
 
 static const discrete_mixer_desc headon_crash_mixer =
-{
-	DISC_MIXER_IS_OP_AMP,
-	{RES_K(50), RES_K(10)},   // Resistors, in fact variable resistors (100k)
-	{0,0,0,0,0},	// no variable resistors
-	{CAP_N(100),CAP_U(1)},
-	0, RES_K(100),
-	0,
-	CAP_U(1)*0,		// not in schematics, used to suppress DC
-	0, 1
-};
+	{DISC_MIXER_IS_OP_AMP,
+		{RES_K(50), RES_K(10)},   // Resistors, in fact variable resistors (100k)
+		{0,0,0,0,0},	// no variable resistors
+		{CAP_N(100),CAP_U(1)},
+		0, RES_K(100),
+		0,
+		CAP_U(1)*0,		// not in schematics, used to suppress DC
+		0, 1};
 
 static const discrete_inverter_osc_desc headon_inverter_osc_1 =
-{
-	DEFAULT_CD40XX_VALUES(12),
+	{DEFAULT_CD40XX_VALUES(12),
 	DISC_OSC_INVERTER_IS_TYPE4
-};
+	};
 
 static const discrete_inverter_osc_desc headon_inverter_osc_2 =
-{
-	DEFAULT_CD40XX_VALUES(12),
+	{DEFAULT_CD40XX_VALUES(12),
 	DISC_OSC_INVERTER_IS_TYPE5 | DISC_OSC_INVERTER_OUT_IS_LOGIC
-};
+	};
 
 static const discrete_555_desc headon_555_bonus =
-{
-	DISC_555_OUT_ENERGY | DISC_555_OUT_DC,
-	12,
-	DEFAULT_555_CHARGE,
-	12.0-0.5
-};
+	{DISC_555_OUT_DC | DISC_555_OUT_ENERGY,
+		12,
+		12-0.5,12*0.66,12*0.33
+	};
 
 static const discrete_555_desc headon_555_crash =
-{
-	DISC_555_OUT_SQW | DISC_555_OUT_DC | DISC_555_TRIGGER_IS_LOGIC,
-	12,
-	DEFAULT_555_CHARGE,
-	12.0-0.5
-};
+	{DISC_555_OUT_DC | DISC_555_TRIGGER_IS_LOGIC,
+		12,
+		12-0.5,12*0.66,12*0.33
+	};
 
 static const discrete_555_cc_desc headon_555cc =
 {
-	DISC_555_OUT_SQW | DISC_555_OUT_DC,
+	DISC_555_OUT_DC,
 	12,		// B+ voltage of 555
 	DEFAULT_555_VALUES,
+	12,		// B+ voltage of the Constant Current source
 	0.6		// Q16, Q10 Vbe
 };
 
@@ -285,15 +274,15 @@ static const discrete_555_cc_desc headon_555cc =
 /*
  * From : http://www.vego.nl/8/08/03/08_08_03.htm
  *
- *- voeding:  -7 V, clock-frequency:  2.267 Hz
- *- voeding:  -8 V, clock-frequency:  8.731 Hz
- *- voeding:  -9 V, clock-frequency: 16,38 kHz
- *- voeding: -10 V, clock-frequency: 23,53 kHz
- *- voeding: -11 V, clock-frequency: 32,56 kHz
- *- voeding: -12 V, clock-frequency: 38,34 kHz
- *- voeding: -13 V, clock-frequency: 40,00 kHz
- *- voeding: -14 V, clock-frequency: 37,80 kHz
- *- voeding: -15 V, clock-frequency: 33,17 kHz
+ * - voeding: -7 V, clock-frequentie: 2.267 Hz
+ *- voeding: -8 V, clock-frequentie: 8.731 Hz
+ *- voeding: -9 V, clock-frequentie: 16,38 kHz
+ *- voeding: -10 V, clock-frequentie: 23,53 kHz
+ *- voeding: -11 V, clock-frequentie: 32,56 kHz
+ *- voeding: -12 V, clock-frequentie: 38,34 kHz
+ *- voeding: -13 V, clock-frequentie: 40,00 kHz
+ *- voeding: -14 V, clock-frequentie: 37,80 kHz
+ *- voeding: -15 V, clock-frequentie: 33,17 kHz
  *
  *  However all other mame sources say 100kHz.
  */
@@ -316,10 +305,9 @@ static const discrete_lfsr_desc mm5837_lfsr =
 };
 
 static const discrete_op_amp_filt_info headon_sallen_key_info =
-{
-	RES_K(15), RES_K(15), 0, 0, 0,
-	CAP_N(470), CAP_N(47), 0
-};
+	{ RES_K(15), RES_K(15), 0, 0, 0,
+	  CAP_N(470), CAP_N(47), 0
+	};
 
 static DISCRETE_SOUND_START(headon)
 	/************************************************
@@ -351,11 +339,11 @@ static DISCRETE_SOUND_START(headon)
 #define HO_C31		CAP_N(100)
 
 	DISCRETE_555_CC(NODE_25, HEADON_CAR_ON_EN, NODE_22, HO_R56, HO_C31, 0, 0, HO_R72, &headon_555cc)
-    DISCRETE_COUNTER(NODE_26, 1, 0, NODE_25, 0, 1, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 2
-    DISCRETE_COUNTER(NODE_27, 1, 0, NODE_25, 0, 3, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 4
-    DISCRETE_COUNTER(NODE_28, 1, 0, NODE_25, 0, 2, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 3
-	DISCRETE_TRANSFORM5(NODE_29,NODE_26,NODE_27,NODE_28,1,2,"13>24=+0+")
-	DISCRETE_MULTIPLY(HEADON_PLAYER_CAR_OUT, NODE_29, 12 / 3)
+    DISCRETE_COUNTER(NODE_26, 1, 0, NODE_25, 1, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 2
+    DISCRETE_COUNTER(NODE_27, 1, 0, NODE_25, 3, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 4
+    DISCRETE_COUNTER(NODE_28, 1, 0, NODE_25, 2, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 3
+	DISCRETE_TRANSFORM5(NODE_29,1,NODE_26,NODE_27,NODE_28,1,2,"13>24=+0+")
+	DISCRETE_MULTIPLY(HEADON_PLAYER_CAR_OUT, 1, NODE_29, 12 / 3)
 
 	/************************************************
      * CAR Sound generation Computer Car
@@ -370,17 +358,17 @@ static DISCRETE_SOUND_START(headon)
 #define HO_C20		CAP_N(100)
 
 	DISCRETE_555_CC(NODE_35, HEADON_CAR_ON_EN, NODE_32, HO_R43, HO_C20, 0, 0, HO_R35, &headon_555cc)
-    DISCRETE_COUNTER(NODE_36, 1, 0, NODE_35, 0, 1, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 2
-    DISCRETE_COUNTER(NODE_37, 1, 0, NODE_35, 0, 3, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 4
-    DISCRETE_COUNTER(NODE_38, 1, 0, NODE_35, 0, 2, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 3
-	DISCRETE_TRANSFORM5(NODE_39,NODE_36,NODE_37,NODE_38,1,2,"13>24=+0+")
-	DISCRETE_MULTIPLY(HEADON_COMP_CAR_OUT, NODE_39, 12 / 3)
+    DISCRETE_COUNTER(NODE_36, 1, 0, NODE_35, 1, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 2
+    DISCRETE_COUNTER(NODE_37, 1, 0, NODE_35, 3, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 4
+    DISCRETE_COUNTER(NODE_38, 1, 0, NODE_35, 2, DISC_COUNT_UP, 0, DISC_CLK_ON_R_EDGE) //divide by 3
+	DISCRETE_TRANSFORM5(NODE_39,1,NODE_36,NODE_37,NODE_38,1,2,"13>24=+0+")
+	DISCRETE_MULTIPLY(HEADON_COMP_CAR_OUT, 1, NODE_39, 12 / 3)
 
 	/************************************************
      * Screech #1
      ************************************************/
 
-	DISCRETE_MULTIPLY(NODE_50,HEADON_SCREECH1_EN,12)
+	DISCRETE_MULTIPLY(NODE_50,1,HEADON_SCREECH1_EN,12)
 	DISCRETE_LFSR_NOISE(NODE_51, 1, 1, MM5837_CLOCK_12V, 12.0, 0, 6.0, &mm5837_lfsr)
 	DISCRETE_INVERTER_OSC(HEADON_SCREECH1_OUT,NODE_50,NODE_51,RES_K(10),RES_K(100),CAP_N(47),RES_K(10),&headon_inverter_osc_1)
 
@@ -388,15 +376,15 @@ static DISCRETE_SOUND_START(headon)
      * Screech #2
      ************************************************/
 
-	DISCRETE_MULTIPLY(NODE_60,HEADON_SCREECH2_EN,12)
+	DISCRETE_MULTIPLY(NODE_60,1,HEADON_SCREECH2_EN,12)
 	DISCRETE_INVERTER_OSC(HEADON_SCREECH2_OUT,NODE_60,NODE_51,RES_K(10),RES_K(100),CAP_N(57),RES_K(10),&headon_inverter_osc_1)
 
 	/************************************************
      * Bonus
      ************************************************/
 
-	DISCRETE_LOGIC_INVERT(NODE_70, HEADON_BONUS_EN)
-	DISCRETE_MULTIPLY(NODE_71,NODE_70,12)
+	DISCRETE_LOGIC_INVERT(NODE_70, 1, HEADON_BONUS_EN)
+	DISCRETE_MULTIPLY(NODE_71,1,NODE_70,12)
 	DISCRETE_INVERTER_OSC(NODE_73,NODE_71,0,RES_K(22),RES_M(1),CAP_N(470),RES_M(10),&headon_inverter_osc_2)
 
 	/* FIXME: the following is a bit of a hack
@@ -409,19 +397,19 @@ static DISCRETE_SOUND_START(headon)
      * This is not emulated exactly. We will just use 200k for R1.
      *
      */
-	DISCRETE_TRANSFORM3(NODE_74,NODE_73,200000,165000,"102*-")
+	DISCRETE_TRANSFORM3(NODE_74,1,NODE_73,200000,165000,"102*-")
 	DISCRETE_555_ASTABLE(NODE_75, 1, NODE_74, RES_K(100), CAP_N(10), &headon_555_bonus)
-	DISCRETE_MULTIPLY(HEADON_BONUS_OUT,NODE_75,HEADON_BONUS_EN)
+	DISCRETE_MULTIPLY(HEADON_BONUS_OUT,1,NODE_75,HEADON_BONUS_EN)
 
 	/************************************************
      * Crash
      * FIXME: Just a prototype several filter missing
      ************************************************/
 
-	DISCRETE_LOGIC_INVERT(NODE_80, HEADON_CRASH_EN)
+	DISCRETE_LOGIC_INVERT(NODE_80, 1, HEADON_CRASH_EN)
 	DISCRETE_555_MSTABLE(NODE_81, 1, NODE_80, RES_K(470), CAP_U(1), &headon_555_crash)
 	// Mix with noise
-	DISCRETE_MULTIPLY(NODE_84, NODE_81, NODE_51)
+	DISCRETE_MULTIPLY(NODE_84, 1, NODE_81, NODE_51)
 	// Taken from simulation
 	// Center frequency is 500 Hz
 	// roughly 6db per octave
@@ -430,7 +418,7 @@ static DISCRETE_SOUND_START(headon)
 
 	DISCRETE_555_MSTABLE(NODE_86, 1, NODE_80, RES_K(470), CAP_U(2.2), &headon_555_crash)
 	// Mix with noise
-	DISCRETE_MULTIPLY(NODE_87, NODE_86, NODE_51)
+	DISCRETE_MULTIPLY(NODE_87, 1, NODE_86, NODE_51)
 	// Sallen Key filter ...
 	// http://www.t-linespeakers.org/tech/filters/Sallen-Key.html
 	// f = w / 2 / pi  = 1 / ( 2 * pi * 15k*sqrt(470n*47n)) = 71 Hz
@@ -438,7 +426,7 @@ static DISCRETE_SOUND_START(headon)
 	DISCRETE_SALLEN_KEY_FILTER(NODE_88, 1, NODE_87, DISC_SALLEN_KEY_LOW_PASS, &headon_sallen_key_info)
 
 	DISCRETE_MIXER2(NODE_95, 1, NODE_85, NODE_88, &headon_crash_mixer)
-	DISCRETE_TRANSFORM2(HEADON_CRASH_OUT, NODE_95, 12, "01/")
+	DISCRETE_TRANSFORM2(HEADON_CRASH_OUT, 1, NODE_95, 12, "01/")
 
 	/************************************************
      * Mixer Stage
@@ -455,38 +443,36 @@ DISCRETE_SOUND_END
 
 MACHINE_DRIVER_START( headon_audio )
 
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
+	MDRV_SOUND_ADD(DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(headon)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 WRITE8_HANDLER( headon_audio_w )
 {
-	const device_config *discrete = devtag_get_device(space->machine, "discrete");
-	if (discrete == NULL)
+	if (!sndti_exists(SOUND_DISCRETE, 0))
 		return;
-	discrete_sound_w(discrete, HEADON_HISPEED_PC_EN, data & 0x01);
-	discrete_sound_w(discrete, HEADON_SCREECH1_EN, data & 0x02);
-	discrete_sound_w(discrete, HEADON_CRASH_EN, data & 0x04);
-	discrete_sound_w(discrete, HEADON_HISPEED_CC_EN, data & 0x08);
-	discrete_sound_w(discrete, HEADON_SCREECH2_EN, data & 0x10);
-	discrete_sound_w(discrete, HEADON_BONUS_EN, data & 0x20);
-	discrete_sound_w(discrete, HEADON_CAR_ON_EN, data & 0x40);
+	discrete_sound_w(machine, HEADON_HISPEED_PC_EN, data & 0x01);
+	discrete_sound_w(machine, HEADON_SCREECH1_EN, data & 0x02);
+	discrete_sound_w(machine, HEADON_CRASH_EN, data & 0x04);
+	discrete_sound_w(machine, HEADON_HISPEED_CC_EN, data & 0x08);
+	discrete_sound_w(machine, HEADON_SCREECH2_EN, data & 0x10);
+	discrete_sound_w(machine, HEADON_BONUS_EN, data & 0x20);
+	discrete_sound_w(machine, HEADON_CAR_ON_EN, data & 0x40);
 
 }
 
 WRITE8_HANDLER( invho2_audio_w )
 {
-	const device_config *discrete = devtag_get_device(space->machine, "discrete");
-	if (discrete == NULL)
+	if (!sndti_exists(SOUND_DISCRETE, 0))
 		return;
-	discrete_sound_w(discrete, HEADON_HISPEED_PC_EN, data & 0x10);
-	discrete_sound_w(discrete, HEADON_SCREECH1_EN, data & 0x08);
-	discrete_sound_w(discrete, HEADON_CRASH_EN, data & 0x80);
-	discrete_sound_w(discrete, HEADON_HISPEED_CC_EN, data & 0x40);
-	discrete_sound_w(discrete, HEADON_SCREECH2_EN, data & 0x04);
-	discrete_sound_w(discrete, HEADON_BONUS_EN, data & 0x02);
-	discrete_sound_w(discrete, HEADON_CAR_ON_EN, data & 0x20);
+	discrete_sound_w(machine, HEADON_HISPEED_PC_EN, data & 0x10);
+	discrete_sound_w(machine, HEADON_SCREECH1_EN, data & 0x08);
+	discrete_sound_w(machine, HEADON_CRASH_EN, data & 0x80);
+	discrete_sound_w(machine, HEADON_HISPEED_CC_EN, data & 0x40);
+	discrete_sound_w(machine, HEADON_SCREECH2_EN, data & 0x04);
+	discrete_sound_w(machine, HEADON_BONUS_EN, data & 0x02);
+	discrete_sound_w(machine, HEADON_CAR_ON_EN, data & 0x20);
 
 }
 
@@ -550,10 +536,10 @@ DISCRETE_SOUND_START(brdrline)
 		RES_K(33),	// R153
 		CAP_U(.1),	// C72
 		OPTIONS)
-	DISCRETE_COUNTER(NODE_21, 1, 1, NODE_20,MIN,MAX,DIR,INIT0, DISC_CLK_BY_COUNT)
-	DISCRETE_COUNTER(NODE_22, 1, 1, NODE_20,MIN,MAX,DIR,INIT0, DISC_CLK_BY_COUNT)
-	DISCRETE_TRANSFORM3(NODE,INP0,INP1,INP2,FUNCT)
-	DISCRETE_DAC_R1(NODE,DATA,VDATA,LADDER)
+	DISCRETE_COUNTER(NODE_21, 1, 1, NODE_20,MAX,DIR,INIT0, DISC_CLK_BY_COUNT)
+	DISCRETE_COUNTER(NODE_22, 1, 1, NODE_20,MAX,DIR,INIT0, DISC_CLK_BY_COUNT)
+	DISCRETE_TRANSFORM3(NODE,ENAB,INP0,INP1,INP2,FUNCT)
+	DISCRETE_DAC_R1(NODE,ENAB,DATA,VDATA,LADDER)
 
 	/************************************************
      * POINT TRG

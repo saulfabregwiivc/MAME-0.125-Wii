@@ -11,25 +11,12 @@
 
 static emu_timer *schaser_effect_555_timer;
 static attotime schaser_effect_555_time_remain;
-static INT32 schaser_effect_555_time_remain_savable;
 static int schaser_effect_555_is_low;
 static int schaser_explosion;
-static UINT8 port_1_last_extra = 0;
-static UINT8 port_2_last_extra = 0;
-static UINT8 port_3_last_extra = 0;
+static UINT8 port_1_last = 0;
+static UINT8 port_2_last = 0;
+static UINT8 port_3_last = 0;
 
-/*******************************************************/
-/*                                                     */
-/* Global state registration                           */
-/*                                                     */
-/*******************************************************/
-
-MACHINE_START( extra_8080bw_sh )
-{
-    state_save_register_global(machine, port_1_last_extra);
-    state_save_register_global(machine, port_2_last_extra);
-    state_save_register_global(machine, port_3_last_extra);
-}
 
 /*******************************************************/
 /*                                                     */
@@ -39,22 +26,20 @@ MACHINE_START( extra_8080bw_sh )
 
 WRITE8_HANDLER( invadpt2_sh_port_1_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	const device_config *sn = devtag_get_device(space->machine, "sn");
-	UINT8 rising_bits = data & ~port_1_last_extra;
+	UINT8 rising_bits = data & ~port_1_last;
 
-	sn76477_enable_w(sn, !(data & 0x01));			/* SAUCER SOUND */
+	SN76477_enable_w(0, !(data & 0x01));			/* SAUCER SOUND */
 
-	if (rising_bits & 0x02) sample_start(samples, 0, 0, 0);		/* MISSLE SOUND */
-	if (rising_bits & 0x04) sample_start(samples, 1, 1, 0);		/* EXPLOSION */
-	if (rising_bits & 0x08) sample_start(samples, 2, 2, 0);		/* INVADER HIT */
-	if (rising_bits & 0x10) sample_start(samples, 5, 8, 0);		/* BONUS MISSILE BASE */
+	if (rising_bits & 0x02) sample_start_n(0, 0, 0, 0);		/* MISSLE SOUND */
+	if (rising_bits & 0x04) sample_start_n(0, 1, 1, 0);		/* EXPLOSION */
+	if (rising_bits & 0x08) sample_start_n(0, 2, 2, 0);		/* INVADER HIT */
+	if (rising_bits & 0x10) sample_start_n(0, 5, 8, 0);		/* BONUS MISSILE BASE */
 
     c8080bw_screen_red_w(data & 0x04);
 
-	sound_global_enable(space->machine, data & 0x20);
+	sound_global_enable(data & 0x20);
 
-	port_1_last_extra = data;
+	port_1_last = data;
 
 }
 
@@ -67,18 +52,17 @@ WRITE8_HANDLER( invadpt2_sh_port_2_w )
        D2 = 82K
        D3 = 100K */
 
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	UINT8 rising_bits = data & ~port_2_last_extra;
+	UINT8 rising_bits = data & ~port_2_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 4, 3, 0);		/* FLEET */
-	if (rising_bits & 0x02) sample_start(samples, 4, 4, 0);		/* FLEET */
-	if (rising_bits & 0x04) sample_start(samples, 4, 5, 0);		/* FLEET */
-	if (rising_bits & 0x08) sample_start(samples, 4, 6, 0);		/* FLEET */
-	if (rising_bits & 0x10) sample_start(samples, 3, 7, 0);		/* SAUCER HIT */
+	if (rising_bits & 0x01) sample_start_n(0, 4, 3, 0);		/* FLEET */
+	if (rising_bits & 0x02) sample_start_n(0, 4, 4, 0);		/* FLEET */
+	if (rising_bits & 0x04) sample_start_n(0, 4, 5, 0);		/* FLEET */
+	if (rising_bits & 0x08) sample_start_n(0, 4, 6, 0);		/* FLEET */
+	if (rising_bits & 0x10) sample_start_n(0, 3, 7, 0);		/* SAUCER HIT */
 
-    c8080bw_flip_screen_w(space, data & 0x20);
+    c8080bw_flip_screen_w(machine, data & 0x20);
 
-	port_2_last_extra = data;
+	port_2_last = data;
 }
 
 
@@ -90,20 +74,17 @@ WRITE8_HANDLER( invadpt2_sh_port_2_w )
 
 WRITE8_HANDLER( spcewars_sh_port_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	const device_config *speaker = devtag_get_device(space->machine, "speaker");
-	const device_config *sn = devtag_get_device(space->machine, "sn");
-	UINT8 rising_bits = data & ~port_1_last_extra;
+	UINT8 rising_bits = data & ~port_1_last;
 
-	sn76477_enable_w(sn, !(data & 0x01));			/* Saucer Sound */
+	SN76477_enable_w(0, !(data & 0x01));			/* Saucer Sound */
 
-	if (rising_bits & 0x02) sample_start(samples, 0, 0, 0);		/* Shot Sound */
-	if (rising_bits & 0x04) sample_start(samples, 1, 1, 0);		/* Base Hit */
-	if (rising_bits & 0x08) sample_start(samples, 2, 2, 0);		/* Invader Hit */
+	if (rising_bits & 0x02) sample_start(0, 0, 0);		/* Shot Sound */
+	if (rising_bits & 0x04) sample_start(1, 1, 0);		/* Base Hit */
+	if (rising_bits & 0x08) sample_start(2, 2, 0);		/* Invader Hit */
 
-	speaker_level_w(speaker, (data & 0x10) ? 1 : 0);		/* Various bitstream tunes */
+	speaker_level_w(0, (data & 0x10) ? 1 : 0);		/* Various bitstream tunes */
 
-	port_1_last_extra = data;
+	port_1_last = data;
 }
 
 
@@ -128,7 +109,7 @@ static const char *const lrescue_sample_names[] =
 	0
 };
 
-const samples_interface lrescue_samples_interface =
+const struct Samplesinterface lrescue_samples_interface =
 {
 	4,	/* 4 channels */
 	lrescue_sample_names
@@ -136,40 +117,37 @@ const samples_interface lrescue_samples_interface =
 
 WRITE8_HANDLER( lrescue_sh_port_1_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	UINT8 rising_bits = data & ~port_1_last_extra;
+	UINT8 rising_bits = data & ~port_1_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 0, 3, 0);		/* Thrust */
-	if (rising_bits & 0x02) sample_start(samples, 1, 2, 0);		/* Shot Sound */
-	if (rising_bits & 0x04) sample_start(samples, 0, 1, 0);		/* Death */
-	if (rising_bits & 0x08) sample_start(samples, 1, 0, 0);		/* Alien Hit */
-	if (rising_bits & 0x10) sample_start(samples, 2, 5, 0);		/* Bonus Ship (not confirmed) */
+	if (rising_bits & 0x01) sample_start(0, 3, 0);		/* Thrust */
+	if (rising_bits & 0x02) sample_start(1, 2, 0);		/* Shot Sound */
+	if (rising_bits & 0x04) sample_start(0, 1, 0);		/* Death */
+	if (rising_bits & 0x08) sample_start(1, 0, 0);		/* Alien Hit */
+	if (rising_bits & 0x10) sample_start(2, 5, 0);		/* Bonus Ship (not confirmed) */
 
-	sound_global_enable(space->machine, data & 0x20);
+	sound_global_enable(data & 0x20);
 
 	c8080bw_screen_red_w(data & 0x04);
 
-	port_1_last_extra = data;
+	port_1_last = data;
 }
 
 WRITE8_HANDLER( lrescue_sh_port_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	const device_config *speaker = devtag_get_device(space->machine, "speaker");
-	UINT8 rising_bits = data & ~port_2_last_extra;
+	UINT8 rising_bits = data & ~port_2_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 1, 8, 0);		/* Footstep high tone */
-	if (rising_bits & 0x02) sample_start(samples, 1, 7, 0);		/* Footstep low tone */
-	if (rising_bits & 0x04) sample_start(samples, 1, 4, 0);		/* Bonus when counting men saved */
+	if (rising_bits & 0x01) sample_start(1, 8, 0);		/* Footstep high tone */
+	if (rising_bits & 0x02) sample_start(1, 7, 0);		/* Footstep low tone */
+	if (rising_bits & 0x04) sample_start(1, 4, 0);		/* Bonus when counting men saved */
 
-	speaker_level_w(speaker, (data & 0x08) ? 1 : 0);		/* Bitstream tunes - endlevel and bonus1 */
+	speaker_level_w(0, (data & 0x08) ? 1 : 0);		/* Bitstream tunes - endlevel and bonus1 */
 
-	if (rising_bits & 0x10) sample_start(samples, 3, 6, 0);		/* Shooting Star and Rescue Ship sounds */
-	if (~data & 0x10 && port_2_last_extra & 0x10) sample_stop (samples, 3);	/* This makes the rescue ship sound beep on and off */
+	if (rising_bits & 0x10) sample_start(3, 6, 0);		/* Shooting Star and Rescue Ship sounds */
+	if (~data & 0x10 && port_2_last & 0x10) sample_stop (3);	/* This makes the rescue ship sound beep on and off */
 
-	c8080bw_flip_screen_w(space, data & 0x20);
+	c8080bw_flip_screen_w(machine, data & 0x20);
 
-	port_2_last_extra = data;
+	port_2_last = data;
 }
 
 
@@ -182,7 +160,7 @@ WRITE8_HANDLER( lrescue_sh_port_2_w )
 WRITE8_HANDLER( cosmo_sh_port_2_w )
 {
 	/* inverted flip screen bit */
-	invadpt2_sh_port_2_w(space, offset, data ^ 0x20);
+	invadpt2_sh_port_2_w(machine, offset, data ^ 0x20);
 }
 
 
@@ -195,34 +173,32 @@ WRITE8_HANDLER( cosmo_sh_port_2_w )
 
 WRITE8_HANDLER( ballbomb_sh_port_1_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	UINT8 rising_bits = data & ~port_1_last_extra;
+	UINT8 rising_bits = data & ~port_1_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 1, 2, 0);		/* Hit a balloon */
-	if (rising_bits & 0x02) sample_start(samples, 2, 0, 0);		/* Shot Sound */
-	if (rising_bits & 0x04) sample_start(samples, 2, 1, 0);		/* Base Hit */
-	if (rising_bits & 0x08) sample_start(samples, 1, 7, 0);		/* Hit a Bomb */
-	if (rising_bits & 0x10) sample_start(samples, 3, 8, 0);		/* Bonus Base at 1500 points */
+	if (rising_bits & 0x01) sample_start(1, 2, 0);		/* Hit a balloon */
+	if (rising_bits & 0x02) sample_start(2, 0, 0);		/* Shot Sound */
+	if (rising_bits & 0x04) sample_start(2, 1, 0);		/* Base Hit */
+	if (rising_bits & 0x08) sample_start(1, 7, 0);		/* Hit a Bomb */
+	if (rising_bits & 0x10) sample_start(3, 8, 0);		/* Bonus Base at 1500 points */
 
-	sound_global_enable(space->machine, data & 0x20);
+	sound_global_enable(data & 0x20);
 
 	c8080bw_screen_red_w(data & 0x04);
 
-	port_1_last_extra = data;
+	port_1_last = data;
 }
 
 WRITE8_HANDLER( ballbomb_sh_port_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	UINT8 rising_bits = data & ~port_2_last_extra;
+	UINT8 rising_bits = data & ~port_2_last;
 
-	if (data & 0x01) sample_start(samples, 0, 7, 0);		/* Indicates plane will drop bombs */
-	if (data & 0x04) sample_start(samples, 0, 4, 0);		/* Plane is dropping new balloons at start of level */
-	if (rising_bits & 0x10) sample_start(samples, 2, 2, 0);		/* Balloon hit and bomb drops */
+	if (data & 0x01) sample_start(0, 7, 0);		/* Indicates plane will drop bombs */
+	if (data & 0x04) sample_start(0, 4, 0);		/* Plane is dropping new balloons at start of level */
+	if (rising_bits & 0x10) sample_start(2, 2, 0);		/* Balloon hit and bomb drops */
 
-	c8080bw_flip_screen_w(space, data & 0x20);
+	c8080bw_flip_screen_w(machine, data & 0x20);
 
-	port_2_last_extra = data;
+	port_2_last = data;
 }
 
 
@@ -254,16 +230,16 @@ DISCRETE_SOUND_START(indianbt)
 	DISCRETE_NOTE(NODE_20, 1, INDIANBT_MUSIC_CLK, INDIANBT_MUSIC_DATA, 255, 5, DISC_CLK_IS_FREQ)
 
 	// Convert count to 7492 output
-	DISCRETE_TRANSFORM2(NODE_21, NODE_20, 2, "01>0+")
+	DISCRETE_TRANSFORM2(NODE_21, 1, NODE_20, 2, "01>0+")
 
-	DISCRETE_DAC_R1(NODE_22, NODE_21, DEFAULT_TTL_V_LOGIC_1, &indianbt_music_dac)
+	DISCRETE_DAC_R1(NODE_22, 1, NODE_21, DEFAULT_TTL_V_LOGIC_1, &indianbt_music_dac)
 
 /******************************************************************************
  *
  * Final Mixing and Output
  *
  ******************************************************************************/
-	DISCRETE_CRFILTER(NODE_90, NODE_22, RES_K(10), CAP_U(0.1))
+	DISCRETE_CRFILTER(NODE_90, 1, NODE_22, RES_K(10), CAP_U(0.1))
 
 	DISCRETE_OUTPUT(NODE_90, 21000)
 
@@ -273,37 +249,35 @@ WRITE8_HANDLER( indianbt_sh_port_1_w )
 {
 	/* bit 4 occurs every 5.25 seconds during gameplay */
 
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	UINT8 rising_bits = data & ~port_1_last_extra;
+	UINT8 rising_bits = data & ~port_1_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 1, 7, 0);	/* Death */
-	if (rising_bits & 0x02) sample_start(samples, 0, 1, 0);		/* Shot Sound */
-	if (rising_bits & 0x04) sample_start(samples, 2, 3, 0);		/* Move */
-	if (rising_bits & 0x08) sample_start(samples, 3, 2, 0);		/* Hit */
+	if (rising_bits & 0x01) sample_start(1, 7, 0);	/* Death */
+	if (rising_bits & 0x02) sample_start(0, 1, 0);		/* Shot Sound */
+	if (rising_bits & 0x04) sample_start(2, 3, 0);		/* Move */
+	if (rising_bits & 0x08) sample_start(3, 2, 0);		/* Hit */
 
-	sound_global_enable(space->machine, data & 0x20);
+	sound_global_enable(data & 0x20);
 
 	c8080bw_screen_red_w(data & 0x01);
 
-	port_1_last_extra = data;
+	port_1_last = data;
 }
 
 WRITE8_HANDLER( indianbt_sh_port_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	UINT8 rising_bits = data & ~port_2_last_extra;
+	UINT8 rising_bits = data & ~port_2_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 4, 0, 0);		/* Bird dropped an egg, Lasso used */
-	if (rising_bits & 0x02) sample_start(samples, 4, 2, 0);	/* Egg hatches, egg shot */
-	if (rising_bits & 0x08) sample_start(samples, 5, 0, 0);		/* Grabber, Lasso caught something */
-	if (rising_bits & 0x10) sample_start(samples, 3, 7, 0);		/* Lasso sound */
+	if (rising_bits & 0x01) sample_start(4, 0, 0);		/* Bird dropped an egg, Lasso used */
+	if (rising_bits & 0x02) sample_start(4, 2, 0);	/* Egg hatches, egg shot */
+	if (rising_bits & 0x08) sample_start(5, 0, 0);		/* Grabber, Lasso caught something */
+	if (rising_bits & 0x10) sample_start(3, 7, 0);		/* Lasso sound */
 
-	port_2_last_extra = data;
+	port_2_last = data;
 }
 
-WRITE8_DEVICE_HANDLER( indianbt_sh_port_3_w )
+WRITE8_HANDLER( indianbt_sh_port_3_w )
 {
-	discrete_sound_w(device, INDIANBT_MUSIC_DATA, data);
+	discrete_sound_w(machine, INDIANBT_MUSIC_DATA, data);
 }
 
 
@@ -347,7 +321,7 @@ static const discrete_op_amp_osc_info polaris_sonar_vco_info =
 	{DISC_OP_AMP_OSCILLATOR_VCO_1 | DISC_OP_AMP_IS_NORTON | DISC_OP_AMP_OSCILLATOR_OUT_CAP, RES_M(1), RES_K(680), RES_K(680), RES_M(1), RES_M(1), RES_K(120), RES_M(1), 0, CAP_P(180), 12};
 
 static const discrete_op_amp_tvca_info polaris_sonar_tvca_info =
-	{ RES_M(2.7), RES_K(680), 0, RES_K(680), RES_K(1), RES_K(120), RES_K(560), 0, 0, 0, 0, CAP_U(1), 0, 0, 0, 12, 12, 12, 12, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_TRG1, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0_INV, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE};
+	{ RES_M(2.7), RES_K(680), 0, RES_K(680), RES_K(1), RES_K(120), RES_K(560), 0, 0, 0, 0, CAP_U(1), 0, 0, 12, 12, 12, 12, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_TRG1, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0_INV, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE};
 
 static const discrete_op_amp_osc_info polaris_boat_mod_info =
 	{DISC_OP_AMP_OSCILLATOR_1 | DISC_OP_AMP_IS_NORTON | DISC_OP_AMP_OSCILLATOR_OUT_CAP, RES_M(1), RES_K(10), RES_K(100), RES_K(120), RES_M(1), 0, 0, 0, CAP_U(.22), 12};
@@ -356,17 +330,17 @@ static const discrete_op_amp_osc_info polaris_boat_vco_info =
 	{DISC_OP_AMP_OSCILLATOR_VCO_1 | DISC_OP_AMP_IS_NORTON | DISC_OP_AMP_OSCILLATOR_OUT_CAP, RES_M(1), RES_K(680), RES_K(680), RES_M(1), RES_M(1), 0, 0, 0, CAP_P(180), 12};
 
 static const discrete_op_amp_tvca_info polaris_shot_tvca_info =
-	{ RES_M(2.7), RES_K(680), RES_K(680), RES_K(680), RES_K(1), 0, RES_K(680), 0, 0, 0, 0, CAP_U(1), 0, 0, 0, 12, 12, 12, 12, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0_INV, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE};
+	{ RES_M(2.7), RES_K(680), RES_K(680), RES_K(680), RES_K(1), 0, RES_K(680), 0, 0, 0, 0, CAP_U(1), 0, 0, 12, 12, 12, 12, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0_INV, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE};
 
 static const discrete_op_amp_tvca_info polaris_shiphit_tvca_info =
-	{ RES_M(2.7), RES_K(680), RES_K(680), RES_K(680), RES_K(1), 0, RES_K(680), 0, 0, 0, 0, CAP_U(1), 0, 0, 0, 12, 12, 12, 12, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0_INV, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE};
+	{ RES_M(2.7), RES_K(680), RES_K(680), RES_K(680), RES_K(1), 0, RES_K(680), 0, 0, 0, 0, CAP_U(1), 0, 0, 12, 12, 12, 12, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0_INV, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE};
 
 static const discrete_op_amp_tvca_info polaris_exp_tvca_info =
-	{ RES_M(2.7), RES_K(680), 0, RES_K(680), RES_K(1), 0, RES_K(680), 0, 0, 0, 0, CAP_U(.33), 0, 0, 0, 12, 12, 12, 12, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE};
+	{ RES_M(2.7), RES_K(680), 0, RES_K(680), RES_K(1), 0, RES_K(680), 0, 0, 0, 0, CAP_U(.33), 0, 0, 12, 12, 12, 12, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE};
 
 // The schematic shows a .22uF cap but Guru's board has a 1uF
 static const discrete_op_amp_tvca_info polaris_hit_tvca_info =
-	{ RES_M(2.7), RES_K(1360), RES_K(1360), RES_K(680), RES_K(1), 0, RES_K(680), 0, 0, 0, 0, CAP_U(1), 0, 0, 0, 12, 12, 12, 12, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0, DISC_OP_AMP_TRIGGER_FUNCTION_TRG1, DISC_OP_AMP_TRIGGER_FUNCTION_TRG01_NAND, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE};
+	{ RES_M(2.7), RES_K(1360), RES_K(1360), RES_K(680), RES_K(1), 0, RES_K(680), 0, 0, 0, 0, CAP_U(1), 0, 0, 12, 12, 12, 12, DISC_OP_AMP_TRIGGER_FUNCTION_TRG0, DISC_OP_AMP_TRIGGER_FUNCTION_TRG1, DISC_OP_AMP_TRIGGER_FUNCTION_TRG01_NAND, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE, DISC_OP_AMP_TRIGGER_FUNCTION_NONE};
 
 // The schematic shows a 1uF cap but Guru's board has a 2.2uF
 static const discrete_integrate_info polaris_plane_integrate_info =
@@ -455,10 +429,10 @@ DISCRETE_SOUND_START(polaris)
 
 	/* We will cheat and just use the controls to scale the amplitude. */
 	/* It is the same as taking the (0 to 50k)/50k */
-	DISCRETE_ADJUSTMENT_TAG(POLARIS_ADJ_VR1, 0, 1, DISC_LINADJ, "VR1")
-	DISCRETE_ADJUSTMENT_TAG(POLARIS_ADJ_VR2, 0, 1, DISC_LINADJ, "VR2")
+	DISCRETE_ADJUSTMENT_TAG(POLARIS_ADJ_VR1, 1, 0, 1, DISC_LINADJ, "VR1")
+	DISCRETE_ADJUSTMENT_TAG(POLARIS_ADJ_VR2, 1, 0, 1, DISC_LINADJ, "VR2")
 	/* Extra cheating for VR3.  We will include the resistor scaling. */
-	DISCRETE_ADJUSTMENT_TAG(POLARIS_ADJ_VR3, 0, 0.5376, DISC_LINADJ, "VR3")
+	DISCRETE_ADJUSTMENT_TAG(POLARIS_ADJ_VR3, 1, 0, 0.5376, DISC_LINADJ, "VR3")
 
 /******************************************************************************
  *
@@ -478,9 +452,9 @@ DISCRETE_SOUND_START(polaris)
  *
  ******************************************************************************/
 	DISCRETE_NOTE(NODE_30, 1, 23396, POLARIS_MUSIC_DATA, 255, 3, DISC_CLK_IS_FREQ)
-	DISCRETE_DAC_R1(NODE_31, NODE_30, DEFAULT_TTL_V_LOGIC_1, &polaris_music_dac)
+	DISCRETE_DAC_R1(NODE_31, 1, NODE_30, DEFAULT_TTL_V_LOGIC_1, &polaris_music_dac)
 	DISCRETE_OP_AMP_FILTER(NODE_32, 1, NODE_31, 0, DISC_OP_AMP_FILTER_IS_HIGH_PASS_0 | DISC_OP_AMP_IS_NORTON, &polaris_music_op_amp_filt_info)
-	DISCRETE_MULTIPLY(POLARIS_MUSIC, NODE_32, POLARIS_ADJ_VR3)
+	DISCRETE_MULTIPLY(POLARIS_MUSIC, 1, NODE_32, POLARIS_ADJ_VR3)
 
 /******************************************************************************
  *
@@ -498,13 +472,13 @@ DISCRETE_SOUND_START(polaris)
  *
  ******************************************************************************/
 	DISCRETE_SQUAREWFIX(NODE_40, 1, 60.0/16, 1, 50, 1.0/2, 0)	// IC 5L, pin 6
-	DISCRETE_COUNTER(NODE_41, 1, 0, NODE_40, 0, 31, 1, 0, DISC_CLK_ON_F_EDGE)	// IC 5L & 5F
-	DISCRETE_TRANSFORM2(NODE_42, NODE_41, 4, "01&")			// IC 5L, pin 9
-	DISCRETE_TRANSFORM2(NODE_43, NODE_41, 16, "01&!")		// IC 5F, pin 8
+	DISCRETE_COUNTER(NODE_41, 1, 0, NODE_40, 31, 1, 0, DISC_CLK_ON_F_EDGE)	// IC 5L & 5F
+	DISCRETE_TRANSFORM2(NODE_42, 1, NODE_41, 4, "01&")			// IC 5L, pin 9
+	DISCRETE_TRANSFORM2(NODE_43, 1, NODE_41, 16, "01&!")		// IC 5F, pin 8
 	DISCRETE_ONESHOT(NODE_44, NODE_43, 1, 0.0015, DISC_ONESHOT_REDGE | DISC_ONESHOT_NORETRIG | DISC_OUT_ACTIVE_HIGH)
 
-	DISCRETE_LOGIC_OR(NODE_45, NODE_42, POLARIS_SX3_EN)
-	DISCRETE_LOGIC_DFLIPFLOP(NODE_46, 1, 1, NODE_40, NODE_45)
+	DISCRETE_LOGIC_OR(NODE_45, 1, NODE_42, POLARIS_SX3_EN)
+	DISCRETE_LOGIC_DFLIPFLOP(NODE_46, 1, 1, 1, NODE_40, NODE_45)
 
 	DISCRETE_OP_AMP_VCO1(NODE_47, 1, POLARIS_NOISE_LO_FILT, &polaris_sonar_vco_info)
 	DISCRETE_OP_AMP_TRIG_VCA(POLARIS_SONARSND, NODE_45, NODE_46, 0, NODE_47, 0, &polaris_sonar_tvca_info)
@@ -574,8 +548,8 @@ DISCRETE_SOUND_START(polaris)
  ******************************************************************************/
 	DISCRETE_OP_AMP_TRIG_VCA(NODE_70, POLARIS_SX3_EN, 0, 0, POLARIS_NOISE_LO, 0, &polaris_exp_tvca_info)
 
-	DISCRETE_RCFILTER(NODE_71, NODE_70, 560.0, CAP_U(.22))
-	DISCRETE_RCFILTER(POLARIS_EXPLOSIONSND, NODE_71, RES_K(6.8), CAP_U(.22))
+	DISCRETE_RCFILTER(NODE_71, 1, NODE_70, 560.0, CAP_U(.22))
+	DISCRETE_RCFILTER(POLARIS_EXPLOSIONSND, 1, NODE_71, RES_K(6.8), CAP_U(.22))
 
 /******************************************************************************
  *
@@ -610,58 +584,58 @@ DISCRETE_SOUND_START(polaris)
  *
  ******************************************************************************/
 	DISCRETE_MIXER4(NODE_90, 1, POLARIS_SHOTSND, POLARIS_SONARSND, POLARIS_HITSND, POLARIS_PLANESND, &polaris_mixer_vr1_desc)
-	DISCRETE_MULTIPLY(NODE_91, NODE_90, POLARIS_ADJ_VR1)
+	DISCRETE_MULTIPLY(NODE_91, 1, NODE_90, POLARIS_ADJ_VR1)
 	DISCRETE_MIXER2(NODE_92, 1, POLARIS_SHIPSND, POLARIS_SHIP_HITSND, &polaris_mixer_vr2_desc)
-	DISCRETE_MULTIPLY(NODE_93, NODE_92, POLARIS_ADJ_VR2)
+	DISCRETE_MULTIPLY(NODE_93, 1, NODE_92, POLARIS_ADJ_VR2)
 	DISCRETE_MIXER4(NODE_94, POLARIS_SX5_EN, NODE_91, POLARIS_EXPLOSIONSND, NODE_93, POLARIS_MUSIC, &polaris_mixer_vr4_desc)
 
 	DISCRETE_OUTPUT(NODE_94, 1)
 
 DISCRETE_SOUND_END
 
-WRITE8_DEVICE_HANDLER( polaris_sh_port_1_w )
+WRITE8_HANDLER( polaris_sh_port_1_w )
 {
-	discrete_sound_w(device, POLARIS_MUSIC_DATA, data);
+	discrete_sound_w(machine, POLARIS_MUSIC_DATA, data);
 }
 
-WRITE8_DEVICE_HANDLER( polaris_sh_port_2_w )
+WRITE8_HANDLER( polaris_sh_port_2_w )
 {
 	/* 0x01 - SX0 - Shot */
-	discrete_sound_w(device, POLARIS_SX0_EN, data & 0x01);
+	discrete_sound_w(machine, POLARIS_SX0_EN, data & 0x01);
 
 	/* 0x02 - SX1 - Ship Hit (Sub) */
-	discrete_sound_w(device, POLARIS_SX1_EN, data & 0x02);
+	discrete_sound_w(machine, POLARIS_SX1_EN, data & 0x02);
 
 	/* 0x04 - SX2 - Ship */
-	discrete_sound_w(device, POLARIS_SX2_EN, data & 0x04);
+	discrete_sound_w(machine, POLARIS_SX2_EN, data & 0x04);
 
 	/* 0x08 - SX3 - Explosion */
-	discrete_sound_w(device, POLARIS_SX3_EN, data & 0x08);
+	discrete_sound_w(machine, POLARIS_SX3_EN, data & 0x08);
 
 	/* 0x10 - SX4 */
 
 	/* 0x20 - SX5 - Sound Enable */
-	discrete_sound_w(device, POLARIS_SX5_EN, data & 0x20);
+	discrete_sound_w(machine, POLARIS_SX5_EN, data & 0x20);
 }
 
-WRITE8_DEVICE_HANDLER( polaris_sh_port_3_w )
+WRITE8_HANDLER( polaris_sh_port_3_w )
 {
 
 	coin_lockout_global_w(data & 0x04);  /* SX8 */
 
-	c8080bw_flip_screen_w(cputag_get_address_space(device->machine, "maincpu", ADDRESS_SPACE_PROGRAM), data & 0x20);  /* SX11 */
+	c8080bw_flip_screen_w(machine, data & 0x20);  /* SX11 */
 
 	/* 0x01 - SX6 - Plane Down */
-	discrete_sound_w(device, POLARIS_SX6_EN, data & 0x01);
+	discrete_sound_w(machine, POLARIS_SX6_EN, data & 0x01);
 
 	/* 0x02 - SX7 - Plane Up */
-	discrete_sound_w(device, POLARIS_SX7_EN, data & 0x02);
+	discrete_sound_w(machine, POLARIS_SX7_EN, data & 0x02);
 
 	/* 0x08 - SX9 - Hit */
-	discrete_sound_w(device, POLARIS_SX9_EN, data & 0x08);
+	discrete_sound_w(machine, POLARIS_SX9_EN, data & 0x08);
 
 	/* 0x10 - SX10 - Hit */
-	discrete_sound_w(device, POLARIS_SX10_EN, data & 0x10);
+	discrete_sound_w(machine, POLARIS_SX10_EN, data & 0x10);
 }
 
 
@@ -691,7 +665,7 @@ WRITE8_DEVICE_HANDLER( polaris_sh_port_3_w )
 #define SCHASER_4V		SCHASER_HSYNC /2 /4
 #define SCHASER_8V		SCHASER_HSYNC /2 /8
 
-const sn76477_interface schaser_sn76477_interface =
+const struct SN76477interface schaser_sn76477_interface =
 {
 	RES_K( 47),	/*  4 noise_res         */
 	RES_K(330),	/*  5 filter_res        */
@@ -739,8 +713,9 @@ DISCRETE_SOUND_START(schaser)
 	/************************************************/
 	DISCRETE_INPUT_LOGIC  (SCHASER_DOT_EN)
 	DISCRETE_INPUT_LOGIC  (SCHASER_DOT_SEL)
-	// scale to 0-3.5V
-	DISCRETE_INPUTX_STREAM(SCHASER_EXP_STREAM, 0, 1.0/14100,             2.323)
+//  Change the constant to the stream input when working.
+	DISCRETE_CONSTANT(SCHASER_EXP_STREAM, 0)
+//  DISCRETE_INPUTX_STREAM(SCHASER_EXP_STREAM,   5.0/36764,              0)
 	DISCRETE_INPUTX_LOGIC (SCHASER_MUSIC_BIT,    DEFAULT_TTL_V_LOGIC_1,  0,      0.0)
 	DISCRETE_INPUT_LOGIC  (SCHASER_SND_EN)
 
@@ -749,9 +724,9 @@ DISCRETE_SOUND_START(schaser)
 	/* We will set them to adjust the realitive     */
 	/* gains.                                       */
 	/************************************************/
-	DISCRETE_ADJUSTMENT_TAG(SCHASER_VR1, 0, RES_K(50)/(RES_K(50) + RES_K(470)), DISC_LINADJ, "VR1")
-	DISCRETE_ADJUSTMENT_TAG(SCHASER_VR2, 0, RES_K(50)/(RES_K(50) + 560 + RES_K(6.8) + RES_K(2)), DISC_LINADJ, "VR2")
-	DISCRETE_ADJUSTMENT_TAG(SCHASER_VR3, 0, RES_K(50)/(RES_K(50) + 560 + RES_K(6.8) + RES_K(10)), DISC_LINADJ, "VR3")
+	DISCRETE_ADJUSTMENT_TAG(SCHASER_VR1, 1, 0, RES_K(50)/(RES_K(50) + RES_K(470)), DISC_LINADJ, "VR1")
+	DISCRETE_ADJUSTMENT_TAG(SCHASER_VR2, 1, 0, RES_K(50)/(RES_K(50) + 560 + RES_K(6.8) + RES_K(2)), DISC_LINADJ, "VR2")
+	DISCRETE_ADJUSTMENT_TAG(SCHASER_VR3, 1, 0, RES_K(50)/(RES_K(50) + 560 + RES_K(6.8) + RES_K(10)), DISC_LINADJ, "VR3")
 
 	/************************************************/
 	/* Dot selection just selects between 4V and 8V */
@@ -759,30 +734,30 @@ DISCRETE_SOUND_START(schaser)
 	DISCRETE_SQUAREWFIX(NODE_20, 1, SCHASER_4V, DEFAULT_TTL_V_LOGIC_1, 50, 0, 0)
 	DISCRETE_SQUAREWFIX(NODE_21, 1, SCHASER_8V, DEFAULT_TTL_V_LOGIC_1, 50, 0, 0)
 	DISCRETE_SWITCH(NODE_22, SCHASER_DOT_EN, SCHASER_DOT_SEL, NODE_20, NODE_21)
-	DISCRETE_RCFILTER(NODE_23, NODE_22, 560, CAP_U(.1))
-	DISCRETE_RCFILTER(NODE_24, NODE_23, RES_K(6.8) + 560, CAP_U(.1))
-	DISCRETE_MULTIPLY(SCHASER_DOT_SND, NODE_24, SCHASER_VR3)
+	DISCRETE_RCFILTER(NODE_23, 1, NODE_22, 560, CAP_U(.1))
+	DISCRETE_RCFILTER(NODE_24, 1, NODE_23, RES_K(6.8) + 560, CAP_U(.1))
+	DISCRETE_MULTIPLY(SCHASER_DOT_SND, 1, NODE_24, SCHASER_VR3)
 
 	/************************************************/
 	/* Explosion/Effect filtering                   */
 	/************************************************/
-	DISCRETE_RCFILTER(NODE_30, SCHASER_EXP_STREAM, 560, CAP_U(.1))
-	DISCRETE_RCFILTER(NODE_31, NODE_30, RES_K(6.8) + 560, CAP_U(.1))
-	DISCRETE_CRFILTER(NODE_32, NODE_31, RES_K(6.8) + 560 + RES_K(2) + RES_K(50), CAP_U(1))
-	DISCRETE_MULTIPLY(SCHASER_EXP_SND, NODE_32, SCHASER_VR2)
+	DISCRETE_RCFILTER(NODE_30, 1, SCHASER_EXP_STREAM, 560, CAP_U(.1))
+	DISCRETE_RCFILTER(NODE_31, 1, NODE_30, RES_K(6.8) + 560, CAP_U(.1))
+	DISCRETE_CRFILTER(NODE_32, 1, NODE_31, RES_K(6.8) + 560 + RES_K(2) + RES_K(50), CAP_U(1))
+	DISCRETE_MULTIPLY(SCHASER_EXP_SND, 1, NODE_32, SCHASER_VR2)
 
 	/************************************************/
 	/* Music is just a 1 bit DAC                    */
 	/************************************************/
-	DISCRETE_CRFILTER(NODE_40, SCHASER_MUSIC_BIT, RES_K(470) + RES_K(50), CAP_U(.01))
-	DISCRETE_MULTIPLY(SCHASER_MUSIC_SND, NODE_40, SCHASER_VR1)
+	DISCRETE_CRFILTER(NODE_40, 1, SCHASER_MUSIC_BIT, RES_K(470) + RES_K(50), CAP_U(.01))
+	DISCRETE_MULTIPLY(SCHASER_MUSIC_SND, 1, NODE_40, SCHASER_VR1)
 
 	/************************************************/
 	/* Final mix with gain                          */
 	/************************************************/
 	DISCRETE_ADDER3(NODE_90, SCHASER_SND_EN, SCHASER_DOT_SND, SCHASER_EXP_SND, SCHASER_MUSIC_SND)
 
-	DISCRETE_OUTPUT(NODE_90, 33080)
+	DISCRETE_OUTPUT(NODE_90, 60000)
 DISCRETE_SOUND_END
 
 static const double schaser_effect_rc[8] =
@@ -799,8 +774,6 @@ static const double schaser_effect_rc[8] =
 
 WRITE8_HANDLER( schaser_sh_port_1_w )
 {
-	const device_config *discrete = devtag_get_device(space->machine, "discrete");
-	const device_config *sn = devtag_get_device(space->machine, "sn");
 	static int last_effect = 0;
 	int effect;
 
@@ -811,9 +784,8 @@ WRITE8_HANDLER( schaser_sh_port_1_w )
        bit 4 - Effect Sound C (SX4)
        bit 5 - Explosion (SX5) */
 
-    //printf( "schaser_sh_port_1_w: %02x\n", data );
-	discrete_sound_w(discrete, SCHASER_DOT_EN, data & 0x01);
-	discrete_sound_w(discrete, SCHASER_DOT_SEL, data & 0x02);
+	discrete_sound_w(machine, SCHASER_DOT_EN, data & 0x01);
+	discrete_sound_w(machine, SCHASER_DOT_SEL, data & 0x02);
 
 	/* The effect is a variable rate 555 timer.  A diode/resistor array is used to
      * select the frequency.  Because of the diode voltage drop, we can not use the
@@ -844,7 +816,6 @@ WRITE8_HANDLER( schaser_sh_port_1_w )
 			if (!schaser_effect_555_is_low)
 			{
 				schaser_effect_555_time_remain = timer_timeleft(schaser_effect_555_timer);
-                schaser_effect_555_time_remain_savable = attotime_to_double(schaser_effect_555_time_remain);
 				timer_adjust_oneshot(schaser_effect_555_timer, attotime_never, 0);
 			}
 		}
@@ -854,15 +825,15 @@ WRITE8_HANDLER( schaser_sh_port_1_w )
 	schaser_explosion = (data >> 5) & 0x01;
 	if (schaser_explosion)
 	{
-		sn76477_amplitude_res_w(sn, 1.0 / (1.0/RES_K(200) + 1.0/RES_K(68)));
+		SN76477_amplitude_res_w(0, 1.0 / (1.0/RES_K(200) + 1.0/RES_K(68)));
 	}
 	else
 	{
-		sn76477_amplitude_res_w(sn, RES_K(200));
+		SN76477_amplitude_res_w(0, RES_K(200));
 	}
-	sn76477_enable_w(sn, !(schaser_effect_555_is_low || schaser_explosion));
-	sn76477_one_shot_cap_voltage_w(sn, !(schaser_effect_555_is_low || schaser_explosion) ? 0 : SN76477_EXTERNAL_VOLTAGE_DISCONNECT);
-	sn76477_mixer_b_w(sn, schaser_explosion);
+	SN76477_enable_w(0, !(schaser_effect_555_is_low || schaser_explosion));
+	SN76477_one_shot_cap_voltage_w(0, !(schaser_effect_555_is_low || schaser_explosion) ? 0 : SN76477_EXTERNAL_VOLTAGE_DISCONNECT);
+	SN76477_mixer_b_w(0, schaser_explosion);
 }
 
 WRITE8_HANDLER( schaser_sh_port_2_w )
@@ -874,34 +845,26 @@ WRITE8_HANDLER( schaser_sh_port_2_w )
        bit 4 - Field Control B (SX10)
        bit 5 - Flip Screen */
 
-	const device_config *discrete = devtag_get_device(space->machine, "discrete");
+	discrete_sound_w(machine, SCHASER_MUSIC_BIT, data & 0x01);
 
-    //printf( "schaser_sh_port_2_w: %02x\n", data );
-
-	discrete_sound_w(discrete, SCHASER_MUSIC_BIT, data & 0x01);
-
-	discrete_sound_w(discrete, SCHASER_SND_EN, data & 0x02);
-	sound_global_enable(space->machine, data & 0x02);
+	discrete_sound_w(machine, SCHASER_SND_EN, data & 0x02);
+	sound_global_enable(data & 0x02);
 
 	coin_lockout_global_w(data & 0x04);
 
 	schaser_background_control_w(data & 0x18);
 
-	c8080bw_flip_screen_w(space, data & 0x20);
-
-    port_2_last_extra = data;
+	c8080bw_flip_screen_w(machine, data & 0x20);
 }
 
 
 static TIMER_CALLBACK( schaser_effect_555_cb )
 {
-	const device_config *sn = devtag_get_device(machine, "sn");
 	int effect = param;
 	attotime new_time;
 	/* Toggle 555 output */
 	schaser_effect_555_is_low = !schaser_effect_555_is_low;
 	schaser_effect_555_time_remain = attotime_zero;
-    schaser_effect_555_time_remain_savable = attotime_to_double(schaser_effect_555_time_remain);
 
 	if (schaser_effect_555_is_low)
 		new_time = attotime_div(PERIOD_OF_555_ASTABLE(0, RES_K(20), CAP_U(1)), 2);
@@ -913,43 +876,26 @@ static TIMER_CALLBACK( schaser_effect_555_cb )
 			new_time = attotime_never;
 	}
 	timer_adjust_oneshot(schaser_effect_555_timer, new_time, effect);
-	sn76477_enable_w(sn, !(schaser_effect_555_is_low || schaser_explosion));
-	sn76477_one_shot_cap_voltage_w(sn, !(schaser_effect_555_is_low || schaser_explosion) ? 0 : SN76477_EXTERNAL_VOLTAGE_DISCONNECT);
-}
-
-
-static STATE_POSTLOAD( schaser_reinit_555_time_remain )
-{
-    const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-    schaser_effect_555_time_remain = double_to_attotime(schaser_effect_555_time_remain_savable);
-    schaser_sh_port_2_w(space, 0, port_2_last_extra);
+	SN76477_enable_w(0, !(schaser_effect_555_is_low || schaser_explosion));
+	SN76477_one_shot_cap_voltage_w(0, !(schaser_effect_555_is_low || schaser_explosion) ? 0 : SN76477_EXTERNAL_VOLTAGE_DISCONNECT);
 }
 
 
 MACHINE_START( schaser )
 {
-	schaser_effect_555_timer = timer_alloc(machine, schaser_effect_555_cb, NULL);
+	schaser_effect_555_timer = timer_alloc(schaser_effect_555_cb, NULL);
 
-    state_save_register_global(machine, schaser_explosion);
-    state_save_register_global(machine, schaser_effect_555_is_low);
-    state_save_register_global(machine, schaser_effect_555_time_remain_savable);
-    state_save_register_global(machine, port_2_last_extra);
-    state_save_register_postload(machine, schaser_reinit_555_time_remain, NULL);
-
-    MACHINE_START_CALL(extra_8080bw_vh);
 	MACHINE_START_CALL(mw8080bw);
 }
 
 
 MACHINE_RESET( schaser )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
 	schaser_effect_555_is_low = 0;
 	timer_adjust_oneshot(schaser_effect_555_timer, attotime_never, 0);
-	schaser_sh_port_1_w(space, 0, 0);
-	schaser_sh_port_2_w(space, 0, 0);
+	schaser_sh_port_1_w(machine, 0, 0);
+	schaser_sh_port_2_w(machine, 0, 0);
 	schaser_effect_555_time_remain = attotime_zero;
-    schaser_effect_555_time_remain_savable = attotime_to_double(schaser_effect_555_time_remain);
 
 	MACHINE_RESET_CALL(mw8080bw);
 }
@@ -963,14 +909,13 @@ MACHINE_RESET( schaser )
 
 WRITE8_HANDLER( rollingc_sh_port_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	UINT8 rising_bits = data & ~port_3_last_extra;
+	UINT8 rising_bits = data & ~port_3_last;
 
-	if (rising_bits & 0x02) sample_start(samples, 4, 0, 0);	/* Steering */
-	if (rising_bits & 0x04) sample_start(samples, 0, 1, 0);	/* Collision */
-	if (rising_bits & 0x10) sample_start(samples, 1, 8, 0);	/* Computer car is starting to move */
+	if (rising_bits & 0x02) sample_start(4, 0, 0);	/* Steering */
+	if (rising_bits & 0x04) sample_start(0, 1, 0);	/* Collision */
+	if (rising_bits & 0x10) sample_start(1, 8, 0);	/* Computer car is starting to move */
 
-	port_3_last_extra = data;
+	port_3_last = data;
 }
 
 
@@ -987,28 +932,27 @@ WRITE8_HANDLER( rollingc_sh_port_w )
 
 WRITE8_HANDLER( invrvnge_sh_port_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
 	switch (data)
 	{
 		case 0x06:
-			sample_start(samples, 1, 0, 0);				/* Shoot */
+			sample_start(1, 0, 0);				/* Shoot */
 			break;
 
 		case 0x14:
-			sample_start(samples, 2, 2, 0);				/* Hit Alien */
+			sample_start(2, 2, 0);				/* Hit Alien */
 			break;
 
 		case 0x16:
-			sample_start(samples, 2, 5, 0);				/* Hit Asteroid */
+			sample_start(2, 5, 0);				/* Hit Asteroid */
 			break;
 
 		case 0x1e:
-			sample_start(samples, 3, 1, 0);				/* Death (followed by 0x0a byte), also bit 4 of port 5 */
+			sample_start(3, 1, 0);				/* Death (followed by 0x0a byte), also bit 4 of port 5 */
 			break;
 
 		case 0x18:						/* Fuel Low */
 		case 0x30:						/* Fuel bar filling up */
-			sample_start(samples, 4, 7, 0);
+			sample_start(4, 7, 0);
 			break;
 
 		case 0x02:						/* Coin */
@@ -1018,7 +962,7 @@ WRITE8_HANDLER( invrvnge_sh_port_w )
 			break;
 
 		case 0x3a:						/* Thrust, Docking, extra ship? */
-			sample_start(samples, 0, 8, 0);
+			sample_start(0, 8, 0);
 			break;
 	}
 }
@@ -1031,35 +975,32 @@ WRITE8_HANDLER( invrvnge_sh_port_w )
 
 WRITE8_HANDLER( lupin3_sh_port_1_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	const device_config *sn = devtag_get_device(space->machine, "sn");
-	UINT8 rising_bits = data & ~port_1_last_extra;
+	UINT8 rising_bits = data & ~port_1_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 0, 6, 0);		/* Walking, get money */
+	if (rising_bits & 0x01) sample_start(0, 6, 0);		/* Walking, get money */
 
-	sn76477_enable_w(sn, data & 0x02 ? 0:1);			/* Helicopter */
+	SN76477_enable_w(0, data & 0x02 ? 0:1);			/* Helicopter */
 
-	if (rising_bits & 0x04) sample_start(samples, 0, 7, 0);		/* Translocate */
-	if (rising_bits & 0x08) sample_start(samples, 0, 1, 0);		/* Jail */
-	if (rising_bits & 0x10) sample_start(samples, 3, 8, 0);		/* Bonus Man */
+	if (rising_bits & 0x04) sample_start(0, 7, 0);		/* Translocate */
+	if (rising_bits & 0x08) sample_start(0, 1, 0);		/* Jail */
+	if (rising_bits & 0x10) sample_start(3, 8, 0);		/* Bonus Man */
 
-	port_1_last_extra = data;
+	port_1_last = data;
 }
 
 WRITE8_HANDLER( lupin3_sh_port_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	UINT8 rising_bits = data & ~port_2_last_extra;
+	UINT8 rising_bits = data & ~port_2_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 0, 3, 0);		/* Lands on top of building, wife kicks man */
-	if (rising_bits & 0x02) sample_start(samples, 1, 2, 0);		/* deposit money, start intermission, end game */
-	if (rising_bits & 0x04) sample_start(samples, 2, 5, 0);		/* deposit money, start intermission, Slides down rope */
-	if (rising_bits & 0x08) sample_start(samples, 3, 0, 0);		/* start intermission, end game */
-	//if (rising_bits & 0x10) sample_start(samples, 3, 9, 0);        /* Dog barking */
+	if (rising_bits & 0x01) sample_start(0, 3, 0);		/* Lands on top of building, wife kicks man */
+	if (rising_bits & 0x02) sample_start(1, 2, 0);		/* deposit money, start intermission, end game */
+	if (rising_bits & 0x04) sample_start(2, 5, 0);		/* deposit money, start intermission, Slides down rope */
+	if (rising_bits & 0x08) sample_start(3, 0, 0);		/* start intermission, end game */
+	//if (rising_bits & 0x10) sample_start(3, 9, 0);        /* Dog barking */
 
-	lupin3_flip_screen_w(space, data & 0x60);
+	c8080bw_flip_screen_w(machine, data & 0x20);
 
-	port_2_last_extra = data;
+	port_2_last = data;
 }
 
 
@@ -1075,24 +1016,21 @@ WRITE8_HANDLER( schasrcv_sh_port_1_w )
        bit 3 = 1st speedup
        Death is a stream of ff's with some fe's thrown in */
 
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	UINT8 rising_bits = data & ~port_1_last_extra;
+	UINT8 rising_bits = data & ~port_1_last;
 
-	if (rising_bits & 0x02) sample_start(samples, 1, 6, 0);		/* Ran over a dot */
-	if (rising_bits & 0x10) sample_start(samples, 0, 1, 0);		/* Death */
+	if (rising_bits & 0x02) sample_start(1, 6, 0);		/* Ran over a dot */
+	if (rising_bits & 0x10) sample_start(0, 1, 0);		/* Death */
 
-	port_1_last_extra = data;
+	port_1_last = data;
 }
 
 WRITE8_HANDLER( schasrcv_sh_port_2_w )
 {
-	const device_config *speaker = devtag_get_device(space->machine, "speaker");
+	speaker_level_w(0, (data & 0x01) ? 1 : 0);		/* End-of-Level */
 
-	speaker_level_w(speaker, (data & 0x01) ? 1 : 0);		/* End-of-Level */
+	sound_global_enable(data & 0x10);
 
-	sound_global_enable(space->machine, data & 0x10);
-
-	c8080bw_flip_screen_w(space, data & 0x20);
+	c8080bw_flip_screen_w(machine, data & 0x20);
 }
 
 
@@ -1103,36 +1041,33 @@ WRITE8_HANDLER( schasrcv_sh_port_2_w )
 
 WRITE8_HANDLER( yosakdon_sh_port_1_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	UINT8 rising_bits = data & ~port_1_last_extra;
+	UINT8 rising_bits = data & ~port_1_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 0, 3, 0);			/* Game Over */
-	if (rising_bits & 0x02) sample_start(samples, 2, 0, 0);			/* Bird dead */
-	if (rising_bits & 0x04) sample_start(samples, 0, 1, 0);			/* Rifle being fired */
-	if (rising_bits & 0x08) sample_start(samples, 1, 2, 0);			/* Man dead */
-	if (rising_bits & 0x10) sample_start(samples, 5, 8, 0);			/* Bonus Man? */
+	if (rising_bits & 0x01) sample_start(0, 3, 0);			/* Game Over */
+	if (rising_bits & 0x02) sample_start(2, 0, 0);			/* Bird dead */
+	if (rising_bits & 0x04) sample_start(0, 1, 0);			/* Rifle being fired */
+	if (rising_bits & 0x08) sample_start(1, 2, 0);			/* Man dead */
+	if (rising_bits & 0x10) sample_start(5, 8, 0);			/* Bonus Man? */
 
-	sound_global_enable(space->machine, data & 0x20);
+	sound_global_enable(data & 0x20);
 
-	port_1_last_extra = data;
+	port_1_last = data;
 }
 
 WRITE8_HANDLER( yosakdon_sh_port_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	const device_config *sn = devtag_get_device(space->machine, "sn");
-	UINT8 rising_bits = data & ~port_2_last_extra;
+	UINT8 rising_bits = data & ~port_2_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 1, 6, 0);			/* Ready? , Game Over */
-	if (rising_bits & 0x04) sample_start(samples, 3, 7, 0);			/* Big bird dead */
+	if (rising_bits & 0x01) sample_start(1, 6, 0);			/* Ready? , Game Over */
+	if (rising_bits & 0x04) sample_start(3, 7, 0);			/* Big bird dead */
 
-	sn76477_enable_w(sn, data & 0x08 ? 0:1);				/* Big bird */
+	SN76477_enable_w(0, data & 0x08 ? 0:1);				/* Big bird */
 
-	if (rising_bits & 0x10) sample_start(samples, 2, 7, 0);			/* Game Over */
+	if (rising_bits & 0x10) sample_start(2, 7, 0);			/* Game Over */
 
-	c8080bw_flip_screen_w(space, data & 0x20);
+	c8080bw_flip_screen_w(machine, data & 0x20);
 
-	port_2_last_extra = data;
+	port_2_last = data;
 }
 
 
@@ -1145,37 +1080,34 @@ WRITE8_HANDLER( shuttlei_sh_port_1_w )
 {
 	/* bit 3 is high while you are alive and playing */
 
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-	const device_config *sn = devtag_get_device(space->machine, "sn");
-	UINT8 rising_bits = data & ~port_1_last_extra;
+	UINT8 rising_bits = data & ~port_1_last;
 
-	if (rising_bits & 0x01) sample_start(samples, 4, 4, 0);			/* Fleet move */
-	if (rising_bits & 0x02) sample_start(samples, 5, 8, 0);			/* Extra Tank */
+	if (rising_bits & 0x01) sample_start(4, 4, 0);			/* Fleet move */
+	if (rising_bits & 0x02) sample_start(5, 8, 0);			/* Extra Tank */
 
-	sn76477_enable_w(sn, data & 0x04 ? 0:1);				/* UFO */
+	SN76477_enable_w(0, data & 0x04 ? 0:1);				/* UFO */
 
-	port_1_last_extra = data;
+	port_1_last = data;
 }
 
 WRITE8_HANDLER( shuttlei_sh_port_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
 	switch (data)
 	{
 		case 0x23:
-			sample_start(samples, 2, 2, 0);				/* Hit */
+			sample_start(2, 2, 0);				/* Hit */
 			break;
 
 		case 0x2b:
-			sample_start(samples, 0, 0, 0);				/* Shoot */
+			sample_start(0, 0, 0);				/* Shoot */
 			break;
 
 		case 0xa3:
-			sample_start(samples, 3, 7, 0);				/* Hit UFO */
+			sample_start(3, 7, 0);				/* Hit UFO */
 			break;
 
 		case 0xab:
-			sample_start(samples, 1, 1, 0);				/* Death */
+			sample_start(1, 1, 0);				/* Death */
 			break;
 	}
 }

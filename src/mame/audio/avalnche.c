@@ -21,35 +21,35 @@
   avalnche_noise_amplitude_w
 ***************************************************************************/
 
-WRITE8_DEVICE_HANDLER( avalnche_noise_amplitude_w )
+WRITE8_HANDLER( avalnche_noise_amplitude_w )
 {
-	discrete_sound_w(device, AVALNCHE_SOUNDLVL_DATA, data & 0x3f);
+	discrete_sound_w(machine, AVALNCHE_SOUNDLVL_DATA, data & 0x3f);
 }
 
 
-WRITE8_DEVICE_HANDLER( avalnche_attract_enable_w )
+WRITE8_HANDLER( avalnche_attract_enable_w )
 {
-	discrete_sound_w(device, AVALNCHE_ATTRACT_EN, data & 0x01);
+	discrete_sound_w(machine, AVALNCHE_ATTRACT_EN, data & 0x01);
 }
 
 
-WRITE8_DEVICE_HANDLER( avalnche_audio_w )
+WRITE8_HANDLER( avalnche_audio_w )
 {
 	int bit = data & 0x01;
 
 	switch (offset & 0x07)
 	{
 	case 0x00:		/* AUD0 */
-		discrete_sound_w(device, AVALNCHE_AUD0_EN, bit);
+		discrete_sound_w(machine, AVALNCHE_AUD0_EN, bit);
 		break;
 
 	case 0x01:		/* AUD1 */
-		discrete_sound_w(device, AVALNCHE_AUD1_EN, bit);
+		discrete_sound_w(machine, AVALNCHE_AUD1_EN, bit);
 		break;
 
 	case 0x02:		/* AUD2 */
 	default:
-		discrete_sound_w(device, AVALNCHE_AUD2_EN, bit);
+		discrete_sound_w(machine, AVALNCHE_AUD2_EN, bit);
 		break;
 	}
 }
@@ -117,7 +117,7 @@ DISCRETE_SOUND_START(avalnche)
 	/************************************************/
 	DISCRETE_LFSR_NOISE(AVALNCHE_NOISE, AVALNCHE_ATTRACT_EN, AVALNCHE_ATTRACT_EN, 15750.0, AVALNCHE_SOUNDLVL_DATA, 0, 0, &avalnche_lfsr)
 	DISCRETE_ADDER2(NODE_30, 1, NODE_20, AVALNCHE_NOISE)
-	DISCRETE_RCFILTER(AVALNCHE_SOUNDLVL_AUD0_SND, NODE_30, 556.7, 1e-7)
+	DISCRETE_RCFILTER(AVALNCHE_SOUNDLVL_AUD0_SND, 1, NODE_30, 556.7, 1e-7)
 
 	/************************************************/
 	/* Final mix and output.                        */

@@ -13,6 +13,8 @@
     MEMORY ACCESSORS
 ***************************************************************************/
 
+#define ROPCODE(pc)		cpu_readop32(pc)
+
 #define ABS(x) (((x) >= 0) ? (x) : -(x))
 
 
@@ -196,7 +198,7 @@ static const char *dasm_PI(UINT16 bits, char *buffer)
 }
 
 
-static unsigned dasm_dsp32(char *buffer, unsigned pc, UINT32 op)
+unsigned dasm_dsp32(char *buffer, unsigned pc, UINT32 op)
 {
 	UINT32 flags = 0;
 
@@ -688,14 +690,4 @@ static unsigned dasm_dsp32(char *buffer, unsigned pc, UINT32 op)
 	}
 
 	return 4 | flags | DASMFLAG_SUPPORTED;
-}
-
-
-/***************************************************************************
-    DISASSEMBLY HOOK
-***************************************************************************/
-
-CPU_DISASSEMBLE( dsp32c )
-{
-	return dasm_dsp32(buffer, pc, oprom[0] | (oprom[1] << 8) | (oprom[2] << 16) | (oprom[3] << 24));
 }

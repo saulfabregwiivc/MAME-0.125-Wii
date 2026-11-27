@@ -16,7 +16,21 @@
 #define __DEPRECAT_H__
 
 #include "mamecore.h"
-#include "devintrf.h"
+
+
+/*************************************
+ *
+ *  Global access to the currently
+ *  executing machine.
+ *
+ *  Please investigate if it is
+ *  possible to use a passed in
+ *  'machine' argument.
+ *
+ *************************************/
+
+extern running_machine *Machine;
+
 
 
 /*************************************
@@ -34,9 +48,8 @@
  *************************************/
 
 #define MDRV_CPU_VBLANK_INT_HACK(_func, _rate) \
-	MDRV_DEVICE_CONFIG_DATAPTR(cpu_config, vblank_interrupt, _func) \
-	MDRV_DEVICE_CONFIG_DATAPTR(cpu_config, vblank_interrupt_screen, NULL) \
-	MDRV_DEVICE_CONFIG_DATA32(cpu_config, vblank_interrupts_per_frame, _rate)
+	TOKEN_UINT32_PACK2(MCONFIG_TOKEN_CPU_VBLANK_INT_HACK, 8, _rate, 24), \
+	TOKEN_PTR(interrupt, _func),
 
 
 
@@ -51,26 +64,7 @@
    handlers to synchronize their operation. If you call this from outside
    an interrupt handler, add 1 to the result, i.e. if it returns 0, it means
    that the interrupt handler will be called once. */
-int cpu_getiloops(const device_config *device);
-
-
-
-/*************************************
- *
- *  Graphics decoding. Drivers should
- *  use the new gfx_element_mark_dirty()
- *  to explicitly mark tiles dirty, and
- *  gfx_element_get_data() to fetch a
- *  pointer to the data (and undirty
- *  the tile)
- *
- *************************************/
-
-/* decode a series of tiles from a particular gfx_element */
-void decodegfx(gfx_element *gfx, UINT32 first, UINT32 count);
-
-void decodechar(const gfx_element *gfx, UINT32 code, const UINT8 *src);
-
+int cpu_getiloops(void);
 
 
 #endif	/* __DEPRECAT_H__ */

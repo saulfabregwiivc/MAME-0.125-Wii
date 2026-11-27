@@ -10,6 +10,7 @@
 #include <math.h>
 #include "driver.h"
 #include "streams.h"
+#include "sound/custom.h"
 #include "includes/warpwarp.h"
 
 static emu_timer *volume_timer = NULL;
@@ -61,11 +62,11 @@ WRITE8_HANDLER( geebee_sound_w )
     }
 }
 
-static STREAM_UPDATE( geebee_sound_update )
+static void geebee_sound_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
     stream_sample_t *buffer = outputs[0];
 
-    while (samples--)
+    while (length--)
     {
 		*buffer++ = sound_signal;
 		/* 1V = HSYNC = 18.432MHz / 3 / 2 / 384 = 8000Hz */
@@ -111,34 +112,19 @@ static STREAM_UPDATE( geebee_sound_update )
     }
 }
 
-static DEVICE_START( geebee_sound )
+void *geebee_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
 	int i;
 
-	decay = auto_alloc_array(machine, UINT16, 32768);
+	decay = (UINT16 *)auto_malloc(32768 * sizeof(INT16));
 
     for( i = 0; i < 0x8000; i++ )
 		decay[0x7fff-i] = (INT16) (0x7fff/exp(1.0*i/4096));
 
 	/* 1V = HSYNC = 18.432MHz / 3 / 2 / 384 = 8000Hz */
-	channel = stream_create(device, 0, 1, 18432000 / 3 / 2 / 384, NULL, geebee_sound_update);
+	channel = stream_create(0, 1, 18432000 / 3 / 2 / 384, NULL, geebee_sound_update);
 	vcount = 0;
 
-	volume_timer = timer_alloc(machine, volume_decay, NULL);
+	volume_timer = timer_alloc(volume_decay, NULL);
+    return auto_malloc(1);
 }
-
-DEVICE_GET_INFO( geebee_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(geebee_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Gee Bee Custom");				break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-

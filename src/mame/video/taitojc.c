@@ -1,4 +1,5 @@
 #include "driver.h"
+#include "deprecat.h"
 #include "video/poly.h"
 
 UINT8 *taitojc_texture;
@@ -22,8 +23,10 @@ struct _poly_extra_data
 
 static int taitojc_gfx_index;
 
+static UINT8 *taitojc_dirty_map;
 static UINT32 *taitojc_char_ram;
 static UINT32 *taitojc_tile_ram;
+static int taitojc_char_dirty = 1;
 static tilemap *taitojc_tilemap;
 
 static poly_manager *poly;
@@ -49,6 +52,24 @@ static TILE_GET_INFO( taitojc_tile_info )
 	SET_TILE_INFO(taitojc_gfx_index, tile, color, 0);
 }
 
+static void taitojc_tile_update(running_machine *machine)
+{
+	int i;
+	if (taitojc_char_dirty)
+	{
+		for (i=0; i < TAITOJC_NUM_TILES; i++)
+		{
+			if (taitojc_dirty_map[i])
+			{
+				taitojc_dirty_map[i] = 0;
+				decodechar(Machine->gfx[taitojc_gfx_index], i, (UINT8 *)taitojc_char_ram);
+			}
+		}
+		tilemap_mark_all_tiles_dirty(taitojc_tilemap);
+		taitojc_char_dirty = 0;
+	}
+}
+
 READ32_HANDLER(taitojc_tile_r)
 {
 	return taitojc_tile_ram[offset];
@@ -68,7 +89,8 @@ WRITE32_HANDLER(taitojc_tile_w)
 WRITE32_HANDLER(taitojc_char_w)
 {
 	COMBINE_DATA(taitojc_char_ram + offset);
-	gfx_element_mark_dirty(space->machine->gfx[taitojc_gfx_index], offset/32);
+	taitojc_dirty_map[offset/32] = 1;
+	taitojc_char_dirty = 1;
 }
 
 // Object data format:
@@ -175,7 +197,7 @@ VIDEO_START( taitojc )
 {
 	int width, height;
 
-	poly = poly_alloc(machine, 4000, sizeof(poly_extra_data), POLYFLAG_ALLOW_QUADS);
+	poly = poly_alloc(4000, sizeof(poly_extra_data), POLYFLAG_ALLOW_QUADS);
 	add_exit_callback(machine, taitojc_exit);
 
  	/* find first empty slot to decode gfx */
@@ -185,23 +207,30 @@ VIDEO_START( taitojc )
 
 	assert(taitojc_gfx_index != MAX_GFX_ELEMENTS);
 
-	taitojc_tilemap = tilemap_create(machine, taitojc_tile_info, tilemap_scan_rows,  16, 16, 64, 64);
+	taitojc_tilemap = tilemap_create(taitojc_tile_info, tilemap_scan_rows,  16, 16, 64, 64);
+	taitojc_dirty_map = auto_malloc(TAITOJC_NUM_TILES);
 
 	tilemap_set_transparent_pen(taitojc_tilemap, 0);
 
-	taitojc_char_ram = auto_alloc_array_clear(machine, UINT32, 0x4000/4);
-	taitojc_tile_ram = auto_alloc_array_clear(machine, UINT32, 0x4000/4);
+	taitojc_char_ram = auto_malloc(0x4000);
+	taitojc_tile_ram = auto_malloc(0x4000);
+
+	memset(taitojc_char_ram, 0, 0x4000);
+	memset(taitojc_tile_ram, 0, 0x4000);
 
 	/* create the char set (gfx will then be updated dynamically from RAM) */
-	machine->gfx[taitojc_gfx_index] = gfx_element_alloc(machine, &taitojc_char_layout, (UINT8 *)taitojc_char_ram, machine->config->total_colors / 16, 0);
+	machine->gfx[taitojc_gfx_index] = allocgfx(&taitojc_char_layout);
 
-	taitojc_texture = auto_alloc_array(machine, UINT8, 0x400000);
+	/* set the color information */
+	machine->gfx[taitojc_gfx_index]->total_colors = machine->config->total_colors / 16;
+
+	taitojc_texture = auto_malloc(0x400000);
 
 	framebuffer = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
 	width = video_screen_get_width(machine->primary_screen);
 	height = video_screen_get_height(machine->primary_screen);
-	zbuffer = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	zbuffer = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 }
 
 //static int tick = 0;
@@ -214,17 +243,17 @@ VIDEO_UPDATE( taitojc )
     if( tick >= 5 ) {
         tick = 0;
 
-        if( input_code_pressed(screen->machine, KEYCODE_O) )
+        if( input_code_pressed(KEYCODE_O) )
             debug_tex_pal++;
 
-        if( input_code_pressed(screen->machine, KEYCODE_I) )
+        if( input_code_pressed(KEYCODE_I) )
             debug_tex_pal--;
 
         debug_tex_pal &= 0x7f;
     }
     */
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	for (i=(0xc00/4)-2; i >= 0; i-=2)
 	{
@@ -250,9 +279,10 @@ VIDEO_UPDATE( taitojc )
 		}
 	}
 
+	taitojc_tile_update(screen->machine);
 	tilemap_draw(bitmap, cliprect, taitojc_tilemap, 0,0);
 
-#if 0
+	/*
     if (debug_tex_pal > 0)
     {
         int j;
@@ -279,7 +309,7 @@ VIDEO_UPDATE( taitojc )
             popmessage("%s", string);
         }
     }
-#endif
+    */
 
 	return 0;
 }
@@ -289,7 +319,7 @@ VIDEO_UPDATE( taitojc )
 
 static void render_solid_scan(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	bitmap_t *destmap = (bitmap_t *)dest;
+	bitmap_t *destmap = dest;
 	float z = extent->param[0].start;
 	int color = extent->param[1].start;
 	float dz = extent->param[0].dpdx;
@@ -313,7 +343,7 @@ static void render_solid_scan(void *dest, INT32 scanline, const poly_extent *ext
 
 static void render_shade_scan(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	bitmap_t *destmap = (bitmap_t *)dest;
+	bitmap_t *destmap = dest;
 	float z = extent->param[0].start;
 	float color = extent->param[1].start;
 	float dz = extent->param[0].dpdx;
@@ -340,8 +370,8 @@ static void render_shade_scan(void *dest, INT32 scanline, const poly_extent *ext
 
 static void render_texture_scan(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
-	bitmap_t *destmap = (bitmap_t *)dest;
+	const poly_extra_data *extra = extradata;
+	bitmap_t *destmap = dest;
 	float z = extent->param[0].start;
 	float u = extent->param[1].start;
 	float v = extent->param[2].start;
@@ -398,7 +428,7 @@ static void render_texture_scan(void *dest, INT32 scanline, const poly_extent *e
 	}
 }
 
-void taitojc_render_polygons(running_machine *machine, UINT16 *polygon_fifo, int length)
+void taitojc_render_polygons(UINT16 *polygon_fifo, int length)
 {
 	poly_vertex vert[4];
 	int i;
@@ -434,7 +464,7 @@ void taitojc_render_polygons(running_machine *machine, UINT16 *polygon_fifo, int
 				// 0x12: Vertex 3 X
 				// 0x13: Vertex 3 Z
 
-				poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+				poly_extra_data *extra = poly_get_extra_data(poly);
 				UINT16 texbase;
 
 				/*
@@ -466,7 +496,7 @@ void taitojc_render_polygons(running_machine *machine, UINT16 *polygon_fifo, int
 
 				if (vert[0].p[0] < 0x8000 && vert[1].p[0] < 0x8000 && vert[2].p[0] < 0x8000)
 				{
-					poly_render_triangle(poly, framebuffer, video_screen_get_visible_area(machine->primary_screen), render_texture_scan, 4, &vert[0], &vert[1], &vert[2]);
+					poly_render_triangle(poly, framebuffer, video_screen_get_visible_area(Machine->primary_screen), render_texture_scan, 4, &vert[0], &vert[1], &vert[2]);
 				}
 				break;
 			}
@@ -514,11 +544,11 @@ void taitojc_render_polygons(running_machine *machine, UINT16 *polygon_fifo, int
 						vert[2].p[1] == vert[3].p[1])
 					{
 						// optimization: all colours the same -> render solid
-						poly_render_quad(poly, framebuffer, video_screen_get_visible_area(machine->primary_screen), render_solid_scan, 2, &vert[0], &vert[1], &vert[2], &vert[3]);
+						poly_render_quad(poly, framebuffer, video_screen_get_visible_area(Machine->primary_screen), render_solid_scan, 2, &vert[0], &vert[1], &vert[2], &vert[3]);
 					}
 					else
 					{
-						poly_render_quad(poly, framebuffer, video_screen_get_visible_area(machine->primary_screen), render_shade_scan, 2, &vert[0], &vert[1], &vert[2], &vert[3]);
+						poly_render_quad(poly, framebuffer, video_screen_get_visible_area(Machine->primary_screen), render_shade_scan, 2, &vert[0], &vert[1], &vert[2], &vert[3]);
 					}
 				}
 				break;
@@ -552,7 +582,7 @@ void taitojc_render_polygons(running_machine *machine, UINT16 *polygon_fifo, int
 				// 0x18: Vertex 4 X
 				// 0x19: Vertex 4 Z
 
-				poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+				poly_extra_data *extra = poly_get_extra_data(poly);
 				UINT16 texbase;
 
 				/*
@@ -584,7 +614,7 @@ void taitojc_render_polygons(running_machine *machine, UINT16 *polygon_fifo, int
 
 				if (vert[0].p[0] < 0x8000 && vert[1].p[0] < 0x8000 && vert[2].p[0] < 0x8000 && vert[3].p[0] < 0x8000)
 				{
-					poly_render_quad(poly, framebuffer, video_screen_get_visible_area(machine->primary_screen), render_texture_scan, 4, &vert[0], &vert[1], &vert[2], &vert[3]);
+					poly_render_quad(poly, framebuffer, video_screen_get_visible_area(Machine->primary_screen), render_texture_scan, 4, &vert[0], &vert[1], &vert[2], &vert[3]);
 				}
 				break;
 			}
@@ -602,15 +632,15 @@ void taitojc_render_polygons(running_machine *machine, UINT16 *polygon_fifo, int
 	poly_wait(poly, "Finished render");
 }
 
-void taitojc_clear_frame(running_machine *machine)
+void taitojc_clear_frame(void)
 {
 	rectangle cliprect;
 
 	cliprect.min_x = 0;
 	cliprect.min_y = 0;
-	cliprect.max_x = video_screen_get_width(machine->primary_screen) - 1;
-	cliprect.max_y = video_screen_get_height(machine->primary_screen) - 1;
+	cliprect.max_x = video_screen_get_width(Machine->primary_screen) - 1;
+	cliprect.max_y = video_screen_get_height(Machine->primary_screen) - 1;
 
-	bitmap_fill(framebuffer, &cliprect, 0);
-	bitmap_fill(zbuffer, &cliprect, 0xffff);
+	fillbitmap(framebuffer, 0, &cliprect);
+	fillbitmap(zbuffer, 0xffff, &cliprect);
 }

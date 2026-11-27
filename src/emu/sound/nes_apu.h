@@ -21,10 +21,8 @@
 
  *****************************************************************************/
 
-#pragma once
-
-#ifndef __NES_APU_H__
-#define __NES_APU_H__
+#ifndef NES_APU_H
+#define NES_APU_H
 
 #include "sndintrf.h"
 
@@ -35,17 +33,14 @@
  * Also make sure to correspond the memory regions to those used in the
  * processor, as each is shared.
  */
-
-typedef struct _nes_interface nes_interface;
-struct _nes_interface
+struct NESinterface
 {
-	const char *cpu_tag;  /* CPU tag */
+   int region;  /* DMC regions */
 };
 
-READ8_DEVICE_HANDLER( nes_psg_r );
-WRITE8_DEVICE_HANDLER( nes_psg_w );
+READ8_HANDLER( NESPSG_0_r );
+READ8_HANDLER( NESPSG_1_r );
+WRITE8_HANDLER( NESPSG_0_w );
+WRITE8_HANDLER( NESPSG_1_w );
 
-DEVICE_GET_INFO( nesapu );
-#define SOUND_NES DEVICE_GET_INFO_NAME( nesapu )
-
-#endif /* __NES_APU_H__ */
+#endif

@@ -119,7 +119,7 @@ VIDEO_START( tank8 )
 	helper2 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	helper3 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	tank8_tilemap = tilemap_create(machine, tank8_get_tile_info, tilemap_scan_rows, 16, 16, 32, 32);
+	tank8_tilemap = tilemap_create(tank8_get_tile_info, tilemap_scan_rows, 16, 16, 32, 32);
 
 	/* VBLANK starts on scanline #256 and ends on scanline #24 */
 
@@ -150,13 +150,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int x = get_x_pos(i);
 		int y = get_y_pos(i);
 
-		drawgfx_transpen(bitmap, cliprect, machine->gfx[(code & 0x04) ? 2 : 3],
+		drawgfx(bitmap, machine->gfx[(code & 0x04) ? 2 : 3],
 			code & 0x03,
 			i,
 			code & 0x10,
 			code & 0x08,
 			x,
-			y, 0);
+			y,
+			cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
@@ -188,14 +189,14 @@ static void draw_bullets(bitmap_t *bitmap, const rectangle *cliprect)
 		if (rect.max_y > cliprect->max_y)
 			rect.max_y = cliprect->max_y;
 
-		bitmap_fill(bitmap, &rect, (i << 1) | 0x01);
+		fillbitmap(bitmap, (i << 1) | 0x01, &rect);
 	}
 }
 
 
 static TIMER_CALLBACK( tank8_collision_callback )
 {
-	tank8_set_collision(machine, param);
+	tank8_set_collision(param);
 }
 
 
@@ -218,8 +219,8 @@ VIDEO_EOF( tank8 )
 
 	tilemap_draw(helper1, visarea, tank8_tilemap, 0, 0);
 
-	bitmap_fill(helper2, visarea, 8);
-	bitmap_fill(helper3, visarea, 8);
+	fillbitmap(helper2, 8, visarea);
+	fillbitmap(helper3, 8, visarea);
 
 	draw_sprites(machine, helper2, visarea);
 	draw_bullets(helper3, visarea);
@@ -291,7 +292,7 @@ VIDEO_EOF( tank8 )
 					index |= 0x80; /* collision on right side */
 			}
 
-			timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, y, x), NULL, index, tank8_collision_callback);
+			timer_set(video_screen_get_time_until_pos(machine->primary_screen, y, x), NULL, index, tank8_collision_callback);
 
 			state = 1;
 		}

@@ -59,7 +59,7 @@ UINT8 m107_spritesystem;
 
 static TILE_GET_INFO( get_pf_tile_info )
 {
-	pf_layer_info *layer = (pf_layer_info *)param;
+	pf_layer_info *layer = param;
 	int tile, attrib;
 	tile_index = 2 * tile_index + layer->vram_base;
 
@@ -133,7 +133,7 @@ VIDEO_START( m107 )
 		pf_layer_info *layer = &pf_layer[laynum];
 
 		/* allocate a tilemaps per layer */
-		layer->tmap = tilemap_create(machine, get_pf_tile_info, tilemap_scan_rows,  8,8, 64,64);
+		layer->tmap = tilemap_create(get_pf_tile_info, tilemap_scan_rows,  8,8, 64,64);
 
 		/* set the user data to point to the layer */
 		tilemap_set_user_data(layer->tmap, &pf_layer[laynum]);
@@ -147,7 +147,8 @@ VIDEO_START( m107 )
 			tilemap_set_transparent_pen(layer->tmap, 0);
 	}
 
-	m107_spriteram = auto_alloc_array_clear(machine, UINT16, 0x1000/2);
+	m107_spriteram = auto_malloc(0x1000);
+	memset(m107_spriteram,0,0x1000);
 }
 
 /*****************************************************************************/
@@ -155,7 +156,6 @@ VIDEO_START( m107 )
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int pri)
 {
 	int offs;
-	UINT8 *rom = memory_region(machine, "user1");
 
 	for (offs = 0x800-4;offs >= 0;offs -= 4)
 	{
@@ -190,16 +190,18 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 			for (i=0; i<y_multi; i++)
 			{
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 						sprite + s_ptr,
 						colour,
 						fx,fy,
-						x,y-i*16,0);
+						x,y-i*16,
+						cliprect,TRANSPARENCY_PEN,0);
 				if (fy) s_ptr++; else s_ptr--;
 			}
 		}
 		else
 		{
+			UINT8 *rom = memory_region(REGION_USER1);
 			int rom_offs = sprite*8;
 
 			if (rom[rom_offs+1] || rom[rom_offs+3] || rom[rom_offs+5] || rom[rom_offs+7])
@@ -217,11 +219,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 					if (!ffy) sprite+=y_multi-1;
 					for (i=0; i<y_multi; i++)
 					{
-						drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+						drawgfx(bitmap,machine->gfx[1],
 								sprite+(ffy?i:-i),
 								colour,
 								ffx,ffy,
-								(x+xdisp)&0x1ff,(y-ydisp-16*i)&0x1ff,0);
+								(x+xdisp)&0x1ff,(y-ydisp-16*i)&0x1ff,
+								cliprect,TRANSPARENCY_PEN,0);
 					}
 
 					if (rom[rom_offs+1]&0x80) break;	/* end of block */
@@ -252,11 +255,11 @@ static void m107_update_scroll_positions(void)
 
 		if (m107_control[0x08 + laynum] & 0x02)
 		{
-			const UINT16 *scrolldata = m107_vram_data + (0xe800 + 0x400 * laynum) / 2;
+			const UINT16 *scrolldata = m107_vram_data + (0xf000 + 0x400 * laynum) / 2;
 
 			tilemap_set_scroll_rows(layer->tmap, 512);
 			for (i = 0; i < 512; i++)
-				tilemap_set_scrollx(layer->tmap, i, scrolldata[i] + m107_control[1 + 2 * laynum]);
+				tilemap_set_scrollx(layer->tmap, i, scrolldata[i]);
 		}
 		else
 		{
@@ -278,7 +281,7 @@ static void m107_screenrefresh(running_machine *machine, bitmap_t *bitmap, const
 		tilemap_draw(bitmap, cliprect, pf_layer[3].tmap, 1, 0);
 	}
 	else
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 
 	tilemap_draw(bitmap, cliprect, pf_layer[2].tmap, 0, 0);
 	tilemap_draw(bitmap, cliprect, pf_layer[2].tmap, 1, 0);
@@ -301,7 +304,7 @@ static void m107_screenrefresh(running_machine *machine, bitmap_t *bitmap, const
 WRITE16_HANDLER( m107_spritebuffer_w )
 {
 	if (ACCESSING_BITS_0_7) {
-//      logerror("%04x: buffered spriteram\n",cpu_get_pc(space->cpu));
+//      logerror("%04x: buffered spriteram\n",activecpu_get_pc());
 		memcpy(m107_spriteram,spriteram16,0x1000);
 	}
 }

@@ -26,7 +26,7 @@ static const pen_t pens_from_color_prom[] =
 
 WRITE8_HANDLER( vicdual_palette_bank_w )
 {
-	video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen));
+	video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
 	palette_bank = data & 3;
 }
 
@@ -83,7 +83,7 @@ VIDEO_UPDATE( vicdual_bw )
 
 VIDEO_UPDATE( vicdual_color )
 {
-	UINT8 *color_prom = (UINT8 *)memory_region(screen->machine, "proms");
+	UINT8 *color_prom = (UINT8 *)memory_region(REGION_PROMS);
 	UINT8 x = 0;
 	UINT8 y = cliprect->min_y;
 	UINT8 video_data = 0;

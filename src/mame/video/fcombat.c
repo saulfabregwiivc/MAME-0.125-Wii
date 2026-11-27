@@ -27,8 +27,8 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 	//palno=(tile_index-(tile_index/32*16)*32*16)/32;
 
-	tileno = memory_region(machine, "user1")[tile_index];
-	palno=0x18;//memory_region(machine, "user2")[tile_index]>>3;
+	tileno = memory_region(REGION_USER1)[tile_index];
+	palno=0x18;//memory_region(REGION_USER2)[tile_index]>>3;
 	SET_TILE_INFO(2,tileno,palno,0);
 }
 
@@ -119,7 +119,7 @@ PALETTE_INIT( fcombat )
 
 VIDEO_START( fcombat )
 {
-	bgmap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows, 16, 16,32*8*2,32);
+	bgmap = tilemap_create(get_bg_tile_info,tilemap_scan_rows, 16, 16,32*8*2,32);
 }
 
 
@@ -195,7 +195,8 @@ tilemap_mark_all_tiles_dirty(bgmap);
 			else
 				code &= ~0x10, code2 |= 0x10;
 
-			drawgfx_transpen(bitmap, cliprect, gfx, code2, color, xflip, yflip, x, y + gfx->height, 0);
+			drawgfx(bitmap, gfx, code2, color, xflip, yflip, x, y + gfx->height,
+			        cliprect, TRANSPARENCY_PEN, 0);
 		}
 
 		if(flags&0x10)
@@ -203,15 +204,19 @@ tilemap_mark_all_tiles_dirty(bgmap);
 
 
 
-			drawgfx_transpen(bitmap, cliprect, gfx, code2+16, color, xflip, yflip, x, y + gfx->height, 0);
-			drawgfx_transpen(bitmap, cliprect, gfx, code2+16*2, color, xflip, yflip, x, y + 2*gfx->height, 0);
-			drawgfx_transpen(bitmap, cliprect, gfx, code2+16*3, color, xflip, yflip, x, y + 3*gfx->height, 0);
+			drawgfx(bitmap, gfx, code2+16, color, xflip, yflip, x, y + gfx->height,
+			        cliprect, TRANSPARENCY_PEN, 0);
+			drawgfx(bitmap, gfx, code2+16*2, color, xflip, yflip, x, y + 2*gfx->height,
+			        cliprect, TRANSPARENCY_PEN, 0);
+			drawgfx(bitmap, gfx, code2+16*3, color, xflip, yflip, x, y + 3*gfx->height,
+			        cliprect, TRANSPARENCY_PEN, 0);
 
 		}
 
 
 
-		drawgfx_transpen(bitmap, cliprect, gfx, code, color, xflip, yflip, x, y, 0);
+		drawgfx(bitmap, gfx, code, color, xflip, yflip, x, y,
+		        cliprect, TRANSPARENCY_PEN, 0);
 
 		if (doubled) i += 4;
 	}
@@ -224,10 +229,11 @@ tilemap_mark_all_tiles_dirty(bgmap);
 			int y = fcombat_cocktail_flip ? (31*8 - 8*sy) : 8*sy;
 
 			offs = sx + sy * 64;
-			drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[0],
+			drawgfx(bitmap, screen->machine->gfx[0],
 				videoram[offs] + 256 * char_bank,
 				((videoram[offs] & 0xf0) >> 4) + char_palette * 16,
-				fcombat_cocktail_flip, fcombat_cocktail_flip, x, y, 0);
+				fcombat_cocktail_flip, fcombat_cocktail_flip, x, y,
+				cliprect, TRANSPARENCY_PEN, 0);
 		}
 	return 0;
 }

@@ -44,6 +44,7 @@
 #include "config.h"
 #include "output.h"
 #include "xmlfile.h"
+#include "deprecat.h"
 
 
 
@@ -54,7 +55,7 @@
 #define MAX_TEXTURE_SCALES		8
 #define TEXTURE_GROUP_SIZE		256
 
-#define NUM_PRIMLISTS			3
+#define NUM_PRIMLISTS			2
 
 #define MAX_CLEAR_EXTENTS		1000
 
@@ -132,14 +133,12 @@ struct _render_texture
 	render_texture *	base;				/* pointer to base of texture group */
 	bitmap_t *			bitmap;				/* pointer to the original bitmap */
 	rectangle			sbounds;			/* source bounds within the bitmap */
-	palette_t *			palette;			/* palette associated with the texture */
+	UINT32				palettebase;		/* palette base within the system palette */
 	int					format;				/* format of the texture data */
 	texture_scaler_func	scaler;				/* scaling callback */
 	void *				param;				/* scaling callback parameter */
 	UINT32				curseq;				/* current sequence number */
 	scaled_texture		scaled[MAX_TEXTURE_SCALES];	/* array of scaled variants of this texture */
-	rgb_t *				bcglookup;			/* dynamically allocated B/C/G lookup table */
-	UINT32				bcglookup_entries;	/* number of B/C/G lookup entries allocated */
 };
 
 
@@ -147,7 +146,6 @@ struct _render_texture
 struct _render_target
 {
 	render_target *		next;				/* keep a linked list of targets */
-	running_machine *	machine;			/* pointer to the machine we are connected with */
 	layout_view *		curview;			/* current view */
 	layout_file *		filelist;			/* list of layout files */
 	UINT32				flags;				/* creation flags */
@@ -215,6 +213,9 @@ struct _render_container
 static render_target *targetlist;
 static render_target *ui_target;
 
+/* notifier callbacks */
+static int (*rescale_notify)(running_machine *, int, int);
+
 /* free lists */
 static render_primitive *render_primitive_free_list;
 static container_item *container_item_free_list;
@@ -243,10 +244,6 @@ static const render_quad_texuv oriented_texcoords[8] =
 	{ { 1,1 }, { 1,0 }, { 0,1 }, { 0,0 } }		/* ORIENTATION_SWAP_XY | ORIENTATION_FLIP_X | ORIENTATION_FLIP_Y */
 };
 
-/* layer orders */
-static const int layer_order_standard[] = { ITEM_LAYER_SCREEN, ITEM_LAYER_OVERLAY, ITEM_LAYER_BACKDROP, ITEM_LAYER_BEZEL };
-static const int layer_order_alternate[] = { ITEM_LAYER_BACKDROP, ITEM_LAYER_SCREEN, ITEM_LAYER_OVERLAY, ITEM_LAYER_BEZEL };
-
 
 
 /***************************************************************************
@@ -255,8 +252,8 @@ static const int layer_order_alternate[] = { ITEM_LAYER_BACKDROP, ITEM_LAYER_SCR
 
 /* core system */
 static void render_exit(running_machine *machine);
-static void render_load(running_machine *machine, int config_type, xml_data_node *parentnode);
-static void render_save(running_machine *machine, int config_type, xml_data_node *parentnode);
+static void render_load(int config_type, xml_data_node *parentnode);
+static void render_save(int config_type, xml_data_node *parentnode);
 
 /* render targets */
 static void release_render_list(render_primitive_list *list);
@@ -269,11 +266,10 @@ static void add_clear_and_optimize_primitive_list(render_target *target, render_
 static void invalidate_all_render_ref(void *refptr);
 
 /* render textures */
-static int texture_get_scaled(render_texture *texture, UINT32 dwidth, UINT32 dheight, render_texinfo *texinfo, render_ref **reflist);
-static const rgb_t *texture_get_adjusted_palette(render_texture *texture, render_container *container);
+static int render_texture_get_scaled(render_texture *texture, UINT32 dwidth, UINT32 dheight, render_texinfo *texinfo, render_ref **reflist);
 
 /* render containers */
-static render_container *render_container_alloc(running_machine *machine);
+static render_container *render_container_alloc(void);
 static void render_container_free(render_container *container);
 static container_item *render_container_item_add_generic(render_container *container, UINT8 type, float x0, float y0, float x1, float y1, rgb_t argb);
 static void render_container_overlay_scale(bitmap_t *dest, const bitmap_t *source, const rectangle *sbounds, void *param);
@@ -343,7 +339,7 @@ INLINE container_item *alloc_container_item(void)
 	if (result != NULL)
 		container_item_free_list = result->next;
 	else
-		result = alloc_or_die(container_item);
+		result = malloc_or_die(sizeof(*result));
 
 	memset(result, 0, sizeof(*result));
 	return result;
@@ -375,7 +371,7 @@ INLINE render_primitive *alloc_render_primitive(int type)
 	if (result != NULL)
 		render_primitive_free_list = result->next;
 	else
-		result = alloc_or_die(render_primitive);
+		result = malloc_or_die(sizeof(*result));
 
 	/* clear to 0 */
 	memset(result, 0, sizeof(*result));
@@ -426,7 +422,7 @@ INLINE void add_render_ref(render_ref **list, void *refptr)
 	if (ref != NULL)
 		render_ref_free_list = ref->next;
 	else
-		ref = alloc_or_die(render_ref);
+		ref = malloc_or_die(sizeof(*ref));
 
 	/* set the refptr and link us into the list */
 	ref->refptr = refptr;
@@ -461,45 +457,6 @@ INLINE void free_render_ref(render_ref *ref)
 {
 	ref->next = render_ref_free_list;
 	render_ref_free_list = ref;
-}
-
-
-/*-------------------------------------------------
-    get_layer_and_blendmode - return the
-    appropriate layer index and blendmode
--------------------------------------------------*/
-
-INLINE int get_layer_and_blendmode(const layout_view *view, int index, int *blendmode)
-{
-    const int *layer_order = layer_order_standard;
-    int layer;
-
-	/*
-        if we have multiple backdrop pieces and no overlays, render:
-            backdrop (add) + screens (add) + bezels (alpha)
-        else render:
-            screens (add) + overlays (RGB multiply) + backdrop (add) + bezels (alpha)
-    */
-	if (view->itemlist[ITEM_LAYER_BACKDROP] != NULL && view->itemlist[ITEM_LAYER_BACKDROP]->next != NULL && view->itemlist[ITEM_LAYER_OVERLAY] == NULL)
-		layer_order = layer_order_alternate;
-
-	/* select the layer */
-	layer = layer_order[index];
-
-	/* if we want the blendmode as well, compute it */
-	if (blendmode != NULL)
-	{
-		/* pick a blendmode */
-		if (layer == ITEM_LAYER_SCREEN && layer_order == layer_order_standard)
-			*blendmode = -1;
-		else if (layer == ITEM_LAYER_SCREEN || (layer == ITEM_LAYER_BACKDROP && layer_order == layer_order_standard))
-			*blendmode = BLENDMODE_ADD;
-		else if (layer == ITEM_LAYER_OVERLAY)
-			*blendmode = BLENDMODE_RGB_MULTIPLY;
-		else
-			*blendmode = BLENDMODE_ALPHA;
-	}
-	return layer;
 }
 
 
@@ -557,23 +514,18 @@ void render_init(running_machine *machine)
 	ui_target = NULL;
 
 	/* create a UI container */
-	ui_container = render_container_alloc(machine);
+	ui_container = render_container_alloc();
 
 	/* create a container for each screen and determine its orientation */
 	for (screen = video_screen_first(machine->config); screen != NULL; screen = video_screen_next(screen))
 	{
-		render_container *screen_container = render_container_alloc(machine);
+		render_container *screen_container = render_container_alloc();
 		render_container **temp = &screen_container->next;
-		render_container_user_settings settings;
 
-		/* set the initial orientation and brightness/contrast/gamma */
-		render_container_get_user_settings(screen_container, &settings);
-		settings.orientation = machine->gamedrv->flags & ORIENTATION_MASK;
-		settings.brightness = options_get_float(mame_options(), OPTION_BRIGHTNESS);
-		settings.contrast = options_get_float(mame_options(), OPTION_CONTRAST);
-		settings.gamma = options_get_float(mame_options(), OPTION_GAMMA);
-		render_container_set_user_settings(screen_container, &settings);
-
+		render_container_set_orientation(screen_container, machine->gamedrv->flags & ORIENTATION_MASK);
+		render_container_set_brightness(screen_container, options_get_float(mame_options(), OPTION_BRIGHTNESS));
+		render_container_set_contrast(screen_container, options_get_float(mame_options(), OPTION_CONTRAST));
+		render_container_set_gamma(screen_container, options_get_float(mame_options(), OPTION_GAMMA));
 		screen_container->screen = screen;
 
 		/* link it up */
@@ -585,7 +537,7 @@ void render_init(running_machine *machine)
 	*current_container_ptr = NULL;
 
 	/* register callbacks */
-	config_register(machine, "video", render_load, render_save);
+	config_register("video", render_load, render_save);
 }
 
 
@@ -663,7 +615,7 @@ static void render_exit(running_machine *machine)
     configuration file
 -------------------------------------------------*/
 
-static void render_load(running_machine *machine, int config_type, xml_data_node *parentnode)
+static void render_load(int config_type, xml_data_node *parentnode)
 {
 	xml_data_node *targetnode;
 	xml_data_node *screennode;
@@ -751,13 +703,7 @@ static void render_load(running_machine *machine, int config_type, xml_data_node
 
 				/* apply the opposite orientation to the UI */
 				if (target == render_get_ui_target())
-				{
-					render_container_user_settings settings;
-
-					render_container_get_user_settings(ui_container, &settings);
-					settings.orientation = orientation_add(orientation_reverse(tmpint), settings.orientation);
-					render_container_set_user_settings(ui_container, &settings);
-				}
+					render_container_set_orientation(ui_container, orientation_add(orientation_reverse(tmpint), ui_container->orientation));
 			}
 		}
 	}
@@ -767,24 +713,17 @@ static void render_load(running_machine *machine, int config_type, xml_data_node
 	{
 		int index = xml_get_attribute_int(screennode, "index", -1);
 		render_container *container = get_screen_container_by_index(index);
-		render_container_user_settings settings;
-
-		/* fetch current settings */
-		render_container_get_user_settings(container, &settings);
 
 		/* fetch color controls */
-		settings.brightness = xml_get_attribute_float(screennode, "brightness", settings.brightness);
-		settings.contrast = xml_get_attribute_float(screennode, "contrast", settings.contrast);
-		settings.gamma = xml_get_attribute_float(screennode, "gamma", settings.gamma);
+		render_container_set_brightness(container, xml_get_attribute_float(screennode, "brightness", container->brightness));
+		render_container_set_contrast(container, xml_get_attribute_float(screennode, "contrast", container->contrast));
+		render_container_set_gamma(container, xml_get_attribute_float(screennode, "gamma", container->gamma));
 
 		/* fetch positioning controls */
-		settings.xoffset = xml_get_attribute_float(screennode, "hoffset", settings.xoffset);
-		settings.xscale = xml_get_attribute_float(screennode, "hstretch", settings.xscale);
-		settings.yoffset = xml_get_attribute_float(screennode, "voffset", settings.yoffset);
-		settings.yscale = xml_get_attribute_float(screennode, "vstretch", settings.yscale);
-
-		/* set the new values */
-		render_container_set_user_settings(container, &settings);
+		render_container_set_xoffset(container, xml_get_attribute_float(screennode, "hoffset", container->xoffset));
+		render_container_set_xscale(container, xml_get_attribute_float(screennode, "hstretch", container->xscale));
+		render_container_set_yoffset(container, xml_get_attribute_float(screennode, "voffset", container->yoffset));
+		render_container_set_yscale(container, xml_get_attribute_float(screennode, "vstretch", container->yscale));
 	}
 }
 
@@ -794,7 +733,7 @@ static void render_load(running_machine *machine, int config_type, xml_data_node
     file
 -------------------------------------------------*/
 
-static void render_save(running_machine *machine, int config_type, xml_data_node *parentnode)
+static void render_save(int config_type, xml_data_node *parentnode)
 {
 	render_target *target;
 	render_container *container;
@@ -947,6 +886,18 @@ static void render_save(running_machine *machine, int config_type, xml_data_node
 
 
 /*-------------------------------------------------
+    render_set_rescale_notify - set a notifier
+    that we call before doing long scaling
+    operations
+-------------------------------------------------*/
+
+void render_set_rescale_notify(running_machine *machine, int (*notifier)(running_machine *, int, int))
+{
+	rescale_notify = notifier;
+}
+
+
+/*-------------------------------------------------
     render_is_live_screen - return if the screen
     is 'live'
 -------------------------------------------------*/
@@ -1066,21 +1017,21 @@ float render_get_ui_aspect(void)
     target
 -------------------------------------------------*/
 
-render_target *render_target_alloc(running_machine *machine, const char *layoutfile, UINT32 flags)
+render_target *render_target_alloc(const char *layoutfile, UINT32 flags)
 {
 	render_target *target;
 	render_target **nextptr;
 	int listnum;
 
 	/* allocate memory for the target */
-	target = alloc_clear_or_die(render_target);
+	target = malloc_or_die(sizeof(*target));
+	memset(target, 0, sizeof(*target));
 
 	/* add it to the end of the list */
 	for (nextptr = &targetlist; *nextptr != NULL; nextptr = &(*nextptr)->next) ;
 	*nextptr = target;
 
 	/* fill in the basics with reasonable defaults */
-	target->machine = machine;
 	target->flags = flags;
 	target->width = 640;
 	target->height = 480;
@@ -1100,12 +1051,12 @@ render_target *render_target_alloc(running_machine *machine, const char *layoutf
 	/* determine the base orientation based on options */
 	target->orientation = ROT0;
 	if (!options_get_bool(mame_options(), OPTION_ROTATE))
-		target->base_orientation = orientation_reverse(machine->gamedrv->flags & ORIENTATION_MASK);
+		target->base_orientation = orientation_reverse(Machine->gamedrv->flags & ORIENTATION_MASK);
 
 	/* rotate left/right */
-	if (options_get_bool(mame_options(), OPTION_ROR) || (options_get_bool(mame_options(), OPTION_AUTOROR) && (machine->gamedrv->flags & ORIENTATION_SWAP_XY)))
+	if (options_get_bool(mame_options(), OPTION_ROR) || (options_get_bool(mame_options(), OPTION_AUTOROR) && (Machine->gamedrv->flags & ORIENTATION_SWAP_XY)))
 		target->base_orientation = orientation_add(ROT90, target->base_orientation);
-	if (options_get_bool(mame_options(), OPTION_ROL) || (options_get_bool(mame_options(), OPTION_AUTOROL) && (machine->gamedrv->flags & ORIENTATION_SWAP_XY)))
+	if (options_get_bool(mame_options(), OPTION_ROL) || (options_get_bool(mame_options(), OPTION_AUTOROL) && (Machine->gamedrv->flags & ORIENTATION_SWAP_XY)))
 		target->base_orientation = orientation_add(ROT270, target->base_orientation);
 
 	/* flip X/Y */
@@ -1119,7 +1070,7 @@ render_target *render_target_alloc(running_machine *machine, const char *layoutf
 	target->layerconfig = target->base_layerconfig;
 
 	/* allocate a lock for the primitive list */
-	for (listnum = 0; listnum < ARRAY_LENGTH(target->primlist); listnum++)
+	for (listnum = 0; listnum < NUM_PRIMLISTS; listnum++)
 		target->primlist[listnum].lock = osd_lock_alloc();
 
 	/* load the layout files */
@@ -1154,7 +1105,7 @@ void render_target_free(render_target *target)
 	*curr = target->next;
 
 	/* free any primitives */
-	for (listnum = 0; listnum < ARRAY_LENGTH(target->primlist); listnum++)
+	for (listnum = 0; listnum < NUM_PRIMLISTS; listnum++)
 	{
 		release_render_list(&target->primlist[listnum]);
 		osd_lock_free(target->primlist[listnum].lock);
@@ -1410,7 +1361,7 @@ void render_target_compute_visible_area(render_target *target, INT32 target_widt
 	if (target_pixel_aspect != 0.0f)
 	{
 		/* start with the aspect ratio of the square pixel layout */
-		width = ((target->layerconfig & LAYER_CONFIG_ZOOM_TO_SCREEN) && target->curview->screens > 0) ? target->curview->scraspect : target->curview->aspect;
+		width = (target->layerconfig & LAYER_CONFIG_ZOOM_TO_SCREEN) ? target->curview->scraspect : target->curview->aspect;
 		height = 1.0f;
 
 		/* first apply target orientation */
@@ -1466,15 +1417,15 @@ void render_target_get_minimum_size(render_target *target, INT32 *minwidth, INT3
 		for (item = target->curview->itemlist[layer]; item != NULL; item = item->next)
 			if (item->element == NULL)
 			{
-				const device_config *screen = device_list_find_by_index(target->machine->config->devicelist, VIDEO_SCREEN, item->index);
-				const screen_config *scrconfig = (const screen_config *)screen->inline_config;
+				const device_config *screen = device_list_find_by_index(Machine->config->devicelist, VIDEO_SCREEN, item->index);
+				const screen_config *scrconfig = screen->inline_config;
 				const rectangle vectorvis = { 0, 639, 0, 479 };
 				const rectangle *visarea = NULL;
 				render_container *container = get_screen_container_by_index(item->index);
 				render_bounds bounds;
 				float xscale, yscale;
 
-				/* we may be called very early, before machine->visible_area is initialized; handle that case */
+				/* we may be called very early, before Machine->visible_area is initialized; handle that case */
 				if (scrconfig->type == SCREEN_TYPE_VECTOR)
 					visarea = &vectorvis;
 				else if (screen->token != NULL)
@@ -1528,8 +1479,11 @@ void render_target_get_minimum_size(render_target *target, INT32 *minwidth, INT3
 
 const render_primitive_list *render_target_get_primitives(render_target *target)
 {
+	static const int standard_order[] = { ITEM_LAYER_SCREEN, ITEM_LAYER_OVERLAY, ITEM_LAYER_BACKDROP, ITEM_LAYER_BEZEL };
+	static const int alternate_order[] = { ITEM_LAYER_BACKDROP, ITEM_LAYER_SCREEN, ITEM_LAYER_OVERLAY, ITEM_LAYER_BEZEL };
 	object_transform root_xform, ui_xform;
 	int itemcount[ITEM_LAYER_MAX];
+	const int *layer_order;
 	INT32 viswidth, visheight;
 	int layernum, listnum;
 
@@ -1539,7 +1493,7 @@ const render_primitive_list *render_target_get_primitives(render_target *target)
 
 	/* switch to the next primitive list */
 	listnum = target->listindex;
-	target->listindex = (target->listindex + 1) % ARRAY_LENGTH(target->primlist);
+	target->listindex = (target->listindex + 1) % NUM_PRIMLISTS;
 	osd_lock_acquire(target->primlist[listnum].lock);
 
 	/* free any previous primitives */
@@ -1556,16 +1510,35 @@ const render_primitive_list *render_target_get_primitives(render_target *target)
 	root_xform.color.r = root_xform.color.g = root_xform.color.b = root_xform.color.a = 1.0f;
 	root_xform.orientation = target->orientation;
 
+	/*
+        if we have multiple backdrop pieces and no overlays, render:
+            backdrop (add) + screens (add) + bezels (alpha)
+        else render:
+            screens (add) + overlays (RGB multiply) + backdrop (add) + bezels (alpha)
+    */
+	layer_order = standard_order;
+	if (target->curview->itemlist[ITEM_LAYER_BACKDROP] != NULL &&
+		target->curview->itemlist[ITEM_LAYER_BACKDROP]->next != NULL &&
+		target->curview->itemlist[ITEM_LAYER_OVERLAY] == NULL)
+		layer_order = alternate_order;
+
 	/* iterate over layers back-to-front, but only if we're running */
-	if (mame_get_phase(target->machine) >= MAME_PHASE_RESET)
+	if (mame_get_phase(Machine) >= MAME_PHASE_RESET)
 		for (layernum = 0; layernum < ITEM_LAYER_MAX; layernum++)
 		{
-			int blendmode;
-			int layer = get_layer_and_blendmode(target->curview, layernum, &blendmode);
-
+			int layer = layer_order[layernum];
 			if (target->curview->layenabled[layer])
 			{
+				int blendmode = BLENDMODE_ALPHA;
 				view_item *item;
+
+				/* pick a blendmode */
+				if (layer == ITEM_LAYER_SCREEN && layer_order == standard_order)
+					blendmode = -1;
+				else if (layer == ITEM_LAYER_SCREEN || (layer == ITEM_LAYER_BACKDROP && layer_order == standard_order))
+					blendmode = BLENDMODE_ADD;
+				else if (layer == ITEM_LAYER_OVERLAY)
+					blendmode = BLENDMODE_RGB_MULTIPLY;
 
 				/* iterate over items in the layer */
 				itemcount[layer] = 0;
@@ -1593,15 +1566,7 @@ const render_primitive_list *render_target_get_primitives(render_target *target)
 					/* if there is no associated element, it must be a screen element */
 					if (item->element != NULL)
 					{
-						int state = 0;
-						if (item->output_name[0] != 0)
-							state = output_get_value(item->output_name);
-						else if (item->input_tag[0] != 0)
-						{
-							const input_field_config *field = input_field_by_tag_and_mask(target->machine->portconfig, item->input_tag, item->input_mask);
-							if (field != NULL)
-								state = ((input_port_read_safe(target->machine, item->input_tag, 0) ^ field->defvalue) & item->input_mask) ? 1 : 0;
-						}
+						int state = (item->name[0] == 0) ? 0 : output_get_value(item->name);
 						add_element_primitives(target, &target->primlist[listnum], &item_xform, item->element, state, blendmode);
 					}
 					else
@@ -1662,133 +1627,19 @@ const render_primitive_list *render_target_get_primitives(render_target *target)
 
 
 /*-------------------------------------------------
-    render_target_map_point_internal - internal
-    logic for mapping points
--------------------------------------------------*/
-
-static int render_target_map_point_internal(render_target *target, INT32 target_x, INT32 target_y, render_container *container, float *mapped_x, float *mapped_y, view_item **mapped_item)
-{
-	float target_fx, target_fy;
-	view_item *item;
-	int layernum;
-	float dummy;
-
-	/* sanity check */
-	if (mapped_x == NULL)
-		mapped_x = &dummy;
-	if (mapped_y == NULL)
-		mapped_y = &dummy;
-
-	/* default to point not mapped */
-	*mapped_x = -1.0;
-	*mapped_y = -1.0;
-
-	/* convert target coordinates to float */
-	target_fx = (float)target_x / target->width;
-	target_fy = (float)target_y / target->height;
-
-	/* explicitly check for the UI container */
-	if (container != NULL && container == ui_container)
-	{
-		/* this hit test went against the UI container */
-		if (target_fx >= 0.0 && target_fx < 1.0 && target_fy >= 0.0 && target_fy < 1.0)
-		{
-			/* this point was successfully mapped */
-			*mapped_x = target_fx;
-			*mapped_y = target_fy;
-			*mapped_item = NULL;
-			return TRUE;
-		}
-		return FALSE;
-	}
-
-	/* loop through each layer */
-	for (layernum = 0; layernum < ITEM_LAYER_MAX; layernum++)
-	{
-		int layer = get_layer_and_blendmode(target->curview, layernum, NULL);
-		if (target->curview->layenabled[layer])
-		{
-			/* iterate over items in the layer */
-			for (item = target->curview->itemlist[layer]; item != NULL; item = item->next)
-			{
-				int checkit;
-
-				/* if we're looking for a particular container, verify that we have the right one */
-				if (container != NULL)
-					checkit = (item->element == NULL && container == get_screen_container_by_index(item->index));
-
-				/* otherwise, assume we're looking for an input */
-				else
-					checkit = (item->input_tag[0] != 0);
-
-				/* this target is worth looking at; now check the point */
-				if (checkit && target_fx >= item->bounds.x0 && target_fx < item->bounds.x1 && target_fy >= item->bounds.y0 && target_fy < item->bounds.y1)
-				{
-					/* point successfully mapped */
-					*mapped_x = (target_fx - item->bounds.x0) / (item->bounds.x1 - item->bounds.x0);
-					*mapped_y = (target_fy - item->bounds.y0) / (item->bounds.y1 - item->bounds.y0);
-					*mapped_item = item;
-					return TRUE;
-				}
-			}
-		}
-	}
-	return FALSE;
-}
-
-
-/*-------------------------------------------------
-    render_target_map_point_container - attempts to
-    map a point on the specified render_target to
-    the specified container, if possible
--------------------------------------------------*/
-
-int render_target_map_point_container(render_target *target, INT32 target_x, INT32 target_y, render_container *container, float *container_x, float *container_y)
-{
-	view_item *item;
-	return render_target_map_point_internal(target, target_x, target_y, container, container_x, container_y, &item);
-}
-
-
-/*-------------------------------------------------
-    render_target_map_point_input - attempts to map
-    a point on the specified render_target to the
-    specified container, if possible
--------------------------------------------------*/
-
-int render_target_map_point_input(render_target *target, INT32 target_x, INT32 target_y, const char **input_tag, UINT32 *input_mask, float *input_x, float *input_y)
-{
-	view_item *item = NULL;
-	int result;
-
-	result = render_target_map_point_internal(target, target_x, target_y, NULL, input_x, input_y, &item);
-	if (result && item != NULL)
-	{
-		*input_tag = item->input_tag;
-		*input_mask = item->input_mask;
-	}
-	return result;
-}
-
-
-/*-------------------------------------------------
     load_layout_files - load layout files for a
     given render target
 -------------------------------------------------*/
 
 static int load_layout_files(render_target *target, const char *layoutfile, int singlefile)
 {
-	running_machine *machine = target->machine;
-	const game_driver *gamedrv = machine->gamedrv;
-	const machine_config *config = machine->config;
-	const char *basename = machine->basename;
 	layout_file **nextfile = &target->filelist;
 	const game_driver *cloneof;
 
 	/* if there's an explicit file, load that first */
 	if (layoutfile != NULL)
 	{
-		*nextfile = layout_file_load(config, basename, layoutfile);
+		*nextfile = layout_file_load(Machine->basename, layoutfile);
 		if (*nextfile != NULL)
 			nextfile = &(*nextfile)->next;
 	}
@@ -1798,44 +1649,44 @@ static int load_layout_files(render_target *target, const char *layoutfile, int 
 		return (nextfile == &target->filelist) ? 1 : 0;
 
 	/* try to load a file based on the driver name */
-	*nextfile = layout_file_load(config, basename, gamedrv->name);
+	*nextfile = layout_file_load(Machine->basename, Machine->gamedrv->name);
 	if (*nextfile == NULL)
-		*nextfile = layout_file_load(config, basename, "default");
+		*nextfile = layout_file_load(Machine->basename, "default");
 	if (*nextfile != NULL)
 		nextfile = &(*nextfile)->next;
 
 	/* if a default view has been specified, use that as a fallback */
-	if (gamedrv->default_layout != NULL)
+	if (Machine->gamedrv->default_layout != NULL)
 	{
-		*nextfile = layout_file_load(config, NULL, gamedrv->default_layout);
+		*nextfile = layout_file_load(NULL, Machine->gamedrv->default_layout);
 		if (*nextfile != NULL)
 			nextfile = &(*nextfile)->next;
 	}
-	if (config->default_layout != NULL)
+	if (Machine->config->default_layout != NULL)
 	{
-		*nextfile = layout_file_load(config, NULL, config->default_layout);
+		*nextfile = layout_file_load(NULL, Machine->config->default_layout);
 		if (*nextfile != NULL)
 			nextfile = &(*nextfile)->next;
 	}
 
 	/* try to load another file based on the parent driver name */
-	cloneof = driver_get_clone(gamedrv);
+	cloneof = driver_get_clone(Machine->gamedrv);
 	if (cloneof != NULL)
 	{
-		*nextfile = layout_file_load(config, cloneof->name, cloneof->name);
+		*nextfile = layout_file_load(cloneof->name, cloneof->name);
 		if (*nextfile == NULL)
-			*nextfile = layout_file_load(config, cloneof->name, "default");
+			*nextfile = layout_file_load(cloneof->name, "default");
 		if (*nextfile != NULL)
 			nextfile = &(*nextfile)->next;
 	}
 
 	/* now do the built-in layouts for single-screen games */
-	if (video_screen_count(config) == 1)
+	if (video_screen_count(Machine->config) == 1)
 	{
-		if (gamedrv->flags & ORIENTATION_SWAP_XY)
-			*nextfile = layout_file_load(config, NULL, layout_vertical);
+		if (Machine->gamedrv->flags & ORIENTATION_SWAP_XY)
+			*nextfile = layout_file_load(NULL, layout_vertical);
 		else
-			*nextfile = layout_file_load(config, NULL, layout_horizont);
+			*nextfile = layout_file_load(NULL, layout_horizont);
 		assert_always(*nextfile != NULL, "Couldn't parse default layout??");
 		nextfile = &(*nextfile)->next;
 	}
@@ -1984,10 +1835,19 @@ static void add_container_primitives(render_target *target, render_primitive_lis
 					height = (finalorient & ORIENTATION_SWAP_XY) ? (prim->bounds.x1 - prim->bounds.x0) : (prim->bounds.y1 - prim->bounds.y0);
 					width = MIN(width, target->maxtexwidth);
 					height = MIN(height, target->maxtexheight);
-					if (texture_get_scaled(item->texture, width, height, &prim->texture, &list->reflist))
+					if (render_texture_get_scaled(item->texture, width, height, &prim->texture, &list->reflist))
 					{
-						/* set the palette */
-						prim->texture.palette = texture_get_adjusted_palette(item->texture, container);
+						/* override the palette with our adjusted palette */
+						switch (item->texture->format)
+						{
+							case TEXFORMAT_PALETTE16:	prim->texture.palette = &container->bcglookup[prim->texture.palette - palette_entry_list_adjusted(Machine->palette)]; break;
+							case TEXFORMAT_PALETTEA16:	prim->texture.palette = &container->bcglookup[prim->texture.palette - palette_entry_list_adjusted(Machine->palette)]; break;
+							case TEXFORMAT_RGB15:		prim->texture.palette = &container->bcglookup32[0];		break;
+							case TEXFORMAT_RGB32:		prim->texture.palette = &container->bcglookup256[0];	break;
+							case TEXFORMAT_ARGB32:		prim->texture.palette = &container->bcglookup256[0];	break;
+							case TEXFORMAT_YUY16:		prim->texture.palette = &container->bcglookup256[0];	break;
+							default:					assert(FALSE);
+						}
 
 						/* determine UV coordinates and apply clipping */
 						prim->texcoords = oriented_texcoords[finalorient];
@@ -2038,7 +1898,7 @@ static void add_container_primitives(render_target *target, render_primitive_lis
 		prim->color = container_xform.color;
 		width = render_round_nearest(prim->bounds.x1) - render_round_nearest(prim->bounds.x0);
 		height = render_round_nearest(prim->bounds.y1) - render_round_nearest(prim->bounds.y0);
-		if (texture_get_scaled(container->overlaytexture,
+		if (render_texture_get_scaled(container->overlaytexture,
 				(container_xform.orientation & ORIENTATION_SWAP_XY) ? height : width,
 				(container_xform.orientation & ORIENTATION_SWAP_XY) ? width : height, &prim->texture, &list->reflist))
 		{
@@ -2094,7 +1954,7 @@ static void add_element_primitives(render_target *target, render_primitive_list 
 		height = MIN(height, target->maxtexheight);
 
 		/* get the scaled texture and append it */
-		if (texture_get_scaled(texture, width, height, &prim->texture, &list->reflist))
+		if (render_texture_get_scaled(texture, width, height, &prim->texture, &list->reflist))
 		{
 			/* compute the clip rect */
 			cliprect.x0 = render_round_nearest(xform->xoffs);
@@ -2402,7 +2262,7 @@ static void invalidate_all_render_ref(void *refptr)
 
 	/* loop over targets */
 	for (target = targetlist; target != NULL; target = target->next)
-		for (listnum = 0; listnum < ARRAY_LENGTH(target->primlist); listnum++)
+		for (listnum = 0; listnum < NUM_PRIMLISTS; listnum++)
 		{
 			render_primitive_list *list = &target->primlist[listnum];
 			osd_lock_acquire(list->lock);
@@ -2432,7 +2292,8 @@ render_texture *render_texture_alloc(texture_scaler_func scaler, void *param)
 		int texnum;
 
 		/* allocate a new group */
-		texture = alloc_array_clear_or_die(render_texture, TEXTURE_GROUP_SIZE);
+		texture = malloc_or_die(sizeof(*texture) * TEXTURE_GROUP_SIZE);
+		memset(texture, 0, sizeof(*texture) * TEXTURE_GROUP_SIZE);
 
 		/* add them to the list */
 		for (texnum = 0; texnum < TEXTURE_GROUP_SIZE; texnum++)
@@ -2477,14 +2338,6 @@ void render_texture_free(render_texture *texture)
 	if (texture->bitmap != NULL)
 		invalidate_all_render_ref(texture->bitmap);
 
-	/* release palette references */
-	if (texture->palette != NULL)
-		palette_deref(texture->palette);
-
-	/* free any B/C/G lookup tables */
-	if (texture->bcglookup != NULL)
-		free(texture->bcglookup);
-
 	/* add ourself back to the free list */
 	base_save = texture->base;
 	memset(texture, 0, sizeof(*texture));
@@ -2499,26 +2352,13 @@ void render_texture_free(render_texture *texture)
     bitmap
 -------------------------------------------------*/
 
-void render_texture_set_bitmap(render_texture *texture, bitmap_t *bitmap, const rectangle *sbounds, int format, palette_t *palette)
+void render_texture_set_bitmap(render_texture *texture, bitmap_t *bitmap, const rectangle *sbounds, UINT32 palettebase, int format)
 {
 	int scalenum;
-
-	/* ensure we have a valid palette for palettized modes */
-	if (format == TEXFORMAT_PALETTE16 || format == TEXFORMAT_PALETTEA16)
-		assert(palette != NULL);
 
 	/* invalidate references to the old bitmap */
 	if (bitmap != texture->bitmap && texture->bitmap != NULL)
 		invalidate_all_render_ref(texture->bitmap);
-
-	/* if the palette is different, adjust references */
-	if (palette != texture->palette)
-	{
-		if (texture->palette != NULL)
-			palette_deref(texture->palette);
-		if (palette != NULL)
-			palette_ref(palette);
-	}
 
 	/* set the new bitmap/palette */
 	texture->bitmap = bitmap;
@@ -2526,7 +2366,7 @@ void render_texture_set_bitmap(render_texture *texture, bitmap_t *bitmap, const 
 	texture->sbounds.min_y = (sbounds != NULL) ? sbounds->min_y : 0;
 	texture->sbounds.max_x = (sbounds != NULL) ? sbounds->max_x : (bitmap != NULL) ? bitmap->width : 1000;
 	texture->sbounds.max_y = (sbounds != NULL) ? sbounds->max_y : (bitmap != NULL) ? bitmap->height : 1000;
-	texture->palette = palette;
+	texture->palettebase = palettebase;
 	texture->format = format;
 
 	/* invalidate all scaled versions */
@@ -2544,14 +2384,14 @@ void render_texture_set_bitmap(render_texture *texture, bitmap_t *bitmap, const 
 
 
 /*-------------------------------------------------
-    texture_get_scaled - get a scaled
+    render_texture_get_scaled - get a scaled
     bitmap (if we can)
 -------------------------------------------------*/
 
-static int texture_get_scaled(render_texture *texture, UINT32 dwidth, UINT32 dheight, render_texinfo *texinfo, render_ref **reflist)
+static int render_texture_get_scaled(render_texture *texture, UINT32 dwidth, UINT32 dheight, render_texinfo *texinfo, render_ref **reflist)
 {
 	UINT8 bpp = (texture->format == TEXFORMAT_PALETTE16 || texture->format == TEXFORMAT_PALETTEA16 || texture->format == TEXFORMAT_RGB15 || texture->format == TEXFORMAT_YUY16) ? 16 : 32;
-	const rgb_t *palbase = (texture->format == TEXFORMAT_PALETTE16 || texture->format == TEXFORMAT_PALETTEA16) ? palette_entry_list_adjusted(texture->palette) : NULL;
+	const rgb_t *palbase = (texture->format == TEXFORMAT_PALETTE16 || texture->format == TEXFORMAT_PALETTEA16) ? palette_entry_list_adjusted(Machine->palette) + texture->palettebase : NULL;
 	scaled_texture *scaled = NULL;
 	int swidth, sheight;
 	int scalenum;
@@ -2592,6 +2432,10 @@ static int texture_get_scaled(render_texture *texture, UINT32 dwidth, UINT32 dhe
 	if (scalenum == ARRAY_LENGTH(texture->scaled))
 	{
 		int lowest = -1;
+
+		/* ask our notifier if we can scale now */
+		if (rescale_notify != NULL && !(*rescale_notify)(Machine, dwidth, dheight))
+			return FALSE;
 
 		/* didn't find one -- take the entry with the lowest seqnum */
 		for (scalenum = 0; scalenum < ARRAY_LENGTH(texture->scaled); scalenum++)
@@ -2639,119 +2483,6 @@ void render_texture_hq_scale(bitmap_t *dest, const bitmap_t *source, const recta
 }
 
 
-/*-------------------------------------------------
-    texture_get_adjusted_palette - return the
-    adjusted palette for a texture
--------------------------------------------------*/
-
-static const rgb_t *texture_get_adjusted_palette(render_texture *texture, render_container *container)
-{
-	const rgb_t *adjusted;
-	int numentries;
-	int index;
-
-	/* override the palette with our adjusted palette */
-	switch (texture->format)
-	{
-		case TEXFORMAT_PALETTE16:
-		case TEXFORMAT_PALETTEA16:
-
-			/* if no adjustment necessary, return the raw palette */
-			assert(texture->palette != NULL);
-			adjusted = palette_entry_list_adjusted(texture->palette);
-			if (container->brightness == 1.0f && container->contrast == 1.0f && container->gamma == 1.0f)
-				return adjusted;
-
-			/* if this is the machine palette, return our precomputed adjusted palette */
-			if (container->palclient != NULL && palette_client_get_palette(container->palclient) == texture->palette)
-				return container->bcglookup;
-
-			/* otherwise, ensure we have memory allocated and compute the adjusted result ourself */
-			numentries = palette_get_num_colors(texture->palette) * palette_get_num_groups(texture->palette);
-			if (texture->bcglookup == NULL || texture->bcglookup_entries < numentries)
-			{
-				texture->bcglookup = (rgb_t *)realloc(texture->bcglookup, numentries * sizeof(*texture->bcglookup));
-				texture->bcglookup_entries = numentries;
-			}
-			for (index = 0; index < numentries; index++)
-			{
-				UINT8 r = apply_brightness_contrast_gamma(RGB_RED(adjusted[index]), container->brightness, container->contrast, container->gamma);
-				UINT8 g = apply_brightness_contrast_gamma(RGB_GREEN(adjusted[index]), container->brightness, container->contrast, container->gamma);
-				UINT8 b = apply_brightness_contrast_gamma(RGB_BLUE(adjusted[index]), container->brightness, container->contrast, container->gamma);
-				texture->bcglookup[index] = MAKE_ARGB(RGB_ALPHA(adjusted[index]), r, g, b);
-			}
-			return texture->bcglookup;
-
-		case TEXFORMAT_RGB15:
-
-			/* if no adjustment necessary, return NULL */
-			if (container->brightness == 1.0f && container->contrast == 1.0f && container->gamma == 1.0f && texture->palette == NULL)
-				return NULL;
-
-			/* if no palette, return the standard lookups */
-			if (texture->palette == NULL)
-				return container->bcglookup32;
-
-			/* otherwise, ensure we have memory allocated and compute the adjusted result ourself */
-			assert(palette_get_num_colors(texture->palette) == 32);
-			adjusted = palette_entry_list_adjusted(texture->palette);
-			if (texture->bcglookup == NULL || texture->bcglookup_entries < 4 * 32)
-			{
-				texture->bcglookup = (rgb_t *)realloc(texture->bcglookup, 4 * 32 * sizeof(*texture->bcglookup));
-				texture->bcglookup_entries = 4 * 32;
-			}
-
-			/* otherwise, return the 32-entry BCG lookups */
-			for (index = 0; index < 32; index++)
-			{
-				UINT8 val = apply_brightness_contrast_gamma(RGB_GREEN(adjusted[index]), container->brightness, container->contrast, container->gamma);
-				texture->bcglookup[0x00 + index] = val << 0;
-				texture->bcglookup[0x20 + index] = val << 8;
-				texture->bcglookup[0x40 + index] = val << 16;
-				texture->bcglookup[0x60 + index] = val << 24;
-			}
-			return texture->bcglookup;
-
-		case TEXFORMAT_RGB32:
-		case TEXFORMAT_ARGB32:
-		case TEXFORMAT_YUY16:
-
-			/* if no adjustment necessary, return NULL */
-			if (container->brightness == 1.0f && container->contrast == 1.0f && container->gamma == 1.0f && texture->palette == NULL)
-				return NULL;
-
-			/* if no palette, return the standard lookups */
-			if (texture->palette == NULL)
-				return container->bcglookup256;
-
-			/* otherwise, ensure we have memory allocated and compute the adjusted result ourself */
-			assert(palette_get_num_colors(texture->palette) == 256);
-			adjusted = palette_entry_list_adjusted(texture->palette);
-			if (texture->bcglookup == NULL || texture->bcglookup_entries < 4 * 256)
-			{
-				texture->bcglookup = (rgb_t *)realloc(texture->bcglookup, 4 * 256 * sizeof(*texture->bcglookup));
-				texture->bcglookup_entries = 4 * 256;
-			}
-
-			/* otherwise, return the 32-entry BCG lookups */
-			for (index = 0; index < 256; index++)
-			{
-				UINT8 val = apply_brightness_contrast_gamma(RGB_GREEN(adjusted[index]), container->brightness, container->contrast, container->gamma);
-				texture->bcglookup[0x000 + index] = val << 0;
-				texture->bcglookup[0x100 + index] = val << 8;
-				texture->bcglookup[0x200 + index] = val << 16;
-				texture->bcglookup[0x300 + index] = val << 24;
-			}
-			return texture->bcglookup;
-
-		default:
-			assert(FALSE);
-	}
-
-	return NULL;
-}
-
-
 
 /***************************************************************************
     RENDER CONTAINERS
@@ -2762,13 +2493,14 @@ static const rgb_t *texture_get_adjusted_palette(render_texture *texture, render
     container
 -------------------------------------------------*/
 
-static render_container *render_container_alloc(running_machine *machine)
+static render_container *render_container_alloc(void)
 {
 	render_container *container;
 	int color;
 
 	/* allocate and clear memory */
-	container = alloc_clear_or_die(render_container);
+	container = malloc_or_die(sizeof(*container));
+	memset(container, 0, sizeof(*container));
 
 	/* default values */
 	container->brightness = 1.0f;
@@ -2785,8 +2517,8 @@ static render_container *render_container_alloc(running_machine *machine)
 	render_container_empty(container);
 
 	/* allocate a client to the main palette */
-	if (machine->palette != NULL)
-		container->palclient = palette_client_alloc(machine->palette);
+	if (Machine->palette != NULL)
+		container->palclient = palette_client_alloc(Machine->palette);
 	render_container_recompute_lookups(container);
 	return container;
 }
@@ -2847,39 +2579,181 @@ int render_container_is_empty(render_container *container)
 
 
 /*-------------------------------------------------
-    render_container_get_user_settings - get the
-    current user settings for a container
+    render_container_get_orientation - return the
+    orientation of a container
 -------------------------------------------------*/
 
-void render_container_get_user_settings(render_container *container, render_container_user_settings *settings)
+int render_container_get_orientation(render_container *container)
 {
-	settings->orientation = container->orientation;
-	settings->brightness = container->brightness;
-	settings->contrast = container->contrast;
-	settings->gamma = container->gamma;
-	settings->xscale = container->xscale;
-	settings->yscale = container->yscale;
-	settings->xoffset = container->xoffset;
-	settings->yoffset = container->yoffset;
+	return container->orientation;
 }
 
 
 /*-------------------------------------------------
-    render_container_set_user_settings - set the
-    current user settings for a container
+    render_container_set_orientation - set the
+    orientation of a container
 -------------------------------------------------*/
 
-void render_container_set_user_settings(render_container *container, const render_container_user_settings *settings)
+void render_container_set_orientation(render_container *container, int orientation)
 {
-	container->orientation = settings->orientation;
-	container->brightness = settings->brightness;
-	container->contrast = settings->contrast;
-	container->gamma = settings->gamma;
-	container->xscale = settings->xscale;
-	container->yscale = settings->yscale;
-	container->xoffset = settings->xoffset;
-	container->yoffset = settings->yoffset;
+	container->orientation = orientation;
+}
+
+
+/*-------------------------------------------------
+    render_container_get_brightness - return the
+    brightness of a container
+-------------------------------------------------*/
+
+float render_container_get_brightness(render_container *container)
+{
+	return container->brightness;
+}
+
+
+/*-------------------------------------------------
+    render_container_set_brightness - set the
+    brightness of a container
+-------------------------------------------------*/
+
+void render_container_set_brightness(render_container *container, float brightness)
+{
+	container->brightness = brightness;
 	render_container_recompute_lookups(container);
+}
+
+
+/*-------------------------------------------------
+    render_container_get_contrast - return the
+    contrast of a container
+-------------------------------------------------*/
+
+float render_container_get_contrast(render_container *container)
+{
+	return container->contrast;
+}
+
+
+/*-------------------------------------------------
+    render_container_set_contrast - set the
+    contrast of a container
+-------------------------------------------------*/
+
+void render_container_set_contrast(render_container *container, float contrast)
+{
+	container->contrast = contrast;
+	render_container_recompute_lookups(container);
+}
+
+
+/*-------------------------------------------------
+    render_container_get_gamma - return the
+    gamma of a container
+-------------------------------------------------*/
+
+float render_container_get_gamma(render_container *container)
+{
+	return container->gamma;
+}
+
+
+/*-------------------------------------------------
+    render_container_set_gamma - set the
+    gamma of a container
+-------------------------------------------------*/
+
+void render_container_set_gamma(render_container *container, float gamma)
+{
+	container->gamma = gamma;
+	render_container_recompute_lookups(container);
+}
+
+
+/*-------------------------------------------------
+    render_container_get_xscale - return the
+    X scale of a container
+-------------------------------------------------*/
+
+float render_container_get_xscale(render_container *container)
+{
+	return container->xscale;
+}
+
+
+/*-------------------------------------------------
+    render_container_set_xscale - set the
+    X scale of a container
+-------------------------------------------------*/
+
+void render_container_set_xscale(render_container *container, float xscale)
+{
+	container->xscale = xscale;
+}
+
+
+/*-------------------------------------------------
+    render_container_get_yscale - return the
+    X scale of a container
+-------------------------------------------------*/
+
+float render_container_get_yscale(render_container *container)
+{
+	return container->yscale;
+}
+
+
+/*-------------------------------------------------
+    render_container_set_yscale - set the
+    X scale of a container
+-------------------------------------------------*/
+
+void render_container_set_yscale(render_container *container, float yscale)
+{
+	container->yscale = yscale;
+}
+
+
+/*-------------------------------------------------
+    render_container_get_xoffset - return the
+    X offset of a container
+-------------------------------------------------*/
+
+float render_container_get_xoffset(render_container *container)
+{
+	return container->xoffset;
+}
+
+
+/*-------------------------------------------------
+    render_container_set_xoffset - set the
+    X offset of a container
+-------------------------------------------------*/
+
+void render_container_set_xoffset(render_container *container, float xoffset)
+{
+	container->xoffset = xoffset;
+}
+
+
+/*-------------------------------------------------
+    render_container_get_yoffset - return the
+    X offset of a container
+-------------------------------------------------*/
+
+float render_container_get_yoffset(render_container *container)
+{
+	return container->yoffset;
+}
+
+
+/*-------------------------------------------------
+    render_container_set_yoffset - set the
+    X offset of a container
+-------------------------------------------------*/
+
+void render_container_set_yoffset(render_container *container, float yoffset)
+{
+	container->yoffset = yoffset;
 }
 
 
@@ -2899,7 +2773,7 @@ void render_container_set_overlay(render_container *container, bitmap_t *bitmap)
 	if (container->overlaybitmap != NULL)
 	{
 		container->overlaytexture = render_texture_alloc(render_container_overlay_scale, NULL);
-		render_texture_set_bitmap(container->overlaytexture, bitmap, NULL, TEXFORMAT_ARGB32, NULL);
+		render_texture_set_bitmap(container->overlaytexture, bitmap, NULL, 0, TEXFORMAT_ARGB32);
 	}
 }
 
@@ -2934,6 +2808,18 @@ render_container *render_container_get_screen(const device_config *screen)
 	assert(container != NULL);
 
 	return container;
+}
+
+
+/*-------------------------------------------------
+    render_container_set_palette_alpha - set the
+    opacity of a given palette entry
+-------------------------------------------------*/
+
+void render_container_set_palette_alpha(render_container *container, UINT32 entry, UINT8 alpha)
+{
+	assert(entry < ARRAY_LENGTH(container->bcglookup));
+	container->bcglookup[entry] = (alpha << 24) | (container->bcglookup[entry] & 0x00ffffff);
 }
 
 
@@ -3083,7 +2969,7 @@ static void render_container_recompute_lookups(render_container *container)
 		for (i = 0; i < colors; i++)
 		{
 			pen_t newval = adjusted_palette[i];
-			container->bcglookup[i] = (newval & 0xff000000) |
+			container->bcglookup[i] = (container->bcglookup[i] & 0xff000000) |
 									  container->bcglookup256[0x200 + RGB_RED(newval)] |
 									  container->bcglookup256[0x100 + RGB_GREEN(newval)] |
 									  container->bcglookup256[0x000 + RGB_BLUE(newval)];
@@ -3128,7 +3014,7 @@ static void render_container_update_palette(render_container *container)
 					{
 						UINT32 finalentry = entry32 * 32 + entry;
 						rgb_t newval = adjusted_palette[finalentry];
-						container->bcglookup[finalentry] = (newval & 0xff000000) |
+						container->bcglookup[finalentry] = (container->bcglookup[finalentry] & 0xff000000) |
 													  container->bcglookup256[0x200 + RGB_RED(newval)] |
 													  container->bcglookup256[0x100 + RGB_GREEN(newval)] |
 													  container->bcglookup256[0x000 + RGB_BLUE(newval)];

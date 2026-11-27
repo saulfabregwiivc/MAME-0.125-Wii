@@ -5,6 +5,7 @@
 **************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "eminline.h"
 #include "includes/midzeus.h"
 #include "video/poly.h"
@@ -72,8 +73,6 @@ static UINT32 zeus_objdata;
 static rectangle zeus_cliprect;
 
 static UINT32 *waveram[2];
-static int yoffs;
-static int texel_width;
 
 
 
@@ -86,12 +85,12 @@ static int texel_width;
 static void exit_handler(running_machine *machine);
 
 static void zeus_pointer_w(UINT32 which, UINT32 data, int logit);
-static void zeus_register16_w(running_machine *machine, offs_t offset, UINT16 data, int logit);
-static void zeus_register32_w(running_machine *machine, offs_t offset, UINT32 data, int logit);
-static void zeus_register_update(running_machine *machine, offs_t offset);
-static int zeus_fifo_process(running_machine *machine, const UINT32 *data, int numwords);
-static void zeus_draw_model(running_machine *machine, UINT32 texdata, int logit);
-static void zeus_draw_quad(running_machine *machine, const UINT32 *databuffer, UINT32 texdata, int logit);
+static void zeus_register16_w(offs_t offset, UINT16 data, int logit);
+static void zeus_register32_w(offs_t offset, UINT32 data, int logit);
+static void zeus_register_update(offs_t offset);
+static int zeus_fifo_process(const UINT32 *data, int numwords);
+static void zeus_draw_model(UINT32 texdata, int logit);
+static void zeus_draw_quad(const UINT32 *databuffer, UINT32 texdata, int logit);
 
 static void render_poly_4bit(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid);
 static void render_poly_8bit(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid);
@@ -204,7 +203,7 @@ INLINE void waveram_plot_check_depth(int y, int x, UINT16 color, UINT16 depth)
 	}
 }
 
-#ifdef UNUSED_FUNCTION
+#ifdef UNUSED_FUNCTON
 INLINE void waveram_plot_check_depth_nowrite(int y, int x, UINT16 color, UINT16 depth)
 {
 	if (x >= 0 && x <= zeus_cliprect.max_x && y >= 0 && y < zeus_cliprect.max_y)
@@ -249,37 +248,35 @@ VIDEO_START( midzeus )
 	int i;
 
 	/* allocate memory for "wave" RAM */
-	waveram[0] = auto_alloc_array(machine, UINT32, WAVERAM0_WIDTH * WAVERAM0_HEIGHT * 8/4);
-	waveram[1] = auto_alloc_array(machine, UINT32, WAVERAM1_WIDTH * WAVERAM1_HEIGHT * 8/4);
+	waveram[0] = auto_malloc(WAVERAM0_WIDTH * WAVERAM0_HEIGHT * 8);
+	waveram[1] = auto_malloc(WAVERAM1_WIDTH * WAVERAM1_HEIGHT * 8);
 
 	/* initialize a 5-5-5 palette */
 	for (i = 0; i < 32768; i++)
 		palette_set_color_rgb(machine, i, pal5bit(i >> 10), pal5bit(i >> 5), pal5bit(i >> 0));
 
 	/* initialize polygon engine */
-	poly = poly_alloc(machine, 10000, sizeof(poly_extra_data), POLYFLAG_ALLOW_QUADS);
+	poly = poly_alloc(10000, sizeof(poly_extra_data), POLYFLAG_ALLOW_QUADS);
 
 	/* we need to cleanup on exit */
 	add_exit_callback(machine, exit_handler);
 
-	yoffs = 0;
-	texel_width = 256;
 	zeus_renderbase = waveram[1];
 
 	/* state saving */
-	state_save_register_global_array(machine, zeus_fifo);
-	state_save_register_global(machine, zeus_fifo_words);
-	state_save_register_global_2d_array(machine, zeus_matrix);
-	state_save_register_global_array(machine, zeus_point);
-	state_save_register_global_array(machine, zeus_light);
-	state_save_register_global(machine, zeus_palbase);
-	state_save_register_global(machine, zeus_objdata);
-	state_save_register_global(machine, zeus_cliprect.min_x);
-	state_save_register_global(machine, zeus_cliprect.max_x);
-	state_save_register_global(machine, zeus_cliprect.min_y);
-	state_save_register_global(machine, zeus_cliprect.max_y);
-	state_save_register_global_pointer(machine, waveram[0], WAVERAM0_WIDTH * WAVERAM0_HEIGHT * 8 / sizeof(waveram[0][0]));
-	state_save_register_global_pointer(machine, waveram[1], WAVERAM1_WIDTH * WAVERAM1_HEIGHT * 8 / sizeof(waveram[1][0]));
+	state_save_register_global_array(zeus_fifo);
+	state_save_register_global(zeus_fifo_words);
+	state_save_register_global_2d_array(zeus_matrix);
+	state_save_register_global_array(zeus_point);
+	state_save_register_global_array(zeus_light);
+	state_save_register_global(zeus_palbase);
+	state_save_register_global(zeus_objdata);
+	state_save_register_global(zeus_cliprect.min_x);
+	state_save_register_global(zeus_cliprect.max_x);
+	state_save_register_global(zeus_cliprect.min_y);
+	state_save_register_global(zeus_cliprect.max_y);
+	state_save_register_global_pointer(waveram[0], WAVERAM0_WIDTH * WAVERAM0_HEIGHT * 8 / sizeof(waveram[0][0]));
+	state_save_register_global_pointer(waveram[1], WAVERAM1_WIDTH * WAVERAM1_HEIGHT * 8 / sizeof(waveram[1][0]));
 }
 
 
@@ -318,7 +315,7 @@ VIDEO_UPDATE( midzeus )
 	poly_wait(poly, "VIDEO_UPDATE");
 
 	/* normal update case */
-	if (!input_code_pressed(screen->machine, KEYCODE_W))
+	if (!input_code_pressed(KEYCODE_W))
 	{
 		const void *base = waveram1_ptr_from_expanded_addr(zeusbase[0xcc]);
 		int xoffs = video_screen_get_visible_area(screen)->min_x;
@@ -326,19 +323,21 @@ VIDEO_UPDATE( midzeus )
 		{
 			UINT16 *dest = (UINT16 *)bitmap->base + y * bitmap->rowpixels;
 			for (x = cliprect->min_x; x <= cliprect->max_x; x++)
-				dest[x] = WAVERAM_READPIX(base, y, x - xoffs) & 0x7fff;
+				dest[x] = WAVERAM_READPIX(base, y, x - xoffs);
 		}
 	}
 
 	/* waveram drawing case */
 	else
 	{
+		static int yoffs = 0;
+		static int width = 256;
 		const void *base;
 
-		if (input_code_pressed(screen->machine, KEYCODE_DOWN)) yoffs += input_code_pressed(screen->machine, KEYCODE_LSHIFT) ? 0x40 : 1;
-		if (input_code_pressed(screen->machine, KEYCODE_UP)) yoffs -= input_code_pressed(screen->machine, KEYCODE_LSHIFT) ? 0x40 : 1;
-		if (input_code_pressed(screen->machine, KEYCODE_LEFT) && texel_width > 4) { texel_width >>= 1; while (input_code_pressed(screen->machine, KEYCODE_LEFT)) ; }
-		if (input_code_pressed(screen->machine, KEYCODE_RIGHT) && texel_width < 512) { texel_width <<= 1; while (input_code_pressed(screen->machine, KEYCODE_RIGHT)) ; }
+		if (input_code_pressed(KEYCODE_DOWN)) yoffs += input_code_pressed(KEYCODE_LSHIFT) ? 0x40 : 1;
+		if (input_code_pressed(KEYCODE_UP)) yoffs -= input_code_pressed(KEYCODE_LSHIFT) ? 0x40 : 1;
+		if (input_code_pressed(KEYCODE_LEFT) && width > 4) { width >>= 1; while (input_code_pressed(KEYCODE_LEFT)) ; }
+		if (input_code_pressed(KEYCODE_RIGHT) && width < 512) { width <<= 1; while (input_code_pressed(KEYCODE_RIGHT)) ; }
 
 		if (yoffs < 0) yoffs = 0;
 		base = waveram0_ptr_from_block_addr(yoffs << 12);
@@ -348,7 +347,7 @@ VIDEO_UPDATE( midzeus )
 			UINT16 *dest = (UINT16 *)bitmap->base + y * bitmap->rowpixels;
 			for (x = cliprect->min_x; x <= cliprect->max_x; x++)
 			{
-				UINT8 tex = get_texel_8bit(base, y, x, texel_width);
+				UINT8 tex = get_texel_8bit(base, y, x, width);
 				dest[x] = (tex << 8) | tex;
 			}
 		}
@@ -374,18 +373,18 @@ READ32_HANDLER( zeus_r )
 	switch (offset & ~1)
 	{
 		case 0xf0:
-			result = video_screen_get_hpos(space->machine->primary_screen);
+			result = video_screen_get_hpos(machine->primary_screen);
 			logit = 0;
 			break;
 
 		case 0xf2:
-			result = video_screen_get_vpos(space->machine->primary_screen);
+			result = video_screen_get_vpos(machine->primary_screen);
 			logit = 0;
 			break;
 
 		case 0xf4:
 			result = 6;
-			if (video_screen_get_vblank(space->machine->primary_screen))
+			if (video_screen_get_vblank(machine->primary_screen))
 				result |= 0x800;
 			logit = 0;
 			break;
@@ -407,11 +406,11 @@ READ32_HANDLER( zeus_r )
 		if (logit)
 		{
 			if (offset & 1)
-				logerror("%06X:zeus32_r(%02X) = %08X -- unexpected in 32-bit mode\n", cpu_get_pc(space->cpu), offset, result);
+				logerror("%06X:zeus32_r(%02X) = %08X -- unexpected in 32-bit mode\n", activecpu_get_pc(), offset, result);
 			else if (offset != 0xe0)
-				logerror("%06X:zeus32_r(%02X) = %08X\n", cpu_get_pc(space->cpu), offset, result);
+				logerror("%06X:zeus32_r(%02X) = %08X\n", activecpu_get_pc(), offset, result);
 			else
-				logerror("%06X:zeus32_r(%02X) = %08X\n", cpu_get_pc(space->cpu), offset, result);
+				logerror("%06X:zeus32_r(%02X) = %08X\n", activecpu_get_pc(), offset, result);
 		}
 	}
 
@@ -423,7 +422,7 @@ READ32_HANDLER( zeus_r )
 		else
 			result &= 0xffff;
 		if (logit)
-			logerror("%06X:zeus16_r(%02X) = %04X\n", cpu_get_pc(space->cpu), offset, result);
+			logerror("%06X:zeus16_r(%02X) = %04X\n", activecpu_get_pc(), offset, result);
 	}
 	return result;
 }
@@ -441,15 +440,15 @@ WRITE32_HANDLER( zeus_w )
 	int logit = zeus_enable_logging || ((offset < 0xb0 || offset > 0xb7) && (offset < 0xe0 || offset > 0xe1));
 
 	if (logit)
-		logerror("%06X:zeus_w", cpu_get_pc(space->cpu));
+		logerror("%06X:zeus_w", activecpu_get_pc());
 
 	/* 32-bit mode */
 	if (zeusbase[0x80] & 0x00020000)
-		zeus_register32_w(space->machine, offset, data, logit);
+		zeus_register32_w(offset, data, logit);
 
 	/* 16-bit mode */
 	else
-		zeus_register16_w(space->machine, offset, data, logit);
+		zeus_register16_w(offset, data, logit);
 }
 
 
@@ -523,11 +522,11 @@ static void zeus_pointer_w(UINT32 which, UINT32 data, int logit)
  *
  *************************************/
 
-static void zeus_register16_w(running_machine *machine, offs_t offset, UINT16 data, int logit)
+static void zeus_register16_w(offs_t offset, UINT16 data, int logit)
 {
 	/* writes to register $CC need to force a partial update */
 	if ((offset & ~1) == 0xcc)
-		video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
+		video_screen_update_partial(Machine->primary_screen, video_screen_get_vpos(Machine->primary_screen));
 
 	/* write to high part on odd addresses */
 	if (offset & 1)
@@ -543,15 +542,15 @@ static void zeus_register16_w(running_machine *machine, offs_t offset, UINT16 da
 
 	/* handle the update */
 	if ((offset & 1) == 0)
-		zeus_register_update(machine, offset);
+		zeus_register_update(offset);
 }
 
 
-static void zeus_register32_w(running_machine *machine, offs_t offset, UINT32 data, int logit)
+static void zeus_register32_w(offs_t offset, UINT32 data, int logit)
 {
 	/* writes to register $CC need to force a partial update */
 	if ((offset & ~1) == 0xcc)
-		video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
+		video_screen_update_partial(Machine->primary_screen, video_screen_get_vpos(Machine->primary_screen));
 
 	/* always write to low word? */
 	zeusbase[offset & ~1] = data;
@@ -569,7 +568,7 @@ static void zeus_register32_w(running_machine *machine, offs_t offset, UINT32 da
 
 	/* handle the update */
 	if ((offset & 1) == 0)
-		zeus_register_update(machine, offset);
+		zeus_register_update(offset);
 }
 
 
@@ -580,7 +579,7 @@ static void zeus_register32_w(running_machine *machine, offs_t offset, UINT32 da
  *
  *************************************/
 
-static void zeus_register_update(running_machine *machine, offs_t offset)
+static void zeus_register_update(offs_t offset)
 {
 	/* handle the writes; only trigger on low accesses */
 	switch (offset)
@@ -617,7 +616,7 @@ static void zeus_register_update(running_machine *machine, offs_t offset)
 					// zeusbase[0x46] = ??? = 0x00000000
 					// zeusbase[0x4c] = ??? = 0x00808080 (brightness?)
 					// zeusbase[0x4e] = ??? = 0x00808080 (brightness?)
-					poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+					poly_extra_data *extra = poly_get_extra_data(poly);
 					poly_vertex vert[4];
 
 					vert[0].x = (INT16)zeusbase[0x08];
@@ -657,9 +656,9 @@ static void zeus_register_update(running_machine *machine, offs_t offset)
                 we simply assert immediately if this is enabled. invasn needs this for proper
                 operations */
 			if (zeusbase[0x80] & 0x02000000)
-				cputag_set_input_line(machine, "maincpu", 2, ASSERT_LINE);
+				cpunum_set_input_line(Machine, 0, 2, ASSERT_LINE);
 			else
-				cputag_set_input_line(machine, "maincpu", 2, CLEAR_LINE);
+				cpunum_set_input_line(Machine, 0, 2, CLEAR_LINE);
 			break;
 
 		case 0x84:
@@ -702,9 +701,9 @@ static void zeus_register_update(running_machine *machine, offs_t offset)
 				const UINT32 *src;
 
 				if (zeusbase[0xb6] & 0x80000000)
-					src = (const UINT32 *)waveram1_ptr_from_expanded_addr(zeusbase[0xb4]);
+					src = waveram1_ptr_from_expanded_addr(zeusbase[0xb4]);
 				else
-					src = (const UINT32 *)waveram0_ptr_from_expanded_addr(zeusbase[0xb4]);
+					src = waveram0_ptr_from_expanded_addr(zeusbase[0xb4]);
 
 				poly_wait(poly, "vram_read");
 				zeusbase[0xb0] = WAVERAM_READ32(src, 0);
@@ -718,7 +717,7 @@ static void zeus_register_update(running_machine *machine, offs_t offset)
 		case 0xc6:
 		case 0xc8:
 		case 0xca:
-			video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
+			video_screen_update_partial(Machine->primary_screen, video_screen_get_vpos(Machine->primary_screen));
 			{
 				int vtotal = zeusbase[0xca] >> 16;
 				int htotal = zeusbase[0xc6] >> 16;
@@ -730,7 +729,7 @@ static void zeus_register_update(running_machine *machine, offs_t offset)
 				visarea.max_y = zeusbase[0xc8] & 0xffff;
 				if (htotal > 0 && vtotal > 0 && visarea.min_x < visarea.max_x && visarea.max_y < vtotal)
 				{
-					video_screen_configure(machine->primary_screen, htotal, vtotal, &visarea, HZ_TO_ATTOSECONDS((double)MIDZEUS_VIDEO_CLOCK / 8.0 / (htotal * vtotal)));
+					video_screen_configure(Machine->primary_screen, htotal, vtotal, &visarea, HZ_TO_ATTOSECONDS((double)MIDZEUS_VIDEO_CLOCK / 8.0 / (htotal * vtotal)));
 					zeus_cliprect = visarea;
 					zeus_cliprect.max_x -= zeus_cliprect.min_x;
 					zeus_cliprect.min_x = 0;
@@ -739,13 +738,13 @@ static void zeus_register_update(running_machine *machine, offs_t offset)
 			break;
 
 		case 0xcc:
-			video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
-			log_fifo = input_code_pressed(machine, KEYCODE_L);
+			video_screen_update_partial(Machine->primary_screen, video_screen_get_vpos(Machine->primary_screen));
+			log_fifo = input_code_pressed(KEYCODE_L);
 			break;
 
 		case 0xe0:
 			zeus_fifo[zeus_fifo_words++] = zeusbase[0xe0];
-			if (zeus_fifo_process(machine, zeus_fifo, zeus_fifo_words))
+			if (zeus_fifo_process(zeus_fifo, zeus_fifo_words))
 				zeus_fifo_words = 0;
 			break;
 	}
@@ -759,7 +758,7 @@ static void zeus_register_update(running_machine *machine, offs_t offset)
  *
  *************************************/
 
-static int zeus_fifo_process(running_machine *machine, const UINT32 *data, int numwords)
+static int zeus_fifo_process(const UINT32 *data, int numwords)
 {
 	/* handle logging */
 	switch (data[0] >> 24)
@@ -779,14 +778,14 @@ static int zeus_fifo_process(running_machine *machine, const UINT32 *data, int n
 		case 0x13:	/* invasn */
 			if (log_fifo)
 				log_fifo_command(data, numwords, "");
-			zeus_draw_model(machine, (zeusbase[0x06] << 16), log_fifo);
+			zeus_draw_model((zeusbase[0x06] << 16), log_fifo);
 			break;
 
 		/* 0x17: write 16-bit value to low registers */
 		case 0x17:
 			if (log_fifo)
 				log_fifo_command(data, numwords, " -- reg16");
-			zeus_register16_w(machine, (data[0] >> 16) & 0x7f, data[0], log_fifo);
+			zeus_register16_w((data[0] >> 16) & 0x7f, data[0], log_fifo);
 			break;
 
 		/* 0x18: write 32-bit value to low registers */
@@ -796,7 +795,7 @@ static int zeus_fifo_process(running_machine *machine, const UINT32 *data, int n
 				return FALSE;
 			if (log_fifo)
 				log_fifo_command(data, numwords, " -- reg32");
-			zeus_register32_w(machine, (data[0] >> 16) & 0x7f, data[1], log_fifo);
+			zeus_register32_w((data[0] >> 16) & 0x7f, data[1], log_fifo);
 			break;
 
 		/* 0x1A: sync pipeline(?) */
@@ -940,7 +939,7 @@ static int zeus_fifo_process(running_machine *machine, const UINT32 *data, int n
 			if (log_fifo)
 				log_fifo_command(data, numwords, "");
 			zeus_objdata = data[1];
-			zeus_draw_model(machine, data[2], log_fifo);
+			zeus_draw_model(data[2], log_fifo);
 			break;
 
 		default:
@@ -960,7 +959,7 @@ static int zeus_fifo_process(running_machine *machine, const UINT32 *data, int n
  *
  *************************************/
 
-static void zeus_draw_model(running_machine *machine, UINT32 texdata, int logit)
+static void zeus_draw_model(UINT32 texdata, int logit)
 {
 	UINT32 databuffer[32];
 	int databufcount = 0;
@@ -1019,7 +1018,7 @@ static void zeus_draw_model(running_machine *machine, UINT32 texdata, int logit)
 					case 0x17:	/* mk4 */
 						if (logit)
 							logerror("reg16");
-						zeus_register16_w(machine, (databuffer[0] >> 16) & 0x7f, databuffer[0], logit);
+						zeus_register16_w((databuffer[0] >> 16) & 0x7f, databuffer[0], logit);
 						if (((databuffer[0] >> 16) & 0x7f) == 0x06)
 							texdata = (texdata & 0xffff) | (zeusbase[0x06] << 16);
 						break;
@@ -1027,14 +1026,14 @@ static void zeus_draw_model(running_machine *machine, UINT32 texdata, int logit)
 					case 0x19:	/* invasn */
 						if (logit)
 							logerror("reg32");
-						zeus_register32_w(machine, (databuffer[0] >> 16) & 0x7f, databuffer[1], logit);
+						zeus_register32_w((databuffer[0] >> 16) & 0x7f, databuffer[1], logit);
 						if (((databuffer[0] >> 16) & 0x7f) == 0x06)
 							texdata = (texdata & 0xffff) | (zeusbase[0x06] << 16);
 						break;
 
 					case 0x25:	/* mk4 */
 					case 0x30:	/* invasn */
-						zeus_draw_quad(machine, databuffer, texdata, logit);
+						zeus_draw_quad(databuffer, texdata, logit);
 						break;
 
 					default:
@@ -1058,7 +1057,7 @@ static void zeus_draw_model(running_machine *machine, UINT32 texdata, int logit)
  *
  *************************************/
 
-static void zeus_draw_quad(running_machine *machine, const UINT32 *databuffer, UINT32 texdata, int logit)
+static void zeus_draw_quad(const UINT32 *databuffer, UINT32 texdata, int logit)
 {
 	poly_draw_scanline_func callback;
 	poly_extra_data *extra;
@@ -1100,7 +1099,7 @@ if (
 	{
 		if (logit)
 			logerror("quad (culled %08X)\n", rotnormal[2]);
-//      if (input_code_pressed(machine, KEYCODE_COMMA))
+//      if (input_code_pressed(KEYCODE_COMMA))
 //          return;
 	}
 
@@ -1113,13 +1112,13 @@ if (
 	val2 = (texdata >> 16) & 0x3ff;
 	texwshift = (val2 >> 6) & 7;
 
-//if (input_code_pressed(machine, KEYCODE_Z) && (val2 & 0x01)) return;
-//if (input_code_pressed(machine, KEYCODE_X) && (val2 & 0x02)) return;
-//if (input_code_pressed(machine, KEYCODE_C) && (val2 & 0x04)) return;
-//if (input_code_pressed(machine, KEYCODE_V) && (val2 & 0x08)) return;
-//if (input_code_pressed(machine, KEYCODE_B) && (val2 & 0x10)) return;
-//if (input_code_pressed(machine, KEYCODE_N) && (val2 & 0x20)) return;
-//if (input_code_pressed(machine, KEYCODE_M) && (val2 & 0x200)) return;
+//if (input_code_pressed(KEYCODE_Z) && (val2 & 0x01)) return;
+//if (input_code_pressed(KEYCODE_X) && (val2 & 0x02)) return;
+//if (input_code_pressed(KEYCODE_C) && (val2 & 0x04)) return;
+//if (input_code_pressed(KEYCODE_V) && (val2 & 0x08)) return;
+//if (input_code_pressed(KEYCODE_B) && (val2 & 0x10)) return;
+//if (input_code_pressed(KEYCODE_N) && (val2 & 0x20)) return;
+//if (input_code_pressed(KEYCODE_M) && (val2 & 0x200)) return;
 
 	uscale = (8 >> ((zeusbase[0x04] >> 4) & 3)) * 0.125f * 256.0f;
 	vscale = (8 >> ((zeusbase[0x04] >> 6) & 3)) * 0.125f * 256.0f;
@@ -1203,7 +1202,7 @@ if (
 			clipvert[i].y += 0.0005f;
 	}
 
-	extra = (poly_extra_data *)poly_get_extra_data(poly);
+	extra = poly_get_extra_data(poly);
 	extra->solidcolor = zeusbase[0x00] & 0x7fff;
 	extra->zoffset = zeusbase[0x7e] >> 16;
 	extra->alpha = zeusbase[0x4e];
@@ -1225,7 +1224,7 @@ if (
 
 static void render_poly_4bit(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	const poly_extra_data *extra = extradata;
 	INT32 curz = extent->param[0].start;
 	INT32 curu = extent->param[1].start;
 	INT32 curv = extent->param[2].start;
@@ -1282,7 +1281,7 @@ static void render_poly_4bit(void *dest, INT32 scanline, const poly_extent *exte
 
 static void render_poly_8bit(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	const poly_extra_data *extra = extradata;
 	INT32 curz = extent->param[0].start;
 	INT32 curu = extent->param[1].start;
 	INT32 curv = extent->param[2].start;
@@ -1339,7 +1338,7 @@ static void render_poly_8bit(void *dest, INT32 scanline, const poly_extent *exte
 
 static void render_poly_shade(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	const poly_extra_data *extra = extradata;
 	int x;
 
 	for (x = extent->startx; x < extent->stopx; x++)
@@ -1366,7 +1365,7 @@ static void render_poly_shade(void *dest, INT32 scanline, const poly_extent *ext
 
 static void render_poly_solid(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	const poly_extra_data *extra = extradata;
 	UINT16 color = extra->solidcolor;
 	INT32 curz = (INT32)(extent->param[0].start);
 	INT32 curv = extent->param[2].start;
@@ -1392,7 +1391,7 @@ static void render_poly_solid(void *dest, INT32 scanline, const poly_extent *ext
 
 static void render_poly_solid_fixedz(void *dest, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	const poly_extra_data *extra = extradata;
 	UINT16 color = extra->solidcolor;
 	UINT16 depth = extra->zoffset;
 	int x;
@@ -1429,7 +1428,7 @@ static void log_waveram(UINT32 length_and_base)
 	} recent_entries[100];
 
 	UINT32 numoctets = (length_and_base >> 24) + 1;
-	const UINT32 *ptr = (const UINT32 *)waveram0_ptr_from_block_addr(length_and_base);
+	const UINT32 *ptr = waveram0_ptr_from_block_addr(length_and_base);
 	UINT32 checksum = length_and_base;
 	int foundit = FALSE;
 	int i;

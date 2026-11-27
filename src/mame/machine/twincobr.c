@@ -4,6 +4,7 @@
  ****************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/m68000/m68000.h"
 #include "cpu/tms32010/tms32010.h"
 #include "twincobr.h"
@@ -34,7 +35,7 @@ INTERRUPT_GEN( twincobr_interrupt )
 {
 	if (twincobr_intenable) {
 		twincobr_intenable = 0;
-		cpu_set_input_line(device, M68K_IRQ_4, HOLD_LINE);
+		cpunum_set_input_line(machine, 0, MC68000_IRQ_4, HOLD_LINE);
 	}
 }
 
@@ -42,7 +43,7 @@ INTERRUPT_GEN( wardner_interrupt )
 {
 	if (twincobr_intenable) {
 		twincobr_intenable = 0;
-		cpu_set_input_line(device, 0, HOLD_LINE);
+		cpunum_set_input_line(machine, 0, 0, HOLD_LINE);
 	}
 }
 
@@ -60,42 +61,39 @@ WRITE16_HANDLER( twincobr_dsp_addrsel_w )
 	main_ram_seg = ((data & 0xe000) << 3);
 	dsp_addr_w   = ((data & 0x1fff) << 1);
 
-	LOG(("DSP PC:%04x IO write %04x (%08x) at port 0\n",cpu_get_previouspc(space->cpu),data,main_ram_seg + dsp_addr_w));
+	LOG(("DSP PC:%04x IO write %04x (%08x) at port 0\n",activecpu_get_previouspc(),data,main_ram_seg + dsp_addr_w));
 }
 
 READ16_HANDLER( twincobr_dsp_r )
 {
 	/* DSP can read data from main CPU RAM via DSP IO port 1 */
 
-	const address_space *mainspace;
 	UINT16 input_data = 0;
 	switch (main_ram_seg) {
 		case 0x30000:
 		case 0x40000:
-		case 0x50000:	mainspace = cputag_get_address_space(space->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-						input_data = memory_read_word(mainspace, main_ram_seg + dsp_addr_w);
-						break;
-		default:		logerror("DSP PC:%04x Warning !!! IO reading from %08x (port 1)\n",cpu_get_previouspc(space->cpu),main_ram_seg + dsp_addr_w); break;
+		case 0x50000:	cpuintrf_push_context(0);
+						input_data = program_read_word(main_ram_seg + dsp_addr_w);
+						cpuintrf_pop_context(); break;
+		default:		logerror("DSP PC:%04x Warning !!! IO reading from %08x (port 1)\n",activecpu_get_previouspc(),main_ram_seg + dsp_addr_w); break;
 	}
-	LOG(("DSP PC:%04x IO read %04x at %08x (port 1)\n",cpu_get_previouspc(space->cpu),input_data,main_ram_seg + dsp_addr_w));
+	LOG(("DSP PC:%04x IO read %04x at %08x (port 1)\n",activecpu_get_previouspc(),input_data,main_ram_seg + dsp_addr_w));
 	return input_data;
 }
 
 WRITE16_HANDLER( twincobr_dsp_w )
 {
-	const address_space *mainspace;
-
 	/* Data written to main CPU RAM via DSP IO port 1 */
 	dsp_execute = 0;
 	switch (main_ram_seg) {
 		case 0x30000:	if ((dsp_addr_w < 3) && (data == 0)) dsp_execute = 1;
 		case 0x40000:
-		case 0x50000:	mainspace = cputag_get_address_space(space->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-						memory_write_word(mainspace, main_ram_seg + dsp_addr_w, data);
-						break;
-		default:		logerror("DSP PC:%04x Warning !!! IO writing to %08x (port 1)\n",cpu_get_previouspc(space->cpu),main_ram_seg + dsp_addr_w); break;
+		case 0x50000:	cpuintrf_push_context(0);
+						program_write_word(main_ram_seg + dsp_addr_w, data);
+						cpuintrf_pop_context(); break;
+		default:		logerror("DSP PC:%04x Warning !!! IO writing to %08x (port 1)\n",activecpu_get_previouspc(),main_ram_seg + dsp_addr_w); break;
 	}
-	LOG(("DSP PC:%04x IO write %04x at %08x (port 1)\n",cpu_get_previouspc(space->cpu),data,main_ram_seg + dsp_addr_w));
+	LOG(("DSP PC:%04x IO write %04x at %08x (port 1)\n",activecpu_get_previouspc(),data,main_ram_seg + dsp_addr_w));
 }
 
 WRITE16_HANDLER( wardner_dsp_addrsel_w )
@@ -110,44 +108,41 @@ WRITE16_HANDLER( wardner_dsp_addrsel_w )
 
 	if (main_ram_seg == 0x6000) main_ram_seg = 0x7000;
 
-	LOG(("DSP PC:%04x IO write %04x (%08x) at port 0\n",cpu_get_previouspc(space->cpu),data,main_ram_seg + dsp_addr_w));
+	LOG(("DSP PC:%04x IO write %04x (%08x) at port 0\n",activecpu_get_previouspc(),data,main_ram_seg + dsp_addr_w));
 }
 
 READ16_HANDLER( wardner_dsp_r )
 {
 	/* DSP can read data from main CPU RAM via DSP IO port 1 */
 
-	const address_space *mainspace;
 	UINT16 input_data = 0;
 	switch (main_ram_seg) {
 		case 0x7000:
 		case 0x8000:
-		case 0xa000:	mainspace = cputag_get_address_space(space->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-						input_data =  memory_read_byte(mainspace, main_ram_seg + (dsp_addr_w + 0))
-								   | (memory_read_byte(mainspace, main_ram_seg + (dsp_addr_w + 1)) << 8);
-						break;
-		default:		logerror("DSP PC:%04x Warning !!! IO reading from %08x (port 1)\n",cpu_get_previouspc(space->cpu),main_ram_seg + dsp_addr_w); break;
+		case 0xa000:	cpuintrf_push_context(0);
+						input_data =  program_read_byte(main_ram_seg + (dsp_addr_w + 0))
+								   | (program_read_byte(main_ram_seg + (dsp_addr_w + 1)) << 8);
+						cpuintrf_pop_context(); break;
+		default:		logerror("DSP PC:%04x Warning !!! IO reading from %08x (port 1)\n",activecpu_get_previouspc(),main_ram_seg + dsp_addr_w); break;
 	}
-	LOG(("DSP PC:%04x IO read %04x at %08x (port 1)\n",cpu_get_previouspc(space->cpu),input_data,main_ram_seg + dsp_addr_w));
+	LOG(("DSP PC:%04x IO read %04x at %08x (port 1)\n",activecpu_get_previouspc(),input_data,main_ram_seg + dsp_addr_w));
 	return input_data;
 }
 
 WRITE16_HANDLER( wardner_dsp_w )
 {
-	const address_space *mainspace;
-
 	/* Data written to main CPU RAM via DSP IO port 1 */
 	dsp_execute = 0;
 	switch (main_ram_seg) {
 		case 0x7000:	if ((dsp_addr_w < 3) && (data == 0)) dsp_execute = 1;
 		case 0x8000:
-		case 0xa000:	mainspace = cputag_get_address_space(space->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-						memory_write_byte(mainspace, main_ram_seg + (dsp_addr_w + 0), (data & 0xff));
-						memory_write_byte(mainspace, main_ram_seg + (dsp_addr_w + 1), ((data >> 8) & 0xff));
-						break;
-		default:		logerror("DSP PC:%04x Warning !!! IO writing to %08x (port 1)\n",cpu_get_previouspc(space->cpu),main_ram_seg + dsp_addr_w); break;
+		case 0xa000:	cpuintrf_push_context(0);
+						program_write_byte(main_ram_seg + (dsp_addr_w + 0), (data & 0xff));
+						program_write_byte(main_ram_seg + (dsp_addr_w + 1), ((data >> 8) & 0xff));
+						cpuintrf_pop_context(); break;
+		default:		logerror("DSP PC:%04x Warning !!! IO writing to %08x (port 1)\n",activecpu_get_previouspc(),main_ram_seg + dsp_addr_w); break;
 	}
-	LOG(("DSP PC:%04x IO write %04x at %08x (port 1)\n",cpu_get_previouspc(space->cpu),data,main_ram_seg + dsp_addr_w));
+	LOG(("DSP PC:%04x IO write %04x at %08x (port 1)\n",activecpu_get_previouspc(),data,main_ram_seg + dsp_addr_w));
 }
 
 WRITE16_HANDLER( twincobr_dsp_bio_w )
@@ -157,14 +152,14 @@ WRITE16_HANDLER( twincobr_dsp_bio_w )
 	/*              Actually only DSP data bit 15 controls this */
 	/* data 0x0000  means set DSP BIO line active and disable */
 	/*              communication to main processor*/
-	LOG(("DSP PC:%04x IO write %04x at port 3\n",cpu_get_previouspc(space->cpu),data));
+	LOG(("DSP PC:%04x IO write %04x at port 3\n",activecpu_get_previouspc(),data));
 	if (data & 0x8000) {
 		twincobr_dsp_BIO = CLEAR_LINE;
 	}
 	if (data == 0) {
 		if (dsp_execute) {
 			LOG(("Turning the main CPU on\n"));
-			cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_HALT, CLEAR_LINE);
+			cpunum_set_input_line(machine, 0, INPUT_LINE_HALT, CLEAR_LINE);
 			dsp_execute = 0;
 		}
 		twincobr_dsp_BIO = ASSERT_LINE;
@@ -178,7 +173,7 @@ READ16_HANDLER( fsharkbt_dsp_r )
 	/* Port is read three times during startup. First and last data */
 	/*   read must equal, but second data read must be different */
 	fsharkbt_8741 += 1;
-	LOG(("DSP PC:%04x IO read %04x from 8741 MCU (port 2)\n",cpu_get_previouspc(space->cpu),(fsharkbt_8741 & 0x08)));
+	LOG(("DSP PC:%04x IO read %04x from 8741 MCU (port 2)\n",activecpu_get_previouspc(),(fsharkbt_8741 & 0x08)));
 	return (fsharkbt_8741 & 1);
 }
 
@@ -186,7 +181,7 @@ WRITE16_HANDLER( fsharkbt_dsp_w )
 {
 	/* Flying Shark bootleg DSP writes data to an extra MCU (8741) at IO port 2 */
 #if 0
-	logerror("DSP PC:%04x IO write from DSP RAM:%04x to 8741 MCU (port 2)\n",cpu_get_previouspc(space->cpu),fsharkbt_8741);
+	logerror("DSP PC:%04x IO write from DSP RAM:%04x to 8741 MCU (port 2)\n",activecpu_get_previouspc(),fsharkbt_8741);
 #endif
 }
 
@@ -196,31 +191,31 @@ READ16_HANDLER ( twincobr_BIO_r )
 }
 
 
-static void twincobr_dsp(running_machine *machine, int enable)
+static void twincobr_dsp(int enable)
 {
 	twincobr_dsp_on = enable;
 	if (enable) {
 		LOG(("Turning DSP on and main CPU off\n"));
-		cputag_set_input_line(machine, "dsp", INPUT_LINE_HALT, CLEAR_LINE);
-		cputag_set_input_line(machine, "dsp", 0, ASSERT_LINE); /* TMS32010 INT */
-		cputag_set_input_line(machine, "maincpu", INPUT_LINE_HALT, ASSERT_LINE);
+		cpunum_set_input_line(Machine, 2, INPUT_LINE_HALT, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 2, 0, ASSERT_LINE); /* TMS32010 INT */
+		cpunum_set_input_line(Machine, 0, INPUT_LINE_HALT, ASSERT_LINE);
 	}
 	else {
 		LOG(("Turning DSP off\n"));
-		cputag_set_input_line(machine, "dsp", 0, CLEAR_LINE); /* TMS32010 INT */
-		cputag_set_input_line(machine, "dsp", INPUT_LINE_HALT, ASSERT_LINE);
+		cpunum_set_input_line(Machine, 2, 0, CLEAR_LINE); /* TMS32010 INT */
+		cpunum_set_input_line(Machine, 2, INPUT_LINE_HALT, ASSERT_LINE);
 	}
 }
 
 static STATE_POSTLOAD( twincobr_restore_dsp )
 {
-	twincobr_dsp(machine, twincobr_dsp_on);
+	twincobr_dsp(twincobr_dsp_on);
 }
 
 
-static void toaplan0_control_w(running_machine *machine, int offset, int data)
+static void toaplan0_control_w(int offset, int data)
 {
-	LOG(("%s:Writing %08x to %08x.\n",cpuexec_describe_context(machine),data,toaplan_port_type[toaplan_main_cpu] - offset));
+	LOG(("CPU0:%08x  Writing %08x to %08x.\n",activecpu_get_pc(),data,toaplan_port_type[toaplan_main_cpu] - offset));
 
 	if (toaplan_main_cpu == 1) {
 		if (data == 0x0c) { data = 0x1c; wardner_sprite_hack=0; }	/* Z80 ? */
@@ -230,14 +225,14 @@ static void toaplan0_control_w(running_machine *machine, int offset, int data)
 	switch (data) {
 		case 0x0004: twincobr_intenable = 0; break;
 		case 0x0005: twincobr_intenable = 1; break;
-		case 0x0006: twincobr_flipscreen(machine, 0); break;
-		case 0x0007: twincobr_flipscreen(machine, 1); break;
+		case 0x0006: twincobr_flipscreen(0); break;
+		case 0x0007: twincobr_flipscreen(1); break;
 		case 0x0008: twincobr_bg_ram_bank = 0x0000; break;
 		case 0x0009: twincobr_bg_ram_bank = 0x1000; break;
 		case 0x000a: twincobr_fg_rom_bank = 0x0000; break;
 		case 0x000b: twincobr_fg_rom_bank = 0x1000; break;
-		case 0x000c: twincobr_dsp(machine, 1); break;	 /* Enable the INT line to the DSP */
-		case 0x000d: twincobr_dsp(machine, 0); break;	 /* Inhibit the INT line to the DSP */
+		case 0x000c: twincobr_dsp(1); break;	 /* Enable the INT line to the DSP */
+		case 0x000d: twincobr_dsp(0); break;	 /* Inhibit the INT line to the DSP */
 		case 0x000e: twincobr_display(0); break; /* Turn display off */
 		case 0x000f: twincobr_display(1); break; /* Turn display on */
 	}
@@ -247,13 +242,13 @@ WRITE16_HANDLER( twincobr_control_w )
 {
 	if (ACCESSING_BITS_0_7)
 	{
-		toaplan0_control_w(space->machine, offset, data & 0xff);
+		toaplan0_control_w(offset, data & 0xff);
 	}
 }
 
 WRITE8_HANDLER( wardner_control_w )
 {
-	toaplan0_control_w(space->machine, offset, data);
+	toaplan0_control_w(offset, data);
 }
 
 
@@ -271,10 +266,10 @@ WRITE16_HANDLER( twincobr_sharedram_w )
 }
 
 
-static void toaplan0_coin_dsp_w(const address_space *space, int offset, int data)
+static void toaplan0_coin_dsp_w(int offset, int data)
 {
 	if (data > 1)
-		LOG(("%s:Writing %08x to %08x.\n",cpuexec_describe_context(space->machine),data,toaplan_port_type[toaplan_main_cpu] - offset));
+		LOG(("CPU0:%08x  Writing %08x to %08x.\n",activecpu_get_pc(),data,toaplan_port_type[toaplan_main_cpu] - offset));
 	switch (data) {
 		case 0x08: coin_counter_w(0,0); break;
 		case 0x09: coin_counter_w(0,1); break;
@@ -287,14 +282,14 @@ static void toaplan0_coin_dsp_w(const address_space *space, int offset, int data
 		/****** The following apply to Flying Shark/Wardner only ******/
 		case 0x00:	/* This means assert the INT line to the DSP */
 					LOG(("Turning DSP on and main CPU off\n"));
-					cputag_set_input_line(space->machine, "dsp", INPUT_LINE_HALT, CLEAR_LINE);
-					cputag_set_input_line(space->machine, "dsp", 0, ASSERT_LINE); /* TMS32010 INT */
-					cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_HALT, ASSERT_LINE);
+					cpunum_set_input_line(Machine, 2, INPUT_LINE_HALT, CLEAR_LINE);
+					cpunum_set_input_line(Machine, 2, 0, ASSERT_LINE); /* TMS32010 INT */
+					cpunum_set_input_line(Machine, 0, INPUT_LINE_HALT, ASSERT_LINE);
 					break;
 		case 0x01:	/* This means inhibit the INT line to the DSP */
 					LOG(("Turning DSP off\n"));
-					cputag_set_input_line(space->machine, "dsp", 0, CLEAR_LINE); /* TMS32010 INT */
-					cputag_set_input_line(space->machine, "dsp", INPUT_LINE_HALT, ASSERT_LINE);
+					cpunum_set_input_line(Machine, 2, 0, CLEAR_LINE); /* TMS32010 INT */
+					cpunum_set_input_line(Machine, 2, INPUT_LINE_HALT, ASSERT_LINE);
 					break;
 	}
 }
@@ -304,18 +299,18 @@ WRITE16_HANDLER( fshark_coin_dsp_w )
 {
 	if (ACCESSING_BITS_0_7)
 	{
-		toaplan0_coin_dsp_w(space, offset, data & 0xff);
+		toaplan0_coin_dsp_w(offset, data & 0xff);
 	}
 }
 
 WRITE8_HANDLER( twincobr_coin_w )
 {
-	toaplan0_coin_dsp_w(space, offset, data);
+	toaplan0_coin_dsp_w(offset, data);
 }
 
 WRITE8_HANDLER( wardner_coin_dsp_w )
 {
-	toaplan0_coin_dsp_w(space, offset, data);
+	toaplan0_coin_dsp_w(offset, data);
 }
 
 
@@ -332,14 +327,14 @@ MACHINE_RESET( twincobr )
 }
 void twincobr_driver_savestate(running_machine *machine)
 {
-	state_save_register_global(machine, toaplan_main_cpu);
-	state_save_register_global(machine, twincobr_intenable);
-	state_save_register_global(machine, twincobr_dsp_on);
-	state_save_register_global(machine, dsp_addr_w);
-	state_save_register_global(machine, main_ram_seg);
-	state_save_register_global(machine, twincobr_dsp_BIO);
-	state_save_register_global(machine, dsp_execute);
-	state_save_register_global(machine, fsharkbt_8741);
+	state_save_register_global(toaplan_main_cpu);
+	state_save_register_global(twincobr_intenable);
+	state_save_register_global(twincobr_dsp_on);
+	state_save_register_global(dsp_addr_w);
+	state_save_register_global(main_ram_seg);
+	state_save_register_global(twincobr_dsp_BIO);
+	state_save_register_global(dsp_execute);
+	state_save_register_global(fsharkbt_8741);
 	state_save_register_postload(machine, twincobr_restore_dsp, NULL);
 }
 
@@ -356,14 +351,14 @@ MACHINE_RESET( wardner )
 }
 void wardner_driver_savestate(running_machine *machine)
 {
-	state_save_register_global(machine, toaplan_main_cpu);
-	state_save_register_global(machine, twincobr_intenable);
-	state_save_register_global(machine, twincobr_dsp_on);
-	state_save_register_global(machine, dsp_addr_w);
-	state_save_register_global(machine, main_ram_seg);
-	state_save_register_global(machine, twincobr_dsp_BIO);
-	state_save_register_global(machine, dsp_execute);
-	state_save_register_global(machine, wardner_membank);
+	state_save_register_global(toaplan_main_cpu);
+	state_save_register_global(twincobr_intenable);
+	state_save_register_global(twincobr_dsp_on);
+	state_save_register_global(dsp_addr_w);
+	state_save_register_global(main_ram_seg);
+	state_save_register_global(twincobr_dsp_BIO);
+	state_save_register_global(dsp_execute);
+	state_save_register_global(wardner_membank);
 	state_save_register_postload(machine, wardner_restore_bank, NULL);	/* Restore the Main CPU bank */
 	state_save_register_postload(machine, twincobr_restore_dsp, NULL);
 }

@@ -5,7 +5,6 @@ Namco System 1 Video Hardware
 *******************************************************************/
 
 #include "driver.h"
-#include "includes/namcos1.h"
 
 
 /*
@@ -34,6 +33,7 @@ static UINT8 *namcos1_videoram;
 
   so there is just 3x0x2000 RAM, plus the CUS116 internal registers.
 */
+extern UINT8 *namcos1_paletteram;
 static UINT8 namcos1_cus116[0x10];
 
 /*
@@ -51,8 +51,6 @@ static UINT8 namcos1_playfield_control[0x20];
 static tilemap *bg_tilemap[6];
 static UINT8 *tilemap_maskdata;
 static int copy_sprites;
-
-static UINT8 drawmode_table[16];
 
 
 
@@ -102,19 +100,19 @@ VIDEO_START( namcos1 )
 {
 	int i;
 
-	tilemap_maskdata = (UINT8 *)memory_region(machine, "gfx1");
+	tilemap_maskdata = (UINT8 *)memory_region(REGION_GFX1);
 
 	/* allocate videoram */
-	namcos1_videoram = auto_alloc_array(machine, UINT8, 0x8000);
-	namcos1_spriteram = auto_alloc_array(machine, UINT8, 0x1000);
+	namcos1_videoram = auto_malloc(0x8000);
+	namcos1_spriteram = auto_malloc(0x1000);
 
 	/* initialize playfields */
-	bg_tilemap[0] = tilemap_create(machine, bg_get_info0,tilemap_scan_rows,8,8,64,64);
-	bg_tilemap[1] = tilemap_create(machine, bg_get_info1,tilemap_scan_rows,8,8,64,64);
-	bg_tilemap[2] = tilemap_create(machine, bg_get_info2,tilemap_scan_rows,8,8,64,64);
-	bg_tilemap[3] = tilemap_create(machine, bg_get_info3,tilemap_scan_rows,8,8,64,32);
-	bg_tilemap[4] = tilemap_create(machine, fg_get_info4,tilemap_scan_rows,8,8,36,28);
-	bg_tilemap[5] = tilemap_create(machine, fg_get_info5,tilemap_scan_rows,8,8,36,28);
+	bg_tilemap[0] = tilemap_create(bg_get_info0,tilemap_scan_rows,8,8,64,64);
+	bg_tilemap[1] = tilemap_create(bg_get_info1,tilemap_scan_rows,8,8,64,64);
+	bg_tilemap[2] = tilemap_create(bg_get_info2,tilemap_scan_rows,8,8,64,64);
+	bg_tilemap[3] = tilemap_create(bg_get_info3,tilemap_scan_rows,8,8,64,32);
+	bg_tilemap[4] = tilemap_create(fg_get_info4,tilemap_scan_rows,8,8,36,28);
+	bg_tilemap[5] = tilemap_create(fg_get_info5,tilemap_scan_rows,8,8,36,28);
 
 	tilemap_set_scrolldx(bg_tilemap[4],73,512-73);
 	tilemap_set_scrolldx(bg_tilemap[5],73,512-73);
@@ -122,15 +120,14 @@ VIDEO_START( namcos1 )
 	tilemap_set_scrolldy(bg_tilemap[5],0x10,0x110);
 
 	/* register videoram to the save state system (post-allocation) */
-	state_save_register_global_pointer(machine, namcos1_videoram, 0x8000);
-	state_save_register_global_array(machine, namcos1_cus116);
-	state_save_register_global_pointer(machine, namcos1_spriteram, 0x1000);
-	state_save_register_global_array(machine, namcos1_playfield_control);
+	state_save_register_global_pointer(namcos1_videoram, 0x8000);
+	state_save_register_global_array(namcos1_cus116);
+	state_save_register_global_pointer(namcos1_spriteram, 0x1000);
+	state_save_register_global_array(namcos1_playfield_control);
 
 	/* set table for sprite color == 0x7f */
-	for (i = 0;i < 15;i++)
-		drawmode_table[i] = DRAWMODE_SHADOW;
-	drawmode_table[15] = DRAWMODE_NONE;
+	for (i = 0;i <= 15;i++)
+		gfx_drawmode_table[i] = DRAWMODE_SHADOW;
 
 	/* clear paletteram */
 	memset(namcos1_paletteram, 0, 0x8000);
@@ -199,7 +196,7 @@ WRITE8_HANDLER( namcos1_paletteram_w )
 		r = namcos1_paletteram[offset];
 		g = namcos1_paletteram[offset + 0x0800];
 		b = namcos1_paletteram[offset + 0x1000];
-		palette_set_color(space->machine,color,MAKE_RGB(r,g,b));
+		palette_set_color(machine,color,MAKE_RGB(r,g,b));
 	}
 	else
 	{
@@ -281,6 +278,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	const UINT8 *source = &spriteram[0x0800-0x20];	/* the last is NOT a sprite */
 	const UINT8 *finish = &spriteram[0];
 	gfx_element *gfx = machine->gfx[1];
+	gfx_element mygfx = *gfx;
 
 	int sprite_xoffs = spriteram[0x07f5] + ((spriteram[0x07f4] & 1) << 8);
 	int sprite_yoffs = spriteram[0x07f7];
@@ -310,7 +308,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		sx += sprite_xoffs;
 		sy -= sprite_yoffs;
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = -sx - sizex;
 			sy = -sy - sizey;
@@ -320,25 +318,18 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 		sy++;	/* sprites are buffered and delayed by one scanline */
 
-		gfx_element_set_source_clip(gfx, tx, sizex, ty, sizey);
-		if (color != 0x7f)
-			pdrawgfx_transpen( bitmap, cliprect, gfx,
-					sprite,
-					color,
-					flipx,flipy,
-					sx & 0x1ff,
-					((sy + 16) & 0xff) - 16,
-					machine->priority_bitmap, pri_mask,
-					0xf);
-		else
-			pdrawgfx_transtable( bitmap, cliprect, gfx,
-					sprite,
-					color,
-					flipx,flipy,
-					sx & 0x1ff,
-					((sy + 16) & 0xff) - 16,
-					machine->priority_bitmap, pri_mask,
-					drawmode_table, machine->shadow_table);
+		/* change GfxElement parameters to draw only the needed part of the 32x32 tile */
+		mygfx.width = sizex;
+		mygfx.height = sizey;
+		mygfx.gfxdata = gfx->gfxdata + tx + ty * gfx->line_modulo;
+
+		pdrawgfx( bitmap, &mygfx,
+				sprite,
+				color,
+				flipx,flipy,
+				sx & 0x1ff,
+				((sy + 16) & 0xff) - 16,
+				cliprect,(color != 0x7f) ? TRANSPARENCY_PEN : TRANSPARENCY_PEN_TABLE,0xf, pri_mask);
 
 		source -= 0x10;
 	}
@@ -352,13 +343,13 @@ VIDEO_UPDATE( namcos1 )
 	rectangle new_clip = *cliprect;
 
 	/* flip screen is embedded in the sprite control registers */
-	/* can't use flip_screen_set(screen->machine, ) because the visible area is asymmetrical */
-	flip_screen_set_no_update(screen->machine, spriteram[0x07f6] & 1);
-	tilemap_set_flip_all(screen->machine,flip_screen_get(screen->machine) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	/* can't use flip_screen_set() because the visible area is asymmetrical */
+	flip_screen_set_no_update(spriteram[0x07f6] & 1);
+	tilemap_set_flip(ALL_TILEMAPS,flip_screen_get() ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
 
 	/* background color */
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	/* berabohm uses asymmetrical visibility windows to iris on the character */
 	i = ((namcos1_cus116[0] << 8) | namcos1_cus116[1]) - 1;			// min x
@@ -386,7 +377,7 @@ VIDEO_UPDATE( namcos1 )
 		scrollx = ( namcos1_playfield_control[j+1] + (namcos1_playfield_control[j+0]<<8) ) - disp_x[i];
 		scrolly = ( namcos1_playfield_control[j+3] + (namcos1_playfield_control[j+2]<<8) ) + 8;
 
-		if (flip_screen_get(screen->machine))
+		if (flip_screen_get())
 		{
 			scrollx = -scrollx;
 			scrolly = -scrolly;
@@ -397,7 +388,7 @@ VIDEO_UPDATE( namcos1 )
 	}
 
 
-	bitmap_fill(screen->machine->priority_bitmap, &new_clip, 0);
+	fillbitmap(priority_bitmap, 0, &new_clip);
 
 	/* bit 0-2 priority */
 	/* bit 3   disable  */

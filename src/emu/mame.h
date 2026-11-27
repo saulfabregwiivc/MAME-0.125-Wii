@@ -17,14 +17,12 @@
 #include "crsshair.h"
 #include "restrack.h"
 #include "options.h"
-#include "inptport.h"
-#include "cpuintrf.h"
 #include <stdarg.h>
 
 #ifdef MESS
 #include "image.h"
-#include "uimess.h"
 #endif /* MESS */
+
 
 
 /***************************************************************************
@@ -32,45 +30,29 @@
 ***************************************************************************/
 
 /* return values from run_game */
-enum
-{
-	MAMERR_NONE				= 0,	/* no error */
-	MAMERR_FAILED_VALIDITY	= 1,	/* failed validity checks */
-	MAMERR_MISSING_FILES	= 2,	/* missing files */
-	MAMERR_FATALERROR		= 3,	/* some other fatal error */
-	MAMERR_DEVICE			= 4,	/* device initialization error (MESS-specific) */
-	MAMERR_NO_SUCH_GAME		= 5,	/* game was specified but doesn't exist */
-	MAMERR_INVALID_CONFIG	= 6,	/* some sort of error in configuration */
-	MAMERR_IDENT_NONROMS	= 7,	/* identified all non-ROM files */
-	MAMERR_IDENT_PARTIAL	= 8,	/* identified some files but not all */
-	MAMERR_IDENT_NONE		= 9		/* identified no files */
-};
+#define MAMERR_NONE				0		/* no error */
+#define MAMERR_FAILED_VALIDITY	1		/* failed validity checks */
+#define MAMERR_MISSING_FILES	2		/* missing files */
+#define MAMERR_FATALERROR		3		/* some other fatal error */
+#define MAMERR_DEVICE			4		/* device initialization error (MESS-specific) */
+#define MAMERR_NO_SUCH_GAME		5		/* game was specified but doesn't exist */
+#define MAMERR_INVALID_CONFIG	6		/* some sort of error in configuration */
+#define MAMERR_IDENT_NONROMS	7		/* identified all non-ROM files */
+#define MAMERR_IDENT_PARTIAL	8		/* identified some files but not all */
+#define MAMERR_IDENT_NONE		9		/* identified no files */
 
 
 /* program phases */
-enum
-{
-	MAME_PHASE_PREINIT,
-	MAME_PHASE_INIT,
-	MAME_PHASE_RESET,
-	MAME_PHASE_RUNNING,
-	MAME_PHASE_EXIT
-};
-
-
-/* debug flags */
-#define DEBUG_FLAG_ENABLED		0x00000001		/* debugging is enabled */
-#define DEBUG_FLAG_CALL_HOOK	0x00000002		/* CPU cores must call instruction hook */
-#define DEBUG_FLAG_WPR_PROGRAM	0x00000010		/* watchpoints are enabled for PROGRAM memory reads */
-#define DEBUG_FLAG_WPR_DATA		0x00000020		/* watchpoints are enabled for DATA memory reads */
-#define DEBUG_FLAG_WPR_IO		0x00000040		/* watchpoints are enabled for IO memory reads */
-#define DEBUG_FLAG_WPW_PROGRAM	0x00000100		/* watchpoints are enabled for PROGRAM memory writes */
-#define DEBUG_FLAG_WPW_DATA		0x00000200		/* watchpoints are enabled for DATA memory writes */
-#define DEBUG_FLAG_WPW_IO		0x00000400		/* watchpoints are enabled for IO memory writes */
+#define MAME_PHASE_PREINIT		0
+#define MAME_PHASE_INIT			1
+#define MAME_PHASE_RESET		2
+#define MAME_PHASE_RUNNING		3
+#define MAME_PHASE_EXIT			4
 
 
 /* maxima */
 #define MAX_GFX_ELEMENTS		32
+#define MAX_MEMORY_REGIONS		32
 
 
 /* MESS vs. MAME abstractions */
@@ -113,6 +95,63 @@ enum _output_channel
 typedef enum _output_channel output_channel;
 
 
+/* memory region types */
+enum
+{
+	REGION_INVALID = 0x80,
+	REGION_CPU1,
+	REGION_CPU2,
+	REGION_CPU3,
+	REGION_CPU4,
+	REGION_CPU5,
+	REGION_CPU6,
+	REGION_CPU7,
+	REGION_CPU8,
+	REGION_GFX1,
+	REGION_GFX2,
+	REGION_GFX3,
+	REGION_GFX4,
+	REGION_GFX5,
+	REGION_GFX6,
+	REGION_GFX7,
+	REGION_GFX8,
+	REGION_PROMS,
+	REGION_SOUND1,
+	REGION_SOUND2,
+	REGION_SOUND3,
+	REGION_SOUND4,
+	REGION_SOUND5,
+	REGION_SOUND6,
+	REGION_SOUND7,
+	REGION_SOUND8,
+	REGION_USER1,
+	REGION_USER2,
+	REGION_USER3,
+	REGION_USER4,
+	REGION_USER5,
+	REGION_USER6,
+	REGION_USER7,
+	REGION_USER8,
+	REGION_USER9,
+	REGION_USER10,
+	REGION_USER11,
+	REGION_USER12,
+	REGION_USER13,
+	REGION_USER14,
+	REGION_USER15,
+	REGION_USER16,
+	REGION_USER17,
+	REGION_USER18,
+	REGION_USER19,
+	REGION_USER20,
+	REGION_DISKS,
+	REGION_PLDS,
+	REGION_MAX
+};
+
+extern const char *const memory_region_names[REGION_MAX];
+
+
 
 /***************************************************************************
     TYPE DEFINITIONS
@@ -124,37 +163,18 @@ typedef void (*output_callback_func)(void *param, const char *format, va_list ar
 
 /* forward type declarations */
 typedef struct _mame_private mame_private;
-typedef struct _cpuexec_private cpuexec_private;
-typedef struct _timer_private timer_private;
-typedef struct _state_private state_private;
-typedef struct _memory_private memory_private;
 typedef struct _palette_private palette_private;
-typedef struct _tilemap_private tilemap_private;
 typedef struct _streams_private streams_private;
 typedef struct _devices_private devices_private;
-typedef struct _romload_private romload_private;
-typedef struct _sound_private sound_private;
-typedef struct _input_private input_private;
-typedef struct _input_port_private input_port_private;
-typedef struct _ui_input_private ui_input_private;
-typedef struct _cheat_private cheat_private;
-typedef struct _debugcpu_private debugcpu_private;
-typedef struct _debugvw_private debugvw_private;
 
 
 /* description of the currently-running machine */
 /* typedef struct _running_machine running_machine; -- in mamecore.h */
 struct _running_machine
 {
-	/* configuration data */
-	const machine_config *	config;				/* points to the constructed machine_config */
-	const input_port_config *portconfig;		/* points to a list of input port configurations */
-
-	/* CPU information */
-	const device_config *	firstcpu;			/* first CPU (allows for quick iteration via typenext) */
-
 	/* game-related information */
 	const game_driver *		gamedrv;			/* points to the definition of the game machine */
+	const machine_config *	config;				/* points to the constructed machine_config */
 	const char *			basename;			/* basename used for game-related paths */
 
 	/* video-related information */
@@ -166,35 +186,25 @@ struct _running_machine
 	const pen_t *			pens;				/* remapped palette pen numbers */
 	struct _colortable_t *	colortable;			/* global colortable for remapping */
 	pen_t *					shadow_table;		/* table for looking up a shadowed pen */
-	bitmap_t *				priority_bitmap;	/* priority bitmap */
 
 	/* audio-related information */
 	int						sample_rate;		/* the digital audio sample rate */
 
+	/* input-related information */
+	input_port_entry *		input_ports;		/* the input ports definition from the driver is copied here and modified */
+	mame_file *				record_file;		/* recording file (NULL if not recording) */
+	mame_file *				playback_file;		/* playback file (NULL if not recording) */
+
 	/* debugger-related information */
-	UINT32					debug_flags;		/* the current debug flags */
+	int						debug_mode;			/* was debug mode enabled? */
 
 	/* internal core information */
 	mame_private *			mame_data;			/* internal data from mame.c */
-	cpuexec_private *		cpuexec_data;		/* internal data from cpuexec.c */
-	timer_private *			timer_data;			/* internal data from timer.c */
-	state_private *			state_data;			/* internal data from state.c */
-	memory_private *		memory_data;		/* internal data from memory.c */
 	palette_private *		palette_data;		/* internal data from palette.c */
-	tilemap_private *		tilemap_data;		/* internal data from tilemap.c */
 	streams_private *		streams_data;		/* internal data from streams.c */
 	devices_private *		devices_data;		/* internal data from devices.c */
-	romload_private *		romload_data;		/* internal data from romload.c */
-	sound_private *			sound_data;			/* internal data from sound.c */
-	input_private *			input_data;			/* internal data from input.c */
-	input_port_private *	input_port_data;	/* internal data from inptport.c */
-	ui_input_private *		ui_input_data;		/* internal data from uiinput.c */
-	cheat_private *			cheat_data;			/* internal data from cheat.c */
-	debugcpu_private *		debugcpu_data;		/* internal data from debugcpu.c */
-	debugvw_private *		debugvw_data;		/* internal data from debugvw.c */
 #ifdef MESS
 	images_private *		images_data;		/* internal data from image.c */
-	ui_mess_private *		ui_mess_data;		/* internal data from uimess.c */
 #endif /* MESS */
 
 	/* driver-specific information */
@@ -228,7 +238,7 @@ struct _mame_system_time
 
 
 /***************************************************************************
-    GLOBAL VARIABLES
+    GLOBAL VARAIBLES
 ***************************************************************************/
 
 extern const char mame_disclaimer[];
@@ -269,9 +279,6 @@ void add_exit_callback(running_machine *machine, void (*callback)(running_machin
 /* handle update tasks for a frame boundary */
 void mame_frame_update(running_machine *machine);
 
-/* return true if the given machine is valid */
-int mame_is_valid_machine(running_machine *machine);
-
 
 
 /* ----- global system states ----- */
@@ -294,9 +301,6 @@ void mame_schedule_save(running_machine *machine, const char *filename);
 /* schedule a load */
 void mame_schedule_load(running_machine *machine, const char *filename);
 
-/* is a save or load pending? */
-int mame_is_save_or_load_pending(running_machine *machine);
-
 /* is a scheduled event pending? */
 int mame_is_scheduled_event_pending(running_machine *machine);
 
@@ -311,22 +315,22 @@ int mame_is_paused(running_machine *machine);
 /* ----- memory region management ----- */
 
 /* allocate a new memory region */
-UINT8 *memory_region_alloc(running_machine *machine, const char *name, UINT32 length, UINT32 flags);
+UINT8 *new_memory_region(running_machine *machine, int type, UINT32 length, UINT32 flags);
 
 /* free an allocated memory region */
-void memory_region_free(running_machine *machine, const char *name);
+void free_memory_region(running_machine *machine, int num);
 
 /* return a pointer to a specified memory region */
-UINT8 *memory_region(running_machine *machine, const char *name);
+UINT8 *memory_region(int num);
 
 /* return the size (in bytes) of a specified memory region */
-UINT32 memory_region_length(running_machine *machine, const char *name);
+UINT32 memory_region_length(int num);
+
+/* return the type of a specified memory region */
+UINT32 memory_region_type(running_machine *machine, int num);
 
 /* return the flags (defined in romload.h) for a specified memory region */
-UINT32 memory_region_flags(running_machine *machine, const char *name);
-
-/* return the name of the next memory region (or the first if name == NULL) */
-const char *memory_region_next(running_machine *machine, const char *name);
+UINT32 memory_region_flags(running_machine *machine, int num);
 
 
 
@@ -370,6 +374,9 @@ void mame_parse_ini_files(core_options *options, const game_driver *driver);
 
 /* standardized random number generator */
 UINT32 mame_rand(running_machine *machine);
+
+/* return the index of the given CPU, or -1 if not found */
+int mame_find_cpu_index(running_machine *machine, const char *tag);
 
 /* retrieve the base system time */
 void mame_get_base_datetime(running_machine *machine, mame_system_time *systime);

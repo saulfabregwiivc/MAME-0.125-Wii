@@ -54,7 +54,7 @@ typedef struct
 {
 	PC16552D_CHANNEL ch[2];
 	int frequency;
-	void (* irq_handler)(running_machine *machine, int channel, int value);
+	void (* irq_handler)(int channel, int value);
 	void (* tx_callback)(int channel, int count, UINT8* data);
 } PC16552D_REGS;
 
@@ -67,10 +67,9 @@ static PC16552D_REGS duart[MAX_PC16552D_CHIPS];
 static const int rx_trigger_level[4] = { 1, 4, 8, 14 };
 
 
-static void check_interrupts(running_machine *machine, int chip, int channel)
+static void check_interrupts(int chip, int channel)
 {
 	PC16552D_CHANNEL *ch = &duart[chip].ch[channel];
-	int signal = 0;
 
 	if (ch->pending_interrupt != 0)
 	{
@@ -79,17 +78,15 @@ static void check_interrupts(running_machine *machine, int chip, int channel)
 			((ch->reg[REG_INT_ENABLE] & INT_ENABLE_RX_LINE_STATUS) && (ch->pending_interrupt & IRQ_RX_LINE_STATUS)) ||
 			((ch->reg[REG_INT_ENABLE] & INT_ENABLE_MODEM_STATUS) && (ch->pending_interrupt & IRQ_MODEM_STATUS)))
 		{
-			signal = 1;
+			if (duart[chip].irq_handler != NULL)
+			{
+				duart[chip].irq_handler(channel, 0);
+			}
 		}
-	}
-
-	if (duart[chip].irq_handler != NULL)
-	{
-		duart[chip].irq_handler(machine, channel, signal ? ASSERT_LINE : CLEAR_LINE);
 	}
 }
 
-static void duart_push_rx_fifo(running_machine *machine, int chip, int channel, UINT8 data)
+static void duart_push_rx_fifo(int chip, int channel, UINT8 data)
 {
 	PC16552D_CHANNEL *ch = &duart[chip].ch[channel];
 
@@ -110,11 +107,11 @@ static void duart_push_rx_fifo(running_machine *machine, int chip, int channel, 
 	{
 		ch->pending_interrupt |= IRQ_RX_DATA_AVAILABLE;		// INT ID: received data available
 
-		check_interrupts(machine, chip, channel);
+		check_interrupts(chip, channel);
 	}
 }
 
-static UINT8 duart_pop_rx_fifo(running_machine *machine, int chip, int channel)
+static UINT8 duart_pop_rx_fifo(int chip, int channel)
 {
 	UINT8 r;
 	PC16552D_CHANNEL *ch = &duart[chip].ch[channel];
@@ -136,7 +133,7 @@ static UINT8 duart_pop_rx_fifo(running_machine *machine, int chip, int channel)
 	{
 		ch->pending_interrupt &= ~IRQ_RX_DATA_AVAILABLE;
 
-		check_interrupts(machine, chip, channel);
+		check_interrupts(chip, channel);
 	}
 
 	return r;
@@ -157,7 +154,7 @@ static TIMER_CALLBACK( tx_fifo_timer_callback )
 
 	// set transmitter empty interrupt
 	ch->pending_interrupt |= IRQ_TX_HOLDING_REG_EMPTY;
-	check_interrupts(machine, chip, channel);
+	check_interrupts(chip, channel);
 
 	timer_adjust_oneshot(duart[chip].ch[channel].tx_fifo_timer, attotime_never, (chip * 2) + channel);
 }
@@ -183,7 +180,7 @@ static UINT8 duart_pop_tx_fifo(int chip, int channel, UINT8 data)
 #endif
 
 
-static UINT8 duart_r(running_machine *machine, int chip, int reg)
+static UINT8 duart_r(int chip, int reg)
 {
 	int channel = (reg >> 3) & 1;
 	PC16552D_CHANNEL *ch = &duart[chip].ch[channel];
@@ -205,9 +202,9 @@ static UINT8 duart_r(running_machine *machine, int chip, int reg)
 				// Receiver Buffer
 				ch->pending_interrupt &= ~IRQ_RX_DATA_AVAILABLE;
 
-				check_interrupts(machine, chip, channel);
+				check_interrupts(chip, channel);
 
-				return duart_pop_rx_fifo(machine, chip, channel);
+				return duart_pop_rx_fifo(chip, channel);
 			}
 		}
 		case 1:
@@ -291,7 +288,7 @@ static UINT8 duart_r(running_machine *machine, int chip, int reg)
 	return ch->reg[reg];
 }
 
-static void duart_w(running_machine *machine, int chip, int reg, UINT8 data)
+static void duart_w(int chip, int reg, UINT8 data)
 {
 	int channel = (reg >> 3) & 1;
 	PC16552D_CHANNEL *ch = &duart[chip].ch[channel];
@@ -317,7 +314,7 @@ static void duart_w(running_machine *machine, int chip, int reg, UINT8 data)
 				duart_push_tx_fifo(chip, channel, data);
 
 				ch->pending_interrupt &= ~IRQ_TX_HOLDING_REG_EMPTY;
-				check_interrupts(machine, chip, channel);
+				check_interrupts(chip, channel);
 
 				return;
 			}
@@ -338,7 +335,7 @@ static void duart_w(running_machine *machine, int chip, int reg, UINT8 data)
 				// Interrupt enable
 				ch->reg[REG_INT_ENABLE] = data;
 
-				check_interrupts(machine, chip, channel);
+				check_interrupts(chip, channel);
 				return;
 			}
 		}
@@ -374,7 +371,7 @@ static void duart_w(running_machine *machine, int chip, int reg, UINT8 data)
                     // cause transmitter empty IRQ
                     ch->pending_interrupt |= IRQ_TX_HOLDING_REG_EMPTY;
 
-                    check_interrupts(machine, chip, channel);
+                    check_interrupts(chip, channel);
                 }
                 */
 			}
@@ -387,7 +384,7 @@ static void duart_w(running_machine *machine, int chip, int reg, UINT8 data)
 
 /*****************************************************************************/
 
-void pc16552d_init(running_machine *machine, int chip, int frequency, void (* irq_handler)(running_machine *machine, int channel, int value), void (* tx_callback)(int channel, int count, UINT8* data))
+void pc16552d_init(int chip, int frequency, void (* irq_handler)(int channel, int value), void (* tx_callback)(int channel, int count, UINT8* data))
 {
 	memset(&duart[chip], 0, sizeof(PC16552D_REGS));
 
@@ -400,18 +397,18 @@ void pc16552d_init(running_machine *machine, int chip, int frequency, void (* ir
 	duart[chip].ch[1].pending_interrupt = 0;
 
 	// allocate transmit timers
-	duart[chip].ch[0].tx_fifo_timer = timer_alloc(machine, tx_fifo_timer_callback, NULL);
+	duart[chip].ch[0].tx_fifo_timer = timer_alloc(tx_fifo_timer_callback, NULL);
 	timer_adjust_oneshot(duart[chip].ch[0].tx_fifo_timer, attotime_never, (chip * 2) + 0);
 
-	duart[chip].ch[1].tx_fifo_timer = timer_alloc(machine, tx_fifo_timer_callback, NULL);
+	duart[chip].ch[1].tx_fifo_timer = timer_alloc(tx_fifo_timer_callback, NULL);
 	timer_adjust_oneshot(duart[chip].ch[1].tx_fifo_timer, attotime_never, (chip * 2) + 1);
 }
 
-void pc16552d_rx_data(running_machine *machine, int chip, int channel, UINT8 data)
+void pc16552d_rx_data(int chip, int channel, UINT8 data)
 {
 	if (duart[chip].ch[channel].reg[REG_FIFO_CTRL] & 0x01)	// RCVR & XMIT FIFO enable
 	{
-		duart_push_rx_fifo(machine, chip, channel, data);
+		duart_push_rx_fifo(chip, channel, data);
 	}
 }
 
@@ -420,20 +417,20 @@ void pc16552d_rx_data(running_machine *machine, int chip, int channel, UINT8 dat
 
 READ8_HANDLER(pc16552d_0_r)
 {
-	return duart_r(space->machine, 0, offset);
+	return duart_r(0, offset);
 }
 
 WRITE8_HANDLER(pc16552d_0_w)
 {
-	duart_w(space->machine, 0, offset, data);
+	duart_w(0, offset, data);
 }
 
 READ8_HANDLER(pc16552d_1_r)
 {
-	return duart_r(space->machine, 1, offset);
+	return duart_r(1, offset);
 }
 
 WRITE8_HANDLER(pc16552d_1_w)
 {
-	duart_w(space->machine, 1, offset, data);
+	duart_w(1, offset, data);
 }

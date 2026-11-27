@@ -8,7 +8,6 @@
 
 #include "driver.h"
 #include "video/resnet.h"
-#include "includes/bagman.h"
 
 
 UINT8 *bagman_video_enable;
@@ -86,9 +85,9 @@ PALETTE_INIT( bagman )
 
 WRITE8_HANDLER( bagman_flipscreen_w )
 {
-	if (flip_screen_get(space->machine) != (data & 0x01))
+	if (flip_screen_get() != (data & 0x01))
 	{
-		flip_screen_set(space->machine, data & 0x01);
+		flip_screen_set(data & 0x01);
 		tilemap_mark_all_tiles_dirty(bg_tilemap);
 	}
 }
@@ -104,7 +103,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( bagman )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 }
 
@@ -121,24 +120,24 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		sy = 240 - spriteram[offs + 2];
 		flipx = spriteram[offs] & 0x40;
 		flipy = spriteram[offs] & 0x80;
-		if (flip_screen_x_get(machine))
+		if (flip_screen_x_get())
 		{
 			sx = 240 - sx +1;	/* compensate misplacement */
 			flipx = !flipx;
 		}
-		if (flip_screen_y_get(machine))
+		if (flip_screen_y_get())
 		{
 			sy = 240 - sy;
 			flipy = !flipy;
 		}
 
 		if (spriteram[offs + 2] && spriteram[offs + 3])
-			drawgfx_transpen(bitmap,/* compensate misplacement */
-					cliprect,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 					(spriteram[offs] & 0x3f) + 2 * (spriteram[offs + 1] & 0x20),
 					spriteram[offs + 1] & 0x1f,
 					flipx,flipy,
-					sx,sy+1,0);
+					sx,sy+1,	/* compensate misplacement */
+					cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 

@@ -10,7 +10,6 @@
 #include "driver.h"
 #include "cpu/z80/z80.h"
 #include "sound/msm5205.h"
-#include "includes/stfight.h"
 
 // this prototype will move to the driver
 static WRITE8_HANDLER( stfight_bank_w );
@@ -36,25 +35,14 @@ Encryption PAL 16R4 on CPU board
 */
 
 static UINT8 *decrypt;
-static int adpcm_data_offs;
-static int adpcm_data_end;
-static int toggle;
-static UINT8 fm_data;
-
-static int coin_mech_latch[2];
-static int stfight_coin_mech_query_active = 0;
-static int stfight_coin_mech_query;
-
-
 
 DRIVER_INIT( empcity )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	UINT8 *rom = memory_region(machine, "maincpu");
+	UINT8 *rom = memory_region(REGION_CPU1);
 	int A;
 
-	decrypt = auto_alloc_array(machine, UINT8, 0x8000);
-	memory_set_decrypted_region(space, 0x0000, 0x7fff, decrypt);
+	decrypt = auto_malloc(0x8000);
+	memory_set_decrypted_region(0, 0x0000, 0x7fff, decrypt);
 
 	for (A = 0;A < 0x8000;A++)
 	{
@@ -93,27 +81,17 @@ DRIVER_INIT( stfight )
 
 MACHINE_RESET( stfight )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	adpcm_data_offs = adpcm_data_end = 0;
-	toggle = 0;
-	fm_data = 0;
-	coin_mech_latch[0] = 0x02;
-	coin_mech_latch[1] = 0x01;
-
-	stfight_coin_mech_query_active = 0;
-	stfight_coin_mech_query = 0;
-
     // initialise rom bank
-    stfight_bank_w( space, 0, 0 );
+    stfight_bank_w( machine, 0, 0 );
 }
 
 // It's entirely possible that this bank is never switched out
 // - in fact I don't even know how/where it's switched in!
 static WRITE8_HANDLER( stfight_bank_w )
 {
-	UINT8   *ROM2 = memory_region(space->machine, "maincpu") + 0x10000;
+	UINT8   *ROM2 = memory_region(REGION_CPU1) + 0x10000;
 
-	memory_set_bankptr(space->machine,  1, &ROM2[data<<14] );
+	memory_set_bankptr( 1, &ROM2[data<<14] );
 }
 
 /*
@@ -123,14 +101,14 @@ static WRITE8_HANDLER( stfight_bank_w )
 static TIMER_CALLBACK( stfight_interrupt_1 )
 {
     // Do a RST08
-    cputag_set_input_line_and_vector(machine, "maincpu", 0, HOLD_LINE, 0xcf);
+    cpunum_set_input_line_and_vector(machine, 0,0,HOLD_LINE,0xcf);
 }
 
 INTERRUPT_GEN( stfight_vb_interrupt )
 {
     // Do a RST10
-    cpu_set_input_line_and_vector(device, 0, HOLD_LINE, 0xd7);
-    timer_set(device->machine, ATTOTIME_IN_HZ(120), NULL, 0, stfight_interrupt_1);
+    cpunum_set_input_line_and_vector(machine, 0,0,HOLD_LINE,0xd7);
+   	timer_set(ATTOTIME_IN_HZ(120), NULL, 0, stfight_interrupt_1);
 }
 
 /*
@@ -140,11 +118,16 @@ INTERRUPT_GEN( stfight_vb_interrupt )
 // Perhaps define dipswitches as active low?
 READ8_HANDLER( stfight_dsw_r )
 {
-    return( ~input_port_read(space->machine, offset ? "DSW1" : "DSW0") );
+    return( ~input_port_read_indexed(machine,  3+offset ) );
 }
+
+static int stfight_coin_mech_query_active = 0;
+static int stfight_coin_mech_query;
 
 READ8_HANDLER( stfight_coin_r )
 {
+    static int coin_mech_latch[2] = { 0x02, 0x01 };
+
     int coin_mech_data;
     int i;
 
@@ -162,7 +145,7 @@ READ8_HANDLER( stfight_coin_r )
      *        since it's read by the 30Hz interrupt ISR
      */
 
-    coin_mech_data = input_port_read(space->machine, "COIN");
+    coin_mech_data = input_port_read_indexed(machine,  5 );
 
     for( i=0; i<2; i++ )
     {
@@ -196,31 +179,34 @@ static const int sampleLimits[] =
     0x5400,     // girl getting shot
     0x7200      // (end of samples)
 };
+static int adpcm_data_offs;
+static int adpcm_data_end;
 
-void stfight_adpcm_int(const device_config *device)
+void stfight_adpcm_int( int data )
 {
-	UINT8 *SAMPLES = memory_region(device->machine, "adpcm");
+	static int toggle;
+	UINT8 *SAMPLES = memory_region(REGION_SOUND1);
 	int adpcm_data = SAMPLES[adpcm_data_offs & 0x7fff];
 
     // finished playing sample?
     if( adpcm_data_offs == adpcm_data_end )
     {
-        msm5205_reset_w( device, 1 );
+        MSM5205_reset_w( 0, 1 );
         return;
     }
 
 	if( toggle == 0 )
-		msm5205_data_w( device, ( adpcm_data >> 4 ) & 0x0f );
+		MSM5205_data_w( 0, ( adpcm_data >> 4 ) & 0x0f );
 	else
 	{
-		msm5205_data_w( device, adpcm_data & 0x0f );
+		MSM5205_data_w( 0, adpcm_data & 0x0f );
 		adpcm_data_offs++;
 	}
 
 	toggle ^= 1;
 }
 
-WRITE8_DEVICE_HANDLER( stfight_adpcm_control_w )
+WRITE8_HANDLER( stfight_adpcm_control_w )
 {
     if( data < 0x08 )
     {
@@ -228,7 +214,7 @@ WRITE8_DEVICE_HANDLER( stfight_adpcm_control_w )
         adpcm_data_end = sampleLimits[data+1];
     }
 
-    msm5205_reset_w( device, data & 0x08 ? 1 : 0 );
+    MSM5205_reset_w( 0, data & 0x08 ? 1 : 0 );
 }
 
 WRITE8_HANDLER( stfight_e800_w )
@@ -238,6 +224,8 @@ WRITE8_HANDLER( stfight_e800_w )
 /*
  *      Machine hardware for YM2303 fm sound control
  */
+
+static UINT8 fm_data;
 
 WRITE8_HANDLER( stfight_fm_w )
 {

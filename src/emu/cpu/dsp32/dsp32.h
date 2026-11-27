@@ -6,9 +6,7 @@
 
 ***************************************************************************/
 
-#pragma once
-
-#ifndef __DSP32_H__
+#ifndef _DSP32_H
 #define _DSP32_H
 
 #include "cpuintrf.h"
@@ -67,10 +65,9 @@ enum
 
 #define DSP32_OUTPUT_PIF		0x01
 
-typedef struct _dsp32_config dsp32_config;
-struct _dsp32_config
+struct dsp32_config
 {
-	void	(*output_pins_changed)(const device_config *device, UINT32 pins);	/* a change has occurred on an output pin */
+	void	(*output_pins_changed)(UINT32 pins);	/* a change has occurred on an output pin */
 };
 
 
@@ -79,10 +76,9 @@ struct _dsp32_config
     PUBLIC FUNCTIONS
 ***************************************************************************/
 
-extern CPU_GET_INFO( dsp32c );
-#define CPU_DSP32C CPU_GET_INFO_NAME( dsp32c )
+extern void dsp32c_get_info(UINT32 state, cpuinfo *info);
 
-extern void dsp32c_pio_w(const device_config *device, int reg, int data);
-extern int dsp32c_pio_r(const device_config *device, int reg);
+extern void dsp32c_pio_w(int cpunum, int reg, int data);
+extern int dsp32c_pio_r(int cpunum, int reg);
 
-#endif /* __DSP32_H__ */
+#endif /* _DSP32_H */

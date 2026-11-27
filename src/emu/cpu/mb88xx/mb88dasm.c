@@ -10,7 +10,7 @@
 #include "mb88xx.h"
 
 
-CPU_DISASSEMBLE( mb88 )
+offs_t mb88_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	unsigned startpc = pc;
 	UINT8 op = oprom[pc++ - startpc];

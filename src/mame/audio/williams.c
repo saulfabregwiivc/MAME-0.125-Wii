@@ -23,6 +23,7 @@
 ****************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "machine/6821pia.h"
 #include "cpu/m6809/m6809.h"
 #include "williams.h"
@@ -52,8 +53,9 @@ static UINT8 williams_sound_int_state;
 static UINT8 audio_talkback;
 static UINT8 audio_sync;
 
-static const device_config *sound_cpu;
-static const device_config *soundalt_cpu;
+static INT8 sound_cpunum;
+static INT8 soundalt_cpunum;
+static UINT8 williams_pianum;
 
 
 
@@ -63,19 +65,19 @@ static const device_config *soundalt_cpu;
 
 static void init_audio_state(running_machine *machine);
 
-static void cvsd_ym2151_irq(const device_config *device, int state);
-static void adpcm_ym2151_irq(const device_config *device, int state);
-static WRITE_LINE_DEVICE_HANDLER( cvsd_irqa );
-static WRITE_LINE_DEVICE_HANDLER( cvsd_irqb );
+static void cvsd_ym2151_irq(int state);
+static void adpcm_ym2151_irq(int state);
+static void cvsd_irqa(int state);
+static void cvsd_irqb(int state);
 
 static WRITE8_HANDLER( cvsd_bank_select_w );
-static WRITE8_DEVICE_HANDLER( cvsd_talkback_w );
-static WRITE8_DEVICE_HANDLER( cvsd_digit_clock_clear_w );
-static WRITE8_DEVICE_HANDLER( cvsd_clock_set_w );
+static READ8_HANDLER( cvsd_pia_r );
+static WRITE8_HANDLER( cvsd_pia_w );
+static WRITE8_HANDLER( cvsd_talkback_w );
 
 static READ8_HANDLER( adpcm_command_r );
 static WRITE8_HANDLER( adpcm_bank_select_w );
-static WRITE8_DEVICE_HANDLER( adpcm_6295_bank_select_w );
+static WRITE8_HANDLER( adpcm_6295_bank_select_w );
 static WRITE8_HANDLER( adpcm_talkback_w );
 
 static READ8_HANDLER( narc_command_r );
@@ -97,10 +99,11 @@ static WRITE8_HANDLER( narc_slave_sync_w );
 /* CVSD readmem/writemem structures */
 static ADDRESS_MAP_START( williams_cvsd_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x07ff) AM_MIRROR(0x1800) AM_RAM
-	AM_RANGE(0x2000, 0x2001) AM_MIRROR(0x1ffe) AM_DEVREADWRITE("ym", ym2151_r, ym2151_w)
-	AM_RANGE(0x4000, 0x4003) AM_MIRROR(0x1ffc) AM_DEVREADWRITE("cvsdpia", pia6821_r, pia6821_w)
-	AM_RANGE(0x6000, 0x6000) AM_MIRROR(0x07ff) AM_DEVWRITE("cvsd", cvsd_digit_clock_clear_w)
-	AM_RANGE(0x6800, 0x6800) AM_MIRROR(0x07ff) AM_DEVWRITE("cvsd", cvsd_clock_set_w)
+	AM_RANGE(0x2000, 0x2000) AM_MIRROR(0x1ffe) AM_WRITE(YM2151_register_port_0_w)
+	AM_RANGE(0x2001, 0x2001) AM_MIRROR(0x1ffe) AM_READWRITE(YM2151_status_port_0_r, YM2151_data_port_0_w)
+	AM_RANGE(0x4000, 0x4003) AM_MIRROR(0x1ffc) AM_READWRITE(cvsd_pia_r, cvsd_pia_w)
+	AM_RANGE(0x6000, 0x6000) AM_MIRROR(0x07ff) AM_WRITE(hc55516_0_digit_clock_clear_w)
+	AM_RANGE(0x6800, 0x6800) AM_MIRROR(0x07ff) AM_WRITE(hc55516_0_clock_set_w)
 	AM_RANGE(0x7800, 0x7800) AM_MIRROR(0x07ff) AM_WRITE(cvsd_bank_select_w)
 	AM_RANGE(0x8000, 0xffff) AM_ROMBANK(5)
 ADDRESS_MAP_END
@@ -109,10 +112,11 @@ ADDRESS_MAP_END
 /* NARC master readmem/writemem structures */
 static ADDRESS_MAP_START( williams_narc_master_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_RAM
-	AM_RANGE(0x2000, 0x2001) AM_MIRROR(0x03fe) AM_DEVREADWRITE("ym", ym2151_r, ym2151_w)
+	AM_RANGE(0x2000, 0x2000) AM_MIRROR(0x03fe) AM_WRITE(YM2151_register_port_0_w)
+	AM_RANGE(0x2001, 0x2001) AM_MIRROR(0x03fe) AM_READWRITE(YM2151_status_port_0_r, YM2151_data_port_0_w)
 	AM_RANGE(0x2800, 0x2800) AM_MIRROR(0x03ff) AM_WRITE(narc_master_talkback_w)
 	AM_RANGE(0x2c00, 0x2c00) AM_MIRROR(0x03ff) AM_WRITE(narc_command2_w)
-	AM_RANGE(0x3000, 0x3000) AM_MIRROR(0x03ff) AM_DEVWRITE("dac1", dac_w)
+	AM_RANGE(0x3000, 0x3000) AM_MIRROR(0x03ff) AM_WRITE(DAC_0_data_w)
 	AM_RANGE(0x3400, 0x3400) AM_MIRROR(0x03ff) AM_READ(narc_command_r)
 	AM_RANGE(0x3800, 0x3800) AM_MIRROR(0x03ff) AM_WRITE(narc_master_bank_select_w)
 	AM_RANGE(0x3c00, 0x3c00) AM_MIRROR(0x03ff) AM_WRITE(narc_master_sync_w)
@@ -123,10 +127,10 @@ ADDRESS_MAP_END
 /* NARC slave readmem/writemem structures */
 static ADDRESS_MAP_START( williams_narc_slave_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_RAM
-	AM_RANGE(0x2000, 0x2000) AM_MIRROR(0x03ff) AM_DEVWRITE("cvsd", cvsd_clock_set_w)
-	AM_RANGE(0x2400, 0x2400) AM_MIRROR(0x03ff) AM_DEVWRITE("cvsd", cvsd_digit_clock_clear_w)
+	AM_RANGE(0x2000, 0x2000) AM_MIRROR(0x03ff) AM_WRITE(hc55516_0_clock_set_w)
+	AM_RANGE(0x2400, 0x2400) AM_MIRROR(0x03ff) AM_WRITE(hc55516_0_digit_clock_clear_w)
 	AM_RANGE(0x2800, 0x2800) AM_MIRROR(0x03ff) AM_WRITE(narc_slave_talkback_w)
-	AM_RANGE(0x3000, 0x3000) AM_MIRROR(0x03ff) AM_DEVWRITE("dac2", dac_w)
+	AM_RANGE(0x3000, 0x3000) AM_MIRROR(0x03ff) AM_WRITE(DAC_1_data_w)
 	AM_RANGE(0x3400, 0x3400) AM_MIRROR(0x03ff) AM_READ(narc_command2_r)
 	AM_RANGE(0x3800, 0x3800) AM_MIRROR(0x03ff) AM_WRITE(narc_slave_bank_select_w)
 	AM_RANGE(0x3c00, 0x3c00) AM_MIRROR(0x03ff) AM_WRITE(narc_slave_sync_w)
@@ -139,11 +143,12 @@ ADDRESS_MAP_END
 static ADDRESS_MAP_START( williams_adpcm_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_RAM
 	AM_RANGE(0x2000, 0x2000) AM_MIRROR(0x03ff) AM_WRITE(adpcm_bank_select_w)
-	AM_RANGE(0x2400, 0x2401) AM_MIRROR(0x03fe) AM_DEVREADWRITE("ym", ym2151_r, ym2151_w)
-	AM_RANGE(0x2800, 0x2800) AM_MIRROR(0x03ff) AM_DEVWRITE("dac", dac_w)
-	AM_RANGE(0x2c00, 0x2c00) AM_MIRROR(0x03ff) AM_DEVREADWRITE("oki", okim6295_r, okim6295_w)
+	AM_RANGE(0x2400, 0x2400) AM_MIRROR(0x03fe) AM_WRITE(YM2151_register_port_0_w)
+	AM_RANGE(0x2401, 0x2401) AM_MIRROR(0x03fe) AM_READWRITE(YM2151_status_port_0_r, YM2151_data_port_0_w)
+	AM_RANGE(0x2800, 0x2800) AM_MIRROR(0x03ff) AM_WRITE(DAC_0_data_w)
+	AM_RANGE(0x2c00, 0x2c00) AM_MIRROR(0x03ff) AM_READWRITE(OKIM6295_status_0_r, OKIM6295_data_0_w)
 	AM_RANGE(0x3000, 0x3000) AM_MIRROR(0x03ff) AM_READ(adpcm_command_r)
-	AM_RANGE(0x3400, 0x3400) AM_MIRROR(0x03ff) AM_DEVWRITE("oki", adpcm_6295_bank_select_w)
+	AM_RANGE(0x3400, 0x3400) AM_MIRROR(0x03ff) AM_WRITE(adpcm_6295_bank_select_w)
 	AM_RANGE(0x3c00, 0x3c00) AM_MIRROR(0x03ff) AM_WRITE(adpcm_talkback_w)
 	AM_RANGE(0x4000, 0xbfff) AM_ROMBANK(5)
 	AM_RANGE(0xc000, 0xffff) AM_ROMBANK(6)
@@ -154,18 +159,9 @@ ADDRESS_MAP_END
 /* PIA structure */
 static const pia6821_interface cvsd_pia_intf =
 {
-	DEVCB_NULL,		/* port A in */
-	DEVCB_NULL,		/* port B in */
-	DEVCB_NULL,		/* line CA1 in */
-	DEVCB_NULL,		/* line CB1 in */
-	DEVCB_NULL,		/* line CA2 in */
-	DEVCB_NULL,		/* line CB2 in */
-	DEVCB_DEVICE_HANDLER("dac", dac_w),		/* port A out */
-	DEVCB_HANDLER(cvsd_talkback_w),		/* port B out */
-	DEVCB_NULL,		/* line CA2 out */
-	DEVCB_NULL,		/* port CB2 out */
-	DEVCB_LINE(cvsd_irqa),		/* IRQA */
-	DEVCB_LINE(cvsd_irqb)		/* IRQB */
+	/*inputs : A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ DAC_0_data_w, cvsd_talkback_w, 0, 0,
+	/*irqs   : A/B             */ cvsd_irqa, cvsd_irqb
 };
 
 
@@ -175,14 +171,14 @@ static const pia6821_interface cvsd_pia_intf =
 ****************************************************************************/
 
 /* YM2151 structure (CVSD variant) */
-static const ym2151_interface cvsd_ym2151_interface =
+static const struct YM2151interface cvsd_ym2151_interface =
 {
 	cvsd_ym2151_irq
 };
 
 
 /* YM2151 structure (ADPCM variant) */
-static const ym2151_interface adpcm_ym2151_interface =
+static const struct YM2151interface adpcm_ym2151_interface =
 {
 	adpcm_ym2151_irq
 };
@@ -194,68 +190,66 @@ static const ym2151_interface adpcm_ym2151_interface =
 ****************************************************************************/
 
 MACHINE_DRIVER_START( williams_cvsd_sound )
-	MDRV_CPU_ADD("cvsdcpu", M6809E, CVSD_MASTER_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(williams_cvsd_map)
-
-	MDRV_PIA6821_ADD("cvsdpia", cvsd_pia_intf)
+	MDRV_CPU_ADD_TAG("cvsd", M6809E, CVSD_MASTER_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(williams_cvsd_map,0)
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ym", YM2151, CVSD_FM_CLOCK)
+	MDRV_SOUND_ADD(YM2151, CVSD_FM_CLOCK)
 	MDRV_SOUND_CONFIG(cvsd_ym2151_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.10)
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 
-	MDRV_SOUND_ADD("cvsd", HC55516, 0)
+	MDRV_SOUND_ADD(HC55516, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.60)
 MACHINE_DRIVER_END
 
 
 MACHINE_DRIVER_START( williams_narc_sound )
-	MDRV_CPU_ADD("narc1cpu", M6809E, NARC_MASTER_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(williams_narc_master_map)
+	MDRV_CPU_ADD_TAG("narc1", M6809E, NARC_MASTER_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(williams_narc_master_map,0)
 
-	MDRV_CPU_ADD("narc2cpu", M6809E, NARC_MASTER_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(williams_narc_slave_map)
+	MDRV_CPU_ADD_TAG("narc2", M6809E, NARC_MASTER_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(williams_narc_slave_map,0)
 
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("ym", YM2151, NARC_FM_CLOCK)
+	MDRV_SOUND_ADD(YM2151, NARC_FM_CLOCK)
 	MDRV_SOUND_CONFIG(adpcm_ym2151_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.10)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.10)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.10)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.10)
 
-	MDRV_SOUND_ADD("dac1", DAC, 0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.50)
+	MDRV_SOUND_ADD(DAC, 0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.50)
 
-	MDRV_SOUND_ADD("dac2", DAC, 0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.50)
+	MDRV_SOUND_ADD(DAC, 0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.50)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.50)
 
-	MDRV_SOUND_ADD("cvsd", HC55516, 0)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.60)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.60)
+	MDRV_SOUND_ADD(HC55516, 0)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.60)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.60)
 MACHINE_DRIVER_END
 
 
 MACHINE_DRIVER_START( williams_adpcm_sound )
-	MDRV_CPU_ADD("adpcm", M6809E, ADPCM_MASTER_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(williams_adpcm_map)
+	MDRV_CPU_ADD_TAG("adpcm", M6809E, ADPCM_MASTER_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(williams_adpcm_map,0)
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ym", YM2151, ADPCM_FM_CLOCK)
+	MDRV_SOUND_ADD(YM2151, ADPCM_FM_CLOCK)
 	MDRV_SOUND_CONFIG(adpcm_ym2151_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.10)
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 
-	MDRV_SOUND_ADD("oki", OKIM6295, ADPCM_MASTER_CLOCK/8)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high) // clock frequency & pin 7 not verified
+	MDRV_SOUND_ADD(OKIM6295, ADPCM_MASTER_CLOCK/8)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high) // clock frequency & pin 7 not verified
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
@@ -265,17 +259,21 @@ MACHINE_DRIVER_END
     INITIALIZATION
 ****************************************************************************/
 
-void williams_cvsd_init(running_machine *machine)
+void williams_cvsd_init(int pianum)
 {
 	UINT8 *ROM;
 	int bank;
 
 	/* configure the CPU */
-	sound_cpu = cputag_get_cpu(machine, "cvsdcpu");
-	soundalt_cpu = NULL;
+	sound_cpunum = mame_find_cpu_index(Machine, "cvsd");
+	soundalt_cpunum = -1;
+
+	/* configure the PIA */
+	williams_pianum = pianum;
+	pia_config(pianum, &cvsd_pia_intf);
 
 	/* configure master CPU banks */
-	ROM = memory_region(machine, "cvsdcpu");
+	ROM = memory_region(REGION_CPU1 + sound_cpunum);
 	for (bank = 0; bank < 16; bank++)
 	{
 		/*
@@ -284,30 +282,30 @@ void williams_cvsd_init(running_machine *machine)
             D3 -> A16
          */
 		offs_t offset = 0x8000 * ((bank >> 2) & 3) + 0x20000 * (bank & 3);
-		memory_configure_bank(machine, 5, bank, 1, &ROM[0x10000 + offset], 0);
+		memory_configure_bank(5, bank, 1, &ROM[0x10000 + offset], 0);
 	}
-	memory_set_bank(machine, 5, 0);
+	memory_set_bank(5, 0);
 
 	/* reset the IRQ state */
-	pia6821_ca1_w(devtag_get_device(machine, "cvsdpia"), 0, 1);
+	pia_set_input_ca1(williams_pianum, 1);
 
 	/* register for save states */
-	state_save_register_global(machine, williams_sound_int_state);
-	state_save_register_global(machine, audio_talkback);
+	state_save_register_global(williams_sound_int_state);
+	state_save_register_global(audio_talkback);
 }
 
 
-void williams_narc_init(running_machine *machine)
+void williams_narc_init(void)
 {
 	UINT8 *ROM;
 	int bank;
 
 	/* configure the CPU */
-	sound_cpu = cputag_get_cpu(machine, "narc1cpu");
-	soundalt_cpu = cputag_get_cpu(machine, "narc2cpu");
+	sound_cpunum = mame_find_cpu_index(Machine, "narc1");
+	soundalt_cpunum = mame_find_cpu_index(Machine, "narc2");
 
 	/* configure master CPU banks */
-	ROM = memory_region(machine, "narc1cpu");
+	ROM = memory_region(REGION_CPU1 + sound_cpunum);
 	for (bank = 0; bank < 16; bank++)
 	{
 		/*
@@ -316,12 +314,12 @@ void williams_narc_init(running_machine *machine)
             D3 -> A16
          */
 		offs_t offset = 0x8000 * (bank & 1) + 0x10000 * ((bank >> 3) & 1) + 0x20000 * ((bank >> 1) & 3);
-		memory_configure_bank(machine, 5, bank, 1, &ROM[0x10000 + offset], 0);
+		memory_configure_bank(5, bank, 1, &ROM[0x10000 + offset], 0);
 	}
-	memory_set_bankptr(machine, 6, &ROM[0x10000 + 0x4000 + 0x8000 + 0x10000 + 0x20000 * 3]);
+	memory_set_bankptr(6, &ROM[0x10000 + 0x4000 + 0x8000 + 0x10000 + 0x20000 * 3]);
 
 	/* configure slave CPU banks */
-	ROM = memory_region(machine, "narc2cpu");
+	ROM = memory_region(REGION_CPU1 + soundalt_cpunum);
 	for (bank = 0; bank < 16; bank++)
 	{
 		/*
@@ -330,33 +328,33 @@ void williams_narc_init(running_machine *machine)
             D3 -> A16
         */
 		offs_t offset = 0x8000 * (bank & 1) + 0x10000 * ((bank >> 3) & 1) + 0x20000 * ((bank >> 1) & 3);
-		memory_configure_bank(machine, 7, bank, 1, &ROM[0x10000 + offset], 0);
+		memory_configure_bank(7, bank, 1, &ROM[0x10000 + offset], 0);
 	}
-	memory_set_bankptr(machine, 8, &ROM[0x10000 + 0x4000 + 0x8000 + 0x10000 + 0x20000 * 3]);
+	memory_set_bankptr(8, &ROM[0x10000 + 0x4000 + 0x8000 + 0x10000 + 0x20000 * 3]);
 
 	/* register for save states */
-	state_save_register_global(machine, williams_sound_int_state);
-	state_save_register_global(machine, audio_talkback);
-	state_save_register_global(machine, audio_sync);
+	state_save_register_global(williams_sound_int_state);
+	state_save_register_global(audio_talkback);
+	state_save_register_global(audio_sync);
 }
 
 
-void williams_adpcm_init(running_machine *machine)
+void williams_adpcm_init(void)
 {
 	UINT8 *ROM;
 
 	/* configure the CPU */
-	sound_cpu = cputag_get_cpu(machine, "adpcm");
-	soundalt_cpu = NULL;
+	sound_cpunum = mame_find_cpu_index(Machine, "adpcm");
+	soundalt_cpunum = -1;
 
 	/* configure banks */
-	ROM = memory_region(machine, "adpcm");
-	memory_configure_bank(machine, 5, 0, 8, &ROM[0x10000], 0x8000);
-	memory_set_bankptr(machine, 6, &ROM[0x10000 + 0x4000 + 7 * 0x8000]);
+	ROM = memory_region(REGION_CPU1 + sound_cpunum);
+	memory_configure_bank(5, 0, 8, &ROM[0x10000], 0x8000);
+	memory_set_bankptr(6, &ROM[0x10000 + 0x4000 + 7 * 0x8000]);
 
 	/* expand ADPCM data */
 	/* it is assumed that U12 is loaded @ 0x00000 and U13 is loaded @ 0x40000 */
-	ROM = memory_region(machine, "oki");
+	ROM = memory_region(REGION_SOUND1);
 	memcpy(ROM + 0x1c0000, ROM + 0x080000, 0x20000);	/* expand individual banks */
 	memcpy(ROM + 0x180000, ROM + 0x0a0000, 0x20000);
 	memcpy(ROM + 0x140000, ROM + 0x0c0000, 0x20000);
@@ -374,29 +372,29 @@ void williams_adpcm_init(running_machine *machine)
 	memcpy(ROM + 0x020000, ROM + 0x060000, 0x20000);
 
 	/* register for save states */
-	state_save_register_global(machine, williams_sound_int_state);
-	state_save_register_global(machine, audio_talkback);
+	state_save_register_global(williams_sound_int_state);
+	state_save_register_global(audio_talkback);
 }
 
 
 static void init_audio_state(running_machine *machine)
 {
 	/* reset the YM2151 state */
-	devtag_reset(machine, "ym");
+	sndti_reset(SOUND_YM2151, 0);
 
 	/* clear all the interrupts */
 	williams_sound_int_state = 0;
-	if (sound_cpu != NULL)
+	if (sound_cpunum != -1)
 	{
-		cpu_set_input_line(sound_cpu, M6809_FIRQ_LINE, CLEAR_LINE);
-		cpu_set_input_line(sound_cpu, M6809_IRQ_LINE, CLEAR_LINE);
-		cpu_set_input_line(sound_cpu, INPUT_LINE_NMI, CLEAR_LINE);
+		cpunum_set_input_line(machine, sound_cpunum, M6809_FIRQ_LINE, CLEAR_LINE);
+		cpunum_set_input_line(machine, sound_cpunum, M6809_IRQ_LINE, CLEAR_LINE);
+		cpunum_set_input_line(machine, sound_cpunum, INPUT_LINE_NMI, CLEAR_LINE);
 	}
-	if (soundalt_cpu != NULL)
+	if (soundalt_cpunum != -1)
 	{
-		cpu_set_input_line(soundalt_cpu, M6809_FIRQ_LINE, CLEAR_LINE);
-		cpu_set_input_line(soundalt_cpu, M6809_IRQ_LINE, CLEAR_LINE);
-		cpu_set_input_line(soundalt_cpu, INPUT_LINE_NMI, CLEAR_LINE);
+		cpunum_set_input_line(machine, soundalt_cpunum, M6809_FIRQ_LINE, CLEAR_LINE);
+		cpunum_set_input_line(machine, soundalt_cpunum, M6809_IRQ_LINE, CLEAR_LINE);
+		cpunum_set_input_line(machine, soundalt_cpunum, INPUT_LINE_NMI, CLEAR_LINE);
 	}
 }
 
@@ -406,21 +404,21 @@ static void init_audio_state(running_machine *machine)
     CVSD IRQ GENERATION CALLBACKS
 ****************************************************************************/
 
-static void cvsd_ym2151_irq(const device_config *device, int state)
+static void cvsd_ym2151_irq(int state)
 {
-	pia6821_ca1_w(devtag_get_device(device->machine, "cvsdpia"), 0, !state);
+	pia_set_input_ca1(williams_pianum, !state);
 }
 
 
-static WRITE_LINE_DEVICE_HANDLER( cvsd_irqa )
+static void cvsd_irqa(int state)
 {
-	cpu_set_input_line(sound_cpu, M6809_FIRQ_LINE, state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, sound_cpunum, M6809_FIRQ_LINE, state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
-static WRITE_LINE_DEVICE_HANDLER( cvsd_irqb )
+static void cvsd_irqb(int state)
 {
-	cpu_set_input_line(sound_cpu, INPUT_LINE_NMI, state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, sound_cpunum, INPUT_LINE_NMI, state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
@@ -429,9 +427,9 @@ static WRITE_LINE_DEVICE_HANDLER( cvsd_irqb )
     ADPCM IRQ GENERATION CALLBACKS
 ****************************************************************************/
 
-static void adpcm_ym2151_irq(const device_config *device, int state)
+static void adpcm_ym2151_irq(int state)
 {
-	cpu_set_input_line(sound_cpu, M6809_FIRQ_LINE, state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, sound_cpunum, M6809_FIRQ_LINE, state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
@@ -442,28 +440,28 @@ static void adpcm_ym2151_irq(const device_config *device, int state)
 
 static WRITE8_HANDLER( cvsd_bank_select_w )
 {
-	memory_set_bank(space->machine, 5, data & 0x0f);
+	memory_set_bank(5, data & 0x0f);
 }
 
 
-static WRITE8_DEVICE_HANDLER( cvsd_talkback_w )
+static READ8_HANDLER( cvsd_pia_r )
+{
+	return pia_read(williams_pianum, offset);
+}
+
+
+static WRITE8_HANDLER( cvsd_pia_w )
+{
+	pia_write(williams_pianum, offset, data);
+}
+
+
+static WRITE8_HANDLER( cvsd_talkback_w )
 {
 	audio_talkback = data;
 	logerror("CVSD Talkback = %02X\n", data);
 }
 
-
-static WRITE8_DEVICE_HANDLER( cvsd_digit_clock_clear_w )
-{
-	hc55516_digit_w(device, data);
-	hc55516_clock_w(device, 0);
-}
-
-
-static WRITE8_DEVICE_HANDLER( cvsd_clock_set_w )
-{
-	hc55516_clock_w(device, 1);
-}
 
 
 /***************************************************************************
@@ -472,33 +470,30 @@ static WRITE8_DEVICE_HANDLER( cvsd_clock_set_w )
 
 static TIMER_CALLBACK( williams_cvsd_delayed_data_w )
 {
-	const device_config *pia = devtag_get_device(machine, "cvsdpia");
-	pia6821_portb_w(pia, 0, param & 0xff);
-	pia6821_cb1_w(pia, 0, (param >> 8) & 1);
-	pia6821_cb2_w(pia, 0, (param >> 9) & 1);
+	pia_set_input_b(williams_pianum, param & 0xff);
+	pia_set_input_cb1(williams_pianum, param & 0x100);
+	pia_set_input_cb2(williams_pianum, param & 0x200);
 }
 
 
-void williams_cvsd_data_w(running_machine *machine, int data)
+void williams_cvsd_data_w(int data)
 {
-	timer_call_after_resynch(machine, NULL, data, williams_cvsd_delayed_data_w);
+	timer_call_after_resynch(NULL, data, williams_cvsd_delayed_data_w);
 }
 
 
 void williams_cvsd_reset_w(int state)
 {
-	const address_space *space = cpu_get_address_space(sound_cpu, ADDRESS_SPACE_PROGRAM);
-
 	/* going high halts the CPU */
 	if (state)
 	{
-		cvsd_bank_select_w(space, 0, 0);
-		init_audio_state(space->machine);
-		cpu_set_input_line(space->cpu, INPUT_LINE_RESET, ASSERT_LINE);
+		cvsd_bank_select_w(Machine, 0, 0);
+		init_audio_state(Machine);
+		cpunum_set_input_line(Machine, sound_cpunum, INPUT_LINE_RESET, ASSERT_LINE);
 	}
 	/* going low resets and reactivates the CPU */
 	else
-		cpu_set_input_line(space->cpu, INPUT_LINE_RESET, CLEAR_LINE);
+		cpunum_set_input_line(Machine, sound_cpunum, INPUT_LINE_RESET, CLEAR_LINE);
 }
 
 
@@ -509,35 +504,35 @@ void williams_cvsd_reset_w(int state)
 
 static WRITE8_HANDLER( narc_master_bank_select_w )
 {
-	memory_set_bank(space->machine, 5, data & 0x0f);
+	memory_set_bank(5, data & 0x0f);
 }
 
 
 static WRITE8_HANDLER( narc_slave_bank_select_w )
 {
-	memory_set_bank(space->machine, 7, data & 0x0f);
+	memory_set_bank(7, data & 0x0f);
 }
 
 
 static READ8_HANDLER( narc_command_r )
 {
-	cpu_set_input_line(sound_cpu, M6809_IRQ_LINE, CLEAR_LINE);
+	cpunum_set_input_line(machine, sound_cpunum, M6809_IRQ_LINE, CLEAR_LINE);
 	williams_sound_int_state = 0;
-	return soundlatch_r(space, 0);
+	return soundlatch_r(machine, 0);
 }
 
 
 static WRITE8_HANDLER( narc_command2_w )
 {
-	soundlatch2_w(space, 0, data & 0xff);
-	cpu_set_input_line(soundalt_cpu, M6809_FIRQ_LINE, ASSERT_LINE);
+	soundlatch2_w(machine, 0, data & 0xff);
+	cpunum_set_input_line(machine, soundalt_cpunum, M6809_FIRQ_LINE, ASSERT_LINE);
 }
 
 
 static READ8_HANDLER( narc_command2_r )
 {
-	cpu_set_input_line(soundalt_cpu, M6809_FIRQ_LINE, CLEAR_LINE);
-	return soundlatch2_r(space, 0);
+	cpunum_set_input_line(machine, soundalt_cpunum, M6809_FIRQ_LINE, CLEAR_LINE);
+	return soundlatch2_r(machine, 0);
 }
 
 
@@ -555,7 +550,7 @@ static TIMER_CALLBACK( narc_sync_clear )
 
 static WRITE8_HANDLER( narc_master_sync_w )
 {
-	timer_set(space->machine, double_to_attotime(TIME_OF_74LS123(180000, 0.000001)), NULL, 0x01, narc_sync_clear);
+	timer_set(double_to_attotime(TIME_OF_74LS123(180000, 0.000001)), NULL, 0x01, narc_sync_clear);
 	audio_sync |= 0x01;
 	logerror("Master sync = %02X\n", data);
 }
@@ -569,7 +564,7 @@ static WRITE8_HANDLER( narc_slave_talkback_w )
 
 static WRITE8_HANDLER( narc_slave_sync_w )
 {
-	timer_set(space->machine, double_to_attotime(TIME_OF_74LS123(180000, 0.000001)), NULL, 0x02, narc_sync_clear);
+	timer_set(double_to_attotime(TIME_OF_74LS123(180000, 0.000001)), NULL, 0x02, narc_sync_clear);
 	audio_sync |= 0x02;
 	logerror("Slave sync = %02X\n", data);
 }
@@ -582,13 +577,11 @@ static WRITE8_HANDLER( narc_slave_sync_w )
 
 void williams_narc_data_w(int data)
 {
-	const address_space *space = cpu_get_address_space(sound_cpu, ADDRESS_SPACE_PROGRAM);
-
-	soundlatch_w(space, 0, data & 0xff);
-	cpu_set_input_line(sound_cpu, INPUT_LINE_NMI, (data & 0x100) ? CLEAR_LINE : ASSERT_LINE);
+	soundlatch_w(Machine, 0, data & 0xff);
+	cpunum_set_input_line(Machine, sound_cpunum, INPUT_LINE_NMI, (data & 0x100) ? CLEAR_LINE : ASSERT_LINE);
 	if (!(data & 0x200))
 	{
-		cpu_set_input_line(sound_cpu, M6809_IRQ_LINE, ASSERT_LINE);
+		cpunum_set_input_line(Machine, sound_cpunum, M6809_IRQ_LINE, ASSERT_LINE);
 		williams_sound_int_state = 1;
 	}
 }
@@ -599,18 +592,17 @@ void williams_narc_reset_w(int state)
 	/* going high halts the CPU */
 	if (state)
 	{
-		const address_space *space = cpu_get_address_space(sound_cpu, ADDRESS_SPACE_PROGRAM);
-		narc_master_bank_select_w(space, 0, 0);
-		narc_slave_bank_select_w(space, 0, 0);
-		init_audio_state(space->machine);
-		cpu_set_input_line(sound_cpu, INPUT_LINE_RESET, ASSERT_LINE);
-		cpu_set_input_line(soundalt_cpu, INPUT_LINE_RESET, ASSERT_LINE);
+		narc_master_bank_select_w(Machine, 0, 0);
+		narc_slave_bank_select_w(Machine, 0, 0);
+		init_audio_state(Machine);
+		cpunum_set_input_line(Machine, sound_cpunum, INPUT_LINE_RESET, ASSERT_LINE);
+		cpunum_set_input_line(Machine, soundalt_cpunum, INPUT_LINE_RESET, ASSERT_LINE);
 	}
 	/* going low resets and reactivates the CPU */
 	else
 	{
-		cpu_set_input_line(sound_cpu, INPUT_LINE_RESET, CLEAR_LINE);
-		cpu_set_input_line(soundalt_cpu, INPUT_LINE_RESET, CLEAR_LINE);
+		cpunum_set_input_line(Machine, sound_cpunum, INPUT_LINE_RESET, CLEAR_LINE);
+		cpunum_set_input_line(Machine, soundalt_cpunum, INPUT_LINE_RESET, CLEAR_LINE);
 	}
 }
 
@@ -628,13 +620,13 @@ int williams_narc_talkback_r(void)
 
 static WRITE8_HANDLER( adpcm_bank_select_w )
 {
-	memory_set_bank(space->machine, 5, data & 0x07);
+	memory_set_bank(5, data & 0x07);
 }
 
 
-static WRITE8_DEVICE_HANDLER( adpcm_6295_bank_select_w )
+static WRITE8_HANDLER( adpcm_6295_bank_select_w )
 {
-	okim6295_set_bank_base(device, (data & 7) * 0x40000);
+	OKIM6295_set_bank_base(0, (data & 7) * 0x40000);
 }
 
 
@@ -646,12 +638,12 @@ static TIMER_CALLBACK( clear_irq_state )
 
 static READ8_HANDLER( adpcm_command_r )
 {
-	cpu_set_input_line(sound_cpu, M6809_IRQ_LINE, CLEAR_LINE);
+	cpunum_set_input_line(machine, sound_cpunum, M6809_IRQ_LINE, CLEAR_LINE);
 
 	/* don't clear the external IRQ state for a short while; this allows the
        self-tests to pass */
-	timer_set(space->machine, ATTOTIME_IN_USEC(10), NULL, 0, clear_irq_state);
-	return soundlatch_r(space, 0);
+	timer_set(ATTOTIME_IN_USEC(10), NULL, 0, clear_irq_state);
+	return soundlatch_r(machine, 0);
 }
 
 
@@ -669,13 +661,12 @@ static WRITE8_HANDLER( adpcm_talkback_w )
 
 void williams_adpcm_data_w(int data)
 {
-	const address_space *space = cpu_get_address_space(sound_cpu, ADDRESS_SPACE_PROGRAM);
-	soundlatch_w(space, 0, data & 0xff);
+	soundlatch_w(Machine, 0, data & 0xff);
 	if (!(data & 0x200))
 	{
-		cpu_set_input_line(sound_cpu, M6809_IRQ_LINE, ASSERT_LINE);
+		cpunum_set_input_line(Machine, sound_cpunum, M6809_IRQ_LINE, ASSERT_LINE);
 		williams_sound_int_state = 1;
-		cpuexec_boost_interleave(space->machine, attotime_zero, ATTOTIME_IN_USEC(100));
+		cpu_boost_interleave(attotime_zero, ATTOTIME_IN_USEC(100));
 	}
 }
 
@@ -685,14 +676,13 @@ void williams_adpcm_reset_w(int state)
 	/* going high halts the CPU */
 	if (state)
 	{
-		const address_space *space = cpu_get_address_space(sound_cpu, ADDRESS_SPACE_PROGRAM);
-		adpcm_bank_select_w(space, 0, 0);
-		init_audio_state(space->machine);
-		cpu_set_input_line(sound_cpu, INPUT_LINE_RESET, ASSERT_LINE);
+		adpcm_bank_select_w(Machine, 0, 0);
+		init_audio_state(Machine);
+		cpunum_set_input_line(Machine, sound_cpunum, INPUT_LINE_RESET, ASSERT_LINE);
 	}
 	/* going low resets and reactivates the CPU */
 	else
-		cpu_set_input_line(sound_cpu, INPUT_LINE_RESET, CLEAR_LINE);
+		cpunum_set_input_line(Machine, sound_cpunum, INPUT_LINE_RESET, CLEAR_LINE);
 }
 
 

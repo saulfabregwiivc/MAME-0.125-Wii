@@ -90,12 +90,12 @@ static int draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectan
 					int x = sx + 8 * (flipx ? (size - 1 - col) : col);
 					int y = sy + 8 * (flipy ? (size - 1 - row) : row);
 
-					drawgfx_transpen_raw(bitmap, cliprect, machine->gfx[2],
+					drawgfx(bitmap, machine->gfx[2],
 						code + layout[row][col],
 						machine->gfx[2]->color_base + color * machine->gfx[2]->color_granularity,
 						flipx, flipy,
 						x, y,
-						0);
+						cliprect, TRANSPARENCY_PEN_RAW, 0);
 				}
 			}
 
@@ -113,15 +113,15 @@ VIDEO_START( spbactn )
 	int width = video_screen_get_width(machine->primary_screen);
 	int height = video_screen_get_height(machine->primary_screen);
 
-	tile_bitmap_bg = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
-	tile_bitmap_fg = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	tile_bitmap_bg = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
+	tile_bitmap_fg = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 }
 
 VIDEO_UPDATE( spbactn )
 {
 	int offs, sx, sy;
 
-	bitmap_fill(tile_bitmap_fg, cliprect, 0);
+	fillbitmap(tile_bitmap_fg, 0, cliprect);
 
 	/* draw table bg gfx */
 	for (sx = sy = offs = 0; offs < 0x4000 / 2; offs++)
@@ -133,12 +133,12 @@ VIDEO_UPDATE( spbactn )
 
 		color = ((attr & 0x00f0) >> 4) | 0x80;
 
-		drawgfx_transpen_raw(tile_bitmap_bg, cliprect, screen->machine->gfx[1],
+		drawgfx(tile_bitmap_bg, screen->machine->gfx[1],
 					code,
 					screen->machine->gfx[1]->color_base + color * screen->machine->gfx[1]->color_granularity,
 					0, 0,
 					16 * sx, 8 * sy,
-					-1);
+					cliprect, TRANSPARENCY_PEN_RAW, -1);
 
 		sx++;
 		if (sx > 63)
@@ -160,12 +160,12 @@ VIDEO_UPDATE( spbactn )
 
 			color = ((attr & 0x00f0) >> 4) | 0x80;
 
-			drawgfx_transpen_raw(tile_bitmap_bg, cliprect, screen->machine->gfx[1],
+			drawgfx(tile_bitmap_bg, screen->machine->gfx[1],
 					code,
 					screen->machine->gfx[1]->color_base + color * screen->machine->gfx[1]->color_granularity,
 					0, 0,
 					16 * sx, 8 * sy,
-					0);
+					cliprect, TRANSPARENCY_PEN_RAW, 0);
 
 			sx++;
 			if (sx > 63)
@@ -194,12 +194,12 @@ VIDEO_UPDATE( spbactn )
 		else
 			color |= 0x0080;
 
-		drawgfx_transpen_raw(tile_bitmap_fg, cliprect, screen->machine->gfx[0],
+		drawgfx(tile_bitmap_fg, screen->machine->gfx[0],
 					code,
 					screen->machine->gfx[0]->color_base + color * screen->machine->gfx[0]->color_granularity,
 					0, 0,
 					16 * sx, 8 * sy,
-					0);
+					cliprect, TRANSPARENCY_PEN_RAW, 0);
 
 		sx++;
 		if (sx > 63)

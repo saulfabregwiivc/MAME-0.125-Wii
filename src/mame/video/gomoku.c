@@ -9,7 +9,6 @@
 ******************************************************************************/
 
 #include "driver.h"
-#include "includes/gomoku.h"
 
 
 static int gomoku_flipscreen;
@@ -113,21 +112,21 @@ WRITE8_HANDLER( gomoku_bg_dispsw_w )
 
 VIDEO_START( gomoku )
 {
-	UINT8 *GOMOKU_BG_X = memory_region( machine, "user1" );
-	UINT8 *GOMOKU_BG_Y = memory_region( machine, "user2" );
-	UINT8 *GOMOKU_BG_D = memory_region( machine, "user3" );
+	UINT8 *GOMOKU_BG_X = memory_region( REGION_USER1 );
+	UINT8 *GOMOKU_BG_Y = memory_region( REGION_USER2 );
+	UINT8 *GOMOKU_BG_D = memory_region( REGION_USER3 );
 	int x, y;
 	int bgdata;
 	int color;
 
 	gomoku_bg_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,8,8,32, 32);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_rows,8,8,32, 32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 
 	/* make background bitmap */
-	bitmap_fill(gomoku_bg_bitmap, 0, 0x20);
+	fillbitmap(gomoku_bg_bitmap, 0x20, 0);
 
 	// board
 	for (y = 0; y < 256; y++)
@@ -155,9 +154,9 @@ VIDEO_START( gomoku )
 
 VIDEO_UPDATE( gomoku )
 {
-	UINT8 *GOMOKU_BG_X = memory_region( screen->machine, "user1" );
-	UINT8 *GOMOKU_BG_Y = memory_region( screen->machine, "user2" );
-	UINT8 *GOMOKU_BG_D = memory_region( screen->machine, "user3" );
+	UINT8 *GOMOKU_BG_X = memory_region( REGION_USER1 );
+	UINT8 *GOMOKU_BG_Y = memory_region( REGION_USER2 );
+	UINT8 *GOMOKU_BG_D = memory_region( REGION_USER3 );
 	int x, y;
 	int bgram;
 	int bgoffs;
@@ -228,7 +227,7 @@ VIDEO_UPDATE( gomoku )
 	}
 	else
 	{
-		bitmap_fill(bitmap, 0, 0x20);
+		fillbitmap(bitmap, 0x20, 0);
 	}
 
 	tilemap_draw(bitmap, cliprect, fg_tilemap, 0, 0);

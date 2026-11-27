@@ -8,26 +8,47 @@
 #if !defined( AT28C16_H )
 #define AT28C16_H ( 1 )
 
-typedef struct _at28c16_config at28c16_config;
-struct _at28c16_config
-{
-	const char *id;
-};
+#define MAX_AT28C16_CHIPS ( 4 )
 
-#define AT28C16 DEVICE_GET_INFO_NAME(at28c16)
-DEVICE_GET_INFO(at28c16);
+extern void at28c16_init( int chip, UINT8 *data, UINT8 *id );
+extern void at28c16_a9_12v( int chip, int a9_12v );
 
-#define MDRV_AT28C16_ADD(_tag, _id) \
-	MDRV_DEVICE_ADD(_tag, AT28C16, 0) \
-	MDRV_DEVICE_CONFIG_DATAPTR(at28c16_config, id, _id)
+/* nvram handlers */
 
+NVRAM_HANDLER( at28c16_0 );
+NVRAM_HANDLER( at28c16_1 );
+NVRAM_HANDLER( at28c16_2 );
+NVRAM_HANDLER( at28c16_3 );
 
-extern void at28c16_a9_12v( const device_config *device, int a9_12v );
-extern void at28c16_oe_12v( const device_config *device, int a9_12v );
+/* 16bit memory handlers */
 
-/* memory handlers */
+extern READ16_HANDLER( at28c16_16msb_0_r );
+extern READ16_HANDLER( at28c16_16msb_1_r );
+extern READ16_HANDLER( at28c16_16msb_2_r );
+extern READ16_HANDLER( at28c16_16msb_3_r );
+extern WRITE16_HANDLER( at28c16_16msb_0_w );
+extern WRITE16_HANDLER( at28c16_16msb_1_w );
+extern WRITE16_HANDLER( at28c16_16msb_2_w );
+extern WRITE16_HANDLER( at28c16_16msb_3_w );
 
-WRITE8_DEVICE_HANDLER( at28c16_w );
-READ8_DEVICE_HANDLER( at28c16_r );
+/* 32bit memory handlers */
+
+extern READ32_HANDLER( at28c16_32le_0_r );
+extern READ32_HANDLER( at28c16_32le_1_r );
+extern READ32_HANDLER( at28c16_32le_2_r );
+extern READ32_HANDLER( at28c16_32le_3_r );
+extern WRITE32_HANDLER( at28c16_32le_0_w );
+extern WRITE32_HANDLER( at28c16_32le_1_w );
+extern WRITE32_HANDLER( at28c16_32le_2_w );
+extern WRITE32_HANDLER( at28c16_32le_3_w );
+
+extern READ32_HANDLER( at28c16_32le_16lsb_0_r );
+extern READ32_HANDLER( at28c16_32le_16lsb_1_r );
+extern READ32_HANDLER( at28c16_32le_16lsb_2_r );
+extern READ32_HANDLER( at28c16_32le_16lsb_3_r );
+extern WRITE32_HANDLER( at28c16_32le_16lsb_0_w );
+extern WRITE32_HANDLER( at28c16_32le_16lsb_1_w );
+extern WRITE32_HANDLER( at28c16_32le_16lsb_2_w );
+extern WRITE32_HANDLER( at28c16_32le_16lsb_3_w );
 
 #endif

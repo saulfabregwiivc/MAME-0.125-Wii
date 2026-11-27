@@ -8,26 +8,14 @@
 
 #include "cpuintrf.h"
 
-#define USE_ABI_REG_NAMES (1)
 
-#if USE_ABI_REG_NAMES
 static const char *const reg[32] =
 {
-	"$0",	"$at",	"$v0",	"$v1",	"$a0",	"$a1",	"$a2",	"$a3",
-	"$t0",	"$t1",	"$t2",	"$t3",	"$t4",	"$t5",	"$t6",	"$t7",
-	"$s0",	"$s1",	"$s2",	"$s3",	"$s4",	"$s5",	"$s6",	"$s7",
-	"$t8",	"$t9",	"$k0",	"$k1",  "$gp",	"$sp",	"$fp",	"$ra"
-};
-#else
-static const char *const reg[32] =
-{
-	"r0",	"r1",	"r2",	"r3",	"r4",	"r5",	"r6",	"r7",
+	"0",	"r1",	"r2",	"r3",	"r4",	"r5",	"r6",	"r7",
 	"r8",	"r9",	"r10",	"r11",	"r12",	"r13",	"r14",	"r15",
 	"r16",	"r17",	"r18",	"r19",	"r20",	"r21",	"r22",	"r23",
 	"r24",	"r25",	"r26",	"r27",	"r28",	"r29",	"r30",	"r31"
 };
-#endif
-
 
 
 static const char *const cpreg[4][32] =
@@ -365,7 +353,7 @@ unsigned dasmmips3(char *buffer, unsigned pc, UINT32 op)
 							sprintf(buffer, "nop");
 							else
 							sprintf(buffer, "sll    %s,%s,%d", reg[rd], reg[rt], shift);			break;
-				case 0x01:	sprintf(buffer, "mov%c   %s,%s,%d", ((op >> 16) & 1) ? 't' : 'f', reg[rd], reg[rs], (op >> 18) & 7); break;
+				case 0x01:	sprintf(buffer, "mov%c   %s,%s,%d", ((op >> 16) & 1) ? 't' : 'f', reg[rd], reg[rt], (op >> 18) & 7); break;
 				case 0x02:	sprintf(buffer, "srl    %s,%s,%d", reg[rd], reg[rt], shift);			break;
 				case 0x03:	sprintf(buffer, "sra    %s,%s,%d", reg[rd], reg[rt], shift);			break;
 				case 0x04:	sprintf(buffer, "sllv   %s,%s,%s", reg[rd], reg[rt], reg[rs]);			break;
@@ -521,21 +509,3 @@ unsigned dasmmips3(char *buffer, unsigned pc, UINT32 op)
 	}
 	return 4 | flags | DASMFLAG_SUPPORTED;
 }
-
-
-CPU_DISASSEMBLE( mips3be )
-{
-	UINT32 op = *(UINT32 *)oprom;
-	op = BIG_ENDIANIZE_INT32(op);
-	return dasmmips3(buffer, pc, op);
-}
-
-
-CPU_DISASSEMBLE( mips3le )
-{
-	UINT32 op = *(UINT32 *)oprom;
-	op = LITTLE_ENDIANIZE_INT32(op);
-	return dasmmips3(buffer, pc, op);
-}
-
-

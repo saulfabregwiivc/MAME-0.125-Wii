@@ -5,8 +5,6 @@ Atari Sky Raider driver
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/m6502/m6502.h"
-#include "skyraid.h"
 
 extern UINT8* skyraid_alpha_num_ram;
 extern UINT8* skyraid_pos_ram;
@@ -45,16 +43,42 @@ static PALETTE_INIT( skyraid )
 	palette_set_color(machine, 19, MAKE_RGB(0xE0, 0xE0, 0xE0));
 }
 
+
+static READ8_HANDLER( skyraid_alpha_num_r)
+{
+	return skyraid_alpha_num_ram[offset & 0x7f];
+}
+
+
 static READ8_HANDLER( skyraid_port_0_r )
 {
-	UINT8 val = input_port_read(space->machine, "LANGUAGE");
+	UINT8 val = input_port_read_indexed(machine, 0);
 
-	if (input_port_read(space->machine, "STICKY") > analog_range)
+	if (input_port_read_indexed(machine, 4) > analog_range)
 		val |= 0x40;
-	if (input_port_read(space->machine, "STICKX") > analog_range)
+	if (input_port_read_indexed(machine, 5) > analog_range)
 		val |= 0x80;
 
 	return val;
+}
+
+
+static WRITE8_HANDLER( skyraid_alpha_num_w )
+{
+	skyraid_alpha_num_ram[offset & 0x7f] = data;
+}
+
+
+static WRITE8_HANDLER( skyraid_sound_w )
+{
+	/* BIT0 => PLANE SWEEP */
+	/* BIT1 => MISSILE     */
+	/* BIT2 => EXPLOSION   */
+	/* BIT3 => START LAMP  */
+	/* BIT4 => PLANE ON    */
+	/* BIT5 => ATTRACT     */
+
+	set_led_status(0, !(data & 0x08));
 }
 
 
@@ -76,26 +100,37 @@ static WRITE8_HANDLER( skyraid_scroll_w )
 }
 
 
-static ADDRESS_MAP_START( skyraid_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x00ff) AM_RAM AM_MIRROR(0x300)
-	AM_RANGE(0x0400, 0x040f) AM_WRITEONLY AM_BASE(&skyraid_pos_ram)
-	AM_RANGE(0x0800, 0x087f) AM_RAM AM_MIRROR(0x480) AM_BASE(&skyraid_alpha_num_ram)
+static ADDRESS_MAP_START( skyraid_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x00ff) AM_READ(SMH_RAM) AM_MIRROR(0x300)
+	AM_RANGE(0x0800, 0x087f) AM_READ(SMH_RAM)
+	AM_RANGE(0x0880, 0x0bff) AM_READ(skyraid_alpha_num_r)
 	AM_RANGE(0x1000, 0x1000) AM_READ(skyraid_port_0_r)
-	AM_RANGE(0x1001, 0x1001) AM_READ_PORT("DSW")
-	AM_RANGE(0x1400, 0x1400) AM_READ_PORT("COIN")
-	AM_RANGE(0x1400, 0x1401) AM_READ_PORT("SYSTEM")
-	AM_RANGE(0x1c00, 0x1c0f) AM_WRITEONLY AM_BASE(&skyraid_obj_ram)
+	AM_RANGE(0x1000, 0x1001) AM_READ(input_port_1_r)
+	AM_RANGE(0x1400, 0x1400) AM_READ(input_port_2_r)
+	AM_RANGE(0x1400, 0x1401) AM_READ(input_port_3_r)
+	AM_RANGE(0x7000, 0x7fff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf000, 0xffff) AM_READ(SMH_ROM)
+ADDRESS_MAP_END
+
+
+static ADDRESS_MAP_START( skyraid_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x00ff) AM_WRITE(SMH_RAM) AM_MIRROR(0x300)
+	AM_RANGE(0x0400, 0x040f) AM_WRITE(SMH_RAM) AM_BASE(&skyraid_pos_ram)
+	AM_RANGE(0x0800, 0x087f) AM_WRITE(SMH_RAM) AM_BASE(&skyraid_alpha_num_ram)
+	AM_RANGE(0x0880, 0x0bff) AM_WRITE(skyraid_alpha_num_w)
+	AM_RANGE(0x1c00, 0x1c0f) AM_WRITE(SMH_RAM) AM_BASE(&skyraid_obj_ram)
 	AM_RANGE(0x4000, 0x4000) AM_WRITE(skyraid_scroll_w)
-	AM_RANGE(0x4400, 0x4400) AM_DEVWRITE("discrete", skyraid_sound_w)
+	AM_RANGE(0x4400, 0x4400) AM_WRITE(skyraid_sound_w)
 	AM_RANGE(0x4800, 0x4800) AM_WRITE(skyraid_range_w)
 	AM_RANGE(0x5000, 0x5000) AM_WRITE(watchdog_reset_w)
 	AM_RANGE(0x5800, 0x5800) AM_WRITE(skyraid_offset_w)
-	AM_RANGE(0x7000, 0x7fff) AM_ROM
-	AM_RANGE(0xf000, 0xffff) AM_ROM
+	AM_RANGE(0x7000, 0x7fff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf000, 0xffff) AM_WRITE(SMH_ROM)
 ADDRESS_MAP_END
 
+
 static INPUT_PORTS_START( skyraid )
-	PORT_START("LANGUAGE")
+	PORT_START
 	PORT_DIPNAME( 0x30, 0x00, DEF_STR( Language ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( English ) )
 	PORT_DIPSETTING(    0x10, DEF_STR( French ) )
@@ -104,7 +139,7 @@ static INPUT_PORTS_START( skyraid )
 	PORT_BIT (0x40, IP_ACTIVE_HIGH, IPT_UNUSED) /* POT1 */
 	PORT_BIT (0x80, IP_ACTIVE_HIGH, IPT_UNUSED) /* POT0 */
 
-	PORT_START("DSW")
+	PORT_START
 	PORT_DIPNAME( 0x30, 0x10, "Play Time" )
 	PORT_DIPSETTING(    0x00, "60 Seconds" )
 	PORT_DIPSETTING(    0x10, "80 Seconds" )
@@ -119,7 +154,7 @@ static INPUT_PORTS_START( skyraid )
 
 	/* coinage settings are insane, refer to the manual */
 
-	PORT_START("COIN")
+	PORT_START
 	PORT_DIPNAME( 0x0F, 0x01, DEF_STR( Coinage )) /* dial */
 	PORT_DIPSETTING(    0x00, "Mode 0" )
 	PORT_DIPSETTING(    0x01, "Mode 1" )
@@ -144,16 +179,16 @@ static INPUT_PORTS_START( skyraid )
 	PORT_BIT (0x40, IP_ACTIVE_HIGH, IPT_COIN1)
 	PORT_BIT (0x80, IP_ACTIVE_HIGH, IPT_COIN2)
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT (0x10, IP_ACTIVE_LOW, IPT_TILT)
 	PORT_BIT(0x20, IP_ACTIVE_LOW, IPT_BUTTON7 ) PORT_NAME("Hiscore Reset") PORT_CODE(KEYCODE_H)
 	PORT_BIT (0x40, IP_ACTIVE_LOW, IPT_START1)
 	PORT_SERVICE(0x80, IP_ACTIVE_LOW)
 
-	PORT_START("STICKY")
+	PORT_START
 	PORT_BIT( 0x3f, 0x20, IPT_AD_STICK_Y ) PORT_MINMAX(0,63) PORT_SENSITIVITY(10) PORT_KEYDELTA(10) PORT_REVERSE
 
-	PORT_START("STICKX")
+	PORT_START
 	PORT_BIT( 0x3f, 0x20, IPT_AD_STICK_X ) PORT_MINMAX(0,63) PORT_SENSITIVITY(10) PORT_KEYDELTA(10)
 INPUT_PORTS_END
 
@@ -217,22 +252,21 @@ static const gfx_layout skyraid_missile_layout =
 
 
 static GFXDECODE_START( skyraid )
-	GFXDECODE_ENTRY( "gfx1", 0, skyraid_text_layout, 18, 1 )
-	GFXDECODE_ENTRY( "gfx2", 0, skyraid_sprite_layout, 8, 2 )
-	GFXDECODE_ENTRY( "gfx3", 0, skyraid_missile_layout, 16, 1 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, skyraid_text_layout, 18, 1 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, skyraid_sprite_layout, 8, 2 )
+	GFXDECODE_ENTRY( REGION_GFX3, 0, skyraid_missile_layout, 16, 1 )
 GFXDECODE_END
 
 
 static MACHINE_DRIVER_START( skyraid )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M6502, 12096000 / 12)
-	MDRV_CPU_PROGRAM_MAP(skyraid_map)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)
-	MDRV_WATCHDOG_VBLANK_INIT(4)
+	MDRV_CPU_ADD(M6502, 12096000 / 12)
+	MDRV_CPU_PROGRAM_MAP(skyraid_readmem, skyraid_writemem)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(22 * 1000000 / 15750))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -248,42 +282,37 @@ static MACHINE_DRIVER_START( skyraid )
 	MDRV_VIDEO_UPDATE(skyraid)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_MONO("mono")
-
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
-	MDRV_SOUND_CONFIG_DISCRETE(skyraid)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 
 ROM_START( skyraid )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "030595.e1", 0x7000, 0x800, CRC(c6cb3a2b) SHA1(e4cb8d259446d0614c0c8f097f97dcf21869782e) )
 	ROM_RELOAD(            0xF000, 0x800 )
 	ROM_LOAD( "030594.d1", 0x7800, 0x800, CRC(27979e96) SHA1(55ffe3094c6764e6b99ee148e3dd730ca263fa3a) )
 	ROM_RELOAD(            0xF800, 0x800 )
 
-	ROM_REGION( 0x0200, "gfx1", 0 ) /* alpha numerics */
+	ROM_REGION( 0x0200, REGION_GFX1, ROMREGION_DISPOSE ) /* alpha numerics */
 	ROM_LOAD( "030598.h2", 0x0000, 0x200, CRC(2a7c5fa0) SHA1(93a79e5948dfcd9b6c2ff390e85a43f7a8cac327) )
 
-	ROM_REGION( 0x0800, "gfx2", 0 ) /* sprites */
+	ROM_REGION( 0x0800, REGION_GFX2, ROMREGION_DISPOSE ) /* sprites */
 	ROM_LOAD( "030599.m7", 0x0000, 0x800, CRC(0cd179ea) SHA1(e3c763f76e6103e5909e7b5a979206b262d6e96a) )
 
-	ROM_REGION( 0x0100, "gfx3", 0 ) /* missiles */
+	ROM_REGION( 0x0100, REGION_GFX3, ROMREGION_DISPOSE ) /* missiles */
 	ROM_LOAD_NIB_LOW ( "030597.n5", 0x0000, 0x100, CRC(319ff49c) SHA1(ff4d8b20436179910bf30c720d98df4678f683a9) )
 	ROM_LOAD_NIB_HIGH( "030596.m4", 0x0000, 0x100, CRC(30454ed0) SHA1(4216a54c13d9c4803f88f2de35cdee31290bb15e) )
 
-	ROM_REGION( 0x0800, "user1", 0 ) /* terrain */
+	ROM_REGION( 0x0800, REGION_USER1, 0 ) /* terrain */
 	ROM_LOAD_NIB_LOW ( "030584.j5", 0x0000, 0x800, CRC(81f6e8a5) SHA1(ad77b469ed0c9d5dfaa221ecf47d0db4a7f7ac91) )
 	ROM_LOAD_NIB_HIGH( "030585.k5", 0x0000, 0x800, CRC(b49bec3f) SHA1(b55d25230ec11c52e7b47d2c10194a49adbeb50a) )
 
-	ROM_REGION( 0x0100, "user2", 0 ) /* trapezoid */
+	ROM_REGION( 0x0100, REGION_USER2, 0 ) /* trapezoid */
 	ROM_LOAD_NIB_LOW ( "030582.a6", 0x0000, 0x100, CRC(0eacd595) SHA1(5469e312a1f522ce0a61054b50895a5b1a3f19ba) )
 	ROM_LOAD_NIB_HIGH( "030583.b6", 0x0000, 0x100, CRC(3edd6fbc) SHA1(0418ea78cf51e18c51087b43a41cd9e13aac0a16) )
 
-	ROM_REGION( 0x0300, "proms", 0 )
+	ROM_REGION( 0x0300, REGION_PROMS, 0 )
 	ROM_LOAD( "006559.c4", 0x0200, 0x100, CRC(5a8d0e42) SHA1(772220c4c24f18769696ddba26db2bc2e5b0909d) ) /* sync */
 ROM_END
 
 
-GAME( 1978, skyraid, 0, skyraid, skyraid, 0, ORIENTATION_FLIP_Y, "Atari", "Sky Raider", GAME_IMPERFECT_COLORS )
+GAME( 1978, skyraid, 0, skyraid, skyraid, 0, ORIENTATION_FLIP_Y, "Atari", "Sky Raider", GAME_NO_SOUND | GAME_IMPERFECT_COLORS )

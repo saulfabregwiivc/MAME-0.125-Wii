@@ -40,7 +40,7 @@ PALETTE_INIT( carjmbre )
 WRITE8_HANDLER( carjmbre_flipscreen_w )
 {
 	carjmbre_flipscreen = data?(TILEMAP_FLIPX|TILEMAP_FLIPY):0;
-	tilemap_set_flip_all( space->machine,carjmbre_flipscreen );
+	tilemap_set_flip( ALL_TILEMAPS,carjmbre_flipscreen );
 }
 
 WRITE8_HANDLER( carjmbre_bgcolor_w )
@@ -55,7 +55,7 @@ WRITE8_HANDLER( carjmbre_bgcolor_w )
 	if(oldbg!=carjmbre_bgcolor)
 	{
 		for (i=0;i<64;i+=4)
-			palette_set_color_rgb(space->machine, i, (carjmbre_bgcolor&0xff)*0x50, (carjmbre_bgcolor&0xff)*0x50, (carjmbre_bgcolor&0xff)!=0?0x50:0);
+			palette_set_color_rgb(machine, i, (carjmbre_bgcolor&0xff)*0x50, (carjmbre_bgcolor&0xff)*0x50, (carjmbre_bgcolor&0xff)!=0?0x50:0);
 	}
 }
 
@@ -80,10 +80,10 @@ WRITE8_HANDLER( carjmbre_videoram_w ){
 VIDEO_START( carjmbre )
 {
 
-	carjmbre_tilemap = tilemap_create( machine, get_carjmbre_tile_info,tilemap_scan_rows,8,8,32,32 );
+	carjmbre_tilemap = tilemap_create( get_carjmbre_tile_info,tilemap_scan_rows,8,8,32,32 );
 
-	state_save_register_global(machine, carjmbre_flipscreen);
-	state_save_register_global(machine, carjmbre_bgcolor);
+	state_save_register_global(carjmbre_flipscreen);
+	state_save_register_global(carjmbre_bgcolor);
 }
 
 VIDEO_UPDATE( carjmbre )
@@ -133,11 +133,12 @@ VIDEO_UPDATE( carjmbre )
 					flipy = !flipy;
 				}
 
-				drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[1],
+				drawgfx(bitmap,screen->machine->gfx[1],
 						spriteram[troffs+1],
 						spriteram[troffs+2]&0x07,
 						flipx,flipy,
-						sx,sy,0);
+						sx,sy,
+						cliprect,TRANSPARENCY_PEN,0);
 			}
 		}
 	}

@@ -3,28 +3,26 @@
     Sega/Yamaha AICA emulation
 */
 
-#ifndef __AICA_H__
-#define __AICA_H__
+#ifndef _AICA_H_
+#define _AICA_H_
 
-typedef struct _aica_interface aica_interface;
-struct _aica_interface
+#define MAX_AICA	(2)
+
+struct AICAinterface
 {
-	int master;
+	int region;				/* region of 2M/8M RAM */
 	int roffset;				/* offset in the region */
-	void (*irq_callback)(const device_config *device, int state);	/* irq callback */
+	void (*irq_callback)(int state);	/* irq callback */
 };
 
-void aica_set_ram_base(const device_config *device, void *base, int size);
+void AICA_set_ram_base(int which, void *base, int size);
 
 // AICA register access
-READ16_DEVICE_HANDLER( aica_r );
-WRITE16_DEVICE_HANDLER( aica_w );
+READ16_HANDLER( AICA_0_r );
+WRITE16_HANDLER( AICA_0_w );
 
 // MIDI I/O access
-WRITE16_DEVICE_HANDLER( aica_midi_in );
-READ16_DEVICE_HANDLER( aica_midi_out_r );
+WRITE16_HANDLER( AICA_MidiIn );
+READ16_HANDLER( AICA_MidiOutR );
 
-DEVICE_GET_INFO( aica );
-#define SOUND_AICA DEVICE_GET_INFO_NAME( aica )
-
-#endif /* __AICA_H__ */
+#endif

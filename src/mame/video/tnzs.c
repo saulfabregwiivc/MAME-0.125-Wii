@@ -47,7 +47,7 @@ PALETTE_INIT( arknoid2 )
 
 static void draw_background(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, UINT8 *m)
 {
-	int x,y,column,tot,transpen;
+	int x,y,column,tot,flag;
 	int scrollx, scrolly;
 	UINT32 upperbits;
 	int ctrl2	=	tnzs_objctrl[1];
@@ -59,9 +59,9 @@ static void draw_background(running_machine *machine, bitmap_t *bitmap, const re
 	}
 
 	if(tnzs_bg_flag[0] & 0x80)
-		transpen = -1;
+		flag = TRANSPARENCY_NONE;
 	else
-		transpen = 0;
+		flag = TRANSPARENCY_PEN;
 
 
 	/* The byte at f200 is the y-scroll value for the first column.
@@ -107,20 +107,20 @@ static void draw_background(running_machine *machine, bitmap_t *bitmap, const re
 					flipy = !flipy;
 				}
 
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+				drawgfx(bitmap,machine->gfx[0],
 						code,
 						color,
 						flipx,flipy,
 						sx + scrollx,(sy + scrolly) & 0xff,
-						transpen);
+						cliprect,flag,0);
 
 				/* wrap around x */
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+				drawgfx(bitmap,machine->gfx[0],
 						code,
 						color,
 						flipx,flipy,
 						sx + 512 + scrollx,(sy + scrolly) & 0xff,
-						transpen);
+						cliprect,flag,0);
 			}
 		}
 
@@ -172,18 +172,20 @@ static void draw_foreground(running_machine *machine,
 			if ((sy == 0) && (code == 0)) sy += 240;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				code,
 				color,
 				flipx,flipy,
-				sx,sy+2,0);
+				sx,sy+2,
+				cliprect,TRANSPARENCY_PEN,0);
 
 		/* wrap around x */
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				code,
 				color,
 				flipx,flipy,
-				sx + 512,sy+2,0);
+				sx + 512,sy+2,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -195,7 +197,7 @@ VIDEO_UPDATE( tnzs )
 
 
 	/* Fill the background */
-	bitmap_fill(bitmap, cliprect, 0x1f0);
+	fillbitmap(bitmap, 0x1f0, cliprect);
 
 	/* Redraw the background tiles (c400-c5ff) */
 	draw_background(screen->machine, bitmap, cliprect, tnzs_objram + 0x400);

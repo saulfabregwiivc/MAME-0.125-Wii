@@ -46,8 +46,8 @@ VIDEO_START( surpratk )
 {
 	K053251_vh_start(machine);
 
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tile_callback);
-	K053245_vh_start(machine,0,"gfx2",NORMAL_PLANE_ORDER,sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tile_callback);
+	K053245_vh_start(machine,0,REGION_GFX2,NORMAL_PLANE_ORDER,sprite_callback);
 }
 
 /* useful function to sort the three tile layers by priority order */
@@ -88,12 +88,12 @@ VIDEO_UPDATE( surpratk )
 
 	sortlayers(layer,layerpri);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,16 * bg_colorbase);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,16 * bg_colorbase,cliprect);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[layer[0]],0,1);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[layer[1]],0,2);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[layer[2]],0,4);
 
-	K053245_sprites_draw(screen->machine,0,bitmap,cliprect);
+	K053245_sprites_draw(0,bitmap,cliprect);
 	return 0;
 }

@@ -1,7 +1,5 @@
-#pragma once
-
-#ifndef __SIDW8580_H__
-#define __SIDW8580_H__
+#ifndef WAVE8580_H
+#define WAVE8580_H
 
 
 /* MOS-8580 R5 waveforms $30,$50,$60,$70
@@ -1394,4 +1392,4 @@ static const UINT8 waveform70_8580[4096+4096] =
 };
 
 
-#endif /* __SIDW8580_H__ */
+#endif

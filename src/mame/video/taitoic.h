@@ -4,21 +4,15 @@
 
 extern const int TC0100SCN_SINGLE_VDU;	/* value set in taitoic.c */
 
-extern UINT8 TC0360PRI_regs[16];
-
-extern UINT16	*TC0080VCO_chain_ram_0;
-extern UINT16	*TC0080VCO_chain_ram_1;
-extern UINT16	*TC0080VCO_spriteram;
-extern UINT16	*TC0080VCO_scroll_ram;
-extern int	TC0080VCO_flipscreen;
-
-int TC0100SCN_count(running_machine *machine);
-int TC0110PCR_mask(running_machine *machine);
-int has_TC0150ROD(running_machine *machine);
-int has_TC0280GRD(running_machine *machine);
-int has_TC0360PRI(running_machine *machine);
-int has_TC0430GRW(running_machine *machine);
-int has_TC0480SCP(running_machine *machine);
+int number_of_TC0100SCN(void);
+int has_TC0110PCR(void);
+int has_second_TC0110PCR(void);
+int has_third_TC0110PCR(void);
+int has_TC0150ROD(void);
+int has_TC0280GRD(void);
+int has_TC0360PRI(void);
+int has_TC0430GRW(void);
+int has_TC0480SCP(void);
 
 
 /***************************************************************************/
@@ -41,12 +35,12 @@ void PC080SN_tilemap_draw(bitmap_t *bitmap,const rectangle *cliprect,int chip,in
 void PC080SN_tilemap_draw_offset(bitmap_t *bitmap,const rectangle *cliprect,int chip,int layer,int flags,UINT32 priority,int xoffs,int yoffs);
 
 /* For Topspeed */
-void PC080SN_tilemap_draw_special(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int chip,int layer,int flags,UINT32 priority,UINT16 *ram);
+void PC080SN_tilemap_draw_special(bitmap_t *bitmap,const rectangle *cliprect,int chip,int layer,int flags,UINT32 priority,UINT16 *ram);
 
 
 /***************************************************************************/
 
-void PC090OJ_vh_start(running_machine *machine,int gfxnum,int x_offset,int y_offset,int use_buffer);
+void PC090OJ_vh_start(int gfxnum,int x_offset,int y_offset,int use_buffer);
 
 READ16_HANDLER( PC090OJ_word_0_r );
 WRITE16_HANDLER( PC090OJ_word_0_w );
@@ -123,14 +117,14 @@ int TC0100SCN_bottomlayer(int chip);
 
 /***************************************************************************/
 
-void TC0280GRD_vh_start(running_machine *machine, int gfxnum);
+void TC0280GRD_vh_start(int gfxnum);
 READ16_HANDLER ( TC0280GRD_word_r );
 WRITE16_HANDLER( TC0280GRD_word_w );
 WRITE16_HANDLER( TC0280GRD_ctrl_word_w );
 void TC0280GRD_tilemap_update(int base_color);
 void TC0280GRD_zoom_draw(bitmap_t *bitmap,const rectangle *cliprect,int xoffset,int yoffset,UINT32 priority);
 
-void TC0430GRW_vh_start(running_machine *machine, int gfxnum);
+void TC0430GRW_vh_start(int gfxnum);
 READ16_HANDLER ( TC0430GRW_word_r );
 WRITE16_HANDLER( TC0430GRW_word_w );
 WRITE16_HANDLER( TC0430GRW_ctrl_word_w );
@@ -157,7 +151,7 @@ READ32_HANDLER ( TC0480SCP_ctrl_long_r );
 WRITE32_HANDLER( TC0480SCP_ctrl_long_w );
 
 void TC0480SCP_tilemap_update(running_machine *machine);
-void TC0480SCP_tilemap_draw(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int layer,int flags,UINT32 priority);
+void TC0480SCP_tilemap_draw(bitmap_t *bitmap,const rectangle *cliprect,int layer,int flags,UINT32 priority);
 
 /* Returns the priority order of the bg tilemaps set in the internal
    register. The order in which the four layers should be drawn is
@@ -172,8 +166,8 @@ extern int TC0480SCP_pri_reg;
 
 READ16_HANDLER( TC0150ROD_word_r );
 WRITE16_HANDLER( TC0150ROD_word_w );
-void TC0150ROD_vh_start(running_machine *machine);
-void TC0150ROD_draw(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int y_offs,int palette_offs,int type,int road_trans,UINT32 low_priority,UINT32 high_priority);
+void TC0150ROD_vh_start(void);
+void TC0150ROD_draw(bitmap_t *bitmap,const rectangle *cliprect,int y_offs,int palette_offs,int type,int road_trans,UINT32 low_priority,UINT32 high_priority);
 
 
 /***************************************************************************/
@@ -191,8 +185,10 @@ WRITE16_HANDLER( TC0110PCR_step1_word_2_w );	/* 3rd chip */
 WRITE16_HANDLER( TC0110PCR_step1_rbswap_word_w );	/* swaps red and blue components */
 WRITE16_HANDLER( TC0110PCR_step1_4bpg_word_w );	/* only 4 bits per color gun */
 
-void TC0360PRI_vh_start(running_machine *machine);	/* must be called to ensure regs saved in state.c */
+void TC0360PRI_vh_start(void);	/* must be called to ensure regs saved in state.c */
 WRITE8_HANDLER( TC0360PRI_w );
+WRITE16_HANDLER( TC0360PRI_halfword_w );
+WRITE16_HANDLER( TC0360PRI_halfword_swap_w );
 
 
 /***************************************************************************/
@@ -206,6 +202,19 @@ READ8_HANDLER ( TC0220IOC_port_r );
 WRITE8_HANDLER( TC0220IOC_port_w );
 READ8_HANDLER ( TC0220IOC_portreg_r );
 WRITE8_HANDLER( TC0220IOC_portreg_w );
+
+READ16_HANDLER ( TC0220IOC_halfword_port_r );
+WRITE16_HANDLER( TC0220IOC_halfword_port_w );
+READ16_HANDLER ( TC0220IOC_halfword_portreg_r );
+WRITE16_HANDLER( TC0220IOC_halfword_portreg_w );
+READ16_HANDLER ( TC0220IOC_halfword_byteswap_port_r );
+WRITE16_HANDLER( TC0220IOC_halfword_byteswap_port_w );
+READ16_HANDLER ( TC0220IOC_halfword_byteswap_portreg_r );
+WRITE16_HANDLER( TC0220IOC_halfword_byteswap_portreg_w );
+READ16_HANDLER ( TC0220IOC_halfword_r );
+WRITE16_HANDLER( TC0220IOC_halfword_w );
+READ16_HANDLER ( TC0220IOC_halfword_byteswap_r );
+WRITE16_HANDLER( TC0220IOC_halfword_byteswap_w );
 
 READ8_HANDLER ( TC0510NIO_r );
 WRITE8_HANDLER( TC0510NIO_w );

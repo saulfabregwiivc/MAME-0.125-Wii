@@ -179,7 +179,7 @@
 static void lfkp(int mask)
 {
 	int A;
-	UINT8 *RAM = memory_region(machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 
 	for (A = 0x0000;A < 0x8000-14;A++)
@@ -233,21 +233,20 @@ static void look_for_known_plaintext(void)
 }
 #endif
 
-static void sega_decode(running_machine *machine, const char *cputag, const UINT8 convtable[32][4])
+static void sega_decode(const UINT8 convtable[32][4])
 {
 	int A;
 
-	const address_space *space = cputag_get_address_space(machine, cputag, ADDRESS_SPACE_PROGRAM);
-	int length = memory_region_length(machine, cputag);
+	int length = memory_region_length(REGION_CPU1);
 	int cryptlen = MIN(length, 0x8000);
-	UINT8 *rom = memory_region(machine, cputag);
-	UINT8 *decrypted = auto_alloc_array(machine, UINT8, 0xc000);
+	UINT8 *rom = memory_region(REGION_CPU1);
+	UINT8 *decrypted = auto_malloc(0xc000);
 
-	memory_set_decrypted_region(space, 0x0000, cryptlen - 1, decrypted);
+	memory_set_decrypted_region(0, 0x0000, cryptlen - 1, decrypted);
 
 	for (A = 0x0000;A < cryptlen;A++)
 	{
-		int xorval = 0;
+		int xor = 0;
 
 		UINT8 src = rom[A];
 
@@ -260,14 +259,14 @@ static void sega_decode(running_machine *machine, const char *cputag, const UINT
 		if (src & 0x80)
 		{
 			col = 3 - col;
-			xorval = 0xa8;
+			xor = 0xa8;
 		}
 
 		/* decode the opcodes */
-		decrypted[A] = (src & ~0xa8) | (convtable[2*row][col] ^ xorval);
+		decrypted[A] = (src & ~0xa8) | (convtable[2*row][col] ^ xor);
 
 		/* decode the data */
-		rom[A] = (src & ~0xa8) | (convtable[2*row+1][col] ^ xorval);
+		rom[A] = (src & ~0xa8) | (convtable[2*row+1][col] ^ xor);
 
 		if (convtable[2*row][col] == 0xff)	/* table incomplete! (for development) */
 			decrypted[A] = 0xee;
@@ -286,7 +285,7 @@ static void sega_decode(running_machine *machine, const char *cputag, const UINT
 
 
 
-void buckrog_decode(running_machine *machine, const char *cputag)
+void buckrog_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -311,11 +310,11 @@ void buckrog_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void pengo_decode(running_machine *machine, const char *cputag)
+void pengo_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -340,11 +339,11 @@ void pengo_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void szaxxon_decode(running_machine *machine, const char *cputag)
+void szaxxon_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -369,11 +368,11 @@ void szaxxon_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void suprloco_decode(running_machine *machine, const char *cputag)
+void suprloco_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -398,11 +397,11 @@ void suprloco_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void yamato_decode(running_machine *machine, const char *cputag)
+void yamato_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -427,10 +426,10 @@ void yamato_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
-void toprollr_decode(running_machine *machine, const char *cputag, const char *regiontag)
+void toprollr_decode(void)
 {
 	/* same tables as in Yamato, but encrypted ROM is banked */
 	UINT8 *decrypted;
@@ -459,16 +458,15 @@ void toprollr_decode(running_machine *machine, const char *cputag, const char *r
 
 	int A;
 
-	const address_space *space = cputag_get_address_space(machine, cputag, ADDRESS_SPACE_PROGRAM);
-	UINT8 *rom = memory_region(machine, regiontag);
+	UINT8 *rom = memory_region(REGION_USER1);
 	int bankstart;
-	decrypted = auto_alloc_array(machine, UINT8, 0x6000*3);
+	decrypted = auto_malloc(0x6000*3);
 
 
 	for(bankstart=0;bankstart<0x6000*3;bankstart+=0x6000)
 	for (A = 0x0000;A < 0x6000;A++)
 	{
-		int xorval = 0;
+		int xor = 0;
 
 		UINT8 src = rom[A+bankstart];
 
@@ -481,24 +479,24 @@ void toprollr_decode(running_machine *machine, const char *cputag, const char *r
 		if (src & 0x80)
 		{
 			col = 3 - col;
-			xorval = 0xa8;
+			xor = 0xa8;
 		}
 
 		/* decode the opcodes */
-		decrypted[A+bankstart] = (src & ~0xa8) | (convtable[2*row][col] ^ xorval);
+		decrypted[A+bankstart] = (src & ~0xa8) | (convtable[2*row][col] ^ xor);
 
 		/* decode the data */
-		rom[A+bankstart] = (src & ~0xa8) | (convtable[2*row+1][col] ^ xorval);
+		rom[A+bankstart] = (src & ~0xa8) | (convtable[2*row+1][col] ^ xor);
 	}
 
-	memory_configure_bank(machine, 1,0,3, memory_region(machine, regiontag),0x6000);
-	memory_configure_bank_decrypted(machine, 1,0,3,decrypted,0x6000);
-	memory_set_decrypted_region(space, 0x0000, 0x5fff, decrypted);
-	memory_set_bank(space->machine, 1, 0);
+	memory_configure_bank(1,0,3, memory_region(REGION_USER1),0x6000);
+	memory_configure_bank_decrypted(1,0,3,decrypted,0x6000);
+	memory_set_decrypted_region(0, 0x0000, 0x5fff, decrypted);
+	memory_set_bank(1, 0);
 }
 
 
-void sindbadm_decode(running_machine *machine, const char *cputag)
+void sindbadm_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -523,11 +521,11 @@ void sindbadm_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void regulus_decode(running_machine *machine, const char *cputag)
+void regulus_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -552,11 +550,11 @@ void regulus_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void mrviking_decode(running_machine *machine, const char *cputag)
+void mrviking_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -581,11 +579,11 @@ void mrviking_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void swat_decode(running_machine *machine, const char *cputag)
+void swat_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -610,11 +608,11 @@ void swat_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void flicky_decode(running_machine *machine, const char *cputag)
+void flicky_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -639,11 +637,11 @@ void flicky_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void futspy_decode(running_machine *machine, const char *cputag)
+void futspy_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -668,11 +666,11 @@ void futspy_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void wmatch_decode(running_machine *machine, const char *cputag)
+void wmatch_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -697,11 +695,11 @@ void wmatch_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void bullfgtj_decode(running_machine *machine, const char *cputag)
+void bullfgtj_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -726,11 +724,11 @@ void bullfgtj_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void pbaction_decode(running_machine *machine, const char *cputag)
+void pbaction_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -755,11 +753,11 @@ void pbaction_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void spatter_decode(running_machine *machine, const char *cputag)
+void spatter_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -784,11 +782,11 @@ void spatter_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void jongkyo_decode(running_machine *machine, const char *cputag)
+void jongkyo_decode(void)
 {
 	/* encrypted ROM is banked */
 	UINT8 *decrypted;
@@ -817,13 +815,12 @@ void jongkyo_decode(running_machine *machine, const char *cputag)
 
 	int A;
 
-	const address_space *space = cputag_get_address_space(machine, cputag, ADDRESS_SPACE_PROGRAM);
-	UINT8 *rom = memory_region(machine, cputag);
-	decrypted = auto_alloc_array(machine, UINT8, 0x9000);
+	UINT8 *rom = memory_region(REGION_CPU1);
+	decrypted = auto_malloc(0x9000);
 
 	for (A = 0x0000;A < 0x9000;A++)
 	{
-		int xorval = 0;
+		int xor = 0;
 
 		UINT8 src = rom[A];
 
@@ -836,7 +833,7 @@ void jongkyo_decode(running_machine *machine, const char *cputag)
 		if (src & 0x80)
 		{
 			col = 3 - col;
-			xorval = 0xa8;
+			xor = 0xa8;
 		}
 
 		/* special handling for banked area */
@@ -844,20 +841,20 @@ void jongkyo_decode(running_machine *machine, const char *cputag)
 			row = (A & 1) + (((A >> 4) & 1) << 1) + (((A >> 8) & 1) << 2);
 
 		/* decode the opcodes */
-		decrypted[A] = (src & ~0xa8) | (convtable[2*row][col] ^ xorval);
+		decrypted[A] = (src & ~0xa8) | (convtable[2*row][col] ^ xor);
 
 		/* decode the data */
-		rom[A] = (src & ~0xa8) | (convtable[2*row+1][col] ^ xorval);
+		rom[A] = (src & ~0xa8) | (convtable[2*row+1][col] ^ xor);
 	}
 
-	memory_configure_bank(machine, 1,0,8, memory_region(machine, cputag)+0x7000,0x0400);
-	memory_configure_bank_decrypted(machine, 1,0,8,decrypted+0x7000,0x0400);
-	memory_set_decrypted_region(space, 0x0000, 0x6bff, decrypted);
-	memory_set_bank(space->machine, 1, 0);
+	memory_configure_bank(1,0,8, memory_region(REGION_CPU1)+0x7000,0x0400);
+	memory_configure_bank_decrypted(1,0,8,decrypted+0x7000,0x0400);
+	memory_set_decrypted_region(0, 0x0000, 0x6bff, decrypted);
+	memory_set_bank(1, 0);
 }
 
 
-void pitfall2_decode(running_machine *machine, const char *cputag)
+void pitfall2_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -882,11 +879,11 @@ void pitfall2_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void nprinces_decode(running_machine *machine, const char *cputag)
+void nprinces_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -911,11 +908,11 @@ void nprinces_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void seganinj_decode(running_machine *machine, const char *cputag)
+void seganinj_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -940,11 +937,11 @@ void seganinj_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void imsorry_decode(running_machine *machine, const char *cputag)
+void imsorry_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -969,11 +966,11 @@ void imsorry_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void teddybb_decode(running_machine *machine, const char *cputag)
+void teddybb_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -998,11 +995,11 @@ void teddybb_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void myheroj_decode(running_machine *machine, const char *cputag)
+void myheroj_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -1027,11 +1024,11 @@ void myheroj_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void hvymetal_decode(running_machine *machine, const char *cputag)
+void hvymetal_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -1056,11 +1053,11 @@ void hvymetal_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
-void lvcards_decode(running_machine *machine, const char *cputag)
+void lvcards_decode(void)
 {
 	static const UINT8 convtable[32][4] =
 	{
@@ -1085,7 +1082,7 @@ void lvcards_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode(machine, cputag, convtable);
+	sega_decode(convtable);
 }
 
 
@@ -1101,8 +1098,7 @@ void lvcards_decode(running_machine *machine, const char *cputag)
 
 ******************************************************************************/
 
-static void sega_decode_2(running_machine *machine,const char *cputag,
-		const UINT8 opcode_xor[64],const int opcode_swap_select[64],
+static void sega_decode_2(const UINT8 opcode_xor[64],const int opcode_swap_select[64],
 		const UINT8 data_xor[64],const int data_swap_select[64])
 {
 	int A;
@@ -1117,11 +1113,10 @@ static void sega_decode_2(running_machine *machine,const char *cputag,
 	};
 
 
-	const address_space *space = cputag_get_address_space(machine, cputag, ADDRESS_SPACE_PROGRAM);
-	UINT8 *rom = memory_region(machine, cputag);
-	UINT8 *decrypted = auto_alloc_array(machine, UINT8, 0x8000);
+	UINT8 *rom = memory_region(REGION_CPU1);
+	UINT8 *decrypted = auto_malloc(0x8000);
 
-	memory_set_decrypted_region(space, 0x0000, 0x7fff, decrypted);
+	memory_set_decrypted_region(0, 0x0000, 0x7fff, decrypted);
 
 
 	for (A = 0x0000;A < 0x8000;A++)
@@ -1149,7 +1144,7 @@ static void sega_decode_2(running_machine *machine,const char *cputag,
 
 
 
-void fdwarrio_decode(running_machine *machine, const char *cputag)
+void fdwarrio_decode(void)
 {
 	static const UINT8 opcode_xor[64] =
 	{
@@ -1193,11 +1188,11 @@ void fdwarrio_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode_2(machine,cputag,opcode_xor,opcode_swap_select,data_xor,data_swap_select);
+	sega_decode_2(opcode_xor,opcode_swap_select,data_xor,data_swap_select);
 }
 
 
-void astrofl_decode(running_machine *machine, const char *cputag)
+void astrofl_decode(void)
 {
 	static const UINT8 opcode_xor[64] =
 	{
@@ -1238,11 +1233,11 @@ void astrofl_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode_2(machine,cputag,opcode_xor,opcode_swap_select,data_xor,data_swap_select);
+	sega_decode_2(opcode_xor,opcode_swap_select,data_xor,data_swap_select);
 }
 
 
-void wboy2_decode(running_machine *machine, const char *cputag)
+void wboy2_decode(void)
 {
 	static const UINT8 opcode_xor[64] =
 	{
@@ -1303,11 +1298,11 @@ void wboy2_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode_2(machine,cputag,opcode_xor,opcode_swap_select,data_xor,data_swap_select);
+	sega_decode_2(opcode_xor,opcode_swap_select,data_xor,data_swap_select);
 }
 
 
-void robowres_decode(running_machine *machine, const char *cputag)
+void robowres_decode(void)
 {
 	static const UINT8 opcode_xor[64] =
 	{
@@ -1356,7 +1351,7 @@ void robowres_decode(running_machine *machine, const char *cputag)
 	};
 
 
-	sega_decode_2(machine,cputag,opcode_xor,opcode_swap_select,data_xor,data_swap_select);
+	sega_decode_2(opcode_xor,opcode_swap_select,data_xor,data_swap_select);
 }
 
 
@@ -1367,7 +1362,7 @@ void robowres_decode(running_machine *machine, const char *cputag)
 
 ******************************************************************************/
 
-static void sega_decode_317(running_machine *machine, const char *cputag, int order, int opcode_shift, int data_shift)
+static void sega_decode_317(int order, int opcode_shift, int data_shift)
 {
 	static const UINT8 xor1_317[1+64] =
 	{
@@ -1416,12 +1411,12 @@ static void sega_decode_317(running_machine *machine, const char *cputag, int or
 	};
 
 	if (order)
-		sega_decode_2( machine, cputag, xor2_317+opcode_shift, swap2_317+opcode_shift, xor1_317+data_shift, swap1_317+data_shift );
+		sega_decode_2( xor2_317+opcode_shift, swap2_317+opcode_shift, xor1_317+data_shift, swap1_317+data_shift );
 	else
-		sega_decode_2( machine, cputag, xor1_317+opcode_shift, swap1_317+opcode_shift, xor2_317+data_shift, swap2_317+data_shift );
+		sega_decode_2( xor1_317+opcode_shift, swap1_317+opcode_shift, xor2_317+data_shift, swap2_317+data_shift );
 }
 
-void spcpostn_decode(running_machine *machine, const char *cputag)	{ sega_decode_317( machine, cputag, 0, 0, 1 ); }
-void calorie_decode(running_machine *machine, const char *cputag)	{ sega_decode_317( machine, cputag, 1, 0, 0 ); }
-void gardia_decode(running_machine *machine, const char *cputag)	{ sega_decode_317( machine, cputag, 1, 1, 1 ); }
-void gardiab_decode(running_machine *machine, const char *cputag)	{ sega_decode_317( machine, cputag, 0, 1, 2 ); }
+void spcpostn_decode(void)	{ sega_decode_317( 0, 0, 1 ); }
+void calorie_decode(void)	{ sega_decode_317( 1, 0, 0 ); }
+void gardia_decode(void)	{ sega_decode_317( 1, 1, 1 ); }
+void gardiab_decode(void)	{ sega_decode_317( 0, 1, 2 ); }

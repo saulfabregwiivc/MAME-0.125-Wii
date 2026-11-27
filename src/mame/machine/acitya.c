@@ -18,13 +18,13 @@ David Widel d_widel@hotmail.com
 static INT8 counter=0;
 
 
-static void acitya_decrypt_rom_8(running_machine *machine)
+static void acitya_decrypt_rom_8(void)
 {
 	int oldbyte,inverted_oldbyte,newbyte;
 	int mem;
 	UINT8 *RAM;
 
-	RAM = memory_region(machine, "maincpu");
+	RAM = memory_region(REGION_CPU1);
 
 
 	for (mem=0;mem<0x4000;mem++)
@@ -54,13 +54,13 @@ static void acitya_decrypt_rom_8(running_machine *machine)
 }
 
 
-static void acitya_decrypt_rom_9(running_machine *machine)
+static void acitya_decrypt_rom_9(void)
 {
 	int oldbyte,inverted_oldbyte,newbyte;
 	int mem;
 	UINT8 *RAM;
 
-	RAM = memory_region(machine, "maincpu");
+	RAM = memory_region(REGION_CPU1);
 
 	for (mem=0;mem<0x4000;mem++)
 	{
@@ -87,13 +87,13 @@ static void acitya_decrypt_rom_9(running_machine *machine)
 	return;
 }
 
-static void acitya_decrypt_rom_A(running_machine *machine)
+static void acitya_decrypt_rom_A(void)
 {
 	int oldbyte,inverted_oldbyte,newbyte;
 	int mem;
 	UINT8 *RAM;
 
-	RAM = memory_region(machine, "maincpu");
+	RAM = memory_region(REGION_CPU1);
 
 	for (mem=0;mem<0x4000;mem++)
 	{
@@ -120,13 +120,13 @@ static void acitya_decrypt_rom_A(running_machine *machine)
 	return;
 }
 
-static void acitya_decrypt_rom_B(running_machine *machine)
+static void acitya_decrypt_rom_B(void)
 {
 	int oldbyte,inverted_oldbyte,newbyte;
 	int mem;
 	UINT8 *RAM;
 
-	RAM = memory_region(machine, "maincpu");
+	RAM = memory_region(REGION_CPU1);
 
 	for (mem=0;mem<0x4000;mem++)
 	{
@@ -171,10 +171,10 @@ READ8_HANDLER( acitya_decrypt_rom )
 
 	switch(counter)
 	{
-		case 0x08:	memory_set_bank (space->machine, 1, 0);		break;
-		case 0x09:	memory_set_bank (space->machine, 1, 1);		break;
-		case 0x0A:	memory_set_bank (space->machine, 1, 2);		break;
-		case 0x0B:	memory_set_bank (space->machine, 1, 3);		break;
+		case 0x08:	memory_set_bank (1, 0);		break;
+		case 0x09:	memory_set_bank (1, 1);		break;
+		case 0x0A:	memory_set_bank (1, 2);		break;
+		case 0x0B:	memory_set_bank (1, 3);		break;
 		default:
 			logerror("Invalid counter = %02X\n",counter);
 			break;
@@ -186,20 +186,20 @@ READ8_HANDLER( acitya_decrypt_rom )
 
 MACHINE_RESET( acitya )
 {
-	UINT8 *RAM = memory_region(machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	/* While the PAL supports up to 16 decryption methods, only four
         are actually used in the PAL.  Therefore, we'll take a little
         memory overhead and decrypt the ROMs using each method in advance. */
-	acitya_decrypt_rom_8(machine);
-	acitya_decrypt_rom_9(machine);
-	acitya_decrypt_rom_A(machine);
-	acitya_decrypt_rom_B(machine);
+	acitya_decrypt_rom_8();
+	acitya_decrypt_rom_9();
+	acitya_decrypt_rom_A();
+	acitya_decrypt_rom_B();
 
 	/* The initial state of the counter is 0x0B */
 	counter = 0x0B;
-	memory_configure_bank(machine, 1, 0, 4, &RAM[0x10000], 0x4000);
-	memory_set_bank(machine, 1, 3);
+	memory_configure_bank(1, 0, 4, &RAM[0x10000], 0x4000);
+	memory_set_bank(1, 3);
 
-	state_save_register_global(machine, counter);
+	state_save_register_global(counter);
 }

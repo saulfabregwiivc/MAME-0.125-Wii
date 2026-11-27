@@ -22,15 +22,7 @@ typedef struct _SCSIClass
 typedef struct
 {
 	const SCSIClass *scsiClass;
-	running_machine *machine;
 } SCSIInstance;
-
-typedef struct
-{
-	SCSIInstance *instance;
-	const char *diskregion;
-	running_machine *machine;
-} SCSIAllocInstanceParams;
 
 // commands accepted by a SCSI device's dispatch handler
 enum
@@ -52,7 +44,7 @@ enum
 typedef struct scsiconfigitem
 {
 	int scsiID;
-	const char *diskregion;
+	int diskID;
 	const SCSIClass *scsiClass;
 } SCSIConfigItem;
 
@@ -85,7 +77,7 @@ enum
 #define SCSI_PHASE_MESSAGE_OUT ( 6 )
 #define SCSI_PHASE_MESSAGE_IN ( 7 )
 
-extern void SCSIAllocInstance( running_machine *machine, const SCSIClass *scsiClass, SCSIInstance **instance, const char *diskregion );
+extern void SCSIAllocInstance( const SCSIClass *scsiClass, SCSIInstance **instance, int diskId );
 extern void SCSIDeleteInstance( SCSIInstance *instance );
 extern void SCSISetDevice( SCSIInstance *instance, void *device );
 extern void SCSIGetDevice( SCSIInstance *instance, void **device );
@@ -98,7 +90,7 @@ extern void SCSIReadData( SCSIInstance *instance, void *data, int dataLength );
 extern void SCSISetPhase( SCSIInstance *instance, int phase );
 extern void SCSIGetPhase( SCSIInstance *instance, int *phase );
 
-extern SCSIInstance *SCSIMalloc( running_machine *machine, const SCSIClass *scsiClass );
+extern SCSIInstance *SCSIMalloc( const SCSIClass *scsiClass );
 extern int SCSIBase( const SCSIClass *scsiClass, int operation, void *file, INT64 intparm, UINT8 *ptrparm );
 extern void *SCSIThis( const SCSIClass *scsiClass, SCSIInstance *instance );
 extern int SCSISizeof( const SCSIClass *scsiClass );

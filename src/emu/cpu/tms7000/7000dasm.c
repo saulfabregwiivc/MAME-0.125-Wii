@@ -10,7 +10,7 @@ typedef struct {
 
 typedef struct {
 	int		opcode;
-	char		name[8];
+	char		name[7];
 	int		operand;
 	UINT32		s_flag;
 } opcodeinfo;
@@ -358,7 +358,7 @@ static const opcodeinfo opcodes[] = {
 	{0x00, "NOP", 23, 0 }
 };
 
-CPU_DISASSEMBLE( tms7000 )
+unsigned tms7000_dasm( char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram )
 {
 	int opcode, i, size = 1;
 	int pos = 0;
@@ -431,7 +431,7 @@ CPU_DISASSEMBLE( tms7000 )
 						break;
 					case TRAP:
 						vector = 0xffff - ((0xff - opcode) * 2);
-						c = vector;//(UINT16)((memory_decrypted_read_byte( vector-1 ) << 8) + memory_decrypted_read_byte( vector ));
+						c = (UINT16)((cpu_readop( vector-1 ) << 8) + cpu_readop( vector ));
 						break;
 				}
 			}

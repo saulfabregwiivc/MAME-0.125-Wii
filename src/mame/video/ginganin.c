@@ -84,8 +84,7 @@ UINT16 *ginganin_fgram16, *ginganin_txtram16, *ginganin_vregs16;
 
 static TILE_GET_INFO( get_bg_tile_info )
 {
-	UINT8 *gfx = memory_region(machine, "gfx5");
-	int code = gfx[2*tile_index + 0] * 256 + gfx[2*tile_index + 1];
+	int code = memory_region(REGION_GFX5)[2*tile_index + 0] * 256 + memory_region(REGION_GFX5)[2*tile_index + 1];
 	SET_TILE_INFO(
 			BG_GFX,
 			code,
@@ -142,9 +141,9 @@ WRITE16_HANDLER( ginganin_txtram16_w )
 
 VIDEO_START( ginganin )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_cols,16,16,BG_NX,BG_NY);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_cols,16,16,FG_NX,FG_NY);
-	tx_tilemap = tilemap_create(machine, get_txt_tile_info,tilemap_scan_rows,8,8,TXT_NX,TXT_NY);
+	bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_cols,16,16,BG_NX,BG_NY);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_cols,16,16,FG_NX,FG_NY);
+	tx_tilemap = tilemap_create(get_txt_tile_info,tilemap_scan_rows,8,8,TXT_NX,TXT_NY);
 
 	tilemap_set_transparent_pen(fg_tilemap,15);
 	tilemap_set_transparent_pen(tx_tilemap,15);
@@ -178,14 +177,14 @@ WRITE16_HANDLER( ginganin_vregs16_w )
  */
 	case 6:
 		flipscreen = !(data & 1);
-		tilemap_set_flip_all(space->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+		tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 		break;
 	case 7:
-		soundlatch_w(space, 0, data);
-		cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_NMI, PULSE_LINE);
+		soundlatch_w(machine,0,data);
+		cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 		break;
 	default:
-		logerror("CPU #0 PC %06X : Warning, videoreg %04X <- %04X\n",cpu_get_pc(space->cpu),offset,data);
+		logerror("CPU #0 PC %06X : Warning, videoreg %04X <- %04X\n",activecpu_get_pc(),offset,data);
 	}
 }
 
@@ -233,11 +232,12 @@ int offs;
 			flipx = !flipx; 	flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+		drawgfx(bitmap,machine->gfx[3],
 				code & 0x3fff,
 				attr >> 12,
 				flipx, flipy,
-				x,y,15);
+				x,y,
+				cliprect,TRANSPARENCY_PEN,15);
 
 	}
 }
@@ -250,15 +250,15 @@ VIDEO_UPDATE( ginganin )
 	layers_ctrl1 = layers_ctrl;
 
 #ifdef MAME_DEBUG
-if (input_code_pressed(screen->machine, KEYCODE_Z))
+if (input_code_pressed(KEYCODE_Z))
 {
 	int msk = 0;
 	static int posx,posy;
 
-	if (input_code_pressed(screen->machine, KEYCODE_Q)) { msk |= 0xfff1;}
-	if (input_code_pressed(screen->machine, KEYCODE_W)) { msk |= 0xfff2;}
-	if (input_code_pressed(screen->machine, KEYCODE_E)) { msk |= 0xfff4;}
-	if (input_code_pressed(screen->machine, KEYCODE_A))	{ msk |= 0xfff8;}
+	if (input_code_pressed(KEYCODE_Q)) { msk |= 0xfff1;}
+	if (input_code_pressed(KEYCODE_W)) { msk |= 0xfff2;}
+	if (input_code_pressed(KEYCODE_E)) { msk |= 0xfff4;}
+	if (input_code_pressed(KEYCODE_A))	{ msk |= 0xfff8;}
 	if (msk != 0) layers_ctrl1 &= msk;
 
 #define SETSCROLL \
@@ -268,18 +268,18 @@ if (input_code_pressed(screen->machine, KEYCODE_Z))
 	tilemap_set_scrolly(fg_tilemap, 0, posy); \
 	popmessage("B>%04X:%04X F>%04X:%04X",posx%(BG_NX*16),posy%(BG_NY*16),posx%(FG_NX*16),posy%(FG_NY*16));
 
-	if (input_code_pressed(screen->machine, KEYCODE_L))	{ posx +=8; SETSCROLL }
-	if (input_code_pressed(screen->machine, KEYCODE_J))	{ posx -=8; SETSCROLL }
-	if (input_code_pressed(screen->machine, KEYCODE_K))	{ posy +=8; SETSCROLL }
-	if (input_code_pressed(screen->machine, KEYCODE_I))	{ posy -=8; SETSCROLL }
-	if (input_code_pressed(screen->machine, KEYCODE_H))	{ posx = posy = 0;	SETSCROLL }
+	if (input_code_pressed(KEYCODE_L))	{ posx +=8; SETSCROLL }
+	if (input_code_pressed(KEYCODE_J))	{ posx -=8; SETSCROLL }
+	if (input_code_pressed(KEYCODE_K))	{ posy +=8; SETSCROLL }
+	if (input_code_pressed(KEYCODE_I))	{ posy -=8; SETSCROLL }
+	if (input_code_pressed(KEYCODE_H))	{ posx = posy = 0;	SETSCROLL }
 
 }
 #endif
 
 
 	if (layers_ctrl1 & 1)	tilemap_draw(bitmap,cliprect, bg_tilemap,  0,0);
-	else					bitmap_fill(bitmap,cliprect,0);
+	else					fillbitmap(bitmap,0,cliprect);
 
 	if (layers_ctrl1 & 2)	tilemap_draw(bitmap,cliprect, fg_tilemap,  0,0);
 	if (layers_ctrl1 & 8)	draw_sprites(screen->machine, bitmap,cliprect);

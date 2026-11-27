@@ -10,7 +10,6 @@
 #define CPS3_VOICES		16
 
 static sound_stream *cps3_stream;
-extern UINT8* cps3_user5region;
 
 typedef struct _cps3_voice_
 {
@@ -23,20 +22,16 @@ static struct
 {
 	cps3_voice voice[CPS3_VOICES];
 	UINT16     key;
-	INT8*	   base;
 } chip;
 
-static STREAM_UPDATE( cps3_stream_update )
+static void cps3_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
 	int i;
-
-	// the actual 'user5' region only exists on the nocd sets, on the others it's allocated in the initialization.
-	// it's a shared gfx/sound region, so can't be allocated as part of the sound device.
-	chip.base = (INT8*)cps3_user5region;
+	INT8 *base = (INT8*)memory_region(REGION_USER5);
 
 	/* Clear the buffers */
-	memset(outputs[0], 0, samples*sizeof(*outputs[0]));
-	memset(outputs[1], 0, samples*sizeof(*outputs[1]));
+	memset(buffer[0], 0, length*sizeof(*buffer[0]));
+	memset(buffer[1], 0, length*sizeof(*buffer[1]));
 
 	for (i = 0; i < CPS3_VOICES; i ++)
 	{
@@ -66,7 +61,7 @@ static STREAM_UPDATE( cps3_stream_update )
 			loop -= 0x400000;
 
 			/* Go through the buffer and add voice contributions */
-			for (j = 0; j < samples; j ++)
+			for (j = 0; j < length; j ++)
 			{
 				INT32 sample;
 
@@ -87,11 +82,11 @@ static STREAM_UPDATE( cps3_stream_update )
 					}
 				}
 
-				sample = chip.base[BYTE4_XOR_LE(start + pos)];
+				sample = base[BYTE4_XOR_LE(start + pos)];
 				frac += step;
 
-				outputs[0][j] += (sample * (vol_l >> 8));
-				outputs[1][j] += (sample * (vol_r >> 8));
+				buffer[0][j] += (sample * (vol_l >> 8));
+				buffer[1][j] += (sample * (vol_r >> 8));
 			}
 
 			vptr->pos = pos;
@@ -101,27 +96,15 @@ static STREAM_UPDATE( cps3_stream_update )
 
 }
 
-static DEVICE_START( cps3_sound )
+void *cps3_sh_start(int clock, const struct CustomSound_interface *config)
 {
 	/* Allocate the stream */
-	cps3_stream = stream_create(device, 0, 2, device->clock / 384, NULL, cps3_stream_update);
+	cps3_stream = stream_create(0, 2, clock / 384, NULL, cps3_stream_update);
 
 	memset(&chip, 0, sizeof(chip));
+
+	return auto_malloc(1);
 }
-
-DEVICE_GET_INFO( cps3_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(cps3_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "CPS3 Custom");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
 
 WRITE32_HANDLER( cps3_sound_w )
 {

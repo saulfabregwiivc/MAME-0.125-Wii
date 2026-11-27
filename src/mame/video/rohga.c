@@ -26,9 +26,9 @@ static int wizdfire_bank_callback(const int bank)
 
 VIDEO_START( rohga )
 {
-	rohga_spriteram = auto_alloc_array(machine, UINT16, 0x800/2);
+	rohga_spriteram = (UINT16*)auto_malloc(0x800);
 
-	deco16_2_video_init(machine, 0);
+	deco16_2_video_init(0);
 
 	deco16_set_tilemap_bank_callback(0,wizdfire_bank_callback);
 	deco16_set_tilemap_bank_callback(1,wizdfire_bank_callback);
@@ -38,7 +38,7 @@ VIDEO_START( rohga )
 
 VIDEO_START( wizdfire )
 {
-	deco16_2_video_init(machine, 0);
+	deco16_2_video_init(0);
 
 	deco16_set_tilemap_bank_callback(0,wizdfire_bank_callback);
 	deco16_set_tilemap_bank_callback(1,wizdfire_bank_callback);
@@ -46,11 +46,13 @@ VIDEO_START( wizdfire )
 	deco16_set_tilemap_bank_callback(3,wizdfire_bank_callback);
 
 	deco16_pf1_rowscroll=deco16_pf2_rowscroll=0;
+
+	alpha_set_level(0x80);
 }
 
 VIDEO_START( nitrobal )
 {
-	deco16_2_video_init_half_width(machine);
+	deco16_2_video_init_half_width();
 
 	deco16_set_tilemap_bank_callback(0,wizdfire_bank_callback);
 	deco16_set_tilemap_bank_callback(1,wizdfire_bank_callback);
@@ -61,6 +63,8 @@ VIDEO_START( nitrobal )
 	deco16_set_tilemap_colour_mask(2,0);
 	deco16_set_tilemap_colour_base(3,0);
 	deco16_set_tilemap_colour_mask(3,0);
+
+	alpha_set_level(0x80);
 }
 
 /******************************************************************************/
@@ -119,7 +123,7 @@ static void rohga_draw_sprites(running_machine *machine, bitmap_t *bitmap, const
 			inc = 1;
 		}
 
-		if (flip_screen_get(machine)) {
+		if (flip_screen_get()) {
 			x=304-x;
 			y=240-y;
 			if (fx) fx=0; else fx=1;
@@ -130,12 +134,12 @@ static void rohga_draw_sprites(running_machine *machine, bitmap_t *bitmap, const
 
 		while (multi >= 0)
 		{
-			pdrawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+			pdrawgfx(bitmap,machine->gfx[3],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
 					x,y + mult * multi,
-					machine->priority_bitmap,pri,0);
+					cliprect,TRANSPARENCY_PEN,0,pri);
 
 			multi--;
 		}
@@ -149,7 +153,7 @@ static void wizdfire_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 	for (offs = 0;offs < 0x400;offs += 4)
 	{
 		int x,y,sprite,colour,multi,fx,fy,inc,flash,mult;
-		int alpha=0xff;
+		int trans=TRANSPARENCY_PEN;
 
 		sprite = spriteptr[offs+1];
 		if (!sprite) continue;
@@ -190,7 +194,7 @@ static void wizdfire_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 		colour = (x >> 9) &0x1f;
 
 		if (bank==4 && colour&0x10) {
-			alpha=0x80;
+			trans=TRANSPARENCY_ALPHA;
 			colour&=0xf;
 		}
 
@@ -212,7 +216,7 @@ static void wizdfire_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 			inc = 1;
 		}
 
-		if (flip_screen_get(machine)) {
+		if (flip_screen_get()) {
 			x=304-x;
 			y=240-y;
 			if (fx) fx=0; else fx=1;
@@ -227,12 +231,12 @@ static void wizdfire_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 
 		while (multi >= 0)
 		{
-			drawgfx_alpha(bitmap,cliprect,machine->gfx[bank],
+			drawgfx(bitmap,machine->gfx[bank],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
 					x,y + mult * multi,
-					0,alpha);
+					cliprect,trans,0);
 
 			multi--;
 		}
@@ -279,7 +283,7 @@ Sprites 2:
 	while (offs!=end)
 	{
 		int x,y,sprite,colour,fx,fy,w,h,sx,sy,x_mult,y_mult,tilemap_pri,sprite_pri;
-		int alpha=0xff;
+		int trans=TRANSPARENCY_PEN;
 
 		sprite = spriteptr[offs+3];
 		if (!sprite) {
@@ -383,14 +387,14 @@ sprite 2:
 		}
 
 		if (gfxbank==4 && colour&0x10) {
-			alpha=0x80;
+			trans=TRANSPARENCY_ALPHA;
 			colour&=0xf;
 		}
 
 		fx = (spriteptr[offs+0]&0x4000);
 		fy = (spriteptr[offs+0]&0x8000);
 
-		if (!flip_screen_get(machine)) { /* Inverted from Mutant Fighter! */
+		if (!flip_screen_get()) { /* Inverted from Mutant Fighter! */
 			if (fx) fx=0; else fx=1;
 			if (fy) fy=0; else fy=1;
 
@@ -416,13 +420,12 @@ sprite 2:
 
 		for (x=0; x<w; x++) {
 			for (y=0; y<h; y++) {
-				deco16_pdrawgfx(
-						bitmap,cliprect,machine->gfx[gfxbank],
+				deco16_pdrawgfx(bitmap,machine->gfx[gfxbank],
 						sprite + y + h * x,
 						colour,
 						fx,fy,
 						sx + x_mult * (w-x),sy + y_mult * (h-y),
-						0,tilemap_pri,sprite_pri,1,alpha);
+						cliprect,trans,0,tilemap_pri,sprite_pri,1);
 			}
 		}
 
@@ -432,16 +435,16 @@ sprite 2:
 
 /******************************************************************************/
 
-static void update_rohga(const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect, int is_schmeisr)
+static void update_rohga(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int is_schmeisr)
 {
 	/* Update playfields */
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 	deco16_pf34_update(deco16_pf3_rowscroll,deco16_pf4_rowscroll);
 
 	/* Draw playfields */
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,screen->machine->pens[768]);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,machine->pens[768],cliprect);
 
 	switch (deco16_priority&3)
 	{
@@ -449,35 +452,35 @@ static void update_rohga(const device_config *screen, bitmap_t *bitmap, const re
 		if (deco16_priority&4)
 		{
 			// Draw as 1 8BPP layer
-			deco16_tilemap_34_combine_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,3);
+			deco16_tilemap_34_combine_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,3);
 		}
 		else
 		{
 			// Draw as 2 4BPP layers
-			deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
-			deco16_tilemap_3_draw(screen,bitmap,cliprect,0,2);
+			deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
+			deco16_tilemap_3_draw(bitmap,cliprect,0,2);
 		}
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,4);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,4);
 		break;
 	case 1:
-		deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,2);
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,0,4);
+		deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,2);
+		deco16_tilemap_3_draw(bitmap,cliprect,0,4);
 		break;
 	case 2:
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
-		deco16_tilemap_4_draw(screen,bitmap,cliprect,0,2);
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,0,4);
+		deco16_tilemap_2_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
+		deco16_tilemap_4_draw(bitmap,cliprect,0,2);
+		deco16_tilemap_3_draw(bitmap,cliprect,0,4);
 		break;
 	}
 
-	rohga_draw_sprites(screen->machine,bitmap,cliprect,rohga_spriteram,is_schmeisr);
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	rohga_draw_sprites(machine,bitmap,cliprect,rohga_spriteram,is_schmeisr);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 }
 
 VIDEO_UPDATE( rohga )
 {
-	update_rohga(screen, bitmap, cliprect, 0);
+	update_rohga(screen->machine, bitmap, cliprect, 0);
 	return 0;
 }
 
@@ -485,58 +488,58 @@ VIDEO_UPDATE( schmeisr )
 {
 	// The Schmeisr pcb has wire mods which seem to remap sprite palette indices.
 	// Otherwise video update is the same as Rohga.
-	update_rohga(screen, bitmap, cliprect, 1);
+	update_rohga(screen->machine, bitmap, cliprect, 1);
 	return 0;
 }
 
 VIDEO_UPDATE( wizdfire )
 {
 	/* Update playfields */
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 	deco16_pf34_update(deco16_pf3_rowscroll,deco16_pf4_rowscroll);
 
 	/* Draw playfields - Palette of 2nd playfield chip visible if playfields turned off */
-	bitmap_fill(bitmap,cliprect,screen->machine->pens[512]);
+	fillbitmap(bitmap,screen->machine->pens[512],cliprect);
 
-	deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+	deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
 	wizdfire_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16,4,3);
-	deco16_tilemap_2_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_2_draw(bitmap,cliprect,0,0);
 	wizdfire_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16,3,3);
 
 	if ((deco16_priority&0x1f)==0x1f) /* Wizdfire has bit 0x40 always set, Dark Seal 2 doesn't?! */
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,TILEMAP_DRAW_ALPHA(0x80),0);
+		deco16_tilemap_3_draw(bitmap,cliprect,TILEMAP_DRAW_ALPHA,0);
 	else
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_3_draw(bitmap,cliprect,0,0);
 
 	/* See notes in wizdfire_draw_sprites about this */
 	wizdfire_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16,0,3);
 	wizdfire_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16_2,2,4);
 	wizdfire_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16_2,1,4);
 
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }
 
 VIDEO_UPDATE( nitrobal )
 {
 	/* Update playfields */
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 	deco16_pf34_update(deco16_pf3_rowscroll,deco16_pf4_rowscroll);
 
 	/* Draw playfields - Palette of 2nd playfield chip visible if playfields turned off */
-	bitmap_fill(bitmap,cliprect,screen->machine->pens[512]);
-	bitmap_fill(screen->machine->priority_bitmap,NULL,0);
+	fillbitmap(bitmap,screen->machine->pens[512],cliprect);
+	fillbitmap(priority_bitmap,0,NULL);
 	deco16_clear_sprite_priority_bitmap();
 
 	/* pf3 and pf4 are combined into a single 8bpp bitmap */
-	deco16_tilemap_34_combine_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+	deco16_tilemap_34_combine_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
 
-	deco16_tilemap_2_draw(screen,bitmap,cliprect,0,16);
+	deco16_tilemap_2_draw(bitmap,cliprect,0,16);
 	nitrobal_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16,3);
 	nitrobal_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16_2,4);
 
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }

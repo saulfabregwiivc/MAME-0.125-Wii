@@ -5,8 +5,8 @@
 #include "driver.h"
 #include "streams.h"
 #include "sound/filter.h"
-#include "machine/rescap.h"
-#include "namco52.h"
+#include "rescap.h"
+#include "sound/custom.h"
 #include "namco54.h"
 #include "polepos.h"
 
@@ -46,7 +46,7 @@ static const double r_filt_total = 1.0 / (1.0/RES_K(4.7) + 1.0/RES_K(7.5) + 1.0/
 /************************************/
 /* Stream updater                   */
 /************************************/
-static STREAM_UPDATE( engine_sound_update )
+static void engine_sound_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
 	static UINT32 current_position;
 	UINT32 step, clock, slot;
@@ -58,21 +58,21 @@ static STREAM_UPDATE( engine_sound_update )
 	/* if we're not enabled, just fill with 0 */
 	if (!sample_enable)
 	{
-		memset(buffer, 0, samples * sizeof(*buffer));
+		memset(buffer, 0, length * sizeof(*buffer));
 		return;
 	}
 
 	/* determine the effective clock rate */
-	clock = (cputag_get_clock(device->machine, "maincpu") / 16) * ((sample_msb + 1) * 64 + sample_lsb + 1) / (64*64);
+	clock = (cpunum_get_clock(0) / 16) * ((sample_msb + 1) * 64 + sample_lsb + 1) / (64*64);
 	step = (clock << 12) / OUTPUT_RATE;
 
 	/* determine the volume */
 	slot = (sample_msb >> 3) & 7;
 	volume = volume_table[slot];
-	base = &memory_region(device->machine, "engine")[slot * 0x800];
+	base = &memory_region(REGION_SOUND2)[slot * 0x800];
 
 	/* fill in the sample */
-	while (samples--)
+	while (length--)
 	{
 		filter_engine[0].x0 = (3.4 / 255 * base[(current_position >> 12) & 0x7ff] - 2) * volume;
 		filter_engine[1].x0 = filter_engine[0].x0;
@@ -99,46 +99,33 @@ static STREAM_UPDATE( engine_sound_update )
 /************************************/
 /* Sound handler start              */
 /************************************/
-static DEVICE_START( polepos_sound )
+void *polepos_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	stream = stream_create(device, 0, 1, OUTPUT_RATE, NULL, engine_sound_update);
+	stream = stream_create(0, 1, OUTPUT_RATE, NULL, engine_sound_update);
 	sample_msb = sample_lsb = 0;
 	sample_enable = 0;
 
 	/* setup the filters */
-	filter_opamp_m_bandpass_setup(device, RES_K(220), RES_K(33), RES_K(390), CAP_U(.01),  CAP_U(.01),
+	filter_opamp_m_bandpass_setup(RES_K(220), RES_K(33), RES_K(390), CAP_U(.01),  CAP_U(.01),
 									&filter_engine[0]);
-	filter_opamp_m_bandpass_setup(device, RES_K(150), RES_K(22), RES_K(330), CAP_U(.0047),  CAP_U(.0047),
+	filter_opamp_m_bandpass_setup(RES_K(150), RES_K(22), RES_K(330), CAP_U(.0047),  CAP_U(.0047),
 									&filter_engine[1]);
 	/* Filter 3 is a little different.  Because of the input capacitor, it is
      * a high pass filter. */
-	filter2_setup(device, FILTER_HIGHPASS, 950, Q_TO_DAMP(.707), 1,
+	filter2_setup(FILTER_HIGHPASS, 950, Q_TO_DAMP(.707), 1,
 									&filter_engine[2]);
+
+	return auto_malloc(1);
 }
 
 /************************************/
 /* Sound handler reset              */
 /************************************/
-static DEVICE_RESET( polepos_sound )
+void polepos_sh_reset(void *token)
 {
 	int loop;
 	for (loop = 0; loop < 3; loop++) filter2_reset(&filter_engine[loop]);
 }
-
-DEVICE_GET_INFO( polepos_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(polepos_sound);	break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(polepos_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Pole Position Custom");		break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
 
 /************************************/
 /* Write LSB of engine sound        */
@@ -251,16 +238,17 @@ DISCRETE_SOUND_START(polepos)
 	/************************************************
      * Input register mapping
      ************************************************/
-	DISCRETE_INPUT_DATA(NAMCO_54XX_0_DATA(NODE_01))
-	DISCRETE_INPUT_DATA(NAMCO_54XX_1_DATA(NODE_01))
-	DISCRETE_INPUT_DATA(NAMCO_54XX_2_DATA(NODE_01))
-	DISCRETE_INPUT_DATA(NAMCO_52XX_P_DATA(NODE_04))
+	DISCRETE_INPUT_DATA(NAMCO_54XX_0_DATA)
+	DISCRETE_INPUT_DATA(NAMCO_54XX_1_DATA)
+	DISCRETE_INPUT_DATA(NAMCO_54XX_2_DATA)
+	DISCRETE_INPUT_DATA(NAMCO_52XX_P_DATA)
 
 	/************************************************
      * CHANL1 sound
      ************************************************/
 	DISCRETE_DAC_R1(NODE_20,
-					NAMCO_54XX_2_DATA(NODE_01),
+					1,			/* ENAB */
+					NAMCO_54XX_2_DATA,
 					4,			/* 4V - unmeasured*/
 					&polepos_54xx_dac)
 	DISCRETE_OP_AMP_FILTER(NODE_21,
@@ -277,7 +265,8 @@ DISCRETE_SOUND_START(polepos)
      * CHANL2 sound
      ************************************************/
 	DISCRETE_DAC_R1(NODE_30,
-					NAMCO_54XX_1_DATA(NODE_01),
+					1,			/* ENAB */
+					NAMCO_54XX_1_DATA,
 					4,			/* 4V - unmeasured*/
 					&polepos_54xx_dac)
 	DISCRETE_OP_AMP_FILTER(NODE_31,
@@ -294,7 +283,8 @@ DISCRETE_SOUND_START(polepos)
      * CHANL3 sound
      ************************************************/
 	DISCRETE_DAC_R1(NODE_40,
-					NAMCO_54XX_0_DATA(NODE_01),
+					1,			/* ENAB */
+					NAMCO_54XX_0_DATA,
 					4,			/* 4V - unmeasured*/
 					&polepos_54xx_dac)
 	DISCRETE_OP_AMP_FILTER(NODE_41,
@@ -310,23 +300,25 @@ DISCRETE_SOUND_START(polepos)
 	/************************************************
      * CHANL4 sound
      ************************************************/
+	/* disabled until 52XX is emulated */
 	/* this circuit was simulated in SPICE and an equivalent filter circuit generated */
 	DISCRETE_DAC_R1(NODE_50,
-					NAMCO_52XX_P_DATA(NODE_04),
+					0,			/* ENAB */
+					NAMCO_52XX_P_DATA,
 					4,			/* 4V - unmeasured*/
 					&polepos_52xx_dac)
 	/* fake it so 0 is now vRef */
 	DISCRETE_ADDER2(NODE_51,
-					1,			/* ENAB */
+					0,			/* ENAB */
 					NODE_50, -POLEPOS_VREF)
 	DISCRETE_FILTER2(NODE_52,
-					1,			/* ENAB */
+					0,			/* ENAB */
 					NODE_51,	/* INP0 */
 					100,		/* FREQ */
 					1.0 / 0.3,	/* DAMP */
 					DISC_FILTER_HIGHPASS)
 	DISCRETE_FILTER2(NODE_53,
-					1,			/* ENAB */
+					0,			/* ENAB */
 					NODE_52,	/* INP0 */
 					1200,		/* FREQ */
 					1.0 / 0.8,	/* DAMP */
@@ -336,9 +328,11 @@ DISCRETE_SOUND_START(polepos)
 					0.5			/* overall filter GAIN */)
 	/* clamp to the maximum of the op-amp shifted by vRef */
 	DISCRETE_CLAMP(POLEPOS_CHANL4_SND,
+					0,			/* ENAB */
 					NODE_54,	/* IN0 */
 					0,			/* MIN */
-					5.0 - OP_AMP_VP_RAIL_OFFSET - POLEPOS_VREF)	/* MAX */
+					5.0 - OP_AMP_VP_RAIL_OFFSET - POLEPOS_VREF,	/* MAX */
+					0.0 - POLEPOS_VREF			/* disabled CLAMP value */)
 
 	/************************************************
      * Output
@@ -346,5 +340,5 @@ DISCRETE_SOUND_START(polepos)
 	DISCRETE_OUTPUT(POLEPOS_CHANL1_SND, 32767/2)
 	DISCRETE_OUTPUT(POLEPOS_CHANL2_SND, 32767/2)
 	DISCRETE_OUTPUT(POLEPOS_CHANL3_SND, 32767/2)
-	DISCRETE_OUTPUT(POLEPOS_CHANL4_SND, 32767/2)
+//  DISCRETE_OUTPUT(POLEPOS_CHANL4_SND, 32767/2)
 DISCRETE_SOUND_END

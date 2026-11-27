@@ -54,7 +54,8 @@ differences between OPL2 and OPL3 shown in datasheets:
 */
 
 #include <math.h>
-#include "sndintrf.h"
+
+#include "sndintrf.h"		/* use M.A.M.E. */
 #include "ymf262.h"
 
 
@@ -132,8 +133,10 @@ static FILE *sample[1];
 	#endif
 #endif
 
-#define LOG_CYM_FILE 0
-static FILE * cymfile = NULL;
+/*#define LOG_CYM_FILE*/
+#ifdef LOG_CYM_FILE
+	FILE * cymfile = NULL;
+#endif
 
 
 
@@ -1181,9 +1184,9 @@ static int init_tables(void)
 		/* we never reach zero here due to ((i*2)+1) */
 
 		if (m>0.0)
-			o = 8*log(1.0/m)/log(2.0);	/* convert to 'decibels' */
+			o = 8*log(1.0/m)/log(2);	/* convert to 'decibels' */
 		else
-			o = 8*log(-1.0/m)/log(2.0);	/* convert to 'decibels' */
+			o = 8*log(-1.0/m)/log(2);	/* convert to 'decibels' */
 
 		o = o / (ENV_STEP/4);
 
@@ -1620,7 +1623,8 @@ static void OPL3WriteReg(OPL3 *chip, int r, int v)
 
 
 
-	if (LOG_CYM_FILE && (cymfile) && ((r&255)!=0) && (r!=255) )
+#ifdef LOG_CYM_FILE
+	if ((cymfile) && ((r&255)!=0) && (r!=255) )
 	{
 		if (r>0xff)
 			fputc( (unsigned char)0xff, cymfile );/*mark writes to second register set*/
@@ -1628,6 +1632,7 @@ static void OPL3WriteReg(OPL3 *chip, int r, int v)
 		fputc( (unsigned char)r&0xff, cymfile );
 		fputc( (unsigned char)v, cymfile );
 	}
+#endif
 
 	if(r&0x100)
 	{
@@ -1635,7 +1640,7 @@ static void OPL3WriteReg(OPL3 *chip, int r, int v)
 		{
 		case 0x101:	/* test register */
 			return;
-
+		break;
 		case 0x104:	/* 6 channels enable */
 			{
 				UINT8 prev;
@@ -1675,7 +1680,7 @@ static void OPL3WriteReg(OPL3 *chip, int r, int v)
 
 			}
 			return;
-
+		break;
 		case 0x105:	/* OPL3 extensions enable register */
 
 			chip->OPL3_mode = v&0x01;	/* OPL3 mode when bit0=1 otherwise it is OPL2 mode */
@@ -1689,6 +1694,7 @@ static void OPL3WriteReg(OPL3 *chip, int r, int v)
             */
 
 			return;
+		break;
 
 		default:
 			if (r < 0x120)
@@ -2234,6 +2240,7 @@ static void OPL3WriteReg(OPL3 *chip, int r, int v)
 	}
 }
 
+#ifdef LOG_CYM_FILE
 static TIMER_CALLBACK( cymfile_callback )
 {
 	if (cymfile)
@@ -2241,9 +2248,10 @@ static TIMER_CALLBACK( cymfile_callback )
 		fputc( (unsigned char)0, cymfile );
 	}
 }
+#endif
 
 /* lock/unlock for common table */
-static int OPL3_LockTable(const device_config *device)
+static int OPL3_LockTable(void)
 {
 	num_lock++;
 	if(num_lock>1) return 0;
@@ -2258,14 +2266,13 @@ static int OPL3_LockTable(const device_config *device)
 		return -1;
 	}
 
-	if (LOG_CYM_FILE)
-	{
-		cymfile = fopen("ymf262_.cym","wb");
-		if (cymfile)
-			timer_pulse ( device->machine, ATTOTIME_IN_HZ(110), NULL, 0, cymfile_callback); /*110 Hz pulse timer*/
-		else
-			logerror("Could not create ymf262_.cym file\n");
-	}
+#ifdef LOG_CYM_FILE
+	cymfile = fopen("ymf262_.cym","wb");
+	if (cymfile)
+		timer_pulse ( ATTOTIME_IN_HZ(110), 0, cymfile_callback); /*110 Hz pulse timer*/
+	else
+		logerror("Could not create ymf262_.cym file\n");
+#endif
 
 	return 0;
 }
@@ -2280,9 +2287,11 @@ static void OPL3_UnLockTable(void)
 	cur_chip = NULL;
 	OPLCloseTable();
 
-	if (LOG_CYM_FILE)
-		fclose (cymfile);
+#ifdef LOG_CYM_FILE
+	fclose (cymfile);
 	cymfile = NULL;
+#endif
+
 }
 
 static void OPL3ResetChip(OPL3 *chip)
@@ -2330,11 +2339,11 @@ static void OPL3ResetChip(OPL3 *chip)
 /* Create one of virtual YMF262 */
 /* 'clock' is chip clock in Hz  */
 /* 'rate'  is sampling rate  */
-static OPL3 *OPL3Create(const device_config *device, int clock, int rate, int type)
+static OPL3 *OPL3Create(int type, int clock, int rate)
 {
 	OPL3 *chip;
 
-	if (OPL3_LockTable(device) == -1) return NULL;
+	if (OPL3_LockTable() ==-1) return NULL;
 
 	/* allocate memory block */
 	chip = (OPL3 *)malloc(sizeof(OPL3));
@@ -2462,26 +2471,26 @@ static int OPL3TimerOver(OPL3 *chip,int c)
 
 
 
-void * ymf262_init(const device_config *device, int clock, int rate)
+void * YMF262Init(int clock, int rate)
 {
-	return OPL3Create(device,clock,rate,OPL3_TYPE_YMF262);
+	return OPL3Create(OPL3_TYPE_YMF262,clock,rate);
 }
 
-void ymf262_shutdown(void *chip)
+void YMF262Shutdown(void *chip)
 {
-	OPL3Destroy((OPL3 *)chip);
+	OPL3Destroy(chip);
 }
-void ymf262_reset_chip(void *chip)
+void YMF262ResetChip(void *chip)
 {
-	OPL3ResetChip((OPL3 *)chip);
-}
-
-int ymf262_write(void *chip, int a, int v)
-{
-	return OPL3Write((OPL3 *)chip, a, v);
+	OPL3ResetChip(chip);
 }
 
-unsigned char ymf262_read(void *chip, int a)
+int YMF262Write(void *chip, int a, int v)
+{
+	return OPL3Write(chip, a, v);
+}
+
+unsigned char YMF262Read(void *chip, int a)
 {
 	/* Note on status register: */
 
@@ -2492,24 +2501,24 @@ unsigned char ymf262_read(void *chip, int a)
 
 	/* YMF278(OPL4) returns bit2 in LOW and bit1 in HIGH state ??? info from manual - not verified */
 
-	return OPL3Read((OPL3 *)chip, a);
+	return OPL3Read(chip, a);
 }
-int ymf262_timer_over(void *chip, int c)
+int YMF262TimerOver(void *chip, int c)
 {
-	return OPL3TimerOver((OPL3 *)chip, c);
+	return OPL3TimerOver(chip, c);
 }
 
-void ymf262_set_timer_handler(void *chip, OPL3_TIMERHANDLER timer_handler, void *param)
+void YMF262SetTimerHandler(void *chip, OPL3_TIMERHANDLER timer_handler, void *param)
 {
-	OPL3SetTimerHandler((OPL3 *)chip, timer_handler, param);
+	OPL3SetTimerHandler(chip, timer_handler, param);
 }
-void ymf262_set_irq_handler(void *chip,OPL3_IRQHANDLER IRQHandler,void *param)
+void YMF262SetIRQHandler(void *chip,OPL3_IRQHANDLER IRQHandler,void *param)
 {
-	OPL3SetIRQHandler((OPL3 *)chip, IRQHandler, param);
+	OPL3SetIRQHandler(chip, IRQHandler, param);
 }
-void ymf262_set_update_handler(void *chip,OPL3_UPDATEHANDLER UpdateHandler,void *param)
+void YMF262SetUpdateHandler(void *chip,OPL3_UPDATEHANDLER UpdateHandler,void *param)
 {
-	OPL3SetUpdateHandler((OPL3 *)chip, UpdateHandler, param);
+	OPL3SetUpdateHandler(chip, UpdateHandler, param);
 }
 
 
@@ -2520,9 +2529,9 @@ void ymf262_set_update_handler(void *chip,OPL3_UPDATEHANDLER UpdateHandler,void 
 ** '**buffers' is table of 4 pointers to the buffers: CH.A, CH.B, CH.C and CH.D
 ** 'length' is the number of samples that should be generated
 */
-void ymf262_update_one(void *_chip, OPL3SAMPLE **buffers, int length)
+void YMF262UpdateOne(void *_chip, OPL3SAMPLE **buffers, int length)
 {
-	OPL3		*chip  = (OPL3 *)_chip;
+	OPL3		*chip  = _chip;
 	UINT8		rhythm = chip->rhythm&0x20;
 
 	OPL3SAMPLE	*ch_a = buffers[0];

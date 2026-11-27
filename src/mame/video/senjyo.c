@@ -8,7 +8,6 @@
 
 #include "driver.h"
 #include "machine/segacrpt.h"
-#include "includes/senjyo.h"
 
 UINT8 *senjyo_fgscroll;
 UINT8 *senjyo_scrollx1,*senjyo_scrolly1;
@@ -21,10 +20,28 @@ UINT8 *senjyo_bgstripesram;
 
 static tilemap *fg_tilemap,*bg1_tilemap,*bg2_tilemap,*bg3_tilemap;
 
-int is_senjyo, senjyo_scrollhack;
+static int senjyo, scrollhack;
 static int senjyo_bgstripes;
 
 
+DRIVER_INIT( starforc )
+{
+	senjyo = 0;
+	scrollhack = 1;
+}
+DRIVER_INIT( starfore )
+{
+	/* encrypted CPU */
+	suprloco_decode();
+
+	senjyo = 0;
+	scrollhack = 0;
+}
+DRIVER_INIT( senjyo )
+{
+	senjyo = 1;
+	scrollhack = 0;
+}
 
 
 /***************************************************************************
@@ -38,7 +55,7 @@ static TILE_GET_INFO( get_fg_tile_info )
 	UINT8 attr = senjyo_fgcolorram[tile_index];
 	int flags = (attr & 0x80) ? TILE_FLIPY : 0;
 
-	if (is_senjyo && (tile_index & 0x1f) >= 32-8)
+	if (senjyo && (tile_index & 0x1f) >= 32-8)
 		flags |= TILE_FORCE_LAYER0;
 
 	SET_TILE_INFO(
@@ -101,19 +118,19 @@ static TILE_GET_INFO( get_bg3_tile_info )
 
 VIDEO_START( senjyo )
 {
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,8,8,32,32);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_rows,8,8,32,32);
 
-	if (is_senjyo)
+	if (senjyo)
 	{
-		bg1_tilemap = tilemap_create(machine, senjyo_bg1_tile_info,tilemap_scan_rows,16,16,16,32);
-		bg2_tilemap = tilemap_create(machine, get_bg2_tile_info,   tilemap_scan_rows,16,16,16,48);	/* only 16x32 used by Star Force */
-		bg3_tilemap = tilemap_create(machine, get_bg3_tile_info,   tilemap_scan_rows,16,16,16,56);	/* only 16x32 used by Star Force */
+		bg1_tilemap = tilemap_create(senjyo_bg1_tile_info,tilemap_scan_rows,16,16,16,32);
+		bg2_tilemap = tilemap_create(get_bg2_tile_info,   tilemap_scan_rows,16,16,16,48);	/* only 16x32 used by Star Force */
+		bg3_tilemap = tilemap_create(get_bg3_tile_info,   tilemap_scan_rows,16,16,16,56);	/* only 16x32 used by Star Force */
 	}
 	else
 	{
-		bg1_tilemap = tilemap_create(machine, starforc_bg1_tile_info,tilemap_scan_rows,16,16,16,32);
-		bg2_tilemap = tilemap_create(machine, get_bg2_tile_info,     tilemap_scan_rows,16,16,16,32);	/* only 16x32 used by Star Force */
-		bg3_tilemap = tilemap_create(machine, get_bg3_tile_info,     tilemap_scan_rows,16,16,16,32);	/* only 16x32 used by Star Force */
+		bg1_tilemap = tilemap_create(starforc_bg1_tile_info,tilemap_scan_rows,16,16,16,32);
+		bg2_tilemap = tilemap_create(get_bg2_tile_info,     tilemap_scan_rows,16,16,16,32);	/* only 16x32 used by Star Force */
+		bg3_tilemap = tilemap_create(get_bg3_tile_info,     tilemap_scan_rows,16,16,16,32);	/* only 16x32 used by Star Force */
 	}
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
@@ -174,18 +191,18 @@ static void draw_bgbitmap(running_machine *machine, bitmap_t *bitmap,const recta
 
 
 	if (senjyo_bgstripes == 0xff)	/* off */
-		bitmap_fill(bitmap,cliprect,0);
+		fillbitmap(bitmap,0,cliprect);
 	else
 	{
 		pen = 0;
 		count = 0;
 		strwid = senjyo_bgstripes;
 		if (strwid == 0) strwid = 0x100;
-		if (flip_screen_get(machine)) strwid ^= 0xff;
+		if (flip_screen_get()) strwid ^= 0xff;
 
 		for (x = 0;x < 256;x++)
 		{
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 				for (y = 0;y < 256;y++)
 					*BITMAP_ADDR16(bitmap, y, 255 - x) = 384 + pen;
 			else
@@ -202,7 +219,7 @@ static void draw_bgbitmap(running_machine *machine, bitmap_t *bitmap,const recta
 	}
 }
 
-static void draw_radar(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect)
+static void draw_radar(bitmap_t *bitmap,const rectangle *cliprect)
 {
 	int offs,x;
 
@@ -215,7 +232,7 @@ static void draw_radar(running_machine *machine,bitmap_t *bitmap,const rectangle
 				sx = (8 * (offs % 8) + x) + 256-64;
 				sy = ((offs & 0x1ff) / 8) + 96;
 
-				if (flip_screen_get(machine))
+				if (flip_screen_get())
 				{
 					sx = 255 - sx;
 					sy = 255 - sy;
@@ -238,7 +255,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		if (((spriteram[offs+1] & 0x30) >> 4) == priority)
 		{
-			if (is_senjyo)	/* Senjyo */
+			if (senjyo)	/* Senjyo */
 				big = (spriteram[offs] & 0x80);
 			else	/* Star Force */
 				big = ((spriteram[offs] & 0xc0) == 0xc0);
@@ -250,7 +267,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			flipx = spriteram[offs+1] & 0x40;
 			flipy = spriteram[offs+1] & 0x80;
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				flipx = !flipx;
 				flipy = !flipy;
@@ -268,11 +285,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			}
 
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[big ? 5 : 4],
+			drawgfx(bitmap,machine->gfx[big ? 5 : 4],
 					spriteram[offs],
 					spriteram[offs + 1] & 0x07,
 					flipx,flipy,
-					sx,sy,0);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }
@@ -294,26 +312,26 @@ VIDEO_UPDATE( senjyo )
 
 		scrollx = senjyo_scrollx1[0];
 		scrolly = senjyo_scrolly1[0] + 256 * senjyo_scrolly1[1];
-		if (flip_screen_get(screen->machine))
+		if (flip_screen_get())
 			scrollx = -scrollx;
 		tilemap_set_scrollx(bg1_tilemap,0,scrollx);
 		tilemap_set_scrolly(bg1_tilemap,0,scrolly);
 
 		scrollx = senjyo_scrollx2[0];
 		scrolly = senjyo_scrolly2[0] + 256 * senjyo_scrolly2[1];
-		if (senjyo_scrollhack)	/* Star Force, but NOT the encrypted version */
+		if (scrollhack)	/* Star Force, but NOT the encrypted version */
 		{
 			scrollx = senjyo_scrollx1[0];
 			scrolly = senjyo_scrolly1[0] + 256 * senjyo_scrolly1[1];
 		}
-		if (flip_screen_get(screen->machine))
+		if (flip_screen_get())
 			scrollx = -scrollx;
 		tilemap_set_scrollx(bg2_tilemap,0,scrollx);
 		tilemap_set_scrolly(bg2_tilemap,0,scrolly);
 
 		scrollx = senjyo_scrollx3[0];
 		scrolly = senjyo_scrolly3[0] + 256 * senjyo_scrolly3[1];
-		if (flip_screen_get(screen->machine))
+		if (flip_screen_get())
 			scrollx = -scrollx;
 		tilemap_set_scrollx(bg3_tilemap,0,scrollx);
 		tilemap_set_scrolly(bg3_tilemap,0,scrolly);
@@ -328,7 +346,7 @@ VIDEO_UPDATE( senjyo )
 	tilemap_draw(bitmap,cliprect,bg1_tilemap,0,0);
 	draw_sprites(screen->machine, bitmap,cliprect,3);
 	tilemap_draw(bitmap,cliprect,fg_tilemap,0,0);
-	draw_radar(screen->machine,bitmap,cliprect);
+	draw_radar(bitmap,cliprect);
 
 #if 0
 {

@@ -15,8 +15,8 @@ UINT8 *exedexes_nbg_xscroll;
 
 static int chon,objon,sc1on,sc2on;
 
-#define TileMap(offs) (memory_region(machine, "gfx5")[offs])
-#define BackTileMap(offs) (memory_region(machine, "gfx5")[offs+0x4000])
+#define TileMap(offs) (memory_region(REGION_GFX5)[offs])
+#define BackTileMap(offs) (memory_region(REGION_GFX5)[offs+0x4000])
 
 static tilemap *bg_tilemap, *fg_tilemap, *tx_tilemap;
 
@@ -129,7 +129,7 @@ WRITE8_HANDLER( exedexes_gfxctrl_w )
 
 static TILE_GET_INFO( get_bg_tile_info )
 {
-	UINT8 *tilerom = memory_region(machine, "gfx5");
+	UINT8 *tilerom = memory_region(REGION_GFX5);
 
 	int attr = tilerom[tile_index];
 	int code = attr & 0x3f;
@@ -141,7 +141,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 static TILE_GET_INFO( get_fg_tile_info )
 {
-	int code = memory_region(machine, "gfx5")[tile_index];
+	int code = memory_region(REGION_GFX5)[tile_index];
 
 	SET_TILE_INFO(2, code, 0, 0);
 }
@@ -170,13 +170,13 @@ static TILEMAP_MAPPER( exedexes_fg_tilemap_scan )
 
 VIDEO_START( exedexes )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, exedexes_bg_tilemap_scan,
+	bg_tilemap = tilemap_create(get_bg_tile_info, exedexes_bg_tilemap_scan,
 		 32, 32, 64, 64);
 
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info, exedexes_fg_tilemap_scan,
+	fg_tilemap = tilemap_create(get_fg_tile_info, exedexes_fg_tilemap_scan,
 		 16, 16, 128, 128);
 
-	tx_tilemap = tilemap_create(machine, get_tx_tile_info, tilemap_scan_rows,
+	tx_tilemap = tilemap_create(get_tx_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 
 	tilemap_set_transparent_pen(fg_tilemap, 0);
@@ -204,11 +204,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			sx = buffered_spriteram[offs + 3] - ((buffered_spriteram[offs + 1] & 0x80) << 1);
 			sy = buffered_spriteram[offs + 2];
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+			drawgfx(bitmap,machine->gfx[3],
 					code,
 					color,
 					flipx,flipy,
-					sx,sy,0);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }
@@ -221,7 +222,7 @@ VIDEO_UPDATE( exedexes )
 		tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
 	}
 	else
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 
 	draw_sprites(screen->machine, bitmap, cliprect, 1);
 
@@ -242,7 +243,5 @@ VIDEO_UPDATE( exedexes )
 
 VIDEO_EOF( exedexes )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
-	buffer_spriteram_w(space, 0, 0);
+	buffer_spriteram_w(machine,0,0);
 }

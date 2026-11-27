@@ -214,9 +214,7 @@ static tilemap *megasys1_tilemap[3][2][4];
 /* Variables defined in driver: */
 static int hardware_type_z;
 
-static void create_tilemaps(running_machine *machine);
-
-static UINT16 *megasys1_buffer_objectram,*megasys1_buffer2_objectram,*megasys1_buffer_spriteram16,*megasys1_buffer2_spriteram16;
+static void create_tilemaps(void);
 
 
 
@@ -225,7 +223,7 @@ static UINT16 *megasys1_buffer_objectram,*megasys1_buffer2_objectram,*megasys1_b
 #define SHOW_WRITE_ERROR(_format_,_offset_,_data_)\
 { \
 	popmessage(_format_,_offset_,_data_);\
-	logerror("CPU #0 PC %06X : Warning, ",cpu_get_pc(space->cpu)); \
+	logerror("CPU #0 PC %06X : Warning, ",activecpu_get_pc()); \
 	logerror(_format_,_offset_,_data_);\
 	logerror("\n");\
 }
@@ -234,7 +232,7 @@ static UINT16 *megasys1_buffer_objectram,*megasys1_buffer2_objectram,*megasys1_b
 
 #define SHOW_WRITE_ERROR(_format_,_offset_,_data_)\
 {\
-	logerror("CPU #0 PC %06X : Warning, ",cpu_get_pc(space->cpu)); \
+	logerror("CPU #0 PC %06X : Warning, ",activecpu_get_pc()); \
 	logerror(_format_,_offset_,_data_); \
 	logerror("\n");\
 }
@@ -249,12 +247,7 @@ VIDEO_START( megasys1 )
 
 	spriteram16 = &megasys1_ram[0x8000/2];
 
-	megasys1_buffer_objectram = auto_alloc_array(machine, UINT16, 0x2000);
-	megasys1_buffer_spriteram16 = auto_alloc_array(machine, UINT16, 0x2000);
-	megasys1_buffer2_objectram = auto_alloc_array(machine, UINT16, 0x2000);
-	megasys1_buffer2_spriteram16 = auto_alloc_array(machine, UINT16, 0x2000);
-
-	create_tilemaps(machine);
+	create_tilemaps();
 	megasys1_tmap[0] = megasys1_tilemap[0][0][0];
 	megasys1_tmap[1] = megasys1_tilemap[1][0][0];
 	megasys1_tmap[2] = megasys1_tilemap[2][0][0];
@@ -384,30 +377,30 @@ static TILE_GET_INFO( megasys1_get_scroll_tile_info_16x16 )
 	SET_TILE_INFO(tmap, (code & 0xfff) * megasys1_16x16_scroll_factor[tmap] + (tile_index & 3), code >> (16 - megasys1_bits_per_color_code), 0);
 }
 
-static void create_tilemaps(running_machine *machine)
+static void create_tilemaps(void)
 {
 	int layer, i;
 
 	for (layer = 0; layer < 3; layer++)
 	{
 		/* 16x16 tilemaps */
-		megasys1_tilemap[layer][0][0] = tilemap_create(machine, megasys1_get_scroll_tile_info_16x16, megasys1_scan_16x16,
+		megasys1_tilemap[layer][0][0] = tilemap_create(megasys1_get_scroll_tile_info_16x16, megasys1_scan_16x16,
 								 8,8, TILES_PER_PAGE_X * 16, TILES_PER_PAGE_Y * 2);
-		megasys1_tilemap[layer][0][1] = tilemap_create(machine, megasys1_get_scroll_tile_info_16x16, megasys1_scan_16x16,
+		megasys1_tilemap[layer][0][1] = tilemap_create(megasys1_get_scroll_tile_info_16x16, megasys1_scan_16x16,
 								 8,8, TILES_PER_PAGE_X * 8, TILES_PER_PAGE_Y * 4);
-		megasys1_tilemap[layer][0][2] = tilemap_create(machine, megasys1_get_scroll_tile_info_16x16, megasys1_scan_16x16,
+		megasys1_tilemap[layer][0][2] = tilemap_create(megasys1_get_scroll_tile_info_16x16, megasys1_scan_16x16,
 								 8,8, TILES_PER_PAGE_X * 4, TILES_PER_PAGE_Y * 8);
-		megasys1_tilemap[layer][0][3] = tilemap_create(machine, megasys1_get_scroll_tile_info_16x16, megasys1_scan_16x16,
+		megasys1_tilemap[layer][0][3] = tilemap_create(megasys1_get_scroll_tile_info_16x16, megasys1_scan_16x16,
 								 8,8, TILES_PER_PAGE_X * 2, TILES_PER_PAGE_Y * 16);
 
 		/* 8x8 tilemaps */
-		megasys1_tilemap[layer][1][0] = tilemap_create(machine, megasys1_get_scroll_tile_info_8x8, megasys1_scan_8x8,
+		megasys1_tilemap[layer][1][0] = tilemap_create(megasys1_get_scroll_tile_info_8x8, megasys1_scan_8x8,
 								 8,8, TILES_PER_PAGE_X * 8, TILES_PER_PAGE_Y * 1);
-		megasys1_tilemap[layer][1][1] = tilemap_create(machine, megasys1_get_scroll_tile_info_8x8, megasys1_scan_8x8,
+		megasys1_tilemap[layer][1][1] = tilemap_create(megasys1_get_scroll_tile_info_8x8, megasys1_scan_8x8,
 								 8,8, TILES_PER_PAGE_X * 4, TILES_PER_PAGE_Y * 2);
-		megasys1_tilemap[layer][1][2] = tilemap_create(machine, megasys1_get_scroll_tile_info_8x8, megasys1_scan_8x8,
+		megasys1_tilemap[layer][1][2] = tilemap_create(megasys1_get_scroll_tile_info_8x8, megasys1_scan_8x8,
 								 8,8, TILES_PER_PAGE_X * 4, TILES_PER_PAGE_Y * 2);
-		megasys1_tilemap[layer][1][3] = tilemap_create(machine, megasys1_get_scroll_tile_info_8x8, megasys1_scan_8x8,
+		megasys1_tilemap[layer][1][3] = tilemap_create(megasys1_get_scroll_tile_info_8x8, megasys1_scan_8x8,
 								 8,8, TILES_PER_PAGE_X * 2, TILES_PER_PAGE_Y * 4);
 
 		/* set user data and transparency */
@@ -456,13 +449,13 @@ WRITE16_HANDLER( megasys1_vregs_A_w )
 
 		case 0x300/2   :	megasys1_screen_flag = new_data;
 							if (new_data & 0x10)
-								cputag_set_input_line(space->machine, "soundcpu", INPUT_LINE_RESET, ASSERT_LINE);
+								cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, ASSERT_LINE);
 							else
-								cputag_set_input_line(space->machine, "soundcpu", INPUT_LINE_RESET, CLEAR_LINE);
+								cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, CLEAR_LINE);
 							break;
 
-		case 0x308/2   :	soundlatch_word_w(space,0,new_data,0xffff);
-							cputag_set_input_line(space->machine, "soundcpu", 4, HOLD_LINE);
+		case 0x308/2   :	soundlatch_word_w(machine,0,new_data,0xffff);
+							cpunum_set_input_line(machine, 1,4,HOLD_LINE);
 							break;
 
 		default		 :	SHOW_WRITE_ERROR("vreg %04X <- %04X",offset*2,data);
@@ -478,7 +471,7 @@ READ16_HANDLER( megasys1_vregs_C_r )
 {
 	switch (offset)
 	{
-		case 0x8000/2:	return soundlatch2_word_r(space,0,0xffff);
+		case 0x8000/2:	return soundlatch2_word_r(machine,0,0xffff);
 		default:		return megasys1_vregs[offset];
 	}
 }
@@ -507,17 +500,17 @@ WRITE16_HANDLER( megasys1_vregs_C_w )
 
 		case 0x2308/2   :	megasys1_screen_flag = new_data;
 							if (new_data & 0x10)
-								cputag_set_input_line(space->machine, "soundcpu", INPUT_LINE_RESET, ASSERT_LINE);
+								cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, ASSERT_LINE);
 							else
-								cputag_set_input_line(space->machine, "soundcpu", INPUT_LINE_RESET, CLEAR_LINE);
+								cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, CLEAR_LINE);
 							break;
 
 		case 0x8000/2   :	/* Cybattler reads sound latch on irq 2 */
-							soundlatch_word_w(space, 0, new_data, 0xffff);
-							cputag_set_input_line(space->machine, "soundcpu", 2, HOLD_LINE);
+							soundlatch_word_w(machine,0,new_data,0xffff);
+							cpunum_set_input_line(machine, 1,2,HOLD_LINE);
 							break;
 
-		default:		SHOW_WRITE_ERROR("vreg %04X <- %04X", offset * 2, data);
+		default:		SHOW_WRITE_ERROR("vreg %04X <- %04X",offset*2,data);
 	}
 }
 
@@ -594,8 +587,8 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		{
 			for (sprite = 0; sprite < 4 ; sprite ++)
 			{
-				UINT16 *objectdata = &megasys1_buffer2_objectram[offs + (0x800/2) * sprite];
-				UINT16 *spritedata = &megasys1_buffer2_spriteram16[ (objectdata[ 0 ] & 0x7f) * 0x10/2];
+				UINT16 *objectdata = &megasys1_objectram[offs + (0x800/2) * sprite];
+				UINT16 *spritedata = &spriteram16[ (objectdata[ 0 ] & 0x7f) * 0x10/2];
 
 				attr = spritedata[ 8/2 ];
 				if (((attr & 0xc0)>>6) != sprite)	continue;	// flipping
@@ -620,14 +613,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 				code  = spritedata[0x0E/2] + objectdata[0x06/2];
 				color = (attr & color_mask);
 
-				pdrawgfx_transpen(bitmap,cliprect,
-						machine->gfx[3],
+				pdrawgfx(bitmap,machine->gfx[3],
 						(code & 0xfff ) + ((megasys1_sprite_bank & 1) << 12),
 						color,
 						flipx, flipy,
 						sx, sy,
-						machine->priority_bitmap,
-						(attr & 0x08) ? 0x0c : 0x0a,15);
+						cliprect,
+						TRANSPARENCY_PEN,15,
+						(attr & 0x08) ? 0x0c : 0x0a);
 			}	/* sprite */
 		}	/* offs */
 	}	/* non Z hw */
@@ -660,14 +653,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 				sx = 240-sx;		sy = 240-sy;
 			}
 
-			pdrawgfx_transpen(bitmap,cliprect,
-					machine->gfx[2],
+			pdrawgfx(bitmap,machine->gfx[2],
 					code,
 					color,
 					flipx, flipy,
 					sx, sy,
-					machine->priority_bitmap,
-					(attr & 0x08) ? 0x0c : 0x0a,15);
+					cliprect,
+					TRANSPARENCY_PEN,15,
+					(attr & 0x08) ? 0x0c : 0x0a);
 		}	/* sprite */
 	}	/* Z hw */
 
@@ -968,7 +961,7 @@ VIDEO_UPDATE( megasys1 )
 		active_layers |= 1 << ((pri & 0xf0000) >> 16);	// bottom layer can't be disabled
 	}
 
-	tilemap_set_flip_all( screen->machine, (megasys1_screen_flag & 1) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0 );
+	tilemap_set_flip( ALL_TILEMAPS, (megasys1_screen_flag & 1) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0 );
 
 	for (i = 0;i < 3;i++)
 	{
@@ -981,7 +974,7 @@ VIDEO_UPDATE( megasys1 )
 		}
 	}
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	flag = TILEMAP_DRAW_OPAQUE;
 	primask = 0;
@@ -1007,7 +1000,7 @@ VIDEO_UPDATE( megasys1 )
 				if (flag != 0)
 				{
 					flag = 0;
-					bitmap_fill(bitmap,cliprect,0);
+					fillbitmap(bitmap,0,cliprect);
 				}
 
 				if (megasys1_sprite_flag & 0x100)	/* sprites are split */
@@ -1027,16 +1020,3 @@ VIDEO_UPDATE( megasys1 )
 		draw_sprites(screen->machine,bitmap,cliprect);
 	return 0;
 }
-
-VIDEO_EOF( megasys1 )
-{
-	/* Sprite are TWO frames ahead, like NMK16 HW. */
-//megasys1_objectram
-	memcpy(megasys1_buffer2_objectram,megasys1_buffer_objectram, 0x2000);
-	memcpy(megasys1_buffer_objectram, megasys1_objectram, 0x2000);
-//spriteram16
-	memcpy(megasys1_buffer2_spriteram16, megasys1_buffer_spriteram16, 0x2000);
-	memcpy(megasys1_buffer_spriteram16, spriteram16, 0x2000);
-
-}
-

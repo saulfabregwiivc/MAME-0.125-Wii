@@ -21,20 +21,20 @@ VIDEO_START( rastan )
 {
 	/* (chips, gfxnum, x_offs, y_offs, y_invert, opaque, dblwidth) */
 	PC080SN_vh_start(machine,1,0,0,0,0,0,0);
-	PC090OJ_vh_start(machine,1,0,0,0);
+	PC090OJ_vh_start(1,0,0,0);
 }
 
 VIDEO_START( opwolf )
 {
 	PC080SN_vh_start(machine,1,1,0,0,0,0,0);
-	PC090OJ_vh_start(machine,0,0,0,0);
+	PC090OJ_vh_start(0,0,0,0);
 }
 
 VIDEO_START( rainbow )
 {
 	/* (chips, gfxnum, x_offs, y_offs, y_invert, opaque, dblwidth) */
 	PC080SN_vh_start(machine,1,1,0,0,0,0,0);
-	PC090OJ_vh_start(machine,0,0,0,0);
+	PC090OJ_vh_start(0,0,0,0);
 }
 
 VIDEO_START( jumping )
@@ -44,8 +44,8 @@ VIDEO_START( jumping )
 	PC080SN_set_trans_pen(0,1,15);
 
 	/* not 100% sure Jumping needs to save both... */
-	state_save_register_global(machine, sprite_ctrl);
-	state_save_register_global(machine, sprites_flipscreen);
+	state_save_register_global(sprite_ctrl);
+	state_save_register_global(sprites_flipscreen);
 }
 
 
@@ -102,7 +102,7 @@ VIDEO_UPDATE( rastan )
 	layer[0] = 0;
 	layer[1] = 1;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
  	PC080SN_tilemap_draw(bitmap,cliprect,0,layer[0],TILEMAP_DRAW_OPAQUE,1);
 	PC080SN_tilemap_draw(bitmap,cliprect,0,layer[1],0,2);
@@ -122,15 +122,16 @@ VIDEO_UPDATE( opwolf )
 	layer[0] = 0;
 	layer[1] = 1;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
  	PC080SN_tilemap_draw(bitmap,cliprect,0,layer[0],TILEMAP_DRAW_OPAQUE,1);
 	PC080SN_tilemap_draw(bitmap,cliprect,0,layer[1],0,2);
 
 	PC090OJ_draw_sprites(screen->machine,bitmap,cliprect,1);
 
-//  if (input_port_read(machine, "P1X"))
-//  popmessage("%d %d", input_port_read(machine, "P1X"), input_port_read(machine, "P1Y"));
+//  if (input_port_read_indexed(machine,5))
+
+//  popmessage("%d %d",input_port_read_indexed(machine,5),input_port_read_indexed(machine,6));
 
 	return 0;
 }
@@ -146,7 +147,7 @@ VIDEO_UPDATE( rainbow )
 	layer[0] = 0;
 	layer[1] = 1;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	PC080SN_tilemap_draw(bitmap,cliprect,0,layer[0],TILEMAP_DRAW_OPAQUE,1);
 	PC080SN_tilemap_draw(bitmap,cliprect,0,layer[1],0,2);
@@ -178,7 +179,7 @@ VIDEO_UPDATE( jumping )
 	layer[0] = 0;
 	layer[1] = 1;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
  	PC080SN_tilemap_draw(bitmap,cliprect,0,layer[0],TILEMAP_DRAW_OPAQUE,0);
 
@@ -198,11 +199,12 @@ VIDEO_UPDATE( jumping )
 			data1 = spriteram16[offs+3];
 			color = (spriteram16[offs+4] & 0x0f) | sprite_colbank;
 
-			drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[0],
+			drawgfx(bitmap,screen->machine->gfx[0],
 					tile,
 					color,
 					data1 & 0x40, data1 & 0x80,
-					sx,sy+1,15);
+					sx,sy+1,
+					cliprect,TRANSPARENCY_PEN,15);
 		}
 	}
 

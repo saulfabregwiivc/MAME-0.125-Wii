@@ -2,18 +2,22 @@
 
     MOS 6526/8520 CIA interface and emulation
 
-    This function emulates all the functionality MOS6526 or
+    This function emulates all the functionality of up to 2 MOS6526 or
     MOS8520 complex interface adapters.
 
 **********************************************************************/
 
 #include "driver.h"
 #include "6526cia.h"
+#include "deprecat.h"
 
 
-/***************************************************************************
-    CONSTANTS
-***************************************************************************/
+
+/*************************************
+ *
+ *  Constants
+ *
+ *************************************/
 
 /* CIA registers */
 #define CIA_PRA			0
@@ -34,9 +38,12 @@
 #define CIA_CRB			15
 
 
-/***************************************************************************
-    TYPE DEFINITIONS
-***************************************************************************/
+
+/*************************************
+ *
+ *  Type definitions
+ *
+ *************************************/
 
 typedef struct _cia_timer cia_timer;
 typedef struct _cia_port cia_port;
@@ -58,16 +65,16 @@ struct _cia_port
 	UINT8		latch;
 	UINT8		in;
 	UINT8		out;
-	devcb_resolved_read8	read;
-	devcb_resolved_write8	write;
-	UINT8		mask_value; /* in READ operation the value can be forced by a extern electric circuit */
+	UINT8		(*read)(void);
+	void		(*write)(UINT8);
 };
 
 struct _cia_state
 {
-	const device_config *device;
-	devcb_resolved_write_line irq_func;
-	devcb_resolved_write_line pc_func;
+	int				active;
+	cia_type_t		type;
+	void			(*irq_func)(int state);
+	int				clock;
 
 	cia_port		port[2];
 	cia_timer		timer[2];
@@ -94,208 +101,180 @@ struct _cia_state
 };
 
 
-/***************************************************************************
-    PROTOTYPES
-***************************************************************************/
+
+/*************************************
+ *
+ *  Globals
+ *
+ *************************************/
+
+static cia_state cia_array[2];
+
+
+
+/*************************************
+ *
+ *  Prototypes
+ *
+ *************************************/
 
 static TIMER_CALLBACK( cia_timer_proc );
-static void cia_timer_underflow(const device_config *device, int timer);
+static void cia_timer_underflow(cia_state *cia, int timer);
 static TIMER_CALLBACK( cia_clock_tod_callback );
 
 
 
-/***************************************************************************
-    INLINE FUNCTIONS
-***************************************************************************/
-
-INLINE cia_state *get_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert((device->type == CIA6526R1) || (device->type == CIA6526R2) || (device->type == CIA8520));
-	return (cia_state *) device->token;
-}
-
-
-INLINE const cia6526_interface *get_interface(const device_config *device)
-{
-	assert(device != NULL);
-	assert((device->type == CIA6526R1) || (device->type == CIA6526R2) || (device->type == CIA8520));
-	return (cia6526_interface *) device->static_config;
-}
+/*************************************
+ *
+ *  Prototypes
+ *
+ *************************************/
 
 
 /***************************************************************************
-    IMPLEMENTATION
+
+    Setup and reset
+
 ***************************************************************************/
 
-/*-------------------------------------------------
-    DEVICE_START( cia )
--------------------------------------------------*/
+static void cia_exit(running_machine *machine)
+{
+	memset(cia_array, 0, sizeof(*cia_array));
+}
 
-static DEVICE_START( cia )
+
+
+void cia_config(int which, const cia6526_interface *intf)
 {
 	int t, p;
-	cia_state *cia = get_token(device);
-	const cia6526_interface *intf = get_interface(device);
+	cia_state *cia = &cia_array[which];
+
+	/* sanity checks */
+	assert_always(mame_get_phase(Machine) == MAME_PHASE_INIT, "Can only call cia_config at init time!");
+	assert_always((which >= 0) && (which < (sizeof(cia_array) / sizeof(cia_array[0]))),
+		"cia_config called on an invalid CIA!");
 
 	/* clear out CIA structure, and copy the interface */
 	memset(cia, 0, sizeof(*cia));
-	cia->device = device;
-	devcb_resolve_write_line(&cia->irq_func, &intf->irq_func, device);
-	devcb_resolve_write_line(&cia->pc_func, &intf->pc_func, device);
+	cia->active = TRUE;
+	cia->type = intf->type;
+	cia->clock = (intf->clock != 0) ? intf->clock : cpunum_get_clock(0);
+	cia->irq_func = intf->irq_func;
 
 	/* setup ports */
 	for (p = 0; p < (sizeof(cia->port) / sizeof(cia->port[0])); p++)
 	{
-		devcb_resolve_read8(&cia->port[p].read, &intf->port[p].read, device);
-		devcb_resolve_write8(&cia->port[p].write, &intf->port[p].write, device);
-		cia->port[p].mask_value = 0xff;
+		cia->port[p].read = intf->port[p].read;
+		cia->port[p].write = intf->port[p].write;
 	}
 
 	/* setup timers */
 	for (t = 0; t < (sizeof(cia->timer) / sizeof(cia->timer[0])); t++)
 	{
 		cia_timer *timer = &cia->timer[t];
-		timer->timer = timer_alloc(device->machine, cia_timer_proc, timer);
+		timer->timer = timer_alloc(cia_timer_proc, timer);
 		timer->cia = cia;
 		timer->irq = 0x01 << t;
 	}
 
 	/* setup TOD timer, if appropriate */
-	if (intf->tod_clock != 0)
-		timer_pulse(device->machine, ATTOTIME_IN_HZ(intf->tod_clock), (void *) device, 0, cia_clock_tod_callback);
+	if (intf->tod_clock)
+		timer_pulse(ATTOTIME_IN_HZ(intf->tod_clock), NULL, which, cia_clock_tod_callback);
+
+	/* special case; for the first CIA, set up an exit handler to clear things out */
+	if (which == 0)
+		add_exit_callback(Machine, cia_exit);
 
 	/* state save support */
-	state_save_register_device_item(device, 0, cia->port[0].ddr);
-	state_save_register_device_item(device, 0, cia->port[0].latch);
-	state_save_register_device_item(device, 0, cia->port[0].in);
-	state_save_register_device_item(device, 0, cia->port[0].out);
-	state_save_register_device_item(device, 0, cia->port[0].mask_value);
-	state_save_register_device_item(device, 0, cia->port[1].ddr);
-	state_save_register_device_item(device, 0, cia->port[1].latch);
-	state_save_register_device_item(device, 0, cia->port[1].in);
-	state_save_register_device_item(device, 0, cia->port[1].out);
-	state_save_register_device_item(device, 0, cia->port[1].mask_value);
-	state_save_register_device_item(device, 0, cia->timer[0].latch);
-	state_save_register_device_item(device, 0, cia->timer[0].count);
-	state_save_register_device_item(device, 0, cia->timer[0].mode);
-	state_save_register_device_item(device, 0, cia->timer[0].irq);
-	state_save_register_device_item(device, 0, cia->timer[1].latch);
-	state_save_register_device_item(device, 0, cia->timer[1].count);
-	state_save_register_device_item(device, 0, cia->timer[1].mode);
-	state_save_register_device_item(device, 0, cia->timer[1].irq);
-	state_save_register_device_item(device, 0, cia->tod);
-	state_save_register_device_item(device, 0, cia->tod_latch);
-	state_save_register_device_item(device, 0, cia->tod_latched);
-	state_save_register_device_item(device, 0, cia->tod_running);
-	state_save_register_device_item(device, 0, cia->alarm);
-	state_save_register_device_item(device, 0, cia->icr);
-	state_save_register_device_item(device, 0, cia->ics);
-	state_save_register_device_item(device, 0, cia->irq);
-	state_save_register_device_item(device, 0, cia->loaded);
-	state_save_register_device_item(device, 0, cia->sdr);
-	state_save_register_device_item(device, 0, cia->sp);
-	state_save_register_device_item(device, 0, cia->cnt);
-	state_save_register_device_item(device, 0, cia->shift);
-	state_save_register_device_item(device, 0, cia->serial);
+	state_save_register_item("6526cia", which, cia->port[0].ddr);
+	state_save_register_item("6526cia", which, cia->port[0].latch);
+	state_save_register_item("6526cia", which, cia->port[0].in);
+	state_save_register_item("6526cia", which, cia->port[0].out);
+	state_save_register_item("6526cia", which, cia->port[1].ddr);
+	state_save_register_item("6526cia", which, cia->port[1].latch);
+	state_save_register_item("6526cia", which, cia->port[1].in);
+	state_save_register_item("6526cia", which, cia->port[1].out);
+	state_save_register_item("6526cia", which, cia->timer[0].latch);
+	state_save_register_item("6526cia", which, cia->timer[0].count);
+	state_save_register_item("6526cia", which, cia->timer[0].mode);
+	state_save_register_item("6526cia", which, cia->timer[0].irq);
+	state_save_register_item("6526cia", which, cia->timer[1].latch);
+	state_save_register_item("6526cia", which, cia->timer[1].count);
+	state_save_register_item("6526cia", which, cia->timer[1].mode);
+	state_save_register_item("6526cia", which, cia->timer[1].irq);
+	state_save_register_item("6526cia", which, cia->tod);
+	state_save_register_item("6526cia", which, cia->tod_latch);
+	state_save_register_item("6526cia", which, cia->tod_latched);
+	state_save_register_item("6526cia", which, cia->tod_running);
+	state_save_register_item("6526cia", which, cia->alarm);
+	state_save_register_item("6526cia", which, cia->icr);
+	state_save_register_item("6526cia", which, cia->ics);
+	state_save_register_item("6526cia", which, cia->irq);
+	state_save_register_item("6526cia", which, cia->loaded);
+	state_save_register_item("6526cia", which, cia->sdr);
+	state_save_register_item("6526cia", which, cia->sp);
+	state_save_register_item("6526cia", which, cia->cnt);
+	state_save_register_item("6526cia", which, cia->shift);
+	state_save_register_item("6526cia", which, cia->serial);
 }
 
 
-/*-------------------------------------------------
-    cia_set_port_mask_value
--------------------------------------------------*/
 
-void cia_set_port_mask_value(const device_config *device, int port, int data)
+void cia_reset(void)
 {
-	cia_state *cia = get_token(device);
-	cia->port[port].mask_value = data;
-}
+	int i, t;
 
-
-/*-------------------------------------------------
-    DEVICE_RESET( cia )
--------------------------------------------------*/
-
-static DEVICE_RESET( cia )
-{
-	int t;
-	cia_state *cia = get_token(device);
-
-	/* clear things out */
-	cia->port[0].latch = 0x00;
-	cia->port[0].in = 0x00;
-	cia->port[0].out = 0x00;
-	cia->port[0].mask_value = 0xff;
-	cia->port[1].latch = 0x00;
-	cia->port[1].in = 0x00;
-	cia->port[1].out = 0x00;
-	cia->port[1].mask_value = 0xff;
-	cia->tod = 0;
-	cia->tod_latch = 0;
-	cia->alarm = 0;
-	cia->icr = 0x00;
-	cia->ics = 0x00;
-	cia->irq = 0;
-
-	/* initialize data direction registers */
-	cia->port[0].ddr = !strcmp(device->tag, "cia_0") ? 0x03 : 0xff;
-	cia->port[1].ddr = !strcmp(device->tag, "cia_0") ? 0x00 : 0xff;
-
-	/* TOD running by default */
-	cia->tod_running = TRUE;
-
-	/* initialize timers */
-	for (t = 0; t < 2; t++)
+	/* loop over and set up initial values */
+	for (i = 0; i < (sizeof(cia_array) / sizeof(cia_array[0])); i++)
 	{
-		cia_timer *timer = &cia->timer[t];
+		cia_state *cia = &cia_array[i];
 
-		timer->latch = 0xffff;
-		timer->count = 0x0000;
-		timer->mode = 0x00;
+		if (cia->active)
+		{
+			/* clear things out */
+			cia->port[0].latch = 0x00;
+			cia->port[0].in = 0x00;
+			cia->port[0].out = 0x00;
+			cia->port[1].latch = 0x00;
+			cia->port[1].in = 0x00;
+			cia->port[1].out = 0x00;
+			cia->tod = 0;
+			cia->tod_latch = 0;
+			cia->alarm = 0;
+			cia->icr = 0x00;
+			cia->ics = 0x00;
+			cia->irq = 0;
+
+			/* initialize data direction registers */
+			cia->port[0].ddr = (i == 0) ? 0x03 : 0xff;
+			cia->port[1].ddr = (i == 0) ? 0x00 : 0xff;
+
+			/* TOD running by default */
+			cia->tod_running = TRUE;
+
+			/* initialize timers */
+			for (t = 0; t < 2; t++)
+			{
+				cia_timer *timer = &cia->timer[t];
+
+				timer->latch = 0xffff;
+				timer->count = 0x0000;
+				timer->mode = 0x00;
+			}
+		}
 	}
 }
 
 
-/*-------------------------------------------------
-    DEVICE_VALIDITY_CHECK( cia )
--------------------------------------------------*/
+/***************************************************************************
 
-static DEVICE_VALIDITY_CHECK( cia )
-{
-	int error = FALSE;
+    CIA runtime
 
-	if (device->clock <= 0)
-	{
-		mame_printf_error("%s: %s has a cia with an invalid clock\n", driver->source_file, driver->name);
-		error = TRUE;
-	}
+***************************************************************************/
 
-	return error;
-}
-
-
-/*-------------------------------------------------
-    cia_update_pc - pulse /pc output
--------------------------------------------------*/
-
-static void cia_update_pc(const device_config *device)
-{
-	cia_state *cia = get_token(device);
-
-	/* this should really be one cycle long */
-	devcb_call_write_line(&cia->pc_func, 0);
-	devcb_call_write_line(&cia->pc_func, 1);
-}
-
-
-/*-------------------------------------------------
-    cia_update_interrupts
--------------------------------------------------*/
-
-static void cia_update_interrupts(const device_config *device)
+static void cia_update_interrupts(cia_state *cia)
 {
 	UINT8 new_irq;
-	cia_state *cia = get_token(device);
 
 	/* always update the high bit of ICS */
 	if (cia->ics & 0x7f)
@@ -308,14 +287,11 @@ static void cia_update_interrupts(const device_config *device)
 	if (cia->irq != new_irq)
 	{
 		cia->irq = new_irq;
-		devcb_call_write_line(&cia->irq_func, cia->irq);
+		if (cia->irq_func)
+			cia->irq_func(cia->irq);
 	}
 }
 
-
-/*-------------------------------------------------
-    is_timer_active
--------------------------------------------------*/
 
 static int is_timer_active(emu_timer *timer)
 {
@@ -324,11 +300,7 @@ static int is_timer_active(emu_timer *timer)
 }
 
 
-/*-------------------------------------------------
-    cia_timer_update - updates the count and
-    emu_timer for a given CIA timer
--------------------------------------------------*/
-
+/* updates the count and emu_timer for a given CIA timer */
 static void cia_timer_update(cia_timer *timer, INT32 new_count)
 {
 	int which = timer - timer->cia->timer;
@@ -339,7 +311,7 @@ static void cia_timer_update(cia_timer *timer, INT32 new_count)
 	/* update the timer count, if necessary */
 	if ((new_count == -1) && is_timer_active(timer->timer))
 	{
-		UINT16 current_count = attotime_to_double(attotime_mul(timer_timeelapsed(timer->timer), timer->cia->device->clock));
+		UINT16 current_count = attotime_to_double(attotime_mul(timer_timeelapsed(timer->timer), timer->cia->clock));
 		timer->count = timer->count - MIN(timer->count, current_count);
 	}
 
@@ -351,7 +323,7 @@ static void cia_timer_update(cia_timer *timer, INT32 new_count)
 	if ((timer->mode & 0x01) && ((timer->mode & (which ? 0x60 : 0x20)) == 0x00))
 	{
 		/* timer is on and is connected to clock */
-		attotime period = attotime_mul(ATTOTIME_IN_HZ(timer->cia->device->clock), (timer->count ? timer->count : 0x10000));
+		attotime period = attotime_mul(ATTOTIME_IN_HZ(timer->cia->clock), (timer->count ? timer->count : 0x10000));
 		timer_adjust_oneshot(timer->timer, period, 0);
 	}
 	else
@@ -361,56 +333,25 @@ static void cia_timer_update(cia_timer *timer, INT32 new_count)
 	}
 }
 
-/*-------------------------------------------------
-    cia_get_timer - get the count
-    for a given CIA timer
--------------------------------------------------*/
 
-static UINT16 cia_get_timer(cia_timer *timer)
+static void cia_timer_bump(cia_state *cia, int timer)
 {
-	UINT16 count;
-
-	if (is_timer_active(timer->timer))
-	{
-		UINT16 current_count = attotime_to_double(attotime_mul(timer_timeelapsed(timer->timer), timer->cia->device->clock));
-		count = timer->count - MIN(timer->count, current_count);
-	}
-	else
-		count = timer->count;
-
-	return count;
-}
-
-/*-------------------------------------------------
-    cia_timer_bump
--------------------------------------------------*/
-
-static void cia_timer_bump(const device_config *device, int timer)
-{
-	cia_state *cia = get_token(device);
-
 	cia_timer_update(&cia->timer[timer], -1);
 
 	if (cia->timer[timer].count == 0x00)
-		cia_timer_underflow(device, timer);
+		cia_timer_underflow(cia, timer);
 	else
 		cia_timer_update(&cia->timer[timer], cia->timer[timer].count - 1);
 }
 
 
-/*-------------------------------------------------
-    cia_timer_underflow
--------------------------------------------------*/
-
-static void cia_timer_underflow(const device_config *device, int timer)
+static void cia_timer_underflow(cia_state *cia, int timer)
 {
-	cia_state *cia = get_token(device);
-
 	assert((timer == 0) || (timer == 1));
 
 	/* set the status and update interrupts */
 	cia->ics |= cia->timer[timer].irq;
-	cia_update_interrupts(device);
+	cia_update_interrupts(cia);
 
 	/* if one-shot mode, turn it off */
 	if (cia->timer[timer].mode & 0x08)
@@ -426,7 +367,7 @@ static void cia_timer_underflow(const device_config *device, int timer)
 		if ((cia->timer[1].mode & 0x41) == 0x41)
 		{
 			if (cia->cnt || !(cia->timer[1].mode & 0x20))
-				cia_timer_bump(device, 1);
+				cia_timer_bump(cia, 1);
 		}
 
 		/* also the serial line */
@@ -452,7 +393,7 @@ static void cia_timer_underflow(const device_config *device, int timer)
 					if (cia->shift == 8)
 					{
 						cia->ics |= 0x08;
-						cia_update_interrupts(device);
+						cia_update_interrupts(cia);
 					}
 				}
 			}
@@ -461,22 +402,14 @@ static void cia_timer_underflow(const device_config *device, int timer)
 }
 
 
-/*-------------------------------------------------
-    TIMER_CALLBACK( cia_timer_proc )
--------------------------------------------------*/
-
 static TIMER_CALLBACK( cia_timer_proc )
 {
-	cia_timer *timer = (cia_timer *)ptr;
+	cia_timer *timer = ptr;
 	cia_state *cia = timer->cia;
 
-	cia_timer_underflow(cia->device, timer - cia->timer);
+	cia_timer_underflow(cia, timer - cia->timer);
 }
 
-
-/*-------------------------------------------------
-    bcd_increment
--------------------------------------------------*/
 
 static UINT8 bcd_increment(UINT8 value)
 {
@@ -486,10 +419,6 @@ static UINT8 bcd_increment(UINT8 value)
 	return value;
 }
 
-
-/*-------------------------------------------------
-    cia6526_increment
--------------------------------------------------*/
 
 static void cia6526_increment(cia_state *cia)
 {
@@ -533,92 +462,74 @@ static void cia6526_increment(cia_state *cia)
 }
 
 
-/*-------------------------------------------------
-    cia_clock_tod - Update TOD on CIA A
--------------------------------------------------*/
-
-void cia_clock_tod(const device_config *device)
+/* Update TOD on CIA A */
+void cia_clock_tod(int which)
 {
 	cia_state *cia;
 
-	cia = get_token(device);
+	cia = &cia_array[which];
 
 	if (cia->tod_running)
 	{
-		if ((device->type == CIA6526R1) || (device->type == CIA6526R2))
+		switch(cia->type)
 		{
-			/* The 6526 split the value into hours, minutes, seconds and
-             * subseconds */
-			cia6526_increment(cia);
-		}
-		else if (device->type == CIA8520)
-		{
-			/* the 8520 has a straight 24-bit counter */
-			cia->tod++;
-			cia->tod &= 0xffffff;
+			case CIA6526:
+				/* The 6526 split the value into hours, minutes, seconds and
+                 * subseconds */
+				cia6526_increment(cia);
+				break;
+
+			case CIA8520:
+				/* the 8520 has a straight 24-bit counter */
+				cia->tod++;
+				cia->tod &= 0xffffff;
+				break;
 		}
 
 		if (cia->tod == cia->alarm)
 		{
 			cia->ics |= 0x04;
-			cia_update_interrupts(device);
+			cia_update_interrupts(cia);
 		}
 	}
 }
 
 
-/*-------------------------------------------------
-    cia_clock_tod_callback
--------------------------------------------------*/
-
 static TIMER_CALLBACK( cia_clock_tod_callback )
 {
-	const device_config *device = (const device_config *)ptr;
-	cia_clock_tod(device);
+	cia_clock_tod(param);
 }
 
 
-/*-------------------------------------------------
-    cia_issue_index
--------------------------------------------------*/
-
-void cia_issue_index(const device_config *device)
+void cia_issue_index(int which)
 {
-	cia_state *cia = get_token(device);
+	cia_state *cia = &cia_array[which];
 	cia->ics |= 0x10;
-	cia_update_interrupts(device);
+	cia_update_interrupts(cia);
 }
 
 
-/*-------------------------------------------------
-    cia_set_input_sp
--------------------------------------------------*/
-
-void cia_set_input_sp(const device_config *device, int data)
+void cia_set_input_sp(int which, int data)
 {
-	cia_state *cia = get_token(device);
+	cia_state *cia = &cia_array[which];
 	cia->sp = data;
 }
 
 
-/*-------------------------------------------------
-    cia_set_input_cnt
--------------------------------------------------*/
-
-void cia_set_input_cnt(const device_config *device, int data)
+void cia_set_input_cnt(int which, int data)
 {
-	cia_state *cia = get_token(device);
+	cia_state *cia = &cia_array[which];
 
 	/* is this a rising edge? */
 	if (!cia->cnt && data)
 	{
 		/* does timer #0 bump on CNT? */
 		if ((cia->timer[0].mode & 0x21) == 0x21)
-			cia_timer_bump(device, 0);
+			cia_timer_bump(cia, 0);
 
 		/* does timer #1 bump on CNT? */
 		if ((cia->timer[1].mode & 0x61) == 0x21)
-			cia_timer_bump(device, 1);
+			cia_timer_bump(cia, 1);
 
 		/* if the serial port is set to output, the CNT will shift the port */
 		if (!(cia->timer[0].mode & 0x40))
@@ -633,7 +544,7 @@ void cia_set_input_cnt(const device_config *device, int data)
 				cia->serial = 0;
 				cia->shift = 0;
 				cia->ics |= 0x08;
-				cia_update_interrupts(device);
+				cia_update_interrupts(cia);
 			}
 		}
 	}
@@ -641,18 +552,14 @@ void cia_set_input_cnt(const device_config *device, int data)
 }
 
 
-/*-------------------------------------------------
-    cia_r
--------------------------------------------------*/
-
-READ8_DEVICE_HANDLER( cia_r )
+UINT8 cia_read(int which, offs_t offset)
 {
 	cia_timer *timer;
 	cia_state *cia;
 	cia_port *port;
 	UINT8 data = 0x00;
 
-	cia = get_token(device);
+	cia = &cia_array[which];
 	offset &= 0x0F;
 
 	switch(offset)
@@ -661,9 +568,9 @@ READ8_DEVICE_HANDLER( cia_r )
 		case CIA_PRA:
 		case CIA_PRB:
 			port = &cia->port[offset & 1];
-			data = devcb_call_read8(&port->read, 0);
-			data = ((data & ~port->ddr) | (port->latch & port->ddr)) & port->mask_value;
-
+			data = port->read ? (*port->read)() : 0;
+			//data = data & (port->latch | ~port->ddr);
+			data = (data & ~port->ddr) | (port->latch & port->ddr);
 			port->in = data;
 
 			if (offset == CIA_PRB)
@@ -687,9 +594,6 @@ READ8_DEVICE_HANDLER( cia_r )
 					else
 						data &= ~0x80;
 				}
-
-				/* pulse /PC following the read */
-				cia_update_pc(device);
 			}
 			break;
 
@@ -704,14 +608,16 @@ READ8_DEVICE_HANDLER( cia_r )
 		case CIA_TALO:
 		case CIA_TBLO:
 			timer = &cia->timer[(offset >> 1) & 1];
-			data = cia_get_timer(timer) >> 0;
+			cia_timer_update(timer, -1);
+			data = timer->count >> 0;
 			break;
 
 		/* timer A/B high byte */
 		case CIA_TAHI:
 		case CIA_TBHI:
 			timer = &cia->timer[(offset >> 1) & 1];
-			data = cia_get_timer(timer) >> 8;
+			cia_timer_update(timer, -1);
+			data = timer->count >> 8;
 			break;
 
 		/* TOD counter */
@@ -719,23 +625,12 @@ READ8_DEVICE_HANDLER( cia_r )
 		case CIA_TOD1:
 		case CIA_TOD2:
 		case CIA_TOD3:
-			if (device->type == CIA8520)
+			if (offset == CIA_TOD2)
 			{
-				if (offset == CIA_TOD2)
-				{
-					cia->tod_latch = cia->tod;
-					cia->tod_latched = TRUE;
-				}
+				cia->tod_latch = cia->tod;
+				cia->tod_latched = TRUE;
 			}
-			else
-			{
-				if (offset == CIA_TOD3)
-				{
-					cia->tod_latch = cia->tod;
-					cia->tod_latched = TRUE;
-				}
-			}
-			if (offset == CIA_TOD0)
+			else if (offset == CIA_TOD0)
 				cia->tod_latched = FALSE;
 
 			if (cia->tod_latched)
@@ -753,7 +648,7 @@ READ8_DEVICE_HANDLER( cia_r )
 		case CIA_ICR:
 			data = cia->ics;
 			cia->ics = 0; /* clear on read */
-			cia_update_interrupts(device);
+			cia_update_interrupts(cia);
 			break;
 
 		/* timer A/B mode */
@@ -763,23 +658,19 @@ READ8_DEVICE_HANDLER( cia_r )
 			data = timer->mode;
 			break;
 	}
-
 	return data;
 }
 
 
-/*-------------------------------------------------
-    cia_w
--------------------------------------------------*/
 
-WRITE8_DEVICE_HANDLER( cia_w )
+void cia_write(int which, offs_t offset, UINT8 data)
 {
 	cia_timer *timer;
 	cia_state *cia;
 	cia_port *port;
 	int shift;
 
-	cia = get_token(device);
+	cia = &cia_array[which];
 	offset &= 0x0F;
 
 	switch(offset)
@@ -790,12 +681,8 @@ WRITE8_DEVICE_HANDLER( cia_w )
 			port = &cia->port[offset & 1];
 			port->latch = data;
 			port->out = (data & port->ddr) | (port->in & ~port->ddr);
-			devcb_call_write8(&port->write, 0, port->out);
-
-			/* pulse /PC following the write */
-			if (offset == CIA_PRB)
-				cia_update_pc(device);
-
+			if (port->write)
+				(*port->write)(port->out);
 			break;
 
 		/* port A/B direction */
@@ -836,28 +723,20 @@ WRITE8_DEVICE_HANDLER( cia_w )
 		case CIA_TOD0:
 		case CIA_TOD1:
 		case CIA_TOD2:
-		case CIA_TOD3:
 			shift = 8 * ((offset - CIA_TOD0));
 
 			/* alarm setting mode? */
 			if (cia->timer[1].mode & 0x80)
 				cia->alarm = (cia->alarm & ~(0xff << shift)) | (data << shift);
+
 			/* counter setting mode */
 			else
+			{
 				cia->tod = (cia->tod & ~(0xff << shift)) | (data << shift);
 
-			if (device->type == CIA8520)
-			{
-				if (offset == CIA_TOD2)
-					cia->tod_running = FALSE;
+				/* only enable the TOD once the LSB is written */
+				cia->tod_running = (shift == 0);
 			}
-			else
-			{
-				if (offset == CIA_TOD3)
-					cia->tod_running = FALSE;
-			}
-			if (offset == CIA_TOD0)
-				cia->tod_running = TRUE;
 			break;
 
 		/* serial data ready */
@@ -873,7 +752,7 @@ WRITE8_DEVICE_HANDLER( cia_w )
 				cia->icr |= data & 0x7f;
 			else
 				cia->icr &= ~(data & 0x7f);
-			cia_update_interrupts(device);
+			cia_update_interrupts(cia);
 			break;
 
 		/* timer A/B modes */
@@ -893,67 +772,12 @@ WRITE8_DEVICE_HANDLER( cia_w )
 
 
 
-UINT8 cia_get_output_a(const device_config *device)	{ return (get_token(device)->port[0].latch | ~get_token(device)->port[0].ddr); }
-UINT8 cia_get_output_b(const device_config *device)	{ return (get_token(device)->port[1].latch | ~get_token(device)->port[1].ddr); }
-int cia_get_irq(const device_config *device)		{ return get_token(device)->irq; }
+UINT8 cia_get_output_a(int which)	{ return cia_array[which].port[0].out; }
+UINT8 cia_get_output_b(int which)	{ return cia_array[which].port[1].out; }
+int cia_get_irq(int which)			{ return cia_array[which].irq; }
 
+READ8_HANDLER( cia_0_r )	{ return cia_read(0, offset); }
+READ8_HANDLER( cia_1_r )	{ return cia_read(1, offset); }
 
-/*-------------------------------------------------
-    DEVICE_GET_INFO( cia6526r1 )
--------------------------------------------------*/
-
-DEVICE_GET_INFO(cia6526r1)
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(cia_state);				break;
-		case DEVINFO_INT_INLINE_CONFIG_BYTES:			info->i = 0;								break;
-		case DEVINFO_INT_CLASS:							info->i = DEVICE_CLASS_PERIPHERAL;			break;
-
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(cia);		break;
-		case DEVINFO_FCT_STOP:							/* Nothing */								break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(cia);		break;
-		case DEVINFO_FCT_VALIDITY_CHECK:				info->validity_check = DEVICE_VALIDITY_CHECK_NAME(cia); break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "6526 CIA rev1");			break;
-		case DEVINFO_STR_FAMILY:						strcpy(info->s, "6526 CIA");				break;
-		case DEVINFO_STR_VERSION:						strcpy(info->s, "1.0");						break;
-		case DEVINFO_STR_SOURCE_FILE:					strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:						/* Nothing */								break;
-	}
-}
-
-
-/*-------------------------------------------------
-    DEVICE_GET_INFO( cia8520 )
--------------------------------------------------*/
-
-DEVICE_GET_INFO(cia6526r2)
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "6526 CIA rev2");			break;
-		default:	DEVICE_GET_INFO_CALL(cia6526r1);	break;
-	}
-}
-
-
-/*-------------------------------------------------
-    DEVICE_GET_INFO( cia8520 )
--------------------------------------------------*/
-
-DEVICE_GET_INFO(cia8520)
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "8520 CIA");				break;
-		default:	DEVICE_GET_INFO_CALL(cia6526r1);	break;
-	}
-}
-
-
+WRITE8_HANDLER( cia_0_w )	{ cia_write(0, offset, data); }
+WRITE8_HANDLER( cia_1_w )	{ cia_write(1, offset, data); }

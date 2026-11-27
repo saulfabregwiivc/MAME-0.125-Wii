@@ -154,7 +154,7 @@ static char *dis_decode_reg(unsigned long iCode, char* tmpStr,unsigned char cnt)
 
 #define READ32(dis,offs) ((dis)->oprom[(offs) + 0] | ((dis)->oprom[(offs) + 1] << 8) | ((dis)->oprom[(offs) + 2] << 16) | ((dis)->oprom[(offs) + 3] << 24))
 
-static char *i960_disassemble(disassemble_t *diss)
+char *i960_disassemble(disassemble_t *diss)
 {
 	unsigned char op,op2;
 	unsigned char mode, modeh, model;
@@ -288,17 +288,4 @@ static char *i960_disassemble(disassemble_t *diss)
 }
 
 
-
-CPU_DISASSEMBLE( i960  )
-{
-	disassemble_t dis;
-
-	dis.IP = pc;
-	dis.buffer = buffer;
-	dis.oprom = oprom;
-
-	i960_disassemble(&dis);
-
-	return dis.IPinc | dis.disflags | DASMFLAG_SUPPORTED;
-}
 

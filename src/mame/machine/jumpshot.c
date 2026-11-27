@@ -39,14 +39,14 @@ static UINT8 decrypt(int addr, UINT8 e)
 }
 
 
-void jumpshot_decode(running_machine *machine)
+void jumpshot_decode(void)
 {
 	int i;
 	UINT8 *RAM;
 
 	/* CPU ROMs */
 
-	RAM = memory_region(machine, "maincpu");
+	RAM = memory_region(REGION_CPU1);
 	for (i = 0; i < 0x4000; i++)
 	{
 		RAM[i] = decrypt(i,RAM[i]);

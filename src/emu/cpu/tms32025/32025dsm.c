@@ -33,8 +33,24 @@
 #include <string.h>
 #include <ctype.h>
 
+#ifdef ENABLE_DEBUGGER					/* Compile interface to MAME */
 #include "tms32025.h"
 #include "debugger.h"
+extern UINT16 *tms32025_pgmmap[0x200];
+//#define READOP16(A)  (cpu_readop16((A)     | (TMS32025_PGM_OFFSET << 1)))
+//#define READARG16(A) (cpu_readop_arg16((A) | (TMS32025_PGM_OFFSET << 1)))
+#define READOP16(A)		((tms32025_pgmmap[(A) >> 7]) ? (tms32025_pgmmap[(A) >> 7][(A) & 0x7f]) : cpu_readop16((A)<<1))
+#define READARG16(A)	((tms32025_pgmmap[(A) >> 7]) ? (tms32025_pgmmap[(A) >> 7][(A) & 0x7f]) : cpu_readop16((A)<<1))
+#else								/* Compile interface for standalone */
+extern unsigned char *Buffer;
+#ifdef MSB_FIRST
+#define READOP16(A)  ( ((Buffer[A+1]<<8) | Buffer[A]) )
+#define READARG16(A) ( ((Buffer[A+1]<<8) | Buffer[A]) )
+#else
+#define READOP16(A)  ( ((Buffer[A]<<8) | Buffer[A+1]) )
+#define READARG16(A) ( ((Buffer[A]<<8) | Buffer[A+1]) )
+#endif
+#endif
 
 
 
@@ -373,7 +389,7 @@ static void InitDasm32025(void)
 			fatalerror("not enough bits in encoding '%s %s' %d",
 				ops[0],ops[1],bit);
 		}
-		while (isspace((UINT8)*p)) p++;
+		while (isspace(*p)) p++;
 		if (*p) Op[i].extcode = *p;
 		Op[i].bits = bits;
 		Op[i].mask = mask;
@@ -387,7 +403,7 @@ static void InitDasm32025(void)
 	OpInizialized = 1;
 }
 
-CPU_DISASSEMBLE( tms32025 )
+offs_t tms32025_dasm(char *str, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	UINT32 flags = 0;
 	int a, b, c, d, k, m, n, p, r, s, t, w, x;	/* these can all be filled in by parsing an instruction */
@@ -396,7 +412,7 @@ CPU_DISASSEMBLE( tms32025 )
 	int cnt = 1;
 	int code;
 	int bit;
-	char *buffertmp;
+	char *strtmp;
 	const char *cp;				/* character pointer in OpFormats */
 
 	if (!OpInizialized) InitDasm32025();
@@ -417,10 +433,10 @@ CPU_DISASSEMBLE( tms32025 )
 	}
 	if (op == -1)
 	{
-		sprintf(buffer,"???? dw %04Xh",code);
+		sprintf(str,"???? dw %04Xh",code);
 		return cnt | DASMFLAG_SUPPORTED;
 	}
-	buffertmp = buffer;
+	strtmp = str;
 	if (Op[op].extcode)
 	{
 		bit = 31;
@@ -494,13 +510,13 @@ CPU_DISASSEMBLE( tms32025 )
 				default:
 					fatalerror("illegal escape character in format '%s'",Op[op].fmt);
 			}
-			q = num; while (*q) *buffer++ = *q++;
-			*buffer = '\0';
+			q = num; while (*q) *str++ = *q++;
+			*str = '\0';
 		}
 		else
 		{
-			*buffer++ = *cp++;
-			*buffer = '\0';
+			*str++ = *cp++;
+			*str = '\0';
 		}
 	}
 	return cnt | flags | DASMFLAG_SUPPORTED;

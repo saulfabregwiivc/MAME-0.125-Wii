@@ -79,21 +79,32 @@ emulated now. ;)
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/z80/z80.h"
 #include "sound/samples.h"
-#include "includes/polyplay.h"
 
+/* video hardware access */
+extern UINT8 *polyplay_characterram;
+PALETTE_INIT( polyplay );
+VIDEO_UPDATE( polyplay );
+READ8_HANDLER( polyplay_characterram_r );
+WRITE8_HANDLER( polyplay_characterram_w );
 
 /* I/O Port handling */
 static READ8_HANDLER( polyplay_random_read );
 
 /* sound handling */
+void polyplay_set_channel1(int active);
+void polyplay_set_channel2(int active);
 static int prescale1;
 static int prescale2;
 static int channel1_active;
 static int channel1_const;
 static int channel2_active;
 static int channel2_const;
+void polyplay_play_channel1(int data);
+void polyplay_play_channel2(int data);
+void polyplay_sh_start(void);
 
 /* timer handling */
 static TIMER_CALLBACK( polyplay_timer_callback );
@@ -103,7 +114,7 @@ static WRITE8_HANDLER( polyplay_sound_channel );
 
 
 /* Polyplay Sound Interface */
-static const samples_interface polyplay_samples_interface =
+static const struct Samplesinterface polyplay_samples_interface =
 {
 	2,
 	NULL,
@@ -119,17 +130,17 @@ static MACHINE_RESET( polyplay )
 	channel2_const = 0;
 
 	polyplay_set_channel1(0);
-	polyplay_play_channel1(machine, 0);
+	polyplay_play_channel1(0);
 	polyplay_set_channel2(0);
-	polyplay_play_channel2(machine, 0);
+	polyplay_play_channel2(0);
 
-	polyplay_timer = timer_alloc(machine, polyplay_timer_callback, NULL);
+	polyplay_timer = timer_alloc(polyplay_timer_callback, NULL);
 }
 
 
 static INTERRUPT_GEN( periodic_interrupt )
 {
-	cpu_set_input_line_and_vector(device, 0, HOLD_LINE, 0x4e);
+	cpunum_set_input_line_and_vector(machine, 0, 0, HOLD_LINE, 0x4e);
 }
 
 
@@ -137,12 +148,12 @@ static INTERRUPT_GEN( coin_interrupt )
 {
 	static int last = 0;
 
-	if (input_port_read(device->machine, "INPUT") & 0x80)
+	if (input_port_read_indexed(machine, 0) & 0x80)
 		last = 0;
 	else
 	{
 		if (last == 0)    /* coin inserted */
-			cpu_set_input_line_and_vector(device, 0, HOLD_LINE, 0x50);
+			cpunum_set_input_line_and_vector(machine, 0, 0, HOLD_LINE, 0x50);
 
 		last = 1;
 	}
@@ -154,7 +165,7 @@ static ADDRESS_MAP_START( polyplay_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x0bff) AM_ROM
 	AM_RANGE(0x0c00, 0x0fff) AM_RAM
 	AM_RANGE(0x1000, 0x8fff) AM_ROM
-	AM_RANGE(0xe800, 0xebff) AM_ROM AM_REGION("gfx1", 0)
+	AM_RANGE(0xe800, 0xebff) AM_ROM
 	AM_RANGE(0xec00, 0xf7ff) AM_RAM_WRITE(polyplay_characterram_w) AM_BASE(&polyplay_characterram)
 	AM_RANGE(0xf800, 0xffff) AM_RAM AM_BASE(&videoram) AM_SIZE(&videoram_size)
 ADDRESS_MAP_END
@@ -166,19 +177,19 @@ static ADDRESS_MAP_START( polyplay_io_map, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x80, 0x81) AM_WRITE(polyplay_sound_channel)
 	AM_RANGE(0x82, 0x82) AM_WRITE(polyplay_start_timer2)
 	AM_RANGE(0x83, 0x83) AM_READ(polyplay_random_read)
-	AM_RANGE(0x84, 0x84) AM_READ_PORT("INPUT")
+	AM_RANGE(0x84, 0x84) AM_READ(input_port_0_r)
 ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( polyplay )
-	PORT_START("INPUT")	/* IN0 */
+	PORT_START	/* IN0 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("Bookkeeping Info") PORT_CODE(KEYCODE_F2)
+	PORT_BIT(0x40, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("Bookkeeping Info") PORT_CODE(KEYCODE_F2)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_COIN1 )
 INPUT_PORTS_END
 
@@ -192,7 +203,7 @@ static WRITE8_HANDLER( polyplay_sound_channel )
 				polyplay_set_channel1(0);
 			}
 			channel1_const = 0;
-			polyplay_play_channel1(space->machine, data*prescale1);
+			polyplay_play_channel1(data*prescale1);
 
 		}
 		else {
@@ -203,7 +214,7 @@ static WRITE8_HANDLER( polyplay_sound_channel )
 			}
 			if ((data == 0x41) || (data == 0x65) || (data == 0x45)) {
 				polyplay_set_channel1(0);
-				polyplay_play_channel1(space->machine, 0);
+				polyplay_play_channel1(0);
 			}
 		}
 		break;
@@ -213,7 +224,7 @@ static WRITE8_HANDLER( polyplay_sound_channel )
 				polyplay_set_channel2(0);
 			}
 			channel2_const = 0;
-			polyplay_play_channel2(space->machine, data*prescale2);
+			polyplay_play_channel2(data*prescale2);
 
 		}
 		else {
@@ -224,7 +235,7 @@ static WRITE8_HANDLER( polyplay_sound_channel )
 			}
 			if ((data == 0x41) || (data == 0x65) || (data == 0x45)) {
 				polyplay_set_channel2(0);
-				polyplay_play_channel2(space->machine, 0);
+				polyplay_play_channel2(0);
 			}
 		}
 		break;
@@ -242,7 +253,7 @@ static WRITE8_HANDLER( polyplay_start_timer2 )
 
 static READ8_HANDLER( polyplay_random_read )
 {
-	return mame_rand(space->machine) & 0xff;
+	return mame_rand(Machine) & 0xff;
 }
 
 /* graphic structures */
@@ -269,8 +280,8 @@ static const gfx_layout charlayout_3_bit =
 };
 
 static GFXDECODE_START( polyplay )
-	GFXDECODE_ENTRY( "gfx1", 0x0000, charlayout_1_bit, 0, 1 )
-	GFXDECODE_ENTRY( NULL,   0xec00, charlayout_3_bit, 2, 1 )
+	GFXDECODE_ENTRY( REGION_CPU1, 0xe800, charlayout_1_bit, 0, 1 )
+	GFXDECODE_ENTRY( REGION_CPU1, 0xec00, charlayout_3_bit, 2, 1 )
 GFXDECODE_END
 
 
@@ -279,16 +290,16 @@ GFXDECODE_END
 static MACHINE_DRIVER_START( polyplay )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, 9830400/4)
-	MDRV_CPU_PROGRAM_MAP(polyplay_map)
-	MDRV_CPU_IO_MAP(polyplay_io_map)
+	MDRV_CPU_ADD(Z80, 9830400/4)
+	MDRV_CPU_PROGRAM_MAP(polyplay_map,0)
+	MDRV_CPU_IO_MAP(polyplay_io_map,0)
 	MDRV_CPU_PERIODIC_INT(periodic_interrupt,75)
-	MDRV_CPU_VBLANK_INT("screen", coin_interrupt)
+	MDRV_CPU_VBLANK_INT("main", coin_interrupt)
 
 	MDRV_MACHINE_RESET(polyplay)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(50)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE(64*8, 32*8)
@@ -298,13 +309,12 @@ static MACHINE_DRIVER_START( polyplay )
 	MDRV_PALETTE_LENGTH(10)
 
 	MDRV_PALETTE_INIT(polyplay)
-	MDRV_VIDEO_START(polyplay)
 	MDRV_VIDEO_UPDATE(polyplay)
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(polyplay_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
@@ -312,7 +322,7 @@ MACHINE_DRIVER_END
 
 /* ROM loading and mapping */
 ROM_START( polyplay )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "cpu_0000.37",       0x0000, 0x0400, CRC(87884c5f) SHA1(849c6b3f40496c694a123d6eec268a7128c037f0) )
 	ROM_LOAD( "cpu_0400.36",       0x0400, 0x0400, CRC(d5c84829) SHA1(baa8790e77db66e1e543b3a0e5390cc71256de2f) )
 	ROM_LOAD( "cpu_0800.35",       0x0800, 0x0400, CRC(5f36d08e) SHA1(08ecf8143e818a9844b4f168e68629d6d4481a8a) )
@@ -348,15 +358,13 @@ ROM_START( polyplay )
 	ROM_LOAD( "1_-_8400.29",       0x8400, 0x0400, CRC(9db09598) SHA1(8eb385542a617b23caad3ce7bbdd9714c1dd684f) )
 	ROM_LOAD( "1_-_8800.25",       0x8800, 0x0400, CRC(ca2f963f) SHA1(34295f02bfd1bca141d650bbbbc1989e01c67b2f) )
 	ROM_LOAD( "1_-_8c00.21",       0x8c00, 0x0400, CRC(0c7dec2d) SHA1(48d776b97c1eca851f89b0c5df4d5765d9aa0319) )
-
-	ROM_REGION( 0x800, "gfx1", 0 )
-	ROM_LOAD( "char.1",            0x0000, 0x0400, CRC(5242dd6b) SHA1(ba8f317df62fe4360757333215ce3c8223c68c4e) )
+	ROM_LOAD( "char.1",            0xe800, 0x0400, CRC(5242dd6b) SHA1(ba8f317df62fe4360757333215ce3c8223c68c4e) )
 ROM_END
 
 
 static TIMER_CALLBACK( polyplay_timer_callback )
 {
-	cputag_set_input_line_and_vector(machine, "maincpu", 0, HOLD_LINE, 0x4c);
+	cpunum_set_input_line_and_vector(machine, 0, 0, HOLD_LINE, 0x4c);
 }
 
 /* game driver */

@@ -125,20 +125,21 @@ static void draw_sprites(running_machine *machine,bitmap_t *bitmap,const rectang
 
 		y = 256-(y+7);
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				sprite,
-				color,fx,fy,x,y,15);
+				color,fx,fy,x,y,
+				cliprect,TRANSPARENCY_PEN,15);
 	}
 }
 
 
 VIDEO_START( goal92 )
 {
-	background_layer = tilemap_create(machine, get_back_tile_info,tilemap_scan_rows,16,16,32,32);
-	foreground_layer = tilemap_create(machine, get_fore_tile_info,tilemap_scan_rows,16,16,32,32);
-	text_layer       = tilemap_create(machine, get_text_tile_info,tilemap_scan_rows,  8,8,64,32);
+	background_layer = tilemap_create(get_back_tile_info,tilemap_scan_rows,16,16,32,32);
+	foreground_layer = tilemap_create(get_fore_tile_info,tilemap_scan_rows,16,16,32,32);
+	text_layer       = tilemap_create(get_text_tile_info,tilemap_scan_rows,  8,8,64,32);
 
-	buffered_spriteram16 = auto_alloc_array(machine, UINT16, 0x400*2);
+	buffered_spriteram16 = auto_malloc(0x400*2);
 
 	tilemap_set_transparent_pen(background_layer,15);
 	tilemap_set_transparent_pen(foreground_layer,15);
@@ -161,7 +162,7 @@ VIDEO_UPDATE( goal92 )
 		tilemap_set_scrolly(foreground_layer, 0, goal92_scrollram16[3] + 8);
 	}
 
-	bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+	fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 
 	tilemap_draw(bitmap,cliprect,background_layer,0,0);
 	draw_sprites(screen->machine,bitmap,cliprect,2);

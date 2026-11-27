@@ -66,7 +66,6 @@
 #include "sndintrf.h"
 #include "streams.h"
 #include "cpuintrf.h"
-#include "cpuexec.h"
 #include "saa1099.h"
 #include <math.h>
 
@@ -100,10 +99,8 @@ struct saa1099_noise
 };
 
 /* this structure defines a SAA1099 chip */
-typedef struct _saa1099_state saa1099_state;
-struct _saa1099_state
+struct SAA1099
 {
-	const device_config *device;
 	sound_stream * stream;			/* our stream */
 	int noise_params[2];			/* noise generators parameters */
 	int env_enable[2];				/* envelope generators enable */
@@ -111,7 +108,7 @@ struct _saa1099_state
 	int env_mode[2];				/* envelope generators mode */
 	int env_bits[2];				/* non zero = 3 bits resolution */
 	int env_clock[2];				/* envelope clock mode (non-zero external) */
-	int env_step[2];                /* current envelope step */
+    int env_step[2];                /* current envelope step */
 	int all_ch_enable;				/* all channels enable */
 	int sync_state;					/* sync all channels */
 	int selected_reg;				/* selected register */
@@ -170,18 +167,7 @@ static const UINT8 envelope[8][64] = {
 	  0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,15 }
 };
 
-
-INLINE saa1099_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_SAA1099);
-	return (saa1099_state *)device->token;
-}
-
-
-static void saa1099_envelope(saa1099_state *saa, int ch)
+static void saa1099_envelope(struct SAA1099 *saa, int ch)
 {
 	if (saa->env_enable[ch])
 	{
@@ -224,17 +210,17 @@ static void saa1099_envelope(saa1099_state *saa, int ch)
 }
 
 
-static STREAM_UPDATE( saa1099_update )
+static void saa1099_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	saa1099_state *saa = (saa1099_state *)param;
+	struct SAA1099 *saa = param;
     int j, ch;
 
 	/* if the channels are disabled we're done */
 	if (!saa->all_ch_enable)
 	{
 		/* init output data */
-		memset(outputs[LEFT],0,samples*sizeof(*outputs[LEFT]));
-		memset(outputs[RIGHT],0,samples*sizeof(*outputs[RIGHT]));
+		memset(buffer[LEFT],0,length*sizeof(*buffer[LEFT]));
+		memset(buffer[RIGHT],0,length*sizeof(*buffer[RIGHT]));
         return;
 	}
 
@@ -250,7 +236,7 @@ static STREAM_UPDATE( saa1099_update )
 	}
 
     /* fill all data needed */
-	for( j = 0; j < samples; j++ )
+	for( j = 0; j < length; j++ )
 	{
 		int output_l = 0, output_r = 0;
 
@@ -317,36 +303,40 @@ static STREAM_UPDATE( saa1099_update )
 			}
 		}
         /* write sound data to the buffer */
-		outputs[LEFT][j] = output_l / 6;
-		outputs[RIGHT][j] = output_r / 6;
+		buffer[LEFT][j] = output_l / 6;
+		buffer[RIGHT][j] = output_r / 6;
 	}
 }
 
 
 
-static DEVICE_START( saa1099 )
+static void *saa1099_start(int sndindex, int clock, const void *config)
 {
-	saa1099_state *saa = get_safe_token(device);
+	struct SAA1099 *saa;
+
+	saa = auto_malloc(sizeof(*saa));
+	memset(saa, 0, sizeof(*saa));
 
 	/* copy global parameters */
-	saa->device = device;
-	saa->sample_rate = device->clock / 256;
+	saa->sample_rate = clock / 256;
 
 	/* for each chip allocate one stream */
-	saa->stream = stream_create(device, 0, 2, saa->sample_rate, saa, saa1099_update);
+	saa->stream = stream_create(0, 2, saa->sample_rate, saa, saa1099_update);
+
+	return saa;
 }
 
-WRITE8_DEVICE_HANDLER( saa1099_control_w )
+static void saa1099_control_port_w( int chip, int reg, int data )
 {
-	saa1099_state *saa = get_safe_token(device);
+	struct SAA1099 *saa = sndti_token(SOUND_SAA1099, chip);
 
-	if ((data & 0xff) > 0x1c)
+    if ((data & 0xff) > 0x1c)
 	{
 		/* Error! */
-                logerror("%s: (SAA1099 '%s') Unknown register selected\n",cpuexec_describe_context(device->machine), device->tag);
+                logerror("%04x: (SAA1099 #%d) Unknown register selected\n",activecpu_get_pc(), chip);
 	}
 
-	saa->selected_reg = data & 0x1f;
+    saa->selected_reg = data & 0x1f;
 	if (saa->selected_reg == 0x18 || saa->selected_reg == 0x19)
 	{
 		/* clock the envelope channels */
@@ -358,9 +348,9 @@ WRITE8_DEVICE_HANDLER( saa1099_control_w )
 }
 
 
-WRITE8_DEVICE_HANDLER( saa1099_data_w )
+static void saa1099_write_port_w( int chip, int offset, int data )
 {
-	saa1099_state *saa = get_safe_token(device);
+	struct SAA1099 *saa = sndti_token(SOUND_SAA1099, chip);
 	int reg = saa->selected_reg;
 	int ch;
 
@@ -429,7 +419,7 @@ WRITE8_DEVICE_HANDLER( saa1099_data_w )
 			int i;
 
 			/* Synch & Reset generators */
-			logerror("%s: (SAA1099 '%s') -reg 0x1c- Chip reset\n",cpuexec_describe_context(device->machine), device->tag);
+			logerror("%04x: (SAA1099 #%d) -reg 0x1c- Chip reset\n",activecpu_get_pc(), chip);
 			for (i = 0; i < 6; i++)
 			{
                 saa->channels[i].level = 0;
@@ -438,33 +428,92 @@ WRITE8_DEVICE_HANDLER( saa1099_data_w )
 		}
 		break;
 	default:	/* Error! */
-		logerror("%s: (SAA1099 '%s') Unknown operation (reg:%02x, data:%02x)\n",cpuexec_describe_context(device->machine), device->tag, reg, data);
+		logerror("%04x: (SAA1099 #%d) Unknown operation (reg:%02x, data:%02x)\n",activecpu_get_pc(), chip, reg, data);
 	}
 }
+
+
+/*******************************************
+    SAA1099 interface functions
+*******************************************/
+
+WRITE8_HANDLER( saa1099_control_port_0_w )
+{
+	saa1099_control_port_w(0, offset, data);
+}
+
+WRITE8_HANDLER( saa1099_write_port_0_w )
+{
+	saa1099_write_port_w(0, offset, data);
+}
+
+WRITE8_HANDLER( saa1099_control_port_1_w )
+{
+	saa1099_control_port_w(1, offset, data);
+}
+
+WRITE8_HANDLER( saa1099_write_port_1_w )
+{
+	saa1099_write_port_w(1, offset, data);
+}
+
+WRITE16_HANDLER( saa1099_control_port_0_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		saa1099_control_port_w(0, offset, data & 0xff);
+}
+
+WRITE16_HANDLER( saa1099_write_port_0_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		saa1099_write_port_w(0, offset, data & 0xff);
+}
+
+WRITE16_HANDLER( saa1099_control_port_1_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		saa1099_control_port_w(1, offset, data & 0xff);
+}
+
+WRITE16_HANDLER( saa1099_write_port_1_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		saa1099_write_port_w(1, offset, data & 0xff);
+}
+
 
 
 /**************************************************************************
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( saa1099 )
+static void saa1099_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void saa1099_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(saa1099_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( saa1099 );		break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = saa1099_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = saa1099_start;			break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "SAA1099");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Philips");						break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "SAA1099";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Philips";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

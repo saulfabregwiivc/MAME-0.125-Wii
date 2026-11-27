@@ -7,7 +7,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/stfight.h"
 
 // Real stuff
 UINT8 *stfight_text_char_ram;
@@ -103,7 +102,7 @@ static TILEMAP_MAPPER( fg_scan )
 
 static TILE_GET_INFO( get_fg_tile_info )
 {
-	UINT8   *fgMap = memory_region(machine, "gfx5");
+	UINT8   *fgMap = memory_region(REGION_GFX5);
 	int attr,tile_base;
 
 	attr = fgMap[0x8000+tile_index];
@@ -126,7 +125,7 @@ static TILEMAP_MAPPER( bg_scan )
 
 static TILE_GET_INFO( get_bg_tile_info )
 {
-	UINT8   *bgMap = memory_region(machine, "gfx6");
+	UINT8   *bgMap = memory_region(REGION_GFX6);
 	int attr,tile_bank,tile_base;
 
 	attr = bgMap[0x8000+tile_index];
@@ -163,9 +162,9 @@ static TILE_GET_INFO( get_tx_tile_info )
 
 VIDEO_START( stfight )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,bg_scan,     16,16,128,256);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,fg_scan,16,16,128,256);
-	tx_tilemap = tilemap_create(machine, get_tx_tile_info,tilemap_scan_rows, 8,8,32,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,bg_scan,     16,16,128,256);
+	fg_tilemap = tilemap_create(get_fg_tile_info,fg_scan,16,16,128,256);
+	tx_tilemap = tilemap_create(get_tx_tile_info,tilemap_scan_rows, 8,8,32,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0x0f);
 	colortable_configure_tilemap_groups(machine->colortable, tx_tilemap, machine->gfx[0], 0xcf);
@@ -235,7 +234,7 @@ WRITE8_HANDLER( stfight_vh_latch_w )
 			/* 0x40 = sprites */
 			tilemap_set_enable(bg_tilemap,data & 0x20);
 			tilemap_set_enable(fg_tilemap,data & 0x10);
-			flip_screen_set(space->machine, data & 0x01);
+			flip_screen_set(data & 0x01);
 			break;
 	}
 }
@@ -272,7 +271,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 				    sx -= 0x100;
 			}
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				sx = 240 - sx;
 				sy = 240 - sy;
@@ -281,13 +280,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 			code = stfight_sprite_base + stfight_sprite_ram[offs];
 
-			pdrawgfx_transpen(bitmap,cliprect,machine->gfx[4],
+			pdrawgfx(bitmap,machine->gfx[4],
 				     code,
 					 color,
-					 flipx,flip_screen_get(machine),
+					 flipx,flip_screen_get(),
 					 sx,sy,
-				     machine->priority_bitmap,
-					 pri ? 0x02 : 0,0x0f);
+				     cliprect,TRANSPARENCY_PEN,0x0f,
+					 pri ? 0x02 : 0);
 		}
 	}
 }
@@ -297,9 +296,9 @@ VIDEO_UPDATE( stfight )
 {
 	set_pens(screen->machine->colortable);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
-	bitmap_fill(bitmap,cliprect,0);	/* in case bg_tilemap is disabled */
+	fillbitmap(bitmap,0,cliprect);	/* in case bg_tilemap is disabled */
     tilemap_draw(bitmap,cliprect,bg_tilemap,0,0);
 	tilemap_draw(bitmap,cliprect,fg_tilemap,0,1);
 

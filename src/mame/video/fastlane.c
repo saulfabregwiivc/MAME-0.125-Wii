@@ -106,8 +106,8 @@ static TILE_GET_INFO( get_tile_info1 )
 
 VIDEO_START( fastlane )
 {
-	layer0 = tilemap_create(machine, get_tile_info0,tilemap_scan_rows,8,8,32,32);
-	layer1 = tilemap_create(machine, get_tile_info1,tilemap_scan_rows,8,8,32,32);
+	layer0 = tilemap_create(get_tile_info0,tilemap_scan_rows,8,8,32,32);
+	layer1 = tilemap_create(get_tile_info1,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_scroll_rows( layer0, 32 );
 
@@ -163,7 +163,7 @@ VIDEO_UPDATE( fastlane )
 	tilemap_set_scrolly( layer0, 0, K007121_ctrlram[0][0x02] );
 
 	tilemap_draw(bitmap,&finalclip0,layer0,0,0);
-	K007121_sprites_draw(0,bitmap,cliprect,screen->machine->gfx,screen->machine->colortable,spriteram,0,40,0,-1);
+	K007121_sprites_draw(0,bitmap,screen->machine->gfx,screen->machine->colortable,cliprect,spriteram,0,40,0,-1);
 	tilemap_draw(bitmap,&finalclip1,layer1,0,0);
 	return 0;
 }

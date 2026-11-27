@@ -117,13 +117,12 @@ PALETTE_INIT( exerion )
 VIDEO_START( exerion )
 {
 	int i;
-	UINT8 *gfx;
 
 	/* get pointers to the mixing and lookup PROMs */
-	background_mixer = memory_region(machine, "proms") + 0x320;
+	background_mixer = memory_region(REGION_PROMS) + 0x320;
 
 	/* allocate memory for the decoded background graphics */
-	background_gfx[0] = auto_alloc_array(machine, UINT16, 256 * 256 * 4);
+	background_gfx[0] = auto_malloc(2 * 256 * 256 * 4);
 	background_gfx[1] = background_gfx[0] + 256 * 256;
 	background_gfx[2] = background_gfx[1] + 256 * 256;
 	background_gfx[3] = background_gfx[2] + 256 * 256;
@@ -143,12 +142,11 @@ VIDEO_START( exerion )
      * Where AA,BB,CC,DD are the 2bpp data for the pixel,and a,b,c,d are the OR
      * of these two bits together.
      */
-	gfx = memory_region(machine, "gfx3");
 	for (i = 0; i < 4; i++)
 	{
 		int y;
 
-		UINT8 *src = gfx + i * 0x2000;
+		UINT8 *src = memory_region(REGION_GFX3) + i * 0x2000;
 		UINT16 *dst = background_gfx[i];
 
 		for (y = 0; y < 0x100; y++)
@@ -211,9 +209,9 @@ WRITE8_HANDLER( exerion_videoreg_w )
 
 WRITE8_HANDLER( exerion_video_latch_w )
 {
-	int scanline = video_screen_get_vpos(space->machine->primary_screen);
+	int scanline = video_screen_get_vpos(machine->primary_screen);
 	if (scanline > 0)
-		video_screen_update_partial(space->machine->primary_screen, scanline - 1);
+		video_screen_update_partial(machine->primary_screen, scanline - 1);
 	background_latches[offset] = data;
 }
 
@@ -223,13 +221,13 @@ READ8_HANDLER( exerion_video_timing_r )
 	/* bit 0 is the SNMI signal, which is the negated value of H6, if H7=1 & H8=1 & VBLANK=0, otherwise 1 */
 	/* bit 1 is VBLANK */
 
-	UINT16 hcounter = video_screen_get_hpos(space->machine->primary_screen) + EXERION_HCOUNT_START;
+	UINT16 hcounter = video_screen_get_hpos(machine->primary_screen) + EXERION_HCOUNT_START;
 	UINT8 snmi = 1;
 
-	if (((hcounter & 0x180) == 0x180) && !video_screen_get_vblank(space->machine->primary_screen))
+	if (((hcounter & 0x180) == 0x180) && !video_screen_get_vblank(machine->primary_screen))
 		snmi = !((hcounter >> 6) & 0x01);
 
-	return (video_screen_get_vblank(space->machine->primary_screen) << 1) | snmi;
+	return (video_screen_get_vblank(machine->primary_screen) << 1) | snmi;
 }
 
 
@@ -343,7 +341,7 @@ static void draw_background(bitmap_t *bitmap, const rectangle *cliprect)
 		}
 
 		/* draw the scanline */
-		draw_scanline16(bitmap, cliprect->min_x, y, cliprect->max_x - cliprect->min_x + 1, &scanline[cliprect->min_x], NULL);
+		draw_scanline16(bitmap, cliprect->min_x, y, cliprect->max_x - cliprect->min_x + 1, &scanline[cliprect->min_x], NULL, -1);
 	}
 }
 
@@ -394,11 +392,13 @@ VIDEO_UPDATE( exerion )
 			else
 				code &= ~0x10, code2 |= 0x10;
 
-			drawgfx_transmask(bitmap, cliprect, gfx, code2, color, xflip, yflip, x, y + gfx->height,
+			drawgfx(bitmap, gfx, code2, color, xflip, yflip, x, y + gfx->height,
+			        cliprect, TRANSPARENCY_PENS,
 			        colortable_get_transpen_mask(screen->machine->colortable, gfx, color, 0x10));
 		}
 
-		drawgfx_transmask(bitmap, cliprect, gfx, code, color, xflip, yflip, x, y,
+		drawgfx(bitmap, gfx, code, color, xflip, yflip, x, y,
+			    cliprect, TRANSPARENCY_PENS,
 			    colortable_get_transpen_mask(screen->machine->colortable, gfx, color, 0x10));
 
 		if (doubled) i += 4;
@@ -412,10 +412,11 @@ VIDEO_UPDATE( exerion )
 			int y = exerion_cocktail_flip ? (31*8 - 8*sy) : 8*sy;
 
 			offs = sx + sy * 64;
-			drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[0],
+			drawgfx(bitmap, screen->machine->gfx[0],
 				videoram[offs] + 256 * char_bank,
 				((videoram[offs] & 0xf0) >> 4) + char_palette * 16,
-				exerion_cocktail_flip, exerion_cocktail_flip, x, y, 0);
+				exerion_cocktail_flip, exerion_cocktail_flip, x, y,
+				cliprect, TRANSPARENCY_PEN, 0);
 		}
 
 	return 0;

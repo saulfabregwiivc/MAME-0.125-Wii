@@ -66,6 +66,7 @@ void ppc602_exception(int exception)
 					ppc.npc = ppc.ibr | 0x0500;
 
 				ppc.interrupt_pending &= ~0x1;
+				change_pc(ppc.npc);
 			}
 			break;
 
@@ -89,6 +90,7 @@ void ppc602_exception(int exception)
 					ppc.npc = ppc.ibr | 0x0900;
 
 				ppc.interrupt_pending &= ~0x2;
+				change_pc(ppc.npc);
 			}
 			break;
 
@@ -109,6 +111,7 @@ void ppc602_exception(int exception)
 					ppc.npc = 0xfff00000 | 0x0700;
 				else
 					ppc.npc = ppc.ibr | 0x0700;
+				change_pc(ppc.npc);
 			}
 			break;
 
@@ -129,6 +132,7 @@ void ppc602_exception(int exception)
 					ppc.npc = 0xfff00000 | 0x0c00;
 				else
 					ppc.npc = ppc.ibr | 0x0c00;
+				change_pc(ppc.npc);
 			}
 			break;
 
@@ -152,6 +156,7 @@ void ppc602_exception(int exception)
 					ppc.npc = ppc.ibr | 0x1400;
 
 				ppc.interrupt_pending &= ~0x4;
+				change_pc(ppc.npc);
 			}
 			break;
 
@@ -168,7 +173,7 @@ static void ppc602_set_irq_line(int irqline, int state)
 		ppc.interrupt_pending |= 0x1;
 		if (ppc.irq_callback)
 		{
-			ppc.irq_callback(ppc.device, irqline);
+			ppc.irq_callback(irqline);
 		}
 	}
 }
@@ -202,18 +207,19 @@ INLINE void ppc602_check_interrupts(void)
 	}
 }
 
-static CPU_RESET( ppc602 )
+static void ppc602_reset(void)
 {
 	ppc.pc = ppc.npc = 0xfff00100;
 
 	ppc_set_msr(0x40);
+	change_pc(ppc.pc);
 
 	ppc.hid0 = 1;
 
 	ppc.interrupt_pending = 0;
 }
 
-static CPU_EXECUTE( ppc602 )
+static int ppc602_execute(int cycles)
 {
 	int exception_type;
 	UINT32 opcode;
@@ -231,6 +237,8 @@ static CPU_EXECUTE( ppc602 )
 		ppc_dec_trigger_cycle = 0x7fffffff;
 	}
 
+	change_pc(ppc.npc);
+
 	// MinGW's optimizer kills setjmp()/longjmp()
 	SETJMP_GNUC_PROTECT();
 
@@ -244,10 +252,10 @@ static CPU_EXECUTE( ppc602 )
 	while( ppc_icount > 0 )
 	{
 		ppc.pc = ppc.npc;
-		debugger_instruction_hook(device, ppc.pc);
+		CALL_DEBUGGER(ppc.pc);
 
 		if (MSR & MSR_IR)
-			opcode = ppc_readop_translated(ppc.program, ppc.pc);
+			opcode = ppc_readop_translated(ppc.pc);
 		else
 		opcode = ROPCODE64(ppc.pc);
 

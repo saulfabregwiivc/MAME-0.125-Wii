@@ -13,13 +13,12 @@ static tilemap *tx_tilemap,*bgbot_tilemap ,*bgtop_tilemap;
 
 UINT8 *angelkds_txvideoram, *angelkds_bgbotvideoram, *angelkds_bgtopvideoram;
 
-static int angelkds_txbank;
-static int angelkds_bgbotbank;
-static int angelkds_bgtopbank;
-
 /*** Text Layer Tilemap
 
 */
+
+static int angelkds_txbank;
+
 
 static TILE_GET_INFO( get_tx_tile_info )
 {
@@ -50,6 +49,9 @@ if (angelkds_txbank != data)
 /*** Top Half Background Tilemap
 
 */
+
+static int angelkds_bgtopbank;
+
 
 static TILE_GET_INFO( get_bgtop_tile_info )
 {
@@ -86,6 +88,8 @@ WRITE8_HANDLER( angelkds_bgtopscroll_write )
 /*** Bottom Half Background Tilemap
 
 */
+
+static int angelkds_bgbotbank;
 
 static TILE_GET_INFO( get_bgbot_tile_info )
 {
@@ -177,48 +181,52 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 	if (enable & enable_n)
 	{
-			drawgfx_transpen(
+			drawgfx(
 					bitmap,
-					cliprect,
 					gfx,
 					tile_no,
 					color*4,
 					flipx,flipy,
-					xpos,ypos,15
+					xpos,ypos,
+					cliprect,
+					TRANSPARENCY_PEN,15
 					);
 			/* wraparound */
 			if (xpos > 240)
-				drawgfx_transpen(
+				drawgfx(
 						bitmap,
-						cliprect,
 						gfx,
 						tile_no,
 						color*4,
 						flipx,flipy,
-						xpos-256,ypos,15
+						xpos-256,ypos,
+						cliprect,
+						TRANSPARENCY_PEN,15
 						);
 			/* wraparound */
 			if (ypos > 240)
 			{
-				drawgfx_transpen(
+				drawgfx(
 						bitmap,
-						cliprect,
 						gfx,
 						tile_no,
 						color*4,
 						flipx,flipy,
-						xpos,ypos-256,15
+						xpos,ypos-256,
+						cliprect,
+						TRANSPARENCY_PEN,15
 						);
 				/* wraparound */
 				if (xpos > 240)
-							drawgfx_transpen(
+							drawgfx(
 									bitmap,
-									cliprect,
 									gfx,
 									tile_no,
 									color*4,
 									flipx,flipy,
-									xpos-256,ypos-256,15
+									xpos-256,ypos-256,
+									cliprect,
+									TRANSPARENCY_PEN,15
 									);
 			}
 
@@ -245,7 +253,7 @@ WRITE8_HANDLER( angelkds_paletteram_w )
 	paletteram[offset] = data;
 
 	no=offset & 0xff;
-	palette_set_color_rgb(space->machine,no,pal4bit(paletteram[no]),pal4bit(paletteram[no]>>4),pal4bit(paletteram[no+0x100]));
+	palette_set_color_rgb(machine,no,pal4bit(paletteram[no]),pal4bit(paletteram[no]>>4),pal4bit(paletteram[no+0x100]));
 }
 
 /*** Video Start & Update
@@ -255,18 +263,14 @@ WRITE8_HANDLER( angelkds_paletteram_w )
 VIDEO_START( angelkds )
 {
 
-	tx_tilemap = tilemap_create(machine, get_tx_tile_info,tilemap_scan_rows, 8, 8,32,32);
+	tx_tilemap = tilemap_create(get_tx_tile_info,tilemap_scan_rows, 8, 8,32,32);
 	tilemap_set_transparent_pen(tx_tilemap,0);
 
-	bgbot_tilemap = tilemap_create(machine, get_bgbot_tile_info,tilemap_scan_rows, 8, 8,32,32);
+	bgbot_tilemap = tilemap_create(get_bgbot_tile_info,tilemap_scan_rows, 8, 8,32,32);
 	tilemap_set_transparent_pen(bgbot_tilemap,15);
 
-	bgtop_tilemap = tilemap_create(machine, get_bgtop_tile_info,tilemap_scan_rows, 8, 8,32,32);
+	bgtop_tilemap = tilemap_create(get_bgtop_tile_info,tilemap_scan_rows, 8, 8,32,32);
 	tilemap_set_transparent_pen(bgtop_tilemap,15);
-
-    state_save_register_global(machine, angelkds_txbank);
-    state_save_register_global(machine, angelkds_bgbotbank);
-    state_save_register_global(machine, angelkds_bgtopbank);
 }
 
 /* enable bits are uncertain */
@@ -276,7 +280,7 @@ VIDEO_UPDATE( angelkds )
 	const rectangle *visarea = video_screen_get_visible_area(screen);
 	rectangle clip;
 
-	bitmap_fill(bitmap,cliprect,0x3f); /* is there a register controling the colour?, we currently use the last colour of the tx palette */
+	fillbitmap(bitmap,0x3f,cliprect); /* is there a register controling the colour?, we currently use the last colour of the tx palette */
 
 	/* draw top of screen */
 	clip.min_x = 8*0;

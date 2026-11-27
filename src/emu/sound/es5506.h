@@ -5,44 +5,49 @@
  *
  **********************************************************************************************/
 
-#pragma once
+#ifndef ES5506_H
+#define ES5506_H
 
-#ifndef __ES5506_H__
-#define __ES5506_H__
-
-typedef struct _es5505_interface es5505_interface;
-struct _es5505_interface
+struct ES5505interface
 {
-	const char * region0;						/* memory region where the sample ROM lives */
-	const char * region1;						/* memory region where the sample ROM lives */
-	void (*irq_callback)(const device_config *device, int state);	/* irq callback */
-	UINT16 (*read_port)(const device_config *device);			/* input port read */
+	int region0;						/* memory region where the sample ROM lives */
+	int region1;						/* memory region where the sample ROM lives */
+	void (*irq_callback)(int state);	/* irq callback */
+	UINT16 (*read_port)(void);			/* input port read */
 };
 
-READ16_DEVICE_HANDLER( es5505_r );
-WRITE16_DEVICE_HANDLER( es5505_w );
-void es5505_voice_bank_w(const device_config *device, int voice, int bank);
+READ16_HANDLER( ES5505_data_0_r );
+READ16_HANDLER( ES5505_data_1_r );
+WRITE16_HANDLER( ES5505_data_0_w );
+WRITE16_HANDLER( ES5505_data_1_w );
 
-DEVICE_GET_INFO( es5505 );
-#define SOUND_ES5505 DEVICE_GET_INFO_NAME( es5505 )
+void ES5505_voice_bank_0_w(int voice, int bank);
+void ES5505_voice_bank_1_w(int voice, int bank);
 
 
-typedef struct _es5506_interface es5506_interface;
-struct _es5506_interface
+
+
+struct ES5506interface
 {
-	const char * region0;						/* memory region where the sample ROM lives */
-	const char * region1;						/* memory region where the sample ROM lives */
-	const char * region2;						/* memory region where the sample ROM lives */
-	const char * region3;						/* memory region where the sample ROM lives */
-	void (*irq_callback)(const device_config *device, int state);	/* irq callback */
-	UINT16 (*read_port)(const device_config *device);			/* input port read */
+	int region0;						/* memory region where the sample ROM lives */
+	int region1;						/* memory region where the sample ROM lives */
+	int region2;						/* memory region where the sample ROM lives */
+	int region3;						/* memory region where the sample ROM lives */
+	void (*irq_callback)(int state);	/* irq callback */
+	UINT16 (*read_port)(void);			/* input port read */
 };
 
-READ8_DEVICE_HANDLER( es5506_r );
-WRITE8_DEVICE_HANDLER( es5506_w );
-void es5506_voice_bank_w(const device_config *device, int voice, int bank);
+READ8_HANDLER( ES5506_data_0_r );
+READ8_HANDLER( ES5506_data_1_r );
+WRITE8_HANDLER( ES5506_data_0_w );
+WRITE8_HANDLER( ES5506_data_1_w );
 
-DEVICE_GET_INFO( es5506 );
-#define SOUND_ES5506 DEVICE_GET_INFO_NAME( es5506 )
+READ16_HANDLER( ES5506_data_0_word_r );
+READ16_HANDLER( ES5506_data_1_word_r );
+WRITE16_HANDLER( ES5506_data_0_word_w );
+WRITE16_HANDLER( ES5506_data_1_word_w );
 
-#endif /* __ES5506_H__ */
+void ES5506_voice_bank_0_w(int voice, int bank);
+void ES5506_voice_bank_1_w(int voice, int bank);
+
+#endif

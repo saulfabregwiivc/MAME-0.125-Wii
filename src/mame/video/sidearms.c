@@ -52,7 +52,7 @@ WRITE8_HANDLER( sidearms_c804_w )
 	/* bit 4 resets the sound CPU */
 	if (data & 0x10)
 	{
-		cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_RESET, PULSE_LINE);
+		cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, PULSE_LINE);
 	}
 
 	/* bit 5 enables starfield */
@@ -70,8 +70,8 @@ WRITE8_HANDLER( sidearms_c804_w )
 	if (flipon != (data & 0x80))
 	{
 		flipon = data & 0x80;
-		flip_screen_set(space->machine, flipon);
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		flip_screen_set(flipon);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -146,21 +146,21 @@ static TILEMAP_MAPPER( sidearms_tilemap_scan )
 
 VIDEO_START( sidearms )
 {
-	tilerom = memory_region(machine, "gfx4");
+	tilerom = memory_region(REGION_GFX4);
 
 	if (!sidearms_gameid)
 	{
-		bg_tilemap = tilemap_create(machine, get_sidearms_bg_tile_info, sidearms_tilemap_scan,
+		bg_tilemap = tilemap_create(get_sidearms_bg_tile_info, sidearms_tilemap_scan,
 			 32, 32, 128, 128);
 
 		tilemap_set_transparent_pen(bg_tilemap, 15);
 	}
 	else
 	{
-		bg_tilemap = tilemap_create(machine, get_philko_bg_tile_info, sidearms_tilemap_scan, 32, 32, 128, 128);
+		bg_tilemap = tilemap_create(get_philko_bg_tile_info, sidearms_tilemap_scan, 32, 32, 128, 128);
 	}
 
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,
+	fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows,
 		 8, 8, 64, 64);
 
 	tilemap_set_transparent_pen(fg_tilemap, 3);
@@ -194,15 +194,16 @@ static void draw_sprites_region(running_machine *machine, bitmap_t *bitmap, cons
 			y = (30 * 8) - y;
 		}
 
-		drawgfx_transpen(bitmap, cliprect,
-			gfx,
+		drawgfx(bitmap, gfx,
 			code, color,
 			flipx, flipy,
-			x, y, 15);
+			x, y,
+			cliprect,
+			TRANSPARENCY_PEN, 15);
 	}
 }
 
-static void sidearms_draw_starfield( running_machine *machine, bitmap_t *bitmap )
+static void sidearms_draw_starfield( bitmap_t *bitmap )
 {
 	int x, y, i;
 	UINT32 hadd_283, vadd_283, _hflop_74a_n, _hcount_191, _vcount_191;
@@ -226,7 +227,7 @@ static void sidearms_draw_starfield( running_machine *machine, bitmap_t *bitmap 
 	_vcount_191 = vcount_191;
 	_hcount_191 = hcount_191 & 0xff;
 
-	sf_rom = memory_region(machine, "user1");
+	sf_rom = memory_region(REGION_USER1);
 
 #if 0 // old loop (for reference; easier to read)
 	if (!flipon)
@@ -340,7 +341,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 VIDEO_UPDATE( sidearms )
 {
-	sidearms_draw_starfield(screen->machine, bitmap);
+	sidearms_draw_starfield(bitmap);
 
 	tilemap_set_scrollx(bg_tilemap, 0, sidearms_bg_scrollx[0] + (sidearms_bg_scrollx[1] << 8 & 0xf00));
 	tilemap_set_scrolly(bg_tilemap, 0, sidearms_bg_scrolly[0] + (sidearms_bg_scrolly[1] << 8 & 0xf00));
@@ -358,7 +359,5 @@ VIDEO_UPDATE( sidearms )
 
 VIDEO_EOF( sidearms )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
-	buffer_spriteram_w(space, 0, 0);
+	buffer_spriteram_w(machine, 0, 0);
 }

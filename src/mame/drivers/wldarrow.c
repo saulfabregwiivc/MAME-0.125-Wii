@@ -16,7 +16,6 @@ XTal: 20.0
 **********************************/
 
 #include "driver.h"
-#include "cpu/i8085/i8085.h"
 #include "sound/dac.h"
 
 
@@ -128,27 +127,27 @@ static WRITE8_HANDLER( counter_w )
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( wldarrow_dac_1_w )
+static WRITE8_HANDLER( wldarrow_dac_1_w )
 {
-	dac_data_w(device, 0x00);
+	DAC_data_w(0, 0x00);
 }
 
 
-static WRITE8_DEVICE_HANDLER( wldarrow_dac_2_w )
+static WRITE8_HANDLER( wldarrow_dac_2_w )
 {
-	dac_data_w(device, 0x55);
+	DAC_data_w(0, 0x55);
 }
 
 
-static WRITE8_DEVICE_HANDLER( wldarrow_dac_3_w )
+static WRITE8_HANDLER( wldarrow_dac_3_w )
 {
-	dac_data_w(device, 0xaa);
+	DAC_data_w(0, 0xaa);
 }
 
 
-static WRITE8_DEVICE_HANDLER( wldarrow_dac_4_w )
+static WRITE8_HANDLER( wldarrow_dac_4_w )
 {
-	dac_data_w(device, 0xff);
+	DAC_data_w(0, 0xff);
 }
 
 
@@ -161,18 +160,18 @@ static WRITE8_DEVICE_HANDLER( wldarrow_dac_4_w )
 
 static ADDRESS_MAP_START( wldarrow_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x2fff) AM_ROM
-	AM_RANGE(0x3800, 0x3800) AM_READ_PORT("IN0")
+	AM_RANGE(0x3800, 0x3800) AM_READ(input_port_0_r)
 	AM_RANGE(0x4000, 0x5fff) AM_RAM AM_BASE(&wldarrow_videoram_0) AM_SIZE(&wldarrow_videoram_size)
 	AM_RANGE(0x6000, 0x7fff) AM_RAM AM_BASE(&wldarrow_videoram_1)
 	AM_RANGE(0x8000, 0x9fff) AM_RAM AM_BASE(&wldarrow_videoram_2)
 	AM_RANGE(0xcd00, 0xcdff) AM_RAM AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
-	AM_RANGE(0xf000, 0xf000) AM_READ_PORT("BITSW") AM_DEVWRITE("dac", wldarrow_dac_1_w)
-	AM_RANGE(0xf004, 0xf004) AM_READ_PORT("IN1") AM_WRITE(lights_1_w)
-	AM_RANGE(0xf006, 0xf006) AM_READ_PORT("IN2") AM_WRITE(lights_2_w)
+	AM_RANGE(0xf000, 0xf000) AM_READWRITE(input_port_1_r, wldarrow_dac_1_w)
+	AM_RANGE(0xf004, 0xf004) AM_READWRITE(input_port_2_r, lights_1_w)
+	AM_RANGE(0xf006, 0xf006) AM_READWRITE(input_port_3_r, lights_2_w)
 	AM_RANGE(0xf008, 0xf008) AM_WRITE(counter_w)
-	AM_RANGE(0xf00f, 0xf00f) AM_DEVWRITE("dac", wldarrow_dac_2_w)
-	AM_RANGE(0xf0f0, 0xf0f0) AM_DEVWRITE("dac", wldarrow_dac_3_w)
-	AM_RANGE(0xf0ff, 0xf0ff) AM_DEVWRITE("dac", wldarrow_dac_4_w)
+	AM_RANGE(0xf00f, 0xf00f) AM_WRITE(wldarrow_dac_2_w)
+	AM_RANGE(0xf0f0, 0xf0f0) AM_WRITE(wldarrow_dac_3_w)
+	AM_RANGE(0xf0ff, 0xf0ff) AM_WRITE(wldarrow_dac_4_w)
 ADDRESS_MAP_END
 
 
@@ -184,7 +183,7 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( wldarrow )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_VBLANK )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_IMPULSE(1)
 	PORT_DIPNAME( 0x04, 0x00, "Monitor" )
@@ -206,7 +205,7 @@ static INPUT_PORTS_START( wldarrow )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("BITSW")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x00, "Bit Switch 1" ) PORT_DIPLOCATION("BITSWITCH:1") PORT_CODE(KEYCODE_1_PAD) PORT_TOGGLE
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( On ) )
@@ -232,7 +231,7 @@ static INPUT_PORTS_START( wldarrow )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On ) )
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON5 ) PORT_NAME("Stop Reel 3") /* Skill Stop only? */
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON4 ) PORT_NAME("Stop Reel 2") /* Skill Stop only? */
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_NAME("Stop Reel 1") /* Skill Stop only? */
@@ -248,13 +247,14 @@ static INPUT_PORTS_START( wldarrow )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("IN2")
+	PORT_START
 	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNUSED)
+
 INPUT_PORTS_END
 
 
 static INPUT_PORTS_START( mdrawpkr )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_VBLANK )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_IMPULSE(1)
 	PORT_DIPNAME( 0x04, 0x04, "0-2" )
@@ -276,7 +276,7 @@ static INPUT_PORTS_START( mdrawpkr )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("BITSW")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x00, "Bit Switch 1" ) PORT_DIPLOCATION("BITSWITCH:1") PORT_CODE(KEYCODE_1_PAD) PORT_TOGGLE
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( On ) )
@@ -289,7 +289,7 @@ static INPUT_PORTS_START( mdrawpkr )
 	PORT_DIPNAME( 0x08, 0x00, "Bit Switch 4" ) PORT_DIPLOCATION("BITSWITCH:4") PORT_CODE(KEYCODE_4_PAD) PORT_TOGGLE
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x08, DEF_STR( On ) )
-	PORT_DIPNAME( 0x10, 0x00, "Bit Switch 5" ) PORT_DIPLOCATION("BITSWITCH:5") PORT_CODE(KEYCODE_5_PAD) PORT_TOGGLE
+	PORT_DIPNAME( 0x08, 0x00, "Bit Switch 5" ) PORT_DIPLOCATION("BITSWITCH:5") PORT_CODE(KEYCODE_5_PAD) PORT_TOGGLE
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x10, DEF_STR( On ) )
 	PORT_DIPNAME( 0x20, 0x00, "Bit Switch 6" ) PORT_DIPLOCATION("BITSWITCH:6") PORT_CODE(KEYCODE_6_PAD) PORT_TOGGLE
@@ -302,7 +302,7 @@ static INPUT_PORTS_START( mdrawpkr )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On ) )
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, "2-0" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -328,8 +328,9 @@ static INPUT_PORTS_START( mdrawpkr )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("IN2")
+	PORT_START
 	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNUSED)
+
 INPUT_PORTS_END
 
 
@@ -343,15 +344,15 @@ INPUT_PORTS_END
 static MACHINE_DRIVER_START( wldarrow )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", 8080, 2000000)
-	MDRV_CPU_PROGRAM_MAP(wldarrow_map)
+	MDRV_CPU_ADD(8080, 2000000)
+	MDRV_CPU_PROGRAM_MAP(wldarrow_map,0)
 
 	MDRV_NVRAM_HANDLER(generic_0fill)
 
 	/* video hardware */
 	MDRV_VIDEO_UPDATE(wldarrow)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_SIZE(256, 256)
 	MDRV_SCREEN_VISIBLE_AREA(0*8, 32*8-1, 4*8, 32*8-1)
@@ -360,7 +361,7 @@ static MACHINE_DRIVER_START( wldarrow )
 
 	/* audio hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 
 MACHINE_DRIVER_END
@@ -374,7 +375,7 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( wldarrow )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "a1-v48.8k", 0x0000, 0x0800, CRC(05dd8056) SHA1(556ca28d090cbf1855618ba40fc631523bdfadd5) )
 	ROM_LOAD( "a2-v48.7k", 0x0800, 0x0800, CRC(37df3acf) SHA1(a7f7f54af533dd8231bb20c526c053dd99e74863) )
 	ROM_LOAD( "a3-v48.6k", 0x1000, 0x0800, CRC(1295cee2) SHA1(61b260eb907ee4bbf1460277d09e3205c1f6d8a0) )
@@ -432,7 +433,7 @@ Dumper notes:
 */
 
 ROM_START( mdrawpkr )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "tms2516.k8", 0x0000, 0x0800, CRC(2e5fc31e) SHA1(5ea01298051bc51250f67305ac8a65b0b94c120f) )
 	ROM_LOAD( "tms2516.k7", 0x0800, 0x0800, CRC(baaf874e) SHA1(b7bb476ef873102979ad3252d19a26ee3a31d933) )
 	ROM_LOAD( "tms2516.k6", 0x1000, 0x0800, CRC(a0e13c41) SHA1(17f78f91dae64c39f1a39a0b99a081af1d3bed47) )
@@ -452,10 +453,9 @@ ROM_END
 static DRIVER_INIT( wldarrow )
 {
 	offs_t i;
-	UINT8 *rom = memory_region(machine, "maincpu");
 
 	for (i = 0; i < 0x3000; i++)
-		rom[i] ^= 0xff;
+		memory_region(REGION_CPU1)[i] ^= 0xff;
 }
 
 

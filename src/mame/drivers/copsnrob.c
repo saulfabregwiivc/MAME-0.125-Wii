@@ -5,7 +5,8 @@
     driver by Zsolt Vasvari
 
     Games supported:
-        * Cops'n Robbers
+        * Sprint 1
+        * Sprint 2
 
     Known issues:
         * none at this time
@@ -49,14 +50,9 @@
     1000      Sound effect and start led triggers must be here - 1000: LED 2
     1001-1003 ???
 
-
-2008-08
-Added Dip locations according to manual.
-
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/m6502/m6502.h"
 #include "copsnrob.h"
 #include "copsnrob.lh"
 
@@ -86,7 +82,7 @@ static UINT8 misc = 0;
 
 static READ8_HANDLER( copsnrob_misc_r )
 {
-	return misc | (input_port_read(space->machine, "IN0") & 0x80);
+	return misc | (input_port_read_indexed(machine, 0) & 0x80);
 }
 
 static WRITE8_HANDLER( copsnrob_misc_w )
@@ -112,7 +108,7 @@ static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0x1fff)
 	AM_RANGE(0x0000, 0x01ff) AM_RAM
 	AM_RANGE(0x0500, 0x0503) AM_WRITE(SMH_RAM)
-//  AM_RANGE(0x0504, 0x0507) AM_WRITENOP  // ???
+//  AM_RANGE(0x0504, 0x0507) AM_WRITE(SMH_NOP)  // ???
 	AM_RANGE(0x0506, 0x0506) AM_WRITE(copsnrob_led_w)
 	AM_RANGE(0x0600, 0x0600) AM_WRITE(SMH_RAM) AM_BASE(&copsnrob_trucky)
 	AM_RANGE(0x0700, 0x07ff) AM_WRITE(SMH_RAM) AM_BASE(&copsnrob_truckram)
@@ -122,13 +118,13 @@ static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0b00, 0x0bff) AM_RAM
 	AM_RANGE(0x0c00, 0x0fff) AM_RAM AM_BASE(&videoram) AM_SIZE(&videoram_size)
 //  AM_RANGE(0x1000, 0x1003) AM_WRITENOP
-//  AM_RANGE(0x1000, 0x1000) AM_READ_PORT("IN0")
+//  AM_RANGE(0x1000, 0x1000) AM_READ(input_port_0_r)
 	AM_RANGE(0x1000, 0x1000) AM_READ(copsnrob_misc_r)
 	AM_RANGE(0x1000, 0x1000) AM_WRITE(copsnrob_misc_w)
 	AM_RANGE(0x1002, 0x100e) AM_READ(copsnrob_gun_position_r)
-	AM_RANGE(0x1012, 0x1012) AM_READ_PORT("DSW")
-	AM_RANGE(0x1016, 0x1016) AM_READ_PORT("IN1")
-	AM_RANGE(0x101a, 0x101a) AM_READ_PORT("IN2")
+	AM_RANGE(0x1012, 0x1012) AM_READ(input_port_3_r)
+	AM_RANGE(0x1016, 0x1016) AM_READ(input_port_1_r)
+	AM_RANGE(0x101a, 0x101a) AM_READ(input_port_2_r)
 	AM_RANGE(0x1200, 0x1fff) AM_ROM
 ADDRESS_MAP_END
 
@@ -141,24 +137,24 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( copsnrob )
-	PORT_START("IN0")		/* IN0 */
+	PORT_START      /* IN0 */
 	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_VBLANK )
 
-	PORT_START("IN1")		/* IN1 */
+	PORT_START      /* IN1 */
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_COIN1 )
 
-	PORT_START("IN2")		/* IN2 */
+	PORT_START      /* IN2 */
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_COIN2 )
 
-	PORT_START("DSW")		/* DIP1 */
-	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Coinage ) ) PORT_DIPLOCATION("SW:!2,!1")
+	PORT_START      /* DIP1 */
+	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(    0x03, "1 Coin/1 Player" )
 	PORT_DIPSETTING(    0x02, "1 Coin/2 Players" )
 	PORT_DIPSETTING(    0x01, "1 Coin/Game" )
 	PORT_DIPSETTING(    0x00, "2 Coins/1 Player" )
-	PORT_DIPNAME( 0x0c, 0x00, "Time Limit" ) PORT_DIPLOCATION("SW:!4,!3")
+	PORT_DIPNAME( 0x0c, 0x00, "Time Limit" )
 	PORT_DIPSETTING(    0x0c, "1min" )
 	PORT_DIPSETTING(    0x08, "1min 45sec" )
 	PORT_DIPSETTING(    0x04, "2min 20sec" )
@@ -169,22 +165,22 @@ static INPUT_PORTS_START( copsnrob )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1) PORT_PLAYER(1)
 
 	/* These input ports are fake */
-	PORT_START("FAKE0")		/* IN3 */
+	PORT_START      /* IN3 */
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH,IPT_JOYSTICK_UP ) PORT_4WAY PORT_PLAYER(1)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH,IPT_JOYSTICK_DOWN ) PORT_4WAY PORT_PLAYER(1)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(1)
 
-	PORT_START("FAKE1")		/* IN4 */
+	PORT_START      /* IN4 */
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH,IPT_JOYSTICK_UP ) PORT_4WAY PORT_PLAYER(2)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH,IPT_JOYSTICK_DOWN ) PORT_4WAY PORT_PLAYER(2)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(2)
 
-	PORT_START("FAKE2")		/* IN5 */
+	PORT_START      /* IN5 */
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH,IPT_JOYSTICK_UP ) PORT_4WAY PORT_PLAYER(3)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH,IPT_JOYSTICK_DOWN ) PORT_4WAY PORT_PLAYER(3)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(3)
 
-	PORT_START("FAKE3")		/* IN6 */
+	PORT_START      /* IN6 */
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH,IPT_JOYSTICK_UP ) PORT_4WAY PORT_PLAYER(4)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH,IPT_JOYSTICK_DOWN ) PORT_4WAY PORT_PLAYER(4)
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(4)
@@ -245,9 +241,9 @@ static const gfx_layout trucklayout =
 
 
 static GFXDECODE_START( copsnrob )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,  0, 1 )
-	GFXDECODE_ENTRY( "gfx2", 0, carlayout,   0, 1 )
-	GFXDECODE_ENTRY( "gfx3", 0, trucklayout, 0, 1 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,  0, 1 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, carlayout,   0, 1 )
+	GFXDECODE_ENTRY( REGION_GFX3, 0, trucklayout, 0, 1 )
 GFXDECODE_END
 
 
@@ -261,11 +257,11 @@ GFXDECODE_END
 static MACHINE_DRIVER_START( copsnrob )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M6502,14318180/16)		/* 894886.25 kHz */
-	MDRV_CPU_PROGRAM_MAP(main_map)
+	MDRV_CPU_ADD(M6502,14318180/16)		/* 894886.25 kHz */
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -288,7 +284,7 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( copsnrob )
-	ROM_REGION( 0x2000, "maincpu", 0 )
+	ROM_REGION( 0x2000, REGION_CPU1, 0 )
 	ROM_LOAD( "5777.l7",      0x1200, 0x0200, CRC(2b62d627) SHA1(ff4d3546ad931b8e8c5cffd65469814ba7200925) )
 	ROM_LOAD( "5776.k7",      0x1400, 0x0200, CRC(7fb12a49) SHA1(8cd2f4bd2405835d06eb4d76d028e1b14a97b500) )
 	ROM_LOAD( "5775.j7",      0x1600, 0x0200, CRC(627dee63) SHA1(6066ba9f5e12aa0c595eb60bcb468efa9f4495ef) )
@@ -297,19 +293,19 @@ ROM_START( copsnrob )
 	ROM_LOAD( "5772.d7",      0x1c00, 0x0200, CRC(8d26afdc) SHA1(367f7e25c08a79277550d018681fffcdbd578029) )
 	ROM_LOAD( "5771.b7",      0x1e00, 0x0200, CRC(d61758d6) SHA1(7ce9ad1096405126a8bf57c1f8bad1afa178b751) )
 
-	ROM_REGION( 0x0200, "gfx1", 0 )
+	ROM_REGION( 0x0200, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "5782.m3",      0x0000, 0x0200, CRC(82b86852) SHA1(17cf6698ceeb3b917d8ef13ed8242062d3bd57b8) )
 
-	ROM_REGION( 0x0800, "gfx2", 0 )
+	ROM_REGION( 0x0800, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "5778.p1",      0x0000, 0x0200, CRC(78bff86a) SHA1(8bba352ff5e320abda9c897cac4c898862f3c3f5) )
 	ROM_LOAD( "5779.m1",      0x0200, 0x0200, CRC(8b1d0d83) SHA1(3e45f55ddf10c7e9a221736c1f5a4cc5b4c8a317) )
 	ROM_LOAD( "5780.l1",      0x0400, 0x0200, CRC(6f4c6bab) SHA1(88d4ce8e86116cabd6e522360c01538930268074) )
 	ROM_LOAD( "5781.j1",      0x0600, 0x0200, CRC(c87f2f13) SHA1(18f31f46a3c7795e5d31ee55e8c98adc4c400328) )
 
-	ROM_REGION( 0x0100, "gfx3", 0 )
+	ROM_REGION( 0x0100, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "5770.m2",      0x0000, 0x0100, CRC(b00bbe77) SHA1(3fd6113aa3a572ec9f5ff248ba1bf53fc9225dfb) )
 
-	ROM_REGION( 0x0260, "proms", 0 )	 /* misc. PROMs (timing?) */
+	ROM_REGION( 0x0260, REGION_PROMS, 0 )	 /* misc. PROMs (timing?) */
 	ROM_LOAD( "5765.h8",      0x0000, 0x0020, CRC(6cd58931) SHA1(a90ae8ddffdfc33f60cb9ff8f42f9155c2b09ca1) )
 	ROM_LOAD( "5766.k8",      0x0020, 0x0020, CRC(e63edf4f) SHA1(1dc8691dde033062491b03d4c926047229c45a14) )
 	ROM_LOAD( "5767.j8",      0x0040, 0x0020, CRC(381b5ae4) SHA1(91cd237878c0e092197e3025c2498b8f26f90109) )

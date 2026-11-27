@@ -5,6 +5,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "mcr.h"
 
 
@@ -98,19 +99,19 @@ VIDEO_START( mcr )
 	switch (mcr_cpu_board)
 	{
 		case 90009:
-			bg_tilemap = tilemap_create(machine, mcr_90009_get_tile_info, tilemap_scan_rows,  16,16, 32,30);
+			bg_tilemap = tilemap_create(mcr_90009_get_tile_info, tilemap_scan_rows,  16,16, 32,30);
 			break;
 
 		case 90010:
-			bg_tilemap = tilemap_create(machine, mcr_90010_get_tile_info, tilemap_scan_rows,  16,16, 32,30);
+			bg_tilemap = tilemap_create(mcr_90010_get_tile_info, tilemap_scan_rows,  16,16, 32,30);
 			break;
 
 		case 91475:
-			bg_tilemap = tilemap_create(machine, mcr_90010_get_tile_info, tilemap_scan_rows,  16,16, 32,30);
+			bg_tilemap = tilemap_create(mcr_90010_get_tile_info, tilemap_scan_rows,  16,16, 32,30);
 			break;
 
 		case 91490:
-			bg_tilemap = tilemap_create(machine, mcr_91490_get_tile_info, tilemap_scan_rows,  16,16, 32,30);
+			bg_tilemap = tilemap_create(mcr_91490_get_tile_info, tilemap_scan_rows,  16,16, 32,30);
 			break;
 
 		default:
@@ -127,13 +128,13 @@ VIDEO_START( mcr )
  *
  *************************************/
 
-static void mcr_set_color(running_machine *machine, int index, int data)
+static void mcr_set_color(int index, int data)
 {
-	palette_set_color_rgb(machine, index, pal3bit(data >> 6), pal3bit(data >> 0), pal3bit(data >> 3));
+	palette_set_color_rgb(Machine, index, pal3bit(data >> 6), pal3bit(data >> 0), pal3bit(data >> 3));
 }
 
 
-static void journey_set_color(running_machine *machine, int index, int data)
+static void journey_set_color(int index, int data)
 {
 	/* 3 bits each, RGB */
 	int r = (data >> 6) & 7;
@@ -146,7 +147,7 @@ static void journey_set_color(running_machine *machine, int index, int data)
 	b = (b << 5) | (b << 1);
 
 	/* set the BG color */
-	palette_set_color(machine, index, MAKE_RGB(r, g, b));
+	palette_set_color(Machine, index, MAKE_RGB(r, g, b));
 
 	/* if this is an odd entry in the upper palette bank, the hardware */
 	/* hard-codes a low 1 bit -- this is used for better grayscales */
@@ -158,7 +159,7 @@ static void journey_set_color(running_machine *machine, int index, int data)
 	}
 
 	/* set the FG color */
-	palette_set_color(machine, index + 64, MAKE_RGB(r, g, b));
+	palette_set_color(Machine, index + 64, MAKE_RGB(r, g, b));
 }
 
 
@@ -166,7 +167,7 @@ WRITE8_HANDLER( mcr_91490_paletteram_w )
 {
 	paletteram[offset] = data;
 	offset &= 0x7f;
-	mcr_set_color(space->machine, (offset / 2) & 0x3f, data | ((offset & 1) << 8));
+	mcr_set_color((offset / 2) & 0x3f, data | ((offset & 1) << 8));
 }
 
 
@@ -193,9 +194,9 @@ WRITE8_HANDLER( mcr_90010_videoram_w )
 	if ((offset & 0x780) == 0x780)
 	{
 		if (mcr_cpu_board != 91475)
-			mcr_set_color(space->machine, (offset / 2) & 0x3f, data | ((offset & 1) << 8));
+			mcr_set_color((offset / 2) & 0x3f, data | ((offset & 1) << 8));
 		else
-			journey_set_color(space->machine, (offset / 2) & 0x3f, data | ((offset & 1) << 8));
+			journey_set_color((offset / 2) & 0x3f, data | ((offset & 1) << 8));
 	}
 }
 
@@ -217,7 +218,7 @@ WRITE8_HANDLER( twotiger_videoram_w )
 
 	/* palette RAM is mapped into the upper 0x80 bytes here */
 	if ((effoffs & 0x780) == 0x780)
-		mcr_set_color(space->machine, ((offset & 0x400) >> 5) | ((offset >> 1) & 0x1f), data | ((offset & 1) << 8));
+		mcr_set_color(((offset & 0x400) >> 5) | ((offset >> 1) & 0x1f), data | ((offset & 1) << 8));
 }
 
 
@@ -275,9 +276,9 @@ static void render_sprites_91399(running_machine *machine, bitmap_t *bitmap, con
 		for (y = 0; y < 32; y++, sy = (sy + 1) & 0x1ff)
 			if (sy >= cliprect->min_y && sy <= cliprect->max_y)
 			{
-				const UINT8 *src = gfx_element_get_data(gfx, code) + gfx->line_modulo * (y ^ vflip);
+				UINT8 *src = gfx->gfxdata + gfx->char_modulo * code + gfx->line_modulo * (y ^ vflip);
 				UINT16 *dst = BITMAP_ADDR16(bitmap, sy, 0);
-				UINT8 *pri = BITMAP_ADDR8(machine->priority_bitmap, sy, 0);
+				UINT8 *pri = BITMAP_ADDR8(priority_bitmap, sy, 0);
 
 				/* loop over columns */
 				for (x = 0; x < 32; x++)
@@ -345,9 +346,9 @@ static void render_sprites_91464(running_machine *machine, bitmap_t *bitmap, con
 		for (y = 0; y < 32; y++, sy = (sy + 1) & 0x1ff)
 			if (sy >= 2 && sy >= cliprect->min_y && sy <= cliprect->max_y)
 			{
-				const UINT8 *src = gfx_element_get_data(gfx, code) + gfx->line_modulo * (y ^ vflip);
+				UINT8 *src = gfx->gfxdata + gfx->char_modulo * code + gfx->line_modulo * (y ^ vflip);
 				UINT16 *dst = BITMAP_ADDR16(bitmap, sy, 0);
-				UINT8 *pri = BITMAP_ADDR8(machine->priority_bitmap, sy, 0);
+				UINT8 *pri = BITMAP_ADDR8(priority_bitmap, sy, 0);
 
 				/* loop over columns */
 				for (x = 0; x < 32; x++)
@@ -389,7 +390,7 @@ VIDEO_UPDATE( mcr )
 	tilemap_set_flip(bg_tilemap, mcr_cocktail_flip ? (TILEMAP_FLIPX | TILEMAP_FLIPY) : 0);
 
 	/* draw the background */
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
+	fillbitmap(priority_bitmap, 0, cliprect);
 	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0x00);
 	tilemap_draw(bitmap, cliprect, bg_tilemap, 1, 0x10);
 	tilemap_draw(bitmap, cliprect, bg_tilemap, 2, 0x20);

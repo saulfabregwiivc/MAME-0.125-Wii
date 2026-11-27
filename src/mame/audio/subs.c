@@ -12,30 +12,30 @@
 sub sound functions
 ***************************************************************************/
 
-WRITE8_DEVICE_HANDLER( subs_sonar1_w )
+WRITE8_HANDLER( subs_sonar1_w )
 {
-	discrete_sound_w(device, SUBS_SONAR1_EN, offset & 0x01);
+	discrete_sound_w(machine, SUBS_SONAR1_EN, offset & 0x01);
 }
 
-WRITE8_DEVICE_HANDLER( subs_sonar2_w )
+WRITE8_HANDLER( subs_sonar2_w )
 {
-	discrete_sound_w(device, SUBS_SONAR2_EN, offset & 0x01);
+	discrete_sound_w(machine, SUBS_SONAR2_EN, offset & 0x01);
 }
 
-WRITE8_DEVICE_HANDLER( subs_crash_w )
+WRITE8_HANDLER( subs_crash_w )
 {
-	discrete_sound_w(device, SUBS_CRASH_EN, offset & 0x01);
+	discrete_sound_w(machine, SUBS_CRASH_EN, offset & 0x01);
 }
 
-WRITE8_DEVICE_HANDLER( subs_explode_w )
+WRITE8_HANDLER( subs_explode_w )
 {
-	discrete_sound_w(device, SUBS_EXPLODE_EN, offset & 0x01);
+	discrete_sound_w(machine, SUBS_EXPLODE_EN, offset & 0x01);
 }
 
-WRITE8_DEVICE_HANDLER( subs_noise_reset_w )
+WRITE8_HANDLER( subs_noise_reset_w )
 {
 	/* Pulse noise reset */
-	discrete_sound_w(device, SUBS_NOISE_RESET, 0);
+	discrete_sound_w(machine, SUBS_NOISE_RESET, 0);
 }
 
 
@@ -101,7 +101,7 @@ DISCRETE_SOUND_START(subs)
 	/************************************************/
 	/* Launch is just amplitude contolled noise     */
 	/************************************************/
-	DISCRETE_MULTIPLY(SUBS_LAUNCH_SND, SUBS_NOISE, SUBS_LAUNCH_DATA)
+	DISCRETE_MULTIPLY(SUBS_LAUNCH_SND, 1, SUBS_NOISE, SUBS_LAUNCH_DATA)
 
 	/************************************************/
 	/* Crash resamples the noise at 8V and then     */
@@ -109,15 +109,14 @@ DISCRETE_SOUND_START(subs)
 	/* 8V = Hsync/2/8 = 15750/2/8                   */
 	/************************************************/
 	DISCRETE_SQUAREWFIX(NODE_20, 1, 15750.0/2/8, 1.0, 50, 1.0/2, 0)	/* Resample freq. */
-	DISCRETE_SAMPLHOLD(NODE_21, SUBS_NOISE, NODE_20, DISC_SAMPHOLD_REDGE)
-	DISCRETE_MULTIPLY(NODE_22, NODE_21, SUBS_CRASH_DATA)
-	DISCRETE_ONOFF(SUBS_CRASH_SND, SUBS_CRASH_EN, NODE_22)
+	DISCRETE_SAMPLHOLD(NODE_21, 1, SUBS_NOISE, NODE_20, DISC_SAMPHOLD_REDGE)
+	DISCRETE_MULTIPLY(SUBS_CRASH_SND, SUBS_CRASH_EN, NODE_21, SUBS_CRASH_DATA)
 
 	/************************************************/
 	/* Explode filters the crash sound.             */
 	/* I'm not sure of the exact filter freq.       */
 	/************************************************/
-	DISCRETE_TRANSFORM3(NODE_30, NODE_21, SUBS_CRASH_DATA, 1000.0 / 149.2*7.6, "01*2*")
+	DISCRETE_TRANSFORM3(NODE_30, 1, NODE_21, SUBS_CRASH_DATA, 1000.0 / 149.2*7.6, "01*2*")
 	DISCRETE_FILTER2(SUBS_EXPLODE_SND, SUBS_EXPLODE_EN, NODE_30, 100.0, (1.0 / 7.6), DISC_FILTER_BANDPASS)
 
 	/************************************************/
@@ -125,12 +124,12 @@ DISCRETE_SOUND_START(subs)
 	/************************************************/
 	DISCRETE_RCDISC2(NODE_40, SUBS_SONAR1_EN, SUBS_SONAR1_EN, 680000.0, SUBS_SONAR1_EN, 1000.0, 1e-6)	/* Decay envelope */
 	DISCRETE_ADDER2(NODE_41, 1, NODE_40, 800)
-	DISCRETE_LOGIC_AND(NODE_42, SUBS_SONAR1_EN, SUBS_NOISE)
+	DISCRETE_LOGIC_AND(NODE_42, 1, SUBS_SONAR1_EN, SUBS_NOISE)
 	DISCRETE_TRIANGLEWAVE(SUBS_SONAR1_SND, NODE_42, NODE_41, 320.8, 0.0, 0)
 
 	DISCRETE_RCDISC2(NODE_50, SUBS_SONAR2_EN, SUBS_SONAR2_EN, 18600.0, SUBS_SONAR2_EN, 20.0, 4.7e-6)	/* Decay envelope */
 	DISCRETE_ADDER2(NODE_51, 1, NODE_50, 800)
-	DISCRETE_LOGIC_AND(NODE_52, SUBS_SONAR2_EN, SUBS_NOISE)
+	DISCRETE_LOGIC_AND(NODE_52, 1, SUBS_SONAR2_EN, SUBS_NOISE)
 	DISCRETE_TRIANGLEWAVE(SUBS_SONAR2_SND, NODE_52, NODE_51, 320.8, 0.0, 0)
 
 	/************************************************/

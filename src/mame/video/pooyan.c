@@ -120,7 +120,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( pooyan )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,  8,8, 32,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,  8,8, 32,32);
 }
 
 
@@ -147,7 +147,7 @@ WRITE8_HANDLER( pooyan_colorram_w )
 
 WRITE8_HANDLER( pooyan_flipscreen_w )
 {
-	flip_screen_set(space->machine, ~data & 0x01);
+	flip_screen_set(~data & 0x01);
 }
 
 
@@ -172,12 +172,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int flipx = ~spriteram_2[offs] & 0x40;
 		int flipy = spriteram_2[offs] & 0x80;
 
-		drawgfx_transmask(bitmap,cliprect,
-			machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 			code,
 			color,
 			flipx, flipy,
 			sx, sy,
+			cliprect,
+			TRANSPARENCY_PENS,
 			colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0));
 	}
 }

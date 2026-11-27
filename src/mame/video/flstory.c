@@ -6,7 +6,6 @@
 
 ***************************************************************************/
 #include "driver.h"
-#include "includes/flstory.h"
 
 
 static tilemap *bg_tilemap;
@@ -34,7 +33,7 @@ static TILE_GET_INFO( victnine_get_tile_info )
 {
 	int code = videoram[tile_index*2];
 	int attr = videoram[tile_index*2+1];
-	int tile_number = ((attr & 0x38) << 5) + code;
+	int tile_number = tile_number = ((attr & 0x38) << 5) + code;
 	int flags = ((attr & 0x40) ? TILE_FLIPX : 0) | ((attr & 0x80) ? TILE_FLIPY : 0);
 
 	SET_TILE_INFO(
@@ -47,23 +46,23 @@ static TILE_GET_INFO( victnine_get_tile_info )
 
 VIDEO_START( flstory )
 {
-	bg_tilemap = tilemap_create( machine, get_tile_info,tilemap_scan_rows,8,8,32,32 );
+	bg_tilemap = tilemap_create( get_tile_info,tilemap_scan_rows,8,8,32,32 );
 //  tilemap_set_transparent_pen( bg_tilemap,15 );
 	tilemap_set_transmask(bg_tilemap,0,0x3fff,0xc000); /* split type 0 has pens 0-13 transparent in front half */
 	tilemap_set_transmask(bg_tilemap,1,0x8000,0x7fff); /* split type 1 has pen 15 transparent in front half */
 	tilemap_set_scroll_cols(bg_tilemap,32);
 
-	paletteram = auto_alloc_array(machine, UINT8, 0x200);
-	paletteram_2 = auto_alloc_array(machine, UINT8, 0x200);
+	paletteram = auto_malloc(0x200);
+	paletteram_2 = auto_malloc(0x200);
 }
 
 VIDEO_START( victnine )
 {
-	bg_tilemap = tilemap_create( machine, victnine_get_tile_info,tilemap_scan_rows,8,8,32,32 );
+	bg_tilemap = tilemap_create( victnine_get_tile_info,tilemap_scan_rows,8,8,32,32 );
 	tilemap_set_scroll_cols(bg_tilemap,32);
 
-	paletteram = auto_alloc_array(machine, UINT8, 0x200);
-	paletteram_2 = auto_alloc_array(machine, UINT8, 0x200);
+	paletteram = auto_malloc(0x200);
+	paletteram_2 = auto_malloc(0x200);
 }
 
 WRITE8_HANDLER( flstory_videoram_w )
@@ -75,9 +74,9 @@ WRITE8_HANDLER( flstory_videoram_w )
 WRITE8_HANDLER( flstory_palette_w )
 {
 	if (offset & 0x100)
-		paletteram_xxxxBBBBGGGGRRRR_split2_w(space, (offset & 0xff) + (palette_bank << 8),data);
+		paletteram_xxxxBBBBGGGGRRRR_split2_w(machine, (offset & 0xff) + (palette_bank << 8),data);
 	else
-		paletteram_xxxxBBBBGGGGRRRR_split1_w(space, (offset & 0xff) + (palette_bank << 8),data);
+		paletteram_xxxxBBBBGGGGRRRR_split1_w(machine, (offset & 0xff) + (palette_bank << 8),data);
 }
 
 READ8_HANDLER( flstory_palette_r )
@@ -102,9 +101,9 @@ WRITE8_HANDLER( flstory_gfxctrl_w )
 	}
 	palette_bank = (data & 0x20) >> 5;
 
-	flip_screen_set(space->machine, flipscreen);
+	flip_screen_set(flipscreen);
 
-//popmessage("%04x: gfxctrl = %02x\n",cpu_get_pc(space->cpu),data);
+//popmessage("%04x: gfxctrl = %02x\n",activecpu_get_pc(),data);
 
 }
 
@@ -124,10 +123,10 @@ WRITE8_HANDLER( victnine_gfxctrl_w )
 	if (data & 0x04)
 	{
 		flipscreen = (data & 0x01);
-		flip_screen_set(space->machine, flipscreen);
+		flip_screen_set(flipscreen);
 	}
 
-//popmessage("%04x: gfxctrl = %02x\n",cpu_get_pc(space->cpu),data);
+//popmessage("%04x: gfxctrl = %02x\n",activecpu_get_pc(),data);
 
 }
 
@@ -166,18 +165,20 @@ static void flstory_draw_sprites(running_machine *machine, bitmap_t *bitmap, con
 			flipx = ((spriteram[offs+1]&0x40)>>6)^flipscreen;
 			flipy = ((spriteram[offs+1]&0x80)>>7)^flipscreen;
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 					code,
 					spriteram[offs+1] & 0x0f,
 					flipx,flipy,
-					sx,sy,15);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,15);
 			/* wrap around */
 			if (sx > 240)
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 						code,
 						spriteram[offs+1] & 0x0f,
 						flipx,flipy,
-						sx-256,sy,15);
+						sx-256,sy,
+						cliprect,TRANSPARENCY_PEN,15);
 		}
 	}
 }
@@ -221,18 +222,20 @@ static void victnine_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 			flipx = ((spriteram[offs+1]&0x40)>>6)^flipscreen;
 			flipy = ((spriteram[offs+1]&0x80)>>7)^flipscreen;
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 					code,
 					spriteram[offs+1] & 0x0f,
 					flipx,flipy,
-					sx,sy,15);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,15);
 			/* wrap around */
 			if (sx > 240)
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 						code,
 						spriteram[offs+1] & 0x0f,
 						flipx,flipy,
-						sx-256,sy,15);
+						sx-256,sy,
+						cliprect,TRANSPARENCY_PEN,15);
 		}
 	}
 }

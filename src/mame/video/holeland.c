@@ -23,10 +23,10 @@ static TILE_GET_INFO( holeland_get_tile_info )
 	int attr = colorram[tile_index];
 	int tile_number = videoram[tile_index] | ((attr & 0x03) << 8);
 
-/*if (input_code_pressed(machine, KEYCODE_Q) && (attr & 0x10)) tile_number = rand(); */
-/*if (input_code_pressed(machine, KEYCODE_W) && (attr & 0x20)) tile_number = rand(); */
-/*if (input_code_pressed(machine, KEYCODE_E) && (attr & 0x40)) tile_number = rand(); */
-/*if (input_code_pressed(machine, KEYCODE_R) && (attr & 0x80)) tile_number = rand(); */
+/*if (input_code_pressed(KEYCODE_Q) && (attr & 0x10)) tile_number = rand(); */
+/*if (input_code_pressed(KEYCODE_W) && (attr & 0x20)) tile_number = rand(); */
+/*if (input_code_pressed(KEYCODE_E) && (attr & 0x40)) tile_number = rand(); */
+/*if (input_code_pressed(KEYCODE_R) && (attr & 0x80)) tile_number = rand(); */
 	SET_TILE_INFO(
 			0,
 			tile_number,
@@ -56,7 +56,7 @@ static TILE_GET_INFO( crzrally_get_tile_info )
 
 VIDEO_START( holeland )
 {
-	bg_tilemap = tilemap_create(machine, holeland_get_tile_info,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap = tilemap_create(holeland_get_tile_info,tilemap_scan_rows,16,16,32,32);
 
 	tilemap_set_transmask(bg_tilemap,0,0xff,0x00); /* split type 0 is totally transparent in front half */
 	tilemap_set_transmask(bg_tilemap,1,0x01,0xfe); /* split type 1 has pen 0? transparent in front half */
@@ -64,7 +64,7 @@ VIDEO_START( holeland )
 
 VIDEO_START( crzrally )
 {
-	bg_tilemap = tilemap_create(machine, crzrally_get_tile_info,tilemap_scan_cols,8,8,32,32);
+	bg_tilemap = tilemap_create(crzrally_get_tile_info,tilemap_scan_cols,8,8,32,32);
 }
 
 WRITE8_HANDLER( holeland_videoram_w )
@@ -86,7 +86,7 @@ WRITE8_HANDLER( holeland_pal_offs_w )
 	{
 		po[offset] = data & 1;
 		palette_offset = (po[0] + (po[1] << 1)) << 4;
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -97,8 +97,8 @@ WRITE8_HANDLER( holeland_scroll_w )
 
 WRITE8_HANDLER( holeland_flipscreen_w )
 {
-	if (offset) flip_screen_y_set(space->machine, data);
-	else        flip_screen_x_set(space->machine, data);
+	if (offset) flip_screen_y_set(data);
+	else        flip_screen_x_set(data);
 }
 
 
@@ -120,23 +120,24 @@ static void holeland_draw_sprites(running_machine *machine, bitmap_t *bitmap,con
 		flipx = spriteram[offs+3] & 0x04;
 		flipy = spriteram[offs+3] & 0x08;
 
-		if (flip_screen_x_get(machine))
+		if (flip_screen_x_get())
 		{
 			flipx = !flipx;
 			sx = 240 - sx;
 		}
 
-		if (flip_screen_y_get(machine))
+		if (flip_screen_y_get())
 		{
 			flipy = !flipy;
 			sy = 240 - sy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
-				2*sx,2*sy,0);
+				2*sx,2*sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -157,23 +158,24 @@ static void crzrally_draw_sprites(running_machine *machine, bitmap_t *bitmap,con
 		flipx = spriteram[offs+3] & 0x04;
 		flipy = spriteram[offs+3] & 0x08;
 
-		if (flip_screen_x_get(machine))
+		if (flip_screen_x_get())
 		{
 			flipx = !flipx;
 			sx = 240 - sx;
 		}
 
-		if (flip_screen_y_get(machine))
+		if (flip_screen_y_get())
 		{
 			flipy = !flipy;
 			sy = 240 - sy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 

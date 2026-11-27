@@ -16,6 +16,7 @@
 #include "sidvoice.h"
 #include "sidenvel.h"
 #include "sid.h"
+#include "deprecat.h"
 
 static float *filterTable;
 static float *bandPassParam;
@@ -30,7 +31,7 @@ static UINT16 mix16mono[256*maxLogicalVoices];
 static UINT16 zero16bit=0;  /* either signed or unsigned */
 //UINT32 splitBufferLen;
 
-static void MixerInit(int threeVoiceAmplify)
+void MixerInit(int threeVoiceAmplify)
 {
 	long si;
 	UINT16 ui;
@@ -149,9 +150,8 @@ int sidEmuReset(SID6581 *This)
 }
 
 
-static void filterTableInit(running_machine *machine)
+void filterTableInit(void)
 {
-	int sample_rate = machine->sample_rate;
 	UINT16 uk;
 	/* Parameter calculation has not been moved to a separate function */
 	/* by purpose. */
@@ -166,14 +166,14 @@ static void filterTableInit(running_machine *machine)
 	float resDyMin;
 	float resDy;
 
-	filterTable = auto_alloc_array(machine, float, 0x800);
-	bandPassParam = auto_alloc_array(machine, float, 0x800);
+	filterTable = auto_malloc(sizeof(*filterTable) * 0x800);
+	bandPassParam = auto_malloc(sizeof(*bandPassParam) * 0x800);
 
 	uk = 0;
 	for ( rk = 0; rk < 0x800; rk++ )
 	{
 		filterTable[uk] = (((exp(rk/0x800*log(400.0))/60.0)+0.05)
-			*filterRefFreq) / sample_rate;
+			*filterRefFreq) / Machine->sample_rate;
 		if ( filterTable[uk] < yMin )
 			filterTable[uk] = yMin;
 		if ( filterTable[uk] > yMax )
@@ -190,7 +190,7 @@ static void filterTableInit(running_machine *machine)
 	/* Some C++ compilers still have non-local scope! */
 	for ( rk2 = 0; rk2 < 0x800; rk2++ )
 	{
-		bandPassParam[uk] = (yTmp*filterRefFreq) / sample_rate;
+		bandPassParam[uk] = (yTmp*filterRefFreq) / Machine->sample_rate;
 		yTmp += yAdd;
 		uk++;
 	}
@@ -233,8 +233,8 @@ void sid6581_init (SID6581 *This)
 
 	This->filter.Enabled = TRUE;
 
-	sidInitMixerEngine(This->device->machine);
-	filterTableInit(This->device->machine);
+	sidInitMixerEngine();
+	filterTableInit();
 
 	sidInitWaveformTables(This->type);
 
@@ -323,7 +323,7 @@ void sid6581_port_w (SID6581 *This, int offset, int data)
 	}
 }
 
-int sid6581_port_r (running_machine *machine, SID6581 *This, int offset)
+int sid6581_port_r (SID6581 *This, int offset)
 {
     int data;
 /* SIDPLAY reads last written at a sid address value */
@@ -337,13 +337,13 @@ int sid6581_port_r (running_machine *machine, SID6581 *This, int offset)
 	break;
     case 0x19:						   /* paddle 1 */
 	if (This->ad_read != NULL)
-	    data=This->ad_read (This->device, 0);
+	    data=This->ad_read (0);
 	else
 	    data=0;
 	break;
     case 0x1a:						   /* paddle 2 */
 	if (This->ad_read != NULL)
-	    data=This->ad_read (This->device, 1);
+	    data=This->ad_read (1);
 	else
 	    data=0;
 	break;

@@ -1,5 +1,5 @@
 #
-# SDLMAME 0.134u4
+# SDLMAME 0.125
 # by Olivier Galibert and R. Belmont
 # Additional code by Sven Gothel, couriersud, and Vas Crabb.
 #
@@ -10,22 +10,31 @@
 #       simply a demonstration that SDLMAME works well with that OS.
 #
 
-Changes from 0.134u3
+Changes from 0.124u5
 ====================
-1) Up to date with baseline 0.134u4 (RB)
-2) More cleanups to the SDL layer (Couriersud)
+1) Up to date with baseline 0.125 (RB)
 
 
-For PowerPC Macs and the PS3, you must set "BIGENDIAN=1".
-
-For 64-bit processors and OSes you must set "PTR64=1".
+WARNING: build instructions are now different from prior to 0.121u3!
+For PowerPC Macs and the PS3, you now must set "BIGENDIAN=1" instead of picking a specific CPU.
 
 NOTE: The makefile should be fully SMP safe, so use make -j3 for dual-core 
 and -j5 for quad-core to build MAME at speeds never before achieved.
 
 Known problems: 
 
-* On Mac OS X you must use SDL 1.2.13 or later to avoid crash problems.
+* Fedora 8 ships with a defective setup for SDL audio.  This causes no sound in SDLMAME
+  and a lockup on exit.  To work around this, update your SDL and SDL-devel packages to 
+  version 1.2.12-5.fc8 or later ("sudo yum update SDL SDL-devel" should do the trick).
+  
+  If you are unable to access/download Fedora updates, set the SDL_AUDIODRIVER environment 
+  variable to esd, like this:
+
+  bash (default): export SDL_AUDIODRIVER esd
+  csh/tcsh: setenv SDL_AUDIODRIVER esd
+
+* SDL 1.2.12 on Mac OS X appears to have a crash problem associated with keyboard input.
+  This has been fixed for 1.2.13 and later, so upgrade and this will go away.
 
 * Do not use -mt (multithreading) on Mac OS X at this time.  This affects only
   offloading the final blit - you will still get the full benefit of multiple
@@ -37,7 +46,7 @@ Macs and the Playstation 3.  In the case of Neo-Geo games, when the real
 parent set doesn't work often some clone/bootleg sets will.  For instance 
 kof2003 is broken right now, but the 4 bootleg/clone sets all run fine.  
 Ironically MAME's PowerPC core is not big-endian safe so PPC-based arcade 
-games won't emulate properly on systems with a PPC CPU.			3
+games won't emulate properly on systems with a PPC CPU.
 
 * Neither scale2x nor -prescale are supported for games with video overlays
 (currently  Dragon's Lair and the American Laser Games games, none of which 
@@ -52,26 +61,26 @@ But feel free to customize.
 
 Requirements
 ============
-GCC: 4.0 or later (4.1.2 or later is recommended).  Older or newer 
+GCC: 3.4.x, 4.0.x, or 4.1.x (3.4.5 and 4.1.2 are recommended).  Older or newer 
 versions may expose you to compile problems.
-SDL: 1.2.13 or later.  You can get away with versions as old as 1.2.10 on
-Linux/Unix, but I don't recommend it.
+SDL: 1.2.10 or later on Unix and Mac, 1.2.11 or later on Win32.
 
 
 Build instructions
 ==================
 
 Linux: make sure you have SDL and it's development packages installed via 
-apt-get, yum, emerge, or whatever your distro of choice uses.  If you're 
-not sure, consult the distro cookbook at:
+apt-get, yum, emerge, or whatever your distro of choice uses. On Fedora 4 or 
+later, 'yum install SDL SDL-devel' will get you going assuming you already 
+have GCC. If you already can compile XMAME/XMESS with the SDL target you're 
+good to go. Just edit the makefile, change the options as necessary, and 
+type 'make'.
 
-http://www.bannister.org/forums/ubbthreads.php?ubb=showflat&Number=35138
-
-
-For native 64-bit x86-64, you should build with PTR64=1.
+For native 64-bit x86-64, you should build with PTR64=1 (or uncomment it 
+in the makefile).
 
 For Linux/PPC (including the PlayStation 3) you should build with 
-BIGENDIAN=1.
+BIGENDIAN=1 (or uncomment it in the makefile).
 
 NOTE: you will now need OpenGL headers and libraries as well.  If you're 
 running either ATI or NVIDIA's binary-only drivers you've definitely got them.
@@ -174,7 +183,7 @@ at some point as well.
 
 If your video card doesn't support OpenGL you can still get hardware scaling with -yuvmode:
 
--scalemode: "none" (default) no yuv overlay, current "SOFT" rendering, "yuy2": yuy2 overlay, "yuy2x2": yuy2 
+-yuvmode: "none" (default) no yuv overlay, current "SOFT" rendering, "yuy2": yuy2 overlay, "yuy2x2": yuy2 
 overlay using x2 prescaling, "yv12": yv12 overlay, "yv12x2": yv12 overlay using x2 prescaling.
 
 When this is enabled, you'll see a status printout "YUV Acceleration:" - if it's "Hardware" you're getting
@@ -233,18 +242,3 @@ OpenGL switches (no effect for -video soft):
 
 -gl_glsl_vid_attr (set to 1 to have the video card handle brightness/contrast/gamma - can be a good 
  performance boost on some games)
-
- Joystick switches (Use mame -v to see which joysticks are recognized)
- 
- -joy_idx1	<Joystick name>
- ....
- -joy_idx8  <Joystick name>
- 
- Default is auto. With these options you can assign a joystick to a 
- specific index in mame. Even if the kernel will list the joysticks
- in a different order on the next boot, mame will still see the joystick
- as e.g. "Joystick 2".
- 
- Similar options "-mouse_idx[1-8]" and "-keyboard_idx[1-8]" are supported 
- for SDL1.3 builds.
- 

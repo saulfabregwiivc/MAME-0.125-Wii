@@ -9,6 +9,8 @@ static tilemap *bg_tilemap;
 
 static int charbank,charpalette,video_enable;
 static UINT16 *zoomdata;
+static int dirtygfx;
+static UINT8 *dirtychar;
 
 #define TOTAL_CHARS 0x400
 
@@ -50,15 +52,18 @@ static void zoom_callback(int *code,int *color,int *flags)
 
 VIDEO_START( tail2nos )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,64,32);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,64,32);
 
-	K051316_vh_start_0(machine,"gfx3",-4,TRUE,0,zoom_callback);
+	K051316_vh_start_0(machine,REGION_GFX3,-4,TRUE,0,zoom_callback);
+
+	dirtychar = auto_malloc(TOTAL_CHARS);
+	memset(dirtychar,1,TOTAL_CHARS);
 
 	tilemap_set_transparent_pen(bg_tilemap,15);
 
 	K051316_wraparound_enable(0,1);
 	K051316_set_offset(0,-89,-14);
-	zoomdata = (UINT16 *)memory_region(machine, "gfx3");
+	zoomdata = (UINT16 *)memory_region(REGION_GFX3);
 }
 
 
@@ -85,7 +90,10 @@ WRITE16_HANDLER( tail2nos_zoomdata_w )
 	int oldword = zoomdata[offset];
 	COMBINE_DATA(&zoomdata[offset]);
 	if (oldword != zoomdata[offset])
-		gfx_element_mark_dirty(space->machine->gfx[2], offset / 64);
+	{
+		dirtygfx = 1;
+		dirtychar[offset / 64] = 1;
+	}
 }
 
 WRITE16_HANDLER( tail2nos_gfxbank_w )
@@ -145,17 +153,36 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		flipx = spriteram16[offs + 2] & 0x1000;
 		flipy = spriteram16[offs + 2] & 0x0800;
 
-		drawgfx_transpen(bitmap,/* placement relative to zoom layer verified on the real thing */
-				cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				40 + color,
 				flipx,flipy,
-				sx+3,sy+1,15);
+				sx+3,sy+1,	/* placement relative to zoom layer verified on the real thing */
+				cliprect,TRANSPARENCY_PEN,15);
 	}
 }
 
 VIDEO_UPDATE( tail2nos )
 {
+	if (dirtygfx)
+	{
+		int i;
+
+		dirtygfx = 0;
+
+		for (i = 0;i < TOTAL_CHARS;i++)
+		{
+			if (dirtychar[i])
+			{
+				dirtychar[i] = 0;
+				decodechar(screen->machine->gfx[2],i,(UINT8 *)zoomdata);
+			}
+		}
+
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
+	}
+
+
 	if (video_enable)
 	{
 		K051316_zoom_draw_0(bitmap,cliprect,0,0);
@@ -163,6 +190,6 @@ VIDEO_UPDATE( tail2nos )
 		tilemap_draw(bitmap,cliprect,bg_tilemap,0,0);
 	}
 	else
-		bitmap_fill(bitmap,cliprect,0);
+		fillbitmap(bitmap,0,cliprect);
 	return 0;
 }

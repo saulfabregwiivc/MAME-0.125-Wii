@@ -101,7 +101,7 @@ PALETTE_INIT( gyruss )
 
 WRITE8_HANDLER( gyruss_spriteram_w )
 {
-	video_screen_update_now(space->machine->primary_screen);
+	video_screen_update_now(machine->primary_screen);
 	gyruss_spriteram[offset] = data;
 }
 
@@ -120,7 +120,7 @@ static TILE_GET_INFO( gyruss_get_tile_info )
 
 VIDEO_START( gyruss )
 {
-	gyruss_tilemap = tilemap_create(machine, gyruss_get_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	gyruss_tilemap = tilemap_create(gyruss_get_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 	tilemap_set_transmask(gyruss_tilemap, 0, 0x00, 0);	/* opaque */
 	tilemap_set_transmask(gyruss_tilemap, 1, 0x0f, 0);  /* transparent */
 }
@@ -130,11 +130,11 @@ VIDEO_START( gyruss )
 READ8_HANDLER( gyruss_scanline_r )
 {
 	/* reads 1V - 128V */
-	return video_screen_get_vpos(space->machine->primary_screen);
+	return video_screen_get_vpos(machine->primary_screen);
 }
 
 
-static void draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, gfx_element **gfx)
+static void draw_sprites(gfx_element **gfx, bitmap_t *bitmap, const rectangle *cliprect)
 {
 	int offs;
 
@@ -149,7 +149,7 @@ static void draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, gfx_elemen
 		int flip_x = ~gyruss_spriteram[offs + 2] & 0x40;
 		int flip_y =  gyruss_spriteram[offs + 2] & 0x80;
 
-		drawgfx_transpen(bitmap, cliprect, gfx[gfx_bank], code, color, flip_x, flip_y, x, y, 0);
+		drawgfx(bitmap, gfx[gfx_bank], code, color, flip_x, flip_y, x, y, cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
@@ -158,12 +158,12 @@ VIDEO_UPDATE( gyruss )
 {
 	if (cliprect->min_y == video_screen_get_visible_area(screen)->min_y)
 	{
-		tilemap_mark_all_tiles_dirty_all(screen->machine);
-		tilemap_set_flip_all(screen->machine, (*gyruss_flipscreen & 0x01) ? (TILEMAP_FLIPX | TILEMAP_FLIPY) : 0);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
+		tilemap_set_flip(ALL_TILEMAPS, (*gyruss_flipscreen & 0x01) ? (TILEMAP_FLIPX | TILEMAP_FLIPY) : 0);
 	}
 
 	tilemap_draw(bitmap, cliprect, gyruss_tilemap, TILEMAP_DRAW_OPAQUE, 0);
-	draw_sprites(bitmap, cliprect, screen->machine->gfx);
+	draw_sprites(screen->machine->gfx, bitmap, cliprect);
 	tilemap_draw(bitmap, cliprect, gyruss_tilemap, 0, 0);
 
 	return 0;

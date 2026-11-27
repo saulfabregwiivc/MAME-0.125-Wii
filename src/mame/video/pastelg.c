@@ -7,6 +7,7 @@
 ******************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "nb1413m3.h"
 
 
@@ -23,8 +24,8 @@ static UINT8 *pastelg_videoram;
 static UINT8 *pastelg_clut;
 
 
-static void pastelg_vramflip(running_machine *machine);
-static void pastelg_gfxdraw(running_machine *machine);
+static void pastelg_vramflip(void);
+static void pastelg_gfxdraw(void);
 
 
 /******************************************************************************
@@ -84,38 +85,29 @@ WRITE8_HANDLER( pastelg_blitter_w )
 		case 4: blitter_sizex = data; break;
 		case 5: blitter_sizey = data;
 				/* writing here also starts the blit */
-				pastelg_gfxdraw(space->machine);
+				pastelg_gfxdraw();
 				break;
 		case 6:	blitter_direction_x = (data & 0x01) ? 1 : 0;
 				blitter_direction_y = (data & 0x02) ? 1 : 0;
 				pastelg_flipscreen = (data & 0x04) ? 0 : 1;
 				pastelg_dispflag = (data & 0x08) ? 0 : 1;
-				pastelg_vramflip(space->machine);
+				pastelg_vramflip();
 				break;
 	}
 }
 
-
-WRITE8_HANDLER( threeds_romsel_w )
-{
-	if (data&0xfc) printf("%02x\n",data);
-	pastelg_gfxrom = (data & 0x3);
-}
-
-
 WRITE8_HANDLER( pastelg_romsel_w )
 {
-	int gfxlen = memory_region_length(space->machine, "gfx1");
 	pastelg_gfxrom = ((data & 0xc0) >> 6);
 	pastelg_palbank = ((data & 0x10) >> 4);
-	nb1413m3_sndrombank1_w(space, 0, data);
+	nb1413m3_sndrombank1_w(machine, 0, data);
 
-	if ((pastelg_gfxrom << 16) > (gfxlen - 1))
+	if ((pastelg_gfxrom << 16) > (memory_region_length(REGION_GFX1) - 1))
 	{
 #ifdef MAME_DEBUG
 		popmessage("GFXROM BANK OVER!!");
 #endif
-		pastelg_gfxrom &= (gfxlen / 0x20000 - 1);
+		pastelg_gfxrom &= (memory_region_length(REGION_GFX1) / 0x20000 - 1);
 	}
 }
 
@@ -123,13 +115,13 @@ WRITE8_HANDLER( pastelg_romsel_w )
 
 
 ******************************************************************************/
-static void pastelg_vramflip(running_machine *machine)
+static void pastelg_vramflip(void)
 {
 	static int pastelg_flipscreen_old = 0;
 	int x, y;
 	UINT8 color1, color2;
-	int width = video_screen_get_width(machine->primary_screen);
-	int height = video_screen_get_height(machine->primary_screen);
+	int width = video_screen_get_width(Machine->primary_screen);
+	int height = video_screen_get_height(Machine->primary_screen);
 
 	if (pastelg_flipscreen == pastelg_flipscreen_old) return;
 
@@ -152,20 +144,19 @@ static TIMER_CALLBACK( blitter_timer_callback )
 	nb1413m3_busyflag = 1;
 }
 
-static void pastelg_gfxdraw(running_machine *machine)
+static void pastelg_gfxdraw(void)
 {
-	UINT8 *GFX = memory_region(machine, "gfx1");
-	int width = video_screen_get_width(machine->primary_screen);
+	UINT8 *GFX = memory_region(REGION_GFX1);
+	int width = video_screen_get_width(Machine->primary_screen);
 
 	int x, y;
 	int dx, dy;
 	int startx, starty;
 	int sizex, sizey;
-	int incx, incy;
+	int skipx, skipy;
 	int ctrx, ctry;
 	int readflag;
-	int gfxaddr, gfxlen;
-	int count;
+	int gfxaddr;
 	UINT8 color;
 
 	nb1413m3_busyctr = 0;
@@ -173,48 +164,37 @@ static void pastelg_gfxdraw(running_machine *machine)
 	startx = blitter_destx + blitter_sizex;
 	starty = blitter_desty + blitter_sizey;
 
-
 	if (blitter_direction_x)
 	{
-		if (blitter_sizex&0x80) sizex = 0xff-blitter_sizex;
-		else sizex=blitter_sizex;
-		incx = 1;
+		sizex = blitter_sizex ^ 0xff;
+		skipx = 1;
 	}
 	else
 	{
 		sizex = blitter_sizex;
-		incx = -1;
+		skipx = -1;
 	}
 
 	if (blitter_direction_y)
 	{
-		if (blitter_sizey&0x80) sizey = 0xff-blitter_sizey;
-		else sizey=blitter_sizey;
-		incy = 1;
+		sizey = blitter_sizey ^ 0xff;
+		skipy = 1;
 	}
 	else
 	{
 		sizey = blitter_sizey;
-		incy = -1;
+		skipy = -1;
 	}
 
-	gfxlen = memory_region_length(machine, "gfx1");
 	gfxaddr = (pastelg_gfxrom << 16) + blitter_src_addr;
 
 	readflag = 0;
 
-	count = 0;
-	y = starty;
-
-	for (ctry = sizey; ctry >= 0; ctry--)
+	for (y = starty, ctry = sizey; ctry >= 0; y += skipy, ctry--)
 	{
-		x = startx;
-
-		for (ctrx = sizex; ctrx >= 0; ctrx--)
+		for (x = startx, ctrx = sizex; ctrx >= 0; x += skipx, ctrx--)
 		{
-			gfxaddr = (pastelg_gfxrom << 16) + ((blitter_src_addr + count));
-
-			if ((gfxaddr > (gfxlen - 1)))
+			if ((gfxaddr > (memory_region_length(REGION_GFX1) - 1)))
 			{
 #ifdef MAME_DEBUG
 				popmessage("GFXROM ADDRESS OVER!!");
@@ -242,7 +222,7 @@ static void pastelg_gfxdraw(running_machine *machine)
 			{
 				// 2nd, 4th, 6th, ... read
 				color = (color & 0xf0) >> 4;
-				count++;
+				gfxaddr++;
 			}
 
 			readflag ^= 1;
@@ -262,14 +242,11 @@ static void pastelg_gfxdraw(running_machine *machine)
 			}
 
 			nb1413m3_busyctr++;
-			x += incx;
 		}
-
-		y += incy;
 	}
 
 	nb1413m3_busyflag = 0;
-	timer_set(machine, attotime_mul(ATTOTIME_IN_HZ(400000), nb1413m3_busyctr), NULL, 0, blitter_timer_callback);
+	timer_set(attotime_mul(ATTOTIME_IN_HZ(400000), nb1413m3_busyctr), NULL, 0, blitter_timer_callback);
 }
 
 /******************************************************************************
@@ -281,8 +258,9 @@ VIDEO_START( pastelg )
 	int width = video_screen_get_width(machine->primary_screen);
 	int height = video_screen_get_height(machine->primary_screen);
 
-	pastelg_videoram = auto_alloc_array_clear(machine, UINT8, width * height);
-	pastelg_clut = auto_alloc_array(machine, UINT8, 0x10);
+	pastelg_videoram = auto_malloc(width * height * sizeof(UINT8));
+	pastelg_clut = auto_malloc(0x10 * sizeof(UINT8));
+	memset(pastelg_videoram, 0x00, (width * height * sizeof(UINT8)));
 }
 
 /******************************************************************************
@@ -302,7 +280,7 @@ VIDEO_UPDATE( pastelg )
 				*BITMAP_ADDR16(bitmap, y, x) = pastelg_videoram[(y * width) + x];
 	}
 	else
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 
 	return 0;
 }

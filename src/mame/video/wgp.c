@@ -49,13 +49,13 @@ static TILE_GET_INFO( get_piv2_tile_info )
 
 static void wgp_core_vh_start(running_machine *machine, int x_offs,int y_offs,int piv_xoffs,int piv_yoffs)
 {
-	wgp_piv_tilemap[0] = tilemap_create(machine, get_piv0_tile_info,tilemap_scan_rows,16,16,64,64);
-	wgp_piv_tilemap[1] = tilemap_create(machine, get_piv1_tile_info,tilemap_scan_rows,16,16,64,64);
-	wgp_piv_tilemap[2] = tilemap_create(machine, get_piv2_tile_info,tilemap_scan_rows,16,16,64,64);
+	wgp_piv_tilemap[0] = tilemap_create(get_piv0_tile_info,tilemap_scan_rows,16,16,64,64);
+	wgp_piv_tilemap[1] = tilemap_create(get_piv1_tile_info,tilemap_scan_rows,16,16,64,64);
+	wgp_piv_tilemap[2] = tilemap_create(get_piv2_tile_info,tilemap_scan_rows,16,16,64,64);
 
 	TC0100SCN_vh_start(machine,1,TC0100SCN_GFX_NUM,x_offs,y_offs,0,0,0,0,0);
 
-	if (TC0110PCR_mask(machine) & 1)
+	if (has_TC0110PCR())
 		TC0110PCR_vh_start(machine);
 
 	wgp_piv_xoffs = piv_xoffs;
@@ -435,13 +435,14 @@ if (((spriteram16[i + 4]!=0xf800) && (spriteram16[i + 4]!=0xfff6))
 					zx = x + (((k+1)*zoomx)/2) - curx;
 					zy = y + (((j+1)*zoomy)/2) - cury;
 
-					pdrawgfxzoom_transpen(bitmap, cliprect,machine->gfx[0],
+					pdrawgfxzoom(bitmap, machine->gfx[0],
 							code,
 							col,
 							flipx, flipy,
 							curx,cury,
+							cliprect,TRANSPARENCY_PEN,0,
 							zx << 12, zy << 12,
-							machine->priority_bitmap,primasks[((priority >> 1) &1)],0);	/* maybe >> 2 or 0...? */
+							primasks[((priority >> 1) &1)]);	/* maybe >> 2 or 0...? */
 				}
 			}
 			else
@@ -466,13 +467,14 @@ if (((spriteram16[i + 4]!=0xf800) && (spriteram16[i + 4]!=0xfff6))
 					zx = x + (((k+1)*zoomx)/4) - curx;
 					zy = y + (((j+1)*zoomy)/4) - cury;
 
-					pdrawgfxzoom_transpen(bitmap, cliprect,machine->gfx[0],
+					pdrawgfxzoom(bitmap, machine->gfx[0],
 							code,
 							col,
 							flipx, flipy,
 							curx,cury,
+							cliprect,TRANSPARENCY_PEN,0,
 							zx << 12, zy << 12,
-							machine->priority_bitmap,primasks[((priority >> 1) &1)],0);	/* maybe >> 2 or 0...? */
+							primasks[((priority >> 1) &1)]);	/* maybe >> 2 or 0...? */
 				}
 			}
 		}
@@ -495,10 +497,10 @@ if (((spriteram16[i + 4]!=0xf800) && (spriteram16[i + 4]!=0xfff6))
 
 INLINE void bryan2_drawscanline(
 		bitmap_t *bitmap,int x,int y,int length,
-		const UINT16 *src,int transparent,UINT32 orient,bitmap_t *priority,int pri)
+		const UINT16 *src,int transparent,UINT32 orient,int pri)
 {
 	UINT16 *dsti = BITMAP_ADDR16(bitmap, y, x);
-	UINT8 *dstp = BITMAP_ADDR8(priority, y, x);
+	UINT8 *dstp = BITMAP_ADDR8(priority_bitmap, y, x);
 
 	if (transparent) {
 		while (length--) {
@@ -520,7 +522,7 @@ INLINE void bryan2_drawscanline(
 
 
 
-static void wgp_piv_layer_draw(running_machine *machine,bitmap_t *bitmap,const rectangle *cliprect,int layer,int flags,UINT32 priority)
+static void wgp_piv_layer_draw(bitmap_t *bitmap,const rectangle *cliprect,int layer,int flags,UINT32 priority)
 {
 	bitmap_t *srcbitmap = tilemap_get_pixmap(wgp_piv_tilemap[layer]);
 	bitmap_t *flagsbitmap = tilemap_get_flagsmap(wgp_piv_tilemap[layer]);
@@ -628,7 +630,10 @@ static void wgp_piv_layer_draw(running_machine *machine,bitmap_t *bitmap,const r
 			}
 		}
 
-		bryan2_drawscanline(bitmap,0,y,screen_width,scanline,(flags & TILEMAP_DRAW_OPAQUE)?0:1,ROT0,machine->priority_bitmap,priority);
+		if (flags & TILEMAP_DRAW_OPAQUE)
+			bryan2_drawscanline(bitmap,0,y,screen_width,scanline,0,ROT0,priority);
+		else
+			bryan2_drawscanline(bitmap,0,y,screen_width,scanline,1,ROT0,priority);
 
 		y_index += zoomy;
 		if (!machine_flip) y++; else y--;
@@ -653,25 +658,25 @@ VIDEO_UPDATE( wgp )
 #endif
 
 #ifdef MAME_DEBUG
-	if (input_code_pressed_once (screen->machine, KEYCODE_V))
+	if (input_code_pressed_once (KEYCODE_V))
 	{
 		dislayer[0] ^= 1;
 		popmessage("piv0: %01x",dislayer[0]);
 	}
 
-	if (input_code_pressed_once (screen->machine, KEYCODE_B))
+	if (input_code_pressed_once (KEYCODE_B))
 	{
 		dislayer[1] ^= 1;
 		popmessage("piv1: %01x",dislayer[1]);
 	}
 
-	if (input_code_pressed_once (screen->machine, KEYCODE_N))
+	if (input_code_pressed_once (KEYCODE_N))
 	{
 		dislayer[2] ^= 1;
 		popmessage("piv2: %01x",dislayer[2]);
 	}
 
-	if (input_code_pressed_once (screen->machine, KEYCODE_M))
+	if (input_code_pressed_once (KEYCODE_M))
 	{
 		dislayer[3] ^= 1;
 		popmessage("TC0100SCN top bg layer: %01x",dislayer[3]);
@@ -686,7 +691,7 @@ VIDEO_UPDATE( wgp )
 
 	TC0100SCN_tilemap_update(screen->machine);
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	layer[0] = 0;
 	layer[1] = 1;
@@ -703,17 +708,17 @@ VIDEO_UPDATE( wgp )
 #ifdef MAME_DEBUG
 	if (dislayer[layer[0]]==0)
 #endif
-	wgp_piv_layer_draw(screen->machine,bitmap,cliprect,layer[0],TILEMAP_DRAW_OPAQUE,1);
+	wgp_piv_layer_draw(bitmap,cliprect,layer[0],TILEMAP_DRAW_OPAQUE,1);
 
 #ifdef MAME_DEBUG
 	if (dislayer[layer[1]]==0)
 #endif
-	wgp_piv_layer_draw(screen->machine,bitmap,cliprect,layer[1],0,2);
+	wgp_piv_layer_draw(bitmap,cliprect,layer[1],0,2);
 
 #ifdef MAME_DEBUG
 	if (dislayer[layer[2]]==0)
 #endif
-	wgp_piv_layer_draw(screen->machine,bitmap,cliprect,layer[2],0,4);
+	wgp_piv_layer_draw(bitmap,cliprect,layer[2],0,4);
 
 	draw_sprites(screen->machine, bitmap,cliprect,16);
 

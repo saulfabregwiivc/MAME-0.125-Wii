@@ -19,11 +19,8 @@
  *   - This entire notice must remain in the source code.
  *
  *****************************************************************************/
-
-#pragma once
-
-#ifndef __SC61860_H__
-#define __SC61860_H__
+#ifndef _SC61860_H
+#define _SC61860_H
 
 /*
   official names seam to be
@@ -38,25 +35,24 @@
 
 #include "cpuintrf.h"
 
-typedef struct _sc61860_cpu_core sc61860_cpu_core;
-struct _sc61860_cpu_core
-{
-    int (*reset)(const device_config *device);
-    int (*brk)(const device_config *device);
-    int (*x)(const device_config *device);
-    int (*ina)(const device_config *device);
-    void (*outa)(const device_config *device, int);
-    int (*inb)(const device_config *device);
-    void (*outb)(const device_config *device, int);
-    void (*outc)(const device_config *device, int);
-};
+typedef struct {
+    int (*reset)(void);
+    int (*brk)(void);
+    int (*x)(void);
+    int (*ina)(void);
+    void (*outa)(int);
+    int (*inb)(void);
+    void (*outb)(int);
+    void (*outc)(int);
+} SC61860_CONFIG;
 
-CPU_DISASSEMBLE( sc61860 );
+#ifdef ENABLE_DEBUGGER
+unsigned sc61860_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif /* ENABLE_DEBUGGER */
 
 /* this is though for power on/off of the sharps */
-UINT8 *sc61860_internal_ram(const device_config *device);
+UINT8 *sc61860_internal_ram(void);
 
-CPU_GET_INFO( sc61860 );
-#define CPU_SC61860 CPU_GET_INFO_NAME( sc61860 )
+void sc61860_get_info(UINT32 state, cpuinfo *info);
 
-#endif /* __SC61860_H__ */
+#endif

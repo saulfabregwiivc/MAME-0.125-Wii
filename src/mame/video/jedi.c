@@ -30,11 +30,11 @@
 
 static VIDEO_START( jedi )
 {
-	jedi_state *state = (jedi_state *)machine->driver_data;
+	jedi_state *state = machine->driver_data;
 
 	/* register for saving */
-	state_save_register_global(machine, state->vscroll);
-	state_save_register_global(machine, state->hscroll);
+	state_save_register_global(state->vscroll);
+	state_save_register_global(state->hscroll);
 }
 
 
@@ -110,7 +110,7 @@ static void do_pen_lookup(jedi_state *state, bitmap_t *bitmap, const rectangle *
 
 WRITE8_HANDLER( jedi_vscroll_w )
 {
-	jedi_state *state = (jedi_state *)space->machine->driver_data;
+	jedi_state *state = machine->driver_data;
 
 	state->vscroll = data | (offset << 8);
 }
@@ -118,7 +118,7 @@ WRITE8_HANDLER( jedi_vscroll_w )
 
 WRITE8_HANDLER( jedi_hscroll_w )
 {
-	jedi_state *state = (jedi_state *)space->machine->driver_data;
+	jedi_state *state = machine->driver_data;
 
 	state->hscroll = data | (offset << 8);
 }
@@ -132,15 +132,15 @@ WRITE8_HANDLER( jedi_hscroll_w )
  *
  *************************************/
 
-static void draw_background_and_text(running_machine *machine, jedi_state *state, bitmap_t *bitmap, const rectangle *cliprect)
+static void draw_background_and_text(jedi_state *state, bitmap_t *bitmap, const rectangle *cliprect)
 {
 	int y;
 	int background_line_buffer[0x200];	/* RAM chip at 2A */
 
-	UINT8 *tx_gfx = memory_region(machine, "gfx1");
-	UINT8 *bg_gfx = memory_region(machine, "gfx2");
-	UINT8 *prom1 = &memory_region(machine, "proms")[0x0000 | ((*state->smoothing_table & 0x03) << 8)];
-	UINT8 *prom2 = &memory_region(machine, "proms")[0x0800 | ((*state->smoothing_table & 0x03) << 8)];
+	UINT8 *tx_gfx = memory_region(REGION_GFX1);
+	UINT8 *bg_gfx = memory_region(REGION_GFX2);
+	UINT8 *prom1 = &memory_region(REGION_PROMS)[0x0000 | ((*state->smoothing_table & 0x03) << 8)];
+	UINT8 *prom2 = &memory_region(REGION_PROMS)[0x0800 | ((*state->smoothing_table & 0x03) << 8)];
 	int vscroll = state->vscroll;
 	int hscroll = state->hscroll;
 	int tx_bank = *state->foreground_bank;
@@ -232,11 +232,10 @@ static void draw_background_and_text(running_machine *machine, jedi_state *state
  *
  *************************************/
 
-static void draw_sprites(running_machine *machine, jedi_state *state, bitmap_t *bitmap, const rectangle *cliprect)
+static void draw_sprites(jedi_state *state, bitmap_t *bitmap, const rectangle *cliprect)
 {
 	offs_t offs;
 	UINT8 *spriteram = state->spriteram;
-	UINT8 *gfx3 = memory_region(machine, "gfx3");
 
 	for (offs = 0x00; offs < 0x30; offs++)
 	{
@@ -266,7 +265,7 @@ static void draw_sprites(running_machine *machine, jedi_state *state, bitmap_t *
 		else
 			y_size = 0x10;
 
-		gfx = &gfx3[code << 5];
+		gfx = &memory_region(REGION_GFX3)[code << 5];
 
 		if (flip_y)
 			y = y + y_size - 1;
@@ -329,17 +328,17 @@ static void draw_sprites(running_machine *machine, jedi_state *state, bitmap_t *
 
 static VIDEO_UPDATE( jedi )
 {
-	jedi_state *state = (jedi_state *)screen->machine->driver_data;
+	jedi_state *state = screen->machine->driver_data;
 
 	/* if no video, clear it all to black */
 	if (*state->video_off & 0x01)
-		bitmap_fill(bitmap, cliprect, RGB_BLACK);
+		fillbitmap(bitmap, RGB_BLACK, cliprect);
 	else
 	{
 		/* draw the background/text layers, followed by the sprites
            - it needs to be done in this order*/
-		draw_background_and_text(screen->machine, state, bitmap, cliprect);
-		draw_sprites(screen->machine, state, bitmap, cliprect);
+		draw_background_and_text(state, bitmap, cliprect);
+		draw_sprites(state, bitmap, cliprect);
 		do_pen_lookup(state, bitmap, cliprect);
 	}
 
@@ -357,7 +356,7 @@ static VIDEO_UPDATE( jedi )
 MACHINE_DRIVER_START( jedi_video )
 
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_SIZE(64*8, 262) /* verify vert size */

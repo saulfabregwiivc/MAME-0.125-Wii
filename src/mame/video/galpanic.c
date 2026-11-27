@@ -11,7 +11,7 @@ VIDEO_START( galpanic )
 	tmpbitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	sprites_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	pandora_start(machine,0,0, -16);
+	pandora_start(0,0, -16);
 }
 
 PALETTE_INIT( galpanic )
@@ -44,7 +44,7 @@ WRITE16_HANDLER( galpanic_paletteram_w )
 {
 	data = COMBINE_DATA(&paletteram16[offset]);
 	/* bit 0 seems to be a transparency flag for the front bitmap */
-	palette_set_color_rgb(space->machine,offset,pal5bit(data >> 6),pal5bit(data >> 11),pal5bit(data >> 1));
+	palette_set_color_rgb(machine,offset,pal5bit(data >> 6),pal5bit(data >> 11),pal5bit(data >> 1));
 }
 
 
@@ -76,11 +76,12 @@ static void comad_draw_sprites(running_machine *machine, bitmap_t *bitmap, const
 		sx = (sx&0x1ff) - (sx&0x200);
 		sy = (sy&0x1ff) - (sy&0x200);
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				code,
 				color,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -122,7 +123,7 @@ VIDEO_UPDATE( comad )
 
 //  if(galpanic_clear_sprites)
 	{
-		bitmap_fill(sprites_bitmap,cliprect,0);
+		fillbitmap(sprites_bitmap,0,cliprect);
 		comad_draw_sprites(screen->machine,bitmap,cliprect);
 	}
 //  else

@@ -21,30 +21,30 @@
  *
  *************************************/
 
-typedef struct _t11_state t11_state;
-struct _t11_state
+typedef struct
 {
-	PAIR				ppc;	/* previous program counter */
-    PAIR				reg[8];
-    PAIR				psw;
-    UINT16				initial_pc;
-    UINT8				wait_state;
-    UINT8				irq_state;
-    int					icount;
-	cpu_irq_callback 	irq_callback;
-	const device_config *device;
-	const address_space *program;
-};
+	PAIR	ppc;	/* previous program counter */
+    PAIR	reg[8];
+    PAIR	psw;
+    UINT16	op;
+    UINT16	initial_pc;
+    UINT8	wait_state;
+    UINT8	irq_state;
+    INT32	interrupt_cycles;
+    int		(*irq_callback)(int irqline);
+} t11_Regs;
+
+static t11_Regs t11;
 
 
-INLINE t11_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_T11);
-	return (t11_state *)device->token;
-}
+
+/*************************************
+ *
+ *  Global variables
+ *
+ *************************************/
+
+static int	t11_ICount;
 
 
 
@@ -55,16 +55,17 @@ INLINE t11_state *get_safe_token(const device_config *device)
  *************************************/
 
 /* registers of various sizes */
-#define REGD(x) reg[x].d
-#define REGW(x) reg[x].w.l
-#define REGB(x) reg[x].b.l
+#define REGD(x) t11.reg[x].d
+#define REGW(x) t11.reg[x].w.l
+#define REGB(x) t11.reg[x].b.l
 
 /* PC, SP, and PSW definitions */
-#define SP 		REGW(6)
-#define PC 		REGW(7)
-#define SPD 	REGD(6)
-#define PCD 	REGD(7)
-#define PSW 	psw.b.l
+#define SP REGW(6)
+#define PC REGW(7)
+#define SPD REGD(6)
+#define PCD REGD(7)
+#define PSW t11.psw.b.l
+
 
 
 /*************************************
@@ -73,35 +74,35 @@ INLINE t11_state *get_safe_token(const device_config *device)
  *
  *************************************/
 
-INLINE int ROPCODE(t11_state *cpustate)
+INLINE int ROPCODE(void)
 {
-	int val = memory_decrypted_read_word(cpustate->program, cpustate->PC);
-	cpustate->PC += 2;
+	int val = cpu_readop16(PC);
+	PC += 2;
 	return val;
 }
 
 
-INLINE int RBYTE(t11_state *cpustate, int addr)
+INLINE int RBYTE(int addr)
 {
-	return memory_read_byte_16le(cpustate->program, addr);
+	return T11_RDMEM(addr);
 }
 
 
-INLINE void WBYTE(t11_state *cpustate, int addr, int data)
+INLINE void WBYTE(int addr, int data)
 {
-	memory_write_byte_16le(cpustate->program, addr, data);
+	T11_WRMEM(addr, data);
 }
 
 
-INLINE int RWORD(t11_state *cpustate, int addr)
+INLINE int RWORD(int addr)
 {
-	return memory_read_word_16le(cpustate->program, addr & 0xfffe);
+	return T11_RDMEM_WORD(addr & 0xfffe);
 }
 
 
-INLINE void WWORD(t11_state *cpustate, int addr, int data)
+INLINE void WWORD(int addr, int data)
 {
-	memory_write_word_16le(cpustate->program, addr & 0xfffe, data);
+	T11_WRMEM_WORD(addr & 0xfffe, data);
 }
 
 
@@ -112,17 +113,17 @@ INLINE void WWORD(t11_state *cpustate, int addr, int data)
  *
  *************************************/
 
-INLINE void PUSH(t11_state *cpustate, int val)
+INLINE void PUSH(int val)
 {
-	cpustate->SP -= 2;
-	WWORD(cpustate, cpustate->SPD, val);
+	SP -= 2;
+	WWORD(SPD, val);
 }
 
 
-INLINE int POP(t11_state *cpustate)
+INLINE int POP(void)
 {
-	int result = RWORD(cpustate, cpustate->SPD);
-	cpustate->SP += 2;
+	int result = RWORD(SPD);
+	SP += 2;
 	return result;
 }
 
@@ -141,22 +142,22 @@ INLINE int POP(t11_state *cpustate)
 #define NFLAG 8
 
 /* extracts flags */
-#define GET_C (cpustate->PSW & CFLAG)
-#define GET_V (cpustate->PSW & VFLAG)
-#define GET_Z (cpustate->PSW & ZFLAG)
-#define GET_N (cpustate->PSW & NFLAG)
+#define GET_C (PSW & CFLAG)
+#define GET_V (PSW & VFLAG)
+#define GET_Z (PSW & ZFLAG)
+#define GET_N (PSW & NFLAG)
 
 /* clears flags */
-#define CLR_C (cpustate->PSW &= ~CFLAG)
-#define CLR_V (cpustate->PSW &= ~VFLAG)
-#define CLR_Z (cpustate->PSW &= ~ZFLAG)
-#define CLR_N (cpustate->PSW &= ~NFLAG)
+#define CLR_C (PSW &= ~CFLAG)
+#define CLR_V (PSW &= ~VFLAG)
+#define CLR_Z (PSW &= ~ZFLAG)
+#define CLR_N (PSW &= ~NFLAG)
 
 /* sets flags */
-#define SET_C (cpustate->PSW |= CFLAG)
-#define SET_V (cpustate->PSW |= VFLAG)
-#define SET_Z (cpustate->PSW |= ZFLAG)
-#define SET_N (cpustate->PSW |= NFLAG)
+#define SET_C (PSW |= CFLAG)
+#define SET_V (PSW |= VFLAG)
+#define SET_Z (PSW |= ZFLAG)
+#define SET_N (PSW |= NFLAG)
 
 
 
@@ -192,10 +193,10 @@ static const struct irq_table_entry irq_table[] =
 	{ 7<<5, 0x60 }
 };
 
-static void t11_check_irqs(t11_state *cpustate)
+static void t11_check_irqs(void)
 {
-	const struct irq_table_entry *irq = &irq_table[cpustate->irq_state & 15];
-	int priority = cpustate->PSW & 0xe0;
+	const struct irq_table_entry *irq = &irq_table[t11.irq_state & 15];
+	int priority = PSW & 0xe0;
 
 	/* compare the priority of the interrupt to the PSW */
 	if (irq->priority > priority)
@@ -204,28 +205,29 @@ static void t11_check_irqs(t11_state *cpustate)
 		int new_pc, new_psw;
 
 		/* call the callback; if we don't get -1 back, use the return value as our vector */
-		if (cpustate->irq_callback != NULL)
+		if (t11.irq_callback != NULL)
 		{
-			int new_vector = (*cpustate->irq_callback)(cpustate->device, cpustate->irq_state & 15);
+			int new_vector = (*t11.irq_callback)(t11.irq_state & 15);
 			if (new_vector != -1)
 				vector = new_vector;
 		}
 
 		/* fetch the new PC and PSW from that vector */
 		assert((vector & 3) == 0);
-		new_pc = RWORD(cpustate, vector);
-		new_psw = RWORD(cpustate, vector + 2);
+		new_pc = RWORD(vector);
+		new_psw = RWORD(vector + 2);
 
 		/* push the old state, set the new one */
-		PUSH(cpustate, cpustate->PSW);
-		PUSH(cpustate, cpustate->PC);
-		cpustate->PCD = new_pc;
-		cpustate->PSW = new_psw;
-		t11_check_irqs(cpustate);
+		PUSH(PSW);
+		PUSH(PC);
+		PCD = new_pc;
+		PSW = new_psw;
+		change_pc(PC);
+		t11_check_irqs();
 
 		/* count cycles and clear the WAIT flag */
-		cpustate->icount -= 114;
-		cpustate->wait_state = 0;
+		t11.interrupt_cycles += 114;
+		t11.wait_state = 0;
 	}
 }
 
@@ -247,38 +249,73 @@ static void t11_check_irqs(t11_state *cpustate)
 
 /*************************************
  *
+ *  Fetch current context into buffer
+ *
+ *************************************/
+
+static void t11_get_context(void *dst)
+{
+	if (dst)
+		*(t11_Regs *)dst = t11;
+}
+
+
+
+/*************************************
+ *
+ *  Retrieve context from buffer
+ *
+ *************************************/
+
+static void t11_set_context(void *src)
+{
+	if (src)
+		t11 = *(t11_Regs *)src;
+	change_pc(PC);
+	t11_check_irqs();
+}
+
+
+
+/*************************************
+ *
  *  Low-level initialization/cleanup
  *
  *************************************/
 
-static CPU_INIT( t11 )
+static void t11_init(int index, int clock, const void *config, int (*irqcallback)(int))
 {
 	static const UINT16 initial_pc[] =
 	{
 		0xc000, 0x8000, 0x4000, 0x2000,
 		0x1000, 0x0000, 0xf600, 0xf400
 	};
-	const struct t11_setup *setup = (const struct t11_setup *)device->static_config;
-	t11_state *cpustate = get_safe_token(device);
+	const struct t11_setup *setup = config;
 
-	cpustate->initial_pc = initial_pc[setup->mode >> 13];
-	cpustate->irq_callback = irqcallback;
-	cpustate->device = device;
-	cpustate->program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
+	t11.initial_pc = initial_pc[setup->mode >> 13];
+	t11.irq_callback = irqcallback;
 
-	state_save_register_device_item(device, 0, cpustate->ppc.w.l);
-	state_save_register_device_item(device, 0, cpustate->reg[0].w.l);
-	state_save_register_device_item(device, 0, cpustate->reg[1].w.l);
-	state_save_register_device_item(device, 0, cpustate->reg[2].w.l);
-	state_save_register_device_item(device, 0, cpustate->reg[3].w.l);
-	state_save_register_device_item(device, 0, cpustate->reg[4].w.l);
-	state_save_register_device_item(device, 0, cpustate->reg[5].w.l);
-	state_save_register_device_item(device, 0, cpustate->reg[6].w.l);
-	state_save_register_device_item(device, 0, cpustate->reg[7].w.l);
-	state_save_register_device_item(device, 0, cpustate->psw.w.l);
-	state_save_register_device_item(device, 0, cpustate->initial_pc);
-	state_save_register_device_item(device, 0, cpustate->wait_state);
-	state_save_register_device_item(device, 0, cpustate->irq_state);
+	state_save_register_item("t11", index, t11.ppc.w.l);
+	state_save_register_item("t11", index, t11.reg[0].w.l);
+	state_save_register_item("t11", index, t11.reg[1].w.l);
+	state_save_register_item("t11", index, t11.reg[2].w.l);
+	state_save_register_item("t11", index, t11.reg[3].w.l);
+	state_save_register_item("t11", index, t11.reg[4].w.l);
+	state_save_register_item("t11", index, t11.reg[5].w.l);
+	state_save_register_item("t11", index, t11.reg[6].w.l);
+	state_save_register_item("t11", index, t11.reg[7].w.l);
+	state_save_register_item("t11", index, t11.psw.w.l);
+	state_save_register_item("t11", index, t11.op);
+	state_save_register_item("t11", index, t11.initial_pc);
+	state_save_register_item("t11", index, t11.wait_state);
+	state_save_register_item("t11", index, t11.irq_state);
+	state_save_register_item("t11", index, t11.interrupt_cycles);
+}
+
+
+static void t11_exit(void)
+{
+	/* nothing to do */
 }
 
 
@@ -289,31 +326,31 @@ static CPU_INIT( t11 )
  *
  *************************************/
 
-static CPU_RESET( t11 )
+static void t11_reset(void)
 {
-	t11_state *cpustate = get_safe_token(device);
-
 	/* initial SP is 376 octal, or 0xfe */
-	cpustate->SP = 0x00fe;
+	SP = 0x00fe;
 
 	/* initial PC comes from the setup word */
-	cpustate->PC = cpustate->initial_pc;
+	PC = t11.initial_pc;
+	change_pc(PC);
 
 	/* PSW starts off at highest priority */
-	cpustate->PSW = 0xe0;
+	PSW = 0xe0;
 
 	/* initialize the IRQ state */
-	cpustate->irq_state = 0;
+	t11.irq_state = 0;
 
 	/* reset the remaining state */
-	cpustate->REGD(0) = 0;
-	cpustate->REGD(1) = 0;
-	cpustate->REGD(2) = 0;
-	cpustate->REGD(3) = 0;
-	cpustate->REGD(4) = 0;
-	cpustate->REGD(5) = 0;
-	cpustate->ppc.d = 0;
-	cpustate->wait_state = 0;
+	REGD(0) = 0;
+	REGD(1) = 0;
+	REGD(2) = 0;
+	REGD(3) = 0;
+	REGD(4) = 0;
+	REGD(5) = 0;
+	t11.ppc.d = 0;
+	t11.wait_state = 0;
+	t11.interrupt_cycles = 0;
 }
 
 
@@ -324,13 +361,16 @@ static CPU_RESET( t11 )
  *
  *************************************/
 
-static void set_irq_line(t11_state *cpustate, int irqline, int state)
+static void set_irq_line(int irqline, int state)
 {
 	/* set the appropriate bit */
 	if (state == CLEAR_LINE)
-		cpustate->irq_state &= ~(1 << irqline);
+		t11.irq_state &= ~(1 << irqline);
 	else
-		cpustate->irq_state |= 1 << irqline;
+		t11.irq_state |= 1 << irqline;
+
+	/* recheck for interrupts */
+   	t11_check_irqs();
 }
 
 
@@ -341,35 +381,35 @@ static void set_irq_line(t11_state *cpustate, int irqline, int state)
  *
  *************************************/
 
-static CPU_EXECUTE( t11 )
+static int t11_execute(int cycles)
 {
-	t11_state *cpustate = get_safe_token(device);
+	t11_ICount = cycles;
+	t11_ICount -= t11.interrupt_cycles;
+	t11.interrupt_cycles = 0;
 
-	cpustate->icount = cycles;
-	t11_check_irqs(cpustate);
-
-	if (cpustate->wait_state)
+	if (t11.wait_state)
 	{
-		cpustate->icount = 0;
+		t11_ICount = 0;
 		goto getout;
 	}
 
 	do
 	{
-		UINT16 op;
+		t11.ppc = t11.reg[7];	/* copy PC to previous PC */
 
-		cpustate->ppc = cpustate->reg[7];	/* copy PC to previous PC */
+		CALL_DEBUGGER(PCD);
 
-		debugger_instruction_hook(device, cpustate->PCD);
+		t11.op = ROPCODE();
+		(*opcode_table[t11.op >> 3])();
 
-		op = ROPCODE(cpustate);
-		(*opcode_table[op >> 3])(cpustate, op);
-
-	} while (cpustate->icount > 0);
+	} while (t11_ICount > 0);
 
 getout:
 
-	return cycles - cpustate->icount;
+	t11_ICount -= t11.interrupt_cycles;
+	t11.interrupt_cycles = 0;
+
+	return cycles - t11_ICount;
 }
 
 
@@ -378,29 +418,27 @@ getout:
  * Generic set_info
  **************************************************************************/
 
-static CPU_SET_INFO( t11 )
+static void t11_set_info(UINT32 state, cpuinfo *info)
 {
-	t11_state *cpustate = get_safe_token(device);
-
 	switch (state)
 	{
 		/* --- the following bits of info are set as 64-bit signed integers --- */
-		case CPUINFO_INT_INPUT_STATE + T11_IRQ0:		set_irq_line(cpustate, T11_IRQ0, info->i);		break;
-		case CPUINFO_INT_INPUT_STATE + T11_IRQ1:		set_irq_line(cpustate, T11_IRQ1, info->i);		break;
-		case CPUINFO_INT_INPUT_STATE + T11_IRQ2:		set_irq_line(cpustate, T11_IRQ2, info->i);		break;
-		case CPUINFO_INT_INPUT_STATE + T11_IRQ3:		set_irq_line(cpustate, T11_IRQ3, info->i);		break;
+		case CPUINFO_INT_INPUT_STATE + T11_IRQ0:		set_irq_line(T11_IRQ0, info->i);		break;
+		case CPUINFO_INT_INPUT_STATE + T11_IRQ1:		set_irq_line(T11_IRQ1, info->i);		break;
+		case CPUINFO_INT_INPUT_STATE + T11_IRQ2:		set_irq_line(T11_IRQ2, info->i);		break;
+		case CPUINFO_INT_INPUT_STATE + T11_IRQ3:		set_irq_line(T11_IRQ3, info->i);		break;
 
 		case CPUINFO_INT_PC:
-		case CPUINFO_INT_REGISTER + T11_PC:				cpustate->PC = info->i; 				 		break;
+		case CPUINFO_INT_REGISTER + T11_PC:				PC = info->i; change_pc(PC); 			break;
 		case CPUINFO_INT_SP:
-		case CPUINFO_INT_REGISTER + T11_SP:				cpustate->SP = info->i;							break;
-		case CPUINFO_INT_REGISTER + T11_PSW:			cpustate->PSW = info->i;						break;
-		case CPUINFO_INT_REGISTER + T11_R0:				cpustate->REGW(0) = info->i;					break;
-		case CPUINFO_INT_REGISTER + T11_R1:				cpustate->REGW(1) = info->i;					break;
-		case CPUINFO_INT_REGISTER + T11_R2:				cpustate->REGW(2) = info->i;					break;
-		case CPUINFO_INT_REGISTER + T11_R3:				cpustate->REGW(3) = info->i;					break;
-		case CPUINFO_INT_REGISTER + T11_R4:				cpustate->REGW(4) = info->i;					break;
-		case CPUINFO_INT_REGISTER + T11_R5:				cpustate->REGW(5) = info->i;					break;
+		case CPUINFO_INT_REGISTER + T11_SP:				SP = info->i;							break;
+		case CPUINFO_INT_REGISTER + T11_PSW:			PSW = info->i;							break;
+		case CPUINFO_INT_REGISTER + T11_R0:				REGW(0) = info->i;						break;
+		case CPUINFO_INT_REGISTER + T11_R1:				REGW(1) = info->i;						break;
+		case CPUINFO_INT_REGISTER + T11_R2:				REGW(2) = info->i;						break;
+		case CPUINFO_INT_REGISTER + T11_R3:				REGW(3) = info->i;						break;
+		case CPUINFO_INT_REGISTER + T11_R4:				REGW(4) = info->i;						break;
+		case CPUINFO_INT_REGISTER + T11_R5:				REGW(5) = info->i;						break;
 	}
 }
 
@@ -410,17 +448,15 @@ static CPU_SET_INFO( t11 )
  * Generic get_info
  **************************************************************************/
 
-CPU_GET_INFO( t11 )
+void t11_get_info(UINT32 state, cpuinfo *info)
 {
-	t11_state *cpustate = (device != NULL && device->token != NULL) ? get_safe_token(device) : NULL;
-
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(t11_state);			break;
+		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(t11);					break;
 		case CPUINFO_INT_INPUT_LINES:					info->i = 4;							break;
 		case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = -1;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_LITTLE;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_LE;					break;
 		case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
 		case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;							break;
 		case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 2;							break;
@@ -428,70 +464,76 @@ CPU_GET_INFO( t11 )
 		case CPUINFO_INT_MIN_CYCLES:					info->i = 12;							break;
 		case CPUINFO_INT_MAX_CYCLES:					info->i = 110;							break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 16;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 16;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_DATA:	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_IO:		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_IO: 		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 16;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 16;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO: 		info->i = 0;					break;
 
-		case CPUINFO_INT_INPUT_STATE + T11_IRQ0:		info->i = (cpustate->irq_state & 1) ? ASSERT_LINE : CLEAR_LINE; break;
-		case CPUINFO_INT_INPUT_STATE + T11_IRQ1:		info->i = (cpustate->irq_state & 2) ? ASSERT_LINE : CLEAR_LINE; break;
-		case CPUINFO_INT_INPUT_STATE + T11_IRQ2:		info->i = (cpustate->irq_state & 4) ? ASSERT_LINE : CLEAR_LINE; break;
-		case CPUINFO_INT_INPUT_STATE + T11_IRQ3:		info->i = (cpustate->irq_state & 8) ? ASSERT_LINE : CLEAR_LINE; break;
+		case CPUINFO_INT_INPUT_STATE + T11_IRQ0:		info->i = (t11.irq_state & 1) ? ASSERT_LINE : CLEAR_LINE; break;
+		case CPUINFO_INT_INPUT_STATE + T11_IRQ1:		info->i = (t11.irq_state & 2) ? ASSERT_LINE : CLEAR_LINE; break;
+		case CPUINFO_INT_INPUT_STATE + T11_IRQ2:		info->i = (t11.irq_state & 4) ? ASSERT_LINE : CLEAR_LINE; break;
+		case CPUINFO_INT_INPUT_STATE + T11_IRQ3:		info->i = (t11.irq_state & 8) ? ASSERT_LINE : CLEAR_LINE; break;
 
-		case CPUINFO_INT_PREVIOUSPC:					info->i = cpustate->ppc.w.l;			break;
+		case CPUINFO_INT_PREVIOUSPC:					info->i = t11.ppc.w.l;					break;
 
 		case CPUINFO_INT_PC:
-		case CPUINFO_INT_REGISTER + T11_PC:				info->i = cpustate->PCD;				break;
+		case CPUINFO_INT_REGISTER + T11_PC:				info->i = PCD;							break;
 		case CPUINFO_INT_SP:
-		case CPUINFO_INT_REGISTER + T11_SP:				info->i = cpustate->SPD;				break;
-		case CPUINFO_INT_REGISTER + T11_PSW:			info->i = cpustate->PSW;				break;
-		case CPUINFO_INT_REGISTER + T11_R0:				info->i = cpustate->REGD(0);			break;
-		case CPUINFO_INT_REGISTER + T11_R1:				info->i = cpustate->REGD(1);			break;
-		case CPUINFO_INT_REGISTER + T11_R2:				info->i = cpustate->REGD(2);			break;
-		case CPUINFO_INT_REGISTER + T11_R3:				info->i = cpustate->REGD(3);			break;
-		case CPUINFO_INT_REGISTER + T11_R4:				info->i = cpustate->REGD(4);			break;
-		case CPUINFO_INT_REGISTER + T11_R5:				info->i = cpustate->REGD(5);			break;
+		case CPUINFO_INT_REGISTER + T11_SP:				info->i = SPD;							break;
+		case CPUINFO_INT_REGISTER + T11_PSW:			info->i = PSW;							break;
+		case CPUINFO_INT_REGISTER + T11_R0:				info->i = REGD(0);						break;
+		case CPUINFO_INT_REGISTER + T11_R1:				info->i = REGD(1);						break;
+		case CPUINFO_INT_REGISTER + T11_R2:				info->i = REGD(2);						break;
+		case CPUINFO_INT_REGISTER + T11_R3:				info->i = REGD(3);						break;
+		case CPUINFO_INT_REGISTER + T11_R4:				info->i = REGD(4);						break;
+		case CPUINFO_INT_REGISTER + T11_R5:				info->i = REGD(5);						break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(t11);			break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(t11);				break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(t11);				break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(t11);			break;
-		case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(t11);	break;
-		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cpustate->icount;				break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = t11_set_info;			break;
+		case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = t11_get_context;		break;
+		case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = t11_set_context;		break;
+		case CPUINFO_PTR_INIT:							info->init = t11_init;					break;
+		case CPUINFO_PTR_RESET:							info->reset = t11_reset;				break;
+		case CPUINFO_PTR_EXIT:							info->exit = t11_exit;					break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = t11_execute;			break;
+		case CPUINFO_PTR_BURN:							info->burn = NULL;						break;
+#ifdef ENABLE_DEBUGGER
+		case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = t11_dasm;			break;
+#endif /* ENABLE_DEBUGGER */
+		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &t11_ICount;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "T11");					break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "DEC T-11");			break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);				break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Aaron Giles"); break;
+		case CPUINFO_STR_NAME:							strcpy(info->s, "T11");					break;
+		case CPUINFO_STR_CORE_FAMILY:					strcpy(info->s, "DEC T-11");			break;
+		case CPUINFO_STR_CORE_VERSION:					strcpy(info->s, "1.0");					break;
+		case CPUINFO_STR_CORE_FILE:						strcpy(info->s, __FILE__);				break;
+		case CPUINFO_STR_CORE_CREDITS:					strcpy(info->s, "Copyright Aaron Giles"); break;
 
 		case CPUINFO_STR_FLAGS:
 			sprintf(info->s, "%c%c%c%c%c%c%c%c",
-				cpustate->psw.b.l & 0x80 ? '?':'.',
-				cpustate->psw.b.l & 0x40 ? 'I':'.',
-				cpustate->psw.b.l & 0x20 ? 'I':'.',
-				cpustate->psw.b.l & 0x10 ? 'T':'.',
-				cpustate->psw.b.l & 0x08 ? 'N':'.',
-				cpustate->psw.b.l & 0x04 ? 'Z':'.',
-				cpustate->psw.b.l & 0x02 ? 'V':'.',
-				cpustate->psw.b.l & 0x01 ? 'C':'.');
+				t11.psw.b.l & 0x80 ? '?':'.',
+				t11.psw.b.l & 0x40 ? 'I':'.',
+				t11.psw.b.l & 0x20 ? 'I':'.',
+				t11.psw.b.l & 0x10 ? 'T':'.',
+				t11.psw.b.l & 0x08 ? 'N':'.',
+				t11.psw.b.l & 0x04 ? 'Z':'.',
+				t11.psw.b.l & 0x02 ? 'V':'.',
+				t11.psw.b.l & 0x01 ? 'C':'.');
 			break;
 
-		case CPUINFO_STR_REGISTER + T11_PC:				sprintf(info->s, "PC:%04X", cpustate->reg[7].w.l); break;
-		case CPUINFO_STR_REGISTER + T11_SP:				sprintf(info->s, "SP:%04X", cpustate->reg[6].w.l); break;
-		case CPUINFO_STR_REGISTER + T11_PSW:			sprintf(info->s, "PSW:%02X", cpustate->psw.b.l);   break;
-		case CPUINFO_STR_REGISTER + T11_R0:				sprintf(info->s, "R0:%04X", cpustate->reg[0].w.l); break;
-		case CPUINFO_STR_REGISTER + T11_R1:				sprintf(info->s, "R1:%04X", cpustate->reg[1].w.l); break;
-		case CPUINFO_STR_REGISTER + T11_R2:				sprintf(info->s, "R2:%04X", cpustate->reg[2].w.l); break;
-		case CPUINFO_STR_REGISTER + T11_R3:				sprintf(info->s, "R3:%04X", cpustate->reg[3].w.l); break;
-		case CPUINFO_STR_REGISTER + T11_R4:				sprintf(info->s, "R4:%04X", cpustate->reg[4].w.l); break;
-		case CPUINFO_STR_REGISTER + T11_R5:				sprintf(info->s, "R5:%04X", cpustate->reg[5].w.l); break;
+		case CPUINFO_STR_REGISTER + T11_PC:				sprintf(info->s, "PC:%04X", t11.reg[7].w.l); break;
+		case CPUINFO_STR_REGISTER + T11_SP:				sprintf(info->s, "SP:%04X", t11.reg[6].w.l); break;
+		case CPUINFO_STR_REGISTER + T11_PSW:			sprintf(info->s, "PSW:%02X", t11.psw.b.l);   break;
+		case CPUINFO_STR_REGISTER + T11_R0:				sprintf(info->s, "R0:%04X", t11.reg[0].w.l); break;
+		case CPUINFO_STR_REGISTER + T11_R1:				sprintf(info->s, "R1:%04X", t11.reg[1].w.l); break;
+		case CPUINFO_STR_REGISTER + T11_R2:				sprintf(info->s, "R2:%04X", t11.reg[2].w.l); break;
+		case CPUINFO_STR_REGISTER + T11_R3:				sprintf(info->s, "R3:%04X", t11.reg[3].w.l); break;
+		case CPUINFO_STR_REGISTER + T11_R4:				sprintf(info->s, "R4:%04X", t11.reg[4].w.l); break;
+		case CPUINFO_STR_REGISTER + T11_R5:				sprintf(info->s, "R5:%04X", t11.reg[5].w.l); break;
 	}
 }

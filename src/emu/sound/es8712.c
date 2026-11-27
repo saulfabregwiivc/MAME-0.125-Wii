@@ -22,8 +22,7 @@
 
 
 /* struct describing a playing ADPCM chip */
-typedef struct _es8712_state es8712_state;
-struct _es8712_state
+struct es8712
 {
 	UINT8 playing;			/* 1 if we're actively playing */
 
@@ -49,15 +48,11 @@ static const int index_shift[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
 /* lookup table for the precomputed difference */
 static int diff_lookup[49*16];
 
-
-INLINE es8712_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_ES8712);
-	return (es8712_state *)device->token;
-}
+/* useful interfaces */
+const struct ES8712interface es8712_interface_region_1 = { REGION_SOUND1 };
+const struct ES8712interface es8712_interface_region_2 = { REGION_SOUND2 };
+const struct ES8712interface es8712_interface_region_3 = { REGION_SOUND3 };
+const struct ES8712interface es8712_interface_region_4 = { REGION_SOUND4 };
 
 
 /**********************************************************************************************
@@ -105,7 +100,7 @@ static void compute_tables(void)
 
 ***********************************************************************************************/
 
-static void generate_adpcm(es8712_state *chip, stream_sample_t *buffer, int samples)
+static void generate_adpcm(struct es8712 *chip, stream_sample_t *buffer, int samples)
 {
 	/* if this chip is active */
 	if (chip->playing)
@@ -176,10 +171,10 @@ static void generate_adpcm(es8712_state *chip, stream_sample_t *buffer, int samp
 
 ***********************************************************************************************/
 
-static STREAM_UPDATE( es8712_update )
+static void es8712_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int samples)
 {
 	stream_sample_t *buffer = outputs[0];
-	es8712_state *chip = (es8712_state *)param;
+	struct es8712 *chip = param;
 
 	/* generate them into our buffer */
 	generate_adpcm(chip, buffer, samples);
@@ -193,34 +188,42 @@ static STREAM_UPDATE( es8712_update )
 
 ***********************************************************************************************/
 
-static void es8712_state_save_register(es8712_state *chip, const device_config *device)
+static void es8712_state_save_register(struct es8712 *chip, int sndindex)
 {
-	state_save_register_device_item(device, 0, chip->bank_offset);
+	char buf[20];
 
-	state_save_register_device_item(device, 0, chip->playing);
-	state_save_register_device_item(device, 0, chip->sample);
-	state_save_register_device_item(device, 0, chip->count);
-	state_save_register_device_item(device, 0, chip->signal);
-	state_save_register_device_item(device, 0, chip->step);
+	sprintf(buf,"ES8712");
 
-	state_save_register_device_item(device, 0, chip->base_offset);
+	state_save_register_item(buf, sndindex, chip->bank_offset);
 
-	state_save_register_device_item(device, 0, chip->start);
-	state_save_register_device_item(device, 0, chip->end);
-	state_save_register_device_item(device, 0, chip->repeat);
+	state_save_register_item(buf, sndindex, chip->playing);
+	state_save_register_item(buf, sndindex, chip->sample);
+	state_save_register_item(buf, sndindex, chip->count);
+	state_save_register_item(buf, sndindex, chip->signal);
+	state_save_register_item(buf, sndindex, chip->step);
+
+	state_save_register_item(buf, sndindex, chip->base_offset);
+
+	state_save_register_item(buf, sndindex, chip->start);
+	state_save_register_item(buf, sndindex, chip->end);
+	state_save_register_item(buf, sndindex, chip->repeat);
 }
 
 
 
 /**********************************************************************************************
 
-    DEVICE_START( es8712 ) -- start emulation of an ES8712 chip
+    ES8712_start -- start emulation of an ES8712 chip
 
 ***********************************************************************************************/
 
-static DEVICE_START( es8712 )
+static void *es8712_start(int sndindex, int clock, const void *config)
 {
-	es8712_state *chip = get_safe_token(device);
+	const struct ES8712interface *intf = config;
+	struct es8712 *chip;
+
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
 
 	compute_tables();
 
@@ -229,28 +232,31 @@ static DEVICE_START( es8712 )
 	chip->repeat = 0;
 
 	chip->bank_offset = 0;
-	chip->region_base = device->region;
+	chip->region_base = memory_region(intf->region);
 
 	/* generate the name and create the stream */
-	chip->stream = stream_create(device, 0, 1, device->clock, chip, es8712_update);
+	chip->stream = stream_create(0, 1, clock, chip, es8712_update);
 
 	/* initialize the rest of the structure */
 	chip->signal = -2;
 
-	es8712_state_save_register(chip, device);
+	es8712_state_save_register(chip, sndindex);
+
+	/* success */
+	return chip;
 }
 
 
 
 /*************************************************************************************
 
-     DEVICE_RESET( es8712 ) -- stop emulation of an ES8712-compatible chip
+     ES8712_reset -- stop emulation of an ES8712-compatible chip
 
 **************************************************************************************/
 
-static DEVICE_RESET( es8712 )
+static void es8712_reset(void *chip_src)
 {
-	es8712_state *chip = get_safe_token(device);
+	struct es8712 *chip = chip_src;
 
 	if (chip->playing)
 	{
@@ -264,13 +270,13 @@ static DEVICE_RESET( es8712 )
 
 /****************************************************************************
 
-    es8712_set_bank_base -- set the base of the bank on a given chip
+    ES8712_set_bank_base -- set the base of the bank on a given chip
 
 *****************************************************************************/
 
-void es8712_set_bank_base(const device_config *device, int base)
+void ES8712_set_bank_base(int which, int base)
 {
-	es8712_state *chip = get_safe_token(device);
+	struct es8712 *chip = sndti_token(SOUND_ES8712, which);
 	stream_update(chip->stream);
 	chip->bank_offset = base;
 }
@@ -278,13 +284,13 @@ void es8712_set_bank_base(const device_config *device, int base)
 
 /****************************************************************************
 
-    es8712_set_frequency -- dynamically adjusts the frequency of a given ADPCM chip
+    ES8712_set_frequency -- dynamically adjusts the frequency of a given ADPCM chip
 
 *****************************************************************************/
 
-void es8712_set_frequency(const device_config *device, int frequency)
+void ES8712_set_frequency(int which, int frequency)
 {
-	es8712_state *chip = get_safe_token(device);
+	struct es8712 *chip = sndti_token(SOUND_ES8712, which);
 
 	/* update the stream and set the new base */
 	stream_update(chip->stream);
@@ -295,13 +301,13 @@ void es8712_set_frequency(const device_config *device, int frequency)
 
 /**********************************************************************************************
 
-    es8712_play -- Begin playing the addressed sample
+    ES8712_play -- Begin playing the addressed sample
 
 ***********************************************************************************************/
 
-void es8712_play(const device_config *device)
+void ES8712_play(int which)
 {
-	es8712_state *chip = get_safe_token(device);
+	struct es8712 *chip = sndti_token(SOUND_ES8712, which);
 
 
 	if (chip->start < chip->end)
@@ -322,7 +328,7 @@ void es8712_play(const device_config *device)
 	/* invalid samples go here */
 	else
 	{
-		logerror("ES871295:'%s' requested to play invalid sample range %06x-%06x\n",device->tag,chip->start,chip->end);
+		logerror("ES871295:%d requested to play invalid sample range %06x-%06x\n",which,chip->start,chip->end);
 
 		if (chip->playing)
 		{
@@ -337,8 +343,8 @@ void es8712_play(const device_config *device)
 
 /**********************************************************************************************
 
-     es8712_data_0_w -- generic data write functions
-     es8712_data_1_w
+     ES8712_data_0_w -- generic data write functions
+     ES8712_data_1_w
 
 ***********************************************************************************************/
 
@@ -359,9 +365,9 @@ void es8712_play(const device_config *device)
  *
 ***********************************************************************************************/
 
-WRITE8_DEVICE_HANDLER( es8712_w )
+static void ES8712_data_w(int which, int offset, UINT32 data)
 {
-	es8712_state *chip = get_safe_token(device);
+	struct es8712 *chip = sndti_token(SOUND_ES8712, which);
 	switch (offset)
 	{
 		case 00:	chip->start &= 0x000fff00;
@@ -377,11 +383,62 @@ WRITE8_DEVICE_HANDLER( es8712_w )
 		case 05:	chip->end   &= 0x0000ffff;
 					chip->end   |= ((data & 0x0f) << 16); break;
 		case 06:
-				es8712_play(device);
+				ES8712_play(which);
 				break;
 		default:	break;
 	}
 	chip->start &= 0xfffff; chip->end &= 0xfffff;
+}
+
+WRITE8_HANDLER( ES8712_data_0_w )
+{
+	ES8712_data_w(0, offset, data);
+}
+
+WRITE8_HANDLER( ES8712_data_1_w )
+{
+	ES8712_data_w(1, offset, data);
+}
+
+WRITE8_HANDLER( ES8712_data_2_w )
+{
+	ES8712_data_w(2, offset, data);
+}
+
+WRITE16_HANDLER( ES8712_data_0_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		ES8712_data_w(0, offset, data & 0xff);
+}
+
+WRITE16_HANDLER( ES8712_data_1_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		ES8712_data_w(1, offset, data & 0xff);
+}
+
+WRITE16_HANDLER( ES8712_data_2_lsb_w )
+{
+	if (ACCESSING_BITS_0_7)
+		ES8712_data_w(2, offset, data & 0xff);
+}
+
+WRITE16_HANDLER( ES8712_data_0_msb_w )
+{
+	if (ACCESSING_BITS_8_15)
+		ES8712_data_w(0, offset, data >> 8);
+}
+
+WRITE16_HANDLER( ES8712_data_1_msb_w )
+{
+	if (ACCESSING_BITS_8_15)
+		ES8712_data_w(1, offset, data >> 8);
+}
+
+WRITE16_HANDLER( ES8712_data_2_msb_w )
+{
+	if (ACCESSING_BITS_8_15)
+		ES8712_data_w(2, offset, data >> 8);
 }
 
 
@@ -390,24 +447,33 @@ WRITE8_DEVICE_HANDLER( es8712_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( es8712 )
+static void es8712_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void es8712_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(es8712_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( es8712 );			break;
-		case DEVINFO_FCT_STOP:							/* nothing */									break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( es8712 );			break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = es8712_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = es8712_start;				break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							info->reset = es8712_reset;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "ES8712");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Excellent Systems ADPCM");		break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "ES8712";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Excellent Systems ADPCM";			break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

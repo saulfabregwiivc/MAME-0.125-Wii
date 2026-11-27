@@ -29,47 +29,60 @@ Notes:
 ******************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
+#include "deprecat.h"
 #include "nb1413m3.h"
 #include "sound/ay8910.h"
 #include "sound/3812intf.h"
 #include "sound/dac.h"
-#include "includes/nbmj8991.h"
 
 
 #define SIGNED_DAC	0		// 0:unsigned DAC, 1:signed DAC
 #if SIGNED_DAC
-#define DAC_WRITE	dac_signed_w
+#define DAC_0_WRITE	DAC_0_signed_data_w
+#define DAC_1_WRITE	DAC_1_signed_data_w
 #else
-#define DAC_WRITE	dac_w
+#define DAC_0_WRITE	DAC_0_data_w
+#define DAC_1_WRITE	DAC_1_data_w
 #endif
+
+
+extern VIDEO_UPDATE( nbmj8991_type1 );				// galkoku
+extern VIDEO_UPDATE( nbmj8991_type2 );				// pstadium
+extern VIDEO_START( nbmj8991 );						// pstadium
+
+extern WRITE8_HANDLER( nbmj8991_palette_type1_w );	// galkoku
+extern WRITE8_HANDLER( nbmj8991_palette_type2_w );	// galkaika
+extern WRITE8_HANDLER( nbmj8991_palette_type3_w );	// pstadium
+extern WRITE8_HANDLER( nbmj8991_blitter_w );
+extern READ8_HANDLER( nbmj8991_clut_r );
+extern WRITE8_HANDLER( nbmj8991_clut_w );
 
 
 static WRITE8_HANDLER( nbmj8991_soundbank_w )
 {
-	if (!(data & 0x80)) soundlatch_clear_w(space, 0, 0);
-	memory_set_bank(space->machine, 1, data & 0x03);
+	if (!(data & 0x80)) soundlatch_clear_w(machine, 0, 0);
+	memory_set_bank(1, data & 0x03);
 }
 
 static WRITE8_HANDLER( nbmj8991_sound_w )
 {
-	soundlatch_w(space, 0, data);
+	soundlatch_w(machine, 0, data);
 }
 
 static READ8_HANDLER( nbmj8991_sound_r )
 {
 	int data;
 
-	data = soundlatch_r(space,0);
+	data = soundlatch_r(machine,0);
 	return data;
 }
 
 static MACHINE_RESET( nbmj8991 )
 {
-	if (cputag_get_cpu(machine, "audiocpu") != NULL && cpu_get_type(cputag_get_cpu(machine, "audiocpu")) == CPU_Z80)
+	if (machine->config->cpu[1].type == CPU_Z80)
 	{
-		memory_configure_bank(machine, 1, 0, 4, memory_region(machine, "audiocpu") + 0x8000, 0x8000);
-		memory_set_bank(machine, 1, 0);
+		memory_configure_bank(1, 0, 4, memory_region(REGION_CPU2) + 0x8000, 0x8000);
+		memory_set_bank(1, 0);
 	}
 	MACHINE_RESET_CALL(nb1413m3);
 }
@@ -106,7 +119,7 @@ static DRIVER_INIT( vanilla )
 
 static DRIVER_INIT( finalbny )
 {
-	UINT8 *ROM = memory_region(machine, "maincpu");
+	UINT8 *ROM = memory_region(REGION_CPU1);
 	int i;
 
 	for (i = 0xf800; i < 0x10000; i++) ROM[i] = 0x00;
@@ -132,7 +145,7 @@ static DRIVER_INIT( hyouban )
 static DRIVER_INIT( galkaika )
 {
 #if 1
-	UINT8 *ROM = memory_region(machine, "maincpu");
+	UINT8 *ROM = memory_region(REGION_CPU1);
 
 	// Patch to IM2 -> IM1
 	ROM[0x0002] = 0x56;
@@ -143,7 +156,7 @@ static DRIVER_INIT( galkaika )
 static DRIVER_INIT( tokyogal )
 {
 #if 1
-	UINT8 *ROM = memory_region(machine, "maincpu");
+	UINT8 *ROM = memory_region(REGION_CPU1);
 
 	// Patch to IM2 -> IM1
 	ROM[0x0002] = 0x56;
@@ -154,7 +167,7 @@ static DRIVER_INIT( tokyogal )
 static DRIVER_INIT( tokimbsj )
 {
 #if 1
-	UINT8 *ROM = memory_region(machine, "maincpu");
+	UINT8 *ROM = memory_region(REGION_CPU1);
 
 	// Patch to IM2 -> IM1
 	ROM[0x0002] = 0x56;
@@ -188,144 +201,246 @@ static DRIVER_INIT( av2mj2rg )
 }
 
 
-static ADDRESS_MAP_START( pstadium_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xefff) AM_ROM
-	AM_RANGE(0xf000, 0xf00f) AM_READWRITE(nbmj8991_clut_r,nbmj8991_clut_w)
-	AM_RANGE(0xf200, 0xf3ff) AM_RAM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
-	AM_RANGE(0xf800, 0xffff) AM_RAM AM_BASE(&nb1413m3_nvram) AM_SIZE(&nb1413m3_nvram_size)	// finalbny
+static ADDRESS_MAP_START( readmem_pstadium, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf000, 0xf00f) AM_READ(nbmj8991_clut_r)
+	AM_RANGE(0xf200, 0xf3ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xf800, 0xffff) AM_READ(SMH_RAM)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( triplew1_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xefff) AM_ROM
-	AM_RANGE(0xf000, 0xf1ff) AM_RAM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
-	AM_RANGE(0xf200, 0xf20f) AM_READWRITE(nbmj8991_clut_r,nbmj8991_clut_w)
-	AM_RANGE(0xf800, 0xffff) AM_RAM AM_BASE(&nb1413m3_nvram) AM_SIZE(&nb1413m3_nvram_size)	// mjgottub
+static ADDRESS_MAP_START( writemem_pstadium, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf000, 0xf00f) AM_WRITE(nbmj8991_clut_w)
+	AM_RANGE(0xf200, 0xf3ff) AM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
+	AM_RANGE(0xf800, 0xffff) AM_WRITE(SMH_RAM) AM_BASE(&nb1413m3_nvram) AM_SIZE(&nb1413m3_nvram_size)	// finalbny
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( triplew2_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xefff) AM_ROM
-	AM_RANGE(0xf000, 0xf1ff) AM_RAM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
-	AM_RANGE(0xf400, 0xf40f) AM_READWRITE(nbmj8991_clut_r,nbmj8991_clut_w)
-	AM_RANGE(0xf800, 0xffff) AM_RAM
+static ADDRESS_MAP_START( readmem_triplew1, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf000, 0xf1ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xf200, 0xf20f) AM_READ(nbmj8991_clut_r)
+	AM_RANGE(0xf800, 0xffff) AM_READ(SMH_RAM)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( mjlstory_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xefff) AM_ROM
-	AM_RANGE(0xf200, 0xf3ff) AM_RAM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
-	AM_RANGE(0xf700, 0xf70f) AM_READWRITE(nbmj8991_clut_r,nbmj8991_clut_w)
-	AM_RANGE(0xf800, 0xffff) AM_RAM
+static ADDRESS_MAP_START( writemem_triplew1, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf000, 0xf1ff) AM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
+	AM_RANGE(0xf200, 0xf20f) AM_WRITE(nbmj8991_clut_w)
+	AM_RANGE(0xf800, 0xffff) AM_WRITE(SMH_RAM) AM_BASE(&nb1413m3_nvram) AM_SIZE(&nb1413m3_nvram_size)	// mjgottub
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( galkoku_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xefff) AM_ROM
-	AM_RANGE(0xf000, 0xf00f) AM_READWRITE(nbmj8991_clut_r,nbmj8991_clut_w)
-	AM_RANGE(0xf400, 0xf5ff) AM_RAM_WRITE(nbmj8991_palette_type1_w) AM_BASE(&paletteram)
-	AM_RANGE(0xf800, 0xffff) AM_RAM AM_BASE(&nb1413m3_nvram) AM_SIZE(&nb1413m3_nvram_size)	// hyouban
+static ADDRESS_MAP_START( readmem_triplew2, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf000, 0xf1ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xf400, 0xf40f) AM_READ(nbmj8991_clut_r)
+	AM_RANGE(0xf800, 0xffff) AM_READ(SMH_RAM)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( galkaika_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xefff) AM_ROM
-	AM_RANGE(0xf000, 0xf00f) AM_READWRITE(nbmj8991_clut_r,nbmj8991_clut_w)
-	AM_RANGE(0xf400, 0xf5ff) AM_RAM_WRITE(nbmj8991_palette_type2_w) AM_BASE(&paletteram)
-	AM_RANGE(0xf800, 0xffff) AM_RAM AM_BASE(&nb1413m3_nvram) AM_SIZE(&nb1413m3_nvram_size)	// tokimbsj
+static ADDRESS_MAP_START( writemem_triplew2, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf000, 0xf1ff) AM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
+	AM_RANGE(0xf400, 0xf40f) AM_WRITE(nbmj8991_clut_w)
+	AM_RANGE(0xf800, 0xffff) AM_WRITE(SMH_RAM)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( tokyogal_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xefff) AM_ROM
-	AM_RANGE(0xf000, 0xf1ff) AM_RAM_WRITE(nbmj8991_palette_type2_w) AM_BASE(&paletteram)
-	AM_RANGE(0xf400, 0xf40f) AM_READWRITE(nbmj8991_clut_r,nbmj8991_clut_w)
-	AM_RANGE(0xf800, 0xffff) AM_RAM
+static ADDRESS_MAP_START( readmem_mjlstory, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf200, 0xf3ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xf700, 0xf70f) AM_READ(nbmj8991_clut_r)
+	AM_RANGE(0xf800, 0xffff) AM_READ(SMH_RAM)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( av2mj1bb_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xefff) AM_ROM
-	AM_RANGE(0xf000, 0xf1ff) AM_RAM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
-	AM_RANGE(0xf500, 0xf50f) AM_READWRITE(nbmj8991_clut_r,nbmj8991_clut_w)
-	AM_RANGE(0xf800, 0xffff) AM_RAM
+static ADDRESS_MAP_START( writemem_mjlstory, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf200, 0xf3ff) AM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
+	AM_RANGE(0xf700, 0xf70f) AM_WRITE(nbmj8991_clut_w)
+	AM_RANGE(0xf800, 0xffff) AM_WRITE(SMH_RAM)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( av2mj2rg_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0xefff) AM_ROM
-	AM_RANGE(0xf000, 0xf00f) AM_READWRITE(nbmj8991_clut_r,nbmj8991_clut_w)
-	AM_RANGE(0xf200, 0xf3ff) AM_RAM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
-	AM_RANGE(0xf800, 0xffff) AM_RAM
+static ADDRESS_MAP_START( readmem_galkoku, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf000, 0xf00f) AM_READ(nbmj8991_clut_r)
+	AM_RANGE(0xf400, 0xf5ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xf800, 0xffff) AM_READ(SMH_RAM)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( galkoku_io_map, ADDRESS_SPACE_IO, 8 )
+static ADDRESS_MAP_START( writemem_galkoku, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf000, 0xf00f) AM_WRITE(nbmj8991_clut_w)
+	AM_RANGE(0xf400, 0xf5ff) AM_WRITE(nbmj8991_palette_type1_w) AM_BASE(&paletteram)
+	AM_RANGE(0xf800, 0xffff) AM_WRITE(SMH_RAM) AM_BASE(&nb1413m3_nvram) AM_SIZE(&nb1413m3_nvram_size)	// hyouban
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( readmem_galkaika, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf000, 0xf00f) AM_READ(nbmj8991_clut_r)
+	AM_RANGE(0xf400, 0xf5ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xf800, 0xffff) AM_READ(SMH_RAM)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writemem_galkaika, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf000, 0xf00f) AM_WRITE(nbmj8991_clut_w)
+	AM_RANGE(0xf400, 0xf5ff) AM_WRITE(nbmj8991_palette_type2_w) AM_BASE(&paletteram)
+	AM_RANGE(0xf800, 0xffff) AM_WRITE(SMH_RAM) AM_BASE(&nb1413m3_nvram) AM_SIZE(&nb1413m3_nvram_size)	// tokimbsj
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( readmem_tokyogal, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf000, 0xf1ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xf400, 0xf40f) AM_READ(nbmj8991_clut_r)
+	AM_RANGE(0xf800, 0xffff) AM_READ(SMH_RAM)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writemem_tokyogal, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf000, 0xf1ff) AM_WRITE(nbmj8991_palette_type2_w) AM_BASE(&paletteram)
+	AM_RANGE(0xf400, 0xf40f) AM_WRITE(nbmj8991_clut_w)
+	AM_RANGE(0xf800, 0xffff) AM_WRITE(SMH_RAM)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( readmem_av2mj1bb, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf000, 0xf1ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xf500, 0xf50f) AM_READ(nbmj8991_clut_r)
+	AM_RANGE(0xf800, 0xffff) AM_READ(SMH_RAM)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writemem_av2mj1bb, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf000, 0xf1ff) AM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
+	AM_RANGE(0xf500, 0xf50f) AM_WRITE(nbmj8991_clut_w)
+	AM_RANGE(0xf800, 0xffff) AM_WRITE(SMH_RAM)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( readmem_av2mj2rg, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf000, 0xf00f) AM_READ(nbmj8991_clut_r)
+	AM_RANGE(0xf200, 0xf3ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xf800, 0xffff) AM_READ(SMH_RAM)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writemem_av2mj2rg, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0xefff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf000, 0xf00f) AM_WRITE(nbmj8991_clut_w)
+	AM_RANGE(0xf200, 0xf3ff) AM_WRITE(nbmj8991_palette_type3_w) AM_BASE(&paletteram)
+	AM_RANGE(0xf800, 0xffff) AM_WRITE(SMH_RAM)
+ADDRESS_MAP_END
+
+
+static ADDRESS_MAP_START( readport_galkoku, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x00, 0x7f) AM_READWRITE(nb1413m3_sndrom_r,nbmj8991_blitter_w)
-	AM_RANGE(0x80, 0x81) AM_DEVWRITE("fm", ym3812_w)
+	AM_RANGE(0x00, 0x7f) AM_READ(nb1413m3_sndrom_r)
 	AM_RANGE(0x90, 0x90) AM_READ(nb1413m3_inputport0_r)
-	AM_RANGE(0xa0, 0xa0) AM_READWRITE(nb1413m3_inputport1_r,nb1413m3_inputportsel_w)
-	AM_RANGE(0xb0, 0xb0) AM_READWRITE(nb1413m3_inputport2_r,nb1413m3_sndrombank1_w)
-	AM_RANGE(0xc0, 0xc0) AM_READWRITE(nb1413m3_inputport3_r,nb1413m3_nmi_clock_w)
-	AM_RANGE(0xd0, 0xd0) AM_DEVWRITE("dac", DAC_WRITE)
-//  AM_RANGE(0xe0, 0xe0) AM_WRITENOP
-	AM_RANGE(0xf0, 0xf0) AM_READWRITE(nb1413m3_dipsw1_r,nb1413m3_outcoin_w)
-	AM_RANGE(0xf1, 0xf1) AM_READ(nb1413m3_dipsw2_r)
-ADDRESS_MAP_END
-
-static ADDRESS_MAP_START( hyouban_io_map, ADDRESS_SPACE_IO, 8 )
-	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x00, 0x7f) AM_READWRITE(nb1413m3_sndrom_r,nbmj8991_blitter_w)
-	AM_RANGE(0x81, 0x81) AM_DEVREAD("fm", ay8910_r)
-	AM_RANGE(0x82, 0x83) AM_DEVWRITE("fm", ay8910_data_address_w)
-	AM_RANGE(0x90, 0x90) AM_READ(nb1413m3_inputport0_r)
-	AM_RANGE(0xa0, 0xa0) AM_READWRITE(nb1413m3_inputport1_r,nb1413m3_inputportsel_w)
-	AM_RANGE(0xb0, 0xb0) AM_READWRITE(nb1413m3_inputport2_r,nb1413m3_sndrombank1_w)
-	AM_RANGE(0xc0, 0xc0) AM_READWRITE(nb1413m3_inputport3_r,nb1413m3_nmi_clock_w)
-	AM_RANGE(0xd0, 0xd0) AM_DEVWRITE("dac", DAC_WRITE)
-//  AM_RANGE(0xe0, 0xe0) AM_WRITENOP
-	AM_RANGE(0xf0, 0xf0) AM_READWRITE(nb1413m3_dipsw1_r,nb1413m3_outcoin_w)
-	AM_RANGE(0xf1, 0xf1) AM_READ(nb1413m3_dipsw2_r)
-ADDRESS_MAP_END
-
-static ADDRESS_MAP_START( pstadium_io_map, ADDRESS_SPACE_IO, 8 )
-	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x00, 0x7f) AM_WRITE(nbmj8991_blitter_w)
-	AM_RANGE(0x80, 0x80) AM_WRITE(nbmj8991_sound_w)
-	AM_RANGE(0x90, 0x90) AM_READ(nb1413m3_inputport0_r)
-	AM_RANGE(0xa0, 0xa0) AM_READWRITE(nb1413m3_inputport1_r,nb1413m3_inputportsel_w)
-	AM_RANGE(0xb0, 0xb0) AM_READ(nb1413m3_inputport2_r) //AM_WRITENOP
+	AM_RANGE(0xa0, 0xa0) AM_READ(nb1413m3_inputport1_r)
+	AM_RANGE(0xb0, 0xb0) AM_READ(nb1413m3_inputport2_r)
 	AM_RANGE(0xc0, 0xc0) AM_READ(nb1413m3_inputport3_r)
-//  AM_RANGE(0xd0, 0xd0) AM_WRITENOP
-	AM_RANGE(0xf0, 0xf0) AM_READWRITE(nb1413m3_dipsw1_r,nb1413m3_outcoin_w)
-	AM_RANGE(0xf8, 0xf8) AM_READ(nb1413m3_dipsw2_r)
-ADDRESS_MAP_END
-
-static ADDRESS_MAP_START( av2mj1bb_io_map, ADDRESS_SPACE_IO, 8 )
-	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x00, 0x7f) AM_WRITE(nbmj8991_blitter_w)
-	AM_RANGE(0x80, 0x80) AM_WRITE(nbmj8991_sound_w)
-	AM_RANGE(0x90, 0x90) AM_READ(nb1413m3_inputport0_r)
-	AM_RANGE(0xa0, 0xa0) AM_READWRITE(nb1413m3_inputport1_r,nb1413m3_inputportsel_w)
-	AM_RANGE(0xb0, 0xb0) AM_READWRITE(nb1413m3_inputport2_r,nb1413m3_vcrctrl_w)
-	AM_RANGE(0xc0, 0xc0) AM_READ(nb1413m3_inputport3_r)
-//  AM_RANGE(0xd0, 0xd0) AM_WRITENOP
 	AM_RANGE(0xf0, 0xf0) AM_READ(nb1413m3_dipsw1_r)
-//  AM_RANGE(0xf0, 0xf0) AM_WRITENOP
+	AM_RANGE(0xf1, 0xf1) AM_READ(nb1413m3_dipsw2_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writeport_galkoku, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0x00, 0x7f) AM_WRITE(nbmj8991_blitter_w)
+	AM_RANGE(0x80, 0x80) AM_WRITE(YM3812_control_port_0_w)
+	AM_RANGE(0x81, 0x81) AM_WRITE(YM3812_write_port_0_w)
+	AM_RANGE(0xa0, 0xa0) AM_WRITE(nb1413m3_inputportsel_w)
+	AM_RANGE(0xb0, 0xb0) AM_WRITE(nb1413m3_sndrombank1_w)
+	AM_RANGE(0xc0, 0xc0) AM_WRITE(nb1413m3_nmi_clock_w)
+	AM_RANGE(0xd0, 0xd0) AM_WRITE(DAC_0_WRITE)
+//  AM_RANGE(0xe0, 0xe0) AM_WRITE(SMH_NOP)
+	AM_RANGE(0xf0, 0xf0) AM_WRITE(nb1413m3_outcoin_w)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( readport_hyouban, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0x00, 0x7f) AM_READ(nb1413m3_sndrom_r)
+	AM_RANGE(0x81, 0x81) AM_READ(AY8910_read_port_0_r)
+	AM_RANGE(0x90, 0x90) AM_READ(nb1413m3_inputport0_r)
+	AM_RANGE(0xa0, 0xa0) AM_READ(nb1413m3_inputport1_r)
+	AM_RANGE(0xb0, 0xb0) AM_READ(nb1413m3_inputport2_r)
+	AM_RANGE(0xc0, 0xc0) AM_READ(nb1413m3_inputport3_r)
+	AM_RANGE(0xf0, 0xf0) AM_READ(nb1413m3_dipsw1_r)
+	AM_RANGE(0xf1, 0xf1) AM_READ(nb1413m3_dipsw2_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writeport_hyouban, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0x00, 0x7f) AM_WRITE(nbmj8991_blitter_w)
+	AM_RANGE(0x82, 0x82) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x83, 0x83) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0xa0, 0xa0) AM_WRITE(nb1413m3_inputportsel_w)
+	AM_RANGE(0xb0, 0xb0) AM_WRITE(nb1413m3_sndrombank1_w)
+	AM_RANGE(0xc0, 0xc0) AM_WRITE(nb1413m3_nmi_clock_w)
+	AM_RANGE(0xd0, 0xd0) AM_WRITE(DAC_0_WRITE)
+//  AM_RANGE(0xe0, 0xe0) AM_WRITE(SMH_NOP)
+	AM_RANGE(0xf0, 0xf0) AM_WRITE(nb1413m3_outcoin_w)
+ADDRESS_MAP_END
+
+
+static ADDRESS_MAP_START( readport_pstadium, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0x90, 0x90) AM_READ(nb1413m3_inputport0_r)
+	AM_RANGE(0xa0, 0xa0) AM_READ(nb1413m3_inputport1_r)
+	AM_RANGE(0xb0, 0xb0) AM_READ(nb1413m3_inputport2_r)
+	AM_RANGE(0xc0, 0xc0) AM_READ(nb1413m3_inputport3_r)
+	AM_RANGE(0xf0, 0xf0) AM_READ(nb1413m3_dipsw1_r)
 	AM_RANGE(0xf8, 0xf8) AM_READ(nb1413m3_dipsw2_r)
 ADDRESS_MAP_END
 
-
-static ADDRESS_MAP_START( nbmj8991_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x77ff) AM_ROM
-	AM_RANGE(0x7800, 0x7fff) AM_RAM
-	AM_RANGE(0x8000, 0xffff) AM_ROMBANK(1)
+static ADDRESS_MAP_START( writeport_pstadium, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0x00, 0x7f) AM_WRITE(nbmj8991_blitter_w)
+	AM_RANGE(0x80, 0x80) AM_WRITE(nbmj8991_sound_w)
+	AM_RANGE(0xa0, 0xa0) AM_WRITE(nb1413m3_inputportsel_w)
+//  AM_RANGE(0xb0, 0xb0) AM_WRITE(SMH_NOP)
+//  AM_RANGE(0xd0, 0xd0) AM_WRITE(SMH_NOP)
+	AM_RANGE(0xf0, 0xf0) AM_WRITE(nb1413m3_outcoin_w)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( nbmj8991_sound_io_map, ADDRESS_SPACE_IO, 8 )
+
+static ADDRESS_MAP_START( writeport_av2mj1bb, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x00, 0x00) AM_READ(nbmj8991_sound_r) AM_DEVWRITE("dac1", DAC_WRITE)
-	AM_RANGE(0x02, 0x02) AM_DEVWRITE("dac2", DAC_WRITE)
+	AM_RANGE(0x00, 0x7f) AM_WRITE(nbmj8991_blitter_w)
+	AM_RANGE(0x80, 0x80) AM_WRITE(nbmj8991_sound_w)
+	AM_RANGE(0xa0, 0xa0) AM_WRITE(nb1413m3_inputportsel_w)
+	AM_RANGE(0xb0, 0xb0) AM_WRITE(nb1413m3_vcrctrl_w)
+//  AM_RANGE(0xd0, 0xd0) AM_WRITE(SMH_NOP)
+//  AM_RANGE(0xf0, 0xf0) AM_WRITE(SMH_NOP)
+ADDRESS_MAP_END
+
+
+
+static ADDRESS_MAP_START( sound_readmem_nbmj8991, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x77ff) AM_READ(SMH_ROM)
+	AM_RANGE(0x7800, 0x7fff) AM_READ(SMH_RAM)
+	AM_RANGE(0x8000, 0xffff) AM_READ(SMH_BANK1)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( sound_writemem_nbmj8991, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x77ff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x7800, 0x7fff) AM_WRITE(SMH_RAM)
+ADDRESS_MAP_END
+
+
+static ADDRESS_MAP_START( sound_readport_nbmj8991, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0x00, 0x00) AM_READ(nbmj8991_sound_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( sound_writeport_nbmj8991, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0x00, 0x00) AM_WRITE(DAC_0_WRITE)
+	AM_RANGE(0x02, 0x02) AM_WRITE(DAC_1_WRITE)
 	AM_RANGE(0x04, 0x04) AM_WRITE(nbmj8991_soundbank_w)
-	AM_RANGE(0x06, 0x06) AM_WRITENOP
-	AM_RANGE(0x80, 0x81) AM_DEVWRITE("fm", ym3812_w)
+	AM_RANGE(0x06, 0x06) AM_WRITE(SMH_NOP)
+	AM_RANGE(0x80, 0x80) AM_WRITE(YM3812_control_port_0_w)
+	AM_RANGE(0x81, 0x81) AM_WRITE(YM3812_write_port_0_w)
 ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( pstadium )
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x03, "1 (Easy)" )
 	PORT_DIPSETTING(    0x02, "2" )
@@ -350,7 +465,7 @@ static INPUT_PORTS_START( pstadium )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -376,21 +491,31 @@ static INPUT_PORTS_START( pstadium )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( triplew1 )
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x03, "1 (Easy)" )
 	PORT_DIPSETTING(    0x02, "2" )
@@ -415,7 +540,7 @@ static INPUT_PORTS_START( triplew1 )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -441,21 +566,31 @@ static INPUT_PORTS_START( triplew1 )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( ntopstar )
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x03, "1 (Easy)" )
 	PORT_DIPSETTING(    0x02, "2" )
@@ -480,7 +615,7 @@ static INPUT_PORTS_START( ntopstar )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -506,21 +641,31 @@ static INPUT_PORTS_START( ntopstar )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( mjlstory )
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x03, "1 (Easy)" )
 	PORT_DIPSETTING(    0x02, "2" )
@@ -545,7 +690,7 @@ static INPUT_PORTS_START( mjlstory )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -571,21 +716,31 @@ static INPUT_PORTS_START( mjlstory )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( vanilla )
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x03, "1 (Easy)" )
 	PORT_DIPSETTING(    0x02, "2" )
@@ -610,7 +765,7 @@ static INPUT_PORTS_START( vanilla )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -636,24 +791,34 @@ static INPUT_PORTS_START( vanilla )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( finalbny )
 
 	// I don't have manual for this game.
 
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x07, 0x07, "Game Out" )
 	PORT_DIPSETTING(    0x07, "90% (Easy)" )
 	PORT_DIPSETTING(    0x06, "85%" )
@@ -679,7 +844,7 @@ static INPUT_PORTS_START( finalbny )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Flip_Screen ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -703,21 +868,31 @@ static INPUT_PORTS_START( finalbny )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( qmhayaku )
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x03, "1 (Easy)" )
 	PORT_DIPSETTING(    0x02, "2" )
@@ -742,7 +917,7 @@ static INPUT_PORTS_START( qmhayaku )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -768,21 +943,31 @@ static INPUT_PORTS_START( qmhayaku )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( galkoku )
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x07, "1 (Easy)" )
 	PORT_DIPSETTING(    0x06, "2" )
@@ -808,7 +993,7 @@ static INPUT_PORTS_START( galkoku )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -834,24 +1019,34 @@ static INPUT_PORTS_START( galkoku )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( hyouban )
 
 	// I don't have manual for this game.
 
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 1-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -877,7 +1072,7 @@ static INPUT_PORTS_START( hyouban )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 2-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -903,24 +1098,34 @@ static INPUT_PORTS_START( hyouban )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( galkaika )
 
 	// I don't have manual for this game.
 
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 1-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -946,7 +1151,7 @@ static INPUT_PORTS_START( galkaika )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 2-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -972,24 +1177,34 @@ static INPUT_PORTS_START( galkaika )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( tokyogal )
 
 	// I don't have manual for this game.
 
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 1-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1015,7 +1230,7 @@ static INPUT_PORTS_START( tokyogal )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 2-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1041,24 +1256,34 @@ static INPUT_PORTS_START( tokyogal )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( tokimbsj )
 
 	// I don't have manual for this game.
 
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 1-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1084,7 +1309,7 @@ static INPUT_PORTS_START( tokimbsj )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Flip_Screen ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1110,24 +1335,34 @@ static INPUT_PORTS_START( tokimbsj )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( mcontest )
 
 	// I don't have manual for this game.
 
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 1-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1153,7 +1388,7 @@ static INPUT_PORTS_START( mcontest )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 2-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1179,24 +1414,34 @@ static INPUT_PORTS_START( mcontest )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( uchuuai )
 
 	// I don't have manual for this game.
 
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 1-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1222,7 +1467,7 @@ static INPUT_PORTS_START( uchuuai )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 2-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1248,24 +1493,34 @@ static INPUT_PORTS_START( uchuuai )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( mjgottub )
 
 	// I don't have manual for this game.
 
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x01, 0x01, "DIPSW 1-1" )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1291,7 +1546,7 @@ static INPUT_PORTS_START( mjgottub )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Flip_Screen ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -1317,21 +1572,31 @@ static INPUT_PORTS_START( mjgottub )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_SERVICE1 )		// SERVICE
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( av2mj1bb )
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x07, "1 (Easy)" )
 	PORT_DIPSETTING(    0x06, "2" )
@@ -1356,7 +1621,7 @@ static INPUT_PORTS_START( av2mj1bb )
 	PORT_DIPSETTING(    0x40, "Type-C" )
 	PORT_DIPSETTING(    0x00, "Type-D" )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x03, 0x03, "Attract mode" )
 	PORT_DIPSETTING(    0x03, "No attract mode" )
 	PORT_DIPSETTING(    0x02, "Once per 10min." )
@@ -1381,24 +1646,34 @@ static INPUT_PORTS_START( av2mj1bb )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_COIN2 )			// COIN2
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( av2mj2rg )
 
 	// I don't have manual for this game.
 
-	PORT_START("DSWA")
+	PORT_START	/* (0) DIPSW-A */
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0x07, "1 (Easy)" )
 	PORT_DIPSETTING(    0x06, "2" )
@@ -1423,7 +1698,7 @@ static INPUT_PORTS_START( av2mj2rg )
 	PORT_DIPSETTING(    0x40, "Type-C" )
 	PORT_DIPSETTING(    0x00, "Type-D" )
 
-	PORT_START("DSWB")
+	PORT_START	/* (1) DIPSW-B */
 	PORT_DIPNAME( 0x03, 0x03, "Attract mode" )
 	PORT_DIPSETTING(    0x03, "No attract mode" )
 	PORT_DIPSETTING(    0x02, "Once per 10min." )
@@ -1448,43 +1723,54 @@ static INPUT_PORTS_START( av2mj2rg )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(nb1413m3_busyflag_r, NULL)	// DRAW BUSY
+	PORT_START	/* (2) PORT 0 */
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )			// DRAW BUSY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_UNUSED )			//
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SERVICE3 )		// MEMORY RESET
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SERVICE2 )		// ANALYZER
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )					// TEST
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN1 )			// COIN1
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Credit Clear") PORT_CODE(KEYCODE_4) // CREDIT CLEAR
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START3 )			// CREDIT CLEAR
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_COIN2 )			// COIN2
 
-	PORT_INCLUDE( nbmjcontrols )
+	NBMJCTRL_PORT1	/* (3)  PORT 1-1 */
+	NBMJCTRL_PORT2	/* (4)  PORT 1-2 */
+	NBMJCTRL_PORT3	/* (5)  PORT 1-3 */
+	NBMJCTRL_PORT4	/* (6)  PORT 1-4 */
+	NBMJCTRL_PORT5	/* (7)  PORT 1-5 */
+
+	NBMJCTRL_PORT6	/* (8)  PORT 2-1 */
+	NBMJCTRL_PORT7	/* (9)  PORT 2-2 */
+	NBMJCTRL_PORT8	/* (10) PORT 2-3 */
+	NBMJCTRL_PORT9	/* (11) PORT 2-4 */
+	NBMJCTRL_PORT10	/* (12) PORT 2-5 */
 INPUT_PORTS_END
 
 
-static const ay8910_interface ay8910_config =
+static const struct AY8910interface ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_INPUT_PORT("DSWA"),
-	DEVCB_INPUT_PORT("DSWB"),
-	DEVCB_NULL,
-	DEVCB_NULL
+	input_port_0_r,		// DIPSW-A read
+	input_port_1_r,		// DIPSW-B read
+	NULL,
+	NULL
 };
 
 
 static MACHINE_DRIVER_START( nbmjdrv1 )	// galkoku
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, 25000000/5)		/* 5.00 MHz ? */
-	MDRV_CPU_PROGRAM_MAP(galkoku_map)
-	MDRV_CPU_IO_MAP(galkoku_io_map)
-	MDRV_CPU_VBLANK_INT("screen", nb1413m3_interrupt)
+	MDRV_CPU_ADD_TAG("main", Z80, 25000000/5)		/* 5.00 MHz ? */
+	MDRV_CPU_PROGRAM_MAP(readmem_galkoku, writemem_galkoku)
+	MDRV_CPU_IO_MAP(readport_galkoku, writeport_galkoku)
+//  MDRV_CPU_VBLANK_INT_HACK(nb1413m3_interrupt, 128)
+	MDRV_CPU_VBLANK_INT("main", nb1413m3_interrupt)
 
 	MDRV_MACHINE_RESET(nbmj8991)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1498,10 +1784,10 @@ static MACHINE_DRIVER_START( nbmjdrv1 )	// galkoku
 
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("fm", YM3812, 25000000/10)
+	MDRV_SOUND_ADD_TAG("3812", YM3812, 25000000/10)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.70)
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD_TAG("dac", DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
@@ -1509,20 +1795,21 @@ MACHINE_DRIVER_END
 static MACHINE_DRIVER_START( nbmjdrv2 )	// pstadium
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, 6000000/2)	/* 3.00 MHz */
-	MDRV_CPU_PROGRAM_MAP(pstadium_map)
-	MDRV_CPU_IO_MAP(pstadium_io_map)
-	MDRV_CPU_VBLANK_INT("screen", nb1413m3_interrupt)
+	MDRV_CPU_ADD_TAG("main", Z80, 6000000/2)	/* 3.00 MHz */
+	MDRV_CPU_PROGRAM_MAP(readmem_pstadium, writemem_pstadium)
+	MDRV_CPU_IO_MAP(readport_pstadium, writeport_pstadium)
+	MDRV_CPU_VBLANK_INT("main", nb1413m3_interrupt)
 
-	MDRV_CPU_ADD("audiocpu", Z80, 4000000)					/* 4.00 MHz */
-	MDRV_CPU_PROGRAM_MAP(nbmj8991_sound_map)
-	MDRV_CPU_IO_MAP(nbmj8991_sound_io_map)
-	MDRV_CPU_PERIODIC_INT(irq0_line_hold, 128*60) // ?
+	MDRV_CPU_ADD(Z80, 3900000)					/* 4.00 MHz */
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP(sound_readmem_nbmj8991, sound_writemem_nbmj8991)
+	MDRV_CPU_IO_MAP(sound_readport_nbmj8991, sound_writeport_nbmj8991)
+	MDRV_CPU_VBLANK_INT_HACK(irq0_line_hold, 128)
 
 	MDRV_MACHINE_RESET(nbmj8991)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1537,13 +1824,13 @@ static MACHINE_DRIVER_START( nbmjdrv2 )	// pstadium
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("fm", YM3812, 25000000/6.25)
+	MDRV_SOUND_ADD(YM3812, 25000000/6.25)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.70)
 
-	MDRV_SOUND_ADD("dac1", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 
-	MDRV_SOUND_ADD("dac2", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
@@ -1554,8 +1841,8 @@ static MACHINE_DRIVER_START( nbmjdrv3 )
 	MDRV_IMPORT_FROM(nbmjdrv1)
 
 	/* sound hardware */
-	MDRV_SOUND_REPLACE("fm", AY8910, 1250000)
-	MDRV_SOUND_CONFIG(ay8910_config)
+	MDRV_SOUND_REPLACE("3812", AY8910, 1250000)
+	MDRV_SOUND_CONFIG(ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.35)
 MACHINE_DRIVER_END
 
@@ -1573,8 +1860,8 @@ static MACHINE_DRIVER_START( galkaika )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(nbmjdrv1)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(galkaika_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(readmem_galkaika, writemem_galkaika)
 MACHINE_DRIVER_END
 
 
@@ -1582,8 +1869,8 @@ static MACHINE_DRIVER_START( tokyogal )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(nbmjdrv1)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(tokyogal_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(readmem_tokyogal, writemem_tokyogal)
 MACHINE_DRIVER_END
 
 
@@ -1591,8 +1878,8 @@ static MACHINE_DRIVER_START( tokimbsj )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(nbmjdrv1)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(galkaika_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(readmem_galkaika, writemem_galkaika)
 
 	MDRV_NVRAM_HANDLER(nb1413m3)
 MACHINE_DRIVER_END
@@ -1616,8 +1903,8 @@ static MACHINE_DRIVER_START( hyouban )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(nbmjdrv3)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_IO_MAP(hyouban_io_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_IO_MAP(readport_hyouban, writeport_hyouban)
 
 	MDRV_NVRAM_HANDLER(nb1413m3)
 MACHINE_DRIVER_END
@@ -1634,8 +1921,8 @@ static MACHINE_DRIVER_START( triplew1 )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(nbmjdrv2)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(triplew1_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(readmem_triplew1, writemem_triplew1)
 MACHINE_DRIVER_END
 
 
@@ -1643,8 +1930,8 @@ static MACHINE_DRIVER_START( triplew2 )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(nbmjdrv2)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(triplew2_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(readmem_triplew2, writemem_triplew2)
 MACHINE_DRIVER_END
 
 
@@ -1659,8 +1946,8 @@ static MACHINE_DRIVER_START( mjlstory )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(nbmjdrv2)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(mjlstory_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(readmem_mjlstory, writemem_mjlstory)
 MACHINE_DRIVER_END
 
 
@@ -1690,8 +1977,8 @@ static MACHINE_DRIVER_START( mjgottub )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(nbmjdrv2)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(triplew1_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(readmem_triplew1, writemem_triplew1)
 
 	MDRV_NVRAM_HANDLER(nb1413m3)
 MACHINE_DRIVER_END
@@ -1701,9 +1988,9 @@ static MACHINE_DRIVER_START( av2mj1bb )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(nbmjdrv2)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(av2mj1bb_map)
-	MDRV_CPU_IO_MAP(av2mj1bb_io_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(readmem_av2mj1bb, writemem_av2mj1bb)
+	MDRV_CPU_IO_MAP(readport_pstadium, writeport_av2mj1bb)
 MACHINE_DRIVER_END
 
 
@@ -1711,23 +1998,23 @@ static MACHINE_DRIVER_START( av2mj2rg )
 
 	/* basic machine hardware */
 	MDRV_IMPORT_FROM(nbmjdrv2)
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(av2mj2rg_map)
-	MDRV_CPU_IO_MAP(av2mj1bb_io_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(readmem_av2mj2rg, writemem_av2mj2rg)
+	MDRV_CPU_IO_MAP(readport_pstadium, writeport_av2mj1bb)
 MACHINE_DRIVER_END
 
 
 
 
 ROM_START( pstadium )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* main program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* main program */
 	ROM_LOAD( "psdm_01.bin", 0x00000,  0x10000, CRC(4af81589) SHA1(d3fc618ecd7763facb465fcd4ba2def1760a99ff) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sub program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sub program */
 	ROM_LOAD( "psdm_03.bin", 0x00000,  0x10000, CRC(ac17cef2) SHA1(9160e8d98e0708a19b9cfbdd7c6815d241d0a837) )
 	ROM_LOAD( "psdm_02.bin", 0x10000,  0x10000, CRC(efefe881) SHA1(b1e6dbb3f006b101aea479d910633c1f8cbe50d5) )
 
-	ROM_REGION( 0x110000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x110000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "psdm_04.bin", 0x000000, 0x10000, CRC(01957a76) SHA1(048de386dcbbbcaea8809a409857e2decd33d21f) )
 	ROM_LOAD( "psdm_05.bin", 0x010000, 0x10000, CRC(f5dc1d20) SHA1(15a909be0fd5854beda6fd1fe2570049924be1d2) )
 	ROM_LOAD( "psdm_06.bin", 0x020000, 0x10000, CRC(6fc89b50) SHA1(de3711df98038df120f954bb4d4a620017dcc8ee) )
@@ -1748,14 +2035,14 @@ ROM_START( pstadium )
 ROM_END
 
 ROM_START( triplew1 )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* main program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* main program */
 	ROM_LOAD( "tpw1_01.bin", 0x00000,  0x10000, CRC(2542958a) SHA1(3d904990ac4d51f80aefe3f84252603de87e791d) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sub program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sub program */
 	ROM_LOAD( "tpw1_03.bin", 0x00000,  0x10000, CRC(d86cc7d2) SHA1(430f1d2bad2dbab8f39829d3353fff52308542cb) )
 	ROM_LOAD( "tpw1_02.bin", 0x10000,  0x10000, CRC(857656a7) SHA1(9e35e4970b4a80cf98c86cd6384022d62a5e543d) )
 
-	ROM_REGION( 0x160000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x160000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "tpw1_04.bin", 0x000000, 0x20000, CRC(ca26ccb3) SHA1(36c60dbef81119be9b39bc584a79d466ec45502b) )
 	ROM_LOAD( "tpw1_05.bin", 0x020000, 0x20000, CRC(26501af0) SHA1(7e7447085b8387cfa1111ae402f2b1ff48f8753e) )
 	ROM_LOAD( "tpw1_06.bin", 0x040000, 0x10000, CRC(789bbacd) SHA1(90dbe6ac4231ce6f6885f19f38a312a4d35cb4da) )
@@ -1779,14 +2066,14 @@ ROM_START( triplew1 )
 ROM_END
 
 ROM_START( triplew2 )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* main program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* main program */
 	ROM_LOAD( "tpw2_01.bin", 0x00000,  0x10000, CRC(2637f19d) SHA1(0f6372eda7586d6531664036aaaefc135d9ca522) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sub program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sub program */
 	ROM_LOAD( "tpw2_03.bin", 0x00000,  0x10000, CRC(8e7922c3) SHA1(f9d54545de48642e1ed7504d9fbbecf5459e3294) )
 	ROM_LOAD( "tpw2_02.bin", 0x10000,  0x10000, CRC(5339692d) SHA1(eebe4fefbefe854eeb1d2856c650a53e7afd70c6) )
 
-	ROM_REGION( 0x200000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x200000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "tpw2_04.bin", 0x000000, 0x20000, CRC(d4af2c04) SHA1(a901842c6203db55ca5aea318252721ba55c4f4b) )
 	ROM_LOAD( "tpw2_05.bin", 0x020000, 0x20000, CRC(fff198c8) SHA1(606052f2233efda42bee47c8882f83f7caa076f3) )
 	ROM_LOAD( "tpw2_06.bin", 0x040000, 0x20000, CRC(4966b15b) SHA1(9a72b5f631e86ad111c01eec51b4ac6aef025cba) )
@@ -1808,14 +2095,14 @@ ROM_START( triplew2 )
 ROM_END
 
 ROM_START( ntopstar )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* main program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* main program */
 	ROM_LOAD( "ntsr_01.bin", 0x00000,  0x10000, CRC(3a4325f2) SHA1(bfd1797d4a5acb83866438ae70f79b3d78aec003) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sub program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sub program */
 	ROM_LOAD( "ntsr_03.bin", 0x00000,  0x10000, CRC(747ba06a) SHA1(e9ed4e29edc10b95ee1bca775c9c647c4fee634e) )
 	ROM_LOAD( "ntsr_02.bin", 0x10000,  0x10000, CRC(12334718) SHA1(607e4053cc76ec1b4284138959af295d982f522a) )
 
-	ROM_REGION( 0x140000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x140000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "ntsr_04.bin", 0x000000, 0x20000, CRC(06edf3a4) SHA1(a6cdd7de870f2c38d91669352ba82dca19eb8edf) )
 	ROM_LOAD( "ntsr_05.bin", 0x020000, 0x20000, CRC(b3f014fa) SHA1(942a3b66946d09a745daa4e2e1d6f092689ebef3) )
 	ROM_LOAD( "ntsr_06.bin", 0x040000, 0x10000, CRC(9333ebcb) SHA1(72a103b1991b684ea81e37da7f47668bc40df1bc) )
@@ -1837,14 +2124,14 @@ ROM_START( ntopstar )
 ROM_END
 
 ROM_START( mjlstory )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* main program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* main program */
 	ROM_LOAD( "mjls_01.bin", 0x00000,  0x10000, CRC(a9febe8b) SHA1(b29570434145885120304ab001e6dd15fb40d528) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sub program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sub program */
 	ROM_LOAD( "mjls_03.bin", 0x00000,  0x10000, CRC(15e54af0) SHA1(2553cf77e0be996ddf9bce901bbabe8dec4c7884) )
 	ROM_LOAD( "mjls_02.bin", 0x10000,  0x10000, CRC(da976e4f) SHA1(da8a256ed6376f059fe3d4b9a3550e0c338c5a1c) )
 
-	ROM_REGION( 0x190000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x190000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "mjls_04.bin", 0x000000, 0x20000, CRC(d3e642ee) SHA1(62032d8b23431b85e722a39436e16f5021d44fca) )
 	ROM_LOAD( "mjls_05.bin", 0x020000, 0x20000, CRC(dc888639) SHA1(1370a32f310192dcae56f472d7bc09bc2254cb05) )
 	ROM_LOAD( "mjls_06.bin", 0x040000, 0x20000, CRC(8a191142) SHA1(911909518b1b911ec20e664d93eeda2941f5d6d7) )
@@ -1861,14 +2148,14 @@ ROM_START( mjlstory )
 ROM_END
 
 ROM_START( vanilla )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* main program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* main program */
 	ROM_LOAD( "vanilla.01", 0x00000,  0x10000, CRC(2a3341a8) SHA1(d434adf3e2dd0c95b614a0208e874bdd6bc2ede7) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sub program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sub program */
 	ROM_LOAD( "vanilla.03", 0x00000,  0x10000, CRC(e035842f) SHA1(47e03d148458602d727fe58b86084d24111f4a37) )
 	ROM_LOAD( "vanilla.02", 0x10000,  0x10000, CRC(93d8398a) SHA1(8e8a235c840546e6ff6dca174abcf68944536e27) )
 
-	ROM_REGION( 0x200000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x200000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "vanilla.04", 0x000000, 0x20000, CRC(f21e1ff4) SHA1(22330b41e4f6f736309f8b29360934f62616f80f) )
 	ROM_LOAD( "vanilla.05", 0x020000, 0x20000, CRC(15d6ff78) SHA1(c1b5f65fd30f0f0640083c2aed3926045206ca8b) )
 	ROM_LOAD( "vanilla.06", 0x040000, 0x20000, CRC(90da7b35) SHA1(344052ea33c680cc03d1a056ee134ad309065f97) )
@@ -1892,14 +2179,14 @@ ROM_START( vanilla )
 ROM_END
 
 ROM_START( finalbny )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* main program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* main program */
 	ROM_LOAD( "22.4e",      0x00000,  0x10000, CRC(ccb85d99) SHA1(1fb64fd2cd8bccd6bfd9496792d5e57f128d270e) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sub program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sub program */
 	ROM_LOAD( "3.4t",       0x00000,  0x10000, CRC(f5d60735) SHA1(6149889fb6646a9807b5394256b4f977d365e9e1) )
 	ROM_LOAD( "vanilla.02", 0x10000,  0x10000, CRC(93d8398a) SHA1(8e8a235c840546e6ff6dca174abcf68944536e27) )
 
-	ROM_REGION( 0x200000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x200000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "vanilla.04", 0x000000, 0x20000, CRC(f21e1ff4) SHA1(22330b41e4f6f736309f8b29360934f62616f80f) )
 	ROM_LOAD( "vanilla.05", 0x020000, 0x20000, CRC(15d6ff78) SHA1(c1b5f65fd30f0f0640083c2aed3926045206ca8b) )
 	ROM_LOAD( "vanilla.06", 0x040000, 0x20000, CRC(90da7b35) SHA1(344052ea33c680cc03d1a056ee134ad309065f97) )
@@ -1919,14 +2206,14 @@ ROM_START( finalbny )
 ROM_END
 
 ROM_START( qmhayaku )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* main program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* main program */
 	ROM_LOAD( "1.4e",  0x00000,  0x10000, CRC(5a73cdf8) SHA1(bec7764175b1cc142ed08b18e3ff240c4c996e36) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sub program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sub program */
 	ROM_LOAD( "3.4t",  0x00000,  0x10000, CRC(d420dac8) SHA1(d46c383a23d502b8b8988ca0267e09b6ad9faa73) )
 	ROM_LOAD( "2.4s",  0x10000,  0x10000, CRC(f88cb623) SHA1(458fe4f9f3c4a8edf6c01c6e5bd39ab44a87e9a7) )
 
-	ROM_REGION( 0x200000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x200000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "4.9b",  0x000000, 0x20000, CRC(2fba26fe) SHA1(02afaed3f1726eec6810eabe767a594f97fafdbf) )
 	ROM_LOAD( "5.9d",  0x020000, 0x20000, CRC(105f9930) SHA1(1e3f17e0eef5f2d0f697d7ccecf429c89806687b) )
 	ROM_LOAD( "6.9e",  0x040000, 0x20000, CRC(5e8f0177) SHA1(1bf797209296e1d689ef15b915151fc700d1253a) )
@@ -1947,14 +2234,14 @@ ROM_START( qmhayaku )
 ROM_END
 
 ROM_START( galkoku )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* program */
 	ROM_LOAD( "gkok_01.bin", 0x00000,  0x10000, CRC(254c526c) SHA1(644095cccf8812342ddc0eb452db4ec032965152) )
 
-	ROM_REGION( 0x20000, "voice", 0 ) /* voice */
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 ) /* voice */
 	ROM_LOAD( "gkok_02.bin", 0x00000,  0x10000, CRC(3dec7469) SHA1(e464899e7f2e1a6bf88260c6bc746df94623ef0e) )
 	ROM_LOAD( "gkok_03.bin", 0x10000,  0x10000, CRC(66f51b21) SHA1(bac5f9e20bd2eac63e5bbd72178e39b4892b0ba4) )
 
-	ROM_REGION( 0x110000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x110000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "gkok_04.bin", 0x000000, 0x10000, CRC(741815a5) SHA1(5ddb61d88738d15e1f68df2deaa0b1612803a23e) )
 	ROM_LOAD( "gkok_05.bin", 0x010000, 0x10000, CRC(28a17cd8) SHA1(dfb4066898bd66b8306252695e9f801c8e44f25e) )
 	ROM_LOAD( "gkok_06.bin", 0x020000, 0x10000, CRC(8eac2143) SHA1(75cd75de761144b31dec387083f5a11846e6809f) )
@@ -1975,14 +2262,14 @@ ROM_START( galkoku )
 ROM_END
 
 ROM_START( hyouban )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* program */
 	ROM_LOAD( "1.3d",        0x00000,  0x10000, CRC(307b4f7e) SHA1(303e1818cb12ede15dadec165f18a6a33d564d5e) )
 
-	ROM_REGION( 0x20000, "voice", 0 ) /* voice */
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 ) /* voice */
 	ROM_LOAD( "gkok_02.bin", 0x00000,  0x10000, CRC(3dec7469) SHA1(e464899e7f2e1a6bf88260c6bc746df94623ef0e) )
 	ROM_LOAD( "gkok_03.bin", 0x10000,  0x10000, CRC(66f51b21) SHA1(bac5f9e20bd2eac63e5bbd72178e39b4892b0ba4) )
 
-	ROM_REGION( 0x110000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x110000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "gkok_04.bin", 0x000000, 0x10000, CRC(741815a5) SHA1(5ddb61d88738d15e1f68df2deaa0b1612803a23e) )
 	ROM_LOAD( "gkok_05.bin", 0x010000, 0x10000, CRC(28a17cd8) SHA1(dfb4066898bd66b8306252695e9f801c8e44f25e) )
 	ROM_LOAD( "6.10d",       0x020000, 0x10000, CRC(2a941698) SHA1(25d7c1885850c9a3d9a4facb8ce42ef140ebb0e4) )
@@ -2003,14 +2290,14 @@ ROM_START( hyouban )
 ROM_END
 
 ROM_START( galkaika )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* program */
 	ROM_LOAD( "gkai_01.bin", 0x00000,  0x10000, CRC(81b89559) SHA1(9c9136f9483a23eafdf69bc8a31659c772533d01) )
 
-	ROM_REGION( 0x20000, "voice", 0 ) /* voice */
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 ) /* voice */
 	ROM_LOAD( "gkai_02.bin", 0x00000,  0x10000, CRC(db899dd5) SHA1(cd77ada2a8e1b0e03e66aa66c207aa3b07f51e19) )
 	ROM_LOAD( "gkai_03.bin", 0x10000,  0x10000, CRC(a66a1c52) SHA1(171da75df9e34f4fb36892c3074a305ae843754f) )
 
-	ROM_REGION( 0x120000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x120000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "gkai_04.bin", 0x000000, 0x20000, CRC(b1071e49) SHA1(ea31e866a8d912eacc5c9f90eda23373babe02e1) )
 	ROM_LOAD( "gkai_05.bin", 0x020000, 0x20000, CRC(e5162326) SHA1(fafeffedc253bb02ad1a699bda8c2ea2d6c3b076) )
 	ROM_LOAD( "gkai_06.bin", 0x040000, 0x20000, CRC(e0cebb15) SHA1(32c31ece2e7f9caa473ae1d4b965d422fa68ee5e) )
@@ -2024,13 +2311,13 @@ ROM_START( galkaika )
 ROM_END
 
 ROM_START( tokyogal )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* program */
 	ROM_LOAD( "tgal_21.bin", 0x00000,  0x10000, CRC(ad4eecec) SHA1(76f7411d504de9d75b4004966c69655c0df3870d) )
 
-	ROM_REGION( 0x20000, "voice", 0 ) /* voice */
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 ) /* voice */
 	ROM_LOAD( "tgal_22.bin", 0x00000,  0x10000, CRC(36be0868) SHA1(e061326ede61c2fc1a551bc6e29a38d5977dd563) )
 
-	ROM_REGION( 0x140000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x140000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "tgal_01.bin", 0x000000, 0x10000, CRC(6a7a5c13) SHA1(ee5630e68fa00464b54e7cfd68a91c0bf2eac135) )
 	ROM_LOAD( "tgal_02.bin", 0x010000, 0x10000, CRC(31e052e6) SHA1(b93be56425ac56e463515ec0226a166aac97cec0) )
 	ROM_LOAD( "tgal_03.bin", 0x020000, 0x10000, CRC(d4bbf1e6) SHA1(1c4a364f545560c124db9a459bb3c6df2278cfe7) )
@@ -2054,13 +2341,13 @@ ROM_START( tokyogal )
 ROM_END
 
 ROM_START( tokimbsj )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* program */
 	ROM_LOAD( "tmbj_01.bin", 0x00000,  0x10000, CRC(b335c300) SHA1(4e35400285a062bfe204b9a82e676dd4d86691d5) )
 
-	ROM_REGION( 0x20000, "voice", 0 ) /* voice */
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 ) /* voice */
 	ROM_LOAD( "tgal_22.bin", 0x00000,  0x10000, CRC(36be0868) SHA1(e061326ede61c2fc1a551bc6e29a38d5977dd563) )
 
-	ROM_REGION( 0x140000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x140000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "tgal_01.bin", 0x000000, 0x10000, CRC(6a7a5c13) SHA1(ee5630e68fa00464b54e7cfd68a91c0bf2eac135) )
 	ROM_LOAD( "tmbj_04.bin", 0x010000, 0x10000, CRC(09e3f23d) SHA1(e2d5775a0c71ac2470b63db897cd2e5e657c7837) )
 	ROM_LOAD( "tgal_03.bin", 0x020000, 0x10000, CRC(d4bbf1e6) SHA1(1c4a364f545560c124db9a459bb3c6df2278cfe7) )
@@ -2084,14 +2371,14 @@ ROM_START( tokimbsj )
 ROM_END
 
 ROM_START( mcontest )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* program */
 	ROM_LOAD( "mcon_01.bin", 0x00000, 0x10000, CRC(79a30028) SHA1(7255cf161010314ae4308455e7573190e42ba27e) )
 
-	ROM_REGION( 0x20000, "voice", 0 ) /* voice */
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 ) /* voice */
 	ROM_LOAD( "mcon_02.bin", 0x00000, 0x10000, CRC(236b8fdc) SHA1(afeee7339c83c4e432961a6ddd7579670157b372) )
 	ROM_LOAD( "mcon_03.bin", 0x10000, 0x10000, CRC(6d6bdefb) SHA1(077524c030622887455bbd23bcab9f3aac99ade4) )
 
-	ROM_REGION( 0x160000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x160000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "mcon_04.bin", 0x000000, 0x20000, CRC(adb6e002) SHA1(f59b4f96c579a1dfe62c07a30bc2b2e7d6e3737a) )
 	ROM_LOAD( "mcon_05.bin", 0x020000, 0x20000, CRC(ea8ceb49) SHA1(90b0a47c6fbb2798a845cac03af11a2647c4132c) )
 	ROM_LOAD( "mcon_06.bin", 0x040000, 0x10000, CRC(d3fee691) SHA1(bdb13cb5eed5f6d092e06d1e539096faa506f98d) )
@@ -2115,13 +2402,13 @@ ROM_START( mcontest )
 ROM_END
 
 ROM_START( uchuuai )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* program */
 	ROM_LOAD( "1.3h",   0x00000, 0x10000, CRC(6a6fd569) SHA1(4c3986f111c6db1d375d1ab35a85af0f250ffb4f) )
 
-	ROM_REGION( 0x20000, "voice", 0 ) /* voice */
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 ) /* voice */
 	ROM_LOAD( "2.3h",   0x00000, 0x10000, CRC(8673ba16) SHA1(6cb3cac1cfdffb8b9b705c5b7e9cd468b039992c) )
 
-	ROM_REGION( 0x160000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x160000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "3.10a",  0x000000, 0x20000, CRC(67b8dcd9) SHA1(c063538dbb49c2c9ca313f494f3b50eba9960bb2) )
 	ROM_LOAD( "4.10c",  0x020000, 0x20000, CRC(6a3b50ce) SHA1(4ef08220f8ed24d216ca80ec8ff9f01975b6644f) )
 	ROM_LOAD( "5.10d",  0x040000, 0x10000, CRC(5334ed3c) SHA1(eaec91a814120abef792fff5baee67fde5e67a23) )
@@ -2145,14 +2432,14 @@ ROM_START( uchuuai )
 ROM_END
 
 ROM_START( mjgottub )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* main program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* main program */
 	ROM_LOAD( "1.4e",  0x00000,  0x10000, CRC(a143c52d) SHA1(9e6b5b5c6f5aa92aa8a71b69a4533e1de3ca962d) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sound program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sound program */
 	ROM_LOAD( "3.4t",  0x00000,  0x10000, CRC(1a8970df) SHA1(f10cfde4ec1833a9945535275e90627ca39915f7) )
 	ROM_LOAD( "2.4s",  0x10000,  0x10000, CRC(686450e3) SHA1(84d26ffcad622c6fb4fe1407c8d04c13bd65514e) )
 
-	ROM_REGION( 0x280000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x280000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "4.9a",  0x000000, 0x20000, CRC(58528909) SHA1(ee481ded7a3dbae01e16fd12f9fe806976e87a7f) )
 	ROM_LOAD( "5.9b",  0x020000, 0x20000, CRC(d09ad54d) SHA1(0489d9b0755356dd14a05469228cc44784dd7c91) )
 	ROM_LOAD( "6.9d",  0x040000, 0x20000, CRC(40346785) SHA1(cb1e51bbd56c68990fee1ba61c04949a65a1ffd1) )
@@ -2172,32 +2459,29 @@ ROM_START( mjgottub )
 ROM_END
 
 ROM_START( av2mj1bb )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* program */
 	ROM_LOAD( "1.bin",      0x00000, 0x10000, CRC(df0f03fb) SHA1(e6c2d6905b507611782bbd29f4d5fcd378a0a993) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sub program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sub program */
 	ROM_LOAD( "3.bin",      0x00000, 0x10000, CRC(0cdc9489) SHA1(dfcee760679a893fed98bdb7642889d7491f00a7) )
 	ROM_LOAD( "2.bin",      0x10000, 0x10000, CRC(6283a444) SHA1(fb6bc100be2af9fca2e47607700aa33dba9b2d5e) )
 
-	ROM_REGION( 0x200000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x200000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "4.bin",      0x000000, 0x20000, CRC(18fe29c3) SHA1(4da8bac188330d142aa55948dc236896a58d480c) )
 	ROM_LOAD( "5.bin",      0x020000, 0x20000, CRC(0eff4bbf) SHA1(c1bfbab792ac4b8e26944d759f40059077326a57) )
 	ROM_LOAD( "6.bin",      0x040000, 0x20000, CRC(ac351796) SHA1(23aaf79034227febe13defe86a3d5051733cfd3e) )
 	ROM_LOAD( "mj-1802.9a", 0x180000, 0x80000, CRC(e6213f10) SHA1(377399e9cd20fc2055b680eb28d024824161b2ff) )
-
-	DISK_REGION( "vhs" ) /* Video Home System tape */
-	DISK_IMAGE_READONLY( "av2mj1bb", 0, NO_DUMP )
 ROM_END
 
 ROM_START( av2mj2rg )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* program */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* program */
 	ROM_LOAD( "1.4e",       0x00000, 0x10000, CRC(2295b8df) SHA1(600b23c968dca480db59baf708ffa4b4e4fc7c81) )
 
-	ROM_REGION( 0x20000, "audiocpu", 0 ) /* sub program */
+	ROM_REGION( 0x20000, REGION_CPU2, 0 ) /* sub program */
 	ROM_LOAD( "3.4t",       0x00000, 0x10000, CRC(52be7b5e) SHA1(831eb33ba78e5f2eb76d803ef30157e7c4009baa) )
 	ROM_LOAD( "2.4s",       0x10000, 0x10000, CRC(6283a444) SHA1(fb6bc100be2af9fca2e47607700aa33dba9b2d5e) )
 
-	ROM_REGION( 0x200000, "gfx1", 0 ) /* gfx */
+	ROM_REGION( 0x200000, REGION_GFX1, 0 ) /* gfx */
 	ROM_LOAD( "4.9b",       0x000000, 0x20000, CRC(4d965b5c) SHA1(02ebaff608343e10bdf060609bedbed688386323) )
 	ROM_LOAD( "5.9d",       0x020000, 0x20000, CRC(4f5bd948) SHA1(afe206be1f992f58dd58c8f19de3ff3bc6c672eb) )
 	ROM_LOAD( "6.9e",       0x040000, 0x20000, CRC(1921dae4) SHA1(7cb7b45c8d93dc45e0a952a36c1ee1e7986503ac) )
@@ -2205,9 +2489,6 @@ ROM_START( av2mj2rg )
 	ROM_LOAD( "8.9j",       0x080000, 0x20000, CRC(637098a9) SHA1(f534308dd6300940df17b0b757a63b5861e43937) )
 	ROM_LOAD( "9.9k",       0x0a0000, 0x20000, CRC(6c06ca0d) SHA1(dee7023a906ce2709c4ef5d3bd33b9798dd56777) )
 	ROM_LOAD( "mj-1802.9a", 0x180000, 0x80000, CRC(e6213f10) SHA1(377399e9cd20fc2055b680eb28d024824161b2ff) )
-
-	DISK_REGION( "vhs" ) /* Video Home System tape */
-	DISK_IMAGE_READONLY( "av2mj2rg", 0, NO_DUMP )
 ROM_END
 
 

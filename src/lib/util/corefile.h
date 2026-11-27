@@ -4,36 +4,8 @@
 
     Core file I/O interface functions and definitions.
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
@@ -53,11 +25,6 @@
 ***************************************************************************/
 
 #define OPEN_FLAG_NO_BOM		0x0100		/* don't output BOM */
-
-#define FCOMPRESS_NONE			0			/* no compression */
-#define FCOMPRESS_MIN			1			/* minimal compression */
-#define FCOMPRESS_MEDIUM		6			/* standard compression */
-#define FCOMPRESS_MAX			9			/* maximum compression */
 
 
 
@@ -82,14 +49,8 @@ file_error core_fopen(const char *filename, UINT32 openflags, core_file **file);
 /* open a RAM-based "file" using the given data and length (read-only) */
 file_error core_fopen_ram(const void *data, size_t length, UINT32 openflags, core_file **file);
 
-/* open a RAM-based "file" using the given data and length (read-only), copying the data */
-file_error core_fopen_ram_copy(const void *data, size_t length, UINT32 openflags, core_file **file);
-
 /* close an open file */
 void core_fclose(core_file *file);
-
-/* enable/disable streaming file compression via zlib; level is 0 to disable compression, or up to 9 for max compression */
-file_error core_fcompress(core_file *file, int level);
 
 
 
@@ -126,9 +87,6 @@ char *core_fgets(char *s, int n, core_file *file);
 /* get a pointer to a buffer that holds the full file data in RAM */
 /* this function may cause the full file data to be read */
 const void *core_fbuffer(core_file *file);
-
-/* open a file with the specified filename, read it into memory, and return a pointer */
-file_error core_fload(const char *filename, void **data, UINT32 *length);
 
 
 

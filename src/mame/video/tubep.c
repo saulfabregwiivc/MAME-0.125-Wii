@@ -38,8 +38,8 @@ static UINT32	romHI_addr_msb = 0;
 static UINT8	DISP = 0;
 static UINT8	background_romsel = 0;
 static UINT8	color_A4 = 0;
-static UINT8	ls175_b7;
-static UINT8	ls175_e8;
+static UINT8	ls175_b7 = 0x0f | 0xf0;
+static UINT8	ls175_e8 = 0x0f;
 static UINT8	ls377_data = 0;
 static UINT32	page = 0;
 
@@ -183,7 +183,7 @@ PALETTE_INIT( tubep )
 	double weights_g[3*6];
 	double weights_b[2*6];
 
-	//double output_scaler;
+	double output_scaler;
 
 	/* text palette variables */
 
@@ -191,10 +191,6 @@ PALETTE_INIT( tubep )
 	static const int resistors_txt_b [2] = { 470, 220 };
 	double weights_txt_rg[3];
 	double weights_txt_b[2];
-
-	memset(weights_r, 0, sizeof(weights_r));
-	memset(weights_g, 0, sizeof(weights_g));
-	memset(weights_b, 0, sizeof(weights_b));
 
 	compute_resistor_weights(0,	255,	-1.0,
 			3,	resistors_txt_rg,	weights_txt_rg,	470,	0,
@@ -255,10 +251,10 @@ PALETTE_INIT( tubep )
 	for (i=0; i<6; i++) active_resistors_b[ 6+i] = resistors_2[i];
 
 	/* calculate and store the scaler */
-    /*output_scaler = */compute_resistor_weights(0, 255,    -1.0,
-                3*6,    active_resistors_r, weights_r,  470,    0,
-                3*6,    active_resistors_g, weights_g,  470,    0,
-                2*6,    active_resistors_b, weights_b,  470,    0);
+	output_scaler = compute_resistor_weights(0,	255,	-1.0,
+				3*6,	active_resistors_r,	weights_r,	470,	0,
+				3*6,	active_resistors_g,	weights_g,	470,	0,
+				2*6,	active_resistors_b,	weights_b,	470,	0);
 
 /*  compute_resistor_weights(0, 255,    output_scaler,
                 3*6,    active_resistors_r, weights_r,  470,    0,
@@ -282,9 +278,9 @@ PALETTE_INIT( tubep )
 			double out;
 			int c;
 
-			//int active_r = 3*6;
-			//int active_g = 3*6;
-			//int active_b = 2*6;
+			int active_r = 3*6;
+			int active_g = 3*6;
+			int active_b = 2*6;
 
 			for (c=0; c<6; c++)
 			{
@@ -306,46 +302,46 @@ PALETTE_INIT( tubep )
 			if ((j >> 0) & 0x01)	/* if LS368 @E9  is disabled */
 			{
 				for (c=0; c<6; c++) bits_r[0 +c] = 0;
-				//active_r-=6;
+				active_r-=6;
 			}
 			if ((j >> 1) & 0x01)	/* if LS368 @E10 is disabled */
 			{
 				for (c=0; c<6; c++) bits_r[6 +c] = 0;
-				//active_r-=6;
+				active_r-=6;
 			}
 			if ((j >> 2) & 0x01)	/* if LS368 @E11 is disabled */
 			{
 				for (c=0; c<6; c++) bits_r[12 +c] = 0;
-				//active_r-=6;
+				active_r-=6;
 			}
 
 			/* green component */
 			if ((j >> 3) & 0x01)	/* if LS368 @E12 is disabled */
 			{
 				for (c=0; c<6; c++) bits_g[0 +c] = 0;
-				//active_g-=6;
+				active_g-=6;
 			}
 			if ((j >> 4) & 0x01)	/* if LS368 @E13 is disabled */
 			{
 				for (c=0; c<6; c++) bits_g[6 +c] = 0;
-				//active_g-=6;
+				active_g-=6;
 			}
 			if ((j >> 5) & 0x01)	/* if LS368 @E14 is disabled */
 			{
 				for (c=0; c<6; c++) bits_g[12+c] = 0;
-				//active_g-=6;
+				active_g-=6;
 			}
 
 			/* blue component */
 			if ((j >> 6) & 0x01)	/* if LS368 @E15 is disabled */
 			{
 				for (c=0; c<6; c++) bits_b[0 +c] = 0;
-				//active_b-=6;
+				active_b-=6;
 			}
 			if ((j >> 7) & 0x01)	/* if LS368 @E16 is disabled */
 			{
 				for (c=0; c<6; c++) bits_b[6 +c] = 0;
-				//active_b-=6;
+				active_b-=6;
 			}
 
 			out = 0.0;
@@ -371,58 +367,31 @@ PALETTE_INIT( tubep )
 
 VIDEO_START( tubep )
 {
-	spritemap = auto_alloc_array(machine, UINT8, 256*256*2);
-
-	/* Set up save state */
-	state_save_register_global(machine, romD_addr);
-	state_save_register_global(machine, romEF_addr);
-	state_save_register_global(machine, E16_add_b);
-	state_save_register_global(machine, HINV);
-	state_save_register_global(machine, VINV);
-	state_save_register_global(machine, XSize);
-	state_save_register_global(machine, YSize);
-	state_save_register_global(machine, mark_1);
-	state_save_register_global(machine, mark_2);
-	state_save_register_global(machine, colorram_addr_hi);
-	state_save_register_global(machine, ls273_g6);
-	state_save_register_global(machine, ls273_j6);
-	state_save_register_global(machine, romHI_addr_mid);
-	state_save_register_global(machine, romHI_addr_msb);
-	state_save_register_global(machine, DISP);
-	state_save_register_global(machine, background_romsel);
-	state_save_register_global(machine, color_A4);
-	state_save_register_global(machine, ls175_b7);
-	state_save_register_global(machine, ls175_e8);
-	state_save_register_global(machine, ls377_data);
-	state_save_register_global(machine, page);
-}
-
-
-VIDEO_RESET( tubep )
-{
+	spritemap = auto_malloc(256*256*2);
 	memset(spritemap,0,256*256*2);
 
-	romD_addr = 0;
-	romEF_addr = 0;
-	E16_add_b = 0;
-	HINV = 0;
-	VINV = 0;
-	XSize = 0;
-	YSize = 0;
-	mark_1 = 0;
-	mark_2 = 0;
-	colorram_addr_hi = 0;
-	ls273_g6 = 0;
-	ls273_j6 = 0;
-	romHI_addr_mid = 0;
-	romHI_addr_msb = 0;
-	DISP = 0;
-	background_romsel = 0;
-	color_A4 = 0;
-	ls175_b7 = 0x0f | 0xf0;
-	ls175_e8 = 0x0f;
-	ls377_data = 0;
-	page = 0;
+	/* Set up save state */
+	state_save_register_global(romD_addr);
+	state_save_register_global(romEF_addr);
+	state_save_register_global(E16_add_b);
+	state_save_register_global(HINV);
+	state_save_register_global(VINV);
+	state_save_register_global(XSize);
+	state_save_register_global(YSize);
+	state_save_register_global(mark_1);
+	state_save_register_global(mark_2);
+	state_save_register_global(colorram_addr_hi);
+	state_save_register_global(ls273_g6);
+	state_save_register_global(ls273_j6);
+	state_save_register_global(romHI_addr_mid);
+	state_save_register_global(romHI_addr_msb);
+	state_save_register_global(DISP);
+	state_save_register_global(background_romsel);
+	state_save_register_global(color_A4);
+	state_save_register_global(ls175_b7);
+	state_save_register_global(ls175_e8);
+	state_save_register_global(ls377_data);
+	state_save_register_global(page);
 }
 
 
@@ -446,30 +415,30 @@ WRITE8_HANDLER( tubep_colorproms_A4_line_w )
 
 WRITE8_HANDLER( tubep_background_a000_w )
 {
-	ls175_b7 = ((data & 0x0f) ^ 0x0f) | 0xf0;
+	ls175_b7 = ((data&0x0f)^0x0f) | 0xf0;
 }
 
 
 WRITE8_HANDLER( tubep_background_c000_w )
 {
-	ls175_e8 = ((data & 0x0f) ^ 0x0f);
+	ls175_e8 = ((data&0x0f)^0x0f);
 }
 
 
 static TIMER_CALLBACK( sprite_timer_callback )
 {
-	cputag_set_input_line(machine, "mcu", 0, ASSERT_LINE);
+	cpunum_set_input_line(machine, 3,0,ASSERT_LINE);
 }
 
 
-static void draw_sprite(running_machine *machine)
+static void draw_sprite(void)
 {
 	UINT32	XDOT;
 	UINT32	YDOT;
-	UINT8 * romCxx  = memory_region(machine, "user2")+0x00000;
-	UINT8 * romD10  = romCxx+0x10000;
-	UINT8 * romEF13 = romCxx+0x12000;
-	UINT8 * romHI2  = romCxx+0x14000;
+	UINT8 * romCxx  = memory_region(REGION_USER2)+0x00000;
+	UINT8 * romD10  = memory_region(REGION_USER2)+0x10000;
+	UINT8 * romEF13 = memory_region(REGION_USER2)+0x12000;
+	UINT8 * romHI2  = memory_region(REGION_USER2)+0x14000;
 
 
 	for (YDOT=0; (YDOT^YSize) != 0x00; YDOT++)
@@ -587,13 +556,13 @@ WRITE8_HANDLER( tubep_sprite_control_w )
             /SINT line will be reasserted in XSize * YSize cycles (RH0 signal cycles)
             */
 			/* 1.clear the /SINT interrupt line */
-			cputag_set_input_line(space->machine, "mcu", 0, CLEAR_LINE);
+			cpunum_set_input_line(machine, 3,0,CLEAR_LINE);
 
 			/* 2.assert /SINT again after this time */
-			timer_set( space->machine, attotime_mul(ATTOTIME_IN_HZ(19968000/8), (XSize+1)*(YSize+1)), NULL, 0, sprite_timer_callback);
+			timer_set( attotime_mul(ATTOTIME_IN_HZ(19968000/8), (XSize+1)*(YSize+1)), NULL, 0, sprite_timer_callback);
 
 			/* 3.clear of /SINT starts sprite drawing circuit */
-			draw_sprite(space->machine);
+			draw_sprite();
 			break;
 		}
 	}
@@ -615,8 +584,8 @@ VIDEO_UPDATE( tubep )
 	pen_t pen_base = 32; //change it later
 
 	UINT32 v;
-	UINT8 *text_gfx_base = memory_region(screen->machine, "gfx1");
-	UINT8 *romBxx = memory_region(screen->machine, "user1") + 0x2000*background_romsel;
+	UINT8 *text_gfx_base = memory_region(REGION_GFX1);
+	UINT8 *romBxx = memory_region(REGION_USER1) + 0x2000*background_romsel;
 
 	/* logerror(" update: from DISP=%i y_min=%3i y_max=%3i\n", DISP_, cliprect->min_y, cliprect->max_y+1); */
 
@@ -768,10 +737,10 @@ VIDEO_UPDATE( rjammer )
 	int DISP_ = DISP^1;
 
 	UINT32 v;
-	UINT8 *text_gfx_base = memory_region(screen->machine, "gfx1");
-	UINT8 *rom13D  = memory_region(screen->machine, "user1");
-	UINT8 *rom11BD = rom13D+0x1000;
-	UINT8 *rom19C  = rom13D+0x5000;
+	UINT8 *text_gfx_base = memory_region(REGION_GFX1);
+	UINT8 *rom13D  = memory_region(REGION_USER1);
+	UINT8 *rom11BD = memory_region(REGION_USER1)+0x1000;
+	UINT8 *rom19C  = memory_region(REGION_USER1)+0x5000;
 
 	/* this can be optimized further by extracting constants out of the loop */
 	/* especially read from ROM19C can be done once per 8 pixels*/
@@ -879,3 +848,4 @@ VIDEO_UPDATE( rjammer )
 
 	return 0;
 }
+

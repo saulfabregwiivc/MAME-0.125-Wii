@@ -17,21 +17,19 @@ static int width = 0;
 
 MACHINE_RESET( skydiver )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* reset all latches */
-	skydiver_start_lamp_1_w(space, 0, 0);
-	skydiver_start_lamp_2_w(space, 0, 0);
-	skydiver_lamp_s_w(space, 0, 0);
-	skydiver_lamp_k_w(space, 0, 0);
-	skydiver_lamp_y_w(space, 0, 0);
-	skydiver_lamp_d_w(space, 0, 0);
+	skydiver_start_lamp_1_w(machine, 0, 0);
+	skydiver_start_lamp_2_w(machine, 0, 0);
+	skydiver_lamp_s_w(machine, 0, 0);
+	skydiver_lamp_k_w(machine, 0, 0);
+	skydiver_lamp_y_w(machine, 0, 0);
+	skydiver_lamp_d_w(machine, 0, 0);
 	output_set_value("lampi", 0);
 	output_set_value("lampv", 0);
 	output_set_value("lampe", 0);
 	output_set_value("lampr", 0);
-	skydiver_width_w(space, 0, 0);
-	skydiver_coin_lockout_w(space, 0, 0);
+	skydiver_width_w(machine, 0, 0);
+	skydiver_coin_lockout_w(machine, 0, 0);
 }
 
 
@@ -57,7 +55,7 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( skydiver )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,32,32);
 }
 
 
@@ -130,10 +128,9 @@ WRITE8_HANDLER( skydiver_lamp_d_w )
 
 WRITE8_HANDLER( skydiver_2000_201F_w )
 {
-	const device_config *discrete = devtag_get_device(space->machine, "discrete");
 	int bit = offset & 0x01;
 
-	watchdog_reset_w(space,0,0);
+	watchdog_reset_w(machine,0,0);
 
 	switch (offset & 0x0e)
 	{
@@ -150,13 +147,13 @@ WRITE8_HANDLER( skydiver_2000_201F_w )
 			output_set_value("lampr", bit);
 			break;
 		case (0x0a):
-			discrete_sound_w(discrete, SKYDIVER_OCT1_EN, bit);
+			discrete_sound_w(machine, SKYDIVER_OCT1_EN, bit);
 			break;
 		case (0x0c):
-			discrete_sound_w(discrete, SKYDIVER_OCT2_EN, bit);
+			discrete_sound_w(machine, SKYDIVER_OCT2_EN, bit);
 			break;
 		case (0x0e):
-			discrete_sound_w(discrete, SKYDIVER_NOISE_RST, bit);
+			discrete_sound_w(machine, SKYDIVER_NOISE_RST, bit);
 			break;
 	}
 }
@@ -197,10 +194,11 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			sx -= 8;
 		}
 
-		drawgfxzoom_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfxzoom(bitmap,machine->gfx[1],
 			charcode, color,
 			xflip,yflip,sx,sy,
-			wide ? 0x20000 : 0x10000, 0x10000,0);
+			cliprect,TRANSPARENCY_PEN,0,
+			wide ? 0x20000 : 0x10000, 0x10000);
 	}
 }
 

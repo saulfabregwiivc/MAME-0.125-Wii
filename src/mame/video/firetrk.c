@@ -237,8 +237,8 @@ VIDEO_START( firetrk )
 	helper1 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	helper2 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	tilemap1 = tilemap_create(machine, firetrk_get_tile_info1, tilemap_scan_rows, 16, 16, 16, 16);
-	tilemap2 = tilemap_create(machine, firetrk_get_tile_info2, tilemap_scan_rows, 16, 16, 16, 16);
+	tilemap1 = tilemap_create(firetrk_get_tile_info1, tilemap_scan_rows, 16, 16, 16, 16);
+	tilemap2 = tilemap_create(firetrk_get_tile_info2, tilemap_scan_rows, 16, 16, 16, 16);
 }
 
 
@@ -247,8 +247,8 @@ VIDEO_START( superbug )
 	helper1 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	helper2 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	tilemap1 = tilemap_create(machine, superbug_get_tile_info1, tilemap_scan_rows, 16, 16, 16, 16);
-	tilemap2 = tilemap_create(machine, superbug_get_tile_info2, tilemap_scan_rows, 16, 16, 16, 16);
+	tilemap1 = tilemap_create(superbug_get_tile_info1, tilemap_scan_rows, 16, 16, 16, 16);
+	tilemap2 = tilemap_create(superbug_get_tile_info2, tilemap_scan_rows, 16, 16, 16, 16);
 }
 
 
@@ -257,12 +257,12 @@ VIDEO_START( montecar )
 	helper1 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	helper2 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	tilemap1 = tilemap_create(machine, montecar_get_tile_info1, tilemap_scan_rows, 16, 16, 16, 16);
-	tilemap2 = tilemap_create(machine, montecar_get_tile_info2, tilemap_scan_rows, 16, 16, 16, 16);
+	tilemap1 = tilemap_create(montecar_get_tile_info1, tilemap_scan_rows, 16, 16, 16, 16);
+	tilemap2 = tilemap_create(montecar_get_tile_info2, tilemap_scan_rows, 16, 16, 16, 16);
 }
 
 
-static void firetrk_draw_car(bitmap_t *bitmap, const rectangle *cliprect, gfx_element **gfx, int which, int flash)
+static void firetrk_draw_car(gfx_element **gfx, bitmap_t *bitmap, const rectangle *cliprect, int which, int flash)
 {
 	int gfx_bank, code, color, flip_x, flip_y, x, y;
 
@@ -287,11 +287,11 @@ static void firetrk_draw_car(bitmap_t *bitmap, const rectangle *cliprect, gfx_el
 		y = 104;
 	}
 
-	drawgfx_transpen(bitmap, cliprect, gfx[gfx_bank], code, color, flip_x, flip_y, x, y, 0);
+	drawgfx(bitmap, gfx[gfx_bank], code, color, flip_x, flip_y, x, y, cliprect, TRANSPARENCY_PEN, 0);
 }
 
 
-static void superbug_draw_car(bitmap_t *bitmap, const rectangle *cliprect, gfx_element **gfx, int flash)
+static void superbug_draw_car(gfx_element **gfx, bitmap_t *bitmap, const rectangle *cliprect, int flash)
 {
 	int gfx_bank = (*firetrk_car_rot & 0x10) ? 4 : 3;
 	int code = ~*firetrk_car_rot & 0x03;
@@ -299,11 +299,11 @@ static void superbug_draw_car(bitmap_t *bitmap, const rectangle *cliprect, gfx_e
 	int flip_x = *firetrk_car_rot & 0x04;
 	int flip_y = *firetrk_car_rot & 0x08;
 
-	drawgfx_transpen(bitmap, cliprect, gfx[gfx_bank], code, color, flip_x, flip_y, 144, 104, 0);
+	drawgfx(bitmap, gfx[gfx_bank], code, color, flip_x, flip_y, 144, 104, cliprect, TRANSPARENCY_PEN, 0);
 }
 
 
-static void montecar_draw_car(bitmap_t *bitmap, const rectangle *cliprect, gfx_element **gfx, int which, int is_collision_detection)
+static void montecar_draw_car(gfx_element **gfx, bitmap_t *bitmap, const rectangle *cliprect, int which, int is_collision_detection)
 {
 	int gfx_bank, code, color, flip_x, flip_y, x, y;
 
@@ -328,17 +328,17 @@ static void montecar_draw_car(bitmap_t *bitmap, const rectangle *cliprect, gfx_e
 		y = 104;
 	}
 
-	drawgfx_transpen(bitmap, cliprect, gfx[gfx_bank], code, color, flip_x, flip_y, x, y, 0);
+	drawgfx(bitmap, gfx[gfx_bank], code, color, flip_x, flip_y, x, y, cliprect, TRANSPARENCY_PEN, 0);
 }
 
 
-static void draw_text(bitmap_t *bitmap, const rectangle *cliprect, gfx_element **gfx, UINT8 *alpha_ram,
+static void draw_text(gfx_element **gfx, bitmap_t *bitmap, const rectangle *cliprect, UINT8 *alpha_ram,
 					  int x, int count, int height)
 {
 	int i;
 
 	for (i = 0; i < count; i++)
-		drawgfx_opaque(bitmap, cliprect, gfx[0], alpha_ram[i], 0, 0, 0, x, i * height);
+		drawgfx(bitmap, gfx[0], alpha_ram[i], 0, 0, 0, x, i * height, cliprect, TRANSPARENCY_NONE, 0);
 }
 
 
@@ -363,29 +363,29 @@ static void check_collision(int which)
 
 VIDEO_UPDATE( firetrk )
 {
-	tilemap_mark_all_tiles_dirty_all(screen->machine);
+	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	tilemap_set_scrollx(tilemap1, 0, *firetrk_scroll_x - 37);
 	tilemap_set_scrollx(tilemap2, 0, *firetrk_scroll_x - 37);
 	tilemap_set_scrolly(tilemap1, 0, *firetrk_scroll_y);
 	tilemap_set_scrolly(tilemap2, 0, *firetrk_scroll_y);
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 	tilemap_draw(bitmap, &playfield_window, tilemap1, 0, 0);
-	firetrk_draw_car(bitmap, &playfield_window, screen->machine->gfx, 0, firetrk_flash);
-	firetrk_draw_car(bitmap, &playfield_window, screen->machine->gfx, 1, firetrk_flash);
-	draw_text(bitmap, cliprect, screen->machine->gfx, firetrk_alpha_num_ram + 0x00, 296, 0x10, 0x10);
-	draw_text(bitmap, cliprect, screen->machine->gfx, firetrk_alpha_num_ram + 0x10,   8, 0x10, 0x10);
+	firetrk_draw_car(screen->machine->gfx, bitmap, &playfield_window, 0, firetrk_flash);
+	firetrk_draw_car(screen->machine->gfx, bitmap, &playfield_window, 1, firetrk_flash);
+	draw_text(screen->machine->gfx, bitmap, cliprect, firetrk_alpha_num_ram + 0x00, 296, 0x10, 0x10);
+	draw_text(screen->machine->gfx, bitmap, cliprect, firetrk_alpha_num_ram + 0x10,   8, 0x10, 0x10);
 
 	if (cliprect->max_y == video_screen_get_visible_area(screen)->max_y)
 	{
 		tilemap_draw(helper1, &playfield_window, tilemap2, 0, 0);
 
-		bitmap_fill(helper2, &playfield_window, 0xff);
-		firetrk_draw_car(helper2, &playfield_window, screen->machine->gfx, 0, FALSE);
+		fillbitmap(helper2, 0xff, &playfield_window);
+		firetrk_draw_car(screen->machine->gfx, helper2, &playfield_window, 0, FALSE);
 		check_collision(0);
 
-		bitmap_fill(helper2, &playfield_window, 0xff);
-		firetrk_draw_car(helper2, &playfield_window, screen->machine->gfx, 1, FALSE);
+		fillbitmap(helper2, 0xff, &playfield_window);
+		firetrk_draw_car(screen->machine->gfx, helper2, &playfield_window, 1, FALSE);
 		check_collision(1);
 
 		*firetrk_blink = FALSE;
@@ -397,24 +397,24 @@ VIDEO_UPDATE( firetrk )
 
 VIDEO_UPDATE( superbug )
 {
-	tilemap_mark_all_tiles_dirty_all(screen->machine);
+	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	tilemap_set_scrollx(tilemap1, 0, *firetrk_scroll_x - 37);
 	tilemap_set_scrollx(tilemap2, 0, *firetrk_scroll_x - 37);
 	tilemap_set_scrolly(tilemap1, 0, *firetrk_scroll_y);
 	tilemap_set_scrolly(tilemap2, 0, *firetrk_scroll_y);
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 	tilemap_draw(bitmap, &playfield_window, tilemap1, 0, 0);
-	superbug_draw_car(bitmap, &playfield_window, screen->machine->gfx, firetrk_flash);
-	draw_text(bitmap, cliprect, screen->machine->gfx, firetrk_alpha_num_ram + 0x00, 296, 0x10, 0x10);
-	draw_text(bitmap, cliprect, screen->machine->gfx, firetrk_alpha_num_ram + 0x10,   8, 0x10, 0x10);
+	superbug_draw_car(screen->machine->gfx, bitmap, &playfield_window, firetrk_flash);
+	draw_text(screen->machine->gfx, bitmap, cliprect, firetrk_alpha_num_ram + 0x00, 296, 0x10, 0x10);
+	draw_text(screen->machine->gfx, bitmap, cliprect, firetrk_alpha_num_ram + 0x10,   8, 0x10, 0x10);
 
 	if (cliprect->max_y == video_screen_get_visible_area(screen)->max_y)
 	{
 		tilemap_draw(helper1, &playfield_window, tilemap2, 0, 0);
 
-		bitmap_fill(helper2, &playfield_window, 0xff);
-		superbug_draw_car(helper2, &playfield_window, screen->machine->gfx, FALSE);
+		fillbitmap(helper2, 0xff, &playfield_window);
+		superbug_draw_car(screen->machine->gfx, helper2, &playfield_window, FALSE);
 		check_collision(0);
 
 		*firetrk_blink = FALSE;
@@ -426,29 +426,29 @@ VIDEO_UPDATE( superbug )
 
 VIDEO_UPDATE( montecar )
 {
-	tilemap_mark_all_tiles_dirty_all(screen->machine);
+	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	tilemap_set_scrollx(tilemap1, 0, *firetrk_scroll_x - 37);
 	tilemap_set_scrollx(tilemap2, 0, *firetrk_scroll_x - 37);
 	tilemap_set_scrolly(tilemap1, 0, *firetrk_scroll_y);
 	tilemap_set_scrolly(tilemap2, 0, *firetrk_scroll_y);
 
-	bitmap_fill(bitmap, cliprect, 0x2c);
+	fillbitmap(bitmap, 0x2c, cliprect);
 	tilemap_draw(bitmap, &playfield_window, tilemap1, 0, 0);
-	montecar_draw_car(bitmap, &playfield_window, screen->machine->gfx, 0, FALSE);
-	montecar_draw_car(bitmap, &playfield_window, screen->machine->gfx, 1, FALSE);
-	draw_text(bitmap, cliprect, screen->machine->gfx, firetrk_alpha_num_ram + 0x00, 24, 0x20, 0x08);
-	draw_text(bitmap, cliprect, screen->machine->gfx, firetrk_alpha_num_ram + 0x20, 16, 0x20, 0x08);
+	montecar_draw_car(screen->machine->gfx, bitmap, &playfield_window, 0, FALSE);
+	montecar_draw_car(screen->machine->gfx, bitmap, &playfield_window, 1, FALSE);
+	draw_text(screen->machine->gfx, bitmap, cliprect, firetrk_alpha_num_ram + 0x00, 24, 0x20, 0x08);
+	draw_text(screen->machine->gfx, bitmap, cliprect, firetrk_alpha_num_ram + 0x20, 16, 0x20, 0x08);
 
 	if (cliprect->max_y == video_screen_get_visible_area(screen)->max_y)
 	{
 		tilemap_draw(helper1, &playfield_window, tilemap2, 0, 0);
 
-		bitmap_fill(helper2, &playfield_window, 0xff);
-		montecar_draw_car(helper2, &playfield_window, screen->machine->gfx, 0, TRUE);
+		fillbitmap(helper2, 0xff, &playfield_window);
+		montecar_draw_car(screen->machine->gfx, helper2, &playfield_window, 0, TRUE);
 		check_collision(0);
 
-		bitmap_fill(helper2, &playfield_window, 0xff);
-		montecar_draw_car(helper2, &playfield_window, screen->machine->gfx, 1, TRUE);
+		fillbitmap(helper2, 0xff, &playfield_window);
+		montecar_draw_car(screen->machine->gfx, helper2, &playfield_window, 1, TRUE);
 		check_collision(1);
 	}
 

@@ -40,14 +40,14 @@ static TILEMAP_MAPPER( bg_scan )
 
 static TILE_GET_INFO( get_pf3_tile_info )
 {
-	const UINT16 *bgMap = (const UINT16 *)memory_region(machine, "gfx6");
+	const UINT16 *bgMap = (const UINT16 *)memory_region(REGION_GFX6);
 	int code= bgMap[tile_index];
 	SET_TILE_INFO(4,code&0x7ff,code>>12,0);
 }
 
 static TILE_GET_INFO( get_pf2_tile_info )
 {
-	const UINT16 *bgMap = (const UINT16 *)memory_region(machine, "gfx7");
+	const UINT16 *bgMap = (const UINT16 *)memory_region(REGION_GFX7);
 	int code= bgMap[tile_index];
 	SET_TILE_INFO(3,code&0x7ff,code>>12,0);
 }
@@ -71,10 +71,10 @@ static TILE_GET_INFO( get_text_tile_info )
 
 VIDEO_START( deadang )
 {
-	pf3_layer = tilemap_create(machine, get_pf3_tile_info,bg_scan,               16,16,128,256);
-	pf2_layer = tilemap_create(machine, get_pf2_tile_info,bg_scan,          16,16,128,256);
-	pf1_layer = tilemap_create(machine, get_pf1_tile_info,tilemap_scan_cols,16,16, 32, 32);
-	text_layer = tilemap_create(machine, get_text_tile_info,tilemap_scan_rows, 8, 8, 32, 32);
+	pf3_layer = tilemap_create(get_pf3_tile_info,bg_scan,               16,16,128,256);
+	pf2_layer = tilemap_create(get_pf2_tile_info,bg_scan,          16,16,128,256);
+	pf1_layer = tilemap_create(get_pf1_tile_info,tilemap_scan_cols,16,16, 32, 32);
+	text_layer = tilemap_create(get_text_tile_info,tilemap_scan_rows, 8, 8, 32, 32);
 
 	tilemap_set_transparent_pen(pf2_layer, 15);
 	tilemap_set_transparent_pen(pf1_layer, 15);
@@ -108,17 +108,17 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		color = (spriteram16[offs+1]>>12)&0xf;
 		sprite = spriteram16[offs+1]&0xfff;
 
-		if (flip_screen_get(machine)) {
+		if (flip_screen_get()) {
 			x=240-x;
 			y=240-y;
 			if (fx) fx=0; else fx=1;
 			if (fy) fy=0; else fy=1;
 		}
 
-		pdrawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		pdrawgfx(bitmap,machine->gfx[1],
 				sprite,
 				color,fx,fy,x,y,
-				machine->priority_bitmap,pri,15);
+				cliprect,TRANSPARENCY_PEN,15,pri);
 	}
 }
 
@@ -145,10 +145,10 @@ VIDEO_UPDATE( deadang )
 	tilemap_set_enable(pf3_layer,!(deadang_scroll_ram[0x34]&1));
 	tilemap_set_enable(pf1_layer,!(deadang_scroll_ram[0x34]&2));
 	tilemap_set_enable(pf2_layer,!(deadang_scroll_ram[0x34]&4));
-	flip_screen_set(screen->machine,  deadang_scroll_ram[0x34]&0x40 );
+	flip_screen_set( deadang_scroll_ram[0x34]&0x40 );
 
-	bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
+	fillbitmap(priority_bitmap,0,cliprect);
 	tilemap_draw(bitmap,cliprect,pf3_layer,0,1);
 	tilemap_draw(bitmap,cliprect,pf1_layer,0,2);
 	tilemap_draw(bitmap,cliprect,pf2_layer,0,4);

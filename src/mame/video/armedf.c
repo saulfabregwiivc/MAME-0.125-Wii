@@ -1,5 +1,4 @@
 #include "driver.h"
-#include "includes/armedf.h"
 
 
 UINT16 armedf_vreg;
@@ -108,10 +107,10 @@ VIDEO_START( armedf )
 		sprite_offy = 128;
 	}
 
-	//bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_cols,16,16,64,32);
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_cols,16,16,64,32);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_cols,16,16,64,32);
-	armedf_tx_tilemap = tilemap_create(machine, get_tx_tile_info,armedf_scan,8,8,64,32);
+	//bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_cols,16,16,64,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_cols,16,16,64,32);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_cols,16,16,64,32);
+	armedf_tx_tilemap = tilemap_create(get_tx_tile_info,armedf_scan,8,8,64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0xf);
 	tilemap_set_transparent_pen(armedf_tx_tilemap,0xf);
@@ -242,7 +241,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int sx = buffered_spriteram16[offs+3];
 		int sy = sprite_offy+240-(buffered_spriteram16[offs+0]&0x1ff);
 
-		if (flip_screen_get(machine)) {
+		if (flip_screen_get()) {
 			sx = 320 - sx + 176;	/* don't ask where 176 comes from, just tried it out */
 			sy = 240 - sy + 1;		/* don't ask where 1 comes from, just tried it out */
 			flipx = !flipx;			/* the values seem to result in pixel-correct placement */
@@ -251,11 +250,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 		if (((buffered_spriteram16[offs+0] & 0x3000) >> 12) == priority)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+			drawgfx(bitmap,machine->gfx[3],
 				code & 0xfff,
 				color,
  				flipx,flipy,
-				sx,sy,15);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,15);
 		}
 	}
 }
@@ -326,7 +326,7 @@ VIDEO_UPDATE( armedf )
 	}
 
 
-	bitmap_fill( bitmap, cliprect , 0xff);
+	fillbitmap( bitmap, 0xff, cliprect );
 	if (armedf_vreg & 0x0800) tilemap_draw( bitmap, cliprect, bg_tilemap, 0, 0);
 	/*if( armedf_vreg & 0x0800 )
     {
@@ -334,7 +334,7 @@ VIDEO_UPDATE( armedf )
     }
     else
     {
-        bitmap_fill( bitmap, cliprect , get_black_pen(screen->machine)&0x0f);
+        fillbitmap( bitmap, get_black_pen(screen->machine)&0x0f, cliprect );
     }*/
 
 	if ((mcu_mode&0x0030)==0x0030) tilemap_draw( bitmap, cliprect, armedf_tx_tilemap, 0, 0);
@@ -351,7 +351,5 @@ VIDEO_UPDATE( armedf )
 
 VIDEO_EOF( armedf )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
-	buffer_spriteram16_w(space,0,0,0xffff);
+	buffer_spriteram16_w(machine,0,0,0xffff);
 }

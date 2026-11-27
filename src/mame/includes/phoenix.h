@@ -1,5 +1,5 @@
-#include "devcb.h"
 #include "sound/discrete.h"
+#include "sound/custom.h"
 
 
 /*----------- video timing  -----------*/
@@ -21,11 +21,10 @@ SOUND_START( phoenix );
 
 DISCRETE_SOUND_EXTERN( phoenix );
 
-WRITE8_DEVICE_HANDLER( phoenix_sound_control_a_w );
-WRITE8_DEVICE_HANDLER( phoenix_sound_control_b_w );
+WRITE8_HANDLER( phoenix_sound_control_a_w );
+WRITE8_HANDLER( phoenix_sound_control_b_w );
 
-DEVICE_GET_INFO( phoenix_sound );
-#define SOUND_PHOENIX DEVICE_GET_INFO_NAME(phoenix_sound)
+void *phoenix_sh_start(int clock, const struct CustomSound_interface *config);
 
 /*----------- defined in audio/pleiads.c -----------*/
 
@@ -33,14 +32,9 @@ WRITE8_HANDLER( pleiads_sound_control_a_w );
 WRITE8_HANDLER( pleiads_sound_control_b_w );
 WRITE8_HANDLER( pleiads_sound_control_c_w );
 
-DEVICE_GET_INFO( pleiads_sound );
-#define SOUND_PLEIADS DEVICE_GET_INFO_NAME(pleiads_sound)
-
-DEVICE_GET_INFO( naughtyb_sound );
-#define SOUND_NAUGHTYB DEVICE_GET_INFO_NAME(naughtyb_sound)
-
-DEVICE_GET_INFO( popflame_sound );
-#define SOUND_POPFLAME DEVICE_GET_INFO_NAME(popflame_sound)
+void *pleiads_sh_start(int clock, const struct CustomSound_interface *config);
+void *naughtyb_sh_start(int clock, const struct CustomSound_interface *config);
+void *popflame_sh_start(int clock, const struct CustomSound_interface *config);
 
 /*----------- defined in video/naughtyb.c -----------*/
 
@@ -72,7 +66,5 @@ WRITE8_HANDLER( phoenix_scroll_w );
 CUSTOM_INPUT( player_input_r );
 CUSTOM_INPUT( pleiads_protection_r );
 READ8_HANDLER( survival_input_port_0_r );
-READ8_DEVICE_HANDLER( survival_protection_r );
-
-READ_LINE_DEVICE_HANDLER( survival_sid_callback );
+READ8_HANDLER( survival_protection_r );
 

@@ -17,7 +17,6 @@ To do:
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "sound/ay8910.h"
 
 
@@ -47,17 +46,17 @@ static TIMER_CALLBACK( soundlatch_callback )
 
 static WRITE8_HANDLER( tankbust_soundlatch_w )
 {
-	timer_call_after_resynch(space->machine, NULL, data,soundlatch_callback);
+	timer_call_after_resynch(NULL, data,soundlatch_callback);
 }
 
-static READ8_DEVICE_HANDLER( tankbust_soundlatch_r )
+static READ8_HANDLER( tankbust_soundlatch_r )
 {
 	return latch;
 }
 
 //port B of ay8910#0
-static UINT32 timer1 = 0;
-static READ8_DEVICE_HANDLER( tankbust_soundtimer_r )
+static UINT32 timer1=0;
+static READ8_HANDLER( tankbust_soundtimer_r )
 {
 	int ret;
 
@@ -70,8 +69,8 @@ static TIMER_CALLBACK( soundirqline_callback )
 {
 //logerror("sound_irq_line write = %2x (after CPUs synced) \n",param);
 
-		if ((param & 1) == 0)
-			cputag_set_input_line(machine, "sub", 0, HOLD_LINE);
+		if ((param&1) == 0)
+			cpunum_set_input_line(machine, 1, 0, HOLD_LINE);
 }
 
 
@@ -83,20 +82,20 @@ static WRITE8_HANDLER( tankbust_e0xx_w )
 
 #if 0
 	popmessage("e0: %x %x (%x cnt) %x %x %x %x",
-		e0xx_data[0], e0xx_data[1],
-		e0xx_data[2], e0xx_data[3],
-		e0xx_data[4], e0xx_data[5],
+		e0xx_data[0],e0xx_data[1],
+		e0xx_data[2],e0xx_data[3],
+		e0xx_data[4],e0xx_data[5],
 		e0xx_data[6] );
 #endif
 
 	switch (offset)
 	{
 	case 0:	/* 0xe000 interrupt enable */
-		interrupt_enable_w(space, 0, data);
+		interrupt_enable_w(machine,0,data);
 	break;
 
 	case 1:	/* 0xe001 (value 0 then 1) written right after the soundlatch_w */
-		timer_call_after_resynch(space->machine, NULL, data,soundirqline_callback);
+		timer_call_after_resynch(NULL, data,soundirqline_callback);
 	break;
 
 	case 2:	/* 0xe002 coin counter */
@@ -114,8 +113,8 @@ static WRITE8_HANDLER( tankbust_e0xx_w )
 	case 7: /* 0xe007 bankswitch */
 		/* bank 1 at 0x6000-9fff = from 0x10000 when bit0=0 else from 0x14000 */
 		/* bank 2 at 0xa000-bfff = from 0x18000 when bit0=0 else from 0x1a000 */
-		memory_set_bankptr(space->machine,  1, memory_region(space->machine, "maincpu") + 0x10000 + ((data&1) * 0x4000) );
-		memory_set_bankptr(space->machine,  2, memory_region(space->machine, "maincpu") + 0x18000 + ((data&1) * 0x2000) ); /* verified (the game will reset after the "game over" otherwise) */
+		memory_set_bankptr( 1, memory_region(REGION_CPU1) + 0x10000 + ((data&1) * 0x4000) );
+		memory_set_bankptr( 2, memory_region(REGION_CPU1) + 0x18000 + ((data&1) * 0x2000) ); /* verified (the game will reset after the "game over" otherwise) */
 	break;
 	}
 }
@@ -185,54 +184,91 @@ static READ8_HANDLER( read_from_unmapped_memory )
 }
 #endif
 
-static UINT8 variable_data;
+static int variable_data=0x11;
 static READ8_HANDLER( some_changing_input )
 {
-	variable_data += 8;
+	variable_data = (variable_data+8) & 0xff;
 	return variable_data;
 }
 
-static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x5fff) AM_ROM
-	AM_RANGE(0x6000, 0x9fff) AM_READWRITE(SMH_BANK(1), SMH_ROM)
-	AM_RANGE(0xa000, 0xbfff) AM_READWRITE(SMH_BANK(2), SMH_ROM)
-	AM_RANGE(0xc000, 0xc7ff) AM_READWRITE(tankbust_background_videoram_r, tankbust_background_videoram_w) AM_BASE(&videoram)
-	AM_RANGE(0xc800, 0xcfff) AM_READWRITE(tankbust_background_colorram_r, tankbust_background_colorram_w) AM_BASE(&colorram)
-	AM_RANGE(0xd000, 0xd7ff) AM_READWRITE(tankbust_txtram_r, tankbust_txtram_w) AM_BASE(&tankbust_txtram)
-	AM_RANGE(0xd800, 0xd8ff) AM_RAM AM_BASE(&spriteram) AM_SIZE(&spriteram_size)
-	AM_RANGE(0xe000, 0xe007) AM_READWRITE(debug_output_area_r, tankbust_e0xx_w)
-	AM_RANGE(0xe800, 0xe800) AM_READ_PORT("INPUTS") AM_WRITE(tankbust_yscroll_w)
-	AM_RANGE(0xe801, 0xe801) AM_READ_PORT("SYSTEM")
-	AM_RANGE(0xe802, 0xe802) AM_READ_PORT("DSW")
+static ADDRESS_MAP_START( readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x5fff) AM_READ(SMH_ROM)
+	AM_RANGE(0x6000, 0x9fff) AM_READ(SMH_BANK1)
+	AM_RANGE(0xa000, 0xbfff) AM_READ(SMH_BANK2)
+
+	AM_RANGE(0xe000, 0xe007) AM_READ(debug_output_area_r)
+
+	AM_RANGE(0xf000, 0xf7ff) AM_READ(SMH_RAM)
+
+//AM_RANGE(0xf800, 0xffff) AM_READ(read_from_unmapped_memory)   /* a bug in game code ? */
+
+	AM_RANGE(0xe800, 0xe800) AM_READ(input_port_0_r)
+	AM_RANGE(0xe801, 0xe801) AM_READ(input_port_1_r)
+	AM_RANGE(0xe802, 0xe802) AM_READ(input_port_2_r)
+	AM_RANGE(0xe803, 0xe803) AM_READ(some_changing_input)/*unknown. Game expects this to change so this is not player input */
+
+	AM_RANGE(0xc000, 0xc7ff) AM_READ(tankbust_background_videoram_r)
+	AM_RANGE(0xc800, 0xcfff) AM_READ(tankbust_background_colorram_r)
+	AM_RANGE(0xd000, 0xd7ff) AM_READ(tankbust_txtram_r)
+	AM_RANGE(0xd800, 0xd8ff) AM_READ(SMH_RAM)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x5fff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x6000, 0x9fff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xa000, 0xbfff) AM_WRITE(SMH_ROM)
+
+	AM_RANGE(0xf000, 0xf7ff) AM_WRITE(SMH_RAM)
+
+	AM_RANGE(0xe000, 0xe007) AM_WRITE(tankbust_e0xx_w)
+
+	AM_RANGE(0xe800, 0xe800) AM_WRITE(tankbust_yscroll_w)
 	AM_RANGE(0xe801, 0xe802) AM_WRITE(tankbust_xscroll_w)
-	AM_RANGE(0xe803, 0xe803) AM_READWRITE(some_changing_input, tankbust_soundlatch_w)	/*unknown. Game expects this to change so this is not player input */
-	AM_RANGE(0xe804, 0xe804) AM_WRITENOP	/* watchdog ? ; written in long-lasting loops */
-	AM_RANGE(0xf000, 0xf7ff) AM_RAM
-	//AM_RANGE(0xf800, 0xffff) AM_READ(read_from_unmapped_memory)   /* a bug in game code ? */
+	AM_RANGE(0xe803, 0xe803) AM_WRITE(tankbust_soundlatch_w)
+	AM_RANGE(0xe804, 0xe804) AM_WRITE(SMH_NOP)	/* watchdog ? ; written in long-lasting loops */
+
+	AM_RANGE(0xc000, 0xc7ff) AM_WRITE(tankbust_background_videoram_w) AM_BASE(&videoram)
+	AM_RANGE(0xc800, 0xcfff) AM_WRITE(tankbust_background_colorram_w) AM_BASE(&colorram)
+	AM_RANGE(0xd000, 0xd7ff) AM_WRITE(tankbust_txtram_w) AM_BASE(&tankbust_txtram)
+	AM_RANGE(0xd800, 0xd8ff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram) AM_SIZE(&spriteram_size)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( port_map_cpu2, ADDRESS_SPACE_IO, 8 )
+
+static ADDRESS_MAP_START( readport2, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x10, 0x10) AM_DEVWRITE("ay2", ay8910_data_w)
-	AM_RANGE(0x30, 0x30) AM_DEVREADWRITE("ay2", ay8910_r, ay8910_address_w)
-	AM_RANGE(0x40, 0x40) AM_DEVWRITE("ay1", ay8910_data_w)
-	AM_RANGE(0xc0, 0xc0) AM_DEVREADWRITE("ay1", ay8910_r, ay8910_address_w)
+	AM_RANGE(0xc0, 0xc0) AM_READ(AY8910_read_port_0_r)
+	AM_RANGE(0x30, 0x30) AM_READ(AY8910_read_port_1_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writeport2, ADDRESS_SPACE_IO, 8 )
+	ADDRESS_MAP_GLOBAL_MASK(0xff)
+	AM_RANGE(0xc0, 0xc0) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x40, 0x40) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x30, 0x30) AM_WRITE(AY8910_control_port_1_w)
+	AM_RANGE(0x10, 0x10) AM_WRITE(AY8910_write_port_1_w)
 ADDRESS_MAP_END
 
 
-static ADDRESS_MAP_START( map_cpu2, ADDRESS_SPACE_PROGRAM, 8 )
+static ADDRESS_MAP_START( readmem2, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_READ(SMH_ROM)
-	AM_RANGE(0x0000, 0x1fff) AM_WRITE(SMH_ROM)
-	AM_RANGE(0x2000, 0x3fff) AM_WRITENOP	/* garbage, written in initialization loop */
-	//0x4000 and 0x4040-0x4045 seem to be used (referenced in the code)
-	AM_RANGE(0x4000, 0x7fff) AM_WRITENOP	/* garbage, written in initialization loop */
 	AM_RANGE(0x8000, 0x87ff) AM_READ(SMH_RAM)
-	AM_RANGE(0x8000, 0x87ff) AM_WRITE(SMH_RAM)
 ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( writemem2, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x1fff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x8000, 0x87ff) AM_WRITE(SMH_RAM)
+
+	AM_RANGE(0x2000, 0x3fff) AM_WRITE(SMH_NOP)	/* garbage, written in initialization loop */
+//0x4000 and 0x4040-0x4045 seem to be used (referenced in the code)
+	AM_RANGE(0x4000, 0x7fff) AM_WRITE(SMH_NOP)	/* garbage, written in initialization loop */
+ADDRESS_MAP_END
+
+
+
 
 
 static INPUT_PORTS_START( tankbust )
-	PORT_START("INPUTS")
+	PORT_START	/* IN0 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY
@@ -242,7 +278,7 @@ static INPUT_PORTS_START( tankbust )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("SYSTEM")
+	PORT_START	/* IN1 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN3 )
@@ -252,7 +288,7 @@ static INPUT_PORTS_START( tankbust )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("DSW")
+	PORT_START	/* DSW */
 	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(	0x03, DEF_STR( Easy ) )
 	PORT_DIPSETTING(	0x02, DEF_STR( Hard ) )
@@ -317,44 +353,38 @@ static const gfx_layout charlayout2 =
 };
 
 static GFXDECODE_START( tankbust )
-	GFXDECODE_ENTRY( "gfx1", 0, spritelayout,	0x00, 2 )	/* sprites 32x32  (2 * 16 colors) */
-	GFXDECODE_ENTRY( "gfx2", 0, charlayout,		0x20, 8 )	/* bg tilemap characters */
-	GFXDECODE_ENTRY( "gfx3", 0, charlayout2,		0x60, 16  )	/* txt tilemap characters*/
+	GFXDECODE_ENTRY( REGION_GFX1, 0, spritelayout,	0x00, 2 )	/* sprites 32x32  (2 * 16 colors) */
+	GFXDECODE_ENTRY( REGION_GFX2, 0, charlayout,		0x20, 8 )	/* bg tilemap characters */
+	GFXDECODE_ENTRY( REGION_GFX3, 0, charlayout2,		0x60, 16  )	/* txt tilemap characters*/
 GFXDECODE_END
 
-static const ay8910_interface ay8910_config =
+static const struct AY8910interface ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_HANDLER(tankbust_soundlatch_r),
-	DEVCB_HANDLER(tankbust_soundtimer_r),
-	DEVCB_NULL,
-	DEVCB_NULL
+	tankbust_soundlatch_r,
+	tankbust_soundtimer_r,
+	NULL,
+	NULL
 };
-
-static MACHINE_RESET( tankbust )
-{
-	variable_data = 0x11;
-}
-
 
 static MACHINE_DRIVER_START( tankbust )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, 4000000)		/* 4 MHz ? */
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)
+	MDRV_CPU_ADD(Z80, 4000000)		/* 4 MHz ? */
+	MDRV_CPU_PROGRAM_MAP( readmem, writemem )
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)
 
-	MDRV_CPU_ADD("sub", Z80, 4000000)		/* 3.072 MHz ? */
-	MDRV_CPU_PROGRAM_MAP(map_cpu2)
-	MDRV_CPU_IO_MAP(port_map_cpu2)
+	MDRV_CPU_ADD(Z80, 4000000)		/* 3.072 MHz ? */
+	MDRV_CPU_PROGRAM_MAP( readmem2, writemem2 )
+	MDRV_CPU_IO_MAP( readport2, writeport2 )
 
-	MDRV_QUANTUM_TIME(HZ(6000))
+	MDRV_INTERLEAVE(100)
 
-	MDRV_MACHINE_RESET( tankbust )
+//MDRV_MACHINE_RESET( ... )
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -373,11 +403,11 @@ static MACHINE_DRIVER_START( tankbust )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, 2000000)
-	MDRV_SOUND_CONFIG(ay8910_config)
+	MDRV_SOUND_ADD(AY8910, 2000000)
+	MDRV_SOUND_CONFIG(ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.10)
 
-	MDRV_SOUND_ADD("ay2", AY8910, 2000000)
+	MDRV_SOUND_ADD(AY8910, 2000000)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.10)
 MACHINE_DRIVER_END
 
@@ -389,7 +419,7 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( tankbust )
-	ROM_REGION( 0x1c000, "maincpu", 0 )
+	ROM_REGION( 0x1c000, REGION_CPU1, 0 )
 	ROM_LOAD( "a-s4-6.bin",		0x00000, 0x4000, CRC(8ebe7317) SHA1(bc45d530ad6335312c9c3efdcedf7acd2cdeeb55) )
 	ROM_LOAD( "a-s7-9.bin",		0x04000, 0x2000, CRC(047aee33) SHA1(62ee776c403b228e065baa9218f32597951ca935) )
 
@@ -404,24 +434,24 @@ ROM_START( tankbust )
 
 	ROM_LOAD( "a-s8-10.bin",	0x18000, 0x4000, CRC(9e826faa) SHA1(6a252428c69133d3e9d7a9938140d5ae37fb0c7d) )	/* banked at 0xa000-0xbfff */
 
-	ROM_REGION( 0x10000, "sub", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "a-b3-1.bin",		0x0000, 0x2000, CRC(b0f56102) SHA1(4f427c3bd6131b7cba42a0e24a69bd1b6a1b0a3c) )
 
-	ROM_REGION( 0x8000, "gfx1", 0 )
+	ROM_REGION( 0x8000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "a-d5-2.bin",		0x0000, 0x2000, CRC(0bbf3fdb) SHA1(035c2db6eca701be690042e006c0d07c90d752f1) )	/* sprites 32x32 */
 	ROM_LOAD( "a-d6-3.bin",		0x2000, 0x2000, CRC(4398dc21) SHA1(3b23433d0c9daa554ad6615af2fdec715e4e3794) )
 	ROM_LOAD( "a-d7-4.bin",		0x4000, 0x2000, CRC(aca197fc) SHA1(03ecd94b84a31389539074079ed7f2a500e588ab) )
 	ROM_LOAD( "a-d8-5.bin",		0x6000, 0x2000, CRC(1e6edc17) SHA1(4dbc91938c999348bcbd5f960fc3bb49f3174059) )
 
-	ROM_REGION( 0xc000, "gfx2", ROMREGION_INVERT )
+	ROM_REGION( 0xc000, REGION_GFX2, ROMREGION_DISPOSE | ROMREGION_INVERT )
 	ROM_LOAD( "b-m4-11.bin",	0x0000, 0x4000, CRC(eb88ee1f) SHA1(60ec2d77186c196a27278b0639cbfa838986e2e2) )	/* background tilemap characters 8x8 */
 	ROM_LOAD( "b-m5-12.bin",	0x4000, 0x4000, CRC(4c65f399) SHA1(72db15884f346c001d3b86cb33e3f6d339eedb56) )
 	ROM_LOAD( "b-m6-13.bin",	0x8000, 0x4000, CRC(a5baa413) SHA1(dc772042706c3a92594ee8422aafed77375c0632) )
 
-	ROM_REGION( 0x2000, "gfx3", 0 )
+	ROM_REGION( 0x2000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "b-r3-14.bin",	0x0000, 0x2000, CRC(4310a815) SHA1(bf58a7a8d3f82fcaa0c46d9ebb13cac1231b80ad) )	/* text tilemap characters 8x8 */
 
-	ROM_REGION( 0x0080, "proms", 0 )
+	ROM_REGION( 0x0080, REGION_PROMS, 0 )
 	ROM_LOAD( "tb-prom.1s8",	0x0000, 0x0020, CRC(dfaa086c) SHA1(f534aedddd18addd0833a3a28a4297689c4a46ac) ) //sprites
 	ROM_LOAD( "tb-prom.2r8",	0x0020, 0x0020, CRC(ec50d674) SHA1(64c8961eca33b23e14b7383eb7e64fcac8772ee7) ) //background
 	ROM_LOAD( "tb-prom.3p8",	0x0040, 0x0020, CRC(3e70eafd) SHA1(b200350a3f6c166228706734419dd3ef1207eeef) ) //background palette 2 ??

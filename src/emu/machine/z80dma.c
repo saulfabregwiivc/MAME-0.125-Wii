@@ -12,9 +12,8 @@
         - Only memory to memory is tested!
 
     TODO:
-        - refactor according to new memory system
-        - implement interrupt support (not used in dkong3 and mario)
         - implement missing features
+        - implement interrupt support (not used in dkong3 and mario)
         - implement more asserts
         - implement a INPUT_LINE_BUSREQ for Z80. As a workaround,
           HALT is used. This implies burst mode.
@@ -22,9 +21,9 @@
 **********************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "memconv.h"
 #include "z80dma.h"
-#include "cpu/z80/z80daisy.h"
 
 #define VERBOSE 0
 
@@ -69,8 +68,6 @@
 
 #define PORTA_STEP(_c)		(((WR1(_c) >> 4) & 0x03)*2-1)
 #define PORTB_STEP(_c)		(((WR2(_c) >> 4) & 0x03)*2-1)
-#define PORTA_INC(_c)		(WR1(_c) & 0x10)
-#define PORTB_INC(_c)		(WR2(_c) & 0x10)
 #define PORTA_FIXED(_c)		(((WR1(_c) >> 4) & 0x02) == 0x02)
 #define PORTB_FIXED(_c)		(((WR2(_c) >> 4) & 0x02) == 0x02)
 #define PORTA_MEMORY(_c)	(((WR1(_c) >> 3) & 0x01) == 0x00)
@@ -83,20 +80,15 @@
 #define PORTB_IS_SOURCE(_c)	(!PORTA_IS_SOURCE(_c))
 #define TRANSFER_MODE(_c)	(WR0(_c) & 0x03)
 
-#define MATCH_F_SET(_c)		(_c->status &= ~0x10)
-#define MATCH_F_CLEAR(_c)	(_c->status |= 0x10)
-#define EOB_F_SET(_c)		(_c->status &= ~0x20)
-#define EOB_F_CLEAR(_c)		(_c->status |= 0x20)
-
 #define TM_TRANSFER		(0x01)
 #define TM_SEARCH		(0x02)
 #define TM_SEARCH_TRANSFER	(0x03)
 
 #define READY_ACTIVE_HIGH(_c) ((WR5(_c)>>3) & 0x01)
 
-typedef struct _z80dma_t z80dma_t;
 struct _z80dma_t
 {
+	running_machine *machine;
 	const z80dma_interface *intf;
 	emu_timer *timer;
 
@@ -104,9 +96,6 @@ struct _z80dma_t
 	UINT8 	num_follow;
 	UINT8	cur_follow;
 	UINT8 	regs_follow[4];
-	UINT8	read_num_follow;
-	UINT8	read_cur_follow;
-	UINT8 	read_regs_follow[7];
 	UINT8	status;
 	UINT8	dma_enabled;
 
@@ -115,8 +104,6 @@ struct _z80dma_t
 	UINT16 count;
 
 	UINT8 rdy;
-	UINT8 irq_en;
-	UINT8 reset_pointer;
 
 	UINT8 is_read;
 	UINT8 cur_cycle;
@@ -124,59 +111,43 @@ struct _z80dma_t
 };
 
 static TIMER_CALLBACK( z80dma_timerproc );
-static void z80dma_update_status(const device_config *device);
+static void z80dma_update_status(z80dma_t *z80dma);
 
 /* ----------------------------------------------------------------------- */
 
-INLINE z80dma_t *get_safe_token(const device_config *device) {
-	assert( device != NULL );
-	assert( device->token != NULL );
-	assert( device->type == Z80DMA );
-	return ( z80dma_t * ) device->token;
-}
-
-static void z80dma_do_read(const device_config *device)
+static void z80dma_do_read(z80dma_t *cntx)
 {
-	z80dma_t *cntx = get_safe_token(device);
 	UINT8 mode;
 
 	mode = TRANSFER_MODE(cntx);
 	switch(mode) {
 		case TM_TRANSFER:
-		case TM_SEARCH:
 			if (PORTA_IS_SOURCE(cntx))
 			{
 				if (PORTA_MEMORY(cntx))
-					cntx->latch = cntx->intf->memory_read(device, cntx->addressA);
+					cntx->latch = cntx->intf->memory_read(cntx->machine, cntx, cntx->addressA);
 				else
-					cntx->latch = cntx->intf->portA_read(device, cntx->addressA);
-
-				LOG(("A src: %04x \n",cntx->addressA));
-				cntx->addressA += PORTA_FIXED(cntx) ? 0 : PORTA_INC(cntx) ? PORTA_STEP(cntx) : -PORTA_STEP(cntx);
+					cntx->latch = cntx->intf->portA_read(cntx->machine, cntx, cntx->addressA);
+				cntx->addressA += PORTA_STEP(cntx);
 			}
 			else
 			{
 				if (PORTB_MEMORY(cntx))
-					cntx->latch = cntx->intf->memory_read(device, cntx->addressB);
+					cntx->latch = cntx->intf->memory_read(cntx->machine, cntx, cntx->addressB);
 				else
-					cntx->latch = cntx->intf->portB_read(device, cntx->addressB);
-
-				LOG(("B src: %04x \n",cntx->addressB));
-				cntx->addressB += PORTB_FIXED(cntx) ? 0 : PORTB_INC(cntx) ? PORTB_STEP(cntx) : -PORTB_STEP(cntx);
+					cntx->latch = cntx->intf->portB_read(cntx->machine, cntx, cntx->addressB);
+				cntx->addressB += PORTB_STEP(cntx);
 			}
 			break;
-		case TM_SEARCH_TRANSFER:
-			fatalerror("z80dma_do_operation: unhandled search & transfer mode !\n");
-			break;
+
 		default:
 			fatalerror("z80dma_do_operation: invalid mode %d!\n", mode);
 			break;
 	}
 }
 
-static int z80dma_do_write(const device_config *device)
+static int z80dma_do_write(z80dma_t *cntx)
 {
-	z80dma_t *cntx = get_safe_token(device);
 	int done;
 	UINT8 mode;
 
@@ -190,43 +161,21 @@ static int z80dma_do_write(const device_config *device)
 			if (PORTA_IS_SOURCE(cntx))
 			{
 				if (PORTB_MEMORY(cntx))
-					cntx->intf->memory_write(device, cntx->addressB, cntx->latch);
+					cntx->intf->memory_write(cntx->machine, cntx, cntx->addressB, cntx->latch);
 				else
-					cntx->intf->portB_write(device, cntx->addressB, cntx->latch);
-
-				LOG(("B dst: %04x \n",cntx->addressB));
-				cntx->addressB += PORTB_FIXED(cntx) ? 0 : PORTB_INC(cntx) ? PORTB_STEP(cntx) : -PORTB_STEP(cntx);
+					cntx->intf->portB_write(cntx->machine, cntx, cntx->addressB, cntx->latch);
+				cntx->addressB += PORTB_STEP(cntx);
 			}
 			else
 			{
 				if (PORTA_MEMORY(cntx))
-					cntx->intf->memory_write(device, cntx->addressA, cntx->latch);
+					cntx->intf->memory_write(cntx->machine, cntx, cntx->addressA, cntx->latch);
 				else
-					cntx->intf->portA_write(device, cntx->addressA, cntx->latch);
-
-				LOG(("A dst: %04x \n",cntx->addressA));
-				cntx->addressA += PORTA_FIXED(cntx) ? 0 : PORTA_INC(cntx) ? PORTA_STEP(cntx) : -PORTA_STEP(cntx);
+					cntx->intf->portB_write(cntx->machine, cntx, cntx->addressA, cntx->latch);
+				cntx->addressA += PORTA_STEP(cntx);
 			}
 			cntx->count--;
 			done = (cntx->count == 0xFFFF);
-			break;
-
-		case TM_SEARCH:
-			{
-				UINT8 load_byte,match_byte;
-				load_byte = cntx->latch | MASK_BYTE(cntx);
-				match_byte = MATCH_BYTE(cntx) | MASK_BYTE(cntx);
-				//LOG(("%02x %02x\n",load_byte,match_byte));
-				if(load_byte == match_byte)
-					MATCH_F_SET(cntx);
-
-				cntx->count--;
-				done = (cntx->count == 0xFFFF); //correct?
-			}
-			break;
-
-		case TM_SEARCH_TRANSFER:
-			fatalerror("z80dma_do_operation: unhandled search & transfer mode !\n");
 			break;
 
 		default:
@@ -242,8 +191,7 @@ static int z80dma_do_write(const device_config *device)
 
 static TIMER_CALLBACK( z80dma_timerproc )
 {
-	const device_config *device = (const device_config *)ptr;
-	z80dma_t *cntx = get_safe_token(device);
+	z80dma_t *cntx = ptr;
 	int done;
 
 	if (--cntx->cur_cycle)
@@ -252,27 +200,26 @@ static TIMER_CALLBACK( z80dma_timerproc )
 	}
 	if (cntx->is_read)
 	{
-		z80dma_do_read(device);
+		z80dma_do_read(cntx);
 		done = 0;
 		cntx->is_read = 0;
 		cntx->cur_cycle = (PORTA_IS_SOURCE(cntx) ? PORTA_CYCLE_LEN(cntx) : PORTB_CYCLE_LEN(cntx));
 	}
 	else
 	{
-		done = z80dma_do_write(device);
+		done = z80dma_do_write(cntx);
 		cntx->is_read = 1;
 		cntx->cur_cycle = (PORTB_IS_SOURCE(cntx) ? PORTA_CYCLE_LEN(cntx) : PORTB_CYCLE_LEN(cntx));
 	}
 	if (done)
 	{
 		cntx->dma_enabled = 0; //FIXME: Correct?
-		z80dma_update_status(device);
+		z80dma_update_status(cntx);
 	}
 }
 
-static void z80dma_update_status(const device_config *device)
+static void z80dma_update_status(z80dma_t *z80dma)
 {
-	z80dma_t *z80dma = get_safe_token(device);
 	UINT16 pending_transfer;
 	attotime next;
 
@@ -283,7 +230,7 @@ static void z80dma_update_status(const device_config *device)
 	{
 		z80dma->is_read = 1;
 		z80dma->cur_cycle = (PORTA_IS_SOURCE(z80dma) ? PORTA_CYCLE_LEN(z80dma) : PORTB_CYCLE_LEN(z80dma));
-		next = ATTOTIME_IN_HZ(device->clock);
+		next = ATTOTIME_IN_HZ(z80dma->intf->clockhz);
 		timer_adjust_periodic(z80dma->timer,
 			attotime_zero,
 			0,
@@ -297,34 +244,27 @@ static void z80dma_update_status(const device_config *device)
 	}
 
 	/* set the halt line */
-	if (z80dma->intf && z80dma->intf->cputag != NULL)
+	if (z80dma->intf && z80dma->intf->cpunum >= 0)
 	{
 		//FIXME: Synchronization is done by BUSREQ!
-		cputag_set_input_line(device->machine, z80dma->intf->cputag, INPUT_LINE_HALT,
+		cpunum_set_input_line(Machine, z80dma->intf->cpunum, INPUT_LINE_HALT,
 			pending_transfer ? ASSERT_LINE : CLEAR_LINE);
 	}
 }
 
 /* ----------------------------------------------------------------------- */
 
-READ8_DEVICE_HANDLER( z80dma_r )
+UINT8 z80dma_read(z80dma_t *z80dma)
 {
-	z80dma_t *cntx = get_safe_token(device);
-	UINT8 res;
-
-	res = cntx->read_regs_follow[cntx->read_cur_follow];
-	cntx->read_cur_follow++;
-
-	if(cntx->read_cur_follow >= cntx->read_num_follow)
-		cntx->read_cur_follow = 0;
-
-	return res;
+	fatalerror("z80dma_read: not implemented");
+	return 0;
 }
 
 
-WRITE8_DEVICE_HANDLER( z80dma_w )
+
+void z80dma_write(z80dma_t *z80dma, UINT8 data)
 {
-	z80dma_t *cntx = get_safe_token(device);
+	z80dma_t *cntx = z80dma;
 
 	if (cntx->num_follow == 0)
 	{
@@ -355,7 +295,6 @@ WRITE8_DEVICE_HANDLER( z80dma_w )
 		else if ((data & 0x83) == 0x80) // WR3
 		{
 			WR3(cntx) = data;
-			if (data & 0x08)
 				cntx->regs_follow[cntx->num_follow++] = GET_REGNUM(cntx, MASK_BYTE(cntx));
 			if (data & 0x10)
 				cntx->regs_follow[cntx->num_follow++] = GET_REGNUM(cntx, MATCH_BYTE(cntx));
@@ -379,96 +318,36 @@ WRITE8_DEVICE_HANDLER( z80dma_w )
 			WR6(cntx) = data;
 			switch (data)
 			{
+				case 0x88:	/* Reinitialize status byte */
 				case 0xA3:	/* Reset and disable interrupts */
+				case 0xA7:	/* Initiate read sequence */
+				case 0xAB:	/* Enable interrupts */
+				case 0xAF:	/* Disable interrupts */
+				case 0xB3:	/* Force ready */
 				case 0xB7:	/* Enable after rti */
 				case 0xBF:	/* Read status byte */
+				case 0xD3:	/* Continue */
 					fatalerror("Unimplemented WR6 command %02x", data);
-					break;
-				case 0xA7:	/* Initiate read sequence */
-					LOG(("Initiate Read Sequence\n"));
-					cntx->read_cur_follow = cntx->read_num_follow = 0;
-					if(READ_MASK(cntx) & 0x01) { cntx->read_regs_follow[cntx->read_num_follow++] = cntx->status; }
-					if(READ_MASK(cntx) & 0x02) { cntx->read_regs_follow[cntx->read_num_follow++] = BLOCKLEN_L(cntx); } //byte counter (low)
-					if(READ_MASK(cntx) & 0x04) { cntx->read_regs_follow[cntx->read_num_follow++] = BLOCKLEN_H(cntx); } //byte counter (high)
-					if(READ_MASK(cntx) & 0x08) { cntx->read_regs_follow[cntx->read_num_follow++] = PORTA_ADDRESS_L(cntx); } //port A address (low)
-					if(READ_MASK(cntx) & 0x10) { cntx->read_regs_follow[cntx->read_num_follow++] = PORTA_ADDRESS_H(cntx); } //port A address (high)
-					if(READ_MASK(cntx) & 0x20) { cntx->read_regs_follow[cntx->read_num_follow++] = PORTB_ADDRESS_L(cntx); } //port B address (low)
-					if(READ_MASK(cntx) & 0x40) { cntx->read_regs_follow[cntx->read_num_follow++] = PORTA_ADDRESS_H(cntx); } //port B address (high)
 					break;
 				case 0xC3:	/* Reset */
 					LOG(("Reset\n"));
-					cntx->dma_enabled = 0;
-					cntx->rdy = 1;
-					cntx->irq_en = 0;
-					/* Needs six reset commands to reset the DMA */
-					{
-						UINT8 WRi;
-
-						for(WRi=0;WRi<7;WRi++)
-							REG(cntx,WRi,cntx->reset_pointer) = 0;
-
-						cntx->reset_pointer++;
-						if(cntx->reset_pointer >= 6) { cntx->reset_pointer = 0; }
-					}
-					cntx->status = 0x38;
 					break;
 				case 0xCF:	/* Load */
 					cntx->addressA = PORTA_ADDRESS(cntx);
 					cntx->addressB = PORTB_ADDRESS(cntx);
 					cntx->count = BLOCKLEN(cntx);
-					cntx->status |= 0x30;
 					LOG(("Load A: %x B: %x N: %x\n", cntx->addressA, cntx->addressB, cntx->count));
 					break;
 				case 0x83:	/* Disable dma */
-					LOG(("Disable DMA\n"));
 					cntx->dma_enabled = 0;
-					cntx->rdy = 1 ^ ((WR5(cntx) & 0x8)>>3);
-					z80dma_rdy_w(device, 0, cntx->rdy);
+					z80dma_rdy_write(cntx, cntx->rdy);
 					break;
 				case 0x87:	/* Enable dma */
-					LOG(("Enable DMA\n"));
 					cntx->dma_enabled = 1;
-					cntx->rdy = (WR5(cntx) & 0x8)>>3;
-					z80dma_rdy_w(device, 0, cntx->rdy);
+					z80dma_rdy_write(cntx, cntx->rdy);
 					break;
 				case 0xBB:
-					LOG(("Set Read Mask\n"));
 					cntx->regs_follow[cntx->num_follow++] = GET_REGNUM(cntx, READ_MASK(cntx));
-					break;
-				case 0xD3:	/* Continue */
-					LOG(("Continue\n"));
-					cntx->count = 0;
-					cntx->dma_enabled = 1;
-					//"match not found" & "end of block" status flags zeroed here
-					cntx->status |= 0x30;
-					break;
-				case 0xc7:	/* Reset Port A Timing */
-					LOG(("Reset Port A Timing\n"));
-					PORTA_TIMING(cntx) = 0;
-					break;
-				case 0xcb:	/* Reset Port B Timing */
-					LOG(("Reset Port B Timing\n"));
-					PORTB_TIMING(cntx) = 0;
-					break;
-				case 0xB3:	/* Force ready */
-					LOG(("Force ready\n"));
-					cntx->rdy = (WR5(cntx) & 0x8)>>3;
-					z80dma_rdy_w(device, 0, cntx->rdy);
-					break;
-				case 0xAB:	/* Enable interrupts */
-					LOG(("Enable IRQ\n"));
-					cntx->irq_en = 1;
-					break;
-				case 0xAF:	/* Disable interrupts */
-					LOG(("Disable IRQ\n"));
-					cntx->irq_en = 0;
-					break;
-				case 0x8B:	/* Reinitialize status byte */
-					LOG(("Reinitialize status byte\n"));
-					cntx->status |= 0x30;
-					break;
-				case 0xFB:
-					LOG(("Z80DMA undocumented command triggered 0x%02X!\n",data));
 					break;
 				default:
 					fatalerror("Unknown WR6 command %02x", data);
@@ -498,99 +377,87 @@ WRITE8_DEVICE_HANDLER( z80dma_w )
 }
 
 
+
 static TIMER_CALLBACK( z80dma_rdy_write_callback )
 {
-	const device_config *device = (const device_config *)ptr;
 	int state = param & 0x01;
-	z80dma_t *cntx = get_safe_token(device);
+	z80dma_t *cntx = ptr;
 
 	/* normalize state */
 	cntx->rdy = 1 ^ state ^ READY_ACTIVE_HIGH(cntx);
 	cntx->status = (cntx->status & 0xFD) | (cntx->rdy<<1);
 
-	z80dma_update_status(device);
+	z80dma_update_status(cntx);
 }
 
 
-WRITE8_DEVICE_HANDLER( z80dma_rdy_w )
+
+void z80dma_rdy_write(z80dma_t *z80dma, int state)
 {
-	z80dma_t *z80dma = get_safe_token(device);
 	int param;
 
-	assert( offset == 0);
-
-	param = (data ? 1 : 0);
-	LOG(("RDY: %d Active High: %d\n", data, READY_ACTIVE_HIGH(z80dma)));
-	timer_call_after_resynch(device->machine, (void *) device, param, z80dma_rdy_write_callback);
+	param = (state ? 1 : 0);
+	LOG(("RDY: %d Active High: %d\n", state, READY_ACTIVE_HIGH(z80dma)));
+	timer_call_after_resynch(z80dma, param, z80dma_rdy_write_callback);
 }
 
+/* ----------------------------------------------------------------------- */
 
-/***************************************************************************
-    DAISY CHAIN INTERFACE
-***************************************************************************/
-
-static int z80dma_irq_state(const device_config *device)
-{
-	int state = 0;
-
-	return state;
-}
-
-static int z80dma_irq_ack(const device_config *device)
-{
-	return 0;
-}
-
-static void z80dma_irq_reti(const device_config *device)
-{
-}
-
-/***************************************************************************
-    DEVICE INTERFACE
-***************************************************************************/
+/* device interface */
 
 static DEVICE_START( z80dma )
 {
-	z80dma_t *z80dma = get_safe_token(device);
+	z80dma_t *z80dma = device->token;
+	char unique_tag[30];
 
 	/* validate arguments */
 	assert(device != NULL);
 	assert(device->tag != NULL);
+	assert(strlen(device->tag) < 20);
 
-	z80dma->intf = (const z80dma_interface *)device->static_config;
+	//z80dma->device_type = device_type;
+	z80dma->machine = device->machine;
+	z80dma->intf = device->static_config;
 
-	z80dma->timer = timer_alloc(device->machine, z80dma_timerproc, (void *) device);
+	z80dma->timer = timer_alloc(z80dma_timerproc, z80dma);
 
-	state_save_register_device_item_array(device, 0, z80dma->regs);
-	state_save_register_device_item_array(device, 0, z80dma->regs_follow);
+	state_save_combine_module_and_tag(unique_tag, "z80dma", device->tag);
 
-	state_save_register_device_item(device, 0, z80dma->num_follow);
-	state_save_register_device_item(device, 0, z80dma->cur_follow);
-	state_save_register_device_item(device, 0, z80dma->status);
-	state_save_register_device_item(device, 0, z80dma->dma_enabled);
+	state_save_register_item_array(unique_tag, 0, z80dma->regs);
+	state_save_register_item_array(unique_tag, 0, z80dma->regs_follow);
 
-	state_save_register_device_item(device, 0, z80dma->addressA);
-	state_save_register_device_item(device, 0, z80dma->addressB);
-	state_save_register_device_item(device, 0, z80dma->count);
-	state_save_register_device_item(device, 0, z80dma->rdy);
-	state_save_register_device_item(device, 0, z80dma->is_read);
-	state_save_register_device_item(device, 0, z80dma->cur_cycle);
-	state_save_register_device_item(device, 0, z80dma->latch);
+	state_save_register_item(unique_tag, 0, z80dma->num_follow);
+	state_save_register_item(unique_tag, 0, z80dma->cur_follow);
+	state_save_register_item(unique_tag, 0, z80dma->status);
+	state_save_register_item(unique_tag, 0, z80dma->dma_enabled);
+
+	state_save_register_item(unique_tag, 0, z80dma->addressA);
+	state_save_register_item(unique_tag, 0, z80dma->addressB);
+	state_save_register_item(unique_tag, 0, z80dma->count);
+	state_save_register_item(unique_tag, 0, z80dma->rdy);
+	state_save_register_item(unique_tag, 0, z80dma->is_read);
+	state_save_register_item(unique_tag, 0, z80dma->cur_cycle);
+	state_save_register_item(unique_tag, 0, z80dma->latch);
 }
-
 
 static DEVICE_RESET( z80dma )
 {
-	z80dma_t *z80dma = get_safe_token(device);
+	z80dma_t *z80dma = device->token;
 
 	z80dma->status = 0;
 	z80dma->rdy = 0;
 	z80dma->num_follow = 0;
 	z80dma->dma_enabled = 0;
-	z80dma->read_num_follow = z80dma->read_cur_follow = 0;
-	z80dma->irq_en = 0;
-	z80dma->reset_pointer = 0;
-	z80dma_update_status(device);
+	z80dma_update_status(z80dma);
+}
+
+
+static DEVICE_SET_INFO( z80dma )
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
 }
 
 
@@ -604,19 +471,60 @@ DEVICE_GET_INFO( z80dma )
 		case DEVINFO_INT_CLASS:							info->i = DEVICE_CLASS_PERIPHERAL;		break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
+		case DEVINFO_FCT_SET_INFO:						info->set_info = DEVICE_SET_INFO_NAME(z80dma); break;
 		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(z80dma);break;
 		case DEVINFO_FCT_STOP:							/* Nothing */							break;
 		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(z80dma);break;
-		case DEVINFO_FCT_IRQ_STATE:						info->f = (genf *)z80dma_irq_state;		break;
-		case DEVINFO_FCT_IRQ_ACK:						info->f = (genf *)z80dma_irq_ack;		break;
-		case DEVINFO_FCT_IRQ_RETI:						info->f = (genf *)z80dma_irq_reti;		break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Z80DMA");				break;
-		case DEVINFO_STR_FAMILY:						strcpy(info->s, "DMA controllers");		break;
-		case DEVINFO_STR_VERSION:						strcpy(info->s, "1.0");					break;
-		case DEVINFO_STR_SOURCE_FILE:					strcpy(info->s, __FILE__);				break;
-		case DEVINFO_STR_CREDITS:						strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case DEVINFO_STR_NAME:							info->s = "Z80DMA";						break;
+		case DEVINFO_STR_FAMILY:						info->s = "DMA controllers";			break;
+		case DEVINFO_STR_VERSION:						info->s = "1.0";						break;
+		case DEVINFO_STR_SOURCE_FILE:					info->s = __FILE__;						break;
+		case DEVINFO_STR_CREDITS:						info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 
+/******************* Standard 8-bit CPU interfaces *******************/
+
+READ8_HANDLER( z80dma_0_r )
+{
+	z80dma_t	*z80dma = devtag_get_token(machine, Z80DMA, Z80DMA_DEV_0_TAG);
+
+	return z80dma_read(z80dma);
+}
+
+READ8_HANDLER( z80dma_1_r )
+{
+	z80dma_t	*z80dma = devtag_get_token(machine, Z80DMA, Z80DMA_DEV_1_TAG);
+
+	return z80dma_read(z80dma);
+}
+
+WRITE8_HANDLER( z80dma_0_w )
+{
+	z80dma_t	*z80dma = devtag_get_token(machine, Z80DMA, Z80DMA_DEV_0_TAG);
+
+	z80dma_write(z80dma, data);
+}
+
+WRITE8_HANDLER( z80dma_1_w )
+{
+	z80dma_t	*z80dma = devtag_get_token(machine, Z80DMA, Z80DMA_DEV_1_TAG);
+
+	z80dma_write(z80dma, data);
+}
+
+WRITE8_HANDLER( z80dma_0_rdy_w )
+{
+	z80dma_t	*z80dma = devtag_get_token(machine, Z80DMA, Z80DMA_DEV_0_TAG);
+
+	z80dma_rdy_write(z80dma, data);
+}
+
+WRITE8_HANDLER( z80dma_1_rdy_w )
+{
+	z80dma_t	*z80dma = devtag_get_token(machine, Z80DMA, Z80DMA_DEV_1_TAG);
+
+	z80dma_rdy_write(z80dma, data);
+}

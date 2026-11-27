@@ -5,14 +5,16 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "segag80r.h"
-#include "machine/rescap.h"
+#include "rescap.h"
 #include "video/resnet.h"
 
 UINT8 segag80r_background_pcb;
 
 static double rweights[3], gweights[3], bweights[2];
 
+static UINT8 *dirtychar;
 static UINT8 video_control;
 static UINT8 video_flip;
 static UINT8 vblank_latch;
@@ -24,7 +26,7 @@ static UINT16 spaceod_vcounter;
 static UINT8 spaceod_fixed_color;
 static UINT8 spaceod_bg_control;
 static UINT8 spaceod_bg_detect;
-static const UINT8 spaceod_bg_detect_tile_color = 1;
+static UINT8 spaceod_bg_detect_tile_color = 1;
 
 static tilemap *bg_tilemap;
 static UINT8 bg_enable;
@@ -47,12 +49,12 @@ static TIMER_CALLBACK( vblank_latch_clear )
 }
 
 
-static void vblank_latch_set(running_machine *machine)
+static void vblank_latch_set(void)
 {
 	/* set a timer to mimic the 555 timer that drives the EDGINT signal */
 	/* the 555 is run in monostable mode with R=56000 and C=1000pF */
 	vblank_latch = 1;
-	timer_set(machine, PERIOD_OF_555_MONOSTABLE(CAP_P(1000), RES_K(56)), NULL, 0, vblank_latch_clear);
+	timer_set(PERIOD_OF_555_MONOSTABLE(CAP_P(1000), RES_K(56)), NULL, 0, vblank_latch_clear);
 
 	/* latch the current flip state at the same time */
 	video_flip = video_control & 1;
@@ -61,22 +63,22 @@ static void vblank_latch_set(running_machine *machine)
 
 INTERRUPT_GEN( segag80r_vblank_start )
 {
-	vblank_latch_set(device->machine);
+	vblank_latch_set();
 
 	/* if interrupts are enabled, clock one */
 	if (video_control & 0x04)
-		irq0_line_hold(device);
+		irq0_line_hold(machine, cpunum);
 }
 
 
 INTERRUPT_GEN( sindbadm_vblank_start )
 {
-	vblank_latch_set(device->machine);
+	vblank_latch_set();
 
 	/* interrupts appear to always be enabled, but they have a manual */
 	/* acknowledge rather than an automatic ack; they are also not masked */
 	/* by bit 2 of video_control like a standard G80 */
-	irq0_line_assert(device);
+	irq0_line_assert(machine, cpunum);
 }
 
 
@@ -87,7 +89,7 @@ INTERRUPT_GEN( sindbadm_vblank_start )
  *
  *************************************/
 
-static void g80_set_palette_entry(running_machine *machine, int entry, UINT8 data)
+static void g80_set_palette_entry(int entry, UINT8 data)
 {
 	int bit0, bit1, bit2;
 	int r, g, b;
@@ -114,7 +116,7 @@ static void g80_set_palette_entry(running_machine *machine, int entry, UINT8 dat
 	bit1 = (b >> 1) & 0x01;
 	b = combine_2_weights(bweights, bit0, bit1);
 
-	palette_set_color(machine, entry, MAKE_RGB(r, g, b));
+	palette_set_color(Machine, entry, MAKE_RGB(r, g, b));
 }
 
 
@@ -170,7 +172,7 @@ static void spaceod_bg_init_palette(running_machine *machine)
 
 static TILE_GET_INFO( spaceod_get_tile_info )
 {
-	int code = memory_region(machine, "gfx2")[tile_index + 0x1000 * (spaceod_bg_control >> 6)];
+	int code = memory_region(REGION_GFX2)[tile_index + 0x1000 * (spaceod_bg_control >> 6)];
 	SET_TILE_INFO(1, code + 0x100 * ((spaceod_bg_control >> 2) & 1), 0, 0);
 }
 
@@ -185,7 +187,7 @@ static TILEMAP_MAPPER( spaceod_scan_rows )
 
 static TILE_GET_INFO( bg_get_tile_info )
 {
-	int code = memory_region(machine, "gfx2")[tile_index];
+	int code = memory_region(REGION_GFX2)[tile_index];
 	SET_TILE_INFO(1, code + 0x100 * bg_char_bank, code >> 4, 0);
 }
 
@@ -208,10 +210,12 @@ VIDEO_START( segag80r )
 			3,	rg_resistances, gweights, 220, 0,
 			2,	b_resistances,  bweights, 220, 0);
 
-	gfx_element_set_source(machine->gfx[0], &videoram[0x800]);
+	/* allocate paletteram */
+	dirtychar = auto_malloc(256);
+	memset(dirtychar, 1, 256);
 
 	/* allocate paletteram */
-	paletteram = auto_alloc_array(machine, UINT8, 0x80);
+	paletteram = auto_malloc(0x80);
 
 	/* initialize the particulars for each type of background PCB */
 	switch (segag80r_background_pcb)
@@ -224,41 +228,41 @@ VIDEO_START( segag80r )
 		/* and one vertically scrolling */
 		case G80_BACKGROUND_SPACEOD:
 			spaceod_bg_init_palette(machine);
-			spaceod_bg_htilemap = tilemap_create(machine, spaceod_get_tile_info, spaceod_scan_rows,  8,8, 128,32);
-			spaceod_bg_vtilemap = tilemap_create(machine, spaceod_get_tile_info, spaceod_scan_rows,  8,8, 32,128);
+			spaceod_bg_htilemap = tilemap_create(spaceod_get_tile_info, spaceod_scan_rows,  8,8, 128,32);
+			spaceod_bg_vtilemap = tilemap_create(spaceod_get_tile_info, spaceod_scan_rows,  8,8, 32,128);
 			break;
 
 		/* background tilemap is effectively 1 screen x n screens */
 		case G80_BACKGROUND_MONSTERB:
-			bg_tilemap = tilemap_create(machine, bg_get_tile_info, tilemap_scan_rows,  8,8, 32,memory_region_length(machine, "gfx2") / 32);
+			bg_tilemap = tilemap_create(bg_get_tile_info, tilemap_scan_rows,  8,8, 32,memory_region_length(REGION_GFX2) / 32);
 			break;
 
 		/* background tilemap is effectively 4 screens x n screens */
 		case G80_BACKGROUND_PIGNEWT:
 		case G80_BACKGROUND_SINDBADM:
-			bg_tilemap = tilemap_create(machine, bg_get_tile_info, tilemap_scan_rows,  8,8, 128,memory_region_length(machine, "gfx2") / 128);
+			bg_tilemap = tilemap_create(bg_get_tile_info, tilemap_scan_rows,  8,8, 128,memory_region_length(REGION_GFX2) / 128);
 			break;
 	}
 
 	/* register for save states */
-	state_save_register_global_pointer(machine, paletteram, 0x80);
+	state_save_register_global_pointer(paletteram, 0x80);
 
-	state_save_register_global(machine, video_control);
-	state_save_register_global(machine, video_flip);
-	state_save_register_global(machine, vblank_latch);
+	state_save_register_global(video_control);
+	state_save_register_global(video_flip);
+	state_save_register_global(vblank_latch);
 
-	state_save_register_global(machine, spaceod_hcounter);
-	state_save_register_global(machine, spaceod_vcounter);
-	state_save_register_global(machine, spaceod_fixed_color);
-	state_save_register_global(machine, spaceod_bg_control);
-	state_save_register_global(machine, spaceod_bg_detect);
+	state_save_register_global(spaceod_hcounter);
+	state_save_register_global(spaceod_vcounter);
+	state_save_register_global(spaceod_fixed_color);
+	state_save_register_global(spaceod_bg_control);
+	state_save_register_global(spaceod_bg_detect);
 
-	state_save_register_global(machine, bg_enable);
-	state_save_register_global(machine, bg_char_bank);
-	state_save_register_global(machine, bg_scrollx);
-	state_save_register_global(machine, bg_scrolly);
+	state_save_register_global(bg_enable);
+	state_save_register_global(bg_char_bank);
+	state_save_register_global(bg_scrollx);
+	state_save_register_global(bg_scrolly);
 
-	state_save_register_global(machine, pignewt_bg_color_offset);
+	state_save_register_global(pignewt_bg_color_offset);
 }
 
 
@@ -276,7 +280,7 @@ WRITE8_HANDLER( segag80r_videoram_w )
 	{
 		offset &= 0x3f;
 		paletteram[offset] = data;
-		g80_set_palette_entry(space->machine, offset, data);
+		g80_set_palette_entry(offset, data);
 		return;
 	}
 
@@ -285,7 +289,7 @@ WRITE8_HANDLER( segag80r_videoram_w )
 
 	/* track which characters are dirty */
 	if (offset & 0x800)
-		gfx_element_mark_dirty(space->machine->gfx[0], (offset & 0x7ff) / 8);
+		dirtychar[(offset & 0x7ff) / 8] = TRUE;
 }
 
 
@@ -300,7 +304,7 @@ READ8_HANDLER( segag80r_video_port_r )
 {
 	if (offset == 0)
 	{
-		logerror("%04X:segag80r_video_port_r(%d)\n", cpu_get_pc(space->cpu), offset);
+		logerror("%04X:segag80r_video_port_r(%d)\n", activecpu_get_pc(), offset);
 		return 0xff;
 	}
 	else
@@ -320,7 +324,7 @@ WRITE8_HANDLER( segag80r_video_port_w )
 {
 	if (offset == 0)
 	{
-		logerror("%04X:segag80r_video_port_w(%d) = %02X\n", cpu_get_pc(space->cpu), offset, data);
+		logerror("%04X:segag80r_video_port_w(%d) = %02X\n", activecpu_get_pc(), offset, data);
 	}
 	else
 	{
@@ -347,7 +351,7 @@ WRITE8_HANDLER( segag80r_video_port_w )
 READ8_HANDLER( spaceod_back_port_r )
 {
 	/* force an update to get the current detection value */
-	video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen));
+	video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
 	return 0xfe | spaceod_bg_detect;
 }
 
@@ -400,7 +404,7 @@ WRITE8_HANDLER( spaceod_back_port_w )
 
 		/* port 3: clears the background detection flag */
 		case 3:
-			video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen));
+			video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
 			spaceod_bg_detect = 0;
 			break;
 
@@ -440,13 +444,13 @@ WRITE8_HANDLER( monsterb_videoram_w )
 	{
 		offs_t paloffs = offset & 0x3f;
 		paletteram[paloffs | 0x40] = data;
-		g80_set_palette_entry(space->machine, paloffs | 0x40, data);
+		g80_set_palette_entry(paloffs | 0x40, data);
 		/* note that since the background board is not integrated with the main board */
 		/* writes here also write through to regular videoram */
 	}
 
 	/* handle everything else */
-	segag80r_videoram_w(space, offset, data);
+	segag80r_videoram_w(machine, offset, data);
 }
 
 
@@ -510,12 +514,12 @@ WRITE8_HANDLER( pignewt_videoram_w )
 	{
 		offs_t paloffs = offset & 0x3f;
 		paletteram[paloffs | 0x40] = data;
-		g80_set_palette_entry(space->machine, paloffs | 0x40, data);
+		g80_set_palette_entry(paloffs | 0x40, data);
 		return;
 	}
 
 	/* handle everything else */
-	segag80r_videoram_w(space, offset, data);
+	segag80r_videoram_w(machine, offset, data);
 }
 
 
@@ -593,12 +597,12 @@ WRITE8_HANDLER( sindbadm_videoram_w )
 	{
 		offs_t paloffs = offset & 0x3f;
 		paletteram[paloffs | 0x40] = data;
-		g80_set_palette_entry(space->machine, paloffs | 0x40, data);
+		g80_set_palette_entry(paloffs | 0x40, data);
 		return;
 	}
 
 	/* handle everything else */
-	segag80r_videoram_w(space, offset, data);
+	segag80r_videoram_w(machine, offset, data);
 }
 
 
@@ -608,7 +612,7 @@ WRITE8_HANDLER( sindbadm_back_port_w )
 	{
 		/* port 0: irq ack */
 		case 0:
-			cputag_set_input_line(space->machine, "maincpu", 0, CLEAR_LINE);
+			cpunum_set_input_line(machine, 0, 0, CLEAR_LINE);
 			break;
 
 		/* port 1: background control
@@ -655,8 +659,15 @@ static void draw_videoram(running_machine *machine, bitmap_t *bitmap, const rect
 			int offs = effy * 32 + (x ^ flipmask);
 			UINT8 tile = videoram[offs];
 
+			/* if the tile is dirty, decode it */
+			if (dirtychar[tile])
+			{
+				decodechar(machine->gfx[0], tile, &videoram[0x800]);
+				dirtychar[tile] = 0;
+			}
+
 			/* draw the tile */
-			drawgfx_transmask(bitmap, cliprect, machine->gfx[0], tile, tile >> 4, video_flip, video_flip, x*8, y*8, transparent_pens[tile >> 4]);
+			drawgfx(bitmap, machine->gfx[0], tile, tile >> 4, video_flip, video_flip, x*8, y*8, cliprect, TRANSPARENCY_PENS, transparent_pens[tile >> 4]);
 		}
 	}
 }
@@ -737,7 +748,7 @@ static void draw_background_page_scroll(bitmap_t *bitmap, const rectangle *clipr
 	/* if disabled, draw nothing */
 	if (!bg_enable)
 	{
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 		return;
 	}
 
@@ -777,7 +788,7 @@ static void draw_background_full_scroll(bitmap_t *bitmap, const rectangle *clipr
 	/* if disabled, draw nothing */
 	if (!bg_enable)
 	{
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 		return;
 	}
 

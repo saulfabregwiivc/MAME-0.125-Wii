@@ -137,6 +137,7 @@ Adder hardware:
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/m6809/m6809.h"
 
 #include "video/bfm_adr2.h"
@@ -145,7 +146,6 @@ Adder hardware:
 #include "sound/upd7759.h"
 
 /* fruit machines only */
-#include "video/awpvid.h"
 #include "machine/steppers.h" // stepper motor
 
 #include "machine/bfm_bd1.h"  // vfd
@@ -171,6 +171,12 @@ Adder hardware:
 #define LOG_SERIAL(x) do { if (VERBOSE) logerror x; } while (0)
 #define UART_LOG(x) do { if (VERBOSE) logerror x; } while (0)
 #define LOG(x) do { if (VERBOSE) logerror x; } while (0)
+
+#ifndef AWP_VIDEO //Defined for fruit machines with mechanical reels
+#define draw_reel(x)
+#else
+#define draw_reel(x) awp_draw_reel x
+#endif
 
 #define MASTER_CLOCK		(XTAL_8MHz)
 
@@ -266,7 +272,7 @@ static void send_to_adder(running_machine *machine, int data)
 	adder2_sc2data       = data;
 
 	adder2_acia_triggered = 1;
-	cputag_set_input_line(machine, "adder2", M6809_IRQ_LINE, HOLD_LINE );
+	cpunum_set_input_line(machine, 1, M6809_IRQ_LINE, HOLD_LINE );
 
 	LOG_SERIAL(("sadder  %02X  (%c)\n",data, data ));
 }
@@ -299,7 +305,7 @@ static int get_scorpion2_uart_status(void)
 // called if board is reset ///////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////
 
-static void on_scorpion2_reset(running_machine *machine)
+static void on_scorpion2_reset(void)
 {
 	vfd1_latch        = 0;
 	vfd2_latch        = 0;
@@ -339,7 +345,7 @@ static void on_scorpion2_reset(running_machine *machine)
 
 	e2ram_reset();
 
-	devtag_reset(machine, "ym");
+	sndti_reset(SOUND_YM2413, 0);
 
   // reset stepper motors /////////////////////////////////////////////////
 	{
@@ -351,8 +357,8 @@ send data to them, although obviously there's no response. */
 
 		for ( i = 0; i < 6; i++)
 		{
-			stepper_reset_position(i);
-			if ( stepper_optic_state(i) ) pattern |= 1<<i;
+			Stepper_reset_position(i);
+			if ( Stepper_optic_state(i) ) pattern |= 1<<i;
 		}
 
 		optic_pattern = pattern;
@@ -367,18 +373,18 @@ send data to them, although obviously there's no response. */
 	// init rom bank ////////////////////////////////////////////////////////
 
 	{
-		UINT8 *rom = memory_region(machine, "maincpu");
+		UINT8 *rom = memory_region(REGION_CPU1);
 
-		memory_configure_bank(machine, 1, 0, 1, &rom[0x10000], 0);
-		memory_configure_bank(machine, 1, 1, 3, &rom[0x02000], 0x02000);
+		memory_configure_bank(1, 0, 1, &rom[0x10000], 0);
+		memory_configure_bank(1, 1, 3, &rom[0x02000], 0x02000);
 
-		memory_set_bank(machine, 1,3);
+		memory_set_bank(1,3);
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////
 
-void Scorpion2_SetSwitchState(int strobe, int data, int state)
+static void Scorpion2_SetSwitchState(int strobe, int data, int state)
 {
 	if ( strobe < 11 && data < 8 )
 	{
@@ -411,7 +417,7 @@ void Scorpion2_SetSwitchState(int strobe, int data, int state)
 
 ///////////////////////////////////////////////////////////////////////////
 
-int Scorpion2_GetSwitchState(int strobe, int data)
+static int Scorpion2_GetSwitchState(int strobe, int data)
 {
 	int state = 0;
 
@@ -487,7 +493,7 @@ static WRITE8_HANDLER( watchdog_w )
 
 static WRITE8_HANDLER( bankswitch_w )
 {
-	memory_set_bank(space->machine, 1,data & 0x03);
+	memory_set_bank(1,data & 0x03);
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -506,8 +512,8 @@ static INTERRUPT_GEN( timer_irq )
 		watchdog_cnt++;
 		if ( watchdog_cnt > 2 )	// this is a hack, i don't know what the watchdog timeout is, 3 IRQ's works fine
 		{  // reset board
-			mame_schedule_soft_reset(device->machine);		// reset entire machine. CPU 0 should be enough, but that doesn't seem to work !!
-			on_scorpion2_reset(device->machine);
+			mame_schedule_soft_reset(Machine);		// reset entire machine. CPU 0 should be enough, but that doesn't seem to work !!
+			on_scorpion2_reset();
 			return;
 		}
 	}
@@ -517,7 +523,7 @@ static INTERRUPT_GEN( timer_irq )
 		irq_timer_stat = 0x01;
 		irq_status     = 0x02;
 
-		generic_pulse_irq_line(device, M6809_IRQ_LINE);
+		cpunum_set_input_line(machine, 0, M6809_IRQ_LINE, PULSE_LINE );
 	}
 }
 
@@ -562,16 +568,16 @@ static WRITE8_HANDLER( reel34_w )
 {
 	reel34_latch = data;
 
-	if ( stepper_update(2, data   ) ) reel_changed |= 0x04;
-	if ( stepper_update(3, data>>4) ) reel_changed |= 0x08;
+	if ( Stepper_update(2, data   ) ) reel_changed |= 0x04;
+	if ( Stepper_update(3, data>>4) ) reel_changed |= 0x08;
 
-	if ( stepper_optic_state(2) ) optic_pattern |=  0x04;
+	if ( Stepper_optic_state(2) ) optic_pattern |=  0x04;
 	else                          optic_pattern &= ~0x04;
-	if ( stepper_optic_state(3) ) optic_pattern |=  0x08;
+	if ( Stepper_optic_state(3) ) optic_pattern |=  0x08;
 	else                          optic_pattern &= ~0x08;
 
-	awp_draw_reel(2);
-	awp_draw_reel(3);
+	draw_reel((2));
+	draw_reel((3));
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -580,16 +586,16 @@ static WRITE8_HANDLER( reel56_w )
 {
 	reel56_latch = data;
 
-	if ( stepper_update(4, data   ) ) reel_changed |= 0x10;
-	if ( stepper_update(5, data>>4) ) reel_changed |= 0x20;
+	if ( Stepper_update(4, data   ) ) reel_changed |= 0x10;
+	if ( Stepper_update(5, data>>4) ) reel_changed |= 0x20;
 
-	if ( stepper_optic_state(4) ) optic_pattern |=  0x10;
+	if ( Stepper_optic_state(4) ) optic_pattern |=  0x10;
 	else                          optic_pattern &= ~0x10;
-	if ( stepper_optic_state(5) ) optic_pattern |=  0x20;
+	if ( Stepper_optic_state(5) ) optic_pattern |=  0x20;
 	else                          optic_pattern &= ~0x20;
 
-	awp_draw_reel(4);
-	awp_draw_reel(5);
+	draw_reel((4));
+	draw_reel((5));
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -600,7 +606,7 @@ static WRITE8_HANDLER( mmtr_w )
 {
 	int i;
 	int  changed = mmtr_latch ^ data;
-	UINT64 cycles  = cpu_get_total_cycles(space->cpu);
+	long cycles  = ATTOTIME_TO_CYCLES(0, timer_get_time() );
 
 	mmtr_latch = data;
 
@@ -614,7 +620,7 @@ static WRITE8_HANDLER( mmtr_w )
 			}
  		}
  	}
-	if ( data & 0x1F ) cputag_set_input_line(space->machine, "maincpu", M6809_FIRQ_LINE, ASSERT_LINE );
+	if ( data & 0x1F ) cpunum_set_input_line(machine, 0, M6809_FIRQ_LINE, ASSERT_LINE );
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -642,7 +648,6 @@ static WRITE8_HANDLER( mux_output_w )
 static READ8_HANDLER( mux_input_r )
 {
 	int result = 0xFF,t1,t2;
-	static const char *const port[] = { "STROBE0", "STROBE1", "STROBE2", "STROBE3", "STROBE4", "STROBE5", "STROBE6", "STROBE7", "STROBE8", "STROBE9", "STROBE10", "STROBE11" };
 
 	if (offset < 8)
 	{
@@ -650,11 +655,11 @@ static READ8_HANDLER( mux_input_r )
 		t1 = input_override[offset];	// strobe 0-7 data 0-4
 		t2 = input_override[offset+idx];	// strobe 8-B data 0-4
 
-		t1 = (sc2_Inputs[offset]   & t1) | ( ( input_port_read(space->machine, port[offset])   & ~t1) & 0x1F);
+		t1 = (sc2_Inputs[offset]   & t1) | ( ( input_port_read_indexed(machine, offset+1)   & ~t1) & 0x1F);
 		if (idx == 8)
-			t2 = (sc2_Inputs[offset+8] & t2) | ( ( input_port_read(space->machine, port[offset+8]) & ~t2) << 5);
+			t2 = (sc2_Inputs[offset+8] & t2) | ( ( input_port_read_indexed(machine, offset+1+8) & ~t2) << 5);
 		else
-			t2 =  (sc2_Inputs[offset+4] & t2) | ( ( ( input_port_read(space->machine, port[offset+4]) & ~t2) << 2) & 0x60);
+			t2 =  (sc2_Inputs[offset+4] & t2) | ( ( ( input_port_read_indexed(machine, offset+1+4) & ~t2) << 2) & 0x60);
 
 		sc2_Inputs[offset]   = (sc2_Inputs[offset]   & ~0x1F) | t1;
 		sc2_Inputs[offset+idx] = (sc2_Inputs[offset+idx] & ~0x60) | t2;
@@ -698,38 +703,36 @@ static WRITE8_HANDLER( volume_override_w )
 
 	if ( old != volume_override )
 	{
-		const device_config *ym = devtag_get_device(space->machine, "ym");
-		const device_config *upd = devtag_get_device(space->machine, "upd");
 		float percent = volume_override? 1.0f : (32-global_volume)/32.0f;
 
-		sound_set_output_gain(ym, 0, percent);
-		sound_set_output_gain(ym, 1, percent);
-		sound_set_output_gain(upd, 0, percent);
+		sndti_set_output_gain(SOUND_YM2413,  0, 0, percent);
+		sndti_set_output_gain(SOUND_YM2413,  0, 1, percent);
+		sndti_set_output_gain(SOUND_UPD7759, 0, 0, percent);
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////
 
-static WRITE8_DEVICE_HANDLER( nec_reset_w )
+static WRITE8_HANDLER( nec_reset_w )
 {
-	upd7759_start_w(device, 0);
-	upd7759_reset_w(device, data);
+	upd7759_start_w(0, 0);
+	upd7759_reset_w(0, data);
 }
 
 ///////////////////////////////////////////////////////////////////////////
 
-static WRITE8_DEVICE_HANDLER( nec_latch_w )
+static WRITE8_HANDLER( nec_latch_w )
 {
 	int bank = 0;
 
 	if ( data & 0x80 )         bank |= 0x01;
 	if ( expansion_latch & 2 ) bank |= 0x02;
 
-	upd7759_set_bank_base(device, bank*0x20000);
+	upd7759_set_bank_base(0, bank*0x20000);
 
-	upd7759_port_w(device, 0, data&0x3F);	// setup sample
-	upd7759_start_w(device, 0);
-	upd7759_start_w(device, 1);
+	upd7759_port_w(0, data&0x3F);	// setup sample
+	upd7759_start_w(0, 0);
+	upd7759_start_w(0, 1);
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -776,7 +779,7 @@ static READ8_HANDLER( vfd_status_hop_r )	// on video games, hopper inputs are co
 		}
 	}
 
-	if ( !upd7759_busy_r(devtag_get_device(space->machine, "upd")) ) result |= 0x80;			  // update sound busy input
+	if ( !upd7759_busy_r(0) ) result |= 0x80;			  // update sound busy input
 
 	return result;
 }
@@ -812,13 +815,11 @@ static WRITE8_HANDLER( expansion_latch_w )
 			}
 
 			{
-				const device_config *ym = devtag_get_device(space->machine, "ym");
-				const device_config *upd = devtag_get_device(space->machine, "upd");
 				float percent = volume_override ? 1.0f : (32-global_volume)/32.0f;
 
-				sound_set_output_gain(ym, 0, percent);
-				sound_set_output_gain(ym, 1, percent);
-				sound_set_output_gain(upd, 0, percent);
+				sndti_set_output_gain(SOUND_YM2413,  0, 0, percent);
+				sndti_set_output_gain(SOUND_YM2413,  0, 1, percent);
+				sndti_set_output_gain(SOUND_UPD7759, 0, 0, percent);
 			}
 		}
 	}
@@ -893,7 +894,7 @@ static WRITE8_HANDLER( coininhib_w )
 
 static READ8_HANDLER( coin_input_r )
 {
-	return input_port_read(space->machine, "COINS");
+	return input_port_read_indexed(machine, 0);
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -1071,7 +1072,7 @@ static WRITE8_HANDLER( uart2data_w )
 
 static WRITE8_HANDLER( vid_uart_tx_w )
 {
-	send_to_adder(space->machine, data);
+	send_to_adder(machine, data);
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -1428,13 +1429,13 @@ static const UINT8 DataDecode[]=
 static UINT8 codec_data[256];
 
 ///////////////////////////////////////////////////////////////////////////
-static void decode_mainrom(running_machine *machine, const char *rom_region)
+static void decode_mainrom(int rom_region)
 {
 	UINT8 *tmp, *rom;
 
-	rom = memory_region(machine, rom_region);
+	rom = memory_region(rom_region);
 
-	tmp = alloc_array_or_die(UINT8, 0x10000);
+	tmp = malloc_or_die(0x10000);
 	{
 		int i;
 		long address;
@@ -1488,7 +1489,7 @@ static MACHINE_RESET( init )
 
 	// reset the board //////////////////////////////////////////////////////
 
-	on_scorpion2_reset(machine);
+	on_scorpion2_reset();
 	BFM_BD1_init(0);
 	BFM_BD1_init(1);
 	//BFM_dm01_reset(); No known video based game has a Matrix board
@@ -1541,10 +1542,11 @@ static ADDRESS_MAP_START( memmap_vid, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x2800, 0x2800) AM_WRITE(vfd1_data_w)			// vfd1 data
 	AM_RANGE(0x2900, 0x2900) AM_WRITE(vfd_reset_w)			// vfd1+vfd2 reset line
 
-	AM_RANGE(0x2A00, 0x2AFF) AM_DEVWRITE("upd", nec_latch_w)			// this is where it reads?
-	AM_RANGE(0x2B00, 0x2BFF) AM_DEVWRITE("upd", nec_reset_w)			// upd7759 reset line
+	AM_RANGE(0x2A00, 0x2AFF) AM_WRITE(nec_latch_w)			// this is where it reads?
+	AM_RANGE(0x2B00, 0x2BFF) AM_WRITE(nec_reset_w)			// upd7759 reset line
 	AM_RANGE(0x2C00, 0x2C00) AM_WRITE(unlock_w)				// custom chip unlock
-	AM_RANGE(0x2D00, 0x2D01) AM_DEVWRITE("ym", ym2413_w)
+	AM_RANGE(0x2D00, 0x2D00) AM_WRITE(YM2413_register_port_0_w)
+	AM_RANGE(0x2D01, 0x2D01) AM_WRITE(YM2413_data_port_0_w)
 	AM_RANGE(0x2E00, 0x2E00) AM_WRITE(bankswitch_w)			// write bank (rom page select for 0x6000 - 0x7fff )
 	AM_RANGE(0x2F00, 0x2F00) AM_WRITE(vfd2_data_w)			// vfd2 data
 
@@ -1556,7 +1558,7 @@ static ADDRESS_MAP_START( memmap_vid, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x3FFF, 0x3FFF) AM_READ(coin_input_r)
 	AM_RANGE(0x4000, 0x5fff) AM_ROM							// 8k  fixed ROM
 	AM_RANGE(0x4000, 0xFFFF) AM_WRITE(unknown_w)			// contains unknown I/O registers
-	AM_RANGE(0x6000, 0x7FFF) AM_ROMBANK(1)					// 8k  paged ROM (4 pages)
+	AM_RANGE(0x6000, 0x7FFF) AM_READ(SMH_BANK1)			// 8k  paged ROM (4 pages)
 	AM_RANGE(0x8000, 0xFFFF) AM_ROM							// 32k ROM
 
 ADDRESS_MAP_END
@@ -1564,7 +1566,7 @@ ADDRESS_MAP_END
 // input ports for pyramid ////////////////////////////////////////
 
 static INPUT_PORTS_START( pyramid )
-	PORT_START("COINS")
+	PORT_START_TAG("COINS")
     PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(3) PORT_NAME("Fl 5.00")
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_IMPULSE(3) PORT_NAME("Fl 2.50")
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_IMPULSE(3) PORT_NAME("Fl 1.00")
@@ -1574,7 +1576,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("STROBE0")
+	PORT_START_TAG("STROBE0")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
@@ -1584,7 +1586,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("STROBE1")
+	PORT_START_TAG("STROBE1")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_START1 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
@@ -1594,7 +1596,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("STROBE2")
+	PORT_START_TAG("STROBE2")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON3) PORT_NAME("Right")
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("Enter") PORT_CODE(KEYCODE_E)
@@ -1604,7 +1606,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("STROBE3")
+	PORT_START_TAG("STROBE3")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
@@ -1614,7 +1616,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("STROBE4")
+	PORT_START_TAG("STROBE4")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_INTERLOCK) PORT_NAME("Cashbox Door") PORT_CODE(KEYCODE_Q) PORT_TOGGLE
 	PORT_BIT( 0x02, IP_ACTIVE_LOW,  IPT_INTERLOCK) PORT_NAME("Front Door") PORT_CODE(KEYCODE_W) PORT_TOGGLE
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER)     PORT_NAME("Refill Key") PORT_CODE(KEYCODE_R) PORT_TOGGLE
@@ -1624,7 +1626,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("STROBE5")
+	PORT_START_TAG("STROBE5")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
@@ -1634,7 +1636,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("STROBE6")
+	PORT_START_TAG("STROBE6")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
@@ -1644,7 +1646,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("STROBE7")
+	PORT_START_TAG("STROBE7")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
@@ -1654,7 +1656,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("STROBE8")
+	PORT_START_TAG("STROBE8")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
@@ -1664,7 +1666,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("STROBE9")
+	PORT_START_TAG("STROBE9")
 	PORT_SERVICE_NO_TOGGLE(0x01,IP_ACTIVE_HIGH)
 	PORT_DIPNAME( 0x02, 0x00, "Coin 1 Lockout")PORT_DIPLOCATION("DIL:!02")
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
@@ -1679,7 +1681,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x10, DEF_STR( On ) )
 
-	PORT_START("STROBE10")
+	PORT_START_TAG("STROBE10")
 	PORT_DIPUNKNOWN_DIPLOC( 0x01, 0x00, "DIL:!06" )
 	PORT_DIPNAME( 0x02, 0x00, "Attract mode language" ) PORT_DIPLOCATION("DIL:!07")
 	PORT_DIPSETTING(    0x00, DEF_STR( English ) )
@@ -1691,7 +1693,7 @@ static INPUT_PORTS_START( pyramid )
 	PORT_DIPSETTING(    0x0C, DEF_STR( High ) )
 	PORT_DIPUNKNOWN_DIPLOC( 0x10, 0x00, "DIL:!11" )
 
-	PORT_START("STROBE11")
+	PORT_START_TAG("STROBE11")
 	PORT_DIPUNKNOWN_DIPLOC( 0x01, 0x00, "DIL:!12" )
 	PORT_DIPUNKNOWN_DIPLOC( 0x02, 0x00, "DIL:!13" )
 	PORT_DIPNAME( 0x04, 0x00, "Attract mode" ) PORT_DIPLOCATION("DIL:!14")
@@ -2211,6 +2213,11 @@ static INPUT_PORTS_START( pokio )
 	PORT_DIPSETTING(    0x18, "3" )
 INPUT_PORTS_END
 
+static const struct upd7759_interface upd7759_interface =
+{
+	REGION_SOUND1,		/* memory region */
+	0
+};
 
 ///////////////////////////////////////////////////////////////////////////
 // machine driver for scorpion2 board + adder2 expansion //////////////////
@@ -2218,15 +2225,15 @@ INPUT_PORTS_END
 
 static MACHINE_DRIVER_START( scorpion2_vid )
 	MDRV_MACHINE_RESET( init )							// main scorpion2 board initialisation
-	MDRV_QUANTUM_TIME(HZ(960))									// needed for serial communication !!
-	MDRV_CPU_ADD("maincpu", M6809, MASTER_CLOCK/4 )	// 6809 CPU at 2 Mhz
-	MDRV_CPU_PROGRAM_MAP(memmap_vid)					// setup scorpion2 board memorymap
+	MDRV_INTERLEAVE(16)									// needed for serial communication !!
+	MDRV_CPU_ADD_TAG("main", M6809, MASTER_CLOCK/4 )	// 6809 CPU at 2 Mhz
+	MDRV_CPU_PROGRAM_MAP(memmap_vid,0)					// setup scorpion2 board memorymap
 	MDRV_CPU_PERIODIC_INT(timer_irq, 1000)				// generate 1000 IRQ's per second
 
 	MDRV_NVRAM_HANDLER(bfm_sc2)
 	MDRV_DEFAULT_LAYOUT(layout_bfm_sc2)
 
-	MDRV_SCREEN_ADD("adder", RASTER)
+	MDRV_SCREEN_ADD("ADDER", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE( 400, 280)
 	MDRV_SCREEN_VISIBLE_AREA(  0, 400-1, 0, 280-1)
@@ -2240,25 +2247,26 @@ static MACHINE_DRIVER_START( scorpion2_vid )
 	MDRV_PALETTE_INIT(adder2)
 	MDRV_GFXDECODE(adder2)
 
-	MDRV_CPU_ADD("adder2", M6809, MASTER_CLOCK/4 )	// adder2 board 6809 CPU at 2 Mhz
-	MDRV_CPU_PROGRAM_MAP(adder2_memmap)				// setup adder2 board memorymap
-	MDRV_CPU_VBLANK_INT("adder", adder2_vbl)			// board has a VBL IRQ
+	MDRV_CPU_ADD_TAG("adder2", M6809, MASTER_CLOCK/4 )	// adder2 board 6809 CPU at 2 Mhz
+	MDRV_CPU_PROGRAM_MAP(adder2_memmap,0)				// setup adder2 board memorymap
+	MDRV_CPU_VBLANK_INT("ADDER", adder2_vbl)			// board has a VBL IRQ
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("upd", UPD7759, UPD7759_STANDARD_CLOCK)
+	MDRV_SOUND_ADD(UPD7759, UPD7759_STANDARD_CLOCK)
+	MDRV_SOUND_CONFIG(upd7759_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 
-	MDRV_SOUND_ADD("ym", YM2413, XTAL_3_579545MHz)
+	MDRV_SOUND_ADD(YM2413, XTAL_3_579545MHz)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
-static void sc2_common_init(running_machine *machine, int decrypt)
+static void sc2_common_init(void)
 {
 	UINT8 *rom;
 
-	if (decrypt) decode_mainrom(machine, "maincpu");		  // decode main rom
+	decode_mainrom(REGION_CPU1);		  // decode main rom
 
-	rom = memory_region(machine, "maincpu");
+	rom = memory_region(REGION_CPU1);
 	if ( rom )
 	{
 		memcpy(&rom[0x10000], &rom[0x00000], 0x2000);
@@ -2267,11 +2275,11 @@ static void sc2_common_init(running_machine *machine, int decrypt)
 	memset(sc2_Inputs, 0, sizeof(sc2_Inputs));  // clear all inputs
 }
 
-static void adder2_common_init(running_machine *machine)
+static void adder2_common_init(void)
 {
 	UINT8 *pal;
 
-	pal = memory_region(machine, "proms");
+	pal = memory_region(REGION_PROMS);
 	if ( pal )
 	{
 		memcpy(key, pal, 8);
@@ -2282,8 +2290,8 @@ static void adder2_common_init(running_machine *machine)
 
 static DRIVER_INIT (quintoon)
 {
-	sc2_common_init(machine, 1);
-	adder2_decode_char_roms(machine);
+	sc2_common_init();
+	adder2_decode_char_roms();
 	Mechmtr_init(8);					// setup mech meters
 
 	has_hopper = 0;
@@ -2303,9 +2311,9 @@ static DRIVER_INIT (quintoon)
 
 static DRIVER_INIT( pyramid )
 {
-	sc2_common_init(machine, 1);
-	adder2_decode_char_roms(machine);			// decode GFX roms
-	adder2_common_init(machine);
+	sc2_common_init();
+	adder2_decode_char_roms();			// decode GFX roms
+	adder2_common_init();
 
 	has_hopper = 1;
 
@@ -2320,9 +2328,9 @@ static DRIVER_INIT( pyramid )
 
 static DRIVER_INIT( sltsbelg )
 {
-	sc2_common_init(machine, 1);
-	adder2_decode_char_roms(machine);			// decode GFX roms
-	adder2_common_init(machine);
+	sc2_common_init();
+	adder2_decode_char_roms();			// decode GFX roms
+	adder2_common_init();
 
 	has_hopper = 1;
 
@@ -2334,9 +2342,9 @@ static DRIVER_INIT( sltsbelg )
 
 static DRIVER_INIT( adder_dutch )
 {
-	sc2_common_init(machine, 1);
-	adder2_decode_char_roms(machine);			// decode GFX roms
-	adder2_common_init(machine);
+	sc2_common_init();
+	adder2_decode_char_roms();			// decode GFX roms
+	adder2_common_init();
 
 	has_hopper = 0;
 
@@ -2352,9 +2360,9 @@ static DRIVER_INIT( adder_dutch )
 
 static DRIVER_INIT( gldncrwn )
 {
-	sc2_common_init(machine, 1);
-	adder2_decode_char_roms(machine);			// decode GFX roms
-	adder2_common_init(machine);
+	sc2_common_init();
+	adder2_decode_char_roms();			// decode GFX roms
+	adder2_common_init();
 
 	has_hopper = 0;
 
@@ -2369,235 +2377,235 @@ static DRIVER_INIT( gldncrwn )
 // ROM definition UK Quintoon ////////////////////////////////////////////
 
 ROM_START( quintoon )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95750206.p1",	0x00000, 0x10000,  CRC(05f4bfad) SHA1(22751573f3a51a9fd2d2a75a7d1b20d78112e0bb))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("quinp132",		0x00000, 0x20000,  CRC(63896a7f) SHA1(81aa56874a15faa3aabdfc0fc524b2e25b751f22))
 
-	ROM_REGION( 0x20000, "upd", 0 ) // using Dutch samples, need to check a UK Quintoon PCB
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 ) // using Dutch samples, need to check a UK Quintoon PCB
 	ROM_LOAD("95001016.snd",	0x00000, 0x20000, BAD_DUMP CRC(cf097d41) SHA1(6712f93896483360256d8baffc05977c8e532ef1))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("quinp233",		0x00000, 0x20000, CRC(3d4ebecf) SHA1(b339cf16797ccf7a1ec20fcebf52b6edad9a1047))
 ROM_END
 
 // ROM definition UK Quintoon (older) ////////////////////////////////////
 
 ROM_START( quintono )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95750203.bin",	0x00000, 0x10000,  CRC(037ef2d0) SHA1(6958624e29629a7639a80e8929b833a8b0201833))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("quinp132",		0x00000, 0x20000,  CRC(63896a7f) SHA1(81aa56874a15faa3aabdfc0fc524b2e25b751f22))
 
-	ROM_REGION( 0x20000, "upd", 0 ) // using Dutch samples, need to check a UK Quintoon PCB
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 ) // using Dutch samples, need to check a UK Quintoon PCB
 	ROM_LOAD("95001016.snd",	0x00000, 0x20000, BAD_DUMP CRC(cf097d41) SHA1(6712f93896483360256d8baffc05977c8e532ef1))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("quinp233",		0x00000, 0x20000, CRC(3d4ebecf) SHA1(b339cf16797ccf7a1ec20fcebf52b6edad9a1047))
 ROM_END
 
 // ROM definition UK Quintoon (data) /////////////////////////////////////
 
 ROM_START( quintond )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95751206.bin",	0x00000, 0x10000,  CRC(63def707) SHA1(d016df74f4f83cd72b16f9ccbe78cc382bf056c8))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("quinp132",		0x00000, 0x20000,  CRC(63896a7f) SHA1(81aa56874a15faa3aabdfc0fc524b2e25b751f22))
 
-	ROM_REGION( 0x20000, "upd", 0 ) // using Dutch samples, need to check a UK Quintoon PCB
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 ) // using Dutch samples, need to check a UK Quintoon PCB
 	ROM_LOAD("95001016.snd",	0x00000, 0x20000, BAD_DUMP CRC(cf097d41) SHA1(6712f93896483360256d8baffc05977c8e532ef1))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("quinp233",		0x00000, 0x20000, CRC(3d4ebecf) SHA1(b339cf16797ccf7a1ec20fcebf52b6edad9a1047))
 ROM_END
 
 // ROM definition Dutch Quintoon ///////////////////////////////////////////
 
 ROM_START( qntoond )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95750243.bin", 0x00000, 0x10000, CRC(36a8dcd1) SHA1(ab21301312fbb6609f850e1cf6bcda5a2b7f66f5))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("95770024.vid", 0x00000, 0x20000, CRC(5bc7ac55) SHA1(b54e9684f750b73c357d41b88ca8c527258e2a10))
 
-	ROM_REGION( 0x20000, "upd", 0 )
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 )
 	ROM_LOAD("95001016.snd", 0x00000, 0x20000, CRC(cf097d41) SHA1(6712f93896483360256d8baffc05977c8e532ef1))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("95770025.chr", 0x00000, 0x20000, CRC(f59748ea) SHA1(f0f7f914fdf72db8eb60717b95e7d027c0081339))
 ROM_END
 
 // ROM definition Dutch Quintoon alternate set /////////////////////////////
 
 ROM_START( qntoondo )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95750136.bin", 0x00000, 0x10000, CRC(839ea01d) SHA1(d7f77dbaea4e87c3d782408eb50d10f44b6df5e2))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("95770024.vid", 0x00000, 0x20000, CRC(5bc7ac55) SHA1(b54e9684f750b73c357d41b88ca8c527258e2a10))
 
-	ROM_REGION( 0x20000, "upd", 0 )
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 )
 	ROM_LOAD("95001016.snd", 0x00000, 0x20000, CRC(cf097d41) SHA1(6712f93896483360256d8baffc05977c8e532ef1))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("95770025.chr", 0x00000, 0x20000, CRC(f59748ea) SHA1(f0f7f914fdf72db8eb60717b95e7d027c0081339))
 ROM_END
 
 // ROM definition dutch golden crown //////////////////////////////////////
 
 ROM_START( gldncrwn )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95752011.bin", 0x00000, 0x10000, CRC(54f7cca0) SHA1(835727d88113700a38060f880b4dfba2ded41487))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("95770117.vid", 0x00000, 0x20000, CRC(598ba7cb) SHA1(ab518d7df24b0b453ec3fcddfc4db63e0391fde7))
 
-	ROM_REGION( 0x20000, "upd", 0 )
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 )
 	ROM_LOAD("95001039.snd", 0x00000, 0x20000, CRC(6af26157) SHA1(9b3a85f5dd760c4430e38e2844928b74aadc7e75))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("95770118.ch1", 0x00000, 0x20000, CRC(9c9ac946) SHA1(9a571e7d00f6654242aface032c2fb186ef44aba))
 	ROM_LOAD("95770119.ch2", 0x20000, 0x20000, CRC(9e0fdb2e) SHA1(05e8257285b0009df4fcc73e93490876358a8be8))
 
-	ROM_REGION( 0x10, "proms", 0 )
+	ROM_REGION( 0x10, REGION_PROMS, ROMREGION_DISPOSE )
 	ROM_LOAD("gcrpal.bin", 0, 8 , CRC(4edd5a1d) SHA1(d6fe38377d5f2291d33ee8ed808548871e63c4d7))
 ROM_END
 
 // ROM definition Dutch Paradice //////////////////////////////////////////
 
 ROM_START( paradice )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95750615.bin", 0x00000, 0x10000, CRC(f51192e5) SHA1(a1290e32bba698006e83fd8d6075202586232929))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("95770084.vid", 0x00000, 0x20000, CRC(8f27bd34) SHA1(fccf7283b5c952b74258ee6e5138c1ca89384e24))
 
-	ROM_REGION( 0x20000, "upd", 0 )
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 )
 	ROM_LOAD("95001037.snd", 0x00000, 0x20000, CRC(82f74276) SHA1(c51c3caeb7bf514ec7a1b452c8effc4c79186062))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("95770085.ch1", 0x00000, 0x20000, CRC(4d1fb82f) SHA1(054f683d1d7c884911bd2d0f85aab4c59ddf9930))
 	ROM_LOAD("95770086.ch2", 0x20000, 0x20000, CRC(7b566e11) SHA1(f34c82ad75a0f88204ac4ae83a00801215c46ca9))
 
-	ROM_REGION( 0x10, "proms", 0 )
+	ROM_REGION( 0x10, REGION_PROMS, ROMREGION_DISPOSE )
 	ROM_LOAD( "pdcepal.bin", 0, 8 , CRC(64020c97) SHA1(9371841e2df950c1f2e5b5a4b52621beb6f60945))
 ROM_END
 
 // ROM definition Dutch Pokio /////////////////////////////////////////////
 
 ROM_START( pokio )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95750278.bin", 0x00000, 0x10000, CRC(5124b24d) SHA1(9bc63891a8e9283c2baa64c264a5d6d1625d44b2))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("95770044.vid", 0x00000, 0x20000, CRC(46d7a6d8) SHA1(01f58e735621661b57c61491b3769ae99e92476a))
 
-	ROM_REGION( 0x20000, "upd", 0 )
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 )
 	ROM_LOAD("95001016.snd", 0x00000, 0x20000, CRC(98aaff76) SHA1(4a59cf83daf018d93f1ff7805e06309d2f3d7252))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("95770045.chr", 0x00000, 0x20000, CRC(dd30da90) SHA1(b4f5a229d88613c0c7d43adf3f325c619abe38a3))
 
-	ROM_REGION( 0x10, "proms", 0 )
+	ROM_REGION( 0x10, REGION_PROMS, ROMREGION_DISPOSE )
 	ROM_LOAD("pokiopal.bin", 0, 8 , CRC(53535184) SHA1(c5c98085e39ca3671dca72c21a8466d7d70cd341))
 ROM_END
 
 // ROM definition pyramid prototype  //////////////////////////////////////
 
 ROM_START( pyramid )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95750898.bin", 0x00000, 0x10000,  CRC(3b0df16c) SHA1(9af599fe604f86c72986aa1610d74837852e023f))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("95770108.vid", 0x00000, 0x20000,  CRC(216ff683) SHA1(227764771600ce88c5f36bed9878e6bb9988ae8f))
 
-	ROM_REGION( 0x20000, "upd", 0 )
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 )
 	ROM_LOAD("95001038.snd", 0x00000, 0x20000, CRC(f885c42e) SHA1(4d79fc5ae4c58247740d78d81302bfbb43331c43))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("95770106.ch1", 0x00000, 0x20000, CRC(a83c27ae) SHA1(f61ca3cdf19a933bae18c1b32a5fb0a2204dde78))
 	ROM_LOAD("95770107.ch2", 0x20000, 0x20000, CRC(52e59f64) SHA1(ea4828c2cfb72cd77c92c60560b4d5ee424f7dca))
 
-	ROM_REGION( 0x10, "proms", 0 )
+	ROM_REGION( 0x10, REGION_PROMS, ROMREGION_DISPOSE )
 	ROM_LOAD("pyrmdpal.bin", 0, 8 , CRC(1c7c37bb) SHA1(fe0276603fee8f58e4318f91645260368212b78b))
 ROM_END
 
 // ROM definition Dutch slots /////////////////////////////////////////////
 
 ROM_START( slotsnl )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95750368.bin", 0x00000, 0x10000, CRC(3a43048c) SHA1(13728e05b334cba90ea9cc51ea00c4384baa8614))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("video.vid",	 0x00000, 0x20000, CRC(cc760208) SHA1(cc01b1e31335b26f2d0f3470d8624476b153655f))
 
-	ROM_REGION( 0x20000, "upd", 0 )
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 )
 	ROM_LOAD("95001029.snd", 0x00000, 0x20000, CRC(7749c724) SHA1(a87cce0c99e392f501bba44b3936a7059d682c9c))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("charset.chr",	 0x00000, 0x20000,  CRC(ef4300b6) SHA1(a1f765f38c2f146651fc685ea6195af72465f559))
 
-	ROM_REGION( 0x10, "proms", 0 )
+	ROM_REGION( 0x10, REGION_PROMS, ROMREGION_DISPOSE )
 	ROM_LOAD( "slotspal.bin", 0, 8 , CRC(ee5421f0) SHA1(21bdcbf11dda8b1a93c49ae1c706954bba53c917))
 ROM_END
 
 // ROM definition Belgian Slots (Token pay per round) Payslide ////////////
 
 ROM_START( sltblgtk )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95750943.bin", 0x00000, 0x10000, CRC(c9fb8153) SHA1(7c1d0660c15f05b1e0784d8322c62981fe8dc4c9))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("adder121.bin", 0x00000, 0x20000, CRC(cedbbf28) SHA1(559ae341b55462feea771127394a54fc65266818))
 
-	ROM_REGION( 0x20000, "upd", 0 )
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 )
 	ROM_LOAD("sound029.bin", 0x00000, 0x20000, CRC(7749c724) SHA1(a87cce0c99e392f501bba44b3936a7059d682c9c))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("chr122.bin",	 0x00000, 0x20000, CRC(a1e3bdf4) SHA1(f0cabe08dee028e2014cbf0fc3fe0806cdfa60c6))
 
-	ROM_REGION( 0x10, "proms", 0 )
+	ROM_REGION( 0x10, REGION_PROMS, ROMREGION_DISPOSE )
 	ROM_LOAD("stsbtpal.bin", 0, 8 , CRC(20e13635) SHA1(5aa7e7cac8c00ebc193d63d0c6795904f42c70fa))
 ROM_END
 
 // ROM definition Belgian Slots (Cash Payout) /////////////////////////////
 
 ROM_START( sltblgp1 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95752008.bin", 0x00000, 0x10000, CRC(3167d3b9) SHA1(a28563f65d55c4d47f3e7fdb41e050d8a733b9bd))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("adder142.bin", 0x00000, 0x20000, CRC(a6f6356b) SHA1(b3d3063155ee3ea888273081f844279b6e33f7d9))
 
-	ROM_REGION( 0x20000, "upd", 0 )
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 )
 	ROM_LOAD("sound033.bin", 0x00000, 0x20000, CRC(bb1dfa55) SHA1(442454fccfe03e6f4c3353551cb7459e184a099d))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("chr143.bin",	 0x00000, 0x20000, CRC(a40e91e2) SHA1(87dc76963ea961fcfbe4f3e25df9162348d39d79))
 
-	ROM_REGION( 0x10, "proms", 0 )
+	ROM_REGION( 0x10, REGION_PROMS, ROMREGION_DISPOSE )
 	ROM_LOAD("stsbcpal.bin", 0, 8 , CRC(c63bcab6) SHA1(238841165d5b3241b0bcc5c1792e9c0be1fc0177))
 ROM_END
 
 // ROM definition Belgian Slots (Cash Payout) /////////////////////////////
 
 ROM_START( sltblgpo )
-	ROM_REGION( 0x12000, "maincpu", 0 )
+	ROM_REGION( 0x12000, REGION_CPU1, 0 )
 	ROM_LOAD("95770938.bin", 0x00000, 0x10000, CRC(7e802634) SHA1(fecf86e632546649d5e647c42a248b39fc2cf982))
 
-	ROM_REGION( 0x20000, "adder2", 0 )
+	ROM_REGION( 0x20000, REGION_CPU2, 0 )
 	ROM_LOAD("95770120.chr", 0x00000, 0x20000, CRC(ad505138) SHA1(67ccd8dc30e76283247ab5a62b22337ebaff74cd))
 
-	ROM_REGION( 0x20000, "upd", 0 )
+	ROM_REGION( 0x20000, REGION_SOUND1, 0 )
 	ROM_LOAD("sound033.bin", 0x00000, 0x20000, CRC(bb1dfa55) SHA1(442454fccfe03e6f4c3353551cb7459e184a099d))
 
-	ROM_REGION( 0x40000, "gfx1", ROMREGION_ERASEFF )
+	ROM_REGION( 0x40000, REGION_GFX1, ROMREGION_DISPOSE | ROMREGION_ERASEFF )
 	ROM_LOAD("95770110.add", 0x00000, 0x20000, CRC(64b03284) SHA1(4b1c17b75e449c9762bb949d7cde0694a3aaabeb))
 
-	ROM_REGION( 0x10, "proms", 0 )
+	ROM_REGION( 0x10, REGION_PROMS, ROMREGION_DISPOSE )
 	ROM_LOAD("stsbcpal.bin", 0, 8 , CRC(c63bcab6) SHA1(238841165d5b3241b0bcc5c1792e9c0be1fc0177))
 ROM_END
 
@@ -2616,1824 +2624,3 @@ GAMEL( 1996, sltblgtk, 0,		  scorpion2_vid, sltblgtk,  sltsbelg,   0,       "BFM
 GAMEL( 1996, sltblgpo, 0, 		  scorpion2_vid, sltblgpo,  sltsbelg,   0,       "BFM/ELAM", "Slots (Belgian Cash, Game Card 95-750-938)",	GAME_SUPPORTS_SAVE,layout_sltblgpo )
 GAMEL( 1996, sltblgp1, sltblgpo,  scorpion2_vid, sltblgpo,  sltsbelg,   0,       "BFM/ELAM", "Slots (Belgian Cash, Game Card 95-752-008)",	GAME_SUPPORTS_SAVE,layout_sltblgpo )
 GAMEL( 1997, gldncrwn, 0,		  scorpion2_vid, gldncrwn,  gldncrwn,   0,       "BFM/ELAM", "Golden Crown (Dutch, Game Card 95-752-011)",	GAME_SUPPORTS_SAVE,layout_gldncrwn )
-
-/**************************************************************************
-
-    Mechanical Scorpion 2 Games
-        AGEMAME driver
-
-***************************************************************************
-
-  30-12-2006: J Wallace: Fixed init routines.
-  07-03-2006: El Condor: Recoded to more accurately represent the hardware
-              setup.
-  18-01-2006: Cleaned up for MAME inclusion
-  19-08-2005: Re-Animator
-
-***************************************************************************/
-
-/* fruit machines only */
-#include "video/bfm_dm01.h"
-#include "awpdmd.lh"
-#include "drwho.lh"
-#include "awpvid14.lh"
-#include "awpvid16.lh"
-
-/* Reels 1 and 2 */
-static WRITE8_HANDLER( reel12_w )
-{
-	reel12_latch = data;
-
-	if ( stepper_update(0, data   ) ) reel_changed |= 0x01;
-	if ( stepper_update(1, data>>4) ) reel_changed |= 0x02;
-
-	if ( stepper_optic_state(0) ) optic_pattern |=  0x01;
-	else                          optic_pattern &= ~0x01;
-	if ( stepper_optic_state(1) ) optic_pattern |=  0x02;
-	else                          optic_pattern &= ~0x02;
-
-	awp_draw_reel(0);
-	awp_draw_reel(1);
-}
-
-
-/* VFD Status */
-static READ8_HANDLER( vfd_status_r )
-{
-	/* b7 = NEC busy */
-	/* b6 = alpha busy (also matrix board) */
-	/* b5 - b0 = reel optics */
-
-	int result = optic_pattern;
-
-	if ( !upd7759_busy_r(devtag_get_device(space->machine, "upd")) ) result |= 0x80;
-
-	return result;
-}
-
-/* VFD Status and data */
-static READ8_HANDLER( vfd_status_dm01_r )
-{
-	/* b7 = NEC busy */
-	/* b6 = alpha busy (also matrix board) */
-	/* b5 - b0 = reel optics */
-
-	int result = optic_pattern;
-
-	if ( !upd7759_busy_r(devtag_get_device(space->machine, "upd")) ) result |= 0x80;
-
-	if ( BFM_dm01_busy() ) result |= 0x40;
-
-	return result;
-}
-
-
-static WRITE8_HANDLER( vfd1_data_dm01_w )
-{
-	vfd1_latch = data;
-	BFM_dm01_writedata(space->machine,data);
-}
-
-
-static READ8_HANDLER( direct_input_r )
-{
-	return 0;
-}
-
-
-#ifdef UNUSED_FUNCTION
-/* Scorpion 3 expansion */
-static READ8_HANDLER( sc3_expansion_r )
-{
-    int result = 0;
-
-    switch ( offset )
-    {
-        case 0: result = 0;
-        break;
-        case 1: result = input_port_read_indexed(machine,0);  /* coin input */
-    }
-
-    return result;
-}
-
-
-static WRITE8_HANDLER( sc3_expansion_w )
-{
-    switch ( offset )
-    {
-	    case 0:
-    	break;
-	    case 1:
-    	break;
-    }
-}
-#endif
-
-
-/* machine init (called only once) */
-static MACHINE_RESET( awp_init )
-{
-	on_scorpion2_reset(machine);
-	BFM_BD1_init(0);
-	BFM_BD1_init(1);
-}
-
-
-static MACHINE_RESET( dm01_init )
-{
-	on_scorpion2_reset(machine);
-	BFM_dm01_reset();
-}
-
-
-static ADDRESS_MAP_START( sc2_memmap, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x1FFF) AM_READWRITE(ram_r, ram_w) AM_BASE(&nvram) AM_SIZE(&nvram_size)
-	AM_RANGE(0x2000, 0x2000) AM_READ(vfd_status_r)
-	AM_RANGE(0x2000, 0x20FF) AM_WRITE(reel12_w)
-	AM_RANGE(0x2100, 0x21FF) AM_WRITE(reel34_w)
-	AM_RANGE(0x2200, 0x22FF) AM_WRITE(reel56_w)
-
-	AM_RANGE(0x2300, 0x230B) AM_READ(mux_input_r)
-	AM_RANGE(0x2300, 0x231F) AM_WRITE(mux_output_w)
-	AM_RANGE(0x2320, 0x2323) AM_WRITE(dimas_w)				/* ?unknown dim related */
-
-	AM_RANGE(0x2324, 0x2324) AM_READWRITE(expansion_latch_r, expansion_latch_w)
-	AM_RANGE(0x2325, 0x2327) AM_WRITE(unknown_w)
-	AM_RANGE(0x2328, 0x2328) AM_WRITE(muxena_w)
-	AM_RANGE(0x2329, 0x2329) AM_READWRITE(timerirqclr_r, timerirq_w)
-	AM_RANGE(0x232A, 0x232D) AM_WRITE(unknown_w)
-	AM_RANGE(0x232E, 0x232E) AM_READ(irqstatus_r)
-	AM_RANGE(0x232F, 0x232F) AM_WRITE(coininhib_w)
-	AM_RANGE(0x2330, 0x2330) AM_WRITE(payout_latch_w)
-	AM_RANGE(0x2331, 0x2331) AM_WRITE(payout_triac_w)
-	AM_RANGE(0x2332, 0x2332) AM_WRITE(watchdog_w)
-	AM_RANGE(0x2333, 0x2333) AM_WRITE(mmtr_w)
-	AM_RANGE(0x2334, 0x2335) AM_WRITE(unknown_w)
-	AM_RANGE(0x2336, 0x2336) AM_WRITE(dimcnt_w)
-	AM_RANGE(0x2337, 0x2337) AM_WRITE(volume_override_w)
-	AM_RANGE(0x2338, 0x2338) AM_WRITE(payout_select_w)
-	AM_RANGE(0x2339, 0x2339) AM_WRITE(unknown_w)
-	AM_RANGE(0x2400, 0x2400) AM_READWRITE(uart1stat_r, uart1ctrl_w)	/* mc6850 compatible uart */
-	AM_RANGE(0x2500, 0x2500) AM_READWRITE(uart1data_r, uart1data_w)
-	AM_RANGE(0x2600, 0x2600) AM_READWRITE(uart2stat_r, uart2ctrl_w)	/* mc6850 compatible uart */
-	AM_RANGE(0x2700, 0x2700) AM_READWRITE(uart2data_r, uart2data_w)
-	AM_RANGE(0x2800, 0x2800) AM_WRITE(vfd1_data_w)					/* vfd1 data */
-	AM_RANGE(0x2900, 0x2900) AM_WRITE(vfd_reset_w)					/* vfd1+vfd2 reset line */
-
-	AM_RANGE(0x2A00, 0x2AFF) AM_DEVWRITE("upd", nec_latch_w)
-	AM_RANGE(0x2B00, 0x2BFF) AM_DEVWRITE("upd", nec_reset_w)
-	AM_RANGE(0x2C00, 0x2C00) AM_WRITE(unlock_w)						/* custom chip unlock */
-	AM_RANGE(0x2D00, 0x2D01) AM_DEVWRITE("ym", ym2413_w)
-	AM_RANGE(0x2E00, 0x2E00) AM_WRITE(bankswitch_w)					/* write bank (rom page select for 0x6000 - 0x7fff ) */
-	AM_RANGE(0x2F00, 0x2F00) AM_WRITE(vfd2_data_w)					/* vfd2 data */
-
-	AM_RANGE(0x3FFF, 0x3FFF) AM_READ( coin_input_r)
-	AM_RANGE(0x4000, 0x5FFF) AM_ROM									/* 8k  fixed ROM */
-	AM_RANGE(0x6000, 0x7FFF) AM_ROMBANK(1)							/* 8k  paged ROM (4 pages) */
-	AM_RANGE(0x8000, 0xFFFF) AM_ROM									/* 32k ROM */
-ADDRESS_MAP_END
-
-
-/* memory map for scorpion3 board */
-static ADDRESS_MAP_START( sc3_memmap, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x1FFF) AM_READWRITE(ram_r, ram_w) AM_BASE(&nvram) AM_SIZE(&nvram_size)
-	AM_RANGE(0x2000, 0x2000) AM_READ(vfd_status_r)
-	AM_RANGE(0x2000, 0x20FF) AM_WRITE(reel12_w)
-	AM_RANGE(0x2100, 0x21FF) AM_WRITE(reel34_w)
-	AM_RANGE(0x2200, 0x22FF) AM_WRITE(reel56_w)
-
-	AM_RANGE(0x2300, 0x230B) AM_READ(mux_input_r)
-	AM_RANGE(0x2300, 0x231F) AM_WRITE(mux_output_w)
-	AM_RANGE(0x2320, 0x2323) AM_WRITE(dimas_w)
-
-	AM_RANGE(0x2324, 0x2324) AM_READWRITE(expansion_latch_r, expansion_latch_w)
-	AM_RANGE(0x2325, 0x2327) AM_WRITE(unknown_w)
-	AM_RANGE(0x2328, 0x2328) AM_WRITE(muxena_w)
-	AM_RANGE(0x2329, 0x2329) AM_READWRITE(timerirqclr_r, timerirq_w)
-	AM_RANGE(0x232A, 0x232D) AM_WRITE(unknown_w)
-	AM_RANGE(0x232E, 0x232E) AM_READ(irqstatus_r)
-	AM_RANGE(0x232F, 0x232F) AM_WRITE(coininhib_w)
-	AM_RANGE(0x2330, 0x2330) AM_WRITE(payout_latch_w)
-	AM_RANGE(0x2331, 0x2331) AM_WRITE(payout_triac_w)
-	AM_RANGE(0x2332, 0x2332) AM_WRITE(watchdog_w)
-	AM_RANGE(0x2333, 0x2333) AM_WRITE(mmtr_w)
-	AM_RANGE(0x2334, 0x2335) AM_WRITE(unknown_w)
-	AM_RANGE(0x2336, 0x2336) AM_WRITE(dimcnt_w)
-	AM_RANGE(0x2337, 0x2337) AM_WRITE(volume_override_w)
-	AM_RANGE(0x2338, 0x2338) AM_WRITE(payout_select_w)
-	AM_RANGE(0x2339, 0x2339) AM_WRITE(unknown_w)
-	AM_RANGE(0x2400, 0x2400) AM_READWRITE(uart1stat_r, uart1ctrl_w)
-	AM_RANGE(0x2500, 0x2500) AM_READWRITE(uart1data_r, uart1data_w)
-	AM_RANGE(0x2600, 0x2600) AM_READWRITE(uart2stat_r, uart2ctrl_w)
-	AM_RANGE(0x2700, 0x2700) AM_READWRITE(uart2data_r, uart2data_w)
-	AM_RANGE(0x2800, 0x2800) AM_WRITE(vfd1_data_w)
-	AM_RANGE(0x2900, 0x2900) AM_WRITE(vfd_reset_w)
-
-	AM_RANGE(0x2A00, 0x2AFF) AM_DEVWRITE("upd", nec_latch_w)
-	AM_RANGE(0x2B00, 0x2BFF) AM_DEVWRITE("upd", nec_reset_w)
-	AM_RANGE(0x2C00, 0x2C00) AM_WRITE(unlock_w)
-	AM_RANGE(0x2D00, 0x2D01) AM_DEVWRITE("ym", ym2413_w)
-	AM_RANGE(0x2E00, 0x2E00) AM_WRITE(bankswitch_w)
-	AM_RANGE(0x2F00, 0x2F00) AM_WRITE(vfd2_data_w)
-	AM_RANGE(0x3FFF, 0x3FFF) AM_READ( coin_input_r)
-	AM_RANGE(0x4000, 0x5FFF) AM_ROM
-//  AM_RANGE(0x4000, 0xFFFF) AM_WRITE(unknown_w)
-	AM_RANGE(0x6000, 0x7FFF) AM_ROMBANK(1)
-	AM_RANGE(0x8000, 0xFFFF) AM_ROM
-ADDRESS_MAP_END
-
-
-/* memory map for scorpion2 board + dm01 dot matrix board */
-static ADDRESS_MAP_START( memmap_sc2_dm01, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x1FFF) AM_READWRITE(ram_r, ram_w) AM_BASE(&nvram) AM_SIZE(&nvram_size)
-	AM_RANGE(0x2000, 0x2000) AM_READ(vfd_status_dm01_r)
-	AM_RANGE(0x2000, 0x20FF) AM_WRITE(reel12_w)
-	AM_RANGE(0x2100, 0x21FF) AM_WRITE(reel34_w)
-	AM_RANGE(0x2200, 0x22FF) AM_WRITE(reel56_w)
-
-	AM_RANGE(0x2300, 0x230B) AM_READ(mux_input_r)
-	AM_RANGE(0x2300, 0x231F) AM_WRITE(mux_output_w)
-	AM_RANGE(0x2320, 0x2323) AM_WRITE(dimas_w)
-
-	AM_RANGE(0x2324, 0x2324) AM_READWRITE(expansion_latch_r, expansion_latch_w)
-	AM_RANGE(0x2325, 0x2327) AM_WRITE(unknown_w)
-	AM_RANGE(0x2328, 0x2328) AM_WRITE(muxena_w)
-	AM_RANGE(0x2329, 0x2329) AM_READWRITE(timerirqclr_r, timerirq_w)
-	AM_RANGE(0x232A, 0x232D) AM_WRITE(unknown_w)
-	AM_RANGE(0x232E, 0x232E) AM_READ(irqstatus_r)
-	AM_RANGE(0x232F, 0x232F) AM_WRITE(coininhib_w)
-	AM_RANGE(0x2330, 0x2330) AM_WRITE(payout_latch_w)
-	AM_RANGE(0x2331, 0x2331) AM_WRITE(payout_triac_w)
-	AM_RANGE(0x2332, 0x2332) AM_WRITE(watchdog_w)
-	AM_RANGE(0x2333, 0x2333) AM_WRITE(mmtr_w)
-	AM_RANGE(0x2334, 0x2335) AM_WRITE(unknown_w)
-	AM_RANGE(0x2336, 0x2336) AM_WRITE(dimcnt_w)
-	AM_RANGE(0x2337, 0x2337) AM_WRITE(volume_override_w)
-	AM_RANGE(0x2338, 0x2338) AM_WRITE(payout_select_w)
-	AM_RANGE(0x2339, 0x2339) AM_WRITE(unknown_w)
-	AM_RANGE(0x2400, 0x2400) AM_READWRITE(uart1stat_r, uart1ctrl_w)
-	AM_RANGE(0x2500, 0x2500) AM_READWRITE(uart1data_r, uart1data_w)
-	AM_RANGE(0x2600, 0x2600) AM_READWRITE(uart2stat_r, uart2ctrl_w)
-	AM_RANGE(0x2700, 0x2700) AM_READWRITE(uart2data_r, uart2data_w)
-	AM_RANGE(0x2800, 0x2800) AM_WRITE(vfd1_data_dm01_w)
-	AM_RANGE(0x2900, 0x2900) AM_WRITE(vfd_reset_w)
-
-	AM_RANGE(0x2A00, 0x2AFF) AM_DEVWRITE("upd", nec_latch_w)
-	AM_RANGE(0x2B00, 0x2BFF) AM_DEVWRITE("upd", nec_reset_w)
-	AM_RANGE(0x2C00, 0x2C00) AM_WRITE(unlock_w)
-	AM_RANGE(0x2D00, 0x2D01) AM_DEVWRITE("ym", ym2413_w)
-	AM_RANGE(0x2E00, 0x2E00) AM_WRITE(bankswitch_w)
-	AM_RANGE(0x2F00, 0x2F00) AM_WRITE(vfd2_data_w)
-	AM_RANGE(0x3FFE, 0x3FFE) AM_READ( direct_input_r)
-	AM_RANGE(0x3FFF, 0x3FFF) AM_READ( coin_input_r)
-	AM_RANGE(0x4000, 0x5FFF) AM_ROM
-//  AM_RANGE(0x4000, 0xFFFF) AM_WRITE(unknown_w)
-	AM_RANGE(0x6000, 0x7FFF) AM_ROMBANK(1)
-	AM_RANGE(0x8000, 0xFFFF) AM_ROM
-ADDRESS_MAP_END
-
-
-static INPUT_PORTS_START( scorpion2 )
-	PORT_START("COINS")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_COIN5 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_COIN6 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_COIN7 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_COIN8 ) PORT_IMPULSE(3)
-
-	PORT_START("STROBE0")
-	PORT_BIT( 0xFF, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON1) PORT_NAME("I10")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON2) PORT_NAME("I11")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON3) PORT_NAME("I12")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON4) PORT_NAME("I13")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON5) PORT_NAME("I14")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE2")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON6 ) PORT_NAME("I20")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON7 ) PORT_NAME("I21")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON8 ) PORT_NAME("I22")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON9 ) PORT_NAME("I23")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON10) PORT_NAME("I24")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED  )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED  )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED  )
-
-	PORT_START("STROBE3")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER )	PORT_NAME("I30")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER )	PORT_NAME("I31")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER )	PORT_NAME("I32")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER )	PORT_NAME("I33")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_OTHER )	PORT_NAME("I34")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE4")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_INTERLOCK)	PORT_NAME("Cashbox Door") PORT_CODE(KEYCODE_Q) PORT_TOGGLE
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_INTERLOCK)	PORT_NAME("Front Door") PORT_CODE(KEYCODE_W) PORT_TOGGLE
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER )		PORT_NAME("Refill Key") PORT_CODE(KEYCODE_R) PORT_TOGGLE
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER )		PORT_NAME("I43")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_OTHER )		PORT_NAME("I44")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE5")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I50")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I51")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I52")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I53")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I54")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE6")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I60")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I61")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I62")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I63")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I64")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE7")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I70")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I71")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I72")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I73")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I74")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE8")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I80")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I81")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I82")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I83")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME("I84")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE9")
-	PORT_SERVICE_NO_TOGGLE(0x01,IP_ACTIVE_HIGH)
-	PORT_DIPNAME( 0x02, 0x00, "DIL02" ) PORT_DIPLOCATION("DIL:02")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL03" ) PORT_DIPLOCATION("DIL:03")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL04" ) PORT_DIPLOCATION("DIL:04")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL05" ) PORT_DIPLOCATION("DIL:05")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE10")
-	PORT_DIPNAME( 0x01, 0x00, "DIL06" ) PORT_DIPLOCATION("DIL:06")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL07" ) PORT_DIPLOCATION("DIL:07")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL08" ) PORT_DIPLOCATION("DIL:08")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL10" ) PORT_DIPLOCATION("DIL:10")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL11" ) PORT_DIPLOCATION("DIL:11")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE11")
-	PORT_DIPNAME( 0x01, 0x00, "DIL12" ) PORT_DIPLOCATION("DIL:12")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL13" ) PORT_DIPLOCATION("DIL:13")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL14" ) PORT_DIPLOCATION("DIL:14")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL15" ) PORT_DIPLOCATION("DIL:15")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL16" ) PORT_DIPLOCATION("DIL:16")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-INPUT_PORTS_END
-
-static INPUT_PORTS_START( bbrkfst )
-	PORT_START("COINS")
-    PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(3) PORT_NAME("10p")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_IMPULSE(3) PORT_NAME("20p")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_IMPULSE(3) PORT_NAME("50p")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_IMPULSE(3) PORT_NAME("GBP 1.00")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_COIN5 ) PORT_IMPULSE(3) PORT_NAME("Token")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE0")
-	PORT_BIT( 0xFF, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON1) PORT_NAME("Cancel")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON2) PORT_NAME("Hold 1")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON3) PORT_NAME("Hold 2/Hi")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON4) PORT_NAME("Hold 3/Lo")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON5) PORT_NAME("Stop/Collect")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE2")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON6 ) PORT_NAME("Exchange")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_START1  )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON7 ) PORT_NAME("Take Big Breakfast")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON8 ) PORT_NAME("Take Feature")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED  )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED  )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED  )
-
-	PORT_START("STROBE3")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE4")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_INTERLOCK)	PORT_NAME("Cashbox Door") PORT_CODE(KEYCODE_Q) PORT_TOGGLE
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_INTERLOCK)	PORT_NAME("Front Door") PORT_CODE(KEYCODE_W) PORT_TOGGLE
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER )		PORT_NAME("Refill Key") PORT_CODE(KEYCODE_R) PORT_TOGGLE
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE5")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE6")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE7")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE8")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE9")
-	PORT_SERVICE_NO_TOGGLE(0x01,IP_ACTIVE_HIGH)
-	PORT_DIPNAME( 0x02, 0x00, "DIL02" ) PORT_DIPLOCATION("DIL:02")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL03" ) PORT_DIPLOCATION("DIL:03")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL04" ) PORT_DIPLOCATION("DIL:04")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL05" ) PORT_DIPLOCATION("DIL:05")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE10")
-	PORT_DIPNAME( 0x01, 0x00, "DIL06" ) PORT_DIPLOCATION("DIL:06")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL07" ) PORT_DIPLOCATION("DIL:07")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL08" ) PORT_DIPLOCATION("DIL:08")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL10" ) PORT_DIPLOCATION("DIL:10")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL11" ) PORT_DIPLOCATION("DIL:11")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE11")
-	PORT_DIPNAME( 0x01, 0x00, "DIL12" ) PORT_DIPLOCATION("DIL:12")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL13" ) PORT_DIPLOCATION("DIL:13")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL14" ) PORT_DIPLOCATION("DIL:14")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL15" ) PORT_DIPLOCATION("DIL:15")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL16" ) PORT_DIPLOCATION("DIL:16")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-INPUT_PORTS_END
-
-static INPUT_PORTS_START( drwho )
-	PORT_START("COINS")
-    PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(3) PORT_NAME("10p")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_IMPULSE(3) PORT_NAME("20p")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_IMPULSE(3) PORT_NAME("50p")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_IMPULSE(3) PORT_NAME("GBP 1.00")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_COIN5 ) PORT_IMPULSE(3) PORT_NAME("Token")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE0")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON1) PORT_NAME("Cancel")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON2) PORT_NAME("Hold 1")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON3) PORT_NAME("Hold 2/Hi")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON4) PORT_NAME("Hold 3/Lo")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON5) PORT_NAME("Stop/Collect")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE2")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON6) PORT_NAME("Exchange")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START1 )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE3")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_INTERLOCK)PORT_NAME("Cashbox Door") PORT_CODE(KEYCODE_Q) PORT_TOGGLE
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_INTERLOCK)PORT_NAME("Front Door") PORT_CODE(KEYCODE_W) PORT_TOGGLE
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER  )  PORT_NAME("Refill Key") PORT_CODE(KEYCODE_R) PORT_TOGGLE
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE4")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_SPECIAL )/*Tube status Low switch for 1 Pound*/
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_SPECIAL )/*Tube status Low switch for 20p*/
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SPECIAL )/*Tube status Low switch for Token Front*/
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SPECIAL )/*Tube status Low switch for Token Rear*/
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE5")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE6")
-	PORT_DIPNAME( 0x07, 0x07, "PERCENTAGE KEY" ) PORT_DIPLOCATION("STROBE6:01,02,03")/*Certain combinations give different percentages*/
-	PORT_DIPSETTING(    0x00, "No key") /*Some day, I'll work all these values out.*/
-	PORT_DIPSETTING(    0x01, "Key 1" )
-	PORT_DIPSETTING(    0x02, "Key 2" )
-	PORT_DIPSETTING(    0x03, "Key 3" )
-	PORT_DIPSETTING(    0x04, "Key 4" )
-	PORT_DIPSETTING(    0x05, "Key 5" )
-	PORT_DIPSETTING(    0x06, "Key 6" )
-	PORT_DIPSETTING(    0x07, "Key 7" )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE7")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_SPECIAL )/*Tube status High switch for 1 Pound*/
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_SPECIAL )/*Tube status High switch for 20p*/
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_SPECIAL )/*Tube status High switch for Token Front*/
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SPECIAL )/*Tube status High switch for Token Rear*/
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE8")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE9")
-	PORT_SERVICE_NO_TOGGLE(0x01,IP_ACTIVE_HIGH)
-	PORT_DIPNAME( 0x02, 0x00, "DIL02" ) PORT_DIPLOCATION("DIL:02")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL03" ) PORT_DIPLOCATION("DIL:03")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL04" ) PORT_DIPLOCATION("DIL:04")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL05" ) PORT_DIPLOCATION("DIL:05")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE10")
-	PORT_DIPNAME( 0x01, 0x00, "DIL06" ) PORT_DIPLOCATION("DIL:06")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL07" ) PORT_DIPLOCATION("DIL:07")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL08" ) PORT_DIPLOCATION("DIL:08")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL10" ) PORT_DIPLOCATION("DIL:10")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL11" ) PORT_DIPLOCATION("DIL:11")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE11")
-	PORT_DIPNAME( 0x01, 0x00, "DIL12" ) PORT_DIPLOCATION("DIL:12")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL13" ) PORT_DIPLOCATION("DIL:13")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL14" ) PORT_DIPLOCATION("DIL:14")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL15" ) PORT_DIPLOCATION("DIL:15")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL16" ) PORT_DIPLOCATION("DIL:16")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-INPUT_PORTS_END
-
-
-static INPUT_PORTS_START( cpeno1 )
-	PORT_START("COINS")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_COIN5 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_COIN6 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_COIN7 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_COIN8 ) PORT_IMPULSE(3)
-
-	PORT_START("STROBE0")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON1) PORT_NAME("Hold 1")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON2) PORT_NAME("Hold 1")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON3) PORT_NAME("Hold 2/Hi")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON4) PORT_NAME("Hold 3/Lo")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON5) PORT_NAME("Cancel/Collect")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE2")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON6) PORT_NAME("Stop/Exchange")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START1 )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE3")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_INTERLOCK) PORT_NAME("Cashbox Door") PORT_CODE(KEYCODE_Q) PORT_TOGGLE
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_INTERLOCK) PORT_NAME("Front Door") PORT_CODE(KEYCODE_W) PORT_TOGGLE
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER  )   PORT_NAME("Refill Key") PORT_CODE(KEYCODE_R) PORT_TOGGLE
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE4")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE5")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE6")
-	PORT_DIPNAME( 0x07, 0x07, "PERCENTAGE KEY" ) PORT_DIPLOCATION("STROBE6:01,02,03")
-	PORT_DIPSETTING(    0x00, "No key" )
-	PORT_DIPSETTING(    0x01, "Key 1" )
-	PORT_DIPSETTING(    0x02, "Key 2" )
-	PORT_DIPSETTING(    0x03, "Key 3" )
-	PORT_DIPSETTING(    0x04, "Key 4" )
-	PORT_DIPSETTING(    0x05, "Key 5" )
-	PORT_DIPSETTING(    0x06, "Key 6" )
-	PORT_DIPSETTING(    0x07, "Key 7" )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE7")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE8")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE9")
-	PORT_SERVICE_NO_TOGGLE(0x01,IP_ACTIVE_HIGH)
-	PORT_DIPNAME( 0x02, 0x00, "DIL05" ) PORT_DIPLOCATION("DIL:02")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "Attract Hi/Lo reel" ) PORT_DIPLOCATION("DIL:03")
-	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "Acceptor type" ) PORT_DIPLOCATION("DIL:04")
-	PORT_DIPSETTING(    0x00, "Mars" )
-	PORT_DIPSETTING(    0x08, "Sentinel" )
-	PORT_DIPNAME( 0x10, 0x00, "DIL05" ) PORT_DIPLOCATION("DIL:05")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE10")
-	PORT_DIPNAME( 0x01, 0x00, "Coin play" ) PORT_DIPLOCATION("DIL:06")
-	PORT_DIPSETTING(    0x00, "Multi coin" )
-	PORT_DIPSETTING(    0x01, "Single coin" )
-	PORT_DIPNAME( 0x02, 0x00, "CashPot Freq" ) PORT_DIPLOCATION("DIL:07")
-	PORT_DIPSETTING(    0x00, DEF_STR( High) )
-	PORT_DIPSETTING(    0x02, DEF_STR( Low ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL08" ) PORT_DIPLOCATION("DIL:08")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "Coin Jam Alarm" ) PORT_DIPLOCATION("DIL:10")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL11" ) PORT_DIPLOCATION("DIL:11")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE11")
-	PORT_DIPNAME( 0x01, 0x00, "DIL12" ) PORT_DIPLOCATION("DIL:12")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL13" ) PORT_DIPLOCATION("DIL:13")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x1C, 0x00, "Percentage setting" ) PORT_DIPLOCATION("DIL:14,15,16")
-	PORT_DIPSETTING(    0x0C, "72%" )
-	PORT_DIPSETTING(    0x04, "75%" )
-	PORT_DIPSETTING(    0x00, "78%" )
-	PORT_DIPSETTING(    0x10, "81%" )
-	PORT_DIPSETTING(    0x18, "85%" )
-INPUT_PORTS_END
-
-
-static INPUT_PORTS_START( luvjub )
-	PORT_START("COINS")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_COIN5 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_COIN6 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_COIN7 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_COIN8 ) PORT_IMPULSE(3)
-
-	PORT_START("STROBE0")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON1) PORT_NAME("Cancel")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON2) PORT_NAME("Hold1")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON3) PORT_NAME("Hold2")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON4) PORT_NAME("Hold3")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON5) PORT_NAME("Stop")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE2")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON6) PORT_NAME("Take win")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START1 )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON7) PORT_NAME( "Yes!" )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON8) PORT_NAME( "No!" )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE3")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_INTERLOCK) PORT_NAME("Cashbox Door") PORT_CODE(KEYCODE_Q) PORT_TOGGLE
-	PORT_BIT( 0x02, IP_ACTIVE_LOW,  IPT_INTERLOCK) PORT_NAME("Front Door") PORT_CODE(KEYCODE_W) PORT_TOGGLE
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER  )   PORT_NAME("Refill Key") PORT_CODE(KEYCODE_R) PORT_TOGGLE
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON9)   PORT_NAME("Answer the phone")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE4")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE5")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE6")
-	PORT_DIPNAME( 0x07, 0x07, "PERCENTAGE KEY" ) PORT_DIPLOCATION("STROBE6:01,02,03")
-	PORT_DIPSETTING(    0x00, "No key" )
-	PORT_DIPSETTING(    0x01, "Key 1" )
-	PORT_DIPSETTING(    0x02, "Key 2" )
-	PORT_DIPSETTING(    0x03, "Key 3" )
-	PORT_DIPSETTING(    0x04, "Key 4" )
-	PORT_DIPSETTING(    0x05, "Key 5" )
-	PORT_DIPSETTING(    0x06, "Key 6" )
-	PORT_DIPSETTING(    0x07, "Key 7" )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE7")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE8")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE9")
-	PORT_SERVICE_NO_TOGGLE(0x01,IP_ACTIVE_HIGH)
-	PORT_DIPNAME( 0x02, 0x00, "DIL02" ) PORT_DIPLOCATION("DIL:02")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL03" ) PORT_DIPLOCATION("DIL:03")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL04" ) PORT_DIPLOCATION("DIL:04")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL05" ) PORT_DIPLOCATION("DIL:05")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE10")
-	PORT_DIPNAME( 0x01, 0x00, "DIL06" ) PORT_DIPLOCATION("DIL:06")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL07" ) PORT_DIPLOCATION("DIL:07")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL08" ) PORT_DIPLOCATION("DIL:08")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL10" ) PORT_DIPLOCATION("DIL:10")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL11" ) PORT_DIPLOCATION("DIL:11")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE11")
-	PORT_DIPNAME( 0x01, 0x00, "DIL12" ) PORT_DIPLOCATION("DIL:12")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL13" ) PORT_DIPLOCATION("DIL:13")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL14" ) PORT_DIPLOCATION("DIL:14")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL15" ) PORT_DIPLOCATION("DIL:15")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL16" ) PORT_DIPLOCATION("DIL:16")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-INPUT_PORTS_END
-
-
-static INPUT_PORTS_START( bfmcgslm )
-	PORT_START("COINS")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_COIN5 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_COIN6 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_COIN7 ) PORT_IMPULSE(3)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_COIN8 ) PORT_IMPULSE(3)
-
-	PORT_START("STROBE0")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON1) PORT_NAME("Cancel")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON2) PORT_NAME("Hold 1")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON3) PORT_NAME("Hold 2")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON4) PORT_NAME("Hold 3")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON5) PORT_NAME("Stop")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE2")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON6) PORT_NAME("Exchange")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START1 )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE3")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_INTERLOCK) PORT_NAME("Cashbox Door") PORT_CODE(KEYCODE_Q) PORT_TOGGLE
-	PORT_BIT( 0x02, IP_ACTIVE_LOW,  IPT_INTERLOCK) PORT_NAME("Front Door") PORT_CODE(KEYCODE_W) PORT_TOGGLE
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER)     PORT_NAME("Refill Key") PORT_CODE(KEYCODE_R) PORT_TOGGLE
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE4")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE5")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE6")
-	PORT_DIPNAME( 0x07, 0x07, "PERCENTAGE KEY" ) PORT_DIPLOCATION("STROBE6:01,02,03")
-	PORT_DIPSETTING(    0x00, "No key" )
-	PORT_DIPSETTING(    0x01, "Key 1" )
-	PORT_DIPSETTING(    0x02, "Key 2" )
-	PORT_DIPSETTING(    0x03, "Key 3" )
-	PORT_DIPSETTING(    0x04, "Key 4" )
-	PORT_DIPSETTING(    0x05, "Key 5" )
-	PORT_DIPSETTING(    0x06, "Key 6" )
-	PORT_DIPSETTING(    0x07, "Key 7" )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE7")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE8")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE9")
-	PORT_SERVICE_NO_TOGGLE(0x01,IP_ACTIVE_HIGH)
-	PORT_DIPNAME( 0x02, 0x00, "DIL02" ) PORT_DIPLOCATION("DIL:02")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL03" ) PORT_DIPLOCATION("DIL:03")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL04" ) PORT_DIPLOCATION("DIL:04")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL05" ) PORT_DIPLOCATION("DIL:05")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE10")
-	PORT_DIPNAME( 0x01, 0x00, "DIL06" ) PORT_DIPLOCATION("DIL:06")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL07" ) PORT_DIPLOCATION("DIL:07")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL08" ) PORT_DIPLOCATION("DIL:08")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL10" ) PORT_DIPLOCATION("DIL:10")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL11" ) PORT_DIPLOCATION("DIL:11")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE11")
-	PORT_DIPNAME( 0x01, 0x00, "DIL12" ) PORT_DIPLOCATION("DIL:12")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL13" ) PORT_DIPLOCATION("DIL:13")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL14" ) PORT_DIPLOCATION("DIL:14")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "DIL15" ) PORT_DIPLOCATION("DIL:15")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL16" ) PORT_DIPLOCATION("DIL:16")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-INPUT_PORTS_END
-
-
-static INPUT_PORTS_START( scorpion3 )
-	PORT_START("COINS")
-    PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(3) PORT_NAME("Fl 5.00")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_IMPULSE(3) PORT_NAME("Fl 2.50")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_IMPULSE(3) PORT_NAME("Fl 1.00")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_IMPULSE(3) PORT_NAME("Fl 0.25")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE0")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON1) PORT_NAME("Hold 1")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON2) PORT_NAME("Hold 1")
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON3) PORT_NAME("Hold 2/Hi")
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON4) PORT_NAME("Hold 3/Lo")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON5) PORT_NAME("Cancel/Collect")
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE2")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON6) PORT_NAME("Stop/Exchange")
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_START1 )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE3")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW,  IPT_INTERLOCK) PORT_NAME("Cashbox Door") PORT_CODE(KEYCODE_Q) PORT_TOGGLE
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_INTERLOCK) PORT_NAME("Front Door") PORT_CODE(KEYCODE_W) PORT_TOGGLE
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER  )   PORT_NAME("Refill Key") PORT_CODE(KEYCODE_R) PORT_TOGGLE
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE4")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE5")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE6")
-	PORT_DIPNAME( 0x07, 0x07, "PERCENTAGE KEY" ) PORT_DIPLOCATION("STROBE6:01,02,03")
-	PORT_DIPSETTING(    0x00, "No key" )
-	PORT_DIPSETTING(    0x01, "Key 1" )
-	PORT_DIPSETTING(    0x02, "Key 2" )
-	PORT_DIPSETTING(    0x03, "Key 3" )
-	PORT_DIPSETTING(    0x04, "Key 4" )
-	PORT_DIPSETTING(    0x05, "Key 5" )
-	PORT_DIPSETTING(    0x06, "Key 6" )
-	PORT_DIPSETTING(    0x07, "Key 7" )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED )
-
-	PORT_START("STROBE7")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE8")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
-
-	PORT_START("STROBE9")
-	PORT_SERVICE_NO_TOGGLE(0x01,IP_ACTIVE_HIGH)
-	PORT_DIPNAME( 0x02, 0x00, "DIL05" ) PORT_DIPLOCATION("DIL:02")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x04, 0x00, "Attract Hi/Lo reel" ) PORT_DIPLOCATION("DIL:03")
-	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "Acceptor type" ) PORT_DIPLOCATION("DIL:04")
-	PORT_DIPSETTING(    0x00, "Mars" )
-	PORT_DIPSETTING(    0x08, "Sentinel" )
-	PORT_DIPNAME( 0x10, 0x00, "DIL05" ) PORT_DIPLOCATION("DIL:05")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE10")
-	PORT_DIPNAME( 0x01, 0x00, "Coin play" ) PORT_DIPLOCATION("DIL:06")
-	PORT_DIPSETTING(    0x00, "Multi coin" )
-	PORT_DIPSETTING(    0x01, "Single coin" )
-	PORT_DIPNAME( 0x02, 0x00, "CashPot Freq" ) PORT_DIPLOCATION("DIL:07")
-	PORT_DIPSETTING(    0x00, DEF_STR( High) )
-	PORT_DIPSETTING(    0x02, DEF_STR( Low ) )
-	PORT_DIPNAME( 0x04, 0x00, "DIL08" ) PORT_DIPLOCATION("DIL:08")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x04, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x08, 0x00, "Coin Jam Alarm" ) PORT_DIPLOCATION("DIL:10")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x08, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x10, 0x00, "DIL11" ) PORT_DIPLOCATION("DIL:11")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On  ) )
-
-	PORT_START("STROBE11")
-	PORT_DIPNAME( 0x01, 0x00, "DIL12" ) PORT_DIPLOCATION("DIL:12")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x02, 0x00, "DIL13" ) PORT_DIPLOCATION("DIL:13")
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On  ) )
-	PORT_DIPNAME( 0x1C, 0x00, "Percentage setting" ) PORT_DIPLOCATION("DIL:14,15,16")
-	PORT_DIPSETTING(    0x0C, "72%" )
-	PORT_DIPSETTING(    0x04, "75%" )
-	PORT_DIPSETTING(    0x00, "78%" )
-	PORT_DIPSETTING(    0x10, "81%" )
-	PORT_DIPSETTING(    0x18, "85%" )
-
-INPUT_PORTS_END
-
-
-/* machine driver for scorpion2 board */
-
-static MACHINE_DRIVER_START( scorpion2 )
-	MDRV_MACHINE_RESET(awp_init)
-	MDRV_CPU_ADD("maincpu", M6809, MASTER_CLOCK/4 )
-	MDRV_CPU_PROGRAM_MAP(sc2_memmap)
-	MDRV_CPU_PERIODIC_INT(timer_irq, 1000 )
-
-	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("upd",UPD7759, UPD7759_STANDARD_CLOCK)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
-
-	MDRV_SOUND_ADD("ym",YM2413, XTAL_3_579545MHz)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
-
-	MDRV_NVRAM_HANDLER(bfm_sc2)
-
-	/* video hardware */
-	MDRV_DEFAULT_LAYOUT(layout_awpvid14)
-MACHINE_DRIVER_END
-
-
-/* machine driver for scorpion3 board */
-static MACHINE_DRIVER_START( scorpion3 )
-	MDRV_IMPORT_FROM( scorpion2 )
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(sc3_memmap)
-MACHINE_DRIVER_END
-
-
-/* machine driver for scorpion2 board + matrix board */
-static MACHINE_DRIVER_START( scorpion2_dm01 )
-	MDRV_MACHINE_RESET(dm01_init)
-	MDRV_QUANTUM_TIME(HZ(960))									// needed for serial communication !!
-	MDRV_CPU_ADD("maincpu", M6809, MASTER_CLOCK/4 )
-	MDRV_CPU_PROGRAM_MAP(memmap_sc2_dm01)
-	MDRV_CPU_PERIODIC_INT(timer_irq, 1000 )
-
-	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("ym",YM2413, XTAL_3_579545MHz)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
-
-	MDRV_SOUND_ADD("upd",UPD7759, UPD7759_STANDARD_CLOCK)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
-
-	MDRV_NVRAM_HANDLER(bfm_sc2)
-
-	/* video hardware */
-	MDRV_DEFAULT_LAYOUT(layout_awpdmd)
-	MDRV_SCREEN_ADD("screen", RASTER)
-	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
-	MDRV_SCREEN_SIZE( 9*8, 21)
-	MDRV_SCREEN_VISIBLE_AREA(  0, 9*8-1, 0, 21-1)
-	MDRV_SCREEN_REFRESH_RATE(50)
-	MDRV_VIDEO_START( bfm_dm01)
-	MDRV_VIDEO_UPDATE(bfm_dm01)
-
-	MDRV_PALETTE_LENGTH(2)
-	MDRV_PALETTE_INIT(bfm_dm01)
-
-	MDRV_CPU_ADD("matrix", M6809, 2000000 )				/* matrix board 6809 CPU at 2 Mhz ?? I don't know the exact freq.*/
-	MDRV_CPU_PROGRAM_MAP(bfm_dm01_memmap)
-	MDRV_CPU_PERIODIC_INT(bfm_dm01_vbl, 1500 )			/* generate 1500 NMI's per second ?? what is the exact freq?? */
-MACHINE_DRIVER_END
-
-static void sc2awp_common_init(running_machine *machine,int reels, int decrypt)
-{
-	int n;
-	sc2_common_init(machine, decrypt);
-	/* setup n default 96 half step reels */
-	for ( n = 0; n < reels; n++ )
-	{
-		stepper_config(machine, n, &starpoint_interface_48step);
-	}
-	if (reels)
-	{
-		awp_reel_setup();
-	}
-}
-
-static DRIVER_INIT (bbrkfst)
-{
-	sc2awp_common_init(machine,5, 1);
-	Mechmtr_init(8);
-
-	BFM_BD1_init(0);
-	BFM_BD1_init(1);
-
-	has_hopper = 0;
-
-	Scorpion2_SetSwitchState(4,0, 1);	  /* GBP1 Low Level Switch */
-	Scorpion2_SetSwitchState(4,1, 1);	  /* 20p Low Level Switch */
-	Scorpion2_SetSwitchState(4,2, 1);	  /* Token Front Low Level Switch */
-	Scorpion2_SetSwitchState(4,3, 1);	  /* Token Rear  Low Level Switch */
-	Scorpion2_SetSwitchState(4,4, 1);
-	Scorpion2_SetSwitchState(6,0, 0);
-	Scorpion2_SetSwitchState(6,1, 1);
-	Scorpion2_SetSwitchState(6,2, 0);
-	Scorpion2_SetSwitchState(6,3, 1);
-
-}
-
-static DRIVER_INIT (drwho)
-{
-	sc2awp_common_init(machine,4, 1);
-	Mechmtr_init(8);
-
-	BFM_BD1_init(0);
-	BFM_BD1_init(1);
-
-	has_hopper = 0;
-
-	Scorpion2_SetSwitchState(4,0, 0);	  /* GBP1 Low Level Switch */
-	Scorpion2_SetSwitchState(4,1, 0);	  /* 20p Low Level Switch */
-	Scorpion2_SetSwitchState(4,2, 0);	  /* Token Front Low Level Switch */
-	Scorpion2_SetSwitchState(4,3, 0);	  /* Token Rear  Low Level Switch */
-	Scorpion2_SetSwitchState(7,0, 0);	  /* GBP1 High Level Switch */
-	Scorpion2_SetSwitchState(7,1, 0);	  /* 20P High Level Switch */
-	Scorpion2_SetSwitchState(7,2, 0);	  /* Token Front High Level Switch */
-	Scorpion2_SetSwitchState(7,3, 0);	  /* Token Rear High Level Switch */
-}
-
-static DRIVER_INIT (drwhon)
-{
-	sc2awp_common_init(machine,4, 0);
-	Mechmtr_init(8);
-
-	BFM_BD1_init(0);
-	BFM_BD1_init(1);
-
-	has_hopper = 0;
-
-	Scorpion2_SetSwitchState(4,0, 0);	  /* GBP1 Low Level Switch */
-	Scorpion2_SetSwitchState(4,1, 0);	  /* 20p Low Level Switch */
-	Scorpion2_SetSwitchState(4,2, 0);	  /* Token Front Low Level Switch */
-	Scorpion2_SetSwitchState(4,3, 0);	  /* Token Rear  Low Level Switch */
-	Scorpion2_SetSwitchState(7,0, 0);	  /* GBP1 High Level Switch */
-	Scorpion2_SetSwitchState(7,1, 0);	  /* 20P High Level Switch */
-	Scorpion2_SetSwitchState(7,2, 0);	  /* Token Front High Level Switch */
-	Scorpion2_SetSwitchState(7,3, 0);	  /* Token Rear High Level Switch */
-}
-
-
-static DRIVER_INIT (focus)
-{
-	sc2awp_common_init(machine,6, 1);
-	Mechmtr_init(5);
-
-	BFM_BD1_init(0);
-}
-
-static DRIVER_INIT (cpeno1)
-{
-	sc2awp_common_init(machine,6, 1);
-
-	Mechmtr_init(5);
-
-	Scorpion2_SetSwitchState(3,3,1);	/*  5p play */
-	Scorpion2_SetSwitchState(3,4,1);	/* 20p play */
-
-	Scorpion2_SetSwitchState(4,0,1);	/* pay tube low (1 pound front) */
-	Scorpion2_SetSwitchState(4,1,1);	/* pay tube low (20p) */
-	Scorpion2_SetSwitchState(4,2,1);	/* pay tube low (?1 right) */
-	Scorpion2_SetSwitchState(4,3,1);	/* pay tube low (?1 left) */
-
-	Scorpion2_SetSwitchState(5,0,1);	/* pay sensor (GBP1 front) */
-	Scorpion2_SetSwitchState(5,1,1);	/* pay sensor (20 p) */
-	Scorpion2_SetSwitchState(5,2,1);	/* pay sensor (1 right) */
-	Scorpion2_SetSwitchState(5,3,1);	/* pay sensor (?1 left) */
-	Scorpion2_SetSwitchState(5,4,1);	/* payout unit present */
-
-	slide_pay_sensor[0] = 0x50;
-	slide_pay_sensor[1] = 0x51;
-	slide_pay_sensor[2] = 0x52;
-	slide_pay_sensor[3] = 0x53;
-	slide_pay_sensor[4] = 0;
-	slide_pay_sensor[5] = 0;
-
-	Scorpion2_SetSwitchState(6,0,1);	/* ? percentage key */
-	Scorpion2_SetSwitchState(6,1,1);
-	Scorpion2_SetSwitchState(6,2,1);
-	Scorpion2_SetSwitchState(6,3,1);
-	Scorpion2_SetSwitchState(6,4,1);
-
-	Scorpion2_SetSwitchState(7,0,0);	/* GBP1 High Level Switch  */
-	Scorpion2_SetSwitchState(7,1,0);	/* 20P High Level Switch */
-	Scorpion2_SetSwitchState(7,2,0);	/* Token Front High Level Switch */
-	Scorpion2_SetSwitchState(7,3,0);	/* Token Rear High Level Switch */
-
-	sc2_show_door   = 1;
-	sc2_door_state  = 0x31;
-
-	has_hopper = 0;
-}
-
-static DRIVER_INIT (bfmcgslm)
-{
-	sc2awp_common_init(machine,6, 1);
-	Mechmtr_init(8);
-	BFM_BD1_init(0);
-	has_hopper = 0;
-}
-
-static DRIVER_INIT (luvjub)
-{
-	sc2awp_common_init(machine,6, 1);
-	Mechmtr_init(8);
-	has_hopper = 0;
-
-	Scorpion2_SetSwitchState(3,0,1);
-	Scorpion2_SetSwitchState(3,1,1);
-
-	Scorpion2_SetSwitchState(4,0,1);
-	Scorpion2_SetSwitchState(4,1,1);
-	Scorpion2_SetSwitchState(4,2,1);
-	Scorpion2_SetSwitchState(4,3,1);
-
-	Scorpion2_SetSwitchState(6,0,1);
-	Scorpion2_SetSwitchState(6,1,1);
-	Scorpion2_SetSwitchState(6,2,1);
-	Scorpion2_SetSwitchState(6,3,0);
-
-	Scorpion2_SetSwitchState(7,0,0);
-	Scorpion2_SetSwitchState(7,1,0);
-	Scorpion2_SetSwitchState(7,2,0);
-	Scorpion2_SetSwitchState(7,3,0);
-}
-
-ROM_START( m_brkfst )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("big-breakfast_std_ar_var_a.bin",	0x00000, 0x10000, CRC(5f016daa) SHA1(25ee10138bddf453588e3c458268533a88a51217) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("bigbreakfastsnd.bin", 0x00000, 0x80000, CRC(bf91aa2b) SHA1(40942165e65ff9b027015d500e5a9726c44ba1c5))
-ROM_END
-
-/*********************************************
-Dr.Who The Timelord
-*********************************************/
-
-ROM_START( m_bdrwho )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("95750288.bin",	0x00000, 0x10000, CRC(fe95b5a5) SHA1(876a812f69903fd99f896b35eeaf132c215b0035) ) // dr-who-time-lord_std_ss_20p_ass.bin
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrwh1 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("95750661.p1",	0x00000, 0x10000, CRC(4b5b50eb) SHA1(fe2b820c214b3e967348b99ccff30a4bfe0251dc) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrwh2 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("dr-who-time-lord_dat_ac_ass.bin",	0x00000, 0x10000, CRC(5a467a44) SHA1(d5a3dcdf50e07e36187350072b5d82d620f8f1d8) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrwh3 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("dr-who-time-lord_dat_ss_20p_ass.bin",	0x00000, 0x10000, CRC(8ce06af9) SHA1(adb58507b2b6aae59857384748d59485f1739eaf) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrwh4 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("dr-who-time-lord_std_ac_ass.bin",	0x00000, 0x10000, CRC(053313cc) SHA1(2a52b7edae0ce676255eb347bba17a2e48c1707a) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrwh5 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("dr-who-time-lord_std_var_20p_ass.bin",	0x00000, 0x10000, CRC(35f4e6ab) SHA1(5e5e35889adb7d3384aae663c667b0251d39aeee) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrwh6 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("time-lord_dat_20p_uk94_ass.bin",	0x00000, 0x10000, CRC(e65717c2) SHA1(9b8db0bcac9fd996de29527440d6af3592102120) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrwh7 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("time-lord_dat_ac_10pnd-20p-25p_ass.bin",	0x00000, 0x10000, CRC(9a27ac6d) SHA1(d1b0e85d41198c5d2cd1b492e53359a5dc1ac474) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrwh8 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("time-lord_dat_ac_8pnd-20p_ass.bin",	0x00000, 0x10000, CRC(b6629b5e) SHA1(d20085b4ab9a0786063eb063f7d1df2a6814f40c) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrwh9 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("time-lord_dat_ar_10p_ass.bin",	0x00000, 0x10000, CRC(04653c3b) SHA1(0c23f939103772fac628342074de820ec6b472ce) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrw10 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("time-lord_dat_ar_20p_uk94_ass.bin",	0x00000, 0x10000, CRC(40aaa98f) SHA1(80705e24e419558d8a7b1f886bfc2b3ce5465446) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrw11 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("time-lord_dat_var_no-jp-spin_ass.bin",	0x00000, 0x10000, CRC(bf087547) SHA1(f4b7289a76e814af5fb3affc360a9ac659c09bbe) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrw12 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("time-lord_std_20p_uk94_ass.bin",	0x00000, 0x10000, CRC(278f559e) SHA1(d4396df02a5e24b3684c26fcaa57c8e499789332) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrw13 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("time-lord_std_ac_8pnd-20p_ass.bin",	0x00000, 0x10000, CRC(0b2850c8) SHA1(5fac64f35a6b6158d8c15f41e82574768b1c3617) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrw14 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("time-lord_std_ar_10p_ass.bin",	0x00000, 0x10000, CRC(f716a21d) SHA1(340df4cdea3309bfebeba7c419057f1bf5ed5024) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrw15 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("time-lord_std_ar_20p_uk94_ass.bin",	0x00000, 0x10000, CRC(8dd0f908) SHA1(2eca748874cc061f9a8145b081d2c097a40e1e47) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-ROM_START( m_bdrw16 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("tmld5pa",	0x00000, 0x10000, CRC(b9ddfd0d) SHA1(915afd83eab330a0e70635c35f031f2041b9f5ad) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-
-/* not encrypted, bootleg? */
-ROM_START( m_bdrw17 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("drwho.bin",	0x00000, 0x10000, CRC(9e53a1f7) SHA1(60c6aa226c96678a6e487fbf0f32554fd85ebd66) )
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("timelordsnd.bin", 0x00000, 0x80000, CRC(57fdaf3a) SHA1(f7cbaddb7f2ab8e1c7b17f187bab263e0dde463b))
-ROM_END
-
-
-
-/*********************************************
-Focus
-*********************************************/
-
-ROM_START( m_bfocus )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("focus.bin",	 0x00000, 0x10000, CRC(ddd1a21e) SHA1(cbb467b03642d6de37f6dc204b902f2d7e92230e))
-
-	ROM_REGION( 0x20000, "upd", 0 )
-	ROM_LOAD("focsound.bin", 0x00000, 0x20000, CRC(fce86700) SHA1(546680dd85234608c1b7e850bad3165400fd981c))
-ROM_END
-
-/*********************************************
-Club Grandslam
-*********************************************/
-
-ROM_START( m_bcgslm )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("95750843.bin", 0x00000, 0x10000, CRC(e159ddf6) SHA1(c897564a956becbd9d4c155df33b239e899156c0))
-
-	ROM_REGION( 0x40000, "upd", 0 )
-	ROM_LOAD("gslamsnd.bin", 0x00000, 0x40000, CRC(9afb8b42) SHA1(20e108c0041412fcd7b2969701f47a4a99d3677c))
-ROM_END
-
-/*********************************************
-Luvvly Jubbly
-*********************************************/
-
-ROM_START( m_luvjub )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("95750808.bin", 0x00000, 0x10000, CRC(e6668fc7) SHA1(71dd412114c6386cba72e2b29ea07f2d99d14065))
-
-	ROM_REGION( 0x20000, "matrix", 0 )
-	ROM_LOAD("mtx_ass.bin",	 0x00000, 0x10000, CRC(cfdd7bb2) SHA1(90086aaff743a7b2385488af1e8a126029113028))
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("snd.bin",		 0x00000, 0x80000, CRC(19efac32) SHA1(26f901fc11f052a4d3cff67f8f61dcdd04f3dc22))
-ROM_END
-
-/*********************************************
-Club Public Enemy No.1
-*********************************************/
-
-ROM_START( m_cpeno1 )
-	ROM_REGION( 0x12000, "maincpu", 0 )
-	ROM_LOAD("ce1std25p.bin", 0x00000, 0x10000, CRC(2fad9a49) SHA1(5ffb53031eef8778363836143c4e8d2a65361d51))
-
-	ROM_REGION( 0x20000, "matrix", 0 )
-	ROM_LOAD("cpe1_mtx.bin",  0x00000, 0x10000, CRC(5fd1fd7c) SHA1(7645f8c011be77ac48f4eb2c75c92cc4245fdad4))
-
-	ROM_REGION( 0x80000, "upd", 0 )
-	ROM_LOAD("cpe1_snd.bin",  0x00000, 0x80000, CRC(ca8a56bb) SHA1(36434dae4369f004fa5b4dd00eb6b1a965be60f9))
-ROM_END
-
-/*     year, name,     parent,    machine,       input,     init,       monitor, company,    fullname */
-GAME( 1994, m_brkfst, 0,		  scorpion2,	 bbrkfst,	bbrkfst,	0,		 "BFM",      "The Big Breakfast (UK, Game Card 95-750-524 )",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK|GAME_NOT_WORKING)
-
-GAMEL( 1994, m_bdrwho, 0,		  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 1, UK, Game Card 95-750-288)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrwh1, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 2, UK, Game Card 95-750-661)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrwh2, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 3)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrwh3, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 4)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrwh4, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 5)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrwh5, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 6)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrwh6, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 7)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrwh7, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 8)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrwh8, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 9)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrwh9, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 10)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrw10, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 11)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrw11, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 12)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrw12, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 13)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrw13, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 14)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrw14, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 15)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrw15, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 16)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrw16, m_bdrwho,  scorpion2,	 drwho,		drwho,		0,		 "BFM",      "Dr.Who The Timelord (set 17)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-GAMEL( 1994, m_bdrw17, m_bdrwho,  scorpion2,	 drwho,		drwhon,		0,		 "BFM",      "Dr.Who The Timelord (set 18, not encrypted)",GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK,layout_drwho)
-
-GAME ( 1995, m_bfocus, 0,		  scorpion3,	 scorpion3,	focus,		0,		 "BFM/ELAM", "Focus (Dutch, Game Card 95-750-347)", GAME_NOT_WORKING|GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK)
-
-GAME ( 1996, m_bcgslm, 0,		  scorpion2,	 bfmcgslm,	bfmcgslm,	0,		 "BFM",		 "Club Grandslam (UK, Game Card 95-750-843)", GAME_NOT_WORKING|GAME_SUPPORTS_SAVE|GAME_REQUIRES_ARTWORK)
-
-GAME ( 1996, m_luvjub,   0,		  scorpion2_dm01,luvjub,	luvjub,		0,		 "BFM",		 "Luvvly Jubbly (UK Multisite 10/25p, Game Card 95-750-808)", GAME_NOT_WORKING|GAME_REQUIRES_ARTWORK)
-
-GAME ( 1996, m_cpeno1,   0,		  scorpion2_dm01,cpeno1,    cpeno1,     0,       "BFM",      "Club Public Enemy No.1 (UK, Game Card 95-750-846)", GAME_NOT_WORKING|GAME_REQUIRES_ARTWORK)
-

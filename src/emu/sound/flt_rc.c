@@ -1,34 +1,24 @@
 #include "sndintrf.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "flt_rc.h"
 
-typedef struct _filter_rc_state filter_rc_state;
-struct _filter_rc_state
+struct filter_rc_info
 {
-	const device_config *device;
 	sound_stream *	stream;
 	int				k;
 	int				memory;
 	int				type;
 };
 
-INLINE filter_rc_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_FILTER_RC);
-	return (filter_rc_state *)device->token;
-}
-
 const flt_rc_config flt_rc_ac_default = {FLT_RC_AC, 10000, 0, 0, CAP_U(1)};
 
 
-static STREAM_UPDATE( filter_rc_update )
+static void filter_rc_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int samples)
 {
 	stream_sample_t *src = inputs[0];
 	stream_sample_t *dst = outputs[0];
-	filter_rc_state *info = (filter_rc_state *)param;
+	struct filter_rc_info *info = param;
 	int memory = info->memory;
 
 	switch (info->type)
@@ -52,7 +42,7 @@ static STREAM_UPDATE( filter_rc_update )
 	info->memory = memory;
 }
 
-static void set_RC_info(filter_rc_state *info, int type, double R1, double R2, double R3, double C)
+static void set_RC_info(struct filter_rc_info *info, int type, double R1, double R2, double R3, double C)
 {
 	double Req;
 
@@ -86,27 +76,34 @@ static void set_RC_info(filter_rc_state *info, int type, double R1, double R2, d
 
 	/* Cut Frequency = 1/(2*Pi*Req*C) */
 	/* k = (1-(EXP(-TIMEDELTA/RC)))    */
-	info->k = 0x10000 - 0x10000 * (exp(-1 / (Req * C) / info->device->machine->sample_rate));
+	info->k = 0x10000 - 0x10000 * (exp(-1 / (Req * C) / Machine->sample_rate));
 }
 
 
-static DEVICE_START( filter_rc )
+static void *filter_rc_start(int sndindex, int clock, const void *config)
 {
-	filter_rc_state *info = get_safe_token(device);
-	const flt_rc_config *conf = (const flt_rc_config *)device->static_config;
+	struct filter_rc_info *info;
+	const flt_rc_config *conf = config;
 
-	info->device = device;
-	info->stream = stream_create(device, 1, 1, device->machine->sample_rate, info, filter_rc_update);
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
+
+	info->stream = stream_create(1, 1, Machine->sample_rate, info, filter_rc_update);
 	if (conf)
 		set_RC_info(info, conf->type, conf->R1, conf->R2, conf->R3, conf->C);
 	else
 		set_RC_info(info, FLT_RC_LOWPASS, 1, 1, 1, 0);
+
+	return info;
 }
 
 
-void filter_rc_set_RC(const device_config *device, int type, double R1, double R2, double R3, double C)
+void filter_rc_set_RC(int num, int type, double R1, double R2, double R3, double C)
 {
-	filter_rc_state *info = get_safe_token(device);
+	struct filter_rc_info *info = sndti_token(SOUND_FILTER_RC, num);
+
+	if(!info)
+		return;
 
 	stream_update(info->stream);
 
@@ -118,24 +115,33 @@ void filter_rc_set_RC(const device_config *device, int type, double R1, double R
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( filter_rc )
+static void filter_rc_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void filter_rc_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(filter_rc_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( filter_rc );	break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = filter_rc_set_info;	break;
+		case SNDINFO_PTR_START:							info->start = filter_rc_start;			break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "RC Filter");					break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Filters");						break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "RC Filter";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Filters";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

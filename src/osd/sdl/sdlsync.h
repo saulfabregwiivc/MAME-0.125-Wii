@@ -9,8 +9,18 @@
 //
 //============================================================
 
-#ifndef __SDLSYNC__
-#define __SDLSYNC__
+#ifndef __SDL_SYNC__
+#define __SDL_SYNC__
+
+#ifndef SDLMAME_WIN32
+
+#ifndef SDLMAME_OS2
+
+#if (defined SDLMAME_MACOSX) || (defined SDLMAME_FREEBSD)
+#define THREAD_COOPERATIVE              (0)
+#else
+#define THREAD_COOPERATIVE		(0)
+#endif
 
 /***************************************************************************
     SYNCHRONIZATION INTERFACES - Events
@@ -19,7 +29,6 @@
 /* osd_event is an opaque type which represents a setable/resetable event */
 
 typedef struct _osd_event osd_event;
-
 
 /*-----------------------------------------------------------------------------
     osd_lock_event_alloc: allocate a new event
@@ -36,7 +45,6 @@ typedef struct _osd_event osd_event;
         A pointer to the allocated event.
 -----------------------------------------------------------------------------*/
 osd_event *osd_event_alloc(int manualreset, int initialstate);
-
 
 /*-----------------------------------------------------------------------------
     osd_event_wait: wait for an event to be signalled
@@ -55,7 +63,6 @@ osd_event *osd_event_alloc(int manualreset, int initialstate);
 -----------------------------------------------------------------------------*/
 int osd_event_wait(osd_event *event, osd_ticks_t timeout);
 
-
 /*-----------------------------------------------------------------------------
     osd_event_reset: reset an event to non-signalled state
 
@@ -68,7 +75,6 @@ int osd_event_wait(osd_event *event, osd_ticks_t timeout);
 	    None
 -----------------------------------------------------------------------------*/
 void osd_event_reset(osd_event *event);
-
 
 /*-----------------------------------------------------------------------------
     osd_event_set: set an event to signalled state
@@ -109,7 +115,6 @@ void osd_event_free(osd_event *event);
 /* osd_thread is an opaque type which represents a thread */
 typedef struct _osd_thread osd_thread;
 
-
 /* osd_thread_callback is a callback function that will be called from the thread */
 typedef void *(*osd_thread_callback)(void *param);
 
@@ -143,7 +148,6 @@ osd_thread *osd_thread_create(osd_thread_callback callback, void *cbparam);
 -----------------------------------------------------------------------------*/
 int osd_thread_adjust_priority(osd_thread *thread, int adjust);
 
-
 /*-----------------------------------------------------------------------------
     osd_thread_cpu_affinity: change cpu affinity of a thread
 
@@ -160,7 +164,6 @@ int osd_thread_adjust_priority(osd_thread *thread, int adjust);
 -----------------------------------------------------------------------------*/
 int osd_thread_cpu_affinity(osd_thread *thread, UINT32 mask);
 
-
 /*-----------------------------------------------------------------------------
     osd_thread_wait_free: wait for thread to finish and free resources
 
@@ -175,18 +178,21 @@ int osd_thread_cpu_affinity(osd_thread *thread, UINT32 mask);
 void osd_thread_wait_free(osd_thread *thread);
 
 
-//============================================================
-//  Scalable Locks
-//============================================================
+/*-----------------------------------------------------------------------------
+    osd_num_processors: return the number of processors
 
-typedef struct _osd_scalable_lock osd_scalable_lock;
+    Parameters:
 
-osd_scalable_lock *osd_scalable_lock_alloc(void);
+        None.
 
-INT32 osd_scalable_lock_acquire(osd_scalable_lock *lock);
+    Return value:
 
-void osd_scalable_lock_release(osd_scalable_lock *lock, INT32 myslot);
+        Number of processors
+-----------------------------------------------------------------------------*/
+int osd_num_processors(void);
 
-void osd_scalable_lock_free(osd_scalable_lock *lock);
+#endif  /* SDLMAME_OS2 */
 
-#endif	/* __SDLSYNC__ */
+#endif	/* SDLMAME_WIN32 */
+
+#endif	/* __SDL_SYNC__ */

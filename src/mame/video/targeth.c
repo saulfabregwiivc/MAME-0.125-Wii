@@ -76,8 +76,8 @@ WRITE16_HANDLER( targeth_vram_w )
 
 VIDEO_START( targeth )
 {
-	pant[0] = tilemap_create(machine, get_tile_info_targeth_screen0,tilemap_scan_rows,16,16,64,32);
-	pant[1] = tilemap_create(machine, get_tile_info_targeth_screen1,tilemap_scan_rows,16,16,64,32);
+	pant[0] = tilemap_create(get_tile_info_targeth_screen0,tilemap_scan_rows,16,16,64,32);
+	pant[1] = tilemap_create(get_tile_info_targeth_screen1,tilemap_scan_rows,16,16,64,32);
 
 	tilemap_set_transparent_pen(pant[0],0);
 }
@@ -121,9 +121,10 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int xflip = attr & 0x20;
 		int yflip = attr & 0x40;
 
-		drawgfx_transpen(bitmap,cliprect,gfx,number,
+		drawgfx(bitmap,gfx,number,
 				0x20 + color,xflip,yflip,
-				sx - 0x0f,sy,0);
+				sx - 0x0f,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 

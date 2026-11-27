@@ -10,6 +10,8 @@
 
 UINT8 *toypop_videoram;
 
+extern UINT8 *m68000_sharedram;
+
 static tilemap *bg_tilemap;
 UINT16 *toypop_bg_image;
 static int bitmapflip,palettebank;
@@ -119,7 +121,7 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( toypop )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan,8,8,36,28);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan,8,8,36,28);
 
 	tilemap_set_transparent_pen(bg_tilemap, 0);
 }
@@ -143,7 +145,7 @@ WRITE8_HANDLER( toypop_palettebank_w )
 	if (palettebank != (offset & 1))
 	{
 		palettebank = offset & 1;
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -175,6 +177,7 @@ WRITE16_HANDLER( toypop_merged_background_w )
 static void draw_background(bitmap_t *bitmap)
 {
 	int offs, x, y;
+	UINT16 scanline[288];
 	pen_t pen_base = 0x300 + 0x10*palettebank;
 
 	// copy the background image from RAM (0x190200-0x19FDFF) to bitmap
@@ -183,7 +186,6 @@ static void draw_background(bitmap_t *bitmap)
 		offs = 0xFDFE/2;
 		for (y = 0; y < 224; y++)
 		{
-			UINT16 *scanline = BITMAP_ADDR16(bitmap, y, 0);
 			for (x = 0; x < 288; x+=2)
 			{
 				UINT16 data = toypop_bg_image[offs];
@@ -191,6 +193,7 @@ static void draw_background(bitmap_t *bitmap)
 				scanline[x+1] = pen_base | (data >> 8);
 				offs--;
 			}
+			draw_scanline16(bitmap, 0, y, 288, scanline, NULL, -1);
 		}
 	}
 	else
@@ -198,7 +201,6 @@ static void draw_background(bitmap_t *bitmap)
 		offs = 0x200/2;
 		for (y = 0; y < 224; y++)
 		{
-			UINT16 *scanline = BITMAP_ADDR16(bitmap, y, 0);
 			for (x = 0; x < 288; x+=2)
 			{
 				UINT16 data = toypop_bg_image[offs];
@@ -206,6 +208,7 @@ static void draw_background(bitmap_t *bitmap)
 				scanline[x+1] = pen_base | (data & 0x0f);
 				offs++;
 			}
+			draw_scanline16(bitmap, 0, y, 288, scanline, NULL, -1);
 		}
 	}
 }

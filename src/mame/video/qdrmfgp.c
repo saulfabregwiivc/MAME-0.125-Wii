@@ -29,7 +29,7 @@ static void gp2_tile_callback(int layer, int *code, int *color, int *flags)
 
 VIDEO_START( qdrmfgp )
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_4dj, 1, NULL, tile_callback, 0);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_4dj, 1, NULL, tile_callback, 0);
 
 	K056832_set_LayerAssociation(0);
 
@@ -41,7 +41,7 @@ VIDEO_START( qdrmfgp )
 
 VIDEO_START( qdrmfgp2 )
 {
-	K056832_vh_start(machine, "gfx1", K056832_BPP_4dj, 1, NULL, gp2_tile_callback, 0);
+	K056832_vh_start(machine, REGION_GFX1, K056832_BPP_4dj, 1, NULL, gp2_tile_callback, 0);
 
 	K056832_set_LayerAssociation(0);
 
@@ -59,7 +59,7 @@ VIDEO_START( qdrmfgp2 )
 
 VIDEO_UPDATE( qdrmfgp )
 {
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	K056832_tilemap_draw(screen->machine, bitmap,cliprect, 3, 0, 1);
 	K056832_tilemap_draw(screen->machine, bitmap,cliprect, 2, 0, 2);

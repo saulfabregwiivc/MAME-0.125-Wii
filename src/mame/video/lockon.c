@@ -6,8 +6,8 @@
 
 #include "driver.h"
 #include "lockon.h"
-#include "cpu/nec/nec.h"
 #include "video/resnet.h"
+#include "cpu/nec/nec.h"
 
 #define CURSOR_XPOS			168
 #define CURSOR_YPOS			239
@@ -115,7 +115,7 @@ WRITE16_HANDLER( lockon_crtc_w )
 static TIMER_CALLBACK( cursor_callback )
 {
 	if (lockon_main_inten)
-		cputag_set_input_line_and_vector(machine, "maincpu", 0, HOLD_LINE, 0xff);
+		cpunum_set_input_line_and_vector(machine, MAIN_CPU, 0, HOLD_LINE, 0xff);
 
 	timer_adjust_oneshot(cursor_timer, video_screen_get_time_until_pos(machine->primary_screen, CURSOR_YPOS, CURSOR_XPOS), 0);
 }
@@ -212,12 +212,12 @@ WRITE16_HANDLER( lockon_scene_v_scr_w )
 	scroll_v = data & 0x81ff;
 }
 
-static void scene_draw(running_machine *machine)
+static void scene_draw(void)
 {
 	UINT32 y;
 
 	/* 3bpp characters */
-	const UINT8 *const gfx1 = memory_region(machine, "gfx2");
+	const UINT8 *const gfx1 = memory_region(REGION_GFX2);
 	const UINT8 *const gfx2 = gfx1 + 0x10000;
 	const UINT8 *const gfx3 = gfx1 + 0x20000;
 	const UINT8 *const clut = gfx1 + 0x30000;
@@ -329,8 +329,8 @@ WRITE16_HANDLER( lockon_ground_ctrl_w )
 
 static TIMER_CALLBACK( bufend_callback )
 {
-	cputag_set_input_line_and_vector(machine, "ground", 0, HOLD_LINE, 0xff);
-	cputag_set_input_line(machine, "object", NEC_INPUT_LINE_POLL, ASSERT_LINE);
+	cpunum_set_input_line_and_vector(machine, GROUND_CPU, 0, HOLD_LINE, 0xff);
+	cpunum_set_input_line(machine, OBJECT_CPU, NEC_INPUT_LINE_POLL, ASSERT_LINE);
 }
 
 /* Get data for a each 8x8x3 ground tile */
@@ -347,10 +347,10 @@ static TIMER_CALLBACK( bufend_callback )
 	rom_data3 = gfx_rom[gfx_addr + 0x20000];                                             \
 }
 
-static void ground_draw(running_machine *machine)
+static void ground_draw(void)
 {
 	/* ROM pointers */
-	const UINT8 *const gfx_rom  = memory_region(machine, "gfx4");
+	const UINT8 *const gfx_rom  = memory_region(REGION_GFX4);
 	const UINT8 *const lut_rom  = gfx_rom + 0x30000 + ((ground_ctrl >> 2) & 0x3 ? 0x10000 : 0);
 	const UINT8 *const clut_rom = gfx_rom + 0x50000;
 
@@ -472,14 +472,14 @@ do {                                                     \
 	px = (px + 1) & 0x7ff;                               \
 } while(0)
 
-static void objects_draw(running_machine *machine)
+static void objects_draw(void)
 {
 	UINT32 offs;
 
-	const UINT8  *const romlut = memory_region(machine, "user1");
-	const UINT16 *const chklut = (UINT16*)memory_region(machine, "user2");
-	const UINT8  *const gfxrom = memory_region(machine, "gfx5");
-	const UINT8  *const sproms = memory_region(machine, "proms") + 0x800;
+	const UINT8  *const romlut = memory_region(REGION_USER1);
+	const UINT16 *const chklut = (UINT16*)memory_region(REGION_USER2);
+	const UINT8  *const gfxrom = memory_region(REGION_GFX5);
+	const UINT8  *const sproms = memory_region(REGION_PROMS) + 0x800;
 
 	for (offs = 0; offs < lockon_objectram_size; offs += 4)
 	{
@@ -652,13 +652,13 @@ WRITE16_HANDLER( lockon_tza112_w )
 	{
 		obj_pal_latch = data & 0xff;
 		obj_pal_addr = offset & 0xf;
-		objects_draw(space->machine);
+		objects_draw();
 	}
 }
 
 READ16_HANDLER( lockon_obj_4000_r )
 {
-	cputag_set_input_line(space->machine, "object", NEC_INPUT_LINE_POLL, CLEAR_LINE);
+	cpunum_set_input_line(machine, OBJECT_CPU, NEC_INPUT_LINE_POLL, CLEAR_LINE);
 	return 0xffff;
 }
 
@@ -694,8 +694,8 @@ WRITE16_HANDLER( lockon_fb_clut_w )
 {
 	rgb_t color;
 
-	color = palette_get_color(space->machine, 0x300 + (data & 0xff));
-	palette_set_color(space->machine, 0x400 + offset, color);
+	color = palette_get_color(machine, 0x300 + (data & 0xff));
+	palette_set_color(machine, 0x400 + offset, color);
 }
 
 /* Rotation control register */
@@ -833,9 +833,9 @@ static void rotate_draw(bitmap_t *bitmap, const rectangle *cliprect)
 
 *******************************************************************************************/
 
-static void hud_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
+static void hud_draw(bitmap_t *bitmap, const rectangle *cliprect)
 {
-	UINT8	*tile_rom = memory_region(machine, "gfx3");
+	UINT8	*tile_rom = memory_region(REGION_GFX3);
 	UINT32	offs;
 
 	for (offs = 0x0; offs <= lockon_hudram_size; offs += 2)
@@ -934,21 +934,21 @@ static void hud_draw(running_machine *machine, bitmap_t *bitmap, const rectangle
 
 VIDEO_START( lockon )
 {
-	lockon_tilemap = tilemap_create(machine, get_lockon_tile_info, tilemap_scan_rows, 8, 8, 64, 32);
+	lockon_tilemap = tilemap_create(get_lockon_tile_info, tilemap_scan_rows, 8, 8, 64, 32);
 	tilemap_set_transparent_pen(lockon_tilemap, 0);
 
 	/* Allocate the two frame buffers for rotation */
-	back_buffer = auto_bitmap_alloc(machine, 512, 512, BITMAP_FORMAT_INDEXED16);
-	front_buffer = auto_bitmap_alloc(machine, 512, 512, BITMAP_FORMAT_INDEXED16);
+	back_buffer = auto_bitmap_alloc(512, 512, BITMAP_FORMAT_INDEXED16);
+	front_buffer = auto_bitmap_alloc(512, 512, BITMAP_FORMAT_INDEXED16);
 
 	/* 2kB of object ASIC palette RAM */
-	obj_pal_ram = auto_alloc_array(machine, UINT8, 2048);
+	obj_pal_ram = auto_malloc(2048);
 
 	/* Timer for ground display list callback */
-	bufend_timer = timer_alloc(machine, bufend_callback, NULL);
+	bufend_timer = timer_alloc(bufend_callback, NULL);
 
 	/* Timer for the CRTC cursor pulse */
-	cursor_timer = timer_alloc(machine, cursor_callback, NULL);
+	cursor_timer = timer_alloc(cursor_callback, NULL);
 	timer_adjust_oneshot(cursor_timer, video_screen_get_time_until_pos(machine->primary_screen, CURSOR_YPOS, CURSOR_XPOS), 0);
 }
 
@@ -957,7 +957,7 @@ VIDEO_UPDATE( lockon )
 	/* If screen output is disabled, fill with black */
 	if ( !BIT(lockon_ctrl_reg, 7) )
 	{
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+		fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 		return 0;
 	}
 
@@ -968,7 +968,7 @@ VIDEO_UPDATE( lockon )
 	tilemap_draw(bitmap, cliprect, lockon_tilemap, 0, 0);
 
 	/* Draw the HUD */
-	hud_draw(screen->machine, bitmap, cliprect);
+	hud_draw(bitmap, cliprect);
 
 	return 0;
 }
@@ -981,8 +981,8 @@ VIDEO_EOF( lockon )
 	back_buffer = tmp;
 
 	/* Draw the frame buffer layers */
-	scene_draw(machine);
-	ground_draw(machine);
-	objects_draw(machine);
+	scene_draw();
+	ground_draw();
+	objects_draw();
 
 }

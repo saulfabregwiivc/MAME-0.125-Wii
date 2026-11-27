@@ -65,12 +65,12 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( sidepckt )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transmask(bg_tilemap,0,0xff,0x00); /* split type 0 is totally transparent in front half */
 	tilemap_set_transmask(bg_tilemap,1,0x01,0xfe); /* split type 1 has pen 0 transparent in front half */
 
-	tilemap_set_flip_all(machine,TILEMAP_FLIPX);
+	tilemap_set_flip(ALL_TILEMAPS,TILEMAP_FLIPX);
 }
 
 
@@ -96,7 +96,7 @@ WRITE8_HANDLER( sidepckt_colorram_w )
 WRITE8_HANDLER( sidepckt_flipscreen_w )
 {
 	flipscreen = data;
-	tilemap_set_flip_all(space->machine,flipscreen ? TILEMAP_FLIPY : TILEMAP_FLIPX);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? TILEMAP_FLIPY : TILEMAP_FLIPX);
 }
 
 
@@ -123,17 +123,19 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		flipx = spriteram[offs+1] & 0x08;
 		flipy = spriteram[offs+1] & 0x04;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 		/* wraparound */
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
-				sx-256,sy,0);
+				sx-256,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 

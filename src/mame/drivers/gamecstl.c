@@ -36,33 +36,12 @@
 
     0x05 0xFF 0xFF 0xFF 0xFF 0x02
 
-    CPUID info:
-    Original set:
-
-    CPUID Level:       EAX:           EBX:           ECX:           EDX:
-    00000000       00000003       756E6547       6C65746E       49656E69
-    00000001       0000068A       00000002       00000000       0387F9FF
-    00000002       03020101       00000000       00000000       0C040882
-    00000003       00000000       00000000       CA976D2E       000082F6
-    80000000       00000000       00000000       CA976D2E       000082F6
-    C0000000       00000000       00000000       CA976D2E       000082F6
-
-
-    Version 2:
-    CPUID Level:       EAX:           EBX:           ECX:           EDX:
-    00000000       00000003       756E6547       6C65746E       49656E69
-    00000001       0000068A       00000002       00000000       0387F9FF
-    00000002       03020101       00000000       00000000       0C040882
-    00000003       00000000       00000000       B8BA1941       00038881
-    80000000       00000000       00000000       B8BA1941       00038881
-    C0000000       00000000       00000000       B8BA1941       00038881
-
 */
 
 #include "driver.h"
-#include "cpu/i386/i386.h"
 #include "memconv.h"
 #include "devconv.h"
+#include "deprecat.h"
 #include "machine/8237dma.h"
 #include "machine/pic8259.h"
 #include "machine/pit8253.h"
@@ -72,6 +51,7 @@
 #include "machine/8042kbdc.h"
 #include "machine/pckeybrd.h"
 #include "machine/idectrl.h"
+#include "cpu/i386/i386.h"
 
 static void ide_interrupt(const device_config *device, int state);
 
@@ -105,9 +85,9 @@ static VIDEO_START(gamecstl)
 static void draw_char(bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx, int ch, int att, int x, int y)
 {
 	int i,j;
-	const UINT8 *dp;
+	UINT8 *dp;
 	int index = 0;
-	dp = gfx_element_get_data(gfx, ch);
+	dp = gfx->gfxdata + ch * gfx->char_modulo;
 
 	for (j=y; j < y+8; j++)
 	{
@@ -131,7 +111,7 @@ static VIDEO_UPDATE(gamecstl)
 	UINT32 *cga = cga_ram;
 	int index = 0;
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	for (j=0; j < 25; j++)
 	{
@@ -175,16 +155,16 @@ static WRITE32_DEVICE_HANDLER(at32_dma8237_2_w)
 // Intel 82439TX System Controller (MXTC)
 static UINT8 mxtc_config_reg[256];
 
-static UINT8 mxtc_config_r(const device_config *busdevice, const device_config *device, int function, int reg)
+static UINT8 mxtc_config_r(int function, int reg)
 {
 //  mame_printf_debug("MXTC: read %d, %02X\n", function, reg);
 
 	return mxtc_config_reg[reg];
 }
 
-static void mxtc_config_w(const device_config *busdevice, const device_config *device, int function, int reg, UINT8 data)
+static void mxtc_config_w(int function, int reg, UINT8 data)
 {
-//  mame_printf_debug("%s:MXTC: write %d, %02X, %02X\n", cpuexec_describe_context(busdevice->machine), function, reg, data);
+//  mame_printf_debug("MXTC: write %d, %02X, %02X at %08X\n", function, reg, data, activecpu_get_pc());
 
 	switch(reg)
 	{
@@ -192,11 +172,11 @@ static void mxtc_config_w(const device_config *busdevice, const device_config *d
 		{
 			if (data & 0x10)		// enable RAM access to region 0xf0000 - 0xfffff
 			{
-				memory_set_bankptr(busdevice->machine, 1, bios_ram);
+				memory_set_bankptr(1, bios_ram);
 			}
 			else					// disable RAM access (reads go to BIOS ROM)
 			{
-				memory_set_bankptr(busdevice->machine, 1, memory_region(busdevice->machine, "user1") + 0x30000);
+				memory_set_bankptr(1, memory_region(REGION_USER1) + 0x30000);
 			}
 			break;
 		}
@@ -215,102 +195,102 @@ static void intel82439tx_init(void)
 	mxtc_config_reg[0x65] = 0x02;
 }
 
-static UINT32 intel82439tx_pci_r(const device_config *busdevice, const device_config *device, int function, int reg, UINT32 mem_mask)
+static UINT32 intel82439tx_pci_r(int function, int reg, UINT32 mem_mask)
 {
 	UINT32 r = 0;
 	if (ACCESSING_BITS_24_31)
 	{
-		r |= mxtc_config_r(busdevice, device, function, reg + 3) << 24;
+		r |= mxtc_config_r(function, reg + 3) << 24;
 	}
 	if (ACCESSING_BITS_16_23)
 	{
-		r |= mxtc_config_r(busdevice, device, function, reg + 2) << 16;
+		r |= mxtc_config_r(function, reg + 2) << 16;
 	}
 	if (ACCESSING_BITS_8_15)
 	{
-		r |= mxtc_config_r(busdevice, device, function, reg + 1) << 8;
+		r |= mxtc_config_r(function, reg + 1) << 8;
 	}
 	if (ACCESSING_BITS_0_7)
 	{
-		r |= mxtc_config_r(busdevice, device, function, reg + 0) << 0;
+		r |= mxtc_config_r(function, reg + 0) << 0;
 	}
 	return r;
 }
 
-static void intel82439tx_pci_w(const device_config *busdevice, const device_config *device, int function, int reg, UINT32 data, UINT32 mem_mask)
+static void intel82439tx_pci_w(int function, int reg, UINT32 data, UINT32 mem_mask)
 {
 	if (ACCESSING_BITS_24_31)
 	{
-		mxtc_config_w(busdevice, device, function, reg + 3, (data >> 24) & 0xff);
+		mxtc_config_w(function, reg + 3, (data >> 24) & 0xff);
 	}
 	if (ACCESSING_BITS_16_23)
 	{
-		mxtc_config_w(busdevice, device, function, reg + 2, (data >> 16) & 0xff);
+		mxtc_config_w(function, reg + 2, (data >> 16) & 0xff);
 	}
 	if (ACCESSING_BITS_8_15)
 	{
-		mxtc_config_w(busdevice, device, function, reg + 1, (data >> 8) & 0xff);
+		mxtc_config_w(function, reg + 1, (data >> 8) & 0xff);
 	}
 	if (ACCESSING_BITS_0_7)
 	{
-		mxtc_config_w(busdevice, device, function, reg + 0, (data >> 0) & 0xff);
+		mxtc_config_w(function, reg + 0, (data >> 0) & 0xff);
 	}
 }
 
 // Intel 82371AB PCI-to-ISA / IDE bridge (PIIX4)
 static UINT8 piix4_config_reg[4][256];
 
-static UINT8 piix4_config_r(const device_config *busdevice, const device_config *device, int function, int reg)
+static UINT8 piix4_config_r(int function, int reg)
 {
 //  mame_printf_debug("PIIX4: read %d, %02X\n", function, reg);
 	return piix4_config_reg[function][reg];
 }
 
-static void piix4_config_w(const device_config *busdevice, const device_config *device, int function, int reg, UINT8 data)
+static void piix4_config_w(int function, int reg, UINT8 data)
 {
-//  mame_printf_debug("%s:PIIX4: write %d, %02X, %02X\n", cpuexec_describe_context(busdevice->machine), function, reg, data);
+//  mame_printf_debug("PIIX4: write %d, %02X, %02X at %08X\n", function, reg, data, activecpu_get_pc());
 	piix4_config_reg[function][reg] = data;
 }
 
-static UINT32 intel82371ab_pci_r(const device_config *busdevice, const device_config *device, int function, int reg, UINT32 mem_mask)
+static UINT32 intel82371ab_pci_r(int function, int reg, UINT32 mem_mask)
 {
 	UINT32 r = 0;
 	if (ACCESSING_BITS_24_31)
 	{
-		r |= piix4_config_r(busdevice, device, function, reg + 3) << 24;
+		r |= piix4_config_r(function, reg + 3) << 24;
 	}
 	if (ACCESSING_BITS_16_23)
 	{
-		r |= piix4_config_r(busdevice, device, function, reg + 2) << 16;
+		r |= piix4_config_r(function, reg + 2) << 16;
 	}
 	if (ACCESSING_BITS_8_15)
 	{
-		r |= piix4_config_r(busdevice, device, function, reg + 1) << 8;
+		r |= piix4_config_r(function, reg + 1) << 8;
 	}
 	if (ACCESSING_BITS_0_7)
 	{
-		r |= piix4_config_r(busdevice, device, function, reg + 0) << 0;
+		r |= piix4_config_r(function, reg + 0) << 0;
 	}
 	return r;
 }
 
-static void intel82371ab_pci_w(const device_config *busdevice, const device_config *device, int function, int reg, UINT32 data, UINT32 mem_mask)
+static void intel82371ab_pci_w(int function, int reg, UINT32 data, UINT32 mem_mask)
 {
 	if (ACCESSING_BITS_24_31)
 	{
-		piix4_config_w(busdevice, device, function, reg + 3, (data >> 24) & 0xff);
+		piix4_config_w(function, reg + 3, (data >> 24) & 0xff);
 	}
 	if (ACCESSING_BITS_16_23)
 	{
-		piix4_config_w(busdevice, device, function, reg + 2, (data >> 16) & 0xff);
+		piix4_config_w(function, reg + 2, (data >> 16) & 0xff);
 	}
 	if (ACCESSING_BITS_8_15)
 	{
-		piix4_config_w(busdevice, device, function, reg + 1, (data >> 8) & 0xff);
+		piix4_config_w(function, reg + 1, (data >> 8) & 0xff);
 	}
 	if (ACCESSING_BITS_0_7)
 	{
-		piix4_config_w(busdevice, device, function, reg + 0, (data >> 0) & 0xff);
+		piix4_config_w(function, reg + 0, (data >> 0) & 0xff);
 	}
 }
 
@@ -379,8 +359,7 @@ static READ8_HANDLER(at_page8_r)
 {
 	UINT8 data = at_pages[offset % 0x10];
 
-	switch(offset % 8)
-	{
+	switch(offset % 8) {
 	case 1:
 		data = dma_offset[(offset / 8) & 1][2];
 		break;
@@ -402,8 +381,7 @@ static WRITE8_HANDLER(at_page8_w)
 {
 	at_pages[offset % 0x10] = data;
 
-	switch(offset % 8)
-	{
+	switch(offset % 8) {
 	case 1:
 		dma_offset[(offset / 8) & 1][2] = data;
 		break;
@@ -420,54 +398,50 @@ static WRITE8_HANDLER(at_page8_w)
 }
 
 
-static DMA8237_HRQ_CHANGED( pc_dma_hrq_changed )
-{
-	cputag_set_input_line(device->machine, "maincpu", INPUT_LINE_HALT, state ? ASSERT_LINE : CLEAR_LINE);
-
-	/* Assert HLDA */
-	dma8237_set_hlda( device, state );
-}
-
-
 static DMA8237_MEM_READ( pc_dma_read_byte )
 {
-	const address_space *space = cputag_get_address_space(device->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
+	UINT8 result;
 	offs_t page_offset = (((offs_t) dma_offset[0][channel]) << 16)
 		& 0xFF0000;
 
-	return memory_read_byte(space, page_offset + offset);
+	cpuintrf_push_context(0);
+	result = program_read_byte(page_offset + offset);
+	cpuintrf_pop_context();
+
+	return result;
 }
 
 
 static DMA8237_MEM_WRITE( pc_dma_write_byte )
 {
-	const address_space *space = cputag_get_address_space(device->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
 	offs_t page_offset = (((offs_t) dma_offset[0][channel]) << 16)
 		& 0xFF0000;
 
-	memory_write_byte(space, page_offset + offset, data);
+	cpuintrf_push_context(0);
+	program_write_byte(page_offset + offset, data);
+	cpuintrf_pop_context();
 }
 
 
 static const struct dma8237_interface dma8237_1_config =
 {
-	XTAL_14_31818MHz/3,
+	0,
+	1.0e-6, // 1us
 
-	pc_dma_hrq_changed,
 	pc_dma_read_byte,
 	pc_dma_write_byte,
 
-	{ NULL, NULL, NULL, NULL },
-	{ NULL, NULL, NULL, NULL },
+	{ 0, 0, NULL, NULL },
+	{ 0, 0, NULL, NULL },
 	NULL
 };
 
 
 static const struct dma8237_interface dma8237_2_config =
 {
-	XTAL_14_31818MHz/3,
+	0,
+	1.0e-6, // 1us
 
-	NULL,
 	NULL,
 	NULL,
 
@@ -478,14 +452,19 @@ static const struct dma8237_interface dma8237_2_config =
 
 static READ32_HANDLER(at_page32_r)
 {
-	return read32le_with_read8_handler(at_page8_r, space, offset, mem_mask);
+	return read32le_with_read8_handler(at_page8_r, machine, offset, mem_mask);
 }
 
 
 static WRITE32_HANDLER(at_page32_w)
 {
-	write32le_with_write8_handler(at_page8_w, space, offset, data, mem_mask);
+	write32le_with_write8_handler(at_page8_w, machine, offset, data, mem_mask);
 }
+
+
+DEV_READWRITE8TO32LE( gamecstl_pit8254_32le, pit8253_r, pit8253_w )
+DEV_READWRITE8TO32LE( gamecstl_dma8237_32le, dma8237_r, dma8237_w )
+DEV_READWRITE8TO32LE( gamecstl_pic8259_32le, pic8259_r, pic8259_w )
 
 
 /*****************************************************************************/
@@ -498,26 +477,26 @@ static ADDRESS_MAP_START( gamecstl_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x000f0000, 0x000fffff) AM_ROMBANK(1)
 	AM_RANGE(0x000f0000, 0x000fffff) AM_WRITE(bios_ram_w)
 	AM_RANGE(0x00100000, 0x01ffffff) AM_RAM
-	AM_RANGE(0xfffc0000, 0xffffffff) AM_ROM AM_REGION("user1", 0)	/* System BIOS */
+	AM_RANGE(0xfffc0000, 0xffffffff) AM_ROM AM_REGION(REGION_USER1, 0)	/* System BIOS */
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START(gamecstl_io, ADDRESS_SPACE_IO, 32)
-	AM_RANGE(0x0000, 0x001f) AM_DEVREADWRITE8("dma8237_1", dma8237_r, dma8237_w, 0xffffffff)
-	AM_RANGE(0x0020, 0x003f) AM_DEVREADWRITE8("pic8259_1", pic8259_r, pic8259_w, 0xffffffff)
-	AM_RANGE(0x0040, 0x005f) AM_DEVREADWRITE8("pit8254", pit8253_r, pit8253_w, 0xffffffff)
+	AM_RANGE(0x0000, 0x001f) AM_DEVREADWRITE(DMA8237, "dma8237_1", gamecstl_dma8237_32le_r, gamecstl_dma8237_32le_w)
+	AM_RANGE(0x0020, 0x003f) AM_DEVREADWRITE(PIC8259, "pic8259_1", gamecstl_pic8259_32le_r, gamecstl_pic8259_32le_w)
+	AM_RANGE(0x0040, 0x005f) AM_DEVREADWRITE(PIT8254, "pit8254", gamecstl_pit8254_32le_r, gamecstl_pit8254_32le_w)
 	AM_RANGE(0x0060, 0x006f) AM_READWRITE(kbdc8042_32le_r,			kbdc8042_32le_w)
 	AM_RANGE(0x0070, 0x007f) AM_READWRITE(mc146818_port32le_r,		mc146818_port32le_w)
 	AM_RANGE(0x0080, 0x009f) AM_READWRITE(at_page32_r,				at_page32_w)
-	AM_RANGE(0x00a0, 0x00bf) AM_DEVREADWRITE8("pic8259_2", pic8259_r, pic8259_w, 0xffffffff)
-	AM_RANGE(0x00c0, 0x00df) AM_DEVREADWRITE("dma8237_2", at32_dma8237_2_r, at32_dma8237_2_w)
+	AM_RANGE(0x00a0, 0x00bf) AM_DEVREADWRITE(PIC8259, "pic8259_2", gamecstl_pic8259_32le_r, gamecstl_pic8259_32le_w)
+	AM_RANGE(0x00c0, 0x00df) AM_DEVREADWRITE(DMA8237, "dma8237_2", at32_dma8237_2_r, at32_dma8237_2_w)
 	AM_RANGE(0x00e8, 0x00eb) AM_NOP
-	AM_RANGE(0x01f0, 0x01f7) AM_DEVREADWRITE("ide", ide_r, ide_w)
+	AM_RANGE(0x01f0, 0x01f7) AM_DEVREADWRITE(IDE_CONTROLLER, "ide", ide_r, ide_w)
 	AM_RANGE(0x0300, 0x03af) AM_NOP
 	AM_RANGE(0x03b0, 0x03df) AM_NOP
 	AM_RANGE(0x0278, 0x027b) AM_WRITE(pnp_config_w)
-	AM_RANGE(0x03f0, 0x03ff) AM_DEVREADWRITE("ide", fdc_r, fdc_w)
+	AM_RANGE(0x03f0, 0x03ff) AM_DEVREADWRITE(IDE_CONTROLLER, "ide", fdc_r, fdc_w)
 	AM_RANGE(0x0a78, 0x0a7b) AM_WRITE(pnp_data_w)
-	AM_RANGE(0x0cf8, 0x0cff) AM_DEVREADWRITE("pcibus", pci_32le_r,	pci_32le_w)
+	AM_RANGE(0x0cf8, 0x0cff) AM_READWRITE(pci_32le_r,				pci_32le_w)
 ADDRESS_MAP_END
 
 /*****************************************************************************/
@@ -538,35 +517,35 @@ static const gfx_layout CGA_charlayout =
 
 static GFXDECODE_START( CGA )
 /* Support up to four CGA fonts */
-	GFXDECODE_ENTRY( "gfx1", 0x0000, CGA_charlayout,              0, 256 )   /* Font 0 */
-	GFXDECODE_ENTRY( "gfx1", 0x0800, CGA_charlayout,              0, 256 )   /* Font 1 */
-	GFXDECODE_ENTRY( "gfx1", 0x1000, CGA_charlayout,              0, 256 )   /* Font 2 */
-	GFXDECODE_ENTRY( "gfx1", 0x1800, CGA_charlayout,              0, 256 )   /* Font 3*/
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0000, CGA_charlayout,              0, 256 )   /* Font 0 */
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0800, CGA_charlayout,              0, 256 )   /* Font 1 */
+	GFXDECODE_ENTRY( REGION_GFX1, 0x1000, CGA_charlayout,              0, 256 )   /* Font 2 */
+	GFXDECODE_ENTRY( REGION_GFX1, 0x1800, CGA_charlayout,              0, 256 )   /* Font 3*/
 GFXDECODE_END
 
 #define AT_KEYB_HELPER(bit, text, key1) \
 	PORT_BIT( bit, IP_ACTIVE_HIGH, IPT_KEYBOARD) PORT_NAME(text) PORT_CODE(key1)
 
 static INPUT_PORTS_START(gamecstl)
-	PORT_START("pc_keyboard_0")
+	PORT_START_TAG("pc_keyboard_0")
 	PORT_BIT ( 0x0001, 0x0000, IPT_UNUSED ) 	/* unused scancode 0 */
 	AT_KEYB_HELPER( 0x0002, "Esc",          KEYCODE_Q           ) /* Esc                         01  81 */
 
-	PORT_START("pc_keyboard_1")
+	PORT_START_TAG("pc_keyboard_1")
 	AT_KEYB_HELPER( 0x0020, "Y",            KEYCODE_Y           ) /* Y                           15  95 */
 	AT_KEYB_HELPER( 0x1000, "Enter",        KEYCODE_ENTER       ) /* Enter                       1C  9C */
 
-	PORT_START("pc_keyboard_2")
+	PORT_START_TAG("pc_keyboard_2")
 
-	PORT_START("pc_keyboard_3")
+	PORT_START_TAG("pc_keyboard_3")
 	AT_KEYB_HELPER( 0x0002, "N",            KEYCODE_N           ) /* N                           31  B1 */
 	AT_KEYB_HELPER( 0x0800, "F1",           KEYCODE_S           ) /* F1                          3B  BB */
 
-	PORT_START("pc_keyboard_4")
+	PORT_START_TAG("pc_keyboard_4")
 
-	PORT_START("pc_keyboard_5")
+	PORT_START_TAG("pc_keyboard_5")
 
-	PORT_START("pc_keyboard_6")
+	PORT_START_TAG("pc_keyboard_6")
 	AT_KEYB_HELPER( 0x0040, "(MF2)Cursor Up",		KEYCODE_UP          ) /* Up                          67  e7 */
 	AT_KEYB_HELPER( 0x0080, "(MF2)Page Up",			KEYCODE_PGUP        ) /* Page Up                     68  e8 */
 	AT_KEYB_HELPER( 0x0100, "(MF2)Cursor Left",		KEYCODE_LEFT        ) /* Left                        69  e9 */
@@ -575,7 +554,7 @@ static INPUT_PORTS_START(gamecstl)
 	AT_KEYB_HELPER( 0x1000, "(MF2)Page Down",		KEYCODE_PGDN        ) /* Page Down                   6d  ed */
 	AT_KEYB_HELPER( 0x4000, "Del",       		    KEYCODE_A           ) /* Delete                      6f  ef */
 
-	PORT_START("pc_keyboard_7")
+	PORT_START_TAG("pc_keyboard_7")
 INPUT_PORTS_END
 
 static IRQ_CALLBACK(irq_callback)
@@ -589,20 +568,17 @@ static IRQ_CALLBACK(irq_callback)
 	return r;
 }
 
-static MACHINE_START(gamecstl)
-{
-	gamecstl_devices.pit8254 = devtag_get_device( machine, "pit8254" );
-	gamecstl_devices.pic8259_1 = devtag_get_device( machine, "pic8259_1" );
-	gamecstl_devices.pic8259_2 = devtag_get_device( machine, "pic8259_2" );
-	gamecstl_devices.dma8237_1 = devtag_get_device( machine, "dma8237_1" );
-	gamecstl_devices.dma8237_2 = devtag_get_device( machine, "dma8237_2" );
-}
-
 static MACHINE_RESET(gamecstl)
 {
-	memory_set_bankptr(machine, 1, memory_region(machine, "user1") + 0x30000);
+	memory_set_bankptr(1, memory_region(REGION_USER1) + 0x30000);
 
-	cpu_set_irq_callback(cputag_get_cpu(machine, "maincpu"), irq_callback);
+	cpunum_set_irq_callback(0, irq_callback);
+
+	gamecstl_devices.pit8254 = device_list_find_by_tag( machine->config->devicelist, PIT8254, "pit8254" );
+	gamecstl_devices.pic8259_1 = device_list_find_by_tag( machine->config->devicelist, PIC8259, "pic8259_1" );
+	gamecstl_devices.pic8259_2 = device_list_find_by_tag( machine->config->devicelist, PIC8259, "pic8259_2" );
+	gamecstl_devices.dma8237_1 = device_list_find_by_tag( machine->config->devicelist, DMA8237, "dma8237_1" );
+	gamecstl_devices.dma8237_2 = device_list_find_by_tag( machine->config->devicelist, DMA8237, "dma8237_2" );
 }
 
 
@@ -612,14 +588,12 @@ static MACHINE_RESET(gamecstl)
  *
  *************************************************************/
 
-static PIC8259_SET_INT_LINE( gamecstl_pic8259_1_set_int_line )
-{
-	cputag_set_input_line(device->machine, "maincpu", 0, interrupt ? HOLD_LINE : CLEAR_LINE);
+static PIC8259_SET_INT_LINE( gamecstl_pic8259_1_set_int_line ) {
+	cpunum_set_input_line(device->machine, 0, 0, interrupt ? HOLD_LINE : CLEAR_LINE);
 }
 
 
-static PIC8259_SET_INT_LINE( gamecstl_pic8259_2_set_int_line )
-{
+static PIC8259_SET_INT_LINE( gamecstl_pic8259_2_set_int_line ) {
 	pic8259_set_irq_line( gamecstl_devices.pic8259_1, 2, interrupt);
 }
 
@@ -650,12 +624,15 @@ static const struct pit8253_config gamecstl_pit8254_config =
 	{
 		{
 			4772720/4,				/* heartbeat IRQ */
-			pc_timer0_w
+			pc_timer0_w,
+			NULL
 		}, {
 			4772720/4,				/* dram refresh */
+			NULL,
 			NULL
 		}, {
 			4772720/4,				/* pio port c pin 4, and speaker polling enough */
+			NULL,
 			NULL
 		}
 	}
@@ -664,33 +641,33 @@ static const struct pit8253_config gamecstl_pit8254_config =
 static MACHINE_DRIVER_START(gamecstl)
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", PENTIUM, 200000000)
-	MDRV_CPU_PROGRAM_MAP(gamecstl_map)
-	MDRV_CPU_IO_MAP(gamecstl_io)
+	MDRV_CPU_ADD(PENTIUM, 200000000)
+	MDRV_CPU_PROGRAM_MAP(gamecstl_map, 0)
+	MDRV_CPU_IO_MAP(gamecstl_io, 0)
 
-	MDRV_MACHINE_START(gamecstl)
 	MDRV_MACHINE_RESET(gamecstl)
 
-	MDRV_PCI_BUS_ADD("pcibus", 0)
-	MDRV_PCI_BUS_DEVICE(0, NULL, intel82439tx_pci_r, intel82439tx_pci_w)
-	MDRV_PCI_BUS_DEVICE(7, NULL, intel82371ab_pci_r, intel82371ab_pci_w)
+	MDRV_DEVICE_ADD( "pit8254", PIT8254 )
+	MDRV_DEVICE_CONFIG( gamecstl_pit8254_config )
 
-	MDRV_PIT8254_ADD( "pit8254", gamecstl_pit8254_config )
+	MDRV_DEVICE_ADD( "dma8237_1", DMA8237 )
+	MDRV_DEVICE_CONFIG( dma8237_1_config )
 
-	MDRV_DMA8237_ADD( "dma8237_1", dma8237_1_config )
+	MDRV_DEVICE_ADD( "dma8237_2", DMA8237 )
+	MDRV_DEVICE_CONFIG( dma8237_2_config )
 
-	MDRV_DMA8237_ADD( "dma8237_2", dma8237_2_config )
+	MDRV_DEVICE_ADD( "pic8259_1", PIC8259 )
+	MDRV_DEVICE_CONFIG( gamecstl_pic8259_1_config )
 
-	MDRV_PIC8259_ADD( "pic8259_1", gamecstl_pic8259_1_config )
+	MDRV_DEVICE_ADD( "pic8259_2", PIC8259 )
+	MDRV_DEVICE_CONFIG( gamecstl_pic8259_2_config )
 
-	MDRV_PIC8259_ADD( "pic8259_2", gamecstl_pic8259_2_config )
-
-	MDRV_IDE_CONTROLLER_ADD("ide", ide_interrupt)
+	MDRV_IDE_CONTROLLER_ADD("ide", 0, ide_interrupt)
 
 	MDRV_NVRAM_HANDLER( mc146818 )
 
  	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -705,12 +682,24 @@ static MACHINE_DRIVER_START(gamecstl)
 
 MACHINE_DRIVER_END
 
-static void set_gate_a20(running_machine *machine, int a20)
+static const struct pci_device_info intel82439tx =
 {
-	cputag_set_input_line(machine, "maincpu", INPUT_LINE_A20, a20);
+	intel82439tx_pci_r,
+	intel82439tx_pci_w
+};
+
+static const struct pci_device_info intel82371ab =
+{
+	intel82371ab_pci_r,
+	intel82371ab_pci_w
+};
+
+static void set_gate_a20(int a20)
+{
+	cpunum_set_input_line(Machine, 0, INPUT_LINE_A20, a20);
 }
 
-static void keyboard_interrupt(running_machine *machine, int state)
+static void keyboard_interrupt(int state)
 {
 	pic8259_set_irq_line( gamecstl_devices.pic8259_1, 1, state);
 }
@@ -720,8 +709,7 @@ static void ide_interrupt(const device_config *device, int state)
 	pic8259_set_irq_line( gamecstl_devices.pic8259_2, 6, state);
 }
 
-static int gamecstl_get_out2(running_machine *machine)
-{
+static int gamecstl_get_out2(running_machine *machine) {
 	return pit8253_get_output( gamecstl_devices.pit8254, 2 );
 }
 
@@ -730,49 +718,41 @@ static const struct kbdc8042_interface at8042 =
 	KBDC8042_AT386, set_gate_a20, keyboard_interrupt, gamecstl_get_out2
 };
 
-static void gamecstl_set_keyb_int(running_machine *machine, int state)
-{
+static void gamecstl_set_keyb_int(int state) {
 	pic8259_set_irq_line(gamecstl_devices.pic8259_1, 1, state);
 }
 
 static DRIVER_INIT( gamecstl )
 {
-	bios_ram = auto_alloc_array(machine, UINT32, 0x10000/4);
+	bios_ram = auto_malloc(0x10000);
 
-	init_pc_common(machine, PCCOMMON_KEYBOARD_AT, gamecstl_set_keyb_int);
-	mc146818_init(machine, MC146818_STANDARD);
+	init_pc_common(PCCOMMON_KEYBOARD_AT, gamecstl_set_keyb_int);
+	mc146818_init(MC146818_STANDARD);
 
 	intel82439tx_init();
 
-	kbdc8042_init(machine, &at8042);
+	pci_init();
+	pci_add_device(0, 0, &intel82439tx);
+	pci_add_device(0, 7, &intel82371ab);
+
+	kbdc8042_init(&at8042);
 }
 
 /*****************************************************************************/
 
 // not the correct BIOS, f205v owes me a dump of it...
 ROM_START(gamecstl)
-	ROM_REGION32_LE(0x40000, "user1", 0)
-	ROM_LOAD( "bios.bin",     0x000000, 0x040000, CRC(27834ce9) SHA1(134c546dd75138c6f4bc5729b40e20e118454df9) )
+	ROM_REGION32_LE(0x40000, REGION_USER1, 0)
+	ROM_LOAD("p5tx-la.bin", 0x00000, 0x40000, BAD_DUMP CRC(072e6d51) SHA1(70414349b37e478fc28ecbaba47ad1033ae583b7))
 
-	ROM_REGION(0x08100, "gfx1", 0)
+	ROM_REGION(0x08100, REGION_GFX1, 0)
 	ROM_LOAD("cga.chr",     0x00000, 0x01000, CRC(42009069) SHA1(ed08559ce2d7f97f68b9f540bddad5b6295294dd))
 
-	DISK_REGION( "ide" )
-	DISK_IMAGE( "gamecstl", 0, SHA1(b431af3c42c48ba07972d77a3d24e60ee1e4359e) )
-ROM_END
-
-ROM_START(gamecst2)
-	ROM_REGION32_LE(0x40000, "user1", 0)
-	ROM_LOAD( "bios.bin",     0x000000, 0x040000, CRC(27834ce9) SHA1(134c546dd75138c6f4bc5729b40e20e118454df9) )
-
-	ROM_REGION(0x08100, "gfx1", 0)
-	ROM_LOAD("cga.chr",     0x00000, 0x01000, CRC(42009069) SHA1(ed08559ce2d7f97f68b9f540bddad5b6295294dd))
-
-	DISK_REGION( "ide" )
-	DISK_IMAGE( "gamecst2", 0, SHA1(14e1b311cb474801c7bdda3164a0c220fb102159) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "gamecstl", 0, MD5(501ddbebb530b8fd67eb64a4a2de3e35) SHA1(2477468ef1c1d4529057064a319ebfe9fd8facd7) )
 ROM_END
 
 /*****************************************************************************/
 
 GAME(2002, gamecstl, 0,	gamecstl, gamecstl, gamecstl,	ROT0,   "Cristaltec",  "GameCristal", GAME_NOT_WORKING | GAME_NO_SOUND)
-GAME(2002, gamecst2, gamecstl, gamecstl, gamecstl, gamecstl, ROT0, "Cristaltec", "GameCristal (version 2.613)", GAME_NOT_WORKING | GAME_NO_SOUND)
+

@@ -106,7 +106,6 @@ void driver_list_get_approx_matches(const game_driver * const driverlist[], cons
 	int matchnum, drvnum;
 	int *penalty;
 
-#if 0
 	/* if no name, pick random entries */
 	if (name == NULL || name[0] == 0)
 	{
@@ -115,7 +114,7 @@ void driver_list_get_approx_matches(const game_driver * const driverlist[], cons
 		int shufnum;
 
 		/* allocate a temporary list */
-		templist = alloc_array_or_die(const game_driver *, driver_list_get_count(driverlist));
+		templist = malloc_or_die(driver_list_get_count(driverlist) * sizeof(*templist));
 
 		/* build up a list of valid entries */
 		for (drvnum = driver_count = 0; driverlist[drvnum] != NULL; drvnum++)
@@ -144,10 +143,9 @@ void driver_list_get_approx_matches(const game_driver * const driverlist[], cons
 		free((void *)templist);
 		return;
 	}
-#endif
 
 	/* allocate some temp memory */
-	penalty = alloc_array_or_die(int, matches);
+	penalty = malloc_or_die(matches * sizeof(*penalty));
 
 	/* initialize everyone's states */
 	for (matchnum = 0; matchnum < matches; matchnum++)
@@ -207,7 +205,7 @@ static int penalty_compare(const char *source, const char *target)
 	for ( ; *source && *target; target++)
 	{
 		/* do a case insensitive match */
-		int match = (tolower((UINT8)*source) == tolower((UINT8)*target));
+		int match = (tolower(*source) == tolower(*target));
 
 		/* if we matched, advance the source */
 		if (match)

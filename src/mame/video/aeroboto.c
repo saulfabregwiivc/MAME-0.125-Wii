@@ -42,23 +42,20 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( aeroboto )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,32,64);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,32,64);
 
 	tilemap_set_transparent_pen(bg_tilemap,0);
 
 	tilemap_set_scroll_rows(bg_tilemap,64);
-
-    state_save_register_global(machine, aeroboto_charbank);
-    state_save_register_global(machine, aeroboto_starsoff);
 
 	#if STARS_LAYOUT
 	{
 		UINT8 *rom, *temp;
 		int i, length;
 
-		rom = memory_region(machine, "gfx2");
-		length = memory_region_length(machine, "gfx2");
-		temp = alloc_array_or_die(UINT8, length);
+		rom = memory_region(REGION_GFX2);
+		length = memory_region_length(REGION_GFX2);
+		temp = malloc_or_die(length);
 		memcpy(temp, rom, length);
 
 		for (i=0; i<length; i++) rom[(i&~0xff)+(i<<5&0xe0)+(i>>3&0x1f)] = temp[i];
@@ -78,13 +75,13 @@ VIDEO_START( aeroboto )
 
 READ8_HANDLER( aeroboto_in0_r )
 {
-	return input_port_read(space->machine, flip_screen_get(space->machine) ? "P2" : "P1");
+	return input_port_read_indexed(machine, flip_screen_get() ? 1 : 0);
 }
 
 WRITE8_HANDLER( aeroboto_3000_w )
 {
 	/* bit 0 selects both flip screen and player1/player2 controls */
-	flip_screen_set(space->machine, data & 0x01);
+	flip_screen_set(data & 0x01);
 
 	/* bit 1 = char bank select */
 	if (aeroboto_charbank != ((data & 0x02) >> 1))
@@ -129,17 +126,18 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int x = spriteram[offs+3];
 		int y = 240 - spriteram[offs];
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			x = 248 - x;
 			y = 240 - y;
 		}
 
-		drawgfx_transpen(bitmap, cliprect, machine->gfx[1],
+		drawgfx(bitmap, machine->gfx[1],
 				spriteram[offs+1],
 				spriteram[offs+2] & 0x07,
-				flip_screen_get(machine), flip_screen_get(machine),
-				((x + 8) & 0xff) - 8, y, 0);
+				flip_screen_get(), flip_screen_get(),
+				((x + 8) & 0xff) - 8, y,
+				cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
@@ -161,7 +159,7 @@ VIDEO_UPDATE( aeroboto )
 		if (star_color < 0xd0) { star_color = 0xd0; sky_color = 0; }
 		star_color += 2;
 
-		bitmap_fill(bitmap, cliprect, sky_color);
+		fillbitmap(bitmap, sky_color, cliprect);
 
 		// actual scroll speed is unknown but it can be adjusted by changing the SCROLL_SPEED constant
 		sx += (char)(*aeroboto_starx - ox);
@@ -172,7 +170,7 @@ VIDEO_UPDATE( aeroboto )
 		oy = *aeroboto_stary;
 		y = sy / SCROLL_SPEED;
 
-		src_base = memory_region(screen->machine, "gfx2");
+		src_base = memory_region(REGION_GFX2);
 
 		for (i=0; i<256; i++)
 		{
@@ -193,7 +191,7 @@ VIDEO_UPDATE( aeroboto )
 	{
 		sx = ox = *aeroboto_starx;
 		sy = oy = *aeroboto_stary;
-		bitmap_fill(bitmap, cliprect, sky_color);
+		fillbitmap(bitmap, sky_color, cliprect);
 	}
 
 	for (y = 0;y < 64; y++)

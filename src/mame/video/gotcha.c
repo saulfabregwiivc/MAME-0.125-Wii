@@ -39,8 +39,8 @@ static TILE_GET_INFO( bg_get_tile_info ) { get_tile_info(machine,tileinfo,tile_i
 
 VIDEO_START( gotcha )
 {
-	fg_tilemap = tilemap_create(machine, fg_get_tile_info,gotcha_tilemap_scan,16,16,64,32);
-	bg_tilemap = tilemap_create(machine, bg_get_tile_info,gotcha_tilemap_scan,     16,16,64,32);
+	fg_tilemap = tilemap_create(fg_get_tile_info,gotcha_tilemap_scan,16,16,64,32);
+	bg_tilemap = tilemap_create(bg_get_tile_info,gotcha_tilemap_scan,     16,16,64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 
@@ -74,7 +74,7 @@ WRITE16_HANDLER( gotcha_gfxbank_w )
 		if (gfxbank[banksel] != ((data & 0x0f00) >> 8))
 		{
 			gfxbank[banksel] = (data & 0x0f00) >> 8;
-			tilemap_mark_all_tiles_dirty_all(space->machine);
+			tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 		}
 	}
 }
@@ -114,11 +114,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		for (y = 0;y < height;y++)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 					code + (flipy ? height-1 - y : y),
 					color,
 					flipx,flipy,
-					0x140-5 - ((sx + 0x10) & 0x1ff),0x100+1 - ((sy + 0x10 * (height - y)) & 0x1ff),0);
+					0x140-5 - ((sx + 0x10) & 0x1ff),0x100+1 - ((sy + 0x10 * (height - y)) & 0x1ff),
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }

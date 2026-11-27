@@ -1,16 +1,16 @@
-#pragma once
+#ifndef k005289_h
+#define k005289_h
 
-#ifndef __K005289_H__
-#define __K005289_H__
+struct k005289_interface
+{
+	int region;			/* memory region */
+};
 
-WRITE8_DEVICE_HANDLER( k005289_control_A_w );
-WRITE8_DEVICE_HANDLER( k005289_control_B_w );
-WRITE8_DEVICE_HANDLER( k005289_pitch_A_w );
-WRITE8_DEVICE_HANDLER( k005289_pitch_B_w );
-WRITE8_DEVICE_HANDLER( k005289_keylatch_A_w );
-WRITE8_DEVICE_HANDLER( k005289_keylatch_B_w );
+WRITE8_HANDLER( k005289_control_A_w );
+WRITE8_HANDLER( k005289_control_B_w );
+WRITE8_HANDLER( k005289_pitch_A_w );
+WRITE8_HANDLER( k005289_pitch_B_w );
+WRITE8_HANDLER( k005289_keylatch_A_w );
+WRITE8_HANDLER( k005289_keylatch_B_w );
 
-DEVICE_GET_INFO( k005289 );
-#define SOUND_K005289 DEVICE_GET_INFO_NAME( k005289 )
-
-#endif /* __K005289_H__ */
+#endif

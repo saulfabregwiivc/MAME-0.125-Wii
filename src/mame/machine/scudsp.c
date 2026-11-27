@@ -50,8 +50,9 @@ Changelog:
 
 ******************************************************************************************/
 #include "driver.h"
+#include "deprecat.h"
 #include "machine/scudsp.h"
-#include "sound/scsp.h"
+#include "osd_cpu.h"
 
 /*DSP macros*/
 #define PRF ((stv_scu[32] & 0x04000000) >> 26)
@@ -102,6 +103,8 @@ static struct {
 	   UINT32 ra0,wa0;								   /*DSP DMA registers*/
 	   UINT32 internal_prg[0x100];
 } dsp_reg;
+
+extern UINT32* stv_scu;
 
 static UINT32 opcode;
 static UINT8 update_mul = 0;
@@ -312,12 +315,12 @@ static UINT32 dsp_get_mem_source_dma( UINT32 memcode, UINT32 counter )
 	return 0;
 }
 
-void dsp_prg_ctrl(const address_space *space, UINT32 data)
+void dsp_prg_ctrl(UINT32 data)
 {
 	if(LEF) dsp_reg.pc = (data & 0xff);
-	if(EXF) dsp_execute_program(space);
+	if(EXF) dsp_execute_program();
 	if(EF && (!(stv_scu[40] & 0x0020)))
-		cputag_set_input_line_and_vector(space->machine, "maincpu", 0xa, HOLD_LINE , 0x45);
+		cpunum_set_input_line_and_vector(Machine, 0, 0xa, HOLD_LINE , 0x45);
 }
 
 void dsp_prg_data(UINT32 data)
@@ -419,8 +422,8 @@ static void dsp_operation(void)
 			SET_V(((dsp_reg.pl.si) ^ (dsp_reg.acl.si)) & ((dsp_reg.pl.si) ^ (i3)) & 0x80000000);
 			break;
 		case 0x6:	/* AD2 */
-			i1 = CONCAT_64((INT32)dsp_reg.ph.si,dsp_reg.pl.si);
-			i2 = CONCAT_64((INT32)dsp_reg.ach.si,dsp_reg.acl.si);
+			i1 = COMBINE_64_32_32((INT32)dsp_reg.ph.si,dsp_reg.pl.si);
+			i2 = COMBINE_64_32_32((INT32)dsp_reg.ach.si,dsp_reg.acl.si);
 			dsp_reg.alu = i1 + i2;
 			SET_Z((dsp_reg.alu & S64(0xffffffffffff)) == 0);
 			SET_S((dsp_reg.alu & S64(0x800000000000)) > 0);
@@ -590,7 +593,7 @@ static void dsp_move_immediate( void )
 }
 
 
-static void dsp_dma( const address_space *space )
+static void dsp_dma( void )
 {
 	UINT8 hold = (opcode &  0x4000) >> 14;
 	UINT32 add = (opcode & 0x38000) >> 15;
@@ -649,7 +652,7 @@ static void dsp_dma( const address_space *space )
 
 			if ( source >= 0x06000000 && source <= 0x060fffff )
 			{
-				data = memory_read_dword(space, source );
+				data = program_read_dword(source );
 			}
 			else
 			{
@@ -687,7 +690,7 @@ static void dsp_dma( const address_space *space )
 #endif
 		for ( counter = 0; counter < transfer_cnt; counter++ )
 		{
-			memory_write_dword(space, dest, dsp_get_mem_source_dma( dsp_mem, counter ) );
+			program_write_dword(dest, dsp_get_mem_source_dma( dsp_mem, counter ) );
 			dest += add;
 		}
 
@@ -786,7 +789,7 @@ static void dsp_dump_mem( FILE *f )
 }
 #endif
 
-void dsp_execute_program(const address_space *dmaspace)
+void dsp_execute_program()
 {
 	UINT32 cycles_run = 0;
 	UINT8 cont = 1;
@@ -836,7 +839,7 @@ void dsp_execute_program(const address_space *dmaspace)
 			switch( (opcode & 0x30000000) >> 28 )
 			{
 				case 0x00:
-					dsp_dma(dmaspace);
+					dsp_dma();
 					break;
 				case 0x01:
 					dsp_jump();

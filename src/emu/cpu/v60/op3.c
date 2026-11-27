@@ -1,639 +1,645 @@
-static UINT32 opINCB(v60_state *cpustate) /* TRUSTED */
+static UINT32 opINCB(void) /* TRUSTED */
 {
 	UINT8 appb;
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 0;
+	modAdd=PC+1;
+	modDim=0;
 
-	cpustate->amlength1 = ReadAMAddress(cpustate);
+	amLength1=ReadAMAddress();
 
-	if (cpustate->amflag)
-		appb = (UINT8)cpustate->reg[cpustate->amout];
+	if (amFlag)
+		appb=(UINT8)v60.reg[amOut];
 	else
-		appb = MemRead8(cpustate->program, cpustate->amout);
+		appb=MemRead8(amOut);
 
 	ADDB(appb, 1);
 
-	if (cpustate->amflag)
-		SETREG8(cpustate->reg[cpustate->amout], appb);
+	if (amFlag)
+		SETREG8(v60.reg[amOut], appb);
 	else
-		MemWrite8(cpustate->program, cpustate->amout, appb);
+		MemWrite8(amOut, appb);
 
-	return cpustate->amlength1 + 1;
+	return amLength1+1;
 }
 
-static UINT32 opINCH(v60_state *cpustate) /* TRUSTED */
+static UINT32 opINCH(void) /* TRUSTED */
 {
 	UINT16 apph;
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 1;
+	modAdd=PC+1;
+	modDim=1;
 
-	cpustate->amlength1 = ReadAMAddress(cpustate);
+	amLength1=ReadAMAddress();
 
-	if (cpustate->amflag)
-		apph = (UINT16)cpustate->reg[cpustate->amout];
+	if (amFlag)
+		apph=(UINT16)v60.reg[amOut];
 	else
-		apph = MemRead16(cpustate->program, cpustate->amout);
+		apph=MemRead16(amOut);
 
 	ADDW(apph, 1);
 
-	if (cpustate->amflag)
-		SETREG16(cpustate->reg[cpustate->amout], apph);
+	if (amFlag)
+		SETREG16(v60.reg[amOut], apph);
 	else
-		MemWrite16(cpustate->program, cpustate->amout, apph);
+		MemWrite16(amOut, apph);
 
-	return cpustate->amlength1 + 1;
+	return amLength1+1;
 }
 
-static UINT32 opINCW(v60_state *cpustate) /* TRUSTED */
+static UINT32 opINCW(void) /* TRUSTED */
 {
 	UINT32 appw;
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
+	modAdd=PC+1;
+	modDim=2;
 
-	cpustate->amlength1 = ReadAMAddress(cpustate);
+	amLength1=ReadAMAddress();
 
-	if (cpustate->amflag)
-		appw = cpustate->reg[cpustate->amout];
+	if (amFlag)
+		appw=v60.reg[amOut];
 	else
-		appw = MemRead32(cpustate->program, cpustate->amout);
+		appw=MemRead32(amOut);
 
 	ADDL(appw, 1);
 
-	if (cpustate->amflag)
-		cpustate->reg[cpustate->amout] = appw;
+	if (amFlag)
+		v60.reg[amOut]=appw;
 	else
-		MemWrite32(cpustate->program, cpustate->amout, appw);
+		MemWrite32(amOut,appw);
 
-	return cpustate->amlength1 + 1;
+	return amLength1+1;
 }
 
-static UINT32 opDECB(v60_state *cpustate) /* TRUSTED */
+static UINT32 opDECB(void) /* TRUSTED */
 {
 	UINT8 appb;
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 0;
+	modAdd=PC+1;
+	modDim=0;
 
-	cpustate->amlength1 = ReadAMAddress(cpustate);
+	amLength1=ReadAMAddress();
 
-	if (cpustate->amflag)
-		appb = (UINT8)cpustate->reg[cpustate->amout];
+	if (amFlag)
+		appb=(UINT8)v60.reg[amOut];
 	else
-		appb = MemRead8(cpustate->program, cpustate->amout);
+		appb=MemRead8(amOut);
 
 	SUBB(appb, 1);
 
-	if (cpustate->amflag)
-		SETREG8(cpustate->reg[cpustate->amout], appb);
+	if (amFlag)
+		SETREG8(v60.reg[amOut], appb);
 	else
-		MemWrite8(cpustate->program, cpustate->amout, appb);
+		MemWrite8(amOut, appb);
 
-	return cpustate->amlength1 + 1;
+	return amLength1+1;
 }
 
-static UINT32 opDECH(v60_state *cpustate) /* TRUSTED */
+static UINT32 opDECH(void) /* TRUSTED */
 {
 	UINT16 apph;
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 1;
+	modAdd=PC+1;
+	modDim=1;
 
-	cpustate->amlength1 = ReadAMAddress(cpustate);
+	amLength1=ReadAMAddress();
 
-	if (cpustate->amflag)
-		apph = (UINT16)cpustate->reg[cpustate->amout];
+	if (amFlag)
+		apph=(UINT16)v60.reg[amOut];
 	else
-		apph = MemRead16(cpustate->program, cpustate->amout);
+		apph=MemRead16(amOut);
 
 	SUBW(apph, 1);
 
-	if (cpustate->amflag)
-		SETREG16(cpustate->reg[cpustate->amout], apph);
+	if (amFlag)
+		SETREG16(v60.reg[amOut], apph);
 	else
-		MemWrite16(cpustate->program, cpustate->amout, apph);
+		MemWrite16(amOut, apph);
 
-	return cpustate->amlength1 + 1;
+	return amLength1+1;
 }
 
-static UINT32 opDECW(v60_state *cpustate) /* TRUSTED */
+static UINT32 opDECW(void) /* TRUSTED */
 {
 	UINT32 appw;
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
+	modAdd=PC+1;
+	modDim=2;
 
-	cpustate->amlength1 = ReadAMAddress(cpustate);
+	amLength1=ReadAMAddress();
 
-	if (cpustate->amflag)
-		appw = cpustate->reg[cpustate->amout];
+	if (amFlag)
+		appw=v60.reg[amOut];
 	else
-		appw = MemRead32(cpustate->program, cpustate->amout);
+		appw=MemRead32(amOut);
 
 	SUBL(appw, 1);
 
-	if (cpustate->amflag)
-		cpustate->reg[cpustate->amout] = appw;
+	if (amFlag)
+		v60.reg[amOut]=appw;
 	else
-		MemWrite32(cpustate->program, cpustate->amout, appw);
+		MemWrite32(amOut,appw);
 
-	return cpustate->amlength1 + 1;
+	return amLength1+1;
 }
 
-static UINT32 opJMP(v60_state *cpustate) /* TRUSTED */
+static UINT32 opJMP(void) /* TRUSTED */
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 0;
+	modAdd=PC+1;
+	modDim=0;
 
 	// Read the address of the operand
-	ReadAMAddress(cpustate);
+	ReadAMAddress();
 
 	// It cannot be a register!!
-	assert(cpustate->amflag == 0);
+	assert(amFlag==0);
 
 	// Jump there
-	cpustate->PC = cpustate->amout;
+	PC=amOut;
+	ChangePC(PC);
 
 	return 0;
 }
 
-static UINT32 opJSR(v60_state *cpustate) /* TRUSTED */
+static UINT32 opJSR(void) /* TRUSTED */
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 0;
+	modAdd=PC + 1;
+	modDim=0;
 
 	// Read the address of the operand
-	cpustate->amlength1 = ReadAMAddress(cpustate);
+	amLength1=ReadAMAddress();
 
 	// It cannot be a register!!
-	assert(cpustate->amflag == 0);
+	assert(amFlag==0);
 
 	// Save NextPC into the stack
-	cpustate->SP -= 4;
-	MemWrite32(cpustate->program, cpustate->SP, cpustate->PC + cpustate->amlength1 + 1);
+	SP -= 4;
+	MemWrite32(SP, PC + amLength1 + 1);
 
 	// Jump there
-	cpustate->PC = cpustate->amout;
+	PC=amOut;
+	ChangePC(PC);
 
 	return 0;
 }
 
-static UINT32 opPREPARE(v60_state *cpustate)	/* somewhat TRUSTED */
+static UINT32 opPREPARE(void)	/* somewhat TRUSTED */
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
+	modAdd=PC+1;
+	modDim=2;
 
 	// Read the operand
-	cpustate->amlength1 = ReadAM(cpustate);
+	amLength1=ReadAM();
 
 	// step 1: save frame pointer on the stack
-	cpustate->SP -= 4;
-	MemWrite32(cpustate->program, cpustate->SP, cpustate->FP);
+	SP -= 4;
+	MemWrite32(SP, FP);
 
-	// step 2: cpustate->FP = new cpustate->SP
-	cpustate->FP = cpustate->SP;
+	// step 2: FP = new SP
+	FP = SP;
 
-	// step 3: cpustate->SP -= operand
-	cpustate->SP -= cpustate->amout;
+	// step 3: SP -= operand
+	SP -= amOut;
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opRET(v60_state *cpustate) /* TRUSTED */
+static UINT32 opRET(void) /* TRUSTED */
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
+	modAdd=PC + 1;
+	modDim=2;
 
 	// Read the operand
-	ReadAM(cpustate);
+	ReadAM();
 
 	// Read return address from stack
-	cpustate->PC = MemRead32(cpustate->program, cpustate->SP);
-	cpustate->SP +=4;
+	PC=MemRead32(SP);
+	SP+=4;
+	ChangePC(PC);
 
-	// Restore cpustate->AP from stack
-	cpustate->AP = MemRead32(cpustate->program, cpustate->SP);
-	cpustate->SP +=4;
+	// Restore AP from stack
+	AP=MemRead32(SP);
+	SP+=4;
 
 	// Skip stack frame
-	cpustate->SP += cpustate->amout;
+	SP += amOut;
 
 	return 0;
 }
 
-static UINT32 opTRAP(v60_state *cpustate)
+static UINT32 opTRAP(void)
 {
 	UINT32 oldPSW;
 
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 0;
+	modAdd=PC + 1;
+	modDim=0;
 
 	// Read the operand
-	cpustate->amlength1 = ReadAM(cpustate);
+	amLength1=ReadAM();
 
 	// Normalize the flags
-	NORMALIZEFLAGS(cpustate);
+	NORMALIZEFLAGS();
 
-	switch ((cpustate->amout >> 4) & 0xF)
+	switch ((amOut >> 4) & 0xF)
 	{
 	case 0:
-		if (!cpustate->_OV) return cpustate->amlength1 + 1;
+		if (!_OV) return amLength1+1;
 		else break;
 	case 1:
-		if (cpustate->_OV) return cpustate->amlength1 + 1;
+		if (_OV) return amLength1+1;
 		else break;
 	case 2:
-		if (!cpustate->_CY) return cpustate->amlength1 + 1;
+		if (!_CY) return amLength1+1;
 		else break;
 	case 3:
-		if (cpustate->_CY) return cpustate->amlength1 + 1;
+		if (_CY) return amLength1+1;
 		else break;
 	case 4:
-		if (!cpustate->_Z) return cpustate->amlength1 + 1;
+		if (!_Z) return amLength1+1;
 		else break;
 	case 5:
-		if (cpustate->_Z) return cpustate->amlength1 + 1;
+		if (_Z) return amLength1+1;
 		else break;
 	case 6:
-		if (!(cpustate->_CY | cpustate->_Z)) return cpustate->amlength1 + 1;
+		if (!(_CY | _Z)) return amLength1+1;
 		else break;
 	case 7:
-		if ((cpustate->_CY | cpustate->_Z)) return cpustate->amlength1 + 1;
+		if ((_CY | _Z)) return amLength1+1;
 		else break;
 	case 8:
-		if (!cpustate->_S) return cpustate->amlength1 + 1;
+		if (!_S) return amLength1+1;
 		else break;
 	case 9:
-		if (cpustate->_S) return cpustate->amlength1 + 1;
+		if (_S) return amLength1+1;
 		else break;
 	case 10:
 		break;
 	case 11:
-		return cpustate->amlength1 + 1;
+		return amLength1+1;
 	case 12:
-		if (!(cpustate->_S^cpustate->_OV)) return cpustate->amlength1 + 1;
+		if (!(_S^_OV)) return amLength1+1;
 		else break;
 	case 13:
-		if ((cpustate->_S^cpustate->_OV)) return cpustate->amlength1 + 1;
+		if ((_S^_OV)) return amLength1+1;
 		else break;
 	case 14:
-		if (!((cpustate->_S^cpustate->_OV)|cpustate->_Z)) return cpustate->amlength1 + 1;
+		if (!((_S^_OV)|_Z)) return amLength1+1;
 		else break;
 	case 15:
-		if (((cpustate->_S^cpustate->_OV)|cpustate->_Z)) return cpustate->amlength1 + 1;
+		if (((_S^_OV)|_Z)) return amLength1+1;
 		else break;
 	}
 
-	oldPSW = v60_update_psw_for_exception(cpustate, 0, 0);
+	oldPSW = v60_update_psw_for_exception(0, 0);
 
 	// Issue the software trap with interrupts
-	cpustate->SP -= 4;
-	MemWrite32(cpustate->program, cpustate->SP, EXCEPTION_CODE_AND_SIZE(0x3000 + 0x100 * (cpustate->amout & 0xF), 4));
+	SP -= 4;
+	MemWrite32(SP, EXCEPTION_CODE_AND_SIZE(0x3000 + 0x100 * (amOut&0xF), 4));
 
-	cpustate->SP -= 4;
-	MemWrite32(cpustate->program, cpustate->SP, oldPSW);
+	SP -= 4;
+	MemWrite32(SP, oldPSW);
 
-	cpustate->SP -= 4;
-	MemWrite32(cpustate->program, cpustate->SP, cpustate->PC + cpustate->amlength1 + 1);
+	SP -= 4;
+	MemWrite32(SP, PC + amLength1 + 1);
 
-	cpustate->PC = GETINTVECT(cpustate, 48 + (cpustate->amout & 0xF));
+	PC = GETINTVECT(48 + (amOut&0xF));
+	ChangePC(PC);
 
 	return 0;
 }
 
-static UINT32 opRETIU(v60_state *cpustate) /* TRUSTED */
+static UINT32 opRETIU(void) /* TRUSTED */
 {
 	UINT32 newPSW;
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 1;
+	modAdd=PC + 1;
+	modDim=1;
 
 	// Read the operand
-	ReadAM(cpustate);
+	ReadAM();
 
-	// Restore cpustate->PC and cpustate->PSW from stack
-	cpustate->PC = MemRead32(cpustate->program, cpustate->SP);
-	cpustate->SP += 4;
+	// Restore PC and PSW from stack
+	PC = MemRead32(SP);
+	SP += 4;
+	ChangePC(PC);
 
-	newPSW = MemRead32(cpustate->program, cpustate->SP);
-	cpustate->SP += 4;
+	newPSW = MemRead32(SP);
+	SP += 4;
 
 	// Destroy stack frame
-	cpustate->SP += cpustate->amout;
+	SP += amOut;
 
-	v60WritePSW(cpustate, newPSW);
+	v60WritePSW(newPSW);
 
 	return 0;
 }
 
-static UINT32 opRETIS(v60_state *cpustate)
+static UINT32 opRETIS(void)
 {
 	UINT32 newPSW;
 
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 1;
+	modAdd=PC + 1;
+	modDim=1;
 
 	// Read the operand
-	ReadAM(cpustate);
+	ReadAM();
 
-	// Restore cpustate->PC and cpustate->PSW from stack
-	cpustate->PC = MemRead32(cpustate->program, cpustate->SP);
-	cpustate->SP += 4;
+	// Restore PC and PSW from stack
+	PC = MemRead32(SP);
+	SP += 4;
+	ChangePC(PC);
 
-	newPSW = MemRead32(cpustate->program, cpustate->SP);
-	cpustate->SP += 4;
+	newPSW = MemRead32(SP);
+	SP += 4;
 
 	// Destroy stack frame
-	cpustate->SP += cpustate->amout;
+	SP += amOut;
 
-	v60WritePSW(cpustate, newPSW);
+	v60WritePSW(newPSW);
 
 	return 0;
 }
 
-static UINT32 opSTTASK(v60_state *cpustate)
+static UINT32 opSTTASK(void)
 {
 	int i;
 	UINT32 adr;
 
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
+	modAdd=PC + 1;
+	modDim=2;
 
-	cpustate->amlength1 = ReadAM(cpustate);
+	amLength1 = ReadAM();
 
-	adr = cpustate->TR;
+	adr = TR;
 
-	v60WritePSW(cpustate, v60ReadPSW(cpustate) | 0x10000000);
-	v60SaveStack(cpustate);
+	v60WritePSW(v60ReadPSW() | 0x10000000);
+	v60SaveStack();
 
-	MemWrite32(cpustate->program, adr, cpustate->TKCW);
+	MemWrite32(adr, TKCW);
 	adr += 4;
-	if(cpustate->SYCW & 0x100) {
-		MemWrite32(cpustate->program, adr, cpustate->L0SP);
+	if(SYCW & 0x100) {
+		MemWrite32(adr, L0SP);
 		adr += 4;
 	}
-	if(cpustate->SYCW & 0x200) {
-		MemWrite32(cpustate->program, adr, cpustate->L1SP);
+	if(SYCW & 0x200) {
+		MemWrite32(adr, L1SP);
 		adr += 4;
 	}
-	if(cpustate->SYCW & 0x400) {
-		MemWrite32(cpustate->program, adr, cpustate->L2SP);
+	if(SYCW & 0x400) {
+		MemWrite32(adr, L2SP);
 		adr += 4;
 	}
-	if(cpustate->SYCW & 0x800) {
-		MemWrite32(cpustate->program, adr, cpustate->L3SP);
+	if(SYCW & 0x800) {
+		MemWrite32(adr, L3SP);
 		adr += 4;
 	}
 
 	// 31 registers supported, _not_ 32
-	for(i = 0; i < 31; i++)
-		if(cpustate->amout & (1 << i)) {
-			MemWrite32(cpustate->program, adr, cpustate->reg[i]);
+	for(i=0; i<31; i++)
+		if(amOut & (1<<i)) {
+			MemWrite32(adr, v60.reg[i]);
 			adr += 4;
 		}
 
 	// #### Ignore the virtual addressing crap.
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opGETPSW(v60_state *cpustate)
+static UINT32 opGETPSW(void)
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
-	cpustate->modwritevalw = v60ReadPSW(cpustate);
+	modAdd=PC + 1;
+	modDim=2;
+	modWriteValW=v60ReadPSW();
 
-	// Write cpustate->PSW to the operand
-	cpustate->amlength1 = WriteAM(cpustate);
+	// Write PSW to the operand
+	amLength1=WriteAM();
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opTASI(v60_state *cpustate)
+static UINT32 opTASI(void)
 {
 	UINT8 appb;
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 0;
+	modAdd=PC + 1;
+	modDim=0;
 
 	// Load the address of the operand
-	cpustate->amlength1 = ReadAMAddress(cpustate);
+	amLength1=ReadAMAddress();
 
 	// Load UINT8 from the address
-	if (cpustate->amflag)
-		appb = (UINT8)cpustate->reg[cpustate->amout & 0x1F];
+	if (amFlag)
+		appb=(UINT8)v60.reg[amOut&0x1F];
 	else
-		appb = MemRead8(cpustate->program, cpustate->amout);
+		appb=MemRead8(amOut);
 
-	// Set the flags for SUB appb, FF
+	// Set the flags for SUB appb,FF
 	SUBB(appb, 0xff);
 
 	// Write FF in the operand
-	if (cpustate->amflag)
-		SETREG8(cpustate->reg[cpustate->amout & 0x1F], 0xFF);
+	if (amFlag)
+		SETREG8(v60.reg[amOut&0x1F], 0xFF);
 	else
-		MemWrite8(cpustate->program, cpustate->amout, 0xFF);
+		MemWrite8(amOut,0xFF);
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opCLRTLB(v60_state *cpustate)
+static UINT32 opCLRTLB(void)
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
+	modAdd=PC+1;
+	modDim=2;
 
 	// Read the operand
-	cpustate->amlength1 = ReadAM(cpustate);
+	amLength1=ReadAM();
 
 	// @@@ TLB not yet emulated
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opPOPM(v60_state *cpustate)
+static UINT32 opPOPM(void)
 {
 	int i;
 
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
+	modAdd=PC+1;
+	modDim=2;
 
 	// Read the bit register list
-	cpustate->amlength1 = ReadAM(cpustate);
+	amLength1=ReadAM();
 
-	for (i = 0;i < 31;i++)
-		if (cpustate->amout & (1 << i))
+	for (i=0;i<31;i++)
+		if (amOut & (1<<i))
 		{
-			cpustate->reg[i] = MemRead32(cpustate->program, cpustate->SP);
-			cpustate->SP += 4;
+			v60.reg[i] = MemRead32(SP);
+			SP += 4;
 		}
 
-	if (cpustate->amout & (1 << 31))
+	if (amOut & (1<<31))
 	{
-		v60WritePSW(cpustate, (v60ReadPSW(cpustate) & 0xffff0000) | MemRead16(cpustate->program, cpustate->SP));
-		cpustate->SP += 4;
+		v60WritePSW((v60ReadPSW() & 0xffff0000) | MemRead16(SP));
+		SP += 4;
 	}
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opPUSHM(v60_state *cpustate)
+static UINT32 opPUSHM(void)
 {
 	int i;
 
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
+	modAdd=PC+1;
+	modDim=2;
 
 	// Read the bit register list
-	cpustate->amlength1 = ReadAM(cpustate);
+	amLength1=ReadAM();
 
-	if (cpustate->amout & (1 << 31))
+	if (amOut & (1<<31))
 	{
-		cpustate->SP -= 4;
-		MemWrite32(cpustate->program, cpustate->SP, v60ReadPSW(cpustate));
+		SP -= 4;
+		MemWrite32(SP,v60ReadPSW());
 	}
 
-	for (i = 0;i < 31;i++)
-		if (cpustate->amout & (1 << (30 - i)))
+	for (i=0;i<31;i++)
+		if (amOut & (1<<(30-i)))
 		{
-			cpustate->SP -= 4;
-			MemWrite32(cpustate->program, cpustate->SP, cpustate->reg[(30 - i)]);
+			SP -= 4;
+			MemWrite32(SP,v60.reg[(30-i)]);
 		}
 
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opTESTB(v60_state *cpustate) /* TRUSTED */
+static UINT32 opTESTB(void) /* TRUSTED */
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 0;
+	modAdd=PC+1;
+	modDim=0;
 
 	// Read the operand
-	cpustate->amlength1 = ReadAM(cpustate);
+	amLength1=ReadAM();
 
-	cpustate->_Z = (cpustate->amout == 0);
-	cpustate->_S = ((cpustate->amout & 0x80) != 0);
-	cpustate->_CY = 0;
-	cpustate->_OV = 0;
+	_Z = (amOut == 0);
+	_S = ((amOut & 0x80) != 0);
+	_CY = 0;
+	_OV = 0;
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opTESTH(v60_state *cpustate) /* TRUSTED */
+static UINT32 opTESTH(void) /* TRUSTED */
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 1;
+	modAdd=PC+1;
+	modDim=1;
 
 	// Read the operand
-	cpustate->amlength1 = ReadAM(cpustate);
+	amLength1=ReadAM();
 
-	cpustate->_Z = (cpustate->amout == 0);
-	cpustate->_S = ((cpustate->amout & 0x8000) != 0);
-	cpustate->_CY = 0;
-	cpustate->_OV = 0;
+	_Z = (amOut == 0);
+	_S = ((amOut & 0x8000) != 0);
+	_CY = 0;
+	_OV = 0;
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opTESTW(v60_state *cpustate) /* TRUSTED */
+static UINT32 opTESTW(void) /* TRUSTED */
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
+	modAdd=PC+1;
+	modDim=2;
 
 	// Read the operand
-	cpustate->amlength1 = ReadAM(cpustate);
+	amLength1=ReadAM();
 
-	cpustate->_Z = (cpustate->amout == 0);
-	cpustate->_S = ((cpustate->amout & 0x80000000) != 0);
-	cpustate->_CY = 0;
-	cpustate->_OV = 0;
+	_Z = (amOut == 0);
+	_S = ((amOut & 0x80000000) != 0);
+	_CY = 0;
+	_OV = 0;
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opPUSH(v60_state *cpustate)
+static UINT32 opPUSH(void)
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
+	modAdd=PC+1;
+	modDim=2;
 
-	cpustate->amlength1 = ReadAM(cpustate);
+	amLength1=ReadAM();
 
-	cpustate->SP-=4;
-	MemWrite32(cpustate->program, cpustate->SP, cpustate->amout);
+	SP-=4;
+	MemWrite32(SP,amOut);
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
-static UINT32 opPOP(v60_state *cpustate)
+static UINT32 opPOP(void)
 {
-	cpustate->modadd = cpustate->PC + 1;
-	cpustate->moddim = 2;
-	cpustate->modwritevalw = MemRead32(cpustate->program, cpustate->SP);
-	cpustate->SP +=4;
-	cpustate->amlength1 = WriteAM(cpustate);
+	modAdd=PC+1;
+	modDim=2;
+	modWriteValW=MemRead32(SP);
+	SP+=4;
+	amLength1=WriteAM();
 
-	return cpustate->amlength1 + 1;
+	return amLength1 + 1;
 }
 
 
-static UINT32 opINCB_0(v60_state *cpustate) { cpustate->modm = 0; return opINCB(cpustate); }
-static UINT32 opINCB_1(v60_state *cpustate) { cpustate->modm = 1; return opINCB(cpustate); }
-static UINT32 opINCH_0(v60_state *cpustate) { cpustate->modm = 0; return opINCH(cpustate); }
-static UINT32 opINCH_1(v60_state *cpustate) { cpustate->modm = 1; return opINCH(cpustate); }
-static UINT32 opINCW_0(v60_state *cpustate) { cpustate->modm = 0; return opINCW(cpustate); }
-static UINT32 opINCW_1(v60_state *cpustate) { cpustate->modm = 1; return opINCW(cpustate); }
+static UINT32 opINCB_0(void) { modM=0; return opINCB(); }
+static UINT32 opINCB_1(void) { modM=1; return opINCB(); }
+static UINT32 opINCH_0(void) { modM=0; return opINCH(); }
+static UINT32 opINCH_1(void) { modM=1; return opINCH(); }
+static UINT32 opINCW_0(void) { modM=0; return opINCW(); }
+static UINT32 opINCW_1(void) { modM=1; return opINCW(); }
 
-static UINT32 opDECB_0(v60_state *cpustate) { cpustate->modm = 0; return opDECB(cpustate); }
-static UINT32 opDECB_1(v60_state *cpustate) { cpustate->modm = 1; return opDECB(cpustate); }
-static UINT32 opDECH_0(v60_state *cpustate) { cpustate->modm = 0; return opDECH(cpustate); }
-static UINT32 opDECH_1(v60_state *cpustate) { cpustate->modm = 1; return opDECH(cpustate); }
-static UINT32 opDECW_0(v60_state *cpustate) { cpustate->modm = 0; return opDECW(cpustate); }
-static UINT32 opDECW_1(v60_state *cpustate) { cpustate->modm = 1; return opDECW(cpustate); }
+static UINT32 opDECB_0(void) { modM=0; return opDECB(); }
+static UINT32 opDECB_1(void) { modM=1; return opDECB(); }
+static UINT32 opDECH_0(void) { modM=0; return opDECH(); }
+static UINT32 opDECH_1(void) { modM=1; return opDECH(); }
+static UINT32 opDECW_0(void) { modM=0; return opDECW(); }
+static UINT32 opDECW_1(void) { modM=1; return opDECW(); }
 
-static UINT32 opJMP_0(v60_state *cpustate) { cpustate->modm = 0; return opJMP(cpustate); }
-static UINT32 opJMP_1(v60_state *cpustate) { cpustate->modm = 1; return opJMP(cpustate); }
+static UINT32 opJMP_0(void) { modM=0; return opJMP(); }
+static UINT32 opJMP_1(void) { modM=1; return opJMP(); }
 
-static UINT32 opJSR_0(v60_state *cpustate) { cpustate->modm = 0; return opJSR(cpustate); }
-static UINT32 opJSR_1(v60_state *cpustate) { cpustate->modm = 1; return opJSR(cpustate); }
+static UINT32 opJSR_0(void) { modM=0; return opJSR(); }
+static UINT32 opJSR_1(void) { modM=1; return opJSR(); }
 
-static UINT32 opPREPARE_0(v60_state *cpustate) { cpustate->modm = 0; return opPREPARE(cpustate); }
-static UINT32 opPREPARE_1(v60_state *cpustate) { cpustate->modm = 1; return opPREPARE(cpustate); }
+static UINT32 opPREPARE_0(void) { modM=0; return opPREPARE(); }
+static UINT32 opPREPARE_1(void) { modM=1; return opPREPARE(); }
 
-static UINT32 opRET_0(v60_state *cpustate) { cpustate->modm = 0; return opRET(cpustate); }
-static UINT32 opRET_1(v60_state *cpustate) { cpustate->modm = 1; return opRET(cpustate); }
+static UINT32 opRET_0(void) { modM=0; return opRET(); }
+static UINT32 opRET_1(void) { modM=1; return opRET(); }
 
-static UINT32 opTRAP_0(v60_state *cpustate) { cpustate->modm = 0; return opTRAP(cpustate); }
-static UINT32 opTRAP_1(v60_state *cpustate) { cpustate->modm = 1; return opTRAP(cpustate); }
+static UINT32 opTRAP_0(void) { modM=0; return opTRAP(); }
+static UINT32 opTRAP_1(void) { modM=1; return opTRAP(); }
 
-static UINT32 opRETIU_0(v60_state *cpustate) { cpustate->modm = 0; return opRETIU(cpustate); }
-static UINT32 opRETIU_1(v60_state *cpustate) { cpustate->modm = 1; return opRETIU(cpustate); }
+static UINT32 opRETIU_0(void) { modM=0; return opRETIU(); }
+static UINT32 opRETIU_1(void) { modM=1; return opRETIU(); }
 
-static UINT32 opRETIS_0(v60_state *cpustate) { cpustate->modm = 0; return opRETIS(cpustate); }
-static UINT32 opRETIS_1(v60_state *cpustate) { cpustate->modm = 1; return opRETIS(cpustate); }
+static UINT32 opRETIS_0(void) { modM=0; return opRETIS(); }
+static UINT32 opRETIS_1(void) { modM=1; return opRETIS(); }
 
-static UINT32 opGETPSW_0(v60_state *cpustate) { cpustate->modm = 0; return opGETPSW(cpustate); }
-static UINT32 opGETPSW_1(v60_state *cpustate) { cpustate->modm = 1; return opGETPSW(cpustate); }
+static UINT32 opGETPSW_0(void) { modM=0; return opGETPSW(); }
+static UINT32 opGETPSW_1(void) { modM=1; return opGETPSW(); }
 
-static UINT32 opTASI_0(v60_state *cpustate) { cpustate->modm = 0; return opTASI(cpustate); }
-static UINT32 opTASI_1(v60_state *cpustate) { cpustate->modm = 1; return opTASI(cpustate); }
+static UINT32 opTASI_0(void) { modM=0; return opTASI(); }
+static UINT32 opTASI_1(void) { modM=1; return opTASI(); }
 
-static UINT32 opCLRTLB_0(v60_state *cpustate) { cpustate->modm = 0; return opCLRTLB(cpustate); }
-static UINT32 opCLRTLB_1(v60_state *cpustate) { cpustate->modm = 1; return opCLRTLB(cpustate); }
+static UINT32 opCLRTLB_0(void) { modM=0; return opCLRTLB(); }
+static UINT32 opCLRTLB_1(void) { modM=1; return opCLRTLB(); }
 
-static UINT32 opPOPM_0(v60_state *cpustate) { cpustate->modm = 0; return opPOPM(cpustate); }
-static UINT32 opPOPM_1(v60_state *cpustate) { cpustate->modm = 1; return opPOPM(cpustate); }
+static UINT32 opPOPM_0(void) { modM=0; return opPOPM(); }
+static UINT32 opPOPM_1(void) { modM=1; return opPOPM(); }
 
-static UINT32 opPUSHM_0(v60_state *cpustate) { cpustate->modm = 0; return opPUSHM(cpustate); }
-static UINT32 opPUSHM_1(v60_state *cpustate) { cpustate->modm = 1; return opPUSHM(cpustate); }
+static UINT32 opPUSHM_0(void) { modM=0; return opPUSHM(); }
+static UINT32 opPUSHM_1(void) { modM=1; return opPUSHM(); }
 
-static UINT32 opTESTB_0(v60_state *cpustate) { cpustate->modm = 0; return opTESTB(cpustate); }
-static UINT32 opTESTB_1(v60_state *cpustate) { cpustate->modm = 1; return opTESTB(cpustate); }
+static UINT32 opTESTB_0(void) { modM=0; return opTESTB(); }
+static UINT32 opTESTB_1(void) { modM=1; return opTESTB(); }
 
-static UINT32 opTESTH_0(v60_state *cpustate) { cpustate->modm = 0; return opTESTH(cpustate); }
-static UINT32 opTESTH_1(v60_state *cpustate) { cpustate->modm = 1; return opTESTH(cpustate); }
+static UINT32 opTESTH_0(void) { modM=0; return opTESTH(); }
+static UINT32 opTESTH_1(void) { modM=1; return opTESTH(); }
 
-static UINT32 opTESTW_0(v60_state *cpustate) { cpustate->modm = 0; return opTESTW(cpustate); }
-static UINT32 opTESTW_1(v60_state *cpustate) { cpustate->modm = 1; return opTESTW(cpustate); }
+static UINT32 opTESTW_0(void) { modM=0; return opTESTW(); }
+static UINT32 opTESTW_1(void) { modM=1; return opTESTW(); }
 
-static UINT32 opPUSH_0(v60_state *cpustate) { cpustate->modm = 0; return opPUSH(cpustate); }
-static UINT32 opPUSH_1(v60_state *cpustate) { cpustate->modm = 1; return opPUSH(cpustate); }
+static UINT32 opPUSH_0(void) { modM=0; return opPUSH(); }
+static UINT32 opPUSH_1(void) { modM=1; return opPUSH(); }
 
-static UINT32 opPOP_0(v60_state *cpustate) { cpustate->modm = 0; return opPOP(cpustate); }
-static UINT32 opPOP_1(v60_state *cpustate) { cpustate->modm = 1; return opPOP(cpustate); }
+static UINT32 opPOP_0(void) { modM=0; return opPOP(); }
+static UINT32 opPOP_1(void) { modM=1; return opPOP(); }
 
-static UINT32 opSTTASK_0(v60_state *cpustate) { cpustate->modm = 0; return opSTTASK(cpustate); }
-static UINT32 opSTTASK_1(v60_state *cpustate) { cpustate->modm = 1; return opSTTASK(cpustate); }
+static UINT32 opSTTASK_0(void) { modM=0; return opSTTASK(); }
+static UINT32 opSTTASK_1(void) { modM=1; return opSTTASK(); }

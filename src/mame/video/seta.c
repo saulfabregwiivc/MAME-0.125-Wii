@@ -136,6 +136,7 @@ Note:   if MAME_DEBUG is defined, pressing Z with:
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "sound/x1_010.h"
 #include "seta.h"
 
@@ -207,7 +208,6 @@ static const struct x_offset game_offsets[] =
 	{ "triplfun", {  0,  0 }, { -1, -1 } },	// correct (test mode) flip screen not supported?
 	{ "wrofaero", {  0,  0 }, {  0,  0 } },	// unknown
 	{ "jjsquawk", {  1,  1 }, { -1, -1 } },	// correct (test mode)
-	{ "jjsquawb", {  1,  1 }, { -1, -1 } },	// correct (test mode)
 	{ "kamenrid", {  0,  0 }, { -2, -2 } },	// correct (map, banpresto logo)
 	{ "extdwnhl", {  0,  0 }, { -2, -2 } },	// correct (test grid, background images)
 	{ "sokonuke", {  0,  0 }, { -2, -2 } },	// correct (game selection, test grid)
@@ -227,17 +227,17 @@ static const struct x_offset *global_offsets;
     ---- --1-       Coin #1 Counter
     ---- ---0       Coin #0 Counter     */
 
-void seta_coin_lockout_w(running_machine *machine, int data)
+void seta_coin_lockout_w(int data)
 {
-	static int seta_coin_lockout;
+	static int seta_coin_lockout = 1;
 	static const game_driver *seta_driver = NULL;
 	static const char *const seta_nolockout[8] = { "blandia", "gundhara", "kamenrid", "zingzip", "eightfrc", "extdwnhl", "sokonuke", "zombraid"};
 
 	/* Only compute seta_coin_lockout when confronted with a new gamedrv */
-	if (seta_driver != machine->gamedrv)
+	if (seta_driver != Machine->gamedrv)
 	{
 		int i;
-		seta_driver = machine->gamedrv;
+		seta_driver = Machine->gamedrv;
 
 		seta_coin_lockout = 1;
 		for (i=0; i<ARRAY_LENGTH(seta_nolockout); i++)
@@ -279,10 +279,9 @@ WRITE16_HANDLER( seta_vregs_w )
         ---- ---- ---- ---0     Coin #0 Counter     */
 			if (ACCESSING_BITS_0_7)
 			{
-				const device_config *x1_010 = devtag_get_device(space->machine, "x1");
-				seta_coin_lockout_w (space->machine, data & 0x0f);
-				if (x1_010 != NULL)
-					seta_sound_enable_w (x1_010, data & 0x20);
+				seta_coin_lockout_w (data & 0x0f);
+				if (sndti_exists(SOUND_X1_010, 0))
+					seta_sound_enable_w (data & 0x20);
 				coin_counter_w(0,data & 0x01);
 				coin_counter_w(1,data & 0x02);
 			}
@@ -306,8 +305,8 @@ WRITE16_HANDLER( seta_vregs_w )
 
 				if (new_bank != seta_samples_bank)
 				{
-					UINT8 *rom = memory_region(space->machine, "x1");
-					int samples_len = memory_region_length(space->machine, "x1");
+					UINT8 *rom = memory_region(REGION_SOUND1);
+					int samples_len = memory_region_length(REGION_SOUND1);
 					int addr;
 
 					seta_samples_bank = new_bank;
@@ -320,7 +319,7 @@ WRITE16_HANDLER( seta_vregs_w )
 						if ( (samples_len > 0x100000) && ((addr+0x40000) <= samples_len) )
 							memcpy(&rom[0xc0000],&rom[addr],0x40000);
 						else
-							logerror("PC %06X - Invalid samples bank %02X !\n", cpu_get_pc(space->cpu), new_bank);
+							logerror("PC %06X - Invalid samples bank %02X !\n", activecpu_get_pc(), new_bank);
 					}
 					else if (samples_len == 0x480000)	/* zombraid */
 					{
@@ -426,7 +425,7 @@ WRITE16_HANDLER( twineagl_tilebank_w )
 		if (twineagl_tilebank[offset] != data)
 		{
 			twineagl_tilebank[offset] = data;
-			tilemap_mark_all_tiles_dirty_all(space->machine);
+			tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 		}
 	}
 }
@@ -447,18 +446,18 @@ VIDEO_START( seta_2_layers )
        at any given time */
 
 	/* layer 0 */
-	tilemap_0 = tilemap_create(	machine, get_tile_info_0, tilemap_scan_rows,
+	tilemap_0 = tilemap_create(	get_tile_info_0, tilemap_scan_rows,
 								 16,16, 64,32 );
 
-	tilemap_1 = tilemap_create(	machine, get_tile_info_1, tilemap_scan_rows,
+	tilemap_1 = tilemap_create(	get_tile_info_1, tilemap_scan_rows,
 								 16,16, 64,32 );
 
 
 	/* layer 1 */
-	tilemap_2 = tilemap_create(	machine, get_tile_info_2, tilemap_scan_rows,
+	tilemap_2 = tilemap_create(	get_tile_info_2, tilemap_scan_rows,
 								 16,16, 64,32 );
 
-	tilemap_3 = tilemap_create(	machine, get_tile_info_3, tilemap_scan_rows,
+	tilemap_3 = tilemap_create(	get_tile_info_3, tilemap_scan_rows,
 								 16,16, 64,32 );
 
 		tilemaps_flip = 0;
@@ -480,10 +479,10 @@ VIDEO_START( seta_1_layer )
        at any given time */
 
 	/* layer 0 */
-	tilemap_0 = tilemap_create(	machine, get_tile_info_0, tilemap_scan_rows,
+	tilemap_0 = tilemap_create(	get_tile_info_0, tilemap_scan_rows,
 								 16,16, 64,32 );
 
-	tilemap_1 = tilemap_create(	machine, get_tile_info_1, tilemap_scan_rows,
+	tilemap_1 = tilemap_create(	get_tile_info_1, tilemap_scan_rows,
 								 16,16, 64,32 );
 
 
@@ -506,10 +505,10 @@ VIDEO_START( twineagl_1_layer )
        at any given time */
 
 	/* layer 0 */
-	tilemap_0 = tilemap_create(	machine, twineagl_get_tile_info_0, tilemap_scan_rows,
+	tilemap_0 = tilemap_create(	twineagl_get_tile_info_0, tilemap_scan_rows,
 								 16,16, 64,32 );
 
-	tilemap_1 = tilemap_create(	machine, twineagl_get_tile_info_1, tilemap_scan_rows,
+	tilemap_1 = tilemap_create(	twineagl_get_tile_info_1, tilemap_scan_rows,
 								 16,16, 64,32 );
 
 
@@ -636,14 +635,6 @@ PALETTE_INIT( inttoote )
 		int data = (color_prom[x*2] <<8) | color_prom[x*2+1];
 		palette_set_color_rgb(machine, x, pal5bit(data >> 10),pal5bit(data >> 5),pal5bit(data >> 0));
 	}
-}
-
-PALETTE_INIT( setaroul )
-{
-	machine->gfx[0]->color_granularity=16;
-	machine->gfx[1]->color_granularity=16;
-
-	PALETTE_INIT_CALL(inttoote);
 }
 
 PALETTE_INIT( usclssic )
@@ -809,11 +800,12 @@ twineagl:   000 027 00 0f   (test mode)
 			color	=	( color >> (16-5) ) % total_color_codes;
 			code	=	(code & 0x3fff) + (bank * 0x4000);
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 					code,
 					color,
 					flipx, flipy,
-					((sx + 0x10) & 0x1ff) - 0x10,((sy + 8) & 0x0ff) - 8,0);
+					((sx + 0x10) & 0x1ff) - 0x10,((sy + 8) & 0x0ff) - 8,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	/* next column */
 	}
@@ -870,11 +862,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		y = max_y - y;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				code,
 				color,
 				flipx, flipy,
-				((x + xoffs + 0x10) & 0x1ff) - 0x10,((y - yoffs + 8) & 0x0ff) - 8,0);
+				((x + xoffs + 0x10) & 0x1ff) - 0x10,((y - yoffs + 8) & 0x0ff) - 8,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 
 }
@@ -895,7 +888,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 VIDEO_UPDATE( seta_no_layers )
 {
 	set_pens(screen->machine);
-	bitmap_fill(bitmap,cliprect,0x1f0);
+	fillbitmap(bitmap,0x1f0,cliprect);
 	draw_sprites(screen->machine,bitmap,cliprect);
 	return 0;
 }
@@ -915,7 +908,7 @@ static VIDEO_UPDATE( seta_layers )
 
 	flip ^= tilemaps_flip;
 
-	tilemap_set_flip_all(screen->machine, flip ? (TILEMAP_FLIPX|TILEMAP_FLIPY) : 0 );
+	tilemap_set_flip(ALL_TILEMAPS, flip ? (TILEMAP_FLIPX|TILEMAP_FLIPY) : 0 );
 
 	x_0		=	seta_vctrl_0[ 0/2 ];
 	y_0		=	seta_vctrl_0[ 2/2 ];
@@ -973,11 +966,11 @@ static VIDEO_UPDATE( seta_layers )
 
 
 #ifdef MAME_DEBUG
-if (input_code_pressed(screen->machine, KEYCODE_Z))
+if (input_code_pressed(KEYCODE_Z))
 {	int msk = 0;
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
-	if (input_code_pressed(screen->machine, KEYCODE_A))	msk |= 8;
+	if (input_code_pressed(KEYCODE_Q))	msk |= 1;
+	if (input_code_pressed(KEYCODE_W))	msk |= 2;
+	if (input_code_pressed(KEYCODE_A))	msk |= 8;
 	if (msk != 0) layers_ctrl &= msk;
 
 	if (tilemap_2)		popmessage("VR:%04X-%04X-%04X L0:%04X L1:%04X",seta_vregs[0],seta_vregs[1],seta_vregs[2],seta_vctrl_0[4/2],seta_vctrl_2[4/2]);
@@ -985,7 +978,7 @@ if (input_code_pressed(screen->machine, KEYCODE_Z))
 }
 #endif
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	if (order & 1)	// swap the layers?
 	{

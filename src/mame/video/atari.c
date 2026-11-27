@@ -7,8 +7,15 @@
 ******************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "includes/atari.h"
 #include "video/gtia.h"
+
+#ifdef	LSB_FIRST
+#define BYTE_XOR(n) (n)
+#else
+#define BYTE_XOR(n) ((n)^1)
+#endif
 
 #define VERBOSE 0
 
@@ -713,8 +720,7 @@ VIDEO_START( atari )
 	LOG(("atari antic_vh_start\n"));
     memset(&antic, 0, sizeof(antic));
 
-	antic.renderer = antic_mode_0_xx;
-	antic.cclk_expand = auto_alloc_array(machine, UINT32, 21 * 256);
+	antic.cclk_expand = auto_malloc(21 * 256 * sizeof(UINT32));
 
 	antic.pf_21 	  = &antic.cclk_expand[ 0 * 256];
 	antic.pf_x10b	  = &antic.cclk_expand[ 1 * 256];
@@ -726,7 +732,7 @@ VIDEO_START( atari )
 	antic.pf_gtia2	  = &antic.cclk_expand[19 * 256];
 	antic.pf_gtia3	  = &antic.cclk_expand[20 * 256];
 
-	antic.used_colors = auto_alloc_array(machine, UINT8, 21 * 256);
+	antic.used_colors = auto_malloc(21 * 256 * sizeof(UINT8));
 
 	memset(antic.used_colors, 0, 21 * 256 * sizeof(UINT8));
 
@@ -749,7 +755,7 @@ VIDEO_START( atari )
 
 	for( i = 0; i < 64; i++ )
     {
-		antic.prio_table[i] = auto_alloc_array(machine, UINT8, 8*256);
+		antic.prio_table[i] = auto_malloc(8*256);
     }
 
 	LOG(("atari prio_init\n"));
@@ -757,7 +763,8 @@ VIDEO_START( atari )
 
 	for( i = 0; i < video_screen_get_height(machine->primary_screen); i++ )
     {
-		antic.video[i] = auto_alloc_clear(machine, VIDEO);
+		antic.video[i] = auto_malloc(sizeof(VIDEO));
+		memset(antic.video[i], 0, sizeof(VIDEO));
     }
 
     VIDEO_START_CALL(generic_bitmapped);
@@ -788,6 +795,8 @@ VIDEO_UPDATE( atari )
 	}
 	return 0;
 }
+
+static atari_renderer_func antic_renderer = antic_mode_0_xx;
 
 static void artifacts_gfx(UINT8 *src, UINT8 *dst, int width)
 {
@@ -938,7 +947,7 @@ static void artifacts_txt(UINT8 * src, UINT8 * dst, int width)
 }
 
 
-static void antic_linerefresh(running_machine *machine)
+static void antic_linerefresh(void)
 {
 	int x, y;
 	UINT8 *src;
@@ -946,7 +955,7 @@ static void antic_linerefresh(running_machine *machine)
 	UINT32 scanline[4 + (HCHARS * 2) + 4];
 
 	/* increment the scanline */
-    if( ++antic.scanline == video_screen_get_height(machine->primary_screen) )
+    if( ++antic.scanline == video_screen_get_height(Machine->primary_screen) )
     {
         /* and return to the top if the frame was complete */
         antic.scanline = 0;
@@ -982,16 +991,16 @@ static void antic_linerefresh(running_machine *machine)
 	if ( (antic.cmd & ANTIC_HSCR) == 0  || (antic.pfwidth == 48) || (antic.pfwidth == 32))
 	{
 		/* no hscroll */
-		dst[3] = antic.color_lookup[src[BYTE_XOR_LE(0)]] | antic.color_lookup[src[BYTE_XOR_LE(1)]] << 16;
+		dst[3] = antic.color_lookup[src[BYTE_XOR(0)]] | antic.color_lookup[src[BYTE_XOR(1)]] << 16;
 		src += 2;
 		dst += 4;
 		for( x = 1; x < HCHARS-1; x++ )
 		{
-			*dst++ = antic.color_lookup[src[BYTE_XOR_LE(0)]] | antic.color_lookup[src[BYTE_XOR_LE(1)]] << 16;
-			*dst++ = antic.color_lookup[src[BYTE_XOR_LE(2)]] | antic.color_lookup[src[BYTE_XOR_LE(3)]] << 16;
+			*dst++ = antic.color_lookup[src[BYTE_XOR(0)]] | antic.color_lookup[src[BYTE_XOR(1)]] << 16;
+			*dst++ = antic.color_lookup[src[BYTE_XOR(2)]] | antic.color_lookup[src[BYTE_XOR(3)]] << 16;
 			src += 4;
 		}
-		dst[0] = antic.color_lookup[src[BYTE_XOR_LE(0)]] | antic.color_lookup[src[BYTE_XOR_LE(1)]] << 16;
+		dst[0] = antic.color_lookup[src[BYTE_XOR(0)]] | antic.color_lookup[src[BYTE_XOR(1)]] << 16;
 	}
 	else
 	{
@@ -1024,9 +1033,9 @@ static void antic_linerefresh(running_machine *machine)
 						}
 						else
 						{
-							*dst++ = antic.color_lookup[src[BYTE_XOR_LE(0)]] | antic.color_lookup[src[BYTE_XOR_LE(1)]] << 16;
+							*dst++ = antic.color_lookup[src[BYTE_XOR(0)]] | antic.color_lookup[src[BYTE_XOR(1)]] << 16;
 						}
-						*dst++ = antic.color_lookup[src[BYTE_XOR_LE(2)]] | antic.color_lookup[src[BYTE_XOR_LE(3)]] << 16;
+						*dst++ = antic.color_lookup[src[BYTE_XOR(2)]] | antic.color_lookup[src[BYTE_XOR(3)]] << 16;
 						src += 4;
 					}
 					for ( ; x < HCHARS-1; x++ )
@@ -1043,33 +1052,33 @@ static void antic_linerefresh(running_machine *machine)
 	dst[2] = antic.color_lookup[PBK] | antic.color_lookup[PBK] << 16;
 	dst[3] = antic.color_lookup[PBK] | antic.color_lookup[PBK] << 16;
 
-	draw_scanline8(tmpbitmap, 12, y, MIN(tmpbitmap->width - 12, sizeof(scanline)), (const UINT8 *) scanline, NULL);
+	draw_scanline8(tmpbitmap, 12, y, sizeof(scanline), (const UINT8 *) scanline, NULL, -1);
 }
 
-static int cycle(running_machine *machine)
+static int cycle(void)
 {
-	return video_screen_get_hpos(machine->primary_screen) * CYCLES_PER_LINE / video_screen_get_width(machine->primary_screen);
+	return video_screen_get_hpos(Machine->primary_screen) * CYCLES_PER_LINE / video_screen_get_width(Machine->primary_screen);
 }
 
-static void after(running_machine *machine, int cycles, timer_fired_func function, const char *funcname)
+static void after(int cycles, timer_fired_func function, const char *funcname)
 {
-    attotime duration = attotime_make(0, attotime_to_attoseconds(video_screen_get_scan_period(machine->primary_screen)) * cycles / CYCLES_PER_LINE);
+    attotime duration = attotime_make(0, attotime_to_attoseconds(video_screen_get_scan_period(Machine->primary_screen)) * cycles / CYCLES_PER_LINE);
     (void)funcname;
 	LOG(("           after %3d (%5.1f us) %s\n", cycles, attotime_to_double(duration) * 1.0e6, funcname));
-	timer_set(machine, duration, NULL, 0, function);
+	timer_set(duration, NULL, 0, function);
 }
 
 static TIMER_CALLBACK( antic_issue_dli )
 {
 	if( antic.w.nmien & DLI_NMI )
 	{
-		LOG(("           @cycle #%3d issue DLI\n", cycle(machine)));
+		LOG(("           @cycle #%3d issue DLI\n", cycle()));
 		antic.r.nmist |= DLI_NMI;
-		cputag_set_input_line(machine, "maincpu", INPUT_LINE_NMI, PULSE_LINE);
+		cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 	}
 	else
 	{
-		LOG(("           @cycle #%3d DLI not enabled\n", cycle(machine)));
+		LOG(("           @cycle #%3d DLI not enabled\n", cycle()));
     }
 }
 
@@ -1129,21 +1138,21 @@ static const atari_renderer_func renderer[2][19][5] = {
  *****************************************************************************/
 static TIMER_CALLBACK( antic_line_done )
 {
-	LOG(("           @cycle #%3d antic_line_done\n", cycle(machine)));
+	LOG(("           @cycle #%3d antic_line_done\n", cycle()));
 	if( antic.w.wsync )
     {
-		LOG(("           @cycle #%3d release WSYNC\n", cycle(machine)));
+		LOG(("           @cycle #%3d release WSYNC\n", cycle()));
         /* release the CPU if it was actually waiting for HSYNC */
-        cpuexec_trigger(machine, TRIGGER_HSYNC);
+        cpu_trigger(machine, TRIGGER_HSYNC);
         /* and turn off the 'wait for hsync' flag */
         antic.w.wsync = 0;
     }
-	LOG(("           @cycle #%3d release CPU\n", cycle(machine)));
+	LOG(("           @cycle #%3d release CPU\n", cycle()));
     /* release the CPU (held for emulating cycles stolen by ANTIC DMA) */
-	cpuexec_trigger(machine, TRIGGER_STEAL);
+	cpu_trigger(machine, TRIGGER_STEAL);
 
 	/* refresh the display (translate color clocks to pixels) */
-    antic_linerefresh(machine);
+    antic_linerefresh();
 }
 
 /*****************************************************************************
@@ -1157,10 +1166,10 @@ static TIMER_CALLBACK( antic_line_done )
  *****************************************************************************/
 static TIMER_CALLBACK( antic_steal_cycles )
 {
-	LOG(("           @cycle #%3d steal %d cycles\n", cycle(machine), antic.steal_cycles));
-	after(machine, antic.steal_cycles, antic_line_done, "antic_line_done");
+	LOG(("           @cycle #%3d steal %d cycles\n", cycle(), antic.steal_cycles));
+	after(antic.steal_cycles, antic_line_done, "antic_line_done");
     antic.steal_cycles = 0;
-	cpu_spinuntil_trigger( cputag_get_cpu(machine, "maincpu"), TRIGGER_STEAL );
+	cpunum_spinuntil_trigger( 0, TRIGGER_STEAL );
 }
 
 
@@ -1174,12 +1183,10 @@ static TIMER_CALLBACK( antic_steal_cycles )
  *****************************************************************************/
 static TIMER_CALLBACK( antic_scanline_render )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	VIDEO *video = antic.video[antic.scanline];
-	LOG(("           @cycle #%3d render mode $%X lines to go #%d\n", cycle(machine), (antic.cmd & 0x0f), antic.modelines));
+	LOG(("           @cycle #%3d render mode $%X lines to go #%d\n", cycle(), (antic.cmd & 0x0f), antic.modelines));
 
-    (*antic.renderer)(space, video);
+    (*antic_renderer)(video);
 
     /* if player/missile graphics is enabled */
     if( antic.scanline < 256 && (antic.w.dmactl & (DMA_PLAYER|DMA_MISSILE)) )
@@ -1191,16 +1198,16 @@ static TIMER_CALLBACK( antic_scanline_render )
             if( antic.w.dmactl & DMA_MISSILE )
             {
                 antic.steal_cycles += 1;
-                atari_gtia_w(space, 0x11, RDPMGFXD(space, 3*256));
+                atari_gtia_w(machine, 0x11, RDPMGFXD(3*256));
             }
             /* transport player data to GTIA ? */
             if( antic.w.dmactl & DMA_PLAYER )
             {
                 antic.steal_cycles += 4;
-                atari_gtia_w(space, 0x0d, RDPMGFXD(space, 4*256));
-                atari_gtia_w(space, 0x0e, RDPMGFXD(space, 5*256));
-                atari_gtia_w(space, 0x0f, RDPMGFXD(space, 6*256));
-                atari_gtia_w(space, 0x10, RDPMGFXD(space, 7*256));
+                atari_gtia_w(machine, 0x0d, RDPMGFXD(4*256));
+                atari_gtia_w(machine, 0x0e, RDPMGFXD(5*256));
+                atari_gtia_w(machine, 0x0f, RDPMGFXD(6*256));
+                atari_gtia_w(machine, 0x10, RDPMGFXD(7*256));
             }
         }
         else
@@ -1210,17 +1217,17 @@ static TIMER_CALLBACK( antic_scanline_render )
             {
 				if( (antic.scanline & 1) == 0 ) 	 /* even line ? */
 					antic.steal_cycles += 1;
-                atari_gtia_w(space, 0x11, RDPMGFXS(space, 3*128));
+                atari_gtia_w(machine, 0x11, RDPMGFXS(3*128));
             }
             /* transport player data to GTIA ? */
             if( antic.w.dmactl & DMA_PLAYER )
             {
 				if( (antic.scanline & 1) == 0 ) 	 /* even line ? */
 					antic.steal_cycles += 4;
-                atari_gtia_w(space, 0x0d, RDPMGFXS(space, 4*128));
-                atari_gtia_w(space, 0x0e, RDPMGFXS(space, 5*128));
-                atari_gtia_w(space, 0x0f, RDPMGFXS(space, 6*128));
-                atari_gtia_w(space, 0x10, RDPMGFXS(space, 7*128));
+                atari_gtia_w(machine, 0x0d, RDPMGFXS(4*128));
+                atari_gtia_w(machine, 0x0e, RDPMGFXS(5*128));
+                atari_gtia_w(machine, 0x0f, RDPMGFXS(6*128));
+                atari_gtia_w(machine, 0x10, RDPMGFXS(7*128));
             }
         }
     }
@@ -1229,12 +1236,12 @@ static TIMER_CALLBACK( antic_scanline_render )
 
     antic.steal_cycles += CYCLES_REFRESH;
 	LOG(("           run CPU for %d cycles\n", CYCLES_HSYNC - CYCLES_HSTART - antic.steal_cycles));
-	after(machine, CYCLES_HSYNC - CYCLES_HSTART - antic.steal_cycles, antic_steal_cycles, "antic_steal_cycles");
+	after(CYCLES_HSYNC - CYCLES_HSTART - antic.steal_cycles, antic_steal_cycles, "antic_steal_cycles");
 }
 
 
 
-INLINE void LMS(running_machine *machine, int new_cmd)
+INLINE void LMS(int new_cmd)
 {
     /**************************************************************
      * If the LMS bit (load memory scan) of the current display
@@ -1244,10 +1251,9 @@ INLINE void LMS(running_machine *machine, int new_cmd)
      **************************************************************/
     if( new_cmd & ANTIC_LMS )
     {
-    	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-		int addr = RDANTIC(space);
+		int addr = RDANTIC();
         antic.doffs = ++antic.doffs & DOFFS;
-        addr += 256 * RDANTIC(space);
+        addr += 256 * RDANTIC();
         antic.doffs = ++antic.doffs & DOFFS;
         antic.vpage = addr & VPAGE;
         antic.voffs = addr & VOFFS;
@@ -1267,10 +1273,9 @@ INLINE void LMS(running_machine *machine, int new_cmd)
  *  if so, read a new command and set up the renderer function
  *
  *****************************************************************************/
-static void antic_scanline_dma(running_machine *machine, int param)
+static void antic_scanline_dma(int param)
 {
-   	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	LOG(("           @cycle #%3d DMA fetch\n", cycle(machine)));
+	LOG(("           @cycle #%3d DMA fetch\n", cycle()));
 	if (antic.scanline == VBL_END)
 		antic.r.nmist &= ~VBL_NMI;
     if( antic.w.dmactl & DMA_ANTIC )
@@ -1283,7 +1288,7 @@ static void antic_scanline_dma(running_machine *machine, int param)
 				UINT8 vscrol_subtract = 0;
 				UINT8 new_cmd;
 
-				new_cmd = RDANTIC(space);
+				new_cmd = RDANTIC();
 				antic.doffs = ++antic.doffs & DOFFS;
 				/* steal at one clock cycle from the CPU for fetching the command */
                 antic.steal_cycles += 1;
@@ -1319,7 +1324,7 @@ static void antic_scanline_dma(running_machine *machine, int param)
 					}
 				}
 				/* Set the ANTIC mode renderer function */
-				antic.renderer = renderer[h][new_cmd & ANTIC_MODE][w];
+				antic_renderer = renderer[h][new_cmd & ANTIC_MODE][w];
 
 				switch( new_cmd & ANTIC_MODE )
 				{
@@ -1341,27 +1346,27 @@ static void antic_scanline_dma(running_machine *machine, int param)
 					{
 						/* remove the DLI bit */
 						new_cmd &= ~ANTIC_DLI;
-						after(machine, CYCLES_DLI_NMI, antic_issue_dli, "antic_issue_dli");
+						after(CYCLES_DLI_NMI, antic_issue_dli, "antic_issue_dli");
 					}
 					/* load memory scan bit set ? */
 					if( new_cmd & ANTIC_LMS )
 					{
-						int addr = RDANTIC(space);
+						int addr = RDANTIC();
                         antic.doffs = ++antic.doffs & DOFFS;
-                        addr += 256 * RDANTIC(space);
+                        addr += 256 * RDANTIC();
                         antic.dpage = addr & DPAGE;
                         antic.doffs = addr & DOFFS;
                         /* produce empty scanlines until vblank start */
 						antic.modelines = VBL_START + 1 - antic.scanline;
 						if( antic.modelines < 0 )
-							antic.modelines = video_screen_get_height(machine->primary_screen) - antic.scanline;
+							antic.modelines = video_screen_get_height(Machine->primary_screen) - antic.scanline;
 						LOG(("           JVB $%04x\n", antic.dpage|antic.doffs));
 					}
 					else
 					{
-						int addr = RDANTIC(space);
+						int addr = RDANTIC();
                         antic.doffs = ++antic.doffs & DOFFS;
-                        addr += 256 * RDANTIC(space);
+                        addr += 256 * RDANTIC();
                         antic.dpage = addr & DPAGE;
                         antic.doffs = addr & DOFFS;
                         /* produce a single empty scanline */
@@ -1370,85 +1375,85 @@ static void antic_scanline_dma(running_machine *machine, int param)
 					}
 					break;
 				case 0x02:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.chbase = (antic.w.chbash & 0xfc) << 8;
 					antic.modelines = 8 - (vscrol_subtract & 7);
 					if( antic.w.chactl & 4 )	/* decrement chbasl? */
 						antic.w.chbasl = antic.modelines - 1;
 					break;
 				case 0x03:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.chbase = (antic.w.chbash & 0xfc) << 8;
 					antic.modelines = 10 - (vscrol_subtract & 9);
 					if( antic.w.chactl & 4 )	/* decrement chbasl? */
 						antic.w.chbasl = antic.modelines - 1;
 					break;
 				case 0x04:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.chbase = (antic.w.chbash & 0xfc) << 8;
 					antic.modelines = 8 - (vscrol_subtract & 7);
 					if( antic.w.chactl & 4 )	/* decrement chbasl? */
 						antic.w.chbasl = antic.modelines - 1;
 					break;
 				case 0x05:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.chbase = (antic.w.chbash & 0xfc) << 8;
 					antic.modelines = 16 - (vscrol_subtract & 15);
 					if( antic.w.chactl & 4 )	/* decrement chbasl? */
 						antic.w.chbasl = antic.modelines - 1;
 					break;
 				case 0x06:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.chbase = (antic.w.chbash & 0xfe) << 8;
 					antic.modelines = 8 - (vscrol_subtract & 7);
 					if( antic.w.chactl & 4 )	/* decrement chbasl? */
 						antic.w.chbasl = antic.modelines - 1;
 					break;
 				case 0x07:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.chbase = (antic.w.chbash & 0xfe) << 8;
 					antic.modelines = 16 - (vscrol_subtract & 15);
 					if( antic.w.chactl & 4 )	/* decrement chbasl? */
 						antic.w.chbasl = antic.modelines - 1;
 					break;
 				case 0x08:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.modelines = 8 - (vscrol_subtract & 7);
 					break;
 				case 0x09:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.modelines = 4 - (vscrol_subtract & 3);
 					break;
 				case 0x0a:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.modelines = 4 - (vscrol_subtract & 3);
 					break;
 				case 0x0b:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.modelines = 2 - (vscrol_subtract & 1);
 					break;
 				case 0x0c:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.modelines = 1;
                     break;
 				case 0x0d:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.modelines = 2 - (vscrol_subtract & 1);
 					break;
 				case 0x0e:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					antic.modelines = 1;
                     break;
 				case 0x0f:
-					LMS(machine, new_cmd);
+					LMS(new_cmd);
 					/* bits 6+7 of the priority select register determine */
 					/* if newer GTIA or plain graphics modes are used */
 					switch (gtia.w.prior >> 6)
 					{
 						case 0: break;
-						case 1: antic.renderer = renderer[h][16][w];  break;
-						case 2: antic.renderer = renderer[h][17][w];  break;
-						case 3: antic.renderer = renderer[h][18][w];  break;
+						case 1: antic_renderer = renderer[h][16][w];  break;
+						case 2: antic_renderer = renderer[h][17][w];  break;
+						case 3: antic_renderer = renderer[h][18][w];  break;
 					}
 					antic.modelines = 1;
                     break;
@@ -1461,21 +1466,21 @@ static void antic_scanline_dma(running_machine *machine, int param)
 		{
 			LOG(("           out of visible range\n"));
 			antic.cmd = 0x00;
-			antic.renderer = antic_mode_0_xx;
+			antic_renderer = antic_mode_0_xx;
         }
 	}
 	else
 	{
 		LOG(("           DMA is off\n"));
         antic.cmd = 0x00;
-		antic.renderer = antic_mode_0_xx;
+		antic_renderer = antic_mode_0_xx;
 	}
 
 	antic.r.nmist &= ~DLI_NMI;
 	if( antic.modelines == 1 && (antic.cmd & antic.w.nmien & DLI_NMI) )
-		after(machine, CYCLES_DLI_NMI, antic_issue_dli, "antic_issue_dli");
+		after(CYCLES_DLI_NMI, antic_issue_dli, "antic_issue_dli");
 
-	after(machine, CYCLES_HSTART, antic_scanline_render, "antic_scanline_render");
+	after(CYCLES_HSTART, antic_scanline_render, "antic_scanline_render");
 }
 
 /*****************************************************************************
@@ -1491,11 +1496,11 @@ static void generic_atari_interrupt(running_machine *machine, void (*handle_keyb
 {
 	int button_port, i;
 
-	LOG(("ANTIC #%3d @cycle #%d scanline interrupt\n", antic.scanline, cycle(machine)));
+	LOG(("ANTIC #%3d @cycle #%d scanline interrupt\n", antic.scanline, cycle()));
 
     if( antic.scanline < VBL_START )
     {
-		antic_scanline_dma(machine, 0);
+		antic_scanline_dma(0);
 		return;
     }
 
@@ -1511,18 +1516,15 @@ static void generic_atari_interrupt(running_machine *machine, void (*handle_keyb
 			gtia.r.but[i] &= (button_port >> i) & 1;
 		}
 
-		/* button registers for xl/xe */
-		if (button_count == 2)
-		{
-			gtia.r.but[2] = 1; /* not used on xl/xe */
-			gtia.r.but[3] = 0; /* 1 if external cartridge is inserted */
-		}
+		/* specify buttons not relevant to this Atari variant */
+		for (i = button_count; i < 4; i++)
+			gtia.r.but[i] = 1;
 
 		handle_keyboard(machine);
 
 		/* do nothing new for the rest of the frame */
-		antic.modelines = video_screen_get_height(machine->primary_screen) - VBL_START;
-		antic.renderer = antic_mode_0_xx;
+		antic.modelines = video_screen_get_height(Machine->primary_screen) - VBL_START;
+		antic_renderer = antic_mode_0_xx;
 
 		/* if the CPU want's to be interrupted at vertical blank... */
 		if( antic.w.nmien & VBL_NMI )
@@ -1530,32 +1532,32 @@ static void generic_atari_interrupt(running_machine *machine, void (*handle_keyb
 			LOG(("           cause VBL NMI\n"));
 			/* set the VBL NMI status bit */
 			antic.r.nmist |= VBL_NMI;
-			cputag_set_input_line(machine, "maincpu", INPUT_LINE_NMI, PULSE_LINE);
+			cpunum_set_input_line(Machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 		}
     }
 
 	/* refresh the display (translate color clocks to pixels) */
-    antic_linerefresh(machine);
+    antic_linerefresh();
 }
 
 
 
 INTERRUPT_GEN( a400_interrupt )
 {
-	generic_atari_interrupt(device->machine, a800_handle_keyboard, 4);
+	generic_atari_interrupt(machine, a800_handle_keyboard, 4);
 }
 
 INTERRUPT_GEN( a800_interrupt )
 {
-	generic_atari_interrupt(device->machine, a800_handle_keyboard, 4);
+	generic_atari_interrupt(machine, a800_handle_keyboard, 4);
 }
 
 INTERRUPT_GEN( a800xl_interrupt )
 {
-	generic_atari_interrupt(device->machine, a800_handle_keyboard, 2);
+	generic_atari_interrupt(machine, a800_handle_keyboard, 2);
 }
 
 INTERRUPT_GEN( a5200_interrupt )
 {
-	generic_atari_interrupt(device->machine, a5200_handle_keypads, 4);
+	generic_atari_interrupt(machine, a5200_handle_keypads, 4);
 }

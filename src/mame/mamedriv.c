@@ -22,12 +22,12 @@
 #define DRIVER_RECURSIVE
 
 /* step 1: declare all external references */
-#define DRIVER(NAME) GAME_EXTERN(NAME);
+#define DRIVER(NAME) extern game_driver driver_##NAME;
 #include "mamedriv.c"
 
 /* step 2: define the drivers[] array */
 #undef DRIVER
-#define DRIVER(NAME) &GAME_NAME(NAME),
+#define DRIVER(NAME) &driver_##NAME,
 const game_driver * const drivers[] =
 {
 #include "mamedriv.c"
@@ -56,7 +56,6 @@ const game_driver * const drivers[] =
 	DRIVER( abscam )	/* hack */
 	DRIVER( crush )		/* (c) 1981 Kural Samno Electric Ltd */
 	DRIVER( crushbl )	/* bootleg */
-	DRIVER( crushbl2 )	/* bootleg 2*/
 	DRIVER( crush2 )	/* (c) 1981 Kural Esco Electric Ltd - bootleg? */
 	DRIVER( crush3 )	/* Kural Electric Ltd - bootleg? */
 	DRIVER( crush4 )	/* Kural TWT */
@@ -82,11 +81,11 @@ const game_driver * const drivers[] =
 	DRIVER( piranhao )	/* GL */
 	DRIVER( nmouse )	/* (c) 1981 Amenip (Palcom Queen River) */
 	DRIVER( nmouseb )	/* (c) 1981 Amenip Nova Games Ltd. */
-	DRIVER( mspacman )	/* (c) 1981 Midway */ /* made by General Computer */
+	DRIVER( mspacman )	/* (c) 1981 Midway */ /* made by Gencomp */
 	DRIVER( mspacmnf )	/* hack */
 	DRIVER( mspacmat )	/* hack */
-	DRIVER( woodpeck )	/* (c) 1981 Amenip (Palcom Queen River) */
-	DRIVER( woodpeca )	/* (c) 1981 Amenip Nova Games Ltd. */
+	DRIVER( woodpek )	/* (c) 1981 Amenip (Palcom Queen River) */
+	DRIVER( woodpeka )	/* (c) 1981 Amenip Nova Games Ltd. */
 	DRIVER( mspacmab )	/* bootleg */
 	DRIVER( mspacmbe )	/* bootleg */
 	DRIVER( pacgal )	/* hack */
@@ -139,10 +138,10 @@ const game_driver * const drivers[] =
 
 	/* "Galaxian hardware" games */
 	DRIVER( galaxian )	/* (c) Namco */
-	DRIVER( galaxiana )	/* (c) Namco */
-	DRIVER( galaxianm )	/* (c) Midway */
-	DRIVER( galaxianmo )/* (c) Midway */
-	DRIVER( galaxiant )	/* (c) Taito */
+	DRIVER( galaxiaj )	/* (c) Namco */
+	DRIVER( galmidw )	/* (c) Midway */
+	DRIVER( galmidwo )	/* (c) Midway */
+	DRIVER( galtaito )	/* (c) Taito */
 	DRIVER( superg )	/* hack */
 	DRIVER( galapx )	/* hack */
 	DRIVER( moonaln )	/* [Nichibutsu] (Karateco license) or hack */
@@ -153,7 +152,6 @@ const game_driver * const drivers[] =
 	DRIVER( zerotime )	/* hack */
 	DRIVER( starfght )	/* hack */
 	DRIVER( galaxbsf )	/* hack */
-	DRIVER( kamakazi3 )	/* Video Games (UK) Ltd., hack or bootleg? */
 	DRIVER( tst_galx )	/* Galaxian Test ROM */
 	DRIVER( gmgalax )	/* bootleg */
 	DRIVER( pisces )	/* Subelectro */
@@ -165,18 +163,13 @@ const game_driver * const drivers[] =
 	DRIVER( gteikob2 )	/* bootleg */
 	DRIVER( spacbatt )	/* bootleg */
 	DRIVER( spacbat2 )	/* bootleg */
-	DRIVER( spacempr )	/* bootleg */
 	DRIVER( skyraidr )	/* bootleg */
 	DRIVER( batman2 )	/* bootleg */
 	DRIVER( warofbug )	/* (c) 1981 Armenia */
-	DRIVER( redufo )	/* bootleg - original should be (c) Artic / Arcade TV Game List (P.104, Left, 25 from top) */
+	DRIVER( redufo )	/* bootleg - original should be (c) Artic */
 	DRIVER( exodus )	/* Subelectro - bootleg? */
 	DRIVER( streakng )	/* [1980] Shoei */
 	DRIVER( pacmanbl )	/* bootleg */
-	DRIVER( pacmanbla )	/* bootleg */
-	DRIVER( phoenxp2 )	/* bootleg */
-	DRIVER( atlantisb )	/* bootleg */
-	DRIVER( tenspot )	/* (c) 1982 Thomas Automatics */
 	DRIVER( devilfsg )	/* (c) 1984 Vision / Artic (bootleg?) */
 	DRIVER( zigzag )	/* (c) 1982 LAX */
 	DRIVER( zigzag2 )	/* (c) 1982 LAX */
@@ -184,12 +177,12 @@ const game_driver * const drivers[] =
 	DRIVER( jumpbugb )	/* (c) 1981 Sega */
 	DRIVER( levers )	/* (c) 1983 Rock-ola */
 	DRIVER( azurian )	/* (c) 1982 Rait Electronics Ltd */
-	DRIVER( orbitron )	/* (c) 1982 Signatron USA (Arcade Tv Game List - P.160, Left, 22 from top) */
+	DRIVER( orbitron )	/* Signatron USA */
 	DRIVER( mooncrgx )	/* bootleg */
 	DRIVER( mooncrst )	/* (c) 1980 Nichibutsu */
-	DRIVER( mooncrstu )	/* (c) 1980 Nichibutsu USA */
-	DRIVER( mooncrsto )	/* (c) 1980 Nichibutsu */
-	DRIVER( mooncrstg )	/* (c) 1980 Gremlin */
+	DRIVER( mooncrsu )	/* (c) 1980 Nichibutsu USA */
+	DRIVER( mooncrsa )	/* (c) 1980 Nichibutsu */
+	DRIVER( mooncrsg )	/* (c) 1980 Gremlin */
 	DRIVER( smooncrs )	/* Gremlin */
 	DRIVER( mooncmw )	/* bootleg */
 	DRIVER( mooncrsb )	/* bootleg */
@@ -200,8 +193,8 @@ const game_driver * const drivers[] =
 	DRIVER( fantazia )	/* bootleg */
 	DRIVER( moonqsr )	/* (c) 1980 Nichibutsu */
 	DRIVER( mshuttle )	/* (c) 1981 Nichibutsu */
-	DRIVER( mshuttlej )	/* (c) 1981 Nichibutsu */
-	DRIVER( mshuttlej2 )/* (c) 1981 Nichibutsu */
+	DRIVER( mshuttlj )	/* (c) 1981 Nichibutsu */
+	DRIVER( mshutlj2 )	/* (c) 1981 Nichibutsu */
 	DRIVER( moonal2 )	/* [1980] Nichibutsu */
 	DRIVER( moonal2b )	/* [1980] Nichibutsu */
 	DRIVER( supergx )	/* [1980] Nichibutsu */
@@ -211,13 +204,13 @@ const game_driver * const drivers[] =
 	DRIVER( spctbird )	/* (c) Fortrek */
 	DRIVER( skybase )	/* (c) 1982 Omori Electric Co., Ltd. */
 	DRIVER( checkman )	/* (c) 1982 Zilec-Zenitone */
-	DRIVER( checkmanj )	/* (c) 1982 Jaleco (Zenitone/Zilec in ROM CM4, and the programmer names) */
+	DRIVER( checkmaj )	/* (c) 1982 Jaleco (Zenitone/Zilec in ROM CM4, and the programmer names) */
 	DRIVER( dingo )		/* (c) 1983 Ashby Computers and Graphics LTD. + Jaleco license */
 	DRIVER( dingoe )	/* (c) 1983 Ashby Computers and Graphics LTD. + Jaleco license */
 	DRIVER( blkhole )	/* TDS (Tokyo Denshi Sekkei) */
 	DRIVER( kingball )	/* (c) 1980 Namco */
-	DRIVER( kingballj )	/* (c) 1980 Namco */
-	DRIVER( scorpionmc )/* bootleg */
+	DRIVER( kingbalj )	/* (c) 1980 Namco */
+	DRIVER( scorpnmc )	/* bootleg */
 	DRIVER( frogg )		/* bootleg */
 	DRIVER( 4in1 )		/* (c) 1981 Armenia / Food and Fun */
 	DRIVER( bagmanmc )	/* bootleg */
@@ -238,23 +231,22 @@ const game_driver * const drivers[] =
 	DRIVER( luctoday )	/* 1980 Sigma */
 	DRIVER( chewing )	/* ?? unknown */
 	DRIVER( catacomb )	/* 1982 MTM Games */
-	DRIVER( ckongg )	/* 1981 bootleg */
-	DRIVER( kkgalax )	/* 1981 bootleg */
-	DRIVER( porter )	/* 1982 bootleg (Arcade TV Game List - P.98, Left, 15 from bottom) */
-	DRIVER( tdpgal )	/* 1983 Design Labs / Thomas Automatics */
+	DRIVER( ckongg )    /* 1981 bootleg */
+	DRIVER( kkgalax )   /* 1981 bootleg */
+	DRIVER( porter )    /* 19?? bootleg */
 
 	/* Has some similarities with Moon Cresta but Board is very different */
 	DRIVER( rockclim )	/* (c)1981 Taito */
 
 	/* "Scramble hardware" (and variations) games */
 	DRIVER( scramble )	/* GX387 (c) 1981 Konami */
-	DRIVER( scrambles )	/* GX387 (c) 1981 Stern */
+	DRIVER( scrambls )	/* GX387 (c) 1981 Stern */
 	DRIVER( scramblb )	/* bootleg */
 	DRIVER( scramb2 )	/* bootleg */
 	DRIVER( explorer )	/* bootleg */
 	DRIVER( strfbomb )	/* bootleg */
 	DRIVER( atlantis )	/* (c) 1981 Comsoft */
-	DRIVER( atlantis2 )	/* (c) 1981 Comsoft */
+	DRIVER( atlants2 )	/* (c) 1981 Comsoft */
 	DRIVER( theend )	/* (c) 1980 Konami */
 	DRIVER( theends )	/* (c) 1980 Stern */
 	DRIVER( omega )		/* bootleg */
@@ -270,7 +262,7 @@ const game_driver * const drivers[] =
 	DRIVER( devilfsh )	/* (c) 1982 Artic */
 	DRIVER( newsin7 )	/* (c) 1983 ATW USA, Inc. */
 	DRIVER( mrkougar )	/* (c) 1984 ATW */
-	DRIVER( mrkougar2 )	/* (c) 1984 ATW */
+	DRIVER( mrkougr2 )	/* (c) 1984 ATW */
 	DRIVER( mrkougb )	/* bootleg */
 	DRIVER( mrkougb2 )	/* bootleg */
 	DRIVER( hotshock )	/* (c) 1982 E.G. Felaco */
@@ -280,20 +272,18 @@ const game_driver * const drivers[] =
 	DRIVER( cavelon )	/* (c) 1983 Jetsoft */
 	DRIVER( sfx )		/* (c) 1983 Nichibutsu */
 	DRIVER( skelagon )	/* (c) 1983 Nichibutsu USA */
-	DRIVER( monsterz )	/* (c) 1982 Nihon (Arcade TV Game List - P.102, Left, 20 from top) */
-	DRIVER( mimonscr )	/* (c) 1982 Universal Video Games (US Copyright Office info - http://cocatalog.loc.gov)*/
-	DRIVER( mimonkey )	/* (c) 1982 bootleg */
-	DRIVER( mimonsco )	/* (c) 1982 bootleg */
+	DRIVER( monsterz )	/* (c) 198? Nihon */
+	DRIVER( mimonscr )	/* Universal Video Games */
+	DRIVER( mimonkey )	/* bootleg */
+	DRIVER( mimonsco )	/* bootleg */
 	DRIVER( scobra )	/* GX316 (c) 1981 Konami */
 	DRIVER( scobras )	/* GX316 (c) 1981 Stern */
 	DRIVER( scobrase )	/* GX316 (c) 1981 Stern */
 	DRIVER( scobrab )	/* GX316 (c) 1981 Karateco (bootleg?) */
-	DRIVER( suprheli )	/* bootleg */
 	DRIVER( stratgyx )	/* GX306 (c) 1981 Konami */
 	DRIVER( stratgys )	/* GX306 (c) 1981 Stern */
-	DRIVER( strongx )	/* bootleg */
 	DRIVER( armorcar )	/* (c) 1981 Stern */
-	DRIVER( armorcar2 )	/* (c) 1981 Stern */
+	DRIVER( armorca2 )	/* (c) 1981 Stern */
 	DRIVER( moonwar )	/* (c) 1981 Stern */
 	DRIVER( moonwara )	/* (c) 1981 Stern */
 	DRIVER( spdcoin )	/* (c) 1984 Stern */
@@ -308,15 +298,15 @@ const game_driver * const drivers[] =
 	DRIVER( aponow )	/* bootleg */
 	DRIVER( minefld )	/* (c) 1983 Stern */
 	DRIVER( losttomb )	/* (c) 1982 Stern */
-	DRIVER( losttombh )	/* (c) 1982 Stern */
+	DRIVER( losttmbh )	/* (c) 1982 Stern */
 	DRIVER( superbon )	/* bootleg */
 	DRIVER( hustler )	/* GX343 (c) 1981 Konami */
 	DRIVER( billiard )	/* bootleg */
 	DRIVER( hustlerb )	/* bootleg */
 	DRIVER( frogger )	/* GX392 (c) 1981 Konami */
-	DRIVER( froggers1 )	/* (c) 1981 Sega */
-	DRIVER( froggers2 )	/* 834-0068 (c) 1981 Sega */
-	DRIVER( froggermc )	/* 800-3110 (c) 1981 Sega */
+	DRIVER( frogseg1 )	/* (c) 1981 Sega */
+	DRIVER( frogseg2 )	/* 834-0068 (c) 1981 Sega */
+	DRIVER( froggrmc )	/* 800-3110 (c) 1981 Sega */
 	DRIVER( amidar )	/* GX337 (c) 1981 Konami */
 	DRIVER( amidaru )	/* GX337 (c) 1982 Konami + Stern license */
 	DRIVER( amidaro )	/* GX337 (c) 1982 Konami + Olympia license */
@@ -329,25 +319,23 @@ const game_driver * const drivers[] =
 	DRIVER( flyboyb )	/* bootleg */
 	DRIVER( fastfred )	/* 136009   (c) 1982 Atari */
 	DRIVER( jumpcoas )	/* (c) 1983 Kaneko */
-	DRIVER( jumpcoast )	/* (c) 1983 Taito */
+	DRIVER( jumpcoat )	/* (c) 1983 Taito */
 	DRIVER( boggy84 )	/* bootleg, original is (c)1983 Taito/Kaneko */
 	DRIVER( redrobin )	/* (c) 1986 Elettronolo */
-	DRIVER( imago )		/* (c) 1984 Acom */
-	DRIVER( imagoa )	/* (c) 1983 Acom */
+	DRIVER( imago )		/* (c) 1983 Acom */
 	DRIVER( scorpion )	/* (c) 1982 Zaccaria */
-	DRIVER( scorpiona )	/* (c) 1982 Zaccaria */
-	DRIVER( scorpionb )	/* (c) 1982 Zaccaria */
+	DRIVER( scrpiona )	/* (c) 1982 Zaccaria */
+	DRIVER( scrpionb )	/* (c) 1982 Zaccaria */
 	DRIVER( ad2083 )	/* (c) 1983 Midcoin */
 	DRIVER( turpins )	/* (c) 1981 bootleg */
 
 	/* "Crazy Climber hardware" games */
 	DRIVER( cclimber )	/* (c) 1980 Nichibutsu */
-	DRIVER( cclimberj )	/* (c) 1980 Nichibutsu */
+	DRIVER( cclimbrj )	/* (c) 1980 Nichibutsu */
 	DRIVER( ccboot )	/* bootleg */
 	DRIVER( ccboot2 )	/* bootleg */
 	DRIVER( ckong )		/* (c) 1981 Falcon */
 	DRIVER( ckonga )	/* (c) 1981 Falcon */
-	DRIVER( ckong2j )	/* (c) 1981 Falcon */
 	DRIVER( ckongjeu )	/* bootleg */
 	DRIVER( ckongo )	/* bootleg */
 	DRIVER( ckongalc )	/* bootleg */
@@ -380,7 +368,7 @@ const game_driver * const drivers[] =
 	DRIVER( sectrzon )	/* (c) 1984 + Alice */
 	DRIVER( firebatl )	/* (c) 1984 Taito */
 	DRIVER( clshroad )	/* (c) 1986 Woodplace Inc. */
-	DRIVER( clshroads )	/* (c) 1986 Status Games */
+	DRIVER( clshrdst )	/* (c) 1986 Status Games */
 	DRIVER( tubep )		/* (c) 1984 + Fujitek */
 	DRIVER( tubepb )	/* (c) 1984 + bootleg */
 	DRIVER( rjammer )	/* (c) 1984 + Alice */
@@ -389,8 +377,8 @@ const game_driver * const drivers[] =
 	DRIVER( cop01a )	/* (c) 1985 */
 	DRIVER( mightguy )	/* (c) 1986 */
 	DRIVER( terracre )	/* (c) 1985 */
-	DRIVER( terracrea )	/* (c) 1985 */
-	DRIVER( terracren )	/* (c) 1985 */
+	DRIVER( terracrb )	/* (c) 1985 */
+	DRIVER( terracra )	/* (c) 1985 */
 	DRIVER( amazon )	/* (c) 1986 */
 	DRIVER( amatelas )	/* (c) 1986 */
 	DRIVER( horekid )	/* (c) 1987 */
@@ -408,13 +396,12 @@ const game_driver * const drivers[] =
 	DRIVER( legion )	/* (c) 1986 */
 	DRIVER( legiono )	/* (c) 1986 */
 	DRIVER( terraf )	/* (c) 1987 */
-	DRIVER( terrafb )	/* (c) 1987 */
 	DRIVER( terrafa )	/* (c) 1987 */
 	DRIVER( terrafu )	/* (c) 1987 Nichibutsu USA */
 	DRIVER( kodure )	/* (c) 1987 (Japan) */
 	DRIVER( armedf )	/* (c) 1988 */
 	DRIVER( cclimbr2 )	/* (c) 1988 (Japan) */
-	DRIVER( cclimbr2a )	/* (c) 1988 (Japan) */
+	DRIVER( cclmbr2a )	/* (c) 1988 (Japan) */
 	DRIVER( skyrobo )	/* (c) 1989 */
 	DRIVER( bigfghtr )	/* (c) 1989 */
 
@@ -422,23 +409,7 @@ const game_driver * const drivers[] =
 	DRIVER( hyhoo )		/* (c) 1987 */
 	DRIVER( hyhoo2 )	/* (c) 1987 */
 
-	DRIVER( jangou )	/* (c) 1983 */
-	DRIVER( macha )		/* (c) 1983 Logitec */
-	/* Jangou Night   *//* (c) 1983 */
-	DRIVER( jngolady )	/* (c) 1984 */
-	DRIVER( cntrygrl )	/* (c) 1984 Royal Denshi */
-	DRIVER( cntrygrla ) /* (c) 1984 */
-	DRIVER( fruitbun )	/* (c) 1984 */
-	DRIVER( luckygrl )	/* (c) 1984 Wing? */
-	DRIVER( nightgal )	/* (c) 1984 */
-	DRIVER( ngtbunny )	/* (c) 1984 */
-	DRIVER( royalngt )	/* (c) 1984 Royal Denshi */
-	DRIVER( sexygal  )	/* (c) 1985 */
-	DRIVER( sweetgal )	/* (c) 1985 */
-	DRIVER( ngalsumr )	/* (c) 1985 */
-
 	DRIVER( pastelg )	/* (c) 1985 */
-	DRIVER( 3ds )		/* (c) 1985 */
 
 	DRIVER( crystalg )	/* (c) 1986 */
 	DRIVER( crystal2 )	/* (c) 1986 */
@@ -447,13 +418,11 @@ const game_driver * const drivers[] =
 	DRIVER( mcitylov )	/* (c) 1986 */
 	DRIVER( apparel )	/* (c) 1986 Central Denshi */
 	DRIVER( secolove )	/* (c) 1986 */
-	DRIVER( barline )	/* (c) 1986?*/
 	DRIVER( housemnq )	/* (c) 1987 */
 	DRIVER( housemn2 )	/* (c) 1987 */
 	DRIVER( livegal )	/* (c) 1987 */
 	DRIVER( seiha )		/* (c) 1987 */
 	DRIVER( seiham )	/* (c) 1987 */
-	DRIVER( mjgaiden )	/* (c) 1987 Central Denshi */
 	DRIVER( bijokkoy )	/* (c) 1987 */
 	DRIVER( iemoto )	/* (c) 1987 */
 	DRIVER( iemotom )	/* (c) 1987 */
@@ -507,8 +476,6 @@ const game_driver * const drivers[] =
 	DRIVER( chinmoku )	/* (c) 1990 */
 	DRIVER( maiko )		/* (c) 1990 */
 	DRIVER( mmaiko )	/* (c) 1990 */
-	DRIVER( hnageman )	/* (c) 1990 Nichibutsu/AV Japan */
-	DRIVER( hnxmasev )	/* (c) 1990 Nichibutsu/AV Japan */
 	DRIVER( club90s )	/* (c) 1990 */
 	DRIVER( club90sa )	/* (c) 1990 */
 	DRIVER( lovehous )	/* (c) 1990 */
@@ -575,7 +542,6 @@ const game_driver * const drivers[] =
 	DRIVER( phoenixa )	/* (c) 1980 Amstar + Centuri license */
 	DRIVER( phoenixb )	/* (c) 1980 Amstar + Centuri license */
 	DRIVER( phoenixt )	/* (c) 1980 Taito */
-	DRIVER( phoenixj )	/* (c) 1980 Taito */
 	DRIVER( phoenix3 )	/* bootleg */
 	DRIVER( phoenixc )	/* bootleg */
 	DRIVER( condor )	/* bootleg */
@@ -592,17 +558,16 @@ const game_driver * const drivers[] =
 	DRIVER( capitol )	/* bootleg? */
 	DRIVER( survival )	/* (c) 1982 Rock-ola */
 	DRIVER( naughtyb )	/* (c) 1982 Jaleco */
-	DRIVER( naughtyba )	/* bootleg */
-	DRIVER( naughtybc )	/* (c) 1982 Jaleco + Cinematronics */
+	DRIVER( naughtya )	/* bootleg */
+	DRIVER( naughtyc )	/* (c) 1982 Jaleco + Cinematronics */
 	DRIVER( popflame )	/* (c) 1982 Jaleco */
-	DRIVER( popflamea )	/* (c) 1982 Jaleco */
-	DRIVER( popflameb )	/* (c) 1982 Jaleco */
-	DRIVER( popflamen )	/* (c) 1982 Jaleco */
+	DRIVER( popflama )	/* (c) 1982 Jaleco */
+	DRIVER( popflamb )	/* (c) 1982 Jaleco */
+	DRIVER( popflamn )	/* (c) 1982 Jaleco */
 	DRIVER( trvmstr )	/* (c) 1985 Enerdyne Technologies Inc. */
 	DRIVER( trvmstra )	/* (c) 1985 Enerdyne Technologies Inc. */
 	DRIVER( trvmstrb )	/* (c) 1985 Enerdyne Technologies Inc. */
-	DRIVER( trvmstrc )	/* (c) 1985 Enerdyne Technologies Inc. */
-	DRIVER( trvgns )	/* bootleg */
+	DRIVER( trvgns )	/* (c) 198? Enerdyne Technologies Inc. */
 
 
 
@@ -618,21 +583,18 @@ const game_driver * const drivers[] =
 	DRIVER( sos )		/* [1980] Namco */
 	DRIVER( tankbatt )	/* (c) 1980 Namco */
 	DRIVER( warpwarp )	/* (c) 1981 Namco */
-	DRIVER( warpwarpr )	/* (c) 1981 [Namco] (Rock-ola license) */
-	DRIVER( warpwarpr2 )/* (c) 1981 [Namco] (Rock-ola license) */
+	DRIVER( warpwarr )	/* (c) 1981 Rock-ola - the high score table says "NAMCO" */
+	DRIVER( warpwar2 )	/* (c) 1981 Rock-ola - the high score table says "NAMCO" */
 	DRIVER( rallyx )	/* (c) 1980 Namco */
-	DRIVER( rallyxa )	/* (c) 1980 Namco */
 	DRIVER( rallyxm )	/* (c) 1980 Midway */
 	DRIVER( nrallyx )	/* (c) 1981 Namco */
-	DRIVER( nrallyxb )	/* (c) 1981 Namco */
 	DRIVER( jungler )	/* GX327 (c) 1981 Konami */
 	DRIVER( junglers )	/* GX327 (c) 1981 Stern */
 	DRIVER( tactcian )	/* GX335 (c) 1982 Sega */
-	DRIVER( tactcian2 )	/* GX335 (c) 1981 Sega */
+	DRIVER( tactcan2 )	/* GX335 (c) 1981 Sega */
 	DRIVER( locomotn )	/* GX359 (c) 1982 Konami + Centuri license */
 	DRIVER( gutangtn )	/* GX359 (c) 1982 Konami + Sega license */
 	DRIVER( cottong )	/* bootleg */
-	DRIVER( locoboot )	/* bootleg */
 	DRIVER( commsega )	/* (c) 1983 Sega */
 	/* the following ones all have a custom I/O chip */
 	DRIVER( bosco )		/* (c) 1981 */
@@ -648,9 +610,9 @@ const game_driver * const drivers[] =
 	DRIVER( gallag )	/* bootleg */
 	DRIVER( gatsbee )	/* (c) 1984 Uchida / hack */
 	DRIVER( digdug )	/* (c) 1982 */
-	DRIVER( digdug1 )	/* (c) 1982 */
+	DRIVER( digdugb )	/* (c) 1982 */
 	DRIVER( digdugat )	/* 136007   (c) 1982 Atari */
-	DRIVER( digdugat1 )	/* 136007   (c) 1982 Atari */
+	DRIVER( digduga1 )	/* 136007   (c) 1982 Atari */
 	DRIVER( dzigzag )	/* bootleg */
 	DRIVER( digsid )	/* bootleg */
 	DRIVER( xevious )	/* (c) 1982 */
@@ -660,9 +622,8 @@ const game_driver * const drivers[] =
 	DRIVER( xevios )	/* bootleg */
 	DRIVER( battles )	/* bootleg */
 	DRIVER( sxevious )	/* (c) 1984 */
-	DRIVER( sxeviousj )	/* (c) 1984 */
 	DRIVER( superpac )	/* (c) 1982 */
-	DRIVER( superpacm )	/* (c) 1982 Midway */
+	DRIVER( superpcm )	/* (c) 1982 Midway */
 	DRIVER( pacnpal )	/* (c) 1983 */
 	DRIVER( pacnpal2 )	/* (c) 1983 */
 	DRIVER( pacnchmp )	/* (c) 1983 */
@@ -672,7 +633,7 @@ const game_driver * const drivers[] =
 	DRIVER( digdug2 )	/* (c) 1985 */
 	DRIVER( digdug2o )	/* (c) 1985 */
 	DRIVER( todruaga )	/* (c) 1984 */
-	DRIVER( todruagao )	/* (c) 1984 */
+	DRIVER( todruago )	/* (c) 1984 */
 	DRIVER( motos )		/* (c) 1985 */
 	DRIVER( grobda )	/* (c) 1984 */
 	DRIVER( grobda2 )	/* (c) 1984 */
@@ -694,8 +655,8 @@ const game_driver * const drivers[] =
 	DRIVER( topracra )	/* bootleg */
 	DRIVER( topracrb )	/* bootleg */
 	DRIVER( polepos2 )	/* (c) 1983 */
-	DRIVER( polepos2a )	/* 136014   (c) 1983 + Atari license */
-	DRIVER( polepos2b )	/* bootleg */
+	DRIVER( poleps2a )	/* 136014   (c) 1983 + Atari license */
+	DRIVER( poleps2b )	/* bootleg */
 	/* no custom I/O in the following, HD63701 (or compatible) microcontroller instead */
 	DRIVER( pacland )	/* (c) 1984 */
 	DRIVER( pacland2 )	/* (c) 1984 */
@@ -709,47 +670,44 @@ const game_driver * const drivers[] =
 	DRIVER( aliensec )	/* (c) 1985 */
 	DRIVER( baraduke )	/* (c) 1985 */
 	DRIVER( metrocrs )	/* (c) 1985 */
-	DRIVER( metrocrsa )	/* (c) 1985 */
+	DRIVER( metrocra )	/* (c) 1985 */
 
 	/* Namco System 86 games */
 	DRIVER( hopmappy )	/* (c) 1986 */
 	DRIVER( skykiddx )	/* (c) 1986 */
-	DRIVER( skykiddxo )	/* (c) 1986 */
+	DRIVER( skykiddo )	/* (c) 1986 */
 	DRIVER( roishtar )	/* (c) 1986 */
 	DRIVER( genpeitd )	/* (c) 1986 */
 	DRIVER( rthunder )	/* (c) 1986 new version */
-	DRIVER( rthundero )	/* (c) 1986 old version */
+	DRIVER( rthundro )	/* (c) 1986 old version */
 	DRIVER( wndrmomo )	/* (c) 1987 */
 
 	/* Thunder Ceptor HW */
 	DRIVER( tceptor )	/* (c) 1986 */
 	DRIVER( tceptor2 )	/* (c) 1986 */
 
-	DRIVER( kungfur )	/* (c) 1987 */
-
 	/* Namco System 1 games */
 	DRIVER( shadowld )	/* (c) 1987 */
 	DRIVER( youkaidk )	/* (c) 1987 (Japan new version) */
-	DRIVER( youkaidko )	/* (c) 1987 (Japan old version) */
+	DRIVER( yokaidko )	/* (c) 1987 (Japan old version) */
 	DRIVER( dspirit )	/* (c) 1987 (Japan new version) */
 	DRIVER( dspirito )	/* (c) 1987 (Japan old version) */
 	DRIVER( dspirita )	/* (c) 1987 (Atari license) */
 	DRIVER( blazer )	/* (c) 1987 (Japan) */
 	DRIVER( quester )	/* (c) 1987 (Japan) */
 	DRIVER( pacmania )	/* (c) 1987 */
-	DRIVER( pacmaniaj )	/* (c) 1987 (Japan) */
+	DRIVER( pacmanij )	/* (c) 1987 (Japan) */
 	DRIVER( galaga88 )	/* (c) 1987 */
-	DRIVER( galaga88j )	/* (c) 1987 (Japan) */
+	DRIVER( galag88j )	/* (c) 1987 (Japan) */
 	DRIVER( ws )		/* (c) 1988 (Japan) */
 	DRIVER( berabohm )	/* (c) 1988 (Japan) */
-	DRIVER( berabohmo )	/* (c) 1988 (Japan) */
+	DRIVER( beraboho )	/* (c) 1988 (Japan) */
 				/* 1988 Alice in Wonderland (English version of Marchen maze) */
 	DRIVER( mmaze )		/* (c) 1988 (Japan) */
 	DRIVER( bakutotu )	/* (c) 1988 (Japan) */
 	DRIVER( wldcourt )	/* (c) 1988 (Japan) */
 	DRIVER( splatter )	/* (c) 1988 (World) */
-	DRIVER( splattero )	/* (c) 1988 (World) */
-	DRIVER( splatterj )	/* (c) 1988 (Japan) */
+	DRIVER( splattej )	/* (c) 1988 (Japan) */
 	DRIVER( faceoff )	/* (c) 1988 (Japan) */
 	DRIVER( rompers )	/* (c) 1989 (Japan) */
 	DRIVER( romperso )	/* (c) 1989 (Japan) */
@@ -761,21 +719,20 @@ const game_driver * const drivers[] =
 	DRIVER( boxyboy )	/* (c) 1990 (US) */
 	DRIVER( soukobdx )	/* (c) 1990 (Japan) */
 	DRIVER( puzlclub )	/* (c) 1990 (Japan) */
-	DRIVER( tankfrce )	/* (c) 1991 (US, 2 Player) */
-	DRIVER( tankfrce4 )	/* (c) 1991 (US, 4 Player) */
-	DRIVER( tankfrcej )	/* (c) 1991 (Japan) */
+	DRIVER( tankfrce )	/* (c) 1991 (US) */
+	DRIVER( tankfrcj )	/* (c) 1991 (Japan) */
 
 	/* Namco System 2 games */
 	DRIVER( finallap )	/* 87.12 Final Lap */
-	DRIVER( finallapd )	/* 87.12 Final Lap */
-	DRIVER( finallapc )	/* 87.12 Final Lap */
-	DRIVER( finallapjc )/* 87.12 Final Lap */
-	DRIVER( finallapjb )/* 87.12 Final Lap */
+	DRIVER( finalapd )	/* 87.12 Final Lap */
+	DRIVER( finalapc )	/* 87.12 Final Lap */
+	DRIVER( finlapjc )	/* 87.12 Final Lap */
+	DRIVER( finlapjb )	/* 87.12 Final Lap */
 	DRIVER( assault )	/* (c) 1988 */
 	DRIVER( assaultj )	/* (c) 1988 (Japan) */
 	DRIVER( assaultp )	/* (c) 1988 (Japan) */
 	DRIVER( metlhawk )	/* (c) 1988 */
-	DRIVER( metlhawkj )	/* (c) 1988 */
+	DRIVER( metlhwkj )	/* (c) 1988 */
 	DRIVER( ordyne )	/* (c) 1988 */
 	DRIVER( ordynej )	/* (c) 1988 */
 	DRIVER( mirninja )	/* (c) 1988 (Japan) */
@@ -785,31 +742,31 @@ const game_driver * const drivers[] =
 	DRIVER( valkyrie )	/* (c) 1989 (Japan) */
 	DRIVER( finehour )	/* (c) 1989 (Japan) */
 	DRIVER( burnforc )	/* (c) 1989 (Japan) */
-	DRIVER( burnforco )	/* (c) 1989 (Japan) */
+	DRIVER( burnfrco )	/* (c) 1989 (Japan) */
 	DRIVER( marvland )	/* (c) 1989 (US) */
-	DRIVER( marvlandj )	/* (c) 1989 (Japan) */
+	DRIVER( marvlanj )	/* (c) 1989 (Japan) */
 	DRIVER( kyukaidk )	/* (c) 1990 (Japan) */
-	DRIVER( kyukaidko )	/* (c) 1990 (Japan) */
+	DRIVER( kyukaido )	/* (c) 1990 (Japan) */
 	DRIVER( dsaber )	/* (c) 1990 */
 	DRIVER( dsaberj )	/* (c) 1990 (Japan) */
 	DRIVER( finalap2 )	/* 90.8  Final Lap 2 */
-	DRIVER( finalap2j )	/* 90.8  Final Lap 2 (Japan) */
+	DRIVER( finalp2j )	/* 90.8  Final Lap 2 (Japan) */
 	DRIVER( gollygho )	/* 91.7  Golly Ghost */
 	DRIVER( rthun2 )	/* (c) 1990 */
 	DRIVER( rthun2j )	/* (c) 1990 (Japan) */
 	DRIVER( sgunner )	/* (c) 1990 */
 	DRIVER( sgunnerj )	/* (c) 1990 */
 	DRIVER( sgunner2 )	/* (c) 1991 (US) */
-	DRIVER( sgunner2j )	/* (c) 1991 (Japan) */
+	DRIVER( sgunnr2j )	/* (c) 1991 (Japan) */
 	DRIVER( cosmogng )	/* (c) 1991 (US) */
-	DRIVER( cosmogngj )	/* (c) 1991 (Japan) */
+	DRIVER( cosmognj )	/* (c) 1991 (Japan) */
 	DRIVER( bubbletr )	/* (c) 1992 */
 	DRIVER( finalap3 )	/* 92.9  Final Lap 3 */
-	DRIVER( finalap3j )	/* 92.9  Final Lap 3 */
+	DRIVER( finalp3j )	/* 92.9  Final Lap 3 */
 	DRIVER( luckywld )	/* (c) 1992 */
-	DRIVER( luckywldj )	/* (c) 1992 */
+	DRIVER( lckywldj )	/* (c) 1992 */
 	DRIVER( suzuka8h )	/* (c) 1992 (World) */
-	DRIVER( suzuka8hj )	/* (c) 1992 (Japan) */
+	DRIVER( suzuk8hj )	/* (c) 1992 (Japan) */
 	DRIVER( sws )		/* (c) 1992 (Japan) */
 	DRIVER( sws92 )		/* (c) 1992 (Japan) */
 	DRIVER( sws92g )	/* (c) 1992 (Japan) */
@@ -819,44 +776,42 @@ const game_driver * const drivers[] =
 	/* Namco FL games */
 	DRIVER( speedrcr )	/* (c) 1995 */
 	DRIVER( finalapr )	/* (c) 1995 */
-	DRIVER( finalaprb )	/* (c) 1995 */
-	DRIVER( finalapro )	/* (c) 1995 */
+	DRIVER( finalapb )	/* (c) 1995 */
+	DRIVER( finalapo )	/* (c) 1995 */
 
 	/* Namco NA-1 / NA-2 System games */
 	DRIVER( bkrtmaq )	/* (c) 1992 (Japan) */
 	DRIVER( cgangpzl )	/* (c) 1992 (US) */
-	DRIVER( cgangpzlj )	/* (c) 1992 (Japan) */
+	DRIVER( cgangpzj )	/* (c) 1992 (Japan) */
 	DRIVER( exvania )	/* (c) 1992 (Japan) */
 	DRIVER( fghtatck )	/* (c) 1992 (US) */
 	DRIVER( fa )		/* (c) 1992 (Japan) */
 	DRIVER( knckhead )	/* (c) 1992 (World) */
-	DRIVER( knckheadj )	/* (c) 1992 (Japan) */
+	DRIVER( knckhedj )	/* (c) 1992 (Japan) */
 	DRIVER( swcourt )	/* (c) 1992 (Japan) */
 	DRIVER( swcourtj )	/* (c) 1992 (Japan) */
 	DRIVER( emeralda )	/* (c) 1993 (Japan) */
-	DRIVER( emeraldaj )	/* (c) 1993 (Japan) */
-	DRIVER( emeraldaja )	/* (c) 1993 (Japan) */
+	DRIVER( emeraldj )	/* (c) 1993 (Japan) */
+	DRIVER( emerldja )	/* (c) 1993 (Japan) */
 	DRIVER( numanath )	/* (c) 1993 (World) */
-	DRIVER( numanathj )	/* (c) 1993 (Japan) */
+	DRIVER( numanatj )	/* (c) 1993 (Japan) */
 	DRIVER( quiztou )	/* (c) 1993 (Japan) */
 	DRIVER( tinklpit )	/* (c) 1993 (Japan) */
 	DRIVER( xday2 )		/* (c) 1995 (Japan) */
 
 	/* Namco NB-1 / NB-2 System games */
 	DRIVER( nebulray )	/* (c) 1994 (World) */
-	DRIVER( nebulrayj )	/* (c) 1994 (Japan) */
-	DRIVER( ptblank )	/* (c) 1994 (GN2 World) */
-	DRIVER( gunbuletj )	/* (c) 1994 (GN1 Japan) */
-	DRIVER( gunbuletw )	/* (c) 1994 (GN3 World) */
+	DRIVER( nebulryj )	/* (c) 1994 (Japan) */
+	DRIVER( ptblank )	/* (c) 1994 */
+	DRIVER( gunbulet )	/* (c) 1994 (Japan) */
 	DRIVER( gslugrsj )	/* (c) 1993 (Japan) */
 	DRIVER( gslgr94u )	/* (c) 1994 */
-	DRIVER( gslgr94j )	/* (c) 1994 (Japan) */
 	DRIVER( sws95 )		/* (c) 1995 (Japan) */
 	DRIVER( sws96 )		/* (c) 1996 (Japan) */
 	DRIVER( sws97 )		/* (c) 1997 (Japan) */
 	DRIVER( vshoot )	/* (c) 1994 */
-	DRIVER( outfxies )	/* (c) 1994 (World) */
-	DRIVER( outfxiesj )	/* (c) 1994 (Japan) */
+	DRIVER( outfxies )	/* (c) 1994 */
+	DRIVER( outfxesj )	/* (c) 1994 (Japan) */
 	DRIVER( machbrkr )	/* (c) 1995 (Japan) */
 
 	/* Namco ND-1 games */
@@ -879,127 +834,110 @@ const game_driver * const drivers[] =
 	DRIVER( cybsled )	/* (c) 1993 */
 	DRIVER( cybsledj )	/* (c) 1993 */
 
-	/* Galaxian 3 HW */
-	DRIVER( gal3 )		/* (c) 1992 (Arcade TV Game List - P.73, Right, 6 from top) */
-
 	/* Namco System 22 games */
 	DRIVER( ridgerac )	/* (c) 1993 */
-	DRIVER( ridgeracb )	/* (c) 1993 */
-	DRIVER( ridgeracj )	/* (c) 1993 */
-	DRIVER( ridgerac3 )	/* (c) 1993 */
+	DRIVER( ridgerab )	/* (c) 1993 */
+	DRIVER( ridgeraj )	/* (c) 1993 */
 	DRIVER( acedrvrw )	/* (c) 1994 */
 	DRIVER( alpinerd )	/* (c) 1994 */
 	DRIVER( alpinerc )	/* (c) 1994 */
 	DRIVER( ridgera2 )	/* (c) 1994 */
-	DRIVER( ridgera2j )	/* (c) 1994 */
-	DRIVER( ridgera2ja )/* (c) 1994 */
+	DRIVER( ridger2a )	/* (c) 1994 */
+	DRIVER( ridger2b )	/* (c) 1994 */
 	DRIVER( raveracw )	/* (c) 1995 */
 	DRIVER( raveracj )	/* (c) 1995 */
-	DRIVER( raveracja )	/* (c) 1995 */
+	DRIVER( raveraja )	/* (c) 1995 */
 	DRIVER( airco22b )	/* (c) 1995 */
 	DRIVER( alpinr2b )	/* (c) 1995 */
-	DRIVER( alpinr2a )	/* (c) 1995 */
 	DRIVER( cybrcomm )	/* (c) 1995 */
 	DRIVER( cybrcycc )	/* (c) 1995 */
 	DRIVER( timecris )	/* (c) 1995 */
-	DRIVER( timecrisa )	/* (c) 1995 */
-	DRIVER( dirtdash )	/* (c) 1995 */
+	DRIVER( timecrsa )	/* (c) 1995 */
 	DRIVER( victlapw )	/* (c) 1996 */
 	DRIVER( alpinesa )	/* (c) 1996 */
 	DRIVER( propcycl )	/* (c) 1996 */
-	DRIVER( tokyowar )	/* (c) 1996 */
-	DRIVER( aquajet ) 	/* (c) 1996 */
 
 	/* Namco System 23 */
-	DRIVER( rapidrvr )	/* (c) 1997 */
-	DRIVER( motoxgo )	/* (c) 1997 */
 	DRIVER( timecrs2 )	/* (c) 1997 */
-	DRIVER( timecrs2b )	/* (c) 1997 */
-	DRIVER( panicprk )	/* (c) 1998 */
-	DRIVER( 500gp )		/* (c) 1999 */
+	DRIVER( gp500 )		/* (c) 1999 */
 	DRIVER( finfurl2 )	/* (c) 1999 */
-	DRIVER( finfurl2j )	/* (c) 1999 */
+	DRIVER( finfrl2j )	/* (c) 1999 */
 
 	/* Misc Namco games */
-	DRIVER( 20pacgal )	/* (c) 2000 Ver 1.04 */
-	DRIVER( 20pacgala )	/* (c) 2000 Ver 1.01 */
-	DRIVER( turrett )	/* (c) 2001 licensed from Dell Electronics */
+	DRIVER( 20pacgal )	/* (c) 2000 */
 
 	/* Universal games */
 	DRIVER( cosmicg )	/* 7907 (c) 1979 */
 	DRIVER( cosmica )	/* 7910 (c) [1979] */
 	DRIVER( cosmica2 )	/* 7910 (c) 1979 */
-	DRIVER( nomnlnd )	/* 8003 (c) [1980?] */
-	DRIVER( nomnlndg )	/* 8003 (c) [1980?] + Gottlieb */
-	DRIVER( magspot )	/* ???? (c) [1980] */
-	DRIVER( magspot2 )	/* 8013 (c) [1980] */
-	DRIVER( panic )		/* 8015 (c) 1980 */
-	DRIVER( panic2 )	/* 8015 (c) 1980 */
-	DRIVER( panic3 )	/* 8015 (c) 1980 */
-	DRIVER( panich )	/* 8015 (c) 1980 */
-	DRIVER( panicger )	/* 8015 (c) 1980 */
-	DRIVER( devzone )	/* 8022 (c) [1980] */
-	DRIVER( devzone2 )	/* 8022 (c) [1980] */
-	DRIVER( cheekyms )	/* 8004 (c) [1980?] */
+	DRIVER( panic )		/* (c) 1980 */
+	DRIVER( panic2 )	/* (c) 1980 */
+	DRIVER( panic3 )	/* (c) 1980 */
+	DRIVER( panich )	/* (c) 1980 */
+	DRIVER( panicger )	/* (c) 1980 */
 	DRIVER( zerohour )	/* 8011 (c) Universal */
 	DRIVER( redclash )	/* (c) 1981 Tehkan */
-	DRIVER( redclasha )	/* (c) 1981 Tehkan */
-	DRIVER( redclashk )	/* (c) Kaneko (bootleg?) */
-	DRIVER( cavenger )	/* 8106 (c) 1981 */
-	DRIVER( ladybug )	/* 8110 (c) 1981 */
+	DRIVER( redclsha )	/* (c) 1981 Tehkan */
+	DRIVER( redclask )	/* (c) Kaneko (bootleg?) */
+	DRIVER( magspot )	/* ???? (c) [1980] */
+	DRIVER( magspot2 )	/* 8013 (c) [1980] */
+	DRIVER( devzone )	/* 8022 (c) [1980] */
+	DRIVER( devzone2 )	/* 8022 (c) [1980] */
+	DRIVER( nomnlnd )	/* (c) [1980?] */
+	DRIVER( nomnlndg )	/* (c) [1980?] + Gottlieb */
+	DRIVER( cheekyms )	/* (c) [1980?] */
+	DRIVER( ladybug )	/* (c) 1981 */
 	DRIVER( ladybugb )	/* bootleg */
 	DRIVER( ladybgb2 )	/* bootleg */
-	DRIVER( snapjack )	/* ???? (c) */
-	DRIVER( sraider )	/* ???? (c) 1982 Universal */
+	DRIVER( snapjack )	/* (c) */
+	DRIVER( sraider )	/* (c) 1982 Universal */
+	DRIVER( cavenger )	/* (c) 1981 */
 	DRIVER( dorodon )	/* Falcon */
 	DRIVER( dorodon2 )	/* Falcon */
-	DRIVER( mrdo )		/* 8201 (c) 1982 */
-	DRIVER( mrdoy )		/* 8201 (c) 1982 */
-	DRIVER( mrdot )		/* 8201 (c) 1982 + Taito license */
-	DRIVER( mrdofix )	/* 8201 (c) 1982 + Taito license */
+	DRIVER( mrdo )		/* (c) 1982 */
+	DRIVER( mrdoy )		/* (c) 1982 */
+	DRIVER( mrdot )		/* (c) 1982 + Taito license */
+	DRIVER( mrdofix )	/* (c) 1982 + Taito license */
 	DRIVER( mrlo )		/* bootleg */
 	DRIVER( mrdu )		/* bootleg */
 	DRIVER( yankeedo )	/* bootleg */
-	DRIVER( docastle )	/* 8302 (c) 1983 */
-	DRIVER( docastle2 )	/* 8302 (c) 1983 */
-	DRIVER( docastleo )	/* 8302 (c) 1983 */
-	DRIVER( douni )		/* 8302 (c) 1983 */
-	DRIVER( dorunrun )	/* ???? (c) 1984 */
-	DRIVER( dorunrun2 )	/* ???? (c) 1984 */
-	DRIVER( dorunrunc )	/* ???? (c) 1984 */
-	DRIVER( dorunrunca )/* ???? (c) 1984 */
-	DRIVER( spiero )	/* ???? (c) 1987 */
-	DRIVER( dowild )	/* ???? (c) 1984 */
-	DRIVER( jjack )		/* ???? (c) 1984 */
-	DRIVER( kickridr )	/* ???? (c) 1984 */
-	DRIVER( idsoccer )	/* ???? (c) 1985 */
-	DRIVER( superdq )	/* ???? (c) 1984 */
-	DRIVER( superdqs )	/* ???? (c) 1984 */
-	DRIVER( superdqa )	/* ???? (c) 1984 */
+	DRIVER( docastle )	/* (c) 1983 */
+	DRIVER( docastl2 )	/* (c) 1983 */
+	DRIVER( docastlo )	/* (c) 1983 */
+	DRIVER( douni )		/* (c) 1983 */
+	DRIVER( dorunrun )	/* (c) 1984 */
+	DRIVER( dorunru2 )	/* (c) 1984 */
+	DRIVER( dorunruc )	/* (c) 1984 */
+	DRIVER( dorunrca )	/* (c) 1984 */
+	DRIVER( spiero )	/* (c) 1987 */
+	DRIVER( dowild )	/* (c) 1984 */
+	DRIVER( jjack )		/* (c) 1984 */
+	DRIVER( kickridr )	/* (c) 1984 */
+	DRIVER( idsoccer )	/* (c) 1985 */
+	DRIVER( superdq )	/* (c) 1984 */
+	DRIVER( superdqs )	/* (c) 1984 */
+	DRIVER( superdqa )	/* (c) 1984 */
 
 	/* Nintendo games */
 	DRIVER( spacefev )	/* (c) 1979 Nintendo */
-	DRIVER( spacefevo )	/* (c) 1979 Nintendo */
-	DRIVER( spacefevo2 )/* (c) 1979 Nintendo */
+	DRIVER( spacefva )	/* (c) 1979 Nintendo */
 	DRIVER( highsplt )	/* (c) 1979 Nintendo */
-	DRIVER( highsplta )	/* (c) 1979 Nintendo */
-	DRIVER( highspltb )	/* (c) 1979 Nintendo */
+	DRIVER( highspla )	/* (c) 1979 Nintendo */
 	DRIVER( spacelnc )	/* (c) 1979 Nintendo */
 	DRIVER( sheriff )	/* (c) 1979 Nintendo */
 	DRIVER( bandido )	/* (c) 1980 Exidy */
 	DRIVER( helifire )	/* (c) 1980 Nintendo */
-	DRIVER( helifirea )	/* (c) 1980 Nintendo */
+	DRIVER( helifira )	/* (c) 1980 Nintendo */
 	DRIVER( radarscp )	/* (c) 1980 Nintendo */
-	DRIVER( radarscp1 )	/* (c) 1980 Nintendo */
+	DRIVER( radarsc1 )	/* (c) 1980 Nintendo */
 	DRIVER( dkong )		/* (c) 1981 Nintendo of America */
 	DRIVER( dkongo )	/* (c) 1981 Nintendo */
-	DRIVER( dkongj )	/* (c) 1981 Nintendo */
+	DRIVER( dkongjp )	/* (c) 1981 Nintendo */
 	DRIVER( dkongjo )	/* (c) 1981 Nintendo */
 	DRIVER( dkongjo1 )	/* (c) 1981 Nintendo */
-	DRIVER( dkongf )	/* hack from Jeff's Romhack */
 	DRIVER( dkongjr )	/* (c) 1982 Nintendo of America */
 	DRIVER( dkongjrj )	/* (c) 1982 Nintendo */
-	DRIVER( dkongjnrj )	/* (c) 1982 Nintendo */
+	DRIVER( dkngjnrj )	/* (c) 1982 Nintendo */
 	DRIVER( dkongjrb )	/* bootleg */
 	DRIVER( jrking )	/* bootleg */
 	DRIVER( dkongjre )	/* (c) 1982 Nintendo of America */
@@ -1007,7 +945,6 @@ const game_driver * const drivers[] =
 	DRIVER( dkong3j )	/* (c) 1983 Nintendo */
 	DRIVER( dkong3b )	/* bootleg */
 	DRIVER( mario )		/* (c) 1983 Nintendo of America */
-	DRIVER( marioe )	/* (c) 1983 Nintendo of America */
 	DRIVER( marioo )	/* (c) 1983 Nintendo of America */
 	DRIVER( marioj )	/* (c) 1983 Nintendo */
 	DRIVER( masao )		/* bootleg */
@@ -1015,7 +952,7 @@ const game_driver * const drivers[] =
 	DRIVER( spclforc )	/* (c) 1985 Senko Industries (Magic Eletronics Inc. licence) */
 	DRIVER( spcfrcii )	/* (c) 1985 Senko Industries (Magic Eletronics Inc. licence) */
 	DRIVER( 8ballact )	/* (c) 1984 Seatongrove Ltd (Magic Eletronics USA licence) */
-	DRIVER( 8ballact2 )	/* (c) 1984 Seatongrove Ltd (Magic Eletronics USA licence) */
+	DRIVER( 8ballat2 )	/* (c) 1984 Seatongrove Ltd (Magic Eletronics USA licence) */
 	DRIVER( shootgal )	/* (c) 1984 Seatongrove Ltd (Zaccaria licence) */
 	DRIVER( drakton )	/* (c) 1984 Epos Corporation */
 	DRIVER( drktnjr )	/* (c) 1984 Epos Corporation */
@@ -1033,7 +970,7 @@ const game_driver * const drivers[] =
 	DRIVER( punchout )	/* (c) 1984 */
 	DRIVER( punchita )	/* bootleg */
 	DRIVER( spnchout )	/* (c) 1984 */
-	DRIVER( spnchoutj )	/* (c) 1984 (Japan) */
+	DRIVER( spnchotj )	/* (c) 1984 (Japan) */
 	DRIVER( armwrest )	/* (c) 1985 */
 
 	/* Nintendo Playchoice 10 games */
@@ -1100,28 +1037,26 @@ const game_driver * const drivers[] =
 	DRIVER( drmario )	/* (c) 1990 Nintendo */
 	DRIVER( duckhunt )	/* (c) 1985 Nintendo */
 	DRIVER( excitebk )	/* (c) 1984 Nintendo */
-	DRIVER( excitebkj )	/* (c) 1984 Nintendo */
+	DRIVER( excitbkj )	/* (c) 1984 Nintendo */
 	DRIVER( goonies )	/* (c) 1986 Konami */
 	DRIVER( hogalley )	/* (c) 1985 Nintendo */
 	DRIVER( iceclimb )	/* (c) 1984 Nintendo */
-	DRIVER( iceclimbj )	/* (c) 1984 Nintendo */
+	DRIVER( iceclmbj )	/* (c) 1984 Nintendo */
 	DRIVER( ladygolf )	/* (c) 1984 Nintendo */
 	DRIVER( machridr )	/* (c) 1985 Nintendo */
-	DRIVER( machridrj )	/* (c) 1985 Nintendo */
+	DRIVER( machridj )	/* (c) 1985 Nintendo */
 	DRIVER( rbibb )		/* (c) 1987 Namco */
 	DRIVER( rbibba )	/* (c) 1987 Namco */
 	DRIVER( suprmrio )	/* (c) 1986 Nintendo */
-	DRIVER( suprmrioa )	/* (c) 1986 Nintendo */
-	DRIVER( skatekds )	/* (c) 1988 (hack) */
+	DRIVER( suprmria )	/* (c) 1986 Nintendo */
 	DRIVER( vsskykid )	/* (c) 1986 Namco */
 	DRIVER( tkoboxng )	/* (c) 1987 Data East */
 	DRIVER( smgolf )	/* (c) 1984 Nintendo */
 	DRIVER( smgolfj )	/* (c) 1984 Nintendo */
 	DRIVER( vspinbal )	/* (c) 1984 Nintendo */
-	DRIVER( vspinbalj )	/* (c) 1984 Nintendo */
+	DRIVER( vspinblj )	/* (c) 1984 Nintendo */
 	DRIVER( vsslalom )	/* (c) 1986 Nintendo */
 	DRIVER( vssoccer )	/* (c) 1985 Nintendo */
-	DRIVER( vssoccerj )	/* (c) 1985 Nintendo */
 	DRIVER( vsgradus )	/* (c) 1986 Konami */
 	DRIVER( platoon )	/* (c) 1987 Ocean */
 	DRIVER( vstetris )	/* (c) 1988 Atari */
@@ -1130,25 +1065,24 @@ const game_driver * const drivers[] =
 	DRIVER( topgun )	/* (c) 1987 Konami */
 	DRIVER( bnglngby )	/* (c) 1985 Nintendo / Broderbund Software Inc. */
 	DRIVER( vstennis )	/* (c) 1984 Nintendo */
-	DRIVER( vstennisj )	/* (c) 1984 Nintendo */
+	DRIVER( vstennij )	/* (c) 1984 Nintendo */
 	DRIVER( wrecking )	/* (c) 1984 Nintendo */
 	DRIVER( balonfgt )	/* (c) 1984 Nintendo */
 	DRIVER( vsmahjng )	/* (c) 1984 Nintendo */
 	DRIVER( vsbball )	/* (c) 1984 Nintendo */
 	DRIVER( vsbballj )	/* (c) 1984 Nintendo */
-	DRIVER( vsbballja )	/* (c) 1984 Nintendo */
-	DRIVER( vsbballjb )	/* (c) 1984 Nintendo */
+	DRIVER( vsbbalja )	/* (c) 1984 Nintendo */
 	DRIVER( iceclmrj )	/* (c) 1984 Nintendo */
 	DRIVER( vsgshoe )	/* (c) 1986 Nintendo */
 	DRIVER( supxevs )	/* (c) 1986 Nintendo */
 	DRIVER( vsfdf )		/* (c) 1986 Sunsoft */
 	DRIVER( smgolfb )	/* (c) 1985 Nintendo */
+	DRIVER( vsbbaljb )	/* (c) 1984 Nintendo */
 
 	/* NES-based hacks */
 	DRIVER( multigam )	/* 1992 */
 	DRIVER( multigmb )	/* 1992 */
-	DRIVER( multigm2 )	/* 1992 */
-	DRIVER( multigm3 )	/* 19?? */
+	DRIVER( multigm3 )  /* 19?? */
 	DRIVER( cham24 )	/* 2002 */
 
 	/* Nintendo Super System Games */
@@ -1168,13 +1102,11 @@ const game_driver * const drivers[] =
 
 	/* SNES-based hacks */
 	DRIVER( kinstb )	/* bootleg */
-	DRIVER( ffight2b )	/* bootleg */
-	DRIVER( sblast2b )	/* bootleg */
 
 	/* Midway 8080 b/w games */
 	DRIVER( seawolf )	/* 596 [1976] */
 	DRIVER( gunfight )	/* 597 [1975] */
-						/* 603 - Top Gun [1976] */
+				/* 603 - Top Gun [1976] */
 	DRIVER( tornbase )	/* 605 [1976] */
 	DRIVER( 280zzzap )	/* 610 [1976] */
 	DRIVER( maze )		/* 611 [1976] */
@@ -1188,7 +1120,7 @@ const game_driver * const drivers[] =
 	DRIVER( m4 )		/* 626 [1977] */
 	DRIVER( clowns )	/* 630 [1978] */
 	DRIVER( clowns1 )	/* 630 [1978] */
-	DRIVER( spacwalk )	/* 640 [1978] */
+				/* 640 - Space Walk [1978] */
 	DRIVER( einning )	/* 642 [1978] Midway */
 	DRIVER( shuffle )	/* 643 [1978] */
 	DRIVER( dogpatch )	/* 644 [1977] */
@@ -1201,9 +1133,9 @@ const game_driver * const drivers[] =
 	DRIVER( invadpt2 )	/* 852 [1980] Taito */
 	DRIVER( invaddlx )	/* 852 [1980] Midway */
 	DRIVER( moonbase )	/* Zeta - Nichibutsu */
-						/* 870 - Space Invaders Deluxe cocktail */
+				/* 870 - Space Invaders Deluxe cocktail */
 	DRIVER( searthin )	/* bootleg */
-	DRIVER( searthina )	/* bootleg */
+	DRIVER( searthia )	/* bootleg */
 	DRIVER( invadrmr )	/* (c) 1978 Model Racing */
 	DRIVER( spaceatt )	/* (c) 1978 Video Games GMBH */
 	DRIVER( spaceat2 )	/* (c) 1980 Zenitone-Microsec Ltd */
@@ -1211,18 +1143,17 @@ const game_driver * const drivers[] =
 	DRIVER( superinv )	/* bootleg */
 	DRIVER( invasion )	/* Sidam */
 	DRIVER( sstrangr )	/* (c) 1978 Yachiyo Electronics, Ltd. */
-	DRIVER( sstrangr2 )	/* (c) 1979 Yachiyo Electronics, Ltd. */
+	DRIVER( sstrngr2 )	/* (c) 1979 Yachiyo Electronics, Ltd. */
 	DRIVER( sinvemag )	/* Zenitone-Microsec Ltd. */
 	DRIVER( jspecter )	/* (c) 1979 Jatre */
-	DRIVER( jspecter2 )	/* (c) 1979 Jatre */
+	DRIVER( jspectr2 )	/* (c) 1979 Jatre */
 	DRIVER( invrvnge )	/* Zenitone-Microsec Ltd. */
-	DRIVER( invrvngea )	/* Zenitone-Microsec Ltd. (Dutchford license) */
+	DRIVER( invrvnga )	/* Zenitone-Microsec Ltd. (Dutchford license) */
 	DRIVER( galxwars )	/* (c) 1979 Universal */
-	DRIVER( galxwars2 )	/* (c) 1979 Universal */
-	DRIVER( galxwarst )	/* (c) 1979 Taito? */
+	DRIVER( galxwar2 )	/* (c) 1979 Universal */
+	DRIVER( galxwart )	/* (c) 1979 Taito? */
 	DRIVER( starw )		/* bootleg */
 	DRIVER( lrescue )	/* LR  (c) 1979 Taito */
-	DRIVER( mlander )	/* (c) 1980 Leisure Time Electronics */
 	DRIVER( lrescuem )	/* Model Racing bootleg */
 	DRIVER( grescue )	/* bootleg? */
 	DRIVER( desterth )	/* bootleg */
@@ -1230,14 +1161,12 @@ const game_driver * const drivers[] =
 	DRIVER( cosmicm2 )	/* Universal */
 	DRIVER( rollingc )	/* Nichibutsu */
 	DRIVER( ozmawars )	/* Shin Nihon Kikaku (SNK) */
-	DRIVER( ozmawars2 )	/* Shin Nihon Kikaku (SNK) */
+	DRIVER( ozmawar2 )	/* Shin Nihon Kikaku (SNK) */
 	DRIVER( solfight )	/* bootleg */
 	DRIVER( spaceph )	/* Zilec Games */
 	DRIVER( schaser )	/* RT  Taito */
-	DRIVER( schasercv )	/* RT  Taito */
+	DRIVER( schasrcv )	/* RT  Taito */
 	DRIVER( lupin3 )	/* LP  (c) 1980 Taito */
-	DRIVER( lupin3a )	/* LP  (c) 1980 Taito */
-	DRIVER( intruder )	/* (c) 1980 GamePlan (Taito) */
 	DRIVER( spclaser )	/* (c) 1980 GamePlan (Taito) */
 	DRIVER( laser )		/* (c) 1980 Leisure Time Electronics Inc. */
 	DRIVER( spcewarl )	/* (c) 1979 Leijac Corporation (Konami) */
@@ -1245,7 +1174,6 @@ const game_driver * const drivers[] =
 	DRIVER( polarisa )	/* PS  (c) 1980 Taito */
 	DRIVER( ballbomb )	/* TN  (c) 1980 Taito */
 	DRIVER( indianbt )	/* (c) 1980 Taito */
-	DRIVER( steelwkr )	/* (c) 1980 Taito */
 	DRIVER( m79amb )	/* (c) 1977 RamTek */
 	DRIVER( alieninv )	/* bootleg */
 	DRIVER( tst_invd )	/* Test ROM */
@@ -1257,7 +1185,7 @@ const game_driver * const drivers[] =
 	DRIVER( invaderl )	/* bootleg */
 	DRIVER( invader4 )	/* bootleg */
 	DRIVER( yosakdon )	/* (c) 1979 Yosaku To Donbei */
-	DRIVER( yosakdona )	/* (c) 1979 Yosaku To Donbei */
+	DRIVER( yosakdoa )	/* (c) 1979 Yosaku To Donbei */
 	DRIVER( spceking )	/* (c) 1978 Leijac Corporation (Konami) */
 	DRIVER( spcewars )	/* (c) 1978 Sanritsu */
 	DRIVER( astropal )	/* (c) 19?? Sidam */
@@ -1267,7 +1195,7 @@ const game_driver * const drivers[] =
 	DRIVER( sspeedr )	/* 1979 Midway */
 
 	/* Similar but with a M6800 instead of an 8080 */
-	DRIVER( sflush )	/* (c)1979 Taito */
+	DRIVER( sflush ) /* (c)1979 Taito */
 
 	/* Meadows S2650 games */
 	DRIVER( lazercmd )	/* [1976?] */
@@ -1289,13 +1217,13 @@ const game_driver * const drivers[] =
 	DRIVER( diggerc )	/* (c) 1982 Century */
 	DRIVER( wallst )	/* (c) 1982 Century */
 	DRIVER( radarzon )	/* (c) 1982 Century */
-	DRIVER( radarzon1 )	/* (c) 1982 Century */
-	DRIVER( radarzont )	/* (c) 1982 Tuni Electro Service */
+	DRIVER( radarzn1 )	/* (c) 1982 Century */
+	DRIVER( radarznt )	/* (c) 1982 Tuni Electro Service */
 	DRIVER( outline )	/* (c) 1982 Century */
 	DRIVER( goldbug )	/* (c) 1982 Century */
 	DRIVER( heartatk )	/* (c) 1983 Century Electronics */
 	DRIVER( hunchbak )	/* (c) 1983 Century */
-	DRIVER( hunchbaka )	/* (c) 1983 Century */
+	DRIVER( hunchbka )	/* (c) 1983 Century */
 	DRIVER( superbik )	/* (c) 1983 Century */
 	DRIVER( raiders )	/* (c) 1983 Century Electronics UK */
 	DRIVER( hero )		/* (c) 1983 Seatongrove (c) 1984 CVS */
@@ -1334,7 +1262,7 @@ const game_driver * const drivers[] =
 	DRIVER( domino )	/* (c) 1982 */
 	DRIVER( wacko )		/* (c) 1982 */
 	DRIVER( twotiger )	/* (c) 1984 */
-	DRIVER( twotigerc )	/* (c) 1984 */
+	DRIVER( twotigrc )	/* (c) 1984 */
 	/* MCR2 + MCR3 sprites */
 	DRIVER( journey )	/* (c) 1983 */
 	/* MCR3 */
@@ -1356,17 +1284,16 @@ const game_driver * const drivers[] =
 	DRIVER( stargrds )	/* (c) 1987 */
 	DRIVER( maxrpm )	/* (c) 1986 */
 	DRIVER( spyhunt )	/* (c) 1983 */
-	DRIVER( spyhuntp )	/* (c) 1983 */
 	DRIVER( turbotag )	/* (c) 1985 */
 	DRIVER( crater )	/* (c) 1984 */
 	/* MCR 68000 */
 	DRIVER( zwackery )	/* (c) 1984 */
 	DRIVER( xenophob )	/* (c) 1987 */
 	DRIVER( spyhunt2 )	/* (c) 1987 */
-	DRIVER( spyhunt2a )	/* (c) 1987 */
+	DRIVER( spyhnt2a )	/* (c) 1987 */
 	DRIVER( blasted )	/* (c) 1988 */
 	DRIVER( archrivl )	/* (c) 1989 */
-	DRIVER( archrivl2 )	/* (c) 1989 */
+	DRIVER( archriv2 )	/* (c) 1989 */
 	DRIVER( trisport )	/* (c) 1989 */
 	DRIVER( pigskin )	/* (c) 1990 */
 
@@ -1388,16 +1315,16 @@ const game_driver * const drivers[] =
 	DRIVER( triviaes )	/* (c) 1984 */
 	DRIVER( gimeabrk )	/* (c) 1985 */
 	DRIVER( minigolf )	/* (c) 1985 */
-	DRIVER( minigolf2 )	/* (c) 1985 */
+	DRIVER( minigol2 )	/* (c) 1985 */
 	DRIVER( toggle )	/* (c) 1985 */
 	DRIVER( nametune )	/* (c) 1986 */
 	DRIVER( nstocker )	/* (c) 1986 */
-	DRIVER( nstocker2 )	/* (c) 1986 */
+	DRIVER( nstockr2 )	/* (c) 1986 */
 	DRIVER( sfootbal )	/* (c) 1986 */
 	DRIVER( spiker )	/* (c) 1986 */
 	DRIVER( stompin )	/* (c) 1986 */
 	DRIVER( rescraid )	/* (c) 1987 */
-	DRIVER( rescraida )	/* (c) 1987 */
+	DRIVER( rescrdsa )	/* (c) 1987 */
 	DRIVER( grudge )	/* prototype - Bally/Midway */
 	DRIVER( shrike )	/* (c) 1987 */
 	DRIVER( gridlee )	/* [1983 Videa] prototype - no copyright notice */
@@ -1405,19 +1332,14 @@ const game_driver * const drivers[] =
 	/* Irem games */
 	/* trivia: IREM means "International Rental Electronics Machines" */
 	DRIVER( andromed )	/* (c) 1979 */
-	DRIVER( ipminvad )	/* M10 no copyright notice (Arcade TV Game List - P.67, Left, 26 from top) */
-	DRIVER( ipminvad1 )	/* M10 incomplete dump */
-	DRIVER( ptrmj )		/* M14 (c) 1979  */
+	DRIVER( ipminvad )	/* M10 no copyright notice */
 	DRIVER( skychut )	/* Irem [1980] */
 	DRIVER( spacbeam )	/* M15 no copyright notice */
 	DRIVER( greenber )	/* Irem */
-	DRIVER( headoni )	/* Irem no copyright notice (1979 - Arcade TV Game List - P.98, Left, 7 from top ) */
+	DRIVER( headoni )	/* Irem no copyright notice */
 
-	DRIVER( panther )	/* M27 no copyright notice */
-	DRIVER( redalert )	/* M27 (c) 1981 + "GDI presents" */
-	DRIVER( demoneye )	/* M27 (c) 1981 */
-	DRIVER( ww3 )		/* M27 (c) 1981 */
-
+	DRIVER( redalert )	/* (c) 1981 + "GDI presents" */
+	DRIVER( demoneye )	/* (c) 1981 */
 	DRIVER( olibochu )	/* M47 (c) 1981 + "GDI presents" */
 	DRIVER( mpatrol )	/* M52 (c) 1982 */
 	DRIVER( mpatrolw )	/* M52 (c) 1982 + Williams license */
@@ -1427,18 +1349,17 @@ const game_driver * const drivers[] =
 	DRIVER( 10yard )	/* (c) 1983 */
 	DRIVER( 10yardj )	/* (c) 1983 */
 	DRIVER( vs10yard )	/* (c) 1983/1984 */
-	DRIVER( vs10yardj )	/* (c) 1983/1984 */
+	DRIVER( vs10yarj )	/* (c) 1983/1984 */
 	DRIVER( travrusa )	/* (c) 1983 */
 	DRIVER( motorace )	/* (c) 1983 Williams license */
 	DRIVER( shtrider )	/* (c) 1984 Seibu Kaihatsu */
-	DRIVER( shtridera )	/* (c) 1984 Seibu Kaihatsu */
+	DRIVER( shtridra )	/* (c) 1984 Seibu Kaihatsu */
 	DRIVER( wilytowr )	/* M63 (c) 1984 */
 	DRIVER( atomboy )	/* M63 (c) 1985 Irem + Memetron license */
-	DRIVER( atomboya )	/* M63 (c) 1985 Irem + Memetron license */
 	DRIVER( fghtbskt )	/* (c) 1984 Paradise Co. Ltd. */
 	/* M62 */
 	DRIVER( kungfum )	/* (c) 1984 */
-	DRIVER( kungfumd )	/* (c) 1984 + Data East license */
+	DRIVER( kungfud )	/* (c) 1984 + Data East license */
 	DRIVER( spartanx )	/* (c) 1984 (Japan) */
 	DRIVER( kungfub )	/* bootleg */
 	DRIVER( kungfub2 )	/* bootleg */
@@ -1447,7 +1368,7 @@ const game_driver * const drivers[] =
 	DRIVER( ldruna )	/* (c) 1984 licensed from Broderbund */
 	DRIVER( ldrun2 )	/* (c) 1984 licensed from Broderbund */
 	DRIVER( ldrun3 )	/* (c) 1985 licensed from Broderbund */
-	DRIVER( ldrun3j )	/* (c) 1985 licensed from Broderbund */
+	DRIVER( ldrun3jp )	/* (c) 1985 licensed from Broderbund */
 	DRIVER( ldrun4 )	/* (c) 1986 licensed from Broderbund */
 	DRIVER( lotlot )	/* (c) 1985 licensed from Tokuma Shoten */
 	DRIVER( kidniki )	/* (c) 1986 + Data East USA license */
@@ -1455,61 +1376,58 @@ const game_driver * const drivers[] =
 	DRIVER( yanchamr )	/* (c) 1986 (Japan) */
 	DRIVER( lithero )	/* bootleg */
 	DRIVER( spelunkr )	/* (c) 1985 licensed from Broderbund */
-	DRIVER( spelunkrj )	/* (c) 1985 licensed from Broderbund */
+	DRIVER( spelnkrj )	/* (c) 1985 licensed from Broderbund */
 	DRIVER( spelunk2 )	/* (c) 1986 licensed from Broderbund */
 	DRIVER( horizon )	/* (c) 1985 */
 	DRIVER( youjyudn )	/* (c) 1986 (Japan) */
 
 	DRIVER( vigilant )	/* (c) 1988 (World) */
-	DRIVER( vigilantu )	/* (c) 1988 (US) */
-	DRIVER( vigilantj )	/* (c) 1988 (Japan) */
+	DRIVER( vigilntu )	/* (c) 1988 (US) */
+	DRIVER( vigilntj )	/* (c) 1988 (Japan) */
 	DRIVER( kikcubic )	/* (c) 1988 (Japan) */
-	DRIVER( kikcubicb )	/* bootleg */
+	DRIVER( kikcubib )	/* bootleg */
 	DRIVER( buccanrs )	/* (c) 1989 Duintronic */
-	DRIVER( buccanrsa )	/* (c) 1989 Duintronic */
+	DRIVER( buccanra )	/* (c) 1989 Duintronic */
 	/* M72 (and derivatives) */
 	DRIVER( rtype )		/* (c) 1987 (Japan) */
 	DRIVER( rtypej )	/* (c) 1987 (Japan) */
 	DRIVER( rtypejp )	/* (c) 1987 (Japan) */
 	DRIVER( rtypeu )	/* (c) 1987 + Nintendo USA license (US) */
-	DRIVER( rtypeb )	/* bootleg  */
 	DRIVER( bchopper )	/* (c) 1987 */
 	DRIVER( mrheli )	/* (c) 1987 (Japan) */
 	DRIVER( nspirit )	/* (c) 1988 */
 	DRIVER( nspiritj )	/* (c) 1988 (Japan) */
 	DRIVER( imgfight )	/* (c) 1988 (Japan) */
-	DRIVER( imgfighto )	/* (c) 1988 (Japan) */
 	DRIVER( loht )		/* (c) 1989 */
 	DRIVER( lohtj )		/* (c) 1989 (Japan) */
 	DRIVER( lohtb )		/* (c) 1989 (bootleg) */
 	DRIVER( lohtb2 )	/* (c) 1989 (bootleg) */
 	DRIVER( xmultipl )	/* (c) 1989 (Japan) */
 	DRIVER( dbreed )	/* (c) 1989 */
-	DRIVER( dbreedm72 )	/* (c) 1989 */
+	DRIVER( dbreed72 )	/* (c) 1989 */
 	DRIVER( rtype2 )	/* (c) 1989 */
 	DRIVER( rtype2j )	/* (c) 1989 (Japan) */
-	DRIVER( majtitle )	/* (c) 1990 (World) */
-	DRIVER( majtitlej )	/* (c) 1990 (Japan) */
+	DRIVER( majtitle )	/* (c) 1990 (Japan) */
 	DRIVER( hharry )	/* (c) 1990 (World) */
 	DRIVER( hharryu )	/* (c) 1990 Irem America (US) */
 	DRIVER( dkgensan )	/* (c) 1990 (Japan) */
-	DRIVER( dkgensanm72 )	/* (c) 1990 (Japan) */
+	DRIVER( dkgenm72 )	/* (c) 1990 (Japan) */
 	DRIVER( poundfor )	/* (c) 1990 (World) */
-	DRIVER( poundforj )	/* (c) 1990 (Japan) */
-	DRIVER( poundforu )	/* (c) 1990 Irem America (US) */
+	DRIVER( poundfoj )	/* (c) 1990 (Japan) */
+	DRIVER( poundfou )	/* (c) 1990 Irem America (US) */
 	DRIVER( airduel )	/* (c) 1990 (Japan) */
 	DRIVER( cosmccop )	/* (c) 1991 (World) */
 	DRIVER( gallop )	/* (c) 1991 (Japan) */
 	DRIVER( kengo )		/* (c) 1991 */
 	/* not M72, but same sound hardware */
 	DRIVER( sichuan2 )	/* (c) 1989 Tamtex */
-	DRIVER( sichuan2a )	/* (c) 1989 Tamtex */
+	DRIVER( sichuana )	/* (c) 1989 Tamtex */
 	DRIVER( shisen )	/* (c) 1989 Tamtex */
 	DRIVER( matchit )	/* (c) 1989 Tamtex */
 	/* M90 */
 	DRIVER( hasamu )	/* (c) 1991 Irem (Japan) */
 	DRIVER( dynablst )	/* (c) 1991 Irem (World) */
-	DRIVER( dynablstb )	/* bootleg */
+	DRIVER( dynablsb )	/* bootleg */
 	DRIVER( bombrman )	/* (c) 1991 Irem (Japan) */
 	DRIVER( atompunk )	/* (c) 1991 Irem America (licensed from Hudson Soft) */
 	/* M97 */
@@ -1524,28 +1442,26 @@ const game_driver * const drivers[] =
 	DRIVER( shisen2 )	/* (c) 1993 Tamtex */
 	/* M92 */
 	DRIVER( gunforce )	/* (c) 1991 Irem (World) */
-	DRIVER( gunforceu )	/* (c) 1991 Irem America (US) */
-	DRIVER( gunforcej )	/* (c) 1991 Irem (Japan) */
+	DRIVER( gunforcu )	/* (c) 1991 Irem America (US) */
+	DRIVER( gunforcj )	/* (c) 1991 Irem (Japan) */
 	DRIVER( bmaster )	/* (c) 1991 Irem */
 	DRIVER( crossbld )	/* (c) 1991 Irem (Japan) */
 	DRIVER( lethalth )	/* (c) 1991 Irem (World) */
 	DRIVER( thndblst )	/* (c) 1991 Irem (Japan) */
 	DRIVER( uccops )	/* (c) 1992 Irem (World) */
-	DRIVER( uccopsu )	/* (c) 1992 Irem (US) */
 	DRIVER( uccopsar )	/* (c) 1992 Irem (World) */
 	DRIVER( uccopsj )	/* (c) 1992 Irem (Japan) */
 	DRIVER( mysticri )	/* (c) 1992 Irem (World) */
 	DRIVER( gunhohki )	/* (c) 1992 Irem (Japan) */
 	DRIVER( majtitl2 )	/* (c) 1992 Irem (World) */
-	DRIVER( majtitl2j )	/* (c) 1992 Irem (Japan) */
+	DRIVER( majtit2j )	/* (c) 1992 Irem (Japan) */
 	DRIVER( skingame )	/* (c) 1992 Irem America (US) */
-	DRIVER( skingame2 )	/* (c) 1992 Irem America (US) */
+	DRIVER( skingam2 )	/* (c) 1992 Irem America (US) */
 	DRIVER( hook )		/* (c) 1992 Irem (World) */
 	DRIVER( hooku )		/* (c) 1992 Irem America (US) */
 	DRIVER( hookj )		/* (c) 1992 Irem (Japan) */
-	DRIVER( ppan )		/* bootleg */
 	DRIVER( rtypeleo )	/* (c) 1992 Irem (World) */
-	DRIVER( rtypeleoj )	/* (c) 1992 Irem (Japan) */
+	DRIVER( rtypelej )	/* (c) 1992 Irem (Japan) */
 	DRIVER( inthunt )	/* (c) 1993 Irem (World) */
 	DRIVER( inthuntu )	/* (c) 1993 Irem (US) */
 	DRIVER( kaiteids )	/* (c) 1993 Irem (Japan) */
@@ -1559,16 +1475,15 @@ const game_driver * const drivers[] =
 	/* M107 */
 	DRIVER( firebarr )	/* (c) 1993 Irem (Japan) */
 	DRIVER( dsoccr94 )	/* (c) 1994 Irem (Data East Corporation license) */
-	DRIVER( kftgoal )	/* (c) 1994 Jaleco */
 	DRIVER( wpksoc )	/* (c) 1995 Jaleco */
 
 	/* Gottlieb/Mylstar games (Gottlieb became Mylstar in 1983) */
 	DRIVER( reactor )	/* GV-100 (c) 1982 Gottlieb */
 	DRIVER( mplanets )	/* GV-102 (c) 1983 Gottlieb */
-	DRIVER( mplanetsuk )/* GV-102 (c) 1983 Gottlieb */
+	DRIVER( mplanuk )	/* GV-102 (c) 1983 Gottlieb */
 	DRIVER( qbert )		/* GV-103 (c) 1982 Gottlieb */
 	DRIVER( qberta )	/* GV-103 (c) 1982 Gottlieb */
-	DRIVER( qbertj )	/* GV-103 (c) 1982 Gottlieb + Konami license */
+	DRIVER( qbertjp )	/* GV-103 (c) 1982 Gottlieb + Konami license */
 	DRIVER( myqbert )	/* GV-103?(c) 1982 Gottlieb */
 	DRIVER( qberttst )	/* GV-103 (c) 1982 Gottlieb */
 	DRIVER( qbtrktst )	/* GV-103 (c) 1982 Gottlieb */
@@ -1592,11 +1507,10 @@ const game_driver * const drivers[] =
 	DRIVER( qix )		/* LK  (c) 1981 Taito America Corporation */
 	DRIVER( qixa )		/* LK  (c) 1981 Taito America Corporation */
 	DRIVER( qixb )		/* LK  (c) 1981 Taito America Corporation */
-	DRIVER( qixo )		/* LK  (c) 1981 Taito America Corporation */
 	DRIVER( qix2 )		/* ??  (c) 1981 Taito America Corporation */
 	DRIVER( sdungeon )	/* SD  (c) 1981 Taito America Corporation */
 	DRIVER( elecyoyo )	/* YY  (c) 1982 Taito America Corporation */
-	DRIVER( elecyoyo2 )	/* YY  (c) 1982 Taito America Corporation */
+	DRIVER( elecyoy2 )	/* YY  (c) 1982 Taito America Corporation */
 	DRIVER( kram )		/* KS  (c) 1982 Taito America Corporation */
 	DRIVER( kram2 )		/* KS  (c) 1982 Taito America Corporation */
 	DRIVER( kram3 )		/* KS  (c) 1982 Taito America Corporation */
@@ -1611,18 +1525,18 @@ const game_driver * const drivers[] =
 	DRIVER( spaceskr )	/* EB  (c) 1981 Taito Corporation */
 	DRIVER( spacecr )	/* CG  (c) 1981 Taito Corporation */
 	DRIVER( junglek )	/* KN  (c) 1982 Taito Corporation */
-	DRIVER( junglekj2 )	/* KN  (c) 1982 Taito Corporation */
+	DRIVER( junglkj2 )	/* KN  (c) 1982 Taito Corporation */
 	DRIVER( jungleh )	/* KN  (c) 1982 Taito America Corporation */
-	DRIVER( junglehbr )	/* KN  (c) 1982 Taito do Brasil */
+	DRIVER( junglhbr )	/* KN  (c) 1982 Taito do Brasil */
 	DRIVER( piratpet )	/* KN  (c) 1982 Taito America Corporation */
 	DRIVER( alpine )	/* RH  (c) 1982 Taito Corporation */
 	DRIVER( alpinea )	/* RH  (c) 1982 Taito Corporation */
 	DRIVER( timetunl )	/* UN  (c) 1982 Taito Corporation */
 	DRIVER( wwestern )	/* WW  (c) 1982 Taito Corporation */
-	DRIVER( wwestern1 )	/* WW  (c) 1982 Taito Corporation */
+	DRIVER( wwester1 )	/* WW  (c) 1982 Taito Corporation */
 	DRIVER( frontlin )	/* FL  (c) 1982 Taito Corporation */
 	DRIVER( elevator )	/* EA  (c) 1983 Taito Corporation */
-	DRIVER( elevatorb )	/* bootleg */
+	DRIVER( elevatob )	/* bootleg */
 	DRIVER( tinstar )	/* A10 (c) 1983 Taito Corporation */
 	DRIVER( tinstar2 )	/* A10 (c) 1983 Taito Corporation */
 	DRIVER( waterski )	/* A03 (c) 1983 Taito Corporation */
@@ -1635,7 +1549,7 @@ const game_driver * const drivers[] =
 	DRIVER( fgoal )		/* TF  (c) 1979 Taito Corporation */
 	DRIVER( fgoala )	/* MF  (c) 1979 Taito Corporation */
 	DRIVER( crbaloon )	/* CL  (c) 1980 Taito Corporation */
-	DRIVER( crbaloon2 )	/* CL  (c) 1980 Taito Corporation */
+	DRIVER( crbalon2 )	/* CL  (c) 1980 Taito Corporation */
 	DRIVER( sbowling )	/* KB  (c) 1982 Taito Corporation */
 	DRIVER( grchamp )	/* GM  (c) 1981 Taito Corporation */
 	DRIVER( marinedt )	/* MG  (c) 1981 Taito Corporation */
@@ -1651,15 +1565,13 @@ const game_driver * const drivers[] =
 	DRIVER( pitnrun )	/* PR  (c) 1984 Taito Corporation */
 	DRIVER( pitnruna )	/* PR  (c) 1984 Taito Corporation */
 	DRIVER( lkage )		/* A54 (c) 1984 Taito Corporation */
-	DRIVER( lkageo )	/* A54 (c) 1984 Taito Corporation */
-	DRIVER( lkageoo )	/* A54 (c) 1984 Taito Corporation */
 	DRIVER( lkageb )	/* bootleg */
 	DRIVER( lkageb2 )	/* bootleg */
 	DRIVER( lkageb3 )	/* bootleg */
 	DRIVER( msisaac )	/* A34 (c) 1985 Taito Corporation */
 	DRIVER( retofinv )	/* A37 (c) 1985 Taito Corporation */
-	DRIVER( retofinv1 )	/* bootleg */
-	DRIVER( retofinv2 )	/* bootleg */
+	DRIVER( retofin1 )	/* bootleg */
+	DRIVER( retofin2 )	/* bootleg */
 	DRIVER( fightrol )	/* (c) 1983 Taito */
 	DRIVER( rollace )	/* (c) 1983 Williams */
 	DRIVER( rollace2 )	/* (c) 1983 Williams */
@@ -1671,8 +1583,7 @@ const game_driver * const drivers[] =
 	DRIVER( undoukai )	/* A17 (c) 1984 Taito */
 	DRIVER( 40love )	/* A30 (c) 1984 Taito */
 	DRIVER( tsamurai )	/* A35 (c) 1985 Taito */
-	DRIVER( tsamurai2 )	/* A35 (c) 1985 Taito */
-	DRIVER( tsamuraih )	/* A35 (c) 1985 Taito */
+	DRIVER( tsamura2 )	/* A35 (c) 1985 Taito */
 	DRIVER( ladymstr )	/* A49 (c) 1985 Taito */
 	DRIVER( nunchaku )	/* ??? (c) 1985 Taito */
 	DRIVER( yamagchi )	/* A38 (c) 1985 Taito */
@@ -1681,14 +1592,14 @@ const game_driver * const drivers[] =
 	DRIVER( m660b )		/* bootleg */
 	DRIVER( alphaxz )	/* AZ  (c) 1986 Ed/Wood Place */
 	DRIVER( buggychl )	/* A22 (c) 1984 Taito Corporation */
-	DRIVER( buggychlt )	/* A22 (c) 1984 Taito Corporation + Tefri license */
+	DRIVER( buggycht )	/* A22 (c) 1984 Taito Corporation + Tefri license */
 	DRIVER( ssrj )		/* A40 (c) 1985 Taito Corporation */
 	DRIVER( bigevglf )	/* A67 (c) 1986 Taito America Corporation (US) */
-	DRIVER( bigevglfj )	/* A67 (c) 1986 Taito Corporation (Japan) */
+	DRIVER( bigevglj )	/* A67 (c) 1986 Taito Corporation (Japan) */
 	DRIVER( flstory )	/* A45 (c) 1985 Taito Corporation */
 	DRIVER( flstoryj )	/* A45 (c) 1985 Taito Corporation (Japan) */
 	DRIVER( onna34ro )	/* A52 (c) 1985 Taito Corporation (Japan) */
-	DRIVER( onna34roa )	/* A52 (c) 1985 Taito Corporation (Japan) */
+	DRIVER( onna34ra )	/* A52 (c) 1985 Taito Corporation (Japan) */
 	DRIVER( victnine )	/* A16 (c) 1985 Taito Corporation (Japan) */
 	DRIVER( gladiatr )	/* QB  (c) 1986 Taito America Corporation (US) */
 	DRIVER( ogonsiro )	/* QB  (c) 1986 Taito Corporation (Japan) */
@@ -1711,19 +1622,18 @@ const game_driver * const drivers[] =
 	DRIVER( tokiou )	/* A71 1986 */
 	DRIVER( tokiob )	/* bootleg */
 	DRIVER( bublbobl )	/* A78 (c) 1986 Taito Corporation */
-	DRIVER( bublbobl1 )	/* A78 (c) 1986 Taito Corporation */
-	DRIVER( bublboblr )	/* A78 (c) 1986 Taito America Corporation + Romstar license */
-	DRIVER( bublboblr1 )/* A78 (c) 1986 Taito America Corporation + Romstar license */
+	DRIVER( bublbob1 )	/* A78 (c) 1986 Taito Corporation */
+	DRIVER( bublbobr )	/* A78 (c) 1986 Taito America Corporation + Romstar license */
+	DRIVER( bubbobr1 )	/* A78 (c) 1986 Taito America Corporation + Romstar license */
 	DRIVER( boblbobl )	/* bootleg */
 	DRIVER( sboblboa )	/* bootleg */
 	DRIVER( sboblbob )	/* bootleg */
 	DRIVER( bub68705 )	/* bootleg */
-	DRIVER( dland )		/* bootleg */
 	DRIVER( missb2 )	/* bootleg on enhanced hardware */
 	DRIVER( kikikai )	/* A85 (c) 1986 Taito Corporation */
 	DRIVER( knightb )	/* bootleg */
 	DRIVER( kicknrun )	/* A87 (c) 1986 Taito Corporation */
-	DRIVER( kicknrunu )	/* A87 (c) 1986 Taito Corporation */
+	DRIVER( kicknruu )	/* A87 (c) 1986 Taito Corporation */
 	DRIVER( mexico86 )	/* bootleg (Micro Research) */
 	DRIVER( darius )	/* A96 (c) 1986 Taito Corporation Japan (World) */
 	DRIVER( dariusj )	/* A96 (c) 1986 Taito Corporation (Japan) */
@@ -1733,27 +1643,26 @@ const game_driver * const drivers[] =
 	DRIVER( rastanu )	/* B04 (c) 1987 Taito America Corporation (US) */
 	DRIVER( rastanu2 )	/* B04 (c) 1987 Taito America Corporation (US) */
 	DRIVER( rastsaga )	/* B04 (c) 1987 Taito Corporation (Japan)*/
-	DRIVER( rastsaga1 )	/* B04 (c) 1987 Taito Corporation (Japan)*/
+	DRIVER( rastsag1 )	/* B04 (c) 1987 Taito Corporation (Japan)*/
 	DRIVER( topspeed )	/* B14 (c) 1987 Taito Corporation Japan (World) */
-	DRIVER( topspeedu )	/* B14 (c) 1987 Taito America Corporation (US) */
+	DRIVER( topspedu )	/* B14 (c) 1987 Taito America Corporation (US) */
 	DRIVER( fullthrl )	/* B14 (c) 1987 Taito Corporation (Japan) */
 	DRIVER( opwolf )	/* B20 (c) 1987 Taito Corporation Japan (World) */
 	DRIVER( opwolfa )	/* B20 (c) 1987 Taito Corporation Japan (World) */
-	DRIVER( opwolfj )	/* B20 (c) 1987 Taito Corporation (Japan) */
 	DRIVER( opwolfu )	/* B20 (c) 1987 Taito America Corporation (US) */
 	DRIVER( opwolfb )	/* bootleg */
 	DRIVER( othunder )	/* B67 (c) 1988 Taito Corporation Japan (World) */
-	DRIVER( othunderu )	/* B67 (c) 1988 Taito America Corporation (US) */
-	DRIVER( othunderuo )	/* B67 (c) 1988 Taito America Corporation (US) */
-	DRIVER( othunderj )	/* B67 (c) 1988 Taito Corporation (Japan) */
+	DRIVER( othundu )	/* B67 (c) 1988 Taito America Corporation (US) */
+	DRIVER( othunduo )	/* B67 (c) 1988 Taito America Corporation (US) */
+	DRIVER( othundrj )	/* B67 (c) 1988 Taito Corporation (Japan) */
 	DRIVER( rainbow )	/* B22 (c) 1987 Taito Corporation */
 	DRIVER( rainbowo )	/* B22 (c) 1987 Taito Corporation */
 	DRIVER( rainbowe )	/* B39 (c) 1988 Taito Corporation */
 	DRIVER( jumping )	/* bootleg */
 	DRIVER( arkanoid )	/* A75 (c) 1986 Taito Corporation Japan (World) */
-	DRIVER( arkanoidu )	/* A75 (c) 1986 Taito America Corporation + Romstar license (US) */
-	DRIVER( arkanoiduo )	/* A75 (c) 1986 Taito America Corporation + Romstar license (US) */
-	DRIVER( arkanoidj )	/* A75 (c) 1986 Taito Corporation (Japan) */
+	DRIVER( arknoidu )	/* A75 (c) 1986 Taito America Corporation + Romstar license (US) */
+	DRIVER( arknoiuo )	/* A75 (c) 1986 Taito America Corporation + Romstar license (US) */
+	DRIVER( arknoidj )	/* A75 (c) 1986 Taito Corporation (Japan) */
 	DRIVER( arkmcubl )	/* bootleg */
 	DRIVER( ark1ball )	/* bootleg */
 	DRIVER( arkangc )	/* bootleg */
@@ -1762,30 +1671,26 @@ const game_driver * const drivers[] =
 	DRIVER( arkbloc2 )	/* bootleg */
 	DRIVER( arkgcbl )	/* bootleg */
 	DRIVER( paddle2 )	/* bootleg */
-	DRIVER( block2 )	/* bootleg */
 	DRIVER( arkatayt )	/* bootleg */
 	DRIVER( arktayt2 )	/* bootleg */
 	DRIVER( arkatour )	/* ??? (c) 1987 Taito America Corporation + Romstar license (US) */
 	DRIVER( tetrsark )	/* ??? (c) D.R.Korea */
 	DRIVER( sqix )		/* B03 1987 */
-	DRIVER( sqixr1 )	/* B03 1987 */
+	DRIVER( sqixa )		/* B03 1987 */
 	DRIVER( sqixu )		/* B03 1987 */
-	DRIVER( sqixb1 )	/* bootleg? but (c) 1987 */
-	DRIVER( sqixb2 )	/* bootleg? but (c) 1987 */
+	DRIVER( sqixbl )	/* bootleg? but (c) 1987 */
 	DRIVER( perestro )	/* (c) 1994 Promat */
-	DRIVER( perestrof )	/* (c) 1993 Promat / Fuuki */
+	DRIVER( perestrf )	/* (c) 1993 Promat / Fuuki */
 	DRIVER( pbillian )	/* (c) 1986 Taito */
 	DRIVER( hotsmash )	/* B18 (c) 1987 Taito */
-	DRIVER( exzisus )	/* B12 (c) 1987 Taito Corporation (Japan) */
-	DRIVER( exzisusa )	/* B23 (c) 1987 Taito Corporation (Japan) */
+	DRIVER( exzisus )	/* B23 (c) 1987 Taito Corporation (Japan) */
 	DRIVER( minivadr )	/* D26 cabinet test board */
 	DRIVER( volfied )	/* C04 (c) 1989 Taito Corporation Japan (World) */
 	DRIVER( volfiedu )	/* C04 (c) 1989 Taito America Corporation (US) */
 	DRIVER( volfiedj )	/* C04 (c) 1989 Taito Corporation (Japan) */
-	DRIVER( volfiedjo )	/* C04 (c) 1989 Taito Corporation (Japan) */
 	DRIVER( bonzeadv )	/* B41 (c) 1988 Taito Corporation Japan (World) */
-	DRIVER( bonzeadvo )	/* B41 (c) 1988 Taito Corporation Japan (World) */
-	DRIVER( bonzeadvu )	/* B41 (c) 1988 Taito America Corporation (US) */
+	DRIVER( bonzeado )	/* B41 (c) 1988 Taito Corporation Japan (World) */
+	DRIVER( bonzeadu )	/* B41 (c) 1988 Taito America Corporation (US) */
 	DRIVER( jigkmgri )	/* B41 (c) 1988 Taito Corporation (Japan)*/
 	DRIVER( asuka )		/* B68 (c) 1988 Taito Corporation (World) */
 	DRIVER( asukaj )	/* B68 (c) 1988 Taito Corporation (Japan) */
@@ -1795,8 +1700,6 @@ const game_driver * const drivers[] =
 	DRIVER( cadashu )	/* C21 (c) 1989 Taito America Corporation */
 	DRIVER( cadashi )	/* C21 (c) 1989 Taito Corporation Japan */
 	DRIVER( cadashf )	/* C21 (c) 1989 Taito Corporation Japan */
-	DRIVER( cadashg )	/* C21 (c) 1989 Taito Corporation Japan */
-	DRIVER( parentj )	/* C42 (c) 199? Taito */
 	DRIVER( galmedes )	/* (c) 1992 Visco (Japan) */
 	DRIVER( earthjkr )	/* (c) 1993 Visco (Japan) */
 	DRIVER( eto )		/* (c) 1994 Visco (Japan) */
@@ -1805,7 +1708,6 @@ const game_driver * const drivers[] =
 	DRIVER( wgpjoy )	/* C32 (c) 1989 Taito Corporation (Japan) */
 	DRIVER( wgpjoya )	/* C32 (c) 1989 Taito Corporation (Japan) */
 	DRIVER( wgp2 )		/* C73 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( galastrm )	/* C99 (c) 1992 Taito Corporation */
 	DRIVER( slapshot )	/* D71 (c) 1994 Taito Corporation (Japan) */
 	DRIVER( opwolf3 )	/* D74 (c) 1994 Taito */
 	DRIVER( opwolf3u )	/* D74 (c) 1994 Taito */
@@ -1817,64 +1719,60 @@ const game_driver * const drivers[] =
 	DRIVER( ninjawj )	/* B31 (c) 1987 Taito Corporation (Japan) */
 	DRIVER( darius2 )	/* C07 (c) 1989 Taito Corporation (Japan) */
 	DRIVER( darius2d )	/* C07 (c) 1989 Taito Corporation (Japan) */
-	DRIVER( darius2do )	/* C07 (c) 1989 Taito Corporation (Japan) */
+	DRIVER( drius2do )	/* C07 (c) 1989 Taito Corporation (Japan) */
 	DRIVER( warriorb )	/* D24 (c) 1991 Taito Corporation (Japan) */
 
 	/* Taito "X"-system games */
 	DRIVER( superman )	/* B61 (c) 1988 Taito Corporation */
-	DRIVER( supermanj )	/* B61 (c) 1988 Taito Corporation */
+	DRIVER( suprmanj )	/* B61 (c) 1988 Taito Corporation */
 	DRIVER( twinhawk )	/* B87 (c) 1989 Taito Corporation Japan (World) */
-	DRIVER( twinhawku )	/* B87 (c) 1989 Taito America Corporation (US) */
+	DRIVER( twinhwku )	/* B87 (c) 1989 Taito America Corporation (US) */
 	DRIVER( daisenpu )	/* B87 (c) 1989 Taito Corporation (Japan) */
 	DRIVER( gigandes )	/* (c) 1989 East Technology */
-	DRIVER( gigandesj )	/* (c) 1989 East Technology */
+	DRIVER( gigandsj )	/* (c) 1989 East Technology */
 	DRIVER( kyustrkr )	/* (c) 1989 East Technology */
 	DRIVER( ballbros )	/* no copyright notice */
 
 	/* Taito "tnzs" (Seta) hardware */
 	DRIVER( plumppop )	/* A98 (c) 1987 Taito Corporation (Japan) */
 	DRIVER( jpopnics )  /* (c)1992 NICs, based on Plump Pop code */
-	DRIVER( extrmatn )	/* B06 (c) 1987 Taito Corporation Japan (World) */
-	DRIVER( extrmatnu )	/* B06 (c) 1987 World Games */
-	DRIVER( extrmatnj )	/* B06 (c) 1987 Taito Corporation (Japan)*/
+	DRIVER( extrmatn )	/* B06 (c) 1987 World Games */
+	DRIVER( extrmatj )	/* B06 (c) 1987 Taito Corporation (Japan)*/
 	DRIVER( arknoid2 )	/* B08 (c) 1987 Taito Corporation Japan (World) */
-	DRIVER( arknoid2u )	/* B08 (c) 1987 Taito America Corporation + Romstar license (US) */
-	DRIVER( arknoid2j )	/* B08 (c) 1987 Taito Corporation (Japan) */
+	DRIVER( arknid2u )	/* B08 (c) 1987 Taito America Corporation + Romstar license (US) */
+	DRIVER( arknid2j )	/* B08 (c) 1987 Taito Corporation (Japan) */
 	DRIVER( drtoppel )	/* B19 (c) 1987 Taito Corporation Japan (World) */
-	DRIVER( drtoppelu )	/* B19 (c) 1987 Taito Corporation (US) */
-	DRIVER( drtoppelj )	/* B19 (c) 1987 Taito Corporation (Japan) */
+	DRIVER( drtopplu )	/* B19 (c) 1987 Taito Corporation (US) */
+	DRIVER( drtopplj )	/* B19 (c) 1987 Taito Corporation (Japan) */
 	DRIVER( kageki )	/* B35 (c) 1988 Taito America Corporation + Romstar license (US) */
 	DRIVER( kagekij )	/* B35 (c) 1988 Taito Corporation (Japan) */
-	DRIVER( kagekih )	/* B35 (c) 1992 (hack) */
+	DRIVER( kagekia )	/* B35 (c) 1992 (hack?) */
 	DRIVER( chukatai )	/* B44 (c) 1988 Taito Corporation Japan (World) */
-	DRIVER( chukataiu )	/* B44 (c) 1988 Taito Corporation (US) */
-	DRIVER( chukataij )	/* B44 (c) 1988 Taito Corporation (Japan) */
+	DRIVER( chukatau )	/* B44 (c) 1988 Taito Corporation (US) */
+	DRIVER( chukataj )	/* B44 (c) 1988 Taito Corporation (Japan) */
 	DRIVER( kabukiz )	/* B50 (c) 1988 Taito Corporation Japan (World) */
 	DRIVER( kabukizj )	/* B50 (c) 1988 Taito Corporation (Japan) */
 	DRIVER( tnzs )		/* B53 (c) 1988 Taito Corporation Japan (World) (new logo) */
 	DRIVER( tnzsj )		/* B53 (c) 1988 Taito Corporation (Japan) (new logo) */
-	DRIVER( tnzsjo )	/* B53 (c) 1988 Taito Corporation (Japan) (new logo) */
-	DRIVER( tnzso )		/* B53 (c) 1988 Taito Corporation Japan (World) (old logo) */
-	DRIVER( tnzsop )	/* B53?(c) 1988 Taito Corporation Japan (World) (old logo) */
+	DRIVER( tnzso )		/* B53?(c) 1988 Taito Corporation Japan (World) (old logo) */
 	DRIVER( insectx )	/* B97 (c) 1989 Taito Corporation Japan (World) */
-	DRIVER( cchance )	/* (c)1987 Taito? */
 	DRIVER( champbwl )	/* (c)1989 Romstar.  not Taito, but the same Seta video chips */
 
 	/* Taito L-System games */
 	DRIVER( raimais )	/* B36 (c) 1988 Taito Corporation (Japan) */
 	DRIVER( raimaisj )	/* B36 (c) 1988 Taito Corporation */
-	DRIVER( raimaisjo )	/* B36 (c) 1988 Taito Corporation */
+	DRIVER( raimaijo )	/* B36 (c) 1988 Taito Corporation */
 	DRIVER( kurikint )	/* B42 (c) 1988 Taito Corporation Japan (World) */
-	DRIVER( kurikintu )	/* B42 (c) 1988 Taito America Corporation (US) */
-	DRIVER( kurikintj )	/* B42 (c) 1988 Taito Corporation (Japan) */
-	DRIVER( kurikinta )	/* B42 (c) 1988 Taito Corporation Japan (World) */
+	DRIVER( kurikinu )	/* B42 (c) 1988 Taito America Corporation (US) */
+	DRIVER( kurikinj )	/* B42 (c) 1988 Taito Corporation (Japan) */
+	DRIVER( kurikina )	/* B42 (c) 1988 Taito Corporation Japan (World) */
 	DRIVER( evilston )	/* C67 (c) 1990 Spacy Industrial, Ltd */
 	DRIVER( fhawk )		/* B70 (c) 1988 Taito Corporation Japan (World) */
 	DRIVER( fhawkj )	/* B70 (c) 1988 Taito Corporation (Japan) */
 	DRIVER( plotting )	/* B96 (c) 1989 Taito Corporation Japan (World) */
-	DRIVER( plottingu )	/* B96 (c) 1989 Taito Corporation Japan (US) */
-	DRIVER( plottinga )	/* B96 (c) 1989 Taito Corporation Japan (World) */
-	DRIVER( plottingb )	/* B96 (c) 1989 Taito Corporation Japan (World) */
+	DRIVER( plottinu )	/* B96 (c) 1989 Taito Corporation Japan (US) */
+	DRIVER( plottina )	/* B96 (c) 1989 Taito Corporation Japan (World) */
+	DRIVER( plottinb )	/* B96 (c) 1989 Taito Corporation Japan (World) */
 	DRIVER( flipull )	/* B96 (c) 1989 Taito Corporation Japan (World) */
 	DRIVER( champwr )	/* C01 (c) 1989 Taito Corporation Japan (World) */
 	DRIVER( champwru )	/* C01 (c) 1989 Taito America Corporation (US) */
@@ -1893,13 +1791,11 @@ const game_driver * const drivers[] =
 	/* Taito H-System games */
 	DRIVER( syvalion )	/* B51 (c) 1988 Taito Corporation (Japan) */
 	DRIVER( recordbr )	/* B56 (c) 1988 Taito Corporation Japan (World) */
-	DRIVER( gogold )	/* B56 (c) 1988 Taito Corporation (Japan) */
 	DRIVER( dleague )	/* C02 (c) 1990 Taito Corporation (Japan) */
 
 	/* Taito B-System games */
 	DRIVER( masterw )	/* B72 (c) 1989 Taito Corporation Japan (World) */
-	DRIVER( masterwu )	/* B72 (c) 1989 Taito America Corporation (US) */
-	DRIVER( masterwj )	/* B72 (c) 1989 Taito Corporation (Japan) */
+	DRIVER( masterwu )	/* B72 (c) 1989 America Corporation (US) */
 	DRIVER( nastar )	/* B81 (c) 1988 Taito Corporation Japan (World) */
 	DRIVER( nastarw )	/* B81 (c) 1988 Taito America Corporation (US) */
 	DRIVER( rastsag2 )	/* B81 (c) 1988 Taito Corporation (Japan) */
@@ -1912,13 +1808,10 @@ const game_driver * const drivers[] =
 	DRIVER( tetrist )	/* C12 (c) 1989 Sega Enterprises,Ltd. (Japan) */
 	DRIVER( tetrista )	/* C35 (c) 1989 Sega Enterprises,Ltd. (Japan) */
 	DRIVER( viofight )	/* C16 (c) 1989 Taito Corporation Japan (World) */
-	DRIVER( viofightu )	/* C16 (c) 1989 Taito America Corporation (US) */
-	DRIVER( viofightj )	/* C16 (c) 1989 Taito Corporation (Japan) */
-	DRIVER( ashura )	/* C43 (c) 1990 Taito Corporation Japan (World) */
-	DRIVER( ashuraj )	/* C43 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( viofighu )	/* C16 (c) 1989 Taito America Corporation (US) */
+	DRIVER( ashura )	/* C43 (c) 1990 Taito Corporation (Japan) */
 	DRIVER( ashurau )	/* C43 (c) 1990 Taito America Corporation (US) */
 	DRIVER( hitice )	/* C59 (c) 1990 Williams (US) */
-	DRIVER( hiticej )	/* C59 (c) 1990 Midway/Taito Corporation (Japan) */
 	DRIVER( sbm )		/* C69 (c) 1990 Taito Corporation (Japan) */
 	DRIVER( selfeena )	/* ??? (c) 1991 East Technology */
 	DRIVER( silentd )	/* ??? (c) 1992 Taito Corporation Japan (World) */
@@ -1933,24 +1826,20 @@ const game_driver * const drivers[] =
 
 	/* Taito Z-System games */
 	DRIVER( contcirc )	/* B33 (c) 1987 Taito Corporation Japan (World) */
-	DRIVER( contcircu )	/* B33 (c) 1987 Taito America Corporation (US) */
-	DRIVER( contcircua )	/* B33 (c) 1987 Taito America Corporation (US) */
+	DRIVER( contcrcu )	/* B33 (c) 1987 Taito America Corporation (US) */
+	DRIVER( contcrua )	/* B33 (c) 1987 Taito America Corporation (US) */
 	DRIVER( chasehq )	/* B52 (c) 1988 Taito Corporation Japan (World) */
 	DRIVER( chasehqj )	/* B52 (c) 1988 Taito Corporation (Japan) */
-	DRIVER( chasehqu )	/* B52 (c) 1988 Taito America Corporation (US) */
 	DRIVER( enforce )	/* B58 (c) 1988 Taito Corporation (Japan) */
-	DRIVER( nightstr )	/* B91 (c) 1989 Taito Corporation Japan (World) */
-	DRIVER( nightstrj )	/* B91 (c) 1989 Taito Corporation (Japan) */
-	DRIVER( nightstru )	/* B91 (c) 1989 Taito America Corporation (US) */
+	DRIVER( nightstr )	/* B91 (c) 1989 Taito America Corporation (US) */
 	DRIVER( sci )		/* C09 (c) 1989 Taito Corporation Japan (World) */
 	DRIVER( scia )		/* C09 (c) 1989 Taito Corporation Japan (World) */
 	DRIVER( scij )		/* C09 (c) 1989 Taito Corporation Japan (World) */
 	DRIVER( sciu )		/* C09 (c) 1989 Taito America Corporation (US) */
-	DRIVER( scin )		/* C09 (c) 1991 Taito Corporation Japan (Negro Torino hack) */
 	DRIVER( bshark )	/* C34 (c) 1989 Taito America Corporation (US) */
 	DRIVER( bsharkj )	/* C34 (c) 1989 Taito Corporation (Japan) */
 	DRIVER( aquajack )	/* B77 (c) 1990 Taito Corporation Japan (World) */
-	DRIVER( aquajackj )	/* B77 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( aquajckj )	/* B77 (c) 1990 Taito Corporation (Japan) */
 	DRIVER( spacegun )	/* C57 (c) 1990 Taito Corporation Japan (World) */
 	DRIVER( dblaxle )	/* C78 (c) 1991 Taito America Corporation (US) */
 	DRIVER( pwheelsj )	/* C78 (c) 1991 Taito Corporation (Japan) */
@@ -1967,196 +1856,183 @@ const game_driver * const drivers[] =
 	DRIVER( superchs )	/* D46 (c) 1992 Taito America Corporation (US) */
 	DRIVER( groundfx )	/* D51 (c) 1992 Taito Coporation */
 	DRIVER( undrfire )	/* D67 (c) 1993 Taito Coporation Japan (World) */
-	DRIVER( undrfireu )	/* D67 (c) 1993  Taito America Corporation (US) */
-	DRIVER( undrfirej )	/* D67 (c) 1993 Taito Coporation (Japan) */
+	DRIVER( undrfiru )	/* D67 (c) 1993  Taito America Corporation (US) */
+	DRIVER( undrfirj )	/* D67 (c) 1993 Taito Coporation (Japan) */
 	DRIVER( cbombers )
 
 	/* Taito F2 games */
-	DRIVER( finalb )	/* 1989.?? B82 (c) 1988 Taito Corporation Japan (World) */
-	DRIVER( finalbj )	/* 1989.04 B82 (c) 1988 Taito Corporation (Japan) */
-	DRIVER( finalbu )	/* 1989.06 B82 (c) 1988 Taito America Corporation (US) */
-	DRIVER( dondokod )	/* 1989.?? B95 (c) 1989 Taito Corporation Japan (World) */
-	DRIVER( dondokodu )	/* 1989.?? B95 (c) 1989 Taito America Corporation (US) */
-	DRIVER( dondokodj )	/* 1989.07 B95 (c) 1989 Taito Corporation (Japan) */
-	DRIVER( megab )		/* 1989.?? C11 (c) 1989 Taito Corporation Japan (World) */
-	DRIVER( megabj )	/* 1989.11 C11 (c) 1989 Taito Corporation (Japan) */
-	DRIVER( thundfox )	/* 1990.?? C28 (c) 1990 Taito Corporation Japan (World) */
-	DRIVER( thundfoxu )	/* 1990.06 C28 (c) 1990 Taito America Corporation (US) */
-	DRIVER( thundfoxj )	/* 1990.07 C28 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( cameltry )	/* 1990.?? C38 (c) 1989 Taito America Corporation (US) */
-	DRIVER( cameltrya )	/* 1990.?? C38 (c) 1989 Taito America Corporation (US) */
-	DRIVER( cameltryua )/* 1990.?? C38 (c) 1989 Taito America Corporation (US) */
-	DRIVER( cameltryj )	/* 1990.04 C38 (c) 1989 Taito Corporation (Japan) */
-	DRIVER( qtorimon )	/* 1990.02 C41 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( liquidk )	/* 1990.?? C49 (c) 1990 Taito Corporation Japan (World) */
-	DRIVER( liquidku )	/* 1990.?? C49 (c) 1990 Taito America Corporation (US) */
-	DRIVER( mizubaku )	/* 1990.08 C49 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( quizhq )	/* 1990.07 C53 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( ssi )		/* 1990.?? C64 (c) 1990 Taito Corporation Japan (World) */
-	DRIVER( majest12 )	/* 1990.11 C64 (c) 1990 Taito Corporation (Japan) */
-						/* 1990.12 C64 (US) */
-	DRIVER( gunfront )	/* 1991.?? C71 (c) 1990 Taito Corporation Japan (World) */
-	DRIVER( gunfrontj )	/* 1991.01 C71 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( growl )		/* 1991.?? C74 (c) 1990 Taito Corporation Japan (World) */
-	DRIVER( growlu )	/* 1991.02 C74 (c) 1990 Taito America Corporation (US) */
-	DRIVER( runark )	/* 1991.02 C74 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( mjnquest )	/* 1991.05 C77 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( mjnquestb )	/* 1991.05 C77 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( footchmp )	/* 1991.?? C80 (c) 1990 Taito Corporation Japan (World) */
-	DRIVER( hthero )	/* 1991.03 C80 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( euroch92 )	/* 1991.??     (c) 1992 Taito Corporation Japan (World) */
-	DRIVER( koshien )	/* 1991.04 C81 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( yuyugogo )	/* 1991.03 C83 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( ninjak )	/* 1991.?? C85 (c) 1990 Taito Corporation Japan (World) */
-	DRIVER( ninjakj )	/* 1991.04 C85 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( ninjaku )	/* 1991.03 C85 (c) 1990 Taito Corporation (Japan) */
-	DRIVER( solfigtr )	/* 1991.?? C91 (c) 1991 Taito Corporation Japan (World) */
-	DRIVER( qzquest )	/* 1991.07 C92 (c) 1991 Taito Corporation (Japan) */
-	DRIVER( pulirula )	/* 1991.?? C98 (c) 1991 Taito Corporation Japan (World) */
-	DRIVER( pulirulaj )	/* 1991.11 C98 (c) 1991 Taito Corporation (Japan) */
-	DRIVER( metalb )	/* 1991.?? D16? (c) 1991 Taito Corporation Japan (World) */
-	DRIVER( metalbj )	/* 1991.11 D12 (c) 1991 Taito Corporation (Japan) */
-	DRIVER( qzchikyu )	/* 1992.02 D19 (c) 1991 Taito Corporation (Japan) */
-	DRIVER( yesnoj )	/* 1992.03 D20 (c) 1992 Taito Corporation (Japan) */
-	DRIVER( deadconx )	/* 1992.?? D28 (c) 1992 Taito Corporation Japan (World) */
-	DRIVER( deadconxj )	/* 1992.08 D28 (c) 1992 Taito Corporation (Japan) */
-	DRIVER( dinorex )	/* 1992.?? D39 (c) 1992 Taito Corporation Japan (World) */
-	DRIVER( dinorexj )	/* 1992.11 D39 (c) 1992 Taito Corporation (Japan) */
-	DRIVER( dinorexu )	/* 1992.?? D39 (c) 1992 Taito America Corporation (US) */
-	DRIVER( qjinsei )	/* 1993.03 D48 (c) 1992 Taito Corporation (Japan) */
-	DRIVER( qcrayon )	/* 1993.08 D55 (c) 1993 Taito Corporation (Japan) */
-	DRIVER( qcrayon2 )	/* 1994.01 D63 (c) 1993 Taito Corporation (Japan) */
-	DRIVER( driftout )	/* 1991.10 (c) 1991 Visco */
+	DRIVER( finalb )	/* B82 (c) 1988 Taito Corporation Japan (World) */
+	DRIVER( finalbj )	/* B82 (c) 1988 Taito Corporation (Japan) */
+	DRIVER( finalbu )	/* B82 (c) 1988 Taito America Corporation (US) */
+	DRIVER( dondokod )	/* B95 (c) 1989 Taito Corporation Japan (World) */
+	DRIVER( dondokdu )	/* B95 (c) 1989 Taito America Corporation (US) */
+	DRIVER( dondokdj )	/* B95 (c) 1989 Taito Corporation (Japan) */
+	DRIVER( megab )		/* C11 (c) 1989 Taito Corporation Japan (World) */
+	DRIVER( megabj )	/* C11 (c) 1989 Taito Corporation (Japan) */
+	DRIVER( thundfox )	/* C28 (c) 1990 Taito Corporation Japan (World) */
+	DRIVER( thndfoxu )	/* C28 (c) 1990 Taito America Corporation (US) */
+	DRIVER( thndfoxj )	/* C28 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( cameltry )	/* C38 (c) 1989 Taito America Corporation (US) */
+	DRIVER( camltrya )	/* C38 (c) 1989 Taito America Corporation (US) */
+	DRIVER( camltrua )	/* C38 (c) 1989 Taito America Corporation (US) */
+	DRIVER( cameltrj )	/* C38 (c) 1989 Taito Corporation (Japan) */
+	DRIVER( qtorimon )	/* C41 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( liquidk )	/* C49 (c) 1990 Taito Corporation Japan (World) */
+	DRIVER( liquidku )	/* C49 (c) 1990 Taito America Corporation (US) */
+	DRIVER( mizubaku )	/* C49 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( quizhq )	/* C53 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( ssi )		/* C64 (c) 1990 Taito Corporation Japan (World) */
+	DRIVER( majest12 )	/* C64 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( gunfront )	/* C71 (c) 1990 Taito Corporation Japan (World) */
+	DRIVER( gunfronj )	/* C71 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( growl )		/* C74 (c) 1990 Taito Corporation Japan (World) */
+	DRIVER( growlu )	/* C74 (c) 1990 Taito America Corporation (US) */
+	DRIVER( runark )	/* C74 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( mjnquest )	/* C77 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( mjnquesb )	/* C77 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( footchmp )	/* C80 (c) 1990 Taito Corporation Japan (World) */
+	DRIVER( hthero )	/* C80 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( euroch92 )	/*     (c) 1992 Taito Corporation Japan (World) */
+	DRIVER( koshien )	/* C81 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( yuyugogo )	/* C83 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( ninjak )	/* C85 (c) 1990 Taito Corporation Japan (World) */
+	DRIVER( ninjakj )	/* C85 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( ninjaku )	/* C85 (c) 1990 Taito Corporation (Japan) */
+	DRIVER( solfigtr )	/* C91 (c) 1991 Taito Corporation Japan (World) */
+	DRIVER( qzquest )	/* C92 (c) 1991 Taito Corporation (Japan) */
+	DRIVER( pulirula )	/* C98 (c) 1991 Taito Corporation Japan (World) */
+	DRIVER( pulirulj )	/* C98 (c) 1991 Taito Corporation (Japan) */
+	DRIVER( metalb )	/* D16? (c) 1991 Taito Corporation Japan (World) */
+	DRIVER( metalbj )	/* D12 (c) 1991 Taito Corporation (Japan) */
+	DRIVER( qzchikyu )	/* D19 (c) 1991 Taito Corporation (Japan) */
+	DRIVER( yesnoj )	/* D20 (c) 1992 Taito Corporation (Japan) */
+	DRIVER( deadconx )	/* D28 (c) 1992 Taito Corporation Japan (World) */
+	DRIVER( deadconj )	/* D28 (c) 1992 Taito Corporation (Japan) */
+	DRIVER( dinorex )	/* D39 (c) 1992 Taito Corporation Japan (World) */
+	DRIVER( dinorexj )	/* D39 (c) 1992 Taito Corporation (Japan) */
+	DRIVER( dinorexu )	/* D39 (c) 1992 Taito America Corporation (US) */
+	DRIVER( qjinsei )	/* D48 (c) 1992 Taito Corporation (Japan) */
+	DRIVER( qcrayon )	/* D55 (c) 1993 Taito Corporation (Japan) */
+	DRIVER( qcrayon2 )	/* D63 (c) 1993 Taito Corporation (Japan) */
+	DRIVER( driftout )	/* (c) 1991 Visco */
 	DRIVER( driveout )	/* bootleg */
 
 	/* Taito F3 games */
-	DRIVER( ringrage )	/* 1992.?? D21 (c) 1992 Taito Corporation Japan (World) */
-	DRIVER( ringragej )	/* 1992.09 D21 (c) 1992 Taito Corporation (Japan) */
-	DRIVER( ringrageu )	/* 1992.02 D21 (c) 1992 Taito America Corporation (US) */
-	DRIVER( arabianm )	/* 1992.?? D29 (c) 1992 Taito Corporation Japan (World) */
-	DRIVER( arabianmj )	/* 1992.09 D29 (c) 1992 Taito Corporation (Japan) */
-	DRIVER( arabianmu )	/* 1992.10 D29 (c) 1992 Taito America Corporation (US) */
-	DRIVER( ridingf )	/* 1992.?? D34 (c) 1992 Taito Corporation Japan (World) */
-	DRIVER( ridingfj )	/* 1992.12 D34 (c) 1992 Taito Corporation (Japan) */
-	DRIVER( ridingfu )	/* 1992.?? D34 (c) 1992 Taito America Corporation (US) */
-	DRIVER( gseeker )	/* 1992.?? D40 (c) 1992 Taito Corporation Japan (World) */
-	DRIVER( gseekerj )	/* 1992.12 D40 (c) 1992 Taito Corporation (Japan) */
-	DRIVER( gseekeru )	/* 1992.?? D40 (c) 1992 Taito America Corporation (US) */
-	DRIVER( hthero93 )	/* 1993.03 D49 (c) 1992 Taito Corporation (Japan) */
-						/* 1993.04 D49 (US) */
-	DRIVER( cupfinal )	/* 1993.?? D49 (c) 1993 Taito Corporation Japan (World) */
-	DRIVER( trstar )	/* 1993.?? D53 (c) 1993 Taito Corporation Japan (World) */
-	DRIVER( trstarj )	/* 1993.07 D53 (c) 1993 Taito Corporation (Japan) */
-	DRIVER( prmtmfgt )	/* 1993.08 D53 (c) 1993 Taito Corporation (US) */
-	DRIVER( prmtmfgto )	/* 1993.08 D53 (c) 1993 Taito Corporation (US) */
-	DRIVER( trstaro )	/* 1993.?? D53 (c) 1993 Taito Corporation (World) */
-	DRIVER( trstaroj )	/* 1993.07 D53 (c) 1993 Taito Corporation (Japan) */
-	DRIVER( gunlock )	/* 1994.?? D66 (c) 1993 Taito Corporation Japan (World) */
-	DRIVER( rayforcej )	/* 1994.02 D66 (c) 1993 Taito Corporation (Japan) */
-	DRIVER( rayforce )	/* 1994.?? D66 (c) 1993 Taito America Corporation (US) */
-	DRIVER( scfinals )	/* 1994.?? D68 (c) 1993 Taito Corporation Japan (World) */
-	DRIVER( intcup94 )	/* 1994.?? D78 (c) 1994 Taito (World) */
-	DRIVER( hthero94 )	/* 1994.09 D78 (c) 1994 Taito (US) */
-	DRIVER( lightbr )	/* 1994.03 D69 (c) 1993 Taito Corporation (Japan) */
-	DRIVER( dungeonm )	/* 1994.?? D69 (c) 1993 Taito Corporation Japan (World) */
-	DRIVER( dungeonmu )	/* 1994.?? D69 (c) 1993 Taito America Corporation (US) */
-	DRIVER( kaiserkn )	/* 1994.?? D84 (c) 1994 Taito Corporation Japan (World) */
-	DRIVER( kaiserknj )	/* 1994.08 D84 (c) 1994 Taito Corporation (Japan) */
-	DRIVER( gblchmp )	/* 1994.10 D84 (c) 1994 Taito America Corporation (US) */
-	DRIVER( dankuga )	/* 1994.?? D84? (c) 1994 Taito Corporation (Japan) */
-	DRIVER( dariusg )	/* 1994.?? D87 (c) 1994 Taito Corporation Japan (World) */
-	DRIVER( dariusgj )	/* 1994.09 D87 (c) 1994 Taito Corporation (Japan) */
-	DRIVER( dariusgu )	/* 1994.11 D87 (c) 1994 Taito America Corporation (US) */
-	DRIVER( dariusgx )	/* 1994.?? D87 (c) 1994 Taito Corporation */
-	DRIVER( bublbob2 )	/* 1994.?? D90 (c) 1994 Taito Corporation Japan (World) */
-	DRIVER( bubsymphe )	/* 1994.?? D90 (c) 1994 Taito Corporation Japan (Europe) */
-	DRIVER( bubsymphu )	/* 1994.10 D90 (c) 1994 Taito America Corporation (US) */
-	DRIVER( bubsymphj )	/* 1994.10 D90 (c) 1994 Taito Corporation (Japan) */
-	DRIVER( bubsymphb )	/* bootleg */
-	DRIVER( spcinvdj )	/* 1994.09 D93 (c) 1994 Taito Corporation (Japan) */
-	DRIVER( pwrgoal )	/* 1994.?? D94 (c) 1995 Taito Corporation Japan (World) */
-	DRIVER( hthero95 )	/* 1994.11 D94 (c) 1995 Taito Corporation (Japan) */
-	DRIVER( hthero95u )	/* 1995.05 D94 (c) 1995 Taito America Corporation (US) */
-	DRIVER( qtheater )	/* 1995.01 D95 (c) 1994 Taito Corporation (Japan) */
-	DRIVER( elvactr )	/* 1995.?? E02 (c) 1994 Taito Corporation Japan (World) */
-	DRIVER( elvactrj )	/* 1995.03 E02 (c) 1994 Taito Corporation (Japan) */
-	DRIVER( elvact2u )	/* 1995.05 E02 (c) 1994 Taito America Corporation (US) */
-	DRIVER( spcinv95 )	/* 1995.?? E06 (c) 1995 Taito Corporation Japan (World) */
-	DRIVER( spcinv95u )	/* 1995.05 E06 (c) 1995 Taito America Corporation (US) */
-	DRIVER( akkanvdr )	/* 1995.07 E06 (c) 1995 Taito Corporation (Japan) */
-	DRIVER( twinqix )	/* 1995.03 ??? (c) 1995 Taito America Corporation (US) */
-	DRIVER( quizhuhu )	/* 1995.07 E08 (c) 1995 Taito Corporation (Japan) */
-	DRIVER( pbobble2 )	/* 1995.?? E10 (c) 1995 Taito Corporation Japan (World) */
-	DRIVER( pbobble2o )	/* 1995.?? E10 (c) 1995 Taito Corporation Japan (World) */
-	DRIVER( pbobble2j )	/* 1995.09 E10 (c) 1995 Taito Corporation (Japan) */
-	DRIVER( pbobble2u )	/* 1995.11 E10 (c) 1995 Taito America Corporation (US) */
-	DRIVER( pbobble2x )	/* 1995.12 E10 (c) 1995 Taito Corporation (Japan) */
-	DRIVER( gekirido )	/* 1995.11 E11 (c) 1995 Taito Corporation (Japan) */
-	DRIVER( tcobra2 )	/* 1996.?? E15 (c) 1995 Taito Corporation (World) */
-	DRIVER( tcobra2u )	/* 1996.?? E15 (c) 1995 Taito Corporation (US) */
-	DRIVER( ktiger2 )	/* 1996.02 E15 (c) 1995 Taito Corporation (Japan) */
-	DRIVER( bubblem )	/* 1996.?? E21 (c) 1995 Taito Corporation Japan (World) */
-	DRIVER( bubblemj )	/* 1996.04 E21 (c) 1995 Taito Corporation (Japan) */
-	DRIVER( cleopatr )	/* 1996.10 E28 (c) 1996 Taito Corporation (Japan) */
-	DRIVER( pbobble3 )	/* 1996.?? E29 (c) 1996 Taito Corporation (World) */
-	DRIVER( pbobble3u )	/* 1996.11 E29 (c) 1996 Taito Corporation (US) */
-	DRIVER( pbobble3j )	/* 1996.11 E29 (c) 1996 Taito Corporation (Japan) */
-	DRIVER( arkretrn )	/* 1997.03 E36 (c) 1997 Taito Corporation (Japan) */
-	DRIVER( kirameki )	/* 1997.09 E44 (c) 1997 Taito Corporation (Japan) */
-	DRIVER( puchicar )	/* 1997.?? E46 (c) 1997 Taito Corporation (World) */
-	DRIVER( puchicarj )	/* 1997.12 E46 (c) 1997 Taito Corporation (Japan) */
-	DRIVER( pbobble4 )	/* 1998.?? E49 (c) 1997 Taito Corporation (World) */
-	DRIVER( pbobble4j )	/* 1998.02 E49 (c) 1997 Taito Corporation (Japan) */
-	DRIVER( pbobble4u )	/* 1998.?? E49 (c) 1997 Taito Corporation (US) */
-	DRIVER( popnpop )	/* 1998.?? E51 (c) 1997 Taito Corporation (World) */
-	DRIVER( popnpopj )	/* 1998.03 E51 (c) 1997 Taito Corporation (Japan) */
-	DRIVER( popnpopu )	/* 1998.?? E51 (c) 1997 Taito Corporation (US) */
-	DRIVER( landmakr )	/* 1998.08 E61 (c) 1998 Taito Corporation (Japan) */
-	DRIVER( landmakrp )	/* 1998.?? E61 (c) 1998 Taito Corporation (World, prototype) */
+	DRIVER( ringrage )	/* D21 (c) 1992 Taito Corporation Japan (World) */
+	DRIVER( ringragj )	/* D21 (c) 1992 Taito Corporation (Japan) */
+	DRIVER( ringragu )	/* D21 (c) 1992 Taito America Corporation (US) */
+	DRIVER( arabianm )	/* D29 (c) 1992 Taito Corporation Japan (World) */
+	DRIVER( arabiamj )	/* D29 (c) 1992 Taito Corporation (Japan) */
+	DRIVER( arabiamu )	/* D29 (c) 1992 Taito America Corporation (US) */
+	DRIVER( ridingf )	/* D34 (c) 1992 Taito Corporation Japan (World) */
+	DRIVER( ridefgtj )	/* D34 (c) 1992 Taito Corporation (Japan) */
+	DRIVER( ridefgtu )	/* D34 (c) 1992 Taito America Corporation (US) */
+	DRIVER( gseeker )	/* D40 (c) 1992 Taito Corporation Japan (World) */
+	DRIVER( gseekerj )	/* D40 (c) 1992 Taito Corporation (Japan) */
+	DRIVER( gseekeru )	/* D40 (c) 1992 Taito America Corporation (US) */
+	DRIVER( hthero93 )	/* D49 (c) 1992 Taito Corporation (Japan) */
+	DRIVER( cupfinal )	/* D49 (c) 1993 Taito Corporation Japan (World) */
+	DRIVER( trstar )	/* D53 (c) 1993 Taito Corporation Japan (World) */
+	DRIVER( trstarj )	/* D53 (c) 1993 Taito Corporation (Japan) */
+	DRIVER( prmtmfgt )	/* D53 (c) 1993 Taito Corporation (US) */
+	DRIVER( trstaro )	/* D53 (c) 1993 Taito Corporation (World) */
+	DRIVER( trstaroj )	/* D53 (c) 1993 Taito Corporation (Japan) */
+	DRIVER( prmtmfgo )	/* D53 (c) 1993 Taito Corporation (US) */
+	DRIVER( gunlock )	/* D66 (c) 1993 Taito Corporation Japan (World) */
+	DRIVER( rayforcj )	/* D66 (c) 1993 Taito Corporation (Japan) */
+	DRIVER( rayforce )	/* D66 (c) 1993 Taito America Corporation (US) */
+	DRIVER( scfinals )	/* D68 (c) 1993 Taito Corporation Japan (World) */
+	DRIVER( intcup94 )	/* D78 (c) 1994 Taito */
+	DRIVER( hthero94 )	/* D78 (c) 1994 Taito */
+	DRIVER( dungeonm )	/* D69 (c) 1993 Taito Corporation Japan (World) */
+	DRIVER( lightbr )	/* D69 (c) 1993 Taito Corporation (Japan) */
+	DRIVER( dungenmu )	/* D69 (c) 1993 Taito America Corporation (US) */
+	DRIVER( kaiserkn )	/* D84 (c) 1994 Taito Corporation Japan (World) */
+	DRIVER( kaiserkj )	/* D84 (c) 1994 Taito Corporation (Japan) */
+	DRIVER( gblchmp )	/* D84 (c) 1994 Taito America Corporation (US) */
+	DRIVER( dankuga )	/* D84? (c) 1994 Taito Corporation (Japan) */
+	DRIVER( dariusg )	/* D87 (c) 1994 Taito Corporation Japan (World) */
+	DRIVER( dariusgj )	/* D87 (c) 1994 Taito Corporation (Japan) */
+	DRIVER( dariusgu )	/* D87 (c) 1994 Taito America Corporation (US) */
+	DRIVER( dariusgx )	/* D87 (c) 1994 Taito Corporation */
+	DRIVER( bublbob2 )	/* D90 (c) 1994 Taito Corporation Japan (World) */
+	DRIVER( bubsympe )	/* D90 (c) 1994 Taito Corporation Japan (Europe) */
+	DRIVER( bubsympu )	/* D90 (c) 1994 Taito America Corporation (US) */
+	DRIVER( bubsymph )	/* D90 (c) 1994 Taito Corporation (Japan) */
+	DRIVER( spcinvdj )	/* D93 (c) 1994 Taito Corporation (Japan) */
+	DRIVER( pwrgoal )	/* D94 (c) 1995 Taito Corporation Japan (World) */
+	DRIVER( hthero95 )	/* D94 (c) 1995 Taito Corporation (Japan) */
+	DRIVER( hthro95u )	/* D94 (c) 1995 Taito America Corporation (US) */
+	DRIVER( qtheater )	/* D95 (c) 1994 Taito Corporation (Japan) */
+	DRIVER( elvactr )	/* E02 (c) 1994 Taito Corporation Japan (World) */
+	DRIVER( elvactrj )	/* E02 (c) 1994 Taito Corporation (Japan) */
+	DRIVER( elvact2u )	/* E02 (c) 1994 Taito America Corporation (US) */
+	DRIVER( spcinv95 )	/* E06 (c) 1995 Taito Corporation Japan (World) */
+	DRIVER( spcnv95u )	/* E06 (c) 1995 Taito America Corporation (US) */
+	DRIVER( akkanvdr )	/* E06 (c) 1995 Taito Corporation (Japan) */
+	DRIVER( twinqix )	/* ??? (c) 1995 Taito America Corporation (US) */
+	DRIVER( quizhuhu )	/* E08 (c) 1995 Taito Corporation (Japan) */
+	DRIVER( pbobble2 )	/* E10 (c) 1995 Taito Corporation Japan (World) */
+	DRIVER( pbobbl2j )	/* E10 (c) 1995 Taito Corporation (Japan) */
+	DRIVER( pbobbl2u )	/* E10 (c) 1995 Taito America Corporation (US) */
+	DRIVER( pbobbl2x )	/* E10 (c) 1995 Taito Corporation (Japan) */
+	DRIVER( gekirido )	/* E11 (c) 1995 Taito Corporation (Japan) */
+	DRIVER( tcobra2 )	/* E15 (c) 1995 Taito Corporation (Japan) */
+	DRIVER( tcobra2u )	/* E15 (c) 1995 Taito Corporation (Japan) */
+	DRIVER( ktiger2 )	/* E15 (c) 1995 Taito Corporation (Japan) */
+	DRIVER( bubblem )	/* E21 (c) 1995 Taito Corporation Japan (World) */
+	DRIVER( bubblemj )	/* E21 (c) 1995 Taito Corporation (Japan) */
+	DRIVER( cleopatr )	/* E28 (c) 1996 Taito Corporation (Japan) */
+	DRIVER( pbobble3 )	/* E29 (c) 1996 Taito Corporation (World) */
+	DRIVER( pbobbl3u )	/* E29 (c) 1996 Taito Corporation (US) */
+	DRIVER( pbobbl3j )	/* E29 (c) 1996 Taito Corporation (Japan) */
+	DRIVER( arkretrn )	/* E36 (c) 1997 Taito Corporation (Japan) */
+	DRIVER( kirameki )	/* E44 (c) 1997 Taito Corporation (Japan) */
+	DRIVER( puchicar )	/* E46 (c) 1997 Taito Corporation (World) */
+	DRIVER( puchicrj )	/* E46 (c) 1997 Taito Corporation (Japan) */
+	DRIVER( pbobble4 )	/* E49 (c) 1997 Taito Corporation (World) */
+	DRIVER( pbobbl4j )	/* E49 (c) 1997 Taito Corporation (Japan) */
+	DRIVER( pbobbl4u )	/* E49 (c) 1997 Taito Corporation (US) */
+	DRIVER( popnpop )	/* E51 (c) 1997 Taito Corporation (World) */
+	DRIVER( popnpopj )	/* E51 (c) 1997 Taito Corporation (Japan) */
+	DRIVER( popnpopu )	/* E51 (c) 1997 Taito Corporation (US) */
+	DRIVER( landmakr )	/* E61 (c) 1998 Taito Corporation (Japan) */
+	DRIVER( landmkrp )	/* E61 (c) 1998 Taito Corporation (World, prototype) */
 	DRIVER( recalh )	/* prototype */
 	DRIVER( commandw )	/* prototype */
 
 	/* Taito JC System */
-	DRIVER( dangcurv )	/* 1995.?? E09 (c) 1995 Taito Corporation */
-						/* 1995.07 (Japan) */
-						/* 1995.10 (US) */
-	DRIVER( landgear )	/* 1996.?? E17 (c) 1995 Taito Corporation Japan (World) */
-						/* 1996.03 (Japan) */
-	DRIVER( sidebs )	/* 1996.07 E23 (c) 1996 Taito Corporation (Japan) */
-	DRIVER( dendeg )	/* 1997.03 E35 (c) 1996 Taito Corporation (Japan) */
-	DRIVER( sidebs2j )	/* 1997.07 E38 (c) 1997 Taito Corporation (Japan) */
-	DRIVER( sidebs2 )	/* 1997.?? E38 (c) 1997 Taito Corporation (Japan) */
-	DRIVER( dendegx )	/* 1997.09 E35 (c) 1996 Taito Corporation (Japan) */
-	DRIVER( dendeg2 )	/* 1998.03 E52 (c) 1998 Taito Corporation (Japan) */
-	DRIVER( dendeg2x )	/* 1998.08 E52 (c) 1998 Taito Corporation (Japan) */
+	DRIVER( landgear )	/* E17 (c) 1995 Taito Corporation */
+	DRIVER( dendeg )	/* E35 (c) 1996 Taito Corporation */
+	DRIVER( dendegx )	/* E35 (c) 1996 Taito Corporation */
+	DRIVER( dendeg2 )	/* E52 (c) 1998 Taito Corporation */
+	DRIVER( dendeg2x )	/* E52 (c) 1998 Taito Corporation */
+	DRIVER( sidebs )	/* E23 (c) 1996 Taito Corporation */
+	DRIVER( sidebs2 )	/* E38 (c) 1997 Taito Corporation */
+	DRIVER( sidebs2j )	/* E38 (c) 1997 Taito Corporation */
+	DRIVER( dangcurv )	/* E09 (c) 1995 Taito Corporation */
 
 	/* Taito "Wolf" System */
 	DRIVER( pf2012 )	/* E59 (c) 1997 Taito */
 
-	/* Taito PPC JC System */
-	DRIVER( optiger )	/* 1998.09 E63 (c) 1998 Taito */
-
-	/* Taito Type-Zero System */
-	DRIVER( landhigh )	/* E68 (c) 1999 Taito */
-
 	/* Toaplan games */
 	DRIVER( perfrman )	/* (c) 1985 Data East Corporation (Japan) */
-	DRIVER( perfrmanu )	/* (c) 1985 Data East USA (US) */
+	DRIVER( perfrmau )	/* (c) 1985 Data East USA (US) */
 	DRIVER( tigerh )	/* A47 (c) 1985 Taito America  Corporation   GX-551 [not a Konami board!] */
+	DRIVER( tigerh2 )	/* A47 (c) 1985 Taito Corporation   GX-551 [not a Konami board!] */
 	DRIVER( tigerhj )	/* A47 (c) 1985 Taito Corporation   GX-551 [not a Konami board!] */
 	DRIVER( tigerhb1 )	/* bootleg but (c) 1985 Taito Corporation */
 	DRIVER( tigerhb2 )	/* bootleg but (c) 1985 Taito Corporation */
-	DRIVER( tigerhb3 )	/* bootleg but (c) 1985 Taito Corporation */
 	DRIVER( slapfigh )	/* A76 / TP-??? */
-	DRIVER( slapfigha )	/* A76 / TP-??? */
+	DRIVER( slapfiga )	/* A76 / TP-??? */
 	DRIVER( slapbtjp )	/* bootleg but (c) 1986 Taito Corporation */
 	DRIVER( slapbtuk )	/* bootleg but (c) 1986 Taito Corporation */
 	DRIVER( slapfgtr )	/* bootleg */
 	DRIVER( alcon )		/* A76 / TP-??? */
 	DRIVER( getstar )	/* A68 (c) 1986 Taito Corporation */
 	DRIVER( getstarj )	/* A68 (c) 1986 Taito Corporation */
-	DRIVER( gtstarb1 )	/* GX-006 bootleg but (c) 1986 Taito Corporation */
-	DRIVER( gtstarb2 )	/* GX-006 bootleg but (c) 1986 Taito Corporation */
+	DRIVER( getstarb )	/* GX-006 bootleg but (c) 1986 Taito Corporation */
+	DRIVER( gtstarba )	/* GX-006 bootleg but (c) 1986 Taito Corporation */
 	DRIVER( mjsister )	/* (c) 1986 Toaplan */
 
 	DRIVER( fshark )	/* B02 / TP-007 (c) 1987 Taito Corporation (World) */
@@ -2167,48 +2043,42 @@ const game_driver * const drivers[] =
 	DRIVER( pyros )		/* B25 / TP-009 (c) 1987 Taito America Corporation (US) */
 	DRIVER( wardnerj )	/* B25 / TP-009 (c) 1987 Taito Corporation (Japan) */
 	DRIVER( twincobr )	/* B30 / TP-011 (c) 1987 Taito Corporation (World) */
-	DRIVER( twincobru )	/* B30 / TP-011 (c) 1987 Taito America Corporation + Romstar license (US) */
+	DRIVER( twincobu )	/* B30 / TP-011 (c) 1987 Taito America Corporation + Romstar license (US) */
 	DRIVER( ktiger )	/* B30 / TP-011 (c) 1987 Taito Corporation (Japan) */
 	DRIVER( gulfwar2 )	/* (c) 1991 Comad */
 
-	DRIVER( rallybik )	/* B45 / TP-O12 (c) 1988 Taito */
-	DRIVER( truxton )	/* B65 / TP-O13B (c) 1988 Taito */
+	DRIVER( rallybik )	/* B45 / TP-012 (c) 1988 Taito */
+	DRIVER( truxton )	/* B65 / TP-013B (c) 1988 Taito */
 	DRIVER( hellfire )	/* B90 / TP-??? (c) 1989 Toaplan + Taito license */
-	DRIVER( hellfire1 )	/* B90 / TP-??? (c) 1989 Toaplan + Taito license */
-	DRIVER( hellfire2 )	/* B90 / TP-??? (c) 1989 Toaplan + Taito license */
-	DRIVER( hellfire3 )	/* B90 / TP-??? (c) 1989 Toaplan + Taito license */
-	DRIVER( zerowing )	/* TP-O15 (c) 1989 Toaplan */
-	DRIVER( zerowing2 )	/* TP-O15 (c) 1989 Toaplan */
-	DRIVER( demonwld )	/* TP-O16 (c) 1990 Toaplan (+ Taito license when set to Japan) */
-	DRIVER( demonwld1 )	/* TP-O16 (c) 1989 Toaplan + Taito license */
-	DRIVER( demonwld2 )	/* TP-O16 (c) 1989 Toaplan */
-	DRIVER( demonwld3 )	/* TP-O16 (c) 1989 Toaplan */
-	DRIVER( demonwld4 )	/* TP-O16 (c) 1989 Toaplan */
-	DRIVER( fireshrk )	/* TP-O17 (c) 1990 Toaplan */
-	DRIVER( fireshrkd )	/* TP-O17 (c) 1990 Toaplan */
-	DRIVER( fireshrkdh )	/* TP-O17 (c) 1990 Toaplan */
-	DRIVER( samesame )	/* TP-O17 (c) 1989 Toaplan */
-	DRIVER( samesame2 )	/* TP-O17 (c) 1989 Toaplan */
-	DRIVER( outzone )	/* TP-O18 (c) 1990 Toaplan */
-	DRIVER( outzonea )	/* TP-O18 (c) 1990 Toaplan */
-	DRIVER( outzoneb )	/* TP-O18 (c) 1990 Toaplan */
-	DRIVER( outzonec )	/* TP-O18 (c) 1990 Toaplan */
-	DRIVER( vimana )	/* TP-O19 (c) 1991 Toaplan (+ Tecmo license when set to Japan) */
-	DRIVER( vimana1 )	/* TP-O19 (c) 1991 Toaplan (+ Tecmo license when set to Japan)  */
-	DRIVER( vimanan )	/* TP-O19 (c) 1991 Toaplan (+ Nova Apparate GMBH & Co license) */
+	DRIVER( hellfir1 )	/* B90 / TP-??? (c) 1989 Toaplan + Taito license */
+	DRIVER( hellfir2 )	/* B90 / TP-??? (c) 1989 Toaplan + Taito license */
+	DRIVER( zerowing )	/* TP-015 (c) 1989 Toaplan */
+	DRIVER( zerowng2 )	/* TP-015 (c) 1989 Toaplan */
+	DRIVER( demonwld )	/* TP-016 (c) 1990 Toaplan (+ Taito license when set to Japan) */
+	DRIVER( demonwl1 )	/* TP-016 (c) 1989 Toaplan + Taito license */
+	DRIVER( demonwl2 )	/* TP-016 (c) 1989 Toaplan */
+	DRIVER( fireshrk )	/* TP-017 (c) 1990 Toaplan */
+	DRIVER( samesame )	/* TP-017 (c) 1989 Toaplan */
+	DRIVER( samesam2 )	/* TP-017 (c) 1989 Toaplan */
+	DRIVER( outzone )	/* TP-018 (c) 1990 Toaplan */
+	DRIVER( outzonea )	/* TP-018 (c) 1990 Toaplan */
+	DRIVER( outzoneb )	/* TP-018 (c) 1990 Toaplan */
+	DRIVER( outzonec )	/* TP-018 (c) 1990 Toaplan */
+	DRIVER( vimana )	/* TP-019 (c) 1991 Toaplan (+ Tecmo license when set to Japan) */
+	DRIVER( vimana1 )	/* TP-019 (c) 1991 Toaplan (+ Tecmo license when set to Japan)  */
+	DRIVER( vimanan )	/* TP-019 (c) 1991 Toaplan (+ Nova Apparate GMBH & Co license) */
 	DRIVER( snowbros )	/* MIN16-02 (c) 1990 Toaplan + Romstar license */
-	DRIVER( snowbrosa )	/* MIN16-02 (c) 1990 Toaplan + Romstar license */
-	DRIVER( snowbrosb )	/* MIN16-02 (c) 1990 Toaplan + Romstar license */
-	DRIVER( snowbrosc )	/* MIN16-02 (c) 1990 Toaplan + Romstar license */
-	DRIVER( snowbrosj )	/* MIN16-02 (c) 1990 Toaplan */
-	DRIVER( snowbrosd )	/* MIN16-02 (c) 1990 Toaplan + Dooyong license */
+	DRIVER( snowbroa )	/* MIN16-02 (c) 1990 Toaplan + Romstar license */
+	DRIVER( snowbrob )	/* MIN16-02 (c) 1990 Toaplan + Romstar license */
+	DRIVER( snowbroc )	/* MIN16-02 (c) 1990 Toaplan + Romstar license */
+	DRIVER( snowbroj )	/* MIN16-02 (c) 1990 Toaplan */
 	DRIVER( wintbob )	/* bootleg */
 	DRIVER( honeydol )	/* (c) 1995 Barko Corp */
 	DRIVER( twinadv )	/* (c) 1995 Barko Corp */
 	DRIVER( twinadvk )	/* (c) 1995 Barko Corp */
 		/* SemiCom games on snowbros like hardware */
 	DRIVER( hyperpac )	/* (c) 1995 SemiCom */
-	DRIVER( hyperpacb )	/* bootleg */
+	DRIVER( hyperpcb )	/* bootleg */
 	DRIVER( twinkle )	/* (c) 1997 SemiCom */
 	DRIVER( toppyrap )	/* (c) 1996 SemiCom */
 	DRIVER( cookbib2 )	/* (c) 1996 SemiCom */
@@ -2217,15 +2087,13 @@ const game_driver * const drivers[] =
 	DRIVER( moremore )	/* (c) 1999 SemiCom + Exit */
 	DRIVER( moremorp )	/* (c) 1999 SemiCom + Exit */
 	DRIVER( 4in1boot )	/* (c) 2002 but bootleg of 1999 release? */
-	DRIVER( snowbros3 )	/* (c) 2002 but hack / bootleg of snowbros? */
+	DRIVER( snowbro3 )	/* (c) 2002 but hack / bootleg of snowbros? */
 	DRIVER( finalttr )	/* (c) 1993 Jeil Computer System */
 
 	/* More Toaplan Games */
 	DRIVER( tekipaki )	/* TP-020 (c) 1991 Toaplan */
 	DRIVER( ghox )		/* TP-021 (c) 1991 Toaplan */
-	DRIVER( ghoxj )		/* TP-021 (c) 1991 Toaplan */
 	DRIVER( dogyuun )	/* TP-022 (c) 1992 Toaplan */
-	DRIVER( dogyuunk )	/* TP-022 (c) 1992 Toaplan */
 	DRIVER( kbash )		/* TP-023 (c) 1993 Toaplan */
 	DRIVER( kbash2 )	/* bootleg */
 	DRIVER( truxton2 )	/* TP-024 (c) 1992 Toaplan */
@@ -2233,34 +2101,29 @@ const game_driver * const drivers[] =
 	DRIVER( whoopee )	/* TP-025 */
 	DRIVER( pipibibi )	/* (c) 1991 Ryouta Kikaku (bootleg?) */
 	DRIVER( fixeight )	/* TP-026 (c) 1992 + Taito license */
-	DRIVER( fixeightb )	/* bootleg */
+	DRIVER( fixeighb )	/* bootleg */
 	DRIVER( vfive )		/* TP-027 (c) 1993 Toaplan (Japan) */
 	DRIVER( grindstm )	/* TP-027 (c) 1993 Toaplan + Unite Trading license (Korea) */
-	DRIVER( grindstma )	/* TP-027 (c) 1993 Toaplan + Unite Trading license (Korea) */
+	DRIVER( grindsta )	/* TP-027 (c) 1993 Toaplan + Unite Trading license (Korea) */
 	DRIVER( batsugun )	/* TP-030 (c) 1993 Toaplan */
-	DRIVER( batsuguna )	/* TP-030 (c) 1993 Toaplan */
-	DRIVER( batsugunsp )/* TP-??? (c) 1993 Toaplan */
+	DRIVER( batsugna )	/* TP-030 (c) 1993 Toaplan */
+	DRIVER( batugnsp )	/* TP-??? (c) 1993 Toaplan */
 	DRIVER( snowbro2 )	/* TP-??? (c) 1994 Hanafram */
 	DRIVER( sstriker )	/* (c) 1993 Raizing */
-	DRIVER( sstrikera )	/* (c) 1993 Raizing */
+	DRIVER( sstrikra )	/* (c) 1993 Raizing */
 	DRIVER( mahoudai )	/* (c) 1993 Raizing + Able license */
 	DRIVER( shippumd )	/* (c) 1994 Raizing/8ing */
 	DRIVER( kingdmgp )	/* (c) 1994 Raizing/8ing (hack?) */
 	DRIVER( bgaregga )	/* (c) 1996 Raizing/8ing */
-	DRIVER( bgareggahk )	/* (c) 1996 Raizing/8ing */
-	DRIVER( bgareggatw )	/* (c) 1996 Raizing/8ing */
-	DRIVER( bgaregganv )	/* (c) 1996 Raizing/8ing */
-	DRIVER( bgareggat2 )	/* (c) 1996 Raizing/8ing */
-	DRIVER( bgareggacn )	/* (c) 1996 Raizing/8ing */
-	DRIVER( batrid )	/* (c) 1998 Raizing/8ing */
-	DRIVER( batridu )	/* (c) 1998 Raizing/8ing */
-	DRIVER( batridc )	/* (c) 1998 Raizing/8ing */
-	DRIVER( batridj )	/* (c) 1998 Raizing/8ing */
-	DRIVER( batridk )	/* (c) 1998 Raizing/8ing */
-	DRIVER( batridja )	/* (c) 1998 Raizing/8ing */
-	DRIVER( bkraidu )	/* (c) 1999 8ing */
-	DRIVER( bkraiduj )	/* (c) 1999 8ing */
-	DRIVER( bkraidj )	/* (c) 1999 8ing */
+	DRIVER( bgareghk )	/* (c) 1996 Raizing/8ing */
+	DRIVER( bgaregnv )	/* (c) 1996 Raizing/8ing */
+	DRIVER( bgaregt2 )	/* (c) 1996 Raizing/8ing */
+	DRIVER( bgaregcn )	/* (c) 1996 Raizing/8ing */
+	DRIVER( batrider )	/* (c) 1998 Raizing/8ing */
+	DRIVER( batridra )	/* (c) 1998 Raizing/8ing */
+	DRIVER( batridrk )	/* (c) 1998 Raizing/8ing */
+	DRIVER( bbakraid )	/* (c) 1999 8ing */
+	DRIVER( bbakradu )	/* (c) 1999 8ing */
 
 /*
 Toa Plan's board list
@@ -2309,27 +2172,27 @@ V-V                           TP-027
 	/* Cave games */
 	/* Cave was formed in 1994 from the ruins of Toaplan, like Raizing was. */
 	DRIVER( pwrinst2 )	/* (c) 1994 Atlus */
-	DRIVER( pwrinst2j )	/* (c) 1994 Atlus */
+	DRIVER( pwrins2j )	/* (c) 1994 Atlus */
 	DRIVER( plegends )	/* (c) 1994 Atlus */
-	DRIVER( plegendsj )	/* (c) 1994 Atlus */
+	DRIVER( plegendj )	/* (c) 1994 Atlus */
 	DRIVER( mazinger )	/* (c) 1994 Banpresto (country is in EEPROM) */
 	DRIVER( donpachi )	/* (c) 1995 Atlus/Cave */
-	DRIVER( donpachij )	/* (c) 1995 Atlus/Cave */
-	DRIVER( donpachikr )	/* (c) 1995 Atlus/Cave */
-	DRIVER( donpachihk )	/* (c) 1995 Atlus/Cave */
+	DRIVER( donpacjp )	/* (c) 1995 Atlus/Cave */
+	DRIVER( donpackr )	/* (c) 1995 Atlus/Cave */
+	DRIVER( donpachk )	/* (c) 1995 Atlus/Cave */
 	DRIVER( metmqstr )	/* (c) 1995 Banpresto / Pandorabox */
 	DRIVER( nmaster )	/* (c) 1995 Banpresto / Pandorabox */
 	DRIVER( sailormn )	/* (c) 1995 Banpresto (country is in EEPROM) */
-	DRIVER( sailormno )	/* (c) 1995 Banpresto (country is in EEPROM) */
+	DRIVER( sailormo )	/* (c) 1995 Banpresto (country is in EEPROM) */
 	DRIVER( agallet )	/* (c) 1996 Banpresto / Gazelle (country is in EEPROM) */
 	DRIVER( hotdogst )	/* (c) 1996 Marble */
 	DRIVER( ddonpach )	/* (c) 1997 Atlus/Cave */
-	DRIVER( ddonpachj )	/* (c) 1997 Atlus/Cave */
+	DRIVER( ddonpchj )	/* (c) 1997 Atlus/Cave */
 	DRIVER( dfeveron )	/* (c) 1998 Cave + Nihon System license */
 	DRIVER( feversos )	/* (c) 1998 Cave + Nihon System license */
 	DRIVER( esprade )	/* (c) 1998 Atlus/Cave */
 	DRIVER( espradej )	/* (c) 1998 Atlus/Cave (Japan) */
-	DRIVER( espradejo )	/* (c) 1998 Atlus/Cave (Japan) */
+	DRIVER( espradeo )	/* (c) 1998 Atlus/Cave (Japan) */
 	DRIVER( uopoko )	/* (c) 1998 Cave + Jaleco license */
 	DRIVER( uopokoj )	/* (c) 1998 Cave + Jaleco license */
 	DRIVER( guwange )	/* (c) 1999 Atlus/Cave */
@@ -2341,18 +2204,18 @@ V-V                           TP-027
 	/* Kyugo only made four games: Repulse, Flash Gal, SRD Mission and Air Wolf. */
 	/* Gyrodine was made by Crux. Crux was antecedent of Toa Plan, and spin-off from Orca. */
 	DRIVER( gyrodine )	/* (c) 1984 Crux (Taito Corporation license) */
-	DRIVER( gyrodinec )	/* (c) 1984 Crux */
+	DRIVER( gyrodinc )	/* (c) 1984 Crux */
 	DRIVER( buzzard )	/* (c) 1984 Crux */
 	DRIVER( sonofphx )	/* (c) 1985 Associated Overseas MFR */
 	DRIVER( repulse )	/* (c) 1985 Sega */
 	DRIVER( 99lstwar )	/* (c) 1985 Proma */
-	DRIVER( 99lstwara )	/* (c) 1985 Proma */
-	DRIVER( 99lstwark )	/* (c) 1985 Kyugo */
+	DRIVER( 99lstwra )	/* (c) 1985 Proma */
+	DRIVER( 99lstwrk )	/* (c) 1985 Kyugo */
 	DRIVER( flashgal )	/* (c) 1985 Sega */
-	DRIVER( flashgala )	/* (c) 1985 Sega */
+	DRIVER( flashgla )	/* (c) 1985 Sega */
 	DRIVER( srdmissn )	/* (c) 1986 Taito Corporation */
 	DRIVER( fx )		/* bootleg */
-	DRIVER( legend )	/* no copyright notice [1986 Sega/Coreland] (Arcade TV Game List - P.104, Left, 14 from top) */
+	DRIVER( legend )	/* no copyright notice [1986 Sega/Coreland?] */
 	DRIVER( airwolf )	/* (c) 1987 Kyugo */
 	DRIVER( airwolfa )	/* (c) 1987 Kyugo */
 	DRIVER( skywolf )	/* bootleg */
@@ -2360,9 +2223,8 @@ V-V                           TP-027
 
 	/* Williams games */
 	DRIVER( defender )	/* (c) 1980 */
-	DRIVER( defenderg )	/* (c) 1980 */
-	DRIVER( defenderb )	/* (c) 1980 */
-	DRIVER( defenderw )	/* (c) 1980 */
+	DRIVER( defendg )	/* (c) 1980 */
+	DRIVER( defendw )	/* (c) 1980 */
 	DRIVER( defndjeu )	/* bootleg */
 	DRIVER( tornado1 )	/* bootleg */
 	DRIVER( tornado2 )	/* bootleg */
@@ -2379,7 +2241,7 @@ V-V                           TP-027
 	DRIVER( jin )		/* Falcon bootleg/hack */
 	DRIVER( stargate )	/* (c) 1981 */
 	DRIVER( robotron )	/* (c) 1982 */
-	DRIVER( robotronyo )/* (c) 1982 */
+	DRIVER( robotryo )	/* (c) 1982 */
 	DRIVER( joust )		/* (c) 1982 */
 	DRIVER( joustr )	/* (c) 1982 */
 	DRIVER( joustwr )	/* (c) 1982 */
@@ -2388,12 +2250,12 @@ V-V                           TP-027
 	DRIVER( bubblesp )	/* (c) 1982 */
 	DRIVER( splat )		/* (c) 1982 */
 	DRIVER( sinistar )	/* (c) 1982 */
-	DRIVER( sinistar1 )	/* (c) 1982 */
-	DRIVER( sinistar2 )	/* (c) 1982 */
+	DRIVER( sinista1 )	/* (c) 1982 */
+	DRIVER( sinista2 )	/* (c) 1982 */
 	DRIVER( playball )	/* (c) 1983 */
 	DRIVER( blaster )	/* (c) 1983 */
-	DRIVER( blaster30 )	/* (c) 1983 */
-	DRIVER( blasterkit )	/* (c) 1983 */
+	DRIVER( blast30 )	/* (c) 1983 */
+	DRIVER( blastkit )	/* (c) 1983 */
 	DRIVER( spdball )	/* (c) 1985 */
 	DRIVER( alienar )	/* (c) 1985 Duncan Brown */
 	DRIVER( alienaru )	/* (c) 1985 Duncan Brown */
@@ -2416,15 +2278,14 @@ V-V                           TP-027
 	DRIVER( higemaru )	/*  9/1984 (c) 1984 */
 	DRIVER( 1942 )		/* 12/1984 (c) 1984 */
 	DRIVER( 1942a )		/* 12/1984 (c) 1984 */
-	DRIVER( 1942abl )	/* bootleg */
 	DRIVER( 1942b )		/* 12/1984 (c) 1984 */
 	DRIVER( 1942w )		/* 12/1984 (c) 1984 + Williams Electronics license (c) 1985 */
 	DRIVER( exedexes )	/*  2/1985 (c) 1985 */
 	DRIVER( savgbees )	/*  2/1985 (c) 1985 + Memetron license */
 	DRIVER( commando )	/*  5/1985 (c) 1985 (World) */
-	DRIVER( commandou )	/*  5/1985 (c) 1985 + Data East license (US) */
-	DRIVER( commandoj )	/*  5/1985 (c) 1985 (Japan) */
-	DRIVER( commandob )	/* bootleg */
+	DRIVER( commandu )	/*  5/1985 (c) 1985 + Data East license (US) */
+	DRIVER( commandj )	/*  5/1985 (c) 1985 (Japan) */
+	DRIVER( commandb )	/* bootleg */
 	DRIVER( sinvasn )	/* Europe original? */
 	DRIVER( sinvasnb )	/* bootleg */
 	DRIVER( gng )		/*  9/1985 (c) 1985 */
@@ -2433,37 +2294,36 @@ V-V                           TP-027
 	DRIVER( gngblita )	/* bootleg */
 	DRIVER( gngt )		/*  9/1985 (c) 1985 */
 	DRIVER( makaimur )	/*  9/1985 (c) 1985 */
-	DRIVER( makaimurc )	/*  9/1985 (c) 1985 */
-	DRIVER( makaimurg )	/*  9/1985 (c) 1985 */
+	DRIVER( makaimuc )	/*  9/1985 (c) 1985 */
+	DRIVER( makaimug )	/*  9/1985 (c) 1985 */
 	DRIVER( diamond )	/* (c) 1989 KH Video (NOT A CAPCOM GAME but runs on GnG hardware) */
 	DRIVER( gunsmoke )	/* 11/1985 (c) 1985 (World) */
-	DRIVER( gunsmokeu )	/* 11/1985 (c) 1985 + Romstar (US) */
-	DRIVER( gunsmokeua )/* 11/1985 (c) 1985 (US) */
-	DRIVER( gunsmokej )	/* 11/1985 (c) 1985 (Japan) */
+	DRIVER( gunsmoku )	/* 11/1985 (c) 1985 + Romstar (US) */
+	DRIVER( gunsmoka )	/* 11/1985 (c) 1985 (US) */
+	DRIVER( gunsmokj )	/* 11/1985 (c) 1985 (Japan) */
 	DRIVER( sectionz )	/* 12/1985 (c) 1985 */
-	DRIVER( sectionza )	/* 12/1985 (c) 1985 */
+	DRIVER( sctionza )	/* 12/1985 (c) 1985 */
 	DRIVER( trojan )	/*  4/1986 (c) 1986 (US) */
 	DRIVER( trojanr )	/*  4/1986 (c) 1986 + Romstar */
 	DRIVER( trojanj )	/*  4/1986 (c) 1986 (Japan) */
 	DRIVER( srumbler )	/*  9/1986 (c) 1986 */
-	DRIVER( srumbler2 )	/*  9/1986 (c) 1986 */
+	DRIVER( srumblr2 )	/*  9/1986 (c) 1986 */
 	DRIVER( rushcrsh )	/*  9/1986 (c) 1986 */
 	DRIVER( lwings )	/* 11/1986 (c) 1986 */
 	DRIVER( lwings2 )	/* 11/1986 (c) 1986 */
-	DRIVER( lwingsj )	/* 11/1986 (c) 1986 */
-	DRIVER( lwingsb )	/* 11/1986 (c) 1986 (bootleg)*/
+	DRIVER( lwingsjp )	/* 11/1986 (c) 1986 */
 	DRIVER( sidearms )	/* 12/1986 (c) 1986 (World) */
-	DRIVER( sidearmsr )	/* 12/1986 (c) 1986 + Romstar license (US) */
-	DRIVER( sidearmsj )	/* 12/1986 (c) 1986 (Japan) */
+	DRIVER( sidearmr )	/* 12/1986 (c) 1986 + Romstar license (US) */
+	DRIVER( sidearjp )	/* 12/1986 (c) 1986 (Japan) */
 	DRIVER( turtship )	/* (c) 1988 Philco (NOT A CAPCOM GAME but runs on modified Sidearms hardware) */
-	DRIVER( turtshipj )	/* (c) 1988 Philco (NOT A CAPCOM GAME but runs on modified Sidearms hardware) */
-	DRIVER( turtshipk )	/* (c) 1988 Philco (NOT A CAPCOM GAME but runs on modified Sidearms hardware) */
+	DRIVER( turtshij )	/* (c) 1988 Philco (NOT A CAPCOM GAME but runs on modified Sidearms hardware) */
+	DRIVER( turtshik )	/* (c) 1988 Philco (NOT A CAPCOM GAME but runs on modified Sidearms hardware) */
 	DRIVER( dyger )		/* (c) 1989 Philco (NOT A CAPCOM GAME but runs on modified Sidearms hardware) */
 	DRIVER( dygera )	/* (c) 1989 Philco (NOT A CAPCOM GAME but runs on modified Sidearms hardware) */
 	DRIVER( twinfalc )	/* (c) 1989 Philko (Poara Enterprises license) (NOT A CAPCOM GAME but runs on modified Sidearms hardware) */
 	DRIVER( whizz )		/* (c) 1989 Philco (NOT A CAPCOM GAME but runs on modified Sidearms hardware) */
 	DRIVER( avengers )	/*  2/1987 (c) 1987 (US) */
-	DRIVER( avengers2 )	/*  2/1987 (c) 1987 (US) */
+	DRIVER( avenger2 )	/*  2/1987 (c) 1987 (US) */
 	DRIVER( buraiken )	/*  2/1987 (c) 1987 (Japan) */
 	DRIVER( bionicc )	/*  3/1987 (c) 1987 (Euro) */
 	DRIVER( bionicc1 )	/*  3/1987 (c) 1987 (US) */
@@ -2472,27 +2332,26 @@ V-V                           TP-027
 	DRIVER( 1943 )		/*  6/1987 (c) 1987 (US) */
 	DRIVER( 1943j )		/*  6/1987 (c) 1987 (Japan) */
 	DRIVER( blktiger )	/*  8/1987 (c) 1987 (US) */
-	DRIVER( blktigerb1 )/* bootleg */
-	DRIVER( blktigerb2 )/* bootleg */
+	DRIVER( bktigerb )	/* bootleg */
 	DRIVER( blkdrgon )	/*  8/1987 (c) 1987 (Japan) */
-	DRIVER( blkdrgonb )	/* bootleg, hacked to say Black Tiger */
+	DRIVER( blkdrgnb )	/* bootleg, hacked to say Black Tiger */
 	DRIVER( sf )		/*  8/1987 (c) 1987 (World) */
 	DRIVER( sfus )		/*  8/1987 (c) 1987 (US) */
-	DRIVER( sfj )		/*  8/1987 (c) 1987 (Japan) */
+	DRIVER( sfjp )		/*  8/1987 (c) 1987 (Japan) */
 	DRIVER( sfp )		/*  8/1987 (c) 1987 */
 	DRIVER( tigeroad )	/* 11/1987 (c) 1987 + Romstar (US) */
 	DRIVER( toramich )	/* 11/1987 (c) 1987 (Japan) */
-	DRIVER( tigeroadb )	/* bootleg */
+	DRIVER( tigerodb )	/* bootleg */
 	DRIVER( f1dream )	/*  4/1988 (c) 1988 + Romstar */
 	DRIVER( f1dreamb )	/* bootleg */
 	DRIVER( 1943kai )	/*  6/1988 (c) 1987 (Japan) */
 	DRIVER( lastduel )	/*  7/1988 (c) 1988 (US) */
-	DRIVER( lastduelo )	/*  7/1988 (c) 1988 (US) */
-	DRIVER( lastduelb )	/* bootleg */
+	DRIVER( lstduela )	/*  7/1988 (c) 1988 (US) */
+	DRIVER( lstduelb )	/* bootleg */
 	DRIVER( madgear )	/*  2/1989 (c) 1989 (US) */
 	DRIVER( madgearj )	/*  2/1989 (c) 1989 (Japan) */
 	DRIVER( ledstorm )	/*  1988 (c) 1988 (US) */
-	DRIVER( ledstorm2 )	/*  1988 (c) 1988 (US) */
+	DRIVER( ledstrm2 )	/*  1988 (c) 1988 (US) */
 	/*  3/1989 Dokaben (baseball) - see below among "Mitchell" games */
 	/*  8/1989 Dokaben 2 (baseball) - see below among "Mitchell" games */
 	/* 10/1989 Capcom Baseball - see below among "Mitchell" games */
@@ -2507,18 +2366,16 @@ V-V                           TP-027
 
 
 	/* Capcom CPS1 games */
-	DRIVER( forgottn )	/*  7/1988 (c) 1988 (World) */
-	DRIVER( forgottnu )	/*  7/1988 (c) 1988 (US) */
+	DRIVER( forgottn )	/*  7/1988 (c) 1988 (US) */
+	DRIVER( forgott1 )	/*  7/1988 (c) 1988 (World?) */
 	DRIVER( lostwrld )	/*  7/1988 (c) 1988 (Japan) */
-	DRIVER( lostwrldo )	/*  7/1988 (c) 1988 (Japan) */
 	DRIVER( ghouls )	/* 12/1988 (c) 1988 (World) */
 	DRIVER( ghoulsu )	/* 12/1988 (c) 1988 (US) */
 	DRIVER( daimakai )	/* 12/1988 (c) 1988 (Japan) */
-	DRIVER( daimakair )	/* 12/1988 (c) 1988 (Japan) */
 	DRIVER( strider )	/*  3/1989 (c) 1989 (not explicitly stated but should be US) */
-	DRIVER( striderua )	/*  3/1989 (c) 1989 (not explicitly stated but should be US) */
+	DRIVER( stridrua )	/*  3/1989 (c) 1989 (not explicitly stated but should be US) */
 	DRIVER( striderj )	/*  3/1989 (c) 1989 */
-	DRIVER( striderjr )	/*  3/1989 (c) 1989 */
+	DRIVER( stridrja )	/*  3/1989 (c) 1989 */
 	DRIVER( dynwar )	/*  4/1989 (c) 1989 (World) */
 	DRIVER( dynwaru )	/*  4/1989 (c) 1989 (US) */
 	DRIVER( dynwarj )	/*  4/1989 (c) 1989 (Japan) */
@@ -2554,7 +2411,6 @@ V-V                           TP-027
 	DRIVER( nemoj )		/* 20/11/1990 (c) 1990 (Japan) */
 	DRIVER( sf2 )		/* 22/05/1991 (c) 1991 (World) */
 	DRIVER( sf2eb )		/* 14/02/1991 (c) 1991 (World) */
-	DRIVER( sf2ebbl )	/* 14/02/1991 (c) 1991 (World, bootleg) */
 	DRIVER( sf2ua )		/* 06/02/1991 (c) 1991 (US)    */
 	DRIVER( sf2ub )		/* 14/02/1991 (c) 1991 (US)    */
 	DRIVER( sf2ud )		/* 18/03/1991 (c) 1991 (US)    */
@@ -2565,23 +2421,19 @@ V-V                           TP-027
 	DRIVER( sf2j )		/* 10/12/1991 (c) 1991 (Japan) */
 	DRIVER( sf2ja )		/* 14/02/1991 (c) 1991 (Japan) */
 	DRIVER( sf2jc )		/* 06/03/1991 (c) 1991 (Japan) */
-	DRIVER( sf2qp1 )	/* hack */
 	DRIVER( 3wonders )	/* 20/05/1991 (c) 1991 (World) */
-	DRIVER( 3wondersu )	/* 20/05/1991 (c) 1991 (US)    */
+	DRIVER( 3wonderu )	/* 20/05/1991 (c) 1991 (US)    */
 	DRIVER( wonder3 )	/* 20/05/1991 (c) 1991 (Japan) */
-	DRIVER( 3wondersh )	/* hack? */
 	DRIVER( kod )		/* 11/07/1991 (c) 1991 (World) */
 	DRIVER( kodu )		/* 10/09/1991 (c) 1991 (US)    */
 	DRIVER( kodj )		/* 05/08/1991 (c) 1991 (Japan) */
 	DRIVER( kodb )		/* bootleg */
 	DRIVER( captcomm )	/* 14/10/1991 (c) 1991 (World) */
-	DRIVER( captcommu )	/* 28/ 9/1991 (c) 1991 (US)    */
-	DRIVER( captcommj )	/* 02/12/1991 (c) 1991 (Japan) */
-	DRIVER( captcommb )	/* bootleg */
+	DRIVER( captcomu )	/* 28/ 9/1991 (c) 1991 (US)    */
+	DRIVER( captcomj )	/* 02/12/1991 (c) 1991 (Japan) */
 	DRIVER( knights )	/* 27/11/1991 (c) 1991 (World) */
 	DRIVER( knightsu )	/* 27/11/1991 (c) 1991 (US)    */
 	DRIVER( knightsj )	/* 27/11/1991 (c) 1991 (Japan) */
-	DRIVER( knightsb )	/* bootleg */
 	DRIVER( sf2ce )		/* 13/03/1992 (c) 1992 (World) */
 	DRIVER( sf2ceua )	/* 13/03/1992 (c) 1992 (US)    */
 	DRIVER( sf2ceub )	/* 13/05/1992 (c) 1992 (US)    */
@@ -2589,12 +2441,9 @@ V-V                           TP-027
 	DRIVER( sf2cej )	/* 13/05/1992 (c) 1992 (Japan) */
 	DRIVER( sf2rb )		/* hack */
 	DRIVER( sf2rb2 )	/* hack */
-	DRIVER( sf2rb3 )	/* hack */
 	DRIVER( sf2red )	/* hack */
 	DRIVER( sf2v004 )	/* hack */
-	DRIVER( sf2acc )	/* hack */
 	DRIVER( sf2accp2 )	/* hack */
-	DRIVER( sf2dkot2 )	/* hack */
 	DRIVER( sf2m1 )		/* hack */
 	DRIVER( sf2m2 )		/* hack */
 	DRIVER( sf2m3 )		/* hack */
@@ -2604,7 +2453,6 @@ V-V                           TP-027
 	DRIVER( sf2m7 )		/* hack */
 	DRIVER( sf2yyc )	/* hack */
 	DRIVER( sf2koryu )	/* hack */
-	DRIVER( sf2mdt )	/* bootleg */
 	DRIVER( varth )		/* 14/07/1992 (c) 1992 (World) */
 	DRIVER( varthr1 )	/* 12/06/1992 (c) 1992 (World) */
 	DRIVER( varthu )	/* 12/06/1992 (c) 1992 (US) */
@@ -2614,23 +2462,17 @@ V-V                           TP-027
 	DRIVER( wofa )		/* 05/10/1992 (c) 1992 (Asia)  (CPS1 + QSound) */
 	DRIVER( wofu )		/* 31/10/1992 (c) 1992 (US) (CPS1 + QSound) */
 	DRIVER( wofj )		/* 31/10/1992 (c) 1992 (Japan) (CPS1 + QSound) */
-	DRIVER( wofhfh )	/* bootleg */
 	DRIVER( sf2hf )		/* 09/12/1992 (c) 1992 (World) */
 	DRIVER( sf2t )		/* 09/12/1992 (c) 1992 (US)    */
 	DRIVER( sf2tj )		/* 09/12/1992 (c) 1992 (Japan) */
 	DRIVER( dino )		/* 01/02/1993 (c) 1993 (World) (CPS1 + QSound) */
 	DRIVER( dinou )		/* 01/02/1993 (c) 1993 (US)    (CPS1 + QSound) */
 	DRIVER( dinoj )		/* 01/02/1993 (c) 1993 (Japan) (CPS1 + QSound) */
-	DRIVER( dinopic )	/* bootleg */
-	DRIVER( dinopic2 )	/* bootleg */
 	DRIVER( punisher )	/* 22/04/1993 (c) 1993 (World) (CPS1 + QSound) */
-	DRIVER( punisheru )	/* 22/04/1993 (c) 1993 (US)    (CPS1 + QSound) */
-	DRIVER( punisherj )	/* 22/04/1993 (c) 1993 (Japan) (CPS1 + QSound) */
-	DRIVER( punipic )	/* bootleg */
-	DRIVER( punipic2 )	/* bootleg */
-	DRIVER( punipic3 )	/* bootleg */
+	DRIVER( punishru )	/* 22/04/1993 (c) 1993 (US)    (CPS1 + QSound) */
+	DRIVER( punishrj )	/* 22/04/1993 (c) 1993 (Japan) (CPS1 + QSound) */
 	DRIVER( slammast )	/* 13/07/1993 (c) 1993 (World) (CPS1 + QSound) */
-	DRIVER( slammastu )	/* 13/07/1993 (c) 1993 (US)    (CPS1 + QSound) */
+	DRIVER( slammasu )	/* 13/07/1993 (c) 1993 (US)    (CPS1 + QSound) */
 	DRIVER( mbomberj )	/* 13/07/1993 (c) 1993 (Japan) (CPS1 + QSound) */
 	DRIVER( mbombrd )	/* 06/12/1993 (c) 1993 (World) (CPS1 + QSound) */
 	DRIVER( mbombrdj )	/* 06/12/1993 (c) 1993 (Japan) (CPS1 + QSound) */
@@ -2659,9 +2501,9 @@ V-V                           TP-027
 	DRIVER( ssf2tbr1 )	/* 11/09/1993 (c) 1993 (World) */
 	DRIVER( ssf2tbj )	/* 11/09/1993 (c) 1993 (Japan) */
 	DRIVER( ecofghtr )	/* 03/12/1993 (c) 1993 (World) */
-	DRIVER( ecofghtru )	/* 15/02/1994 (c) 1993 (US) */
-	DRIVER( ecofghtru1 )/* 03/12/1993 (c) 1993 (US) */
-	DRIVER( ecofghtra )	/* 03/12/1993 (c) 1993 (Asia) */
+	DRIVER( ecofghtu )	/* 15/02/1994 (c) 1993 (US) */
+	DRIVER( ecofgtu1 )	/* 03/12/1993 (c) 1993 (US) */
+	DRIVER( ecofghta )	/* 03/12/1993 (c) 1993 (Asia) */
 	DRIVER( uecology ) 	/* 03/12/1993 (c) 1993 (Japan) */
 	DRIVER( ddtod )		/* 12/04/1994 (c) 1993 (Euro) */
 	DRIVER( ddtodr1 )	/* 13/01/1994 (c) 1993 (Euro) */
@@ -2671,8 +2513,7 @@ V-V                           TP-027
 	DRIVER( ddtodjr1 )	/* 25/01/1994 (c) 1993 (Japan) */
 	DRIVER( ddtodjr2 )	/* 13/01/1994 (c) 1993 (Japan) */
 	DRIVER( ddtoda )	/* 13/01/1994 (c) 1993 (Asia) */
-	DRIVER( ddtodh )	/* 12/04/1994 (c) 1993 (Hispanic) */
-	DRIVER( ddtodhr1 )	/* 25/01/1994 (c) 1993 (Hispanic) */
+	DRIVER( ddtodh )	/* 25/01/1994 (c) 1993 (Hispanic) */
 	DRIVER( ssf2t )		/* 23/02/1994 (c) 1994 (World) */
 	DRIVER( ssf2tu )	/* 23/03/1994 (c) 1994 (US) */
 	DRIVER( ssf2tur1 )	/* 23/02/1994 (c) 1994 (US) */
@@ -2697,7 +2538,6 @@ V-V                           TP-027
 	DRIVER( armwar )	/* 24/10/1994 (c) 1994 (Euro) */
 	DRIVER( armwarr1 )	/* 11/10/1994 (c) 1994 (Euro) */
 	DRIVER( armwaru )	/* 24/10/1994 (c) 1994 (US) */
-	DRIVER( armwaru1 )	/* 20/09/1994 (c) 1994 (US) */
 	DRIVER( pgear )		/* 24/10/1994 (c) 1994 (Japan) */
 	DRIVER( pgearr1 )	/* 16/09/1994 (c) 1994 (Japan) */
 	DRIVER( armwara )	/* 20/09/1994 (c) 1994 (Asia) */
@@ -2713,7 +2553,6 @@ V-V                           TP-027
 	DRIVER( nwarru )	/* 06/04/1995 (c) 1995 (US) */
 	DRIVER( nwarrh )	/* 03/04/1995 (c) 1995 (Hispanic) */
 	DRIVER( nwarrb )	/* 03/04/1995 (c) 1995 (Brazil) */
-	DRIVER( nwarra )	/* 02/03/1995 (c) 1995 (Asia) */
 	DRIVER( vhuntj )	/* 02/03/1995 (c) 1995 (Japan) */
 	DRIVER( vhuntjr1 )	/* 07/03/1995 (c) 1995 (Japan) */
 	DRIVER( vhuntjr2 )	/* 02/03/1995 (c) 1995 (Japan) */
@@ -2770,13 +2609,12 @@ V-V                           TP-027
 	DRIVER( spf2ta )	/* 29/05/1996 (c) 1996 (Asia) */
 	DRIVER( qndream )	/* 26/06/1996 (c) 1996 (Japan) */
 	DRIVER( megaman2 )	/* 08/07/1996 (c) 1996 (US) */
-	DRIVER( megaman2a )	/* 08/07/1996 (c) 1996 (Asia) */
+	DRIVER( megamn2a )	/* 08/07/1996 (c) 1996 (Asia) */
 	DRIVER( rckman2j )	/* 08/07/1996 (c) 1996 (Japan) */
-	DRIVER( gigamn2 )	/* bootleg */
-	DRIVER( sfz2al )	/* 26/08/1996 (c) 1996 (Asia) */
-	DRIVER( sfz2alj )	/* 05/08/1996 (c) 1996 (Japan) */
-	DRIVER( sfz2alh )	/* 13/08/1996 (c) 1996 (Hispanic) */
-	DRIVER( sfz2alb )	/* 13/08/1996 (c) 1996 (Brazil) */
+	DRIVER( sfz2aj )	/* 05/08/1996 (c) 1996 (Japan) */
+	DRIVER( sfz2ah )	/* 13/08/1996 (c) 1996 (Hispanic) */
+	DRIVER( sfz2ab )	/* 13/08/1996 (c) 1996 (Brazil) */
+	DRIVER( sfz2aa )	/* 26/08/1996 (c) 1996 (Asia) */
 	DRIVER( xmvsf )		/* 04/10/1996 (c) 1996 (Euro) */
 	DRIVER( xmvsfr1 )	/* 10/09/1996 (c) 1996 (Euro) */
 	DRIVER( xmvsfu )	/* 23/10/1996 (c) 1996 (US) */
@@ -2807,8 +2645,7 @@ V-V                           TP-027
 	DRIVER( mshvsfa1 )	/* 20/06/1997 (c) 1997 (Asia) */
 	DRIVER( mshvsfb )	/* 27/08/1997 (c) 1997 (Brazil) */
 	DRIVER( mshvsfb1 )	/* 25/06/1997 (c) 1997 (Brazil) */
-	DRIVER( csclub )	/* 17/10/1997 (c) 1997 (Euro) */
-	DRIVER( csclub1 )	/* 22/07/1997 (c) 1997 (Euro) */
+	DRIVER( csclub )	/* 22/07/1997 (c) 1997 (Euro) */
 	DRIVER( csclubj )	/* 22/07/1997 (c) 1997 (Japan) */
 	DRIVER( cscluba )	/* 22/07/1997 (c) 1997 (Asia) */
 	DRIVER( csclubh )	/* 22/07/1997 (c) 1997 (Hispanic) */
@@ -2819,8 +2656,7 @@ V-V                           TP-027
 	DRIVER( vhunt2r1 )	/* 13/09/1997 (c) 1997 (Japan) */
 	DRIVER( vhunt2 )	/* 29/09/1997 (c) 1997 (Japan) */
 	DRIVER( vsav2 )		/* 13/09/1997 (c) 1997 (Japan) */
-	DRIVER( mvsc )		/* 23/01/1998 (c) 1998 (Euro) */
-	DRIVER( mvscr1 )	/* 12/01/1998 (c) 1998 (Euro) */
+	DRIVER( mvsc )		/* 12/01/1998 (c) 1998 (Euro) */
 	DRIVER( mvscu )		/* 23/01/1998 (c) 1998 (US) */
 	DRIVER( mvscj )		/* 23/01/1998 (c) 1998 (Japan) */
 	DRIVER( mvscjr1 )	/* 12/01/1998 (c) 1998 (Japan) */
@@ -2838,9 +2674,8 @@ V-V                           TP-027
 	DRIVER( sfz3a )		/* 04/09/1998 (c) 1998 (Asia) */
 	DRIVER( sfz3ar1 )	/* 01/07/1998 (c) 1998 (Asia) */
 	DRIVER( gigawing )	/* 22/02/1999 (c) 1999 Takumi (US) */
-	DRIVER( gigawingj )	/* 23/02/1999 (c) 1999 Takumi (Japan) */
-	DRIVER( gigawinga )	/* 22/02/1999 (c) 1999 Takumi (Asia) */
-	DRIVER( gigawingb )	/* 22/02/1999 (c) 1999 Takumi (Brazil) */
+	DRIVER( gwingj )	/* 23/02/1999 (c) 1999 Takumi (Japan) */
+	DRIVER( gwinga )	/* 22/02/1999 (c) 1999 Takumi (Asia) */
 	DRIVER( jyangoku )	/* 27/05/1999 (c) 1999 (Japan) */
 	DRIVER( dimahoo )	/* 21/01/2000 (c) 2000 Eighting/Raizing (US) */
 	DRIVER( dimahoou )	/* 21/01/2000 (c) 2000 Eighting/Raizing (US) */
@@ -2849,9 +2684,7 @@ V-V                           TP-027
 	DRIVER( mmatrixj )	/* 12/04/2000 (c) 2000 Takumi (Japan) */
 	DRIVER( 1944 )		/* 20/06/2000 (c) 2000 Eighting/Raizing (US) */
 	DRIVER( 1944j )		/* 20/06/2000 (c) 2000 Eighting/Raizing (Japan) */
-	DRIVER( mpang )		/* 10/10/2000 (c) 2000 Mitchell (Euro) */
-	DRIVER( mpangr1 )	/* 25/09/2000 (c) 2000 Mitchell (Euro) */
-	DRIVER( mpangu )	/* 10/10/2000 (c) 2000 Mitchell (US) */
+	DRIVER( mpang )		/* 10/10/2000 (c) 2000 Mitchell (US) */
 	DRIVER( mpangj )	/* 11/10/2000 (c) 2000 Mitchell (Japan) */
 	DRIVER( progear )	/* 17/01/2001 (c) 2001 Cave (US) */
 	DRIVER( progearj )	/* 17/01/2001 (c) 2001 Cave (Japan) */
@@ -2862,57 +2695,25 @@ V-V                           TP-027
 	DRIVER( hsf2j )		/* 22/12/2003 (c) 2003 Hyper Street Fighter 2 (Japan) */
 	DRIVER( hsf2 )		/* 02/02/2004 (c) 2004 Hyper Street Fighter 2 (Asia) */
 
-	/* CPS2 'Phoenix' bootlegs */
-	DRIVER( ssf2ud )
-	DRIVER( ddtodd )
-	DRIVER( avspd )
-	DRIVER( dstlku1d )
-	DRIVER( ringdstd )
-	DRIVER( xmcotad )
-	DRIVER( nwarrud )
-	DRIVER( sfad )
-	DRIVER( mshud )
-	DRIVER( 19xxd )
-	DRIVER( sfz2ad )
-	DRIVER( spf2xjd )
-	DRIVER( ddsomud )
-	DRIVER( megamn2d )
-	DRIVER( sfz2ald )
-	DRIVER( xmvsfu1d )
-	DRIVER( batcird )
-	DRIVER( vsavd )
-	DRIVER( mvscud )
-	DRIVER( sfa3ud )
-	DRIVER( gwingjd )
-	DRIVER( 1944d )
-	DRIVER( progerjd )
-	DRIVER( hsf2d )
-	DRIVER( ssf2tbd )
-	DRIVER( ssf2xjd )
-	DRIVER( sgemfd )
-	DRIVER( armwar1d )
-	DRIVER( dimahoud )
-	DRIVER( mmatrixd )
-
 	/* Capcom CPS3 games */
 	DRIVER( sfiii )		/* 04/02/1997 (c) 1997 Capcom */
-	DRIVER( sfiiij )	/* 04/02/1997 (c) 1997 Capcom */
+	DRIVER( sfiiiu )	/* 04/02/1997 (c) 1997 Capcom */
 	DRIVER( sfiii2 )	/* 30/09/1997 (c) 1997 Capcom */
-	DRIVER( sfiii2j )	/* 30/09/1997 (c) 1997 Capcom */
-	DRIVER( sfiii3 )	/* 08/06/1999 (c) 1999 Capcom */
-	DRIVER( sfiii3a )	/* 12/05/1999 (c) 1999 Capcom */
-	DRIVER( jojo )		/* 08/01/1999 (c) 1998 Capcom */
-	DRIVER( jojoa )		/* 02/12/1998 (c) 1998 Capcom */
+	DRIVER( sfiii2u )	/* 30/09/1997 (c) 1997 Capcom */
+	DRIVER( sfiii3 )	/* 12/05/1999 (c) 1999 Capcom */
+	DRIVER( sfiii3a )	/* 08/06/1999 (c) 1999 Capcom */
+	DRIVER( jojo )		/* 02/12/1998 (c) 1998 Capcom */
+	DRIVER( jojoalt )	/* 08/01/1998 (c) 1998 Capcom */
 	DRIVER( jojoba )	/* 13/09/1999 (c) 1999 Capcom */
 	DRIVER( redearth )	/* 21/11/1996 (c) 1996 Capcom */
 	DRIVER( warzard )	/* 21/11/1996 (c) 1996 Capcom */
 
 	DRIVER( sfiiin )	/* 04/02/1997 (c) 1997 Capcom */
 	DRIVER( sfiii2n )	/* 30/09/1997 (c) 1997 Capcom */
-	DRIVER( sfiii3n )	/* 08/06/1999 (c) 1999 Capcom */
-	DRIVER( sfiii3an )	/* 12/05/1999 (c) 1999 Capcom */
-	DRIVER( jojon )		/* 08/01/1999 (c) 1998 Capcom */
-	DRIVER( jojoan )	/* 02/12/1998 (c) 1998 Capcom */
+	DRIVER( sfiii3n )	/* 12/05/1999 (c) 1999 Capcom */
+	DRIVER( sfiii3an )	/* 08/06/1999 (c) 1999 Capcom */
+	DRIVER( jojon )		/* 02/12/1998 (c) 1998 Capcom */
+	DRIVER( jojoaltn )	/* 08/01/1998 (c) 1998 Capcom */
 	DRIVER( jojoban )	/* 13/09/1999 (c) 1999 Capcom */
 	DRIVER( jojobane )	/* 13/09/1999 (c) 1999 Capcom */
 	DRIVER( redeartn )	/* 21/11/1996 (c) 1996 Capcom */
@@ -2934,37 +2735,37 @@ V-V                           TP-027
 	/* Capcom ZN2 */
 	DRIVER( cpzn2 )
 	DRIVER( rvschool )	/* Rival Schools (USA 971117) */
-	DRIVER( rvschoola )	/* Rival Schools (ASIA 971117) */
+	DRIVER( rvschola )	/* Rival Schools (ASIA 971117) */
 	DRIVER( jgakuen )	/* Justice Gakuen (JAPAN 971117) */
 	DRIVER( sfex2 )		/* Street Fighter EX 2 (USA 980526) */
 	DRIVER( sfex2j )	/* Street Fighter EX 2 (JAPAN 980312) */
 	DRIVER( sfex2a )	/* Street Fighter EX 2 (ASIA 980312) */
 	DRIVER( plsmaswd )	/* Plasma Sword (USA 980316) */
 	DRIVER( stargld2 )	/* Star Gladiator 2 (JAPAN 980316) */
-	DRIVER( plsmaswda )	/* Plasma Sword (ASIA 980316) */
+	DRIVER( plsmswda )	/* Plasma Sword (ASIA 980316) */
 	DRIVER( tgmj )		/* Tetris The Grand Master (JAPAN 980710) */
 	DRIVER( techromn )	/* Tech Romancer (EURO 980914) */
-	DRIVER( techromnu )	/* Tech Romancer (USA 980914) */
+	DRIVER( techromu )	/* Tech Romancer (USA 980914) */
 	DRIVER( kikaioh )	/* Kikaioh (JAPAN 980914) */
 	DRIVER( sfex2p )	/* Street Fighter EX 2 Plus (USA 990611) */
 	DRIVER( sfex2pa )	/* Street Fighter EX 2 Plus (ASIA 990611) */
 	DRIVER( sfex2pj )	/* Street Fighter EX 2 Plus (JAPAN 990611) */
 	DRIVER( strider2 )	/* Strider 2 (USA 991213) */
-	DRIVER( strider2a )	/* Strider 2 (ASIA 991213) */
+	DRIVER( stridr2a )	/* Strider 2 (ASIA 991213) */
 	DRIVER( shiryu2 )	/* Strider Hiryu 2 (JAPAN 991213) */
 
 	/* Tecmo ZN1 */
 	DRIVER( tps )
 	DRIVER( glpracr2 )	/* Gallop Racer 2 (USA) */
-	DRIVER( glpracr2j )	/* Gallop Racer 2 (JAPAN) */
-	DRIVER( glpracr2l )	/* Gallop Racer 2 Link HW (JAPAN) */
+	DRIVER( glprac2j )	/* Gallop Racer 2 (JAPAN) */
+	DRIVER( glprac2l )	/* Gallop Racer 2 Link HW (JAPAN) */
 	DRIVER( doapp )		/* Dead Or Alive ++ (JAPAN) */
 	DRIVER( cbaj )		/* Cool Boaders Arcade Jam */
 	DRIVER( shngmtkb )	/* Shanghai Matekibuyuu */
 	DRIVER( tondemo )	/* Tondemo Crisis (JAPAN) */
 	DRIVER( glpracr3 )	/* Gallop Racer 3 (JAPAN) */
 	DRIVER( flamegun )	/* Flame Gunner (USA) */
-	DRIVER( flamegunj )	/* Flame Gunner (JAPAN) */
+	DRIVER( flameguj )	/* Flame Gunner (JAPAN) */
 	DRIVER( tblkkuzu )	/* The Block Kuzushi (JAPAN) */
 	DRIVER( 1on1gov )	/* 1 on 1 Government (JAPAN) */
 	DRIVER( tecmowcm )	/* Tecmo World Cup Millenium (JAPAN) */
@@ -2977,14 +2778,9 @@ V-V                           TP-027
 	/* PS Arcade 95 */
 	DRIVER( psarc95 )
 	DRIVER( beastrzr )	/* Beastorizer (USA) */
-	DRIVER( bldyroar )	/* Bloody Roar (JAPAN) */
 	DRIVER( beastrzb )	/* Beastorizer (USA Bootleg) */
-	DRIVER( bldyror2 )	/* Bloody Roar 2 (WORLD) */
-	DRIVER( bldyror2u )	/* Bloody Roar 2 (USA) */
-	DRIVER( bldyror2a )	/* Bloody Roar 2 (ASIA) */
-	DRIVER( bldyror2j )	/* Bloody Roar 2 (JAPAN) */
+	DRIVER( bldyror2 )	/* Bloody Roar 2 (JAPAN) */
 	DRIVER( brvblade )	/* Brave Blade (JAPAN) */
-	DRIVER( bam2 )		/* Bust a Move 2 (JAPANESE ROM ver. 1999/07/17 10:00:00) */
 
 	/* Atari PSX */
 	DRIVER( atpsx )
@@ -2997,8 +2793,6 @@ V-V                           TP-027
 	DRIVER( jdreddb )	/* Judge Dredd (Rev B) */
 
 	/* Video System ZN1 */
-	DRIVER( vspsx )
-	DRIVER( aerofgts )	/* Aero Fighters Special (TAIWAN) */
 	DRIVER( sncwgltd )	/* Sonic Wings Limited (JAPAN) */
 
 	/* Taito FX1a */
@@ -3006,16 +2800,15 @@ V-V                           TP-027
 	DRIVER( sfchamp )	/* Super Football Champ (Ver 2.5J) */
 	DRIVER( sfchampj )	/* Super Football Champ (Ver 2.4J) */
 	DRIVER( psyforce )	/* Psychic Force (Ver 2.4O) */
-	DRIVER( psyforcej )	/* Psychic Force (Ver 2.4J) */
-	DRIVER( psyforcex )	/* Psychic Force EX (Ver 2.0J) */
+	DRIVER( psyforcj )	/* Psychic Force (Ver 2.4J) */
+	DRIVER( psyfrcex )	/* Psychic Force EX (Ver 2.0J) */
 	DRIVER( mgcldate )	/* Magical Date (JAPAN Ver 2.02J) */
 	DRIVER( mgcldtex )	/* Magical Date EX (JAPAN Ver 2.01J) */
 
 	/* Taito FX1b */
 	DRIVER( raystorm )	/* Ray Storm (Ver 2.06A) */
-	DRIVER( raystormj )	/* Ray Storm (Ver 2.05J) */
+	DRIVER( raystorj )	/* Ray Storm (Ver 2.05J) */
 	DRIVER( ftimpact )	/* Fighters' Impact (Ver 2.02O) */
-	DRIVER( ftimpactj )	/* Fighters' Impact (Ver 2.02J) */
 	DRIVER( ftimpcta )	/* Fighters' Impact A (Ver 2.00J) */
 	DRIVER( gdarius )	/* G-Darius (Ver 2.01J) */
 	DRIVER( gdariusb )	/* G-Darius (Ver 2.02A) */
@@ -3023,133 +2816,73 @@ V-V                           TP-027
 
 	/* Taito GNET */
 	DRIVER( taitogn )
-	DRIVER( chaoshea )	/* 1998.10 Chaos Heat (V2.09O) */
-	DRIVER( chaosheaj )	/* 1998.10 Chaos Heat (V2.08J) */
-	DRIVER( raycris )	/* 1998.12 Ray Crisis (V2.03J) */
-	DRIVER( otenamih )	/* 1999.02 Otenami Haiken (Success) */
-	DRIVER( otenamhf )	/* 2005.04 Otenami Haiken Final (V2.07JC) */
-	DRIVER( spuzboblj )	/* 1999.03 Super Puzzle Bobble (Japan) */
-	DRIVER( spuzbobl )	/* 1999.?? Super Puzzle Bobble (V2.05O) */
-	DRIVER( gobyrc )	/* 1999.?? Go By RC (V2.03O) */
-	DRIVER( rcdego )	/* 1999.06 RC De Go (V2.03J) */
-	DRIVER( flipmaze )	/* 1999.09 Flip Maze (V2.04J) */
-	DRIVER( mahjngoh )	/* 1999.12 Mahjong Oh (V2.06J) */
-	DRIVER( psyvaria )	/* 2000.03 Psyvariar -Medium Unit- (V2.04J) */
-	DRIVER( shanghss )	/* 2000.07 Shanghai Shoryu Sairin (V2.03J) */
-	DRIVER( psyvarrv )	/* 2000.09 Psyvariar -Revision- (V2.04J) */
-	DRIVER( zokuoten )	/* 2000.12 Zoku Otenamihaiken (V2.03J) */
-						/* 2000.?? Taito Classic (Success, not released?) */
-	DRIVER( soutenry )	/* 2001.02 Soutenryu (V2.07J) */
-	DRIVER( nightrai )	/* 2001.05 Night Raid (V2.03J) */
-	DRIVER( shikigam )	/* 2001.09 Shikigami no Shiro */
-	DRIVER( otenki )	/* 2001.10 Otenki Kororin */
-	DRIVER( usagi )		/* 2001.12 Usagi (V2.02J) */
-	DRIVER( shangtou )	/* 2002.02 Shanghai Sangokuhaitougi */
-	DRIVER( xiistag )	/* 2002.07 XII Stag (V2.01J) */
-	DRIVER( sianniv )	/* 2003.10 Space Invaders Anniversary (V2.02J) */
-	DRIVER( kollon )	/* 2003.11 Kollon (V2.04J) */
-	DRIVER( kollonc )	/* 2003.11 Kollon (V2.04JC, Compact Flash version) */
-	DRIVER( zooo )		/* 2004.05 Zooo */
 
 	/* Namco System 11 */
-	DRIVER( tekken )	/* 1994.?? Tekken (TE4/VER.C) */
-	DRIVER( tekkena )	/* 1994.?? Tekken (TE2/VER.C) */
-	DRIVER( tekkenb )	/* 1994.?? Tekken (TE2/VER.B) */
-	DRIVER( tekkenc )	/* 1994.12 Tekken (TE1/VER.B, Japan) */
-	DRIVER( tekken2 )	/* 1995.?? Tekken 2 Ver.B (TES3/VER.B) */
-	DRIVER( tekken2a )	/* 1995.?? Tekken 2 Ver.B (TES2/VER.B) */
-						/* 1995.10 Tekken 2 Ver.B (TES1/VER.B, Japan) */
-	DRIVER( tekken2b )	/* 1995.?? Tekken 2 (TES2/VER.A) */
-						/* 1995.08 Tekken 2 (TES1, Japan) */
-	DRIVER( souledge1 )	/* 1996.?? Soul Edge (SO3/VER.A) */
-	DRIVER( souledge1j )/* 1996.02 Soul Edge (SO1/VER.A, Japan) */
-	DRIVER( primglex )	/* 1996.03 Prime Goal EX (PG1/VER.A, Japan) */
-	DRIVER( xevi3dg )	/* 1996.05 Xevious 3D/G (XV31/VER.A, Japan) */
-	DRIVER( souledge )	/* 1996.?? Soul Edge Ver. II (SO4/VER.C) */
-	DRIVER( souledgea )	/* 1996.?? Soul Edge Ver. II (SO3/VER.C) */
-						/* 1996.05 Soul Edge Ver. II (SO1, Japan) */
-	DRIVER( dunkmnia )	/* 1996.?? Dunk Mania (DM1/VER.C) */
-	DRIVER( dunkmniaj )	/* 1996.05 Dunk Mania (DM1/VER.C, Japan) */
-	DRIVER( danceyes )	/* 1996.09 Dancing Eyes (DC1/VER.A, Japan) */
-	DRIVER( pocketrc )	/* 1997.03 Pocket Racer (PKR1/VER.B, Japan) */
-	DRIVER( starswep )	/* 1997.07 Star Sweep (STP1/VER.A, Japan) */
-	DRIVER( myangel3 )	/* 1998.03 Kosodate Quiz My Angel 3 (KQT1/VER.A, Japan) */
-	DRIVER( ptblnk2a )	/* 1999.?? Point Blank 2 (GNB3/VER.A) */
-						/* 1999.02 Gunbaarl (GNB1, Japan) */
+	DRIVER( tekken )	/* Tekken (TE4/VER.C) */
+	DRIVER( tekkena )	/* Tekken (TE2/VER.C) */
+	DRIVER( tekkenb )	/* Tekken (TE2/VER.B) */
+	DRIVER( tekkenc )	/* Tekken (TE1/VER.B) */
+	DRIVER( tekken2 )	/* Tekken 2 Ver.B (TES3/VER.B) */
+	DRIVER( tekken2a )	/* Tekken 2 Ver.B (TES2/VER.B) */
+	DRIVER( tekken2b )	/* Tekken 2 (TES2/VER.A) */
+	DRIVER( souledge )	/* Soul Edge Ver. II (SO4/VER.C) */
+	DRIVER( souledga )	/* Soul Edge Ver. II (SO3/VER.C) */
+	DRIVER( souledgb )	/* Soul Edge (SO3/VER.A) */
+	DRIVER( souledgc )	/* Soul Edge (SO1/VER.A) */
+	DRIVER( dunkmnia )	/* Dunk Mania (DM1/VER.C) */
+	DRIVER( dunkmnic )	/* Dunk Mania (DM1/VER.C) */
+	DRIVER( xevi3dg )	/* Xevious 3D/G (XV31/VER.A) */
+	DRIVER( primglex )	/* Prime Goal EX (PG1/VER.A) */
+	DRIVER( danceyes )	/* Dancing Eyes (DC1/VER.A) */
+	DRIVER( pocketrc )	/* Pocket Racer (PKR1/VER.B) */
+	DRIVER( starswep )	/* Star Sweep (STP1/VER.A) */
+	DRIVER( myangel3 )	/* Kosodate Quiz My Angel 3 (KQT1/VER.A) */
+	DRIVER( ptblnk2a )	/* Point Blank 2 (GNB3/VER.A) */
 
 	/* Namco System 12 */
-	DRIVER( tekken3 )	/* 1997.03 Tekken 3 (TET1/VER.E1, Japan) */
-	DRIVER( tekken3a )	/* 1997.?? Tekken 3 (TET2/VER.B) */
-	DRIVER( tekken3b )	/* 1997.?? Tekken 3 (TET3/VER.A) */
-	DRIVER( tekken3c )	/* 1997.?? Tekken 3 (TET2/VER.A) */
-	DRIVER( lbgrande )	/* 1997.?? Libero Grande (LG2/VER.A) */
-						/* 1997.12 Libero Grande (LG1, Japan) */
-	DRIVER( toukon3 )	/* 1997.12 Shin Nihon Pro Wrestling Toukon Retsuden 3 Arcade Edition (TR1/VER.A, Japan) */
-	DRIVER( ehrgeiz )	/* 1998.?? Ehrgeiz (EG3/VER.A) */
-	DRIVER( ehrgeiza )	/* 1998.?? Ehrgeiz (EG2/VER.A) */
-	DRIVER( ehrgeizj )	/* 1998.05 Ehrgeiz (EG1, Japan) */
-	DRIVER( sws98 )		/* 1998.06 Super World Stadium '98 (SS81/VER.A, Japan) */
-	DRIVER( soulclbr )	/* 1998.?? Soul Calibur (SOC14/VER.C) */
-	DRIVER( soulclbrj )	/* 1998.07 Soul Calibur (SOC11/VER.C, Japan) */
-	DRIVER( soulclbrb )	/* 1998.?? Soul Calibur (SOC13/VER.B) */
-	DRIVER( soulclbrjb )/* 1998.?? Soul Calibur (SOC11/VER.B, Japan) */
-	DRIVER( soulclbrja )/* 1998.?? Soul Calibur (SOC11/VER.A2, Japan) */
-						/* 1998.07 Techno Drive */
-	DRIVER( mdhorse )	/* 1998.11 Derby Quiz My Dream Horse (MDH1/VER.A2, Japan) */
-						/* 1998.12 Attack Pla Rail */
-	DRIVER( tenkomor )	/* 1998.?? Tenkomori Shooting (TKM2/VER.A1) */
-	DRIVER( tenkomorj )	/* 1998.12 Tenkomori Shooting (TKM1/VER.A1, Japan) */
-	DRIVER( pacapp )	/* 1998.12 Paca Paca Passion (PPP1/VER.A2, Japan) */
-	DRIVER( fgtlayer )	/* 1998.12 Fighting Layer (FTL0/VER.A, Japan) */
-						/* 1999.01 Bust A Move (Metro) */
-	DRIVER( ptblank2 )	/* 1999.?? Point Blank 2 (GNB5/VER.A) */
-	DRIVER( sws99 )		/* 1999.05 Super World Stadium '99 (SS91/VER.A3, Japan) */
-	DRIVER( ghlpanic )	/* 1999.?? Ghoul Panic (OB2/VER.A) */
-						/* 1999.07 Oh Bakyuun (OB1, Japan) */
-	DRIVER( pacapp2 )	/* 1999.07 Paca Paca Passion 2 (PKS1/VER.A, Japan) */
-						/* 1999.07 Bust A Move 2 (Metro) */
-	DRIVER( tektagt )	/* 1999.?? Tekken Tag Tournament (TEG3/VER.C1) */
-	DRIVER( tektagta )	/* 1999.?? Tekken Tag Tournament (TEG3/VER.B) */
-	DRIVER( tektagtb )	/* 1999.07 Tekken Tag Tournament (TEG1/VER.B, Japan) */
-	DRIVER( tektagtc )	/* 1999.07 Tekken Tag Tournament (TEG1/VER.A, Japan) */
-	DRIVER( mrdrillr )	/* 1999.11 Mr Driller (DRI1/VER.A2, Japan) */
-						/* 1999.12 UmJammer Lammy NOW! (Japan) */
-						/* 1999.12 Quest for Fame (Japan) */
-	DRIVER( pacappsp )	/* 1999.12 Paca Paca Passion Special (PSP1/VER.A, Japan) */
-	DRIVER( kaiunqz )	/* 1999.12 Kaiun Quiz (KW1/VER.A, Japan) */
-	DRIVER( aquarush )	/* 2000.02 Aqua Rush (AQ1/VER.A1, Japan) */
-	DRIVER( golgo13 )	/* 2000.03 Golgo 13 (GLG1/VER.A, Japan) */
-	DRIVER( sws2000 )	/* 2000.03 Super World Stadium 2000 (SS01/VER.A, Japan) */
-						/* 2000.06 Truck Kyousoukyoku (Metro) */
-						/* 2000.07 Kart Duel */
-						/* 2000.08 Teknowerk */
-	DRIVER( g13knd )	/* 2000.10 Golgo 13 Kiseki no Dandou (GLS1/VER.A, Japan) */
-	DRIVER( sws2001 )	/* 2001.04 Super World Stadium 2001 (SS11/VER.A, Japan) */
+	DRIVER( tekken3 )	/* Tekken 3 (TET1/VER.E1) */
+	DRIVER( tekken3a )	/* Tekken 3 (TET2/VER.B) */
+	DRIVER( tekken3b )	/* Tekken 3 (TET3/VER.A) */
+	DRIVER( tekken3c )	/* Tekken 3 (TET2/VER.A) */
+	DRIVER( lbgrande )	/* Libero Grande (LG2/VER.A) */
+	DRIVER( toukon3 )	/* Shin Nihon Pro Wrestling Toukon Retsuden 3 Arcade Edition (TR1/VER.A) */
+	DRIVER( soulclbr )	/* Soul Calibur (SOC14/VER.C) */
+	DRIVER( soulclba )	/* Soul Calibur (SOC11/VER.C) */
+	DRIVER( soulclbb )	/* Soul Calibur (SOC13/VER.B) */
+	DRIVER( soulclbc )	/* Soul Calibur (SOC11/VER.B) */
+	DRIVER( soulclbd )	/* Soul Calibur (SOC11/VER.A2) */
+	DRIVER( ehrgeiz )	/* Ehrgeiz (EG3/VER.A) */
+	DRIVER( ehrgeiza )	/* Ehrgeiz (EG2/VER.A) */
+	DRIVER( kaiunqz )	/* Kaiun Quiz (KW1/VER.A) */
+	DRIVER( mdhorse )	/* Derby Quiz My Dream Horse (MDH1/VER.A2) */
+	DRIVER( sws98 )		/* Super World Stadium '98 (SS81/VER.A) */
+	DRIVER( tenkomor )	/* Tenkomori Shooting (TKM2/VER.A1) */
+	DRIVER( tenkomoj )	/* Tenkomori Shooting (TKM1/VER.A1) */
+	DRIVER( fgtlayer )	/* Fighting Layer (FTL0/VER.A) */
+	DRIVER( pacapp )	/* Paca Paca Passion (PPP1/VER.A2) */
+	DRIVER( ptblank2 )	/* Point Blank 2 (GNB5/VER.A) */
+	DRIVER( sws99 )		/* Super World Stadium '99 (SS91/VER.A3) */
+	DRIVER( tektagt )	/* Tekken Tag Tournament (TEG3/VER.C1) */
+	DRIVER( tektagta )	/* Tekken Tag Tournament (TEG3/VER.B) */
+	DRIVER( tektagtb )	/* Tekken Tag Tournament (TEG1/VER.B) */
+	DRIVER( tektagtc )	/* Tekken Tag Tournament (TEG1/VER.A) */
+	DRIVER( ghlpanic )	/* Ghoul Panic (OB2/VER.A) */
+	DRIVER( pacapp2 )	/* Paca Paca Passion 2 (PKS1/VER.A) */
+	DRIVER( mrdrillr )	/* Mr Driller (DRI1/VER.A2) */
+	DRIVER( aquarush )	/* Aqua Rush (AQ1/VER.A1) */
+	DRIVER( pacappsp )	/* Paca Paca Passion Special (PSP1/VER.A) */
+	DRIVER( golgo13 )	/* Golgo 13 (GLG1/VER.A) */
+	DRIVER( g13knd )	/* Golgo 13 Kiseki no Dandou (GLS1/VER.A) */
+	DRIVER( sws2000 )	/* Super World Stadium 2000 (SS01/VER.A) */
+	DRIVER( sws2001 )	/* Super World Stadium 2001 (SS11/VER.A) */
 
 	/* Namco System 10 */
-	DRIVER( mrdrilr2 )	/* 2000.07 Mr Driller 2 (DR21 Ver.A) */
-	DRIVER( mrdrlr2a )      /* 2000.?? Mr Driller 2 (DR22 Ver.A) */
-						/* 2000.12 Gunbarina */
-						/* 2001.02 Photo Battole */
-						/* 2001.02 Taiko no Tatsujin */
-						/* 2001.03 Gahaha Ippatsudou */
-	DRIVER( mrdrilrg )	/* 2001.03 Mr. Driller G (DRG1 Ver.A) */
-						/* 2001.07 Golgo 13 Juusei no Requiem */
-						/* 2001.08 Taiko no Tatsujin 2 */
-						/* 2001.09 Gahaha Ippatsudou 2 */
-						/* 2001.11 Knock Down 2001 */
-	DRIVER( knpuzzle )	/* 2001.12 Kotoba no Puzzle Mojipittan (KPM1 Ver.A) */
-	DRIVER( gjspace )	/* 2001.12 Gekitoride-Jong Space (10011 Ver.A) */
-						/* 2002.03 Panicuru Panekuru */
-						/* 2002.03 Taiko no Tatsujin 3 */
-	DRIVER( startrgn )	/* 2002.07 Star Trigon (STT1 Ver.A) */
-						/* 2002.07 Tsukkomi Yousei Gips Nice Tsukkomi */
-	DRIVER( gamshara )	/* 2002.08 Gamshara (10021 Ver.A) */
-						/* 2002.10 Uchuu Daisakusen : Chocovader Contactee */
-						/* 2002.12 Taiko no Tatsujin 4 */
-						/* 2003.04 Seisyun Quiz Colorful High School */
-						/* 2003.10 Taiko no Tatsujin 5 */
-						/* 2004.07 Taiko no Tatsujin 6 */
+	DRIVER( mrdrilr2 )	/* Mr Driller 2 (DR21 Ver.A) */
+	DRIVER( gjspace )	/* Gekitoride-Jong Space (10011 Ver.A) */
+	DRIVER( mrdrilrg )	/* Mr. Driller G (DRG1 Ver.A) */
+	DRIVER( knpuzzle )	/* Kotoba no Puzzle Mojipittan (KPM1 Ver.A) */
+	DRIVER( startrgn )	/* Star Trigon (STT1 Ver.A) */
+	DRIVER( gamshara )	/* Gamshara (10021 Ver.A) */
 
 	/* Konami GQ */
 	DRIVER( cryptklr )	/* Crypt Killer (GQ420 UAA) */
@@ -3185,7 +2918,6 @@ V-V                           TP-027
 	DRIVER( ddrjb )		/* 1998 - Dance Dance Revolution (GC845 VER. JAB) */
 	DRIVER( ddra )		/* 1999 - Dance Dance Revolution (GN845 VER. AAA) */
 	DRIVER( fbait2bc )	/* 1998 - Fisherman's Bait 2 - A Bass Challenge (GE865 VER. UAB) */
-	DRIVER( bassang2 )	/* 1998 - Bass Angler 2 (GE865 VER. JAA) */
 	DRIVER( drmn )		/* 1999 - DrumMania (GQ881 VER. JAD) */
 	DRIVER( gtrfrks )	/* 1999 - Guitar Freaks (GQ886 VER. EAC) */
 	DRIVER( gtrfrksu )	/* 1999 - Guitar Freaks (GQ886 VER. UAC) */
@@ -3211,15 +2943,12 @@ V-V                           TP-027
 	DRIVER( ddrsbm )	/* 1999 - Dance Dance Revolution Solo Bass Mix (GQ894 VER. JAA) */
 	DRIVER( ddrs2k )	/* 1999 - Dance Dance Revolution Solo 2000 (GC905 VER. AAA) */
 	DRIVER( ddrs2kj )	/* 1999 - Dance Dance Revolution Solo 2000 (GC905 VER. JAA) */
-	DRIVER( hyperbbc )	/* 1999 - Hyper Bishi Bashi Champ (GX908 1999/08/24 VER. JAA) */
-	DRIVER( hyperbbck )	/* 1999 - Hyper Bishi Bashi Champ (GX908 1999/08/24 VER. KAA) */
 	DRIVER( dsfdct )	/* 1999 - Dancing Stage featuring Dreams Come True (GC910 VER. JCA) */
 	DRIVER( dsfdcta )	/* 1999 - Dancing Stage featuring Dreams Come True (GC910 VER. JAA) */
 	DRIVER( drmn2m )	/* 1999 - DrumMania 2nd Mix (GE912 VER. JAB) */
 	DRIVER( drmn2mpu )	/* 1999 - DrumMania 2nd Mix Session Power Up Kit (GE912 VER. JAB) */
 	DRIVER( dncfrks )	/* 2000 - Dance Freaks (G*874 VER. KAA) */
 	DRIVER( dmx )		/* 2000 - Dance Maniax (G*874 VER. JAA) */
-	DRIVER( dsem )		/* 2000 - Dancing Stage Euro Mix (G*936 VER. EAA) */
 	DRIVER( gtrfrk3m )	/* 2000 - Guitar Freaks 3rd Mix (GE949 VER. JAC) */
 	DRIVER( gtfrk3ma )	/* 2000 - Guitar Freaks 3rd Mix (GE949 VER. JAB) */
 	DRIVER( gtfrk3mb )	/* 2000 - Guitar Freaks 3rd Mix - security cassette versionup (949JAZ02) */
@@ -3232,7 +2961,6 @@ V-V                           TP-027
 	DRIVER( ddr4mj )	/* 2000 - Dance Dance Revolution 4th Mix (G*A33 VER. JAA) */
 	DRIVER( ddr4ms )	/* 2000 - Dance Dance Revolution Solo 4th Mix (G*A33 VER. ABA) */
 	DRIVER( ddr4msj )	/* 2000 - Dance Dance Revolution Solo 4th Mix (G*A33 VER. JBA) */
-	DRIVER( dsfdr )		/* 2000 - Dancing Stage Featuring Disney's Rave (GCA37JAA) */
 	DRIVER( ddrusa )	/* 2000 - Dance Dance Revolution USA (G*A44 VER. UAA) */
 	DRIVER( ddr4mp )	/* 2000 - Dance Dance Revolution 4th Mix Plus (G*A34 VER. JAA) */
 	DRIVER( ddr4mps )	/* 2000 - Dance Dance Revolution 4th Mix Plus Solo (G*A34 VER. JAA) */
@@ -3248,18 +2976,6 @@ V-V                           TP-027
 	DRIVER( ddrextrm )	/* 2002 - Dance Dance Revolution Extreme (G*C36 VER. JAA) */
 	DRIVER( gtfrk11m )	/* 2004 - Guitar Freaks 11th Mix (G*D39 VER. JAA) */
 
-	/* Konami Twinkle games */
-	DRIVER( gq863 )
-	DRIVER( bmiidx )
-	DRIVER( bmiidxc )
-	DRIVER( bmiidxca )
-	DRIVER( bmiidxc2 )
-	DRIVER( bmiidx3 )
-	DRIVER( bmiidx4 )
-	DRIVER( bmiidx6 )
-	DRIVER( bmiidx7 )
-	DRIVER( bmiidx8 )
-
 	/* Konami Viper games */
 	DRIVER( kviper )	/* 1999 */
 	DRIVER( ppp2nd )	/* 2001 */
@@ -3267,14 +2983,12 @@ V-V                           TP-027
 	DRIVER( code1d )	/* 2000 */
 	DRIVER( code1db )	/* 2000 */
 	DRIVER( gticlub2 )	/* 2001 */
-	DRIVER( gticlub2ea )/* 2001 */
 	DRIVER( jpark3 )	/* 2001 */
 	DRIVER( mocapglf )	/* 2001 */
 	DRIVER( mocapb )	/* 2001 */
 	DRIVER( mocapbj )	/* 2001 */
 	DRIVER( p911 )		/* 2001 */
 	DRIVER( p911uc )	/* 2001 */
-	DRIVER( p911kc )	/* 2001 */
 	DRIVER( p911e )		/* 2001 */
 	DRIVER( p911j )		/* 2001 */
 	DRIVER( p9112 )		/* 2001 */
@@ -3283,12 +2997,11 @@ V-V                           TP-027
 	DRIVER( sogeki )	/* 2001 */
 	DRIVER( thrild2 )	/* 2001 */
 	DRIVER( thrild2a )	/* 2001 */
-	DRIVER( thrild2c )	/* 2001 */
 	DRIVER( tsurugi )	/* 2001 */
 	DRIVER( tsurugij )	/* 2001 */
 	DRIVER( wcombat )	/* 2002 */
-	DRIVER( wcombatk )	/* 2002 */
-	DRIVER( wcombatj )	/* 2002 */
+	DRIVER( wcombak )	/* 2002 */
+	DRIVER( wcombaj )	/* 2002 */
 	DRIVER( xtrial )	/* 2002 */
 	DRIVER( mfightc )	/* 2002 */
 	DRIVER( mfightcc )	/* 2002 */
@@ -3298,10 +3011,10 @@ V-V                           TP-027
 	DRIVER( 7toitsu )	/* (c) 1988 Yuga */
 	DRIVER( mgakuen2 )	/* (c) 1989 Face */
 	DRIVER( pkladies )	/* (c) 1989 Mitchell */
-	DRIVER( pkladiesl )	/* (c) 1989 Leprechaun */
-	DRIVER( pkladiesla )/* (c) 1989 Leprechaun */
+	DRIVER( pkladiel )	/* (c) 1989 Leprechaun */
+	DRIVER( pkladila )	/* (c) 1989 Leprechaun */
 	DRIVER( dokaben )	/*  3/1989 (c) 1989 Capcom (Japan) */
-						/*  8/1989 Dokaben 2 (baseball) */
+				/*  8/1989 Dokaben 2 (baseball) */
 	DRIVER( pang )		/* (c) 1989 Mitchell (World) */
 	DRIVER( pangb )		/* bootleg */
 	DRIVER( pangbold )	/* bootleg */
@@ -3317,7 +3030,7 @@ V-V                           TP-027
 	DRIVER( sbbros )	/* 01/10/1990 (c) 1990 Mitchell + Capcom (US) not listed on Capcom's site */
 	DRIVER( marukin )	/* 17/10/1990 (c) 1990 Yuga (Japan) */
 	DRIVER( qtono1 )	/* 25/12/1990 (QUIZ 3) (c) 1991 Capcom (Japan) */
-						/*  4/1991 Ashita Tenki ni Naare (golf) */
+				/*  4/1991 Ashita Tenki ni Naare (golf) */
 	DRIVER( qsangoku )	/* 07/06/1991 (QUIZ 4) (c) 1991 Capcom (Japan) */
 	DRIVER( block )		/* 10/09/1991 (c) 1991 Capcom (World) */
 	DRIVER( blockj )	/* 10/09/1991 (c) 1991 Capcom (Japan) */
@@ -3333,27 +3046,26 @@ V-V                           TP-027
 	DRIVER( clbowl )	/* (c) 1989 Incredible Technologies */
 	DRIVER( bowlrama )	/* (c) 1991 P & P Marketing */
 	DRIVER( wfortune )	/* (c) 1989 GameTek */
-	DRIVER( wfortunea )	/* (c) 1989 GameTek */
-	DRIVER( grmatch )	/* (c) 1989 GameTek */
+	DRIVER( wfortuna )	/* (c) 1989 GameTek */
 	DRIVER( stratab )	/* (c) 1990 Strata/Incredible Technologies */
 	DRIVER( stratab1 )	/* (c) 1990 Strata/Incredible Technologies */
 	DRIVER( sstrike )	/* (c) 1990 Strata/Incredible Technologies */
 	DRIVER( gtg )		/* (c) 1990 Strata/Incredible Technologies */
 	DRIVER( gtgt )		/* (c) 1990 Strata/Incredible Technologies */
 	DRIVER( hstennis )	/* (c) 1990 Strata/Incredible Technologies */
-	DRIVER( hstennis10 )/* (c) 1990 Strata/Incredible Technologies */
+	DRIVER( hstenn10 )	/* (c) 1990 Strata/Incredible Technologies */
 	DRIVER( slikshot )	/* (c) 1990 Grand Products/Incredible Technologies */
-	DRIVER( slikshot17 )/* (c) 1990 Grand Products/Incredible Technologies */
-	DRIVER( slikshot16 )/* (c) 1990 Grand Products/Incredible Technologies */
+	DRIVER( sliksh17 )	/* (c) 1990 Grand Products/Incredible Technologies */
+	DRIVER( sliksh16 )	/* (c) 1990 Grand Products/Incredible Technologies */
 	DRIVER( dynobop )	/* (c) 1990 Grand Products/Incredible Technologies */
 	DRIVER( arlingtn )	/* (c) 1991 Strata/Incredible Technologies */
 	DRIVER( peggle )	/* (c) 1991 Strata/Incredible Technologies */
 	DRIVER( pegglet )	/* (c) 1991 Strata/Incredible Technologies */
 	DRIVER( pokrdice )	/* (c) 1991 Strata/Incredible Technologies */
 	DRIVER( rimrockn )	/* (c) 1991 Strata/Incredible Technologies */
-	DRIVER( rimrockn20 )/* (c) 1991 Strata/Incredible Technologies */
-	DRIVER( rimrockn16 )/* (c) 1991 Strata/Incredible Technologies */
-	DRIVER( rimrockn12 )/* (c) 1991 Strata/Incredible Technologies */
+	DRIVER( rimrck20 )	/* (c) 1991 Strata/Incredible Technologies */
+	DRIVER( rimrck16 )	/* (c) 1991 Strata/Incredible Technologies */
+	DRIVER( rimrck12 )	/* (c) 1991 Strata/Incredible Technologies */
 	DRIVER( ninclown )	/* (c) 1991 Strata/Incredible Technologies */
 	DRIVER( gpgolf )	/* (c) 1992 Strata/Incredible Technologies */
 	DRIVER( gtg2 )		/* (c) 1992 Strata/Incredible Technologies */
@@ -3361,32 +3073,31 @@ V-V                           TP-027
 	DRIVER( gtg2j )		/* (c) 1991 Strata/Incredible Technologies */
 	DRIVER( neckneck )	/* (c) 1992 Bundra Games/Incredible Technologies */
 	DRIVER( timekill )	/* (c) 1992 Strata/Incredible Technologies */
-	DRIVER( timekill131 )	/* (c) 1992 Strata/Incredible Technologies */
+	DRIVER( timek131 )	/* (c) 1992 Strata/Incredible Technologies */
 	DRIVER( hardyard )	/* (c) 1993 Strata/Incredible Technologies */
-	DRIVER( hardyard10 )	/* (c) 1993 Strata/Incredible Technologies */
+	DRIVER( hardyd10 )	/* (c) 1993 Strata/Incredible Technologies */
 	DRIVER( bloodstm )	/* (c) 1994 Strata/Incredible Technologies */
-	DRIVER( bloodstm22 )	/* (c) 1994 Strata/Incredible Technologies */
-	DRIVER( bloodstm21 )	/* (c) 1994 Strata/Incredible Technologies */
-	DRIVER( bloodstm11 )	/* (c) 1994 Strata/Incredible Technologies */
+	DRIVER( bloods22 )	/* (c) 1994 Strata/Incredible Technologies */
+	DRIVER( bloods21 )	/* (c) 1994 Strata/Incredible Technologies */
+	DRIVER( bloods11 )	/* (c) 1994 Strata/Incredible Technologies */
 	DRIVER( pairs )		/* (c) 1994 Strata/Incredible Technologies */
 	DRIVER( pairsa )	/* (c) 1994 Strata/Incredible Technologies */
 	DRIVER( hotmemry )	/* (c) 1994 Tuning/Incredible Technologies */
 	DRIVER( drivedge )	/* (c) 1994 Strata/Incredible Technologies */
 	DRIVER( wcbowl )	/* (c) 1995 Incredible Technologies */
-	DRIVER( wcbowl165 )	/* (c) 1995 Incredible Technologies */
-	DRIVER( wcbowl161 )	/* (c) 1995 Incredible Technologies */
-	DRIVER( wcbowl16 )	/* (c) 1995 Incredible Technologies */
-	DRIVER( wcbowl140 )	/* (c) 1995 Incredible Technologies */
-	DRIVER( wcbowl15 )	/* (c) 1995 Incredible Technologies */
-	DRIVER( wcbowl13 )	/* (c) 1995 Incredible Technologies */
-	DRIVER( wcbowl12 )	/* (c) 1995 Incredible Technologies */
+	DRIVER( wcbwl165 )	/* (c) 1995 Incredible Technologies */
+	DRIVER( wcbwl161 )	/* (c) 1995 Incredible Technologies */
+	DRIVER( wcbwl140 )	/* (c) 1995 Incredible Technologies */
+	DRIVER( wcbwl15 )	/* (c) 1995 Incredible Technologies */
+	DRIVER( wcbwl13 )	/* (c) 1995 Incredible Technologies */
+	DRIVER( wcbwl12 )	/* (c) 1995 Incredible Technologies */
 	DRIVER( sftm )		/* (c) 1995 Capcom/Incredible Technologies */
 	DRIVER( sftm110 )	/* (c) 1995 Capcom/Incredible Technologies */
 	DRIVER( sftm111 )	/* (c) 1995 Capcom/Incredible Technologies */
 	DRIVER( sftmj )		/* (c) 1995 Capcom/Incredible Technologies */
 	DRIVER( shufshot )	/* (c) Strata/Incredible Technologies */
-	DRIVER( shufshot139 )	/* (c) Strata/Incredible Technologies */
-	DRIVER( shufshot137 )	/* (c) Strata/Incredible Technologies */
+	DRIVER( sshot139 )	/* (c) Strata/Incredible Technologies */
+	DRIVER( sshot137 )	/* (c) Strata/Incredible Technologies */
 	DRIVER( wcbowldx )	/* (c) 1999 Incredible Technologies */
 
 	DRIVER( gt3d )		/* (c) 1995 Incredible Technologies */
@@ -3420,8 +3131,8 @@ V-V                           TP-027
 	DRIVER( gt2kt500 )	/* (c) 2000 Incredible Technologies */
 	DRIVER( gtsuprem )	/* (c) 2000 Incredible Technologies */
 	DRIVER( gtclassc )	/* (c) 2001 Incredible Technologies */
-	DRIVER( gtclasscp )	/* (c) 2001 Incredible Technologies */
-	DRIVER( gtclasscs )	/* (c) 2001 Incredible Technologies */
+	DRIVER( gtclassp )	/* (c) 2001 Incredible Technologies */
+	DRIVER( gtcls100 )	/* (c) 2001 Incredible Technologies */
 
 	/* Leland games */
 	DRIVER( cerberus )	/* (c) 1985 Cinematronics */
@@ -3436,7 +3147,7 @@ V-V                           TP-027
 	DRIVER( strkzone )	/* (c) 1988 Leland */
 	DRIVER( redlin2p )	/* (c) 1987 Cinematronics + Tradewest license */
 	DRIVER( quarterb )	/* (c) 1987 Leland */
-	DRIVER( quarterba )	/* (c) 1987 Leland */
+	DRIVER( quartrba )	/* (c) 1987 Leland */
 	DRIVER( viper )		/* (c) 1988 Leland */
 	DRIVER( teamqb )	/* (c) 1988 Leland */
 	DRIVER( teamqb2 )	/* (c) 1988 Leland */
@@ -3446,7 +3157,6 @@ V-V                           TP-027
 	DRIVER( aafbb )		/* (c) 1989 Leland */
 	DRIVER( offroad )	/* (c) 1989 Leland */
 	DRIVER( offroadt )	/* (c) 1989 Leland */
-	DRIVER( offrdtp2 )	/* (c) 1989 Leland */
 	DRIVER( pigout )	/* (c) 1990 Leland */
 	DRIVER( pigouta )	/* (c) 1990 Leland */
 	DRIVER( ataxx )		/* (c) 1990 Leland */
@@ -3464,19 +3174,19 @@ V-V                           TP-027
 	DRIVER( hustle )	/* 16-21 [1977 Gremlin] */
 	DRIVER( blasto )	/* [1978 Gremlin] */
 	DRIVER( mineswpr )	/* [1977 Amutech] */
-	DRIVER( mineswpr4 )	/* [1977 Amutech] */
+	DRIVER( minesw4p )	/* [1977 Amutech] */
 
 	/* Gremlin/Sega "VIC dual game board" games */
 	/* the numbers listed are the range of ROM part numbers */
 	DRIVER( depthch )	/* 50-55 [1977 Gremlin?] */
-	DRIVER( depthcho )	/*   ?   [1977 Gremlin?] */
+	DRIVER( depthv1 )	/*   ?   [1977 Gremlin?] */
 	DRIVER( subhunt )	/*   ?   [1977 Taito] */
 	DRIVER( safari )	/* 57-66 [1977 Gremlin?] */
 	DRIVER( frogs )		/* 112-119 [1978 Gremlin?] */
 	DRIVER( sspaceat )	/* 155-162 (c) */
-	DRIVER( sspaceat2 )	/* 155-162 (c) 1979 Sega */
-	DRIVER( sspaceat3 )	/* 155-162 (c) 1979 Sega */
-	DRIVER( sspaceatc )	/* 139-146 (c) */
+	DRIVER( sspacat2 )	/* 155-162 (c) 1979 Sega */
+	DRIVER( sspacat3 )	/* 155-162 (c) 1979 Sega */
+	DRIVER( sspacatc )	/* 139-146 (c) */
 	DRIVER( sspacaho )	/* ? epr00001.bin - epr00008.bin */
 	DRIVER( headon )	/* 163-167/192-193 (c) Gremlin */
 	DRIVER( headonb )	/* 163-167/192-193 (c) Gremlin */
@@ -3484,21 +3194,21 @@ V-V                           TP-027
 	DRIVER( supcrash )	/* bootleg */
 	DRIVER( headon2 )	/* ???-??? (c) 1979 Sega */
 	DRIVER( car2 )		/* bootleg */
-						/* ???-??? Fortress */
-						/* ???-??? Gee Bee */
-						/* 255-270  Head On 2 / Deep Scan */
+				/* ???-??? Fortress */
+				/* ???-??? Gee Bee */
+				/* 255-270  Head On 2 / Deep Scan */
 	DRIVER( invho2 )	/* 271-286 (c) 1979 Sega */
 	DRIVER( nsub )		/* 268-275 (c) 1980 Sega */
 	DRIVER( samurai )	/* 289-302 + upgrades (c) 1980 Sega */
 	DRIVER( invinco )	/* 310-318 (c) 1979 Sega */
 	DRIVER( invds )		/* 367-382 (c) 1979 Sega */
 	DRIVER( tranqgun )	/* 413-428 (c) 1980 Sega */
-						/* 450-465  Tranquilizer Gun (different version?) */
-						/* ???-??? Car Hunt / Deep Scan */
+				/* 450-465  Tranquilizer Gun (different version?) */
+				/* ???-??? Car Hunt / Deep Scan */
 	DRIVER( spacetrk )	/* 630-645 (c) 1980 Sega */
-	DRIVER( spacetrkc )	/* (c) 1980 Sega */
+	DRIVER( sptrekct )	/* (c) 1980 Sega */
 	DRIVER( carnival )	/* 651-666 (c) 1980 Sega */
-	DRIVER( carnivalc )	/* 501-516 (c) 1980 Sega */
+	DRIVER( carnvckt )	/* 501-516 (c) 1980 Sega */
 	DRIVER( brdrline )	/* (c) 1980 Sega */
 	DRIVER( brdrlins )	/* Sidam bootleg */
 	DRIVER( brdrlinb )	/* Karateco bootleg */
@@ -3509,8 +3219,8 @@ V-V                           TP-027
 
 	/* Sega G-80 vector games */
 	DRIVER( spacfury )	/* (c) 1981 */
-	DRIVER( spacfurya )	/* no copyright notice */
-	DRIVER( spacfuryb )	/* no copyright notice */
+	DRIVER( spacfura )	/* no copyright notice */
+	DRIVER( spacfurb )	/* no copyright notice */
 	DRIVER( zektor )	/* (c) 1982 */
 	DRIVER( tacscan )	/* (c) 1982 */
 	DRIVER( elim2 )		/* (c) 1981 Gremlin */
@@ -3525,10 +3235,9 @@ V-V                           TP-027
 	DRIVER( astrob2 )	/* (c) 1981 */
 	DRIVER( astrob2a )	/* (c) 1981 */
 	DRIVER( astrob1 )	/* (c) 1981 */
-	DRIVER( astrode )	/* (c) 1981 */
 	DRIVER( 005 )		/* (c) 1981 */
 	DRIVER( monsterb )	/* (c) 1982 */
-	DRIVER( monsterb2 )	/* (c) 1982 */
+	DRIVER( monster2 )	/* (c) 1982 */
 	DRIVER( spaceod )	/* (c) 1981 */
 	DRIVER( spaceod2 )	/* (c) 1981 */
 	DRIVER( pignewt )	/* (c) 1983 */
@@ -3537,9 +3246,7 @@ V-V                           TP-027
 
 	/* Sega "Zaxxon hardware" games */
 	DRIVER( zaxxon )	/* (c) 1982 */
-	DRIVER( zaxxonj )	/* (c) 1982 */
 	DRIVER( zaxxon2 )	/* (c) 1982 */
-	DRIVER( zaxxon3 )	/* (c) 1982 */
 	DRIVER( zaxxonb )	/* bootleg */
 	DRIVER( szaxxon )	/* (c) 1982 */
 	DRIVER( futspy )	/* (c) 1984 */
@@ -3551,12 +3258,11 @@ V-V                           TP-027
 	/* Sega "LaserDisc hardware" games */
 	DRIVER( astron )	/* (c) 1983 */
 	DRIVER( astronp )	/* (c) 1983 */
-	DRIVER( galaxyr )	/* (c) 1983 */
-	DRIVER( galaxyrp )	/* (c) 1983 */
-	DRIVER( sblazerp )	/* (c) 1983 */
-	DRIVER( cobraseg )	/* (c) ???? */
+	DRIVER( galaxyr )   /* (c) 1983 */
+	DRIVER( galaxyrp )  /* (c) 1983 */
+	DRIVER( sblazerp )  /* (c) 1983 */
+	DRIVER( cobraseg )  /* (c) ???? */
 	DRIVER( gpworld )	/* (c) 1984 */
-	DRIVER( timetrv )	/* (c) 1991.10 Virtual Image Productions */
 
 	/* Sega SG1000 based games */
 	DRIVER( chboxing )	/* (c) 1984 */
@@ -3565,34 +3271,34 @@ V-V                           TP-027
 
 	/* Sega System 1 / System 2 games */
 	DRIVER( starjack )	/* 834-5191 (c) 1983 (S1) */
-	DRIVER( starjacks )	/* (c) 1983 Stern (S1) */
+	DRIVER( starjacs )	/* (c) 1983 Stern (S1) */
 	DRIVER( regulus )	/* 834-5328?(c) 1983 (S1) */
 	DRIVER( reguluso )	/* 834-5328?(c) 1983 (S1) */
 	DRIVER( regulusu )	/* 834-5328?(c) 1983 (S1) */
 	DRIVER( upndown )	/* (c) 1983 (S1) */
 	DRIVER( upndownu )	/* (c) 1983 (S1) */
 	DRIVER( mrviking )	/* 834-5383 (c) 1984 (S1) */
-	DRIVER( mrvikingj )	/* 834-5383 (c) 1984 (S1) */
+	DRIVER( mrvikngj )	/* 834-5383 (c) 1984 (S1) */
 	DRIVER( swat )		/* 834-5388 (c) 1984 Coreland / Sega (S1) */
 	DRIVER( flicky )	/* (c) 1984 (S1) */
-	DRIVER( flickys2 )	/* (c) 1984 (S1) */
+	DRIVER( flicks2 )	/* (c) 1984 (S1) */
 	DRIVER( flickyo )	/* (c) 1984 (S1) */
-	DRIVER( flickys1 )	/* (c) 1984 (S1) */
+	DRIVER( flicks1 )	/* (c) 1984 (S1) */
 	DRIVER( wmatch )	/* (c) 1984 (S1) */
 	DRIVER( bullfgt )	/* 834-5478 (c) 1984 Sega / Coreland (S1) */
 	DRIVER( thetogyu )	/* 834-5478 (c) 1984 Sega / Coreland (S1) */
 	DRIVER( spatter )	/* 834-5583 (c) 1984 (S1) */
 	DRIVER( ssanchan )	/* 834-5583 (c) 1984 (S1) */
 	DRIVER( pitfall2 )	/* 834-5627 [1985?] reprogrammed, (c) 1984 Activision (S1) */
-	DRIVER( pitfall2a )	/* 834-5627 [1985?] reprogrammed, (c) 1984 Activision (S1) */
-	DRIVER( pitfall2u )	/* 834-5627 [1985?] reprogrammed, (c) 1984 Activision (S1) */
+	DRIVER( pitfalla )	/* 834-5627 [1985?] reprogrammed, (c) 1984 Activision (S1) */
+	DRIVER( pitfallu )	/* 834-5627 [1985?] reprogrammed, (c) 1984 Activision (S1) */
 	DRIVER( seganinj )	/* 834-5677 (c) 1985 (S1) */
-	DRIVER( seganinju )	/* 834-5677 (c) 1985 (S1) */
+	DRIVER( seganinu )	/* 834-5677 (c) 1985 (S1) */
 	DRIVER( ninja )		/* 834-5677 (c) 1985 (S1) */
 	DRIVER( nprinces )	/* 834-5677 (c) 1985 (S1) */
-	DRIVER( nprinceso )	/* 834-5677 (c) 1985 (S1) */
-	DRIVER( nprincesu )	/* 834-5677 (c) 1985 (S1) */
-	DRIVER( nprincesb )	/* bootleg? (S1) */
+	DRIVER( nprincso )	/* 834-5677 (c) 1985 (S1) */
+	DRIVER( nprincsu )	/* 834-5677 (c) 1985 (S1) */
+	DRIVER( nprincsb )	/* bootleg? (S1) */
 	DRIVER( imsorry )	/* 834-5707 (c) 1985 Coreland / Sega (S1) */
 	DRIVER( imsorryj )	/* 834-5707 (c) 1985 Coreland / Sega (S1) */
 	DRIVER( teddybb )	/* 834-5712 (c) 1985 (S1) */
@@ -3602,10 +3308,11 @@ V-V                           TP-027
 	DRIVER( sscandal )	/* 834-5755 (c) 1985 Coreland / Sega (S1) */
 	DRIVER( myherok )	/* 834-5755 (c) 1985 Coreland / Sega (S1) */
 	DRIVER( shtngmst )	/* 834-5719/5720 (c) 1985 (S2) */
-	DRIVER( shtngmste )	/* 834-5719/5720 (c) 1985 (S2) */
-	DRIVER( choplift )	/* 834-5795 (c) 1985, (c) 1982 Dan Gorlin (S2) */
-	DRIVER( chopliftu )	/* 834-5795 (c) 1985, (c) 1982 Dan Gorlin (S2) */
-	DRIVER( chopliftbl )/* bootleg (S2) */
+	DRIVER( shtngms1 )	/* 834-5719/5720 (c) 1985 (S2) */
+ 	DRIVER( shtngmsa )	/* 834-5719/5720 (c) 1985 (S2) */
+	DRIVER( chplft )	/* 834-5795 (c) 1985, (c) 1982 Dan Gorlin (S2) */
+	DRIVER( chplftb )	/* 834-5795 (c) 1985, (c) 1982 Dan Gorlin (S2) */
+	DRIVER( chplftbl )	/* bootleg (S2) */
 	DRIVER( 4dwarrio )	/* 834-5918 (c) 1985 Coreland / Sega (S1) */
 	DRIVER( brain )		/* (c) 1986 Coreland / Sega (S2?) */
 	DRIVER( raflesia )	/* 834-5753 (c) 1985 Coreland / Sega (S1) */
@@ -3617,13 +3324,12 @@ V-V                           TP-027
 	DRIVER( wboy4 )		/* 834-5984 (c) 1986 + Escape license (S1) */
 	DRIVER( wboyu )		/* 834-5753 (? maybe a conversion) (c) 1986 + Escape license (S1) */
 	DRIVER( wbdeluxe )	/* (c) 1986 + Escape license (S1) */
-	DRIVER( wboysys2 )	/* 834-5984  (c) 1986 + Escape license (S1) */
+	DRIVER( wboysys2 )      /* 834-5984  (c) 1986 + Escape license (S1) */
 	DRIVER( gardia )	/* 834-6119 (S2?) */
 	DRIVER( gardiab )	/* bootleg */
-	DRIVER( nob )		/* (c) Data East */
-	DRIVER( nobb )		/* bootleg */
+	DRIVER( noboranb )	/* bootleg */
 	DRIVER( blockgal )	/* 834-6303 (S1) */
-	DRIVER( blockgalb )	/* bootleg */
+	DRIVER( blckgalb )	/* bootleg */
 	DRIVER( tokisens )	/* (c) 1987 (from a bootleg board) (S2) */
 	DRIVER( wbml )		/* bootleg (S2) */
 	DRIVER( wbmljo )	/* (c) 1987 Sega/Westone (S2) */
@@ -3632,11 +3338,12 @@ V-V                           TP-027
 	DRIVER( wbmlbg )	/* bootleg (Galaxy Electronics) */
 	DRIVER( dakkochn )	/* 836-6483? (S2) */
 	DRIVER( ufosensi )	/* 834-6659 (S2) */
-	DRIVER( ufosensib )	/* bootleg */
+	DRIVER( ufosensb )	/* bootleg */
 /*
 other System 1 / System 2 games:
 
 WarBall
+Sanrin Sanchan
 DokiDoki Penguin Land *not confirmed
 */
 
@@ -3659,24 +3366,12 @@ DokiDoki Penguin Land *not confirmed
 	DRIVER( zoom909 )	/* (c) 1982 Sega */
 	DRIVER( kopunch )	/* 834-0103 (c) 1981 Sega */
 	DRIVER( suprloco )	/* (c) 1982 Sega */
-	DRIVER( suprlocoa )	/* (c) 1982 Sega */
 	DRIVER( dotrikun )	/* cabinet test board */
-	DRIVER( dotrikun2 )	/* cabinet test board */
+	DRIVER( dotriku2 )	/* cabinet test board */
 	DRIVER( spcpostn )	/* (c) 1986 Sega / Nasco" */
 	DRIVER( angelkds )	/* 833-6599 (c) 1988 Sega / Nasco? */
 	DRIVER( calorie )	/* (c) 1986 Sega */
 	DRIVER( calorieb )	/* (c) 1986 Sega (but bootleg) */
-
-	/* Bingo-based games */
-	DRIVER( bingoc )	/* (c) 1989 Sega */
-	/* Bingo Fantasy  *//* (c) 19?? Sega */
-	/* Bingo Star     *//* (c) 19?? Sega */
-	/* Bingo Party    *//* (c) 1993 Sega */
-	/* BP Phoenix     *//* (c) 1998 Sega */
-	/* BP Special     *//* (c) 2000 Sega */
-	/* BP Multicards  *//* (c) 2002 Sega */
-	/* BP Splash      *//* (c) 2002 Sega */
-	/* Bingo Planet   *//* (c) 1997 Sega */
 
 	/* Enduro Racer / Space Harrier / Hang On */
 	DRIVER( enduror )	/* (c) 1985 (FD1089B, decrypted) */
@@ -3686,29 +3381,28 @@ DokiDoki Penguin Land *not confirmed
 	DRIVER( hangon )	/* (c) 1985 (Rev A)*/
 	DRIVER( hangon1 )	/* (c) 1985 */
 	DRIVER( sharrier )	/* (c) 1985 */
-	DRIVER( sharrier1 )	/* (c) 1985 */
-	DRIVER( shangonro )	/* (c) 1987 (FD1094, decrypted) */
-	DRIVER( shangonrb )	/* (c) 1992 (but bootleg, hangon hw?) */
+	DRIVER( sharrir1 )	/* (c) 1985 */
+	DRIVER( shangupb )	/* (c) 1992 (but bootleg, hangon hw?) */
 
 	/* Pre-16 */
-	DRIVER( aliensynjo )	/* (c) 1987 (FD1089A, decrypted) */
-	DRIVER( aliensyn2 )	/* (c) 1987 (FD1089A, decrypted) */
-	DRIVER( aliensyn5 )	/* (c) 1987 (FD1089B) */
+	DRIVER( aliensy1 )	/* (c) 1987 (FD1089A, decrypted) */
+	DRIVER( aliensy2 )	/* (c) 1987 (FD1089A, decrypted) */
+	DRIVER( aliensy5 )	/* (c) 1987 (FD1089B) */
 	DRIVER( bodyslam )	/* (c) 1986 (8751) */
 	DRIVER( dumpmtmt )	/* (c) 1986 (Japan) */
 	DRIVER( mjleague )	/* (c) 1985 */
 	DRIVER( quartet )	/* (c) 1986 (8751) */
-	DRIVER( quarteta )	/* (c) 1986 (8751) */
-	DRIVER( quartet2 )	/* (c) 1986 (8751) */
-	DRIVER( quartet2a )	/* (c) 1986 */
+	DRIVER( quartet1 )	/* (c) 1986 (8751) */
+	DRIVER( quart21 )	/* (c) 1986 (8751) */
+	DRIVER( quart2 )	/* (c) 1986 */
 
 	/* System16A */
-	DRIVER( aceattaca )	/* (c) 1988 (FD1094, decrypted) */
+	DRIVER( aceattaa )	/* (c) 1988 (FD1094, decrypted) */
 	DRIVER( afighter )	/* (c) 1986 (FD1089A, decrypted) */
 	DRIVER( alexkidd )	/* (c) 1986 (FD1089A, decrypted) */
-	DRIVER( alexkidd1 )	/* (c) 1986 */
+	DRIVER( alexkid1 )	/* (c) 1986 */
 	DRIVER( fantzone )	/* (c) 1986 */
-	DRIVER( fantzone1 )	/* (c) 1986 */
+	DRIVER( fantzon1 )	/* (c) 1986 */
 	DRIVER( sdi )		/* (c) 1987 (FD1089B, decrypted) */
 	DRIVER( shinobi )	/* (c) 1987 */
 	DRIVER( shinobi1 )	/* (c) 1987 (FD1094, decrypted) */
@@ -3716,29 +3410,27 @@ DokiDoki Penguin Land *not confirmed
 	DRIVER( sjryuko1 )	/* (c) 1988 White Board (FD1089B, decrypted) */
 	DRIVER( tetris )	/* (c) 1988 (FD1094, decrypted) S16A */
 	DRIVER( tetris3 )	/* (c) 1988 (FD1094, decrypted) S16A */
-	DRIVER( timescan1 )	/* (c) 1987 (FD1089B, decrypted) */
+	DRIVER( timesca1 )	/* (c) 1987 (FD1089B, decrypted) */
 	DRIVER( wb31 )		/* (c) 1988 Sega / Westone (FD1094, decrypted) */
-	DRIVER( wb35 )		/* (c) 1988 Sega / Westone (FD1089A, decrypted) */
-	DRIVER( passsht16a )/* (c) 1988 */
+	DRIVER( pshot16a )	/* (c) 1988 */
 
 	/* System 16B */
 	DRIVER( aceattac )	/* (c) 1988 (protected) */
 	DRIVER( aliensyn )	/* (c) 1987 */
-	DRIVER( aliensyn3 )	/* (c) 1987 (FD1089A, decrypted) */
-	DRIVER( aliensynj )	/* (c) 1987 (FD1089A, decrypted) */
+	DRIVER( aliensy3 )	/* (c) 1987 (FD1089A, decrypted) */
 	DRIVER( altbeast )	/* (c) 1988 (8751) */
-	DRIVER( altbeastj )	/* (c) 1988 (8751) */
-	DRIVER( altbeast5 )	/* (c) 1988 (8751) */
-	DRIVER( altbeast4 )	/* (c) 1988 (MC-8123B) */
-	DRIVER( altbeastj3 )	/* (c) 1988 (FD1094, decrypted) */
-	DRIVER( altbeast2 )	/* (c) 1988 (MC-8123B) */
-	DRIVER( altbeastj1 )	/* (c) 1988 (protected) */
+	DRIVER( altbeasj )	/* (c) 1988 (8751) */
+	DRIVER( altbeas5 )	/* (c) 1988 (8751) */
+	DRIVER( altbeas4 )	/* (c) 1988 (MC-8123B) */
+	DRIVER( altbeaj3 )	/* (c) 1988 (FD1094, decrypted) */
+	DRIVER( altbeas2 )	/* (c) 1988 (MC-8123B) */
+	DRIVER( altbeaj1 )	/* (c) 1988 (protected) */
 	DRIVER( aurail )	/* (c) 1990 Sega / Westone */
 	DRIVER( aurail1 )	/* (c) 1990 Sega / Westone (FD1089B, decrypted) */
 	DRIVER( aurailj )	/* (C) 1990 Sega / Westone (FD1089A, decrypted) */
 	DRIVER( bayroute )	/* (c) 1989 Sunsoft / Sega (FD1094, decrypted) */
-	DRIVER( bayroutej )	/* (c) 1989 Sunsoft / Sega (FD1094, decrypted) */
-	DRIVER( bayroute1 )	/* (c) 1989 Sunsoft / Sega */
+	DRIVER( bayroutj )	/* (c) 1989 Sunsoft / Sega (FD1094, decrypted) */
+	DRIVER( bayrout1 )	/* (c) 1989 Sunsoft / Sega */
 	DRIVER( bullet )	/* (c) 1987 (protected) */
 	DRIVER( cotton )	/* (c) 1990 (FD1094, decrypted) */
 	DRIVER( cottonu )	/* (c) 1990 (FD1094, decrypted) */
@@ -3753,11 +3445,11 @@ DokiDoki Penguin Land *not confirmed
 	DRIVER( fpoint )	/* (c) 1989 (Japan, FD1094, decrypted) */
 	DRIVER( fpoint1 )	/* (c) 1989 (Japan, FD1094, decrypted) */
 	DRIVER( goldnaxe )	/* (c) 1989 (8751) */
-	DRIVER( goldnaxeu )	/* (c) 1989 (protected) */
-	DRIVER( goldnaxej )	/* (c) 1989 (FD1094, decrypted) */
-	DRIVER( goldnaxe3 )	/* (c) 1989 (FD1094, decrypted) */
-	DRIVER( goldnaxe2 )	/* (c) 1989 (8751) */
-	DRIVER( goldnaxe1 )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( goldnaxu )	/* (c) 1989 (protected) */
+	DRIVER( goldnaxj )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( goldnax3 )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( goldnax2 )	/* (c) 1989 (8751) */
+	DRIVER( goldnax1 )	/* (c) 1989 (FD1094, decrypted) */
 	DRIVER( hwchamp )	/* (c) 1987 */
 	DRIVER( mvp )		/* (c) 1989 (FD1094, decrypted) */
 	DRIVER( mvpj )		/* (c) 1989 (FD1094, decrypted) */
@@ -3787,8 +3479,8 @@ DokiDoki Penguin Land *not confirmed
 	DRIVER( wb33 )		/* (c) 1988 Sega / Westone (FD1094, decrypted) */
 	DRIVER( wb32 )		/* (c) 1988 Sega / Westone (FD1094, decrypted) */
 	DRIVER( wrestwar )	/* (c) 1989 (8751) */
-	DRIVER( wrestwar2 )	/* (c) 1989 (FD1094, decrypted) */
-	DRIVER( wrestwar1 )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( wrestwa2 )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( wrestwa1 )	/* (c) 1989 (FD1094, decrypted) */
 
 	/* Philko Boards */
 	DRIVER( atomicp )	/* (c) 1990 Philko - korean clone board */
@@ -3796,52 +3488,47 @@ DokiDoki Penguin Land *not confirmed
 
 
 	/* S16 Bootlegs */
-	DRIVER( bayrouteb1 )/* (c) 1989 (protected) (bootleg) */
-	DRIVER( bayrouteb2 )/* (c) 1989 (protected) (bootleg) */
+	DRIVER( bayrtbl1 )	/* (c) 1989 (protected) (bootleg) */
+	DRIVER( bayrtbl2 )	/* (c) 1989 (protected) (bootleg) */
 	DRIVER( dduxbl )	/* (c) 1989 (Datsu bootleg) */
 	DRIVER( eswatbl )	/* BOOTLEG */
 	DRIVER( fpointbl )	/* (c) 1989 (Datsu bootleg) */
 	DRIVER( fpointbj )	/* (c) 1989 (Datsu bootleg, Japan) */
-	DRIVER( goldnaxeb1 )/* BOOTLEG  */
-	DRIVER( goldnaxeb2 )/* BOOTLEG  */
+	DRIVER( goldnabl )	/* BOOTLEG  */
+	DRIVER( goldnab2 )	/* BOOTLEG  */
 	DRIVER( passht4b )	/* bootleg */
 	DRIVER( passshtb )	/* bootleg */
 	DRIVER( shinoblb )	/* (c) 1987 (but bootleg) */
 	DRIVER( shinobld )	/* (c) 1987 (but bootleg) */
 	DRIVER( tetrisbl )	/* (c) 1988 (but bootleg) */
-	DRIVER( beautyb )	/* (c) 1991 AMT */
-	DRIVER( iqpipe )	/* (c) 1991 AMT */
 	DRIVER( tturfbl )	/* (c) 1989 (Datsu bootleg) */
 	DRIVER( wb3bbl )	/* BOOTLEG */
 
 	/* System 18 */
-	DRIVER( shdancer )	/* 1989.05 Shadow Dancer (US) */
-	DRIVER( shdancerj )	/* 1989.11 Shadow Dancer (Japan) */
-	DRIVER( shdancer1 )	/* 1989.?? Shadow Dancer (World) */
-	DRIVER( bloxeed )	/* 1989.12 Bloxeed (Japan, FD1094, decrypted) */
-						/* 1990.04 Bloxeed (US) */
-	DRIVER( astormu )	/* 1990.04 Alien Storm (US, FD1094, decrypted) */
-	DRIVER( astormj )	/* 1990.05 Alien Storm (Japan, FD1094, decrypted) */
-	DRIVER( astorm )	/* 1990.?? Alien Storm (World, protected 2 Players) */
-	DRIVER( astorm3 )	/* 1990.?? Alien Storm (World, FD1094, decrypted) */
-	DRIVER( mwalku )	/* 1990.08 Micheal Jackson's Moonwalker (US, FD1094+8751, decrypted) */
-	DRIVER( mwalkj )	/* 1990.08 Micheal Jackson's Moonwalker (Japan, FD1094+8751, decrypted) */
-	DRIVER( mwalk )		/* 1990.?? Micheal Jackson's Moonwalker (World, FD1094+8751, decrypted) */
-	DRIVER( lghost )	/* 1990.?? Laser Ghost (World, FD1094, decrypted) */
-						/* 1990.12 Laser Ghost (Japan) */
-	DRIVER( lghostu )	/* 1991.01 Laser Ghost (US, FD1094, decrypted) */
-	DRIVER( cltchitr )	/* 1991.02 Clutch Hitter (US, FD1094, decrypted) */
-	DRIVER( cltchitrj )	/* 1991.05 Clutch Hitter (Japan, FD1094, decrypted) */
-	DRIVER( ddcrewj )	/* 1991.07 D.D.Crew (Japan, FD1094, decrypted) */
-	DRIVER( ddcrewu )	/* 1991.09 D.D.Crew (US, FD1094, decrypted) */
-	DRIVER( ddcrew )	/* 1991.?? D.D.Crew (World, FD1094, decrypted) */
-	DRIVER( ddcrew2 )	/* 1991.?? D.D.Crew (World, FD1094, decrypted) */
-	DRIVER( ddcrew1 )	/* 1991.?? D.D.Crew (World, FD1094, decrypted) */
-	DRIVER( wwallyj )	/* 1992.06 Wally wo Sagase! (Japan, FD1094, decrypted) */
-	DRIVER( wwallyja )	/* 1992.06 Wally wo Sagase! (Japan, FD1094, decrypted) */
-						/* 1992.10 Desert Breaker (Japan) */
-	DRIVER( desertbr )	/* 1993.?? Desert Breaker (World, FD1094, decrypted) */
+	DRIVER( astorm )	/* (c) 1990 (protected 2 Players) */
+	DRIVER( astorm3 )	/* (c) 1990 (FD1094, decrypted) */
+	DRIVER( astormu )	/* (c) 1990 (FD1094, decrypted) */
+	DRIVER( astormj )	/* (c) 1990 (FD1094, decrypted) */
+	DRIVER( bloxeed )	/* (c) 1990 (FD1094, decrypted) */
+	DRIVER( shdancer )	/* (c) 1989 */
+	DRIVER( shdancej )	/* (c) 1989 */
+	DRIVER( shdance1 )	/* (c) 1989 */
+	DRIVER( ddcrew )	/* (c) 1991 (FD1094, decrypted) */
+	DRIVER( ddcrewu )	/* (c) 1991 (FD1094, decrypted) */
+	DRIVER( ddcrew2 )	/* (c) 1991 (FD1094, decrypted) */
+	DRIVER( ddcrew1 )	/* (c) 1991 (FD1094, decrypted) */
+	DRIVER( ddcrewj )	/* (c) 1991 (FD1094, decrypted) */
+	DRIVER( cltchitr )	/* (c) 1991 (FD1094, decrypted) */
+	DRIVER( cltchtrj )	/* (c) 1991 (FD1094, decrypted) */
+	DRIVER( desertbr )	/* (c) 1993 (FD1094, decrypted) */
+	DRIVER( mwalk )		/* (c) 1990 (FD1094+8751, decrypted) */
+	DRIVER( mwalku )	/* (c) 1990 (FD1094+8751, decrypted) */
+	DRIVER( mwalkj )	/* (c) 1990 (FD1094+8751, decrypted) */
 	DRIVER( pontoon )
+	DRIVER( lghost )	/* (c) 1990 (FD1094, decrypted) */
+	DRIVER( lghostu )	/* (c) 1990 (FD1094, decrypted) */
+	DRIVER( wwallyj )	/* (c) 1992 (FD1094, decrypted) */
+	DRIVER( wwallyja )	/* (c) 1992 (FD1094, decrypted) */
 
 	/* System18 Bootlegs */
 	DRIVER( astormbl )	/* BOOTLEG */
@@ -3851,358 +3538,309 @@ DokiDoki Penguin Land *not confirmed
 
 
 	/* Outrun Hardware */
-						/* 1986.09 Outrun (Japan) */
-						/* 1986.11 Outrun (US) */
-						/* 1986.?? Outrun (World) */
-	DRIVER( outrun )	/* Revision B */
-	DRIVER( outrunra )	/* Revision A */
-	DRIVER( outruno )	/* First version */
-	DRIVER( outrundx )	/* Deluxe version */
-	DRIVER( outrunb )	/* 1986 (protected beta bootleg) */
-						/* 1987.04 Super Hang-On (Japan) */
-						/* 1987.06 Super Hang-On (US) */
-						/* 1987.?? Super Hang-On (World) */
-	DRIVER( shangon )	/* 1987 (protected) */
-	DRIVER( shangon3 )	/* 1987 (FD1089B, decrypted) */
-	DRIVER( shangon2 )	/* 1987 (FD1089B, decrypted) */
-	DRIVER( shangon1 )	/* 1987 (FD1089B, decrypted) */
-	DRIVER( shangonle )	/* 1991 */
-						/* 1989.02 Turbo Outrun (Japan) */
-						/* 1989.04 Turbo Outrun (US) */
-						/* 1989.?? Turbo Outrun (World) */
-	DRIVER( toutrun )	/* 1987 (FD1094, decrypted) */
-	DRIVER( toutrun2 )	/* 1987 (FD1094, decrypted) */
-	DRIVER( toutrun1 )	/* 1987 (protected) */
-	DRIVER( toutrunu )	/* 1987 (FD1094, decrypted) */
+	DRIVER( outrun )	/* (c) 1986 (bootleg)*/
+	DRIVER( outrun2 )	/* (c) 1986 (bootleg) */
+	DRIVER( outrun1 )	/* (c) 1986 Deluxe? */
+	DRIVER( outrunb )	/* (c) 1986 (protected beta bootleg) */
+	DRIVER( toutrun )	/* (c) 1987 (FD1094, decrypted) */
+	DRIVER( toutrun2 )	/* (c) 1987 (FD1094, decrypted) */
+	DRIVER( toutrun1 )	/* (c) 1987 (protected) */
+	DRIVER( shangon )	/* (c) 1987 (protected) */
+	DRIVER( shangon3 )	/* (c) 1987 (FD1089B, decrypted) */
+	DRIVER( shangon2 )	/* (c) 1987 (FD1089B, decrypted) */
+	DRIVER( shangon1 )	/* (c) 1987 (FD1089B, decrypted) */
+	DRIVER( shangnle )	/* (c) 1991 */
 
 	/* X Board */
-	DRIVER( aburner )	/* 1987.07 After Burner (Japan) */
-	DRIVER( aburner2 )	/* 1987.09 After Burner II (Japan) */
-	DRIVER( thndrbld1 )	/* 1987.12 Thunder Blade (Japan, deluxe/standard) */
-	DRIVER( thndrbld )	/* 1988.02 Thunder Blade (US?, upright, FD1094, decrypted) */
-						/* 1989.01 Last Survivor (Japan) */
-	DRIVER( smgpj )		/* 1989.06 Super Monaco GP (Japan, FD1094, decrypted) */
-	DRIVER( smgpja )	/* 1989.06 Super Monaco GP (Japan, FD1094, decrypted) */
-	DRIVER( smgp )		/* 1989.?? Super Monaco GP (World, FD1094, decrypted) */
-	DRIVER( smgp6 )		/* 1989.?? Super Monaco GP (World, FD1094, decrypted) */
-	DRIVER( smgp5 )		/* 1989.?? Super Monaco GP (World, FD1094, decrypted) */
-	DRIVER( smgpu )		/* 1989.08 Super Monaco GP (US, FD1094, decrypted) */
-	DRIVER( smgpu3 )	/* 1989.08 Super Monaco GP (US, FD1094, decrypted) */
-	DRIVER( smgpu2 )	/* 1989.08 Super Monaco GP (US, FD1094, decrypted) */
-	DRIVER( smgpu1 )	/* 1989.08 Super Monaco GP (US, FD1094, decrypted) */
-	DRIVER( loffirej )	/* 1989.12 Line of Fire (Japan, FD1094, decrypted) */
-	DRIVER( loffire )	/* 1989.?? Line of Fire (World, FD1094, decrypted) */
-	DRIVER( loffireu )	/* 1990.04 Line of Fire (US, FD1094, decrypted) */
-						/* 1990.03 Racing Hero (Japan) */
-	DRIVER( rachero )	/* 1990.?? Racing Hero (World, FD1094, decrypted) */
-	DRIVER( abcop )		/* 1990.?? A.B.Cop (World, FD1094, decrypted) */
-						/* 1991.01 A.B.Cop (Japan) */
-						/* 1990.10 GP Rider (Japan) */
-	DRIVER( gprider )	/* 1990.?? GP Rider (World, protected) */
-	DRIVER( gprider1 )	/* 1990.12 GP Rider (US, FD1094, decrypted) */
+	DRIVER( aburner )	/* (c) 1987 */
+	DRIVER( aburner2 )	/* (c) 1987 */
+	DRIVER( thndrbld )	/* (c) 1987 (FD1094, decrypted) */
+	DRIVER( thndrbd1 )	/* (c) 1987 */
+	DRIVER( loffire )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( loffireu )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( loffirej )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( rachero )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( abcop )		/* (c) 1990 (FD1094, decrypted) */
+
+	DRIVER( gprider )	/* (c) 1990 (protected) */
+	DRIVER( gprider1 )	/* (c) 1990 (FD1094, decrypted) */
+	DRIVER( smgp )		/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( smgp6 )		/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( smgp5 )		/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( smgpu )		/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( smgpu3 )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( smgpu2 )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( smgpu1 )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( smgpj )		/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( smgpja )	/* (c) 1989 (FD1094, decrypted) */
 
 	/* Y-Board */
-						/* 1988.05 Gaalxy Force (Japan) */
-						/* 1988.08 Galaxy Force (US) */
-	DRIVER( gforce2j )	/* 1988.07 Galaxy Force II (Japan) */
-	DRIVER( gforce2 )	/* 1988.?? Galaxy Force II (World) */
-						/* 1988.12 Galaxy Force II (US) */
-						/* 1988.08 Power Drift (US) */
-	DRIVER( pdriftj )	/* 1988.09 Power Drift (Japan) */
-	DRIVER( pdrift )	/* 1988.?? Power Drift (World) */
-	DRIVER( pdrifta )
-	DRIVER( pdrifte )
-	DRIVER( gloc )		/* 1990.04 G-LOC Air Battle (US) */
-						/* 1990.05 G-LOC Air Battle (Japan) */
-	DRIVER( glocr360 )	/* 1990.?? G-LOC (R360, World?) */
-	DRIVER( strkfgtr )	/* 1991.06 Strike Fighter (Japan) */
-	DRIVER( rchase )	/* 1991.09 Rail Chase (Japan) */
-						/* 1991.09 Rail Chase (US) */
+	DRIVER( gforce2 )	/* (c) 1988 */
+	DRIVER( gforce2j )	/* (c) 1988 */
+	DRIVER( gloc )		/* (c) 1990 */
+	DRIVER( glocr360 )	/* (c) 1990 */
+	DRIVER( strkfgtr )	/* (c) 1991 */
+	DRIVER( pdrift )	/* (c) 1988 */
+	DRIVER( pdrifta )	/* (c) 1988 */
+	DRIVER( pdrifte )	/* (c) 1988 */
+	DRIVER( pdriftj )	/* (c) 1988 */
+	DRIVER( rchase )	/* (c) 1991 */
 
-	/* Sega System 24 games */
+/*
+Sega System 24 game list
+Apr.1988 Hot Rod
+Oct.1988 Scramble Spirits
+Nov.1988 Gain Ground
+Apr.1989 Crack Down
+Aug.1989 Jumbo Ozaki Super Masters
+Jun.1990 Bonanza Bros.
+Dec.1990 Rough Racer
+Feb.1991 Quiz Syukudai wo Wasuremashita
+Jul.1991 Dynamic C.C.
+Dec.1991 Quiz Rouka ni Tattenasai
+Dec.1992 Tokorosan no MahMahjan
+May.1993 Quiz Mekurumeku Story
+May.1994 Tokorosan no MahMahjan 2
+Sep.1994 Quiz Ghost Hunter
+*/
 	/* disk based */
-	DRIVER( hotrodj )	/* 1988.03 Hot Rod (Japan) */
-	DRIVER( hotrod )	/* 1988.?? Hot Rod (World) */
-	DRIVER( hotroda )
-						/* 1988.07 Hot Rod (US) */
-	DRIVER( sspiritj ) 	/* 1988.10 Scramble Spirits (Japan) */
-	DRIVER( sspirits ) 	/* 1988.?? Scramble Spirits (World) */
-	DRIVER( sspirtfc )	/* 1988.?? Scramble Spirits (protected) */
-						/* 1988.11 Scramble Spirits (US) */
-	DRIVER( ggroundj )	/* 1988.11 Gain Ground (Japan, FD1094, decrypted) */
-	DRIVER( gground )	/* 1989.?? Gain Ground (World, FD1094, decrypted) */
-						/* 1989.03 Gain Ground (US) */
-	DRIVER( crkdownj )	/* 1989.03 Crack Down (Japan, FD1094, decrypted) */
-	DRIVER( crkdown )	/* 1989.?? Crack Down (World, FD1094, decrypted) */
-	DRIVER( crkdownu )	/* 1989.06 Crack Down (US, FD1094, decrypted) */
-	DRIVER( sgmastj )	/* 1989.06 Jumbo Ozaki Super Masters (Japan, FD1094, decrypted) */
-	DRIVER( sgmast )	/* 1989.?? Super Masters Golf (World, protected) */
-	DRIVER( sgmastc )	/* 1989.?? Jumbo Ozaki Super Masters Golf (World, FD1094, decrypted) */
-						/* 1989.09 Super Masters Golf (US) */
-	DRIVER( roughrac )	/* 1990.03 Rough Racer (Japan, FD1094, decrypted) */
-	DRIVER( bnzabrosj )	/* 1990.06 Bonanza Bros. (Japan) */
-	DRIVER( bnzabros )	/* 1990.08 Bonanza Bros. (US) */
-	DRIVER( qsww )		/* 1991.02 Quiz Syukudai wo Wasuremashita! (Japan) */
-	DRIVER( dcclubfd )	/* 1991.07 Dynamic Country Club (US) */
+	DRIVER( hotrod )	/* (c) 1988 */
+	DRIVER( hotroda )	/* (c) 1988 */
+	DRIVER( hotrodj )	/* (c) 1988 */
+	DRIVER( sspirits ) 	/* (c) 1988 */
+	DRIVER( sspiritj ) 	/* (c) 1988 */
+	DRIVER( sspirtfc )	/* (c) 1988 (protected) */
+	DRIVER( gground )	/* (c) 1988 (FD1094, decrypted) */
+	DRIVER( ggroundj )	/* (c) 1988 (FD1094, decrypted) */
+	DRIVER( crkdown )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( crkdownu )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( crkdownj )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( sgmast )	/* (c) 1989 (protected) */
+	DRIVER( sgmastc )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( sgmastj )	/* (c) 1989 (FD1094, decrypted) */
+	DRIVER( roughrac )	/* (c) 1990 (FD1094, decrypted) */
+	DRIVER( bnzabros )	/* (c) 1990 */
+	DRIVER( bnzabrsj )	/* (c) 1990 */
+	DRIVER( qsww )		/* (c) 1991 */
+	DRIVER( dcclubfd )	/* (c) 1991 */
 
 	/* ROM based */
-	DRIVER( dcclubj )	/* 1991.06 Dynamic Country Club (Japan) */
-	DRIVER( dcclub )	/* 1991.?? Dynamic Country Club (World) */
-	DRIVER( qrouka )	/* 1991.12 Quiz Rouka ni Tattenasai! (Japan) */
-	DRIVER( mahmajn )	/* 1992.12 Tokorosan no Mahmahjong (Japan) */
-	DRIVER( quizmeku )	/* 1993.05 Quiz Mekurumeku Story (Japan) */
-	DRIVER( mahmajn2 )	/* 1994.05 Tokorosan no Mahmahjong 2 (Japan) */
-	DRIVER( qgh )		/* 1994.09 Quiz Ghost Hunter */
+	DRIVER( dcclub )	/* (c) 1991 */
+	DRIVER( dcclubj )	/* (c) 1991 */
+	DRIVER( mahmajn )	/* (c) 1992 */
+	DRIVER( qgh )		/* (c) 1994 */
+	DRIVER( quizmeku )	/* (c) 1994 */
+	DRIVER( qrouka )	/* (c) 1994 */
+	DRIVER( mahmajn2 )	/* (c) 1994 */
 
 	/* Sega System 32 games */
-	DRIVER( radm )		/* 1991.?? Rad Mobile (World) */
-	DRIVER( radmu )		/* 1991.03 Rad Mobile (US) */
-						/* 1991.02 Rad Mobile (Japan) */
-	DRIVER( radr )		/* 1991.?? Rad Rally (World) */
-	DRIVER( radru )		/* 1991.09 Rad Rally (US) */
-						/* 1991.07 Rad Rally (Japan) */
-	DRIVER( spidman )	/* 1991.?? Spiderman (World) */
-	DRIVER( spidmanu )	/* 1991.09 Spiderman (US) */
-						/* 1991.09 Spiderman (Japan) */
-	DRIVER( f1en )		/* 1991.?? F-1 Exhaust Note (World) */
-						/* 1992.01 F-1 Exhaust Note (US) */
-						/* 1991.11 F-1 Exhaust Note (Japan) */
-	DRIVER( arabfgt )	/* 1992.?? Arabian Fight (World) */
-	DRIVER( arabfgtu )	/* 1992.03 Arabian Fight (US) */
-	DRIVER( arabfgtj )	/* 1992.03 Arabian Fight (Japan) */
-	DRIVER( arescue )	/* 1992.03 Air Rescur (US) */
-						/* 1992.04 Air Rescue (Japan) */
-	DRIVER( ga2 )		/* 1992.?? Golden Axe II (World) */
-	DRIVER( ga2u )		/* 1992.09 Golden Axe II (US) */
-	DRIVER( ga2j )		/* 1992.10 Golden Axe Death Adder no Fukusyuu (Japan) */
-	DRIVER( holo )		/* 1992.?? Hologram Holosseum (US) */
-						/* 1992.11 Hologram Holosseum (Japan) */
-	DRIVER( darkedge )	/* 1993.?? Dark Edge (World) */
-						/* 1993.?? Dark Edge (US) */
-	DRIVER( darkedgej )	/* 1993.03 Dark Edge (Japan) */
-	DRIVER( brival )	/* 1993.?? Burning Rival (World) */
-	DRIVER( brivalj )	/* 1993.08 Burning Rival (Japan) */
-	DRIVER( f1lap )		/* 1993.?? F-1 Super Lap (World) */
-						/* 1993.09 F-1 Super Lap (Japan) */
-	DRIVER( alien3 )	/* 1993.?? Aliens 3 (World) */
-	DRIVER( alien3u )	/* 1993.11 Aliens 3 (US) */
-						/* 1993.09 Aliens 3 the Gun (Japan) */
-	DRIVER( sonic )		/* 1993.09 Sonic the Hedgehog (Japan) */
-	DRIVER( sonicp )	/* 1993.?? Sonic the Hedgehog (proto, Japan) */
-	DRIVER( kokoroj2 )	/* 1993.12 Soreike! Kokoroji 2 (Japan) */
-	DRIVER( jpark )		/* 1994.?? Jurassic Park (World)  */
-						/* 1994.?? Jurassic Park (US) */
-						/* 1994.02 Jurassic Park (Japan) */
-	DRIVER( dbzvrvs )	/* 1994.03 Dragon Ball Z V.R.V.S. (Japan) */
-	DRIVER( jleague )	/* 1994.07 The J League 1994 (Japan) */
-	DRIVER( svf )		/* 1994.?? Super Visual Football */
-	DRIVER( svs )		/* 1994.?? Super Visual Soccer */
-	DRIVER( slipstrm )	/* 1995.?? Slip Stream (Capcom) */
-	DRIVER( slipstrmh )
+	DRIVER( holo )		/* (c) 1992 (US) */
+	DRIVER( svf )		/* (c) 1994 */
+	DRIVER( svs )		/* (c) 1994 */
+	DRIVER( jleague )	/* (c) 1994 (Japan) */
+	DRIVER( brival )	/* (c) 1992 (World) */
+	DRIVER( brivalj )	/* (c) 1992 (Japan) */
+	DRIVER( radm )		/* (c) 1991 (World) */
+	DRIVER( radmu )		/* (c) 1991 (US) */
+	DRIVER( radr )		/* (c) 1991 (World) */
+	DRIVER( radru )		/* (c) 1991 (US) */
+	DRIVER( f1en )		/* (c) 1991 */
+	DRIVER( alien3 )	/* (c) 1993 */
+	DRIVER( alien3u )	/* (c) 1993 */
+	DRIVER( sonic )		/* (c) 1992 (Japan) */
+	DRIVER( sonicp )	/* (c) 1992 (Japan) */
+	DRIVER( jpark )		/* (c) 1994 */
+	DRIVER( kokoroj2 )	/* (c) 1994 */
+	DRIVER( ga2 )		/* (c) 1992 (World) */
+	DRIVER( ga2u )		/* (c) 1992 (US) */
+	DRIVER( ga2j )		/* (c) 1992 (Japan) */
+	DRIVER( spidman )	/* (c) 1991 (World) */
+	DRIVER( spidmanu )	/* (c) 1991 (US) */
+	DRIVER( arabfgt )	/* (c) 1991 */
+	DRIVER( arabfgtu )	/* (c) 1991 (US) */
+	DRIVER( arabfgtj )	/* (c) 1991 (Japan) */
+	DRIVER( arescue )	/* (c) 1992 */
+	DRIVER( f1lap )		/* (c) 1993 */
+	DRIVER( dbzvrvs )	/* (c) 1994 Sega/Banpresto */
+	DRIVER( darkedge )	/* (c) 1992 */
+	DRIVER( darkedgj )	/* (c) 1992 (Japan) */
+	DRIVER( slipstrm )	/* (c) 1995 Capcom */
+	DRIVER( slipstrh )	/* (c) 1995 Capcom */
 
 	/* Sega Multi System 32 games */
-						/* 1993.05 Outrunners (Japan) */
-	DRIVER( orunners )	/* 1993.?? Outrunners (World) */
-	DRIVER( orunnersu )	/* 1993.06 Outrunners (US) */
-	DRIVER( harddunkj )	/* 1994.04 Hard Dunk 3on3 (Japan) */
-	DRIVER( harddunk )	/* 1994.?? Hard Dunk 3on3 (World) */
-						/* 1993.03 Title Fight (Japan) */
-	DRIVER( titlef )	/* 1993.?? Title Fight (World) */
-	DRIVER( titlefu )	/* 1993.04 Title Fight (US) */
-						/* 1992.07 Stadium Cross (Japan) */
-	DRIVER( scross )	/* 1992.?? Stadium Cross (World) */
-	DRIVER( scrossu )	/* 1992.09 Stadium Cross (US) */
+	DRIVER( orunners )	/* (c) 1992 (World) */
+	DRIVER( orunneru )	/* (c) 1992 (US) */
+	DRIVER( harddunk )	/* (c) 1994 (World) */
+	DRIVER( harddunj )	/* (c) 1994 (Japan) */
+	DRIVER( titlef )	/* (c) 1992 (World) */
+	DRIVER( titlefu )	/* (c) 1992 (US) */
+	DRIVER( scross )	/* (c) 1992 (World) */
+	DRIVER( scrossu )	/* (c) 1992 (World) */
 
 	/* Model 1 Games */
-	DRIVER( vr )		/* 1992.08 Virtua Racing */
-	DRIVER( vf )		/* 1993.12 Virtua Fighter */
-	DRIVER( vformula )	/* 1993.?? Virtua Formula */
-	DRIVER( swa )		/* 1994.04 Star Wars Arcade */
-	DRIVER( wingwar )	/* 1994.06 Wing War */
-	DRIVER( wingwara )	/* 1994.09 Wing War (US) */
+	DRIVER( vf )		/* (c) 1993 */
+	DRIVER( vr )		/* (c) 1992 */
+	DRIVER( vformula )	/* (c) 1993 */
+	DRIVER( swa )		/* (c) 1993 */
+	DRIVER( wingwar )	/* (c) 1994 */
+	DRIVER( wingwara )	/* (c) 1994 (US) */
 
 	/* Sega H1 games */
-	DRIVER( coolridr )	/* 1995.04 Cool Riders */
+	DRIVER( coolridr )	/* (c) 1995 */
 
 	/* Sega ST-V games */
 	DRIVER( stvbios )
-						/* 1994.07 Sports Fishing */
-	DRIVER( gaxeduel )	/* 1995.02 Golden Axe the Duel */
-	DRIVER( suikoenb )	/* 1995.03 Suiko Enbu (Data East) */
-	DRIVER( bakubaku )	/* 1995.04 Bakubaku Animal */
-	DRIVER( vfremix )	/* 1995.06 Virtua Fighter Remix */
-	DRIVER( ejihon )	/* 1995.07 Ejihon Tantei Jimusyo */
-	DRIVER( finlarch )	/* 1995.07 Final Arch */
-	DRIVER( sfish2j )	/* 1995.08 Sports Fishing 2 (Japan) */
-	DRIVER( shanhigw )	/* 1995.08 Shanghai Banri no Choujou */
-	DRIVER( sandor )	/* 1995.11 Nido Aru Koto wa Sando-R */
-	DRIVER( kiwames )	/* 1995.11 Pro Mahjong Kiwame S (Athena) */
-	DRIVER( sfish2 )	/* 1995.11 Sports Fishing 2 (Export) */
-	DRIVER( critcrsh )	/* 1995.?? Critter Crusher */
-						/* 1995.12 Tatakott */
-	DRIVER( batmanfr )	/* 1996.02 Batman Forever (Acclaim) */
-	DRIVER( fhboxers )	/* 1996.02 Funky Head Boxers */
-	DRIVER( vfkids )	/* 1996.03 Virtua Fighter Kids */
-	DRIVER( pblbeach )	/* 1996.03 Pebble Beach the Great Shot (T&E Soft) */
-	DRIVER( introdon )	/* 1996.04 Karaoke Quiz Intro Dondon (Sunsoft / Success) */
-	DRIVER( smleague )	/* 1996.04 Super Major League */
-	DRIVER( decathlt )	/* 1996.05 Decathlete */
-	DRIVER( decathlto )
-	DRIVER( dnmtdeka )	/* 1996.07 Dynamite Deka */
-	DRIVER( mausuke )	/* 1996.07 Mausuke no Ojama the World (Data East) */
-	DRIVER( diehard )	/* 1996.08 Die Hard Arcade */
-	DRIVER( sokyugrt )	/* 1996.09 Soukyuu Gurentai (Raizing / 8ing) */
-	DRIVER( prikura )	/* 1996.10 Prikura Daisakusen (Atlus) */
-	DRIVER( magzun )	/* 1996.11 Magical Zunou Power */
-	DRIVER( puyosun )	/* 1996.12 Puyo Puyo SUN (Compile) */
-	DRIVER( colmns97 )	/* 1997.01 Columns 97 */
-	DRIVER( shienryu )	/* 1997.02 Shienryu (Warashi) */
-	DRIVER( vmahjong )	/* 1997.02 Virtual Mahjong (Micronet) */
-	DRIVER( groovef )	/* 1997.05 Groove on Fight (Atlus) */
-	DRIVER( nclubv3 )	/* 1997.07 Name Club Ver. 3 */
-	DRIVER( thunt )		/* 1997.09 Puzzle & Action Treasure Hunt (Sega (Deniam License)) */
-	DRIVER( thuntk )
-	DRIVER( winterht )	/* 1997.10 Winter Heat (Data East) */
-	DRIVER( cotton2 )	/* 1997.11 Cotton 2 (Success) */
-	DRIVER( hanagumi )	/* 1997.11 Sakura Taisen Hanagumi Taisen Columns */
-	DRIVER( findlove )	/* 1997.12 Find Love (Daiki / FCF) */
-	DRIVER( maruchan )	/* 1997.12 Maruchan de Goo!!! */
-	DRIVER( techbowl )	/* 1997.12 Technical Bowling */
-	DRIVER( znpwfv )	/* 1997.12 Zen Nippon Pro Wrestling featuring Virtua */
-	DRIVER( seabass )	/* 1998.02 Sea Bass Fishing (A wave Inc (Able License)) */
-	DRIVER( sasissu )	/* 1998.02 Taisen Tanto-R Sasissu!! */
-						/* 1998.03 Bass Master Challenge */
-	DRIVER( twcup98 )	/* 1998.04 Tecmo World Cup '98 (Tecmo) */
-	DRIVER( grdforce )	/* 1998.05 Guardian Force (Success) */
-	DRIVER( rsgun )		/* 1998.05 Radient Silver Gun (Treasure) */
-	DRIVER( astrass )	/* 1998.06 Astra Super Stars (Sunsoft) */
-	DRIVER( myfairld )	/* 1998.07 My Fair Lady (Micronet) */
-	DRIVER( othellos )	/* 1998.07 Othello Shiyouyo (Success) */
-	DRIVER( cottonbm )	/* 1998.09 Cotton Boomerang (Success) */
-	DRIVER( stress )	/* 1998.10 Stress Busters */
-	DRIVER( elandore )	/* 1998.11 Touryuu Densetsu Elandore (Sai-Mate) */
-	DRIVER( sss )		/* 1998.12 Steep Slope Sliders (Capcom / Cave / Victor) */
-	DRIVER( micrombc )	/* 1999.03 Microman Battle Charge */
-	DRIVER( sanjeon )	/* 1999.04 Sanjun Sujun (Sega / Deniam) */
-	DRIVER( danchih )	/* 1999.06 Danchi de Hanafuda Okusan Komeya Desuyo! (Altron (Tecmo License)) */
-	DRIVER( ffreveng )	/* 1999.09 Final Fight Revenge (Capcom) */
-	DRIVER( danchiq )	/* 2000.12 Danchi de Quiz Okusan Yontaku Desuyo! (Altron) */
+	DRIVER( astrass )	/* (c) 1998 Sunsoft */
+	DRIVER( bakubaku )	/* (c) 1996 */
+	DRIVER( colmns97 )	/* (c) 1996 */
+	DRIVER( cotton2 )	/* (c) 1997 Success */
+	DRIVER( cottonbm )	/* (c) 1998 Success */
+	DRIVER( decathlt )	/* (c) 1995 */
+	DRIVER( diehard )	/* (c) 1996 */
+	DRIVER( dnmtdeka )	/* (c) 1996 */
+	DRIVER( ejihon )	/* (c) 1995 */
+	DRIVER( elandore )	/* (c) 1998 Sai-Mate */
+	DRIVER( ffreveng )	/* (c) 1999 Capcom */
+	DRIVER( fhboxers )	/* (c) 1995 */
+	DRIVER( findlove )	/* (c) 1996 Daika / FCF */
+	DRIVER( finlarch )	/* (c) 1995 */
+	DRIVER( gaxeduel )	/* (c) 1994 */
+	DRIVER( grdforce )	/* (c) 1998 Success */
+	DRIVER( groovef )	/* (c) 1996 Atlus */
+	DRIVER( hanagumi )	/* (c) 1998 */
+	DRIVER( introdon )	/* (c) 1996 Sunsoft / Success */
+	DRIVER( kiwames )	/* (c) 1995 Athena */
+	DRIVER( maruchan )	/* (c) 1992 Sega / Toyosuisan */
+	DRIVER( myfairld )	/* (c) 1998 Micronet */
+	DRIVER( othellos )	/* (c) 1998 Success */
+	DRIVER( pblbeach )	/* (c) 1995 T&E Soft */
+	DRIVER( prikura )	/* (c) 1996 Atlus */
+	DRIVER( puyosun )	/* (c) 1996 Compile */
+	DRIVER( rsgun )		/* (c) 1998 Treasure */
+	DRIVER( sandor )	/* (c) 1995 */
+	DRIVER( sanjeon )	/* (c) 1999 Sega / Deniam */
+	DRIVER( thunt )		/* (c) 1995 Sega (Deniam License) */
+	DRIVER( thuntk )	/* (c) 1995 Sega (Deniam License) */
+	DRIVER( sasissu )	/* (c) 1992 */
+	DRIVER( seabass )	/* (c) 1998 A wave Inc (Able License) */
+	DRIVER( shanhigw )	/* (c) 1996 */
+	DRIVER( shienryu )	/* (c) 1997 Warashi */
+	DRIVER( smleague )	/* (c) 1995 */
+	DRIVER( sokyugrt )	/* (c) 1996 Raizing / 8ing */
+	DRIVER( sss )		/* (c) 1998 Capcom / Cave / Victor */
+	DRIVER( suikoenb )	/* (c) 1995 Data East */
+	DRIVER( twcup98 )	/* (c) 1998 Techmo */
+	DRIVER( stress )	/* (c) 1997 Sega */
+	DRIVER( vfkids )	/* (c) 1995 */
+	DRIVER( vfremix )	/* (c) 1996 */
+	DRIVER( vmahjong )	/* (c) 1997 Micronet */
+	DRIVER( winterht )	/* (c) 1997 */
+	DRIVER( znpwfv )	/* (c) 1997 */
+
+	DRIVER( danchih )	/* (c) 1999 Altron (Tecmo License) */
+	DRIVER( mausuke )	/* (c) 1995 Data East */
+	DRIVER( batmanfr )	/* (c) 1996 Acclaim */
+
+	DRIVER( critcrsh )	/* (c) 1995 Sega */
+
+	DRIVER( sfish2 )	/* (c) 1995 */
+	DRIVER( sfish2j )	/* (c) 1995 */
+	DRIVER( magzun )	/* (c) 1995 */
+	DRIVER( nclubv3 )
 
 	/* Sega Model 2 Games */
 
 	/* Model 2 (TGPs, Model 1 sound board) */
-	DRIVER( daytona )	/* 1994.03 Daytona USA */
-	DRIVER( daytona93 )
-	DRIVER( daytonas )
+	DRIVER( daytona )	/* 1993 */
+	DRIVER( daytonas )	/* 1993 */
 	DRIVER( daytonat )	/* 1993, hack */
 	DRIVER( daytonam )	/* 1993, hack */
-	DRIVER( desert )	/* 1994.07 Desert Tank */
-	DRIVER( vcop )		/* 1994.09 Virtua Cop */
+	DRIVER( desert )	/* 1994 */
+	DRIVER( vcop )		/* 1994 */
 
 	/* Model 2A-CRX (TGPs, SCSP sound board) */
-	DRIVER( vf2o )		/* 1994.11 Virtua Fighter 2 */
-	DRIVER( vf2a )		/* 1995.?? */
-	DRIVER( vf2b )		/* 1995.?? */
-	DRIVER( srallyc )	/* 1995.02 Sega Rally Championship */
-	DRIVER( vcop2 )		/* 1995.09 Virtua Cop 2 */
-	DRIVER( vf2 )		/* 1995.09 Virtua Fighter 2.1*/
-						/* 1995.10 Sky Target */
-	DRIVER( manxtt )	/* 1995.11 Manx T.T. */
-						/* 1996.08 Dynamite Baseball */
-	DRIVER( doaa )		/* 1996.11 Dead or Alive */
-						/* 1997.04 Dynamite Baseball '97 */
-	DRIVER( motoraid )	/* 1997.10 Motor Raid */
-	DRIVER( zeroguna )	/* 1997.12 Zero Gunner */
-	DRIVER( dyndeka2 )	/* 1998.05 Dynamite Deka 2 */
-	DRIVER( dynamcop )	/* 1998.09 Dynamic Cop */
-	DRIVER( pltkidsa )	/* 1999.03 Pilot Kids */
+	DRIVER( manxtt )	/* 1995 */
+	DRIVER( motoraid )	/* 1995 */
+	DRIVER( srallyc )	/* 1995 */
+	DRIVER( vf2 )		/* 1995 */
+	DRIVER( vf2b )		/* 1995 */
+	DRIVER( vf2o )		/* 1995 */
+	DRIVER( vcop2 )		/* 1995 */
+	DRIVER( dynamcop )	/* 1996 */
+	DRIVER( dyndeka2 )	/* 1996 */
+	DRIVER( doaa )		/* 1996 */
+	DRIVER( zeroguna )	/* 1997 */
+	DRIVER( pltkidsa )	/* 1998 */
 
 	/* Model 2B-CRX (SHARC, SCSP sound board) */
-	DRIVER( vstriker )	/* 1995.05 virtua Striker */
-	DRIVER( vstrikero )
-	DRIVER( rchase2 )	/* 1995.06 Rail Chase 2 (Arcade TV Game List - P.104, Left, 12 from top) */
-	DRIVER( indy500 )	/* 1995.07 Indy 500 */
-	DRIVER( indy500d )
-	DRIVER( skytargt )	/* 1995.10 Sky Target */
-	DRIVER( fvipers )	/* 1995.11 Fighting Vipers */
-	DRIVER( von )		/* 1996.01 Dennou Senki Virtual-On */
-	DRIVER( vonj )
-	DRIVER( gunblade )	/* 1996.04 Gunblade N.Y. */
-	DRIVER( schamp )	/* 1996.05 Sonic Championship */
-	DRIVER( sfight )	/* 1996.05 Sonic the Fighters */
-	DRIVER( lastbrnx )	/* 1996.06 Last Bronx */
-	DRIVER( lastbrnxj )
-	DRIVER( sgt24h )	/* 1996.07 Super GT 24h */
-	DRIVER( dynabb )	/* 1996.08 Dynamite Baseball */
-	DRIVER( doa )		/* 1996.11 Dead or Alive */
-						/* 1997.04 Dynamite Baseball '97 */
-	DRIVER( zerogun )	/* 1997.12 Zero Gunner */
-	DRIVER( zerogunj )
-	DRIVER( dyndeka2b )	/* 1998.05 Dynamite Deka 2 */
-	DRIVER( dynamcopb )	/* 1998.09 Dynamite Cop */
-	DRIVER( pltkids )	/* 1999.03 Pilot Kids */
+	DRIVER( vstriker )	/* 1994 */
+	DRIVER( vstrikro )	/* 1994 */
+	DRIVER( fvipers )	/* 1995 */
+	DRIVER( gunblade )	/* 1995 */
+	DRIVER( indy500 )	/* 1995 */
+	DRIVER( skytargt )	/* 1995 */
+	DRIVER( dynmcopb )	/* 1996 */
+	DRIVER( schamp )	/* 1996 */
+	DRIVER( lastbrnx )	/* 1996 */
+	DRIVER( lastbrnj )	/* 1996 */
+	DRIVER( doa )		/* 1996 */
+	DRIVER( sgt24h )	/* 1996 */
+	DRIVER( von )		/* 1996 */
+	DRIVER( vonusa )	/* 1996 */
+	DRIVER( dynabb )	/* 1996 */
+	DRIVER( dyndek2b )	/* 1996 */
+	DRIVER( zerogun )	/* 1997 */
+	DRIVER( zerogunj )	/* 1997 */
+	DRIVER( pltkids )	/* 1998 */
 
 	/* Model 2C-CRX (TGPx4, SCSP sound board) */
-	DRIVER( skisuprg )	/* 1996.12 Sega Ski Super G */
-	DRIVER( stcc )		/* 1996.09 Sega Touring Car Championship */
-	DRIVER( waverunr )	/* 1996.10 Wave Runner */
-	DRIVER( hotd )		/* 1997.03 The House of the Dead */
-	DRIVER( topskatr )	/* 1997.05 Top Skater */
-	DRIVER( topskatru )
-	DRIVER( overrev )	/* 1997.09 Overrev */
-	DRIVER( segawski )	/* 1997.09 Sega Water Ski */
-	DRIVER( dynamcopc )	/* 1998.09 Dynamite Cop */
-	DRIVER( bel )		/* 1998.12 Behind Enemy Lines */
+	DRIVER( skisuprg )	/* 1996 */
+	DRIVER( stcc )		/* 1996 */
+	DRIVER( hotd )		/* 1997 */
+	DRIVER( overrev )	/* 1997 */
+	DRIVER( topskatr )	/* 1997 */
+	DRIVER( bel )		/* 1998 */
 
 	/* Sega Model 3 Games */
 
 	/* Step 1.0 */
-	DRIVER( vf3 )		/* 1996.09 Virtua Fighter 3 */
-	DRIVER( vf3a )
-	DRIVER( vf3tb )		/* 1997.10 Virtua Fighter 3tb */
-	DRIVER( bass )		/* 1997.12 Get Bass */
-	DRIVER( getbass )
-						/* 1998.03 Get Bass Brast */
+	DRIVER( vf3 )		/* 1996 */
+	DRIVER( vf3tb )		/* 1996 */
+	DRIVER( bass )		/* 1997 */
+	DRIVER( getbass )	/* 1997 */
 
 	/* Step 1.5 */
-	DRIVER( scud )		/* 1996.12 Scud Race */
-	DRIVER( scudj )
-	DRIVER( scuda )
-	DRIVER( vs215 )		/* 1997.06 Virtua Striker 2 */
-	DRIVER( lostwsga )	/* 1997.07 Lost World Jurassic Park */
-	DRIVER( scudp )		/* 1997.09 Scud Race Plus */
-	DRIVER( lemans24 )	/* 1997.09 Le Mans 24 */
-	DRIVER( vs29815 )	/* 1998.05 Virtua Striker 2 ver.98 */
+	DRIVER( scud )		/* 1996 */
+	DRIVER( scuda )		/* 1996 */
+	DRIVER( scudp )		/* 1997 */
+	DRIVER( lostwsga )	/* 1997 */
+	DRIVER( vs215 )		/* 1997 */
+	DRIVER( lemans24 )	/* 1997 */
+	DRIVER( vs29815 )	/* 1998 */
 
 	/* Step 2.0 */
-	DRIVER( vs2 )		/* 1997.06 Virtua Striker 2 */
-	DRIVER( harley )	/* 1997.12 Harley Davidson & L.A.Riders */
-	DRIVER( skichamp )	/* 1998.01 Ski Champ */
-	DRIVER( srally2 )	/* 1998.02 Sega Rally 2 Championship */
-	DRIVER( srally2x )
-	DRIVER( von2 )		/* 1998.03 Dennou Senki Virtual-On Oratorio Tangram */
-	DRIVER( fvipers2 )	/* 1998.04 Fighting Vipers 2 */
-	DRIVER( vs298 )		/* 1998.05 Virtua Striker 2 ver.98*/
-	DRIVER( vs299 )		/* 1998.12 Virtual Striker 2 ver.99 */
-	DRIVER( vs2v991 )	/* 1999.?? Virtual Striker 2 ver.99.1 */
-	DRIVER( von254g )	/* 1999.05 Dennou Senki Virtual-On Oratorio Tangram ver.5.4 */
+	DRIVER( vs2 )		/* 1997 */
+	DRIVER( harley )	/* 1997 */
+	DRIVER( skichamp )	/* 1998 */
+	DRIVER( srally2 )	/* 1998 */
+	DRIVER( sraly2dx )	/* 1998 */
+	DRIVER( von2 )		/* 1998 */
+	DRIVER( von254g )	/* 1998 */
+	DRIVER( fvipers2 )	/* 1998 */
+	DRIVER( vs298 )		/* 1998 */
+	DRIVER( vs2v991 )	/* 1999 */
+	DRIVER( vs299 )		/* 1999 */
 
 	/* Step 2.1 */
-	DRIVER( daytona2 )	/* 1998.06 Daytona USA 2 */
-						/* 1998.09 Ocean Hunter */
-	DRIVER( spikeout )	/* 1998.09 Spikeout */
-	DRIVER( dirtdvls )	/* 1998.10 Dirt Devils */
-	DRIVER( dirtdvlsa )
-	DRIVER( swtrilgy )	/* 1998.11 Star Wars Trilogy Arcade */
-	DRIVER( swtrilgya )
-						/* 1998.11 Magical Torokko Adventure (Japan) */
-						/* 1998.12 L.A. Machine Guns */
-	DRIVER( dayto2pe )	/* 1998.12 Daytone USA 2 Power Edition */
-						/* 1998.12 Virtua Striker 2 ver.99 */
-	DRIVER( spikeofe )	/* 1999.01 Spikeout Final Edition */
-	DRIVER( magtruck )	/* 1999.03 Magical Truck Adventure (US) */
-	DRIVER( eca )		/* 1999.10 Kyukyuusya Emergency Call Ambulance */
-	DRIVER( ecax )
+	DRIVER( daytona2 )	/* 1998 */
+	DRIVER( dayto2pe )	/* 1998 */
+	DRIVER( dirtdvls )	/* 1998 */
+	DRIVER( dirtdvla )	/* 1998 */
+	DRIVER( swtrilgy )	/* 1998 */
+	DRIVER( swtrilga )	/* 1998 */
+	DRIVER( spikeout )	/* 1998 */
+	DRIVER( spikeofe )	/* 1998 */
+	DRIVER( eca )		/* 1999 */
 
 
 	/* Deniam games */
@@ -4258,7 +3896,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( ichirj )	/* (c) 1994 Sega */
 	DRIVER( ichirjbl )	/* bootleg */
 	DRIVER( stkclmns )	/* (c) 1994 Sega */
-	DRIVER( stkclmnsj )	/* (c) 1994 Sega */
+	DRIVER( stkclmnj )	/* (c) 1994 Sega */
 	DRIVER( puyopuy2 )	/* (c) 1994 Compile + Sega license */
 	DRIVER( potopoto )	/* (c) 1994 Sega */
 	DRIVER( zunkyou )	/* (c) 1994 Sega */
@@ -4283,17 +3921,17 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( mt_orun )	/* 06 */
 	DRIVER( mt_asyn )	/* 07 */
 	DRIVER( mt_shnbi )	/* 08 */
-						/* 09 */
+				/* 09 */
 	DRIVER( mt_aftrb )	/* 10 */
 	DRIVER( mt_tfor2 )	/* 11 */
-						/* 12 */
+				/* 12 */
 	DRIVER( mt_astro )	/* 13 */
-						/* 14 */
-						/* 15 */
-						/* 16 */
-						/* 17 */
-						/* 18 */
-	DRIVER( mt_gfoot )	/* 19 */
+				/* 14 */
+				/* 15 */
+				/* 16 */
+				/* 17 */
+				/* 18 */
+				/* 19 */
 	DRIVER( mt_lastb )	/* 20 */
 	DRIVER( mt_wcsoc )	/* 21 */
 	DRIVER( mt_tetri )	/* 22 */
@@ -4304,42 +3942,42 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( mt_mystd )	/* 27 */
 	DRIVER( mt_revsh )	/* 28 */
 	DRIVER( mt_parlg )	/* 29 */
-						/* 30 */
+				/* 30 */
 	DRIVER( mt_tgolf )	/* 31 */
 	DRIVER( mt_srbb )	/* 32 */
-						/* 33 */
-						/* 34 */
+				/* 33 */
+				/* 34 */
 	DRIVER( mt_tlbba )	/* 35 */
 	DRIVER( mt_cols )	/* 36 */
-						/* 37 */
+				/* 37 */
 	DRIVER( mt_eswat )	/* 38 */
 	DRIVER( mt_smgp )	/* 39 */
 	DRIVER( mt_mwalk )	/* 40 */
 	DRIVER( mt_crack )	/* 41 */
-						/* 42 */
-	DRIVER( mt_shado )	/* 43 */
+				/* 42 */
+				/* 43 */
 	DRIVER( mt_arrow )	/* 44 */
-						/* 45 */
-						/* 46 */
+				/* 45 */
+				/* 46 */
 	DRIVER( mt_astrm )	/* 47 */
 	DRIVER( mt_wwar )	/* 48 */
 	DRIVER( mt_bbros )	/* 49 */
-						/* 50 */
-	DRIVER( mt_srage )	/* 51 */
+				/* 50 */
+				/* 51 */
 	DRIVER( mt_sonic )	/* 52 */
 	DRIVER( mt_sonia )	/* ^^ */
 	DRIVER( mt_fshrk )	/* 53 */
-						/* 54 */
-						/* 55 */
-						/* 56 */
+				/* 54 */
+				/* 55 */
+				/* 56 */
 	DRIVER( mt_gaxe2 )	/* 57 */
 	DRIVER( mt_stf )	/* 58 */
 	DRIVER( mt_mlh )	/* 59 */
 	DRIVER( mt_kcham )	/* 60 */
-	DRIVER( mt_tout )	/* 61 */
+				/* 61 */
 	DRIVER( mt_soni2 )	/* 62 */
-	//DRIVER( mt_comp1 )    /* ?? */
-	//DRIVER( mt_comp2 )    /* ?? */
+//  DRIVER( mt_comp1 )  /* ?? */
+//  DRIVER( mt_comp2 )  /* ?? */
 
 	/* Sega MegaPlay */
 	DRIVER( megaplay )
@@ -4350,349 +3988,49 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( mp_sor2 )	/* 05 */
 	DRIVER( mp_bio )	/* 06 */
 	DRIVER( mp_soni2 )	/* 07 */
-						/* 08 */
-	DRIVER( mp_shnb3 )	/* 09 */
-						/* 10 */
+				/* 08 */
+				/* 09 */
+				/* 10 */
 	DRIVER( mp_mazin )	/* 11 */
 	DRIVER( mp_col3 )	/* ?? */
 
 	DRIVER( ssf2ghw )	/* MegaDrive-based hack */
 	DRIVER( aladbl )	/* MegaDrive-based hack */
-	DRIVER( ssgbl )		/* MegaDrive-based hack */
 
 	/* Sega Naomi-based (Dreamcast) systems */
 	DRIVER( naomi )
-	DRIVER( naomigd )
-	DRIVER( naomi2 )
-
-	DRIVER( hod2bios )	/* 1998.11 The House of the Dead 2 */
-	DRIVER( hotd2 )		/* 1998.11 The House of the Dead 2 */
-	DRIVER( dybbnao )	/* 1998.12 Dynamite Baseball NAOMI */
-	DRIVER( smlg99 )        /* 1999.?? Super Major League '99 */
-	DRIVER( pstone )	/* 1999.02 Power Stone */
-	DRIVER( crzytaxi )	/* 1999.02 Crazy Taxi */
-	DRIVER( zombrvn )	/* 1999.02 Zombie Revenge */
-						/* 1999.03 Airline Pilots */
-	DRIVER( ggram2 )	/* 1999.04 Giant Gram Zen Nippon Pro-wres 2 */
-						/* 1999.05 Taisen Puzzle Kurutto Stone */
-						/* 1999.06 Ringout 4x4 */
-	DRIVER( f355bios )	/* 1999.07 F355 Challenge */
-	DRIVER( f355 )
-	DRIVER( f355twin )	/* 1999.07 F355 Challenge Twin */
-	DRIVER( shangril )	/* 1999.08 Dengen Tenshi Taisen Janshi Shangri-la */
-						/* 1999.08 Unou Nouryoku Check Machine Touch de UNO! */
-	DRIVER( vs2_2k )	/* 1999.08 Virtua Striker 2 version 2000 */
-	DRIVER( suchie3 )	/* 1999.09 Idol Janshi Su-Chi-Pi 3 */
-	DRIVER( toyfight )	/* 1999.09 Toy Fighter */
-	DRIVER( jambo )		/* 1999.09 Jambo! Safari */
-						/* 1999.09 Super Major League 99 */
-						/* 1999.10 Sega Tetris */
-	DRIVER( derbyoc )	/* 1999.10 Derby Owners Club */
-	DRIVER( doa2 )		/* 1999.11 Dead or Alive 2 */
-	DRIVER( otrigger )	/* 1999.11 Out Trigger */
-	DRIVER( dybb99 )	/* 1999.11 Dynamite Baseball '99 */
-						/* 1999.12 Mars TV */
-	DRIVER( samba )		/* 1999.12 Samba de Amigo */
-	DRIVER( vtennis )	/* 1999.12 Virtua Tennis / Power Smash (ROM) */
-	DRIVER( vtennisg )	/* 1999.12 Virtua Tennis / Power Smash (GD-ROM) */
-						/* 1999.12 Puyopuyo DA! */
-	DRIVER( 18wheelr )	/* 2000.01 18 Wheeler */
-	DRIVER( totd )		/* 2000.01 The Typing of the Dead */
-	DRIVER( spawn )		/* 2000.01 Spawn */
-	DRIVER( doa2m )		/* 2000.01 Dead or Alive 2 Millenium */
-						/* 2000.02 Touch de UNO! 2 */
-	DRIVER( virnba )	/* 2000.02 Virtua NBA */
-	DRIVER( virnbao )
-	DRIVER( mvsc2 )		/* 2000.03 Marvel vs. Capcom 2 */
-	DRIVER( smarinef )	/* 2000.03 Sega Marine Fishing */
-						/* 2000.03 World Kicks */
-						/* 2000.04 Shin Nippon Pro-wres Toukon Retsuden 4 */
-	DRIVER( pstone2 )	/* 2000.04 Power Stone 2 */
-	DRIVER( qmegamis )	/* 2000.05 Quiz Ah Megamisama */
-						/* 2000.06 Virtual-on Oratorio Tangram M.S.B.S. ver.5.66 2000 edition */
-						/* 2000.06 Derby Owners Club 2000 */
-	DRIVER( ggx )		/* 2000.07 Guilty Gear X */
-	DRIVER( slasho )	/* 2000.07 Slashout */
-	DRIVER( slashout )
-	DRIVER( capsnka )	/* 2000.08 Capcom vs. SNK Millenium Fight 2000 */
-						/* 2000.08 Tokyo Bus Annai */
-	DRIVER( capsnk )	/* 2000.09 Capcom vs. SNK Millenium Fight 2000 */
-	DRIVER( gram2000 )	/* 2000.09 Giant Gram 2000 Zen Nippon Pro-wres 3 */
-						/* 2000.09 Nittere Shiki! Mirai Yosou Studio */
-						/* 2000.10 Crackin' DJ */
-	DRIVER( cspike )	/* 2000.10 Gun Spike */
-						/* 2000.10 Sega Strike Fighter */
-	DRIVER( deathcox )	/* 2000.10 Death Crimson OX */
-						/* 2000.11 Ninja Assault */
-	DRIVER( confmiss )	/* 2000.11 Confidential Mission */											/* First GD-ROM game? */
-						/* 2000.11 Shakatto Tambourine */
-	DRIVER( wwfroyal )	/* 2000.11 WWF Royal Rumble */
-	DRIVER( pjustic )	/* 2000.12 Moero Justice Gakuen */
-						/* 2000.12 Samba de Amigo ver.2000 */
-	DRIVER( sprtjam )	/* 2000.12 Sports Jam */
-						/* 2000.12 Derby Owners Club 2000 ver.2 */
-						/* 2000.?? World Kicks New ver. */
-	DRIVER( f355twn2 )	/* 2001.01 F355 Challenge 2 */
-	DRIVER( gwing2 )	/* 2001.01 Giga Wing 2 */
-	DRIVER( csmash )	/* 2001.01 Cosmic Smash */
+	DRIVER( csmash )
 	DRIVER( csmasho )
-	DRIVER( sfz3ugd )	/* 2001.02 Street Fighter ZERO3 Upper */
-	DRIVER( gundmgd )	/* 2001.03 Kidou Senshi Gundam Renpou vs. Zeon */
-						/* 2001.04 Shakatto Tambourine Motto Norinori Shinkyoku Tsuika */
-	DRIVER( dygolf )	/* 2001.04 Dynamic Golf */
-						/* 2001.05 Zero Gunner 2 */
-	DRIVER( monkeyba )	/* 2001.05 Monkey Ball */
-	DRIVER( cvsgd )		/* 2001.06 Capcom vs. SNK Pro */
-						/* 2001.06 Crackin' DJ Part2 */
-	DRIVER( wsbbgd )	/* 2001.06 Super Major League */
-	DRIVER( spkrbtl )	/* 2001.07 Spikers Battle */
-	DRIVER( gunsur2 )	/* 2001.07 Gun Survivor 2: Bio Hazard Code Veronica */
-						/* 2001.07 Dokidoki Idol Star Seeker */
-	DRIVER( cvs2gd )	/* 2001.08 Capcom vs. SNK 2 */
-	DRIVER( gundmxgd )	/* 2001.09 Kidou Senshi Gundam Renpou vs. Zeon DX */
-						/* 2001.09 Alien Front */
-	DRIVER( hmgeo )		/* 2001.09 Heavy Metal Geo Matrix */
-						/* 2001.10 Inu no Osanpo */
-	DRIVER( derbyoc2 )	/* 2001.10 Derby Owners Club 2 */
-	DRIVER( vtennis2 )  /* 2001.10 Power Smash 2 / Virtua Tennis 2 */
-	DRIVER( vtenis2c )	/* Power Smash 2 / Virtua Tennis 2 (cartridge) */
-						/* 2001.11 Shakatto Tambourine Cho Powerup Chu */
-	DRIVER( keyboard )	/* 2001.11 La Keyboardxyu */
-	DRIVER( ikaruga )	/* 2001.12 Ikaruga */
-	DRIVER( lupinsho )	/* 2001.12 Lupin the Third: the Shooting */
-	DRIVER( vathlete )	/* 2002.03 Virtua Athlete */
-	DRIVER( luptype )	/* 2002.04 Lupin the Third: the Typing */
-	DRIVER( ggxx )		/* 2002.05 Guilty Gear XX */
-	DRIVER( mok )		/* 2002.05 The Maze of the Kings */
-						/* 2002.05 Cleopatra Fortune + */
-	DRIVER( chocomk )	/* 2002.06 Musapey no Choco Marker */
-						/* 2002.07 Mazan */
-						/* 2002.09 Yonin Uchi Mahjong MJ */
-						/* 2002.12 Azumanga Daiou Puzzle Bobble */
-	DRIVER( moeru )		/* 2002.12 Moeru Casinyo */
-	DRIVER( quizqgd )	/* 2003.01 Quiz Keitai Q mode */
-						/* 2003.03 Yonin Uchi Mahjong MJ Network Taisen ver. */
-	DRIVER( ggxxrl )	/* 2003.03 Guilty Gear XX # Reload */
-	DRIVER( shikgam2 )	/* 2003.04 Shikigami no Shiro 2 */
-	DRIVER( bdrdown )	/* 2003.04 Border Down */
-	DRIVER( usagui )	/* 2003.06 Usagi Yamashiro Mahjong Hen */
-						/* 2003.07 Yonin Uchi Mahjong MJ Network Taisen ver. NEW */
-	DRIVER( psyvar2 )	/* 2003.11 Psyvariar 2 */
-	DRIVER( puyofev )	/* 2003.11 Puyopuyo Fever */
-	DRIVER( shootopl )	/* Shootout Pool */
-	DRIVER( shootpl )	/* 2003.xx Shootout Pool / Shootout Pool Prize */
-	DRIVER( tetkiwam )	/* 2004.06 Tetris Kiwamemichi (Arcade TV Game List - P.88, Right, 11 from bottom) */
-	DRIVER( cfield )	/* 2004.06 Chaos Field */
-	DRIVER( trizeal )	/* 2004.09 Trizeal */
-						/* 2005.03 Melty Blood Act Cadenza */
-	DRIVER( ss2005 )	/* 2005.04 Super Shanghai 2005 */
-	DRIVER( senkoo )	/* 2005.04 Senkou no Rondo */
-	DRIVER( senko )		/* 2005.08 Senkou no Rondo NEW ver. */
-	DRIVER( meltybld )	/* 2005.08 Melty Blood Act Cadenza ver.A */
-	DRIVER( ggxxsla  )	/* 2005.09 Guilty Gear XX Slash */
-	DRIVER( radirgy )	/* 2005.10 Radirgy */
-	DRIVER( undefeat )	/* 2005.10 Under Defeat */
-						/* 2005.12 Radirgy (Rev. A) */
-	DRIVER( kurucham )	/* 2006.03 Kurukuru Chameleon */
-						/* 2006.05 Trigger Heart Exelica */
-						/* 2006.07 Touch de Zunou */
-						/* 2006.08 Senkou no Rondo SP */
-						/* 2006.09 Jingi Storm */
-						/* 2006.11 Karous */
-						/* 2006.12 Guilty Gear XX Accent Core */
-						/* 2006.12 Melty Blood Act Cadenza ver.B */
-						/* 2006.12.16 Noukone Puzzle Takoron */
-						/* 2007.03 Melty Blood Act Cadenza ver.B Syuuseiban(ver.B2) */
+	DRIVER( vs2_2k )
+	DRIVER( smarinef )
+	DRIVER( cspike )
+	DRIVER( capsnk )
+	DRIVER( derbyoc )
+	DRIVER( dybb99 )
+	DRIVER( gram2000 )
+	DRIVER( ggram2 )
+	DRIVER( hmgeo )
+	DRIVER( gwing2 )
+	DRIVER( suchie3 )
+	DRIVER( toyfight )
+	DRIVER( pjustic )
+	DRIVER( pstone )
+	DRIVER( pstone2 )
+	DRIVER( otrigger )
+	DRIVER( samba )
+	DRIVER( slasho )
+	DRIVER( spawn )
+	DRIVER( virnba )
+	DRIVER( vtennis )
+	DRIVER( zombrvn )
+	DRIVER( doa2 )
+	DRIVER( doa2m )
+	DRIVER( dybbnao )
 
-	DRIVER( ngdup23a )	/* DIMM Firmware Updater */
-	DRIVER( ngdup23c )
-
-						/* Releases below use flash/mask ROMs like older NAOMI titles, not GD-ROM as GD-ROM Hardware (Drives and Discs) were no longer being produced */
-
-						/* 2007.07 Pokasuka Ghost! */
-						/* 2007.07 Shooting Love */
-						/* 2007.07 Dynamite Deka EX - Asian dynamite */
-						/* 2007.09 Rhythm Tengoku */
-						/* 2008.02 Akatsuki Denkou Senki Ausf.Achse */
-						/* 2008.06 Illvelo (Illmatic Envelope) */
-						/* 2008.07 Mamoru Kun wa Norowarete Shimatta! */
-						/* 2008.09 Melty Blood Actress Again */
-						/* 2008.12 Melty Blood Actress Again ver.A */
-						/* 2009.06 Radirgy Noah */
-						/* 2009.?? Project Cerberus (planned to be released in 2009) */
-
-
-
-	/* NAOMI based (System SP) */
-						/* 2003.02 Kouchuu Ouja Mushiking */
-						/* 2004.10 Oshare Majo Love & Berry */
-						/* 2005.09 Kodai Ouja Kyouryuu King */
-						/* 2007.06 Issyo ni Wanwan */
-						/* 2007.06 Konchuu Dash!! */
-						/* 2007.07 Marine Marine */
-						/* 2007.11 Magical Dance on Dream Stage */
-						/* 2008.02 Marine Marine ver.2 */
-						/* 2008.04 Issyo ni Wanwan Waiwai Puppy */
-						/* 2008.07 Issyo ni Turbo Drive */
-
-	/* NAOMI 2 */
-	DRIVER( vstrik3c )	/* 2001.04 Virtua Striker 3 */
-	DRIVER( vstrik3 )
-	DRIVER( wldrider )	/* 2001.05 Wild Riders */
-						/* 2001.06 Club Kart */
-	DRIVER( beachspi )	/* 2001.07 Beach Spikers */
-						/* 2001.08 Wave Runner GP */
-	DRIVER( vf4cart )     	/* 2001.08.02 Virtua Fighter 4 (cartridge) */
-	DRIVER( vf4 )		/* 2001.08.02 Virtua Fighter 4 (GD-ROM) */
-	DRIVER( vf4b )		/* 2001.08.20 Virtua Fighter 4 ver.B */
-	DRIVER( vf4c )		/* 2002.01.31 Virtua Fighter 4 ver.C */
-						/* 2002.02 The King of Route 66 */
-	DRIVER( initd )		/* 2002.03 Initial D Arcade Stage */
-	DRIVER( initdexp )	/* 200?.?? Initial D Export Version */
-	DRIVER( clubkrte )	/* 2002.?? Club Kart: European Session */
-						/* 2002.06 WCCF SERIE A 2001-2002 */
-						/* 2002.07 Soul Surfer */
-	DRIVER( vf4evoct )	/* 2002.08 Virtua Fighter 4 Evolution (cartridge) */
-	DRIVER( vf4evoa )	/* 2002.08 Virtua Fighter 4 Evolution */
-						/* 2002.11 WCCF SERIE A 2001-2002 ver.1.2 */
-	DRIVER( initdv2j )	/* 2002.12 Initial D Arcade Stage ver.2 */
-	DRIVER( vf4evo )	/* 2002.12 Virtua Fighter 4 Evolution ver.B */
-						/* 2003.03 WCCF SERIE A 2001-2002 ver.2.0 */
-						/* 2003.09 WCCF 2002-2003 SERIE A */
-						/* 2003.?? CYCRAFT Club Kart ver. */
-	DRIVER( initdv3j )	/* 2004.01 Initial D Arcade Stage ver.3 */
-						/* 2004.?? Initial D Arcade Stage ver.3 for CYCRAFT */
-						/* 2004.06 WCCF 2002-2003 SERIE A ver.2.0 */
-						/* 2004.07 Virtua Fighter 4 Final Tuned */
-	DRIVER( vf4tuneda )	/* 2004.09 Virtua Fighter 4 Final Tuned ver.A */
-						/* 2004.12 WCCF 2002-2003 ver.2.1 */
-						/* 2005.01 Virtua Fighter 4 final Tuned ver.B */
-						/* 2005.04 Menkyo no Tetsujin */
-						/* 2005.06 WCCF European Clubs 2004-2005 */
-						/* 2006.01 WCCF European Clubs 2004-2005 ver.1.1 */
-						/* 2006.03 WCCF European Clubs 2004-2005 ver.1.2 */
-						/* 2006.08 WCCF European Clubs 2005-2006 */
-						/* 2006.10 WCCF European Clubs 2005-2006 bugfix ver. */
-	DRIVER( vf4tunedd )
-	DRIVER( vf4tuned )	/* 200?.?? Virtual fighter 4 Final Tuned ver.F */
-
+	DRIVER( naomi2 )
 
 	/* Atomiswave (Dreamcast-based) games */
 	DRIVER( awbios )
-						/* 2002.12 Maximum Speed */
-	DRIVER( sprtshot )	/* 2002.12 Sports Shooting USA */
-						/* 2003.03 Guilty Gear X ver.1.5 */
-	DRIVER( demofist )	/* 2003.06 Demolish Fist */
-	DRIVER( dolphin  )	/* 2003.08 Dolphin Blue */
-	DRIVER( ggisuka )	/* 2003.12 Guilty Gear Isuka */
-						/* 2003.12 Sangoku Senki Shichisei Tensei (IGS) */
-	DRIVER( rumblef ) 	/* 2004.03 The Rumble Fish */
-	DRIVER( rangrmsn )	/* 2004.03 Ranger Mission */
-	DRIVER( salmankt )	/* 2004.06 Salary Man Kintarou Net Select */
-	DRIVER( kofnw )		/* 2004.07 The King of Fighters Neo Wave */
-	DRIVER( xtrmhunt )	/* 2004.09 Extreme Hunting */
-						/* 2004.09 Dirty Pig Skin Football */
-						/* 2004.09 Faster than Speed */
-	DRIVER( kov7sprt )	/* 2004.?? Knights of Valour - The Seven Sprits */
-	DRIVER( vfurlong )	/* 2005.03 Net Select Keiba Victory Furlong */
-						/* 2005.03 The Rumble Fish 2 */
-	DRIVER( ngbc )		/* 2005.07 NeoGeo Battle Colloseum */
-						/* 2005.09 Samurai Spirits Tenkaichi Kenkakuden */
-						/* 2005.10 The King of Fighters XI */
-	DRIVER( fotns )		/* 2005.12 Hokuto no Ken */
-						/* 2006.02 Metal Slug 6 */
-	DRIVER( xtrmhnt2 )	 		/* 2006.09 Extreme Hunting 2 Tournament Edition */
-						/* 2008.?? Sega Clay Challenge */
-
-	/* Hikaru */
-	DRIVER( hikaru ) 	/* BIOS (c)2000 */
-						/* 1999.06 Syouboushi Brave Fire Fighters */
-	DRIVER( podrace )	/* 2000.06 Star Wars: Racer Arcade */
-						/* 2000.09 Nascar Arcade */
-	DRIVER( pharrier )	/* 2000.12 Planet Harriers */
-	DRIVER( airtrix )	/* 2001.02 Air Trix */
-						/* 2001.10 Dennou Senki Virtual-On Force */
-						/* 2002.04 Dennou Senki Virtual-On Force ver.7.7 */
-
-	/* Triforce (GameCube based) */
-	DRIVER( triforce )
-	DRIVER( vs2002j )	/* 2002.10 Virtua Striker 2002 */
-	DRIVER( vs2002ex )
-						/* 2003.06 F-ZERO AX */
-	DRIVER( avalons )	/* 2003.07 Avalon no Kagi */
-						/* 2003.08 Avalon no Kagi ver.1.00 */
-						/* 2003.10 Avalon no Kagi ver.1.01 */
-	DRIVER( gekpurya )	/* 2003.10 Gekitou Pro Yakyuu Mizushima Shinji All Stars vs. Pro Yakyuu */
-						/* 2003.12 Avalon no Kagi ver.1.10 */
-						/* 2003.?? CYCRAFT F-ZERO AX Monster Ride */
-						/* 2004.04 Avalon no Kagi ver.1.20 Aratanaru Syoukan */
-	DRIVER( avalon13 )	/* 2004.07 Avalon no Kagi ver.1.30 Konton no Utage */
-	DRIVER( vs4 )		/* 2004.10 Virtua Striker 4 */
-	DRIVER( vs4j )		/* 2004.10 Virtua Striker 4 */
-	DRIVER( avalon20 )	/* 2004.11 Avalon no Kagi ver.2.0 Chitsujo to Kairitsu */
-						/* 2005.04 Virtua Striker 4 ver.A */
-						/* 2005.08 Avalon no Kagi ver.2.5 Kagi Seisen */
-						/* 2005.12 Mario Kart Arcade Grand Prix */
-						/* 2006.05 Virtua Striker 4 ver.2006 */
-						/* 2007.03 Mario Kart Arcade Grand Prix 2 */
-
-	DRIVER( tfupdate )	/* Triforce GDROM Boot Update (GDT-0011) */
-
-	/* Chihiro (X-Box based) */
-	DRIVER( chihiro )
-	DRIVER( hotd3 )		/* 2002.12 The House of the Dead III */
-						/* 2003.03 Crazy Taxi High Roller */
-	DRIVER( vcop3 )		/* 2003.04 Virtua Cop 3 */
-						/* 2003.12 Outrun 2 */
-						/* 2004.03 Sega Network Taisen Mahjong MJ 2 */
-						/* 2004.03 Ollie King */
-						/* 2004.04 Sega Network Taisen Mahjong MJ 2 ver.B */
-	DRIVER( wangmid )	/* 2004.07 Wangan Midnight Maximum Tune */
-	DRIVER( mj2 )		/* 2004.07 Sega Network Taisen Mahjong MJ 2 ver.C */
-						/* 2004.09 Quest of D */
-						/* 2004.11 Sega Golf Club Network Pro Tour */
-						/* 2004.12 Sega Network Taisen Mahjong MJ 2 ver.D */
-						/* 2004.12 Quest of D ver.1.02 */
-						/* 2004.12 Outrun 2 Special Tours */
-						/* 2004.12 Quest of D ver.1.10 */
-	DRIVER( ghostsqu )	/* 2004.12 Ghost Squad */
-						/* 2004.12 Quest of D ver.1.10a */
-						/* 2005.03 Sangokushi Taisen */
-						/* 2005.03 Kidou Senshi Gundam Battle Operating Simulator */
-						/* 2005.04 Quest of D ver.1.20 */
-						/* 2005.04 Sega Network Taisen Mahjong MJ 2 ver.E */
-	DRIVER( wangmid2 )	/* 2005.04 Wangan Midnight Maximum Tune 2 */
-						/* 2005.06 Sangokushi Taisen ver.1.003 */
-						/* 2005.06 Sega Golf Club Network Pro Tour 2005 */
-						/* 2005.06 Quest of D ver.1.20a */
-						/* 2005.09 Quest of D ver.1.21 */
-						/* 2005.10 Sangokushi Taisen Ranse no Gunrou ver.1.100 */
-						/* 2005.10 Wangan Midnight Maximum Tune 2 ver.B */
-						/* 2005.11 Sangokushi Taisen Ranse no Gunrou ver.1.110 */
-						/* 2005.12 Quest of D Gofu no Keisyousya ver.2.00 */
-						/* 2005.12 Kidou Senshi Gundam 0079 Card Builder */
-	DRIVER( mj3 )		/* 2005.12 Sega Network Taisen Mahjong MJ 3 */
-						/* 2005.12 Quest of D Gofu no Keisyousya ver.2.01 */
-						/* 2005.12 Sega Golf Club 2006 Next Tours */
-						/* 2006.02 Sangokushi Taisen Ranse no Gunrou ver.1.12 */
-						/* 2006.03 Kidou Senshi Gundam 0079 Card Builder ver.1.007 */
-						/* 2006.03 Quest of D Gofu no Keisyousya ver.2.02b */
-						/* 2006.04 Sega Network Taisen Mahjong MJ 3 ver.A+ */
-						/* 2006.05 Sangokushi Taisen 2 */
-						/* 2006.07 Kidou Senshi Gundam 0079 Card Builder ver.2.00 */
-						/* 2006.09 Sangokushi Taisen 2 ver.2.01 */
-						/* 2006.09 Sega Network Taisen Mahjong MJ 3 ver.B */
-						/* 2006.09 Kidou Senshi Gundam 0079 Card Builder ver.2.01 */
-						/* 2006.10 Quest of D ver.3.00 Oukoku no Syugosya */
-						/* 2006.11 Quest of D ver.3.01 Oukoku no Syugosya */
-						/* 2006.11 Kidou Senshi Gundam 0079 Card Builder ver.2.02 */
-						/* 2007.03 Kidou Senshi Gundam 0083 Card Builder */
-						/* 2007.03 Sega Network Taisen Mahjong MJ 3 Evolution */
-						/* 2007.10 Kidou Senshi Gundam 0083 Card Builder Ryouyuu Gekitotsu */
-						/* 2007.11 Quest of D The Battle Kingdom ver.4.00 */
-						/* 2008.01 Quest of D The Battle Kingdom ver.4.00b */
-						/* 2008.02 Quest of D The Battle Kingdom ver.4.00c */
-						/* 2008.06 Quest of D The Battle Kingdom ver.4.01 */
 
 	DRIVER( hshavoc )	/* (c) 1993 Data East */
 
@@ -4702,8 +4040,6 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( btime )		/* (c) 1982 */
 	DRIVER( btime2 )	/* (c) 1982 */
 	DRIVER( btimem )	/* (c) 1982 + Midway */
-	DRIVER( tisland )	/* (c) 1982 */
-	DRIVER( protennb )	/* bootleg */
 	DRIVER( cookrace )	/* bootleg */
 	DRIVER( wtennis )	/* bootleg 1982 */
 	DRIVER( brubber )	/* (c) 1982 */
@@ -4717,71 +4053,47 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 		/* cassette system, parent is decocass */
 	DRIVER( decocass )
 	DRIVER( ctsttape )	/* ? */
-	DRIVER( chwy )		/* 01 1980.12 Highway Chase */
-						/* 02 1980.12 Sengoku Ninjatai */
-						/* 03 1981.01 Manhattan */
-	DRIVER( cterrani )	/* 04 1981.02 Terranian */
-						/* 05 1981.?? Missile Sprinter */
-						/* 06 1980.12 Nebbler */
-	DRIVER( castfant )	/* 07 1981.02 Astro Fantasia */
-						/* 08 1981.03 The Tower */
-	DRIVER( csuperas )	/* 09 1981.05 Super Astro Fighter */
-						/* 10 1981.?? Ocean to Ocean (medal) */
-	DRIVER( clocknch )	/* 11 1981.04 Rock'n Chase */
-						/* 12 1981.08 Flash Boy/DECO Kid */
-	DRIVER( cprogolf )	/* 13 1981.08 Pro Golf */
-						/* 14 1981.06 DS Telejan */
-	DRIVER( cluckypo )	/* 15 1981.?? Lucky Poker */
-	DRIVER( ctisland )	/* 16 1982.02 Treasure Island */
-	DRIVER( ctisland2 )	/* 16 */
-	DRIVER( ctisland3 )	/* 16 */
-						/* 17 1981.10 Bobbit */
-	DRIVER( cexplore )	/* 18 1982.02 Explorer */
-	DRIVER( cdiscon1 )	/* 19 1982.04 Disco No.1 */
-	DRIVER( csweetht )	/* 19 */
-	DRIVER( ctornado )	/* 20 1982.05 Tornado */
-	DRIVER( cmissnx )	/* 21 1982.04 Mission X/Zoar */
-	DRIVER( cptennis )	/* 22 1982.06 Pro Tennis */
-						/* 23 1982.?? 18 Hole Pro Golf */
-						/* 24 1982.07 Tsumego Kaisyou */
-						/* 25 1982.10 Fishing */
-	DRIVER( cbtime )	/* 26 1982.08 Hamburger/Burger Time */
-	DRIVER( cburnrub )	/* 27 1982.11 Burnin' Rubber/Bump'n Jump */
-	DRIVER( cburnrub2 )	/* 27 */
-	DRIVER( cbnj )		/* 27 */
-	DRIVER( cgraplop )	/* 28 1982.11 Grapelop */
-	DRIVER( cgraplop2 )	/* 28 */
-	DRIVER( clapapa )	/* 29 1982.11 Lapapa/Rootin' Tootin' */
-	DRIVER( clapapa2 )	/* 29 */ /* this one doesn't display lapapa anyehere */
-						/* 30 1983.03 Skater */
-	DRIVER( cprobowl )	/* 31 1983.03 Pro Bowling */
-	DRIVER( cnightst )	/* 32 1983.04 Night Star */
-	DRIVER( cnightst2 )	/* 32 */
-	DRIVER( cprosocc )	/* 33 1982.08 Pro Soccer */
-						/* 34 1983.09 Super Doubles Tennis */
-	DRIVER( cflyball )	/* 35 1983.?? Bampoline/Flying Ball */
-						/* 36 1984.04 Genesis/Boomer Rang'r */
-	DRIVER( czeroize )	/* 37 1983.10 Zeroize */ /* doesn't work at all */
-	DRIVER( cscrtry )	/* 38 1984.03 Scrum Try */
-	DRIVER( cscrtry2 )	/* 38 */
-	DRIVER( cppicf )	/* 39 1984.02 Peter Pepper's Ice Cream Factory */
-	DRIVER( cppicf2 )	/* 39 */
-	DRIVER( cfghtice )	/* 40 1984.04 Fighting Ice Hockey */
-						/* 41 1984.05 Oozumou */
-						/* 42 1984.08 Hellow Gateball */ /* not a typo, this is official spelling */
-						/* 43 1984.08 Yellow Cab */
-	DRIVER( cbdash )	/* 44 1985.08 Boulder Dash */
-						/* UX7 1984.12 Tokyo Mie Shinryoujo */
-						/* UX8 1985.01 Tokyo Mie Shinryoujo Part 2 */
-						/* UX9 1985.05 Geinoujin Shikaku Shiken */
-
-	/* Data East LD games */
-	DRIVER( cobra )		/* (c) 1984 */
-	DRIVER( rblaster )	/* (c) 1985 */
+	DRIVER( cterrani )	/* 04 (c) 1981 */
+	DRIVER( castfant )	/* 07 (c) 1981 */
+	DRIVER( csuperas )	/* 09 (c) 1981 */
+	DRIVER( clocknch )	/* 11 (c) 1981 */
+	DRIVER( cprogolf )	/* 13 (c) 1981 */
+	DRIVER( cluckypo )	/* 15 (c) 1981 */
+	DRIVER( ctisland )	/* 16 (c) 1981 */
+	DRIVER( ctislnd2 )	/* 16 (c) 1981 */
+	DRIVER( ctislnd3 )	/* 16? (c) 1981 */
+	DRIVER( cdiscon1 )	/* 19 (c) 1982 */
+	DRIVER( csweetht )	/* ?? (c) 1982, clone of disco no 1 */
+	DRIVER( ctornado )	/* 20 (c) 1982 */
+	DRIVER( cmissnx )	/* 21 (c) 1982 */
+	DRIVER( cptennis )	/* 22 (c) 1982 */
+	DRIVER( cexplore )	/* ?? (c) 1982 */
+	DRIVER( cbtime )	/* 26 (c) 1982 */
+	DRIVER( cburnrub )	/* ?? (c) 1982 */
+	DRIVER( cburnrb2 )	/* ?? (c) 1982 */
+	DRIVER( cbnj )		/* 27 (c) 1982 */
+	DRIVER( cgraplop )	/* 28 (c) 1983 */
+	DRIVER( cgraplp2 )	/* 28? (c) 1983 */
+	DRIVER( clapapa )	/* 29 (c) 1983 */
+	DRIVER( clapapa2 )	/* 29 (c) 1983 */ /* this one doesn't display lapapa anyehere */
+	DRIVER( cnightst )	/* 32 (c) 1983 */
+	DRIVER( cnights2 )	/* 32 (c) 1983 */
+	DRIVER( cprosocc )	/* 33 (c) 1983 */
+	DRIVER( cprobowl )	/* ?? (c) 1983 */
+	DRIVER( cscrtry )	/* 38 (c) 1984 */
+	DRIVER( cscrtry2 )	/* 38 (c) 1984 */
+	DRIVER( cppicf )	/* 39 (c) 1984 */
+	DRIVER( cppicf2 )	/* 39 (c) 1984 */
+	DRIVER( cfghtice )	/* 40 (c) 1984 */
+	DRIVER( cbdash )	/* 44 (c) 1985 */
+		/* the following don't work at all */
+	DRIVER( chwy )		/* ?? (c) 198? */
+	DRIVER( cflyball )	/* ?? (c) 198? */
+	DRIVER( czeroize )	/* ?? (c) 198? */
 
 	/* other Data East games */
 	DRIVER( madalien )	/* (c) 1980 */
-	DRIVER( madaliena )	/* (c) 1980 */
+	DRIVER( madalina )	/* (c) 1980 */
 	DRIVER( astrof )	/* (c) [1980?] */
 	DRIVER( astrof2 )	/* (c) [1980?] */
 	DRIVER( astrof3 )	/* (c) [1980?] */
@@ -4792,23 +4104,20 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( acombato )	/* bootleg */
 	DRIVER( sstarbtl )	/* bootleg */
 	DRIVER( spfghmk2 )	/* (c) [1979] Data East Corporation */
-	DRIVER( spfghmk22 )	/* (c) [1979] Data East Corporation */
+	DRIVER( spfgmk22 )	/* (c) [1979] Data East Corporation */
 	DRIVER( tomahawk )	/* (c) 1980 Data East, Inc. */
-	DRIVER( tomahawk1 )	/* (c) 1980 Data East, Inc. */
+	DRIVER( tomahaw1 )	/* (c) 1980 Data East, Inc. */
 	DRIVER( progolf )	/* (c) 1981 */
 	DRIVER( progolfa )	/* (c) 1981 */
-	DRIVER( deshoros )	/* (c) 1983 */
 	DRIVER( prosoccr )	/* (c) 1983 */
 	DRIVER( prosport )	/* (c) 1983 */
-	DRIVER( prosporta )	/* (c) 1983 */
 	DRIVER( boomrang )	/* (c) 1983 */
-	DRIVER( boomranga )	/* (c) 1983 */
+	DRIVER( boomrana )	/* (c) 1983 */
 	DRIVER( kamikcab )	/* (c) 1984 */
-	DRIVER( yellowcbj )	/* (c) 1984 */
-	DRIVER( yellowcbb )	/* bootleg */
+	DRIVER( yellowcb )	/* bootleg */
 	DRIVER( liberate )	/* (c) 1984  Data East Corporation */
 	DRIVER( dualaslt )	/* (c) 1984  Data East USA (US) */
-	DRIVER( liberateb )	/* bootleg */
+	DRIVER( liberatb )	/* bootleg */
 	DRIVER( bwings )	/* (c) 1984 */
 	DRIVER( bwingso )	/* (c) 1984 */
 	DRIVER( bwingsa )	/* (c) 1984 */
@@ -4817,10 +4126,9 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( kchamp )	/* (c) 1984 Data East USA (US) */
 	DRIVER( karatedo )	/* (c) 1984 Data East Corporation (Japan) */
 	DRIVER( kchampvs )	/* (c) 1984 Data East USA (US) */
-	DRIVER( kchampvs2 ) /* (c) 1984 Data East USA (US) */
 	DRIVER( karatevs )	/* (c) 1984 Data East Corporation (Japan) */
 	DRIVER( compgolf )	/* (c) 1985 Data East Corporation (Japan) */
-	DRIVER( compgolfo )	/* (c) 1985 Data East Corporation (Japan) */
+	DRIVER( compglfo )	/* (c) 1985 Data East Corporation (Japan) */
 	DRIVER( cntsteer )	/* (c) 1985 Data East Corporation */
 	DRIVER( zerotrgt )	/* (c) 1985 Data East Corporation */
 	DRIVER( gekitsui )	/* (c) 1985 Data East Corporation (Japan) */
@@ -4828,26 +4136,25 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( firetrap )	/* (c) 1986 Data East USA (US) */
 	DRIVER( firetpbl )	/* bootleg */
 	DRIVER( metlclsh )	/* (c) 1985 Data East */
-	DRIVER( chanbara )	/* (c) 1985 Data East */
 	DRIVER( brkthru )	/* (c) 1986 Data East USA (US) */
 	DRIVER( brkthruj )	/* (c) 1986 Data East Corporation (Japan) */
 	DRIVER( forcebrk )	/* (c) 1986 Data East Corporation (Japan) */
 	DRIVER( darwin )	/* (c) 1986 Data East Corporation (Japan) */
 	DRIVER( shootout )	/* (c) 1985 Data East USA (US) */
-	DRIVER( shootoutj )	/* (c) 1985 Data East USA (Japan) */
-	DRIVER( shootoutb )	/* bootleg */
+	DRIVER( shootouj )	/* (c) 1985 Data East USA (Japan) */
+	DRIVER( shootoub )	/* bootleg */
 	DRIVER( sidepckt )	/* (c) 1986 Data East Corporation */
-	DRIVER( sidepcktj )	/* (c) 1986 Data East Corporation */
-	DRIVER( sidepcktb )	/* bootleg */
+	DRIVER( sidepctj )	/* (c) 1986 Data East Corporation */
+	DRIVER( sidepctb )	/* bootleg */
 	DRIVER( exprraid )	/* (c) 1986 Data East USA (US) */
-	DRIVER( exprraida )	/* (c) 1986 Data East USA (US) */
+	DRIVER( exprrada )	/* (c) 1986 Data East USA (US) */
 	DRIVER( wexpress )	/* (c) 1986 Data East Corporation (World?) */
-	DRIVER( wexpressb )	/* bootleg */
-	DRIVER( wexpressb2 )	/* bootleg */
+	DRIVER( wexpresb )	/* bootleg */
+	DRIVER( wexpresc )	/* bootleg */
 	DRIVER( pcktgal )	/* (c) 1987 Data East Corporation (Japan) */
 	DRIVER( pcktgalb )	/* bootleg */
 	DRIVER( pcktgal2 )	/* (c) 1989 Data East Corporation (World?) */
-	DRIVER( pcktgal2j )	/* (c) 1989 Data East Corporation (World?) */
+	DRIVER( pcktgl2j )	/* (c) 1989 Data East Corporation (World?) */
 	DRIVER( pokechmp )	/* Korean hack of Pocket Gal */
 	DRIVER( spool3 )	/* (c) 1989 Data East Corporation (World?) */
 	DRIVER( spool3i )	/* (c) 1990 Data East Corporation + I-Vics license */
@@ -4855,15 +4162,15 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( bldwolf )	/* (c) 1988 Data East USA (US) */
 	DRIVER( bldwolfj )	/* (c) 1988 Data East Corporation (Japan) */
 	DRIVER( actfancr )	/* (c) 1989 Data East Corporation (World) */
-	DRIVER( actfancr1 )	/* (c) 1989 Data East Corporation (World) */
-	DRIVER( actfancrj )	/* (c) 1989 Data East Corporation (Japan) */
+	DRIVER( actfanc1 )	/* (c) 1989 Data East Corporation (World) */
+	DRIVER( actfancj )	/* (c) 1989 Data East Corporation (Japan) */
 	DRIVER( triothep )	/* (c) 1989 Data East Corporation (World) */
-	DRIVER( triothepj )	/* (c) 1989 Data East Corporation (Japan) */
+	DRIVER( triothej )	/* (c) 1989 Data East Corporation (Japan) */
 
 	/* Data East 8-bit games */
 	DRIVER( lastmisn )	/* (c) 1986 Data East USA (US) */
-	DRIVER( lastmisno )	/* (c) 1986 Data East USA (US) */
-	DRIVER( lastmisnj )	/* (c) 1986 Data East Corporation (Japan) */
+	DRIVER( lastmsno )	/* (c) 1986 Data East USA (US) */
+	DRIVER( lastmsnj )	/* (c) 1986 Data East Corporation (Japan) */
 	DRIVER( shackled )	/* (c) 1986 Data East USA (US) */
 	DRIVER( breywood )	/* (c) 1986 Data East Corporation (Japan) */
 	DRIVER( csilver )	/* (c) 1987 Data East Corporation (Japan) */
@@ -4873,16 +4180,16 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( meikyuh )	/* (c) 1987 Data East Corporation (Japan) */
 	DRIVER( meikyuha )	/* (c) 1987 Data East Corporation (Japan) */
 	DRIVER( srdarwin )	/* (c) 1987 Data East Corporation (World) */
-	DRIVER( srdarwinj )	/* (c) 1987 Data East Corporation (Japan) */
+	DRIVER( srdarwnj )	/* (c) 1987 Data East Corporation (Japan) */
 	DRIVER( gondo )		/* (c) 1987 Data East USA (US) */
 	DRIVER( makyosen )	/* (c) 1987 Data East Corporation (Japan) */
 	DRIVER( garyoret )	/* (c) 1987 Data East Corporation (Japan) */
 	DRIVER( cobracom )	/* (c) 1988 Data East Corporation (World) */
-	DRIVER( cobracomj )	/* (c) 1988 Data East Corporation (Japan) */
-	DRIVER( oscar )		/* (c) 1988 Data East Corporation (World) */
-	DRIVER( oscaru )	/* (c) 1987 Data East USA (US) */
+	DRIVER( cobracmj )	/* (c) 1988 Data East Corporation (Japan) */
+	DRIVER( oscar )		/* (c) 1988 Data East USA (US) */
+	DRIVER( oscarj )	/* (c) 1987 Data East Corporation (Japan) */
 	DRIVER( oscarj1 )	/* (c) 1987 Data East Corporation (Japan) */
-	DRIVER( oscarj2 )	/* (c) 1987 Data East Corporation (Japan) */
+	DRIVER( oscarj0 )	/* (c) 1987 Data East Corporation (Japan) */
 
 	/* Data East 16-bit games */
 	DRIVER( karnov )	/* (c) 1987 Data East USA (US) */
@@ -4901,12 +4208,11 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( robocopw )	/* (c) 1988 Data East Corporation (World) */
 	DRIVER( robocopj )	/* (c) 1988 Data East Corporation (Japan) */
 	DRIVER( robocopu )	/* (c) 1988 Data East USA (US) */
-	DRIVER( robocopu0 )	/* (c) 1988 Data East USA (US) */
+	DRIVER( robocpu0 )	/* (c) 1988 Data East USA (US) */
 	DRIVER( robocopb )	/* bootleg */
-	DRIVER( automat )	/* bootleg */
 	DRIVER( hippodrm )	/* (c) 1989 Data East USA (US) */
 	DRIVER( ffantasy )	/* (c) 1989 Data East Corporation (Japan) */
-	DRIVER( ffantasya )	/* (c) 1989 Data East Corporation (Japan) */
+	DRIVER( ffantasa )	/* (c) 1989 Data East Corporation (Japan) */
 	DRIVER( slyspy )	/* (c) 1989 Data East USA (US) */
 	DRIVER( slyspy2 )	/* (c) 1989 Data East USA (US) */
 	DRIVER( secretag )	/* (c) 1989 Data East Corporation (World) */
@@ -4916,30 +4222,30 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( midresj )	/* (c) 1989 Data East Corporation (Japan) */
 	DRIVER( midresb )	/* (c) 1989 Data East Corporation (Japan) */
 	DRIVER( bouldash )	/* (c) 1990 Data East Corporation (World) */
-	DRIVER( bouldashj )	/* (c) 1990 Data East Corporation (Japan) */
+	DRIVER( bouldshj )	/* (c) 1990 Data East Corporation (Japan) */
 		/* end of similar hardware */
 	DRIVER( stadhero )	/* (c) 1988 Data East Corporation (Japan) */
 	DRIVER( madmotor )	/* (c) [1989] Mitchell */
 		/* All these games have a unique code stamped on the mask roms */
 	DRIVER( vaportra )	/* MAA (c) 1989 Data East Corporation (World) */
-	DRIVER( vaportrau )	/* MAA (c) 1989 Data East Corporation (US) */
+	DRIVER( vaportru )	/* MAA (c) 1989 Data East Corporation (US) */
 	DRIVER( kuhga )		/* MAA (c) 1989 Data East Corporation (Japan) */
 	DRIVER( cbuster )	/* MAB (c) 1990 Data East Corporation (World) */
 	DRIVER( cbusterw )	/* MAB (c) 1990 Data East Corporation (World) */
 	DRIVER( cbusterj )	/* MAB (c) 1990 Data East Corporation (Japan) */
 	DRIVER( twocrude )	/* MAB (c) 1990 Data East USA (US) */
 	DRIVER( darkseal )	/* MAC (c) 1990 Data East Corporation (World) */
-	DRIVER( darkseal1 )	/* MAC (c) 1990 Data East Corporation (World) */
-	DRIVER( darksealj )	/* MAC (c) 1990 Data East Corporation (Japan) */
+	DRIVER( darksea1 )	/* MAC (c) 1990 Data East Corporation (World) */
+	DRIVER( darkseaj )	/* MAC (c) 1990 Data East Corporation (Japan) */
 	DRIVER( gatedoom )	/* MAC (c) 1990 Data East Corporation (US) */
-	DRIVER( gatedoom1 )	/* MAC (c) 1990 Data East Corporation (US) */
+	DRIVER( gatedom1 )	/* MAC (c) 1990 Data East Corporation (US) */
 	DRIVER( edrandy )	/* MAD (c) 1990 Data East Corporation (World) */
 	DRIVER( edrandy2 )	/* MAD (c) 1990 Data East Corporation (World) */
 	DRIVER( edrandy1 )	/* MAD (c) 1990 Data East Corporation (World) */
 	DRIVER( edrandyj )	/* MAD (c) 1990 Data East Corporation (Japan) */
 	DRIVER( supbtime )	/* MAE (c) 1990 Data East Corporation (World) */
-	DRIVER( supbtimea )	/* MAE (c) 1990 Data East Corporation (World) */
-	DRIVER( supbtimej )	/* MAE (c) 1990 Data East Corporation (Japan) */
+	DRIVER( supbtima )	/* MAE (c) 1990 Data East Corporation (World) */
+	DRIVER( supbtimj )	/* MAE (c) 1990 Data East Corporation (Japan) */
 	DRIVER( mutantf )	/* MAF (c) 1992 Data East Corporation (World) */
 	DRIVER( mutantf4 )	/* MAF (c) 1992 Data East Corporation (World) */
 	DRIVER( mutantf3 )	/* MAF (c) 1992 Data East Corporation (World) */
@@ -4950,27 +4256,26 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( joemac )	/* MAG (c) 1991 Data East Corporation (Japan) */
 	DRIVER( stoneage )	/* bootleg */
 	DRIVER( robocop2 )	/* MAH (c) 1991 Data East Corporation (World) */
-	DRIVER( robocop2u )	/* MAH (c) 1991 Data East Corporation (US) */
-	DRIVER( robocop2j )	/* MAH (c) 1991 Data East Corporation (Japan) */
+	DRIVER( robocp2u )	/* MAH (c) 1991 Data East Corporation (US) */
+	DRIVER( robocp2j )	/* MAH (c) 1991 Data East Corporation (Japan) */
 	DRIVER( thndzone )	/* MAJ (c) 1991 Data East Corporation (World) */
 	DRIVER( dassault )	/* MAJ (c) 1991 Data East Corporation (US) */
-	DRIVER( dassault4 )	/* MAJ (c) 1991 Data East Corporation (US) */
+	DRIVER( dassaul4 )	/* MAJ (c) 1991 Data East Corporation (US) */
 	DRIVER( chinatwn )	/* MAK (c) 1991 Data East Corporation (Japan) */
 	DRIVER( rohga )		/* MAM (c) 1991 Data East Corporation (Asia/Euro) */
 	DRIVER( rohga1 )	/* MAM (c) 1991 Data East Corporation (Asia/Euro) */
 	DRIVER( rohga2 )	/* MAM (c) 1991 Data East Corporation (Asia/Euro) */
 	DRIVER( rohgah )	/* MAM (c) 1991 Data East Corporation (Hong Kong) */
 	DRIVER( rohgau )	/* MAM (c) 1991 Data East Corporation (US) */
-	DRIVER( wolffang )	/* MAM (c) 1991 Data East Corporation (Japan) */
 	DRIVER( schmeisr )	/*     (c) 1993 Hot B */
 	DRIVER( captaven )	/* MAN (c) 1991 Data East Corporation (Asia) */
-	DRIVER( captavena )	/* MAN (c) 1991 Data East Corporation (Asia) */
-	DRIVER( captavene )	/* MAN (c) 1991 Data East Corporation (UK) */
-	DRIVER( captavenu )	/* MAN (c) 1991 Data East Corporation (US) */
-	DRIVER( captavenuu )	/* MAN (c) 1991 Data East Corporation (US) */
-	DRIVER( captavenua )	/* MAN (c) 1991 Data East Corporation (US) */
-	DRIVER( captavenj )	/* MAN (c) 1991 Data East Corporation (Japan) */
-						/* MAO ?? */
+	DRIVER( captavna )	/* MAN (c) 1991 Data East Corporation (Asia) */
+	DRIVER( captavne )	/* MAN (c) 1991 Data East Corporation (UK) */
+	DRIVER( captavnu )	/* MAN (c) 1991 Data East Corporation (US) */
+	DRIVER( captavuu )	/* MAN (c) 1991 Data East Corporation (US) */
+	DRIVER( captavua )	/* MAN (c) 1991 Data East Corporation (US) */
+	DRIVER( captavnj )	/* MAN (c) 1991 Data East Corporation (Japan) */
+				/* MAO ?? */
 	DRIVER( tumblep )	/* MAP (c) 1991 Data East Corporation (World) */
 	DRIVER( tumblepj )	/* MAP (c) 1991 Data East Corporation (Japan) */
 	DRIVER( tumbleb )	/* bootleg */
@@ -4992,112 +4297,105 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( dquizgo )	/* (c) 1998 SemiCom */
 	DRIVER( suprtrio )	/* (c) 1994 GameAce */
 	DRIVER( lemmings )	/* prototype (c) 1991 Data East USA (US) */
-						/* MAQ ?? */
+				/* MAQ ?? */
 	DRIVER( dragngun )	/* MAR (c) 1992 Data East Corporation (US) */
-	DRIVER( wizdfire )	/* MAS (c) 1992 Data East Corporation (Over Sea) */
-	DRIVER( wizdfireu )	/* MAS (c) 1992 Data East Corporation (US) */
-	DRIVER( darkseal2 )	/* MAS (c) 1992 Data East Corporation (Japan) */
+	DRIVER( wizdfire )	/* MAS (c) 1992 Data East Corporation (US) */
+	DRIVER( darksel2 )	/* MAS (c) 1992 Data East Corporation (Japan) */
 	DRIVER( funkyjet )	/* MAT (c) 1992 Mitchell */
-	DRIVER( funkyjetj )	/* MAT (c) 1992 Mitchell */
-						/* MAU ?? */
+	DRIVER( funkyjej )	/* MAT (c) 1992 Mitchell */
+				/* MAU ?? */
 	DRIVER( nitrobal )	/* MAV (c) 1992 Data East Corporation (US) */
 	DRIVER( gunball )	/* MAV (c) 1992 Data East Corporation (Japan) */
-						/* MAW ?? */
-						/* MAX ?? */
+				/* MAW ?? */
+				/* MAX ?? */
 	DRIVER( dietgo )	/* MAY (c) 1993 */
 	DRIVER( dietgoe )	/* MAY (c) 1993 */
 	DRIVER( dietgou )	/* MAY (c) 1993 */
 	DRIVER( dietgoj )	/* MAY (c) 1993 */
 	DRIVER( pktgaldx )	/* MAZ (c) 1993 Data East (Euro v3.00) */
-	DRIVER( pktgaldxj )	/* MAZ (c) 1993 */
-	DRIVER( pktgaldxb )	/* bootleg */
-						/* MBA ?? */
-						/* MBB ?? */
-						/* MBC ?? */
-	DRIVER( boogwing )	/* MBD (c) 1992 (Euro) */
-	DRIVER( boogwinga )	/* MBD (c) 1992 (Asia) */
-	DRIVER( ragtime )	/* MBD (c) 1992 (Japan) */
-	DRIVER( ragtimea )	/* MBD (c) 1992 (Japan) */
+	DRIVER( pktgaldj )	/* MAZ (c) 1993 */
+	DRIVER( pktgaldb )	/* bootleg */
+				/* MBA ?? */
+				/* MBB ?? */
+				/* MBC ?? */
+	DRIVER( boogwing )	/* MBD (c) 1992 */
+	DRIVER( boogwina )	/* MBD (c) 1992 */
+	DRIVER( ragtime )	/* MBD (c) 1992 */
 	DRIVER( dblewing )	/* MBE (c) 1993 Mitchell */
 	DRIVER( fghthist )	/* MBF (c) 1993 Data East Corporation (World) */
-	DRIVER( fghthistu )	/* MBF (c) 1993 Data East Corporation (US) */
-	DRIVER( fghthista )	/* MBF (c) 1993 Data East Corporation (US) */
-	DRIVER( fghthistj )	/* MBF (c) 1993 Data East Corporation (Japan) */
-	DRIVER( hvysmsh )	/* MBG (c) 1993 Data East Corporation (World) */
-	DRIVER( hvysmsha )	/* MBG (c) 1993 Data East Corporation (Asia) */
-	DRIVER( hvysmshj )	/* MBG (c) 1993 Data East Corporation (Japan) */
+	DRIVER( fghthstu )	/* MBF (c) 1993 Data East Corporation (US) */
+	DRIVER( fghthsta )	/* MBF (c) 1993 Data East Corporation (US) */
+	DRIVER( fghthstj )	/* MBF (c) 1993 Data East Corporation (Japan) */
+	DRIVER( hvysmsh )	/* MBG */
+	DRIVER( hvysmsha )	/* MBG */
 	DRIVER( nslasher )	/* MBH (c) 1993 Data East Corporation */
-	DRIVER( nslasherj )	/* MBH (c) 1993 Data East Corporation (Japan)*/
-	DRIVER( nslashers )	/* MBH (c) 1993 Data East Corporation (Japan)*/
-						/* MBI ?? */
-						/* MBJ ?? */
-						/* MBK ?? */
-						/* MBL ?? */
+	DRIVER( nslashej )	/* MBH (c) 1993 Data East Corporation (Japan)*/
+	DRIVER( nslashes )	/* MBH (c) 1993 Data East Corporation (Japan)*/
+				/* MBI ?? */
+				/* MBJ ?? */
+				/* MBK ?? */
+				/* MBL ?? */
 	DRIVER( lockload )	/* MBM (c) 1994 Data East Corporation (US) */
-	DRIVER( lockloadu )	/* MBM (c) 1994 Data East Corporation (US) */
+	DRIVER( locklodu )	/* MBM (c) 1994 Data East Corporation (US) */
 	DRIVER( joemacr )	/* MBN (c) 1994 */
 	DRIVER( joemacra )	/* MBN (c) 1994 */
-						/* MBO ?? */
-						/* MBP ?? */
-						/* MBQ ?? */
+				/* MBO ?? */
+				/* MBP ?? */
+				/* MBQ ?? */
 	DRIVER( tattass )	/* prototype (c) 1994 Data East Pinball (US) */
 	DRIVER( tattassa )	/* prototype (c) 1994 Data East Pinball (Asia) */
 	DRIVER( charlien )	/* MBR (c) 1994 Mitchell */
-						/* MBS ?? */
-						/* MBT ?? */
-						/* MBU ?? */
-						/* MBV ?? */
-						/* MBW ?? */
+				/* MBS ?? */
+				/* MBT ?? */
+				/* MBU ?? */
+				/* MBV ?? */
+				/* MBW ?? */
 	DRIVER( wcvol95 )	/* MBX (c) 1993 Data East */
-						/* MBY ?? */
+				/* MBY ?? */
 	DRIVER( backfire )	/* MBZ (c) 1995 */
-	DRIVER( backfirea )	/* MBZ (c) 1995 */
-						/* MCA ?? */
+	DRIVER( backfira )	/* MBZ (c) 1995 */
+				/* MCA ?? */
 	DRIVER( prtytime )	/* MCB (c) 1995 Mitchell */
 	DRIVER( gangonta )	/* MCB (c) 1995 Mitchell */
 	DRIVER( chainrec )	/* MCC (c) 1994 */
 	DRIVER( magdrop )	/* MCC (c) 1995 Data East */
 	DRIVER( magdropp )	/* MCC (c) 1995 Data East */
-						/* MCD ?? */
-	/* MCE Dunk Dream 95/Hoops96 See MLC games below */
+				/* MCD ?? */
+				/* MCE Dunk Dream 95/Hoops96 See MLC games below */
 	DRIVER( osman )		/* MCF (c) 1996 Mitchell */
 	DRIVER( candance )	/* MCF (c) 1996 Mitchell */
 	DRIVER( sotsugyo )	/*     (c) 1995 Mitchell (Atlus license) */
 	DRIVER( sshangha )	/*     (c) 1992 Hot-B */
-	DRIVER( sshanghab )	/* bootleg */
+	DRIVER( sshanghb )	/* bootleg */
 
 	/* Data East MLC Games */
 	DRIVER( hoops96 )	/* MCE (c) 1996 Data East Corporation */
 	DRIVER( ddream95 )	/* MCE (c) 1996 Data East Corporation */
 	DRIVER( hoops95 )	/* MCE (c) 1996 Data East Corporation */
 	DRIVER( avengrgs )	/* MCG (c) 1995 Data East Corporation (World) */
-	DRIVER( avengrgsj )	/* MCG (c) 1995 Data East Corporation (Japan) */
-	DRIVER( skullfng )	/* MCH (c) 1996 Data East Corporation (World) */
-	DRIVER( skullfngj )	/* MCH (c) 1996 Data East Corporation (Japan) */
+	DRIVER( avengrgj )	/* MCG (c) 1995 Data East Corporation (Japan) */
+	DRIVER( skullfng )	/* MCH (c) 1996 Data East Corporation (Japan) */
 	DRIVER( stadhr96 )	/* MCM (c) 1996 Data East */
-	DRIVER( stadhr96a )	/* MCM (c) 1996 Data East */
+	DRIVER( stadh96a )	/* MCM (c) 1996 Data East */
 
 	/* Tehkan / Tecmo games (Tehkan became Tecmo in 1986) */
 	DRIVER( senjyo )	/* (c) 1983 Tehkan */
 	DRIVER( starforc )	/* (c) 1984 Tehkan */
-	DRIVER( starforce )	/* (c) 1984 Tehkan */
-	DRIVER( starforcb )	/* (c) 1984 Tehkan */
-	DRIVER( starforca )	/* (c) 1984 Tehkan */
+	DRIVER( starfore )	/* (c) 1984 Tehkan */
+	DRIVER( starforb )	/* (c) 1984 Tehkan */
 	DRIVER( megaforc )	/* (c) 1985 Tehkan + Video Ware license */
 	DRIVER( baluba )	/* (c) 1986 Able Corp. */
 	DRIVER( bombjack )	/* (c) 1984 Tehkan */
-	DRIVER( bombjack2 )	/* (c) 1984 Tehkan */
+	DRIVER( bombjac2 )	/* (c) 1984 Tehkan */
 	DRIVER( pbaction )	/* (c) 1985 Tehkan */
-	DRIVER( pbaction2 )	/* (c) 1985 Tehkan */
-	DRIVER( pbaction3 )	/* (c) 1985 Tehkan */
-	DRIVER( pbaction4 )	/* (c) 1985 Tehkan */
-						/* 6009 Tank Busters */
+	DRIVER( pbactio2 )	/* (c) 1985 Tehkan */
+	DRIVER( pbactio3 )	/* (c) 1985 Tehkan */
+				/* 6009 Tank Busters */
 	DRIVER( ponttehk )	/* 6011 - (c) 1985 Tehkan */
 	DRIVER( lvpoker )	/* ???? - (c) 1985 Tehkan */
 	DRIVER( lvcards )	/* (c) 1985 Tehkan */
 	DRIVER( tehkanwc )	/* (c) 1985 Tehkan */
-	DRIVER( tehkanwcb )	/* bootleg */
-	DRIVER( tehkanwcc )	/* bootleg */
+	DRIVER( tehkanwb )	/* bootleg */
 	DRIVER( gridiron )	/* (c) 1985 Tehkan */
 	DRIVER( teedoff )	/* 6102 - (c) 1986 Tecmo */
 	DRIVER( solomon )	/* (c) 1986 Tecmo */
@@ -5108,16 +4406,14 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( rygarj )	/* 6002 - (c) 1986 Tecmo */
 	DRIVER( gemini )	/* (c) 1987 Tecmo */
 	DRIVER( silkworm )	/* 6217 - (c) 1988 Tecmo */
-	DRIVER( silkworm2 )	/* 6217 - (c) 1988 Tecmo */
-	DRIVER( backfirt )	/* bootleg [(c) 1988 Tecmo] */
+	DRIVER( silkwrm2 )	/* 6217 - (c) 1988 Tecmo */
 	DRIVER( tbowl )		/* 6206 - (c) 1987 Tecmo */
 	DRIVER( tbowlj )	/* 6206 - (c) 1987 Tecmo */
 	DRIVER( shadoww )	/* 6215 - (c) 1988 Tecmo (World) */
 	DRIVER( shadowwa )	/* 6215 - (c) 1988 Tecmo (World) */
 	DRIVER( gaiden )	/* 6215 - (c) 1988 Tecmo (US) */
 	DRIVER( ryukendn )	/* 6215 - (c) 1989 Tecmo (Japan) */
-	DRIVER( ryukendna )	/* 6215 - (c) 1989 Tecmo (Japan) */
-	DRIVER( mastninj )	/* bootleg */
+	DRIVER( ryukenda )	/* 6215 - (c) 1989 Tecmo (Japan) */
 	DRIVER( wildfang )	/* (c) 1989 Tecmo */
 	DRIVER( tknight )	/* (c) 1989 Tecmo */
 	DRIVER( stratof )	/* (c) 1991 Tecmo */
@@ -5125,24 +4421,20 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( drgnbowl )	/* (c) 1992 Nics */
 	DRIVER( wc90 )		/* (c) 1989 Tecmo */
 	DRIVER( wc90a )		/* (c) 1989 Tecmo */
-	DRIVER( wc90b )		/* (c) 1989 Tecmo */
 	DRIVER( wc90t )		/* (c) 1989 Tecmo */
-	DRIVER( wc90b1 )	/* bootleg */
-	DRIVER( wc90b2 )	/* bootleg */
+	DRIVER( wc90b )		/* bootleg */
 	DRIVER( spbactn )	/* 9002 - (c) 1991 Tecmo */
 	DRIVER( spbactnj )	/* 9002 - (c) 1991 Tecmo */
 	DRIVER( fstarfrc )	/* (c) 1992 Tecmo */
-	DRIVER( fstarfrcj )	/* (c) 1992 Tecmo */
 	DRIVER( ginkun )	/* (c) 1995 Tecmo */
 	DRIVER( deroon )	/* (c) 1996 Tecmo */
 	DRIVER( tkdensho )	/* (c) 1996 Tecmo */
-	DRIVER( tkdenshoa )	/* (c) 1996 Tecmo */
 
 	/* Konami bitmap games */
 	DRIVER( tutankhm )	/* GX350 (c) 1982 Konami */
-	DRIVER( tutankhms )	/* GX350 (c) 1982 Stern */
+	DRIVER( tutankst )	/* GX350 (c) 1982 Stern */
 	DRIVER( junofrst )	/* GX310 (c) 1983 Konami */
-	DRIVER( junofrstg )	/* GX310 (c) 1983 Konami + Gottlieb license */
+	DRIVER( junofstg )	/* GX310 (c) 1983 Konami + Gottlieb license */
 
 	/* Konami games */
 	DRIVER( pooyan )	/* GX320 (c) 1982 */
@@ -5154,25 +4446,25 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( spaceplt )	/* bootleg */
 	DRIVER( psurge )	/* (c) 1988 unknown (NOT Konami) */
 	DRIVER( megazone )	/* GX319 (c) 1983 */
-	DRIVER( megazonea )	/* GX319 (c) 1983 */
-	DRIVER( megazoneb )	/* GX319 (c) 1983 + Kosuka */
-	DRIVER( megazonec )	/* GX319 (c) 1983 + Kosuka */
-	DRIVER( megazonei )	/* GX319 (c) 1983 + Interlogic / Kosuka */
+	DRIVER( megazona )	/* GX319 (c) 1983 */
+	DRIVER( megazonb )	/* GX319 (c) 1983 + Kosuka */
+	DRIVER( megazonc )	/* GX319 (c) 1983 + Kosuka */
+	DRIVER( megaznik )	/* GX319 (c) 1983 + Interlogic / Kosuka */
 	DRIVER( pandoras )	/* GX328 (c) 1984 + Interlogic */
 	DRIVER( gyruss )	/* GX347 (c) 1983 */
 	DRIVER( gyrussce )	/* GX347 (c) 1983 + Centuri license */
 	DRIVER( venus )		/* bootleg */
 	DRIVER( trackfld )	/* GX361 (c) 1983 */
-	DRIVER( trackfldc )	/* GX361 (c) 1983 + Centuri license */
+	DRIVER( trackflc )	/* GX361 (c) 1983 + Centuri license */
 	DRIVER( hyprolym )	/* GX361 (c) 1983 */
-	DRIVER( hyprolymb )	/* bootleg */
+	DRIVER( hyprolyb )	/* bootleg */
 	DRIVER( atlantol )	/* bootleg */
 	DRIVER( wizzquiz )	/* (c) 1985 Konami */
-	DRIVER( wizzquiza )	/* (c) 1985 Zilec-Zenitone */
+	DRIVER( wizzquza )	/* (c) 1985 Zilec-Zenitone */
 	DRIVER( reaktor )	/* (c) 1985 Zilec */
 	DRIVER( mastkin )	/* (c) 1988 Du Tech */
 	DRIVER( rocnrope )	/* GX364 (c) 1983 */
-	DRIVER( rocnropek )	/* GX364 (c) 1983 + Kosuka */
+	DRIVER( rocnropk )	/* GX364 (c) 1983 + Kosuka */
 	DRIVER( circusc )	/* GX380 (c) 1984 */
 	DRIVER( circusc2 )	/* GX380 (c) 1984 */
 	DRIVER( circusc3 )	/* GX380 (c) 1984 */
@@ -5183,10 +4475,9 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( tp84b )		/* GX388 (c) 1984 */
 	DRIVER( hyperspt )	/* GX330 (c) 1984 + Centuri */
 	DRIVER( hpolym84 )	/* GX330 (c) 1984 */
-	DRIVER( sbasketb )	/* GX405 (c) 1984 (Version I, Encrypted) */
-	DRIVER( sbasketh )	/* GX405 (c) 1984 (Version H, Unprotected) */
-	DRIVER( sbasketg )	/* GX405 (c) 1984 (Version G, Encrypted) */
-	DRIVER( sbaskete )	/* GX405 (c) 1984 (Version E, Encrypted) */
+	DRIVER( sbasketb )	/* GX405 (c) 1984 */
+	DRIVER( sbasketo )	/* GX405 (c) 1984 */
+	DRIVER( sbasketu )	/* GX405 (c) 1984 */
 	DRIVER( mikie )		/* GX469 (c) 1984 */
 	DRIVER( mikiej )	/* GX469 (c) 1984 */
 	DRIVER( mikiehs )	/* GX469 (c) 1984 */
@@ -5205,10 +4496,10 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( mrgoemon )	/* GX621 (c) 1986 (Japan) */
 	DRIVER( jailbrek )	/* GX507 (c) 1986 */
 	DRIVER( manhatan )	/* GX507 (c) 1986 (Japan) */
-   	DRIVER( jailbrekb )	/* bootleg */
+   	DRIVER( jailbrkb )	/* bootleg */
 	DRIVER( scotrsht )	/* GX545 (c) 1985 */
 	DRIVER( finalizr )	/* GX523 (c) 1985 */
-	DRIVER( finalizrb )	/* bootleg */
+	DRIVER( finalizb )	/* bootleg */
 	DRIVER( ironhors )	/* GX560 (c) 1986 */
 	DRIVER( dairesya )	/* GX560 (c) 1986 (Japan) */
 	DRIVER( farwest )	/* bootleg */
@@ -5230,21 +4521,21 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( bootcamp )	/* GX611 (c) 1987 */
 	DRIVER( combascb )	/* bootleg */
 	DRIVER( rockrage )	/* GX620 (c) 1986 (World?) */
-	DRIVER( rockragea )	/* GX620 (c) 1986 (Prototype?) */
-	DRIVER( rockragej )	/* GX620 (c) 1986 (Japan) */
+	DRIVER( rockraga )	/* GX620 (c) 1986 (Prototype?) */
+	DRIVER( rockragj )	/* GX620 (c) 1986 (Japan) */
 	DRIVER( mx5000 )	/* GX669 (c) 1987 */
 	DRIVER( flkatck )	/* GX669 (c) 1987 (Japan) */
 	DRIVER( fastlane )	/* GX752 (c) 1987 */
 	DRIVER( tricktrp )	/* GX771 (c) 1987 */
 	DRIVER( labyrunr )	/* GX771 (c) 1987 (Japan) */
-	DRIVER( labyrunrk )	/* GX771 (c) 1987 (Japan) */
+	DRIVER( labyrunk )	/* GX771 (c) 1987 (Japan) */
 	DRIVER( thehustl )	/* GX765 (c) 1987 (Japan) */
-	DRIVER( thehustlj )	/* GX765 (c) 1987 (Japan) */
+	DRIVER( thehustj )	/* GX765 (c) 1987 (Japan) */
 	DRIVER( rackemup )	/* GX765 (c) 1987 */
 	DRIVER( battlnts )	/* GX777 (c) 1987 */
-	DRIVER( battlntsj )	/* GX777 (c) 1987 (Japan) */
+	DRIVER( battlntj )	/* GX777 (c) 1987 (Japan) */
 	DRIVER( bladestl )	/* GX797 (c) 1987 */
-	DRIVER( bladestle )	/* GX797 (c) 1987 */
+	DRIVER( bladstle )	/* GX797 (c) 1987 */
 	DRIVER( hcastle )	/* GX768 (c) 1988 */
 	DRIVER( hcastleo )	/* GX768 (c) 1988 */
 	DRIVER( hcastlej )	/* GX768 (c) 1988 (Japan) */
@@ -5255,26 +4546,26 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( scontra )	/* GX775 (c) 1988 */
 	DRIVER( scontraj )	/* GX775 (c) 1988 (Japan) */
 	DRIVER( thunderx )	/* GX873 (c) 1988 */
-	DRIVER( thunderxa )	/* GX873 (c) 1988 */
-	DRIVER( thunderxb )	/* GX873 (c) 1988 */
-	DRIVER( thunderxj )	/* GX873 (c) 1988 (Japan) */
+	DRIVER( thnderxa )	/* GX873 (c) 1988 */
+	DRIVER( thnderxb )	/* GX873 (c) 1988 */
+	DRIVER( thnderxj )	/* GX873 (c) 1988 (Japan) */
 	DRIVER( mainevt )	/* GX799 (c) 1988 */
 	DRIVER( mainevto )	/* GX799 (c) 1988 */
-	DRIVER( mainevt2p )	/* GX799 (c) 1988 */
+	DRIVER( mainev2p )	/* GX799 (c) 1988 */
 	DRIVER( ringohja )	/* GX799 (c) 1988 (Japan) */
 	DRIVER( devstors )	/* GX890 (c) 1988 */
-	DRIVER( devstors2 )	/* GX890 (c) 1988 */
-	DRIVER( devstors3 )	/* GX890 (c) 1988 */
+	DRIVER( devstor2 )	/* GX890 (c) 1988 */
+	DRIVER( devstor3 )	/* GX890 (c) 1988 */
 	DRIVER( garuka )	/* GX890 (c) 1988 (Japan) */
 	DRIVER( 88games )	/* GX861 (c) 1988 */
 	DRIVER( konami88 )	/* GX861 (c) 1988 */
 	DRIVER( hypsptsp )	/* GX861 (c) 1988 (Japan) */
 	DRIVER( gbusters )	/* GX878 (c) 1988 */
-	DRIVER( gbustersa )	/* GX878 (c) 1988 */
+	DRIVER( gbustera )	/* GX878 (c) 1988 */
 	DRIVER( crazycop )	/* GX878 (c) 1988 (Japan) */
 	DRIVER( crimfght )	/* GX821 (c) 1989 (US) */
-	DRIVER( crimfght2 )	/* GX821 (c) 1989 (World) */
-	DRIVER( crimfghtj )	/* GX821 (c) 1989 (Japan) */
+	DRIVER( crimfgt2 )	/* GX821 (c) 1989 (World) */
+	DRIVER( crimfgtj )	/* GX821 (c) 1989 (Japan) */
 	DRIVER( spy )		/* GX857 (c) 1989 (World) */
 	DRIVER( spyu )		/* GX857 (c) 1989 (US) */
 	DRIVER( bottom9 )	/* GX891 (c) 1989 */
@@ -5288,28 +4579,27 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( aliensu )	/* GX875 (c) 1990 (US) */
 	DRIVER( aliensj )	/* GX875 (c) 1990 (Japan) */
 	DRIVER( aliensj2 )	/* GX875 (c) 1990 (Japan) */
-	DRIVER( aliensa )	/* GX875 (c) 1990 (Asia) */
 	DRIVER( suratk )	/* GX911 (c) 1990 (World) */
 	DRIVER( suratka )	/* GX911 (c) 1990 (Asia) */
 	DRIVER( suratkj )	/* GX911 (c) 1990 (Japan) */
 	DRIVER( parodius )	/* GX955 (c) 1990 (World) */
-	DRIVER( parodiusj )	/* GX955 (c) 1990 (Japan) */
+	DRIVER( parodisj )	/* GX955 (c) 1990 (Japan) */
 	DRIVER( rollerg )	/* GX999 (c) 1991 (US) */
 	DRIVER( rollergj )	/* GX999 (c) 1991 (Japan) */
 	DRIVER( simpsons )	/* GX072 (c) 1991 */
-	DRIVER( simpsons4pa )	/* GX072 (c) 1991 */
-	DRIVER( simpsons2p )	/* GX072 (c) 1991 */
-	DRIVER( simpsons2p2 )	/* GX072 (c) 1991 */
-	DRIVER( simpsons2pa )	/* GX072 (c) 1991 (Asia) */
-	DRIVER( simpsons2pj )	/* GX072 (c) 1991 (Japan) */
+	DRIVER( simps4pa )	/* GX072 (c) 1991 */
+	DRIVER( simpsn2p )	/* GX072 (c) 1991 */
+	DRIVER( simps2pa )	/* GX072 (c) 1991 */
+	DRIVER( simp2pa )	/* GX072 (c) 1991 (Asia) */
+	DRIVER( simps2pj )	/* GX072 (c) 1991 (Japan) */
 	DRIVER( esckids )	/* GX975 (c) 1991 (Asia) */
 	DRIVER( esckidsj )	/* GX975 (c) 1991 (Japan) */
 	DRIVER( vendetta )	/* GX081 (c) 1991 (World) */
-	DRIVER( vendettar )	/* GX081 (c) 1991 (World) */
-	DRIVER( vendetta2p )/* GX081 (c) 1991 (World) */
-	DRIVER( vendetta2pu )/* GX081 (c) 1991 (Asia) */
-	DRIVER( vendetta2pd )/* GX081 (c) 1991 (Asia) */
-	DRIVER( vendettaj )	/* GX081 (c) 1991 (Japan) */
+	DRIVER( vendetao )	/* GX081 (c) 1991 (World) */
+	DRIVER( vendet2p )	/* GX081 (c) 1991 (World) */
+	DRIVER( vendetas )	/* GX081 (c) 1991 (Asia) */
+	DRIVER( vendtaso )	/* GX081 (c) 1991 (Asia) */
+	DRIVER( vendettj )	/* GX081 (c) 1991 (Japan) */
 	DRIVER( mogura )	/* GX141 (c) 1991 */
 	DRIVER( wecleman )	/* GX602 (c) 1986 */
 	DRIVER( hotchase )	/* GX763 (c) 1988 */
@@ -5318,24 +4608,23 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( ultraman )	/* GX910 (c) 1991 Banpresto/Bandai */
 	DRIVER( hexion )	/* GX122 (c) 1992 */
 	DRIVER( lethalen )	/* GX191 (c) 1992 */
-	DRIVER( lethalenua )	/* GX191 (c) 1992 */
-	DRIVER( lethalenux )	/* GX191 (c) 1992 */
-	DRIVER( lethaleneab )	/* GX191 (c) 1992 */
-	DRIVER( lethaleneae )	/* GX191 (c) 1992 */
-	DRIVER( lethalenj )	/* GX191 (c) 1992 */
-	DRIVER( tgtpanic )	/* GX601 (c) 1996 */
+	DRIVER( lethalua )	/* GX191 (c) 1992 */
+	DRIVER( lethalux )	/* GX191 (c) 1992 */
+	DRIVER( letheab )	/* GX191 (c) 1992 */
+	DRIVER( letheae )	/* GX191 (c) 1992 */
+	DRIVER( lethalej )	/* GX191 (c) 1992 */
 
 	/* Konami "Nemesis hardware" games */
 	DRIVER( nemesis )	/* GX456 (c) 1985 */
-	DRIVER( nemesisuk )	/* GX456 (c) 1985 */
+	DRIVER( nemesuk )	/* GX456 (c) 1985 */
 	DRIVER( konamigt )	/* GX561 (c) 1985 */
 	DRIVER( salamand )	/* GX587 (c) 1986 */
-	DRIVER( salamandj )	/* GX587 (c) 1986 */
+	DRIVER( salamanj )	/* GX587 (c) 1986 */
 	DRIVER( lifefrce )	/* GX587 (c) 1986 (US) */
-	DRIVER( lifefrcej )	/* GX587 (c) 1986 (Japan) */
+	DRIVER( lifefrcj )	/* GX587 (c) 1986 (Japan) */
 	DRIVER( blkpnthr )	/* GX604 (c) 1987 (Japan) */
 	DRIVER( citybomb )	/* GX787 (c) 1987 (World) */
-	DRIVER( citybombj )	/* GX787 (c) 1987 (Japan) */
+	DRIVER( citybmrj )	/* GX787 (c) 1987 (Japan) */
 	DRIVER( kittenk )	/* GX712 (c) 1988 */
 	DRIVER( nyanpani )	/* GX712 (c) 1988 (Japan) */
 	DRIVER( hcrash )	/* GX790 (c) 1987 */
@@ -5352,12 +4641,10 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( darkadv )	/* GX687 (c) 1987 */
 	DRIVER( majuu )		/* GX687 (c) 1987 (Japan) */
 	DRIVER( vulcan )	/* GX785 (c) 1988 */
-	DRIVER( vulcana )	/* GX785 (c) 1988 */
-	DRIVER( vulcanb )	/* GX785 (c) 1988 */
 	DRIVER( gradius2 )	/* GX785 (c) 1988 (Japan) */
-	DRIVER( gradius2a )	/* GX785 (c) 1988 (Japan) */
-	DRIVER( gradius2b )	/* GX785 (c) 1988 (Japan) */
-	DRIVER( cuebrickj )	/* GX903 (c) 1989 (Japan) */
+	DRIVER( grdius2a )	/* GX785 (c) 1988 (Japan) */
+	DRIVER( grdius2b )	/* GX785 (c) 1988 (Japan) */
+	DRIVER( cuebrckj )	/* GX903 (c) 1989 */
 	DRIVER( fround )	/* GX870 (c) 1988 */
 	DRIVER( froundl )	/* GX870 (c) 1988 */
 	DRIVER( hpuncher )	/* GX870 (c) 1988 (Japan) */
@@ -5377,35 +4664,34 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( tmnt2pj )	/* GX963 (c) 1990 (Japan) */
 	DRIVER( tmnt2po )	/* GX963 (c) 1989 (Oceania) */
 	DRIVER( punkshot )	/* GX907 (c) 1990 (US) */
-	DRIVER( punkshot2 )	/* GX907 (c) 1990 (US) */
-	DRIVER( punkshotj )	/* GX907 (c) 1990 (Japan) */
+	DRIVER( punksht2 )	/* GX907 (c) 1990 (US) */
+	DRIVER( punkshtj )	/* GX907 (c) 1990 (Japan) */
 	DRIVER( lgtnfght )	/* GX939 (c) 1990 (World) */
-	DRIVER( lgtnfghta )	/* GX939 (c) 1990 (Asia) */
-	DRIVER( lgtnfghtu )	/* GX939 (c) 1990 (US) */
+	DRIVER( lgtnfgha )	/* GX939 (c) 1990 (Asia) */
+	DRIVER( lgtnfghu )	/* GX939 (c) 1990 (US) */
 	DRIVER( trigon )	/* GX939 (c) 1990 (Japan) */
 	DRIVER( blswhstl )	/* GX060 (c) 1991 */
 	DRIVER( detatwin )	/* GX060 (c) 1991 (Japan) */
 	DRIVER( glfgreat )	/* GX061 (c) 1991 */
-	DRIVER( glfgreatj )	/* GX061 (c) 1991 (Japan) */
+	DRIVER( glfgretj )	/* GX061 (c) 1991 (Japan) */
 	DRIVER( tmnt2 )		/* GX063 (c) 1991 (US) */
 	DRIVER( tmnt2a )	/* GX063 (c) 1991 (Asia) */
 	DRIVER( tmht22pe )	/* GX063 (c) 1991 (UK) */
 	DRIVER( tmnt22pu )	/* GX063 (c) 1991 (US) */
 	DRIVER( ssriders )	/* GX064 (c) 1991 (World) */
-	DRIVER( ssridersebd )	/* GX064 (c) 1991 (World) */
-	DRIVER( ssridersebc )	/* GX064 (c) 1991 (World) */
-	DRIVER( ssridersuda )	/* GX064 (c) 1991 (US) */
-	DRIVER( ssriderseaa )	/* GX064 (c) 1991 (US) */
-	DRIVER( ssridersuac )	/* GX064 (c) 1991 (US) */
-	DRIVER( ssridersubc )	/* GX064 (c) 1991 (US) */
-	DRIVER( ssridersabd )	/* GX064 (c) 1991 (Asia) */
-	DRIVER( ssridersadd )	/* GX064 (c) 1991 (Asia) */
-	DRIVER( ssridersjbd )	/* GX064 (c) 1991 (Japan) */
-	DRIVER( ssridersb )	/* bootleg */
+	DRIVER( ssrdrebd )	/* GX064 (c) 1991 (World) */
+	DRIVER( ssrdrebc )	/* GX064 (c) 1991 (World) */
+	DRIVER( ssrdruda )	/* GX064 (c) 1991 (US) */
+	DRIVER( ssrdreaa )	/* GX064 (c) 1991 (US) */
+	DRIVER( ssrdruac )	/* GX064 (c) 1991 (US) */
+	DRIVER( ssrdrubc )	/* GX064 (c) 1991 (US) */
+	DRIVER( ssrdrabd )	/* GX064 (c) 1991 (Asia) */
+	DRIVER( ssrdradd )	/* GX064 (c) 1991 (Asia) */
+	DRIVER( ssrdrjbd )	/* GX064 (c) 1991 (Japan) */
+	DRIVER( sunsetbl )	/* bootleg */
 	DRIVER( xmen )		/* GX065 (c) 1992 (US) */
 	DRIVER( xmenj )		/* GX065 (c) 1992 (Japan) */
-	DRIVER( xmen2pe )	/* GX065 (c) 1992 (World) */
-	DRIVER( xmen2pa )	/* GX065 (c) 1992 (Asia) */
+	DRIVER( xmen2p )	/* GX065 (c) 1992 (World) */
 	DRIVER( xmen2pj )	/* GX065 (c) 1992 (Japan) */
 	DRIVER( xmen6p )	/* GX065 (c) 1992 */
 	DRIVER( xmen6pu )	/* GX065 (c) 1992 */
@@ -5413,17 +4699,15 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( xexexa )	/* GX067 (c) 1991 (AAA) */
 	DRIVER( xexexj )	/* GX067 (c) 1991 (Japan) */
 	DRIVER( asterix )	/* GX068 (c) 1992 (World) */
-	DRIVER( asterixeac )	/* GX068 (c) 1992 (World) */
-	DRIVER( asterixeaa )	/* GX068 (c) 1992 (World) */
-	DRIVER( asterixj )	/* GX068 (c) 1992 (Japan) */
+	DRIVER( astrxeac )	/* GX068 (c) 1992 (World) */
+	DRIVER( astrxeaa )	/* GX068 (c) 1992 (World) */
 	DRIVER( gijoe )		/* GX069 (c) 1991 (World) */
 	DRIVER( gijoeu )	/* GX069 (c) 1991 (US) */
 	DRIVER( gijoej )	/* GX069 (c) 1991 (Japan) */
-	DRIVER( thndrx2 )	/* GX073 (c) 1991 (World) */
+	DRIVER( thndrx2 )	/* GX073 (c) 1991 (Japan) */
 	DRIVER( thndrx2a )	/* GX073 (c) 1991 (Asia) */
-	DRIVER( thndrx2j )	/* GX073 (c) 1991 (Japan) */
 	DRIVER( prmrsocr )	/* GX101 (c) 1993 (Europe) */
-	DRIVER( prmrsocrj )	/* GX101 (c) 1993 (Japan) */
+	DRIVER( prmrsocj )	/* GX101 (c) 1993 (Japan) */
 	DRIVER( qgakumon )	/* GX248 (c) 1993 (Japan) */
 	DRIVER( moo )		/* GX151 (c) 1992 (World) */
 	DRIVER( mooua )		/* GX151 (c) 1992 (US) */
@@ -5431,28 +4715,25 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( moobl )		/* bootleg */
 	DRIVER( bucky )		/* GX173 (c) 1992 (World) */
 	DRIVER( buckyua )	/* GX173 (c) 1992 (US) */
-	DRIVER( buckyaa )	/* GX173 (c) 1992 (Asia) */
 	DRIVER( gaiapols )	/* GX123 (c) 1993 (Europe) */
-	DRIVER( gaiapolsu )	/* GX123 (c) 1993 (US) */
-	DRIVER( gaiapolsj )	/* GX123 (c) 1993 (Japan) */
+	DRIVER( gaiapolu )	/* GX123 (c) 1993 (US) */
+	DRIVER( gaiapolj )	/* GX123 (c) 1993 (Japan) */
 	DRIVER( mystwarr )	/* GX128 (c) 1993 (World) */
-	DRIVER( mystwarru )	/* GX128 (c) 1993 (US) */
-	DRIVER( mystwarrj )	/* GX128 (c) 1993 (Japan) */
+	DRIVER( mystwaru )	/* GX128 (c) 1993 (US) */
 	DRIVER( viostorm )	/* GX168 (c) 1993 (Europe) */
-	DRIVER( viostormu )	/* GX168 (c) 1993 (US) */
-	DRIVER( viostormub )	/* GX168 (c) 1993 (US) */
-	DRIVER( viostormj )	/* GX168 (c) 1993 (Japan) */
-	DRIVER( viostorma )	/* GX168 (c) 1993 (Asia) */
+	DRIVER( viostrmu )	/* GX168 (c) 1993 (US) */
+	DRIVER( viostrmj )	/* GX168 (c) 1993 (Japan) */
+	DRIVER( viostrma )	/* GX168 (c) 1993 (Asia) */
 	DRIVER( mmaulers )	/* GX170 (c) 1993 (Europe) */
 	DRIVER( dadandrn )	/* GX170 (c) 1993 (Japan) */
 	DRIVER( metamrph )	/* GX224 (c) 1993 (Europe) */
-	DRIVER( metamrphu )	/* GX224 (c) 1993 (US) */
-	DRIVER( metamrphj )	/* GX224 (c) 1993 (Japan) */
+	DRIVER( metamrpu )	/* GX224 (c) 1993 (US) */
+	DRIVER( metamrpj )	/* GX224 (c) 1993 (Japan) */
 	DRIVER( mtlchamp )	/* GX234 (c) 1993 (World) */
-	DRIVER( mtlchamp1 )	/* GX234 (c) 1993 (World) */
-	DRIVER( mtlchampu )	/* GX234 (c) 1993 (US) */
-	DRIVER( mtlchampj )	/* GX234 (c) 1993 (Japan) */
-	DRIVER( mtlchampa )	/* GX234 (c) 1993 (Japan) */
+	DRIVER( mtlchmp1 )	/* GX234 (c) 1993 (World) */
+	DRIVER( mtlchmpu )	/* GX234 (c) 1993 (US) */
+	DRIVER( mtlchmpj )	/* GX234 (c) 1993 (Japan) */
+	DRIVER( mtlchmpa )	/* GX234 (c) 1993 (Japan) */
 	DRIVER( rungun )	/* GX247 (c) 1993 (World) */
 	DRIVER( runguna )	/* GX247 (c) 1993 (World) */
 	DRIVER( rungunu )	/* GX247 (c) 1993 (US) */
@@ -5467,64 +4748,58 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	/* Konami dual 68000 games */
 	DRIVER( overdriv )	/* GX789 (c) 1990 */
 	DRIVER( gradius3 )	/* GX945 (c) 1989 (Japan) */
-	DRIVER( gradius3a )	/* GX945 (c) 1989 (Asia) */
-	DRIVER( gradius3e )	/* GX945 (c) 1989 (World?) */
+	DRIVER( grdius3a )	/* GX945 (c) 1989 (Asia) */
+	DRIVER( grdius3e )	/* GX945 (c) 1989 (World?) */
 
 	/* Konami 68020 games */
 	DRIVER( plygonet )	/* GX305 (c) 1993 */
-	DRIVER( polynetw )	/* GX305 too? (c) 1993 */
 
 	/* Konami System GX games */
 	DRIVER( konamigx )
 
 	/* GX Type 1 */
-	DRIVER( racinfrc )	/* 1994.?? GX250 (Europe) */
-	DRIVER( racinfrcu )	/* 1994.03 GX250 (US) */
-						/* 1994.02 (Japan) */
-	DRIVER( opengolf )	/* 1994.?? GX218 (Europe) */
-	DRIVER( opengolf2 )	/* 1994.?? GX218 (Europe) */
-	DRIVER( ggreats2 )	/* 1994.03 GX218 (Japan) */
-						/* 1995.03 GX218 (US) */
+	DRIVER( racinfrc )	/* GX250 (c) 1994 */
+	DRIVER( racinfru )	/* GX250 (c) 1994 */
+	DRIVER( opengolf )	/* GX218 (c) 1994 */
+	DRIVER( opengol2 )	/* GX218 (c) 1994 */
+	DRIVER( ggreats2 )	/* GX218 (c) 1994 */
 
 	/* GX Type 2 */
-	DRIVER( le2 )		/* 1994.?? GX312 (Europe) */
-	DRIVER( le2u )		/* 1994.04 GX312 (US) */
-	DRIVER( le2j )		/* 1994.06 GX312 (Japan) */
-	DRIVER( puzldama )	/* 1994.07 GX315 (Japan) */
-	DRIVER( gokuparo )	/* 1994.04 GX321 (Japan) */
-	DRIVER( fantjour )	/* 1994.?? GX321 (US?) */
-	DRIVER( dragoona )	/* 1995.?? GX417 (Asia) */
-	DRIVER( dragoonj )	/* 1995.08 GX417 (Japan) */
-	DRIVER( tbyahhoo )	/* 1995.04 GX424 (Japan) */
-	DRIVER( tkmmpzdm )	/* 1995.12 GX515 (Japan) */
-	DRIVER( salmndr2 )	/* 1996.01 GX521 (Japan) */
-	DRIVER( salmndr2a )	/* 1996.?? GX521 (Asia) */
-	DRIVER( sexyparo )	/* 1996.02 GX533 (Japan) */
-	DRIVER( daiskiss )	/* 1996.03 GX535 (Japan) */
-	DRIVER( tokkae )	/* 1996.10 GX615 (Japan) */
-	DRIVER( winspike )	/* 1997.?? GX705 (Europe) */
-	DRIVER( winspikej )	/* 1997.07 GX705 (Japan) */
+	DRIVER( le2 )		/* GX312 (c) 1994 */
+	DRIVER( le2u )		/* GX312 (c) 1994 */
+	DRIVER( le2j )		/* GX312 (c) 1994 */
+	DRIVER( puzldama )	/* GX315 (c) 1994 (Japan) */
+	DRIVER( gokuparo )	/* GX321 (c) 1994 (Japan) */
+	DRIVER( fantjour )	/* GX321 (c) 1994 */
+	DRIVER( dragoona )	/* GX417 (c) 1995 (Asia) */
+	DRIVER( dragoonj )	/* GX417 (c) 1995 (Japan) */
+	DRIVER( tbyahhoo )	/* GX424 (c) 1995 (Japan) */
+	DRIVER( tkmmpzdm )	/* GX515 (c) 1995 (Japan) */
+	DRIVER( salmndr2 )	/* GX521 (c) 1996 (Japan) */
+	DRIVER( sexyparo )	/* GX533 (c) 1996 (Japan) */
+	DRIVER( daiskiss )	/* GX535 (c) 1996 (Japan) */
+	DRIVER( tokkae )	/* GX615 (c) 1996 (Japan) */
+	DRIVER( winspike )	/* GX705 (c) 1997 EAA */
+	DRIVER( winspikj )	/* GX705 (c) 1997 JAA */
 
 	/* GX Type 3 */
-	DRIVER( soccerss )	/* 1994.?? GX427 (Europe) */
-	DRIVER( soccerssj )	/* 1994.12 GX427 (Japan) */
-	DRIVER( soccerssja )/* 1994.12 GX427 (Japan) */
-	DRIVER( soccerssa )	/* 1994.?? GX427 (Asia) */
-						/* 1995.04 GX427 (US) */
+	DRIVER( soccerss )	/* GX427 (c) 1994 */
+	DRIVER( soccersj )	/* GX427 (c) 1994 */
+	DRIVER( soccersa )	/* GX427 (c) 1994 */
 
 	/* GX Type 4 */
-	DRIVER( vsnetscr )	/* 1996.?? GX627 (Europe) */
-	DRIVER( vsnetscreb )/* 1996.?? GX627 (Europe) */
-	DRIVER( vsnetscru )	/* 1996.?? GX627 (US) */
-	DRIVER( vsnetscra )	/* 1996.?? GX627 (Asia) */
-	DRIVER( vsnetscrj )	/* 1996.12 GX627 (Japan) */
-	DRIVER( rungun2 )	/* 1996.03 GX505 (US) */
-	DRIVER( slamdnk2 )	/* 1996.03 GX505 (Japan) */
-	DRIVER( rushhero )	/* 1997.10 GX605 (US) */
+	DRIVER( vsnetscr )	/* GX627 (c) 1996 */
+	DRIVER( vsnetseb )	/* GX627 (c) 1996 */
+	DRIVER( vsnetscu )	/* GX627 (c) 1996 */
+	DRIVER( vsnetsca )	/* GX627 (c) 1996 */
+	DRIVER( vsnetscj )	/* GX627 (c) 1996 */
+	DRIVER( rungun2 )	/* GX505 (c) 1996 */
+	DRIVER( slamdnk2 )	/* GX505 (c) 1996 */
+	DRIVER( rushhero )	/* GX605 (c) 1996 */
 
 	/* 68k + HD */
-	DRIVER( qdrmfgp )	/* 1994.12 GQ460 (Japan) */
-	DRIVER( qdrmfgp2 )	/* 1995.09 GE557 (Japan) */
+	DRIVER( qdrmfgp )	/* GQ460 (c) 1994 (Japan) */
+	DRIVER( qdrmfgp2 )	/* GE557 (c) 1995 (Japan) */
 
 	/* DJ Main */
 	DRIVER( bm1stmix )	/* GQ753 (c) 1997 (Japan) */
@@ -5536,19 +4811,19 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( hmcompmx )	/* GX858 (c) 1999 */
 	DRIVER( bm4thmix )	/* GX847 (c) 1999 (Japan) */
 	DRIVER( bm5thmix )	/* GX981 (c) 1999 (Japan) */
-	DRIVER( bmclubmx )	/* GX993 (c) 2000 (Japan) */
+	DRIVER( bmclubmx )	/*       (c) 2000 (Japan) */
 	DRIVER( bmcorerm )	/* GXA05 (c) 1999 (Japan) */
 	DRIVER( bmdct )		/* GX995 (c) 2000 (Japan) */
 	DRIVER( bmcompm2 )	/* GX988 (c) 2000 (Japan) */
 	DRIVER( hmcompm2 )	/* GX988 (c) 2000 */
 	DRIVER( bm6thmix )	/* GXA21 (c) 2001 (Japan) */
-	DRIVER( bm7thmix )	/* GXB07 (c) 2001 (Japan) */
-	DRIVER( bmfinal )	/* GXC01 (c) 2002 (Japan) */
+	DRIVER( bm7thmix )	/*       (c) 2001 (Japan) */
+	//DRIVER( bmfinal ) /*       (c) 2002 (Japan) */
 
-	//DRIVER( popn1 )       /* GX803 (c) 1998 (Japan) */
-	DRIVER( popn2 )       /* GX831 (c) 1998 (Japan) */
-	//DRIVER( popn3 )       /* GX980 (c) 1999 (Japan) */
-	//DRIVER( popnstex )    /* GX970 (c) 1999 (Japan) */
+	//DRIVER( popn1 )       /*       (c) 1998 (Japan) */
+	//DRIVER( popn2 )       /*       (c) 1998 (Japan) */
+	//DRIVER( popn3 )       /*       (c) 1999 (Japan) */
+	//DRIVER( popnstex )    /*       (c) 1999 (Japan) */
 
 	/* Firebeat games */
 	DRIVER( ppp )		/* GQ977 (c) 2000 */
@@ -5560,17 +4835,14 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( popn7 )		/* not sure, doesn't boot yet (c) 2001 */
 
 	/* PowerPC based Konami games */
-	DRIVER( fiveside )	/* GX479 (c)1995 */
-	DRIVER( thunderh )	/* GX680 (c)1996 Euro EAA */
-	DRIVER( thunderhu )	/* GX680 (c)1996 USA UAA */
+	DRIVER( fiveside )	/*   479 (c)1995 */
+	DRIVER( thunderh )	/* GX680 (c)1996 */
 	DRIVER( slrasslt )	/* GX792 (c)1996 */
-	DRIVER( gticlub )	/* GX688 (c)1996 Euro EAA */
-	DRIVER( gticluba )	/* GX688 (c)1996 Asia AAA */
-	DRIVER( gticlubj )	/* GX688 (c)1996 Japan JAA */
+	DRIVER( gticlub )	/* GX688 (c)1996 */
+	DRIVER( gticlubj )	/* GX688 (c)1996 */
 	DRIVER( hangplt )	/* GX685 (c)1997 */
 	DRIVER( nbapbp )	/* GX778 (c)1998 */
-	DRIVER( terabrst )	/* GX715 (c)1998 USA UEL 1998/07/17*/
-	DRIVER( terabrsta )	/* GX715 (c)1998 Asia AAA 1998/02/25 */
+	DRIVER( terabrst )	/* GX??? (c)1998 */
 	DRIVER( gradius4 )	/* GX837 (c)1999 */
 	DRIVER( sscope )	/* GX830 (c)1999 */
 	DRIVER( sscopea )	/* GX830 (c)1999 */
@@ -5578,20 +4850,16 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( racingj )	/* GX676 (c)1998 */
 	DRIVER( racingj2 )	/* GX888 (c)1999 */
 	DRIVER( thrilld )	/* GX713 (c)1998 */
-	DRIVER( midnrun )	/* GX476 (c)1995 */
+	DRIVER( midnrun )	/* GX??? (c)1995 */
 	DRIVER( windheat )	/* GX677 (c)1996 */
-	DRIVER( windheatu )	/* GX677 (c)1996 */
-	DRIVER( windheatj )	/* GX677 (c)1996 */
-	DRIVER( jetwave )	/* GX678 (c)1996 */
+	DRIVER( jetwave )	/* GX??? (c)1996 */
 
 	/* Konami M2 games */
 	DRIVER( polystar )	/* GX623 (c)1997 */
 	DRIVER( totlvice )	/* GX639 (c)1997 */
-	DRIVER( totlvicj )	/* GX639 (c)1997 */
 	DRIVER( btltryst )	/* GX636 (c)1998 */
 	DRIVER( heatof11 )	/* GX703 (c)1998 */
 	DRIVER( evilngt )	/* GX810 (c)1998 */
-	DRIVER( hellngt )	/* GX810 (c)1998 */
 
 	/* Exidy games */
 	DRIVER( carpolo )	/* (c) 1977 */
@@ -5619,7 +4887,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( crash )		/* Exidy [1979?] */
 	DRIVER( ripcord )	/* Exidy [1977?] */
 	DRIVER( starfire )	/* Exidy [1979?] */
-	DRIVER( starfirea )	/* Exidy [1979?] */
+	DRIVER( starfira )	/* Exidy [1979?] */
 	DRIVER( fireone )	/* (c) 1979 Exidy */
 	DRIVER( starfir2 )	/* (c) 1979 Exidy */
 	DRIVER( victory )	/* (c) 1982 */
@@ -5636,7 +4904,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( chiller )	/* (c) 1986 */
 	DRIVER( topsecex )	/* (c) 1986 */
 	DRIVER( hitnmiss )	/* (c) 1987 */
-	DRIVER( hitnmiss2 )	/* (c) 1987 */
+	DRIVER( hitnmis2 )	/* (c) 1987 */
 	DRIVER( whodunit )	/* (c) 1988 */
 	DRIVER( showdown )	/* (c) 1988 */
 	DRIVER( yukon )		/* (c) 1989 */
@@ -5705,7 +4973,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( missile )	/* 035820-035825    (c) 1980 */
 	DRIVER( missile2 )	/* 035820-035825    (c) 1980 */
 	DRIVER( suprmatk )	/*                  (c) 1980 + (c) 1981 Gencomp */
-	DRIVER( suprmatkd )	/*                  (c) 1980 + (c) 1981 Gencomp */
+	DRIVER( sprmatkd )	/*                  (c) 1980 + (c) 1981 Gencomp */
 	DRIVER( mcombat )
 	DRIVER( mcombata )
 
@@ -5713,15 +4981,14 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( llander )	/* 0345xx           no copyright notice */
 	DRIVER( llander1 )	/* 0345xx           no copyright notice */
 	DRIVER( asteroid )	/* 035127-035145    (c) 1979 */
-	DRIVER( asteroid2 )	/* 035127-035145    (c) 1979 */
-	DRIVER( asteroid1 )	/* 035127-035145    no copyright notice */
-	DRIVER( asteroidb )	/* (bootleg) */
+	DRIVER( asteroi1 )	/* 035127-035145    no copyright notice */
+	DRIVER( asteroib )	/* (bootleg) */
 	DRIVER( asterock )	/* Sidam bootleg    (c) 1979 */
 	DRIVER( meteorts )	/* VCC bootleg      (c) 1979 */
 	DRIVER( meteorho )	/* Hoei? bootleg    (c) 1980 */
 	DRIVER( astdelux )	/* 0351xx           (c) 1980 */
-	DRIVER( astdelux2 )	/* 0351xx           (c) 1980 */
-	DRIVER( astdelux1 )	/* 0351xx           (c) 1980 */
+	DRIVER( astdelu2 )	/* 0351xx           (c) 1980 */
+	DRIVER( astdelu1 )	/* 0351xx           (c) 1980 */
 	DRIVER( bzone )		/* 0364xx           (c) 1980 */
 	DRIVER( bzone2 )	/* 0364xx           (c) 1980 */
 	DRIVER( bzonec )	/* 0364xx           (c) 1980 */
@@ -5734,7 +5001,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( temptube )	/* (hack) */
 	DRIVER( spacduel )	/* 136006           (c) 1980 */
 	DRIVER( gravitar )	/* 136010           (c) 1982 */
-	DRIVER( gravitar2 )	/* 136010           (c) 1982 */
+	DRIVER( gravitr2 )	/* 136010           (c) 1982 */
 	DRIVER( gravp )		/* (proto)          (c) 1982 */
 	DRIVER( lunarbat )	/* (proto)          (c) 1982 */
 	DRIVER( lunarba1 )	/* (proto)          (c) 1982 */
@@ -5743,51 +5010,46 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( quantump )	/* 136016           (c) 1982 */	/* made by Gencomp */
 	DRIVER( bwidow )	/* 136017           (c) 1982 */
 	DRIVER( starwars )	/* 136021           (c) 1983 */
-	DRIVER( starwars1 )	/* 136021           (c) 1983 */
+	DRIVER( starwar1 )	/* 136021           (c) 1983 */
 	DRIVER( tomcatsw )	/* (proto)          (c) 1983 */
 	DRIVER( mhavoc )	/* 136025           (c) 1983 */
 	DRIVER( mhavoc2 )	/* 136025           (c) 1983 */
 	DRIVER( mhavocp )	/* 136025           (c) 1983 */
 	DRIVER( mhavocrv )	/* (hack) */
 	DRIVER( alphaone )	/* (proto)          (c) 1983 */
-	DRIVER( alphaonea )	/* (proto)          (c) 1983 */
+	DRIVER( alphaona )	/* (proto)          (c) 1983 */
 	DRIVER( esb )		/* 136031           (c) 1985 */
-	DRIVER( tomcat )	/* (proto)          (c) 1985 */
 
 	/* Atari "Centipede hardware" games */
 	DRIVER( warlords )	/* 037153-037159    (c) 1980 */
 	DRIVER( centiped )	/* 136001           (c) 1980 */
-	DRIVER( centiped2 )	/* 136001           (c) 1980 */
+	DRIVER( centipd2 )	/* 136001           (c) 1980 */
 	DRIVER( centtime )	/* 136001           (c) 1980 */
 	DRIVER( centipdb )	/* (bootleg) */
-	DRIVER( centipdd )	/* hack by Two Bit Score */
 	DRIVER( caterplr )	/* (bootleg) */
 	DRIVER( millpac )	/* Valadon */
 	DRIVER( magworm )	/* (bootleg) */
 	DRIVER( mazeinv ) 	/* (proto)          (c) 1982 */
 	DRIVER( milliped )	/* 136013           (c) 1982 */
-	DRIVER( millipdd )	/* hack by Two Bit Score */
 	DRIVER( qwak )	 	/* (proto)          (c) 1982 */
 	DRIVER( runaway )	/* (proto)          (c) 1982 */
 	DRIVER( bullsdrt )	/* (c) 1985 Shinkai */
-	DRIVER( cmmb162 )
 
 	/* misc Atari games */
 	DRIVER( tunhunt )	/* 136000           (c) 1979 */
 	DRIVER( tunhuntc )	/* 136000           (c) 1981 */ /* licensed to / distributed by Centuri */
 	DRIVER( liberatr )	/* 136012           (c) 1982 */
-	DRIVER( liberatr2 )	/* 136012           (c) 1982 */
+	DRIVER( liberat2 )	/* 136012           (c) 1982 */
 	DRIVER( foodf )		/* 136020           (c) 1982 */	/* made by Gencomp */
 	DRIVER( foodf2 )	/* 136020           (c) 1982 */	/* made by Gencomp */
 	DRIVER( foodfc )	/* 136020           (c) 1982 */	/* made by Gencomp */
 	DRIVER( ccastles )	/* 136022           (c) 1983 */
-	DRIVER( ccastlesg )	/* 136022           (c) 1983 */
-	DRIVER( ccastlesp )	/* 136022           (c) 1983 */
-	DRIVER( ccastlesf )	/* 136022           (c) 1983 */
-	DRIVER( ccastles3 )	/* 136022           (c) 1983 */
-	DRIVER( ccastles2 )	/* 136022           (c) 1983 */
-	DRIVER( ccastles1 )	/* 136022           (c) 1983 */
-	DRIVER( ccastlesj )	/* 136022           (c) 1983 */
+	DRIVER( ccastleg )	/* 136022           (c) 1983 */
+	DRIVER( ccastlep )	/* 136022           (c) 1983 */
+	DRIVER( ccastlef )	/* 136022           (c) 1983 */
+	DRIVER( ccastle3 )	/* 136022           (c) 1983 */
+	DRIVER( ccastle2 )	/* 136022           (c) 1983 */
+	DRIVER( ccastle1 )	/* 136022           (c) 1983 */
 	DRIVER( cloak )		/* 136023           (c) 1983 */
 	DRIVER( cloaksp )	/* 136023           (c) 1983 */
 	DRIVER( cloakfr )	/* 136023           (c) 1983 */
@@ -5798,53 +5060,49 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( agentx1 )	/* 136023           (c) 1983 */
 	DRIVER( cloud9 )	/* (proto)          (c) 1983 */
 	DRIVER( firebeas )	/* (proto)          (c) 1983 */
-	DRIVER( firefox )	/* 136026           (c) 1984 */
-	DRIVER( firefoxa )	/* 136026           (c) 1984 */
 	DRIVER( jedi )		/* 136030           (c) 1984 */
 
 	/* Atari System 1 games */
-	DRIVER( atarisy1 )	/* 136033           (c) 1984 */
 	DRIVER( peterpak )	/* 136028           (c) 1984 */
 	/* Marble Madness */
 	DRIVER( marble )	/* 136033           (c) 1984 */
 	DRIVER( marble2 )	/* 136033           (c) 1984 */
 	DRIVER( marble3 )	/* 136033           (c) 1984 */
 	DRIVER( marble4 )	/* 136033           (c) 1984 */
-	DRIVER( marble5 )	/* 136033           (c) 1984   (LSI Cartridge) */
 	/* Indiana Jones and the Temple of Doom */
 	DRIVER( indytemp )	/* 136036           (c) 1985 */
-	DRIVER( indytemp2 )	/* 136036           (c) 1985 */
-	DRIVER( indytemp3 )	/* 136036           (c) 1985 */
-	DRIVER( indytemp4 )	/* 136036           (c) 1985 */
-	DRIVER( indytempd )	/* 136036           (c) 1985 */
-	DRIVER( indytempc )	/* 136036           (c) 1985 */
+	DRIVER( indytem2 )	/* 136036           (c) 1985 */
+	DRIVER( indytem3 )	/* 136036           (c) 1985 */
+	DRIVER( indytem4 )	/* 136036           (c) 1985 */
+	DRIVER( indytemd )	/* 136036           (c) 1985 */
+	DRIVER( indytemc )	/* 136036           (c) 1985 */
 	/* Road Runner */
 	DRIVER( roadrunn )	/* 136040           (c) 1985 */
-	DRIVER( roadrunn2 )	/* 136040           (c) 1985 */
-	DRIVER( roadrunn1 )	/* 136040           (c) 1985 */
+	DRIVER( roadrun2 )	/* 136040           (c) 1985 */
+	DRIVER( roadrun1 )	/* 136040           (c) 1985 */
 	/* Road Blasters */
 	DRIVER( roadblst )	/* 136048           (c) 1986, 1987 */
-	DRIVER( roadblstg )	/* 136048           (c) 1986, 1987 */
-	DRIVER( roadblst3 )	/* 136048           (c) 1986, 1987 */
-	DRIVER( roadblstg2 )/* 136048           (c) 1986, 1987 */
-	DRIVER( roadblst2 )	/* 136048           (c) 1986, 1987 */
-	DRIVER( roadblstg1 )/* 136048           (c) 1986, 1987 */
-	DRIVER( roadblst1 )	/* 136048           (c) 1986, 1987 */
-	DRIVER( roadblstc )	/* 136048           (c) 1986, 1987 */
-	DRIVER( roadblstcg )/* 136048           (c) 1986, 1987 */
-	DRIVER( roadblstc1 )/* 136048           (c) 1986, 1987 */
+	DRIVER( roadblsg )	/* 136048           (c) 1986, 1987 */
+	DRIVER( roadbls3 )	/* 136048           (c) 1986, 1987 */
+	DRIVER( roadblg2 )	/* 136048           (c) 1986, 1987 */
+	DRIVER( roadbls2 )	/* 136048           (c) 1986, 1987 */
+	DRIVER( roadblg1 )	/* 136048           (c) 1986, 1987 */
+	DRIVER( roadbls1 )	/* 136048           (c) 1986, 1987 */
+	DRIVER( roadblsc )	/* 136048           (c) 1986, 1987 */
+	DRIVER( roadblcg )	/* 136048           (c) 1986, 1987 */
+	DRIVER( roadblc1 )	/* 136048           (c) 1986, 1987 */
 
 	/* Atari System 2 games */
 	/* Paperboy */
 	DRIVER( paperboy )	/* 136034           (c) 1984 */
-	DRIVER( paperboyr2 )/* 136034           (c) 1984 */
-	DRIVER( paperboyr1 )/* 136034           (c) 1984 */
+	DRIVER( paperbr2 )	/* 136034           (c) 1984 */
+	DRIVER( paperbr1 )	/* 136034           (c) 1984 */
 	/* Super Sprint */
 	DRIVER( ssprint )	/* 136042           (c) 1986 */
 	DRIVER( ssprint3 )	/* 136042           (c) 1986 */
 	DRIVER( ssprint1 )	/* 136042           (c) 1986 */
 	DRIVER( ssprintg )	/* 136042           (c) 1986 */
-	DRIVER( ssprintg1 )	/* 136042           (c) 1986 */
+	DRIVER( sspring1 )	/* 136042           (c) 1986 */
 	DRIVER( ssprintf )	/* 136042           (c) 1986 */
 	DRIVER( ssprints )	/* 136042           (c) 1986 */
 	/* Championship Sprint */
@@ -5852,10 +5110,10 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( csprint2 )	/* 136045           (c) 1986 */
 	DRIVER( csprint1 )	/* 136045           (c) 1986 */
 	DRIVER( csprintg )	/* 136045           (c) 1986 */
-	DRIVER( csprintg1 )	/* 136045           (c) 1986 */
+	DRIVER( cspring1 )	/* 136045           (c) 1986 */
 	DRIVER( csprintf )	/* 136045           (c) 1986 */
 	DRIVER( csprints )	/* 136045           (c) 1986 */
-	DRIVER( csprints1 )	/* 136045           (c) 1986 */
+	DRIVER( csprins1 )	/* 136045           (c) 1986 */
 	/* 720 Degrees */
 	DRIVER( 720 )		/* 136047           (c) 1986 */
 	DRIVER( 720r3 )		/* 136047           (c) 1986 */
@@ -5878,21 +5136,21 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( irobot )	/* 136029           (c) 1983 */
 	/* Hard Drivin' */
 	DRIVER( harddriv )	/* 136052           (c) 1988 */
-	DRIVER( harddrivb )	/* 136052           (c) 1988 */
-	DRIVER( harddrivg )	/* 136052           (c) 1988 */
-	DRIVER( harddrivj )	/* 136052           (c) 1988 */
-	DRIVER( harddrivb6 )/* 136052           (c) 1988 */
-	DRIVER( harddrivj6 )/* 136052           (c) 1988 */
-	DRIVER( harddrivb5 )/* 136052           (c) 1988 */
-	DRIVER( harddrivg4 )/* 136052           (c) 1988 */
-	DRIVER( harddriv3 )	/* 136052           (c) 1988 */
-	DRIVER( harddriv2 )	/* 136052           (c) 1988 */
-	DRIVER( harddriv1 )	/* 136052           (c) 1988 */
+	DRIVER( harddrvb )	/* 136052           (c) 1988 */
+	DRIVER( harddrvg )	/* 136052           (c) 1988 */
+	DRIVER( harddrvj )	/* 136052           (c) 1988 */
+	DRIVER( harddrb6 )	/* 136052           (c) 1988 */
+	DRIVER( harddrj6 )	/* 136052           (c) 1988 */
+	DRIVER( harddrb5 )	/* 136052           (c) 1988 */
+	DRIVER( harddrg4 )	/* 136052           (c) 1988 */
+	DRIVER( harddrv3 )	/* 136052           (c) 1988 */
+	DRIVER( harddrv2 )	/* 136052           (c) 1988 */
+	DRIVER( harddrv1 )	/* 136052           (c) 1988 */
 	/* Hard Drivin' Compact */
-	DRIVER( harddrivc )	/* 136068           (c) 1990 */
-	DRIVER( harddrivcg )/* 136068           (c) 1990 */
-	DRIVER( harddrivcb )/* 136068           (c) 1990 */
-	DRIVER( harddrivc1 )/* 136068           (c) 1990 */
+	DRIVER( harddrvc )	/* 136068           (c) 1990 */
+	DRIVER( harddrcg )	/* 136068           (c) 1990 */
+	DRIVER( harddrcb )	/* 136068           (c) 1990 */
+	DRIVER( harddrc1 )	/* 136068           (c) 1990 */
 	/* Stun Runner */
 	DRIVER( stunrun )	/* 136070           (c) 1989 */
 	DRIVER( stunrunj )	/* 136070           (c) 1989 */
@@ -5900,81 +5158,81 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( stunrune )	/* 136070           (c) 1989 */
 	DRIVER( stunrun4 )	/* 136070           (c) 1989 */
 	DRIVER( stunrun3 )	/* 136070           (c) 1989 */
-	DRIVER( stunrun3e )	/* 136070           (c) 1989 */
+	DRIVER( stunrn3e )	/* 136070           (c) 1989 */
 	DRIVER( stunrun2 )	/* 136070           (c) 1989 */
-	DRIVER( stunrun2e )	/* 136070           (c) 1989 */
+	DRIVER( stunrn2e )	/* 136070           (c) 1989 */
 	DRIVER( stunrun0 )	/* 136070           (c) 1989 */
 	DRIVER( stunrunp )	/* (proto)          (c) 1989 */
 	/* Race Drivin' */
 	DRIVER( racedriv )	/* 136077           (c) 1990 */
-	DRIVER( racedrivb )	/* 136077           (c) 1990 */
-	DRIVER( racedrivg )	/* 136077           (c) 1990 */
-	DRIVER( racedriv4 )	/* 136077           (c) 1990 */
-	DRIVER( racedrivb4 )/* 136077           (c) 1990 */
-	DRIVER( racedrivg4 )/* 136077           (c) 1990 */
-	DRIVER( racedriv3 )	/* 136077           (c) 1990 */
-	DRIVER( racedriv2 )	/* 136077           (c) 1990 */
-	DRIVER( racedriv1 )	/* 136077           (c) 1990 */
-	DRIVER( racedrivb1 )/* 136077           (c) 1990 */
-	DRIVER( racedrivg1 )/* 136077           (c) 1990 */
+	DRIVER( racedrvb )	/* 136077           (c) 1990 */
+	DRIVER( racedrvg )	/* 136077           (c) 1990 */
+	DRIVER( racedrv4 )	/* 136077           (c) 1990 */
+	DRIVER( racedrb4 )	/* 136077           (c) 1990 */
+	DRIVER( racedrg4 )	/* 136077           (c) 1990 */
+	DRIVER( racedrv3 )	/* 136077           (c) 1990 */
+	DRIVER( racedrv2 )	/* 136077           (c) 1990 */
+	DRIVER( racedrv1 )	/* 136077           (c) 1990 */
+	DRIVER( racedrb1 )	/* 136077           (c) 1990 */
+	DRIVER( racedrg1 )	/* 136077           (c) 1990 */
 	/* Race Drivin' Compact */
-	DRIVER( racedrivc )		/* 136077           (c) 1990 */
-	DRIVER( racedrivcb )	/* 136077           (c) 1990 */
-	DRIVER( racedrivcg )	/* 136077           (c) 1990 */
-	DRIVER( racedrivc4 )	/* 136077           (c) 1990 */
-	DRIVER( racedrivcb4 )	/* 136077           (c) 1990 */
-	DRIVER( racedrivcg4 )	/* 136077           (c) 1990 */
-	DRIVER( racedrivc2 )	/* 136077           (c) 1990 */
-	DRIVER( racedrivc1 )	/* 136077           (c) 1990 */
+	DRIVER( racedrvc )	/* 136077           (c) 1990 */
+	DRIVER( racedrcb )	/* 136077           (c) 1990 */
+	DRIVER( racedrcg )	/* 136077           (c) 1990 */
+	DRIVER( racedrc4 )	/* 136077           (c) 1990 */
+	DRIVER( racedcb4 )	/* 136077           (c) 1990 */
+	DRIVER( racedcg4 )	/* 136077           (c) 1990 */
+	DRIVER( racedrc2 )	/* 136077           (c) 1990 */
+	DRIVER( racedrc1 )	/* 136077           (c) 1990 */
 				/* 136086 - BMX Heat (proto) */
 	/* Steel Talons */
 	DRIVER( steeltal )	/* 136087           (c) 1990 */
-	DRIVER( steeltalg )	/* 136087           (c) 1990 */
-	DRIVER( steeltal1 )	/* 136087           (c) 1990 */
-	DRIVER( steeltalp )	/* 136087           (c) 1990 */
+	DRIVER( steeltag )	/* 136087           (c) 1990 */
+	DRIVER( steelta1 )	/* 136087           (c) 1990 */
+	DRIVER( steeltap )	/* 136087           (c) 1990 */
 				/* 136088 - Race Drivin' Panorama */
 	/* Street Drivin' */
 	DRIVER( strtdriv )	/* 136091 (proto) */
 	/* Hard Drivin' Airbourne */
 	DRIVER( hdrivair )	/* 136098 (proto) */
-	DRIVER( hdrivairp )	/* 136098 (proto) */
+	DRIVER( hdrivaip )	/* 136098 (proto) */
 
 	/* later Atari games */
 
 	/* Gauntlet Hardware */
 	/* Gauntlet */
-	DRIVER( gauntlet )		/* 136037           (c) 1985 */
-	DRIVER( gauntlets )		/* 136037           (c) 1985 */
-	DRIVER( gauntletj )		/* 136037           (c) 1985 */
-	DRIVER( gauntletg )		/* 136037           (c) 1985 */
-	DRIVER( gauntletj12 )	/* 136037           (c) 1985 */
-	DRIVER( gauntletr9 )	/* 136037           (c) 1985 */
-	DRIVER( gauntletgr8 )	/* 136037           (c) 1985 */
-	DRIVER( gauntletr7 )	/* 136037           (c) 1985 */
-	DRIVER( gauntletgr6 )	/* 136037           (c) 1985 */
-	DRIVER( gauntletr5 )	/* 136037           (c) 1985 */
-	DRIVER( gauntletr4 )	/* 136037           (c) 1985 */
-	DRIVER( gauntletgr3 )	/* 136037           (c) 1985 */
-	DRIVER( gauntletr2 )	/* 136037           (c) 1985 */
-	DRIVER( gauntletr1 )	/* 136037           (c) 1985 */
+	DRIVER( gauntlet )	/* 136037           (c) 1985 */
+	DRIVER( gaunts )	/* 136037           (c) 1985 */
+	DRIVER( gauntj )	/* 136037           (c) 1985 */
+	DRIVER( gauntg )	/* 136037           (c) 1985 */
+	DRIVER( gauntj12 )	/* 136037           (c) 1985 */
+	DRIVER( gauntr9 )	/* 136037           (c) 1985 */
+	DRIVER( gauntgr8 )	/* 136037           (c) 1985 */
+	DRIVER( gauntr7 )	/* 136037           (c) 1985 */
+	DRIVER( gauntgr6 )	/* 136037           (c) 1985 */
+	DRIVER( gauntr5 )	/* 136037           (c) 1985 */
+	DRIVER( gauntr4 )	/* 136037           (c) 1985 */
+	DRIVER( gauntgr3 )	/* 136037           (c) 1985 */
+	DRIVER( gauntr2 )	/* 136037           (c) 1985 */
+	DRIVER( gauntr1 )	/* 136037           (c) 1985 */
 	/* Gauntlet - 2 Player */
-	DRIVER( gauntlet2p )	/* 136037           (c) 1985 */
-	DRIVER( gauntlet2pj )	/* 136037           (c) 1985 */
-	DRIVER( gauntlet2pg )	/* 136037           (c) 1985 */
-	DRIVER( gauntlet2pr3 )	/* 136037           (c) 1985 */
-	DRIVER( gauntlet2pj2 )	/* 136037           (c) 1985 */
-	DRIVER( gauntlet2pg1 )	/* 136037           (c) 1985 */
+	DRIVER( gaunt2p )	/* 136037           (c) 1985 */
+	DRIVER( gaunt2pj )	/* 136037           (c) 1985 */
+	DRIVER( gaunt2pg )	/* 136037           (c) 1985 */
+	DRIVER( gaun2pr3 )	/* 136037           (c) 1985 */
+	DRIVER( gaun2pj2 )	/* 136037           (c) 1985 */
+	DRIVER( gaun2pg1 )	/* 136037           (c) 1985 */
 	/* Gauntlet 2 */
-	DRIVER( gaunt2 )		/* 136043           (c) 1986 */
+	DRIVER( gaunt2 )	/* 136043           (c) 1986 */
 	DRIVER( gaunt2g )	/* 136043           (c) 1986 */
 	/* Gauntlet 2 - 2 Player */
 	DRIVER( gaunt22p )	/* 136043           (c) 1986 */
-	DRIVER( gaunt22p1 )	/* 136043           (c) 1986 */
-	DRIVER( gaunt22pg )	/* 136043           (c) 1986 */
+	DRIVER( gaun22p1 )	/* 136043           (c) 1986 */
+	DRIVER( gaun22pg )	/* 136043           (c) 1986 */
 	/* Vindicators Part II */
 	DRIVER( vindctr2 )	/* 136059           (c) 1988 */
-	DRIVER( vindctr2r2 )	/* 136059           (c) 1988 */
-	DRIVER( vindctr2r1 )	/* 136059           (c) 1988 */
+	DRIVER( vindc2r2 )	/* 136059           (c) 1988 */
+	DRIVER( vindc2r1 )	/* 136059           (c) 1988 */
 
 	/* Other Hardware */
 
@@ -5986,19 +5244,19 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( xybots0 )	/* 136054           (c) 1987 */
 	/* Blasteroids */
 	DRIVER( blstroid )	/* 136057           (c) 1987 */
-	DRIVER( blstroid3 )	/* 136057           (c) 1987 */
-	DRIVER( blstroid2 )	/* 136057           (c) 1987 */
-	DRIVER( blstroidg )	/* 136057           (c) 1987 */
-	DRIVER( blstroidh )	/* (proto)          (c) 1987 */
+	DRIVER( blstroi3 )	/* 136057           (c) 1987 */
+	DRIVER( blstroi2 )	/* 136057           (c) 1987 */
+	DRIVER( blstroig )	/* 136057           (c) 1987 */
+	DRIVER( blsthead )	/* (proto)          (c) 1987 */
 	/* Vindicators */
 	DRIVER( vindictr )	/* 136059           (c) 1988 */
-	DRIVER( vindictre )	/* 136059           (c) 1988 */
-	DRIVER( vindictrg )	/* 136059           (c) 1988 */
-	DRIVER( vindictre4 )/* 136059           (c) 1988 */
-	DRIVER( vindictr4 )	/* 136059           (c) 1988 */
-	DRIVER( vindictre3 )/* 136059           (c) 1988 */
-	DRIVER( vindictr2 )	/* 136059           (c) 1988 */
-	DRIVER( vindictr1 )	/* 136059           (c) 1988 */
+	DRIVER( vindicte )	/* 136059           (c) 1988 */
+	DRIVER( vindictg )	/* 136059           (c) 1988 */
+	DRIVER( vindice4 )	/* 136059           (c) 1988 */
+	DRIVER( vindict4 )	/* 136059           (c) 1988 */
+	DRIVER( vindice3 )	/* 136059           (c) 1988 */
+	DRIVER( vindict2 )	/* 136059           (c) 1988 */
+	DRIVER( vindict1 )	/* 136059           (c) 1988 */
 	/* Toobin */
 	DRIVER( toobin )	/* 136061           (c) 1988 */
 	DRIVER( toobine )	/* 136061           (c) 1988 */
@@ -6008,36 +5266,36 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( toobin1 )	/* 136061           (c) 1988 */
 	/* Cyberball */
 	DRIVER( cyberbal )	/* 136064           (c) 1989 */
-	DRIVER( cyberbal2 )	/* 136064           (c) 1989 */
-	DRIVER( cyberbalp )	/* 136064           (c) 1989 */
+	DRIVER( cyberba2 )	/* 136064           (c) 1989 */
+	DRIVER( cyberbap )	/* 136064           (c) 1989 */
 	/* Atari Tetris */
-	DRIVER( atetrisc )	/* 136066           (c) 1989 */
-	DRIVER( atetrisc2 )	/* 136066           (c) 1989 */
+	DRIVER( atetcktl )	/* 136066           (c) 1989 */
+	DRIVER( atetckt2 )	/* 136066           (c) 1989 */
 	DRIVER( atetris )	/* 136066           (c) 1988 */
 	DRIVER( atetrisa )	/* 136066           (c) 1988 */
 	DRIVER( atetrisb )	/* (bootleg) */
-	DRIVER( atetrisb2 )	/* (bootleg) */
+	DRIVER( atetrsb2 )	/* (bootleg) */
 	/* Escape from the Planet of Robot Monsters */
 	DRIVER( eprom )		/* 136069           (c) 1989 */
 	DRIVER( eprom2 )	/* 136069           (c) 1989 */
 	DRIVER( guts )		/* prototype */
 	/* Cyberball 2 Player */
-	DRIVER( cyberbal2p )	/* 136071           (c) 1989 */
-	DRIVER( cyberbal2p3 )	/* 136071           (c) 1989 */
-	DRIVER( cyberbal2p2 )	/* 136071           (c) 1989 */
-	DRIVER( cyberbal2p1 )	/* 136071           (c) 1989 */
+	DRIVER( cyberb2p )	/* 136071           (c) 1989 */
+	DRIVER( cyberb23 )	/* 136071           (c) 1989 */
+	DRIVER( cyberb22 )	/* 136071           (c) 1989 */
+	DRIVER( cyberb21 )	/* 136071           (c) 1989 */
 	/* Skull and Crossbones */
 	DRIVER( skullxbo )	/* 136072           (c) 1989 */
-	DRIVER( skullxbo4 )	/* 136072           (c) 1989 */
-	DRIVER( skullxbo3 )	/* 136072           (c) 1989 */
-	DRIVER( skullxbo2 )	/* 136072           (c) 1989 */
-	DRIVER( skullxbo1 )	/* 136072           (c) 1989 */
+	DRIVER( skullxb4 )	/* 136072           (c) 1989 */
+	DRIVER( skullxb3 )	/* 136072           (c) 1989 */
+	DRIVER( skullxb2 )	/* 136072           (c) 1989 */
+	DRIVER( skullxb1 )	/* 136072           (c) 1989 */
 	/* Cyberball Tournament */
-	DRIVER( cyberbalt )	/* 136073           (c) 1989 */
-	DRIVER( cyberbalt1 )/* 136073           (c) 1989 */
+	DRIVER( cyberbt )	/* 136073           (c) 1989 */
+	DRIVER( cyberbt1 )	/* 136073           (c) 1989 */
 
 	DRIVER( badlands )	/* 136074           (c) 1989 */
-	DRIVER( badlandsb )	/* bootleg */
+	DRIVER( badlandb )	/* bootleg */
 	DRIVER( klax )		/* 136075           (c) 1989 */
 	DRIVER( klax2 )		/* 136075           (c) 1989 */
 	DRIVER( klax3 )		/* 136075           (c) 1989 */
@@ -6051,14 +5309,12 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( hydrap )	/* (proto)          (c) 1990 */
 	DRIVER( hydrap2 )	/* (proto)          (c) 1990 */
 	DRIVER( pitfight )	/* 136081           (c) 1990 */
-	DRIVER( pitfight6 )	/* 136081           (c) 1990 */
-	DRIVER( pitfight5 )	/* 136081           (c) 1990 */
-	DRIVER( pitfight4 )	/* 136081           (c) 1990 */
-	DRIVER( pitfight3 )	/* 136081           (c) 1990 */
-	DRIVER( pitfightj )	/* Japan */
-	DRIVER( pitfightb )	/* bootleg */
+	DRIVER( pitfigh4 )	/* 136081           (c) 1990 */
+	DRIVER( pitfigh3 )	/* 136081           (c) 1990 */
+	DRIVER( pitfighj )	/* Japan */
+	DRIVER( pitfighb )	/* bootleg */
 	DRIVER( rampart )	/* 136082           (c) 1990 */
-	DRIVER( rampart2p )	/* 136082           (c) 1990 */
+	DRIVER( ramprt2p )	/* 136082           (c) 1990 */
 	DRIVER( rampartj )	/* 136082           (c) 1990 (Japan) */
 	DRIVER( shuuz )		/* 136083           (c) 1990 */
 	DRIVER( shuuz2 )	/* 136083           (c) 1990 */
@@ -6066,30 +5322,27 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( batman )	/* 136085           (c) 1991 */
 	DRIVER( roadriot )	/* 136089           (c) 1991 */
 	DRIVER( offtwall )	/* 136090           (c) 1991 */
-	DRIVER( offtwallc )	/* 136090           (c) 1991 */
+	DRIVER( offtwalc )	/* 136090           (c) 1991 */
 	DRIVER( guardian )	/* 136092           (c) 1992 */
 	DRIVER( relief )	/* 136093           (c) 1992 */
 	DRIVER( relief2 )	/* 136093           (c) 1992 */
 	DRIVER( arcadecl )	/* (proto)          (c) 1992 */
 	DRIVER( sparkz )	/* (proto)          (c) 1992 */
 	DRIVER( motofren )	/* 136094           (c) 1992 */
-	DRIVER( motofrenmd )	/* 136094           (c) 1992 */
-	DRIVER( motofrenft )	/* 136094           (c) 1992 */
-	DRIVER( motofrenmf )	/* 136094           (c) 1992 */
+	DRIVER( motofrmd )	/* 136094           (c) 1992 */
+	DRIVER( motofrft )	/* 136094           (c) 1992 */
+	DRIVER( motomdft )	/* 136094           (c) 1992 */
 	DRIVER( spclords )	/* 136095           (c) 1992 */
-	DRIVER( spclordsb )	/* 136095           (c) 1992 */
-	DRIVER( spclordsa )	/* 136095           (c) 1992 */
-	DRIVER( spclordsg )	/* 136095           (c) 1992 */
+	DRIVER( spclordb )	/* 136095           (c) 1992 */
+	DRIVER( spclorda )	/* 136095           (c) 1992 */
+	DRIVER( spclordg )	/* 136095           (c) 1992 */
 	DRIVER( rrreveng )	/*     ??           (c) 1993 */
-	DRIVER( rrrevengp )	/*     ??           (c) 1993 */
+	DRIVER( rrrevenp )	/*     ??           (c) 1993 */
 	DRIVER( beathead )	/* (proto)          (c) 1993 */
 	DRIVER( tmek )		/* 136100           (c) 1994 */
-	DRIVER( tmek51p )	/* 136100           (c) 1994 */
-	DRIVER( tmek45 )	/* 136100           (c) 1994 */
-	DRIVER( tmek44 )	/* 136100           (c) 1994 */
-	DRIVER( tmek20 )	/* 136100           (c) 1994 */
+	DRIVER( tmekprot )	/* 136100           (c) 1994 */
 	DRIVER( primrage )	/* 136102           (c) 1994 */
-	DRIVER( primrage20 )/* 136102           (c) 1994 */
+	DRIVER( primraga )	/* 136102           (c) 1994 */
 	DRIVER( area51 )	/* 136105           (c) 1995 */
 	DRIVER( area51t )	/* 136105           (c) 1995 */
 	DRIVER( area51a )	/* 136105           (c) 1995 */
@@ -6112,11 +5365,11 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	/* SNK / Rock-ola games */
 	DRIVER( sasuke )	/* [1980] Shin Nihon Kikaku (SNK) */
 	DRIVER( satansat )	/* (c) 1981 SNK */
-	DRIVER( satansata )	/* (c) 1981 SNK */
+	DRIVER( satansaa )	/* (c) 1981 SNK */
 	DRIVER( zarzon )	/* (c) 1981 Taito, gameplay says SNK */
 	DRIVER( vanguard )	/* (c) 1981 SNK */
-	DRIVER( vanguardc )	/* (c) 1981 SNK + Centuri */
-	DRIVER( vanguardj )	/* (c) 1981 SNK */
+	DRIVER( vangrdce )	/* (c) 1981 SNK + Centuri */
+	DRIVER( vanguarj )	/* (c) 1981 SNK */
 	DRIVER( fantasy )	/* (c) 1981 SNK */
 	DRIVER( fantasyu )	/* (c) 1981 Rock-ola */
 	DRIVER( fantasyj )	/* (c) 1981 SNK */
@@ -6140,12 +5393,12 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( mnchmobl )	/* A2001      (c) 1983 + Centuri license */
 	DRIVER( marvins )	/* A2003      (c) 1983 */
 	DRIVER( madcrash )	/* A2005      (c) 1984 */
-	DRIVER( vangrd2 )	/* A2005      (c) 1984 */
-	DRIVER( mainsnk )	/*            (c) 1984 */
-	DRIVER( canvas )	/* A3008      (c) 1985 */
-	DRIVER( jcross )	/* A3006      (c) 1984 */
+	DRIVER( vangrd2 )	/*            (c) 1984 */
+	DRIVER( jcross )	/* .. */
+	DRIVER( mainsnk )	/* fill in */
+	DRIVER( canvas )	/*            (c) 1985 */
 	DRIVER( sgladiat )	/* A3006      (c) 1984 */
-	DRIVER( hal21 )		/* A4031      (c) 1985 */
+	DRIVER( hal21 )		/*            (c) 1985 */
 	DRIVER( hal21j )	/*            (c) 1985 (Japan) */
 	DRIVER( aso )		/*            (c) 1985 */
 	DRIVER( alphamis )	/*            (c) 1985 */
@@ -6154,24 +5407,22 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( tnk3j )		/* A5001      (c) 1985 */
 	DRIVER( athena )	/*       'UP' (c) 1986 */
 	DRIVER( fitegolf )	/*       'GU' (c) 1988 */
-	DRIVER( fitegolfu )	/*       'GU' (c) 1988 */
-	DRIVER( countryc )	/* A7004 'CC' (c) 1988 */
+	DRIVER( fitegol2 )	/*       'GU' (c) 1988 */
+	DRIVER( countryc )	/*       'CC' (c) 1988 */
 	DRIVER( ikari )		/* A5004 'IW' (c) 1986 */
-	DRIVER( ikaria )	/* A5004 'IW' (c) 1986 */
-	DRIVER( ikarinc )	/* A5004 'IW' (c) 1986 */
 	DRIVER( ikarijp )	/* A5004 'IW' (c) 1986 (Japan) */
 	DRIVER( ikarijpb )	/* bootleg */
-	DRIVER( victroad )	/* A6002      (c) 1986 */
-	DRIVER( dogosoke )	/* A6002      (c) 1986 */
-	DRIVER( dogosokb )	/* bootleg */
+	DRIVER( victroad )	/*            (c) 1986 */
+	DRIVER( dogosoke )	/*            (c) 1986 */
+	DRIVER( dogosokj )	/* bootleg */
 	DRIVER( gwar )		/* A7003 'GV' (c) 1987 */
 	DRIVER( gwarj )		/* A7003 'GV' (c) 1987 (Japan) */
 	DRIVER( gwara )		/* A7003 'GV' (c) 1987 */
 	DRIVER( gwarb )		/* bootleg */
-	DRIVER( bermudat )	/*            (c) 1987 */
-	DRIVER( bermudatj )	/*            (c) 1987 */
-	DRIVER( bermudata )	/* A6004 'WW' (c) 1987 */
-	DRIVER( worldwar )	/* A6004 'WW' (c) 1987 */
+	DRIVER( bermudat )	/* A6003 'WW' (c) 1987 */
+	DRIVER( bermudao )	/* A6003 'WW' (c) 1987 */
+	DRIVER( bermudaa )	/* A6003 'WW' (c) 1987 */
+	DRIVER( worldwar )	/* A6003 'WW' (c) 1987 */
 	DRIVER( psychos )	/*       'PS' (c) 1987 */
 	DRIVER( psychosj )	/*       'PS' (c) 1987 (Japan) */
 	DRIVER( chopper )	/* A7003 'KK' (c) 1988 */
@@ -6180,6 +5431,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( legofair )	/* A7003 'KK' (c) 1988 */
 	DRIVER( fsoccer )	/* A6006 'FS' (c) 1988 */
 	DRIVER( fsoccerj )	/* A6006 'FS' (c) 1988 */
+
 	DRIVER( fsoccerb )	/*            (c) 1988 */
 	DRIVER( tdfever )	/* A6006 'TD' (c) 1987 */
 	DRIVER( tdfeverj )	/* A6006 'TD' (c) 1987 */
@@ -6189,19 +5441,18 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( pow )		/* A7008 'DG' (c) 1988 */
 	DRIVER( powj )		/* A7008 'DG' (c) 1988 */
 	DRIVER( searchar )	/* A8007 'BH' (c) 1989 */
-	DRIVER( searcharu )	/* A8007 'BH' (c) 1989 */
-	DRIVER( searcharj )	/* A8007 'BH' (c) 1989 */
+	DRIVER( sercharu )	/* A8007 'BH' (c) 1989 */
+	DRIVER( sercharj )	/* A8007 'BH' (c) 1989 */
 	DRIVER( streetsm )	/* A8007 'S2' (c) 1989 */
-	DRIVER( streetsm1 )	/* A7008 'S2' (c) 1989 */
-	DRIVER( streetsmw )	/*            (c) 1989 */
-	DRIVER( streetsmj )	/* A8007 'S2' (c) 1989 */
+	DRIVER( streets1 )	/* A7008 'S2' (c) 1989 */
+	DRIVER( streetsw )	/*            (c) 1989 */
+	DRIVER( streetsj )	/* A8007 'S2' (c) 1989 */
 	DRIVER( prehisle )	/* A8003 'GT' (c) 1989 */
-	DRIVER( prehisleu )	/* A8003 'GT' (c) 1989 */
+	DRIVER( prehislu )	/* A8003 'GT' (c) 1989 */
 	DRIVER( gensitou )	/* A8003 'GT' (c) 1989 */
 	DRIVER( mechatt )	/* A8002 'MA' (c) 1989 */
 	DRIVER( mechattu )	/* A8002 'MA' (c) 1989 */
 	DRIVER( bbusters )	/* A9003 'BB' (c) 1989 */
-	DRIVER( bbustersu )	/* A9003 'BB' (c) 1989 */
 
 	/* Electrocoin on early SNK hardware - gambling game remove once it works */
 	DRIVER( dmndrby )	/* G4001 'DD' (c) 1986 */
@@ -6213,7 +5464,6 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
  	DRIVER( neogeo )
 	DRIVER( nam1975 )	/* 0001 (c) 1990 SNK */
 	DRIVER( bstars )	/* 0002 (c) 1990 SNK */
-	DRIVER( bstarsh )	/* 0002 (c) 1990 SNK */
 	DRIVER( tpgolf )	/* 0003 (c) 1990 SNK */
 	DRIVER( mahretsu )	/* 0004 (c) 1990 SNK */
 	DRIVER( maglord )	/* 0005 (c) 1990 Alpha Denshi Co. */
@@ -6221,21 +5471,21 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( ridhero )	/* 0006 (c) 1990 SNK */
 	DRIVER( ridheroh )	/* 0006 (c) 1990 SNK */
 	DRIVER( alpham2 )	/* 0007 (c) 1991 SNK */
-						/* 0008 Sunshine (prototype) 1990 SNK */
+				/* 0008 Sunshine (prototype) 1990 SNK */
 	DRIVER( ncombat )	/* 0009 (c) 1990 Alpha Denshi Co. */
 	DRIVER( ncombath )	/* 0009 (c) 1990 Alpha Denshi Co. */
 	DRIVER( cyberlip )	/* 0010 (c) 1990 SNK */
 	DRIVER( superspy )	/* 0011 (c) 1990 SNK */
-						/* 0012 */
-						/* 0013 */
+				/* 0012 */
+				/* 0013 */
 	DRIVER( mutnat )	/* 0014 (c) 1992 SNK */
-						/* 0015 */
+				/* 0015 */
 	DRIVER( kotm )		/* 0016 (c) 1991 SNK */
 	DRIVER( kotmh )		/* 0016 (c) 1991 SNK */
 	DRIVER( sengoku )	/* 0017 (c) 1991 SNK */
 	DRIVER( sengokh )	/* 0017 (c) 1991 SNK */
 	DRIVER( burningf )	/* 0018 (c) 1991 SNK */
-	DRIVER( burningfh )	/* 0018 (c) 1991 SNK */
+	DRIVER( burningh )	/* 0018 (c) 1991 SNK */
 	DRIVER( lbowling )	/* 0019 (c) 1990 SNK */
 	DRIVER( gpilots )	/* 0020 (c) 1991 SNK */
 	DRIVER( gpilotsh )	/* 0020 (c) 1991 SNK */
@@ -6244,19 +5494,19 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( quizdais )	/* 0023 (c) 1991 SNK */
 	DRIVER( lresort )	/* 0024 (c) 1992 SNK */
 	DRIVER( eightman )	/* 0025 (c) 1991 SNK / Pallas */
-						/* 0026 Fun Fun Brothers (prototype) 1991 Alpha */
+				/* 0026 Fun Fun Brothers (prototype) 1991 Alpha */
 	DRIVER( minasan )	/* 0027 (c) 1990 Monolith Corp. */
-						/* 0028 Dunk Star (prototype) Sammy */
+				/* 0028 Dunk Star (prototype) Sammy */
 	DRIVER( legendos )	/* 0029 (c) 1991 SNK */
 	DRIVER( 2020bb )	/* 0030 (c) 1991 SNK / Pallas */
 	DRIVER( 2020bba )	/* 0030 (c) 1991 SNK / Pallas */
 	DRIVER( 2020bbh )	/* 0030 (c) 1991 SNK / Pallas */
 	DRIVER( socbrawl )	/* 0031 (c) 1991 SNK */
-	DRIVER( socbrawla )	/* 0031 (c) 1991 SNK */
+	DRIVER( socbrala )	/* 0031 (c) 1991 SNK */
 	DRIVER( roboarmy )	/* 0032 (c) 1991 SNK */
 	DRIVER( fatfury1 )	/* 0033 (c) 1991 SNK */
 	DRIVER( fbfrenzy )	/* 0034 (c) 1992 SNK */
-						/* 0035 Mystic Wand (prototype) 1991 Alpha */
+				/* 0035 Mystic Wand (prototype) 1991 Alpha */
 	DRIVER( bakatono )	/* 0036 (c) 1991 Monolith Corp. */
 	DRIVER( crsword )	/* 0037 (c) 1991 Alpha Denshi Co. */
 	DRIVER( trally )	/* 0038 (c) 1991 Alpha Denshi Co. */
@@ -6269,7 +5519,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( samsho )	/* 0045 (c) 1993 SNK */
 	DRIVER( samshoh )	/* 0045 (c) 1993 SNK */
 	DRIVER( tophuntr )	/* 0046 (c) 1994 SNK */
-	DRIVER( tophuntrh )	/* 0046 (c) 1994 SNK */
+	DRIVER( tophunta )	/* 0046 (c) 1994 SNK */
 	DRIVER( fatfury2 )	/* 0047 (c) 1992 SNK */
 	DRIVER( janshin )	/* 0048 (c) 1994 Aicom */
 	DRIVER( androdun )	/* 0049 (c) 1992 Visco */
@@ -6279,7 +5529,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( wh1 )		/* 0053 (c) 1992 Alpha Denshi Co. */
 	DRIVER( wh1h )		/* 0053 (c) 1992 Alpha Denshi Co. */
 	DRIVER( wh1ha )		/* 0053 (c) 1992 Alpha Denshi Co. */
-						/* 0054 Crossed Swords 2  (CD only? not confirmed, MVS might exist) */
+				/* 0054 Crossed Swords 2  (CD only? not confirmed, MVS might exist) */
 	DRIVER( kof94 )		/* 0055 (c) 1994 SNK */
 	DRIVER( aof2 )		/* 0056 (c) 1994 SNK */
 	DRIVER( aof2a )		/* 0056 (c) 1994 SNK */
@@ -6288,45 +5538,43 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( fatfursa )	/* 0058 (c) 1993 SNK */
 	DRIVER( savagere )	/* 0059 (c) 1995 SNK */
 	DRIVER( fightfev )	/* 0060 (c) 1994 Viccom */
-	DRIVER( fightfeva )	/* 0060 (c) 1994 Viccom */
+	DRIVER( fightfva )	/* 0060 (c) 1994 Viccom */
 	DRIVER( ssideki2 )	/* 0061 (c) 1994 SNK */
 	DRIVER( spinmast )	/* 0062 (c) 1993 Data East Corporation */
 	DRIVER( samsho2 )	/* 0063 (c) 1994 SNK */
-	DRIVER( samsho2k )	/* 0063 (c) 1994 SNK (Korean hack) */
 	DRIVER( wh2j )		/* 0064 (c) 1994 ADK / SNK */
 	DRIVER( wh2jh )		/* 0064 (c) 1994 ADK / SNK */
 	DRIVER( wjammers )	/* 0065 (c) 1994 Data East Corporation */
 	DRIVER( karnovr )	/* 0066 (c) 1994 Data East Corporation */
 	DRIVER( gururin )	/* 0067 (c) 1994 Face */
 	DRIVER( pspikes2 )	/* 0068 (c) 1994 Video System Co. */
-						/* Super Volley '94 was once released in Mar.1994, and recalled. Then released as Power Spikes 2 (with some tweaks). */
 	DRIVER( fatfury3 )	/* 0069 (c) 1995 SNK */
 	DRIVER( zupapa )	/* 0070 Zupapa - released in 2001, 1994 prototype probably exists */
-						/* 0071 Bang Bang Busters (prototype) 1994 Visco */
-						/* 0072 Last Odyssey Pinball Fantasia (prototype) 1995 Monolith */
+				/* 0071 Bang Bang Busters (prototype) 1994 Visco */
+				/* 0072 Last Odyssey Pinball Fantasia (prototype) 1995 Monolith */
 	DRIVER( panicbom )	/* 0073 (c) 1994 Eighting / Hudson */
 	DRIVER( aodk )		/* 0074 (c) 1994 ADK / SNK */
 	DRIVER( sonicwi2 )	/* 0075 (c) 1994 Video System Co. */
 	DRIVER( zedblade )	/* 0076 (c) 1994 NMK */
-						/* 0077 The Warlocks of the Fates (prototype) 1995 Astec */
+				/* 0077 The Warlocks of the Fates (prototype) 1995 Astec */
 	DRIVER( galaxyfg )	/* 0078 (c) 1995 Sunsoft */
 	DRIVER( strhoop )	/* 0079 (c) 1994 Data East Corporation */
 	DRIVER( quizkof )	/* 0080 (c) 1995 Saurus */
 	DRIVER( ssideki3 )	/* 0081 (c) 1995 SNK */
 	DRIVER( doubledr )	/* 0082 (c) 1995 Technos */
 	DRIVER( pbobblen )	/* 0083 (c) 1994 Taito */
-	DRIVER( pbobblenb )	/* bootleg */
+	DRIVER( pbobblna )	/* 0083 (c) 1994 Taito */
 	DRIVER( kof95 )		/* 0084 (c) 1995 SNK */
-	DRIVER( kof95h )	/* 0084 (c) 1995 SNK */
-						/* 0085 Shinsetsu Samurai Spirits Bushidoretsuden / Samurai Shodown RPG (CD only) */
+	DRIVER( kof95a )	/* 0084 (c) 1995 SNK */
+				/* 0085 Shinsetsu Samurai Spirits Bushidoretsuden / Samurai Shodown RPG (CD only) */
 	DRIVER( tws96 )		/* 0086 (c) 1996 Tecmo */
 	DRIVER( samsho3 )	/* 0087 (c) 1995 SNK */
-	DRIVER( samsho3h )	/* 0087 (c) 1995 SNK */
+	DRIVER( samsho3a )	/* 0087 (c) 1995 SNK */
 	DRIVER( fswords )	/* Korean hack of samsho3 */
 	DRIVER( stakwin )	/* 0088 (c) 1995 Saurus */
 	DRIVER( pulstar )	/* 0089 (c) 1995 Aicom */
 	DRIVER( whp )		/* 0090 (c) 1995 ADK / SNK */
-						/* 0091 */
+				/* 0091 */
 	DRIVER( kabukikl )	/* 0092 (c) 1995 Hudson */
 	DRIVER( neobombe )	/* 0093 (c) 1997 Hudson */
 	DRIVER( gowcaizr )	/* 0094 (c) 1995 Technos */
@@ -6335,20 +5583,21 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( aof3 )		/* 0096 (c) 1996 SNK */
 	DRIVER( aof3k )		/* Censored Korean release of aof3 */
 	DRIVER( sonicwi3 )	/* 0097 (c) 1995 Video System Co. */
-						/* 0098 Idol Mahjong - final romance 2 (CD only? not confirmed, MVS might exist) */
-						/* 0099 Neo Pool Masters */
+				/* 0098 Idol Mahjong - final romance 2 (CD only? not confirmed, MVS might exist) */
+				/* 0099 Neo Pool Masters */
+				/* 0160 98 BEST 44 (c) 1997/1998 SNK */
 	DRIVER( turfmast )	/* 0200 (c) 1996 Nazca */
 	DRIVER( mslug )		/* 0201 (c) 1996 Nazca */
 	DRIVER( puzzledp )	/* 0202 (c) 1995 Taito (Visco license) */
 	DRIVER( mosyougi )	/* 0203 (c) 1995 ADK / SNK */
-						/* 0204 QP (prototype) */
-						/* 0205 Neo-Geo CD Special (CD only) */
+				/* 0204 QP (prototype) */
+				/* 0205 Neo-Geo CD Special (CD only) */
 	DRIVER( marukodq )	/* 0206 (c) 1995 Takara */
 	DRIVER( neomrdo )	/* 0207 (c) 1996 Visco */
 	DRIVER( sdodgeb )	/* 0208 (c) 1996 Technos */
 	DRIVER( goalx3 )	/* 0209 (c) 1995 Visco */
-						/* 0210 Karate Ninja Sho (prototype) 1995 Yumekobo */
-						/* 0211 Oshidashi Zintrick (CD only? not confirmed, MVS might exist) 1996 SNK/ADK */
+				/* 0210 Karate Ninja Sho (prototype) 1995 Yumekobo */
+				/* 0211 Oshidashi Zintrick (CD only? not confirmed, MVS might exist) 1996 SNK/ADK */
 	DRIVER( zintrckb )	/* 0211 hack - this is not a genuine MVS proto, its a bootleg made from the CD version */
 	DRIVER( overtop )	/* 0212 (c) 1996 ADK */
 	DRIVER( neodrift )	/* 0213 (c) 1996 Visco */
@@ -6356,30 +5605,28 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( kof96h )	/* 0214 (c) 1996 SNK */
 	DRIVER( ssideki4 )	/* 0215 (c) 1996 SNK */
 	DRIVER( kizuna )	/* 0216 (c) 1996 SNK */
-						/*  Fu-un Super Tag Battle Special Version (4-player battle available) exists */
 	DRIVER( ninjamas )	/* 0217 (c) 1996 ADK / SNK */
 	DRIVER( ragnagrd )	/* 0218 (c) 1996 Saurus */
 	DRIVER( pgoal )		/* 0219 (c) 1996 Saurus */
-						/* 0220 Choutetsu Brikin'ger - iron clad (MVS existance seems to have been confirmed) */
+				/* 0220 Choutetsu Brikin'ger - iron clad (MVS existance seems to have been confirmed) */
 	DRIVER( magdrop2 )	/* 0221 (c) 1996 Data East Corporation */
 	DRIVER( samsho4 )	/* 0222 (c) 1996 SNK */
-	DRIVER( samsho4k )	/* Censored Korean release of samsho4 */
 	DRIVER( rbffspec )	/* 0223 (c) 1996 SNK */
 	DRIVER( twinspri )	/* 0224 (c) 1996 ADK */
 	DRIVER( wakuwak7 )	/* 0225 (c) 1996 Sunsoft */
-						/* 0226 Pair Pair Wars (prototype) 1996 Sunsoft? */
+				/* 0226 Pair Pair Wars (prototype) 1996 Sunsoft? */
 	DRIVER( stakwin2 )	/* 0227 (c) 1996 Saurus */
 	DRIVER( ghostlop )	/* 0228 GhostLop (prototype) 1996? Data East */
-						/* 0229 King of Fighters '96 CD Collection (CD only) */
+				/* 0229 King of Fighters '96 CD Collection (CD only) */
 	DRIVER( breakers )	/* 0230 (c) 1996 Visco */
 	DRIVER( miexchng )	/* 0231 (c) 1997 Face */
 	DRIVER( kof97 )		/* 0232 (c) 1997 SNK */
-	DRIVER( kof97h )	/* 0232 (c) 1997 SNK */
+	DRIVER( kof97a )	/* 0232 (c) 1997 SNK */
 	DRIVER( kof97pls )	/* bootleg of kof97 */
 	DRIVER( kog )		/* bootleg of kof97 */
 	DRIVER( magdrop3 )	/* 0233 (c) 1997 Data East Corporation */
 	DRIVER( lastblad )	/* 0234 (c) 1997 SNK */
-	DRIVER( lastbladh )	/* 0234 (c) 1997 SNK */
+	DRIVER( lastbldh )	/* 0234 (c) 1997 SNK */
 	DRIVER( lastsold )	/* Censored Korean release of lastblad */
 	DRIVER( puzzldpr )	/* 0235 (c) 1997 Taito (Visco license) */
 	DRIVER( irrmaze )	/* 0236 (c) 1997 SNK / Saurus */
@@ -6416,26 +5663,24 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( s1945p )	/* 0254 (c) 1999 Psikyo */
 	DRIVER( preisle2 )	/* 0255 (c) 1999 Yumekobo */
 	DRIVER( mslug3 )	/* 0256 (c) 2000 SNK */
-	DRIVER( mslug3h )	/* 0256 (c) 2000 SNK */
+	DRIVER( mslug3n )	/* 0256 (c) 2000 SNK */
 	DRIVER( mslug3b6 )	/* bootleg */
 	DRIVER( kof2000 )	/* 0257 (c) 2000 SNK */
 	DRIVER( kof2000n )	/* 0257 (c) 2000 SNK */
-						/* 0258 SNK vs. Capcom? */
+				/* 0258 SNK vs. Capcom? */
 	DRIVER( bangbead )	/* 0259 (c) 2000 Visco */
 	DRIVER( nitd )		/* 0260 (c) 2000 Eleven / Gavaking */
 	DRIVER( nitdbl )	/* bootleg */
-	DRIVER( sengoku3 )	/* 0261 (c) 2001 Noise Factory / SNK */
+	DRIVER( sengoku3 )	/* 0261 (c) 2001 SNK */
 	DRIVER( kof2001 )	/* 0262 (c) 2001 Eolith / SNK */
 	DRIVER( kof2001h )	/* 0262 (c) 2001 Eolith / SNK */
 	DRIVER( cthd2003 )	/* bootleg of kof2001 */
 	DRIVER( ct2k3sp )	/* bootleg of kof2001 */
 	DRIVER( ct2k3sa )	/* bootleg of kof2001 */
 	DRIVER( mslug4 )	/* 0263 (c) 2002 Mega Enterprise */
-	DRIVER( mslug4h )	/* 0263 (c) 2002 Mega Enterprise */
 	DRIVER( ms4plus )	/* bootleg */
 	DRIVER( rotd )		/* 0264 (c) 2002 Evoga */
 	DRIVER( kof2002 )	/* 0265 (c) 2002 Eolith / Playmore */
-	DRIVER( kof2002b )	/* bootleg */
 	DRIVER( kf2k2pls )	/* bootleg */
 	DRIVER( kf2k2pla )	/* bootleg */
 	DRIVER( kf2k2mp )	/* bootleg */
@@ -6445,7 +5690,6 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( kf10thep )	/* bootleg of kof2002 */
 	DRIVER( kof2k4se )	/* bootleg of kof2002 */
 	DRIVER( matrim )	/* 0266 (c) 2002 Atlus */
-	DRIVER( matrimbl )	/* bootleg */
 	DRIVER( pnyaa )		/* 0267 (c) 2003 Aiky / Taito */
 	DRIVER( ms5pcb )	/* 0268 (c) 2003 Playmore */
 	DRIVER( mslug5 )	/* 0268 (c) 2003 Playmore */
@@ -6463,16 +5707,15 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( samsho5b )	/* bootleg */
 	DRIVER( kf2k3pcb )	/* 0271 (c) 2003 Playmore - JAMMA PCB */
 	DRIVER( kof2003 )	/* 0271 (c) 2003 Playmore */
-	DRIVER( kof2003h )	/* 0271 (c) 2003 Playmore */
 	DRIVER( kf2k3bl )	/* bootleg */
 	DRIVER( kf2k3bla )	/* bootleg */
 	DRIVER( kf2k3pl )	/* bootleg */
 	DRIVER( kf2k3upl )	/* bootleg */
 	DRIVER( samsh5sp )	/* 0272 (c) 2003 Playmore */
-	DRIVER( samsh5sph )	/* 0272 (c) 2003 Playmore */
-	DRIVER( samsh5spn )	/* 0272 (c) 2003 Playmore */
+	DRIVER( samsh5sh )	/* 0272 (c) 2003 Playmore */
+	DRIVER( samsh5sn )	/* 0272 (c) 2003 Playmore */
 
-	/* The BrezzaSoft games don't have proper ID codes */
+	/* The BreezaSoft games don't have proper ID codes */
 	DRIVER( jockeygp )
 	DRIVER( vliner )
 	DRIVER( vlinero )
@@ -6480,39 +5723,35 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	/* Nor does Digger Man */
 	DRIVER( diggerma )  /* No Game ID (unlicensed), (c) 2000 Kyle Hodgetts, prototype */
 
-	/* Neo Print */
-	DRIVER( 98best44 )
-
 	/* Hyper NeoGeo 64 uses a 3 digit rom code? */
 
  	DRIVER( hng64 )
-	DRIVER( roadedge ) 	/* 001 1997/09/10 Roads Edge / Round Trip RV */
-	DRIVER( sams64 )	/* 002 1997/12/19 Samurai Shodown 64 / Samurai Spirits 64 */
-	DRIVER( xrally )	/* 003 1998/05/13 Xtreme Rally / Off Beat Racer! */
-	DRIVER( bbust2 )	/* 004 1998/09/11 Beast Busters: Second Nightmare */
-	DRIVER( sams64_2 )	/* 005 1998/10/16 Samurai Shodown: Warrior's Rage / Samurai Spirits: Asura Zanmaden */
-	DRIVER( fatfurwa )	/* 006 1999/01/28 Fatal Fury: Wild Ambition / Garou Densetsu: Wild Ambition */
-	DRIVER( buriki )	/* 007 1999/05/21 Buriki One */
+	DRIVER( roadedge ) 	/* 001? Roads Edge / Round Trip RV */
+				/* 002? Samurai Shodown 64 / Samurai Spirits 64 */
+				/* 003? Xtreme Rally / Off Beat Racer! */
+				/* 004? Beast Busters: Second Nightmare */
+	DRIVER( sams64_2 )	/* 005? Samurai Shodown: Warrior's Rage / Samurai Spirits: Asura Zanmaden */
+	DRIVER( fatfurwa )	/* 006? Fatal Fury: Wild Ambition / Garou Densetsu: Wild Ambition */
+	DRIVER( buriki )	/* 007 (c) 1999 SNK */
 
 	/* Alpha Denshi games */
-	DRIVER( shougi )	/* (c) 1982 (Arcade TV Game List - P.80, Left, 9 from top) */
-	DRIVER( shougi2 )	/* (c) 1982 (Arcade TV Game List - P.80, Left, 10 from top) */
+	DRIVER( shougi )
+	DRIVER( shougi2 )
 	DRIVER( champbas )	/* (c) 1983 Sega */
-	DRIVER( champbasj )	/* (c) 1983 Alpha Denshi Co. */
-	DRIVER( champbasja )/* (c) 1983 Alpha Denshi Co. */
+	DRIVER( champbbj )	/* (c) 1983 Alpha Denshi Co. */
+	DRIVER( champbja )	/* (c) 1983 Alpha Denshi Co. */
 	DRIVER( champbb2 )	/* (c) 1983 Sega */
-	DRIVER( champbb2a )	/* (c) 1983 ? */
+	DRIVER( champb2a )	/* (c) 1983 ? */
 	DRIVER( exctsccr )	/* (c) 1983 Alpha Denshi Co. */
-	DRIVER( exctsccra )	/* (c) 1983 Alpha Denshi Co. */
-	DRIVER( exctsccrj )	/* (c) 1983 Alpha Denshi Co. */
-	DRIVER( exctsccrb )	/* bootleg */
+	DRIVER( exctscca )	/* (c) 1983 Alpha Denshi Co. */
+	DRIVER( exctsccb )	/* bootleg */
 	DRIVER( exctscc2 )	/* (c) 1984 Alpha Denshi Co. */
 	DRIVER( talbot )	/* Volt Electronics */
 	DRIVER( equites )	/* (c) 1984 Alpha Denshi Co. */
 	DRIVER( equitess )	/* (c) 1984 Alpha Denshi Co./Sega */
 	DRIVER( gekisou )	/* (c) 1985 Eastern */
 	DRIVER( bullfgtr )	/* (c) 1984 Alpha Denshi Co. */
-	DRIVER( bullfgtrs )	/* (c) 1984 Alpha Denshi Co./Sega */
+	DRIVER( bullfgts )	/* (c) 1984 Alpha Denshi Co./Sega */
 	DRIVER( kouyakyu )	/* (c) 1985 Alpha Denshi Co. */
 	DRIVER( splndrbt )	/* (c) 1985 Alpha Denshi Co. */
 	DRIVER( hvoltage )	/* (c) 1985 Alpha Denshi Co. */
@@ -6524,103 +5763,94 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( jongbou )	/* (c) 1987 SNK */
 	DRIVER( paddlema )	/* Alpha-68K96I  'PM' (c) 1988 SNK */
 	DRIVER( timesold )	/* Alpha-68K96II 'BT' (c) 1987 SNK / Romstar */
-	DRIVER( timesold1 )	/* Alpha-68K96II 'BT' (c) 1987 */
+	DRIVER( timesol1 )	/* Alpha-68K96II 'BT' (c) 1987 */
 	DRIVER( btlfield )	/* Alpha-68K96II 'BT' (c) 1987 */
-	DRIVER( btlfieldb )	/* bootleg */
+	DRIVER( btlfildb )	/* bootleg */
 	DRIVER( skysoldr )	/* Alpha-68K96II 'SS' (c) 1988 SNK (Romstar with dip switch) */
 	DRIVER( goldmedl )	/* Alpha-68K96II 'GM' (c) 1988 SNK */
-	DRIVER( goldmedla )	/* Alpha-68K96II 'GM' (c) 1988 SNK */
-	DRIVER( goldmedlb )	/* Alpha-68K96II bootleg */
+	DRIVER( goldmeda )	/* Alpha-68K96II 'GM' (c) 1988 SNK */
+	DRIVER( goldmedb )	/* Alpha-68K96II bootleg */
 	DRIVER( skyadvnt )	/* Alpha-68K96V  'SA' (c) 1989 Alpha Denshi Co. */
-	DRIVER( skyadvntu )	/* Alpha-68K96V  'SA' (c) 1989 SNK of America licensed from Alpha */
-	DRIVER( skyadvntj )	/* Alpha-68K96V  'SA' (c) 1989 Alpha Denshi Co. */
+	DRIVER( skyadvnu )	/* Alpha-68K96V  'SA' (c) 1989 SNK of America licensed from Alpha */
+	DRIVER( skyadvnj )	/* Alpha-68K96V  'SA' (c) 1989 Alpha Denshi Co. */
 	DRIVER( gangwars )	/* Alpha-68K96V       (c) 1989 Alpha Denshi Co. */
-	DRIVER( gangwarsb )	/* Alpha-68K96V bootleg */
+	DRIVER( gangwarb )	/* Alpha-68K96V bootleg */
 	DRIVER( sbasebal )	/* Alpha-68K96V       (c) 1989 SNK of America licensed from Alpha */
-	DRIVER( tnextspc )	/* A8003 'NS' (c) 1989 */
-	DRIVER( tnextspcj )	/* A8003 'NS' (c) 1989 */
+	DRIVER( tnexspce )	/* A8003 'NS' (c) 1989 */
 
 	DRIVER( meijinsn )	/* (c) 1986 SNK */
 
 	/* Technos games */
 	DRIVER( scregg )	/* TA-0001 (c) 1983 */
 	DRIVER( eggs )		/* TA-0002 (c) 1983 Universal USA */
-	DRIVER( dommy )		/* TA-00?? (c) 1983 (Arcade TV Game List - P.90, Left, 13 from top) */
+	DRIVER( dommy )		/* TA-00?? (c) */
 	DRIVER( bigprowr )	/* TA-0007 (c) 1983 */
 	DRIVER( tagteam )	/* TA-0007 (c) 1983 + Data East license */
 	DRIVER( ssozumo )	/* TA-0008 (c) 1984 */
 	DRIVER( mystston )	/* TA-0010 (c) 1984 */
-	DRIVER( myststono )	/* TA-0010 (c) 1984 */
+	DRIVER( myststno )	/* TA-0010 (c) 1984 */
 	DRIVER( dogfgt )	/* TA-0011 (c) 1984 */
 	DRIVER( dogfgtj )	/* TA-0011 (c) 1984 */
-	DRIVER( bogeyman )	/* -0204-0 (Data East part number) (c) 1985 (Arcade TV Game List - P.96, Right, 8 from top) */
+	DRIVER( bogeyman )	/* -0204-0 (Data East part number) (c) [1985?] */
 	DRIVER( matmania )	/* TA-0015 (c) 1985 + Taito America license */
 	DRIVER( excthour )	/* TA-0015 (c) 1985 + Taito license */
 	DRIVER( maniach )	/* TA-0017 (c) 1986 + Taito America license */
 	DRIVER( maniach2 )	/* TA-0017 (c) 1986 + Taito America license */
 	DRIVER( renegade )	/* TA-0018 (c) 1986 + Taito America license */
 	DRIVER( kuniokun )	/* TA-0018 (c) 1986 */
-	DRIVER( kuniokunb )	/* bootleg */
+	DRIVER( kuniokub )	/* bootleg */
 	DRIVER( xsleena )	/* TA-0019 (c) 1986 */
 	DRIVER( xsleenab )	/* bootleg */
 	DRIVER( solarwar )	/* TA-0019 (c) 1986 Taito + Memetron license */
 	DRIVER( battlane )	/* -0215, -0216 (Data East part number) (c) 1986 + Taito license */
-	DRIVER( battlane2 )	/* -0215, -0216 (Data East part number) (c) 1986 + Taito license */
-	DRIVER( battlane3 )	/* -0215, -0216 (Data East part number) (c) 1986 + Taito license */
+	DRIVER( battlan2 )	/* -0215, -0216 (Data East part number) (c) 1986 + Taito license */
+	DRIVER( battlan3 )	/* -0215, -0216 (Data East part number) (c) 1986 + Taito license */
 	DRIVER( ddragon )	/* TA-0021 (c) 1987 */
 	DRIVER( ddragonu )	/* TA-0021 (c) 1987 Taito America */
-	DRIVER( ddragonua )	/* TA-0021 (c) 1987 Taito America */
+	DRIVER( ddragoua )	/* TA-0021 (c) 1987 Taito America */
 	DRIVER( ddragonw )	/* TA-0021 (c) 1987 Taito */
-	DRIVER( ddragonw1 )	/* TA-0021 (c) 1987 Taito */
+	DRIVER( ddragnw1 )	/* TA-0021 (c) 1987 Taito */
 	DRIVER( ddragonb )	/* bootleg */
-	DRIVER( ddragonba )	/* bootleg */
-	DRIVER( ddragon6809 )	/* bootleg */
-	DRIVER( ddragon6809a )	/* bootleg */
-	DRIVER( ddragonb2 )	/* bootleg */
+	DRIVER( ddragnba )	/* bootleg */
+	DRIVER( ddgn6809 )	/* bootleg */
 	DRIVER( spdodgeb )	/* TA-0022 (c) 1987 */
 	DRIVER( nkdodge )	/* TA-0022 (c) 1987 (Japan) */
 	DRIVER( nkdodgeb )	/* TA-0022 (c) 1987 (Japan) */
 	DRIVER( chinagat )	/* TA-0023 (c) 1988 Taito + Romstar license (US) */
 	DRIVER( saiyugou )	/* TA-0023 (c) 1988 (Japan) */
-	DRIVER( saiyugoub1 )	/* bootleg */
-	DRIVER( saiyugoub2 )	/* bootleg */
+	DRIVER( saiyugb1 )	/* bootleg */
+	DRIVER( saiyugb2 )	/* bootleg */
 	DRIVER( wwfsstar )	/* TA-0024 (c) 1989 (Europe) */
-	DRIVER( wwfsstara )	/* TA-0024 (c) 1989 (US, newer) */
-	DRIVER( wwfsstaru )	/* TA-0024 (c) 1989 (US) */
-	DRIVER( wwfsstarj )	/* TA-0024 (c) 1989 (Japan) */
-	DRIVER( vball )		/* TA-0025 (c) 1988 (US) */
+	DRIVER( wwfsstaa )	/* TA-0024 (c) 1989 (US, newer) */
+	DRIVER( wwfsstau )	/* TA-0024 (c) 1989 (US) */
+	DRIVER( wwfsstaj )	/* TA-0024 (c) 1989 (Japan) */
+	DRIVER( vball )		/* TA-0025 (c) 1988 */
 	DRIVER( vball2pj )	/* TA-0025 (c) 1988 (Japan) */
-	DRIVER( vballb )	/* TA-0025 (c) 1988 */
 	DRIVER( ddragon2 )	/* TA-0026 (c) 1988 (World) */
-	DRIVER( ddragon2u )	/* TA-0026 (c) 1988 (US) */
+	DRIVER( ddragn2u )	/* TA-0026 (c) 1988 (US) */
 	DRIVER( toffy )		/* (c) 1993 Midas */
 	DRIVER( stoffy )	/* (c) 1994 Midas + Unico */
 	DRIVER( ddungeon )	/* Game Room */
-	DRIVER( ddungeone )	/* East Coast Coin Company (Melbourne) */
 	DRIVER( darktowr )	/* Game Room */
-	DRIVER( tstrike )	/* East Coast Coin Company (Melbourne) */
-	DRIVER( tstrikea )	/* Game Room  */
+	DRIVER( tstrike )	/* Game Room */
+	DRIVER( tstrikea )	/* Game Room */
 	DRIVER( ctribe )	/* TA-0028 (c) 1990 (US) */
 	DRIVER( ctribe1 )	/* TA-0028 (c) 1990 (US) - Set 1? */
-	DRIVER( ctribej )	/* TA-0028 (c) 1990 (Japan) */
 	DRIVER( ctribeb )	/* bootleg */
-	DRIVER( ctribeb2 )	/* bootleg */
 	DRIVER( blockout )	/* TA-0029 (c) 1989 + California Dreams */
-	DRIVER( blockout2 )	/* TA-0029 (c) 1989 + California Dreams */
-	DRIVER( blockoutj )	/* TA-0029 (c) 1989 + California Dreams (Japan) */
+	DRIVER( blckout2 )	/* TA-0029 (c) 1989 + California Dreams */
+	DRIVER( blckoutj )	/* TA-0029 (c) 1989 + California Dreams (Japan) */
 	DRIVER( agress )	/* TA-0029 (c) 1991 Palco */
 	DRIVER( agressb )	/* TA-0029 (c) 1991 Palco */
 	DRIVER( ddragon3 )	/* TA-0030 (c) 1990 */
-	DRIVER( ddragon3p )	/* TA-0030 (c) 1990 */
-	DRIVER( ddragon3j )	/* TA-0030 (c) 1990 (Japan) */
-	DRIVER( ddragon3b )	/* bootleg */
+	DRIVER( ddrago3j )	/* TA-0030 (c) 1990 (Japan) */
+	DRIVER( ddrago3b )	/* bootleg */
 	DRIVER( wwfwfest )	/* TA-0031 (c) 1991 (US) */
-	DRIVER( wwfwfesta )	/* TA-0031 (c) 1991 + Tecmo license (US) */
-	DRIVER( wwfwfestb )	/* bootleg */
-	DRIVER( wwfwfestj )	/* TA-0031 (c) 1991 (Japan) */
+	DRIVER( wwfwfsta )	/* TA-0031 (c) 1991 + Tecmo license (US) */
+	DRIVER( wwfwfstb )	/* bootleg */
+	DRIVER( wwfwfstj )	/* TA-0031 (c) 1991 (Japan) */
 	DRIVER( shadfrce )	/* TA-0032 (c) 1993 (US) */
-	DRIVER( shadfrcej )	/* TA-0032 (c) 1993 (Japan) */
-	DRIVER( shadfrcejv2 )/* TA-0032 (c) 1993 (Japan) */
+	DRIVER( shadfrcj )	/* TA-0032 (c) 1993 (Japan) */
 
 	/* Stern "Berzerk hardware" games */
 	DRIVER( berzerk )	/* (c) 1980 */
@@ -6630,13 +5860,13 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 
 	/* Stern 'Mazer Blazer hardware' games */
 	DRIVER( mazerbla )	/* (c) 1983 */
-	DRIVER( mazerblaa )	/* (c) 1983 */
+	DRIVER( mzrblzra )	/* (c) 1983 */
 	DRIVER( greatgun )	/* (c) 1983 */
 
 	/* Other Stern */
 	DRIVER( supdrapo )	/* (c) 1983 */
 	DRIVER( cliffhgr )	/* (c) 1983 */
-	DRIVER( cliffhgra )	/* (c) 1983 */
+	DRIVER( cliffhga )	/* (c) 1983 */
 	DRIVER( goaltogo )	/* (c) 1983 */
 
 	/* GamePlan games */
@@ -6651,60 +5881,59 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( tinv2650 )	/* (c) 1978 */
 	DRIVER( dodgem )	/* (c) 1979 */
 	DRIVER( galaxia )	/* (c) 1979 */
-	DRIVER( astrowar )	/* (c) 1980 */
 	DRIVER( laserbat )	/* (c) 1981 */
 	DRIVER( lazarian )	/* (c) 1981 */
 	DRIVER( catnmous )	/* (c) 1982 */
-	DRIVER( catnmousa )	/* (c) 1982 */
+	DRIVER( catmousa )	/* (c) 1982 */
 	DRIVER( monymony )	/* (c) 1983 */
 	DRIVER( jackrabt )	/* (c) 1984 */
-	DRIVER( jackrabt2 )	/* (c) 1984 */
-	DRIVER( jackrabts )	/* (c) 1984 */
+	DRIVER( jackrab2 )	/* (c) 1984 */
+	DRIVER( jackrabs )	/* (c) 1984 */
 
 	/* UPL games */
 	DRIVER( mouser )	/* UPL-83001 (c) 1983 */
 	DRIVER( mouserc )	/* UPL-83001 (c) 1983 */
 	DRIVER( nova2001 )	/* UPL-83005 (c) 1983 */
-	DRIVER( nova2001u )	/* UPL-83005 (c) [1983] + Universal license */
+	DRIVER( nov2001u )	/* UPL-83005 (c) [1983] + Universal license */
 	DRIVER( ninjakun )	/* UPL-84003 (c) 1984 Taito Corporation */
 	DRIVER( raiders5 )	/* UPL-85004 (c) 1985 */
-	DRIVER( raiders5t )	/* UPL-85004 (c) 1985 Taito license */
-	DRIVER( pkunwar )	/* UPL-????? (c) 1985 (Arcade Game TV List - P.98, Left, 22 from top) */
-	DRIVER( pkunwarj )	/* UPL-????? (c) 1985 (Arcade Game TV List - P.98, Left, 22 from top) */
+	DRIVER( raidrs5t )	/* UPL-85004 (c) 1985 Taito license */
+	DRIVER( pkunwar )	/* UPL-????? [1985?] */
+	DRIVER( pkunwarj )	/* UPL-????? [1985?] */
 	DRIVER( xxmissio )	/* UPL-86001 [1986] */
 	DRIVER( ninjakd2 )	/* UPL-????? (c) 1987 */
-	DRIVER( ninjakd2a )	/* UPL-????? (c) 1987 */
-	DRIVER( ninjakd2b )	/* UPL-????? (c) 1987 */
+	DRIVER( ninjak2a )	/* UPL-????? (c) 1987 */
+	DRIVER( ninjak2b )	/* UPL-????? (c) 1987 */
 	DRIVER( rdaction )	/* UPL-87003?(c) 1987 + World Games license */
 	DRIVER( mnight )	/* UPL-????? (c) 1987 distributed by Kawakus */
-	DRIVER( arkarea )	/* UPL-87007 (c) 1988 (Arcade TV Game List - P.67, Right, 2 from top)*/
+	DRIVER( arkarea )	/* UPL-87007 (c) [1987] */
 	DRIVER( robokid )	/* UPL-88013 (c) 1988 */
 	DRIVER( robokidj )	/* UPL-88013 (c) 1988 */
-	DRIVER( robokidj2 )	/* UPL-88013 (c) 1988 */
+	DRIVER( robokdj2 )	/* UPL-88013 (c) 1988 */
 	DRIVER( omegaf )	/* UPL-89016 (c) 1989 */
 	DRIVER( omegafs )	/* UPL-89016 (c) 1989 */
 
 	/* UPL/NMK/Banpresto games */
 	DRIVER( urashima )	/* UPL-89052 */
 	DRIVER( tharrier )	/* UPL-89053 (c) 1989 UPL + American Sammy license */
-	DRIVER( tharrierj )	/* UPL-89053 (c) 1989 UPL (Japan) */
+	DRIVER( tharierj )	/* UPL-89053 (c) 1989 UPL (Japan) */
 	DRIVER( mustang )	/* UPL-90058 (c) 1990 UPL */
 	DRIVER( mustangs )	/* UPL-90058 (c) 1990 UPL + Seoul Trading */
 	DRIVER( bioship )	/* UPL-90062 (c) 1990 UPL + American Sammy license */
 	DRIVER( sbsgomo )	/* UPL-90062 (c) 1990 UPL */
 	DRIVER( vandyke )	/* UPL-90064 (c) UPL */
-	DRIVER( vandykejal )	/* UPL-90064 (c) Jaleco */
-	DRIVER( vandykejal2 )	/* UPL-90064 (c) Jaleco */
+	DRIVER( vandyjal )	/* UPL-90064 (c) Jaleco */
+	DRIVER( vandyja2 )	/* UPL-90064 (c) Jaleco */
 	DRIVER( vandykeb )	/* bootleg */
 	DRIVER( blkheart )	/* UPL-91069 */
-	DRIVER( blkheartj )	/* UPL-91069 */
+	DRIVER( blkhearj )	/* UPL-91069 */
 	DRIVER( acrobatm )	/* UPL-91073 (c) 1991 UPL + Taito license */
 	DRIVER( strahl )	/* UPL-91074 (c) 1992 UPL (Japan) */
 	DRIVER( strahla )	/* UPL-91074 (c) 1992 UPL (Japan) */
 	DRIVER( bjtwin )	/* UPL-93087 (c) 1993 NMK */
 	DRIVER( bjtwina )	/* UPL-93087 (c) 1993 NMK */
 	DRIVER( tdragon2 )	/* UPL-93091 (c) 1993 NMK */
-	DRIVER( tdragon2a )	/* UPL-93091 (c) 1993 NMK */
+	DRIVER( tdragn2a )	/* UPL-93091 (c) 1993 NMK */
 	DRIVER( bigbang )	/* UPL-93091 (c) 1993 NMK */
 	DRIVER( tdragon )	/* (c) 1991 NMK / Tecmo */
 	DRIVER( tdragon1 )	/* (c) 1991 NMK / Tecmo */
@@ -6714,20 +5943,18 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( gunnail )	/* (c) 1993 NMK / Tecmo */
 	DRIVER( macross2 )	/* (c) 1993 Banpresto */
 	DRIVER( sabotenb )	/* (c) 1992 NMK / Tecmo */
-	DRIVER( sabotenba )	/* (c) 1992 NMK / Tecmo */
-	DRIVER( cactus )	/* bootleg */
+	DRIVER( sabotnba )	/* (c) 1992 NMK / Tecmo */
 	DRIVER( nouryoku )	/* (c) 1995 Tecmo */
 	DRIVER( raphero )	/* (c) 1994 Media Trading Corp */
 
 	/* nmk16.c bootlegs using the Seibu Sound System */
 	DRIVER( mustangb )	/* bootleg */
-	DRIVER( mustangb2 )	/* TAB Austria bootleg */
 	DRIVER( tdragonb )	/* bootleg */
 
 	/* Comad games on unofficial hardware based on nmk16.c */
 	DRIVER( ssmissin )	/* (c) 1992 Comad */
 	DRIVER( airattck )	/* (c) 1996 Comad */
-	DRIVER( airattcka )	/* (c) 1996 Comad */
+	DRIVER( airattca )	/* (c) 1996 Comad */
 
 	/* Bee-Oh games on unofficial hardware based on nmk16.c */
 	DRIVER( manybloc )	/* (c) 1991 Bee-Oh */
@@ -6759,7 +5986,6 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	/* Williams/Midway TMS games */
 	DRIVER( narc )		/* (c) 1988 Williams */
 	DRIVER( narc3 )		/* (c) 1988 Williams */
-	DRIVER( narc2 )		/* (c) 1988 Williams */
 	DRIVER( trog )		/* (c) 1990 Midway */
 	DRIVER( trog4 )		/* (c) 1990 Midway */
 	DRIVER( trog3 )		/* (c) 1990 Midway */
@@ -6770,20 +5996,14 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( smashtv5 )	/* (c) 1990 Williams */
 	DRIVER( smashtv4 )	/* (c) 1990 Williams */
 	DRIVER( hiimpact )	/* (c) 1990 Williams */
-	DRIVER( hiimpact4 )	/* (c) 1990 Williams */
-	DRIVER( hiimpact3 )	/* (c) 1990 Williams */
-	DRIVER( hiimpact1 )	/* (c) 1990 Williams */
-	DRIVER( hiimpactp )	/* (c) 1990 Williams */
+	DRIVER( hiimpac3 )	/* (c) 1990 Williams */
+	DRIVER( hiimpacp )	/* (c) 1990 Williams */
 	DRIVER( shimpact )	/* (c) 1991 Midway */
-	DRIVER( shimpactp6 )	/* (c) 1991 Midway */
-	DRIVER( shimpactp5 )	/* (c) 1991 Midway */
-	DRIVER( shimpactp4 )	/* (c) 1991 Midway */
+	DRIVER( shimpacp )	/* (c) 1991 Midway */
+	DRIVER( shimpap4 )	/* (c) 1991 Midway */
 	DRIVER( strkforc )	/* (c) 1991 Midway */
 	DRIVER( mk )		/* (c) 1992 Midway */
 	DRIVER( mkr4 )		/* (c) 1992 Midway */
-	DRIVER( mktturbo )	/* hack */
-	DRIVER( mkyturbo )	/* hack */
-	DRIVER( mkprot8 )	/* (c) 1992 Midway */
 	DRIVER( mkprot9 )	/* (c) 1992 Midway */
 	DRIVER( mkla1 )		/* (c) 1992 Midway */
 	DRIVER( mkla2 )		/* (c) 1992 Midway */
@@ -6796,9 +6016,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( totcarn )	/* (c) 1992 Midway */
 	DRIVER( totcarnp )	/* (c) 1992 Midway */
 	DRIVER( mk2 )		/* (c) 1993 Midway */
-	DRIVER( mk2r31e )	/* (c) 1993 Midway */
 	DRIVER( mk2r32 )	/* (c) 1993 Midway */
-	DRIVER( mk2r30 )	/* (c) 1993 Midway */
 	DRIVER( mk2r21 )	/* (c) 1993 Midway */
 	DRIVER( mk2r14 )	/* (c) 1993 Midway */
 	DRIVER( mk2r42 )	/* hack */
@@ -6815,12 +6033,11 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( mk3 )		/* (c) 1994 Midway */
 	DRIVER( mk3r20 )	/* (c) 1994 Midway */
 	DRIVER( mk3r10 )	/* (c) 1994 Midway */
-	DRIVER( mk3p40 )	/* (c) 1994 Midway */
 	DRIVER( umk3 )		/* (c) 1994 Midway */
 	DRIVER( umk3r11 )	/* (c) 1994 Midway */
 	DRIVER( umk3r10 )	/* (c) 1994 Midway */
 	DRIVER( wwfmania )	/* (c) 1995 Midway */
-	DRIVER( wwfmaniab )	/* (c) 1995 Midway */
+	DRIVER( wwfmanib )	/* (c) 1995 Midway */
 	DRIVER( openice )	/* (c) 1995 Midway */
 	DRIVER( nbahangt )	/* (c) 1996 Midway */
 	DRIVER( nbamht )	/* (c) 1996 Midway */
@@ -6830,29 +6047,25 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 
 	/* Midway V-unit games */
 	DRIVER( crusnusa )	/* (c) 1994 Midway */
-	DRIVER( crusnusa40 )	/* (c) 1994 Midway */
-	DRIVER( crusnusa21 )	/* (c) 1994 Midway */
+	DRIVER( crusnu40 )	/* (c) 1994 Midway */
+	DRIVER( crusnu21 )	/* (c) 1994 Midway */
 	DRIVER( crusnwld )	/* (c) 1996 Midway */
-	DRIVER( crusnwld23 )	/* (c) 1996 Midway */
-	DRIVER( crusnwld20 )	/* (c) 1996 Midway */
-	DRIVER( crusnwld17 )	/* (c) 1996 Midway */
-	DRIVER( crusnwld13 )	/* (c) 1996 Midway */
-	DRIVER( offroadc )	/* (c) 1997 Midway (v1.63) */
-	DRIVER( offroadc4 )	/* (c) 1997 Midway (v1.40) */
-	DRIVER( offroadc3 )	/* (c) 1997 Midway (v1.30) */
-	DRIVER( offroadc1 )	/* (c) 1997 Midway (v1.10) */
+	DRIVER( crusnw23 )	/* (c) 1996 Midway */
+	DRIVER( crusnw20 )	/* (c) 1996 Midway */
+	DRIVER( crusnw13 )	/* (c) 1996 Midway */
+	DRIVER( offroadc )	/* (c) 1997 Midway (v1.40) */
+	DRIVER( offrodc3 )	/* (c) 1997 Midway (v1.30) */
+	DRIVER( offrodc1 )	/* (c) 1997 Midway (v1.10) */
 	DRIVER( wargods )	/* (c) 1996 Midway */
 
 	/* Midway Zeus games */
-	DRIVER( mk4 )		/* (c) 1997 Midway (v3.0) Latest offical release */
-	DRIVER( mk4a )		/* (c) 1997 Midway (v2.1) */
-	DRIVER( invasnab )	/* (c) 1999 Midway (v5.0) Latest offical release */
-	DRIVER( invasnv4 )	/* (c) 1999 Midway (v4.0) */
-	DRIVER( crusnexo )	/* (c) 1999 Midway (v2.4) Latest offical release */
-	DRIVER( crusnexoa )	/* (c) 1999 Midway (v2.0) */
-	DRIVER( crusnexob )	/* (c) 1999 Midway (v1.6) */
-	DRIVER( thegrid )	/* (c) 2001 Midway (v1.2) Latest offical release */
-	DRIVER( thegrida )	/* (c) 2001 Midway (v1.1) */
+	DRIVER( mk4 )		/* (c) 1997 Midway */
+	DRIVER( mk4a )		/* (c) 1997 Midway */
+	DRIVER( invasnab )	/* (c) 1999 Midway */
+	DRIVER( invasnv4 )	/* (c) 1999 Midway */
+	DRIVER( crusnexo )	/* (c) 1999 Midway */
+	DRIVER( thegrid )	/* (c) 2001 Midway */
+	DRIVER( thegrida )	/* (c) 2001 Midway */
 
 	/* Midway / Atari  Voodoo based Hardware (Seattle, Flagstaff) */
 	DRIVER( wg3dh )		/* (c) 1996 Atari Games */
@@ -6861,11 +6074,10 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( sfrush )	/* (c) 1996 Atari Games */
 	DRIVER( sfrushrk )	/* (c) 1996 Atari Games */
 	DRIVER( calspeed )	/* (c) 1996 Atari Games */
-	DRIVER( calspeeda )	/* (c) 1996 Atari Games */
+	DRIVER( calspeda )	/* (c) 1996 Atari Games */
 	DRIVER( vaportrx )	/* (c) 1998 Atari Games */
-	DRIVER( vaportrxp )	/* (c) 1998 Atari Games */
-	DRIVER( carnevil )	/* (c) 1998 Midway Games (v1.0.3) */
-	DRIVER( carnevil1 )	/* (c) 1998 Midway Games (v1.0.1) */
+	DRIVER( vaportrp )	/* (c) 1998 Atari Games */
+	DRIVER( carnevil )	/* (c) 1998 Midway Games */
 	DRIVER( biofreak )	/* (c) 1997 Midway Games (prototype) */
 	DRIVER( blitz )		/* (c) 1997 Midway Games */
 	DRIVER( blitz11 )	/* (c) 1997 Midway Games */
@@ -6875,7 +6087,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 
 	/* Midway / Atari  Voodoo 2 & 3 - based Hardware (Vegas, Denver, Durango) */
 	DRIVER( gauntleg )	/* (c) 1998 Atari Games */
-	DRIVER( gauntleg12 )	/* (c) 1998 Atari Games */
+	DRIVER( gauntl12 )	/* (c) 1998 Atari Games */
 	DRIVER( tenthdeg )	/* (c) 1998 Atari Games (prototype) */
 	DRIVER( roadburn )	/* (c) 1999 Atari Games */
 	DRIVER( sf2049 )	/* (c) 1999 Atari Games */
@@ -6885,24 +6097,18 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( nbashowt )	/* (c) 1998 Midway Games */
 	DRIVER( nbanfl )	/* (c) 1999 Midway Games */
 	DRIVER( gauntdl )	/* (c) 1999 Midway Games */
-	DRIVER( gauntdl24 )	/* (c) 1999 Midway Games */
+	DRIVER( gauntd24 )	/* (c) 1999 Midway Games */
 	DRIVER( cartfury )	/* (c) 2000 Midway Games */
 
 	/* Midway Touchmaster / Galaxy Games */
 	DRIVER( tm )		/* (c) 1996 Midway Games */
-	DRIVER( tm2k )		/* (c) 1996 Midway Games */
 	DRIVER( tm3k )		/* (c) 1997 Midway Games */
 	DRIVER( tm3ka )		/* (c) 1997 Midway Games */
 	DRIVER( tm4k )		/* (c) 1998 Midway Games */
 	DRIVER( tm5k )		/* (c) 1998 Midway Games */
-	DRIVER( tm5kca )	/* (c) 1998 Midway Games */
-	DRIVER( tm5ka )		/* (c) 1998 Midway Games */
 	DRIVER( tm7k )		/* (c) 1999 Midway Games */
 	DRIVER( tm7ka )		/* (c) 1999 Midway Games */
-	DRIVER( tm7keval )	/* (c) 1999 Midway Games */
-	DRIVER( tm8k )		/* (c) 2000 Midway Games */
-	DRIVER( galgbios )	/* (c) 1998 Creative Electronics & Software (CES) */
-	DRIVER( galgame2 )	/* (c) 1998 Creative Electronics & Software (CES) / Namco */
+	DRIVER( galgbios )  /* (c) 1998 Creative Electonics & Software (CES) */
 
 	/* Cinematronics raster games */
 	DRIVER( embargo )
@@ -6916,7 +6122,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( jack3 )		/* (c) 1982 Cinematronics */
 	DRIVER( treahunt )	/* (c) 1982 Hara Ind. */
 	DRIVER( zzyzzyxx )	/* (c) 1982 Cinematronics + Advanced Microcomputer Systems */
-	DRIVER( zzyzzyxx2 )	/* (c) 1982 Cinematronics + Advanced Microcomputer Systems */
+	DRIVER( zzyzzyx2 )	/* (c) 1982 Cinematronics + Advanced Microcomputer Systems */
 	DRIVER( brix )		/* (c) 1982 Cinematronics + Advanced Microcomputer Systems */
 	DRIVER( freeze )	/* Cinematronics */
 	DRIVER( sucasino )	/* (c) 1982 Data Amusement */
@@ -6961,26 +6167,14 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( suprmous )	/* (c) 1982 Taito */
 	DRIVER( machomou )	/* (c) 1982 Techstar */
 	DRIVER( intrepid )	/* (c) 1983 Nova Games Ltd. */
-	DRIVER( intrepid2 )	/* (c) 1983 Nova Games Ltd. */
+	DRIVER( intrepi2 )	/* (c) 1983 Nova Games Ltd. */
 	DRIVER( zaryavos )	/* (c) 1983 Nova Games of Canada (prototype) */
 	DRIVER( timelimt )	/* (c) 1983 Chuo Co. Ltd */
 	DRIVER( progress )	/* (c) 1984 Chuo Co. Ltd */
-	DRIVER( koroleva )	/* (c) 1988 Terminal */
 	DRIVER( rtriv )		/* (c) 198? Romar */
 
 	/* TIA-MC1 hardware games */
 	DRIVER( konek )		/* (c) 1988 Terminal */
-	DRIVER( sosterm )	/* (c) 1988 Terminal */
-	DRIVER( bilyard )	/* (c) 1988 Terminal */
-
-	/* Photon hardware games */
-	DRIVER( phtetris )
-	DRIVER( phpython )
-
-	/* Photon IK2 hardware */
-	DRIVER( kok )
-	DRIVER( black )
-	DRIVER( brod )
 
 	/* Valadon Automation games */
 	DRIVER( bagman )	/* (c) 1982 */
@@ -6992,7 +6186,6 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( sbagmans )	/* (c) 1984 + Stern license */
 	DRIVER( pickin )	/* (c) 1983 */
 	DRIVER( botanic )	/* (c) 1985 */
-	DRIVER( squaitsa )	/* (c) 1985 */
 	DRIVER( tankbust )	/* (c) 1985 */
 
 	/* Seibu Denshi / Seibu Kaihatsu games */
@@ -7004,7 +6197,6 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( kungfuta )	/* (c) 1984 Seibu Kaihatsu */
 	DRIVER( wiz )		/* (c) 1985 Seibu Kaihatsu */
 	DRIVER( wizt )		/* (c) 1985 Taito Corporation */
-	DRIVER( wizta )		/* (c) 1985 Taito Corporation */
 	DRIVER( kncljoe )	/* (c) 1985 Taito Corporation */
 	DRIVER( kncljoea )	/* (c) 1985 Taito Corporation */
 	DRIVER( bcrusher )	/* bootleg */
@@ -7016,14 +6208,14 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( darkmist )	/* (c) 1986 Taito */
 	DRIVER( mustache )	/* (c) 1987 March */
 	DRIVER( cshooter )	/* (c) 1987 Taito */
-	DRIVER( cshootere )	/* (c) 1987 JKH (bootleg) */
+	DRIVER( cshootre )	/* (c) 1987 JKH (bootleg) */
 	DRIVER( airraid )	/* (c) 1987 Seibu Kaihatsu */
 	DRIVER( panicr )	/* Seibu / Taito */
 	DRIVER( deadang )	/* (c) 1988 Seibu Kaihatsu */
 	DRIVER( leadang )	/* (c) 1988 Seibu Kaihatsu */
 	DRIVER( ghunter )	/* (c) 1988 Seibu Kaihatsu + Segasa/Sonic license */
 	DRIVER( dynduke )	/* (c) 1989 Seibu Kaihatsu + Fabtek license */
-	DRIVER( dyndukef )	/* (c) 1989 Seibu Kaihatsu + Fabtek license */
+	DRIVER( dyndukf )	/* (c) 1989 Seibu Kaihatsu + Fabtek license */
 	DRIVER( dbldyn )	/* (c) 1989 Seibu Kaihatsu + Fabtek license */
 	DRIVER( dbldynf )	/* (c) 1989 Seibu Kaihatsu + Fabtek license */
 	DRIVER( raiden )	/* (c) 1990 Seibu Kaihatsu */
@@ -7035,7 +6227,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( sengokmj )	/* (c) 1991 Sigma */
 	DRIVER( totmejan )	/* (c) 1991 Seibu/Tecmo */
 	DRIVER( goodejan )	/* (c) 1991 Seibu/Tecmo */
-	DRIVER( goodejana )	/* (c) 1991 Seibu/Tecmo */
+	DRIVER( goodejaa )	/* (c) 1991 Seibu/Tecmo */
 
 
 	DRIVER( raiden2 )	/* (c) 1993 Seibu Kaihatsu + Fabtek license */
@@ -7046,27 +6238,26 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( raiden2e )	/* (c) 1993 Seibu Kaihatsu */
 	DRIVER( raiden2f )	/* (c) 1993 Seibu Kaihatsu */
 	DRIVER( raidndx )	/* (c) 1993 Seibu Kaihatsu */
+	DRIVER( raidndxa )	/* (c) 1993 Seibu Kaihatsu */
 	DRIVER( raidndxj )	/* (c) 1993 Seibu Kaihatsu */
 	DRIVER( raidndxm )	/* (c) 1993 Seibu Kaihatsu + Metrotainment license */
-	DRIVER( raidndxt )	/* (c) 1993 Seibu Kaihatsu + Tuning license*/
 	DRIVER( zeroteam )	/* (c) 1993 Seibu Kaihatsu */
-	DRIVER( zeroteama )	/* (c) 1993 Seibu Kaihatsu */
-	DRIVER( zeroteamb )	/* (c) 1993 Seibu Kaihatsu */
-	DRIVER( zeroteamc )	/* (c) 1993 Seibu Kaihatsu */
-	DRIVER( zeroteams )	/* (c) 1993 Seibu Kaihatsu */
+	DRIVER( zeroteaa )	/* (c) 1993 Seibu Kaihatsu */
+	DRIVER( zeroteab )	/* (c) 1993 Seibu Kaihatsu */
+	DRIVER( zerotsel )	/* (c) 1993 Seibu Kaihatsu */
 	DRIVER( nzerotea )	/* (c) 1993 Seibu Kaihatsu */
-	DRIVER( xsedae )	/* (c) 1995 Dream Island */
 
 	/* Newer V33 PCB with COP3 protection */
 	DRIVER( r2dx_v33 )	/* (c) 1996 Seibu Kaihatsu */
+
 
 	/* Seibu SPI System games */
 
 	DRIVER( senkyu )	/* (c) 1995 Seibu Kaihatsu */
 	DRIVER( senkyua )	/* (c) 1995 Seibu Kaihatsu */
 	DRIVER( batlball )	/* (c) 1995 Seibu Kaihatsu (Tuning License) */
-	DRIVER( batlballa )	/* (c) 1995 Seibu Kaihatsu (Metrotainment License) */
-	DRIVER( batlballu )	/* (c) 1995 Seibu Kaihatsu (Metrotainment License) */
+	DRIVER( batlbala )	/* (c) 1995 Seibu Kaihatsu (Metrotainment License) */
+	DRIVER( batlbalu )	/* (c) 1995 Seibu Kaihatsu (Metrotainment License) */
 
 	DRIVER( viprp1 )	/* (c) 1995 Seibu Kaihatsu */
 	DRIVER( viprp1j )	/* (c) 1995 Seibu Kaihatsu */
@@ -7089,9 +6280,6 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( rdft2a )	/* (c) 1997 Seibu Kaihatsu (Metrotainment license) */
 	DRIVER( rdft2a2 )	/* (c) 1997 Seibu Kaihatsu (Dream Island license) */
 	DRIVER( rdft2j )	/* (c) 1997 Seibu Kaihatsu */
-	DRIVER( rdft2j2 )	/* (c) 1997 Seibu Kaihatsu */
-	DRIVER( rdft2t )	/* (c) 1997 Seibu Kaihatsu */
-	DRIVER( rdft2u )	/* (c) 1997 Seibu Kaihatsu (Fabtek license) */
 	DRIVER( rdft2us )	/* (c) 1997 Seibu Kaihatsu (Fabtek license) */
 	DRIVER( rdft22kc )	/* (c) 2000 Seibu Kaihatsu */
 
@@ -7101,17 +6289,10 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( rfjetj )	/* (c) 1998 Seibu Kaihatsu */
 	DRIVER( rfjetus )	/* (c) 1998 Seibu Kaihatsu (Fabtek license) */
 
-	DRIVER( ejsakura )	/* (c) 1999 Seibu Kaihatsu */
-	DRIVER( ejsakura12 )	/* (c) 1999 Seibu Kaihatsu */
-
-	/* Seibu System SH2B games */
-	DRIVER( feversoc )	/* (c) 2000 */
-
 	/* Tad games (Tad games run on Seibu hardware) */
 	DRIVER( cabal )		/* (c) 1988 Tad + Fabtek license */
 	DRIVER( cabala )	/* (c) 1988 Tad + Fabtek license */
 	DRIVER( cabalbl )	/* bootleg */
-	DRIVER( cabalbl2 )	/* bootleg */
 	DRIVER( cabalus )	/* (c) 1988 Tad + Fabtek license */
 	DRIVER( cabalus2 )	/* (c) 1988 Tad + Fabtek license */
 	DRIVER( toki )		/* (c) 1989 Tad (World) */
@@ -7121,11 +6302,11 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( juju )		/* (c) 1989 Tad (Japan) */
 	DRIVER( jujub )		/* (c) 1989 Tad (Japan) */
 	DRIVER( bloodbro )	/* (c) 1990 Tad */
-	DRIVER( bloodbroa )	/* (c) 1990 Tad */
+	DRIVER( bloodbra )	/* (c) 1990 Tad */
 	DRIVER( weststry )	/* bootleg */
 	DRIVER( skysmash )	/* (c) 1990 Nihon System Inc. */
 	DRIVER( legionna )	/* (c) 1992 Tad (World) */
-	DRIVER( legionnau )	/* (c) 1992 Tad + Fabtek license (US) */
+	DRIVER( legionnu )	/* (c) 1992 Tad + Fabtek license (US) */
 	DRIVER( heatbrl )	/* (c) 1992 Tad (World version 3) */
 	DRIVER( heatbrl2 )	/* (c) 1992 Tad (World version 2) */
 	DRIVER( heatbrlo )	/* (c) 1992 Tad (World) */
@@ -7134,7 +6315,6 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( denjinmk )	/* (c) 199? Banpresto */
 	DRIVER( sdgndmrb )	/* (c) 1993 Banpresto */
 	DRIVER( cupsoc )	/* (c) 1992 Seibu */
-	DRIVER( cupsoca )	/* (c) 1992 Seibu */
 	DRIVER( cupsocs )	/* (c) 1992 Seibu */
 	DRIVER( cupsocs2 )	/* (c) 1992 Seibu */
 	DRIVER( cupsocsb )	/* bootleg */
@@ -7159,10 +6339,9 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( valtric )	/* (c) 1986 Jaleco */
 	DRIVER( butasan )	/* (c) 1987 Jaleco */
 	DRIVER( psychic5 )	/* (c) 1987 Jaleco */
-	DRIVER( psychic5a )	/* (c) 1987 Jaleco */
 	DRIVER( bombsa )	/* (c) 1988 Jaleco */
 	DRIVER( ginganin )	/* (c) 1987 Jaleco */
-	DRIVER( ginganina )	/* (c) 1987 Jaleco */
+	DRIVER( gingania )	/* (c) 1987 Jaleco */
 	DRIVER( skyfox )	/* (c) 1987 Jaleco + Nichibutsu USA license */
 	DRIVER( exerizrb )	/* bootleg */
 	DRIVER( homerun )	/* (c) 1988 Jaleco */
@@ -7171,15 +6350,14 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( cischeat )	/* (c) 1990 Jaleco */
 	DRIVER( f1gpstar )	/* (c) 1991 Jaleco */
 	DRIVER( armchmp2 )	/* (c) 1992 Jaleco */
-	DRIVER( armchmp2o )	/* (c) 1992 Jaleco */
+	DRIVER( armchm2o )	/* (c) 1992 Jaleco */
 	DRIVER( wildplt )	/* (c) 1992 Jaleco */
 	DRIVER( f1gpstr2 )	/* (c) 1993 Jaleco */
 	DRIVER( scudhamm )	/* (c) 1994 Jaleco */
 	DRIVER( tetrisp2 )	/* (c) 1997 Jaleco */
-	DRIVER( tetrisp2j )	/* (c) 1997 Jaleco */
+	DRIVER( teplus2j )	/* (c) 1997 Jaleco */
 	DRIVER( nndmseal )	/* (c) 1997 I'Max/Jaleco */
 	DRIVER( stepstag )	/* (c) 1999 Jaleco */
-	DRIVER( step3 )		/* (c) 1999 Jaleco */
 	DRIVER( rockn )		/* (c) 1999 Jaleco */
 	DRIVER( rockna )	/* (c) 1999 Jaleco */
 	DRIVER( rockn2 )	/* (c) 1999 Jaleco */
@@ -7194,7 +6372,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( p47j )		/* (c) 1988 (Japan) */
 	DRIVER( kickoff )	/* (c) 1988 (Japan) */
 	DRIVER( tshingen )	/* (c) 1988 (Japan) */
-	DRIVER( tshingena )	/* (c) 1988 (Japan) */
+	DRIVER( tshingna )	/* (c) 1988 (Japan) */
 	DRIVER( kazan )		/* (c) 1988 (World) */
 	DRIVER( iganinju )	/* (c) 1988 (Japan) */
 	DRIVER( astyanax )	/* (c) 1989 */
@@ -7205,20 +6383,17 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( stdragon )	/* (c) 1989 */
 	DRIVER( rodland )	/* (c) 1990 */
 	DRIVER( rodlandj )	/* (c) 1990 (Japan) */
-	DRIVER( rodlandjb )	/* bootleg */
+	DRIVER( rodlndjb )	/* bootleg */
 	DRIVER( avspirit )	/* (c) 1991 */
 	DRIVER( phantasm )	/* (c) 1991 (Japan) */
-	DRIVER( monkelf )	/* bootleg */
 	DRIVER( edf )		/* (c) 1991 */
 	DRIVER( edfu )		/* (c) 1991 */
 	DRIVER( 64street )	/* (c) 1991 */
-	DRIVER( 64streetj )	/* (c) 1991 (Japan) */
-	DRIVER( soldam )	/* (c) 1992 */
+	DRIVER( 64streej )	/* (c) 1991 (Japan) */
 	DRIVER( soldamj )	/* (c) 1992 (Japan) */
 	DRIVER( bigstrik )	/* (c) 1992 */
 	DRIVER( bigstrkb )	/* bootleg on different hardware */
 	DRIVER( bestleag )	/* bootleg, by Playmark? */
-	DRIVER( bestleaw )	/* bootleg */
 	DRIVER( chimerab )	/* (c) 1993 */
 	DRIVER( cybattlr )	/* (c) 1993 */
 	DRIVER( hayaosi1 )	/* (c) 1993 */
@@ -7240,7 +6415,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( kirarast )	/* (c) 1996 */
 	DRIVER( tp2m32 )	/* (c) 1997 */
 	DRIVER( bnstars )	/* (c) 1997 */
-	DRIVER( wpksocv2 )	/* (c) 1997 */
+	DRIVER( wpksocv2 )  /* (c) 1997 */
 
 	DRIVER( f1superb )	/* (c) 1994 */
 
@@ -7267,14 +6442,12 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( daiyogen )	/* [1990] Video System Co. (Japan) */
 	DRIVER( nmsengen )	/* (c) 1991 Video System (Japan) */
 	DRIVER( fromance )	/* (c) 1991 Video System Co. (Japan) */
-	DRIVER( pipedrm )	/* (c) 1990 Video System Co. (World) */
-	DRIVER( pipedrmu )	/* (c) 1990 Video System Co. (US) */
+	DRIVER( pipedrm )	/* (c) 1990 Video System Co. (US) */
 	DRIVER( pipedrmj )	/* (c) 1990 Video System Co. (Japan) */
-	DRIVER( hatris )	/* (c) 1990 Video System Co. (US) */
-	DRIVER( hatrisj )	/* (c) 1990 Video System Co. (Japan) */
+	DRIVER( hatris )	/* (c) 1990 Video System Co. (Japan) */
 	DRIVER( spinlbrk )	/* (c) 1990 V-System Co. (World) */
-	DRIVER( spinlbrku )	/* (c) 1990 V-System Co. (US) */
-	DRIVER( spinlbrkj )	/* (c) 1990 V-System Co. (Japan) */
+	DRIVER( spinlbru )	/* (c) 1990 V-System Co. (US) */
+	DRIVER( spinlbrj )	/* (c) 1990 V-System Co. (Japan) */
 	DRIVER( pspikes )	/* (c) 1991 Video System Co. (World) */
 	DRIVER( pspikesk )	/* (c) 1991 Video System Co. (Korea) */
 	DRIVER( svolly91 )	/* (c) 1991 Video System Co. (Japan) */
@@ -7282,8 +6455,8 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( spikes91 )	/* bootleg */
 	DRIVER( pspikesc )	/* bootleg */
 	DRIVER( karatblz )	/* (c) 1991 Video System Co. */
-	DRIVER( karatblzu )	/* (c) 1991 Video System Co. (US) */
-	DRIVER( karatblzj )	/* (c) 1991 Video System / Tecmo (Japan) */
+	DRIVER( karatblu )	/* (c) 1991 Video System Co. (US) */
+	DRIVER( karatblj )	/* (c) 1991 Video System / Tecmo (Japan) */
 	DRIVER( turbofrc )	/* (c) 1991 Video System Co. */
 	DRIVER( aerofgt )	/* (c) 1992 Video System Co. */
 	DRIVER( aerofgtb )	/* (c) 1992 Video System Co. */
@@ -7293,21 +6466,20 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( aerfboo2 )	/* bootleg */
 	DRIVER( wbbc97 )	/* (c) 1997 Comad */
 	DRIVER( welltris )	/* (c) 1991 Video System Co. (Japan) */
-	DRIVER( welltrisj )	/* (c) 1991 Video System Co. (Japan) */
+	DRIVER( welltrij )	/* (c) 1991 Video System Co. (Japan) */
 	DRIVER( quiz18k )	/* (c) 1992 EIM (Welltris hardware) */
 	DRIVER( f1gp )		/* (c) 1991 Video System Co. */
 	DRIVER( f1gpb )		/* bootleg */
 	DRIVER( f1gp2 )		/* (c) 1992 Video System Co. */
 	DRIVER( crshrace )	/* (c) 1993 Video System Co. */
-	DRIVER( crshrace2 )	/* (c) 1993 Video System Co. */
+	DRIVER( crshrac2 )	/* (c) 1993 Video System Co. */
 	DRIVER( taotaido )	/* (c) 1993 Video System Co. */
-	DRIVER( taotaidoa )	/* (c) 1993 Video System Co. */
+	DRIVER( taotaida )	/* (c) 1993 Video System Co. */
 	DRIVER( gstriker )	/* (c) [1993] Human */
-	DRIVER( gstrikera )	/* (c) [1993] Human */
 	DRIVER( vgoalsoc )	/* (c) 199? Temco */
 	DRIVER( vgoalsca )	/* (c) 199? Temco */
-	DRIVER( twrldc94 )	/* (c) 1994 Tecmo */
-	DRIVER( twrldc94a )	/* (c) 1994 Tecmo */
+	DRIVER( twrldc94 )      /* (c) 1994 Tecmo */
+	DRIVER( twrdc94a )      /* (c) 1994 Tecmo */
 	DRIVER( suprslam )	/* (c) 1995 Banpresto */
 	DRIVER( fromanc2 )	/* (c) 1995 Video System Co. (Japan) */
 	DRIVER( fromancr )	/* (c) 1995 Video System Co. (Japan) */
@@ -7327,7 +6499,6 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( s1945jn )	/* (c) 1995 */
 	DRIVER( s1945k )	/* (c) 1995 */
 	DRIVER( tengai )	/* (c) 1996 */
-	DRIVER( tengaij )	/* (c) 1996 */
 	DRIVER( s1945ii )	/* (c) 1997 */
 	DRIVER( soldivid )	/* (c) 1997 */
 	DRIVER( sbomberb )	/* (c) 1998 */
@@ -7335,8 +6506,8 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( gunbird2 )	/* (c) 1998 */
 	DRIVER( s1945iii )	/* (c) 1999 */
 	DRIVER( dragnblz )	/* (c) 2000 */
-	DRIVER( tgm2 )		/* (c) 2000 */
-	DRIVER( tgm2p )		/* (c) 2000 */
+	/* tgm2  (c) 2000 -- removed at Arika's request */
+	/* tgm2p (c) 2000 -- removed at Arika's request */
 	DRIVER( gnbarich )	/* (c) 2001 */
 	DRIVER( mjgtaste )	/* (c) 2002 */
 	DRIVER( hotgmck )	/* (c) 1997 */
@@ -7345,7 +6516,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( hotgm4ev )	/* (c) 2000 */
 	DRIVER( hotgmcki )	/* (c) 2001 */
 	DRIVER( loderndf )	/* (c) 2000 */
-	DRIVER( loderndfa )	/* (c) 2000 */
+	DRIVER( loderdfa )	/* (c) 2000 */
 	DRIVER( hotdebut )	/* (c) 2000 */
 
 	/* Orca games */
@@ -7360,9 +6531,9 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( hopprobo )	/* (c) 1983 Sega */
 	DRIVER( wanted )	/* (c) 1984 Sigma Ent. Inc. */
 	DRIVER( funkybee )	/* (c) 1982 Orca */
-	DRIVER( funkybeeb )	/* (c) 1982 Orca */
+	DRIVER( funkbeeb )	/* (c) 1982 Orca */
 	DRIVER( skylancr )	/* (c) 1983 Orca */
-	DRIVER( skylancre )	/* (c) 1983 Orca + Esco Trading Co license */
+	DRIVER( skylance )	/* (c) 1983 Orca + Esco Trading Co license */
 	DRIVER( zodiack )	/* (c) 1983 Orca + Esco Trading Co license */
 	DRIVER( dogfight )	/* (c) 1983 Thunderbolt */
 	DRIVER( moguchan )	/* (c) 1982 Orca + Eastern Commerce Inc. license (doesn't appear on screen) */
@@ -7395,7 +6566,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( splash10 )	/* (c) 1992 - Ref 922804 */
 	DRIVER( paintlad )	/* (c) 1992 - ver 1.3 */
 	DRIVER( roldfrog )	/* not a gaelco game but based on splash code */
-	DRIVER( roldfroga )	/* not a gaelco game but based on splash code */
+	DRIVER( roldfrga )	/* not a gaelco game but based on splash code */
 	DRIVER( rebus )		/* not a gaelco game but on similar hw to splash */
 	DRIVER( funystrp )	/* not a gaelco game but on similar hw to splash */
 	DRIVER( puckpepl )	/* not a gaelco game but on similar hw to splash */
@@ -7406,12 +6577,11 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( wrallyb )	/* (c) 1993 - Ref 930217 */
 	DRIVER( glass )		/* (c) 1993 - Ref 931021 */
 	DRIVER( glass10 )	/* (c) 1993 - Ref 931021 */
-	DRIVER( glassbrk )	/* (c) 1993 - Ref 931021 shows "Break Edition" on a real PCB */
+	DRIVER( glass10a )	/* (c) 1993 - Ref 931021 */
 	DRIVER( targeth )	/* (c) 1994 - Ref 940531 */
-	DRIVER( targetha )	/* (c) 1994 - Ref 940531 */
 	DRIVER( thoop2 )	/* (c) 1994 - Ref ??? */
 	DRIVER( aligator )	/* (c) 1994 - Ref 940411 */
-	DRIVER( aligatorun )	/* (c) 1994 - Ref 940411 (unprotected) */
+	DRIVER( aligatun )	/* (c) 1994 - Ref 940411 (unprotected) */
 	DRIVER( biomtoy )	/* (c) 1995 - Ref 922804/2 - (unprotected) */
 	DRIVER( touchgo )	/* (c) 1995 - Ref 950906 */
 	DRIVER( touchgon )	/* (c) 1995 - Ref 950906 */
@@ -7420,15 +6590,13 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( maniacsp )	/* (c) 1996 - Ref 922804/2 - (prototype) */
 	DRIVER( maniacsq )	/* (c) 1996 - Ref ??? - (unprotected) */
 	DRIVER( snowboar )	/* (c) 1996 - Ref 960419/1 */
-	DRIVER( snowboara )	/* (c) 1996 - Ref 960419/1 */
+	DRIVER( snowbalt )	/* (c) 1996 - Ref 960419/1 */
 	DRIVER( bang )		/* (c) 1998 - Ref ??? */
 	DRIVER( bangj )		/* (c) 1999 - Ref ??? */
-	DRIVER( grtesoro )	/* (c) 1999 - Ref ??? */
 
 	/* Gaelco 3D games */
 	DRIVER( speedup )	/* (c) 1996 - Ref ??? */
 	DRIVER( surfplnt )	/* (c) 1997 - Ref 971223 */
-	DRIVER( surfplnt40 )	/* (c) 1997 - Ref 970514 */
 	DRIVER( radikalb )	/* (c) 1998 - Ref ??? */
 
 	/*
@@ -7440,28 +6608,22 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
     2002: ATV Track
     */
 
-	/* Galeco PC based games */
-	DRIVER( tokyocop )	/* (c) 2003 (Arcade TV Game List - P.168, Right, 19 from bottom) */
-
 	/* Kaneko games */
-	DRIVER( hvyunit )	/* (c) 1988 Kaneko */
-	DRIVER( hvyunitj )	/* (c) 1988 Kaneko */
-	DRIVER( hvyunito )	/* (c) 1988 Kaneko */
 	DRIVER( djboy )		/* (c) 1989 Kaneko */
 	DRIVER( djboyj )	/* (c) 1989 Kaneko */
 	DRIVER( djboya )	/* (c) 1989 Kaneko */
 	DRIVER( airbustr )	/* (c) 1990 Kaneko + Namco */
-	DRIVER( airbustrj )	/* (c) 1990 Kaneko + Namco (Japan) */
-	DRIVER( airbustrb )	/* bootleg */
+	DRIVER( airbustj )	/* (c) 1990 Kaneko + Namco (Japan) */
+	DRIVER( airbusb )	/* bootleg */
 	DRIVER( galpanic )	/* (c) 1990 Kaneko */
-	DRIVER( galpanica )	/* (c) 1990 Kaneko */
+	DRIVER( galpania )	/* (c) 1990 Kaneko */
 	DRIVER( galsnew )	/* (c) 1990 Kaneko */
 	DRIVER( galsnewa )	/* (c) 1990 Kaneko */
 	DRIVER( galsnewj )	/* (c) 1990 Kaneko */
 	DRIVER( galpani2 )	/* (c) 1993 Kaneko */
-	DRIVER( galpani2g )	/* (c) 1993 Kaneko */
-	DRIVER( galpani2t )	/* (c) 1993 Kaneko */
-	DRIVER( galpani2j )	/* (c) 1993 Kaneko */
+	DRIVER( galpan2g )	/* (c) 1993 Kaneko */
+	DRIVER( galpan2t )	/* (c) 1993 Kaneko */
+	DRIVER( galpan2j )	/* (c) 1993 Kaneko */
 	DRIVER( gp2quiz )	/* (c) 1993 Kaneko */
 	DRIVER( gp2se )		/* (c) 1994 Kaneko */
 	DRIVER( jchan )		/* (c) 1995 Kaneko */
@@ -7470,21 +6632,20 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 
 	/* Kaneko "AX System" games */
 	DRIVER( berlwall )	/* (c) 1991 Kaneko */
-	DRIVER( berlwallt )	/* (c) 1991 Kaneko */
+	DRIVER( berlwalt )	/* (c) 1991 Kaneko */
 	DRIVER( mgcrystl )	/* (c) 1991 Kaneko (World) */
-	DRIVER( mgcrystlo )	/* (c) 1991 Kaneko (World) */
-	DRIVER( mgcrystlj )	/* (c) 1991 Kaneko + distributed by Atlus (Japan) */
+	DRIVER( mgcrysto )	/* (c) 1991 Kaneko (World) */
+	DRIVER( mgcrystj )	/* (c) 1991 Kaneko + distributed by Atlus (Japan) */
 	DRIVER( blazeon )	/* (c) 1992 Atlus */
 	DRIVER( sandscrp )	/* (c) 1992 Face */
-	DRIVER( sandscrpa )	/* (c) 1992 Face */
-	DRIVER( sandscrpb )	/* (c) 1992 Face */
+	DRIVER( sandscra )	/* (c) 1992 Face */
+	DRIVER( sandscrb )	/* (c) 1992 Face */
 	DRIVER( explbrkr )	/* (c) 1992 Kaneko */
 	DRIVER( bakubrkr )	/* (c) 1992 Kaneko */
 	DRIVER( shogwarr )	/* (c) 1992 Kaneko */
-	DRIVER( shogwarre )	/* (c) 1992 Kaneko */
 	DRIVER( fjbuster )	/* (c) 1992 Kaneko */
 	DRIVER( brapboys )	/* (c) 1992 Kaneko */
-	DRIVER( brapboysj )	/* (c) 1992 Kaneko */
+	DRIVER( brapboyj )	/* (c) 1992 Kaneko */
 	DRIVER( bloodwar )	/* (c) 1994 Kaneko */
 	DRIVER( bonkadv )	/* (c) 1994 Kaneko */
 	DRIVER( gtmr )		/* (c) 1994 Kaneko */
@@ -7497,30 +6658,25 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 
 	/* Kaneko "Super Nova System" games */
 	DRIVER( skns )
-	DRIVER( galpani4 )	/* 1996.09 (c) 1996 Kaneko (Japan) */
-	DRIVER( galpani4k )	/* 1996.09 (c) 1996 Kaneko (Korea) */
-	DRIVER( jjparads )	/* 1996.12 (c) 1996 Electro Design Co. (Japan) */
-	DRIVER( sarukani )	/* 1997.01 (c) 1997 Kaneko / Mediaworks (Japan) */
-	DRIVER( vblokbrk )	/* 1997.?? (c) 1997 Kaneko / Mediaworks (Asia) */
-	DRIVER( galpanis )	/* 1997.04 (c) 1997 Kaneko (Japan) */
-	DRIVER( sengekis )	/* 1997.?? (c) 1997 Kaneko / Warashi (Asia) */
-	DRIVER( sengekisj )	/* 1997.07 (c) 1997 Kaneko / Warashi (Japan) */
-	DRIVER( jjparad2 )	/* 1997.12 (c) 1997 Electro Design Co. (Japan) */
-	DRIVER( cyvern )	/* 1998.02 (c) 1998 Kaneko (Japan) */
-	DRIVER( ryouran )	/* 1998.07 (c) 1998 Electro Design Co. (Japan) */
-	DRIVER( puzzloop )	/* 1998.?? (c) 1998 Mitchell (Europe) */
-	DRIVER( puzzloopj )	/* 1998.12 (c) 1998 Mitchell (Japan) */
-	DRIVER( puzzloopa )	/* 1998.?? (c) 1998 Mitchell (Asia) */
-	DRIVER( puzzloopk )	/* 1998.?? (c) 1998 Mitchell (Korea) */
-	DRIVER( puzzloopu )	/* 1999.05 (c) 1998 Mitchell (USA) */
-	DRIVER( galpans2 )	/* 1999.02 (c) 1999 Kaneko (Japan) */
-	DRIVER( galpans2a )	/* 1999.?? (c) 1999 Kaneko (Asia) */
-	DRIVER( galpansu )	/* 1999.?? (c) 1999 Kaneko (Korea) */
-	DRIVER( senknow )	/* 1999.04 (c) 1999 Kaneko / Kouyousha (Japan) */
-	DRIVER( panicstr )	/* 1999.09 (c) 1999 Kaneko (Japan) */
-	DRIVER( teljan )	/* 1999.11 (c) 1999 Electro Design Co. (Japan) */
-	DRIVER( gutsn )		/* 2000.06 (c) 2000 Kaneko / Kouyousha (Japan) */
-	DRIVER( galpans3 )	/* 2002.07 (c) 2002 Kaneko (Japan) */
+	DRIVER( galpani4 )	/* (c) 1996 Kaneko (Japan) */
+	DRIVER( galpanis )	/* (c) 1997 Kaneko (Japan) */
+	DRIVER( sengekis )	/* (c) 1997 Kaneko / Warashi (Asia) */
+	DRIVER( sengekij )	/* (c) 1997 Kaneko / Warashi (Japan) */
+	DRIVER( vblokbrk )	/* (c) 1997 Kaneko / Mediaworks (Asia) */
+	DRIVER( sarukani )	/* (c) 1997 Kaneko / Mediaworks (Japan) */
+	DRIVER( cyvern )	/* (c) 1998 Kaneko (Japan) */
+	DRIVER( galpans2 )	/* (c) 1999 Kaneko (Japan) */
+	DRIVER( panicstr )	/* (c) 1999 Kaneko (Japan) */
+	DRIVER( senknow )	/* (c) 1999 Kaneko / Kouyousha (Japan) */
+	DRIVER( gutsn )		/* (c) 2000 Kaneko / Kouyousha (Japan) */
+	DRIVER( puzzloop )	/* (c) 1998 Mitchell (Europe) */
+	DRIVER( puzloopj )	/* (c) 1998 Mitchell (Japan) */
+	DRIVER( puzloopk )	/* (c) 1998 Mitchell (Korea) */
+	DRIVER( puzloopu )	/* (c) 1998 Mitchell (USA) */
+	DRIVER( jjparads )	/* (c) 1996 Electro Design Co. (Japan) */
+	DRIVER( jjparad2 )	/* (c) 1997 Electro Design Co. (Japan) */
+	DRIVER( ryouran )	/* (c) 1998 Electro Design Co. (Japan) */
+	DRIVER( teljan )	/* (c) 1999 Electro Design Co. (Japan) */
 
 	/* Seta games (seta.c) */
 	DRIVER( hanaawas )	/* (c) SetaKikaku */
@@ -7533,22 +6689,19 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( ponchin )	/* (c) 1991 Visco */
 	DRIVER( ponchina )	/* (c) 1991 Visco */
 	DRIVER( tndrcade )	/* UA-0 (c) 1987 Taito */
-	DRIVER( tndrcadej )	/* UA-0 (c) 1987 Taito */
+	DRIVER( tndrcadj )	/* UA-0 (c) 1987 Taito */
 	DRIVER( twineagl )	/* UA-2 (c) 1988 + Taito license */
 	DRIVER( downtown )	/* UD-2 (c) 1989 + Romstar or Taito license (DSW) */
-	DRIVER( downtown2 )	/* UD-2 (c) 1989 + Romstar or Taito license (DSW) */
-	DRIVER( downtownj )	/* UD-2 (c) 1989 + Romstar or Taito license (DSW) */
-	DRIVER( downtownp )	/* UD-2 (c) 1989 + Romstar or Taito license (DSW) */
+	DRIVER( downtow2 )	/* UD-2 (c) 1989 + Romstar or Taito license (DSW) */
+	DRIVER( downtowp )	/* UD-2 (c) 1989 + Romstar or Taito license (DSW) */
 	DRIVER( usclssic )	/* UE   (c) 1989 + Romstar or Taito license (DSW) */
 	DRIVER( calibr50 )	/* UH   (c) 1989 + Romstar or Taito license (DSW) */
 	DRIVER( arbalest )	/* UK   (c) 1989 + Jordan, Romstar or Taito license (DSW) */
 	DRIVER( metafox )	/* UP   (c) 1989 + Jordan, Romstar or Taito license (DSW) */
-	DRIVER( setaroul )	/* UF   (c) 19?? Seta / Visco */
 	DRIVER( drgnunit )	/* (c) 1989 Athena / Seta + Romstar or Taito license (DSW) */
 	DRIVER( wits )		/* (c) 1989 Athena (Visco license) */
 	DRIVER( thunderl )	/* (c) 1990 Seta + Romstar or Visco license (DSW) */
 	DRIVER( wiggie )	/* (c) 1994 Promat (not genuine seta hardware, but based on thunderl code) */
-	DRIVER( jockeyc )	/* (c) 1990 [Seta] (Visco license) */
 	DRIVER( rezon )		/* (c) 1991 Allumer */
 	DRIVER( rezont )	/* (c) 1991 Allumer / Taito */
 	DRIVER( stg )		/* (c) 1991 Athena / Tecmo */
@@ -7562,11 +6715,10 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( zingzip )	/* UY   (c) 1992 Allumer + Tecmo */
 	DRIVER( atehate )	/* (C) 1993 Athena */
 	DRIVER( jjsquawk )	/* (c) 1993 Athena / Able */
-	DRIVER( jjsquawkb )	/* bootleg */
 	DRIVER( kamenrid )	/* (c) 1993 Toei / Banpresto */
 	DRIVER( madshark )	/* (c) 1993 Allumer */
 	DRIVER( msgundam )	/* (c) 1993 Banpresto */
-	DRIVER( msgundam1 )	/* (c) 1993 Banpresto */
+	DRIVER( msgunda1 )	/* (c) 1993 Banpresto */
 	DRIVER( daioh )		/* (C) 1993 Athena */
 	DRIVER( oisipuzl )	/* (c) 1993 SunSoft / Atlus */
 	DRIVER( triplfun )	/* bootleg */
@@ -7577,14 +6729,12 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( kiwame )	/* (c) 1994 Athena */
 	DRIVER( krzybowl )	/* (c) 1994 American Sammy */
 	DRIVER( orbs )		/* (c) 1994 American Sammy */
-	DRIVER( keroppi )	/* (c) 1993 Sammy */
 	DRIVER( extdwnhl )	/* (c) 1995 Sammy Japan */
 	DRIVER( gundhara )	/* (c) 1995 Banpresto */
 	DRIVER( sokonuke )	/* (c) 1995 Sammy Industries */
 	DRIVER( zombraid )	/* (c) 1995 American Sammy */
 	DRIVER( crazyfgt )	/* (c) 1998 Subsino */
 	DRIVER( inttoote )	/* (c) 1998 Coinmaster */
-	DRIVER( inttootea )	/* (c) 1998 Coinmaster */
 
 	/* Seta games (seta2.c) */
 	DRIVER( gundamex )	/* (c) 1994 Banpresto */
@@ -7595,14 +6745,12 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( pzlbowl )	/* (c) 1999 Nihon System / Moss */
 	DRIVER( penbros )	/* (c) 2000 Subsino */
 	DRIVER( deerhunt )	/* (c) 2000 Sammy USA Corporation */
-	DRIVER( deerhunta )	/* (c) 2000 Sammy USA Corporation */
-	DRIVER( deerhuntb )	/* (c) 2000 Sammy USA Corporation */
-	DRIVER( deerhuntc )	/* (c) 2000 Sammy USA Corporation */
+	DRIVER( deerhuna )	/* (c) 2000 Sammy USA Corporation */
+	DRIVER( deerhunb )	/* (c) 2000 Sammy USA Corporation */
+	DRIVER( deerhunc )	/* (c) 2000 Sammy USA Corporation */
 	DRIVER( turkhunt )	/* (c) 2001 Sammy USA Corporation */
 	DRIVER( wschamp )	/* (c) 2001 Sammy USA Corporation */
 	DRIVER( wschampa )	/* (c) 2001 Sammy USA Corporation */
-	DRIVER( funcube2 )	/* (c) 2001 Namco */
-	DRIVER( funcube4 )	/* (c) 2001 Namco */
 	DRIVER( trophyh )	/* (c) 2002 Sammy USA Corporation */
 
 	/* SSV System (Seta, Sammy, Visco) games */
@@ -7612,7 +6760,7 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( srmp7 )		/* (c) 1997 Seta */
 	DRIVER( dynagear )	/* (c) 1993 Sammy */
 	DRIVER( survarts )	/* (c) 1993 Sammy */
-	DRIVER( survartsu )	/* (c) 1993 Sammy (American) */
+	DRIVER( survartu )	/* (c) 1993 Sammy (American) */
 	DRIVER( eaglshot )	/* (c) 1994 Sammy */
 	DRIVER( hypreact )	/* (c) 1995 Sammy */
 	DRIVER( meosism )	/* (c) 1996?Sammy */
@@ -7636,8 +6784,6 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( ultrax )	/* (c) 1995 Banpresto */
 	DRIVER( gdfs )		/* (c) 1995 Banpresto */
 
-	DRIVER( jclub2 )	/* (c) 199? Seta */
-	DRIVER( jclub2o )	/* (c) 199? Seta */
 	DRIVER( darkhors )	/* bootleg of Jockey Club II */
 
 	/* ST-0016 based games (ST-0016 is a z80 / gfx / sound all in one) */
@@ -7663,29 +6809,22 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( vivdolls )	/* (c) 1998 Visco */
 	DRIVER( srmvs )		/* (c) 1999 Seta */
 	DRIVER( twrshaft )	/* (c) 2003 Aruze */
-	DRIVER( hipai )		/* (c) 2003 Seta/Aruze (Arcade TV Game List - P.92, Right, 16 from top) */
-	DRIVER( doncdoon )	/* (c) 2003 Aruze (Arcade TV Game List - P.90, Right, 8 from bottom) */
-	DRIVER( kurufev )	/* (c) 2003 Aruze (Arcade TV Game List - P.75, Right, 1st entry on top) */
-	DRIVER( mayjin3 )	/* (c) 2000 Seta (Arcade TV Game List - P.101, Right, 9 from top) */
-
 
 	/* Atlus games */
-	DRIVER( powerins )	/* (c) 1993 Atlus (USA) */
-	DRIVER( powerinsj )	/* (c) 1993 Atlus (Japan) */
-	DRIVER( powerinsa )	/* (c) 1993 Atlus (bootleg of USA version) */
-	DRIVER( powerinsb )	/* (c) 1993 Atlus (bootleg of USA version) */
+	DRIVER( powerins )	/* (c) 1993 Atlus (Japan) */
+	DRIVER( powerina )	/* (c) 1993 Atlus (Japan) */
+	DRIVER( powerinb )	/* (c) 1993 Atlus (Japan) */
 	DRIVER( ohmygod )	/* (c) 1993 Atlus (Japan) */
 	DRIVER( naname )	/* (c) 1994 Atlus (Japan) */
 	DRIVER( blmbycar )	/* (c) 1994 ABM & Gecas - uses same gfx chip as powerins? */
-	DRIVER( blmbycaru )	/* (c) 1994 ABM & Gecas - uses same gfx chip as powerins? */
+	DRIVER( blmbycau )	/* (c) 1994 ABM & Gecas - uses same gfx chip as powerins? */
 	DRIVER( watrball )	/* (c) 1996 ABM */
 
 	/* Sun Electronics / SunSoft games */
 	DRIVER( speakres )	/* [Sun Electronics] */
 	DRIVER( stratvox )	/* [1980 Sun Electronics] Taito */
-	DRIVER( stratvoxb )	/* bootleg */
+	DRIVER( stratvob )	/* bootleg */
 	DRIVER( spacecho )	/* bootleg */
-	DRIVER( spacecho2 )	/* bootleg */
 	DRIVER( route16 )	/* (c) 1981 Tehkan/Sun + Centuri license */
 	DRIVER( route16a )	/* (c) 1981 Tehkan/Sun + Centuri license */
 	DRIVER( route16b )	/* bootleg */
@@ -7693,8 +6832,8 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( ttmahjng )	/* Taito */
 	DRIVER( fnkyfish )	/* (c) 1981 Sun Electronics */
 	DRIVER( kangaroo )	/* (c) 1982 Sun Electronics */
-	DRIVER( kangarooa )	/* 136008           (c) 1982 Atari */
-	DRIVER( kangaroob )	/* (bootleg) */
+	DRIVER( kangaroa )	/* 136008           (c) 1982 Atari */
+	DRIVER( kangarob )	/* (bootleg) */
 	DRIVER( arabian )	/* TVG13 (c) 1983 Sun Electronics */
 	DRIVER( arabiana )	/* 136019           (c) 1983 Atari */
 	DRIVER( markham )	/* TVG14 (c) 1983 Sun Electronics */
@@ -7712,13 +6851,19 @@ BOMULEUL CHAJARA SEGA ST-V  1997/04/11
 	DRIVER( blocken )	/* (c) 1994 KID / Visco */
 /*
 Other Sun games
-1978.11 (GT)Block Perfect
-1978.12 (GT)Block Challenger
-1979.04 Galaxy Force
-1979.07 Run Away
-1979.09 Dai San Wakusei (The Third Planet)
-1979.12 Warp 1
-1980.10 Cosmo Police (Cosmopolis?)
+1978 (GT)Block Perfect
+1978 (GT)Block Challenger
+1979 Galaxy Force
+1979 Run Away
+1979 Dai San Wakusei (The Third Planet)
+1979 Warp 1
+1980 Cosmo Police (Cosmopolis?)
+1985 Ikki
+1993 Saikyou Battler Retsuden
+1995 Shanghai Banri no Choujou (ST-V)
+1996 Karaoke Quiz Intro DonDon (ST-V)
+1998 Astra Super Stars (ST-V)
+1998 Shanghai Mateki Buyuu (TPS)
 */
 
 	/* SunA games */
@@ -7730,7 +6875,7 @@ Other Sun games
 	DRIVER( srangerb )	/* bootleg */
 	DRIVER( srangerw )	/* (c) 1988 SunA (WDK License) */
 	DRIVER( hardhead )	/* (c) 1988 SunA */
-	DRIVER( hardheadb )	/* bootleg */
+	DRIVER( hardhedb )	/* bootleg */
 	DRIVER( pop_hh )	/* bootleg */
 	DRIVER( sparkman )	/* (c) 1989 SunA */
 	DRIVER( starfigh )	/* (c) 1990 SunA */
@@ -7744,20 +6889,20 @@ Other Sun games
 
 	/* Dooyong games */
 	DRIVER( gundealr )	/* (c) 1990 Dooyong */
-	DRIVER( gundealra )	/* (c) 1990 Dooyong */
-	DRIVER( gundealrt )	/* (c) 1990 Tecmo */
+	DRIVER( gundeala )	/* (c) 1990 Dooyong */
+	DRIVER( gundealt )	/* (c) 1990 Tecmo */
 	DRIVER( yamyam )	/* (c) 1990 Dooyong */
 	DRIVER( wiseguy )	/* (c) 1990 Dooyong */
 	DRIVER( lastday )	/* (c) 1990 Dooyong */
 	DRIVER( lastdaya )	/* (c) 1990 Dooyong */
 	DRIVER( gulfstrm )	/* (c) 1991 Dooyong */
-	DRIVER( gulfstrmm )	/* (c) 1991 Dooyong + distributed by Media Shoji */
+	DRIVER( gulfstr2 )	/* (c) 1991 Dooyong + distributed by Media Shoji */
 	DRIVER( pollux )	/* (c) 1991 Dooyong */
 	DRIVER( polluxa )	/* (c) 1991 Dooyong */
 	DRIVER( polluxa2 )	/* (c) 1991 Dooyong */
 	DRIVER( flytiger )	/* (c) 1992 Dooyong */
 	DRIVER( bluehawk )	/* (c) 1993 Dooyong */
-	DRIVER( bluehawkn )	/* (c) 1993 NTC */
+	DRIVER( bluehawn )	/* (c) 1993 NTC */
 	DRIVER( sadari )	/* (c) 1993 NTC */
 	DRIVER( gundl94 )	/* (c) 1994 Dooyong */
 	DRIVER( primella )	/* (c) 1994 NTC */
@@ -7792,28 +6937,25 @@ Other Sun games
 	DRIVER( missw96 )	/* (c) 1996 Comad */
 	DRIVER( missmw96 )	/* (c) 1996 Comad */
 	DRIVER( fantsia2 )	/* (c) 1997 Comad */
-	DRIVER( fantsia2a )	/* (c) 1997 Comad */
-	DRIVER( wownfant )	/* (c) 2002 Comad */
+	DRIVER( fntsia2a )	/* (c) 1997 Comad */
 	DRIVER( galhustl )	/* (c) 1997 ACE International */
 
 	/* Playmark games */
 	DRIVER( sslam )		/* (c) 1993 - hack of Namco's Super World Court */
 	DRIVER( sslama )	/* (c) 1993 - hack of Namco's Super World Court */
 	DRIVER( powerbal )	/* (c) 1994 */
-	DRIVER( powerbals )	/* (c) 1994 */
+	DRIVER( powerbls )	/* (c) 1994 */
 	DRIVER( magicstk )	/* (c) 1995 */
-	DRIVER( hotminda )	/* (c) 1995 */
 	DRIVER( bigtwin )	/* (c) 1995 */
 	DRIVER( wbeachvl )	/* (c) 1995 */
-	DRIVER( wbeachvl2 )	/* (c) 1995 */
+	DRIVER( wbeachv2 )	/* (c) 1995 */
 	DRIVER( excelsr )	/* (c) 1995 */
 	DRIVER( hotmind )	/* (c) 1995 */
 	DRIVER( hrdtimes )	/* (c) 1994 */
-	DRIVER( hrdtimesa )	/* (c) 1994 */
+	DRIVER( hrdtimea )	/* (c) 1994 */
 	DRIVER( drtomy )	/* (c) 1993 no copyright message (1993 on pcb), some code taken from 'Big Karnak' */
 	DRIVER( sderby )	/* (c) 1996 */
 	DRIVER( pmroulet )
-	DRIVER( spacewin )
 
 	/* Pacific Novelty games */
 	DRIVER( sharkatt )	/* (c) 1980 */
@@ -7825,33 +6967,31 @@ Other Sun games
 	/* Tecfri games */
 	DRIVER( holeland )	/* (c) 1984 */
 	DRIVER( crzrally )	/* (c) 1985 */
-	DRIVER( crzrallya )	/* (c) 1985 */
-	DRIVER( crzrallyg )	/* (c) 1985 */
+	DRIVER( crzralla )	/* (c) 1985 */
+	DRIVER( crzrallg )	/* (c) 1985 */
 	DRIVER( speedbal )	/* (c) 1987 */
 	DRIVER( sauro )		/* (c) 1987 */
 	DRIVER( trckydoc )	/* (c) 1987 */
-	DRIVER( trckydoca )	/* (c) 1987 */
+	DRIVER( trckydca )	/* (c) 1987 */
 
 	/* Metro games */
 	DRIVER( karatour )	/* (c) 1992 Mitchell */
-	DRIVER( ladykill )	/* (c) 1993 Yanyaka + Mitchell license - (Arcade TV Game List - P.101, Right, 2 from Bottom) */
-	DRIVER( moegonta )	/* (c) 1993 Yanyaka (Japan) (Arcade TV Game List - P.101, Right, 2 from Bottom) */
+	DRIVER( ladykill )	/* Yanyaka + Mitchell license */
+	DRIVER( moegonta )	/* Yanyaka (Japan) */
 	DRIVER( pangpoms )	/* (c) 1992 */
-	DRIVER( pangpomsm )	/* (c) 1992 Mitchell / Metro */
+	DRIVER( pangpomm )	/* (c) 1992 Mitchell / Metro */
 	DRIVER( skyalert )	/* (c) 1992 */
 	DRIVER( poitto )	/* (c) 1993 Metro / Able Corp. */
 	DRIVER( dharma )	/* (c) 1994 */
 	DRIVER( dharmak )	/* (c) 1994 */
 	DRIVER( lastfort )	/* (c) 1994 */
-	DRIVER( lastforte )	/* (c) 1994 */
-	DRIVER( lastfortk )	/* (c) 1994 */
-	DRIVER( lastfortg )	/* (c) 1994 */
+	DRIVER( lastfero )	/* (c) 1994 */
+	DRIVER( lastforg )	/* (c) 1994 */
 	DRIVER( toride2g )	/* (c) 1994 */
-	DRIVER( toride2gg )	/* (c) 1994 */
+	DRIVER( torid2gg )	/* (c) 1994 */
 	DRIVER( toride2j )	/* (c) 1994 */
 	DRIVER( gunmast )	/* (c) 1994 */
 	DRIVER( daitorid )	/* (c) 1995 */
-	DRIVER( daitoa )	/* (c) 1995 */
 	DRIVER( dokyusei )	/* (c) 1995 Make Software / Elf / Media Trading */
 	DRIVER( dokyusp )	/* (c) 1995 Make Software / Elf / Media Trading */
 	DRIVER( puzzli )	/* (c) 1995 Metro / Banpresto */
@@ -7865,10 +7005,9 @@ Other Sun games
 	DRIVER( gakusai2 )	/* (c) 1998 MakeSoft */
 	DRIVER( blzntrnd )	/* (c) 1994 Human Amusement */
 	DRIVER( gstrik2 )	/* (c) 1996 Human Amusement */
-	DRIVER( gstrik2e )
 	DRIVER( hyprduel )	/* (c) 1993 Technosoft (World) */
 	DRIVER( hyprdelj )	/* (c) 1993 Technosoft (Japan) */
-	DRIVER( magerror )	/* (c) 1994 Technosoft (Japan) (Arcade TV Game List - P.100, Left, 13 from Bottom) */
+	DRIVER( magerror )	/* (c) 199? Technosoft (Japan) */
 	DRIVER( puzzlet )	/* (c) 2000 Yunizu Corporation (Japan) */
 
 	/* Venture Line games */
@@ -7883,7 +7022,6 @@ Other Sun games
 	/* Yun Sung games */
 	DRIVER( paradise )	/* (c) >1994 Yun Sung */
 	DRIVER( paradlx )	/* (c) >1994 Yun Sung */
-	DRIVER( para2dx )	/* (c) >1994 Yun Sung */
 	DRIVER( tgtball )	/* (c) 1995 Yun Sung */
 	DRIVER( tgtballa )	/* (c) 1995 Yun Sung */
 	DRIVER( torus )		/* (c) 1996 Yun Sung */
@@ -7891,11 +7029,10 @@ Other Sun games
 	DRIVER( madball )	/* (c) 1998 Yun Sung */
 	DRIVER( madballn )	/* (c) 1998 Yun Sung */
 	DRIVER( cannball )	/* (c) 1995 Yun Sung / Soft Visio */
-	DRIVER( cannballv )	/* (c) 1995 Yun Sung / T&K */
 	DRIVER( magix )		/* (c) 1995 Yun Sung */
 	DRIVER( rocktris )	/* (c) 1994? Yun Sung */
 	DRIVER( magicbub )	/* (c) Yun Sung */
-	DRIVER( magicbuba )	/* (c) Yun Sung */
+	DRIVER( magicbua )	/* (c) Yun Sung */
 	DRIVER( shocking )	/* (c) 1997 Yun Sung */
 	DRIVER( bombkick )	/* (c) 1998 Yun Sung */
 	DRIVER( nmg5 )		/* (c) 1998 Yun Sung */
@@ -7910,12 +7047,12 @@ Other Sun games
 
 	/* Zilec games */
 	DRIVER( blueprnt )	/* (c) 1982 Bally Midway (Zilec in ROM 3U, and the programmer names) */
-	DRIVER( blueprntj )	/* (c) 1982 Jaleco (Zilec in ROM 3U, and the programmer names) */
+	DRIVER( blueprnj )	/* (c) 1982 Jaleco (Zilec in ROM 3U, and the programmer names) */
 	DRIVER( saturn )	/* (c) 1983 Jaleco (Zilec in ROM R6, and the programmer names) */
 
 	/* Fuuki FG-2 games */
 	DRIVER( gogomile )	/* (c) 1995 */
-	DRIVER( gogomilej )	/* (c) 1995 (Japan) */
+	DRIVER( gogomilj )	/* (c) 1995 (Japan) */
 	DRIVER( pbancho )	/* (c) 1996 (Japan) */
 
 	/* Fuuki FG-3 games */
@@ -7929,17 +7066,14 @@ Other Sun games
 	DRIVER( zeropnta )	/* (c) 1998 */
 	DRIVER( zeropnt2 )	/* (c) 1999 */
 	DRIVER( silkroad )	/* (c) 1999 */
-	DRIVER( aoh )		/* (c) 2001 */
 
 	/* Afega games */
 	DRIVER( twinactn )	/* (c) 1996 - bootleg of US AFF Mustang */
 	DRIVER( stagger1 )	/* (c) 1998 */
 	DRIVER( redhawk )	/* (c) 1997 */
 	DRIVER( redhawke )	/* (c) 1997 Excellent Co., Ltd license */
-	DRIVER( redhawki )	/* (c) 1997 Haedong Corp. license */
 	DRIVER( redhawkb )	/* (c) 1997 */
 	DRIVER( grdnstrm )	/* (c) 1998 */
-	DRIVER( grdnstrmk )	/* (c) 1998 */
 	DRIVER( bubl2000 )	/* (c) 1998 Tuning */
 	DRIVER( hotbubl )	/* (c) 1998 Pandora */
 	DRIVER( popspops )	/* (c) 1999 */
@@ -7950,30 +7084,18 @@ Other Sun games
 	/* ESD games */
 	/* http://www.esdgame.co.kr/english/ */
 	DRIVER( multchmp )	/* (c) 1998 (World) */
-	DRIVER( multchmpk )	/* (c) 1998 (Korea) */
+	DRIVER( multchmk )	/* (c) 1998 (Korea) */
 	DRIVER( mchampdx )	/* (c) 1999 ESD */
-	DRIVER( mchampdxa )	/* (c) 1999 ESD */
+	DRIVER( mchampda )	/* (c) 1999 ESD */
 	DRIVER( hedpanic )	/* (c) 2000 ESD */
-	DRIVER( hedpanicf )	/* (c) 2000 ESD + Fuuki, Co. Ltd. */
-	DRIVER( hedpanico )	/* (c) 1999 ESD */
 	DRIVER( tangtang )	/* (c) 2000 ESD */
-	DRIVER( swatpolc )	/* (c) 2001 ESD */
 
 	/* Dyna Electronics / Dynax / Nakanihon games */
 	DRIVER( royalmj )	/* (c) 1982 Nichibutsu */
 	DRIVER( openmj )	/* (c) 1982 Nichibutsu */
 	DRIVER( royalmah )	/* Falcon bootleg */
 	DRIVER( janyoup2 )	/* Falcon bootleg */
-	DRIVER( janputer )	/* (c) 1982 Taito */
-	DRIVER( janoh )		/* (c) 1984 Toaplan */
-	DRIVER( janoha )	/* (c) 1984 Toaplan */
-	DRIVER( jansou )	/* (c) 1985 Dyna */
-	DRIVER( jansoua )	/* (c) 1985 Dyna */
-	DRIVER( mjsiyoub )	/* (c) 1986 Visco */
-	DRIVER( mjsenka )	/* (c) 1986 Visco */
-	DRIVER( mjyarou )	/* (c) 1986 Visco / Video System */
-	DRIVER( mjclub )	/* (c) 1986 Xex */
-	DRIVER( daisyari )	/* (c) 1989 Best System */
+	DRIVER( janoh )		/* (c) 1982 Toaplan */
 	DRIVER( suzume )	/*  ??  (c) 1986 Dyna Electronics */
 	DRIVER( hnayayoi )	/* "02" (c) 1987 Dyna Electronics */
 	DRIVER( dondenmj )	/* "03" (c) 1986 Dyna Electronics */
@@ -7982,31 +7104,24 @@ Other Sun games
 	DRIVER( mjdiplob )	/* "07" (c) 1987 Dynax */
 	DRIVER( untoucha )	/* "08" (c) 1987 Dynax */
 	DRIVER( tontonb )	/* "09" (c) 1987 Dynax */
-	DRIVER( makaijan )	/*  ??  (c) 1987 Dynax */
 	DRIVER( hanamai )	/* "16" (c) 1988 Dynax */
 	DRIVER( majs101b )	/* "17" (c) [1988] Dynax */
 	DRIVER( mjapinky )	/* 1988 Dynax */
 	DRIVER( mjdejavu )	/* 1989 Dynax */
-	DRIVER( mjdejav2 )	/* 1989 Dynax */
 	DRIVER( hnkochou )	/* "20" (c) 1989 Dynax */
 	DRIVER( mjderngr )	/* "22" (c) 1989 Dynax */
 	DRIVER( hnoridur )	/* "23" (c) 1989 Dynax */
 	DRIVER( drgpunch )	/* "24" (c) 1989 Dynax */
 	DRIVER( mjfriday )	/* "26" (c) [1989] Dynax */
 	DRIVER( jantouki )	/* "27" Jantouki 1989 Dynax */
-	DRIVER( gekisha )	/* "28" 1989 Dynax */
 	DRIVER( mjifb )		/* "29" 1990 Dynax */
-	DRIVER( mjifb2 )	/* "29" 1990 Dynax */
-	DRIVER( mjifb3 )	/* "29" 1990 Dynax */
 	DRIVER( mjvegas )	/* 1991 Dynax */
-	DRIVER( mjvegasa )	/* 1991 Dynax */
 	DRIVER( cafetime )	/* 1992 Dynax */
 	DRIVER( cafedoll )	/* 1993 Dynax */
 	DRIVER( janptr96 )	/* 1996 Dynax */
 	DRIVER( sprtmtch )	/* "31" (c) 1989 Dynax + Fabtek license */
 	DRIVER( maya )		/* (c) 1994 Promat */
 	DRIVER( inca )		/* (c) 199? ???? */
-	DRIVER( blktouch )	/* (c) Yang Gi Co Ltd. */
 	DRIVER( mcnpshnt )	/* "33" Mahjong Campus Hunting 1990 Dynax */
 	DRIVER( 7jigen )	/* "37" 7jigen no Youseitachi 1990 Dynax */
 	DRIVER( neruton )	/* "45" Neruton Haikujiradan 1990 Dynax */
@@ -8037,16 +7152,15 @@ Other Sun games
 	DRIVER( quiz365 )	/* "78" (c) 1994 Nakanihon */
 	DRIVER( quiz365t )	/* "78" (c) 1994 Nakanihon (Taiwan) */
 	DRIVER( rongrong )	/* "80" (c) 1994 Nakanihon */
-	DRIVER( rongrongj )	/* "80" (c) 1994 Nakanihon */
-	DRIVER( rongrongg )	/* "80" (c) 1994 Nakanihon */
+	DRIVER( rongrngj )	/* "80" (c) 1994 Nakanihon */
+	DRIVER( rongrngg )	/* "80" (c) 1994 Nakanihon */
 	DRIVER( hparadis )	/*      (c) 1994 Nakanihon */
 	DRIVER( hgokou )	/*      (c) 1995 Nakanihon */
 	DRIVER( mjdchuka )	/*      (c) 1995 Nakanihon */
 	DRIVER( mjtensin )	/* "100" 1995 Dynax */
 	DRIVER( nettoqc )	/* "103" (c) 1995 Nakanihon */
 	DRIVER( majrjhdx )	/* "105" 1996 Dynax */
-	DRIVER( ddenlvrj )	/* "113" (c) 1995 Dynax */
-	DRIVER( ddenlvrk )	/* "113" (c) 1995 Dynax */
+	DRIVER( ddenlvrj )	/* "113" (c) 1996 Dynax */
 	DRIVER( ddenlovr )	/* "113" (c) 1996 Dynax */
 	DRIVER( ddenlovb )	/* bootleg */
 	DRIVER( hanakanz )	/* "507" 1996 Dynax */
@@ -8059,18 +7173,15 @@ Other Sun games
 	DRIVER( dai2kaku )	/* "522" DaiDaiKakumei (Japan)*/
 	DRIVER( mjchuuka )	/* "???" (c) 1998 Dynax */
 	DRIVER( mjreach1 )	/* "526" Mahjong Reach Ippatsu 1998 Nihon System/Dynax */
-	DRIVER( cafebrk )	/* "528" Mahjong Cafe Break (C) 1999 Nakanihon / Dynax */
-	DRIVER( jongtei )	/* "532" Mahjong Jong-Tei (C) 1999 Dynax */
 
 	DRIVER( pkgnsh )	/* "505" Pachinko Gindama Shoubu 1998 (Japan) */
 	DRIVER( pkgnshdx )	/* "522" Pachinko Gindama Shoubu DX 1998 (Japan) */
 
-	DRIVER( hjingi )	/* "???" 1990 Dynax */
+	DRIVER( hjingi )	/* "???" */
 	DRIVER( hanayara )	/* "???" */
 	DRIVER( mjelctrn )	/* "???" Mahjong Electron Base parts 2 & 4 */
 	DRIVER( mjelct3 )	/* "???" Mahjong Electron Base parts 2 & 3 */
 	DRIVER( mjelct3a )	/* "???" Mahjong Electron Base parts 2 & 3 */
-	DRIVER( mjelctrb )	/* (c) 1993 Dynax Mahjong Electron Base parts  4 */
 	DRIVER( majxtal7 )	/* "???" */
 
 	/* Sigma games */
@@ -8086,46 +7197,26 @@ Other Sun games
 	DRIVER( goldstar )	/* (c) 198? IGS */
 	DRIVER( goldstbl )	/* (c) 198? IGS */
 	DRIVER( moonlght )	/* bootleg */
-	DRIVER( chry10 )	/* bootleg */
-	DRIVER( chrygld )	/* bootleg */
-	DRIVER( cabaret )	/* (c) 1992 AMT */
- 	DRIVER( cpoker )	/* (c) 1993? IGS */
- 	DRIVER( cpokert )	/* (c) 1993? Tuning */
+ 	DRIVER( cpoker )	/* (c) 198? IGS */
 	DRIVER( csk227it )	/* (c) 198? IGS */
 	DRIVER( csk234it )	/* (c) 198? IGS */
-	DRIVER( igs_ncs )	/* (c) 198? IGS */
-	DRIVER( igs_ncs2 )	/* (c) 2000 IGS */
-	DRIVER( spk115it )	/* (c) 199? IGS */
-	DRIVER( spk116it )	/* (c) 199? IGS */
-	DRIVER( jackie )	/* (c) 1993 IGS */
-	DRIVER( pktet346 )	/* (c) 199? IGS */
-	DRIVER( chleague )	/* (c) 199? IGS */
-	DRIVER( chleagul )	/* (c) 199? IGS */
-	DRIVER( number10 )	/* (c) IGS (Board labeled Playmark Srl) */
-	DRIVER( numbr10l )	/* (c) IGS (Board labeled Playmark Srl) */
-	DRIVER( cpokerpk )	/* (c) SGS (bootleg blue board) */
-	DRIVER( cpokerpkg )	/* (c) SGS (bootleg green board) */
-	DRIVER( citalcup )	/* (c) SGS (bootleg of IGS v220it) */
 	DRIVER( stellecu )	/* (c) 1998 */
 	DRIVER( iqblock )	/* (c) 1993 */
 	DRIVER( grndtour )	/* (c) 1993 */
-	DRIVER( jingbell )	/* (c) 1995? */
-	DRIVER( gp98 )		/* (c) 19?? */
+	DRIVER( cabaret )
+	DRIVER( pokerigs )	/* (c) 1995 */
 	DRIVER( lhb )		/* (c) 1995 */
 	DRIVER( lhba )		/* (c) 1995 */
 	DRIVER( dbc )		/* (c) 199? */
+	DRIVER( chindrag )	/* (c) 1995 */
+	DRIVER( chugokur )	/* (c) 1995 */
 	DRIVER( chmplst2 )	/* (c) 1996 */
 	DRIVER( xymg )		/* (c) 1996 */
 	DRIVER( grtwall )	/* (c) 1996 */
 	DRIVER( vbowl )		/* (c) 1996 */
 	DRIVER( vbowlj )	/* (c) 1996 */
 	DRIVER( drgnwrld )	/* (c) 1997 */
-	DRIVER( drgnwrldv30 )	/* (c) 1995 */
-	DRIVER( drgnwrldv21 )	/* (c) 1995 */
-	DRIVER( drgnwrldv21j )	/* (c) 1995 */
-	DRIVER( drgnwrldv20j )	/* (c) 1995 */
-	DRIVER( drgnwrldv10c )	/* (c) 1995 */
-	DRIVER( drgnwrldv11h )	/* (c) 1995 */
+	DRIVER( drgwrld3 )	/* (c) 1995 */
 
 	DRIVER( lordgun )	/* (c) 1994 */
 	DRIVER( hfh )		/* (c) 199? */
@@ -8155,10 +7246,10 @@ Other Sun games
 	/* IGS PGM System Games */
 	DRIVER( pgm )
 	DRIVER( orlegend )	/* (c) 1997 */
-	DRIVER( orlegende )	/* (c) 1997 */
-	DRIVER( orlegendc )	/* (c) 1997 */
-	DRIVER( orlegend111c )	/* (c) 1997 */
-	DRIVER( orlegend105k )	/* (c) 1997 */
+	DRIVER( orlegnde )	/* (c) 1997 */
+	DRIVER( orlegndc )	/* (c) 1997 */
+	DRIVER( orld111c )	/* (c) 1997 */
+	DRIVER( orld105k )	/* (c) 1997 */
 	DRIVER( drgw2 )		/* (c) 1997 */
 	DRIVER( drgw2c )	/* (c) 1997 */
 	DRIVER( drgw2j )	/* (c) 1997 */
@@ -8181,31 +7272,22 @@ Other Sun games
   	DRIVER( kov2 )		/* (c) 2000 */
  	DRIVER( kov2106 )	/* (c) 2000 */
   	DRIVER( kov2p )		/* (c) 2000 */
-  	DRIVER( kov2p205 )	/* (c) 2000 */
 	DRIVER( ddp2 )		/* (c) 2001 */
-	DRIVER( ddp2a )		/* (c) 2001 */
 	DRIVER( puzzli2 )	/* (c) 2001 */
 	DRIVER( martmast )	/* (c) 2001 */
-	DRIVER( martmastc )	/* (c) 2001 */
 	DRIVER( theglad )	/* (c) 2001 */
-	DRIVER( theglada )	/* (c) 2001 */
 	DRIVER( dmnfrnt )	/* (c) 2002 */
 	DRIVER( dmnfrnta )	/* (c) 2002 */
-	DRIVER( kovshp )
-	DRIVER( oldsplus )
-	DRIVER( killbldp )
-	DRIVER( svg )
 
 	/* RamTek games */
 	DRIVER( hitme )		/* (c) 1976 Ramtek */
-	DRIVER( m21 )		/* (c) 1976 Mirco */
+	DRIVER( mblkjack )	/* (c) 197? Mirco */
 	DRIVER( barricad )	/* (c) 1976 Ramtek */
 	DRIVER( brickyrd )	/* (c) 1976 Ramtek */
 	DRIVER( starcrus )	/* (c) 1977 Ramtek */
 
 	/* Omori games */
-	DRIVER( shuttlei )	/* (c) 1979 Omori (Arcade Tv Game List - P.79, Left, 6 from bottom) */
-	DRIVER( skylove )	/* (c) 1979 Omori */
+	DRIVER( shuttlei )	/* (c) 197? Omori */
 	DRIVER( battlex )	/* (c) 1982 Omori E. Co., Ltd. */
 	DRIVER( carjmbre )	/* (c) 1983 Omori Electric Co., Ltd. */
 	DRIVER( popper )	/* (c) 1983 Omori Electric Co., Ltd. */
@@ -8231,10 +7313,9 @@ Other Sun games
 	DRIVER( yachtmn )	/* (c) 1982 [Sanritsu] Esco */
 	DRIVER( rougien )	/* (c) 1982 Sanritsu */
 	DRIVER( drmicro )	/* (c) 1983 Sanritsu */
-	DRIVER( jantotsu )	/* (c) 1983 Sanritsu */
 	DRIVER( appoooh )	/* (c) 1984 Sega,  made by Sanritsu */
 	DRIVER( robowres )	/* (c) 1986 Sega */
-	DRIVER( robowresb )	/* bootleg */
+	DRIVER( robowrb )	/* bootleg */
 	DRIVER( bankp )		/* (c) 1984 Sega,  made by Sanritsu */
 	DRIVER( combh )		/* (c) 1987 Sega,  made by Sanritsu */
 	DRIVER( mjkjidai )	/* (c) 1986 Sanritsu */
@@ -8249,14 +7330,12 @@ Other Sun games
 	DRIVER( kinst13 )	/* (c) 1994 Rare */
 	DRIVER( kinstp )	/* (c) 1994 Rare */
 	DRIVER( kinst2 )	/* (c) 1995 Rare */
-	DRIVER( kinst2k4 )	/* (c) 1995 Rare */
+	DRIVER( kinst2k )	/* (c) 1995 Rare */
 	DRIVER( kinst213 )	/* (c) 1995 Rare */
-	DRIVER( kinst2k3 )	/* (c) 1995 Rare */
 	DRIVER( kinst211 )	/* (c) 1995 Rare */
 	DRIVER( kinst210 )	/* (c) 1995 Rare */
 
 	/* Nihon System games */
-	DRIVER( gigas )		/* (c) 1986 Sega */
 	DRIVER( gigasb )	/* (c) 1986 bootleg */
 	DRIVER( gigasm2b )	/* (c) 1986 bootleg */
 	DRIVER( oigas )		/* (c) 1986 bootleg */
@@ -8264,7 +7343,6 @@ Other Sun games
 	DRIVER( pbillrds )	/* (c) 1988 Nihon System (+ optional Sega) */
 	DRIVER( freekick )	/* (c) 1988 Nihon System (+ optional Sega) */
 	DRIVER( freekckb )	/* (c) 1987 bootleg */
-	DRIVER( freekcb2 )	/* (c) 1987 bootleg */
 	DRIVER( countrun )	/* (c) 1988 Nihon System (+ optional Sega) */
 	DRIVER( countrnb )	/* (c) 1988 bootleg */
 	DRIVER( countrb2 )	/* (c) 1988 bootleg */
@@ -8281,7 +7359,6 @@ Other Sun games
 	/* Home Data games */
 	DRIVER( hourouki ) 	/* (c) 1987 Home Data */
 	DRIVER( mhgaiden ) 	/* (c) 1987 Home Data */
-	DRIVER( mirderby )  /* (c) 1988 Home Data? */
 	DRIVER( mjhokite ) 	/* (c) 1988 Home Data */
 	DRIVER( mjclinic ) 	/* (c) 1988 Home Data */
 	DRIVER( mrokumei ) 	/* (c) 1988 Home Data */
@@ -8292,77 +7369,64 @@ Other Sun games
 	DRIVER( lemnangl ) 	/* (c) 1990 Home Data */
 	DRIVER( mjkinjas ) 	/* (c) 1991 Home Data */
 	DRIVER( battlcry ) 	/* (c) 1991 Home Data */
-	DRIVER( jogakuen )	/* (c) 1992 Windom corporation */
-	DRIVER( mjikaga )	/* (c) 1991 Mitchell */
-	DRIVER( mjprivat )	/* (c) 1991 Matoba */
+	DRIVER( jogakuen )	/* Windom corporation */
+	DRIVER( mjikaga )	/* Mitchell */
 
 	/* Art & Magic games */
 	DRIVER( ultennis )	/* (c) 1993 */
 	DRIVER( cheesech )	/* (c) 1994 */
 	DRIVER( stonebal )	/* (c) 1994 */
-	DRIVER( stonebal2 )	/* (c) 1994 */
-
-	/* Dynamo games */
-	DRIVER( skeetsht )	/* (c) 1991 */
+	DRIVER( stoneba2 )	/* (c) 1994 */
 
 	/* Taiyo games */
 	DRIVER( dynamski )	/* (c) 1984 Taiyo */
 	DRIVER( chinhero )	/* (c) 1984 Taiyo */
-	DRIVER( chinhero2 )	/* (c) 1984 Taiyo */
-	DRIVER( chinherot )	/* (c) 1984 Taiyo */
+	DRIVER( chinher2 )	/* (c) 1984 Taiyo */
+	DRIVER( chinhert )	/* (c) 1984 Taiyo */
 	DRIVER( shangkid )	/* (c) 1985 Taiyo + Data East license */
 	DRIVER( hiryuken )	/* (c) 1985 Taito */
 
 	/* Tatsumi Games */
-	DRIVER( kingdrby )  /* (c) 1981 Tatsumi */
 	DRIVER( tx1 )		/* (c) 1983 Tatsumi */
 	DRIVER( tx1a )		/* (c) 1983 Tatsumi */
 	/* TX-1 V8 */		/* (c) 1984 Tatsumi */
 	DRIVER( buggyboy )	/* (c) 1985 Tatsumi */
-	DRIVER( buggyboyjr )/* (c) 1986 Tatsumi */
+	DRIVER( buggybjr )	/* (c) 1986 Tatsumi */
 	DRIVER( lockon )	/* (c) 1986 Tatsumi */
 	DRIVER( lockonc )	/* (c) 1986 Tatsumi */
-	/* Gray-Out */		/* (c) 1987 Tatsumi */
+	/* Gray Out */		/* (c) 1987 Tatsumi */
 	DRIVER( apache3 )	/* (c) 1988 Tatsumi */
-	DRIVER( apache3a )	/* (c) 1988 Tatsumi + Kana Corporation license */
 	DRIVER( roundup5 )	/* (c) 1989 Tatsumi */
-	/* Round Up 5 cockpit */
 	DRIVER( cyclwarr )	/* (c) 1991 Tatsumi */
 	DRIVER( bigfight )	/* (c) 1992 Tatsumi */
-	/* Life */          /* (c) 1997 Tatsumi */
 
 	/* Electronic Devices */
 	DRIVER( mugsmash )	/* (c) Electronic Devices (Italy) / 3D Games (England) */
 	DRIVER( stlforce )	/* (c) 1994 Electronic Devices (Italy) / Ecogames S.L. (Spain) */
 	DRIVER( fantland )	/* (c) 198? Electronic Devices Italy */
-	DRIVER( fantlanda )	/* (c) 198? Electronic Devices Italy */
+	DRIVER( fantlnda )	/* (c) 198? Electronic Devices Italy */
 	DRIVER( wheelrun )	/* (c) 1988? International Games */
 	DRIVER( galaxygn )	/* (c) 1989 Electronic Devices Italy */
 	DRIVER( borntofi )	/* (c) International Games? */
 	DRIVER( diverboy )	/* (c) 1992 Electronic Devices */
 	DRIVER( twinbrat )	/* (c) 1995 */
-	DRIVER( twinbrata )	/* (c) 1995 */
+	DRIVER( twinbrta )	/* (c) 1995 */
 	DRIVER( ppmast93 )	/* (c) 1993 Electronic Devices S.R.L. */
 	DRIVER( twins )		/* (c) 1994 */
 	DRIVER( twinsa )	/* (c) 1994 */
 	DRIVER( mwarr )
-	DRIVER( pzletime )
 
 	/* Arcadia System */
 	DRIVER( ar_bios )
 	DRIVER( ar_airh )	/* (c) 1988 */
-	DRIVER( ar_airh2 )	/* (c) 1988 */
 	DRIVER( ar_bowl )	/* (c) 1988 */
 	DRIVER( ar_dart )	/* (c) 1987 */
-	DRIVER( ar_dart2 )	/* (c) 1987 */
 	DRIVER( ar_fast )	/* (c) 1988 */
 	DRIVER( ar_ldrb )	/* (c) 1988 */
 	DRIVER( ar_ldrba )	/* (c) 1988 */
 	DRIVER( ar_ninj )	/* (c) 1987 */
-	DRIVER( ar_ninj2 )	/* (c) 1987 */
 	DRIVER( ar_rdwr )	/* (c) 1988 */
 	DRIVER( ar_sdwr )	/* (c) 1988 */
-	DRIVER( ar_sdwr2 )	/* (c) 1988 */
 	DRIVER( ar_socc )	/* (c) 1989 */
 	DRIVER( ar_spot )	/* (c) 1990 */
 	DRIVER( ar_sprg )	/* (c) 1987 */
@@ -8381,7 +7445,6 @@ Other Sun games
 	DRIVER( lsrquiz2 )	/* (c) 1995 */
 	DRIVER( mgprem11 )	/* (c) 1995 */
 	DRIVER( lasstixx )	/* (c) 1995 */
-	DRIVER( mgnumber )	/* (c) 1995 */
 
 	/* American Laser Games */
 	DRIVER( alg_bios )
@@ -8395,7 +7458,7 @@ Other Sun games
 	DRIVER( spacepir ) 	/* (c) 1992 */
 	DRIVER( gallgall ) 	/* (c) 1992 */
 	DRIVER( crimepat ) 	/* (c) 1993 */
-	DRIVER( crimep211 )	/* (c) 1993 */
+	DRIVER( crime211 ) 	/* (c) 1993 */
 	DRIVER( crimep2 ) 	/* (c) 1993 */
 	DRIVER( lastbh ) 	/* (c) 1994 */
 	DRIVER( fastdraw ) 	/* (c) 1995 */
@@ -8406,10 +7469,6 @@ Other Sun games
 	DRIVER( crysbios )
 	DRIVER( crysking )	/* 2001 Brezzasoft. Crystal of the kings */
 	DRIVER( evosocc )	/* 2001 Evoga. Evolution Soccer */
-	DRIVER( topbladv )	/* 2002 Sonokong. Top Blade V */
-	DRIVER( officeye )
-
-	DRIVER( psattack )	/* 2004 Uniana */
 
 	/* Bell Fruit Cobra Hardware */
 	DRIVER( inquiztr )	/* 1989 BFM */
@@ -8464,26 +7523,11 @@ Other Sun games
 	DRIVER( skattva )	/* (c) 1995 */
 	DRIVER( fashiong )	/* (c) 1997 */
 
-	/* Other games on adp hardware */
-	DRIVER( funlddlx )	/* (c) 1999 */
-
 	/* JPM Give us a Break hardware */
 	DRIVER( guab )		/* (c) 1986 */
-	DRIVER( guab3a )	/* (c) 1986 */
-	DRIVER( guab4 )		/* (c) 1986 */
-	DRIVER( guab6 )		/* (c) 1986 */
-	DRIVER( guab6a )	/* (c) 1986 */
-	DRIVER( guab7 )		/* (c) 1986 */
-	DRIVER( guab21 )	/* (c) 1986 */
-	DRIVER( guab43 )	/* (c) 1986 */
-	DRIVER( crisscrs )	/* (c) 1986 */
+	DRIVER( guab3 )		/* (c) 1986 */
 	DRIVER( tenup )		/* (c) 1988 */
 	DRIVER( tenup3 )	/* (c) 1988 */
-
-	/* JPM System 5 + video expansion 2 Games */
-	DRIVER( monopoly )	/* (c) 1994 */
-	DRIVER( monoplcl )	/* (c) 1995 */
-	DRIVER( monopldx )	/* (c) 1995 */
 
 	/* JPM Impact Games */
 	DRIVER( cluedo )	/* (c) 1995 */
@@ -8492,7 +7536,6 @@ Other Sun games
 	DRIVER( trivialp )	/* (c) 1996 */
 	DRIVER( scrabble )	/* (c) 1997 */
 	DRIVER( hngmnjpm )	/* (c) 1998 */
-	DRIVER( coronatn )	/* (c) 1999 */
 
 	/* Other Games */
 	DRIVER( astinvad )	/* (c) 1980 Stern */
@@ -8500,7 +7543,7 @@ Other Sun games
 	DRIVER( kamikaze )	/* Leijac Corporation */
 	DRIVER( spcking2 )	/* (c) 1979 Konami */
 	DRIVER( spaceint )	/* [1980] Shoei */
-	DRIVER( spaceintj )	/* [1980] Shoei */
+	DRIVER( spaceinj )	/* [1980] Shoei */
 	DRIVER( spacefb )	/* (c) [1980?] Nintendo */
 	DRIVER( spacefbg )	/* 834-0031 (c) 1980 Gremlin */
 	DRIVER( spacefbb )	/* bootleg */
@@ -8515,9 +7558,9 @@ Other Sun games
 	DRIVER( exterm )	/* (c) 1989 Premier Technology - a Gottlieb game */
 	DRIVER( kingofb )	/* (c) 1985 Woodplace Inc. */
 	DRIVER( ringking )	/* (c) 1985 Data East USA */
-	DRIVER( ringking2 )	/* (c) 1985 Data East USA */
-	DRIVER( ringking3 )	/* (c) 1985 Data East USA */
-	DRIVER( ringkingw )	/* (c) 1985 Woodplace Inc. */
+	DRIVER( ringkin2 )	/* (c) 1985 Data East USA */
+	DRIVER( ringkin3 )	/* (c) 1985 Data East USA */
+	DRIVER( ringkinw )	/* (c) 1985 Woodplace Inc. */
 	DRIVER( ambush )	/* (c) 1983 Nippon Amuse Co-Ltd */
 	DRIVER( ambusht )	/* (c) 1983 Tecfri */
 	DRIVER( ambushv )	/* (c) 1983 Volt Elec co-ltd */
@@ -8538,6 +7581,7 @@ Other Sun games
 	DRIVER( aztarac )	/* (c) 1983 Centuri (vector game) */
 	DRIVER( mole )		/* (c) 1982 Yachiyo Electronics, Ltd. */
 	DRIVER( thehand )	/* (c) 1981 T.I.C. */
+	DRIVER( gotya )		/* (c) 1981 Game-A-Tron */
 	DRIVER( mrjong )	/* (c) 1983 Kiwako */
 	DRIVER( crazyblk )	/* (c) 1983 Kiwako + ECI license */
 	DRIVER( blkbustr )	/* (c) 1983 Kiwako + ECI license */
@@ -8545,46 +7589,43 @@ Other Sun games
 	DRIVER( amspdwy )	/* no copyright notice, but (c) 1987 Enerdyne Technologies, Inc. */
 	DRIVER( amspdwya )	/* no copyright notice, but (c) 1987 Enerdyne Technologies, Inc. */
 	DRIVER( othldrby )	/* (c) 1995 Sunwise */
-	DRIVER( quizpun2 )	/* (c) 1989 Space Computer System of Korea */
 	DRIVER( mosaic )	/* (c) 1990 Space */
 	DRIVER( mosaica )	/* (c) 1990 Space + Fuuki license */
 	DRIVER( gfire2 )	/* (c) 1992 Topis Corp */
 	DRIVER( sprcros2 )	/* (c) 1986 GM Shoji */
-	DRIVER( sprcros2a )	/* (c) 1986 GM Shoji */
+	DRIVER( sprcrs2a )	/* (c) 1986 GM Shoji */
 	DRIVER( gcpinbal )	/* (c) 1994 Excellent System */
 	DRIVER( vmetal )	/* (c) 1995 Excellent System? */
 	DRIVER( vmetaln )	/* (c) 1995 Excellent System? */
 	DRIVER( aquarium )	/* (c) 1996 Excellent System */
 	DRIVER( policetr )	/* (c) 1996 P&P Marketing */
-	DRIVER( policetr11 )/* (c) 1996 P&P Marketing */
-	DRIVER( policetr10 )/* (c) 1996 P&P Marketing */
-	DRIVER( policetr13a )/* (c) 1996 P&P Marketing */
-	DRIVER( policetr13b )/* (c) 1996 P&P Marketing */
+	DRIVER( polict11 )	/* (c) 1996 P&P Marketing */
+	DRIVER( polict10 )	/* (c) 1996 P&P Marketing */
+	DRIVER( plctr13b )	/* (c) 1996 P&P Marketing */
 	DRIVER( sshooter )	/* (c) 1998 P&P Marketing */
-	DRIVER( sshooter12 )/* (c) 1998 P&P Marketing */
-	DRIVER( sshooter11 )/* (c) 1998 P&P Marketing */
+	DRIVER( sshoot12 )	/* (c) 1998 P&P Marketing */
+	DRIVER( sshoot11 )	/* (c) 1998 P&P Marketing */
 	DRIVER( pass )		/* (c) 1992 Oksan */
 	DRIVER( news )		/* "Virus"??? ((c) 1993 Poby in ROM VIRUS.4) */
 	DRIVER( newsa )	 	/* "Jeansole / Poby */
 	DRIVER( taxidrvr )	/* [1984 Graphic Techno] */
 	DRIVER( xyonix )	/* [1989 Philko] */
 	DRIVER( gt507uk )	/* (c) 1986 Grayhound Electronics */
+	DRIVER( gt103 )		/* (c) 1986 Grayhound Electronics */
 	DRIVER( gt5 )		/* (c) 1984 Grayhound Electronics */
-	DRIVER( gtsers8 )	/* (c) 1984 Greyhound Electronics */
-	DRIVER( gtsers9 )	/* (c) 1984 Greyhound Electronics */
-	DRIVER( gtsers10 )	/* (c) 1984 Greyhound Electronics */
-	DRIVER( gtsers11 )	/* (c) 1984 Greyhound Electronics */
+	DRIVER( gt103a )	/* (c) 1984 Greyhound Electronics */
 	DRIVER( gt103a1 )	/* (c) 1984 Greyhound Electronics */
 	DRIVER( gt103a2 )	/* (c) 1984 Greyhound Electronics */
 	DRIVER( gt103a3 )	/* (c) 1984 Greyhound Electronics */
-	DRIVER( gt103aa )	/* (c) 1984 Greyhound Electronics */
+	DRIVER( gt103a4 )	/* (c) 1984 Greyhound Electronics */
 	DRIVER( gt103asx )	/* (c) 1984 Greyhound Electronics */
+	DRIVER( gt103aa )	/* (c) 1984 Greyhound Electronics */
+	DRIVER( gt103ab )	/* (c) 1984 Greyhound Electronics */
 	DRIVER( reelfun )	/* (c) 1986 Grayhound Electronics */
 	DRIVER( findout )	/* (c) 1987 [Elettronolo] */
 	DRIVER( quiz )		/* (c) 1986 Italian bootleg */
 	DRIVER( quiz211 )	/* (c) 1986 Italian bootleg */
 	DRIVER( jokpoker )	/* (c) 1982 Greyhound Electronics */
-	DRIVER( jokpokera )	/* (c) 1982 Greyhound Electronics */
 	DRIVER( superbwl )	/* (c) 1982 Greyhound Electronics */
 	DRIVER( amuse )		/* (c) 1982 Greyhound Electronics */
 	DRIVER( gs4002 )	/* (c) 1982 G.E.I. */
@@ -8603,7 +7644,7 @@ Other Sun games
 	DRIVER( sextriv1 )	/* (c) 1985 Kinky Kit and Game Co. */
 	DRIVER( sextriv2 )	/* (c) 1985 Kinky Kit and Game Co. */
 	DRIVER( dribling )	/* (c) 1983 Model Racing */
-	DRIVER( driblingo )	/* (c) 1983 Olympia */
+	DRIVER( driblino )	/* (c) 1983 Olympia */
 	DRIVER( ace )		/* [1976 Allied Leisure] */
 	DRIVER( clayshoo )	/* [1979 Allied Leisure] */
 	DRIVER( pirates )	/* (c) 1994 NIX */
@@ -8612,9 +7653,9 @@ Other Sun games
 	DRIVER( histryma )	/* bootleg of Fighter's History */
 	DRIVER( bbprot )	/* unfinished prototype */
 	DRIVER( flower )	/* (c) 1986 Komax */
-	DRIVER( flowers )	/* (c) 1986 Sega/Alpha */
-	DRIVER( beaminv )	/* (c) 1979 Tekunon Kougyou (Arcade TV Game List - P.95, Left, 9 from top) */
-	DRIVER( beaminva )	/* (c) 1979 Tekunon Kougyou (Arcade TV Game List - P.95, Left, 9 from top) */
+	DRIVER( flowerbl )	/* bootleg but (c) 1986 Sega/Alpha */
+	DRIVER( beaminv )	/* Tekunon Kougyou */
+	DRIVER( beaminva )	/* Tekunon Kougyou */
 	DRIVER( mcatadv )	/* (c) 1993 Wintechno */
 	DRIVER( mcatadvj )	/* (c) 1993 Wintechno */
 	DRIVER( catt )		/* (c) 1993 Wintechno */
@@ -8630,32 +7671,25 @@ Other Sun games
 	DRIVER( gotcha )	/* (c) 1997 Dongsung + "presented by Para" */
 	DRIVER( ppchamp )	/* (c) 1997 Dongsung + "presented by Para" */
 	DRIVER( amerdart )	/* (c) 1989 Ameri Corporation */
-	DRIVER( amerdart2 )	/* (c) 1989 Ameri Corporation */
+	DRIVER( amerdar2 )	/* (c) 1989 Ameri Corporation */
 	DRIVER( coolpool )	/* (c) 1992 Catalina Games */
 	DRIVER( 9ballsht )	/* (c) 1993 E-Scape EnterMedia + "marketed by Bundra Games" */
-	DRIVER( 9ballsht2 )	/* (c) 1993 E-Scape EnterMedia + "marketed by Bundra Games" */
-	DRIVER( 9ballsht3 )	/* (c) 1993 E-Scape EnterMedia + "marketed by Bundra Games" */
-	DRIVER( 9ballshtc )	/* (c) 1993 E-Scape EnterMedia + "marketed by Bundra Games" */
+	DRIVER( 9ballsh2 )	/* (c) 1993 E-Scape EnterMedia + "marketed by Bundra Games" */
+	DRIVER( 9ballsh3 )	/* (c) 1993 E-Scape EnterMedia + "marketed by Bundra Games" */
 	DRIVER( gumbo )		/* (c) 1994 Min Corp. */
-	DRIVER( mspuzzleg )	/* (c) 1994 Min Corp. */
 	DRIVER( mspuzzle )	/* (c) 1994 Min Corp. */
-	DRIVER( mspuzzlen )	/* (c) 1994 Min Corp. */
+	DRIVER( mspuzzln )	/* (c) 1994 Min Corp. */
 	DRIVER( msbingo )	/* (C) 1994 Min Corp. */
 	DRIVER( dblpoint )	/* (c) 1995 Min Corp. */
-	DRIVER( dblpointd )	/* (c) 1995 Dong Bang Electron */
-	DRIVER( statusbj )	/* (c) 1981 Status Games */
-	DRIVER( tripdraw )	/* (c) 1981 Status Games */
-	DRIVER( funcsino )	/* (c) 1981 Status Games */
+	DRIVER( dblpoind )	/* (c) 1995 Dong Bang Electron */
 	DRIVER( hangman )	/* (c) 1984 Status Games */
 	DRIVER( trivquiz )	/* (c) 1984 Status Games */
 	DRIVER( statriv2 )	/* (c) 1984 Status Games */
-	DRIVER( statriv2v )	/* (c) 1984 Status Games */
 	DRIVER( statriv4 )	/* (c) 1985 Status Games */
 	DRIVER( sextriv )	/* (c) 1985 Status Games */
 	DRIVER( quaquiz2 )	/* (c) 1985 Status Games */
 	DRIVER( supertr2 )	/* (c) 1986 Status Games */
 	DRIVER( supertr3 )	/* (c) 1986 Status Games */
-	DRIVER( cstripxi )	/* (c) 1981 Status Games */
 	DRIVER( tickee )	/* (c) 1994 Raster Elite */
 	DRIVER( ghoshunt )	/* (c) 1995? Hanaho Games */
 	DRIVER( tutstomb )	/* (c) 199?? Island Design */
@@ -8675,17 +7709,16 @@ Other Sun games
 	DRIVER( skyarmy )	/* (c) 1982 Shoei */
 	DRIVER( lethalj )	/* (c) 1996 The Game Room */
 	DRIVER( eggventr )	/* (c) 1997 The Game Room */
-	DRIVER( eggventr8 )	/* (c) 1997 The Game Room */
-	DRIVER( eggventr7 )	/* (c) 1997 The Game Room */
-	DRIVER( eggventra )	/* (c) 1997 The Game Room (Allied Leisure license) */
-	DRIVER( eggventrd )	/* (c) 1997 The Game Room */
-	DRIVER( calchase )	/* (c) 1999 The Game Room */
+	DRIVER( eggvent7 )	/* (c) 1997 The Game Room */
+	DRIVER( eggvntdx )	/* (c) 1997 The Game Room */
 	DRIVER( ripribit )	/* (c) 1997 LAI Games */
 	DRIVER( cfarm )		/* (c) 1999 LAI Games */
 	DRIVER( cclownz )	/* (c) 1999 LAI Games */
 	DRIVER( rotaryf )
+	DRIVER( sbugger )	/* (c) 1981 Game-A-Tron */
+	DRIVER( sbuggera )	/* (c) 1981 Game-A-Tron */
 	DRIVER( portrait )	/* (c) 1983 Olympia */
-	DRIVER( portraita )	/* (c) 1983 Olympia */
+	DRIVER( portrata )	/* (c) 1983 Olympia */
 	DRIVER( enigma2 )	/* (c) 1981 Game Plan (Zilec Electronics license) */
 	DRIVER( enigma2a )	/* (c) 1984 Zilec Electronics (bootleg?) */
 	DRIVER( ltcasino )	/* (c) 1982 Digital Controls Inc */
@@ -8696,13 +7729,10 @@ Other Sun games
 	DRIVER( luplup29 )	/* (c) 1999 Omega System */
 	DRIVER( puzlbang )	/* (c) 1999 Omega System */
 	DRIVER( suplup )	/* (c) 1999 Omega System */
-	DRIVER( jmpbreak )	/* (c) 1999 F2 System */
 	DRIVER( vamphalf )	/* (c) 1999 DanBi & F2 System */
-	DRIVER( vamphalfk )	/* (c) 1999 DanBi & F2 System */
 	DRIVER( dquizgo2 )	/* (c) 2000 Semicom */
 	DRIVER( misncrft )	/* (c) 2000 Sun */
 	DRIVER( hidnctch )	/* (c) 1998 Eolith */
-	DRIVER( ironfort )	/* (c) 1998 Eolith */
 	DRIVER( puzzlekg )	/* (c) 1998 Eolith */
 	DRIVER( hidctch2 )	/* (c) 1999 Eolith */
 	DRIVER( nhidctch )	/* (c) 1999 Eolith */
@@ -8719,15 +7749,14 @@ Other Sun games
 	DRIVER( kdynastg )	/* (c) 1999 EZ Graphics */
 	DRIVER( fmaniac3 )	/* (c) 2002 Saero Entertainment */
 	DRIVER( promutrv )	/* (c) 1985 Enerdyne Technologies Inc */
-	DRIVER( promutrva )	/* (c) 1985 Enerdyne Technologies Inc */
-	DRIVER( promutrvb )	/* (c) 1985 Enerdyne Technologies Inc */
-	DRIVER( promutrvc )	/* (c) 1985 Enerdyne Technologies Inc */
+	DRIVER( promutra )	/* (c) 1985 Enerdyne Technologies Inc */
+	DRIVER( promutrb )	/* (c) 1985 Enerdyne Technologies Inc */
+	DRIVER( promutrc )	/* (c) 1985 Enerdyne Technologies Inc */
 	DRIVER( strvmstr )	/* (c) 1986 Enerdyne Technologies Inc */
 	DRIVER( dorachan )	/* (c) 1980 Craul Denshi */
 	DRIVER( ladyfrog )	/* (c) 1990 Mondial Games */
 	DRIVER( rabbit )	/* (c) 1997 Electronic Arts */
 	DRIVER( tmmjprd )	/* (c) 1997 Media / Sonnet */
-	DRIVER( tmpdoki )	/* (c) 1998 Media Syouji */
 	DRIVER( malzak )	/* (c) 1980? Kitronix */
 	DRIVER( malzak2 )	/* (c) 1980? Kitronix */
 	DRIVER( supertnk )	/* (c) 1981 VIDEO GAMES GmbH, W.-GERMANY */
@@ -8735,26 +7764,17 @@ Other Sun games
 	DRIVER( heuksun )	/* (c) 1998 Oksan / F2 System */
 	DRIVER( bestri )	/* (c) F2 System */
 	DRIVER( funybubl )	/* (c) 1999 In Chang Electronic Co */
-	DRIVER( funybublc )	/* (c) 1999 Comad Industries */
+	DRIVER( funybubc )	/* (c) 1999 Comad Industries */
 	DRIVER( dcheese )	/* (c) 1993 HAR */
 	DRIVER( lottof2 )	/* (c) 1993 HAR */
-	DRIVER( fredmem )	/* (c) 1994 Coastal Amusements */
-	DRIVER( fredmemus )	/* (c) 1994 Coastal Amusements */
-	DRIVER( fredmemuk )	/* (c) 1994 Coastal Amusements */
-	DRIVER( fredmemj )	/* (c) 1994 Coastal Amusements */
-	DRIVER( fredmemc )	/* (c) 1994 Coastal Amusements */
-	DRIVER( fredmesp )	/* (c) 1994 Coastal Amusements */
-	DRIVER( cecmatch )	/* (c) 1993 Coastal Amusements */
-	DRIVER( f15se )		/* (c) 1991 Microprose Games Inc. */
-	DRIVER( f15se21 )	/* (c) 1991 Microprose Games Inc. */
-	DRIVER( botss )		/* (c) 1992 Microprose Games Inc. */
-	DRIVER( stankatk )	/* (c) 1992 Microprose Games Inc. */
+	DRIVER( fredmem )	/* (c) 1993 HAR */
+	DRIVER( f15se )		/* (c) 1991 Microprose */
+	DRIVER( f15se21 )	/* (c) 1991 Microprose */
+	DRIVER( botss )		/* (c) 1992 Microprose */
+	DRIVER( stankatk )	/* (c) 1992 Microprose */
 	DRIVER( dynadice )	/* ? */
 	DRIVER( ssingles )	/* Yachiyo? */
 	DRIVER( tcl )		/* (c) 1995 Uniwang */
-	DRIVER( othello )	/* (c) 1984 Success */
-	DRIVER( sothello )	/* (c) 1986 Success / Fujiwara */
-	DRIVER( quake )		/* (c) 19?? Lazer-Tron / iD Software  */
 
 	/* Multi Amenity Cassette System */
 	DRIVER( macsbios )
@@ -8772,99 +7792,69 @@ Other Sun games
 	DRIVER( pbchmp95 )	/* (c) 1995 Veltmeijer Automaten */
 	DRIVER( cardline )	/* (c) 199? Veltmeijer */
 	DRIVER( bmcbowl )	/* (c) 1994 BMC */
-	DRIVER( koftball )	/* (c) 1995 BMC */
-	DRIVER( mpoker )	/* (c) 1983 Merit */
 	DRIVER( pitboss )	/* (c) 1983 Merit */
-	DRIVER( pitbossa )	/* (c) 1983 Merit */
-	DRIVER( pitbossb )	/* (c) 1983 Merit */
-	DRIVER( pitbossc )	/* (c) 1983 Merit */
 	DRIVER( casino5 )	/* (c) 1983 Merit */
 	DRIVER( trvwzh )	/* (c) 1985 Merit */
 	DRIVER( trvwzha )	/* (c) 1985 Merit */
-	DRIVER( trvwzhb )	/* (c) 1985 Merit */
 	DRIVER( trvwzv )	/* (c) 1985 Merit */
 	DRIVER( trvwzva )	/* (c) 1985 Merit */
 	DRIVER( trvwz2 )	/* (c) 1985 Merit */
-	DRIVER( trvwz2a )	/* (c) 1985 Merit */
 	DRIVER( trvwz3h )	/* (c) 1985 Merit */
-	DRIVER( trvwz3ha )	/* (c) 1985 Merit */
 	DRIVER( trvwz3v )	/* (c) 1985 Merit */
 	DRIVER( trvwz4 )	/* (c) 1985 Merit */
-	DRIVER( trvwz4a )	/* (c) 1985 Merit */
 	DRIVER( tictac )	/* (c) 1985 Merit */
 	DRIVER( phrcraze )	/* (c) 1986 Merit */
-	DRIVER( phrcrazea )	/* (c) 1986 Merit */
-	DRIVER( phrcrazes )	/* (c) 1986 Merit */
+	DRIVER( phrcrazs )	/* (c) 1986 Merit */
 	DRIVER( bigappg )	/* (c) 1986 Merit */
 	DRIVER( dodge )		/* (c) 1986 Merit */
 	DRIVER( couple )	/* (c) 1988 Merit */
 	DRIVER( couplep )	/* (c) 1988 Merit */
 	DRIVER( couplei )	/* (c) 1988 Merit */
 	DRIVER( pitboss2 )	/* (c) 1988 Merit */
-	DRIVER( spitboss )	/* (c) 1988 Merit */
-	DRIVER( pitbosss )	/* (c) 1990 Merit */
+	DRIVER( spitboss )	/* (c) 198? Merit */
 	DRIVER( pitbossm )	/* (c) 1994 Merit */
-	DRIVER( pitbossma )	/* (c) 1994 Merit */
-	DRIVER( pbst30 )	/* (c) 1994 Merit */
-	DRIVER( pbst30b )	/* (c) 1993 Merit */
-	DRIVER( megat3 )	/* (c) 1996 Merit */
-	DRIVER( megat3a )	/* (c) 1996 Merit */
-	DRIVER( megat3ca )	/* (c) 1996 Merit */
-	DRIVER( megat3nj )	/* (c) 1995 Merit */
+	DRIVER( megat3 )	/* (c) 1995 Merit */
 	DRIVER( megat3te )	/* (c) 1996 Merit */
 	DRIVER( megat4 )	/* (c) 1996 Merit */
 	DRIVER( megat4a )	/* (c) 1996 Merit */
-	DRIVER( megat4sn )	/* (c) 1996 Merit */
 	DRIVER( megat4te )	/* (c) 1996 Merit */
-	DRIVER( megat4st )	/* (c) 1996 Merit */
 	DRIVER( megat5 )	/* (c) 1997 Merit */
-	DRIVER( megat5a )	/* (c) 1997 Merit */
-	DRIVER( megat5nj )	/* (c) 1997 Merit */
 	DRIVER( megat6 )	/* (c) 1998 Merit */
-	DRIVER( suprgolf )	/* (c) 1989 Nasco */
+	DRIVER( suprgolf )	/* (c) 19?? Nasco */
 	DRIVER( hotblock )	/* (c) 1993 Nics? / Nix? */
 	DRIVER( pntnpuzl )	/* Century? */
 	DRIVER( trucocl )	/* (c) 1991 Miky SRL */
 	DRIVER( ertictac )	/* (c) 1992 Sisteme */
-	DRIVER( poizone )	/* (c) 1990 Sisteme */
+	DRIVER( poizone )   /* (c) 1990 Sisteme */
 	DRIVER( ssfindo )	/* (c) 1999 Icarus */
 	DRIVER( ppcar )		/* (c) 1999 Icarus */
 	DRIVER( imolagp )	/* (c) 1981 Leante Games */
-	DRIVER( dambustr )	/* (c) 1981 South West Research */
-	DRIVER( dambustra )	/* (c) 1981 South West Research */
-	DRIVER( dambustruk )/* (c) 1981 South West Research */
+	DRIVER( dambust )	/* (c) 19?? GAT */
+	DRIVER( dambustr )	/* (c) 19?? GAT */
 	DRIVER( gunpey )	/* (c) 2000 Banpresto */
 	DRIVER( spaceg )	/* (c) 19?? */
 	DRIVER( wldarrow )	/* (c) 1982 */
 	DRIVER( mdrawpkr )	/* (c) 19?? */
 	DRIVER( laserbas )	/* (c) 1981 Amstar/HOEI */
-	DRIVER( laserbasa )	/* (c) 1981 Amstar/HOEI */
-	DRIVER( futflash )	/* (c) 1981 HOEI (Arcade TV Game List - P.96, Right, 18 from top) */
-	DRIVER( turbosub )	/* (c) 1985 Entertainment Sciences */
-	DRIVER( turbosb7 )	/* (c) 1985 Entertainment Sciences */
-	DRIVER( turbosb6 )	/* (c) 1985 Entertainment Sciences */
+	DRIVER( laserbsa )	/* (c) 1981 Amstar/HOEI */
+	DRIVER( futflash )	/* (c) 19?? HOEI */
+	DRIVER( turbosub )	/* (c) 1986 Entertainment Sciences */
 	DRIVER( pipeline )	/* (c) 1990 Daehyun Electronics */
 	DRIVER( ttchamp )
 	DRIVER( ttchampa )
 	DRIVER( dreamwld )	/* (c) 2000 SemiCom */
 	DRIVER( cybertnk )	/* (c) 1990 Coreland */
-	DRIVER( cubeqst )	/* (c) 1983 Simutrek Inc. */
 	DRIVER( pkscram )	/* (c) 1993 Cosmo Electronics Corporation */
-
-	/* Impera */
-	DRIVER( magicard )	/* (c) 199? */
-	DRIVER( magicarda )	/* (c) 199? */
-	DRIVER( magicardb )	/* (c) 199? */
 
 	/* Funworld */
 	DRIVER( jollycrd )	/* (c) 1985 TAB-Austria */
+	DRIVER( jolycdae )	/* (c) 1985 TAB-Austria */
 	DRIVER( jolyc3x3 )	/* (c) 1985 TAB-Austria */
 	DRIVER( jolyc980 )	/* (c) 2000 Spale-Soft */
 	DRIVER( jolycdev )	/* (c) 1998 TAB/Evona */
 	DRIVER( jolyccra )	/* (c) 1985 TAB-Austria */
 	DRIVER( jolyccrb )	/* (c) 1993 Soft Design */
 	DRIVER( jolycdit )	/* 199? bootleg */
-	DRIVER( jolycdib )	/* 1990 bootleg */
 	DRIVER( sjcd2kx3 )	/* (c) 1985 M.P.*/
 	DRIVER( jolycdab )	/* (c) 1986 Inter Games */
 	DRIVER( bigdeal )	/* (c) 1986 Funworld */
@@ -8875,21 +7865,16 @@ Other Sun games
 	DRIVER( elephfmb )	/* (c) 1996 C.M.C. */
 	DRIVER( pool10 )	/* (c) 1996 C.M.C. */
 	DRIVER( pool10b )	/* (c) 1996 C.M.C. */
-	DRIVER( pool10c )	/* (c) 1996 C.M.C. */
-	DRIVER( pool10d )	/* (c) 1997 C.M.C. */
 	DRIVER( tortufam )	/* (c) 1997 C.M.C. */
 	DRIVER( potgame )	/* (c) 1996 C.M.C. */
-	DRIVER( bottle10 )	/* (c) 1996 C.M.C. */
-	DRIVER( bottl10b )	/* (c) 1996 C.M.C. */
 	DRIVER( royalcrd )	/* (c) 1991 TAB-Austria */
 	DRIVER( royalcdb )	/* (c) 1991 TAB-Austria */
 	DRIVER( royalcdc )	/* (c) 1991 Evona Electronic */
-	DRIVER( royalcdp )	/* (c) 1993 Digital Dreams */
 	DRIVER( lluck3x3 )	/* (c) 1991 TAB-Austria */
 	DRIVER( lluck4x1 )	/* (c) 1991 TAB-Austria */
-	DRIVER( magicrd2 )	/* (c) 1996 Impera */
-	DRIVER( magicd2a )	/* (c) 1996 Impera */
-	DRIVER( magicd2b )	/* (c) 1996 Impera */
+	DRIVER( magiccrd )	/* (c) 1996 Impera */
+	DRIVER( magiccda )	/* (c) 1996 Impera */
+	DRIVER( magiccdb )	/* (c) 1996 Impera */
 	DRIVER( vegasslw )	/* (c) 1993 Funworld */
 	DRIVER( vegasfst )	/* (c) 1993 Soft Design */
 	DRIVER( vegasfte )	/* (c) 1993 Soft Design */
@@ -8899,60 +7884,43 @@ Other Sun games
 	DRIVER( mongolnw )	/* 199? bootleg */
 	DRIVER( soccernw )	/* 199? bootleg */
 	DRIVER( saloon )	/* 199? unknown */
-	DRIVER( photoply )
 
 	/* Sandii' */
 	DRIVER( snookr10 )	/* (c) 1998 Sandii' */
 	DRIVER( apple10 )	/* (c) 1998 Sandii' */
 	DRIVER( tenballs )	/* 1997 unknown */
 
-	/* Game-A-Tron */
-	DRIVER( gotya )		/* (c) 1981 Game-A-Tron */
-	DRIVER( sbugger )	/* (c) 1981 Game-A-Tron */
-	DRIVER( sbuggera )	/* (c) 1981 Game-A-Tron */
-	DRIVER( poker41 )	/* (c) 1983 Game-A-Tron */
-	DRIVER( pulltabs )	/* (c) 1983 Game-A-Tron */
-
 	DRIVER( vroulet )	/* (c) 1989 World Game */
 	DRIVER( rcasino )	/* (c) 1984 Dyna Electronics */
+	DRIVER( cmv801 )	/* (c) 198? Corsica */
+	DRIVER( cm2v841 )	/* (c) 198? Dyna Electronics */
+	DRIVER( cm2841a )	/* (c) 198? Dyna Electronics */
 	DRIVER( ampoker2 )	/* (c) 1990 Novomatic */
 	DRIVER( ampkr2b1 )	/* 1990 bootleg */
 	DRIVER( ampkr2b2 )	/* 1990 bootleg */
 	DRIVER( ampkr2b3 )	/* 1994 bootleg */
-	DRIVER( ampkr2b4 )	/* 1994 bootleg */
-	DRIVER( ampkr228 )	/* 1990 bootleg */
 	DRIVER( pkrdewin )	/* 1990 bootleg */
 	DRIVER( ampkr95 )	/* 1995 bootleg */
-	DRIVER( videomat )	/* 1990 bootleg */
-	DRIVER( rabbitpk )	/* 1990 bootleg */
 	DRIVER( sigmapkr )	/* (c) 1995 Sigma */
 	DRIVER( sigma2k )	/* (c) 2000 Sigma */
+	DRIVER( lucky8 )	/* (c) 1989 Falcon */
 	DRIVER( sidewndr )	/* (c) 1981? ACE */
 	DRIVER( spellbnd )	/* (c) 1981? ACE */
 	DRIVER( starspnr )	/* (c) 1982? ACE */
-	DRIVER( acefruit )	/* (c) 1982? ACE */
 	DRIVER( attckufo )	/* (c) 1980 Ryoto Electric Co. */
 	DRIVER( fortecar )
 	DRIVER( jackpool )	/* (c) 1997 Electronic Projects */
+	DRIVER( suprpool )	/* (c) 1997 Nazionale Elettronica Giochi S.A.S. */
 	DRIVER( murogem )	/* ??? */
 	DRIVER( murogema )	/* ??? */
-	DRIVER( murogmbl )	/* ??? */
 	DRIVER( lasvegas )	/* hack */
 	DRIVER( quizmstr )	/* (c) 1985 Coinmaster */
 	DRIVER( trailblz )	/* (c) 1987 Coinmaster */
 	DRIVER( supnudg2 )	/* (c) 1989 Coinmaster */
-	DRIVER( pokeroul ) 	/* (c) 1990 Coinmaster */
 	DRIVER( egghunt )	/* (c) 1995 Invi Image */
 	DRIVER( magic10 )	/* (c) 1995 A.W.P. Games */
 	DRIVER( magic10a )	/* (c) 1995 A.W.P. Games */
-	DRIVER( magic10b )	/* (c) 1995 A.W.P. Games */
 	DRIVER( magic102 )	/* (c) 1997 ABM Games */
-	DRIVER( suprpool )	/* (c) 1997 ABM Games */
-	DRIVER( hotslot )	/* (c) 1996 ABM Electronics */
-	DRIVER( mcolors )	/* 1999 unknown */
-	DRIVER( sgsafari )	/* (c) 1996 New Impeuropex Corp. */
-	DRIVER( galaxi )	/* (c) 2000 BRL S.R.L. Bologna */
-	DRIVER( magjoker )	/* (c) 2000 BRL S.R.L. Bologna */
 	DRIVER( dwarfd )	/* (c) 198? Electro-Sports */
 	DRIVER( trvquest )	/* (c) 1984 Sunn / Techstar */
 	DRIVER( wheelfir )	/* (c) 199? TCH */
@@ -8964,19 +7932,8 @@ Other Sun games
 	DRIVER( rbmk )		/* (c) 1995 GMS */
 	DRIVER( go2000 )	/* (c) 2000 SA */
 	DRIVER( mirax )		/* (c) 1985 Current Technologies */
-	DRIVER( miraxa )	/* (c) 1985 Current Technologies */
-
-	DRIVER( victor5 )	/* (c) 1990 Subsino */
-	DRIVER( victor21 )	/* (c) 1990 Subsino */
-	DRIVER( crsbingo )	/* (c) 1991 Subsino */
-	DRIVER( sharkpy )	/* (c) 1993 Subsino */
-	DRIVER( sharkpya )	/* (c) 1993 Subsino */
-	DRIVER( smoto20 )	/* (c) 1996 Subsino */
-	DRIVER( smoto16 )	/* (c) 1996 Subsino */
-	DRIVER( saklove )	/* (c) 1998 Subsino */
-	DRIVER( bishjan )	/* (c) 1999 Subsino */
 	DRIVER( lastfght )	/* (c) 2000 Subsino */
-
+	DRIVER( bishjan )	/* (c) 1999 Subsino */
 	DRIVER( sliver )	/* (c) 1996 Hollow Corp */
 	DRIVER( intrscti )	/* ???? */
 	DRIVER( pasha2 )	/* (c) 1998 Dong Sung */
@@ -8984,9 +7941,8 @@ Other Sun games
 	DRIVER( rcorsair )	/* (c) 1984 Nakasawa */
 	DRIVER( pzlestar )	/* (c) 199? Sang Ho Soft */
 	DRIVER( sexyboom )	/* (c) 1992 Sang Ho Soft */
-	DRIVER( sfkick )	/* (c) 1988 Haesung/HJ Corp */
-	DRIVER( sfkicka )	/* (c) 198? Haesung */
-	DRIVER( spinkick )	/* (c) 1988 Haesung/Seojin */
+	DRIVER( sfkick )	/* (c) 199? HEC */
+	DRIVER( spinkick )	/* (c) 199? HEC */
 	DRIVER( 7mezzo )	/* (c) 198? Unknown */
 	DRIVER( magicfly )	/* (c) 198? P&A GAMES */
 	DRIVER( dynabomb )	/* (c) 2000 Limenko */
@@ -8995,63 +7951,19 @@ Other Sun games
 	DRIVER( sb2003a )	/* (c) 2003 Limenko */
 	DRIVER( spotty )	/* (c) 2001 Prince Co. */
 	DRIVER( carrera )	/* (c) 19?? BS Electronics */
-
-	/* Golden Poker / Potten's Poker / Witch Card hardware */
 	DRIVER( pmpoker )	/* (c) 1981 PlayMan */
 	DRIVER( goldnpkr )	/* (c) 1981 Bonanza */
-	DRIVER( goldnpkb )	/* (c) 1981 Bonanza */
+ 	DRIVER( goldnpkb )	/* (c) 1981 Bonanza */
+ 	DRIVER( goldnpkc )	/* Bootleg */
+	DRIVER( jokerpkr )	/* Bootleg in Coinmaster hardware */
 	DRIVER( pottnpkr )	/* Bootleg */
-	DRIVER( potnpkra )	/* Bootleg in Coinmaster H/W */
-	DRIVER( potnpkrb )	/* Bootleg */
-	DRIVER( potnpkrc )	/* Bootleg */
-	DRIVER( potnpkrd )	/* Bootleg */
-	DRIVER( potnpkre )	/* Bootleg */
-	DRIVER( goodluck )	/* Unknown */
-	DRIVER( royale )	/* Unknown */
-	DRIVER( royalea )	/* Unknown */
-	DRIVER( witchcrd )	/* 1991, Video Klein */
-	DRIVER( witchcda )	/* 1991, Unknown */
-	DRIVER( witchcdb )	/* 1991, Unknown */
-	DRIVER( witchcdc )	/* 1991, Unknown */
-	DRIVER( witchcdd )	/* 1991, Unknown */
-	DRIVER( witchcde )	/* 1994, Unknown */
-	DRIVER( witchcdf )	/* (c) 1991 PlayMan */
-	DRIVER( sloco93 )	/* 1993, Unknown */
-	DRIVER( sloco93a )	/* 1993, Unknown */
-	DRIVER( maverik )	/* 198?, Unknown */
-	DRIVER( brasil89 )	/* 1989, Unknown */
-	DRIVER( poker91 )	/* 1991, Unknown */
-	DRIVER( bsuerte )	/* 1990, Unknown */
-	DRIVER( bsuertea )	/* 1991, Unknown */
-	DRIVER( bsuerteb )	/* 1991, Unknown */
-	DRIVER( bsuertec )	/* 1991, Unknown */
-	DRIVER( bsuerted )	/* 1991, Unknown */
-	DRIVER( bsuertee )	/* 1991, Unknown */
-	DRIVER( bsuertef )	/* 1991, Unknown */
-	DRIVER( bsuerteg )	/* 1991, Unknown */
-	DRIVER( bsuerteh )	/* 1991, Unknown */
-	DRIVER( bsuertei )	/* 1991, Unknown */
-	DRIVER( bsuertej )	/* 1991, Unknown */
-	DRIVER( bsuertek )	/* 1991, Unknown */
-	DRIVER( bsuertel )	/* 1991, Unknown */
-	DRIVER( bsuertem )	/* 1991, Unknown */
-	DRIVER( bsuerten )	/* 1991, Unknown */
-	DRIVER( bsuerteo )	/* 1991, Unknown */
-	DRIVER( bsuertep )	/* 1991, Unknown */
-	DRIVER( bsuerteq )	/* 1991, Unknown */
-	DRIVER( bsuerter )	/* 1991, Unknown */
-	DRIVER( bsuertes )	/* 1991, Unknown */
-	DRIVER( bsuertet )	/* 1991, Unknown */
-	DRIVER( bsuerteu )	/* 1991, Unknown */
+	DRIVER( pottnpkb )	/* Bootleg */
 
 	/* Cal Omega */
-	DRIVER( comg074 )	/* (c) 1981 Cal Omega Inc. */
 	DRIVER( comg076 )	/* (c) 1981 Cal Omega Inc. */
 	DRIVER( comg079 )	/* (c) 1981 Cal Omega Inc. */
-	DRIVER( comg080 )	/* (c) 1981 Cal Omega Inc. */
 	DRIVER( comg094 )	/* (c) 1981 Cal Omega Inc. */
 	DRIVER( comg107 )	/* (c) 1982 Cal Omega Inc. */
-	DRIVER( comg123 )	/* (c) 1982 Cal Omega Inc. */
 	DRIVER( comg125 )	/* (c) 1982 Cal Omega Inc. */
 	DRIVER( comg127 )	/* (c) 1982 Cal Omega Inc. */
 	DRIVER( comg128 )	/* (c) 1982 Cal Omega Inc. */
@@ -9068,11 +7980,9 @@ Other Sun games
 	DRIVER( comg183 )	/* (c) 1983 Cal Omega Inc. */
 	DRIVER( comg185 )	/* (c) 1983 Cal Omega Inc. */
 	DRIVER( comg186 )	/* (c) 1983 Cal Omega Inc. */
-	DRIVER( comg187 )	/* (c) 1983 Cal Omega Inc. */
 	DRIVER( comg204 )	/* (c) 1984 Cal Omega Inc. */
 	DRIVER( comg208 )	/* (c) 1984 Cal Omega Inc. */
 	DRIVER( comg227 )	/* (c) 1984 Cal Omega Inc. */
-	DRIVER( comg230 )	/* (c) 1984 Cal Omega Inc. */
 	DRIVER( comg236 )	/* (c) 1984 Cal Omega Inc. */
 	DRIVER( comg239 )	/* (c) 1985 Cal Omega / Casino Electronics Inc. */
 	DRIVER( comg246 )	/* (c) 1985 Cal Omega Inc. */
@@ -9092,29 +8002,23 @@ Other Sun games
 	DRIVER( destryea )	/* (c) 1981 Cidelsa */
 	DRIVER( draco )		/* (c) 1981 Cidelsa */
 	DRIVER( rockduck )	/* (c) 1983 Datel SAS */
-	DRIVER( tetriskr )	/* (c) 1988? bootleg */
-	DRIVER( trvhang )	/* (c) 1984 SMS MFG CORP */
-	DRIVER( trvhanga )	/* (c) 1984 SMS MFG CORP */
-	DRIVER( sureshot )	/* (c) 1985 SMS MFG CORP */
+	DRIVER( tetriunk )
+	DRIVER( smstrv )	/* (c) 1984 SMS MFG CORP */
 	DRIVER( skylncr )	/* (c) 1995 Bordun International */
-	DRIVER( butrfly )	/* (c) 1995 Bordun International */
-	DRIVER( madzoo )	/* (c) 1995 Bordun International */
-	DRIVER( leader )	/* Bootleg? */
 	DRIVER( livequiz )	/* (c) 1999 Andamiro */
-	DRIVER( cowrace )	/* (c) 20?? hack */
+	DRIVER( cowrace )	/* (c) 19?? unknown */
+	DRIVER( mjsiyoub )	/* (c) 1986 Visco */
 	DRIVER( discoboy )	/* (c) 1993 Soft Art Co. */
+	DRIVER( steaser )
 	DRIVER( pangofun )	/* (c) 1995 InfoCube */
 	DRIVER( 2mindril )	/* (c) 1993 Taito */
 	DRIVER( koikoi )	/* (c) 1983 Kiwako */
 	DRIVER( good )		/* (c) 1983 Kiwako */
-	DRIVER( filetto )	/* (c) 1990 Novamatic */
+	DRIVER( filetto )
 	DRIVER( quizo )		/* (c) 1985 Seoul Coin Corp. */
-	DRIVER( quizoa )	/* (c) 1985 Seoul Coin Corp. */
 	DRIVER( gstream )	/* (c) 2002, Oriental Soft Japan */
 	DRIVER( miniboy7 )	/* (c) 1983, Bonanza Enterprises */
 	DRIVER( 39in1 )		/* MAME based bootleg */
-	DRIVER( 48in1 )		/* MAME based bootleg */
-	DRIVER( 48in1a )    	/* MAME based bootleg */
 	DRIVER( kingpin )	/* (c) 1983 American Communications Laboratories Inc. */
 	DRIVER( kingpinm )	/* (c) 1983 American Communications Laboratories Inc. */
 	DRIVER( thayers )	/* (c) 1983 RDI Video Systems */
@@ -9125,7 +8029,6 @@ Other Sun games
 	DRIVER( eshb )		/* (c) 1984 Funai / Gakken */
 	DRIVER( comebaby )	/* (c) 2000 ExPotato */
 	DRIVER( peset038 )	/* (c) 1987 IGT - International Gaming Technology */
-	DRIVER( pepp0043 )	/* (c) 1987 IGT - International Gaming Technology */
 	DRIVER( pepp0065 )	/* (c) 1987 IGT - International Gaming Technology */
 	DRIVER( pepp0158 )	/* (c) 1987 IGT - International Gaming Technology */
 	DRIVER( pepp0188 )	/* (c) 1987 IGT - International Gaming Technology */
@@ -9134,666 +8037,23 @@ Other Sun games
 	DRIVER( pepp0516 )	/* (c) 1987 IGT - International Gaming Technology */
 	DRIVER( pebe0014 )	/* (c) 1994 IGT - International Gaming Technology */
 	DRIVER( peke1012 )	/* (c) 1994 IGT - International Gaming Technology */
-	DRIVER( peps0014 )	/* (c) 1996 IGT - International Gaming Technology */
-	DRIVER( peps0022 )	/* (c) 1996 IGT - International Gaming Technology */
-	DRIVER( peps0043 )	/* (c) 1996 IGT - International Gaming Technology */
-	DRIVER( peps0045 )	/* (c) 1996 IGT - International Gaming Technology */
-	DRIVER( peps0308 )	/* (c) 1996 IGT - International Gaming Technology */
 	DRIVER( peps0615 )	/* (c) 1996 IGT - International Gaming Technology */
 	DRIVER( peps0716 )	/* (c) 1996 IGT - International Gaming Technology */
-	DRIVER( pex2069p )	/* (c) 1995 IGT - International Gaming Technology */
 	DRIVER( pexp0019 )	/* (c) 1995 IGT - International Gaming Technology */
-	DRIVER( pexp0112 )	/* (c) 1995 IGT - International Gaming Technology */
 	DRIVER( pexs0006 )	/* (c) 1997 IGT - International Gaming Technology */
 	DRIVER( pexmp006 )	/* (c) 1997 IGT - International Gaming Technology */
-	DRIVER( pexmp017 )	/* (c) 1997 IGT - International Gaming Technology */
-	DRIVER( pexmp024 )	/* (c) 1997 IGT - International Gaming Technology */
 	DRIVER( mirage )	/* (c) 1994 Mitchell */
 	DRIVER( dominob )	/* (c) 1990 Wonwoo Systems */
 	DRIVER( jongkyo )	/* (c) 1985 Kiwako */
+	DRIVER( gtipoker )	/* (c) 1983 GTI Inc */
 	DRIVER( gamecstl )	/* MAME based bootleg */
-	DRIVER( gamecst2 )	/* MAME based bootleg, version 2.613 */
-	DRIVER( drw80pkr )	/* (c) 1983 IGT */
-	DRIVER( blazlaz )	/* (c) 1989 Hudson Soft */
-	DRIVER( ggconnie )	/* (c) ???? Capcom */
-	DRIVER( paranoia )	/* (c) 1990 Naxat Soft */
-	DRIVER( vcombat )	/* (c) 1993 VR8 Inc. */
-	DRIVER( shadfgtr )	/* (c) 1993 DUTECH Inc. */
-	DRIVER( skimaxx )	/* (c) 1996 Kyle Hodgetts/ICE */
-	DRIVER( blackt96 )	/* (c) 1996 D.G.R.M. of Korea */
-	DRIVER( magictg )	/* (c) 199? Acclaim */
-	DRIVER( magictga )	/* (c) 199? Acclaim */
-	DRIVER( re900 )		/* (c) 1993 Entretenimientos GEMINIS */
-	DRIVER( bs94 )		/* (c) 1994 Entretenimientos GEMINIS */
-	DRIVER( jokrwild )	/* (c) 1988 Sigma */
-	DRIVER( pesadelo )	/* (c) 1989 Forte II Games */
-	DRIVER( spool99 )	/* (c) 1998 Electronic Projects */
-	DRIVER( spool99a )	/* (c) 1998 Electronic Projects */
-	DRIVER( 4roses )	/* (c) 1999 Unknown */
-	DRIVER( 4rosesa )	/* (c) 1999 Unknown */
-	DRIVER( big10 )		/* (c) 198? Unknown */
-	DRIVER( bingor1 )	/* (c) 2002 Unknown */
-	DRIVER( bingor2 )	/* (c) 2002 Unknown */
-	DRIVER( bingor3 )	/* (c) 2002 Unknown */
-	DRIVER( bingor4 )	/* (c) 2002 Unknown */
-	DRIVER( bingor5 )	/* (c) 2002 Unknown */
-
-	/* InterFlip / Recreativos Franco */
-	DRIVER( videopkr )	/* (c) 1984 InterFlip */
-	DRIVER( blckjack )	/* (c) 1984 InterFlip */
-	DRIVER( videodad )	/* (c) 1987 InterFlip */
-	DRIVER( videocba )	/* (c) 1987 InterFlip */
-	DRIVER( babypkr )	/* (c) 1987 Recreativos Franco */
-	DRIVER( babydad )	/* (c) 1987 Recreativos Franco */
-
-	/* H8/3048 italian gambling games */
-	DRIVER( laperla )	/* (c) 2002 Nazionale Elettronica */
-	DRIVER( laperlag )	/* (c) 2001 Nazionale Elettronica */
-	DRIVER( capunc )	/* (c) 2000 Nazionale Elettronica */
-	DRIVER( capcor )	/* (c) 2001 Nazionale Elettronica */
-	DRIVER( euro2k2 )	/* (c) 2001 Nazionale Elettronica */
-	DRIVER( euro2k2a )	/* (c) 2001 Nazionale Elettronica */
-	DRIVER( euro2k2s )	/* (c) 2002 Nazionale Elettronica */
-	DRIVER( mnumber )	/* (c) 200? M.M. - B.R.L. */
-
-	/* H8/3337 italian gambling games */
-	DRIVER( ntcash )	/* (c) 1999 unknown */
-	DRIVER( wizard )	/* (c) 1999 A.A. */
-	DRIVER( trstar2k )	/* (c) 1999 A.M. */
-	DRIVER( laser2k1 )	/* (c) 2001 unknown */
-	DRIVER( mdrink )	/* (c) 2001 unknown */
-	DRIVER( te0144 )	/* (c) 2001 unknown */
-	DRIVER( cmagica )	/* (c) 200? unknown */
-	DRIVER( millsun )	/* (c) 200? unknown */
-	DRIVER( sspac2k1 )	/* (c) 200? unknown */
-	DRIVER( elvis )		/* (c) 200? unknown */
-	DRIVER( sstar )		/* (c) 200? unknown */
-	DRIVER( pirati )	/* (c) 2001 Cin */
-
-	/* Intel 8086-based italian gambling games */
-	DRIVER( newmcard )	/* (c) 19?? unknown */
-	DRIVER( brasil )	/* (c) 2000 unknown */
-	DRIVER( fashion )	/* (c) 2000 unknown */
-	DRIVER( ciclone )   /* (c) 2000 unknown */
-
-	/* V30-based italian gambling games */
- 	DRIVER( tour4000 )	/* (c) 2000 High Video */
- 	DRIVER( cfever40 )	/* (c) 2000 High Video */
- 	DRIVER( cfever50 )	/* (c) 2000 High Video */
- 	DRIVER( tour4010 )	/* (c) 2000 High Video */
- 	DRIVER( cfever51 )	/* (c) 2000 High Video */
- 	DRIVER( cfever61 )	/* (c) 2000 High Video */
- 	DRIVER( cfever1k )	/* (c) 2000 High Video */
- 	DRIVER( girotutt )	/* (c) 2000 High Video */
-
-	/* M68k-based gambling games */
-	DRIVER( steaser )	/* (c) 1993 unknown */
-	DRIVER( ilpag )		/* (c) 199? unknown */
-
-	/* Sure games */
-	DRIVER( mil4000 )	/* (c) 2000 Sure Milano */
-	DRIVER( mil4000a )	/* (c) 2000 Sure Milano */
-	DRIVER( mil4000b )	/* (c) 2000 Sure Milano */
-	DRIVER( mil4000c )	/* (c) 2000 Sure Milano */
-
-	/* Mitsubishi/Renesas M16/62A italian gambling games */
-	DRIVER( ejollyx5 )	/* (c) 200? Solar Games */
-	DRIVER( grandprx )	/* (c) 200? 4fun */
-	DRIVER( supjolly )	/* (c) 200? unknown */
+	DRIVER( drw80pkr )
+	DRIVER( blazlaz )
+	DRIVER( paranoia )
+	DRIVER( vcombat )   /* (c) 1993 VR8 Inc. */
+	DRIVER( shadfgtr )  /* (c) 1989 Sega? */
 
 	/* Astro Corp. */
-	DRIVER( showhand )	/* (c) 1999? Astro Corp. */
-	DRIVER( showhanc )	/* (c) 1999? Astro Corp. */
-
-	/* Dyna */
-	DRIVER( cb2001 )	/* (c) 2001 Dyna Electronics */
-	DRIVER( scherrym )	/* (c) 2001? Dyna Electronics */
-
-	DRIVER( ncb3 )		/* (c) 199? Dyna Electronics */
-	DRIVER( cb3a )		/* (c) 199? Dyna Electronics */
-	DRIVER( cb3 )		/* (c) 199? Dyna Electronics */
-	DRIVER( cb3b )		/* (c) 199? Dyna Electronics */
-	DRIVER( cmv801 )	/* (c) 198? Corsica */
-	DRIVER( cmv4 )		/* (c) 1992 Dyna Electronics */
-	DRIVER( cmv4a )		/* (c) 1992 Dyna Electronics */
-	DRIVER( cmaster )	/* (c) 1991 Dyna Electronics */
-	DRIVER( cmasterb )	/* (c) 1991 Dyna Electronics */
-	DRIVER( cmasterc )	/* (c) 1991 Dyna Electronics */
-	DRIVER( cmast91 )	/* (c) 1991 Dyna Electronics */
-
-	/* STG? */
-	DRIVER( queen )
-
-	/* Aristocrat */
-	DRIVER( 86lions )	/* (c) 1985? */
-	DRIVER( caswin )	/* (c) 1985 */
-
-	/* Aristocrat Mk4 hardware */
-	DRIVER( 3bagflnz )	/* (c) 1994 */
-	DRIVER( blkrhino )	/* (c) 1996 */
-	DRIVER( coralr2 )	/* (c) 2002 */
-	DRIVER( eforest )	/* (c) 1994 */
-	DRIVER( eforesta )	/* (c) 1995 */
-	DRIVER( eforestb )	/* (c) 1996 */
-	DRIVER( goldenc )	/* (c) 1996 */
-	DRIVER( kgbird )	/* (c) 1996 */
-	DRIVER( kgbirda )	/* (c) 1996 */
-	DRIVER( phantomp )	/* (c) 1998 */
-	DRIVER( swtht2nz )	/* (c) 1998 */
-	DRIVER( topgear )	/* (c) 1996 */
-
-	/* Aristocrat Mk5 hardware */
-	DRIVER( swthrt2v )	/* (c) 1995 */
-	DRIVER( enchfrst )	/* (c) 1995 */
-	DRIVER( dolphntr )	/* (c) 1996 */
-	DRIVER( dolphtra )	/* (c) 1996 */
-	DRIVER( dmdtouch )	/* (c) 1997 */
-	DRIVER( goldprmd )	/* (c) 1997 */
-	DRIVER( qotn )		/* (c) 1997 */
-	DRIVER( adonis )	/* (c) 1998 */
-	DRIVER( reelrock )	/* (c) 1998 */
-	DRIVER( indiandr )	/* (c) 1998 */
-	DRIVER( margmgc )	/* (c) 2000 */
-
-	/* Eagle */
-	DRIVER( janshi )
-
-	/* Wing */
-	DRIVER( slotcarn )	/* (c) 1985 Wing Co. Ltd */
-	DRIVER( lucky74 )	/* (c) 1988 Wing Co. Ltd */
-	DRIVER( lucky74a )	/* (c) 1988 Wing Co. Ltd */
-	DRIVER( lucky8 )	/* (c) 1989 Wing Co. Ltd */
-	DRIVER( lucky8a )	/* (c) 1989 Wing Co. Ltd */
-	DRIVER( luckgrln )	/* (c) 1991 Wing Co. Ltd */
-
-	DRIVER( skill98 )	/* (c) 1998 Amcoe */
-	DRIVER( match98 )	/* (c) 1998 Amcoe */
-	DRIVER( schery97 )	/* (c) 1998 Amcoe */
-	DRIVER( schery97a )	/* (c) 1998 Amcoe */
-	DRIVER( roypok96 )	/* (c) 1996 Amcoe */
-	DRIVER( roypok96a )	/* (c) 1996 Amcoe */
-	DRIVER( roypok96b )	/* (c) 1996 Amcoe */
-	DRIVER( pokonl97 )	/* (c) 1997 Amcoe */
-	DRIVER( nc96 )		/* (c) 1996 Amcoe */
-	DRIVER( nc96a )		/* (c) 1996 Amcoe */
-	DRIVER( nc96b )		/* (c) 1996 Amcoe */
-	DRIVER( nc96c )		/* (c) 1996 Amcoe */
-	DRIVER( nc96txt )	/* (c) 2000 Amcoe */
-	DRIVER( nfb96 )		/* (c) 1996 Amcoe */
-	DRIVER( nfb96a )	/* (c) 1996 Amcoe */
-	DRIVER( nfb96b )	/* (c) 1996 Amcoe */
-	DRIVER( nfb96c )	/* (c) 1996 Amcoe */
-	DRIVER( nfb96txt )	/* (c) 2000 Amcoe */
-	DRIVER( nfb96se )	/* bootleg */
-	DRIVER( nfb96sea )	/* bootleg */
-	DRIVER( nfb96seb )	/* bootleg */
-	DRIVER( carb2002 )	/* bootleg */
-	DRIVER( carb2003 )	/* bootleg */
-	DRIVER( nfm )		/* bootleg */
-	DRIVER( unkch1 )	/* bootleg */
-	DRIVER( unkch2 )	/* bootleg */
-	DRIVER( unkch3 )	/* bootleg */
-	DRIVER( unkch4 )	/* bootleg */
-
-	DRIVER( ns8lines )	/* unknown */
-	DRIVER( ladylinr )	/* (c) 198? TAB Austria */
-	DRIVER( kkojnoli )	/* 198? south korean hack */
-	DRIVER( wcat3 )
-	DRIVER( mtonic )	/* 198? (c) Tonic */
-
-	DRIVER( sfbonus )	/* (c) 2003 Amcoe - Skill Fruit Bonus */
-	DRIVER( sfbonusd1 )	/* (c) 2003 Amcoe */
-	DRIVER( sfbonusv1 )	/* (c) 2003 Amcoe */
-	DRIVER( sfbonuso )	/* (c) 2003 Amcoe */
-	DRIVER( sfbonuso2 )	/* (c) 2003 Amcoe */
-	DRIVER( parrot3 )	/* (c) 2003 Amcoe - Parrot Poker III */
-	DRIVER( parrot3b1 )	/* (c) 2004 Amcoe */
-	DRIVER( parrot3d1 )	/* (c) 2004 Amcoe */
-	DRIVER( parrot3v1 )	/* (c) 2004 Amcoe */
-	DRIVER( parrot3o )	/* (c) 2004 Amcoe */
-	DRIVER( hldspin1 )	/* (c) 2000 Amcoe - Hold & Spin I */
-	DRIVER( hldspin1dt )/* (c) 2000 Amcoe */
-	DRIVER( hldspin1vt )/* (c) 2000 Amcoe */
-	DRIVER( hldspin1o )	/* (c) 2000 Amcoe */
-	DRIVER( hldspin2 )	/* (c) 2000 Amcoe - Hold & Spin II */
-	DRIVER( hldspin2d1 )/* (c) 2000 Amcoe */
-	DRIVER( hldspin2v1 )/* (c) 2000 Amcoe */
-	DRIVER( hldspin2o )	/* (c) 2000 Amcoe */
-	DRIVER( fcnudge )	/* (c) 2003 Amcoe - Fruit Carnival Nudge */
-	DRIVER( fcnudgeo )	/* (c) 2003 Amcoe */
-	DRIVER( fcnudgeo2 )	/* (c) 2003 Amcoe */
-	DRIVER( fcnudgeo3 )	/* (c) 2003 Amcoe */
-	DRIVER( pickwin )	/* (c) 2001 Amcoe - Pick 'n Win */
-	DRIVER( pickwinb1 )	/* (c) 2001 Amcoe */
-	DRIVER( pickwind1 )	/* (c) 2001 Amcoe */
-	DRIVER( pickwinv1 )	/* (c) 2001 Amcoe */
-	DRIVER( pickwinbt )	/* (c) 2001 Amcoe */
-	DRIVER( pickwindt )	/* (c) 2001 Amcoe */
-	DRIVER( pickwinvt )	/* (c) 2001 Amcoe */
-	DRIVER( pickwino )	/* (c) 2001 Amcoe */
-	DRIVER( pickwino2 )	/* (c) 2001 Amcoe */
-	DRIVER( tighook )	/* (c) 2004 Amcoe - Tiger Hook */
-	DRIVER( tighookc1 )	/* (c) 2004 Amcoe */
-	DRIVER( tighookd1 )	/* (c) 2004 Amcoe */
-	DRIVER( tighookv1 )	/* (c) 2004 Amcoe */
-	DRIVER( tighookc2 )	/* (c) 2004 Amcoe */
-	DRIVER( tighookd2 )	/* (c) 2004 Amcoe */
-	DRIVER( tighookv2 )	/* (c) 2004 Amcoe */
-	DRIVER( tighooko )	/* (c) 2004 Amcoe */
-	DRIVER( tighooko2 )	/* (c) 2004 Amcoe */
-	DRIVER( robadv )	/* (c) 2004 Amcoe - Robin's Adventure */
-	DRIVER( robadvc1 )	/* (c) 2004 Amcoe */
-	DRIVER( robadvd1 )	/* (c) 2004 Amcoe */
-	DRIVER( robadvv1 )	/* (c) 2004 Amcoe */
-	DRIVER( robadvo )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2 )	/* (c) 2004 Amcoe - Robin's Adventure 2 */
-	DRIVER( robadv2c1 )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2d1 )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2v1 )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2c2 )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2d2 )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2v2 )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2c3 )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2d3 )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2v3 )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2o )	/* (c) 2004 Amcoe */
-	DRIVER( robadv2o2 )	/* (c) 2004 Amcoe */
-	DRIVER( pirpok2 )	/* (c) 2003 Amcoe - Pirate Poker II */
-	DRIVER( pirpok2b1 )	/* (c) 2003 Amcoe */
-	DRIVER( pirpok2d1 )	/* (c) 2003 Amcoe */
-	DRIVER( pirpok2v1 )	/* (c) 2003 Amcoe */
-	DRIVER( pirpok2o )	/* (c) 2003 Amcoe */
-	DRIVER( anibonus )	/* (c) 2003 Amcoe - Animal Bonus */
-	DRIVER( anibonusv1 )/* (c) 2003 Amcoe */
-	DRIVER( anibonusv2 )/* (c) 2003 Amcoe */
-	DRIVER( anibonusb1 )/* (c) 2003 Amcoe */
-	DRIVER( anibonusd1 )/* (c) 2003 Amcoe */
-	DRIVER( anibonusb2 )/* (c) 2003 Amcoe */
-	DRIVER( anibonusd2 )/* (c) 2003 Amcoe */
-	DRIVER( anibonuso )	/* (c) 2003 Amcoe */
-	DRIVER( anibonuso2 )/* (c) 2003 Amcoe */
-	DRIVER( anibonuso3 )/* (c) 2003 Amcoe */
-	DRIVER( anibonusxo )/* (c) 2003 Amcoe */
-	DRIVER( anibonusxo2 )/* (c) 2003 Amcoe */
-	DRIVER( anibonusxo3 )/* (c) 2003 Amcoe */
-	DRIVER( abnudge )	/* (c) 2003 Amcoe - Animal Bonus Nudge */
-	DRIVER( abnudgeb )	/* (c) 2003 Amcoe */
-	DRIVER( abnudged )	/* (c) 2003 Amcoe */
-	DRIVER( abnudgeo )	/* (c) 2003 Amcoe */
-	DRIVER( dblchal )	/* (c) 2003 Amcoe - Double Challenge */
-	DRIVER( dblchalc1 )	/* (c) 2003 Amcoe */
-	DRIVER( dblchald1 )	/* (c) 2003 Amcoe */
-	DRIVER( dblchalv1 )	/* (c) 2003 Amcoe */
-	DRIVER( dblchalo )	/* (c) 2003 Amcoe */
-	DRIVER( anithunt )	/* (c) 2003 Amcoe - Animal Treasure Hunt */
-	DRIVER( anithuntd1 )/* (c) 2003 Amcoe */
-	DRIVER( anithuntv1 )/* (c) 2003 Amcoe */
-	DRIVER( anithunto )	/* (c) 2003 Amcoe */
-	DRIVER( anithunto2 )/* (c) 2003 Amcoe */
-	DRIVER( sfruitb )	/* (c) 2002 Amcoe - Super Fruit Bonus */
-	DRIVER( sfruitbb1 )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbd1 )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbv1 )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbb2 )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbd2 )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbv2 )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbo )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbo2 )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbh )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbbh )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbdh )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitbvh )	/* (c) 2002 Amcoe */
-	DRIVER( sfruitboh )	/* (c) 2002 Amcoe */
-	DRIVER( fb2gen )	/* (c) 2004 Amcoe - Fruit Bonus 2nd Generation */
-	DRIVER( fb2genc1 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2gend1 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2genv1 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2genc2 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2gend2 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2genv2 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2geno )	/* (c) 2004 Amcoe */
-	DRIVER( fb2geno2 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2nd )		/* (c) 2004 Amcoe - Fruit Bonus 2nd Edition */
-	DRIVER( fb2ndd1 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2ndv1 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2ndc2 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2ndd2 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2ndv2 )	/* (c) 2004 Amcoe */
-	DRIVER( fb2ndo )	/* (c) 2004 Amcoe */
-	DRIVER( fb4 )		/* (c) 2004 Amcoe - Fruit Bonus 2004 */
-	DRIVER( fb4c1 )		/* (c) 2004 Amcoe */
-	DRIVER( fb4d1 )		/* (c) 2004 Amcoe */
-	DRIVER( fb4v1 )		/* (c) 2004 Amcoe */
-	DRIVER( fb4exp )	/* (c) 2004 Amcoe */
-	DRIVER( fb4b2 )		/* (c) 2004 Amcoe */
-	DRIVER( fb4c2 )		/* (c) 2004 Amcoe */
-	DRIVER( fb4d2 )		/* (c) 2004 Amcoe */
-	DRIVER( fb4v2 )		/* (c) 2004 Amcoe */
-	DRIVER( fb4o )		/* (c) 2004 Amcoe */
-	DRIVER( fb4o2 )		/* (c) 2004 Amcoe */
-	DRIVER( fb5 )		/* (c) 2005 Amcoe - Fruit Bonus 2005 */
-	DRIVER( fb5c )		/* (c) 2005 Amcoe */
-	DRIVER( fb5d )		/* (c) 2005 Amcoe */
-	DRIVER( fb5v )		/* (c) 2005 Amcoe */
-	DRIVER( fb6 )		/* (c) 200? Amcoe - Fruit Bonus '06 - 10th anniversary */
-	DRIVER( fb6v )		/* (c) 200? Amcoe */
-	DRIVER( fb6d1 )		/* (c) 200? Amcoe */
-	DRIVER( fb6s1 )		/* (c) 200? Amcoe */
-	DRIVER( fb6v1 )		/* (c) 200? Amcoe */
-	DRIVER( fb6d2 )		/* (c) 200? Amcoe */
-	DRIVER( fb6s2 )		/* (c) 200? Amcoe */
-	DRIVER( fb6v2 )		/* (c) 200? Amcoe */
-	DRIVER( fb6se )		/* (c) 200? Amcoe - Fruit Bonus 2006 Special Edition */
-	DRIVER( fb6sev )	/* (c) 200? Amcoe */
-	DRIVER( fb6sed1 )	/* (c) 200? Amcoe */
-	DRIVER( fb6sev1 )	/* (c) 200? Amcoe */
-	DRIVER( fb6sed2 )	/* (c) 200? Amcoe */
-	DRIVER( fb6sev2 )	/* (c) 200? Amcoe */
-	DRIVER( version4 )	/* (c) 200? Amcoe - Version 4 ? */
-	DRIVER( bugfever )	/* (c) 200? Amcoe - Bug Fever */
-	DRIVER( bugfeverd )	/* (c) 200? Amcoe */
-	DRIVER( bugfeverv )	/* (c) 200? Amcoe */
-	DRIVER( bugfeverv2 )/* (c) 200? Amcoe */
-	DRIVER( dvisland )	/* (c) 200? Amcoe - Devil's Island */
-	DRIVER( funriver )	/* (c) 200? Amcoe - Fun River */
-	DRIVER( funriverv )	/* (c) 200? Amcoe */
-	DRIVER( amclink )	/* (c) 200? Amcoe - Amcoe Link Control Box? */
-
-	DRIVER( act2000 )	/* (c) 1999 Amcoe - Action 2000 */
-	DRIVER( act2000v1 )	/* (c) 1999 Amcoe */
-	DRIVER( act2000d1 )	/* (c) 1999 Amcoe */
-	DRIVER( act2000b1 )	/* (c) 1999 Amcoe */
-	DRIVER( act2000vx )	/* (c) 1999 Amcoe */
-	DRIVER( act2000dx )	/* (c) 1999 Amcoe */
-	DRIVER( act2000bx )	/* (c) 1999 Amcoe */
-	DRIVER( act2000o )	/* (c) 1999 Amcoe */
-	DRIVER( act2000o2 )	/* (c) 1999 Amcoe */
-	DRIVER( act2000o3 )	/* (c) 1999 Amcoe */
-	DRIVER( ch2000 )	/* (c) 2000 Amcoe - Fruit Bonus 2000 / New Cherry 2000 */
-	DRIVER( ch2000b1 )	/* (c) 2000 Amcoe */
-	DRIVER( ch2000c1 )	/* (c) 2000 Amcoe */
-	DRIVER( ch2000d1 )	/* (c) 2000 Amcoe */
-	DRIVER( ch2000v1 )	/* (c) 2000 Amcoe */
-	DRIVER( ch2000b2 )	/* (c) 2000 Amcoe */
-	DRIVER( ch2000c2 )	/* (c) 2000 Amcoe */
-	DRIVER( ch2000d2 )	/* (c) 2000 Amcoe */
-	DRIVER( ch2000v2 )	/* (c) 2000 Amcoe */
-	DRIVER( ch2000o )	/* (c) 2000 Amcoe */
-	DRIVER( ch2000o2 )	/* (c) 2000 Amcoe */
-	DRIVER( ch2000o3 )	/* (c) 2000 Amcoe */
-	DRIVER( pir2001 )	/* (c) 2001 Amcoe - Pirate 2001 */
-	DRIVER( pir2001b1 )	/* (c) 2001 Amcoe */
-	DRIVER( pir2001d1 )	/* (c) 2001 Amcoe */
-	DRIVER( pir2001v1 )	/* (c) 2001 Amcoe */
-	DRIVER( pir2001bx )	/* (c) 2001 Amcoe */
-	DRIVER( pir2001dx )	/* (c) 2001 Amcoe */
-	DRIVER( pir2001vx )	/* (c) 2001 Amcoe */
-	DRIVER( pir2001o )	/* (c) 2001 Amcoe */
-	DRIVER( pir2001o2 )	/* (c) 2001 Amcoe */
-	DRIVER( pir2001o3 )	/* (c) 2001 Amcoe */
-	DRIVER( pir2002 )	/* (c) 2001 Amcoe - Pirate 2002 */
-	DRIVER( pir2002b1 )	/* (c) 2001 Amcoe */
-	DRIVER( pir2002d1 )	/* (c) 2001 Amcoe */
-	DRIVER( pir2002v1 )	/* (c) 2001 Amcoe */
-	DRIVER( pir2002bx )	/* (c) 2001 Amcoe */
-	DRIVER( pir2002dx )	/* (c) 2001 Amcoe */
-	DRIVER( pir2002vx )	/* (c) 2001 Amcoe */
-	DRIVER( pir2002o )	/* (c) 2001 Amcoe */
-	DRIVER( pir2002o2 )	/* (c) 2001 Amcoe */
-	DRIVER( pir2002o3 )	/* (c) 2001 Amcoe */
-	DRIVER( classice )	/* (c) 2004 Amcoe - Classic Edition */
-	DRIVER( classicev )	/* (c) 2004 Amcoe */
-	DRIVER( classice1 )	/* (c) 2004 Amcoe */
-	DRIVER( classiced1 )/* (c) 2004 Amcoe */
-	DRIVER( classicev1 )/* (c) 2004 Amcoe */
-	DRIVER( classice2 )	/* (c) 2004 Amcoe */
-	DRIVER( classiced2 )/* (c) 2004 Amcoe */
-	DRIVER( classicev2 )/* (c) 2004 Amcoe */
-	DRIVER( seawld )	/* (c) 200? Amcoe - Sea World */
-	DRIVER( seawldd1 )	/* (c) 200? Amcoe */
-	DRIVER( moneymac )	/* (c) 200? Amcoe - Money Machine */
-	DRIVER( moneymacd1 )/* (c) 200? Amcoe */
-	DRIVER( moneymacv1 )/* (c) 200? Amcoe */
-	DRIVER( moneymacd2 )/* (c) 200? Amcoe */
-	DRIVER( moneymacv2 )/* (c) 200? Amcoe */
-	//DRIVER( atworld ) /* (c) 2007 Amcoe - Around The World (year listed on Amcoe web site) */
-	//DRIVER( atworldd1 )   /* (c) 2007 Amcoe (year listed on Amcoe web site) */
-
-
-	DRIVER( chsuper3 )	/* unknown */
-	DRIVER( chsuper2 )	/* unknown */
-	DRIVER( 3super8 )	/* unknown */
-	DRIVER( buster )	/* (c) 1987 Marian Electronics Ltd. */
-	DRIVER( spielbud )	/* (c) 1985 ADP */
-
-	/* Hi-Soft */
-	DRIVER( himesiki )	/* (c) 1989 Hi-Soft */
-
-	/* Draw Poker Hi-Lo based */
-	DRIVER( norautp )	/* (c) 1988? Noraut Ltd */
-	DRIVER( norautjp )	/* (c) 1988? Noraut Ltd */
-	DRIVER( norautrh )	/* (c) 1988? Noraut Ltd */
-	DRIVER( norautu )	/* (c) 1988? Noraut Ltd */
-	DRIVER( norautv3 )	/* (c) 1988? Noraut Ltd */
-	DRIVER( norautpn )	/* (c) 1990? unknown */
-	DRIVER( pma )		/* PMA */
-	DRIVER( dphl )		/* (c) M. Kramer Inc. 1983 */
-	DRIVER( dphla )		/* unknown */
-	DRIVER( gtipoker )	/* (c) 1983 GTI Inc */
-	DRIVER( dphljp )	/* unknown */
-	DRIVER( smshilo )	/* (c) 1983 SMS Manufacturing Corp. */
-	DRIVER( tpoker2 )	/* (c) 1993 Micro Manufacturing, Inc. */
-
-	/* Sanki Denshi Kogyo */
-	DRIVER( pachifev )	/* (c) 1983? */
-
-	/* New Image Technologies */
-	DRIVER( bonanza )	/* (c) 1993 */
-	DRIVER( bonanzar2 )	/* (c) 1993 */
-	DRIVER( streetg )	/* (c) 1993 */
-	DRIVER( streetgr3 )	/* (c) 1993 */
-	DRIVER( streetg2 )	/* (c) 1993 */
-	DRIVER( streetg2r5 )	/* (c) 1993 */
-
-	/* Coinmaster-Gaming VGA based */
-	DRIVER( colorama )	/* (c) 2001 Coinmaster-Gaming, Ltd. */
-	DRIVER( cmrltv75 )	/* (c) 2001 Coinmaster-Gaming, Ltd. */
-	DRIVER( cmkenosp )	/* (c) 2000 Coinmaster-Gaming, Ltd. */
-	DRIVER( cmkenospa )	/* (c) 2000 Coinmaster-Gaming, Ltd. */
-
-	/* Igrosoft */
-	/* Multifish */
-	//DRIVER( mfish )   /* (c) 2002 */
-	//DRIVER( mfish_2 ) /* (c) 2002 */
-	DRIVER( mfish_3 )	/* (c) 2002 */
-	DRIVER( mfish_3a )	/* (c) 2002 */
-	//DRIVER( mfish_4 ) /* (c) 2002 */
-	//DRIVER( mfish_5 ) /* (c) 2002 */
-	//DRIVER( mfish_6 ) /* (c) 2002 */
-	//DRIVER( mfish_7 ) /* (c) 2002 */
-	//DRIVER( mfish_8 ) /* (c) 2002 */
-	//DRIVER( mfish_9 ) /* (c) 2002 */
-	//DRIVER( mfish_10 )    /* (c) 2002 */
-	DRIVER( mfish_11 )	/* (c) 2002 */
-	DRIVER( mfish_12 )	/* (c) 2002 */
-	DRIVER( mfish_12a )	/* (c) 2002 */
-	//DRIVER( mfish_13 )    /* (c) 2002 */
-
-	/* Crazy Monkey */
-	//DRIVER( crzmon )  /* (c) 2003 */
-	//DRIVER( crzmon_2 )    /* (c) 2003 */
-	//DRIVER( crzmon_3 )    /* (c) 2003 */
-	//DRIVER( crzmon_4 )    /* (c) 2003 */
-	//DRIVER( crzmon_5 )    /* (c) 2003 */
-	//DRIVER( crzmon_6 )
-	DRIVER( crzmon_7 )	/* (c) 2003 */
-	DRIVER( crzmon_7a )	/* (c) 2003 */
-	DRIVER( crzmon_7b )	/* (c) 2003 */
-	DRIVER( crzmon_8 )	/* (c) 2003 */
-	DRIVER( crzmon_8a )	/* (c) 2003 */
-
-	/* Fruit Cocktail */
-	//DRIVER( fcockt )  /* (c) 2003 */
-	//DRIVER( fcockt_2 )    /* (c) 2003 */
-	//DRIVER( fcockt_3 )    /* (c) 2003 */
-	//DRIVER( fcockt_4 )    /* (c) 2003 */
-	//DRIVER( fcockt_5 )    /* (c) 2003 */
-	DRIVER( fcockt_6 )	/* (c) 2003 */
-	DRIVER( fcockt_6a )	/* (c) 2003 */
-	DRIVER( fcockt_6b )	/* (c) 2003 */
-	DRIVER( fcockt_7 )	/* (c) 2003 */
-	DRIVER( fcockt_7a )	/* (c) 2003 */
-	DRIVER( fcockt_8 )	/* (c) 2003 */
-
-	/* Lucky Haunter */
-	//DRIVER( lhaunt )  /* (c) 2003 */
-	//DRIVER( lhaunt_2 )    /* (c) 2003 */
-	//DRIVER( lhaunt_3 )    /* (c) 2003 */
-	DRIVER( lhaunt_4 )	/* (c) 2003 */
-	DRIVER( lhaunt_4a )	/* (c) 2003 */
-	DRIVER( lhaunt_5 )	/* (c) 2003 */
-	DRIVER( lhaunt_5a )	/* (c) 2003 */
-	DRIVER( lhaunt_6 )	/* (c) 2003 */
-	DRIVER( lhaunt_6a )	/* (c) 2003 */
-
-	/* Rollfruit */
-	//DRIVER( rollfr )  /* (c) 2003 */
-	DRIVER( rollfr_2 )	/* (c) 2003 */
-
-	/* Garage */
-	//DRIVER( garage )  /* (c) 2004 */
-	//DRIVER( garage_2 )    /* (c) 2004 */
-	//DRIVER( garage_3 )    /* (c) 2004 */
-	DRIVER( garage_4 )	/* (c) 2004 */
-	DRIVER( garage_4a )	/* (c) 2004 */
-	DRIVER( garage_4b )	/* (c) 2004 */
-	DRIVER( garage_5 )	/* (c) 2004 */
-	DRIVER( garage_5a )	/* (c) 2004 */
-
-	/* Rock Climber */
-	//DRIVER( rclimb )  /* (c) 2004 */
-	//DRIVER( rclimb_2 )    /* (c) 2004 */
-	DRIVER( rclimb_3 )	/* (c) 2004 */
-	DRIVER( rclimb_3a )	/* (c) 2004 */
-	DRIVER( rclimb_3b )	/* (c) 2004 */
-
-	/* Sweet Life */
-	DRIVER( sweetl )	/* (c) 2004 */
-	DRIVER( sweetla )	/* (c) 2004 */
-	DRIVER( sweetlb )	/* (c) 2004 */
-
-	/* Resident */
-	//DRIVER( resdnt )  /* (c) 2004 */
-	DRIVER( resdnt_2 )	/* (c) 2004 */
-	DRIVER( resdnt_2a )	/* (c) 2004 */
-
-	/* Island */
-	DRIVER( island )	/* (c) 2005 */
-	DRIVER( islanda )	/* (c) 2005 */
-
-	/* Pirate */
-	//DRIVER( pirate )  /* (c) 2005 */
-	DRIVER( pirate_2 )	/* (c) 2005 */
-	DRIVER( pirate_3 )	/* (c) 2005 */
-
-	/* Pirate 2 */
-	DRIVER( pirate2 )	/* (c) 2006 */
-	DRIVER( pirate2a )	/* (c) 2006 */
-	DRIVER( pirate2b )	/* (c) 2006 */
-	DRIVER( pirate2c )	/* (c) 2006 */
-	DRIVER( pirate2d )	/* (c) 2006 */
-	DRIVER( pirate2e )	/* (c) 2006 */
-
-	/* Island 2 */
-	DRIVER( island2 )	/* (c) 2006 */
-	DRIVER( island2a )	/* (c) 2006 */
-
-	/* Keks */
-	DRIVER( keks )		/* (c) 2006 */
-	DRIVER( keksa )		/* (c) 2006 */
-	DRIVER( keksb )		/* (c) 2006 */
-	DRIVER( keksc )		/* (c) 2006 */
-	DRIVER( keks_2 )	/* (c) 2006 */
-	DRIVER( keks_2a )	/* (c) 2006 */
-	DRIVER( keks_2b )	/* (c) 2006 */
-
-/* Drivers below are mechanical games, usually with no video display, requiring external artwork to function.
-       These are currently mostly 'fruit machine' style games, although this may later be extended to system logic
-       emulation for pinball machiens.
-
-       the m_ prefix is used to identify them as many have very generic names.
-
-    */
-
-	/* Scorpion 2 */
-	DRIVER( m_brkfst )
-
-	DRIVER( m_bdrwho )
-	DRIVER( m_bdrwh1 )
-	DRIVER( m_bdrwh2 )
-	DRIVER( m_bdrwh3 )
-	DRIVER( m_bdrwh4 )
-	DRIVER( m_bdrwh5 )
-	DRIVER( m_bdrwh6 )
-	DRIVER( m_bdrwh7 )
-	DRIVER( m_bdrwh8 )
-	DRIVER( m_bdrwh9 )
-	DRIVER( m_bdrw10 )
-	DRIVER( m_bdrw11 )
-	DRIVER( m_bdrw12 )
-	DRIVER( m_bdrw13 )
-	DRIVER( m_bdrw14 )
-	DRIVER( m_bdrw15 )
-	DRIVER( m_bdrw16 )
-	DRIVER( m_bdrw17 )
-
-	DRIVER( m_bfocus )
-	DRIVER( m_bcgslm )
-	DRIVER( m_luvjub )
-	DRIVER( m_cpeno1 )
-
-	/* System85 games */
-	DRIVER( m_supcrd )	/* (c) 198? BFM */
-
-	/* JPM Impact games */
-	DRIVER( m_tbirds )
-
-	/* Scorpion1 games */
-	DRIVER( m_lotsse )	/* (c) 198? BFM Dutch ROMS, prelim*/
-	DRIVER( m_roulet )	/* (c) 198? BFM Dutch ROMS, prelim*/
-	DRIVER( m_clattr )	/* (c) 1990 BFM,     Game Card 39-370-196*/
-	DRIVER( m_tppokr )	/* (c) 1996 BFM/ELAM,Game Card 95-750-899, uses Adder board for feature gfx*/
-
-	/* Maygay Machines Ltd. */
-	DRIVER( m_sptlgt )
-
-	DRIVER( screenpl )
-	DRIVER( screenp1 )
-	DRIVER( screenp2 )
-
-	/* MPU4 */
-	DRIVER( m_oldtmr )	/* Barcrest - highly prelim*/
-	DRIVER( m_ccelbr )
-	DRIVER( m_gmball )
-
-	/* MPU5 */
-	DRIVER( m_honmon )
-
-	/* Leisure Ent. */
-	DRIVER( roul )		/* (c) 1990 */
-
-	/* Accept LTD. */
-	DRIVER( hitpoker )	/* (c) 1997 */
-
-	/* Videotronics */
-	DRIVER( vpoker )	/* (c) 198? */
-
-	/* Play Mechanix */
-	DRIVER( jnero )		/* (c) 2004 */
-
-	/* Amatic Trading GMBH */
-	DRIVER( am_uslot )	/* (c) Amatic 1996 */
-	DRIVER( am_mg24 )	/* (c) Amatic 2000 */
-	DRIVER( am_mg3 )	/* (c) Amatic 2000 */
+	DRIVER( showhand )
 
 #endif	/* DRIVER_RECURSIVE */

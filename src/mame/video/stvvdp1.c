@@ -17,14 +17,16 @@ Framebuffer todo:
 
 
 #include "driver.h"
-#include "sound/scsp.h"
-#include "includes/stv.h"
+#include "deprecat.h"
 
 static int vdp1_sprite_log = 0;
 
 UINT32 *stv_vdp1_vram;
 static UINT32 *stv_vdp1_regs;
 UINT8* stv_vdp1_gfx_decode;
+
+extern UINT32 *stv_scu;
+extern int stv_vblank;
 
 static UINT16	 *stv_framebuffer[2];
 static UINT16	 **stv_framebuffer_draw_lines;
@@ -184,7 +186,7 @@ struct shaded_point
 
 
 
-static void stv_vdp1_process_list(running_machine *machine);
+static void stv_vdp1_process_list(void);
 
 READ32_HANDLER( stv_vdp1_regs_r )
 {
@@ -192,7 +194,7 @@ READ32_HANDLER( stv_vdp1_regs_r )
 
 //  x ^= 0x00020000;
 
-	logerror ("cpu %s (PC=%08X) VDP1: Read from Registers, Offset %04x\n", space->cpu->tag, cpu_get_pc(space->cpu), offset);
+	logerror ("cpu #%d (PC=%08X) VDP1: Read from Registers, Offset %04x\n",cpu_getactivecpu(), activecpu_get_pc(), offset);
 //  if (offset == 0x04) return x;
 
 	return stv_vdp1_regs[offset];
@@ -293,16 +295,16 @@ WRITE32_HANDLER( stv_vdp1_regs_w )
 		else
 		{
 			if ( vdp1_sprite_log ) logerror( "VDP1: Access to register TVMR = %1X\n", STV_VDP1_TVMR );
-			if ( STV_VDP1_VBE && stv_get_vblank(space->machine) )
+			if ( STV_VDP1_VBE && stv_vblank )
 			{
 				stv_vdp1_clear_framebuffer_on_next_frame = 1;
 			}
 
 			/* needed by pblbeach, it doesn't clear local coordinates in its sprite list...*/
-			//if ( !strcmp(space->machine->gamedrv->name, "pblbeach") )
-			//{
-			//  stvvdp1_local_x = stvvdp1_local_y = 0;
-			//}
+			if ( !strcmp(machine->gamedrv->name, "pblbeach") )
+			{
+				stvvdp1_local_x = stvvdp1_local_y = 0;
+			}
 		}
 	}
 	else if ( offset == 1 )
@@ -312,7 +314,13 @@ WRITE32_HANDLER( stv_vdp1_regs_w )
 			if ( STV_VDP1_PTMR == 1 )
 			{
 				if ( vdp1_sprite_log ) logerror( "VDP1: Access to register PTMR = %1X\n", STV_VDP1_PTMR );
-				stv_vdp1_process_list( space->machine );
+				stv_vdp1_process_list( );
+
+				if(!(stv_scu[40] & 0x2000)) /*Sprite draw end irq*/
+				{
+					logerror( "Interrupt: Sprite draw end, Vector 0x4d, Level 0x02\n" );
+					cpunum_set_input_line_and_vector(machine, 0, 2, HOLD_LINE , 0x4d);
+				}
 			}
 		}
 		else if ( ACCESSING_BITS_0_15 )
@@ -348,7 +356,7 @@ WRITE32_HANDLER ( stv_vdp1_vram_w )
 
 //  if (((offset * 4) > 0xdf) && ((offset * 4) < 0x140))
 //  {
-//      logerror("cpu %s (PC=%08X): VRAM dword write to %08X = %08X & %08X\n", space->cpu->tag, cpu_get_pc(space->cpu), offset*4, data, mem_mask);
+//      logerror("cpu #%d (PC=%08X): VRAM dword write to %08X = %08X & %08X\n", cpu_getactivecpu(), activecpu_get_pc(), offset*4, data, mem_mask);
 //  }
 
 	data = stv_vdp1_vram[offset];
@@ -850,18 +858,20 @@ to the framebuffer we CAN'T frameskip the vdp1 drawing as the hardware can READ 
 and if we skip the drawing the content could be incorrect when it reads it, although i have no idea
 why they would want to */
 
+extern UINT32* stv_vdp2_cram;
+
 static UINT8* gfxdata;
 static UINT16 sprite_colorbank;
 
 
-static void (*drawpixel)(running_machine *machine, int x, int y, int patterndata, int offsetcnt);
+static void (*drawpixel)(int x, int y, int patterndata, int offsetcnt);
 
-static void drawpixel_poly(running_machine *machine, int x, int y, int patterndata, int offsetcnt)
+static void drawpixel_poly(int x, int y, int patterndata, int offsetcnt)
 {
 	stv_framebuffer_draw_lines[y][x] = stv2_current_sprite.CMDCOLR;
 }
 
-static void drawpixel_8bpp_trans(running_machine *machine, int x, int y, int patterndata, int offsetcnt)
+static void drawpixel_8bpp_trans(int x, int y, int patterndata, int offsetcnt)
 {
 	UINT16 pix;
 
@@ -872,7 +882,7 @@ static void drawpixel_8bpp_trans(running_machine *machine, int x, int y, int pat
 	}
 }
 
-static void drawpixel_4bpp_notrans(running_machine *machine, int x, int y, int patterndata, int offsetcnt)
+static void drawpixel_4bpp_notrans(int x, int y, int patterndata, int offsetcnt)
 {
 	UINT16 pix;
 
@@ -881,7 +891,7 @@ static void drawpixel_4bpp_notrans(running_machine *machine, int x, int y, int p
 	stv_framebuffer_draw_lines[y][x] = pix | sprite_colorbank;
 }
 
-static void drawpixel_4bpp_trans(running_machine *machine, int x, int y, int patterndata, int offsetcnt)
+static void drawpixel_4bpp_trans(int x, int y, int patterndata, int offsetcnt)
 {
 	UINT16 pix;
 
@@ -891,7 +901,7 @@ static void drawpixel_4bpp_trans(running_machine *machine, int x, int y, int pat
 		stv_framebuffer_draw_lines[y][x] = pix | sprite_colorbank;
 }
 
-static void drawpixel_generic(running_machine *machine, int x, int y, int patterndata, int offsetcnt)
+static void drawpixel_generic(int x, int y, int patterndata, int offsetcnt)
 {
 	int pix,mode,transmask, spd = stv2_current_sprite.CMDPMOD & 0x40;
 	int mesh = stv2_current_sprite.CMDPMOD & 0x100;
@@ -962,7 +972,7 @@ static void drawpixel_generic(running_machine *machine, int x, int y, int patter
 				pix = pix+(stv2_current_sprite.CMDCOLR&0xff80);
 				transmask = 0x7f;
 				mode = 3;
-			//  pix = mame_rand(machine);
+			//  pix = mame_rand(Machine);
 				break;
 			case 0x0020: // mode 4 256 colour bank mode (8bits) (hanagumi title)
 				pix = gfxdata[patterndata+offsetcnt];
@@ -976,7 +986,7 @@ static void drawpixel_generic(running_machine *machine, int x, int y, int patter
 				transmask = 0xffff;
 				break;
 			default: // other settings illegal
-				pix = mame_rand(machine);
+				pix = mame_rand(Machine);
 				mode = 0;
 				transmask = 0xff;
 		}
@@ -1081,7 +1091,7 @@ static void stv_vdp1_set_drawpixel(void)
 }
 
 
-static void vdp1_fill_slope(running_machine *machine, const rectangle *cliprect, int patterndata, int xsize,
+static void vdp1_fill_slope(const rectangle *cliprect, int patterndata, int xsize,
 							INT32 x1, INT32 x2, INT32 sl1, INT32 sl2, INT32 *nx1, INT32 *nx2,
 							INT32 u1, INT32 u2, INT32 slu1, INT32 slu2, INT32 *nu1, INT32 *nu2,
 							INT32 v1, INT32 v2, INT32 slv1, INT32 slv2, INT32 *nv1, INT32 *nv2,
@@ -1171,7 +1181,7 @@ static void vdp1_fill_slope(running_machine *machine, const rectangle *cliprect,
 					xx2 = cliprect->max_x;
 
 				while(xx1 <= xx2) {
-					drawpixel(machine,xx1,_y1,
+					drawpixel(xx1,_y1,
 							  patterndata,
 							  (v>>FRAC_SHIFT)*xsize+(u>>FRAC_SHIFT));
 					xx1++;
@@ -1197,7 +1207,7 @@ static void vdp1_fill_slope(running_machine *machine, const rectangle *cliprect,
 	*nv2 = v2;
 }
 
-static void vdp1_fill_line(running_machine *machine, const rectangle *cliprect, int patterndata, int xsize, INT32 y,
+static void vdp1_fill_line(const rectangle *cliprect, int patterndata, int xsize, INT32 y,
 						   INT32 x1, INT32 x2, INT32 u1, INT32 u2, INT32 v1, INT32 v2)
 {
 	int xx1 = x1>>FRAC_SHIFT;
@@ -1225,7 +1235,7 @@ static void vdp1_fill_line(running_machine *machine, const rectangle *cliprect, 
 			xx2 = cliprect->max_x;
 
 		while(xx1 <= xx2) {
-			drawpixel(machine,xx1,y,
+			drawpixel(xx1,y,
 					  patterndata,
 					  (v>>FRAC_SHIFT)*xsize+(u>>FRAC_SHIFT));
 			xx1++;
@@ -1235,7 +1245,7 @@ static void vdp1_fill_line(running_machine *machine, const rectangle *cliprect, 
 	}
 }
 
-static void vdp1_fill_quad(running_machine *machine, const rectangle *cliprect, int patterndata, int xsize, const struct spoint *q)
+static void vdp1_fill_quad(const rectangle *cliprect, int patterndata, int xsize, const struct spoint *q)
 {
 	INT32 sl1, sl2, slu1, slu2, slv1, slv2, cury, limy, x1, x2, u1, u2, v1, v2, delta;
 	int pmin, pmax, i, ps1, ps2;
@@ -1275,7 +1285,7 @@ static void vdp1_fill_quad(running_machine *machine, const rectangle *cliprect, 
 				v2 = p[i].v;
 			}
 		}
-		vdp1_fill_line(machine, cliprect, patterndata, xsize, cury, x1, x2, u1, u2, v1, v2);
+		vdp1_fill_line(cliprect, patterndata, xsize, cury, x1, x2, u1, u2, v1, v2);
 		return;
 	}
 
@@ -1294,7 +1304,7 @@ static void vdp1_fill_quad(running_machine *machine, const rectangle *cliprect, 
 
 	for(;;) {
 		if(p[ps1-1].y == p[ps2+1].y) {
-			vdp1_fill_slope(machine, cliprect, patterndata, xsize,
+			vdp1_fill_slope(cliprect, patterndata, xsize,
 							x1, x2, sl1, sl2, &x1, &x2,
 							u1, u2, slu1, slu2, &u1, &u2,
 							v1, v2, slv1, slv2, &v1, &v2,
@@ -1327,7 +1337,7 @@ static void vdp1_fill_quad(running_machine *machine, const rectangle *cliprect, 
 			slu2 = (u2-p[ps2+1].u)/delta;
 			slv2 = (v2-p[ps2+1].v)/delta;
 		} else if(p[ps1-1].y < p[ps2+1].y) {
-			vdp1_fill_slope(machine, cliprect, patterndata, xsize,
+			vdp1_fill_slope(cliprect, patterndata, xsize,
 							x1, x2, sl1, sl2, &x1, &x2,
 							u1, u2, slu1, slu2, &u1, &u2,
 							v1, v2, slv1, slv2, &v1, &v2,
@@ -1347,7 +1357,7 @@ static void vdp1_fill_quad(running_machine *machine, const rectangle *cliprect, 
 			slu1 = (u1-p[ps1-1].u)/delta;
 			slv1 = (v1-p[ps1-1].v)/delta;
 		} else {
-			vdp1_fill_slope(machine, cliprect, patterndata, xsize,
+			vdp1_fill_slope(cliprect, patterndata, xsize,
 							x1, x2, sl1, sl2, &x1, &x2,
 							u1, u2, slu1, slu2, &u1, &u2,
 							v1, v2, slv1, slv2, &v1, &v2,
@@ -1369,7 +1379,7 @@ static void vdp1_fill_quad(running_machine *machine, const rectangle *cliprect, 
 		}
 	}
 	if(cury == limy)
-		vdp1_fill_line(machine, cliprect, patterndata, xsize, cury, x1, x2, u1, u2, v1, v2);
+		vdp1_fill_line(cliprect, patterndata, xsize, cury, x1, x2, u1, u2, v1, v2);
 }
 
 static int x2s(int v)
@@ -1382,7 +1392,7 @@ static int y2s(int v)
 	return (INT32)(INT16)v + stvvdp1_local_y;
 }
 
-static void stv_vdp1_draw_line(running_machine *machine, const rectangle *cliprect)
+static void stv_vdp1_draw_line( const rectangle *cliprect)
 {
 	struct spoint q[4];
 
@@ -1398,10 +1408,10 @@ static void stv_vdp1_draw_line(running_machine *machine, const rectangle *clipre
 	q[0].u = q[3].u = q[1].u = q[2].u = 0;
 	q[0].v = q[1].v = q[2].v = q[3].v = 0;
 
-	vdp1_fill_quad(machine, cliprect, 0, 1, q);
+	vdp1_fill_quad(cliprect, 0, 1, q);
 }
 
-static void stv_vdp1_draw_poly_line(running_machine *machine, const rectangle *cliprect)
+static void stv_vdp1_draw_poly_line( const rectangle *cliprect)
 {
 	struct spoint q[4];
 
@@ -1417,7 +1427,7 @@ static void stv_vdp1_draw_poly_line(running_machine *machine, const rectangle *c
 	q[0].u = q[3].u = q[1].u = q[2].u = 0;
 	q[0].v = q[1].v = q[2].v = q[3].v = 0;
 
-	vdp1_fill_quad(machine, cliprect, 0, 1, q);
+	vdp1_fill_quad(cliprect, 0, 1, q);
 
 	q[0].x = x2s(stv2_current_sprite.CMDXB);
 	q[0].y = y2s(stv2_current_sprite.CMDYB);
@@ -1431,7 +1441,7 @@ static void stv_vdp1_draw_poly_line(running_machine *machine, const rectangle *c
 	q[0].u = q[3].u = q[1].u = q[2].u = 0;
 	q[0].v = q[1].v = q[2].v = q[3].v = 0;
 
-	vdp1_fill_quad(machine, cliprect, 0, 1, q);
+	vdp1_fill_quad(cliprect, 0, 1, q);
 
 	q[0].x = x2s(stv2_current_sprite.CMDXC);
 	q[0].y = y2s(stv2_current_sprite.CMDYC);
@@ -1445,7 +1455,7 @@ static void stv_vdp1_draw_poly_line(running_machine *machine, const rectangle *c
 	q[0].u = q[3].u = q[1].u = q[2].u = 0;
 	q[0].v = q[1].v = q[2].v = q[3].v = 0;
 
-	vdp1_fill_quad(machine, cliprect, 0, 1, q);
+	vdp1_fill_quad(cliprect, 0, 1, q);
 
 	q[0].x = x2s(stv2_current_sprite.CMDXD);
 	q[0].y = y2s(stv2_current_sprite.CMDYD);
@@ -1460,11 +1470,11 @@ static void stv_vdp1_draw_poly_line(running_machine *machine, const rectangle *c
 	q[0].v = q[1].v = q[2].v = q[3].v = 0;
 
 	stv_vdp1_setup_shading(q, cliprect);
-	vdp1_fill_quad(machine, cliprect, 0, 1, q);
+	vdp1_fill_quad(cliprect, 0, 1, q);
 
 }
 
-static void stv_vpd1_draw_distorted_sprite(running_machine *machine, const rectangle *cliprect)
+static void stv_vpd1_draw_distorted_sprite(const rectangle *cliprect)
 {
 	struct spoint q[4];
 
@@ -1519,10 +1529,10 @@ static void stv_vpd1_draw_distorted_sprite(running_machine *machine, const recta
 	}
 
 	stv_vdp1_setup_shading(q, cliprect);
-	vdp1_fill_quad(machine, cliprect, patterndata, xsize, q);
+	vdp1_fill_quad(cliprect, patterndata, xsize, q);
 }
 
-static void stv_vpd1_draw_scaled_sprite(running_machine *machine, const rectangle *cliprect)
+static void stv_vpd1_draw_scaled_sprite(const rectangle *cliprect)
 {
 	struct spoint q[4];
 
@@ -1666,11 +1676,11 @@ static void stv_vpd1_draw_scaled_sprite(running_machine *machine, const rectangl
 	}
 
 	stv_vdp1_setup_shading(q, cliprect);
-	vdp1_fill_quad(machine, cliprect, patterndata, xsize, q);
+	vdp1_fill_quad(cliprect, patterndata, xsize, q);
 }
 
 
-static void stv_vpd1_draw_normal_sprite(running_machine *machine, const rectangle *cliprect, int sprite_type)
+static void stv_vpd1_draw_normal_sprite(const rectangle *cliprect, int sprite_type)
 {
 	UINT16 *destline;
 
@@ -1749,14 +1759,14 @@ static void stv_vpd1_draw_normal_sprite(running_machine *machine, const rectangl
 		su = u;
 		for (drawxpos = x; drawxpos <= maxdrawxpos; drawxpos++ )
 		{
-			drawpixel( machine, drawxpos, drawypos, patterndata, u );
+			drawpixel( drawxpos, drawypos, patterndata, u );
 			u += dux;
 		}
 		u = su + duy;
 	}
 }
 
-static void stv_vdp1_process_list(running_machine *machine)
+void stv_vdp1_process_list()
 {
 	int position;
 	int spritecount;
@@ -1911,37 +1921,37 @@ static void stv_vdp1_process_list(running_machine *machine)
 				case 0x0000:
 					if (vdp1_sprite_log) logerror ("Sprite List Normal Sprite\n");
 					stv2_current_sprite.ispoly = 0;
-					stv_vpd1_draw_normal_sprite(machine, cliprect, 0);
+					stv_vpd1_draw_normal_sprite(cliprect, 0);
 					break;
 
 				case 0x0001:
 					if (vdp1_sprite_log) logerror ("Sprite List Scaled Sprite\n");
 					stv2_current_sprite.ispoly = 0;
-					stv_vpd1_draw_scaled_sprite(machine, cliprect);
+					stv_vpd1_draw_scaled_sprite(cliprect);
 					break;
 
 				case 0x0002:
 					if (vdp1_sprite_log) logerror ("Sprite List Distorted Sprite\n");
 					stv2_current_sprite.ispoly = 0;
-					stv_vpd1_draw_distorted_sprite(machine, cliprect);
+					stv_vpd1_draw_distorted_sprite(cliprect);
 					break;
 
 				case 0x0004:
 					if (vdp1_sprite_log) logerror ("Sprite List Polygon\n");
 					stv2_current_sprite.ispoly = 1;
-					stv_vpd1_draw_distorted_sprite(machine, cliprect);
+					stv_vpd1_draw_distorted_sprite(cliprect);
 					break;
 
 				case 0x0005:
 					if (vdp1_sprite_log) logerror ("Sprite List Polyline\n");
 					stv2_current_sprite.ispoly = 1;
-					stv_vdp1_draw_poly_line(machine, cliprect);
+					stv_vdp1_draw_poly_line(cliprect);
 					break;
 
 				case 0x0006:
 					if (vdp1_sprite_log) logerror ("Sprite List Line\n");
 					stv2_current_sprite.ispoly = 1;
-					stv_vdp1_draw_line(machine, cliprect);
+					stv_vdp1_draw_line(cliprect);
 					break;
 
 				case 0x0008:
@@ -1987,7 +1997,7 @@ static void stv_vdp1_process_list(running_machine *machine)
 
 	/* not here! this is done every frame drawn even if the cpu isn't running eg in the debugger */
 //  if(!(stv_scu[40] & 0x2000)) /*Sprite draw end irq*/
-//      cputag_set_input_line_and_vector(machine, "maincpu", 2, HOLD_LINE , 0x4d);
+//      cpunum_set_input_line_and_vector(Machine, 0, 2, HOLD_LINE , 0x4d);
 
 	if (vdp1_sprite_log) logerror ("End of list processing!\n");
 }
@@ -1997,10 +2007,10 @@ void video_update_vdp1(running_machine *machine)
 	int framebufer_changed = 0;
 
 //  int enable;
-//  if (input_code_pressed (machine, KEYCODE_R)) vdp1_sprite_log = 1;
-//  if (input_code_pressed (machine, KEYCODE_T)) vdp1_sprite_log = 0;
+//  if (input_code_pressed (KEYCODE_R)) vdp1_sprite_log = 1;
+//  if (input_code_pressed (KEYCODE_T)) vdp1_sprite_log = 0;
 
-//  if (input_code_pressed (machine, KEYCODE_Y)) vdp1_sprite_log = 0;
+//  if (input_code_pressed (KEYCODE_Y)) vdp1_sprite_log = 0;
 //  {
 //      FILE *fp;
 //
@@ -2062,7 +2072,7 @@ void video_update_vdp1(running_machine *machine)
 			break;
 		case 2:/*Automatic Draw*/
 			if ( framebufer_changed )
-				stv_vdp1_process_list(machine);
+				stv_vdp1_process_list();
 			break;
 		case 3:	/*<invalid>*/
 			logerror("Warning: Invalid PTM mode set for VDP1!\n");
@@ -2095,17 +2105,20 @@ static STATE_POSTLOAD( stv_vdp1_state_save_postload )
 
 int stv_vdp1_start ( running_machine *machine )
 {
-	stv_vdp1_regs = auto_alloc_array_clear(machine, UINT32, 0x040000/4 );
-	stv_vdp1_vram = auto_alloc_array_clear(machine, UINT32, 0x100000/4 );
-	stv_vdp1_gfx_decode = auto_alloc_array(machine, UINT8, 0x100000 );
+	stv_vdp1_regs = auto_malloc ( 0x040000 );
+	stv_vdp1_vram = auto_malloc ( 0x100000 );
+	stv_vdp1_gfx_decode = auto_malloc( 0x100000 );
 
-	stv_vdp1_shading_data = auto_alloc(machine, struct stv_vdp1_poly_scanline_data);
+	stv_vdp1_shading_data = auto_malloc( sizeof(struct stv_vdp1_poly_scanline_data) );
 
-	stv_framebuffer[0] = auto_alloc_array(machine, UINT16, 1024 * 256 * 2 ); /* *2 is for double interlace */
-	stv_framebuffer[1] = auto_alloc_array(machine, UINT16, 1024 * 256 * 2 );
+	memset(stv_vdp1_regs, 0, 0x040000);
+	memset(stv_vdp1_vram, 0, 0x100000);
 
-	stv_framebuffer_display_lines = auto_alloc_array(machine, UINT16 *, 512);
-	stv_framebuffer_draw_lines = auto_alloc_array(machine, UINT16 *, 512);
+	stv_framebuffer[0] = auto_malloc( 1024 * 256 * sizeof(UINT16) * 2 ); /* *2 is for double interlace */
+	stv_framebuffer[1] = auto_malloc( 1024 * 256 * sizeof(UINT16) * 2 );
+
+	stv_framebuffer_display_lines = auto_malloc( 512 * sizeof(UINT16*) );
+	stv_framebuffer_draw_lines = auto_malloc( 512 * sizeof(UINT16*) );
 
 	stv_framebuffer_width = stv_framebuffer_height = 0;
 	stv_framebuffer_mode = -1;
@@ -2122,14 +2135,14 @@ int stv_vdp1_start ( running_machine *machine )
 	stv_vdp1_user_cliprect.min_y = stv_vdp1_user_cliprect.max_y = 0;
 
 	// save state
-	state_save_register_global_pointer(machine, stv_vdp1_regs, 0x040000/4);
-	state_save_register_global_pointer(machine, stv_vdp1_vram, 0x100000/4);
-	state_save_register_global(machine, stv_vdp1_fbcr_accessed);
-	state_save_register_global(machine, stv_vdp1_current_display_framebuffer);
-	state_save_register_global(machine, stv_vdp1_current_draw_framebuffer);
-	state_save_register_global(machine, stv_vdp1_clear_framebuffer_on_next_frame);
-	state_save_register_global(machine, stvvdp1_local_x);
-	state_save_register_global(machine, stvvdp1_local_y);
+	state_save_register_global_pointer(stv_vdp1_regs, 0x040000/4);
+	state_save_register_global_pointer(stv_vdp1_vram, 0x100000/4);
+	state_save_register_global(stv_vdp1_fbcr_accessed);
+	state_save_register_global(stv_vdp1_current_display_framebuffer);
+	state_save_register_global(stv_vdp1_current_draw_framebuffer);
+	state_save_register_global(stv_vdp1_clear_framebuffer_on_next_frame);
+	state_save_register_global(stvvdp1_local_x);
+	state_save_register_global(stvvdp1_local_y);
 	state_save_register_postload(machine, stv_vdp1_state_save_postload, NULL);
 	return 0;
 }

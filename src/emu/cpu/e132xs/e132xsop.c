@@ -16,1832 +16,1833 @@
 	decode->same_src_dst = 0; \
 	decode->same_src_dstf = 0; \
 	decode->same_srcf_dst = 0; \
+	decode->op = opcode; \
 
 
-static void hyperstone_op00(hyperstone_state *cpustate)
+static void hyperstone_op00(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_chk(cpustate, decode);
+	hyperstone_chk(decode);
 }
 
-static void hyperstone_op01(hyperstone_state *cpustate)
+static void hyperstone_op01(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_chk(cpustate, decode);
+	hyperstone_chk(decode);
 }
 
-static void hyperstone_op02(hyperstone_state *cpustate)
+static void hyperstone_op02(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_chk(cpustate, decode);
+	hyperstone_chk(decode);
 }
 
-static void hyperstone_op03(hyperstone_state *cpustate)
+static void hyperstone_op03(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_chk(cpustate, decode);
+	hyperstone_chk(decode);
 }
 
-static void hyperstone_op04(hyperstone_state *cpustate)
+static void hyperstone_op04(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_movd(cpustate, decode);
+	hyperstone_movd(decode);
 }
 
-static void hyperstone_op05(hyperstone_state *cpustate)
+static void hyperstone_op05(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_movd(cpustate, decode);
+	hyperstone_movd(decode);
 }
 
-static void hyperstone_op06(hyperstone_state *cpustate)
+static void hyperstone_op06(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_movd(cpustate, decode);
+	hyperstone_movd(decode);
 }
 
-static void hyperstone_op07(hyperstone_state *cpustate)
+static void hyperstone_op07(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_movd(cpustate, decode);
+	hyperstone_movd(decode);
 }
 
-static void hyperstone_op08(hyperstone_state *cpustate)
+static void hyperstone_op08(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_divu(cpustate, decode);
+	hyperstone_divu(decode);
 }
 
-static void hyperstone_op09(hyperstone_state *cpustate)
+static void hyperstone_op09(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_divu(cpustate, decode);
+	hyperstone_divu(decode);
 }
 
-static void hyperstone_op0a(hyperstone_state *cpustate)
+static void hyperstone_op0a(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_divu(cpustate, decode);
+	hyperstone_divu(decode);
 }
 
-static void hyperstone_op0b(hyperstone_state *cpustate)
+static void hyperstone_op0b(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_divu(cpustate, decode);
+	hyperstone_divu(decode);
 }
 
-static void hyperstone_op0c(hyperstone_state *cpustate)
+static void hyperstone_op0c(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_divs(cpustate, decode);
+	hyperstone_divs(decode);
 }
 
-static void hyperstone_op0d(hyperstone_state *cpustate)
+static void hyperstone_op0d(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_divs(cpustate, decode);
+	hyperstone_divs(decode);
 }
 
-static void hyperstone_op0e(hyperstone_state *cpustate)
+static void hyperstone_op0e(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_divs(cpustate, decode);
+	hyperstone_divs(decode);
 }
 
-static void hyperstone_op0f(hyperstone_state *cpustate)
+static void hyperstone_op0f(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_divs(cpustate, decode);
+	hyperstone_divs(decode);
 }
 
 
 
-static void hyperstone_op10(hyperstone_state *cpustate)
+static void hyperstone_op10(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRlimdecode(decode, 0, 0);
-	hyperstone_xm(cpustate, decode);
+	hyperstone_xm(decode);
 }
 
-static void hyperstone_op11(hyperstone_state *cpustate)
+static void hyperstone_op11(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRlimdecode(decode, 0, 1);
-	hyperstone_xm(cpustate, decode);
+	hyperstone_xm(decode);
 }
 
-static void hyperstone_op12(hyperstone_state *cpustate)
+static void hyperstone_op12(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRlimdecode(decode, 1, 0);
-	hyperstone_xm(cpustate, decode);
+	hyperstone_xm(decode);
 }
 
-static void hyperstone_op13(hyperstone_state *cpustate)
+static void hyperstone_op13(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRlimdecode(decode, 1, 1);
-	hyperstone_xm(cpustate, decode);
+	hyperstone_xm(decode);
 }
 
-static void hyperstone_op14(hyperstone_state *cpustate)
+static void hyperstone_op14(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 0, 0);
-	hyperstone_mask(cpustate, decode);
+	hyperstone_mask(decode);
 }
 
-static void hyperstone_op15(hyperstone_state *cpustate)
+static void hyperstone_op15(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 0, 1);
-	hyperstone_mask(cpustate, decode);
+	hyperstone_mask(decode);
 }
 
-static void hyperstone_op16(hyperstone_state *cpustate)
+static void hyperstone_op16(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 1, 0);
-	hyperstone_mask(cpustate, decode);
+	hyperstone_mask(decode);
 }
 
-static void hyperstone_op17(hyperstone_state *cpustate)
+static void hyperstone_op17(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 1, 1);
-	hyperstone_mask(cpustate, decode);
+	hyperstone_mask(decode);
 }
 
-static void hyperstone_op18(hyperstone_state *cpustate)
+static void hyperstone_op18(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 0, 0);
-	hyperstone_sum(cpustate, decode);
+	hyperstone_sum(decode);
 }
 
-static void hyperstone_op19(hyperstone_state *cpustate)
+static void hyperstone_op19(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 0, 1);
-	hyperstone_sum(cpustate, decode);
+	hyperstone_sum(decode);
 }
 
-static void hyperstone_op1a(hyperstone_state *cpustate)
+static void hyperstone_op1a(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 1, 0);
-	hyperstone_sum(cpustate, decode);
+	hyperstone_sum(decode);
 }
 
-static void hyperstone_op1b(hyperstone_state *cpustate)
+static void hyperstone_op1b(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 1, 1);
-	hyperstone_sum(cpustate, decode);
+	hyperstone_sum(decode);
 }
 
-static void hyperstone_op1c(hyperstone_state *cpustate)
+static void hyperstone_op1c(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 0, 0);
-	hyperstone_sums(cpustate, decode);
+	hyperstone_sums(decode);
 }
 
-static void hyperstone_op1d(hyperstone_state *cpustate)
+static void hyperstone_op1d(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 0, 1);
-	hyperstone_sums(cpustate, decode);
+	hyperstone_sums(decode);
 }
 
-static void hyperstone_op1e(hyperstone_state *cpustate)
+static void hyperstone_op1e(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 1, 0);
-	hyperstone_sums(cpustate, decode);
+	hyperstone_sums(decode);
 }
 
-static void hyperstone_op1f(hyperstone_state *cpustate)
+static void hyperstone_op1f(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRconstdecode(decode, 1, 1);
-	hyperstone_sums(cpustate, decode);
+	hyperstone_sums(decode);
 }
 
 
 
-static void hyperstone_op20(hyperstone_state *cpustate)
+static void hyperstone_op20(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_cmp(cpustate, decode);
+	hyperstone_cmp(decode);
 }
 
-static void hyperstone_op21(hyperstone_state *cpustate)
+static void hyperstone_op21(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_cmp(cpustate, decode);
+	hyperstone_cmp(decode);
 }
 
-static void hyperstone_op22(hyperstone_state *cpustate)
+static void hyperstone_op22(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_cmp(cpustate, decode);
+	hyperstone_cmp(decode);
 }
 
-static void hyperstone_op23(hyperstone_state *cpustate)
+static void hyperstone_op23(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_cmp(cpustate, decode);
+	hyperstone_cmp(decode);
 }
 
-static void hyperstone_op24(hyperstone_state *cpustate)
+static void hyperstone_op24(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecodewithHflag(decode, 0, 0);
-	hyperstone_mov(cpustate, decode);
+	hyperstone_mov(decode);
 }
 
-static void hyperstone_op25(hyperstone_state *cpustate)
+static void hyperstone_op25(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecodewithHflag(decode, 0, 1);
-	hyperstone_mov(cpustate, decode);
+	hyperstone_mov(decode);
 }
 
-static void hyperstone_op26(hyperstone_state *cpustate)
+static void hyperstone_op26(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecodewithHflag(decode, 1, 0);
-	hyperstone_mov(cpustate, decode);
+	hyperstone_mov(decode);
 }
 
-static void hyperstone_op27(hyperstone_state *cpustate)
+static void hyperstone_op27(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecodewithHflag(decode, 1, 1);
-	hyperstone_mov(cpustate, decode);
+	hyperstone_mov(decode);
 }
 
-static void hyperstone_op28(hyperstone_state *cpustate)
+static void hyperstone_op28(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_add(cpustate, decode);
+	hyperstone_add(decode);
 }
 
-static void hyperstone_op29(hyperstone_state *cpustate)
+static void hyperstone_op29(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_add(cpustate, decode);
+	hyperstone_add(decode);
 }
 
-static void hyperstone_op2a(hyperstone_state *cpustate)
+static void hyperstone_op2a(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_add(cpustate, decode);
+	hyperstone_add(decode);
 }
 
-static void hyperstone_op2b(hyperstone_state *cpustate)
+static void hyperstone_op2b(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_add(cpustate, decode);
+	hyperstone_add(decode);
 }
 
-static void hyperstone_op2c(hyperstone_state *cpustate)
+static void hyperstone_op2c(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_adds(cpustate, decode);
+	hyperstone_adds(decode);
 }
 
-static void hyperstone_op2d(hyperstone_state *cpustate)
+static void hyperstone_op2d(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_adds(cpustate, decode);
+	hyperstone_adds(decode);
 }
 
-static void hyperstone_op2e(hyperstone_state *cpustate)
+static void hyperstone_op2e(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_adds(cpustate, decode);
+	hyperstone_adds(decode);
 }
 
-static void hyperstone_op2f(hyperstone_state *cpustate)
+static void hyperstone_op2f(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_adds(cpustate, decode);
+	hyperstone_adds(decode);
 }
 
 
 
-static void hyperstone_op30(hyperstone_state *cpustate)
+static void hyperstone_op30(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_cmpb(cpustate, decode);
+	hyperstone_cmpb(decode);
 }
 
-static void hyperstone_op31(hyperstone_state *cpustate)
+static void hyperstone_op31(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_cmpb(cpustate, decode);
+	hyperstone_cmpb(decode);
 }
 
-static void hyperstone_op32(hyperstone_state *cpustate)
+static void hyperstone_op32(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_cmpb(cpustate, decode);
+	hyperstone_cmpb(decode);
 }
 
-static void hyperstone_op33(hyperstone_state *cpustate)
+static void hyperstone_op33(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_cmpb(cpustate, decode);
+	hyperstone_cmpb(decode);
 }
 
-static void hyperstone_op34(hyperstone_state *cpustate)
+static void hyperstone_op34(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_andn(cpustate, decode);
+	hyperstone_andn(decode);
 }
 
-static void hyperstone_op35(hyperstone_state *cpustate)
+static void hyperstone_op35(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_andn(cpustate, decode);
+	hyperstone_andn(decode);
 }
 
-static void hyperstone_op36(hyperstone_state *cpustate)
+static void hyperstone_op36(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_andn(cpustate, decode);
+	hyperstone_andn(decode);
 }
 
-static void hyperstone_op37(hyperstone_state *cpustate)
+static void hyperstone_op37(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_andn(cpustate, decode);
+	hyperstone_andn(decode);
 }
 
-static void hyperstone_op38(hyperstone_state *cpustate)
+static void hyperstone_op38(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_or(cpustate, decode);
+	hyperstone_or(decode);
 }
 
-static void hyperstone_op39(hyperstone_state *cpustate)
+static void hyperstone_op39(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_or(cpustate, decode);
+	hyperstone_or(decode);
 }
 
-static void hyperstone_op3a(hyperstone_state *cpustate)
+static void hyperstone_op3a(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_or(cpustate, decode);
+	hyperstone_or(decode);
 }
 
-static void hyperstone_op3b(hyperstone_state *cpustate)
+static void hyperstone_op3b(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_or(cpustate, decode);
+	hyperstone_or(decode);
 }
 
-static void hyperstone_op3c(hyperstone_state *cpustate)
+static void hyperstone_op3c(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_xor(cpustate, decode);
+	hyperstone_xor(decode);
 }
 
-static void hyperstone_op3d(hyperstone_state *cpustate)
+static void hyperstone_op3d(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_xor(cpustate, decode);
+	hyperstone_xor(decode);
 }
 
-static void hyperstone_op3e(hyperstone_state *cpustate)
+static void hyperstone_op3e(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_xor(cpustate, decode);
+	hyperstone_xor(decode);
 }
 
-static void hyperstone_op3f(hyperstone_state *cpustate)
+static void hyperstone_op3f(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_xor(cpustate, decode);
+	hyperstone_xor(decode);
 }
 
 
 
-static void hyperstone_op40(hyperstone_state *cpustate)
+static void hyperstone_op40(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_subc(cpustate, decode);
+	hyperstone_subc(decode);
 }
 
-static void hyperstone_op41(hyperstone_state *cpustate)
+static void hyperstone_op41(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_subc(cpustate, decode);
+	hyperstone_subc(decode);
 }
 
-static void hyperstone_op42(hyperstone_state *cpustate)
+static void hyperstone_op42(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_subc(cpustate, decode);
+	hyperstone_subc(decode);
 }
 
-static void hyperstone_op43(hyperstone_state *cpustate)
+static void hyperstone_op43(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_subc(cpustate, decode);
+	hyperstone_subc(decode);
 }
 
-static void hyperstone_op44(hyperstone_state *cpustate)
+static void hyperstone_op44(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_not(cpustate, decode);
+	hyperstone_not(decode);
 }
 
-static void hyperstone_op45(hyperstone_state *cpustate)
+static void hyperstone_op45(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_not(cpustate, decode);
+	hyperstone_not(decode);
 }
 
-static void hyperstone_op46(hyperstone_state *cpustate)
+static void hyperstone_op46(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_not(cpustate, decode);
+	hyperstone_not(decode);
 }
 
-static void hyperstone_op47(hyperstone_state *cpustate)
+static void hyperstone_op47(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_not(cpustate, decode);
+	hyperstone_not(decode);
 }
 
-static void hyperstone_op48(hyperstone_state *cpustate)
+static void hyperstone_op48(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_sub(cpustate, decode);
+	hyperstone_sub(decode);
 }
 
-static void hyperstone_op49(hyperstone_state *cpustate)
+static void hyperstone_op49(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_sub(cpustate, decode);
+	hyperstone_sub(decode);
 }
 
-static void hyperstone_op4a(hyperstone_state *cpustate)
+static void hyperstone_op4a(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_sub(cpustate, decode);
+	hyperstone_sub(decode);
 }
 
-static void hyperstone_op4b(hyperstone_state *cpustate)
+static void hyperstone_op4b(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_sub(cpustate, decode);
+	hyperstone_sub(decode);
 }
 
-static void hyperstone_op4c(hyperstone_state *cpustate)
+static void hyperstone_op4c(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_subs(cpustate, decode);
+	hyperstone_subs(decode);
 }
 
-static void hyperstone_op4d(hyperstone_state *cpustate)
+static void hyperstone_op4d(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_subs(cpustate, decode);
+	hyperstone_subs(decode);
 }
 
-static void hyperstone_op4e(hyperstone_state *cpustate)
+static void hyperstone_op4e(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_subs(cpustate, decode);
+	hyperstone_subs(decode);
 }
 
-static void hyperstone_op4f(hyperstone_state *cpustate)
+static void hyperstone_op4f(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_subs(cpustate, decode);
+	hyperstone_subs(decode);
 }
 
 
 
-static void hyperstone_op50(hyperstone_state *cpustate)
+static void hyperstone_op50(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_addc(cpustate, decode);
+	hyperstone_addc(decode);
 }
 
-static void hyperstone_op51(hyperstone_state *cpustate)
+static void hyperstone_op51(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_addc(cpustate, decode);
+	hyperstone_addc(decode);
 }
 
-static void hyperstone_op52(hyperstone_state *cpustate)
+static void hyperstone_op52(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_addc(cpustate, decode);
+	hyperstone_addc(decode);
 }
 
-static void hyperstone_op53(hyperstone_state *cpustate)
+static void hyperstone_op53(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_addc(cpustate, decode);
+	hyperstone_addc(decode);
 }
 
-static void hyperstone_op54(hyperstone_state *cpustate)
+static void hyperstone_op54(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_and(cpustate, decode);
+	hyperstone_and(decode);
 }
 
-static void hyperstone_op55(hyperstone_state *cpustate)
+static void hyperstone_op55(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_and(cpustate, decode);
+	hyperstone_and(decode);
 }
 
-static void hyperstone_op56(hyperstone_state *cpustate)
+static void hyperstone_op56(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_and(cpustate, decode);
+	hyperstone_and(decode);
 }
 
-static void hyperstone_op57(hyperstone_state *cpustate)
+static void hyperstone_op57(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_and(cpustate, decode);
+	hyperstone_and(decode);
 }
 
-static void hyperstone_op58(hyperstone_state *cpustate)
+static void hyperstone_op58(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_neg(cpustate, decode);
+	hyperstone_neg(decode);
 }
 
-static void hyperstone_op59(hyperstone_state *cpustate)
+static void hyperstone_op59(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_neg(cpustate, decode);
+	hyperstone_neg(decode);
 }
 
-static void hyperstone_op5a(hyperstone_state *cpustate)
+static void hyperstone_op5a(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_neg(cpustate, decode);
+	hyperstone_neg(decode);
 }
 
-static void hyperstone_op5b(hyperstone_state *cpustate)
+static void hyperstone_op5b(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_neg(cpustate, decode);
+	hyperstone_neg(decode);
 }
 
-static void hyperstone_op5c(hyperstone_state *cpustate)
+static void hyperstone_op5c(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_negs(cpustate, decode);
+	hyperstone_negs(decode);
 }
 
-static void hyperstone_op5d(hyperstone_state *cpustate)
+static void hyperstone_op5d(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_negs(cpustate, decode);
+	hyperstone_negs(decode);
 }
 
-static void hyperstone_op5e(hyperstone_state *cpustate)
+static void hyperstone_op5e(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_negs(cpustate, decode);
+	hyperstone_negs(decode);
 }
 
-static void hyperstone_op5f(hyperstone_state *cpustate)
+static void hyperstone_op5f(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_negs(cpustate, decode);
+	hyperstone_negs(decode);
 }
 
 
 
-static void hyperstone_op60(hyperstone_state *cpustate)
+static void hyperstone_op60(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 0);
-	hyperstone_cmpi(cpustate, decode);
+	hyperstone_cmpi(decode);
 }
 
-static void hyperstone_op61(hyperstone_state *cpustate)
+static void hyperstone_op61(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 1);
-	hyperstone_cmpi(cpustate, decode);
+	hyperstone_cmpi(decode);
 }
 
-static void hyperstone_op62(hyperstone_state *cpustate)
+static void hyperstone_op62(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 0);
-	hyperstone_cmpi(cpustate, decode);
+	hyperstone_cmpi(decode);
 }
 
-static void hyperstone_op63(hyperstone_state *cpustate)
+static void hyperstone_op63(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 1);
-	hyperstone_cmpi(cpustate, decode);
+	hyperstone_cmpi(decode);
 }
 
-static void hyperstone_op64(hyperstone_state *cpustate)
+static void hyperstone_op64(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RimmdecodewithHflag(decode, 0, 0);
-	hyperstone_movi(cpustate, decode);
+	hyperstone_movi(decode);
 }
 
-static void hyperstone_op65(hyperstone_state *cpustate)
+static void hyperstone_op65(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RimmdecodewithHflag(decode, 0, 1);
-	hyperstone_movi(cpustate, decode);
+	hyperstone_movi(decode);
 }
 
-static void hyperstone_op66(hyperstone_state *cpustate)
+static void hyperstone_op66(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RimmdecodewithHflag(decode, 1, 0);
-	hyperstone_movi(cpustate, decode);
+	hyperstone_movi(decode);
 }
 
-static void hyperstone_op67(hyperstone_state *cpustate)
+static void hyperstone_op67(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RimmdecodewithHflag(decode, 1, 1);
-	hyperstone_movi(cpustate, decode);
+	hyperstone_movi(decode);
 }
 
-static void hyperstone_op68(hyperstone_state *cpustate)
+static void hyperstone_op68(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 0);
-	hyperstone_addi(cpustate, decode);
+	hyperstone_addi(decode);
 }
 
-static void hyperstone_op69(hyperstone_state *cpustate)
+static void hyperstone_op69(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 1);
-	hyperstone_addi(cpustate, decode);
+	hyperstone_addi(decode);
 }
 
-static void hyperstone_op6a(hyperstone_state *cpustate)
+static void hyperstone_op6a(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 0);
-	hyperstone_addi(cpustate, decode);
+	hyperstone_addi(decode);
 }
 
-static void hyperstone_op6b(hyperstone_state *cpustate)
+static void hyperstone_op6b(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 1);
-	hyperstone_addi(cpustate, decode);
+	hyperstone_addi(decode);
 }
 
-static void hyperstone_op6c(hyperstone_state *cpustate)
+static void hyperstone_op6c(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 0);
-	hyperstone_addsi(cpustate, decode);
+	hyperstone_addsi(decode);
 }
 
-static void hyperstone_op6d(hyperstone_state *cpustate)
+static void hyperstone_op6d(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 1);
-	hyperstone_addsi(cpustate, decode);
+	hyperstone_addsi(decode);
 }
 
-static void hyperstone_op6e(hyperstone_state *cpustate)
+static void hyperstone_op6e(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 0);
-	hyperstone_addsi(cpustate, decode);
+	hyperstone_addsi(decode);
 }
 
-static void hyperstone_op6f(hyperstone_state *cpustate)
+static void hyperstone_op6f(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 1);
-	hyperstone_addsi(cpustate, decode);
+	hyperstone_addsi(decode);
 }
 
 
 
-static void hyperstone_op70(hyperstone_state *cpustate)
+static void hyperstone_op70(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 0);
-	hyperstone_cmpbi(cpustate, decode);
+	hyperstone_cmpbi(decode);
 }
 
-static void hyperstone_op71(hyperstone_state *cpustate)
+static void hyperstone_op71(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 1);
-	hyperstone_cmpbi(cpustate, decode);
+	hyperstone_cmpbi(decode);
 }
 
-static void hyperstone_op72(hyperstone_state *cpustate)
+static void hyperstone_op72(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 0);
-	hyperstone_cmpbi(cpustate, decode);
+	hyperstone_cmpbi(decode);
 }
 
-static void hyperstone_op73(hyperstone_state *cpustate)
+static void hyperstone_op73(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 1);
-	hyperstone_cmpbi(cpustate, decode);
+	hyperstone_cmpbi(decode);
 }
 
-static void hyperstone_op74(hyperstone_state *cpustate)
+static void hyperstone_op74(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 0);
-	hyperstone_andni(cpustate, decode);
+	hyperstone_andni(decode);
 }
 
-static void hyperstone_op75(hyperstone_state *cpustate)
+static void hyperstone_op75(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 1);
-	hyperstone_andni(cpustate, decode);
+	hyperstone_andni(decode);
 }
 
-static void hyperstone_op76(hyperstone_state *cpustate)
+static void hyperstone_op76(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 0);
-	hyperstone_andni(cpustate, decode);
+	hyperstone_andni(decode);
 }
 
-static void hyperstone_op77(hyperstone_state *cpustate)
+static void hyperstone_op77(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 1);
-	hyperstone_andni(cpustate, decode);
+	hyperstone_andni(decode);
 }
 
-static void hyperstone_op78(hyperstone_state *cpustate)
+static void hyperstone_op78(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 0);
-	hyperstone_ori(cpustate, decode);
+	hyperstone_ori(decode);
 }
 
-static void hyperstone_op79(hyperstone_state *cpustate)
+static void hyperstone_op79(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 1);
-	hyperstone_ori(cpustate, decode);
+	hyperstone_ori(decode);
 }
 
-static void hyperstone_op7a(hyperstone_state *cpustate)
+static void hyperstone_op7a(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 0);
-	hyperstone_ori(cpustate, decode);
+	hyperstone_ori(decode);
 }
 
-static void hyperstone_op7b(hyperstone_state *cpustate)
+static void hyperstone_op7b(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 1);
-	hyperstone_ori(cpustate, decode);
+	hyperstone_ori(decode);
 }
 
-static void hyperstone_op7c(hyperstone_state *cpustate)
+static void hyperstone_op7c(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 0);
-	hyperstone_xori(cpustate, decode);
+	hyperstone_xori(decode);
 }
 
-static void hyperstone_op7d(hyperstone_state *cpustate)
+static void hyperstone_op7d(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 0, 1);
-	hyperstone_xori(cpustate, decode);
+	hyperstone_xori(decode);
 }
 
-static void hyperstone_op7e(hyperstone_state *cpustate)
+static void hyperstone_op7e(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 0);
-	hyperstone_xori(cpustate, decode);
+	hyperstone_xori(decode);
 }
 
-static void hyperstone_op7f(hyperstone_state *cpustate)
+static void hyperstone_op7f(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rimmdecode(decode, 1, 1);
-	hyperstone_xori(cpustate, decode);
+	hyperstone_xori(decode);
 }
 
 
 
-static void hyperstone_op80(hyperstone_state *cpustate)
+static void hyperstone_op80(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Lndecode(decode);
-	hyperstone_shrdi(cpustate, decode);
+	hyperstone_shrdi(decode);
 }
 
-static void hyperstone_op81(hyperstone_state *cpustate)
+static void hyperstone_op81(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Lndecode(decode);
-	hyperstone_shrdi(cpustate, decode);
+	hyperstone_shrdi(decode);
 }
 
-static void hyperstone_op82(hyperstone_state *cpustate)
+static void hyperstone_op82(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_shrd(cpustate, decode);
+	hyperstone_shrd(decode);
 }
 
-static void hyperstone_op83(hyperstone_state *cpustate)
+static void hyperstone_op83(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_shr(cpustate, decode);
+	hyperstone_shr(decode);
 }
 
-static void hyperstone_op84(hyperstone_state *cpustate)
+static void hyperstone_op84(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Lndecode(decode);
-	hyperstone_sardi(cpustate, decode);
+	hyperstone_sardi(decode);
 }
 
-static void hyperstone_op85(hyperstone_state *cpustate)
+static void hyperstone_op85(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Lndecode(decode);
-	hyperstone_sardi(cpustate, decode);
+	hyperstone_sardi(decode);
 }
 
-static void hyperstone_op86(hyperstone_state *cpustate)
+static void hyperstone_op86(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_sard(cpustate, decode);
+	hyperstone_sard(decode);
 }
 
-static void hyperstone_op87(hyperstone_state *cpustate)
+static void hyperstone_op87(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_sar(cpustate, decode);
+	hyperstone_sar(decode);
 }
 
-static void hyperstone_op88(hyperstone_state *cpustate)
+static void hyperstone_op88(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Lndecode(decode);
-	hyperstone_shldi(cpustate, decode);
+	hyperstone_shldi(decode);
 }
 
-static void hyperstone_op89(hyperstone_state *cpustate)
+static void hyperstone_op89(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Lndecode(decode);
-	hyperstone_shldi(cpustate, decode);
+	hyperstone_shldi(decode);
 }
 
-static void hyperstone_op8a(hyperstone_state *cpustate)
+static void hyperstone_op8a(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_shld(cpustate, decode);
+	hyperstone_shld(decode);
 }
 
-static void hyperstone_op8b(hyperstone_state *cpustate)
+static void hyperstone_op8b(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_shl(cpustate, decode);
+	hyperstone_shl(decode);
 }
 
-static void hyperstone_op8c(hyperstone_state *cpustate)
+static void hyperstone_op8c(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	no_decode(decode);
-	reserved(cpustate, decode);
+	reserved(decode);
 }
 
-static void hyperstone_op8d(hyperstone_state *cpustate)
+static void hyperstone_op8d(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	no_decode(decode);
-	reserved(cpustate, decode);
+	reserved(decode);
 }
 
-static void hyperstone_op8e(hyperstone_state *cpustate)
+static void hyperstone_op8e(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_testlz(cpustate, decode);
+	hyperstone_testlz(decode);
 }
 
-static void hyperstone_op8f(hyperstone_state *cpustate)
+static void hyperstone_op8f(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_rol(cpustate, decode);
+	hyperstone_rol(decode);
 }
 
 
 
-static void hyperstone_op90(hyperstone_state *cpustate)
+static void hyperstone_op90(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 0, 0);
-	hyperstone_ldxx1(cpustate, decode);
+	hyperstone_ldxx1(decode);
 }
 
-static void hyperstone_op91(hyperstone_state *cpustate)
+static void hyperstone_op91(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 0, 1);
-	hyperstone_ldxx1(cpustate, decode);
+	hyperstone_ldxx1(decode);
 }
 
-static void hyperstone_op92(hyperstone_state *cpustate)
+static void hyperstone_op92(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 1, 0);
-	hyperstone_ldxx1(cpustate, decode);
+	hyperstone_ldxx1(decode);
 }
 
-static void hyperstone_op93(hyperstone_state *cpustate)
+static void hyperstone_op93(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 1, 1);
-	hyperstone_ldxx1(cpustate, decode);
+	hyperstone_ldxx1(decode);
 }
 
-static void hyperstone_op94(hyperstone_state *cpustate)
+static void hyperstone_op94(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 0, 0);
-	hyperstone_ldxx2(cpustate, decode);
+	hyperstone_ldxx2(decode);
 }
 
-static void hyperstone_op95(hyperstone_state *cpustate)
+static void hyperstone_op95(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 0, 1);
-	hyperstone_ldxx2(cpustate, decode);
+	hyperstone_ldxx2(decode);
 }
 
-static void hyperstone_op96(hyperstone_state *cpustate)
+static void hyperstone_op96(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 1, 0);
-	hyperstone_ldxx2(cpustate, decode);
+	hyperstone_ldxx2(decode);
 }
 
-static void hyperstone_op97(hyperstone_state *cpustate)
+static void hyperstone_op97(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 1, 1);
-	hyperstone_ldxx2(cpustate, decode);
+	hyperstone_ldxx2(decode);
 }
 
-static void hyperstone_op98(hyperstone_state *cpustate)
+static void hyperstone_op98(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 0, 0);
-	hyperstone_stxx1(cpustate, decode);
+	hyperstone_stxx1(decode);
 }
 
-static void hyperstone_op99(hyperstone_state *cpustate)
+static void hyperstone_op99(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 0, 1);
-	hyperstone_stxx1(cpustate, decode);
+	hyperstone_stxx1(decode);
 }
 
-static void hyperstone_op9a(hyperstone_state *cpustate)
+static void hyperstone_op9a(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 1, 0);
-	hyperstone_stxx1(cpustate, decode);
+	hyperstone_stxx1(decode);
 }
 
-static void hyperstone_op9b(hyperstone_state *cpustate)
+static void hyperstone_op9b(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 1, 1);
-	hyperstone_stxx1(cpustate, decode);
+	hyperstone_stxx1(decode);
 }
 
-static void hyperstone_op9c(hyperstone_state *cpustate)
+static void hyperstone_op9c(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 0, 0);
-	hyperstone_stxx2(cpustate, decode);
+	hyperstone_stxx2(decode);
 }
 
-static void hyperstone_op9d(hyperstone_state *cpustate)
+static void hyperstone_op9d(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 0, 1);
-	hyperstone_stxx2(cpustate, decode);
+	hyperstone_stxx2(decode);
 }
 
-static void hyperstone_op9e(hyperstone_state *cpustate)
+static void hyperstone_op9e(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 1, 0);
-	hyperstone_stxx2(cpustate, decode);
+	hyperstone_stxx2(decode);
 }
 
-static void hyperstone_op9f(hyperstone_state *cpustate)
+static void hyperstone_op9f(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdisdecode(decode, 1, 1);
-	hyperstone_stxx2(cpustate, decode);
+	hyperstone_stxx2(decode);
 }
 
 
 
-static void hyperstone_opa0(hyperstone_state *cpustate)
+static void hyperstone_opa0(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 0);
-	hyperstone_shri(cpustate, decode);
+	hyperstone_shri(decode);
 }
 
-static void hyperstone_opa1(hyperstone_state *cpustate)
+static void hyperstone_opa1(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 0);
-	hyperstone_shri(cpustate, decode);
+	hyperstone_shri(decode);
 }
 
-static void hyperstone_opa2(hyperstone_state *cpustate)
+static void hyperstone_opa2(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 1);
-	hyperstone_shri(cpustate, decode);
+	hyperstone_shri(decode);
 }
 
-static void hyperstone_opa3(hyperstone_state *cpustate)
+static void hyperstone_opa3(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 1);
-	hyperstone_shri(cpustate, decode);
+	hyperstone_shri(decode);
 }
 
-static void hyperstone_opa4(hyperstone_state *cpustate)
+static void hyperstone_opa4(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 0);
-	hyperstone_sari(cpustate, decode);
+	hyperstone_sari(decode);
 }
 
-static void hyperstone_opa5(hyperstone_state *cpustate)
+static void hyperstone_opa5(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 0);
-	hyperstone_sari(cpustate, decode);
+	hyperstone_sari(decode);
 }
 
-static void hyperstone_opa6(hyperstone_state *cpustate)
+static void hyperstone_opa6(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 1);
-	hyperstone_sari(cpustate, decode);
+	hyperstone_sari(decode);
 }
 
-static void hyperstone_opa7(hyperstone_state *cpustate)
+static void hyperstone_opa7(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 1);
-	hyperstone_sari(cpustate, decode);
+	hyperstone_sari(decode);
 }
 
-static void hyperstone_opa8(hyperstone_state *cpustate)
+static void hyperstone_opa8(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 0);
-	hyperstone_shli(cpustate, decode);
+	hyperstone_shli(decode);
 }
 
-static void hyperstone_opa9(hyperstone_state *cpustate)
+static void hyperstone_opa9(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 0);
-	hyperstone_shli(cpustate, decode);
+	hyperstone_shli(decode);
 }
 
-static void hyperstone_opaa(hyperstone_state *cpustate)
+static void hyperstone_opaa(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 1);
-	hyperstone_shli(cpustate, decode);
+	hyperstone_shli(decode);
 }
 
-static void hyperstone_opab(hyperstone_state *cpustate)
+static void hyperstone_opab(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 1);
-	hyperstone_shli(cpustate, decode);
+	hyperstone_shli(decode);
 }
 
-static void hyperstone_opac(hyperstone_state *cpustate)
+static void hyperstone_opac(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	no_decode(decode);
-	reserved(cpustate, decode);
+	reserved(decode);
 }
 
-static void hyperstone_opad(hyperstone_state *cpustate)
+static void hyperstone_opad(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	no_decode(decode);
-	reserved(cpustate, decode);
+	reserved(decode);
 }
 
-static void hyperstone_opae(hyperstone_state *cpustate)
+static void hyperstone_opae(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	no_decode(decode);
-	reserved(cpustate, decode);
+	reserved(decode);
 }
 
-static void hyperstone_opaf(hyperstone_state *cpustate)
+static void hyperstone_opaf(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	no_decode(decode);
-	reserved(cpustate, decode);
+	reserved(decode);
 }
 
 
 
-static void hyperstone_opb0(hyperstone_state *cpustate)
+static void hyperstone_opb0(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_mulu(cpustate, decode);
+	hyperstone_mulu(decode);
 }
 
-static void hyperstone_opb1(hyperstone_state *cpustate)
+static void hyperstone_opb1(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_mulu(cpustate, decode);
+	hyperstone_mulu(decode);
 }
 
-static void hyperstone_opb2(hyperstone_state *cpustate)
+static void hyperstone_opb2(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_mulu(cpustate, decode);
+	hyperstone_mulu(decode);
 }
 
-static void hyperstone_opb3(hyperstone_state *cpustate)
+static void hyperstone_opb3(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_mulu(cpustate, decode);
+	hyperstone_mulu(decode);
 }
 
-static void hyperstone_opb4(hyperstone_state *cpustate)
+static void hyperstone_opb4(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_muls(cpustate, decode);
+	hyperstone_muls(decode);
 }
 
-static void hyperstone_opb5(hyperstone_state *cpustate)
+static void hyperstone_opb5(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_muls(cpustate, decode);
+	hyperstone_muls(decode);
 }
 
-static void hyperstone_opb6(hyperstone_state *cpustate)
+static void hyperstone_opb6(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_muls(cpustate, decode);
+	hyperstone_muls(decode);
 }
 
-static void hyperstone_opb7(hyperstone_state *cpustate)
+static void hyperstone_opb7(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_muls(cpustate, decode);
+	hyperstone_muls(decode);
 }
 
-static void hyperstone_opb8(hyperstone_state *cpustate)
+static void hyperstone_opb8(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 0);
-	hyperstone_set(cpustate, decode);
+	hyperstone_set(decode);
 }
 
-static void hyperstone_opb9(hyperstone_state *cpustate)
+static void hyperstone_opb9(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 0);
-	hyperstone_set(cpustate, decode);
+	hyperstone_set(decode);
 }
 
-static void hyperstone_opba(hyperstone_state *cpustate)
+static void hyperstone_opba(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 1);
-	hyperstone_set(cpustate, decode);
+	hyperstone_set(decode);
 }
 
-static void hyperstone_opbb(hyperstone_state *cpustate)
+static void hyperstone_opbb(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	Rndecode(decode, 1);
-	hyperstone_set(cpustate, decode);
+	hyperstone_set(decode);
 }
 
-static void hyperstone_opbc(hyperstone_state *cpustate)
+static void hyperstone_opbc(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 0);
-	hyperstone_mul(cpustate, decode);
+	hyperstone_mul(decode);
 }
 
-static void hyperstone_opbd(hyperstone_state *cpustate)
+static void hyperstone_opbd(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 0, 1);
-	hyperstone_mul(cpustate, decode);
+	hyperstone_mul(decode);
 }
 
-static void hyperstone_opbe(hyperstone_state *cpustate)
+static void hyperstone_opbe(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 0);
-	hyperstone_mul(cpustate, decode);
+	hyperstone_mul(decode);
 }
 
-static void hyperstone_opbf(hyperstone_state *cpustate)
+static void hyperstone_opbf(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	RRdecode(decode, 1, 1);
-	hyperstone_mul(cpustate, decode);
+	hyperstone_mul(decode);
 }
 
 
 
-static void hyperstone_opc0(hyperstone_state *cpustate)
+static void hyperstone_opc0(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fadd(cpustate, decode);
+	hyperstone_fadd(decode);
 }
 
-static void hyperstone_opc1(hyperstone_state *cpustate)
+static void hyperstone_opc1(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_faddd(cpustate, decode);
+	hyperstone_faddd(decode);
 }
 
-static void hyperstone_opc2(hyperstone_state *cpustate)
+static void hyperstone_opc2(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fsub(cpustate, decode);
+	hyperstone_fsub(decode);
 }
 
-static void hyperstone_opc3(hyperstone_state *cpustate)
+static void hyperstone_opc3(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fsubd(cpustate, decode);
+	hyperstone_fsubd(decode);
 }
 
-static void hyperstone_opc4(hyperstone_state *cpustate)
+static void hyperstone_opc4(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fmul(cpustate, decode);
+	hyperstone_fmul(decode);
 }
 
-static void hyperstone_opc5(hyperstone_state *cpustate)
+static void hyperstone_opc5(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fmuld(cpustate, decode);
+	hyperstone_fmuld(decode);
 }
 
-static void hyperstone_opc6(hyperstone_state *cpustate)
+static void hyperstone_opc6(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fdiv(cpustate, decode);
+	hyperstone_fdiv(decode);
 }
 
-static void hyperstone_opc7(hyperstone_state *cpustate)
+static void hyperstone_opc7(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fdivd(cpustate, decode);
+	hyperstone_fdivd(decode);
 }
 
-static void hyperstone_opc8(hyperstone_state *cpustate)
+static void hyperstone_opc8(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fcmp(cpustate, decode);
+	hyperstone_fcmp(decode);
 }
 
-static void hyperstone_opc9(hyperstone_state *cpustate)
+static void hyperstone_opc9(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fcmpd(cpustate, decode);
+	hyperstone_fcmpd(decode);
 }
 
-static void hyperstone_opca(hyperstone_state *cpustate)
+static void hyperstone_opca(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fcmpu(cpustate, decode);
+	hyperstone_fcmpu(decode);
 }
 
-static void hyperstone_opcb(hyperstone_state *cpustate)
+static void hyperstone_opcb(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fcmpud(cpustate, decode);
+	hyperstone_fcmpud(decode);
 }
 
-static void hyperstone_opcc(hyperstone_state *cpustate)
+static void hyperstone_opcc(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fcvt(cpustate, decode);
+	hyperstone_fcvt(decode);
 }
 
-static void hyperstone_opcd(hyperstone_state *cpustate)
+static void hyperstone_opcd(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_fcvtd(cpustate, decode);
+	hyperstone_fcvtd(decode);
 }
 
-static void hyperstone_opce(hyperstone_state *cpustate)
+static void hyperstone_opce(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLextdecode(decode);
-	hyperstone_extend(cpustate, decode);
+	hyperstone_extend(decode);
 }
 
-static void hyperstone_opcf(hyperstone_state *cpustate)
+static void hyperstone_opcf(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_do(cpustate, decode);
+	hyperstone_do(decode);
 }
 
 
 
-static void hyperstone_opd0(hyperstone_state *cpustate)
+static void hyperstone_opd0(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 0);
-	hyperstone_ldwr(cpustate, decode);
+	hyperstone_ldwr(decode);
 }
 
-static void hyperstone_opd1(hyperstone_state *cpustate)
+static void hyperstone_opd1(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 1);
-	hyperstone_ldwr(cpustate, decode);
+	hyperstone_ldwr(decode);
 }
 
-static void hyperstone_opd2(hyperstone_state *cpustate)
+static void hyperstone_opd2(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 0);
-	hyperstone_lddr(cpustate, decode);
+	hyperstone_lddr(decode);
 }
 
-static void hyperstone_opd3(hyperstone_state *cpustate)
+static void hyperstone_opd3(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 1);
-	hyperstone_lddr(cpustate, decode);
+	hyperstone_lddr(decode);
 }
 
-static void hyperstone_opd4(hyperstone_state *cpustate)
+static void hyperstone_opd4(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 0);
-	hyperstone_ldwp(cpustate, decode);
+	hyperstone_ldwp(decode);
 }
 
-static void hyperstone_opd5(hyperstone_state *cpustate)
+static void hyperstone_opd5(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 1);
-	hyperstone_ldwp(cpustate, decode);
+	hyperstone_ldwp(decode);
 }
 
-static void hyperstone_opd6(hyperstone_state *cpustate)
+static void hyperstone_opd6(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 0);
-	hyperstone_lddp(cpustate, decode);
+	hyperstone_lddp(decode);
 }
 
-static void hyperstone_opd7(hyperstone_state *cpustate)
+static void hyperstone_opd7(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 1);
-	hyperstone_lddp(cpustate, decode);
+	hyperstone_lddp(decode);
 }
 
-static void hyperstone_opd8(hyperstone_state *cpustate)
+static void hyperstone_opd8(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 0);
-	hyperstone_stwr(cpustate, decode);
+	hyperstone_stwr(decode);
 }
 
-static void hyperstone_opd9(hyperstone_state *cpustate)
+static void hyperstone_opd9(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 1);
-	hyperstone_stwr(cpustate, decode);
+	hyperstone_stwr(decode);
 }
 
-static void hyperstone_opda(hyperstone_state *cpustate)
+static void hyperstone_opda(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 0);
-	hyperstone_stdr(cpustate, decode);
+	hyperstone_stdr(decode);
 }
 
-static void hyperstone_opdb(hyperstone_state *cpustate)
+static void hyperstone_opdb(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 1);
-	hyperstone_stdr(cpustate, decode);
+	hyperstone_stdr(decode);
 }
 
-static void hyperstone_opdc(hyperstone_state *cpustate)
+static void hyperstone_opdc(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 0);
-	hyperstone_stwp(cpustate, decode);
+	hyperstone_stwp(decode);
 }
 
-static void hyperstone_opdd(hyperstone_state *cpustate)
+static void hyperstone_opdd(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 1);
-	hyperstone_stwp(cpustate, decode);
+	hyperstone_stwp(decode);
 }
 
-static void hyperstone_opde(hyperstone_state *cpustate)
+static void hyperstone_opde(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 0);
-	hyperstone_stdp(cpustate, decode);
+	hyperstone_stdp(decode);
 }
 
-static void hyperstone_opdf(hyperstone_state *cpustate)
+static void hyperstone_opdf(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRdecode(decode, 1);
-	hyperstone_stdp(cpustate, decode);
+	hyperstone_stdp(decode);
 }
 
 
 
-static void hyperstone_ope0(hyperstone_state *cpustate)
+static void hyperstone_ope0(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbv(cpustate, decode);
+	hyperstone_dbv(decode);
 }
 
-static void hyperstone_ope1(hyperstone_state *cpustate)
+static void hyperstone_ope1(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbnv(cpustate, decode);
+	hyperstone_dbnv(decode);
 }
 
-static void hyperstone_ope2(hyperstone_state *cpustate)
+static void hyperstone_ope2(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbe(cpustate, decode);
+	hyperstone_dbe(decode);
 }
 
-static void hyperstone_ope3(hyperstone_state *cpustate)
+static void hyperstone_ope3(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbne(cpustate, decode);
+	hyperstone_dbne(decode);
 }
 
-static void hyperstone_ope4(hyperstone_state *cpustate)
+static void hyperstone_ope4(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbc(cpustate, decode);
+	hyperstone_dbc(decode);
 }
 
-static void hyperstone_ope5(hyperstone_state *cpustate)
+static void hyperstone_ope5(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbnc(cpustate, decode);
+	hyperstone_dbnc(decode);
 }
 
-static void hyperstone_ope6(hyperstone_state *cpustate)
+static void hyperstone_ope6(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbse(cpustate, decode);
+	hyperstone_dbse(decode);
 }
 
-static void hyperstone_ope7(hyperstone_state *cpustate)
+static void hyperstone_ope7(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbht(cpustate, decode);
+	hyperstone_dbht(decode);
 }
 
-static void hyperstone_ope8(hyperstone_state *cpustate)
+static void hyperstone_ope8(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbn(cpustate, decode);
+	hyperstone_dbn(decode);
 }
 
-static void hyperstone_ope9(hyperstone_state *cpustate)
+static void hyperstone_ope9(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbnn(cpustate, decode);
+	hyperstone_dbnn(decode);
 }
 
-static void hyperstone_opea(hyperstone_state *cpustate)
+static void hyperstone_opea(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dble(cpustate, decode);
+	hyperstone_dble(decode);
 }
 
-static void hyperstone_opeb(hyperstone_state *cpustate)
+static void hyperstone_opeb(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbgt(cpustate, decode);
+	hyperstone_dbgt(decode);
 }
 
-static void hyperstone_opec(hyperstone_state *cpustate)
+static void hyperstone_opec(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_dbr(cpustate, decode);
+	hyperstone_dbr(decode);
 }
 
-static void hyperstone_oped(hyperstone_state *cpustate)
+static void hyperstone_oped(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LLdecode(decode);
-	hyperstone_frame(cpustate, decode);
+	hyperstone_frame(decode);
 }
 
-static void hyperstone_opee(hyperstone_state *cpustate)
+static void hyperstone_opee(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRconstdecode(decode, 0);
-	hyperstone_call(cpustate, decode);
+	hyperstone_call(decode);
 }
 
-static void hyperstone_opef(hyperstone_state *cpustate)
+static void hyperstone_opef(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	LRconstdecode(decode, 1);
-	hyperstone_call(cpustate, decode);
+	hyperstone_call(decode);
 }
 
 
 
-static void hyperstone_opf0(hyperstone_state *cpustate)
+static void hyperstone_opf0(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_bv(cpustate, decode);
+	hyperstone_bv(decode);
 }
 
-static void hyperstone_opf1(hyperstone_state *cpustate)
+static void hyperstone_opf1(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_bnv(cpustate, decode);
+	hyperstone_bnv(decode);
 }
 
-static void hyperstone_opf2(hyperstone_state *cpustate)
+static void hyperstone_opf2(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_be(cpustate, decode);
+	hyperstone_be(decode);
 }
 
-static void hyperstone_opf3(hyperstone_state *cpustate)
+static void hyperstone_opf3(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_bne(cpustate, decode);
+	hyperstone_bne(decode);
 }
 
-static void hyperstone_opf4(hyperstone_state *cpustate)
+static void hyperstone_opf4(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_bc(cpustate, decode);
+	hyperstone_bc(decode);
 }
 
-static void hyperstone_opf5(hyperstone_state *cpustate)
+static void hyperstone_opf5(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_bnc(cpustate, decode);
+	hyperstone_bnc(decode);
 }
 
-static void hyperstone_opf6(hyperstone_state *cpustate)
+static void hyperstone_opf6(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_bse(cpustate, decode);
+	hyperstone_bse(decode);
 }
 
-static void hyperstone_opf7(hyperstone_state *cpustate)
+static void hyperstone_opf7(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_bht(cpustate, decode);
+	hyperstone_bht(decode);
 }
 
-static void hyperstone_opf8(hyperstone_state *cpustate)
+static void hyperstone_opf8(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_bn(cpustate, decode);
+	hyperstone_bn(decode);
 }
 
-static void hyperstone_opf9(hyperstone_state *cpustate)
+static void hyperstone_opf9(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_bnn(cpustate, decode);
+	hyperstone_bnn(decode);
 }
 
-static void hyperstone_opfa(hyperstone_state *cpustate)
+static void hyperstone_opfa(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_ble(cpustate, decode);
+	hyperstone_ble(decode);
 }
 
-static void hyperstone_opfb(hyperstone_state *cpustate)
+static void hyperstone_opfb(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_bgt(cpustate, decode);
+	hyperstone_bgt(decode);
 }
 
-static void hyperstone_opfc(hyperstone_state *cpustate)
+static void hyperstone_opfc(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCreldecode(decode);
-	hyperstone_br(cpustate, decode);
+	hyperstone_br(decode);
 }
 
-static void hyperstone_opfd(hyperstone_state *cpustate)
+static void hyperstone_opfd(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCadrdecode(decode);
-	hyperstone_trap(cpustate, decode);
+	hyperstone_trap(decode);
 }
 
-static void hyperstone_opfe(hyperstone_state *cpustate)
+static void hyperstone_opfe(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCadrdecode(decode);
-	hyperstone_trap(cpustate, decode);
+	hyperstone_trap(decode);
 }
 
-static void hyperstone_opff(hyperstone_state *cpustate)
+static void hyperstone_opff(UINT16 opcode)
 {
 	LOCAL_DECODE_INIT;
 	PCadrdecode(decode);
-	hyperstone_trap(cpustate, decode);
+	hyperstone_trap(decode);
 }
 
 
-static void (*const hyperstone_op[0x100])(hyperstone_state *cpustate) =
+static void (*const hyperstone_op[0x100])(UINT16 opcode) =
 {
 	hyperstone_op00, hyperstone_op01, hyperstone_op02, hyperstone_op03,
 	hyperstone_op04, hyperstone_op05, hyperstone_op06, hyperstone_op07,

@@ -2,10 +2,8 @@
 // /home/ms/source/sidplay/libsidplay/emu/RCS/enve_dl.h,v
 //
 
-#pragma once
-
-#ifndef __SIDE6581_H__
-#define __SIDE6581_H__
+#ifndef ENVE_DL_H
+#define ENVE_DL_H
 
 
 //
@@ -123,4 +121,4 @@ static const UINT8 releaseTab[] =
 };
 
 
-#endif /* __SIDE6581_H__ */
+#endif

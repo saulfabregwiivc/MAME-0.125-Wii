@@ -30,6 +30,7 @@
  */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "namcond1.h"   // only while debugging
 #include "video/ygv608.h"
 
@@ -50,10 +51,10 @@ static tilemap *tilemap_A = NULL;
 static tilemap *tilemap_B = NULL;
 static bitmap_t *work_bitmap = NULL;
 
-static void HandleYGV608Reset( running_machine *machine );
-static void HandleRomTransfers( running_machine *machine );
+static void HandleYGV608Reset( void );
+static void HandleRomTransfers( void );
 static void SetPreShortcuts( int reg, int data );
-static void SetPostShortcuts( running_machine *machine, int reg );
+static void SetPostShortcuts( int reg );
 
 #ifdef MAME_DEBUG
 static void ShowYGV608Registers( void );
@@ -78,7 +79,7 @@ INTERRUPT_GEN( ygv608_timed_interrupt )
 	{
 		ygv608.ports.s.p6 |= p6_fv;
 		if (ygv608.regs.s.r14 & r14_iev)
-			irq2_line_hold(device);
+			irq2_line_hold(machine, cpunum);
 	}
 
 	/* once every 60Hz, set the position detection flag (somewhere) */
@@ -86,7 +87,7 @@ INTERRUPT_GEN( ygv608_timed_interrupt )
 	{
 		ygv608.ports.s.p6 |= p6_fp;
 		if (ygv608.regs.s.r14 & r14_iep)
-			irq2_line_hold(device);
+			irq2_line_hold(machine, cpunum);
 	}
 }
 
@@ -481,17 +482,17 @@ static STATE_POSTLOAD( ygv608_postload )
 	ygv608.tilemap_resize = 1;
 
 	for(i = 0; i < 50; i++)
-		SetPostShortcuts(machine, i);
+		SetPostShortcuts(i);
 }
 
 static void ygv608_register_state_save(running_machine *machine)
 {
-	state_save_register_item_array(machine, "ygv608", NULL, 0, ygv608.ports.b);
-	state_save_register_item_array(machine, "ygv608", NULL, 0, ygv608.regs.b);
-	state_save_register_item_array(machine, "ygv608", NULL, 0, ygv608.pattern_name_table);
-	state_save_register_item_array(machine, "ygv608", NULL, 0, ygv608.sprite_attribute_table.b);
-	state_save_register_item_2d_array(machine, "ygv608", NULL, 0, ygv608.scroll_data_table);
-	state_save_register_item_2d_array(machine, "ygv608", NULL, 0, ygv608.colour_palette);
+	state_save_register_item_array("ygv608", 0, ygv608.ports.b);
+	state_save_register_item_array("ygv608", 0, ygv608.regs.b);
+	state_save_register_item_array("ygv608", 0, ygv608.pattern_name_table);
+	state_save_register_item_array("ygv608", 0, ygv608.sprite_attribute_table.b);
+	state_save_register_item_2d_array("ygv608", 0, ygv608.scroll_data_table);
+	state_save_register_item_2d_array("ygv608", 0, ygv608.colour_palette);
 
 	state_save_register_postload(machine, ygv608_postload, NULL);
 }
@@ -514,21 +515,21 @@ VIDEO_START( ygv608 )
 	namcond1_gfxbank = 0;
 
 	/* create tilemaps of all sizes and combinations */
-	tilemap_A_cache_8[0] = tilemap_create(machine, get_tile_info_A_8, get_tile_offset,  8,8, 32,32);
-	tilemap_A_cache_8[1] = tilemap_create(machine, get_tile_info_A_8, get_tile_offset,  8,8, 64,32);
-	tilemap_A_cache_8[2] = tilemap_create(machine, get_tile_info_A_8, get_tile_offset,  8,8, 32,64);
+	tilemap_A_cache_8[0] = tilemap_create(get_tile_info_A_8, get_tile_offset,  8,8, 32,32);
+	tilemap_A_cache_8[1] = tilemap_create(get_tile_info_A_8, get_tile_offset,  8,8, 64,32);
+	tilemap_A_cache_8[2] = tilemap_create(get_tile_info_A_8, get_tile_offset,  8,8, 32,64);
 
-	tilemap_A_cache_16[0] = tilemap_create(machine, get_tile_info_A_16, get_tile_offset,  16,16, 32,32);
-	tilemap_A_cache_16[1] = tilemap_create(machine, get_tile_info_A_16, get_tile_offset,  16,16, 64,32);
-	tilemap_A_cache_16[2] = tilemap_create(machine, get_tile_info_A_16, get_tile_offset,  16,16, 32,64);
+	tilemap_A_cache_16[0] = tilemap_create(get_tile_info_A_16, get_tile_offset,  16,16, 32,32);
+	tilemap_A_cache_16[1] = tilemap_create(get_tile_info_A_16, get_tile_offset,  16,16, 64,32);
+	tilemap_A_cache_16[2] = tilemap_create(get_tile_info_A_16, get_tile_offset,  16,16, 32,64);
 
-	tilemap_B_cache_8[0] = tilemap_create(machine, get_tile_info_B_8, get_tile_offset,  8,8, 32,32);
-	tilemap_B_cache_8[1] = tilemap_create(machine, get_tile_info_B_8, get_tile_offset,  8,8, 64,32);
-	tilemap_B_cache_8[2] = tilemap_create(machine, get_tile_info_B_8, get_tile_offset,  8,8, 32,64);
+	tilemap_B_cache_8[0] = tilemap_create(get_tile_info_B_8, get_tile_offset,  8,8, 32,32);
+	tilemap_B_cache_8[1] = tilemap_create(get_tile_info_B_8, get_tile_offset,  8,8, 64,32);
+	tilemap_B_cache_8[2] = tilemap_create(get_tile_info_B_8, get_tile_offset,  8,8, 32,64);
 
-	tilemap_B_cache_16[0] = tilemap_create(machine, get_tile_info_B_16, get_tile_offset,  16,16, 32,32);
-	tilemap_B_cache_16[1] = tilemap_create(machine, get_tile_info_B_16, get_tile_offset,  16,16, 64,32);
-	tilemap_B_cache_16[2] = tilemap_create(machine, get_tile_info_B_16, get_tile_offset,  16,16, 32,64);
+	tilemap_B_cache_16[0] = tilemap_create(get_tile_info_B_16, get_tile_offset,  16,16, 32,32);
+	tilemap_B_cache_16[1] = tilemap_create(get_tile_info_B_16, get_tile_offset,  16,16, 64,32);
+	tilemap_B_cache_16[2] = tilemap_create(get_tile_info_B_16, get_tile_offset,  16,16, 32,64);
 
 	tilemap_A = NULL;
 	tilemap_B = NULL;
@@ -537,13 +538,13 @@ VIDEO_START( ygv608 )
 	add_exit_callback(machine, ygv608_exit);
 }
 
-static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
+static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
 {
 #ifdef _ENABLE_SPRITES
 
   // sprites are always clipped to 512x512
   // - regardless of the visible display dimensions
-  rectangle spriteClip = { 0, 512, 0, 512 };
+  static rectangle spriteClip = { 0, 512, 0, 512 };
 
   PSPRITE_ATTR sa;
   int flipx = 0, flipy = 0;
@@ -590,24 +591,27 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	    logerror( "SZ_8X8: sprite=%d\n", code );
 	    code = 0;
       }
-      drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_8X8_4BIT],
+      drawgfx( bitmap, machine->gfx[GFX_8X8_4BIT],
 	       code+namcond1_gfxbank*0x10000,
 	       color,
 	       flipx,flipy,
-	       sx,sy,0x00);
+	       sx,sy,
+	       &spriteClip,TRANSPARENCY_PEN,0x00);
       // redraw with wrap-around
       if( sx > 512-8 )
-        drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_8X8_4BIT],
+        drawgfx( bitmap, machine->gfx[GFX_8X8_4BIT],
 	        code+namcond1_gfxbank*0x10000,
 	        color,
 	        flipx,flipy,
-	        sx-512,sy,0x00);
+	        sx-512,sy,
+	        &spriteClip,TRANSPARENCY_PEN,0x00);
       if( sy > 512-8 )
-        drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_8X8_4BIT],
+        drawgfx( bitmap, machine->gfx[GFX_8X8_4BIT],
 	        code+namcond1_gfxbank*0x10000,
 	        color,
 	        flipx,flipy,
-	        sx,sy-512,0x00);
+	        sx,sy-512,
+	        &spriteClip,TRANSPARENCY_PEN,0x00);
       // really should draw again for both wrapped!
       // - ignore until someone thinks it's required
       break;
@@ -620,24 +624,27 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	    logerror( "SZ_8X8: sprite=%d\n", code );
 	    code = 0;
       }
-      drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_16X16_4BIT],
+      drawgfx( bitmap, machine->gfx[GFX_16X16_4BIT],
 	       code+namcond1_gfxbank*0x4000,
 	       color,
 	       flipx,flipy,
-	       sx,sy,0x00);
+	       sx,sy,
+	       &spriteClip,TRANSPARENCY_PEN,0x00);
       // redraw with wrap-around
       if( sx > 512-16 )
-        drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_16X16_4BIT],
+        drawgfx( bitmap, machine->gfx[GFX_16X16_4BIT],
 	        code+namcond1_gfxbank*0x4000,
 	        color,
 	        flipx,flipy,
-	        sx-512,sy,0x00);
+	        sx-512,sy,
+	        &spriteClip,TRANSPARENCY_PEN,0x00);
       if( sy > 512-16 )
-        drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_16X16_4BIT],
+        drawgfx( bitmap, machine->gfx[GFX_16X16_4BIT],
 	        code+namcond1_gfxbank*0x4000,
 	        color,
 	        flipx,flipy,
-	        sx,sy-512,0x00);
+	        sx,sy-512,
+	        &spriteClip,TRANSPARENCY_PEN,0x00);
       // really should draw again for both wrapped!
       // - ignore until someone thinks it's required
       break;
@@ -650,24 +657,27 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	  logerror( "SZ_32X32: sprite=%d\n", code );
 	code = 0;
       }
-      drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_32X32_4BIT],
+      drawgfx( bitmap, machine->gfx[GFX_32X32_4BIT],
 	       code+namcond1_gfxbank*0x1000,
 	       color,
 	       flipx,flipy,
-	       sx,sy,0x00);
+	       sx,sy,
+	       &spriteClip,TRANSPARENCY_PEN,0x00);
       // redraw with wrap-around
       if( sx > 512-32 )
-        drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_32X32_4BIT],
+        drawgfx( bitmap, machine->gfx[GFX_32X32_4BIT],
 	        code+namcond1_gfxbank*0x1000,
 	        color,
 	        flipx,flipy,
-	        sx-512,sy,0x00);
+	        sx-512,sy,
+	        &spriteClip,TRANSPARENCY_PEN,0x00);
       if( sy > 512-32 )
-        drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_32X32_4BIT],
+        drawgfx( bitmap, machine->gfx[GFX_32X32_4BIT],
 	        code+namcond1_gfxbank*0x1000,
 	        color,
 	        flipx,flipy,
-	        sx,sy-512,0x00);
+	        sx,sy-512,
+	        &spriteClip,TRANSPARENCY_PEN,0x00);
       // really should draw again for both wrapped!
       // - ignore until someone thinks it's required
       break;
@@ -680,24 +690,27 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	    logerror( "SZ_64X64: sprite=%d\n", code );
 	    code = 0;
       }
-      drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_64X64_4BIT],
+      drawgfx( bitmap, machine->gfx[GFX_64X64_4BIT],
 	       code+namcond1_gfxbank*0x400,
 	       color,
 	       flipx,flipy,
-	       sx,sy,0x00);
+	       sx,sy,
+	       &spriteClip,TRANSPARENCY_PEN,0x00);
       // redraw with wrap-around
       if( sx > 512-64 )
-        drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_64X64_4BIT],
+        drawgfx( bitmap, machine->gfx[GFX_64X64_4BIT],
 	        code+namcond1_gfxbank*0x400,
 	        color,
 	        flipx,flipy,
-	        sx-512,sy,0x00);
+	        sx-512,sy,
+	        &spriteClip,TRANSPARENCY_PEN,0x00);
       if( sy > 512-64 )
-        drawgfx_transpen( bitmap, &spriteClip,machine->gfx[GFX_64X64_4BIT],
+        drawgfx( bitmap, machine->gfx[GFX_64X64_4BIT],
 	        code+namcond1_gfxbank*0x400,
 	        color,
 	        flipx,flipy,
-	        sx,sy-512,0x00);
+	        sx,sy-512,
+	        &spriteClip,TRANSPARENCY_PEN,0x00);
       // really should draw again for both wrapped!
       // - ignore until someone thinks it's required
       break;
@@ -724,9 +737,7 @@ VIDEO_UPDATE( ygv608 )
 #ifdef _SHOW_VIDEO_DEBUG
     char buffer[64];
 #endif
-#ifdef _ENABLE_SCROLLY
     int col;
-#endif
 #ifdef _ENABLE_ROTATE_ZOOM
     int xc, yc;
     double r, alpha, sin_theta, cos_theta;
@@ -745,7 +756,7 @@ VIDEO_UPDATE( ygv608 )
 	// punt if not initialized
 	if (ygv608.page_x == 0 || ygv608.page_y == 0)
 	{
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 		return 0;
 	}
 
@@ -798,7 +809,7 @@ VIDEO_UPDATE( ygv608 )
 		tilemap_set_scroll_cols( tilemap_B, ygv608.page_x );
 
 		// now clear the screen in case we change to 1-plane mode
-		bitmap_fill( work_bitmap, cliprect , 0);
+		fillbitmap( work_bitmap, 0, cliprect );
 
 		// reset resize flag
 		ygv608.tilemap_resize = 0;
@@ -851,8 +862,8 @@ VIDEO_UPDATE( ygv608 )
 	if ((ygv608.regs.s.r7 & r7_md) & MD_1PLANE)
 	{
 		// If the background tilemap is disabled, we need to clear the bitmap to black
-		bitmap_fill (work_bitmap,cliprect,0);
-//      bitmap_fill (work_bitmap,visarea,1);
+		fillbitmap (work_bitmap,0,cliprect);
+//      fillbitmap (work_bitmap,1,visarea);
 	}
 	else
 #endif
@@ -872,14 +883,16 @@ VIDEO_UPDATE( ygv608 )
   cos_theta = (double)ygv608.dx / (double)0x10000;
 
   if( ygv608.regs.s.zron )
-    copyrozbitmap( bitmap, cliprect, work_bitmap,
+    copyrozbitmap( bitmap, work_bitmap,
                    ( visarea->min_x << 16 ) +
                     ygv608.ax + 0x10000 * r *
                     ( -sin( alpha ) * cos_theta + cos( alpha ) * sin_theta ),
                    ( visarea->min_y << 16 ) +
                     ygv608.ay + 0x10000 * r *
                     ( cos( alpha ) * cos_theta + sin( alpha ) * sin_theta ),
-                   ygv608.dx, ygv608.dxy, ygv608.dyx, ygv608.dy, 0);
+                   ygv608.dx, ygv608.dxy, ygv608.dyx, ygv608.dy, 0,
+                   cliprect,
+                   TRANSPARENCY_NONE, 0, 0 );
   else
 #endif
     copybitmap( bitmap, work_bitmap, 0, 0, 0, 0, cliprect);
@@ -887,7 +900,7 @@ VIDEO_UPDATE( ygv608 )
   // for some reason we can't use an opaque tilemap_A
   // so use a transparent but clear the work bitmap first
   // - look at why this is the case?!?
-  bitmap_fill( work_bitmap,visarea ,0);
+  fillbitmap( work_bitmap,0,visarea );
 
 	if ((ygv608.regs.s.r11 & r11_prm) == PRM_ASBDEX ||
 		(ygv608.regs.s.r11 & r11_prm) == PRM_ASEBDX )
@@ -897,11 +910,12 @@ VIDEO_UPDATE( ygv608 )
 
 #ifdef _ENABLE_ROTATE_ZOOM
   if( ygv608.regs.s.zron )
-    copyrozbitmap_trans( bitmap, cliprect, work_bitmap,
+    copyrozbitmap( bitmap, work_bitmap,
                    ygv608.ax, // + ( visarea->min_x << 16 ),
                    ygv608.ay, // + ( visarea->min_y << 16 ),
                    ygv608.dx, ygv608.dxy, ygv608.dyx, ygv608.dy, 0,
-                   0 );
+                   cliprect,
+                   TRANSPARENCY_PEN, 0, 0 );
   else
 #endif
     copybitmap_trans( bitmap, work_bitmap, 0, 0, 0, 0, cliprect, 0 );
@@ -1033,6 +1047,7 @@ READ16_HANDLER( ygv608_r )
 			if (ygv608.regs.s.r2 & r2_saar)
 				ygv608.regs.s.saa++;
 			return (data << 8);
+			break;
 
 		case 0x02: /* P#2 - scroll data port */
 			data = ygv608.scroll_data_table[(ygv608.regs.s.r2 & r2_b_a) >> 4][ygv608.regs.s.sca];
@@ -1044,6 +1059,7 @@ READ16_HANDLER( ygv608_r )
 					ygv608.regs.s.r2 ^= r2_b_a;
 			}
 			return( data << 8 );
+			break;
 
 		case 0x03: /* P#3 - color palette data port */
 			data = ygv608.colour_palette[ygv608.regs.s.cc][p3_state];
@@ -1054,6 +1070,7 @@ READ16_HANDLER( ygv608_r )
 					ygv608.regs.s.cc++;
 			}
 			return( data << 8 );
+			break;
 
 		case 0x04: /* P#4 - register data port */
 		{
@@ -1204,7 +1221,7 @@ WRITE16_HANDLER( ygv608_w )
 			if (++p3_state == 3)
 			{
 				p3_state = 0;
-				palette_set_color_rgb(space->machine,ygv608.regs.s.cc,
+				palette_set_color_rgb(machine,ygv608.regs.s.cc,
 			    	pal6bit(ygv608.colour_palette[ygv608.regs.s.cc][0]),
 			    	pal6bit(ygv608.colour_palette[ygv608.regs.s.cc][1]),
 			    	pal6bit(ygv608.colour_palette[ygv608.regs.s.cc][2]) );
@@ -1221,7 +1238,7 @@ WRITE16_HANDLER( ygv608_w )
 #endif
 			SetPreShortcuts (regNum, data);
 			ygv608.regs.b[regNum] = data;
-			SetPostShortcuts (space->machine, regNum);
+			SetPostShortcuts (regNum);
 			if (ygv608.ports.s.p5 & p5_rwai)
 			{
 				regNum ++;
@@ -1248,9 +1265,9 @@ WRITE16_HANDLER( ygv608_w )
 		case 0x07: /* P#7 - system control port */
 			ygv608.ports.b[7] = data;
 			if (ygv608.ports.b[7] & 0x3e)
-				HandleRomTransfers(space->machine);
+				HandleRomTransfers();
 			if (ygv608.ports.b[7] & 0x01)
-				HandleYGV608Reset(space->machine);
+				HandleYGV608Reset();
 			break;
 
 		default:
@@ -1259,7 +1276,7 @@ WRITE16_HANDLER( ygv608_w )
 	}
 }
 
-static void HandleYGV608Reset( running_machine *machine )
+static void HandleYGV608Reset( void )
 {
     int i;
 
@@ -1280,7 +1297,7 @@ static void HandleYGV608Reset( running_machine *machine )
     /* should set shortcuts here too */
     for( i=0; i<50; i++ ) {
       //SetPreShortcuts( i );
-      SetPostShortcuts( machine, i );
+      SetPostShortcuts( i );
     }
 }
 
@@ -1291,14 +1308,14 @@ static void HandleYGV608Reset( running_machine *machine )
     - So leave it in!
  */
 
-static void HandleRomTransfers(running_machine *machine)
+static void HandleRomTransfers(void)
 {
 #if 0
   static UINT8 *sdt = (UINT8 *)ygv608.scroll_data_table;
   static UINT8 *sat = (UINT8 *)ygv608.sprite_attribute_table.b;
 
   /* fudge copy from sprite data for now... */
-  UINT8 *RAM = machine->memory_region[0];
+  UINT8 *RAM = Machine->memory_region[0];
   int i;
 
   int src = ( ( (int)ygv608.regs.s.tb13 << 8 ) +
@@ -1403,7 +1420,7 @@ static void SetPreShortcuts( int reg, int data )
 // Set any "short-cut" variables after we have updated the YGV608 registers
 // - these are used only in optimisation of the emulation
 
-static void SetPostShortcuts( running_machine *machine, int reg )
+static void SetPostShortcuts( int reg )
 {
 	int plane, addr;
 
@@ -1414,8 +1431,8 @@ static void SetPostShortcuts( running_machine *machine, int reg )
 			UINT8 yTile = ygv608.regs.s.r0 & r0_pny;
 
 			if (yTile >= ygv608.page_y)
-				logerror ("%s:setting pny(%d) >= page_y(%d)\n", cpuexec_describe_context(machine),
-						yTile, ygv608.page_y );
+				logerror ("setting pny(%d) >= page_y(%d) @ $%X\n",
+						yTile, ygv608.page_y, activecpu_get_pc() );
 			yTile &= (ygv608.page_y - 1);
 			ygv608.regs.s.r0 &= ~r0_pny;
 			ygv608.regs.s.r0 |= yTile;
@@ -1427,8 +1444,8 @@ static void SetPostShortcuts( running_machine *machine, int reg )
 			UINT8 xTile = ygv608.regs.s.r1 & r1_pnx;
 
 			if (xTile >= ygv608.page_x)
-				logerror ("%s:setting pnx(%d) >= page_x(%d)\n", cpuexec_describe_context(machine),
-						xTile, ygv608.page_x );
+				logerror ("setting pnx(%d) >= page_x(%d) @ $%X\n",
+						xTile, ygv608.page_x, activecpu_get_pc() );
 			xTile &= (ygv608.page_x - 1);
 			ygv608.regs.s.r1 &= ~r1_pnx;
 			ygv608.regs.s.r1 |= xTile;
@@ -1560,7 +1577,7 @@ static void SetPostShortcuts( running_machine *machine, int reg )
 
 #ifdef MAME_DEBUG
 
-//#define SHOW_SOURCE_MODE
+#define nSHOW_SOURCE_MODE
 
 #if 0
 void dump_block( char *name, UINT8 *block, int len )
@@ -1582,9 +1599,7 @@ READ16_HANDLER( ygv608_debug_trigger )
 {
   static int oneshot = 0;
 
-#ifndef SHOW_SOURCE_MODE
   int i;
-#endif
   char ascii[16];
 
   if( oneshot )

@@ -24,6 +24,7 @@
 #include <math.h>
 
 #include "sndintrf.h"
+#include "deprecat.h"
 #include "streams.h"
 #include "ymz280b.h"
 
@@ -77,8 +78,7 @@ struct YMZ280BVoice
 	UINT8 irq_schedule;		/* 1 if the IRQ state is updated by timer */
 };
 
-typedef struct _ymz280b_state ymz280b_state;
-struct _ymz280b_state
+struct YMZ280BChip
 {
 	sound_stream * stream;			/* which stream are we using */
 	UINT8 *region_base;				/* pointer to the base of the region */
@@ -89,18 +89,17 @@ struct _ymz280b_state
 	UINT8 irq_enable;				/* current IRQ enable */
 	UINT8 keyon_enable;				/* key on enable */
 	double master_clock;			/* master clock frequency */
-	void (*irq_callback)(const device_config *, int);		/* IRQ callback */
+	void (*irq_callback)(int);		/* IRQ callback */
 	struct YMZ280BVoice	voice[8];	/* the 8 voices */
 	UINT32 rom_readback_addr;		/* where the CPU can read the ROM */
-	devcb_resolved_read8 ext_ram_read;		/* external RAM read handler */
-	devcb_resolved_write8 ext_ram_write;	/* external RAM write handler */
+	read8_machine_func ext_ram_read;		/* external RAM read handler */
+	write8_machine_func ext_ram_write;	/* external RAM write handler */
 
 #if MAKE_WAVS
 	void *		wavresample;			/* resampled waveform */
 #endif
 
 	INT16 *scratch;
-	const device_config *device;
 };
 
 /* step size index shift table */
@@ -132,17 +131,8 @@ static const timer_fired_func update_irq_state_cb[] =
 };
 
 
-INLINE ymz280b_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_YMZ280B);
-	return (ymz280b_state *)device->token;
-}
 
-
-INLINE void update_irq_state(ymz280b_state *chip)
+INLINE void update_irq_state(struct YMZ280BChip *chip)
 {
 	int irq_bits = chip->status_register & chip->irq_mask;
 
@@ -155,20 +145,20 @@ INLINE void update_irq_state(ymz280b_state *chip)
 	{
 		chip->irq_state = 1;
 		if (chip->irq_callback)
-			(*chip->irq_callback)(chip->device, 1);
+			(*chip->irq_callback)(1);
 		else logerror("YMZ280B: IRQ generated, but no callback specified!");
 	}
 	else if (!irq_bits && chip->irq_state)
 	{
 		chip->irq_state = 0;
 		if (chip->irq_callback)
-			(*chip->irq_callback)(chip->device, 0);
+			(*chip->irq_callback)(0);
 		else logerror("YMZ280B: IRQ generated, but no callback specified!");
 	}
 }
 
 
-INLINE void update_step(ymz280b_state *chip, struct YMZ280BVoice *voice)
+INLINE void update_step(struct YMZ280BChip *chip, struct YMZ280BVoice *voice)
 {
 	double frequency;
 
@@ -203,21 +193,21 @@ INLINE void update_volumes(struct YMZ280BVoice *voice)
 
 static STATE_POSTLOAD( YMZ280B_state_save_update_step )
 {
-	ymz280b_state *chip = (ymz280b_state *)param;
+	struct YMZ280BChip *chip = param;
 	int j;
 	for (j = 0; j < 8; j++)
 	{
 		struct YMZ280BVoice *voice = &chip->voice[j];
 		update_step(chip, voice);
 		if(voice->irq_schedule)
-			timer_set(machine, attotime_zero, chip, 0, update_irq_state_cb[j]);
+			timer_set(attotime_zero, chip, 0, update_irq_state_cb[j]);
 	}
 }
 
 
 static void update_irq_state_timer_common(void *param, int voicenum)
 {
-	ymz280b_state *chip = (ymz280b_state *)param;
+	struct YMZ280BChip *chip = param;
 	struct YMZ280BVoice *voice = &chip->voice[voicenum];
 
 	if(!voice->irq_schedule) return;
@@ -498,16 +488,16 @@ static int generate_pcm16(struct YMZ280BVoice *voice, UINT8 *base, INT16 *buffer
 
 ***********************************************************************************************/
 
-static STREAM_UPDATE( ymz280b_update )
+static void ymz280b_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	ymz280b_state *chip = (ymz280b_state *)param;
-	stream_sample_t *lacc = outputs[0];
-	stream_sample_t *racc = outputs[1];
+	struct YMZ280BChip *chip = param;
+	stream_sample_t *lacc = buffer[0];
+	stream_sample_t *racc = buffer[1];
 	int v;
 
 	/* clear out the accumulator */
-	memset(lacc, 0, samples * sizeof(lacc[0]));
-	memset(racc, 0, samples * sizeof(racc[0]));
+	memset(lacc, 0, length * sizeof(lacc[0]));
+	memset(racc, 0, length * sizeof(racc[0]));
 
 	/* loop over voices */
 	for (v = 0; v < 8; v++)
@@ -520,7 +510,7 @@ static STREAM_UPDATE( ymz280b_update )
 		INT32 *rdest = racc;
 		UINT32 new_samples, samples_left;
 		UINT32 final_pos;
-		int remaining = samples;
+		int remaining = length;
 		int lvol = voice->output_left;
 		int rvol = voice->output_right;
 
@@ -586,7 +576,7 @@ static STREAM_UPDATE( ymz280b_update )
 				voice->playing = 0;
 
 				/* set update_irq_state_timer. IRQ is signaled on next CPU execution. */
-				timer_set(chip->device->machine, attotime_zero, chip, 0, update_irq_state_cb[v]);
+				timer_set(attotime_zero, chip, 0, update_irq_state_cb[v]);
 				voice->irq_schedule = 1;
 			}
 		}
@@ -622,10 +612,10 @@ static STREAM_UPDATE( ymz280b_update )
 		voice->curr_sample = curr;
 	}
 
-	for (v = 0; v < samples; v++)
+	for (v = 0; v < length; v++)
 	{
-		outputs[0][v] /= 256;
-		outputs[1][v] /= 256;
+		buffer[0][v] /= 256;
+		buffer[1][v] /= 256;
 	}
 }
 
@@ -633,78 +623,107 @@ static STREAM_UPDATE( ymz280b_update )
 
 /**********************************************************************************************
 
-     DEVICE_START( ymz280b ) -- start emulation of the YMZ280B
+     YMZ280B_sh_start -- start emulation of the YMZ280B
 
 ***********************************************************************************************/
 
-static DEVICE_START( ymz280b )
+static void *ymz280b_start(int sndindex, int clock, const void *config)
 {
-	static const ymz280b_interface defintrf = { 0 };
-	const ymz280b_interface *intf = (device->static_config != NULL) ? (const ymz280b_interface *)device->static_config : &defintrf;
-	ymz280b_state *chip = get_safe_token(device);
+	const struct YMZ280Binterface *intf = config;
+	struct YMZ280BChip *chip;
 
-	chip->device = device;
-	devcb_resolve_read8(&chip->ext_ram_read, &intf->ext_read, device);
-	devcb_resolve_write8(&chip->ext_ram_write, &intf->ext_write, device);
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
+
+	chip->ext_ram_read = intf->ext_read;
+	chip->ext_ram_write = intf->ext_write;
 
 	/* compute ADPCM tables */
 	compute_tables();
 
 	/* initialize the rest of the structure */
-	chip->master_clock = (double)device->clock / 384.0;
-	chip->region_base = device->region;
+	chip->master_clock = (double)clock / 384.0;
+	chip->region_base = memory_region(intf->region);
 	chip->irq_callback = intf->irq_callback;
 
 	/* create the stream */
-	chip->stream = stream_create(device, 0, 2, INTERNAL_SAMPLE_RATE, chip, ymz280b_update);
+	chip->stream = stream_create(0, 2, INTERNAL_SAMPLE_RATE, chip, ymz280b_update);
 
 	/* allocate memory */
-	chip->scratch = auto_alloc_array(device->machine, INT16, MAX_SAMPLE_CHUNK);
+	chip->scratch = auto_malloc(sizeof(chip->scratch[0]) * MAX_SAMPLE_CHUNK);
 
 	/* state save */
 	{
 		int j;
-		state_save_register_device_item(device, 0, chip->current_register);
-		state_save_register_device_item(device, 0, chip->status_register);
-		state_save_register_device_item(device, 0, chip->irq_state);
-		state_save_register_device_item(device, 0, chip->irq_mask);
-		state_save_register_device_item(device, 0, chip->irq_enable);
-		state_save_register_device_item(device, 0, chip->keyon_enable);
-		state_save_register_device_item(device, 0, chip->rom_readback_addr);
+		state_save_register_item("YMZ280B", sndindex, chip->current_register);
+		state_save_register_item("YMZ280B", sndindex, chip->status_register);
+		state_save_register_item("YMZ280B", sndindex, chip->irq_state);
+		state_save_register_item("YMZ280B", sndindex, chip->irq_mask);
+		state_save_register_item("YMZ280B", sndindex, chip->irq_enable);
+		state_save_register_item("YMZ280B", sndindex, chip->keyon_enable);
+		state_save_register_item("YMZ280B", sndindex, chip->rom_readback_addr);
 		for (j = 0; j < 8; j++)
 		{
-			state_save_register_device_item(device, j, chip->voice[j].playing);
-			state_save_register_device_item(device, j, chip->voice[j].keyon);
-			state_save_register_device_item(device, j, chip->voice[j].looping);
-			state_save_register_device_item(device, j, chip->voice[j].mode);
-			state_save_register_device_item(device, j, chip->voice[j].fnum);
-			state_save_register_device_item(device, j, chip->voice[j].level);
-			state_save_register_device_item(device, j, chip->voice[j].pan);
-			state_save_register_device_item(device, j, chip->voice[j].start);
-			state_save_register_device_item(device, j, chip->voice[j].stop);
-			state_save_register_device_item(device, j, chip->voice[j].loop_start);
-			state_save_register_device_item(device, j, chip->voice[j].loop_end);
-			state_save_register_device_item(device, j, chip->voice[j].position);
-			state_save_register_device_item(device, j, chip->voice[j].signal);
-			state_save_register_device_item(device, j, chip->voice[j].step);
-			state_save_register_device_item(device, j, chip->voice[j].loop_signal);
-			state_save_register_device_item(device, j, chip->voice[j].loop_step);
-			state_save_register_device_item(device, j, chip->voice[j].loop_count);
-			state_save_register_device_item(device, j, chip->voice[j].output_left);
-			state_save_register_device_item(device, j, chip->voice[j].output_right);
-			state_save_register_device_item(device, j, chip->voice[j].output_pos);
-			state_save_register_device_item(device, j, chip->voice[j].last_sample);
-			state_save_register_device_item(device, j, chip->voice[j].curr_sample);
-			state_save_register_device_item(device, j, chip->voice[j].irq_schedule);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].playing);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].keyon);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].looping);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].mode);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].fnum);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].level);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].pan);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].start);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].stop);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].loop_start);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].loop_end);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].position);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].signal);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].step);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].loop_signal);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].loop_step);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].loop_count);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].output_left);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].output_right);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].output_pos);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].last_sample);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].curr_sample);
+			state_save_register_item("YMZ280B.voice", sndindex*8+j, chip->voice[j].irq_schedule);
 		}
 	}
 
-	state_save_register_postload(device->machine, YMZ280B_state_save_update_step, chip);
+	state_save_register_postload(Machine, YMZ280B_state_save_update_step, chip);
 
 #if MAKE_WAVS
 	chip->wavresample = wav_open("resamp.wav", INTERNAL_SAMPLE_RATE, 2);
 #endif
+
+	/* success */
+	return chip;
 }
+
+
+
+/**********************************************************************************************
+
+     YMZ280B_sh_stop -- stop emulation of the YMZ280B
+
+***********************************************************************************************/
+
+#ifdef UNUSED_FUNCTION
+void YMZ280B_sh_stop(void)
+{
+#if MAKE_WAVS
+{
+	int i;
+
+	for (i = 0; i < MAX_BSMT2000; i++)
+	{
+		if (ymz280b[i].wavresample)
+			wav_close(ymz280b[i].wavresample);
+	}
+}
+#endif
+}
+#endif
 
 
 
@@ -714,7 +733,7 @@ static DEVICE_START( ymz280b )
 
 ***********************************************************************************************/
 
-static void write_to_register(ymz280b_state *chip, int data)
+static void write_to_register(struct YMZ280BChip *chip, int data)
 {
 	struct YMZ280BVoice *voice;
 	int i;
@@ -845,8 +864,8 @@ static void write_to_register(ymz280b_state *chip, int data)
 				break;
 
 			case 0x87:		/* RAM write */
-				if (chip->ext_ram_write.write)
-					devcb_call_write8(&chip->ext_ram_write, chip->rom_readback_addr, data);
+				if (chip->ext_ram_write)
+					chip->ext_ram_write(Machine, chip->rom_readback_addr, data);
 				else
 					logerror("YMZ280B attempted RAM write to %X\n", chip->rom_readback_addr);
 				break;
@@ -896,7 +915,7 @@ static void write_to_register(ymz280b_state *chip, int data)
 
 ***********************************************************************************************/
 
-static int compute_status(ymz280b_state *chip)
+static int compute_status(struct YMZ280BChip *chip)
 {
 	UINT8 result;
 
@@ -922,30 +941,154 @@ static int compute_status(ymz280b_state *chip)
 
 /**********************************************************************************************
 
-     ymz280b_status_0_r/ymz280b_status_1_r -- handle a read from the status register
+     YMZ280B_status_0_r/YMZ280B_status_1_r -- handle a read from the status register
 
 ***********************************************************************************************/
 
-READ8_DEVICE_HANDLER( ymz280b_r )
+READ8_HANDLER( YMZ280B_status_0_r )
 {
-	ymz280b_state *chip = get_safe_token(device);
-
-	if ((offset & 1) == 0)
-		return devcb_call_read8(&chip->ext_ram_read, chip->rom_readback_addr++ - 1);
-	else
-		return compute_status(chip);
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 0);
+	return compute_status(chip);
 }
 
-
-WRITE8_DEVICE_HANDLER( ymz280b_w )
+READ8_HANDLER( YMZ280B_status_1_r )
 {
-	ymz280b_state *chip = get_safe_token(device);
-
-	if ((offset & 1) == 0)
-		chip->current_register = data;
-	else
-		write_to_register(chip, data);
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 1);
+	return compute_status(chip);
 }
+
+READ16_HANDLER( YMZ280B_status_0_lsb_r )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 0);
+	return compute_status(chip);
+}
+
+READ16_HANDLER( YMZ280B_status_0_msb_r )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 0);
+	return compute_status(chip) << 8;
+}
+
+READ16_HANDLER( YMZ280B_status_1_lsb_r )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 1);
+	return compute_status(chip);
+}
+
+READ16_HANDLER( YMZ280B_status_1_msb_r )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 1);
+	return compute_status(chip) << 8;
+}
+
+/**********************************************************************************************
+
+     YMZ280B_register_0_w/YMZ280B_register_1_w -- handle a write to the register select
+
+***********************************************************************************************/
+
+WRITE8_HANDLER( YMZ280B_register_0_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 0);
+	chip->current_register = data;
+}
+
+WRITE8_HANDLER( YMZ280B_register_1_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 1);
+	chip->current_register = data;
+}
+
+WRITE16_HANDLER( YMZ280B_register_0_lsb_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 0);
+	if (ACCESSING_BITS_0_7)	chip->current_register = data & 0xff;
+}
+
+WRITE16_HANDLER( YMZ280B_register_0_msb_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 0);
+	if (ACCESSING_BITS_8_15)	chip->current_register = (data >> 8) & 0xff;
+}
+
+WRITE16_HANDLER( YMZ280B_register_1_lsb_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 1);
+	if (ACCESSING_BITS_0_7)	chip->current_register = data & 0xff;
+}
+
+WRITE16_HANDLER( YMZ280B_register_1_msb_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 1);
+	if (ACCESSING_BITS_8_15)	chip->current_register = (data >> 8) & 0xff;
+}
+
+/**********************************************************************************************
+
+     YMZ280B_data_0_w/YMZ280B_data_1_w -- handle a write to the current register
+
+***********************************************************************************************/
+
+WRITE8_HANDLER( YMZ280B_data_0_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 0);
+	write_to_register(chip, data);
+}
+
+WRITE8_HANDLER( YMZ280B_data_1_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 1);
+	write_to_register(chip, data);
+}
+
+WRITE16_HANDLER( YMZ280B_data_0_lsb_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 0);
+	if (ACCESSING_BITS_0_7)	write_to_register(chip, data & 0xff);
+}
+
+WRITE16_HANDLER( YMZ280B_data_0_msb_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 0);
+	if (ACCESSING_BITS_8_15)	write_to_register(chip, (data >> 8) & 0xff);
+}
+
+WRITE16_HANDLER( YMZ280B_data_1_lsb_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 1);
+	if (ACCESSING_BITS_0_7)	write_to_register(chip, data & 0xff);
+}
+
+WRITE16_HANDLER( YMZ280B_data_1_msb_w )
+{
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 1);
+	if (ACCESSING_BITS_8_15)	write_to_register(chip, (data >> 8) & 0xff);
+}
+
+/**********************************************************************************************
+
+     YMZ280B_data_0_r/YMZ280B_data_1_r -- handle an external RAM read
+
+***********************************************************************************************/
+
+READ8_HANDLER( YMZ280B_data_0_r )
+{
+	UINT8 data;
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 0);
+	data = chip->ext_ram_read(machine, chip->rom_readback_addr - 1);
+	chip->rom_readback_addr++;
+	return data;
+}
+
+READ8_HANDLER( YMZ280B_data_1_r )
+{
+	UINT8 data;
+	struct YMZ280BChip *chip = sndti_token(SOUND_YMZ280B, 1);
+	data = chip->ext_ram_read(machine, chip->rom_readback_addr - 1);
+	chip->rom_readback_addr++;
+	return data;
+}
+
 
 
 
@@ -953,24 +1096,33 @@ WRITE8_DEVICE_HANDLER( ymz280b_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( ymz280b )
+static void ymz280b_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void ymz280b_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(ymz280b_state);			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( ymz280b );		break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							/* Nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = ymz280b_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = ymz280b_start;			break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "YMZ280B");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Yamaha Wavetable");			break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "YMZ280B";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Yamaha Wavetable";			break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

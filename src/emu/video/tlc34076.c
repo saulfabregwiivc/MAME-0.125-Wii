@@ -101,24 +101,6 @@ void tlc34076_reset(int dacwidth)
 
 /*************************************
  *
- *  Save State
- *
- *************************************/
-
-void tlc34076_state_save(running_machine *machine)
-{
-	state_save_register_global_array(machine, local_paletteram);
-	state_save_register_global_array(machine, regs);
-	state_save_register_global_array(machine, pens);
-
-	state_save_register_global(machine, writeindex);
-	state_save_register_global(machine, readindex);
-	state_save_register_global(machine, dacbits);
-}
-
-
-/*************************************
- *
  *  Read access
  *
  *************************************/
@@ -262,23 +244,23 @@ WRITE8_HANDLER( tlc34076_w )
 
 READ16_HANDLER( tlc34076_lsb_r )
 {
-	return tlc34076_r(space, offset);
+	return tlc34076_r(machine, offset);
 }
 
 WRITE16_HANDLER( tlc34076_lsb_w )
 {
 	if (ACCESSING_BITS_0_7)
-		tlc34076_w(space, offset, data);
+		tlc34076_w(machine, offset, data);
 }
 
 READ16_HANDLER( tlc34076_msb_r )
 {
-	return tlc34076_r(space, offset) << 8;
+	return tlc34076_r(machine, offset) << 8;
 }
 
 WRITE16_HANDLER( tlc34076_msb_w )
 {
 	if (ACCESSING_BITS_8_15)
-		tlc34076_w(space, offset, data >> 8);
+		tlc34076_w(machine, offset, data >> 8);
 }
 

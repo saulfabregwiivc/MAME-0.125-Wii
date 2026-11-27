@@ -38,7 +38,6 @@ struct flash_chip
 	int size;
 	int bits;
 	int status;
-	int erase_sector;
 	INT32 flash_mode;
 	INT32 flash_master_lock;
 	int device_id;
@@ -51,7 +50,7 @@ static struct flash_chip chips[FLASH_CHIPS_MAX];
 
 static TIMER_CALLBACK( erase_finished )
 {
-	struct flash_chip *c = (struct flash_chip *)ptr;
+	struct flash_chip *c = ptr;
 
 	switch( c->flash_mode )
 	{
@@ -78,7 +77,7 @@ void* intelflash_getmemptr(int chip)
 	return c->flash_memory;
 }
 
-void intelflash_init(running_machine *machine, int chip, int type, void *data)
+void intelflash_init(int chip, int type, void *data)
 {
 	struct flash_chip *c;
 	if( chip >= FLASH_CHIPS_MAX )
@@ -99,7 +98,6 @@ void intelflash_init(running_machine *machine, int chip, int type, void *data)
 		c->device_id = 0xaa;
 		break;
 	case FLASH_SHARP_LH28F400:
-	case FLASH_INTEL_E28F400:
 		c->bits = 16;
 		c->size = 0x80000;
 		c->maker_id = 0xb0;
@@ -123,35 +121,23 @@ void intelflash_init(running_machine *machine, int chip, int type, void *data)
 		c->maker_id = 0xb0;
 		c->device_id = 0xd0;
 		break;
-	case FLASH_SHARP_UNK128MBIT:
-		c->bits = 16;
-		c->size = 0x800000;
-		c->maker_id = 0xb0;
-		c->device_id = 0xb0;
-		break;
-	case FLASH_MACRONIX_29L001MC:
-		c->bits = 8;
-		c->size = 0x20000;
-		c->maker_id = 0xc2;
-		c->device_id = 0x51;
-		break;
 	}
 	if( data == NULL )
 	{
-		data = auto_alloc_array( machine, UINT8, c->size );
+		data = auto_malloc( c->size );
 		memset( data, 0xff, c->size );
 	}
 
 	c->status = 0x80;
 	c->flash_mode = FM_NORMAL;
 	c->flash_master_lock = 0;
-	c->timer = timer_alloc(machine, erase_finished, c);
+	c->timer = timer_alloc(erase_finished, c);
 	c->flash_memory = data;
 
-	state_save_register_item( machine, "intelfsh", NULL, chip, c->status );
-	state_save_register_item( machine, "intelfsh", NULL, chip, c->flash_mode );
-	state_save_register_item( machine, "intelfsh", NULL, chip, c->flash_master_lock );
-	state_save_register_memory( machine, "intelfsh", NULL, chip, "flash_memory", c->flash_memory, c->bits/8, c->size / (c->bits/8) );
+	state_save_register_item( "intelfsh", chip, c->status );
+	state_save_register_item( "intelfsh", chip, c->flash_mode );
+	state_save_register_item( "intelfsh", chip, c->flash_master_lock );
+	state_save_register_memory( "intelfsh", chip, "flash_memory", c->flash_memory, c->bits/8, c->size / (c->bits/8) );
 }
 
 UINT32 intelflash_read(int chip, UINT32 address)
@@ -173,13 +159,13 @@ UINT32 intelflash_read(int chip, UINT32 address)
 		{
 		case 8:
 			{
-				UINT8 *flash_memory = (UINT8 *)c->flash_memory;
+				UINT8 *flash_memory = c->flash_memory;
 				data = flash_memory[ address ];
 			}
 			break;
 		case 16:
 			{
-				UINT16 *flash_memory = (UINT16 *)c->flash_memory;
+				UINT16 *flash_memory = c->flash_memory;
 				data = flash_memory[ address ];
 			}
 			break;
@@ -221,34 +207,12 @@ UINT32 intelflash_read(int chip, UINT32 address)
 		}
 		break;
 	case FM_ERASEAMD4:
-		// reads outside of the erasing sector return normal data
-		if ((address < c->erase_sector) || (address >= c->erase_sector+(64*1024)))
-		{
-			switch( c->bits )
-			{
-			case 8:
-				{
-					UINT8 *flash_memory = (UINT8 *)c->flash_memory;
-					data = flash_memory[ address ];
-				}
-				break;
-			case 16:
-				{
-					UINT16 *flash_memory = (UINT16 *)c->flash_memory;
-					data = flash_memory[ address ];
-				}
-				break;
-			}
-		}
-		else
-		{
-			c->status ^= ( 1 << 6 ) | ( 1 << 2 );
-			data = c->status;
-		}
+		c->status ^= ( 1 << 6 ) | ( 1 << 2 );
+		data = c->status;
 		break;
 	}
 
-//  logerror( "%s: intelflash_read( %d, %08x ) %08x\n", cpuexec_describe_context(machine), chip, address, data );
+//  logerror( "%08x: intelflash_read( %d, %08x ) %08x\n", activecpu_get_pc(), chip, address, data );
 
 	return data;
 }
@@ -263,7 +227,7 @@ void intelflash_write(int chip, UINT32 address, UINT32 data)
 	}
 	c = &chips[ chip ];
 
-//  logerror( "%s: intelflash_write( %d, %08x, %08x )\n", cpuexec_describe_context(machine), chip, address, data );
+//  logerror( "%08x: intelflash_write( %d, %08x, %08x )\n", activecpu_get_pc(), chip, address, data );
 
 	switch( c->flash_mode )
 	{
@@ -381,16 +345,14 @@ void intelflash_write(int chip, UINT32 address, UINT32 data)
 			{
 			case 8:
 				{
-					UINT8 *flash_memory = (UINT8 *)c->flash_memory;
+					UINT8 *flash_memory = c->flash_memory;
 					memset( &flash_memory[ address & ~0xffff ], 0xff, 64 * 1024 );
-					c->erase_sector = address & ~0xffff;
 				}
 				break;
 			case 16:
 				{
-					UINT16 *flash_memory = (UINT16 *)c->flash_memory;
+					UINT16 *flash_memory = c->flash_memory;
 					memset( &flash_memory[ address & ~0x7fff ], 0xff, 64 * 1024 );
-					c->erase_sector = address & ~0x7fff;
 				}
 				break;
 			}
@@ -410,7 +372,7 @@ void intelflash_write(int chip, UINT32 address, UINT32 data)
 		{
 		case 8:
 			{
-				UINT8 *flash_memory = (UINT8 *)c->flash_memory;
+				UINT8 *flash_memory = c->flash_memory;
 				flash_memory[ address ] = data;
 			}
 			break;
@@ -425,13 +387,13 @@ void intelflash_write(int chip, UINT32 address, UINT32 data)
 		{
 		case 8:
 			{
-				UINT8 *flash_memory = (UINT8 *)c->flash_memory;
+				UINT8 *flash_memory = c->flash_memory;
 				flash_memory[ address ] = data;
 			}
 			break;
 		case 16:
 			{
-				UINT16 *flash_memory = (UINT16 *)c->flash_memory;
+				UINT16 *flash_memory = c->flash_memory;
 				flash_memory[ address ] = data;
 			}
 			break;
@@ -450,13 +412,13 @@ void intelflash_write(int chip, UINT32 address, UINT32 data)
 			{
 			case 8:
 				{
-					UINT8 *flash_memory = (UINT8 *)c->flash_memory;
+					UINT8 *flash_memory = c->flash_memory;
 					memset( &flash_memory[ address & ~0xffff ], 0xff, 64 * 1024 );
 				}
 				break;
 			case 16:
 				{
-					UINT16 *flash_memory = (UINT16 *)c->flash_memory;
+					UINT16 *flash_memory = c->flash_memory;
 					memset( &flash_memory[ address & ~0x7fff ], 0xff, 64 * 1024 );
 				}
 				break;

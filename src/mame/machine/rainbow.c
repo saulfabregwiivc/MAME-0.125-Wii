@@ -48,7 +48,7 @@
 *************************************************************************/
 
 #include "driver.h"
-#include "includes/cchip.h"
+#include "deprecat.h"
 
 static UINT8* CRAM[8];
 
@@ -713,9 +713,9 @@ static void request_world_data(void)
 	}
 }
 
-static void request_goalin_data(running_machine *machine)
+static void request_goalin_data(void)
 {
-	int n = mame_rand(machine) % 15;
+	int n = mame_rand(Machine) % 15;
 
 	CRAM[1][0x14B] = 0x00; /* x coordinates */
 	CRAM[1][0x14D] = 0x10;
@@ -750,7 +750,7 @@ static TIMER_CALLBACK( cchip_timer )
 
 	if (CRAM[1][0x149] == 1)
 	{
-		request_goalin_data(machine);
+		request_goalin_data();
 
 		CRAM[1][0x149] = 0xFF;
 	}
@@ -813,7 +813,7 @@ READ16_HANDLER( rainbow_cchip_ram_r )
  *
  *************************************/
 
-void rainbow_cchip_init(running_machine *machine, int version)
+void rainbow_cchip_init(int version)
 {
 	int i;
 
@@ -821,12 +821,12 @@ void rainbow_cchip_init(running_machine *machine, int version)
 
 	for (i = 0; i < 8; i++)
 	{
-		CRAM[i] = auto_alloc_array(machine, UINT8, 0x400);
+		CRAM[i] = auto_malloc(0x400);
 
-		state_save_register_item_pointer(machine, "cchip", NULL, i, CRAM[i], 0x400);
+		state_save_register_item_pointer("cchip", i, CRAM[i], 0x400);
 	}
 
-	state_save_register_item(machine, "cchip", NULL, 0, current_bank);
+	state_save_register_item("cchip", 0, current_bank);
 
-	timer_pulse(machine, ATTOTIME_IN_HZ(60), NULL, 0, cchip_timer);
+	timer_pulse(ATTOTIME_IN_HZ(60), NULL, 0, cchip_timer);
 }

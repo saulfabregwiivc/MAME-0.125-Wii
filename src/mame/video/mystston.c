@@ -47,7 +47,7 @@
 
 static TIMER_CALLBACK( interrupt_callback )
 {
-	mystston_state *state = (mystston_state *)machine->driver_data;
+	mystston_state *state = machine->driver_data;
 	int scanline = param;
 
 	mystston_on_scanline_interrupt(machine);
@@ -75,7 +75,7 @@ static void set_palette(running_machine *machine, mystston_state *state)
 	static const int resistances_b [2] = { 3300, 1500 };
 	double weights_rg[3], weights_b[2];
 
-	UINT8 *color_prom = memory_region(machine, "proms");
+	UINT8 *color_prom = memory_region(REGION_PROMS);
 
 	compute_resistor_weights(0,	255, -1.0,
 			3, resistances_rg, weights_rg, 0, 1000,
@@ -125,7 +125,7 @@ static void set_palette(running_machine *machine, mystston_state *state)
 
 WRITE8_HANDLER( mystston_video_control_w )
 {
-	mystston_state *state = (mystston_state *)space->machine->driver_data;
+	mystston_state *state = machine->driver_data;
 
 	*state->video_control = data;
 
@@ -151,7 +151,7 @@ WRITE8_HANDLER( mystston_video_control_w )
 
 static TILE_GET_INFO( get_bg_tile_info )
 {
-	mystston_state *state = (mystston_state *)machine->driver_data;
+	mystston_state *state = machine->driver_data;
 
 	int page = (*state->video_control & 0x04) << 8;
 	int code = ((state->bg_videoram[page | 0x200 | tile_index] & 0x01) << 8) | state->bg_videoram[page | tile_index];
@@ -163,7 +163,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 static TILE_GET_INFO( get_fg_tile_info )
 {
-	mystston_state *state = (mystston_state *)machine->driver_data;
+	mystston_state *state = machine->driver_data;
 
 	int code = ((state->fg_videoram[0x400 | tile_index] & 0x07) << 8) | state->fg_videoram[tile_index];
 	int color = ((*state->video_control & 0x01) << 1) | ((*state->video_control & 0x02) >> 1);
@@ -179,9 +179,8 @@ static TILE_GET_INFO( get_fg_tile_info )
  *
  *************************************/
 
-static void draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx, int flip)
+static void draw_sprites(mystston_state *state, gfx_element **gfx, bitmap_t *bitmap, const rectangle *cliprect, int flip)
 {
-	mystston_state *state = (mystston_state *)gfx->machine->driver_data;
 	int offs;
 
 	for (offs = 0; offs < 0x60; offs += 4)
@@ -205,7 +204,7 @@ static void draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, const gfx_
 				flipy = !flipy;
 			}
 
-			drawgfx_transpen(bitmap, cliprect, gfx, code, color, flipx, flipy, x, y, 0);
+			drawgfx(bitmap, gfx[2],	code, color, flipx, flipy, x, y, cliprect, TRANSPARENCY_PEN, 0);
 		}
 	}
 }
@@ -220,15 +219,15 @@ static void draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, const gfx_
 
 static VIDEO_START( mystston )
 {
-	mystston_state *state = (mystston_state *)machine->driver_data;
+	mystston_state *state = machine->driver_data;
 
-	state->bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_cols_flip_x, 16, 16, 16, 32);
+	state->bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_cols_flip_x, 16, 16, 16, 32);
 
-	state->fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_cols_flip_x,  8,  8, 32, 32);
+	state->fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_cols_flip_x,  8,  8, 32, 32);
 	tilemap_set_transparent_pen(state->fg_tilemap, 0);
 
 	/* create the interrupt timer */
-	state->interrupt_timer = timer_alloc(machine, interrupt_callback, NULL);
+	state->interrupt_timer = timer_alloc(interrupt_callback, NULL);
 }
 
 
@@ -241,7 +240,7 @@ static VIDEO_START( mystston )
 
 static VIDEO_RESET( mystston )
 {
-	mystston_state *state = (mystston_state *)machine->driver_data;
+	mystston_state *state = machine->driver_data;
 
 	timer_adjust_oneshot(state->interrupt_timer, video_screen_get_time_until_pos(machine->primary_screen, FIRST_INT_VPOS - 1, INT_HPOS), FIRST_INT_VPOS);
 }
@@ -256,18 +255,18 @@ static VIDEO_RESET( mystston )
 
 static VIDEO_UPDATE( mystston )
 {
-	mystston_state *state = (mystston_state *)screen->machine->driver_data;
+	mystston_state *state = screen->machine->driver_data;
 
 	int flip = (*state->video_control & 0x80) ^ ((input_port_read(screen->machine, "DSW1") & 0x20) << 2);
 
 	set_palette(screen->machine, state);
 
-	tilemap_mark_all_tiles_dirty_all(screen->machine);
+	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	tilemap_set_scrolly(state->bg_tilemap, 0, *state->scroll);
-	tilemap_set_flip_all(screen->machine, flip ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS, flip ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
 	tilemap_draw(bitmap, cliprect, state->bg_tilemap, 0, 0);
-	draw_sprites(bitmap, cliprect, screen->machine->gfx[2], flip);
+	draw_sprites(state, screen->machine->gfx, bitmap, cliprect, flip);
 	tilemap_draw(bitmap, cliprect, state->fg_tilemap, 0, 0);
 
 	return 0;
@@ -308,9 +307,9 @@ static const gfx_layout spritelayout =
 
 
 static GFXDECODE_START( mystston )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,   4*8, 4 )
-	GFXDECODE_ENTRY( "gfx2", 0, spritelayout, 2*8, 1 )
-	GFXDECODE_ENTRY( "gfx1", 0, spritelayout, 0*8, 2 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,   4*8, 4 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, spritelayout, 2*8, 1 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, spritelayout, 0*8, 2 )
 GFXDECODE_END
 
 
@@ -330,7 +329,7 @@ MACHINE_DRIVER_START( mystston_video )
 	MDRV_GFXDECODE(mystston)
 	MDRV_PALETTE_LENGTH(0x40)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_RAW_PARAMS(PIXEL_CLOCK, HTOTAL, HBEND, HBSTART, VTOTAL, VBEND, VBSTART)
 MACHINE_DRIVER_END

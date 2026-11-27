@@ -51,35 +51,39 @@ VIDEO_UPDATE( fgoal )
 
 	/* draw color overlay foreground and background */
 
-	if (fgoal_player == 1 && (input_port_read(screen->machine, "IN1") & 0x40))
+	if (fgoal_player == 1 && (input_port_read_indexed(screen->machine, 1) & 0x40))
 	{
-		drawgfxzoom_opaque(fgbitmap, cliprect, screen->machine->gfx[0],
+		drawgfxzoom(fgbitmap, screen->machine->gfx[0],
 			0, (fgoal_player << 2) | current_color,
 			1, 1,
 			0, 16,
+			cliprect, TRANSPARENCY_NONE, 0,
 			0x40000,
 			0x40000);
 
-		drawgfxzoom_opaque(bgbitmap, cliprect, screen->machine->gfx[1],
+		drawgfxzoom(bgbitmap, screen->machine->gfx[1],
 			0, 0,
 			1, 1,
 			0, 16,
+			cliprect, TRANSPARENCY_NONE, 0,
 			0x40000,
 			0x40000);
 	}
 	else
 	{
-		drawgfxzoom_opaque(fgbitmap, cliprect, screen->machine->gfx[0],
+		drawgfxzoom(fgbitmap, screen->machine->gfx[0],
 			0, (fgoal_player << 2) | current_color,
 			0, 0,
 			0, 0,
+			cliprect, TRANSPARENCY_NONE, 0,
 			0x40000,
 			0x40000);
 
-		drawgfxzoom_opaque(bgbitmap, cliprect, screen->machine->gfx[1],
+		drawgfxzoom(bgbitmap, screen->machine->gfx[1],
 			0, 0,
 			0, 0,
 			0, 0,
+			cliprect, TRANSPARENCY_NONE, 0,
 			0x40000,
 			0x40000);
 	}

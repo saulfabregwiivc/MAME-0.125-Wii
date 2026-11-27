@@ -12,6 +12,7 @@
 #ifndef __RENDER_H__
 #define __RENDER_H__
 
+#include "driver.h"
 #include "osdepend.h"
 
 #include <math.h>
@@ -88,22 +89,22 @@ enum
 /* texture formats */
 enum
 {
-	TEXFORMAT_UNDEFINED = 0,						/* require a format to be specified */
-	TEXFORMAT_PALETTE16,							/* 16bpp palettized, alpha ignored */
-	TEXFORMAT_PALETTEA16,							/* 16bpp palettized, alpha respected */
-	TEXFORMAT_RGB15,								/* 16bpp 5-5-5 RGB */
-	TEXFORMAT_RGB32,								/* 32bpp 8-8-8 RGB */
-	TEXFORMAT_ARGB32,								/* 32bpp 8-8-8-8 ARGB */
-	TEXFORMAT_YUY16									/* 16bpp 8-8 Y/Cb, Y/Cr in sequence */
+	TEXFORMAT_UNDEFINED = 0,				/* require a format to be specified */
+	TEXFORMAT_PALETTE16,				/* 16bpp palettized, alpha ignored */
+	TEXFORMAT_PALETTEA16,				/* 16bpp palettized, alpha respected */
+	TEXFORMAT_RGB15,				/* 16bpp 5-5-5 RGB */
+	TEXFORMAT_RGB32,				/* 32bpp 8-8-8 RGB */
+	TEXFORMAT_ARGB32,				/* 32bpp 8-8-8-8 ARGB */
+	TEXFORMAT_YUY16					/* 16bpp 8-8 Y/Cb, Y/Cr in sequence */
 };
 
 /* blending modes */
 enum
 {
-	BLENDMODE_NONE = 0,								/* no blending */
-	BLENDMODE_ALPHA,								/* standard alpha blend */
-	BLENDMODE_RGB_MULTIPLY,							/* apply source alpha to source pix, then multiply RGB values */
-	BLENDMODE_ADD									/* apply source alpha to source pix, then add to destination */
+	BLENDMODE_NONE = 0,				/* no blending */
+	BLENDMODE_ALPHA,				/* standard alpha blend */
+	BLENDMODE_RGB_MULTIPLY,				/* apply source alpha to source pix, then multiply RGB values */
+	BLENDMODE_ADD					/* apply source alpha to source pix, then add to destination */
 };
 
 
@@ -293,26 +294,6 @@ struct _render_primitive_list
 };
 
 
-/*-------------------------------------------------
-    render_container_user_settings - an object
-    containing user-controllable settings for
-    a container
--------------------------------------------------*/
-
-typedef struct _render_container_user_settings render_container_user_settings;
-struct _render_container_user_settings
-{
-	int					orientation;		/* orientation */
-	float				brightness;			/* brightness */
-	float				contrast;			/* contrast */
-	float				gamma;				/* gamma */
-	float				xscale;				/* horizontal scale factor */
-	float				yscale;				/* vertical scale factor */
-	float				xoffset;			/* horizontal offset */
-	float				yoffset;			/* vertical offset */
-};
-
-
 
 /***************************************************************************
     FUNCTION PROTOTYPES
@@ -323,6 +304,9 @@ struct _render_container_user_settings
 
 /* allocate base structures for the rendering system */
 void render_init(running_machine *machine);
+
+/* set a notifier that we call before doing long scaling operations */
+void render_set_rescale_notify(running_machine *machine, int (*notifier)(running_machine *, int, int));
 
 /* return a boolean indicating if the screen is live */
 int render_is_live_screen(const device_config *screen);
@@ -344,7 +328,7 @@ float render_get_ui_aspect(void);
 /* ----- render target management ----- */
 
 /* allocate a new render target */
-render_target *render_target_alloc(running_machine *machine, const char *layout, UINT32 flags);
+render_target *render_target_alloc(const char *layout, UINT32 flags);
 
 /* free memory for a render target */
 void render_target_free(render_target *target);
@@ -401,12 +385,6 @@ void render_target_get_minimum_size(render_target *target, INT32 *minwidth, INT3
 /* return a list of primitives for a given render target */
 const render_primitive_list *render_target_get_primitives(render_target *target);
 
-/* attempts to map a point on the specified render_target to the specified container, if possible */
-int render_target_map_point_container(render_target *target, INT32 target_x, INT32 target_y, render_container *container, float *container_x, float *container_y);
-
-/* attempts to map a point on the specified render_target to the specified container, if possible */
-int render_target_map_point_input(render_target *target, INT32 target_x, INT32 target_y, const char **input_tag, UINT32 *input_mask, float *input_x, float *input_y);
-
 
 
 /* ----- render texture management ----- */
@@ -418,7 +396,7 @@ render_texture *render_texture_alloc(texture_scaler_func scaler, void *param);
 void render_texture_free(render_texture *texture);
 
 /* set a new source bitmap */
-void render_texture_set_bitmap(render_texture *texture, bitmap_t *bitmap, const rectangle *sbounds, int format, palette_t *palette);
+void render_texture_set_bitmap(render_texture *texture, bitmap_t *bitmap, const rectangle *sbounds, UINT32 palettebase, int format);
 
 /* generic high quality resampling scaler */
 void render_texture_hq_scale(bitmap_t *dest, const bitmap_t *source, const rectangle *sbounds, void *param);
@@ -433,11 +411,53 @@ void render_container_empty(render_container *container);
 /* return true if a container has nothing in it */
 int render_container_is_empty(render_container *container);
 
-/* get the current user settings for a container */
-void render_container_get_user_settings(render_container *container, render_container_user_settings *settings);
+/* return the orientation of a container */
+int render_container_get_orientation(render_container *container);
 
-/* set the current user settings for a container */
-void render_container_set_user_settings(render_container *container, const render_container_user_settings *settings);
+/* set the orientation of a container */
+void render_container_set_orientation(render_container *container, int orientation);
+
+/* return the brightness of a container */
+float render_container_get_brightness(render_container *container);
+
+/* set the brightness of a container */
+void render_container_set_brightness(render_container *container, float brightness);
+
+/* return the contrast of a container */
+float render_container_get_contrast(render_container *container);
+
+/* set the contrast of a container */
+void render_container_set_contrast(render_container *container, float contrast);
+
+/* return the gamma of a container */
+float render_container_get_gamma(render_container *container);
+
+/* set the gamma of a container */
+void render_container_set_gamma(render_container *container, float gamma);
+
+/* return the X scale of a container */
+float render_container_get_xscale(render_container *container);
+
+/* set the X scale of a container */
+void render_container_set_xscale(render_container *container, float xscale);
+
+/* return the Y scale of a container */
+float render_container_get_yscale(render_container *container);
+
+/* set the Y scale of a container */
+void render_container_set_yscale(render_container *container, float yscale);
+
+/* return the X offset of a container */
+float render_container_get_xoffset(render_container *container);
+
+/* set the X offset of a container */
+void render_container_set_xoffset(render_container *container, float xoffset);
+
+/* return the Y offset of a container */
+float render_container_get_yoffset(render_container *container);
+
+/* set the Y offset of a container */
+void render_container_set_yoffset(render_container *container, float yoffset);
 
 /* set the overlay bitmap for the container */
 void render_container_set_overlay(render_container *container, bitmap_t *bitmap);
@@ -448,6 +468,9 @@ render_container *render_container_get_ui(void);
 /* return a pointer to the container for the given screen */
 render_container *render_container_get_screen(const device_config *screen);
 
+/* set the opacity of a given palette entry */
+void render_container_set_palette_alpha(render_container *container, UINT32 entry, UINT8 alpha);
+
 /* add a line item to the specified container */
 void render_container_add_line(render_container *container, float x0, float y0, float x1, float y1, float width, rgb_t argb, UINT32 flags);
 
@@ -456,7 +479,6 @@ void render_container_add_quad(render_container *container, float x0, float y0, 
 
 /* add a char item to the specified container */
 void render_container_add_char(render_container *container, float x0, float y0, float height, float aspect, rgb_t argb, render_font *font, UINT16 ch);
-
 
 
 #endif	/* __RENDER_H__ */

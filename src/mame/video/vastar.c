@@ -72,9 +72,9 @@ static TILE_GET_INFO( get_bg2_tile_info )
 
 VIDEO_START( vastar )
 {
-	fg_tilemap  = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,8,8,32,32);
-	bg1_tilemap = tilemap_create(machine, get_bg1_tile_info,tilemap_scan_rows,8,8,32,32);
-	bg2_tilemap = tilemap_create(machine, get_bg2_tile_info,tilemap_scan_rows,8,8,32,32);
+	fg_tilemap  = tilemap_create(get_fg_tile_info, tilemap_scan_rows,8,8,32,32);
+	bg1_tilemap = tilemap_create(get_bg1_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg2_tilemap = tilemap_create(get_bg2_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 	tilemap_set_transparent_pen(bg1_tilemap,0);
@@ -146,7 +146,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		flipx = spriteram_3[offs] & 0x02;
 		flipy = spriteram_3[offs] & 0x01;
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			flipx = !flipx;
 			flipy = !flipy;
@@ -154,31 +154,34 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		if (spriteram_2[offs] & 0x08)	/* double width */
 		{
-			if (!flip_screen_get(machine))
+			if (!flip_screen_get())
 				sy = 224 - sy;
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			drawgfx(bitmap,machine->gfx[2],
 					code/2,
 					color,
 					flipx,flipy,
-					sx,sy,0);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,0);
 			/* redraw with wraparound */
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			drawgfx(bitmap,machine->gfx[2],
 					code/2,
 					color,
 					flipx,flipy,
-					sx,sy+256,0);
+					sx,sy+256,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 		else
 		{
-			if (!flip_screen_get(machine))
+			if (!flip_screen_get())
 				sy = 240 - sy;
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 					code,
 					color,
 					flipx,flipy,
-					sx,sy,0);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }

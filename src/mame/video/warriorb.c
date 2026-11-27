@@ -8,19 +8,17 @@
 static void warriorb_core_vh_start(running_machine *machine, int x_offs,int multiscrn_xoffs)
 {
 	int chips;
-	int mask;
 
-	chips = TC0100SCN_count(machine);
+	chips = number_of_TC0100SCN();
 
 	assert_always(chips > 0, "erroneous TC0100SCN configuration");
 
 	TC0100SCN_vh_start(machine,chips,TC0100SCN_GFX_NUM,x_offs,0,0,0,0,0,multiscrn_xoffs);
 
-	mask = TC0110PCR_mask(machine);
-	if (mask & 1)
+	if (has_TC0110PCR())
 		TC0110PCR_vh_start(machine);
 
-	if (mask & 2)
+	if (has_second_TC0110PCR())
 		TC0110PCR_1_vh_start(machine);
 
 	/* Ensure palette from correct TC0110PCR used for each screen */
@@ -88,12 +86,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		if (x>0x3c0) x -= 0x400;
 		if (y>0x180) y -= 0x200;
 
-		pdrawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		pdrawgfx(bitmap,machine->gfx[0],
 		  		 tilenum,
 				 color,
 				 flipx,flipy,
 				 x,y,
-				 machine->priority_bitmap,pri_mask,0);
+				 cliprect,TRANSPARENCY_PEN,0,pri_mask);
 	}
 
 #ifdef MAME_DEBUG
@@ -112,8 +110,8 @@ VIDEO_UPDATE( warriorb )
 	int xoffs = 0, screen_number = -1;
 	UINT8 layer[3], nodraw;
 
-	const device_config *left_screen   = devtag_get_device(screen->machine, "lscreen");
-	const device_config *right_screen  = devtag_get_device(screen->machine, "rscreen");
+	const device_config *left_screen   = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "left");
+	const device_config *right_screen  = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "right");
 
 	if (screen == left_screen)
 	{
@@ -133,14 +131,14 @@ VIDEO_UPDATE( warriorb )
 	layer[2] = 2;
 
 	/* Clear priority bitmap */
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
+	fillbitmap(priority_bitmap, 0, cliprect);
 
 	/* chip 0 does tilemaps on the left, chip 1 does the ones on the right */
 	// draw bottom layer
 	nodraw  = TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,screen_number,layer[0],TILEMAP_DRAW_OPAQUE,0);	/* left */
 
 	/* Ensure screen blanked even when bottom layers not drawn due to disable bit */
-	if(nodraw) bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	if(nodraw) fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	// draw middle layer
 	TC0100SCN_tilemap_draw(screen->machine,bitmap,cliprect,screen_number,layer[1],0,1);

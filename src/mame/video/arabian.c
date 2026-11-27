@@ -86,7 +86,7 @@ PALETTE_INIT( arabian )
         -------------------------------------------------------------------------*/
 
 		int rhi = planea ? ar : enb ? bz : 0;
-		int rlo = planea ? (((!arhf) & az) ? 0 : ar) : enb ? br : 0;
+		int rlo = planea ? ((!arhf & az) ? 0 : ar) : enb ? br : 0;
 
 		/*-------------------------------------------------------------------------
             green derivation:
@@ -117,7 +117,7 @@ PALETTE_INIT( arabian )
         -------------------------------------------------------------------------*/
 
 		int ghi = planea ? ag : enb ? bb : 0;
-		int glo = planea ? (((!aghf) & az) ? 0 : ag) : enb ? bg : 0;
+		int glo = planea ? ((!aghf & az) ? 0 : ag) : enb ? bg : 0;
 
 		/*-------------------------------------------------------------------------
             blue derivation:
@@ -138,7 +138,7 @@ PALETTE_INIT( arabian )
         -------------------------------------------------------------------------*/
 
 		int bhi = ab;
-		int bbase = ((!abhf) & az) ? 0 : ab;
+		int bbase = (!abhf & az) ? 0 : ab;
 
 		/* convert an RGB color -
            there are effectively 6 bits of color: 2 red, 2 green, 2 blue */
@@ -166,16 +166,16 @@ PALETTE_INIT( arabian )
 
 VIDEO_START( arabian )
 {
-	UINT8 *gfxbase = memory_region(machine, "gfx1");
+	UINT8 *gfxbase = memory_region(REGION_GFX1);
 	int offs;
 
 	/* allocate a common bitmap to use for both planes */
 	/* plane A (top plane with motion objects) is in the upper 4 bits */
 	/* plane B (bottom plane with playfield) is in the lower 4 bits */
-	main_bitmap = auto_alloc_array(machine, UINT8, BITMAP_WIDTH * BITMAP_HEIGHT);
+	main_bitmap = auto_malloc(BITMAP_WIDTH * BITMAP_HEIGHT);
 
 	/* allocate memory for the converted graphics data */
-	converted_gfx = auto_alloc_array(machine, UINT8, 0x8000 * 2);
+	converted_gfx = auto_malloc(0x8000 * 2);
 
 	/*--------------------------------------------------
         transform graphics data into more usable format
@@ -217,11 +217,6 @@ VIDEO_START( arabian )
 		converted_gfx[offs * 4 + 1] = p3;
 		converted_gfx[offs * 4 + 0] = p4;
 	}
-
-    state_save_register_global_pointer(machine, main_bitmap, BITMAP_WIDTH * BITMAP_HEIGHT);
-    state_save_register_global_pointer(machine, converted_gfx, 0x8000 * 2);
-    state_save_register_global(machine, arabian_video_control);
-    state_save_register_global(machine, arabian_flip_screen);
 }
 
 
@@ -386,7 +381,7 @@ VIDEO_UPDATE( arabian )
 	{
 		/* non-flipped case */
 		if (!arabian_flip_screen)
-			draw_scanline8(bitmap, 0, y, BITMAP_WIDTH, &main_bitmap[y * BITMAP_WIDTH], pens);
+			draw_scanline8(bitmap, 0, y, BITMAP_WIDTH, &main_bitmap[y * BITMAP_WIDTH], pens, -1);
 
 		/* flipped case */
 		else
@@ -395,7 +390,7 @@ VIDEO_UPDATE( arabian )
 			int x;
 			for (x = 0; x < BITMAP_WIDTH; x++)
 				scanline[BITMAP_WIDTH - 1 - x] = main_bitmap[y * BITMAP_WIDTH + x];
-			draw_scanline8(bitmap, 0, BITMAP_HEIGHT - 1 - y, BITMAP_WIDTH, scanline, pens);
+			draw_scanline8(bitmap, 0, BITMAP_HEIGHT - 1 - y, BITMAP_WIDTH, scanline, pens, -1);
 		}
 	}
 	return 0;

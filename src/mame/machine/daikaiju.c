@@ -98,8 +98,8 @@ displayed (game) or not (attract mode). Due to above bug message is always displ
 
 ***************************************************************************/
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/z80/z80.h"
-#include "includes/lsasquad.h"
 
 #define ID_DAIKAIJU 0x5a
 
@@ -125,6 +125,7 @@ displayed (game) or not (attract mode). Due to above bug message is always displ
 			daikaiju_cntr=0;
 
 
+extern int lsasquad_sound_pending;
 static int daikaiju_xor, daikaiju_command, daikaiju_length, daikaiju_prev, daikaiju_cnt, daikaiju_cntr;
 
 static int daikaiju_buffer[256];
@@ -175,7 +176,7 @@ WRITE8_HANDLER( daikaiju_mcu_w )
 			case MCU_ID: 				SET_COMMAND(MCU_ID_LENGTH); break;
 			default:
 				daikaiju_command=data;
-				logerror("Unknown MCU command W %x %x \n",data,cpu_get_pc(space->cpu));
+				logerror("Unknown MCU command W %x %x \n",data,activecpu_get_pc());
 		}
 	}
 	else
@@ -332,15 +333,15 @@ READ8_HANDLER( daikaiju_mcu_r )
 			return n;
 		}
 	}
-	logerror("Unknown MCU R %x %x %x %x\n",cpu_get_pc(space->cpu), daikaiju_command, daikaiju_length, daikaiju_prev);
+	logerror("Unknown MCU R %x %x %x %x\n",activecpu_get_pc(), daikaiju_command, daikaiju_length, daikaiju_prev);
 	return 0xff;
 }
 
 READ8_HANDLER( daikaiju_mcu_status_r )
 {
-	int res = input_port_read(space->machine, "MCU?");
+	int res = input_port_read_indexed(machine, 3);
 
-	res^=mame_rand(space->machine)&3;
+	res^=mame_rand(Machine)&3;
 	res |=((lsasquad_sound_pending & 0x02)^2)<<3; //inverted flag
 	lsasquad_sound_pending &= ~0x02;
 	return res;

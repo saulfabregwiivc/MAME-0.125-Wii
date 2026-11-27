@@ -4,40 +4,8 @@
 //
 //  Inline implementations for MSVC compiler.
 //
-//============================================================
-//
-//  Copyright Aaron Giles
-//  All rights reserved.
-//
-//  Redistribution and use in source and binary forms, with or
-//  without modification, are permitted provided that the
-//  following conditions are met:
-//
-//    * Redistributions of source code must retain the above
-//      copyright notice, this list of conditions and the
-//      following disclaimer.
-//    * Redistributions in binary form must reproduce the
-//      above copyright notice, this list of conditions and
-//      the following disclaimer in the documentation and/or
-//      other materials provided with the distribution.
-//    * Neither the name 'MAME' nor the names of its
-//      contributors may be used to endorse or promote
-//      products derived from this software without specific
-//      prior written permission.
-//
-//  THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND
-//  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-//  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-//  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
-//  EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-//  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-//  DAMAGE (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-//  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-//  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-//  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
-//  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//  Copyright Nicola Salmoria and the MAME Team.
+//  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //============================================================
 
@@ -79,7 +47,7 @@ unsigned char _BitScanReverse(unsigned long *Index, unsigned long Mask);
 INLINE UINT8 _count_leading_zeros(UINT32 value)
 {
 	UINT32 index;
-	return _BitScanReverse((unsigned long *)&index, value) ? (index ^ 31) : 32;
+	return _BitScanReverse(&index, value) ? (index ^ 31) : 32;
 }
 #endif
 
@@ -94,7 +62,7 @@ INLINE UINT8 _count_leading_zeros(UINT32 value)
 INLINE UINT8 _count_leading_ones(UINT32 value)
 {
 	UINT32 index;
-	return _BitScanReverse((unsigned long *)&index, ~value) ? (index ^ 31) : 32;
+	return _BitScanReverse(&index, ~value) ? (index ^ 31) : 32;
 }
 #endif
 
@@ -115,7 +83,7 @@ INLINE UINT8 _count_leading_ones(UINT32 value)
 #define compare_exchange32 _compare_exchange32
 INLINE INT32 _compare_exchange32(INT32 volatile *ptr, INT32 compare, INT32 exchange)
 {
-	return _InterlockedCompareExchange((volatile long *)ptr, exchange, compare);
+	return _InterlockedCompareExchange(ptr, exchange, compare);
 }
 #endif
 
@@ -148,7 +116,7 @@ INLINE INT64 _compare_exchange64(INT64 volatile *ptr, INT64 compare, INT64 excha
 #define atomic_exchange32 _atomic_exchange32
 INLINE INT32 _atomic_exchange32(INT32 volatile *ptr, INT32 exchange)
 {
-	return _InterlockedExchange((volatile long *)ptr, exchange);
+	return _InterlockedExchange(ptr, exchange);
 }
 #endif
 
@@ -163,7 +131,7 @@ INLINE INT32 _atomic_exchange32(INT32 volatile *ptr, INT32 exchange)
 #define atomic_add32 _atomic_add32
 INLINE INT32 _atomic_add32(INT32 volatile *ptr, INT32 delta)
 {
-	return _InterlockedExchangeAdd((volatile long *)ptr, delta) + delta;
+	return _InterlockedExchangeAdd(ptr, delta) + delta;
 }
 #endif
 
@@ -178,7 +146,7 @@ INLINE INT32 _atomic_add32(INT32 volatile *ptr, INT32 delta)
 #define atomic_increment32 _atomic_increment32
 INLINE INT32 _atomic_increment32(INT32 volatile *ptr)
 {
-	return _InterlockedIncrement((volatile long *)ptr);
+	return _InterlockedIncrement(ptr);
 }
 #endif
 
@@ -193,7 +161,7 @@ INLINE INT32 _atomic_increment32(INT32 volatile *ptr)
 #define atomic_decrement32 _atomic_decrement32
 INLINE INT32 _atomic_decrement32(INT32 volatile *ptr)
 {
-	return _InterlockedDecrement((volatile long *)ptr);
+	return _InterlockedDecrement(ptr);
 }
 #endif
 

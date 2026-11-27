@@ -5,6 +5,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "deco16ic.h"
 
 static int twocrude_pri;
@@ -18,7 +19,7 @@ static int bank_callback(const int bank)
 
 VIDEO_START( twocrude )
 {
-	deco16_2_video_init(machine, 0);
+	deco16_2_video_init(0);
 
 	deco16_set_tilemap_bank_callback(0, bank_callback);
 	deco16_set_tilemap_bank_callback(1, bank_callback);
@@ -33,7 +34,7 @@ VIDEO_START( twocrude )
 
 /******************************************************************************/
 
-static void update_24bitcol(running_machine *machine, int offset)
+static void update_24bitcol(int offset)
 {
 	UINT8 r,g,b; /* The highest palette value seems to be 0x8e */
 
@@ -41,19 +42,19 @@ static void update_24bitcol(running_machine *machine, int offset)
 	g = (UINT8)((float)((paletteram16[offset] >> 8) & 0xff)*1.75);
 	b = (UINT8)((float)((paletteram16_2[offset] >> 0) & 0xff)*1.75);
 
-	palette_set_color(machine,offset,MAKE_RGB(r,g,b));
+	palette_set_color(Machine,offset,MAKE_RGB(r,g,b));
 }
 
 WRITE16_HANDLER( twocrude_palette_24bit_rg_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	update_24bitcol(space->machine, offset);
+	update_24bitcol(offset);
 }
 
 WRITE16_HANDLER( twocrude_palette_24bit_b_w )
 {
 	COMBINE_DATA(&paletteram16_2[offset]);
-	update_24bitcol(space->machine, offset);
+	update_24bitcol(offset);
 }
 
 /******************************************************************************/
@@ -110,7 +111,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			inc = 1;
 		}
 
-		if (flip_screen_get(machine)) {
+		if (flip_screen_get()) {
 			y=240-y;
 			x=240-x;
 			if (fx) fx=0; else fx=1;
@@ -121,11 +122,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+			drawgfx(bitmap,machine->gfx[3],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x,y + mult * multi,0);
+					x,y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 
 			multi--;
 		}
@@ -136,25 +138,25 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 VIDEO_UPDATE( twocrude )
 {
-	flip_screen_set(screen->machine,  !(deco16_pf12_control[0]&0x80) );
+	flip_screen_set( !(deco16_pf12_control[0]&0x80) );
 
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 	deco16_pf34_update(deco16_pf3_rowscroll,deco16_pf4_rowscroll);
 
 	/* Draw playfields & sprites */
-	deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+	deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
 	draw_sprites(screen->machine,bitmap,cliprect,0);
 
 	if (twocrude_pri) {
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,0);
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,0);
+		deco16_tilemap_3_draw(bitmap,cliprect,0,0);
 	}
 	else {
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,0,0);
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_3_draw(bitmap,cliprect,0,0);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,0);
 	}
 
 	draw_sprites(screen->machine,bitmap,cliprect,1);
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }

@@ -47,9 +47,9 @@ static TILE_GET_INFO( get_tile_info2 )
 
 VIDEO_START( suprridr )
 {
-	fg_tilemap          = tilemap_create(machine, get_tile_info2, tilemap_scan_rows,  8,8, 32,32);
-	bg_tilemap          = tilemap_create(machine, get_tile_info,  tilemap_scan_rows,       8,8, 32,32);
-	bg_tilemap_noscroll = tilemap_create(machine, get_tile_info,  tilemap_scan_rows,       8,8, 32,32);
+	fg_tilemap          = tilemap_create(get_tile_info2, tilemap_scan_rows,  8,8, 32,32);
+	bg_tilemap          = tilemap_create(get_tile_info,  tilemap_scan_rows,       8,8, 32,32);
+	bg_tilemap_noscroll = tilemap_create(get_tile_info,  tilemap_scan_rows,       8,8, 32,32);
 
 	tilemap_set_transparent_pen(fg_tilemap, 0);
 }
@@ -101,14 +101,14 @@ PALETTE_INIT( suprridr )
 WRITE8_HANDLER( suprridr_flipx_w )
 {
 	flipx = data & 1;
-	tilemap_set_flip_all(space->machine, (flipx ? TILEMAP_FLIPX : 0) | (flipy ? TILEMAP_FLIPY : 0));
+	tilemap_set_flip(ALL_TILEMAPS, (flipx ? TILEMAP_FLIPX : 0) | (flipy ? TILEMAP_FLIPY : 0));
 }
 
 
 WRITE8_HANDLER( suprridr_flipy_w )
 {
 	flipy = data & 1;
-	tilemap_set_flip_all(space->machine, (flipx ? TILEMAP_FLIPX : 0) | (flipy ? TILEMAP_FLIPY : 0));
+	tilemap_set_flip(ALL_TILEMAPS, (flipx ? TILEMAP_FLIPX : 0) | (flipy ? TILEMAP_FLIPY : 0));
 }
 
 
@@ -213,7 +213,7 @@ VIDEO_UPDATE( suprridr )
 			fy = !fy;
 			y = 240 - y;
 		}
-		drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[2], code, color, fx, fy, x, y, 0);
+		drawgfx(bitmap, screen->machine->gfx[2], code, color, fx, fy, x, y, cliprect, TRANSPARENCY_PEN, 0);
 	}
 	return 0;
 }

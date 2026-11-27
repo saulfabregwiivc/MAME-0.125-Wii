@@ -108,7 +108,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int sx = spriteram[i + 2] - ((attr & 0x80) << 1);
 		int sy = spriteram[i + 3];
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy;
@@ -116,15 +116,15 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipy = !flipy;
 		}
 
-		drawgfx_transmask(bitmap, cliprect, machine->gfx[1], code, color, flipx, flipy,
-			sx, sy,
+		drawgfx(bitmap, machine->gfx[1], code, color, flipx, flipy,
+			sx, sy, cliprect, TRANSPARENCY_PENS,
 			colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, scotrsht_palette_bank * 16));
 	}
 }
 
 VIDEO_START( scotrsht )
 {
-	bg_tilemap = tilemap_create(machine, scotrsht_get_bg_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
+	bg_tilemap = tilemap_create(scotrsht_get_bg_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
 
 	tilemap_set_scroll_cols(bg_tilemap, 64);
 }

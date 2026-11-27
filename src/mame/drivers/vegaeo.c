@@ -13,7 +13,6 @@
  *********************************************************************/
 
 #include "driver.h"
-#include "cpu/e132xs/e132xs.h"
 #include "deprecat.h"
 #include "machine/at28c16.h"
 #include "eolithsp.h"
@@ -27,20 +26,20 @@ static WRITE32_HANDLER( vega_vram_w )
 	switch(mem_mask)
 	{
 		case 0xffffffff:
-			vega_vram_w(space,offset,data,0xff000000);
-			vega_vram_w(space,offset,data,0x00ff0000);
-			vega_vram_w(space,offset,data,0x0000ff00);
-			vega_vram_w(space,offset,data,0x000000ff);
+			vega_vram_w(machine,offset,data,0xff000000);
+			vega_vram_w(machine,offset,data,0x00ff0000);
+			vega_vram_w(machine,offset,data,0x0000ff00);
+			vega_vram_w(machine,offset,data,0x000000ff);
 			return;
 
 		case 0xffff0000:
-			vega_vram_w(space,offset,data,0xff000000);
-			vega_vram_w(space,offset,data,0x00ff0000);
+			vega_vram_w(machine,offset,data,0xff000000);
+			vega_vram_w(machine,offset,data,0x00ff0000);
 			return;
 
 		case 0x0000ffff:
-			vega_vram_w(space,offset,data,0x0000ff00);
-			vega_vram_w(space,offset,data,0x000000ff);
+			vega_vram_w(machine,offset,data,0x0000ff00);
+			vega_vram_w(machine,offset,data,0x000000ff);
 			return;
 
 		default:
@@ -64,7 +63,7 @@ static WRITE32_HANDLER( vega_palette_w )
 	COMBINE_DATA(&paletteram32[offset]);
 
 	paldata = paletteram32[offset] & 0x7fff;
-	palette_set_color_rgb(space->machine, offset, pal5bit(paldata >> 10), pal5bit(paldata >> 5), pal5bit(paldata >> 0));
+	palette_set_color_rgb(machine, offset, pal5bit(paldata >> 10), pal5bit(paldata >> 5), pal5bit(paldata >> 0));
 }
 
 static WRITE32_HANDLER( vega_misc_w )
@@ -77,37 +76,36 @@ static WRITE32_HANDLER( vega_misc_w )
 
 static READ32_HANDLER( vegaeo_custom_read )
 {
-	eolith_speedup_read(space);
-	return input_port_read(space->machine, "SYSTEM");
+	eolith_speedup_read();
+	return input_port_read_indexed(machine, 0);
 }
-
 static ADDRESS_MAP_START( vega_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x00000000, 0x001fffff) AM_RAM
 	AM_RANGE(0x80000000, 0x80013fff) AM_READWRITE(vega_vram_r, vega_vram_w)
-	AM_RANGE(0xfc000000, 0xfc0000ff) AM_DEVREADWRITE8("at28c16", at28c16_r, at28c16_w, 0x000000ff)
+	AM_RANGE(0xfc000000, 0xfc0000ff) AM_READWRITE(at28c16_32le_0_r, at28c16_32le_0_w)
 	AM_RANGE(0xfc200000, 0xfc2003ff) AM_RAM_WRITE(vega_palette_w) AM_BASE(&paletteram32)
 	AM_RANGE(0xfc400000, 0xfc40005b) AM_WRITENOP // crt registers ?
 	AM_RANGE(0xfc600000, 0xfc600003) AM_WRITENOP // soundlatch
 	AM_RANGE(0xfca00000, 0xfca00003) AM_WRITE(vega_misc_w)
 	AM_RANGE(0xfcc00000, 0xfcc00003) AM_READ(vegaeo_custom_read)
-	AM_RANGE(0xfce00000, 0xfce00003) AM_READ_PORT("P1_P2")
-	AM_RANGE(0xfd000000, 0xfeffffff) AM_ROM AM_REGION("user1", 0)
-	AM_RANGE(0xfff80000, 0xffffffff) AM_ROM AM_REGION("cpu", 0)
+	AM_RANGE(0xfce00000, 0xfce00003) AM_READ(input_port_1_dword_r)
+	AM_RANGE(0xfd000000, 0xfeffffff) AM_ROM AM_REGION(REGION_USER1, 0)
+	AM_RANGE(0xfff80000, 0xffffffff) AM_ROM AM_REGION(REGION_CPU1, 0)
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( crazywar )
-	PORT_START("SYSTEM")
+	PORT_START_TAG("IN0")
 	PORT_BIT( 0x00000001, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x00000002, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x00000004, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x00000008, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT( 0x00000010, IP_ACTIVE_LOW, IPT_SERVICE1 )
 	PORT_SERVICE_NO_TOGGLE( 0x00000020, IP_ACTIVE_LOW )
-	PORT_BIT( 0x00000040, IP_ACTIVE_LOW, IPT_SPECIAL ) PORT_CUSTOM(eolith_speedup_getvblank, NULL)
+	PORT_BIT( 0x00000040, IP_ACTIVE_LOW, IPT_SPECIAL ) PORT_CUSTOM(eolith_speedup_getvblank, 0)
 	PORT_BIT( 0x00000080, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0xffffff00, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("P1_P2")
+	PORT_START
 	PORT_BIT( 0x00000001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP	) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x00000002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN	) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x00000004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT	) PORT_8WAY PORT_PLAYER(1)
@@ -130,7 +128,7 @@ INPUT_PORTS_END
 
 static VIDEO_START( vega )
 {
-	vega_vram = auto_alloc_array(machine, UINT32, 0x14000*2/4);
+	vega_vram = auto_malloc(0x14000*2);
 }
 
 static VIDEO_UPDATE( vega )
@@ -163,14 +161,16 @@ static VIDEO_UPDATE( vega )
 
 
 static MACHINE_DRIVER_START( vega )
-	MDRV_CPU_ADD("cpu", GMS30C2132, 55000000)	/* 55 MHz */
-	MDRV_CPU_PROGRAM_MAP(vega_map)
+	MDRV_CPU_ADD_TAG("cpu", GMS30C2132, 55000000)	/* 55 MHz */
+	MDRV_CPU_PROGRAM_MAP(vega_map,0)
 	MDRV_CPU_VBLANK_INT_HACK(eolith_speedup,262)
 
 	/* sound cpu */
 
+	MDRV_NVRAM_HANDLER(at28c16_0)
+
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -183,7 +183,6 @@ static MACHINE_DRIVER_START( vega )
 	MDRV_VIDEO_UPDATE(vega)
 
 	/* sound hardware */
-	MDRV_AT28C16_ADD( "at28c16", NULL )
 MACHINE_DRIVER_END
 
 /*
@@ -233,10 +232,10 @@ Notes:
 
 
 ROM_START( crazywar )
-	ROM_REGION( 0x80000, "cpu", 0 ) /* Hyperstone CPU Code */
+	ROM_REGION( 0x80000, REGION_CPU1, 0 ) /* Hyperstone CPU Code */
 	ROM_LOAD( "u7",         0x00000, 0x80000, CRC(697c2505) SHA1(c787007f05d2ddf1706e15e9d9ef9b2479708f12) )
 
-	ROM_REGION32_BE( 0x2000000, "user1", ROMREGION_ERASE00 ) /* Game Data - banked ROM, swapping necessary */
+	ROM_REGION32_BE( 0x2000000, REGION_USER1, ROMREGION_ERASE00 ) /* Game Data - banked ROM, swapping necessary */
 	ROM_LOAD32_WORD_SWAP( "00", 0x0000000, 0x200000, CRC(fbb917ae) SHA1(1fd975cda06b3cb748503b7c8009e6184b46af3f) )
 	ROM_LOAD32_WORD_SWAP( "01", 0x0000002, 0x200000, CRC(59308556) SHA1(bc8c28531fca009be5b7b3b1a4a9b3ebcc9d3c3a) )
 	ROM_LOAD32_WORD_SWAP( "02", 0x0400000, 0x200000, CRC(34813167) SHA1(d04c71164b36af78425dcd637e60aee45c39a1ba) )
@@ -254,19 +253,21 @@ ROM_START( crazywar )
 	ROM_LOAD32_WORD_SWAP( "14", 0x1c00000, 0x200000, CRC(38ede322) SHA1(9496685a1280885a61a568047c4a8c2cd70d1b83) )
 	ROM_LOAD32_WORD_SWAP( "15", 0x1c00002, 0x200000, CRC(d35e630a) SHA1(8c220f1baddd39cc978e3e5a874cc58e78b74c62) )
 
-	ROM_REGION( 0x080000, "cpu1", 0 )  /* QDSP ('51) Code ? */
+	ROM_REGION( 0x080000, REGION_CPU2, 0 )  /* QDSP ('51) Code ? */
 	ROM_LOAD( "bgm.u84",      0x000000, 0x080000, CRC(13aa7778) SHA1(131f74e1b73dd7a7038864593dc7ca24af0ffc30) )
 
-	ROM_REGION( 0x100000, "music", 0 )
+	ROM_REGION( 0x100000, REGION_SOUND1, 0 )
 	ROM_LOAD( "effect.u85",   0x000000, 0x100000, CRC(9159fcc6) SHA1(2be9a197a51303a0da9484dced12a3f6d3b0d867) )
 
-	ROM_REGION( 0x080000, "wavetable", 0 ) /* QDSP wavetable rom */
+	ROM_REGION( 0x080000, REGION_SOUND3, 0 ) /* QDSP wavetable rom */
 	ROM_LOAD( "qs1001a.u86",  0x000000, 0x80000, CRC(d13c6407) SHA1(57b14f97c7d4f9b5d9745d3571a0b7115fbe3176) )
 ROM_END
 
 static DRIVER_INIT( vegaeo )
 {
 	init_eolith_speedup(machine);
+
+	at28c16_init( 0, NULL, NULL );
 }
 
 GAME( 2002, crazywar, 0, vega, crazywar, vegaeo, ROT0, "Eolith", "Crazy War",  GAME_NO_SOUND )

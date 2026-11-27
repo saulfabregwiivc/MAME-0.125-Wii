@@ -142,10 +142,10 @@ J1100342A
 |                                           TC511664-80     MB3771                             |
 |                                                                                            P1|
 |  MACH120   MACH120                                                                           |
-|                                     ENSONIQ         30.4761MHz  16MHz   ADC0809              |
+|                                     ENSONIC         30.4761MHz  16MHz   ADC0809              |
 |                                     ESP-R6                                                   |
-|                                                       ENSONIQ                                |
-|                                     ENSONIQ           5701     DSW1(8)  TC0510NIO            |
+|                                                       ENSONIC                                |
+|                                     ENSONIC           5701     DSW1(8)  TC0510NIO            |
 |                                     OTIS-R2                                                 Z|
 |                                                         93C46                                |
 |           C3                              C4                                                 |
@@ -195,8 +195,6 @@ Board contains only 29 ROMs and not much else.
 #include "includes/taito_f3.h"
 #include "audio/taito_en.h"
 
-#include "cbombers.lh"
-
 VIDEO_START( undrfire );
 VIDEO_UPDATE( undrfire );
 VIDEO_UPDATE( cbombers );
@@ -223,11 +221,11 @@ static WRITE32_HANDLER( color_ram_w )
 
 	{
 		a = paletteram32[offset];
-		r = (a & 0xff0000) >> 16;
-		g = (a & 0xff00) >> 8;
-		b = (a & 0xff);
+		r = (a &0xff0000) >> 16;
+		g = (a &0xff00) >> 8;
+		b = (a &0xff);
 
-		palette_set_color(space->machine,offset,MAKE_RGB(r,g,b));
+		palette_set_color(machine,offset,MAKE_RGB(r,g,b));
 	}
 }
 
@@ -236,9 +234,9 @@ static WRITE32_HANDLER( color_ram_w )
                 INTERRUPTS
 ***********************************************************/
 
-static TIMER_CALLBACK( interrupt5 )
+static TIMER_CALLBACK( undrfire_interrupt5 )
 {
-	cputag_set_input_line(machine, "maincpu", 5, HOLD_LINE);
+	cpunum_set_input_line(machine, 0,5,HOLD_LINE);
 }
 
 
@@ -258,7 +256,7 @@ static const UINT8 default_eeprom[128]=
 	0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff
 };
 
-static const eeprom_interface undrfire_eeprom_interface =
+static const struct EEPROM_interface undrfire_eeprom_interface =
 {
 	6,				/* address bits */
 	16,				/* data bits */
@@ -272,13 +270,13 @@ static const eeprom_interface undrfire_eeprom_interface =
 static NVRAM_HANDLER( undrfire )
 {
 	if (read_or_write)
-		eeprom_save(file);
+		EEPROM_save(file);
 	else {
-		eeprom_init(machine, &undrfire_eeprom_interface);
+		EEPROM_init(&undrfire_eeprom_interface);
 		if (file)
-			eeprom_load(file);
+			EEPROM_load(file);
 		else
-			eeprom_set_data(default_eeprom,128);  /* Default the gun setup values */
+			EEPROM_set_data(default_eeprom,128);  /* Default the gun setup values */
 	}
 }
 
@@ -287,23 +285,19 @@ static NVRAM_HANDLER( undrfire )
             GAME INPUTS
 **********************************************************/
 
-static CUSTOM_INPUT(frame_counter_r)
-{
-	return frame_counter;
-}
-
 static READ32_HANDLER( undrfire_input_r )
 {
 	switch (offset)
 	{
 		case 0x00:
 		{
-			return input_port_read(space->machine, "INPUTS");
+			return (input_port_read_indexed(machine,0) << 16) | input_port_read_indexed(machine,1) |
+				  (EEPROM_read_bit() << 7) | frame_counter;
 		}
 
 		case 0x01:
 		{
-			return input_port_read(space->machine, "SYSTEM") | (coin_word << 16);
+			return input_port_read_indexed(machine,2) | (coin_word << 16);
 		}
  	}
 
@@ -318,14 +312,14 @@ static WRITE32_HANDLER( undrfire_input_w )
 		{
 			if (ACCESSING_BITS_24_31)	/* $500000 is watchdog */
 			{
-				watchdog_reset(space->machine);
+				watchdog_reset(machine);
 			}
 
 			if (ACCESSING_BITS_0_7)
 			{
-				eeprom_set_clock_line((data & 0x20) ? ASSERT_LINE : CLEAR_LINE);
-				eeprom_write_bit(data & 0x40);
-				eeprom_set_cs_line((data & 0x10) ? CLEAR_LINE : ASSERT_LINE);
+				EEPROM_set_clock_line((data & 0x20) ? ASSERT_LINE : CLEAR_LINE);
+				EEPROM_write_bit(data & 0x40);
+				EEPROM_set_cs_line((data & 0x10) ? CLEAR_LINE : ASSERT_LINE);
 				return;
 			}
 
@@ -394,7 +388,7 @@ static READ32_HANDLER( unknown_hardware_r )
 static WRITE32_HANDLER( unknown_int_req_w )
 {
 	/* 10000 cycle delay is arbitrary */
-	timer_set(space->machine, cpu_clocks_to_attotime(space->cpu,10000), NULL, 0, interrupt5);
+	timer_set(ATTOTIME_IN_CYCLES(10000,0), NULL, 0, undrfire_interrupt5);
 }
 
 
@@ -411,8 +405,8 @@ static READ32_HANDLER( undrfire_lightgun_r )
 
 		case 0x00:	/* P1 */
 		{
-			x = input_port_read(space->machine, "GUNX1") << 6;
-			y = input_port_read(space->machine, "GUNY1") << 6;
+			x = input_port_read_indexed(machine,3) << 6;
+			y = input_port_read_indexed(machine,4) << 6;
 
 			return ((x << 24) &0xff000000) | ((x << 8) &0xff0000)
 				 | ((y << 8) &0xff00) | ((y >> 8) &0xff) ;
@@ -420,15 +414,15 @@ static READ32_HANDLER( undrfire_lightgun_r )
 
 		case 0x01:	/* P2 */
 		{
-			x = input_port_read(space->machine, "GUNX2") << 6;
-			y = input_port_read(space->machine, "GUNY2") << 6;
+			x = input_port_read_indexed(machine,5) << 6;
+			y = input_port_read_indexed(machine,6) << 6;
 
 			return ((x << 24) &0xff000000) | ((x << 8) &0xff0000)
 				 | ((y << 8) &0xff00) | ((y >> 8) &0xff) ;
 		}
 	}
 
-logerror("CPU #0 PC %06x: warning - read unmapped lightgun offset %06x\n",cpu_get_pc(space->cpu),offset);
+logerror("CPU #0 PC %06x: warning - read unmapped lightgun offset %06x\n",activecpu_get_pc(),offset);
 
 	return 0x0;
 }
@@ -436,16 +430,16 @@ logerror("CPU #0 PC %06x: warning - read unmapped lightgun offset %06x\n",cpu_ge
 
 static WRITE32_HANDLER( rotate_control_w )	/* only a guess that it's rotation */
 {
-	if (ACCESSING_BITS_0_15)
-	{
-		undrfire_rotate_ctrl[port_sel] = data;
-		return;
-	}
+		if (ACCESSING_BITS_0_15)
+		{
+			undrfire_rotate_ctrl[port_sel] = data;
+			return;
+		}
 
-	if (ACCESSING_BITS_16_31)
-	{
-		port_sel = (data &0x70000) >> 16;
-	}
+		if (ACCESSING_BITS_16_31)
+		{
+			port_sel = (data &0x70000) >> 16;
+		}
 }
 
 
@@ -467,24 +461,7 @@ static WRITE32_HANDLER( motor_control_w )
 
 static WRITE32_HANDLER( cbombers_cpua_ctrl_w )
 {
-/*
-    ........ ..xxxxxx   Lamp 1-6 enables
-    ........ .x......   Vibration
-*/
-
-	cputag_set_input_line(space->machine, "sub", INPUT_LINE_RESET, (data & 0x1000) ? CLEAR_LINE : ASSERT_LINE);
-}
-
-static READ32_HANDLER( cbombers_adc_r )
-{
-	return (input_port_read(space->machine, "STEER") << 24);
-}
-
-static WRITE32_HANDLER( cbombers_adc_w )
-{
-	/* One interrupt per input port (4 per frame, though only 2 used).
-        1000 cycle delay is arbitrary */
-	timer_set(space->machine, cpu_clocks_to_attotime(space->cpu, 1000), NULL, 0, interrupt5);
+	cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, (data &0x1000) ? CLEAR_LINE : ASSERT_LINE);
 }
 
 /***********************************************************
@@ -511,33 +488,65 @@ static ADDRESS_MAP_START( undrfire_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0xf00000, 0xf00007) AM_READ(undrfire_lightgun_r)	/* stick coords read at $11b2-bc */
 ADDRESS_MAP_END
 
+static ADDRESS_MAP_START( cbombers_readmem, ADDRESS_SPACE_PROGRAM, 32 )
+	AM_RANGE(0x000000, 0x1fffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x200000, 0x21ffff) AM_READ(SMH_RAM)	/* main CPUA ram */
+	AM_RANGE(0x300000, 0x303fff) AM_READ(SMH_RAM)	/* Sprite ram */
+	AM_RANGE(0x800000, 0x80ffff) AM_READ(TC0480SCP_long_r)
+	AM_RANGE(0x830000, 0x83002f) AM_READ(TC0480SCP_ctrl_long_r)
+//  AM_RANGE(0x340000, 0x340003) AM_READ(superchs_stick_r)  /* stick coord read */
 
-static ADDRESS_MAP_START( cbombers_cpua_map, ADDRESS_SPACE_PROGRAM, 32 )
-	AM_RANGE(0x000000, 0x1fffff) AM_ROM
-	AM_RANGE(0x200000, 0x21ffff) AM_RAM
-	AM_RANGE(0x300000, 0x303fff) AM_RAM AM_BASE(&spriteram32) AM_SIZE(&spriteram_size)
+	AM_RANGE(0x500000, 0x500007) AM_READ(undrfire_input_r)
+	AM_RANGE(0xc00000, 0xc00007) AM_READ(undrfire_input_r)
+
+	AM_RANGE(0x700000, 0x7007ff) AM_READ(SMH_RAM)	/* Sound shared ram */
+
+	AM_RANGE(0x900000, 0x90ffff) AM_READ(SMH_RAM)
+	AM_RANGE(0xa00000, 0xa0ffff) AM_READ(SMH_RAM)	/* Palette ram */
+	AM_RANGE(0xe00000, 0xe0ffff) AM_READ(SMH_RAM)	/* Shared ram */
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( cbombers_writemem, ADDRESS_SPACE_PROGRAM, 32 )
+	AM_RANGE(0x000000, 0x1fffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x200000, 0x21ffff) AM_WRITE(SMH_RAM)// AM_BASE(&superchs_ram)
+	AM_RANGE(0x300000, 0x303fff) AM_WRITE(SMH_RAM) AM_BASE(&spriteram32) AM_SIZE(&spriteram_size)
+	AM_RANGE(0x800000, 0x80ffff) AM_WRITE(TC0480SCP_long_w)
+	AM_RANGE(0x830000, 0x83002f) AM_WRITE(TC0480SCP_ctrl_long_w)
+
+	AM_RANGE(0x900000, 0x90ffff) AM_WRITE(TC0100SCN_long_w)	/* piv tilemaps */
+	AM_RANGE(0x920000, 0x92000f) AM_WRITE(TC0100SCN_ctrl_long_w)
+
 	AM_RANGE(0x400000, 0x400003) AM_WRITE(cbombers_cpua_ctrl_w)
-	AM_RANGE(0x500000, 0x500007) AM_READWRITE(undrfire_input_r, undrfire_input_w)
-	AM_RANGE(0x600000, 0x600007) AM_READWRITE(cbombers_adc_r, cbombers_adc_w)
-	AM_RANGE(0x700000, 0x7007ff) AM_RAM AM_BASE(&f3_shared_ram)
-	AM_RANGE(0x800000, 0x80ffff) AM_READWRITE(TC0480SCP_long_r, TC0480SCP_long_w)		/* tilemaps */
-	AM_RANGE(0x830000, 0x83002f) AM_READWRITE(TC0480SCP_ctrl_long_r, TC0480SCP_ctrl_long_w)
-	AM_RANGE(0x900000, 0x90ffff) AM_READWRITE(TC0100SCN_long_r, TC0100SCN_long_w)		/* piv tilemaps */
-	AM_RANGE(0x920000, 0x92000f) AM_READWRITE(TC0100SCN_ctrl_long_r, TC0100SCN_ctrl_long_w)
-	AM_RANGE(0xa00000, 0xa0ffff) AM_RAM_WRITE(color_ram_w) AM_BASE(&paletteram32)
-	AM_RANGE(0xb00000, 0xb0000f) AM_RAM /* ? */
-	AM_RANGE(0xc00000, 0xc00007) AM_RAM /* LAN controller? */
-	AM_RANGE(0xd00000, 0xd00003) AM_WRITE(rotate_control_w)		/* perhaps port based rotate control? */
-	AM_RANGE(0xe00000, 0xe0ffff) AM_RAM AM_BASE(&shared_ram)
+	AM_RANGE(0x2c0000, 0x2c07ff) AM_WRITE(SMH_RAM) AM_BASE(&f3_shared_ram)
+//  AM_RANGE(0x340000, 0x340003) AM_WRITE(superchs_stick_w) /* stick int request */
+
+//  AM_RANGE(0x500000, 0x500003) AM_WRITE(MWA32_NOP)
+	AM_RANGE(0x500000, 0x500007) AM_WRITE(undrfire_input_w)	/* eerom etc. */
+
+//  AM_RANGE(0x600000, 0x600007) AM_WRITE(unknown_int_req_w)    /* int request for unknown hardware */
+
+	AM_RANGE(0x700000, 0x7007ff) AM_WRITE(SMH_RAM) AM_BASE(&f3_shared_ram)
+
+	AM_RANGE(0x900000, 0x90ffff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0xa00000, 0xa0ffff) AM_WRITE(color_ram_w) AM_BASE(&paletteram32)
+	AM_RANGE(0xe00000, 0xe0ffff) AM_WRITE(SMH_RAM) AM_BASE(&shared_ram)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( cbombers_cpub_map, ADDRESS_SPACE_PROGRAM, 16 )
-	AM_RANGE(0x000000, 0x03ffff) AM_ROM
-	AM_RANGE(0x400000, 0x40ffff) AM_RAM	/* local ram */
-//  AM_RANGE(0x600000, 0x60ffff) AM_WRITE(TC0480SCP_word_w) /* Only written upon errors */
-	AM_RANGE(0x800000, 0x80ffff) AM_READWRITE(shared_ram_r, shared_ram_w)
-//  AM_RANGE(0xa00000, 0xa001ff) AM_RAM /* Extra road control?? */
+static ADDRESS_MAP_START( cbombers_cpub_readmem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x03ffff) AM_READ(SMH_ROM)
+	AM_RANGE(0x400000, 0x40ffff) AM_READ(SMH_RAM)	/* local ram */
+	AM_RANGE(0x800000, 0x80ffff) AM_READ(shared_ram_r)
+//  AM_RANGE(0xa00000, 0xa001ff) AM_READ(SMH_RAM)
 ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( cbombers_cpub_writemem, ADDRESS_SPACE_PROGRAM, 16 )
+	AM_RANGE(0x000000, 0x03ffff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x400000, 0x40ffff) AM_WRITE(SMH_RAM)
+//  AM_RANGE(0x600000, 0x60ffff) AM_WRITE(TC0480SCP_word_w) /* Only written upon errors */
+	AM_RANGE(0x800000, 0x80ffff) AM_WRITE(shared_ram_w)
+//  AM_RANGE(0xa00000, 0xa001ff) AM_WRITE(SMH_RAM)  /* Extra road control?? */
+ADDRESS_MAP_END
+
 
 
 /***********************************************************
@@ -545,42 +554,43 @@ ADDRESS_MAP_END
 ***********************************************************/
 
 static INPUT_PORTS_START( undrfire )
-	PORT_START("INPUTS")
-	PORT_BIT( 0x00000001, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(frame_counter_r, NULL)	/* Frame counter */
-	PORT_BIT( 0x00000002, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000004, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000008, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000010, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000020, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000040, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000080, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)	/* reserved for EEROM */
-	PORT_BIT( 0x00000100, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000200, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000400, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000800, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00001000, IP_ACTIVE_LOW,  IPT_START1 )
-	PORT_BIT( 0x00002000, IP_ACTIVE_LOW,  IPT_START2 )
-	PORT_BIT( 0x00004000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00008000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_START_TAG("IN0")
+	PORT_BIT( 0x0001, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0004, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0008, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_PLAYER(1)	/* ? where is freeze input */
+	PORT_BIT( 0x0010, IP_ACTIVE_LOW,  IPT_BUTTON1 ) PORT_PLAYER(1)
+	PORT_BIT( 0x0020, IP_ACTIVE_LOW,  IPT_BUTTON2 ) PORT_PLAYER(1)
+	PORT_BIT( 0x0040, IP_ACTIVE_LOW,  IPT_BUTTON1 ) PORT_PLAYER(2)
+	PORT_BIT( 0x0080, IP_ACTIVE_LOW,  IPT_BUTTON2 ) PORT_PLAYER(2)
+	PORT_BIT( 0x0100, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0200, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0400, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0800, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x1000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x2000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x4000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x8000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 
-	PORT_BIT( 0x00010000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00020000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00040000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00080000, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_PLAYER(1)	/* ? where is freeze input */
-	PORT_BIT( 0x00100000, IP_ACTIVE_LOW,  IPT_BUTTON1 ) PORT_PLAYER(1)
-	PORT_BIT( 0x00200000, IP_ACTIVE_LOW,  IPT_BUTTON2 ) PORT_PLAYER(1)
-	PORT_BIT( 0x00400000, IP_ACTIVE_LOW,  IPT_BUTTON1 ) PORT_PLAYER(2)
-	PORT_BIT( 0x00800000, IP_ACTIVE_LOW,  IPT_BUTTON2 ) PORT_PLAYER(2)
-	PORT_BIT( 0x01000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x02000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x04000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x08000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x10000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x20000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x40000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x80000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_START_TAG("IN1")
+	PORT_BIT( 0x0001, IP_ACTIVE_HIGH, IPT_SPECIAL ) /* Frame counter */
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0004, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0010, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0020, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0040, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0080, IP_ACTIVE_HIGH, IPT_SPECIAL )	/* reserved for EEROM */
+	PORT_BIT( 0x0100, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0200, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0400, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0800, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x1000, IP_ACTIVE_LOW,  IPT_START1 )
+	PORT_BIT( 0x2000, IP_ACTIVE_LOW,  IPT_START2 )
+	PORT_BIT( 0x4000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x8000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")
+	PORT_START_TAG("IN2")
 	PORT_SERVICE_NO_TOGGLE(0x01, IP_ACTIVE_LOW)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW,  IPT_SERVICE1 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW,  IPT_COIN1 )
@@ -592,20 +602,20 @@ static INPUT_PORTS_START( undrfire )
 
 	/* Gun inputs (real range is 0-0xffff: we use standard 0-255 and shift later) */
 
-	PORT_START("GUNX1")
+	PORT_START_TAG("IN3")	/* IN 3, P1X */
 	PORT_BIT( 0xff, 0x80, IPT_LIGHTGUN_X ) PORT_CROSSHAIR(X, -1.0, 0.0, 0) PORT_SENSITIVITY(20) PORT_KEYDELTA(25) PORT_REVERSE PORT_PLAYER(1)
 
-	PORT_START("GUNY1")
+	PORT_START_TAG("IN4")	/* IN 4, P1Y */
 	PORT_BIT( 0xff, 0x80, IPT_LIGHTGUN_Y ) PORT_CROSSHAIR(Y, 1.0, 0.0, 0) PORT_SENSITIVITY(20) PORT_KEYDELTA(25) PORT_PLAYER(1)
 
-	PORT_START("GUNX2")
+	PORT_START_TAG("IN5")	/* IN 5, P2X */
 	PORT_BIT( 0xff, 0x80, IPT_LIGHTGUN_X ) PORT_CROSSHAIR(X, -1.0, 0.0, 0) PORT_SENSITIVITY(20) PORT_KEYDELTA(25) PORT_REVERSE PORT_PLAYER(2)
 
-	PORT_START("GUNY2")
+	PORT_START_TAG("IN6")	/* IN 6, P2Y */
 	PORT_BIT( 0xff, 0x80, IPT_LIGHTGUN_Y ) PORT_CROSSHAIR(Y, 1.0, 0.0, 0) PORT_SENSITIVITY(20) PORT_KEYDELTA(25) PORT_PLAYER(2)
 
-	PORT_START("FAKE")
-	PORT_DIPNAME( 0x01, 0x00, "Show gun target" ) PORT_CODE(KEYCODE_F1) PORT_TOGGLE
+	PORT_START_TAG("FAKE")
+	PORT_BIT(    0x01, 0x00, IPT_DIPSWITCH_NAME ) PORT_NAME("Show gun target") PORT_CODE(KEYCODE_F1) PORT_TOGGLE
 	PORT_DIPSETTING(    0x00, DEF_STR( No ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Yes ) )
 INPUT_PORTS_END
@@ -613,42 +623,43 @@ INPUT_PORTS_END
 
 
 static INPUT_PORTS_START( cbombers )
-	PORT_START("INPUTS")
-	PORT_BIT( 0x00000001, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(frame_counter_r, NULL)	/* Frame counter */
-	PORT_BIT( 0x00000002, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000004, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000008, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000010, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000020, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000040, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000080, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(eeprom_bit_r, NULL)	/* reserved for EEROM */
-	PORT_BIT( 0x00000100, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000200, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000400, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00000800, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00001000, IP_ACTIVE_LOW,  IPT_START1 )
-	PORT_BIT( 0x00002000, IP_ACTIVE_LOW,  IPT_START2 )
-	PORT_BIT( 0x00004000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00008000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_START_TAG("IN0")
+	PORT_BIT( 0x0001, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0004, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0008, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_PLAYER(1)	/* ? where is freeze input */
+	PORT_BIT( 0x0010, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0020, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0040, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0080, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0100, IP_ACTIVE_LOW,  IPT_BUTTON4 ) PORT_PLAYER(1) // Nitro
+	PORT_BIT( 0x0200, IP_ACTIVE_LOW,  IPT_BUTTON3 ) PORT_PLAYER(1) // Shift
+	PORT_BIT( 0x0400, IP_ACTIVE_LOW,  IPT_BUTTON1 ) PORT_PLAYER(1) // Accel
+	PORT_BIT( 0x0800, IP_ACTIVE_LOW,  IPT_BUTTON2 ) PORT_PLAYER(1) // Brake
+	PORT_BIT( 0x1000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x2000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x4000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x8000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 
-	PORT_BIT( 0x00010000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00020000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00040000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00080000, IP_ACTIVE_HIGH, IPT_BUTTON5 ) /* ? where is freeze input */
-	PORT_BIT( 0x00100000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00200000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00400000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x00800000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x01000000, IP_ACTIVE_LOW,  IPT_BUTTON4 ) PORT_NAME("Gear Shift") PORT_TOGGLE
-	PORT_BIT( 0x02000000, IP_ACTIVE_LOW,  IPT_BUTTON3 ) PORT_NAME("Nitro")
-	PORT_BIT( 0x04000000, IP_ACTIVE_LOW,  IPT_BUTTON1 ) PORT_NAME("Accelerator")
-	PORT_BIT( 0x08000000, IP_ACTIVE_LOW,  IPT_BUTTON2 ) PORT_NAME("Brake")
-	PORT_BIT( 0x10000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x20000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x40000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_BIT( 0x80000000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_START_TAG("IN1")
+	PORT_BIT( 0x0001, IP_ACTIVE_HIGH, IPT_SPECIAL ) /* Frame counter */
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0004, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0010, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0020, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0040, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0080, IP_ACTIVE_HIGH, IPT_SPECIAL )	/* reserved for EEROM */
+	PORT_BIT( 0x0100, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0200, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0400, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x0800, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x1000, IP_ACTIVE_LOW,  IPT_START1 )
+	PORT_BIT( 0x2000, IP_ACTIVE_LOW,  IPT_START2 )
+	PORT_BIT( 0x4000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
+	PORT_BIT( 0x8000, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")
+	PORT_START_TAG("IN2")
 	PORT_SERVICE_NO_TOGGLE(0x01, IP_ACTIVE_LOW)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW,  IPT_SERVICE1 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW,  IPT_COIN1 )
@@ -658,8 +669,24 @@ static INPUT_PORTS_START( cbombers )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 
-	PORT_START("STEER")	/* IN 3, steering wheel */
-	PORT_BIT( 0xff, 0x7f, IPT_AD_STICK_X ) PORT_SENSITIVITY(25) PORT_KEYDELTA(15) PORT_REVERSE PORT_PLAYER(1)
+	/* Gun inputs (real range is 0-0xffff: we use standard 0-255 and shift later) */
+
+	PORT_START_TAG("IN3")	/* IN 3, P1X */
+	PORT_BIT( 0xff, 0x80, IPT_LIGHTGUN_X ) PORT_CROSSHAIR(X, -1.0, 0.0, 0) PORT_SENSITIVITY(20) PORT_KEYDELTA(25) PORT_REVERSE PORT_PLAYER(1)
+
+	PORT_START_TAG("IN4")	/* IN 4, P1Y */
+	PORT_BIT( 0xff, 0x80, IPT_LIGHTGUN_Y ) PORT_CROSSHAIR(Y, 1.0, 0.0, 0) PORT_SENSITIVITY(20) PORT_KEYDELTA(25) PORT_PLAYER(1)
+
+	PORT_START_TAG("IN5")	/* IN 5, P2X */
+	PORT_BIT( 0xff, 0x80, IPT_LIGHTGUN_X ) PORT_CROSSHAIR(X, -1.0, 0.0, 0) PORT_SENSITIVITY(20) PORT_KEYDELTA(25) PORT_REVERSE PORT_PLAYER(2)
+
+	PORT_START_TAG("IN6")	/* IN 6, P2Y */
+	PORT_BIT( 0xff, 0x80, IPT_LIGHTGUN_Y ) PORT_CROSSHAIR(Y, 1.0, 0.0, 0) PORT_SENSITIVITY(20) PORT_KEYDELTA(25) PORT_PLAYER(2)
+
+	PORT_START_TAG("FAKE")
+	PORT_BIT(    0x01, 0x00, IPT_DIPSWITCH_NAME ) PORT_NAME("Show gun target") PORT_CODE(KEYCODE_F1) PORT_TOGGLE
+	PORT_DIPSETTING(    0x00, DEF_STR( No ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( Yes ) )
 INPUT_PORTS_END
 
 
@@ -702,15 +729,15 @@ static const gfx_layout pivlayout =
 };
 
 static GFXDECODE_START( undrfire )
-	GFXDECODE_ENTRY( "gfx2", 0x0, tile16x16_layout,  0, 512 )
-	GFXDECODE_ENTRY( "gfx1", 0x0, charlayout,        0, 512 )
-	GFXDECODE_ENTRY( "gfx3", 0x0, pivlayout,         0, 512 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0x0, tile16x16_layout,  0, 512 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0, charlayout,        0, 512 )
+	GFXDECODE_ENTRY( REGION_GFX3, 0x0, pivlayout,         0, 512 )
 GFXDECODE_END
 
 static GFXDECODE_START( cbombers )
-	GFXDECODE_ENTRY( "gfx2", 0x0, tile16x16_layout,  0, 512 )
-	GFXDECODE_ENTRY( "gfx1", 0x0, charlayout,        0x1000, 512 )
-	GFXDECODE_ENTRY( "gfx3", 0x0, pivlayout,         0, 512 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0x0, tile16x16_layout,  0, 512 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0, charlayout,        0x1000, 512 )
+	GFXDECODE_ENTRY( REGION_GFX3, 0x0, pivlayout,         0, 512 )
 GFXDECODE_END
 
 /***********************************************************
@@ -719,24 +746,24 @@ GFXDECODE_END
 
 static MACHINE_RESET( undrfire )
 {
-	taito_f3_soundsystem_reset(machine);
+	taito_f3_soundsystem_reset();
 
-	f3_68681_reset(machine);
+	f3_68681_reset();
 }
 
 
 static INTERRUPT_GEN( undrfire_interrupt )
 {
 	frame_counter^=1;
-	cpu_set_input_line(device, 4, HOLD_LINE);
+	cpunum_set_input_line(machine, 0, 4, HOLD_LINE);
 }
 
 static MACHINE_DRIVER_START( undrfire )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68EC020, 16000000)	/* 16 MHz */
-	MDRV_CPU_PROGRAM_MAP(undrfire_map)
-	MDRV_CPU_VBLANK_INT("screen", undrfire_interrupt)
+	MDRV_CPU_ADD(M68EC020, 16000000)	/* 16 MHz */
+	MDRV_CPU_PROGRAM_MAP(undrfire_map,0)
+	MDRV_CPU_VBLANK_INT("main", undrfire_interrupt)
 
 	TAITO_F3_SOUND_SYSTEM_CPU(16000000)
 
@@ -744,7 +771,7 @@ static MACHINE_DRIVER_START( undrfire )
 	MDRV_NVRAM_HANDLER(undrfire)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -765,23 +792,23 @@ MACHINE_DRIVER_END
 static MACHINE_DRIVER_START( cbombers )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68EC020, 16000000)	/* 16 MHz */
-	MDRV_CPU_PROGRAM_MAP(cbombers_cpua_map)
-	MDRV_CPU_VBLANK_INT("screen", irq4_line_hold)
+	MDRV_CPU_ADD(M68EC020, 16000000)	/* 16 MHz */
+	MDRV_CPU_PROGRAM_MAP(cbombers_readmem, cbombers_writemem)
+	MDRV_CPU_VBLANK_INT("main", irq4_line_hold)
 
 	TAITO_F3_SOUND_SYSTEM_CPU(16000000)
 
-	MDRV_CPU_ADD("sub", M68000, 16000000)	/* 16 MHz */
-	MDRV_CPU_PROGRAM_MAP(cbombers_cpub_map)
-	MDRV_CPU_VBLANK_INT("screen", irq4_line_hold)
+	MDRV_CPU_ADD(M68000, 16000000)	/* 16 MHz */
+	MDRV_CPU_PROGRAM_MAP(cbombers_cpub_readmem, cbombers_cpub_writemem)
+	MDRV_CPU_VBLANK_INT("main", irq4_line_hold)
 
-	MDRV_QUANTUM_TIME(HZ(480))	/* CPU slices - Need to interleave Cpu's 1 & 3 */
+	MDRV_INTERLEAVE(8)	/* CPU slices - Need to interleave Cpu's 1 & 3 */
 
 	MDRV_MACHINE_RESET(undrfire)
 	MDRV_NVRAM_HANDLER(undrfire)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -796,7 +823,7 @@ static MACHINE_DRIVER_START( cbombers )
 	MDRV_VIDEO_UPDATE(cbombers)
 
 	/* sound hardware */
-	TAITO_F3_SOUND_SYSTEM_ES5505(30476100/2)
+	TAITO_F3_SOUND_SYSTEM_ES5505(13343000)
 MACHINE_DRIVER_END
 
 
@@ -805,134 +832,134 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( undrfire )
-	ROM_REGION( 0x200000, "maincpu", 0 )	/* 2048K for 68020 code (CPU A) */
+	ROM_REGION( 0x200000, REGION_CPU1, 0 )	/* 2048K for 68020 code (CPU A) */
 	ROM_LOAD32_BYTE( "d67-19", 0x00000, 0x80000, CRC(1d88fa5a) SHA1(5e498efb9535a8f4e82b5525390b8bde7c45c07e) )
 	ROM_LOAD32_BYTE( "d67-18", 0x00001, 0x80000, CRC(f41ae7fd) SHA1(bdd0df01b11205c263d2fa280746826b831d58bc) )
 	ROM_LOAD32_BYTE( "d67-17", 0x00002, 0x80000, CRC(34e030b7) SHA1(62c270c817199a56e647ea74849fe5c07717ac18) )
 	ROM_LOAD32_BYTE( "d67-23", 0x00003, 0x80000, CRC(28e84e0a) SHA1(74c73c6df07d33ef4c0a29f8c1ee1a33eee922da) )
 
-	ROM_REGION( 0x140000, "audiocpu", 0 )
+	ROM_REGION( 0x140000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "d67-20", 0x100000, 0x20000,  CRC(974ebf69) SHA1(8a5de503c514bf0da0c956e2dfdf0cfb83ea1f72) )
 	ROM_LOAD16_BYTE( "d67-21", 0x100001, 0x20000,  CRC(8fc6046f) SHA1(28522ce5c5900f74d3faa86710256a7201b32500) )
 
-	ROM_REGION( 0x400000, "gfx1", 0 )
+	ROM_REGION( 0x400000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD16_BYTE( "d67-08", 0x000000, 0x200000, CRC(56730d44) SHA1(110872714b3c26a82473c7b80c120918b91b1b4b) )	/* SCR 16x16 tiles */
 	ROM_LOAD16_BYTE( "d67-09", 0x000001, 0x200000, CRC(3c19f9e3) SHA1(7ba8475d37cbf8bf38029124afdf62c915c8668d) )
 
-	ROM_REGION( 0x1000000, "gfx2", 0 )
+	ROM_REGION( 0x1000000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD32_BYTE( "d67-03", 0x000003, 0x200000, CRC(3b6e99a9) SHA1(1e0e66763ddfa18a2d291626b245633555092959) )	/* OBJ 16x16 tiles */
 	ROM_LOAD32_BYTE( "d67-04", 0x000002, 0x200000, CRC(8f2934c9) SHA1(ead95b34eec3a6df27199edcbdd5595bc6555a50) )
 	ROM_LOAD32_BYTE( "d67-05", 0x000001, 0x200000, CRC(e2e7dcf3) SHA1(185dbd0489931123a295139dc0a045ad239018fb) )
 	ROM_LOAD32_BYTE( "d67-06", 0x000000, 0x200000, CRC(a2a63488) SHA1(a1ed140cc3757c3c05a0a822089c6efc83bf4805) )
 	ROM_LOAD32_BYTE( "d67-07", 0x800000, 0x200000, CRC(189c0ee5) SHA1(de85b39dc67f31ef80800ff6ec9a391652eb12e4) )
 
-	ROM_REGION( 0x400000, "gfx3", 0 )
+	ROM_REGION( 0x400000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD16_BYTE( "d67-10", 0x000000, 0x100000, CRC(d79e6ce9) SHA1(8b38302971816d599cdaa3279cb6395441373c6f) )	/* PIV 8x8 tiles, 6bpp */
 	ROM_LOAD16_BYTE( "d67-11", 0x000001, 0x100000, CRC(7a401bb3) SHA1(47257a6a4b37ec1ceb4e974b776ee3ea30db06fa) )
 	ROM_LOAD       ( "d67-12", 0x300000, 0x100000, CRC(67b16fec) SHA1(af0f9f50516331780ef6cfab1e12a23edf87daa7) )
 	ROM_FILL       (           0x200000, 0x100000, 0 )
 
-	ROM_REGION16_LE( 0x80000, "user1", 0 )
+	ROM_REGION16_LE( 0x80000, REGION_USER1, 0 )
 	ROM_LOAD16_WORD( "d67-13", 0x00000,  0x80000,  CRC(42e7690d) SHA1(5f00f3f814653733bf9a5cb010675799de02fa76) )	/* STY, spritemap */
 
-	ROM_REGION16_BE( 0x1000000, "ensoniq.0", ROMREGION_ERASE00 )
+	ROM_REGION16_BE( 0x1000000, REGION_SOUND1, ROMREGION_ERASE00 )
 	ROM_LOAD16_BYTE( "d67-01", 0x000000, 0x200000, CRC(a2f18122) SHA1(640014c6e6d66c59fe0accf370ad3bab9f40429a) )	/* Ensoniq samples */
 	ROM_LOAD16_BYTE( "d67-02", 0xc00000, 0x200000, CRC(fceb715e) SHA1(9326513acb0696669d4f2345649ab37c8c6ed171) )
 ROM_END
 
 
-ROM_START( undrfireu )
-	ROM_REGION( 0x200000, "maincpu", 0 )	/* 2048K for 68020 code (CPU A) */
+ROM_START( undrfiru )
+	ROM_REGION( 0x200000, REGION_CPU1, 0 )	/* 2048K for 68020 code (CPU A) */
 	ROM_LOAD32_BYTE( "d67-19", 0x00000, 0x80000, CRC(1d88fa5a) SHA1(5e498efb9535a8f4e82b5525390b8bde7c45c07e) )
 	ROM_LOAD32_BYTE( "d67-18", 0x00001, 0x80000, CRC(f41ae7fd) SHA1(bdd0df01b11205c263d2fa280746826b831d58bc) )
 	ROM_LOAD32_BYTE( "d67-17", 0x00002, 0x80000, CRC(34e030b7) SHA1(62c270c817199a56e647ea74849fe5c07717ac18) )
 	ROM_LOAD32_BYTE( "d67-22", 0x00003, 0x80000, CRC(5fef7e9c) SHA1(03a6ea0715ce8705d74550186b22940f8a49c088) )
 
-	ROM_REGION( 0x140000, "audiocpu", 0 )
+	ROM_REGION( 0x140000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "d67-20", 0x100000, 0x20000,  CRC(974ebf69) SHA1(8a5de503c514bf0da0c956e2dfdf0cfb83ea1f72) )
 	ROM_LOAD16_BYTE( "d67-21", 0x100001, 0x20000,  CRC(8fc6046f) SHA1(28522ce5c5900f74d3faa86710256a7201b32500) )
 
-	ROM_REGION( 0x400000, "gfx1", 0 )
+	ROM_REGION( 0x400000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD16_BYTE( "d67-08", 0x000000, 0x200000, CRC(56730d44) SHA1(110872714b3c26a82473c7b80c120918b91b1b4b) )	/* SCR 16x16 tiles */
 	ROM_LOAD16_BYTE( "d67-09", 0x000001, 0x200000, CRC(3c19f9e3) SHA1(7ba8475d37cbf8bf38029124afdf62c915c8668d) )
 
-	ROM_REGION( 0x1000000, "gfx2", 0 )
+	ROM_REGION( 0x1000000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD32_BYTE( "d67-03", 0x000003, 0x200000, CRC(3b6e99a9) SHA1(1e0e66763ddfa18a2d291626b245633555092959) )	/* OBJ 16x16 tiles */
 	ROM_LOAD32_BYTE( "d67-04", 0x000002, 0x200000, CRC(8f2934c9) SHA1(ead95b34eec3a6df27199edcbdd5595bc6555a50) )
 	ROM_LOAD32_BYTE( "d67-05", 0x000001, 0x200000, CRC(e2e7dcf3) SHA1(185dbd0489931123a295139dc0a045ad239018fb) )
 	ROM_LOAD32_BYTE( "d67-06", 0x000000, 0x200000, CRC(a2a63488) SHA1(a1ed140cc3757c3c05a0a822089c6efc83bf4805) )
 	ROM_LOAD32_BYTE( "d67-07", 0x800000, 0x200000, CRC(189c0ee5) SHA1(de85b39dc67f31ef80800ff6ec9a391652eb12e4) )
 
-	ROM_REGION( 0x400000, "gfx3", 0 )
+	ROM_REGION( 0x400000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD16_BYTE( "d67-10", 0x000000, 0x100000, CRC(d79e6ce9) SHA1(8b38302971816d599cdaa3279cb6395441373c6f) )	/* PIV 8x8 tiles, 6bpp */
 	ROM_LOAD16_BYTE( "d67-11", 0x000001, 0x100000, CRC(7a401bb3) SHA1(47257a6a4b37ec1ceb4e974b776ee3ea30db06fa) )
 	ROM_LOAD       ( "d67-12", 0x300000, 0x100000, CRC(67b16fec) SHA1(af0f9f50516331780ef6cfab1e12a23edf87daa7) )
 	ROM_FILL       (           0x200000, 0x100000, 0 )
 
-	ROM_REGION16_LE( 0x80000, "user1", 0 )
+	ROM_REGION16_LE( 0x80000, REGION_USER1, 0 )
 	ROM_LOAD16_WORD( "d67-13", 0x00000,  0x80000,  CRC(42e7690d) SHA1(5f00f3f814653733bf9a5cb010675799de02fa76) )	/* STY, spritemap */
 
-	ROM_REGION16_BE( 0x1000000, "ensoniq.0", ROMREGION_ERASE00 )
+	ROM_REGION16_BE( 0x1000000, REGION_SOUND1, ROMREGION_ERASE00 )
 	ROM_LOAD16_BYTE( "d67-01", 0x000000, 0x200000, CRC(a2f18122) SHA1(640014c6e6d66c59fe0accf370ad3bab9f40429a) )	/* Ensoniq samples */
 	ROM_LOAD16_BYTE( "d67-02", 0xc00000, 0x200000, CRC(fceb715e) SHA1(9326513acb0696669d4f2345649ab37c8c6ed171) )
 ROM_END
 
-ROM_START( undrfirej )
-	ROM_REGION( 0x200000, "maincpu", 0 )	/* 2048K for 68020 code (CPU A) */
+ROM_START( undrfirj )
+	ROM_REGION( 0x200000, REGION_CPU1, 0 )	/* 2048K for 68020 code (CPU A) */
 	ROM_LOAD32_BYTE( "d67-19", 0x00000, 0x80000, CRC(1d88fa5a) SHA1(5e498efb9535a8f4e82b5525390b8bde7c45c07e) )
 	ROM_LOAD32_BYTE( "d67-18", 0x00001, 0x80000, CRC(f41ae7fd) SHA1(bdd0df01b11205c263d2fa280746826b831d58bc) )
 	ROM_LOAD32_BYTE( "d67-17", 0x00002, 0x80000, CRC(34e030b7) SHA1(62c270c817199a56e647ea74849fe5c07717ac18) )
 	ROM_LOAD32_BYTE( "d67-16", 0x00003, 0x80000, CRC(c6e62f26) SHA1(6a430916f829a4b0240ccf8477dcbb1f39a26e90) )
 
-	ROM_REGION( 0x140000, "audiocpu", 0 )
+	ROM_REGION( 0x140000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "d67-20", 0x100000, 0x20000,  CRC(974ebf69) SHA1(8a5de503c514bf0da0c956e2dfdf0cfb83ea1f72) )
 	ROM_LOAD16_BYTE( "d67-21", 0x100001, 0x20000,  CRC(8fc6046f) SHA1(28522ce5c5900f74d3faa86710256a7201b32500) )
 
-	ROM_REGION( 0x400000, "gfx1", 0 )
+	ROM_REGION( 0x400000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD16_BYTE( "d67-08", 0x000000, 0x200000, CRC(56730d44) SHA1(110872714b3c26a82473c7b80c120918b91b1b4b) )	/* SCR 16x16 tiles */
 	ROM_LOAD16_BYTE( "d67-09", 0x000001, 0x200000, CRC(3c19f9e3) SHA1(7ba8475d37cbf8bf38029124afdf62c915c8668d) )
 
-	ROM_REGION( 0x1000000, "gfx2", 0 )
+	ROM_REGION( 0x1000000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD32_BYTE( "d67-03", 0x000003, 0x200000, CRC(3b6e99a9) SHA1(1e0e66763ddfa18a2d291626b245633555092959) )	/* OBJ 16x16 tiles */
 	ROM_LOAD32_BYTE( "d67-04", 0x000002, 0x200000, CRC(8f2934c9) SHA1(ead95b34eec3a6df27199edcbdd5595bc6555a50) )
 	ROM_LOAD32_BYTE( "d67-05", 0x000001, 0x200000, CRC(e2e7dcf3) SHA1(185dbd0489931123a295139dc0a045ad239018fb) )
 	ROM_LOAD32_BYTE( "d67-06", 0x000000, 0x200000, CRC(a2a63488) SHA1(a1ed140cc3757c3c05a0a822089c6efc83bf4805) )
 	ROM_LOAD32_BYTE( "d67-07", 0x800000, 0x200000, CRC(189c0ee5) SHA1(de85b39dc67f31ef80800ff6ec9a391652eb12e4) )
 
-	ROM_REGION( 0x400000, "gfx3", 0 )
+	ROM_REGION( 0x400000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD16_BYTE( "d67-10", 0x000000, 0x100000, CRC(d79e6ce9) SHA1(8b38302971816d599cdaa3279cb6395441373c6f) )	/* PIV 8x8 tiles, 6bpp */
 	ROM_LOAD16_BYTE( "d67-11", 0x000001, 0x100000, CRC(7a401bb3) SHA1(47257a6a4b37ec1ceb4e974b776ee3ea30db06fa) )
 	ROM_LOAD       ( "d67-12", 0x300000, 0x100000, CRC(67b16fec) SHA1(af0f9f50516331780ef6cfab1e12a23edf87daa7) )
 	ROM_FILL       (           0x200000, 0x100000, 0 )
 
-	ROM_REGION16_LE( 0x80000, "user1", 0 )
+	ROM_REGION16_LE( 0x80000, REGION_USER1, 0 )
 	ROM_LOAD16_WORD( "d67-13", 0x00000,  0x80000,  CRC(42e7690d) SHA1(5f00f3f814653733bf9a5cb010675799de02fa76) )	/* STY, spritemap */
 
-	ROM_REGION16_BE( 0x1000000, "ensoniq.0", ROMREGION_ERASE00 )
+	ROM_REGION16_BE( 0x1000000, REGION_SOUND1, ROMREGION_ERASE00 )
 	ROM_LOAD16_BYTE( "d67-01", 0x000000, 0x200000, CRC(a2f18122) SHA1(640014c6e6d66c59fe0accf370ad3bab9f40429a) )	/* Ensoniq samples */
 	ROM_LOAD16_BYTE( "d67-02", 0xc00000, 0x200000, CRC(fceb715e) SHA1(9326513acb0696669d4f2345649ab37c8c6ed171) )
 ROM_END
 
 ROM_START( cbombers )
-	ROM_REGION( 0x200000, "maincpu", 0 )	/* 2048K for 68020 code (CPU A) */
+	ROM_REGION( 0x200000, REGION_CPU1, 0 )	/* 2048K for 68020 code (CPU A) */
 	ROM_LOAD32_BYTE( "d83_39.ic17", 0x00000, 0x80000, CRC(b9f48284) SHA1(acc5d412e8900dda483a89a1ac1febd6d5735f3c) )
 	ROM_LOAD32_BYTE( "d83_41.ic4",  0x00001, 0x80000, CRC(a2f4c8be) SHA1(0f8f3b5ecff34d8c35af1ab11bb5528b52e30109) )
 	ROM_LOAD32_BYTE( "d83_40.ic3",  0x00002, 0x80000, CRC(b05f59ea) SHA1(e46a31737f44be2a3d478b8010fe0d6383290e03) )
 	ROM_LOAD32_BYTE( "d83_38.ic16", 0x00003, 0x80000, CRC(0a10616c) SHA1(c9cfc8c870f8a989f004d2db4f6fb76e5b7b7f9b) )
 
-	ROM_REGION( 0x140000, "audiocpu", 0 )	/* Sound cpu */
+	ROM_REGION( 0x140000, REGION_CPU2, 0 )	/* Sound cpu */
 	ROM_LOAD16_BYTE( "d83_26.ic37", 0x100000, 0x20000, CRC(4f49b484) SHA1(96daa3cb7fa4aae3aedc91ec27d85945311dfcc9) )
 	ROM_LOAD16_BYTE( "d83_27.ic38", 0x100001, 0x20000, CRC(2aa1a237) SHA1(b809f75bbbbb4eb5d0df725aaa31aae8a6fba552) )
 
-	ROM_REGION( 0x40000, "sub", 0 )	/* 256K for 68000 code (CPU B) */
+	ROM_REGION( 0x40000, REGION_CPU3, 0 )	/* 256K for 68000 code (CPU B) */
 	ROM_LOAD16_BYTE( "d83_28.ic26", 0x00001, 0x20000, CRC(06328ef7) SHA1(90a14649e56221e47b87958896f6eae4556265c2) )
 	ROM_LOAD16_BYTE( "d83_29.ic27", 0x00000, 0x20000, CRC(771b4080) SHA1(a47c3a6abc07a6a61b694d32baa0ad4c25045841) )
 
-	ROM_REGION( 0x400000, "gfx1", 0 )
+	ROM_REGION( 0x400000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD16_BYTE( "d83_04.ic8", 0x000000, 0x200000, CRC(79f36cce) SHA1(2c8dc4cd5c4aa335c1e45888f5947acf94fa628a) )
 	ROM_LOAD16_BYTE( "d83_05.ic7", 0x000001, 0x200000, CRC(7787e495) SHA1(1758de5fdd1d12727368d08d7d4752c3756fc23e) )
 
-	ROM_REGION( 0x1800000, "gfx2", 0 )
+	ROM_REGION( 0x1800000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD32_BYTE( "d83_06.ic28", 0x000003, 0x200000, CRC(4b71944e) SHA1(e8ed190280c7378fb4edcb192cef0d4d62582ad5) )
 	ROM_LOAD32_BYTE( "d83_07.ic30", 0x000002, 0x200000, CRC(29861b61) SHA1(76562b0243c1bc38623c0ef9d20de7572a979e37) )
 	ROM_LOAD32_BYTE( "d83_08.ic32", 0x000001, 0x200000, CRC(a0e81e01) SHA1(96ad8cfc849caaf85350cfc7cf23ad23635a3813) )
@@ -944,20 +971,20 @@ ROM_START( cbombers )
 	ROM_LOAD32_BYTE( "d83_10.ic43", 0xc00000, 0x200000, CRC(36c440a0) SHA1(31685d3cdf4e39e1365df7e6a588c28f95d7e0a8) )
 	ROM_LOAD32_BYTE( "d83_15.ic42", 0x1400000, 0x100000, CRC(1b71175e) SHA1(60ad38ce97fd7995ff2f29d6b1a3b873dc2f0eb3) )
 
-	ROM_REGION( 0x400000, "gfx3", 0 )
+	ROM_REGION( 0x400000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD16_BYTE( "d83_16.ic19", 0x000000, 0x100000, CRC(d364cf1e) SHA1(ee43f50edf50ec840acfb98b1314140ee9693839) )
 	ROM_LOAD16_BYTE( "d83_17.ic5",  0x000001, 0x100000, CRC(0ffe737c) SHA1(5923a4edf9d0c8339f793840c2bdc691e2c651e6) )
 	ROM_LOAD       ( "d83_18.ic6",  0x300000, 0x100000, CRC(87979155) SHA1(0ffafa970f9f9c98f8938104b97e63d2b5757804) )
 	ROM_FILL       (                0x200000, 0x100000, 0 )
 
-	ROM_REGION16_LE( 0x80000, "user1", 0 )
+	ROM_REGION16_LE( 0x80000, REGION_USER1, 0 )
 	ROM_LOAD16_BYTE( "d83_31.ic10", 0x000001, 0x40000, CRC(85c37961) SHA1(15ea5c4904d910575e984e146c8941dff913d45f) )
 	ROM_LOAD16_BYTE( "d83_32.ic11", 0x000000, 0x40000, CRC(b0db2559) SHA1(2bfae2dbe164b42e95d0a93fab82b7040c3fbc56) )
 
-	ROM_REGION( 0x40000, "user2", 0 )
+	ROM_REGION( 0x40000, REGION_USER2, 0 )
 	ROM_LOAD( "d83_30.ic9", 0x00000,  0x40000,  CRC(eb86dc67) SHA1(31c7b6f30ff912fafed4b87ce8bf603ee17d1664) )
 
-	ROM_REGION16_BE( 0x1000000, "ensoniq.0" , ROMREGION_ERASE00 )
+	ROM_REGION16_BE( 0x1000000, REGION_SOUND1 , ROMREGION_ERASE00 )
 	ROM_LOAD16_BYTE( "d83_01.ic40", 0xc00000, 0x200000, CRC(912799f4) SHA1(22f69e61519d2cddcfc4e4c9601e78a9d5265d5b) )
 	ROM_LOAD16_BYTE( "d83_02.ic39", 0x000000, 0x200000, CRC(2abca020) SHA1(3491a95651ca89b7fe6d040b8576fa7646bfe84b) )
 	ROM_RELOAD     (                0x400000, 0x200000 )
@@ -965,12 +992,29 @@ ROM_START( cbombers )
 ROM_END
 
 
+
+static READ32_HANDLER( main_cycle_r )
+{
+	int ptr;
+	if ((activecpu_get_sp()&2)==0) ptr=undrfire_ram[(activecpu_get_sp()&0x1ffff)/4];
+	else ptr=(((undrfire_ram[(activecpu_get_sp()&0x1ffff)/4])&0x1ffff)<<16) |
+	(undrfire_ram[((activecpu_get_sp()&0x1ffff)/4)+1]>>16);
+
+	if (activecpu_get_pc()==0x682 && ptr==0x1156)
+		cpu_spinuntil_int();
+
+	return undrfire_ram[0x4f8/4];
+}
+
 static DRIVER_INIT( undrfire )
 {
 	UINT32 offset,i;
-	UINT8 *gfx = memory_region(machine, "gfx3");
-	int size=memory_region_length(machine, "gfx3");
+	UINT8 *gfx = memory_region(REGION_GFX3);
+	int size=memory_region_length(REGION_GFX3);
 	int data;
+
+	/* Speedup handlers */
+	memory_install_read32_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x2004f8, 0x2004fb, 0, 0, main_cycle_r);
 
 	/* make piv tile GFX format suitable for gfxdecode */
 	offset = size/2;
@@ -997,8 +1041,8 @@ static DRIVER_INIT( undrfire )
 static DRIVER_INIT( cbombers )
 {
 	UINT32 offset,i;
-	UINT8 *gfx = memory_region(machine, "gfx3");
-	int size=memory_region_length(machine, "gfx3");
+	UINT8 *gfx = memory_region(REGION_GFX3);
+	int size=memory_region_length(REGION_GFX3);
 	int data;
 
 
@@ -1026,6 +1070,6 @@ static DRIVER_INIT( cbombers )
 
 
 GAME( 1993, undrfire, 0,        undrfire, undrfire, undrfire, ROT0, "Taito Corporation Japan", "Under Fire (World)", 0 )
-GAME( 1993, undrfireu,undrfire, undrfire, undrfire, undrfire, ROT0, "Taito America Corporation", "Under Fire (US)", 0 )
-GAME( 1993, undrfirej,undrfire, undrfire, undrfire, undrfire, ROT0, "Taito Corporation", "Under Fire (Japan)", 0 )
-GAMEL(1994, cbombers, 0,        cbombers, cbombers, cbombers, ROT0, "Taito Corporation", "Chase Bombers", GAME_IMPERFECT_GRAPHICS, layout_cbombers )
+GAME( 1993, undrfiru, undrfire, undrfire, undrfire, undrfire, ROT0, "Taito America Corporation", "Under Fire (US)", 0 )
+GAME( 1993, undrfirj, undrfire, undrfire, undrfire, undrfire, ROT0, "Taito Corporation", "Under Fire (Japan)", 0 )
+GAME( 1994, cbombers, 0,        cbombers, cbombers, cbombers, ROT0, "Taito Corporation", "Chase Bombers", GAME_NOT_WORKING )

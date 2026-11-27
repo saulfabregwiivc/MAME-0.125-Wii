@@ -4,28 +4,27 @@
 
 **********************************************************************/
 
+#include "driver.h"
+#include "deprecat.h"
 #include "6821pia.h"
 
 
-/***************************************************************************
-    TYPE DEFINITIONS
-***************************************************************************/
+#define VERBOSE 0
 
-typedef struct _pia6821_state pia6821_state;
-struct _pia6821_state
+#define LOG(x)	do { if (VERBOSE) logerror x; } while (0)
+
+
+
+/*************************************
+ *
+ *  Internal PIA data structure
+ *
+ *************************************/
+
+typedef struct _pia6821 pia6821;
+struct _pia6821
 {
-	devcb_resolved_read8 in_a_func;
-	devcb_resolved_read8 in_b_func;
-	devcb_resolved_read_line in_ca1_func;
-	devcb_resolved_read_line in_cb1_func;
-	devcb_resolved_read_line in_ca2_func;
-	devcb_resolved_read_line in_cb2_func;
-	devcb_resolved_write8 out_a_func;
-	devcb_resolved_write8 out_b_func;
-	devcb_resolved_write_line out_ca2_func;
-	devcb_resolved_write_line out_cb2_func;
-	devcb_resolved_write_line irq_a_func;
-	devcb_resolved_write_line irq_b_func;
+	const pia6821_interface *intf;
 
 	UINT8 in_a;
 	UINT8 in_ca1;
@@ -72,13 +71,12 @@ struct _pia6821_state
 };
 
 
-/***************************************************************************
-    MACROS
-***************************************************************************/
 
-#define VERBOSE 0
-
-#define LOG(x)	do { if (VERBOSE) logerror x; } while (0)
+/*************************************
+ *
+ *  Convenince macros and defines
+ *
+ *************************************/
 
 #define PIA_IRQ1				(0x80)
 #define PIA_IRQ2				(0x40)
@@ -99,161 +97,119 @@ struct _pia6821_state
 #define C2_INPUT(c)				(!(((c) >> 5) & 0x01))
 
 
-/***************************************************************************
-    PROTOTYPES
-***************************************************************************/
-/***************************************************************************
-    INLINE FUNCTIONS
-***************************************************************************/
 
-INLINE pia6821_state *get_token(const device_config *device)
+/*************************************
+ *
+ *  Static variables
+ *
+ *************************************/
+
+static pia6821 pias[MAX_PIA];
+
+
+
+/*************************************
+ *
+ *  Configuration
+ *
+ *************************************/
+
+void pia_config(int which, const pia6821_interface *intf)
 {
-	assert(device != NULL);
-	assert((device->type == PIA6821) || (device->type == PIA6822));
-	return (pia6821_state *) device->token;
+	pia6821 *p;
+
+	assert_always(mame_get_phase(Machine) == MAME_PHASE_INIT, "Can only call pia_config at init time!");
+	assert_always((which >= 0) && (which < MAX_PIA), "pia_config called on an invalid PIA!");
+	assert_always(intf, "pia_config called with an invalid interface!");
+
+	p = &pias[which];
+	memset(p, 0, sizeof(pias[0]));
+
+	p->intf = intf;
+
+	state_save_register_item("6821pia", which, p->in_a);
+	state_save_register_item("6821pia", which, p->in_ca1);
+	state_save_register_item("6821pia", which, p->in_ca2);
+	state_save_register_item("6821pia", which, p->out_a);
+	state_save_register_item("6821pia", which, p->out_ca2);
+	state_save_register_item("6821pia", which, p->port_a_z_mask);
+	state_save_register_item("6821pia", which, p->ddr_a);
+	state_save_register_item("6821pia", which, p->ctl_a);
+	state_save_register_item("6821pia", which, p->irq_a1);
+	state_save_register_item("6821pia", which, p->irq_a2);
+	state_save_register_item("6821pia", which, p->irq_a_state);
+	state_save_register_item("6821pia", which, p->in_b);
+	state_save_register_item("6821pia", which, p->in_cb1);
+	state_save_register_item("6821pia", which, p->in_cb2);
+	state_save_register_item("6821pia", which, p->out_b);
+	state_save_register_item("6821pia", which, p->out_cb2);
+	state_save_register_item("6821pia", which, p->last_out_cb2_z);
+	state_save_register_item("6821pia", which, p->ddr_b);
+	state_save_register_item("6821pia", which, p->ctl_b);
+	state_save_register_item("6821pia", which, p->irq_b1);
+	state_save_register_item("6821pia", which, p->irq_b2);
+	state_save_register_item("6821pia", which, p->irq_b_state);
+	state_save_register_item("6821pia", which, p->in_a_pushed);
+	state_save_register_item("6821pia", which, p->out_a_needs_pulled);
+	state_save_register_item("6821pia", which, p->in_ca1_pushed);
+	state_save_register_item("6821pia", which, p->in_ca2_pushed);
+	state_save_register_item("6821pia", which, p->out_ca2_needs_pulled);
+	state_save_register_item("6821pia", which, p->in_b_pushed);
+	state_save_register_item("6821pia", which, p->out_b_needs_pulled);
+	state_save_register_item("6821pia", which, p->in_cb1_pushed);
+	state_save_register_item("6821pia", which, p->in_cb2_pushed);
+	state_save_register_item("6821pia", which, p->out_cb2_needs_pulled);
 }
 
 
-INLINE const pia6821_interface *get_interface(const device_config *device)
+
+/*************************************
+ *
+ *  Reset
+ *
+ *************************************/
+
+void pia_reset(void)
 {
-	assert(device != NULL);
-	assert((device->type == PIA6821) || (device->type == PIA6822));
-	return (const pia6821_interface *) device->static_config;
+	int i;
+
+	/* zap each structure, preserving the interface and swizzle */
+	for (i = 0; i < MAX_PIA; i++)
+	{
+		const pia6821_interface *intf = pias[i].intf;
+
+		if (intf == NULL)  continue;
+
+		memset(&pias[i], 0, sizeof(pias[i]));
+
+		pias[i].intf = intf;
+
+		/*
+         * set default read values.
+         *
+         * ports A,CA1,CA2 default to 1
+         * ports B,CB1,CB2 are three-state and undefined (set to 0)
+         */
+		pias[i].in_a = 0xff;
+		pias[i].in_ca1 = TRUE;
+		pias[i].in_ca2 = TRUE;
+
+		/* clear the IRQs */
+		if (intf->irq_a_func) (*intf->irq_a_func)(FALSE);
+		if (intf->irq_b_func) (*intf->irq_b_func)(FALSE);
+	}
 }
 
 
-/***************************************************************************
-    IMPLEMENTATION
-***************************************************************************/
 
-/*-------------------------------------------------
-    DEVICE_START( pia6821 )
--------------------------------------------------*/
+/*************************************
+ *
+ *  External interrupt check
+ *
+ *************************************/
 
-static DEVICE_START( pia6821 )
+static void update_interrupts(pia6821 *p)
 {
-	pia6821_state *p = get_token(device);
-	const pia6821_interface *intf = get_interface(device);
-
-	/* clear structure */
-	memset(p, 0, sizeof(*p));
-
-	/* resolve callbacks */
-	devcb_resolve_read8(&p->in_a_func, &intf->in_a_func, device);
-	devcb_resolve_read8(&p->in_b_func, &intf->in_b_func, device);
-	devcb_resolve_read_line(&p->in_ca1_func, &intf->in_ca1_func, device);
-	devcb_resolve_read_line(&p->in_cb1_func, &intf->in_cb1_func, device);
-	devcb_resolve_read_line(&p->in_ca2_func, &intf->in_ca2_func, device);
-	devcb_resolve_read_line(&p->in_cb2_func, &intf->in_cb2_func, device);
-	devcb_resolve_write8(&p->out_a_func, &intf->out_a_func, device);
-	devcb_resolve_write8(&p->out_b_func, &intf->out_b_func, device);
-	devcb_resolve_write_line(&p->out_ca2_func, &intf->out_ca2_func, device);
-	devcb_resolve_write_line(&p->out_cb2_func, &intf->out_cb2_func, device);
-	devcb_resolve_write_line(&p->irq_a_func, &intf->irq_a_func, device);
-	devcb_resolve_write_line(&p->irq_b_func, &intf->irq_b_func, device);
-
-	state_save_register_device_item(device, 0, p->in_a);
-	state_save_register_device_item(device, 0, p->in_ca1);
-	state_save_register_device_item(device, 0, p->in_ca2);
-	state_save_register_device_item(device, 0, p->out_a);
-	state_save_register_device_item(device, 0, p->out_ca2);
-	state_save_register_device_item(device, 0, p->port_a_z_mask);
-	state_save_register_device_item(device, 0, p->ddr_a);
-	state_save_register_device_item(device, 0, p->ctl_a);
-	state_save_register_device_item(device, 0, p->irq_a1);
-	state_save_register_device_item(device, 0, p->irq_a2);
-	state_save_register_device_item(device, 0, p->irq_a_state);
-	state_save_register_device_item(device, 0, p->in_b);
-	state_save_register_device_item(device, 0, p->in_cb1);
-	state_save_register_device_item(device, 0, p->in_cb2);
-	state_save_register_device_item(device, 0, p->out_b);
-	state_save_register_device_item(device, 0, p->out_cb2);
-	state_save_register_device_item(device, 0, p->last_out_cb2_z);
-	state_save_register_device_item(device, 0, p->ddr_b);
-	state_save_register_device_item(device, 0, p->ctl_b);
-	state_save_register_device_item(device, 0, p->irq_b1);
-	state_save_register_device_item(device, 0, p->irq_b2);
-	state_save_register_device_item(device, 0, p->irq_b_state);
-	state_save_register_device_item(device, 0, p->in_a_pushed);
-	state_save_register_device_item(device, 0, p->out_a_needs_pulled);
-	state_save_register_device_item(device, 0, p->in_ca1_pushed);
-	state_save_register_device_item(device, 0, p->in_ca2_pushed);
-	state_save_register_device_item(device, 0, p->out_ca2_needs_pulled);
-	state_save_register_device_item(device, 0, p->in_b_pushed);
-	state_save_register_device_item(device, 0, p->out_b_needs_pulled);
-	state_save_register_device_item(device, 0, p->in_cb1_pushed);
-	state_save_register_device_item(device, 0, p->in_cb2_pushed);
-	state_save_register_device_item(device, 0, p->out_cb2_needs_pulled);
-}
-
-
-/*-------------------------------------------------
-    DEVICE_RESET( pia6821 )
--------------------------------------------------*/
-
-static DEVICE_RESET( pia6821 )
-{
-	pia6821_state *p = get_token(device);
-
-	/*
-     * set default read values.
-     *
-     * ports A,CA1,CA2 default to 1
-     * ports B,CB1,CB2 are three-state and undefined (set to 0)
-     */
-	p->in_a = 0xff;
-	p->in_ca1 = TRUE;
-	p->in_ca2 = TRUE;
-	p->out_a = 0;
-	p->out_ca2 = 0;
-	p->port_a_z_mask = 0;
-	p->ddr_a = 0;
-	p->ctl_a = 0;
-	p->irq_a1 = 0;
-	p->irq_a2 = 0;
-	p->irq_a_state = 0;
-	p->in_b = 0;
-	p->in_cb1 = 0;
-	p->in_cb2 = 0;
-	p->out_b = 0;
-	p->out_cb2 = 0;
-	p->last_out_cb2_z = 0;
-	p->ddr_b = 0;
-	p->ctl_b = 0;
-	p->irq_b1 = 0;
-	p->irq_b2 = 0;
-	p->irq_b_state = 0;
-	p->in_a_pushed = 0;
-	p->out_a_needs_pulled = 0;
-	p->in_ca1_pushed = 0;
-	p->in_ca2_pushed = 0;
-	p->out_ca2_needs_pulled = 0;
-	p->in_b_pushed = 0;
-	p->out_b_needs_pulled = 0;
-	p->in_cb1_pushed = 0;
-	p->in_cb2_pushed = 0;
-	p->out_cb2_needs_pulled = 0;
-	p->logged_port_a_not_connected = 0;
-	p->logged_port_b_not_connected = 0;
-	p->logged_ca1_not_connected = 0;
-	p->logged_ca2_not_connected = 0;
-	p->logged_cb1_not_connected = 0;
-	p->logged_cb2_not_connected = 0;
-
-
-	/* clear the IRQs */
-	devcb_call_write_line(&p->irq_a_func, FALSE);
-	devcb_call_write_line(&p->irq_b_func, FALSE);
-}
-
-
-/*-------------------------------------------------
-    update_interrupts
--------------------------------------------------*/
-
-static void update_interrupts(const device_config *device)
-{
-	pia6821_state *p = get_token(device);
 	int new_state;
 
 	/* start with IRQ A */
@@ -262,7 +218,8 @@ static void update_interrupts(const device_config *device)
 	if (new_state != p->irq_a_state)
 	{
 		p->irq_a_state = new_state;
-		devcb_call_write_line(&p->irq_a_func, p->irq_a_state);
+
+		if (p->intf->irq_a_func) (p->intf->irq_a_func)(p->irq_a_state);
 	}
 
 	/* then do IRQ B */
@@ -271,24 +228,28 @@ static void update_interrupts(const device_config *device)
 	if (new_state != p->irq_b_state)
 	{
 		p->irq_b_state = new_state;
-		devcb_call_write_line(&p->irq_b_func, p->irq_b_state);
+
+		if (p->intf->irq_b_func) (p->intf->irq_b_func)(p->irq_b_state);
 	}
 }
 
 
-/*-------------------------------------------------
-    get_in_a_value
--------------------------------------------------*/
 
-static UINT8 get_in_a_value(const device_config *device)
+/*************************************
+ *
+ *  Port A/B input pins
+ *
+ *************************************/
+
+static UINT8 get_in_a_value(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 	UINT8 port_a_data = 0;
 	UINT8 ret;
 
 	/* update the input */
-	if (p->in_a_func.read != NULL)
-		port_a_data = devcb_call_read8(&p->in_a_func, 0);
+	if (p->intf->in_a_func)
+		port_a_data = p->intf->in_a_func(Machine, 0);
 	else
 	{
 		if (p->in_a_pushed)
@@ -300,7 +261,7 @@ static UINT8 get_in_a_value(const device_config *device)
 
 			if (!p->logged_port_a_not_connected && (p->ddr_a != 0xff))
 			{
-				logerror("PIA #%s: Warning! No port A read handler. Assuming pins 0x%02X not connected\n", device->tag, p->ddr_a ^ 0xff);
+				logerror("cpu #%d (PC=%08X): PIA #%d: Warning! No port A read handler. Assuming pins 0x%02X not connected\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, p->ddr_a ^ 0xff);
 				p->logged_port_a_not_connected = TRUE;
 			}
 		}
@@ -317,13 +278,9 @@ static UINT8 get_in_a_value(const device_config *device)
 }
 
 
-/*-------------------------------------------------
-    get_in_b_value
--------------------------------------------------*/
-
-static UINT8 get_in_b_value(const device_config *device)
+static UINT8 get_in_b_value(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 	UINT8 ret;
 
 	if (p->ddr_b == 0xff)
@@ -334,8 +291,8 @@ static UINT8 get_in_b_value(const device_config *device)
 		UINT8 port_b_data;
 
 		/* update the input */
-		if (p->in_b_func.read != NULL)
-			port_b_data = devcb_call_read8(&p->in_b_func, 0);
+		if (p->intf->in_b_func)
+			port_b_data = p->intf->in_b_func(Machine, 0);
 		else
 		{
 			if (p->in_b_pushed)
@@ -344,7 +301,7 @@ static UINT8 get_in_b_value(const device_config *device)
 			{
 				if (!p->logged_port_b_not_connected && (p->ddr_b != 0xff))
 				{
-					logerror("PIA #%s: Error! No port B read handler. Three-state pins 0x%02X are undefined\n", device->tag, p->ddr_b ^ 0xff);
+					logerror("cpu #%d (PC=%08X): PIA #%d: Error! No port B read handler. Three-state pins 0x%02X are undefined\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, p->ddr_b ^ 0xff);
 					p->logged_port_b_not_connected = TRUE;
 				}
 
@@ -361,58 +318,61 @@ static UINT8 get_in_b_value(const device_config *device)
 }
 
 
-/*-------------------------------------------------
-    get_out_a_value
--------------------------------------------------*/
 
-static UINT8 get_out_a_value(const device_config *device)
+/*************************************
+ *
+ *  Port A/B output pins
+ *
+ *************************************/
+
+static UINT8 get_out_a_value(int which)
 {
-	pia6821_state *p = get_token(device);
 	UINT8 ret;
+	pia6821 *p = &pias[which];
 
 	if (p->ddr_a == 0xff)
 		/* all output */
 		ret = p->out_a;
 	else
 		/* input pins don't change */
-		ret = (p->out_a & p->ddr_a) | (get_in_a_value(device) & ~p->ddr_a);
+		ret = (p->out_a & p->ddr_a) | (get_in_a_value(which) & ~p->ddr_a);
 
 	return ret;
 }
 
 
-/*-------------------------------------------------
-    get_out_b_value
--------------------------------------------------*/
-
-static UINT8 get_out_b_value(const device_config *device)
+static UINT8 get_out_b_value(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	/* input pins are high-impedance - we just send them as zeros for backwards compatibility */
 	return p->out_b & p->ddr_b;
 }
 
 
-/*-------------------------------------------------
-    set_out_ca2
--------------------------------------------------*/
 
-static void set_out_ca2(const device_config *device, int data)
+/*************************************
+ *
+ *  Sets C2 state value and call
+ *  callbacks if changed
+ *
+ *************************************/
+
+static void set_out_ca2(int which, int data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	if (data != p->out_ca2)
 	{
 		p->out_ca2 = data;
 
 		/* send to output function */
-		if (p->out_ca2_func.write)
-			devcb_call_write_line(&p->out_ca2_func, p->out_ca2);
+		if (p->intf->out_ca2_func)
+			p->intf->out_ca2_func(Machine, 0, p->out_ca2);
 		else
 		{
 			if (p->out_ca2_needs_pulled)
-				logerror("PIA #%s: Warning! No port CA2 write handler. Previous value has been lost!\n", device->tag);
+				logerror("cpu #%d (PC=%08X): PIA #%d: Warning! No port CA2 write handler. Previous value has been lost!\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which);
 
 			p->out_ca2_needs_pulled = TRUE;
 		}
@@ -420,15 +380,11 @@ static void set_out_ca2(const device_config *device, int data)
 }
 
 
-/*-------------------------------------------------
-    set_out_cb2
--------------------------------------------------*/
-
-static void set_out_cb2(const device_config *device, int data)
+static void set_out_cb2(int which, int data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
-	int z = pia6821_get_output_cb2_z(device);
+	int z = pia_get_output_cb2_z(which);
 
 	if ((data != p->out_cb2) || (z != p->last_out_cb2_z))
 	{
@@ -436,12 +392,12 @@ static void set_out_cb2(const device_config *device, int data)
 		p->last_out_cb2_z = z;
 
 		/* send to output function */
-		if (p->out_cb2_func.write)
-			devcb_call_write_line(&p->out_cb2_func, p->out_cb2);
+		if (p->intf->out_cb2_func)
+			p->intf->out_cb2_func(Machine, 0, p->out_cb2);
 		else
 		{
 			if (p->out_cb2_needs_pulled)
-				logerror("PIA #%s: Warning! No port CB2 write handler. Previous value has been lost!\n", device->tag);
+				logerror("cpu #%d (PC=%08X): PIA #%d: Warning! No port CB2 write handler. Previous value has been lost!\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which);
 
 			p->out_cb2_needs_pulled = TRUE;
 		}
@@ -449,121 +405,108 @@ static void set_out_cb2(const device_config *device, int data)
 }
 
 
-/*-------------------------------------------------
-    port_a_r
--------------------------------------------------*/
 
-static UINT8 port_a_r(const device_config *device)
+/*************************************
+ *
+ *  CPU interface for reading from the PIA
+ *
+ *************************************/
+
+static UINT8 port_a_r(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
-	UINT8 ret = get_in_a_value(device);
+	UINT8 ret = get_in_a_value(which);
 
 	/* IRQ flags implicitly cleared by a read */
 	p->irq_a1 = FALSE;
 	p->irq_a2 = FALSE;
-	update_interrupts(device);
+	update_interrupts(p);
 
 	/* CA2 is configured as output and in read strobe mode */
 	if (C2_OUTPUT(p->ctl_a) && C2_STROBE_MODE(p->ctl_a))
 	{
 		/* this will cause a transition low */
-		set_out_ca2(device, FALSE);
+		set_out_ca2(which, FALSE);
 
 		/* if the CA2 strobe is cleared by the E, reset it right away */
 		if (STROBE_E_RESET(p->ctl_a))
-			set_out_ca2(device, TRUE);
+			set_out_ca2(which, TRUE);
 	}
 
-	LOG(("PIA #%s: port A read = %02X\n", device->tag, ret));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: port A read = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, ret));
 
 	return ret;
 }
 
 
-/*-------------------------------------------------
-    ddr_a_r
--------------------------------------------------*/
-
-static UINT8 ddr_a_r(const device_config *device)
+static UINT8 ddr_a_r(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	UINT8 ret = p->ddr_a;
 
-	LOG(("PIA #%s: DDR A read = %02X\n", device->tag, ret));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: DDR A read = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, ret));
 
 	return ret;
 }
 
 
-/*-------------------------------------------------
-    port_b_r
--------------------------------------------------*/
-
-static UINT8 port_b_r(const device_config *device)
+static UINT8 port_b_r(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
-	UINT8 ret = get_in_b_value(device);
+	UINT8 ret = get_in_b_value(which);
 
 	/* This read will implicitly clear the IRQ B1 flag.  If CB2 is in write-strobe
        mode with CB1 restore, and a CB1 active transition set the flag,
        clearing it will cause CB2 to go high again.  Note that this is different
        from what happens with port A. */
 	if (p->irq_b1 && C2_STROBE_MODE(p->ctl_b) && STROBE_C1_RESET(p->ctl_b))
-		set_out_cb2(device, TRUE);
+		set_out_cb2(which, TRUE);
 
 	/* IRQ flags implicitly cleared by a read */
 	p->irq_b1 = FALSE;
 	p->irq_b2 = FALSE;
-	update_interrupts(device);
+	update_interrupts(p);
 
-	LOG(("PIA #%s: port B read = %02X\n", device->tag, ret));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: port B read = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, ret));
 
 	return ret;
 }
 
 
-/*-------------------------------------------------
-    ddr_b_r
--------------------------------------------------*/
-
-static UINT8 ddr_b_r(const device_config *device)
+static UINT8 ddr_b_r(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	UINT8 ret = p->ddr_b;
 
-	LOG(("PIA #%s: DDR B read = %02X\n", device->tag, ret));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: DDR B read = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, ret));
 
 	return ret;
 }
 
 
-/*-------------------------------------------------
-    control_a_r
--------------------------------------------------*/
-
-static UINT8 control_a_r(const device_config *device)
+static UINT8 control_a_r(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 	UINT8 ret;
 
 	/* update CA1 & CA2 if callback exists, these in turn may update IRQ's */
-	if (p->in_ca1_func.read != NULL)
-		pia6821_ca1_w(device, 0, devcb_call_read_line(&p->in_ca1_func));
+	if (p->intf->in_ca1_func)
+		pia_set_input_ca1(which, p->intf->in_ca1_func(Machine, 0));
 	else if (!p->logged_ca1_not_connected && (!p->in_ca1_pushed))
 	{
-		logerror("PIA #%s: Warning! No CA1 read handler. Assuming pin not connected\n", device->tag);
+		logerror("cpu #%d (PC=%08X): PIA #%d: Warning! No CA1 read handler. Assuming pin not connected\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which);
 		p->logged_ca1_not_connected = TRUE;
 	}
 
-	if (p->in_ca2_func.read != NULL)
-		pia6821_ca2_w(device, 0, devcb_call_read_line(&p->in_ca2_func));
+	if (p->intf->in_ca2_func)
+		pia_set_input_ca2(which, p->intf->in_ca2_func(Machine, 0));
 	else if ( !p->logged_ca2_not_connected && C2_INPUT(p->ctl_a) && !p->in_ca2_pushed)
 	{
-		logerror("PIA #%s: Warning! No CA2 read handler. Assuming pin not connected\n", device->tag);
+		logerror("cpu #%d (PC=%08X): PIA #%d: Warning! No CA2 read handler. Assuming pin not connected\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which);
 		p->logged_ca2_not_connected = TRUE;
 	}
 
@@ -577,35 +520,31 @@ static UINT8 control_a_r(const device_config *device)
 	if (p->irq_a2 && C2_INPUT(p->ctl_a))
 		ret |= PIA_IRQ2;
 
-	LOG(("PIA #%s: control A read = %02X\n", device->tag, ret));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: control A read = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, ret));
 
 	return ret;
 }
 
 
-/*-------------------------------------------------
-    control_b_r
--------------------------------------------------*/
-
-static UINT8 control_b_r(const device_config *device)
+static UINT8 control_b_r(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 	UINT8 ret;
 
 	/* update CB1 & CB2 if callback exists, these in turn may update IRQ's */
-	if (p->in_cb1_func.read != NULL)
-		pia6821_cb1_w(device, 0, devcb_call_read_line(&p->in_cb1_func));
+	if (p->intf->in_cb1_func)
+		pia_set_input_cb1(which, p->intf->in_cb1_func(Machine, 0));
 	else if (!p->logged_cb1_not_connected && !p->in_cb1_pushed)
 	{
-		logerror("PIA #%s: Error! no CB1 read handler. Three-state pin is undefined\n", device->tag);
+		logerror("cpu #%d (PC=%08X): PIA #%d: Error! no CB1 read handler. Three-state pin is undefined\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which);
 		p->logged_cb1_not_connected = TRUE;
 	}
 
-	if (p->in_cb2_func.read != NULL)
-		pia6821_cb2_w(device, 0, devcb_call_read_line(&p->in_cb2_func));
+	if (p->intf->in_cb2_func)
+		pia_set_input_cb2(which, p->intf->in_cb2_func(Machine, 0));
 	else if (!p->logged_cb2_not_connected && C2_INPUT(p->ctl_b) && !p->in_cb2_pushed)
 	{
-		logerror("PIA #%s: Error! No CB2 read handler. Three-state pin is undefined\n", device->tag);
+		logerror("cpu #%d (PC=%08X): PIA #%d: Error! No CB2 read handler. Three-state pin is undefined\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which);
 		p->logged_cb2_not_connected = TRUE;
 	}
 
@@ -619,19 +558,15 @@ static UINT8 control_b_r(const device_config *device)
 	if (p->irq_b2 && C2_INPUT(p->ctl_b))
 		ret |= PIA_IRQ2;
 
-	LOG(("PIA #%s: control B read = %02X\n", device->tag, ret));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: control B read = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, ret));
 
 	return ret;
 }
 
 
-/*-------------------------------------------------
-    pia6821_r
--------------------------------------------------*/
-
-READ8_DEVICE_HANDLER( pia6821_r )
+UINT8 pia_read(int which, offs_t offset)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 	UINT8 ret;
 
 	switch (offset & 0x03)
@@ -639,24 +574,24 @@ READ8_DEVICE_HANDLER( pia6821_r )
 		default: /* impossible */
 		case 0x00:
 			if (OUTPUT_SELECTED(p->ctl_a))
-				ret = port_a_r(device);
+				ret = port_a_r(which);
 			else
-				ret = ddr_a_r(device);
+				ret = ddr_a_r(which);
 			break;
 
 		case 0x01:
-			ret = control_a_r(device);
+			ret = control_a_r(which);
 			break;
 
 		case 0x02:
 			if (OUTPUT_SELECTED(p->ctl_b))
-				ret = port_b_r(device);
+				ret = port_b_r(which);
 			else
-				ret = ddr_b_r(device);
+				ret = ddr_b_r(which);
 			break;
 
 		case 0x03:
-			ret = control_b_r(device);
+			ret = control_b_r(which);
 			break;
 	}
 
@@ -664,180 +599,152 @@ READ8_DEVICE_HANDLER( pia6821_r )
 }
 
 
-/*-------------------------------------------------
-    pia6821_alt_r
--------------------------------------------------*/
-
-READ8_DEVICE_HANDLER( pia6821_alt_r )
+UINT8 pia_alt_read(int which, offs_t offset)
 {
-	return pia6821_r(device, ((offset << 1) & 0x02) | ((offset >> 1) & 0x01));
+	return pia_read(which, ((offset << 1) & 0x02) | ((offset >> 1) & 0x01));
 }
 
 
-/*-------------------------------------------------
-    pia6821_get_port_b_z_mask
--------------------------------------------------*/
-
-UINT8 pia6821_get_port_b_z_mask(const device_config *device)
+UINT8 pia_get_port_b_z_mask(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
+
 	return ~p->ddr_b;
 }
 
 
-/*-------------------------------------------------
-    send_to_out_a_func
--------------------------------------------------*/
 
-static void send_to_out_a_func(const device_config *device, const char* message)
+/*************************************
+ *
+ *  CPU interface for writing to the PIA
+ *
+ *************************************/
+
+static void send_to_out_a_func(int which, const char* message)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	/* input pins are pulled high */
-	UINT8 data = get_out_a_value(device);
+	UINT8 data = get_out_a_value(which);
 
-	LOG(("PIA #%s: %s = %02X\n", device->tag, message, data));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: %s = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, message, data));
 
-	if (p->out_a_func.write != NULL)
-		devcb_call_write8(&p->out_a_func, 0, data);
+	if (p->intf->out_a_func)
+		p->intf->out_a_func(Machine, 0, data);
 	else
 	{
 		if (p->out_a_needs_pulled)
-			logerror("PIA #%s: Warning! No port A write handler. Previous value has been lost!\n", device->tag);
+			logerror("cpu #%d (PC=%08X): PIA #%d: Warning! No port A write handler. Previous value has been lost!\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which);
 
 		p->out_a_needs_pulled = TRUE;
 	}
 }
 
 
-/*-------------------------------------------------
-    send_to_out_b_func
--------------------------------------------------*/
-
-static void send_to_out_b_func(const device_config *device, const char* message)
+static void send_to_out_b_func(int which, const char* message)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	/* input pins are high-impedance - we just send them as zeros for backwards compatibility */
-	UINT8 data = get_out_b_value(device);
+	UINT8 data = get_out_b_value(which);
 
-	LOG(("PIA #%s: %s = %02X\n", device->tag, message, data));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: %s = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, message, data));
 
-	if (p->out_b_func.write != NULL)
-		devcb_call_write8(&p->out_b_func, 0, data);
+	if (p->intf->out_b_func)
+		p->intf->out_b_func(Machine, 0, data);
 	else
 	{
 		if (p->out_b_needs_pulled)
-			logerror("PIA #%s: Warning! No port B write handler. Previous value has been lost!\n", device->tag);
+			logerror("cpu #%d (PC=%08X): PIA #%d: Warning! No port B write handler. Previous value has been lost!\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which);
 
 		p->out_b_needs_pulled = TRUE;
 	}
 }
 
 
-/*-------------------------------------------------
-    port_a_w
--------------------------------------------------*/
-
-static void port_a_w(const device_config *device, UINT8 data)
+static void port_a_w(int which, UINT8 data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	/* buffer the output value */
 	p->out_a = data;
 
-	send_to_out_a_func(device, "port A write");
+	send_to_out_a_func(which, "port A write");
 }
 
 
-/*-------------------------------------------------
-    ddr_a_w
--------------------------------------------------*/
-
-static void ddr_a_w(const device_config *device, UINT8 data)
+static void ddr_a_w(int which, UINT8 data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	if (data == 0x00)
-		LOG(("PIA #%s: DDR A write = %02X (input mode)\n", device->tag, data));
+		LOG(("cpu #%d (PC=%08X): PIA #%d: DDR A write = %02X (input mode)\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 	else if (data == 0xff)
-		LOG(("PIA #%s: DDR A write = %02X (output mode)\n", device->tag, data));
+		LOG(("cpu #%d (PC=%08X): PIA #%d: DDR A write = %02X (output mode)\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 	else
-		LOG(("PIA #%s: DDR A write = %02X (mixed mode)\n", device->tag, data));
+		LOG(("cpu #%d (PC=%08X): PIA #%d: DDR A write = %02X (mixed mode)\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 
 	if (p->ddr_a != data)
 	{
 		/* DDR changed, call the callback again */
 		p->ddr_a = data;
 		p->logged_port_a_not_connected = FALSE;
-		send_to_out_a_func(device, "port A write due to DDR change");
+		send_to_out_a_func(which, "port A write due to DDR change");
 	}
 }
 
 
-/*-------------------------------------------------
-    port_b_w
--------------------------------------------------*/
-
-static void port_b_w(const device_config *device, UINT8 data)
+static void port_b_w(int which, UINT8 data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	/* buffer the output value */
 	p->out_b = data;
 
-	send_to_out_b_func(device, "port B write");
+	send_to_out_b_func(which, "port B write");
 
 	/* CB2 in write strobe mode */
 	if (C2_STROBE_MODE(p->ctl_b))
 	{
 		/* this will cause a transition low */
-		set_out_cb2(device, FALSE);
+		set_out_cb2(which, FALSE);
 
 		/* if the CB2 strobe is cleared by the E, reset it right away */
 		if (STROBE_E_RESET(p->ctl_b))
-			set_out_cb2(device, TRUE);
+			set_out_cb2(which, TRUE);
 	}
 }
 
 
-/*-------------------------------------------------
-    ddr_b_w
--------------------------------------------------*/
-
-static void ddr_b_w(const device_config *device, UINT8 data)
+static void ddr_b_w(int which, UINT8 data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	if (data == 0x00)
-		LOG(("PIA #%s: DDR B write = %02X (input mode)\n", device->tag, data));
+		LOG(("cpu #%d (PC=%08X): PIA #%d: DDR B write = %02X (input mode)\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 	else if (data == 0xff)
-		LOG(("PIA #%s: DDR B write = %02X (output mode)\n", device->tag, data));
+		LOG(("cpu #%d (PC=%08X): PIA #%d: DDR B write = %02X (output mode)\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 	else
-		LOG(("PIA #%s: DDR B write = %02X (mixed mode)\n", device->tag, data));
+		LOG(("cpu #%d (PC=%08X): PIA #%d: DDR B write = %02X (mixed mode)\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 
 	if (p->ddr_b != data)
 	{
 		/* DDR changed, call the callback again */
 		p->ddr_b = data;
 		p->logged_port_b_not_connected = FALSE;
-		send_to_out_b_func(device, "port B write due to DDR change");
+		send_to_out_b_func(which, "port B write due to DDR change");
 	}
 }
 
 
-/*-------------------------------------------------
-    control_a_w
--------------------------------------------------*/
-
-static void control_a_w(const device_config *device, UINT8 data)
+static void control_a_w(int which, UINT8 data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	/* bit 7 and 6 are read only */
 	data &= 0x3f;
 
-	LOG(("PIA #%s: control A write = %02X\n", device->tag, data));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: control A write = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 
 	/* update the control register */
 	p->ctl_a = data;
@@ -854,27 +761,23 @@ static void control_a_w(const device_config *device, UINT8 data)
 			/* strobe mode - output is always high unless strobed */
 			temp = TRUE;
 
-		set_out_ca2(device, temp);
+		set_out_ca2(which, temp);
 	}
 
 	/* update externals */
-	update_interrupts(device);
+	update_interrupts(p);
 }
 
 
-/*-------------------------------------------------
-    control_b_w
--------------------------------------------------*/
-
-static void control_b_w(const device_config *device, UINT8 data)
+static void control_b_w(int which, UINT8 data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 	int temp;
 
 	/* bit 7 and 6 are read only */
 	data &= 0x3f;
 
-	LOG(("PIA #%s: control B write = %02X\n", device->tag, data));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: control B write = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 
 	/* update the control register */
 	p->ctl_b = data;
@@ -886,94 +789,81 @@ static void control_b_w(const device_config *device, UINT8 data)
 		/* strobe mode - output is always high unless strobed */
 		temp = TRUE;
 
-	set_out_cb2(device, temp);
+	set_out_cb2(which, temp);
 
 	/* update externals */
-	update_interrupts(device);
+	update_interrupts(p);
 }
 
 
-/*-------------------------------------------------
-    pia6821_w
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER( pia6821_w )
+void pia_write(int which, offs_t offset, UINT8 data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	switch (offset & 0x03)
 	{
 		default: /* impossible */
 		case 0x00:
 			if (OUTPUT_SELECTED(p->ctl_a))
-				port_a_w(device, data);
+				port_a_w(which, data);
 			else
-				ddr_a_w(device, data);
+				ddr_a_w(which, data);
 			break;
 
 		case 0x01:
-			control_a_w(device, data);
+			control_a_w(which, data);
 			break;
 
 		case 0x02:
 			if (OUTPUT_SELECTED(p->ctl_b))
-				port_b_w(device, data);
+				port_b_w(which, data);
 			else
-				ddr_b_w(device, data);
+				ddr_b_w(which, data);
 			break;
 
 		case 0x03:
-			control_b_w(device, data);
+			control_b_w(which, data);
 			break;
 	}
 }
 
 
-/*-------------------------------------------------
-    pia6821_alt_w
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER( pia6821_alt_w )
+void pia_alt_write(int which, offs_t offset, UINT8 data)
 {
-	pia6821_w(device, ((offset << 1) & 0x02) | ((offset >> 1) & 0x01), data);
+	pia_write(which, ((offset << 1) & 0x02) | ((offset >> 1) & 0x01), data);
 }
 
 
-/*-------------------------------------------------
-    pia6821_set_port_a_z_mask
--------------------------------------------------*/
-
-void pia6821_set_port_a_z_mask(const device_config *device, UINT8 data)
+void pia_set_port_a_z_mask(int which, UINT8 data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	p->port_a_z_mask = data;
 }
 
 
-/*-------------------------------------------------
-    pia6821_porta_r
--------------------------------------------------*/
 
-READ8_DEVICE_HANDLER( pia6821_porta_r )
+/*************************************
+ *
+ *  Device interface to port A
+ *
+ *************************************/
+
+UINT8 pia_get_input_a(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	return p->in_a;
 }
 
 
-/*-------------------------------------------------
-    pia6821_set_input_a
--------------------------------------------------*/
-
-void pia6821_set_input_a(const device_config *device, UINT8 data, UINT8 z_mask)
+void pia_set_input_a(int which, UINT8 data, UINT8 z_mask)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
-	assert_always(p->in_a_func.read == NULL, "pia6821_porta_w() called when in_a_func implemented");
+	assert_always(p->intf->in_a_func == NULL, "pia_set_input_a() called when in_a_func implemented");
 
-	LOG(("PIA #%s: set input port A = %02X\n", device->tag, data));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: set input port A = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 
 	p->in_a = data;
 	p->port_a_z_mask = z_mask;
@@ -981,70 +871,55 @@ void pia6821_set_input_a(const device_config *device, UINT8 data, UINT8 z_mask)
 }
 
 
-/*-------------------------------------------------
-    pia6821_porta_w
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER( pia6821_porta_w )
+UINT8 pia_get_output_a(int which)
 {
-	pia6821_set_input_a(device, data, 0);
-}
-
-
-/*-------------------------------------------------
-    pia6821_get_output_a
--------------------------------------------------*/
-
-UINT8 pia6821_get_output_a(const device_config *device)
-{
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	p->out_a_needs_pulled = FALSE;
 
-	return get_out_a_value(device);
+	return get_out_a_value(which);
 }
 
 
-/*-------------------------------------------------
-    pia6821_ca1_r
--------------------------------------------------*/
 
-READ8_DEVICE_HANDLER( pia6821_ca1_r )
+/*************************************
+ *
+ *  Device interface to the CA1 pin
+ *
+ *************************************/
+
+int pia_get_input_ca1(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	return p->in_ca1;
 }
 
 
-/*-------------------------------------------------
-    pia6821_ca1_w
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER( pia6821_ca1_w )
+void pia_set_input_ca1(int which, int data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	/* limit the data to 0 or 1 */
 	data = data ? TRUE : FALSE;
 
-	LOG(("PIA #%s: set input CA1 = %d\n", device->tag, data));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: set input CA1 = %d\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 
 	/* the new state has caused a transition */
 	if ((p->in_ca1 != data) &&
 		((data && C1_LOW_TO_HIGH(p->ctl_a)) || (!data && C1_HIGH_TO_LOW(p->ctl_a))))
 	{
-		LOG(("PIA #%s: CA1 triggering\n", device->tag));
+		LOG(("cpu #%d (PC=%08X): PIA #%d: CA1 triggering\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which));
 
 		/* mark the IRQ */
 		p->irq_a1 = TRUE;
 
 		/* update externals */
-		update_interrupts(device);
+		update_interrupts(p);
 
 		/* CA2 is configured as output and in read strobe mode and cleared by a CA1 transition */
 		if (C2_OUTPUT(p->ctl_a) && C2_STROBE_MODE(p->ctl_a) && STROBE_C1_RESET(p->ctl_a))
-			set_out_ca2(device, TRUE);
+			set_out_ca2(which, TRUE);
 	}
 
 	/* set the new value for CA1 */
@@ -1053,43 +928,42 @@ WRITE8_DEVICE_HANDLER( pia6821_ca1_w )
 }
 
 
-/*-------------------------------------------------
-    pia6821_ca2_r
--------------------------------------------------*/
 
-READ8_DEVICE_HANDLER( pia6821_ca2_r )
+/*************************************
+ *
+ *  Device interface to the CA2 pin
+ *
+ *************************************/
+
+int pia_get_input_ca2(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	return p->in_ca2;
 }
 
 
-/*-------------------------------------------------
-    pia6821_ca2_w
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER( pia6821_ca2_w )
+void pia_set_input_ca2(int which, int data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	/* limit the data to 0 or 1 */
 	data = data ? 1 : 0;
 
-	LOG(("PIA #%s: set input CA2 = %d\n", device->tag, data));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: set input CA2 = %d\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 
 	/* if input mode and the new state has caused a transition */
 	if (C2_INPUT(p->ctl_a) &&
 		(p->in_ca2 != data) &&
 		((data && C2_LOW_TO_HIGH(p->ctl_a)) || (!data && C2_HIGH_TO_LOW(p->ctl_a))))
 	{
-		LOG(("PIA #%s: CA2 triggering\n", device->tag));
+		LOG(("cpu #%d (PC=%08X): PIA #%d: CA2 triggering\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which));
 
 		/* mark the IRQ */
 		p->irq_a2 = TRUE;
 
 		/* update externals */
-		update_interrupts(device);
+		update_interrupts(p);
 	}
 
 	/* set the new value for CA2 */
@@ -1098,13 +972,9 @@ WRITE8_DEVICE_HANDLER( pia6821_ca2_w )
 }
 
 
-/*-------------------------------------------------
-    pia6821_get_output_ca2
--------------------------------------------------*/
-
-int pia6821_get_output_ca2(const device_config *device)
+int pia_get_output_ca2(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	p->out_ca2_needs_pulled = FALSE;
 
@@ -1112,104 +982,80 @@ int pia6821_get_output_ca2(const device_config *device)
 }
 
 
-/*-------------------------------------------------
-    pia6821_get_output_ca2_z - version of
-    pia6821_get_output_ca2, which takes account of internal
-    pullup resistor
--------------------------------------------------*/
 
-int pia6821_get_output_ca2_z(const device_config *device)
+/*************************************
+ *
+ *  Device interface to port B
+ *
+ *************************************/
+
+UINT8 pia_get_input_b(int which)
 {
-	pia6821_state *p = get_token(device);
-
-	p->out_ca2_needs_pulled = FALSE;
-
-	// If it's an output, output the bit, if it's an input, it's
-	// pulled up
-	return p->out_ca2 |
-	       C2_INPUT(p->ctl_a);
-}
-
-
-/*-------------------------------------------------
-    pia6821_portb_r
--------------------------------------------------*/
-
-READ8_DEVICE_HANDLER( pia6821_portb_r )
-{
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	return p->in_b;
 }
 
 
-/*-------------------------------------------------
-    pia6821_portb_w
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER( pia6821_portb_w )
+void pia_set_input_b(int which, UINT8 data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
-	assert_always(p->in_b_func.read == NULL, "pia_set_input_b() called when in_b_func implemented");
+	assert_always(p->intf->in_b_func == NULL, "pia_set_input_b() called when in_b_func implemented");
 
-	LOG(("PIA #%s: set input port B = %02X\n", device->tag, data));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: set input port B = %02X\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 
 	p->in_b = data;
 	p->in_b_pushed = TRUE;
 }
 
 
-/*-------------------------------------------------
-    pia6821_get_output_b
--------------------------------------------------*/
 
-UINT8 pia6821_get_output_b(const device_config *device)
+UINT8 pia_get_output_b(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	p->out_b_needs_pulled = FALSE;
 
-	return get_out_b_value(device);
+	return get_out_b_value(which);
 }
 
 
-/*-------------------------------------------------
-    pia6821_cb1_r
--------------------------------------------------*/
 
-READ8_DEVICE_HANDLER( pia6821_cb1_r )
+/*************************************
+ *
+ *  Device interface to the CB1 pin
+ *
+ *************************************/
+
+int pia_get_input_cb1(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	return p->in_cb1;
 }
 
 
-/*-------------------------------------------------
-    pia6821_cb1_w
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER( pia6821_cb1_w )
+void pia_set_input_cb1(int which, int data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	/* limit the data to 0 or 1 */
 	data = data ? 1 : 0;
 
-	LOG(("PIA #%s: set input CB1 = %d\n", device->tag, data));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: set input CB1 = %d\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 
 	/* the new state has caused a transition */
 	if ((p->in_cb1 != data) &&
 		((data && C1_LOW_TO_HIGH(p->ctl_b)) || (!data && C1_HIGH_TO_LOW(p->ctl_b))))
 	{
-		LOG(("PIA #%s: CB1 triggering\n", device->tag));
+		LOG(("cpu #%d (PC=%08X): PIA #%d: CB1 triggering\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which));
 
 		/* mark the IRQ */
 		p->irq_b1 = 1;
 
 		/* update externals */
-		update_interrupts(device);
+		update_interrupts(p);
 
 		/* If CB2 is configured as a write-strobe output which is reset by a CB1
            transition, this reset will only happen when a read from port B implicitly
@@ -1223,43 +1069,42 @@ WRITE8_DEVICE_HANDLER( pia6821_cb1_w )
 }
 
 
-/*-------------------------------------------------
-    pia6821_cb2_r
--------------------------------------------------*/
 
-READ8_DEVICE_HANDLER( pia6821_cb2_r )
+/*************************************
+ *
+ *  Device interface to the CB2 pin
+ *
+ *************************************/
+
+int pia_get_input_cb2(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	return p->in_cb2;
 }
 
 
-/*-------------------------------------------------
-    pia6821_cb2_w
--------------------------------------------------*/
-
-WRITE8_DEVICE_HANDLER( pia6821_cb2_w )
+void pia_set_input_cb2(int which, int data)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	/* limit the data to 0 or 1 */
 	data = data ? 1 : 0;
 
-	LOG(("PIA #%s: set input CB2 = %d\n", device->tag, data));
+	LOG(("cpu #%d (PC=%08X): PIA #%d: set input CB2 = %d\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which, data));
 
 	/* if input mode and the new state has caused a transition */
 	if (C2_INPUT(p->ctl_b) &&
 		(p->in_cb2 != data) &&
 		((data && C2_LOW_TO_HIGH(p->ctl_b)) || (!data && C2_HIGH_TO_LOW(p->ctl_b))))
 	{
-		LOG(("PIA #%s: CB2 triggering\n", device->tag));
+		LOG(("cpu #%d (PC=%08X): PIA #%d: CB2 triggering\n", cpu_getactivecpu(), safe_activecpu_get_pc(), which));
 
 		/* mark the IRQ */
 		p->irq_b2 = 1;
 
 		/* update externals */
-		update_interrupts(device);
+		update_interrupts(p);
 	}
 
 	/* set the new value for CA2 */
@@ -1268,13 +1113,9 @@ WRITE8_DEVICE_HANDLER( pia6821_cb2_w )
 }
 
 
-/*-------------------------------------------------
-    pia6821_get_output_cb2
--------------------------------------------------*/
-
-int pia6821_get_output_cb2(const device_config *device)
+int pia_get_output_cb2(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	p->out_cb2_needs_pulled = FALSE;
 
@@ -1282,55 +1123,189 @@ int pia6821_get_output_cb2(const device_config *device)
 }
 
 
-/*-------------------------------------------------
-    pia6821_get_output_cb2_z
--------------------------------------------------*/
-
-int pia6821_get_output_cb2_z(const device_config *device)
+int pia_get_output_cb2_z(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	return !C2_OUTPUT(p->ctl_b);
 }
 
 
-/*-------------------------------------------------
-    pia6821_get_irq_a
--------------------------------------------------*/
 
-int pia6821_get_irq_a(const device_config *device)
+/*************************************
+ *
+ *  Convinience interface for
+ *  retrieving the IRQ state
+ *
+ *************************************/
+
+int pia_get_irq_a(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	return p->irq_a_state;
 }
 
 
-/*-------------------------------------------------
-    pia6821_get_irq_b
--------------------------------------------------*/
-
-int pia6821_get_irq_b(const device_config *device)
+int pia_get_irq_b(int which)
 {
-	pia6821_state *p = get_token(device);
+	pia6821 *p = &pias[which];
 
 	return p->irq_b_state;
 }
 
 
-/*-------------------------------------------------
-    device definition
--------------------------------------------------*/
 
-static const char DEVTEMPLATE_SOURCE[] = __FILE__;
+/*************************************
+ *
+ *  Memory handlers
+ *
+ *************************************/
 
-#define DEVTEMPLATE_ID(p,s)				p##pia6821##s
-#define DEVTEMPLATE_FEATURES			DT_HAS_START | DT_HAS_RESET
-#define DEVTEMPLATE_NAME				"6821 PIA"
-#define DEVTEMPLATE_FAMILY				"6821 PIA"
-#include "devtempl.h"
+READ8_HANDLER( pia_0_r ) { return pia_read(0, offset); }
+READ8_HANDLER( pia_1_r ) { return pia_read(1, offset); }
+READ8_HANDLER( pia_2_r ) { return pia_read(2, offset); }
+READ8_HANDLER( pia_3_r ) { return pia_read(3, offset); }
+READ8_HANDLER( pia_4_r ) { return pia_read(4, offset); }
+READ8_HANDLER( pia_5_r ) { return pia_read(5, offset); }
+READ8_HANDLER( pia_6_r ) { return pia_read(6, offset); }
+READ8_HANDLER( pia_7_r ) { return pia_read(7, offset); }
 
-#define DEVTEMPLATE_DERIVED_ID(p,s)		p##pia6822##s
-#define DEVTEMPLATE_DERIVED_FEATURES	0
-#define DEVTEMPLATE_DERIVED_NAME		"6822 PIA"
-#include "devtempl.h"
+WRITE8_HANDLER( pia_0_w ) { pia_write(0, offset, data); }
+WRITE8_HANDLER( pia_1_w ) { pia_write(1, offset, data); }
+WRITE8_HANDLER( pia_2_w ) { pia_write(2, offset, data); }
+WRITE8_HANDLER( pia_3_w ) { pia_write(3, offset, data); }
+WRITE8_HANDLER( pia_4_w ) { pia_write(4, offset, data); }
+WRITE8_HANDLER( pia_5_w ) { pia_write(5, offset, data); }
+WRITE8_HANDLER( pia_6_w ) { pia_write(6, offset, data); }
+WRITE8_HANDLER( pia_7_w ) { pia_write(7, offset, data); }
+
+READ8_HANDLER( pia_0_alt_r ) { return pia_alt_read(0, offset); }
+READ8_HANDLER( pia_1_alt_r ) { return pia_alt_read(1, offset); }
+READ8_HANDLER( pia_2_alt_r ) { return pia_alt_read(2, offset); }
+READ8_HANDLER( pia_3_alt_r ) { return pia_alt_read(3, offset); }
+READ8_HANDLER( pia_4_alt_r ) { return pia_alt_read(4, offset); }
+READ8_HANDLER( pia_5_alt_r ) { return pia_alt_read(5, offset); }
+READ8_HANDLER( pia_6_alt_r ) { return pia_alt_read(6, offset); }
+READ8_HANDLER( pia_7_alt_r ) { return pia_alt_read(7, offset); }
+
+WRITE8_HANDLER( pia_0_alt_w ) { pia_alt_write(0, offset, data); }
+WRITE8_HANDLER( pia_1_alt_w ) { pia_alt_write(1, offset, data); }
+WRITE8_HANDLER( pia_2_alt_w ) { pia_alt_write(2, offset, data); }
+WRITE8_HANDLER( pia_3_alt_w ) { pia_alt_write(3, offset, data); }
+WRITE8_HANDLER( pia_4_alt_w ) { pia_alt_write(4, offset, data); }
+WRITE8_HANDLER( pia_5_alt_w ) { pia_alt_write(5, offset, data); }
+WRITE8_HANDLER( pia_6_alt_w ) { pia_alt_write(6, offset, data); }
+WRITE8_HANDLER( pia_7_alt_w ) { pia_alt_write(7, offset, data); }
+
+/******************* 8-bit A/B port interfaces *******************/
+
+WRITE8_HANDLER( pia_0_porta_w ) { pia_set_input_a(0, data, 0); }
+WRITE8_HANDLER( pia_1_porta_w ) { pia_set_input_a(1, data, 0); }
+WRITE8_HANDLER( pia_2_porta_w ) { pia_set_input_a(2, data, 0); }
+WRITE8_HANDLER( pia_3_porta_w ) { pia_set_input_a(3, data, 0); }
+WRITE8_HANDLER( pia_4_porta_w ) { pia_set_input_a(4, data, 0); }
+WRITE8_HANDLER( pia_5_porta_w ) { pia_set_input_a(5, data, 0); }
+WRITE8_HANDLER( pia_6_porta_w ) { pia_set_input_a(6, data, 0); }
+WRITE8_HANDLER( pia_7_porta_w ) { pia_set_input_a(7, data, 0); }
+
+WRITE8_HANDLER( pia_0_portb_w ) { pia_set_input_b(0, data); }
+WRITE8_HANDLER( pia_1_portb_w ) { pia_set_input_b(1, data); }
+WRITE8_HANDLER( pia_2_portb_w ) { pia_set_input_b(2, data); }
+WRITE8_HANDLER( pia_3_portb_w ) { pia_set_input_b(3, data); }
+WRITE8_HANDLER( pia_4_portb_w ) { pia_set_input_b(4, data); }
+WRITE8_HANDLER( pia_5_portb_w ) { pia_set_input_b(5, data); }
+WRITE8_HANDLER( pia_6_portb_w ) { pia_set_input_b(6, data); }
+WRITE8_HANDLER( pia_7_portb_w ) { pia_set_input_b(7, data); }
+
+READ8_HANDLER( pia_0_porta_r ) { return pia_get_input_a(0); }
+READ8_HANDLER( pia_1_porta_r ) { return pia_get_input_a(1); }
+READ8_HANDLER( pia_2_porta_r ) { return pia_get_input_a(2); }
+READ8_HANDLER( pia_3_porta_r ) { return pia_get_input_a(3); }
+READ8_HANDLER( pia_4_porta_r ) { return pia_get_input_a(4); }
+READ8_HANDLER( pia_5_porta_r ) { return pia_get_input_a(5); }
+READ8_HANDLER( pia_6_porta_r ) { return pia_get_input_a(6); }
+READ8_HANDLER( pia_7_porta_r ) { return pia_get_input_a(7); }
+
+READ8_HANDLER( pia_0_portb_r ) { return pia_get_input_b(0); }
+READ8_HANDLER( pia_1_portb_r ) { return pia_get_input_b(1); }
+READ8_HANDLER( pia_2_portb_r ) { return pia_get_input_b(2); }
+READ8_HANDLER( pia_3_portb_r ) { return pia_get_input_b(3); }
+READ8_HANDLER( pia_4_portb_r ) { return pia_get_input_b(4); }
+READ8_HANDLER( pia_5_portb_r ) { return pia_get_input_b(5); }
+READ8_HANDLER( pia_6_portb_r ) { return pia_get_input_b(6); }
+READ8_HANDLER( pia_7_portb_r ) { return pia_get_input_b(7); }
+
+/******************* 1-bit CA1/CA2/CB1/CB2 port interfaces *******************/
+
+WRITE8_HANDLER( pia_0_ca1_w ) { pia_set_input_ca1(0, data); }
+WRITE8_HANDLER( pia_1_ca1_w ) { pia_set_input_ca1(1, data); }
+WRITE8_HANDLER( pia_2_ca1_w ) { pia_set_input_ca1(2, data); }
+WRITE8_HANDLER( pia_3_ca1_w ) { pia_set_input_ca1(3, data); }
+WRITE8_HANDLER( pia_4_ca1_w ) { pia_set_input_ca1(4, data); }
+WRITE8_HANDLER( pia_5_ca1_w ) { pia_set_input_ca1(5, data); }
+WRITE8_HANDLER( pia_6_ca1_w ) { pia_set_input_ca1(6, data); }
+WRITE8_HANDLER( pia_7_ca1_w ) { pia_set_input_ca1(7, data); }
+
+WRITE8_HANDLER( pia_0_ca2_w ) { pia_set_input_ca2(0, data); }
+WRITE8_HANDLER( pia_1_ca2_w ) { pia_set_input_ca2(1, data); }
+WRITE8_HANDLER( pia_2_ca2_w ) { pia_set_input_ca2(2, data); }
+WRITE8_HANDLER( pia_3_ca2_w ) { pia_set_input_ca2(3, data); }
+WRITE8_HANDLER( pia_4_ca2_w ) { pia_set_input_ca2(4, data); }
+WRITE8_HANDLER( pia_5_ca2_w ) { pia_set_input_ca2(5, data); }
+WRITE8_HANDLER( pia_6_ca2_w ) { pia_set_input_ca2(6, data); }
+WRITE8_HANDLER( pia_7_ca2_w ) { pia_set_input_ca2(7, data); }
+
+WRITE8_HANDLER( pia_0_cb1_w ) { pia_set_input_cb1(0, data); }
+WRITE8_HANDLER( pia_1_cb1_w ) { pia_set_input_cb1(1, data); }
+WRITE8_HANDLER( pia_2_cb1_w ) { pia_set_input_cb1(2, data); }
+WRITE8_HANDLER( pia_3_cb1_w ) { pia_set_input_cb1(3, data); }
+WRITE8_HANDLER( pia_4_cb1_w ) { pia_set_input_cb1(4, data); }
+WRITE8_HANDLER( pia_5_cb1_w ) { pia_set_input_cb1(5, data); }
+WRITE8_HANDLER( pia_6_cb1_w ) { pia_set_input_cb1(6, data); }
+WRITE8_HANDLER( pia_7_cb1_w ) { pia_set_input_cb1(7, data); }
+
+WRITE8_HANDLER( pia_0_cb2_w ) { pia_set_input_cb2(0, data); }
+WRITE8_HANDLER( pia_1_cb2_w ) { pia_set_input_cb2(1, data); }
+WRITE8_HANDLER( pia_2_cb2_w ) { pia_set_input_cb2(2, data); }
+WRITE8_HANDLER( pia_3_cb2_w ) { pia_set_input_cb2(3, data); }
+WRITE8_HANDLER( pia_4_cb2_w ) { pia_set_input_cb2(4, data); }
+WRITE8_HANDLER( pia_5_cb2_w ) { pia_set_input_cb2(5, data); }
+WRITE8_HANDLER( pia_6_cb2_w ) { pia_set_input_cb2(6, data); }
+WRITE8_HANDLER( pia_7_cb2_w ) { pia_set_input_cb2(7, data); }
+
+READ8_HANDLER( pia_0_ca1_r ) { return pia_get_input_ca1(0); }
+READ8_HANDLER( pia_1_ca1_r ) { return pia_get_input_ca1(1); }
+READ8_HANDLER( pia_2_ca1_r ) { return pia_get_input_ca1(2); }
+READ8_HANDLER( pia_3_ca1_r ) { return pia_get_input_ca1(3); }
+READ8_HANDLER( pia_4_ca1_r ) { return pia_get_input_ca1(4); }
+READ8_HANDLER( pia_5_ca1_r ) { return pia_get_input_ca1(5); }
+READ8_HANDLER( pia_6_ca1_r ) { return pia_get_input_ca1(6); }
+READ8_HANDLER( pia_7_ca1_r ) { return pia_get_input_ca1(7); }
+
+READ8_HANDLER( pia_0_ca2_r ) { return pia_get_input_ca2(0); }
+READ8_HANDLER( pia_1_ca2_r ) { return pia_get_input_ca2(1); }
+READ8_HANDLER( pia_2_ca2_r ) { return pia_get_input_ca2(2); }
+READ8_HANDLER( pia_3_ca2_r ) { return pia_get_input_ca2(3); }
+READ8_HANDLER( pia_4_ca2_r ) { return pia_get_input_ca2(4); }
+READ8_HANDLER( pia_5_ca2_r ) { return pia_get_input_ca2(5); }
+READ8_HANDLER( pia_6_ca2_r ) { return pia_get_input_ca2(6); }
+READ8_HANDLER( pia_7_ca2_r ) { return pia_get_input_ca2(7); }
+
+READ8_HANDLER( pia_0_cb1_r ) { return pia_get_input_cb1(0); }
+READ8_HANDLER( pia_1_cb1_r ) { return pia_get_input_cb1(1); }
+READ8_HANDLER( pia_2_cb1_r ) { return pia_get_input_cb1(2); }
+READ8_HANDLER( pia_3_cb1_r ) { return pia_get_input_cb1(3); }
+READ8_HANDLER( pia_4_cb1_r ) { return pia_get_input_cb1(4); }
+READ8_HANDLER( pia_5_cb1_r ) { return pia_get_input_cb1(5); }
+READ8_HANDLER( pia_6_cb1_r ) { return pia_get_input_cb1(6); }
+READ8_HANDLER( pia_7_cb1_r ) { return pia_get_input_cb1(7); }
+
+READ8_HANDLER( pia_0_cb2_r ) { return pia_get_input_cb2(0); }
+READ8_HANDLER( pia_1_cb2_r ) { return pia_get_input_cb2(1); }
+READ8_HANDLER( pia_2_cb2_r ) { return pia_get_input_cb2(2); }
+READ8_HANDLER( pia_3_cb2_r ) { return pia_get_input_cb2(3); }
+READ8_HANDLER( pia_4_cb2_r ) { return pia_get_input_cb2(4); }
+READ8_HANDLER( pia_5_cb2_r ) { return pia_get_input_cb2(5); }
+READ8_HANDLER( pia_6_cb2_r ) { return pia_get_input_cb2(6); }
+READ8_HANDLER( pia_7_cb2_r ) { return pia_get_input_cb2(7); }

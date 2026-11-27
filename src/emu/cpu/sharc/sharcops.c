@@ -1,14 +1,14 @@
 #define SIGN_EXTEND6(x)		(((x) & 0x20) ? (0xffffffc0 | (x)) : (x))
 #define SIGN_EXTEND24(x)	(((x) & 0x800000) ? (0xff000000 | (x)) : (x))
 
-#define PM_REG_I(x)			(cpustate->dag2.i[x])
-#define PM_REG_M(x)			(cpustate->dag2.m[x])
-#define PM_REG_B(x)			(cpustate->dag2.b[x])
-#define PM_REG_L(x)			(cpustate->dag2.l[x])
-#define DM_REG_I(x)			(cpustate->dag1.i[x])
-#define DM_REG_M(x)			(cpustate->dag1.m[x])
-#define DM_REG_B(x)			(cpustate->dag1.b[x])
-#define DM_REG_L(x)			(cpustate->dag1.l[x])
+#define PM_REG_I(x)			(sharc.dag2.i[x])
+#define PM_REG_M(x)			(sharc.dag2.m[x])
+#define PM_REG_B(x)			(sharc.dag2.b[x])
+#define PM_REG_L(x)			(sharc.dag2.l[x])
+#define DM_REG_I(x)			(sharc.dag1.i[x])
+#define DM_REG_M(x)			(sharc.dag1.m[x])
+#define DM_REG_B(x)			(sharc.dag1.b[x])
+#define DM_REG_L(x)			(sharc.dag1.l[x])
 
 // ASTAT flags
 #define AZ		0x1			/* ALU result zero */
@@ -87,8 +87,8 @@
 
 
 
-#define REG(x)		(cpustate->r[x].r)
-#define FREG(x)		(cpustate->r[x].f)
+#define REG(x)		(sharc.r[x].r)
+#define FREG(x)		(sharc.r[x].f)
 
 #define UPDATE_CIRCULAR_BUFFER_PM(x)						\
 	{														\
@@ -123,20 +123,20 @@
 
 /*****************************************************************************/
 
-static void systemreg_write_latency_effect(SHARC_REGS *cpustate);
+static void systemreg_write_latency_effect(void);
 
-static void add_systemreg_write_latency_effect(SHARC_REGS *cpustate, int sysreg, UINT32 data, UINT32 prev_data)
+static void add_systemreg_write_latency_effect(int sysreg, UINT32 data, UINT32 prev_data)
 {
-	if (cpustate->systemreg_latency_cycles > 0)
+	if (sharc.systemreg_latency_cycles > 0)
 	{
-		//fatalerror("SHARC: add_systemreg_write_latency_effect: already scheduled! (reg: %02X, data: %08X, PC: %08X)\n", systemreg_latency_reg, systemreg_latency_data, cpustate->pc);
-		systemreg_write_latency_effect(cpustate);
+		//fatalerror("SHARC: add_systemreg_write_latency_effect: already scheduled! (reg: %02X, data: %08X, PC: %08X)\n", systemreg_latency_reg, systemreg_latency_data, sharc.pc);
+		systemreg_write_latency_effect();
 	}
 
-	cpustate->systemreg_latency_cycles = 2;
-	cpustate->systemreg_latency_reg = sysreg;
-	cpustate->systemreg_latency_data = data;
-	cpustate->systemreg_previous_data = prev_data;
+	sharc.systemreg_latency_cycles = 2;
+	sharc.systemreg_latency_reg = sysreg;
+	sharc.systemreg_latency_data = data;
+	sharc.systemreg_previous_data = prev_data;
 }
 
 INLINE void swap_register(UINT32 *a, UINT32 *b)
@@ -146,18 +146,18 @@ INLINE void swap_register(UINT32 *a, UINT32 *b)
 	*b = temp;
 }
 
-static void systemreg_write_latency_effect(SHARC_REGS *cpustate)
+static void systemreg_write_latency_effect(void)
 {
 	int i;
-	UINT32 data = cpustate->systemreg_latency_data;
-	UINT32 old_data = cpustate->systemreg_previous_data;
+	UINT32 data = sharc.systemreg_latency_data;
+	UINT32 old_data = sharc.systemreg_previous_data;
 
-	switch(cpustate->systemreg_latency_reg)
+	switch(sharc.systemreg_latency_reg)
 	{
 		case 0xb:	/* MODE1 */
 		{
 			UINT32 oldreg = old_data;
-			cpustate->mode1 = data;
+			sharc.mode1 = data;
 
 			if ((data & 0x1) != (oldreg & 0x1))
 			{
@@ -174,117 +174,117 @@ static void systemreg_write_latency_effect(SHARC_REGS *cpustate)
 
 			if ((data & 0x8) != (oldreg & 0x8))			/* Switch DAG1 7-4 */
 			{
-				swap_register(&cpustate->dag1.i[4], &cpustate->dag1_alt.i[4]);
-				swap_register(&cpustate->dag1.i[5], &cpustate->dag1_alt.i[5]);
-				swap_register(&cpustate->dag1.i[6], &cpustate->dag1_alt.i[6]);
-				swap_register(&cpustate->dag1.i[7], &cpustate->dag1_alt.i[7]);
-				swap_register(&cpustate->dag1.m[4], &cpustate->dag1_alt.m[4]);
-				swap_register(&cpustate->dag1.m[5], &cpustate->dag1_alt.m[5]);
-				swap_register(&cpustate->dag1.m[6], &cpustate->dag1_alt.m[6]);
-				swap_register(&cpustate->dag1.m[7], &cpustate->dag1_alt.m[7]);
-				swap_register(&cpustate->dag1.l[4], &cpustate->dag1_alt.l[4]);
-				swap_register(&cpustate->dag1.l[5], &cpustate->dag1_alt.l[5]);
-				swap_register(&cpustate->dag1.l[6], &cpustate->dag1_alt.l[6]);
-				swap_register(&cpustate->dag1.l[7], &cpustate->dag1_alt.l[7]);
-				swap_register(&cpustate->dag1.b[4], &cpustate->dag1_alt.b[4]);
-				swap_register(&cpustate->dag1.b[5], &cpustate->dag1_alt.b[5]);
-				swap_register(&cpustate->dag1.b[6], &cpustate->dag1_alt.b[6]);
-				swap_register(&cpustate->dag1.b[7], &cpustate->dag1_alt.b[7]);
+				swap_register(&sharc.dag1.i[4], &sharc.dag1_alt.i[4]);
+				swap_register(&sharc.dag1.i[5], &sharc.dag1_alt.i[5]);
+				swap_register(&sharc.dag1.i[6], &sharc.dag1_alt.i[6]);
+				swap_register(&sharc.dag1.i[7], &sharc.dag1_alt.i[7]);
+				swap_register(&sharc.dag1.m[4], &sharc.dag1_alt.m[4]);
+				swap_register(&sharc.dag1.m[5], &sharc.dag1_alt.m[5]);
+				swap_register(&sharc.dag1.m[6], &sharc.dag1_alt.m[6]);
+				swap_register(&sharc.dag1.m[7], &sharc.dag1_alt.m[7]);
+				swap_register(&sharc.dag1.l[4], &sharc.dag1_alt.l[4]);
+				swap_register(&sharc.dag1.l[5], &sharc.dag1_alt.l[5]);
+				swap_register(&sharc.dag1.l[6], &sharc.dag1_alt.l[6]);
+				swap_register(&sharc.dag1.l[7], &sharc.dag1_alt.l[7]);
+				swap_register(&sharc.dag1.b[4], &sharc.dag1_alt.b[4]);
+				swap_register(&sharc.dag1.b[5], &sharc.dag1_alt.b[5]);
+				swap_register(&sharc.dag1.b[6], &sharc.dag1_alt.b[6]);
+				swap_register(&sharc.dag1.b[7], &sharc.dag1_alt.b[7]);
 			}
 			if ((data & 0x10) != (oldreg & 0x10))		/* Switch DAG1 3-0 */
 			{
-				swap_register(&cpustate->dag1.i[0], &cpustate->dag1_alt.i[0]);
-				swap_register(&cpustate->dag1.i[1], &cpustate->dag1_alt.i[1]);
-				swap_register(&cpustate->dag1.i[2], &cpustate->dag1_alt.i[2]);
-				swap_register(&cpustate->dag1.i[3], &cpustate->dag1_alt.i[3]);
-				swap_register(&cpustate->dag1.m[0], &cpustate->dag1_alt.m[0]);
-				swap_register(&cpustate->dag1.m[1], &cpustate->dag1_alt.m[1]);
-				swap_register(&cpustate->dag1.m[2], &cpustate->dag1_alt.m[2]);
-				swap_register(&cpustate->dag1.m[3], &cpustate->dag1_alt.m[3]);
-				swap_register(&cpustate->dag1.l[0], &cpustate->dag1_alt.l[0]);
-				swap_register(&cpustate->dag1.l[1], &cpustate->dag1_alt.l[1]);
-				swap_register(&cpustate->dag1.l[2], &cpustate->dag1_alt.l[2]);
-				swap_register(&cpustate->dag1.l[3], &cpustate->dag1_alt.l[3]);
-				swap_register(&cpustate->dag1.b[0], &cpustate->dag1_alt.b[0]);
-				swap_register(&cpustate->dag1.b[1], &cpustate->dag1_alt.b[1]);
-				swap_register(&cpustate->dag1.b[2], &cpustate->dag1_alt.b[2]);
-				swap_register(&cpustate->dag1.b[3], &cpustate->dag1_alt.b[3]);
+				swap_register(&sharc.dag1.i[0], &sharc.dag1_alt.i[0]);
+				swap_register(&sharc.dag1.i[1], &sharc.dag1_alt.i[1]);
+				swap_register(&sharc.dag1.i[2], &sharc.dag1_alt.i[2]);
+				swap_register(&sharc.dag1.i[3], &sharc.dag1_alt.i[3]);
+				swap_register(&sharc.dag1.m[0], &sharc.dag1_alt.m[0]);
+				swap_register(&sharc.dag1.m[1], &sharc.dag1_alt.m[1]);
+				swap_register(&sharc.dag1.m[2], &sharc.dag1_alt.m[2]);
+				swap_register(&sharc.dag1.m[3], &sharc.dag1_alt.m[3]);
+				swap_register(&sharc.dag1.l[0], &sharc.dag1_alt.l[0]);
+				swap_register(&sharc.dag1.l[1], &sharc.dag1_alt.l[1]);
+				swap_register(&sharc.dag1.l[2], &sharc.dag1_alt.l[2]);
+				swap_register(&sharc.dag1.l[3], &sharc.dag1_alt.l[3]);
+				swap_register(&sharc.dag1.b[0], &sharc.dag1_alt.b[0]);
+				swap_register(&sharc.dag1.b[1], &sharc.dag1_alt.b[1]);
+				swap_register(&sharc.dag1.b[2], &sharc.dag1_alt.b[2]);
+				swap_register(&sharc.dag1.b[3], &sharc.dag1_alt.b[3]);
 			}
 			if ((data & 0x20) != (oldreg & 0x20))		/* Switch DAG2 15-12 */
 			{
-				swap_register(&cpustate->dag2.i[4], &cpustate->dag2_alt.i[4]);
-				swap_register(&cpustate->dag2.i[5], &cpustate->dag2_alt.i[5]);
-				swap_register(&cpustate->dag2.i[6], &cpustate->dag2_alt.i[6]);
-				swap_register(&cpustate->dag2.i[7], &cpustate->dag2_alt.i[7]);
-				swap_register(&cpustate->dag2.m[4], &cpustate->dag2_alt.m[4]);
-				swap_register(&cpustate->dag2.m[5], &cpustate->dag2_alt.m[5]);
-				swap_register(&cpustate->dag2.m[6], &cpustate->dag2_alt.m[6]);
-				swap_register(&cpustate->dag2.m[7], &cpustate->dag2_alt.m[7]);
-				swap_register(&cpustate->dag2.l[4], &cpustate->dag2_alt.l[4]);
-				swap_register(&cpustate->dag2.l[5], &cpustate->dag2_alt.l[5]);
-				swap_register(&cpustate->dag2.l[6], &cpustate->dag2_alt.l[6]);
-				swap_register(&cpustate->dag2.l[7], &cpustate->dag2_alt.l[7]);
-				swap_register(&cpustate->dag2.b[4], &cpustate->dag2_alt.b[4]);
-				swap_register(&cpustate->dag2.b[5], &cpustate->dag2_alt.b[5]);
-				swap_register(&cpustate->dag2.b[6], &cpustate->dag2_alt.b[6]);
-				swap_register(&cpustate->dag2.b[7], &cpustate->dag2_alt.b[7]);
+				swap_register(&sharc.dag2.i[4], &sharc.dag2_alt.i[4]);
+				swap_register(&sharc.dag2.i[5], &sharc.dag2_alt.i[5]);
+				swap_register(&sharc.dag2.i[6], &sharc.dag2_alt.i[6]);
+				swap_register(&sharc.dag2.i[7], &sharc.dag2_alt.i[7]);
+				swap_register(&sharc.dag2.m[4], &sharc.dag2_alt.m[4]);
+				swap_register(&sharc.dag2.m[5], &sharc.dag2_alt.m[5]);
+				swap_register(&sharc.dag2.m[6], &sharc.dag2_alt.m[6]);
+				swap_register(&sharc.dag2.m[7], &sharc.dag2_alt.m[7]);
+				swap_register(&sharc.dag2.l[4], &sharc.dag2_alt.l[4]);
+				swap_register(&sharc.dag2.l[5], &sharc.dag2_alt.l[5]);
+				swap_register(&sharc.dag2.l[6], &sharc.dag2_alt.l[6]);
+				swap_register(&sharc.dag2.l[7], &sharc.dag2_alt.l[7]);
+				swap_register(&sharc.dag2.b[4], &sharc.dag2_alt.b[4]);
+				swap_register(&sharc.dag2.b[5], &sharc.dag2_alt.b[5]);
+				swap_register(&sharc.dag2.b[6], &sharc.dag2_alt.b[6]);
+				swap_register(&sharc.dag2.b[7], &sharc.dag2_alt.b[7]);
 			}
 			if ((data & 0x40) != (oldreg & 0x40))		/* Switch DAG2 11-8 */
 			{
-				swap_register(&cpustate->dag2.i[0], &cpustate->dag2_alt.i[0]);
-				swap_register(&cpustate->dag2.i[1], &cpustate->dag2_alt.i[1]);
-				swap_register(&cpustate->dag2.i[2], &cpustate->dag2_alt.i[2]);
-				swap_register(&cpustate->dag2.i[3], &cpustate->dag2_alt.i[3]);
-				swap_register(&cpustate->dag2.m[0], &cpustate->dag2_alt.m[0]);
-				swap_register(&cpustate->dag2.m[1], &cpustate->dag2_alt.m[1]);
-				swap_register(&cpustate->dag2.m[2], &cpustate->dag2_alt.m[2]);
-				swap_register(&cpustate->dag2.m[3], &cpustate->dag2_alt.m[3]);
-				swap_register(&cpustate->dag2.l[0], &cpustate->dag2_alt.l[0]);
-				swap_register(&cpustate->dag2.l[1], &cpustate->dag2_alt.l[1]);
-				swap_register(&cpustate->dag2.l[2], &cpustate->dag2_alt.l[2]);
-				swap_register(&cpustate->dag2.l[3], &cpustate->dag2_alt.l[3]);
-				swap_register(&cpustate->dag2.b[0], &cpustate->dag2_alt.b[0]);
-				swap_register(&cpustate->dag2.b[1], &cpustate->dag2_alt.b[1]);
-				swap_register(&cpustate->dag2.b[2], &cpustate->dag2_alt.b[2]);
-				swap_register(&cpustate->dag2.b[3], &cpustate->dag2_alt.b[3]);
+				swap_register(&sharc.dag2.i[0], &sharc.dag2_alt.i[0]);
+				swap_register(&sharc.dag2.i[1], &sharc.dag2_alt.i[1]);
+				swap_register(&sharc.dag2.i[2], &sharc.dag2_alt.i[2]);
+				swap_register(&sharc.dag2.i[3], &sharc.dag2_alt.i[3]);
+				swap_register(&sharc.dag2.m[0], &sharc.dag2_alt.m[0]);
+				swap_register(&sharc.dag2.m[1], &sharc.dag2_alt.m[1]);
+				swap_register(&sharc.dag2.m[2], &sharc.dag2_alt.m[2]);
+				swap_register(&sharc.dag2.m[3], &sharc.dag2_alt.m[3]);
+				swap_register(&sharc.dag2.l[0], &sharc.dag2_alt.l[0]);
+				swap_register(&sharc.dag2.l[1], &sharc.dag2_alt.l[1]);
+				swap_register(&sharc.dag2.l[2], &sharc.dag2_alt.l[2]);
+				swap_register(&sharc.dag2.l[3], &sharc.dag2_alt.l[3]);
+				swap_register(&sharc.dag2.b[0], &sharc.dag2_alt.b[0]);
+				swap_register(&sharc.dag2.b[1], &sharc.dag2_alt.b[1]);
+				swap_register(&sharc.dag2.b[2], &sharc.dag2_alt.b[2]);
+				swap_register(&sharc.dag2.b[3], &sharc.dag2_alt.b[3]);
 			}
 			if ((data & 0x80) != (oldreg & 0x80))
 			{
 				for (i=8; i<16; i++)
-					swap_register((UINT32*)&cpustate->r[i].r, (UINT32*)&cpustate->reg_alt[i].r);
+					swap_register((UINT32*)&sharc.r[i].r, (UINT32*)&sharc.reg_alt[i].r);
 			}
 			if ((data & 0x400) != (oldreg & 0x400))
 			{
 				for (i=0; i<8; i++)
-					swap_register((UINT32*)&cpustate->r[i].r, (UINT32*)&cpustate->reg_alt[i].r);
+					swap_register((UINT32*)&sharc.r[i].r, (UINT32*)&sharc.reg_alt[i].r);
 			}
 			break;
 		}
-		default:	fatalerror("SHARC: systemreg_latency_op: unknown register %02X at %08X", cpustate->systemreg_latency_reg, cpustate->pc);
+		default:	fatalerror("SHARC: systemreg_latency_op: unknown register %02X at %08X", sharc.systemreg_latency_reg, sharc.pc);
 	}
 
-	cpustate->systemreg_latency_reg = -1;
+	sharc.systemreg_latency_reg = -1;
 }
 
-static UINT32 GET_UREG(SHARC_REGS *cpustate, int ureg)
+static UINT32 GET_UREG(int ureg)
 {
 	int reg = ureg & 0xf;
 	switch((ureg >> 4) & 0xf)
 	{
 		case 0x0:		/* R0 - R15 */
 		{
-			return cpustate->r[reg].r;
+			return sharc.r[reg].r;
 		}
 
 		case 0x1:
 		{
 			if (reg & 0x8)		/* I8 - I15 */
 			{
-				return cpustate->dag2.i[reg & 0x7];
+				return sharc.dag2.i[reg & 0x7];
 			}
 			else 				/* I0 - I7 */
 			{
-				return cpustate->dag1.i[reg & 0x7];
+				return sharc.dag1.i[reg & 0x7];
 			}
 		}
 
@@ -292,14 +292,14 @@ static UINT32 GET_UREG(SHARC_REGS *cpustate, int ureg)
 		{
 			if (reg & 0x8)		/* M8 - M15 */
 			{
-				INT32 r = cpustate->dag2.m[reg & 0x7];
+				INT32 r = sharc.dag2.m[reg & 0x7];
 				if (r & 0x800000)	r |= 0xff000000;
 
 				return r;
 			}
 			else				/* M0 - M7 */
 			{
-				return cpustate->dag1.m[reg & 0x7];
+				return sharc.dag1.m[reg & 0x7];
 			}
 		}
 
@@ -307,11 +307,11 @@ static UINT32 GET_UREG(SHARC_REGS *cpustate, int ureg)
 		{
 			if (reg & 0x8)		/* L8 - L15 */
 			{
-				return cpustate->dag2.l[reg & 0x7];
+				return sharc.dag2.l[reg & 0x7];
 			}
 			else				/* L0 - L7 */
 			{
-				return cpustate->dag1.l[reg & 0x7];
+				return sharc.dag1.l[reg & 0x7];
 			}
 		}
 
@@ -319,11 +319,11 @@ static UINT32 GET_UREG(SHARC_REGS *cpustate, int ureg)
 		{
 			if (reg & 0x8)		/* B8 - B15 */
 			{
-				return cpustate->dag2.b[reg & 0x7];
+				return sharc.dag2.b[reg & 0x7];
 			}
 			else				/* B0 - B7 */
 			{
-				return cpustate->dag1.b[reg & 0x7];
+				return sharc.dag1.b[reg & 0x7];
 			}
 		}
 
@@ -331,8 +331,8 @@ static UINT32 GET_UREG(SHARC_REGS *cpustate, int ureg)
 		{
 			switch(reg)
 			{
-				case 0x4:	return cpustate->pcstack[cpustate->pcstkp];		/* PCSTK */
-				default:	fatalerror("SHARC: GET_UREG: unknown register %08X at %08X", ureg, cpustate->pc);
+				case 0x4:	return sharc.pcstack[sharc.pcstkp];		/* PCSTK */
+				default:	fatalerror("SHARC: GET_UREG: unknown register %08X at %08X", ureg, sharc.pc);
 			}
 			break;
 		}
@@ -341,24 +341,24 @@ static UINT32 GET_UREG(SHARC_REGS *cpustate, int ureg)
 		{
 			switch(reg)
 			{
-				case 0x0:	return cpustate->ustat1;		/* USTAT1 */
-				case 0x1:	return cpustate->ustat2;		/* USTAT2 */
-				case 0x9:	return cpustate->irptl;			/* IRPTL */
-				case 0xa:	return cpustate->mode2;			/* MODE2 */
-				case 0xb:	return cpustate->mode1;			/* MODE1 */
+				case 0x0:	return sharc.ustat1;		/* USTAT1 */
+				case 0x1:	return sharc.ustat2;		/* USTAT2 */
+				case 0x9:	return sharc.irptl;			/* IRPTL */
+				case 0xa:	return sharc.mode2;			/* MODE2 */
+				case 0xb:	return sharc.mode1;			/* MODE1 */
 				case 0xc:								/* ASTAT */
 				{
-					UINT32 r = cpustate->astat;
+					UINT32 r = sharc.astat;
 					r &= ~0x00780000;
-					r |= (cpustate->flag[0] << 19);
-					r |= (cpustate->flag[1] << 20);
-					r |= (cpustate->flag[2] << 21);
-					r |= (cpustate->flag[3] << 22);
+					r |= (sharc.flag[0] << 19);
+					r |= (sharc.flag[1] << 20);
+					r |= (sharc.flag[2] << 21);
+					r |= (sharc.flag[3] << 22);
 					return r;
 				}
-				case 0xd:	return cpustate->imask;			/* IMASK */
-				case 0xe:	return cpustate->stky;			/* STKY */
-				default:	fatalerror("SHARC: GET_UREG: unknown register %08X at %08X", ureg, cpustate->pc);
+				case 0xd:	return sharc.imask;			/* IMASK */
+				case 0xe:	return sharc.stky;			/* STKY */
+				default:	fatalerror("SHARC: GET_UREG: unknown register %08X at %08X", ureg, sharc.pc);
 			}
 			break;
 		}
@@ -368,57 +368,57 @@ static UINT32 GET_UREG(SHARC_REGS *cpustate, int ureg)
 			switch(reg)
 			{
 				/* PX needs to be handled separately if the whole 48 bits are needed */
-				case 0xb:	return (UINT32)(cpustate->px);			/* PX */
-				case 0xc:	return (UINT16)(cpustate->px);			/* PX1 */
-				case 0xd:	return (UINT32)(cpustate->px >> 16);	/* PX2 */
-				default:	fatalerror("SHARC: GET_UREG: unknown register %08X at %08X", ureg, cpustate->pc);
+				case 0xb:	return (UINT32)(sharc.px);			/* PX */
+				case 0xc:	return (UINT16)(sharc.px);			/* PX1 */
+				case 0xd:	return (UINT32)(sharc.px >> 16);	/* PX2 */
+				default:	fatalerror("SHARC: GET_UREG: unknown register %08X at %08X", ureg, sharc.pc);
 			}
 			break;
 		}
 
-		default:			fatalerror("SHARC: GET_UREG: unknown register %08X at %08X", ureg, cpustate->pc);
+		default:			fatalerror("SHARC: GET_UREG: unknown register %08X at %08X", ureg, sharc.pc);
 	}
 }
 
-static void SET_UREG(SHARC_REGS *cpustate, int ureg, UINT32 data)
+static void SET_UREG(int ureg, UINT32 data)
 {
 	int reg = ureg & 0xf;
 	switch((ureg >> 4) & 0xf)
 	{
 		case 0x0:		/* R0 - R15 */
-			cpustate->r[reg].r = data;
+			sharc.r[reg].r = data;
 			break;
 
 		case 0x1:
 			if (reg & 0x8)		/* I8 - I15 */
 			{
-				cpustate->dag2.i[reg & 0x7] = data;
+				sharc.dag2.i[reg & 0x7] = data;
 			}
 			else				/* I0 - I7 */
 			{
-				cpustate->dag1.i[reg & 0x7] = data;
+				sharc.dag1.i[reg & 0x7] = data;
 			}
 			break;
 
 		case 0x2:
 			if (reg & 0x8)		/* M8 - M15 */
 			{
-				cpustate->dag2.m[reg & 0x7] = data;
+				sharc.dag2.m[reg & 0x7] = data;
 			}
 			else				/* M0 - M7 */
 			{
-				cpustate->dag1.m[reg & 0x7] = data;
+				sharc.dag1.m[reg & 0x7] = data;
 			}
 			break;
 
 		case 0x3:
 			if (reg & 0x8)		/* L8 - L15 */
 			{
-				cpustate->dag2.l[reg & 0x7] = data;
+				sharc.dag2.l[reg & 0x7] = data;
 			}
 			else				/* L0 - L7 */
 			{
-				cpustate->dag1.l[reg & 0x7] = data;
+				sharc.dag1.l[reg & 0x7] = data;
 			}
 			break;
 
@@ -426,83 +426,83 @@ static void SET_UREG(SHARC_REGS *cpustate, int ureg, UINT32 data)
 			// Note: loading B also loads the same value in I
 			if (reg & 0x8)		/* B8 - B15 */
 			{
-				cpustate->dag2.b[reg & 0x7] = data;
-				cpustate->dag2.i[reg & 0x7] = data;
+				sharc.dag2.b[reg & 0x7] = data;
+				sharc.dag2.i[reg & 0x7] = data;
 			}
 			else				/* B0 - B7 */
 			{
-				cpustate->dag1.b[reg & 0x7] = data;
-				cpustate->dag1.i[reg & 0x7] = data;
+				sharc.dag1.b[reg & 0x7] = data;
+				sharc.dag1.i[reg & 0x7] = data;
 			}
 			break;
 
 		case 0x6:
 			switch (reg)
 			{
-				case 0x5:	cpustate->pcstkp = data; break;		/* PCSTKP */
-				case 0x8:	cpustate->lcntr = data; break;		/* LCNTR */
-				default:	fatalerror("SHARC: SET_UREG: unknown register %08X at %08X", ureg, cpustate->pc);
+				case 0x5:	sharc.pcstkp = data; break;		/* PCSTKP */
+				case 0x8:	sharc.lcntr = data; break;		/* LCNTR */
+				default:	fatalerror("SHARC: SET_UREG: unknown register %08X at %08X", ureg, sharc.pc);
 			}
 			break;
 
 		case 0x7:		/* system regs */
 			switch(reg)
 			{
-				case 0x0:	cpustate->ustat1 = data; break;		/* USTAT1 */
-				case 0x1:	cpustate->ustat2 = data; break;		/* USTAT2 */
+				case 0x0:	sharc.ustat1 = data; break;		/* USTAT1 */
+				case 0x1:	sharc.ustat2 = data; break;		/* USTAT2 */
 
-				case 0x9:	cpustate->irptl = data; break;		/* IRPTL */
-				case 0xa:	cpustate->mode2 = data; break;		/* MODE2 */
+				case 0x9:	sharc.irptl = data; break;		/* IRPTL */
+				case 0xa:	sharc.mode2 = data; break;		/* MODE2 */
 
 				case 0xb:									/* MODE1 */
 				{
-					add_systemreg_write_latency_effect(cpustate, reg, data, cpustate->mode1);
-					cpustate->mode1 = data;
+					add_systemreg_write_latency_effect(reg, data, sharc.mode1);
+					sharc.mode1 = data;
 					break;
 				}
 
-				case 0xc:	cpustate->astat = data; break;		/* ASTAT */
+				case 0xc:	sharc.astat = data; break;		/* ASTAT */
 
 				case 0xd:									/* IMASK */
 				{
-					check_interrupts(cpustate);
-					cpustate->imask = data;
+					check_interrupts();
+					sharc.imask = data;
 					break;
 				}
 
-				case 0xe:	cpustate->stky = data; break;		/* STKY */
-				default:	fatalerror("SHARC: SET_UREG: unknown register %08X at %08X", ureg, cpustate->pc);
+				case 0xe:	sharc.stky = data; break;		/* STKY */
+				default:	fatalerror("SHARC: SET_UREG: unknown register %08X at %08X", ureg, sharc.pc);
 			}
 			break;
 
 		case 0xd:
 			switch(reg)
 			{
-				case 0xc:	cpustate->px &= U64(0xffffffffffff0000); cpustate->px |= (data & 0xffff); break;		/* PX1 */
-				case 0xd:	cpustate->px &= U64(0x000000000000ffff); cpustate->px |= (UINT64)data << 16; break;		/* PX2 */
-				default:	fatalerror("SHARC: SET_UREG: unknown register %08X at %08X", ureg, cpustate->pc);
+				case 0xc:	sharc.px &= U64(0xffffffffffff0000); sharc.px |= (data & 0xffff); break;		/* PX1 */
+				case 0xd:	sharc.px &= U64(0x000000000000ffff); sharc.px |= (UINT64)data << 16; break;		/* PX2 */
+				default:	fatalerror("SHARC: SET_UREG: unknown register %08X at %08X", ureg, sharc.pc);
 			}
 			break;
 
-		default:			fatalerror("SHARC: SET_UREG: unknown register %08X at %08X", ureg, cpustate->pc);
+		default:			fatalerror("SHARC: SET_UREG: unknown register %08X at %08X", ureg, sharc.pc);
 	}
 }
 
 /*****************************************************************************/
-#define SET_FLAG_SV_LSHIFT(x, shift)	if((x) & ((UINT32)0xffffffff << shift)) cpustate->astat |= SV
-#define SET_FLAG_SV_RSHIFT(x, shift)	if((x) & ((UINT32)0xffffffff >> shift)) cpustate->astat |= SV
+#define SET_FLAG_SV_LSHIFT(x, shift)	if((x) & ((UINT32)0xffffffff << shift)) sharc.astat |= SV
+#define SET_FLAG_SV_RSHIFT(x, shift)	if((x) & ((UINT32)0xffffffff >> shift)) sharc.astat |= SV
 
-#define SET_FLAG_SZ(x)					if((x) == 0) cpustate->astat |= SZ
+#define SET_FLAG_SZ(x)					if((x) == 0) sharc.astat |= SZ
 
 #define MAKE_EXTRACT_MASK(start_bit, length)	((0xffffffff << start_bit) & (((UINT32)0xffffffff) >> (32 - (start_bit + length))))
 
-static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int rn, int rx)
+static void SHIFT_OPERATION_IMM(int shiftop, int data, int rn, int rx)
 {
 	INT8 shift = data & 0xff;
 	int bit = data & 0x3f;
 	int len = (data >> 6) & 0x3f;
 
-	cpustate->astat &= ~(SZ|SV|SS);
+	sharc.astat &= ~(SZ|SV|SS);
 
 	switch(shiftop)
 	{
@@ -514,7 +514,7 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 				REG(rn) = (shift < 32) ? (REG(rx) << shift) : 0;
 				if (shift > 0)
 				{
-					cpustate->astat |= SV;
+					sharc.astat |= SV;
 				}
 			}
 			SET_FLAG_SZ(REG(rn));
@@ -532,7 +532,7 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 				REG(rn) = (shift < 32) ? ((INT32)REG(rx) << shift) : 0;
 				if (shift > 0)
 				{
-					cpustate->astat |= SV;
+					sharc.astat |= SV;
 				}
 			}
 			SET_FLAG_SZ(REG(rn));
@@ -566,7 +566,7 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 				r = (shift < 32) ? (REG(rx) << shift) : 0;
 				if (shift > 0)
 				{
-					cpustate->astat |= SV;
+					sharc.astat |= SV;
 				}
 			}
 			SET_FLAG_SZ(r);
@@ -583,7 +583,7 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 			SET_FLAG_SZ(REG(rn));
 			if (bit+len > 32)
 			{
-				cpustate->astat |= SV;
+				sharc.astat |= SV;
 			}
 			break;
 		}
@@ -599,7 +599,7 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 			SET_FLAG_SZ(REG(rn));
 			if (bit+len > 32)
 			{
-				cpustate->astat |= SV;
+				sharc.astat |= SV;
 			}
 			break;
 		}
@@ -615,7 +615,7 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 			SET_FLAG_SZ(REG(rn));
 			if (bit+len > 32)
 			{
-				cpustate->astat |= SV;
+				sharc.astat |= SV;
 			}
 			break;
 		}
@@ -629,7 +629,7 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 			SET_FLAG_SZ(REG(rn));
 			if (bit+len > 32)
 			{
-				cpustate->astat |= SV;
+				sharc.astat |= SV;
 			}
 			break;
 		}
@@ -643,7 +643,7 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 			}
 			else
 			{
-				cpustate->astat |= SV;
+				sharc.astat |= SV;
 			}
 			SET_FLAG_SZ(REG(rn));
 			break;
@@ -658,7 +658,7 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 			}
 			else
 			{
-				cpustate->astat |= SV;
+				sharc.astat |= SV;
 			}
 			SET_FLAG_SZ(REG(rn));
 			break;
@@ -673,7 +673,7 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 			}
 			else
 			{
-				cpustate->astat |= SV;
+				sharc.astat |= SV;
 			}
 			SET_FLAG_SZ(REG(rn));
 			break;
@@ -689,18 +689,18 @@ static void SHIFT_OPERATION_IMM(SHARC_REGS *cpustate, int shiftop, int data, int
 			}
 			else
 			{
-				cpustate->astat |= SZ | SV;
+				sharc.astat |= SZ | SV;
 			}
 			break;
 		}
 
-		default:	fatalerror("SHARC: unimplemented shift operation %02X at %08X", shiftop, cpustate->pc);
+		default:	fatalerror("SHARC: unimplemented shift operation %02X at %08X", shiftop, sharc.pc);
 	}
 }
 
 #include "compute.c"
 
-static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
+static void COMPUTE(UINT32 opcode)
 {
 	int multiop;
 	int op = (opcode >> 12) & 0xff;
@@ -724,54 +724,54 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 		multiop = (opcode >> 16) & 0x3f;
 		switch(multiop)
 		{
-			case 0x00:		compute_multi_mr_to_reg(cpustate, op & 0xf, rn); break;
-			case 0x01:		compute_multi_reg_to_mr(cpustate, op & 0xf, rn); break;
+			case 0x00:		compute_multi_mr_to_reg(op & 0xf, rn); break;
+			case 0x01:		compute_multi_reg_to_mr(op & 0xf, rn); break;
 
 			case 0x04:		/* Rm = Rxm * Rym (SSFR),   Ra = Rxa + Rya */
 			{
-				compute_mul_ssfr_add(cpustate, fm, fxm, fym, fa, fxa, fya);
+				compute_mul_ssfr_add(fm, fxm, fym, fa, fxa, fya);
 				break;
 			}
 
 			case 0x05:		/* Rm = Rxm * Rym (SSFR),   Ra = Rxa - Rya */
 			{
-				compute_mul_ssfr_sub(cpustate, fm, fxm, fym, fa, fxa, fya);
+				compute_mul_ssfr_sub(fm, fxm, fym, fa, fxa, fya);
 				break;
 			}
 
 			case 0x18:		/* Fm = Fxm * Fym,   Fa = Fxa + Fya */
 			{
-				compute_fmul_fadd(cpustate, fm, fxm, fym, fa, fxa, fya);
+				compute_fmul_fadd(fm, fxm, fym, fa, fxa, fya);
 				break;
 			}
 
 			case 0x19:		/* Fm = Fxm * Fym,   Fa = Fxa - Fya */
 			{
-				compute_fmul_fsub(cpustate, fm, fxm, fym, fa, fxa, fya);
+				compute_fmul_fsub(fm, fxm, fym, fa, fxa, fya);
 				break;
 			}
 
 			case 0x1a:		/* Fm = Fxm * Fym,   Fa = FLOAT Fxa BY Fya */
 			{
-				compute_fmul_float_scaled(cpustate, fm, fxm, fym, fa, fxa, fya);
+				compute_fmul_float_scaled(fm, fxm, fym, fa, fxa, fya);
 				break;
 			}
 
 			case 0x1b:		/* Fm = Fxm * Fym,   Fa = FIX Fxa BY Fya */
 			{
-				compute_fmul_fix_scaled(cpustate, fm, fxm, fym, fa, fxa, fya);
+				compute_fmul_fix_scaled(fm, fxm, fym, fa, fxa, fya);
 				break;
 			}
 
 			case 0x1e:		/* Fm = Fxm * Fym,   Fa = MAX(Fxa, Fya) */
 			{
-				compute_fmul_fmax(cpustate, fm, fxm, fym, fa, fxa, fya);
+				compute_fmul_fmax(fm, fxm, fym, fa, fxa, fya);
 				break;
 			}
 
 			case 0x1f:		/* Fm = Fxm * Fym,   Fa = MIN(Fxa, Fya) */
 			{
-				compute_fmul_fmin(cpustate, fm, fxm, fym, fa, fxa, fya);
+				compute_fmul_fmin(fm, fxm, fym, fa, fxa, fya);
 				break;
 			}
 
@@ -781,12 +781,12 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 				/* Parallel Multiplier & Dual Add/Subtract */
 				/* Floating-point */
 				int fs = (opcode >> 16) & 0xf;
-				compute_fmul_dual_fadd_fsub(cpustate, fm, fxm, fym, fa, fs, fxa, fya);
+				compute_fmul_dual_fadd_fsub(fm, fxm, fym, fa, fs, fxa, fya);
 				break;
 			}
 
 			default:
-				fatalerror("SHARC: compute: multi-function opcode %02X not implemented ! (%08X, %08X)", multiop, cpustate->pc, opcode);
+				fatalerror("SHARC: compute: multi-function opcode %02X not implemented ! (%08X, %08X)", multiop, sharc.pc, opcode);
 				break;
 		}
 	}
@@ -799,39 +799,39 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 			{
 				switch(op)
 				{
-					case 0x01:		compute_add(cpustate, rn, rx, ry); break;
-					case 0x02:		compute_sub(cpustate, rn, rx, ry); break;
-					case 0x05:		compute_add_ci(cpustate, rn, rx, ry); break;
-					case 0x06:		compute_sub_ci(cpustate, rn, rx, ry); break;
-					case 0x0a:		compute_comp(cpustate, rx, ry); break;
-					case 0x21:		compute_pass(cpustate, rn, rx); break;
-					case 0x22:		compute_neg(cpustate, rn, rx); break;
-					case 0x29:		compute_inc(cpustate, rn, rx); break;
-					case 0x2a:		compute_dec(cpustate, rn, rx); break;
-					case 0x40:		compute_and(cpustate, rn, rx, ry); break;
-					case 0x41:		compute_or(cpustate, rn, rx, ry); break;
-					case 0x42:		compute_xor(cpustate, rn, rx, ry); break;
-					case 0x43:		compute_not(cpustate, rn, rx); break;
-					case 0x61:		compute_min(cpustate, rn, rx, ry); break;
-					case 0x62:		compute_max(cpustate, rn, rx, ry); break;
-					case 0x81:		compute_fadd(cpustate, rn, rx, ry); break;
-					case 0x82:		compute_fsub(cpustate, rn, rx, ry); break;
-					case 0x8a:		compute_fcomp(cpustate, rx, ry); break;
-					case 0x91:		compute_fabs_plus(cpustate, rn, rx, ry); break;
-					case 0xa1:		compute_fpass(cpustate, rn, rx); break;
-					case 0xa2:		compute_fneg(cpustate, rn, rx); break;
-					case 0xb0:		compute_fabs(cpustate, rn, rx); break;
-					case 0xbd:		compute_scalb(cpustate, rn, rx, ry); break;
-					case 0xc1:		compute_logb(cpustate, rn, rx); break;
-					case 0xc4:		compute_recips(cpustate, rn, rx); break;
-					case 0xc5:		compute_rsqrts(cpustate, rn, rx); break;
-					case 0xc9:		compute_fix(cpustate, rn, rx); break;
-					case 0xca:		compute_float(cpustate, rn, rx); break;
-					case 0xd9:		compute_fix_scaled(cpustate, rn, rx, ry); break;
-					case 0xda:		compute_float_scaled(cpustate, rn, rx, ry); break;
-					case 0xe1:		compute_fmin(cpustate, rn, rx, ry); break;
-					case 0xe2:		compute_fmax(cpustate, rn, rx, ry); break;
-					case 0xe3:		compute_fclip(cpustate, rn, rx, ry); break;
+					case 0x01:		compute_add(rn, rx, ry); break;
+					case 0x02:		compute_sub(rn, rx, ry); break;
+					case 0x05:		compute_add_ci(rn, rx, ry); break;
+					case 0x06:		compute_sub_ci(rn, rx, ry); break;
+					case 0x0a:		compute_comp(rx, ry); break;
+					case 0x21:		compute_pass(rn, rx); break;
+					case 0x22:		compute_neg(rn, rx); break;
+					case 0x29:		compute_inc(rn, rx); break;
+					case 0x2a:		compute_dec(rn, rx); break;
+					case 0x40:		compute_and(rn, rx, ry); break;
+					case 0x41:		compute_or(rn, rx, ry); break;
+					case 0x42:		compute_xor(rn, rx, ry); break;
+					case 0x43:		compute_not(rn, rx); break;
+					case 0x61:		compute_min(rn, rx, ry); break;
+					case 0x62:		compute_max(rn, rx, ry); break;
+					case 0x81:		compute_fadd(rn, rx, ry); break;
+					case 0x82:		compute_fsub(rn, rx, ry); break;
+					case 0x8a:		compute_fcomp(rx, ry); break;
+					case 0x91:		compute_fabs_plus(rn, rx, ry); break;
+					case 0xa1:		compute_fpass(rn, rx); break;
+					case 0xa2:		compute_fneg(rn, rx); break;
+					case 0xb0:		compute_fabs(rn, rx); break;
+					case 0xbd:		compute_scalb(rn, rx, ry); break;
+					case 0xc1:		compute_logb(rn, rx); break;
+					case 0xc4:		compute_recips(rn, rx); break;
+					case 0xc5:		compute_rsqrts(rn, rx); break;
+					case 0xc9:		compute_fix(rn, rx); break;
+					case 0xca:		compute_float(rn, rx); break;
+					case 0xd9:		compute_fix_scaled(rn, rx, ry); break;
+					case 0xda:		compute_float_scaled(rn, rx, ry); break;
+					case 0xe1:		compute_fmin(rn, rx, ry); break;
+					case 0xe2:		compute_fmax(rn, rx, ry); break;
+					case 0xe3:		compute_fclip(rn, rx, ry); break;
 
 					case 0x70: case 0x71: case 0x72: case 0x73: case 0x74: case 0x75: case 0x76: case 0x77:
 					case 0x78: case 0x79: case 0x7a: case 0x7b: case 0x7c: case 0x7d: case 0x7e: case 0x7f:
@@ -839,7 +839,7 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 						/* Fixed-point Dual Add/Subtract */
 						int rs = (opcode >> 12) & 0xf;
 						int ra = (opcode >> 8) & 0xf;
-						compute_dual_add_sub(cpustate, ra, rs, rx, ry);
+						compute_dual_add_sub(ra, rs, rx, ry);
 						break;
 					}
 
@@ -849,11 +849,11 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 						/* Floating-point Dual Add/Subtract */
 						int rs = (opcode >> 12) & 0xf;
 						int ra = (opcode >> 8) & 0xf;
-						compute_dual_fadd_fsub(cpustate, ra, rs, rx, ry);
+						compute_dual_fadd_fsub(ra, rs, rx, ry);
 						break;
 					}
 
-					default:		fatalerror("SHARC: compute: unimplemented ALU operation %02X (%08X, %08X)", op, cpustate->pc, opcode);
+					default:		fatalerror("SHARC: compute: unimplemented ALU operation %02X (%08X, %08X)", op, sharc.pc, opcode);
 				}
 				break;
 			}
@@ -864,18 +864,18 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 			{
 				switch(op)
 				{
-					case 0x14:		cpustate->mrf = 0; break;
-					case 0x16:		cpustate->mrb = 0; break;
+					case 0x14:		sharc.mrf = 0; break;
+					case 0x16:		sharc.mrb = 0; break;
 
-					case 0x30:		compute_fmul(cpustate, rn, rx, ry); break;
-					case 0x40:		compute_mul_uuin(cpustate, rn, rx, ry); break;
-					case 0x70:		compute_mul_ssin(cpustate, rn, rx, ry); break;
+					case 0x30:		compute_fmul(rn, rx, ry); break;
+					case 0x40:		compute_mul_uuin(rn, rx, ry); break;
+					case 0x70:		compute_mul_ssin(rn, rx, ry); break;
 
-					case 0xb0:		REG(rn) = compute_mrf_plus_mul_ssin(cpustate, rx, ry); break;
-					case 0xb2:		REG(rn) = compute_mrb_plus_mul_ssin(cpustate, rx, ry); break;
+					case 0xb0:		REG(rn) = compute_mrf_plus_mul_ssin(rx, ry); break;
+					case 0xb2:		REG(rn) = compute_mrb_plus_mul_ssin(rx, ry); break;
 
 					default:
-						fatalerror("SHARC: compute: multiplier operation %02X not implemented ! (%08X, %08X)", op, cpustate->pc, opcode);
+						fatalerror("SHARC: compute: multiplier operation %02X not implemented ! (%08X, %08X)", op, sharc.pc, opcode);
 						break;
 				}
 				break;
@@ -885,7 +885,7 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 			/* Shifter operations */
 			case 2:
 			{
-				cpustate->astat &= ~(SZ|SV|SS);
+				sharc.astat &= ~(SZ|SV|SS);
 
 				op >>= 2;
 				switch(op)
@@ -902,7 +902,7 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 							REG(rn) = (shift < 32) ? (REG(rx) << shift) : 0;
 							if (shift > 0)
 							{
-								cpustate->astat |= SV;
+								sharc.astat |= SV;
 							}
 						}
 						SET_FLAG_SZ(REG(rn));
@@ -925,7 +925,7 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 									  (((UINT32)REG(rx) >> (32-s)) & ((UINT32)(0xffffffff) >> (32-s)));
 							if (shift > 0)
 							{
-								cpustate->astat |= SV;
+								sharc.astat |= SV;
 							}
 						}
 						SET_FLAG_SZ(REG(rn));
@@ -941,7 +941,7 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 							REG(rn) = REG(rn) | ((shift < 32) ? (REG(rx) << shift) : 0);
 							if (shift > 0)
 							{
-								cpustate->astat |= SV;
+								sharc.astat |= SV;
 							}
 						}
 						SET_FLAG_SZ(REG(rn));
@@ -958,7 +958,7 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 						SET_FLAG_SZ(REG(rn));
 						if (bit+len > 32)
 						{
-							cpustate->astat |= SV;
+							sharc.astat |= SV;
 						}
 						break;
 					}
@@ -976,7 +976,7 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 						SET_FLAG_SZ(REG(rn));
 						if (bit+len > 32)
 						{
-							cpustate->astat |= SV;
+							sharc.astat |= SV;
 						}
 						break;
 					}
@@ -992,7 +992,7 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 						SET_FLAG_SZ(REG(rn));
 						if (bit+len > 32)
 						{
-							cpustate->astat |= SV;
+							sharc.astat |= SV;
 						}
 						break;
 					}
@@ -1007,7 +1007,7 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 						}
 						else
 						{
-							cpustate->astat |= SV;
+							sharc.astat |= SV;
 						}
 						SET_FLAG_SZ(REG(rn));
 						break;
@@ -1023,7 +1023,7 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 						}
 						else
 						{
-							cpustate->astat |= SV;
+							sharc.astat |= SV;
 						}
 						SET_FLAG_SZ(REG(rn));
 						break;
@@ -1040,13 +1040,13 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 						}
 						else
 						{
-							cpustate->astat |= SZ | SV;
+							sharc.astat |= SZ | SV;
 						}
 						break;
 					}
 
 					default:
-						fatalerror("SHARC: compute: shift operation %02X not implemented ! (%08X, %08X)", op, cpustate->pc, opcode);
+						fatalerror("SHARC: compute: shift operation %02X not implemented ! (%08X, %08X)", op, sharc.pc, opcode);
 				}
 				break;
 			}
@@ -1057,216 +1057,216 @@ static void COMPUTE(SHARC_REGS *cpustate, UINT32 opcode)
 	}
 }
 
-INLINE void PUSH_PC(SHARC_REGS *cpustate, UINT32 pc)
+INLINE void PUSH_PC(UINT32 pc)
 {
-	cpustate->pcstkp++;
-	if(cpustate->pcstkp >= 32)
+	sharc.pcstkp++;
+	if(sharc.pcstkp >= 32)
 	{
 		fatalerror("SHARC: PC Stack overflow !");
 	}
 
-	if (cpustate->pcstkp == 0)
+	if (sharc.pcstkp == 0)
 	{
-		cpustate->stky |= 0x400000;
+		sharc.stky |= 0x400000;
 	}
 	else
 	{
-		cpustate->stky &= ~0x400000;
+		sharc.stky &= ~0x400000;
 	}
 
-	cpustate->pcstk = pc;
-	cpustate->pcstack[cpustate->pcstkp] = pc;
+	sharc.pcstk = pc;
+	sharc.pcstack[sharc.pcstkp] = pc;
 }
 
-INLINE UINT32 POP_PC(SHARC_REGS *cpustate)
+INLINE UINT32 POP_PC(void)
 {
-	cpustate->pcstk = cpustate->pcstack[cpustate->pcstkp];
+	sharc.pcstk = sharc.pcstack[sharc.pcstkp];
 
-	if(cpustate->pcstkp == 0)
+	if(sharc.pcstkp == 0)
 	{
 		fatalerror("SHARC: PC Stack underflow !");
 	}
 
-	cpustate->pcstkp--;
+	sharc.pcstkp--;
 
-	if (cpustate->pcstkp == 0)
+	if (sharc.pcstkp == 0)
 	{
-		cpustate->stky |= 0x400000;
+		sharc.stky |= 0x400000;
 	}
 	else
 	{
-		cpustate->stky &= ~0x400000;
+		sharc.stky &= ~0x400000;
 	}
 
-	return cpustate->pcstk;
+	return sharc.pcstk;
 }
 
-INLINE UINT32 TOP_PC(SHARC_REGS *cpustate)
+INLINE UINT32 TOP_PC(void)
 {
-	return cpustate->pcstack[cpustate->pcstkp];
+	return sharc.pcstack[sharc.pcstkp];
 }
 
-INLINE void PUSH_LOOP(SHARC_REGS *cpustate, UINT32 pc, UINT32 count)
+INLINE void PUSH_LOOP(UINT32 pc, UINT32 count)
 {
-	cpustate->lstkp++;
-	if(cpustate->lstkp >= 6)
+	sharc.lstkp++;
+	if(sharc.lstkp >= 6)
 	{
 		fatalerror("SHARC: Loop Stack overflow !");
 	}
 
-	if (cpustate->lstkp == 0)
+	if (sharc.lstkp == 0)
 	{
-		cpustate->stky |= 0x4000000;
+		sharc.stky |= 0x4000000;
 	}
 	else
 	{
-		cpustate->stky &= ~0x4000000;
+		sharc.stky &= ~0x4000000;
 	}
 
-	cpustate->lcstack[cpustate->lstkp] = count;
-	cpustate->lastack[cpustate->lstkp] = pc;
-	cpustate->curlcntr = count;
-	cpustate->laddr = pc;
+	sharc.lcstack[sharc.lstkp] = count;
+	sharc.lastack[sharc.lstkp] = pc;
+	sharc.curlcntr = count;
+	sharc.laddr = pc;
 }
 
-INLINE void POP_LOOP(SHARC_REGS *cpustate)
+INLINE void POP_LOOP(void)
 {
-	if(cpustate->lstkp == 0)
+	if(sharc.lstkp == 0)
 	{
 		fatalerror("SHARC: Loop Stack underflow !");
 	}
 
-	cpustate->lstkp--;
+	sharc.lstkp--;
 
-	if (cpustate->lstkp == 0)
+	if (sharc.lstkp == 0)
 	{
-		cpustate->stky |= 0x4000000;
+		sharc.stky |= 0x4000000;
 	}
 	else
 	{
-		cpustate->stky &= ~0x4000000;
+		sharc.stky &= ~0x4000000;
 	}
 
-	cpustate->curlcntr = cpustate->lcstack[cpustate->lstkp];
-	cpustate->laddr = cpustate->lastack[cpustate->lstkp];
+	sharc.curlcntr = sharc.lcstack[sharc.lstkp];
+	sharc.laddr = sharc.lastack[sharc.lstkp];
 }
 
-INLINE void PUSH_STATUS_STACK(SHARC_REGS *cpustate)
+INLINE void PUSH_STATUS_STACK(void)
 {
-	cpustate->status_stkp++;
-	if (cpustate->status_stkp >= 5)
+	sharc.status_stkp++;
+	if (sharc.status_stkp >= 5)
 	{
 		fatalerror("SHARC: Status stack overflow !");
 	}
 
-	if (cpustate->status_stkp == 0)
+	if (sharc.status_stkp == 0)
 	{
-		cpustate->stky |= 0x1000000;
+		sharc.stky |= 0x1000000;
 	}
 	else
 	{
-		cpustate->stky &= ~0x1000000;
+		sharc.stky &= ~0x1000000;
 	}
 
-	cpustate->status_stack[cpustate->status_stkp].mode1 = GET_UREG(cpustate, REG_MODE1);
-	cpustate->status_stack[cpustate->status_stkp].astat = GET_UREG(cpustate, REG_ASTAT);
+	sharc.status_stack[sharc.status_stkp].mode1 = GET_UREG(REG_MODE1);
+	sharc.status_stack[sharc.status_stkp].astat = GET_UREG(REG_ASTAT);
 }
 
-INLINE void POP_STATUS_STACK(SHARC_REGS *cpustate)
+INLINE void POP_STATUS_STACK(void)
 {
-	SET_UREG(cpustate, REG_MODE1, cpustate->status_stack[cpustate->status_stkp].mode1);
-	SET_UREG(cpustate, REG_ASTAT, cpustate->status_stack[cpustate->status_stkp].astat);
+	SET_UREG(REG_MODE1, sharc.status_stack[sharc.status_stkp].mode1);
+	SET_UREG(REG_ASTAT, sharc.status_stack[sharc.status_stkp].astat);
 
-	cpustate->status_stkp--;
-	if (cpustate->status_stkp < 0)
+	sharc.status_stkp--;
+	if (sharc.status_stkp < 0)
 	{
 		fatalerror("SHARC: Status stack underflow !");
 	}
 
-	if (cpustate->status_stkp == 0)
+	if (sharc.status_stkp == 0)
 	{
-		cpustate->stky |= 0x1000000;
+		sharc.stky |= 0x1000000;
 	}
 	else
 	{
-		cpustate->stky &= ~0x1000000;
+		sharc.stky &= ~0x1000000;
 	}
 }
 
-INLINE int IF_CONDITION_CODE(SHARC_REGS *cpustate, int cond)
+INLINE int IF_CONDITION_CODE(int cond)
 {
 	switch(cond)
 	{
-		case 0x00:	return cpustate->astat & AZ;		/* EQ */
-		case 0x01:	return !(cpustate->astat & AZ) && (cpustate->astat & AN);	/* LT */
-		case 0x02:	return (cpustate->astat & AZ) || (cpustate->astat & AN);	/* LE */
-		case 0x03:	return (cpustate->astat & AC);		/* AC */
-		case 0x04:	return (cpustate->astat & AV);		/* AV */
-		case 0x05:	return (cpustate->astat & MV);		/* MV */
-		case 0x06:	return (cpustate->astat & MN);		/* MS */
-		case 0x07:	return (cpustate->astat & SV);		/* SV */
-		case 0x08:	return (cpustate->astat & SZ);		/* SZ */
-		case 0x09:	return (cpustate->flag[0] != 0);	/* FLAG0 */
-		case 0x0a:	return (cpustate->flag[1] != 0);	/* FLAG1 */
-		case 0x0b:	return (cpustate->flag[2] != 0);	/* FLAG2 */
-		case 0x0c:	return (cpustate->flag[3] != 0);	/* FLAG3 */
-		case 0x0d:	return (cpustate->astat & BTF);		/* TF */
+		case 0x00:	return sharc.astat & AZ;		/* EQ */
+		case 0x01:	return !(sharc.astat & AZ) && (sharc.astat & AN);	/* LT */
+		case 0x02:	return (sharc.astat & AZ) || (sharc.astat & AN);	/* LE */
+		case 0x03:	return (sharc.astat & AC);		/* AC */
+		case 0x04:	return (sharc.astat & AV);		/* AV */
+		case 0x05:	return (sharc.astat & MV);		/* MV */
+		case 0x06:	return (sharc.astat & MN);		/* MS */
+		case 0x07:	return (sharc.astat & SV);		/* SV */
+		case 0x08:	return (sharc.astat & SZ);		/* SZ */
+		case 0x09:	return (sharc.flag[0] != 0);	/* FLAG0 */
+		case 0x0a:	return (sharc.flag[1] != 0);	/* FLAG1 */
+		case 0x0b:	return (sharc.flag[2] != 0);	/* FLAG2 */
+		case 0x0c:	return (sharc.flag[3] != 0);	/* FLAG3 */
+		case 0x0d:	return (sharc.astat & BTF);		/* TF */
 		case 0x0e:	return 0;						/* BM */
-		case 0x0f:	return (cpustate->curlcntr!=1);		/* NOT LCE */
-		case 0x10:	return !(cpustate->astat & AZ);		/* NOT EQUAL */
-		case 0x11:	return (cpustate->astat & AZ) || !(cpustate->astat & AN);	/* GE */
-		case 0x12:	return !(cpustate->astat & AZ) && !(cpustate->astat & AN);	/* GT */
-		case 0x13:	return !(cpustate->astat & AC);		/* NOT AC */
-		case 0x14:	return !(cpustate->astat & AV);		/* NOT AV */
-		case 0x15:	return !(cpustate->astat & MV);		/* NOT MV */
-		case 0x16:	return !(cpustate->astat & MN);		/* NOT MS */
-		case 0x17:	return !(cpustate->astat & SV);		/* NOT SV */
-		case 0x18:	return !(cpustate->astat & SZ);		/* NOT SZ */
-		case 0x19:	return (cpustate->flag[0] == 0);	/* NOT FLAG0 */
-		case 0x1a:	return (cpustate->flag[1] == 0);	/* NOT FLAG1 */
-		case 0x1b:	return (cpustate->flag[2] == 0);	/* NOT FLAG2 */
-		case 0x1c:	return (cpustate->flag[3] == 0);	/* NOT FLAG3 */
-		case 0x1d:	return !(cpustate->astat & BTF);	/* NOT TF */
+		case 0x0f:	return (sharc.curlcntr!=1);		/* NOT LCE */
+		case 0x10:	return !(sharc.astat & AZ);		/* NOT EQUAL */
+		case 0x11:	return (sharc.astat & AZ) || !(sharc.astat & AN);	/* GE */
+		case 0x12:	return !(sharc.astat & AZ) && !(sharc.astat & AN);	/* GT */
+		case 0x13:	return !(sharc.astat & AC);		/* NOT AC */
+		case 0x14:	return !(sharc.astat & AV);		/* NOT AV */
+		case 0x15:	return !(sharc.astat & MV);		/* NOT MV */
+		case 0x16:	return !(sharc.astat & MN);		/* NOT MS */
+		case 0x17:	return !(sharc.astat & SV);		/* NOT SV */
+		case 0x18:	return !(sharc.astat & SZ);		/* NOT SZ */
+		case 0x19:	return (sharc.flag[0] == 0);	/* NOT FLAG0 */
+		case 0x1a:	return (sharc.flag[1] == 0);	/* NOT FLAG1 */
+		case 0x1b:	return (sharc.flag[2] == 0);	/* NOT FLAG2 */
+		case 0x1c:	return (sharc.flag[3] == 0);	/* NOT FLAG3 */
+		case 0x1d:	return !(sharc.astat & BTF);	/* NOT TF */
 		case 0x1e:	return 1;						/* NOT BM */
 		case 0x1f:	return 1;						/* TRUE */
 	}
 	return 1;
 }
 
-INLINE int DO_CONDITION_CODE(SHARC_REGS *cpustate, int cond)
+INLINE int DO_CONDITION_CODE(int cond)
 {
 	switch(cond)
 	{
-		case 0x00:	return cpustate->astat & AZ;		/* EQ */
-		case 0x01:	return !(cpustate->astat & AZ) && (cpustate->astat & AN);	/* LT */
-		case 0x02:	return (cpustate->astat & AZ) || (cpustate->astat & AN);	/* LE */
-		case 0x03:	return (cpustate->astat & AC);		/* AC */
-		case 0x04:	return (cpustate->astat & AV);		/* AV */
-		case 0x05:	return (cpustate->astat & MV);		/* MV */
-		case 0x06:	return (cpustate->astat & MN);		/* MS */
-		case 0x07:	return (cpustate->astat & SV);		/* SV */
-		case 0x08:	return (cpustate->astat & SZ);		/* SZ */
-		case 0x09:	return (cpustate->flag[0] != 0);	/* FLAG0 */
-		case 0x0a:	return (cpustate->flag[1] != 0);	/* FLAG1 */
-		case 0x0b:	return (cpustate->flag[2] != 0);	/* FLAG2 */
-		case 0x0c:	return (cpustate->flag[3] != 0);	/* FLAG3 */
-		case 0x0d:	return (cpustate->astat & BTF);		/* TF */
+		case 0x00:	return sharc.astat & AZ;		/* EQ */
+		case 0x01:	return !(sharc.astat & AZ) && (sharc.astat & AN);	/* LT */
+		case 0x02:	return (sharc.astat & AZ) || (sharc.astat & AN);	/* LE */
+		case 0x03:	return (sharc.astat & AC);		/* AC */
+		case 0x04:	return (sharc.astat & AV);		/* AV */
+		case 0x05:	return (sharc.astat & MV);		/* MV */
+		case 0x06:	return (sharc.astat & MN);		/* MS */
+		case 0x07:	return (sharc.astat & SV);		/* SV */
+		case 0x08:	return (sharc.astat & SZ);		/* SZ */
+		case 0x09:	return (sharc.flag[0] != 0);	/* FLAG0 */
+		case 0x0a:	return (sharc.flag[1] != 0);	/* FLAG1 */
+		case 0x0b:	return (sharc.flag[2] != 0);	/* FLAG2 */
+		case 0x0c:	return (sharc.flag[3] != 0);	/* FLAG3 */
+		case 0x0d:	return (sharc.astat & BTF);		/* TF */
 		case 0x0e:	return 0;						/* BM */
-		case 0x0f:	return (cpustate->curlcntr==1);		/* LCE */
-		case 0x10:	return !(cpustate->astat & AZ);		/* NOT EQUAL */
-		case 0x11:	return (cpustate->astat & AZ) || !(cpustate->astat & AN);	/* GE */
-		case 0x12:	return !(cpustate->astat & AZ) && !(cpustate->astat & AN);	/* GT */
-		case 0x13:	return !(cpustate->astat & AC);		/* NOT AC */
-		case 0x14:	return !(cpustate->astat & AV);		/* NOT AV */
-		case 0x15:	return !(cpustate->astat & MV);		/* NOT MV */
-		case 0x16:	return !(cpustate->astat & MN);		/* NOT MS */
-		case 0x17:	return !(cpustate->astat & SV);		/* NOT SV */
-		case 0x18:	return !(cpustate->astat & SZ);		/* NOT SZ */
-		case 0x19:	return (cpustate->flag[0] == 0);	/* NOT FLAG0 */
-		case 0x1a:	return (cpustate->flag[1] == 0);	/* NOT FLAG1 */
-		case 0x1b:	return (cpustate->flag[2] == 0);	/* NOT FLAG2 */
-		case 0x1c:	return (cpustate->flag[3] == 0);	/* NOT FLAG3 */
-		case 0x1d:	return !(cpustate->astat & BTF);	/* NOT TF */
+		case 0x0f:	return (sharc.curlcntr==1);		/* LCE */
+		case 0x10:	return !(sharc.astat & AZ);		/* NOT EQUAL */
+		case 0x11:	return (sharc.astat & AZ) || !(sharc.astat & AN);	/* GE */
+		case 0x12:	return !(sharc.astat & AZ) && !(sharc.astat & AN);	/* GT */
+		case 0x13:	return !(sharc.astat & AC);		/* NOT AC */
+		case 0x14:	return !(sharc.astat & AV);		/* NOT AV */
+		case 0x15:	return !(sharc.astat & MV);		/* NOT MV */
+		case 0x16:	return !(sharc.astat & MN);		/* NOT MS */
+		case 0x17:	return !(sharc.astat & SV);		/* NOT SV */
+		case 0x18:	return !(sharc.astat & SZ);		/* NOT SZ */
+		case 0x19:	return (sharc.flag[0] == 0);	/* NOT FLAG0 */
+		case 0x1a:	return (sharc.flag[1] == 0);	/* NOT FLAG1 */
+		case 0x1b:	return (sharc.flag[2] == 0);	/* NOT FLAG2 */
+		case 0x1c:	return (sharc.flag[3] == 0);	/* NOT FLAG3 */
+		case 0x1d:	return !(sharc.astat & BTF);	/* NOT TF */
 		case 0x1e:	return 1;						/* NOT BM */
 		case 0x1f:	return 0;						/* FALSE (FOREVER) */
 	}
@@ -1277,17 +1277,17 @@ INLINE int DO_CONDITION_CODE(SHARC_REGS *cpustate, int cond)
 /* | 001xxxxxx | */
 
 /* compute / dreg <-> DM / dreg <-> PM */
-static void sharcop_compute_dreg_dm_dreg_pm(SHARC_REGS *cpustate)
+static void sharcop_compute_dreg_dm_dreg_pm(void)
 {
-	int pm_dreg = (cpustate->opcode >> 23) & 0xf;
-	int pmm = (cpustate->opcode >> 27) & 0x7;
-	int pmi = (cpustate->opcode >> 30) & 0x7;
-	int dm_dreg = (cpustate->opcode >> 33) & 0xf;
-	int dmm = (cpustate->opcode >> 38) & 0x7;
-	int dmi = (cpustate->opcode >> 41) & 0x7;
-	int pmd = (cpustate->opcode >> 37) & 0x1;
-	int dmd = (cpustate->opcode >> 44) & 0x1;
-	int compute = cpustate->opcode & 0x7fffff;
+	int pm_dreg = (sharc.opcode >> 23) & 0xf;
+	int pmm = (sharc.opcode >> 27) & 0x7;
+	int pmi = (sharc.opcode >> 30) & 0x7;
+	int dm_dreg = (sharc.opcode >> 33) & 0xf;
+	int dmm = (sharc.opcode >> 38) & 0x7;
+	int dmi = (sharc.opcode >> 41) & 0x7;
+	int pmd = (sharc.opcode >> 37) & 0x1;
+	int dmd = (sharc.opcode >> 44) & 0x1;
+	int compute = sharc.opcode & 0x7fffff;
 
 	/* due to parallelity issues, source DREGs must be saved */
 	/* because the compute operation may change them */
@@ -1296,31 +1296,31 @@ static void sharcop_compute_dreg_dm_dreg_pm(SHARC_REGS *cpustate)
 
 	if (compute)
 	{
-		COMPUTE(cpustate, compute);
+		COMPUTE(compute);
 	}
 
 	if (pmd)		// dreg -> PM
 	{
-		pm_write32(cpustate, PM_REG_I(pmi), parallel_pm_dreg);
+		pm_write32(PM_REG_I(pmi), parallel_pm_dreg);
 		PM_REG_I(pmi) += PM_REG_M(pmm);
 		UPDATE_CIRCULAR_BUFFER_PM(pmi);
 	}
 	else			// PM -> dreg
 	{
-		REG(pm_dreg) = pm_read32(cpustate, PM_REG_I(pmi));
+		REG(pm_dreg) = pm_read32(PM_REG_I(pmi));
 		PM_REG_I(pmi) += PM_REG_M(pmm);
 		UPDATE_CIRCULAR_BUFFER_PM(pmi);
 	}
 
 	if (dmd)		// dreg -> DM
 	{
-		dm_write32(cpustate, DM_REG_I(dmi), parallel_dm_dreg);
+		dm_write32(DM_REG_I(dmi), parallel_dm_dreg);
 		DM_REG_I(dmi) += DM_REG_M(dmm);
 		UPDATE_CIRCULAR_BUFFER_DM(dmi);
 	}
 	else			// DM -> dreg
 	{
-		REG(dm_dreg) = dm_read32(cpustate, DM_REG_I(dmi));
+		REG(dm_dreg) = dm_read32(DM_REG_I(dmi));
 		DM_REG_I(dmi) += DM_REG_M(dmm);
 		UPDATE_CIRCULAR_BUFFER_DM(dmi);
 	}
@@ -1330,14 +1330,14 @@ static void sharcop_compute_dreg_dm_dreg_pm(SHARC_REGS *cpustate)
 /* | 00000001x | */
 
 /* compute */
-static void sharcop_compute(SHARC_REGS *cpustate)
+static void sharcop_compute(void)
 {
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int compute = cpustate->opcode & 0x7fffff;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int compute = sharc.opcode & 0x7fffff;
 
-	if (IF_CONDITION_CODE(cpustate, cond) && compute != 0)
+	if (IF_CONDITION_CODE(cond) && compute != 0)
 	{
-		COMPUTE(cpustate, compute);
+		COMPUTE(compute);
 	}
 }
 
@@ -1345,25 +1345,25 @@ static void sharcop_compute(SHARC_REGS *cpustate)
 /* | 010xxxxxx | */
 
 /* compute / ureg <-> DM|PM, pre-modify */
-static void sharcop_compute_ureg_dmpm_premod(SHARC_REGS *cpustate)
+static void sharcop_compute_ureg_dmpm_premod(void)
 {
-	int i = (cpustate->opcode >> 41) & 0x7;
-	int m = (cpustate->opcode >> 38) & 0x7;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int g = (cpustate->opcode >> 32) & 0x1;
-	int d = (cpustate->opcode >> 31) & 0x1;
-	int ureg = (cpustate->opcode >> 23) & 0xff;
-	int compute = cpustate->opcode & 0x7fffff;
+	int i = (sharc.opcode >> 41) & 0x7;
+	int m = (sharc.opcode >> 38) & 0x7;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int g = (sharc.opcode >> 32) & 0x1;
+	int d = (sharc.opcode >> 31) & 0x1;
+	int ureg = (sharc.opcode >> 23) & 0xff;
+	int compute = sharc.opcode & 0x7fffff;
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		/* due to parallelity issues, source UREG must be saved */
 		/* because the compute operation may change it */
-		UINT32 parallel_ureg = GET_UREG(cpustate, ureg);
+		UINT32 parallel_ureg = GET_UREG(ureg);
 
 		if (compute)
 		{
-			COMPUTE(cpustate, compute);
+			COMPUTE(compute);
 		}
 
 		if (g)		/* PM */
@@ -1372,22 +1372,22 @@ static void sharcop_compute_ureg_dmpm_premod(SHARC_REGS *cpustate)
 			{
 				if (ureg == 0xdb)		/* PX register access is always 48-bit */
 				{
-					pm_write48(cpustate, PM_REG_I(i)+PM_REG_M(m), cpustate->px);
+					pm_write48(PM_REG_I(i)+PM_REG_M(m), sharc.px);
 				}
 				else
 				{
-					pm_write32(cpustate, PM_REG_I(i)+PM_REG_M(m), parallel_ureg);
+					pm_write32(PM_REG_I(i)+PM_REG_M(m), parallel_ureg);
 				}
 			}
 			else		/* PM <- ureg */
 			{
 				if (ureg == 0xdb)		/* PX register access is always 48-bit */
 				{
-					cpustate->px = pm_read48(cpustate, PM_REG_I(i)+PM_REG_M(m));
+					sharc.px = pm_read48(PM_REG_I(i)+PM_REG_M(m));
 				}
 				else
 				{
-					SET_UREG(cpustate, ureg, pm_read32(cpustate, PM_REG_I(i)+PM_REG_M(m)));
+					SET_UREG(ureg, pm_read32(PM_REG_I(i)+PM_REG_M(m)));
 				}
 			}
 		}
@@ -1395,36 +1395,36 @@ static void sharcop_compute_ureg_dmpm_premod(SHARC_REGS *cpustate)
 		{
 			if (d)		/* ureg -> DM */
 			{
-				dm_write32(cpustate, DM_REG_I(i)+DM_REG_M(m), parallel_ureg);
+				dm_write32(DM_REG_I(i)+DM_REG_M(m), parallel_ureg);
 			}
 			else		/* DM <- ureg */
 			{
-				SET_UREG(cpustate, ureg, dm_read32(cpustate, DM_REG_I(i)+DM_REG_M(m)));
+				SET_UREG(ureg, dm_read32(DM_REG_I(i)+DM_REG_M(m)));
 			}
 		}
 	}
 }
 
 /* compute / ureg <-> DM|PM, post-modify */
-static void sharcop_compute_ureg_dmpm_postmod(SHARC_REGS *cpustate)
+static void sharcop_compute_ureg_dmpm_postmod(void)
 {
-	int i = (cpustate->opcode >> 41) & 0x7;
-	int m = (cpustate->opcode >> 38) & 0x7;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int g = (cpustate->opcode >> 32) & 0x1;
-	int d = (cpustate->opcode >> 31) & 0x1;
-	int ureg = (cpustate->opcode >> 23) & 0xff;
-	int compute = cpustate->opcode & 0x7fffff;
+	int i = (sharc.opcode >> 41) & 0x7;
+	int m = (sharc.opcode >> 38) & 0x7;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int g = (sharc.opcode >> 32) & 0x1;
+	int d = (sharc.opcode >> 31) & 0x1;
+	int ureg = (sharc.opcode >> 23) & 0xff;
+	int compute = sharc.opcode & 0x7fffff;
 
-	if(IF_CONDITION_CODE(cpustate, cond))
+	if(IF_CONDITION_CODE(cond))
 	{
 		/* due to parallelity issues, source UREG must be saved */
 		/* because the compute operation may change it */
-		UINT32 parallel_ureg = GET_UREG(cpustate, ureg);
+		UINT32 parallel_ureg = GET_UREG(ureg);
 
 		if (compute)
 		{
-			COMPUTE(cpustate, compute);
+			COMPUTE(compute);
 		}
 
 		if (g)		/* PM */
@@ -1433,11 +1433,11 @@ static void sharcop_compute_ureg_dmpm_postmod(SHARC_REGS *cpustate)
 			{
 				if (ureg == 0xdb)		/* PX register access is always 48-bit */
 				{
-					pm_write48(cpustate, PM_REG_I(i), cpustate->px);
+					pm_write48(PM_REG_I(i), sharc.px);
 				}
 				else
 				{
-					pm_write32(cpustate, PM_REG_I(i), parallel_ureg);
+					pm_write32(PM_REG_I(i), parallel_ureg);
 				}
 				PM_REG_I(i) += PM_REG_M(m);
 				UPDATE_CIRCULAR_BUFFER_PM(i);
@@ -1446,11 +1446,11 @@ static void sharcop_compute_ureg_dmpm_postmod(SHARC_REGS *cpustate)
 			{
 				if (ureg == 0xdb)		/* PX register access is always 48-bit */
 				{
-					cpustate->px = pm_read48(cpustate, PM_REG_I(i));
+					sharc.px = pm_read48(PM_REG_I(i));
 				}
 				else
 				{
-					SET_UREG(cpustate, ureg, pm_read32(cpustate, PM_REG_I(i)));
+					SET_UREG(ureg, pm_read32(PM_REG_I(i)));
 				}
 				PM_REG_I(i) += PM_REG_M(m);
 				UPDATE_CIRCULAR_BUFFER_PM(i);
@@ -1460,13 +1460,13 @@ static void sharcop_compute_ureg_dmpm_postmod(SHARC_REGS *cpustate)
 		{
 			if (d)		/* ureg -> DM */
 			{
-				dm_write32(cpustate, DM_REG_I(i), parallel_ureg);
+				dm_write32(DM_REG_I(i), parallel_ureg);
 				DM_REG_I(i) += DM_REG_M(m);
 				UPDATE_CIRCULAR_BUFFER_DM(i);
 			}
 			else		/* DM <- ureg */
 			{
-				SET_UREG(cpustate, ureg, dm_read32(cpustate, DM_REG_I(i)));
+				SET_UREG(ureg, dm_read32(DM_REG_I(i)));
 				DM_REG_I(i) += DM_REG_M(m);
 				UPDATE_CIRCULAR_BUFFER_DM(i);
 			}
@@ -1478,129 +1478,129 @@ static void sharcop_compute_ureg_dmpm_postmod(SHARC_REGS *cpustate)
 /* | 0110xxxxx | */
 
 /* compute / dreg <- DM, immediate modify */
-static void sharcop_compute_dm_to_dreg_immmod(SHARC_REGS *cpustate)
+static void sharcop_compute_dm_to_dreg_immmod(void)
 {
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int u = (cpustate->opcode >> 38) & 0x1;
-	int dreg = (cpustate->opcode >> 23) & 0xf;
-	int i = (cpustate->opcode >> 41) & 0x7;
-	int mod = SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f);
-	int compute = cpustate->opcode & 0x7fffff;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int u = (sharc.opcode >> 38) & 0x1;
+	int dreg = (sharc.opcode >> 23) & 0xf;
+	int i = (sharc.opcode >> 41) & 0x7;
+	int mod = SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f);
+	int compute = sharc.opcode & 0x7fffff;
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		if (compute != 0)
 		{
-			COMPUTE(cpustate, compute);
+			COMPUTE(compute);
 		}
 
 		if (u)		/* post-modify with update */
 		{
-			REG(dreg) = dm_read32(cpustate, DM_REG_I(i));
+			REG(dreg) = dm_read32(DM_REG_I(i));
 			DM_REG_I(i) += mod;
 			UPDATE_CIRCULAR_BUFFER_DM(i);
 		}
 		else		/* pre-modify, no update */
 		{
-			REG(dreg) = dm_read32(cpustate, DM_REG_I(i) + mod);
+			REG(dreg) = dm_read32(DM_REG_I(i) + mod);
 		}
 	}
 }
 
 /* compute / dreg -> DM, immediate modify */
-static void sharcop_compute_dreg_to_dm_immmod(SHARC_REGS *cpustate)
+static void sharcop_compute_dreg_to_dm_immmod(void)
 {
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int u = (cpustate->opcode >> 38) & 0x1;
-	int dreg = (cpustate->opcode >> 23) & 0xf;
-	int i = (cpustate->opcode >> 41) & 0x7;
-	int mod = SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f);
-	int compute = cpustate->opcode & 0x7fffff;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int u = (sharc.opcode >> 38) & 0x1;
+	int dreg = (sharc.opcode >> 23) & 0xf;
+	int i = (sharc.opcode >> 41) & 0x7;
+	int mod = SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f);
+	int compute = sharc.opcode & 0x7fffff;
 
 	/* due to parallelity issues, source REG must be saved */
 	/* because the shift operation may change it */
 	UINT32 parallel_dreg = REG(dreg);
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		if (compute != 0)
 		{
-			COMPUTE(cpustate, compute);
+			COMPUTE(compute);
 		}
 
 		if (u)		/* post-modify with update */
 		{
-			dm_write32(cpustate, DM_REG_I(i), parallel_dreg);
+			dm_write32(DM_REG_I(i), parallel_dreg);
 			DM_REG_I(i) += mod;
 			UPDATE_CIRCULAR_BUFFER_DM(i);
 		}
 		else		/* pre-modify, no update */
 		{
-			dm_write32(cpustate, DM_REG_I(i) + mod, parallel_dreg);
+			dm_write32(DM_REG_I(i) + mod, parallel_dreg);
 		}
 	}
 }
 
 /* compute / dreg <- PM, immediate modify */
-static void sharcop_compute_pm_to_dreg_immmod(SHARC_REGS *cpustate)
+static void sharcop_compute_pm_to_dreg_immmod(void)
 {
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int u = (cpustate->opcode >> 38) & 0x1;
-	int dreg = (cpustate->opcode >> 23) & 0xf;
-	int i = (cpustate->opcode >> 41) & 0x7;
-	int mod = SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f);
-	int compute = cpustate->opcode & 0x7fffff;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int u = (sharc.opcode >> 38) & 0x1;
+	int dreg = (sharc.opcode >> 23) & 0xf;
+	int i = (sharc.opcode >> 41) & 0x7;
+	int mod = SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f);
+	int compute = sharc.opcode & 0x7fffff;
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		if (compute != 0)
 		{
-			COMPUTE(cpustate, compute);
+			COMPUTE(compute);
 		}
 
 		if (u)		/* post-modify with update */
 		{
-			REG(dreg) = pm_read32(cpustate, PM_REG_I(i));
+			REG(dreg) = pm_read32(PM_REG_I(i));
 			PM_REG_I(i) += mod;
 			UPDATE_CIRCULAR_BUFFER_PM(i);
 		}
 		else		/* pre-modify, no update */
 		{
-			REG(dreg) = pm_read32(cpustate, PM_REG_I(i) + mod);
+			REG(dreg) = pm_read32(PM_REG_I(i) + mod);
 		}
 	}
 }
 
 /* compute / dreg -> PM, immediate modify */
-static void sharcop_compute_dreg_to_pm_immmod(SHARC_REGS *cpustate)
+static void sharcop_compute_dreg_to_pm_immmod(void)
 {
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int u = (cpustate->opcode >> 38) & 0x1;
-	int dreg = (cpustate->opcode >> 23) & 0xf;
-	int i = (cpustate->opcode >> 41) & 0x7;
-	int mod = SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f);
-	int compute = cpustate->opcode & 0x7fffff;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int u = (sharc.opcode >> 38) & 0x1;
+	int dreg = (sharc.opcode >> 23) & 0xf;
+	int i = (sharc.opcode >> 41) & 0x7;
+	int mod = SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f);
+	int compute = sharc.opcode & 0x7fffff;
 
 	/* due to parallelity issues, source REG must be saved */
 	/* because the compute operation may change it */
 	UINT32 parallel_dreg = REG(dreg);
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		if (compute != 0)
 		{
-			COMPUTE(cpustate, compute);
+			COMPUTE(compute);
 		}
 
 		if (u)		/* post-modify with update */
 		{
-			pm_write32(cpustate, PM_REG_I(i), parallel_dreg);
+			pm_write32(PM_REG_I(i), parallel_dreg);
 			PM_REG_I(i) += mod;
 			UPDATE_CIRCULAR_BUFFER_PM(i);
 		}
 		else		/* pre-modify, no update */
 		{
-			pm_write32(cpustate, PM_REG_I(i) + mod, parallel_dreg);
+			pm_write32(PM_REG_I(i) + mod, parallel_dreg);
 		}
 	}
 }
@@ -1609,25 +1609,25 @@ static void sharcop_compute_dreg_to_pm_immmod(SHARC_REGS *cpustate)
 /* | 0111xxxxx | */
 
 /* compute / ureg <-> ureg */
-static void sharcop_compute_ureg_to_ureg(SHARC_REGS *cpustate)
+static void sharcop_compute_ureg_to_ureg(void)
 {
-	int src_ureg = (cpustate->opcode >> 36) & 0xff;
-	int dst_ureg = (cpustate->opcode >> 23) & 0xff;
-	int cond = (cpustate->opcode >> 31) & 0x1f;
-	int compute = cpustate->opcode & 0x7fffff;
+	int src_ureg = (sharc.opcode >> 36) & 0xff;
+	int dst_ureg = (sharc.opcode >> 23) & 0xff;
+	int cond = (sharc.opcode >> 31) & 0x1f;
+	int compute = sharc.opcode & 0x7fffff;
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		/* due to parallelity issues, source UREG must be saved */
 		/* because the compute operation may change it */
-		UINT32 parallel_ureg = GET_UREG(cpustate, src_ureg);
+		UINT32 parallel_ureg = GET_UREG(src_ureg);
 
 		if (compute != 0)
 		{
-			COMPUTE(cpustate, compute);
+			COMPUTE(compute);
 		}
 
-		SET_UREG(cpustate, dst_ureg, parallel_ureg);
+		SET_UREG(dst_ureg, parallel_ureg);
 	}
 }
 
@@ -1635,38 +1635,38 @@ static void sharcop_compute_ureg_to_ureg(SHARC_REGS *cpustate)
 /* | 1000xxxxx | */
 
 /* immediate shift / dreg <-> DM|PM */
-static void sharcop_imm_shift_dreg_dmpm(SHARC_REGS *cpustate)
+static void sharcop_imm_shift_dreg_dmpm(void)
 {
-	int i = (cpustate->opcode >> 41) & 0x7;
-	int m = (cpustate->opcode >> 38) & 0x7;
-	int g = (cpustate->opcode >> 32) & 0x1;
-	int d = (cpustate->opcode >> 31) & 0x1;
-	int dreg = (cpustate->opcode >> 23) & 0xf;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int data = ((cpustate->opcode >> 8) & 0xff) | ((cpustate->opcode >> 19) & 0xf00);
-	int shiftop = (cpustate->opcode >> 16) & 0x3f;
-	int rn = (cpustate->opcode >> 4) & 0xf;
-	int rx = (cpustate->opcode & 0xf);
+	int i = (sharc.opcode >> 41) & 0x7;
+	int m = (sharc.opcode >> 38) & 0x7;
+	int g = (sharc.opcode >> 32) & 0x1;
+	int d = (sharc.opcode >> 31) & 0x1;
+	int dreg = (sharc.opcode >> 23) & 0xf;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int data = ((sharc.opcode >> 8) & 0xff) | ((sharc.opcode >> 19) & 0xf00);
+	int shiftop = (sharc.opcode >> 16) & 0x3f;
+	int rn = (sharc.opcode >> 4) & 0xf;
+	int rx = (sharc.opcode & 0xf);
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		/* due to parallelity issues, source REG must be saved */
 		/* because the shift operation may change it */
 		UINT32 parallel_dreg = REG(dreg);
 
-		SHIFT_OPERATION_IMM(cpustate, shiftop, data, rn, rx);
+		SHIFT_OPERATION_IMM(shiftop, data, rn, rx);
 
 		if (g)		/* PM */
 		{
 			if (d)		/* dreg -> PM */
 			{
-				pm_write32(cpustate, PM_REG_I(i), parallel_dreg);
+				pm_write32(PM_REG_I(i), parallel_dreg);
 				PM_REG_I(i) += PM_REG_M(m);
 				UPDATE_CIRCULAR_BUFFER_PM(i);
 			}
 			else		/* PM <- dreg */
 			{
-				REG(dreg) = pm_read32(cpustate, PM_REG_I(i));
+				REG(dreg) = pm_read32(PM_REG_I(i));
 				PM_REG_I(i) += PM_REG_M(m);
 				UPDATE_CIRCULAR_BUFFER_PM(i);
 			}
@@ -1675,13 +1675,13 @@ static void sharcop_imm_shift_dreg_dmpm(SHARC_REGS *cpustate)
 		{
 			if (d)		/* dreg -> DM */
 			{
-				dm_write32(cpustate, DM_REG_I(i), parallel_dreg);
+				dm_write32(DM_REG_I(i), parallel_dreg);
 				DM_REG_I(i) += DM_REG_M(m);
 				UPDATE_CIRCULAR_BUFFER_DM(i);
 			}
 			else	/* DM <- dreg */
 			{
-				REG(dreg) = dm_read32(cpustate, DM_REG_I(i));
+				REG(dreg) = dm_read32(DM_REG_I(i));
 				DM_REG_I(i) += DM_REG_M(m);
 				UPDATE_CIRCULAR_BUFFER_DM(i);
 			}
@@ -1693,17 +1693,17 @@ static void sharcop_imm_shift_dreg_dmpm(SHARC_REGS *cpustate)
 /* | 00000010x | */
 
 /* immediate shift */
-static void sharcop_imm_shift(SHARC_REGS *cpustate)
+static void sharcop_imm_shift(void)
 {
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int data = ((cpustate->opcode >> 8) & 0xff) | ((cpustate->opcode >> 19) & 0xf00);
-	int shiftop = (cpustate->opcode >> 16) & 0x3f;
-	int rn = (cpustate->opcode >> 4) & 0xf;
-	int rx = (cpustate->opcode & 0xf);
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int data = ((sharc.opcode >> 8) & 0xff) | ((sharc.opcode >> 19) & 0xf00);
+	int shiftop = (sharc.opcode >> 16) & 0x3f;
+	int rn = (sharc.opcode >> 4) & 0xf;
+	int rx = (sharc.opcode & 0xf);
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
-		SHIFT_OPERATION_IMM(cpustate, shiftop, data, rn, rx);
+		SHIFT_OPERATION_IMM(shiftop, data, rn, rx);
 	}
 }
 
@@ -1711,19 +1711,19 @@ static void sharcop_imm_shift(SHARC_REGS *cpustate)
 /* | 00000100x | */
 
 /* compute / modify */
-static void sharcop_compute_modify(SHARC_REGS *cpustate)
+static void sharcop_compute_modify(void)
 {
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int compute = cpustate->opcode & 0x7fffff;
-	int g = (cpustate->opcode >> 38) & 0x1;
-	int m = (cpustate->opcode >> 27) & 0x7;
-	int i = (cpustate->opcode >> 30) & 0x7;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int compute = sharc.opcode & 0x7fffff;
+	int g = (sharc.opcode >> 38) & 0x1;
+	int m = (sharc.opcode >> 27) & 0x7;
+	int i = (sharc.opcode >> 30) & 0x7;
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		if (compute != 0)
 		{
-			COMPUTE(cpustate, compute);
+			COMPUTE(compute);
 		}
 
 		if (g)		/* Modify PM */
@@ -1743,66 +1743,66 @@ static void sharcop_compute_modify(SHARC_REGS *cpustate)
 /* | 00000110x | */
 
 /* direct call to absolute address */
-static void sharcop_direct_call(SHARC_REGS *cpustate)
+static void sharcop_direct_call(void)
 {
-	int j = (cpustate->opcode >> 26) & 0x1;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	UINT32 address = cpustate->opcode & 0xffffff;
+	int j = (sharc.opcode >> 26) & 0x1;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	UINT32 address = sharc.opcode & 0xffffff;
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		if (j)
 		{
-			//PUSH_PC(cpustate, cpustate->pc+3);  /* 1 instruction + 2 delayed instructions */
-			PUSH_PC(cpustate, cpustate->nfaddr);	/* 1 instruction + 2 delayed instructions */
-			CHANGE_PC_DELAYED(cpustate, address);
+			//PUSH_PC(sharc.pc+3);  /* 1 instruction + 2 delayed instructions */
+			PUSH_PC(sharc.nfaddr);	/* 1 instruction + 2 delayed instructions */
+			CHANGE_PC_DELAYED(address);
 		}
 		else
 		{
-			//PUSH_PC(cpustate, cpustate->pc+1);
-			PUSH_PC(cpustate, cpustate->daddr);
-			CHANGE_PC(cpustate, address);
+			//PUSH_PC(sharc.pc+1);
+			PUSH_PC(sharc.daddr);
+			CHANGE_PC(address);
 		}
 	}
 }
 
 /* direct jump to absolute address */
-static void sharcop_direct_jump(SHARC_REGS *cpustate)
+static void sharcop_direct_jump(void)
 {
-	int la = (cpustate->opcode >> 38) & 0x1;
-	int ci = (cpustate->opcode >> 24) & 0x1;
-	int j = (cpustate->opcode >> 26) & 0x1;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	UINT32 address = cpustate->opcode & 0xffffff;
+	int la = (sharc.opcode >> 38) & 0x1;
+	int ci = (sharc.opcode >> 24) & 0x1;
+	int j = (sharc.opcode >> 26) & 0x1;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	UINT32 address = sharc.opcode & 0xffffff;
 
-	if(IF_CONDITION_CODE(cpustate, cond))
+	if(IF_CONDITION_CODE(cond))
 	{
 		// Clear Interrupt
 		if (ci)
 		{
 			// TODO: anything else?
-			if (cpustate->status_stkp > 0)
+			if (sharc.status_stkp > 0)
 			{
-				POP_STATUS_STACK(cpustate);
+				POP_STATUS_STACK();
 			}
 
-			cpustate->interrupt_active = 0;
-			cpustate->irptl &= ~(1 << cpustate->active_irq_num);
+			sharc.interrupt_active = 0;
+			sharc.irptl &= ~(1 << sharc.active_irq_num);
 		}
 
 		if (la)
 		{
-			POP_PC(cpustate);
-			POP_LOOP(cpustate);
+			POP_PC();
+			POP_LOOP();
 		}
 
 		if (j)
 		{
-			CHANGE_PC_DELAYED(cpustate, address);
+			CHANGE_PC_DELAYED(address);
 		}
 		else
 		{
-			CHANGE_PC(cpustate, address);
+			CHANGE_PC(address);
 		}
 	}
 }
@@ -1811,64 +1811,64 @@ static void sharcop_direct_jump(SHARC_REGS *cpustate)
 /* | 00000111x | */
 
 /* direct call to relative address */
-static void sharcop_relative_call(SHARC_REGS *cpustate)
+static void sharcop_relative_call(void)
 {
-	int j = (cpustate->opcode >> 26) & 0x1;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	UINT32 address = cpustate->opcode & 0xffffff;
+	int j = (sharc.opcode >> 26) & 0x1;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	UINT32 address = sharc.opcode & 0xffffff;
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		if (j)
 		{
-			PUSH_PC(cpustate, cpustate->pc+3);	/* 1 instruction + 2 delayed instructions */
-			CHANGE_PC_DELAYED(cpustate, cpustate->pc + SIGN_EXTEND24(address));
+			PUSH_PC(sharc.pc+3);	/* 1 instruction + 2 delayed instructions */
+			CHANGE_PC_DELAYED(sharc.pc + SIGN_EXTEND24(address));
 		}
 		else
 		{
-			PUSH_PC(cpustate, cpustate->pc+1);
-			CHANGE_PC(cpustate, cpustate->pc + SIGN_EXTEND24(address));
+			PUSH_PC(sharc.pc+1);
+			CHANGE_PC(sharc.pc + SIGN_EXTEND24(address));
 		}
 	}
 }
 
 /* direct jump to relative address */
-static void sharcop_relative_jump(SHARC_REGS *cpustate)
+static void sharcop_relative_jump(void)
 {
-	int la = (cpustate->opcode >> 38) & 0x1;
-	int ci = (cpustate->opcode >> 24) & 0x1;
-	int j = (cpustate->opcode >> 26) & 0x1;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	UINT32 address = cpustate->opcode & 0xffffff;
+	int la = (sharc.opcode >> 38) & 0x1;
+	int ci = (sharc.opcode >> 24) & 0x1;
+	int j = (sharc.opcode >> 26) & 0x1;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	UINT32 address = sharc.opcode & 0xffffff;
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
 		// Clear Interrupt
 		if (ci)
 		{
 			// TODO: anything else?
-			if (cpustate->status_stkp > 0)
+			if (sharc.status_stkp > 0)
 			{
-				POP_STATUS_STACK(cpustate);
+				POP_STATUS_STACK();
 			}
 
-			cpustate->interrupt_active = 0;
-			cpustate->irptl &= ~(1 << cpustate->active_irq_num);
+			sharc.interrupt_active = 0;
+			sharc.irptl &= ~(1 << sharc.active_irq_num);
 		}
 
 		if (la)
 		{
-			POP_PC(cpustate);
-			POP_LOOP(cpustate);
+			POP_PC();
+			POP_LOOP();
 		}
 
 		if (j)
 		{
-			CHANGE_PC_DELAYED(cpustate, cpustate->pc + SIGN_EXTEND24(address));
+			CHANGE_PC_DELAYED(sharc.pc + SIGN_EXTEND24(address));
 		}
 		else
 		{
-			CHANGE_PC(cpustate, cpustate->pc + SIGN_EXTEND24(address));
+			CHANGE_PC(sharc.pc + SIGN_EXTEND24(address));
 		}
 	}
 }
@@ -1877,139 +1877,139 @@ static void sharcop_relative_jump(SHARC_REGS *cpustate)
 /* | 00001000x | */
 
 /* indirect jump */
-static void sharcop_indirect_jump(SHARC_REGS *cpustate)
+static void sharcop_indirect_jump(void)
 {
-	int la = (cpustate->opcode >> 38) & 0x1;
-	int ci = (cpustate->opcode >> 24) & 0x1;
-	int j = (cpustate->opcode >> 26) & 0x1;
-	int e = (cpustate->opcode >> 25) & 0x1;
-	int pmi = (cpustate->opcode >> 30) & 0x7;
-	int pmm = (cpustate->opcode >> 27) & 0x7;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int compute = cpustate->opcode & 0x7fffff;
+	int la = (sharc.opcode >> 38) & 0x1;
+	int ci = (sharc.opcode >> 24) & 0x1;
+	int j = (sharc.opcode >> 26) & 0x1;
+	int e = (sharc.opcode >> 25) & 0x1;
+	int pmi = (sharc.opcode >> 30) & 0x7;
+	int pmm = (sharc.opcode >> 27) & 0x7;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int compute = sharc.opcode & 0x7fffff;
 
 	// Clear Interrupt
 	if (ci)
 	{
 		// TODO: anything else?
-		if (cpustate->status_stkp > 0)
+		if (sharc.status_stkp > 0)
 		{
-			POP_STATUS_STACK(cpustate);
+			POP_STATUS_STACK();
 		}
 
-		cpustate->interrupt_active = 0;
-		cpustate->irptl &= ~(1 << cpustate->active_irq_num);
+		sharc.interrupt_active = 0;
+		sharc.irptl &= ~(1 << sharc.active_irq_num);
 	}
 
 	if (e)		/* IF...ELSE */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (la)
 			{
-				POP_PC(cpustate);
-				POP_LOOP(cpustate);
+				POP_PC();
+				POP_LOOP();
 			}
 
 			if(j)
 			{
-				CHANGE_PC_DELAYED(cpustate, PM_REG_I(pmi) + PM_REG_M(pmm));
+				CHANGE_PC_DELAYED(PM_REG_I(pmi) + PM_REG_M(pmm));
 			}
 			else
 			{
-				CHANGE_PC(cpustate, PM_REG_I(pmi) + PM_REG_M(pmm));
+				CHANGE_PC(PM_REG_I(pmi) + PM_REG_M(pmm));
 			}
 		}
 		else
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 		}
 	}
 	else		/* IF */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 
 			if (la)
 			{
-				POP_PC(cpustate);
-				POP_LOOP(cpustate);
+				POP_PC();
+				POP_LOOP();
 			}
 
 			if(j)
 			{
-				CHANGE_PC_DELAYED(cpustate, PM_REG_I(pmi) + PM_REG_M(pmm));
+				CHANGE_PC_DELAYED(PM_REG_I(pmi) + PM_REG_M(pmm));
 			}
 			else
 			{
-				CHANGE_PC(cpustate, PM_REG_I(pmi) + PM_REG_M(pmm));
+				CHANGE_PC(PM_REG_I(pmi) + PM_REG_M(pmm));
 			}
 		}
 	}
 }
 
 /* indirect call */
-static void sharcop_indirect_call(SHARC_REGS *cpustate)
+static void sharcop_indirect_call(void)
 {
-	int j = (cpustate->opcode >> 26) & 0x1;
-	int e = (cpustate->opcode >> 25) & 0x1;
-	int pmi = (cpustate->opcode >> 30) & 0x7;
-	int pmm = (cpustate->opcode >> 27) & 0x7;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int compute = cpustate->opcode & 0x7fffff;
+	int j = (sharc.opcode >> 26) & 0x1;
+	int e = (sharc.opcode >> 25) & 0x1;
+	int pmi = (sharc.opcode >> 30) & 0x7;
+	int pmm = (sharc.opcode >> 27) & 0x7;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int compute = sharc.opcode & 0x7fffff;
 
 	if (e)		/* IF...ELSE */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (j)
 			{
-				//PUSH_PC(cpustate, cpustate->pc+3);  /* 1 instruction + 2 delayed instructions */
-				PUSH_PC(cpustate, cpustate->nfaddr);	/* 1 instruction + 2 delayed instructions */
-				CHANGE_PC_DELAYED(cpustate, PM_REG_I(pmi) + PM_REG_M(pmm));
+				//PUSH_PC(sharc.pc+3);  /* 1 instruction + 2 delayed instructions */
+				PUSH_PC(sharc.nfaddr);	/* 1 instruction + 2 delayed instructions */
+				CHANGE_PC_DELAYED(PM_REG_I(pmi) + PM_REG_M(pmm));
 			}
 			else
 			{
-				//PUSH_PC(cpustate, cpustate->pc+1);
-				PUSH_PC(cpustate, cpustate->daddr);
-				CHANGE_PC(cpustate, PM_REG_I(pmi) + PM_REG_M(pmm));
+				//PUSH_PC(sharc.pc+1);
+				PUSH_PC(sharc.daddr);
+				CHANGE_PC(PM_REG_I(pmi) + PM_REG_M(pmm));
 			}
 		}
 		else
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 		}
 	}
 	else		/* IF */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 
 			if (j)
 			{
-				//PUSH_PC(cpustate, cpustate->pc+3);  /* 1 instruction + 2 delayed instructions */
-				PUSH_PC(cpustate, cpustate->nfaddr);	/* 1 instruction + 2 delayed instructions */
-				CHANGE_PC_DELAYED(cpustate, PM_REG_I(pmi) + PM_REG_M(pmm));
+				//PUSH_PC(sharc.pc+3);  /* 1 instruction + 2 delayed instructions */
+				PUSH_PC(sharc.nfaddr);	/* 1 instruction + 2 delayed instructions */
+				CHANGE_PC_DELAYED(PM_REG_I(pmi) + PM_REG_M(pmm));
 			}
 			else
 			{
-				//PUSH_PC(cpustate, cpustate->pc+1);
-				PUSH_PC(cpustate, cpustate->daddr);
-				CHANGE_PC(cpustate, PM_REG_I(pmi) + PM_REG_M(pmm));
+				//PUSH_PC(sharc.pc+1);
+				PUSH_PC(sharc.daddr);
+				CHANGE_PC(PM_REG_I(pmi) + PM_REG_M(pmm));
 			}
 		}
 	}
@@ -2019,135 +2019,135 @@ static void sharcop_indirect_call(SHARC_REGS *cpustate)
 /* | 00001001x | */
 
 /* indirect jump to relative address */
-static void sharcop_relative_jump_compute(SHARC_REGS *cpustate)
+static void sharcop_relative_jump_compute(void)
 {
-	int la = (cpustate->opcode >> 38) & 0x1;
-	int ci = (cpustate->opcode >> 24) & 0x1;
-	int j = (cpustate->opcode >> 26) & 0x1;
-	int e = (cpustate->opcode >> 25) & 0x1;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int compute = cpustate->opcode & 0x7fffff;
+	int la = (sharc.opcode >> 38) & 0x1;
+	int ci = (sharc.opcode >> 24) & 0x1;
+	int j = (sharc.opcode >> 26) & 0x1;
+	int e = (sharc.opcode >> 25) & 0x1;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int compute = sharc.opcode & 0x7fffff;
 
 	// Clear Interrupt
 	if (ci)
 	{
 		// TODO: anything else?
-		if (cpustate->status_stkp > 0)
+		if (sharc.status_stkp > 0)
 		{
-			POP_STATUS_STACK(cpustate);
+			POP_STATUS_STACK();
 		}
 
-		cpustate->interrupt_active = 0;
-		cpustate->irptl &= ~(1 << cpustate->active_irq_num);
+		sharc.interrupt_active = 0;
+		sharc.irptl &= ~(1 << sharc.active_irq_num);
 	}
 
 	if (e)		/* IF...ELSE */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (la)
 			{
-				POP_PC(cpustate);
-				POP_LOOP(cpustate);
+				POP_PC();
+				POP_LOOP();
 			}
 
 			if (j)
 			{
-				CHANGE_PC_DELAYED(cpustate, cpustate->pc + SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f));
+				CHANGE_PC_DELAYED(sharc.pc + SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f));
 			}
 			else
 			{
-				CHANGE_PC(cpustate, cpustate->pc + SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f));
+				CHANGE_PC(sharc.pc + SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f));
 			}
 		}
 		else
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 		}
 	}
 	else		/* IF */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 
 			if (la)
 			{
-				POP_PC(cpustate);
-				POP_LOOP(cpustate);
+				POP_PC();
+				POP_LOOP();
 			}
 
 			if (j)
 			{
-				CHANGE_PC_DELAYED(cpustate, cpustate->pc + SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f));
+				CHANGE_PC_DELAYED(sharc.pc + SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f));
 			}
 			else
 			{
-				CHANGE_PC(cpustate, cpustate->pc + SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f));
+				CHANGE_PC(sharc.pc + SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f));
 			}
 		}
 	}
 }
 
 /* indirect call to relative address */
-static void sharcop_relative_call_compute(SHARC_REGS *cpustate)
+static void sharcop_relative_call_compute(void)
 {
-	int j = (cpustate->opcode >> 26) & 0x1;
-	int e = (cpustate->opcode >> 25) & 0x1;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int compute = cpustate->opcode & 0x7fffff;
+	int j = (sharc.opcode >> 26) & 0x1;
+	int e = (sharc.opcode >> 25) & 0x1;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int compute = sharc.opcode & 0x7fffff;
 
 	if (e)		/* IF...ELSE */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (j)
 			{
-				//PUSH_PC(cpustate, cpustate->pc+3);  /* 1 instruction + 2 delayed instructions */
-				PUSH_PC(cpustate, cpustate->nfaddr);	/* 1 instruction + 2 delayed instructions */
-				CHANGE_PC_DELAYED(cpustate, cpustate->pc + SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f));
+				//PUSH_PC(sharc.pc+3);  /* 1 instruction + 2 delayed instructions */
+				PUSH_PC(sharc.nfaddr);	/* 1 instruction + 2 delayed instructions */
+				CHANGE_PC_DELAYED(sharc.pc + SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f));
 			}
 			else
 			{
-				//PUSH_PC(cpustate, cpustate->pc+1);
-				PUSH_PC(cpustate, cpustate->daddr);
-				CHANGE_PC(cpustate, cpustate->pc + SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f));
+				//PUSH_PC(sharc.pc+1);
+				PUSH_PC(sharc.daddr);
+				CHANGE_PC(sharc.pc + SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f));
 			}
 		}
 		else
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 		}
 	}
 	else		/* IF */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 
 			if (j)
 			{
-				//PUSH_PC(cpustate, cpustate->pc+3);  /* 1 instruction + 2 delayed instructions */
-				PUSH_PC(cpustate, cpustate->nfaddr);	/* 1 instruction + 2 delayed instructions */
-				CHANGE_PC_DELAYED(cpustate, cpustate->pc + SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f));
+				//PUSH_PC(sharc.pc+3);  /* 1 instruction + 2 delayed instructions */
+				PUSH_PC(sharc.nfaddr);	/* 1 instruction + 2 delayed instructions */
+				CHANGE_PC_DELAYED(sharc.pc + SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f));
 			}
 			else
 			{
-				//PUSH_PC(cpustate, cpustate->pc+1);
-				PUSH_PC(cpustate, cpustate->daddr);
-				CHANGE_PC(cpustate, cpustate->pc + SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f));
+				//PUSH_PC(sharc.pc+1);
+				PUSH_PC(sharc.daddr);
+				CHANGE_PC(sharc.pc + SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f));
 			}
 		}
 	}
@@ -2157,41 +2157,41 @@ static void sharcop_relative_call_compute(SHARC_REGS *cpustate)
 /* | 110xxxxxx | */
 
 /* indirect jump / compute / dreg <-> DM */
-static void sharcop_indirect_jump_compute_dreg_dm(SHARC_REGS *cpustate)
+static void sharcop_indirect_jump_compute_dreg_dm(void)
 {
-	int d = (cpustate->opcode >> 44) & 0x1;
-	int dmi = (cpustate->opcode >> 41) & 0x7;
-	int dmm = (cpustate->opcode >> 38) & 0x7;
-	int pmi = (cpustate->opcode >> 30) & 0x7;
-	int pmm = (cpustate->opcode >> 27) & 0x7;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int dreg = (cpustate->opcode >> 23) & 0xf;
+	int d = (sharc.opcode >> 44) & 0x1;
+	int dmi = (sharc.opcode >> 41) & 0x7;
+	int dmm = (sharc.opcode >> 38) & 0x7;
+	int pmi = (sharc.opcode >> 30) & 0x7;
+	int pmm = (sharc.opcode >> 27) & 0x7;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int dreg = (sharc.opcode >> 23) & 0xf;
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
-		CHANGE_PC(cpustate, PM_REG_I(pmi) + PM_REG_M(pmm));
+		CHANGE_PC(PM_REG_I(pmi) + PM_REG_M(pmm));
 	}
 	else
 	{
-		UINT32 compute = cpustate->opcode & 0x7fffff;
+		UINT32 compute = sharc.opcode & 0x7fffff;
 		/* due to parallelity issues, source REG must be saved */
 		/* because the compute operation may change it */
 		UINT32 parallel_dreg = REG(dreg);
 
 		if (compute)
 		{
-			COMPUTE(cpustate, compute);
+			COMPUTE(compute);
 		}
 
 		if (d)		/* dreg -> DM */
 		{
-			dm_write32(cpustate, DM_REG_I(dmi), parallel_dreg);
+			dm_write32(DM_REG_I(dmi), parallel_dreg);
 			DM_REG_I(dmi) += DM_REG_M(dmm);
 			UPDATE_CIRCULAR_BUFFER_DM(dmi);
 		}
 		else		/* DM <- dreg */
 		{
-			REG(dreg) = dm_read32(cpustate, DM_REG_I(dmi));
+			REG(dreg) = dm_read32(DM_REG_I(dmi));
 			DM_REG_I(dmi) += DM_REG_M(dmm);
 			UPDATE_CIRCULAR_BUFFER_DM(dmi);
 		}
@@ -2202,39 +2202,39 @@ static void sharcop_indirect_jump_compute_dreg_dm(SHARC_REGS *cpustate)
 /* | 111xxxxxx | */
 
 /* relative jump / compute / dreg <-> DM */
-static void sharcop_relative_jump_compute_dreg_dm(SHARC_REGS *cpustate)
+static void sharcop_relative_jump_compute_dreg_dm(void)
 {
-	int d = (cpustate->opcode >> 44) & 0x1;
-	int dmi = (cpustate->opcode >> 41) & 0x7;
-	int dmm = (cpustate->opcode >> 38) & 0x7;
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int dreg = (cpustate->opcode >> 23) & 0xf;
+	int d = (sharc.opcode >> 44) & 0x1;
+	int dmi = (sharc.opcode >> 41) & 0x7;
+	int dmm = (sharc.opcode >> 38) & 0x7;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int dreg = (sharc.opcode >> 23) & 0xf;
 
-	if (IF_CONDITION_CODE(cpustate, cond))
+	if (IF_CONDITION_CODE(cond))
 	{
-		CHANGE_PC(cpustate, cpustate->pc + SIGN_EXTEND6((cpustate->opcode >> 27) & 0x3f));
+		CHANGE_PC(sharc.pc + SIGN_EXTEND6((sharc.opcode >> 27) & 0x3f));
 	}
 	else
 	{
-		UINT32 compute = cpustate->opcode & 0x7fffff;
+		UINT32 compute = sharc.opcode & 0x7fffff;
 		/* due to parallelity issues, source REG must be saved */
 		/* because the compute operation may change it */
 		UINT32 parallel_dreg = REG(dreg);
 
 		if (compute)
 		{
-			COMPUTE(cpustate, compute);
+			COMPUTE(compute);
 		}
 
 		if (d)		/* dreg -> DM */
 		{
-			dm_write32(cpustate, DM_REG_I(dmi), parallel_dreg);
+			dm_write32(DM_REG_I(dmi), parallel_dreg);
 			DM_REG_I(dmi) += DM_REG_M(dmm);
 			UPDATE_CIRCULAR_BUFFER_DM(dmi);
 		}
 		else		/* DM <- dreg */
 		{
-			REG(dreg) = dm_read32(cpustate, DM_REG_I(dmi));
+			REG(dreg) = dm_read32(DM_REG_I(dmi));
 			DM_REG_I(dmi) += DM_REG_M(dmm);
 			UPDATE_CIRCULAR_BUFFER_DM(dmi);
 		}
@@ -2245,54 +2245,54 @@ static void sharcop_relative_jump_compute_dreg_dm(SHARC_REGS *cpustate)
 /* | 00001010x | */
 
 /* return from subroutine / compute */
-static void sharcop_rts(SHARC_REGS *cpustate)
+static void sharcop_rts(void)
 {
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int j = (cpustate->opcode >> 26) & 0x1;
-	int e = (cpustate->opcode >> 25) & 0x1;
-	//int lr = (cpustate->opcode >> 24) & 0x1;
-	int compute = cpustate->opcode & 0x7fffff;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int j = (sharc.opcode >> 26) & 0x1;
+	int e = (sharc.opcode >> 25) & 0x1;
+	//int lr = (sharc.opcode >> 24) & 0x1;
+	int compute = sharc.opcode & 0x7fffff;
 
 	//if(lr)
 	//  fatalerror("SHARC: rts: loop reentry not implemented !");
 
 	if (e)		/* IF...ELSE */
 	{
-		if(IF_CONDITION_CODE(cpustate, cond))
+		if(IF_CONDITION_CODE(cond))
 		{
 			if (j)
 			{
-				CHANGE_PC_DELAYED(cpustate, POP_PC(cpustate));
+				CHANGE_PC_DELAYED(POP_PC());
 			}
 			else
 			{
-				CHANGE_PC(cpustate, POP_PC(cpustate));
+				CHANGE_PC(POP_PC());
 			}
 		}
 		else
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 		}
 	}
 	else		/* IF */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 
 			if (j)
 			{
-				CHANGE_PC_DELAYED(cpustate, POP_PC(cpustate));
+				CHANGE_PC_DELAYED(POP_PC());
 			}
 			else
 			{
-				CHANGE_PC(cpustate, POP_PC(cpustate));
+				CHANGE_PC(POP_PC());
 			}
 		}
 	}
@@ -2302,74 +2302,74 @@ static void sharcop_rts(SHARC_REGS *cpustate)
 /* | 00001011x | */
 
 /* return from interrupt / compute */
-static void sharcop_rti(SHARC_REGS *cpustate)
+static void sharcop_rti(void)
 {
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int j = (cpustate->opcode >> 26) & 0x1;
-	int e = (cpustate->opcode >> 25) & 0x1;
-	int compute = cpustate->opcode & 0x7fffff;
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int j = (sharc.opcode >> 26) & 0x1;
+	int e = (sharc.opcode >> 25) & 0x1;
+	int compute = sharc.opcode & 0x7fffff;
 
-	cpustate->irptl &= ~(1 << cpustate->active_irq_num);
+	sharc.irptl &= ~(1 << sharc.active_irq_num);
 
 	if(e)		/* IF...ELSE */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (j)
 			{
-				CHANGE_PC_DELAYED(cpustate, POP_PC(cpustate));
+				CHANGE_PC_DELAYED(POP_PC());
 			}
 			else
 			{
-				CHANGE_PC(cpustate, POP_PC(cpustate));
+				CHANGE_PC(POP_PC());
 			}
 		}
 		else
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 		}
 	}
 	else		/* IF */
 	{
-		if (IF_CONDITION_CODE(cpustate, cond))
+		if (IF_CONDITION_CODE(cond))
 		{
 			if (compute)
 			{
-				COMPUTE(cpustate, compute);
+				COMPUTE(compute);
 			}
 
 			if (j)
 			{
-				CHANGE_PC_DELAYED(cpustate, POP_PC(cpustate));
+				CHANGE_PC_DELAYED(POP_PC());
 			}
 			else
 			{
-				CHANGE_PC(cpustate, POP_PC(cpustate));
+				CHANGE_PC(POP_PC());
 			}
 		}
 	}
 
-	if (cpustate->status_stkp > 0)
+	if (sharc.status_stkp > 0)
 	{
-		POP_STATUS_STACK(cpustate);
+		POP_STATUS_STACK();
 	}
 
-	cpustate->interrupt_active = 0;
-	check_interrupts(cpustate);
+	sharc.interrupt_active = 0;
+	check_interrupts();
 }
 
 /*****************************************************************************/
 /* | 00001100x | */
 
 /* do until counter expired, LCNTR immediate */
-static void sharcop_do_until_counter_imm(SHARC_REGS *cpustate)
+static void sharcop_do_until_counter_imm(void)
 {
-	UINT16 data = (UINT16)(cpustate->opcode >> 24);
-	int offset = SIGN_EXTEND24(cpustate->opcode & 0xffffff);
-	UINT32 address = cpustate->pc + offset;
+	UINT16 data = (UINT16)(sharc.opcode >> 24);
+	int offset = SIGN_EXTEND24(sharc.opcode & 0xffffff);
+	UINT32 address = sharc.pc + offset;
 	int type;
 	int cond = 0xf;		/* until LCE (loop counter expired */
 	int distance = abs(offset);
@@ -2387,11 +2387,11 @@ static void sharcop_do_until_counter_imm(SHARC_REGS *cpustate)
 		type = 3;
 	}
 
-	cpustate->lcntr = data;
-	if (cpustate->lcntr > 0)
+	sharc.lcntr = data;
+	if (sharc.lcntr > 0)
 	{
-		PUSH_PC(cpustate, cpustate->pc+1);
-		PUSH_LOOP(cpustate, address | (type << 30) | (cond << 24), cpustate->lcntr);
+		PUSH_PC(sharc.pc+1);
+		PUSH_LOOP(address | (type << 30) | (cond << 24), sharc.lcntr);
 	}
 }
 
@@ -2399,11 +2399,11 @@ static void sharcop_do_until_counter_imm(SHARC_REGS *cpustate)
 /* | 00001101x | */
 
 /* do until counter expired, LCNTR from UREG */
-static void sharcop_do_until_counter_ureg(SHARC_REGS *cpustate)
+static void sharcop_do_until_counter_ureg(void)
 {
-	int ureg = (cpustate->opcode >> 32) & 0xff;
-	int offset = SIGN_EXTEND24(cpustate->opcode & 0xffffff);
-	UINT32 address = cpustate->pc + offset;
+	int ureg = (sharc.opcode >> 32) & 0xff;
+	int offset = SIGN_EXTEND24(sharc.opcode & 0xffffff);
+	UINT32 address = sharc.pc + offset;
 	int type;
 	int cond = 0xf;		/* until LCE (loop counter expired */
 	int distance = abs(offset);
@@ -2421,11 +2421,11 @@ static void sharcop_do_until_counter_ureg(SHARC_REGS *cpustate)
 		type = 3;
 	}
 
-	cpustate->lcntr = GET_UREG(cpustate, ureg);
-	if (cpustate->lcntr > 0)
+	sharc.lcntr = GET_UREG(ureg);
+	if (sharc.lcntr > 0)
 	{
-		PUSH_PC(cpustate, cpustate->pc+1);
-		PUSH_LOOP(cpustate, address | (type << 30) | (cond << 24), cpustate->lcntr);
+		PUSH_PC(sharc.pc+1);
+		PUSH_LOOP(address | (type << 30) | (cond << 24), sharc.lcntr);
 	}
 }
 
@@ -2433,66 +2433,66 @@ static void sharcop_do_until_counter_ureg(SHARC_REGS *cpustate)
 /* | 00001110x | */
 
 /* do until */
-static void sharcop_do_until(SHARC_REGS *cpustate)
+static void sharcop_do_until(void)
 {
-	int cond = (cpustate->opcode >> 33) & 0x1f;
-	int offset = SIGN_EXTEND24(cpustate->opcode & 0xffffff);
-	UINT32 address = (cpustate->pc + offset);
+	int cond = (sharc.opcode >> 33) & 0x1f;
+	int offset = SIGN_EXTEND24(sharc.opcode & 0xffffff);
+	UINT32 address = (sharc.pc + offset);
 
-	PUSH_PC(cpustate, cpustate->pc+1);
-	PUSH_LOOP(cpustate, address | (cond << 24), 0);
+	PUSH_PC(sharc.pc+1);
+	PUSH_LOOP(address | (cond << 24), 0);
 }
 
 /*****************************************************************************/
 /* | 000100 | G | D | */
 
 /* ureg <- DM (direct addressing) */
-static void sharcop_dm_to_ureg_direct(SHARC_REGS *cpustate)
+static void sharcop_dm_to_ureg_direct(void)
 {
-	int ureg = (cpustate->opcode >> 32) & 0xff;
-	UINT32 address = (UINT32)(cpustate->opcode);
+	int ureg = (sharc.opcode >> 32) & 0xff;
+	UINT32 address = (UINT32)(sharc.opcode);
 
-	SET_UREG(cpustate, ureg, dm_read32(cpustate, address));
+	SET_UREG(ureg, dm_read32(address));
 }
 
 /* ureg -> DM (direct addressing) */
-static void sharcop_ureg_to_dm_direct(SHARC_REGS *cpustate)
+static void sharcop_ureg_to_dm_direct(void)
 {
-	int ureg = (cpustate->opcode >> 32) & 0xff;
-	UINT32 address = (UINT32)(cpustate->opcode);
+	int ureg = (sharc.opcode >> 32) & 0xff;
+	UINT32 address = (UINT32)(sharc.opcode);
 
-	dm_write32(cpustate, address, GET_UREG(cpustate, ureg));
+	dm_write32(address, GET_UREG(ureg));
 }
 
 /* ureg <- PM (direct addressing) */
-static void sharcop_pm_to_ureg_direct(SHARC_REGS *cpustate)
+static void sharcop_pm_to_ureg_direct(void)
 {
-	int ureg = (cpustate->opcode >> 32) & 0xff;
-	UINT32 address = (UINT32)(cpustate->opcode);
+	int ureg = (sharc.opcode >> 32) & 0xff;
+	UINT32 address = (UINT32)(sharc.opcode);
 
 	if (ureg == 0xdb)		// PX is 48-bit
 	{
-		cpustate->px = pm_read48(cpustate, address);
+		sharc.px = pm_read48(address);
 	}
 	else
 	{
-		SET_UREG(cpustate, ureg, pm_read32(cpustate, address));
+		SET_UREG(ureg, pm_read32(address));
 	}
 }
 
 /* ureg -> PM (direct addressing) */
-static void sharcop_ureg_to_pm_direct(SHARC_REGS *cpustate)
+static void sharcop_ureg_to_pm_direct(void)
 {
-	int ureg = (cpustate->opcode >> 32) & 0xff;
-	UINT32 address = (UINT32)(cpustate->opcode);
+	int ureg = (sharc.opcode >> 32) & 0xff;
+	UINT32 address = (UINT32)(sharc.opcode);
 
 	if (ureg == 0xdb)		// PX is 48-bit
 	{
-		pm_write48(cpustate, address, cpustate->px);
+		pm_write48(address, sharc.px);
 	}
 	else
 	{
-		pm_write32(cpustate, address, GET_UREG(cpustate, ureg));
+		pm_write32(address, GET_UREG(ureg));
 	}
 }
 
@@ -2500,56 +2500,56 @@ static void sharcop_ureg_to_pm_direct(SHARC_REGS *cpustate)
 /* | 101 | G | III | D | */
 
 /* ureg <- DM (indirect addressing) */
-static void sharcop_dm_to_ureg_indirect(SHARC_REGS *cpustate)
+static void sharcop_dm_to_ureg_indirect(void)
 {
-	int ureg = (cpustate->opcode >> 32) & 0xff;
-	UINT32 offset = (UINT32)cpustate->opcode;
-	int i = (cpustate->opcode >> 41) & 0x7;
+	int ureg = (sharc.opcode >> 32) & 0xff;
+	UINT32 offset = (UINT32)sharc.opcode;
+	int i = (sharc.opcode >> 41) & 0x7;
 
-	SET_UREG(cpustate, ureg, dm_read32(cpustate, DM_REG_I(i) + offset));
+	SET_UREG(ureg, dm_read32(DM_REG_I(i) + offset));
 }
 
 /* ureg -> DM (indirect addressing) */
-static void sharcop_ureg_to_dm_indirect(SHARC_REGS *cpustate)
+static void sharcop_ureg_to_dm_indirect(void)
 {
-	int ureg = (cpustate->opcode >> 32) & 0xff;
-	UINT32 offset = (UINT32)cpustate->opcode;
-	int i = (cpustate->opcode >> 41) & 0x7;
+	int ureg = (sharc.opcode >> 32) & 0xff;
+	UINT32 offset = (UINT32)sharc.opcode;
+	int i = (sharc.opcode >> 41) & 0x7;
 
-	dm_write32(cpustate, DM_REG_I(i) + offset, GET_UREG(cpustate, ureg));
+	dm_write32(DM_REG_I(i) + offset, GET_UREG(ureg));
 }
 
 /* ureg <- PM (indirect addressing) */
-static void sharcop_pm_to_ureg_indirect(SHARC_REGS *cpustate)
+static void sharcop_pm_to_ureg_indirect(void)
 {
-	int ureg = (cpustate->opcode >> 32) & 0xff;
-	UINT32 offset = cpustate->opcode & 0xffffff;
-	int i = (cpustate->opcode >> 41) & 0x7;
+	int ureg = (sharc.opcode >> 32) & 0xff;
+	UINT32 offset = sharc.opcode & 0xffffff;
+	int i = (sharc.opcode >> 41) & 0x7;
 
 	if (ureg == 0xdb)		/* PX is 48-bit */
 	{
-		cpustate->px = pm_read48(cpustate, PM_REG_I(i) + offset);
+		sharc.px = pm_read48(PM_REG_I(i) + offset);
 	}
 	else
 	{
-		SET_UREG(cpustate, ureg, pm_read32(cpustate, PM_REG_I(i) + offset));
+		SET_UREG(ureg, pm_read32(PM_REG_I(i) + offset));
 	}
 }
 
 /* ureg -> PM (indirect addressing) */
-static void sharcop_ureg_to_pm_indirect(SHARC_REGS *cpustate)
+static void sharcop_ureg_to_pm_indirect(void)
 {
-	int ureg = (cpustate->opcode >> 32) & 0xff;
-	UINT32 offset = (UINT32)cpustate->opcode;
-	int i = (cpustate->opcode >> 41) & 0x7;
+	int ureg = (sharc.opcode >> 32) & 0xff;
+	UINT32 offset = (UINT32)sharc.opcode;
+	int i = (sharc.opcode >> 41) & 0x7;
 
 	if (ureg == 0xdb)		/* PX is 48-bit */
 	{
-		pm_write48(cpustate, PM_REG_I(i) + offset, cpustate->px);
+		pm_write48(PM_REG_I(i) + offset, sharc.px);
 	}
 	else
 	{
-		pm_write32(cpustate, PM_REG_I(i) + offset, GET_UREG(cpustate, ureg));
+		pm_write32(PM_REG_I(i) + offset, GET_UREG(ureg));
 	}
 }
 
@@ -2557,24 +2557,24 @@ static void sharcop_ureg_to_pm_indirect(SHARC_REGS *cpustate)
 /* | 1001xxxxx | */
 
 /* immediate data -> DM|PM */
-static void sharcop_imm_to_dmpm(SHARC_REGS *cpustate)
+static void sharcop_imm_to_dmpm(void)
 {
-	int i = (cpustate->opcode >> 41) & 0x7;
-	int m = (cpustate->opcode >> 38) & 0x7;
-	int g = (cpustate->opcode >> 37) & 0x1;
-	UINT32 data = (UINT32)cpustate->opcode;
+	int i = (sharc.opcode >> 41) & 0x7;
+	int m = (sharc.opcode >> 38) & 0x7;
+	int g = (sharc.opcode >> 37) & 0x1;
+	UINT32 data = (UINT32)sharc.opcode;
 
 	if (g)
 	{
 		/* program memory (PM) */
-		pm_write32(cpustate, PM_REG_I(i), data);
+		pm_write32(PM_REG_I(i), data);
 		PM_REG_I(i) += PM_REG_M(m);
 		UPDATE_CIRCULAR_BUFFER_PM(i);
 	}
 	else
 	{
 		/* data memory (DM) */
-		dm_write32(cpustate, DM_REG_I(i), data);
+		dm_write32(DM_REG_I(i), data);
 		DM_REG_I(i) += DM_REG_M(m);
 		UPDATE_CIRCULAR_BUFFER_DM(i);
 	}
@@ -2584,25 +2584,25 @@ static void sharcop_imm_to_dmpm(SHARC_REGS *cpustate)
 /* | 00001111x | */
 
 /* immediate data -> ureg */
-static void sharcop_imm_to_ureg(SHARC_REGS *cpustate)
+static void sharcop_imm_to_ureg(void)
 {
-	int ureg = (cpustate->opcode >> 32) & 0xff;
-	UINT32 data = (UINT32)cpustate->opcode;
+	int ureg = (sharc.opcode >> 32) & 0xff;
+	UINT32 data = (UINT32)sharc.opcode;
 
-	SET_UREG(cpustate, ureg, data);
+	SET_UREG(ureg, data);
 }
 
 /*****************************************************************************/
 /* | 00010100x | */
 
 /* system register bit manipulation */
-static void sharcop_sysreg_bitop(SHARC_REGS *cpustate)
+static void sharcop_sysreg_bitop(void)
 {
-	int bop = (cpustate->opcode >> 37) & 0x7;
-	int sreg = (cpustate->opcode >> 32) & 0xf;
-	UINT32 data = (UINT32)cpustate->opcode;
+	int bop = (sharc.opcode >> 37) & 0x7;
+	int sreg = (sharc.opcode >> 32) & 0xf;
+	UINT32 data = (UINT32)sharc.opcode;
 
-	UINT32 src = GET_UREG(cpustate, 0x70 | sreg);
+	UINT32 src = GET_UREG(0x70 | sreg);
 
 	switch(bop)
 	{
@@ -2625,11 +2625,11 @@ static void sharcop_sysreg_bitop(SHARC_REGS *cpustate)
 		{
 			if ((src & data) == data)
 			{
-				cpustate->astat |= BTF;
+				sharc.astat |= BTF;
 			}
 			else
 			{
-				cpustate->astat &= ~BTF;
+				sharc.astat &= ~BTF;
 			}
 			break;
 		}
@@ -2637,11 +2637,11 @@ static void sharcop_sysreg_bitop(SHARC_REGS *cpustate)
 		{
 			if (src == data)
 			{
-				cpustate->astat |= BTF;
+				sharc.astat |= BTF;
 			}
 			else
 			{
-				cpustate->astat &= ~BTF;
+				sharc.astat &= ~BTF;
 			}
 			break;
 		}
@@ -2650,18 +2650,18 @@ static void sharcop_sysreg_bitop(SHARC_REGS *cpustate)
 			break;
 	}
 
-	SET_UREG(cpustate, 0x70 | sreg, src);
+	SET_UREG(0x70 | sreg, src);
 }
 
 /*****************************************************************************/
 /* | 000101100 | */
 
 /* I register modify */
-static void sharcop_modify(SHARC_REGS *cpustate)
+static void sharcop_modify(void)
 {
-	int g = (cpustate->opcode >> 38) & 0x1;
-	int i = (cpustate->opcode >> 32) & 0x7;
-	INT32 data = (cpustate->opcode);
+	int g = (sharc.opcode >> 38) & 0x1;
+	int i = (sharc.opcode >> 32) & 0x7;
+	INT32 data = (sharc.opcode);
 
 	if (g)		// PM
 	{
@@ -2679,7 +2679,7 @@ static void sharcop_modify(SHARC_REGS *cpustate)
 /* | 000101101 | */
 
 /* I register bit-reverse */
-static void sharcop_bit_reverse(SHARC_REGS *cpustate)
+static void sharcop_bit_reverse(void)
 {
 	fatalerror("SHARC: sharcop_bit_reverse unimplemented");
 }
@@ -2688,40 +2688,40 @@ static void sharcop_bit_reverse(SHARC_REGS *cpustate)
 /* | 00010111x | */
 
 /* push/pop stacks / flush cache */
-static void sharcop_push_pop_stacks(SHARC_REGS *cpustate)
+static void sharcop_push_pop_stacks(void)
 {
-	if (cpustate->opcode & U64(0x008000000000))
+	if (sharc.opcode & U64(0x008000000000))
 	{
 		fatalerror("sharcop_push_pop_stacks: push loop not implemented");
 	}
-	if (cpustate->opcode & U64(0x004000000000))
+	if (sharc.opcode & U64(0x004000000000))
 	{
 		fatalerror("sharcop_push_pop_stacks: pop loop not implemented");
 	}
-	if (cpustate->opcode & U64(0x002000000000))
+	if (sharc.opcode & U64(0x002000000000))
 	{
 		//fatalerror("sharcop_push_pop_stacks: push sts not implemented");
-		PUSH_STATUS_STACK(cpustate);
+		PUSH_STATUS_STACK();
 	}
-	if (cpustate->opcode & U64(0x001000000000))
+	if (sharc.opcode & U64(0x001000000000))
 	{
 		//fatalerror("sharcop_push_pop_stacks: pop sts not implemented");
-		POP_STATUS_STACK(cpustate);
+		POP_STATUS_STACK();
 	}
-	if (cpustate->opcode & U64(0x000800000000))
+	if (sharc.opcode & U64(0x000800000000))
 	{
-		PUSH_PC(cpustate, cpustate->pcstk);
+		PUSH_PC(sharc.pcstk);
 	}
-	if (cpustate->opcode & U64(0x000400000000))
+	if (sharc.opcode & U64(0x000400000000))
 	{
-		POP_PC(cpustate);
+		POP_PC();
 	}
 }
 
 /*****************************************************************************/
 /* | 000000000 | */
 
-static void sharcop_nop(SHARC_REGS *cpustate)
+static void sharcop_nop(void)
 {
 
 }
@@ -2729,26 +2729,30 @@ static void sharcop_nop(SHARC_REGS *cpustate)
 /*****************************************************************************/
 /* | 000000001 | */
 
-static void sharcop_idle(SHARC_REGS *cpustate)
+static void sharcop_idle(void)
 {
-	//CHANGE_PC(cpustate, cpustate->pc);
+	//CHANGE_PC(sharc.pc);
 
-	cpustate->daddr = cpustate->pc;
-	cpustate->faddr = cpustate->pc+1;
-	cpustate->nfaddr = cpustate->pc+2;
+	sharc.daddr = sharc.pc;
+	sharc.faddr = sharc.pc+1;
+	sharc.nfaddr = sharc.pc+2;
 
-	cpustate->decode_opcode = ROPCODE(cpustate->daddr);
-	cpustate->fetch_opcode = ROPCODE(cpustate->faddr);
+	sharc.decode_opcode = ROPCODE(sharc.daddr);
+	sharc.fetch_opcode = ROPCODE(sharc.faddr);
 
-	cpustate->idle = 1;
+	sharc.idle = 1;
 }
 
 /*****************************************************************************/
 
-static void sharcop_unimplemented(SHARC_REGS *cpustate)
+static void sharcop_unimplemented(void)
 {
+#ifdef ENABLE_DEBUGGER
 	char dasm[1000];
-	CPU_DISASSEMBLE_NAME(sharc)(NULL, dasm, cpustate->pc, NULL, NULL, 0);
-	mame_printf_debug("SHARC: %08X: %s\n", cpustate->pc, dasm);
-	fatalerror("SHARC: Unimplemented opcode %04X%08X at %08X", (UINT16)(cpustate->opcode >> 32), (UINT32)(cpustate->opcode), cpustate->pc);
+	sharc_dasm(dasm, sharc.pc, NULL, NULL);
+	mame_printf_debug("SHARC: %08X: %s\n", sharc.pc, dasm);
+	fatalerror("SHARC: Unimplemented opcode %04X%08X at %08X", (UINT16)(sharc.opcode >> 32), (UINT32)(sharc.opcode), sharc.pc);
+#else
+	fatalerror("SHARC: Unimplemented opcode %04X%08X at %08X", (UINT16)(sharc.opcode >> 32), (UINT32)(sharc.opcode), sharc.pc);
+#endif
 }

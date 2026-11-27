@@ -26,7 +26,7 @@
 #include "mc6845.h"
 
 
-#define LOG		(1)
+#define LOG		(0)
 
 
 /* device types */
@@ -43,35 +43,20 @@ enum
 	NUM_TYPES
 };
 
-/* mode macros */
 
-#define MODE_TRANSPARENT(d)				(((d)->mode_control & 0x08) != 0)
-#define MODE_TRANSPARENT_PHI2(d)		(((d)->mode_control & 0x88) == 0x88)
-/* FIXME: not supported yet */
-#define MODE_TRANSPARENT_BLANK(d)		(((d)->mode_control & 0x88) == 0x08)
-#define MODE_UPDATE_STROBE(d)			(((d)->mode_control & 0x40) != 0)
+/* tags for state saving */
+static const char * const device_tags[NUM_TYPES] = {     "mc6845", "mc6845-1", "c6545-1", "r6545-1", "h46505", "hd6845", "sy6545-1" };
 
-/* capabilities */                                     /* MC6845    MC6845-1    C6545-1    R6545-1    H46505    HD6845    SY6545-1 */
+/* capabilities */
 static const int supports_disp_start_addr_r[NUM_TYPES] = {  TRUE,       TRUE,     FALSE,     FALSE,    FALSE,    FALSE,      FALSE };
 static const int supports_vert_sync_width[NUM_TYPES]   = { FALSE,       TRUE,      TRUE,      TRUE,    FALSE,     TRUE,       TRUE };
 static const int supports_status_reg_d5[NUM_TYPES]     = { FALSE,      FALSE,      TRUE,      TRUE,    FALSE,    FALSE,       TRUE };
 static const int supports_status_reg_d6[NUM_TYPES]     = { FALSE,      FALSE,      TRUE,      TRUE,    FALSE,    FALSE,       TRUE };
 
-/* FIXME: check other variants */
-static const int supports_status_reg_d7[NUM_TYPES]     = { FALSE,      FALSE,     FALSE,      TRUE,    FALSE,    FALSE,       TRUE };
-
-/* FIXME: check other variants */
-static const int supports_transparent[NUM_TYPES]       = { FALSE,      FALSE,     FALSE,      TRUE,    FALSE,    FALSE,       TRUE };
-
 
 typedef struct _mc6845_t mc6845_t;
 struct _mc6845_t
 {
-	devcb_resolved_write_line			out_de_func;
-	devcb_resolved_write_line			out_cur_func;
-	devcb_resolved_write_line			out_hsync_func;
-	devcb_resolved_write_line			out_vsync_func;
-
 	int device_type;
 	const mc6845_interface *intf;
 	const device_config *screen;
@@ -92,7 +77,6 @@ struct _mc6845_t
 	UINT16	disp_start_addr;	/* 0x0c/0x0d */
 	UINT16	cursor_addr;		/* 0x0e/0x0f */
 	UINT16	light_pen_addr;		/* 0x10/0x11 */
-	UINT16	update_addr;		/* 0x12/0x13 */
 
 	/* other internal state */
 	UINT64	clock;
@@ -100,45 +84,35 @@ struct _mc6845_t
 	UINT8	hpixels_per_column;
 	UINT8	cursor_state;	/* 0 = off, 1 = on */
 	UINT8	cursor_blink_count;
-	UINT8	update_ready_bit;
 
 	/* timers */
 	emu_timer *de_changed_timer;
-	emu_timer *cur_on_timer;
-	emu_timer *cur_off_timer;
 	emu_timer *hsync_on_timer;
 	emu_timer *hsync_off_timer;
 	emu_timer *vsync_on_timer;
 	emu_timer *vsync_off_timer;
 	emu_timer *light_pen_latch_timer;
-	emu_timer *upd_adr_timer;
 
 	/* computed values - do NOT state save these! */
-	UINT16	 horiz_pix_total;
-	UINT16	 vert_pix_total;
-	UINT16	 max_visible_x;
-	UINT16	 max_visible_y;
-	UINT16	 hsync_on_pos;
-	UINT16	 hsync_off_pos;
-	UINT16	 vsync_on_pos;
-	UINT16	 vsync_off_pos;
-	UINT16   current_disp_addr;	/* the display address currently drawn */
-	UINT8	 light_pen_latched;
-	attotime upd_time;
-	int		 has_valid_parameters;
+	UINT16	horiz_pix_total;
+	UINT16	vert_pix_total;
+	UINT16	max_visible_x;
+	UINT16	max_visible_y;
+	UINT16	hsync_on_pos;
+	UINT16	hsync_off_pos;
+	UINT16	vsync_on_pos;
+	UINT16	vsync_off_pos;
+	UINT16  current_disp_addr;	/* the display address currently drawn */
+	UINT8	light_pen_latched;
+	int		has_valid_parameters;
 };
 
 
 static STATE_POSTLOAD( mc6845_state_save_postload );
 static void recompute_parameters(mc6845_t *mc6845, int postload);
-static void update_upd_adr_timer(mc6845_t *mc6845);
 static void update_de_changed_timer(mc6845_t *mc6845);
-static void update_cur_changed_timers(mc6845_t *mc6845);
 static void update_hsync_changed_timers(mc6845_t *mc6845);
 static void update_vsync_changed_timers(mc6845_t *mc6845);
-
-
-mc6845_interface mc6845_null_interface = { 0 };
 
 
 /* makes sure that the passed in device is the right type */
@@ -160,36 +134,7 @@ INLINE mc6845_t *get_safe_token(const device_config *device)
 
 static STATE_POSTLOAD( mc6845_state_save_postload )
 {
-	recompute_parameters((mc6845_t *)param, TRUE);
-}
-
-
-static TIMER_CALLBACK( on_update_address_cb )
-{
-	const device_config *device = (const device_config *)ptr;
-	mc6845_t *mc6845 = get_safe_token(device);
-	int addr = (param >> 8);
-	int strobe = (param & 0xff);
-
-	/* call the callback function -- we know it exists */
-	mc6845->intf->on_update_addr_changed(device, addr, strobe);
-
-	if(!mc6845->update_ready_bit && MODE_TRANSPARENT_BLANK(mc6845))
-	{
-		mc6845->update_addr++;
-		mc6845->update_addr &= 0x3fff;
-		mc6845->update_ready_bit = 1;
-	}
-}
-
-INLINE void call_on_update_address(const device_config *device, int strobe)
-{
-	mc6845_t *mc6845 = get_safe_token(device);
-
-	if (mc6845->intf->on_update_addr_changed)
-		timer_set(device->machine, attotime_zero, (void *) device, (mc6845->update_addr << 8) | strobe, on_update_address_cb);
-	else
-		fatalerror("M6845: transparent memory mode without handler\n");
+	recompute_parameters(param, TRUE);
 }
 
 
@@ -214,10 +159,6 @@ READ8_DEVICE_HANDLER( mc6845_status_r )
 	if (supports_status_reg_d6[mc6845->device_type] && mc6845->light_pen_latched)
 	   ret = ret | 0x40;
 
-	/* UPDATE ready */
-	if (supports_status_reg_d7[mc6845->device_type] && mc6845->update_ready_bit)
-	   ret = ret | 0x80;
-
 	return ret;
 }
 
@@ -235,26 +176,6 @@ READ8_DEVICE_HANDLER( mc6845_register_r )
 		case 0x0f:  ret = (mc6845->cursor_addr    >> 0) & 0xff; break;
 		case 0x10:  ret = (mc6845->light_pen_addr >> 8) & 0xff; mc6845->light_pen_latched = FALSE; break;
 		case 0x11:  ret = (mc6845->light_pen_addr >> 0) & 0xff; mc6845->light_pen_latched = FALSE; break;
-		case 0x1f:
-			if (supports_transparent[mc6845->device_type] && MODE_TRANSPARENT(mc6845))
-			{
-				if(MODE_TRANSPARENT_PHI2(mc6845))
-				{
-					mc6845->update_addr++;
-					mc6845->update_addr &= 0x3fff;
-					call_on_update_address(device, 0);
-				}
-				else
-				{
-					/* MODE_TRANSPARENT_BLANK */
-					if(mc6845->update_ready_bit)
-					{
-						mc6845->update_ready_bit = 0;
-						update_upd_adr_timer(mc6845);
-					}
-				}
-			}
-			break;
 
 		/* all other registers are write only and return 0 */
 		default: break;
@@ -268,7 +189,7 @@ WRITE8_DEVICE_HANDLER( mc6845_register_w )
 {
 	mc6845_t *mc6845 = get_safe_token(device);
 
-	if (LOG)  logerror("%s:M6845 reg 0x%02x = 0x%02x\n", cpuexec_describe_context(device->machine), mc6845->register_address_latch, data);
+	if (LOG)  logerror("M6845 PC %04x: reg 0x%02x = 0x%02x\n", activecpu_get_pc(), mc6845->register_address_latch, data);
 
 	switch (mc6845->register_address_latch)
 	{
@@ -290,49 +211,12 @@ WRITE8_DEVICE_HANDLER( mc6845_register_w )
 		case 0x0f:  mc6845->cursor_addr      = ((data & 0xff) << 0) | (mc6845->cursor_addr & 0xff00); break;
 		case 0x10: /* read-only */ break;
 		case 0x11: /* read-only */ break;
-		case 0x12:
-			if (supports_transparent[mc6845->device_type])
-			{
-				mc6845->update_addr = ((data & 0x3f) << 8) | (mc6845->update_addr & 0x00ff);
-				if(MODE_TRANSPARENT_PHI2(mc6845))
-					call_on_update_address(device, 0);
-			}
-			break;
-		case 0x13:
-			if (supports_transparent[mc6845->device_type])
-			{
-				mc6845->update_addr = ((data & 0xff) << 0) | (mc6845->update_addr & 0xff00);
-				if(MODE_TRANSPARENT_PHI2(mc6845))
-					call_on_update_address(device, 0);
-			}
-			break;
-		case 0x1f:
-			if (supports_transparent[mc6845->device_type] && MODE_TRANSPARENT(mc6845))
-			{
-				if(MODE_TRANSPARENT_PHI2(mc6845))
-				{
-					mc6845->update_addr++;
-					mc6845->update_addr &= 0x3fff;
-					call_on_update_address(device, 0);
-				}
-				else
-				{
-					/* MODE_TRANSPARENT_BLANK */
-					if(mc6845->update_ready_bit)
-					{
-						mc6845->update_ready_bit = 0;
-						update_upd_adr_timer(mc6845);
-					}
-				}
-			}
-			break;
 		default: break;
 	}
 
 	/* display message if the Mode Control register is not zero */
 	if ((mc6845->register_address_latch == 0x08) && (mc6845->mode_control != 0))
-		if (!supports_transparent[mc6845->device_type])
-			popmessage("Mode Control %02X is not supported!!!", mc6845->mode_control);
+		popmessage("Mode Control %02X is not supported!!!", mc6845->mode_control);
 
 	recompute_parameters(mc6845, FALSE);
 }
@@ -361,9 +245,6 @@ static void recompute_parameters(mc6845_t *mc6845, int postload)
 
 		if (vert_sync_pix_width == 0)
 			vert_sync_pix_width = 0x10;
-
-		/* determine the transparent update cycle time, 1 update every 4 character clocks */
-		mc6845->upd_time = attotime_mul(ATTOTIME_IN_HZ(mc6845->clock), 4 * mc6845->hpixels_per_column);
 
 		hsync_on_pos = mc6845->horiz_sync_pos * mc6845->hpixels_per_column;
 		hsync_off_pos = hsync_on_pos + (horiz_sync_char_width * mc6845->hpixels_per_column);
@@ -420,7 +301,6 @@ static void recompute_parameters(mc6845_t *mc6845, int postload)
 			mc6845->vsync_off_pos = vsync_off_pos;
 
 			update_de_changed_timer(mc6845);
-			update_cur_changed_timers(mc6845);
 			update_hsync_changed_timers(mc6845);
 			update_vsync_changed_timers(mc6845);
 		}
@@ -433,12 +313,6 @@ INLINE int is_display_enabled(mc6845_t *mc6845)
 	return !video_screen_get_vblank(mc6845->screen) && !video_screen_get_hblank(mc6845->screen);
 }
 
-
-static void update_upd_adr_timer(mc6845_t *mc6845)
-{
-	if (!is_display_enabled(mc6845) && supports_transparent[mc6845->device_type])
-		timer_adjust_oneshot(mc6845->upd_adr_timer,  mc6845->upd_time, 0);
-}
 
 static void update_de_changed_timer(mc6845_t *mc6845)
 {
@@ -466,7 +340,6 @@ static void update_de_changed_timer(mc6845_t *mc6845)
 				if (next_y == mc6845->vert_pix_total)
 					next_y = -1;
 			}
-			if (supports_transparent[mc6845->device_type]) timer_adjust_oneshot(mc6845->upd_adr_timer,  attotime_never, 0);
 		}
 
 		/* we are in a blanking region, get the location of the next display start */
@@ -479,10 +352,6 @@ static void update_de_changed_timer(mc6845_t *mc6845)
                to go to the top of the screen */
 			if (next_y > mc6845->max_visible_y)
 				next_y = 0;
-
-			/* if transparent update was requested fire the update timer */
-			if(!mc6845->update_ready_bit)
-				update_upd_adr_timer(mc6845);
 		}
 
 		if (next_y != -1)
@@ -494,27 +363,6 @@ static void update_de_changed_timer(mc6845_t *mc6845)
 	}
 }
 
-static void update_cur_changed_timers(mc6845_t *mc6845)
-{
-	if (mc6845->has_valid_parameters && (mc6845->cur_on_timer != NULL))
-	{
-		UINT16 cur_on_row = ((mc6845->cursor_addr - mc6845->disp_start_addr) / mc6845->horiz_disp) * (mc6845->max_ras_addr + 1);
-		UINT16 cur_on_y = cur_on_row + mc6845->cursor_start_ras;
-		UINT16 cur_off_y = cur_on_row + mc6845->cursor_end_ras;
-		UINT16 cur_on_pos = ((mc6845->cursor_addr - mc6845->disp_start_addr) % mc6845->horiz_disp) * mc6845->intf->hpixels_per_column;
-		UINT16 cur_off_pos = cur_on_pos + mc6845->intf->hpixels_per_column;
-		UINT16 next_y;
-		UINT16 y = video_screen_get_vpos(mc6845->screen);
-
-		if ((y >= cur_on_y) && (y < cur_off_y))
-			next_y = y + 1;
-		else
-			next_y = cur_on_y;
-
-		timer_adjust_oneshot(mc6845->cur_on_timer,  video_screen_get_time_until_pos(mc6845->screen, next_y, cur_on_pos) , 0);
-		timer_adjust_oneshot(mc6845->cur_off_timer, video_screen_get_time_until_pos(mc6845->screen, next_y, cur_off_pos), 0);
-	}
-}
 
 static void update_hsync_changed_timers(mc6845_t *mc6845)
 {
@@ -529,6 +377,10 @@ static void update_hsync_changed_timers(mc6845_t *mc6845)
 		/* trigger on the next line */
 		else
 			next_y = (video_screen_get_vpos(mc6845->screen) + 1) % mc6845->vert_pix_total;
+
+		/* if the next line is not in the visible region, go to the beginning of the screen */
+		if (next_y > mc6845->max_visible_y)
+			next_y = 0;
 
 		timer_adjust_oneshot(mc6845->hsync_on_timer,  video_screen_get_time_until_pos(mc6845->screen, next_y, mc6845->hsync_on_pos) , 0);
 		timer_adjust_oneshot(mc6845->hsync_off_timer, video_screen_get_time_until_pos(mc6845->screen, next_y, mc6845->hsync_off_pos), 0);
@@ -546,66 +398,35 @@ static void update_vsync_changed_timers(mc6845_t *mc6845)
 }
 
 
-static TIMER_CALLBACK( upd_adr_timer_cb )
-{
-	const device_config *device = (const device_config *)ptr;
-
-	/* fire a update address strobe */
-	call_on_update_address(device, 0);
-}
-
-
 static TIMER_CALLBACK( de_changed_timer_cb )
 {
-	const device_config *device = (const device_config *)ptr;
+	const device_config *device = ptr;
 	mc6845_t *mc6845 = get_safe_token(device);
 
 	/* call the callback function -- we know it exists */
-	devcb_call_write_line(&mc6845->out_de_func, is_display_enabled(mc6845));
+	mc6845->intf->on_de_changed(device, is_display_enabled(mc6845));
 
 	update_de_changed_timer(mc6845);
 }
 
 
-static TIMER_CALLBACK( cur_on_timer_cb )
-{
-	const device_config *device = (const device_config *)ptr;
-	mc6845_t *mc6845 = get_safe_token(device);
-
-	/* call the callback function -- we know it exists */
-	devcb_call_write_line(&mc6845->out_cur_func, TRUE);
-}
-
-
-static TIMER_CALLBACK( cur_off_timer_cb )
-{
-	const device_config *device = (const device_config *)ptr;
-	mc6845_t *mc6845 = get_safe_token(device);
-
-	/* call the callback function -- we know it exists */
-	devcb_call_write_line(&mc6845->out_cur_func, FALSE);
-
-	update_cur_changed_timers(mc6845);
-}
-
-
 static TIMER_CALLBACK( vsync_on_timer_cb )
 {
-	const device_config *device = (const device_config *)ptr;
+	const device_config *device = ptr;
 	mc6845_t *mc6845 = get_safe_token(device);
 
 	/* call the callback function -- we know it exists */
-	devcb_call_write_line(&mc6845->out_vsync_func, TRUE);
+	mc6845->intf->on_vsync_changed(device, TRUE);
 }
 
 
 static TIMER_CALLBACK( vsync_off_timer_cb )
 {
-	const device_config *device = (const device_config *)ptr;
+	const device_config *device = ptr;
 	mc6845_t *mc6845 = get_safe_token(device);
 
 	/* call the callback function -- we know it exists */
-	devcb_call_write_line(&mc6845->out_vsync_func, FALSE);
+	mc6845->intf->on_vsync_changed(device, FALSE);
 
 	update_vsync_changed_timers(mc6845);
 }
@@ -613,21 +434,21 @@ static TIMER_CALLBACK( vsync_off_timer_cb )
 
 static TIMER_CALLBACK( hsync_on_timer_cb )
 {
-	const device_config *device = (const device_config *)ptr;
+	const device_config *device = ptr;
 	mc6845_t *mc6845 = get_safe_token(device);
 
 	/* call the callback function -- we know it exists */
-	devcb_call_write_line(&mc6845->out_hsync_func, TRUE);
+	mc6845->intf->on_hsync_changed(device, TRUE);
 }
 
 
 static TIMER_CALLBACK( hsync_off_timer_cb )
 {
-	const device_config *device = (const device_config *)ptr;
+	const device_config *device = ptr;
 	mc6845_t *mc6845 = get_safe_token(device);
 
 	/* call the callback function -- we know it exists */
-	devcb_call_write_line(&mc6845->out_hsync_func, FALSE);
+	mc6845->intf->on_hsync_changed(device, FALSE);
 
 	update_hsync_changed_timers(mc6845);
 }
@@ -688,7 +509,7 @@ UINT8 mc6845_get_ra(const device_config *device)
 
 static TIMER_CALLBACK( light_pen_latch_timer_cb )
 {
-	const device_config *device = (const device_config *)ptr;
+	const device_config *device = ptr;
 	mc6845_t *mc6845 = get_safe_token(device);
 
 	mc6845->light_pen_addr = mc6845_get_ma(device);
@@ -739,7 +560,7 @@ void mc6845_set_clock(const device_config *device, int clock)
 	if (clock != mc6845->clock)
 	{
 		mc6845->clock = clock;
-		recompute_parameters(mc6845, TRUE);
+		recompute_parameters(mc6845, FALSE);
 	}
 }
 
@@ -857,90 +678,74 @@ void mc6845_update(const device_config *device, bitmap_t *bitmap, const rectangl
 static void common_start(const device_config *device, int device_type)
 {
 	mc6845_t *mc6845 = get_safe_token(device);
+	char unique_tag[30];
 
 	/* validate arguments */
 	assert(device != NULL);
 	assert(device->tag != NULL);
+	assert(strlen(device->tag) < 20);
 
-	mc6845->intf = (const mc6845_interface *)device->static_config;
+	mc6845->intf = device->static_config;
 	mc6845->device_type = device_type;
 
 	if (mc6845->intf != NULL)
 	{
-		assert(device->clock > 0);
+		assert(mc6845->intf->clock > 0);
 		assert(mc6845->intf->hpixels_per_column > 0);
 
-		/* resolve callbacks */
-		devcb_resolve_write_line(&mc6845->out_de_func, &mc6845->intf->out_de_func, device);
-		devcb_resolve_write_line(&mc6845->out_cur_func, &mc6845->intf->out_cur_func, device);
-		devcb_resolve_write_line(&mc6845->out_hsync_func, &mc6845->intf->out_hsync_func, device);
-		devcb_resolve_write_line(&mc6845->out_vsync_func, &mc6845->intf->out_vsync_func, device);
-
 		/* copy the initial parameters */
-		mc6845->clock = device->clock;
+		mc6845->clock = mc6845->intf->clock;
 		mc6845->hpixels_per_column = mc6845->intf->hpixels_per_column;
 
 		/* get the screen device */
-		mc6845->screen = devtag_get_device(device->machine, mc6845->intf->screen_tag);
+		mc6845->screen = device_list_find_by_tag(device->machine->config->devicelist, VIDEO_SCREEN, mc6845->intf->screen_tag);
 		assert(mc6845->screen != NULL);
 
 		/* create the timers */
-		if (mc6845->out_de_func.target != NULL || supports_transparent[mc6845->device_type])
+		if (mc6845->intf->on_de_changed != NULL)
+			mc6845->de_changed_timer = timer_alloc(de_changed_timer_cb, (void *)device);
+
+		if (mc6845->intf->on_hsync_changed != NULL)
 		{
-			mc6845->de_changed_timer = timer_alloc(device->machine, de_changed_timer_cb, (void *)device);
-			if(supports_transparent[mc6845->device_type])
-			{
-				mc6845->upd_adr_timer = timer_alloc(device->machine, upd_adr_timer_cb, (void *)device);
-			}
+			mc6845->hsync_on_timer = timer_alloc(hsync_on_timer_cb, (void *)device);
+			mc6845->hsync_off_timer = timer_alloc(hsync_off_timer_cb, (void *)device);
 		}
 
-		if (mc6845->out_cur_func.target != NULL)
+		if (mc6845->intf->on_vsync_changed != NULL)
 		{
-			mc6845->cur_on_timer = timer_alloc(device->machine, cur_on_timer_cb, (void *)device);
-			mc6845->cur_off_timer = timer_alloc(device->machine, cur_off_timer_cb, (void *)device);
-		}
-
-		if (mc6845->out_hsync_func.target != NULL)
-		{
-			mc6845->hsync_on_timer = timer_alloc(device->machine, hsync_on_timer_cb, (void *)device);
-			mc6845->hsync_off_timer = timer_alloc(device->machine, hsync_off_timer_cb, (void *)device);
-		}
-
-		if (mc6845->out_vsync_func.target != NULL)
-		{
-			mc6845->vsync_on_timer = timer_alloc(device->machine, vsync_on_timer_cb, (void *)device);
-			mc6845->vsync_off_timer = timer_alloc(device->machine, vsync_off_timer_cb, (void *)device);
+			mc6845->vsync_on_timer = timer_alloc(vsync_on_timer_cb, (void *)device);
+			mc6845->vsync_off_timer = timer_alloc(vsync_off_timer_cb, (void *)device);
 		}
 	}
 
-	mc6845->light_pen_latch_timer = timer_alloc(device->machine, light_pen_latch_timer_cb, (void *)device);
+	mc6845->light_pen_latch_timer = timer_alloc(light_pen_latch_timer_cb, (void *)device);
 
 	/* register for state saving */
+	state_save_combine_module_and_tag(unique_tag, device_tags[device_type], device->tag);
+
 	state_save_register_postload(device->machine, mc6845_state_save_postload, mc6845);
 
-	state_save_register_device_item(device, 0, mc6845->clock);
-	state_save_register_device_item(device, 0, mc6845->hpixels_per_column);
-	state_save_register_device_item(device, 0, mc6845->register_address_latch);
-	state_save_register_device_item(device, 0, mc6845->horiz_char_total);
-	state_save_register_device_item(device, 0, mc6845->horiz_disp);
-	state_save_register_device_item(device, 0, mc6845->horiz_sync_pos);
-	state_save_register_device_item(device, 0, mc6845->sync_width);
-	state_save_register_device_item(device, 0, mc6845->vert_char_total);
-	state_save_register_device_item(device, 0, mc6845->vert_total_adj);
-	state_save_register_device_item(device, 0, mc6845->vert_disp);
-	state_save_register_device_item(device, 0, mc6845->vert_sync_pos);
-	state_save_register_device_item(device, 0, mc6845->mode_control);
-	state_save_register_device_item(device, 0, mc6845->max_ras_addr);
-	state_save_register_device_item(device, 0, mc6845->cursor_start_ras);
-	state_save_register_device_item(device, 0, mc6845->cursor_end_ras);
-	state_save_register_device_item(device, 0, mc6845->disp_start_addr);
-	state_save_register_device_item(device, 0, mc6845->cursor_addr);
-	state_save_register_device_item(device, 0, mc6845->light_pen_addr);
-	state_save_register_device_item(device, 0, mc6845->light_pen_latched);
-	state_save_register_device_item(device, 0, mc6845->cursor_state);
-	state_save_register_device_item(device, 0, mc6845->cursor_blink_count);
-	state_save_register_device_item(device, 0, mc6845->update_addr);
-	state_save_register_device_item(device, 0, mc6845->update_ready_bit);
+	state_save_register_item(unique_tag, 0, mc6845->clock);
+	state_save_register_item(unique_tag, 0, mc6845->hpixels_per_column);
+	state_save_register_item(unique_tag, 0, mc6845->register_address_latch);
+	state_save_register_item(unique_tag, 0, mc6845->horiz_char_total);
+	state_save_register_item(unique_tag, 0, mc6845->horiz_disp);
+	state_save_register_item(unique_tag, 0, mc6845->horiz_sync_pos);
+	state_save_register_item(unique_tag, 0, mc6845->sync_width);
+	state_save_register_item(unique_tag, 0, mc6845->vert_char_total);
+	state_save_register_item(unique_tag, 0, mc6845->vert_total_adj);
+	state_save_register_item(unique_tag, 0, mc6845->vert_disp);
+	state_save_register_item(unique_tag, 0, mc6845->vert_sync_pos);
+	state_save_register_item(unique_tag, 0, mc6845->mode_control);
+	state_save_register_item(unique_tag, 0, mc6845->max_ras_addr);
+	state_save_register_item(unique_tag, 0, mc6845->cursor_start_ras);
+	state_save_register_item(unique_tag, 0, mc6845->cursor_end_ras);
+	state_save_register_item(unique_tag, 0, mc6845->disp_start_addr);
+	state_save_register_item(unique_tag, 0, mc6845->cursor_addr);
+	state_save_register_item(unique_tag, 0, mc6845->light_pen_addr);
+	state_save_register_item(unique_tag, 0, mc6845->light_pen_latched);
+	state_save_register_item(unique_tag, 0, mc6845->cursor_state);
+	state_save_register_item(unique_tag, 0, mc6845->cursor_blink_count);
 }
 
 static DEVICE_START( mc6845 )
@@ -986,40 +791,26 @@ static DEVICE_RESET( mc6845 )
 	/* internal registers other than status remain unchanged, all outputs go low */
 	if (mc6845->intf != NULL)
 	{
-		if (mc6845->out_de_func.target != NULL)
-			devcb_call_write_line(&mc6845->out_de_func, FALSE);
+		if (mc6845->intf->on_de_changed != NULL)
+			mc6845->intf->on_de_changed(device, FALSE);
 
-		if (mc6845->out_hsync_func.target != NULL)
-			devcb_call_write_line(&mc6845->out_hsync_func, FALSE);
+		if (mc6845->intf->on_hsync_changed != NULL)
+			mc6845->intf->on_hsync_changed(device, FALSE);
 
-		if (mc6845->out_vsync_func.target != NULL)
-			devcb_call_write_line(&mc6845->out_vsync_func, FALSE);
+		if (mc6845->intf->on_vsync_changed != NULL)
+			mc6845->intf->on_vsync_changed(device, FALSE);
 	}
 
 	mc6845->light_pen_latched = FALSE;
 }
 
-static DEVICE_VALIDITY_CHECK( mc6845 )
+
+static DEVICE_SET_INFO( mc6845 )
 {
-	int error = FALSE;
-	const mc6845_interface *intf = (const mc6845_interface *) device->static_config;
-
-	if (intf != NULL && intf->screen_tag != NULL)
+	switch (state)
 	{
-		if (device->clock <= 0)
-		{
-			mame_printf_error("%s: %s has an mc6845 with an invalid clock\n", driver->source_file, driver->name);
-			error = TRUE;
-		}
-
-		if (intf->hpixels_per_column <= 0)
-		{
-			mame_printf_error("%s: %s has an mc6845 with an invalid hpixels_per_column\n", driver->source_file, driver->name);
-			error = TRUE;
-		}
+		/* no parameters to set */
 	}
-
-	return error;
 }
 
 
@@ -1032,18 +823,18 @@ DEVICE_GET_INFO( mc6845 )
 		case DEVINFO_INT_INLINE_CONFIG_BYTES:			info->i = 0;								break;
 		case DEVINFO_INT_CLASS:							info->i = DEVICE_CLASS_PERIPHERAL;			break;
 
-		/* --- the following bits of info are returned as pointers to functions --- */
+		/* --- the following bits of info are returned as pointers to data or functions --- */
+		case DEVINFO_FCT_SET_INFO:						info->set_info = DEVICE_SET_INFO_NAME(mc6845); break;
 		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(mc6845);	break;
 		case DEVINFO_FCT_STOP:							/* Nothing */								break;
 		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME(mc6845);	break;
-		case DEVINFO_FCT_VALIDITY_CHECK:				info->validity_check = DEVICE_VALIDITY_CHECK_NAME(mc6845); break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Motorola 6845");			break;
-		case DEVINFO_STR_FAMILY:						strcpy(info->s, "MC6845 CRTC");				break;
-		case DEVINFO_STR_VERSION:						strcpy(info->s, "1.61");					break;
-		case DEVINFO_STR_SOURCE_FILE:					strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:						strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case DEVINFO_STR_NAME:							info->s = "Motorola 6845";					break;
+		case DEVINFO_STR_FAMILY:						info->s = "MC6845 CRTC";					break;
+		case DEVINFO_STR_VERSION:						info->s = "1.61";							break;
+		case DEVINFO_STR_SOURCE_FILE:					info->s = __FILE__;							break;
+		case DEVINFO_STR_CREDITS:						info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 
@@ -1053,7 +844,7 @@ DEVICE_GET_INFO( mc6845_1 )
 	switch (state)
 	{
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Motorla 6845-1");			break;
+		case DEVINFO_STR_NAME:							info->s = "Motorla 6845-1";					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
 		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(mc6845_1);	break;
@@ -1068,7 +859,7 @@ DEVICE_GET_INFO( c6545_1 )
 	switch (state)
 	{
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "MOS Technology 6545-1");	break;
+		case DEVINFO_STR_NAME:							info->s = "MOS Technology 6545-1";			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
 		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(c6545_1);	break;
@@ -1083,7 +874,7 @@ DEVICE_GET_INFO( r6545_1 )
 	switch (state)
 	{
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Rockwell 6545-1");			break;
+		case DEVINFO_STR_NAME:							info->s = "Rockwell 6545-1";				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
 		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(r6545_1);	break;
@@ -1098,7 +889,7 @@ DEVICE_GET_INFO( h46505 )
 	switch (state)
 	{
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Hitachi 46505");			break;
+		case DEVINFO_STR_NAME:							info->s = "Hitachi 46505";					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
 		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(h46505);	break;
@@ -1113,7 +904,7 @@ DEVICE_GET_INFO( hd6845 )
 	switch (state)
 	{
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Hitachi 6845");			break;
+		case DEVINFO_STR_NAME:							info->s = "Hitachi 6845";					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
 		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(hd6845);	break;
@@ -1128,7 +919,7 @@ DEVICE_GET_INFO( sy6545_1 )
 	switch (state)
 	{
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Synertek 6545-1");			break;
+		case DEVINFO_STR_NAME:							info->s = "Synertek 6545-1";				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
 		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(sy6545_1);	break;

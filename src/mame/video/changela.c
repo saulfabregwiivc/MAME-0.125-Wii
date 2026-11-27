@@ -12,7 +12,15 @@ Todo: Priority between tree0 and tree1.
 ***************************************************************************/
 
 #include "driver.h"
-#include "includes/changela.h"
+
+
+extern UINT8 changela_tree0_col;
+extern UINT8 changela_tree1_col;
+extern UINT8 changela_left_bank_col;
+extern UINT8 changela_right_bank_col;
+extern UINT8 changela_boat_shore_col;
+extern UINT8 changela_collision_reset;
+extern UINT8 changela_tree_collision_reset;
 
 
 static UINT32 slopeROM_bank;
@@ -30,24 +38,24 @@ static TIMER_CALLBACK( changela_scanline_callback );
 
 VIDEO_START( changela )
 {
-	memory_devices = auto_alloc_array(machine, UINT8, 4 * 0x800); /* 0 - not connected, 1,2,3 - RAMs*/
-	tree_ram = auto_alloc_array(machine, UINT8, 2 * 0x20);
+	memory_devices = auto_malloc(4 * 0x800); /* 0 - not connected, 1,2,3 - RAMs*/
+	tree_ram = auto_malloc(2 * 0x20);
 
 	obj0_bitmap  = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	river_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	tree0_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	tree1_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	changela_scanline_timer = timer_alloc(machine, changela_scanline_callback, NULL);
+	changela_scanline_timer = timer_alloc(changela_scanline_callback, NULL);
 	timer_adjust_oneshot(changela_scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, 30, 0), 30);
 
-	state_save_register_global(machine, slopeROM_bank);
-	state_save_register_global(machine, tree_en);
-	state_save_register_global(machine, horizon);
-	state_save_register_global(machine, mem_dev_selected);
+	state_save_register_global(slopeROM_bank);
+	state_save_register_global(tree_en);
+	state_save_register_global(horizon);
+	state_save_register_global(mem_dev_selected);
 
-	state_save_register_global_pointer(machine, memory_devices, 4*0x800);
-	state_save_register_global_pointer(machine, tree_ram, 2*0x20);
+	state_save_register_global_pointer(memory_devices, 4*0x800);
+	state_save_register_global_pointer(tree_ram, 2*0x20);
 }
 
 /**************************************************************************
@@ -55,11 +63,11 @@ VIDEO_START( changela )
     Obj 0 - Sprite Layer
 
 ***************************************************************************/
-static void draw_obj0(running_machine *machine, bitmap_t *bitmap, int sy)
+static void draw_obj0(bitmap_t *bitmap, int sy)
 {
 	int sx, i;
 
-	UINT8* ROM = memory_region(machine, "user1");
+	UINT8* ROM = memory_region(REGION_USER1);
 	UINT8* RAM = spriteram;
 
 	for(sx = 0; sx < 256; sx++)
@@ -116,11 +124,11 @@ static void draw_obj0(running_machine *machine, bitmap_t *bitmap, int sy)
     Obj 1 - Text Layer
 
 ***************************************************************************/
-static void draw_obj1(running_machine *machine, bitmap_t *bitmap)
+static void draw_obj1(bitmap_t *bitmap)
 {
 	int sx, sy;
 
-	UINT8* ROM = memory_region(machine, "gfx2");
+	UINT8* ROM = memory_region(REGION_GFX2);
 	UINT8* RAM = videoram;
 
 	UINT8 reg[4] = { 0 }; /* 4x4-bit registers (U58, U59) */
@@ -179,15 +187,15 @@ static void draw_obj1(running_machine *machine, bitmap_t *bitmap)
     River Video Generator
 
 ***************************************************************************/
-static void draw_river(running_machine *machine, bitmap_t *bitmap, int sy)
+static void draw_river(bitmap_t *bitmap, int sy)
 {
 	int sx, i, j;
 
-	UINT8* ROM = memory_region(machine, "user2");
+	UINT8* ROM = memory_region(REGION_USER2);
 	UINT8* RAM = memory_devices + 0x800;
-	UINT8* TILE_ROM = memory_region(machine, "gfx1");
+	UINT8* TILE_ROM = memory_region(REGION_GFX1);
 	UINT8* TILE_RAM = memory_devices + 0x1000;
-	UINT8* PROM = memory_region(machine, "proms");
+	UINT8* PROM = memory_region(REGION_PROMS);
 
 	static UINT8 v_count = 0;
 
@@ -358,19 +366,19 @@ static void draw_river(running_machine *machine, bitmap_t *bitmap, int sy)
     Tree Generators
 
 ***************************************************************************/
-static void draw_tree(running_machine *machine, bitmap_t *bitmap, int sy, int tree_num)
+static void draw_tree(bitmap_t *bitmap, int sy, int tree_num)
 {
 	int sx, i, j;
 
 	/* State machine */
-	UINT8* ROM = memory_region(machine, "user2");
+	UINT8* ROM = memory_region(REGION_USER2);
 	UINT8* RAM = memory_devices + 0x840 + 0x40*tree_num;
-	UINT8* PROM = memory_region(machine, "proms");
+	UINT8* PROM = memory_region(REGION_PROMS);
 
 	/* Tree Data */
 	UINT8* RAM2 = tree_ram + 0x20*tree_num;
-	UINT8* TILE_ROM = ( tree_num ? (memory_region(machine, "user3") + 0x1000) : (memory_region(machine, "gfx1") + 0x2000) );
-	UINT8* TILE_RAM = ( tree_num ? (memory_region(machine, "user3")) : (memory_devices + 0x1800) );
+	UINT8* TILE_ROM = ( tree_num ? (memory_region(REGION_USER3) + 0x1000) : (memory_region(REGION_GFX1) + 0x2000) );
+	UINT8* TILE_RAM = ( tree_num ? (memory_region(REGION_USER3)) : (memory_devices + 0x1800) );
 
 	static UINT8 v_count = 0;
 	static int tree_on[2] = { 0 };
@@ -663,15 +671,15 @@ static TIMER_CALLBACK( changela_scanline_callback )
 
 	/* clear the current scanline first */
 	rectangle rect = { 0, 255, sy, sy };
-	bitmap_fill(river_bitmap, &rect, 0x00);
-	bitmap_fill(obj0_bitmap, &rect, 0x00);
-	bitmap_fill(tree0_bitmap, &rect, 0x00);
-	bitmap_fill(tree1_bitmap, &rect, 0x00);
+	fillbitmap(river_bitmap, 0x00, &rect);
+	fillbitmap(obj0_bitmap, 0x00, &rect);
+	fillbitmap(tree0_bitmap, 0x00, &rect);
+	fillbitmap(tree1_bitmap, 0x00, &rect);
 
-	draw_river(machine, river_bitmap, sy);
-	draw_obj0(machine, obj0_bitmap, sy);
-	draw_tree(machine, tree0_bitmap, sy, 0);
-	draw_tree(machine, tree1_bitmap, sy, 1);
+	draw_river(river_bitmap, sy);
+	draw_obj0(obj0_bitmap, sy);
+	draw_tree(tree0_bitmap, sy, 0);
+	draw_tree(tree1_bitmap, sy, 1);
 
 	/* Collision Detection */
 	for(sx = 1; sx < 256; sx++)
@@ -738,7 +746,7 @@ VIDEO_UPDATE( changela )
 	copybitmap_trans(bitmap, obj0_bitmap,  0, 0, 0, 0, cliprect, 0);
 	copybitmap_trans(bitmap, tree0_bitmap, 0, 0, 0, 0, cliprect, 0);
 	copybitmap_trans(bitmap, tree1_bitmap, 0, 0, 0, 0, cliprect, 0);
-	draw_obj1(screen->machine, bitmap);
+	draw_obj1(bitmap);
 
 	return 0;
 }
@@ -776,7 +784,7 @@ WRITE8_HANDLER( changela_colors_w )
 	g = color_table[(c >> 3) & 0x07];
 	b = color_table[(c >> 6) & 0x07];
 
-	palette_set_color_rgb(space->machine,color_index,r,g,b);
+	palette_set_color_rgb(machine,color_index,r,g,b);
 }
 
 
@@ -789,11 +797,11 @@ WRITE8_HANDLER( changela_mem_device_select_w )
 	/*
     (data & 0x07) possible settings:
     0 - not connected (no device)
-    1 - ADR1 is 2114 RAM at U59 (state space->machine) (accessible range: 0x0000-0x003f)
+    1 - ADR1 is 2114 RAM at U59 (state machine) (accessible range: 0x0000-0x003f)
     2 - ADR2 is 2128 RAM at U109 (River RAM)    (accessible range: 0x0000-0x07ff)
     3 - ADR3 is 2128 RAM at U114 (Tree RAM)    (accessible range: 0x0000-0x07ff)
     4 - ADR4 is 2732 ROM at U7    (Tree ROM)    (accessible range: 0x0000-0x07ff)
-    5 - SLOPE is ROM at U44 (state space->machine)     (accessible range: 0x0000-0x07ff)
+    5 - SLOPE is ROM at U44 (state machine)     (accessible range: 0x0000-0x07ff)
     */
 }
 

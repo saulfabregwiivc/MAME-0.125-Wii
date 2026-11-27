@@ -5,6 +5,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "profiler.h"
 #include "cpu/m6809/m6809.h"
 #include "irobot.h"
@@ -24,9 +25,9 @@
 #define IR_TIMING 				1		/* try to emulate MB and VG running time */
 #define DISASSEMBLE_MB_ROM		0		/* generate a disassembly of the mathbox ROMs */
 
-#define IR_CPU_STATE(m) \
+#define IR_CPU_STATE \
 	logerror(\
-			"%s, scanline: %d\n", cpuexec_describe_context(m), video_screen_get_vpos((m)->primary_screen))
+			"pc: %4x, scanline: %d\n", activecpu_get_previouspc(), video_screen_get_vpos(Machine->primary_screen))
 
 
 UINT8 irobot_vg_clear;
@@ -50,7 +51,7 @@ UINT8 *irobot_combase;
 UINT8 irobot_bufsel;
 UINT8 irobot_alphamap;
 
-static void irmb_run(running_machine *machine);
+static void irmb_run(void);
 
 
 /***********************************************************************/
@@ -93,13 +94,13 @@ static TIMER_CALLBACK( irvg_done_callback )
 WRITE8_HANDLER( irobot_statwr_w )
 {
 	logerror("write %2x ", data);
-	IR_CPU_STATE(space->machine);
+	IR_CPU_STATE;
 
 	irobot_combase = comRAM[data >> 7];
 	irobot_combase_mb = comRAM[(data >> 7) ^ 1];
 	irobot_bufsel = data & 0x02;
 	if (((data & 0x01) == 0x01) && (irobot_vg_clear == 0))
-		irobot_poly_clear(space->machine);
+		irobot_poly_clear();
 
 	irobot_vg_clear = data & 0x01;
 
@@ -111,31 +112,31 @@ WRITE8_HANDLER( irobot_statwr_w )
 			logerror("vg start ");
 		else
 			logerror("vg start [busy!] ");
-		IR_CPU_STATE(space->machine);
+		IR_CPU_STATE;
 		timer_adjust_oneshot(irvg_timer, ATTOTIME_IN_MSEC(10), 0);
 #endif
 		irvg_running=1;
 	}
 	if ((data & 0x10) && !(irobot_statwr & 0x10))
-		irmb_run(space->machine);
+		irmb_run();
 	irobot_statwr = data;
 }
 
 WRITE8_HANDLER( irobot_out0_w )
 {
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	irobot_out0 = data;
 	switch (data & 0x60)
 	{
 		case 0:
-			memory_set_bankptr(space->machine, 2, &RAM[0x1C000]);
+			memory_set_bankptr(2, &RAM[0x1C000]);
 			break;
 		case 0x20:
-			memory_set_bankptr(space->machine, 2, &RAM[0x1C800]);
+			memory_set_bankptr(2, &RAM[0x1C800]);
 			break;
 		case 0x40:
-			memory_set_bankptr(space->machine, 2, &RAM[0x1D000]);
+			memory_set_bankptr(2, &RAM[0x1D000]);
 			break;
 	}
 	irobot_outx = (data & 0x18) >> 3;
@@ -145,27 +146,27 @@ WRITE8_HANDLER( irobot_out0_w )
 
 WRITE8_HANDLER( irobot_rom_banksel_w )
 {
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	switch ((data & 0x0E) >> 1)
 	{
 		case 0:
-			memory_set_bankptr(space->machine, 1, &RAM[0x10000]);
+			memory_set_bankptr(1, &RAM[0x10000]);
 			break;
 		case 1:
-			memory_set_bankptr(space->machine, 1, &RAM[0x12000]);
+			memory_set_bankptr(1, &RAM[0x12000]);
 			break;
 		case 2:
-			memory_set_bankptr(space->machine, 1, &RAM[0x14000]);
+			memory_set_bankptr(1, &RAM[0x14000]);
 			break;
 		case 3:
-			memory_set_bankptr(space->machine, 1, &RAM[0x16000]);
+			memory_set_bankptr(1, &RAM[0x16000]);
 			break;
 		case 4:
-			memory_set_bankptr(space->machine, 1, &RAM[0x18000]);
+			memory_set_bankptr(1, &RAM[0x18000]);
 			break;
 		case 5:
-			memory_set_bankptr(space->machine, 1, &RAM[0x1A000]);
+			memory_set_bankptr(1, &RAM[0x1A000]);
 			break;
 	}
 	set_led_status(0,data & 0x10);
@@ -180,18 +181,18 @@ static TIMER_CALLBACK( scanline_callback )
     if (scanline == 224) irvg_vblank=1;
     logerror("SCANLINE CALLBACK %d\n",scanline);
     /* set the IRQ line state based on the 32V line state */
-    cputag_set_input_line(machine, "maincpu", M6809_IRQ_LINE, (scanline & 32) ? ASSERT_LINE : CLEAR_LINE);
+    cpunum_set_input_line(machine, 0, M6809_IRQ_LINE, (scanline & 32) ? ASSERT_LINE : CLEAR_LINE);
 
     /* set a callback for the next 32-scanline increment */
     scanline += 32;
     if (scanline >= 256) scanline = 0;
-    timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, scanline, 0), NULL, scanline, scanline_callback);
+    timer_set(video_screen_get_time_until_pos(machine->primary_screen, scanline, 0), NULL, scanline, scanline_callback);
 }
 
 static TIMER_CALLBACK( irmb_done_callback );
 MACHINE_RESET( irobot )
 {
-	UINT8 *MB = memory_region(machine, "mathbox");
+	UINT8 *MB = memory_region(REGION_CPU2);
 
 	/* initialize the memory regions */
 	mbROM 		= MB + 0x00000;
@@ -201,15 +202,15 @@ MACHINE_RESET( irobot )
 
 	irvg_vblank=0;
 	irvg_running = 0;
-	irvg_timer = timer_alloc(machine, irvg_done_callback, NULL);
+	irvg_timer = timer_alloc(irvg_done_callback, NULL);
 	irmb_running = 0;
-	irmb_timer = timer_alloc(machine, irmb_done_callback, NULL);
+	irmb_timer = timer_alloc(irmb_done_callback, NULL);
 
 	/* set an initial timer to go off on scanline 0 */
-	timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), NULL, 0, scanline_callback);
+	timer_set(video_screen_get_time_until_pos(machine->primary_screen, 0, 0), NULL, 0, scanline_callback);
 
-	irobot_rom_banksel_w(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM),0,0);
-	irobot_out0_w(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM),0,0);
+	irobot_rom_banksel_w(machine,0,0);
+	irobot_out0_w(machine,0,0);
 	irobot_combase = comRAM[0];
 	irobot_combase_mb = comRAM[1];
 	irobot_outx = 0;
@@ -225,9 +226,9 @@ READ8_HANDLER( irobot_control_r )
 {
 
 	if (irobot_control_num == 0)
-		return input_port_read(space->machine, "AN0");
+		return input_port_read_indexed(machine, 5);
 	else if (irobot_control_num == 1)
-		return input_port_read(space->machine, "AN1");
+		return input_port_read_indexed(machine, 6);
 	return 0;
 
 }
@@ -239,7 +240,7 @@ READ8_HANDLER( irobot_status_r )
 	int d=0;
 
 	logerror("status read. ");
-	IR_CPU_STATE(space->machine);
+	IR_CPU_STATE;
 
 	if (!irmb_running) d |= 0x20;
 	if (irvg_running) d |= 0x40;
@@ -369,13 +370,13 @@ static void irmb_dout(const irmb_ops *curop, UINT32 d)
 
 
 /* Convert microcode roms to a more usable form */
-static void load_oproms(running_machine *machine)
+static void load_oproms(void)
 {
-	UINT8 *MB = memory_region(machine, "proms") + 0x20;
+	UINT8 *MB = memory_region(REGION_PROMS) + 0x20;
 	int i;
 
 	/* allocate RAM */
-	mbops = auto_alloc_array(machine, irmb_ops, 1024);
+	mbops = auto_malloc(sizeof(irmb_ops) * 1024);
 
 	for (i = 0; i < 1024; i++)
 	{
@@ -450,14 +451,14 @@ DRIVER_INIT( irobot )
 		irmb_regs[i] = 0;
 	}
 	irmb_latch=0;
-	load_oproms(machine);
+	load_oproms();
 }
 
 static TIMER_CALLBACK( irmb_done_callback )
 {
     logerror("mb done. ");
 	irmb_running = 0;
-	cputag_set_input_line(machine, "maincpu", M6809_FIRQ_LINE, ASSERT_LINE);
+	cpunum_set_input_line(machine, 0, M6809_FIRQ_LINE, ASSERT_LINE);
 }
 
 
@@ -574,7 +575,7 @@ static TIMER_CALLBACK( irmb_done_callback )
 
 
 /* Run mathbox */
-static void irmb_run(running_machine *machine)
+static void irmb_run(void)
 {
 	const irmb_ops *prevop = &mbops[0];
 	const irmb_ops *curop = &mbops[0];
@@ -589,7 +590,7 @@ static void irmb_run(running_machine *machine)
 	UINT32 SP = 0;
 	UINT32 icount = 0;
 
-	profiler_mark_start(PROFILER_USER1);
+	profiler_mark(PROFILER_USER1);
 
 	while ((prevop->flags & (FL_DPSEL | FL_carry)) != (FL_DPSEL | FL_carry))
 	{
@@ -842,7 +843,7 @@ default:	case 0x3f:	IXOR(irmb_din(curop), 0);							break;
 				irmb_latch = Y;
 		}
 	}
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 
 	logerror("%d instructions for Mathbox \n", icount);
 
@@ -852,16 +853,16 @@ default:	case 0x3f:	IXOR(irmb_din(curop), 0);							break;
 	{
 		timer_adjust_oneshot(irmb_timer, attotime_mul(ATTOTIME_IN_HZ(12000000), icount), 0);
 		logerror("mb start ");
-		IR_CPU_STATE(machine);
+		IR_CPU_STATE;
 	}
 	else
 	{
 		logerror("mb start [busy!] ");
-		IR_CPU_STATE(machine);
+		IR_CPU_STATE;
 		timer_adjust_oneshot(irmb_timer, attotime_mul(ATTOTIME_IN_NSEC(200), icount), 0);
 	}
 #else
-	cputag_set_input_line(machine, "maincpu", M6809_FIRQ_LINE, ASSERT_LINE);
+	cpunum_set_input_line(Machine, 0, M6809_FIRQ_LINE, ASSERT_LINE);
 #endif
 	irmb_running=1;
 }

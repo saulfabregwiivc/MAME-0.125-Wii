@@ -11,50 +11,38 @@
 #include "ymf262.h"
 
 
-typedef struct _ymf262_state ymf262_state;
-struct _ymf262_state
+struct ymf262_info
 {
 	sound_stream *	stream;
-	emu_timer *		timer[2];
+	emu_timer *	timer[2];
 	void *			chip;
-	const ymf262_interface *intf;
-	const device_config *device;
+	const struct YMF262interface *intf;
 };
-
-
-INLINE ymf262_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_YMF262);
-	return (ymf262_state *)device->token;
-}
 
 
 
 
 static void IRQHandler_262(void *param,int irq)
 {
-	ymf262_state *info = (ymf262_state *)param;
-	if (info->intf->handler) (info->intf->handler)(info->device, irq);
+	struct ymf262_info *info = param;
+	if (info->intf->handler) (info->intf->handler)(irq);
 }
 
 static TIMER_CALLBACK( timer_callback_262_0 )
 {
-	ymf262_state *info = (ymf262_state *)ptr;
-	ymf262_timer_over(info->chip, 0);
+	struct ymf262_info *info = ptr;
+	YMF262TimerOver(info->chip, 0);
 }
 
 static TIMER_CALLBACK( timer_callback_262_1 )
 {
-	ymf262_state *info = (ymf262_state *)ptr;
-	ymf262_timer_over(info->chip, 1);
+	struct ymf262_info *info = ptr;
+	YMF262TimerOver(info->chip, 1);
 }
 
 static void timer_handler_262(void *param,int timer, attotime period)
 {
-	ymf262_state *info = (ymf262_state *)param;
+	struct ymf262_info *info = param;
 	if( attotime_compare(period, attotime_zero) == 0 )
 	{	/* Reset FM Timer */
 		timer_enable(info->timer[timer], 0);
@@ -65,98 +53,137 @@ static void timer_handler_262(void *param,int timer, attotime period)
 	}
 }
 
-static STREAM_UPDATE( ymf262_stream_update )
+static void ymf262_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **buffers, int length)
 {
-	ymf262_state *info = (ymf262_state *)param;
-	ymf262_update_one(info->chip, outputs, samples);
+	struct ymf262_info *info = param;
+	YMF262UpdateOne(info->chip, buffers, length);
 }
 
 static void _stream_update(void *param, int interval)
 {
-	ymf262_state *info = (ymf262_state *)param;
+	struct ymf262_info *info = param;
 	stream_update(info->stream);
 }
 
 
-static DEVICE_START( ymf262 )
+static void *ymf262_start(int sndindex, int clock, const void *config)
 {
-	static const ymf262_interface dummy = { 0 };
-	ymf262_state *info = get_safe_token(device);
-	int rate = device->clock/288;
+	static const struct YMF262interface dummy = { 0 };
+	struct ymf262_info *info;
+	int rate = clock/288;
 
-	info->intf = device->static_config ? (const ymf262_interface *)device->static_config : &dummy;
-	info->device = device;
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
+
+	info->intf = config ? config : &dummy;
 
 	/* stream system initialize */
-	info->chip = ymf262_init(device,device->clock,rate);
-	assert_always(info->chip != NULL, "Error creating YMF262 chip");
+	info->chip = YMF262Init(clock,rate);
+	if (info->chip == NULL)
+		return NULL;
 
-	info->stream = stream_create(device,0,4,rate,info,ymf262_stream_update);
+	info->stream = stream_create(0,4,rate,info,ymf262_stream_update);
 
 	/* YMF262 setup */
-	ymf262_set_timer_handler (info->chip, timer_handler_262, info);
-	ymf262_set_irq_handler   (info->chip, IRQHandler_262, info);
-	ymf262_set_update_handler(info->chip, _stream_update, info);
+	YMF262SetTimerHandler (info->chip, timer_handler_262, info);
+	YMF262SetIRQHandler   (info->chip, IRQHandler_262, info);
+	YMF262SetUpdateHandler(info->chip, _stream_update, info);
 
-	info->timer[0] = timer_alloc(device->machine, timer_callback_262_0, info);
-	info->timer[1] = timer_alloc(device->machine, timer_callback_262_1, info);
+	info->timer[0] = timer_alloc(timer_callback_262_0, info);
+	info->timer[1] = timer_alloc(timer_callback_262_1, info);
+
+	return info;
 }
 
-static DEVICE_STOP( ymf262 )
+static void ymf262_stop(void *token)
 {
-	ymf262_state *info = get_safe_token(device);
-	ymf262_shutdown(info->chip);
+	struct ymf262_info *info = token;
+	YMF262Shutdown(info->chip);
 }
 
 /* reset */
-static DEVICE_RESET( ymf262 )
+static void ymf262_reset(void *token)
 {
-	ymf262_state *info = get_safe_token(device);
-	ymf262_reset_chip(info->chip);
+	struct ymf262_info *info = token;
+	YMF262ResetChip(info->chip);
 }
 
-
-READ8_DEVICE_HANDLER( ymf262_r )
-{
-	ymf262_state *info = get_safe_token(device);
-	return ymf262_read(info->chip, offset & 3);
+/* chip #0 */
+READ8_HANDLER( YMF262_status_0_r ) {
+	struct ymf262_info *info = sndti_token(SOUND_YMF262, 0);
+	return YMF262Read(info->chip, 0);
+}
+WRITE8_HANDLER( YMF262_register_A_0_w ) {
+	struct ymf262_info *info = sndti_token(SOUND_YMF262, 0);
+	YMF262Write(info->chip, 0, data);
+}
+WRITE8_HANDLER( YMF262_data_A_0_w ) {
+	struct ymf262_info *info = sndti_token(SOUND_YMF262, 0);
+	YMF262Write(info->chip, 1, data);
+}
+WRITE8_HANDLER( YMF262_register_B_0_w ) {
+	struct ymf262_info *info = sndti_token(SOUND_YMF262, 0);
+	YMF262Write(info->chip, 2, data);
+}
+WRITE8_HANDLER( YMF262_data_B_0_w ) {
+	struct ymf262_info *info = sndti_token(SOUND_YMF262, 0);
+	YMF262Write(info->chip, 3, data);
 }
 
-WRITE8_DEVICE_HANDLER( ymf262_w )
-{
-	ymf262_state *info = get_safe_token(device);
-	ymf262_write(info->chip, offset & 3, data);
+/* chip #1 */
+READ8_HANDLER( YMF262_status_1_r ) {
+	struct ymf262_info *info = sndti_token(SOUND_YMF262, 1);
+	return YMF262Read(info->chip, 0);
 }
-
-READ8_DEVICE_HANDLER ( ymf262_status_r ) { return ymf262_r(device, 0); }
-WRITE8_DEVICE_HANDLER( ymf262_register_a_w ) { ymf262_w(device, 0, data); }
-WRITE8_DEVICE_HANDLER( ymf262_register_b_w ) { ymf262_w(device, 2, data); }
-WRITE8_DEVICE_HANDLER( ymf262_data_a_w ) { ymf262_w(device, 1, data); }
-WRITE8_DEVICE_HANDLER( ymf262_data_b_w ) { ymf262_w(device, 3, data); }
+WRITE8_HANDLER( YMF262_register_A_1_w ) {
+	struct ymf262_info *info = sndti_token(SOUND_YMF262, 1);
+	YMF262Write(info->chip, 0, data);
+}
+WRITE8_HANDLER( YMF262_data_A_1_w ) {
+	struct ymf262_info *info = sndti_token(SOUND_YMF262, 1);
+	YMF262Write(info->chip, 1, data);
+}
+WRITE8_HANDLER( YMF262_register_B_1_w ) {
+	struct ymf262_info *info = sndti_token(SOUND_YMF262, 1);
+	YMF262Write(info->chip, 2, data);
+}
+WRITE8_HANDLER( YMF262_data_B_1_w ) {
+	struct ymf262_info *info = sndti_token(SOUND_YMF262, 1);
+	YMF262Write(info->chip, 3, data);
+}
 
 
 /**************************************************************************
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( ymf262 )
+static void ymf262_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void ymf262_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(ymf262_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( ymf262 );				break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( ymf262 );				break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( ymf262 );				break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = ymf262_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = ymf262_start;				break;
+		case SNDINFO_PTR_STOP:							info->stop = ymf262_stop;				break;
+		case SNDINFO_PTR_RESET:							info->reset = ymf262_reset;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "YMF262");							break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Yamaha FM");						break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");								break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);							break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "YMF262";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Yamaha FM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

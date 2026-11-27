@@ -52,24 +52,24 @@ static TILE_GET_INFO( get_tile_info4 ) { get_tile_info(machine,tileinfo,tile_ind
 static TILE_GET_INFO( get_tile_info5 ) { get_tile_info(machine,tileinfo,tile_index,&mTilemapInfo.videoram[0x4408]); }
 
 void
-namco_tilemap_init( running_machine *machine, int gfxbank, void *maskBaseAddr,
+namco_tilemap_init( int gfxbank, void *maskBaseAddr,
 	void (*cb)( UINT16 code, int *gfx, int *mask) )
 {
 	int i;
 	mTilemapInfo.gfxbank = gfxbank;
-	mTilemapInfo.maskBaseAddr = (UINT8 *)maskBaseAddr;
+	mTilemapInfo.maskBaseAddr = maskBaseAddr;
 	mTilemapInfo.cb = cb;
-	mTilemapInfo.videoram = auto_alloc_array(machine, UINT16,  0x10000 );
+	mTilemapInfo.videoram = auto_malloc( 0x10000*2 );
 
 		/* four scrolling tilemaps */
-		mTilemapInfo.tmap[0] = tilemap_create(machine, get_tile_info0,tilemap_scan_rows,8,8,64,64);
-		mTilemapInfo.tmap[1] = tilemap_create(machine, get_tile_info1,tilemap_scan_rows,8,8,64,64);
-		mTilemapInfo.tmap[2] = tilemap_create(machine, get_tile_info2,tilemap_scan_rows,8,8,64,64);
-		mTilemapInfo.tmap[3] = tilemap_create(machine, get_tile_info3,tilemap_scan_rows,8,8,64,64);
+		mTilemapInfo.tmap[0] = tilemap_create(get_tile_info0,tilemap_scan_rows,8,8,64,64);
+		mTilemapInfo.tmap[1] = tilemap_create(get_tile_info1,tilemap_scan_rows,8,8,64,64);
+		mTilemapInfo.tmap[2] = tilemap_create(get_tile_info2,tilemap_scan_rows,8,8,64,64);
+		mTilemapInfo.tmap[3] = tilemap_create(get_tile_info3,tilemap_scan_rows,8,8,64,64);
 
 		/* two non-scrolling tilemaps */
-		mTilemapInfo.tmap[4] = tilemap_create(machine, get_tile_info4,tilemap_scan_rows,8,8,36,28);
-		mTilemapInfo.tmap[5] = tilemap_create(machine, get_tile_info5,tilemap_scan_rows,8,8,36,28);
+		mTilemapInfo.tmap[4] = tilemap_create(get_tile_info4,tilemap_scan_rows,8,8,36,28);
+		mTilemapInfo.tmap[5] = tilemap_create(get_tile_info5,tilemap_scan_rows,8,8,36,28);
 
 		/* define offsets for scrolling */
 		for( i=0; i<4; i++ )
@@ -265,9 +265,10 @@ WRITE32_HANDLER( namco_tilemapvideoram32_le_w )
 
 /**************************************************************************************/
 
-static void zdrawgfxzoom(
-		bitmap_t *dest_bmp,const rectangle *clip,const gfx_element *gfx,
+static void zdrawgfxzoom(running_machine *machine,
+		bitmap_t *dest_bmp,const gfx_element *gfx,
 		UINT32 code,UINT32 color,int flipx,int flipy,int sx,int sy,
+		const rectangle *clip,int transparency,int transparent_color,
 		int scalex, int scaley, int zpos )
 {
 	if (!scalex || !scaley) return;
@@ -275,9 +276,9 @@ static void zdrawgfxzoom(
 	{
 		if( gfx )
 		{
-			int shadow_offset = (gfx->machine->config->video_attributes&VIDEO_HAS_SHADOWS)?gfx->machine->config->total_colors:0;
-			const pen_t *pal = &gfx->machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
-			const UINT8 *source_base = gfx_element_get_data(gfx, code % gfx->total_elements);
+			int shadow_offset = (machine->config->video_attributes&VIDEO_HAS_SHADOWS)?machine->config->total_colors:0;
+			const pen_t *pal = &machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
+			UINT8 *source_base = gfx->gfxdata + (code % gfx->total_elements) * gfx->char_modulo;
 			int sprite_screen_height = (scaley*gfx->height+0x8000)>>16;
 			int sprite_screen_width = (scalex*gfx->width+0x8000)>>16;
 			if (sprite_screen_width && sprite_screen_height)
@@ -341,66 +342,68 @@ static void zdrawgfxzoom(
 				if( ex>sx )
 				{ /* skip if inner loop doesn't draw anything */
 					int y;
-					bitmap_t *priority_bitmap = gfx->machine->priority_bitmap;
-					if( priority_bitmap )
+					if (transparency == TRANSPARENCY_PEN)
 					{
-						for( y=sy; y<ey; y++ )
+						if( priority_bitmap )
 						{
-							const UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
-							UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
-							UINT8 *pri = BITMAP_ADDR8(priority_bitmap, y, 0);
-							int x, x_index = x_index_base;
-							if( mPalXOR )
+							for( y=sy; y<ey; y++ )
 							{
-								for( x=sx; x<ex; x++ )
+								UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
+								UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
+								UINT8 *pri = BITMAP_ADDR8(priority_bitmap, y, 0);
+								int x, x_index = x_index_base;
+								if( mPalXOR )
 								{
-									int c = source[x_index>>16];
-									if( c != 0xff )
+									for( x=sx; x<ex; x++ )
 									{
-										if( pri[x]<=zpos )
+										int c = source[x_index>>16];
+										if( c != transparent_color )
 										{
-											switch( c )
+											if( pri[x]<=zpos )
 											{
-											case 0:
-												dest[x] = 0x4000|(dest[x]&0x1fff);
-												break;
-											case 1:
-												dest[x] = 0x6000|(dest[x]&0x1fff);
-												break;
-											default:
-												dest[x] = pal[c];
-												break;
+												switch( c )
+												{
+												case 0:
+													dest[x] = 0x4000|(dest[x]&0x1fff);
+													break;
+												case 1:
+													dest[x] = 0x6000|(dest[x]&0x1fff);
+													break;
+												default:
+													dest[x] = pal[c];
+													break;
+												}
+												pri[x] = zpos;
 											}
-											pri[x] = zpos;
 										}
+										x_index += dx;
 									}
-									x_index += dx;
+									y_index += dy;
 								}
-								y_index += dy;
-							}
-							else
-							{
-								for( x=sx; x<ex; x++ )
+								else
 								{
-									int c = source[x_index>>16];
-									if( c != 0xff )
+									for( x=sx; x<ex; x++ )
 									{
-										if( pri[x]<=zpos )
+										int c = source[x_index>>16];
+										if( c != transparent_color )
 										{
-											if( color == 0xf && c==0xfe && shadow_offset )
+											if( pri[x]<=zpos )
 											{
-												dest[x] |= shadow_offset;
+												if( color == 0xf && c==0xfe && shadow_offset )
+												{
+													dest[x] |= shadow_offset;
+												}
+												else
+												{
+													dest[x] = pal[c];
+												}
+												pri[x] = zpos;
 											}
-											else
-											{
-												dest[x] = pal[c];
-											}
-											pri[x] = zpos;
 										}
+										x_index += dx;
 									}
-									x_index += dx;
+									y_index += dy;
 								}
-								y_index += dy;
 							}
 						}
 					}
@@ -417,7 +420,7 @@ namcos2_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle
 	int loop;
 	if( pri==0 )
 	{
-		bitmap_fill( machine->priority_bitmap, cliprect , 0);
+		fillbitmap( priority_bitmap, 0, cliprect );
 	}
 	for( loop=0; loop < 128; loop++ )
 	{
@@ -467,21 +470,25 @@ namcos2_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle
 				int scaley = (sizey<<16)/((word0&0x0200)?0x20:0x10);
 				if(scalex && scaley)
 				{
-					gfx_element *gfx = machine->gfx[rgn];
-
+					gfx_element gfx = *machine->gfx[rgn];
 					if( (word0&0x0200)==0 )
-						gfx_element_set_source_clip(gfx, (word1&0x0001) ? 16 : 0, 16, (word1&0x0002) ? 16 : 0, 16);
-					else
-						gfx_element_set_source_clip(gfx, 0, 32, 0, 32);
-
+					{
+						gfx.width = 16;
+						gfx.height = 16;
+						if( word1&0x0001 ) gfx.gfxdata += 16;
+						if( word1&0x0002 ) gfx.gfxdata += 16*gfx.line_modulo;
+					}
 					zdrawgfxzoom(
+						machine,
 						bitmap,
-						cliprect,
-						gfx,
+						&gfx,
 						sprn,
 						color,
 						flipx,flipy,
 						xpos,ypos,
+						cliprect,
+						TRANSPARENCY_PEN,0xff,
+						//(color==0x0f ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN),0xff,
 						scalex,scaley,
 						loop );
 				}
@@ -528,7 +535,7 @@ namcos2_draw_sprites_metalhawk(running_machine *machine, bitmap_t *bitmap, const
 	int loop;
 	if( pri==0 )
 	{
-		bitmap_fill( machine->priority_bitmap, cliprect , 0);
+		fillbitmap( priority_bitmap, 0, cliprect );
 	}
 	for( loop=0; loop < 128; loop++ )
 	{
@@ -608,13 +615,13 @@ namcos2_draw_sprites_metalhawk(running_machine *machine, bitmap_t *bitmap, const
 				rect.min_y += (tile&2)?16:0;
 				rect.max_y += (tile&2)?16:0;
 			}
-			zdrawgfxzoom(
-				bitmap,
-				&rect,
-				machine->gfx[0],
+			zdrawgfxzoom(machine,
+				bitmap,machine->gfx[0],
 				sprn, color,
 				flipx,flipy,
 				sx,sy,
+				&rect,
+				TRANSPARENCY_PEN,0xff,
 				scalex, scaley,
 				loop );
 		}
@@ -686,7 +693,7 @@ nth_word32( const UINT32 *pSource, int which )
 /* nth_byte32 is a general-purpose utility function, which allows us to
  * read from 32-bit aligned memory as if it were an array of bytes.
  */
-#ifdef UNUSED_FUNCTION
+#ifdef UNUSED_FUNCTON
 INLINE UINT8
 nth_byte32( const UINT32 *pSource, int which )
 {
@@ -872,14 +879,14 @@ draw_spriteC355(running_machine *machine, bitmap_t *bitmap, const rectangle *cli
 			tile = spritetile16[tile_index++];
 			if( (tile&0x8000)==0 )
 			{
-				zdrawgfxzoom(
-					bitmap,
-					&clip,
-					machine->gfx[mGfxC355],
+				zdrawgfxzoom(machine,
+					bitmap,machine->gfx[mGfxC355],
 					mpCodeToTile(tile) + offset,
 					color,
 					flipx,flipy,
 					sx,sy,
+					&clip,
+					TRANSPARENCY_PEN,0xff,
 					zoomx, zoomy, zpos );
 			}
 			if( !flipx )
@@ -905,7 +912,7 @@ static int DefaultCodeToTile( int code )
 }
 
 void
-namco_obj_init( running_machine *machine, int gfxbank, int palXOR, int (*codeToTile)( int code ) )
+namco_obj_init( int gfxbank, int palXOR, int (*codeToTile)( int code ) )
 {
 	mGfxC355 = gfxbank;
 	mPalXOR = palXOR;
@@ -917,7 +924,7 @@ namco_obj_init( running_machine *machine, int gfxbank, int palXOR, int (*codeToT
 	{
 		mpCodeToTile = DefaultCodeToTile;
 	}
-	spriteram16 = auto_alloc_array(machine, UINT16, 0x20000/2);
+	spriteram16 = auto_malloc(0x20000);
 	memset( spriteram16, 0, 0x20000 ); /* needed for Nebulas Ray */
 	memset( mSpritePos,0x00,sizeof(mSpritePos) );
 } /* namcosC355_init */
@@ -946,7 +953,7 @@ namco_obj_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *clip
 //  int offs = spriteram16[0x18000/2]; /* end-of-sprite-list */
 	if( pri==0 )
 	{
-		bitmap_fill( machine->priority_bitmap, cliprect , 0);
+		fillbitmap( priority_bitmap, 0, cliprect );
 	}
 //  if( offs==0 )
 	{ /* boot */
@@ -1019,7 +1026,7 @@ static UINT16 *rozbank16;
 static UINT16 *rozvideoram16;
 static UINT16 *rozcontrol16;
 static int mRozGfxBank;
-static const char * mRozMaskRegion;
+static int mRozMaskRegion;
 
 /**
  * Graphics ROM addressing varies across games.
@@ -1075,7 +1082,6 @@ roz_get_info( running_machine *machine, tile_data *tileinfo, int tile_index, int
 		if( tile&0x0200 ) mangle |= 0x0400;
 		if( tile&0x0400 ) mangle |= 0x0800;
 		if( tile&0x0800 ) mangle |= 0x1000;
-		tile &= 0x3fff; /* cap mask offset */
 		break;
 
 	default:
@@ -1086,7 +1092,7 @@ roz_get_info( running_machine *machine, tile_data *tileinfo, int tile_index, int
 		break;
 	}
 	SET_TILE_INFO( mRozGfxBank,mangle,0/*color*/,0/*flag*/ );
-	tileinfo->mask_data = 32*tile + (UINT8 *)memory_region( machine, mRozMaskRegion );
+	tileinfo->mask_data = 32*tile + (UINT8 *)memory_region( mRozMaskRegion );
 } /* roz_get_info */
 
 static
@@ -1113,7 +1119,7 @@ TILEMAP_MAPPER( namco_roz_scan )
 } /* namco_roz_scan*/
 
 void
-namco_roz_init( running_machine *machine, int gfxbank, const char * maskregion )
+namco_roz_init( int gfxbank, int maskregion )
 {
 	int i;
 	static const tile_get_info_func roz_info[ROZ_TILEMAP_COUNT] =
@@ -1125,13 +1131,13 @@ namco_roz_init( running_machine *machine, int gfxbank, const char * maskregion )
 	mRozGfxBank = gfxbank;
 	mRozMaskRegion = maskregion;
 
-	rozbank16 = auto_alloc_array(machine, UINT16, 0x10/2);
-	rozvideoram16 = auto_alloc_array(machine, UINT16, 0x20000/2);
-	rozcontrol16 = auto_alloc_array(machine, UINT16, 0x20/2);
+	rozbank16 = auto_malloc(0x10);
+	rozvideoram16 = auto_malloc(0x20000);
+	rozcontrol16 = auto_malloc(0x20);
 
 		for( i=0; i<ROZ_TILEMAP_COUNT; i++ )
 		{
-			mRozTilemap[i] = tilemap_create(machine,
+			mRozTilemap[i] = tilemap_create(
 				roz_info[i],
 				namco_roz_scan,
 				16,16,
@@ -1343,7 +1349,6 @@ WRITE16_HANDLER( namco_rozcontrol16_w )
 	COMBINE_DATA( &rozcontrol16[offset] );
 } /* namco_rozcontrol16_w */
 
-#ifdef UNUSED_FUNCTION
 READ16_HANDLER( namco_rozbank16_r )
 {
 	return rozbank16[offset];
@@ -1362,7 +1367,6 @@ WRITE16_HANDLER( namco_rozbank16_w )
 		}
 	}
 } /* namco_rozbank16_w */
-#endif
 
 static void
 writerozvideo( int offset, UINT16 data )
@@ -1503,6 +1507,8 @@ WRITE32_HANDLER( namco_rozvideoram32_le_w )
  *      0x1fffd             always 0xffff 0xffff?
  */
 static UINT16 *mpRoadRAM; /* at 0x880000 in Final Lap; at 0xa00000 in Lucky&Wild */
+static UINT8 *mpRoadDirty;
+static int mbRoadSomethingIsDirty;
 static int mRoadGfxBank;
 static tilemap *mpRoadTilemap;
 static pen_t mRoadTransparentColor;
@@ -1522,7 +1528,11 @@ static const gfx_layout RoadTileLayout =
 	ROAD_TILE_SIZE,	ROAD_TILE_SIZE,
 	ROAD_TILE_COUNT_MAX,
 	2,
-	{ NATIVE_ENDIAN_VALUE_LE_BE(0,8), NATIVE_ENDIAN_VALUE_LE_BE(8,0) },
+#ifndef LSB_FIRST
+	{ 0,8 },
+#else
+	{ 8,0 },
+#endif
 	{/* x offset */
 		0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,
 		0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17
@@ -1561,29 +1571,70 @@ WRITE16_HANDLER( namco_road16_w )
 	else
 	{
 		offset -= 0x10000/2;
-		gfx_element_mark_dirty(space->machine->gfx[mRoadGfxBank], offset/WORDS_PER_ROAD_TILE);
+		if( offset<ROAD_TILE_COUNT_MAX*WORDS_PER_ROAD_TILE )
+		{
+			mpRoadDirty[offset/WORDS_PER_ROAD_TILE] = 1;
+			mbRoadSomethingIsDirty = 1;
+		}
 	}
+}
+
+static void
+UpdateRoad(running_machine *machine)
+{
+	int i;
+	if( mbRoadSomethingIsDirty )
+	{
+		for( i=0; i<ROAD_TILE_COUNT_MAX; i++ )
+		{
+			if( mpRoadDirty[i] )
+			{
+				decodechar(
+					machine->gfx[mRoadGfxBank],
+					i,
+					0x10000+(UINT8 *)mpRoadRAM);
+				mpRoadDirty[i] = 0;
+			}
+		}
+		tilemap_mark_all_tiles_dirty( mpRoadTilemap );
+		mbRoadSomethingIsDirty = 0;
+	}
+}
+
+static STATE_POSTLOAD( RoadMarkAllDirty )
+{
+	memset( mpRoadDirty,0x01,ROAD_TILE_COUNT_MAX );
+	mbRoadSomethingIsDirty = 1;
 }
 
 void
 namco_road_init(running_machine *machine, int gfxbank )
 {
-	gfx_element *pGfx;
-
 	mbRoadNeedTransparent = 0;
 	mRoadGfxBank = gfxbank;
+	mpRoadDirty = auto_malloc(ROAD_TILE_COUNT_MAX);
+	{
+		memset( mpRoadDirty,0x00,ROAD_TILE_COUNT_MAX );
+		mbRoadSomethingIsDirty = 0;
+		mpRoadRAM = auto_malloc(0x20000);
+		{
+			gfx_element *pGfx = allocgfx( &RoadTileLayout );
+				decodegfx(pGfx, 0x10000+(UINT8 *)mpRoadRAM, 0, pGfx->total_elements);
+				pGfx->color_base = 0xf00;
+				pGfx->total_colors = 0x3f;
 
-	mpRoadRAM = auto_alloc_array(machine, UINT16, 0x20000/2);
+				machine->gfx[gfxbank] = pGfx;
+				mpRoadTilemap = tilemap_create(
+					get_road_info,tilemap_scan_rows,
+					ROAD_TILE_SIZE,ROAD_TILE_SIZE,
+					ROAD_COLS,ROAD_ROWS);
 
-	pGfx = gfx_element_alloc( machine, &RoadTileLayout, 0x10000+(UINT8 *)mpRoadRAM, 0x3f, 0xf00);
+					state_save_register_global_pointer(mpRoadDirty, ROAD_TILE_COUNT_MAX);
+					state_save_register_global_pointer(mpRoadRAM,   0x20000 / 2);
+					state_save_register_postload(machine, RoadMarkAllDirty, NULL);
 
-	machine->gfx[gfxbank] = pGfx;
-	mpRoadTilemap = tilemap_create(machine,
-		get_road_info,tilemap_scan_rows,
-		ROAD_TILE_SIZE,ROAD_TILE_SIZE,
-		ROAD_COLS,ROAD_ROWS);
-
-	state_save_register_global_pointer(machine, mpRoadRAM,   0x20000 / 2);
+		}
+	}
 } /* namco_road_init */
 
 void
@@ -1596,10 +1647,12 @@ namco_road_set_transparent_color(pen_t pen)
 void
 namco_road_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int pri )
 {
-	const UINT8 *clut = (const UINT8 *)memory_region(machine, "user3");
+	const UINT8 *clut = (void *)memory_region(REGION_USER3);
 	bitmap_t *pSourceBitmap;
 	unsigned yscroll;
 	int i;
+
+	UpdateRoad(machine);
 
 	pSourceBitmap = tilemap_get_pixmap(mpRoadTilemap);
 	yscroll = mpRoadRAM[0x1fdfe/2];

@@ -7,6 +7,7 @@
 #include "driver.h"
 #include "cpu/tms34010/tms34010.h"
 #include "cpu/m6809/m6809.h"
+#include "machine/6821pia.h"
 #include "audio/williams.h"
 #include "midyunit.h"
 
@@ -55,7 +56,7 @@ static UINT16 *t2_hack_mem;
 
 WRITE16_HANDLER( midyunit_cmos_w )
 {
-	logerror("%08x:CMOS Write @ %05X\n", cpu_get_pc(space->cpu), offset);
+	logerror("%08x:CMOS Write @ %05X\n", activecpu_get_pc(), offset);
 	COMBINE_DATA(&midyunit_cmos_ram[offset + midyunit_cmos_page]);
 }
 
@@ -77,7 +78,7 @@ WRITE16_HANDLER( midyunit_cmos_enable_w )
 {
 	cmos_w_enable = (~data >> 9) & 1;
 
-	logerror("%08x:Protection write = %04X\n", cpu_get_pc(space->cpu), data);
+	logerror("%08x:Protection write = %04X\n", activecpu_get_pc(), data);
 
 	/* only go down this path if we have a data structure */
 	if (prot_data)
@@ -95,7 +96,7 @@ WRITE16_HANDLER( midyunit_cmos_enable_w )
 		{
 			if (data == 0x500)
 			{
-				prot_result = memory_read_word(space, TOBYTE(0x10a4390)) << 4;
+				prot_result = program_read_word(TOBYTE(0x10a4390)) << 4;
 				logerror("  desired result = %04X\n", prot_result);
 			}
 		}
@@ -126,7 +127,7 @@ WRITE16_HANDLER( midyunit_cmos_enable_w )
 READ16_HANDLER( midyunit_protection_r )
 {
 	/* return the most recently clocked value */
-	logerror("%08X:Protection read = %04X\n", cpu_get_pc(space->cpu), prot_result);
+	logerror("%08X:Protection read = %04X\n", activecpu_get_pc(), prot_result);
 	return prot_result;
 }
 
@@ -140,9 +141,7 @@ READ16_HANDLER( midyunit_protection_r )
 
 READ16_HANDLER( midyunit_input_r )
 {
-	static const char *const portnames[] = { "IN0", "IN1", "IN2", "DSW", "UNK0", "UNK1" };
-
-	return input_port_read(space->machine, portnames[offset]);
+	return input_port_read_indexed(machine, offset);
 }
 
 
@@ -155,18 +154,16 @@ READ16_HANDLER( midyunit_input_r )
 
 static READ16_HANDLER( term2_input_r )
 {
-	static const char *const portnames[] = { "IN0", "IN1", NULL, "DSW", "UNK0", "UNK1" };
-
 	if (offset != 2)
-		return input_port_read(space->machine, portnames[offset]);
+		return input_port_read_indexed(machine, offset);
 
 	switch (term2_analog_select)
 	{
 		default:
-		case 0:  return input_port_read(space->machine, "STICK0_X");
-		case 1:  return input_port_read(space->machine, "STICK0_Y");
-		case 2:  return input_port_read(space->machine, "STICK1_X");
-		case 3:  return input_port_read(space->machine, "STICK1_Y");
+		case 0:  return input_port_read_indexed(machine, 2);  break;
+		case 1:  return input_port_read_indexed(machine, 6);  break;
+		case 2:  return input_port_read_indexed(machine, 7);  break;
+		case 3:  return input_port_read_indexed(machine, 8);  break;
 	}
 }
 
@@ -189,7 +186,7 @@ static WRITE16_HANDLER( term2_sound_w )
 
 static WRITE16_HANDLER( term2_hack_w )
 {
-    if (offset == 0 && cpu_get_pc(space->cpu) == 0xffce5230)
+    if (offset == 0 && activecpu_get_pc() == 0xffce5230)
     {
         t2_hack_mem[offset] = 0;
         return;
@@ -199,7 +196,7 @@ static WRITE16_HANDLER( term2_hack_w )
 
 static WRITE16_HANDLER( term2la2_hack_w )
 {
-    if (offset == 0 && cpu_get_pc(space->cpu) == 0xffce4b80)
+    if (offset == 0 && activecpu_get_pc() == 0xffce4b80)
     {
         t2_hack_mem[offset] = 0;
         return;
@@ -209,7 +206,7 @@ static WRITE16_HANDLER( term2la2_hack_w )
 
 static WRITE16_HANDLER( term2la1_hack_w )
 {
-    if (offset == 0 && cpu_get_pc(space->cpu) == 0xffce33f0)
+    if (offset == 0 && activecpu_get_pc() == 0xffce33f0)
     {
         t2_hack_mem[offset] = 0;
         return;
@@ -244,7 +241,7 @@ static void init_generic(running_machine *machine, int bpp, int sound, int prot_
 	int i;
 
 	/* load graphics ROMs */
-	base = memory_region(machine, "gfx1");
+	base = memory_region(REGION_GFX1);
 	switch (bpp)
 	{
 		case 4:
@@ -291,27 +288,27 @@ static void init_generic(running_machine *machine, int bpp, int sound, int prot_
 	switch (sound)
 	{
 		case SOUND_CVSD_SMALL:
-			williams_cvsd_init(machine);
-			memory_install_write8_handler(cputag_get_address_space(machine, "cvsdcpu", ADDRESS_SPACE_PROGRAM), prot_start, prot_end, 0, 0, cvsd_protection_w);
-			cvsd_protection_base = memory_region(machine, "cvsdcpu") + 0x10000 + (prot_start - 0x8000);
+			williams_cvsd_init(0);
+			memory_install_write8_handler(machine, 1, ADDRESS_SPACE_PROGRAM, prot_start, prot_end, 0, 0, cvsd_protection_w);
+			cvsd_protection_base = memory_region(REGION_CPU2) + 0x10000 + (prot_start - 0x8000);
 			break;
 
 		case SOUND_CVSD:
-			williams_cvsd_init(machine);
-			memory_install_readwrite8_handler(cputag_get_address_space(machine, "cvsdcpu", ADDRESS_SPACE_PROGRAM), prot_start, prot_end, 0, 0, (read8_space_func)SMH_BANK(9), (write8_space_func)SMH_BANK(9));
-			memory_set_bankptr(machine, 9, auto_alloc_array(machine, UINT8, 0x80));
+			williams_cvsd_init(0);
+			memory_install_readwrite8_handler(machine, 1, ADDRESS_SPACE_PROGRAM, prot_start, prot_end, 0, 0, SMH_BANK9, SMH_BANK9);
+			memory_set_bankptr(9, auto_malloc(0x80));
 			break;
 
 		case SOUND_ADPCM:
-			williams_adpcm_init(machine);
-			memory_install_readwrite8_handler(cputag_get_address_space(machine, "adpcm", ADDRESS_SPACE_PROGRAM), prot_start, prot_end, 0, 0, (read8_space_func)SMH_BANK(9), (write8_space_func)SMH_BANK(9));
-			memory_set_bankptr(machine, 9, auto_alloc_array(machine, UINT8, 0x80));
+			williams_adpcm_init();
+			memory_install_readwrite8_handler(machine, 1, ADDRESS_SPACE_PROGRAM, prot_start, prot_end, 0, 0, SMH_BANK9, SMH_BANK9);
+			memory_set_bankptr(9, auto_malloc(0x80));
 			break;
 
 		case SOUND_NARC:
-			williams_narc_init(machine);
-			memory_install_readwrite8_handler(cputag_get_address_space(machine, "narc1cpu", ADDRESS_SPACE_PROGRAM), prot_start, prot_end, 0, 0, (read8_space_func)SMH_BANK(9), (write8_space_func)SMH_BANK(9));
-			memory_set_bankptr(machine, 9, auto_alloc_array(machine, UINT8, 0x80));
+			williams_narc_init();
+			memory_install_readwrite8_handler(machine, 1, ADDRESS_SPACE_PROGRAM, prot_start, prot_end, 0, 0, SMH_BANK9, SMH_BANK9);
+			memory_set_bankptr(9, auto_malloc(0x80));
 			break;
 
 		case SOUND_YAWDIM:
@@ -463,30 +460,9 @@ DRIVER_INIT( mkyawdim )
 }
 
 
-/*************************************
- *
- *  MK Turbo Ninja protection
- *
- *************************************/
-
-static READ16_HANDLER( mkturbo_prot_r )
-{
-	/* the security GAL overlays a counter of some sort at 0xfffff400 in ROM space.
-     * A startup protection check expects to read back two different values in succession */
-	return mame_rand(space->machine);
-}
-
-DRIVER_INIT( mkyturbo )
-{
-	/* protection */
-	memory_install_read16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0xfffff400, 0xfffff40f, 0, 0, mkturbo_prot_r);
-
-	DRIVER_INIT_CALL(mkyunit);
-}
-
 /********************** Terminator 2 **********************/
 
-static void term2_init_common(running_machine *machine, write16_space_func hack_w)
+static void term2_init_common(running_machine *machine, write16_machine_func hack_w)
 {
 	/* protection */
 	static const struct protection_data term2_protection_data =
@@ -500,12 +476,12 @@ static void term2_init_common(running_machine *machine, write16_space_func hack_
 	init_generic(machine, 6, SOUND_ADPCM, 0xfa8d, 0xfa9c);
 
 	/* special inputs */
-	memory_install_read16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x01c00000, 0x01c0005f, 0, 0, term2_input_r);
-	memory_install_write16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x01e00000, 0x01e0001f, 0, 0, term2_sound_w);
+	memory_install_read16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x01c00000, 0x01c0005f, 0, 0, term2_input_r);
+	memory_install_write16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x01e00000, 0x01e0001f, 0, 0, term2_sound_w);
 
 	/* HACK: this prevents the freeze on the movies */
 	/* until we figure whats causing it, this is better than nothing */
-	t2_hack_mem = memory_install_write16_handler(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x010aa0e0, 0x010aa0ff, 0, 0, hack_w);
+	t2_hack_mem = memory_install_write16_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x010aa0e0, 0x010aa0ff, 0, 0, hack_w);
 }
 
 DRIVER_INIT( term2 ) { term2_init_common(machine, term2_hack_w); }
@@ -578,7 +554,7 @@ WRITE16_HANDLER( midyunit_sound_w )
 	/* check for out-of-bounds accesses */
 	if (offset)
 	{
-		logerror("%08X:Unexpected write to sound (hi) = %04X\n", cpu_get_pc(space->cpu), data);
+		logerror("%08X:Unexpected write to sound (hi) = %04X\n", activecpu_get_pc(), data);
 		return;
 	}
 
@@ -593,7 +569,7 @@ WRITE16_HANDLER( midyunit_sound_w )
 			case SOUND_CVSD_SMALL:
 			case SOUND_CVSD:
 				williams_cvsd_reset_w((~data & 0x100) >> 8);
-				williams_cvsd_data_w(space->machine, (data & 0xff) | ((data & 0x200) >> 1));
+				williams_cvsd_data_w((data & 0xff) | ((data & 0x200) >> 1));
 				break;
 
 			case SOUND_ADPCM:
@@ -602,8 +578,8 @@ WRITE16_HANDLER( midyunit_sound_w )
 				break;
 
 			case SOUND_YAWDIM:
-				soundlatch_w(space, 0, data);
-				cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_NMI, PULSE_LINE);
+				soundlatch_w(machine, 0, data);
+				cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 				break;
 		}
 }

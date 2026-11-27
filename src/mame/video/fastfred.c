@@ -9,7 +9,10 @@
 #include "driver.h"
 #include "video/resnet.h"
 #include "fastfred.h"
-#include "includes/galaxold.h"
+
+extern UINT8 galaxold_stars_on;
+void galaxold_init_stars(running_machine *machine, int colors_offset);
+void galaxold_draw_stars(running_machine *machine, bitmap_t *bitmap);
 
 UINT8 *fastfred_videoram;
 UINT8 *fastfred_spriteram;
@@ -123,7 +126,7 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( fastfred )
 {
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(bg_tilemap, 0);
 	tilemap_set_scroll_cols(bg_tilemap, 32);
@@ -219,21 +222,21 @@ WRITE8_HANDLER( fastfred_colorbank2_w )
 
 WRITE8_HANDLER( fastfred_flip_screen_x_w )
 {
-	if (flip_screen_x_get(space->machine) != (data & 0x01))
+	if (flip_screen_x_get() != (data & 0x01))
 	{
-		flip_screen_x_set(space->machine, data & 0x01);
+		flip_screen_x_set(data & 0x01);
 
-		tilemap_set_flip(bg_tilemap, (flip_screen_x_get(space->machine) ? TILEMAP_FLIPX : 0) | (flip_screen_y_get(space->machine) ? TILEMAP_FLIPY : 0));
+		tilemap_set_flip(bg_tilemap, (flip_screen_x_get() ? TILEMAP_FLIPX : 0) | (flip_screen_y_get() ? TILEMAP_FLIPY : 0));
 	}
 }
 
 WRITE8_HANDLER( fastfred_flip_screen_y_w )
 {
-	if (flip_screen_y_get(space->machine) != (data & 0x01))
+	if (flip_screen_y_get() != (data & 0x01))
 	{
-		flip_screen_y_set(space->machine, data & 0x01);
+		flip_screen_y_set(data & 0x01);
 
-		tilemap_set_flip(bg_tilemap, (flip_screen_x_get(space->machine) ? TILEMAP_FLIPX : 0) | (flip_screen_y_get(space->machine) ? TILEMAP_FLIPY : 0));
+		tilemap_set_flip(bg_tilemap, (flip_screen_x_get() ? TILEMAP_FLIPX : 0) | (flip_screen_y_get() ? TILEMAP_FLIPY : 0));
 	}
 }
 
@@ -260,7 +263,19 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		if (fastfred_hardware_type == 3)
 		{
 			// Imago
-			code  = (fastfred_spriteram[offs + 1]) & 0x3f;
+
+			//fastfred_spriteram[offs + 2] & 0xf8 get only set at startup
+			//the code is greater than 0x3f only at startup
+
+			/* TODO: find correct sprites banking */
+
+			code  = (fastfred_spriteram[offs + 1]) & 0x1f;
+
+			code |= fastfred_spriteram[offs + 2]<<5;
+
+			if(fastfred_spriteram[offs + 1] & 0x20)
+				code ^= 0xff;
+
 			flipx = 0;
 			flipy = 0;
 		}
@@ -287,29 +302,30 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		}
 
 
-		if (flip_screen_x_get(machine))
+		if (flip_screen_x_get())
 		{
 			sx = 240 - sx;
 			flipx = !flipx;
 		}
-		if (flip_screen_y_get(machine))
+		if (flip_screen_y_get())
 		{
 			sy = 240 - sy;
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,flip_screen_x_get(machine) ? &spritevisibleareaflipx : &spritevisiblearea,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				colorbank | (fastfred_spriteram[offs + 2] & 0x07),
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				flip_screen_x_get() ? &spritevisibleareaflipx : &spritevisiblearea,TRANSPARENCY_PEN,0);
 	}
 }
 
 
 VIDEO_UPDATE( fastfred )
 {
-	bitmap_fill(bitmap, cliprect, *fastfred_background_color);
+	fillbitmap(bitmap, *fastfred_background_color, cliprect);
 	tilemap_draw(bitmap,cliprect,bg_tilemap,0,0);
 	draw_sprites(screen->machine, bitmap, cliprect);
 
@@ -355,9 +371,9 @@ WRITE8_HANDLER( imago_charbank_w )
 
 VIDEO_START( imago )
 {
-	web_tilemap = tilemap_create(machine, imago_get_tile_info_web,tilemap_scan_rows,     8,8,32,32);
-	bg_tilemap   = tilemap_create(machine, imago_get_tile_info_bg, tilemap_scan_rows,8,8,32,32);
-	fg_tilemap   = tilemap_create(machine, imago_get_tile_info_fg, tilemap_scan_rows,8,8,32,32);
+	web_tilemap = tilemap_create(imago_get_tile_info_web,tilemap_scan_rows,     8,8,32,32);
+	bg_tilemap   = tilemap_create(imago_get_tile_info_bg, tilemap_scan_rows,8,8,32,32);
+	fg_tilemap   = tilemap_create(imago_get_tile_info_fg, tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(bg_tilemap, 0);
 	tilemap_set_transparent_pen(fg_tilemap, 0);
@@ -374,7 +390,7 @@ VIDEO_START( imago )
 VIDEO_UPDATE( imago )
 {
 	tilemap_draw(bitmap,cliprect,web_tilemap,0,0);
-	galaxold_draw_stars(screen->machine, bitmap, cliprect);
+	galaxold_draw_stars(screen->machine, bitmap);
 	tilemap_draw(bitmap,cliprect,bg_tilemap,0,0);
 	draw_sprites(screen->machine, bitmap, cliprect);
 	tilemap_draw(bitmap,cliprect,fg_tilemap,0,0);

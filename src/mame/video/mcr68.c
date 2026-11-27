@@ -63,45 +63,37 @@ static TILE_GET_INFO( zwackery_get_fg_tile_info )
 VIDEO_START( mcr68 )
 {
 	/* initialize the background tilemap */
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,  16,16, 32,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,  16,16, 32,32);
 	tilemap_set_transparent_pen(bg_tilemap, 0);
 }
 
 
 VIDEO_START( zwackery )
 {
-	const UINT8 *colordatabase = (const UINT8 *)memory_region(machine, "gfx3");
+	const UINT8 *colordatabase = (const UINT8 *)memory_region(REGION_GFX3);
 	gfx_element *gfx0 = machine->gfx[0];
 	gfx_element *gfx2 = machine->gfx[2];
-	UINT8 *srcdata0, *dest0;
-	UINT8 *srcdata2, *dest2;
 	int code, y, x;
 
 	/* initialize the background tilemap */
-	bg_tilemap = tilemap_create(machine, zwackery_get_bg_tile_info, tilemap_scan_rows,  16,16, 32,32);
+	bg_tilemap = tilemap_create(zwackery_get_bg_tile_info, tilemap_scan_rows,  16,16, 32,32);
 
 	/* initialize the foreground tilemap */
-	fg_tilemap = tilemap_create(machine, zwackery_get_fg_tile_info, tilemap_scan_rows,  16,16, 32,32);
+	fg_tilemap = tilemap_create(zwackery_get_fg_tile_info, tilemap_scan_rows,  16,16, 32,32);
 	tilemap_set_transparent_pen(fg_tilemap, 0);
 
-	/* allocate memory for the assembled gfx data */
-	srcdata0 = auto_alloc_array(machine, UINT8, gfx0->total_elements * gfx0->width * gfx0->height);
-	srcdata2 = auto_alloc_array(machine, UINT8, gfx2->total_elements * gfx2->width * gfx2->height);
-
 	/* "colorize" each code */
-	dest0 = srcdata0;
-	dest2 = srcdata2;
 	for (code = 0; code < gfx0->total_elements; code++)
 	{
 		const UINT8 *coldata = colordatabase + code * 32;
-		const UINT8 *gfxdata0 = gfx_element_get_data(gfx0, code);
-		const UINT8 *gfxdata2 = gfx_element_get_data(gfx2, code);
+		UINT8 *gfxdata0 = gfx0->gfxdata + code * gfx0->char_modulo;
+		UINT8 *gfxdata2 = gfx2->gfxdata + code * gfx2->char_modulo;
 
 		/* assume 16 rows */
 		for (y = 0; y < 16; y++)
 		{
-			const UINT8 *gd0 = gfxdata0;
-			const UINT8 *gd2 = gfxdata2;
+			UINT8 *gd0 = gfxdata0;
+			UINT8 *gd2 = gfxdata2;
 
 			/* 16 columns */
 			for (x = 0; x < 16; x++, gd0++, gd2++)
@@ -112,12 +104,12 @@ VIDEO_START( zwackery )
 				int tp0, tp1;
 
 				/* every 4 pixels gets its own foreground/background colors */
-				*dest0++ = *gd0 ? pen1 : pen0;
+				*gd0 = *gd0 ? pen1 : pen0;
 
 				/* for gfx 2, we convert all low-priority pens to 0 */
 				tp0 = (pen0 & 0x80) ? pen0 : 0;
 				tp1 = (pen1 & 0x80) ? pen1 : 0;
-				*dest2++ = *gd2 ? tp1 : tp0;
+				*gd2 = *gd2 ? tp1 : tp0;
 			}
 
 			/* advance */
@@ -125,20 +117,6 @@ VIDEO_START( zwackery )
 			gfxdata2 += gfx2->line_modulo;
 		}
 	}
-
-	/* create a simple target layout */
-	gfx0->layout.planes = gfx2->layout.planes = 8;
-	for (x = 0; x < 8; x++)
-		gfx0->layout.planeoffset[x] = gfx2->layout.planeoffset[x] = x;
-	for (x = 0; x < gfx0->width; x++)
-		gfx0->layout.xoffset[x] = gfx2->layout.xoffset[x] = 8 * x;
-	for (y = 0; y < gfx0->height; y++)
-		gfx0->layout.yoffset[y] = gfx2->layout.yoffset[y] = 8 * y * gfx0->width;
-	gfx0->layout.charincrement = gfx2->layout.charincrement = 8 * gfx0->width * gfx0->height;
-
-	/* make the assembled data our new source data */
-	gfx_element_set_source(gfx0, srcdata0);
-	gfx_element_set_source(gfx2, srcdata2);
 }
 
 
@@ -155,7 +133,7 @@ WRITE16_HANDLER( mcr68_paletteram_w )
 
 	COMBINE_DATA(&paletteram16[offset]);
 	newword = paletteram16[offset];
-	palette_set_color_rgb(space->machine, offset, pal3bit(newword >> 6), pal3bit(newword >> 0), pal3bit(newword >> 3));
+	palette_set_color_rgb(machine, offset, pal3bit(newword >> 6), pal3bit(newword >> 0), pal3bit(newword >> 3));
 }
 
 
@@ -165,7 +143,7 @@ WRITE16_HANDLER( zwackery_paletteram_w )
 
 	COMBINE_DATA(&paletteram16[offset]);
 	newword = paletteram16[offset];
-	palette_set_color_rgb(space->machine, offset, pal5bit(~newword >> 10), pal5bit(~newword >> 0), pal5bit(~newword >> 5));
+	palette_set_color_rgb(machine, offset, pal5bit(~newword >> 10), pal5bit(~newword >> 0), pal5bit(~newword >> 5));
 }
 
 
@@ -217,7 +195,7 @@ static void mcr68_update_sprites(running_machine *machine, bitmap_t *bitmap, con
 	sprite_clip.max_x -= mcr68_sprite_clip;
 	sect_rect(&sprite_clip, cliprect);
 
-	bitmap_fill(machine->priority_bitmap,&sprite_clip,1);
+	fillbitmap(priority_bitmap,1,&sprite_clip);
 
 	/* loop over sprite RAM */
 	for (offs = spriteram_size / 2 - 4;offs >= 0;offs -= 4)
@@ -249,12 +227,12 @@ static void mcr68_update_sprites(running_machine *machine, bitmap_t *bitmap, con
             The color 8 is used to cover over other sprites. */
 
 		/* first draw the sprite, visible */
-		pdrawgfx_transmask(bitmap, &sprite_clip, machine->gfx[1], code, color, flipx, flipy, x, y,
-				machine->priority_bitmap, 0x00, 0x0101);
+		pdrawgfx(bitmap, machine->gfx[1], code, color, flipx, flipy, x, y,
+				&sprite_clip, TRANSPARENCY_PENS, 0x0101, 0x00);
 
 		/* then draw the mask, behind the background but obscuring following sprites */
-		pdrawgfx_transmask(bitmap, &sprite_clip, machine->gfx[1], code, color, flipx, flipy, x, y,
-				machine->priority_bitmap, 0x02, 0xfeff);
+		pdrawgfx(bitmap, machine->gfx[1], code, color, flipx, flipy, x, y,
+				&sprite_clip, TRANSPARENCY_PENS, 0xfeff, 0x02);
 	}
 }
 
@@ -263,7 +241,7 @@ static void zwackery_update_sprites(running_machine *machine, bitmap_t *bitmap, 
 {
 	int offs;
 
-	bitmap_fill(machine->priority_bitmap,cliprect,1);
+	fillbitmap(priority_bitmap,1,cliprect);
 
 	/* loop over sprite RAM */
 	for (offs = spriteram_size / 2 - 4;offs >= 0;offs -= 4)
@@ -305,12 +283,12 @@ static void zwackery_update_sprites(running_machine *machine, bitmap_t *bitmap, 
             The color 8 is used to cover over other sprites. */
 
 		/* first draw the sprite, visible */
-		pdrawgfx_transmask(bitmap, cliprect, machine->gfx[1], code, color, flipx, flipy, x, y,
-				machine->priority_bitmap, 0x00, 0x0101);
+		pdrawgfx(bitmap, machine->gfx[1], code, color, flipx, flipy, x, y,
+				cliprect, TRANSPARENCY_PENS, 0x0101, 0x00);
 
 		/* then draw the mask, behind the background but obscuring following sprites */
-		pdrawgfx_transmask(bitmap, cliprect, machine->gfx[1], code, color, flipx, flipy, x, y,
-				machine->priority_bitmap, 0x02, 0xfeff);
+		pdrawgfx(bitmap, machine->gfx[1], code, color, flipx, flipy, x, y,
+				cliprect, TRANSPARENCY_PENS, 0xfeff, 0x02);
 	}
 }
 

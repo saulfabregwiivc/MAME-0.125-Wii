@@ -12,22 +12,24 @@ is not present in the earlier games. It also has two 8910, while the earlier
 games have one 8910 + a sample player.
 
 Notes:
-- The sq07.108 ROM came from a bootleg where the 8751 MCU was replaced by a
-  model using external ROM. The ROM was bad (bit 3 was stuck high). It was
-  recovered by carefully checking the disassembly but there might still be
-  some mistakes.
-  The bootleg MCU code is different from the original; it was modified by the
-  bootleggers to avoid use of port 2.
+- The 8751 ROM, sq07.108, was bad: bit 3 was stuck high. I have recovered it
+  by carefully checking the disassembly. There are probably some mistakes.
+  Note that that ROM probably came from a bootleg in the first place.
 
 - The MCU sends some ID to the Z80 on startup, but the Z80 happily ignores it.
   This happens in all sets. There appears to be code that would check part of
   the MCU init sequence ($5973 onwards), but it doesn't seem to be called.
 
-- sqixb1 might be an earlier version because there is a bug with coin lockout:
+- sqixa might be an earlier version because there is a bug with coin lockout:
   it is activated after inesrting 10 coins instead of 9. sqix doesn't have
   that bug and also inverts the coin lockout output.
 
-- sqixb2 is a bootleg of sqixb1, with the MCU removed.
+- Note that the sqixa ROMs probably came from a bootleg board, where the 8751
+  MCU was replaced by a model using external ROM (which was bad, and manually
+  repaired). Even if it was a bootleg, at this point there is no reason to
+  believe the ROMs had been tampered with.
+
+- sqixbl is a bootleg of sqixa, with the MCU removed.
 
 - Prebillian controls: (from the Japanese flyer):
   - pullout plunger for shot power (there's no on-screen power indicator in the game)
@@ -105,10 +107,8 @@ DSW2 stored @ $f237
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "deprecat.h"
 #include "cpu/m6805/m6805.h"
-#include "cpu/mcs51/mcs51.h"
 #include "sound/ay8910.h"
 #include "sound/samples.h"
 
@@ -133,21 +133,19 @@ VIDEO_UPDATE( superqix );
 /* pbillian sample playback */
 static INT16 *samplebuf;
 
-static SAMPLES_START( pbillian_sh_start )
+static void pbillian_sh_start(void)
 {
-	running_machine *machine = device->machine;
-	UINT8 *src = memory_region(machine, "samples");
-	int i, len = memory_region_length(machine, "samples");
+	UINT8 *src = memory_region(REGION_SOUND1);
+	int i;
 
 	/* convert 8-bit unsigned samples to 8-bit signed */
-	samplebuf = auto_alloc_array(machine, INT16, len);
-	for (i = 0;i < len;i++)
+	samplebuf = auto_malloc(memory_region_length(REGION_SOUND1) * 2);
+	for (i = 0;i < memory_region_length(REGION_SOUND1);i++)
 		samplebuf[i] = (INT8)(src[i] ^ 0x80) * 256;
 }
 
 static WRITE8_HANDLER( pbillian_sample_trigger_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
 	int start,end;
 
 	start = data << 7;
@@ -156,7 +154,7 @@ static WRITE8_HANDLER( pbillian_sample_trigger_w )
 	while (end < 0x8000 && samplebuf[end] != (0xff^0x80))
 		end++;
 
-	sample_start_raw(samples, 0, samplebuf + start, end - start, 5000, 0); // 5khz ?
+	sample_start_raw(0, samplebuf + start, end - start, 5000, 0); // 5khz ?
 }
 
 
@@ -191,18 +189,18 @@ The MCU acts this way:
 
 **************************************************************************/
 
-static UINT8 port1, port2, port3, port3_latch, from_mcu, from_z80, portb;
+static UINT8 port1, port3, port3_latch, from_mcu, from_z80, portb;
 static int from_mcu_pending, from_z80_pending, invert_coin_lockout;
 
-static READ8_DEVICE_HANDLER( in4_mcu_r )
+static READ8_HANDLER( in4_mcu_r )
 {
-//  logerror("%04x: in4_mcu_r\n",cpu_get_pc(space->cpu));
-	return input_port_read(device->machine, "P2") | (from_mcu_pending << 6) | (from_z80_pending << 7);
+//  logerror("%04x: in4_mcu_r\n",activecpu_get_pc());
+	return input_port_read_indexed(machine, 4) | (from_mcu_pending << 6) | (from_z80_pending << 7);
 }
 
-static READ8_DEVICE_HANDLER( sqix_from_mcu_r )
+static READ8_HANDLER( sqix_from_mcu_r )
 {
-//  logerror("%04x: read mcu answer (%02x)\n",cpu_get_pc(space->cpu),from_mcu);
+//  logerror("%04x: read mcu answer (%02x)\n",activecpu_get_pc(),from_mcu);
 	return from_mcu;
 }
 
@@ -215,17 +213,17 @@ static TIMER_CALLBACK( mcu_acknowledge_callback )
 
 static READ8_HANDLER( mcu_acknowledge_r )
 {
-	timer_call_after_resynch(space->machine, NULL, 0, mcu_acknowledge_callback);
+	timer_call_after_resynch(NULL, 0, mcu_acknowledge_callback);
 	return 0;
 }
 
-static WRITE8_DEVICE_HANDLER( sqix_z80_mcu_w )
+static WRITE8_HANDLER( sqix_z80_mcu_w )
 {
-//  logerror("%04x: sqix_z80_mcu_w %02x\n",cpu_get_pc(space->cpu),data);
+//  logerror("%04x: sqix_z80_mcu_w %02x\n",activecpu_get_pc(),data);
 	portb = data;
 }
 
-static WRITE8_HANDLER( bootleg_mcu_p1_w )
+static WRITE8_HANDLER( mcu_p1_w )
 {
 	switch ((data & 0x0e) >> 1)
 	{
@@ -242,7 +240,7 @@ static WRITE8_HANDLER( bootleg_mcu_p1_w )
 			coin_lockout_global_w((data & 1) ^ invert_coin_lockout);
 			break;
 		case 4:
-			flip_screen_set(space->machine, data & 1);
+			flip_screen_set(data & 1);
 			break;
 		case 5:
 			port1 = data;
@@ -257,7 +255,7 @@ static WRITE8_HANDLER( bootleg_mcu_p1_w )
 		case 7:
 			if ((data & 1) == 0)
 			{
-//              logerror("%04x: MCU -> Z80 %02x\n",cpu_get_pc(space->cpu),port3);
+//              logerror("%04x: MCU -> Z80 %02x\n",activecpu_get_pc(),port3);
 				from_mcu = port3_latch;
 				from_mcu_pending = 1;
 				from_z80_pending = 0;	// ????
@@ -266,91 +264,45 @@ static WRITE8_HANDLER( bootleg_mcu_p1_w )
 	}
 }
 
-static WRITE8_HANDLER( mcu_p3_w )
-{
-	port3 = data;
-}
-
-static READ8_HANDLER( bootleg_mcu_p3_r )
+static READ8_HANDLER( mcu_p3_r )
 {
 	if ((port1 & 0x10) == 0)
 	{
-		return input_port_read(space->machine, "DSW1");
+		return input_port_read_indexed(machine, 0);
 	}
 	else if ((port1 & 0x20) == 0)
 	{
-		return input_port_read(space->machine, "SYSTEM") | (from_mcu_pending << 6) | (from_z80_pending << 7);
+		return input_port_read_indexed(machine, 2) | (from_mcu_pending << 6) | (from_z80_pending << 7);
 	}
 	else if ((port1 & 0x40) == 0)
 	{
-//      logerror("%04x: read Z80 command %02x\n",cpu_get_pc(space->cpu),from_z80);
+//      logerror("%04x: read Z80 command %02x\n",activecpu_get_pc(),from_z80);
 		from_z80_pending = 0;
 		return from_z80;
 	}
 	return 0;
 }
 
-static READ8_HANDLER( sqixu_mcu_p0_r )
+static WRITE8_HANDLER( mcu_p3_w )
 {
-	return input_port_read(space->machine, "SYSTEM") | (from_mcu_pending << 6) | (from_z80_pending << 7);
-}
-
-static WRITE8_HANDLER( sqixu_mcu_p2_w )
-{
-	// bit 0 = unknown (clocked often)
-
-	// bit 1 = coin cointer 1
-	coin_counter_w(0,data & 2);
-
-	// bit 2 = coin counter 2
-	coin_counter_w(1,data & 4);
-
-	// bit 3 = coin lockout
-	coin_lockout_global_w(~data & 8);
-
-	// bit 4 = flip screen
-	flip_screen_set(space->machine, data & 0x10);
-
-	// bit 5 = unknown (set on startup)
-
-	// bit 6 = unknown
-	if ((data & 0x40) == 0)
-		from_mcu_pending = 0;	// ????
-
-	// bit 7 = clock latch from port 3 to Z80
-	if ((port2 & 0x80) != 0 && (data & 0x80) == 0)
-	{
-//              logerror("%04x: MCU -> Z80 %02x\n",cpu_get_pc(space->cpu),port3);
-		from_mcu = port3;
-		from_mcu_pending = 1;
-		from_z80_pending = 0;	// ????
-	}
-
-	port2 = data;
-}
-
-static READ8_HANDLER( sqixu_mcu_p3_r )
-{
-//      logerror("%04x: read Z80 command %02x\n",cpu_get_pc(space->cpu),from_z80);
-	from_z80_pending = 0;
-	return from_z80;
+	port3 = data;
 }
 
 
 static READ8_HANDLER( nmi_ack_r )
 {
-	cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_NMI, CLEAR_LINE);
+	cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, CLEAR_LINE);
 	return 0;
 }
 
-static READ8_DEVICE_HANDLER( bootleg_in0_r )
+static READ8_HANDLER( bootleg_in0_r )
 {
-	return BITSWAP8(input_port_read(device->machine, "DSW1"), 0,1,2,3,4,5,6,7);
+	return BITSWAP8(input_port_read_indexed(machine, 0), 0,1,2,3,4,5,6,7);
 }
 
 static WRITE8_HANDLER( bootleg_flipscreen_w )
 {
-	flip_screen_set(space->machine, ~data & 1);
+	flip_screen_set(~data & 1);
 }
 
 
@@ -373,7 +325,7 @@ static int read_dial(running_machine *machine, int player)
 	static int sign[2];
 
 	/* get the new position and adjust the result */
-	newpos = input_port_read(machine, player ? "DIAL2" : "DIAL1");
+	newpos = input_port_read_indexed(machine, 3 + player);
 	if (newpos != oldpos[player])
 	{
 		sign[player] = ((newpos - oldpos[player]) & 0x80) >> 7;
@@ -393,8 +345,8 @@ static TIMER_CALLBACK( delayed_z80_mcu_w )
 logerror("Z80 sends command %02x\n",param);
 	from_z80 = param;
 	from_mcu_pending = 0;
-	cputag_set_input_line(machine, "mcu", 0, HOLD_LINE);
-	cpuexec_boost_interleave(machine, attotime_zero, ATTOTIME_IN_USEC(200));
+	cpunum_set_input_line(machine, 1, 0, HOLD_LINE);
+	cpu_boost_interleave(attotime_zero, ATTOTIME_IN_USEC(200));
 }
 
 static TIMER_CALLBACK( delayed_mcu_z80_w )
@@ -426,7 +378,7 @@ static UINT8 portA_in, portB_out, portC;
 
 static READ8_HANDLER( hotsmash_68705_portA_r )
 {
-//logerror("%04x: 68705 reads port A = %02x\n",cpu_get_pc(space->cpu),portA_in);
+//logerror("%04x: 68705 reads port A = %02x\n",activecpu_get_pc(),portA_in);
 	return portA_in;
 }
 
@@ -449,11 +401,11 @@ static WRITE8_HANDLER( hotsmash_68705_portC_w )
 		switch (data & 0x07)
 		{
 			case 0x0:	// dsw A
-				portA_in = input_port_read(space->machine, "DSW1");
+				portA_in = input_port_read_indexed(machine, 0);
 				break;
 
 			case 0x1:	// dsw B
-				portA_in = input_port_read(space->machine, "DSW2");
+				portA_in = input_port_read_indexed(machine, 1);
 				break;
 
 			case 0x2:
@@ -461,22 +413,22 @@ static WRITE8_HANDLER( hotsmash_68705_portC_w )
 
 			case 0x3:	// command from Z80
 				portA_in = from_z80;
-logerror("%04x: z80 reads command %02x\n",cpu_get_pc(space->cpu),from_z80);
+logerror("%04x: z80 reads command %02x\n",activecpu_get_pc(),from_z80);
 				break;
 
 			case 0x4:
 				break;
 
 			case 0x5:	// answer to Z80
-				timer_call_after_resynch(space->machine, NULL, portB_out, delayed_mcu_z80_w);
+				timer_call_after_resynch(NULL, portB_out, delayed_mcu_z80_w);
 				break;
 
 			case 0x6:
-				portA_in = read_dial(space->machine, 0);
+				portA_in = read_dial(machine, 0);
 				break;
 
 			case 0x7:
-				portA_in = read_dial(space->machine, 1);
+				portA_in = read_dial(machine, 1);
 				break;
 		}
 	}
@@ -484,20 +436,20 @@ logerror("%04x: z80 reads command %02x\n",cpu_get_pc(space->cpu),from_z80);
 
 static WRITE8_HANDLER( hotsmash_z80_mcu_w )
 {
-	timer_call_after_resynch(space->machine, NULL, data, delayed_z80_mcu_w);
+	timer_call_after_resynch(NULL, data, delayed_z80_mcu_w);
 }
 
 static READ8_HANDLER(hotsmash_from_mcu_r)
 {
-logerror("%04x: z80 reads answer %02x\n",cpu_get_pc(space->cpu),from_mcu);
+logerror("%04x: z80 reads answer %02x\n",activecpu_get_pc(),from_mcu);
 	from_mcu_pending = 0;
 	return from_mcu;
 }
 
-static READ8_DEVICE_HANDLER(hotsmash_ay_port_a_r)
+static READ8_HANDLER(hotsmash_ay_port_a_r)
 {
-//logerror("%04x: ay_port_a_r and mcu_pending is %d\n",cpu_get_pc(space->cpu),from_mcu_pending);
-	return input_port_read(device->machine, "SYSTEM") | ((from_mcu_pending^1) << 7);
+//logerror("%04x: ay_port_a_r and mcu_pending is %d\n",activecpu_get_pc(),from_mcu_pending);
+	return input_port_read_indexed(machine, 2) | ((from_mcu_pending^1) << 7);
 }
 
 /**************************************************************************
@@ -517,59 +469,58 @@ static READ8_HANDLER(pbillian_from_mcu_r)
 
 	switch (from_z80)
 	{
-		case 0x01: return input_port_read(space->machine, curr_player ? "PADDLE2" : "PADDLE1");
-		case 0x02: return input_port_read(space->machine, curr_player ? "DIAL2" : "DIAL1");
-		case 0x04: return input_port_read(space->machine, "DSW1");
-		case 0x08: return input_port_read(space->machine, "DSW2");
+		case 0x01: return input_port_read_indexed(machine, 4 + 2 * curr_player);
+		case 0x02: return input_port_read_indexed(machine, 5 + 2 * curr_player);
+		case 0x04: return input_port_read_indexed(machine, 0);
+		case 0x08: return input_port_read_indexed(machine, 1);
 		case 0x80: curr_player = 0; return 0;
 		case 0x81: curr_player = 1; return 0;
 	}
 
-	logerror("408[%x] r at %x\n",from_z80,cpu_get_pc(space->cpu));
+	logerror("408[%x] r at %x\n",from_z80,activecpu_get_pc());
 	return 0;
 }
 
-static READ8_DEVICE_HANDLER(pbillian_ay_port_a_r)
+static READ8_HANDLER(pbillian_ay_port_a_r)
 {
-//  logerror("%04x: ay_port_a_r\n",cpu_get_pc(space->cpu));
+//  logerror("%04x: ay_port_a_r\n",activecpu_get_pc());
 	 /* bits 76------  MCU status bits */
-	return (mame_rand(device->machine) & 0xc0) | input_port_read(device->machine, "BUTTONS");
+	return (mame_rand(Machine)&0xc0)|input_port_read_indexed(machine, 3);
 }
 
 
-static void machine_init_common(running_machine *machine)
+static void machine_init_common(void)
 {
-	state_save_register_global(machine, invert_coin_lockout);
-	state_save_register_global(machine, from_mcu_pending);
-	state_save_register_global(machine, from_z80_pending);
-	state_save_register_global(machine, port1);
-	state_save_register_global(machine, port2);
-	state_save_register_global(machine, port3);
-	state_save_register_global(machine, port3_latch);
-	state_save_register_global(machine, from_mcu);
-	state_save_register_global(machine, from_z80);
-	state_save_register_global(machine, portb);
+	state_save_register_global(invert_coin_lockout);
+	state_save_register_global(from_mcu_pending);
+	state_save_register_global(from_z80_pending);
+	state_save_register_global(port1);
+	state_save_register_global(port3);
+	state_save_register_global(port3_latch);
+	state_save_register_global(from_mcu);
+	state_save_register_global(from_z80);
+	state_save_register_global(portb);
 
 	// hotsmash ???
-	state_save_register_global(machine, portA_in);
-	state_save_register_global(machine, portB_out);
-	state_save_register_global(machine, portC);
+	state_save_register_global(portA_in);
+	state_save_register_global(portB_out);
+	state_save_register_global(portC);
 }
 
 static MACHINE_START( superqix )
 {
 	/* configure the banks */
-	memory_configure_bank(machine, 1, 0, 4, memory_region(machine, "maincpu") + 0x10000, 0x4000);
+	memory_configure_bank(1, 0, 4, memory_region(REGION_CPU1) + 0x10000, 0x4000);
 
-	machine_init_common(machine);
+	machine_init_common();
 }
 
 static MACHINE_START( pbillian )
 {
 	/* configure the banks */
-	memory_configure_bank(machine, 1, 0, 2, memory_region(machine, "maincpu") + 0x10000, 0x4000);
+	memory_configure_bank(1, 0, 2, memory_region(REGION_CPU1) + 0x10000, 0x4000);
 
-	machine_init_common(machine);
+	machine_init_common();
 }
 
 
@@ -584,36 +535,40 @@ ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( pbillian_port_map, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x0000, 0x01ff) AM_RAM_WRITE(paletteram_BBGGRRII_w) AM_BASE(&paletteram)
-	AM_RANGE(0x0401, 0x0401) AM_DEVREAD("ay", ay8910_r)
-	AM_RANGE(0x0402, 0x0403) AM_DEVWRITE("ay", ay8910_data_address_w)
+	AM_RANGE(0x0401, 0x0401) AM_READ(AY8910_read_port_0_r)
+	AM_RANGE(0x0402, 0x0402) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x0403, 0x0403) AM_WRITE(AY8910_control_port_0_w)
 	AM_RANGE(0x0408, 0x0408) AM_READ(pbillian_from_mcu_r)
 	AM_RANGE(0x0408, 0x0408) AM_WRITE(pbillian_z80_mcu_w)
 	AM_RANGE(0x0410, 0x0410) AM_WRITE(pbillian_0410_w)
-	AM_RANGE(0x0418, 0x0418) AM_READNOP  //?
-	AM_RANGE(0x0419, 0x0419) AM_WRITENOP  //? watchdog ?
+	AM_RANGE(0x0418, 0x0418) AM_READ(SMH_NOP)  //?
+	AM_RANGE(0x0419, 0x0419) AM_WRITE(SMH_NOP)  //? watchdog ?
 	AM_RANGE(0x041a, 0x041a) AM_WRITE(pbillian_sample_trigger_w)
-	AM_RANGE(0x041b, 0x041b) AM_READNOP  // input related? but probably not used
+	AM_RANGE(0x041b, 0x041b) AM_READ(SMH_NOP)  // input related? but probably not used
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( hotsmash_port_map, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x0000, 0x01ff) AM_RAM_WRITE(paletteram_BBGGRRII_w) AM_BASE(&paletteram)
-	AM_RANGE(0x0401, 0x0401) AM_DEVREAD("ay", ay8910_r)
-	AM_RANGE(0x0402, 0x0403) AM_DEVWRITE("ay", ay8910_data_address_w)
+	AM_RANGE(0x0401, 0x0401) AM_READ(AY8910_read_port_0_r)
+	AM_RANGE(0x0402, 0x0402) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x0403, 0x0403) AM_WRITE(AY8910_control_port_0_w)
 	AM_RANGE(0x0408, 0x0408) AM_READ(hotsmash_from_mcu_r)
 	AM_RANGE(0x0408, 0x0408) AM_WRITE(hotsmash_z80_mcu_w)
 	AM_RANGE(0x0410, 0x0410) AM_WRITE(pbillian_0410_w)
-	AM_RANGE(0x0418, 0x0418) AM_READNOP  //?
-	AM_RANGE(0x0419, 0x0419) AM_WRITENOP  //? watchdog ?
+	AM_RANGE(0x0418, 0x0418) AM_READ(SMH_NOP)  //?
+	AM_RANGE(0x0419, 0x0419) AM_WRITE(SMH_NOP)  //? watchdog ?
 	AM_RANGE(0x041a, 0x041a) AM_WRITE(pbillian_sample_trigger_w)
-	AM_RANGE(0x041b, 0x041b) AM_READNOP  // input related? but probably not used
+	AM_RANGE(0x041b, 0x041b) AM_READ(SMH_NOP)  // input related? but probably not used
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( sqix_port_map, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x0000, 0x00ff) AM_RAM_WRITE(paletteram_BBGGRRII_w) AM_BASE(&paletteram)
-	AM_RANGE(0x0401, 0x0401) AM_DEVREAD("ay1", ay8910_r)
-	AM_RANGE(0x0402, 0x0403) AM_DEVWRITE("ay1", ay8910_data_address_w)
-	AM_RANGE(0x0405, 0x0405) AM_DEVREAD("ay2", ay8910_r)
-	AM_RANGE(0x0406, 0x0407) AM_DEVWRITE("ay2", ay8910_data_address_w)
+	AM_RANGE(0x0401, 0x0401) AM_READ(AY8910_read_port_0_r)
+	AM_RANGE(0x0402, 0x0402) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x0403, 0x0403) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x0405, 0x0405) AM_READ(AY8910_read_port_1_r)
+	AM_RANGE(0x0406, 0x0406) AM_WRITE(AY8910_write_port_1_w)
+	AM_RANGE(0x0407, 0x0407) AM_WRITE(AY8910_control_port_1_w)
 	AM_RANGE(0x0408, 0x0408) AM_READ(mcu_acknowledge_r)
 	AM_RANGE(0x0410, 0x0410) AM_WRITE(superqix_0410_w)	/* ROM bank, NMI enable, tile bank */
 	AM_RANGE(0x0418, 0x0418) AM_READ(nmi_ack_r)
@@ -623,13 +578,15 @@ ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( bootleg_port_map, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(0x0000, 0x00ff) AM_RAM_WRITE(paletteram_BBGGRRII_w) AM_BASE(&paletteram)
-	AM_RANGE(0x0401, 0x0401) AM_DEVREAD("ay1", ay8910_r)
-	AM_RANGE(0x0402, 0x0403) AM_DEVWRITE("ay1", ay8910_data_address_w)
-	AM_RANGE(0x0405, 0x0405) AM_DEVREAD("ay2", ay8910_r)
-	AM_RANGE(0x0406, 0x0407) AM_DEVWRITE("ay2", ay8910_data_address_w)
+	AM_RANGE(0x0401, 0x0401) AM_READ(AY8910_read_port_0_r)
+	AM_RANGE(0x0402, 0x0402) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x0403, 0x0403) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x0405, 0x0405) AM_READ(AY8910_read_port_1_r)
+	AM_RANGE(0x0406, 0x0406) AM_WRITE(AY8910_write_port_1_w)
+	AM_RANGE(0x0407, 0x0407) AM_WRITE(AY8910_control_port_1_w)
 	AM_RANGE(0x0408, 0x0408) AM_WRITE(bootleg_flipscreen_w)
 	AM_RANGE(0x0410, 0x0410) AM_WRITE(superqix_0410_w)	/* ROM bank, NMI enable, tile bank */
-	AM_RANGE(0x0418, 0x0418) AM_READ_PORT("SYSTEM")
+	AM_RANGE(0x0418, 0x0418) AM_READ(input_port_2_r)
 	AM_RANGE(0x0800, 0x77ff) AM_RAM_WRITE(superqix_bitmapram_w) AM_BASE(&superqix_bitmapram)
 	AM_RANGE(0x8800, 0xf7ff) AM_RAM_WRITE(superqix_bitmapram2_w) AM_BASE(&superqix_bitmapram2)
 ADDRESS_MAP_END
@@ -646,72 +603,68 @@ ADDRESS_MAP_END
 
 
 /* I8751 memory handlers */
-
-static ADDRESS_MAP_START( bootleg_mcu_io_map, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(MCS51_PORT_P1, MCS51_PORT_P1) AM_WRITE(bootleg_mcu_p1_w)
-	AM_RANGE(MCS51_PORT_P3, MCS51_PORT_P3) AM_READWRITE(bootleg_mcu_p3_r, mcu_p3_w)
+static ADDRESS_MAP_START( mcu_map, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x0fff) AM_RAM	AM_REGION(REGION_CPU2, 0) // AM_ROM
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( sqixu_mcu_io_map, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(MCS51_PORT_P0, MCS51_PORT_P0) AM_READ(sqixu_mcu_p0_r)
-	AM_RANGE(MCS51_PORT_P1, MCS51_PORT_P1) AM_READ_PORT("DSW1")
-	AM_RANGE(MCS51_PORT_P2, MCS51_PORT_P2) AM_WRITE(sqixu_mcu_p2_w)
-	AM_RANGE(MCS51_PORT_P3, MCS51_PORT_P3) AM_READWRITE(sqixu_mcu_p3_r, mcu_p3_w)
+static ADDRESS_MAP_START( mcu_io_map, ADDRESS_SPACE_IO, 8 )
+	AM_RANGE(0x01, 0x01) AM_WRITE(mcu_p1_w)
+	AM_RANGE(0x03, 0x03) AM_READWRITE(mcu_p3_r, mcu_p3_w)
 ADDRESS_MAP_END
 
 
 
 static INPUT_PORTS_START( pbillian )
-	PORT_START("DSW1")
+	PORT_START
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coin_A ) )
-	PORT_DIPSETTING(	0x03, DEF_STR( 5C_1C ) )
-	PORT_DIPSETTING(	0x04, DEF_STR( 4C_1C ) )
-	PORT_DIPSETTING(	0x05, DEF_STR( 3C_1C ) )
-	PORT_DIPSETTING(	0x06, DEF_STR( 2C_1C ) )
-	PORT_DIPSETTING(	0x07, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( 2C_3C ) )
-	PORT_DIPSETTING(	0x02, DEF_STR( 1C_2C ) )
-	PORT_DIPSETTING(	0x01, DEF_STR( 1C_3C ) )
+	PORT_DIPSETTING(    0x03, DEF_STR( 5C_1C ) )
+	PORT_DIPSETTING(    0x04, DEF_STR( 4C_1C ) )
+	PORT_DIPSETTING(    0x05, DEF_STR( 3C_1C ) )
+	PORT_DIPSETTING(    0x06, DEF_STR( 2C_1C ) )
+	PORT_DIPSETTING(    0x07, DEF_STR( 1C_1C ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( 2C_3C ) )
+	PORT_DIPSETTING(    0x02, DEF_STR( 1C_2C ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( 1C_3C ) )
 	PORT_DIPNAME( 0x38, 0x38, DEF_STR( Coin_B ) )
-	PORT_DIPSETTING(	0x18, DEF_STR( 5C_1C ) )
-	PORT_DIPSETTING(	0x20, DEF_STR( 4C_1C ) )
-	PORT_DIPSETTING(	0x28, DEF_STR( 3C_1C ) )
-	PORT_DIPSETTING(	0x30, DEF_STR( 2C_1C ) )
-	PORT_DIPSETTING(	0x38, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( 2C_3C ) )
-	PORT_DIPSETTING(	0x10, DEF_STR( 1C_2C ) )
-	PORT_DIPSETTING(	0x08, DEF_STR( 1C_3C ) )
+	PORT_DIPSETTING(    0x18, DEF_STR( 5C_1C ) )
+	PORT_DIPSETTING(    0x20, DEF_STR( 4C_1C ) )
+	PORT_DIPSETTING(    0x28, DEF_STR( 3C_1C ) )
+	PORT_DIPSETTING(    0x30, DEF_STR( 2C_1C ) )
+	PORT_DIPSETTING(    0x38, DEF_STR( 1C_1C ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( 2C_3C ) )
+	PORT_DIPSETTING(    0x10, DEF_STR( 1C_2C ) )
+	PORT_DIPSETTING(    0x08, DEF_STR( 1C_3C ) )
 	PORT_DIPNAME( 0x40, 0x00, DEF_STR( Allow_Continue ) )
-	PORT_DIPSETTING(	0x40, DEF_STR( No ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( Yes ) )
+	PORT_DIPSETTING(    0x40, DEF_STR( No ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
 	PORT_DIPNAME( 0x80, 0x80, "Freeze" )
-	PORT_DIPSETTING(	0x80, DEF_STR( No ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( Yes ) )
+	PORT_DIPSETTING(    0x80, DEF_STR( No ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
 
-	PORT_START("DSW2")
+	PORT_START
 	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Lives ) )
-	PORT_DIPSETTING(	0x03, "2" )
-	PORT_DIPSETTING(	0x02, "3" )
-	PORT_DIPSETTING(	0x01, "4" )
-	PORT_DIPSETTING(	0x00, "5" )
+	PORT_DIPSETTING(    0x03, "2" )
+	PORT_DIPSETTING(    0x02, "3" )
+	PORT_DIPSETTING(    0x01, "4" )
+	PORT_DIPSETTING(    0x00, "5" )
 	PORT_DIPNAME( 0x0c, 0x0c, DEF_STR( Bonus_Life ) )
-	PORT_DIPSETTING(	0x0c, "10/20/300K Points" )
-	PORT_DIPSETTING(	0x00, "10/30/500K Points" )
-	PORT_DIPSETTING(	0x08, "20/30/400K Points" )
-	PORT_DIPSETTING(	0x04, "30/40/500K Points" )
+	PORT_DIPSETTING(    0x0c, "10/20/300K Points" )
+	PORT_DIPSETTING(    0x00, "10/30/500K Points" )
+	PORT_DIPSETTING(    0x08, "20/30/400K Points" )
+	PORT_DIPSETTING(    0x04, "30/40/500K Points" )
 	PORT_DIPNAME( 0x30, 0x10, DEF_STR( Difficulty ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( Easy ) )
-	PORT_DIPSETTING(	0x10, DEF_STR( Normal ) )
-	PORT_DIPSETTING(	0x20, DEF_STR( Hard ) )
-	PORT_DIPSETTING(	0x30, DEF_STR( Very_Hard ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Easy ) )
+	PORT_DIPSETTING(    0x10, DEF_STR( Normal ) )
+	PORT_DIPSETTING(    0x20, DEF_STR( Hard ) )
+	PORT_DIPSETTING(    0x30, DEF_STR( Very_Hard ) )
 	PORT_DIPNAME( 0x40, 0x00, DEF_STR( Cabinet ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( Upright ) )
-	PORT_DIPSETTING(	0x40, DEF_STR( Cocktail ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Upright ) )
+	PORT_DIPSETTING(    0x40, DEF_STR( Cocktail ) )
 	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Flip_Screen ) )
-	PORT_DIPSETTING(	0x80, DEF_STR( Off ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( On ) )
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_SERVICE1 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_START2 )
@@ -721,7 +674,7 @@ static INPUT_PORTS_START( pbillian )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_SPECIAL )
 
-	PORT_START("BUTTONS")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON3 )	// high score initials
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON2 )	// fire (M powerup) + high score initials
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_COCKTAIL	// high score initials
@@ -731,71 +684,71 @@ static INPUT_PORTS_START( pbillian )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_SPECIAL )	// mcu status (pending mcu->z80)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_SPECIAL )	// mcu status (pending z80->mcu)
 
-	PORT_START("PADDLE1")
+	PORT_START
 	PORT_BIT( 0x3f, 0x00, IPT_PADDLE_V  ) PORT_MINMAX(0,0x3f) PORT_SENSITIVITY(30) PORT_KEYDELTA(3) PORT_CENTERDELTA(0) PORT_REVERSE
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_BUTTON1 )
 
-	PORT_START("DIAL1")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(20) PORT_KEYDELTA(10)
 
-	PORT_START("PADDLE2")
+	PORT_START
 	PORT_BIT( 0x3f, 0x00, IPT_PADDLE_V  ) PORT_MINMAX(0,0x3f) PORT_SENSITIVITY(30) PORT_KEYDELTA(3) PORT_CENTERDELTA(0) PORT_REVERSE  PORT_COCKTAIL
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_COCKTAIL
 
-	PORT_START("DIAL2")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(20) PORT_KEYDELTA(10) PORT_COCKTAIL
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( hotsmash )
-	PORT_START("DSW1")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(	0x01, DEF_STR( Off ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( On ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Flip_Screen ) )
-	PORT_DIPSETTING(	0x02, DEF_STR( Off ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( On ) )
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(	0x04, DEF_STR( Off ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( On ) )
+	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Demo_Sounds ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(	0x08, DEF_STR( On ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x08, DEF_STR( On ) )
 	PORT_DIPNAME( 0x30, 0x30, DEF_STR( Coin_A ) )
-	PORT_DIPSETTING(	0x10, DEF_STR( 2C_1C ) )
-	PORT_DIPSETTING(	0x30, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( 2C_3C ) )
-	PORT_DIPSETTING(	0x20, DEF_STR( 1C_2C ) )
+	PORT_DIPSETTING(    0x10, DEF_STR( 2C_1C ) )
+	PORT_DIPSETTING(    0x30, DEF_STR( 1C_1C ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( 2C_3C ) )
+	PORT_DIPSETTING(    0x20, DEF_STR( 1C_2C ) )
 	PORT_DIPNAME( 0xc0, 0xc0, DEF_STR( Coin_B ) )
-	PORT_DIPSETTING(	0x40, DEF_STR( 2C_1C ) )
-	PORT_DIPSETTING(	0xc0, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( 2C_3C ) )
-	PORT_DIPSETTING(	0x80, DEF_STR( 1C_2C ) )
+	PORT_DIPSETTING(    0x40, DEF_STR( 2C_1C ) )
+	PORT_DIPSETTING(    0xc0, DEF_STR( 1C_1C ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( 2C_3C ) )
+	PORT_DIPSETTING(    0x80, DEF_STR( 1C_2C ) )
 
-	PORT_START("DSW2")
+	PORT_START
 	PORT_DIPNAME( 0x03, 0x03, "Difficulty vs. CPU" )
-	PORT_DIPSETTING(	0x02, DEF_STR( Easy ) )
-	PORT_DIPSETTING(	0x03, DEF_STR( Normal ) )
-	PORT_DIPSETTING(	0x01, DEF_STR( Hard ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( Hardest ) )
+	PORT_DIPSETTING(    0x02, DEF_STR( Easy ) )
+	PORT_DIPSETTING(    0x03, DEF_STR( Normal ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( Hard ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Hardest ) )
 	PORT_DIPNAME( 0x0c, 0x0c, "Difficulty vs. 2P" )
-	PORT_DIPSETTING(	0x08, DEF_STR( Easy ) )
-	PORT_DIPSETTING(	0x0c, DEF_STR( Normal ) )
-	PORT_DIPSETTING(	0x04, DEF_STR( Hard ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( Hardest ) )
+	PORT_DIPSETTING(    0x08, DEF_STR( Easy ) )
+	PORT_DIPSETTING(    0x0c, DEF_STR( Normal ) )
+	PORT_DIPSETTING(    0x04, DEF_STR( Hard ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Hardest ) )
 	PORT_DIPNAME( 0x10, 0x10, "Points per game" )
-	PORT_DIPSETTING(	0x00, "3" )
-	PORT_DIPSETTING(	0x10, "4" )
+	PORT_DIPSETTING(    0x00, "3" )
+	PORT_DIPSETTING(    0x10, "4" )
 	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(	0x20, DEF_STR( Off ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( On ) )
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(	0x40, DEF_STR( Off ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( On ) )
+	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(	0x80, DEF_STR( Off ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( On ) )
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_SERVICE1 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_START2 )
@@ -805,63 +758,63 @@ static INPUT_PORTS_START( hotsmash )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_SPECIAL )	// mcu status (0 = pending mcu->z80)
 
-	PORT_START("DIAL1")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(15) PORT_KEYDELTA(30) PORT_CENTERDELTA(0) PORT_PLAYER(1)
 
-	PORT_START("DIAL2")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(15) PORT_KEYDELTA(30) PORT_CENTERDELTA(0) PORT_PLAYER(2)
 
 INPUT_PORTS_END
 
 
 static INPUT_PORTS_START( superqix )
-	PORT_START("DSW1")	/* DSW1 */
+	PORT_START	/* DSW1 */
 	PORT_DIPNAME( 0x01, 0x00, DEF_STR( Cabinet ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( Upright ) )
-	PORT_DIPSETTING(	0x01, DEF_STR( Cocktail ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Upright ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( Cocktail ) )
 	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Flip_Screen ) )
-	PORT_DIPSETTING(	0x02, DEF_STR( Off ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( On ) )
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x04, 0x04, "Freeze" )
-	PORT_DIPSETTING(	0x04, DEF_STR( Off ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( On ) )
+	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x08, 0x00, DEF_STR( Allow_Continue ) )
-	PORT_DIPSETTING(	0x08, DEF_STR( No ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( Yes ) )
+	PORT_DIPSETTING(    0x08, DEF_STR( No ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
 	PORT_DIPNAME( 0x30, 0x30, DEF_STR( Coin_A ) )
-	PORT_DIPSETTING(	0x10, DEF_STR( 2C_1C ) )
-	PORT_DIPSETTING(	0x30, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( 2C_3C ))
-	PORT_DIPSETTING(	0x20, DEF_STR( 1C_2C ) )
+	PORT_DIPSETTING(    0x10, DEF_STR( 2C_1C ) )
+	PORT_DIPSETTING(    0x30, DEF_STR( 1C_1C ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( 2C_3C ))
+	PORT_DIPSETTING(    0x20, DEF_STR( 1C_2C ) )
 	PORT_DIPNAME( 0xc0, 0xc0, DEF_STR( Coin_B ) )
-	PORT_DIPSETTING(	0x40, DEF_STR( 2C_1C ) )
-	PORT_DIPSETTING(	0xc0, DEF_STR( 1C_1C ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( 2C_3C ))
-	PORT_DIPSETTING(	0x80, DEF_STR( 1C_2C ) )
+	PORT_DIPSETTING(    0x40, DEF_STR( 2C_1C ) )
+	PORT_DIPSETTING(    0xc0, DEF_STR( 1C_1C ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( 2C_3C ))
+	PORT_DIPSETTING(    0x80, DEF_STR( 1C_2C ) )
 
-	PORT_START("DSW2")	/* DSW2 */
+	PORT_START	/* DSW2 */
 	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Difficulty ) )
-	PORT_DIPSETTING(	0x02, DEF_STR( Easy ) )
-	PORT_DIPSETTING(	0x03, DEF_STR( Normal ) )
-	PORT_DIPSETTING(	0x01, DEF_STR( Hard ) )
-	PORT_DIPSETTING(	0x00, DEF_STR( Hardest ) )
+	PORT_DIPSETTING(    0x02, DEF_STR( Easy ) )
+	PORT_DIPSETTING(    0x03, DEF_STR( Normal ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( Hard ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Hardest ) )
 	PORT_DIPNAME( 0x0c, 0x0c, DEF_STR( Bonus_Life ) )
-	PORT_DIPSETTING(	0x08, "20000 50000" )
-	PORT_DIPSETTING(	0x0c, "30000 100000" )
-	PORT_DIPSETTING(	0x04, "50000 100000" )
-	PORT_DIPSETTING(	0x00, DEF_STR( None ) )
+	PORT_DIPSETTING(    0x08, "20000 50000" )
+	PORT_DIPSETTING(    0x0c, "30000 100000" )
+	PORT_DIPSETTING(    0x04, "50000 100000" )
+	PORT_DIPSETTING(    0x00, DEF_STR( None ) )
 	PORT_DIPNAME( 0x30, 0x30, DEF_STR( Lives ) )
-	PORT_DIPSETTING(	0x20, "2" )
-	PORT_DIPSETTING(	0x30, "3" )
-	PORT_DIPSETTING(	0x10, "4" )
-	PORT_DIPSETTING(	0x00, "5" )
+	PORT_DIPSETTING(    0x20, "2" )
+	PORT_DIPSETTING(    0x30, "3" )
+	PORT_DIPSETTING(    0x10, "4" )
+	PORT_DIPSETTING(    0x00, "5" )
 	PORT_DIPNAME( 0xc0, 0xc0, "Fill Area" )
-	PORT_DIPSETTING(	0x80, "70%" )
-	PORT_DIPSETTING(	0xc0, "75%" )
-	PORT_DIPSETTING(	0x40, "80%" )
-	PORT_DIPSETTING(	0x00, "85%" )
+	PORT_DIPSETTING(    0x80, "70%" )
+	PORT_DIPSETTING(    0xc0, "75%" )
+	PORT_DIPSETTING(    0x40, "80%" )
+	PORT_DIPSETTING(    0x00, "85%" )
 
-	PORT_START("SYSTEM")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_START1 )
@@ -871,7 +824,7 @@ static INPUT_PORTS_START( superqix )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_SPECIAL )	// Z80 status (pending z80->mcu)
 
-	PORT_START("P1")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_4WAY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_4WAY
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_4WAY
@@ -881,7 +834,7 @@ static INPUT_PORTS_START( superqix )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_VBLANK )	/* ??? */
 	PORT_SERVICE( 0x80, IP_ACTIVE_LOW )
 
-	PORT_START("P2")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_4WAY PORT_COCKTAIL
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_4WAY PORT_COCKTAIL
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_4WAY PORT_COCKTAIL
@@ -931,83 +884,83 @@ static const gfx_layout spritelayout =
 
 
 static GFXDECODE_START( pbillian )
-	GFXDECODE_ENTRY( "gfx1", 0, pbillian_charlayout, 16*16, 16 )
-	GFXDECODE_ENTRY( "gfx1", 0, spritelayout,            0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, pbillian_charlayout, 16*16, 16 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, spritelayout,            0, 16 )
 GFXDECODE_END
 
 static GFXDECODE_START( sqix )
-	GFXDECODE_ENTRY( "gfx1", 0x00000, sqix_charlayout,   0, 16 )	/* Chars */
-	GFXDECODE_ENTRY( "gfx2", 0x00000, sqix_charlayout,   0, 16 )	/* Background tiles */
-	GFXDECODE_ENTRY( "gfx3", 0x00000, spritelayout,      0, 16 )	/* Sprites */
+	GFXDECODE_ENTRY( REGION_GFX1, 0x00000, sqix_charlayout,   0, 16 )	/* Chars */
+	GFXDECODE_ENTRY( REGION_GFX2, 0x00000, sqix_charlayout,   0, 16 )	/* Background tiles */
+	GFXDECODE_ENTRY( REGION_GFX3, 0x00000, spritelayout,      0, 16 )	/* Sprites */
 GFXDECODE_END
 
 
 
-static const samples_interface pbillian_samples_interface =
+static const struct Samplesinterface pbillian_samples_interface =
 {
 	1,
 	NULL,
 	pbillian_sh_start
 };
 
-static const ay8910_interface pbillian_ay8910_interface =
+static const struct AY8910interface pbillian_ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_HANDLER(pbillian_ay_port_a_r),			/* port Aread */
-	DEVCB_INPUT_PORT("SYSTEM"),
-	DEVCB_NULL,
-	DEVCB_NULL
+	pbillian_ay_port_a_r,			/* port Aread */
+	input_port_2_r,					/* port Bread */
+	NULL,
+	NULL
 };
 
-static const ay8910_interface hotsmash_ay8910_interface =
+static const struct AY8910interface hotsmash_ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_HANDLER(hotsmash_ay_port_a_r),			/* port Aread */
-	DEVCB_INPUT_PORT("SYSTEM"),
-	DEVCB_NULL,
-	DEVCB_NULL
+	hotsmash_ay_port_a_r,			/* port Aread */
+	input_port_2_r,					/* port Bread */
+	NULL,
+	NULL
 };
 
-static const ay8910_interface sqix_ay8910_interface_1 =
+static const struct AY8910interface sqix_ay8910_interface_1 =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_INPUT_PORT("P1"),
-	DEVCB_HANDLER(in4_mcu_r),		/* port Bread */
-	DEVCB_NULL,
-	DEVCB_NULL
+	input_port_3_r,	/* port Aread */
+	in4_mcu_r,		/* port Bread */
+	NULL,
+	NULL
 };
 
-static const ay8910_interface sqix_ay8910_interface_2 =
+static const struct AY8910interface sqix_ay8910_interface_2 =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_INPUT_PORT("DSW2"),
-	DEVCB_HANDLER(sqix_from_mcu_r),	/* port Bread */
-	DEVCB_NULL,				/* port Awrite */
-	DEVCB_HANDLER(sqix_z80_mcu_w)		/* port Bwrite */
+	input_port_1_r,		/* port Aread */
+	sqix_from_mcu_r,	/* port Bread */
+	NULL,				/* port Awrite */
+	sqix_z80_mcu_w		/* port Bwrite */
 };
 
-static const ay8910_interface bootleg_ay8910_interface_1 =
+static const struct AY8910interface bootleg_ay8910_interface_1 =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_INPUT_PORT("P1"),
-	DEVCB_INPUT_PORT("P2"),
-	DEVCB_NULL,
-	DEVCB_NULL
+	input_port_3_r,		/* port Aread */
+	input_port_4_r,		/* port Bread */
+	NULL,
+	NULL
 };
 
-static const ay8910_interface bootleg_ay8910_interface_2 =
+static const struct AY8910interface bootleg_ay8910_interface_2 =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_INPUT_PORT("DSW2"),
-	DEVCB_HANDLER(bootleg_in0_r),		/* port Bread */
-	DEVCB_NULL,
-	DEVCB_NULL
+	input_port_1_r,		/* port Aread */
+	bootleg_in0_r,		/* port Bread */
+	NULL,
+	NULL
 };
 
 
@@ -1015,29 +968,29 @@ static const ay8910_interface bootleg_ay8910_interface_2 =
 static INTERRUPT_GEN( sqix_interrupt )
 {
 	/* highly suspicious... */
-	if (cpu_getiloops(device) <= 3)
-		nmi_line_assert(device);
+	if (cpu_getiloops() <= 3)
+		nmi_line_assert(machine, cpunum);
 }
 
 static INTERRUPT_GEN( bootleg_interrupt )
 {
 	/* highly suspicious... */
-	if (cpu_getiloops(device) <= 3)
-		nmi_line_pulse(device);
+	if (cpu_getiloops() <= 3)
+		nmi_line_pulse(machine, cpunum);
 }
 
 
 
 static MACHINE_DRIVER_START( pbillian )
-	MDRV_CPU_ADD("maincpu", Z80,12000000/2)		 /* 6 MHz */
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_IO_MAP(pbillian_port_map)
-	MDRV_CPU_VBLANK_INT("screen", nmi_line_pulse)
+	MDRV_CPU_ADD(Z80,12000000/2)		 /* 6 MHz */
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_IO_MAP(pbillian_port_map,0)
+	MDRV_CPU_VBLANK_INT("main", nmi_line_pulse)
 
 	MDRV_MACHINE_START(pbillian)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1052,28 +1005,28 @@ static MACHINE_DRIVER_START( pbillian )
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay", AY8910, 12000000/8)
+	MDRV_SOUND_ADD(AY8910, 12000000/8)
 	MDRV_SOUND_CONFIG(pbillian_ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(pbillian_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( hotsmash )
-	MDRV_CPU_ADD("maincpu", Z80,12000000/2)		 /* 6 MHz */
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_IO_MAP(hotsmash_port_map)
-	MDRV_CPU_VBLANK_INT("screen", nmi_line_pulse)
+	MDRV_CPU_ADD(Z80,12000000/2)		 /* 6 MHz */
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_IO_MAP(hotsmash_port_map,0)
+	MDRV_CPU_VBLANK_INT("main", nmi_line_pulse)
 
-	MDRV_CPU_ADD("mcu", M68705, 4000000) /* ???? */
-	MDRV_CPU_PROGRAM_MAP(m68705_map)
+	MDRV_CPU_ADD(M68705, 4000000) /* ???? */
+	MDRV_CPU_PROGRAM_MAP(m68705_map,0)
 
 	MDRV_MACHINE_START(pbillian)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1088,11 +1041,11 @@ static MACHINE_DRIVER_START( hotsmash )
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay", AY8910, 12000000/8)
+	MDRV_SOUND_ADD(AY8910, 12000000/8)
 	MDRV_SOUND_CONFIG(hotsmash_ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.30)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(pbillian_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
@@ -1100,20 +1053,21 @@ MACHINE_DRIVER_END
 static MACHINE_DRIVER_START( sqix )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, 12000000/2)	/* 6 MHz */
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_IO_MAP(sqix_port_map)
-	MDRV_CPU_VBLANK_INT_HACK(sqix_interrupt,6)	/* ??? */
+	MDRV_CPU_ADD(Z80, 12000000/2)	/* 6 MHz */
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_IO_MAP(sqix_port_map,0)
+	MDRV_CPU_VBLANK_INT_HACK(sqix_interrupt,3)	/* ??? */
 
-	MDRV_CPU_ADD("mcu", I8751, 12000000/3)	/* ??? */
-	MDRV_CPU_IO_MAP(bootleg_mcu_io_map)
+	MDRV_CPU_ADD(I8751, 12000000/3)	/* ??? */
+	MDRV_CPU_PROGRAM_MAP(mcu_map,0)
+	MDRV_CPU_IO_MAP(mcu_io_map,0)
 
-	MDRV_QUANTUM_TIME(HZ(30000))
+	MDRV_INTERLEAVE(500)
 
 	MDRV_MACHINE_START(superqix)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1129,36 +1083,28 @@ static MACHINE_DRIVER_START( sqix )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, 12000000/8)
+	MDRV_SOUND_ADD(AY8910, 12000000/8)
 	MDRV_SOUND_CONFIG(sqix_ay8910_interface_1)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("ay2", AY8910, 12000000/8)
+	MDRV_SOUND_ADD(AY8910, 12000000/8)
 	MDRV_SOUND_CONFIG(sqix_ay8910_interface_2)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
-MACHINE_DRIVER_END
-
-
-static MACHINE_DRIVER_START( sqixu )
-	MDRV_IMPORT_FROM( sqix )
-
-	MDRV_CPU_MODIFY("mcu")
-	MDRV_CPU_IO_MAP(sqixu_mcu_io_map)
 MACHINE_DRIVER_END
 
 
 static MACHINE_DRIVER_START( sqixbl )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, 12000000/2)	/* 6 MHz */
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_IO_MAP(bootleg_port_map)
-	MDRV_CPU_VBLANK_INT_HACK(bootleg_interrupt,6)	/* ??? */
+	MDRV_CPU_ADD(Z80, 12000000/2)	/* 6 MHz */
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_IO_MAP(bootleg_port_map,0)
+	MDRV_CPU_VBLANK_INT_HACK(bootleg_interrupt,3)	/* ??? */
 
 	MDRV_MACHINE_START(superqix)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1174,11 +1120,11 @@ static MACHINE_DRIVER_START( sqixbl )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, 12000000/8)
+	MDRV_SOUND_ADD(AY8910, 12000000/8)
 	MDRV_SOUND_CONFIG(bootleg_ay8910_interface_1)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("ay2", AY8910, 12000000/8)
+	MDRV_SOUND_ADD(AY8910, 12000000/8)
 	MDRV_SOUND_CONFIG(bootleg_ay8910_interface_2)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
@@ -1192,158 +1138,139 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( pbillian )
-	ROM_REGION( 0x018000, "maincpu", 0 )
+	ROM_REGION( 0x018000, REGION_CPU1, 0 )
 	ROM_LOAD( "1.6c",  0x00000, 0x08000, CRC(d379fe23) SHA1(e147a9151b1cdeacb126d9713687bd0aa92980ac) )
 	ROM_LOAD( "2.6d",  0x14000, 0x04000, CRC(1af522bc) SHA1(83e002dc831bfcedbd7096b350c9b34418b79674) )
 
-	ROM_REGION( 0x0800, "cpu1", 0 )
+	ROM_REGION( 0x0800, REGION_CPU2, 0 )
 	ROM_LOAD( "pbillian.mcu", 0x0000, 0x0800, NO_DUMP )
 
-	ROM_REGION( 0x8000, "samples", 0 )
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )
 	ROM_LOAD( "3.7j",  0x0000, 0x08000, CRC(3f9bc7f1) SHA1(0b0c2ec3bea6a7f3fc6c0c8b750318f3f9ec3d1f) )
 
-	ROM_REGION( 0x018000, "gfx1", 0 )
+	ROM_REGION( 0x018000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "4.1n",  0x00000, 0x08000, CRC(9c08a072) SHA1(25f31fcf72216cf42528b07ad8c09113aa69861a) )
 	ROM_LOAD( "5.1r",  0x08000, 0x08000, CRC(2dd5b83f) SHA1(b05e3a008050359d0207757b9cbd8cee87abc697) )
 	ROM_LOAD( "6.1t",  0x10000, 0x08000, CRC(33b855b0) SHA1(5a1df4f82fc0d6f78883b759fd61f395942645eb) )
 ROM_END
 
 ROM_START( hotsmash )
-	ROM_REGION( 0x018000, "maincpu", 0 )
+	ROM_REGION( 0x018000, REGION_CPU1, 0 )
 	ROM_LOAD( "b18-04",  0x00000, 0x08000, CRC(981bde2c) SHA1(ebcc901a036cde16b33d534d423500d74523b781) )
 
-	ROM_REGION( 0x0800, "mcu", 0 )
+	ROM_REGION( 0x0800, REGION_CPU2, 0 )
 	ROM_LOAD( "b18-06.mcu", 0x0000, 0x0800, CRC(67c0920a) SHA1(23a294892823d1d9216ea8ddfa9df1c8af149477) )
 
-	ROM_REGION( 0x8000, "samples", 0 )
+	ROM_REGION( 0x8000, REGION_SOUND1, 0 )
 	ROM_LOAD( "b18-05",  0x0000, 0x08000, CRC(dab5e718) SHA1(6cf6486f283f5177dfdc657b1627fbfa3f0743e8) )
 
-	ROM_REGION( 0x018000, "gfx1", 0 )
+	ROM_REGION( 0x018000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "b18-01",  0x00000, 0x08000, CRC(870a4c04) SHA1(a029108bcda40755c8320d2ee297f42d816aa7c0) )
 	ROM_LOAD( "b18-02",  0x08000, 0x08000, CRC(4e625cac) SHA1(2c21b32240eaada9a5f909a2ec5b335372c8c994) )
 	ROM_LOAD( "b18-03",  0x14000, 0x04000, CRC(1c82717d) SHA1(6942c8877e24ac51ed71036e771a1655d82f3491) )
 ROM_END
 
 ROM_START( sqix )
-	ROM_REGION( 0x20000, "maincpu", 0 )
-	ROM_LOAD( "b03-01-2.f3",   0x00000, 0x08000, CRC(5ded636b) SHA1(827954001b4617b3bd439be75094d8dca06ea32b) )
-	ROM_LOAD( "b03-02.h3",     0x10000, 0x10000, CRC(9c23cb64) SHA1(7e04cb18cabdc0031621162cbc228cd95875a022) )
+	ROM_REGION( 0x20000, REGION_CPU1, 0 )
+	ROM_LOAD( "b03-01-1",     0x00000, 0x08000, CRC(ad614117) SHA1(c461f00a2aecde1bc3860c15a3c31091b14665a2) )
+	ROM_LOAD( "b03-02",       0x10000, 0x10000, CRC(9c23cb64) SHA1(7e04cb18cabdc0031621162cbc228cd95875a022) )
 
-	ROM_REGION( 0x1000, "mcu", 0 )	/* I8751 code */
-	ROM_LOAD( "b03-03.l2",    0x00000, 0x1000, NO_DUMP ) /* Original Taito ID code for this set's MCU */
-	/* sq07.108 is from the sqixb1 set, it will be removed once the actual MCU code from b03-03.l2 is decapped / dumped */
-	ROM_LOAD( "sq07.108",     0x00000, 0x1000, BAD_DUMP CRC(d11411fb) SHA1(31183f433596c4d2503c01f6dc8d91024f2cf5de) )
+	ROM_REGION( 0x1000, REGION_CPU2, 0 )	/* I8751 code */
+	ROM_LOAD( "sq07.108",     0x00000, 0x1000, BAD_DUMP CRC(8be4d2a8) SHA1(a0c72cd87b2cddc67070b0a533fca111dbb9a984) )	// from sqixa
 
-	ROM_REGION( 0x08000, "gfx1", 0 )
-	ROM_LOAD( "b03-04.s8",    0x00000, 0x08000, CRC(f815ef45) SHA1(4189d455b6ccf3ae922d410fb624c4665203febf) )
+	ROM_REGION( 0x08000, REGION_GFX1, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-04",       0x00000, 0x08000, CRC(f815ef45) SHA1(4189d455b6ccf3ae922d410fb624c4665203febf) )
 
-	ROM_REGION( 0x20000, "gfx2", 0 )
-	ROM_LOAD( "sq-iu3.p8",    0x00000, 0x20000, CRC(b8d0c493) SHA1(ef5d62ef3835c7ae088a7aa98945f747130fe0ec) ) /* Sharp LH231041 28 pin 128K x 8bit mask rom */
+	ROM_REGION( 0x20000, REGION_GFX2, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-03",       0x00000, 0x10000, CRC(6e8b6a67) SHA1(c71117cc880a124c46397c446d1edc1cbf681200) )
+	ROM_LOAD( "b03-06",       0x10000, 0x10000, CRC(38154517) SHA1(703ad4cfe54a4786c67aedcca5998b57f39fd857) )
 
-	ROM_REGION( 0x10000, "gfx3", 0 )
-	ROM_LOAD( "b03-05.t8",    0x00000, 0x10000, CRC(df326540) SHA1(1fe025edcd38202e24c4e1005f478b6a88533453) )
-ROM_END
-
-ROM_START( sqixr1 )
-	ROM_REGION( 0x20000, "maincpu", 0 )
-	ROM_LOAD( "b03-01-1.f3",   0x00000, 0x08000, CRC(ad614117) SHA1(c461f00a2aecde1bc3860c15a3c31091b14665a2) )
-	ROM_LOAD( "b03-02.h3",     0x10000, 0x10000, CRC(9c23cb64) SHA1(7e04cb18cabdc0031621162cbc228cd95875a022) )
-
-	ROM_REGION( 0x1000, "mcu", 0 )	/* I8751 code */
-	ROM_LOAD( "b03-03.l2",    0x00000, 0x1000, NO_DUMP ) /* Original Taito ID code for this set's MCU */
-	/* sq07.108 is from the sqixb1 set, it will be removed once the actual MCU code from b03-03.l2 is decapped / dumped */
-	ROM_LOAD( "sq07.108",     0x00000, 0x1000, BAD_DUMP CRC(d11411fb) SHA1(31183f433596c4d2503c01f6dc8d91024f2cf5de) )
-
-	ROM_REGION( 0x08000, "gfx1", 0 )
-	ROM_LOAD( "b03-04.s8",    0x00000, 0x08000, CRC(f815ef45) SHA1(4189d455b6ccf3ae922d410fb624c4665203febf) )
-
-	ROM_REGION( 0x20000, "gfx2", 0 )
-	ROM_LOAD( "sq-iu3.p8",    0x00000, 0x20000, CRC(b8d0c493) SHA1(ef5d62ef3835c7ae088a7aa98945f747130fe0ec) ) /* Sharp LH231041 28 pin 128K x 8bit mask rom */
-
-	ROM_REGION( 0x10000, "gfx3", 0 )
-	ROM_LOAD( "b03-05.t8",    0x00000, 0x10000, CRC(df326540) SHA1(1fe025edcd38202e24c4e1005f478b6a88533453) )
+	ROM_REGION( 0x10000, REGION_GFX3, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-05",       0x00000, 0x10000, CRC(df326540) SHA1(1fe025edcd38202e24c4e1005f478b6a88533453) )
 ROM_END
 
 ROM_START( sqixu )
-	ROM_REGION( 0x20000, "maincpu", 0 )
-	ROM_LOAD( "b03-06.f3",    0x00000, 0x08000, CRC(4f59f7af) SHA1(6ea627ea8505cf8d1a5a1350258180c61fbd1ed9) )
-	ROM_LOAD( "b03-07.h3",    0x10000, 0x10000, CRC(4c417d4a) SHA1(de46551da1b27312dca40240a210e77595cf9dbd) )
+	ROM_REGION( 0x20000, REGION_CPU1, 0 )
+	ROM_LOAD( "b03-06.f3",     0x00000, 0x08000, CRC(4f59f7af) SHA1(6ea627ea8505cf8d1a5a1350258180c61fbd1ed9) )
+	ROM_LOAD( "b03-07.h3",     0x10000, 0x10000, CRC(4c417d4a) SHA1(de46551da1b27312dca40240a210e77595cf9dbd) )
 
-	ROM_REGION( 0x1000, "mcu", 0 )	/* I8751 code */
-	ROM_LOAD( "b03-08.l2",    0x00000, 0x01000, CRC(7c338c0f) SHA1(b91468c881641f807067835b2dd490cd3e3c577e) )
+	ROM_REGION( 0x1000, REGION_CPU2, 0 )	/* I8751 code */
+	ROM_LOAD( "b03-08",     0x00000, 0x1000, BAD_DUMP CRC(8be4d2a8) SHA1(a0c72cd87b2cddc67070b0a533fca111dbb9a984) )	// from sqixa
 
-	ROM_REGION( 0x08000, "gfx1", 0 )
-	ROM_LOAD( "b03-04.s8",    0x00000, 0x08000, CRC(f815ef45) SHA1(4189d455b6ccf3ae922d410fb624c4665203febf) )
+	ROM_REGION( 0x08000, REGION_GFX1, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-04",       0x00000, 0x08000, CRC(f815ef45) SHA1(4189d455b6ccf3ae922d410fb624c4665203febf) )
 
-	ROM_REGION( 0x20000, "gfx2", 0 )
-	ROM_LOAD( "sq-iu3.p8",    0x00000, 0x20000, CRC(b8d0c493) SHA1(ef5d62ef3835c7ae088a7aa98945f747130fe0ec) ) /* Sharp LH231041 28 pin 128K x 8bit mask rom */
+	ROM_REGION( 0x20000, REGION_GFX2, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-03",       0x00000, 0x10000, CRC(6e8b6a67) SHA1(c71117cc880a124c46397c446d1edc1cbf681200) )
+	ROM_LOAD( "b03-06",       0x10000, 0x10000, CRC(38154517) SHA1(703ad4cfe54a4786c67aedcca5998b57f39fd857) )
 
-	ROM_REGION( 0x10000, "gfx3", 0 )
+	ROM_REGION( 0x10000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "b03-09.t8",    0x00000, 0x10000, CRC(69d2a84a) SHA1(b461d8a01f73c6aaa4aac85602c688c111bdca5d) )
 ROM_END
 
-ROM_START( sqixb1 ) /* this was probably a bootleg */
-	ROM_REGION( 0x20000, "maincpu", 0 )
-	ROM_LOAD( "sq01.97",       0x00000, 0x08000, CRC(0888b7de) SHA1(de3e4637436de185f43d2ad4186d4cfdcd4d33d9) )
-	ROM_LOAD( "b03-02.h3",     0x10000, 0x10000, CRC(9c23cb64) SHA1(7e04cb18cabdc0031621162cbc228cd95875a022) )
+/* this was probably a bootleg */
+ROM_START( sqixa )
+	ROM_REGION( 0x20000, REGION_CPU1, 0 )
+	ROM_LOAD( "sq01.97",      0x00000, 0x08000, CRC(0888b7de) SHA1(de3e4637436de185f43d2ad4186d4cfdcd4d33d9) )
+	ROM_LOAD( "b03-02",       0x10000, 0x10000, CRC(9c23cb64) SHA1(7e04cb18cabdc0031621162cbc228cd95875a022) )
 
-	ROM_REGION( 0x10000, "mcu", 0 )	/* I8751 code */
-	ROM_LOAD( "sq07.108",     0x00000, 0x1000, BAD_DUMP CRC(d11411fb) SHA1(31183f433596c4d2503c01f6dc8d91024f2cf5de) )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )	/* I8751 code */
+	ROM_LOAD( "sq07.108",     0x00000, 0x1000, BAD_DUMP CRC(8be4d2a8) SHA1(a0c72cd87b2cddc67070b0a533fca111dbb9a984) )
 
-	ROM_REGION( 0x08000, "gfx1", 0 )
-	ROM_LOAD( "b03-04.s8",    0x00000, 0x08000, CRC(f815ef45) SHA1(4189d455b6ccf3ae922d410fb624c4665203febf) )
+	ROM_REGION( 0x08000, REGION_GFX1, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-04",       0x00000, 0x08000, CRC(f815ef45) SHA1(4189d455b6ccf3ae922d410fb624c4665203febf) )
 
-	ROM_REGION( 0x20000, "gfx2", 0 )
-	ROM_LOAD( "b03-03",       0x00000, 0x10000, CRC(6e8b6a67) SHA1(c71117cc880a124c46397c446d1edc1cbf681200) ) /* 1st half of sq-iu3.p8 */
-	ROM_LOAD( "b03-06",       0x10000, 0x10000, CRC(38154517) SHA1(703ad4cfe54a4786c67aedcca5998b57f39fd857) ) /* 2nd half of sq-iu3.p8 */
+	ROM_REGION( 0x20000, REGION_GFX2, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-03",       0x00000, 0x10000, CRC(6e8b6a67) SHA1(c71117cc880a124c46397c446d1edc1cbf681200) )
+	ROM_LOAD( "b03-06",       0x10000, 0x10000, CRC(38154517) SHA1(703ad4cfe54a4786c67aedcca5998b57f39fd857) )
 
-	ROM_REGION( 0x10000, "gfx3", 0 )
-	ROM_LOAD( "b03-05.t8",    0x00000, 0x10000, CRC(df326540) SHA1(1fe025edcd38202e24c4e1005f478b6a88533453) )
+	ROM_REGION( 0x10000, REGION_GFX3, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-05",       0x00000, 0x10000, CRC(df326540) SHA1(1fe025edcd38202e24c4e1005f478b6a88533453) )
 ROM_END
 
-ROM_START( sqixb2 )
-	ROM_REGION( 0x20000, "maincpu", 0 )
-	ROM_LOAD( "cpu.2",         0x00000, 0x08000, CRC(682e28e3) SHA1(fe9221d26d7397be5a0fc8fdc51672b5924f3cf2) )
-	ROM_LOAD( "b03-02.h3",     0x10000, 0x10000, CRC(9c23cb64) SHA1(7e04cb18cabdc0031621162cbc228cd95875a022) )
+ROM_START( sqixbl )
+	ROM_REGION( 0x20000, REGION_CPU1, 0 )
+	ROM_LOAD( "cpu.2",        0x00000, 0x08000, CRC(682e28e3) SHA1(fe9221d26d7397be5a0fc8fdc51672b5924f3cf2) )
+	ROM_LOAD( "b03-02",       0x10000, 0x10000, CRC(9c23cb64) SHA1(7e04cb18cabdc0031621162cbc228cd95875a022) )
 
-	ROM_REGION( 0x08000, "gfx1", 0 )
-	ROM_LOAD( "b03-04.s8",    0x00000, 0x08000, CRC(f815ef45) SHA1(4189d455b6ccf3ae922d410fb624c4665203febf) )
+	ROM_REGION( 0x08000, REGION_GFX1, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-04",       0x00000, 0x08000, CRC(f815ef45) SHA1(4189d455b6ccf3ae922d410fb624c4665203febf) )
 
-	ROM_REGION( 0x20000, "gfx2", 0 )
-	ROM_LOAD( "b03-03",       0x00000, 0x10000, CRC(6e8b6a67) SHA1(c71117cc880a124c46397c446d1edc1cbf681200) ) /* 1st half of sq-iu3.p8 */
-	ROM_LOAD( "b03-06",       0x10000, 0x10000, CRC(38154517) SHA1(703ad4cfe54a4786c67aedcca5998b57f39fd857) ) /* 2nd half of sq-iu3.p8 */
+	ROM_REGION( 0x20000, REGION_GFX2, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-03",       0x00000, 0x10000, CRC(6e8b6a67) SHA1(c71117cc880a124c46397c446d1edc1cbf681200) )
+	ROM_LOAD( "b03-06",       0x10000, 0x10000, CRC(38154517) SHA1(703ad4cfe54a4786c67aedcca5998b57f39fd857) )
 
-	ROM_REGION( 0x10000, "gfx3", 0 )
-	ROM_LOAD( "b03-05.t8",    0x00000, 0x10000, CRC(df326540) SHA1(1fe025edcd38202e24c4e1005f478b6a88533453) )
+	ROM_REGION( 0x10000, REGION_GFX3, ROMREGION_DISPOSE )
+	ROM_LOAD( "b03-05",       0x00000, 0x10000, CRC(df326540) SHA1(1fe025edcd38202e24c4e1005f478b6a88533453) )
 ROM_END
 
-ROM_START( perestrof )
-	ROM_REGION( 0x20000, "maincpu", 0 )
+ROM_START( perestrf )
+	ROM_REGION( 0x20000, REGION_CPU1, 0 )
 	/* 0x8000 - 0x10000 in the rom is empty anyway */
 	ROM_LOAD( "rom1.bin",        0x00000, 0x20000, CRC(0cbf96c1) SHA1(cf2b1367887d1b8812a56aa55593e742578f220c) )
 
-	ROM_REGION( 0x10000, "gfx1", 0 )
+	ROM_REGION( 0x10000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "rom4.bin",       0x00000, 0x10000, CRC(c56122a8) SHA1(1d24b2f0358e14aca5681f92175869224584a6ea) ) /* both halves identical */
 
-	ROM_REGION( 0x20000, "gfx2", 0 )
+	ROM_REGION( 0x20000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "rom2.bin",       0x00000, 0x20000, CRC(36f93701) SHA1(452cb23efd955c6c155cef2b1b650e253e195738) )
 
-	ROM_REGION( 0x10000, "gfx3", 0 )
+	ROM_REGION( 0x10000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "rom3.bin",       0x00000, 0x10000, CRC(00c91d5a) SHA1(fdde56d3689a47e6bfb296e442207b93b887ec7a) )
 ROM_END
 
 ROM_START( perestro )
-	ROM_REGION( 0x20000, "maincpu", 0 )
+	ROM_REGION( 0x20000, REGION_CPU1, 0 )
 	/* 0x8000 - 0x10000 in the rom is empty anyway */
 	ROM_LOAD( "rom1.bin",        0x00000, 0x20000, CRC(0cbf96c1) SHA1(cf2b1367887d1b8812a56aa55593e742578f220c) )
 
-	ROM_REGION( 0x10000, "gfx1", 0 )
+	ROM_REGION( 0x10000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "rom4.bin",       0x00000, 0x10000, CRC(c56122a8) SHA1(1d24b2f0358e14aca5681f92175869224584a6ea) ) /* both halves identical */
 
-	ROM_REGION( 0x20000, "gfx2", 0 )
+	ROM_REGION( 0x20000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "rom2.bin",       0x00000, 0x20000, CRC(36f93701) SHA1(452cb23efd955c6c155cef2b1b650e253e195738) )
 
-	ROM_REGION( 0x10000, "gfx3", 0 )
+	ROM_REGION( 0x10000, REGION_GFX3, ROMREGION_DISPOSE )
 	ROM_LOAD( "rom3a.bin",       0x00000, 0x10000, CRC(7a2a563f) SHA1(e3654091b858cc80ec1991281447fc3622a0d4f9) )
 ROM_END
 
@@ -1377,8 +1304,8 @@ static DRIVER_INIT( perestro )
 	int i,j;
 
 	/* decrypt program code; the address lines are shuffled around in a non-trivial way */
-	src = memory_region(machine, "maincpu");
-	len = memory_region_length(machine, "maincpu");
+	src = memory_region(REGION_CPU1);
+	len = memory_region_length(REGION_CPU1);
 	for (i = 0;i < len;i += 16)
 	{
 		memcpy(temp,&src[i],16);
@@ -1397,8 +1324,8 @@ static DRIVER_INIT( perestro )
 	}
 
 	/* decrypt gfx ROMs; simple bit swap on the address lines */
-	src = memory_region(machine, "gfx1");
-	len = memory_region_length(machine, "gfx1");
+	src = memory_region(REGION_GFX1);
+	len = memory_region_length(REGION_GFX1);
 	for (i = 0;i < len;i += 16)
 	{
 		memcpy(temp,&src[i],16);
@@ -1408,8 +1335,8 @@ static DRIVER_INIT( perestro )
 		}
 	}
 
-	src = memory_region(machine, "gfx2");
-	len = memory_region_length(machine, "gfx2");
+	src = memory_region(REGION_GFX2);
+	len = memory_region_length(REGION_GFX2);
 	for (i = 0;i < len;i += 16)
 	{
 		memcpy(temp,&src[i],16);
@@ -1419,8 +1346,8 @@ static DRIVER_INIT( perestro )
 		}
 	}
 
-	src = memory_region(machine, "gfx3");
-	len = memory_region_length(machine, "gfx3");
+	src = memory_region(REGION_GFX3);
+	len = memory_region_length(REGION_GFX3);
 	for (i = 0;i < len;i += 16)
 	{
 		memcpy(temp,&src[i],16);
@@ -1435,10 +1362,9 @@ static DRIVER_INIT( perestro )
 
 GAME( 1986, pbillian, 0,        pbillian, pbillian, pbillian, ROT0,  "Taito", "Prebillian", GAME_SUPPORTS_SAVE )
 GAME( 1987, hotsmash, 0,        hotsmash, hotsmash, hotsmash, ROT90, "Taito", "Vs. Hot Smash", GAME_SUPPORTS_SAVE )
-GAME( 1987, sqix,     0,        sqix,     superqix, sqix,     ROT90, "Taito", "Super Qix (World, Rev 2)", GAME_SUPPORTS_SAVE )
-GAME( 1987, sqixr1,   sqix,     sqix,     superqix, sqix,     ROT90, "Taito", "Super Qix (World, Rev 1)", GAME_SUPPORTS_SAVE )
-GAME( 1987, sqixu,    sqix,     sqixu,    superqix, 0,        ROT90, "Taito (Romstar License)", "Super Qix (US)", GAME_SUPPORTS_SAVE )
-GAME( 1987, sqixb1,   sqix,     sqix,     superqix, sqixa,    ROT90, "bootleg", "Super Qix (bootleg set 1)", GAME_SUPPORTS_SAVE )
-GAME( 1987, sqixb2,   sqix,     sqixbl,   superqix, 0,        ROT90, "bootleg", "Super Qix (bootleg set 2)", GAME_SUPPORTS_SAVE )
+GAME( 1987, sqix,     0,        sqix,     superqix, sqix,     ROT90, "Taito", "Super Qix (set 1)", GAME_SUPPORTS_SAVE )
+GAME( 1987, sqixa,    sqix,     sqix,     superqix, sqixa,    ROT90, "Taito", "Super Qix (set 2)", GAME_SUPPORTS_SAVE )
+GAME( 1987, sqixu,    sqix,     sqix,     superqix, sqix,     ROT90, "Taito (Romstar License)", "Super Qix (US)", GAME_SUPPORTS_SAVE | GAME_NOT_WORKING ) // different MCU?
+GAME( 1987, sqixbl,   sqix,     sqixbl,   superqix, 0,        ROT90, "bootleg", "Super Qix (bootleg)", GAME_SUPPORTS_SAVE )
 GAME( 1994, perestro, 0,        sqixbl,   superqix, perestro, ROT90, "Promat", "Perestroika Girls", GAME_SUPPORTS_SAVE )
-GAME( 1993, perestrof,perestro, sqixbl,   superqix, perestro, ROT90, "Promat (Fuuki license)", "Perestroika Girls (Fuuki license)", GAME_SUPPORTS_SAVE )
+GAME( 1993, perestrf, perestro, sqixbl,   superqix, perestro, ROT90, "Promat (Fuuki license)", "Perestroika Girls (Fuuki license)", GAME_SUPPORTS_SAVE )

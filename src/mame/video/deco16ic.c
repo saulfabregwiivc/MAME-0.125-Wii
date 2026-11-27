@@ -140,6 +140,7 @@ Rowscroll style:
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "deco16ic.h"
 #include "ui.h"
 
@@ -174,12 +175,9 @@ static int (*deco16_bank_callback_1)(const int bank);
 static int (*deco16_bank_callback_2)(const int bank);
 static int (*deco16_bank_callback_3)(const int bank);
 static int (*deco16_bank_callback_4)(const int bank);
-static void custom_tilemap_draw(running_machine *machine,
-	bitmap_t *bitmap,tilemap *tilemap0_8x8,tilemap *tilemap0_16x16,
+static void custom_tilemap_draw(bitmap_t *bitmap,tilemap *tilemap0_8x8,tilemap *tilemap0_16x16,
 	tilemap *tilemap1_8x8,tilemap *tilemap1_16x16, const UINT16 *rowscroll_ptr,const UINT16 scrollx,
 	const UINT16 scrolly,const UINT16 control0, const UINT16 control1,int combine_mask,int combine_shift,int trans_mask,int flags,UINT32 priority);
-static int pf12_last_small, pf12_last_big, pf34_last_big;
-
 
 /******************************************************************************/
 
@@ -197,7 +195,7 @@ WRITE16_HANDLER( deco16_nonbuffered_palette_w )
 	g = (paletteram16[offset+1] >> 8) & 0xff;
 	r = (paletteram16[offset+1] >> 0) & 0xff;
 
-	palette_set_color(space->machine,offset/2,MAKE_RGB(r,g,b));
+	palette_set_color(machine,offset/2,MAKE_RGB(r,g,b));
 }
 
 WRITE16_HANDLER( deco16_buffered_palette_w )
@@ -208,7 +206,7 @@ WRITE16_HANDLER( deco16_buffered_palette_w )
 
 WRITE16_HANDLER( deco16_palette_dma_w )
 {
-	const int m=space->machine->config->total_colors;
+	const int m=machine->config->total_colors;
 	int r,g,b,i;
 
 	for (i=0; i<m; i++) {
@@ -219,7 +217,7 @@ WRITE16_HANDLER( deco16_palette_dma_w )
 			g = (paletteram16[i*2+1] >> 8) & 0xff;
 			r = (paletteram16[i*2+1] >> 0) & 0xff;
 
-			palette_set_color(space->machine,i,MAKE_RGB(r,g,b));
+			palette_set_color(machine,i,MAKE_RGB(r,g,b));
 		}
 	}
 }
@@ -439,21 +437,23 @@ void deco16_set_tilemap_transparency_mask(int tmap, int mask)
 
 void deco16_pf12_set_gfxbank(int small, int big)
 {
-	if (pf12_last_small!=small) {
+	static int last_small=-1, last_big=-1;
+
+	if (last_small!=small) {
 		if (pf1_tilemap_8x8)
 			tilemap_mark_all_tiles_dirty(pf1_tilemap_8x8);
 		if (pf2_tilemap_8x8)
 			tilemap_mark_all_tiles_dirty(pf2_tilemap_8x8);
-		pf12_last_small=small;
+		last_small=small;
 	}
 	deco16_pf12_8x8_gfx_bank=small;
 
-	if (pf12_last_big!=big) {
+	if (last_big!=big) {
 		if (pf1_tilemap_16x16)
 			tilemap_mark_all_tiles_dirty(pf1_tilemap_16x16);
 		if (pf2_tilemap_16x16)
 			tilemap_mark_all_tiles_dirty(pf2_tilemap_16x16);
-		pf12_last_big=big;
+		last_big=big;
 	}
 	deco16_pf12_16x16_gfx_bank=big;
 
@@ -461,12 +461,14 @@ void deco16_pf12_set_gfxbank(int small, int big)
 
 void deco16_pf34_set_gfxbank(int small, int big)
 {
-	if (pf34_last_big!=big) {
+	static int last_big=-1;
+
+	if (last_big!=big) {
 		if (pf3_tilemap_16x16)
 			tilemap_mark_all_tiles_dirty(pf3_tilemap_16x16);
 		if (pf4_tilemap_16x16)
 			tilemap_mark_all_tiles_dirty(pf4_tilemap_16x16);
-		pf34_last_big=big;
+		last_big=big;
 	}
 	deco16_pf34_16x16_gfx_bank=big;
 }
@@ -514,28 +516,28 @@ WRITE16_HANDLER( deco16_pf4_data_w )
 
 /*****************************************************************************************/
 
-static void deco16_video_init(running_machine *machine, int pf12_only, int split, int full_width)
+static void deco16_video_init(int pf12_only, int split, int full_width)
 {
-	int width = video_screen_get_width(machine->primary_screen);
-	int height = video_screen_get_height(machine->primary_screen);
-	sprite_priority_bitmap = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED8 );
+	int width = video_screen_get_width(Machine->primary_screen);
+	int height = video_screen_get_height(Machine->primary_screen);
+	sprite_priority_bitmap = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED8 );
 
-	pf1_tilemap_16x16 =	tilemap_create(machine, get_pf1_tile_info,   deco16_scan_rows, 16,16,64,32);
-	pf1_tilemap_8x8 =	tilemap_create(machine, get_pf1_tile_info_b, tilemap_scan_rows,8,8,64,32);
+	pf1_tilemap_16x16 =	tilemap_create(get_pf1_tile_info,   deco16_scan_rows, 16,16,64,32);
+	pf1_tilemap_8x8 =	tilemap_create(get_pf1_tile_info_b, tilemap_scan_rows,8,8,64,32);
 
 	if (split)
-		pf2_tilemap_16x16 =	tilemap_create(machine, get_pf2_tile_info,   deco16_scan_rows, 16,16,full_width ? 64 : 32,32);
+		pf2_tilemap_16x16 =	tilemap_create(get_pf2_tile_info,   deco16_scan_rows, 16,16,full_width ? 64 : 32,32);
 	else
-		pf2_tilemap_16x16 =	tilemap_create(machine, get_pf2_tile_info,   deco16_scan_rows, 16,16,full_width ? 64 : 32,32);
-	pf2_tilemap_8x8 =	tilemap_create(machine, get_pf2_tile_info_b, tilemap_scan_rows,8,8,full_width ? 64 : 32,32);
+		pf2_tilemap_16x16 =	tilemap_create(get_pf2_tile_info,   deco16_scan_rows, 16,16,full_width ? 64 : 32,32);
+	pf2_tilemap_8x8 =	tilemap_create(get_pf2_tile_info_b, tilemap_scan_rows,8,8,full_width ? 64 : 32,32);
 
-	dirty_palette = auto_alloc_array(machine, UINT8, 4096);
-	deco16_raster_display_list=auto_alloc_array(machine, UINT16, 20 * 256 / 2);
+	dirty_palette = auto_malloc(4096);
+	deco16_raster_display_list=auto_malloc(20 * 256);
 
 	if (!pf12_only)
 	{
-		pf4_tilemap_16x16 =	tilemap_create(machine, get_pf4_tile_info,   deco16_scan_rows, 16,16,full_width ? 64 : 32,32);
-		pf3_tilemap_16x16 =	tilemap_create(machine, get_pf3_tile_info,   deco16_scan_rows, 16,16,full_width ? 64 : 32,32);
+		pf4_tilemap_16x16 =	tilemap_create(get_pf4_tile_info,   deco16_scan_rows, 16,16,full_width ? 64 : 32,32);
+		pf3_tilemap_16x16 =	tilemap_create(get_pf3_tile_info,   deco16_scan_rows, 16,16,full_width ? 64 : 32,32);
 	}
 	else
 	{
@@ -578,31 +580,29 @@ static void deco16_video_init(running_machine *machine, int pf12_only, int split
 	deco16_pf34_16x16_gfx_bank=2;
 
 	deco16_raster_display_position=0;
-
-	pf12_last_small = pf12_last_big = pf34_last_big = -1;
 }
 
-void deco16_1_video_init(running_machine *machine)  /* 1 times playfield generator chip */
+void deco16_1_video_init(void)  /* 1 times playfield generator chip */
 {
-	deco16_video_init(machine, 1, 0, 1);
+	deco16_video_init(1, 0, 1);
 }
 
-void deco16_2_video_init(running_machine *machine, int split) /* 2 times playfield generator chips */
+void deco16_2_video_init(int split) /* 2 times playfield generator chips */
 {
-	deco16_video_init(machine, 0, split, 1);
+	deco16_video_init(0, split, 1);
 }
 
-void deco16_2_video_init_half_width(running_machine *machine) /* 2 times playfield generator chips */
+void deco16_2_video_init_half_width(void) /* 2 times playfield generator chips */
 {
-	deco16_video_init(machine, 0, 0, 0);
+	deco16_video_init(0, 0, 0);
 }
 
-void deco_allocate_sprite_bitmap(running_machine *machine)
+void deco_allocate_sprite_bitmap(void)
 {
 	/* Allow sprite bitmap to be used by Deco32 games as well */
-	int width = video_screen_get_width(machine->primary_screen);
-	int height = video_screen_get_height(machine->primary_screen);
-	sprite_priority_bitmap = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16 );
+	int width = video_screen_get_width(Machine->primary_screen);
+	int height = video_screen_get_height(Machine->primary_screen);
+	sprite_priority_bitmap = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16 );
 }
 
 /*****************************************************************************************/
@@ -800,11 +800,11 @@ void deco16_pf34_update(const UINT16 *rowscroll_1_ptr, const UINT16 *rowscroll_2
 
 /*****************************************************************************************/
 
-void deco16_print_debug_info(running_machine *machine, bitmap_t *bitmap)
+void deco16_print_debug_info(bitmap_t *bitmap)
 {
 	char buf[64*5];
 
-	if (input_code_pressed(machine, KEYCODE_O))
+	if (input_code_pressed(KEYCODE_O))
 		return;
 
 	if (deco16_pf12_control) {
@@ -831,20 +831,19 @@ void deco16_print_debug_info(running_machine *machine, bitmap_t *bitmap)
 void deco16_clear_sprite_priority_bitmap(void)
 {
 	if (sprite_priority_bitmap)
-		bitmap_fill(sprite_priority_bitmap,NULL,0);
+		fillbitmap(sprite_priority_bitmap,0,NULL);
 }
 
 /* A special pdrawgfx z-buffered sprite renderer that is needed to properly draw multiple sprite sources with alpha */
-void deco16_pdrawgfx(
-		bitmap_t *dest,const rectangle *clip,const gfx_element *gfx,
+void deco16_pdrawgfx(bitmap_t *dest,const gfx_element *gfx,
 		UINT32 code,UINT32 color,int flipx,int flipy,int sx,int sy,
-		int transparent_color,UINT32 pri_mask,UINT32 sprite_mask,UINT8 write_pri,UINT8 alpha)
+		const rectangle *clip,int transparency,int transparent_color,UINT32 pri_mask,UINT32 sprite_mask,UINT8 write_pri)
 {
 	int ox,oy,cx,cy;
 	int x_index,y_index,x,y;
-	bitmap_t *priority_bitmap = gfx->machine->priority_bitmap;
-	const pen_t *pal = &gfx->machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
-	const UINT8 *code_base = gfx_element_get_data(gfx, code % gfx->total_elements);
+
+	const pen_t *pal = &Machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
+	int source_base = (code % gfx->total_elements) * gfx->height;
 
 	/* check bounds */
 	ox = sx;
@@ -864,7 +863,7 @@ void deco16_pdrawgfx(
 
 	for( y=0; y<16-cy; y++ )
 	{
-		const UINT8 *source = code_base + (y_index * gfx->line_modulo);
+		UINT8 *source = gfx->gfxdata + ((source_base+y_index) * gfx->line_modulo);
 		UINT32 *destb = BITMAP_ADDR32(dest, sy, 0);
 		UINT8 *pri = BITMAP_ADDR8(priority_bitmap, sy, 0);
 		UINT8 *spri = BITMAP_ADDR8(sprite_priority_bitmap, sy, 0);
@@ -879,8 +878,8 @@ void deco16_pdrawgfx(
 				if( c != transparent_color && x >= 0 && x < 320 )
 				{
 					if (pri_mask>pri[x] && sprite_mask>spri[x]) {
-						if (alpha != 0xff)
-							destb[x] = alpha_blend_r32(destb[x], pal[c], alpha);
+						if (transparency == TRANSPARENCY_ALPHA)
+							destb[x] = alpha_blend32(destb[x], pal[c]);
 						else
 							destb[x] = pal[c];
 						if (write_pri)
@@ -901,11 +900,11 @@ void deco16_pdrawgfx(
 
 /*****************************************************************************************/
 
-void deco16_tilemap_1_draw(const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect, int flags, UINT32 priority)
+void deco16_tilemap_1_draw(bitmap_t *bitmap, const rectangle *cliprect, int flags, UINT32 priority)
 {
 	if (use_custom_pf1)
 	{
-		custom_tilemap_draw(screen->machine, bitmap,pf1_tilemap_8x8,pf1_tilemap_16x16,0,0,pf1_rowscroll_ptr,deco16_pf12_control[1], deco16_pf12_control[2], deco16_pf12_control[5]&0xff, deco16_pf12_control[6]&0xff, 0, 0, deco16_pf1_trans_mask, flags, priority);
+		custom_tilemap_draw(bitmap,pf1_tilemap_8x8,pf1_tilemap_16x16,0,0,pf1_rowscroll_ptr,deco16_pf12_control[1], deco16_pf12_control[2], deco16_pf12_control[5]&0xff, deco16_pf12_control[6]&0xff, 0, 0, deco16_pf1_trans_mask, flags, priority);
 	}
 	else
 	{
@@ -914,11 +913,11 @@ void deco16_tilemap_1_draw(const device_config *screen, bitmap_t *bitmap, const 
 	}
 }
 
-void deco16_tilemap_2_draw(const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect, int flags, UINT32 priority)
+void deco16_tilemap_2_draw(bitmap_t *bitmap, const rectangle *cliprect, int flags, UINT32 priority)
 {
 	if (use_custom_pf2)
 	{
-		custom_tilemap_draw(screen->machine, bitmap,pf2_tilemap_8x8,pf2_tilemap_16x16,0,0,pf2_rowscroll_ptr,deco16_pf12_control[3], deco16_pf12_control[4], deco16_pf12_control[5]>>8, deco16_pf12_control[6]>>8, 0, 0, deco16_pf2_trans_mask, flags, priority);
+		custom_tilemap_draw(bitmap,pf2_tilemap_8x8,pf2_tilemap_16x16,0,0,pf2_rowscroll_ptr,deco16_pf12_control[3], deco16_pf12_control[4], deco16_pf12_control[5]>>8, deco16_pf12_control[6]>>8, 0, 0, deco16_pf2_trans_mask, flags, priority);
 	}
 	else
 	{
@@ -927,24 +926,24 @@ void deco16_tilemap_2_draw(const device_config *screen, bitmap_t *bitmap, const 
 	}
 }
 
-void deco16_tilemap_3_draw(const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect, int flags, UINT32 priority)
+void deco16_tilemap_3_draw(bitmap_t *bitmap, const rectangle *cliprect, int flags, UINT32 priority)
 {
-	if (use_custom_pf3) custom_tilemap_draw(screen->machine, bitmap,0,pf3_tilemap_16x16,0,0,pf3_rowscroll_ptr,deco16_pf34_control[1], deco16_pf34_control[2], deco16_pf34_control[5]&0xff, deco16_pf34_control[6]&0xff, 0, 0, deco16_pf3_trans_mask, flags, priority);
+	if (use_custom_pf3) custom_tilemap_draw(bitmap,0,pf3_tilemap_16x16,0,0,pf3_rowscroll_ptr,deco16_pf34_control[1], deco16_pf34_control[2], deco16_pf34_control[5]&0xff, deco16_pf34_control[6]&0xff, 0, 0, deco16_pf3_trans_mask, flags, priority);
 	else if (pf3_tilemap_16x16) tilemap_draw(bitmap,cliprect,pf3_tilemap_16x16,flags,priority);
 }
 
-void deco16_tilemap_4_draw(const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect, int flags, UINT32 priority)
+void deco16_tilemap_4_draw(bitmap_t *bitmap, const rectangle *cliprect, int flags, UINT32 priority)
 {
-	if (use_custom_pf4) custom_tilemap_draw(screen->machine, bitmap,0,pf4_tilemap_16x16,0,0,pf4_rowscroll_ptr,deco16_pf34_control[3], deco16_pf34_control[4], deco16_pf34_control[5]>>8, deco16_pf34_control[6]>>8, 0, 0, deco16_pf4_trans_mask, flags, priority);
+	if (use_custom_pf4) custom_tilemap_draw(bitmap,0,pf4_tilemap_16x16,0,0,pf4_rowscroll_ptr,deco16_pf34_control[3], deco16_pf34_control[4], deco16_pf34_control[5]>>8, deco16_pf34_control[6]>>8, 0, 0, deco16_pf4_trans_mask, flags, priority);
 	else if (pf4_tilemap_16x16) tilemap_draw(bitmap,cliprect,pf4_tilemap_16x16,flags,priority);
 }
 
 /*****************************************************************************************/
 
 // Combines the output of two 4BPP tilemaps into an 8BPP tilemap
-void deco16_tilemap_34_combine_draw(const device_config *screen, bitmap_t *bitmap, const rectangle *cliprect, int flags, UINT32 priority)
+void deco16_tilemap_34_combine_draw(bitmap_t *bitmap, const rectangle *cliprect, int flags, UINT32 priority)
 {
-	custom_tilemap_draw(screen->machine, bitmap,0,pf3_tilemap_16x16,0,pf4_tilemap_16x16,pf3_rowscroll_ptr,deco16_pf34_control[1], deco16_pf34_control[2], deco16_pf34_control[5]&0xff, deco16_pf34_control[6]&0xff, 0xf, 4, 0xff, flags, priority);
+	custom_tilemap_draw(bitmap,0,pf3_tilemap_16x16,0,pf4_tilemap_16x16,pf3_rowscroll_ptr,deco16_pf34_control[1], deco16_pf34_control[2], deco16_pf34_control[5]&0xff, deco16_pf34_control[6]&0xff, 0xf, 4, 0xff, flags, priority);
 }
 
 /*****************************************************************************************/
@@ -958,7 +957,6 @@ void deco16_tilemap_34_combine_draw(const device_config *screen, bitmap_t *bitma
 */
 
 static void custom_tilemap_draw(
-	running_machine *machine,
 	bitmap_t *bitmap,
 	tilemap *tilemap0_8x8,
 	tilemap *tilemap0_16x16,
@@ -1018,10 +1016,10 @@ static void custom_tilemap_draw(
 				src_x=(src_x+1)&width_mask;
 				if ((flags&TILEMAP_DRAW_OPAQUE) || (p&trans_mask))
 				{
-					*BITMAP_ADDR16(bitmap, y, x) = machine->pens[p];
-					if (machine->priority_bitmap)
+					*BITMAP_ADDR16(bitmap, y, x) = Machine->pens[p];
+					if (priority_bitmap)
 					{
-						UINT8 *pri = BITMAP_ADDR8(machine->priority_bitmap, y, 0);
+						UINT8 *pri = BITMAP_ADDR8(priority_bitmap, y, 0);
 						pri[x]|=priority;
 					}
 				}
@@ -1043,10 +1041,10 @@ static void custom_tilemap_draw(
 				src_x=(src_x+1)&width_mask;
 				if ((flags&TILEMAP_DRAW_OPAQUE) || (p&trans_mask))
 				{
-					*BITMAP_ADDR32(bitmap, y, x) = machine->pens[p];
-					if (machine->priority_bitmap)
+					*BITMAP_ADDR32(bitmap, y, x) = Machine->pens[p];
+					if (priority_bitmap)
 					{
-						UINT8 *pri = BITMAP_ADDR8(machine->priority_bitmap, y, 0);
+						UINT8 *pri = BITMAP_ADDR8(priority_bitmap, y, 0);
 						pri[x]|=priority;
 					}
 				}

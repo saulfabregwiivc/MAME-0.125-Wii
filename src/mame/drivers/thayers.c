@@ -1,617 +1,355 @@
 /*
+RDI Video Systems Thayer's Quest laserdisc hardware
+Driver by Andrew Gardner from schematics with help from Daphne Source
 
-    TODO:
+Notes:
+    How odd.  The schematics say there's a COP421L hooked up, but they also make mention of
+      a COP404L - A ROMless COP420 with 1k of RAM.  I wonder which one is correct?
 
-    - LDV1000 mode
-    - PR7820 INT/_EXT line
-    - coin counter
-    - convert SSI-263 to a sound device
-    - dump laserdisc
-
+Todo:
+    Add SIO to the cop420 core.
+    Fix up my poor interpretation of the hard-to-read schematics.
+    Write a real SC-01 (SSI-263) emulator for MAME.
+    Convert to tilemaps.
 */
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "render.h"
 #include "machine/laserdsc.h"
 #include "cpu/cop400/cop400.h"
-//#include "dlair.lh"
 
-extern const char layout_dlair[];
-
-static const device_config *laserdisc;
-static UINT8 laserdisc_data;
-
-static int rx_bit;
-static int keylatch;
-
-static UINT8 cop_data_latch;
-static int cop_data_latch_enable;
-static UINT8 cop_l;
-static UINT8 cop_cmd_latch;
-
-static int timer_int;
-static int data_rdy_int;
-static int ssi_data_request;
-
-static int cart_present;
-static int pr7820_enter;
-
-static const UINT8 led_map[16] = { 0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7c, 0x07, 0x7f, 0x67, 0x77, 0x7c, 0x39, 0x5e, 0x79, 0x00 };
-
-/* Interrupts */
-
-static void check_interrupt(running_machine *machine)
-{
-	if (!timer_int || !data_rdy_int || !ssi_data_request)
-	{
-		cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ0, HOLD_LINE);
-	}
-	else
-	{
-		cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ0, CLEAR_LINE);
-	}
-}
-
-static TIMER_CALLBACK( intrq_tick )
-{
-	cputag_set_input_line(machine, "maincpu", INPUT_LINE_IRQ0, CLEAR_LINE);
-}
-
-static WRITE8_HANDLER( intrq_w )
-{
-	// T = 1.1 * R30 * C53 = 1.1 * 750K * 0.01uF = 8.25 ms
-
-	cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_IRQ0, HOLD_LINE);
-
-	timer_set(space->machine, ATTOTIME_IN_USEC(8250), NULL, 0, intrq_tick);
-}
-
-static READ8_HANDLER( irqstate_r )
-{
-	/*
-
-        bit     description
-
-        0
-        1
-        2       SSI263 A/_R
-        3       tied to +5V
-        4       _TIMER INT
-        5       _DATA RDY INT
-        6       _CART PRES
-        7
-
-    */
-
-	return (data_rdy_int << 5) | (timer_int << 4) | 0x08 | (ssi_data_request << 2);
-}
-
-static WRITE8_HANDLER( timer_int_ack_w )
-{
-	timer_int = 1;
-
-	check_interrupt(space->machine);
-}
-
-static WRITE8_HANDLER( data_rdy_int_ack_w )
-{
-	data_rdy_int = 1;
-
-	check_interrupt(space->machine);
-}
-
-static WRITE8_HANDLER( cop_d_w )
-{
-	/*
-
-        bit     description
-
-        D0      _TIMER INT
-        D1      _DATA RDY INT
-        D2
-        D3
-
-    */
-
-	if (!BIT(data, 0))
-	{
-		timer_int = 0;
-	}
-
-	if (!BIT(data, 1))
-	{
-		data_rdy_int = 0;
-	}
-
-	check_interrupt(space->machine);
-}
-
-/* COP Communication */
-
-static READ8_HANDLER( cop_data_r )
-{
-	if (!cop_data_latch_enable)
-	{
-		return cop_data_latch;
-	}
-	else
-	{
-		return cop_l;
-	}
-}
-
-static WRITE8_HANDLER( cop_data_w )
-{
-	cop_data_latch = data;
-}
-
-static READ8_HANDLER( cop_l_r )
-{
-	if (!cop_data_latch_enable)
-	{
-		return cop_data_latch;
-	}
-	else
-	{
-		return 0;
-	}
-}
-
-static WRITE8_HANDLER( cop_l_w )
-{
-	cop_l = data;
-}
-
-static READ8_HANDLER( cop_g_r )
-{
-	/*
-
-        bit     description
-
-        G0      U16 Q0
-        G1      U16 Q1
-        G2      U16 Q2
-        G3
-
-    */
-
-	return cop_cmd_latch;
-}
-
-static WRITE8_HANDLER( control_w )
-{
-	/*
-
-        bit     description
-
-        0
-        1       _CS128A
-        2       _BANKSEL1
-        3
-        4
-        5       COP G0
-        6       COP G1
-        7       COP G2
-
-    */
-
-	cop_cmd_latch = (data >> 5) & 0x07;
-}
-
-static WRITE8_HANDLER( cop_g_w )
-{
-	/*
-
-        bit     description
-
-        G0
-        G1
-        G2
-        G3      U17 enable
-
-    */
-
-	cop_data_latch_enable = BIT(data, 3);
-}
-
-/* Keyboard */
-
-static READ8_HANDLER(cop_si_r)
-{
-	/* keyboard data */
-
-	/*
-
-        Serial communications format
-
-        1, 1, 0, 1, Q8, P0, P1, P2, P3, 0
-
-    */
-
-	switch (rx_bit)
-	{
-	case 0:
-	case 1:
-	case 3:
-		return 1;
-
-	case 4:
-		return (keylatch == 9);
-
-	case 5:
-	case 6:
-	case 7:
-	case 8:
-		{
-			UINT8 data;
-			char port[4];
-
-			sprintf(port, "R%d", keylatch);
-
-			data = BIT(input_port_read(space->machine, port), rx_bit - 5);
-
-			return data;
-		}
-
-	default:
-		return 0;
-	}
-}
-
-static WRITE8_HANDLER( cop_so_w )
-{
-	/* keyboard clock */
-
-	if (data)
-	{
-		rx_bit++;
-
-		if (rx_bit == 10)
-		{
-			rx_bit = 0;
-
-			keylatch++;
-
-			if (keylatch == 10)
-			{
-				keylatch = 0;
-			}
-		}
-	}
-}
-
-/* I/O Board */
-
-static WRITE8_HANDLER( control2_w )
-{
-	/*
-
-        bit     description
-
-        0
-        1       _RESOI (?)
-        2       _ENCARTDET
-        3
-        4
-        5
-        6
-        7
-
-    */
-
-	if ((!BIT(data, 2)) & cart_present)
-	{
-		cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_NMI, HOLD_LINE);
-	}
-}
-
-static READ8_HANDLER( dsw_b_r )
-{
-	return (input_port_read(space->machine, "COIN") & 0xf0) | (input_port_read(space->machine, "DSWB") & 0x0f);
-}
-
-static READ8_HANDLER( laserdsc_data_r )
-{
-	return laserdisc_data_r(laserdisc);
-}
-
-static WRITE8_HANDLER( laserdsc_data_w )
-{
-	laserdisc_data = data;
-}
-
-static WRITE8_HANDLER( laserdsc_control_w )
-{
-	/*
-
-        bit     description
-
-        0
-        1
-        2
-        3
-        4       coin counter
-        5       U16 output enable
-        6       ENTER if switch B5 closed
-        7       INT/_EXT
-
-    */
-
-	coin_counter_w(0, BIT(data, 4));
-
-	if (BIT(data, 5))
-	{
-		laserdisc_data_w(laserdisc, laserdisc_data);
-	}
-
-	switch (laserdisc_get_type(laserdisc))
-	{
-		case LASERDISC_TYPE_PIONEER_PR7820:
-			pr7820_enter = BIT(data, 6) ? CLEAR_LINE : ASSERT_LINE;
-
-			laserdisc_line_w(laserdisc, LASERDISC_LINE_ENTER, pr7820_enter);
-
-			// BIT(data, 7) is INT/_EXT, but there is no such input line in laserdsc.h
-			break;
-
-		case LASERDISC_TYPE_PIONEER_LDV1000:
-			laserdisc_line_w(laserdisc, LASERDISC_LINE_ENTER, BIT(data, 7) ? CLEAR_LINE : ASSERT_LINE);
-			break;
-	}
-}
-
-static WRITE8_HANDLER( den1_w )
-{
-	/*
-
-        bit     description
-
-        0       DD0
-        1       DD1
-        2       DD2
-        3       DD3
-        4       DA0
-        5       DA1
-        6       DA2
-        7       DA3
-
-    */
-
-	output_set_digit_value(data >> 4, led_map[data & 0x0f]);
-}
-
-static WRITE8_HANDLER( den2_w )
-{
-	/*
-
-        bit     description
-
-        0       DD0
-        1       DD1
-        2       DD2
-        3       DD3
-        4       DA0
-        5       DA1
-        6       DA2
-        7       DA3
-
-    */
-
-	output_set_digit_value(8 + (data >> 4), led_map[data & 0x0f]);
-}
-
-/* SSI-263 */
+#define SCHEMATIC_CLOCK (4000000)
 
 /*
+ * Z80 IRQ Status bit
+ * ------------------
+ *
+ * Bit      | Use
+ * 76543210-+----------------
+ * -------x | Unused
+ * ------x- | Unused
+ * -----x-- | SSI-263 Request Data.
+ * ----x--- | always high. (? but it's checked at 0x1bb ?)
+ * ---x---- | /TIMER INT.
+ * --x----- | /DATA RDY INT.
+ * -x------ | /CART PRES.
+ * x------- | Unused
+ */
+static UINT8 z80_irq_status;
 
-    The following information is from the SSI-263A data sheet.
+#define Z80_IRQ_STATUS_SET()   (z80_irq_status = 0x00)
+#define Z80_IRQ_STATUS_CLEAR() (z80_irq_status = 0xff)
 
-    Thayer's Quest uses an SSI-263, so this might be inaccurate, but it works for now
+#define Z80_SSI_REQUEST()  ((z80_irq_status & 0x04) >> 2)
+#define Z80_TIMER_INT()    ((z80_irq_status & 0x10) >> 4)
+#define Z80_DATA_RDY_INT() ((z80_irq_status & 0x20) >> 5)
+#define Z80_CART_PRES()    ((z80_irq_status & 0x40) >> 6)
 
-*/
+#define SET_Z80_SSI_REQUEST()  (z80_irq_status &= ~0x04)
+#define SET_Z80_TIMER_INT()    (z80_irq_status &= ~0x10)
+#define SET_Z80_DATA_RDY_INT() (z80_irq_status &= ~0x20)
+#define SET_Z80_CART_PRES()    (z80_irq_status &= ~0x40)
 
-#define SSI263_CLOCK (XTAL_4MHz/2)
+#define CLEAR_Z80_SSI_REQUEST()  (z80_irq_status |= 0x04)
+#define CLEAR_Z80_TIMER_INT()    (z80_irq_status |= 0x10)
+#define CLEAR_Z80_DATA_RDY_INT() (z80_irq_status |= 0x20)
+#define CLEAR_Z80_CART_PRES()    (z80_irq_status |= 0x40)
 
-static const char SSI263_PHONEMES[0x40][5] =
+
+/* Misc variables */
+static UINT8* ram_ic;
+static laserdisc_info *discinfo;
+
+static UINT8 m_ssi_control;
+static UINT8 cop_g_latch;
+static UINT8 cop_l_latch;
+
+
+
+/* VIDEO GOODS */
+static VIDEO_UPDATE( thayers )
 {
-	"PA", "E", "E1", "Y", "YI", "AY", "IE", "I", "A", "AI", "EH", "EH1", "AE", "AE1", "AH", "AH1", "W", "O", "OU", "OO", "IU", "IU1", "U", "U1", "UH", "UH1", "UH2", "UH3", "ER", "R", "R1", "R2",
-	"L", "L1", "LF", "W", "B", "D", "KV", "P", "T", "K", "HV", "HVC", "HF", "HFC", "HN", "Z", "S", "J", "SCH", "V", "F", "THV", "TH", "M", "N", "NG", ":A", ":OH", ":U", ":UH", "E2", "LB"
-};
+	/* display disc information */
+	if (discinfo != NULL)
+		popmessage("%s", laserdisc_describe_state(discinfo));
 
-static struct SSI263
-{
-	UINT8 dr;
-	UINT8 p;
-	UINT16 i;
-	UINT8 r;
-	UINT8 t;
-	UINT8 c;
-	UINT8 a;
-	UINT8 f;
-	UINT8 mode;
-} ssi263;
-
-static TIMER_CALLBACK( ssi263_phoneme_tick )
-{
-	ssi_data_request = 0;
-	check_interrupt(machine);
+	return 0;
 }
 
-static WRITE8_HANDLER( ssi263_register_w )
+
+
+/* MEMORY HANDLERS */
+/* Z80 R/W */
+static READ8_HANDLER(z80_irq_status_r)
 {
+	return z80_irq_status;
+}
+
+static READ8_HANDLER(ram_ic_read)
+{
+	/* Daphne patches.
+    if (offset == 0xbe07-0x8000)
+        return 0x02;
+
+    if (offset == 0xbe17-0x8000)
+        return 0x01;
+    */
+
+	return ram_ic[offset];
+}
+
+static CUSTOM_INPUT( laserdisc_status_r )
+{
+	if (discinfo == NULL)
+		return 0;
+
+	/* Someday handle multiple LD players */
+	return (laserdisc_line_r(discinfo, LASERDISC_LINE_STATUS) == ASSERT_LINE) ? 0 : 1;
+}
+
+static CUSTOM_INPUT( laserdisc_command_r )
+{
+	if (discinfo == NULL)
+		return 0;
+
+	/* Someday handle multiple LD players */
+	return (laserdisc_line_r(discinfo, LASERDISC_LINE_COMMAND) == ASSERT_LINE) ? 0 : 1;
+}
+
+static WRITE8_HANDLER(ram_ic_write)
+{
+	ram_ic[offset] = data;
+}
+
+static WRITE8_HANDLER(data_ready_int_w)
+{
+	CLEAR_Z80_DATA_RDY_INT();
+	/* Hackaroo? */
+	/* cop_l_latch = 0x00; */
+}
+
+static WRITE8_HANDLER(timer_int_w)
+{
+	CLEAR_Z80_TIMER_INT();
+}
+
+static WRITE8_HANDLER(write_cop)
+{
+	logerror("Writing 0x%x to COP port G\n", data);
+
+	/* Bits 5-7 write to COP421 ports G0-G2 */
+	cop_g_latch = (data >> 5) & 0x07;
+
+	/* Bit 2 goes to BANKSELT */
+	/* bankselect = (data & 0x04) >> 2; */
+
+	/* Bit 1 goes to CS128x? (illegible schems) */
+}
+
+#ifdef UNUSED_FUNCTION
+static WRITE8_HANDLER(data_write_cop)
+{
+	cop_l_latch = data;
+}
+#endif
+
+static WRITE8_HANDLER(intrq_w)
+{
+	cpunum_set_input_line(machine, 0, 0, ASSERT_LINE);
+}
+
+static WRITE8_HANDLER(sc01_register_w)
+{
+	/* (Thank you Daphne) */
 	switch (offset)
 	{
-	case 0:
-		{
-		int frame_time = ((4096 * (16 - ssi263.r)) / 2); // us, /2 should actually be /SSI263_CLOCK, but this way we get microseconds directly
-		int phoneme_time = frame_time * (4 - ssi263.dr); // us
-
-		// duration/phoneme register
-		ssi263.dr = (data >> 5) & 0x03;
-		ssi263.p = data & 0x3f;
-
-		ssi_data_request = 1;
-		check_interrupt(space->machine);
-
-		switch (ssi263.mode)
-		{
-		case 0:
-		case 1:
-			// phoneme timing response
-			timer_set(space->machine, ATTOTIME_IN_USEC(phoneme_time), NULL, 0, ssi263_phoneme_tick);
-			break;
-		case 2:
-			// frame timing response
-			timer_set(space->machine, ATTOTIME_IN_USEC(frame_time), NULL, 0, ssi263_phoneme_tick);
-			break;
-		case 3:
-			// disable A/_R output
-			break;
-		}
-
-		//logerror("SSI263 Phoneme Duration: %u\n", ssi263.dr);
-		//logerror("SSI263 Phoneme: %02x %s\n", ssi263.p, SSI263_PHONEMES[ssi263.p]);
-		}
-		break;
-
-	case 1:
-		// inflection register
-		ssi263.i = (data << 3) | (ssi263.i & 0x403);
-
-		//logerror("SSI263 Inflection: %u\n", ssi263.i);
-		break;
-
-	case 2:
-		// rate/inflection register
-		ssi263.i = (BIT(data, 4) << 11) | (ssi263.i & 0x7f8) | (data & 0x07);
-		ssi263.r = data >> 4;
-
-		//logerror("SSI263 Inflection: %u\n", ssi263.i);
-		//logerror("SSI263 Rate: %u\n", ssi263.r);
-		break;
-
-	case 3:
-		// control/articulation/amplitude register
-		if (ssi263.c && !BIT(data, 7))
-		{
-			ssi263.mode = ssi263.dr;
-
-			switch (ssi263.mode)
+		case 0x00:
+			if (m_ssi_control)
 			{
-			case 0:
-				//logerror("SSI263 Phoneme Timing Response, Transitioned Inflection\n");
-				break;
+				logerror("SC-01 control mode : 0x%x\n", data);
 
-			case 1:
-				//logerror("SSI263 Phoneme Timing Response, Immediate Inflection\n");
-				break;
+				switch(data)
+				{
+					/* Stop requesting phonemes */
+					case 0x00:
+						CLEAR_Z80_SSI_REQUEST();
+						break;
 
-			case 2:
-				// activate A/_R
-				//logerror("SSI263 Frame Timing Response, Immediate Inflection\n");
-				break;
+					/* Start adding phonemes */
+					case 0xc0:
+						SET_Z80_SSI_REQUEST();
+				        if (!(Z80_SSI_REQUEST()))
+							logerror("SETTING IRQ LINE sc01\n");
+				            cpunum_set_input_line(machine, 0, 0, ASSERT_LINE);
+						break;
 
-			case 3:
-				// disable A/_R output
-				//logerror("SSI263 A/R Output Disabled\n");
-				break;
+					default:
+						logerror("SC-01 control mode invalid code 0x%x\n", data);
+						break;
+				}
 			}
-		}
+			else
+			{
+				logerror("SC-01 receiving phonemes 0x%x\n", data & 0x3f);
+			}
+			break;
 
-		ssi263.c = BIT(data, 7);
-		ssi263.t = (data >> 4) & 0x07;
-		ssi263.a = data & 0x0f;
+		case 0x01:
+			logerror("SC-01 inflection changed to 0x%x\n", data);
+			break;
 
-		//logerror("SSI263 Control: %u\n", ssi263.c);
-		//logerror("SSI263 Articulation: %u\n", ssi263.t);
-		//logerror("SSI263 Amplitude: %u\n", ssi263.a);
-		break;
+		case 0x02:
+			logerror("SC-01 speech rate changed to 0x%x\n", data);
+			break;
 
-	case 4:
-	case 5:
-	case 6:
-	case 7:
-		// filter frequency register
-		ssi263.f = data;
-		//logerror("SSI263 Filter Frequency: %u\n", ssi263.f);
-		break;
+		case 0x03:
+			if (data & 0x80)
+			{
+				m_ssi_control = 1;
+				logerror("SC-01 now in control mode.\n");
+			}
+			else if (data & 0x70)
+			{
+				m_ssi_control = 0;
+				logerror("SC-01 control mode cleared.\n");
+			}
+			else
+			{
+				logerror("SC-01 amplitude manipulated 0x%x.\n", data);
+			}
+			break;
+
+		case 0x04:
+			logerror("SC-01 filter frequency changed to 0x%x.\n", data);
+			break;
 	}
 }
 
-static READ8_HANDLER( ssi263_register_r )
-{
-	// D7 becomes an output, as the inverted state of A/_R. The register address bits are ignored.
 
-	return !ssi_data_request << 7;
+/* COP R/W */
+/* All 8 l pins are hooked up here */
+static READ8_HANDLER(cop_l_read)
+{
+	logerror("COP - Reading from L @ (0x%x)\n", activecpu_get_pc());
+	return cop_l_latch;
 }
 
-/* Memory Maps */
+/* Pins g0, g1, g2, and g3 are all hooked up */
+static READ8_HANDLER(cop_g_read)
+{
+	logerror("COP - Reading from G @ (0x%x)\n", activecpu_get_pc());
+	return cop_g_latch;
+}
 
-static ADDRESS_MAP_START( thayers_map, ADDRESS_SPACE_PROGRAM, 8 )
+static WRITE8_HANDLER(cop_l_write)
+{
+	logerror("COP - WRITING TO L 0x%x @ (0x%x)\n", data, activecpu_get_pc());
+	cop_l_latch = data;
+}
+
+static WRITE8_HANDLER(cop_g_write)
+{
+	logerror("COP - WRITING TO G 0x%x @ (0x%x)\n", data, activecpu_get_pc());
+
+	/* Bit 3 goes to an enable pin on the data latch? */
+	/* Bits 0-2 seem to go into the wrong side of a logic IC? */
+}
+
+/* Schematics say pins d0 and d1 are the only two that are hooked up */
+static WRITE8_HANDLER(cop_d_write)
+{
+	int irq_flag = 0;
+
+	logerror("COP - WRITING TO D 0x%x @ (0x%x)\n", data, activecpu_get_pc());
+
+	/* Pin d0 - TIMER INT */
+	if (!(data & 0x01))
+	{
+		SET_Z80_TIMER_INT();
+		irq_flag = 1;
+		logerror("THE COP IS TRIPPING THE TIMER INTERRUPT\n");
+	}
+	else
+	{
+		CLEAR_Z80_TIMER_INT();
+	}
+
+	/* Pin d1 - DATA READY INT */
+	if (!(data & 0x02))
+	{
+		SET_Z80_DATA_RDY_INT();
+		irq_flag = 1;
+		logerror("THE COP IS TRIPPING THE DATA READY INTERRUPT\n");
+	}
+	else
+	{
+		CLEAR_Z80_DATA_RDY_INT();
+	}
+
+	/* Assert the Z80's interrupt line if necessary */
+	if (irq_flag)
+	{
+		cpunum_set_input_line(machine, 0, 0, ASSERT_LINE);
+	}
+}
+
+static WRITE8_HANDLER(cop_sk_write)
+{
+	/* I think this data falls off into a black hole - the pins aren't hooked up.
+       The COP400 XAS instruction writes to both SK and SIO, that's why the CPU writes data here at all. */
+}
+
+static WRITE8_HANDLER(cop_sio_write)
+{
+	/* This data is sent to the CLK pin of the keyboard handling logic.  We don't need to emulate it here. */
+}
+
+
+
+/* PROGRAM MAPS */
+static ADDRESS_MAP_START( mainmem, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x7fff) AM_ROM
-	AM_RANGE(0x8000, 0xbfff) AM_RAM
-	AM_RANGE(0xc000, 0xdfff) AM_ROM
+	AM_RANGE(0x8000, 0xbfff) AM_READWRITE(ram_ic_read,ram_ic_write) AM_BASE(&ram_ic)	/* Not quite sure how big the RAM IC is. */
+	AM_RANGE(0xc000, 0xdfff) AM_ROM														/* This is what Daphne says - we'll soon see. */
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( thayers_io_map, ADDRESS_SPACE_IO, 8 )
+static ADDRESS_MAP_START( copmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x000, 0x3ff) AM_ROM						/* The schematics seem to claim this is a 2716 (0x800 bytes) - is the dump too small? */
+ADDRESS_MAP_END
+
+
+/* IO MAPS */
+static ADDRESS_MAP_START( mainio, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x00, 0x07) AM_READWRITE(ssi263_register_r, ssi263_register_w)
-	AM_RANGE(0x20, 0x20) AM_WRITE(control_w)
-	AM_RANGE(0x40, 0x40) AM_READWRITE(irqstate_r, control2_w)
-	AM_RANGE(0x80, 0x80) AM_READWRITE(cop_data_r, cop_data_w)
-	AM_RANGE(0xa0, 0xa0) AM_WRITE(timer_int_ack_w)
-	AM_RANGE(0xc0, 0xc0) AM_WRITE(data_rdy_int_ack_w)
-	AM_RANGE(0xf0, 0xf0) AM_READ(laserdsc_data_r)
-	AM_RANGE(0xf1, 0xf1) AM_READ(dsw_b_r)
-	AM_RANGE(0xf2, 0xf2) AM_READ_PORT("DSWA")
-	AM_RANGE(0xf3, 0xf3) AM_WRITE(intrq_w)
-	AM_RANGE(0xf4, 0xf4) AM_WRITE(laserdsc_data_w)
-	AM_RANGE(0xf5, 0xf5) AM_WRITE(laserdsc_control_w)
-	AM_RANGE(0xf6, 0xf6) AM_WRITE(den1_w)
-	AM_RANGE(0xf7, 0xf7) AM_WRITE(den2_w)
+	AM_RANGE(0x00,0x04) AM_WRITE(sc01_register_w)
+	AM_RANGE(0x20,0x20) AM_WRITE(write_cop)
+	AM_RANGE(0x40,0x40) AM_READ(z80_irq_status_r)
+/*  AM_RANGE(0x80,0x80) AM_WRITE(data_write_cop) */
+	AM_RANGE(0xa0,0xa0) AM_WRITE(timer_int_w)
+	AM_RANGE(0xc0,0xc0) AM_WRITE(data_ready_int_w)
+
+/*  AM_RANGE(0xf0,0xf0) */						/* Laserdisc data read */
+	AM_RANGE(0xf1,0xf1)	AM_READ_PORT("DSWB")	/* 4 dips, 2 coins, Laserdisc 'ready' and 'enter' pins */
+	AM_RANGE(0xf2,0xf2)	AM_READ_PORT("DSWA")	/* 8 dips */
+	AM_RANGE(0xf3,0xf3)	AM_WRITE(intrq_w)		/* goes to /INTRQ */
+/*  AM_RANGE(0xf4,0xf4) */						/* Laserdisc data write */
+/*  AM_RANGE(0xf5,0xf5) */						/* Coin counter, 0xf4 write enable, DIP-controlled (SWB-6) LDV1000 'enter' line, and LDV1000 INT/!EXT line */
+/*  AM_RANGE(0xf6,0xf6) */						/* Scoreboard DEN1 */
+/*  AM_RANGE(0xf7,0xf7) */						/* Scoreboard DEN2 */
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( thayers_cop_io_map, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(COP400_PORT_L, COP400_PORT_L) AM_READWRITE(cop_l_r, cop_l_w)
-	AM_RANGE(COP400_PORT_G, COP400_PORT_G) AM_READWRITE(cop_g_r, cop_g_w)
-	AM_RANGE(COP400_PORT_D, COP400_PORT_D) AM_WRITE(cop_d_w)
-	AM_RANGE(COP400_PORT_SK, COP400_PORT_SK) AM_WRITENOP
-	AM_RANGE(COP400_PORT_SIO, COP400_PORT_SIO) AM_READ(cop_si_r) AM_WRITE(cop_so_w)
-ADDRESS_MAP_END
+static ADDRESS_MAP_START( copio, ADDRESS_SPACE_IO, 8 )
+	AM_RANGE(COP400_PORT_L,  COP400_PORT_L)   AM_READWRITE(cop_l_read,cop_l_write)
+	AM_RANGE(COP400_PORT_G,  COP400_PORT_G)   AM_READWRITE(cop_g_read,cop_g_write)
+	AM_RANGE(COP400_PORT_D,  COP400_PORT_D)   AM_WRITE(cop_d_write)
+	AM_RANGE(COP400_PORT_SK, COP400_PORT_SK)  AM_WRITE(cop_sk_write)
+	AM_RANGE(COP400_PORT_SIO,COP400_PORT_SIO) AM_READ_PORT("THAYERS_LETTERS") AM_WRITE(cop_sio_write)	/* Unemulated in COP40x core, so nothing happens ATM */
+ADDRESS_MAP_END																										/* This is also very wrong.  The keyboard interface needs to
+                                                                                                                       be understood much better than what I have here */
 
-/* Input Ports */
-
-static CUSTOM_INPUT( laserdisc_enter_r )
-{
-	switch (laserdisc_get_type(laserdisc))
-	{
-		case LASERDISC_TYPE_PIONEER_PR7820:
-			return pr7820_enter;
-
-		case LASERDISC_TYPE_PIONEER_LDV1000:
-			return (laserdisc_line_r(laserdisc, LASERDISC_LINE_STATUS) == ASSERT_LINE) ? 0 : 1;
-	}
-
-	return 0;
-}
-
-static CUSTOM_INPUT( laserdisc_ready_r )
-{
-	switch (laserdisc_get_type(laserdisc))
-	{
-		case LASERDISC_TYPE_PIONEER_PR7820:
-			return (laserdisc_line_r(laserdisc, LASERDISC_LINE_READY) == ASSERT_LINE) ? 0 : 1;
-
-		case LASERDISC_TYPE_PIONEER_LDV1000:
-			return (laserdisc_line_r(laserdisc, LASERDISC_LINE_COMMAND) == ASSERT_LINE) ? 0 : 1;
-	}
-
-	return 0;
-}
-
+/* PORTS */
 static INPUT_PORTS_START( thayers )
-	PORT_START("DSWA")
+	PORT_START_TAG("DSWA")
 	PORT_DIPNAME( 0x07, 0x07, "Time Per Coin" ) PORT_DIPLOCATION( "A:3,2,1" )
 	PORT_DIPSETTING(    0x07, "110 Seconds" )
 	PORT_DIPSETTING(    0x06, "95 Seconds" )
@@ -635,183 +373,142 @@ static INPUT_PORTS_START( thayers )
 	PORT_DIPSETTING(    0x00, "One Out of 8 Times" )
 	PORT_DIPUNUSED_DIPLOC( 0x80, IP_ACTIVE_LOW, "A:8" )
 
-	PORT_START("DSWB")
-	PORT_SERVICE_DIPLOC( 0x01, 0x01, "B:1" )
+	PORT_START_TAG("DSWB")
+	PORT_DIPNAME( 0x01, 0x01, "Gameplay Mode" ) PORT_DIPLOCATION( "B:1" )
+	PORT_DIPSETTING(    0x01, "Normal Play" )
+	PORT_DIPSETTING(    0x00, "Self-Diagnostics Mode" )
 	PORT_DIPUNUSED_DIPLOC( 0x02, IP_ACTIVE_LOW, "B:2" )
 	PORT_DIPUNUSED_DIPLOC( 0x04, IP_ACTIVE_LOW, "B:3" )
-	PORT_DIPNAME( 0x18, 0x00, "LD Player" ) PORT_DIPLOCATION( "B:5,4" )
-	PORT_DIPSETTING(    0x18, "LDV-1000" )
+	PORT_DIPNAME( 0x08, 0x08, "LD Player" ) PORT_DIPLOCATION( "B:4" )
+	PORT_DIPSETTING(    0x08, "LDV-1000" )
 	PORT_DIPSETTING(    0x00, "PR-7820" )
-	PORT_DIPUNUSED_DIPLOC( 0xe0, IP_ACTIVE_LOW, "B:8,7,6" )
-
-	PORT_START("COIN")
+	/* DIP SWITCH 5 isn't read here, but it also controls LD player selection - I wonder how to add it properly? */
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_COIN2 )
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(laserdisc_enter_r, NULL)
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(laserdisc_ready_r, NULL)
+	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(laserdisc_command_r, 0 )	/* Enter pin on LD player */
+	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(laserdisc_status_r, 0 )	/* Ready pin on LD player */
 
-	PORT_START("R0")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "2" ) PORT_CODE( KEYCODE_F2 )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "1 - Clear" ) PORT_CODE( KEYCODE_BACKSPACE )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Q" ) PORT_CODE( KEYCODE_Q )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( DEF_STR( Yes ) ) PORT_CODE( KEYCODE_0_PAD )
+	/* The following 3 port definitions can be combined into one (thus making this scheme work) if the port bit limit is raised from 32 to 64 */
+	/* But maybe there's a better way to do it than what I have here? */
+	/* Or maybe this doesn't even work at all :) */
+	/* "Scan codes" heisted from Daphne - need to be tested! */
+	PORT_START_TAG("THAYERS_ACTIONS")
+	PORT_BIT( 0x30, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( DEF_STR( No ) ) PORT_CODE( KEYCODE_DEL_PAD )
+	PORT_BIT( 0x31, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( DEF_STR( Yes ) ) PORT_CODE( KEYCODE_0_PAD )
+	PORT_BIT( 0x32, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Items" ) PORT_CODE( KEYCODE_1_PAD )
+	PORT_BIT( 0x33, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Drop Item" ) PORT_CODE( KEYCODE_2_PAD )
+	PORT_BIT( 0x34, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Give Score" ) PORT_CODE( KEYCODE_3_PAD )
+	PORT_BIT( 0x35, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Replay" ) PORT_CODE( KEYCODE_4_PAD )
+	PORT_BIT( 0x36, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Combine Action" ) PORT_CODE( KEYCODE_6_PAD )
+	PORT_BIT( 0x37, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Save Game" ) PORT_CODE( KEYCODE_7_PAD )
+	PORT_BIT( 0x38, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Update" ) PORT_CODE( KEYCODE_8_PAD )
+	PORT_BIT( 0x39, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Hint" ) PORT_CODE( KEYCODE_9_PAD )
 
-	PORT_START("R1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Z - Spell of Release" ) PORT_CODE( KEYCODE_Z )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "A" ) PORT_CODE( KEYCODE_A )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "W - Amulet" ) PORT_CODE( KEYCODE_W )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Items" ) PORT_CODE( KEYCODE_1_PAD )
+	PORT_START_TAG("THAYERS_LETTERS")
+	PORT_BIT( 0x41, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "A" ) PORT_CODE( KEYCODE_A )
+	PORT_BIT( 0x42, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "B - Silver Wheat" ) PORT_CODE( KEYCODE_B )
+	PORT_BIT( 0x43, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "C - Spell of Seeing" ) PORT_CODE( KEYCODE_C )
+	PORT_BIT( 0x44, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "D - Great Circlet" ) PORT_CODE( KEYCODE_D )
+	PORT_BIT( 0x45, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "E - Black Mace" ) PORT_CODE( KEYCODE_E )
+	PORT_BIT( 0x46, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "F - Hunting Horn" ) PORT_CODE( KEYCODE_F )
+	PORT_BIT( 0x47, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "G - Long Bow" ) PORT_CODE( KEYCODE_G )
+	PORT_BIT( 0x48, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "H - Medallion" ) PORT_CODE( KEYCODE_H )
+	PORT_BIT( 0x49, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "I - Crown" ) PORT_CODE( KEYCODE_I )
+	PORT_BIT( 0x4a, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "J - Onyx Seal" ) PORT_CODE( KEYCODE_J )
+	PORT_BIT( 0x4b, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "K - Orb of Quoid" ) PORT_CODE( KEYCODE_K )
+	PORT_BIT( 0x4c, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "L" ) PORT_CODE( KEYCODE_L )
+	PORT_BIT( 0x4d, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "M - Spell of Understanding" ) PORT_CODE( KEYCODE_M )
+	PORT_BIT( 0x4e, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "N - Staff" ) PORT_CODE( KEYCODE_N )
+	PORT_BIT( 0x4f, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "O - Crystal" ) PORT_CODE( KEYCODE_O )
+	PORT_BIT( 0x50, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "P" ) PORT_CODE( KEYCODE_P )
+	PORT_BIT( 0x51, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Q" ) PORT_CODE( KEYCODE_Q )
+	PORT_BIT( 0x52, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "R - Blood Sword" ) PORT_CODE( KEYCODE_R )
+	PORT_BIT( 0x53, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "S - Dagger" ) PORT_CODE( KEYCODE_S )
+	PORT_BIT( 0x54, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "T - Chalice" ) PORT_CODE( KEYCODE_T )
+	PORT_BIT( 0x55, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "U - Cold Fire" ) PORT_CODE( KEYCODE_U )
+	PORT_BIT( 0x56, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "V - Shield" ) PORT_CODE( KEYCODE_V )
+	PORT_BIT( 0x57, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "W - Amulet" ) PORT_CODE( KEYCODE_W )
+	PORT_BIT( 0x58, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "X - Scepter" ) PORT_CODE( KEYCODE_X )
+	PORT_BIT( 0x59, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Y - Coins" ) PORT_CODE( KEYCODE_Y )
+	PORT_BIT( 0x5a, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Z - Spell of Release" ) PORT_CODE( KEYCODE_Z )
 
-	PORT_START("R2")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "X - Scepter" ) PORT_CODE( KEYCODE_X )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "S - Dagger" ) PORT_CODE( KEYCODE_S )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "E - Black Mace" ) PORT_CODE( KEYCODE_E )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Drop Item" ) PORT_CODE( KEYCODE_2_PAD )
-
-	PORT_START("R3")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "C - Spell of Seeing" ) PORT_CODE( KEYCODE_C )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "D - Great Circlet" ) PORT_CODE( KEYCODE_D )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "R - Blood Sword" ) PORT_CODE( KEYCODE_R )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Give Score" ) PORT_CODE( KEYCODE_3_PAD )
-
-	PORT_START("R4")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "V - Shield" ) PORT_CODE( KEYCODE_V )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "F - Hunting Horn" ) PORT_CODE( KEYCODE_F )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "T - Chalice" ) PORT_CODE( KEYCODE_T )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Replay" ) PORT_CODE( KEYCODE_4_PAD )
-
-	PORT_START("R5")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "B - Silver Wheat" ) PORT_CODE( KEYCODE_B )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "G - Long Bow" ) PORT_CODE( KEYCODE_G )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Y - Coins" ) PORT_CODE( KEYCODE_Y )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Combine Action" ) PORT_CODE( KEYCODE_6_PAD )
-
-	PORT_START("R6")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "N - Staff" ) PORT_CODE( KEYCODE_N )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "H - Medallion" ) PORT_CODE( KEYCODE_H )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "U - Cold Fire" ) PORT_CODE( KEYCODE_U )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Save Game" ) PORT_CODE( KEYCODE_7_PAD )
-
-	PORT_START("R7")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "M - Spell of Understanding" ) PORT_CODE( KEYCODE_M )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "J - Onyx Seal" ) PORT_CODE( KEYCODE_J )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "I - Crown" ) PORT_CODE( KEYCODE_I )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Update" ) PORT_CODE( KEYCODE_8_PAD )
-
-	PORT_START("R8")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "3 - Enter" ) PORT_CODE( KEYCODE_ENTER )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "K - Orb of Quoid" ) PORT_CODE( KEYCODE_K )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "O - Crystal" ) PORT_CODE( KEYCODE_O )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "Hint" ) PORT_CODE( KEYCODE_9_PAD )
-
-	PORT_START("R9")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "4 - Space" ) PORT_CODE( KEYCODE_SPACE )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "L" ) PORT_CODE( KEYCODE_L )
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "P" ) PORT_CODE( KEYCODE_P )
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( DEF_STR( No ) ) PORT_CODE( KEYCODE_0_PAD )
+	PORT_START_TAG("THAYERS_NUMBERS")
+	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "1 - Clear" ) PORT_CODE( KEYCODE_LCONTROL )
+	PORT_BIT( 0x81, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "2" ) PORT_CODE( KEYCODE_RCONTROL )
+	PORT_BIT( 0x82, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "3 - Enter" ) PORT_CODE( KEYCODE_ENTER )
+	PORT_BIT( 0x83, IP_ACTIVE_HIGH, IPT_OTHER ) PORT_NAME( "4 - Space" ) PORT_CODE( KEYCODE_SPACE )
 INPUT_PORTS_END
 
-/* Machine Initialization */
 
 static MACHINE_START( thayers )
 {
-	laserdisc = devtag_get_device(machine, "laserdisc");
-	memset(&ssi263, 0, sizeof(ssi263));
+	discinfo = laserdisc_init(LASERDISC_TYPE_LDV1000, get_disk_handle(0), 0);
+	return;
 }
 
-static MACHINE_RESET( thayers )
+static INTERRUPT_GEN( vblank_callback_thayers )
 {
-	int newtype;
-
-	laserdisc_data = 0;
-
-	rx_bit = 0;
-	keylatch = 0;
-
-	cop_data_latch = 0;
-	cop_data_latch_enable = 0;
-	cop_l = 0;
-	cop_cmd_latch = 0;
-
-	timer_int = 1;
-	data_rdy_int = 1;
-	ssi_data_request = 1;
-
-	cart_present = 0;
-	pr7820_enter = 0;
-
-	newtype = (input_port_read(machine, "DSWB") & 0x18) ? LASERDISC_TYPE_PIONEER_LDV1000 : LASERDISC_TYPE_PIONEER_PR7820;
-	laserdisc_set_type(laserdisc, newtype);
+	laserdisc_vsync(discinfo);
 }
 
-/* COP400 Interface */
 
-static COP400_INTERFACE( thayers_cop_intf )
-{
-	COP400_CKI_DIVISOR_4, // ???
-	COP400_CKO_OSCILLATOR_OUTPUT, // ???
-	COP400_MICROBUS_DISABLED
-};
-
-/* Machine Driver */
-
+/* DRIVER */
 static MACHINE_DRIVER_START( thayers )
-	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, XTAL_4MHz)
-	MDRV_CPU_PROGRAM_MAP(thayers_map)
-	MDRV_CPU_IO_MAP(thayers_io_map)
-
-	MDRV_CPU_ADD("mcu", COP421, XTAL_4MHz/2) // COP421L-PCA/N
-	MDRV_CPU_IO_MAP(thayers_cop_io_map)
-	MDRV_CPU_CONFIG(thayers_cop_intf)
+/*  main cpu */
+	MDRV_CPU_ADD(Z80, SCHEMATIC_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(mainmem,0)
+	MDRV_CPU_IO_MAP(mainio,0)
+	MDRV_CPU_VBLANK_INT("main", vblank_callback_thayers)
 
 	MDRV_MACHINE_START(thayers)
-	MDRV_MACHINE_RESET(thayers)
 
-	MDRV_LASERDISC_ADD("laserdisc", PIONEER_PR7820, "screen", "ldsound")
+/*  io device cpu */
+	MDRV_CPU_ADD(COP420, SCHEMATIC_CLOCK/2/8)		/* Can't read the schematics, but this is what daphne says */
+	MDRV_CPU_PROGRAM_MAP(copmem,0)
+	MDRV_CPU_IO_MAP(copio,0)
 
-	/* video hardware */
-	MDRV_LASERDISC_SCREEN_ADD_NTSC("screen", BITMAP_FORMAT_RGB32)
+/*  video */
+
+	MDRV_SCREEN_ADD("main", RASTER)
+	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
+	MDRV_SCREEN_REFRESH_RATE(60)
+	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
+	MDRV_SCREEN_SIZE(32*10, 32*8)
+	MDRV_SCREEN_VISIBLE_AREA(0*10, 32*10-1, 0*8, 32*8-1)
 
 	MDRV_PALETTE_LENGTH(256)
+	MDRV_VIDEO_UPDATE(thayers)
 
-	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
-	// SSI 263 @ 2MHz
-
-	MDRV_SOUND_ADD("ldsound", LASERDISC, 0)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+/*  sound */
 MACHINE_DRIVER_END
 
-/* ROMs */
 
 ROM_START( thayers )
-	ROM_REGION( 0xe000, "maincpu", 0 )
+	ROM_REGION( 0xe000, REGION_CPU1, 0 )
 	ROM_LOAD( "tq_u33.bin", 0x0000, 0x8000, CRC(82df5d89) SHA1(58dfd62bf8c5a55d1eba397d2c284e99a4685a3f) )
 	ROM_LOAD( "tq_u1.bin",  0xc000, 0x2000, CRC(e8e7f566) SHA1(df7b83ef465c65446c8418bc6007447693b75021) )
 
-	ROM_REGION( 0x400, "mcu", 0 )
+	ROM_REGION( 0x400, REGION_CPU2, 0 )
 	ROM_LOAD( "tq_cop.bin", 0x000, 0x400, CRC(6748e6b3) SHA1(5d7d1ecb57c1501ef6a2d9691eecc9970586606b) )
-
-	DISK_REGION( "laserdisc" )
-	DISK_IMAGE_READONLY( "thayers", 0, NO_DUMP )
 ROM_END
 
 ROM_START( thayersa )
-	ROM_REGION( 0xe000, "maincpu", 0 )
+	ROM_REGION( 0xe000, REGION_CPU1, 0 )
 	ROM_LOAD( "tq_u33.bin", 0x0000, 0x8000, CRC(82df5d89) SHA1(58dfd62bf8c5a55d1eba397d2c284e99a4685a3f) )
 	ROM_LOAD( "tq_u1.bin",  0xc000, 0x2000, CRC(33817e25) SHA1(f9750da863dd57fe2f5b6e8fce9c6695dc5c9adc) )
 
-	ROM_REGION( 0x400, "mcu", 0 )
+	ROM_REGION( 0x400, REGION_CPU2, 0 )
 	ROM_LOAD( "tq_cop.bin", 0x000, 0x400, CRC(6748e6b3) SHA1(5d7d1ecb57c1501ef6a2d9691eecc9970586606b) )
-
-	DISK_REGION( "laserdisc" )
-	DISK_IMAGE_READONLY( "thayers", 0, NO_DUMP )
 ROM_END
 
-/* Game Drivers */
+static DRIVER_INIT( thayers )
+{
+	Z80_IRQ_STATUS_CLEAR();
+	m_ssi_control = 0;
 
-/*     YEAR  NAME      PARENT   MACHINE  INPUT    INIT  MONITOR  COMPANY               FULLNAME                           FLAGS                             LAYOUT */
-GAMEL( 1984, thayers,  0,       thayers, thayers, 0,	ROT0,    "RDI Video Systems",  "Thayer's Quest",                  GAME_NOT_WORKING | GAME_NO_SOUND, layout_dlair)
-GAMEL( 1984, thayersa, thayers, thayers, thayers, 0,	ROT0,    "RDI Video Systems",  "Thayer's Quest (Alternate Set)",  GAME_NOT_WORKING | GAME_NO_SOUND, layout_dlair)
+	cop_g_latch = 0xff;
+}
+
+/*    YEAR  NAME      PARENT   MACHINE  INPUT    INIT     MONITOR  COMPANY               FULLNAME                           FLAGS) */
+GAME( 1983, thayers,  0,       thayers, thayers, thayers, ROT0,    "RDI Video Systems",  "Thayer's Quest",                  GAME_NOT_WORKING|GAME_NO_SOUND)
+GAME( 1983, thayersa, thayers, thayers, thayers, thayers, ROT0,    "RDI Video Systems",  "Thayer's Quest (Alternate Set)",  GAME_NOT_WORKING|GAME_NO_SOUND)

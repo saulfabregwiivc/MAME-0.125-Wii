@@ -1,11 +1,17 @@
 /* Aquarium */
 
 #include "driver.h"
-#include "includes/aquarium.h"
+
+extern UINT16 *aquarium_scroll;
 
 static tilemap *aquarium_txt_tilemap;
+extern UINT16 *aquarium_txt_videoram;
+
 static tilemap *aquarium_mid_tilemap;
+extern UINT16 *aquarium_mid_videoram;
+
 static tilemap *aquarium_bak_tilemap;
+extern UINT16 *aquarium_bak_videoram;
 
 /* gcpinbal.c modified */
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect,int y_offs)
@@ -46,18 +52,20 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 			for (chain_pos = chain;chain_pos >= 0;chain_pos--)
 			{
-				drawgfx_transpen(bitmap, cliprect,machine->gfx[0],
+				drawgfx(bitmap, machine->gfx[0],
 						code,
 						col,
 						flipx, flipy,
-						curx,cury,0);
+						curx,cury,
+						cliprect,TRANSPARENCY_PEN,0);
 
 				/* wrap around y */
-				drawgfx_transpen(bitmap, cliprect,machine->gfx[0],
+				drawgfx(bitmap, machine->gfx[0],
 						code,
 						col,
 						flipx, flipy,
-						curx,cury+256,0);
+						curx,cury+256,
+						cliprect,TRANSPARENCY_PEN,0);
 
 				code++;
 
@@ -145,11 +153,11 @@ WRITE16_HANDLER( aquarium_bak_videoram_w )
 
 VIDEO_START(aquarium)
 {
-	aquarium_txt_tilemap = tilemap_create(machine, get_aquarium_txt_tile_info,tilemap_scan_rows, 8, 8,64,64);
+	aquarium_txt_tilemap = tilemap_create(get_aquarium_txt_tile_info,tilemap_scan_rows, 8, 8,64,64);
 	tilemap_set_transparent_pen(aquarium_txt_tilemap,0);
 
-	aquarium_bak_tilemap = tilemap_create(machine, get_aquarium_bak_tile_info,tilemap_scan_rows, 16, 16,32,32);
-	aquarium_mid_tilemap = tilemap_create(machine, get_aquarium_mid_tile_info,tilemap_scan_rows, 16, 16,32,32);
+	aquarium_bak_tilemap = tilemap_create(get_aquarium_bak_tile_info,tilemap_scan_rows, 16, 16,32,32);
+	aquarium_mid_tilemap = tilemap_create(get_aquarium_mid_tile_info,tilemap_scan_rows, 16, 16,32,32);
 	tilemap_set_transparent_pen(aquarium_mid_tilemap,0);
 }
 

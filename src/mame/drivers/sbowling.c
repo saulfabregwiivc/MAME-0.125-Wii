@@ -38,9 +38,8 @@ PROMs : NEC B406 (1kx4) x2
 ***********************************************************/
 
 #include "driver.h"
-#include "cpu/i8085/i8085.h"
 #include "deprecat.h"
-#include "cpu/mcs48/mcs48.h"
+#include "cpu/i8039/i8039.h"
 #include "video/resnet.h"
 #include "sound/ay8910.h"
 
@@ -55,15 +54,15 @@ static UINT8 pix[2] = {0, 0};
 
 static TILE_GET_INFO( get_sb_tile_info )
 {
-	UINT8 *rom = memory_region(machine, "user1");
+	UINT8 *rom = memory_region(REGION_USER1);
 	int tileno = rom[tile_index + bgmap * 1024];
 
 	SET_TILE_INFO(0, tileno, 0, 0);
 }
 
-static void plot_pixel_sbw(int x, int y, int col, int flip)
+static void plot_pixel_sbw(int x, int y, int col)
 {
-	if (flip)
+	if (flip_screen_get())
 	{
 		y = 255-y;
 		x = 247-x;
@@ -73,7 +72,6 @@ static void plot_pixel_sbw(int x, int y, int col, int flip)
 
 static WRITE8_HANDLER( sbw_videoram_w )
 {
-	int flip = flip_screen_get(space->machine);
 	int x,y,i,v1,v2;
 
 	videoram[offset] = data;
@@ -88,7 +86,7 @@ static WRITE8_HANDLER( sbw_videoram_w )
 
 	for(i = 0; i < 8; i++)
 	{
-		plot_pixel_sbw(x++, y, color_prom_address | ( ((v1&1)*0x20) | ((v2&1)*0x40) ), flip);
+		plot_pixel_sbw(x++, y, color_prom_address | ( ((v1&1)*0x20) | ((v2&1)*0x40) ) );
 		v1 >>= 1;
 		v2 >>= 1;
 	}
@@ -96,7 +94,7 @@ static WRITE8_HANDLER( sbw_videoram_w )
 
 static VIDEO_UPDATE(sbowling)
 {
-	bitmap_fill(bitmap,cliprect,0x18);
+	fillbitmap(bitmap,0x18,cliprect);
 	tilemap_draw(bitmap,cliprect,sb_tilemap,0,0);
 	copybitmap_trans(bitmap,tmpbitmap,0,0,0,0,cliprect, color_prom_address);
 	return 0;
@@ -104,8 +102,8 @@ static VIDEO_UPDATE(sbowling)
 
 static VIDEO_START(sbowling)
 {
-	tmpbitmap = auto_bitmap_alloc(machine,32*8,32*8,video_screen_get_format(machine->primary_screen));
-	sb_tilemap = tilemap_create(machine, get_sb_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	tmpbitmap = auto_bitmap_alloc(32*8,32*8,video_screen_get_format(machine->primary_screen));
+	sb_tilemap = tilemap_create(get_sb_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 }
 
 static WRITE8_HANDLER( pix_shift_w )
@@ -135,9 +133,9 @@ static READ8_HANDLER( pix_data_r )
 
 static INTERRUPT_GEN( sbw_interrupt )
 {
-	int vector = video_screen_get_vblank(device->machine->primary_screen) ? 0xcf : 0xd7;	/* RST 08h/10h */
+	int vector = video_screen_get_vblank(machine->primary_screen) ? 0xcf : 0xd7;	/* RST 08h/10h */
 
-	cpu_set_input_line_and_vector(device, 0, HOLD_LINE, vector);
+	cpunum_set_input_line_and_vector(machine, 0, 0, HOLD_LINE, vector);
 }
 
 static WRITE8_HANDLER (system_w)
@@ -149,13 +147,13 @@ static WRITE8_HANDLER (system_w)
         -----x-- 1 ?
         ----x--- flip screen/controls
     */
-	flip_screen_set(space->machine, data&1);
+	flip_screen_set(data&1);
 
 	if((sbw_system^data)&1)
 	{
 		int offs;
 		for (offs = 0;offs < videoram_size; offs++)
-			sbw_videoram_w(space, offs, videoram[offs]);
+			sbw_videoram_w(machine, offs, videoram[offs]);
 	}
 	sbw_system = data;
 }
@@ -178,49 +176,49 @@ static WRITE8_HANDLER(graph_control_w)
 
 static READ8_HANDLER (controls_r)
 {
-	if(sbw_system & 2)
-		return input_port_read(space->machine, "TRACKY");
+	if(sbw_system&2)
+		return input_port_read_indexed(machine, 2);
 	else
-		return input_port_read(space->machine, "TRACKX");
+		return input_port_read_indexed(machine, 3);
 }
 
 static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x2fff) AM_ROM
 	AM_RANGE(0x8000, 0xbfff) AM_RAM_WRITE(sbw_videoram_w) AM_BASE(&videoram) AM_SIZE(&videoram_size)
-	AM_RANGE(0xf800, 0xf801) AM_DEVWRITE("ay", ay8910_address_data_w)
-	AM_RANGE(0xf801, 0xf801) AM_DEVREAD("ay", ay8910_r)
+	AM_RANGE(0xf800, 0xf800) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0xf801, 0xf801) AM_READWRITE(AY8910_read_port_0_r, AY8910_write_port_0_w)
 	AM_RANGE(0xfc00, 0xffff) AM_RAM
 ADDRESS_MAP_END
 
 
 static ADDRESS_MAP_START( port_map, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(0x00, 0x00) AM_READ_PORT("IN0") AM_WRITE(watchdog_reset_w)
+	AM_RANGE(0x00, 0x00) AM_READWRITE(input_port_0_r, watchdog_reset_w)
 	AM_RANGE(0x01, 0x01) AM_READWRITE(controls_r, pix_data_w)
 	AM_RANGE(0x02, 0x02) AM_READWRITE(pix_data_r, pix_shift_w)
-	AM_RANGE(0x03, 0x03) AM_READ_PORT("IN1") AM_WRITENOP
-	AM_RANGE(0x04, 0x04) AM_READ_PORT("DSW0") AM_WRITE(system_w)
-	AM_RANGE(0x05, 0x05) AM_READ_PORT("DSW1") AM_WRITE(graph_control_w)
+	AM_RANGE(0x03, 0x03) AM_READWRITE(input_port_1_r, SMH_NOP)
+	AM_RANGE(0x04, 0x04) AM_READWRITE(input_port_4_r, system_w)
+	AM_RANGE(0x05, 0x05) AM_READWRITE(input_port_5_r, graph_control_w)
 ADDRESS_MAP_END
 
 
 
 static INPUT_PORTS_START( sbowling )
-	PORT_START("IN0")
+	PORT_START
 	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_COIN1   )
 	PORT_BIT( 0x20, IP_ACTIVE_HIGH,	IPT_TILT )
 
-	PORT_START("IN1")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN2 )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_START1 )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_START2 )
 
-	PORT_START("TRACKY")
+	PORT_START
 	PORT_BIT( 0xff, 0, IPT_TRACKBALL_Y ) PORT_SENSITIVITY(30) PORT_KEYDELTA(30)
 
-	PORT_START("TRACKX")
+	PORT_START
 	PORT_BIT( 0xff, 0, IPT_TRACKBALL_X ) PORT_SENSITIVITY(30) PORT_KEYDELTA(30) PORT_REVERSE
 
-	PORT_START("DSW0")	/* coin slots: A 4 LSB, B 4 MSB */
+	PORT_START	/* coin slots: A 4 LSB, B 4 MSB */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -246,7 +244,7 @@ static INPUT_PORTS_START( sbowling )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("DSW1")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Cabinet ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Upright ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Cocktail ) )
@@ -285,7 +283,7 @@ static const gfx_layout charlayout =
 };
 
 static GFXDECODE_START( sbowling )
-	GFXDECODE_ENTRY( "gfx1", 0, charlayout,   0x18, 1 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, charlayout,   0x18, 1 )
 GFXDECODE_END
 
 
@@ -330,14 +328,14 @@ static PALETTE_INIT( sbowling )
 
 static MACHINE_DRIVER_START( sbowling )
 
-	MDRV_CPU_ADD("maincpu", 8080, 19968000/10 )
-	MDRV_CPU_PROGRAM_MAP(main_map)
-	MDRV_CPU_IO_MAP(port_map)
+	MDRV_CPU_ADD(8080, 19968000/10 )
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
+	MDRV_CPU_IO_MAP(port_map,0)
 	MDRV_CPU_VBLANK_INT_HACK(sbw_interrupt, 2)
 	MDRV_GFXDECODE(sbowling)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE(32*8, 262)		/* vert size taken from mw8080bw */
@@ -351,25 +349,25 @@ static MACHINE_DRIVER_START( sbowling )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay", AY8910, 19968000 / 16)
+	MDRV_SOUND_ADD(AY8910, 19968000 / 16)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.12)
 MACHINE_DRIVER_END
 
 ROM_START( sbowling )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "kb01.6h",        0x0000, 0x1000, CRC(dd5d411a) SHA1(ca15676d234353bc47f642be13d58f3d6d880126))
 	ROM_LOAD( "kb02.5h",        0x1000, 0x1000, CRC(75d3c45f) SHA1(af6e6237b7b28efaac258e6ddd85518c3406b24a))
 	ROM_LOAD( "kb03.3h",        0x2000, 0x1000, CRC(955fbfb8) SHA1(05d501f924adc5b816670f6f5e58a98a0c1bc962))
 
-	ROM_REGION( 0x1800, "gfx1", 0 )
+	ROM_REGION( 0x1800, REGION_GFX1, 0 )
 	ROM_LOAD( "kb05.9k",        0x0000, 0x800,  CRC(4b4d9569) SHA1(d69e69add69ec11724090e34838ec8c61de81f4e))
 	ROM_LOAD( "kb06.7k",        0x0800, 0x800,  CRC(d89ba78b) SHA1(9e01be976e1e14feb8f7bd9f699a977a15a72e0d))
 	ROM_LOAD( "kb07.6k",        0x1000, 0x800,  CRC(9fb5db1a) SHA1(0b28ca5277ebe0d78d1a3f2d414efb5fd7c6e9ee))
 
-	ROM_REGION( 0x01000, "user1", 0 )
+	ROM_REGION( 0x01000, REGION_USER1, 0 )
 	ROM_LOAD( "kb04.10k",       0x0000, 0x1000, CRC(1c27adc1) SHA1(a68748fbdbd8fb48f20b3675d793e5c156d1bd02))
 
-	ROM_REGION( 0x0800, "proms", 0 )
+	ROM_REGION( 0x0800, REGION_PROMS, 0 )
 	ROM_LOAD( "kb08.7m",        0x0000, 0x0400, CRC(e949e441) SHA1(8e0fe71ed6d4e6f94a703c27a8364da27b443730))
 	ROM_LOAD( "kb09.6m",        0x0400, 0x0400, CRC(e29191a6) SHA1(9a2c78a96ef6d118f4dacbea0b7d454b66a452ae))
 ROM_END

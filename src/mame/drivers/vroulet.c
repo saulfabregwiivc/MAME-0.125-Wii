@@ -35,7 +35,6 @@ Tomasz Slanina 20050225
 */
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "machine/8255ppi.h"
 #include "sound/ay8910.h"
 
@@ -59,7 +58,7 @@ static WRITE8_HANDLER(vroulet_paletteram_w)
 		{
 			a=paletteram[((i*8+j)*2)&0xff ];
 			b=paletteram[((i*8+j)*2+1)&0xff ];
-			palette_set_color_rgb(space->machine,i*16+j,pal4bit(b),pal4bit(b>>4),pal4bit(a));
+			palette_set_color_rgb(machine,i*16+j,pal4bit(b),pal4bit(b>>4),pal4bit(a));
 		}
 	}
 }
@@ -87,15 +86,15 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 static VIDEO_START(vroulet)
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		8, 8, 32, 32);
 }
 
 static VIDEO_UPDATE(vroulet)
 {
 	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
-	drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[0], 0x320, 1, 0, 0,
-		vroulet_ball[1], vroulet_ball[0] - 12, 0);
+	drawgfx(bitmap, screen->machine->gfx[0], 0x320, 1, 0, 0,
+		vroulet_ball[1], vroulet_ball[0] - 12, cliprect, TRANSPARENCY_PEN, 0);
 	return 0;
 }
 
@@ -114,16 +113,16 @@ ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( vroulet_io_map, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x00, 0x00) AM_DEVREAD("ay", ay8910_r)
-	AM_RANGE(0x00, 0x01) AM_DEVWRITE("ay", ay8910_data_address_w)
-	AM_RANGE(0x10, 0x13) AM_DEVREADWRITE("ppi8255_0", ppi8255_r, ppi8255_w)
-	AM_RANGE(0x80, 0x83) AM_DEVREADWRITE("ppi8255_1", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x00, 0x00) AM_READWRITE(AY8910_read_port_0_r, AY8910_write_port_0_w)
+	AM_RANGE(0x01, 0x01) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x10, 0x13) AM_DEVREADWRITE(PPI8255, "ppi8255_0", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x80, 0x83) AM_DEVREADWRITE(PPI8255, "ppi8255_1", ppi8255_r, ppi8255_w)
 ADDRESS_MAP_END
 
 /* Input Ports */
 
 static INPUT_PORTS_START( vroulet )
-	PORT_START("IN0")
+	PORT_START_TAG("IN0")
 	PORT_SERVICE( 0x01, IP_ACTIVE_LOW )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_TILT )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_OTHER ) PORT_CODE(KEYCODE_F1) PORT_NAME("Memory Reset")
@@ -133,7 +132,7 @@ static INPUT_PORTS_START( vroulet )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_OTHER ) PORT_CODE(KEYCODE_4) PORT_NAME("Payout")
 
-	PORT_START("IN1")
+	PORT_START_TAG("IN1")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED ) // button1 duplicate
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON2 )
@@ -143,10 +142,10 @@ static INPUT_PORTS_START( vroulet )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON6 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START1 )
 
-	PORT_START("IN2")
+	PORT_START_TAG("IN2")
 	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("DSWA")
+	PORT_START_TAG("DSWA")
 	PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 3C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 2C_1C ) )
@@ -171,7 +170,7 @@ static INPUT_PORTS_START( vroulet )
 	PORT_DIPSETTING(    0x40, "3" )
 	PORT_DIPSETTING(    0x00, "4" )
 
-	PORT_START("DSWB")
+	PORT_START_TAG("DSWB")
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -214,44 +213,44 @@ static const gfx_layout charlayout =
 /* Graphics Decode Information */
 
 static GFXDECODE_START( vroulet )
-	GFXDECODE_ENTRY( "gfx1", 0x0000, charlayout,	0, 32 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0000, charlayout,	0, 32 )
 GFXDECODE_END
 
 /* Sound Interface */
 
-static const ay8910_interface ay8910_config =
+static const struct AY8910interface ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_INPUT_PORT("DSWA"),
-	DEVCB_INPUT_PORT("DSWB"),
-	DEVCB_NULL,
-	DEVCB_NULL
+	input_port_3_r,// DSWA
+	input_port_4_r,// DSWB
+	NULL,
+	NULL
 };
 
 /* PPI8255 Interface */
 
-static WRITE8_DEVICE_HANDLER( ppi8255_a_w ){}// watchdog ?
-static WRITE8_DEVICE_HANDLER( ppi8255_b_w ){}// lamps ?
-static WRITE8_DEVICE_HANDLER( ppi8255_c_w ){}
+static WRITE8_HANDLER( ppi8255_a_w ){}// watchdog ?
+static WRITE8_HANDLER( ppi8255_b_w ){}// lamps ?
+static WRITE8_HANDLER( ppi8255_c_w ){}
 
 static const ppi8255_interface ppi8255_intf[2] =
 {
 	{
-		DEVCB_INPUT_PORT("IN0"),    // Port A read
-		DEVCB_INPUT_PORT("IN1"),	// Port B read
-		DEVCB_INPUT_PORT("IN2"),	// Port C read
-		DEVCB_NULL,					// Port A write
-		DEVCB_NULL,					// Port B write
-		DEVCB_NULL					// Port C write
+		input_port_0_r,	        // Port A read
+		input_port_1_r,			// Port B read
+		input_port_2_r,			// Port C read
+		NULL,					// Port A write
+		NULL,					// Port B write
+		NULL					// Port C write
 	},
 	{
-		DEVCB_NULL,					// Port A read
-		DEVCB_NULL,					// Port B read
-		DEVCB_NULL,					// Port C read
-		DEVCB_HANDLER(ppi8255_a_w),	// Port A write
-		DEVCB_HANDLER(ppi8255_b_w),	// Port B write
-		DEVCB_HANDLER(ppi8255_c_w)	// Port C write
+		NULL,					// Port A read
+		NULL,					// Port B read
+		NULL,					// Port C read
+		ppi8255_a_w,			// Port A write
+		ppi8255_b_w,			// Port B write
+		ppi8255_c_w				// Port C write
 	}
 };
 
@@ -259,19 +258,22 @@ static const ppi8255_interface ppi8255_intf[2] =
 
 static MACHINE_DRIVER_START( vroulet )
 	// basic machine hardware
-	MDRV_CPU_ADD("maincpu", Z80, 4000000)	//???
-	MDRV_CPU_PROGRAM_MAP(vroulet_map)
-	MDRV_CPU_IO_MAP(vroulet_io_map)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)
+	MDRV_CPU_ADD(Z80, 4000000)	//???
+	MDRV_CPU_PROGRAM_MAP(vroulet_map, 0)
+	MDRV_CPU_IO_MAP(vroulet_io_map, 0)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)
 
 	MDRV_NVRAM_HANDLER(generic_1fill)
 
-	MDRV_PPI8255_ADD( "ppi8255_0", ppi8255_intf[0] )
-	MDRV_PPI8255_ADD( "ppi8255_1", ppi8255_intf[1] )
+	MDRV_DEVICE_ADD( "ppi8255_0", PPI8255 )
+	MDRV_DEVICE_CONFIG( ppi8255_intf[0] )
+
+	MDRV_DEVICE_ADD( "ppi8255_1", PPI8255 )
+	MDRV_DEVICE_CONFIG( ppi8255_intf[1] )
 
 	// video hardware
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -287,8 +289,8 @@ static MACHINE_DRIVER_START( vroulet )
 	// sound hardware
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay", AY8910, 2000000)
-	MDRV_SOUND_CONFIG(ay8910_config)
+	MDRV_SOUND_ADD(AY8910, 2000000)
+	MDRV_SOUND_CONFIG(ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
 MACHINE_DRIVER_END
@@ -296,12 +298,12 @@ MACHINE_DRIVER_END
 /* ROMs */
 
 ROM_START( vroulet )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "roul1.bin", 0x0000, 0x2000, CRC(0cff99e5) SHA1(0aa6680c4b8d780d71b3e6c6fe511f86f40abc4c) )
 	ROM_LOAD( "roul2.bin", 0x2000, 0x2000, CRC(61924d9f) SHA1(8334d6825ed40e8347909817b8b73be97d23faf8) )
 	ROM_LOAD( "roul3.bin", 0x4000, 0x2000, CRC(73dedff6) SHA1(d01c4fc99ac8dc03bd6e0cf779c221d403b2b648) )
 
-	ROM_REGION( 0x8000, "gfx1", 0 )
+	ROM_REGION( 0x8000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "roul.gfx", 0x0000, 0x8000, CRC(4e4f46d2) SHA1(efd00e2b564ff4a9013c67ffaaf91124089b310b) )
 ROM_END
 

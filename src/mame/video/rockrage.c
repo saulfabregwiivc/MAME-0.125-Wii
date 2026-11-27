@@ -81,7 +81,7 @@ WRITE8_HANDLER( rockrage_vreg_w ){
 	/* bits 0-1: sprite bank select */
 
 	if ((data & 0x0c) != (rockrage_vreg & 0x0c))
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 
 	rockrage_vreg = data;
 }
@@ -97,7 +97,7 @@ VIDEO_START( rockrage )
 	layer_colorbase[0] = 0x00;
 	layer_colorbase[1] = 0x10;
 
-	K007342_vh_start(machine,0,tile_callback);
+	K007342_vh_start(0,tile_callback);
 	K007420_vh_start(machine,1,sprite_callback);
 
 	K007420_set_banklimit(0x3ff); // bladestl and battlnts may also need this

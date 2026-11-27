@@ -15,10 +15,8 @@
  *                                                                          *
  \***************************************************************************/
 
-#pragma once
-
-#ifndef __TMS32025_H__
-#define __TMS32025_H__
+#ifndef _TMS32025_H
+#define _TMS32025_H
 
 
 #include "cpuintrf.h"
@@ -31,6 +29,10 @@
 #define TMS32025_XF			0x10002		/* XF output  */
 #define TMS32025_DR			0x10003		/* Serial Data  Receive  input  */
 #define TMS32025_DX			0x10003		/* Serial Data  Transmit output */
+#define TMS32025_CLKR		0x10004		/* Serial Clock Receive  input  */
+#define TMS32025_CLKX		0x10004		/* Serial Clock Transmit output */
+#define TMS32025_FSR		0x10005		/* Serial Frame Receive  pulse input  */
+#define TMS32025_FSX		0x10005		/* Serial Frame Transmit pulse output */
 
 
 
@@ -47,11 +49,8 @@
 #define TMS32025_TRAP			  6			/* Trap instruction */
 #define TMS32025_INT_NONE		  -1
 
-/* Non-irq line */
-#define TMS32025_FSX			  7			/* Frame synchronisation */
 
-enum
-{
+enum {
 	TMS32025_PC=1,
 	TMS32025_PFC,  TMS32025_STR0, TMS32025_STR1, TMS32025_IFR,
 	TMS32025_RPTC, TMS32025_ACC,  TMS32025_PREG, TMS32025_TREG,
@@ -68,12 +67,12 @@ enum
  *  Public Functions
  */
 
-extern CPU_GET_INFO( tms32025 );
-extern CPU_GET_INFO( tms32026 );
+extern void tms32025_get_info(UINT32 state, cpuinfo *info);
+extern void tms32026_get_info(UINT32 state, cpuinfo *info);
 
-#define CPU_TMS32025 CPU_GET_INFO_NAME( tms32025 )
-#define CPU_TMS32026 CPU_GET_INFO_NAME( tms32026 )
 
-CPU_DISASSEMBLE( tms32025 );
+#ifdef	ENABLE_DEBUGGER
+offs_t tms32025_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
 
-#endif	/* __TMS32025_H__ */
+#endif	/* _TMS32025_H */

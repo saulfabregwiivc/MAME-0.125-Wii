@@ -6,7 +6,6 @@
 
 ***************************************************************************/
 #include "driver.h"
-#include "includes/nycaptor.h"
 
 #define NYCAPTOR_DEBUG	0
 
@@ -20,6 +19,8 @@ static int char_bank,palette_bank,gfxctrl;
 UINT8 *nycaptor_scrlram;
 
 static UINT8 *nycaptor_spriteram;
+extern UINT8 *nycaptor_sharedram;
+extern int nyc_gametype;
 
 /*
  298 (e298) - spot (0-3) , 299 (e299) - lives
@@ -70,16 +71,16 @@ static TILE_GET_INFO( get_tile_info )
 
 VIDEO_START( nycaptor )
 {
-  nycaptor_spriteram = auto_alloc_array(machine, UINT8, 160);
-  bg_tilemap = tilemap_create( machine, get_tile_info,tilemap_scan_rows,8,8,32,32 );
+  nycaptor_spriteram = auto_malloc (160);
+  bg_tilemap = tilemap_create( get_tile_info,tilemap_scan_rows,8,8,32,32 );
 
   tilemap_set_transmask(bg_tilemap,0,0xf800,0x7ff); //split 0
   tilemap_set_transmask(bg_tilemap,1,0xfe00,0x01ff);//split 1
   tilemap_set_transmask(bg_tilemap,2,0xfffc,0x0003);//split 2
   tilemap_set_transmask(bg_tilemap,3,0xfff0,0x000f);//split 3
 
-	paletteram = auto_alloc_array(machine, UINT8, 0x200);
-	paletteram_2 = auto_alloc_array(machine, UINT8, 0x200);
+	paletteram = auto_malloc(0x200);
+	paletteram_2 = auto_malloc(0x200);
 	tilemap_set_scroll_cols(bg_tilemap,32);
 }
 
@@ -100,9 +101,9 @@ WRITE8_HANDLER( nycaptor_palette_w )
 		return;
 
 	if (offset & 0x100)
-		paletteram_xxxxBBBBGGGGRRRR_split2_w(space, (offset & 0xff) + (palette_bank << 8),data);
+		paletteram_xxxxBBBBGGGGRRRR_split2_w(machine, (offset & 0xff) + (palette_bank << 8),data);
 	else
-		paletteram_xxxxBBBBGGGGRRRR_split1_w(space, (offset & 0xff) + (palette_bank << 8),data);
+		paletteram_xxxxBBBBGGGGRRRR_split1_w(machine, (offset & 0xff) + (palette_bank << 8),data);
 }
 
 READ8_HANDLER( nycaptor_palette_r )
@@ -166,20 +167,22 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipx = ((nycaptor_spriteram[offs+1]&0x40)>>6);
 			flipy = ((nycaptor_spriteram[offs+1]&0x80)>>7);
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 					code,
 					pal,
 					flipx,flipy,
-					sx,sy,15);
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,15);
 
 			if(nycaptor_spriteram[offs+3]>240)
 			{
 				sx = (nycaptor_spriteram[offs+3]-256);
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
         				code,
 				        pal,
 				        flipx,flipy,
-					      sx,sy,15);
+					      sx,sy,
+					      cliprect,TRANSPARENCY_PEN,15);
 					}
 				}
 		}
@@ -199,9 +202,9 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
    x - no bg/sprite pri.
 */
 
-#define mKEY_MASK(x,y) if (input_code_pressed_once(machine, x)){nycaptor_mask|=y;tilemap_mark_all_tiles_dirty( bg_tilemap );}
+#define mKEY_MASK(x,y) if (input_code_pressed_once(x)){nycaptor_mask|=y;tilemap_mark_all_tiles_dirty( bg_tilemap );}
 
-static void nycaptor_setmask(running_machine *machine)
+static void nycaptor_setmask(void)
 {
   mKEY_MASK(KEYCODE_Q,1); /* bg */
   mKEY_MASK(KEYCODE_W,2);
@@ -217,15 +220,15 @@ static void nycaptor_setmask(running_machine *machine)
   mKEY_MASK(KEYCODE_J,0x400);
   mKEY_MASK(KEYCODE_K,0x800);
 
-  if (input_code_pressed_once(machine, KEYCODE_Z)){nycaptor_mask=0;tilemap_mark_all_tiles_dirty( bg_tilemap );} /* disable */
-  if (input_code_pressed_once(machine, KEYCODE_X)){nycaptor_mask|=0x1000;tilemap_mark_all_tiles_dirty( bg_tilemap );} /* no layers */
+  if (input_code_pressed_once(KEYCODE_Z)){nycaptor_mask=0;tilemap_mark_all_tiles_dirty( bg_tilemap );} /* disable */
+  if (input_code_pressed_once(KEYCODE_X)){nycaptor_mask|=0x1000;tilemap_mark_all_tiles_dirty( bg_tilemap );} /* no layers */
 }
 #endif
 
 VIDEO_UPDATE( nycaptor )
 {
 #if NYCAPTOR_DEBUG
-  nycaptor_setmask(screen->machine);
+  nycaptor_setmask();
   if(nycaptor_mask&0x1000)
   {
      	tilemap_draw(bitmap,cliprect,bg_tilemap,TILEMAP_DRAW_LAYER1|3,0);

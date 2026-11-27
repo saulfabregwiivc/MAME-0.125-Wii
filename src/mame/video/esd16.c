@@ -42,6 +42,15 @@ UINT16 *esd16_vram_1, *esd16_scroll_1;
 UINT16 *head_layersize;
 static int esd16_tilemap0_color = 0;
 
+/* Functions defined in video: */
+
+WRITE16_HANDLER( esd16_vram_0_w );
+WRITE16_HANDLER( esd16_vram_1_w );
+WRITE16_HANDLER( esd16_tilemap0_color_w );
+
+VIDEO_START( esd16 );
+VIDEO_UPDATE( esd16 );
+
 
 /***************************************************************************
 
@@ -59,7 +68,6 @@ static int esd16_tilemap0_color = 0;
 static tilemap *esdtilemap_0;
 static tilemap *esdtilemap_1;
 tilemap *esdtilemap_1_16x16;
-static tilemap *esdtilemap_0_16x16;
 
 static TILE_GET_INFO( get_tile_info_0 )
 {
@@ -70,17 +78,6 @@ static TILE_GET_INFO( get_tile_info_0 )
 			esd16_tilemap0_color,
 			0);
 }
-
-static TILE_GET_INFO( get_tile_info_0_16x16 )
-{
-	UINT16 code = esd16_vram_0[tile_index];
-	SET_TILE_INFO(
-			2,
-			code,
-			esd16_tilemap0_color,
-			0);
-}
-
 
 static TILE_GET_INFO( get_tile_info_1 )
 {
@@ -106,7 +103,6 @@ WRITE16_HANDLER( esd16_vram_0_w )
 {
 	COMBINE_DATA(&esd16_vram_0[offset]);
 	tilemap_mark_tile_dirty(esdtilemap_0,offset);
-	tilemap_mark_tile_dirty(esdtilemap_0_16x16,offset);
 }
 
 WRITE16_HANDLER( esd16_vram_1_w )
@@ -121,7 +117,7 @@ WRITE16_HANDLER( esd16_tilemap0_color_w )
 	esd16_tilemap0_color = data & 3;
 	tilemap_mark_all_tiles_dirty(esdtilemap_0);
 
-	flip_screen_set(space->machine, data & 0x80);
+	flip_screen_set(data & 0x80);
 }
 
 
@@ -136,23 +132,18 @@ WRITE16_HANDLER( esd16_tilemap0_color_w )
 
 VIDEO_START( esd16 )
 {
-	esdtilemap_0 = tilemap_create(	machine, get_tile_info_0, tilemap_scan_rows,
+	esdtilemap_0 = tilemap_create(	get_tile_info_0, tilemap_scan_rows,
 											8,8,	0x80,0x40);
 
-	esdtilemap_1 = tilemap_create(	machine, get_tile_info_1, tilemap_scan_rows,
+	esdtilemap_1 = tilemap_create(	get_tile_info_1, tilemap_scan_rows,
 									8,8,	0x80,0x40);
 
-	/* swatpolc changes tilemap 0 to 16x16 at various times */
-	esdtilemap_0_16x16 = tilemap_create(	machine, get_tile_info_0_16x16, tilemap_scan_rows,
-									16,16,	0x40,0x40);
-
 	/* hedpanic changes tilemap 1 to 16x16 at various times */
-	esdtilemap_1_16x16 = tilemap_create(	machine, get_tile_info_1_16x16, tilemap_scan_rows,
+	esdtilemap_1_16x16 = tilemap_create(	get_tile_info_1_16x16, tilemap_scan_rows,
 									16,16,	0x40,0x40);
 
 	tilemap_set_scrolldx(esdtilemap_0, -0x60 + 2, -0x60     );
 	tilemap_set_scrolldx(esdtilemap_1, -0x60    , -0x60 + 2 );
-	tilemap_set_scrolldx(esdtilemap_0_16x16, -0x60 +2 , -0x60  );
 	tilemap_set_scrolldx(esdtilemap_1_16x16, -0x60    , -0x60 + 2 );
 
 	tilemap_set_transparent_pen(esdtilemap_1,0x00);
@@ -186,8 +177,6 @@ VIDEO_START( esd16 )
 
 - To Do: Flip X&Y ? They seem unused.
 
-  these are clearly the same as the tumble pop (bootleg?) sprites
-
 ***************************************************************************/
 
 static void esd16_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
@@ -208,15 +197,12 @@ static void esd16_draw_sprites(running_machine *machine, bitmap_t *bitmap, const
 
 		int dimy	=	1 << ((sy >> 9) & 3);
 
-		int	flipx	=	sy & 0x2000;
+		int	flipx	=	attr & 0x0000;
 		int	flipy	=	attr & 0x0000;
-		int flash   =   sy & 0x1000;
 
 		int color	=	(sx >> 9) & 0xf;
 
 		int pri_mask;
-
-		if (flash && (video_screen_get_frame_number(machine->primary_screen) & 1)) continue;
 
 		if(sx & 0x8000)
 			pri_mask = 0xfffe; // under "tilemap 1"
@@ -229,7 +215,7 @@ static void esd16_draw_sprites(running_machine *machine, bitmap_t *bitmap, const
 		sy	 =	0x100 - ((sy & 0xff)  - (sy & 0x100));
 		sy	-=	dimy*16;
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{	flipx = !flipx;		sx = max_x - sx -    1 * 16 + 2;	// small offset
 			flipy = !flipy;		sy = max_y - sy - dimy * 16;	}
 
@@ -238,12 +224,12 @@ static void esd16_draw_sprites(running_machine *machine, bitmap_t *bitmap, const
 
 		for (y = starty ; y != endy ; y += incy)
 		{
-			pdrawgfx_transpen(	bitmap, cliprect, machine->gfx[0],
+			pdrawgfx(	bitmap, machine->gfx[0],
 						code++,
 						color,
 						flipx, flipy,
 						sx, y,
-						machine->priority_bitmap, pri_mask, 0	);
+						cliprect, TRANSPARENCY_PEN, 0, pri_mask	);
 		}
 	}
 }
@@ -267,16 +253,12 @@ static void hedpanic_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 
 		int dimy	=	1 << ((sy >> 9) & 3);
 
-		int	flipx	=	sy & 0x2000;
+		int	flipx	=	spriteram16[ offs + 0 ] & 0x2000;
 		int	flipy	=	sy & 0x0000;
-		int flash   =   sy & 0x1000;
 
 		int color	=	(sx >> 9) & 0xf;
 
 		int pri_mask;
-
-		if (flash && (video_screen_get_frame_number(machine->primary_screen) & 1)) continue;
-
 
 		if(sx & 0x8000)
 			pri_mask = 0xfffe; // under "tilemap 1"
@@ -292,7 +274,7 @@ static void hedpanic_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 
 		sy = 0x1ff-sy;
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{	flipx = !flipx;		sx = max_x - sx -    1 * 16 + 2;	// small offset
 			flipy = !flipy;		sy = max_y - sy - dimy * 16;	}
 
@@ -301,12 +283,12 @@ static void hedpanic_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 
 		for (y = starty ; y != endy ; y += incy)
 		{
-			pdrawgfx_transpen(	bitmap, cliprect, machine->gfx[0],
+			pdrawgfx(	bitmap, machine->gfx[0],
 						code++,
 						color,
 						flipx, flipy,
 						sx, y,
-						machine->priority_bitmap, pri_mask, 0	);
+						cliprect, TRANSPARENCY_PEN, 0, pri_mask	);
 		}
 	}
 }
@@ -325,7 +307,7 @@ VIDEO_UPDATE( esd16 )
 {
 	int layers_ctrl = -1;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	tilemap_set_scrollx(esdtilemap_0, 0, esd16_scroll_0[0]);
 	tilemap_set_scrolly(esdtilemap_0, 0, esd16_scroll_0[1]);
@@ -334,16 +316,16 @@ VIDEO_UPDATE( esd16 )
 	tilemap_set_scrolly(esdtilemap_1, 0, esd16_scroll_1[1]);
 
 #ifdef MAME_DEBUG
-if ( input_code_pressed(screen->machine, KEYCODE_Z) )
+if ( input_code_pressed(KEYCODE_Z) )
 {	int msk = 0;
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
-	if (input_code_pressed(screen->machine, KEYCODE_A))	msk |= 4;
+	if (input_code_pressed(KEYCODE_Q))	msk |= 1;
+	if (input_code_pressed(KEYCODE_W))	msk |= 2;
+	if (input_code_pressed(KEYCODE_A))	msk |= 4;
 	if (msk != 0) layers_ctrl &= msk;	}
 #endif
 
 	if (layers_ctrl & 1)	tilemap_draw(bitmap,cliprect,esdtilemap_0,0,0);
-	else					bitmap_fill(bitmap,cliprect,0);
+	else					fillbitmap(bitmap,0,cliprect);
 
 	if (layers_ctrl & 2)	tilemap_draw(bitmap,cliprect,esdtilemap_1,0,1);
 
@@ -356,38 +338,22 @@ VIDEO_UPDATE( hedpanic )
 {
 	int layers_ctrl = -1;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
+	tilemap_set_scrollx(esdtilemap_0, 0, esd16_scroll_0[0]);
+	tilemap_set_scrolly(esdtilemap_0, 0, esd16_scroll_0[1]);
 
 #ifdef MAME_DEBUG
-if ( input_code_pressed(screen->machine, KEYCODE_Z) )
+if ( input_code_pressed(KEYCODE_Z) )
 {	int msk = 0;
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
-	if (input_code_pressed(screen->machine, KEYCODE_A))	msk |= 4;
+	if (input_code_pressed(KEYCODE_Q))	msk |= 1;
+	if (input_code_pressed(KEYCODE_W))	msk |= 2;
+	if (input_code_pressed(KEYCODE_A))	msk |= 4;
 	if (msk != 0) layers_ctrl &= msk;	}
 #endif
 
-	if (layers_ctrl & 1)
-	{
-		if (head_layersize[0]&0x0001)
-		{
-			tilemap_set_scrollx(esdtilemap_0_16x16, 0, esd16_scroll_0[0]);
-			tilemap_set_scrolly(esdtilemap_0_16x16, 0, esd16_scroll_0[1]);
-			tilemap_draw(bitmap,cliprect,esdtilemap_0_16x16,0,0);
-		}
-		else
-		{
-			tilemap_set_scrollx(esdtilemap_0, 0, esd16_scroll_0[0]);
-			tilemap_set_scrolly(esdtilemap_0, 0, esd16_scroll_0[1]);
-			tilemap_draw(bitmap,cliprect,esdtilemap_0,0,0);
-		}
-	}
-	else
-	{
-		bitmap_fill(bitmap,cliprect,0);
-	}
-
+	if (layers_ctrl & 1)	tilemap_draw(bitmap,cliprect,esdtilemap_0,0,0);
+	else					fillbitmap(bitmap,0,cliprect);
 
 	if (layers_ctrl & 2)
 	{
@@ -407,68 +373,6 @@ if ( input_code_pressed(screen->machine, KEYCODE_Z) )
 	}
 
 	if (layers_ctrl & 4)	hedpanic_draw_sprites(screen->machine,bitmap,cliprect);
-
-
-//  popmessage("%04x %04x %04x %04x %04x",head_unknown1[0],head_layersize[0],head_unknown3[0],head_unknown4[0],head_unknown5[0]);
-	return 0;
-}
-
-// uses older style sprites
-VIDEO_UPDATE( hedpanio )
-{
-	int layers_ctrl = -1;
-
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-
-
-#ifdef MAME_DEBUG
-if ( input_code_pressed(screen->machine, KEYCODE_Z) )
-{	int msk = 0;
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
-	if (input_code_pressed(screen->machine, KEYCODE_A))	msk |= 4;
-	if (msk != 0) layers_ctrl &= msk;	}
-#endif
-
-	if (layers_ctrl & 1)
-	{
-		if (head_layersize[0]&0x0001)
-		{
-			tilemap_set_scrollx(esdtilemap_0_16x16, 0, esd16_scroll_0[0]);
-			tilemap_set_scrolly(esdtilemap_0_16x16, 0, esd16_scroll_0[1]);
-			tilemap_draw(bitmap,cliprect,esdtilemap_0_16x16,0,0);
-		}
-		else
-		{
-			tilemap_set_scrollx(esdtilemap_0, 0, esd16_scroll_0[0]);
-			tilemap_set_scrolly(esdtilemap_0, 0, esd16_scroll_0[1]);
-			tilemap_draw(bitmap,cliprect,esdtilemap_0,0,0);
-		}
-	}
-	else
-	{
-		bitmap_fill(bitmap,cliprect,0);
-	}
-
-
-	if (layers_ctrl & 2)
-	{
-		if (head_layersize[0]&0x0002)
-		{
-			tilemap_set_scrollx(esdtilemap_1_16x16, 0, esd16_scroll_1[0]);
-			tilemap_set_scrolly(esdtilemap_1_16x16, 0, esd16_scroll_1[1]);
-			tilemap_draw(bitmap,cliprect,esdtilemap_1_16x16,0,1);
-		}
-		else
-		{
-			tilemap_set_scrollx(esdtilemap_1, 0, esd16_scroll_1[0]);
-			tilemap_set_scrolly(esdtilemap_1, 0, esd16_scroll_1[1]);
-			tilemap_draw(bitmap,cliprect,esdtilemap_1,0,1);
-		}
-
-	}
-
-	if (layers_ctrl & 4)	esd16_draw_sprites(screen->machine,bitmap,cliprect);
 
 
 //  popmessage("%04x %04x %04x %04x %04x",head_unknown1[0],head_layersize[0],head_unknown3[0],head_unknown4[0],head_unknown5[0]);

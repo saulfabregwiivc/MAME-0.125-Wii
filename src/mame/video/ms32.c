@@ -13,8 +13,7 @@ priority should be given to
 
 
 #include "driver.h"
-#include "includes/ms32.h"
-
+#include "deprecat.h"
 
 //UINT32 *ms32_fce00000;
 UINT32 *ms32_roz_ctrl;
@@ -73,9 +72,9 @@ static int brt_r,brt_g,brt_b;
 
 VIDEO_START( ms32 )
 {
-	ms32_tx_tilemap = tilemap_create(machine, get_ms32_tx_tile_info,tilemap_scan_rows,8, 8,64,64);
-	ms32_bg_tilemap = tilemap_create(machine, get_ms32_bg_tile_info,tilemap_scan_rows,16,16,64,64);
-	ms32_roz_tilemap = tilemap_create(machine, get_ms32_roz_tile_info,tilemap_scan_rows,16,16,128,128);
+	ms32_tx_tilemap = tilemap_create(get_ms32_tx_tile_info,tilemap_scan_rows,8, 8,64,64);
+	ms32_bg_tilemap = tilemap_create(get_ms32_bg_tile_info,tilemap_scan_rows,16,16,64,64);
+	ms32_roz_tilemap = tilemap_create(get_ms32_roz_tile_info,tilemap_scan_rows,16,16,128,128);
 
 	tilemap_set_transparent_pen(ms32_tx_tilemap,0);
 	tilemap_set_transparent_pen(ms32_bg_tilemap,0);
@@ -99,7 +98,7 @@ VIDEO_START( ms32 )
 /********** PALETTE WRITES **********/
 
 
-static void update_color(running_machine *machine, int color)
+static void update_color(int color)
 {
 	int r,g,b;
 
@@ -120,7 +119,7 @@ static void update_color(running_machine *machine, int color)
 		b = ((ms32_palram[color*2+1] & 0x00ff) >>0 );
 	}
 
-	palette_set_color(machine,color,MAKE_RGB(r,g,b));
+	palette_set_color(Machine,color,MAKE_RGB(r,g,b));
 }
 
 WRITE32_HANDLER( ms32_brightness_w )
@@ -140,7 +139,7 @@ WRITE32_HANDLER( ms32_brightness_w )
 			brt_b = 0x100 - ((brt[1] & 0x00ff) >> 0);
 
 			for (i = 0;i < 0x3000;i++)	// colors 0x3000-0x3fff are not used
-				update_color(space->machine, i);
+				update_color(i);
 		}
 	}
 
@@ -151,7 +150,7 @@ WRITE32_HANDLER( ms32_palram_w )
 {
 	COMBINE_DATA(&ms32_palram[offset]);
 
-	update_color(space->machine, offset/2);
+	update_color(offset/2);
 }
 
 
@@ -281,21 +280,22 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 	int tx, ty, sx, sy, flipx, flipy;
 	int xsize, ysize, xzoom, yzoom;
-	int code, attr, color, size, pri, pri_mask;
+	int code, attr, color, size, pri, pri_mask, trans;
 	gfx_element *gfx = machine->gfx[0];
+	gfx_element mygfx = *gfx;
 
 	UINT32		*source	= sprram_top;
-	const UINT32	*finish	= sprram_top + (sprram_size - 0x20) / 4;
+	const UINT32	*finish	= sprram_top + (sprram_size - 0x10) / 4;
 
 
 	if (ms32_reverse_sprite_order == 1)
 	{
-		source	= sprram_top + (sprram_size - 0x20) / 4;
+		source	= sprram_top + (sprram_size - 0x10) / 4;
 		finish	= sprram_top;
 	}
 
 
-	for (;ms32_reverse_sprite_order ? (source>=finish) : (source<finish); ms32_reverse_sprite_order ? (source-=8) : (source+=8))
+	for (;ms32_reverse_sprite_order ? (source>=finish) : (source<finish); ms32_reverse_sprite_order ? (source-=4) : (source+=4))
 	{
 		attr	=	source[ 0 ];
 
@@ -335,7 +335,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		yzoom = 0x1000000/yzoom;
 		xzoom = 0x1000000/xzoom;
 
-		// there are surely also shadows (see gametngk) but how they're enabled we don't know
+		trans = TRANSPARENCY_PEN; // there are surely also shadows (see gametngk) but how they're enabled we don't know
 
 		if (flipscreen)
 		{
@@ -345,11 +345,16 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipy = !flipy;
 		}
 
+		/* change GfxElement parameters to draw only the needed part of the 256x256 tile */
+		mygfx.width = xsize;
+		mygfx.height = ysize;
+		mygfx.gfxdata = gfx->gfxdata + tx + ty * gfx->line_modulo;
+
 #if 0
-if (input_code_pressed(machine, KEYCODE_A) && (pri & 8)) color = rand();
-if (input_code_pressed(machine, KEYCODE_S) && (pri & 4)) color = rand();
-if (input_code_pressed(machine, KEYCODE_D) && (pri & 2)) color = rand();
-if (input_code_pressed(machine, KEYCODE_F) && (pri & 1)) color = rand();
+if (input_code_pressed(KEYCODE_A) && (pri & 8)) color = rand();
+if (input_code_pressed(KEYCODE_S) && (pri & 4)) color = rand();
+if (input_code_pressed(KEYCODE_D) && (pri & 2)) color = rand();
+if (input_code_pressed(KEYCODE_F) && (pri & 1)) color = rand();
 #endif
 
 		/* TODO: priority handling is completely wrong, but better than nothing */
@@ -362,13 +367,13 @@ if (input_code_pressed(machine, KEYCODE_F) && (pri & 1)) color = rand();
 		else
 			pri_mask = 0xfe;
 
-		gfx_element_set_source_clip(gfx, tx, xsize, ty, ysize);
-		pdrawgfxzoom_transpen(bitmap, cliprect, gfx,
+		pdrawgfxzoom(bitmap, &mygfx,
 				code,
 				color,
 				flipx, flipy,
 				sx,sy,
-				xzoom, yzoom, machine->priority_bitmap,pri_mask, 0);
+				cliprect, trans, 0,
+				xzoom, yzoom, pri_mask);
 	}	/* end sprite loop */
 }
 
@@ -479,11 +484,11 @@ VIDEO_UPDATE( ms32 )
 	tilemap_set_scrolly(ms32_bg_tilemap, 0, scrolly);
 
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	/* TODO: 0 is correct for gametngk, but break f1superb scrolling grid (text at
        top and bottom of the screen becomes black on black) */
-	bitmap_fill(bitmap,cliprect,0);	/* bg color */
+	fillbitmap(bitmap,0,cliprect);	/* bg color */
 
 
 	/* priority hack, we really need to figure out what priority ram is I think */

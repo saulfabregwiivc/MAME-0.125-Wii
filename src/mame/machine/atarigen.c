@@ -8,14 +8,10 @@
 
 
 #include "driver.h"
-#include "cpu/m6502/m6502.h"
-#include "sound/2151intf.h"
-#include "sound/2413intf.h"
-#include "sound/tms5220.h"
-#include "sound/okim6295.h"
-#include "sound/pokey.h"
-#include "slapstic.h"
+#include "deprecat.h"
 #include "atarigen.h"
+#include "slapstic.h"
+#include "cpu/m6502/m6502.h"
 
 
 
@@ -82,7 +78,7 @@ static offs_t					atarigen_slapstic_last_address;
 static offs_t					atarigen_slapstic_base;
 static offs_t					atarigen_slapstic_mirror;
 
-static const device_config *	sound_cpu;
+static UINT8 					sound_cpu_num;
 static UINT8 					atarigen_cpu_to_sound;
 static UINT8 					atarigen_sound_to_cpu;
 static UINT8 					timed_int;
@@ -205,7 +201,7 @@ static emu_timer *get_scanline_interrupt_timer_for_screen(const device_config *s
 	if (scanline_interrupt_timer_screens[i] == NULL)
 	{
 		scanline_interrupt_timer_screens[i] = screen;
-		scanline_interrupt_timers[i] = timer_alloc(screen->machine, scanline_interrupt_callback, (void *)screen);
+		scanline_interrupt_timers[i] = timer_alloc(scanline_interrupt_callback, (void *)screen);
 	}
 
 	/* found it */
@@ -233,7 +229,7 @@ void atarigen_scanline_int_set(const device_config *screen, int scanline)
 INTERRUPT_GEN( atarigen_scanline_int_gen )
 {
 	atarigen_scanline_int_state = 1;
-	(*update_int_callback)(device->machine);
+	(*update_int_callback)(machine);
 }
 
 
@@ -245,13 +241,13 @@ INTERRUPT_GEN( atarigen_scanline_int_gen )
 WRITE16_HANDLER( atarigen_scanline_int_ack_w )
 {
 	atarigen_scanline_int_state = 0;
-	(*update_int_callback)(space->machine);
+	(*update_int_callback)(machine);
 }
 
 WRITE32_HANDLER( atarigen_scanline_int_ack32_w )
 {
 	atarigen_scanline_int_state = 0;
-	(*update_int_callback)(space->machine);
+	(*update_int_callback)(machine);
 }
 
 
@@ -263,7 +259,7 @@ WRITE32_HANDLER( atarigen_scanline_int_ack32_w )
 INTERRUPT_GEN( atarigen_sound_int_gen )
 {
 	atarigen_sound_int_state = 1;
-	(*update_int_callback)(device->machine);
+	(*update_int_callback)(machine);
 }
 
 
@@ -275,13 +271,13 @@ INTERRUPT_GEN( atarigen_sound_int_gen )
 WRITE16_HANDLER( atarigen_sound_int_ack_w )
 {
 	atarigen_sound_int_state = 0;
-	(*update_int_callback)(space->machine);
+	(*update_int_callback)(machine);
 }
 
 WRITE32_HANDLER( atarigen_sound_int_ack32_w )
 {
 	atarigen_sound_int_state = 0;
-	(*update_int_callback)(space->machine);
+	(*update_int_callback)(machine);
 }
 
 
@@ -293,7 +289,7 @@ WRITE32_HANDLER( atarigen_sound_int_ack32_w )
 INTERRUPT_GEN( atarigen_video_int_gen )
 {
 	atarigen_video_int_state = 1;
-	(*update_int_callback)(device->machine);
+	(*update_int_callback)(machine);
 }
 
 
@@ -305,13 +301,13 @@ INTERRUPT_GEN( atarigen_video_int_gen )
 WRITE16_HANDLER( atarigen_video_int_ack_w )
 {
 	atarigen_video_int_state = 0;
-	(*update_int_callback)(space->machine);
+	(*update_int_callback)(machine);
 }
 
 WRITE32_HANDLER( atarigen_video_int_ack32_w )
 {
 	atarigen_video_int_state = 0;
-	(*update_int_callback)(space->machine);
+	(*update_int_callback)(machine);
 }
 
 
@@ -321,11 +317,11 @@ WRITE32_HANDLER( atarigen_video_int_ack32_w )
 
 static TIMER_CALLBACK( scanline_interrupt_callback )
 {
-	const device_config *screen = (const device_config *)ptr;
+	const device_config *screen = ptr;
 	emu_timer *timer = get_scanline_interrupt_timer_for_screen(screen);
 
 	/* generate the interrupt */
-	atarigen_scanline_int_gen(cputag_get_cpu(machine, "maincpu"));
+	atarigen_scanline_int_gen(machine, 0);
 
 	/* set a new timer to go off at the same scan line next frame */
 	timer_adjust_oneshot(timer, video_screen_get_frame_period(screen), 0);
@@ -512,7 +508,7 @@ static STATE_POSTLOAD( slapstic_postload )
 }
 
 
-static DIRECT_UPDATE_HANDLER( atarigen_slapstic_setdirect )
+static OPBASE_HANDLER( atarigen_slapstic_setopbase )
 {
 	/* if we jump to an address in the slapstic region, tweak the slapstic
        at that address and return ~0; this will cause us to be called on
@@ -520,12 +516,12 @@ static DIRECT_UPDATE_HANDLER( atarigen_slapstic_setdirect )
 	address &= ~atarigen_slapstic_mirror;
 	if (address >= atarigen_slapstic_base && address < atarigen_slapstic_base + 0x8000)
 	{
-		offs_t pc = cpu_get_previouspc(space->cpu);
+		offs_t pc = activecpu_get_previouspc();
 		if (pc != atarigen_slapstic_last_pc || address != atarigen_slapstic_last_address)
 		{
 			atarigen_slapstic_last_pc = pc;
 			atarigen_slapstic_last_address = address;
-			atarigen_slapstic_r(space, (address >> 1) & 0x3fff, 0xffff);
+			atarigen_slapstic_r(machine, (address >> 1) & 0x3fff, 0xffff);
 		}
 		return ~0;
 	}
@@ -540,7 +536,7 @@ static DIRECT_UPDATE_HANDLER( atarigen_slapstic_setdirect )
     slapstic and sets the chip number.
 ---------------------------------------------------------------*/
 
-void atarigen_slapstic_init(const device_config *device, offs_t base, offs_t mirror, int chipnum)
+void atarigen_slapstic_init(int cpunum, offs_t base, offs_t mirror, int chipnum)
 {
 	/* reset in case we have no state */
 	atarigen_slapstic_num = chipnum;
@@ -550,13 +546,13 @@ void atarigen_slapstic_init(const device_config *device, offs_t base, offs_t mir
 	if (chipnum != 0)
 	{
 		/* initialize the slapstic */
-		slapstic_init(device->machine, chipnum);
+		slapstic_init(chipnum);
 
 		/* install the memory handlers */
-		atarigen_slapstic = memory_install_readwrite16_handler(cpu_get_address_space(device, ADDRESS_SPACE_PROGRAM), base, base + 0x7fff, 0, mirror, atarigen_slapstic_r, atarigen_slapstic_w);
+		atarigen_slapstic = memory_install_readwrite16_handler(Machine, cpunum, ADDRESS_SPACE_PROGRAM, base, base + 0x7fff, 0, mirror, atarigen_slapstic_r, atarigen_slapstic_w);
 
 		/* allocate memory for a copy of bank 0 */
-		atarigen_slapstic_bank0 = auto_alloc_array(device->machine, UINT8, 0x2000);
+		atarigen_slapstic_bank0 = auto_malloc(0x2000);
 		memcpy(atarigen_slapstic_bank0, atarigen_slapstic, 0x2000);
 
 		/* ensure we recopy memory for the bank */
@@ -565,7 +561,7 @@ void atarigen_slapstic_init(const device_config *device, offs_t base, offs_t mir
 		/* install an opcode base handler if we are a 68000 or variant */
 		atarigen_slapstic_base = base;
 		atarigen_slapstic_mirror = mirror;
-		memory_set_direct_update_handler(cpu_get_address_space(device, ADDRESS_SPACE_PROGRAM), atarigen_slapstic_setdirect);
+		memory_set_opbase_handler(cpunum, atarigen_slapstic_setopbase);
 	}
 }
 
@@ -593,7 +589,7 @@ void atarigen_slapstic_reset(void)
 
 WRITE16_HANDLER( atarigen_slapstic_w )
 {
-	update_bank(slapstic_tweak(space, offset));
+	update_bank(slapstic_tweak(offset));
 }
 
 
@@ -608,7 +604,7 @@ READ16_HANDLER( atarigen_slapstic_r )
 	int result = atarigen_slapstic[offset & 0xfff];
 
 	/* then determine the new one */
-	update_bank(slapstic_tweak(space, offset));
+	update_bank(slapstic_tweak(offset));
 	return result;
 }
 
@@ -622,10 +618,10 @@ READ16_HANDLER( atarigen_slapstic_r )
     atarigen_sound_io_reset: Resets the state of the sound I/O.
 ---------------------------------------------------------------*/
 
-void atarigen_sound_io_reset(const device_config *device)
+void atarigen_sound_io_reset(int cpu_num)
 {
 	/* remember which CPU is the sound CPU */
-	sound_cpu = device;
+	sound_cpu_num = cpu_num;
 
 	/* reset the internal interrupts states */
 	timed_int = ym2151_int = 0;
@@ -644,7 +640,7 @@ void atarigen_sound_io_reset(const device_config *device)
 INTERRUPT_GEN( atarigen_6502_irq_gen )
 {
 	timed_int = 1;
-	update_6502_irq(device->machine);
+	update_6502_irq(machine);
 }
 
 
@@ -656,14 +652,14 @@ INTERRUPT_GEN( atarigen_6502_irq_gen )
 READ8_HANDLER( atarigen_6502_irq_ack_r )
 {
 	timed_int = 0;
-	update_6502_irq(space->machine);
+	update_6502_irq(machine);
 	return 0;
 }
 
 WRITE8_HANDLER( atarigen_6502_irq_ack_w )
 {
 	timed_int = 0;
-	update_6502_irq(space->machine);
+	update_6502_irq(machine);
 }
 
 
@@ -672,10 +668,10 @@ WRITE8_HANDLER( atarigen_6502_irq_ack_w )
     IRQ line.
 ---------------------------------------------------------------*/
 
-void atarigen_ym2151_irq_gen(const device_config *device, int irq)
+void atarigen_ym2151_irq_gen(int irq)
 {
 	ym2151_int = irq;
-	update_6502_irq(device->machine);
+	update_6502_irq(Machine);
 }
 
 
@@ -686,7 +682,7 @@ void atarigen_ym2151_irq_gen(const device_config *device, int irq)
 
 WRITE16_HANDLER( atarigen_sound_reset_w )
 {
-	timer_call_after_resynch(space->machine, NULL, 0, delayed_sound_reset);
+	timer_call_after_resynch(NULL, 0, delayed_sound_reset);
 }
 
 
@@ -695,9 +691,9 @@ WRITE16_HANDLER( atarigen_sound_reset_w )
     manually.
 ---------------------------------------------------------------*/
 
-void atarigen_sound_reset(running_machine *machine)
+void atarigen_sound_reset(void)
 {
-	timer_call_after_resynch(machine, NULL, 1, delayed_sound_reset);
+	timer_call_after_resynch(NULL, 1, delayed_sound_reset);
 }
 
 
@@ -711,19 +707,19 @@ void atarigen_sound_reset(running_machine *machine)
 WRITE16_HANDLER( atarigen_sound_w )
 {
 	if (ACCESSING_BITS_0_7)
-		timer_call_after_resynch(space->machine, NULL, data & 0xff, delayed_sound_w);
+		timer_call_after_resynch(NULL, data & 0xff, delayed_sound_w);
 }
 
 WRITE16_HANDLER( atarigen_sound_upper_w )
 {
 	if (ACCESSING_BITS_8_15)
-		timer_call_after_resynch(space->machine, NULL, (data >> 8) & 0xff, delayed_sound_w);
+		timer_call_after_resynch(NULL, (data >> 8) & 0xff, delayed_sound_w);
 }
 
 WRITE32_HANDLER( atarigen_sound_upper32_w )
 {
 	if (ACCESSING_BITS_24_31)
-		timer_call_after_resynch(space->machine, NULL, (data >> 24) & 0xff, delayed_sound_w);
+		timer_call_after_resynch(NULL, (data >> 24) & 0xff, delayed_sound_w);
 }
 
 
@@ -737,21 +733,21 @@ WRITE32_HANDLER( atarigen_sound_upper32_w )
 READ16_HANDLER( atarigen_sound_r )
 {
 	atarigen_sound_to_cpu_ready = 0;
-	atarigen_sound_int_ack_w(space, 0, 0, 0xffff);
+	atarigen_sound_int_ack_w(machine, 0, 0, 0xffff);
 	return atarigen_sound_to_cpu | 0xff00;
 }
 
 READ16_HANDLER( atarigen_sound_upper_r )
 {
 	atarigen_sound_to_cpu_ready = 0;
-	atarigen_sound_int_ack_w(space, 0, 0, 0xffff);
+	atarigen_sound_int_ack_w(machine, 0, 0, 0xffff);
 	return (atarigen_sound_to_cpu << 8) | 0x00ff;
 }
 
 READ32_HANDLER( atarigen_sound_upper32_r )
 {
 	atarigen_sound_to_cpu_ready = 0;
-	atarigen_sound_int_ack32_w(space, 0, 0, 0xffff);
+	atarigen_sound_int_ack32_w(machine, 0, 0, 0xffff);
 	return (atarigen_sound_to_cpu << 24) | 0x00ffffff;
 }
 
@@ -763,7 +759,7 @@ READ32_HANDLER( atarigen_sound_upper32_r )
 
 WRITE8_HANDLER( atarigen_6502_sound_w )
 {
-	timer_call_after_resynch(space->machine, NULL, data, delayed_6502_sound_w);
+	timer_call_after_resynch(NULL, data, delayed_6502_sound_w);
 }
 
 
@@ -775,7 +771,7 @@ WRITE8_HANDLER( atarigen_6502_sound_w )
 READ8_HANDLER( atarigen_6502_sound_r )
 {
 	atarigen_cpu_to_sound_ready = 0;
-	cpu_set_input_line(sound_cpu, INPUT_LINE_NMI, CLEAR_LINE);
+	cpunum_set_input_line(machine, sound_cpu_num, INPUT_LINE_NMI, CLEAR_LINE);
 	return atarigen_cpu_to_sound;
 }
 
@@ -790,9 +786,9 @@ READ8_HANDLER( atarigen_6502_sound_r )
 static void update_6502_irq(running_machine *machine)
 {
 	if (timed_int || ym2151_int)
-		cpu_set_input_line(sound_cpu, M6502_IRQ_LINE, ASSERT_LINE);
+		cpunum_set_input_line(machine, sound_cpu_num, M6502_IRQ_LINE, ASSERT_LINE);
 	else
-		cpu_set_input_line(sound_cpu, M6502_IRQ_LINE, CLEAR_LINE);
+		cpunum_set_input_line(machine, sound_cpu_num, M6502_IRQ_LINE, CLEAR_LINE);
 }
 
 
@@ -803,22 +799,20 @@ static void update_6502_irq(running_machine *machine)
 
 static TIMER_CALLBACK( delayed_sound_reset )
 {
-	const address_space *space = cpu_get_address_space(sound_cpu, ADDRESS_SPACE_PROGRAM);
-
 	/* unhalt and reset the sound CPU */
 	if (param == 0)
 	{
-		cpu_set_input_line(sound_cpu, INPUT_LINE_HALT, CLEAR_LINE);
-		cpu_set_input_line(sound_cpu, INPUT_LINE_RESET, PULSE_LINE);
+		cpunum_set_input_line(machine, sound_cpu_num, INPUT_LINE_HALT, CLEAR_LINE);
+		cpunum_set_input_line(machine, sound_cpu_num, INPUT_LINE_RESET, PULSE_LINE);
 	}
 
 	/* reset the sound write state */
 	atarigen_sound_to_cpu_ready = 0;
-	atarigen_sound_int_ack_w(space, 0, 0, 0xffff);
+	atarigen_sound_int_ack_w(machine, 0, 0, 0xffff);
 
 	/* allocate a high frequency timer until a response is generated */
 	/* the main CPU is *very* sensistive to the timing of the response */
-	cpuexec_boost_interleave(machine, SOUND_TIMER_RATE, SOUND_TIMER_BOOST);
+	cpu_boost_interleave(SOUND_TIMER_RATE, SOUND_TIMER_BOOST);
 }
 
 
@@ -836,11 +830,11 @@ static TIMER_CALLBACK( delayed_sound_w )
 	/* set up the states and signal an NMI to the sound CPU */
 	atarigen_cpu_to_sound = param;
 	atarigen_cpu_to_sound_ready = 1;
-	cpu_set_input_line(sound_cpu, INPUT_LINE_NMI, ASSERT_LINE);
+	cpunum_set_input_line(machine, sound_cpu_num, INPUT_LINE_NMI, ASSERT_LINE);
 
 	/* allocate a high frequency timer until a response is generated */
 	/* the main CPU is *very* sensistive to the timing of the response */
-	cpuexec_boost_interleave(machine, SOUND_TIMER_RATE, SOUND_TIMER_BOOST);
+	cpu_boost_interleave(SOUND_TIMER_RATE, SOUND_TIMER_BOOST);
 }
 
 
@@ -858,7 +852,7 @@ static TIMER_CALLBACK( delayed_6502_sound_w )
 	/* set up the states and signal the sound interrupt to the main CPU */
 	atarigen_sound_to_cpu = param;
 	atarigen_sound_to_cpu_ready = 1;
-	atarigen_sound_int_gen(cputag_get_cpu(machine, "maincpu"));
+	atarigen_sound_int_gen(machine, 0);
 }
 
 
@@ -874,11 +868,17 @@ static TIMER_CALLBACK( delayed_6502_sound_w )
 
 void atarigen_set_vol(running_machine *machine, int volume, sound_type type)
 {
-	const device_config *device;
+	int sndindex = 0;
+	int ch;
 
-	for (device = sound_first(machine->config); device != NULL; device = sound_next(device))
-		if (sound_get_type(device) == type)
-			sound_set_output_gain(device, ALL_OUTPUTS, volume / 100.0);
+	for (ch = 0; ch < MAX_SOUND; ch++)
+		if (machine->config->sound[ch].type == type)
+		{
+			int output;
+			for (output = 0; output < 2; output++)
+				sndti_set_output_gain(type, sndindex, output, volume / 100.0);
+			sndindex++;
+		}
 }
 
 
@@ -946,7 +946,7 @@ static emu_timer *get_scanline_timer_for_screen(const device_config *screen)
 	if (scanline_timer_screens[i] == NULL)
 	{
 		scanline_timer_screens[i] = screen;
-		scanline_timers[i] = timer_alloc(screen->machine, scanline_timer_callback, (void *)screen);
+		scanline_timers[i] = timer_alloc(scanline_timer_callback, (void *)screen);
 	}
 
 	/* found it */
@@ -984,7 +984,7 @@ void atarigen_scanline_timer_reset(const device_config *screen, atarigen_scanlin
 
 static TIMER_CALLBACK( scanline_timer_callback )
 {
-	const device_config *screen = (const device_config *)ptr;
+	const device_config *screen = ptr;
 	int scanline = param;
 
 	/* callback */
@@ -1034,7 +1034,7 @@ static emu_timer *get_atarivc_eof_update_timer_for_screen(const device_config *s
 	if (atarivc_eof_update_timer_screens[i] == NULL)
 	{
 		atarivc_eof_update_timer_screens[i] = screen;
-		atarivc_eof_update_timers[i] = timer_alloc(screen->machine, atarivc_eof_update, (void *)screen);
+		atarivc_eof_update_timers[i] = timer_alloc(atarivc_eof_update, (void *)screen);
 	}
 
 	/* found it */
@@ -1049,7 +1049,7 @@ static emu_timer *get_atarivc_eof_update_timer_for_screen(const device_config *s
 
 static TIMER_CALLBACK( atarivc_eof_update )
 {
-	const device_config *screen = (const device_config *)ptr;
+	const device_config *screen = ptr;
 	emu_timer *timer = get_atarivc_eof_update_timer_for_screen(screen);
 	int i;
 
@@ -1074,7 +1074,7 @@ static TIMER_CALLBACK( atarivc_eof_update )
 
 	/* use this for debugging the video controller values */
 #if 0
-	if (input_code_pressed(machine, KEYCODE_8))
+	if (input_code_pressed(KEYCODE_8))
 	{
 		static FILE *out;
 		if (!out) out = fopen("scroll.log", "w");
@@ -1237,8 +1237,7 @@ static void atarivc_common_w(const device_config *screen, offs_t offset, UINT16 
 
 		/* scanline IRQ ack here */
 		case 0x1e:
-			/* hack: this should be a device */
-			atarigen_scanline_int_ack_w(cputag_get_address_space(screen->machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0, 0, 0xffff);
+			atarigen_scanline_int_ack_w(screen->machine, 0, 0, 0xffff);
 			break;
 
 		/* log anything else */
@@ -1468,8 +1467,6 @@ int atarigen_get_hblank(const device_config *screen)
 
 void atarigen_halt_until_hblank_0(const device_config *screen)
 {
-	const device_config *cpu = cputag_get_cpu(screen->machine, "maincpu");
-
 	/* halt the CPU until the next HBLANK */
 	int hpos = video_screen_get_hpos(screen);
 	int width = video_screen_get_width(screen);
@@ -1482,8 +1479,8 @@ void atarigen_halt_until_hblank_0(const device_config *screen)
 
 	/* halt and set a timer to wake up */
 	fraction = (double)(hblank - hpos) / (double)width;
-	timer_set(screen->machine, double_to_attotime(attotime_to_double(video_screen_get_scan_period(screen)) * fraction), (void *)cpu, 0, unhalt_cpu);
-	cpu_set_input_line(cpu, INPUT_LINE_HALT, ASSERT_LINE);
+	timer_set(double_to_attotime(attotime_to_double(video_screen_get_scan_period(screen)) * fraction), NULL, 0, unhalt_cpu);
+	cpunum_set_input_line(screen->machine, 0, INPUT_LINE_HALT, ASSERT_LINE);
 }
 
 
@@ -1502,7 +1499,7 @@ WRITE16_HANDLER( atarigen_666_paletteram_w )
 	g = ((newword >> 4) & 0x3e) | ((newword >> 15) & 1);
 	b = ((newword << 1) & 0x3e) | ((newword >> 15) & 1);
 
-	palette_set_color_rgb(space->machine, offset, pal6bit(r), pal6bit(g), pal6bit(b));
+	palette_set_color_rgb(machine, offset, pal6bit(r), pal6bit(g), pal6bit(b));
 }
 
 
@@ -1526,7 +1523,7 @@ WRITE16_HANDLER( atarigen_expanded_666_paletteram_w )
 		g = ((newword >> 4) & 0x3e) | ((newword >> 15) & 1);
 		b = ((newword << 1) & 0x3e) | ((newword >> 15) & 1);
 
-		palette_set_color_rgb(space->machine, palentry & 0x1ff, pal6bit(r), pal6bit(g), pal6bit(b));
+		palette_set_color_rgb(machine, palentry & 0x1ff, pal6bit(r), pal6bit(g), pal6bit(b));
 	}
 }
 
@@ -1549,7 +1546,7 @@ WRITE32_HANDLER( atarigen_666_paletteram32_w )
 		g = ((newword >> 4) & 0x3e) | ((newword >> 15) & 1);
 		b = ((newword << 1) & 0x3e) | ((newword >> 15) & 1);
 
-		palette_set_color_rgb(space->machine, offset * 2, pal6bit(r), pal6bit(g), pal6bit(b));
+		palette_set_color_rgb(machine, offset * 2, pal6bit(r), pal6bit(g), pal6bit(b));
 	}
 
 	if (ACCESSING_BITS_0_15)
@@ -1560,7 +1557,7 @@ WRITE32_HANDLER( atarigen_666_paletteram32_w )
 		g = ((newword >> 4) & 0x3e) | ((newword >> 15) & 1);
 		b = ((newword << 1) & 0x3e) | ((newword >> 15) & 1);
 
-		palette_set_color_rgb(space->machine, offset * 2 + 1, pal6bit(r), pal6bit(g), pal6bit(b));
+		palette_set_color_rgb(machine, offset * 2 + 1, pal6bit(r), pal6bit(g), pal6bit(b));
 	}
 }
 
@@ -1571,8 +1568,7 @@ WRITE32_HANDLER( atarigen_666_paletteram32_w )
 
 static TIMER_CALLBACK( unhalt_cpu )
 {
-	const device_config *cpu = (const device_config *)ptr;
-	cpu_set_input_line(cpu, INPUT_LINE_HALT, CLEAR_LINE);
+	cpunum_set_input_line(machine, param, INPUT_LINE_HALT, CLEAR_LINE);
 }
 
 
@@ -1587,8 +1583,8 @@ static TIMER_CALLBACK( unhalt_cpu )
 
 void atarigen_swap_mem(void *ptr1, void *ptr2, int bytes)
 {
-	UINT8 *p1 = (UINT8 *)ptr1;
-	UINT8 *p2 = (UINT8 *)ptr2;
+	UINT8 *p1 = ptr1;
+	UINT8 *p2 = ptr2;
 	while (bytes--)
 	{
 		int temp = *p1;
@@ -1607,48 +1603,35 @@ void atarigen_blend_gfx(running_machine *machine, int gfx0, int gfx1, int mask0,
 {
 	gfx_element *gx0 = machine->gfx[gfx0];
 	gfx_element *gx1 = machine->gfx[gfx1];
-	UINT8 *srcdata, *dest;
 	int c, x, y;
 
-	/* allocate memory for the assembled data */
-	srcdata = auto_alloc_array(machine, UINT8, gx0->total_elements * gx0->width * gx0->height);
-
 	/* loop over elements */
-	dest = srcdata;
 	for (c = 0; c < gx0->total_elements; c++)
 	{
-		const UINT8 *c0base = gfx_element_get_data(gx0, c);
-		const UINT8 *c1base = gfx_element_get_data(gx1, c);
+		UINT8 *c0base = gx0->gfxdata + gx0->char_modulo * c;
+		UINT8 *c1base = gx1->gfxdata + gx1->char_modulo * c;
+		UINT32 usage = 0;
 
 		/* loop over height */
 		for (y = 0; y < gx0->height; y++)
 		{
-			const UINT8 *c0 = c0base;
-			const UINT8 *c1 = c1base;
+			UINT8 *c0 = c0base, *c1 = c1base;
 
-			for (x = 0; x < gx0->width; x++)
-				*dest++ = (*c0++ & mask0) | (*c1++ & mask1);
+			for (x = 0; x < gx0->width; x++, c0++, c1++)
+			{
+				*c0 = (*c0 & mask0) | (*c1 & mask1);
+				usage |= 1 << *c0;
+			}
 			c0base += gx0->line_modulo;
 			c1base += gx1->line_modulo;
+			if (gx0->pen_usage)
+				gx0->pen_usage[c] = usage;
 		}
 	}
 
 	/* free the second graphics element */
-	gfx_element_free(gx1);
+	freegfx(gx1);
 	machine->gfx[gfx1] = NULL;
-
-	/* create a simple target layout */
-	gx0->layout.planes = 8;
-	for (x = 0; x < 8; x++)
-		gx0->layout.planeoffset[x] = x;
-	for (x = 0; x < gx0->width; x++)
-		gx0->layout.xoffset[x] = 8 * x;
-	for (y = 0; y < gx0->height; y++)
-		gx0->layout.yoffset[y] = 8 * y * gx0->width;
-	gx0->layout.charincrement = 8 * gx0->width * gx0->height;
-
-	/* make the assembled data our new source data */
-	gfx_element_set_source(gx0, srcdata);
 }
 
 
@@ -1658,45 +1641,46 @@ void atarigen_blend_gfx(running_machine *machine, int gfx0, int gfx1, int mask0,
 
 void atarigen_init_save_state(running_machine *machine)
 {
-	state_save_register_global(machine, atarigen_scanline_int_state);
-	state_save_register_global(machine, atarigen_sound_int_state);
-	state_save_register_global(machine, atarigen_video_int_state);
+	state_save_register_global(atarigen_scanline_int_state);
+	state_save_register_global(atarigen_sound_int_state);
+	state_save_register_global(atarigen_video_int_state);
 
-	state_save_register_global(machine, atarigen_cpu_to_sound_ready);
-	state_save_register_global(machine, atarigen_sound_to_cpu_ready);
+	state_save_register_global(atarigen_cpu_to_sound_ready);
+	state_save_register_global(atarigen_sound_to_cpu_ready);
 
-	state_save_register_global(machine, atarivc_state.latch1);				/* latch #1 value (-1 means disabled) */
-	state_save_register_global(machine, atarivc_state.latch2);				/* latch #2 value (-1 means disabled) */
-	state_save_register_global(machine, atarivc_state.rowscroll_enable);		/* true if row-scrolling is enabled */
-	state_save_register_global(machine, atarivc_state.palette_bank);			/* which palette bank is enabled */
-	state_save_register_global(machine, atarivc_state.pf0_xscroll);			/* playfield 1 xscroll */
-	state_save_register_global(machine, atarivc_state.pf0_xscroll_raw);		/* playfield 1 xscroll raw value */
-	state_save_register_global(machine, atarivc_state.pf0_yscroll);			/* playfield 1 yscroll */
-	state_save_register_global(machine, atarivc_state.pf1_xscroll);			/* playfield 2 xscroll */
-	state_save_register_global(machine, atarivc_state.pf1_xscroll_raw);		/* playfield 2 xscroll raw value */
-	state_save_register_global(machine, atarivc_state.pf1_yscroll);			/* playfield 2 yscroll */
-	state_save_register_global(machine, atarivc_state.mo_xscroll);			/* sprite xscroll */
-	state_save_register_global(machine, atarivc_state.mo_yscroll);			/* sprite xscroll */
+	state_save_register_global(atarivc_state.latch1);				/* latch #1 value (-1 means disabled) */
+	state_save_register_global(atarivc_state.latch2);				/* latch #2 value (-1 means disabled) */
+	state_save_register_global(atarivc_state.rowscroll_enable);		/* true if row-scrolling is enabled */
+	state_save_register_global(atarivc_state.palette_bank);			/* which palette bank is enabled */
+	state_save_register_global(atarivc_state.pf0_xscroll);			/* playfield 1 xscroll */
+	state_save_register_global(atarivc_state.pf0_xscroll_raw);		/* playfield 1 xscroll raw value */
+	state_save_register_global(atarivc_state.pf0_yscroll);			/* playfield 1 yscroll */
+	state_save_register_global(atarivc_state.pf1_xscroll);			/* playfield 2 xscroll */
+	state_save_register_global(atarivc_state.pf1_xscroll_raw);		/* playfield 2 xscroll raw value */
+	state_save_register_global(atarivc_state.pf1_yscroll);			/* playfield 2 yscroll */
+	state_save_register_global(atarivc_state.mo_xscroll);			/* sprite xscroll */
+	state_save_register_global(atarivc_state.mo_yscroll);			/* sprite xscroll */
 
-	state_save_register_global(machine, eeprom_unlocked);
+	state_save_register_global(eeprom_unlocked);
 
-	state_save_register_global(machine, atarigen_slapstic_num);
-	state_save_register_global(machine, atarigen_slapstic_bank);
-	state_save_register_global(machine, atarigen_slapstic_last_pc);
-	state_save_register_global(machine, atarigen_slapstic_last_address);
+	state_save_register_global(atarigen_slapstic_num);
+	state_save_register_global(atarigen_slapstic_bank);
+	state_save_register_global(atarigen_slapstic_last_pc);
+	state_save_register_global(atarigen_slapstic_last_address);
 
-	state_save_register_global(machine, atarigen_cpu_to_sound);
-	state_save_register_global(machine, atarigen_sound_to_cpu);
-	state_save_register_global(machine, timed_int);
-	state_save_register_global(machine, ym2151_int);
+	state_save_register_global(sound_cpu_num);
+	state_save_register_global(atarigen_cpu_to_sound);
+	state_save_register_global(atarigen_sound_to_cpu);
+	state_save_register_global(timed_int);
+	state_save_register_global(ym2151_int);
 
-	state_save_register_global(machine, scanlines_per_callback);
+	state_save_register_global(scanlines_per_callback);
 
-	state_save_register_global(machine, actual_vc_latch0);
-	state_save_register_global(machine, actual_vc_latch1);
+	state_save_register_global(actual_vc_latch0);
+	state_save_register_global(actual_vc_latch1);
 
-	state_save_register_global(machine, playfield_latch);
-	state_save_register_global(machine, playfield2_latch);
+	state_save_register_global(playfield_latch);
+	state_save_register_global(playfield2_latch);
 
 	/* need a postload to reset the state */
 	state_save_register_postload(machine, slapstic_postload, NULL);

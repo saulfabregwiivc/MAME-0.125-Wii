@@ -75,6 +75,7 @@ chirp 12-..: vokume   0   : silent
 */
 #include "sndintrf.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "vlm5030.h"
 
 /* interpolator per frame   */
@@ -86,11 +87,9 @@ chirp 12-..: vokume   0   : silent
 #define IP_SIZE_FAST    (120/FR_SIZE)
 #define IP_SIZE_FASTER  ( 80/FR_SIZE)
 
-typedef struct _vlm5030_state vlm5030_state;
-struct _vlm5030_state
+struct vlm5030_info
 {
-	const device_config *device;
-	const vlm5030_interface *intf;
+	const struct VLM5030interface *intf;
 
 	sound_stream * channel;
 
@@ -157,7 +156,7 @@ SPC SPB SPA
  0   0   1  fast      (01h)     : 20.2ms  (75%) : 30sample
  0   1   x  more fast (02h,03h) : 12.2ms  (50%) : 20sample
 */
-static const int vlm5030_speed_table[8] =
+static const int VLM5030_speed_table[8] =
 {
  IP_SIZE_NORMAL,
  IP_SIZE_FAST,
@@ -219,16 +218,7 @@ static const INT16 K5_table[] = {
        0,   -8127,  -16384,  -24511,   32638,   24511,   16254,    8127
 };
 
-INLINE vlm5030_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_VLM5030);
-	return (vlm5030_state *)device->token;
-}
-
-static int get_bits(vlm5030_state *chip, int sbit,int bits)
+static int get_bits(struct vlm5030_info *chip, int sbit,int bits)
 {
 	int offset = chip->address + (sbit>>3);
 	int data;
@@ -242,7 +232,7 @@ static int get_bits(vlm5030_state *chip, int sbit,int bits)
 }
 
 /* get next frame */
-static int parse_frame (vlm5030_state *chip)
+static int parse_frame (struct vlm5030_info *chip)
 {
 	unsigned char cmd;
 	int i;
@@ -297,20 +287,20 @@ static int parse_frame (vlm5030_state *chip)
 }
 
 /* decode and buffering data */
-static STREAM_UPDATE( vlm5030_update_callback )
+static void vlm5030_update_callback(void *param,stream_sample_t **inputs, stream_sample_t **_buffer, int length)
 {
-	vlm5030_state *chip = (vlm5030_state *)param;
+	struct vlm5030_info *chip = param;
 	int buf_count=0;
 	int interp_effect;
 	int i;
 	int u[11];
-	stream_sample_t *buffer = outputs[0];
+	stream_sample_t *buffer = _buffer[0];
 
 	/* running */
 	if( chip->phase == PH_RUN || chip->phase == PH_STOP )
 	{
 		/* playing speech */
-		while (samples > 0)
+		while (length > 0)
 		{
 			int current_val;
 
@@ -379,7 +369,7 @@ static STREAM_UPDATE( vlm5030_update_callback )
 			}
 			else if (chip->old_pitch <= 1)
 			{	/* generate unvoiced samples here */
-				current_val = (mame_rand(chip->device->machine)&1) ? chip->current_energy : -chip->current_energy;
+				current_val = (mame_rand(Machine)&1) ? chip->current_energy : -chip->current_energy;
 			}
 			else
 			{
@@ -411,7 +401,7 @@ static STREAM_UPDATE( vlm5030_update_callback )
 			if (chip->pitch_count >= chip->current_pitch )
 				chip->pitch_count = 0;
 			/* size */
-			samples--;
+			length--;
 		}
 /*      return;*/
 	}
@@ -420,7 +410,7 @@ phase_stop:
 	switch( chip->phase )
 	{
 	case PH_SETUP:
-		if( chip->sample_count <= samples)
+		if( chip->sample_count <= length)
 		{
 			chip->sample_count = 0;
 			/* logerror("VLM5030 BSY=H\n" ); */
@@ -429,11 +419,11 @@ phase_stop:
 		}
 		else
 		{
-			chip->sample_count -= samples;
+			chip->sample_count -= length;
 		}
 		break;
 	case PH_END:
-		if( chip->sample_count <= samples)
+		if( chip->sample_count <= length)
 		{
 			chip->sample_count = 0;
 			/* logerror("VLM5030 BSY=L\n" ); */
@@ -442,25 +432,25 @@ phase_stop:
 		}
 		else
 		{
-			chip->sample_count -= samples;
+			chip->sample_count -= length;
 		}
 	}
 	/* silent buffering */
-	while (samples > 0)
+	while (length > 0)
 	{
 		buffer[buf_count++] = 0x00;
-		samples--;
+		length--;
 	}
 }
 
 /* realtime update */
-static void vlm5030_update(vlm5030_state *chip)
+static void VLM5030_update(struct vlm5030_info *chip)
 {
 	stream_update(chip->channel);
 }
 
 /* setup parameteroption when RST=H */
-static void vlm5030_setup_parameter(vlm5030_state *chip, UINT8 param)
+static void VLM5030_setup_parameter(struct vlm5030_info *chip, UINT8 param)
 {
 	/* latch parameter value */
 	chip->parameter = param;
@@ -474,7 +464,7 @@ static void vlm5030_setup_parameter(vlm5030_state *chip, UINT8 param)
 		chip->interp_step = 1; /* 2400bps : 4 interporator */
 
 	/* bit 3,4,5 : speed (frame size) */
-	chip->frame_size = vlm5030_speed_table[(param>>3) &7];
+	chip->frame_size = VLM5030_speed_table[(param>>3) &7];
 
 	/* bit 6,7 : low / high pitch */
 	if(param&0x80)	/* bit7=1 , high pitch */
@@ -486,14 +476,14 @@ static void vlm5030_setup_parameter(vlm5030_state *chip, UINT8 param)
 }
 
 
-static STATE_POSTLOAD( vlm5030_restore_state )
+static STATE_POSTLOAD( VLM5030_restore_state )
 {
-	vlm5030_state *chip = (vlm5030_state *)param;
+	struct vlm5030_info *chip = param;
 	int i;
 
 	int interp_effect = FR_SIZE - (chip->interp_count%FR_SIZE);
 	/* restore parameter data */
-	vlm5030_setup_parameter(chip, chip->parameter);
+	VLM5030_setup_parameter(chip, chip->parameter);
 
 	/* restore current energy,pitch & filter */
 	chip->current_energy = chip->old_energy + (chip->target_energy - chip->old_energy) * interp_effect / FR_SIZE;
@@ -504,7 +494,7 @@ static STATE_POSTLOAD( vlm5030_restore_state )
 }
 
 
-static void vlm5030_reset(vlm5030_state *chip)
+static void VLM5030_reset(struct vlm5030_info *chip)
 {
 	chip->phase = PH_RESET;
 	chip->address = 0;
@@ -522,47 +512,41 @@ static void vlm5030_reset(vlm5030_state *chip)
 	chip->interp_count = chip->sample_count = chip->pitch_count = 0;
 	memset(chip->x, 0, sizeof(chip->x));
 	/* reset parameters */
-	vlm5030_setup_parameter(chip, 0x00);
+	VLM5030_setup_parameter(chip, 0x00);
 }
-
-static DEVICE_RESET( vlm5030 )
-{
-	vlm5030_reset(get_safe_token(device));
-}
-
 
 /* set speech rom address */
-void vlm5030_set_rom(const device_config *device, void *speech_rom)
+void VLM5030_set_rom(void *speech_rom)
 {
-	vlm5030_state *chip = get_safe_token(device);
+	struct vlm5030_info *chip = sndti_token(SOUND_VLM5030, 0);
 	chip->rom = (UINT8 *)speech_rom;
 }
 
 /* get BSY pin level */
-int vlm5030_bsy(const device_config *device)
+int VLM5030_BSY(void)
 {
-	vlm5030_state *chip = get_safe_token(device);
-	vlm5030_update(chip);
+	struct vlm5030_info *chip = sndti_token(SOUND_VLM5030, 0);
+	VLM5030_update(chip);
 	return chip->pin_BSY;
 }
 
 /* latch contoll data */
-WRITE8_DEVICE_HANDLER( vlm5030_data_w )
+WRITE8_HANDLER( VLM5030_data_w )
 {
-	vlm5030_state *chip = get_safe_token(device);
+	struct vlm5030_info *chip = sndti_token(SOUND_VLM5030, 0);
 	chip->latch_data = (UINT8)data;
 }
 
 /* set RST pin level : reset / set table address A8-A15 */
-void vlm5030_rst (const device_config *device, int pin )
+void VLM5030_RST (int pin )
 {
-	vlm5030_state *chip = get_safe_token(device);
+	struct vlm5030_info *chip = sndti_token(SOUND_VLM5030, 0);
 	if( chip->pin_RST )
 	{
 		if( !pin )
 		{	/* H -> L : latch parameters */
 			chip->pin_RST = 0;
-			vlm5030_setup_parameter(chip, chip->latch_data);
+			VLM5030_setup_parameter(chip, chip->latch_data);
 		}
 	}
 	else
@@ -572,25 +556,25 @@ void vlm5030_rst (const device_config *device, int pin )
 			chip->pin_RST = 1;
 			if( chip->pin_BSY )
 			{
-				vlm5030_reset(chip);
+				VLM5030_reset(chip);
 			}
 		}
 	}
 }
 
 /* set VCU pin level : ?? unknown */
-void vlm5030_vcu(const device_config *device, int pin)
+void VLM5030_VCU(int pin)
 {
-	vlm5030_state *chip = get_safe_token(device);
+	struct vlm5030_info *chip = sndti_token(SOUND_VLM5030, 0);
 	/* direct mode / indirect mode */
 	chip->pin_VCU = pin;
 	return;
 }
 
 /* set ST pin level  : set table address A0-A7 / start speech */
-void vlm5030_st(const device_config *device, int pin )
+void VLM5030_ST(int pin )
 {
-	vlm5030_state *chip = get_safe_token(device);
+	struct vlm5030_info *chip = sndti_token(SOUND_VLM5030, 0);
 	int table;
 
 	if( chip->pin_ST != pin )
@@ -624,7 +608,7 @@ if( chip->interp_step != 1)
 	popmessage("No %d %dBPS parameter",table/2,chip->interp_step*2400);
 #endif
 				}
-				vlm5030_update(chip);
+				VLM5030_update(chip);
 				/* logerror("VLM5030 %02X start adr=%04X\n",table/2,chip->address ); */
 				/* reset process status */
 				chip->sample_count = chip->frame_size;
@@ -647,55 +631,58 @@ if( chip->interp_step != 1)
 
 /* start VLM5030 with sound rom              */
 /* speech_rom == 0 -> use sampling data mode */
-static DEVICE_START( vlm5030 )
+static void *vlm5030_start(int sndindex, int clock, const void *config)
 {
-	const vlm5030_interface defintrf = { 0 };
 	int emulation_rate;
-	vlm5030_state *chip = get_safe_token(device);
+	struct vlm5030_info *chip;
 
-	chip->device = device;
-	chip->intf = (device->static_config != NULL) ? (const vlm5030_interface *)device->static_config : &defintrf;
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
 
-	emulation_rate = device->clock / 440;
+	chip->intf = config;
+
+	emulation_rate = clock / 440;
 
 	/* reset input pins */
 	chip->pin_RST = chip->pin_ST = chip->pin_VCU= 0;
 	chip->latch_data = 0;
 
-	vlm5030_reset(chip);
+	VLM5030_reset(chip);
 	chip->phase = PH_IDLE;
 
-	chip->rom = device->region;
+	chip->rom = memory_region(chip->intf->memory_region);
 	/* memory size */
 	if( chip->intf->memory_size == 0)
-		chip->address_mask = device->regionbytes-1;
+		chip->address_mask = memory_region_length(chip->intf->memory_region)-1;
 	else
 		chip->address_mask = chip->intf->memory_size-1;
 
-	chip->channel = stream_create(device, 0, 1, emulation_rate,chip,vlm5030_update_callback);
+	chip->channel = stream_create(0, 1, emulation_rate,chip,vlm5030_update_callback);
 
-	/* don't restore "UINT8 *chip->rom" when use vlm5030_set_rom() */
+	/* don't restore "UINT8 *chip->rom" when use VLM5030_set_rom() */
 
-	state_save_register_device_item(device,0,chip->address);
-	state_save_register_device_item(device,0,chip->pin_BSY);
-	state_save_register_device_item(device,0,chip->pin_ST);
-	state_save_register_device_item(device,0,chip->pin_VCU);
-	state_save_register_device_item(device,0,chip->pin_RST);
-	state_save_register_device_item(device,0,chip->latch_data);
-	state_save_register_device_item(device,0,chip->vcu_addr_h);
-	state_save_register_device_item(device,0,chip->parameter);
-	state_save_register_device_item(device,0,chip->phase);
-	state_save_register_device_item(device,0,chip->interp_count);
-	state_save_register_device_item(device,0,chip->sample_count);
-	state_save_register_device_item(device,0,chip->pitch_count);
-	state_save_register_device_item(device,0,chip->old_energy);
-	state_save_register_device_item(device,0,chip->old_pitch);
-	state_save_register_device_item_array(device,0,chip->old_k);
-	state_save_register_device_item(device,0,chip->target_energy);
-	state_save_register_device_item(device,0,chip->target_pitch);
-	state_save_register_device_item_array(device,0,chip->target_k);
-	state_save_register_device_item_array(device,0,chip->x);
-	state_save_register_postload(device->machine, vlm5030_restore_state, chip);
+	state_save_register_item(VLM_NAME,sndindex,chip->address);
+	state_save_register_item(VLM_NAME,sndindex,chip->pin_BSY);
+	state_save_register_item(VLM_NAME,sndindex,chip->pin_ST);
+	state_save_register_item(VLM_NAME,sndindex,chip->pin_VCU);
+	state_save_register_item(VLM_NAME,sndindex,chip->pin_RST);
+	state_save_register_item(VLM_NAME,sndindex,chip->latch_data);
+	state_save_register_item(VLM_NAME,sndindex,chip->vcu_addr_h);
+	state_save_register_item(VLM_NAME,sndindex,chip->parameter);
+	state_save_register_item(VLM_NAME,sndindex,chip->phase);
+	state_save_register_item(VLM_NAME,sndindex,chip->interp_count);
+	state_save_register_item(VLM_NAME,sndindex,chip->sample_count);
+	state_save_register_item(VLM_NAME,sndindex,chip->pitch_count);
+	state_save_register_item(VLM_NAME,sndindex,chip->old_energy);
+	state_save_register_item(VLM_NAME,sndindex,chip->old_pitch);
+	state_save_register_item_array(VLM_NAME,sndindex,chip->old_k);
+	state_save_register_item(VLM_NAME,sndindex,chip->target_energy);
+	state_save_register_item(VLM_NAME,sndindex,chip->target_pitch);
+	state_save_register_item_array(VLM_NAME,sndindex,chip->target_k);
+	state_save_register_item_array(VLM_NAME,sndindex,chip->x);
+	state_save_register_postload(Machine, VLM5030_restore_state, chip);
+
+	return chip;
 }
 
 
@@ -703,24 +690,33 @@ static DEVICE_START( vlm5030 )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( vlm5030 )
+static void vlm5030_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void vlm5030_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(vlm5030_state); 			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( vlm5030 );		break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( vlm5030 );		break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = vlm5030_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = vlm5030_start;			break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "VLM5030");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "VLM speech");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "VLM5030";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "VLM speech";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

@@ -1,9 +1,9 @@
+#include "sound/custom.h"
+
 /*----------- defined in audio/attckufo.c -----------*/
 
 void attckufo_soundport_w (int offset, int data);
-
-DEVICE_GET_INFO( attckufo_sound );
-#define SOUND_ATTCKUFO DEVICE_GET_INFO_NAME(attckufo_sound)
+void *attckufo_custom_start(int clock, const struct CustomSound_interface *config);
 
 
 /*----------- defined in video/attckufo.c -----------*/

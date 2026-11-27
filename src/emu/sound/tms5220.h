@@ -1,53 +1,34 @@
-#pragma once
+#ifndef tms5220_h
+#define tms5220_h
 
-#ifndef __TMS5220_H__
-#define __TMS5220_H__
+void *tms5220_create(int index);
+void tms5220_destroy(void *chip);
 
-#include "devcb.h"
+void tms5220_reset_chip(void *chip);
+void tms5220_set_irq(void *chip, void (*func)(int));
 
-/* clock rate = 80 * output sample rate,     */
-/* usually 640000 for 8000 Hz sample rate or */
-/* usually 800000 for 10000 Hz sample rate.  */
+void tms5220_data_write(void *chip, int data);
+int tms5220_status_read(void *chip);
+int tms5220_ready_read(void *chip);
+int tms5220_cycles_to_ready(void *chip);
+int tms5220_int_read(void *chip);
 
-typedef struct _tms5220_interface tms5220_interface;
-struct _tms5220_interface
+void tms5220_process(void *chip, INT16 *buffer, unsigned int size);
+
+/* three variables added by R Nabet */
+void tms5220_set_read(void *chip, int (*func)(int));
+void tms5220_set_load_address(void *chip, void (*func)(int));
+void tms5220_set_read_and_branch(void *chip, void (*func)(void));
+
+
+
+typedef enum
 {
-	devcb_write_line irq_func;		/* IRQ callback function */
+	variant_tms5220,	/* TMS5220_IS_TMS5220, TMS5220_IS_TMS5220C,  TMS5220_IS_TSP5220C */
+	variant_tmc0285		/* TMS5220_IS_TMS5200, TMS5220_IS_CD2501 */
+} tms5220_variant;
 
-	int (*read)(const device_config *device, int count);			/* speech ROM read callback */
-	void (*load_address)(const device_config *device, int data);	/* speech ROM load address callback */
-	void (*read_and_branch)(const device_config *device);		/* speech ROM read and branch callback */
-};
+void tms5220_set_variant(void *chip, tms5220_variant new_variant);
 
-/* Control lines - once written to will switch interface into
- * "true" timing behaviour.
- */
+#endif
 
-/* all lines with suffix q are active low! */
-
-WRITE_LINE_DEVICE_HANDLER( tms5220_rsq_w );
-WRITE_LINE_DEVICE_HANDLER( tms5220_wsq_w );
-
-WRITE8_DEVICE_HANDLER( tms5220_data_w );
-READ8_DEVICE_HANDLER( tms5220_status_r );
-
-READ_LINE_DEVICE_HANDLER( tms5220_readyq_r );
-READ_LINE_DEVICE_HANDLER( tms5220_intq_r );
-
-
-double tms5220_time_to_ready(const device_config *device);
-
-void tms5220_set_frequency(const device_config *device, int frequency);
-
-DEVICE_GET_INFO( tms5220c );
-DEVICE_GET_INFO( tms5220 );
-DEVICE_GET_INFO( tmc0285 );
-DEVICE_GET_INFO( tms5200 );
-
-#define SOUND_TMS5220C DEVICE_GET_INFO_NAME( tms5220c )
-#define SOUND_TMS5220 DEVICE_GET_INFO_NAME( tms5220 )
-#define SOUND_TMC0285 DEVICE_GET_INFO_NAME( tmc0285 )
-#define SOUND_TMS5200 DEVICE_GET_INFO_NAME( tms5200 )
-
-
-#endif /* __TMS5220_H__ */

@@ -8,7 +8,6 @@
 
 #include "driver.h"
 #include "video/konamiic.h"
-#include "includes/ajax.h"
 
 
 UINT8 ajax_priority;
@@ -76,10 +75,9 @@ VIDEO_START( ajax )
 	layer_colorbase[2] = 32;
 	sprite_colorbase = 16;
 	zoom_colorbase = 6;	/* == 48 since it's 7-bit graphics */
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tile_callback);
-	K051960_vh_start(machine,"gfx2",NORMAL_PLANE_ORDER,sprite_callback);
-	K051316_vh_start_0(machine,"gfx3",7,FALSE,0,zoom_callback);
-    state_save_register_global(machine, ajax_priority);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,NORMAL_PLANE_ORDER,sprite_callback);
+	K051316_vh_start_0(machine,REGION_GFX3,7,FALSE,0,zoom_callback);
 }
 
 
@@ -94,9 +92,9 @@ VIDEO_UPDATE( ajax )
 {
 	K052109_tilemap_update();
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
-	bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+	fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[2],0,1);
 	if (ajax_priority)
 	{
@@ -112,6 +110,6 @@ VIDEO_UPDATE( ajax )
 	}
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[0],0,8);
 
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,-1,-1);
+	K051960_sprites_draw(bitmap,cliprect,-1,-1);
 	return 0;
 }

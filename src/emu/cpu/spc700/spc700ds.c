@@ -19,6 +19,10 @@ author (Karl Stenerud) at karl@higashiyama-unet.ocn.ne.jp.
 #include "spc700ds.h"
 
 
+#ifndef INLINE
+#define INLINE static
+#endif
+
 
 typedef struct
 {
@@ -340,7 +344,7 @@ INLINE unsigned int read_16_immediate(void)
 	return result | (*rombase++ << 8);
 }
 
-CPU_DISASSEMBLE( spc700 )
+offs_t spc700_dasm(char *buff, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	const opcode_struct* opcode;
 	UINT32 flags = 0;
@@ -352,8 +356,8 @@ CPU_DISASSEMBLE( spc700 )
 	rombase = oprom;
 	opcode = g_opcodes + read_8_immediate();
 
-	sprintf(buffer, "%s ", g_opnames[opcode->name]);
-	ptr = buffer + strlen(buffer);
+	sprintf(buff, "%s ", g_opnames[opcode->name]);
+	ptr = buff + strlen(buff);
 
 	if (opcode->name == CALL)
 		flags = DASMFLAG_STEP_OVER;

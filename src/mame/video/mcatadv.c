@@ -12,7 +12,11 @@ ToDo: Fix Sprites & Rowscroll/Select for Cocktail
 
 #include "driver.h"
 #include "profiler.h"
-#include "includes/mcatadv.h"
+
+/* Defined in driver */
+extern UINT16 *mcatadv_videoram1, *mcatadv_videoram2;
+extern UINT16 *mcatadv_scroll, *mcatadv_scroll2;
+extern UINT16 *mcatadv_vidregs;
 
 static tilemap *mcatadv_tilemap1,  *mcatadv_tilemap2;
 static UINT16 *spriteram_old, *vidregs_old;
@@ -56,7 +60,7 @@ WRITE16_HANDLER( mcatadv_videoram2_w )
 }
 
 
-static void draw_sprites( running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
+static void draw_sprites( bitmap_t *bitmap, const rectangle *cliprect )
 {
 	UINT16 *source = spriteram_old;
 	UINT16 *finish = source + (spriteram_size/2)/2;
@@ -65,7 +69,6 @@ static void draw_sprites( running_machine *machine, bitmap_t *bitmap, const rect
 
 	UINT16 *destline;
 	UINT8 *priline;
-	UINT8 *sprdata = memory_region ( machine, "gfx1" );
 
 	int xstart, xend, xinc;
 	int ystart, yend, yinc;
@@ -93,6 +96,8 @@ static void draw_sprites( running_machine *machine, bitmap_t *bitmap, const rect
 		int height = ((source[3]&0xf000)>>12)*16;
 		int width = ((source[2]&0xf000)>>12)*16;
 		int offset = tileno * 256;
+
+		UINT8 *sprdata = memory_region ( REGION_GFX1 );
 
 		int drawxpos, drawypos;
 		int xcnt,ycnt;
@@ -124,21 +129,21 @@ static void draw_sprites( running_machine *machine, bitmap_t *bitmap, const rect
 
 				if ((drawypos >= cliprect->min_y) && (drawypos <= cliprect->max_y)) {
 					destline = BITMAP_ADDR16(bitmap, drawypos, 0);
-					priline = BITMAP_ADDR8(machine->priority_bitmap, drawypos, 0);
+					priline = BITMAP_ADDR8(priority_bitmap, drawypos, 0);
 
 					for (xcnt = xstart; xcnt != xend; xcnt += xinc) {
 						drawxpos = x+xcnt-global_x;
 
-						if((priline[drawxpos] < pri)) {
-							if (offset >= 0x500000*2) offset = 0;
-							pix = sprdata[offset/2];
+						if (offset >= 0x500000*2) offset = 0;
+						pix = sprdata[offset/2];
 
-							if (offset & 1)  pix = pix >> 4;
-							pix &= 0x0f;
+						if (offset & 1)  pix = pix >> 4;
+						pix &= 0x0f;
 
-							if ((drawxpos >= cliprect->min_x) && (drawxpos <= cliprect->max_x) && pix)
-								destline[drawxpos] = (pix + (pen << 4));
-						}
+						if ((drawxpos >= cliprect->min_x) && (drawxpos <= cliprect->max_x) && pix)
+							if((priline[drawxpos] < pri))
+								destline[drawxpos] = (pix + (pen<<4));
+
 						offset++;
 					}
 				}
@@ -201,8 +206,8 @@ VIDEO_UPDATE( mcatadv )
 {
 	int i;
 
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
+	fillbitmap(priority_bitmap, 0, cliprect);
 
 	if(mcatadv_scroll[2] != palette_bank1) {
 		palette_bank1 = mcatadv_scroll[2];
@@ -225,35 +230,37 @@ VIDEO_UPDATE( mcatadv )
 	for (i=0; i<=3; i++)
 	{
 	#ifdef MAME_DEBUG
-			if (!input_code_pressed(screen->machine, KEYCODE_Q))
+			if (!input_code_pressed(KEYCODE_Q))
 	#endif
 			mcatadv_draw_tilemap_part(mcatadv_scroll,  mcatadv_videoram1, i, mcatadv_tilemap1, bitmap, cliprect);
 
 	#ifdef MAME_DEBUG
-			if (!input_code_pressed(screen->machine, KEYCODE_W))
+			if (!input_code_pressed(KEYCODE_W))
 	#endif
 				mcatadv_draw_tilemap_part(mcatadv_scroll2, mcatadv_videoram2, i, mcatadv_tilemap2, bitmap, cliprect);
 	}
 
-	profiler_mark_start(PROFILER_USER1);
+	profiler_mark(PROFILER_USER1);
 #ifdef MAME_DEBUG
-	if (!input_code_pressed(screen->machine, KEYCODE_E))
+	if (!input_code_pressed(KEYCODE_E))
 #endif
-		draw_sprites (screen->machine, bitmap, cliprect);
-	profiler_mark_end();
+		draw_sprites (bitmap, cliprect);
+	profiler_mark(PROFILER_END);
 	return 0;
 }
 
 VIDEO_START( mcatadv )
 {
-	mcatadv_tilemap1 = tilemap_create(machine, get_mcatadv_tile_info1,tilemap_scan_rows, 16, 16,32,32);
+	mcatadv_tilemap1 = tilemap_create(get_mcatadv_tile_info1,tilemap_scan_rows, 16, 16,32,32);
 	tilemap_set_transparent_pen(mcatadv_tilemap1,0);
 
-	mcatadv_tilemap2 = tilemap_create(machine, get_mcatadv_tile_info2,tilemap_scan_rows, 16, 16,32,32);
+	mcatadv_tilemap2 = tilemap_create(get_mcatadv_tile_info2,tilemap_scan_rows, 16, 16,32,32);
 	tilemap_set_transparent_pen(mcatadv_tilemap2,0);
 
-	spriteram_old = auto_alloc_array_clear(machine, UINT16, spriteram_size/2);
-	vidregs_old = auto_alloc_array(machine, UINT16, (0xf+1)/2);
+	spriteram_old = auto_malloc(spriteram_size);
+	vidregs_old = auto_malloc(0xf);
+
+	memset(spriteram_old,0,spriteram_size);
 
 	palette_bank1 = 0;
 	palette_bank2 = 0;

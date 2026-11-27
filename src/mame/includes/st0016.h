@@ -18,12 +18,6 @@
 #define ST0016_CHAR_BANK_MASK (ST0016_MAX_CHAR_BANK-1)
 #define ST0016_PAL_BANK_MASK  (ST0016_MAX_PAL_BANK-1)
 
-/*----------- defined in drivers/speglsht.c -----------*/
-
-extern UINT32 *speglsht_framebuffer;
-extern UINT32  speglsht_videoreg;
-
-
 /*----------- defined in drivers/st0016.c -----------*/
 
 extern UINT32 st0016_rom_bank;
@@ -32,7 +26,7 @@ WRITE8_HANDLER	(st0016_rom_bank_w);
 
 /*----------- defined in video/st0016.c -----------*/
 
-extern UINT8 *st0016_charram;
+extern UINT8 *st0016_charram,*st0016_spriteram,*st0016_paletteram;
 
 extern UINT8 *macs_ram1,*macs_ram2;
 
@@ -57,3 +51,5 @@ VIDEO_UPDATE(st0016);
 extern UINT32 st0016_game;
 
 void st0016_save_init(running_machine *machine);
+
+

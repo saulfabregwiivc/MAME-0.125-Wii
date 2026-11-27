@@ -27,24 +27,22 @@ TODO:
 
 **********************************************************************/
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/arm/arm.h"
-
-#define NUM_PENS	(0x100)
 
 static UINT32 *ertictac_mainram;
 static UINT32 *ertictac_videoram;
 static UINT32 IRQSTA, IRQMSKA, IRQMSKB, FIQMSK, T1low, T1high;
 static UINT32 vidFIFO[256];
-static pen_t pens[NUM_PENS];
 
 static WRITE32_HANDLER(video_fifo_w)
 {
-	vidFIFO[data >> 24] = data & 0xffffff;
+	vidFIFO[data>>24]=data&0xffffff;
 }
 
 static READ32_HANDLER(IOCR_r)
 {
-	return (input_port_read(space->machine, "dummy") & 0x80) | 0x34;
+	return (input_port_read_indexed(machine, 5)&0x80)|0x34;
 }
 
 static WRITE32_HANDLER(IOCR_w)
@@ -55,18 +53,18 @@ static WRITE32_HANDLER(IOCR_w)
 
 static READ32_HANDLER(IRQSTA_r)
 {
-	return (IRQSTA & (~2)) | 0x80;
+	return (IRQSTA&(~2))|0x80;
 }
 
 static READ32_HANDLER(IRQRQA_r)
 {
-	return (IRQSTA & IRQMSKA) | 0x80;
+	return (IRQSTA&IRQMSKA)|0x80;
 }
 
 static WRITE32_HANDLER(IRQRQA_w)
 {
 	if(ACCESSING_BITS_0_7)
-		IRQSTA &= ~data;
+		IRQSTA&=~data;
 }
 
 static READ32_HANDLER(IRQMSKA_r)
@@ -77,12 +75,12 @@ static READ32_HANDLER(IRQMSKA_r)
 static WRITE32_HANDLER(IRQMSKA_w)
 {
 	if(ACCESSING_BITS_0_7)
-		IRQMSKA = (data & (~2)) | 0x80;
+		IRQMSKA=(data&(~2))|0x80;
 }
 
 static READ32_HANDLER(IRQRQB_r)
 {
-	return mame_rand(space->machine) & IRQMSKB; /* hack  0x20 - controls,  0x02 - ?sound? */
+	return mame_rand(Machine)&IRQMSKB; /* hack  0x20 - controls,  0x02 - ?sound? */
 }
 
 static READ32_HANDLER(IRQMSKB_r)
@@ -93,7 +91,7 @@ static READ32_HANDLER(IRQMSKB_r)
 static WRITE32_HANDLER(IRQMSKB_w)
 {
 	if(ACCESSING_BITS_0_7)
-		IRQMSKB = data;
+		IRQMSKB=data;
 }
 
 static READ32_HANDLER(FIQMSK_r)
@@ -104,7 +102,7 @@ static READ32_HANDLER(FIQMSK_r)
 static WRITE32_HANDLER(FIQMSK_w)
 {
 	if(ACCESSING_BITS_0_7)
-		FIQMSK = (data & (~0x2c)) | 0x80;
+		FIQMSK=(data&(~0x2c))|0x80;
 }
 
 static READ32_HANDLER(T1low_r)
@@ -115,7 +113,7 @@ static READ32_HANDLER(T1low_r)
 static WRITE32_HANDLER(T1low_w)
 {
 	if(ACCESSING_BITS_0_7)
-		T1low = data;
+		T1low=data;
 }
 
 static READ32_HANDLER(T1high_r)
@@ -126,29 +124,29 @@ static READ32_HANDLER(T1high_r)
 static WRITE32_HANDLER(T1high_w)
 {
 	if(ACCESSING_BITS_0_7)
-		T1high = data;
+		T1high=data;
 }
 
-static void startTimer(running_machine *machine);
+static void startTimer(void);
 
 static TIMER_CALLBACK( ertictacTimer )
 {
-	IRQSTA |= 0x40;
-	if(IRQMSKA & 0x40)
+	IRQSTA|=0x40;
+	if(IRQMSKA&0x40)
 	{
-		cputag_set_input_line(machine, "maincpu", ARM_IRQ_LINE, HOLD_LINE);
+		cpunum_set_input_line(machine, 0, ARM_IRQ_LINE, HOLD_LINE);
 	}
-	startTimer(machine);
+	startTimer();
 }
 
-static void startTimer(running_machine *machine)
+static void startTimer(void)
 {
-	timer_set(machine, ATTOTIME_IN_USEC(((T1low & 0xff) | ((T1high & 0xff) << 8)) >> 4), NULL, 0, ertictacTimer);
+	timer_set(ATTOTIME_IN_USEC( ((T1low&0xff)|((T1high&0xff)<<8))>>4), NULL, 0, ertictacTimer);
 }
 
 static WRITE32_HANDLER(T1GO_w)
 {
-	startTimer(space->machine);
+	startTimer();
 }
 
 static ADDRESS_MAP_START( ertictac_map, ADDRESS_SPACE_PROGRAM, 32 )
@@ -167,42 +165,42 @@ static ADDRESS_MAP_START( ertictac_map, ADDRESS_SPACE_PROGRAM, 32 )
 	AM_RANGE(0x03200058, 0x0320005b) AM_WRITE( T1GO_w )
 
 	AM_RANGE(0x03340000, 0x03340003) AM_NOP
-	AM_RANGE(0x03340010, 0x03340013) AM_READ_PORT("SYSTEM")
-	AM_RANGE(0x03340014, 0x03340017) AM_READ_PORT("P2")
-	AM_RANGE(0x03340018, 0x0334001b) AM_READ_PORT("P1")
+	AM_RANGE(0x03340010, 0x03340013) AM_READ(input_port_0_dword_r)
+	AM_RANGE(0x03340014, 0x03340017) AM_READ(input_port_2_dword_r)
+	AM_RANGE(0x03340018, 0x0334001b) AM_READ(input_port_1_dword_r)
 
-	AM_RANGE(0x033c0004, 0x033c0007) AM_READ_PORT("DSW1")
-	AM_RANGE(0x033c0008, 0x033c000b) AM_READ_PORT("DSW2")
-	AM_RANGE(0x033c0010, 0x033c0013) AM_READ_PORT("SYSTEM")
-	AM_RANGE(0x033c0014, 0x033c0017) AM_READ_PORT("P2")
-	AM_RANGE(0x033c0018, 0x033c001b) AM_READ_PORT("P1")
+	AM_RANGE(0x033c0004, 0x033c0007) AM_READ(input_port_3_dword_r)
+	AM_RANGE(0x033c0008, 0x033c000b) AM_READ(input_port_4_dword_r)
+	AM_RANGE(0x033c0010, 0x033c0013) AM_READ(input_port_0_dword_r)
+	AM_RANGE(0x033c0014, 0x033c0017) AM_READ(input_port_2_dword_r)
+	AM_RANGE(0x033c0018, 0x033c001b) AM_READ(input_port_1_dword_r)
 
 	AM_RANGE(0x03400000, 0x03400003) AM_WRITE(video_fifo_w)
-	AM_RANGE(0x03800000, 0x03ffffff) AM_ROM AM_REGION("user1", 0)
+	AM_RANGE(0x03800000, 0x03ffffff) AM_ROM AM_REGION(REGION_USER1, 0)
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( ertictac )
-	PORT_START("SYSTEM")
+	PORT_START_TAG("IN 0")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_START2 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_START1 )
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_IMPULSE(1)
 	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(1)
 
-	PORT_START("P1")
+	PORT_START_TAG("IN 1")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(1)
-	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(1)
-	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(1)
-	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
-	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT	) PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT	) PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN	) PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_JOYSTICK_UP	) PORT_8WAY PORT_PLAYER(1)
 
-	PORT_START("P2")
+	PORT_START_TAG("IN 2")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2)
-	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(2)
-	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(2)
-	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
-	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT	) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT	) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN	) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_JOYSTICK_UP	) PORT_8WAY PORT_PLAYER(2)
 
-	PORT_START("DSW1")
+	PORT_START_TAG("DSW 1")
 	PORT_DIPNAME( 0x01, 0x00, DEF_STR( Language ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( French ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( English ) )
@@ -212,7 +210,7 @@ static INPUT_PORTS_START( ertictac )
 	PORT_DIPNAME( 0x04, 0x04, "Test Mode" )
 	PORT_DIPSETTING(    0x04, DEF_STR( No ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
-	PORT_DIPNAME( 0x08, 0x00, "Music" )
+	PORT_DIPNAME( 0x08, 0x08, "Music" )
 	PORT_DIPSETTING(    0x00, DEF_STR( No ) )
 	PORT_DIPSETTING(    0x08, DEF_STR( Yes ) )
 	PORT_DIPNAME( 0x30, 0x30, "Game Timing" )
@@ -223,10 +221,10 @@ static INPUT_PORTS_START( ertictac )
 	PORT_DIPNAME( 0xc0, 0xc0, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(    0xc0, DEF_STR( Normal ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( Easy ) )
-	PORT_DIPSETTING(    0x40, DEF_STR( Difficult ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( Very_Difficult ) )
+	PORT_DIPSETTING(    0x40, "Difficult" )
+	PORT_DIPSETTING(    0x00, "Very Difficult" )
 
-	PORT_START("DSW2")
+	PORT_START_TAG("DSW 2")
 	PORT_DIPNAME( 0x05, 0x00, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(    0x05, DEF_STR( 4C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 3C_1C ) )
@@ -247,32 +245,32 @@ static INPUT_PORTS_START( ertictac )
 	PORT_DIPSETTING(    0x20, DEF_STR( No ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
 
-	PORT_START("dummy")
+	PORT_START_TAG("dummy")
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( poizone )
-	PORT_START("SYSTEM")
+	PORT_START_TAG("IN 0")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_START2 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_START1 )
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_IMPULSE(1)
 	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(1)
 
-	PORT_START("P1")
+	PORT_START_TAG("IN 1")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(1)
-	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(1)
-	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(1)
-	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
-	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT	) PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT	) PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN	) PORT_8WAY PORT_PLAYER(1)
+	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_JOYSTICK_UP	) PORT_8WAY PORT_PLAYER(1)
 
-	PORT_START("P2")
+	PORT_START_TAG("IN 2")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2)
-	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(2)
-	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(2)
-	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
-	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT	) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT	) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN	) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_JOYSTICK_UP	) PORT_8WAY PORT_PLAYER(2)
 
-	PORT_START("DSW1")
+	PORT_START_TAG("DSW 1")
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Language ) ) // 01
 	PORT_DIPSETTING(    0x01, DEF_STR( English ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( French ) )
@@ -296,7 +294,7 @@ static INPUT_PORTS_START( poizone )
 	PORT_DIPSETTING(	0x40, DEF_STR( 1C_3C ) )
 	PORT_DIPSETTING(	0xC0, DEF_STR( 1C_4C ) )
 
-	PORT_START("DSW2") /* DSW 2 doesn't work, may not be hooked up properly */
+//  PORT_START_TAG("DSW 2") /* DSW 2 doesn't work, may not be hooked up properly */
 //  PORT_DIPNAME( 0x01, 0x01, "2-1" )
 //  PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
 //  PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -323,7 +321,7 @@ static INPUT_PORTS_START( poizone )
 //  PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
 
-	PORT_START("dummy")
+	PORT_START_TAG("dummy")
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
 INPUT_PORTS_END
 
@@ -337,12 +335,14 @@ static INTERRUPT_GEN( ertictac_interrupt )
 	IRQSTA|=0x08;
 	if(IRQMSKA&0x08)
 	{
-		cpu_set_input_line(device, ARM_IRQ_LINE, HOLD_LINE);
+		cpunum_set_input_line(machine, 0, ARM_IRQ_LINE, HOLD_LINE);
 	}
 }
 
 
-static VIDEO_START( ertictac )
+#define NUM_PENS	(0x100)
+
+static void get_pens(pen_t *pens)
 {
 	int color;
 
@@ -361,6 +361,9 @@ static VIDEO_START( ertictac )
 static VIDEO_UPDATE( ertictac )
 {
 	int y, x;
+	pen_t pens[NUM_PENS];
+
+	get_pens(pens);
 
 	for (y = cliprect->min_y; y <= cliprect->max_y; y++)
 		for (x = 0; x < 0x140; x += 4)
@@ -379,26 +382,25 @@ static VIDEO_UPDATE( ertictac )
 
 static MACHINE_DRIVER_START( ertictac )
 
-	MDRV_CPU_ADD("maincpu", ARM, 16000000) /* guess */
-	MDRV_CPU_PROGRAM_MAP(ertictac_map)
-	MDRV_CPU_VBLANK_INT("screen", ertictac_interrupt)
+	MDRV_CPU_ADD(ARM, 16000000) /* guess */
+	MDRV_CPU_PROGRAM_MAP(ertictac_map,0)
+	MDRV_CPU_VBLANK_INT("main", ertictac_interrupt)
 
 	MDRV_MACHINE_RESET(ertictac)
 
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_SIZE(320, 256)
 	MDRV_SCREEN_VISIBLE_AREA(0, 319, 0, 255)
 
-	MDRV_VIDEO_START(ertictac)
 	MDRV_VIDEO_UPDATE(ertictac)
 MACHINE_DRIVER_END
 
 ROM_START( ertictac )
-	ROM_REGION(0x800000, "user1", 0 )
+	ROM_REGION(0x800000, REGION_USER1, 0 )
 	ROM_LOAD32_BYTE( "01", 0x00000, 0x10000, CRC(8dce677c) SHA1(9f12b1febe796038caa1ecad1d17864dc546cfd8) )
 	ROM_LOAD32_BYTE( "02", 0x00001, 0x10000, CRC(7c5c916c) SHA1(d4ed5fc3a7b27253551e7d9176ed9e6513092e60) )
 	ROM_LOAD32_BYTE( "03", 0x00002, 0x10000, CRC(edca5ac6) SHA1(f6c4b8030f3c1c93922c5f7232f2159e0471b93a) )
@@ -418,7 +420,7 @@ ROM_START( ertictac )
 ROM_END
 
 ROM_START( poizone )
-	ROM_REGION(0x800000, "user1", 0 )
+	ROM_REGION(0x800000, REGION_USER1, 0 )
 	ROM_LOAD32_BYTE( "p_son01.bin", 0x00000, 0x10000, CRC(28793c9f) SHA1(2d9f7d667203e745b47cd2cc97501ae961ae1a66) )
 	ROM_LOAD32_BYTE( "p_son02.bin", 0x00001, 0x10000, CRC(2d4b6f4b) SHA1(8df2680d6e5dc41787b3a72e594f01f5e732d0ec) )
 	ROM_LOAD32_BYTE( "p_son03.bin", 0x00002, 0x10000, CRC(0834d46e) SHA1(bf1cc9b47759ef39ed8fd8f334ed8f2902be3bf8) )
@@ -438,6 +440,18 @@ ROM_START( poizone )
 	ROM_LOAD32_BYTE( "p_son24.bin", 0x140003, 0x10000, CRC(a09d7f55) SHA1(e0d562c655c16034b40db93de801b98b7948beb2) )
 ROM_END
 
-GAME( 1990, ertictac, 0, ertictac, ertictac, 0, ROT0, "Sisteme", "Erotictac/Tactic" ,GAME_NO_SOUND)
-GAME( 1991, poizone,  0, ertictac, poizone, 0,  ROT0, "Eterna" ,"Poizone" ,GAME_NO_SOUND|GAME_NOT_WORKING)
+static DRIVER_INIT( ertictac )
+{
+	((UINT32 *)memory_region(REGION_USER1))[0x55]=0;// patched TSTS r11,r15,lsl #32  @ $3800154
+}
+
+
+static DRIVER_INIT( poizone )
+{
+	((UINT32 *)memory_region(REGION_USER1))[0x21C/4]=0;// patched TSTS r11,r15,lsl #32  @ $380021C
+}
+
+
+GAME( 1990, ertictac, 0, ertictac, ertictac, ertictac, ROT0, "Sisteme", "Erotictac/Tactic" ,GAME_NO_SOUND)
+GAME( 1991, poizone,  0, ertictac, poizone, poizone,  ROT0, "Eterna" ,"Poizone" ,GAME_NO_SOUND|GAME_NOT_WORKING)
 

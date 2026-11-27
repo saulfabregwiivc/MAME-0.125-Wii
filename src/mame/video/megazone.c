@@ -109,7 +109,7 @@ WRITE8_HANDLER( megazone_flipscreen_w )
 
 VIDEO_START( megazone )
 {
-	tmpbitmap = auto_bitmap_alloc(machine,256,256,video_screen_get_format(machine->primary_screen));
+	tmpbitmap = auto_bitmap_alloc(256,256,video_screen_get_format(machine->primary_screen));
 }
 
 
@@ -135,11 +135,12 @@ VIDEO_UPDATE( megazone )
 			flipy = !flipy;
 		}
 
-		drawgfx_opaque(tmpbitmap,0,screen->machine->gfx[1],
+		drawgfx(tmpbitmap,screen->machine->gfx[1],
 				((int)videoram[offs]) + ((colorram[offs] & (1<<7) ? 256 : 0) ),
 				(colorram[offs] & 0x0f) + 0x10,
 				flipx,flipy,
-				8*sx,8*sy);
+				8*sx,8*sy,
+				0,TRANSPARENCY_NONE,0);
 	}
 
 	/* copy the temporary bitmap to the screen */
@@ -181,11 +182,12 @@ VIDEO_UPDATE( megazone )
 			else
 				sx = sx + 32;
 
-			drawgfx_transmask(bitmap,cliprect,screen->machine->gfx[0],
+			drawgfx(bitmap,screen->machine->gfx[0],
 					spriteram[offs + 2],
 					color,
 					flipx,flipy,
 					sx,sy,
+					cliprect,TRANSPARENCY_PENS,
 					colortable_get_transpen_mask(screen->machine->colortable, screen->machine->gfx[0], color, 0));
 		}
 	}
@@ -214,11 +216,12 @@ VIDEO_UPDATE( megazone )
 
 
 
-			drawgfx_opaque(bitmap,cliprect,screen->machine->gfx[1],
+			drawgfx(bitmap,screen->machine->gfx[1],
 					((int)megazone_videoram2[offs]) + ((megazone_colorram2[offs] & (1<<7) ? 256 : 0) ),
 					(megazone_colorram2[offs] & 0x0f) + 0x10,
 					flipx,flipy,
-					8*sx,8*sy);
+					8*sx,8*sy,
+					cliprect,TRANSPARENCY_NONE,0);
 			offs++;
 		}
 	}

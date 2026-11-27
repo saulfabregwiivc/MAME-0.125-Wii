@@ -8,6 +8,7 @@
 #include <math.h>
 #include "driver.h"
 #include "streams.h"
+#include "sound/custom.h"
 #include "includes/attckufo.h"
 
 /*
@@ -54,11 +55,11 @@
 #define NOISE_FREQUENCY ((14318181/14)/NOISE_VALUE)
 #define NOISE_FREQUENCY_MAX ((14318181/14)/32/1)
 
-static int tone1pos = 0, tone2pos = 0, tone3pos = 0;
-static int tonesize, tone1samples, tone2samples, tone3samples;
-static int noisesize,		  /* number of samples */
-	noisepos,         /* pos of tone */
-	noisesamples;	  /* count of samples to give out per tone */
+static int tone1pos = 0, tone2pos = 0, tone3pos = 0,
+	tonesize, tone1samples = 1, tone2samples = 1, tone3samples = 1,
+	noisesize,		  /* number of samples */
+	noisepos = 0,         /* pos of tone */
+	noisesamples = 1;	  /* count of samples to give out per tone */
 
 static sound_stream *channel;
 static INT16 *tone;
@@ -131,12 +132,12 @@ void attckufo_soundport_w (int offset, int data)
 /************************************/
 /* Sound handler update             */
 /************************************/
-static STREAM_UPDATE( attckufo_update )
+static void attckufo_update (void *param,stream_sample_t **inputs, stream_sample_t **_buffer,int length)
 {
 	int i, v;
-	stream_sample_t *buffer = outputs[0];
+	stream_sample_t *buffer = _buffer[0];
 
-	for (i = 0; i < samples; i++)
+	for (i = 0; i < length; i++)
 	{
 		v = 0;
 		if (TONE1_ON /*||(tone1pos!=0) */ )
@@ -207,19 +208,17 @@ static STREAM_UPDATE( attckufo_update )
 /************************************/
 
 
-static DEVICE_START( attckufo_sound )
+void *attckufo_custom_start(int clock, const struct CustomSound_interface *config)
 {
 	int i;
 
-	channel = stream_create(device, 0, 1, OUTPUT_RATE, 0, attckufo_update);
+	channel = stream_create(0, 1, OUTPUT_RATE, 0, attckufo_update);
 
 
 	/* buffer for fastest played sample for 5 second
      * so we have enough data for min 5 second */
 	noisesize = NOISE_FREQUENCY_MAX * NOISE_BUFFER_SIZE_SEC;
-	noisepos = 0;
-	noisesamples = 1;
-	noise = auto_alloc_array(device->machine, INT8, noisesize);
+	noise = (INT8*) auto_malloc (noisesize * sizeof (noise[0]));
 	{
 		int noiseshift = 0x7ffff8;
 		char data;
@@ -251,29 +250,13 @@ static DEVICE_START( attckufo_sound )
 		}
 	}
 	tonesize = OUTPUT_RATE / TONE_FREQUENCY_MIN;
-	tone1pos = tone2pos = tone3pos = 0;
-	tone1samples = tone2samples = tone3samples = 1;
 
-	tone = auto_alloc_array(device->machine, INT16, tonesize);
+	tone = (INT16*) auto_malloc (tonesize * sizeof (tone[0]));
 
 	for (i = 0; i < tonesize; i++)
 	{
 		tone[i] = (INT16)(sin (2 * M_PI * i / tonesize) * 127 + 0.5);
 	}
+	return (void *) ~0;
 }
-
-
-DEVICE_GET_INFO( attckufo_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(attckufo_sound);break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Attack Ufo Custom");			break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
 

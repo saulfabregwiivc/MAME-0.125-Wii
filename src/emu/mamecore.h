@@ -60,11 +60,15 @@ typedef UINT32 FPTR;
 /* These are forward struct declarations that are used to break
    circular dependencies in the code */
 typedef struct _running_machine running_machine;
+typedef struct _mame_display mame_display;
 typedef struct _game_driver game_driver;
 typedef struct _machine_config machine_config;
+typedef struct _rom_load_data rom_load_data;
+typedef struct _osd_create_params osd_create_params;
 typedef struct _gfx_element gfx_element;
+typedef struct _input_port_entry input_port_entry;
+typedef struct _input_port_default_entry input_port_default_entry;
 typedef struct _mame_file mame_file;
-typedef struct _device_config device_config;
 
 
 /* pen_t is used to represent pixel values in bitmaps */
@@ -139,22 +143,6 @@ typedef union
 #endif
 
 
-/* Endianness constants */
-enum
-{
-	ENDIANNESS_LITTLE = 0,
-	ENDIANNESS_BIG
-};
-
-
-/* Native endianness */
-#ifdef LSB_FIRST
-#define ENDIANNESS_NATIVE				ENDIANNESS_LITTLE
-#else
-#define ENDIANNESS_NATIVE				ENDIANNESS_BIG
-#endif
-
-
 /* orientation of bitmaps */
 #define	ORIENTATION_FLIP_X				0x0001	/* mirror everything in the X direction */
 #define	ORIENTATION_FLIP_Y				0x0002	/* mirror everything in the Y direction */
@@ -175,18 +163,6 @@ enum
     COMMON MACROS
 ***************************************************************************/
 
-/* Macro for declaring enumerator operators for easier porting */
-#ifdef __cplusplus
-#define DECLARE_ENUM_OPERATORS(type) \
-inline void operator++(type &value) { value = (type)((int)value + 1); } \
-inline void operator++(type &value, int) { value = (type)((int)value + 1); } \
-inline void operator--(type &value) { value = (type)((int)value - 1); } \
-inline void operator--(type &value, int) { value = (type)((int)value - 1); }
-#else
-#define DECLARE_ENUM_OPERATORS(type)
-#endif
-
-
 /* Standard MAME assertion macros */
 #undef assert
 #undef assert_always
@@ -195,7 +171,7 @@ inline void operator--(type &value, int) { value = (type)((int)value - 1); }
 #define assert(x)	do { if (!(x)) fatalerror("assert: %s:%d: %s", __FILE__, __LINE__, #x); } while (0)
 #define assert_always(x, msg) do { if (!(x)) fatalerror("Fatal error: %s\nCaused by assert: %s:%d: %s", msg, __FILE__, __LINE__, #x); } while (0)
 #else
-#define assert(x)	do { } while (0)
+#define assert(x)
 #define assert_always(x, msg) do { if (!(x)) fatalerror("Fatal error: %s (%s:%d)", msg, __FILE__, __LINE__); } while (0)
 #endif
 
@@ -215,15 +191,6 @@ inline void operator--(type &value, int) { value = (type)((int)value - 1); }
 #define RADIAN_TO_DEGREE(x)   ((180.0 / M_PI) * (x))
 #define DEGREE_TO_RADIAN(x)   ((M_PI / 180.0) * (x))
 
-
-/* endian-based value: first value is if 'endian' is little-endian, second is if 'endian' is big-endian */
-#define ENDIAN_VALUE_LE_BE(endian,leval,beval)	(((endian) == ENDIANNESS_LITTLE) ? (leval) : (beval))
-
-/* endian-based value: first value is if native endianness is little-endian, second is if native is big-endian */
-#define NATIVE_ENDIAN_VALUE_LE_BE(leval,beval)	((ENDIANNESS_NATIVE == ENDIANNESS_LITTLE) ? (leval) : (beval))
-
-/* endian-based value: first value is if 'endian' matches native, second is if 'endian' doesn't match native */
-#define ENDIAN_VALUE_NE_NNE(endian,leval,beval)	(((endian) == ENDIANNESS_NATIVE) ? (neval) : (nneval))
 
 
 /* Useful macros to deal with bit shuffling encryptions */
@@ -325,24 +292,13 @@ inline void operator--(type &value, int) { value = (type)((int)value - 1); }
 
 /* Used by assert(), so definition here instead of mame.h */
 DECL_NORETURN void CLIB_DECL fatalerror(const char *text, ...) ATTR_PRINTF(1,2) ATTR_NORETURN;
-DECL_NORETURN void CLIB_DECL fatalerror_exitcode(running_machine *machine, int exitcode, const char *text, ...) ATTR_PRINTF(3,4) ATTR_NORETURN;
+DECL_NORETURN void CLIB_DECL fatalerror_exitcode(int exitcode, const char *text, ...) ATTR_PRINTF(2,3) ATTR_NORETURN;
 
 
 
 /***************************************************************************
     INLINE FUNCTIONS
 ***************************************************************************/
-
-/* population count */
-INLINE int popcount(UINT32 val)
-{
-	int count;
-
-	for (count = 0; val != 0; count++)
-		val &= val - 1;
-	return count;
-}
-
 
 /* convert a series of 32 bits into a float */
 INLINE float u2f(UINT32 v)

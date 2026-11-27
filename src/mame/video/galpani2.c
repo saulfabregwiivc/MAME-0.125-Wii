@@ -8,6 +8,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "kaneko16.h"
 
 /*
@@ -25,21 +26,20 @@
 
 UINT16 *galpani2_bg8_0,         *galpani2_bg8_1;
 UINT16 *galpani2_palette_0,     *galpani2_palette_1;
-//UINT16 *galpani2_bg8_regs_0,    *galpani2_bg8_regs_1;
+UINT16 *galpani2_bg8_regs_0,    *galpani2_bg8_regs_1;
 UINT16 *galpani2_bg8_0_scrollx, *galpani2_bg8_1_scrollx;
 UINT16 *galpani2_bg8_0_scrolly, *galpani2_bg8_1_scrolly;
 
 static bitmap_t *galpani2_bg8_bitmap_0, *galpani2_bg8_bitmap_1;
 
-#ifdef UNUSED_DEFINITION
 #define galpani2_BG8_REGS_R( _n_ ) \
 READ16_HANDLER( galpani2_bg8_regs_##_n_##_r ) \
 { \
 	switch (offset * 2) \
 	{ \
-		case 0x16:	return mame_rand(space->machine) & 1; \
+		case 0x16:	return mame_rand(Machine) & 1; \
 		default: \
-			logerror("CPU #0 PC %06X : Warning, bg8 #%d screen reg %04X read\n",cpu_get_pc(space->cpu),_n_,offset*2); \
+			logerror("CPU #0 PC %06X : Warning, bg8 #%d screen reg %04X read\n",activecpu_get_pc(),_n_,offset*2); \
 	} \
 	return galpani2_bg8_regs_##_n_[offset]; \
 }
@@ -56,7 +56,6 @@ WRITE16_HANDLER( galpani2_bg8_regs_##_n_##_w ) \
 { \
 	COMBINE_DATA(&galpani2_bg8_regs_##_n_[offset]); \
 }
-#endif
 
 #define galpani2_BG8_W( _n_ ) \
 WRITE16_HANDLER( galpani2_bg8_##_n_##_w ) \
@@ -73,16 +72,14 @@ WRITE16_HANDLER( galpani2_bg8_##_n_##_w ) \
 WRITE16_HANDLER( galpani2_palette_##_n_##_w ) \
 { \
 	UINT16 newword = COMBINE_DATA(&galpani2_palette_##_n_[offset]); \
-	palette_set_color_rgb( space->machine, offset + 0x4000 + _n_ * 0x100, pal5bit(newword >> 5), pal5bit(newword >> 10), pal5bit(newword >> 0) ); \
+	palette_set_color_rgb( machine, offset + 0x4000 + _n_ * 0x100, pal5bit(newword >> 5), pal5bit(newword >> 10), pal5bit(newword >> 0) ); \
 }
 
-#ifdef UNUSED_FUNCTION
 galpani2_BG8_REGS_R( 0 )
 galpani2_BG8_REGS_R( 1 )
 
 galpani2_BG8_REGS_W( 0 )
 galpani2_BG8_REGS_W( 1 )
-#endif
 
 galpani2_BG8_W( 0 )
 galpani2_BG8_W( 1 )
@@ -135,9 +132,9 @@ PALETTE_INIT( galpani2 )
 
 VIDEO_START( galpani2 )
 {
-	galpani2_bg15_bitmap  = auto_bitmap_alloc(machine, 256*8, 256, BITMAP_FORMAT_INDEXED16);
-	galpani2_bg8_bitmap_0 = auto_bitmap_alloc(machine, 512, 256, BITMAP_FORMAT_INDEXED16);
-	galpani2_bg8_bitmap_1 = auto_bitmap_alloc(machine, 512, 256, BITMAP_FORMAT_INDEXED16);
+	galpani2_bg15_bitmap  = auto_bitmap_alloc(256*8, 256, BITMAP_FORMAT_INDEXED16);
+	galpani2_bg8_bitmap_0 = auto_bitmap_alloc(512, 256, BITMAP_FORMAT_INDEXED16);
+	galpani2_bg8_bitmap_1 = auto_bitmap_alloc(512, 256, BITMAP_FORMAT_INDEXED16);
 
 	VIDEO_START_CALL(kaneko16_sprites);
 }
@@ -155,18 +152,20 @@ VIDEO_UPDATE( galpani2 )
 {
 	int layers_ctrl = -1;
 
+	galpani2_mcu_run();
+
 #ifdef MAME_DEBUG
-if (input_code_pressed(screen->machine, KEYCODE_Z))
+if (input_code_pressed(KEYCODE_Z))
 {	int msk = 0;
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
-	if (input_code_pressed(screen->machine, KEYCODE_E))	msk |= 4;
-	if (input_code_pressed(screen->machine, KEYCODE_A))	msk |= 8;
+	if (input_code_pressed(KEYCODE_Q))	msk |= 1;
+	if (input_code_pressed(KEYCODE_W))	msk |= 2;
+	if (input_code_pressed(KEYCODE_E))	msk |= 4;
+	if (input_code_pressed(KEYCODE_A))	msk |= 8;
 	if (msk != 0) layers_ctrl &= msk;	}
 #endif
 
-	bitmap_fill(bitmap,cliprect,0);
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	if (layers_ctrl & 0x1)
 	{

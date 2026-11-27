@@ -4,36 +4,8 @@
 
     Core bitmap routines.
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
@@ -57,7 +29,6 @@ enum _bitmap_format
 	BITMAP_FORMAT_INDEXED8,			/* 8bpp indexed */
 	BITMAP_FORMAT_INDEXED16,		/* 16bpp indexed */
 	BITMAP_FORMAT_INDEXED32,		/* 32bpp indexed */
-	BITMAP_FORMAT_INDEXED64,		/* 64bpp indexed */
 	BITMAP_FORMAT_RGB15,			/* 15bpp 5-5-5 RGB */
 	BITMAP_FORMAT_RGB32,			/* 32bpp 8-8-8 RGB */
 	BITMAP_FORMAT_ARGB32,			/* 32bpp 8-8-8-8 ARGB */
@@ -90,7 +61,6 @@ struct _bitmap_t
 	bitmap_format	format;			/* format of the bitmap */
 	int				bpp;			/* bits per pixel */
 	palette_t *		palette;		/* optional palette */
-	rectangle		cliprect;		/* a clipping rectangle covering the full bitmap */
 };
 
 
@@ -106,7 +76,6 @@ struct _bitmap_t
 #define BITMAP_ADDR8(bitmap, y, x)	BITMAP_ADDR(bitmap, UINT8, y, x)
 #define BITMAP_ADDR16(bitmap, y, x)	BITMAP_ADDR(bitmap, UINT16, y, x)
 #define BITMAP_ADDR32(bitmap, y, x)	BITMAP_ADDR(bitmap, UINT32, y, x)
-#define BITMAP_ADDR64(bitmap, y, x)	BITMAP_ADDR(bitmap, UINT64, y, x)
 
 
 

@@ -25,6 +25,7 @@ sprite color 0x7f will erase the tilemap and force it to be transparent.
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 
 
 UINT8 *pacland_videoram,*pacland_videoram2,*pacland_spriteram;
@@ -125,9 +126,9 @@ PALETTE_INIT( pacland )
 	switch_palette(machine);
 
 	/* precalculate transparency masks for sprites */
-	transmask[0] = auto_alloc_array(machine, UINT32, 64);
-	transmask[1] = auto_alloc_array(machine, UINT32, 64);
-	transmask[2] = auto_alloc_array(machine, UINT32, 64);
+	transmask[0] = auto_malloc(64 * sizeof(transmask[0][0]));
+	transmask[1] = auto_malloc(64 * sizeof(transmask[0][0]));
+	transmask[2] = auto_malloc(64 * sizeof(transmask[0][0]));
 	for (i = 0; i < 64; i++)
 	{
 		int palentry;
@@ -203,10 +204,10 @@ VIDEO_START( pacland )
 	int color;
 
 	fg_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
-	bitmap_fill(fg_bitmap, NULL, 0xffff);
+	fillbitmap(fg_bitmap, 0xffff, NULL);
 
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows,8,8,64,32);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,8,8,64,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_rows,8,8,64,32);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_rows,8,8,64,32);
 
 	tilemap_set_scroll_rows(fg_tilemap, 32);
 
@@ -224,9 +225,9 @@ VIDEO_START( pacland )
 	spriteram_2 = spriteram + 0x800;
 	spriteram_3 = spriteram_2 + 0x800;
 
-	state_save_register_global(machine, palette_bank);
-	state_save_register_global(machine, scroll0);
-	state_save_register_global(machine, scroll1);
+	state_save_register_global(palette_bank);
+	state_save_register_global(scroll0);
+	state_save_register_global(scroll1);
 }
 
 
@@ -262,17 +263,17 @@ WRITE8_HANDLER( pacland_scroll1_w )
 WRITE8_HANDLER( pacland_bankswitch_w )
 {
 	int bankaddress;
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	bankaddress = 0x10000 + ((data & 0x07) << 13);
-	memory_set_bankptr(space->machine, 1,&RAM[bankaddress]);
+	memory_set_bankptr(1,&RAM[bankaddress]);
 
 //  pbc = data & 0x20;
 
 	if (palette_bank != ((data & 0x18) >> 3))
 	{
 		palette_bank = (data & 0x18) >> 3;
-		switch_palette(space->machine);
+		switch_palette(Machine);
 	}
 }
 
@@ -309,7 +310,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		sprite &= ~sizex;
 		sprite &= ~(sizey << 1);
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			flipx ^= 1;
 			flipy ^= 1;
@@ -323,25 +324,26 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			for (x = 0;x <= sizex;x++)
 			{
 				if (whichmask != 0)
-					drawgfx_transmask(bitmap,cliprect,machine->gfx[2],
-						sprite + gfx_offs[y ^ (sizey * flipy)][x ^ (sizex * flipx)],
-						color,
-						flipx,flipy,
-						sx + 16*x,sy + 16*y,transmask[whichmask][color]);
-				else
-					pdrawgfx_transmask(bitmap,cliprect,machine->gfx[2],
+					drawgfx(bitmap,machine->gfx[2],
 						sprite + gfx_offs[y ^ (sizey * flipy)][x ^ (sizex * flipx)],
 						color,
 						flipx,flipy,
 						sx + 16*x,sy + 16*y,
-						machine->priority_bitmap,0,transmask[whichmask][color]);
+						cliprect,TRANSPARENCY_PENS,transmask[whichmask][color]);
+				else
+					pdrawgfx(bitmap,machine->gfx[2],
+						sprite + gfx_offs[y ^ (sizey * flipy)][x ^ (sizex * flipx)],
+						color,
+						flipx,flipy,
+						sx + 16*x,sy + 16*y,
+						cliprect,TRANSPARENCY_PENS,transmask[whichmask][color],0);
 			}
 		}
 	}
 }
 
 
-static void draw_fg(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int priority )
+static void draw_fg(bitmap_t *bitmap, const rectangle *cliprect, int priority )
 {
 	int y, x;
 
@@ -353,7 +355,7 @@ static void draw_fg(running_machine *machine, bitmap_t *bitmap, const rectangle 
 	/* now copy the fg_bitmap to the destination wherever the sprite pixel allows */
 	for (y = cliprect->min_y; y <= cliprect->max_y; y++)
 	{
-		const UINT8 *pri = BITMAP_ADDR8(machine->priority_bitmap, y, 0);
+		const UINT8 *pri = BITMAP_ADDR8(priority_bitmap, y, 0);
 		UINT16 *src = BITMAP_ADDR16(fg_bitmap, y, 0);
 		UINT16 *dst = BITMAP_ADDR16(bitmap, y, 0);
 
@@ -378,26 +380,26 @@ VIDEO_UPDATE( pacland )
 	int row;
 
 	for (row = 5; row < 29; row++)
-		tilemap_set_scrollx(fg_tilemap, row, flip_screen_get(screen->machine) ? scroll0-7 : scroll0);
-	tilemap_set_scrollx(bg_tilemap, 0, flip_screen_get(screen->machine) ? scroll1-4 : scroll1-3);
+		tilemap_set_scrollx(fg_tilemap, row, flip_screen_get() ? scroll0-7 : scroll0);
+	tilemap_set_scrollx(bg_tilemap, 0, flip_screen_get() ? scroll1-4 : scroll1-3);
 
 	/* draw high priority sprite pixels, setting priority bitmap to non-zero
        wherever there is a high-priority pixel; note that we draw to the bitmap
        which is safe because the bg_tilemap draw will overwrite everything */
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0x00);
+	fillbitmap(priority_bitmap, 0x00, cliprect);
 	draw_sprites(screen->machine, bitmap, cliprect, 0);
 
 	/* draw background */
 	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
 
 	/* draw low priority fg tiles */
-	draw_fg(screen->machine, bitmap, cliprect, 0);
+	draw_fg(bitmap, cliprect, 0);
 
 	/* draw sprites with regular transparency */
 	draw_sprites(screen->machine, bitmap, cliprect, 1);
 
 	/* draw high priority fg tiles */
-	draw_fg(screen->machine, bitmap, cliprect, 1);
+	draw_fg(bitmap, cliprect, 1);
 
 	/* draw sprite pixels with colortable values >= 0xf0, which have priority over everything */
 	draw_sprites(screen->machine, bitmap, cliprect, 2);

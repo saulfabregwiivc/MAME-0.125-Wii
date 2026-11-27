@@ -9,9 +9,9 @@ UINT8 *homerun_videoram;
 
 #define half_screen 116
 
-WRITE8_DEVICE_HANDLER(homerun_banking_w)
+WRITE8_HANDLER(homerun_banking_w)
 {
-	if(video_screen_get_vpos(device->machine->primary_screen)>half_screen)
+	if(video_screen_get_vpos(machine->primary_screen)>half_screen)
 		homerun_gc_down=data&3;
 	else
 		homerun_gc_up=data&3;
@@ -20,9 +20,9 @@ WRITE8_DEVICE_HANDLER(homerun_banking_w)
 
 	data>>=5;
 	if(!data)
-		memory_set_bankptr(device->machine, 1, memory_region(device->machine, "maincpu") );
+		memory_set_bankptr(1, memory_region(REGION_CPU1) );
 	else
-		memory_set_bankptr(device->machine, 1, memory_region(device->machine, "maincpu") + 0x10000 + (((data-1)&0x7)*0x4000 ));
+		memory_set_bankptr(1, memory_region(REGION_CPU1) + 0x10000 + (((data-1)&0x7)*0x4000 ));
 }
 
 WRITE8_HANDLER( homerun_videoram_w )
@@ -47,7 +47,7 @@ WRITE8_HANDLER(homerun_color_w)
 	bit1 = (data >> 6) & 0x01;
 	bit2 = (data >> 7) & 0x01;
 	b = 0x21 * bit0 + 0x47 * bit1 + 0x97 * bit2;
-	palette_set_color(space->machine,offset,MAKE_RGB(r,g,b));
+	palette_set_color(machine,offset,MAKE_RGB(r,g,b));
 }
 
 static TILE_GET_INFO( get_homerun_tile_info )
@@ -62,7 +62,7 @@ static TILE_GET_INFO( get_homerun_tile_info )
 
 VIDEO_START(homerun)
 {
-	homerun_tilemap = tilemap_create(machine, get_homerun_tile_info,tilemap_scan_rows, 8, 8,64,64);
+	homerun_tilemap = tilemap_create(get_homerun_tile_info,tilemap_scan_rows, 8, 8,64,64);
 }
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
@@ -77,11 +77,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		color = (spriteram[offs+2] & 0x7)+8 ;
 		flipx=(spriteram[offs+2] & 0x40) ;
 		flipy=(spriteram[offs+2] & 0x80) ;
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 

@@ -5,6 +5,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "audio/williams.h"
 #include "cpu/m6800/m6800.h"
 #include "cpu/m6809/m6809.h"
@@ -31,49 +32,38 @@ static UINT8 vram_bank;
 static UINT16 joust2_current_sound_data;
 
 /* older-Williams routines */
-static void williams_main_irq(const device_config *device, int state);
-static void williams_main_firq(const device_config *device, int state);
-static void williams_snd_irq(const device_config *device, int state);
-static WRITE8_DEVICE_HANDLER( williams_snd_cmd_w );
-static WRITE8_DEVICE_HANDLER( playball_snd_cmd_w );
+static void williams_main_irq(int state);
+static void williams_main_firq(int state);
+static void williams_snd_irq(int state);
+static WRITE8_HANDLER( williams_snd_cmd_w );
+static WRITE8_HANDLER( playball_snd_cmd_w );
 
 /* input port mapping */
 static UINT8 port_select;
-static WRITE8_DEVICE_HANDLER( williams_port_select_w );
-static READ8_DEVICE_HANDLER( williams_input_port_49way_0_5_r );
-static READ8_DEVICE_HANDLER( williams_49way_port_0_r );
+static WRITE8_HANDLER( williams_port_select_w );
+static READ8_HANDLER( williams_input_port_0_3_r );
+static READ8_HANDLER( williams_input_port_49way_0_5_r );
+static READ8_HANDLER( williams_input_port_1_4_r );
+static READ8_HANDLER( williams_49way_port_0_r );
 
 /* newer-Williams routines */
-static WRITE8_DEVICE_HANDLER( williams2_snd_cmd_w );
-static void mysticm_main_irq(const device_config *device, int state);
-static void tshoot_main_irq(const device_config *device, int state);
+static WRITE8_HANDLER( williams2_snd_cmd_w );
+static void mysticm_main_irq(int state);
+static void tshoot_main_irq(int state);
 
 /* Lotto Fun-specific code */
-static READ8_DEVICE_HANDLER( lottofun_input_port_0_r );
-static WRITE8_DEVICE_HANDLER( lottofun_coin_lock_w );
+static READ8_HANDLER( lottofun_input_port_0_r );
 
 /* Turkey Shoot-specific code */
-static READ8_DEVICE_HANDLER( tshoot_input_port_0_3_r );
-static WRITE8_DEVICE_HANDLER( tshoot_lamp_w );
-static WRITE8_DEVICE_HANDLER( tshoot_maxvol_w );
+static READ8_HANDLER( tshoot_input_port_0_3_r );
+static WRITE8_HANDLER( tshoot_lamp_w );
+static WRITE8_HANDLER( tshoot_maxvol_w );
 
 /* Joust 2-specific code */
-static WRITE8_DEVICE_HANDLER( joust2_snd_cmd_w );
-static WRITE8_DEVICE_HANDLER( joust2_pia_3_cb1_w );
+static WRITE8_HANDLER( joust2_snd_cmd_w );
+static WRITE8_HANDLER( joust2_pia_3_cb1_w );
 
 
-
-/*************************************
- *
- *  Trampoline functions
- *
- *************************************/
-
-static READ8_DEVICE_HANDLER( input_port_0_device_r ) { return input_port_read_direct(input_port_by_index(device->machine->portconfig, 0)); }
-static READ8_DEVICE_HANDLER( input_port_1_device_r ) { return input_port_read_direct(input_port_by_index(device->machine->portconfig, 1)); }
-static READ8_DEVICE_HANDLER( input_port_2_device_r ) { return input_port_read_direct(input_port_by_index(device->machine->portconfig, 2)); }
-static READ8_DEVICE_HANDLER( input_port_3_device_r ) { return input_port_read_direct(input_port_by_index(device->machine->portconfig, 3)); }
-static READ8_DEVICE_HANDLER( input_port_4_device_r ) { return input_port_read_direct(input_port_by_index(device->machine->portconfig, 4)); }
 
 /*************************************
  *
@@ -84,51 +74,57 @@ static READ8_DEVICE_HANDLER( input_port_4_device_r ) { return input_port_read_di
 /* Generic PIA 0, maps to input ports 0 and 1 */
 const pia6821_interface williams_pia_0_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_0_device_r), DEVCB_HANDLER(input_port_1_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_NULL, DEVCB_NULL
+	/*inputs : A/B,CA/B1,CA/B2 */ input_port_0_r, input_port_1_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, 0, 0, 0,
+	/*irqs   : A/B             */ 0, 0
 };
 
 /* Generic muxing PIA 0, maps to input ports 0/3 and 1; port select is CB2 */
-/* Generic dual muxing PIA 0, maps to input ports 0/3 and 1/4; port select is CB2 */
-/* muxing done in williams_mux_r */
 const pia6821_interface williams_muxed_pia_0_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_0_device_r), DEVCB_HANDLER(input_port_1_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_HANDLER(williams_port_select_w),
-	/*irqs   : A/B             */ DEVCB_NULL, DEVCB_NULL
+	/*inputs : A/B,CA/B1,CA/B2 */ williams_input_port_0_3_r, input_port_1_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, 0, 0, williams_port_select_w,
+	/*irqs   : A/B             */ 0, 0
+};
+
+/* Generic dual muxing PIA 0, maps to input ports 0/3 and 1/4; port select is CB2 */
+const pia6821_interface williams_dual_muxed_pia_0_intf =
+{
+	/*inputs : A/B,CA/B1,CA/B2 */ williams_input_port_0_3_r, williams_input_port_1_4_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, 0, 0, williams_port_select_w,
+	/*irqs   : A/B             */ 0, 0
 };
 
 /* Generic 49-way joystick PIA 0 for Sinistar/Blaster */
 const pia6821_interface williams_49way_pia_0_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(williams_49way_port_0_r), DEVCB_HANDLER(input_port_1_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_NULL, DEVCB_NULL
+	/*inputs : A/B,CA/B1,CA/B2 */ williams_49way_port_0_r, input_port_1_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, 0, 0, 0,
+	/*irqs   : A/B             */ 0, 0
 };
 
 /* Muxing 49-way joystick PIA 0 for Blaster kit */
 const pia6821_interface williams_49way_muxed_pia_0_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(williams_input_port_49way_0_5_r), DEVCB_HANDLER(input_port_1_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_HANDLER(williams_port_select_w),
-	/*irqs   : A/B             */ DEVCB_NULL, DEVCB_NULL
+	/*inputs : A/B,CA/B1,CA/B2 */ williams_input_port_49way_0_5_r, input_port_1_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, 0, 0, williams_port_select_w,
+	/*irqs   : A/B             */ 0, 0
 };
 
 /* Generic PIA 1, maps to input port 2, sound command out, and IRQs */
 const pia6821_interface williams_pia_1_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_2_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_HANDLER(williams_snd_cmd_w), DEVCB_NULL, DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_LINE(williams_main_irq), DEVCB_LINE(williams_main_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ input_port_2_r, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, williams_snd_cmd_w, 0, 0,
+	/*irqs   : A/B             */ williams_main_irq, williams_main_irq
 };
 
 /* Generic PIA 2, maps to DAC data in and sound IRQs */
 const pia6821_interface williams_snd_pia_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_DEVICE_HANDLER("wmsdac", dac_w), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_LINE(williams_snd_irq), DEVCB_LINE(williams_snd_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ DAC_0_data_w, 0, 0, 0,
+	/*irqs   : A/B             */ williams_snd_irq, williams_snd_irq
 };
 
 
@@ -142,33 +138,33 @@ const pia6821_interface williams_snd_pia_intf =
 /* Special PIA 0 for Lotto Fun, to handle the controls and ticket dispenser */
 const pia6821_interface lottofun_pia_0_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(lottofun_input_port_0_r), DEVCB_HANDLER(input_port_1_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_MEMORY_HANDLER("maincpu", PROGRAM, ticket_dispenser_w), DEVCB_HANDLER(lottofun_coin_lock_w), DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_NULL, DEVCB_NULL
+	/*inputs : A/B,CA/B1,CA/B2 */ lottofun_input_port_0_r, input_port_1_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, ticket_dispenser_w, 0, 0,
+	/*irqs   : A/B             */ 0, 0
 };
 
 /* Special PIA 2 for Sinistar, to handle the CVSD */
 const pia6821_interface sinistar_snd_pia_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_DEVICE_HANDLER("wmsdac", dac_w), DEVCB_NULL, DEVCB_DEVICE_LINE("cvsd", hc55516_digit_w), DEVCB_DEVICE_LINE("cvsd", hc55516_clock_w),
-	/*irqs   : A/B             */ DEVCB_LINE(williams_snd_irq), DEVCB_LINE(williams_snd_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ DAC_0_data_w, 0, hc55516_0_digit_w, hc55516_0_clock_w,
+	/*irqs   : A/B             */ williams_snd_irq, williams_snd_irq
 };
 
 /* Special PIA 1 for PlayBall, doesn't set the high bits on sound commands */
 const pia6821_interface playball_pia_1_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_2_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_HANDLER(playball_snd_cmd_w), DEVCB_NULL, DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_LINE(williams_main_irq), DEVCB_LINE(williams_main_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ input_port_2_r, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, playball_snd_cmd_w, 0, 0,
+	/*irqs   : A/B             */ williams_main_irq, williams_main_irq
 };
 
 /* extra PIA 3 for Speed Ball */
 const pia6821_interface spdball_pia_3_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_3_device_r), DEVCB_HANDLER(input_port_4_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_NULL, DEVCB_NULL
+	/*inputs : A/B,CA/B1,CA/B2 */ input_port_3_r, input_port_4_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, 0, 0, 0,
+	/*irqs   : A/B             */ 0, 0
 };
 
 
@@ -182,25 +178,25 @@ const pia6821_interface spdball_pia_3_intf =
 /* Generic muxing PIA 0, maps to input ports 0/3 and 1; port select is CA2 */
 const pia6821_interface williams2_muxed_pia_0_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_0_device_r), DEVCB_HANDLER(input_port_1_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_NULL, DEVCB_HANDLER(williams_port_select_w), DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_NULL, DEVCB_NULL
+	/*inputs : A/B,CA/B1,CA/B2 */ williams_input_port_0_3_r, input_port_1_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, 0, williams_port_select_w, 0,
+	/*irqs   : A/B             */ 0, 0
 };
 
 /* Generic PIA 1, maps to input port 2, sound command out, and IRQs */
 const pia6821_interface williams2_pia_1_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_2_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_HANDLER(williams2_snd_cmd_w), DEVCB_NULL, DEVCB_DEVICE_HANDLER("pia_2", pia6821_ca1_w),
-	/*irqs   : A/B             */ DEVCB_LINE(williams_main_irq), DEVCB_LINE(williams_main_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ input_port_2_r, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, williams2_snd_cmd_w, 0, pia_2_ca1_w,
+	/*irqs   : A/B             */ williams_main_irq, williams_main_irq
 };
 
 /* Generic PIA 2, maps to DAC data in and sound IRQs */
 const pia6821_interface williams2_snd_pia_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_DEVICE_HANDLER("pia_1", pia6821_portb_w), DEVCB_DEVICE_HANDLER("wmsdac", dac_w), DEVCB_DEVICE_HANDLER("pia_1", pia6821_cb1_w), DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_LINE(williams_snd_irq), DEVCB_LINE(williams_snd_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ pia_1_portb_w, DAC_0_data_w, pia_1_cb1_w, 0,
+	/*irqs   : A/B             */ williams_snd_irq, williams_snd_irq
 };
 
 
@@ -214,49 +210,49 @@ const pia6821_interface williams2_snd_pia_intf =
 /* Mystic Marathon PIA 0 */
 const pia6821_interface mysticm_pia_0_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_0_device_r), DEVCB_HANDLER(input_port_1_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_LINE(williams_main_firq), DEVCB_LINE(mysticm_main_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ input_port_0_r, input_port_1_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, 0, 0, 0,
+	/*irqs   : A/B             */ williams_main_firq, mysticm_main_irq
 };
 
 /* Mystic Marathon PIA 1 */
 const pia6821_interface mysticm_pia_1_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_2_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_HANDLER(williams2_snd_cmd_w), DEVCB_NULL, DEVCB_DEVICE_HANDLER("pia_2", pia6821_ca1_w),
-	/*irqs   : A/B             */ DEVCB_LINE(mysticm_main_irq), DEVCB_LINE(mysticm_main_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ input_port_2_r, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, williams2_snd_cmd_w, 0, pia_2_ca1_w,
+	/*irqs   : A/B             */ mysticm_main_irq, mysticm_main_irq
 };
 
 /* Turkey Shoot PIA 0 */
 const pia6821_interface tshoot_pia_0_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(tshoot_input_port_0_3_r), DEVCB_HANDLER(input_port_1_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_HANDLER(tshoot_lamp_w), DEVCB_HANDLER(williams_port_select_w), DEVCB_NULL,
-	/*irqs   : A/B             */ DEVCB_LINE(tshoot_main_irq), DEVCB_LINE(tshoot_main_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ tshoot_input_port_0_3_r, input_port_1_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, tshoot_lamp_w, williams_port_select_w, 0,
+	/*irqs   : A/B             */ tshoot_main_irq, tshoot_main_irq
 };
 
 /* Turkey Shoot PIA 1 */
 const pia6821_interface tshoot_pia_1_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_2_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_HANDLER(williams2_snd_cmd_w), DEVCB_NULL, DEVCB_DEVICE_HANDLER("pia_2", pia6821_ca1_w),
-	/*irqs   : A/B             */ DEVCB_LINE(tshoot_main_irq), DEVCB_LINE(tshoot_main_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ input_port_2_r, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, williams2_snd_cmd_w, 0, pia_2_ca1_w,
+	/*irqs   : A/B             */ tshoot_main_irq, tshoot_main_irq
 };
 
 /* Turkey Shoot PIA 2 */
 const pia6821_interface tshoot_snd_pia_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_DEVICE_HANDLER("pia_1", pia6821_portb_w), DEVCB_DEVICE_HANDLER("wmsdac", dac_w), DEVCB_DEVICE_HANDLER("pia_1", pia6821_cb1_w), DEVCB_HANDLER(tshoot_maxvol_w),
-	/*irqs   : A/B             */ DEVCB_LINE(williams_snd_irq), DEVCB_LINE(williams_snd_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ pia_1_portb_w, DAC_0_data_w, pia_1_cb1_w, tshoot_maxvol_w,
+	/*irqs   : A/B             */ williams_snd_irq, williams_snd_irq
 };
 
 /* Joust 2 PIA 1 */
 const pia6821_interface joust2_pia_1_intf =
 {
-	/*inputs : A/B,CA/B1,CA/B2 */ DEVCB_HANDLER(input_port_2_device_r), DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL,
-	/*outputs: A/B,CA/B2       */ DEVCB_NULL, DEVCB_HANDLER(joust2_snd_cmd_w), DEVCB_HANDLER(joust2_pia_3_cb1_w), DEVCB_DEVICE_HANDLER("pia_2", pia6821_ca1_w),
-	/*irqs   : A/B             */ DEVCB_LINE(williams_main_irq), DEVCB_LINE(williams_main_irq)
+	/*inputs : A/B,CA/B1,CA/B2 */ input_port_2_r, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, joust2_snd_cmd_w, joust2_pia_3_cb1_w, pia_2_ca1_w,
+	/*irqs   : A/B             */ williams_main_irq, williams_main_irq
 };
 
 
@@ -269,11 +265,10 @@ const pia6821_interface joust2_pia_1_intf =
 
 static TIMER_CALLBACK( williams_va11_callback )
 {
-	const device_config *pia_1 = devtag_get_device(machine, "pia_1");
 	int scanline = param;
 
 	/* the IRQ signal comes into CB1, and is set to VA11 */
-	pia6821_cb1_w(pia_1, 0, scanline & 0x20);
+	pia_1_cb1_w(machine, 0, scanline & 0x20);
 
 	/* set a timer for the next update */
 	scanline += 0x20;
@@ -284,52 +279,46 @@ static TIMER_CALLBACK( williams_va11_callback )
 
 static TIMER_CALLBACK( williams_count240_off_callback )
 {
-	const device_config *pia_1 = devtag_get_device(machine, "pia_1");
-
 	/* the COUNT240 signal comes into CA1, and is set to the logical AND of VA10-VA13 */
-	pia6821_ca1_w(pia_1, 0, 0);
+	pia_1_ca1_w(machine, 0, 0);
 }
 
 
 static TIMER_CALLBACK( williams_count240_callback )
 {
-	const device_config *pia_1 = devtag_get_device(machine, "pia_1");
-
 	/* the COUNT240 signal comes into CA1, and is set to the logical AND of VA10-VA13 */
-	pia6821_ca1_w(pia_1, 0, 1);
+	pia_1_ca1_w(machine, 0, 1);
 
 	/* set a timer to turn it off once the scanline counter resets */
-	timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), NULL, 0, williams_count240_off_callback);
+	timer_set(video_screen_get_time_until_pos(machine->primary_screen, 0, 0), NULL, 0, williams_count240_off_callback);
 
 	/* set a timer for next frame */
 	timer_adjust_oneshot(scan240_timer, video_screen_get_time_until_pos(machine->primary_screen, 240, 0), 0);
 }
 
 
-static void williams_main_irq(const device_config *device, int state)
+static void williams_main_irq(int state)
 {
-	const device_config *pia_1 = devtag_get_device(device->machine, "pia_1");
-	int combined_state = pia6821_get_irq_a(pia_1) | pia6821_get_irq_b(pia_1);
+	int combined_state = pia_get_irq_a(1) | pia_get_irq_b(1);
 
 	/* IRQ to the main CPU */
-	cputag_set_input_line(device->machine, "maincpu", M6809_IRQ_LINE, combined_state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 0, M6809_IRQ_LINE, combined_state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
-static void williams_main_firq(const device_config *device, int state)
+static void williams_main_firq(int state)
 {
 	/* FIRQ to the main CPU */
-	cputag_set_input_line(device->machine, "maincpu", M6809_FIRQ_LINE, state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 0, M6809_FIRQ_LINE, state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
-static void williams_snd_irq(const device_config *device, int state)
+static void williams_snd_irq(int state)
 {
-	const device_config *pia_2 = devtag_get_device(device->machine, "pia_2");
-	int combined_state = pia6821_get_irq_a(pia_2) | pia6821_get_irq_b(pia_2);
+	int combined_state = pia_get_irq_a(2) | pia_get_irq_b(2);
 
 	/* IRQ to the sound CPU */
-	cputag_set_input_line(device->machine, "soundcpu", M6800_IRQ_LINE, combined_state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 1, M6800_IRQ_LINE, combined_state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
@@ -340,25 +329,21 @@ static void williams_snd_irq(const device_config *device, int state)
  *
  *************************************/
 
-static void mysticm_main_irq(const device_config *device, int state)
+static void mysticm_main_irq(int state)
 {
-	const device_config *pia_0 = devtag_get_device(device->machine, "pia_0");
-	const device_config *pia_1 = devtag_get_device(device->machine, "pia_1");
-	int combined_state = pia6821_get_irq_b(pia_0) | pia6821_get_irq_a(pia_1) | pia6821_get_irq_b(pia_1);
+	int combined_state = pia_get_irq_b(0) | pia_get_irq_a(1) | pia_get_irq_b(1);
 
 	/* IRQ to the main CPU */
-	cputag_set_input_line(device->machine, "maincpu", M6809_IRQ_LINE, combined_state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 0, M6809_IRQ_LINE, combined_state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
-static void tshoot_main_irq(const device_config *device, int state)
+static void tshoot_main_irq(int state)
 {
-	const device_config *pia_0 = devtag_get_device(device->machine, "pia_0");
-	const device_config *pia_1 = devtag_get_device(device->machine, "pia_1");
-	int combined_state = pia6821_get_irq_a(pia_0) | pia6821_get_irq_b(pia_0) | pia6821_get_irq_a(pia_1) | pia6821_get_irq_b(pia_1);
+	int combined_state = pia_get_irq_a(0) | pia_get_irq_b(0) | pia_get_irq_a(1) | pia_get_irq_b(1);
 
 	/* IRQ to the main CPU */
-	cputag_set_input_line(device->machine, "maincpu", M6809_IRQ_LINE, combined_state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 0, M6809_IRQ_LINE, combined_state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
@@ -371,18 +356,21 @@ static void tshoot_main_irq(const device_config *device, int state)
 
 static MACHINE_RESET( williams_common )
 {
+	/* reset the PIAs */
+	pia_reset();
+
 	/* reset the ticket dispenser (Lotto Fun) */
-	ticket_dispenser_init(machine, 70, TICKET_MOTOR_ACTIVE_LOW, TICKET_STATUS_ACTIVE_HIGH);
+	ticket_dispenser_init(70, TICKET_MOTOR_ACTIVE_LOW, TICKET_STATUS_ACTIVE_HIGH);
 
 	/* set a timer to go off every 16 scanlines, to toggle the VA11 line and update the screen */
-	scanline_timer = timer_alloc(machine, williams_va11_callback, NULL);
+	scanline_timer = timer_alloc(williams_va11_callback, NULL);
 	timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), 0);
 
 	/* also set a timer to go off on scanline 240 */
-	scan240_timer = timer_alloc(machine, williams_count240_callback, NULL);
+	scan240_timer = timer_alloc(williams_count240_callback, NULL);
 	timer_adjust_oneshot(scan240_timer, video_screen_get_time_until_pos(machine->primary_screen, 240, 0), 0);
 
-	state_save_register_global(machine, vram_bank);
+	state_save_register_global(vram_bank);
 }
 
 
@@ -391,8 +379,8 @@ MACHINE_RESET( williams )
 	MACHINE_RESET_CALL(williams_common);
 
 	/* configure the memory bank */
-	memory_configure_bank(machine, 1, 0, 1, williams_videoram, 0);
-	memory_configure_bank(machine, 1, 1, 1, memory_region(machine, "maincpu") + 0x10000, 0);
+	memory_configure_bank(1, 0, 1, williams_videoram, 0);
+	memory_configure_bank(1, 1, 1, memory_region(REGION_CPU1) + 0x10000, 0);
 }
 
 
@@ -405,13 +393,11 @@ MACHINE_RESET( williams )
 
 static TIMER_CALLBACK( williams2_va11_callback )
 {
-	const device_config *pia_0 = devtag_get_device(machine, "pia_0");
-	const device_config *pia_1 = devtag_get_device(machine, "pia_1");
 	int scanline = param;
 
 	/* the IRQ signal comes into CB1, and is set to VA11 */
-	pia6821_cb1_w(pia_0, 0, scanline & 0x20);
-	pia6821_ca1_w(pia_1, 0, scanline & 0x20);
+	pia_0_cb1_w(machine, 0, scanline & 0x20);
+	pia_1_ca1_w(machine, 0, scanline & 0x20);
 
 	/* set a timer for the next update */
 	scanline += 0x20;
@@ -422,22 +408,18 @@ static TIMER_CALLBACK( williams2_va11_callback )
 
 static TIMER_CALLBACK( williams2_endscreen_off_callback )
 {
-	const device_config *pia_0 = devtag_get_device(machine, "pia_0");
-
 	/* the /ENDSCREEN signal comes into CA1 */
-	pia6821_ca1_w(pia_0, 0, 1);
+	pia_0_ca1_w(machine, 0, 1);
 }
 
 
 static TIMER_CALLBACK( williams2_endscreen_callback )
 {
-	const device_config *pia_0 = devtag_get_device(machine, "pia_0");
-
 	/* the /ENDSCREEN signal comes into CA1 */
-	pia6821_ca1_w(pia_0, 0, 0);
+	pia_0_ca1_w(machine, 0, 0);
 
 	/* set a timer to turn it off once the scanline counter resets */
-	timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, 8, 0), NULL, 0, williams2_endscreen_off_callback);
+	timer_set(video_screen_get_time_until_pos(machine->primary_screen, 8, 0), NULL, 0, williams2_endscreen_off_callback);
 
 	/* set a timer for next frame */
 	timer_adjust_oneshot(scan254_timer, video_screen_get_time_until_pos(machine->primary_screen, 254, 0), 0);
@@ -453,31 +435,31 @@ static TIMER_CALLBACK( williams2_endscreen_callback )
 
 static STATE_POSTLOAD( williams2_postload )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	williams2_bank_select_w(space, 0, vram_bank);
+	williams2_bank_select_w(machine, 0, vram_bank);
 }
 
 
 MACHINE_RESET( williams2 )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
+	/* reset the PIAs */
+	pia_reset();
 
 	/* configure memory banks */
-	memory_configure_bank(machine, 1, 0, 1, williams_videoram, 0);
-	memory_configure_bank(machine, 1, 1, 4, memory_region(machine, "maincpu") + 0x10000, 0x10000);
+	memory_configure_bank(1, 0, 1, williams_videoram, 0);
+	memory_configure_bank(1, 1, 4, memory_region(REGION_CPU1) + 0x10000, 0x10000);
 
 	/* make sure our banking is reset */
-	williams2_bank_select_w(space, 0, 0);
+	williams2_bank_select_w(machine, 0, 0);
 
 	/* set a timer to go off every 16 scanlines, to toggle the VA11 line and update the screen */
-	scanline_timer = timer_alloc(machine, williams2_va11_callback, NULL);
+	scanline_timer = timer_alloc(williams2_va11_callback, NULL);
 	timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, 0, 0), 0);
 
 	/* also set a timer to go off on scanline 254 */
-	scan254_timer = timer_alloc(machine, williams2_endscreen_callback, NULL);
+	scan254_timer = timer_alloc(williams2_endscreen_callback, NULL);
 	timer_adjust_oneshot(scan254_timer, video_screen_get_time_until_pos(machine->primary_screen, 254, 0), 0);
 
-	state_save_register_global(machine, vram_bank);
+	state_save_register_global(vram_bank);
 	state_save_register_postload(machine, williams2_postload, NULL);
 }
 
@@ -493,7 +475,7 @@ WRITE8_HANDLER( williams_vram_select_w )
 {
 	/* VRAM/ROM banking from bit 0 */
 	vram_bank = data & 0x01;
-	memory_set_bank(space->machine, 1, vram_bank);
+	memory_set_bank(1, vram_bank);
 
 	/* cocktail flip from bit 1 */
 	williams_cocktail = data & 0x02;
@@ -509,26 +491,26 @@ WRITE8_HANDLER( williams2_bank_select_w )
 	{
 		/* page 0 is video ram */
 		case 0:
-			memory_install_read8_handler(space, 0x0000, 0x8fff, 0, 0, (read8_space_func)SMH_BANK(1));
-			memory_install_write8_handler(space, 0x8000, 0x87ff, 0, 0, (write8_space_func)SMH_BANK(4));
-			memory_set_bank(space->machine, 1, 0);
-			memory_set_bankptr(space->machine, 4, &williams_videoram[0x8000]);
+			memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x0000, 0x8fff, 0, 0, SMH_BANK1);
+			memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8000, 0x87ff, 0, 0, SMH_BANK4);
+			memory_set_bank(1, 0);
+			memory_set_bankptr(4, &williams_videoram[0x8000]);
 			break;
 
 		/* pages 1 and 2 are ROM */
 		case 1:
 		case 2:
-			memory_install_read8_handler(space, 0x0000, 0x8fff, 0, 0, (read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)(read8_space_func)SMH_BANK(1));
-			memory_install_write8_handler(space, 0x8000, 0x87ff, 0, 0, (write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)(write8_space_func)SMH_BANK(4));
-			memory_set_bank(space->machine, 1, 1 + ((vram_bank & 6) >> 1));
-			memory_set_bankptr(space->machine, 4, &williams_videoram[0x8000]);
+			memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x0000, 0x8fff, 0, 0, SMH_BANK1);
+			memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8000, 0x87ff, 0, 0, SMH_BANK4);
+			memory_set_bank(1, 1 + ((vram_bank & 6) >> 1));
+			memory_set_bankptr(4, &williams_videoram[0x8000]);
 			break;
 
 		/* page 3 accesses palette RAM; the remaining areas are as if page 1 ROM was selected */
 		case 3:
-			memory_install_readwrite8_handler(space, 0x8000, 0x87ff, 0, 0, (read8_space_func)SMH_BANK(4), williams2_paletteram_w);
-			memory_set_bank(space->machine, 1, 1 + ((vram_bank & 4) >> 1));
-			memory_set_bankptr(space->machine, 4, paletteram);
+			memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8000, 0x87ff, 0, 0, SMH_BANK4, williams2_paletteram_w);
+			memory_set_bank(1, 1 + ((vram_bank & 4) >> 1));
+			memory_set_bankptr(4, paletteram);
 			break;
 	}
 }
@@ -543,34 +525,30 @@ WRITE8_HANDLER( williams2_bank_select_w )
 
 static TIMER_CALLBACK( williams_deferred_snd_cmd_w )
 {
-	const device_config *pia_2 = devtag_get_device(machine, "pia_2");
-
-	pia6821_portb_w(pia_2, 0, param);
-	pia6821_cb1_w(pia_2, 0, (param == 0xff) ? 0 : 1);
+	pia_2_portb_w(machine, 0, param);
+	pia_2_cb1_w(machine, 0, (param == 0xff) ? 0 : 1);
 }
 
-WRITE8_DEVICE_HANDLER( williams_snd_cmd_w )
+WRITE8_HANDLER( williams_snd_cmd_w )
 {
 	/* the high two bits are set externally, and should be 1 */
-	timer_call_after_resynch(device->machine, NULL, data | 0xc0, williams_deferred_snd_cmd_w);
+	timer_call_after_resynch(NULL, data | 0xc0, williams_deferred_snd_cmd_w);
 }
 
-WRITE8_DEVICE_HANDLER( playball_snd_cmd_w )
+WRITE8_HANDLER( playball_snd_cmd_w )
 {
-	timer_call_after_resynch(device->machine, NULL, data, williams_deferred_snd_cmd_w);
+	timer_call_after_resynch(NULL, data, williams_deferred_snd_cmd_w);
 }
 
 
 static TIMER_CALLBACK( williams2_deferred_snd_cmd_w )
 {
-	const device_config *pia_2 = devtag_get_device(machine, "pia_2");
-
-	pia6821_porta_w(pia_2, 0, param);
+	pia_2_porta_w(machine, 0, param);
 }
 
-static WRITE8_DEVICE_HANDLER( williams2_snd_cmd_w )
+static WRITE8_HANDLER( williams2_snd_cmd_w )
 {
-	timer_call_after_resynch(device->machine, NULL, data, williams2_deferred_snd_cmd_w);
+	timer_call_after_resynch(NULL, data, williams2_deferred_snd_cmd_w);
 }
 
 
@@ -581,20 +559,23 @@ static WRITE8_DEVICE_HANDLER( williams2_snd_cmd_w )
  *
  *************************************/
 
-WRITE8_DEVICE_HANDLER( williams_port_select_w )
+WRITE8_HANDLER( williams_port_select_w )
 {
 	port_select = data;
 }
 
-CUSTOM_INPUT( williams_mux_r )
+
+READ8_HANDLER( williams_input_port_0_3_r )
 {
-	const char *tag = (const char *)param;
-
-	if (port_select != 0)
-		tag += strlen(tag) + 1;
-
-	return input_port_read(field->port->machine, tag);
+	return input_port_read_indexed(machine, port_select ? 3 : 0);
 }
+
+
+READ8_HANDLER( williams_input_port_1_4_r )
+{
+	return input_port_read_indexed(machine, port_select ? 4 : 1);
+}
+
 
 /*
  *  Williams 49-way joystick
@@ -621,19 +602,19 @@ CUSTOM_INPUT( williams_mux_r )
  *      1000 = right/down full
  */
 
-READ8_DEVICE_HANDLER( williams_49way_port_0_r )
+READ8_HANDLER( williams_49way_port_0_r )
 {
 	static const UINT8 translate49[7] = { 0x0, 0x4, 0x6, 0x7, 0xb, 0x9, 0x8 };
-	return (translate49[input_port_read(device->machine, "49WAYX") >> 4] << 4) | translate49[input_port_read(device->machine, "49WAYY") >> 4];
+	return (translate49[input_port_read(machine, "49WAYX") >> 4] << 4) | translate49[input_port_read(machine, "49WAYY") >> 4];
 }
 
 
-READ8_DEVICE_HANDLER( williams_input_port_49way_0_5_r )
+READ8_HANDLER( williams_input_port_49way_0_5_r )
 {
 	if (port_select)
-		return williams_49way_port_0_r(device, 0);
+		return williams_49way_port_0_r(machine,0);
 	else
-		return input_port_read(device->machine, "IN3");
+		return input_port_read_indexed(machine, 5);
 }
 
 
@@ -669,7 +650,7 @@ WRITE8_HANDLER( williams_watchdog_reset_w )
 {
 	/* yes, the data bits are checked for this specific value */
 	if (data == 0x39)
-		watchdog_reset_w(space,0,0);
+		watchdog_reset_w(machine,0,0);
 }
 
 
@@ -677,7 +658,7 @@ WRITE8_HANDLER( williams2_watchdog_reset_w )
 {
 	/* yes, the data bits are checked for this specific value */
 	if ((data & 0x3f) == 0x14)
-		watchdog_reset_w(space,0,0);
+		watchdog_reset_w(machine,0,0);
 }
 
 
@@ -731,20 +712,17 @@ WRITE8_HANDLER( williams2_7segment_w )
 
 static STATE_POSTLOAD( defender_postload )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	defender_bank_select_w(space, 0, vram_bank);
+	defender_bank_select_w(machine, 0, vram_bank);
 }
 
 
 MACHINE_RESET( defender )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	MACHINE_RESET_CALL(williams_common);
 
 	/* configure the banking and make sure it is reset to 0 */
-	memory_configure_bank(machine, 1, 0, 9, &memory_region(machine, "maincpu")[0x10000], 0x1000);
-	defender_bank_select_w(space, 0, 0);
+	memory_configure_bank(1, 0, 9, &memory_region(REGION_CPU1)[0x10000], 0x1000);
+	defender_bank_select_w(machine, 0, 0);
 
 	state_save_register_postload(machine, defender_postload, NULL);
 }
@@ -765,7 +743,7 @@ WRITE8_HANDLER( defender_bank_select_w )
 	{
 		/* page 0 is I/O space */
 		case 0:
-			defender_install_io_space(space);
+			defender_install_io_space(machine);
 			break;
 
 		/* pages 1-9 map to ROM banks */
@@ -778,13 +756,13 @@ WRITE8_HANDLER( defender_bank_select_w )
 		case 7:
 		case 8:
 		case 9:
-			memory_install_readwrite8_handler(space, 0xc000, 0xcfff, 0, 0, (read8_space_func)SMH_BANK(1), (write8_space_func)SMH_UNMAP);
-			memory_set_bank(space->machine, 1, vram_bank - 1);
+			memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xc000, 0xcfff, 0, 0, SMH_BANK1, SMH_UNMAP);
+			memory_set_bank(1, vram_bank - 1);
 			break;
 
 		/* pages A-F are not connected */
 		default:
-			memory_install_readwrite8_handler(space, 0xc000, 0xcfff, 0, 0, (read8_space_func)SMH_NOP, (write8_space_func)SMH_NOP);
+			memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xc000, 0xcfff, 0, 0, SMH_NOP, SMH_NOP);
 			break;
 	}
 }
@@ -802,7 +780,7 @@ READ8_HANDLER( mayday_protection_r )
 	/* Mayday does some kind of protection check that is not currently understood  */
 	/* However, the results of that protection check are stored at $a190 and $a191 */
 	/* These are compared against $a193 and $a194, respectively. Thus, to prevent  */
-	/* the protection from resetting the space->machine, we just return $a193 for $a190,  */
+	/* the protection from resetting the machine, we just return $a193 for $a190,  */
 	/* and $a194 for $a191. */
 	return mayday_protection[offset + 3];
 }
@@ -818,7 +796,7 @@ READ8_HANDLER( mayday_protection_r )
 WRITE8_HANDLER( sinistar_vram_select_w )
 {
 	/* low two bits are standard */
-	williams_vram_select_w(space, offset, data);
+	williams_vram_select_w(machine, offset, data);
 
 	/* window enable from bit 2 (clips to 0x7400) */
 	williams_blitter_window_enable = data & 0x04;
@@ -837,20 +815,20 @@ MACHINE_RESET( blaster )
 	MACHINE_RESET_CALL(williams_common);
 
 	/* banking is different for blaster */
-	memory_configure_bank(machine, 1, 0, 1, williams_videoram, 0);
-	memory_configure_bank(machine, 1, 1, 16, memory_region(machine, "maincpu") + 0x18000, 0x4000);
+	memory_configure_bank(1, 0, 1, williams_videoram, 0);
+	memory_configure_bank(1, 1, 16, memory_region(REGION_CPU1) + 0x18000, 0x4000);
 
-	memory_configure_bank(machine, 2, 0, 1, williams_videoram + 0x4000, 0);
-	memory_configure_bank(machine, 2, 1, 16, memory_region(machine, "maincpu") + 0x10000, 0x0000);
+	memory_configure_bank(2, 0, 1, williams_videoram + 0x4000, 0);
+	memory_configure_bank(2, 1, 16, memory_region(REGION_CPU1) + 0x10000, 0x0000);
 
-	state_save_register_global(machine, blaster_bank);
+	state_save_register_global(blaster_bank);
 }
 
 
-INLINE void update_blaster_banking(running_machine *machine)
+INLINE void update_blaster_banking(void)
 {
-	memory_set_bank(machine, 1, vram_bank * (blaster_bank + 1));
-	memory_set_bank(machine, 2, vram_bank * (blaster_bank + 1));
+	memory_set_bank(1, vram_bank * (blaster_bank + 1));
+	memory_set_bank(2, vram_bank * (blaster_bank + 1));
 }
 
 
@@ -858,7 +836,7 @@ WRITE8_HANDLER( blaster_vram_select_w )
 {
 	/* VRAM/ROM banking from bit 0 */
 	vram_bank = data & 0x01;
-	update_blaster_banking(space->machine);
+	update_blaster_banking();
 
 	/* cocktail flip from bit 1 */
 	williams_cocktail = data & 0x02;
@@ -871,7 +849,7 @@ WRITE8_HANDLER( blaster_vram_select_w )
 WRITE8_HANDLER( blaster_bank_select_w )
 {
 	blaster_bank = data & 15;
-	update_blaster_banking(space->machine);
+	update_blaster_banking();
 }
 
 
@@ -882,18 +860,13 @@ WRITE8_HANDLER( blaster_bank_select_w )
  *
  *************************************/
 
-static READ8_DEVICE_HANDLER( lottofun_input_port_0_r )
+static READ8_HANDLER( lottofun_input_port_0_r )
 {
-	const address_space *space = cputag_get_address_space(device->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* merge in the ticket dispenser status */
-	return input_port_read(device->machine, "IN0") | ticket_dispenser_r(space, offset);
+	return input_port_read_indexed(machine,0) | ticket_dispenser_r(machine,offset);
 }
 
-static WRITE8_DEVICE_HANDLER( lottofun_coin_lock_w )
-{
-	coin_lockout_global_w(data & 1); /* bit 5 of PIC control port A */
-}
+
 
 /*************************************
  *
@@ -901,26 +874,23 @@ static WRITE8_DEVICE_HANDLER( lottofun_coin_lock_w )
  *
  *************************************/
 
-static READ8_DEVICE_HANDLER( tshoot_input_port_0_3_r )
+static READ8_HANDLER( tshoot_input_port_0_3_r )
 {
 	/* merge in the gun inputs with the standard data */
-	int data = input_port_read(device->machine, "IN0");
+	int data = williams_input_port_0_3_r(machine, offset);
 	int gun = (data & 0x3f) ^ ((data & 0x3f) >> 1);
 	return (data & 0xc0) | gun;
-
-	// FIXME: this code is never reached
-	return 0;
 }
 
 
-static WRITE8_DEVICE_HANDLER( tshoot_maxvol_w )
+static WRITE8_HANDLER( tshoot_maxvol_w )
 {
 	/* something to do with the sound volume */
-	logerror("tshoot maxvol = %d (%s)\n", data, cpuexec_describe_context(device->machine));
+	logerror("tshoot maxvol = %d (pc:%x)\n", data, activecpu_get_pc());
 }
 
 
-static WRITE8_DEVICE_HANDLER( tshoot_lamp_w )
+static WRITE8_HANDLER( tshoot_lamp_w )
 {
 	/* set the grenade lamp */
 	set_led_status(0,data & 0x04);
@@ -955,40 +925,35 @@ static WRITE8_DEVICE_HANDLER( tshoot_lamp_w )
 
 MACHINE_START( joust2 )
 {
-	williams_cvsd_init(machine);
+	williams_cvsd_init(3);
 }
 
 
 MACHINE_RESET( joust2 )
 {
-	const device_config *pia_3 = devtag_get_device(machine, "cvsdpia");
-
 	/* standard init */
 	MACHINE_RESET_CALL(williams2);
-	pia6821_ca1_w(pia_3, 0, 1);
-	state_save_register_global(machine, joust2_current_sound_data);
+	pia_set_input_ca1(3, 1);
+	state_save_register_global(joust2_current_sound_data);
 }
 
 
 static TIMER_CALLBACK( joust2_deferred_snd_cmd_w )
 {
-	const device_config *pia_2 = devtag_get_device(machine, "pia_2");
-	pia6821_porta_w(pia_2, 0, param & 0xff);
+	pia_2_porta_w(machine, 0, param & 0xff);
 }
 
 
-static WRITE8_DEVICE_HANDLER( joust2_pia_3_cb1_w )
+static WRITE8_HANDLER( joust2_pia_3_cb1_w )
 {
-	const device_config *pia_3 = devtag_get_device(device->machine, "cvsdpia");
-
 	joust2_current_sound_data = (joust2_current_sound_data & ~0x100) | ((data << 8) & 0x100);
-	pia6821_cb1_w(pia_3, offset, data);
+	pia_3_cb1_w(machine, offset, data);
 }
 
 
-static WRITE8_DEVICE_HANDLER( joust2_snd_cmd_w )
+static WRITE8_HANDLER( joust2_snd_cmd_w )
 {
 	joust2_current_sound_data = (joust2_current_sound_data & ~0xff) | (data & 0xff);
-	williams_cvsd_data_w(device->machine, joust2_current_sound_data);
-	timer_call_after_resynch(device->machine, NULL, joust2_current_sound_data, joust2_deferred_snd_cmd_w);
+	williams_cvsd_data_w(joust2_current_sound_data);
+	timer_call_after_resynch(NULL, joust2_current_sound_data, joust2_deferred_snd_cmd_w);
 }

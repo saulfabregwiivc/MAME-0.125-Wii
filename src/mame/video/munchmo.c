@@ -48,9 +48,18 @@ WRITE8_HANDLER( mnchmobl_flipscreen_w )
 }
 
 
+READ8_HANDLER( mnchmobl_sprite_xpos_r ){ return mnchmobl_sprite_xpos[offset]; }
+WRITE8_HANDLER( mnchmobl_sprite_xpos_w ){ mnchmobl_sprite_xpos[offset] = data; }
+
+READ8_HANDLER( mnchmobl_sprite_attr_r ){ return mnchmobl_sprite_attr[offset]; }
+WRITE8_HANDLER( mnchmobl_sprite_attr_w ){ mnchmobl_sprite_attr[offset] = data; }
+
+READ8_HANDLER( mnchmobl_sprite_tile_r ){ return mnchmobl_sprite_tile[offset]; }
+WRITE8_HANDLER( mnchmobl_sprite_tile_w ){ mnchmobl_sprite_tile[offset] = data; }
+
 VIDEO_START( mnchmobl )
 {
-	tmpbitmap = auto_bitmap_alloc(machine,512,512,video_screen_get_format(machine->primary_screen));
+	tmpbitmap = auto_bitmap_alloc(512,512,video_screen_get_format(machine->primary_screen));
 }
 
 static void draw_status(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
@@ -69,12 +78,13 @@ static void draw_status(running_machine *machine, bitmap_t *bitmap, const rectan
 		}
 		for( sy=0; sy<256; sy+=8 )
 		{
-			drawgfx_opaque( bitmap, cliprect,
-				gfx,
+			drawgfx( bitmap, gfx,
 				*source++,
 				0, /* color */
 				0,0, /* no flip */
-				sx,sy );
+				sx,sy,
+				cliprect,
+				TRANSPARENCY_NONE, 0 );
 		}
 	}
 }
@@ -85,7 +95,7 @@ static void draw_background(running_machine *machine, bitmap_t *bitmap, const re
     ROM B1.2C contains 256 tilemaps defining 4x4 configurations of
     the tiles in ROM B2.2B
 */
-	UINT8 *rom = memory_region(machine, "gfx2");
+	UINT8 *rom = memory_region(REGION_GFX2);
 	const gfx_element *gfx = machine->gfx[1];
 	int offs;
 
@@ -100,11 +110,12 @@ static void draw_background(running_machine *machine, bitmap_t *bitmap, const re
 		{
 			for( col=0; col<4; col++ )
 			{
-				drawgfx_opaque( tmpbitmap,0, gfx,
+				drawgfx( tmpbitmap,gfx,
 					rom[col+tile_number*4+row*0x400],
 					mnchmobl_palette_bank,
 					0,0, /* flip */
-					sx+col*8, sy+row*8 );
+					sx+col*8, sy+row*8,
+					0, TRANSPARENCY_NONE, 0 );
 			}
 		}
 	}
@@ -120,33 +131,29 @@ static void draw_background(running_machine *machine, bitmap_t *bitmap, const re
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
 {
 	int scroll = mnchmobl_vreg[6];
-	int flags = mnchmobl_vreg[7];							/*   XB?????? */
-	int xadjust = - 128 - 16 - ((flags & 0x80) ? 1 : 0);
-	int bank = (flags & 0x40) ? 1 : 0;
-	const gfx_element *gfx = machine->gfx[2 + bank];
-	int color_base = mnchmobl_palette_bank * 4 + 3;
-	int i, j;
-	int firstsprite = mnchmobl_vreg[4] & 0x3f;
-	for( i = firstsprite; i < firstsprite + 0x40; i++ )
+	int flags = mnchmobl_vreg[7];					/*   XB?????? */
+	int xadjust = - 128-16 - ((flags&0x80)?1:0);
+	int bank = (flags&0x40)?1:0;
+	const gfx_element *gfx = machine->gfx[2+bank];
+	int color_base = mnchmobl_palette_bank*4+3;
+	int i;
+	for( i=0; i<0x200; i++ )
 	{
-		for( j = 0; j < 8; j++ )
+		int tile_number = mnchmobl_sprite_tile[i];	/*   ETTTTTTT */
+		int attributes = mnchmobl_sprite_attr[i];	/*   XYYYYYCC */
+		int sx = mnchmobl_sprite_xpos[i];			/*   XXXXXXX? */
+		int sy = (i/0x40)*0x20;						/* Y YY------ */
+		sy += (attributes>>2)&0x1f;
+		if( tile_number != 0xff && (attributes&0x80) )
 		{
-			int offs = (j << 6) | ( i & 0x3f );
-			int tile_number = mnchmobl_sprite_tile[offs];		/*   ETTTTTTT */
-			int attributes = mnchmobl_sprite_attr[offs];		/*   XYYYYYCC */
-			int sx = mnchmobl_sprite_xpos[offs];			/*   XXXXXXX? */
-			int sy = (offs >> 6) << 5;					/* Y YY------ */
-			sy += (attributes >> 2) & 0x1f;
-			if( attributes & 0x80 )
-			{
-				sx = (sx >> 1) | (tile_number & 0x80);
-				sx = 2 * ((- 32 - scroll - sx) & 0xff) + xadjust;
-				drawgfx_transpen( bitmap, cliprect, gfx,
-					0x7f - (tile_number & 0x7f),
-					color_base - (attributes & 0x03),
-					0,0, 							/* no flip */
-					sx,sy, 7 );
-			}
+			sx = (sx>>1) | (tile_number&0x80);
+			sx = 2*((-32-scroll - sx)&0xff)+xadjust;
+			drawgfx( bitmap, gfx,
+				0x7f - (tile_number&0x7f),
+				color_base-(attributes&0x03),
+				0,0, /* no flip */
+				sx,sy,
+				cliprect, TRANSPARENCY_PEN, 7 );
 		}
 	}
 }

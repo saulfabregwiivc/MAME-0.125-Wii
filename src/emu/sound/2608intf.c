@@ -12,59 +12,48 @@
 ***************************************************************************/
 
 #include "sndintrf.h"
+#include "deprecat.h"
 #include "streams.h"
 #include "ay8910.h"
 #include "2608intf.h"
 #include "fm.h"
 
-typedef struct _ym2608_state ym2608_state;
-struct _ym2608_state
+struct ym2608_info
 {
 	sound_stream *	stream;
 	emu_timer *	timer[2];
 	void *			chip;
 	void *			psg;
-	const ym2608_interface *intf;
-	const device_config *device;
+	const struct YM2608interface *intf;
 };
-
-
-INLINE ym2608_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_YM2608);
-	return (ym2608_state *)device->token;
-}
 
 
 
 static void psg_set_clock(void *param, int clock)
 {
-	ym2608_state *info = (ym2608_state *)param;
+	struct ym2608_info *info = param;
 	ay8910_set_clock_ym(info->psg, clock);
 }
 
 static void psg_write(void *param, int address, int data)
 {
-	ym2608_state *info = (ym2608_state *)param;
+	struct ym2608_info *info = param;
 	ay8910_write_ym(info->psg, address, data);
 }
 
 static int psg_read(void *param)
 {
-	ym2608_state *info = (ym2608_state *)param;
+	struct ym2608_info *info = param;
 	return ay8910_read_ym(info->psg);
 }
 
 static void psg_reset(void *param)
 {
-	ym2608_state *info = (ym2608_state *)param;
+	struct ym2608_info *info = param;
 	ay8910_reset_ym(info->psg);
 }
 
-static const ssg_callbacks psgintf =
+static const struct ssg_callbacks psgintf =
 {
 	psg_set_clock,
 	psg_write,
@@ -76,26 +65,26 @@ static const ssg_callbacks psgintf =
 /* IRQ Handler */
 static void IRQHandler(void *param,int irq)
 {
-	ym2608_state *info = (ym2608_state *)param;
-	if(info->intf->handler) info->intf->handler(info->device, irq);
+	struct ym2608_info *info = param;
+	if(info->intf->handler) info->intf->handler(irq);
 }
 
 /* Timer overflow callback from timer.c */
 static TIMER_CALLBACK( timer_callback_2608_0 )
 {
-	ym2608_state *info = (ym2608_state *)ptr;
-	ym2608_timer_over(info->chip,0);
+	struct ym2608_info *info = ptr;
+	YM2608TimerOver(info->chip,0);
 }
 
 static TIMER_CALLBACK( timer_callback_2608_1 )
 {
-	ym2608_state *info = (ym2608_state *)ptr;
-	ym2608_timer_over(info->chip,1);
+	struct ym2608_info *info = ptr;
+	YM2608TimerOver(info->chip,1);
 }
 
 static void timer_handler(void *param,int c,int count,int clock)
 {
-	ym2608_state *info = (ym2608_state *)param;
+	struct ym2608_info *info = param;
 	if( count == 0 )
 	{	/* Reset FM Timer */
 		timer_enable(info->timer[c], 0);
@@ -109,128 +98,228 @@ static void timer_handler(void *param,int c,int count,int clock)
 }
 
 /* update request from fm.c */
-void ym2608_update_request(void *param)
+void YM2608UpdateRequest(void *param)
 {
-	ym2608_state *info = (ym2608_state *)param;
+	struct ym2608_info *info = param;
 	stream_update(info->stream);
 }
 
-static STREAM_UPDATE( ym2608_stream_update )
+static void ym2608_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **buffers, int length)
 {
-	ym2608_state *info = (ym2608_state *)param;
-	ym2608_update_one(info->chip, outputs, samples);
+	struct ym2608_info *info = param;
+	YM2608UpdateOne(info->chip, buffers, length);
 }
 
 
-static STATE_POSTLOAD( ym2608_intf_postload )
+static STATE_POSTLOAD( ym2608_postload )
 {
-	ym2608_state *info = (ym2608_state *)param;
-	ym2608_postload(info->chip);
+	struct ym2608_info *info = param;
+	YM2608Postload(info->chip);
 }
 
 
-static DEVICE_START( ym2608 )
+static void *ym2608_start(int sndindex, int clock, const void *config)
 {
-	static const ym2608_interface generic_2608 =
+	static const struct YM2608interface generic_2608 =
 	{
 		{
 			AY8910_LEGACY_OUTPUT | AY8910_SINGLE_OUTPUT,
 			AY8910_DEFAULT_LOADS,
-			DEVCB_NULL, DEVCB_NULL, DEVCB_NULL, DEVCB_NULL
+			NULL, NULL, NULL, NULL
 		},
-		NULL
+		NULL,
+		0,
 	};
-	const ym2608_interface *intf = device->static_config ? (const ym2608_interface *)device->static_config : &generic_2608;
-	int rate = device->clock/72;
+	const struct YM2608interface *intf = config ? config : &generic_2608;
+	int rate = clock/72;
 	void *pcmbufa;
 	int  pcmsizea;
 
-	ym2608_state *info = get_safe_token(device);
+	struct ym2608_info *info;
+
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
 	info->intf = intf;
-	info->device = device;
-
 	/* FIXME: Force to use simgle output */
-	info->psg = ay8910_start_ym(NULL, SOUND_YM2608, device, device->clock, &intf->ay8910_intf);
-	assert_always(info->psg != NULL, "Error creating YM2608/AY8910 chip");
+	info->psg = ay8910_start_ym(SOUND_YM2608, sndindex, clock, &intf->ay8910_intf);
+	if (!info->psg) return NULL;
 
 	/* Timer Handler set */
-	info->timer[0] = timer_alloc(device->machine, timer_callback_2608_0, info);
-	info->timer[1] = timer_alloc(device->machine, timer_callback_2608_1, info);
+	info->timer[0] = timer_alloc(timer_callback_2608_0, info);
+	info->timer[1] = timer_alloc(timer_callback_2608_1, info);
 
 	/* stream system initialize */
-	info->stream = stream_create(device,0,2,rate,info,ym2608_stream_update);
+	info->stream = stream_create(0,2,rate,info,ym2608_stream_update);
 	/* setup adpcm buffers */
-	pcmbufa  = device->region;
-	pcmsizea = device->regionbytes;
+	pcmbufa  = (void *)(memory_region(info->intf->pcmrom));
+	pcmsizea = memory_region_length(info->intf->pcmrom);
 
 	/* initialize YM2608 */
-	info->chip = ym2608_init(info,device,device->clock,rate,
+	info->chip = YM2608Init(info,sndindex,clock,rate,
 		           pcmbufa,pcmsizea,
 		           timer_handler,IRQHandler,&psgintf);
-	assert_always(info->chip != NULL, "Error creating YM2608 chip");
 
-	state_save_register_postload(device->machine, ym2608_intf_postload, info);
+	state_save_register_postload(Machine, ym2608_postload, info);
+
+	if (info->chip)
+		return info;
+
+	/* error */
+	return NULL;
 }
 
-static DEVICE_STOP( ym2608 )
+static void ym2608_stop(void *token)
 {
-	ym2608_state *info = get_safe_token(device);
-	ym2608_shutdown(info->chip);
+	struct ym2608_info *info = token;
+	YM2608Shutdown(info->chip);
 	ay8910_stop_ym(info->psg);
 }
 
-static DEVICE_RESET( ym2608 )
+static void ym2608_reset(void *token)
 {
-	ym2608_state *info = get_safe_token(device);
-	ym2608_reset_chip(info->chip);
+	struct ym2608_info *info = token;
+	YM2608ResetChip(info->chip);
 }
 
-
-READ8_DEVICE_HANDLER( ym2608_r )
+/************************************************/
+/* Status Read for YM2608 - Chip 0              */
+/************************************************/
+READ8_HANDLER( YM2608_status_port_0_A_r )
 {
-	ym2608_state *info = get_safe_token(device);
-	return ym2608_read(info->chip, offset & 3);
+//logerror("PC %04x: 2608 S0A=%02X\n",activecpu_get_pc(),YM2608Read(sndti_token(SOUND_YM2608, 0),0));
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 0);
+	return YM2608Read(info->chip,0);
 }
 
-WRITE8_DEVICE_HANDLER( ym2608_w )
+READ8_HANDLER( YM2608_status_port_0_B_r )
 {
-	ym2608_state *info = get_safe_token(device);
-	ym2608_write(info->chip, offset & 3, data);
+//logerror("PC %04x: 2608 S0B=%02X\n",activecpu_get_pc(),YM2608Read(sndti_token(SOUND_YM2608, 0),2));
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 0);
+	return YM2608Read(info->chip,2);
 }
 
-READ8_DEVICE_HANDLER( ym2608_read_port_r ) { return ym2608_r(device, 1); }
-READ8_DEVICE_HANDLER( ym2608_status_port_a_r ) { return ym2608_r(device, 0); }
-READ8_DEVICE_HANDLER( ym2608_status_port_b_r ) { return ym2608_r(device, 2); }
+/************************************************/
+/* Status Read for YM2608 - Chip 1              */
+/************************************************/
+READ8_HANDLER( YM2608_status_port_1_A_r ) {
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 1);
+	return YM2608Read(info->chip,0);
+}
 
-WRITE8_DEVICE_HANDLER( ym2608_control_port_a_w ) { ym2608_w(device, 0, data); }
-WRITE8_DEVICE_HANDLER( ym2608_control_port_b_w ) { ym2608_w(device, 2, data); }
-WRITE8_DEVICE_HANDLER( ym2608_data_port_a_w ) { ym2608_w(device, 1, data); }
-WRITE8_DEVICE_HANDLER( ym2608_data_port_b_w ) { ym2608_w(device, 3, data); }
+READ8_HANDLER( YM2608_status_port_1_B_r ) {
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 1);
+	return YM2608Read(info->chip,2);
+}
 
+/************************************************/
+/* Port Read for YM2608 - Chip 0                */
+/************************************************/
+READ8_HANDLER( YM2608_read_port_0_r ){
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 0);
+	return YM2608Read(info->chip,1);
+}
+
+/************************************************/
+/* Port Read for YM2608 - Chip 1                */
+/************************************************/
+READ8_HANDLER( YM2608_read_port_1_r ){
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 1);
+	return YM2608Read(info->chip,1);
+}
+
+/************************************************/
+/* Control Write for YM2608 - Chip 0            */
+/* Consists of 2 addresses                      */
+/************************************************/
+WRITE8_HANDLER( YM2608_control_port_0_A_w )
+{
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 0);
+	YM2608Write(info->chip,0,data);
+}
+
+WRITE8_HANDLER( YM2608_control_port_0_B_w )
+{
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 0);
+	YM2608Write(info->chip,2,data);
+}
+
+/************************************************/
+/* Control Write for YM2608 - Chip 1            */
+/* Consists of 2 addresses                      */
+/************************************************/
+WRITE8_HANDLER( YM2608_control_port_1_A_w ){
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 1);
+	YM2608Write(info->chip,0,data);
+}
+
+WRITE8_HANDLER( YM2608_control_port_1_B_w ){
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 1);
+	YM2608Write(info->chip,2,data);
+}
+
+/************************************************/
+/* Data Write for YM2608 - Chip 0               */
+/* Consists of 2 addresses                      */
+/************************************************/
+WRITE8_HANDLER( YM2608_data_port_0_A_w )
+{
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 0);
+	YM2608Write(info->chip,1,data);
+}
+
+WRITE8_HANDLER( YM2608_data_port_0_B_w )
+{
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 0);
+	YM2608Write(info->chip,3,data);
+}
+
+/************************************************/
+/* Data Write for YM2608 - Chip 1               */
+/* Consists of 2 addresses                      */
+/************************************************/
+WRITE8_HANDLER( YM2608_data_port_1_A_w ){
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 1);
+	YM2608Write(info->chip,1,data);
+}
+WRITE8_HANDLER( YM2608_data_port_1_B_w ){
+	struct ym2608_info *info = sndti_token(SOUND_YM2608, 1);
+	YM2608Write(info->chip,3,data);
+}
+
+/**************** end of file ****************/
 
 
 /**************************************************************************
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( ym2608 )
+static void ym2608_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void ym2608_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(ym2608_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( ym2608 );				break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( ym2608 );				break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( ym2608 );				break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = ym2608_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = ym2608_start;				break;
+		case SNDINFO_PTR_STOP:							info->stop = ym2608_stop;				break;
+		case SNDINFO_PTR_RESET:							info->reset = ym2608_reset;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "YM2608");							break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Yamaha FM");						break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");								break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);							break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "YM2608";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Yamaha FM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }

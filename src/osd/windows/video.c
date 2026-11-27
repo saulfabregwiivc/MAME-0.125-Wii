@@ -2,40 +2,8 @@
 //
 //  video.c - Win32 video handling
 //
-//============================================================
-//
-//  Copyright Aaron Giles
-//  All rights reserved.
-//
-//  Redistribution and use in source and binary forms, with or
-//  without modification, are permitted provided that the
-//  following conditions are met:
-//
-//    * Redistributions of source code must retain the above
-//      copyright notice, this list of conditions and the
-//      following disclaimer.
-//    * Redistributions in binary form must reproduce the
-//      above copyright notice, this list of conditions and
-//      the following disclaimer in the documentation and/or
-//      other materials provided with the distribution.
-//    * Neither the name 'MAME' nor the names of its
-//      contributors may be used to endorse or promote
-//      products derived from this software without specific
-//      prior written permission.
-//
-//  THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND
-//  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-//  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-//  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
-//  EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-//  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-//  DAMAGE (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-//  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-//  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-//  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
-//  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//  Copyright Nicola Salmoria and the MAME Team.
+//  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //============================================================
 
@@ -54,11 +22,11 @@
 // MAME headers
 #include "osdepend.h"
 #include "driver.h"
+#include "profiler.h"
 #include "video/vector.h"
 #include "render.h"
 #include "rendutil.h"
 #include "ui.h"
-#include "uiinput.h"
 
 // MAMEOS headers
 #include "winmain.h"
@@ -98,12 +66,12 @@ static bitmap_t *effect_bitmap;
 //  PROTOTYPES
 //============================================================
 
-static void winvideo_exit(running_machine *machine);
+static void video_exit(running_machine *machine);
 static void init_monitors(void);
 static BOOL CALLBACK monitor_enum_callback(HMONITOR handle, HDC dc, LPRECT rect, LPARAM data);
 static win_monitor_info *pick_monitor(int index);
 
-static void check_osd_inputs(running_machine *machine);
+static void check_osd_inputs(void);
 
 static void extract_video_config(running_machine *machine);
 static void load_effect_overlay(running_machine *machine, const char *filename);
@@ -121,7 +89,7 @@ void winvideo_init(running_machine *machine)
 	int index;
 
 	// ensure we get called on the way out
-	add_exit_callback(machine, winvideo_exit);
+	add_exit_callback(machine, video_exit);
 
 	// extract data from the options
 	extract_video_config(machine);
@@ -139,21 +107,29 @@ void winvideo_init(running_machine *machine)
 		SetForegroundWindow(win_window_list->hwnd);
 
 	// possibly create the debug window, but don't show it yet
+#ifdef ENABLE_DEBUGGER
 	if (options_get_bool(mame_options(), OPTION_DEBUG))
 		debugwin_init_windows();
+#endif
 }
 
 
 //============================================================
-//  winvideo_exit
+//  video_exit
 //============================================================
 
-static void winvideo_exit(running_machine *machine)
+static void video_exit(running_machine *machine)
 {
 	// free the overlay effect
 	if (effect_bitmap != NULL)
 		bitmap_free(effect_bitmap);
 	effect_bitmap = NULL;
+
+	// possibly kill the debug window
+#ifdef ENABLE_DEBUGGER
+	if (options_get_bool(mame_options(), OPTION_DEBUG))
+		debugwin_destroy_windows();
+#endif
 
 	// free all of our monitor information
 	while (win_monitor_list != NULL)
@@ -235,7 +211,7 @@ void osd_update(running_machine *machine, int skip_redraw)
 	// poll the joystick values here
 	winwindow_process_events(machine, TRUE);
 	wininput_poll(machine);
-	check_osd_inputs(machine);
+	check_osd_inputs();
 }
 
 
@@ -287,7 +263,8 @@ static BOOL CALLBACK monitor_enum_callback(HMONITOR handle, HDC dc, LPRECT rect,
 	assert(result);
 
 	// allocate a new monitor info
-	monitor = alloc_clear_or_die(win_monitor_info);
+	monitor = malloc_or_die(sizeof(*monitor));
+	memset(monitor, 0, sizeof(*monitor));
 
 	// copy in the data
 	monitor->handle = handle;
@@ -375,15 +352,15 @@ finishit:
 //  check_osd_inputs
 //============================================================
 
-static void check_osd_inputs(running_machine *machine)
+static void check_osd_inputs(void)
 {
 	// check for toggling fullscreen mode
-	if (ui_input_pressed(machine, IPT_OSD_1))
+	if (input_ui_pressed(IPT_OSD_1))
 		winwindow_toggle_full_screen();
 
 #ifdef MESS
 	// check for toggling menu bar
-	if (ui_input_pressed(machine, IPT_OSD_2))
+	if (input_ui_pressed(IPT_OSD_2))
 		win_toggle_menubar();
 #endif
 }
@@ -403,10 +380,11 @@ static void extract_video_config(running_machine *machine)
 	video_config.prescale      = options_get_int(mame_options(), WINOPTION_PRESCALE);
 	video_config.keepaspect    = options_get_bool(mame_options(), WINOPTION_KEEPASPECT);
 	video_config.numscreens    = options_get_int(mame_options(), WINOPTION_NUMSCREENS);
-
+#ifdef ENABLE_DEBUGGER
 	// if we are in debug mode, never go full screen
 	if (options_get_bool(mame_options(), OPTION_DEBUG))
 		video_config.windowed = TRUE;
+#endif
 	stemp                      = options_get_string(mame_options(), WINOPTION_EFFECT);
 	if (strcmp(stemp, "none") != 0)
 		load_effect_overlay(machine, stemp);
@@ -470,7 +448,7 @@ static void extract_video_config(running_machine *machine)
 static void load_effect_overlay(running_machine *machine, const char *filename)
 {
 	const device_config *screen;
-	char *tempstr = alloc_array_or_die(char, strlen(filename) + 5);
+	char *tempstr = malloc_or_die(strlen(filename) + 5);
 	char *dest;
 
 	// append a .PNG extension
@@ -481,7 +459,7 @@ static void load_effect_overlay(running_machine *machine, const char *filename)
 	strcpy(dest, ".png");
 
 	// load the file
-	effect_bitmap = render_load_png(OPTION_ARTPATH, NULL, tempstr, NULL, NULL);
+	effect_bitmap = render_load_png(NULL, tempstr, NULL, NULL);
 	if (effect_bitmap == NULL)
 	{
 		mame_printf_error("Unable to load PNG file '%s'\n", tempstr);

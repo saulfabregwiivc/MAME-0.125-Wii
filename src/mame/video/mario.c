@@ -79,7 +79,7 @@ PALETTE_INIT( mario )
 
 WRITE8_HANDLER( mario_videoram_w )
 {
-	mario_state	*state = (mario_state *)space->machine->driver_data;
+	mario_state	*state = machine->driver_data;
 
 	state->videoram[offset] = data;
 	tilemap_mark_tile_dirty(state->bg_tilemap, offset);
@@ -87,51 +87,51 @@ WRITE8_HANDLER( mario_videoram_w )
 
 WRITE8_HANDLER( mario_gfxbank_w )
 {
-	mario_state	*state = (mario_state *)space->machine->driver_data;
+	mario_state	*state = machine->driver_data;
 
 	if (state->gfx_bank != (data & 0x01))
 	{
 		state->gfx_bank = data & 0x01;
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
 WRITE8_HANDLER( mario_palettebank_w )
 {
-	mario_state	*state = (mario_state *)space->machine->driver_data;
+	mario_state	*state = machine->driver_data;
 
 	if (state->palette_bank != (data & 0x01))
 	{
 		state->palette_bank = data & 0x01;
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
 WRITE8_HANDLER( mario_scroll_w )
 {
-	mario_state	*state = (mario_state *)space->machine->driver_data;
+	mario_state	*state = machine->driver_data;
 
 	state->gfx_scroll = data + 17;
 }
 
 WRITE8_HANDLER( mario_flip_w )
 {
-	mario_state	*state = (mario_state *)space->machine->driver_data;
+	mario_state	*state = machine->driver_data;
 
 	if (state->flip != (data & 0x01))
 	{
 		state->flip = data & 0x01;
 		if (state->flip)
-			tilemap_set_flip_all(space->machine, TILEMAP_FLIPX | TILEMAP_FLIPY);
+			tilemap_set_flip(ALL_TILEMAPS, TILEMAP_FLIPX | TILEMAP_FLIPY);
 		else
-			tilemap_set_flip_all(space->machine, 0);
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+			tilemap_set_flip(ALL_TILEMAPS, 0);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
 static TILE_GET_INFO( get_bg_tile_info )
 {
-	mario_state	*state = (mario_state *)machine->driver_data;
+	mario_state	*state = machine->driver_data;
 	int code = state->videoram[tile_index] + 256 * state->gfx_bank;
 	int color;
 
@@ -142,18 +142,18 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( mario )
 {
-	mario_state	*state = (mario_state *)machine->driver_data;
+	mario_state	*state = machine->driver_data;
 
-	state->bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	state->bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 
 	state->gfx_bank = 0;
 	state->palette_bank = 0;
 	state->gfx_scroll = 0;
-	state_save_register_global(machine, state->gfx_bank);
-	state_save_register_global(machine, state->palette_bank);
-	state_save_register_global(machine, state->gfx_scroll);
-	state_save_register_global(machine, state->flip);
+	state_save_register_global(state->gfx_bank);
+	state_save_register_global(state->palette_bank);
+	state_save_register_global(state->gfx_scroll);
+	state_save_register_global(state->flip);
 }
 
 /*
@@ -163,10 +163,7 @@ VIDEO_START( mario )
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
 {
-	/* TODO: draw_sprites should adopt the scanline logic from dkong.c
-     * The schematics have the same logic for sprite buffering.
-     */
-	mario_state	*state = (mario_state *)machine->driver_data;
+	mario_state	*state = machine->driver_data;
 	int offs;
 
 	for (offs = 0;offs < state->spriteram_size;offs += 4)
@@ -188,21 +185,23 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			{
 				y -= 14;
 				x -= 7;
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 						state->spriteram[offs + 2],
 						(state->spriteram[offs + 1] & 0x0f) + 16 * state->palette_bank + 32 * state->monitor,
 						!(state->spriteram[offs + 1] & 0x80),!(state->spriteram[offs + 1] & 0x40),
-						x, y,0);
+						x, y,
+						cliprect,TRANSPARENCY_PEN,0);
 			}
 			else
 			{
 				y += 1;
 				x -= 8;
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 						state->spriteram[offs + 2],
 						(state->spriteram[offs + 1] & 0x0f) + 16 * state->palette_bank + 32 * state->monitor,
 						(state->spriteram[offs + 1] & 0x80),(state->spriteram[offs + 1] & 0x40),
-						x, y,0);
+						x, y,
+						cliprect,TRANSPARENCY_PEN,0);
 			}
 		}
 	}
@@ -210,14 +209,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 VIDEO_UPDATE( mario )
 {
-	mario_state	*state = (mario_state *)screen->machine->driver_data;
+	mario_state	*state = screen->machine->driver_data;
 	int t;
 
 	t = input_port_read(screen->machine, "MONITOR");
 	if (t != state->monitor)
 	{
 		state->monitor = t;
-		tilemap_mark_all_tiles_dirty_all(screen->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 
 	tilemap_set_scrollx(state->bg_tilemap, 0, state->flip ? (HTOTAL-HBSTART) : 0);

@@ -8,7 +8,7 @@
 ******************************************************************************/
 
 #include "driver.h"
-#include "includes/nbmj9195.h"
+#include "deprecat.h"
 
 
 #define	VRAM_MAX	2
@@ -42,8 +42,8 @@ static UINT8 *nbmj9195_palette, *nbmj9195_nb22090_palette;
 static UINT8 *nbmj9195_clut[VRAM_MAX];
 
 
-static void nbmj9195_vramflip(running_machine *machine, int vram);
-static void nbmj9195_gfxdraw(running_machine *machine, int vram);
+static void nbmj9195_vramflip(int vram);
+static void nbmj9195_gfxdraw(int vram);
 
 
 /******************************************************************************
@@ -69,7 +69,7 @@ WRITE8_HANDLER( nbmj9195_palette_w )
 		g = ((nbmj9195_palette[offset + 0] & 0xf0) >> 4);
 		b = ((nbmj9195_palette[offset + 1] & 0x0f) >> 0);
 
-		palette_set_color_rgb(space->machine, (offset >> 1), pal4bit(r), pal4bit(g), pal4bit(b));
+		palette_set_color_rgb(machine, (offset >> 1), pal4bit(r), pal4bit(g), pal4bit(b));
 	}
 }
 
@@ -92,17 +92,17 @@ WRITE8_HANDLER( nbmj9195_nb22090_palette_w )
 	g = nbmj9195_nb22090_palette[(0x100 + (offs_h * 0x300) + offs_l)];
 	b = nbmj9195_nb22090_palette[(0x200 + (offs_h * 0x300) + offs_l)];
 
-	palette_set_color(space->machine, ((offs_h * 0x100) + offs_l), MAKE_RGB(r, g, b));
+	palette_set_color(machine, ((offs_h * 0x100) + offs_l), MAKE_RGB(r, g, b));
 }
 
 /******************************************************************************
 
 
 ******************************************************************************/
-static int nbmj9195_blitter_r(running_machine *machine, int vram, int offset)
+static int nbmj9195_blitter_r(int vram, int offset)
 {
 	int ret;
-	UINT8 *GFXROM = memory_region(machine, "gfx1");
+	UINT8 *GFXROM = memory_region(REGION_GFX1);
 
 	switch (offset)
 	{
@@ -114,7 +114,7 @@ static int nbmj9195_blitter_r(running_machine *machine, int vram, int offset)
 	return ret;
 }
 
-static void nbmj9195_blitter_w(running_machine *machine, int vram, int offset, int data)
+static void nbmj9195_blitter_w(int vram, int offset, int data)
 {
 	int new_line;
 
@@ -128,11 +128,11 @@ static void nbmj9195_blitter_w(running_machine *machine, int vram, int offset, i
 				//  if (data & 0x20) popmessage("Unknown GFX Flag!! (0x20)");
 					nbmj9195_flipscreen[vram] = (data & 0x40) ? 0 : 1;
 					nbmj9195_dispflag[vram] = (data & 0x80) ? 1 : 0;
-					nbmj9195_vramflip(machine, vram);
+					nbmj9195_vramflip(vram);
 					break;
 		case 0x01:	nbmj9195_scrollx[vram] = (nbmj9195_scrollx[vram] & 0x0100) | data; break;
 		case 0x02:	nbmj9195_scrollx[vram] = (nbmj9195_scrollx[vram] & 0x00ff) | ((data << 8) & 0x0100);
-					new_line = video_screen_get_vpos(machine->primary_screen);
+					new_line = video_screen_get_vpos(Machine->primary_screen);
 					if (nbmj9195_flipscreen[vram])
 					{
 						for ( ; nbmj9195_scanline[vram] < new_line; nbmj9195_scanline[vram]++)
@@ -155,7 +155,7 @@ static void nbmj9195_blitter_w(running_machine *machine, int vram, int offset, i
 		case 0x0b:	blitter_destx[vram] = (blitter_destx[vram]  & 0x00ff) | (data << 8); break;
 		case 0x0c:	blitter_desty[vram] = (blitter_desty[vram]  & 0xff00) | data; break;
 		case 0x0d:	blitter_desty[vram] = (blitter_desty[vram]  & 0x00ff) | (data << 8);
-					nbmj9195_gfxdraw(machine, vram);
+					nbmj9195_gfxdraw(vram);
 					break;
 		default:	break;
 	}
@@ -180,13 +180,13 @@ void nbmj9195_gfxflag2_w(int data)
 
 
 ******************************************************************************/
-static void nbmj9195_vramflip(running_machine *machine, int vram)
+static void nbmj9195_vramflip(int vram)
 {
 	static int nbmj9195_flipscreen_old[VRAM_MAX] = { 0, 0 };
 	int x, y;
 	UINT16 color1, color2;
-	int width = video_screen_get_width(machine->primary_screen);
-	int height = video_screen_get_height(machine->primary_screen);
+	int width = video_screen_get_width(Machine->primary_screen);
+	int height = video_screen_get_height(Machine->primary_screen);
 
 	if (nbmj9195_flipscreen[vram] == nbmj9195_flipscreen_old[vram]) return;
 
@@ -219,9 +219,9 @@ static void nbmj9195_vramflip(running_machine *machine, int vram)
 	nbmj9195_screen_refresh = 1;
 }
 
-static void update_pixel(running_machine *machine, int vram, int x, int y)
+static void update_pixel(int vram, int x, int y)
 {
-	UINT16 color = nbmj9195_videoram[vram][(y * video_screen_get_width(machine->primary_screen)) + x];
+	UINT16 color = nbmj9195_videoram[vram][(y * video_screen_get_width(Machine->primary_screen)) + x];
 	*BITMAP_ADDR16(nbmj9195_tmpbitmap[vram], y, x) = color;
 }
 
@@ -230,10 +230,10 @@ static TIMER_CALLBACK( blitter_timer_callback )
 	nb19010_busyflag = 1;
 }
 
-static void nbmj9195_gfxdraw(running_machine *machine, int vram)
+static void nbmj9195_gfxdraw(int vram)
 {
-	UINT8 *GFX = memory_region(machine, "gfx1");
-	int width = video_screen_get_width(machine->primary_screen);
+	UINT8 *GFX = memory_region(REGION_GFX1);
+	int width = video_screen_get_width(Machine->primary_screen);
 
 	int x, y;
 	int dx1, dx2, dy;
@@ -242,7 +242,7 @@ static void nbmj9195_gfxdraw(running_machine *machine, int vram)
 	int skipx, skipy;
 	int ctrx, ctry;
 	UINT16 color, color1, color2;
-	int gfxaddr, gfxlen;
+	int gfxaddr;
 
 	nb19010_busyctr = 0;
 
@@ -279,20 +279,19 @@ static void nbmj9195_gfxdraw(running_machine *machine, int vram)
 		skipy = -1;
 	}
 
-	gfxlen = memory_region_length(machine, "gfx1");
 	gfxaddr = ((blitter_src_addr[vram] + 2) & 0x00ffffff);
 
 	for (y = starty, ctry = sizey; ctry >= 0; y += skipy, ctry--)
 	{
 		for (x = startx, ctrx = sizex; ctrx >= 0; x += skipx, ctrx--)
 		{
-			if ((gfxaddr > (gfxlen - 1)))
+			if ((gfxaddr > (memory_region_length(REGION_GFX1) - 1)))
 			{
 #ifdef MAME_DEBUG
 				popmessage("GFXROM ADDR OVER:%08X DX,%d,DY:%d,SX:%d,SY:%d", gfxaddr, startx, starty, sizex,sizey);
 				logerror("GFXROM ADDR OVER:%08X DX,%d,DY:%d,SX:%d,SY:%d\n", gfxaddr, startx, starty, sizex,sizey);
 #endif
-				gfxaddr &= (gfxlen - 1);
+				gfxaddr &= (memory_region_length(REGION_GFX1) - 1);
 			}
 
 			color = GFX[gfxaddr++];
@@ -366,12 +365,12 @@ static void nbmj9195_gfxdraw(running_machine *machine, int vram)
 			if (((color1 & 0x00ff) != 0x00ff) || (!nbmj9195_transparency[vram]))
 			{
 				nbmj9195_videoram[vram][(dy * width) + dx1] = color1;
-				update_pixel(machine, vram, dx1, dy);
+				update_pixel(vram, dx1, dy);
 			}
 			if (((color2 & 0x00ff) != 0x00ff) || (!nbmj9195_transparency[vram]))
 			{
 				nbmj9195_videoram[vram][(dy * width) + dx2] = color2;
-				update_pixel(machine, vram, dx2, dy);
+				update_pixel(vram, dx2, dy);
 			}
 
 			nb19010_busyctr++;
@@ -387,18 +386,18 @@ static void nbmj9195_gfxdraw(running_machine *machine, int vram)
 	nb19010_busyflag = 0;
 
 	/* 1650ns per count */
-	timer_set(machine, ATTOTIME_IN_NSEC(nb19010_busyctr * 1650), NULL, 0, blitter_timer_callback);
+	timer_set(ATTOTIME_IN_NSEC(nb19010_busyctr * 1650), NULL, 0, blitter_timer_callback);
 }
 
 /******************************************************************************
 
 
 ******************************************************************************/
-WRITE8_HANDLER( nbmj9195_blitter_0_w )	{ nbmj9195_blitter_w(space->machine, 0, offset, data); }
-WRITE8_HANDLER( nbmj9195_blitter_1_w )	{ nbmj9195_blitter_w(space->machine, 1, offset, data); }
+WRITE8_HANDLER( nbmj9195_blitter_0_w )	{ nbmj9195_blitter_w(0, offset, data); }
+WRITE8_HANDLER( nbmj9195_blitter_1_w )	{ nbmj9195_blitter_w(1, offset, data); }
 
-READ8_HANDLER( nbmj9195_blitter_0_r )	{ return nbmj9195_blitter_r(space->machine, 0, offset); }
-READ8_HANDLER( nbmj9195_blitter_1_r )	{ return nbmj9195_blitter_r(space->machine, 1, offset); }
+READ8_HANDLER( nbmj9195_blitter_0_r )	{ return nbmj9195_blitter_r(0, offset); }
+READ8_HANDLER( nbmj9195_blitter_1_r )	{ return nbmj9195_blitter_r(1, offset); }
 
 WRITE8_HANDLER( nbmj9195_clut_0_w )		{ nbmj9195_clut_w(0, offset, data); }
 WRITE8_HANDLER( nbmj9195_clut_1_w )		{ nbmj9195_clut_w(1, offset, data); }
@@ -413,9 +412,10 @@ VIDEO_START( nbmj9195_1layer )
 	int height = video_screen_get_height(machine->primary_screen);
 
 	nbmj9195_tmpbitmap[0] = video_screen_auto_bitmap_alloc(machine->primary_screen);
-	nbmj9195_videoram[0] = auto_alloc_array_clear(machine, UINT16, width * height);
-	nbmj9195_palette = auto_alloc_array(machine, UINT8, 0x200);
-	nbmj9195_clut[0] = auto_alloc_array(machine, UINT8, 0x1000);
+	nbmj9195_videoram[0] = auto_malloc(width * height * sizeof(UINT16));
+	nbmj9195_palette = auto_malloc(0x200 * sizeof(UINT8));
+	nbmj9195_clut[0] = auto_malloc(0x1000 * sizeof(UINT8));
+	memset(nbmj9195_videoram[0], 0x0000, (width * height * sizeof(UINT16)));
 	nbmj9195_scanline[0] = nbmj9195_scanline[1] = SCANLINE_MIN;
 	nb19010_busyflag = 1;
 	gfxdraw_mode = 0;
@@ -428,11 +428,13 @@ VIDEO_START( nbmj9195_2layer )
 
 	nbmj9195_tmpbitmap[0] = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	nbmj9195_tmpbitmap[1] = video_screen_auto_bitmap_alloc(machine->primary_screen);
-	nbmj9195_videoram[0] = auto_alloc_array_clear(machine, UINT16, width * height);
-	nbmj9195_videoram[1] = auto_alloc_array_clear(machine, UINT16, width * height);
-	nbmj9195_palette = auto_alloc_array(machine, UINT8, 0x200);
-	nbmj9195_clut[0] = auto_alloc_array(machine, UINT8, 0x1000);
-	nbmj9195_clut[1] = auto_alloc_array(machine, UINT8, 0x1000);
+	nbmj9195_videoram[0] = auto_malloc(width * height * sizeof(UINT16));
+	nbmj9195_videoram[1] = auto_malloc(width * height * sizeof(UINT16));
+	nbmj9195_palette = auto_malloc(0x200 * sizeof(UINT8));
+	nbmj9195_clut[0] = auto_malloc(0x1000 * sizeof(UINT8));
+	nbmj9195_clut[1] = auto_malloc(0x1000 * sizeof(UINT8));
+	memset(nbmj9195_videoram[0], 0x0000, (width * height * sizeof(UINT16)));
+	memset(nbmj9195_videoram[1], 0x0000, (width * height * sizeof(UINT16)));
 	nbmj9195_scanline[0] = nbmj9195_scanline[1] = SCANLINE_MIN;
 	nb19010_busyflag = 1;
 	gfxdraw_mode = 1;
@@ -445,13 +447,17 @@ VIDEO_START( nbmj9195_nb22090 )
 
 	nbmj9195_tmpbitmap[0] = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	nbmj9195_tmpbitmap[1] = video_screen_auto_bitmap_alloc(machine->primary_screen);
-	nbmj9195_videoram[0] = auto_alloc_array_clear(machine, UINT16, width * height);
-	nbmj9195_videoram[1] = auto_alloc_array_clear(machine, UINT16, width * height);
-	nbmj9195_videoworkram[0] = auto_alloc_array_clear(machine, UINT16, width * height);
-	nbmj9195_videoworkram[1] = auto_alloc_array_clear(machine, UINT16, width * height);
-	nbmj9195_nb22090_palette = auto_alloc_array(machine, UINT8, 0xc00);
-	nbmj9195_clut[0] = auto_alloc_array(machine, UINT8, 0x1000);
-	nbmj9195_clut[1] = auto_alloc_array(machine, UINT8, 0x1000);
+	nbmj9195_videoram[0] = auto_malloc(width * height * sizeof(UINT16));
+	nbmj9195_videoram[1] = auto_malloc(width * height * sizeof(UINT16));
+	nbmj9195_videoworkram[0] = auto_malloc(width * height * sizeof(UINT16));
+	nbmj9195_videoworkram[1] = auto_malloc(width * height * sizeof(UINT16));
+	nbmj9195_nb22090_palette = auto_malloc(0xc00 * sizeof(UINT8));
+	nbmj9195_clut[0] = auto_malloc(0x1000 * sizeof(UINT8));
+	nbmj9195_clut[1] = auto_malloc(0x1000 * sizeof(UINT8));
+	memset(nbmj9195_videoram[0], 0x0000, (width * height * sizeof(UINT16)));
+	memset(nbmj9195_videoram[1], 0x0000, (width * height * sizeof(UINT16)));
+	memset(nbmj9195_videoworkram[0], 0x0000, (width * height * sizeof(UINT16)));
+	memset(nbmj9195_videoworkram[1], 0x0000, (width * height * sizeof(UINT16)));
 	nbmj9195_scanline[0] = nbmj9195_scanline[1] = SCANLINE_MIN;
 	nb19010_busyflag = 1;
 	gfxdraw_mode = 2;
@@ -477,10 +483,10 @@ VIDEO_UPDATE( nbmj9195 )
 		for (y = 0; y < height; y++)
 			for (x = 0; x < width; x++)
 			{
-				update_pixel(screen->machine, 0, x, y);
+				update_pixel(0, x, y);
 
 				if (gfxdraw_mode)
-					update_pixel(screen->machine, 1, x, y);
+					update_pixel(1, x, y);
 			}
 	}
 
@@ -509,7 +515,7 @@ VIDEO_UPDATE( nbmj9195 )
 		// nbmj9195 1layer
 		copyscrollbitmap(bitmap, nbmj9195_tmpbitmap[0], SCANLINE_MAX, nbmj9195_scrollx_raster[0], 1, &scrolly[0], cliprect);
 	else
-		bitmap_fill(bitmap, 0, 0x0ff);
+		fillbitmap(bitmap, 0x0ff, 0);
 
 	if (nbmj9195_dispflag[1])
 	{

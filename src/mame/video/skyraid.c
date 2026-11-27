@@ -17,7 +17,7 @@ static bitmap_t *helper;
 
 VIDEO_START( skyraid )
 {
-	helper = auto_bitmap_alloc(machine, 128, 240, video_screen_get_format(machine->primary_screen));
+	helper = auto_bitmap_alloc(128, 240, video_screen_get_format(machine->primary_screen));
 }
 
 
@@ -35,14 +35,14 @@ static void draw_text(running_machine *machine, bitmap_t* bitmap, const rectangl
 		y = 136 + 16 * (i ^ 1);
 
 		for (x = 0; x < bitmap->width; x += 16)
-			drawgfx_transpen(bitmap, cliprect, machine->gfx[0], *p++, 0, 0, 0, 	x, y, 0);
+			drawgfx(bitmap, machine->gfx[0], *p++, 0, 0, 0, 	x, y, cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
 
-static void draw_terrain(running_machine *machine, bitmap_t* bitmap, const rectangle *cliprect)
+static void draw_terrain(bitmap_t* bitmap, const rectangle *cliprect)
 {
-	const UINT8* p = memory_region(machine, "user1");
+	const UINT8* p = memory_region(REGION_USER1);
 
 	int x;
 	int y;
@@ -67,7 +67,7 @@ static void draw_terrain(running_machine *machine, bitmap_t* bitmap, const recta
 			r.max_y = y + 1;
 			r.max_x = x + 31 - count;
 
-			bitmap_fill(bitmap, &r, color);
+			fillbitmap(bitmap, color, &r);
 
 			x += 32 - count;
 		}
@@ -89,9 +89,9 @@ static void draw_sprites(running_machine *machine, bitmap_t* bitmap, const recta
 		vert -= 31;
 
 		if (flag & 1)
-			drawgfx_transpen(bitmap, cliprect, machine->gfx[1],
+			drawgfx(bitmap, machine->gfx[1],
 				code ^ 15, code >> 3, 0, 0,
-				horz / 2, vert, 2);
+				horz / 2, vert, cliprect, TRANSPARENCY_PEN, 2);
 	}
 }
 
@@ -111,16 +111,16 @@ static void draw_missiles(running_machine *machine, bitmap_t* bitmap, const rect
 		vert -= 15;
 		horz -= 31;
 
-		drawgfx_transpen(bitmap, cliprect, machine->gfx[2],
+		drawgfx(bitmap, machine->gfx[2],
 			code ^ 15, 0, 0, 0,
-			horz / 2, vert, 0);
+			horz / 2, vert, cliprect, TRANSPARENCY_PEN, 0);
 	}
 }
 
 
-static void draw_trapezoid(running_machine *machine, bitmap_t* dst, bitmap_t* src)
+static void draw_trapezoid(bitmap_t* dst, bitmap_t* src)
 {
-	const UINT8* p = memory_region(machine, "user2");
+	const UINT8* p = memory_region(REGION_USER2);
 
 	int x;
 	int y;
@@ -141,12 +141,12 @@ static void draw_trapezoid(running_machine *machine, bitmap_t* dst, bitmap_t* sr
 
 VIDEO_UPDATE( skyraid )
 {
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
-	draw_terrain(screen->machine, helper, NULL);
-	draw_sprites(screen->machine, helper, NULL);
-	draw_missiles(screen->machine, helper, NULL);
-	draw_trapezoid(screen->machine, bitmap, helper);
+	draw_terrain(helper, cliprect);
+	draw_sprites(screen->machine, helper, cliprect);
+	draw_missiles(screen->machine, helper, cliprect);
+	draw_trapezoid(bitmap, helper);
 	draw_text(screen->machine, bitmap, cliprect);
 	return 0;
 }

@@ -106,7 +106,7 @@ static void set_pens(colortable_t *colortable)
 WRITE8_HANDLER( cvs_video_fx_w )
 {
 	if (data & 0xce)
-		logerror("%4x : CVS: Unimplemented CVS video fx = %2x\n",cpu_get_pc(space->cpu), data & 0xce);
+		logerror("%4x : CVS: Unimplemented CVS video fx = %2x\n",activecpu_get_pc(), data & 0xce);
 
     stars_on = data & 0x01;
 
@@ -186,9 +186,9 @@ VIDEO_START( cvs )
 	width = video_screen_get_width(machine->primary_screen);
 	height = video_screen_get_height(machine->primary_screen);
 
-	s2636_0 = s2636_config(machine, cvs_s2636_0_ram, height, width, CVS_S2636_Y_OFFSET, CVS_S2636_X_OFFSET);
-	s2636_1 = s2636_config(machine, cvs_s2636_1_ram, height, width, CVS_S2636_Y_OFFSET, CVS_S2636_X_OFFSET);
-	s2636_2 = s2636_config(machine, cvs_s2636_2_ram, height, width, CVS_S2636_Y_OFFSET, CVS_S2636_X_OFFSET);
+	s2636_0 = s2636_config(cvs_s2636_0_ram, height, width, CVS_S2636_Y_OFFSET, CVS_S2636_X_OFFSET);
+	s2636_1 = s2636_config(cvs_s2636_1_ram, height, width, CVS_S2636_Y_OFFSET, CVS_S2636_X_OFFSET);
+	s2636_2 = s2636_config(cvs_s2636_2_ram, height, width, CVS_S2636_Y_OFFSET, CVS_S2636_X_OFFSET);
 
 	/* create helper bitmaps */
 	background_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
@@ -208,6 +208,7 @@ void cvs_scroll_stars(void)
 VIDEO_UPDATE( cvs )
 {
 	static const int ram_based_char_start_indices[] = { 0xe0, 0xc0, 0x100, 0x80 };
+	int code;
 	offs_t offs;
 	int scroll[8];
 	UINT8 character_banking_mode;
@@ -222,6 +223,14 @@ VIDEO_UPDATE( cvs )
 
 	character_banking_mode = cvs_get_character_banking_mode();
 
+	/* ROM based tiles first */
+	for (code = 0; code < ram_based_char_start_indices[character_banking_mode]; code++)
+		decodechar(screen->machine->gfx[0], code, memory_region(REGION_GFX1));
+
+	/* now the RAM based ones */
+	for (; code < 0x100; code++)
+		decodechar(screen->machine->gfx[0], code, cvs_character_ram);
+
 	/* draw the background */
 	for (offs = 0; offs < 0x0400; offs++)
 	{
@@ -233,12 +242,11 @@ VIDEO_UPDATE( cvs )
 		UINT8 x = offs << 3;
 		UINT8 y = offs >> 5 << 3;
 
-		int gfxnum = (code < ram_based_char_start_indices[character_banking_mode]) ? 0 : 1;
-
-		drawgfx_opaque(background_bitmap, 0, screen->machine->gfx[gfxnum],
+		drawgfx(background_bitmap, screen->machine->gfx[0],
 				code, color,
 				0, 0,
-				x, y);
+				x, y,
+				0, TRANSPARENCY_NONE, 0);
 
 		/* foreground for collision detection */
 		if (color & 0x80)
@@ -251,10 +259,11 @@ VIDEO_UPDATE( cvs )
 				collision_color = 0x102;
 		}
 
-		drawgfx_opaque(cvs_collision_background, 0, screen->machine->gfx[gfxnum],
+		drawgfx(cvs_collision_background, screen->machine->gfx[0],
 				code, collision_color,
 				0, 0,
-				x, y);
+				x, y,
+				0, TRANSPARENCY_NONE, 0);
 	}
 
 
@@ -352,10 +361,10 @@ VIDEO_UPDATE( cvs )
 
 			if ((y & 1) ^ ((x >> 4) & 1))
 			{
-				if (flip_screen_x_get(screen->machine))
+				if (flip_screen_x_get())
 					x = ~x;
 
-				if (flip_screen_y_get(screen->machine))
+				if (flip_screen_y_get())
 					y = ~y;
 
 				if ((y >= cliprect->min_y) && (y <= cliprect->max_y) &&

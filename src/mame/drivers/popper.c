@@ -79,7 +79,6 @@ Notes:
 */
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "deprecat.h"
 #include "sound/ay8910.h"
 
@@ -97,7 +96,12 @@ WRITE8_HANDLER( popper_gfx_bank_w );
 PALETTE_INIT( popper );
 VIDEO_START( popper );
 VIDEO_UPDATE( popper );
+static UINT8 *popper_sharedram;
 
+static READ8_HANDLER( popper_sharedram_r )
+{
+	return popper_sharedram[offset];
+}
 
 //e000                  e001                  e002                  e003
 //76543210              76543210              76543210              76543210
@@ -132,84 +136,102 @@ static READ8_HANDLER( popper_input_ports_r )
 	switch (offset)
 	{
 		//           player inputs        dsw1                           dsw2
-		case 0: data=input_port_read(space->machine, "IN0") | ((input_port_read(space->machine, "DSW1") & 0x02)<<5) | ((input_port_read(space->machine, "DSW2") & 0x01)<<4); break;
-		case 1: data=input_port_read(space->machine, "IN1") | ((input_port_read(space->machine, "DSW1") & 0x01)<<6) | ((input_port_read(space->machine, "DSW2") & 0x02)<<3); break;
-		case 2: data=input_port_read(space->machine, "IN2") | ((input_port_read(space->machine, "DSW1") & 0x08)<<3) | ((input_port_read(space->machine, "DSW2") & 0x04)<<2); break;
-		case 3: data=input_port_read(space->machine, "IN3") | ((input_port_read(space->machine, "DSW1") & 0x04)<<4) | ((input_port_read(space->machine, "DSW2") & 0x08)<<1); break;
-		case 4: data=                   ((input_port_read(space->machine, "DSW1") & 0x20)<<2) | ((input_port_read(space->machine, "DSW2") & 0x10)<<1); break;
-		case 5: data=                   ((input_port_read(space->machine, "DSW1") & 0x10)<<3) | ((input_port_read(space->machine, "DSW2") & 0x20)<<0); break;
-		case 6: data=                   ((input_port_read(space->machine, "DSW1") & 0x80)<<0) | ((input_port_read(space->machine, "DSW2") & 0x40)>>1); break;
-		case 7: data=                   ((input_port_read(space->machine, "DSW1") & 0x40)<<1) | ((input_port_read(space->machine, "DSW2") & 0x80)>>2); break;
+		case 0: data=input_port_read_indexed(machine, 0) | ((input_port_read_indexed(machine, 4)&0x02)<<5) | ((input_port_read_indexed(machine, 5)&0x01)<<4); break;
+		case 1: data=input_port_read_indexed(machine, 1) | ((input_port_read_indexed(machine, 4)&0x01)<<6) | ((input_port_read_indexed(machine, 5)&0x02)<<3); break;
+		case 2: data=input_port_read_indexed(machine, 2) | ((input_port_read_indexed(machine, 4)&0x08)<<3) | ((input_port_read_indexed(machine, 5)&0x04)<<2); break;
+		case 3: data=input_port_read_indexed(machine, 3) | ((input_port_read_indexed(machine, 4)&0x04)<<4) | ((input_port_read_indexed(machine, 5)&0x08)<<1); break;
+		case 4: data=                   ((input_port_read_indexed(machine, 4)&0x20)<<2) | ((input_port_read_indexed(machine, 5)&0x10)<<1); break;
+		case 5: data=                   ((input_port_read_indexed(machine, 4)&0x10)<<3) | ((input_port_read_indexed(machine, 5)&0x20)<<0); break;
+		case 6: data=                   ((input_port_read_indexed(machine, 4)&0x80)<<0) | ((input_port_read_indexed(machine, 5)&0x40)>>1); break;
+		case 7: data=                   ((input_port_read_indexed(machine, 4)&0x40)<<1) | ((input_port_read_indexed(machine, 5)&0x80)>>2); break;
 	}
 	return data;
 }
 
 static READ8_HANDLER( popper_soundcpu_nmi_r )
 {
-	cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_NMI, PULSE_LINE);
+	cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 	return 0;
 }
 
-static ADDRESS_MAP_START( popper_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x5fff) AM_ROM
-	AM_RANGE(0xc000, 0xc1bf) AM_RAM
-	AM_RANGE(0xc1c0, 0xc1ff) AM_RAM_WRITE(popper_ol_videoram_w) AM_BASE(&popper_ol_videoram)
-	AM_RANGE(0xc200, 0xc61f) AM_RAM_WRITE(popper_videoram_w) AM_BASE(&popper_videoram)
-	AM_RANGE(0xc620, 0xc9bf) AM_RAM
-	AM_RANGE(0xc9c0, 0xc9ff) AM_RAM_WRITE(popper_ol_attribram_w) AM_BASE(&popper_ol_attribram)
-	AM_RANGE(0xca00, 0xce1f) AM_RAM_WRITE(popper_attribram_w) AM_BASE(&popper_attribram)
-	AM_RANGE(0xce20, 0xcfff) AM_RAM
-	AM_RANGE(0xd000, 0xd7ff) AM_RAM AM_BASE(&popper_spriteram) AM_SIZE(&popper_spriteram_size)
-	AM_RANGE(0xd800, 0xdfff) AM_RAM AM_SHARE(1)
+static WRITE8_HANDLER( popper_sharedram_w )
+{
+	popper_sharedram[offset]=data;
+}
+
+static ADDRESS_MAP_START( popper_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x5fff) AM_READ(SMH_ROM)
+	AM_RANGE(0xc000, 0xd7ff) AM_READ(SMH_RAM)
+	AM_RANGE(0xd800, 0xdfff) AM_READ(SMH_RAM)					//shared with sound cpu
 	AM_RANGE(0xe000, 0xe007) AM_READ(popper_input_ports_r)
+	AM_RANGE(0xe400, 0xe400) AM_READ(popper_soundcpu_nmi_r)
+	AM_RANGE(0xf800, 0xf800) AM_READ(SMH_NOP)					//?? read once at startup
+	AM_RANGE(0xfc00, 0xfc00) AM_READ(SMH_NOP)					//?? possibly watchdog
+	AM_RANGE(0xffff, 0xffff) AM_READ(SMH_NOP)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( popper_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x5fff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xc000, 0xc1bf) AM_WRITE(SMH_RAM)
+	AM_RANGE(0xc1c0, 0xc1ff) AM_WRITE(popper_ol_videoram_w) AM_BASE(&popper_ol_videoram)
+	AM_RANGE(0xc200, 0xc61f) AM_WRITE(popper_videoram_w) AM_BASE(&popper_videoram)
+	AM_RANGE(0xc620, 0xc9bf) AM_WRITE(SMH_RAM)
+	AM_RANGE(0xc9c0, 0xc9ff) AM_WRITE(popper_ol_attribram_w) AM_BASE(&popper_ol_attribram)
+	AM_RANGE(0xca00, 0xce1f) AM_WRITE(popper_attribram_w) AM_BASE(&popper_attribram)
+	AM_RANGE(0xce20, 0xcfff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0xd000, 0xd7ff) AM_WRITE(SMH_RAM) AM_BASE(&popper_spriteram) AM_SIZE(&popper_spriteram_size)
+	AM_RANGE(0xd800, 0xdfff) AM_WRITE(SMH_RAM) AM_BASE(&popper_sharedram)	//shared with sound cpu
 	AM_RANGE(0xe000, 0xe000) AM_WRITE(interrupt_enable_w)
 	AM_RANGE(0xe001, 0xe001) AM_WRITE(popper_flipscreen_w)
 	AM_RANGE(0xe002, 0xe002) AM_WRITE(popper_e002_w)				//?? seems to be graphic related
 	AM_RANGE(0xe003, 0xe003) AM_WRITE(popper_gfx_bank_w)
-	AM_RANGE(0xe004, 0xe007) AM_WRITENOP					//?? range cleared once when the SP is set
-	AM_RANGE(0xe400, 0xe400) AM_READ(popper_soundcpu_nmi_r)
-	AM_RANGE(0xf800, 0xf800) AM_READNOP					//?? read once at startup
-	AM_RANGE(0xfc00, 0xfc00) AM_READNOP					//?? possibly watchdog
-	AM_RANGE(0xffff, 0xffff) AM_READNOP
+	AM_RANGE(0xe004, 0xe007) AM_WRITE(SMH_NOP)					//?? range cleared once when the SP is set
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( popper_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x0fff) AM_ROM
-	AM_RANGE(0x8000, 0x8001) AM_DEVWRITE("ay1", ay8910_address_data_w)
-	AM_RANGE(0x8002, 0x8002) AM_READNOP					//?? all read once at startup and the
-	AM_RANGE(0x8002, 0x8002) AM_WRITENOP				//?? same writes as 0x8000 (mostly)
-	AM_RANGE(0x8003, 0x8003) AM_READNOP					//?? result ignored, looks like part
-	AM_RANGE(0xa000, 0xa001) AM_DEVWRITE("ay2", ay8910_address_data_w)
-	AM_RANGE(0xa002, 0xa002) AM_READNOP					//?? of AY8910 initialisation
-	AM_RANGE(0xa002, 0xa002) AM_WRITENOP				//?? same writes as 0xa000
-	AM_RANGE(0xd800, 0xdfff) AM_RAM AM_SHARE(1)
+static ADDRESS_MAP_START( popper_sound_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x0fff) AM_READ(SMH_ROM)
+	AM_RANGE(0x8002, 0x8002) AM_READ(SMH_NOP)					//?? all read once at startup and the
+	AM_RANGE(0x8003, 0x8003) AM_READ(SMH_NOP)					//?? result ignored, looks like part
+	AM_RANGE(0xa002, 0xa002) AM_READ(SMH_NOP)					//?? of AY8910 initialisation
+	AM_RANGE(0xd800, 0xdfff) AM_READ(popper_sharedram_r)
+ADDRESS_MAP_END
+
+static ADDRESS_MAP_START( popper_sound_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x0fff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x8000, 0x8000) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x8001, 0x8001) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x8002, 0x8002) AM_WRITE(SMH_NOP)					//?? same writes as 0x8000 (mostly)
+	AM_RANGE(0xa000, 0xa000) AM_WRITE(AY8910_control_port_1_w)
+	AM_RANGE(0xa001, 0xa001) AM_WRITE(AY8910_write_port_1_w)
+	AM_RANGE(0xa002, 0xa002) AM_WRITE(SMH_NOP)					//?? same writes as 0xa000
+	AM_RANGE(0xd800, 0xdfff) AM_WRITE(popper_sharedram_w)
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( popper )
-	PORT_START("IN0")
+	PORT_START_TAG("IN0")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON1 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_START1 )
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN1 )			//ignored if held for 12 or more frames
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_SERVICE1 )
 
-	PORT_START("IN1")
+	PORT_START_TAG("IN1")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_8WAY
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_8WAY
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_8WAY
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_8WAY
 
-	PORT_START("IN2")
+	PORT_START_TAG("IN2")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_COCKTAIL
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_START2 )
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN2 )			//ignored if held for 12 or more frames
 
-	PORT_START("IN3")
+	PORT_START_TAG("IN3")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_COCKTAIL
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_COCKTAIL
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_COCKTAIL
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_UP ) PORT_8WAY PORT_COCKTAIL
 
-	PORT_START("DSW1")	/* FAKE DSW1 */
+	PORT_START_TAG("IN4")	/* FAKE DSW1 */
 	PORT_DIPNAME( 0x03, 0x00, DEF_STR( Coin_A ) )		//SW1:1-2
 	PORT_DIPSETTING(    0x02, DEF_STR( 3C_1C ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( 2C_1C ) )
@@ -231,7 +253,7 @@ static INPUT_PORTS_START( popper )
 	PORT_DIPSETTING(    0x80, "40k, then every 70k" )
 	PORT_DIPSETTING(    0xc0, "50k, then every 70k" )
 
-	PORT_START("DSW2")	/* FAKE DSW2 */
+	PORT_START_TAG("IN5")	/* FAKE DSW2 */
 	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Demo_Sounds ) )	//SW2:1
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( On ) )
@@ -281,25 +303,26 @@ static const gfx_layout popper_spritelayout =
 };
 
 static GFXDECODE_START( popper )
-	GFXDECODE_ENTRY( "gfx1", 0, popper_charlayout,   0, 16 )
-	GFXDECODE_ENTRY( "gfx2", 0, popper_spritelayout, 0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, popper_charlayout,   0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, popper_spritelayout, 0, 16 )
 GFXDECODE_END
 
 static MACHINE_DRIVER_START( popper )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80,18432000/6)
-	MDRV_CPU_PROGRAM_MAP(popper_map)
-	MDRV_CPU_VBLANK_INT("screen", nmi_line_pulse)
+	MDRV_CPU_ADD(Z80,18432000/6)
+	MDRV_CPU_PROGRAM_MAP(popper_readmem,popper_writemem)
+	MDRV_CPU_VBLANK_INT("main", nmi_line_pulse)
 
-	MDRV_CPU_ADD("audiocpu", Z80,18432000/12)
-	MDRV_CPU_PROGRAM_MAP(popper_sound_map)
+	MDRV_CPU_ADD(Z80,18432000/12)
+	/* audio CPU */
+	MDRV_CPU_PROGRAM_MAP(popper_sound_readmem,popper_sound_writemem)
 	MDRV_CPU_VBLANK_INT_HACK(irq0_line_hold,4)		//NMIs caused by the main CPU
 
-	MDRV_QUANTUM_TIME(HZ(1800))
+	MDRV_INTERLEAVE(30)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -316,31 +339,31 @@ static MACHINE_DRIVER_START( popper )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, 18432000/12)
+	MDRV_SOUND_ADD(AY8910, 18432000/12)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("ay2", AY8910, 18432000/12)
+	MDRV_SOUND_ADD(AY8910, 18432000/12)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
 
 
 ROM_START( popper )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "p1",   0x0000, 0x2000, CRC(56881b70) SHA1(d3ade7a54a6cb8a0babf0d667a6b27f492a739dc) )
 	ROM_LOAD( "p2",   0x2000, 0x2000, CRC(a054d9d2) SHA1(fcd86e7247b40cf07ea595a64c104b99b0e93ced) )
 	ROM_LOAD( "p3",   0x4000, 0x2000, CRC(6201928a) SHA1(53b571b9f2c0568f10cd974641863c2e00777b46) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "p0",   0x0000, 0x1000, CRC(ef5f7c5b) SHA1(c63a3d9ef2868ad7eaacddec810d62d2e124dc15) )
 
-	ROM_REGION( 0x2000, "gfx1", 0 )
+	ROM_REGION( 0x2000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "p4",   0x0000, 0x2000, CRC(86203349) SHA1(cce2dd3fa786c2fb3ca80e7b93adf94db3b46b01) )
 
-	ROM_REGION( 0x4000, "gfx2", 0 )
+	ROM_REGION( 0x4000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD( "p5",   0x0000, 0x2000, CRC(a21ac194) SHA1(2c0e3df8981a12d383b1c4619a0b95a7c2d176a7) )
 	ROM_LOAD( "p6",   0x2000, 0x2000, CRC(d99fa790) SHA1(201271ee4fb812236a38cb5f9070ac29e8186097) )
 
-	ROM_REGION( 0x0040, "proms", 0 )
+	ROM_REGION( 0x0040, REGION_PROMS, 0 )
 	ROM_LOAD( "p.m3", 0x0000, 0x0020, CRC(713217aa) SHA1(6083c3432bf94c9e983fcc79171529f519c86105) )
 	ROM_LOAD( "p.m4", 0x0020, 0x0020, CRC(384de5c1) SHA1(892c89a01c11671c5708113b4e4c27b84be37ea6) )
 ROM_END

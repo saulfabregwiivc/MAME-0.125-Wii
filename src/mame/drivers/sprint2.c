@@ -18,7 +18,6 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/m6502/m6502.h"
 #include "sprint2.h"
 #include "sound/discrete.h"
 
@@ -50,7 +49,7 @@ static DRIVER_INIT( dominos )
 
 static int service_mode(running_machine *machine)
 {
-	UINT8 v = input_port_read(machine, "INB");
+	UINT8 v = input_port_read_indexed(machine, 2);
 
 	if (GAME_IS_SPRINT1)
 	{
@@ -71,7 +70,6 @@ static int service_mode(running_machine *machine)
 
 static INTERRUPT_GEN( sprint2 )
 {
-	const device_config *discrete = devtag_get_device(device->machine, "discrete");
 	static UINT8 dial[2];
 
 	/* handle steering wheels */
@@ -82,7 +80,7 @@ static INTERRUPT_GEN( sprint2 )
 
 		for (i = 0; i < 2; i++)
 		{
-			signed char delta = input_port_read(device->machine, i ? "DIAL_P2" : "DIAL_P1") - dial[i];
+			signed char delta = input_port_read_indexed(machine, 6 + i) - dial[i];
 
 			if (delta < 0)
 			{
@@ -95,7 +93,7 @@ static INTERRUPT_GEN( sprint2 )
 
 			dial[i] += delta;
 
-			switch (input_port_read(device->machine, i ? "GEAR_P2" : "GEAR_P1") & 15)
+			switch (input_port_read_indexed(machine, 4 + i) & 15)
 			{
 			case 1: gear[i] = 1; break;
 			case 2: gear[i] = 2; break;
@@ -105,16 +103,16 @@ static INTERRUPT_GEN( sprint2 )
 		}
 	}
 
-	discrete_sound_w(discrete, SPRINT2_MOTORSND1_DATA, sprint2_video_ram[0x394] & 15);	// also DOMINOS_FREQ_DATA
-	discrete_sound_w(discrete, SPRINT2_MOTORSND2_DATA, sprint2_video_ram[0x395] & 15);
-	discrete_sound_w(discrete, SPRINT2_CRASHSND_DATA, sprint2_video_ram[0x396] & 15);	// also DOMINOS_AMP_DATA
+	discrete_sound_w(machine, SPRINT2_MOTORSND1_DATA, sprint2_video_ram[0x394] & 15);	// also DOMINOS_FREQ_DATA
+	discrete_sound_w(machine, SPRINT2_MOTORSND2_DATA, sprint2_video_ram[0x395] & 15);
+	discrete_sound_w(machine, SPRINT2_CRASHSND_DATA, sprint2_video_ram[0x396] & 15);	// also DOMINOS_AMP_DATA
 
 	/* interrupts and watchdog are disabled during service mode */
 
-	watchdog_enable(device->machine, !service_mode(device->machine));
+	watchdog_enable(machine, !service_mode(machine));
 
-	if (!service_mode(device->machine))
-		cpu_set_input_line(device, INPUT_LINE_NMI, PULSE_LINE);
+	if (!service_mode(machine))
+		cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 }
 
 
@@ -126,13 +124,13 @@ static READ8_HANDLER( sprint2_wram_r )
 
 static READ8_HANDLER( sprint2_dip_r )
 {
-	return (input_port_read(space->machine, "DSW") << (2 * ((offset & 3) ^ 3))) & 0xc0;
+	return (input_port_read_indexed(machine, 0) << (2 * ((offset & 3) ^ 3))) & 0xc0;
 }
 
 
 static READ8_HANDLER( sprint2_input_A_r )
 {
-	UINT8 val = input_port_read(space->machine, "INA");
+	UINT8 val = input_port_read_indexed(machine, 1);
 
 	if (GAME_IS_SPRINT2)
 	{
@@ -150,7 +148,7 @@ static READ8_HANDLER( sprint2_input_A_r )
 
 static READ8_HANDLER( sprint2_input_B_r )
 {
-	UINT8 val = input_port_read(space->machine, "INB");
+	UINT8 val = input_port_read_indexed(machine, 2);
 
 	if (GAME_IS_SPRINT1)
 	{
@@ -170,13 +168,13 @@ static READ8_HANDLER( sprint2_sync_r )
 	if (attract != 0)
 		val |= 0x10;
 
-	if (video_screen_get_vpos(space->machine->primary_screen) == 261)
+	if (video_screen_get_vpos(machine->primary_screen) == 261)
 		val |= 0x20; /* VRESET */
 
-	if (video_screen_get_vpos(space->machine->primary_screen) >= 224)
+	if (video_screen_get_vpos(machine->primary_screen) >= 224)
 		val |= 0x40; /* VBLANK */
 
-	if (video_screen_get_vpos(space->machine->primary_screen) >= 131)
+	if (video_screen_get_vpos(machine->primary_screen) >= 131)
 		val |= 0x80; /* 60 Hz? */
 
 	return val;
@@ -209,30 +207,30 @@ static WRITE8_HANDLER( sprint2_wram_w )
 }
 
 
-static WRITE8_DEVICE_HANDLER( sprint2_attract_w )
+static WRITE8_HANDLER( sprint2_attract_w )
 {
 	attract = offset & 1;
 
 	// also DOMINOS_ATTRACT_EN
-	discrete_sound_w(device, SPRINT2_ATTRACT_EN, attract);
+	discrete_sound_w(machine, SPRINT2_ATTRACT_EN, attract);
 }
 
 
-static WRITE8_DEVICE_HANDLER( sprint2_noise_reset_w )
+static WRITE8_HANDLER( sprint2_noise_reset_w )
 {
-	discrete_sound_w(device, SPRINT2_NOISE_RESET, 0);
+	discrete_sound_w(machine, SPRINT2_NOISE_RESET, 0);
 }
 
 
-static WRITE8_DEVICE_HANDLER( sprint2_skid1_w )
+static WRITE8_HANDLER( sprint2_skid1_w )
 {
 	// also DOMINOS_TUMBLE_EN
-	discrete_sound_w(device, SPRINT2_SKIDSND1_EN, offset & 1);
+	discrete_sound_w(machine, SPRINT2_SKIDSND1_EN, offset & 1);
 }
 
-static WRITE8_DEVICE_HANDLER( sprint2_skid2_w )
+static WRITE8_HANDLER( sprint2_skid2_w )
 {
-	discrete_sound_w(device, SPRINT2_SKIDSND2_EN, offset & 1);
+	discrete_sound_w(machine, SPRINT2_SKIDSND2_EN, offset & 1);
 }
 
 
@@ -246,38 +244,46 @@ static WRITE8_HANDLER( sprint2_lamp2_w )
 }
 
 
-static ADDRESS_MAP_START( sprint2_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x03ff) AM_READWRITE(sprint2_wram_r,sprint2_wram_w)
-	AM_RANGE(0x0400, 0x07ff) AM_RAM_WRITE(sprint2_video_ram_w) AM_BASE(&sprint2_video_ram)
+static ADDRESS_MAP_START( readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x03ff) AM_READ(sprint2_wram_r)
+	AM_RANGE(0x0400, 0x07ff) AM_READ(SMH_RAM)
 	AM_RANGE(0x0818, 0x081f) AM_READ(sprint2_input_A_r)
 	AM_RANGE(0x0828, 0x082f) AM_READ(sprint2_input_B_r)
 	AM_RANGE(0x0830, 0x0837) AM_READ(sprint2_dip_r)
-	AM_RANGE(0x0840, 0x087f) AM_READ_PORT("COIN")
+	AM_RANGE(0x0840, 0x087f) AM_READ(input_port_3_r)
 	AM_RANGE(0x0880, 0x08bf) AM_READ(sprint2_steering1_r)
 	AM_RANGE(0x08c0, 0x08ff) AM_READ(sprint2_steering2_r)
 	AM_RANGE(0x0c00, 0x0fff) AM_READ(sprint2_sync_r)
-	AM_RANGE(0x0c00, 0x0c0f) AM_DEVWRITE("discrete", sprint2_attract_w)
-	AM_RANGE(0x0c10, 0x0c1f) AM_DEVWRITE("discrete", sprint2_skid1_w)
-	AM_RANGE(0x0c20, 0x0c2f) AM_DEVWRITE("discrete", sprint2_skid2_w)
+	AM_RANGE(0x1000, 0x13ff) AM_READ(sprint2_collision1_r)
+	AM_RANGE(0x1400, 0x17ff) AM_READ(sprint2_collision2_r)
+	AM_RANGE(0x1800, 0x1800) AM_READ(SMH_NOP)  /* debugger ROM location? */
+	AM_RANGE(0x2000, 0x3fff) AM_READ(SMH_ROM)
+	AM_RANGE(0xe000, 0xffff) AM_READ(SMH_ROM)
+ADDRESS_MAP_END
+
+
+static ADDRESS_MAP_START( writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x03ff) AM_WRITE(sprint2_wram_w)
+	AM_RANGE(0x0400, 0x07ff) AM_WRITE(sprint2_video_ram_w) AM_BASE(&sprint2_video_ram)
+	AM_RANGE(0x0c00, 0x0c0f) AM_WRITE(sprint2_attract_w)
+	AM_RANGE(0x0c10, 0x0c1f) AM_WRITE(sprint2_skid1_w)
+	AM_RANGE(0x0c20, 0x0c2f) AM_WRITE(sprint2_skid2_w)
 	AM_RANGE(0x0c30, 0x0c3f) AM_WRITE(sprint2_lamp1_w)
 	AM_RANGE(0x0c40, 0x0c4f) AM_WRITE(sprint2_lamp2_w)
-	AM_RANGE(0x0c60, 0x0c6f) AM_WRITENOP /* SPARE */
+	AM_RANGE(0x0c60, 0x0c6f) AM_WRITE(SMH_NOP) /* SPARE */
 	AM_RANGE(0x0c80, 0x0cff) AM_WRITE(watchdog_reset_w)
 	AM_RANGE(0x0d00, 0x0d7f) AM_WRITE(sprint2_collision_reset1_w)
 	AM_RANGE(0x0d80, 0x0dff) AM_WRITE(sprint2_collision_reset2_w)
 	AM_RANGE(0x0e00, 0x0e7f) AM_WRITE(sprint2_steering_reset1_w)
 	AM_RANGE(0x0e80, 0x0eff) AM_WRITE(sprint2_steering_reset2_w)
-	AM_RANGE(0x0f00, 0x0f7f) AM_DEVWRITE("discrete", sprint2_noise_reset_w)
-	AM_RANGE(0x1000, 0x13ff) AM_READ(sprint2_collision1_r)
-	AM_RANGE(0x1400, 0x17ff) AM_READ(sprint2_collision2_r)
-	AM_RANGE(0x1800, 0x1800) AM_READNOP  /* debugger ROM location? */
-	AM_RANGE(0x2000, 0x3fff) AM_ROM
-	AM_RANGE(0xe000, 0xffff) AM_ROM
+	AM_RANGE(0x0f00, 0x0f7f) AM_WRITE(sprint2_noise_reset_w)
+	AM_RANGE(0x2000, 0x3fff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xe000, 0xffff) AM_WRITE(SMH_ROM)
 ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( sprint2 )
-	PORT_START("DSW")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x00, "Tracks on Demo" )
 	PORT_DIPSETTING(    0x00, "Easy Track Only" )
 	PORT_DIPSETTING(    0x01, "Cycle 12 Tracks" )
@@ -301,7 +307,7 @@ static INPUT_PORTS_START( sprint2 )
 	PORT_DIPSETTING(    0x40, "120 seconds" )
 	PORT_DIPSETTING(    0x00, "150 seconds" )
 
-	PORT_START("INA")	/* input A */
+	PORT_START /* input A */
 	PORT_BIT (0x01, IP_ACTIVE_LOW, IPT_UNUSED ) /* P1 1st gear */
 	PORT_BIT (0x02, IP_ACTIVE_LOW, IPT_UNUSED ) /* P2 1st gear */
 	PORT_BIT (0x04, IP_ACTIVE_LOW, IPT_UNUSED ) /* P1 2nd gear */
@@ -309,7 +315,7 @@ static INPUT_PORTS_START( sprint2 )
 	PORT_BIT (0x10, IP_ACTIVE_LOW, IPT_UNUSED ) /* P1 3rd gear */
 	PORT_BIT (0x20, IP_ACTIVE_LOW, IPT_UNUSED ) /* P2 3rd gear */
 
-	PORT_START("INB")	/* input B */
+	PORT_START /* input B */
 	PORT_BIT(0x01, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Player 1 Gas") PORT_PLAYER(1)
 	PORT_BIT(0x02, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Player 2 Gas") PORT_PLAYER(2)
 	PORT_SERVICE( 0x04, IP_ACTIVE_LOW )
@@ -318,38 +324,38 @@ static INPUT_PORTS_START( sprint2 )
 	PORT_BIT (0x20, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_BIT(0x40, IP_ACTIVE_LOW, IPT_BUTTON6 ) PORT_NAME("Track Select") PORT_CODE(KEYCODE_SPACE)
 
-	PORT_START("COIN")
+	PORT_START
 	PORT_BIT ( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT ( 0x80, IP_ACTIVE_LOW, IPT_COIN2 )
 
-	PORT_START("GEAR_P1")
+	PORT_START
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_NAME("Player 1 Gear 1") PORT_CODE(KEYCODE_Z) PORT_PLAYER(1)
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_NAME("Player 1 Gear 2") PORT_CODE(KEYCODE_X) PORT_PLAYER(1)
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_BUTTON4 ) PORT_NAME("Player 1 Gear 3") PORT_CODE(KEYCODE_C) PORT_PLAYER(1)
 	PORT_BIT(0x08, IP_ACTIVE_HIGH, IPT_BUTTON5 ) PORT_NAME("Player 1 Gear 4") PORT_CODE(KEYCODE_V) PORT_PLAYER(1)
 
-	PORT_START("GEAR_P2")
+	PORT_START
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_NAME("Player 2 Gear 1") PORT_CODE(KEYCODE_Q) PORT_PLAYER(2)
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_NAME("Player 2 Gear 2") PORT_CODE(KEYCODE_W) PORT_PLAYER(2)
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_BUTTON4 ) PORT_NAME("Player 2 Gear 3") PORT_CODE(KEYCODE_E) PORT_PLAYER(2)
 	PORT_BIT(0x08, IP_ACTIVE_HIGH, IPT_BUTTON5 ) PORT_NAME("Player 2 Gear 4") PORT_CODE(KEYCODE_R) PORT_PLAYER(2)
 
-	PORT_START("DIAL_P1")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(100) PORT_KEYDELTA(10) PORT_PLAYER(1)
 
-	PORT_START("DIAL_P2")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(100) PORT_KEYDELTA(10) PORT_PLAYER(2)
 
-	PORT_START("MOTOR1")
+	PORT_START_TAG("MOTOR1")
 	PORT_ADJUSTER( 30, "Motor 1 RPM" )
 
-	PORT_START("MOTOR2")
+	PORT_START_TAG("MOTOR2")
 	PORT_ADJUSTER( 40, "Motor 2 RPM" )
 INPUT_PORTS_END
 
 
 static INPUT_PORTS_START( sprint1 )
-	PORT_START("DSW")
+	PORT_START
 	PORT_DIPNAME( 0x01, 0x00, "Change Track" )
 	PORT_DIPSETTING(    0x01, "Every Lap" )
 	PORT_DIPSETTING(    0x00, "Every 2 Laps" )
@@ -373,9 +379,9 @@ static INPUT_PORTS_START( sprint1 )
 	PORT_DIPSETTING(    0x40, "120 seconds" )
 	PORT_DIPSETTING(    0x00, "150 seconds" )
 
-	PORT_START("INA")	/* input A */
+	PORT_START /* input A */
 
-	PORT_START("INB")	/* input B */
+	PORT_START /* input B */
 	PORT_BIT ( 0x01, IP_ACTIVE_LOW, IPT_UNUSED ) /* 1st gear */
 	PORT_BIT ( 0x02, IP_ACTIVE_LOW, IPT_UNUSED ) /* 2nd gear */
 	PORT_BIT ( 0x04, IP_ACTIVE_LOW, IPT_UNUSED ) /* 3rd gear */
@@ -383,30 +389,30 @@ static INPUT_PORTS_START( sprint1 )
 	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )
 	PORT_BIT ( 0x20, IP_ACTIVE_LOW, IPT_START1 )
 
-	PORT_START("COIN")
+	PORT_START
 	PORT_BIT ( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT ( 0x80, IP_ACTIVE_LOW, IPT_COIN2 )
 
-	PORT_START("GEAR_P1")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_NAME("Gear 1") PORT_CODE(KEYCODE_Z)
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON3 ) PORT_NAME("Gear 2") PORT_CODE(KEYCODE_X)
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON4 ) PORT_NAME("Gear 3") PORT_CODE(KEYCODE_C)
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON5 ) PORT_NAME("Gear 4") PORT_CODE(KEYCODE_V)
 
-	PORT_START("GEAR_P2")
+	PORT_START
 
-	PORT_START("DIAL_P1")
+	PORT_START
 	PORT_BIT( 0xff, 0x00, IPT_DIAL ) PORT_SENSITIVITY(100) PORT_KEYDELTA(10)
 
-	PORT_START("DIAL_P2")
+	PORT_START
 
-	PORT_START("MOTOR")
+	PORT_START_TAG("MOTOR")
 	PORT_ADJUSTER( 30, "Motor RPM" )
 INPUT_PORTS_END
 
 
 static INPUT_PORTS_START( dominos )
-	PORT_START("DSW")
+	PORT_START
 	PORT_DIPNAME( 0x03, 0x01, "Points to Win" )
 	PORT_DIPSETTING(	0x03, "6" )
 	PORT_DIPSETTING(	0x02, "5" )
@@ -429,13 +435,13 @@ static INPUT_PORTS_START( dominos )
 	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 
-	PORT_START("INA")	/* input A */
+	PORT_START /* input A */
 	PORT_BIT ( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_4WAY PORT_PLAYER(2)
 	PORT_BIT ( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_4WAY PORT_PLAYER(2)
 	PORT_BIT ( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_4WAY PORT_PLAYER(2)
 	PORT_BIT ( 0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_4WAY PORT_PLAYER(2)
 
-	PORT_START("INB")	/* input B */
+	PORT_START /* input B */
 	PORT_BIT ( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_4WAY PORT_PLAYER(1)
 	PORT_BIT ( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_4WAY PORT_PLAYER(1)
 	PORT_BIT ( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_4WAY PORT_PLAYER(1)
@@ -444,11 +450,11 @@ static INPUT_PORTS_START( dominos )
 	PORT_BIT ( 0x20, IP_ACTIVE_LOW, IPT_START2 )
 	PORT_SERVICE( 0x40, IP_ACTIVE_LOW )
 
-	PORT_START("COIN")
+	PORT_START
 	PORT_BIT ( 0x40, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT ( 0x80, IP_ACTIVE_LOW, IPT_COIN2 )
 
-	PORT_START("R23")
+	PORT_START_TAG("R23")
 	PORT_ADJUSTER( 50, "R23 - Tone Freq" )
 INPUT_PORTS_END
 
@@ -487,21 +493,21 @@ static const gfx_layout car_layout =
 
 
 static GFXDECODE_START( sprint2 )
-	GFXDECODE_ENTRY( "gfx1", 0, tile_layout, 0, 2 )
-	GFXDECODE_ENTRY( "gfx2", 0, car_layout, 4, 4 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, tile_layout, 0, 2 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, car_layout, 4, 4 )
 GFXDECODE_END
 
 
 static MACHINE_DRIVER_START( sprint2 )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M6502, 12096000 / 16)
-	MDRV_CPU_PROGRAM_MAP(sprint2_map)
-	MDRV_CPU_VBLANK_INT("screen", sprint2)
+	MDRV_CPU_ADD(M6502, 12096000 / 16)
+	MDRV_CPU_PROGRAM_MAP(readmem, writemem)
+	MDRV_CPU_VBLANK_INT("main", sprint2)
 	MDRV_WATCHDOG_VBLANK_INIT(8)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE(512, 262)
@@ -516,12 +522,12 @@ static MACHINE_DRIVER_START( sprint2 )
 	MDRV_VIDEO_EOF(sprint2)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
+	MDRV_SOUND_ADD_TAG("discrete", DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(sprint2)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+	MDRV_SOUND_ROUTE(0, "left", 1.0)
+	MDRV_SOUND_ROUTE(1, "right", 1.0)
 MACHINE_DRIVER_END
 
 
@@ -530,13 +536,11 @@ static MACHINE_DRIVER_START( sprint1 )
 	MDRV_IMPORT_FROM(sprint2)
 
 	/* sound hardware */
-	MDRV_DEVICE_REMOVE("lspeaker")
-	MDRV_DEVICE_REMOVE("rspeaker")
+	MDRV_SPEAKER_REMOVE("left")
+	MDRV_SPEAKER_REMOVE("right")
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_DEVICE_REMOVE("discrete")
-
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
+	MDRV_SOUND_REPLACE("discrete", DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(sprint1)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
@@ -547,20 +551,18 @@ static MACHINE_DRIVER_START( dominos )
 	MDRV_IMPORT_FROM(sprint2)
 
 	/* sound hardware */
-	MDRV_DEVICE_REMOVE("lspeaker")
-	MDRV_DEVICE_REMOVE("rspeaker")
+	MDRV_SPEAKER_REMOVE("left")
+	MDRV_SPEAKER_REMOVE("right")
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_DEVICE_REMOVE("discrete")
-
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
+	MDRV_SOUND_REPLACE("discrete", DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(dominos)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 
 ROM_START( sprint1 )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "6290-01.b1", 0x2000, 0x0800, CRC(41fc985e) SHA1(7178846480cbf8d15955ccd987d0b0e902ab9f90) )
 	ROM_RELOAD(             0xe000, 0x0800 )
 	ROM_LOAD( "6291-01.c1", 0x2800, 0x0800, CRC(07f7a920) SHA1(845f65d2bd290eb295ca6bae2575f27aaa08c0dd) )
@@ -570,22 +572,22 @@ ROM_START( sprint1 )
 	ROM_LOAD( "6443-01.e1", 0x3800, 0x0800, CRC(d6bb00d0) SHA1(cdcd4bb7b32be7a11480d3312fcd8d536e2d0caf) )
 	ROM_RELOAD(             0xf800, 0x0800 )
 
-	ROM_REGION( 0x0200, "gfx1", 0 ) /* tiles */
+	ROM_REGION( 0x0200, REGION_GFX1, ROMREGION_DISPOSE ) /* tiles */
 	ROM_LOAD_NIB_HIGH( "6396-01.p4", 0x0000, 0x0200, CRC(801b42dd) SHA1(1db58390d803f404253cbf36d562016441ca568d) )
 	ROM_LOAD_NIB_LOW ( "6397-01.r4", 0x0000, 0x0200, CRC(135ba1aa) SHA1(0465259440f73e1a2c8d8101f29e99b4885420e4) )
 
-	ROM_REGION( 0x0200, "gfx2", 0 ) /* cars */
+	ROM_REGION( 0x0200, REGION_GFX2, ROMREGION_DISPOSE ) /* cars */
 	ROM_LOAD_NIB_HIGH( "6399-01.j6", 0x0000, 0x0200, CRC(63d685b2) SHA1(608746163e25dbc14cde43c17aecbb9a14fac875) )
 	ROM_LOAD_NIB_LOW ( "6398-01.k6", 0x0000, 0x0200, CRC(c9e1017e) SHA1(e7279a13e4a812d2e0218be0bc5162f2e56c6b66) )
 
-	ROM_REGION( 0x0120, "proms", 0 )
+	ROM_REGION( 0x0120, REGION_PROMS, 0 )
 	ROM_LOAD( "6400-01.m2", 0x0000, 0x0100, CRC(b8094b4c) SHA1(82dc6799a19984f3b204ee3aeeb007e55afc8be3) )	/* SYNC */
 	ROM_LOAD( "6401-01.e2", 0x0100, 0x0020, CRC(857df8db) SHA1(06313d5bde03220b2bc313d18e50e4bb1d0cfbbb) )	/* address */
 ROM_END
 
 
 ROM_START( sprint2 )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "6290-01.b1", 0x2000, 0x0800, CRC(41fc985e) SHA1(7178846480cbf8d15955ccd987d0b0e902ab9f90) )
 	ROM_RELOAD(             0xe000, 0x0800 )
 	ROM_LOAD( "6291-01.c1", 0x2800, 0x0800, CRC(07f7a920) SHA1(845f65d2bd290eb295ca6bae2575f27aaa08c0dd) )
@@ -595,22 +597,22 @@ ROM_START( sprint2 )
 	ROM_LOAD( "6405.e1",    0x3800, 0x0800, CRC(6c991c80) SHA1(c30a5b340f05dd702c7a186eb62607a48fa19f72) )
 	ROM_RELOAD(             0xf800, 0x0800 )
 
-	ROM_REGION( 0x0200, "gfx1", 0 ) /* tiles */
+	ROM_REGION( 0x0200, REGION_GFX1, ROMREGION_DISPOSE ) /* tiles */
 	ROM_LOAD_NIB_HIGH( "6396-01.p4", 0x0000, 0x0200, CRC(801b42dd) SHA1(1db58390d803f404253cbf36d562016441ca568d) )
 	ROM_LOAD_NIB_LOW ( "6397-01.r4", 0x0000, 0x0200, CRC(135ba1aa) SHA1(0465259440f73e1a2c8d8101f29e99b4885420e4) )
 
-	ROM_REGION( 0x0200, "gfx2", 0 ) /* cars */
+	ROM_REGION( 0x0200, REGION_GFX2, ROMREGION_DISPOSE ) /* cars */
 	ROM_LOAD_NIB_HIGH( "6399-01.j6", 0x0000, 0x0200, CRC(63d685b2) SHA1(608746163e25dbc14cde43c17aecbb9a14fac875) )
 	ROM_LOAD_NIB_LOW ( "6398-01.k6", 0x0000, 0x0200, CRC(c9e1017e) SHA1(e7279a13e4a812d2e0218be0bc5162f2e56c6b66) )
 
-	ROM_REGION( 0x0120, "proms", 0 )
+	ROM_REGION( 0x0120, REGION_PROMS, 0 )
 	ROM_LOAD( "6400-01.m2", 0x0000, 0x0100, CRC(b8094b4c) SHA1(82dc6799a19984f3b204ee3aeeb007e55afc8be3) )	/* SYNC */
 	ROM_LOAD( "6401-01.e2", 0x0100, 0x0020, CRC(857df8db) SHA1(06313d5bde03220b2bc313d18e50e4bb1d0cfbbb) )	/* address */
 ROM_END
 
 
 ROM_START( sprint2a )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "6290-01.b1", 0x2000, 0x0800, CRC(41fc985e) SHA1(7178846480cbf8d15955ccd987d0b0e902ab9f90) )
 	ROM_RELOAD(             0xe000, 0x0800 )
 	ROM_LOAD( "6291-01.c1", 0x2800, 0x0800, CRC(07f7a920) SHA1(845f65d2bd290eb295ca6bae2575f27aaa08c0dd) )
@@ -620,35 +622,35 @@ ROM_START( sprint2a )
 	ROM_LOAD( "6405-02.e1", 0x3800, 0x0800, CRC(e80fd249) SHA1(7bcf7dfd72ca83fdd80593eaf392570da1f71298) )
 	ROM_RELOAD(             0xf800, 0x0800 )
 
-	ROM_REGION( 0x0200, "gfx1", 0 ) /* tiles */
+	ROM_REGION( 0x0200, REGION_GFX1, ROMREGION_DISPOSE ) /* tiles */
 	ROM_LOAD_NIB_HIGH( "6396-01.p4", 0x0000, 0x0200, CRC(801b42dd) SHA1(1db58390d803f404253cbf36d562016441ca568d) )
 	ROM_LOAD_NIB_LOW ( "6397-01.r4", 0x0000, 0x0200, CRC(135ba1aa) SHA1(0465259440f73e1a2c8d8101f29e99b4885420e4) )
 
-	ROM_REGION( 0x0200, "gfx2", 0 ) /* cars */
+	ROM_REGION( 0x0200, REGION_GFX2, ROMREGION_DISPOSE ) /* cars */
 	ROM_LOAD_NIB_HIGH( "6399-01.j6", 0x0000, 0x0200, CRC(63d685b2) SHA1(608746163e25dbc14cde43c17aecbb9a14fac875) )
 	ROM_LOAD_NIB_LOW ( "6398-01.k6", 0x0000, 0x0200, CRC(c9e1017e) SHA1(e7279a13e4a812d2e0218be0bc5162f2e56c6b66) )
 
-	ROM_REGION( 0x0120, "proms", 0 )
+	ROM_REGION( 0x0120, REGION_PROMS, 0 )
 	ROM_LOAD( "6400-01.m2", 0x0000, 0x0100, CRC(b8094b4c) SHA1(82dc6799a19984f3b204ee3aeeb007e55afc8be3) )	/* SYNC */
 	ROM_LOAD( "6401-01.e2", 0x0100, 0x0020, CRC(857df8db) SHA1(06313d5bde03220b2bc313d18e50e4bb1d0cfbbb) )	/* address */
 ROM_END
 
 
 ROM_START( dominos )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "7352-02.d1",   0x3000, 0x0800, CRC(738b4413) SHA1(3a90ab25bb5f65504692f97da43f03e21392dcd8) )
 	ROM_RELOAD(               0xf000, 0x0800 )
 	ROM_LOAD( "7438-02.e1",   0x3800, 0x0800, CRC(c84e54e2) SHA1(383b388a1448a195f28352fc5e4ff1a2af80cc95) )
 	ROM_RELOAD(               0xf800, 0x0800 )
 
-	ROM_REGION( 0x200, "gfx1", 0 ) /* tiles */
+	ROM_REGION( 0x200, REGION_GFX1, ROMREGION_DISPOSE ) /* tiles */
 	ROM_LOAD_NIB_HIGH( "7439-01.p4",   0x0000, 0x0200, CRC(4f42fdd6) SHA1(f8ea4b582e26cad37b746174cdc9f1c7ae0819c3) )
 	ROM_LOAD_NIB_LOW ( "7440-01.r4",   0x0000, 0x0200, CRC(957dd8df) SHA1(280457392f40cd66eae34d2fcdbd4d2142793402) )
 
-	ROM_REGION( 0x200, "gfx2", 0 ) /* sprites, not used */
+	ROM_REGION( 0x200, REGION_GFX2, ROMREGION_DISPOSE ) /* sprites, not used */
 	ROM_FILL( 0x0000, 0x0200, 0 )
 
-	ROM_REGION( 0x0120, "proms", 0 )
+	ROM_REGION( 0x0120, REGION_PROMS, 0 )
 	ROM_LOAD( "6400-01.m2", 0x0000, 0x0100, CRC(b8094b4c) SHA1(82dc6799a19984f3b204ee3aeeb007e55afc8be3) )	/* SYNC */
 	ROM_LOAD( "6401-01.e2", 0x0100, 0x0020, CRC(857df8db) SHA1(06313d5bde03220b2bc313d18e50e4bb1d0cfbbb) )	/* address */
 ROM_END

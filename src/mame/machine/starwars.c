@@ -8,6 +8,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "starwars.h"
 #include "video/avgdvg.h"
 
@@ -101,9 +102,9 @@ WRITE8_HANDLER( starwars_out_w )
 			break;
 
 		case 4:		/* bank switch */
-			memory_set_bank(space->machine, 1, (data >> 7) & 1);
+			memory_set_bank(1, (data >> 7) & 1);
 			if (starwars_is_esb)
-				memory_set_bank(space->machine, 2, (data >> 7) & 1);
+				memory_set_bank(2, (data >> 7) & 1);
 			break;
 		case 5:		/* reset PRNG */
 			break;
@@ -126,10 +127,23 @@ WRITE8_HANDLER( starwars_out_w )
  *
  *************************************/
 
-CUSTOM_INPUT( matrix_flag_r )
+READ8_HANDLER( starwars_input_1_r )
 {
+	int x = input_port_read_indexed(machine, 1);
+
 	/* set the matrix processor flag */
-	return math_run ? 1 : 0;
+	if (math_run)
+		x |= 0x80;
+	else
+		x &= ~0x80;
+
+	/* set the AVG done flag */
+	if (avgdvg_done())
+		x |= 0x40;
+	else
+		x &= ~0x40;
+
+	return x;
 }
 
 
@@ -144,11 +158,11 @@ READ8_HANDLER( starwars_adc_r )
 {
 	/* pitch */
 	if (control_num == kPitch)
-		return input_port_read(space->machine, "STICKY");
+		return input_port_read_indexed(machine, 4);
 
 	/* yaw */
 	else if (control_num == kYaw)
-		return input_port_read(space->machine, "STICKX");
+		return input_port_read_indexed(machine, 5);
 
 	/* default to unused thrust */
 	else
@@ -169,14 +183,14 @@ WRITE8_HANDLER( starwars_adc_select_w )
  *
  *************************************/
 
-void starwars_mproc_init(running_machine *machine)
+void starwars_mproc_init(void)
 {
-	UINT8 *src = memory_region(machine, "user2");
+	UINT8 *src = memory_region(REGION_USER2);
 	int cnt, val;
 
-	PROM_STR = auto_alloc_array(machine, UINT8, 1024);
-	PROM_MAS = auto_alloc_array(machine, UINT8, 1024);
-	PROM_AM = auto_alloc_array(machine, UINT8, 1024);
+	PROM_STR = auto_malloc(1024 * sizeof(PROM_STR[0]));
+	PROM_MAS = auto_malloc(1024 * sizeof(PROM_MAS[0]));
+	PROM_AM = auto_malloc(1024 * sizeof(PROM_AM[0]));
 
 	for (cnt = 0; cnt < 1024; cnt++)
 	{
@@ -192,7 +206,7 @@ void starwars_mproc_init(running_machine *machine)
 		PROM_AM[cnt]  = (val >> 7) & 0x0001;
 	}
 
-	math_timer = timer_alloc(machine, math_run_clear, NULL);
+	math_timer = timer_alloc(math_run_clear, NULL);
 }
 
 
@@ -400,7 +414,7 @@ READ8_HANDLER( starwars_prng_r )
      */
 
 	/* Use MAME's PRNG for now */
-	return mame_rand(space->machine);
+	return mame_rand(Machine);
 }
 
 

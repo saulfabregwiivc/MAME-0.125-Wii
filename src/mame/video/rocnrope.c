@@ -96,10 +96,10 @@ WRITE8_HANDLER( rocnrope_colorram_w )
 
 WRITE8_HANDLER( rocnrope_flipscreen_w )
 {
-	if (flip_screen_get(space->machine) != (~data & 0x01))
+	if (flip_screen_get() != (~data & 0x01))
 	{
-		flip_screen_set(space->machine, ~data & 0x01);
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		flip_screen_set(~data & 0x01);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -115,7 +115,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( rocnrope )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 32);
 }
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
@@ -126,11 +126,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	{
 		int color = spriteram_2[offs] & 0x0f;
 
-		drawgfx_transmask(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				spriteram[offs + 1],
 				color,
 				spriteram_2[offs] & 0x40,~spriteram_2[offs] & 0x80,
 				240-spriteram[offs],spriteram_2[offs + 1],
+				cliprect,TRANSPARENCY_PENS,
 				colortable_get_transpen_mask(machine->colortable, machine->gfx[0], color, 0));
 	}
 }

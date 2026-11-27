@@ -7,6 +7,7 @@
 **************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "eminline.h"
 #include "gaelco3d.h"
 #include "cpu/tms32031/tms32031.h"
@@ -76,29 +77,29 @@ VIDEO_START( gaelco3d )
 {
 	int width, height;
 
-	poly = poly_alloc(machine, 2000, sizeof(poly_extra_data), 0);
+	poly = poly_alloc(2000, sizeof(poly_extra_data), 0);
 	add_exit_callback(machine, gaelco3d_exit);
 
 	screenbits = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
 	width = video_screen_get_width(machine->primary_screen);
 	height = video_screen_get_height(machine->primary_screen);
-	zbuffer = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	zbuffer = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 
-	palette = auto_alloc_array(machine, rgb_t, 32768);
-	polydata_buffer = auto_alloc_array(machine, UINT32, MAX_POLYDATA);
+	palette = auto_malloc(32768 * sizeof(palette[0]));
+	polydata_buffer = auto_malloc(MAX_POLYDATA * sizeof(polydata_buffer[0]));
 
 	/* save states */
 
-	state_save_register_global_pointer(machine, palette, 32768);
-	state_save_register_global_pointer(machine, polydata_buffer, MAX_POLYDATA);
-	state_save_register_global(machine, polydata_count);
+	state_save_register_global_pointer(palette, 32768);
+	state_save_register_global_pointer(polydata_buffer, MAX_POLYDATA);
+	state_save_register_global(polydata_count);
 
-	state_save_register_global(machine, polygons);
-	state_save_register_global(machine, lastscan);
+	state_save_register_global(polygons);
+	state_save_register_global(lastscan);
 
-	state_save_register_global_bitmap(machine, screenbits);
-	state_save_register_global_bitmap(machine, zbuffer);
+	state_save_register_bitmap("video", 0, "screenbits", screenbits);
+	state_save_register_bitmap("video", 0, "zbuffer", zbuffer);
 }
 
 
@@ -144,7 +145,7 @@ static void render_poly(const device_config *screen, UINT32 *polydata)
 	float voz_base = convert_tms3203x_fp_to_float(polydata[7]) * 256.0f - midx * voz_dx - midy * voz_dy;
 	float ooz_base = convert_tms3203x_fp_to_float(polydata[8]) - midx * ooz_dx - midy * ooz_dy;
 	float uoz_base = convert_tms3203x_fp_to_float(polydata[9]) * 256.0f - midx * uoz_dx - midy * uoz_dy;
-	poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+	poly_extra_data *extra = poly_get_extra_data(poly);
 	int color = (polydata[10] & 0x7f) << 8;
 	poly_vertex vert[MAX_VERTICES];
 	UINT32 data;
@@ -223,8 +224,8 @@ static void render_poly(const device_config *screen, UINT32 *polydata)
 
 static void render_noz_noperspective(void *destbase, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
-	bitmap_t *bitmap = (bitmap_t *)destbase;
+	const poly_extra_data *extra = extradata;
+	bitmap_t *bitmap = destbase;
 	float zbase = recip_approx(extra->ooz_base);
 	float uoz_step = extra->uoz_dx * zbase;
 	float voz_step = extra->voz_dx * zbase;
@@ -264,8 +265,8 @@ static void render_noz_noperspective(void *destbase, INT32 scanline, const poly_
 
 static void render_normal(void *destbase, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
-	bitmap_t *bitmap = (bitmap_t *)destbase;
+	const poly_extra_data *extra = extradata;
+	bitmap_t *bitmap = destbase;
 	float ooz_dx = extra->ooz_dx;
 	float uoz_dx = extra->uoz_dx;
 	float voz_dx = extra->voz_dx;
@@ -316,8 +317,8 @@ static void render_normal(void *destbase, INT32 scanline, const poly_extent *ext
 
 static void render_alphablend(void *destbase, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
-	bitmap_t *bitmap = (bitmap_t *)destbase;
+	const poly_extra_data *extra = extradata;
+	bitmap_t *bitmap = destbase;
 	float ooz_dx = extra->ooz_dx;
 	float uoz_dx = extra->uoz_dx;
 	float voz_dx = extra->voz_dx;
@@ -372,15 +373,15 @@ static void render_alphablend(void *destbase, INT32 scanline, const poly_extent 
  *
  *************************************/
 
-void gaelco3d_render(const device_config *screen)
+void gaelco3d_render(void)
 {
 	/* wait for any queued stuff to complete */
 	poly_wait(poly, "Time to render");
 
 #if DISPLAY_STATS
 {
-	int scan = video_screen_get_vpos(screen);
-	popmessage("Polys = %4d  Timeleft = %3d", polygons, (lastscan < scan) ? (scan - lastscan) : (scan + (lastscan - video_screen_get_visible_area(screen)->max_y)));
+	int scan = video_screen_get_vpos(machine->primary_screen);
+	popmessage("Polys = %4d  Timeleft = %3d", polygons, (lastscan < scan) ? (scan - lastscan) : (scan + (lastscan - video_screen_get_visible_area(Machine->primary_screen)->max_y)));
 }
 #endif
 
@@ -409,14 +410,14 @@ WRITE32_HANDLER( gaelco3d_render_w )
 	{
 		if (polydata_count >= 18 && (polydata_count % 2) == 1 && IS_POLYEND(polydata_buffer[polydata_count - 2]))
 		{
-			render_poly(space->machine->primary_screen, &polydata_buffer[0]);
+			render_poly(machine->primary_screen, &polydata_buffer[0]);
 			polydata_count = 0;
 		}
 		video_changed = TRUE;
 	}
 
 #if DISPLAY_STATS
-	lastscan = video_screen_get_vpos(space->machine->primary_screen);
+	lastscan = video_screen_get_vpos(machine->primary_screen);
 #endif
 }
 
@@ -456,26 +457,26 @@ VIDEO_UPDATE( gaelco3d )
 {
 	int x, y, ret;
 
-	if (DISPLAY_TEXTURE && (input_code_pressed(screen->machine, KEYCODE_Z) || input_code_pressed(screen->machine, KEYCODE_X)))
+	if (DISPLAY_TEXTURE && (input_code_pressed(KEYCODE_Z) || input_code_pressed(KEYCODE_X)))
 	{
 		static int xv = 0, yv = 0x1000;
 		UINT8 *base = gaelco3d_texture;
 		int length = gaelco3d_texture_size;
 
-		if (input_code_pressed(screen->machine, KEYCODE_X))
+		if (input_code_pressed(KEYCODE_X))
 		{
 			base = gaelco3d_texmask;
 			length = gaelco3d_texmask_size;
 		}
 
-		if (input_code_pressed(screen->machine, KEYCODE_LEFT) && xv >= 4)
+		if (input_code_pressed(KEYCODE_LEFT) && xv >= 4)
 			xv -= 4;
-		if (input_code_pressed(screen->machine, KEYCODE_RIGHT) && xv < 4096 - 4)
+		if (input_code_pressed(KEYCODE_RIGHT) && xv < 4096 - 4)
 			xv += 4;
 
-		if (input_code_pressed(screen->machine, KEYCODE_UP) && yv >= 4)
+		if (input_code_pressed(KEYCODE_UP) && yv >= 4)
 			yv -= 4;
-		if (input_code_pressed(screen->machine, KEYCODE_DOWN) && yv < 0x40000)
+		if (input_code_pressed(KEYCODE_DOWN) && yv < 0x40000)
 			yv += 4;
 
 		for (y = cliprect->min_y; y <= cliprect->max_y; y++)

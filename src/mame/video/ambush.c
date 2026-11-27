@@ -51,10 +51,10 @@ PALETTE_INIT( ambush )
 
 static void draw_chars(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int priority)
 {
-	int offs, transpen;
+	int offs, transparency;
 
 
-	transpen = (priority == 0) ? -1 : 0;
+	transparency = (priority == 0) ? TRANSPARENCY_NONE : TRANSPARENCY_PEN;
 
 	for (offs = 0; offs < videoram_size; offs++)
 	{
@@ -73,19 +73,19 @@ static void draw_chars(running_machine *machine, bitmap_t *bitmap, const rectang
 
 		code = videoram[offs] | ((col & 0x60) << 3);
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 31 - sx;
 			sy = 31 - sy;
 			scroll = ~scroll - 1;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				code,
 				(col & 0x0f) | ((*ambush_colorbank & 0x03) << 4),
-				flip_screen_get(machine),flip_screen_get(machine),
+				flip_screen_get(),flip_screen_get(),
 				8*sx, (8*sy + scroll) & 0xff,
-				transpen);
+				cliprect,transparency,0);
 	}
 }
 
@@ -95,7 +95,7 @@ VIDEO_UPDATE( ambush )
 	int offs;
 
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 
 	/* Draw the background priority characters */
@@ -124,7 +124,7 @@ VIDEO_UPDATE( ambush )
 			/* 16x16 sprites */
 			gfx = 1;
 
-			if (!flip_screen_get(screen->machine))
+			if (!flip_screen_get())
 			{
 				sy = 240 - sy;
 			}
@@ -139,7 +139,7 @@ VIDEO_UPDATE( ambush )
 			gfx = 0;
 			code <<= 2;
 
-			if (!flip_screen_get(screen->machine))
+			if (!flip_screen_get())
 			{
 				sy = 248 - sy;
 			}
@@ -153,16 +153,17 @@ VIDEO_UPDATE( ambush )
 		flipx = spriteram[offs + 1] & 0x40;
 		flipy = spriteram[offs + 1] & 0x80;
 
-		if (flip_screen_get(screen->machine))
+		if (flip_screen_get())
 		{
 			flipx = !flipx;
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[gfx],
+		drawgfx(bitmap,screen->machine->gfx[gfx],
 				code, col | ((*ambush_colorbank & 0x03) << 4),
 				flipx, flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 	}
 
 

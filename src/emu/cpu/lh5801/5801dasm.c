@@ -24,8 +24,7 @@
 
 #include "lh5801.h"
 
-typedef enum
-{
+typedef enum {
 	Imp,
 	Reg,
 	Vec, // imm byte (vector at 0xffxx)
@@ -46,8 +45,7 @@ typedef enum
 	RelM
 } Adr;
 
-typedef enum
-{
+typedef enum {
 	RegNone,
 	A,
 	XL, XH, X,
@@ -60,12 +58,7 @@ static const char *const RegNames[]= {
 	0, "A", "XL", "XH", "X", "YL", "YH", "Y", "UL", "UH", "U", "P", "S"
 };
 
-#if defined(SEC)
-#undef SEC
-#endif
-
-typedef enum
-{
+typedef enum {
 	ILL, ILL2, PREFD, NOP,
 
 	LDA, STA, LDI, LDX, STX,
@@ -650,7 +643,7 @@ static const Entry table_fd[0x100]={
 	{ ILL2 }
 };
 
-CPU_DISASSEMBLE( lh5801 )
+offs_t lh5801_dasm(char *dst, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	int pos = 0;
 	int oper;
@@ -667,67 +660,67 @@ CPU_DISASSEMBLE( lh5801 )
 	}
 	switch (entry->ins) {
 	case ILL:
-		sprintf(buffer,"%s %.2x", InsNames[entry->ins], oper);break;
+		sprintf(dst,"%s %.2x", InsNames[entry->ins], oper);break;
 	case ILL2:
-		sprintf(buffer,"%s fd%.2x", InsNames[entry->ins], oper);break;
+		sprintf(dst,"%s fd%.2x", InsNames[entry->ins], oper);break;
 	default:
 		switch(entry->adr) {
 		case Imp:
-			sprintf(buffer,"%s", InsNames[entry->ins]);break;
+			sprintf(dst,"%s", InsNames[entry->ins]);break;
 		case Reg:
-			sprintf(buffer,"%s %s", InsNames[entry->ins],RegNames[entry->reg]);break;
+			sprintf(dst,"%s %s", InsNames[entry->ins],RegNames[entry->reg]);break;
 		case RegImm:
-			sprintf(buffer,"%s %s,%.2x", InsNames[entry->ins],
+			sprintf(dst,"%s %s,%.2x", InsNames[entry->ins],
 					RegNames[entry->reg], oprom[pos++]);
 			break;
 		case RegImm16:
 			absolut=oprom[pos++]<<8;
 			absolut|=oprom[pos++];
-			sprintf(buffer,"%s %s,%.4x", InsNames[entry->ins],RegNames[entry->reg],absolut );
+			sprintf(dst,"%s %s,%.4x", InsNames[entry->ins],RegNames[entry->reg],absolut );
 			break;
 		case Vec:
-			sprintf(buffer,"%s (ff%.2x)", InsNames[entry->ins],oprom[pos++]);break;
+			sprintf(dst,"%s (ff%.2x)", InsNames[entry->ins],oprom[pos++]);break;
 		case Vej:
-			sprintf(buffer,"%s (ff%.2x)", InsNames[entry->ins], oper);break;
+			sprintf(dst,"%s (ff%.2x)", InsNames[entry->ins], oper);break;
 		case Imm:
-			sprintf(buffer,"%s %.2x", InsNames[entry->ins],oprom[pos++]);break;
+			sprintf(dst,"%s %.2x", InsNames[entry->ins],oprom[pos++]);break;
 		case Imm16:
 			absolut=oprom[pos++]<<8;
 			absolut|=oprom[pos++];
-			sprintf(buffer,"%s %.4x", InsNames[entry->ins],absolut );break;
+			sprintf(dst,"%s %.4x", InsNames[entry->ins],absolut );break;
 		case RelP:
 			temp=oprom[pos++];
-			sprintf(buffer,"%s %.4x", InsNames[entry->ins],pc+pos+temp );break;
+			sprintf(dst,"%s %.4x", InsNames[entry->ins],pc+pos+temp );break;
 		case RelM:
 			temp=oprom[pos++];
-			sprintf(buffer,"%s %.4x", InsNames[entry->ins],pc+pos-temp );break;
+			sprintf(dst,"%s %.4x", InsNames[entry->ins],pc+pos-temp );break;
 		case Abs:
 			absolut=oprom[pos++]<<8;
 			absolut|=oprom[pos++];
-			sprintf(buffer,"%s (%.4x)", InsNames[entry->ins],absolut );break;
+			sprintf(dst,"%s (%.4x)", InsNames[entry->ins],absolut );break;
 		case ME1Abs:
 			absolut=oprom[pos++]<<8;
 			absolut|=oprom[pos++];
-			sprintf(buffer,"%s #(%.4x)", InsNames[entry->ins],absolut );break;
+			sprintf(dst,"%s #(%.4x)", InsNames[entry->ins],absolut );break;
 		case AbsImm:
 			absolut=oprom[pos++]<<8;
 			absolut|=oprom[pos++];
-			sprintf(buffer,"%s (%.4x),%.2x", InsNames[entry->ins],absolut,
+			sprintf(dst,"%s (%.4x),%.2x", InsNames[entry->ins],absolut,
 					oprom[pos++]);break;
 		case ME1AbsImm:
 			absolut=oprom[pos++]<<8;
 			absolut|=oprom[pos++];
-			sprintf(buffer,"%s #(%.4x),%.2x", InsNames[entry->ins],absolut,
+			sprintf(dst,"%s #(%.4x),%.2x", InsNames[entry->ins],absolut,
 					oprom[pos++]);break;
 		case ME0:
-			sprintf(buffer,"%s (%s)", InsNames[entry->ins],RegNames[entry->reg] );break;
+			sprintf(dst,"%s (%s)", InsNames[entry->ins],RegNames[entry->reg] );break;
 		case ME0Imm:
-			sprintf(buffer,"%s (%s),%.2x", InsNames[entry->ins],RegNames[entry->reg],oprom[pos++] );
+			sprintf(dst,"%s (%s),%.2x", InsNames[entry->ins],RegNames[entry->reg],oprom[pos++] );
 			break;
 		case ME1:
-			sprintf(buffer,"%s #(%s)", InsNames[entry->ins],RegNames[entry->reg] );break;
+			sprintf(dst,"%s #(%s)", InsNames[entry->ins],RegNames[entry->reg] );break;
 		case ME1Imm:
-			sprintf(buffer,"%s #(%s),%.2x", InsNames[entry->ins],RegNames[entry->reg],oprom[pos++] );
+			sprintf(dst,"%s #(%s),%.2x", InsNames[entry->ins],RegNames[entry->reg],oprom[pos++] );
 			break;
 		}
 	}

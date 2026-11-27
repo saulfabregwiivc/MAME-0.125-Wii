@@ -28,12 +28,11 @@ typedef struct
 	int silence_counter;
 } voice;
 
-
-typedef struct _namco_63701x namco_63701x;
-struct _namco_63701x
+struct namco_63701x
 {
 	voice voices[2];
 	sound_stream * stream;		/* channel assigned by the mixer */
+	const struct namco_63701x_interface *intf;	/* pointer to our config data */
 	UINT8 *rom;		/* pointer to sample ROM */
 };
 
@@ -47,24 +46,14 @@ struct _namco_63701x
 static const int vol_table[4] = { 26, 84, 200, 258 };
 
 
-INLINE namco_63701x *get_safe_token(const device_config *device)
+static void namco_63701x_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_NAMCO_63701X);
-	return (namco_63701x *)device->token;
-}
-
-
-static STREAM_UPDATE( namco_63701x_update )
-{
-	namco_63701x *chip = (namco_63701x *)param;
+	struct namco_63701x *chip = param;
 	int ch;
 
 	for (ch = 0;ch < 2;ch++)
 	{
-		stream_sample_t *buf = outputs[ch];
+		stream_sample_t *buf = buffer[ch];
 		voice *v = &chip->voices[ch];
 
 		if (v->playing)
@@ -74,7 +63,7 @@ static STREAM_UPDATE( namco_63701x_update )
 			int vol = vol_table[v->volume];
 			int p;
 
-			for (p = 0;p < samples;p++)
+			for (p = 0;p < length;p++)
 			{
 				if (v->silence_counter)
 				{
@@ -106,25 +95,31 @@ static STREAM_UPDATE( namco_63701x_update )
 			v->position = pos;
 		}
 		else
-			memset(buf, 0, samples * sizeof(*buf));
+			memset(buf, 0, length * sizeof(*buf));
 	}
 }
 
 
-static DEVICE_START( namco_63701x )
+static void *namco_63701x_start(int sndindex, int clock, const void *config)
 {
-	namco_63701x *chip = get_safe_token(device);
+	struct namco_63701x *chip;
 
-	chip->rom = device->region;
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
 
-	chip->stream = stream_create(device, 0, 2, device->clock/1000, chip, namco_63701x_update);
+	chip->intf = config;
+	chip->rom = memory_region(chip->intf->region);
+
+	chip->stream = stream_create(0, 2, clock/1000, chip, namco_63701x_update);
+
+	return chip;
 }
 
 
 
-WRITE8_DEVICE_HANDLER( namco_63701x_w )
+void namco_63701x_write(int offset, int data)
 {
-	namco_63701x *chip = get_safe_token(device);
+	struct namco_63701x *chip = sndti_token(SOUND_NAMCO_63701X, 0);
 	int ch = offset / 2;
 
 	if (offset & 1)
@@ -166,24 +161,33 @@ WRITE8_DEVICE_HANDLER( namco_63701x_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( namco_63701x )
+static void namco_63701x_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void namco_63701x_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(namco_63701x);						break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( namco_63701x );	break;
-		case DEVINFO_FCT_STOP:							/* Nothing */										break;
-		case DEVINFO_FCT_RESET:							/* Nothing */										break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = namco_63701x_set_info;	break;
+		case SNDINFO_PTR_START:							info->start = namco_63701x_start;		break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Namco 63701X");					break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Namco custom");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");								break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);							break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "Namco 63701X";				break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Namco custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

@@ -71,20 +71,9 @@ typedef struct {
 	int		rate;		/* sample rate in Hz */
 
 	double	external_capacity[8]; /* in Farads, eg 0.39e-6 = 0.36 uF (microFarads) */
-	const device_config *device;
-	void (*gate_handler)(const device_config *device, int state);	/* callback called when the GATE output pin changes state */
+	void (*gate_handler)(int state);	/* callback called when the GATE output pin changes state */
 
 } MSM5232;
-
-
-INLINE MSM5232 *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_MSM5232);
-	return (MSM5232 *)device->token;
-}
 
 
 /* Default chip clock is 2119040 Hz */
@@ -261,6 +250,9 @@ static void msm5232_init_voice(MSM5232 *chip, int i)
 }
 
 
+static void msm5232_write(MSM5232 *chip, int ofst, int data);
+
+
 static void msm5232_gate_update(MSM5232 *chip)
 {
 	int new_state = (chip->control2 & 0x20) ? chip->voi[7].GF : 0;
@@ -268,20 +260,20 @@ static void msm5232_gate_update(MSM5232 *chip)
 	if (chip->gate != new_state && chip->gate_handler)
 	{
 		chip->gate = new_state;
-		(*chip->gate_handler)(chip->device, new_state);
+		(*chip->gate_handler)(new_state);
 	}
 }
 
 
-static DEVICE_RESET( msm5232 )
+static void msm5232_reset(void *_chip)
 {
-	MSM5232 *chip = get_safe_token(device);
+	MSM5232 *chip = _chip;
 	int i;
 
 	for (i=0; i<8; i++)
 	{
-		msm5232_w(device,i,0x80);
-		msm5232_w(device,i,0x00);
+		msm5232_write(chip,i,0x80);
+		msm5232_write(chip,i,0x00);
 	}
 	chip->noise_cnt		= 0;
 	chip->noise_rng		= 1;
@@ -302,7 +294,7 @@ static DEVICE_RESET( msm5232 )
 	msm5232_gate_update(chip);
 }
 
-static void msm5232_init(MSM5232 *chip, const msm5232_interface *intf, int clock, int rate)
+static void msm5232_init(MSM5232 *chip, const struct MSM5232interface *intf, int clock, int rate)
 {
 	int j;
 
@@ -323,9 +315,10 @@ static void msm5232_init(MSM5232 *chip, const msm5232_interface *intf, int clock
 		memset(&chip->voi[j],0,sizeof(VOICE));
 		msm5232_init_voice(chip,j);
 	}
+	msm5232_reset( chip );
 }
 
-static DEVICE_STOP( msm5232 )
+static void msm5232_shutdown(void *chip)
 {
 #ifdef SAVE_SAMPLE
 	fclose(sample[8]);
@@ -342,18 +335,14 @@ static DEVICE_STOP( msm5232 )
 #endif
 }
 
-WRITE8_DEVICE_HANDLER( msm5232_w )
+static void msm5232_write(MSM5232 *chip, int ofst, int data)
 {
-	MSM5232 *chip = get_safe_token(device);
-
-	if (offset > 0x0d)
+	if (ofst > 0x0d)
 		return;
 
-	stream_update (chip->stream);
-
-	if (offset < 0x08) /* pitch */
+	if (ofst < 0x08) /* pitch */
 	{
-		int ch = offset&7;
+		int ch = ofst&7;
 
 		chip->voi[ch].GF = ((data&0x80)>>7);
 		if (ch == 7)
@@ -409,7 +398,7 @@ WRITE8_DEVICE_HANDLER( msm5232_w )
 	else
 	{
 		int i;
-		switch(offset)
+		switch(ofst)
 		{
 		case 0x08:	/* group1 attack */
 			for (i=0; i<4; i++)
@@ -710,20 +699,20 @@ INLINE void TG_group_advance(MSM5232 *chip, int groupidx)
 #endif
 
 
-static STREAM_UPDATE( MSM5232_update_one )
+static void MSM5232_update_one(void *param, stream_sample_t **inputs, stream_sample_t** buffer, int samples)
 {
-	MSM5232 * chip = (MSM5232 *)param;
-	stream_sample_t *buf1 = outputs[0];
-	stream_sample_t *buf2 = outputs[1];
-	stream_sample_t *buf3 = outputs[2];
-	stream_sample_t *buf4 = outputs[3];
-	stream_sample_t *buf5 = outputs[4];
-	stream_sample_t *buf6 = outputs[5];
-	stream_sample_t *buf7 = outputs[6];
-	stream_sample_t *buf8 = outputs[7];
-	stream_sample_t *bufsolo1 = outputs[8];
-	stream_sample_t *bufsolo2 = outputs[9];
-	stream_sample_t *bufnoise = outputs[10];
+	MSM5232 * chip = param;
+	stream_sample_t *buf1 = buffer[0];
+	stream_sample_t *buf2 = buffer[1];
+	stream_sample_t *buf3 = buffer[2];
+	stream_sample_t *buf4 = buffer[3];
+	stream_sample_t *buf5 = buffer[4];
+	stream_sample_t *buf6 = buffer[5];
+	stream_sample_t *buf7 = buffer[6];
+	stream_sample_t *buf8 = buffer[7];
+	stream_sample_t *bufsolo1 = buffer[8];
+	stream_sample_t *bufsolo2 = buffer[9];
+	stream_sample_t *bufnoise = buffer[10];
 	int i;
 
 	for (i=0; i<samples; i++)
@@ -785,22 +774,43 @@ static STREAM_UPDATE( MSM5232_update_one )
 
 /* MAME Interface */
 
-static DEVICE_START( msm5232 )
+static void *msm5232_start(int sndindex, int clock, const void *config)
 {
-	const msm5232_interface *intf = (const msm5232_interface *)device->static_config;
-	int rate = device->clock/CLOCK_RATE_DIVIDER;
-	MSM5232 *chip = get_safe_token(device);
+	const struct MSM5232interface *intf = config;
+	int rate = clock/CLOCK_RATE_DIVIDER;
+	MSM5232 *chip;
 
-	chip->device = device;
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
 
-	msm5232_init(chip, intf, device->clock, rate);
+	msm5232_init(chip, intf, clock, rate);
 
-	chip->stream = stream_create(device,0,11,rate,chip,MSM5232_update_one);
+	chip->stream = stream_create(0,11,rate,chip,MSM5232_update_one);
+	return chip;
 }
 
-void msm5232_set_clock(const device_config *device, int clock)
+static void msm5232_stop (void *chip)
 {
-	MSM5232 *chip = get_safe_token(device);
+	msm5232_shutdown(chip);
+}
+
+WRITE8_HANDLER ( MSM5232_0_w )
+{
+	MSM5232 *chip = sndti_token(SOUND_MSM5232, 0);
+	stream_update (chip->stream);
+	msm5232_write(chip, offset, data);
+}
+
+WRITE8_HANDLER ( MSM5232_1_w )
+{
+	MSM5232 *chip = sndti_token(SOUND_MSM5232, 1);
+	stream_update (chip->stream);
+	msm5232_write(chip, offset, data);
+}
+
+void msm5232_set_clock(void *_chip, int clock)
+{
+	MSM5232 *chip = _chip;
 
 	if (chip->clock != clock)
 	{
@@ -818,24 +828,33 @@ void msm5232_set_clock(const device_config *device, int clock)
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( msm5232 )
+static void msm5232_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void msm5232_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(MSM5232);						break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( msm5232 );		break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( msm5232 );			break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( msm5232 );			break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = msm5232_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = msm5232_start;			break;
+		case SNDINFO_PTR_STOP:							info->stop = msm5232_stop;				break;
+		case SNDINFO_PTR_RESET:							info->reset = msm5232_reset;			break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "MSM5232");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Oki Tone");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.1");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "MSM5232";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Oki Tone";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.1";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

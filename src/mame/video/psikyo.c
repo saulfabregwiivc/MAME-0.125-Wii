@@ -168,55 +168,55 @@ VIDEO_START( psikyo )
 	/* The Hardware is Capable of Changing the Dimensions of the Tilemaps, its safer to create
        the various sized tilemaps now as opposed to later */
 
-	tilemap_0_size0	=	tilemap_create(	machine, get_tile_info_0,
+	tilemap_0_size0	=	tilemap_create(	get_tile_info_0,
 									tilemap_scan_rows,
 
 									16,16,
 									0x20, 0x80 );
-	tilemap_0_size1	=	tilemap_create(	machine, get_tile_info_0,
+	tilemap_0_size1	=	tilemap_create(	get_tile_info_0,
 									tilemap_scan_rows,
 
 									16,16,
 									0x40, 0x40 );
 
-	tilemap_0_size2	=	tilemap_create(	machine, get_tile_info_0,
+	tilemap_0_size2	=	tilemap_create(	get_tile_info_0,
 									tilemap_scan_rows,
 
 									16,16,
 									0x80, 0x20 );
 
-	tilemap_0_size3	=	tilemap_create(	machine, get_tile_info_0,
+	tilemap_0_size3	=	tilemap_create(	get_tile_info_0,
 									tilemap_scan_rows,
 
 									16,16,
 									0x100, 0x10 );
 
-	tilemap_1_size0	=	tilemap_create(	machine, get_tile_info_1,
+	tilemap_1_size0	=	tilemap_create(	get_tile_info_1,
 									tilemap_scan_rows,
 
 									16,16,
 									0x20, 0x80 );
 
-	tilemap_1_size1	=	tilemap_create(	machine, get_tile_info_1,
+	tilemap_1_size1	=	tilemap_create(	get_tile_info_1,
 									tilemap_scan_rows,
 
 									16,16,
 									0x40, 0x40 );
 
-	tilemap_1_size2	=	tilemap_create(	machine, get_tile_info_1,
+	tilemap_1_size2	=	tilemap_create(	get_tile_info_1,
 									tilemap_scan_rows,
 
 									16,16,
 									0x80, 0x20 );
 
-	tilemap_1_size3	=	tilemap_create(	machine, get_tile_info_1,
+	tilemap_1_size3	=	tilemap_create(	get_tile_info_1,
 									tilemap_scan_rows,
 
 									16,16,
 									0x100, 0x10 );
 
-	spritebuf1 = auto_alloc_array(machine, UINT32, 0x2000/4);
-	spritebuf2 = auto_alloc_array(machine, UINT32, 0x2000/4);
+	spritebuf1 = auto_malloc(0x2000);
+	spritebuf2 = auto_malloc(0x2000);
 
 		tilemap_set_scroll_rows(tilemap_0_size0,0x80*16);	// line scrolling
 		tilemap_set_scroll_cols(tilemap_0_size0,1);
@@ -241,14 +241,6 @@ VIDEO_START( psikyo )
 
 		tilemap_set_scroll_rows(tilemap_1_size3,0x10*16);	// line scrolling
 		tilemap_set_scroll_cols(tilemap_1_size3,1);
-}
-
-VIDEO_START( sngkace )
-{
-	VIDEO_START_CALL( psikyo );
-
-	psikyo_switch_banks(0, 0); // sngkace / samuraia don't use banking
-	psikyo_switch_banks(1, 1); // They share "gfx2" to save memory on other boards
 }
 
 
@@ -306,8 +298,8 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 	UINT16 *spritelist	=	(UINT16 *)(spritebuf2 + 0x1800/4);
 
-	UINT8 *TILES	=	memory_region(machine, "user1");	// Sprites LUT
-	int TILES_LEN			=	memory_region_length(machine, "user1");
+	UINT8 *TILES	=	memory_region(REGION_USER1);	// Sprites LUT
+	int TILES_LEN			=	memory_region_length(REGION_USER1);
 
 	int width = video_screen_get_width(machine->primary_screen);
 	int height = video_screen_get_height(machine->primary_screen);
@@ -367,7 +359,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		zoomy = 32 - zoomy;
 
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			x = width  - x - (nx * zoomx)/2;
 			y = height - y - (ny * zoomy)/2;
@@ -388,21 +380,22 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 				int addr	=	(code*2) & (TILES_LEN-1);
 
 				if (zoomx == 32 && zoomy == 32)
-					pdrawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+					pdrawgfx(bitmap,machine->gfx[0],
 							TILES[addr+1] * 256 + TILES[addr],
 							attr >> 8,
 							flipx, flipy,
 							x + dx * 16, y + dy * 16,
-							machine->priority_bitmap,
-							pri[(attr & 0xc0) >> 6],trans_pen);
+							cliprect,TRANSPARENCY_PEN,trans_pen,
+							pri[(attr & 0xc0) >> 6]);
 				else
-					pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+					pdrawgfxzoom(bitmap,machine->gfx[0],
 								TILES[addr+1] * 256 + TILES[addr],
 								attr >> 8,
 								flipx, flipy,
 								x + (dx * zoomx) / 2, y + (dy * zoomy) / 2,
+								cliprect,TRANSPARENCY_PEN,trans_pen,
 								zoomx << 11,zoomy << 11,
-								machine->priority_bitmap,pri[(attr & 0xc0) >> 6],trans_pen);
+								pri[(attr & 0xc0) >> 6]);
 
 				code++;
 			}
@@ -441,7 +434,7 @@ VIDEO_UPDATE( psikyo )
 
 	tilemap *tmptilemap0, *tmptilemap1;
 
-	flip_screen_set(screen->machine, ~input_port_read(screen->machine, "DSW") & 0x00010000);		// hardwired to a DSW bit
+	flip_screen_set(~input_port_read_indexed(screen->machine, 2) & 1);	// hardwired to a DSW bit
 
 	/* Layers enable (not quite right) */
 
@@ -583,9 +576,9 @@ VIDEO_UPDATE( psikyo )
 	tilemap_set_transparent_pen(tilemap_1_size2,(layer1_ctrl & 8 ?0:15));
 	tilemap_set_transparent_pen(tilemap_1_size3,(layer1_ctrl & 8 ?0:15));
 
-	bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+	fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	if (layers_ctrl & 1)
 		tilemap_draw(bitmap,cliprect,tmptilemap0, layer0_ctrl & 2 ? TILEMAP_DRAW_OPAQUE : 0, 1);

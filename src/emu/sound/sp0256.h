@@ -1,28 +1,5 @@
-/**********************************************************************
-
-    SP0256 Narrator Speech Processor emulation
-
-    Copyright MESS Team.
-    Visit http://mamedev.org for licensing and usage restrictions.
-
-**********************************************************************
-                            _____   _____
-                   Vss   1 |*    \_/     | 28  OSC 2
-                _RESET   2 |             | 27  OSC 1
-           ROM DISABLE   3 |             | 26  ROM CLOCK
-                    C1   4 |             | 25  _SBY RESET
-                    C2   5 |             | 24  DIGITAL OUT
-                    C3   6 |             | 23  Vdi
-                   Vdd   7 |    SP0256   | 22  TEST
-                   SBY   8 |             | 21  SER IN
-                  _LRQ   9 |             | 20  _ALD
-                    A8  10 |             | 19  SE
-                    A7  11 |             | 18  A1
-               SER OUT  12 |             | 17  A2
-                    A6  13 |             | 16  A3
-                    A5  14 |_____________| 15  A4
-
-**********************************************************************/
+#ifndef __SP0256_H__
+#define __SP0256_H__
 
 /*
    GI SP0256 Narrator Speech Processor
@@ -44,28 +21,17 @@
 
 */
 
-#pragma once
-
-#ifndef __SP0256_H__
-#define __SP0256_H__
-
-#include "devcb.h"
-
-typedef struct _sp0256_interface sp0256_interface;
-struct _sp0256_interface
-{
-	devcb_write_line lrq_callback;
-	devcb_write_line sby_callback;
+struct sp0256_interface {
+	void (*lrq_callback)(int state);
+	void (*sby_callback)(int state);
+	int	memory_region;
 };
 
 void sp0256_bitrevbuff(UINT8 *buffer, unsigned int start, unsigned int length);
 
-WRITE8_DEVICE_HANDLER( sp0256_ALD_w );
+WRITE8_HANDLER( sp0256_ALD_w );
 
-READ16_DEVICE_HANDLER( spb640_r );
-WRITE16_DEVICE_HANDLER( spb640_w );
+READ16_HANDLER( spb640_r );
+WRITE16_HANDLER( spb640_w );
 
-DEVICE_GET_INFO( sp0256 );
-#define SOUND_SP0256 DEVICE_GET_INFO_NAME( sp0256 )
-
-#endif /* __SP0256_H__ */
+#endif

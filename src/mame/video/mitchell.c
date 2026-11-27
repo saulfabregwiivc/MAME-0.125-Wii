@@ -52,19 +52,21 @@ VIDEO_START( pang )
 	paletteram=NULL;
 
 
-	bg_tilemap = tilemap_create(machine, get_tile_info,tilemap_scan_rows,8,8,64,32);
+	bg_tilemap = tilemap_create(get_tile_info,tilemap_scan_rows,8,8,64,32);
 
 	tilemap_set_transparent_pen(bg_tilemap,15);
 
 	/*
         OBJ RAM
     */
-	pang_objram=auto_alloc_array_clear(machine, UINT8, pang_videoram_size);
+	pang_objram=auto_malloc(pang_videoram_size);
+	memset(pang_objram, 0, pang_videoram_size);
 
 	/*
         Palette RAM
     */
-	paletteram = auto_alloc_array_clear(machine, UINT8, 2*machine->config->total_colors);
+	paletteram = auto_malloc(2*machine->config->total_colors);
+	memset(paletteram, 0, 2*machine->config->total_colors);
 }
 
 
@@ -117,14 +119,14 @@ READ8_HANDLER( mgakuen_objram_r )
 
 WRITE8_HANDLER( pang_videoram_w )
 {
-	if (video_bank) mgakuen_objram_w(space,offset,data);
-	else mgakuen_videoram_w(space,offset,data);
+	if (video_bank) mgakuen_objram_w(machine,offset,data);
+	else mgakuen_videoram_w(machine,offset,data);
 }
 
 READ8_HANDLER( pang_videoram_r )
 {
-	if (video_bank) return mgakuen_objram_r(space,offset);
-	else return mgakuen_videoram_r(space,offset);
+	if (video_bank) return mgakuen_objram_r(machine,offset);
+	else return mgakuen_videoram_r(machine,offset);
 }
 
 /***************************************************************************
@@ -150,45 +152,7 @@ static int paletteram_bank;
 
 WRITE8_HANDLER( pang_gfxctrl_w )
 {
-	const device_config *oki = devtag_get_device(space->machine, "oki");
-logerror("PC %04x: pang_gfxctrl_w %02x\n",cpu_get_pc(space->cpu),data);
-{
-#if 0
-	char baf[40];
-	sprintf(baf,"%02x",data);
-	popmessage(baf);
-#endif
-}
-
-	/* bit 0 is unknown (used, maybe back color enable?) */
-
-	/* bit 1 is coin counter */
-	coin_counter_w(0,data & 2);
-
-	/* bit 2 is flip screen */
-	if (flipscreen != (data & 0x04))
-	{
-		flipscreen = data & 0x04;
-		tilemap_set_flip_all(space->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
-	}
-
-	/* bit 3 is unknown (used, e.g. marukin pulses it on the title screen) */
-
-	/* bit 4 selects OKI M6295 bank */
-	if (oki != NULL && sound_get_type(oki) == SOUND_OKIM6295) okim6295_set_bank_base(oki, (data & 0x10) ? 0x40000 : 0x00000);
-
-	/* bit 5 is palette RAM bank selector (doesn't apply to mgakuen) */
-	paletteram_bank = data & 0x20;
-
-	/* bits 6 and 7 are unknown, used in several places. At first I thought */
-	/* they were bg and sprites enable, but this screws up spang (screen flickers */
-	/* every time you pop a bubble). However, not using them as enable bits screws */
-	/* up marukin - you can see partially built up screens during attract mode. */
-}
-
-WRITE8_HANDLER( mstworld_gfxctrl_w )
-{
-logerror("PC %04x: pang_gfxctrl_w %02x\n",cpu_get_pc(space->cpu),data);
+logerror("PC %04x: pang_gfxctrl_w %02x\n",activecpu_get_pc(),data);
 {
 	char baf[40];
 	sprintf(baf,"%02x",data);
@@ -204,13 +168,48 @@ logerror("PC %04x: pang_gfxctrl_w %02x\n",cpu_get_pc(space->cpu),data);
 	if (flipscreen != (data & 0x04))
 	{
 		flipscreen = data & 0x04;
-		tilemap_set_flip_all(space->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+		tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	}
 
 	/* bit 3 is unknown (used, e.g. marukin pulses it on the title screen) */
 
 	/* bit 4 selects OKI M6295 bank */
-//  okim6295_set_bank_base(devtag_get_device(space->machine, "oki"), (data & 0x10) ? 0x40000 : 0x00000);
+	if (sndti_exists(SOUND_OKIM6295,0)) OKIM6295_set_bank_base(0, (data & 0x10) ? 0x40000 : 0x00000);
+
+	/* bit 5 is palette RAM bank selector (doesn't apply to mgakuen) */
+	paletteram_bank = data & 0x20;
+
+	/* bits 6 and 7 are unknown, used in several places. At first I thought */
+	/* they were bg and sprites enable, but this screws up spang (screen flickers */
+	/* every time you pop a bubble). However, not using them as enable bits screws */
+	/* up marukin - you can see partially built up screens during attract mode. */
+}
+
+WRITE8_HANDLER( mstworld_gfxctrl_w )
+{
+logerror("PC %04x: pang_gfxctrl_w %02x\n",activecpu_get_pc(),data);
+{
+	char baf[40];
+	sprintf(baf,"%02x",data);
+//  popmessage(baf);
+}
+
+	/* bit 0 is unknown (used, maybe back color enable?) */
+
+	/* bit 1 is coin counter */
+	coin_counter_w(0,data & 2);
+
+	/* bit 2 is flip screen */
+	if (flipscreen != (data & 0x04))
+	{
+		flipscreen = data & 0x04;
+		tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	}
+
+	/* bit 3 is unknown (used, e.g. marukin pulses it on the title screen) */
+
+	/* bit 4 selects OKI M6295 bank */
+//  OKIM6295_set_bank_base(0, (data & 0x10) ? 0x40000 : 0x00000);
 	/* not here.. it has its own z80 + sound banking */
 
 	/* bit 5 is palette RAM bank selector (doesn't apply to mgakuen) */
@@ -224,8 +223,8 @@ logerror("PC %04x: pang_gfxctrl_w %02x\n",cpu_get_pc(space->cpu),data);
 
 WRITE8_HANDLER( pang_paletteram_w )
 {
-	if (paletteram_bank) paletteram_xxxxRRRRGGGGBBBB_le_w(space,offset + 0x800,data);
-	else paletteram_xxxxRRRRGGGGBBBB_le_w(space,offset,data);
+	if (paletteram_bank) paletteram_xxxxRRRRGGGGBBBB_le_w(machine,offset + 0x800,data);
+	else paletteram_xxxxRRRRGGGGBBBB_le_w(machine,offset,data);
 }
 
 READ8_HANDLER( pang_paletteram_r )
@@ -236,7 +235,7 @@ READ8_HANDLER( pang_paletteram_r )
 
 WRITE8_HANDLER( mgakuen_paletteram_w )
 {
-	paletteram_xxxxRRRRGGGGBBBB_le_w(space,offset,data);
+	paletteram_xxxxRRRRGGGGBBBB_le_w(machine,offset,data);
 }
 
 READ8_HANDLER( mgakuen_paletteram_r )
@@ -271,17 +270,18 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			sx = 496 - sx;
 			sy = 240 - sy;
 		}
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				 code,
 				 color,
 				 flipscreen,flipscreen,
-				 sx,sy,15);
+				 sx,sy,
+				 cliprect,TRANSPARENCY_PEN,15);
 	}
 }
 
 VIDEO_UPDATE( pang )
 {
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 	tilemap_draw(bitmap,cliprect,bg_tilemap,0,0);
 	draw_sprites(screen->machine, bitmap,cliprect);
 	return 0;

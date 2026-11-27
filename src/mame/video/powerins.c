@@ -59,7 +59,7 @@ static int tile_bank;
 
 WRITE16_HANDLER( powerins_flipscreen_w )
 {
-	if (ACCESSING_BITS_0_7)	flip_screen_set(space->machine,  data & 1 );
+	if (ACCESSING_BITS_0_7)	flip_screen_set( data & 1 );
 }
 
 WRITE16_HANDLER( powerins_tilebank_w )
@@ -95,7 +95,7 @@ WRITE16_HANDLER( powerins_paletteram16_w )
 	int g = ((newword >>  7) & 0x1E ) | ((newword >> 2) & 0x01);
 	int b = ((newword >>  3) & 0x1E ) | ((newword >> 1) & 0x01);
 
-	palette_set_color_rgb( space->machine,offset, pal5bit(r),pal5bit(g),pal5bit(b) );
+	palette_set_color_rgb( machine,offset, pal5bit(r),pal5bit(g),pal5bit(b) );
 }
 
 
@@ -197,13 +197,13 @@ WRITE16_HANDLER( powerins_vram_1_w )
 
 VIDEO_START( powerins )
 {
-	tilemap_0 = tilemap_create(	machine, get_tile_info_0,
+	tilemap_0 = tilemap_create(	get_tile_info_0,
 								powerins_get_memory_offset_0,
 
 								16,16,
 								DIM_NX_0, DIM_NY_0 );
 
-	tilemap_1 = tilemap_create(	machine, get_tile_info_1,
+	tilemap_1 = tilemap_create(	get_tile_info_1,
 								tilemap_scan_cols,
 
 								8,8,
@@ -298,7 +298,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		/* Handle flip_screen. Apply a global offset of 32 pixels along x too */
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{	sx = screen_w - sx - dimx*16 - 32;	flipx = !flipx;
 			sy = screen_h - sy - dimy*16;		flipy = !flipy;
 			code += dimx*dimy-1;			inc = -1;	}
@@ -311,12 +311,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		{
 			for (y = 0 ; y < dimy ; y++)
 			{
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+				drawgfx(bitmap,machine->gfx[2],
 						code,
 						color,
 						flipx, flipy,
 						sx + x*16,
-						sy + y*16,15);
+						sy + y*16,
+						cliprect,TRANSPARENCY_PEN,15);
 
 				code += inc;
 			}
@@ -352,20 +353,20 @@ VIDEO_UPDATE( powerins )
 	tilemap_set_scrolly( tilemap_1, 0,  0x00);
 
 #ifdef MAME_DEBUG
-if (input_code_pressed(screen->machine, KEYCODE_Z))
+if (input_code_pressed(KEYCODE_Z))
 {
 	int msk = 0;
 
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
-//  if (input_code_pressed(screen->machine, KEYCODE_E))    msk |= 4;
-	if (input_code_pressed(screen->machine, KEYCODE_A))	msk |= 8;
+	if (input_code_pressed(KEYCODE_Q))	msk |= 1;
+	if (input_code_pressed(KEYCODE_W))	msk |= 2;
+//  if (input_code_pressed(KEYCODE_E))    msk |= 4;
+	if (input_code_pressed(KEYCODE_A))	msk |= 8;
 	if (msk != 0) layers_ctrl &= msk;
 }
 #endif
 
 	if (layers_ctrl&1)		tilemap_draw(bitmap,cliprect, tilemap_0, 0, 0);
-	else					bitmap_fill(bitmap,cliprect,0);
+	else					fillbitmap(bitmap,0,cliprect);
 	if (layers_ctrl&8)		draw_sprites(screen->machine,bitmap,cliprect);
 	if (layers_ctrl&2)		tilemap_draw(bitmap,cliprect, tilemap_1, 0, 0);
 	return 0;

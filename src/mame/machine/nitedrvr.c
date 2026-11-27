@@ -8,12 +8,12 @@
 #include "nitedrvr.h"
 #include "sound/discrete.h"
 
-static UINT8 nitedrvr_gear;
+static UINT8 nitedrvr_gear = 1;
 static UINT8 nitedrvr_track;
 static INT32 nitedrvr_steering_buf;
 static INT32 nitedrvr_steering_val;
 static UINT8 nitedrvr_crash_en;
-static UINT8 nitedrvr_crash_data;
+static UINT8 nitedrvr_crash_data = 0x0f;
 static UINT8 nitedrvr_crash_data_en;	// IC D8
 static UINT8 ac_line;
 static INT32 last_steering_val;
@@ -32,7 +32,7 @@ static int nitedrvr_steering(running_machine *machine)
 	int this_val;
 	int delta;
 
-	this_val = input_port_read(machine, "STEER");
+	this_val = input_port_read_indexed(machine, 5);
 
 	delta=this_val-last_steering_val;
 	last_steering_val=this_val;
@@ -106,7 +106,7 @@ READ8_HANDLER( nitedrvr_in0_r )
 {
 	int gear;
 
-	gear = input_port_read(space->machine, "GEARS");
+	gear = input_port_read_indexed(machine, 2);
 	if (gear & 0x10)				nitedrvr_gear=1;
 	else if (gear & 0x20)			nitedrvr_gear=2;
 	else if (gear & 0x40)			nitedrvr_gear=3;
@@ -115,16 +115,16 @@ READ8_HANDLER( nitedrvr_in0_r )
 	switch (offset & 0x03)
 	{
 		case 0x00:						/* No remapping necessary */
-			return input_port_read(space->machine, "DSW0");
+			return input_port_read_indexed(machine, 0);
 		case 0x01:						/* No remapping necessary */
-			return input_port_read(space->machine, "DSW1");
+			return input_port_read_indexed(machine, 1);
 		case 0x02:						/* Remap our gear shift */
 			if (nitedrvr_gear==1)		return 0xE0;
 			else if (nitedrvr_gear==2)	return 0xD0;
 			else if (nitedrvr_gear==3)	return 0xB0;
 			else						return 0x70;
 		case 0x03:						/* Remap our steering */
-			return (input_port_read(space->machine, "DSW2") | nitedrvr_steering(space->machine));
+			return (input_port_read_indexed(machine, 3) | nitedrvr_steering(machine));
 		default:
 			return 0xFF;
 	}
@@ -168,7 +168,7 @@ READ8_HANDLER( nitedrvr_in1_r )
 
 	ac_line=(ac_line+1) % 3;
 
-	port = input_port_read(space->machine, "IN0");
+	port = input_port_read_indexed(machine, 4);
 	if (port & 0x10)				nitedrvr_track=0;
 	else if (port & 0x20)			nitedrvr_track=1;
 	else if (port & 0x40)			nitedrvr_track=2;
@@ -211,10 +211,9 @@ D5 = SKID2
 ***************************************************************************/
 WRITE8_HANDLER( nitedrvr_out0_w )
 {
-	const device_config *discrete = devtag_get_device(space->machine, "discrete");
-	discrete_sound_w(discrete, NITEDRVR_MOTOR_DATA, data & 0x0f);	// Motor freq data
-	discrete_sound_w(discrete, NITEDRVR_SKID1_EN, data & 0x10);	// Skid1 enable
-	discrete_sound_w(discrete, NITEDRVR_SKID2_EN, data & 0x20);	// Skid2 enable
+	discrete_sound_w(machine, NITEDRVR_MOTOR_DATA, data & 0x0f);	// Motor freq data
+	discrete_sound_w(machine, NITEDRVR_SKID1_EN, data & 0x10);	// Skid1 enable
+	discrete_sound_w(machine, NITEDRVR_SKID2_EN, data & 0x20);	// Skid2 enable
 }
 
 /***************************************************************************
@@ -229,13 +228,11 @@ D5 = Spare (Not used)
 ***************************************************************************/
 WRITE8_HANDLER( nitedrvr_out1_w )
 {
-	const device_config *discrete = devtag_get_device(space->machine, "discrete");
-
 	set_led_status(0,data & 0x10);
 
 	nitedrvr_crash_en = data & 0x01;
-	discrete_sound_w(discrete, NITEDRVR_CRASH_EN, nitedrvr_crash_en);	// Crash enable
-	discrete_sound_w(discrete, NITEDRVR_ATTRACT_EN, data & 0x02);		// Attract enable (sound disable)
+	discrete_sound_w(machine, NITEDRVR_CRASH_EN, nitedrvr_crash_en);	// Crash enable
+	discrete_sound_w(machine, NITEDRVR_ATTRACT_EN, data & 0x02);		// Attract enable (sound disable)
 
 	if (!nitedrvr_crash_en)
 	{
@@ -243,21 +240,19 @@ WRITE8_HANDLER( nitedrvr_out1_w )
 		nitedrvr_crash_data_en = 1;
 		nitedrvr_crash_data = 0x0f;
 		/* Invert video */
-		palette_set_color(space->machine,1,MAKE_RGB(0x00,0x00,0x00)); /* BLACK */
-		palette_set_color(space->machine,0,MAKE_RGB(0xff,0xff,0xff)); /* WHITE */
+		palette_set_color(machine,1,MAKE_RGB(0x00,0x00,0x00)); /* BLACK */
+		palette_set_color(machine,0,MAKE_RGB(0xff,0xff,0xff)); /* WHITE */
 	}
-	discrete_sound_w(discrete, NITEDRVR_BANG_DATA, nitedrvr_crash_data_en ? nitedrvr_crash_data : 0);	// Crash Volume
+	discrete_sound_w(machine, NITEDRVR_BANG_DATA, nitedrvr_crash_data_en ? nitedrvr_crash_data : 0);	// Crash Volume
 }
 
 
-static TIMER_CALLBACK( nitedrvr_crash_toggle_callback )
+void nitedrvr_crash_toggle(running_machine *machine)
 {
 	if (nitedrvr_crash_en && nitedrvr_crash_data_en)
 	{
-		const device_config *discrete = devtag_get_device(machine, "discrete");
-
 		nitedrvr_crash_data--;
-		discrete_sound_w(discrete, NITEDRVR_BANG_DATA, nitedrvr_crash_data);	// Crash Volume
+		discrete_sound_w(machine, NITEDRVR_BANG_DATA, nitedrvr_crash_data);	// Crash Volume
 		if (!nitedrvr_crash_data) nitedrvr_crash_data_en = 0;	// Done counting?
 		if (nitedrvr_crash_data & 0x01)
 		{
@@ -274,30 +269,15 @@ static TIMER_CALLBACK( nitedrvr_crash_toggle_callback )
 	}
 }
 
-MACHINE_START( nitedrvr )
-{
-	state_save_register_global(machine, nitedrvr_gear);
-	state_save_register_global(machine, nitedrvr_track);
-	state_save_register_global(machine, nitedrvr_steering_buf);
-	state_save_register_global(machine, nitedrvr_steering_val);
-	state_save_register_global(machine, nitedrvr_crash_en);
-	state_save_register_global(machine, nitedrvr_crash_data);
-	state_save_register_global(machine, nitedrvr_crash_data_en);
-	state_save_register_global(machine, ac_line);
-	state_save_register_global(machine, last_steering_val);
-}
-
-MACHINE_RESET( nitedrvr )
-{
-	nitedrvr_gear = 1;
-	nitedrvr_track = 0;
-	nitedrvr_steering_buf = 0;
-	nitedrvr_steering_val = 0;
-	nitedrvr_crash_en = 0;
-	nitedrvr_crash_data = 0x0f;
-	nitedrvr_crash_data_en = 0;
-	ac_line = 0;
-	last_steering_val = 0;
-
-	timer_pulse(machine, PERIOD_OF_555_ASTABLE(RES_K(180), 330, CAP_U(1)), NULL, 0, nitedrvr_crash_toggle_callback);
+void nitedrvr_register_machine_vars(void)
+{/* save all the statics in this file. */
+	state_save_register_global(nitedrvr_gear);
+	state_save_register_global(nitedrvr_track);
+	state_save_register_global(nitedrvr_steering_buf);
+	state_save_register_global(nitedrvr_steering_val);
+	state_save_register_global(nitedrvr_crash_en);
+	state_save_register_global(nitedrvr_crash_data);
+	state_save_register_global(nitedrvr_crash_data_en);
+	state_save_register_global(ac_line);
+	state_save_register_global(last_steering_val);
 }

@@ -18,6 +18,8 @@
 
 #include "cpuintrf.h"
 
+extern UINT8 H6280_debug_mmr[8];
+
 #define RDOP(addr)   (oprom[addr - pc])
 #define RDBYTE(addr) (opram[addr - pc])
 #define RDWORD(addr) (opram[addr - pc] | ( oprom[(addr) + 1 - pc] << 8 ))
@@ -138,7 +140,7 @@ static const unsigned char op6280[512]=
 /*****************************************************************************
  *  Disassemble a single command and return the number of bytes it uses.
  *****************************************************************************/
-CPU_DISASSEMBLE( h6280 )
+offs_t h6280_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	UINT32 flags = 0;
 	int PC, OP, opc, arg;

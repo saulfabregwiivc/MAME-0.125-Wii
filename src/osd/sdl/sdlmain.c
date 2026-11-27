@@ -4,11 +4,6 @@
 //
 //============================================================
 
-#include <gccore.h>
-#include <ogcsys.h>
-#include <debug.h>
-#include <fat.h>
-
 // standard sdl header
 #include <SDL/SDL.h>
 #include <SDL/SDL_version.h>
@@ -22,12 +17,10 @@
 #include "osdepend.h"
 #include "mame.h"
 #include "clifront.h"
-#include "emuopts.h"
 
 // OSD headers
 #include "video.h"
 #include "input.h"
-#include "output.h"
 #include "osdsdl.h"
 
 // we override SDL's normal startup on Win32
@@ -72,33 +65,26 @@ void MorphToPM()
 static char cwd[512];
 #endif
 
-static int is_inited;
-static int _gx_screenWidth;
-
-int gx_screenWidth()
-{
-	return _gx_screenWidth;
-}
-
 //============================================================
 //  OPTIONS
 //============================================================
 
-#ifndef INI_PATH
-#if defined(SDLMAME_WIN32) || defined(SDLMAME_MACOSX) || defined(SDLMAME_OS2)
-	#define INI_PATH ".;ini"
-#else
-#ifdef MESS
-	#define INI_PATH "$HOME/.mess;.;ini"
-#else
-	#define INI_PATH "$HOME/.mame;.;ini"
-#endif // MESS
-#endif // MACOSX
-#endif // INI_PATH
-
 static const options_entry mame_sdl_options[] =
 {
-	{ SDLOPTION_INIPATH,                     INI_PATH,     0,                "path to ini files" },	
+#if defined(SDLMAME_WIN32) || defined(SDLMAME_MACOSX) || defined(SDLMAME_OS2)
+	{ "inipath",                              ".;ini",     0,                 "path to ini files" },
+#else
+#if defined(INI_PATH)
+	{ "inipath",                              INI_PATH,     0,                "path to ini files" },
+#else
+#ifdef MESS
+	{ "inipath",                              "$HOME/.mess;.;ini",     0,     "path to ini files" },
+#else
+	{ SDLOPTION_INIPATH,                     "$HOME/.mame;.;ini",     0,     "path to ini files" },
+#endif // MESS
+#endif // INI_PATH
+#endif // MACOSX
+	
 
 	// debugging options
 	{ NULL,                                   NULL,       OPTION_HEADER,     "DEBUGGING OPTIONS" },
@@ -112,7 +98,6 @@ static const options_entry mame_sdl_options[] =
 	// video options
 	{ NULL,                                   NULL,       OPTION_HEADER,     "VIDEO OPTIONS" },
 	{ SDLOPTION_VIDEO,                   SDLOPTVAL_SOFT,  0,                 "video output method: soft or opengl" },
-	{ SDLOPTVAL_SAFEAREA "(0.01-1)",          "1.0",      0,                 "Adjust video for safe areas on older TVs (.9 or .85 are usually good values)" },
 	{ SDLOPTION_NUMSCREENS,                   "1",        0,                 "number of screens to create; SDLMAME only supports 1 at this time" },
 	{ SDLOPTION_WINDOW ";w",                  "0",        OPTION_BOOLEAN,    "enable window mode; otherwise, full screen mode is assumed" },
 	{ SDLOPTION_MAXIMIZE ";max",              "1",        OPTION_BOOLEAN,    "default to maximized windows; otherwise, windows will be minimized" },
@@ -124,11 +109,8 @@ static const options_entry mame_sdl_options[] =
 	#if (SDL_VERSION_ATLEAST(1,2,10))
 	{ SDLOPTION_WAITVSYNC,                    "0",        OPTION_BOOLEAN,    "enable waiting for the start of VBLANK before flipping screens; reduces tearing effects" },
 	#endif
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	{ SDLOPTION_SCALEMODE ";sm",         SDLOPTVAL_NONE,  0,                 "Scale mode: none, hwblit, hwbest, yv12, yuy2, yv12x2, yuy2x2 (-video soft only)" },
-#else
-	{ SDLOPTION_SCALEMODE ";sm",         SDLOPTVAL_NONE,  0,                 "Scale mode: none, async, yv12, yuy2, yv12x2, yuy2x2 (-video soft only)" },
-#endif
+	{ SDLOPTION_YUVMODE ";ym",           SDLOPTVAL_NONE,  0,                 "YUV mode: none, yv12, yuy2, yv12x2, yuy2x2 (-video soft only)" },
+
 #if USE_OPENGL
 	// OpenGL specific options
 	{ NULL,                                   NULL,   OPTION_HEADER,  "OpenGL-SPECIFIC OPTIONS" },
@@ -215,83 +197,14 @@ static const options_entry mame_sdl_options[] =
 
 	// joystick mapping
 	{ NULL, 		                         NULL,   OPTION_HEADER,     "SDL JOYSTICK MAPPING" },
-	{ SDLOPTION_JOYINDEX "1",                SDLOPTVAL_AUTO, 0,         "name of joystick mapped to joystick #1" },
-	{ SDLOPTION_JOYINDEX "2",                SDLOPTVAL_AUTO, 0,         "name of joystick mapped to joystick #2" },
-	{ SDLOPTION_JOYINDEX "3",                SDLOPTVAL_AUTO, 0,         "name of joystick mapped to joystick #3" },
-	{ SDLOPTION_JOYINDEX "4",                SDLOPTVAL_AUTO, 0,         "name of joystick mapped to joystick #4" },
-	{ SDLOPTION_JOYINDEX "5",                SDLOPTVAL_AUTO, 0,         "name of joystick mapped to joystick #5" },
-	{ SDLOPTION_JOYINDEX "6",                SDLOPTVAL_AUTO, 0,         "name of joystick mapped to joystick #6" },
-	{ SDLOPTION_JOYINDEX "7",                SDLOPTVAL_AUTO, 0,         "name of joystick mapped to joystick #7" },
-	{ SDLOPTION_JOYINDEX "8",                SDLOPTVAL_AUTO, 0,         "name of joystick mapped to joystick #8" },
-	{ SDLOPTION_SIXAXIS,			         "0",	 OPTION_BOOLEAN,    "Use special handling for PS3 Sixaxis controllers" },
-
-#ifdef GEKKO
-	{ NULL, 		                         NULL,   OPTION_HEADER,     "SDL MOUSE MAPPING" },
-	{ SDLOPTION_MOUSEINDEX "1",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #1" },
-	{ SDLOPTION_MOUSEINDEX "2",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #2" },
-	{ SDLOPTION_MOUSEINDEX "3",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #3" },
-	{ SDLOPTION_MOUSEINDEX "4",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #4" },
-#elif (SDL_VERSION_ATLEAST(1,3,0))
-	{ NULL, 		                         NULL,   OPTION_HEADER,     "SDL MOUSE MAPPING" },
-	{ SDLOPTION_MOUSEINDEX "1",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #1" },
-	{ SDLOPTION_MOUSEINDEX "2",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #2" },
-	{ SDLOPTION_MOUSEINDEX "3",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #3" },
-	{ SDLOPTION_MOUSEINDEX "4",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #4" },
-	{ SDLOPTION_MOUSEINDEX "5",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #5" },
-	{ SDLOPTION_MOUSEINDEX "6",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #6" },
-	{ SDLOPTION_MOUSEINDEX "7",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #7" },
-	{ SDLOPTION_MOUSEINDEX "8",              SDLOPTVAL_AUTO, 0,         "name of mouse mapped to mouse #8" },
-
-	{ NULL, 		                         NULL,   OPTION_HEADER,     "SDL KEYBOARD MAPPING" },
-	{ SDLOPTION_KEYBINDEX "1",               SDLOPTVAL_AUTO, 0,         "name of keyboard mapped to keyboard #1" },
-	{ SDLOPTION_KEYBINDEX "2",               SDLOPTVAL_AUTO, 0,         "name of keyboard mapped to keyboard #2" },
-	{ SDLOPTION_KEYBINDEX "3",               SDLOPTVAL_AUTO, 0,         "name of keyboard mapped to keyboard #3" },
-	{ SDLOPTION_KEYBINDEX "4",               SDLOPTVAL_AUTO, 0,         "name of keyboard mapped to keyboard #4" },
-	{ SDLOPTION_KEYBINDEX "5",               SDLOPTVAL_AUTO, 0,         "name of keyboard mapped to keyboard #5" },
-	{ SDLOPTION_KEYBINDEX "6",               SDLOPTVAL_AUTO, 0,         "name of keyboard mapped to keyboard #6" },
-	{ SDLOPTION_KEYBINDEX "7",               SDLOPTVAL_AUTO, 0,         "name of keyboard mapped to keyboard #7" },
-	{ SDLOPTION_KEYBINDEX "8",               SDLOPTVAL_AUTO, 0,         "name of keyboard mapped to keyboard #8" },
-#endif
-	// SDL low level driver options
-	{ NULL, 		                         NULL,   OPTION_HEADER,     "SDL LOWLEVEL DRIVER OPTIONS" },
-	{ SDLOPTION_VIDEODRIVER ";vd",           SDLOPTVAL_AUTO,  0,        "sdl video driver to use ('x11', 'directfb', ... or 'auto' for SDL default" },
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	{ SDLOPTION_RENDERDRIVER ";rd",          SDLOPTVAL_AUTO,  0,        "sdl render driver to use ('software', 'opengl', 'directfb' ... or 'auto' for SDL default" },
-#endif
-	{ SDLOPTION_AUDIODRIVER ";ad",           SDLOPTVAL_AUTO,  0,        "sdl audio driver to use ('alsa', 'arts', ... or 'auto' for SDL default" },
-#if USE_OPENGL
- 	{ SDLOPTION_GL_LIB,                      SDLOPTVAL_GLLIB, 0,        "alternative libGL.so to use; 'auto' for system default" },
-#endif
-
-	// End of list
+	{ SDLOPTION_JOYMAP,                      "0",    OPTION_BOOLEAN,    "enable physical to logical joystick mapping" },
+	{ SDLOPTION_JOYMAP_FILE,                "joymap.dat", 0,            "joymap filename" },
+	{ SDLOPTION_SIXAXIS,			        "0",	 OPTION_BOOLEAN,    "Use special handling for PS3 Sixaxis controllers" },
 	{ NULL }
 };
 
-#ifdef SDLMAME_WIN32
-
-/* mingw has no setenv */
-
-int setenv(const char *name, const char *value, int overwrite)
-{
-	char *buf;
-	int result;
-	
-	if (!overwrite)
-	{
-		if (getenv(name) != NULL)
-			return 0;
-	}
-	buf = malloc(strlen(name)+strlen(value)+2);
-	sprintf(buf, "%s=%s", name, value);
-	result = putenv(buf);
-	
-	/* will be referenced by environment 
-	 * Therefore it is not freed here
-	 */
-	
-	return result;
-}
-
+#ifdef MESS
+void sdl_mess_options_parse(void);
 #endif
 
 //============================================================
@@ -306,44 +219,7 @@ static void ShowError(const char *title, const char *message)
 	fprintf(stderr, "%s: %s\n", title, message);
 }
 
-//============================================================
-//  log_errors
-//============================================================
-
-static void log_errors(void *param, const char *format, va_list argptr)
-{
-	char buffer[1024];
-	char buffer2[1152];
-	char ctime[128];
-	FILE *errlog;
-	time_t t;
-    struct tm *tmp;
-
-    t = time(NULL);
-    tmp = localtime(&t);
-
-    if (tmp == NULL)
-	{
-		*ctime = 0;
-	}
-    else
-	{
-		strftime(ctime, sizeof(ctime), "%F %T: ", tmp);
-	}
-
-	vsnprintf(buffer, ARRAY_LENGTH(buffer), format, argptr);
-	sprintf(buffer2, "%s%s", ctime, buffer);
-
-	errlog = fopen("errors.txt", "a");
-
-	if (errlog != NULL)
-	{
-		fputs(buffer2, errlog);
-		fclose(errlog);
-	}
-}
-
-#if defined(SDLMAME_WIN32)
+#ifdef SDLMAME_WIN32
 int SDL_main(int argc, char **argv);
 
 static BOOL OutOfMemory(void)
@@ -356,11 +232,9 @@ int main(int argc, char *argv[])
 {
 	size_t n;
 	char *bufp, *appname;
-
 	int status;
 
 	/* Get the class name from argv[0] */
-
 	appname = argv[0];
 	if ( (bufp=SDL_strrchr(argv[0], '\\')) != NULL ) {
 		appname = bufp+1;
@@ -406,33 +280,13 @@ int main(int argc, char *argv[])
 }
 #endif
 
-#if !defined(SDLMAME_WIN32)
+#ifndef SDLMAME_WIN32
 int main(int argc, char **argv)
 #else
 int SDL_main(int argc, char **argv)
 #endif
 {
 	int res = 0;
-	// Is it SendElf that's passing bad parameters? To lazy to test
-	const char *nargv[] = {
-		""
-	};
-	int nargc = 1;
-
-	//DEBUG_Init(GDBSTUB_DEVICE_WIFI, 8000);
-	//_break();
-
-	mame_set_output_channel(OUTPUT_CHANNEL_ERROR, log_errors, NULL, NULL, NULL);
-
-	is_inited = 0;
-
-	_gx_screenWidth = (CONF_GetAspectRatio() == CONF_ASPECT_16_9) ? 852 : 640;
-
-	//chdir("/mame");
-
-	// disable I/O buffering
-	setvbuf(stdout, (char *) NULL, _IONBF, 0);
-	setvbuf(stderr, (char *) NULL, _IONBF, 0);
 
 	#ifdef SDLMAME_OS2
 	MorphToPM();
@@ -453,7 +307,7 @@ int SDL_main(int argc, char **argv)
 			char buf[130];
 			if (XMatchVisualInfo(display, DefaultScreen(display), 24, TrueColor, &vi)) {
 				snprintf(buf, sizeof(buf), "0x%lx", vi.visualid);
-				setenv(SDLENV_VISUALID, buf, 0);
+				setenv(SDLENV_IDENTIFIER, buf, 0);
 			}
 		}
 		if (display)
@@ -461,7 +315,7 @@ int SDL_main(int argc, char **argv)
 	}
 #endif 
 
-	res = cli_execute(nargc, (char **) nargv, mame_sdl_options);
+	res = cli_execute(argc, argv, mame_sdl_options);
 
 #ifdef MALLOC_DEBUG
 	{
@@ -471,10 +325,7 @@ int SDL_main(int argc, char **argv)
 #endif
 
 	SDL_Quit();
-
-	fatUnmount("sd:");
-	fatUnmount("usb:");
-
+	
 	exit(res);
 
 	return res;
@@ -499,8 +350,10 @@ static void output_oslog(running_machine *machine, const char *buffer)
 
 static void osd_exit(running_machine *machine)
 {
-//	if (!SDLMAME_INIT_IN_WORKER_THREAD)
-//		SDL_Quit();
+
+	#ifndef SDLMAME_WIN32
+	SDL_Quit();
+	#endif
 }
 
 //============================================================
@@ -522,7 +375,7 @@ static void defines_verbose(void)
 	mame_printf_verbose("Build architecure:  ");
 	MACRO_VERBOSE(SDLMAME_ARCH);
 	mame_printf_verbose("\n");
-	mame_printf_verbose("Build defines 1:    ");
+	mame_printf_verbose("Build defines:      ");
 	MACRO_VERBOSE(SDLMAME_UNIX);
 	MACRO_VERBOSE(SDLMAME_X11);
 	MACRO_VERBOSE(SDLMAME_WIN32);
@@ -531,18 +384,14 @@ static void defines_verbose(void)
 	MACRO_VERBOSE(SDLMAME_DARWIN);
 	MACRO_VERBOSE(SDLMAME_LINUX);
 	MACRO_VERBOSE(SDLMAME_SOLARIS);
-	MACRO_VERBOSE(SDLMAME_NOASM);
 	MACRO_VERBOSE(SDLMAME_IRIX);
-	MACRO_VERBOSE(SDLMAME_BSD);
-	mame_printf_verbose("\n");
-	mame_printf_verbose("Build defines 1:    ");
+	MACRO_VERBOSE(SDLMAME_FREEBSD);
 	MACRO_VERBOSE(LSB_FIRST);
 	MACRO_VERBOSE(PTR64);
 	MACRO_VERBOSE(MAME_DEBUG);
 	MACRO_VERBOSE(NDEBUG);
+	MACRO_VERBOSE(ENABLE_DEBUGGER);
 	MACRO_VERBOSE(VODOO_DRC);
-	MACRO_VERBOSE(DISTRO);
-	MACRO_VERBOSE(SYNC_IMPLEMENTATION);
 	mame_printf_verbose("\n");
 	mame_printf_verbose("SDL/OpenGL defines: ");
 	mame_printf_verbose("SDL_COMPILEDVERSION=%d ", SDL_COMPILEDVERSION);
@@ -563,139 +412,24 @@ static void defines_verbose(void)
 	MACRO_VERBOSE(__ppc__);
 	MACRO_VERBOSE(__ppc64__);
 	mame_printf_verbose("\n");
-	mame_printf_verbose("Compiler defines C: ");
-	MACRO_VERBOSE(_FORTIFY_SOURCE);
-	MACRO_VERBOSE(__USE_FORTIFY_LEVEL);
-	mame_printf_verbose("\n");
 }
-
-//============================================================
-//	osd_sdl_info
-//============================================================
-
-static void osd_sdl_info(void)
-{
-#if SDL_VERSION_ATLEAST(1,3,0)
-	int i, cur, num = SDL_GetNumVideoDrivers();
-	
-	mame_printf_verbose("Available videodrivers: ");
-	for (i=0;i<num;i++)
-	{
-		const char *name = SDL_GetVideoDriver(i);
-		mame_printf_verbose("%s ", name);
-	}
-	mame_printf_verbose("\n");
-	mame_printf_verbose("Current Videodriver: %s\n", SDL_GetCurrentVideoDriver());
-	num = SDL_GetNumVideoDisplays();
-	cur = SDL_GetCurrentVideoDisplay();
-	for (i=0;i<num;i++)
-	{
-		SDL_DisplayMode mode;
-		int j;
-		
-		SDL_SelectVideoDisplay(i);
-		mame_printf_verbose("\tDisplay #%d\n", i);
-		if (SDL_GetDesktopDisplayMode(&mode));
-			mame_printf_verbose("\t\tDesktop Mode:         %dx%d-%d@%d\n", mode.w, mode.h, SDL_BITSPERPIXEL(mode.format), mode.refresh_rate);
-		if (SDL_GetFullscreenDisplayMode(&mode));
-			mame_printf_verbose("\t\tFullscreen Mode:      %dx%d-%d@%d\n", mode.w, mode.h, SDL_BITSPERPIXEL(mode.format), mode.refresh_rate);
-		if (SDL_GetCurrentDisplayMode(&mode));
-			mame_printf_verbose("\t\tCurrent Display Mode: %dx%d-%d@%d\n", mode.w, mode.h, SDL_BITSPERPIXEL(mode.format), mode.refresh_rate);
-		mame_printf_verbose("\t\tRenderdrivers:\n");
-		for (j=0; j<SDL_GetNumRenderDrivers(); j++)
-		{
-			SDL_RendererInfo info;
-			SDL_GetRenderDriverInfo(j, &info);
-			mame_printf_verbose("\t\t\t%10s (%dx%d)\n", info.name, info.max_texture_width, info.max_texture_height);
-		}
-	}
-	SDL_SelectVideoDisplay(cur);
-
-	mame_printf_verbose("Available audio drivers: \n");
-	num = SDL_GetNumAudioDrivers();
-	for (i=0;i<num;i++)
-	{
-		mame_printf_verbose("\t%-20s\n", SDL_GetAudioDriver(i));
-	}
-#endif
-}
-
 
 //============================================================
 //	osd_init
 //============================================================
-
 void osd_init(running_machine *machine)
 {
-	const char *stemp;
-
-	// Some driver options - must be before audio init!
-	stemp = options_get_string(mame_options(), SDLOPTION_AUDIODRIVER);
-	if (stemp != NULL && strcmp(stemp, SDLOPTVAL_AUTO) != 0)
-	{
-		mame_printf_verbose("Setting SDL audiodriver '%s' ...\n", stemp);
-		setenv(SDLENV_AUDIODRIVER, stemp, 1);
+	#ifndef SDLMAME_WIN32
+	if (SDL_Init(SDL_INIT_TIMER|SDL_INIT_AUDIO| SDL_INIT_VIDEO| SDL_INIT_JOYSTICK|SDL_INIT_NOPARACHUTE)) {
+		/* mame_printf_* not fully initialized yet */
+		ShowError("Could not initialize SDL: %s.\n", SDL_GetError());
+		exit(-1);
 	}
-
-	stemp = options_get_string(mame_options(), SDLOPTION_VIDEODRIVER);
-	if (stemp != NULL && strcmp(stemp, SDLOPTVAL_AUTO) != 0)
-	{
-		mame_printf_verbose("Setting SDL videodriver '%s' ...\n", stemp);
-		setenv(SDLENV_VIDEODRIVER, stemp, 1);
-	}
-
-	if (SDL_VERSION_ATLEAST(1,3,0))
-	{
-		stemp = options_get_string(mame_options(), SDLOPTION_RENDERDRIVER);
-		if (stemp != NULL && strcmp(stemp, SDLOPTVAL_AUTO) != 0)
-		{
-			mame_printf_verbose("Setting SDL renderdriver '%s' ...\n", stemp);
-			setenv(SDLENV_RENDERDRIVER, stemp, 1);
-		}
-	}
-
-	/* Set the SDL environment variable for drivers wanting to load the
-	 * lib at startup.
-	 */
-	/* FIXME: move lib loading code from drawogl.c here */
-
-#if USE_OPENGL
-	stemp = options_get_string(mame_options(), SDLOPTION_GL_LIB);
-	if (stemp != NULL && strcmp(stemp, SDLOPTVAL_AUTO) != 0)
-	{
-		setenv("SDL_VIDEO_GL_DRIVER", stemp, 1);
-		mame_printf_verbose("Setting SDL_VIDEO_GL_DRIVER = '%s' ...\n", stemp);
-	}
-#endif
-	
-	if (!SDLMAME_INIT_IN_WORKER_THREAD)
-	{
-		if (!is_inited) {
-#if (SDL_VERSION_ATLEAST(1,3,0))
-		if (SDL_InitSubSystem(SDL_INIT_TIMER|SDL_INIT_AUDIO| SDL_INIT_VIDEO| SDL_INIT_JOYSTICK|SDL_INIT_NOPARACHUTE)) {
-#else
-		if (SDL_Init(SDL_INIT_TIMER|SDL_INIT_AUDIO| SDL_INIT_VIDEO| SDL_INIT_JOYSTICK|SDL_INIT_NOPARACHUTE)) {
-#endif
-			/* mame_printf_* not fully initialized yet */
-			ShowError("Could not initialize SDL", SDL_GetError());
-			exit(-1);
-		}
-		is_inited = 1;
-		}
-		osd_sdl_info();
-	}
+	#endif
 	// must be before sdlvideo_init!
 	add_exit_callback(machine, osd_exit);
 
 	defines_verbose();
-
-	if (!SDLMAME_HAS_DEBUGGER)
-		if (options_get_bool(mame_options(), OPTION_DEBUG))
-		{
-			osd_exit(machine);
-			ShowError("sdlmame", "-debug not supported on X11-less builds\n\n");
-			exit(-1);		
-		}
 	
 	if (sdlvideo_init(machine))
 	{
@@ -705,21 +439,22 @@ void osd_init(running_machine *machine)
 		fflush(stdout);
 		exit(-1);
 	}
+	if (sdl_use_unsupported())
+		sdlled_init();
+
+	#ifdef MESS
+	sdl_mess_options_parse();
+	#endif
 
 	sdlinput_init(machine);
-	
 	sdlaudio_init(machine);
 
-	sdloutput_init(machine);
-	
 	if (options_get_bool(mame_options(), SDLOPTION_OSLOG))
 		add_logerror_callback(machine, output_oslog);
 
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	SDL_EventState(SDL_TEXTINPUT, SDL_TRUE);
-#else
-	SDL_EnableUNICODE(SDL_TRUE);
-#endif
+	#ifdef MESS
+	SDL_EnableUNICODE(1);
+	#endif
 }
 
 #ifdef MESS

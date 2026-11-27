@@ -97,9 +97,9 @@ static TILE_GET_INFO( get_tx_tile_info )
 
 VIDEO_START( deniam )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,scan_pages,            8,8,128,64);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,scan_pages,       8,8,128,64);
-	tx_tilemap = tilemap_create(machine, get_tx_tile_info,tilemap_scan_rows,8,8, 64,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,scan_pages,            8,8,128,64);
+	fg_tilemap = tilemap_create(get_fg_tile_info,scan_pages,       8,8,128,64);
+	tx_tilemap = tilemap_create(get_tx_tile_info,tilemap_scan_rows,8,8, 64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 	tilemap_set_transparent_pen(tx_tilemap,0);
@@ -145,7 +145,7 @@ WRITE16_HANDLER( deniam_palette_w )
 	r = ((data << 1) & 0x1e) | ((data >> 12) & 0x01);
 	g = ((data >> 3) & 0x1e) | ((data >> 13) & 0x01);
 	b = ((data >> 7) & 0x1e) | ((data >> 14) & 0x01);
-	palette_set_color_rgb(space->machine,offset,pal5bit(r),pal5bit(g),pal5bit(b));
+	palette_set_color_rgb(machine,offset,pal5bit(r),pal5bit(g),pal5bit(b));
 }
 
 
@@ -201,15 +201,15 @@ WRITE16_HANDLER( deniam_coinctrl_w )
  *   c  | ---------------- | zoomy like in System 16?
  *   e  | ---------------- |
  */
-static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
+static void draw_sprites(bitmap_t *bitmap, const rectangle *cliprect)
 {
 	int offs;
-	UINT8 *gfx = memory_region(machine, "gfx2");
 
 	for (offs = spriteram_size/2-8;offs >= 0;offs -= 8)
 	{
 		int sx,starty,endy,x,y,start,color,width,flipx,primask;
-		UINT8 *rom = gfx;
+		UINT8 *rom = memory_region(REGION_GFX2);
+
 
 		sx = (spriteram16[offs+1] & 0x01ff) + 16*8 - 1;
 		if (sx >= 512) sx -= 512;
@@ -258,9 +258,9 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 							if (sx+x >= cliprect->min_x && sx+x <= cliprect->max_x &&
 								y >= cliprect->min_y && y <= cliprect->max_y)
 							{
-								if ((*BITMAP_ADDR8(machine->priority_bitmap, y, sx+x) & primask) == 0)
+								if ((*BITMAP_ADDR8(priority_bitmap, y, sx+x) & primask) == 0)
 									*BITMAP_ADDR16(bitmap, y, sx+x) = color*16+(rom[i]&0x0f);
-								*BITMAP_ADDR8(machine->priority_bitmap, y, sx+x) = 8;
+								*BITMAP_ADDR8(priority_bitmap, y, sx+x) = 8;
 							}
 						}
 						x++;
@@ -278,9 +278,9 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 							if (sx+x >= cliprect->min_x && sx+x <= cliprect->max_x &&
 								y >= cliprect->min_y && y <= cliprect->max_y)
 							{
-								if ((*BITMAP_ADDR8(machine->priority_bitmap, y, sx+x) & primask) == 0)
+								if ((*BITMAP_ADDR8(priority_bitmap, y, sx+x) & primask) == 0)
 									*BITMAP_ADDR16(bitmap, y, sx+x) = color*16+(rom[i]>>4);
-								*BITMAP_ADDR8(machine->priority_bitmap, y, sx+x) = 8;
+								*BITMAP_ADDR8(priority_bitmap, y, sx+x) = 8;
 							}
 						}
 						x++;
@@ -302,9 +302,9 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 							if (sx+x >= cliprect->min_x && sx+x <= cliprect->max_x &&
 								y >= cliprect->min_y && y <= cliprect->max_y)
 							{
-								if ((*BITMAP_ADDR8(machine->priority_bitmap, y, sx+x) & primask) == 0)
+								if ((*BITMAP_ADDR8(priority_bitmap, y, sx+x) & primask) == 0)
 									*BITMAP_ADDR16(bitmap, y, sx+x) = color*16+(rom[i]>>4);
-								*BITMAP_ADDR8(machine->priority_bitmap, y, sx+x) = 8;
+								*BITMAP_ADDR8(priority_bitmap, y, sx+x) = 8;
 							}
 						}
 						x++;
@@ -322,9 +322,9 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 							if (sx+x >= cliprect->min_x && sx+x <= cliprect->max_x &&
 								y >= cliprect->min_y && y <= cliprect->max_y)
 							{
-								if ((*BITMAP_ADDR8(machine->priority_bitmap, y, sx+x) & primask) == 0)
+								if ((*BITMAP_ADDR8(priority_bitmap, y, sx+x) & primask) == 0)
 									*BITMAP_ADDR16(bitmap, y, sx+x) = color*16+(rom[i]&0x0f);
-								*BITMAP_ADDR8(machine->priority_bitmap, y, sx+x) = 8;
+								*BITMAP_ADDR8(priority_bitmap, y, sx+x) = 8;
 							}
 						}
 						x++;
@@ -390,12 +390,12 @@ VIDEO_UPDATE( deniam )
 	tilemap_set_scrollx(fg_tilemap,0,fg_scrollx & 0x1ff);
 	tilemap_set_scrolly(fg_tilemap,0,fg_scrolly & 0x0ff);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	tilemap_draw(bitmap,cliprect,bg_tilemap,0,1);
 	tilemap_draw(bitmap,cliprect,fg_tilemap,0,2);
 	tilemap_draw(bitmap,cliprect,tx_tilemap,0,4);
 
-	draw_sprites(screen->machine,bitmap,cliprect);
+	draw_sprites(bitmap,cliprect);
 	return 0;
 }

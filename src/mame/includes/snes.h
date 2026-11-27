@@ -1,8 +1,7 @@
 #ifndef _SNES_H_
 #define _SNES_H_
 
-#include "devcb.h"
-#include "streams.h"
+#include "sound/custom.h"
 
 /*
     SNES timing theory:
@@ -39,19 +38,16 @@
 #define SNES_SCR_HEIGHT_PAL	274		/* ??? */
 #define SNES_VTOTAL_NTSC	262		/* Maximum number of lines for NTSC systems */
 #define SNES_VTOTAL_PAL		312		/* Maximum number of lines for PAL systems */
-#define SNES_HTOTAL			341		/* Maximum number pixels per line (incl. hblank) */
+#define SNES_HTOTAL		341		/* Maximum number pixels per line (incl. hblank) */
 #define SNES_DMA_BASE		0x4300	/* Base DMA register address */
 #define SNES_MODE_20		0x1		/* Lo-ROM cart */
 #define SNES_MODE_21		0x2		/* Hi-ROM cart */
-#define SNES_MODE_22		0x4		/* Extended Lo-ROM cart - SDD-1 */
-#define SNES_MODE_25		0x8		/* Extended Hi-ROM cart */
 #define SNES_NTSC			0x00
 #define SNES_PAL			0x10
 #define SNES_VRAM_SIZE		0x20000	/* 128kb of video ram */
 #define SNES_CGRAM_SIZE		0x202	/* 256 16-bit colours + 1 tacked on 16-bit colour for fixed colour */
 #define SNES_OAM_SIZE		0x440	/* 1088 bytes of Object Attribute Memory */
 #define SNES_SPCRAM_SIZE	0x10000	/* 64kb of spc700 ram */
-#define SNES_EXROM_START	0x1000000
 #define FIXED_COLOUR		256		/* Position in cgram for fixed colour */
 /* Definitions for PPU Memory-Mapped registers */
 #define INIDISP			0x2100
@@ -353,70 +349,30 @@
 #define DSP_FIR_C6		0x6F
 #define DSP_FIR_C7		0x7F
 
-/* Special chips, checked at init and used in memory handlers */
-enum
-{
-HAS_NONE = 0,
-HAS_DSP1,
-HAS_DSP2,
-HAS_DSP3,
-HAS_DSP4,
-HAS_SUPERFX,
-HAS_SA1,
-HAS_SDD1,
-HAS_OBC1,
-HAS_RTC,
-HAS_Z80GB,
-HAS_CX4,
-HAS_ST010,
-HAS_ST011,
-HAS_ST018,
-HAS_SPC7110,
-HAS_SPC7110_RTC,
-HAS_UNK
-};
-
 /*----------- defined in machine/snes.c -----------*/
-
-extern DRIVER_INIT( snes );
-extern DRIVER_INIT( snes_hirom );
 
 extern MACHINE_START( snes );
 extern MACHINE_RESET( snes );
-
-extern READ8_HANDLER( snes_r_io );
-extern WRITE8_HANDLER( snes_w_io );
 
 extern READ8_HANDLER( snes_r_bank1 );
 extern READ8_HANDLER( snes_r_bank2 );
 extern READ8_HANDLER( snes_r_bank3 );
 extern READ8_HANDLER( snes_r_bank4 );
-extern READ8_HANDLER( snes_r_bank5 );
 extern READ8_HANDLER( snes_r_bank6 );
-extern READ8_HANDLER( snes_r_bank7 );
+extern READ8_HANDLER( snes_r_io );
+extern READ8_HANDLER( snes_r_sram );
 extern WRITE8_HANDLER( snes_w_bank1 );
 extern WRITE8_HANDLER( snes_w_bank2 );
 extern WRITE8_HANDLER( snes_w_bank4 );
-extern WRITE8_HANDLER( snes_w_bank5 );
 extern WRITE8_HANDLER( snes_w_bank6 );
-extern WRITE8_HANDLER( snes_w_bank7 );
+extern WRITE8_HANDLER( snes_w_io );
+extern WRITE8_HANDLER( snes_w_sram );
 
-extern READ8_HANDLER( superfx_r_bank1 );
-extern READ8_HANDLER( superfx_r_bank2 );
-extern READ8_HANDLER( superfx_r_bank3 );
-extern WRITE8_HANDLER( superfx_w_bank1 );
-extern WRITE8_HANDLER( superfx_w_bank2 );
-extern WRITE8_HANDLER( superfx_w_bank3 );
+extern int snes_validate_infoblock( UINT8 *infoblock, UINT16 offset );
 
-WRITE_LINE_DEVICE_HANDLER( snes_extern_irq_w );
-
-extern UINT8 snes_has_addon_chip;
-extern UINT32 snes_rom_size;
-extern UINT16 snes_htmult;
-
-extern void snes_gdma( const address_space *space, UINT8 channels );
+extern void snes_gdma( UINT8 channels );
 extern void snes_hdma_init(void);
-extern void snes_hdma(const address_space *space);
+extern void snes_hdma(void);
 
 /* (PPU) Video related */
 extern UINT8  *snes_vram;			/* Video RAM (Should be 16-bit, but it's easier this way) */
@@ -426,7 +382,7 @@ extern UINT8  *snes_ram;			/* Main memory */
 extern UINT8  *spc_ram;				/* SPC main memory */
 extern UINT8  spc_port_in[4];		/* SPC input ports */
 extern UINT8  spc_port_out[4];		/* SPC output ports */
-struct SNES_PPU_STRUCT	/* once all the regs are saved in this structure, it would be better to reorganize it a bit... */
+struct SNES_PPU_STRUCT
 {
 	struct
 	{
@@ -435,12 +391,6 @@ struct SNES_PPU_STRUCT	/* once all the regs are saved in this structure, it woul
 		UINT32 map;
 		UINT8 map_size;
 		UINT8 tile_size;
-		UINT8 mosaic_enabled;	// actually used only for layers 0->3!
-		UINT8 main_window_enabled;
-		UINT8 sub_window_enabled;
-		UINT8 window1_enabled, window1_invert;
-		UINT8 window2_enabled, window2_invert;
-		UINT8 wlog_mask;
 		struct
 		{
 			UINT16 horizontal;
@@ -450,19 +400,11 @@ struct SNES_PPU_STRUCT	/* once all the regs are saved in this structure, it woul
 			UINT16 tile_vert;
 			UINT16 shift_vert;
 		} offset;
-	} layer[5];	// this is for the BG1 - BG2 - BG3 - BG4 - OBJ layers
-	struct
-	{
-		UINT8 window1_enabled, window1_invert;
-		UINT8 window2_enabled, window2_invert;
-		UINT8 wlog_mask;
-	} colour;	// this is for the color (which is 'seen' as a layer by the window masking code)
+	} layer[5];
 	struct
 	{
 		UINT8 address_low;
 		UINT8 address_high;
-		UINT8 saved_address_low;
-		UINT8 saved_address_high;
 		UINT16 address;
 		UINT16 priority_rotation;
 		UINT8 size[2];
@@ -487,41 +429,17 @@ struct SNES_PPU_STRUCT	/* once all the regs are saved in this structure, it woul
 	} beam;
 	struct
 	{
-		UINT8 repeat;
-		UINT8 hflip;
-		UINT8 vflip;
 		INT16 matrix_a;
 		INT16 matrix_b;
 		INT16 matrix_c;
 		INT16 matrix_d;
 		INT16 origin_x;
 		INT16 origin_y;
-		UINT16 hor_offset;
-		UINT16 ver_offset;
 	} mode7;
-	UINT8 mosaic_size;
-	UINT8 main_color_mask;
-	UINT8 sub_color_mask;
-	UINT8 sub_add_mode;
-	UINT8 bg3_priority_bit;
-	UINT8 direct_color;
-	UINT8 ppu_last_scroll;		/* as per Anomie's doc and Theme Park, all scroll regs shares (but mode 7 ones) the same
-                                    'previous' scroll value */
-	UINT8 mode7_last_scroll;	/* as per Anomie's doc mode 7 scroll regs use a different value, shared with mode 7 matrix! */
-
-	UINT8 main_bg_enabled[5];	// these would probably better fit the layer struct, but it would make worse the code in snes_update_mode_X()
-	UINT8 sub_bg_enabled[5];
-	UINT8 ppu1_open_bus, ppu2_open_bus;
-	UINT8 ppu1_version, ppu2_version;
-	UINT8 window1_left, window1_right, window2_left, window2_right;
-
-	UINT16 mosaic_table[16][4096];
 	UINT8 clipmasks[6][SNES_SCR_WIDTH + 8];
 	UINT8 update_windows;
 	UINT8 update_offsets;
 	UINT8 mode;
-	UINT8 interlace; //doubles the visible resolution
-	UINT8 obj_interlace;
 };
 
 struct snes_cart_info
@@ -541,8 +459,8 @@ extern WRITE8_HANDLER( spc_io_w );
 extern READ8_HANDLER( spc_ram_r );
 extern WRITE8_HANDLER( spc_ram_w );
 extern READ8_HANDLER( spc_ipl_r );
-extern DEVICE_GET_INFO( snes_sound );
-#define SOUND_SNES DEVICE_GET_INFO_NAME( snes_sound )
+extern void *snes_sh_start(int clock, const struct CustomSound_interface *config);
+extern void snes_sh_update( void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length );
 
 /* Stuff from OpenSPC 0.3.99 by Brad Martin */
 
@@ -601,11 +519,20 @@ typedef struct                      /* Source directory entry       */
 /* All other writes should store the value in the addressed register as
    expected. */
 
+/*========== PROCEDURES ==========*/
+
+void DSP_Reset                      /* Reset emulated DSP           */
+    ( void );
+
+void DSP_Update                     /* Mix one sample of audio      */
+    (
+    short *             sound_ptr   /* Pointer to mix audio into    */
+    );
+
 /*----------- defined in video/snes.c -----------*/
 
 extern struct SNES_PPU_STRUCT snes_ppu;
 
-extern VIDEO_START( snes );
 extern VIDEO_UPDATE( snes );
 
 

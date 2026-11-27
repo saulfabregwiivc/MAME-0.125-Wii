@@ -4,26 +4,19 @@
 
 the most protected of the DE102 games?
 
-Protection TODO:
-- 3rd Boss (with Red Plane) causes a crash to the main CPU if you don't beat him on time;
-- What is the $330 related for? Appears to be read when you collect a power-up.
-- Check the remaining unmapped read/writes effect;
-- Boss BGM might be wrong / variable;
-- Haven't yet checked if bonus life and difficulty DIP-SW are rightly tested;
-- Demo Sounds DIP-SW doesn't work?
-- Clean-up the whole routine;
+-- you can't select your plane
+-- locks up at boss
 
-
--- Dip locations verified with Japanese manual
 */
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
 #include "cpu/m68000/m68000.h"
 #include "decocrpt.h"
 #include "deco16ic.h"
 #include "sound/2151intf.h"
 #include "sound/okim6295.h"
+
+extern void deco102_decrypt(int region, int address_xor, int data_select_xor, int opcode_select_xor);
 
 /*
 
@@ -105,7 +98,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			inc = 1;
 		}
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			y=240-y;
 			x=304-x;
@@ -119,20 +112,20 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		while (multi >= 0)
 		{
-			pdrawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			pdrawgfx(bitmap,machine->gfx[2],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
 					x,y + mult * multi,
-					machine->priority_bitmap,pri,0);
+					cliprect,TRANSPARENCY_PEN,0,pri);
 
 			if (xsize)
-			pdrawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			pdrawgfx(bitmap,machine->gfx[2],
 					(sprite - multi * inc)-mult2,
 					colour,
 					fx,fy,
 					x-16,y + mult * multi,
-					machine->priority_bitmap,pri,0);
+					cliprect,TRANSPARENCY_PEN,0,pri);
 
 
 			multi--;
@@ -147,7 +140,7 @@ static int dblewing_bank_callback(const int bank)
 
 static VIDEO_START(dblewing)
 {
-	deco16_1_video_init(machine);
+	deco16_1_video_init();
 
 	deco16_set_tilemap_bank_callback(0,dblewing_bank_callback);
 	deco16_set_tilemap_bank_callback(1,dblewing_bank_callback);
@@ -155,14 +148,15 @@ static VIDEO_START(dblewing)
 
 static VIDEO_UPDATE(dblewing)
 {
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 
-	bitmap_fill(bitmap,cliprect,0); /* not Confirmed */
-	bitmap_fill(screen->machine->priority_bitmap,NULL,0);
+	fillbitmap(bitmap,0,cliprect); /* not Confirmed */
+	fillbitmap(priority_bitmap,0,NULL);
 
-	deco16_tilemap_2_draw(screen,bitmap,cliprect,0,2);
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,4);
+	deco16_tilemap_2_draw(bitmap,cliprect,0,2);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,4);
 	draw_sprites(screen->machine,bitmap,cliprect);
 	return 0;
 }
@@ -241,192 +235,67 @@ static UINT16 dblwings_580_data;
 static UINT16 dblwings_60a_data;
 static UINT16 dblwings_200_data;
 static UINT16 dblwings_28c_data;
-static UINT16 dblwings_18a_data;
-static UINT16 dblwings_280_data;
-static UINT16 dblwings_384_data;
 
-static UINT16 boss_move,boss_shoot_type,boss_3_data,boss_4_data,boss_5_data,boss_5sx_data,boss_6_data;
-
-static UINT8 dblewing_sound_irq;
 
 static READ16_HANDLER ( dlbewing_prot_r )
 {
-	switch(offset*2)
-	{
-		case 0x16a: return boss_move;          // boss 1 movement
-		case 0x6d6: return boss_move;          // boss 1 2nd pilot
-		case 0x748: return boss_move;          // boss 1 3rd pilot
-
-		case 0x566: return 0x0009;   	   	   // boss BGM,might be a variable one (read->write to the sound latch)
-		case 0x1ea: return boss_shoot_type;    // boss 1 shoot type
-		case 0x596: return boss_3_data;		   // boss 3 appearing
-		case 0x692:	return boss_4_data;
-		case 0x6b0: return boss_5_data;
-		case 0x51e: return boss_5sx_data;
-		case 0x784: return boss_6_data;
-
-		case 0x330: return 0; // controls bonuses such as shoot type,bombs etc.
-		case 0x1d4: return dblwings_70c_data;  //controls restart points
-
-		case 0x0ac: return (input_port_read(space->machine, "DSW") & 0x40)<<4;//flip screen
-		case 0x4b0: return dblwings_608_data;//coinage
-		case 0x068:
-		{
-			switch(input_port_read(space->machine, "DSW") & 0x0300) //I don't know how to relationate this...
-			{
-				case 0x0000: return 0x000;//0
-				case 0x0100: return 0x060;//3
-				case 0x0200: return 0x0d0;//6
-				case 0x0300: return 0x160;//b
-			}
-		}
-		case 0x094: return dblwings_104_data;// p1 inputs select screen  OK
-		case 0x24c: return dblwings_008_data;//read DSW (mirror for coinage/territory)
-		case 0x298: return input_port_read(space->machine, "SYSTEM");//vblank
-		case 0x476: return input_port_read(space->machine, "SYSTEM");//mirror for coins
-		case 0x506: return input_port_read(space->machine, "DSW");
-		case 0x5d8: return dblwings_406_data;
-		case 0x2b4: return input_port_read(space->machine, "P1_P2");
-		case 0x1a8: return (input_port_read(space->machine, "DSW") & 0x4000) >> 12;//allow continue
-		case 0x3ec: return dblwings_70c_data; //score entry
-		case 0x246: return dblwings_580_data; // these three controls "perfect bonus" I suppose...
-		case 0x52e: return dblwings_580_data;
-		case 0x532: return dblwings_580_data;
-	}
-
-//  printf("dblewing prot r %08x, %04x, %04x\n",cpu_get_pc(space->cpu), offset*2, mem_mask);
-
-	if ((offset*2)==0x0f8) return 0; // dblwings_080_data;
+	if ((offset*2)==0x068) return 0;//dblwings_78a_data;
+	if ((offset*2)==0x094) return dblwings_104_data; // p1 inputs select screen  OK
+	if ((offset*2)==0x0f8) return 0;// dblwings_080_data;
 	if ((offset*2)==0x104) return 0;
 	if ((offset*2)==0x10e) return 0;
-	if ((offset*2)==0x206) return 0; // dblwings_70c_data;
+	if ((offset*2)==0x16a) return 0;
+	if ((offset*2)==0x1a8) return 0;
+	if ((offset*2)==0x1d4) return 0;
+	if ((offset*2)==0x1ea) return 0;
+	if ((offset*2)==0x206) return 0;//dblwings_70c_data;
+	if ((offset*2)==0x24c) return 0;//dblwings_78a_data;
+	if ((offset*2)==0x246) return 0; // end of leve
 	if ((offset*2)==0x25c) return 0;
-	if ((offset*2)==0x284) return 0; // 3rd player 2nd boss
+	if ((offset*2)==0x284) return 0; //3rd player 2nd boss
+	if ((offset*2)==0x330) return 0; // sound?
+	if ((offset*2)==0x3ec) return 0; // sound?
 	if ((offset*2)==0x432) return 0; // boss on water level?
-	if ((offset*2)==0x54a) return 0; // 3rd player 2nd boss
+	if ((offset*2)==0x476) return dblwings_008_data; // dips?
+	if ((offset*2)==0x4b0) return dblwings_608_data;
+	if ((offset*2)==0x52e) return 0; // end of leve
+	if ((offset*2)==0x532) return 0; // end of leve
+	if ((offset*2)==0x54a) return 0; //3rd player 2nd boss
+	if ((offset*2)==0x566) return 0; // bosses?
+	if ((offset*2)==0x596) return 0;
+	if ((offset*2)==0x5d8) return dblwings_406_data; // p2 inputs select screen  OK
+	if ((offset*2)==0x692) return 0; // boss on water level?
+	if ((offset*2)==0x6d6) return 0;
+	if ((offset*2)==0x748) return 0;//dblwings_408_data; // dblwings_408_data // 3rd player 1st level?
 	if ((offset*2)==0x786) return 0;
 
-	mame_printf_debug("dblewing prot r %08x, %04x, %04x\n",cpu_get_pc(space->cpu), offset*2, mem_mask);
+	mame_printf_debug("dblewing prot r %08x, %04x, %04x\n",activecpu_get_pc(), offset*2, mem_mask);
 
-	return 0;//mame_rand(space->machine);
+	return 0;//mame_rand(Machine);
 }
 
 static WRITE16_HANDLER( dblewing_prot_w )
 {
-//  if(offset*2 != 0x380)
-//  printf("dblewing prot w %08x, %04x, %04x %04x\n",cpu_get_pc(space->cpu), offset*2, mem_mask,data);
-
-	switch(offset*2)
-	{
-		case 0x088:
-			dblwings_088_data = data;
-			if(dblwings_088_data == 0)          { boss_4_data = 0;    }
-			else if(dblwings_088_data & 0x8000) { boss_4_data = 0x50; }
-			else                                { boss_4_data = 0x40; }
-
-			return;
-
-		case 0x104:
-			dblwings_104_data = data;
-			return; // p1 inputs select screen  OK
-
-		case 0x18a:
-			dblwings_18a_data = data;
-			switch(dblwings_18a_data)
-			{
-				case 0x6b94: boss_5_data = 0x10; break; //initialize
-				case 0x7c68: boss_5_data = 0x60; break; //go up
-				case 0xfb1d: boss_5_data = 0x50; break;
-				case 0x977c: boss_5_data = 0x50; break;
-				case 0x8a49: boss_5_data = 0x60; break;
-			}
-			return;
-		case 0x200:
-			dblwings_200_data = data;
-			switch(dblwings_200_data)
-			{
-				case 0x5a19: boss_move = 1; break;
-				case 0x3b28: boss_move = 2; break;
-				case 0x1d4d: boss_move = 1; break;
-			}
-			//popmessage("%04x",dblwings_200_data);
-			return;
-		case 0x280:
-			dblwings_280_data = data;
-			switch(dblwings_280_data)
-			{
-				case 0x6b94: boss_5sx_data = 0x10; break;
-				case 0x7519: boss_5sx_data = 0x60; break;
-				case 0xfc68: boss_5sx_data = 0x50; break;
-				case 0x02dd: boss_5sx_data = 0x50; break;
-				case 0x613c: boss_5sx_data = 0x50; break;
-			}
-			//printf("%04x\n",dblwings_280_data);
-			return;
-		case 0x380: // sound write
-			soundlatch_w(space, 0, data & 0xff);
-			dblewing_sound_irq |= 0x02;
-		 	cputag_set_input_line(space->machine, "audiocpu", 0, (dblewing_sound_irq != 0) ? ASSERT_LINE : CLEAR_LINE);
-			return;
-		case 0x384:
-			dblwings_384_data = data;
-			switch(dblwings_384_data)
-			{
-				case 0xaa41: boss_6_data = 1; break;
-				case 0x5a97: boss_6_data = 2; break;
-				case 0xbac5: boss_6_data = 3; break;
-				case 0x0afb: boss_6_data = 4; break;
-				case 0x6a99: boss_6_data = 5; break;
-				case 0xda8f: boss_6_data = 6; break;
-			}
-			return;
-		case 0x38e:
-			dblwings_38e_data = data;
-			switch(dblwings_38e_data)
-			{
-				case 0x6c13: boss_shoot_type = 3; break;
-				case 0xc311: boss_shoot_type = 0; break;
-				case 0x1593: boss_shoot_type = 1; break;
-				case 0xf9db: boss_shoot_type = 2; break;
-				case 0xf742: boss_shoot_type = 3; break;
-
-				case 0xeff5: boss_move = 1; break;
-				case 0xd2f1: boss_move = 2; break;
-				//default:   printf("%04x\n",dblwings_38e_data); break;
-				//case 0xe65a: boss_shoot_type = 0; break;
-			}
-			return;
-		case 0x58c: // 3rd player 1st level
-			dblwings_58c_data = data;
-			if(dblwings_58c_data == 0)     { boss_move = 5; }
-			else                           { boss_move = 2; }
-
-			return;
-		case 0x60a:
-			dblwings_60a_data = data;
-			if(dblwings_60a_data & 0x8000) { boss_3_data = 2; }
-			else                           { boss_3_data = 9; }
-
-			return;
-		case 0x580:
-			dblwings_580_data = data;
-			return;
-		case 0x406:
-			dblwings_406_data = data;
-			return;  // p2 inputs select screen  OK
-	}
-
-//  printf("dblewing prot w %08x, %04x, %04x %04x\n",cpu_get_pc(space->cpu), offset*2, mem_mask,data);
-
 	if ((offset*2)==0x008) { dblwings_008_data = data; return; }
+	if ((offset*2)==0x088) { dblwings_088_data = data; return; }
 	if ((offset*2)==0x080) { dblwings_080_data = data; return; } // p3 3rd boss?
+	if ((offset*2)==0x104) { dblwings_104_data = data; return; } // p1 inputs select screen  OK
+	if ((offset*2)==0x200) { dblwings_200_data = data; return; }
 	if ((offset*2)==0x28c) { dblwings_28c_data = data; return; }
+	if ((offset*2)==0x380) { soundlatch_w(machine,0,data&0xff);	/*cpunum_set_input_line(machine, 1,0,HOLD_LINE);*/ return; } // sound write
+	if ((offset*2)==0x38e) { dblwings_38e_data = data; return; }
+	if ((offset*2)==0x406) { dblwings_406_data = data; return; } // p2 inputs select screen  OK
 	if ((offset*2)==0x408) { dblwings_408_data = data; return; } // 3rd player 1st level?
 	if ((offset*2)==0x40e) { dblwings_40e_data = data; return; } // 3rd player 2nd level?
+	if ((offset*2)==0x580) { dblwings_580_data = data; return; }
+	if ((offset*2)==0x58c) { dblwings_58c_data = data; return; } // 3rd player 1st level?
 	if ((offset*2)==0x608) { dblwings_608_data = data; return; }
+	if ((offset*2)==0x60a) { dblwings_60a_data = data; return; }
 	if ((offset*2)==0x70c) { dblwings_70c_data = data; return; }
 	if ((offset*2)==0x78a) { dblwings_78a_data = data; return; }
 	if ((offset*2)==0x788) { dblwings_788_data = data; return; }
+
+	mame_printf_debug("dblewing prot w %08x, %04x, %04x %04x\n",activecpu_get_pc(), offset*2, mem_mask,data);
 }
 
 static ADDRESS_MAP_START( dblewing_map, ADDRESS_SPACE_PROGRAM, 16 )
@@ -438,13 +307,13 @@ static ADDRESS_MAP_START( dblewing_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x106000, 0x106fff) AM_READ(SMH_RAM) AM_WRITE(SMH_RAM) AM_BASE(&deco16_pf2_rowscroll)
 
 	/* protection */
-//  AM_RANGE(0x280104, 0x280105) AM_WRITENOP              // ??
-//  AM_RANGE(0x2800ac, 0x2800ad) AM_READ_PORT("DSW")            // dips
-//  AM_RANGE(0x280298, 0x280299) AM_READ_PORT("SYSTEM")         // vbl
-//  AM_RANGE(0x280506, 0x280507) AM_READ_PORT("UNK")
-//  AM_RANGE(0x2802B4, 0x2802B5) AM_READ_PORT("P1_P2")          // inverted?
-//  AM_RANGE(0x280330, 0x280331) AM_READNOP               // sound?
-//  AM_RANGE(0x280380, 0x280381) AM_WRITENOP              // sound
+//  AM_RANGE(0x280104, 0x280105) AM_WRITE(SMH_NOP) // ??
+	AM_RANGE(0x2800ac, 0x2800ad) AM_READ(input_port_2_word_r) // dips
+	AM_RANGE(0x280298, 0x280299) AM_READ(input_port_1_word_r) // vbl
+	AM_RANGE(0x280506, 0x280507) AM_READ(input_port_3_word_r)
+	AM_RANGE(0x2802B4, 0x2802B5) AM_READ(input_port_0_word_r) // inverted?
+//  AM_RANGE(0x280330, 0x280331) AM_READ(SMH_NOP) // sound?
+//  AM_RANGE(0x280380, 0x280381) AM_WRITE(SMH_NOP) // sound
 
 	AM_RANGE(0x280000, 0x2807ff) AM_READWRITE(dlbewing_prot_r,dblewing_prot_w)
 
@@ -457,26 +326,28 @@ static ADDRESS_MAP_START( dblewing_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0xff0000, 0xff3fff) AM_MIRROR(0xc000) AM_RAM
 ADDRESS_MAP_END
 
-static READ8_HANDLER(irq_latch_r)
+
+#ifdef UNUSED_FUNCTION
+static WRITE8_HANDLER( YM2151_w )
 {
-	/* bit 1 of dblewing_sound_irq specifies IRQ command writes */
-	dblewing_sound_irq &= ~0x02;
-	cputag_set_input_line(space->machine, "audiocpu", 0, (dblewing_sound_irq != 0) ? ASSERT_LINE : CLEAR_LINE);
-	return dblewing_sound_irq;
+	switch (offset) {
+	case 0:
+		YM2151_register_port_0_w(0,data);
+		break;
+	case 1:
+		YM2151_data_port_0_w(0,data);
+		break;
+	}
 }
+#endif
+
 
 static ADDRESS_MAP_START( sound_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x7fff) AM_ROM
 	AM_RANGE(0x8000, 0x87ff) AM_RAM
- 	AM_RANGE(0xa000, 0xa001) AM_DEVREADWRITE("ym", ym2151_status_port_r,ym2151_w)
-	AM_RANGE(0xb000, 0xb000) AM_DEVREADWRITE("oki", okim6295_r,okim6295_w)
-	AM_RANGE(0xc000, 0xc000) AM_READ(soundlatch_r)
- 	AM_RANGE(0xd000, 0xd000) AM_READ(irq_latch_r) //timing? sound latch?
- 	AM_RANGE(0xf000, 0xf000) AM_DEVREADWRITE("oki", okim6295_r,okim6295_w)
-ADDRESS_MAP_END
-
-static ADDRESS_MAP_START( sound_io, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(0x0000, 0xffff)  AM_ROM AM_REGION("audio_data", 0)
+//  AM_RANGE(0xa000, 0xa001) AM_READWRITE(YM2151_status_port_0_r,YM2151_w)
+//  AM_RANGE(0xb000, 0xb000) AM_READ(OKIM6295_status_0_r)
+//  AM_RANGE(0xd000, 0xd000) AM_READ(soundlatch_r)
 ADDRESS_MAP_END
 
 
@@ -517,13 +388,13 @@ static const gfx_layout spritelayout =
 
 
 static GFXDECODE_START( dblewing )
-	GFXDECODE_ENTRY( "gfx1", 0, tile_8x8_layout,     0x000, 32 )	/* Tiles (8x8) */
-	GFXDECODE_ENTRY( "gfx1", 0, tile_16x16_layout,   0x000, 32 )	/* Tiles (16x16) */
-	GFXDECODE_ENTRY( "gfx2", 0, spritelayout,        0x200, 32 )	/* Sprites (16x16) */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, tile_8x8_layout,     0x000, 32 )	/* Tiles (8x8) */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, tile_16x16_layout,   0x000, 32 )	/* Tiles (16x16) */
+	GFXDECODE_ENTRY( REGION_GFX2, 0, spritelayout,        0x200, 32 )	/* Sprites (16x16) */
 GFXDECODE_END
 
 static INPUT_PORTS_START( dblewing )
-	PORT_START("P1_P2")
+	PORT_START	/* 16bit */
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(1)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(1)
@@ -541,15 +412,22 @@ static INPUT_PORTS_START( dblewing )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_BUTTON3 ) PORT_PLAYER(2)
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_START2 )
 
-	PORT_START("SYSTEM")
+	PORT_START	/* 16bit */
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_SERVICE1 )
 	PORT_BIT( 0x0008, IP_ACTIVE_HIGH, IPT_VBLANK )
 
-	PORT_START("DSW")
-	 /* 16bit - These values are for Dip Switch #1 */
-	PORT_DIPNAME( 0x0007, 0x0007, DEF_STR( Coin_A ) ) PORT_DIPLOCATION("SW1:1,2,3")
+/*
+
+   These dips are read using the protection, thus they don't currently have the stated effect on the
+   game as the protection is not implemented right now.
+
+   Also the Original PCB showed the title screen in English, and the current implementation shows it
+   in Korean(?), so it is likely there is a Language dip/jumper setting */
+
+	PORT_START
+	PORT_DIPNAME( 0x0007, 0x0007, DEF_STR( Coin_A ) ) /* 16bit - These values are for Dip Switch #1 */
 	PORT_DIPSETTING(      0x0000, DEF_STR( 3C_1C ) )
 	PORT_DIPSETTING(      0x0001, DEF_STR( 2C_1C ) )
 	PORT_DIPSETTING(      0x0007, DEF_STR( 1C_1C ) )
@@ -558,7 +436,7 @@ static INPUT_PORTS_START( dblewing )
 	PORT_DIPSETTING(      0x0004, DEF_STR( 1C_4C ) )
 	PORT_DIPSETTING(      0x0003, DEF_STR( 1C_5C ) )
 	PORT_DIPSETTING(      0x0002, DEF_STR( 1C_6C ) )
-	PORT_DIPNAME( 0x0038, 0x0038, DEF_STR( Coin_B ) ) PORT_DIPLOCATION("SW1:4,5,6")
+	PORT_DIPNAME( 0x0038, 0x0038, DEF_STR( Coin_B ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( 3C_1C ) )
 	PORT_DIPSETTING(      0x0008, DEF_STR( 2C_1C ) )
 	PORT_DIPSETTING(      0x0038, DEF_STR( 1C_1C ) )
@@ -567,36 +445,35 @@ static INPUT_PORTS_START( dblewing )
 	PORT_DIPSETTING(      0x0020, DEF_STR( 1C_4C ) )
 	PORT_DIPSETTING(      0x0018, DEF_STR( 1C_5C ) )
 	PORT_DIPSETTING(      0x0010, DEF_STR( 1C_6C ) )
-	PORT_DIPNAME( 0x0040, 0x0040, DEF_STR( Flip_Screen ) ) PORT_DIPLOCATION("SW1:7")
+	PORT_DIPNAME( 0x0040, 0x0040, DEF_STR( Flip_Screen ) )
 	PORT_DIPSETTING(      0x0040, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
-	PORT_DIPNAME( 0x0080, 0x0080, "Territory" ) PORT_DIPLOCATION("SW1:8") /*Manual says "don't change this" */
-	PORT_DIPSETTING(      0x0080, DEF_STR( Japan ) )
-	PORT_DIPSETTING(      0x0000, "Korea" )
-	/* 16bit - These values are for Dip Switch #2 */
-	PORT_DIPNAME( 0x0300, 0x0300, DEF_STR( Lives ) ) PORT_DIPLOCATION("SW2:1,2")
-	PORT_DIPSETTING(      0x0100, "1" )
-	PORT_DIPSETTING(      0x0000, "2" )
+	PORT_DIPNAME( 0x0080, 0x0080, DEF_STR( Unknown ) )
+	PORT_DIPSETTING(      0x0080, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x0300, 0x0300, DEF_STR( Lives ) ) /* 16bit - These values are for Dip Switch #2 */
+	PORT_DIPSETTING(      0x0200, "1" )
+	PORT_DIPSETTING(      0x0100, "2" )
 	PORT_DIPSETTING(      0x0300, "3" )
-	PORT_DIPSETTING(      0x0200, "5" )
-	PORT_DIPNAME( 0x0c00, 0x0c00, DEF_STR( Difficulty ) ) PORT_DIPLOCATION("SW2:3,4")
+	PORT_DIPSETTING(      0x0000, "5" )
+	PORT_DIPNAME( 0x0c00, 0x0c00, DEF_STR( Difficulty ) )
 	PORT_DIPSETTING(      0x0800, DEF_STR( Easy ) )
 	PORT_DIPSETTING(      0x0c00, DEF_STR( Normal ) )
 	PORT_DIPSETTING(      0x0400, DEF_STR( Hard ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( Hardest ) )
-	PORT_DIPNAME( 0x3000, 0x3000, DEF_STR( Bonus_Life ) ) PORT_DIPLOCATION("SW2:5,6")
+	PORT_DIPNAME( 0x3000, 0x3000, DEF_STR( Bonus_Life ) )
 	PORT_DIPSETTING(      0x2000, "Every 100,000" )
 	PORT_DIPSETTING(      0x3000, "Every 150,000" )
 	PORT_DIPSETTING(      0x1000, "Every 300,000" )
 	PORT_DIPSETTING(      0x0000, "250,000 Only" )
-	PORT_DIPNAME( 0x4000, 0x4000, DEF_STR( Allow_Continue ) ) PORT_DIPLOCATION("SW2:7")
-	PORT_DIPSETTING(      0x0000, DEF_STR( Off ) )
-	PORT_DIPSETTING(      0x4000, DEF_STR( On ) )
-	PORT_DIPNAME( 0x8000, 0x0000, DEF_STR( Demo_Sounds ) ) PORT_DIPLOCATION("SW2:8")
+	PORT_DIPNAME( 0x4000, 0x4000, DEF_STR( Allow_Continue ) )
+	PORT_DIPSETTING(      0x4000, DEF_STR( Off ) )
+	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+	PORT_DIPNAME( 0x8000, 0x0000, DEF_STR( Demo_Sounds ) )
 	PORT_DIPSETTING(      0x8000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
 
-	PORT_START("UNK")
+	PORT_START	/* 16bit */
 	PORT_DIPNAME( 0x0001, 0x0001, "2" )
 	PORT_DIPSETTING(      0x0001, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
@@ -606,7 +483,7 @@ static INPUT_PORTS_START( dblewing )
 	PORT_DIPNAME( 0x0004, 0x0004, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(      0x0004, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
-	PORT_DIPNAME( 0x0008, 0x0000, DEF_STR( Unknown ) )
+	PORT_DIPNAME( 0x0008, 0x0000, DEF_STR( Unknown ) ) /* Setting this to "ON" shows an alt title page & freezes the game */
 	PORT_DIPSETTING(      0x0008, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
 	PORT_DIPNAME( 0x0010, 0x0010, DEF_STR( Unknown ) )
@@ -645,37 +522,34 @@ static INPUT_PORTS_START( dblewing )
 	PORT_DIPNAME( 0x8000, 0x8000, DEF_STR( Unknown ) )
 	PORT_DIPSETTING(      0x8000, DEF_STR( Off ) )
 	PORT_DIPSETTING(      0x0000, DEF_STR( On ) )
+
+
 INPUT_PORTS_END
 
-static void sound_irq(const device_config *device, int state)
+static void sound_irq(int irq)
 {
-	/* bit 0 of dblewing_sound_irq specifies IRQ from sound chip */
-	if (state)
-		dblewing_sound_irq |= 0x01;
-	else
-		dblewing_sound_irq &= ~0x01;
-	cputag_set_input_line(device->machine, "audiocpu", 0, (dblewing_sound_irq != 0) ? ASSERT_LINE : CLEAR_LINE);
+//  cpunum_set_input_line(Machine, 1,0,irq ? ASSERT_LINE : CLEAR_LINE);
+//  mame_printf_debug("sound irq\n");
 }
 
-static const ym2151_interface ym2151_config =
+static const struct YM2151interface ym2151_interface =
 {
 	sound_irq
 };
 
+
 static MACHINE_DRIVER_START( dblewing )
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68000, 14000000)	/* DE102 */
-	MDRV_CPU_PROGRAM_MAP(dblewing_map)
-	MDRV_CPU_VBLANK_INT("screen", irq6_line_hold)
+	MDRV_CPU_ADD(M68000, 14000000)	/* DE102 */
+	MDRV_CPU_PROGRAM_MAP(dblewing_map,0)
+	MDRV_CPU_VBLANK_INT("main", irq6_line_hold)
 
-	MDRV_CPU_ADD("audiocpu", Z80, 4000000)
-	MDRV_CPU_PROGRAM_MAP(sound_map)
-	MDRV_CPU_IO_MAP(sound_io)
+	MDRV_CPU_ADD(Z80, 4000000)
+	MDRV_CPU_PROGRAM_MAP(sound_map,0)
 
-	MDRV_QUANTUM_TIME(HZ(6000))
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(58)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -691,13 +565,13 @@ static MACHINE_DRIVER_START( dblewing )
 	/* sound hardware */
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ym", YM2151, 32220000/9)
-	MDRV_SOUND_CONFIG(ym2151_config)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.00)
+	MDRV_SOUND_ADD(YM2151, 32220000/9)
+	MDRV_SOUND_CONFIG(ym2151_interface)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.45)
 
-	MDRV_SOUND_ADD("oki", OKIM6295, 32220000/32)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.00)
+	MDRV_SOUND_ADD(OKIM6295, 32220000/32)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.60)
 MACHINE_DRIVER_END
 
 
@@ -744,38 +618,29 @@ MBE-02.8H    [5a6d3ac5]
 */
 
 ROM_START( dblewing )
-	ROM_REGION( 0x80000, "maincpu", 0 ) /* DE102 code (encrypted) */
+	ROM_REGION( 0x80000, REGION_CPU1, 0 ) /* DE102 code (encrypted) */
 	ROM_LOAD16_BYTE( "kp_00-.3d",    0x000001, 0x040000, CRC(547dc83e) SHA1(f6f96bd4338d366f06df718093f035afabc073d1) )
 	ROM_LOAD16_BYTE( "kp_01-.5d",    0x000000, 0x040000, CRC(7a210c33) SHA1(ced89140af6d6a1bc0ffb7728afca428ed007165) )
 
-	ROM_REGION( 0x18000, "audiocpu", 0 ) // sound cpu
-	ROM_LOAD( "kp_02-.10h",    0x00000, 0x08000, CRC(def035fa) SHA1(fd50314e5c94c25df109ee52c0ce701b0ff2140c) )
-	ROM_CONTINUE(              0x10000, 0x08000 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 ) // sound cpu?
+	ROM_LOAD( "kp_02-.10h",    0x00000, 0x10000, CRC(def035fa) SHA1(fd50314e5c94c25df109ee52c0ce701b0ff2140c) )
 
-	ROM_REGION( 0x10000, "audio_data", 0 ) // sound data
-	ROM_COPY( "audiocpu" ,  0x00000, 0x00000, 0x8000 )
-	ROM_COPY( "audiocpu" ,  0x10000, 0x08000, 0x8000 )
-
-	ROM_REGION( 0x100000, "gfx1", 0 )
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "mbe-02.8h",    0x00000, 0x100000, CRC(5a6d3ac5) SHA1(738bb833e2c5d929ac75fe4e69ee0af88197d8a6) )
 
-	ROM_REGION( 0x200000, "gfx2", 0 )
+	ROM_REGION( 0x200000, REGION_GFX2, ROMREGION_DISPOSE )
 	ROM_LOAD16_BYTE( "mbe-00.14a",    0x000000, 0x100000, CRC(e33f5c93) SHA1(720904b54d02dace2310ac6bd07d5ed4bc4fd69c) )
 	ROM_LOAD16_BYTE( "mbe-01.16a",    0x000001, 0x100000, CRC(ef452ad7) SHA1(7fe49123b5c2778e46104eaa3a2104ce09e05705) )
 
-	ROM_REGION( 0x80000, "oki", 0 ) /* Oki samples */
+	ROM_REGION( 0x80000, REGION_SOUND1, 0 ) /* Oki samples */
 	ROM_LOAD( "kp_03-.16h",    0x00000, 0x20000, CRC(5d7f930d) SHA1(ad23aa804ea3ccbd7630ade9b53fc3ea2718a6ec) )
-	ROM_RELOAD(                0x20000, 0x20000 )
-	ROM_RELOAD(                0x40000, 0x20000 )
-	ROM_RELOAD(                0x60000, 0x20000 )
-
 ROM_END
 
 static DRIVER_INIT( dblewing )
 {
-	deco56_decrypt_gfx(machine, "gfx1");
-	deco102_decrypt_cpu(machine, "maincpu", 0x399d, 0x25, 0x3d);
+	deco56_decrypt(REGION_GFX1);
+	deco102_decrypt(REGION_CPU1, 0x399d, 0x25, 0x3d);
 }
 
 
-GAME( 1993, dblewing, 0,        dblewing, dblewing,  dblewing,  ROT90,"Mitchell", "Double Wings", GAME_UNEMULATED_PROTECTION | GAME_IMPERFECT_SOUND | GAME_NOT_WORKING )
+GAME( 1993, dblewing, 0,        dblewing, dblewing,  dblewing,  ROT90,"Mitchell", "Double Wings", GAME_UNEMULATED_PROTECTION | GAME_NO_SOUND|GAME_NOT_WORKING)

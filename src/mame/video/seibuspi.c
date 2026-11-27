@@ -1,5 +1,4 @@
 #include "driver.h"
-#include "includes/seibuspi.h"
 
 static tilemap *text_layer;
 static tilemap *back_layer;
@@ -12,9 +11,9 @@ static UINT32 layer_bank;
 static UINT32 layer_enable;
 static UINT32 video_dma_length;
 static UINT32 video_dma_address;
-static UINT32 sprite_dma_length;
 
 static int rf2_layer_bank[3];
+extern UINT32 *spimainram;
 static UINT32 *tilemap_ram;
 static UINT32 *palette_ram;
 static UINT32 *sprite_ram;
@@ -25,8 +24,7 @@ static int text_layer_offset;
 
 static UINT32 bg_fore_layer_position;
 
-static UINT8 alpha_table[8192];
-static UINT8 sprite_bpp;
+static UINT8 alpha_table[6144];
 
 READ32_HANDLER( spi_layer_bank_r )
 {
@@ -209,8 +207,8 @@ WRITE32_HANDLER( palette_dma_start_w )
 			UINT32 color = spimainram[(video_dma_address / 4) + i - 0x200];
 			if (palette_ram[i] != color) {
 				palette_ram[i] = color;
-				palette_set_color_rgb( space->machine, (i * 2), pal5bit(palette_ram[i] >> 0), pal5bit(palette_ram[i] >> 5), pal5bit(palette_ram[i] >> 10) );
-				palette_set_color_rgb( space->machine, (i * 2) + 1, pal5bit(palette_ram[i] >> 16), pal5bit(palette_ram[i] >> 21), pal5bit(palette_ram[i] >> 26) );
+				palette_set_color_rgb( machine, (i * 2), pal5bit(palette_ram[i] >> 0), pal5bit(palette_ram[i] >> 5), pal5bit(palette_ram[i] >> 10) );
+				palette_set_color_rgb( machine, (i * 2) + 1, pal5bit(palette_ram[i] >> 16), pal5bit(palette_ram[i] >> 21), pal5bit(palette_ram[i] >> 26) );
 			}
 		}
 	}
@@ -220,7 +218,7 @@ WRITE32_HANDLER( sprite_dma_start_w )
 {
 	if (video_dma_address != 0)
 	{
-		memcpy( sprite_ram, &spimainram[(video_dma_address / 4) - 0x200], sprite_dma_length);
+		memcpy( sprite_ram, &spimainram[(video_dma_address / 4) - 0x200], 0x1000);
 	}
 }
 
@@ -234,10 +232,10 @@ WRITE32_HANDLER( video_dma_address_w )
 	COMBINE_DATA( &video_dma_address );
 }
 
-static void drawgfx_blend(bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx, UINT32 code, UINT32 color, int flipx, int flipy, int sx, int sy)
+static void draw_blend_gfx(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx, UINT32 code, UINT32 color, int flipx, int flipy, int sx, int sy)
 {
-	const pen_t *pens = &gfx->machine->pens[gfx->color_base];
-	const UINT8 *dp;
+	const pen_t *pens = &machine->pens[gfx->color_base];
+	UINT8 *dp;
 	int i, j;
 	int x1, x2;
 	int y1, y2;
@@ -316,22 +314,21 @@ static void drawgfx_blend(bitmap_t *bitmap, const rectangle *cliprect, const gfx
 		code &= 0xffff;
 	}
 
-	dp = gfx_element_get_data(gfx, code);
+	dp = gfx->gfxdata + code * gfx->char_modulo;
 
 	// draw
 	for (j=y1; j <= y2; j++)
 	{
 		UINT32 *p = BITMAP_ADDR32(bitmap, j, 0);
-		UINT8 trans_pen = (1 << sprite_bpp) - 1;
 		int dp_i = (py * width) + px;
 		py += yd;
 
 		for (i=x1; i <= x2; i++)
 		{
 			UINT8 pen = dp[dp_i];
-			if (pen != trans_pen)
+			if (pen != 0x3f)
 			{
-				int global_pen = pen + (color << sprite_bpp);
+				int global_pen = pen + color*64;
 				UINT8 alpha = alpha_table[global_pen];
 				if (alpha)
 				{
@@ -372,7 +369,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	if( layer_enable & 0x10 )
 		return;
 
-	for( a = (sprite_dma_length / 4) - 2; a >= 0; a -= 2 ) {
+	for( a = 0x400 - 2; a >= 0; a -= 2 ) {
 		tile_num = (sprite_ram[a + 0] >> 16) & 0xffff;
 		if( sprite_ram[a + 1] & 0x1000 )
 			tile_num |= 0x10000;
@@ -410,11 +407,11 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 		for( x=x1; x < width; x++ ) {
 			for( y=y1; y < height; y++ ) {
-				drawgfx_blend(bitmap, cliprect, gfx, tile_num, color, flip_x, flip_y, xpos + sprite_xtable[flip_x][x], ypos + sprite_ytable[flip_y][y]);
+				draw_blend_gfx(machine, bitmap, cliprect, gfx, tile_num, color, flip_x, flip_y, xpos + sprite_xtable[flip_x][x], ypos + sprite_ytable[flip_y][y]);
 
 				/* xpos seems to wrap-around to 0 at 512 */
 				if( (xpos + (16 * x) + 16) >= 512 ) {
-					drawgfx_blend(bitmap, cliprect, gfx, tile_num, color, flip_x, flip_y, xpos - 512 + sprite_xtable[flip_x][x], ypos + sprite_ytable[flip_y][y]);
+					draw_blend_gfx(machine, bitmap, cliprect, gfx, tile_num, color, flip_x, flip_y, xpos - 512 + sprite_xtable[flip_x][x], ypos + sprite_ytable[flip_y][y]);
 				}
 
 				tile_num++;
@@ -485,21 +482,21 @@ VIDEO_START( spi )
 	int i;
 	int region_length;
 
-	text_layer	= tilemap_create( machine, get_text_tile_info, tilemap_scan_rows,  8,8,64,32 );
-	back_layer	= tilemap_create( machine, get_back_tile_info, tilemap_scan_cols,  16,16,32,32 );
-	mid_layer	= tilemap_create( machine, get_mid_tile_info, tilemap_scan_cols,  16,16,32,32 );
-	fore_layer	= tilemap_create( machine, get_fore_tile_info, tilemap_scan_cols,  16,16,32,32 );
+	text_layer	= tilemap_create( get_text_tile_info, tilemap_scan_rows,  8,8,64,32 );
+	back_layer	= tilemap_create( get_back_tile_info, tilemap_scan_cols,  16,16,32,32 );
+	mid_layer	= tilemap_create( get_mid_tile_info, tilemap_scan_cols,  16,16,32,32 );
+	fore_layer	= tilemap_create( get_fore_tile_info, tilemap_scan_cols,  16,16,32,32 );
 
 	tilemap_set_transparent_pen(text_layer, 31);
 	tilemap_set_transparent_pen(mid_layer, 63);
 	tilemap_set_transparent_pen(fore_layer, 63);
 
-	tilemap_ram = auto_alloc_array_clear(machine, UINT32, 0x4000/4);
-	palette_ram = auto_alloc_array_clear(machine, UINT32, 0x3000/4);
-	sprite_ram = auto_alloc_array_clear(machine, UINT32, 0x1000/4);
-
-	sprite_bpp = 6;
-	sprite_dma_length = 0x1000;
+	tilemap_ram = auto_malloc(0x4000);
+	palette_ram = auto_malloc(0x3000);
+	sprite_ram = auto_malloc(0x1000);
+	memset(tilemap_ram, 0, 0x4000);
+	memset(palette_ram, 0, 0x3000);
+	memset(sprite_ram, 0, 0x1000);
 
 	for (i=0; i < 6144; i++) {
 		palette_set_color(machine, i, MAKE_RGB(0, 0, 0));
@@ -526,7 +523,7 @@ VIDEO_START( spi )
 	for (i = 6000; i < 6016; i++) { alpha_table[i] = 1; }
 	for (i = 6128; i < 6144; i++) { alpha_table[i] = 1; }
 
-	region_length = memory_region_length(machine, "gfx2");
+	region_length = memory_region_length(REGION_GFX2);
 
 	if (region_length <= 0x300000)
 	{
@@ -627,7 +624,7 @@ VIDEO_UPDATE( spi )
 	}
 
 	if( layer_enable & 0x1 )
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 
 	if (!(layer_enable & 0x1))
 		combine_tilemap(screen->machine, bitmap, cliprect, back_layer, spi_scrollram[0] & 0xffff, (spi_scrollram[0] >> 16) & 0xffff, 1, back_rowscroll);
@@ -653,33 +650,5 @@ VIDEO_UPDATE( spi )
 	draw_sprites(screen->machine, bitmap, cliprect, 3);
 
 	combine_tilemap(screen->machine, bitmap, cliprect, text_layer, 0, 0, 0, NULL);
-	return 0;
-}
-
-VIDEO_START( sys386f2 )
-{
-	int i;
-
-	palette_ram = auto_alloc_array_clear(machine, UINT32, 0x4000/4);
-	sprite_ram = auto_alloc_array_clear(machine, UINT32, 0x2000/4);
-
-	sprite_bpp = 8;
-	sprite_dma_length = 0x2000;
-	layer_enable = 0;
-
-	for (i=0; i < 8192; i++) {
-		palette_set_color(machine, i, MAKE_RGB(0, 0, 0));
-	}
-
-	memset(alpha_table, 0, 8192 * sizeof(UINT8));
-}
-
-VIDEO_UPDATE( sys386f2 )
-{
-	bitmap_fill(bitmap, cliprect, 0);
-	draw_sprites(screen->machine, bitmap, cliprect, 0);
-	draw_sprites(screen->machine, bitmap, cliprect, 1);
-	draw_sprites(screen->machine, bitmap, cliprect, 2);
-	draw_sprites(screen->machine, bitmap, cliprect, 3);
 	return 0;
 }

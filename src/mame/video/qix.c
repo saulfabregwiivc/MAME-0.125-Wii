@@ -9,7 +9,6 @@
 #include "driver.h"
 #include "video/mc6845.h"
 #include "qix.h"
-#include "cpu/m6809/m6809.h"
 
 
 
@@ -19,7 +18,7 @@
  *
  *************************************/
 
-#define MC6845_TAG		("vid_u18")
+#define MC6845_TAG		("vid-u18")
 
 
 
@@ -31,7 +30,7 @@
 
 static MC6845_BEGIN_UPDATE( begin_update );
 static MC6845_UPDATE_ROW( update_row );
-static WRITE_LINE_DEVICE_HANDLER( display_enable_changed );
+static MC6845_ON_DE_CHANGED( display_enable_changed );
 
 
 
@@ -43,16 +42,16 @@ static WRITE_LINE_DEVICE_HANDLER( display_enable_changed );
 
 static VIDEO_START( qix )
 {
-	qix_state *state = (qix_state *)machine->driver_data;
+	qix_state *state = machine->driver_data;
 
 	/* allocate memory for the full video RAM */
-	state->videoram = auto_alloc_array(machine, UINT8, 256 * 256);
+	state->videoram = auto_malloc(256 * 256);
 
 	/* set up save states */
-	state_save_register_global_pointer(machine, state->videoram, 256 * 256);
-	state_save_register_global(machine, state->flip);
-	state_save_register_global(machine, state->palette_bank);
-	state_save_register_global(machine, state->leds);
+	state_save_register_global_pointer(state->videoram, 256 * 256);
+	state_save_register_global(state->flip);
+	state_save_register_global(state->palette_bank);
+	state_save_register_global(state->leds);
 }
 
 
@@ -63,18 +62,18 @@ static VIDEO_START( qix )
  *
  *************************************/
 
-static WRITE_LINE_DEVICE_HANDLER( display_enable_changed )
+static MC6845_ON_DE_CHANGED( display_enable_changed )
 {
-	qix_state *driver_state = (qix_state *)device->machine->driver_data;
+	qix_state *state = device->machine->driver_data;
 
 	/* on the rising edge, latch the scanline */
-	if (state)
+	if (display_enabled)
 	{
 		UINT16 ma = mc6845_get_ma(device);
 		UINT8 ra = mc6845_get_ra(device);
 
 		/* RA0-RA2 goes to D0-D2 and MA5-MA9 goes to D3-D7 */
-		*driver_state->scanline_latch = ((ma >> 2) & 0xf8) | (ra & 0x07);
+		*state->scanline_latch = ((ma >> 2) & 0xf8) | (ra & 0x07);
 	}
 }
 
@@ -86,9 +85,9 @@ static WRITE_LINE_DEVICE_HANDLER( display_enable_changed )
  *
  *************************************/
 
-WRITE8_DEVICE_HANDLER( qix_flip_screen_w )
+WRITE8_HANDLER( qix_flip_screen_w )
 {
-	qix_state *state = (qix_state *)device->machine->driver_data;
+	qix_state *state = machine->driver_data;
 
 	state->flip = data;
 }
@@ -112,7 +111,7 @@ WRITE8_DEVICE_HANDLER( qix_flip_screen_w )
 
 static READ8_HANDLER( qix_videoram_r )
 {
-	qix_state *state = (qix_state *)space->machine->driver_data;
+	qix_state *state = machine->driver_data;
 
 	/* add in the upper bit of the address latch */
 	offset += (state->videoram_address[0] & 0x80) << 8;
@@ -122,11 +121,11 @@ static READ8_HANDLER( qix_videoram_r )
 
 static WRITE8_HANDLER( qix_videoram_w )
 {
-	qix_state *state = (qix_state *)space->machine->driver_data;
+	qix_state *state = machine->driver_data;
 
 	/* update the screen in case the game is writing "behind" the beam -
        Zookeeper likes to do this */
-	video_screen_update_now(space->machine->primary_screen);
+	video_screen_update_now(machine->primary_screen);
 
 	/* add in the upper bit of the address latch */
 	offset += (state->videoram_address[0] & 0x80) << 8;
@@ -138,11 +137,11 @@ static WRITE8_HANDLER( qix_videoram_w )
 
 static WRITE8_HANDLER( slither_videoram_w )
 {
-	qix_state *state = (qix_state *)space->machine->driver_data;
+	qix_state *state = machine->driver_data;
 
 	/* update the screen in case the game is writing "behind" the beam -
        Zookeeper likes to do this */
-	video_screen_update_now(space->machine->primary_screen);
+	video_screen_update_now(machine->primary_screen);
 
 	/* add in the upper bit of the address latch */
 	offset += (state->videoram_address[0] & 0x80) << 8;
@@ -170,7 +169,7 @@ static WRITE8_HANDLER( slither_videoram_w )
 
 static READ8_HANDLER( qix_addresslatch_r )
 {
-	qix_state *state = (qix_state *)space->machine->driver_data;
+	qix_state *state = machine->driver_data;
 
 	/* compute the value at the address latch */
 	offset = (state->videoram_address[0] << 8) | state->videoram_address[1];
@@ -180,10 +179,10 @@ static READ8_HANDLER( qix_addresslatch_r )
 
 static WRITE8_HANDLER( qix_addresslatch_w )
 {
-	qix_state *state = (qix_state *)space->machine->driver_data;
+	qix_state *state = machine->driver_data;
 
 	/* update the screen in case the game is writing "behind" the beam */
-	video_screen_update_now(space->machine->primary_screen);
+	video_screen_update_now(machine->primary_screen);
 
 	/* compute the value at the address latch */
 	offset = (state->videoram_address[0] << 8) | state->videoram_address[1];
@@ -195,10 +194,10 @@ static WRITE8_HANDLER( qix_addresslatch_w )
 
 static WRITE8_HANDLER( slither_addresslatch_w )
 {
-	qix_state *state = (qix_state *)space->machine->driver_data;
+	qix_state *state = machine->driver_data;
 
 	/* update the screen in case the game is writing "behind" the beam */
-	video_screen_update_now(space->machine->primary_screen);
+	video_screen_update_now(machine->primary_screen);
 
 	/* compute the value at the address latch */
 	offset = (state->videoram_address[0] << 8) | state->videoram_address[1];
@@ -220,7 +219,7 @@ static WRITE8_HANDLER( slither_addresslatch_w )
 
 static WRITE8_HANDLER( qix_paletteram_w )
 {
-	qix_state *state = (qix_state *)space->machine->driver_data;
+	qix_state *state = machine->driver_data;
 
 	UINT8 old_data = state->paletteram[offset];
 
@@ -230,18 +229,18 @@ static WRITE8_HANDLER( qix_paletteram_w )
 	/* trigger an update if a currently visible pen has changed */
 	if (((offset >> 8) == state->palette_bank) &&
 	    (old_data != data))
-		video_screen_update_now(space->machine->primary_screen);
+		video_screen_update_now(machine->primary_screen);
 }
 
 
 WRITE8_HANDLER( qix_palettebank_w )
 {
-	qix_state *state = (qix_state *)space->machine->driver_data;
+	qix_state *state = machine->driver_data;
 
 	/* set the bank value */
 	if (state->palette_bank != (data & 3))
 	{
-		video_screen_update_now(space->machine->primary_screen);
+		video_screen_update_now(machine->primary_screen);
 		state->palette_bank = data & 3;
 	}
 
@@ -308,7 +307,7 @@ static void get_pens(qix_state *state, pen_t *pens)
 
 static MC6845_BEGIN_UPDATE( begin_update )
 {
-	qix_state *state = (qix_state *)device->machine->driver_data;
+	qix_state *state = device->machine->driver_data;
 
 #if 0
 	// note the confusing bit order!
@@ -326,9 +325,9 @@ static MC6845_BEGIN_UPDATE( begin_update )
 
 static MC6845_UPDATE_ROW( update_row )
 {
-	qix_state *state = (qix_state *)device->machine->driver_data;
-	UINT32 *dest = BITMAP_ADDR32(bitmap, y, 0);
+	qix_state *state = device->machine->driver_data;
 	UINT16 x;
+	UINT8 scanline[256];
 
 	pen_t *pens = (pen_t *)param;
 
@@ -337,7 +336,9 @@ static MC6845_UPDATE_ROW( update_row )
 	offs_t offs_xor = state->flip ? 0xffff : 0;
 
 	for (x = 0; x < x_count * 8; x++)
-		dest[x] = pens[state->videoram[(offs + x) ^ offs_xor]];
+		scanline[x] = state->videoram[(offs + x) ^ offs_xor];
+
+	draw_scanline8(bitmap, 0, y, x_count * 8, scanline, pens, -1);
 }
 
 
@@ -350,7 +351,7 @@ static MC6845_UPDATE_ROW( update_row )
 
 static VIDEO_UPDATE( qix )
 {
-	const device_config *mc6845 = devtag_get_device(screen->machine, MC6845_TAG);
+	const device_config *mc6845 = device_list_find_by_tag(screen->machine->config->devicelist, MC6845, MC6845_TAG);
 	mc6845_update(mc6845, bitmap, cliprect);
 
 	return 0;
@@ -375,8 +376,8 @@ static ADDRESS_MAP_START( qix_video_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x9400, 0x9400) AM_MIRROR(0x03fc) AM_READWRITE(qix_addresslatch_r, qix_addresslatch_w)
 	AM_RANGE(0x9402, 0x9403) AM_MIRROR(0x03fc) AM_WRITE(SMH_RAM) AM_BASE_MEMBER(qix_state, videoram_address)
 	AM_RANGE(0x9800, 0x9800) AM_MIRROR(0x03ff) AM_READ(SMH_RAM) AM_BASE_MEMBER(qix_state, scanline_latch)
-	AM_RANGE(0x9c00, 0x9c00) AM_MIRROR(0x03fe) AM_DEVWRITE("vid_u18", mc6845_address_w)
-	AM_RANGE(0x9c01, 0x9c01) AM_MIRROR(0x03fe) AM_DEVREADWRITE("vid_u18", mc6845_register_r, mc6845_register_w)
+	AM_RANGE(0x9c00, 0x9c00) AM_MIRROR(0x03fe) AM_DEVWRITE(MC6845, "vid-u18", mc6845_address_w)
+	AM_RANGE(0x9c01, 0x9c01) AM_MIRROR(0x03fe) AM_DEVREADWRITE(MC6845, "vid-u18", mc6845_register_r, mc6845_register_w)
 	AM_RANGE(0xa000, 0xffff) AM_ROM
 ADDRESS_MAP_END
 
@@ -393,8 +394,8 @@ static ADDRESS_MAP_START( zookeep_video_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x9400, 0x9400) AM_MIRROR(0x03fc) AM_READWRITE(qix_addresslatch_r, qix_addresslatch_w)
 	AM_RANGE(0x9402, 0x9403) AM_MIRROR(0x03fc) AM_WRITE(SMH_RAM) AM_BASE_MEMBER(qix_state, videoram_address)
 	AM_RANGE(0x9800, 0x9800) AM_MIRROR(0x03ff) AM_READ(SMH_RAM) AM_BASE_MEMBER(qix_state, scanline_latch)
-	AM_RANGE(0x9c00, 0x9c00) AM_MIRROR(0x03fe) AM_DEVWRITE("vid_u18", mc6845_address_w)
-	AM_RANGE(0x9c01, 0x9c01) AM_MIRROR(0x03fe) AM_DEVREADWRITE("vid_u18", mc6845_register_r, mc6845_register_w)
+	AM_RANGE(0x9c00, 0x9c00) AM_MIRROR(0x03fe) AM_DEVWRITE(MC6845, "vid-u18", mc6845_address_w)
+	AM_RANGE(0x9c01, 0x9c01) AM_MIRROR(0x03fe) AM_DEVREADWRITE(MC6845, "vid-u18", mc6845_register_r, mc6845_register_w)
 	AM_RANGE(0xa000, 0xbfff) AM_ROMBANK(1)
 	AM_RANGE(0xc000, 0xffff) AM_ROM
 ADDRESS_MAP_END
@@ -412,8 +413,8 @@ static ADDRESS_MAP_START( slither_video_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x9401, 0x9401) AM_MIRROR(0x03fc) AM_WRITE(SMH_RAM) AM_BASE_MEMBER(qix_state, videoram_mask)
 	AM_RANGE(0x9402, 0x9403) AM_MIRROR(0x03fc) AM_WRITE(SMH_RAM) AM_BASE_MEMBER(qix_state, videoram_address)
 	AM_RANGE(0x9800, 0x9800) AM_MIRROR(0x03ff) AM_READ(SMH_RAM) AM_BASE_MEMBER(qix_state, scanline_latch)
-	AM_RANGE(0x9c00, 0x9c00) AM_MIRROR(0x03fe) AM_DEVWRITE("vid_u18", mc6845_address_w)
-	AM_RANGE(0x9c01, 0x9c01) AM_MIRROR(0x03fe) AM_DEVREADWRITE("vid_u18", mc6845_register_r, mc6845_register_w)
+	AM_RANGE(0x9c00, 0x9c00) AM_MIRROR(0x03fe) AM_DEVWRITE(MC6845, "vid-u18", mc6845_address_w)
+	AM_RANGE(0x9c01, 0x9c01) AM_MIRROR(0x03fe) AM_DEVREADWRITE(MC6845, "vid-u18", mc6845_register_r, mc6845_register_w)
 	AM_RANGE(0xa000, 0xffff) AM_ROM
 ADDRESS_MAP_END
 
@@ -427,48 +428,41 @@ ADDRESS_MAP_END
 
 static const mc6845_interface mc6845_intf =
 {
-	"screen",							/* screen we are acting on */
-	8,									/* number of pixels per video memory address */
-	begin_update,						/* before pixel update callback */
-	update_row,							/* row update callback */
-	NULL,								/* after pixel update callback */
-	DEVCB_LINE(display_enable_changed),	/* callback for display state changes */
-	DEVCB_NULL,							/* callback for cursor state changes */
-	DEVCB_NULL,							/* HSYNC callback */
-	DEVCB_LINE(qix_vsync_changed),		/* VSYNC callback */
-	NULL								/* update address callback */
-};
-
-
-static const m6809_config encryption_config =
-{
-	TRUE,		/* encrypt only the first byte in 10 xx and 11 xx opcodes */
+	"main",					/* screen we are acting on */
+	QIX_CHARACTER_CLOCK, 	/* the clock (pin 21) of the chip */
+	8,						/* number of pixels per video memory address */
+	begin_update,			/* before pixel update callback */
+	update_row,				/* row update callback */
+	NULL,					/* after pixel update callback */
+	display_enable_changed,	/* callback for display state changes */
+	NULL,					/* HSYNC callback */
+	qix_vsync_changed		/* VSYNC callback */
 };
 
 
 MACHINE_DRIVER_START( qix_video )
-	MDRV_CPU_ADD("videocpu", M6809, MAIN_CLOCK_OSC/4/4)	/* 1.25 MHz */
-	MDRV_CPU_PROGRAM_MAP(qix_video_map)
-	MDRV_CPU_CONFIG(encryption_config)	// for kram3
+	MDRV_CPU_ADD_TAG("video", M6809, MAIN_CLOCK_OSC/4/4)	/* 1.25 MHz */
+	MDRV_CPU_PROGRAM_MAP(qix_video_map,0)
 
 	MDRV_VIDEO_START(qix)
 	MDRV_VIDEO_UPDATE(qix)
 
-	MDRV_MC6845_ADD(MC6845_TAG, MC6845, QIX_CHARACTER_CLOCK, mc6845_intf)
+	MDRV_DEVICE_ADD(MC6845_TAG, MC6845)
+	MDRV_DEVICE_CONFIG(mc6845_intf)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_RAW_PARAMS(QIX_CHARACTER_CLOCK*8, 256, 0, 256, 256, 0, 256)	/* temporary, CRTC will configure screen */
 MACHINE_DRIVER_END
 
 
 MACHINE_DRIVER_START( zookeep_video )
-	MDRV_CPU_MODIFY("videocpu")
-	MDRV_CPU_PROGRAM_MAP(zookeep_video_map)
+	MDRV_CPU_MODIFY("video")
+	MDRV_CPU_PROGRAM_MAP(zookeep_video_map,0)
 MACHINE_DRIVER_END
 
 
 MACHINE_DRIVER_START( slither_video )
-	MDRV_CPU_REPLACE("videocpu", M6809, SLITHER_CLOCK_OSC/4/4)	/* 1.34 MHz */
-	MDRV_CPU_PROGRAM_MAP(slither_video_map)
+	MDRV_CPU_REPLACE("video", M6809, SLITHER_CLOCK_OSC/4/4)	/* 1.34 MHz */
+	MDRV_CPU_PROGRAM_MAP(slither_video_map,0)
 MACHINE_DRIVER_END

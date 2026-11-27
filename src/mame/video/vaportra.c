@@ -10,6 +10,7 @@
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "deco16ic.h"
 
 static UINT16 vaportra_priority[2];
@@ -24,7 +25,7 @@ static int vaportra_bank_callback(const int bank)
 
 VIDEO_START( vaportra )
 {
-	deco16_2_video_init(machine, 0);
+	deco16_2_video_init(0);
 
 	deco16_pf1_rowscroll = 0;
 	deco16_pf2_rowscroll = 0;
@@ -52,7 +53,7 @@ WRITE16_HANDLER( vaportra_priority_w )
 
 /******************************************************************************/
 
-static void update_24bitcol(running_machine *machine, int offset)
+static void update_24bitcol(int offset)
 {
 	UINT8 r,g,b;
 
@@ -60,19 +61,19 @@ static void update_24bitcol(running_machine *machine, int offset)
 	g = (paletteram16[offset] >> 8) & 0xff;
 	b = (paletteram16_2[offset] >> 0) & 0xff;
 
-	palette_set_color(machine,offset,MAKE_RGB(r,g,b));
+	palette_set_color(Machine,offset,MAKE_RGB(r,g,b));
 }
 
 WRITE16_HANDLER( vaportra_palette_24bit_rg_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	update_24bitcol(space->machine, offset);
+	update_24bitcol(offset);
 }
 
 WRITE16_HANDLER( vaportra_palette_24bit_b_w )
 {
 	COMBINE_DATA(&paletteram16_2[offset]);
-	update_24bitcol(space->machine, offset);
+	update_24bitcol(offset);
 }
 
 /******************************************************************************/
@@ -121,7 +122,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			inc = 1;
 		}
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			y=240-y;
 			x=240-x;
@@ -133,11 +134,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+			drawgfx(bitmap,machine->gfx[3],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x,y + mult * multi,0);
+					x,y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 
 			multi--;
 		}
@@ -149,38 +151,38 @@ VIDEO_UPDATE( vaportra )
 {
 	int pri=vaportra_priority[0] & 0x03;
 
-	flip_screen_set(screen->machine,  !(deco16_pf12_control[0]&0x80) );
+	flip_screen_set( !(deco16_pf12_control[0]&0x80) );
 
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 	deco16_pf34_update(deco16_pf3_rowscroll,deco16_pf4_rowscroll);
 
 	/* Draw playfields */
 	if (pri==0) {
-		deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+		deco16_tilemap_3_draw(bitmap,cliprect,0,0);
 		draw_sprites(screen->machine, bitmap,cliprect,0);
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,0);
 	}
 	else if (pri==1) {
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
-		deco16_tilemap_4_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_3_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+		deco16_tilemap_4_draw(bitmap,cliprect,0,0);
 		draw_sprites(screen->machine, bitmap,cliprect,0);
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,0);
 	}
 	else if (pri==2) {
-		deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,0);
 		draw_sprites(screen->machine, bitmap,cliprect,0);
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_3_draw(bitmap,cliprect,0,0);
 	}
 	else {
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_3_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,0);
 		draw_sprites(screen->machine, bitmap,cliprect,0);
-		deco16_tilemap_4_draw(screen,bitmap,cliprect,0,0);
+		deco16_tilemap_4_draw(bitmap,cliprect,0,0);
 	}
 
 	draw_sprites(screen->machine,bitmap,cliprect,1);
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }

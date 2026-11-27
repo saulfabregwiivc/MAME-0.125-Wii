@@ -31,6 +31,7 @@
 #define MAX_TOKENS				128
 #define MAX_STACK_DEPTH			128
 #define MAX_STRING_LENGTH		256
+#define MAX_EXPRESSION_STRINGS	64
 #define MAX_SYMBOL_LENGTH		64
 
 #define SYM_TABLE_HASH_SIZE		97
@@ -79,23 +80,11 @@ enum
 	TIN_MEMORY_DWORD		= (2 << TIN_MEMORY_SIZE_SHIFT),
 	TIN_MEMORY_QWORD		= (3 << TIN_MEMORY_SIZE_SHIFT),
 
-	TIN_MEMORY_SPACE_SHIFT	= 12,
-	TIN_MEMORY_SPACE_MASK	= (0xf << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_PROGRAM_LOG	= (EXPSPACE_PROGRAM_LOGICAL  << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_DATA_LOG		= (EXPSPACE_DATA_LOGICAL     << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_IO_LOG		= (EXPSPACE_IO_LOGICAL       << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_SPACE3_LOG	= (EXPSPACE_SPACE3_LOGICAL   << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_PROGRAM_PHYS	= (EXPSPACE_PROGRAM_PHYSICAL << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_DATA_PHYS	= (EXPSPACE_DATA_PHYSICAL    << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_IO_PHYS		= (EXPSPACE_IO_PHYSICAL      << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_SPACE3_PHYS	= (EXPSPACE_SPACE3_PHYSICAL  << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_OPCODE		= (EXPSPACE_OPCODE           << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_RAMWRITE		= (EXPSPACE_RAMWRITE         << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_EEPROM		= (EXPSPACE_EEPROM	         << TIN_MEMORY_SPACE_SHIFT),
-	TIN_MEMORY_REGION		= (EXPSPACE_REGION           << TIN_MEMORY_SPACE_SHIFT),
-
-	TIN_MEMORY_INDEX_SHIFT	= 16,
-	TIN_MEMORY_INDEX_MASK	= (0xffff << TIN_MEMORY_INDEX_SHIFT)
+	TIN_MEMORY_SPACE_SHIFT	= 10,
+	TIN_MEMORY_SPACE_MASK	= (3 << TIN_MEMORY_SPACE_SHIFT),
+	TIN_MEMORY_PROGRAM		= (EXPSPACE_PROGRAM << TIN_MEMORY_SPACE_SHIFT),
+	TIN_MEMORY_DATA			= (EXPSPACE_DATA    << TIN_MEMORY_SPACE_SHIFT),
+	TIN_MEMORY_IO			= (EXPSPACE_IO      << TIN_MEMORY_SPACE_SHIFT),
 };
 
 
@@ -157,74 +146,48 @@ enum
 typedef union _int_ptr int_ptr;
 union _int_ptr
 {
-	void *					p;								/* pointer value */
-	UINT64					i;								/* integer value */
+	void *			p;				/* pointer value */
+	UINT64			i;				/* integer value */
 };
-
-
-typedef UINT32 token_type;
-typedef UINT32 token_info;
 
 
 typedef struct _parse_token parse_token;
 struct _parse_token
 {
-	token_type				type;							/* type of token */
-	token_info				info;							/* info for token */
-	UINT32					offset;							/* offset within the string */
-	int_ptr					value;							/* value of token */
+	UINT16			type;			/* type of token */
+	UINT16			info;			/* info for token */
+	UINT32			offset;			/* offset within the string */
+	int_ptr			value;			/* value of token */
 };
 
 
 typedef struct _internal_symbol_entry internal_symbol_entry;
 struct _internal_symbol_entry
 {
-	internal_symbol_entry *	next;							/* pointer to the next entry */
-	const char *			name;							/* name of the symbol */
-	symbol_entry			entry;							/* actual entry data */
+	internal_symbol_entry *next;	/* pointer to the next entry */
+	const char *	name;			/* name of the symbol */
+	symbol_entry	entry;		/* actual entry data */
 };
 
 
 /* typedef struct _symbol_table symbol_table -- defined in express.h */
 struct _symbol_table
 {
-	symbol_table *			parent;							/* pointer to the parent symbol table */
-	void *					globalref;						/* global reference parameter */
-	internal_symbol_entry *	hash[SYM_TABLE_HASH_SIZE]; 		/* hash table */
-};
-
-
-typedef struct _expression_string expression_string;
-struct _expression_string
-{
-	expression_string *		next;							/* pointer to next string */
-	UINT16					index;							/* index of this string */
-	char					string[1];						/* string data */
+	symbol_table *parent;	/* pointer to the parent symbol table */
+	internal_symbol_entry *hash[SYM_TABLE_HASH_SIZE]; /* hash table */
 };
 
 
 /* typedef struct _parsed_expression parsed_expression -- defined in express.h */
 struct _parsed_expression
 {
-	const symbol_table *	table; 							/* symbol table */
-	char *					original_string;				/* original string (prior to parsing) */
-	express_callbacks 		callbacks;						/* callbacks */
-	void *					cbparam;						/* callbakc parameter */
-	expression_string *		stringlist; 					/* string list */
-	UINT16					stringcount;					/* number of strings allocated so far */
-	parse_token				token[MAX_TOKENS];				/* array of tokens */
-	int						token_stack_ptr;				/* stack poointer */
-	parse_token				token_stack[MAX_STACK_DEPTH];	/* token stack */
+	const symbol_table *table; /* symbol table */
+	char *			original_string;/* original string (prior to parsing) */
+	char *			string[MAX_EXPRESSION_STRINGS]; /* string table */
+	parse_token		token[MAX_TOKENS];/* array of tokens */
+	int				token_stack_ptr;/* stack poointer */
+	parse_token		token_stack[MAX_STACK_DEPTH];/* token stack */
 };
-
-
-
-/***************************************************************************
-    PROTOTYPES
-***************************************************************************/
-
-static char *add_expression_string(parsed_expression *expr, const char *string, int length, UINT16 *index);
-static const char *get_expression_string(parsed_expression *expr, UINT16 index);
 
 
 
@@ -309,7 +272,7 @@ INLINE EXPRERR pop_token_lval(parsed_expression *expr, parse_token *token, const
 	/* to be an lval, the token must be a valid read/write symbol or a memory token */
 	if (token->type == TOK_SYMBOL)
 	{
-		symbol_entry *symbol = (symbol_entry *)token->value.p;
+		symbol_entry *symbol = token->value.p;
 		if (symbol == NULL || symbol->type != SMT_REGISTER || symbol->info.reg.setter == NULL)
 			return MAKE_EXPRERR_NOT_LVAL(token->offset);
 	}
@@ -337,12 +300,12 @@ INLINE EXPRERR pop_token_rval(parsed_expression *expr, parse_token *token, const
 	/* symbol tokens get resolved down to number tokens */
 	if (token->type == TOK_SYMBOL)
 	{
-		symbol_entry *symbol = (symbol_entry *)token->value.p;
+		symbol_entry *symbol = token->value.p;
 		if (symbol == NULL || (symbol->type != SMT_REGISTER && symbol->type != SMT_VALUE))
 			return MAKE_EXPRERR_NOT_RVAL(token->offset);
 		token->type = TOK_NUMBER;
 		if (symbol->type == SMT_REGISTER)
-			token->value.i = (*symbol->info.reg.getter)(symbol->table->globalref, symbol->ref);
+			token->value.i = (*symbol->info.reg.getter)(symbol->ref);
 		else
 			token->value.i = symbol->info.gen.value;
 	}
@@ -350,14 +313,10 @@ INLINE EXPRERR pop_token_rval(parsed_expression *expr, parse_token *token, const
 	/* memory tokens get resolved down to number tokens */
 	else if (token->type == TOK_MEMORY)
 	{
-		const char *name = get_expression_string(expr, (token->info & TIN_MEMORY_INDEX_MASK) >> TIN_MEMORY_INDEX_SHIFT);
 		int space = (token->info & TIN_MEMORY_SPACE_MASK) >> TIN_MEMORY_SPACE_SHIFT;
 		int size = (token->info & TIN_MEMORY_SIZE_MASK) >> TIN_MEMORY_SIZE_SHIFT;
 		token->type = TOK_NUMBER;
-		if (expr->callbacks.read != NULL)
-			token->value.i = (*expr->callbacks.read)(expr->cbparam, name, space, token->value.i, 1 << size);
-		else
-			token->value.i = 0;
+		token->value.i = external_read_memory(space, token->value.i, 1 << size);
 	}
 
 	/* to be an rval, the token must be a number */
@@ -372,21 +331,19 @@ INLINE EXPRERR pop_token_rval(parsed_expression *expr, parse_token *token, const
     for a SYMBOL token
 -------------------------------------------------*/
 
-INLINE UINT64 get_lval_value(parsed_expression *expr, parse_token *token, const symbol_table *table)
+INLINE UINT64 get_lval_value(parse_token *token, const symbol_table *table)
 {
 	if (token->type == TOK_SYMBOL)
 	{
-		symbol_entry *symbol = (symbol_entry *)token->value.p;
+		symbol_entry *symbol = token->value.p;
 		if (symbol != NULL && symbol->type == SMT_REGISTER)
-			return (*symbol->info.reg.getter)(symbol->table->globalref, symbol->ref);
+			return (*symbol->info.reg.getter)(symbol->ref);
 	}
 	else if (token->type == TOK_MEMORY)
 	{
-		const char *name = get_expression_string(expr, (token->info & TIN_MEMORY_INDEX_MASK) >> TIN_MEMORY_INDEX_SHIFT);
 		int space = (token->info & TIN_MEMORY_SPACE_MASK) >> TIN_MEMORY_SPACE_SHIFT;
 		int size = (token->info & TIN_MEMORY_SIZE_MASK) >> TIN_MEMORY_SIZE_SHIFT;
-		if (expr->callbacks.read != NULL)
-			return (*expr->callbacks.read)(expr->cbparam, name, space, token->value.i, 1 << size);
+		return external_read_memory(space, token->value.i, 1 << size);
 	}
 	return 0;
 }
@@ -397,21 +354,19 @@ INLINE UINT64 get_lval_value(parsed_expression *expr, parse_token *token, const 
     for a SYMBOL token
 -------------------------------------------------*/
 
-INLINE void set_lval_value(parsed_expression *expr, parse_token *token, const symbol_table *table, UINT64 value)
+INLINE void set_lval_value(parse_token *token, const symbol_table *table, UINT64 value)
 {
 	if (token->type == TOK_SYMBOL)
 	{
-		symbol_entry *symbol = (symbol_entry *)token->value.p;
+		symbol_entry *symbol = token->value.p;
 		if (symbol != NULL && symbol->type == SMT_REGISTER && symbol->info.reg.setter)
-			(*symbol->info.reg.setter)(symbol->table->globalref, symbol->ref, value);
+			(*symbol->info.reg.setter)(symbol->ref, value);
 	}
 	else if (token->type == TOK_MEMORY)
 	{
-		const char *name = get_expression_string(expr, (token->info & TIN_MEMORY_INDEX_MASK) >> TIN_MEMORY_INDEX_SHIFT);
 		int space = (token->info & TIN_MEMORY_SPACE_MASK) >> TIN_MEMORY_SPACE_SHIFT;
 		int size = (token->info & TIN_MEMORY_SIZE_MASK) >> TIN_MEMORY_SIZE_SHIFT;
-		if (expr->callbacks.write != NULL)
-			(*expr->callbacks.write)(expr->cbparam, name, space, token->value.i, 1 << size, value);
+		external_write_memory(space, token->value.i, 1 << size, value);
 	}
 }
 
@@ -525,45 +480,15 @@ static void print_tokens(FILE *out, parsed_expression *expr)
     forms of memory operators
 -------------------------------------------------*/
 
-static EXPRERR parse_memory_operator(parsed_expression *expr, int offset, const char *buffer, token_info *flags)
+static int parse_memory_operator(const char *buffer, UINT16 *flags)
 {
-	const char *startbuffer = buffer;
-	const char *namestring = NULL;
+	int length = (int)strlen(buffer);
 	int space = 'p', size;
-	int physical = FALSE;
-	const char *dot;
-	int length;
 
 	*flags = 0;
 
-	/* if there is a '.', it means we have a name */
-	dot = strrchr(buffer, '.');
-	if (dot != NULL)
-	{
-		UINT16 index = 0;
-
-		namestring = add_expression_string(expr, buffer, dot - buffer, &index);
-		if (namestring == NULL)
-			return MAKE_EXPRERR_OUT_OF_MEMORY(offset);
-		*flags |= index << TIN_MEMORY_INDEX_SHIFT;
-		buffer = dot + 1;
-	}
-
-	/* length 3 means logical/physical, then space, then size */
-	length = (int)strlen(buffer);
-	if (length == 3)
-	{
-		if (buffer[0] != 'l' && buffer[0] != 'p')
-			return MAKE_EXPRERR_INVALID_MEMORY_SPACE(offset + (buffer - startbuffer));
-		if (buffer[1] != 'p' && buffer[1] != 'd' && buffer[1] != 'i' && buffer[1] != '3')
-			return MAKE_EXPRERR_INVALID_MEMORY_SPACE(offset + (buffer - startbuffer));
-		physical = (buffer[0] == 'p');
-		space = buffer[1];
-		size = buffer[2];
-	}
-
-	/* length 2 means space then size */
-	else if (length == 2)
+	/* length 2 means space, then size */
+	if (length == 2)
 	{
 		space = buffer[0];
 		size = buffer[1];
@@ -575,20 +500,15 @@ static EXPRERR parse_memory_operator(parsed_expression *expr, int offset, const 
 
 	/* anything else is invalid */
 	else
-		return MAKE_EXPRERR_INVALID_TOKEN(offset);
+		return 0;
 
 	/* convert the space to flags */
 	switch (space)
 	{
-		case 'p':	*flags |= physical ? TIN_MEMORY_PROGRAM_PHYS : TIN_MEMORY_PROGRAM_LOG;	break;
-		case 'd':	*flags |= physical ? TIN_MEMORY_DATA_PHYS    : TIN_MEMORY_DATA_LOG;		break;
-		case 'i':	*flags |= physical ? TIN_MEMORY_IO_PHYS      : TIN_MEMORY_IO_LOG;		break;
-		case '3':	*flags |= physical ? TIN_MEMORY_SPACE3_PHYS  : TIN_MEMORY_SPACE3_LOG;	break;
-		case 'o':	*flags |= TIN_MEMORY_OPCODE;											break;
-		case 'r':	*flags |= TIN_MEMORY_RAMWRITE;											break;
-		case 'e':	*flags |= TIN_MEMORY_EEPROM;											break;
-		case 'm':	*flags |= TIN_MEMORY_REGION;											break;
-		default:	return MAKE_EXPRERR_INVALID_MEMORY_SPACE(offset + (buffer - startbuffer));
+		case 'p':	*flags |= TIN_MEMORY_PROGRAM;	break;
+		case 'd':	*flags |= TIN_MEMORY_DATA;		break;
+		case 'i':	*flags |= TIN_MEMORY_IO;		break;
+		default:	return 0;
 	}
 
 	/* convert the size to flags */
@@ -598,20 +518,9 @@ static EXPRERR parse_memory_operator(parsed_expression *expr, int offset, const 
 		case 'w':	*flags |= TIN_MEMORY_WORD;		break;
 		case 'd':	*flags |= TIN_MEMORY_DWORD;		break;
 		case 'q':	*flags |= TIN_MEMORY_QWORD;		break;
-		default:	return MAKE_EXPRERR_INVALID_MEMORY_SIZE(offset + (buffer - startbuffer) + length - 1);
+		default:	return 0;
 	}
-
-	/* validate the name */
-	if (expr->callbacks.valid != NULL)
-	{
-		EXPRERR err = (*expr->callbacks.valid)(expr->cbparam, namestring, (*flags & TIN_MEMORY_SPACE_MASK) >> TIN_MEMORY_SPACE_SHIFT);
-		if (err == EXPRERR_INVALID_MEMORY_SPACE)
-			return MAKE_EXPRERR_INVALID_MEMORY_SPACE(offset + (buffer - startbuffer));
-		else if (err != EXPRERR_NONE)
-			return MAKE_EXPRERR(err, offset);
-	}
-
-	return EXPRERR_NONE;
+	return 1;
 }
 
 
@@ -633,11 +542,14 @@ static EXPRERR parse_string_into_tokens(const char *stringstart, parsed_expressi
 	parse_token *token = expr->token;
 	const char *string = stringstart;
 
+	/* zap expression object */
+	memset(expr, 0, sizeof(*expr));
+
 	/* stash the symbol table pointer */
 	expr->table = table;
 
 	/* make a copy of the original string */
-	expr->original_string = (char *)malloc(strlen(stringstart) + 1);
+	expr->original_string = malloc(strlen(stringstart) + 1);
 	if (!expr->original_string)
 		return MAKE_EXPRERR_OUT_OF_MEMORY(0);
 	strcpy(expr->original_string, stringstart);
@@ -646,7 +558,7 @@ static EXPRERR parse_string_into_tokens(const char *stringstart, parsed_expressi
 	while (string[0] != 0 && token - expr->token < MAX_TOKENS)
 	{
 		/* ignore any whitespace */
-		while (string[0] != 0 && isspace((UINT8)string[0]))
+		while (string[0] != 0 && isspace(string[0]))
 			string++;
 		if (string[0] == 0)
 			break;
@@ -656,7 +568,7 @@ static EXPRERR parse_string_into_tokens(const char *stringstart, parsed_expressi
 		token->offset = string - stringstart;
 
 		/* switch off the first character */
-		switch (tolower((UINT8)string[0]))
+		switch (tolower(string[0]))
 		{
 			case '(':
 				SET_TOKEN_INFO(1, TOK_OPERATOR, TVL_LPAREN, TIN_PRECEDENCE_0);
@@ -777,7 +689,14 @@ static EXPRERR parse_string_into_tokens(const char *stringstart, parsed_expressi
 			case '"':
 			{
 				char buffer[MAX_STRING_LENGTH];
-				int bufindex = 0;
+				int bufindex = 0, strindex;
+
+				/* find a free string entry */
+				for (strindex = 0; strindex < MAX_EXPRESSION_STRINGS; strindex++)
+					if (expr->string[strindex] == NULL)
+						break;
+				if (strindex == MAX_EXPRESSION_STRINGS)
+					return MAKE_EXPRERR_TOO_MANY_STRINGS(token->offset);
 
 				/* accumulate a copy of the string */
 				string++;
@@ -798,11 +717,16 @@ static EXPRERR parse_string_into_tokens(const char *stringstart, parsed_expressi
 					return MAKE_EXPRERR_UNBALANCED_QUOTES(token->offset);
 				string++;
 
-				/* make the token */
-				token->value.p = add_expression_string(expr, buffer, bufindex, NULL);
-				if (token->value.p == NULL)
+				/* terminate the string and allocate memory */
+				buffer[bufindex++] = 0;
+				expr->string[strindex] = malloc(bufindex);
+				if (!expr->string[strindex])
 					return MAKE_EXPRERR_OUT_OF_MEMORY(token->offset);
+
+				/* copy the string in and make the token */
+				strcpy(expr->string[strindex], buffer);
 				token->type = TOK_STRING;
+				token->value.p = expr->string[strindex];
 				break;
 			}
 
@@ -837,7 +761,7 @@ static EXPRERR parse_string_into_tokens(const char *stringstart, parsed_expressi
 
 			default:
 			{
-				static const char valid[] = "abcdefghijklmnopqrstuvwxyz0123456789_$#.:";
+				static const char valid[] = "abcdefghijklmnopqrstuvwxyz0123456789_$#.";
 				static const char numbers[] = "0123456789abcdef";
 				int bufindex = 0, must_be_number = 0, numbase = DEFAULT_BASE;
 				char buffer[MAX_SYMBOL_LENGTH];
@@ -846,7 +770,7 @@ static EXPRERR parse_string_into_tokens(const char *stringstart, parsed_expressi
 				/* accumulate a lower-case version of the symbol */
 				while (1)
 				{
-					char val = tolower((UINT8)string[0]);
+					char val = tolower(string[0]);
 					if (val == 0 || strchr(valid, val) == NULL)
 						break;
 					buffer[bufindex++] = val;
@@ -857,61 +781,17 @@ static EXPRERR parse_string_into_tokens(const char *stringstart, parsed_expressi
 				/* check for memory @ operators */
 				if (string[0] == '@')
 				{
-					token_info info;
-					EXPRERR err = parse_memory_operator(expr, token->offset, buffer, &info);
-					if (err != EXPRERR_NONE)
-						return err;
-					SET_TOKEN_INFO(1, TOK_OPERATOR, TVL_MEMORYAT, TIN_PRECEDENCE_2 | info);
-					break;
+					UINT16 info;
+					if (parse_memory_operator(buffer, &info))
+					{
+						SET_TOKEN_INFO(1, TOK_OPERATOR, TVL_MEMORYAT, TIN_PRECEDENCE_2 | info);
+						break;
+					}
 				}
 
 				/* empty string is automatically invalid */
 				if (buffer[0] == 0)
 					return MAKE_EXPRERR_INVALID_TOKEN(token->offset);
-
-				/* check for wordy variants on standard operators */
-				else if (strcmp(buffer, "bnot") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_NOT, TIN_PRECEDENCE_2);
-				else if (strcmp(buffer, "plus") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_ADD, TIN_PRECEDENCE_4);
-				else if (strcmp(buffer, "minus") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_SUBTRACT, TIN_PRECEDENCE_4);
-				else if (strcmp(buffer, "times") == 0 || strcmp(buffer, "mul") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_MULTIPLY, TIN_PRECEDENCE_3);
-				else if (strcmp(buffer, "div") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_DIVIDE, TIN_PRECEDENCE_3);
-				else if (strcmp(buffer, "mod") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_MODULO, TIN_PRECEDENCE_3);
-				else if (strcmp(buffer, "lt") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_LESS, TIN_PRECEDENCE_6);
-				else if (strcmp(buffer, "le") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_LESSOREQUAL, TIN_PRECEDENCE_6);
-				else if (strcmp(buffer, "gt") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_GREATER, TIN_PRECEDENCE_6);
-				else if (strcmp(buffer, "ge") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_GREATEROREQUAL, TIN_PRECEDENCE_6);
-				else if (strcmp(buffer, "eq") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_EQUAL, TIN_PRECEDENCE_7);
-				else if (strcmp(buffer, "ne") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_NOTEQUAL, TIN_PRECEDENCE_7);
-				else if (strcmp(buffer, "not") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_COMPLEMENT, TIN_PRECEDENCE_2);
-				else if (strcmp(buffer, "and") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_LAND, TIN_PRECEDENCE_8);
-				else if (strcmp(buffer, "band") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_BAND, TIN_PRECEDENCE_8);
-				else if (strcmp(buffer, "or") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_LOR, TIN_PRECEDENCE_12);
-				else if (strcmp(buffer, "bor") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_BOR, TIN_PRECEDENCE_10);
-				else if (strcmp(buffer, "bxor") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_BXOR, TIN_PRECEDENCE_9);
-				else if (strcmp(buffer, "lshift") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_LSHIFT, TIN_PRECEDENCE_5);
-				else if (strcmp(buffer, "rshift") == 0)
-					SET_TOKEN_INFO(0, TOK_OPERATOR, TVL_RSHIFT, TIN_PRECEDENCE_5);
-
-				/* process anything else as a number or string */
 				else
 				{
 					/* if we have a number prefix, assume it is a number */
@@ -944,7 +824,7 @@ static EXPRERR parse_string_into_tokens(const char *stringstart, parsed_expressi
 						value = 0;
 						while (buffer[bufindex] != 0)
 						{
-							const char *ptr = strchr(numbers, tolower((UINT8)buffer[bufindex]));
+							const char *ptr = strchr(numbers, tolower(buffer[bufindex]));
 							int digit;
 
 							if (ptr == NULL)
@@ -1100,8 +980,6 @@ static EXPRERR infix_to_postfix(parsed_expression *expr)
 	int tokindex = 0;
 	EXPRERR exprerr;
 
-	memset(&dummy, 0, sizeof(dummy));
-
 	/* start with an empty stack */
 	init_token_stack(expr);
 
@@ -1224,8 +1102,6 @@ static EXPRERR execute_function(parsed_expression *expr, parse_token *token)
 	parse_token t1;
 	EXPRERR exprerr;
 
-	memset(&t1, 0, sizeof(t1));
-
 	/* pop off all pushed parameters */
 	while (paramcount < MAX_FUNCTION_PARAMS)
 	{
@@ -1237,7 +1113,7 @@ static EXPRERR execute_function(parsed_expression *expr, parse_token *token)
 		/* if it is a function symbol, break out of the loop */
 		if (peek->type == TOK_SYMBOL)
 		{
-			symbol = (symbol_entry *)peek->value.p;
+			symbol = peek->value.p;
 			if (symbol != NULL && symbol->type == SMT_FUNCTION)
 			{
 				pop_token(expr, &t1);
@@ -1261,7 +1137,7 @@ static EXPRERR execute_function(parsed_expression *expr, parse_token *token)
 	/* execute the function and push the result */
 	t1.type = TOK_NUMBER;
 	t1.offset = token->offset;
-	t1.value.i = (*symbol->info.func.execute)(symbol->table->globalref, symbol->ref, paramcount, &funcparams[MAX_FUNCTION_PARAMS - paramcount]);
+	t1.value.i = (*symbol->info.func.execute)(symbol->ref, paramcount, &funcparams[MAX_FUNCTION_PARAMS - paramcount]);
 	push_token(expr, &t1);
 
 	return EXPRERR_NONE;
@@ -1320,34 +1196,34 @@ static EXPRERR execute_tokens(parsed_expression *expr, UINT64 *result)
 				{
 					case TVL_PREINCREMENT:
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table) + 1;
+						tempnum.value.i = get_lval_value(&t1, expr->table) + 1;
 						tempnum.offset = t1.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_PREDECREMENT:
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table) - 1;
+						tempnum.value.i = get_lval_value(&t1, expr->table) - 1;
 						tempnum.offset = t1.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_POSTINCREMENT:
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						tempnum.offset = t1.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i + 1);
+						set_lval_value(&t1, expr->table, tempnum.value.i + 1);
 						break;
 
 					case TVL_POSTDECREMENT:
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						tempnum.offset = t1.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i - 1);
+						set_lval_value(&t1, expr->table, tempnum.value.i - 1);
 						break;
 
 					case TVL_COMPLEMENT:
@@ -1528,109 +1404,109 @@ static EXPRERR execute_tokens(parsed_expression *expr, UINT64 *result)
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
 						push_token(expr, &t2);
-						set_lval_value(expr, &t1, expr->table, t2.value.i);
+						set_lval_value(&t1, expr->table, t2.value.i);
 						break;
 
 					case TVL_ASSIGNMULTIPLY:
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						tempnum.value.i *= t2.value.i;
 						tempnum.offset = (t1.offset < t2.offset) ? t1.offset : t2.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_ASSIGNDIVIDE:
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						if (t2.value.i == 0) return MAKE_EXPRERR_DIVIDE_BY_ZERO(t2.offset);
 						tempnum.value.i /= t2.value.i;
 						tempnum.offset = (t1.offset < t2.offset) ? t1.offset : t2.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_ASSIGNMODULO:
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						if (t2.value.i == 0) return MAKE_EXPRERR_DIVIDE_BY_ZERO(t2.offset);
 						tempnum.value.i %= t2.value.i;
 						tempnum.offset = (t1.offset < t2.offset) ? t1.offset : t2.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_ASSIGNADD:
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						tempnum.value.i += t2.value.i;
 						tempnum.offset = (t1.offset < t2.offset) ? t1.offset : t2.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_ASSIGNSUBTRACT:
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						tempnum.value.i -= t2.value.i;
 						tempnum.offset = (t1.offset < t2.offset) ? t1.offset : t2.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_ASSIGNLSHIFT:
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						tempnum.value.i <<= t2.value.i;
 						tempnum.offset = (t1.offset < t2.offset) ? t1.offset : t2.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_ASSIGNRSHIFT:
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						tempnum.value.i >>= t2.value.i;
 						tempnum.offset = (t1.offset < t2.offset) ? t1.offset : t2.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_ASSIGNBAND:
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						tempnum.value.i &= t2.value.i;
 						tempnum.offset = (t1.offset < t2.offset) ? t1.offset : t2.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_ASSIGNBXOR:
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						tempnum.value.i ^= t2.value.i;
 						tempnum.offset = (t1.offset < t2.offset) ? t1.offset : t2.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_ASSIGNBOR:
 						exprerr = pop_token_rval(expr, &t2, expr->table); if (exprerr != 0) return exprerr;
 						exprerr = pop_token_lval(expr, &t1, expr->table); if (exprerr != 0) return exprerr;
-						tempnum.value.i = get_lval_value(expr, &t1, expr->table);
+						tempnum.value.i = get_lval_value(&t1, expr->table);
 						tempnum.value.i |= t2.value.i;
 						tempnum.offset = (t1.offset < t2.offset) ? t1.offset : t2.offset;
 						exprerr = push_token(expr, &tempnum); if (exprerr != 0) return exprerr;
-						set_lval_value(expr, &t1, expr->table, tempnum.value.i);
+						set_lval_value(&t1, expr->table, tempnum.value.i);
 						break;
 
 					case TVL_COMMA:
@@ -1680,73 +1556,26 @@ static EXPRERR execute_tokens(parsed_expression *expr, UINT64 *result)
 ***************************************************************************/
 
 /*-------------------------------------------------
-    add_expression_string - add a string to the
-    list of expression strings
--------------------------------------------------*/
-
-static char *add_expression_string(parsed_expression *expr, const char *string, int length, UINT16 *index)
-{
-	expression_string *expstring;
-
-	/* allocate memory */
-	expstring = (expression_string *)malloc(sizeof(expression_string) + length);
-	if (expstring == NULL)
-		return NULL;
-
-	/* make the new string and link it in; we guarantee tha the index is never 0 */
-	expstring->next = expr->stringlist;
-	expstring->index = ++expr->stringcount;
-	memcpy(expstring->string, string, length);
-	expstring->string[length] = 0;
-	expr->stringlist = expstring;
-
-	/* return a pointer to the copied string */
-	if (index != NULL)
-		*index = expstring->index;
-	return expstring->string;
-}
-
-
-/*-------------------------------------------------
-    get_expression_string - return an indexed
-    expression string
--------------------------------------------------*/
-
-static const char *get_expression_string(parsed_expression *expr, UINT16 index)
-{
-	expression_string *expstring;
-
-	/* a 0 index is always invalid */
-	if (index == 0)
-		return NULL;
-
-	/* scan for the string with the matching index */
-	for (expstring = expr->stringlist; expstring != NULL; expstring = expstring->next)
-		if (expstring->index == index)
-			return expstring->string;
-	return NULL;
-}
-
-
-/*-------------------------------------------------
     free_expression_strings - free all strings
     allocated to an expression
 -------------------------------------------------*/
 
 static void free_expression_strings(parsed_expression *expr)
 {
+	int strindex;
+
 	/* free the original expression */
 	if (expr->original_string != NULL)
 		free(expr->original_string);
 	expr->original_string = NULL;
 
 	/* free all strings */
-	while (expr->stringlist != NULL)
-	{
-		expression_string *string = expr->stringlist;
-		expr->stringlist = string->next;
-		free(string);
-	}
+	for (strindex = 0; strindex < MAX_EXPRESSION_STRINGS; strindex++)
+		if (expr->string[strindex] != NULL)
+		{
+			free(expr->string[strindex]);
+			expr->string[strindex] = NULL;
+		}
 }
 
 
@@ -1760,16 +1589,10 @@ static void free_expression_strings(parsed_expression *expr)
     expression using the passed symbol table
 -------------------------------------------------*/
 
-EXPRERR expression_evaluate(const char *expression, const symbol_table *table, const express_callbacks *callbacks, void *cbparam, UINT64 *result)
+EXPRERR expression_evaluate(const char *expression, const symbol_table *table, UINT64 *result)
 {
 	parsed_expression temp_expression;
 	EXPRERR exprerr;
-
-	/* zap expression object and copy the callbacks */
-	memset(&temp_expression, 0, sizeof(temp_expression));
-	if (callbacks != NULL)
-		temp_expression.callbacks = *callbacks;
-	temp_expression.cbparam = cbparam;
 
 	/* first parse the tokens into the token array in order */
 	exprerr = parse_string_into_tokens(expression, &temp_expression, table);
@@ -1801,16 +1624,10 @@ cleanup:
     return an allocated token array
 -------------------------------------------------*/
 
-EXPRERR expression_parse(const char *expression, const symbol_table *table, const express_callbacks *callbacks, void *cbparam, parsed_expression **result)
+EXPRERR expression_parse(const char *expression, const symbol_table *table, parsed_expression **result)
 {
 	parsed_expression temp_expression;
 	EXPRERR exprerr;
-
-	/* zap expression object and copy the callbacks */
-	memset(&temp_expression, 0, sizeof(temp_expression));
-	if (callbacks != NULL)
-		temp_expression.callbacks = *callbacks;
-	temp_expression.cbparam = cbparam;
 
 	/* first parse the tokens into the token array in order */
 	exprerr = parse_string_into_tokens(expression, &temp_expression, table);
@@ -1823,7 +1640,7 @@ EXPRERR expression_parse(const char *expression, const symbol_table *table, cons
 		goto cleanup;
 
 	/* allocate memory for the result */
-	*result = (parsed_expression *)malloc(sizeof(temp_expression));
+	*result = malloc(sizeof(temp_expression));
 	if (!*result)
 	{
 		exprerr = MAKE_EXPRERR_OUT_OF_MEMORY(0);
@@ -1859,7 +1676,7 @@ EXPRERR expression_execute(parsed_expression *expr, UINT64 *result)
 
 void expression_free(parsed_expression *expr)
 {
-	if (expr != NULL)
+	if (expr)
 	{
 		free_expression_strings(expr);
 		free(expr);
@@ -1906,11 +1723,6 @@ const char *exprerr_to_string(EXPRERR error)
 		case EXPRERR_INVALID_PARAM_COUNT:	return "invalid number of parameters";
 		case EXPRERR_UNBALANCED_QUOTES:		return "unbalanced quotes";
 		case EXPRERR_TOO_MANY_STRINGS:		return "too many strings";
-		case EXPRERR_INVALID_MEMORY_SIZE:	return "invalid memory size (b/w/d/q expected)";
-		case EXPRERR_NO_SUCH_MEMORY_SPACE:	return "non-existent memory space";
-		case EXPRERR_INVALID_MEMORY_SPACE:	return "invalid memory space (p/d/i/o/r/m expected)";
-		case EXPRERR_INVALID_MEMORY_NAME:	return "invalid memory name";
-		case EXPRERR_MISSING_MEMORY_NAME:	return "missing memory name";
 		default:							return "unknown error";
 	}
 }
@@ -1938,31 +1750,19 @@ INLINE UINT32 hash_string(const char *string)
     symtable_alloc - allocate a symbol table
 -------------------------------------------------*/
 
-symbol_table *symtable_alloc(symbol_table *parent, void *globalref)
+symbol_table *symtable_alloc(symbol_table *parent)
 {
 	symbol_table *table;
 
 	/* allocate memory for the table */
-	table = (symbol_table *)malloc(sizeof(*table));
+	table = malloc(sizeof(*table));
 	if (!table)
 		return NULL;
 
 	/* initialize the data */
 	memset(table, 0, sizeof(*table));
 	table->parent = parent;
-	table->globalref = globalref;
 	return table;
-}
-
-
-/*-------------------------------------------------
-    symtable_get_globalref - return the globalref
-    value for a given symtable
--------------------------------------------------*/
-
-void *symtable_get_globalref(symbol_table *table)
-{
-	return table->globalref;
 }
 
 
@@ -1980,13 +1780,11 @@ int symtable_add(symbol_table *table, const char *name, const symbol_entry *entr
 	int strindex;
 	int all_digits, i;
 
-	assert_always(entry->table == table, "Mismatched symbol tables");
-
 	/* we cannot add numeric symbols */
 	all_digits = TRUE;
 	for (i = 0; name[i]; i++)
 	{
-		if (!isdigit((UINT8)name[i]))
+		if (!isdigit(name[i]))
 		{
 			all_digits = FALSE;
 			break;
@@ -2003,13 +1801,13 @@ int symtable_add(symbol_table *table, const char *name, const symbol_entry *entr
 	}
 
 	/* otherwise, allocate a new entry */
-	symbol = (internal_symbol_entry *)malloc(sizeof(*symbol));
+	symbol = malloc(sizeof(*symbol));
 	if (!symbol)
 		return 0;
 	memset(symbol, 0, sizeof(*symbol));
 
 	/* allocate space for a copy of the string */
-	newstring = (char *)malloc(strlen(name) + 1);
+	newstring = malloc(strlen(name) + 1);
 	if (!newstring)
 	{
 		free(symbol);
@@ -2018,13 +1816,12 @@ int symtable_add(symbol_table *table, const char *name, const symbol_entry *entr
 
 	/* copy the string, converting to lowercase */
 	for (strindex = 0; name[strindex] != 0; strindex++)
-		newstring[strindex] = tolower((UINT8)name[strindex]);
+		newstring[strindex] = tolower(name[strindex]);
 	newstring[strindex] = 0;
 
 	/* fill in the details */
 	symbol->name = newstring;
 	symbol->entry = *entry;
-	symbol->entry.table = table;
 
 	/* add the entry to the hash table */
 	hash_index = hash_string(newstring) % SYM_TABLE_HASH_SIZE;
@@ -2039,15 +1836,14 @@ int symtable_add(symbol_table *table, const char *name, const symbol_entry *entr
     register symbol to a symbol table
 -------------------------------------------------*/
 
-int	symtable_add_register(symbol_table *table, const char *name, void *symref, symbol_getter_func getter, symbol_setter_func setter)
+int	symtable_add_register(symbol_table *table, const char *name, UINT32 ref, UINT64 (*getter)(UINT32), void (*setter)(UINT32, UINT64))
 {
 	symbol_entry symbol;
 
-	symbol.ref = symref;
+	symbol.ref = ref;
 	symbol.type = SMT_REGISTER;
 	symbol.info.reg.getter = getter;
 	symbol.info.reg.setter = setter;
-	symbol.table = table;
 	return symtable_add(table, name, &symbol);
 }
 
@@ -2057,16 +1853,15 @@ int	symtable_add_register(symbol_table *table, const char *name, void *symref, s
     function symbol to a symbol table
 -------------------------------------------------*/
 
-int symtable_add_function(symbol_table *table, const char *name, void *symref, UINT16 minparams, UINT16 maxparams, function_execute_func execute)
+int symtable_add_function(symbol_table *table, const char *name, UINT32 ref, UINT16 minparams, UINT16 maxparams, UINT64 (*execute)(UINT32, UINT32, UINT64 *))
 {
 	symbol_entry symbol;
 
-	symbol.ref = symref;
+	symbol.ref = ref;
 	symbol.type = SMT_FUNCTION;
 	symbol.info.func.minparams = minparams;
 	symbol.info.func.maxparams = maxparams;
 	symbol.info.func.execute = execute;
-	symbol.table = table;
 	return symtable_add(table, name, &symbol);
 }
 
@@ -2080,10 +1875,9 @@ int symtable_add_value(symbol_table *table, const char *name, UINT64 value)
 {
 	symbol_entry symbol;
 
-	symbol.ref = NULL;
+	symbol.ref = 0;
 	symbol.type = SMT_VALUE;
 	symbol.info.gen.value = value;
-	symbol.table = table;
 	return symtable_add(table, name, &symbol);
 }
 

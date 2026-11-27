@@ -6,8 +6,6 @@
  *
  *   Copyright Peter Trauner, all rights reserved.
  *
- *   Modified by Antoine Mine'
- *
  *   - This source code is released as freeware for non-commercial purposes.
  *   - You are free to use and redistribute this code in modified or
  *     unmodified form, provided you list me in the credits.
@@ -21,10 +19,10 @@
  *   - This entire notice must remain in the source code.
  *
  *****************************************************************************/
-
 #include "debugger.h"
 
 #include "saturn.h"
+#include "sat.h"
 
 #define R0 0
 #define R1 1
@@ -35,13 +33,18 @@
 #define B 6
 #define C 7
 #define D 8
-#define I 9 // invalid
 
-typedef UINT32 SaturnAdr;   // 20 bit, packed
-typedef UINT8  SaturnNib;   // 4 bit
+typedef int SaturnAdr; // 20 bit
+typedef UINT8 SaturnNib; // 4 bit
+typedef short SaturnX; // 12 bit
+typedef INT64 SaturnM; // 48 bit
 
-// 64 bit, unpacked (one nibble per byte)
-typedef SaturnNib Saturn64[16];
+typedef union {
+	UINT8 b[8];
+	UINT16 w[4];
+	UINT32 d[2];
+	UINT64 q;
+} Saturn64;
 
 #define VERBOSE 0
 
@@ -49,56 +52,48 @@ typedef SaturnNib Saturn64[16];
 
 
 /****************************************************************************
- * The SATURN registers.
+ * The 6502 registers.
  ****************************************************************************/
-typedef struct _saturn_state saturn_state;
-struct _saturn_state
+typedef struct
 {
-	saturn_cpu_core *config;
-
-	Saturn64 reg[9]; //r0,r1,r2,r3,r4,a,b,c,d
+	SATURN_CONFIG *config;
+	Saturn64 reg[9]; //r0,r1,r2,r3,r4,a,b,c,d;
 
 	SaturnAdr d[2], pc, oldpc, rstk[8]; // 20 bit addresses
 
+	int stackpointer; // this is only for debugger stepover support!
+
 	SaturnNib p; // 4 bit pointer
 
-        UINT16 out; // 12 bit (packed)
-	UINT8  carry, decimal;
+	UINT16 in;
+	int out; // 12
+	int carry, decimal;
 	UINT16 st; // status 16 bit
+#define XM 1
+#define SR 2
+#define SB 4
+#define MP 8
+	int hst; // hardware status 4 bit
+		/*  XM external Modules missing
+            SR Service Request
+            SB Sticky bit
+            MP Module Pulled */
 
-	SaturnNib hst; // hardware status 4 bit
-#define XM 1 // external Modules missing
-#define SB 2 // Sticky bit
-#define SR 4 // Service Request
-#define MP 8 // Module Pulled
+	int irq_state;
 
+	UINT8	pending_irq;	/* nonzero if an IRQ is pending */
+	UINT8	after_cli;		/* pending IRQ and last insn cleared I */
 	UINT8	nmi_state;
-	UINT8   irq_state;
-	UINT8   irq_enable;     /* INTON / INTOFF */
-	UINT8   in_irq;         /* already servicing IRQ */
-	UINT8	pending_irq;	/* IRQ is pending */
-	UINT8   sleeping;       /* low-consumption state */
-	int 	monitor_id;
-	int		monitor_in;
-	cpu_irq_callback irq_callback;
-	const device_config *device;
-	const address_space *program;
-	int icount;
-};
+	int 	(*irq_callback)(int irqline);	/* IRQ callback */
+}	Saturn_Regs;
 
-INLINE saturn_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == CPU);
-	assert(cpu_get_type(device) == CPU_SATURN);
-	return (saturn_state *)device->token;
-}
+static int saturn_ICount = 0;
+
+static Saturn_Regs saturn;
 
 /***************************************************************
  * include the opcode macros, functions and tables
  ***************************************************************/
-
 #include "satops.c"
 #include "sattable.c"
 
@@ -108,181 +103,202 @@ INLINE saturn_state *get_safe_token(const device_config *device)
  *
  *****************************************************************************/
 
-static CPU_INIT( saturn )
+static void saturn_init(int index, int clock, const void *config, int (*irqcallback)(int))
 {
-	saturn_state *cpustate = get_safe_token(device);
-
-	cpustate->config = (saturn_cpu_core *) device->static_config;
-	cpustate->irq_callback = irqcallback;
-	cpustate->device = device;
-	cpustate->program = memory_find_address_space(device, ADDRESS_SPACE_PROGRAM);
-
-	state_save_register_device_item_array(device, 0,cpustate->reg[R0]);
-	state_save_register_device_item_array(device, 0,cpustate->reg[R1]);
-	state_save_register_device_item_array(device, 0,cpustate->reg[R2]);
-	state_save_register_device_item_array(device, 0,cpustate->reg[R3]);
-	state_save_register_device_item_array(device, 0,cpustate->reg[R4]);
-	state_save_register_device_item_array(device, 0,cpustate->reg[A]);
-	state_save_register_device_item_array(device, 0,cpustate->reg[B]);
-	state_save_register_device_item_array(device, 0,cpustate->reg[C]);
-	state_save_register_device_item_array(device, 0,cpustate->reg[D]);
-	state_save_register_device_item_array(device, 0,cpustate->d);
-	state_save_register_device_item(device, 0,cpustate->pc);
-	state_save_register_device_item(device, 0,cpustate->oldpc);
-	state_save_register_device_item_array(device, 0,cpustate->rstk);
-	state_save_register_device_item(device, 0,cpustate->out);
-	state_save_register_device_item(device, 0,cpustate->carry);
-	state_save_register_device_item(device, 0,cpustate->st);
-	state_save_register_device_item(device, 0,cpustate->hst);
-	state_save_register_device_item(device, 0,cpustate->nmi_state);
-	state_save_register_device_item(device, 0,cpustate->irq_state);
-	state_save_register_device_item(device, 0,cpustate->irq_enable);
-	state_save_register_device_item(device, 0,cpustate->in_irq);
-	state_save_register_device_item(device, 0,cpustate->pending_irq);
-	state_save_register_device_item(device, 0,cpustate->sleeping);
+	saturn.config = (SATURN_CONFIG *) config;
 }
 
-static CPU_RESET( saturn )
+static void saturn_reset(void)
 {
-	saturn_state *cpustate = get_safe_token(device);
+	saturn.stackpointer=0;
+	saturn.pc=0;
+	change_pc(saturn.pc);
+}
 
-	cpustate->pc=0;
-	cpustate->sleeping = 0;
-	cpustate->irq_enable = 0;
-	cpustate->in_irq = 0;
+static void saturn_get_context (void *dst)
+{
+	if( dst )
+		*(Saturn_Regs*)dst = saturn;
+}
+
+static void saturn_set_context (void *src)
+{
+	if( src )
+	{
+		saturn = *(Saturn_Regs*)src;
+		change_pc(saturn.pc);
+	}
 }
 
 
-INLINE void saturn_take_irq(saturn_state *cpustate)
+
+INLINE void saturn_take_irq(void)
 {
-	cpustate->in_irq = 1;       /* reset by software, using RTI */
-	cpustate->pending_irq = 0;
-	cpustate->icount -= 7;
-	saturn_push(cpustate, cpustate->pc);
-	cpustate->pc=IRQ_ADDRESS;
+	{
+		saturn_ICount -= 7;
 
-	LOG(("Saturn '%s' takes IRQ ($%04x)\n", cpustate->device->tag, cpustate->pc));
+		saturn_push(saturn.pc);
+		saturn.pc=IRQ_ADDRESS;
 
-	if (cpustate->irq_callback) (*cpustate->irq_callback)(cpustate->device, SATURN_IRQ_LINE);
+		LOG(("Saturn#%d takes IRQ ($%04x)\n", cpu_getactivecpu(), saturn.pc));
+		/* call back the cpuintrf to let it clear the line */
+		if (saturn.irq_callback) (*saturn.irq_callback)(0);
+		change_pc(saturn.pc);
+	}
+	saturn.pending_irq = 0;
 }
 
-static CPU_EXECUTE( saturn )
+static int saturn_execute(int cycles)
 {
-	saturn_state *cpustate = get_safe_token(device);
+	saturn_ICount = cycles;
 
-	cpustate->icount = cycles;
+	change_pc(saturn.pc);
 
 	do
 	{
-		cpustate->oldpc = cpustate->pc;
+		saturn.oldpc = saturn.pc;
 
-		debugger_instruction_hook(device, cpustate->pc);
+		CALL_DEBUGGER(saturn.pc);
 
-		if ( cpustate->sleeping )
+		/* if an irq is pending, take it now */
+		if( saturn.pending_irq )
+			saturn_take_irq();
+
+		saturn_instruction();
+
+		/* check if the I flag was just reset (interrupts enabled) */
+		if( saturn.after_cli )
 		{
-			/* advance time when sleeping */
-			cpustate->icount -= 100;
+			LOG(("M6502#%d after_cli was >0", cpu_getactivecpu()));
+			saturn.after_cli = 0;
+			if (saturn.irq_state != CLEAR_LINE)
+			{
+				LOG((": irq line is asserted: set pending IRQ\n"));
+				saturn.pending_irq = 1;
+			}
+			else
+			{
+				LOG((": irq line is clear\n"));
+			}
 		}
 		else
-		{
-			/* takes irq */
-			if ( cpustate->pending_irq && (!cpustate->in_irq) )
-				saturn_take_irq(cpustate);
+		if( saturn.pending_irq )
+			saturn_take_irq();
 
-			/* execute one instruction */
-			saturn_instruction(cpustate);
-		}
+	} while (saturn_ICount > 0);
 
-	} while (cpustate->icount > 0);
-
-	return cycles - cpustate->icount;
+	return cycles - saturn_ICount;
 }
 
-
-static void saturn_set_nmi_line(saturn_state *cpustate, int state)
+#ifdef UNUSED_FUNCTION
+void saturn_set_nmi_line(int state)
 {
-	if ( state == cpustate->nmi_state ) return;
-	cpustate->nmi_state = state;
-	if ( state != CLEAR_LINE )
+	if (saturn.nmi_state == state) return;
+	saturn.nmi_state = state;
+	if( state != CLEAR_LINE )
 	{
-		LOG(( "SATURN '%s' set_nmi_line(ASSERT)\n", cpustate->device->tag));
-		cpustate->pending_irq = 1;
+		LOG(( "M6502#%d set_nmi_line(ASSERT)\n", cpu_getactivecpu()));
+		saturn_ICount -= 7;
+		saturn_push(saturn.pc);
+		saturn.pc=IRQ_ADDRESS;
+
+		LOG(("M6502#%d takes NMI ($%04x)\n", cpu_getactivecpu(), PC));
+		change_pc(saturn.pc);
 	}
 }
 
-static void saturn_set_irq_line(saturn_state *cpustate, int state)
+void saturn_set_irq_line(int irqline, int state)
 {
-	if ( state == cpustate->irq_state ) return;
-	cpustate->irq_state = state;
-	if ( state != CLEAR_LINE && cpustate->irq_enable )
+	saturn.irq_state = state;
+	if( state != CLEAR_LINE )
 	{
-		LOG(( "SATURN '%s' set_irq_line(ASSERT)\n", cpustate->device->tag));
-		cpustate->pending_irq = 1;
+		LOG(( "M6502#%d set_irq_line(ASSERT)\n", cpu_getactivecpu()));
+		saturn.pending_irq = 1;
 	}
 }
 
-static void saturn_set_wakeup_line(saturn_state *cpustate, int state)
+void saturn_set_irq_callback(int (*callback)(int))
 {
-	if (cpustate->sleeping && state==1)
-	{
-		LOG(( "SATURN '%s' set_wakeup_line(ASSERT)\n", cpustate->device->tag));
-		if (cpustate->irq_callback) (*cpustate->irq_callback)(cpustate->device, SATURN_WAKEUP_LINE);
-		cpustate->sleeping = 0;
-	}
+	saturn.irq_callback = callback;
+}
+#endif
+
+#if 0
+static void saturn_state_save(void *file)
+{
+	int cpu = cpu_getactivecpu();
+	state_save_UINT16(file,"m6502",cpu,"PC",&m6502.pc.w.l,2);
+	state_save_UINT16(file,"m6502",cpu,"SP",&m6502.sp.w.l,2);
+	state_save_UINT8(file,"m6502",cpu,"P",&m6502.p,1);
+	state_save_UINT8(file,"m6502",cpu,"A",&m6502.a,1);
+	state_save_UINT8(file,"m6502",cpu,"X",&m6502.x,1);
+	state_save_UINT8(file,"m6502",cpu,"Y",&m6502.y,1);
+	state_save_UINT8(file,"m6502",cpu,"PENDING",&m6502.pending_irq,1);
+	state_save_UINT8(file,"m6502",cpu,"AFTER_CLI",&m6502.after_cli,1);
+	state_save_UINT8(file,"m6502",cpu,"NMI_STATE",&m6502.nmi_state,1);
+	state_save_UINT8(file,"m6502",cpu,"IRQ_STATE",&m6502.irq_state,1);
+	state_save_UINT8(file,"m6502",cpu,"SO_STATE",&m6502.so_state,1);
 }
 
-
+static void saturn_state_load(void *file)
+{
+	int cpu = cpu_getactivecpu();
+	state_load_UINT16(file,"m6502",cpu,"PC",&m6502.pc.w.l,2);
+	state_load_UINT16(file,"m6502",cpu,"SP",&m6502.sp.w.l,2);
+	state_load_UINT8(file,"m6502",cpu,"P",&m6502.p,1);
+	state_load_UINT8(file,"m6502",cpu,"A",&m6502.a,1);
+	state_load_UINT8(file,"m6502",cpu,"X",&m6502.x,1);
+	state_load_UINT8(file,"m6502",cpu,"Y",&m6502.y,1);
+	state_load_UINT8(file,"m6502",cpu,"PENDING",&m6502.pending_irq,1);
+	state_load_UINT8(file,"m6502",cpu,"AFTER_CLI",&m6502.after_cli,1);
+	state_load_UINT8(file,"m6502",cpu,"NMI_STATE",&m6502.nmi_state,1);
+	state_load_UINT8(file,"m6502",cpu,"IRQ_STATE",&m6502.irq_state,1);
+	state_load_UINT8(file,"m6502",cpu,"SO_STATE",&m6502.so_state,1);
+}
+#endif
 
 /**************************************************************************
  * Generic set_info
  **************************************************************************/
 
-static void IntReg64(Saturn64 r, INT64 d)
+static void saturn_set_info(UINT32 state, cpuinfo *info)
 {
-	int i;
-	for (i=0; i<16; i++)
-		r[i] = (d >> (4*i)) & 0xf;
-}
-
-
-static CPU_SET_INFO( saturn )
-{
-	saturn_state *cpustate = get_safe_token(device);
-
 	switch (state)
 	{
 		/* --- the following bits of info are set as 64-bit signed integers --- */
-	        case CPUINFO_INT_INPUT_STATE + SATURN_NMI_LINE:	        saturn_set_nmi_line(cpustate, info->i);	break;
- 	        case CPUINFO_INT_INPUT_STATE + SATURN_IRQ_LINE:	        saturn_set_irq_line(cpustate, info->i);	break;
- 	        case CPUINFO_INT_INPUT_STATE + SATURN_WAKEUP_LINE:	saturn_set_wakeup_line(cpustate, info->i);	break;
+		case CPUINFO_INT_INPUT_STATE + SATURN_NMI_STATE:	saturn.nmi_state = info->i;	break;
+		case CPUINFO_INT_INPUT_STATE + SATURN_IRQ_STATE:	saturn.irq_state = info->i;	break;
 
 		case CPUINFO_INT_PC:
-		case CPUINFO_INT_REGISTER + SATURN_PC:			cpustate->pc = info->i; 							break;
-		case CPUINFO_INT_REGISTER + SATURN_D0:			cpustate->d[0] = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_D1:			cpustate->d[1] = info->i;							break;
-  	        case CPUINFO_INT_REGISTER + SATURN_A:			IntReg64(cpustate->reg[A], info->i);							break;
-  	        case CPUINFO_INT_REGISTER + SATURN_B:			IntReg64(cpustate->reg[B], info->i);							break;
-  	        case CPUINFO_INT_REGISTER + SATURN_C:			IntReg64(cpustate->reg[C], info->i);							break;
-  	        case CPUINFO_INT_REGISTER + SATURN_D:			IntReg64(cpustate->reg[D], info->i);							break;
-  	        case CPUINFO_INT_REGISTER + SATURN_R0:			IntReg64(cpustate->reg[R0], info->i);							break;
-  	        case CPUINFO_INT_REGISTER + SATURN_R1:			IntReg64(cpustate->reg[R1], info->i);							break;
-  	        case CPUINFO_INT_REGISTER + SATURN_R2:			IntReg64(cpustate->reg[R2], info->i);							break;
-  	        case CPUINFO_INT_REGISTER + SATURN_R3:			IntReg64(cpustate->reg[R3], info->i);							break;
-  	        case CPUINFO_INT_REGISTER + SATURN_R4:			IntReg64(cpustate->reg[R4], info->i);							break;
-		case CPUINFO_INT_REGISTER + SATURN_P:			cpustate->p = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_OUT:			cpustate->out = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_CARRY:		cpustate->carry = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_ST:			cpustate->st = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_HST:			cpustate->hst = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK0:		cpustate->rstk[0] = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK1:		cpustate->rstk[1] = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK2:		cpustate->rstk[2] = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK3:		cpustate->rstk[3] = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK4:		cpustate->rstk[4] = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK5:		cpustate->rstk[5] = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK6:		cpustate->rstk[6] = info->i;							break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK7:		cpustate->rstk[7] = info->i;							break;
-                case CPUINFO_INT_REGISTER + SATURN_SLEEPING:		cpustate->sleeping = info->i;
+		case CPUINFO_INT_REGISTER + SATURN_PC:			saturn.pc = info->i; change_pc(saturn.pc);				break;
+		case CPUINFO_INT_SP:							saturn.stackpointer = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_D0:			saturn.d[0] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_D1:			saturn.d[1] = info->i;							break;
+#if 0
+		case CPUINFO_INT_REGISTER + SATURN_A:			saturn.reg[A] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_B:			saturn.reg[B] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_C:			saturn.reg[C] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_D:			saturn.reg[D] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_R0:			saturn.reg[R0] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_R1:			saturn.reg[R1] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_R2:			saturn.reg[R2] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_R3:			saturn.reg[R3] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_R4:			saturn.reg[R4] = info->i;							break;
+#endif
+		case CPUINFO_INT_REGISTER + SATURN_P:			saturn.p = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_IN:			saturn.in = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_OUT:			saturn.out = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_CARRY:		saturn.carry = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_ST:			saturn.st = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_HST:			saturn.hst = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK0:		saturn.rstk[0] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK1:		saturn.rstk[1] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK2:		saturn.rstk[2] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK3:		saturn.rstk[3] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK4:		saturn.rstk[4] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK5:		saturn.rstk[5] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK6:		saturn.rstk[6] = info->i;							break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK7:		saturn.rstk[7] = info->i;							break;
 	}
 }
 
@@ -290,29 +306,15 @@ static CPU_SET_INFO( saturn )
  * Generic get_info
  **************************************************************************/
 
-#define Reg64Data(s) s[15],s[14],s[13],s[12],s[11],s[10],s[9],s[8],s[7],s[6],s[5],s[4],s[3],s[2],s[1],s[0]
-#define Reg64Format "%x %x%x%x%x%x%x%x %x%x%x %x%x%x%x%x"
-
-static INT64 Reg64Int(Saturn64 r)
+void saturn_get_info(UINT32 state, cpuinfo *info)
 {
-	INT64 x = 0;
-	int i;
-	for (i=0; i<16; i++)
-		x |= (INT64) r[i] << (4*i);
-	return x;
-}
-
-CPU_GET_INFO( saturn )
-{
-	saturn_state *cpustate = (device != NULL && device->token != NULL) ? get_safe_token(device) : NULL;
-
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(saturn_state);				break;
+		case CPUINFO_INT_CONTEXT_SIZE:					info->i = sizeof(saturn);				break;
 		case CPUINFO_INT_INPUT_LINES:						info->i = 1;							break;
 		case CPUINFO_INT_DEFAULT_IRQ_VECTOR:			info->i = 0;							break;
-		case DEVINFO_INT_ENDIANNESS:					info->i = ENDIANNESS_LITTLE;					break;
+		case CPUINFO_INT_ENDIANNESS:					info->i = CPU_IS_LE;					break;
 		case CPUINFO_INT_CLOCK_MULTIPLIER:				info->i = 1;							break;
 		case CPUINFO_INT_CLOCK_DIVIDER:					info->i = 1;							break;
 		case CPUINFO_INT_MIN_INSTRUCTION_BYTES:			info->i = 1;							break;
@@ -320,94 +322,99 @@ CPU_GET_INFO( saturn )
 		case CPUINFO_INT_MIN_CYCLES:					info->i = 2;							break;
 		case CPUINFO_INT_MAX_CYCLES:					info->i = 21;							break;
 
-		case CPUINFO_INT_DATABUS_WIDTH_PROGRAM:	info->i = 8;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_PROGRAM: info->i = 20;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_PROGRAM: info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_DATA:	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_DATA: 	info->i = 0;					break;
-		case CPUINFO_INT_DATABUS_WIDTH_IO:		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_WIDTH_IO: 		info->i = 0;					break;
-		case CPUINFO_INT_ADDRBUS_SHIFT_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_PROGRAM:	info->i = 8;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_PROGRAM: info->i = 20;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_PROGRAM: info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_DATA:	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_DATA: 	info->i = 0;					break;
+		case CPUINFO_INT_DATABUS_WIDTH + ADDRESS_SPACE_IO:		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_WIDTH + ADDRESS_SPACE_IO: 		info->i = 0;					break;
+		case CPUINFO_INT_ADDRBUS_SHIFT + ADDRESS_SPACE_IO: 		info->i = 0;					break;
 
-		case CPUINFO_INT_INPUT_STATE + SATURN_NMI_LINE:	        info->i = cpustate->nmi_state;				break;
-		case CPUINFO_INT_INPUT_STATE + SATURN_IRQ_LINE:	        info->i = cpustate->irq_state;				break;
+		case CPUINFO_INT_INPUT_STATE + SATURN_NMI_STATE:	info->i = saturn.nmi_state;				break;
+		case CPUINFO_INT_INPUT_STATE + SATURN_IRQ_STATE:	info->i = saturn.irq_state;				break;
 
-		case CPUINFO_INT_PREVIOUSPC:					info->i = cpustate->oldpc;					break;
+		case CPUINFO_INT_PREVIOUSPC:					info->i = saturn.oldpc;					break;
 
 		case CPUINFO_INT_PC:
-		case CPUINFO_INT_REGISTER + SATURN_PC:			info->i = cpustate->pc;					break;
-		case CPUINFO_INT_REGISTER + SATURN_D0:			info->i = cpustate->d[0];					break;
-		case CPUINFO_INT_REGISTER + SATURN_D1:			info->i = cpustate->d[1];					break;
-
-     	        case CPUINFO_INT_REGISTER + SATURN_A:			info->i = Reg64Int(cpustate->reg[A]);				break;
-                case CPUINFO_INT_REGISTER + SATURN_B:			info->i = Reg64Int(cpustate->reg[B]);				break;
-                case CPUINFO_INT_REGISTER + SATURN_C:			info->i = Reg64Int(cpustate->reg[C]);				break;
-                case CPUINFO_INT_REGISTER + SATURN_D:			info->i = Reg64Int(cpustate->reg[D]);				break;
-                case CPUINFO_INT_REGISTER + SATURN_R0:			info->i = Reg64Int(cpustate->reg[R0]);				break;
-	        case CPUINFO_INT_REGISTER + SATURN_R1:			info->i = Reg64Int(cpustate->reg[R1]);				break;
-       	        case CPUINFO_INT_REGISTER + SATURN_R2:			info->i = Reg64Int(cpustate->reg[R2]);				break;
-	        case CPUINFO_INT_REGISTER + SATURN_R3:			info->i = Reg64Int(cpustate->reg[R3]);				break;
-	        case CPUINFO_INT_REGISTER + SATURN_R4:			info->i = Reg64Int(cpustate->reg[R4]);				break;
-
-		case CPUINFO_INT_REGISTER + SATURN_P:			info->i = cpustate->p;						break;
-		case CPUINFO_INT_REGISTER + SATURN_OUT:			info->i = cpustate->out;					break;
-		case CPUINFO_INT_REGISTER + SATURN_CARRY:		info->i = cpustate->carry;					break;
-		case CPUINFO_INT_REGISTER + SATURN_ST:			info->i = cpustate->st;					break;
-		case CPUINFO_INT_REGISTER + SATURN_HST:			info->i = cpustate->hst;					break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK0:		info->i = cpustate->rstk[0];				break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK1:		info->i = cpustate->rstk[1];				break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK2:		info->i = cpustate->rstk[2];				break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK3:		info->i = cpustate->rstk[3];				break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK4:		info->i = cpustate->rstk[4];				break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK5:		info->i = cpustate->rstk[5];				break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK6:		info->i = cpustate->rstk[6];				break;
-		case CPUINFO_INT_REGISTER + SATURN_RSTK7:		info->i = cpustate->rstk[7];				break;
-	        case CPUINFO_INT_REGISTER + SATURN_SLEEPING:		info->i = cpustate->sleeping;
+		case CPUINFO_INT_REGISTER + SATURN_PC:			info->i = saturn.pc;					break;
+		case CPUINFO_INT_SP:							info->i = saturn.stackpointer;			break;
+		case CPUINFO_INT_REGISTER + SATURN_D0:			info->i = saturn.d[0];					break;
+		case CPUINFO_INT_REGISTER + SATURN_D1:			info->i = saturn.d[1];					break;
+#if 0
+		case CPUINFO_INT_REGISTER + SATURN_A:			info->i = saturn.reg[A];				break;
+		case CPUINFO_INT_REGISTER + SATURN_B:			info->i = saturn.reg[B];				break;
+		case CPUINFO_INT_REGISTER + SATURN_C:			info->i = saturn.reg[C];				break;
+		case CPUINFO_INT_REGISTER + SATURN_D:			info->i = saturn.reg[D];				break;
+		case CPUINFO_INT_REGISTER + SATURN_R0:			info->i = saturn.reg[R0];				break;
+		case CPUINFO_INT_REGISTER + SATURN_R1:			info->i = saturn.reg[R1];				break;
+		case CPUINFO_INT_REGISTER + SATURN_R2:			info->i = saturn.reg[R2];				break;
+		case CPUINFO_INT_REGISTER + SATURN_R3:			info->i = saturn.reg[R3];				break;
+		case CPUINFO_INT_REGISTER + SATURN_R4:			info->i = saturn.reg[R4];				break;
+#endif
+		case CPUINFO_INT_REGISTER + SATURN_P:			info->i = saturn.p;						break;
+		case CPUINFO_INT_REGISTER + SATURN_IN:			info->i = saturn.in;					break;
+		case CPUINFO_INT_REGISTER + SATURN_OUT:			info->i = saturn.out;					break;
+		case CPUINFO_INT_REGISTER + SATURN_CARRY:		info->i = saturn.carry;					break;
+		case CPUINFO_INT_REGISTER + SATURN_ST:			info->i = saturn.st;					break;
+		case CPUINFO_INT_REGISTER + SATURN_HST:			info->i = saturn.hst;					break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK0:		info->i = saturn.rstk[0];				break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK1:		info->i = saturn.rstk[1];				break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK2:		info->i = saturn.rstk[2];				break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK3:		info->i = saturn.rstk[3];				break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK4:		info->i = saturn.rstk[4];				break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK5:		info->i = saturn.rstk[5];				break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK6:		info->i = saturn.rstk[6];				break;
+		case CPUINFO_INT_REGISTER + SATURN_RSTK7:		info->i = saturn.rstk[7];				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case CPUINFO_FCT_SET_INFO:						info->setinfo = CPU_SET_INFO_NAME(saturn);			break;
-		case CPUINFO_FCT_INIT:							info->init = CPU_INIT_NAME(saturn);					break;
-		case CPUINFO_FCT_RESET:							info->reset = CPU_RESET_NAME(saturn);					break;
-		case CPUINFO_FCT_EXECUTE:						info->execute = CPU_EXECUTE_NAME(saturn);				break;
-		case CPUINFO_FCT_BURN:							info->burn = NULL;							break;
-		case CPUINFO_FCT_DISASSEMBLE:					info->disassemble = CPU_DISASSEMBLE_NAME(saturn);		break;
-		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &cpustate->icount;				break;
+		case CPUINFO_PTR_SET_INFO:						info->setinfo = saturn_set_info;			break;
+		case CPUINFO_PTR_GET_CONTEXT:					info->getcontext = saturn_get_context;		break;
+		case CPUINFO_PTR_SET_CONTEXT:					info->setcontext = saturn_set_context;		break;
+		case CPUINFO_PTR_INIT:							info->init = saturn_init;					break;
+		case CPUINFO_PTR_RESET:							info->reset = saturn_reset;					break;
+		case CPUINFO_PTR_EXECUTE:						info->execute = saturn_execute;				break;
+		case CPUINFO_PTR_BURN:							info->burn = NULL;							break;
+#ifdef ENABLE_DEBUGGER
+		case CPUINFO_PTR_DISASSEMBLE:					info->disassemble = saturn_dasm;		break;
+#endif /* ENABLE_DEBUGGER */
+		case CPUINFO_PTR_INSTRUCTION_COUNTER:			info->icount = &saturn_ICount;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Saturn");	break;
-		case DEVINFO_STR_FAMILY: 					strcpy(info->s, "Saturn");	break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0alpha");	break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);	break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Peter Trauner, all rights reserved.");	break;
+		case CPUINFO_STR_NAME:							strcpy(info->s = cpuintrf_temp_str(), "Saturn");	break;
+		case CPUINFO_STR_CORE_FAMILY: 					strcpy(info->s = cpuintrf_temp_str(), "Saturn");	break;
+		case CPUINFO_STR_CORE_VERSION:					strcpy(info->s = cpuintrf_temp_str(), "1.0alpha");	break;
+		case CPUINFO_STR_CORE_FILE:						strcpy(info->s = cpuintrf_temp_str(), __FILE__);	break;
+		case CPUINFO_STR_CORE_CREDITS:					strcpy(info->s = cpuintrf_temp_str(), "Copyright Peter Trauner, all rights reserved.");	break;
 
-		case CPUINFO_STR_REGISTER + SATURN_PC:		sprintf(info->s, "PC:   %.5x", cpustate->pc);break;
-		case CPUINFO_STR_REGISTER + SATURN_D0:		sprintf(info->s, "D0:   %.5x", cpustate->d[0]);break;
-		case CPUINFO_STR_REGISTER + SATURN_D1:		sprintf(info->s, "D1:   %.5x", cpustate->d[1]);break;
-       	        case CPUINFO_STR_REGISTER + SATURN_A:		sprintf(info->s, "A: " Reg64Format, Reg64Data(cpustate->reg[A]));break;
-       	        case CPUINFO_STR_REGISTER + SATURN_B:		sprintf(info->s, "B: " Reg64Format, Reg64Data(cpustate->reg[B]));break;
-       	        case CPUINFO_STR_REGISTER + SATURN_C:		sprintf(info->s, "C: " Reg64Format, Reg64Data(cpustate->reg[C]));break;
-       	        case CPUINFO_STR_REGISTER + SATURN_D:		sprintf(info->s, "D: " Reg64Format, Reg64Data(cpustate->reg[D]));break;
-       	        case CPUINFO_STR_REGISTER + SATURN_R0:		sprintf(info->s, "R0: " Reg64Format, Reg64Data(cpustate->reg[R0]));break;
-       	        case CPUINFO_STR_REGISTER + SATURN_R1:		sprintf(info->s, "R1: " Reg64Format, Reg64Data(cpustate->reg[R1]));break;
-       	        case CPUINFO_STR_REGISTER + SATURN_R2:		sprintf(info->s, "R2: " Reg64Format, Reg64Data(cpustate->reg[R2]));break;
-       	        case CPUINFO_STR_REGISTER + SATURN_R3:		sprintf(info->s, "R3: " Reg64Format, Reg64Data(cpustate->reg[R3]));break;
-       	        case CPUINFO_STR_REGISTER + SATURN_R4:		sprintf(info->s, "R4: " Reg64Format, Reg64Data(cpustate->reg[R4]));break;
-		case CPUINFO_STR_REGISTER + SATURN_P:		sprintf(info->s, "P:%x", cpustate->p);break;
-		case CPUINFO_STR_REGISTER + SATURN_OUT:		sprintf(info->s, "OUT:%.3x", cpustate->out);break;
-		case CPUINFO_STR_REGISTER + SATURN_CARRY:	sprintf(info->s, "Carry: %d", cpustate->carry);break;
-		case CPUINFO_STR_REGISTER + SATURN_ST:		sprintf(info->s, "ST:%.4x", cpustate->st);break;
-		case CPUINFO_STR_REGISTER + SATURN_HST:		sprintf(info->s, "HST:%x", cpustate->hst);break;
-		case CPUINFO_STR_REGISTER + SATURN_RSTK0:	sprintf(info->s, "RSTK0:%.5x", cpustate->rstk[0]);break;
-		case CPUINFO_STR_REGISTER + SATURN_RSTK1:	sprintf(info->s, "RSTK1:%.5x", cpustate->rstk[1]);break;
-		case CPUINFO_STR_REGISTER + SATURN_RSTK2:	sprintf(info->s, "RSTK2:%.5x", cpustate->rstk[2]);break;
-		case CPUINFO_STR_REGISTER + SATURN_RSTK3:	sprintf(info->s, "RSTK3:%.5x", cpustate->rstk[3]);break;
-		case CPUINFO_STR_REGISTER + SATURN_RSTK4:	sprintf(info->s, "RSTK4:%.5x", cpustate->rstk[4]);break;
-		case CPUINFO_STR_REGISTER + SATURN_RSTK5:	sprintf(info->s, "RSTK5:%.5x", cpustate->rstk[5]);break;
-		case CPUINFO_STR_REGISTER + SATURN_RSTK6:	sprintf(info->s, "RSTK6:%.5x", cpustate->rstk[6]);break;
-		case CPUINFO_STR_REGISTER + SATURN_RSTK7:	sprintf(info->s, "RSTK7:%.5x", cpustate->rstk[7]);break;
- 	        case CPUINFO_STR_REGISTER + SATURN_IRQ_STATE:	sprintf(info->s, "IRQ:%c%c%c%i", cpustate->in_irq?'S':'.', cpustate->irq_enable?'e':'.', cpustate->pending_irq?'p':'.', cpustate->irq_state); break;
- 	        case CPUINFO_STR_FLAGS:				sprintf(info->s, "%c%c", cpustate->decimal?'D':'.', cpustate->carry ? 'C':'.'); break;
- 	        case CPUINFO_STR_REGISTER + SATURN_SLEEPING:	sprintf(info->s, "sleep:%c", cpustate->sleeping?'S':'.'); break;
+		case CPUINFO_STR_REGISTER + SATURN_PC:		sprintf(info->s = cpuintrf_temp_str(), "PC:   %.5x", saturn.pc);break;
+		case CPUINFO_STR_REGISTER + SATURN_D0:		sprintf(info->s = cpuintrf_temp_str(), "D0:   %.5x", saturn.d[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_D1:		sprintf(info->s = cpuintrf_temp_str(), "D1:   %.5x", saturn.d[1]);break;
+		case CPUINFO_STR_REGISTER + SATURN_A:		sprintf(info->s = cpuintrf_temp_str(), "A: %.8x %.8x", saturn.reg[A].d[1], saturn.reg[A].d[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_B:		sprintf(info->s = cpuintrf_temp_str(), "B: %.8x %.8x", saturn.reg[B].d[1], saturn.reg[B].d[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_C:		sprintf(info->s = cpuintrf_temp_str(), "C: %.8x %.8x", saturn.reg[C].d[1], saturn.reg[C].d[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_D:		sprintf(info->s = cpuintrf_temp_str(), "D: %.8x %.8x", saturn.reg[D].d[1], saturn.reg[D].d[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_R0:		sprintf(info->s = cpuintrf_temp_str(), "R0:%.8x %.8x", saturn.reg[R0].d[1], saturn.reg[R0].d[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_R1:		sprintf(info->s = cpuintrf_temp_str(), "R1:%.8x %.8x", saturn.reg[R1].d[1], saturn.reg[R1].d[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_R2:		sprintf(info->s = cpuintrf_temp_str(), "R2:%.8x %.8x", saturn.reg[R2].d[1], saturn.reg[R2].d[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_R3:		sprintf(info->s = cpuintrf_temp_str(), "R3:%.8x %.8x", saturn.reg[R3].d[1], saturn.reg[R3].d[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_R4:		sprintf(info->s = cpuintrf_temp_str(), "R4:%.8x %.8x", saturn.reg[R4].d[1], saturn.reg[R4].d[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_P:		sprintf(info->s = cpuintrf_temp_str(), "P:%x", saturn.p);break;
+		case CPUINFO_STR_REGISTER + SATURN_IN:		sprintf(info->s = cpuintrf_temp_str(), "IN:%.4x", saturn.in);break;
+		case CPUINFO_STR_REGISTER + SATURN_OUT:		sprintf(info->s = cpuintrf_temp_str(), "OUT:%.3x", saturn.out);break;
+		case CPUINFO_STR_REGISTER + SATURN_CARRY:	sprintf(info->s = cpuintrf_temp_str(), "Carry: %d", saturn.carry);break;
+		case CPUINFO_STR_REGISTER + SATURN_ST:		sprintf(info->s = cpuintrf_temp_str(), "ST:%.4x", saturn.st);break;
+		case CPUINFO_STR_REGISTER + SATURN_HST:		sprintf(info->s = cpuintrf_temp_str(), "HST:%x", saturn.hst);break;
+		case CPUINFO_STR_REGISTER + SATURN_RSTK0:	sprintf(info->s = cpuintrf_temp_str(), "RSTK0:%.5x", saturn.rstk[0]);break;
+		case CPUINFO_STR_REGISTER + SATURN_RSTK1:	sprintf(info->s = cpuintrf_temp_str(), "RSTK1:%.5x", saturn.rstk[1]);break;
+		case CPUINFO_STR_REGISTER + SATURN_RSTK2:	sprintf(info->s = cpuintrf_temp_str(), "RSTK2:%.5x", saturn.rstk[2]);break;
+		case CPUINFO_STR_REGISTER + SATURN_RSTK3:	sprintf(info->s = cpuintrf_temp_str(), "RSTK3:%.5x", saturn.rstk[3]);break;
+		case CPUINFO_STR_REGISTER + SATURN_RSTK4:	sprintf(info->s = cpuintrf_temp_str(), "RSTK4:%.5x", saturn.rstk[4]);break;
+		case CPUINFO_STR_REGISTER + SATURN_RSTK5:	sprintf(info->s = cpuintrf_temp_str(), "RSTK5:%.5x", saturn.rstk[5]);break;
+		case CPUINFO_STR_REGISTER + SATURN_RSTK6:	sprintf(info->s = cpuintrf_temp_str(), "RSTK6:%.5x", saturn.rstk[6]);break;
+		case CPUINFO_STR_REGISTER + SATURN_RSTK7:	sprintf(info->s = cpuintrf_temp_str(), "RSTK7:%.5x", saturn.rstk[7]);break;
+		case CPUINFO_STR_REGISTER + SATURN_IRQ_STATE:	sprintf(info->s = cpuintrf_temp_str(), "IRQ:%.4x", saturn.pending_irq);break;
+		case CPUINFO_STR_FLAGS:						sprintf(info->s = cpuintrf_temp_str(), "%c%c", saturn.decimal?'D':'.', saturn.carry ? 'C':'.'); break;
 	}
 }

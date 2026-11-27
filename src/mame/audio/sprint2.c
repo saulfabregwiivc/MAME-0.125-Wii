@@ -42,6 +42,7 @@ static const discrete_555_cc_desc sprint2_motor_vco =
 	DISC_555_OUT_DC | DISC_555_OUT_SQW,
 	5,		// B+ voltage of 555
 	DEFAULT_555_VALUES,
+	5,		// B+ voltage of the Constant Current source
 	0.7	// VBE 2N3644 (Si)
 };
 
@@ -121,12 +122,12 @@ DISCRETE_SOUND_START(sprint2)
 	/* and are output thru a DAC                    */
 	/************************************************/
 
-	DISCRETE_ADJUSTMENT_TAG(NODE_20,
+	DISCRETE_ADJUSTMENT_TAG(NODE_20, 1,
 				RES_K(260),	// R21 + R23 @ max
 				RES_K(10),	// R21 + R23 @ min
 				DISC_LOGADJ, "MOTOR1")
 
-	DISCRETE_DAC_R1(NODE_21,
+	DISCRETE_DAC_R1(NODE_21, 1,
 			SPRINT2_MOTORSND1_DATA,
 			DEFAULT_TTL_V_LOGIC_1,
 			&sprint2_motor_v_dac)
@@ -139,32 +140,32 @@ DISCRETE_SOUND_START(sprint2)
 			&sprint2_motor_vco)
 
 	/* QB-D of 7492 */
-	DISCRETE_COUNTER_7492(NODE_23, 1, SPRINT2_ATTRACT_EN, NODE_22, DISC_CLK_ON_F_EDGE)
+	DISCRETE_COUNTER_7492(NODE_23, 1, SPRINT2_ATTRACT_EN, NODE_22)
 
 	/* Mask the bits and XOR for clock input */
-	DISCRETE_TRANSFORM2(NODE_24, NODE_23, 1, "01&")
-	DISCRETE_TRANSFORM2(NODE_25, NODE_23, 4, "01&")
-	DISCRETE_LOGIC_XOR(NODE_26, NODE_24, NODE_25)
+	DISCRETE_TRANSFORM2(NODE_24, 1, NODE_23, 1, "01&")
+	DISCRETE_TRANSFORM2(NODE_25, 1, NODE_23, 4, "01&")
+	DISCRETE_LOGIC_XOR(NODE_26, 1, NODE_24, NODE_25)
 
 	/* QA of 7492 */
-	DISCRETE_COUNTER(NODE_27, 1, SPRINT2_ATTRACT_EN, NODE_26, 0, 1, 1, 0, DISC_CLK_ON_F_EDGE)
+	DISCRETE_COUNTER(NODE_27, 1, SPRINT2_ATTRACT_EN, NODE_26, 1, 1, 0, DISC_CLK_ON_F_EDGE)
 
 	/* Mix QA and QB-D together */
-	DISCRETE_TRANSFORM3(NODE_28, NODE_23, 2, NODE_27, "01*2+")
+	DISCRETE_TRANSFORM3(NODE_28, 1, NODE_23, 2, NODE_27, "01*2+")
 
-	DISCRETE_DAC_R1(SPRINT2_MOTORSND1, NODE_28,
+	DISCRETE_DAC_R1(SPRINT2_MOTORSND1, 1, NODE_28,
 			DEFAULT_TTL_V_LOGIC_1,
 			&sprint2_motor_out_dac)
 
 	/************************************************/
 	/* Car2 motor sound                             */
 	/************************************************/
-	DISCRETE_ADJUSTMENT_TAG(NODE_40,
+	DISCRETE_ADJUSTMENT_TAG(NODE_40, 1,
 				RES_K(260),	// R21 + R23 @ max
 				RES_K(10),	// R21 + R23 @ min
 				DISC_LOGADJ, "MOTOR2")
 
-	DISCRETE_DAC_R1(NODE_41,
+	DISCRETE_DAC_R1(NODE_41, 1,
 			SPRINT2_MOTORSND2_DATA,
 			DEFAULT_TTL_V_LOGIC_1,
 			&sprint2_motor_v_dac)
@@ -177,20 +178,20 @@ DISCRETE_SOUND_START(sprint2)
 			&sprint2_motor_vco)
 
 	/* QB-D of 7492 */
-	DISCRETE_COUNTER_7492(NODE_43, 1, SPRINT2_ATTRACT_EN, NODE_42, DISC_CLK_ON_F_EDGE)
+	DISCRETE_COUNTER_7492(NODE_43, 1, SPRINT2_ATTRACT_EN, NODE_42)
 
 	/* Mask the bits and XOR for clock input */
-	DISCRETE_TRANSFORM2(NODE_44, NODE_43, 1, "01&")
-	DISCRETE_TRANSFORM2(NODE_45, NODE_43, 4, "01&")
-	DISCRETE_LOGIC_XOR(NODE_46, NODE_44, NODE_45)
+	DISCRETE_TRANSFORM2(NODE_44, 1, NODE_43, 1, "01&")
+	DISCRETE_TRANSFORM2(NODE_45, 1, NODE_43, 4, "01&")
+	DISCRETE_LOGIC_XOR(NODE_46, 1, NODE_44, NODE_45)
 
 	/* QA of 7492 */
-	DISCRETE_COUNTER(NODE_47, 1, SPRINT2_ATTRACT_EN, NODE_46, 0, 1, 1, 0, DISC_CLK_ON_F_EDGE)
+	DISCRETE_COUNTER(NODE_47, 1, SPRINT2_ATTRACT_EN, NODE_46, 1, 1, 0, DISC_CLK_ON_F_EDGE)
 
 	/* Mix QA and QB-D together */
-	DISCRETE_TRANSFORM3(NODE_48, NODE_43, 2, NODE_47, "01*2+")
+	DISCRETE_TRANSFORM3(NODE_48, 1, NODE_43, 2, NODE_47, "01*2+")
 
-	DISCRETE_DAC_R1(SPRINT2_MOTORSND2, NODE_48,
+	DISCRETE_DAC_R1(SPRINT2_MOTORSND2, 1, NODE_48,
 			DEFAULT_TTL_V_LOGIC_1,
 			&sprint2_motor_out_dac)
 
@@ -205,7 +206,7 @@ DISCRETE_SOUND_START(sprint2)
 
 	DISCRETE_SWITCH(NODE_60, 1, SPRINT2_NOISE, 0, SPRINT2_CRASHSND_DATA)
 
-	DISCRETE_DAC_R1(SPRINT2_CRASHSND, NODE_60, DEFAULT_TTL_V_LOGIC_1, &sprint2_crash_dac)
+	DISCRETE_DAC_R1(SPRINT2_CRASHSND, 1, NODE_60, DEFAULT_TTL_V_LOGIC_1, &sprint2_crash_dac)
 
 	/************************************************/
 	/* Screech is noise modulating a  Schmitt VCO.  */
@@ -244,12 +245,12 @@ DISCRETE_SOUND_START(sprint1)
 	/* and are output thru a DAC                    */
 	/************************************************/
 
-	DISCRETE_ADJUSTMENT_TAG(NODE_20,
+	DISCRETE_ADJUSTMENT_TAG(NODE_20, 1,
 				RES_K(260),	// R21 + R23 @ max
 				RES_K(10),	// R21 + R23 @ min
 				DISC_LOGADJ, "MOTOR")
 
-	DISCRETE_DAC_R1(NODE_21,
+	DISCRETE_DAC_R1(NODE_21, 1,
 			SPRINT2_MOTORSND1_DATA,
 			DEFAULT_TTL_V_LOGIC_1,
 			&sprint2_motor_v_dac)
@@ -262,20 +263,20 @@ DISCRETE_SOUND_START(sprint1)
 			&sprint2_motor_vco)
 
 	/* QB-D of 7492 */
-	DISCRETE_COUNTER_7492(NODE_23, 1, SPRINT2_ATTRACT_EN, NODE_22, DISC_CLK_ON_F_EDGE)
+	DISCRETE_COUNTER_7492(NODE_23, 1, SPRINT2_ATTRACT_EN, NODE_22)
 
 	/* Mask the bits and XOR for clock input */
-	DISCRETE_TRANSFORM2(NODE_24, NODE_23, 1, "01&")
-	DISCRETE_TRANSFORM2(NODE_25, NODE_23, 4, "01&")
-	DISCRETE_LOGIC_XOR(NODE_26, NODE_24, NODE_25)
+	DISCRETE_TRANSFORM2(NODE_24, 1, NODE_23, 1, "01&")
+	DISCRETE_TRANSFORM2(NODE_25, 1, NODE_23, 4, "01&")
+	DISCRETE_LOGIC_XOR(NODE_26, 1, NODE_24, NODE_25)
 
 	/* QA of 7492 */
-	DISCRETE_COUNTER(NODE_27, 1, SPRINT2_ATTRACT_EN, NODE_26, 0, 1, 1, 0, DISC_CLK_ON_F_EDGE)
+	DISCRETE_COUNTER(NODE_27, 1, SPRINT2_ATTRACT_EN, NODE_26, 1, 1, 0, DISC_CLK_ON_F_EDGE)
 
 	/* Mix QA and QB-D together */
-	DISCRETE_TRANSFORM3(NODE_28, NODE_23, 2, NODE_27, "01*2+")
+	DISCRETE_TRANSFORM3(NODE_28, 1, NODE_23, 2, NODE_27, "01*2+")
 
-	DISCRETE_DAC_R1(SPRINT2_MOTORSND1, NODE_28,
+	DISCRETE_DAC_R1(SPRINT2_MOTORSND1, 1, NODE_28,
 			DEFAULT_TTL_V_LOGIC_1,
 			&sprint2_motor_out_dac)
 
@@ -290,7 +291,7 @@ DISCRETE_SOUND_START(sprint1)
 
 	DISCRETE_SWITCH(NODE_60, 1, SPRINT2_NOISE, 0, SPRINT2_CRASHSND_DATA)
 
-	DISCRETE_DAC_R1(SPRINT2_CRASHSND, NODE_60, DEFAULT_TTL_V_LOGIC_1, &sprint2_crash_dac)
+	DISCRETE_DAC_R1(SPRINT2_CRASHSND, 1, NODE_60, DEFAULT_TTL_V_LOGIC_1, &sprint2_crash_dac)
 
 	/************************************************/
 	/* Screech is noise modulating a  Schmitt VCO.  */
@@ -328,6 +329,7 @@ static const discrete_555_cc_desc dominos_tone_vco =
 	DISC_555_OUT_DC | DISC_555_OUT_SQW,
 	5,		// B+ voltage of 555
 	DEFAULT_555_VALUES,
+	5,		// B+ voltage of the Constant Current source
 	0.7		// Q1 junction voltage
 };
 
@@ -368,7 +370,7 @@ DISCRETE_SOUND_START(dominos)
 	DISCRETE_INPUT_DATA (DOMINOS_AMP_DATA)					// IC C4
 	DISCRETE_INPUT_LOGIC(DOMINOS_ATTRACT_EN)
 
-	DISCRETE_ADJUSTMENT_TAG(DOMINOS_R23,
+	DISCRETE_ADJUSTMENT_TAG(DOMINOS_R23, 1,
 				RES_K(60),	// R21 + R23 @ max
 				RES_K(10),	// R21 + R23 @ min
 				DISC_LINADJ, "R23")
@@ -376,14 +378,14 @@ DISCRETE_SOUND_START(dominos)
 	/************************************************/
 	/* Tone Sound                                   */
 	/************************************************/
-	DISCRETE_DAC_R1(NODE_20, DOMINOS_FREQ_DATA, DEFAULT_TTL_V_LOGIC_1, &dominos_tone_vco_dac)
+	DISCRETE_DAC_R1(NODE_20, 1, DOMINOS_FREQ_DATA, DEFAULT_TTL_V_LOGIC_1, &dominos_tone_vco_dac)
 	DISCRETE_555_CC(NODE_21, 1, NODE_20, DOMINOS_R23, CAP_U(.01), 0, 0, 0, &dominos_tone_vco)
 	DISCRETE_COUNTER_7492(NODE_22, 1, DOMINOS_ATTRACT_EN,	// IC D8, QB-QD
-			NODE_21, DISC_CLK_ON_F_EDGE)					// from IC D7/8, pin 3
-	DISCRETE_TRANSFORM2(NODE_23, NODE_22, 0x01, "01&")	// IC D8, pin 11-QB
+			NODE_21)									// from IC D7/8, pin 3
+	DISCRETE_TRANSFORM2(NODE_23, 1, NODE_22, 0x01, "01&")	// IC D8, pin 11-QB
 	DISCRETE_SWITCH(NODE_24, 1, NODE_23, 0,	// Enable gate C5
 			DOMINOS_AMP_DATA)		// IC C4
-	DISCRETE_DAC_R1(DOMINOS_TONE_SND, NODE_24, DEFAULT_TTL_V_LOGIC_1, &dominos_tone_dac)
+	DISCRETE_DAC_R1(DOMINOS_TONE_SND, 1, NODE_24, DEFAULT_TTL_V_LOGIC_1, &dominos_tone_dac)
 
 	/************************************************/
 	/* Topple sound is just the 4V source           */

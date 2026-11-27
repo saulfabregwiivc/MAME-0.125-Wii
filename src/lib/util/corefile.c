@@ -4,42 +4,13 @@
 
     File access functions.
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
 #include "corefile.h"
 #include "unicode.h"
-#include <zlib.h>
 
 #include <stdarg.h>
 #include <ctype.h>
@@ -82,21 +53,10 @@ enum _text_file_type
 typedef enum _text_file_type text_file_type;
 
 
-typedef struct _zlib_data zlib_data;
-struct _zlib_data
-{
-	z_stream		stream;
-	UINT8			buffer[1024];
-	UINT64			realoffset;
-	UINT64			nextoffset;
-};
-
-
 /* typedef struct _core_file core_file -- declared in corefile.h */
 struct _core_file
 {
 	osd_file *		file;						/* OSD file handle */
-	zlib_data *		zdata;						/* compression data */
 	UINT32			openflags;					/* flags we were opened with */
 	UINT8			data_allocated;				/* was the data allocated by us? */
 	UINT8 *			data;						/* file data, if RAM-based */
@@ -119,8 +79,6 @@ struct _core_file
 
 /* misc helpers */
 static UINT32 safe_buffer_copy(const void *source, UINT32 sourceoffs, UINT32 sourcelen, void *dest, UINT32 destoffs, UINT32 destlen);
-static file_error osd_or_zlib_read(core_file *file, void *buffer, UINT64 offset, UINT32 length, UINT32 *actual);
-static file_error osd_or_zlib_write(core_file *file, const void *buffer, UINT64 offset, UINT32 length, UINT32 *actual);
 
 
 
@@ -155,7 +113,7 @@ file_error core_fopen(const char *filename, UINT32 openflags, core_file **file)
 	file_error filerr = FILERR_NOT_FOUND;
 
 	/* allocate the file itself */
-	*file = (core_file *)malloc(sizeof(**file));
+	*file = malloc(sizeof(**file));
 	if (*file == NULL)
 		return FILERR_OUT_OF_MEMORY;
 	memset(*file, 0, sizeof(**file));
@@ -175,12 +133,11 @@ file_error core_fopen(const char *filename, UINT32 openflags, core_file **file)
 
 
 /*-------------------------------------------------
-    core_fopen_ram_internal - open a RAM-based buffer
-    for file-like access, possibly copying the data,
-    and return an error code
+    core_fopen_ram - open a RAM-based buffer for
+    file-like access and return an error code
 -------------------------------------------------*/
 
-static file_error core_fopen_ram_internal(const void *data, size_t length, int copy_buffer, UINT32 openflags, core_file **file)
+file_error core_fopen_ram(const void *data, size_t length, UINT32 openflags, core_file **file)
 {
 	/* can only do this for read access */
 	if ((openflags & OPEN_FLAG_WRITE) != 0)
@@ -189,18 +146,10 @@ static file_error core_fopen_ram_internal(const void *data, size_t length, int c
 		return FILERR_INVALID_ACCESS;
 
 	/* allocate the file itself */
-	*file = (core_file *)malloc(sizeof(**file) + (copy_buffer ? length : 0));
+	*file = malloc(sizeof(**file));
 	if (*file == NULL)
 		return FILERR_OUT_OF_MEMORY;
 	memset(*file, 0, sizeof(**file));
-
-	/* copy the buffer, if we're asked to */
-	if (copy_buffer)
-	{
-		void *dest = ((UINT8 *) *file) + sizeof(**file);
-		memcpy(dest, data, length);
-		data = dest;
-	}
 
 	/* claim the buffer */
 	(*file)->data = (UINT8 *)data;
@@ -212,138 +161,17 @@ static file_error core_fopen_ram_internal(const void *data, size_t length, int c
 
 
 /*-------------------------------------------------
-    core_fopen_ram - open a RAM-based buffer for
-    file-like access and return an error code
--------------------------------------------------*/
-
-file_error core_fopen_ram(const void *data, size_t length, UINT32 openflags, core_file **file)
-{
-	return core_fopen_ram_internal(data, length, FALSE, openflags, file);
-}
-
-
-/*-------------------------------------------------
-    core_fopen_ram_copy - open a copy of a RAM-based
-    buffer for file-like access and return an error code
--------------------------------------------------*/
-
-file_error core_fopen_ram_copy(const void *data, size_t length, UINT32 openflags, core_file **file)
-{
-	return core_fopen_ram_internal(data, length, TRUE, openflags, file);
-}
-
-
-/*-------------------------------------------------
     core_fclose - closes a file
 -------------------------------------------------*/
 
 void core_fclose(core_file *file)
 {
 	/* close files and free memory */
-	if (file->zdata != NULL)
-		core_fcompress(file, FCOMPRESS_NONE);
 	if (file->file != NULL)
 		osd_close(file->file);
 	if (file->data != NULL && file->data_allocated)
 		free(file->data);
 	free(file);
-}
-
-
-/*-------------------------------------------------
-    core_fcompress - enable/disable streaming file
-    compression via zlib; level is 0 to disable
-    compression, or up to 9 for max compression
--------------------------------------------------*/
-
-file_error core_fcompress(core_file *file, int level)
-{
-	file_error result = FILERR_NONE;
-
-	/* can only do this for read-only and write-only cases */
-	if ((file->openflags & OPEN_FLAG_WRITE) != 0 && (file->openflags & OPEN_FLAG_READ) != 0)
-		return FILERR_INVALID_ACCESS;
-
-	/* if we have been compressing, flush and free the data */
-	if (file->zdata != NULL && level == FCOMPRESS_NONE)
-	{
-		int zerr = Z_OK;
-
-		/* flush any remaining data if we are writing */
-		while ((file->openflags & OPEN_FLAG_WRITE) != 0 && zerr != Z_STREAM_END)
-		{
-			UINT32 actualdata;
-			file_error filerr;
-
-			/* deflate some more */
-			zerr = deflate(&file->zdata->stream, Z_FINISH);
-			if (zerr != Z_STREAM_END && zerr != Z_OK)
-			{
-				result = FILERR_INVALID_DATA;
-				break;
-			}
-
-			/* write the data */
-			if (file->zdata->stream.avail_out != sizeof(file->zdata->buffer))
-			{
-				filerr = osd_write(file->file, file->zdata->buffer, file->zdata->realoffset, sizeof(file->zdata->buffer) - file->zdata->stream.avail_out, &actualdata);
-				if (filerr != FILERR_NONE)
-					break;
-				file->zdata->realoffset += actualdata;
-				file->zdata->stream.next_out = file->zdata->buffer;
-				file->zdata->stream.avail_out = sizeof(file->zdata->buffer);
-			}
-		}
-
-		/* end the appropriate operation */
-		if ((file->openflags & OPEN_FLAG_WRITE) != 0)
-			deflateEnd(&file->zdata->stream);
-		else
-			inflateEnd(&file->zdata->stream);
-
-		/* free memory */
-		free(file->zdata);
-		file->zdata = NULL;
-	}
-
-	/* if we are just starting to compress, allocate a new buffer */
-	if (file->zdata == NULL && level > FCOMPRESS_NONE)
-	{
-		int zerr;
-
-		/* allocate memory */
-		file->zdata = (zlib_data *)malloc(sizeof(*file->zdata));
-		if (file->zdata == NULL)
-			return FILERR_OUT_OF_MEMORY;
-		memset(file->zdata, 0, sizeof(*file->zdata));
-
-		/* initialize the stream and compressor */
-		if ((file->openflags & OPEN_FLAG_WRITE) != 0)
-		{
-			file->zdata->stream.next_out = file->zdata->buffer;
-			file->zdata->stream.avail_out = sizeof(file->zdata->buffer);
-			zerr = deflateInit(&file->zdata->stream, level);
-		}
-		else
-			zerr = inflateInit(&file->zdata->stream);
-
-		/* on error, return an error */
-		if (zerr != Z_OK)
-		{
-			free(file->zdata);
-			file->zdata = NULL;
-			return FILERR_OUT_OF_MEMORY;
-		}
-
-		/* flush buffers */
-		file->bufferbytes = 0;
-
-		/* set the initial offset */
-		file->zdata->realoffset = file->offset;
-		file->zdata->nextoffset = file->offset;
-	}
-
-	return result;
 }
 
 
@@ -359,10 +187,6 @@ file_error core_fcompress(core_file *file, int level)
 int core_fseek(core_file *file, INT64 offset, int whence)
 {
 	int err = 0;
-
-	/* error if compressing */
-	if (file->zdata != NULL)
-		return 1;
 
 	/* flush any buffered char */
 	file->back_char_head = 0;
@@ -457,7 +281,7 @@ UINT32 core_fread(core_file *file, void *buffer, UINT32 length)
 				/* read as much as makes sense into the buffer */
 				file->bufferbase = file->offset + bytes_read;
 				file->bufferbytes = 0;
-				filerr = osd_or_zlib_read(file, file->buffer, file->bufferbase, sizeof(file->buffer), &file->bufferbytes);
+				filerr = osd_read(file->file, file->buffer, file->bufferbase, sizeof(file->buffer), &file->bufferbytes);
 
 				/* do a bounded copy from the buffer to the destination */
 				bytes_read += safe_buffer_copy(file->buffer, 0, file->bufferbytes, buffer, bytes_read, length);
@@ -467,7 +291,7 @@ UINT32 core_fread(core_file *file, void *buffer, UINT32 length)
 			else
 			{
 				UINT32 new_bytes_read = 0;
-				filerr = osd_or_zlib_read(file, (UINT8 *)buffer + bytes_read, file->offset + bytes_read, length - bytes_read, &new_bytes_read);
+				filerr = osd_read(file->file, (UINT8 *)buffer + bytes_read, file->offset + bytes_read, length - bytes_read, &new_bytes_read);
 				bytes_read += new_bytes_read;
 			}
 		}
@@ -694,13 +518,13 @@ const void *core_fbuffer(core_file *file)
 		return file->data;
 
 	/* allocate some memory */
-	file->data = (UINT8 *)malloc(file->length);
+	file->data = malloc(file->length);
 	if (file->data == NULL)
 		return NULL;
 	file->data_allocated = TRUE;
 
 	/* read the file */
-	filerr = osd_or_zlib_read(file, file->data, 0, file->length, &read_length);
+	filerr = osd_read(file->file, file->data, 0, file->length, &read_length);
 	if (filerr != FILERR_NONE || read_length != file->length)
 	{
 		free(file->data);
@@ -712,50 +536,6 @@ const void *core_fbuffer(core_file *file)
 	osd_close(file->file);
 	file->file = NULL;
 	return file->data;
-}
-
-
-/*-------------------------------------------------
-    core_fload - open a file with the specified
-    filename, read it into memory, and return a
-    pointer
--------------------------------------------------*/
-
-file_error core_fload(const char *filename, void **data, UINT32 *length)
-{
-	core_file *file = NULL;
-	file_error err;
-	UINT64 size;
-
-	/* attempt to open the file */
-	err = core_fopen(filename, OPEN_FLAG_READ, &file);
-	if (err != FILERR_NONE)
-		return err;
-
-	/* get the size */
-	size = core_fsize(file);
-	if ((UINT32)size != size)
-	{
-		core_fclose(file);
-		return FILERR_OUT_OF_MEMORY;
-	}
-
-	/* allocate memory */
-	*data = malloc(size);
-	if (length != NULL)
-		*length = (UINT32)size;
-
-	/* read the data */
-	if (core_fread(file, *data, size) != size)
-	{
-		core_fclose(file);
-		free(*data);
-		return FILERR_FAILURE;
-	}
-
-	/* close the file and return data */
-	core_fclose(file);
-	return FILERR_NONE;
 }
 
 
@@ -785,7 +565,7 @@ UINT32 core_fwrite(core_file *file, const void *buffer, UINT32 length)
 	file->bufferbytes = 0;
 
 	/* do the write */
-	filerr = osd_or_zlib_write(file, buffer, file->offset, length, &bytes_written);
+	filerr = osd_write(file->file, buffer, file->offset, length, &bytes_written);
 
 	/* return the number of bytes read */
 	file->offset += bytes_written;
@@ -807,9 +587,9 @@ int core_fputs(core_file *f, const char *s)
 	/* is this the beginning of the file?  if so, write a byte order mark */
 	if (f->offset == 0 && !(f->openflags & OPEN_FLAG_NO_BOM))
 	{
-		*pconvbuf++ = (char)0xef;
-		*pconvbuf++ = (char)0xbb;
-		*pconvbuf++ = (char)0xbf;
+		*pconvbuf++ = 0xef;
+		*pconvbuf++ = 0xbb;
+		*pconvbuf++ = 0xbf;
 	}
 
 	/* convert '\n' to platform dependant line endings */
@@ -915,7 +695,7 @@ int core_filename_ends_with(const char *filename, const char *extension)
 
 	/* work backwards checking for a match */
 	while (extlen > 0)
-		if (tolower((UINT8)filename[--namelen]) != tolower((UINT8)extension[--extlen]))
+		if (tolower(filename[--namelen]) != tolower(extension[--extlen]))
 		{
 			matches = FALSE;
 			break;
@@ -944,110 +724,3 @@ static UINT32 safe_buffer_copy(const void *source, UINT32 sourceoffs, UINT32 sou
 		memcpy((UINT8 *)dest + destoffs, (const UINT8 *)source + sourceoffs, bytes_to_copy);
 	return bytes_to_copy;
 }
-
-
-/*-------------------------------------------------
-    osd_or_zlib_read - wrapper for osd_read that
-    handles zlib-compressed data
--------------------------------------------------*/
-
-static file_error osd_or_zlib_read(core_file *file, void *buffer, UINT64 offset, UINT32 length, UINT32 *actual)
-{
-	/* if no compression, just pass through */
-	if (file->zdata == NULL)
-		return osd_read(file->file, buffer, offset, length, actual);
-
-	/* if the offset doesn't match the next offset, fail */
-	if (offset != file->zdata->nextoffset)
-		return FILERR_INVALID_ACCESS;
-
-	/* set up the destination */
-	file->zdata->stream.next_out = (Bytef *)buffer;
-	file->zdata->stream.avail_out = length;
-	while (file->zdata->stream.avail_out != 0)
-	{
-		file_error filerr;
-		UINT32 actualdata;
-		int zerr = Z_OK;
-
-		/* if we didn't make progress, report an error or the end */
-		if (file->zdata->stream.avail_in != 0)
-			zerr = inflate(&file->zdata->stream, Z_SYNC_FLUSH);
-		if (zerr != Z_OK)
-		{
-			*actual = length - file->zdata->stream.avail_out;
-			file->zdata->nextoffset += *actual;
-			return (zerr == Z_STREAM_END) ? FILERR_NONE : FILERR_INVALID_DATA;
-		}
-
-		/* fetch more data if needed */
-		if (file->zdata->stream.avail_in == 0)
-		{
-			filerr = osd_read(file->file, file->zdata->buffer, file->zdata->realoffset, sizeof(file->zdata->buffer), &actualdata);
-			if (filerr != FILERR_NONE)
-				return filerr;
-			file->zdata->realoffset += actualdata;
-			file->zdata->stream.next_in = file->zdata->buffer;
-			file->zdata->stream.avail_in = sizeof(file->zdata->buffer);
-		}
-	}
-
-	/* we read everything */
-	*actual = length;
-	file->zdata->nextoffset += *actual;
-	return FILERR_NONE;
-}
-
-
-/*-------------------------------------------------
-    osd_or_zlib_write - wrapper for osd_write that
-    handles zlib-compressed data
--------------------------------------------------*/
-
-static file_error osd_or_zlib_write(core_file *file, const void *buffer, UINT64 offset, UINT32 length, UINT32 *actual)
-{
-	/* if no compression, just pass through */
-	if (file->zdata == NULL)
-		return osd_write(file->file, buffer, offset, length, actual);
-
-	/* if the offset doesn't match the next offset, fail */
-	if (offset != file->zdata->nextoffset)
-		return FILERR_INVALID_ACCESS;
-
-	/* set up the source */
-	file->zdata->stream.next_in = (Bytef *)buffer;
-	file->zdata->stream.avail_in = length;
-	while (file->zdata->stream.avail_in != 0)
-	{
-		file_error filerr;
-		UINT32 actualdata;
-		int zerr;
-
-		/* if we didn't make progress, report an error or the end */
-		zerr = deflate(&file->zdata->stream, Z_NO_FLUSH);
-		if (zerr != Z_OK)
-		{
-			*actual = length - file->zdata->stream.avail_in;
-			file->zdata->nextoffset += *actual;
-			return FILERR_INVALID_DATA;
-		}
-
-		/* write more data if we are full up */
-		if (file->zdata->stream.avail_out == 0)
-		{
-			filerr = osd_write(file->file, file->zdata->buffer, file->zdata->realoffset, sizeof(file->zdata->buffer), &actualdata);
-			if (filerr != FILERR_NONE)
-				return filerr;
-			file->zdata->realoffset += actualdata;
-			file->zdata->stream.next_out = file->zdata->buffer;
-			file->zdata->stream.avail_out = sizeof(file->zdata->buffer);
-		}
-	}
-
-	/* we read everything */
-	*actual = length;
-	file->zdata->nextoffset += *actual;
-	return FILERR_NONE;
-}
-
-

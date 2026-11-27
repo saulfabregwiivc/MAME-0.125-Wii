@@ -5,6 +5,7 @@
 **************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/tms34010/tms34010.h"
 #include "cpu/adsp2100/adsp2100.h"
 #include "audio/williams.h"
@@ -59,12 +60,12 @@ static TIMER_CALLBACK( scanline_timer_cb )
 
 	if (scanline != -1)
 	{
-		cputag_set_input_line(machine, "maincpu", 0, ASSERT_LINE);
+		cpunum_set_input_line(machine, 0, 0, ASSERT_LINE);
 		timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, scanline + 1, 0), scanline);
-		timer_set(machine, ATTOTIME_IN_HZ(25000000), NULL, -1, scanline_timer_cb);
+		timer_set(ATTOTIME_IN_HZ(25000000), NULL, -1, scanline_timer_cb);
 	}
 	else
-		cputag_set_input_line(machine, "maincpu", 0, CLEAR_LINE);
+		cpunum_set_input_line(machine, 0, 0, CLEAR_LINE);
 }
 
 
@@ -76,15 +77,15 @@ static void midvunit_exit(running_machine *machine)
 
 VIDEO_START( midvunit )
 {
-	scanline_timer = timer_alloc(machine, scanline_timer_cb, NULL);
-	poly = poly_alloc(machine, 4000, sizeof(poly_extra_data), POLYFLAG_ALLOW_QUADS);
+	scanline_timer = timer_alloc(scanline_timer_cb, NULL);
+	poly = poly_alloc(4000, sizeof(poly_extra_data), POLYFLAG_ALLOW_QUADS);
 	add_exit_callback(machine, midvunit_exit);
 
-	state_save_register_global_array(machine, video_regs);
-	state_save_register_global_array(machine, dma_data);
-	state_save_register_global(machine, dma_data_index);
-	state_save_register_global(machine, page_control);
-	state_save_register_global(machine, video_changed);
+	state_save_register_global_array(video_regs);
+	state_save_register_global_array(dma_data);
+	state_save_register_global(dma_data_index);
+	state_save_register_global(page_control);
+	state_save_register_global(video_changed);
 }
 
 
@@ -97,7 +98,7 @@ VIDEO_START( midvunit )
 
 static void render_flat(void *destbase, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	const poly_extra_data *extra = extradata;
 	UINT16 pixdata = extra->pixdata;
 	int xstep = extra->dither + 1;
 	UINT16 *dest = (UINT16 *)destbase + scanline * 512;
@@ -129,7 +130,7 @@ static void render_flat(void *destbase, INT32 scanline, const poly_extent *exten
 
 static void render_tex(void *destbase, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	const poly_extra_data *extra = extradata;
 	UINT16 pixdata = extra->pixdata & 0xff00;
 	const UINT8 *texbase = extra->texbase;
 	int xstep = extra->dither + 1;
@@ -167,7 +168,7 @@ static void render_tex(void *destbase, INT32 scanline, const poly_extent *extent
 
 static void render_textrans(void *destbase, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	const poly_extra_data *extra = extradata;
 	UINT16 pixdata = extra->pixdata & 0xff00;
 	const UINT8 *texbase = extra->texbase;
 	int xstep = extra->dither + 1;
@@ -207,7 +208,7 @@ static void render_textrans(void *destbase, INT32 scanline, const poly_extent *e
 
 static void render_textransmask(void *destbase, INT32 scanline, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	const poly_extra_data *extra = extradata;
 	UINT16 pixdata = extra->pixdata;
 	const UINT8 *texbase = extra->texbase;
 	int xstep = extra->dither + 1;
@@ -302,7 +303,7 @@ static void make_vertices_inclusive(poly_vertex *vert)
 
 static void process_dma_queue(running_machine *machine)
 {
-	poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(poly);
+	poly_extra_data *extra = poly_get_extra_data(poly);
 	UINT16 *dest = &midvunit_videoram[(page_control & 4) ? 0x40000 : 0x00000];
 	int textured = ((dma_data[0] & 0x300) == 0x100);
 	poly_draw_scanline_func callback;
@@ -378,8 +379,8 @@ static void process_dma_queue(running_machine *machine)
 
 WRITE32_HANDLER( midvunit_dma_queue_w )
 {
-	if (LOG_DMA && input_code_pressed(space->machine, KEYCODE_L))
-		logerror("%06X:queue(%X) = %08X\n", cpu_get_pc(space->cpu), dma_data_index, data);
+	if (LOG_DMA && input_code_pressed(KEYCODE_L))
+		logerror("%06X:queue(%X) = %08X\n", activecpu_get_pc(), dma_data_index, data);
 	if (dma_data_index < 16)
 		dma_data[dma_data_index++] = data;
 }
@@ -396,9 +397,9 @@ READ32_HANDLER( midvunit_dma_trigger_r )
 {
 	if (offset)
 	{
-		if (LOG_DMA && input_code_pressed(space->machine, KEYCODE_L))
-			logerror("%06X:trigger\n", cpu_get_pc(space->cpu));
-		process_dma_queue(space->machine);
+		if (LOG_DMA && input_code_pressed(KEYCODE_L))
+			logerror("%06X:trigger\n", activecpu_get_pc());
+		process_dma_queue(Machine);
 		dma_data_index = 0;
 	}
 	return 0;
@@ -418,9 +419,9 @@ WRITE32_HANDLER( midvunit_page_control_w )
 	if ((page_control ^ data) & 1)
 	{
 		video_changed = TRUE;
-		if (LOG_DMA && input_code_pressed(space->machine, KEYCODE_L))
+		if (LOG_DMA && input_code_pressed(KEYCODE_L))
 			logerror("##########################################################\n");
-		video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen) - 1);
+		video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen) - 1);
 	}
 	page_control = data;
 }
@@ -448,7 +449,7 @@ WRITE32_HANDLER( midvunit_video_control_w )
 
 	/* update the scanline timer */
 	if (offset == 0)
-		timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(space->machine->primary_screen, (data & 0x1ff) + 1, 0), data & 0x1ff);
+		timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, (data & 0x1ff) + 1, 0), data & 0x1ff);
 
 	/* if something changed, update our parameters */
 	if (old != video_regs[offset] && video_regs[6] != 0 && video_regs[11] != 0)
@@ -460,14 +461,14 @@ WRITE32_HANDLER( midvunit_video_control_w )
 		visarea.max_x = (video_regs[6] + video_regs[2] - video_regs[5]) % video_regs[6];
 		visarea.min_y = 0;
 		visarea.max_y = (video_regs[11] + video_regs[7] - video_regs[10]) % video_regs[11];
-		video_screen_configure(space->machine->primary_screen, video_regs[6], video_regs[11], &visarea, HZ_TO_ATTOSECONDS(MIDVUNIT_VIDEO_CLOCK / 2) * video_regs[6] * video_regs[11]);
+		video_screen_configure(machine->primary_screen, video_regs[6], video_regs[11], &visarea, HZ_TO_ATTOSECONDS(MIDVUNIT_VIDEO_CLOCK / 2) * video_regs[6] * video_regs[11]);
 	}
 }
 
 
 READ32_HANDLER( midvunit_scanline_r )
 {
-	return video_screen_get_vpos(space->machine->primary_screen);
+	return video_screen_get_vpos(machine->primary_screen);
 }
 
 
@@ -511,7 +512,7 @@ WRITE32_HANDLER( midvunit_paletteram_w )
 
 	COMBINE_DATA(&paletteram32[offset]);
 	newword = paletteram32[offset];
-	palette_set_color_rgb(space->machine, offset, pal5bit(newword >> 10), pal5bit(newword >> 5), pal5bit(newword >> 0));
+	palette_set_color_rgb(machine, offset, pal5bit(newword >> 10), pal5bit(newword >> 5), pal5bit(newword >> 0));
 }
 
 

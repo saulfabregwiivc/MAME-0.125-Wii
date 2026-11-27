@@ -64,10 +64,9 @@ VIDEO_UPDATE( rollrace )
 	int sx, sy;
 	int scroll;
 	int col;
-	const UINT8 *mem = memory_region(screen->machine, "user1");
 
 	/* fill in background colour*/
-	bitmap_fill(bitmap,cliprect,ra_bkgpen);
+	fillbitmap(bitmap,ra_bkgpen,cliprect);
 
 	/* draw road */
 	for (offs = videoram_size - 1;offs >= 0;offs--)
@@ -87,13 +86,14 @@ VIDEO_UPDATE( rollrace )
 			if(ra_flipy)
 				sy = 31-sy ;
 
-			drawgfx_transpen(bitmap,
-				cliprect,screen->machine->gfx[RA_BGCHAR_BASE],
-				mem[offs + ( ra_bkgpage * 1024 )]
-				+ ((( mem[offs + 0x4000 + ( ra_bkgpage * 1024 )] & 0xc0 ) >> 6 ) * 256 ) ,
+			drawgfx(bitmap,
+				screen->machine->gfx[RA_BGCHAR_BASE],
+				memory_region(REGION_USER1)[offs + ( ra_bkgpage * 1024 )] \
+				+ ((( memory_region(REGION_USER1)[offs + 0x4000 + ( ra_bkgpage * 1024 )] & 0xc0 ) >> 6 ) * 256 ) ,
 				ra_bkgcol,
 				ra_flipx,(ra_bkgflip^ra_flipy),
-				sx*8,sy*8,0);
+				sx*8,sy*8,
+				cliprect,TRANSPARENCY_PEN,0);
 
 
 		}
@@ -126,11 +126,12 @@ VIDEO_UPDATE( rollrace )
 		if(bank)
 			bank += ra_spritebank;
 
-		drawgfx_transpen(bitmap, cliprect,screen->machine->gfx[ RA_SP_BASE + bank ],
+		drawgfx(bitmap, screen->machine->gfx[ RA_SP_BASE + bank ],
 			spriteram[offs+1] & 0x3f ,
 			spriteram[offs+2] & 0x1f,
 			ra_flipx,!(s_flipy^ra_flipy),
-			sx,sy,0);
+			sx,sy,
+			cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 
@@ -154,11 +155,12 @@ VIDEO_UPDATE( rollrace )
 
 		if (ra_flipx) sx = 31 - sx;
 
-		drawgfx_transpen(bitmap,cliprect,screen->machine->gfx[RA_FGCHAR_BASE + ra_chrbank]  ,
+		drawgfx(bitmap,screen->machine->gfx[RA_FGCHAR_BASE + ra_chrbank]  ,
 			videoram[ offs ]  ,
 			col,
 			ra_flipx,ra_flipy,
-			8*sx,scroll,0);
+			8*sx,scroll,
+			cliprect,TRANSPARENCY_PEN,0);
 
 	}
 

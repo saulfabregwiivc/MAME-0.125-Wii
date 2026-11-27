@@ -8,7 +8,6 @@
 
 #include "driver.h"
 #include "video/resnet.h"
-#include "includes/taitosj.h"
 
 
 #define GLOBAL_FLIP_X		 	(*taitosj_video_mode & 0x01)
@@ -36,6 +35,8 @@ static bitmap_t *taitosj_layer_bitmap[3];
 static bitmap_t *sprite_sprite_collbitmap1,*sprite_sprite_collbitmap2;
 static bitmap_t *sprite_layer_collbitmap1;
 static bitmap_t *sprite_layer_collbitmap2[3];
+static UINT8 dirtycharacter1[256],dirtycharacter2[256];
+static UINT8 dirtysprite1[64],dirtysprite2[64];
 
 static const int layer_enable_mask[3] = { 0x10, 0x20, 0x40 };
 
@@ -152,16 +153,24 @@ static void set_pens(running_machine *machine)
 	}
 }
 
+
+static STATE_POSTLOAD( taitosj_postload )
+{
+	memset(dirtycharacter1, 1, sizeof(dirtycharacter1));
+	memset(dirtycharacter2, 1, sizeof(dirtycharacter2));
+	memset(dirtysprite1, 1, sizeof(dirtysprite1));
+	memset(dirtysprite2, 1, sizeof(dirtysprite2));
+}
+
 /***************************************************************************
 
   Start the video hardware emulation.
 
 ***************************************************************************/
 
-static void compute_draw_order(running_machine *machine)
+static void compute_draw_order(void)
 {
 	int i;
-	UINT8 *color_prom = memory_region(machine, "proms");
 
 	/* do a simple conversion of the PROM into layer priority order. Note that */
 	/* this is a simplification, which assumes the PROM encodes a sensible priority */
@@ -173,6 +182,8 @@ static void compute_draw_order(running_machine *machine)
 						/* priority one in the first loop */
 		for (j = 3; j >= 0; j--)
 		{
+			UINT8 *color_prom = memory_region(REGION_PROMS);
+
 			int data = color_prom[0x10 * (i & 0x0f) + mask] & 0x0f;
 
 			if (i & 0x10)
@@ -192,7 +203,7 @@ VIDEO_START( taitosj )
 {
 	int i;
 
-	sprite_layer_collbitmap1 = auto_bitmap_alloc(machine,16,16,video_screen_get_format(machine->primary_screen));
+	sprite_layer_collbitmap1 = auto_bitmap_alloc(16,16,video_screen_get_format(machine->primary_screen));
 
 	for (i = 0; i < 3; i++)
 	{
@@ -200,15 +211,17 @@ VIDEO_START( taitosj )
 		sprite_layer_collbitmap2[i] = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	}
 
-	sprite_sprite_collbitmap1 = auto_bitmap_alloc(machine,32,32,video_screen_get_format(machine->primary_screen));
-	sprite_sprite_collbitmap2 = auto_bitmap_alloc(machine,32,32,video_screen_get_format(machine->primary_screen));
+	sprite_sprite_collbitmap1 = auto_bitmap_alloc(32,32,video_screen_get_format(machine->primary_screen));
+	sprite_sprite_collbitmap2 = auto_bitmap_alloc(32,32,video_screen_get_format(machine->primary_screen));
 
-	gfx_element_set_source(machine->gfx[0], taitosj_characterram);
-	gfx_element_set_source(machine->gfx[1], taitosj_characterram);
-	gfx_element_set_source(machine->gfx[2], taitosj_characterram + 0x1800);
-	gfx_element_set_source(machine->gfx[3], taitosj_characterram + 0x1800);
+	memset(dirtycharacter1, 1, sizeof(dirtycharacter1));
+	memset(dirtycharacter2, 1, sizeof(dirtycharacter2));
+	memset(dirtysprite1, 1, sizeof(dirtysprite1));
+	memset(dirtysprite2, 1, sizeof(dirtysprite2));
 
-	compute_draw_order(machine);
+	compute_draw_order();
+
+	state_save_register_postload(machine, taitosj_postload, NULL);
 }
 
 
@@ -220,7 +233,7 @@ READ8_HANDLER( taitosj_gfxrom_r )
 	offs_t offs = taitosj_gfxpointer[0] | (taitosj_gfxpointer[1] << 8);
 
 	if (offs < 0x8000)
-		ret = memory_region(space->machine, "gfx1")[offs];
+		ret = memory_region(REGION_GFX1)[offs];
 	else
 		ret = 0;
 
@@ -240,13 +253,13 @@ WRITE8_HANDLER( taitosj_characterram_w )
 	{
 		if (offset < 0x1800)
 		{
-			gfx_element_mark_dirty(space->machine->gfx[0], (offset / 8) & 0xff);
-			gfx_element_mark_dirty(space->machine->gfx[1], (offset / 32) & 0x3f);
+			dirtycharacter1[(offset / 8) & 0xff] = 1;
+			dirtysprite1[(offset / 32) & 0x3f] = 1;
 		}
 		else
 		{
-			gfx_element_mark_dirty(space->machine->gfx[2], (offset / 8) & 0xff);
-			gfx_element_mark_dirty(space->machine->gfx[3], (offset / 32) & 0x3f);
+			dirtycharacter2[(offset / 8) & 0xff] = 1;
+			dirtysprite2[(offset / 32) & 0x3f] = 1;
 		}
 
 		taitosj_characterram[offset] = data;
@@ -255,7 +268,7 @@ WRITE8_HANDLER( taitosj_characterram_w )
 
 WRITE8_HANDLER( junglhbr_characterram_w )
 {
-	taitosj_characterram_w(space, offset, data ^ 0xfc);
+	taitosj_characterram_w(machine, offset, data ^ 0xfc);
 }
 
 
@@ -324,21 +337,23 @@ static int check_sprite_sprite_bitpattern(running_machine *machine,
 	}
 
 	/* draw the sprites into seperate bitmaps and check overlapping region */
-	bitmap_fill(sprite_layer_collbitmap1, NULL, TRANSPARENT_PEN);
-	drawgfx_transpen(sprite_sprite_collbitmap1, 0, get_sprite_gfx_element(machine, which1),
+	fillbitmap(sprite_layer_collbitmap1, TRANSPARENT_PEN, NULL);
+	drawgfx(sprite_sprite_collbitmap1, get_sprite_gfx_element(machine, which1),
 			taitosj_spriteram[SPRITE_RAM_PAGE_OFFSET + offs1 + 3] & 0x3f,
 			0,
 			taitosj_spriteram[SPRITE_RAM_PAGE_OFFSET + offs1 + 2] & 0x01,
 			taitosj_spriteram[SPRITE_RAM_PAGE_OFFSET + offs1 + 2] & 0x02,
-			sx1, sy1, 0);
+			sx1, sy1,
+			0, TRANSPARENCY_PEN, 0);
 
-	bitmap_fill(sprite_sprite_collbitmap2, NULL, TRANSPARENT_PEN);
-	drawgfx_transpen(sprite_sprite_collbitmap2, 0, get_sprite_gfx_element(machine, which2),
+	fillbitmap(sprite_sprite_collbitmap2, TRANSPARENT_PEN, NULL);
+	drawgfx(sprite_sprite_collbitmap2, get_sprite_gfx_element(machine, which2),
 			taitosj_spriteram[SPRITE_RAM_PAGE_OFFSET + offs2 + 3] & 0x3f,
 			0,
 			taitosj_spriteram[SPRITE_RAM_PAGE_OFFSET + offs2 + 2] & 0x01,
 			taitosj_spriteram[SPRITE_RAM_PAGE_OFFSET + offs2 + 2] & 0x02,
-			sx2, sy2, 0);
+			sx2, sy2,
+			0, TRANSPARENCY_PEN, 0);
 
 	for (y = miny; y < maxy; y++)
 		for (x = minx; x < maxx; x++)
@@ -478,12 +493,13 @@ static int check_sprite_layer_bitpattern(running_machine *machine, int which, re
 	int flip_y = (taitosj_spriteram[SPRITE_RAM_PAGE_OFFSET + offs + 2] & 0x02) ^ GLOBAL_FLIP_Y;
 
 	/* draw sprite into a bitmap and check if layers collide */
-	bitmap_fill(sprite_layer_collbitmap1, NULL, TRANSPARENT_PEN);
-	drawgfx_transpen(sprite_layer_collbitmap1, 0,get_sprite_gfx_element(machine, which),
+	fillbitmap(sprite_layer_collbitmap1, TRANSPARENT_PEN, NULL);
+	drawgfx(sprite_layer_collbitmap1, get_sprite_gfx_element(machine, which),
 			taitosj_spriteram[SPRITE_RAM_PAGE_OFFSET + offs + 3] & 0x3f,
 			0,
 			flip_x, flip_y,
-			0,0,0);
+			0,0,
+			0,TRANSPARENCY_PEN,0);
 
 	for (y = miny; y < maxy; y++)
 		for (x = minx; x < maxx; x++)
@@ -521,13 +537,51 @@ static void check_sprite_layer_collision(running_machine *machine, int *sprites_
 }
 
 
+static void decode_modified(running_machine *machine)
+{
+	offs_t offs;
+
+	/* decode modified characters */
+	for (offs = 0;offs < 256;offs++)
+	{
+		if (dirtycharacter1[offs] == 1)
+		{
+			decodechar(machine->gfx[0], offs, taitosj_characterram);
+			dirtycharacter1[offs] = 0;
+		}
+
+		if (dirtycharacter2[offs] == 1)
+		{
+			decodechar(machine->gfx[2], offs, taitosj_characterram + 0x1800);
+			dirtycharacter2[offs] = 0;
+		}
+	}
+
+	/* decode modified sprites */
+	for (offs = 0;offs < 64;offs++)
+	{
+		if (dirtysprite1[offs] == 1)
+		{
+			decodechar(machine->gfx[1], offs, taitosj_characterram);
+			dirtysprite1[offs] = 0;
+		}
+
+		if (dirtysprite2[offs] == 1)
+		{
+			decodechar(machine->gfx[3], offs, taitosj_characterram + 0x1800);
+			dirtysprite2[offs] = 0;
+		}
+	}
+}
+
+
 static void draw_layers(running_machine *machine)
 {
 	offs_t offs;
 
-	bitmap_fill(taitosj_layer_bitmap[0], NULL, TRANSPARENT_PEN);
-	bitmap_fill(taitosj_layer_bitmap[1], NULL, TRANSPARENT_PEN);
-	bitmap_fill(taitosj_layer_bitmap[2], NULL, TRANSPARENT_PEN);
+	fillbitmap(taitosj_layer_bitmap[0], TRANSPARENT_PEN, NULL);
+	fillbitmap(taitosj_layer_bitmap[1], TRANSPARENT_PEN, NULL);
+	fillbitmap(taitosj_layer_bitmap[2], TRANSPARENT_PEN, NULL);
 
 	for (offs = 0; offs < 0x0400; offs++)
 	{
@@ -537,23 +591,26 @@ static void draw_layers(running_machine *machine)
 		if (GLOBAL_FLIP_X) sx = 31 - sx;
 		if (GLOBAL_FLIP_Y) sy = 31 - sy;
 
-		drawgfx_transpen(taitosj_layer_bitmap[0],0,machine->gfx[taitosj_colorbank[0] & 0x08 ? 2 : 0],
+		drawgfx(taitosj_layer_bitmap[0],machine->gfx[taitosj_colorbank[0] & 0x08 ? 2 : 0],
 				taitosj_videoram_1[offs],
 				taitosj_colorbank[0] & 0x07,
 				GLOBAL_FLIP_X,GLOBAL_FLIP_Y,
-				8*sx,8*sy,0);
+				8*sx,8*sy,
+				0,TRANSPARENCY_PEN,0);
 
-		drawgfx_transpen(taitosj_layer_bitmap[1],0,machine->gfx[taitosj_colorbank[0] & 0x80 ? 2 : 0],
+		drawgfx(taitosj_layer_bitmap[1],machine->gfx[taitosj_colorbank[0] & 0x80 ? 2 : 0],
 				taitosj_videoram_2[offs],
 				(taitosj_colorbank[0] >> 4) & 0x07,
 				GLOBAL_FLIP_X,GLOBAL_FLIP_Y,
-				8*sx,8*sy,0);
+				8*sx,8*sy,
+				0,TRANSPARENCY_PEN,0);
 
-		drawgfx_transpen(taitosj_layer_bitmap[2],0,machine->gfx[taitosj_colorbank[1] & 0x08 ? 2 : 0],
+		drawgfx(taitosj_layer_bitmap[2],machine->gfx[taitosj_colorbank[1] & 0x08 ? 2 : 0],
 				taitosj_videoram_3[offs],
 				taitosj_colorbank[1] & 0x07,
 				GLOBAL_FLIP_X,GLOBAL_FLIP_Y,
-				8*sx,8*sy,0);
+				8*sx,8*sy,
+				0,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -610,12 +667,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap)
 					flip_y = !flip_y;
 				}
 
-				drawgfx_transpen(bitmap, GLOBAL_FLIP_X ? &spritevisibleareaflip : &spritevisiblearea,get_sprite_gfx_element(machine, which), code, color,
-						flip_x, flip_y, sx, sy,0);
+				drawgfx(bitmap, get_sprite_gfx_element(machine, which), code, color,
+						flip_x, flip_y, sx, sy,
+						GLOBAL_FLIP_X ? &spritevisibleareaflip : &spritevisiblearea,TRANSPARENCY_PEN,0);
 
 				/* draw with wrap around. The horizontal games (eg. sfposeid) need this */
-				drawgfx_transpen(bitmap, GLOBAL_FLIP_X ? &spritevisibleareaflip : &spritevisiblearea,get_sprite_gfx_element(machine, which), code, color,
-						flip_x, flip_y, sx - 0x100, sy,0);
+				drawgfx(bitmap, get_sprite_gfx_element(machine, which), code, color,
+						flip_x, flip_y, sx - 0x100, sy,
+						GLOBAL_FLIP_X ? &spritevisibleareaflip : &spritevisiblearea,TRANSPARENCY_PEN,0);
 			}
 		}
 	}
@@ -714,7 +773,7 @@ static void copy_layers(running_machine *machine, bitmap_t *bitmap, const rectan
 	int i = 0;
 
 	/* fill the screen with the background color */
-	bitmap_fill(bitmap, cliprect, 8 * (taitosj_colorbank[1] & 0x07));
+	fillbitmap(bitmap, 8 * (taitosj_colorbank[1] & 0x07), cliprect);
 
 	for (i = 0; i < 4; i++)
 	{
@@ -742,6 +801,8 @@ static int video_update_common(running_machine *machine, bitmap_t *bitmap,
 	rectangle sprite_areas[0x20]; 	/* areas on bitmap (sprite locations) */
 
 	set_pens(machine);
+
+	decode_modified(machine);
 
 	draw_layers(machine);
 

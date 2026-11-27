@@ -108,7 +108,7 @@ static TILEMAP_MAPPER( scan_mode3 )
 
 static TILE_GET_INFO( get_tile_info_BG_1 )
 {
-	UINT8 *map = memory_region(machine, "user1") + ((*madalien_video_flags & 0x08) << 6);
+	UINT8 *map = memory_region(REGION_USER1) + ((*madalien_video_flags & 0x08) << 6);
 
 	SET_TILE_INFO(1, map[tile_index], BIT(*madalien_video_flags, 2) ? 2 : 0, 0);
 }
@@ -116,7 +116,7 @@ static TILE_GET_INFO( get_tile_info_BG_1 )
 
 static TILE_GET_INFO( get_tile_info_BG_2 )
 {
-	UINT8 *map = memory_region(machine, "user1") + ((*madalien_video_flags & 0x08) << 6) + 0x80;
+	UINT8 *map = memory_region(REGION_USER1) + ((*madalien_video_flags & 0x08) << 6) + 0x80;
 
 	SET_TILE_INFO(1, map[tile_index], BIT(*madalien_video_flags, 2) ? 2 : 0, 0);
 }
@@ -125,12 +125,6 @@ static TILE_GET_INFO( get_tile_info_BG_2 )
 static TILE_GET_INFO( get_tile_info_FG )
 {
 	SET_TILE_INFO(0, madalien_videoram[tile_index], 0, 0);
-}
-
-WRITE8_HANDLER( madalien_videoram_w )
-{
-	madalien_videoram[offset] = data;
-	tilemap_mark_tile_dirty(tilemap_fg, offset);
 }
 
 
@@ -148,28 +142,26 @@ static VIDEO_START( madalien )
 		16, 16, 32, 32
 	};
 
-	tilemap_fg = tilemap_create(machine, get_tile_info_FG, tilemap_scan_cols_flip_x, 8, 8, 32, 32);
+	tilemap_fg = tilemap_create(get_tile_info_FG, tilemap_scan_cols_flip_x, 8, 8, 32, 32);
 	tilemap_set_transparent_pen(tilemap_fg, 0);
 	tilemap_set_scrolldx(tilemap_fg, 0, 0x50);
 	tilemap_set_scrolldy(tilemap_fg, 0, 0x20);
 
 	for (i = 0; i < 4; i++)
 	{
-		tilemap_edge1[i] = tilemap_create(machine, get_tile_info_BG_1, scan_functions[i], 16, 16, tilemap_cols[i], 8);
+		tilemap_edge1[i] = tilemap_create(get_tile_info_BG_1, scan_functions[i], 16, 16, tilemap_cols[i], 8);
 		tilemap_set_scrolldx(tilemap_edge1[i], 0, 0x50);
 		tilemap_set_scrolldy(tilemap_edge1[i], 0, 0x20);
 
-		tilemap_edge2[i] = tilemap_create(machine, get_tile_info_BG_2, scan_functions[i], 16, 16, tilemap_cols[i], 8);
+		tilemap_edge2[i] = tilemap_create(get_tile_info_BG_2, scan_functions[i], 16, 16, tilemap_cols[i], 8);
 		tilemap_set_scrolldx(tilemap_edge2[i], 0, 0x50);
 		tilemap_set_scrolldy(tilemap_edge2[i], 0, video_screen_get_height(machine->primary_screen) - 256);
 	}
 
-	headlight_bitmap = auto_bitmap_alloc(machine, 128, 128, BITMAP_FORMAT_INDEXED16);
+	headlight_bitmap = auto_bitmap_alloc(128, 128, BITMAP_FORMAT_INDEXED16);
 
-	gfx_element_set_source(machine->gfx[0], madalien_charram);
-
-	drawgfx_opaque(headlight_bitmap, NULL, machine->gfx[2], 0, 0, 0, 0, 0x00, 0x00);
-	drawgfx_opaque(headlight_bitmap, NULL, machine->gfx[2], 0, 0, 0, 1, 0x00, 0x40);
+	drawgfx(headlight_bitmap, machine->gfx[2], 0, 0, 0, 0, 0x00, 0x00, NULL, TRANSPARENCY_NONE, 0);
+	drawgfx(headlight_bitmap, machine->gfx[2], 0, 0, 0, 1, 0x00, 0x40, NULL, TRANSPARENCY_NONE, 0);
 }
 
 
@@ -248,21 +240,20 @@ static void draw_headlight(bitmap_t *bitmap, const rectangle *cliprect, int flip
 
 static void draw_foreground(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int flip)
 {
+	int i;
+
+	for (i = 0; i < 256; i++)
+		decodechar(machine->gfx[0], i, madalien_charram);
+
+	tilemap_mark_all_tiles_dirty(tilemap_fg);
 	tilemap_set_flip(tilemap_fg, flip ? TILEMAP_FLIPX | TILEMAP_FLIPY : 0);
 	tilemap_draw(bitmap, cliprect, tilemap_fg, 0, 0);
 }
 
 
-WRITE8_HANDLER( madalien_charram_w )
-{
-	madalien_charram[offset] = data;
-	gfx_element_mark_dirty(space->machine->gfx[0], (offset/8) & 0xff);
-}
-
-
 static VIDEO_UPDATE( madalien )
 {
-	int flip = BIT(input_port_read(screen->machine, "DSW"), 6) && BIT(*madalien_video_control, 0);
+	int flip = BIT(input_port_read(screen->machine, "DIP"), 6) && BIT(*madalien_video_control, 0);
 
 	// bits #0 and #1 define scrolling mode
 	//
@@ -273,7 +264,7 @@ static VIDEO_UPDATE( madalien )
 	// mode 3 - transition from A to B
 	int scroll_mode = *madalien_scroll & 3;
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 	draw_edges(bitmap, cliprect, flip, scroll_mode);
 	draw_foreground(screen->machine, bitmap, cliprect, flip);
 
@@ -379,29 +370,28 @@ static const gfx_layout tilelayout =
 
 
 static GFXDECODE_START( madalien )
-	GFXDECODE_ENTRY( NULL,   0, charlayout,     0x20, 2 ) /* foreground characters, stored in RAM */
-	GFXDECODE_ENTRY( "gfx1", 0, tilelayout,        0, 4 )
-	GFXDECODE_ENTRY( "gfx2", 0, headlightlayout,   0, 1 )
+	GFXDECODE_ENTRY( 0,           0, charlayout,     0x20, 2 ) /* foreground characters, stored in RAM */
+	GFXDECODE_ENTRY( REGION_GFX1, 0, tilelayout,        0, 4 )
+	GFXDECODE_ENTRY( REGION_GFX2, 0, headlightlayout,   0, 1 )
 GFXDECODE_END
 
 
 static const mc6845_interface mc6845_intf =
 {
-	"screen",	/* screen we are acting on */
-	8,			/* number of pixels per video memory address */
-	NULL,		/* before pixel update callback */
-	NULL,		/* row update callback */
-	NULL,		/* after pixel update callback */
-	DEVCB_NULL,	/* callback for display state changes */
-	DEVCB_NULL,	/* callback for cursor state changes */
-	DEVCB_NULL,	/* HSYNC callback */
-	DEVCB_NULL,	/* VSYNC callback */
-	NULL		/* update address callback */
+	"main",				/* screen we are acting on */
+	PIXEL_CLOCK / 8,  /* the clock of the chip  */
+	8,                /* number of pixels per video memory address */
+	NULL,             /* before pixel update callback */
+	NULL,             /* row update callback */
+	NULL,             /* after pixel update callback */
+	NULL,             /* callback for display state changes */
+	NULL,			  /* HSYNC callback */
+	NULL			  /* VSYNC callback */
 };
 
 
 MACHINE_DRIVER_START( madalien_video )
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_RAW_PARAMS(PIXEL_CLOCK, 336, 0, 256, 288, 0, 256)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 
@@ -411,5 +401,6 @@ MACHINE_DRIVER_START( madalien_video )
 	MDRV_VIDEO_START(madalien)
 	MDRV_VIDEO_UPDATE(madalien)
 
-	MDRV_MC6845_ADD("crtc", MC6845, PIXEL_CLOCK / 8, mc6845_intf)
+	MDRV_DEVICE_ADD("crtc", MC6845)
+	MDRV_DEVICE_CONFIG(mc6845_intf)
 MACHINE_DRIVER_END

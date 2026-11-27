@@ -176,8 +176,9 @@ TODO:
       - MPU4 Master clock value taken from schematic, but 68k value is not.
       - Deal 'Em lockouts vary on certain cabinets (normally connected to AUX2, but not there?)
       - Deal 'Em has bad tiles (apostrophe, logo, bottom corner), black should actually be transparent
-        to give black on green.
+      - to give black on green.
 ***********************************************************************************************************/
+
 /* MPU4 Video */
 #include "cpu/m68000/m68000.h"
 #include "machine/6850acia.h"
@@ -211,6 +212,7 @@ static UINT8 m6809_acia_dcd;
 /* SCN2674 AVDC stuff */
 static int mpu4_gfx_index;
 static UINT16 * mpu4_vid_vidram;
+static UINT8  * mpu4_vid_vidram_is_dirty;
 static UINT16 * mpu4_vid_mainram;
 
 static UINT8 scn2674_IR[16];
@@ -228,7 +230,7 @@ static MACHINE_RESET( mpu4_vid )
 {
 	ROC10937_reset(0);
 
-/*  cputag_set_input_line(machine, "video", INPUT_LINE_HALT, ASSERT_LINE); */
+/*  cpunum_set_input_line(machine, 1, INPUT_LINE_HALT, ASSERT_LINE); */
 	mpu4_stepper_reset();
 
 	lamp_strobe    = 0;
@@ -267,147 +269,113 @@ static MACHINE_RESET( mpu4_vid )
 */
 
 
-static void update_mpu68_interrupts(running_machine *machine)
+static void update_mpu68_interrupts(void)
 {
-	cputag_set_input_line(machine, "video", 1, m6840_irq_state ? ASSERT_LINE : CLEAR_LINE);
-	cputag_set_input_line(machine, "video", 2, m6850_irq_state ? ASSERT_LINE : CLEAR_LINE);
-	cputag_set_input_line(machine, "video", 3, scn2674_irq_state ? ASSERT_LINE : CLEAR_LINE);
+	int newstate = 0;
+
+	if (m6840_irq_state)
+		newstate = 1;
+	if (m6850_irq_state)
+		newstate = 2;
+	if (scn2674_irq_state)
+		newstate = 3;
+
+	/* set the new state of the IRQ lines */
+	if (newstate)
+	{
+		LOGSTUFF(("68k IRQ, %x\n", newstate));
+		cpunum_set_input_line(Machine, 1, newstate, ASSERT_LINE);
+	}
+	else
+	{
+		LOGSTUFF(("68k IRQ Clear, %x\n", newstate));
+		cpunum_set_input_line(Machine, 1, 7, CLEAR_LINE);
+	}
 }
 
 /* Communications with 6809 board */
 /* Clock values are currently unknown, and are derived from the 68k board.*/
 
-static READ_LINE_DEVICE_HANDLER( m6809_acia_rx_r )
-{
-	return m68k_m6809_line;
-}
-
-static WRITE_LINE_DEVICE_HANDLER( m6809_acia_tx_w )
-{
-	m6809_m68k_line = state;
-}
-
-static READ_LINE_DEVICE_HANDLER( m6809_acia_cts_r )
-{
-	return m6809_acia_cts;
-}
-
-static WRITE_LINE_DEVICE_HANDLER( m6809_acia_rts_w )
-{
-	m6809_acia_rts = state;
-}
-
-static READ_LINE_DEVICE_HANDLER( m6809_acia_dcd_r )
-{
-	return m6809_acia_dcd;
-}
-
-static WRITE_LINE_DEVICE_HANDLER( m6809_acia_irq )
+static void m6809_acia_irq(int state)
 {
 	m68k_acia_cts = state;
-	cputag_set_input_line(device->machine, "maincpu", M6809_IRQ_LINE, state?ASSERT_LINE:CLEAR_LINE);
+	cpunum_set_input_line(Machine, 0, M6809_IRQ_LINE, state?ASSERT_LINE:CLEAR_LINE);
 }
 
-static ACIA6850_INTERFACE( m6809_acia_if )
-{
-	0,
-	0,
-	DEVCB_LINE(m6809_acia_rx_r),/*&m68k_m6809_line,*/
-	DEVCB_LINE(m6809_acia_tx_w),/*&m6809_m68k_line,*/
-	DEVCB_LINE(m6809_acia_cts_r),/*&m6809_acia_cts,*/
-	DEVCB_LINE(m6809_acia_rts_w),/*&m6809_acia_rts,*/
-	DEVCB_LINE(m6809_acia_dcd_r),/*&m6809_acia_dcd,*/
-	DEVCB_LINE(m6809_acia_irq)
-};
 
-static READ_LINE_DEVICE_HANDLER( m68k_acia_rx_r )
-{
-	return m6809_m68k_line;
-}
-
-static WRITE_LINE_DEVICE_HANDLER( m68k_acia_tx_w )
-{
-	m68k_m6809_line = state;
-}
-
-static READ_LINE_DEVICE_HANDLER( m68k_acia_cts_r )
-{
-	return m68k_acia_cts;
-}
-
-static WRITE_LINE_DEVICE_HANDLER( m68k_acia_rts_w )
-{
-	m6809_acia_dcd = state;
-}
-
-static READ_LINE_DEVICE_HANDLER( m68k_acia_dcd_r )
-{
-	return m6809_acia_rts;
-}
-
-static WRITE_LINE_DEVICE_HANDLER( m68k_acia_irq )
+static void m68k_acia_irq(int state)
 {
 	m6809_acia_cts = state;
 	m6850_irq_state = state;
-	update_mpu68_interrupts(device->machine);
+	update_mpu68_interrupts();
 }
 
-static ACIA6850_INTERFACE( m68k_acia_if )
+
+static const struct acia6850_interface m6809_acia_if =
 {
 	0,
 	0,
-	DEVCB_LINE(m68k_acia_rx_r),/*&m6809_m68k_line,*/
-	DEVCB_LINE(m68k_acia_tx_w),/*&m68k_m6809_line,*/
-	DEVCB_LINE(m68k_acia_cts_r),/*&m68k_acia_cts,*/
-	DEVCB_LINE(m68k_acia_rts_w),/*&m6809_acia_dcd,*/
-	DEVCB_LINE(m68k_acia_dcd_r),/*&m6809_acia_rts,*/
-	DEVCB_LINE(m68k_acia_irq)
+	&m68k_m6809_line,
+	&m6809_m68k_line,
+	&m6809_acia_cts,
+	&m6809_acia_rts,
+	&m6809_acia_dcd,
+	m6809_acia_irq
 };
 
 
-static WRITE_LINE_DEVICE_HANDLER( cpu1_ptm_irq )
+static const struct acia6850_interface m68k_acia_if =
+{
+	0,
+	0,
+	&m6809_m68k_line,
+	&m68k_m6809_line,
+	&m68k_acia_cts,
+	&m6809_acia_dcd,
+	&m6809_acia_rts,
+	m68k_acia_irq
+};
+
+
+static void cpu1_ptm_irq(int state)
 {
 	m6840_irq_state = state;
-	update_mpu68_interrupts(device->machine);
+	update_mpu68_interrupts();
 }
 
 
-static WRITE8_DEVICE_HANDLER( vid_o1_callback )
+static WRITE8_HANDLER( vid_o1_callback )
 {
-	ptm6840_set_c2(device, 0, data); /* this output is the clock for timer2 */
+	ptm6840_set_c2(   1, data); /* this output is the clock for timer2 */
 
 	if (data)
 	{
-		const device_config *acia_0 = devtag_get_device(device->machine, "acia6850_0");
-		const device_config *acia_1 = devtag_get_device(device->machine, "acia6850_1");
-		acia6850_tx_clock_in(acia_0);
-		acia6850_rx_clock_in(acia_0);
-		acia6850_tx_clock_in(acia_1);
-		acia6850_rx_clock_in(acia_1);
+		acia_tx_clock_in(0);
+		acia_rx_clock_in(0);
+		acia_tx_clock_in(1);
+		acia_rx_clock_in(1);
 	}
 }
 
 
-static WRITE8_DEVICE_HANDLER( vid_o2_callback )
+static WRITE8_HANDLER( vid_o2_callback )
 {
-	ptm6840_set_c3(device, 0, data); /* this output is the clock for timer3 */
+	ptm6840_set_c3(   1, data); /* this output is the clock for timer3 */
 }
 
 
-static WRITE8_DEVICE_HANDLER( vid_o3_callback )
+static WRITE8_HANDLER( vid_o3_callback )
 {
-	ptm6840_set_c1(device, 0, data); /* this output is the clock for timer1 */
+	ptm6840_set_c1(   1, data); /* this output is the clock for timer1 */
 }
 
 
 static const ptm6840_interface ptm_vid_intf =
 {
-	VIDEO_MASTER_CLOCK / 10, /* 68k E clock */
-	{ 0, 0, 0 },
-	{ DEVCB_HANDLER(vid_o1_callback),
-	  DEVCB_HANDLER(vid_o2_callback),
-	  DEVCB_HANDLER(vid_o3_callback) },
-	DEVCB_LINE(cpu1_ptm_irq)
+	VIDEO_MASTER_CLOCK/10, /* 68k E clock */
+	{ 0,0,0 },
+	{ vid_o1_callback, vid_o2_callback, vid_o3_callback },
+	cpu1_ptm_irq
 };
 
 
@@ -497,7 +465,19 @@ static VIDEO_UPDATE( mpu4_vid )
 
 	int x,y,count = 0;
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
+
+	for (i = 0; i < 0x1000; i++)
+	{
+		if (mpu4_vid_vidram_is_dirty[i]==1)
+		{
+			decodechar(screen->machine->gfx[mpu4_gfx_index+0], i, (UINT8 *)mpu4_vid_vidram);
+			decodechar(screen->machine->gfx[mpu4_gfx_index+1], i, (UINT8 *)mpu4_vid_vidram);
+			decodechar(screen->machine->gfx[mpu4_gfx_index+2], i, (UINT8 *)mpu4_vid_vidram);
+			decodechar(screen->machine->gfx[mpu4_gfx_index+3], i, (UINT8 *)mpu4_vid_vidram);
+			mpu4_vid_vidram_is_dirty[i]=0;
+		}
+	}
 
 	/* this is in main ram.. i think it must transfer it out of here??? */
 	/* count = 0x0018b6/2; - crmaze count = 0x004950/2; - turnover */
@@ -524,7 +504,7 @@ static VIDEO_UPDATE( mpu4_vid )
 			colattr = tiledat >>12;
 			tiledat &= 0x0fff;
 
-			drawgfx_opaque(bitmap,cliprect,screen->machine->gfx[gfxregion],tiledat,colattr,0,0,x*8,y*8);
+			drawgfx(bitmap,screen->machine->gfx[gfxregion],tiledat,colattr,0,0,x*8,y*8,cliprect,TRANSPARENCY_NONE,0);
 
 			count++;
 		}
@@ -552,10 +532,7 @@ static WRITE16_HANDLER( mpu4_vid_vidram_w )
 {
 	COMBINE_DATA(&mpu4_vid_vidram[offset]);
 	offset <<= 1;
-	gfx_element_mark_dirty(space->machine->gfx[mpu4_gfx_index+0], offset/0x20);
-	gfx_element_mark_dirty(space->machine->gfx[mpu4_gfx_index+1], offset/0x20);
-	gfx_element_mark_dirty(space->machine->gfx[mpu4_gfx_index+2], offset/0x20);
-	gfx_element_mark_dirty(space->machine->gfx[mpu4_gfx_index+3], offset/0x20);
+	mpu4_vid_vidram_is_dirty[offset/0x20]=1;
 }
 
 
@@ -708,7 +685,7 @@ static UINT8 scn2674_gfx_enabled;
 static UINT8 scn2674_display_enabled;
 static UINT8 scn2674_cursor_enabled;
 
-static void scn2674_write_command(running_machine *machine, UINT8 data)
+static void scn2674_write_command(UINT8 data)
 {
 	UINT8 oprand;
 	int i;
@@ -817,7 +794,7 @@ static void scn2674_write_command(running_machine *machine, UINT8 data)
 		{
 			scn2674_irq_state = 1;
 		}
-		update_mpu68_interrupts(machine);
+		update_mpu68_interrupts();
 	}
 	if ((data&0xe0)==0x80)
 	{
@@ -843,7 +820,7 @@ static void scn2674_write_command(running_machine *machine, UINT8 data)
 				scn2674_irq_state = 1;
 			}
 		}
-		update_mpu68_interrupts(machine);
+		update_mpu68_interrupts();
 
 	}
 
@@ -868,7 +845,7 @@ static void scn2674_write_command(running_machine *machine, UINT8 data)
 				scn2674_irq_state = 1;
 			}
 		}
-		update_mpu68_interrupts(machine);
+		update_mpu68_interrupts();
 	}
 
 	/* Delayed Commands */
@@ -960,19 +937,19 @@ static READ16_HANDLER( mpu4_vid_scn2674_r )
         */
 
 		case 0:
-			LOGSTUFF(("Read Irq Register %06x\n",cpu_get_pc(space->cpu)));
+			LOGSTUFF(("Read Irq Register %06x\n",activecpu_get_pc()));
 			return scn2674_irq_register;
 
 		case 1:
-			LOGSTUFF(("Read Status Register %06x\n",cpu_get_pc(space->cpu)));
+			LOGSTUFF(("Read Status Register %06x\n",activecpu_get_pc()));
 			return scn2674_status_register;
 
-		case 2: LOGSTUFF(("Read Screen1_l Register %06x\n",cpu_get_pc(space->cpu)));return scn2674_screen1_l;
-		case 3: LOGSTUFF(("Read Screen1_h Register %06x\n",cpu_get_pc(space->cpu)));return scn2674_screen1_h;
-		case 4: LOGSTUFF(("Read Cursor_l Register %06x\n",cpu_get_pc(space->cpu)));return scn2674_cursor_l;
-		case 5: LOGSTUFF(("Read Cursor_h Register %06x\n",cpu_get_pc(space->cpu)));return scn2674_cursor_h;
-		case 6:	LOGSTUFF(("Read Screen2_l Register %06x\n",cpu_get_pc(space->cpu)));return scn2674_screen2_l;
-		case 7: LOGSTUFF(("Read Screen2_h Register %06x\n",cpu_get_pc(space->cpu)));return scn2674_screen2_h;
+		case 2: LOGSTUFF(("Read Screen1_l Register %06x\n",activecpu_get_pc()));return scn2674_screen1_l;
+		case 3: LOGSTUFF(("Read Screen1_h Register %06x\n",activecpu_get_pc()));return scn2674_screen1_h;
+		case 4: LOGSTUFF(("Read Cursor_l Register %06x\n",activecpu_get_pc()));return scn2674_cursor_l;
+		case 5: LOGSTUFF(("Read Cursor_h Register %06x\n",activecpu_get_pc()));return scn2674_cursor_h;
+		case 6:	LOGSTUFF(("Read Screen2_l Register %06x\n",activecpu_get_pc()));return scn2674_screen2_l;
+		case 7: LOGSTUFF(("Read Screen2_h Register %06x\n",activecpu_get_pc()));return scn2674_screen2_h;
 	}
 
 	return 0xffff;
@@ -1002,7 +979,7 @@ static WRITE16_HANDLER( mpu4_vid_scn2674_w )
 			break;
 
 		case 1:
-			scn2674_write_command(space->machine, data);
+			scn2674_write_command(data);
 			break;
 
 		case 2: scn2674_screen1_l = data; break;
@@ -1020,8 +997,10 @@ static VIDEO_START( mpu4_vid )
 	/* if anything uses tile sizes other than 8x8 we can't really do it this way.. we'll have to draw tiles by hand.
       maybe we will anyway, but for now we don't need to */
 
-	mpu4_vid_vidram = auto_alloc_array(machine, UINT16, 0x20000/2);
+	mpu4_vid_vidram = auto_malloc (0x20000);
+	mpu4_vid_vidram_is_dirty = auto_malloc(0x1000);
 
+	memset(mpu4_vid_vidram_is_dirty,1,0x1000);
 	memset(mpu4_vid_vidram,0,0x20000);
 
  	/* find first empty slot to decode gfx */
@@ -1032,10 +1011,16 @@ static VIDEO_START( mpu4_vid )
 	assert(mpu4_gfx_index != MAX_GFX_ELEMENTS);
 
 	/* create the char set (gfx will then be updated dynamically from RAM) */
-	machine->gfx[mpu4_gfx_index+0] = gfx_element_alloc(machine, &mpu4_vid_char_8x8_layout, (UINT8 *)mpu4_vid_vidram, machine->config->total_colors / 16, 0);
-	machine->gfx[mpu4_gfx_index+1] = gfx_element_alloc(machine, &mpu4_vid_char_8x16_layout, (UINT8 *)mpu4_vid_vidram, machine->config->total_colors / 16, 0);
-	machine->gfx[mpu4_gfx_index+2] = gfx_element_alloc(machine, &mpu4_vid_char_16x8_layout, (UINT8 *)mpu4_vid_vidram, machine->config->total_colors / 16, 0);
-	machine->gfx[mpu4_gfx_index+3] = gfx_element_alloc(machine, &mpu4_vid_char_16x16_layout, (UINT8 *)mpu4_vid_vidram, machine->config->total_colors / 16, 0);
+	machine->gfx[mpu4_gfx_index+0] = allocgfx(&mpu4_vid_char_8x8_layout);
+	machine->gfx[mpu4_gfx_index+1] = allocgfx(&mpu4_vid_char_8x16_layout);
+	machine->gfx[mpu4_gfx_index+2] = allocgfx(&mpu4_vid_char_16x8_layout);
+	machine->gfx[mpu4_gfx_index+3] = allocgfx(&mpu4_vid_char_16x16_layout);
+
+	/* set the color information */
+	machine->gfx[mpu4_gfx_index+0]->total_colors = machine->config->total_colors / 16;
+	machine->gfx[mpu4_gfx_index+1]->total_colors = machine->config->total_colors / 16;
+	machine->gfx[mpu4_gfx_index+2]->total_colors = machine->config->total_colors / 16;
+	machine->gfx[mpu4_gfx_index+3]->total_colors = machine->config->total_colors / 16;
 
 	scn2675_IR_pointer = 0;
 }
@@ -1086,7 +1071,7 @@ static WRITE16_HANDLER( ef9369_w )
 			col = pal.clut[entry] & 0xfff;
 
 			/* Update the MAME palette */
-			palette_set_color_rgb(space->machine, entry, pal4bit(col >> 0), pal4bit(col >> 4), pal4bit(col >> 8));
+			palette_set_color_rgb(machine, entry, pal4bit(col >> 0), pal4bit(col >> 4), pal4bit(col >> 8));
 		}
 
 			/* Address register auto-increment */
@@ -1115,7 +1100,7 @@ static READ16_HANDLER( ef9369_r )
 }
 
 static INPUT_PORTS_START( crmaze )
-	PORT_START("ORANGE1")
+	PORT_START_TAG("ORANGE1")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("00")
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("01")
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("02")
@@ -1125,7 +1110,7 @@ static INPUT_PORTS_START( crmaze )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("06")
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("07")
 
-	PORT_START("ORANGE2")
+	PORT_START_TAG("ORANGE2")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("08")
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("09")
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("10")
@@ -1135,7 +1120,7 @@ static INPUT_PORTS_START( crmaze )
 	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("14")
 	PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("200p?")
 
-	PORT_START("BLACK1")
+	PORT_START_TAG("BLACK1")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("16")
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("17")
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("18")
@@ -1145,7 +1130,7 @@ static INPUT_PORTS_START( crmaze )
 	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_SERVICE) PORT_NAME("Refill Key") PORT_CODE(KEYCODE_R) PORT_TOGGLE
 	PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("Door Switch?") PORT_TOGGLE
 
-	PORT_START("BLACK2")
+	PORT_START_TAG("BLACK2")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("Right Yellow")
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("Right Red")
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("26")
@@ -1155,7 +1140,7 @@ static INPUT_PORTS_START( crmaze )
 	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("Getout Red")/* Labelled Escape on cabinet */
 	PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_SERVICE) PORT_NAME("100p Service?")PORT_IMPULSE(100)
 
-	PORT_START("DIL1")
+	PORT_START_TAG("DIL1")
 	PORT_DIPNAME( 0x01, 0x00, "DIL101" ) PORT_DIPLOCATION("DIL1:01")
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
@@ -1181,7 +1166,7 @@ static INPUT_PORTS_START( crmaze )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On  ) )
 
-	PORT_START("DIL2")
+	PORT_START_TAG("DIL2")
 	PORT_DIPNAME( 0x01, 0x00, "DIL201" ) PORT_DIPLOCATION("DIL2:01")
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( On  ) )
@@ -1207,7 +1192,7 @@ static INPUT_PORTS_START( crmaze )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On  ) )
 
-	PORT_START("AUX1")/* Presumed to be trackball, but only one phase available? */
+	PORT_START_TAG("AUX1")/* Presumed to be trackball, but only one phase available? */
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("0")
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("1")
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("2")
@@ -1217,7 +1202,7 @@ static INPUT_PORTS_START( crmaze )
 	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("6")
 	PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_OTHER) PORT_NAME("7")
 
-	PORT_START("AUX2")
+	PORT_START_TAG("AUX2")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_SPECIAL)
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_SPECIAL)
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_SPECIAL)
@@ -1229,7 +1214,7 @@ static INPUT_PORTS_START( crmaze )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( dealem )
-	PORT_START("ORANGE1")
+	PORT_START_TAG("ORANGE1")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
@@ -1239,7 +1224,7 @@ static INPUT_PORTS_START( dealem )
 	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("ORANGE2")
+	PORT_START_TAG("ORANGE2")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_COIN5) PORT_NAME("20p Token")PORT_IMPULSE(5)
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_COIN1) PORT_NAME("10p") PORT_CONDITION("DIL1",0x0f,PORTCOND_EQUALS,0x04)
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_COIN1) PORT_NAME("10p") PORT_CONDITION("DIL1",0x0f,PORTCOND_EQUALS,0x05)
@@ -1254,7 +1239,7 @@ static INPUT_PORTS_START( dealem )
 	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("BLACK1")
+	PORT_START_TAG("BLACK1")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_BUTTON5) PORT_NAME("Gamble")
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_START2) PORT_NAME("Pontoon")
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_START1) PORT_NAME("Hi-Lo") PORT_CONDITION("DIL1",0x0f,PORTCOND_EQUALS,0x01)
@@ -1270,7 +1255,7 @@ static INPUT_PORTS_START( dealem )
 	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_SERVICE) PORT_NAME("Refill Key") PORT_CODE(KEYCODE_R) PORT_TOGGLE
 	PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_INTERLOCK) PORT_NAME("Rear Door")  PORT_CODE(KEYCODE_Q) PORT_TOGGLE
 
-	PORT_START("BLACK2")
+	PORT_START_TAG("BLACK2")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_START1) PORT_NAME("Hi-Lo") PORT_CONDITION("DIL1",0x0f,PORTCOND_EQUALS,0x00)
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_START1) PORT_NAME("Hi-Lo") PORT_CONDITION("DIL1",0x0f,PORTCOND_EQUALS,0x02)
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
@@ -1281,7 +1266,7 @@ static INPUT_PORTS_START( dealem )
 	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_BUTTON1) PORT_NAME("Collect")
 	PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_BUTTON4) PORT_NAME("Deal")
 
-	PORT_START("DIL1")
+	PORT_START_TAG("DIL1")
 	PORT_DIPNAME( 0x0f, 0x00, "Cabinet Set Up Mode" ) PORT_DIPLOCATION("DIL1:01,02,03,04")
 	PORT_DIPSETTING(    0x00, "Stop The Clock" )
 	PORT_DIPSETTING(    0x01, "Hit the Top" )
@@ -1306,7 +1291,7 @@ static INPUT_PORTS_START( dealem )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On  ) )
 
-	PORT_START("DIL2")
+	PORT_START_TAG("DIL2")
 	PORT_DIPNAME( 0x01, 0x00, "Payout Limit" ) PORT_DIPLOCATION("DIL2:01")
 	PORT_DIPSETTING(    0x00, "200p (All Cash)")
 	PORT_DIPSETTING(    0x01, "200p (Cash)+400p (Token)")
@@ -1332,7 +1317,7 @@ static INPUT_PORTS_START( dealem )
 	PORT_DIPSETTING(    0x00, "Multi" )
 	PORT_DIPSETTING(    0x80, DEF_STR(Single))
 
-	PORT_START("AUX1")
+	PORT_START_TAG("AUX1")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_UNUSED)
@@ -1342,7 +1327,7 @@ static INPUT_PORTS_START( dealem )
 	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_UNUSED)
 	PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 
-	PORT_START("AUX2")
+	PORT_START_TAG("AUX2")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_SPECIAL)
 	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_SPECIAL)
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_SPECIAL)
@@ -1360,7 +1345,7 @@ INPUT_PORTS_END
 static INTERRUPT_GEN(mpu4_vid_irq)
 {
 	LOGSTUFF(("scn2674_irq_mask %02x\n",scn2674_irq_mask));
-	if (cpu_getiloops(device)==0) /* vbl */
+	if (cpu_getiloops()==0) /* vbl */
 	{
 	/*  if (scn2674_display_enabled) ? */
 		{
@@ -1368,7 +1353,7 @@ static INTERRUPT_GEN(mpu4_vid_irq)
 			{
 				LOGSTUFF(("vblank irq\n"));
 				scn2674_irq_state = 1;
-				update_mpu68_interrupts(device->machine);
+				update_mpu68_interrupts();
 
 				scn2674_irq_register |= 0x10;
 			}
@@ -1379,26 +1364,31 @@ static INTERRUPT_GEN(mpu4_vid_irq)
 
 
 /* machine start (called only once) */
-static MACHINE_START( mpu4_vid )
+MACHINE_START( mpu4_vid )
 {
-	mpu4_config_common(machine);
+	mpu4_config_common();
+	pia_reset();
+
+	ptm6840_config(1, &ptm_vid_intf );
 
 	/* setup communications */
-	serial_card_connected = 1;
+	serial_card_connected=1;
+	acia6850_config(0, &m6809_acia_if);
+	acia6850_config(1, &m68k_acia_if);
 
 	/* setup 8 mechanical meters */
 	Mechmtr_init(8);
 
 	/* setup 4 reels (for hybrid machines) */
 
-	stepper_config(machine, 0, &barcrest_reel_interface);
-	stepper_config(machine, 1, &barcrest_reel_interface);
-	stepper_config(machine, 2, &barcrest_reel_interface);
-	stepper_config(machine, 3, &barcrest_reel_interface);
+	Stepper_init(0, BARCREST_48STEP_REEL);
+	Stepper_init(1, BARCREST_48STEP_REEL);
+	Stepper_init(2, BARCREST_48STEP_REEL);
+	Stepper_init(3, BARCREST_48STEP_REEL);
 
 	/* setup the standard oki MSC1937 display */
 
-	ROC10937_init(0, MSC1937, 0);
+	ROC10937_init(0, MSC1937,0);
 }
 
 /*
@@ -1415,7 +1405,7 @@ static WRITE16_HANDLER( characteriser16_w )
 {
 	int x;
 	int call=data;
-	LOG_CHR_FULL(("%04x Characteriser write offset %02X data %02X", cpu_get_previouspc(space->cpu),offset,data));
+	LOG_CHR_FULL(("%04x Characteriser write offset %02X data %02X", activecpu_get_previouspc(),offset,data));
 	for (x = prot_col; x < 64; x++)
 	{
 		if (call == 0)
@@ -1437,7 +1427,7 @@ static WRITE16_HANDLER( characteriser16_w )
 
 static READ16_HANDLER( characteriser16_r )
 {
-	LOG_CHR_FULL(("%04x Characteriser read offset %02X,data %02X", cpu_get_previouspc(space->cpu),offset,MPU4_chr_data[prot_col]));
+	LOG_CHR_FULL(("%04x Characteriser read offset %02X,data %02X", activecpu_get_previouspc(),offset,MPU4_chr_data[prot_col]));
 	LOG_CHR(("Characteriser read offset %02X \n",offset));
 	LOG_CHR(("Characteriser read data %02X \n",MPU4_chr_data[prot_col]));
 	return MPU4_chr_data[prot_col];
@@ -1452,8 +1442,8 @@ static ADDRESS_MAP_START( mpu4_68k_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x800000, 0x80ffff) AM_RAM AM_BASE(&mpu4_vid_mainram) /* mainram / char address ram? */
 
 	/* what is here, the sound chip? Assume so */
-	AM_RANGE(0x900000, 0x900001) AM_DEVWRITE8("saa", saa1099_control_w, 0x00ff)
-	AM_RANGE(0x900002, 0x900003) AM_DEVWRITE8("saa", saa1099_data_w, 0x00ff)
+	AM_RANGE(0x900000, 0x900001) AM_WRITE(saa1099_control_port_0_lsb_w)
+	AM_RANGE(0x900002, 0x900003) AM_WRITE(saa1099_write_port_0_lsb_w)
 
 	AM_RANGE(0xa00000, 0xa00003) AM_READWRITE(ef9369_r, ef9369_w) /* the palette chip */
 /*  AM_RANGE(0xa00004, 0xa0000f) AM_READWRITE(mpu4_vid_unmap_r, mpu4_vid_unmap_w) */
@@ -1463,37 +1453,36 @@ static ADDRESS_MAP_START( mpu4_68k_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0xc00000, 0xc1ffff) AM_READWRITE(mpu4_vid_vidram_r, mpu4_vid_vidram_w)
 
 	/* comms with the MPU4 */
-    AM_RANGE(0xff8000, 0xff8001) AM_DEVREADWRITE8("acia6850_1", acia6850_stat_r, acia6850_ctrl_w, 0xff)
-    AM_RANGE(0xff8002, 0xff8003) AM_DEVREADWRITE8("acia6850_1", acia6850_data_r, acia6850_data_w, 0xff)
+    AM_RANGE(0xff8000, 0xff8001) AM_READWRITE(acia6850_1_stat_lsb_r, acia6850_1_ctrl_lsb_w)
+    AM_RANGE(0xff8002, 0xff8003) AM_READWRITE(acia6850_1_data_lsb_r, acia6850_1_data_lsb_w)
 
-	/* 6840PTM */
-	AM_RANGE(0xff9000, 0xff900f) AM_DEVREADWRITE8("6840ptm_68k", ptm6840_read, ptm6840_write, 0xff)
+	AM_RANGE(0xff9000, 0xff900f) AM_READWRITE(ptm6840_1_lsb_r,ptm6840_1_lsb_w)	/* 6840PTM */
 
 	AM_RANGE(0xffd000, 0xffd00f) AM_READWRITE(characteriser16_r, characteriser16_w) /* characterizer */
 ADDRESS_MAP_END
 
 /* TODO: Fix up MPU4 map*/
 static ADDRESS_MAP_START( mpu4_6809_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x07ff) AM_RAM AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
+	AM_RANGE(0x0000, 0x07FF) AM_RAM AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
 
-	AM_RANGE(0x0800, 0x0800) AM_DEVREADWRITE("acia6850_0", acia6850_stat_r, acia6850_ctrl_w)
-	AM_RANGE(0x0801, 0x0801) AM_DEVREADWRITE("acia6850_0", acia6850_data_r, acia6850_data_w)
+	AM_RANGE(0x0800, 0x0800) AM_READWRITE(acia6850_0_stat_r, acia6850_0_ctrl_w)
+	AM_RANGE(0x0801, 0x0801) AM_READWRITE(acia6850_0_data_r, acia6850_0_data_w)
 
 	AM_RANGE(0x0880, 0x0881) AM_NOP /* Could be a UART datalogger is here. */
 
-	AM_RANGE(0x0900, 0x0907) AM_DEVREADWRITE("6840ptm", ptm6840_read, ptm6840_write) /* 6840PTM */
+	AM_RANGE(0x0900, 0x0907) AM_READWRITE(ptm6840_0_r,ptm6840_0_w)  /* 6840PTM */
 
-	AM_RANGE(0x0a00, 0x0a03) AM_DEVREADWRITE("pia_ic3", pia6821_r, pia6821_w)	  	/* PIA6821 IC3 */
-	AM_RANGE(0x0b00, 0x0b03) AM_DEVREADWRITE("pia_ic4", pia6821_r, pia6821_w)	  	/* PIA6821 IC4 */
-	AM_RANGE(0x0c00, 0x0c03) AM_DEVREADWRITE("pia_ic5", pia6821_r, pia6821_w)	  	/* PIA6821 IC5 */
-	AM_RANGE(0x0d00, 0x0d03) AM_DEVREADWRITE("pia_ic6", pia6821_r, pia6821_w)		/* PIA6821 IC6 */
-	AM_RANGE(0x0e00, 0x0e03) AM_DEVREADWRITE("pia_ic7", pia6821_r, pia6821_w)		/* PIA6821 IC7 */
-	AM_RANGE(0x0f00, 0x0f03) AM_DEVREADWRITE("pia_ic8", pia6821_r, pia6821_w)		/* PIA6821 IC8 */
+	AM_RANGE(0x0A00, 0x0A03) AM_READWRITE(pia_0_r,pia_0_w)	  	/* PIA6821 IC3 */
+	AM_RANGE(0x0B00, 0x0B03) AM_READWRITE(pia_1_r,pia_1_w)	  	/* PIA6821 IC4 */
+	AM_RANGE(0x0C00, 0x0C03) AM_READWRITE(pia_2_r,pia_2_w)	  	/* PIA6821 IC5 */
+	AM_RANGE(0x0D00, 0x0D03) AM_READWRITE(pia_3_r,pia_3_w)		/* PIA6821 IC6 */
+	AM_RANGE(0x0E00, 0x0E03) AM_READWRITE(pia_4_r,pia_4_w)		/* PIA6821 IC7 */
+	AM_RANGE(0x0F00, 0x0F03) AM_READWRITE(pia_5_r,pia_5_w)		/* PIA6821 IC8 */
 
-	AM_RANGE(0x4000, 0x40ff) AM_RAM /* it actually runs code from here... */
+	AM_RANGE(0x4000, 0x40FF) AM_RAM /* it actually runs code from here... */
 
-	AM_RANGE(0xbe00, 0xbfff) AM_RAM /* 00 written on startup */
-	AM_RANGE(0xc000, 0xffff) AM_ROM	AM_REGION("maincpu",0)  /* 64k EPROM on board, only this region read */
+	AM_RANGE(0xBE00, 0xBFFF) AM_RAM /* 00 written on startup */
+	AM_RANGE(0xC000, 0xFFFF) AM_ROM	AM_REGION(REGION_CPU1,0)  /* 64k EPROM on board, only this region read */
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( vp_68k_map, ADDRESS_SPACE_PROGRAM, 16 )
@@ -1506,8 +1495,8 @@ static ADDRESS_MAP_START( vp_68k_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x810000, 0x81ffff) AM_RAM /* ? */
 
 	/* what is here, the sound chip? Assume so */
-	AM_RANGE(0x900000, 0x900001) AM_DEVWRITE8("saa", saa1099_control_w, 0x00ff)
-	AM_RANGE(0x900002, 0x900003) AM_DEVWRITE8("saa", saa1099_data_w, 0x00ff)
+	AM_RANGE(0x900000, 0x900001) AM_WRITE(saa1099_control_port_0_lsb_w)
+	AM_RANGE(0x900002, 0x900003) AM_WRITE(saa1099_write_port_0_lsb_w)
 
 	/* the palette chip */
 	AM_RANGE(0xa00000, 0xa00003) AM_READWRITE(ef9369_r, ef9369_w) /* the palette chip */
@@ -1520,11 +1509,11 @@ static ADDRESS_MAP_START( vp_68k_map, ADDRESS_SPACE_PROGRAM, 16 )
 /*  AM_RANGE(0xe05000, 0xe05001) AM_READWRITE(adpcm_r, adpcm_w) */
 
 	/* comms with the MPU4 */
-    AM_RANGE(0xff8000, 0xff8001) AM_DEVREADWRITE8("acia6850_1", acia6850_stat_r, acia6850_ctrl_w, 0xff)
-    AM_RANGE(0xff8002, 0xff8003) AM_DEVREADWRITE8("acia6850_1", acia6850_data_r, acia6850_data_w, 0xff)
+    AM_RANGE(0xff8000, 0xff8001) AM_READWRITE(acia6850_1_stat_lsb_r, acia6850_1_ctrl_lsb_w)
+    AM_RANGE(0xff8002, 0xff8003) AM_READWRITE(acia6850_1_data_lsb_r, acia6850_1_data_lsb_w)
 
-	/* 6840PTM */
-	AM_RANGE(0xff9000, 0xff900f) AM_DEVREADWRITE8("6840ptm_68k", ptm6840_read, ptm6840_write, 0xff)
+	AM_RANGE(0xff9000, 0xff900f) AM_READ(  ptm6840_1_lsb_r)
+	AM_RANGE(0xff9000, 0xff900f) AM_WRITE( ptm6840_1_lsb_w)
 
 	/* characterizer */
 /*  AM_RANGE(0xffd000, 0xffd00f) AM_READWRITE(characteriser16_r, characteriser16_w) Word-based version of old CHR??? */
@@ -1549,7 +1538,7 @@ static const gfx_layout dealemcharlayout =
 
 
 static GFXDECODE_START( dealem )
-	GFXDECODE_ENTRY( "gfx1", 0x0000, dealemcharlayout, 0, 32 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0x0000, dealemcharlayout, 0, 32 )
 GFXDECODE_END
 
 
@@ -1578,7 +1567,7 @@ static UINT8 *dealem_videoram;
 
 static PALETTE_INIT( dealem )
 {
-	int i, len;
+	int i;
 	static const int resistances_rg[3] = { 1000, 470, 220 };
 	static const int resistances_b [2] = { 470, 220 };
 	double weights_r[3], weights_g[3], weights_b[2];
@@ -1588,8 +1577,7 @@ static PALETTE_INIT( dealem )
 			3,	resistances_rg,	weights_g,	1000,	0,
 			2,	resistances_b,	weights_b,	1000,	0);
 
-	len = memory_region_length(machine, "proms");
-	for (i = 0; i < len; i++)
+	for (i = 0; i < memory_region_length(REGION_PROMS); i++)
 	{
 		int bit0,bit1,bit2,r,g,b;
 
@@ -1625,7 +1613,7 @@ static VIDEO_UPDATE(dealem)
 		{
 			int tile = dealem_videoram[count + 0x1000] | (dealem_videoram[count] << 8);
 			count++;
-			drawgfx_opaque(bitmap,cliprect,screen->machine->gfx[0],tile,0,0,0,x * 8,y * 8);
+			drawgfx(bitmap,screen->machine->gfx[0],tile,0,0,0,x * 8,y * 8,cliprect,TRANSPARENCY_NONE,0);
 		}
 	}
 
@@ -1633,9 +1621,9 @@ static VIDEO_UPDATE(dealem)
 }
 
 
-static WRITE_LINE_DEVICE_HANDLER( dealem_vsync_changed )
+static MC6845_ON_VSYNC_CHANGED( dealem_vsync_changed )
 {
-	cputag_set_input_line(device->machine, "maincpu", INPUT_LINE_NMI, state);
+	cpunum_set_input_line(device->machine, 0, INPUT_LINE_NMI, vsync);
 }
 
 /*************************************
@@ -1646,35 +1634,34 @@ static WRITE_LINE_DEVICE_HANDLER( dealem_vsync_changed )
 
 static const mc6845_interface hd6845_intf =
 {
-	"screen",							/* screen we are acting on */
-	8,									/* number of pixels per video memory address */
-	NULL,								/* before pixel update callback */
-	NULL,								/* row update callback */
-	NULL,								/* after pixel update callback */
-	DEVCB_NULL,							/* callback for display state changes */
-	DEVCB_NULL,							/* callback for cursor state changes */
-	DEVCB_NULL,							/* HSYNC callback */
-	DEVCB_LINE(dealem_vsync_changed),	/* VSYNC callback */
-	NULL								/* update address callback */
+	"main",						/* screen we are acting on */
+	MPU4_MASTER_CLOCK / 4 / 8,	/* the clock (pin 21) of the chip (educated guess)*/
+	8,							/* number of pixels per video memory address */
+	NULL,						/* before pixel update callback */
+	NULL,						/* row update callback */
+	NULL,						/* after pixel update callback */
+	NULL,						/* callback for display state changes */
+	NULL,						/* HSYNC callback */
+	dealem_vsync_changed		/* VSYNC callback */
 };
 
 
 static ADDRESS_MAP_START( dealem_memmap, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x07ff) AM_RAM AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
 
-	AM_RANGE(0x0800, 0x0800) AM_DEVWRITE("crtc", mc6845_address_w)
-	AM_RANGE(0x0801, 0x0801) AM_DEVREADWRITE("crtc", mc6845_register_r, mc6845_register_w)
+	AM_RANGE(0x0800, 0x0800) AM_DEVWRITE(HD6845, "crtc", mc6845_address_w)
+	AM_RANGE(0x0801, 0x0801) AM_DEVREADWRITE(HD6845, "crtc", mc6845_register_r, mc6845_register_w)
 
-/*  AM_RANGE(0x08e0, 0x08e7) AM_READWRITE(68681_duart_r,68681_duart_w) */
+/*  AM_RANGE(0x08E0, 0x08E7) AM_READWRITE(68681_duart_r,68681_duart_w) */
 
-	AM_RANGE(0x0900, 0x0907) AM_DEVREADWRITE("6840ptm", ptm6840_read, ptm6840_write) /* 6840PTM */
+	AM_RANGE(0x0900, 0x0907) AM_READWRITE(ptm6840_0_r,ptm6840_0_w)  /* 6840PTM */
 
-	AM_RANGE(0x0a00, 0x0a03) AM_DEVREADWRITE("pia_ic3", pia6821_r, pia6821_w)	  	/* PIA6821 IC3 */
-	AM_RANGE(0x0b00, 0x0b03) AM_DEVREADWRITE("pia_ic4", pia6821_r, pia6821_w)	  	/* PIA6821 IC4 */
-	AM_RANGE(0x0c00, 0x0c03) AM_DEVREADWRITE("pia_ic5", pia6821_r, pia6821_w)	  	/* PIA6821 IC5 */
-	AM_RANGE(0x0d00, 0x0d03) AM_DEVREADWRITE("pia_ic6", pia6821_r, pia6821_w)		/* PIA6821 IC6 */
-	AM_RANGE(0x0e00, 0x0e03) AM_DEVREADWRITE("pia_ic7", pia6821_r, pia6821_w)		/* PIA6821 IC7 */
-	AM_RANGE(0x0f00, 0x0f03) AM_DEVREADWRITE("pia_ic8", pia6821_r, pia6821_w)		/* PIA6821 IC8 */
+	AM_RANGE(0x0A00, 0x0A03) AM_READWRITE(pia_0_r,pia_0_w)	  	/* PIA6821 IC3 */
+	AM_RANGE(0x0B00, 0x0B03) AM_READWRITE(pia_1_r,pia_1_w)	  	/* PIA6821 IC4 */
+	AM_RANGE(0x0C00, 0x0C03) AM_READWRITE(pia_2_r,pia_2_w)	  	/* PIA6821 IC5 */
+	AM_RANGE(0x0D00, 0x0D03) AM_READWRITE(pia_3_r,pia_3_w)		/* PIA6821 IC6 */
+	AM_RANGE(0x0E00, 0x0E03) AM_READWRITE(pia_4_r,pia_4_w)		/* PIA6821 IC7 */
+	AM_RANGE(0x0F00, 0x0F03) AM_READWRITE(pia_5_r,pia_5_w)		/* PIA6821 IC8 */
 
 	AM_RANGE(0x1000, 0x2fff) AM_RAM AM_BASE(&dealem_videoram)
 	AM_RANGE(0x8000, 0xffff) AM_ROM	AM_WRITENOP/* 64k  paged ROM (4 pages) */
@@ -1682,34 +1669,24 @@ ADDRESS_MAP_END
 
 
 static MACHINE_DRIVER_START( mpu4_vid )
-	MDRV_CPU_ADD("maincpu", M6809, MPU4_MASTER_CLOCK/4 )
-	MDRV_CPU_PROGRAM_MAP(mpu4_6809_map)
-	MDRV_TIMER_ADD_PERIODIC("50hz",gen_50hz, HZ(100))
+	MDRV_CPU_ADD_TAG("main", M6809, MPU4_MASTER_CLOCK/4 )
+	MDRV_CPU_PROGRAM_MAP(mpu4_6809_map,0)
+	MDRV_TIMER_ADD_PERIODIC("50HZ",gen_50hz, HZ(100))
 
 	MDRV_NVRAM_HANDLER(generic_0fill)				/* confirm */
 
-	/* 6840 PTM */
-	MDRV_PTM6840_ADD("6840ptm", ptm_ic2_intf)
-
-	MDRV_PIA6821_ADD("pia_ic3", pia_ic3_intf)
-	MDRV_PIA6821_ADD("pia_ic4", pia_ic4_intf)
-	MDRV_PIA6821_ADD("pia_ic5", pia_ic5_intf)
-	MDRV_PIA6821_ADD("pia_ic6", pia_ic6_intf)
-	MDRV_PIA6821_ADD("pia_ic7", pia_ic7_intf)
-	MDRV_PIA6821_ADD("pia_ic8", pia_ic8_intf)
-
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE(64*8, 64*8)
 	MDRV_SCREEN_VISIBLE_AREA(0*8, 63*8-1, 0*8, 37*8-1)
 	MDRV_SCREEN_REFRESH_RATE(50)
 
-	MDRV_CPU_ADD("video", M68000, VIDEO_MASTER_CLOCK )
-	MDRV_CPU_PROGRAM_MAP(mpu4_68k_map)
-	MDRV_CPU_VBLANK_INT("screen", mpu4_vid_irq)
+	MDRV_CPU_ADD_TAG("video", M68000, VIDEO_MASTER_CLOCK )
+	MDRV_CPU_PROGRAM_MAP(mpu4_68k_map,0)
+	MDRV_CPU_VBLANK_INT("main", mpu4_vid_irq)
 
-	MDRV_QUANTUM_TIME(HZ(960))
+	MDRV_INTERLEAVE(16)
 
 	MDRV_MACHINE_START(mpu4_vid)
 	MDRV_MACHINE_RESET(mpu4_vid)
@@ -1718,28 +1695,20 @@ static MACHINE_DRIVER_START( mpu4_vid )
 
 	MDRV_PALETTE_LENGTH(16)
 
-	/* 6840 PTM */
-	MDRV_PTM6840_ADD("6840ptm_68k", ptm_vid_intf)
-
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("ay8913",AY8913, MPU4_MASTER_CLOCK/4)
-	MDRV_SOUND_CONFIG(ay8910_config)
+	MDRV_SOUND_ADD_TAG("AY8913",AY8913, MPU4_MASTER_CLOCK/4)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")/* Present on all video cards */
-	MDRV_SOUND_ADD("saa", SAA1099, 8000000)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 1.00)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 1.00)
-
-	/* ACIAs */
-	MDRV_ACIA6850_ADD("acia6850_0", m6809_acia_if)
-	MDRV_ACIA6850_ADD("acia6850_1", m68k_acia_if)
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")/* Present on all video cards */
+	MDRV_SOUND_ADD(SAA1099, 8000000)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 1.00)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 1.00)
 MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( vgpoker )
 	MDRV_IMPORT_FROM( mpu4_vid )
 	MDRV_CPU_MODIFY("video")
-	MDRV_CPU_PROGRAM_MAP(vp_68k_map)
+	MDRV_CPU_PROGRAM_MAP(vp_68k_map,0)
 MACHINE_DRIVER_END
 
 
@@ -1747,30 +1716,19 @@ MACHINE_DRIVER_END
 static MACHINE_DRIVER_START( dealem )
 	MDRV_MACHINE_START(mpu4mod2)							/* main mpu4 board initialisation */
 	MDRV_MACHINE_RESET(mpu4_vid)
-	MDRV_CPU_ADD("maincpu", M6809, MPU4_MASTER_CLOCK/4)
-	MDRV_CPU_PROGRAM_MAP(dealem_memmap)
+	MDRV_CPU_ADD_TAG("main", M6809, MPU4_MASTER_CLOCK/4)
+	MDRV_CPU_PROGRAM_MAP(dealem_memmap,0)
 
-	MDRV_TIMER_ADD_PERIODIC("50hz",gen_50hz, HZ(100))
-
-	/* 6840 PTM */
-	MDRV_PTM6840_ADD("6840ptm", ptm_ic2_intf)
-
-	MDRV_PIA6821_ADD("pia_ic3", pia_ic3_intf)
-	MDRV_PIA6821_ADD("pia_ic4", pia_ic4_intf)
-	MDRV_PIA6821_ADD("pia_ic5", pia_ic5_intf)
-	MDRV_PIA6821_ADD("pia_ic6", pia_ic6_intf)
-	MDRV_PIA6821_ADD("pia_ic7", pia_ic7_intf)
-	MDRV_PIA6821_ADD("pia_ic8", pia_ic8_intf)
+	MDRV_TIMER_ADD_PERIODIC("50HZ",gen_50hz, HZ(100))
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("ay8913",AY8913, MPU4_MASTER_CLOCK/4)
-	MDRV_SOUND_CONFIG(ay8910_config)
+	MDRV_SOUND_ADD_TAG("AY8913",AY8913, MPU4_MASTER_CLOCK/4)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 
 	MDRV_NVRAM_HANDLER(generic_0fill)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_SIZE((54+1)*8, (32+1)*8)					/* Taken from 6845 init, registers 00 & 04. Normally programmed with (value-1) */
 	MDRV_SCREEN_VISIBLE_AREA(0*8, 40*8-1, 0*8, 31*8-1)		/* Taken from 6845 init, registers 01 & 06 */
@@ -1782,7 +1740,8 @@ static MACHINE_DRIVER_START( dealem )
 	MDRV_PALETTE_LENGTH(32)
 	MDRV_PALETTE_INIT(dealem)
 
-	MDRV_MC6845_ADD("crtc", HD6845, MPU4_MASTER_CLOCK / 4 / 8, hd6845_intf)	/* HD68B45 */
+	MDRV_DEVICE_ADD("crtc", HD6845)							/* HD68B45 */
+	MDRV_DEVICE_CONFIG(hd6845_intf)
 MACHINE_DRIVER_END
 
 
@@ -1827,16 +1786,16 @@ static DRIVER_INIT (mating)
 
 
 ROM_START( dealem )
-	ROM_REGION( 0x10000, "maincpu", ROMREGION_ERASE00  )
+	ROM_REGION( 0x10000, REGION_CPU1, ROMREGION_ERASE00  )
 	ROM_LOAD( "zenndlem.u6",	0x8000, 0x8000,  CRC(571e5c05) SHA1(89b4c331407a04eae34bb187b036791e0a671533) )
 
-	ROM_REGION( 0x10000, "gfx1", 0 )
+	ROM_REGION( 0x10000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "zenndlem.u24",	0x0000, 0x10000, CRC(3a1950c4) SHA1(7138346d4e8b3cffbd9751b4d7ebd367b9ad8da9) )    /* text layer */
 
-	ROM_REGION( 0x020, "proms", 0 )
+	ROM_REGION( 0x020, REGION_PROMS, 0 )
 	ROM_LOAD( "zenndlem.u22",	0x000, 0x020, CRC(29988304) SHA1(42f61b8f9e1ee96b65db3b70833eb2f6e7a6ae0a) )
 
-	ROM_REGION( 0x200, "plds", 0 )
+	ROM_REGION( 0x200, REGION_PLDS, 0 )
 	ROM_LOAD( "zenndlem.u10",	0x000, 0x104, CRC(e3103c05) SHA1(91b7be75c5fb37025039ab54b484e46a033969b5) )
 ROM_END
 
@@ -1850,15 +1809,15 @@ ROM_END
 	ROM_LOAD("vid.p1",  0x00000, 0x10000,  CRC(e996bc18) SHA1(49798165640627eb31024319353da04380787b10))
 
 ROM_START( bctvidbs )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	VID_BIOS
 ROM_END
 
 ROM_START( crmaze )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	VID_BIOS
 
-	ROM_REGION( 0x800000, "video", 0 )
+	ROM_REGION( 0x800000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "cm3.p1",  0x000000, 0x80000,  CRC(2d2edee5) SHA1(0281ec97aaaaf4c7969340bd5995ac1541dbad54) )
 	ROM_LOAD16_BYTE( "cm3.p2",  0x000001, 0x80000,  CRC(c223d7b9) SHA1(da9d730716a30d0e93f2a02c1efa7f19457ae010) )
 	ROM_LOAD16_BYTE( "cm3.p3",  0x100000, 0x80000,  CRC(2959c77b) SHA1(8de533bfad48ad19a635dddcafa2a0825133b4de) )
@@ -1872,10 +1831,10 @@ ROM_START( crmaze )
 ROM_END
 
 ROM_START( crmazea )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	VID_BIOS
 
-	ROM_REGION( 0x800000, "video", 0 )
+	ROM_REGION( 0x800000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "am1z.p1",  0x000000, 0x80000,  CRC(d2fdda6d) SHA1(96c27dedc3cf1dd478e6169200844d418a276f14) )
 	ROM_LOAD16_BYTE( "am1z.p2",  0x000001, 0x80000,  CRC(1637170f) SHA1(fd17a0e7794f01bf4ad7a16b185f87cb060c70ab) )
 	ROM_LOAD16_BYTE( "am1g.p1",  0x100000, 0x80000,  CRC(e8cf8203) SHA1(e9f42e5c18b97807f51284ad2416346578ed73c4) )
@@ -1889,10 +1848,10 @@ ROM_START( crmazea )
 ROM_END
 
 ROM_START( crmazeb )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	VID_BIOS
 
-	ROM_REGION( 0x800000, "video", 0 )
+	ROM_REGION( 0x800000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "am2z.p1",  0x000000, 0x80000,  CRC(f27e02f0) SHA1(8637904c201ece4f08ad63b4fd6d06a860fa762f) )
 	ROM_LOAD16_BYTE( "am2z.p2",  0x000001, 0x80000,  CRC(4d24f482) SHA1(9e3687db9d0233e56999017f3ed59ec543bce303) )
 	ROM_LOAD16_BYTE( "am2g.p1",  0x100000, 0x80000,  CRC(115402db) SHA1(250f2eded1b88a1abf82febb009eadbb90936f8a) )
@@ -1906,10 +1865,10 @@ ROM_START( crmazeb )
 ROM_END
 
 ROM_START( turnover )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	VID_BIOS
 
-	ROM_REGION( 0x800000, "video", 0 )
+	ROM_REGION( 0x800000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "tos.p1",  0x000000, 0x010000,  CRC(4044dbeb) SHA1(3aa553055c56f14564b1e33e1c1975337e639f70) )
 	ROM_LOAD16_BYTE( "to.p2",   0x000001, 0x010000,  CRC(4bc4659a) SHA1(0e282134c4fe4e8c1cc7b16957903179e23c7abc) )
 	ROM_LOAD16_BYTE( "to.p3",   0x020000, 0x010000,  CRC(273c7c14) SHA1(71feb555a05a0ff1ec674505cab72d93c9fbdf65) )
@@ -1929,10 +1888,10 @@ ROM_START( turnover )
 ROM_END
 
 ROM_START( skiltrek )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	VID_BIOS
 
-	ROM_REGION( 0x800000, "video", 0 )
+	ROM_REGION( 0x800000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "st.p1",  0x000000, 0x010000,  CRC(d9de47a5) SHA1(625bf40780203293fc34cd8cea8278b4b4a52a75) )
 	ROM_LOAD16_BYTE( "st.p2",  0x000001, 0x010000,  CRC(b62575c2) SHA1(06d75e8a364750663d329650720021279e195236) )
 	ROM_LOAD16_BYTE( "st.p3",  0x020000, 0x010000,  CRC(9506da76) SHA1(6ef28ab8ec1af455be8ecfab20243f0823dca7c1) )
@@ -1950,10 +1909,10 @@ ROM_START( skiltrek )
 ROM_END
 
 ROM_START( timemchn )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	VID_BIOS
 
-	ROM_REGION( 0x800000, "video", 0 )
+	ROM_REGION( 0x800000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "tm20.p1",  0x000000, 0x010000,  CRC(6919697c) SHA1(786d7b9ab218dbf54ff839d1f83580c409c725b3) )
 	ROM_LOAD16_BYTE( "tm20.p2",  0x000001, 0x010000,  CRC(d13b56e4) SHA1(623e73995da93c07b51ce0a5843dba1f853529dd) )
 	ROM_LOAD16_BYTE( "tm20.p3",  0x020000, 0x010000,  CRC(efd3ae64) SHA1(9d2a3b65048e04842205751c6921d2550f38bd52) )
@@ -1971,10 +1930,10 @@ ROM_START( timemchn )
 ROM_END
 
 ROM_START( mating )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	VID_BIOS
 
-	ROM_REGION( 0x800000, "video", 0 )
+	ROM_REGION( 0x800000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "matd.p1",  0x000000, 0x080000,  CRC(e660909f) SHA1(0acd990264fd7faf1f91a796d2438e8c2c7b83d1) )
 	ROM_LOAD16_BYTE( "matd.p2",  0x000001, 0x080000,  CRC(a4c7e9b4) SHA1(30148c0257181bb88159e02d2b7cd79995ee84a7) )
 	ROM_LOAD16_BYTE( "matg.p3",  0x100000, 0x080000,  CRC(571f4e8e) SHA1(51babacb5d9fb1cc9e1e56a3b2a355597d04f178) )
@@ -1987,7 +1946,7 @@ ROM_START( mating )
 	ROM_LOAD16_BYTE( "matq.p10", 0x400001, 0x040000,  CRC(90364c3c) SHA1(6a4d2a3dd2cf9040887503888e6f38341578ad64) )
 
 	/* Mating Game has an extra OKI sound chip */
-	ROM_REGION( 0x200000, "oki", 0 )
+	ROM_REGION( 0x200000, REGION_SOUND1, 0 )
 	ROM_LOAD( "matsnd.p1",  0x000000, 0x080000,  CRC(f16df9e3) SHA1(fd9b82d73e18e635a9ea4aabd8c0b4aa2c8c6fdb) )
 	ROM_LOAD( "matsnd.p2",  0x080000, 0x080000,  CRC(0c041621) SHA1(9156bf17ef6652968d9fbdc0b2bde64d3a67459c) )
 	ROM_LOAD( "matsnd.p3",  0x100000, 0x080000,  CRC(c7435af9) SHA1(bd6080afaaaecca0d65e6d4125b46849aa4d1f33) )
@@ -1995,10 +1954,10 @@ ROM_START( mating )
 ROM_END
 
 ROM_START( matinga )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	VID_BIOS
 
-	ROM_REGION( 0x800000, "video", 0 )
+	ROM_REGION( 0x800000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE( "mats.p1",  0x000000, 0x080000,  CRC(ebc7ea7e) SHA1(11015489a803ba5c8dbdafd632424bbd6080aece) ) /* 3 bytes changed from above set...*/
 	ROM_LOAD16_BYTE( "mats.p2",  0x000001, 0x080000,  CRC(a4c7e9b4) SHA1(30148c0257181bb88159e02d2b7cd79995ee84a7) ) /* Just enough to disable the data logger */
 	ROM_LOAD16_BYTE( "matg.p3",  0x100000, 0x080000,  CRC(571f4e8e) SHA1(51babacb5d9fb1cc9e1e56a3b2a355597d04f178) )
@@ -2011,7 +1970,7 @@ ROM_START( matinga )
 	ROM_LOAD16_BYTE( "matq.p10", 0x400001, 0x040000,  CRC(90364c3c) SHA1(6a4d2a3dd2cf9040887503888e6f38341578ad64) )
 
 	/* Mating Game has an extra OKI sound chip */
-	ROM_REGION( 0x200000, "oki", 0 )
+	ROM_REGION( 0x200000, REGION_SOUND1, 0 )
 	ROM_LOAD( "matsnd.p1",  0x000000, 0x080000,  CRC(f16df9e3) SHA1(fd9b82d73e18e635a9ea4aabd8c0b4aa2c8c6fdb) )
 	ROM_LOAD( "matsnd.p2",  0x080000, 0x080000,  CRC(0c041621) SHA1(9156bf17ef6652968d9fbdc0b2bde64d3a67459c) )
 	ROM_LOAD( "matsnd.p3",  0x100000, 0x080000,  CRC(c7435af9) SHA1(bd6080afaaaecca0d65e6d4125b46849aa4d1f33) )
@@ -2020,10 +1979,10 @@ ROM_END
 
 /* Vegas Poker Protoype dumped by HIGHWAYMAN */
 ROM_START( vgpoker )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD("comms-v2.0.bin",  0x00000, 0x10000,  CRC(1717581f) SHA1(40f8cae39a2ab0c89d2bbfd8a37725aaae229c96))
 
-	ROM_REGION( 0x800000, "video", 0 )
+	ROM_REGION( 0x800000, REGION_CPU2, 0 )
 	ROM_LOAD16_BYTE("video-1.bin",  0x000000, 0x010000,  CRC(7ba2396c) SHA1(eb24b802b984315fc2eba4f15c208e2c1925c1c8))
 	ROM_LOAD16_BYTE("video-2.bin",  0x000001, 0x010000,  CRC(4f9e830b) SHA1(f17bebb289c3620bf4c88b2b358a9dab87ac214f))
 	ROM_LOAD16_BYTE("video-3.bin",  0x020000, 0x010000,  CRC(607e0baa) SHA1(9f64a46ef3b9a854e939b5e7f0d1e6e925735922))
@@ -2035,27 +1994,27 @@ ROM_START( vgpoker )
 ROM_END
 
 ROM_START( connect4 )
-	ROM_REGION( 0x10000, "maincpu", ROMREGION_ERASE00  )
+	ROM_REGION( 0x10000, REGION_CPU1, ROMREGION_ERASE00  )
 	ROM_LOAD( "connect4.p2",  0x8000, 0x4000,  CRC(6090633c) SHA1(0cd2725a235bf93cfe94f2ca648d5fccb87b8e5c) )
 	ROM_LOAD( "connect4.p1",  0xC000, 0x4000,  CRC(b1af50c0) SHA1(7c9645ea378f0857b849ca24a239d9114f62da7f) )
 ROM_END
 
 ROM_START( mpu4utst )
-	ROM_REGION( 0x10000, "maincpu", ROMREGION_ERASE00  )
+	ROM_REGION( 0x10000, REGION_CPU1, ROMREGION_ERASE00  )
 	ROM_LOAD( "ut4.p1",  0xC000, 0x4000,  CRC(086dc325) SHA1(923caeb61347ac9d3e6bcec45998ddf04b2c8ffd))
 ROM_END
 
 ROM_START( mpu4tst2 )
-	ROM_REGION( 0x10000, "maincpu", ROMREGION_ERASE00  )
+	ROM_REGION( 0x10000, REGION_CPU1, ROMREGION_ERASE00  )
 	ROM_LOAD( "ut2.p1",  0xE000, 0x2000,  CRC(f7fb6575) SHA1(f7961cbd0801b9561d8cd2d23081043d733e1902))
 ROM_END
 
 ROM_START( mpu4met0 )
-	ROM_REGION( 0x10000, "maincpu", ROMREGION_ERASE00  )
+	ROM_REGION( 0x10000, REGION_CPU1, ROMREGION_ERASE00  )
 	ROM_LOAD( "meter-zero.p1",  0x8000, 0x8000,  CRC(e74297e5) SHA1(49a2cc85eda14199975ec37a794b685c839d3ab9))
 ROM_END
 
-static DRIVER_INIT (connect4)
+DRIVER_INIT (connect4)
 {
 	led_extend=1;
 }
@@ -2079,7 +2038,7 @@ GAME( 199?, mating,  bctvidbs,mpu4_vid, mpu4,     mating,ROT0,   "Barcrest", 		"
 GAME( 199?, matinga, mating,  mpu4_vid, mpu4,     mating,ROT0,   "Barcrest", 		"The Mating Game (Standard)",										GAME_NOT_WORKING|GAME_NO_SOUND )
 GAME( 199?, vgpoker, 0,		  vgpoker,	mpu4,     0,	 ROT0,   "BwB",				"Vegas Poker (Prototype)",											GAME_NOT_WORKING|GAME_NO_SOUND )
 
-GAMEL(1989?,connect4,0,       mpu4mod2, connect4, connect4, ROT0,"Dolbeck Systems", "Connect 4",														GAME_IMPERFECT_GRAPHICS|GAME_REQUIRES_ARTWORK,layout_connect4 )
+GAMEL(1989?,connect4,0,       mpu4mod2, connect4, connect4, ROT0,"Dolbeck Systems", "Connect 4",														GAME_IMPERFECT_GRAPHICS,layout_connect4 )
 GAME( 198?, mpu4utst,0,		  mpu4mod2, mpu4,			 0,	ROT0,"Barcrest", 		"MPU4 Unit Test (Program 4)",										0 )
 GAME( 198?, mpu4tst2,0,		  mpu4mod2, mpu4,			 0,	ROT0,"Barcrest", 		"MPU4 Unit Test (Program 2)",										0 )
 GAME( 198?, mpu4met0,0,		  mpu4mod2, mpu4,			 0, ROT0,"Barcrest", 		"MPU4 Meter Clear ROM",												0 )

@@ -8,6 +8,7 @@
 //============================================================
 
 #include "osdepend.h"
+#include "input.h"
 #include "wiiinput.h"
 #include "wiimisc.h"
 #include <wiiuse/wpad.h>
@@ -29,8 +30,8 @@ static int joypad_get_state(void *device_internal, void *item_internal)
 void wii_init_input(running_machine *machine)
 {
 	int i;
-	input_device_class_enable(machine, DEVICE_CLASS_LIGHTGUN, TRUE);
-	input_device_class_enable(machine, DEVICE_CLASS_JOYSTICK, TRUE);
+	input_device_class_enable(DEVICE_CLASS_LIGHTGUN, TRUE);
+	input_device_class_enable(DEVICE_CLASS_JOYSTICK, TRUE);
 
 	WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
 	WPAD_SetVRes(WPAD_CHAN_ALL, wii_screen_width(), 480);
@@ -43,7 +44,7 @@ void wii_init_input(running_machine *machine)
 		input_device *devinfo;
 
 		snprintf(name, 11, "GameCube %d", i + 1);
-		devinfo = input_device_add(machine, DEVICE_CLASS_JOYSTICK, name, NULL);
+		devinfo = input_device_add(DEVICE_CLASS_JOYSTICK, name, NULL);
 
 		for (j = 0; j < 8; j++)
 			input_device_item_add(devinfo, buttons[j], &gamecube_buttons[i][j], (input_item_id)(ITEM_ID_BUTTON1 + j), joypad_get_state);
@@ -68,7 +69,7 @@ void wii_init_input(running_machine *machine)
 		input_device *devinfo;
 
 		snprintf(name, 10, "Wiimote %d", i + 1);
-		devinfo = input_device_add(machine, DEVICE_CLASS_JOYSTICK, name, NULL);
+		devinfo = input_device_add(DEVICE_CLASS_JOYSTICK, name, NULL);
 
 		for (j = 0; j < 15; j++)
 			input_device_item_add(devinfo, buttons[j], &wiimote_buttons[i][j], (input_item_id)(ITEM_ID_BUTTON1 + j), joypad_get_state);
@@ -91,7 +92,7 @@ void wii_init_input(running_machine *machine)
 		input_device *devinfo;
 
 		snprintf(name, 18, "Wiimote Pointer %d", i + 1);
-		devinfo = input_device_add(machine, DEVICE_CLASS_LIGHTGUN, name, NULL);
+		devinfo = input_device_add(DEVICE_CLASS_LIGHTGUN, name, NULL);
 		input_device_item_add(devinfo, "X", &wiimote_pointer[i][0], ITEM_ID_XAXIS, joypad_get_state);
 		input_device_item_add(devinfo, "Y", &wiimote_pointer[i][1], ITEM_ID_YAXIS, joypad_get_state);
 	}

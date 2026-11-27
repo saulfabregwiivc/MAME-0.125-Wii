@@ -13,28 +13,25 @@
 static INT16 *samplebuf;	/* buffer to decode samples at run time */
 
 
-static SAMPLES_START( cclimber_sh_start )
+static void cclimber_sh_start(void)
 {
-	running_machine *machine = device->machine;
 	samplebuf = 0;
-	if (memory_region(machine, "samples"))
-		samplebuf = auto_alloc_array(machine, INT16, 2 * memory_region_length(machine, "samples"));
+	if (memory_region(REGION_SOUND1))
+		samplebuf = auto_malloc(sizeof(*samplebuf)*2*memory_region_length(REGION_SOUND1));
 }
 
 
-static void cclimber_play_sample(running_machine *machine, int start,int freq,int volume)
+static void cclimber_play_sample(int start,int freq,int volume)
 {
 	int len;
-	int romlen = memory_region_length(machine, "samples");
-	const UINT8 *rom = memory_region(machine, "samples");
-	const device_config *samples = devtag_get_device(machine, "samples");
+	const UINT8 *rom = memory_region(REGION_SOUND1);
 
 
 	if (!rom) return;
 
 	/* decode the rom samples */
 	len = 0;
-	while (start + len < romlen && rom[start+len] != 0x70)
+	while (start + len < memory_region_length(REGION_SOUND1) && rom[start+len] != 0x70)
 	{
 		int sample;
 
@@ -47,13 +44,13 @@ static void cclimber_play_sample(running_machine *machine, int start,int freq,in
 		len++;
 	}
 
-	sample_start_raw(samples,0,samplebuf,2 * len,freq,0);
+	sample_start_raw(0,samplebuf,2 * len,freq,0);
 }
 
 
 static int sample_num,sample_freq,sample_volume;
 
-static WRITE8_DEVICE_HANDLER( cclimber_sample_select_w )
+static WRITE8_HANDLER( cclimber_sample_select_w )
 {
 	sample_num = data;
 }
@@ -74,21 +71,21 @@ WRITE8_HANDLER( cclimber_sample_trigger_w )
 	if (data == 0)
 		return;
 
-	cclimber_play_sample(space->machine, 32 * sample_num,sample_freq,sample_volume);
+	cclimber_play_sample(32 * sample_num,sample_freq,sample_volume);
 }
 
 
-const ay8910_interface cclimber_ay8910_interface =
+const struct AY8910interface cclimber_ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_HANDLER(cclimber_sample_select_w),
-	DEVCB_NULL
+	NULL,
+	NULL,
+	cclimber_sample_select_w,
+	NULL
 };
 
-const samples_interface cclimber_samples_interface =
+const struct Samplesinterface cclimber_samples_interface =
 {
 	1,
 	NULL,

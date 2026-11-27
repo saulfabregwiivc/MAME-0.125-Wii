@@ -33,6 +33,16 @@ osd_ticks_t osd_ticks_per_second(void)
 
 
 //============================================================
+//  osd_profiling_ticks
+//============================================================
+
+osd_ticks_t osd_profiling_ticks(void)
+{
+	// the Wii timebase is a cheap, high resolution counter
+	return gettime();
+}
+
+//============================================================
 //  osd_sleep
 //============================================================
 

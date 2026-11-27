@@ -1742,7 +1742,7 @@ static unsigned Dasm340x0(char *buff, UINT32 pc, int is_34020)
 	return (_pc - __pc) | flags | DASMFLAG_SUPPORTED;
 }
 
-CPU_DISASSEMBLE( tms34010 )
+offs_t tms34010_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	rombase = oprom;
 	rambase = opram;
@@ -1750,7 +1750,7 @@ CPU_DISASSEMBLE( tms34010 )
 	return Dasm340x0(buffer, pc, 0);
 }
 
-CPU_DISASSEMBLE( tms34020 )
+offs_t tms34020_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	rombase = oprom;
 	rambase = opram;

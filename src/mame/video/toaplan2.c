@@ -72,7 +72,7 @@ There seems to be sprite buffering - double buffering actually.
   ---- xxxx  ---- ---- = Priority (0 - Fh)
   ---x ----  ---- ---- = Flip X
   --x- ----  ---- ---- = Flip Y
-  -x-- ----  ---- ---- = Multi-sprite
+  -?-- ----  ---- ---- = unknown / unused
   x--- ----  ---- ---- = Show sprite ?
 
   1
@@ -145,9 +145,8 @@ Pipi & Bibis     | Fix Eight        | V-Five           | Snow Bros. 2     |
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/m68000/m68000.h"
-#include "sound/3812intf.h"
-#include "includes/toaplan2.h"
 
 
 
@@ -156,10 +155,10 @@ Pipi & Bibis     | Fix Eight        | V-Five           | Snow Bros. 2     |
 #define TOAPLAN2_TOP_VRAM_SIZE  0x1000	/* Top Layer  RAM size */
 #define TOAPLAN2_SPRITERAM_SIZE 0x800	/* Sprite     RAM size */
 #define RAIZING_TX_GFXRAM_SIZE  0x8000	/* GFX data decode RAM size */
-size_t toaplan2_tx_vram_size;		 /* 0x2000 Text layer RAM size */
-size_t toaplan2_tx_offs_vram_size;	 /* 0x200 Text layer tile flip and positon ? */
-size_t toaplan2_tx_scroll_vram_size; /* 0x200 Text layer scroll ? */
-size_t batrider_paletteram16_size;
+extern  size_t toaplan2_tx_vram_size;		 /* 0x2000 Text layer RAM size */
+extern  size_t toaplan2_tx_offs_vram_size;	 /* 0x200 Text layer tile flip and positon ? */
+extern  size_t toaplan2_tx_scroll_vram_size; /* 0x200 Text layer scroll ? */
+extern  size_t batrider_paletteram16_size;
 
 
 
@@ -183,37 +182,39 @@ UINT16 *toaplan2_txvideoram16_offs;	/* Text layer tile flip and positon ? */
 UINT16 *toaplan2_txscrollram16;		/* Text layer scroll ? */
 UINT16 *toaplan2_tx_gfxram16;			/* Text Layer RAM based tiles */
 static UINT16 *raizing_tx_gfxram16;			/* Text Layer RAM based tiles (Batrider) */
-static UINT16 toaplan2_overflow_vram;		/* Teki Paki VRAM test is bugged. It goes out of range */
+static int toaplan2_overflow_vram;		/* Teki Paki VRAM test is bugged. It goes out of range */
 
-static UINT16 toaplan2_scroll_reg[2];
-static UINT16 toaplan2_voffs[2];
-static UINT16 bg_scrollx[2];
-static UINT16 bg_scrolly[2];
-static UINT16 fg_scrollx[2];
-static UINT16 fg_scrolly[2];
-static UINT16 top_scrollx[2];
-static UINT16 top_scrolly[2];
-static UINT16 sprite_scrollx[2];
-static UINT16 sprite_scrolly[2];
+static int toaplan2_scroll_reg[2];
+static int toaplan2_voffs[2];
+static int bg_scrollx[2];
+static int bg_scrolly[2];
+static int fg_scrollx[2];
+static int fg_scrolly[2];
+static int top_scrollx[2];
+static int top_scrolly[2];
+static int sprite_scrollx[2];
+static int sprite_scrolly[2];
 static int objectbank_dirty = 0;		/* dirty flag of object bank (for Batrider) */
-static UINT16 batrider_object_bank[8];		/* Batrider object bank */
+static int batrider_object_bank[8];		/* Batrider object bank */
 
 #ifdef MAME_DEBUG
-static int display_bg[2];
-static int display_fg[2];
-static int display_top[2];
+static int display_bg[2]  = { 1, 1 };
+static int display_fg[2]  = { 1, 1 };
+static int display_top[2] = { 1, 1 };
 static int displog = 0;
-static int display_tx;
+static int display_tx = 1;
 #endif
-static int display_sp[2];
+static int display_sp[2] = { 1, 1 };
 
-static UINT8 bg_flip[2] = { 0, 0 };
-static UINT8 fg_flip[2] = { 0, 0 };
-static UINT8 top_flip[2] = { 0, 0 };
-static UINT8 sprite_flip[2] = { 0, 0 };
-static UINT8 tx_flip = 0;
+static int sprite_priority[2][16];
+static int bg_flip[2] = { 0, 0 };
+static int fg_flip[2] = { 0, 0 };
+static int top_flip[2] = { 0, 0 };
+static int sprite_flip[2] = { 0, 0 };
+static int tx_flip = 0;
 
-static UINT8 sprite_priority[2][16];
+extern int toaplan2_sub_cpu;
+
 static UINT8 top_tile_priority[2][16];
 static UINT8 fg_tile_priority[2][16];
 static UINT8 bg_tile_priority[2][16];
@@ -403,34 +404,34 @@ static TILE_GET_INFO( get_text_tile_info )
   Start the video hardware emulation.
 
 ***************************************************************************/
-static void create_tilemaps_0(running_machine *machine)
+static void create_tilemaps_0(void)
 {
-	top_tilemap[0] = tilemap_create(machine, get_top0_tile_info,tilemap_scan_rows,16,16,32,32);
-	fg_tilemap[0] = tilemap_create(machine, get_fg0_tile_info,tilemap_scan_rows,16,16,32,32);
-	bg_tilemap[0] = tilemap_create(machine, get_bg0_tile_info,tilemap_scan_rows,16,16,32,32);
+	top_tilemap[0] = tilemap_create(get_top0_tile_info,tilemap_scan_rows,16,16,32,32);
+	fg_tilemap[0] = tilemap_create(get_fg0_tile_info,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap[0] = tilemap_create(get_bg0_tile_info,tilemap_scan_rows,16,16,32,32);
 
 	tilemap_set_transparent_pen(top_tilemap[0],0);
 	tilemap_set_transparent_pen(fg_tilemap[0],0);
 	tilemap_set_transparent_pen(bg_tilemap[0],0);
 }
 
-static void create_tilemaps_1(running_machine *machine)
+static void create_tilemaps_1(void)
 {
-	top_tilemap[1] = tilemap_create(machine, get_top1_tile_info,tilemap_scan_rows,16,16,32,32);
-	fg_tilemap[1] = tilemap_create(machine, get_fg1_tile_info,tilemap_scan_rows,16,16,32,32);
-	bg_tilemap[1] = tilemap_create(machine, get_bg1_tile_info,tilemap_scan_rows,16,16,32,32);
+	top_tilemap[1] = tilemap_create(get_top1_tile_info,tilemap_scan_rows,16,16,32,32);
+	fg_tilemap[1] = tilemap_create(get_fg1_tile_info,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap[1] = tilemap_create(get_bg1_tile_info,tilemap_scan_rows,16,16,32,32);
 
 	tilemap_set_transparent_pen(top_tilemap[1],0);
 	tilemap_set_transparent_pen(fg_tilemap[1],0);
 	tilemap_set_transparent_pen(bg_tilemap[1],0);
 }
 
-static void truxton2_create_tilemaps_0(running_machine *machine)
+static void truxton2_create_tilemaps_0(void)
 {
-	tx_tilemap = tilemap_create(machine, get_text_tile_info,tilemap_scan_rows,8,8,64,32);
-	top_tilemap[0] = tilemap_create(machine, get_top0_tile_info,tilemap_scan_rows,16,16,32,32);
-	fg_tilemap[0] = tilemap_create(machine, get_fg0_tile_info,tilemap_scan_rows,16,16,32,32);
-	bg_tilemap[0] = tilemap_create(machine, get_bg0_tile_info,tilemap_scan_rows,16,16,32,32);
+	tx_tilemap = tilemap_create(get_text_tile_info,tilemap_scan_rows,8,8,64,32);
+	top_tilemap[0] = tilemap_create(get_top0_tile_info,tilemap_scan_rows,16,16,32,32);
+	fg_tilemap[0] = tilemap_create(get_fg0_tile_info,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap[0] = tilemap_create(get_bg0_tile_info,tilemap_scan_rows,16,16,32,32);
 
 	tilemap_set_scroll_rows(tx_tilemap,8*32);	/* line scrolling */
 	tilemap_set_scroll_cols(tx_tilemap,1);
@@ -441,12 +442,12 @@ static void truxton2_create_tilemaps_0(running_machine *machine)
 	tilemap_set_transparent_pen(bg_tilemap[0],0);
 }
 
-static void batrider_create_tilemaps_0(running_machine *machine)
+static void batrider_create_tilemaps_0(void)
 {
-	tx_tilemap = tilemap_create(machine, get_text_tile_info,tilemap_scan_rows,8,8,64,32);
-	top_tilemap[0] = tilemap_create(machine, batrider_get_top0_tile_info,tilemap_scan_rows,16,16,32,32);
-	fg_tilemap[0] = tilemap_create(machine, batrider_get_fg0_tile_info,tilemap_scan_rows,16,16,32,32);
-	bg_tilemap[0] = tilemap_create(machine, batrider_get_bg0_tile_info,tilemap_scan_rows,16,16,32,32);
+	tx_tilemap = tilemap_create(get_text_tile_info,tilemap_scan_rows,8,8,64,32);
+	top_tilemap[0] = tilemap_create(batrider_get_top0_tile_info,tilemap_scan_rows,16,16,32,32);
+	fg_tilemap[0] = tilemap_create(batrider_get_fg0_tile_info,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap[0] = tilemap_create(batrider_get_bg0_tile_info,tilemap_scan_rows,16,16,32,32);
 
 	tilemap_set_scroll_rows(tx_tilemap,8*32);	/* line scrolling */
 	tilemap_set_scroll_cols(tx_tilemap,1);
@@ -458,112 +459,59 @@ static void batrider_create_tilemaps_0(running_machine *machine)
 }
 
 
-static void toaplan2_vram_alloc(running_machine *machine, int controller)
+static void toaplan2_vram_alloc(int controller)
 {
-	spriteram16_new[controller] = auto_alloc_array_clear(machine, UINT16, TOAPLAN2_SPRITERAM_SIZE/2);
-	spriteram16_now[controller] = auto_alloc_array_clear(machine, UINT16, TOAPLAN2_SPRITERAM_SIZE/2);
-	topvideoram16[controller] = auto_alloc_array_clear(machine, UINT16, TOAPLAN2_TOP_VRAM_SIZE/2);
-	fgvideoram16[controller] = auto_alloc_array_clear(machine, UINT16, TOAPLAN2_FG_VRAM_SIZE/2);
-	bgvideoram16[controller] = auto_alloc_array_clear(machine, UINT16, TOAPLAN2_BG_VRAM_SIZE/2);
+	spriteram16_new[controller] = auto_malloc(TOAPLAN2_SPRITERAM_SIZE);
+	memset(spriteram16_new[controller],0,TOAPLAN2_SPRITERAM_SIZE);
+
+	spriteram16_now[controller] = auto_malloc(TOAPLAN2_SPRITERAM_SIZE);
+	memset(spriteram16_now[controller],0,TOAPLAN2_SPRITERAM_SIZE);
+
+	topvideoram16[controller] = auto_malloc(TOAPLAN2_TOP_VRAM_SIZE);
+	memset(topvideoram16[controller],0,TOAPLAN2_TOP_VRAM_SIZE);
+
+	fgvideoram16[controller] = auto_malloc(TOAPLAN2_FG_VRAM_SIZE);
+	memset(fgvideoram16[controller],0,TOAPLAN2_FG_VRAM_SIZE);
+
+	bgvideoram16[controller] = auto_malloc(TOAPLAN2_BG_VRAM_SIZE);
+	memset(bgvideoram16[controller],0,TOAPLAN2_BG_VRAM_SIZE);
 
 	spriteram16_n[controller] = spriteram16_now[controller];
 }
 
-static void toaplan2_vh_start(running_machine *machine, int controller)
+static void toaplan2_vh_start(int controller)
 {
-	toaplan2_vram_alloc(machine, controller);
+	toaplan2_vram_alloc(controller);
 
 	if (controller == 0)
 	{
-		create_tilemaps_0(machine);
+		create_tilemaps_0();
 	}
 	if (controller == 1)
 	{
-		create_tilemaps_1(machine);
+		create_tilemaps_1();
 	}
-
-#ifdef MAME_DEBUG
-	display_bg[controller] = 1;
-	display_fg[controller] = 1;
-	display_top[controller] = 1;
-	displog = 0;
-	display_tx = 1;
-#endif
-
-	display_sp[controller] = 1;
-}
-
-static void register_state_save(running_machine *machine, int vrams)
-{
-	state_save_register_global_array(machine, toaplan2_scroll_reg);
-	state_save_register_global_array(machine, toaplan2_voffs);
-	state_save_register_global_array(machine, bg_scrollx);
-	state_save_register_global_array(machine, bg_scrolly);
-	state_save_register_global_array(machine, fg_scrollx);
-	state_save_register_global_array(machine, fg_scrolly);
-	state_save_register_global_array(machine, top_scrollx);
-	state_save_register_global_array(machine, top_scrolly);
-	state_save_register_global_array(machine, sprite_scrollx);
-	state_save_register_global_array(machine, sprite_scrolly);
-	state_save_register_global_array(machine, batrider_object_bank);
-
-	state_save_register_global_array(machine, bg_flip);
-	state_save_register_global_array(machine, fg_flip);
-	state_save_register_global_array(machine, top_flip);
-	state_save_register_global_array(machine, sprite_flip);
-	state_save_register_global(machine, tx_flip);
-
-	state_save_register_global_2d_array(machine, sprite_priority);
-	state_save_register_global_2d_array(machine, top_tile_priority);
-	state_save_register_global_2d_array(machine, fg_tile_priority);
-	state_save_register_global_2d_array(machine, bg_tile_priority);
-
-	switch (vrams)
-	{
-	case 2:
-		state_save_register_global_pointer(machine, spriteram16_new[1], TOAPLAN2_SPRITERAM_SIZE/2);
-		state_save_register_global_pointer(machine, spriteram16_now[1], TOAPLAN2_SPRITERAM_SIZE/2);
-		state_save_register_global_pointer(machine, topvideoram16[1], TOAPLAN2_TOP_VRAM_SIZE/2);
-		state_save_register_global_pointer(machine, fgvideoram16[1], TOAPLAN2_FG_VRAM_SIZE/2);
-		state_save_register_global_pointer(machine, bgvideoram16[1], TOAPLAN2_BG_VRAM_SIZE/2);
-		/* fall through */
-	case 1:
-		state_save_register_global_pointer(machine, spriteram16_new[0], TOAPLAN2_SPRITERAM_SIZE/2);
-		state_save_register_global_pointer(machine, spriteram16_now[0], TOAPLAN2_SPRITERAM_SIZE/2);
-		state_save_register_global_pointer(machine, topvideoram16[0], TOAPLAN2_TOP_VRAM_SIZE/2);
-		state_save_register_global_pointer(machine, fgvideoram16[0], TOAPLAN2_FG_VRAM_SIZE/2);
-		state_save_register_global_pointer(machine, bgvideoram16[0], TOAPLAN2_BG_VRAM_SIZE/2);
-		/* fall through */
-	default:
-		break;
-	}
-
 }
 
 VIDEO_START( toaplan2_0 )
 {
 	defaultOffsets();
-	toaplan2_vh_start(machine, 0);
-	register_state_save(machine,1);
+	toaplan2_vh_start(0);
 }
 
 VIDEO_START( toaplan2_1 )
 {
-	toaplan2_vh_start(machine, 0);
-	toaplan2_vh_start(machine, 1);
+	toaplan2_vh_start(0);
+	toaplan2_vh_start(1);
 	defaultOffsets();
-	register_state_save(machine,2);
 }
 
 VIDEO_START( truxton2_0 )
 {
-	toaplan2_vram_alloc(machine, 0);
-	truxton2_create_tilemaps_0(machine);
+	toaplan2_vram_alloc(0);
+	truxton2_create_tilemaps_0();
 
-	if (machine->gfx[2]->srcdata == NULL)
-		gfx_element_set_source(machine->gfx[2], (UINT8 *)toaplan2_tx_gfxram16);
-
-	if(!strcmp(machine->gamedrv->name,"fixeightb"))
+	if(!strcmp(machine->gamedrv->name,"fixeighb"))
 	{
 		xoffset[0]=-26;
 		xoffset[1]=-22;
@@ -581,34 +529,28 @@ VIDEO_START( truxton2_0 )
 		defaultOffsets();
 		tilemap_set_scrolldx(tx_tilemap, 0x1d4 +1, 0x2a);
 	}
-
-	register_state_save(machine,1);
 }
 
 VIDEO_START( bgaregga_0 )
 {
-	toaplan2_vram_alloc(machine, 0);
-	truxton2_create_tilemaps_0(machine);
+	toaplan2_vram_alloc(0);
+	truxton2_create_tilemaps_0();
 	tilemap_set_scrolldx(tx_tilemap, 0x1d4, 0x2a);
 	defaultOffsets();
-	register_state_save(machine,1);
 }
 
 VIDEO_START( batrider_0 )
 {
-	raizing_tx_gfxram16 = auto_alloc_array_clear(machine, UINT16, RAIZING_TX_GFXRAM_SIZE/2);
-	state_save_register_global_pointer(machine, raizing_tx_gfxram16, RAIZING_TX_GFXRAM_SIZE/2);
+	raizing_tx_gfxram16 = auto_malloc(RAIZING_TX_GFXRAM_SIZE);
+	memset(raizing_tx_gfxram16,0,RAIZING_TX_GFXRAM_SIZE);
 
-	gfx_element_set_source(machine->gfx[2], (UINT8 *)raizing_tx_gfxram16);
-
-	toaplan2_vram_alloc(machine, 0);
+	toaplan2_vram_alloc(0);
 	spriteram16_n[0] = spriteram16_new[0];
 
-	batrider_create_tilemaps_0(machine);
+	batrider_create_tilemaps_0();
 
 	tilemap_set_scrolldx(tx_tilemap, 0x1d4, 0x2a);
 	defaultOffsets();
-	register_state_save(machine,1);
 }
 
 
@@ -618,7 +560,7 @@ VIDEO_START( batrider_0 )
 
 ***************************************************************************/
 
-static void toaplan2_voffs_w(offs_t offset, UINT16 data, UINT16 mem_mask, int controller)
+static void toaplan2_voffs_w(offs_t offset, UINT16 data, UINT32 mem_mask, int controller)
 {
 	if (data >= 0x1c00)
 		logerror("Hmmm, unknown video controller %01x layer being selected (%08x)\n",controller,data);
@@ -708,12 +650,15 @@ WRITE16_HANDLER( toaplan2_tx_gfxram16_w )
 	/*** Dynamic GFX decoding for Truxton 2 / FixEight ***/
 
 	UINT16 oldword = toaplan2_tx_gfxram16[offset];
+	UINT8 *toaplan2_tx_gfxram = (UINT8 *)(toaplan2_tx_gfxram16);
 
 	if (oldword != data)
 	{
 		int code = offset/32;
 		COMBINE_DATA(&toaplan2_tx_gfxram16[offset]);
-		gfx_element_mark_dirty(space->machine->gfx[2], code);
+		decodechar(machine->gfx[2], code, toaplan2_tx_gfxram);
+
+		tilemap_mark_all_tiles_dirty(tx_tilemap);
 	}
 }
 
@@ -741,6 +686,7 @@ WRITE16_HANDLER( batrider_textdata_decode )
 	/*** Only done once during start-up ***/
 
 	int code;
+	UINT8 *raizing_tx_gfxram = (UINT8 *)raizing_tx_gfxram16;
 	UINT16 *dest = (UINT16 *)raizing_tx_gfxram16;
 
 	memcpy(dest, toaplan2_txvideoram16, toaplan2_tx_vram_size);
@@ -751,9 +697,10 @@ WRITE16_HANDLER( batrider_textdata_decode )
 	dest += (toaplan2_tx_offs_vram_size/2);
 	memcpy(dest, toaplan2_txscrollram16, toaplan2_tx_scroll_vram_size);
 
-	/* Decode text characters; force them to update immediately */
+	/* Decode text characters */
 	for (code = 0; code < 1024; code++)
-		gfx_element_decode(space->machine->gfx[2], code);
+		decodechar (machine->gfx[2], code, raizing_tx_gfxram);
+	tilemap_mark_all_tiles_dirty(tx_tilemap);
 }
 
 WRITE16_HANDLER( batrider_objectbank_w )
@@ -773,34 +720,27 @@ WRITE16_HANDLER( batrider_objectbank_w )
 
 static int toaplan2_videoram16_r(offs_t offset, int controller)
 {
-	UINT16 video_data = 0;
-	offs_t vram_offset;
+	static UINT16 video_data = 0;
+	static offs_t vram_offset;
 
 
 	switch (toaplan2_voffs[controller] & 0xfc00)
 	{
-		case 0x8400:
-		case 0x8000:
 		case 0x0400:
 		case 0x0000:
 				vram_offset = toaplan2_voffs[controller] & ((TOAPLAN2_BG_VRAM_SIZE/2)-1);
 				video_data = bgvideoram16[controller][vram_offset];
 				break;
-		case 0x8c00:
-		case 0x8800:
 		case 0x0c00:
 		case 0x0800:
 				vram_offset = toaplan2_voffs[controller] & ((TOAPLAN2_FG_VRAM_SIZE/2)-1);
 				video_data = fgvideoram16[controller][vram_offset];
 				break;
-		case 0x9400:
-		case 0x9000:
 		case 0x1400:
 		case 0x1000:
 				vram_offset = toaplan2_voffs[controller] & ((TOAPLAN2_TOP_VRAM_SIZE/2)-1);
 				video_data = topvideoram16[controller][vram_offset];
 				break;
-		case 0x9800:
 		case 0x1800:
 				vram_offset = toaplan2_voffs[controller] & ((TOAPLAN2_SPRITERAM_SIZE/2)-1);
 				video_data = spriteram16_new[controller][vram_offset];
@@ -824,37 +764,30 @@ READ16_HANDLER( toaplan2_1_videoram16_r )
 	return toaplan2_videoram16_r(offset, 1);
 }
 
-static void toaplan2_videoram16_w(offs_t offset, UINT16 data, UINT16 mem_mask, int controller)
+static void toaplan2_videoram16_w(offs_t offset, UINT16 data, UINT32 mem_mask, int controller)
 {
 	offs_t vram_offset;
 
 	switch (toaplan2_voffs[controller] & 0xfc00)
 	{
-		case 0x8400:
-		case 0x8000:
 		case 0x0400:
 		case 0x0000:
 				vram_offset = toaplan2_voffs[controller] & ((TOAPLAN2_BG_VRAM_SIZE/2)-1);
 				COMBINE_DATA(&bgvideoram16[controller][vram_offset]);
 				tilemap_mark_tile_dirty(bg_tilemap[controller],vram_offset/2);
 				break;
-		case 0x8c00:
-		case 0x8800:
 		case 0x0c00:
 		case 0x0800:
 				vram_offset = toaplan2_voffs[controller] & ((TOAPLAN2_FG_VRAM_SIZE/2)-1);
 				COMBINE_DATA(&fgvideoram16[controller][vram_offset]);
 				tilemap_mark_tile_dirty(fg_tilemap[controller],vram_offset/2);
 				break;
-		case 0x9400:
-		case 0x9000:
 		case 0x1400:
 		case 0x1000:
 				vram_offset = toaplan2_voffs[controller] & ((TOAPLAN2_TOP_VRAM_SIZE/2)-1);
 				COMBINE_DATA(&topvideoram16[controller][vram_offset]);
 				tilemap_mark_tile_dirty(top_tilemap[controller],vram_offset/2);
 				break;
-		case 0x9800:
 		case 0x1800:
 				vram_offset = toaplan2_voffs[controller] & ((TOAPLAN2_SPRITERAM_SIZE/2)-1);
 				COMBINE_DATA(&spriteram16_new[controller][vram_offset]);
@@ -878,7 +811,7 @@ WRITE16_HANDLER( toaplan2_1_videoram16_w )
 }
 
 
-static void toaplan2_scroll_reg_select_w(offs_t offset, UINT16 data, UINT16 mem_mask, int controller)
+static void toaplan2_scroll_reg_select_w(offs_t offset, UINT16 data, UINT32 mem_mask, int controller)
 {
 	if (ACCESSING_BITS_0_7)
 	{
@@ -903,7 +836,7 @@ WRITE16_HANDLER( toaplan2_1_scroll_reg_select_w )
 }
 
 
-static void toaplan2_scroll_reg_data_w(running_machine *machine, offs_t offset, UINT16 data, UINT16 mem_mask, int controller)
+static void toaplan2_scroll_reg_data_w(offs_t offset, UINT16 data, UINT32 mem_mask, int controller)
 {
 	/************************************************************************/
 	/***** layer X and Y flips can be set independantly, so emulate it ******/
@@ -1018,12 +951,10 @@ static void toaplan2_scroll_reg_data_w(running_machine *machine, offs_t offset, 
 					if ((toaplan2_sub_cpu == CPU_2_Z80) && (data == 3))
 					{
 						/* HACK! When tilted, sound CPU needs to be reset. */
-						const device_config *ym = devtag_get_device(machine, "ym");
-
-						if (ym && (sound_get_type(ym) == SOUND_YM3812))
+						if (Machine->config->sound[0].type == SOUND_YM3812)
 						{
-							cputag_set_input_line(machine, "audiocpu", INPUT_LINE_RESET, PULSE_LINE);
-							devtag_reset(machine, "ym");
+							cpunum_set_input_line(Machine, 1, INPUT_LINE_RESET, PULSE_LINE);
+							sndti_reset(SOUND_YM3812, 0);
 						}
 					}
 
@@ -1039,31 +970,31 @@ static void toaplan2_scroll_reg_data_w(running_machine *machine, offs_t offset, 
 		vid_controllers = 2;
 	}
 
-	if ( input_code_pressed_once(machine, KEYCODE_W) )
+	if ( input_code_pressed_once(KEYCODE_W) )
 	{
 		display_tx += 1;
 		display_tx &= 1;
 		if (toaplan2_txvideoram16 != 0)
 			tilemap_set_enable(tx_tilemap, display_tx);
 	}
-	if ( input_code_pressed_once(machine, KEYCODE_L) )
+	if ( input_code_pressed_once(KEYCODE_L) )
 	{
 		display_sp[0] += 1;
 		display_sp[0] &= 1;
 	}
-	if ( input_code_pressed_once(machine, KEYCODE_K) )
+	if ( input_code_pressed_once(KEYCODE_K) )
 	{
 		display_top[0] += 1;
 		display_top[0] &= 1;
 		tilemap_set_enable(top_tilemap[0], display_top[0]);
 	}
-	if ( input_code_pressed_once(machine, KEYCODE_J) )
+	if ( input_code_pressed_once(KEYCODE_J) )
 	{
 		display_fg[0] += 1;
 		display_fg[0] &= 1;
 		tilemap_set_enable(fg_tilemap[0], display_fg[0]);
 	}
-	if ( input_code_pressed_once(machine, KEYCODE_H) )
+	if ( input_code_pressed_once(KEYCODE_H) )
 	{
 		display_bg[0] += 1;
 		display_bg[0] &= 1;
@@ -1071,24 +1002,24 @@ static void toaplan2_scroll_reg_data_w(running_machine *machine, offs_t offset, 
 	}
 	if (vid_controllers == 2)
 	{
-		if ( input_code_pressed_once(machine, KEYCODE_O) )
+		if ( input_code_pressed_once(KEYCODE_O) )
 		{
 			display_sp[1] += 1;
 			display_sp[1] &= 1;
 		}
-		if ( input_code_pressed_once(machine, KEYCODE_I) )
+		if ( input_code_pressed_once(KEYCODE_I) )
 		{
 			display_top[1] += 1;
 			display_top[1] &= 1;
 			tilemap_set_enable(top_tilemap[1], display_top[1]);
 		}
-		if ( input_code_pressed_once(machine, KEYCODE_U) )
+		if ( input_code_pressed_once(KEYCODE_U) )
 		{
 			display_fg[1] += 1;
 			display_fg[1] &= 1;
 			tilemap_set_enable(fg_tilemap[1], display_fg[1]);
 		}
-		if ( input_code_pressed_once(machine, KEYCODE_Y) )
+		if ( input_code_pressed_once(KEYCODE_Y) )
 		{
 			display_bg[1] += 1;
 			display_bg[1] &= 1;
@@ -1100,12 +1031,12 @@ static void toaplan2_scroll_reg_data_w(running_machine *machine, offs_t offset, 
 
 WRITE16_HANDLER( toaplan2_0_scroll_reg_data_w )
 {
-	toaplan2_scroll_reg_data_w(space->machine, offset, data, mem_mask, 0);
+	toaplan2_scroll_reg_data_w(offset, data, mem_mask, 0);
 }
 
 WRITE16_HANDLER( toaplan2_1_scroll_reg_data_w )
 {
-	toaplan2_scroll_reg_data_w(space->machine, offset, data, mem_mask, 1);
+	toaplan2_scroll_reg_data_w(offset, data, mem_mask, 1);
 }
 
 
@@ -1130,7 +1061,7 @@ WRITE16_HANDLER( pipibibi_scroll_w )
 		}
 
 		toaplan2_scroll_reg[0] = offset;
-		toaplan2_scroll_reg_data_w(space->machine, offset, data, mem_mask, 0);
+		toaplan2_scroll_reg_data_w(offset, data, mem_mask, 0);
 	}
 }
 
@@ -1160,9 +1091,9 @@ WRITE16_HANDLER( pipibibi_spriteram16_w )
 
 
 
-static void toaplan2_log_vram(running_machine *machine)
-{
 #ifdef MAME_DEBUG
+static void toaplan2_log_vram(void)
+{
 	offs_t sprite_voffs, tile_voffs;
 	int vid_controllers = 1;
 
@@ -1172,7 +1103,7 @@ static void toaplan2_log_vram(running_machine *machine)
 		vid_controllers = 2;
 	}
 
-	if ( input_code_pressed_once(machine, KEYCODE_M) )
+	if ( input_code_pressed_once(KEYCODE_M) )
 	{
 		UINT16 *source_now0  = (UINT16 *)(spriteram16_now[0]);
 		UINT16 *source_new0  = (UINT16 *)(spriteram16_new[0]);
@@ -1223,7 +1154,7 @@ static void toaplan2_log_vram(running_machine *machine)
 			}
 		}
 	}
-	if ( input_code_pressed_once(machine, KEYCODE_N) )
+	if ( input_code_pressed_once(KEYCODE_N) )
 	{
 		int tchar[2], tattr[2];
 		logerror("Scrolls   BG-X  BG-Y   FG-X  FG-Y   TOP-X  TOP-Y   Sprite-X  Sprite-Y\n");
@@ -1248,7 +1179,7 @@ static void toaplan2_log_vram(running_machine *machine)
 			}
 		}
 	}
-	if ( input_code_pressed_once(machine, KEYCODE_B) )
+	if ( input_code_pressed_once(KEYCODE_B) )
 	{
 		int tchar[2], tattr[2];
 		logerror("Scrolls   BG-X  BG-Y   FG-X  FG-Y   TOP-X  TOP-Y   Sprite-X  Sprite-Y\n");
@@ -1273,7 +1204,7 @@ static void toaplan2_log_vram(running_machine *machine)
 			}
 		}
 	}
-	if ( input_code_pressed_once(machine, KEYCODE_V) )
+	if ( input_code_pressed_once(KEYCODE_V) )
 	{
 		int tchar[2], tattr[2];
 		logerror("Scrolls   BG-X  BG-Y   FG-X  FG-Y   TOP-X  TOP-Y   Sprite-X  Sprite-Y\n");
@@ -1299,10 +1230,10 @@ static void toaplan2_log_vram(running_machine *machine)
 		}
 	}
 
-	if ( input_code_pressed_once(machine, KEYCODE_C) )
+	if ( input_code_pressed_once(KEYCODE_C) )
 		logerror("Mark here\n");
 
-	if ( input_code_pressed_once(machine, KEYCODE_E) )
+	if ( input_code_pressed_once(KEYCODE_E) )
 	{
 		displog += 1;
 		displog &= 1;
@@ -1316,8 +1247,8 @@ static void toaplan2_log_vram(running_machine *machine)
 			logerror("---1-->   %04x  %04x   %04x  %04x    %04x  %04x       %04x    %04x\n", bg_scrollx[1],bg_scrolly[1],fg_scrollx[1],fg_scrolly[1],top_scrollx[1],top_scrolly[1],sprite_scrollx[1], sprite_scrolly[1]);
 		}
 	}
-#endif
 }
+#endif
 
 
 
@@ -1325,19 +1256,16 @@ static void toaplan2_log_vram(running_machine *machine)
     Sprite Handlers
 ***************************************************************************/
 
-static void draw_sprites( running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, int controller, int priority_to_display, int bank_sel )
+static void draw_sprites( bitmap_t *bitmap, const rectangle *cliprect, int controller, int priority_to_display, int bank_sel )
 {
-	const gfx_element *gfx = machine->gfx[ ((controller*2)+1) ];
+	const gfx_element *gfx = Machine->gfx[ ((controller*2)+1) ];
 
-	int offs, old_x, old_y;
+	int offs;
 
 	UINT16 *source = (UINT16 *)(spriteram16_n[controller]);
 
 
 	priority_to_display <<= 8;
-
-	old_x = (-(sprite_scrollx[controller]+xoffset[3])) & 0x1ff;
-	old_y = (-(sprite_scrolly[controller]+yoffset[3])) & 0x1ff;
 
 	for (offs = 0; offs < (TOAPLAN2_SPRITERAM_SIZE/2); offs += 4)
 	{
@@ -1367,17 +1295,8 @@ static void draw_sprites( running_machine *machine, bitmap_t *bitmap, const rect
 			sprite_sizey = ((source[offs + 3] & 0x0f) + 1) * 8;
 
 			/***** find position to display sprite *****/
-			if (!(attrib & 0x4000))
-			{
-				sx_base = ((source[offs + 2] >> 7) - (sprite_scrollx[controller]+xoffset[3])) & 0x1ff;
-				sy_base = ((source[offs + 3] >> 7) - (sprite_scrolly[controller]+yoffset[3])) & 0x1ff;
-			} else {
-				sx_base = (old_x + (source[offs + 2] >> 7)) & 0x1ff;
-				sy_base = (old_y + (source[offs + 3] >> 7)) & 0x1ff;
-			}
-
-			old_x = sx_base;
-			old_y = sy_base;
+			sx_base = ((source[offs + 2] >> 7) - (sprite_scrollx[controller]+xoffset[3])) & 0x1ff;
+			sy_base = ((source[offs + 3] >> 7) - (sprite_scrolly[controller]+yoffset[3])) & 0x1ff;
 
 			flipx = attrib & TOAPLAN2_SPRITE_FLIPX;
 			flipy = attrib & TOAPLAN2_SPRITE_FLIPY;
@@ -1426,10 +1345,11 @@ static void draw_sprites( running_machine *machine, bitmap_t *bitmap, const rect
 					if (flipx) sx = sx_base - dim_x;
 					else       sx = sx_base + dim_x;
 
-					drawgfx_transpen(bitmap,cliprect,gfx,sprite,
+					drawgfx(bitmap,gfx,sprite,
 						color,
 						flipx,flipy,
-						sx,sy,0);
+						sx,sy,
+						cliprect,TRANSPARENCY_PEN,0);
 
 					sprite++ ;
 				}
@@ -1503,12 +1423,15 @@ VIDEO_UPDATE( toaplan2_0 )
 {
 	int priority;
 
-	toaplan2_log_vram(screen->machine);
+
+#ifdef MAME_DEBUG
+	toaplan2_log_vram();
+#endif
 
 	mark_sprite_priority(0);
 	mark_tile_priority(0);
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	for (priority = 0; priority < 16; priority++)
 	{
@@ -1516,7 +1439,7 @@ VIDEO_UPDATE( toaplan2_0 )
 		if (fg_tile_priority[0][priority]) tilemap_draw(bitmap,cliprect,fg_tilemap[0],priority,0);
 		if (top_tile_priority[0][priority]) tilemap_draw(bitmap,cliprect,top_tilemap[0],priority,0);
 		if (sprite_priority[0][priority])
-			draw_sprites(screen->machine,bitmap,cliprect,0,priority,0);
+			draw_sprites(bitmap,cliprect,0,priority,0);
 	}
 	return 0;
 }
@@ -1525,14 +1448,17 @@ VIDEO_UPDATE( dogyuun_1 )
 {
 	int priority;
 
-	toaplan2_log_vram(screen->machine);
+
+#ifdef MAME_DEBUG
+	toaplan2_log_vram();
+#endif
 
 	mark_sprite_priority(0);
 	mark_sprite_priority(1);
 	mark_tile_priority(0);
 	mark_tile_priority(1);
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	for (priority = 0; priority < 16; priority++)
 	{
@@ -1540,7 +1466,7 @@ VIDEO_UPDATE( dogyuun_1 )
 		if (fg_tile_priority[1][priority]) tilemap_draw(bitmap,cliprect,fg_tilemap[1],priority,0);
 		if (top_tile_priority[1][priority]) tilemap_draw(bitmap,cliprect,top_tilemap[1],priority,0);
 		if (sprite_priority[1][priority])
-			draw_sprites(screen->machine,bitmap,cliprect,1,priority,0);
+			draw_sprites(bitmap,cliprect,1,priority,0);
 	}
 	for (priority = 0; priority < 16; priority++)
 	{
@@ -1548,7 +1474,7 @@ VIDEO_UPDATE( dogyuun_1 )
 		if (fg_tile_priority[0][priority]) tilemap_draw(bitmap,cliprect,fg_tilemap[0],priority,0);
 		if (top_tile_priority[0][priority]) tilemap_draw(bitmap,cliprect,top_tilemap[0],priority,0);
 		if (sprite_priority[0][priority])
-			draw_sprites(screen->machine,bitmap,cliprect,0,priority,0);
+			draw_sprites(bitmap,cliprect,0,priority,0);
 	}
 	return 0;
 }
@@ -1557,14 +1483,17 @@ VIDEO_UPDATE( batsugun_1 )
 {
 	int priority;
 
-	toaplan2_log_vram(screen->machine);
+
+#ifdef MAME_DEBUG
+	toaplan2_log_vram();
+#endif
 
 	mark_sprite_priority(0);
 	mark_sprite_priority(1);
 	mark_tile_priority(0);
 	mark_tile_priority(1);
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	for (priority = 0; priority < 16; priority++)
 	{
@@ -1574,14 +1503,14 @@ VIDEO_UPDATE( batsugun_1 )
 		if (fg_tile_priority[1][priority]) tilemap_draw(bitmap,cliprect,fg_tilemap[1],priority,0);
 		if (top_tile_priority[0][priority]) tilemap_draw(bitmap,cliprect,top_tilemap[0],priority,0);
 		if (sprite_priority[0][priority])
-			draw_sprites(screen->machine,bitmap,cliprect,0,priority,0);
+			draw_sprites(bitmap,cliprect,0,priority,0);
 	}
 
 	for (priority = 0; priority < 16; priority++)
 	{
 		if (top_tile_priority[1][priority]) tilemap_draw(bitmap,cliprect,top_tilemap[1],priority,0);
 		if (sprite_priority[1][priority])
-			draw_sprites(screen->machine,bitmap,cliprect,1,priority,0);
+			draw_sprites(bitmap,cliprect,1,priority,0);
 	}
 
 	return 0;
@@ -1602,7 +1531,9 @@ VIDEO_UPDATE( batrider_0 )
 	rectangle clip;
 	const rectangle *visarea = video_screen_get_visible_area(screen);
 
-	toaplan2_log_vram(screen->machine);
+#ifdef MAME_DEBUG
+	toaplan2_log_vram();
+#endif
 
 	mark_sprite_priority(0);
 	mark_tile_priority(0);
@@ -1616,7 +1547,7 @@ VIDEO_UPDATE( batrider_0 )
 		objectbank_dirty = 0;
 	}
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	for (priority = 0; priority < 16; priority++)
 	{
@@ -1624,7 +1555,7 @@ VIDEO_UPDATE( batrider_0 )
 		if (fg_tile_priority[0][priority]) tilemap_draw(bitmap,cliprect,fg_tilemap[0],priority,0);
 		if (top_tile_priority[0][priority]) tilemap_draw(bitmap,cliprect,top_tilemap[0],priority,0);
 		if (sprite_priority[0][priority])
-			draw_sprites(screen->machine,bitmap,cliprect,0,priority,1);	/* consider bank select */
+			draw_sprites(bitmap,cliprect,0,priority,1);	/* consider bank select */
 	}
 
 	clip.min_x = visarea->min_x;
@@ -1647,12 +1578,15 @@ VIDEO_UPDATE( mahoudai_0 )
 {
 	int priority;
 
-	toaplan2_log_vram(screen->machine);
+
+#ifdef MAME_DEBUG
+	toaplan2_log_vram();
+#endif
 
 	mark_sprite_priority(0);
 	mark_tile_priority(0);
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	if (bg_tile_priority[0][0]) tilemap_draw(bitmap,cliprect,bg_tilemap[0],0,0);
 	if (fg_tile_priority[0][0]) tilemap_draw(bitmap,cliprect,fg_tilemap[0],0,0);
@@ -1663,10 +1597,10 @@ VIDEO_UPDATE( mahoudai_0 )
 		if (fg_tile_priority[0][priority]) tilemap_draw(bitmap,cliprect,fg_tilemap[0],priority,0);
 		if (top_tile_priority[0][priority]) tilemap_draw(bitmap,cliprect,top_tilemap[0],priority,0);
 		if (sprite_priority[0][priority-1])
-			draw_sprites(screen->machine,bitmap,cliprect,0,priority-1,0);
+			draw_sprites(bitmap,cliprect,0,priority-1,0);
 	}
 	if (sprite_priority[0][15])
-		draw_sprites(screen->machine,bitmap,cliprect,0,15,0);
+		draw_sprites(bitmap,cliprect,0,15,0);
 	tilemap_draw(bitmap,cliprect,tx_tilemap,0,0);
 	return 0;
 }

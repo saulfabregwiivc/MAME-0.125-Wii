@@ -105,15 +105,17 @@
 
 ***************************************************************************/
 
+#ifdef ENABLE_DEBUGGER
+
 #include "driver.h"
+#include "deprecat.h"
 #include "machine/fd1094.h"
-#include "cpu/m68000/m68kcpu.h"
+#include "cpu/m68000/m68k.h"
 
 #include "debug/debugcmd.h"
 #include "debug/debugcon.h"
 #include "debug/debugcpu.h"
 #include "debug/debugvw.h"
-#include "machine/fddebug.h"
 
 
 
@@ -246,7 +248,7 @@ static UINT16 *				keystatus;
 static UINT32				keystatus_words;
 
 /* key changed callback */
-static void					(*key_changed)(running_machine *);
+static void					(*key_changed)(void);
 
 
 
@@ -254,41 +256,42 @@ static void					(*key_changed)(running_machine *);
     FUNCTION PROTOTYPES
 ***************************************************************************/
 
-static void set_default_key_params(running_machine *machine);
-static void load_overlay_file(running_machine *machine);
-static void save_overlay_file(running_machine *machine);
+static void set_default_key_params(void);
+static void load_overlay_file(void);
+static void save_overlay_file(void);
+static void fd1094_regenerate_key(void);
 
-static int instruction_hook(const device_config *device, offs_t curpc);
+static int instruction_hook(offs_t curpc);
 
-static void execute_fdsave(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdoutput(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdseed(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdlockguess(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdeliminate(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdunlock(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdignore(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdundo(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdstatus(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdstate(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdpc(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdsearch(running_machine *machine, int ref, int params, const char **param);
-static void execute_fddasm(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdcset(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdclist(running_machine *machine, int ref, int params, const char **param);
-static void execute_fdcsearch(running_machine *machine, int ref, int params, const char **param);
+static void execute_fdsave(int ref, int params, const char **param);
+static void execute_fdoutput(int ref, int params, const char **param);
+static void execute_fdseed(int ref, int params, const char **param);
+static void execute_fdlockguess(int ref, int params, const char **param);
+static void execute_fdeliminate(int ref, int params, const char **param);
+static void execute_fdunlock(int ref, int params, const char **param);
+static void execute_fdignore(int ref, int params, const char **param);
+static void execute_fdundo(int ref, int params, const char **param);
+static void execute_fdstatus(int ref, int params, const char **param);
+static void execute_fdstate(int ref, int params, const char **param);
+static void execute_fdpc(int ref, int params, const char **param);
+static void execute_fdsearch(int ref, int params, const char **param);
+static void execute_fddasm(int ref, int params, const char **param);
+static void execute_fdcset(int ref, int params, const char **param);
+static void execute_fdclist(int ref, int params, const char **param);
+static void execute_fdcsearch(int ref, int params, const char **param);
 
-static fd1094_possibility *try_all_possibilities(const address_space *space, int basepc, int offset, int length, UINT8 *instrbuffer, UINT8 *keybuffer, fd1094_possibility *possdata);
-static void tag_possibility(running_machine *machine, fd1094_possibility *possdata, UINT8 status);
+static fd1094_possibility *try_all_possibilities(int basepc, int offset, int length, UINT8 *instrbuffer, UINT8 *keybuffer, fd1094_possibility *possdata);
+static void tag_possibility(fd1094_possibility *possdata, UINT8 status);
 
-static void perform_constrained_search(running_machine *machine);
+static void perform_constrained_search(void);
 static UINT32 find_global_key_matches(UINT32 startwith, UINT16 *output);
 static int find_constraint_sequence(UINT32 global, int quick);
 static int does_key_work_for_constraints(const UINT16 *base, UINT8 *key);
 static UINT32 reconstruct_base_seed(int keybaseaddr, UINT32 startseed);
 
-static void build_optable(running_machine *machine);
-static int validate_ea(const address_space *space, UINT32 pc, UINT8 modereg, const UINT8 *parambase, UINT32 flags);
-static int validate_opcode(const address_space *space, UINT32 pc, const UINT8 *opdata, int maxwords);
+static void build_optable(void);
+static int validate_ea(UINT32 pc, UINT8 modereg, const UINT8 *parambase, UINT32 flags);
+static int validate_opcode(UINT32 pc, const UINT8 *opdata, int maxwords);
 
 
 
@@ -414,13 +417,13 @@ INLINE void set_constraint(fd1094_constraint *constraint, UINT32 pc, UINT16 stat
     for a given address
 -----------------------------------------------*/
 
-INLINE void print_possibilities(running_machine *machine)
+INLINE void print_possibilities(void)
 {
 	int i;
 
-	debug_console_printf(machine, "Possibilities @ %06X:\n", posslist[0].basepc);
+	debug_console_printf("Possibilities @ %06X:\n", posslist[0].basepc);
 	for (i = 0; i < posscount; i++)
-		debug_console_printf(machine, " %c%2x: %s\n", posslist[i].iffy ? ' ' : '*', i, posslist[i].dasm);
+		debug_console_printf(" %c%2x: %s\n", posslist[i].iffy ? ' ' : '*', i, posslist[i].dasm);
 }
 
 
@@ -429,14 +432,14 @@ INLINE void print_possibilities(running_machine *machine)
     0=no, 1=yes, 2=unlikely
 -----------------------------------------------*/
 
-INLINE int pc_is_valid(const address_space *space, UINT32 pc, UINT32 flags)
+INLINE int pc_is_valid(UINT32 pc, UINT32 flags)
 {
 	/* if we're odd or out of range, fail */
 	if ((pc & 1) == 1)
 		return 0;
 	if (pc & 0xff000000)
 		return 0;
-	if (memory_decrypted_read_ptr(space, pc) == NULL)
+	if (memory_get_op_ptr(cpu_getactivecpu(), pc, 0) == NULL)
 		return 0;
 	return 1;
 }
@@ -447,11 +450,11 @@ INLINE int pc_is_valid(const address_space *space, UINT32 pc, UINT32 flags)
     valid? 0=no, 1=yes, 2=unlikely
 -----------------------------------------------*/
 
-INLINE int addr_is_valid(const address_space *space, UINT32 addr, UINT32 flags)
+INLINE int addr_is_valid(UINT32 addr, UINT32 flags)
 {
 	/* if this a JMP, the address is a PC */
 	if (flags & OF_JMP)
-		return pc_is_valid(space, addr, flags);
+		return pc_is_valid(addr, flags);
 
 	/* if we're odd or out of range, fail */
 	if ((flags & OF_SIZEMASK) != OF_BYTE && (addr & 1) == 1)
@@ -460,7 +463,7 @@ INLINE int addr_is_valid(const address_space *space, UINT32 addr, UINT32 flags)
 		return 0;
 
 	/* if we're invalid, fail */
-	if (strcmp(memory_get_handler_string(space, 0, addr), "segaic16_memory_mapper_lsb_r") == 0)
+	if (strcmp(memory_get_handler_string(0, cpu_getactivecpu(), ADDRESS_SPACE_PROGRAM, addr), "segaic16_memory_mapper_lsb_r") == 0)
 		return 2;
 
 	return 1;
@@ -476,31 +479,32 @@ INLINE int addr_is_valid(const address_space *space, UINT32 addr, UINT32 flags)
     fd1094_init_debugging - set up debugging
 -----------------------------------------------*/
 
-void fd1094_init_debugging(running_machine *machine, const char *cpureg, const char *keyreg, const char *statreg, void (*changed)(running_machine *))
+void fd1094_init_debugging(int cpureg, int keyreg, int statreg, void (*changed)(void))
 {
 	/* set the key changed callback */
 	key_changed = changed;
 
 	/* set up the regions */
-	coderegion = (UINT16 *)memory_region(machine, cpureg);
-	coderegion_words = memory_region_length(machine, cpureg) / 2;
-	keyregion = (UINT8 *)memory_region(machine, keyreg);
-	keystatus = (UINT16 *)memory_region(machine, statreg);
-	keystatus_words = memory_region_length(machine, statreg) / 2;
+	coderegion = (UINT16 *)memory_region(cpureg);
+	coderegion_words = memory_region_length(cpureg) / 2;
+	keyregion = (UINT8 *)memory_region(keyreg);
+	keystatus = (UINT16 *)memory_region(statreg);
+	keystatus_words = memory_region_length(statreg) / 2;
 	assert(coderegion_words == keystatus_words);
 
 	/* allocate memory for the ignore table */
-	ignorepc = auto_alloc_array_clear(machine, UINT8, 1 << 23);
+	ignorepc = auto_malloc(1 << 23);
+	memset(ignorepc, 0, 1 << 23);
 
 	/* allocate memory for the undo buffer */
-	undobuff = auto_alloc_array(machine, UINT8, keystatus_words * 2);
+	undobuff = auto_malloc(keystatus_words * 2);
 	memcpy(undobuff, keystatus, keystatus_words * 2);
 
 	/* allocate memory for the possible seeds array */
-	possible_seed = auto_alloc_array(machine, UINT32, 65536);
+	possible_seed = auto_malloc(65536 * sizeof(possible_seed[0]));
 
 	/* build the opcode table */
-	build_optable(machine);
+	build_optable();
 
 	/* set up default constraints */
 	constcount = 0;
@@ -510,36 +514,36 @@ void fd1094_init_debugging(running_machine *machine, const char *cpureg, const c
 	set_constraint(&constraints[constcount++], 0x000006, FD1094_STATE_RESET, 0x0000, 0xc001);
 
 	/* determine the key parameters */
-	set_default_key_params(machine);
+	set_default_key_params();
 
 	/* read the key overlay file */
-	load_overlay_file(machine);
+	load_overlay_file();
 
 	/* add some commands */
-	debug_console_register_command(machine, "fdsave", CMDFLAG_NONE, 0, 0, 0, execute_fdsave);
-	debug_console_register_command(machine, "fdoutput", CMDFLAG_NONE, 0, 1, 1, execute_fdoutput);
-	debug_console_register_command(machine, "fdseed", CMDFLAG_NONE, 0, 2, 2, execute_fdseed);
-	debug_console_register_command(machine, "fdguess", CMDFLAG_NONE, STATUS_GUESS, 1, 1, execute_fdlockguess);
-	debug_console_register_command(machine, "fdlock", CMDFLAG_NONE, STATUS_LOCKED, 1, 1, execute_fdlockguess);
-	debug_console_register_command(machine, "fdeliminate", CMDFLAG_NONE, 0, 1, 10, execute_fdeliminate);
-	debug_console_register_command(machine, "fdunlock", CMDFLAG_NONE, 0, 1, 1, execute_fdunlock);
-	debug_console_register_command(machine, "fdignore", CMDFLAG_NONE, 0, 0, 1, execute_fdignore);
-	debug_console_register_command(machine, "fdundo", CMDFLAG_NONE, 0, 0, 0, execute_fdundo);
-	debug_console_register_command(machine, "fdstatus", CMDFLAG_NONE, 0, 0, 0, execute_fdstatus);
-	debug_console_register_command(machine, "fdstate", CMDFLAG_NONE, 0, 0, 1, execute_fdstate);
-	debug_console_register_command(machine, "fdpc", CMDFLAG_NONE, 0, 0, 1, execute_fdpc);
-	debug_console_register_command(machine, "fdsearch", CMDFLAG_NONE, 0, 0, 0, execute_fdsearch);
-	debug_console_register_command(machine, "fddasm", CMDFLAG_NONE, 0, 1, 1, execute_fddasm);
-	debug_console_register_command(machine, "fdcset", CMDFLAG_NONE, 0, 2, 4, execute_fdcset);
-	debug_console_register_command(machine, "fdclist", CMDFLAG_NONE, 0, 0, 0, execute_fdclist);
-	debug_console_register_command(machine, "fdcsearch", CMDFLAG_NONE, 0, 0, 0, execute_fdcsearch);
+	debug_console_register_command("fdsave", CMDFLAG_NONE, 0, 0, 0, execute_fdsave);
+	debug_console_register_command("fdoutput", CMDFLAG_NONE, 0, 1, 1, execute_fdoutput);
+	debug_console_register_command("fdseed", CMDFLAG_NONE, 0, 2, 2, execute_fdseed);
+	debug_console_register_command("fdguess", CMDFLAG_NONE, STATUS_GUESS, 1, 1, execute_fdlockguess);
+	debug_console_register_command("fdlock", CMDFLAG_NONE, STATUS_LOCKED, 1, 1, execute_fdlockguess);
+	debug_console_register_command("fdeliminate", CMDFLAG_NONE, 0, 1, 10, execute_fdeliminate);
+	debug_console_register_command("fdunlock", CMDFLAG_NONE, 0, 1, 1, execute_fdunlock);
+	debug_console_register_command("fdignore", CMDFLAG_NONE, 0, 0, 1, execute_fdignore);
+	debug_console_register_command("fdundo", CMDFLAG_NONE, 0, 0, 0, execute_fdundo);
+	debug_console_register_command("fdstatus", CMDFLAG_NONE, 0, 0, 0, execute_fdstatus);
+	debug_console_register_command("fdstate", CMDFLAG_NONE, 0, 0, 1, execute_fdstate);
+	debug_console_register_command("fdpc", CMDFLAG_NONE, 0, 0, 1, execute_fdpc);
+	debug_console_register_command("fdsearch", CMDFLAG_NONE, 0, 0, 0, execute_fdsearch);
+	debug_console_register_command("fddasm", CMDFLAG_NONE, 0, 1, 1, execute_fddasm);
+	debug_console_register_command("fdcset", CMDFLAG_NONE, 0, 2, 4, execute_fdcset);
+	debug_console_register_command("fdclist", CMDFLAG_NONE, 0, 0, 0, execute_fdclist);
+	debug_console_register_command("fdcsearch", CMDFLAG_NONE, 0, 0, 0, execute_fdcsearch);
 
 	/* set up the instruction hook */
-	debug_cpu_set_instruction_hook(cputag_get_cpu(machine, "maincpu"), instruction_hook);
+	debug_set_instruction_hook(0, instruction_hook);
 
 	/* regenerate the key */
 	if (keydirty)
-		fd1094_regenerate_key(machine);
+		fd1094_regenerate_key();
 }
 
 
@@ -548,7 +552,7 @@ void fd1094_init_debugging(running_machine *machine, const char *cpureg, const c
     name, set some defaults
 -----------------------------------------------*/
 
-static void set_default_key_params(running_machine *machine)
+static void set_default_key_params(void)
 {
 	static const struct
 	{
@@ -557,14 +561,14 @@ static void set_default_key_params(running_machine *machine)
 		UINT32			seed;
 	} default_keys[] =
 	{
-		{ "altbeastj1", 0xFCAFF9F9, 0x177AC6 },
+		{ "altbeaj1", 0xFCAFF9F9, 0x177AC6 },
 		{ "bullet",   0x12A8F9EC, 0x1B1FC3 },
 	};
 	int keynum;
 
 	/* look for a matching game and set the key appropriately */
 	for (keynum = 0; keynum < ARRAY_LENGTH(default_keys); keynum++)
-		if (strcmp(machine->gamedrv->name, default_keys[keynum].gamename) == 0)
+		if (strcmp(Machine->gamedrv->name, default_keys[keynum].gamename) == 0)
 		{
 			fd1094_global = default_keys[keynum].global;
 			fd1094_seed = default_keys[keynum].seed;
@@ -579,7 +583,7 @@ static void set_default_key_params(running_machine *machine)
     file
 -----------------------------------------------*/
 
-static void load_overlay_file(running_machine *machine)
+static void load_overlay_file(void)
 {
 	char filename[20];
 	file_error filerr;
@@ -587,7 +591,7 @@ static void load_overlay_file(running_machine *machine)
 	int pcaddr;
 
 	/* determine the filename and open the file */
-	sprintf(filename, "%s.kov", machine->gamedrv->name);
+	sprintf(filename, "%s.kov", Machine->gamedrv->name);
 	filerr = mame_fopen(SEARCHPATH_RAW, filename, OPEN_FLAG_READ, &file);
 	if (filerr == FILERR_NONE)
 	{
@@ -609,7 +613,7 @@ static void load_overlay_file(running_machine *machine)
     file
 -----------------------------------------------*/
 
-static void save_overlay_file(running_machine *machine)
+static void save_overlay_file(void)
 {
 	char filename[20];
 	file_error filerr;
@@ -617,7 +621,7 @@ static void save_overlay_file(running_machine *machine)
 	int pcaddr;
 
 	/* determin the filename and open the file */
-	sprintf(filename, "%s.kov", machine->gamedrv->name);
+	sprintf(filename, "%s.kov", Machine->gamedrv->name);
 	filerr = mame_fopen(SEARCHPATH_RAW, filename, OPEN_FLAG_WRITE | OPEN_FLAG_CREATE, &file);
 	if (filerr == FILERR_NONE)
 	{
@@ -642,7 +646,7 @@ static void save_overlay_file(running_machine *machine)
     data
 -----------------------------------------------*/
 
-void fd1094_regenerate_key(running_machine *machine)
+void fd1094_regenerate_key(void)
 {
 	int reps = keystatus_words / KEY_SIZE;
 	int keyaddr, repnum;
@@ -673,11 +677,11 @@ void fd1094_regenerate_key(running_machine *machine)
 
 	/* update the key with the current fd1094 manager */
 	if (key_changed != NULL)
-		(*key_changed)(machine);
+		(*key_changed)();
 
 	/* force all memory and disassembly views to update */
-	debug_view_update_type(machine, DVT_MEMORY);
-	debug_view_update_type(machine, DVT_DISASSEMBLY);
+	debug_view_update_type(DVT_MEMORY);
+	debug_disasm_update_all();
 
 	/* reset keydirty */
 	keydirty = FALSE;
@@ -688,7 +692,7 @@ void fd1094_regenerate_key(running_machine *machine)
     instruction_hook - per-instruction hook
 -----------------------------------------------*/
 
-static int instruction_hook(const device_config *device, offs_t curpc)
+static int instruction_hook(offs_t curpc)
 {
 	int curfdstate = fd1094_set_state(keyregion, -1);
 	UINT8 instrbuffer[10], keybuffer[5];
@@ -720,20 +724,20 @@ static int instruction_hook(const device_config *device, offs_t curpc)
 	}
 
 	/* try all possible decodings at the current pc */
-	posscount = try_all_possibilities(cpu_get_address_space(device, ADDRESS_SPACE_PROGRAM), curpc, 0, 0, instrbuffer, keybuffer, posslist) - posslist;
+	posscount = try_all_possibilities(curpc, 0, 0, instrbuffer, keybuffer, posslist) - posslist;
 	if (keydirty)
-		fd1094_regenerate_key(device->machine);
+		fd1094_regenerate_key();
 
 	/* if we only ended up with one possibility, mark that one as good */
 	if (posscount == 1)
 	{
-		tag_possibility(device->machine, &posslist[0], STATUS_LOCKED);
-		fd1094_regenerate_key(device->machine);
+		tag_possibility(&posslist[0], STATUS_LOCKED);
+		fd1094_regenerate_key();
 		return 0;
 	}
 
 	/* print possibilities and break */
-	print_possibilities(device->machine);
+	print_possibilities();
 	return 1;
 }
 
@@ -742,10 +746,10 @@ static int instruction_hook(const device_config *device, offs_t curpc)
     execute_fdsave - handle the 'fdsave' command
 -----------------------------------------------*/
 
-static void execute_fdsave(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdsave(int ref, int params, const char **param)
 {
-	save_overlay_file(machine);
-	debug_console_printf(machine, "File saved\n");
+	save_overlay_file();
+	debug_console_printf("File saved\n");
 }
 
 
@@ -754,14 +758,14 @@ static void execute_fdsave(running_machine *machine, int ref, int params, const 
     to a file
 -----------------------------------------------*/
 
-static void execute_fdoutput(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdoutput(int ref, int params, const char **param)
 {
 	file_error filerr;
 	mame_file *file;
 
 	/* make sure we're up-to-date */
 	if (keydirty)
-		fd1094_regenerate_key(machine);
+		fd1094_regenerate_key();
 
 	/* determin the filename and open the file */
 	filerr = mame_fopen(SEARCHPATH_RAW, param[0], OPEN_FLAG_WRITE | OPEN_FLAG_CREATE, &file);
@@ -770,7 +774,7 @@ static void execute_fdoutput(running_machine *machine, int ref, int params, cons
 		mame_fwrite(file, keyregion, KEY_SIZE);
 		mame_fclose(file);
 	}
-	debug_console_printf(machine, "File '%s' saved\n", param[0]);
+	debug_console_printf("File '%s' saved\n", param[0]);
 }
 
 
@@ -778,14 +782,14 @@ static void execute_fdoutput(running_machine *machine, int ref, int params, cons
     execute_fdseed - handle the 'fdseed' command
 -----------------------------------------------*/
 
-static void execute_fdseed(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdseed(int ref, int params, const char **param)
 {
 	UINT64 num1, num2;
 
 	/* extract the parameters */
-	if (!debug_command_parameter_number(machine, param[0], &num1))
+	if (!debug_command_parameter_number(param[0], &num1))
 		return;
-	if (!debug_command_parameter_number(machine, param[1], &num2))
+	if (!debug_command_parameter_number(param[1], &num2))
 		return;
 
 	/* set the global and seed, and then regenerate the key */
@@ -796,7 +800,7 @@ static void execute_fdseed(running_machine *machine, int ref, int params, const 
 	memset(keystatus, 0, keystatus_words * sizeof(keystatus[0]));
 
 	/* regenerate the key and reset the 68000 */
-	fd1094_regenerate_key(machine);
+	fd1094_regenerate_key();
 }
 
 
@@ -805,18 +809,18 @@ static void execute_fdseed(running_machine *machine, int ref, int params, const 
     and 'fdguess' commands
 -----------------------------------------------*/
 
-static void execute_fdlockguess(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdlockguess(int ref, int params, const char **param)
 {
 	UINT64 num1;
 
 	/* extract the parameter */
-	if (!debug_command_parameter_number(machine, param[0], &num1))
+	if (!debug_command_parameter_number(param[0], &num1))
 		return;
 
 	/* make sure it is within range of our recent possibilities */
 	if (num1 >= posscount)
 	{
-		debug_console_printf(machine, "Possibility of out range (%x max)\n", posscount);
+		debug_console_printf("Possibility of out range (%x max)\n", posscount);
 		return;
 	}
 
@@ -824,8 +828,8 @@ static void execute_fdlockguess(running_machine *machine, int ref, int params, c
 	memcpy(undobuff, keystatus, keystatus_words * 2);
 
 	/* tag this possibility as indicated by the ref parameter, and then regenerate the key */
-	tag_possibility(machine, &posslist[num1], ref);
-	fd1094_regenerate_key(machine);
+	tag_possibility(&posslist[num1], ref);
+	fd1094_regenerate_key();
 }
 
 
@@ -834,7 +838,7 @@ static void execute_fdlockguess(running_machine *machine, int ref, int params, c
     'fdeliminate' command
 -----------------------------------------------*/
 
-static void execute_fdeliminate(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdeliminate(int ref, int params, const char **param)
 {
 	int pnum, posssrc, possdst;
 	int plist[10];
@@ -845,13 +849,13 @@ static void execute_fdeliminate(running_machine *machine, int ref, int params, c
 		UINT64 num1;
 
 		/* extract the parameters */
-		if (!debug_command_parameter_number(machine, param[pnum], &num1))
+		if (!debug_command_parameter_number(param[pnum], &num1))
 			return;
 
 		/* make sure it is within range of our recent possibilities */
 		if (num1 >= posscount)
 		{
-			debug_console_printf(machine, "Possibility %x of out range (%x max)\n", (int)num1, posscount);
+			debug_console_printf("Possibility %x of out range (%x max)\n", (int)num1, posscount);
 			return;
 		}
 
@@ -876,7 +880,7 @@ static void execute_fdeliminate(running_machine *machine, int ref, int params, c
 	posscount = possdst;
 
 	/* reprint the possibilities */
-	print_possibilities(machine);
+	print_possibilities();
 }
 
 
@@ -885,20 +889,19 @@ static void execute_fdeliminate(running_machine *machine, int ref, int params, c
     command
 -----------------------------------------------*/
 
-static void execute_fdunlock(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdunlock(int ref, int params, const char **param)
 {
-	const device_config *cpu = debug_cpu_get_visible_cpu(machine);
 	int reps = keystatus_words / KEY_SIZE;
 	int keyaddr, repnum;
 	UINT64 offset;
 
 	/* support 0 or 1 parameters */
-	if (params != 1 || !debug_command_parameter_number(machine, param[0], &offset))
- 		offset = cpu_get_pc(cpu);
+	if (params != 1 || !debug_command_parameter_number(param[0], &offset))
+ 		offset = activecpu_get_pc();
  	keyaddr = addr_to_keyaddr(offset / 2);
 
 	/* toggle the ignore PC status */
-	debug_console_printf(machine, "Unlocking PC %06X\n", (int)offset);
+	debug_console_printf("Unlocking PC %06X\n", (int)offset);
 
 	/* iterate over all reps and unlock them */
 	for (repnum = 0; repnum < reps; repnum++)
@@ -923,32 +926,31 @@ static void execute_fdunlock(running_machine *machine, int ref, int params, cons
     command
 -----------------------------------------------*/
 
-static void execute_fdignore(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdignore(int ref, int params, const char **param)
 {
-	const device_config *cpu = debug_cpu_get_visible_cpu(machine);
 	UINT64 offset;
 
 	/* support 0 or 1 parameters */
 	if (params == 1 && strcmp(param[0], "all") == 0)
 	{
 		ignore_all = TRUE;
-		debug_console_printf(machine, "Ignoring all unknown opcodes\n");
+		debug_console_printf("Ignoring all unknown opcodes\n");
 		return;
 	}
-	if (params != 1 || !debug_command_parameter_number(machine, param[0], &offset))
- 		offset = cpu_get_pc(cpu);
+	if (params != 1 || !debug_command_parameter_number(param[0], &offset))
+ 		offset = activecpu_get_pc();
  	offset /= 2;
 
 	/* toggle the ignore PC status */
 	ignorepc[offset] = !ignorepc[offset];
 	if (ignorepc[offset])
-		debug_console_printf(machine, "Ignoring address %06X\n", (int)offset * 2);
+		debug_console_printf("Ignoring address %06X\n", (int)offset * 2);
 	else
-		debug_console_printf(machine, "No longer ignoring address %06X\n", (int)offset * 2);
+		debug_console_printf("No longer ignoring address %06X\n", (int)offset * 2);
 
 	/* if no parameter given, implicitly run as well */
 	if (params == 0)
-		debug_cpu_go(machine, ~0);
+		debug_cpu_go(~0);
 }
 
 
@@ -957,12 +959,12 @@ static void execute_fdignore(running_machine *machine, int ref, int params, cons
     command
 -----------------------------------------------*/
 
-static void execute_fdundo(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdundo(int ref, int params, const char **param)
 {
 	/* copy the undobuffer back and regenerate the key */
 	memcpy(keystatus, undobuff, keystatus_words * 2);
-	fd1094_regenerate_key(machine);
-	debug_console_printf(machine, "Undid last change\n");
+	fd1094_regenerate_key();
+	debug_console_printf("Undid last change\n");
 }
 
 
@@ -971,7 +973,7 @@ static void execute_fdundo(running_machine *machine, int ref, int params, const 
     command
 -----------------------------------------------*/
 
-static void execute_fdstatus(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdstatus(int ref, int params, const char **param)
 {
 	int numreps = keystatus_words / KEY_SIZE;
 	int locked = 4, nomatter = 0, guesses = 0;
@@ -992,9 +994,9 @@ static void execute_fdstatus(running_machine *machine, int ref, int params, cons
 		else
 			nomatter++;
 	}
-	debug_console_printf(machine, "%4d/%4d keys locked (%d%%)\n", locked, KEY_SIZE, locked * 100 / KEY_SIZE);
-	debug_console_printf(machine, "%4d/%4d keys guessed (%d%%)\n", guesses, KEY_SIZE, guesses * 100 / KEY_SIZE);
-	debug_console_printf(machine, "%4d/%4d keys don't matter (%d%%)\n", nomatter, KEY_SIZE, nomatter * 100 / KEY_SIZE);
+	debug_console_printf("%4d/%4d keys locked (%d%%)\n", locked, KEY_SIZE, locked * 100 / KEY_SIZE);
+	debug_console_printf("%4d/%4d keys guessed (%d%%)\n", guesses, KEY_SIZE, guesses * 100 / KEY_SIZE);
+	debug_console_printf("%4d/%4d keys don't matter (%d%%)\n", nomatter, KEY_SIZE, nomatter * 100 / KEY_SIZE);
 }
 
 
@@ -1003,23 +1005,23 @@ static void execute_fdstatus(running_machine *machine, int ref, int params, cons
     command
 -----------------------------------------------*/
 
-static void execute_fdstate(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdstate(int ref, int params, const char **param)
 {
 	UINT64 newstate;
 
 	/* set the new state if we got a parameter */
 	if (params > 0)
 	{
-		if (!debug_command_parameter_number(machine, param[0], &newstate))
+		if (!debug_command_parameter_number(param[0], &newstate))
 			return;
 		fd1094_set_state(keyregion, newstate);
-		fd1094_regenerate_key(machine);
-		debug_view_update_type(machine, DVT_MEMORY);
-		debug_view_update_type(machine, DVT_DISASSEMBLY);
+		fd1094_regenerate_key();
+		debug_view_update_type(DVT_MEMORY);
+		debug_disasm_update_all();
 	}
 
 	/* 0 parameters displays the current state */
-	debug_console_printf(machine, "FD1094 state = %X\n", fd1094_set_state(keyregion, -1));
+	debug_console_printf("FD1094 state = %X\n", fd1094_set_state(keyregion, -1));
 }
 
 
@@ -1028,20 +1030,19 @@ static void execute_fdstate(running_machine *machine, int ref, int params, const
     command
 -----------------------------------------------*/
 
-static void execute_fdpc(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdpc(int ref, int params, const char **param)
 {
-	const device_config *cpu = debug_cpu_get_visible_cpu(machine);
 	UINT64 newpc;
 
 	/* support 0 or 1 parameters */
-	if (!debug_command_parameter_number(machine, param[0], &newpc))
- 		newpc = cpu_get_pc(cpu);
+	if (!debug_command_parameter_number(param[0], &newpc))
+ 		newpc = activecpu_get_pc();
 
  	/* set the new PC */
- 	cpu_set_reg(cpu, REG_GENPC, newpc);
+ 	activecpu_set_reg(REG_PC, newpc);
 
  	/* recompute around that */
- 	instruction_hook(cpu, newpc);
+ 	instruction_hook(newpc);
 }
 
 
@@ -1050,10 +1051,9 @@ static void execute_fdpc(running_machine *machine, int ref, int params, const ch
     command
 -----------------------------------------------*/
 
-static void execute_fdsearch(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdsearch(int ref, int params, const char **param)
 {
-	const address_space *space = cpu_get_address_space(debug_cpu_get_visible_cpu(machine), ADDRESS_SPACE_PROGRAM);
-	int pc = cpu_get_pc(space->cpu);
+	int pc = activecpu_get_pc();
 	int length, first = TRUE;
 	UINT8 instrdata[2];
 	UINT16 decoded;
@@ -1062,14 +1062,14 @@ static void execute_fdsearch(running_machine *machine, int ref, int params, cons
 	if (searchsp == 0 || searchstack[searchsp-1] != pc)
 	{
 		int pcaddr;
-		debug_console_printf(machine, "Starting new search at PC=%06X\n", pc);
+		debug_console_printf("Starting new search at PC=%06X\n", pc);
 		searchsp = 0;
 		for (pcaddr = 0; pcaddr < coderegion_words; pcaddr++)
 			keystatus[pcaddr] &= ~SEARCH_MASK;
 	}
 	else
 	{
-		debug_console_printf(machine, "Resuming search at PC=%06X\n", pc);
+		debug_console_printf("Resuming search at PC=%06X\n", pc);
 		searchsp--;
 	}
 
@@ -1086,13 +1086,13 @@ static void execute_fdsearch(running_machine *machine, int ref, int params, cons
 				pc = searchstack[--searchsp];
 			if ((keystatus[pc/2] & SEARCH_MASK) != 0)
 			{
-				debug_console_printf(machine, "Search stack exhausted\n");
+				debug_console_printf("Search stack exhausted\n");
 				break;
 			}
 
 			/* set this as our current PC and run the instruction hook */
-			cpu_set_reg(space->cpu, REG_GENPC, pc);
-			if (instruction_hook(space->cpu, pc))
+			activecpu_set_reg(REG_PC, pc);
+			if (instruction_hook(pc))
 				break;
 		}
 		keystatus[pc/2] |= SEARCH_MASK;
@@ -1104,12 +1104,12 @@ static void execute_fdsearch(running_machine *machine, int ref, int params, cons
 		instrdata[1] = decoded;
 
 		/* get the opcode */
-		length = validate_opcode(space, pc, instrdata, 1);
+		length = validate_opcode(pc, instrdata, 1);
 		if (length < 0)
 			length = -length;
 		if (length == 0)
 		{
-			debug_console_printf(machine, "Invalid opcode; unable to advance\n");
+			debug_console_printf("Invalid opcode; unable to advance\n");
 			break;
 		}
 
@@ -1176,9 +1176,8 @@ static void execute_fdsearch(running_machine *machine, int ref, int params, cons
     command
 -----------------------------------------------*/
 
-static void execute_fddasm(running_machine *machine, int ref, int params, const char **param)
+static void execute_fddasm(int ref, int params, const char **param)
 {
-	const address_space *space = cpu_get_address_space(debug_cpu_get_visible_cpu(machine), ADDRESS_SPACE_PROGRAM);
 	int origstate = fd1094_set_state(keyregion, -1);
 	const char *filename;
 	int skipped = FALSE;
@@ -1193,7 +1192,7 @@ static void execute_fddasm(running_machine *machine, int ref, int params, const 
 	filerr = mame_fopen(SEARCHPATH_RAW, filename, OPEN_FLAG_WRITE | OPEN_FLAG_CREATE, &file);
 	if (filerr != FILERR_NONE)
 	{
-		debug_console_printf(machine, "Unable to create file '%s'\n", filename);
+		debug_console_printf("Unable to create file '%s'\n", filename);
 		return;
 	}
 
@@ -1265,7 +1264,7 @@ static void execute_fddasm(running_machine *machine, int ref, int params, const 
 		if (unknowns > 0)
 		{
 			UINT8 keybuffer[5];
-			int posscount = try_all_possibilities(space, pcaddr * 2, 0, 0, instrbuffer, keybuffer, posslist) - posslist;
+			int posscount = try_all_possibilities(pcaddr * 2, 0, 0, instrbuffer, keybuffer, posslist) - posslist;
 			for (pnum = 0; pnum < posscount; pnum++)
 				if (strcmp(disasm, posslist[pnum].dasm) != 0)
 				{
@@ -1294,30 +1293,30 @@ static void execute_fddasm(running_machine *machine, int ref, int params, const 
     command
 -----------------------------------------------*/
 
-static void execute_fdcset(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdcset(int ref, int params, const char **param)
 {
 	UINT64 pc, value, mask = 0xffff, state = FD1094_STATE_RESET;
 	int cnum;
 
 	/* extract the parameters */
-	if (!debug_command_parameter_number(machine, param[0], &pc))
+	if (!debug_command_parameter_number(param[0], &pc))
 		return;
-	if (!debug_command_parameter_number(machine, param[1], &value))
+	if (!debug_command_parameter_number(param[1], &value))
 		return;
-	if (params >= 3 && !debug_command_parameter_number(machine, param[2], &mask))
+	if (params >= 3 && !debug_command_parameter_number(param[2], &mask))
 		return;
 	if (params >= 4)
 	{
 		if (strcmp(param[3], "irq") == 0)
 			state = FD1094_STATE_IRQ;
-		else if (!debug_command_parameter_number(machine, param[3], &state))
+		else if (!debug_command_parameter_number(param[3], &state))
 			return;
 	}
 
 	/* validate parameters */
 	if ((pc & 1) != 0 || pc > 0xffffff)
 	{
-		debug_console_printf(machine, "Invalid PC specified (%08X)\n", (UINT32)pc);
+		debug_console_printf("Invalid PC specified (%08X)\n", (UINT32)pc);
 		return;
 	}
 
@@ -1342,7 +1341,7 @@ static void execute_fdcset(running_machine *machine, int ref, int params, const 
 	set_constraint(&constraints[cnum], pc, state, value, mask);
 
 	/* explain what we did */
-	debug_console_printf(machine, "Set new constraint at PC=%06X, state=%03X: decrypted & %04X == %04X\n",
+	debug_console_printf("Set new constraint at PC=%06X, state=%03X: decrypted & %04X == %04X\n",
 			(int)pc, (int)state, (int)mask, (int)value);
 }
 
@@ -1352,7 +1351,7 @@ static void execute_fdcset(running_machine *machine, int ref, int params, const 
     command
 -----------------------------------------------*/
 
-static void execute_fdclist(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdclist(int ref, int params, const char **param)
 {
 	int cnum;
 
@@ -1360,7 +1359,7 @@ static void execute_fdclist(running_machine *machine, int ref, int params, const
 	for (cnum = 0; cnum < constcount; cnum++)
 	{
 		fd1094_constraint *constraint = &constraints[cnum];
-		debug_console_printf(machine, "  PC=%06X, state=%03X: decrypted & %04X == %04X\n",
+		debug_console_printf("  PC=%06X, state=%03X: decrypted & %04X == %04X\n",
 				constraint->pc, constraint->state, constraint->mask, constraint->value);
 	}
 }
@@ -1371,10 +1370,10 @@ static void execute_fdclist(running_machine *machine, int ref, int params, const
     command
 -----------------------------------------------*/
 
-static void execute_fdcsearch(running_machine *machine, int ref, int params, const char **param)
+static void execute_fdcsearch(int ref, int params, const char **param)
 {
-//  debug_console_printf(machine, "Searching for possible global keys....\n");
-	perform_constrained_search(machine);
+//  debug_console_printf("Searching for possible global keys....\n");
+	perform_constrained_search();
 }
 
 
@@ -1385,7 +1384,7 @@ static void execute_fdcsearch(running_machine *machine, int ref, int params, con
     length
 -----------------------------------------------*/
 
-static fd1094_possibility *try_all_possibilities(const address_space *space, int basepc, int offset, int length, UINT8 *instrbuffer, UINT8 *keybuffer, fd1094_possibility *possdata)
+static fd1094_possibility *try_all_possibilities(int basepc, int offset, int length, UINT8 *instrbuffer, UINT8 *keybuffer, fd1094_possibility *possdata)
 {
 	UINT8 keymask, keystat;
 	UINT16 possvalue[4];
@@ -1460,7 +1459,7 @@ static fd1094_possibility *try_all_possibilities(const address_space *space, int
 			/* first make sure we are a valid instruction */
 			if ((possvalue[i] & 0xf000) == 0xa000 || (possvalue[i] & 0xf000) == 0xf000)
 				continue;
-			length = validate_opcode(space, basepc, instrbuffer, 1);
+			length = validate_opcode(basepc, instrbuffer, 1);
 			if (length == 0)
 				continue;
 			if (length < 0)
@@ -1469,7 +1468,7 @@ static fd1094_possibility *try_all_possibilities(const address_space *space, int
 
 		/* if we're not at our target length, recursively call ourselves */
 		if (offset < length - 1)
-			possdata = try_all_possibilities(space, basepc, offset + 1, length, instrbuffer, keybuffer, possdata);
+			possdata = try_all_possibilities(basepc, offset + 1, length, instrbuffer, keybuffer, possdata);
 
 		/* otherwise, output what we have */
 		else
@@ -1480,7 +1479,7 @@ static fd1094_possibility *try_all_possibilities(const address_space *space, int
 			m68k_disassemble_raw(possdata->dasm, basepc, instrbuffer, instrbuffer, M68K_CPU_TYPE_68000);
 
 			/* validate the opcode */
-			tlen = validate_opcode(space, basepc, instrbuffer, length);
+			tlen = validate_opcode(basepc, instrbuffer, length);
 			if (tlen == 0)
 			{
 				printf("Eliminated: %s [", possdata->dasm);
@@ -1509,7 +1508,7 @@ static fd1094_possibility *try_all_possibilities(const address_space *space, int
     with the specified status
 -----------------------------------------------*/
 
-static void tag_possibility(running_machine *machine, fd1094_possibility *possdata, UINT8 status)
+static void tag_possibility(fd1094_possibility *possdata, UINT8 status)
 {
 	int curfdstate = fd1094_set_state(keyregion, -1);
 	int nomatter = 0, locked = 0, guessed = 0;
@@ -1573,7 +1572,7 @@ static void tag_possibility(running_machine *machine, fd1094_possibility *possda
 			nomatter++;
 	}
 
-	debug_console_printf(machine, "PC=%06X: locked %d, guessed %d, nochange %d\n", possdata->basepc, locked, guessed, nomatter);
+	debug_console_printf("PC=%06X: locked %d, guessed %d, nochange %d\n", possdata->basepc, locked, guessed, nomatter);
 }
 
 
@@ -1583,7 +1582,7 @@ static void tag_possibility(running_machine *machine, fd1094_possibility *possda
     given sequence/mask pair
 -----------------------------------------------*/
 
-static void perform_constrained_search(running_machine *machine)
+static void perform_constrained_search(void)
 {
 	UINT32 global;
 
@@ -1606,7 +1605,7 @@ static void perform_constrained_search(running_machine *machine)
 		global = find_global_key_matches(global + 1, output);
 		if (global == 0)
 			break;
-//      debug_console_printf(machine, "Checking global key %08X (PC=%06X)....\n", global, (output[2] << 16) | output[3]);
+//      debug_console_printf("Checking global key %08X (PC=%06X)....\n", global, (output[2] << 16) | output[3]);
 
 		/* use the IRQ handler to find more possibilities */
 		numseeds = find_constraint_sequence(global, FALSE);
@@ -1614,7 +1613,7 @@ static void perform_constrained_search(running_machine *machine)
 		{
 			int i;
 			for (i = 0; i < numseeds; i++)
-				debug_console_printf(machine, "  Possible: global=%08X seed=%06X pc=%04X\n", global, possible_seed[i], output[3]);
+				debug_console_printf("  Possible: global=%08X seed=%06X pc=%04X\n", global, possible_seed[i], output[3]);
 		}
 	}
 }
@@ -1787,7 +1786,7 @@ static int find_constraint_sequence(UINT32 global, int quick)
 			{
 				UINT32 seedlow;
 
-//              debug_console_printf(machine, "Global %08X ... Looking for keys that generate a keyvalue of %02X at %04X\n",
+//              debug_console_printf("Global %08X ... Looking for keys that generate a keyvalue of %02X at %04X\n",
 //                      global, keyvalue, keyaddr);
 
 				/* iterate over seed possibilities */
@@ -2088,12 +2087,12 @@ static const struct
     build_optable - build up the opcode table
 -----------------------------------------------*/
 
-static void build_optable(running_machine *machine)
+static void build_optable(void)
 {
 	int opnum, inum;
 
 	/* allocate and initialize the opcode table */
-	optable = auto_alloc_array(machine, optable_entry, 65536);
+	optable = auto_malloc(65536 * sizeof(optable[0]));
 	for (opnum = 0; opnum < 65536; opnum++)
 	{
 		optable[opnum].flags = OF_INVALID;
@@ -2226,7 +2225,7 @@ static void build_optable(running_machine *machine)
     valid or not, and return the length
 -----------------------------------------------*/
 
-static int validate_ea(const address_space *space, UINT32 pc, UINT8 modereg, const UINT8 *parambase, UINT32 flags)
+static int validate_ea(UINT32 pc, UINT8 modereg, const UINT8 *parambase, UINT32 flags)
 {
 	UINT32 addr;
 	int valid;
@@ -2259,15 +2258,15 @@ static int validate_ea(const address_space *space, UINT32 pc, UINT8 modereg, con
 			{
 				case 0:	/* (xxx).W -- make sure it is not odd for word/long */
 					addr = (INT16)((parambase[0] << 8) | parambase[1]);
-					valid = addr_is_valid(space, addr & 0xffffff, flags);
+					valid = addr_is_valid(addr & 0xffffff, flags);
 					return (valid == 0) ? 1000 : (valid == 2) ? -1 : 1;
 
 				case 1:	/* (xxx).L -- make sure it is not odd for word/long, and make sure upper byte of addr is 0 */
-					valid = addr_is_valid(space, (parambase[0] << 24) | (parambase[1] << 16) | (parambase[2] << 8) | parambase[3], flags);
+					valid = addr_is_valid((parambase[0] << 24) | (parambase[1] << 16) | (parambase[2] << 8) | parambase[3], flags);
 					return (valid == 0) ? 1000 : (valid == 2) ? -2 : 2;
 
 				case 2:	/* (d16,PC) -- make sure it is not odd for word/long */
-					valid = addr_is_valid(space, pc + (INT16)((parambase[0] << 8) | parambase[1]), flags);
+					valid = addr_is_valid(pc + (INT16)((parambase[0] << 8) | parambase[1]), flags);
 					return (valid == 0) ? 1000 : (valid == 2) ? -1 : 1;
 
 				case 3:	/* (d8,PC,Xn) -- odd displacements are a warning for word/long */
@@ -2296,7 +2295,7 @@ static int validate_ea(const address_space *space, UINT32 pc, UINT8 modereg, con
     the length specified
 -----------------------------------------------*/
 
-static int validate_opcode(const address_space *space, UINT32 pc, const UINT8 *opdata, int maxwords)
+static int validate_opcode(UINT32 pc, const UINT8 *opdata, int maxwords)
 {
 	UINT32 immvalue = 0;
 	int iffy = FALSE;
@@ -2373,7 +2372,7 @@ static int validate_opcode(const address_space *space, UINT32 pc, const UINT8 *o
 			pc += immvalue;
 
 		/* if we're odd or out of range, fail */
-		valid = pc_is_valid(space, pc, flags);
+		valid = pc_is_valid(pc, flags);
 		if (valid == 0)
 			return 0;
 		if (valid == 2)
@@ -2384,7 +2383,7 @@ static int validate_opcode(const address_space *space, UINT32 pc, const UINT8 *o
 	if (flags & (OF_EASRC | OF_EADST))
 	{
 		int modereg = opcode & 0x003f;
-		int ealen = validate_ea(space, pc + offset*2, modereg, &opdata[offset*2], flags);
+		int ealen = validate_ea(pc + offset*2, modereg, &opdata[offset*2], flags);
 
 		/* if the ea was invalid, forward that result */
 		if (ealen == 1000)
@@ -2405,7 +2404,7 @@ static int validate_opcode(const address_space *space, UINT32 pc, const UINT8 *o
 	if (flags & OF_MOVE)
 	{
 		int modereg = ((opcode & 0x01c0) >> 3) | ((opcode & 0x0e00) >> 9);
-		int ealen = validate_ea(space, pc + offset*2, modereg, &opdata[offset*2], flags);
+		int ealen = validate_ea(pc + offset*2, modereg, &opdata[offset*2], flags);
 
 		/* if the ea was invalid, forward that result */
 		if (ealen == 1000)
@@ -2426,3 +2425,5 @@ static int validate_opcode(const address_space *space, UINT32 pc, const UINT8 *o
 	assert(offset == oplength);
 	return iffy ? -oplength : oplength;
 }
+
+#endif

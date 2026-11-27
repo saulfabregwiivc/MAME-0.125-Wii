@@ -6,7 +6,7 @@
 
 #include "driver.h"
 #include "video/avgdvg.h"
-#include "sound/tms5220.h"
+#include "sound/5220intf.h"
 #include "cpu/m6502/m6502.h"
 #include "mhavoc.h"
 
@@ -28,7 +28,7 @@ static UINT8 gamma_irq_clock;
 
 static UINT8 has_gamma_cpu;
 
-static UINT8 speech_write_buffer;
+
 
 /*************************************
  *
@@ -44,7 +44,7 @@ static TIMER_CALLBACK( cpu_irq_clock )
 		alpha_irq_clock++;
 		if ((alpha_irq_clock & 0x0c) == 0x0c)
 		{
-			cputag_set_input_line(machine, "alpha", 0, ASSERT_LINE);
+			cpunum_set_input_line(machine, 0, 0, ASSERT_LINE);
 			alpha_irq_clock_enable = 0;
 		}
 	}
@@ -53,7 +53,7 @@ static TIMER_CALLBACK( cpu_irq_clock )
 	if (has_gamma_cpu)
 	{
 		gamma_irq_clock++;
-		cputag_set_input_line(machine, "gamma", 0, (gamma_irq_clock & 0x08) ? ASSERT_LINE : CLEAR_LINE);
+		cpunum_set_input_line(machine, 1, 0, (gamma_irq_clock & 0x08) ? ASSERT_LINE : CLEAR_LINE);
 	}
 }
 
@@ -61,7 +61,7 @@ static TIMER_CALLBACK( cpu_irq_clock )
 WRITE8_HANDLER( mhavoc_alpha_irq_ack_w )
 {
 	/* clear the line and reset the clock */
-	cputag_set_input_line(space->machine, "alpha", 0, CLEAR_LINE);
+	cpunum_set_input_line(machine, 0, 0, CLEAR_LINE);
 	alpha_irq_clock = 0;
 	alpha_irq_clock_enable = 1;
 }
@@ -70,7 +70,7 @@ WRITE8_HANDLER( mhavoc_alpha_irq_ack_w )
 WRITE8_HANDLER( mhavoc_gamma_irq_ack_w )
 {
 	/* clear the line and reset the clock */
-	cputag_set_input_line(space->machine, "gamma", 0, CLEAR_LINE);
+	cpunum_set_input_line(machine, 1, 0, CLEAR_LINE);
 	gamma_irq_clock = 0;
 }
 
@@ -84,16 +84,15 @@ WRITE8_HANDLER( mhavoc_gamma_irq_ack_w )
 
 MACHINE_RESET( mhavoc )
 {
-	const address_space *space = cputag_get_address_space(machine, "alpha", ADDRESS_SPACE_PROGRAM);
-	has_gamma_cpu = (cputag_get_cpu(machine, "gamma") != NULL);
+	has_gamma_cpu = (cpu_gettotalcpu() > 1);
 
-	memory_configure_bank(machine, 1, 0, 1, mhavoc_zram0, 0);
-	memory_configure_bank(machine, 1, 1, 1, mhavoc_zram1, 0);
-	memory_configure_bank(machine, 2, 0, 4, memory_region(machine, "alpha") + 0x10000, 0x2000);
+	memory_configure_bank(1, 0, 1, mhavoc_zram0, 0);
+	memory_configure_bank(1, 1, 1, mhavoc_zram1, 0);
+	memory_configure_bank(2, 0, 4,  memory_region(REGION_CPU1) + 0x10000, 0x2000);
 
 	/* reset RAM/ROM banks to 0 */
-	mhavoc_ram_banksel_w(space, 0, 0);
-	mhavoc_rom_banksel_w(space, 0, 0);
+	mhavoc_ram_banksel_w(machine, 0, 0);
+	mhavoc_rom_banksel_w(machine, 0, 0);
 
 	/* reset alpha comm status */
 	alpha_data = 0;
@@ -114,20 +113,18 @@ MACHINE_RESET( mhavoc )
 	gamma_irq_clock = 0;
 
 	/* set a timer going for the CPU interrupt generators */
-	timer_pulse(machine, ATTOTIME_IN_HZ(MHAVOC_CLOCK_5K), NULL, 0, cpu_irq_clock);
+	timer_pulse(ATTOTIME_IN_HZ(MHAVOC_CLOCK_5K), NULL, 0, cpu_irq_clock);
 
-	state_save_register_item(machine, "misc", NULL, 0, alpha_data);
-	state_save_register_item(machine, "misc", NULL, 0, alpha_rcvd);
-	state_save_register_item(machine, "misc", NULL, 0, alpha_xmtd);
-	state_save_register_item(machine, "misc", NULL, 0, gamma_data);
-	state_save_register_item(machine, "misc", NULL, 0, gamma_rcvd);
-	state_save_register_item(machine, "misc", NULL, 0, gamma_xmtd);
-	state_save_register_item(machine, "misc", NULL, 0, player_1);
-	state_save_register_item(machine, "misc", NULL, 0, alpha_irq_clock);
-	state_save_register_item(machine, "misc", NULL, 0, alpha_irq_clock_enable);
-	state_save_register_item(machine, "misc", NULL, 0, gamma_irq_clock);
-
-	state_save_register_item(machine, "misc", NULL, 0, speech_write_buffer);
+	state_save_register_item("misc", 0, alpha_data);
+	state_save_register_item("misc", 0, alpha_rcvd);
+	state_save_register_item("misc", 0, alpha_xmtd);
+	state_save_register_item("misc", 0, gamma_data);
+	state_save_register_item("misc", 0, gamma_rcvd);
+	state_save_register_item("misc", 0, gamma_xmtd);
+	state_save_register_item("misc", 0, player_1);
+	state_save_register_item("misc", 0, alpha_irq_clock);
+	state_save_register_item("misc", 0, alpha_irq_clock_enable);
+	state_save_register_item("misc", 0, gamma_irq_clock);
 }
 
 
@@ -146,17 +143,17 @@ static TIMER_CALLBACK( delayed_gamma_w )
 	alpha_data = param;
 
 	/* signal with an NMI pulse */
-	cputag_set_input_line(machine, "gamma", INPUT_LINE_NMI, PULSE_LINE);
+	cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 
 	/* the sound CPU needs to reply in 250microseconds (according to Neil Bradley) */
-	timer_set(machine, ATTOTIME_IN_USEC(250), NULL, 0, 0);
+	timer_set(ATTOTIME_IN_USEC(250), NULL, 0, 0);
 }
 
 
 WRITE8_HANDLER( mhavoc_gamma_w )
 {
 	logerror("  writing to gamma processor: %02x (%d %d)\n", data, gamma_rcvd, alpha_xmtd);
-	timer_call_after_resynch(space->machine, NULL, data, delayed_gamma_w);
+	timer_call_after_resynch(NULL, data, delayed_gamma_w);
 }
 
 
@@ -203,13 +200,13 @@ READ8_HANDLER( mhavoc_gamma_r )
 
 WRITE8_HANDLER( mhavoc_ram_banksel_w )
 {
-	memory_set_bank(space->machine, 1, data & 1);
+	memory_set_bank(1, data & 1);
 }
 
 
 WRITE8_HANDLER( mhavoc_rom_banksel_w )
 {
-	memory_set_bank(space->machine, 2, data & 3);
+	memory_set_bank(2, data & 3);
 }
 
 
@@ -220,41 +217,92 @@ WRITE8_HANDLER( mhavoc_rom_banksel_w )
  *
  *************************************/
 
-CUSTOM_INPUT( tms5220_r )
+READ8_HANDLER( mhavoc_port_0_r )
 {
-	return tms5220_readyq_r(devtag_get_device(field->port->machine, "tms")) ? 1 : 0;
+	UINT8 res;
+
+	/* Bits 7-6 = selected based on Player 1 */
+	/* Bits 5-4 = common */
+	if (player_1)
+		res = (input_port_read_indexed(machine, 0) & 0x30) | (input_port_read_indexed(machine, 5) & 0xc0);
+	else
+		res = input_port_read_indexed(machine, 0) & 0xf0;
+
+	/* Bit 3 = Gamma rcvd flag */
+	if (gamma_rcvd)
+		res |= 0x08;
+
+	/* Bit 2 = Gamma xmtd flag */
+	if (gamma_xmtd)
+		res |= 0x04;
+
+	/* Bit 1 = 2.4kHz (divide 2.5MHz by 1024) */
+	if (!(activecpu_gettotalcycles() & 0x400))
+		res |= 0x02;
+
+	/* Bit 0 = Vector generator halt flag */
+	if (avgdvg_done())
+		res |= 0x01;
+
+	return res;
 }
 
-CUSTOM_INPUT( mhavoc_bit67_r )
+
+READ8_HANDLER( alphaone_port_0_r )
 {
-	const char *tag1 = (const char *)param;
-	const char *tag2 = tag1 + strlen(tag1) + 1;
-	return input_port_read(field->port->machine, player_1 ? tag2 : tag1) & 0x03;
+	/* Bits 7-2 = common */
+	UINT8 res = input_port_read_indexed(machine, 0) & 0xfc;
+
+	/* Bit 1 = 2.4kHz (divide 2.5MHz by 1024) */
+	if (!(activecpu_gettotalcycles() & 0x400))
+		res |= 0x02;
+
+	/* Bit 0 = Vector generator halt flag */
+	if (avgdvg_done())
+		res |= 0x01;
+
+	return res;
 }
 
-CUSTOM_INPUT( gamma_rcvd_r )
+
+READ8_HANDLER( mhavoc_port_1_r )
 {
-	/* Gamma rcvd flag */
-	return gamma_rcvd;
+	/* Bits 7-2 = input switches */
+	UINT8 res = input_port_read_indexed(machine, 1) & 0xfc;
+
+	/* Bit 1 = Alpha rcvd flag */
+	if (has_gamma_cpu && alpha_rcvd)
+		res |= 0x02;
+
+	/* Bit 0 = Alpha xmtd flag */
+	if (has_gamma_cpu && alpha_xmtd)
+		res |= 0x01;
+
+	return res;
 }
 
-CUSTOM_INPUT( gamma_xmtd_r )
+READ8_HANDLER( mhavoc_port_1_sp_r )
 {
-	/* Gamma xmtd flag */
-	return gamma_xmtd;
+	/* Bits 7-3 = input switches */
+	UINT8 res = input_port_read_indexed(machine, 1) & 0xf8;
+
+	/* Bit 2 = TMS5220 ready flag */
+	if (!tms5220_ready_r())
+			res |= 0x04;
+
+	/* Bit 1 = Alpha rcvd flag */
+	if (has_gamma_cpu && alpha_rcvd)
+		res |= 0x02;
+
+	/* Bit 0 = Alpha xmtd flag */
+	if (has_gamma_cpu && alpha_xmtd)
+		res |= 0x01;
+
+	return res;
 }
 
-CUSTOM_INPUT( alpha_rcvd_r )
-{
-	/* Alpha rcvd flag */
-	return (has_gamma_cpu && alpha_rcvd);
-}
 
-CUSTOM_INPUT( alpha_xmtd_r )
-{
-	/* Alpha xmtd flag */
-	return (has_gamma_cpu && alpha_xmtd);
-}
+
 
 /*************************************
  *
@@ -271,7 +319,7 @@ WRITE8_HANDLER( mhavoc_out_0_w )
 	player_1 = (data >> 5) & 1;
 
 	/* Bit 3 = Gamma reset */
-	cputag_set_input_line(space->machine, "gamma", INPUT_LINE_RESET, (data & 0x08) ? CLEAR_LINE : ASSERT_LINE);
+	cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, (data & 0x08) ? CLEAR_LINE : ASSERT_LINE);
 	if (!(data & 0x08))
 	{
 		logerror("\t\t\t\t*** resetting gamma processor. ***\n");
@@ -311,36 +359,4 @@ WRITE8_HANDLER( mhavoc_out_1_w )
 
 	/* Bit 0 = right coin counter */
 	coin_counter_w(1, data & 0x01);
-}
-
-/*************************************
- *
- *  Speech access
- *
- *************************************/
-
-static WRITE8_HANDLER( mhavocrv_speech_data_w )
-{
-	speech_write_buffer = data;
-}
-
-
-static WRITE8_HANDLER( mhavocrv_speech_strobe_w )
-{
-	const device_config *tms = devtag_get_device(space->machine, "tms");
-	tms5220_data_w(tms, 0, speech_write_buffer);
-}
-
-/*************************************
- *
- *  Driver-specific init
- *
- *************************************/
-
-DRIVER_INIT( mhavocrv )
-{
-	/* install the speech support that was only optionally stuffed for use */
-	/* in the Return to Vax hack */
-	memory_install_write8_handler(cputag_get_address_space(machine, "gamma", ADDRESS_SPACE_PROGRAM), 0x5800, 0x5800, 0, 0, mhavocrv_speech_data_w);
-	memory_install_write8_handler(cputag_get_address_space(machine, "gamma", ADDRESS_SPACE_PROGRAM), 0x5900, 0x5900, 0, 0, mhavocrv_speech_strobe_w);
 }

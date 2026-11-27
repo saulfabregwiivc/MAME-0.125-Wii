@@ -12,13 +12,11 @@
 #include "driver.h"
 #include "osdepend.h"
 #include "video/vector.h"
-#include "machine/laserdsc.h"
 #include "profiler.h"
 #include "cheat.h"
 #include "render.h"
 #include "rendfont.h"
 #include "ui.h"
-#include "uiinput.h"
 #include "uimenu.h"
 #include "uigfx.h"
 
@@ -38,9 +36,43 @@
 
 enum
 {
+	INPUT_TYPE_DIGITAL = 0,
+	INPUT_TYPE_ANALOG = 1,
+	INPUT_TYPE_ANALOG_DEC = 2,
+	INPUT_TYPE_ANALOG_INC = 3
+};
+
+enum
+{
+	ANALOG_ITEM_KEYSPEED = 0,
+	ANALOG_ITEM_CENTERSPEED,
+	ANALOG_ITEM_REVERSE,
+	ANALOG_ITEM_SENSITIVITY,
+	ANALOG_ITEM_COUNT
+};
+
+enum
+{
 	LOADSAVE_NONE,
 	LOADSAVE_LOAD,
 	LOADSAVE_SAVE
+};
+
+
+
+/***************************************************************************
+    TYPE DEFINITIONS
+***************************************************************************/
+
+typedef struct _slider_state slider_state;
+struct _slider_state
+{
+	INT32			minval;				/* minimum value */
+	INT32			defval;				/* default value */
+	INT32			maxval;				/* maximum value */
+	INT32			incval;				/* increment value */
+	INT32			(*update)(running_machine *machine, INT32 newval, char *buffer, int arg); /* callback */
+	int				arg;				/* argument */
 };
 
 
@@ -70,12 +102,16 @@ static int show_profiler;
 static osd_ticks_t popup_text_end;
 
 /* messagebox buffer */
-static astring *messagebox_text;
+static char messagebox_text[4096];
 static rgb_t messagebox_backcolor;
 
 /* slider info */
-static slider_state *slider_list;
-static slider_state *slider_current;
+static slider_state slider_list[100];
+static int slider_count;
+static int slider_current;
+
+static int display_rescale_message;
+static int allow_rescale;
 
 
 
@@ -84,44 +120,42 @@ static slider_state *slider_current;
 ***************************************************************************/
 
 static void ui_exit(running_machine *machine);
+static int rescale_notifier(running_machine *machine, int width, int height);
 
 /* text generators */
-static astring *disclaimer_string(running_machine *machine, astring *buffer);
-static astring *warnings_string(running_machine *machine, astring *buffer);
+static int sprintf_disclaimer(running_machine *machine, char *buffer);
+static int sprintf_warnings(running_machine *machine, char *buffer);
 
 /* UI handlers */
 static UINT32 handler_messagebox(running_machine *machine, UINT32 state);
 static UINT32 handler_messagebox_ok(running_machine *machine, UINT32 state);
 static UINT32 handler_messagebox_anykey(running_machine *machine, UINT32 state);
 static UINT32 handler_ingame(running_machine *machine, UINT32 state);
+static UINT32 handler_slider(running_machine *machine, UINT32 state);
 static UINT32 handler_load_save(running_machine *machine, UINT32 state);
 
 /* slider controls */
-static slider_state *slider_alloc(running_machine *machine, const char *title, INT32 minval, INT32 defval, INT32 maxval, INT32 incval, slider_update update, void *arg);
-static slider_state *slider_init(running_machine *machine);
-static INT32 slider_volume(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_mixervol(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_adjuster(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_overclock(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_refresh(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_brightness(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_contrast(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_gamma(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_xscale(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_yscale(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_xoffset(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_yoffset(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_overxscale(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_overyscale(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_overxoffset(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_overyoffset(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_flicker(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_beam(running_machine *machine, void *arg, astring *string, INT32 newval);
+static void slider_init(running_machine *machine);
+static void slider_display(const char *text, int minval, int maxval, int defval, int curval);
+static void slider_draw_bar(float leftx, float topy, float width, float height, float percentage, float default_percentage);
+static INT32 slider_volume(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_mixervol(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_adjuster(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_overclock(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_refresh(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_brightness(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_contrast(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_gamma(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_xscale(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_yscale(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_xoffset(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_yoffset(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_flicker(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_beam(running_machine *machine, INT32 newval, char *buffer, int arg);
 static char *slider_get_screen_desc(const device_config *screen);
-static char *slider_get_laserdisc_desc(const device_config *screen);
 #ifdef MAME_DEBUG
-static INT32 slider_crossscale(running_machine *machine, void *arg, astring *string, INT32 newval);
-static INT32 slider_crossoffset(running_machine *machine, void *arg, astring *string, INT32 newval);
+static INT32 slider_crossscale(running_machine *machine, INT32 newval, char *buffer, int arg);
+static INT32 slider_crossoffset(running_machine *machine, INT32 newval, char *buffer, int arg);
 #endif
 
 
@@ -139,6 +173,22 @@ INLINE UINT32 ui_set_handler(UINT32 (*callback)(running_machine *, UINT32), UINT
 	ui_handler_callback = callback;
 	ui_handler_param = param;
 	return param;
+}
+
+
+/*-------------------------------------------------
+    slider_config - configure a slider entry
+-------------------------------------------------*/
+
+INLINE void slider_config(slider_state *state, INT32 minval, INT32 defval, INT32 maxval, INT32 incval,
+						  INT32 (*update)(running_machine *, INT32, char *, int), int arg)
+{
+	state->minval = minval;
+	state->defval = defval;
+	state->maxval = maxval;
+	state->incval = incval;
+	state->update = update;
+	state->arg = arg;
 }
 
 
@@ -196,9 +246,8 @@ int ui_init(running_machine *machine)
 	/* make sure we clean up after ourselves */
 	add_exit_callback(machine, ui_exit);
 
-	/* allocate the font and messagebox string */
+	/* allocate the font */
 	ui_font = render_font_alloc("ui.bdf");
-	messagebox_text = astring_alloc();
 
 	/* initialize the other UI bits */
 	ui_menu_init(machine);
@@ -207,6 +256,11 @@ int ui_init(running_machine *machine)
 	/* reset globals */
 	single_step = FALSE;
 	ui_set_handler(handler_messagebox, 0);
+
+	/* request callbacks when the renderer does resizing */
+	render_set_rescale_notify(machine, rescale_notifier);
+	allow_rescale = 0;
+	display_rescale_message = FALSE;
 	return 0;
 }
 
@@ -221,11 +275,26 @@ static void ui_exit(running_machine *machine)
 	if (ui_font != NULL)
 		render_font_free(ui_font);
 	ui_font = NULL;
+}
 
-	/* free the messagebox string */
-	if (messagebox_text != NULL)
-		astring_free(messagebox_text);
-	messagebox_text = NULL;
+
+/*-------------------------------------------------
+    rescale_notifier - notifier to trigger a
+    rescale message during long operations
+-------------------------------------------------*/
+
+static int rescale_notifier(running_machine *machine, int width, int height)
+{
+	/* always allow "small" rescaling */
+	if (width < 500 || height < 500)
+		return TRUE;
+
+	/* if we've currently disallowed rescaling, turn on a message next frame */
+	if (allow_rescale == 0)
+		display_rescale_message = TRUE;
+
+	/* only allow rescaling once we're sure the message is visible */
+	return (allow_rescale == 1);
 }
 
 
@@ -246,42 +315,39 @@ int ui_display_startup_screens(running_machine *machine, int first_time, int sho
 	int show_warnings = TRUE;
 	int state;
 
-	/* disable everything if we are using -str for 300 or fewer seconds, or if we're the empty driver,
-       or if we are debugging */
-	if (!first_time || (str > 0 && str < 60*5) || machine->gamedrv == &GAME_NAME(empty) || (machine->debug_flags & DEBUG_FLAG_ENABLED) != 0)
+	/* disable everything if we are using -str */
+	if (!first_time || (str > 0 && str < 60*5) || machine->gamedrv == &driver_empty)
 		show_gameinfo = show_warnings = show_disclaimer = FALSE;
 
 	/* initialize the on-screen display system */
-	slider_list = slider_current = slider_init(machine);
+	slider_init(machine);
 
 	/* loop over states */
 	ui_set_handler(handler_ingame, 0);
 	for (state = 0; state < maxstate && !mame_is_scheduled_event_pending(machine) && !ui_menu_is_force_game_select(); state++)
 	{
 		/* default to standard colors */
-		messagebox_backcolor = UI_BACKGROUND_COLOR;
+		messagebox_backcolor = UI_FILLCOLOR;
 
 		/* pick the next state */
 		switch (state)
 		{
 			case 0:
-				if (show_disclaimer && astring_len(disclaimer_string(machine, messagebox_text)) > 0)
+				if (show_disclaimer && sprintf_disclaimer(machine, messagebox_text))
 					ui_set_handler(handler_messagebox_ok, 0);
 				break;
 
 			case 1:
-				if (show_warnings && astring_len(warnings_string(machine, messagebox_text)) > 0)
+				if (show_warnings && sprintf_warnings(machine, messagebox_text))
 				{
 					ui_set_handler(handler_messagebox_ok, 0);
-					if (machine->gamedrv->flags & (GAME_WRONG_COLORS | GAME_IMPERFECT_COLORS | GAME_REQUIRES_ARTWORK | GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_SOUND | GAME_NO_SOUND))
-						messagebox_backcolor = UI_YELLOW_COLOR;
 					if (machine->gamedrv->flags & (GAME_NOT_WORKING | GAME_UNEMULATED_PROTECTION))
-						messagebox_backcolor = UI_RED_COLOR;
+						messagebox_backcolor = UI_REDCOLOR;
 				}
 				break;
 
 			case 2:
-				if (show_gameinfo && astring_len(game_info_astring(machine, messagebox_text)) > 0)
+				if (show_gameinfo && sprintf_game_info(machine, messagebox_text))
 					ui_set_handler(handler_messagebox_anykey, 0);
 				break;
 #ifdef MESS
@@ -291,8 +357,8 @@ int ui_display_startup_screens(running_machine *machine, int first_time, int sho
 		}
 
 		/* clear the input memory */
-		input_code_poll_switches(machine, TRUE);
-		while (input_code_poll_switches(machine, FALSE) != INPUT_CODE_INVALID) ;
+		input_code_poll_switches(TRUE);
+		while (input_code_poll_switches(FALSE) != INPUT_CODE_INVALID) ;
 
 		/* loop while we have a handler */
 		while (ui_handler_callback != handler_ingame && !mame_is_scheduled_event_pending(machine) && !ui_menu_is_force_game_select())
@@ -322,8 +388,8 @@ void ui_set_startup_text(running_machine *machine, const char *text, int force)
 	osd_ticks_t curtime = osd_ticks();
 
 	/* copy in the new text */
-	astring_cpyc(messagebox_text, text);
-	messagebox_backcolor = UI_BACKGROUND_COLOR;
+	strncpy(messagebox_text, text, sizeof(messagebox_text));
+	messagebox_backcolor = UI_FILLCOLOR;
 
 	/* don't update more than 4 times/second */
 	if (force || (curtime - lastupdatetime) > osd_ticks_per_second() / 4)
@@ -356,22 +422,31 @@ void ui_update_and_render(running_machine *machine)
 			render_ui_add_rect(0.0f, 0.0f, 1.0f, 1.0f, MAKE_ARGB(alpha,0x00,0x00,0x00), PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
 	}
 
-	/* render any cheat stuff at the bottom */
-	cheat_render_text(machine);
-
 	/* call the current UI handler */
 	assert(ui_handler_callback != NULL);
 	ui_handler_param = (*ui_handler_callback)(machine, ui_handler_param);
 
-	/* display any popup messages */
-	if (osd_ticks() < popup_text_end)
-		ui_draw_text_box(astring_c(messagebox_text), JUSTIFY_CENTER, 0.5f, 0.9f, messagebox_backcolor);
-	else
-		popup_text_end = 0;
-
 	/* cancel takes us back to the ingame handler */
 	if (ui_handler_param == UI_HANDLER_CANCEL)
 		ui_set_handler(handler_ingame, 0);
+
+	/* add a message if we are rescaling */
+	if (display_rescale_message)
+	{
+		display_rescale_message = FALSE;
+		if (allow_rescale == 0)
+			allow_rescale = 2;
+		ui_draw_text_box("Updating Artwork...", JUSTIFY_CENTER, 0.5f, 0.5f, messagebox_backcolor);
+	}
+
+	/* decrement the frame counter if it is non-zero */
+	else if (allow_rescale != 0)
+		allow_rescale--;
+
+#ifdef MESS
+	/* let MESS display its stuff */
+	mess_ui_update(machine);
+#endif /* MESS */
 }
 
 
@@ -463,11 +538,12 @@ float ui_get_string_width(const char *s)
 
 void ui_draw_outlined_box(float x0, float y0, float x1, float y1, rgb_t backcolor)
 {
+	float hw = UI_LINE_WIDTH * 0.5f;
 	render_ui_add_rect(x0, y0, x1, y1, backcolor, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-	render_ui_add_line(x0, y0, x1, y0, UI_LINE_WIDTH, UI_BORDER_COLOR, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-	render_ui_add_line(x1, y0, x1, y1, UI_LINE_WIDTH, UI_BORDER_COLOR, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-	render_ui_add_line(x1, y1, x0, y1, UI_LINE_WIDTH, UI_BORDER_COLOR, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-	render_ui_add_line(x0, y1, x0, y0, UI_LINE_WIDTH, UI_BORDER_COLOR, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+	render_ui_add_line(x0 + hw, y0 + hw, x1 - hw, y0 + hw, UI_LINE_WIDTH, ARGB_WHITE, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+	render_ui_add_line(x1 - hw, y0 + hw, x1 - hw, y1 - hw, UI_LINE_WIDTH, ARGB_WHITE, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+	render_ui_add_line(x1 - hw, y1 - hw, x0 + hw, y1 - hw, UI_LINE_WIDTH, ARGB_WHITE, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+	render_ui_add_line(x0 + hw, y1 - hw, x0 + hw, y0 + hw, UI_LINE_WIDTH, ARGB_WHITE, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
 }
 
 
@@ -477,7 +553,7 @@ void ui_draw_outlined_box(float x0, float y0, float x1, float y1, rgb_t backcolo
 
 void ui_draw_text(const char *buf, float x, float y)
 {
-	ui_draw_text_full(buf, x, y, 1.0f - x, JUSTIFY_LEFT, WRAP_WORD, DRAW_NORMAL, UI_TEXT_COLOR, UI_TEXT_BG_COLOR, NULL, NULL);
+	ui_draw_text_full(buf, x, y, 1.0f - x, JUSTIFY_LEFT, WRAP_WORD, DRAW_OPAQUE, ARGB_WHITE, ARGB_BLACK, NULL, NULL);
 }
 
 
@@ -487,11 +563,10 @@ void ui_draw_text(const char *buf, float x, float y)
     and full size computation
 -------------------------------------------------*/
 
-void ui_draw_text_full(const char *origs, float x, float y, float origwrapwidth, int justify, int wrap, int draw, rgb_t fgcolor, rgb_t bgcolor, float *totalwidth, float *totalheight)
+void ui_draw_text_full(const char *origs, float x, float y, float wrapwidth, int justify, int wrap, int draw, rgb_t fgcolor, rgb_t bgcolor, float *totalwidth, float *totalheight)
 {
 	float lineheight = ui_get_line_height();
 	const char *ends = origs + strlen(origs);
-	float wrapwidth = origwrapwidth;
 	const char *s = origs;
 	const char *linestart;
 	float cury = y;
@@ -614,9 +689,9 @@ void ui_draw_text_full(const char *origs, float x, float y, float origwrapwidth,
 
 		/* align according to the justfication */
 		if (line_justify == JUSTIFY_CENTER)
-			curx += (origwrapwidth - curwidth) * 0.5f;
+			curx += (wrapwidth - curwidth) * 0.5f;
 		else if (line_justify == JUSTIFY_RIGHT)
-			curx += origwrapwidth - curwidth;
+			curx += wrapwidth - curwidth;
 
 		/* track the maximum width of any given line */
 		if (curwidth > maxwidth)
@@ -722,7 +797,7 @@ void ui_draw_text_box(const char *text, int justify, float xpos, float ypos, rgb
 					 target_x + target_width + UI_BOX_LR_BORDER,
 					 target_y + target_height + UI_BOX_TB_BORDER, backcolor);
 	ui_draw_text_full(text, target_x, target_y, target_width,
-				justify, WRAP_WORD, DRAW_NORMAL, UI_TEXT_COLOR, UI_TEXT_BG_COLOR, NULL, NULL);
+				justify, WRAP_WORD, DRAW_NORMAL, ARGB_WHITE, ARGB_BLACK, NULL, NULL);
 }
 
 
@@ -737,8 +812,8 @@ void CLIB_DECL ui_popup_time(int seconds, const char *text, ...)
 
 	/* extract the text */
 	va_start(arg,text);
-	astring_vprintf(messagebox_text, text, arg);
-	messagebox_backcolor = UI_BACKGROUND_COLOR;
+	vsprintf(messagebox_text, text, arg);
+	messagebox_backcolor = UI_FILLCOLOR;
 	va_end(arg);
 
 	/* set a timer */
@@ -835,83 +910,89 @@ int ui_is_menu_active(void)
 }
 
 
+/*-------------------------------------------------
+    ui_is_slider_active - return TRUE if the slider
+    UI handler is active
+-------------------------------------------------*/
+
+int ui_is_slider_active(void)
+{
+	return (ui_handler_callback == handler_slider);
+}
+
+
 
 /***************************************************************************
     TEXT GENERATORS
 ***************************************************************************/
 
 /*-------------------------------------------------
-    disclaimer_string - print the disclaimer
+    sprintf_disclaimer - print the disclaimer
     text to the given buffer
 -------------------------------------------------*/
 
-static astring *disclaimer_string(running_machine *machine, astring *string)
+static int sprintf_disclaimer(running_machine *machine, char *buffer)
 {
-	astring_cpyc(string, "Usage of emulators in conjunction with ROMs you don't own is forbidden by copyright law.\n\n");
-	astring_catprintf(string, "IF YOU ARE NOT LEGALLY ENTITLED TO PLAY \"%s\" ON THIS EMULATOR, PRESS ESC.\n\n", machine->gamedrv->description);
-	astring_catc(string, "Otherwise, type OK or move the joystick left then right to continue");
-	return string;
+	char *bufptr = buffer;
+	bufptr += sprintf(bufptr, "Usage of emulators in conjunction with ROMs you don't own is forbidden by copyright law.\n\n");
+	bufptr += sprintf(bufptr, "IF YOU ARE NOT LEGALLY ENTITLED TO PLAY \"%s\" ON THIS EMULATOR, PRESS ESC.\n\n", machine->gamedrv->description);
+	bufptr += sprintf(bufptr, "Otherwise, type OK or move the joystick left then right to continue");
+	return bufptr - buffer;
 }
 
 
 /*-------------------------------------------------
-    warnings_string - print the warning flags
+    sprintf_warnings - print the warning flags
     text to the given buffer
 -------------------------------------------------*/
 
-static astring *warnings_string(running_machine *machine, astring *string)
+static int sprintf_warnings(running_machine *machine, char *buffer)
 {
 #define WARNING_FLAGS (	GAME_NOT_WORKING | \
 						GAME_UNEMULATED_PROTECTION | \
 						GAME_WRONG_COLORS | \
 						GAME_IMPERFECT_COLORS | \
-						GAME_REQUIRES_ARTWORK | \
 						GAME_NO_SOUND |  \
 						GAME_IMPERFECT_SOUND |  \
 						GAME_IMPERFECT_GRAPHICS | \
 						GAME_NO_COCKTAIL)
+	char *bufptr = buffer;
 	int i;
 
-	astring_reset(string);
-
 	/* if no warnings, nothing to return */
-	if (rom_load_warnings(machine) == 0 && !(machine->gamedrv->flags & WARNING_FLAGS))
-		return string;
+	if (rom_load_warnings() == 0 && !(machine->gamedrv->flags & WARNING_FLAGS))
+		return 0;
 
 	/* add a warning if any ROMs were loaded with warnings */
-	if (rom_load_warnings(machine) > 0)
+	if (rom_load_warnings() > 0)
 	{
-		astring_catc(string, "One or more ROMs/CHDs for this game are incorrect. The " GAMENOUN " may not run correctly.\n");
+		bufptr += sprintf(bufptr, "One or more ROMs/CHDs for this game are incorrect. The " GAMENOUN " may not run correctly.\n");
 		if (machine->gamedrv->flags & WARNING_FLAGS)
-			astring_catc(string, "\n");
+			*bufptr++ = '\n';
 	}
 
 	/* if we have at least one warning flag, print the general header */
 	if (machine->gamedrv->flags & WARNING_FLAGS)
 	{
-		astring_catc(string, "There are known problems with this " GAMENOUN "\n\n");
+		bufptr += sprintf(bufptr, "There are known problems with this " GAMENOUN "\n\n");
 
 		/* add one line per warning flag */
 #ifdef MESS
 		if (machine->gamedrv->flags & GAME_COMPUTER)
-			astring_catc(string, "The emulated system is a computer:\n\nThe keyboard emulation may not be 100% accurate.\n");
+			bufptr += sprintf(bufptr, "%s\n\n%s\n", "The emulated system is a computer: ", "The keyboard emulation may not be 100% accurate.");
 #endif
 		if (machine->gamedrv->flags & GAME_IMPERFECT_COLORS)
-			astring_catc(string, "The colors aren't 100% accurate.\n");
+			bufptr += sprintf(bufptr, "The colors aren't 100%% accurate.\n");
 		if (machine->gamedrv->flags & GAME_WRONG_COLORS)
-			astring_catc(string, "The colors are completely wrong.\n");
+			bufptr += sprintf(bufptr, "The colors are completely wrong.\n");
 		if (machine->gamedrv->flags & GAME_IMPERFECT_GRAPHICS)
-			astring_catc(string, "The video emulation isn't 100% accurate.\n");
+			bufptr += sprintf(bufptr, "The video emulation isn't 100%% accurate.\n");
 		if (machine->gamedrv->flags & GAME_IMPERFECT_SOUND)
-			astring_catc(string, "The sound emulation isn't 100% accurate.\n");
+			bufptr += sprintf(bufptr, "The sound emulation isn't 100%% accurate.\n");
 		if (machine->gamedrv->flags & GAME_NO_SOUND)
-			astring_catc(string, "The game lacks sound.\n");
+			bufptr += sprintf(bufptr, "The game lacks sound.\n");
 		if (machine->gamedrv->flags & GAME_NO_COCKTAIL)
-			astring_catc(string, "Screen flipping in cocktail mode is not supported.\n");
-
-		/* check if external artwork is present before displaying this warning? */
-		if (machine->gamedrv->flags & GAME_REQUIRES_ARTWORK)
-			astring_catc(string, "The game requires external artwork files\n");
+			bufptr += sprintf(bufptr, "Screen flipping in cocktail mode is not supported.\n");
 
 		/* if there's a NOT WORKING or UNEMULATED PROTECTION warning, make it stronger */
 		if (machine->gamedrv->flags & (GAME_NOT_WORKING | GAME_UNEMULATED_PROTECTION))
@@ -921,11 +1002,10 @@ static astring *warnings_string(running_machine *machine, astring *string)
 			int foundworking;
 
 			/* add the strings for these warnings */
-			if (machine->gamedrv->flags & GAME_UNEMULATED_PROTECTION)
-				astring_catc(string, "The game has protection which isn't fully emulated.\n");
 			if (machine->gamedrv->flags & GAME_NOT_WORKING)
-				astring_catc(string, "THIS " CAPGAMENOUN " DOESN'T WORK. The emulation for this game is not yet complete. "
-									 "There is nothing you can do to fix this problem except wait for the developers to improve the emulation.\n");
+				bufptr += sprintf(bufptr, "THIS " CAPGAMENOUN " DOESN'T WORK. You won't be able to make it work correctly.  Don't bother.\n");
+			if (machine->gamedrv->flags & GAME_UNEMULATED_PROTECTION)
+				bufptr += sprintf(bufptr, "The game has protection which isn't fully emulated.\n");
 
 			/* find the parent of this driver */
 			clone_of = driver_get_clone(machine->gamedrv);
@@ -935,130 +1015,117 @@ static astring *warnings_string(running_machine *machine, astring *string)
 				maindrv = machine->gamedrv;
 
 			/* scan the driver list for any working clones and add them */
-			foundworking = FALSE;
+			foundworking = 0;
 			for (i = 0; drivers[i] != NULL; i++)
 				if (drivers[i] == maindrv || driver_get_clone(drivers[i]) == maindrv)
 					if ((drivers[i]->flags & (GAME_NOT_WORKING | GAME_UNEMULATED_PROTECTION)) == 0)
 					{
 						/* this one works, add a header and display the name of the clone */
-						if (!foundworking)
-							astring_catc(string, "\n\nThere are working clones of this game: ");
-						else
-							astring_catc(string, ", ");
-						astring_catc(string, drivers[i]->name);
-						foundworking = TRUE;
+						if (foundworking == 0)
+							bufptr += sprintf(bufptr, "\n\nThere are working clones of this game. They are:\n\n");
+						bufptr += sprintf(bufptr, "%s\n", drivers[i]->name);
+						foundworking = 1;
 					}
-
-			if (foundworking)
-				astring_catc(string, "\n");
 		}
 	}
 
 	/* add the 'press OK' string */
-	astring_catc(string, "\n\nType OK or move the joystick left then right to continue");
-	return string;
+	bufptr += sprintf(bufptr, "\n\nType OK or move the joystick left then right to continue");
+	return bufptr - buffer;
 }
 
 
 /*-------------------------------------------------
-    game_info_astring - populate an allocated
-    string with the game info text
+    sprintf_game_info - print the game info text
+    to the given buffer
 -------------------------------------------------*/
 
-astring *game_info_astring(running_machine *machine, astring *string)
+int sprintf_game_info(running_machine *machine, char *buffer)
 {
 	int scrcount = video_screen_count(machine->config);
-	const device_config *scandevice;
-	const device_config *device;
-	int found_sound = FALSE;
+	char *bufptr = buffer;
+	int cpunum, sndnum;
 	int count;
 
 	/* print description, manufacturer, and CPU: */
-	astring_printf(string, "%s\n%s %s\n\nCPU:\n", machine->gamedrv->description, machine->gamedrv->year, machine->gamedrv->manufacturer);
+	bufptr += sprintf(bufptr, "%s\n%s %s\n\nCPU:\n", machine->gamedrv->description, machine->gamedrv->year, machine->gamedrv->manufacturer);
 
 	/* loop over all CPUs */
-	for (device = machine->firstcpu; device != NULL; device = scandevice)
+	for (cpunum = 0; cpunum < MAX_CPU && machine->config->cpu[cpunum].type != CPU_DUMMY; cpunum += count)
 	{
-		/* get cpu specific clock that takes internal multiplier/dividers into account */
-		int clock = cpu_get_clock(device);
+		cpu_type type = machine->config->cpu[cpunum].type;
+		int clock = machine->config->cpu[cpunum].clock;
 
 		/* count how many identical CPUs we have */
-		count = 1;
-		for (scandevice = device->typenext; scandevice != NULL; scandevice = scandevice->typenext)
-		{
-			if (cpu_get_type(device) != cpu_get_type(scandevice) || device->clock != scandevice->clock)
-				break;
-			count++;
-		}
+		for (count = 1; cpunum + count < MAX_CPU; count++)
+			if (machine->config->cpu[cpunum + count].type != type ||
+		        machine->config->cpu[cpunum + count].clock != clock)
+		    	break;
 
 		/* if more than one, prepend a #x in front of the CPU name */
 		if (count > 1)
-			astring_catprintf(string, "%d" UTF8_MULTIPLY, count);
-		astring_catc(string, cpu_get_name(device));
+			bufptr += sprintf(bufptr, "%d" UTF8_MULTIPLY, count);
+		bufptr += sprintf(bufptr, "%s", cputype_name(type));
 
 		/* display clock in kHz or MHz */
 		if (clock >= 1000000)
-			astring_catprintf(string, " %d.%06d" UTF8_NBSP "MHz\n", clock / 1000000, clock % 1000000);
+			bufptr += sprintf(bufptr, " %d.%06d" UTF8_NBSP "MHz\n", clock / 1000000, clock % 1000000);
 		else
-			astring_catprintf(string, " %d.%03d" UTF8_NBSP "kHz\n", clock / 1000, clock % 1000);
+			bufptr += sprintf(bufptr, " %d.%03d" UTF8_NBSP "kHz\n", clock / 1000, clock % 1000);
 	}
 
 	/* loop over all sound chips */
-	for (device = sound_first(machine->config); device != NULL; device = scandevice)
+	for (sndnum = 0; sndnum < MAX_SOUND && machine->config->sound[sndnum].type != SOUND_DUMMY; sndnum += count)
 	{
+		sound_type type = machine->config->sound[sndnum].type;
+		int clock = sndnum_clock(sndnum);
+
 		/* append the Sound: string */
-		if (!found_sound)
-			astring_catc(string, "\nSound:\n");
-		found_sound = TRUE;
+		if (sndnum == 0)
+			bufptr += sprintf(bufptr, "\nSound:\n");
 
 		/* count how many identical sound chips we have */
-		count = 1;
-		for (scandevice = device->typenext; scandevice != NULL; scandevice = scandevice->typenext)
-		{
-			if (sound_get_type(device) != sound_get_type(scandevice) || device->clock != scandevice->clock)
-				break;
-			count++;
-		}
+		for (count = 1; sndnum + count < MAX_SOUND; count++)
+			if (machine->config->sound[sndnum + count].type != type ||
+		        sndnum_clock(sndnum + count) != clock)
+		    	break;
 
 		/* if more than one, prepend a #x in front of the CPU name */
 		if (count > 1)
-			astring_catprintf(string, "%d" UTF8_MULTIPLY, count);
-		astring_catc(string, device_get_name(device));
+			bufptr += sprintf(bufptr, "%d" UTF8_MULTIPLY, count);
+		bufptr += sprintf(bufptr, "%s", sndnum_name(sndnum));
 
 		/* display clock in kHz or MHz */
-		if (device->clock >= 1000000)
-			astring_catprintf(string, " %d.%06d" UTF8_NBSP "MHz\n", device->clock / 1000000, device->clock % 1000000);
-		else if (device->clock != 0)
-			astring_catprintf(string, " %d.%03d" UTF8_NBSP "kHz\n", device->clock / 1000, device->clock % 1000);
+		if (clock >= 1000000)
+			bufptr += sprintf(bufptr, " %d.%06d" UTF8_NBSP "MHz\n", clock / 1000000, clock % 1000000);
+		else if (clock != 0)
+			bufptr += sprintf(bufptr, " %d.%03d" UTF8_NBSP "kHz\n", clock / 1000, clock % 1000);
 		else
-			astring_catc(string, "\n");
+			*bufptr++ = '\n';
 	}
 
 	/* display screen information */
-	astring_catc(string, "\nVideo:\n");
+	bufptr += sprintf(bufptr, "\nVideo:\n");
 	if (scrcount == 0)
-		astring_catc(string, "None\n");
+		buffer += sprintf(bufptr, "None\n");
 	else
 	{
 		const device_config *screen;
 
 		for (screen = video_screen_first(machine->config); screen != NULL; screen = video_screen_next(screen))
 		{
-			const screen_config *scrconfig = (const screen_config *)screen->inline_config;
+			const screen_config *scrconfig = screen->inline_config;
 
 			if (scrcount > 1)
-			{
-				astring_catc(string, slider_get_screen_desc(screen));
-				astring_catc(string, ": ");
-			}
+				bufptr += sprintf(bufptr, "%s: ", slider_get_screen_desc(screen));
 
 			if (scrconfig->type == SCREEN_TYPE_VECTOR)
-				astring_catc(string, "Vector\n");
+				bufptr += sprintf(bufptr, "Vector\n");
 			else
 			{
 				const rectangle *visarea = video_screen_get_visible_area(screen);
 
-				astring_catprintf(string, "%d " UTF8_MULTIPLY " %d (%s) %f" UTF8_NBSP "Hz\n",
+				bufptr += sprintf(bufptr, "%d " UTF8_MULTIPLY " %d (%s) %f" UTF8_NBSP "Hz\n",
 						visarea->max_x - visarea->min_x + 1,
 						visarea->max_y - visarea->min_y + 1,
 						(machine->gamedrv->flags & ORIENTATION_SWAP_XY) ? "V" : "H",
@@ -1067,7 +1134,7 @@ astring *game_info_astring(running_machine *machine, astring *string)
 		}
 	}
 
-	return string;
+	return bufptr - buffer;
 }
 
 
@@ -1083,7 +1150,7 @@ astring *game_info_astring(running_machine *machine, astring *string)
 
 static UINT32 handler_messagebox(running_machine *machine, UINT32 state)
 {
-	ui_draw_text_box(astring_c(messagebox_text), JUSTIFY_LEFT, 0.5f, 0.5f, messagebox_backcolor);
+	ui_draw_text_box(messagebox_text, JUSTIFY_LEFT, 0.5f, 0.5f, messagebox_backcolor);
 	return 0;
 }
 
@@ -1096,18 +1163,18 @@ static UINT32 handler_messagebox(running_machine *machine, UINT32 state)
 static UINT32 handler_messagebox_ok(running_machine *machine, UINT32 state)
 {
 	/* draw a standard message window */
-	ui_draw_text_box(astring_c(messagebox_text), JUSTIFY_LEFT, 0.5f, 0.5f, messagebox_backcolor);
+	ui_draw_text_box(messagebox_text, JUSTIFY_LEFT, 0.5f, 0.5f, messagebox_backcolor);
 
 	/* an 'O' or left joystick kicks us to the next state */
-	if (state == 0 && (input_code_pressed_once(machine, KEYCODE_O) || ui_input_pressed(machine, IPT_UI_LEFT)))
+	if (state == 0 && (input_code_pressed_once(KEYCODE_O) || input_ui_pressed(IPT_UI_LEFT)))
 		state++;
 
 	/* a 'K' or right joystick exits the state */
-	else if (state == 1 && (input_code_pressed_once(machine, KEYCODE_K) || ui_input_pressed(machine, IPT_UI_RIGHT)))
+	else if (state == 1 && (input_code_pressed_once(KEYCODE_K) || input_ui_pressed(IPT_UI_RIGHT)))
 		state = UI_HANDLER_CANCEL;
 
 	/* if the user cancels, exit out completely */
-	else if (ui_input_pressed(machine, IPT_UI_CANCEL))
+	else if (input_ui_pressed(IPT_UI_CANCEL))
 	{
 		mame_schedule_exit(machine);
 		state = UI_HANDLER_CANCEL;
@@ -1126,17 +1193,17 @@ static UINT32 handler_messagebox_ok(running_machine *machine, UINT32 state)
 static UINT32 handler_messagebox_anykey(running_machine *machine, UINT32 state)
 {
 	/* draw a standard message window */
-	ui_draw_text_box(astring_c(messagebox_text), JUSTIFY_LEFT, 0.5f, 0.5f, messagebox_backcolor);
+	ui_draw_text_box(messagebox_text, JUSTIFY_LEFT, 0.5f, 0.5f, messagebox_backcolor);
 
 	/* if the user cancels, exit out completely */
-	if (ui_input_pressed(machine, IPT_UI_CANCEL))
+	if (input_ui_pressed(IPT_UI_CANCEL))
 	{
 		mame_schedule_exit(machine);
 		state = UI_HANDLER_CANCEL;
 	}
 
 	/* if any key is pressed, just exit */
-	else if (input_code_poll_switches(machine, FALSE) != INPUT_CODE_INVALID)
+	else if (input_code_poll_switches(FALSE) != INPUT_CODE_INVALID)
 		state = UI_HANDLER_CANCEL;
 
 	return state;
@@ -1163,11 +1230,17 @@ static UINT32 handler_ingame(running_machine *machine, UINT32 state)
 
 	/* draw the profiler if visible */
 	if (show_profiler)
-	{
-		astring *profilertext = profiler_get_text(machine, astring_alloc());
-		ui_draw_text_full(astring_c(profilertext), 0.0f, 0.0f, 1.0f, JUSTIFY_LEFT, WRAP_WORD, DRAW_OPAQUE, ARGB_WHITE, ARGB_BLACK, NULL, NULL);
-		astring_free(profilertext);
-	}
+		ui_draw_text_full(profiler_get_text(), 0.0f, 0.0f, 1.0f, JUSTIFY_LEFT, WRAP_WORD, DRAW_OPAQUE, ARGB_WHITE, ARGB_BLACK, NULL, NULL);
+
+	/* let the cheat engine display its stuff */
+	if (options_get_bool(mame_options(), OPTION_CHEAT))
+		cheat_display_watches();
+
+	/* display any popup messages */
+	if (osd_ticks() < popup_text_end)
+		ui_draw_text_box(messagebox_text, JUSTIFY_CENTER, 0.5f, 0.9f, messagebox_backcolor);
+	else
+		popup_text_end = 0;
 
 	/* if we're single-stepping, pause now */
 	if (single_step)
@@ -1177,30 +1250,30 @@ static UINT32 handler_ingame(running_machine *machine, UINT32 state)
 	}
 
 #ifdef MESS
-	if (ui_mess_handler_ingame(machine))
+	if (mess_disable_builtin_ui(machine))
 		return 0;
 #endif /* MESS */
 
 	/* if the user pressed ESC, stop the emulation */
-	if (ui_input_pressed(machine, IPT_UI_CANCEL))
+	if (input_ui_pressed(IPT_UI_CANCEL))
 		mame_schedule_exit(machine);
 
 	/* turn on menus if requested */
-	if (ui_input_pressed(machine, IPT_UI_CONFIGURE))
+	if (input_ui_pressed(IPT_UI_CONFIGURE))
 		return ui_set_handler(ui_menu_ui_handler, 0);
 
 	/* if the on-screen display isn't up and the user has toggled it, turn it on */
-	if ((machine->debug_flags & DEBUG_FLAG_ENABLED) == 0 && ui_input_pressed(machine, IPT_UI_ON_SCREEN_DISPLAY))
-		return ui_set_handler(ui_slider_ui_handler, 1);
+	if (!machine->debug_mode && input_ui_pressed(IPT_UI_ON_SCREEN_DISPLAY))
+		return ui_set_handler(handler_slider, 0);
 
 	/* handle a reset request */
-	if (ui_input_pressed(machine, IPT_UI_RESET_MACHINE))
+	if (input_ui_pressed(IPT_UI_RESET_MACHINE))
 		mame_schedule_hard_reset(machine);
-	if (ui_input_pressed(machine, IPT_UI_SOFT_RESET))
+	if (input_ui_pressed(IPT_UI_SOFT_RESET))
 		mame_schedule_soft_reset(machine);
 
 	/* handle a request to display graphics/palette */
-	if (ui_input_pressed(machine, IPT_UI_SHOW_GFX))
+	if (input_ui_pressed(IPT_UI_SHOW_GFX))
 	{
 		if (!is_paused)
 			mame_pause(machine, TRUE);
@@ -1208,28 +1281,28 @@ static UINT32 handler_ingame(running_machine *machine, UINT32 state)
 	}
 
 	/* handle a save state request */
-	if (ui_input_pressed(machine, IPT_UI_SAVE_STATE))
+	if (input_ui_pressed(IPT_UI_SAVE_STATE))
 	{
 		mame_pause(machine, TRUE);
 		return ui_set_handler(handler_load_save, LOADSAVE_SAVE);
 	}
 
 	/* handle a load state request */
-	if (ui_input_pressed(machine, IPT_UI_LOAD_STATE))
+	if (input_ui_pressed(IPT_UI_LOAD_STATE))
 	{
 		mame_pause(machine, TRUE);
 		return ui_set_handler(handler_load_save, LOADSAVE_LOAD);
 	}
 
 	/* handle a save snapshot request */
-	if (ui_input_pressed(machine, IPT_UI_SNAPSHOT))
+	if (input_ui_pressed(IPT_UI_SNAPSHOT))
 		video_save_active_screen_snapshots(machine);
 
 	/* toggle pause */
-	if (ui_input_pressed(machine, IPT_UI_PAUSE))
+	if (input_ui_pressed(IPT_UI_PAUSE))
 	{
 		/* with a shift key, it is single step */
-		if (is_paused && (input_code_pressed(machine, KEYCODE_LSHIFT) || input_code_pressed(machine, KEYCODE_RSHIFT)))
+		if (is_paused && (input_code_pressed(KEYCODE_LSHIFT) || input_code_pressed(KEYCODE_RSHIFT)))
 		{
 			single_step = TRUE;
 			mame_pause(machine, FALSE);
@@ -1238,35 +1311,35 @@ static UINT32 handler_ingame(running_machine *machine, UINT32 state)
 			mame_pause(machine, !mame_is_paused(machine));
 	}
 
-	/* handle a toggle cheats request */
-	if (ui_input_pressed(machine, IPT_UI_TOGGLE_CHEAT))
-		cheat_set_global_enable(machine, !cheat_get_global_enable(machine));
-
 	/* toggle movie recording */
-	if (ui_input_pressed(machine, IPT_UI_RECORD_MOVIE))
+	if (input_ui_pressed(IPT_UI_RECORD_MOVIE))
 	{
-		if (!video_mng_is_movie_active(machine))
+		if (!video_is_movie_active(machine->primary_screen))
 		{
-			video_mng_begin_recording(machine, NULL);
+			video_movie_begin_recording(machine->primary_screen, NULL);
 			popmessage("REC START");
 		}
 		else
 		{
-			video_mng_end_recording(machine);
+			video_movie_end_recording(machine->primary_screen);
 			popmessage("REC STOP");
 		}
 	}
 
 	/* toggle profiler display */
-	if (ui_input_pressed(machine, IPT_UI_SHOW_PROFILER))
+	if (input_ui_pressed(IPT_UI_SHOW_PROFILER))
 		ui_set_show_profiler(!ui_get_show_profiler());
 
 	/* toggle FPS display */
-	if (ui_input_pressed(machine, IPT_UI_SHOW_FPS))
+	if (input_ui_pressed(IPT_UI_SHOW_FPS))
 		ui_set_show_fps(!ui_get_show_fps());
 
+	/* toggle crosshair display */
+	if (input_ui_pressed(IPT_UI_TOGGLE_CROSSHAIR))
+		crosshair_toggle(machine);
+
 	/* increment frameskip? */
-	if (ui_input_pressed(machine, IPT_UI_FRAMESKIP_INC))
+	if (input_ui_pressed(IPT_UI_FRAMESKIP_INC))
 	{
 		/* get the current value and increment it */
 		int newframeskip = video_get_frameskip() + 1;
@@ -1279,7 +1352,7 @@ static UINT32 handler_ingame(running_machine *machine, UINT32 state)
 	}
 
 	/* decrement frameskip? */
-	if (ui_input_pressed(machine, IPT_UI_FRAMESKIP_DEC))
+	if (input_ui_pressed(IPT_UI_FRAMESKIP_DEC))
 	{
 		/* get the current value and decrement it */
 		int newframeskip = video_get_frameskip() - 1;
@@ -1292,17 +1365,88 @@ static UINT32 handler_ingame(running_machine *machine, UINT32 state)
 	}
 
 	/* toggle throttle? */
-	if (ui_input_pressed(machine, IPT_UI_THROTTLE))
+	if (input_ui_pressed(IPT_UI_THROTTLE))
 		video_set_throttle(!video_get_throttle());
 
 	/* check for fast forward */
-	if (input_type_pressed(machine, IPT_UI_FAST_FORWARD, 0))
+	if (input_port_type_pressed(IPT_UI_FAST_FORWARD, 0))
 	{
 		video_set_fastforward(TRUE);
 		ui_show_fps_temp(0.5);
 	}
 	else
 		video_set_fastforward(FALSE);
+
+#ifdef MESS
+	/* paste? */
+	if (input_ui_pressed(IPT_UI_PASTE))
+		ui_paste(machine);
+#endif /* MESS */
+
+	return 0;
+}
+
+
+/*-------------------------------------------------
+    handler_slider - displays the current slider
+    and calls the slider handler
+-------------------------------------------------*/
+
+static UINT32 handler_slider(running_machine *machine, UINT32 state)
+{
+	slider_state *cur = &slider_list[slider_current];
+	INT32 increment = 0, newval;
+	char textbuf[256];
+
+	/* left/right control the increment */
+	if (input_ui_pressed_repeat(IPT_UI_LEFT,6))
+		increment = -cur->incval;
+	if (input_ui_pressed_repeat(IPT_UI_RIGHT,6))
+		increment = cur->incval;
+
+	/* alt goes to 1, shift goes 10x smaller, control goes 10x larger */
+	if (increment != 0)
+	{
+		if (input_code_pressed(KEYCODE_LALT) || input_code_pressed(KEYCODE_RALT))
+			increment = (increment < 0) ? -1 : 1;
+		if (input_code_pressed(KEYCODE_LSHIFT) || input_code_pressed(KEYCODE_RSHIFT))
+			increment = (increment < -10 || increment > 10) ? (increment / 10) : ((increment < 0) ? -1 : 1);
+		if (input_code_pressed(KEYCODE_LCONTROL) || input_code_pressed(KEYCODE_RCONTROL))
+			increment *= 10;
+	}
+
+	/* determine the new value */
+	newval = (*cur->update)(machine, 0, NULL, cur->arg) + increment;
+
+	/* select resets to the default value */
+	if (input_ui_pressed(IPT_UI_SELECT))
+		newval = cur->defval;
+
+	/* clamp within bounds */
+	if (newval < cur->minval)
+		newval = cur->minval;
+	if (newval > cur->maxval)
+		newval = cur->maxval;
+
+	/* update the new data and get the text */
+	(*cur->update)(machine, newval, textbuf, cur->arg);
+
+	/* display the UI */
+	slider_display(textbuf, cur->minval, cur->maxval, cur->defval, newval);
+
+	/* up/down select which slider to control */
+	if (input_ui_pressed_repeat(IPT_UI_DOWN,6))
+		slider_current = (slider_current + 1) % slider_count;
+	if (input_ui_pressed_repeat(IPT_UI_UP,6))
+		slider_current = (slider_current + slider_count - 1) % slider_count;
+
+	/* the slider toggle or ESC will cancel out of our display */
+	if (input_ui_pressed(IPT_UI_ON_SCREEN_DISPLAY) || input_ui_pressed(IPT_UI_CANCEL))
+		return UI_HANDLER_CANCEL;
+
+	/* the menu key will take us directly to the menu */
+	if (input_ui_pressed(IPT_UI_CONFIGURE))
+		return ui_set_handler(ui_menu_ui_handler, 0);
 
 	return 0;
 }
@@ -1330,7 +1474,7 @@ static UINT32 handler_load_save(running_machine *machine, UINT32 state)
 		ui_draw_message_window("Select position to load from");
 
 	/* check for cancel key */
-	if (ui_input_pressed(machine, IPT_UI_CANCEL))
+	if (input_ui_pressed(IPT_UI_CANCEL))
 	{
 		/* display a popup indicating things were cancelled */
 		if (state == LOADSAVE_SAVE)
@@ -1345,15 +1489,15 @@ static UINT32 handler_load_save(running_machine *machine, UINT32 state)
 
 	/* check for A-Z or 0-9 */
 	for (code = KEYCODE_A; code <= (input_code)KEYCODE_Z; code++)
-		if (input_code_pressed_once(machine, code))
+		if (input_code_pressed_once(code))
 			file = code - KEYCODE_A + 'a';
 	if (file == 0)
 		for (code = KEYCODE_0; code <= (input_code)KEYCODE_9; code++)
-			if (input_code_pressed_once(machine, code))
+			if (input_code_pressed_once(code))
 				file = code - KEYCODE_0 + '0';
 	if (file == 0)
 		for (code = KEYCODE_0_PAD; code <= (input_code)KEYCODE_9_PAD; code++)
-			if (input_code_pressed_once(machine, code))
+			if (input_code_pressed_once(code))
 				file = code - KEYCODE_0_PAD + '0';
 	if (file == 0)
 		return state;
@@ -1383,195 +1527,158 @@ static UINT32 handler_load_save(running_machine *machine, UINT32 state)
 ***************************************************************************/
 
 /*-------------------------------------------------
-    ui_get_slider_list - get the list of sliders
--------------------------------------------------*/
-
-const slider_state *ui_get_slider_list(void)
-{
-	return slider_list;
-}
-
-
-/*-------------------------------------------------
-    slider_alloc - allocate a new slider entry
--------------------------------------------------*/
-
-static slider_state *slider_alloc(running_machine *machine, const char *title, INT32 minval, INT32 defval, INT32 maxval, INT32 incval, slider_update update, void *arg)
-{
-	int size = sizeof(slider_state) + strlen(title);
-	slider_state *state = (slider_state *)auto_alloc_array_clear(machine, UINT8, size);
-
-	state->minval = minval;
-	state->defval = defval;
-	state->maxval = maxval;
-	state->incval = incval;
-	state->update = update;
-	state->arg = arg;
-	strcpy(state->description, title);
-
-	return state;
-}
-
-
-/*-------------------------------------------------
     slider_init - initialize the list of slider
     controls
 -------------------------------------------------*/
 
-static slider_state *slider_init(running_machine *machine)
+static void slider_init(running_machine *machine)
 {
-	const input_field_config *field;
-	const input_port_config *port;
+	int numscreens = video_screen_count(machine->config);
 	const device_config *device;
-	slider_state *listhead = NULL;
-	slider_state **tailptr = &listhead;
-	astring *string = astring_alloc();
 	int numitems, item;
+	input_port_entry *in;
+
+	slider_count = 0;
 
 	/* add overall volume */
-	*tailptr = slider_alloc(machine, "Master Volume", -32, 0, 0, 1, slider_volume, NULL);
-	tailptr = &(*tailptr)->next;
+	slider_config(&slider_list[slider_count++], -32, 0, 0, 1, slider_volume, 0);
 
 	/* add per-channel volume */
-	numitems = sound_get_user_gain_count(machine);
+	numitems = sound_get_user_gain_count();
 	for (item = 0; item < numitems; item++)
 	{
 		INT32 maxval = 2000;
-		INT32 defval = sound_get_default_gain(machine, item) * 1000.0f + 0.5f;
+		INT32 defval = sound_get_default_gain(item) * 1000.0f + 0.5f;
 
 		if (defval > 1000)
 			maxval = 2 * defval;
 
-		astring_printf(string, "%s Volume", sound_get_user_gain_name(machine, item));
-		*tailptr = slider_alloc(machine, astring_c(string), 0, defval, maxval, 20, slider_mixervol, (void *)(FPTR)item);
-		tailptr = &(*tailptr)->next;
+		slider_config(&slider_list[slider_count++], 0, defval, maxval, 20, slider_mixervol, item);
 	}
 
 	/* add analog adjusters */
-	for (port = machine->portconfig; port != NULL; port = port->next)
-		for (field = port->fieldlist; field != NULL; field = field->next)
-			if (field->type == IPT_ADJUSTER)
-			{
-				void *param = (void *)field;
-				*tailptr = slider_alloc(machine, field->name, 0, field->defvalue, 100, 1, slider_adjuster, param);
-				tailptr = &(*tailptr)->next;
-			}
+	for (in = machine->input_ports; in && in->type != IPT_END; in++)
+		if ((in->type & 0xff) == IPT_ADJUSTER)
+			slider_config(&slider_list[slider_count++], 0, in->default_value >> 8, 100, 1, slider_adjuster, in - machine->input_ports);
 
-	/* add CPU overclocking (cheat only) */
 	if (options_get_bool(mame_options(), OPTION_CHEAT))
 	{
-		for (device = machine->firstcpu; device != NULL; device = cpu_next(device))
-		{
-			void *param = (void *)device;
-			astring_printf(string, "Overclock CPU %s", device->tag);
-			*tailptr = slider_alloc(machine, astring_c(string), 10, 1000, 2000, 1, slider_overclock, param);
-			tailptr = &(*tailptr)->next;
-		}
+		/* add CPU overclocking */
+		numitems = cpu_gettotalcpu();
+		for (item = 0; item < numitems; item++)
+			slider_config(&slider_list[slider_count++], 10, 1000, 2000, 1, slider_overclock, item);
+
+		/* add refresh rate tweaker */
+		slider_config(&slider_list[slider_count++], -10000, 0, 10000, 1000, slider_refresh, 0);
 	}
 
-	/* add screen parameters */
-	for (device = video_screen_first(machine->config); device != NULL; device = video_screen_next(device))
+	for (item = 0; item < numscreens; item++)
 	{
-		const screen_config *scrconfig = (const screen_config *)device->inline_config;
+		const screen_config *scrconfig = device_list_find_by_index(machine->config->devicelist, VIDEO_SCREEN, item)->inline_config;
 		int defxscale = floor(scrconfig->xscale * 1000.0f + 0.5f);
 		int defyscale = floor(scrconfig->yscale * 1000.0f + 0.5f);
 		int defxoffset = floor(scrconfig->xoffset * 1000.0f + 0.5f);
 		int defyoffset = floor(scrconfig->yoffset * 1000.0f + 0.5f);
-		void *param = (void *)device;
-
-		/* add refresh rate tweaker */
-		if (options_get_bool(mame_options(), OPTION_CHEAT))
-		{
-			astring_printf(string, "%s Refresh Rate", slider_get_screen_desc(device));
-			*tailptr = slider_alloc(machine, astring_c(string), -10000, 0, 10000, 1000, slider_refresh, param);
-			tailptr = &(*tailptr)->next;
-		}
 
 		/* add standard brightness/contrast/gamma controls per-screen */
-		astring_printf(string, "%s Brightness", slider_get_screen_desc(device));
-		*tailptr = slider_alloc(machine, astring_c(string), 100, 1000, 2000, 10, slider_brightness, param);
-		tailptr = &(*tailptr)->next;
-		astring_printf(string, "%s Contrast", slider_get_screen_desc(device));
-		*tailptr = slider_alloc(machine, astring_c(string), 100, 1000, 2000, 50, slider_contrast, param);
-		tailptr = &(*tailptr)->next;
-		astring_printf(string, "%s Gamma", slider_get_screen_desc(device));
-		*tailptr = slider_alloc(machine, astring_c(string), 100, 1000, 3000, 50, slider_gamma, param);
-		tailptr = &(*tailptr)->next;
+		slider_config(&slider_list[slider_count++], 100, 1000, 2000, 10, slider_brightness, item);
+		slider_config(&slider_list[slider_count++], 100, 1000, 2000, 50, slider_contrast, item);
+		slider_config(&slider_list[slider_count++], 100, 1000, 3000, 50, slider_gamma, item);
 
 		/* add scale and offset controls per-screen */
-		astring_printf(string, "%s Horiz Stretch", slider_get_screen_desc(device));
-		*tailptr = slider_alloc(machine, astring_c(string), 500, (defxscale == 0) ? 1000 : defxscale, 1500, 2, slider_xscale, param);
-		tailptr = &(*tailptr)->next;
-		astring_printf(string, "%s Horiz Position", slider_get_screen_desc(device));
-		*tailptr = slider_alloc(machine, astring_c(string), -500, defxoffset, 500, 2, slider_xoffset, param);
-		tailptr = &(*tailptr)->next;
-		astring_printf(string, "%s Vert Stretch", slider_get_screen_desc(device));
-		*tailptr = slider_alloc(machine, astring_c(string), 500, (defyscale == 0) ? 1000 : defyscale, 1500, 2, slider_yscale, param);
-		tailptr = &(*tailptr)->next;
-		astring_printf(string, "%s Vert Position", slider_get_screen_desc(device));
-		*tailptr = slider_alloc(machine, astring_c(string), -500, defyoffset, 500, 2, slider_yoffset, param);
-		tailptr = &(*tailptr)->next;
-	}
-
-	for (device = device_list_first(machine->config->devicelist, LASERDISC); device != NULL; device = device_list_next(device, LASERDISC))
-	{
-		const laserdisc_config *config = (const laserdisc_config *)device->inline_config;
-		if (config->overupdate != NULL)
-		{
-			int defxscale = floor(config->overscalex * 1000.0f + 0.5f);
-			int defyscale = floor(config->overscaley * 1000.0f + 0.5f);
-			int defxoffset = floor(config->overposx * 1000.0f + 0.5f);
-			int defyoffset = floor(config->overposy * 1000.0f + 0.5f);
-			void *param = (void *)device;
-
-			/* add scale and offset controls per-overlay */
-			astring_printf(string, "%s Horiz Stretch", slider_get_laserdisc_desc(device));
-			*tailptr = slider_alloc(machine, astring_c(string), 500, (defxscale == 0) ? 1000 : defxscale, 1500, 2, slider_overxscale, param);
-			tailptr = &(*tailptr)->next;
-			astring_printf(string, "%s Horiz Position", slider_get_laserdisc_desc(device));
-			*tailptr = slider_alloc(machine, astring_c(string), -500, defxoffset, 500, 2, slider_overxoffset, param);
-			tailptr = &(*tailptr)->next;
-			astring_printf(string, "%s Vert Stretch", slider_get_laserdisc_desc(device));
-			*tailptr = slider_alloc(machine, astring_c(string), 500, (defyscale == 0) ? 1000 : defyscale, 1500, 2, slider_overyscale, param);
-			tailptr = &(*tailptr)->next;
-			astring_printf(string, "%s Vert Position", slider_get_laserdisc_desc(device));
-			*tailptr = slider_alloc(machine, astring_c(string), -500, defyoffset, 500, 2, slider_overyoffset, param);
-			tailptr = &(*tailptr)->next;
-		}
+		slider_config(&slider_list[slider_count++], 500, (defxscale == 0) ? 1000 : defxscale, 1500, 2, slider_xscale, item);
+		slider_config(&slider_list[slider_count++], -500, defxoffset, 500, 2, slider_xoffset, item);
+		slider_config(&slider_list[slider_count++], 500, (defyscale == 0) ? 1000 : defyscale, 1500, 2, slider_yscale, item);
+		slider_config(&slider_list[slider_count++], -500, defyoffset, 500, 2, slider_yoffset, item);
 	}
 
 	for (device = video_screen_first(machine->config); device != NULL; device = video_screen_next(device))
 	{
-		const screen_config *scrconfig = (const screen_config *)device->inline_config;
+		const screen_config *scrconfig = device->inline_config;
 		if (scrconfig->type == SCREEN_TYPE_VECTOR)
 		{
 			/* add flicker control */
-			*tailptr = slider_alloc(machine, "Vector Flicker", 0, 0, 1000, 10, slider_flicker, NULL);
-			tailptr = &(*tailptr)->next;
-			*tailptr = slider_alloc(machine, "Beam Width", 10, 100, 1000, 10, slider_beam, NULL);
-			tailptr = &(*tailptr)->next;
+			slider_config(&slider_list[slider_count++], 0, 0, 1000, 10, slider_flicker, 0);
+			slider_config(&slider_list[slider_count++], 10, 100, 1000, 10, slider_beam, 0);
 			break;
 		}
 	}
 
 #ifdef MAME_DEBUG
 	/* add crosshair adjusters */
-	for (port = machine->portconfig; port != NULL; port = port->next)
-		for (field = port->fieldlist; field != NULL; field = field->next)
-			if (field->crossaxis != CROSSHAIR_AXIS_NONE && field->player == 0)
-			{
-				void *param = (void *)field;
-				astring_printf(string, "Crosshair Scale %s", (field->crossaxis == CROSSHAIR_AXIS_X) ? "X" : "Y");
-				*tailptr = slider_alloc(machine, astring_c(string), -3000, 1000, 3000, 100, slider_crossscale, param);
-				tailptr = &(*tailptr)->next;
-				astring_printf(string, "Crosshair Offset %s", (field->crossaxis == CROSSHAIR_AXIS_X) ? "X" : "Y");
-				*tailptr = slider_alloc(machine, astring_c(string), -3000, 0, 3000, 100, slider_crossoffset, param);
-				tailptr = &(*tailptr)->next;
-			}
+	for (in = machine->input_ports; in && in->type != IPT_END; in++)
+		if (in->analog.crossaxis != CROSSHAIR_AXIS_NONE && in->player == 0)
+		{
+			slider_config(&slider_list[slider_count++], -3000, 1000, 3000, 100, slider_crossscale, in->analog.crossaxis);
+			slider_config(&slider_list[slider_count++], -3000, 0, 3000, 100, slider_crossoffset, in->analog.crossaxis);
+		}
 #endif
+}
 
-	astring_free(string);
-	return listhead;
+
+/*-------------------------------------------------
+    slider_display - display a slider box with
+    text
+-------------------------------------------------*/
+
+static void slider_display(const char *text, int minval, int maxval, int defval, int curval)
+{
+	float percentage = (float)(curval - minval) / (float)(maxval - minval);
+	float default_percentage = (float)(defval - minval) / (float)(maxval - minval);
+	float space_width = ui_get_char_width(' ');
+	float line_height = ui_get_line_height();
+	float ui_width, ui_height;
+	float text_height;
+
+	/* leave a spaces' worth of room along the left/right sides, and a lines' worth on the top/bottom */
+	ui_width = 1.0f - 2.0f * space_width;
+	ui_height = 1.0f - 2.0f * line_height;
+
+	/* determine the text height */
+	ui_draw_text_full(text, 0, 0, ui_width - 2 * UI_BOX_LR_BORDER,
+				JUSTIFY_CENTER, WRAP_WORD, DRAW_NONE, ARGB_WHITE, ARGB_BLACK, NULL, &text_height);
+
+	/* add a box around the whole area */
+	ui_draw_outlined_box(space_width,
+					 line_height + ui_height - text_height - line_height - 2 * UI_BOX_TB_BORDER,
+					 space_width + ui_width,
+					 line_height + ui_height, UI_FILLCOLOR);
+
+	/* draw the thermometer */
+	slider_draw_bar(2.0f * space_width, line_height + ui_height - UI_BOX_TB_BORDER - text_height - line_height * 0.75f,
+			ui_width - 2.0f * space_width, line_height * 0.75f, percentage, default_percentage);
+
+	/* draw the actual text */
+	ui_draw_text_full(text, space_width + UI_BOX_LR_BORDER, line_height + ui_height - UI_BOX_TB_BORDER - text_height, ui_width - 2.0f * UI_BOX_LR_BORDER,
+				JUSTIFY_CENTER, WRAP_WORD, DRAW_NORMAL, ARGB_WHITE, ARGB_BLACK, NULL, &text_height);
+}
+
+
+/*-------------------------------------------------
+    slider_draw_bar - draw a slider thermometer
+-------------------------------------------------*/
+
+static void slider_draw_bar(float leftx, float topy, float width, float height, float percentage, float default_percentage)
+{
+	float current_x, default_x;
+	float bar_top, bar_bottom;
+
+	/* compute positions */
+	bar_top = topy + 0.125f * height;
+	bar_bottom = topy + 0.875f * height;
+	default_x = leftx + width * default_percentage;
+	current_x = leftx + width * percentage;
+
+	/* fill in the percentage */
+	render_ui_add_rect(leftx, bar_top, current_x, bar_bottom, ARGB_WHITE, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+
+	/* draw the top and bottom lines */
+	render_ui_add_line(leftx, bar_top, leftx + width, bar_top, UI_LINE_WIDTH, ARGB_WHITE, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+	render_ui_add_line(leftx, bar_bottom, leftx + width, bar_bottom, UI_LINE_WIDTH, ARGB_WHITE, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+
+	/* draw default marker */
+	render_ui_add_line(default_x, topy, default_x, bar_top, UI_LINE_WIDTH, ARGB_WHITE, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+	render_ui_add_line(default_x, bar_bottom, default_x, topy + height, UI_LINE_WIDTH, ARGB_WHITE, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
 }
 
 
@@ -1579,13 +1686,14 @@ static slider_state *slider_init(running_machine *machine)
     slider_volume - global volume slider callback
 -------------------------------------------------*/
 
-static INT32 slider_volume(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_volume(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	if (newval != SLIDER_NOCHANGE)
-		sound_set_attenuation(machine, newval);
-	if (string != NULL)
-		astring_printf(string, "%3ddB", sound_get_attenuation(machine));
-	return sound_get_attenuation(machine);
+	if (buffer != NULL)
+	{
+		sound_set_attenuation(newval);
+		sprintf(buffer, "Master Volume %3ddB", sound_get_attenuation());
+	}
+	return sound_get_attenuation();
 }
 
 
@@ -1594,14 +1702,14 @@ static INT32 slider_volume(running_machine *machine, void *arg, astring *string,
     slider callback
 -------------------------------------------------*/
 
-static INT32 slider_mixervol(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_mixervol(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	int which = (FPTR)arg;
-	if (newval != SLIDER_NOCHANGE)
-		sound_set_user_gain(machine, which, (float)newval * 0.001f);
-	if (string != NULL)
-		astring_printf(string, "%4.2f", sound_get_user_gain(machine, which));
-	return floor(sound_get_user_gain(machine, which) * 1000.0f + 0.5f);
+	if (buffer != NULL)
+	{
+		sound_set_user_gain(arg, (float)newval * 0.001f);
+		sprintf(buffer, "%s Volume %4.2f", sound_get_user_gain_name(arg), sound_get_user_gain(arg));
+	}
+	return floor(sound_get_user_gain(arg) * 1000.0f + 0.5f);
 }
 
 
@@ -1610,20 +1718,15 @@ static INT32 slider_mixervol(running_machine *machine, void *arg, astring *strin
     callback
 -------------------------------------------------*/
 
-static INT32 slider_adjuster(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_adjuster(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	const input_field_config *field = (const input_field_config *)arg;
-	input_field_user_settings settings;
-
-	input_field_get_user_settings(field, &settings);
-	if (newval != SLIDER_NOCHANGE)
+	input_port_entry *in = &machine->input_ports[arg];
+	if (buffer != NULL)
 	{
-		settings.value = newval;
-		input_field_set_user_settings(field, &settings);
+		in->default_value = (in->default_value & ~0xff) | (newval & 0xff);
+		sprintf(buffer, "%s %d%%", in->name, in->default_value & 0xff);
 	}
-	if (string != NULL)
-		astring_printf(string, "%d%%", settings.value);
-	return settings.value;
+	return in->default_value & 0xff;
 }
 
 
@@ -1632,14 +1735,14 @@ static INT32 slider_adjuster(running_machine *machine, void *arg, astring *strin
     callback
 -------------------------------------------------*/
 
-static INT32 slider_overclock(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_overclock(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	const device_config *cpu = (const device_config *)arg;
-	if (newval != SLIDER_NOCHANGE)
-		cpu_set_clockscale(cpu, (float)newval * 0.001f);
-	if (string != NULL)
-		astring_printf(string, "%3.0f%%", floor(cpu_get_clockscale(cpu) * 100.0f + 0.5f));
-	return floor(cpu_get_clockscale(cpu) * 1000.0f + 0.5f);
+	if (buffer != NULL)
+	{
+		cpunum_set_clockscale(machine, arg, (float)newval * 0.001f);
+		sprintf(buffer, "Overclock CPU %d %3.0f%%", arg, floor(cpunum_get_clockscale(arg) * 100.0f + 0.5f));
+	}
+	return floor(cpunum_get_clockscale(arg) * 1000.0f + 0.5f);
 }
 
 
@@ -1647,23 +1750,22 @@ static INT32 slider_overclock(running_machine *machine, void *arg, astring *stri
     slider_refresh - refresh rate slider callback
 -------------------------------------------------*/
 
-static INT32 slider_refresh(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_refresh(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	const device_config *screen = (const device_config *)arg;
-	const screen_config *scrconfig = (const screen_config *)screen->inline_config;
+	const screen_config *scrconfig = device_list_find_by_index(machine->config->devicelist, VIDEO_SCREEN, arg)->inline_config;
 	double defrefresh = ATTOSECONDS_TO_HZ(scrconfig->refresh);
 	double refresh;
 
-	if (newval != SLIDER_NOCHANGE)
+	if (buffer != NULL)
 	{
+		const device_config *screen = device_list_find_by_index(machine->config->devicelist, VIDEO_SCREEN, arg);
 		int width = video_screen_get_width(screen);
 		int height = video_screen_get_height(screen);
 		const rectangle *visarea = video_screen_get_visible_area(screen);
 
 		video_screen_configure(screen, width, height, visarea, HZ_TO_ATTOSECONDS(defrefresh + (double)newval * 0.001));
+		sprintf(buffer, "%s Refresh Rate %.3ffps", slider_get_screen_desc(screen), ATTOSECONDS_TO_HZ(video_screen_get_frame_period(machine->primary_screen).attoseconds));
 	}
-	if (string != NULL)
-		astring_printf(string, "%.3ffps", ATTOSECONDS_TO_HZ(video_screen_get_frame_period(machine->primary_screen).attoseconds));
 	refresh = ATTOSECONDS_TO_HZ(video_screen_get_frame_period(machine->primary_screen).attoseconds);
 	return floor((refresh - defrefresh) * 1000.0f + 0.5f);
 }
@@ -1674,21 +1776,16 @@ static INT32 slider_refresh(running_machine *machine, void *arg, astring *string
     callback
 -------------------------------------------------*/
 
-static INT32 slider_brightness(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_brightness(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	const device_config *screen = (const device_config *)arg;
+	const device_config *screen = device_list_find_by_index(machine->config->devicelist, VIDEO_SCREEN, arg);
 	render_container *container = render_container_get_screen(screen);
-	render_container_user_settings settings;
-
-	render_container_get_user_settings(container, &settings);
-	if (newval != SLIDER_NOCHANGE)
+	if (buffer != NULL)
 	{
-		settings.brightness = (float)newval * 0.001f;
-		render_container_set_user_settings(container, &settings);
+		render_container_set_brightness(container, (float)newval * 0.001f);
+		sprintf(buffer, "%s Brightness %.3f", slider_get_screen_desc(screen), render_container_get_brightness(container));
 	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.brightness);
-	return floor(settings.brightness * 1000.0f + 0.5f);
+	return floor(render_container_get_brightness(container) * 1000.0f + 0.5f);
 }
 
 
@@ -1697,21 +1794,16 @@ static INT32 slider_brightness(running_machine *machine, void *arg, astring *str
     callback
 -------------------------------------------------*/
 
-static INT32 slider_contrast(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_contrast(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	const device_config *screen = (const device_config *)arg;
+	const device_config *screen = device_list_find_by_index(machine->config->devicelist, VIDEO_SCREEN, arg);
 	render_container *container = render_container_get_screen(screen);
-	render_container_user_settings settings;
-
-	render_container_get_user_settings(container, &settings);
-	if (newval != SLIDER_NOCHANGE)
+	if (buffer != NULL)
 	{
-		settings.contrast = (float)newval * 0.001f;
-		render_container_set_user_settings(container, &settings);
+		render_container_set_contrast(container, (float)newval * 0.001f);
+		sprintf(buffer, "%s Contrast %.3f", slider_get_screen_desc(screen), render_container_get_contrast(container));
 	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.contrast);
-	return floor(settings.contrast * 1000.0f + 0.5f);
+	return floor(render_container_get_contrast(container) * 1000.0f + 0.5f);
 }
 
 
@@ -1719,21 +1811,16 @@ static INT32 slider_contrast(running_machine *machine, void *arg, astring *strin
     slider_gamma - screen gamma slider callback
 -------------------------------------------------*/
 
-static INT32 slider_gamma(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_gamma(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	const device_config *screen = (const device_config *)arg;
+	const device_config *screen = device_list_find_by_index(machine->config->devicelist, VIDEO_SCREEN, arg);
 	render_container *container = render_container_get_screen(screen);
-	render_container_user_settings settings;
-
-	render_container_get_user_settings(container, &settings);
-	if (newval != SLIDER_NOCHANGE)
+	if (buffer != NULL)
 	{
-		settings.gamma = (float)newval * 0.001f;
-		render_container_set_user_settings(container, &settings);
+		render_container_set_gamma(container, (float)newval * 0.001f);
+		sprintf(buffer, "%s Gamma %.3f", slider_get_screen_desc(screen), render_container_get_gamma(container));
 	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.gamma);
-	return floor(settings.gamma * 1000.0f + 0.5f);
+	return floor(render_container_get_gamma(container) * 1000.0f + 0.5f);
 }
 
 
@@ -1742,21 +1829,16 @@ static INT32 slider_gamma(running_machine *machine, void *arg, astring *string, 
     callback
 -------------------------------------------------*/
 
-static INT32 slider_xscale(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_xscale(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	const device_config *screen = (const device_config *)arg;
+	const device_config *screen = device_list_find_by_index(machine->config->devicelist, VIDEO_SCREEN, arg);
 	render_container *container = render_container_get_screen(screen);
-	render_container_user_settings settings;
-
-	render_container_get_user_settings(container, &settings);
-	if (newval != SLIDER_NOCHANGE)
+	if (buffer != NULL)
 	{
-		settings.xscale = (float)newval * 0.001f;
-		render_container_set_user_settings(container, &settings);
+		render_container_set_xscale(container, (float)newval * 0.001f);
+		sprintf(buffer, "%s %s %.3f", slider_get_screen_desc(screen), "Horiz Stretch", render_container_get_xscale(container));
 	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.xscale);
-	return floor(settings.xscale * 1000.0f + 0.5f);
+	return floor(render_container_get_xscale(container) * 1000.0f + 0.5f);
 }
 
 
@@ -1765,21 +1847,16 @@ static INT32 slider_xscale(running_machine *machine, void *arg, astring *string,
     callback
 -------------------------------------------------*/
 
-static INT32 slider_yscale(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_yscale(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	const device_config *screen = (const device_config *)arg;
+	const device_config *screen = device_list_find_by_index(machine->config->devicelist, VIDEO_SCREEN, arg);
 	render_container *container = render_container_get_screen(screen);
-	render_container_user_settings settings;
-
-	render_container_get_user_settings(container, &settings);
-	if (newval != SLIDER_NOCHANGE)
+	if (buffer != NULL)
 	{
-		settings.yscale = (float)newval * 0.001f;
-		render_container_set_user_settings(container, &settings);
+		render_container_set_yscale(container, (float)newval * 0.001f);
+		sprintf(buffer, "%s %s %.3f", slider_get_screen_desc(screen), "Vert Stretch", render_container_get_yscale(container));
 	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.yscale);
-	return floor(settings.yscale * 1000.0f + 0.5f);
+	return floor(render_container_get_yscale(container) * 1000.0f + 0.5f);
 }
 
 
@@ -1788,21 +1865,16 @@ static INT32 slider_yscale(running_machine *machine, void *arg, astring *string,
     slider callback
 -------------------------------------------------*/
 
-static INT32 slider_xoffset(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_xoffset(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	const device_config *screen = (const device_config *)arg;
+	const device_config *screen = device_list_find_by_index(machine->config->devicelist, VIDEO_SCREEN, arg);
 	render_container *container = render_container_get_screen(screen);
-	render_container_user_settings settings;
-
-	render_container_get_user_settings(container, &settings);
-	if (newval != SLIDER_NOCHANGE)
+	if (buffer != NULL)
 	{
-		settings.xoffset = (float)newval * 0.001f;
-		render_container_set_user_settings(container, &settings);
+		render_container_set_xoffset(container, (float)newval * 0.001f);
+		sprintf(buffer, "%s %s %.3f", slider_get_screen_desc(screen), "Horiz Position", render_container_get_xoffset(container));
 	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.xoffset);
-	return floor(settings.xoffset * 1000.0f + 0.5f);
+	return floor(render_container_get_xoffset(container) * 1000.0f + 0.5f);
 }
 
 
@@ -1811,109 +1883,16 @@ static INT32 slider_xoffset(running_machine *machine, void *arg, astring *string
     slider callback
 -------------------------------------------------*/
 
-static INT32 slider_yoffset(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_yoffset(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	const device_config *screen = (const device_config *)arg;
+	const device_config *screen = device_list_find_by_index(machine->config->devicelist, VIDEO_SCREEN, arg);
 	render_container *container = render_container_get_screen(screen);
-	render_container_user_settings settings;
-
-	render_container_get_user_settings(container, &settings);
-	if (newval != SLIDER_NOCHANGE)
+	if (buffer != NULL)
 	{
-		settings.yoffset = (float)newval * 0.001f;
-		render_container_set_user_settings(container, &settings);
+		render_container_set_yoffset(container, (float)newval * 0.001f);
+		sprintf(buffer, "%s %s %.3f", slider_get_screen_desc(screen), "Vert Position", render_container_get_yoffset(container));
 	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.yoffset);
-	return floor(settings.yoffset * 1000.0f + 0.5f);
-}
-
-
-/*-------------------------------------------------
-    slider_overxscale - screen horizontal scale slider
-    callback
--------------------------------------------------*/
-
-static INT32 slider_overxscale(running_machine *machine, void *arg, astring *string, INT32 newval)
-{
-	const device_config *laserdisc = (const device_config *)arg;
-	laserdisc_config settings;
-
-	laserdisc_get_config(laserdisc, &settings);
-	if (newval != SLIDER_NOCHANGE)
-	{
-		settings.overscalex = (float)newval * 0.001f;
-		laserdisc_set_config(laserdisc, &settings);
-	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.overscalex);
-	return floor(settings.overscalex * 1000.0f + 0.5f);
-}
-
-
-/*-------------------------------------------------
-    slider_overyscale - screen vertical scale slider
-    callback
--------------------------------------------------*/
-
-static INT32 slider_overyscale(running_machine *machine, void *arg, astring *string, INT32 newval)
-{
-	const device_config *laserdisc = (const device_config *)arg;
-	laserdisc_config settings;
-
-	laserdisc_get_config(laserdisc, &settings);
-	if (newval != SLIDER_NOCHANGE)
-	{
-		settings.overscaley = (float)newval * 0.001f;
-		laserdisc_set_config(laserdisc, &settings);
-	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.overscaley);
-	return floor(settings.overscaley * 1000.0f + 0.5f);
-}
-
-
-/*-------------------------------------------------
-    slider_overxoffset - screen horizontal position
-    slider callback
--------------------------------------------------*/
-
-static INT32 slider_overxoffset(running_machine *machine, void *arg, astring *string, INT32 newval)
-{
-	const device_config *laserdisc = (const device_config *)arg;
-	laserdisc_config settings;
-
-	laserdisc_get_config(laserdisc, &settings);
-	if (newval != SLIDER_NOCHANGE)
-	{
-		settings.overposx = (float)newval * 0.001f;
-		laserdisc_set_config(laserdisc, &settings);
-	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.overposx);
-	return floor(settings.overposx * 1000.0f + 0.5f);
-}
-
-
-/*-------------------------------------------------
-    slider_overyoffset - screen vertical position
-    slider callback
--------------------------------------------------*/
-
-static INT32 slider_overyoffset(running_machine *machine, void *arg, astring *string, INT32 newval)
-{
-	const device_config *laserdisc = (const device_config *)arg;
-	laserdisc_config settings;
-
-	laserdisc_get_config(laserdisc, &settings);
-	if (newval != SLIDER_NOCHANGE)
-	{
-		settings.overposy = (float)newval * 0.001f;
-		laserdisc_set_config(laserdisc, &settings);
-	}
-	if (string != NULL)
-		astring_printf(string, "%.3f", settings.overposy);
-	return floor(settings.overposy * 1000.0f + 0.5f);
+	return floor(render_container_get_yoffset(container) * 1000.0f + 0.5f);
 }
 
 
@@ -1922,12 +1901,13 @@ static INT32 slider_overyoffset(running_machine *machine, void *arg, astring *st
     callback
 -------------------------------------------------*/
 
-static INT32 slider_flicker(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_flicker(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	if (newval != SLIDER_NOCHANGE)
+	if (buffer != NULL)
+	{
 		vector_set_flicker((float)newval * 0.1f);
-	if (string != NULL)
-		astring_printf(string, "%1.2f", vector_get_flicker());
+		sprintf(buffer, "Vector Flicker %1.2f", vector_get_flicker());
+	}
 	return floor(vector_get_flicker() * 10.0f + 0.5f);
 }
 
@@ -1937,19 +1917,20 @@ static INT32 slider_flicker(running_machine *machine, void *arg, astring *string
     callback
 -------------------------------------------------*/
 
-static INT32 slider_beam(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_beam(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	if (newval != SLIDER_NOCHANGE)
+	if (buffer != NULL)
+	{
 		vector_set_beam((float)newval * 0.01f);
-	if (string != NULL)
-		astring_printf(string, "%1.2f", vector_get_beam());
+		sprintf(buffer, "%s %1.2f", "Beam Width", vector_get_beam());
+	}
 	return floor(vector_get_beam() * 100.0f + 0.5f);
 }
 
 
 /*-------------------------------------------------
     slider_get_screen_desc - returns the
-    description for a given screen
+    description for a given screen index
 -------------------------------------------------*/
 
 static char *slider_get_screen_desc(const device_config *screen)
@@ -1967,39 +1948,29 @@ static char *slider_get_screen_desc(const device_config *screen)
 
 
 /*-------------------------------------------------
-    slider_get_laserdisc_desc - returns the
-    description for a given laseridsc
--------------------------------------------------*/
-
-static char *slider_get_laserdisc_desc(const device_config *laserdisc)
-{
-	int ldcount = device_list_items(laserdisc->machine->config->devicelist, LASERDISC);
-	static char descbuf[256];
-
-	if (ldcount > 1)
-		sprintf(descbuf, "Laserdisc '%s'", laserdisc->tag);
-	else
-		strcpy(descbuf, "Laserdisc");
-
-	return descbuf;
-}
-
-
-/*-------------------------------------------------
     slider_crossscale - crosshair scale slider
     callback
 -------------------------------------------------*/
 
 #ifdef MAME_DEBUG
-static INT32 slider_crossscale(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_crossscale(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	input_field_config *field = (input_field_config *)arg;
+	input_port_entry *in;
 
-	if (newval != SLIDER_NOCHANGE)
-		field->crossscale = (float)newval * 0.001f;
-	if (string != NULL)
-		astring_printf(string, "%s %s %1.3f", "Crosshair Scale", (field->crossaxis == CROSSHAIR_AXIS_X) ? "X" : "Y", (float)newval * 0.001f);
-	return floor(field->crossscale * 1000.0f + 0.5f);
+	if (buffer != NULL)
+	{
+		for (in = machine->input_ports; in && in->type != IPT_END; in++)
+			if (in->analog.crossaxis == arg)
+			{
+				in->analog.crossscale = (float)newval * 0.001f;
+				break;
+			}
+		sprintf(buffer, "%s %s %1.3f", "Crosshair Scale", (in->analog.crossaxis == CROSSHAIR_AXIS_X) ? "X" : "Y", (float)newval * 0.001f);
+	}
+	for (in = machine->input_ports; in && in->type != IPT_END; in++)
+		if (in->analog.crossaxis == arg)
+			return floor(in->analog.crossscale * 1000.0f + 0.5f);
+	return 0;
 }
 #endif
 
@@ -2010,14 +1981,23 @@ static INT32 slider_crossscale(running_machine *machine, void *arg, astring *str
 -------------------------------------------------*/
 
 #ifdef MAME_DEBUG
-static INT32 slider_crossoffset(running_machine *machine, void *arg, astring *string, INT32 newval)
+static INT32 slider_crossoffset(running_machine *machine, INT32 newval, char *buffer, int arg)
 {
-	input_field_config *field = (input_field_config *)arg;
+	input_port_entry *in;
 
-	if (newval != SLIDER_NOCHANGE)
-		field->crossoffset = (float)newval * 0.001f;
-	if (string != NULL)
-		astring_printf(string, "%s %s %1.3f", "Crosshair Offset", (field->crossaxis == CROSSHAIR_AXIS_X) ? "X" : "Y", (float)newval * 0.001f);
-	return field->crossoffset;
+	if (buffer != NULL)
+	{
+		for (in = machine->input_ports; in && in->type != IPT_END; in++)
+			if (in->analog.crossaxis == arg)
+			{
+				in->analog.crossoffset = (float)newval * 0.001f;
+				break;
+			}
+		sprintf(buffer, "%s %s %1.3f", "Crosshair Offset", (in->analog.crossaxis == CROSSHAIR_AXIS_X) ? "X" : "Y", (float)newval * 0.001f);
+	}
+	for (in = machine->input_ports; in && in->type != IPT_END; in++)
+		if (in->analog.crossaxis == arg)
+			return floor(in->analog.crossoffset * 1000.0f + 0.5f);
+	return 0;
 }
 #endif

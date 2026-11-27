@@ -34,7 +34,7 @@ TILE_GET_INFO( get_fg_tile_info )
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
 {
-	const UINT8 *spritepalettebank = memory_region(machine, "user1");
+	const UINT8 *spritepalettebank = memory_region(REGION_USER1);
 	const gfx_element *pGfx = machine->gfx[2];
 	const UINT16 *pSource = spriteram16;
 	int i;
@@ -78,7 +78,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			color += 16 * (spritepalettebank[(tile>>1)&0xff] & 0x0f);
 		}
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 				sx=240-sx;
 				sy=240-sy;
@@ -86,8 +86,8 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 				flipy = !flipy;
 		}
 
-		drawgfx_transpen(
-			bitmap,cliprect,pGfx,tile, color,flipx,flipy,sx,sy,transparent_pen );
+		drawgfx(
+			bitmap,pGfx,tile, color,flipx,flipy,sx,sy,cliprect,TRANSPARENCY_PEN,transparent_pen );
 
 		pSource += 4;
 	}
@@ -169,7 +169,7 @@ WRITE16_HANDLER( amazon_flipscreen_w )
 	{
 		coin_counter_w( 0, data&0x01 );
 		coin_counter_w( 1, (data&0x02)>>1 );
-		flip_screen_set(space->machine, data&0x04);
+		flip_screen_set(data&0x04);
 	}
 }
 
@@ -187,19 +187,19 @@ WRITE16_HANDLER( amazon_scrollx_w )
 
 VIDEO_START( amazon )
 {
-	background = tilemap_create(machine, get_bg_tile_info,tilemap_scan_cols,16,16,64,32);
-	foreground = tilemap_create(machine, get_fg_tile_info,tilemap_scan_cols,8,8,64,32);
+	background = tilemap_create(get_bg_tile_info,tilemap_scan_cols,16,16,64,32);
+	foreground = tilemap_create(get_fg_tile_info,tilemap_scan_cols,8,8,64,32);
 	tilemap_set_transparent_pen(foreground,0xf);
 
 	/* register for saving */
-	state_save_register_global(machine, xscroll);
-	state_save_register_global(machine, yscroll);
+	state_save_register_global(xscroll);
+	state_save_register_global(yscroll);
 }
 
 VIDEO_UPDATE( amazon )
 {
 	if( xscroll&0x2000 )
-		bitmap_fill( bitmap,cliprect ,get_black_pen(screen->machine));
+		fillbitmap( bitmap,get_black_pen(screen->machine),cliprect );
 	else
 		tilemap_draw( bitmap,cliprect, background, 0, 0 );
 

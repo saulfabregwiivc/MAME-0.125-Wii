@@ -22,10 +22,8 @@
  *****************************************************************************/
 /* 2.February 2000 PeT added 65sc02 subtype */
 
-#pragma once
-
-#ifndef __M6502_H__
-#define __M6502_H__
+#ifndef _M6502_H
+#define _M6502_H
 
 #include "cpuintrf.h"
 
@@ -33,53 +31,54 @@
 #define FAST_MEMORY 0
 
 #define SUBTYPE_6502	0
+#if (HAS_M65C02)
 #define SUBTYPE_65C02	1
+#endif
+#if (HAS_M6510)
 #define SUBTYPE_6510	2
+#endif
+#if (HAS_N2A03)
 #define SUBTYPE_2A03	3
+#endif
+#if (HAS_M65SC02)
 #define SUBTYPE_65SC02	4
+#endif
+#if (HAS_DECO16)
 #define SUBTYPE_DECO16	5
+#endif
 
-enum
-{
+enum {
 	M6502_PC=1, M6502_S, M6502_P, M6502_A, M6502_X, M6502_Y,
 	M6502_EA, M6502_ZP,
 	M6502_SUBTYPE
 };
 
 #define M6502_IRQ_LINE		0
-/* use cpu_set_input_line(cpudevice, M6502_SET_OVERFLOW, level)
+/* use cpunum_set_input_line(machine, cpu, M6502_SET_OVERFLOW, level)
    to change level of the so input line
    positiv edge sets overflow flag */
 #define M6502_SET_OVERFLOW	1
 
-typedef UINT8 (*m6510_port_read_func)(const device_config *device, UINT8 direction);
-typedef void (*m6510_port_write_func)(const device_config *device, UINT8 direction, UINT8 data);
-
-
-/* Optional interface to set callbacks */
-typedef struct _m6502_interface m6502_interface;
-struct _m6502_interface
-{
-	read8_space_func		read_indexed_func;
-	write8_space_func		write_indexed_func;
-	m6510_port_read_func	port_read_func;
-	m6510_port_write_func	port_write_func;
-};
-
-
 enum
 {
+	CPUINFO_PTR_M6502_READINDEXED_CALLBACK = CPUINFO_PTR_CPU_SPECIFIC,
+	CPUINFO_PTR_M6502_WRITEINDEXED_CALLBACK,
+	CPUINFO_PTR_M6510_PORTREAD,
+	CPUINFO_PTR_M6510_PORTWRITE,
+
 	CPUINFO_INT_M6510_PORT = CPUINFO_INT_CPU_SPECIFIC
 };
 
-extern CPU_GET_INFO( m6502 );
-#define CPU_M6502 CPU_GET_INFO_NAME( m6502 )
+extern void m6502_get_info(UINT32 state, cpuinfo *info);
 
-extern CPU_DISASSEMBLE( m6502 );
+#ifdef ENABLE_DEBUGGER
+extern unsigned m6502_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
 
 /****************************************************************************
  * The 6510
  ****************************************************************************/
+#if (HAS_M6510)
 #define M6510_A 						M6502_A
 #define M6510_X 						M6502_X
 #define M6510_Y 						M6502_Y
@@ -93,12 +92,15 @@ extern CPU_DISASSEMBLE( m6502 );
 
 #define M6510_IRQ_LINE					M6502_IRQ_LINE
 
-extern CPU_GET_INFO( m6510 );
-#define CPU_M6510 CPU_GET_INFO_NAME( m6510 )
+extern void m6510_get_info(UINT32 state, cpuinfo *info);
 
-extern CPU_DISASSEMBLE( m6510 );
+#ifdef ENABLE_DEBUGGER
+extern unsigned m6510_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
 
+#endif
 
+#if (HAS_M6510T)
 #define M6510T_A						M6502_A
 #define M6510T_X						M6502_X
 #define M6510T_Y						M6502_Y
@@ -112,10 +114,11 @@ extern CPU_DISASSEMBLE( m6510 );
 
 #define M6510T_IRQ_LINE					M6502_IRQ_LINE
 
-extern CPU_GET_INFO( m6510t );
-#define CPU_M6510T CPU_GET_INFO_NAME( m6510t )
+extern void m6510t_get_info(UINT32 state, cpuinfo *info);
 
+#endif
 
+#if (HAS_M7501)
 #define M7501_A 						M6502_A
 #define M7501_X 						M6502_X
 #define M7501_Y 						M6502_Y
@@ -129,9 +132,10 @@ extern CPU_GET_INFO( m6510t );
 
 #define M7501_IRQ_LINE					M6502_IRQ_LINE
 
-extern CPU_GET_INFO( m7501 );
-#define CPU_M7501 CPU_GET_INFO_NAME( m7501 )
+extern void m7501_get_info(UINT32 state, cpuinfo *info);
+#endif
 
+#if (HAS_M8502)
 #define M8502_A 						M6502_A
 #define M8502_X 						M6502_X
 #define M8502_Y 						M6502_Y
@@ -145,13 +149,14 @@ extern CPU_GET_INFO( m7501 );
 
 #define M8502_IRQ_LINE					M6502_IRQ_LINE
 
-extern CPU_GET_INFO( m8502 );
-#define CPU_M8502 CPU_GET_INFO_NAME( m8502 )
+extern void m8502_get_info(UINT32 state, cpuinfo *info);
+#endif
 
 
 /****************************************************************************
  * The 2A03 (NES 6502 without decimal mode ADC/SBC)
  ****************************************************************************/
+#if (HAS_N2A03)
 #define N2A03_A 						M6502_A
 #define N2A03_X 						M6502_X
 #define N2A03_Y 						M6502_Y
@@ -165,8 +170,7 @@ extern CPU_GET_INFO( m8502 );
 
 #define N2A03_IRQ_LINE					M6502_IRQ_LINE
 
-extern CPU_GET_INFO( n2a03 );
-#define CPU_N2A03 CPU_GET_INFO_NAME( n2a03 )
+extern void n2a03_get_info(UINT32 state, cpuinfo *info);
 
 #define N2A03_DEFAULTCLOCK (21477272.724 / 12)
 
@@ -174,12 +178,14 @@ extern CPU_GET_INFO( n2a03 );
    Bit 7 of address $4011 (the PSG's DPCM control register), when set,
    causes an IRQ to be generated.  This function allows the IRQ to be called
    from the PSG core when such an occasion arises. */
-extern void n2a03_irq(const device_config *device);
+extern void n2a03_irq(void);
+#endif
 
 
 /****************************************************************************
  * The 65C02
  ****************************************************************************/
+#if (HAS_M65C02)
 #define M65C02_A						M6502_A
 #define M65C02_X						M6502_X
 #define M65C02_Y						M6502_Y
@@ -193,15 +199,18 @@ extern void n2a03_irq(const device_config *device);
 
 #define M65C02_IRQ_LINE					M6502_IRQ_LINE
 
-extern CPU_GET_INFO( m65c02 );
-#define CPU_M65C02 CPU_GET_INFO_NAME( m65c02 )
+extern void m65c02_get_info(UINT32 state, cpuinfo *info);
 
-extern CPU_DISASSEMBLE( m65c02 );
+#ifdef ENABLE_DEBUGGER
+extern unsigned m65c02_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
 
+#endif
 
 /****************************************************************************
  * The 65SC02
  ****************************************************************************/
+#if (HAS_M65SC02)
 #define M65SC02_A						M6502_A
 #define M65SC02_X						M6502_X
 #define M65SC02_Y						M6502_Y
@@ -215,14 +224,17 @@ extern CPU_DISASSEMBLE( m65c02 );
 
 #define M65SC02_IRQ_LINE				M6502_IRQ_LINE
 
-extern CPU_GET_INFO( m65sc02 );
-#define CPU_M65SC02 CPU_GET_INFO_NAME( m65sc02 )
+extern void m65sc02_get_info(UINT32 state, cpuinfo *info);
 
-extern CPU_DISASSEMBLE( m65sc02 );
+#ifdef ENABLE_DEBUGGER
+extern unsigned m65sc02_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
+#endif
 
 /****************************************************************************
  * The DECO CPU16
  ****************************************************************************/
+#if (HAS_DECO16)
 #define DECO16_A						M6502_A
 #define DECO16_X						M6502_X
 #define DECO16_Y						M6502_Y
@@ -236,9 +248,12 @@ extern CPU_DISASSEMBLE( m65sc02 );
 
 #define DECO16_IRQ_LINE					M6502_IRQ_LINE
 
-extern CPU_GET_INFO( deco16 );
-#define CPU_DECO16 CPU_GET_INFO_NAME( deco16 )
+extern void deco16_get_info(UINT32 state, cpuinfo *info);
+#endif
 
-extern CPU_DISASSEMBLE( deco16 );
+#ifdef ENABLE_DEBUGGER
+extern unsigned deco16_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
 
-#endif /* __M6502_H__ */
+#endif /* _M6502_H */
+

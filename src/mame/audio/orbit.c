@@ -13,26 +13,26 @@
  *
  *************************************/
 
-WRITE8_DEVICE_HANDLER( orbit_note_w )
+WRITE8_HANDLER( orbit_note_w )
 {
-	discrete_sound_w(device, ORBIT_NOTE_FREQ, (~data) & 0xff);
+	discrete_sound_w(machine, ORBIT_NOTE_FREQ, (~data) & 0xff);
 }
 
-WRITE8_DEVICE_HANDLER( orbit_note_amp_w )
+WRITE8_HANDLER( orbit_note_amp_w )
 {
-	discrete_sound_w(device, ORBIT_ANOTE1_AMP, data & 0x0f);
-	discrete_sound_w(device, ORBIT_ANOTE2_AMP, data >> 4);
+	discrete_sound_w(machine, ORBIT_ANOTE1_AMP, data & 0x0f);
+	discrete_sound_w(machine, ORBIT_ANOTE2_AMP, data >> 4);
 }
 
-WRITE8_DEVICE_HANDLER( orbit_noise_amp_w )
+WRITE8_HANDLER( orbit_noise_amp_w )
 {
-	discrete_sound_w(device, ORBIT_NOISE1_AMP, data & 0x0f);
-	discrete_sound_w(device, ORBIT_NOISE2_AMP, data >> 4);
+	discrete_sound_w(machine, ORBIT_NOISE1_AMP, data & 0x0f);
+	discrete_sound_w(machine, ORBIT_NOISE2_AMP, data >> 4);
 }
 
-WRITE8_DEVICE_HANDLER( orbit_noise_rst_w )
+WRITE8_HANDLER( orbit_noise_rst_w )
 {
-	discrete_sound_w(device, ORBIT_NOISE_EN, 0);
+	discrete_sound_w(machine, ORBIT_NOISE_EN, 0);
 }
 
 
@@ -96,8 +96,8 @@ DISCRETE_SOUND_START(orbit)
 	/* LFSR clk = 32V= 15750.0Hz/2/32               */
 	/************************************************/
 	DISCRETE_LFSR_NOISE(ORBIT_NOISE, ORBIT_NOISE_EN, ORBIT_NOISE_EN, 15750.0/2/32, 1, 0, 0, &orbit_lfsr)
-	DISCRETE_MULTIPLY(NODE_20, ORBIT_NOISE, ORBIT_NOISE1_AMP)
-	DISCRETE_MULTIPLY(NODE_21, ORBIT_NOISE, ORBIT_NOISE2_AMP)
+	DISCRETE_MULTIPLY(NODE_20, 1, ORBIT_NOISE, ORBIT_NOISE1_AMP)
+	DISCRETE_MULTIPLY(NODE_21, 1, ORBIT_NOISE, ORBIT_NOISE2_AMP)
 	DISCRETE_FILTER2(ORBIT_NOISE1_SND, 1, NODE_20, 160.0, (1.0 / 10.0), DISC_FILTER_BANDPASS)
 	DISCRETE_FILTER2(ORBIT_NOISE2_SND, 1, NODE_21, 160.0, (1.0 / 10.0), DISC_FILTER_BANDPASS)
 

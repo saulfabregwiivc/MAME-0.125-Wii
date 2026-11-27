@@ -1,5 +1,4 @@
 #include "driver.h"
-#include "includes/lsasquad.h"
 
 UINT8 *lsasquad_scrollram;
 
@@ -19,7 +18,7 @@ static void draw_layer(running_machine *machine, bitmap_t *bitmap, const rectang
 
 		base = 64 * scrollram[offs+1];
 		sx = 8*(offs/4) + scrollx;
-		if (flip_screen_get(machine)) sx = 248 - sx;
+		if (flip_screen_get()) sx = 248 - sx;
 		sx &= 0xff;
 
 		for (y = 0;y < 32;y++)
@@ -27,24 +26,26 @@ static void draw_layer(running_machine *machine, bitmap_t *bitmap, const rectang
 			int attr;
 
 			sy = 8*y + scrolly;
-			if (flip_screen_get(machine)) sy = 248 - sy;
+			if (flip_screen_get()) sy = 248 - sy;
 			sy &= 0xff;
 
 			attr = videoram[base + 2*y + 1];
 			code = videoram[base + 2*y] + ((attr & 0x0f) << 8);
 			color = attr >> 4;
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 					code,
 					color,
-					flip_screen_get(machine),flip_screen_get(machine),
-					sx,sy,15);
+					flip_screen_get(),flip_screen_get(),
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,15);
 			if (sx > 248)	/* wraparound */
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+				drawgfx(bitmap,machine->gfx[0],
 						code,
 						color,
-						flip_screen_get(machine),flip_screen_get(machine),
-						sx-256,sy,15);
+						flip_screen_get(),flip_screen_get(),
+						sx-256,sy,
+						cliprect,TRANSPARENCY_PEN,15);
 		}
 	}
 }
@@ -102,7 +103,7 @@ static int draw_layer_daikaiju(running_machine *machine, bitmap_t *bitmap, const
 		base = 64 * lsasquad_scrollram[offs+1];
 		sx = scrollx+stepx;
 
-		if (flip_screen_get(machine)) sx = 248 - sx;
+		if (flip_screen_get()) sx = 248 - sx;
 		sx &= 0xff;
 
 		for (y = 0;y < 32;y++)
@@ -110,7 +111,7 @@ static int draw_layer_daikaiju(running_machine *machine, bitmap_t *bitmap, const
 			int attr;
 
 			sy = 8*y + scrolly;
-			if (flip_screen_get(machine)) sy = 248 - sy;
+			if (flip_screen_get()) sy = 248 - sy;
 			sy &= 0xff;
 
 			attr = videoram[base + 2*y + 1];
@@ -120,17 +121,19 @@ static int draw_layer_daikaiju(running_machine *machine, bitmap_t *bitmap, const
 
 			if((type==0 && color!=0x0d) || (type !=0 && color==0x0d))
 				{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 					code,
 					color,
-					flip_screen_get(machine),flip_screen_get(machine),
-					sx,sy,15);
+					flip_screen_get(),flip_screen_get(),
+					sx,sy,
+					cliprect,TRANSPARENCY_PEN,15);
 			if (sx > 248)	/* wraparound */
-				drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+				drawgfx(bitmap,machine->gfx[0],
 						code,
 						color,
-						flip_screen_get(machine),flip_screen_get(machine),
-						sx-256,sy,15);
+						flip_screen_get(),flip_screen_get(),
+						sx-256,sy,
+						cliprect,TRANSPARENCY_PEN,15);
 					}
 		}
 	}
@@ -172,7 +175,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		flipx = attr & 0x40;
 		flipy = attr & 0x80;
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy;
@@ -180,23 +183,25 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
-				sx,sy,15);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,15);
 		/* wraparound */
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[1],
+		drawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
-				sx-256,sy,15);
+				sx-256,sy,
+				cliprect,TRANSPARENCY_PEN,15);
 	}
 }
 
 VIDEO_UPDATE( lsasquad )
 {
-	bitmap_fill(bitmap,cliprect,511);
+	fillbitmap(bitmap,511,cliprect);
 
 	draw_layer(screen->machine,bitmap,cliprect,lsasquad_scrollram + 0x000);
 	draw_layer(screen->machine,bitmap,cliprect,lsasquad_scrollram + 0x080);
@@ -208,7 +213,7 @@ VIDEO_UPDATE( lsasquad )
 
 VIDEO_UPDATE( daikaiju )
 {
-	bitmap_fill(bitmap,cliprect,511);
+	fillbitmap(bitmap,511,cliprect);
 	drawbg(screen->machine,bitmap,cliprect,0); // bottom
 	draw_sprites(screen->machine,bitmap,cliprect);
 	drawbg(screen->machine,bitmap,cliprect,1);	// top = pallete $d ?

@@ -35,11 +35,11 @@ static UINT8 astrof_bosskill_playing;
 MACHINE_START( astrof_audio )
 {
 	/* setup for save states */
-	state_save_register_global(machine, port_1_last);
-	state_save_register_global(machine, port_2_last);
-	state_save_register_global(machine, astrof_start_explosion);
-	state_save_register_global(machine, astrof_death_playing);
-	state_save_register_global(machine, astrof_bosskill_playing);
+	state_save_register_global(port_1_last);
+	state_save_register_global(port_2_last);
+	state_save_register_global(astrof_start_explosion);
+	state_save_register_global(astrof_death_playing);
+	state_save_register_global(astrof_bosskill_playing);
 }
 
 
@@ -68,14 +68,13 @@ MACHINE_START( astrof_audio )
 
 WRITE8_HANDLER( astrof_audio_1_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
 	UINT8 rising_bits = data & ~port_1_last;
 
 	if (astrof_death_playing)
-		astrof_death_playing = sample_playing(samples, CHANNEL_EXPLOSION);
+		astrof_death_playing = sample_playing(CHANNEL_EXPLOSION);
 
 	if (astrof_bosskill_playing)
-		astrof_bosskill_playing = sample_playing(samples, CHANNEL_EXPLOSION);
+		astrof_bosskill_playing = sample_playing(CHANNEL_EXPLOSION);
 
 	/* D2 - explosion */
 	if (rising_bits & 0x04)
@@ -89,24 +88,24 @@ WRITE8_HANDLER( astrof_audio_1_w )
 	if ((data & 0x08) && (~port_1_last & 0x08))
 	{
 		int sample = SAMPLE_WAVE + (data & 3);
-		sample_start(samples, CHANNEL_WAVE, sample, 1);
+		sample_start(CHANNEL_WAVE, sample, 1);
 	}
 
 	if ((~data & 0x08) && (port_1_last & 0x08))
-		sample_stop(samples, CHANNEL_WAVE);
+		sample_stop(CHANNEL_WAVE);
 
 	/* D4 - boss laser */
 	if ((rising_bits & 0x10) && !astrof_bosskill_playing)
-		sample_start(samples, CHANNEL_BOSSFIRE, SAMPLE_BOSSFIRE, 0);
+		sample_start(CHANNEL_BOSSFIRE, SAMPLE_BOSSFIRE, 0);
 
 	/* D5 - fire */
 	if ((rising_bits & 0x20) && !astrof_bosskill_playing)
-		sample_start(samples, CHANNEL_FIRE, SAMPLE_FIRE, 0);
+		sample_start(CHANNEL_FIRE, SAMPLE_FIRE, 0);
 
 	/* D6 - don't know. Probably something to do with the explosion sounds */
 
 	/* D7 - sound enable bit */
-	sound_global_enable(space->machine, data & 0x80);
+	sound_global_enable(data & 0x80);
 
 	port_1_last = data;
 }
@@ -114,7 +113,6 @@ WRITE8_HANDLER( astrof_audio_1_w )
 
 WRITE8_HANDLER( astrof_audio_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
 	UINT8 rising_bits = data & ~port_2_last;
 
 	/* D0-D2 - explosion select (triggered by D2 of the other port */
@@ -128,20 +126,20 @@ logerror("Explosion: %x\n", data);
 		{
 			if (!astrof_bosskill_playing)
 			{
-				sample_start(samples, CHANNEL_EXPLOSION, SAMPLE_BOSSKILL, 0);
+				sample_start(CHANNEL_EXPLOSION, SAMPLE_BOSSKILL, 0);
 
 				astrof_bosskill_playing = 1;
 			}
 		}
 		else if (data & 0x02)
-			sample_start(samples, CHANNEL_EXPLOSION, SAMPLE_BOSSHIT, 0);
+			sample_start(CHANNEL_EXPLOSION, SAMPLE_BOSSHIT, 0);
 		else if (data & 0x01)
-			sample_start(samples, CHANNEL_EXPLOSION, SAMPLE_EKILLED, 0);
+			sample_start(CHANNEL_EXPLOSION, SAMPLE_EKILLED, 0);
 		else
 		{
 			if (!astrof_death_playing)
 			{
-				sample_start(samples, CHANNEL_EXPLOSION, SAMPLE_DEATH, 0);
+				sample_start(CHANNEL_EXPLOSION, SAMPLE_DEATH, 0);
 
 				astrof_death_playing = 1;
 			}
@@ -152,7 +150,7 @@ logerror("Explosion: %x\n", data);
 
 	/* D3 - low fuel warning */
 	if (rising_bits & 0x08)
-		sample_start(samples, CHANNEL_FUEL, SAMPLE_FUEL, 0);
+		sample_start(CHANNEL_FUEL, SAMPLE_FUEL, 0);
 
 	port_2_last = data;
 }
@@ -176,7 +174,7 @@ static const char *const astrof_sample_names[] =
 };
 
 
-static const samples_interface astrof_samples_interface =
+static const struct Samplesinterface astrof_samples_interface =
 {
 	4,	/* 4 channels */
 	astrof_sample_names
@@ -186,7 +184,7 @@ static const samples_interface astrof_samples_interface =
 
 MACHINE_DRIVER_START( astrof_audio )
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD_TAG("samples", SAMPLES, 0)
 	MDRV_SOUND_CONFIG(astrof_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
@@ -219,8 +217,6 @@ MACHINE_DRIVER_END
 
 WRITE8_HANDLER( tomahawk_audio_w )
 {
-	const device_config *sn = devtag_get_device(space->machine, "sn");
-
 	/* D0 - sonar */
 
 	/* D1 - UFO explosion */
@@ -232,16 +228,16 @@ WRITE8_HANDLER( tomahawk_audio_w )
 	/* D4 - UFO */
 
 	/* D5 - UFO under water */
-	sn76477_enable_w(sn, (~data >> 5) & 0x01);
+	SN76477_enable_w(0, (~data >> 5) & 0x01);
 
 	/* D6 - explosion */
 
 	/* D7 - sound enable bit */
-	sound_global_enable(space->machine, data & 0x80);
+	sound_global_enable(data & 0x80);
 }
 
 
-static const sn76477_interface tomahawk_sn76477_interface =
+static const struct SN76477interface tomahawk_sn76477_interface =
 {
 	0,				/*  4 noise_res (N/C)        */
 	0,				/*  5 filter_res (N/C)       */
@@ -271,7 +267,7 @@ static const sn76477_interface tomahawk_sn76477_interface =
 
 MACHINE_DRIVER_START( tomahawk_audio )
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("sn", SN76477, 0)
+	MDRV_SOUND_ADD(SN76477, 0)
 	MDRV_SOUND_CONFIG(tomahawk_sn76477_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END

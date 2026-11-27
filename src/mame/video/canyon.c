@@ -29,7 +29,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( canyon )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 32);
 }
 
@@ -44,13 +44,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int y = canyon_videoram[0x3d0 + 2 * i + 0x8];
 		int c = canyon_videoram[0x3d0 + 2 * i + 0x9];
 
-		drawgfx_transpen(bitmap, cliprect,
-			machine->gfx[1],
+		drawgfx(bitmap, machine->gfx[1],
 			c >> 3,
 			i,
 			!(c & 0x80), 0,
 			224 - x,
-			240 - y, 0);
+			240 - y,
+			cliprect,
+			TRANSPARENCY_PEN, 0);
 	}
 }
 
@@ -76,7 +77,7 @@ static void draw_bombs(bitmap_t *bitmap, const rectangle* cliprect)
 		if (rect.max_x > cliprect->max_x) rect.max_x = cliprect->max_x;
 		if (rect.max_y > cliprect->max_y) rect.max_y = cliprect->max_y;
 
-		bitmap_fill(bitmap, &rect, 1 + 2 * i);
+		fillbitmap(bitmap, 1 + 2 * i, &rect);
 	}
 }
 
@@ -90,7 +91,7 @@ VIDEO_UPDATE( canyon )
 	draw_bombs(bitmap, cliprect);
 
 	/* watchdog is disabled during service mode */
-	watchdog_enable(screen->machine, !(input_port_read(screen->machine, "IN2") & 0x10));
+	watchdog_enable(screen->machine, !(input_port_read_indexed(screen->machine, 2) & 0x10));
 
 	return 0;
 }

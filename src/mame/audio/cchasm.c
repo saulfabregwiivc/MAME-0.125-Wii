@@ -6,6 +6,7 @@
 
 #include "driver.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "cpu/z80/z80.h"
 #include "machine/z80ctc.h"
 #include "cchasm.h"
@@ -13,45 +14,74 @@
 #include "sound/dac.h"
 
 static int sound_flags;
-static int coin_flag;
-static const device_config *ctc;
 
-WRITE8_HANDLER( cchasm_reset_coin_flag_w )
+READ8_HANDLER( cchasm_snd_io_r )
 {
-	if (coin_flag)
-	{
-		coin_flag = 0;
-		z80ctc_trg0_w(ctc, coin_flag);
-	}
+    int coin;
+
+    switch (offset & 0x61 )
+    {
+    case 0x00:
+        coin = (input_port_read_indexed(machine, 3) >> 4) & 0x7;
+        if (coin != 0x7) coin |= 0x8;
+        return sound_flags | coin;
+
+    case 0x01:
+        return AY8910_read_port_0_r (machine, offset);
+
+    case 0x21:
+        return AY8910_read_port_1_r (machine, offset);
+
+    case 0x40:
+        return soundlatch_r (machine, offset);
+
+    case 0x41:
+        sound_flags &= ~0x80;
+        z80ctc_0_trg2_w (machine, 0, 0);
+        return soundlatch2_r (machine, offset);
+    default:
+        logerror("Read from unmapped internal IO device at 0x%x\n", offset + 0x6000);
+        return 0;
+    }
 }
 
-INPUT_CHANGED( cchasm_set_coin_flag )
+WRITE8_HANDLER( cchasm_snd_io_w )
 {
-	if (!newval && !coin_flag)
-	{
-		coin_flag = 1;
-		z80ctc_trg0_w(ctc, coin_flag);
-	}
-}
+    switch (offset & 0x61 )
+    {
+    case 0x00:
+        AY8910_control_port_0_w (machine, offset, data);
+        break;
 
-READ8_HANDLER( cchasm_coin_sound_r )
-{
-	UINT8 coin = (input_port_read(space->machine, "IN3") >> 4) & 0x7;
-	return sound_flags | (coin_flag << 3) | coin;
-}
+    case 0x01:
+        AY8910_write_port_0_w (machine, offset, data);
+        break;
 
-READ8_HANDLER( cchasm_soundlatch2_r )
-{
-	sound_flags &= ~0x80;
-	z80ctc_trg2_w(ctc, 0);
-	return soundlatch2_r(space, offset);
-}
+    case 0x20:
+        AY8910_control_port_1_w (machine, offset, data);
+        break;
 
-WRITE8_HANDLER( cchasm_soundlatch4_w )
-{
-	sound_flags |= 0x40;
-	soundlatch4_w(space, offset, data);
-	cputag_set_input_line(space->machine, "maincpu", 1, HOLD_LINE);
+    case 0x21:
+        AY8910_write_port_1_w (machine, offset, data);
+        break;
+
+    case 0x40:
+        soundlatch3_w (machine, offset, data);
+        break;
+
+    case 0x41:
+        sound_flags |= 0x40;
+        soundlatch4_w (machine, offset, data);
+        cpunum_set_input_line(machine, 0, 1, HOLD_LINE);
+        break;
+
+    case 0x61:
+        z80ctc_0_trg0_w (machine, 0, 0);
+        break;
+
+    default:
+        logerror("Write %x to unmapped internal IO device at 0x%x\n", data, offset + 0x6000);
+    }
 }
 
 WRITE16_HANDLER( cchasm_io_w )
@@ -64,13 +94,13 @@ WRITE16_HANDLER( cchasm_io_w )
 		switch (offset & 0xf)
 		{
 		case 0:
-			soundlatch_w (space, offset, data);
+			soundlatch_w (machine, offset, data);
 			break;
 		case 1:
 			sound_flags |= 0x80;
-			soundlatch2_w (space, offset, data);
-			z80ctc_trg2_w(ctc, 1);
-			cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_NMI, PULSE_LINE);
+			soundlatch2_w (machine, offset, data);
+			z80ctc_0_trg2_w (machine, 0, 1);
+			cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 			break;
 		case 2:
 			led = data;
@@ -84,16 +114,16 @@ READ16_HANDLER( cchasm_io_r )
 	switch (offset & 0xf)
 	{
 	case 0x0:
-		return soundlatch3_r (space, offset) << 8;
+		return soundlatch3_r (machine, offset) << 8;
 	case 0x1:
 		sound_flags &= ~0x40;
-		return soundlatch4_r (space,offset) << 8;
+		return soundlatch4_r (machine,offset) << 8;
 	case 0x2:
-		return (sound_flags| (input_port_read(space->machine, "IN3") & 0x07) | 0x08) << 8;
+		return (sound_flags| (input_port_read_indexed(machine, 3) & 0x07) | 0x08) << 8;
 	case 0x5:
-		return input_port_read(space->machine, "IN2") << 8;
+		return input_port_read_indexed(machine, 2) << 8;
 	case 0x8:
-		return input_port_read(space->machine, "IN1") << 8;
+		return input_port_read_indexed(machine, 1) << 8;
 	default:
 		return 0xff << 8;
 	}
@@ -102,40 +132,56 @@ READ16_HANDLER( cchasm_io_r )
 static int channel_active[2];
 static int output[2];
 
-static WRITE_LINE_DEVICE_HANDLER( ctc_timer_1_w )
+static void ctc_interrupt (int state)
 {
-	if (state) /* rising edge */
-	{
-		output[0] ^= 0x7f;
-		channel_active[0] = 1;
-		dac_data_w(devtag_get_device(device->machine, "dac1"), output[0]);
-	}
+	cpunum_set_input_line(Machine, 1, 0, state);
 }
 
-static WRITE_LINE_DEVICE_HANDLER( ctc_timer_2_w )
+static WRITE8_HANDLER( ctc_timer_1_w )
 {
-	if (state) /* rising edge */
-	{
-		output[1] ^= 0x7f;
-		channel_active[1] = 1;
-		dac_data_w(devtag_get_device(device->machine, "dac2"), output[0]);
-	}
+    if (data) /* rising edge */
+    {
+        output[0] ^= 0x7f;
+        channel_active[0] = 1;
+        DAC_data_w(0, output[0]);
+    }
 }
 
-Z80CTC_INTERFACE( cchasm_ctc_intf )
+static WRITE8_HANDLER( ctc_timer_2_w )
 {
+    if (data) /* rising edge */
+    {
+        output[1] ^= 0x7f;
+        channel_active[1] = 1;
+        DAC_data_w(1, output[0]);
+    }
+}
+
+static z80ctc_interface ctc_intf =
+{
+	0,               /* clock (filled in from the CPU 0 clock */
 	0,               /* timer disables */
-	DEVCB_CPU_INPUT_LINE("audiocpu", INPUT_LINE_IRQ0),   /* interrupt handler */
-	DEVCB_NULL,					/* ZC/TO0 callback */
-	DEVCB_LINE(ctc_timer_1_w),	/* ZC/TO1 callback */
-	DEVCB_LINE(ctc_timer_2_w)	/* ZC/TO2 callback */
+	ctc_interrupt,   /* interrupt handler */
+	0,               /* ZC/TO0 callback */
+	ctc_timer_1_w,     /* ZC/TO1 callback */
+	ctc_timer_2_w      /* ZC/TO2 callback */
 };
+
+static TIMER_CALLBACK( cchasm_sh_update )
+{
+    if ((input_port_read_indexed(machine, 3) & 0x70) != 0x70)
+        z80ctc_0_trg0_w (machine, 0, 1);
+}
 
 SOUND_START( cchasm )
 {
-	coin_flag = 0;
     sound_flags = 0;
     output[0] = 0; output[1] = 0;
 
-	ctc = devtag_get_device(machine, "ctc");
+	ctc_intf.baseclock = cpunum_get_clock(1);
+	z80ctc_init (0, &ctc_intf);
+
+	timer_pulse(video_screen_get_frame_period(machine->primary_screen), NULL, 0, cchasm_sh_update);
 }
+
+

@@ -2,6 +2,7 @@
   see DRIVER file for notes */
 
 #include "driver.h"
+#include "deprecat.h"
 
 
 UINT32 *macrossp_scra_videoram, *macrossp_scra_videoregs;
@@ -43,7 +44,7 @@ static TILE_GET_INFO( get_macrossp_scra_tile_info )
 			break;
 
 		default:
-			color = mame_rand(machine) & 7;
+			color = mame_rand(Machine) & 7;
 			break;
 	}
 
@@ -78,7 +79,7 @@ static TILE_GET_INFO( get_macrossp_scrb_tile_info )
 			break;
 
 		default:
-			color = mame_rand(machine) & 7;
+			color = mame_rand(Machine) & 7;
 			break;
 	}
 
@@ -113,7 +114,7 @@ static TILE_GET_INFO( get_macrossp_scrc_tile_info )
 			break;
 
 		default:
-			color = mame_rand(machine) & 7;
+			color = mame_rand(Machine) & 7;
 			break;
 	}
 
@@ -146,13 +147,16 @@ static TILE_GET_INFO( get_macrossp_text_tile_info )
 
 VIDEO_START(macrossp)
 {
-	spriteram_old = auto_alloc_array_clear(machine, UINT32, spriteram_size/4);
-	spriteram_old2 = auto_alloc_array_clear(machine, UINT32, spriteram_size/4);
+	spriteram_old = auto_malloc(spriteram_size);
+	spriteram_old2 = auto_malloc(spriteram_size);
 
-	macrossp_text_tilemap = tilemap_create(machine, get_macrossp_text_tile_info,tilemap_scan_rows,16,16,64,64);
-	macrossp_scra_tilemap = tilemap_create(machine, get_macrossp_scra_tile_info,tilemap_scan_rows,16,16,64,64);
-	macrossp_scrb_tilemap = tilemap_create(machine, get_macrossp_scrb_tile_info,tilemap_scan_rows,16,16,64,64);
-	macrossp_scrc_tilemap = tilemap_create(machine, get_macrossp_scrc_tile_info,tilemap_scan_rows,16,16,64,64);
+	memset(spriteram_old,0,spriteram_size);
+	memset(spriteram_old2,0,spriteram_size);
+
+	macrossp_text_tilemap = tilemap_create(get_macrossp_text_tile_info,tilemap_scan_rows,16,16,64,64);
+	macrossp_scra_tilemap = tilemap_create(get_macrossp_scra_tile_info,tilemap_scan_rows,16,16,64,64);
+	macrossp_scrb_tilemap = tilemap_create(get_macrossp_scrb_tile_info,tilemap_scan_rows,16,16,64,64);
+	macrossp_scrc_tilemap = tilemap_create(get_macrossp_scrc_tile_info,tilemap_scan_rows,16,16,64,64);
 
 	tilemap_set_transparent_pen(macrossp_text_tilemap,0);
 	tilemap_set_transparent_pen(macrossp_scra_tilemap,0);
@@ -163,6 +167,8 @@ VIDEO_START(macrossp)
 	machine->gfx[1]->color_granularity=64;
 	machine->gfx[2]->color_granularity=64;
 	machine->gfx[3]->color_granularity=64;
+
+	alpha_set_level(0x80); /* guess */
 }
 
 
@@ -204,7 +210,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int flipx = (source[2] & 0x40000000) >> 30;
 		int flipy = (source[2] & 0x80000000) >> 31;
 
-		int alpha = (source[2] & 0x20000000)?0x80:0xff; /* alpha blending enable? */
+		int trans = (source[2] & 0x20000000)?TRANSPARENCY_ALPHA:TRANSPARENCY_PEN; /* alpha blending enable? */
 
 		int loopno = 0;
 
@@ -226,7 +232,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 					break;
 
 				default:
-					col = mame_rand(machine);
+					col = mame_rand(Machine);
 					break;
 			}
 
@@ -240,7 +246,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 					for (ycnt = 0; ycnt <= high; ycnt++) {
 						xoffset = 0;
 						for (xcnt = 0; xcnt <= wide; xcnt++) {
-							drawgfxzoom_alpha(bitmap,cliprect,gfx,tileno+loopno,col,flipx,flipy,xpos+xoffset,ypos+yoffset,xzoom*0x100,yzoom*0x100,0,alpha);
+							drawgfxzoom(bitmap,gfx,tileno+loopno,col,flipx,flipy,xpos+xoffset,ypos+yoffset,cliprect,trans,0,xzoom*0x100,yzoom*0x100);
 
 							xoffset += ((xzoom*16 + (1<<7)) >> 8);
 							loopno++;
@@ -252,7 +258,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 					for (ycnt = high; ycnt >= 0; ycnt--) {
 						xoffset = 0;
 						for (xcnt = 0; xcnt <= wide; xcnt++) {
-							drawgfxzoom_alpha(bitmap,cliprect,gfx,tileno+loopno,col,flipx,flipy,xpos+xoffset,ypos+yoffset,xzoom*0x100,yzoom*0x100,0,alpha);
+							drawgfxzoom(bitmap,gfx,tileno+loopno,col,flipx,flipy,xpos+xoffset,ypos+yoffset,cliprect,trans,0,xzoom*0x100,yzoom*0x100);
 
 							xoffset += ((xzoom*16 + (1<<7)) >> 8);
 							loopno++;
@@ -266,7 +272,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 					for (ycnt = 0; ycnt <= high; ycnt++) {
 						xoffset = ((wide*xzoom*16) >> 8);
 						for (xcnt = wide; xcnt >= 0; xcnt--) {
-							drawgfxzoom_alpha(bitmap,cliprect,gfx,tileno+loopno,col,flipx,flipy,xpos+xoffset,ypos+yoffset,xzoom*0x100,yzoom*0x100,0,alpha);
+							drawgfxzoom(bitmap,gfx,tileno+loopno,col,flipx,flipy,xpos+xoffset,ypos+yoffset,cliprect,trans,0,xzoom*0x100,yzoom*0x100);
 
 							xoffset -= ((xzoom*16 + (1<<7)) >> 8);
 							loopno++;
@@ -278,7 +284,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 					for (ycnt = high; ycnt >= 0; ycnt--) {
 						xoffset = ((wide*xzoom*16) >> 8);
 						for (xcnt = wide; xcnt >=0 ; xcnt--) {
-							drawgfxzoom_alpha(bitmap,cliprect,gfx,tileno+loopno,col,flipx,flipy,xpos+xoffset,ypos+yoffset,xzoom*0x100,yzoom*0x100,0,alpha);
+							drawgfxzoom(bitmap,gfx,tileno+loopno,col,flipx,flipy,xpos+xoffset,ypos+yoffset,cliprect,trans,0,xzoom*0x100,yzoom*0x100);
 
 							xoffset -= ((xzoom*16 + (1<<7)) >> 8);
 							loopno++;
@@ -364,7 +370,7 @@ VIDEO_UPDATE(macrossp)
 	int layers[3],layerpri[3];
 
 
-	bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+	fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 
 	layers[0] = 0;
 	layerpri[0] = (macrossp_scra_videoregs[0] & 0x0000c000) >> 14;

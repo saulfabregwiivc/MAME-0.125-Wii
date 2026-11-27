@@ -9,13 +9,13 @@
 
 #include "driver.h"
 #include "streams.h"
-#include "cpu/mcs48/mcs48.h"
+#include "cpu/i8039/i8039.h"
 #include "segag80r.h"
 #include "machine/8255ppi.h"
-#include "machine/i8243.h"
 #include "sound/samples.h"
 #include "sound/tms36xx.h"
 #include "sound/dac.h"
+#include "sound/custom.h"
 
 
 
@@ -27,9 +27,6 @@
 
 #define SEGA005_555_TIMER_FREQ		(1.44 / ((15000 + 2 * 4700) * 1.5e-6))
 #define SEGA005_COUNTER_FREQ		(100000)	/* unknown, just a guess */
-
-static DEVICE_GET_INFO( sega005_sound );
-#define SOUND_005 DEVICE_GET_INFO_NAME(sega005_sound)
 
 
 
@@ -199,7 +196,7 @@ static const char *const astrob_sample_names[] =
 };
 
 
-static const samples_interface astrob_samples_interface =
+static const struct Samplesinterface astrob_samples_interface =
 {
 	11,
 	astrob_sample_names
@@ -211,7 +208,7 @@ MACHINE_DRIVER_START( astrob_sound_board )
 	MDRV_SOUND_START(astrob)
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(astrob_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
@@ -226,8 +223,8 @@ MACHINE_DRIVER_END
 
 static SOUND_START( astrob )
 {
-	state_save_register_global_array(machine, sound_state);
-	state_save_register_global(machine, sound_rate);
+	state_save_register_global_array(sound_state);
+	state_save_register_global(sound_rate);
 }
 
 
@@ -244,7 +241,6 @@ WRITE8_HANDLER( astrob_sound_w )
 	{
 		120.0f, 82.0f, 62.0f, 56.0f, 47.0f, 39.0f, 33.0f, 27.0f, 24.0f, 22.0f
 	};
-	const device_config *samples = devtag_get_device(space->machine, "samples");
 	float freq_factor;
 
 	UINT8 diff = data ^ sound_state[offset];
@@ -254,54 +250,54 @@ WRITE8_HANDLER( astrob_sound_w )
 	{
 		case 0:
 			/* INVADER-1: channel 0 */
-			if ((diff & 0x01) && !(data & 0x01)) sample_start(samples, 0, (data & 0x80) ? 0 : 1, TRUE);
-			if ((data & 0x01) && sample_playing(samples, 0)) sample_stop(samples, 0);
+			if ((diff & 0x01) && !(data & 0x01)) sample_start(0, (data & 0x80) ? 0 : 1, TRUE);
+			if ((data & 0x01) && sample_playing(0)) sample_stop(0);
 
 			/* INVADER-2: channel 1 */
-			if ((diff & 0x02) && !(data & 0x02)) sample_start(samples, 1, (data & 0x80) ? 2 : 3, TRUE);
-			if ((data & 0x02) && sample_playing(samples, 1)) sample_stop(samples, 1);
+			if ((diff & 0x02) && !(data & 0x02)) sample_start(1, (data & 0x80) ? 2 : 3, TRUE);
+			if ((data & 0x02) && sample_playing(1)) sample_stop(1);
 
 			/* INVADER-3: channel 2 */
-			if ((diff & 0x04) && !(data & 0x04)) sample_start(samples, 2, (data & 0x80) ? 4 : 5, TRUE);
-			if ((data & 0x04) && sample_playing(samples, 2)) sample_stop(samples, 2);
+			if ((diff & 0x04) && !(data & 0x04)) sample_start(2, (data & 0x80) ? 4 : 5, TRUE);
+			if ((data & 0x04) && sample_playing(2)) sample_stop(2);
 
 			/* INVADER-4: channel 3 */
-			if ((diff & 0x08) && !(data & 0x08)) sample_start(samples, 3, (data & 0x80) ? 6 : 7, TRUE);
-			if ((data & 0x08) && sample_playing(samples, 3)) sample_stop(samples, 3);
+			if ((diff & 0x08) && !(data & 0x08)) sample_start(3, (data & 0x80) ? 6 : 7, TRUE);
+			if ((data & 0x08) && sample_playing(3)) sample_stop(3);
 
 			/* ASTROIDS: channel 4 */
-			if ((diff & 0x10) && !(data & 0x10)) sample_start(samples, 4, 8, TRUE);
-			if ((data & 0x10) && sample_playing(samples, 4)) sample_stop(samples, 4);
+			if ((diff & 0x10) && !(data & 0x10)) sample_start(4, 8, TRUE);
+			if ((data & 0x10) && sample_playing(4)) sample_stop(4);
 
 			/* MUTE */
-			sound_global_enable(space->machine, !(data & 0x20));
+			sound_global_enable(!(data & 0x20));
 
 			/* REFILL: channel 5 */
-			if (!(data & 0x40) && !sample_playing(samples, 5)) sample_start(samples, 5, 9, FALSE);
-			if ( (data & 0x40) && sample_playing(samples, 5))  sample_stop(samples, 5);
+			if (!(data & 0x40) && !sample_playing(5)) sample_start(5, 9, FALSE);
+			if ( (data & 0x40) && sample_playing(5))  sample_stop(5);
 
 			/* WARP: changes which sample is played for the INVADER samples above */
 			if (diff & 0x80)
 			{
-				if (sample_playing(samples, 0)) sample_start(samples, 0, (data & 0x80) ? 0 : 1, TRUE);
-				if (sample_playing(samples, 1)) sample_start(samples, 1, (data & 0x80) ? 2 : 3, TRUE);
-				if (sample_playing(samples, 2)) sample_start(samples, 2, (data & 0x80) ? 4 : 5, TRUE);
-				if (sample_playing(samples, 3)) sample_start(samples, 3, (data & 0x80) ? 6 : 7, TRUE);
+				if (sample_playing(0)) sample_start(0, (data & 0x80) ? 0 : 1, TRUE);
+				if (sample_playing(1)) sample_start(1, (data & 0x80) ? 2 : 3, TRUE);
+				if (sample_playing(2)) sample_start(2, (data & 0x80) ? 4 : 5, TRUE);
+				if (sample_playing(3)) sample_start(3, (data & 0x80) ? 6 : 7, TRUE);
 			}
 			break;
 
 		case 1:
 			/* LASER #1: channel 6 */
-			if ((diff & 0x01) && !(data & 0x01)) sample_start(samples, 6, 10, FALSE);
+			if ((diff & 0x01) && !(data & 0x01)) sample_start(6, 10, FALSE);
 
 			/* LASER #2: channel 7 */
-			if ((diff & 0x02) && !(data & 0x02)) sample_start(samples, 7, 11, FALSE);
+			if ((diff & 0x02) && !(data & 0x02)) sample_start(7, 11, FALSE);
 
 			/* SHORT EXPL: channel 8 */
-			if ((diff & 0x04) && !(data & 0x04)) sample_start(samples, 8, 12, FALSE);
+			if ((diff & 0x04) && !(data & 0x04)) sample_start(8, 12, FALSE);
 
 			/* LONG EXPL: channel 8 */
-			if ((diff & 0x08) && !(data & 0x08)) sample_start(samples, 8, 13, FALSE);
+			if ((diff & 0x08) && !(data & 0x08)) sample_start(8, 13, FALSE);
 
 			/* ATTACK RATE */
 			if ((diff & 0x10) && !(data & 0x10)) sound_rate = (sound_rate + 1) % 10;
@@ -310,10 +306,10 @@ WRITE8_HANDLER( astrob_sound_w )
 			if (!(data & 0x20)) sound_rate = 0;
 
 			/* BONUS: channel 9 */
-			if ((diff & 0x40) && !(data & 0x40)) sample_start(samples, 9, 14, FALSE);
+			if ((diff & 0x40) && !(data & 0x40)) sample_start(9, 14, FALSE);
 
 			/* SONAR: channel 10 */
-			if ((diff & 0x80) && !(data & 0x80)) sample_start(samples, 10, 15, FALSE);
+			if ((diff & 0x80) && !(data & 0x80)) sample_start(10, 15, FALSE);
 			break;
 	}
 
@@ -327,10 +323,10 @@ WRITE8_HANDLER( astrob_sound_w )
 
 	/* adjust the sample rate of invader sounds based the sound_rate */
 	/* this is an approximation */
-	if (sample_playing(samples, 0)) sample_set_freq(samples, 0, sample_get_base_freq(samples, 0) * freq_factor);
-	if (sample_playing(samples, 1)) sample_set_freq(samples, 1, sample_get_base_freq(samples, 1) * freq_factor);
-	if (sample_playing(samples, 2)) sample_set_freq(samples, 2, sample_get_base_freq(samples, 2) * freq_factor);
-	if (sample_playing(samples, 3)) sample_set_freq(samples, 3, sample_get_base_freq(samples, 3) * freq_factor);
+	if (sample_playing(0)) sample_set_freq(0, sample_get_base_freq(0) * freq_factor);
+	if (sample_playing(1)) sample_set_freq(1, sample_get_base_freq(1) * freq_factor);
+	if (sample_playing(2)) sample_set_freq(2, sample_get_base_freq(2) * freq_factor);
+	if (sample_playing(3)) sample_set_freq(3, sample_get_base_freq(3) * freq_factor);
 }
 
 
@@ -342,10 +338,9 @@ WRITE8_HANDLER( astrob_sound_w )
  *************************************/
 
 static SOUND_START( 005 );
-static STREAM_UPDATE( sega005_stream_update );
+static void *sega005_custom_start(int clock, const struct CustomSound_interface *config);
+static void sega005_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int samples);
 static TIMER_CALLBACK( sega005_auto_timer );
-static WRITE8_DEVICE_HANDLER( sega005_sound_a_w );
-static WRITE8_DEVICE_HANDLER( sega005_sound_b_w );
 
 /*
     005
@@ -416,36 +411,44 @@ static const char *const sega005_sample_names[] =
 };
 
 
-static const samples_interface sega005_samples_interface =
+static const struct Samplesinterface sega005_samples_interface =
 {
 	7,
 	sega005_sample_names
 };
 
 
+static const struct CustomSound_interface sega005_custom_interface =
+{
+	sega005_custom_start
+};
+
+
 static const ppi8255_interface ppi8255_005_intf =
 {
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_HANDLER(sega005_sound_a_w),
-	DEVCB_HANDLER(sega005_sound_b_w),
-	DEVCB_NULL
+	NULL,
+	NULL,
+	NULL,
+	sega005_sound_a_w,
+	sega005_sound_b_w,
+	NULL
 };
 
 
 MACHINE_DRIVER_START( 005_sound_board )
 
-	MDRV_PPI8255_ADD( "ppi8255", ppi8255_005_intf )
+	MDRV_DEVICE_ADD( "ppi8255", PPI8255 )
+	MDRV_DEVICE_CONFIG( ppi8255_005_intf )
 
 	/* sound hardware */
 	MDRV_SOUND_START(005)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(sega005_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("005", 005, 0)
+	MDRV_SOUND_ADD(CUSTOM, 0)
+	MDRV_SOUND_CONFIG(sega005_custom_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
 
@@ -459,11 +462,11 @@ MACHINE_DRIVER_END
 
 static SOUND_START( 005 )
 {
-	state_save_register_global_array(machine, sound_state);
-	state_save_register_global(machine, sound_addr);
-	state_save_register_global(machine, sound_data);
-	state_save_register_global(machine, square_state);
-	state_save_register_global(machine, square_count);
+	state_save_register_global_array(sound_state);
+	state_save_register_global(sound_addr);
+	state_save_register_global(sound_data);
+	state_save_register_global(square_state);
+	state_save_register_global(square_count);
 }
 
 
@@ -474,40 +477,39 @@ static SOUND_START( 005 )
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( sega005_sound_a_w )
+WRITE8_HANDLER( sega005_sound_a_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
 	UINT8 diff = data ^ sound_state[0];
 	sound_state[0] = data;
 
 	/* LARGE EXPL: channel 0 */
-	if ((diff & 0x01) && !(data & 0x01)) sample_start(samples, 0, 0, FALSE);
+	if ((diff & 0x01) && !(data & 0x01)) sample_start(0, 0, FALSE);
 
 	/* SMALL EXPL: channel 1 */
-	if ((diff & 0x02) && !(data & 0x02)) sample_start(samples, 1, 1, FALSE);
+	if ((diff & 0x02) && !(data & 0x02)) sample_start(1, 1, FALSE);
 
 	/* DROP BOMB: channel 2 */
-	if ((diff & 0x04) && !(data & 0x04)) sample_start(samples, 2, 2, FALSE);
+	if ((diff & 0x04) && !(data & 0x04)) sample_start(2, 2, FALSE);
 
 	/* SHOOT PISTOL: channel 3 */
-	if ((diff & 0x08) && !(data & 0x08)) sample_start(samples, 3, 3, FALSE);
+	if ((diff & 0x08) && !(data & 0x08)) sample_start(3, 3, FALSE);
 
 	/* MISSILE: channel 4 */
-	if ((diff & 0x10) && !(data & 0x10)) sample_start(samples, 4, 4, FALSE);
+	if ((diff & 0x10) && !(data & 0x10)) sample_start(4, 4, FALSE);
 
 	/* HELICOPTER: channel 5 */
-	if ((diff & 0x20) && !(data & 0x20) && !sample_playing(samples, 5)) sample_start(samples, 5, 5, TRUE);
-	if ((diff & 0x20) &&  (data & 0x20)) sample_stop(samples, 5);
+	if ((diff & 0x20) && !(data & 0x20) && !sample_playing(5)) sample_start(5, 5, TRUE);
+	if ((diff & 0x20) &&  (data & 0x20)) sample_stop(5);
 
 	/* WHISTLE: channel 6 */
-	if ((diff & 0x40) && !(data & 0x40) && !sample_playing(samples, 6)) sample_start(samples, 6, 6, TRUE);
-	if ((diff & 0x40) &&  (data & 0x40)) sample_stop(samples, 6);
+	if ((diff & 0x40) && !(data & 0x40) && !sample_playing(6)) sample_start(6, 6, TRUE);
+	if ((diff & 0x40) &&  (data & 0x40)) sample_stop(6);
 }
 
 
-INLINE void sega005_update_sound_data(running_machine *machine)
+INLINE void sega005_update_sound_data(void)
 {
-	UINT8 newval = memory_region(machine, "005")[sound_addr];
+	UINT8 newval = memory_region(REGION_SOUND1)[sound_addr];
 	UINT8 diff = newval ^ sound_data;
 
 	//mame_printf_debug("  [%03X] = %02X\n", sound_addr, newval);
@@ -531,7 +533,7 @@ INLINE void sega005_update_sound_data(running_machine *machine)
 }
 
 
-static WRITE8_DEVICE_HANDLER( sega005_sound_b_w )
+WRITE8_HANDLER( sega005_sound_b_w )
 {
 	/*
            D6: manual timer clock (0->1)
@@ -562,7 +564,7 @@ static WRITE8_DEVICE_HANDLER( sega005_sound_b_w )
 		sound_addr = (sound_addr & 0x780) | ((sound_addr + 1) & 0x07f);
 
 	/* update the sound data */
-	sega005_update_sound_data(device->machine);
+	sega005_update_sound_data();
 }
 
 
@@ -573,39 +575,25 @@ static WRITE8_DEVICE_HANDLER( sega005_sound_b_w )
  *
  *************************************/
 
-static DEVICE_START( sega005_sound )
+static void *sega005_custom_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
-
 	/* create the stream */
-	sega005_stream = stream_create(device, 0, 1, SEGA005_COUNTER_FREQ, NULL, sega005_stream_update);
+	sega005_stream = stream_create(0, 1, SEGA005_COUNTER_FREQ, NULL, sega005_stream_update);
 
 	/* create a timer for the 555 */
-	sega005_sound_timer = timer_alloc(machine, sega005_auto_timer, NULL);
+	sega005_sound_timer = timer_alloc(sega005_auto_timer, NULL);
 
 	/* set the initial sound data */
 	sound_data = 0x00;
-	sega005_update_sound_data(machine);
+	sega005_update_sound_data();
+
+	return auto_malloc(1);
 }
 
 
-static DEVICE_GET_INFO( sega005_sound )
+static void sega005_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int samples)
 {
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(sega005_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "005 Custom");					break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-
-static STREAM_UPDATE( sega005_stream_update )
-{
-	const UINT8 *sound_prom = memory_region(device->machine, "proms");
+	const UINT8 *sound_prom = memory_region(REGION_PROMS);
 	int i;
 
 	/* no implementation yet */
@@ -632,7 +620,7 @@ static TIMER_CALLBACK( sega005_auto_timer )
 	if ((sound_state[1] & 0x20) && !(sound_state[1] & 0x10))
 	{
 		sound_addr = (sound_addr & 0x780) | ((sound_addr + 1) & 0x07f);
-		sega005_update_sound_data(machine);
+		sega005_update_sound_data();
 	}
 }
 
@@ -664,7 +652,7 @@ static const char *const spaceod_sample_names[] =
 };
 
 
-static const samples_interface spaceod_samples_interface =
+static const struct Samplesinterface spaceod_samples_interface =
 {
 	11,
 	spaceod_sample_names
@@ -676,7 +664,7 @@ MACHINE_DRIVER_START( spaceod_sound_board )
 	/* sound hardware */
 	MDRV_SOUND_START(spaceod)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(spaceod_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
@@ -691,7 +679,7 @@ MACHINE_DRIVER_END
 
 static SOUND_START( spaceod )
 {
-	state_save_register_global_array(machine, sound_state);
+	state_save_register_global_array(sound_state);
 }
 
 
@@ -704,7 +692,6 @@ static SOUND_START( spaceod )
 
 WRITE8_HANDLER( spaceod_sound_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
 	UINT8 diff = data ^ sound_state[offset];
 	sound_state[offset] = data;
 
@@ -712,40 +699,40 @@ WRITE8_HANDLER( spaceod_sound_w )
 	{
 		case 0:
 			/* BACK G: channel 0 */
-			if ((diff & 0x01) && !(data & 0x01) && !sample_playing(samples, 0)) sample_start(samples, 0, 7, TRUE);
-			if ((diff & 0x01) &&  (data & 0x01)) sample_stop(samples, 0);
+			if ((diff & 0x01) && !(data & 0x01) && !sample_playing(0)) sample_start(0, 7, TRUE);
+			if ((diff & 0x01) &&  (data & 0x01)) sample_stop(0);
 
 			/* SHORT EXP: channel 1 */
-			if ((diff & 0x04) && !(data & 0x04)) sample_start(samples, 1, 2, FALSE);
+			if ((diff & 0x04) && !(data & 0x04)) sample_start(1, 2, FALSE);
 
 			/* ACCELERATE: channel 2 */
-			if ((diff & 0x10) && !(data & 0x10)) sample_start(samples, 2, 8, FALSE);
+			if ((diff & 0x10) && !(data & 0x10)) sample_start(2, 8, FALSE);
 
 			/* BATTLE STAR: channel 3 */
-			if ((diff & 0x20) && !(data & 0x20)) sample_start(samples, 3, 10, FALSE);
+			if ((diff & 0x20) && !(data & 0x20)) sample_start(3, 10, FALSE);
 
 			/* D BOMB: channel 4 */
-			if ((diff & 0x40) && !(data & 0x40)) sample_start(samples, 4, 1, FALSE);
+			if ((diff & 0x40) && !(data & 0x40)) sample_start(4, 1, FALSE);
 
 			/* LONG EXP: channel 5 */
-			if ((diff & 0x80) && !(data & 0x80)) sample_start(samples, 5, 3, FALSE);
+			if ((diff & 0x80) && !(data & 0x80)) sample_start(5, 3, FALSE);
 			break;
 
 		case 1:
 			/* SHOT: channel 6 */
-			if ((diff & 0x01) && !(data & 0x01)) sample_start(samples, 6, 0, FALSE);
+			if ((diff & 0x01) && !(data & 0x01)) sample_start(6, 0, FALSE);
 
 			/* BONUS UP: channel 7 */
-			if ((diff & 0x02) && !(data & 0x02)) sample_start(samples, 7, 6, FALSE);
+			if ((diff & 0x02) && !(data & 0x02)) sample_start(7, 6, FALSE);
 
 			/* WARP: channel 8 */
-			if ((diff & 0x08) && !(data & 0x08)) sample_start(samples, 8, 4, FALSE);
+			if ((diff & 0x08) && !(data & 0x08)) sample_start(8, 4, FALSE);
 
 			/* APPEARANCE UFO: channel 9 */
-			if ((diff & 0x40) && !(data & 0x40)) sample_start(samples, 9, 5, FALSE);
+			if ((diff & 0x40) && !(data & 0x40)) sample_start(9, 5, FALSE);
 
 			/* BLACK HOLE: channel 10 */
-			if ((diff & 0x80) && !(data & 0x80)) sample_start(samples, 10, 9, FALSE);
+			if ((diff & 0x80) && !(data & 0x80)) sample_start(10, 9, FALSE);
 			break;
 	}
 }
@@ -759,14 +746,15 @@ WRITE8_HANDLER( spaceod_sound_w )
  *************************************/
 
 static SOUND_START( monsterb );
-static WRITE8_DEVICE_HANDLER( monsterb_sound_a_w );
-static WRITE8_DEVICE_HANDLER( monsterb_sound_b_w );
-static READ8_DEVICE_HANDLER( n7751_status_r );
-static WRITE8_DEVICE_HANDLER( n7751_command_w );
-static WRITE8_DEVICE_HANDLER( n7751_rom_control_w );
+static WRITE8_HANDLER( monsterb_sound_a_w );
+static WRITE8_HANDLER( monsterb_sound_b_w );
+static READ8_HANDLER( n7751_status_r );
+static WRITE8_HANDLER( n7751_command_w );
+static WRITE8_HANDLER( n7751_rom_offset_w );
+static WRITE8_HANDLER( n7751_rom_select_w );
 static READ8_HANDLER( n7751_rom_r );
 static READ8_HANDLER( n7751_command_r );
-static WRITE8_DEVICE_HANDLER( n7751_p2_w );
+static WRITE8_HANDLER( n7751_busy_w );
 static READ8_HANDLER( n7751_t1_r );
 
 /*
@@ -789,14 +777,14 @@ static const char *const monsterb_sample_names[] =
 };
 
 
-static const samples_interface monsterb_samples_interface =
+static const struct Samplesinterface monsterb_samples_interface =
 {
 	2,
 	monsterb_sample_names
 };
 
 
-static const tms36xx_interface monsterb_tms3617_interface =
+static const struct TMS36XXinterface monsterb_tms3617_interface =
 {
 	TMS3617,
 	{0.5,0.5,0.5,0.5,0.5,0.5}  /* decay times of voices */
@@ -810,13 +798,18 @@ static const tms36xx_interface monsterb_tms3617_interface =
  *
  *************************************/
 
+static ADDRESS_MAP_START( monsterb_7751_map, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x03ff) AM_ROM
+ADDRESS_MAP_END
+
 static ADDRESS_MAP_START( monsterb_7751_portmap, ADDRESS_SPACE_IO, 8 )
-	AM_RANGE(MCS48_PORT_T1,   MCS48_PORT_T1) AM_READ(n7751_t1_r)
-	AM_RANGE(MCS48_PORT_P2,   MCS48_PORT_P2) AM_READ(n7751_command_r)
-	AM_RANGE(MCS48_PORT_BUS,  MCS48_PORT_BUS) AM_READ(n7751_rom_r)
-	AM_RANGE(MCS48_PORT_P1,   MCS48_PORT_P1) AM_DEVWRITE("dac", dac_w)
-	AM_RANGE(MCS48_PORT_P2,   MCS48_PORT_P2) AM_DEVWRITE("audio_8243", n7751_p2_w)
-	AM_RANGE(MCS48_PORT_PROG, MCS48_PORT_PROG) AM_DEVWRITE("audio_8243", i8243_prog_w)
+	AM_RANGE(I8039_t1, I8039_t1) AM_READ(n7751_t1_r)
+	AM_RANGE(I8039_p2, I8039_p2) AM_READ(n7751_command_r)
+	AM_RANGE(I8039_bus, I8039_bus) AM_READ(n7751_rom_r)
+	AM_RANGE(I8039_p1, I8039_p1) AM_WRITE(DAC_0_data_w)
+	AM_RANGE(I8039_p2, I8039_p2) AM_WRITE(n7751_busy_w)
+	AM_RANGE(I8039_p4, I8039_p6) AM_WRITE(n7751_rom_offset_w)
+	AM_RANGE(I8039_p7, I8039_p7) AM_WRITE(n7751_rom_select_w)
 ADDRESS_MAP_END
 
 
@@ -829,37 +822,37 @@ ADDRESS_MAP_END
 
 static const ppi8255_interface monsterb_ppi_intf =
 {
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_HANDLER(n7751_status_r),
-	DEVCB_HANDLER(monsterb_sound_a_w),
-	DEVCB_HANDLER(monsterb_sound_b_w),
-	DEVCB_HANDLER(n7751_command_w)
+	NULL,
+	NULL,
+	n7751_status_r,
+	monsterb_sound_a_w,
+	monsterb_sound_b_w,
+	n7751_command_w
 };
 
 
 MACHINE_DRIVER_START( monsterb_sound_board )
 
-	MDRV_PPI8255_ADD( "ppi8255", monsterb_ppi_intf )
+	MDRV_DEVICE_ADD( "ppi8255", PPI8255 )
+	MDRV_DEVICE_CONFIG( monsterb_ppi_intf )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("audiocpu", N7751, 6000000)
-	MDRV_CPU_IO_MAP(monsterb_7751_portmap)
-
-	MDRV_I8243_ADD("audio_8243", NULL, n7751_rom_control_w)
+	MDRV_CPU_ADD(N7751, 6000000)
+	MDRV_CPU_PROGRAM_MAP(monsterb_7751_map,0)
+	MDRV_CPU_IO_MAP(monsterb_7751_portmap,0)
 
 	/* sound hardware */
 	MDRV_SOUND_START(monsterb)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(monsterb_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("music", TMS36XX, 247)
+	MDRV_SOUND_ADD(TMS36XX, 247)
 	MDRV_SOUND_CONFIG(monsterb_tms3617_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -873,10 +866,10 @@ MACHINE_DRIVER_END
 
 static SOUND_START( monsterb )
 {
-	state_save_register_global_array(machine, sound_state);
-	state_save_register_global(machine, sound_addr);
-	state_save_register_global(machine, n7751_command);
-	state_save_register_global(machine, n7751_busy);
+	state_save_register_global_array(sound_state);
+	state_save_register_global(sound_addr);
+	state_save_register_global(n7751_command);
+	state_save_register_global(n7751_busy);
 }
 
 
@@ -887,17 +880,16 @@ static SOUND_START( monsterb )
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( monsterb_sound_a_w )
+static WRITE8_HANDLER( monsterb_sound_a_w )
 {
-	const device_config *tms = devtag_get_device(device->machine, "music");
 	int enable_val;
 
 	/* Lower four data lines get decoded into 13 control lines */
-	tms36xx_note_w(tms, 0, data & 15);
+	tms36xx_note_w(0, 0, data & 15);
 
 	/* Top four data lines address an 82S123 ROM that enables/disables voices */
-	enable_val = memory_region(device->machine, "prom")[(data & 0xF0) >> 4];
-	tms3617_enable_w(tms, enable_val >> 2);
+	enable_val = memory_region(REGION_SOUND2)[(data & 0xF0) >> 4];
+	tms3617_enable_w(0, enable_val >> 2);
 }
 
 
@@ -908,17 +900,16 @@ static WRITE8_DEVICE_HANDLER( monsterb_sound_a_w )
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( monsterb_sound_b_w )
+static WRITE8_HANDLER( monsterb_sound_b_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
 	UINT8 diff = data ^ sound_state[1];
 	sound_state[1] = data;
 
 	/* SHOT: channel 0 */
-	if ((diff & 0x01) && !(data & 0x01)) sample_start(samples, 0, 0, FALSE);
+	if ((diff & 0x01) && !(data & 0x01)) sample_start(0, 0, FALSE);
 
 	/* DIVE: channel 1 */
-	if ((diff & 0x02) && !(data & 0x02)) sample_start(samples, 1, 1, FALSE);
+	if ((diff & 0x02) && !(data & 0x02)) sample_start(1, 1, FALSE);
 
     /* TODO: D7 on Port B might affect TMS3617 output (mute?) */
 }
@@ -931,13 +922,13 @@ static WRITE8_DEVICE_HANDLER( monsterb_sound_b_w )
  *
  *************************************/
 
-static READ8_DEVICE_HANDLER( n7751_status_r )
+static READ8_HANDLER( n7751_status_r )
 {
 	return n7751_busy << 4;
 }
 
 
-static WRITE8_DEVICE_HANDLER( n7751_command_w )
+static WRITE8_HANDLER( n7751_command_w )
 {
 	/*
         Z80 7751 control port
@@ -946,49 +937,38 @@ static WRITE8_DEVICE_HANDLER( n7751_command_w )
         D3    = /INT line
     */
 	n7751_command = data & 0x07;
-	cputag_set_input_line(device->machine, "audiocpu", 0, ((data & 0x08) == 0) ? ASSERT_LINE : CLEAR_LINE);
-	cpuexec_boost_interleave(device->machine, attotime_zero, ATTOTIME_IN_USEC(100));
+	cpunum_set_input_line(machine, 1, 0, ((data & 0x08) == 0) ? ASSERT_LINE : CLEAR_LINE);
+	cpu_boost_interleave(attotime_zero, ATTOTIME_IN_USEC(100));
 }
 
 
-static WRITE8_DEVICE_HANDLER( n7751_rom_control_w )
+static WRITE8_HANDLER( n7751_rom_offset_w )
 {
 	/* P4 - address lines 0-3 */
 	/* P5 - address lines 4-7 */
 	/* P6 - address lines 8-11 */
+	int mask = (0xf << (4 * offset)) & 0x3fff;
+	int newdata = (data << (4 * offset)) & mask;
+	sound_addr = (sound_addr & ~mask) | newdata;
+}
+
+
+static WRITE8_HANDLER( n7751_rom_select_w )
+{
 	/* P7 - ROM selects */
-	switch (offset)
-	{
-		case 0:
-			sound_addr = (sound_addr & ~0x00f) | ((data & 0x0f) << 0);
-			break;
-
-		case 1:
-			sound_addr = (sound_addr & ~0x0f0) | ((data & 0x0f) << 4);
-			break;
-
-		case 2:
-			sound_addr = (sound_addr & ~0xf00) | ((data & 0x0f) << 8);
-			break;
-
-		case 3:
-			sound_addr &= 0xfff;
-			{
-				int numroms = memory_region_length(device->machine, "n7751") / 0x1000;
-				if (!(data & 0x01) && numroms >= 1) sound_addr |= 0x0000;
-				if (!(data & 0x02) && numroms >= 2) sound_addr |= 0x1000;
-				if (!(data & 0x04) && numroms >= 3) sound_addr |= 0x2000;
-				if (!(data & 0x08) && numroms >= 4) sound_addr |= 0x3000;
-			}
-			break;
-	}
+	int numroms = memory_region_length(REGION_SOUND1) / 0x1000;
+	sound_addr &= 0xfff;
+	if (!(data & 0x01) && numroms >= 1) sound_addr |= 0x0000;
+	if (!(data & 0x02) && numroms >= 2) sound_addr |= 0x1000;
+	if (!(data & 0x04) && numroms >= 3) sound_addr |= 0x2000;
+	if (!(data & 0x08) && numroms >= 4) sound_addr |= 0x3000;
 }
 
 
 static READ8_HANDLER( n7751_rom_r )
 {
 	/* read from BUS */
-	return memory_region(space->machine, "n7751")[sound_addr];
+	return memory_region(REGION_SOUND1)[sound_addr];
 }
 
 
@@ -1000,11 +980,9 @@ static READ8_HANDLER( n7751_command_r )
 }
 
 
-static WRITE8_DEVICE_HANDLER( n7751_p2_w )
+static WRITE8_HANDLER( n7751_busy_w )
 {
-	/* write to P2; low 4 bits go to 8243 */
-	i8243_p2_w(device, offset, data & 0x0f);
-
+	/* write to P2 */
 	/* output of bit $80 indicates we are ready (1) or busy (0) */
 	/* no other outputs are used */
 	n7751_busy = data >> 7;

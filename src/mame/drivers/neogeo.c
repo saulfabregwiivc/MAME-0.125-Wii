@@ -21,20 +21,7 @@
           Zsolt Vasvari
 
 
-    The arcade version of the Neo-Geo system is called Multi Video System (MVS).
-    It is a cartridge based system.
-    MVS hardware was produced in 1 / 2 / 4 and 6 Slot versions.
-
-    Known hardware (incomplete):
-    ============================
-
-    1 Slot: MV1 / MV1A / MV1B (MV1B CHX) / MV1C / MV1F (MV1FT / MV1FS) / MV1FZ
-    2 Slot: MV2F / MV2F-01
-    4 Slot: MV4F / MV4FS
-    6 Slot: MV6F
-
-
-    Neo-Geo Motherboard (info - courtesy of Guru):
+    Neogeo Motherboard (info - courtesy of Guru):
 
           NEO-MVH MV1
           |---------------------------------------------------------------------|
@@ -68,88 +55,7 @@
           |---------------------------------------------------------------------|
 
 
-    MVS cart pinout
-    ===============
-
-    kindly submitted by Apollo69 (apollo69@columbus.rr.com)
-    =================================================================
-                CTRG1                            CTRG2
-    =================================================================
-         GND = 01A | 01B = GND            GND = 01A | 01B = GND
-         GND = 02A | 02B = GND            GND = 02A | 02B = GND
-          P0 = 03A | 03B = P1             GND = 03A | 03B = GND
-          P2 = 04A | 04B = P3             GND = 04A | 04B = GND
-          P4 = 05A | 05B = P5              D0 = 05A | 05B = A1
-          P6 = 06A | 06B = P7              D1 = 06A | 06B = A2
-          P8 = 07A | 07B = P9              D2 = 07A | 07B = A3
-         P10 = 08A | 08B = P11             D3 = 08A | 08B = A4
-         P12 = 09A | 09B = P13             D4 = 09A | 09B = A5
-         P14 = 10A | 10B = P15             D5 = 10A | 10B = A6
-         P16 = 11A | 11B = P17             D6 = 11A | 11B = A7
-         P18 = 12A | 12B = P19             D7 = 12A | 12B = A8
-         P20 = 13A | 13B = P21             D8 = 13A | 13B = A9
-         P22 = 14A | 14B = P23             D9 = 14A | 14B = A10
-       PCK1B = 15A | 15B = 24M            D10 = 15A | 15B = A11
-       PCK2B = 16A | 16B = 12M            D11 = 16A | 16B = A12
-         2H1 = 17A | 17B = 8M             D12 = 17A | 17B = A13
-         CA4 = 18A | 18B = RESET          D13 = 18A | 18B = A14
-         CR0 = 19A | 19B = CR1            D14 = 19A | 19B = A15
-         CR2 = 20A | 20B = CR3            D15 = 20A | 20B = A16
-         CR4 = 21A | 21B = CR5            R/W = 21A | 21B = A17
-         CR6 = 22A | 22B = CR7             AS = 22A | 22B = A18
-         CR8 = 23A | 23B = CR9         ROMOEU = 23A | 23B = A19
-        CR10 = 24A | 24B = CR11        ROMOEL = 24A | 24B = 68KCLKB
-        CR12 = 25A | 25B = CR13       PORTOEU = 25A | 25B = ROMWAIT
-        CR14 = 26A | 26B = CR15       PORTOEL = 26A | 26B = PWAIT0
-        CR16 = 27A | 27B = CR17       PORTWEU = 27A | 27B = PWAIT1
-        CR18 = 28A | 28B = CR19       PORTWEL = 28A | 28B = PDTACT
-         VCC = 29A | 29B = VCC            VCC = 29A | 29B = VCC
-         VCC = 30A | 30B = VCC            VCC = 30A | 30B = VCC
-         VCC = 31A | 31B = VCC            VCC = 31A | 31B = VCC
-         VCC = 32A | 32B = VCC            VCC = 32A | 32B = VCC
-        CR20 = 33A | 33B = CR21      PORTADRS = 33A | 33B = 4MB
-        CR22 = 34A | 34B = CR23            NC = 34A | 34B = ROMOE
-        CR24 = 35A | 35B = CR25            NC = 35A | 35B = RESET
-        CR26 = 36A | 36B = CR27            NC = 36A | 36B = NC
-        CR28 = 37A | 37B = CR29            NC = 37A | 37B = NC
-        CR30 = 38A | 38B = CR31            NC = 38A | 38B = NC
-          NC = 39A | 39B = FIX00           NC = 39A | 39B = NC
-          NC = 40A | 40B = FIX01           NC = 40A | 40B = NC
-          NC = 41A | 41B = FIX02           NC = 41A | 41B = SDPAD0
-     SYSTEMB = 42A | 42B = FIX03      SYSTEMB = 42A | 42B = SDPAD1
-        SDA0 = 43A | 43B = FIX04        SDPA8 = 43A | 43B = SDPAD2
-        SDA1 = 44A | 44B = FIX05        SDPA9 = 44A | 44B = SDPAD3
-        SDA2 = 45A | 45B = FIX06       SDPA10 = 45A | 45B = SDPAD4
-        SDA3 = 46A | 46B = FIX07       SDPA11 = 46A | 46B = SDPAD5
-        SDA4 = 47A | 47B = SDRD0       SDPMPX = 47A | 47B = SDPAD6
-        SDA5 = 48A | 48B = SDRD1        SDPOE = 48A | 48B = SDPAD7
-        SDA6 = 49A | 49B = SDROM        SDRA8 = 49A | 49B = SDRA00
-        SDA7 = 50A | 50B = SDMRD        SDRA9 = 50A | 50B = SDRA01
-        SDA8 = 51A | 51B = SDDO        SDRA20 = 51A | 51B = SDRA02
-        SDA9 = 52A | 52B = SDD1        SDRA21 = 52A | 52B = SDRA03
-       SDA10 = 53A | 53B = SDD2        SDRA22 = 53A | 53B = SDRA04
-       SDA11 = 54A | 54B = SDD3        SDRA23 = 54A | 54B = SDRA05
-       SDA12 = 55A | 55B = SDD4        SDRMPX = 55A | 55B = SDRA06
-       SDA13 = 56A | 56B = SDD5         SDROE = 56A | 56B = SDRA07
-       SDA14 = 57A | 57B = SDD6           GND = 57A | 57B = GND
-       SDA15 = 58A | 58B = SDD7           GND = 58A | 58B = GND
-         GND = 59A | 59B = GND            GND = 59A | 59B = GND
-         GND = 60A | 60B = GND            GND = 60A | 60B = GND
-
-    CTRG1 (CHA)  = Contains gfx data ('C' - rom), text layer data ('S' - rom) and sound driver ('M' - rom)
-    CTRG2 (PROG) = Contains sample data ('V' - rom) and program code ('P' - rom)
-
-NOTE: On CTRG2-B, The "A" lines start at "A1". If you trace this on an
-    actual cart, you will see that this is actually "A0" (A0 - A18).
-
-    These are from a very hard to read copy of the schematics, so
-    I hope that I got the pin names correct.
-
-    Apollo69 10/19/99
-
-
-    Known driver issues/to-do's:
-    ============================
+    Known issues/to-do's:
 
         * Fatal Fury 3 crashes during the ending - this doesn't occur if
           the language is set to Japanese, maybe the English endings
@@ -171,28 +77,10 @@ NOTE: On CTRG2-B, The "A" lines start at "A1". If you trace this on an
         * Distorted jumping sound in Nightmare in the Dark
         * Ninja Combat sometimes glitches
 
-
-    Mahjong Panel notes (2009-03 FP):
-    =================================
-
-    * In Service Mode menu with mahjong panel active, controls are as
-      follows:
-
-        A = select / up (for options)
-        B = down (for options)
-        C = go to previous menu
-        E = up (for menu entries)
-        F = down (for menu entries)
-        G = left (for options)
-        H = right (for options)
-
-    * These only work with Japanese BIOS, but I think it's not a bug: I
-      doubt other bios were programmed to be compatible with mahjong panels
-
 ****************************************************************************/
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
+#include "deprecat.h"
 #include "neogeo.h"
 #include "machine/pd4990a.h"
 #include "cpu/z80/z80.h"
@@ -252,7 +140,8 @@ static UINT8 led2_value;
  *
  *************************************/
 
-static void set_output_latch(running_machine *machine, UINT8 data);
+static void calendar_clock(void);
+static void set_output_latch(UINT8 data);
 static void set_output_data(UINT8 data);
 
 
@@ -269,12 +158,12 @@ static void set_output_data(UINT8 data);
 #define IRQ2CTRL_AUTOLOAD_REPEAT	(0x80)
 
 
-static void adjust_display_position_interrupt_timer(running_machine *machine)
+static void adjust_display_position_interrupt_timer(void)
 {
 	if ((display_counter + 1) != 0)
 	{
 		attotime period = attotime_mul(ATTOTIME_IN_HZ(NEOGEO_PIXEL_CLOCK), display_counter + 1);
-		if (LOG_VIDEO_SYSTEM) logerror("adjust_display_position_interrupt_timer  current y: %02x  current x: %02x   target y: %x  target x: %x\n", video_screen_get_vpos(machine->primary_screen), video_screen_get_hpos(machine->primary_screen), (display_counter + 1) / NEOGEO_HTOTAL, (display_counter + 1) % NEOGEO_HTOTAL);
+		if (LOG_VIDEO_SYSTEM) logerror("adjust_display_position_interrupt_timer  current y: %02x  current x: %02x   target y: %x  target x: %x\n", video_screen_get_vpos(Machine->primary_screen), video_screen_get_hpos(Machine->primary_screen), (display_counter + 1) / NEOGEO_HTOTAL, (display_counter + 1) % NEOGEO_HTOTAL);
 
 		timer_adjust_oneshot(display_position_interrupt_timer, period, 0);
 	}
@@ -287,43 +176,52 @@ void neogeo_set_display_position_interrupt_control(UINT16 data)
 }
 
 
-void neogeo_set_display_counter_msb(const address_space *space, UINT16 data)
+void neogeo_set_display_counter_msb(UINT16 data)
 {
 	display_counter = (display_counter & 0x0000ffff) | ((UINT32)data << 16);
 
-	if (LOG_VIDEO_SYSTEM) logerror("PC %06x: set_display_counter %08x\n", cpu_get_pc(space->cpu), display_counter);
+	if (LOG_VIDEO_SYSTEM) logerror("PC %06x: set_display_counter %08x\n", activecpu_get_pc(), display_counter);
 }
 
 
-void neogeo_set_display_counter_lsb(const address_space *space, UINT16 data)
+void neogeo_set_display_counter_lsb(UINT16 data)
 {
 	display_counter = (display_counter & 0xffff0000) | data;
 
-	if (LOG_VIDEO_SYSTEM) logerror("PC %06x: set_display_counter %08x\n", cpu_get_pc(space->cpu), display_counter);
+	if (LOG_VIDEO_SYSTEM) logerror("PC %06x: set_display_counter %08x\n", activecpu_get_pc(), display_counter);
 
 	if (display_position_interrupt_control & IRQ2CTRL_LOAD_RELATIVE)
 	{
 		if (LOG_VIDEO_SYSTEM) logerror("AUTOLOAD_RELATIVE ");
- 		adjust_display_position_interrupt_timer(space->machine);
+ 		adjust_display_position_interrupt_timer();
 	}
 }
 
 
 static void update_interrupts(running_machine *machine)
 {
-	cputag_set_input_line(machine, "maincpu", 1, vblank_interrupt_pending ? ASSERT_LINE : CLEAR_LINE);
-	cputag_set_input_line(machine, "maincpu", 2, display_position_interrupt_pending ? ASSERT_LINE : CLEAR_LINE);
-	cputag_set_input_line(machine, "maincpu", 3, irq3_pending ? ASSERT_LINE : CLEAR_LINE);
+	int level = 0;
+
+	/* determine which interrupt is active - order implies priority */
+	if (vblank_interrupt_pending) level = 1;
+	if (display_position_interrupt_pending) level = 2;
+	if (irq3_pending) level = 3;
+
+	/* either set or clear the appropriate lines */
+	if (level)
+		cpunum_set_input_line(machine, 0, level, ASSERT_LINE);
+	else
+		cpunum_set_input_line(machine, 0, 7, CLEAR_LINE);
 }
 
 
-void neogeo_acknowledge_interrupt(running_machine *machine, UINT16 data)
+void neogeo_acknowledge_interrupt(UINT16 data)
 {
 	if (data & 0x01) irq3_pending = 0;
 	if (data & 0x02) display_position_interrupt_pending = 0;
 	if (data & 0x04) vblank_interrupt_pending = 0;
 
-	update_interrupts(machine);
+	update_interrupts(Machine);
 }
 
 
@@ -341,7 +239,7 @@ static TIMER_CALLBACK( display_position_interrupt_callback )
 	if (display_position_interrupt_control & IRQ2CTRL_AUTOLOAD_REPEAT)
 	{
 		if (LOG_VIDEO_SYSTEM) logerror("AUTOLOAD_REPEAT ");
-		adjust_display_position_interrupt_timer(machine);
+		adjust_display_position_interrupt_timer();
 	}
 }
 
@@ -351,7 +249,7 @@ static TIMER_CALLBACK( display_position_vblank_callback )
 	if (display_position_interrupt_control & IRQ2CTRL_AUTOLOAD_VBLANK)
 	{
 		if (LOG_VIDEO_SYSTEM) logerror("AUTOLOAD_VBLANK ");
-		adjust_display_position_interrupt_timer(machine);
+		adjust_display_position_interrupt_timer();
 	}
 
 	/* set timer for next screen */
@@ -361,12 +259,10 @@ static TIMER_CALLBACK( display_position_vblank_callback )
 
 static TIMER_CALLBACK( vblank_interrupt_callback )
 {
-	const device_config *upd4990a = devtag_get_device(machine, "upd4990a");
-
 	if (LOG_VIDEO_SYSTEM) logerror("+++ VBLANK @ %d,%d\n", video_screen_get_vpos(machine->primary_screen), video_screen_get_hpos(machine->primary_screen));
 
 	/* add a timer tick to the pd4990a */
-	upd4990a_addretrace(upd4990a);
+	calendar_clock();
 
 	vblank_interrupt_pending = 1;
 
@@ -377,11 +273,11 @@ static TIMER_CALLBACK( vblank_interrupt_callback )
 }
 
 
-static void create_interrupt_timers(running_machine *machine)
+static void create_interrupt_timers(void)
 {
-	display_position_interrupt_timer = timer_alloc(machine, display_position_interrupt_callback, NULL);
-	display_position_vblank_timer = timer_alloc(machine, display_position_vblank_callback, NULL);
-	vblank_interrupt_timer = timer_alloc(machine, vblank_interrupt_callback, NULL);
+	display_position_interrupt_timer = timer_alloc(display_position_interrupt_callback, NULL);
+	display_position_vblank_timer = timer_alloc(display_position_vblank_callback, NULL);
+	vblank_interrupt_timer = timer_alloc(vblank_interrupt_callback, NULL);
 }
 
 
@@ -399,21 +295,21 @@ static void start_interrupt_timers(running_machine *machine)
  *
  *************************************/
 
-static void audio_cpu_irq(const device_config *device, int assert)
+static void audio_cpu_irq(int assert)
 {
-	cputag_set_input_line(device->machine, "audiocpu", 0, assert ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 1, 0, assert ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
-static void audio_cpu_assert_nmi(running_machine *machine)
+static void audio_cpu_assert_nmi(void)
 {
-	cputag_set_input_line(machine, "audiocpu", INPUT_LINE_NMI, ASSERT_LINE);
+	cpunum_set_input_line(Machine, 1, INPUT_LINE_NMI, ASSERT_LINE);
 }
 
 
 static WRITE8_HANDLER( audio_cpu_clear_nmi_w )
 {
-	cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_NMI, CLEAR_LINE);
+	cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, CLEAR_LINE);
 }
 
 
@@ -432,14 +328,11 @@ static void select_controller(UINT8 data)
 
 static CUSTOM_INPUT( multiplexed_controller_r )
 {
-	int port = (FPTR)param;
+	char tag[6];
 
-	static const char *const cntrl[2][2] =
-		{
-			{ "IN0-0", "IN0-1" }, { "IN1-0", "IN1-1" }
-		};
+	sprintf(tag, "IN%s-%d", (const char *)param, controller_select & 0x01);
 
-	return input_port_read_safe(field->port->machine, cntrl[port][controller_select & 0x01], 0x00);
+	return input_port_read(machine, tag);
 }
 
 
@@ -458,10 +351,10 @@ cpu #0 (PC=00C18C40): unmapped memory word write to 00380000 = 0000 & 00FF
 	{
 	default:
 	case 0x00: ret = 0x0000; break; /* nothing? */
-	case 0x09: ret = input_port_read(field->port->machine, "MAHJONG1"); break;
-	case 0x12: ret = input_port_read(field->port->machine, "MAHJONG2"); break;
-	case 0x1b: ret = input_port_read(field->port->machine, "MAHJONG3"); break; /* player 1 normal inputs? */
-	case 0x24: ret = input_port_read(field->port->machine, "MAHJONG4"); break;
+	case 0x09: ret = input_port_read(machine, "MAHJONG1"); break;
+	case 0x12: ret = input_port_read(machine, "MAHJONG2"); break;
+	case 0x1b: ret = input_port_read(machine, "MAHJONG3"); break; /* player 1 normal inputs? */
+	case 0x24: ret = input_port_read(machine, "MAHJONG4"); break;
 	}
 
 	return ret;
@@ -470,21 +363,19 @@ cpu #0 (PC=00C18C40): unmapped memory word write to 00380000 = 0000 & 00FF
 
 static WRITE16_HANDLER( io_control_w )
 {
-	const device_config *upd4990a = devtag_get_device(space->machine, "upd4990a");
-
 	switch (offset)
 	{
 	case 0x00: select_controller(data & 0x00ff); break;
-	case 0x18: set_output_latch(space->machine, data & 0x00ff); break;
+	case 0x18: set_output_latch(data & 0x00ff); break;
 	case 0x20: set_output_data(data & 0x00ff); break;
-	case 0x28: upd4990a_control_16_w(upd4990a, 0, data, mem_mask); break;
+	case 0x28: pd4990a_control_16_w(machine, 0, data, mem_mask); break;
 //  case 0x30: break; // coin counters
 //  case 0x31: break; // coin counters
 //  case 0x32: break; // coin lockout
 //  case 0x33: break; // coui lockout
 
 	default:
-		logerror("PC: %x  Unmapped I/O control write.  Offset: %x  Data: %x\n", cpu_get_pc(space->cpu), offset, data);
+		logerror("PC: %x  Unmapped I/O control write.  Offset: %x  Data: %x\n", activecpu_get_pc(), offset, data);
 		break;
 	}
 }
@@ -511,7 +402,7 @@ READ16_HANDLER( neogeo_unmapped_r )
 	else
 	{
 		recurse = 1;
-		ret = memory_read_word(space, cpu_get_pc(space->cpu));
+		ret = program_read_word(activecpu_get_pc());
 		recurse = 0;
 	}
 
@@ -526,10 +417,34 @@ READ16_HANDLER( neogeo_unmapped_r )
  *
  *************************************/
 
+static void calendar_init(running_machine *machine)
+{
+	/* set the celander IC to 'right now' */
+	mame_system_time systime;
+	mame_system_tm time;
+
+	mame_get_base_datetime(machine, &systime);
+	time = systime.local_time;
+
+	pd4990a.seconds = ((time.second / 10) << 4) + (time.second % 10);
+	pd4990a.minutes = ((time.minute / 10) << 4) + (time.minute % 10);
+	pd4990a.hours = ((time.hour / 10) <<4 ) + (time.hour % 10);
+	pd4990a.days = ((time.mday / 10) << 4) + (time.mday % 10);
+	pd4990a.month = time.month + 1;
+	pd4990a.year = ((((time.year - 1900) % 100) / 10) << 4) + ((time.year - 1900) % 10);
+	pd4990a.weekday = time.weekday;
+}
+
+
+static void calendar_clock(void)
+{
+	pd4990a_addretrace();
+}
+
+
 static CUSTOM_INPUT( get_calendar_status )
 {
-	const device_config *upd4990a = devtag_get_device(field->port->machine, "upd4990a");
-	return (upd4990a_databit_r(upd4990a, 0) << 1) | upd4990a_testbit_r(upd4990a, 0);
+	return (pd4990a_databit_r(machine, 0) << 1) | pd4990a_testbit_r(machine, 0);
 }
 
 
@@ -577,6 +492,13 @@ static WRITE16_HANDLER( save_ram_w )
  *************************************/
 
 #define MEMCARD_SIZE	0x0800
+
+
+static void memcard_init(void)
+{
+	memcard_data = auto_malloc(MEMCARD_SIZE);
+	memset(memcard_data, 0, MEMCARD_SIZE);
+}
 
 
 static CUSTOM_INPUT( get_memcard_status )
@@ -642,26 +564,26 @@ static WRITE16_HANDLER( audio_command_w )
 	/* accessing the LSB only is not mapped */
 	if (mem_mask != 0x00ff)
 	{
-		soundlatch_w(space, 0, data >> 8);
+		soundlatch_w(machine, 0, data >> 8);
 
-		audio_cpu_assert_nmi(space->machine);
+		audio_cpu_assert_nmi();
 
 		/* boost the interleave to let the audio CPU read the command */
-		cpuexec_boost_interleave(space->machine, attotime_zero, ATTOTIME_IN_USEC(50));
+		cpu_boost_interleave(attotime_zero, ATTOTIME_IN_USEC(50));
 
-		if (LOG_CPU_COMM) logerror("MAIN CPU PC %06x: audio_command_w %04x - %04x\n", cpu_get_pc(space->cpu), data, mem_mask);
+		if (LOG_CPU_COMM) logerror("MAIN CPU PC %06x: audio_command_w %04x - %04x\n", activecpu_get_pc(), data, mem_mask);
 	}
 }
 
 
 static READ8_HANDLER( audio_command_r )
 {
-	UINT8 ret = soundlatch_r(space, 0);
+	UINT8 ret = soundlatch_r(machine, 0);
 
-	if (LOG_CPU_COMM) logerror(" AUD CPU PC   %04x: audio_command_r %02x\n", cpu_get_pc(space->cpu), ret);
+	if (LOG_CPU_COMM) logerror(" AUD CPU PC   %04x: audio_command_r %02x\n", activecpu_get_pc(), ret);
 
 	/* this is a guess */
-	audio_cpu_clear_nmi_w(space, 0, 0);
+	audio_cpu_clear_nmi_w(machine, 0, 0);
 
 	return ret;
 }
@@ -669,7 +591,7 @@ static READ8_HANDLER( audio_command_r )
 
 static WRITE8_HANDLER( audio_result_w )
 {
-	if (LOG_CPU_COMM && (audio_result != data)) logerror(" AUD CPU PC   %04x: audio_result_w %02x\n", cpu_get_pc(space->cpu), data);
+	if (LOG_CPU_COMM && (audio_result != data)) logerror(" AUD CPU PC   %04x: audio_result_w %02x\n", activecpu_get_pc(), data);
 
 	audio_result = data;
 }
@@ -679,7 +601,7 @@ static CUSTOM_INPUT( get_audio_result )
 {
 	UINT32 ret = audio_result;
 
-//  if (LOG_CPU_COMM) logerror("MAIN CPU PC %06x: audio_result_r %02x\n", cpu_get_pc(cputag_get_cpu(field->port->machine, "maincpu")), ret);
+//  if (LOG_CPU_COMM && (cpu_getactivecpu() >= 0)) logerror("MAIN CPU PC %06x: audio_result_r %02x\n", activecpu_get_pc(), ret);
 
 	return ret;
 }
@@ -692,71 +614,68 @@ static CUSTOM_INPUT( get_audio_result )
  *
  *************************************/
 
-static void _set_main_cpu_vector_table_source(running_machine *machine)
+static void _set_main_cpu_vector_table_source(void)
 {
-	memory_set_bank(machine, NEOGEO_BANK_VECTORS, main_cpu_vector_table_source);
+	memory_set_bank(NEOGEO_BANK_VECTORS, main_cpu_vector_table_source);
 }
 
 
-static void set_main_cpu_vector_table_source(running_machine *machine, UINT8 data)
+static void set_main_cpu_vector_table_source(UINT8 data)
 {
 	main_cpu_vector_table_source = data;
 
-	_set_main_cpu_vector_table_source(machine);
+	_set_main_cpu_vector_table_source();
 }
 
 
-static void _set_main_cpu_bank_address(running_machine *machine)
+static void _set_main_cpu_bank_address(void)
 {
-	memory_set_bankptr(machine, NEOGEO_BANK_CARTRIDGE, &memory_region(machine, "maincpu")[main_cpu_bank_address]);
+	memory_set_bankptr(NEOGEO_BANK_CARTRIDGE, &memory_region(NEOGEO_REGION_MAIN_CPU_CARTRIDGE)[main_cpu_bank_address]);
 }
 
 
-void neogeo_set_main_cpu_bank_address(const address_space *space, UINT32 bank_address)
+void neogeo_set_main_cpu_bank_address(UINT32 bank_address)
 {
-	if (LOG_MAIN_CPU_BANKING) logerror("MAIN CPU PC %06x: neogeo_set_main_cpu_bank_address %06x\n", cpu_get_pc(space->cpu), bank_address);
+	if (LOG_MAIN_CPU_BANKING) logerror("MAIN CPU PC %06x: neogeo_set_main_cpu_bank_address %06x\n", safe_activecpu_get_pc(), bank_address);
 
 	main_cpu_bank_address = bank_address;
 
-	_set_main_cpu_bank_address(space->machine);
+	_set_main_cpu_bank_address();
 }
 
 
 static WRITE16_HANDLER( main_cpu_bank_select_w )
 {
 	UINT32 bank_address;
-	UINT32 len = memory_region_length(space->machine, "maincpu");
 
-	if ((len <= 0x100000) && (data & 0x07))
-		logerror("PC %06x: warning: bankswitch to %02x but no banks available\n", cpu_get_pc(space->cpu), data);
+	if ((memory_region_length(NEOGEO_REGION_MAIN_CPU_CARTRIDGE) <= 0x100000) && (data & 0x07))
+		logerror("PC %06x: warning: bankswitch to %02x but no banks available\n", activecpu_get_pc(), data);
 	else
 	{
 		bank_address = ((data & 0x07) + 1) * 0x100000;
 
-		if (bank_address >= len)
+		if (bank_address >= memory_region_length(NEOGEO_REGION_MAIN_CPU_CARTRIDGE))
 		{
-			logerror("PC %06x: warning: bankswitch to empty bank %02x\n", cpu_get_pc(space->cpu), data);
+			logerror("PC %06x: warning: bankswitch to empty bank %02x\n", activecpu_get_pc(), data);
 			bank_address = 0x100000;
 		}
 
-		neogeo_set_main_cpu_bank_address(space, bank_address);
+		neogeo_set_main_cpu_bank_address(bank_address);
 	}
 }
 
 
-static void main_cpu_banking_init(running_machine *machine)
+static void main_cpu_banking_init(void)
 {
-	const address_space *mainspace = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* create vector banks */
-	memory_configure_bank(machine, NEOGEO_BANK_VECTORS, 0, 1, memory_region(machine, "mainbios"), 0);
-	memory_configure_bank(machine, NEOGEO_BANK_VECTORS, 1, 1, memory_region(machine, "maincpu"), 0);
+	memory_configure_bank(NEOGEO_BANK_VECTORS, 0, 1, memory_region(NEOGEO_REGION_MAIN_CPU_BIOS), 0);
+	memory_configure_bank(NEOGEO_BANK_VECTORS, 1, 1, memory_region(NEOGEO_REGION_MAIN_CPU_CARTRIDGE), 0);
 
 	/* set initial main CPU bank */
-	if (memory_region_length(machine, "maincpu") > 0x100000)
-		neogeo_set_main_cpu_bank_address(mainspace, 0x100000);
+	if (memory_region_length(NEOGEO_REGION_MAIN_CPU_CARTRIDGE) > 0x100000)
+		neogeo_set_main_cpu_bank_address(0x100000);
 	else
-		neogeo_set_main_cpu_bank_address(mainspace, 0x000000);
+		neogeo_set_main_cpu_bank_address(0x000000);
 }
 
 
@@ -767,28 +686,28 @@ static void main_cpu_banking_init(running_machine *machine)
  *
  *************************************/
 
-static void set_audio_cpu_banking(running_machine *machine)
+static void set_audio_cpu_banking(void)
 {
 	int region;
 
 	for (region = 0; region < 4; region++)
-		memory_set_bank(machine, NEOGEO_BANK_AUDIO_CPU_CART_BANK + region, audio_cpu_banks[region]);
+		memory_set_bank(NEOGEO_BANK_AUDIO_CPU_CART_BANK + region, audio_cpu_banks[region]);
 }
 
 
-static void audio_cpu_bank_select(const address_space *space, int region, UINT8 bank)
+static void audio_cpu_bank_select(int region, UINT8 bank)
 {
-	if (LOG_AUDIO_CPU_BANKING) logerror("Audio CPU PC %03x: audio_cpu_bank_select: Region: %d   Bank: %02x\n", cpu_get_pc(space->cpu), region, bank);
+	if (LOG_AUDIO_CPU_BANKING) logerror("Audio CPU PC %03x: audio_cpu_bank_select: Region: %d   Bank: %02x\n", safe_activecpu_get_pc(), region, bank);
 
 	audio_cpu_banks[region] = bank;
 
-	set_audio_cpu_banking(space->machine);
+	set_audio_cpu_banking();
 }
 
 
 static READ8_HANDLER( audio_cpu_bank_select_f000_f7ff_r )
 {
-	audio_cpu_bank_select(space, 0, offset >> 8);
+	audio_cpu_bank_select(0, offset >> 8);
 
 	return 0;
 }
@@ -796,7 +715,7 @@ static READ8_HANDLER( audio_cpu_bank_select_f000_f7ff_r )
 
 static READ8_HANDLER( audio_cpu_bank_select_e000_efff_r )
 {
-	audio_cpu_bank_select(space, 1, offset >> 8);
+	audio_cpu_bank_select(1, offset >> 8);
 
 	return 0;
 }
@@ -804,7 +723,7 @@ static READ8_HANDLER( audio_cpu_bank_select_e000_efff_r )
 
 static READ8_HANDLER( audio_cpu_bank_select_c000_dfff_r )
 {
-	audio_cpu_bank_select(space, 2, offset >> 8);
+	audio_cpu_bank_select(2, offset >> 8);
 
 	return 0;
 }
@@ -812,61 +731,59 @@ static READ8_HANDLER( audio_cpu_bank_select_c000_dfff_r )
 
 static READ8_HANDLER( audio_cpu_bank_select_8000_bfff_r )
 {
-	audio_cpu_bank_select(space, 3, offset >> 8);
+	audio_cpu_bank_select(3, offset >> 8);
 
 	return 0;
 }
 
 
-static void _set_audio_cpu_rom_source(const address_space *space)
+static void _set_audio_cpu_rom_source(void)
 {
-/*  if (!memory_region(machine, "audiobios"))   */
+/*  if (!memory_region(NEOGEO_REGION_AUDIO_CPU_BIOS))   */
 		audio_cpu_rom_source = 1;
 
-	memory_set_bank(space->machine, NEOGEO_BANK_AUDIO_CPU_MAIN_BANK, audio_cpu_rom_source);
+	memory_set_bank(NEOGEO_BANK_AUDIO_CPU_MAIN_BANK, audio_cpu_rom_source);
 
 	/* reset CPU if the source changed -- this is a guess */
 	if (audio_cpu_rom_source != audio_cpu_rom_source_last)
 	{
 		audio_cpu_rom_source_last = audio_cpu_rom_source;
 
-		cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_RESET, PULSE_LINE);
+		cpunum_set_input_line(Machine, 1, INPUT_LINE_RESET, PULSE_LINE);
 
-		if (LOG_AUDIO_CPU_BANKING) logerror("Audio CPU PC %03x: selectign %s ROM\n", cpu_get_pc(space->cpu), audio_cpu_rom_source ? "CARTRIDGE" : "BIOS");
+		if (LOG_AUDIO_CPU_BANKING) logerror("Audio CPU PC %03x: selectign %s ROM\n", safe_activecpu_get_pc(), audio_cpu_rom_source ? "CARTRIDGE" : "BIOS");
 	}
 }
 
 
-static void set_audio_cpu_rom_source(const address_space *space, UINT8 data)
+static void set_audio_cpu_rom_source(UINT8 data)
 {
 	audio_cpu_rom_source = data;
 
-	_set_audio_cpu_rom_source(space);
+	_set_audio_cpu_rom_source();
 }
 
 
-static void audio_cpu_banking_init(running_machine *machine)
+static void audio_cpu_banking_init(void)
 {
 	int region;
 	int bank;
-	UINT8 *rgn;
 	UINT32 address_mask;
 
 	/* audio bios/cartridge selection */
- 	if (memory_region(machine, "audiobios"))
-		memory_configure_bank(machine, NEOGEO_BANK_AUDIO_CPU_MAIN_BANK, 0, 1, memory_region(machine, "audiobios"), 0);
-	memory_configure_bank(machine, NEOGEO_BANK_AUDIO_CPU_MAIN_BANK, 1, 1, memory_region(machine, "audiocpu"), 0);
+ 	if (memory_region(NEOGEO_REGION_AUDIO_CPU_BIOS))
+		memory_configure_bank(NEOGEO_BANK_AUDIO_CPU_MAIN_BANK, 0, 1, memory_region(NEOGEO_REGION_AUDIO_CPU_BIOS), 0);
+	memory_configure_bank(NEOGEO_BANK_AUDIO_CPU_MAIN_BANK, 1, 1, memory_region(NEOGEO_REGION_AUDIO_CPU_CARTRIDGE), 0);
 
 	/* audio banking */
-	address_mask = memory_region_length(machine, "audiocpu") - 0x10000 - 1;
+	address_mask = memory_region_length(NEOGEO_REGION_AUDIO_CPU_CARTRIDGE) - 0x10000 - 1;
 
-	rgn = memory_region(machine, "audiocpu");
 	for (region = 0; region < 4; region++)
 	{
 		for (bank = 0; bank < 0x100; bank++)
 		{
 			UINT32 bank_address = 0x10000 + (((bank << (11 + region)) & 0x3ffff) & address_mask);
-			memory_configure_bank(machine, NEOGEO_BANK_AUDIO_CPU_CART_BANK + region, bank, 1, &rgn[bank_address], 0);
+			memory_configure_bank(NEOGEO_BANK_AUDIO_CPU_CART_BANK + region, bank, 1, &memory_region(NEOGEO_REGION_AUDIO_CPU_CARTRIDGE)[bank_address], 0);
 		}
 	}
 
@@ -877,10 +794,10 @@ static void audio_cpu_banking_init(running_machine *machine)
 	audio_cpu_banks[2] = 0x06;
 	audio_cpu_banks[3] = 0x02;
 
-	set_audio_cpu_banking(machine);
+	set_audio_cpu_banking();
 
 	audio_cpu_rom_source_last = 0;
-	set_audio_cpu_rom_source(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0);
+	set_audio_cpu_rom_source(0);
 }
 
 
@@ -900,22 +817,22 @@ static WRITE16_HANDLER( system_control_w )
 		switch (offset & 0x07)
 		{
 		default:
-		case 0x00: neogeo_set_screen_dark(space->machine, bit); break;
-		case 0x01: set_main_cpu_vector_table_source(space->machine, bit);
-				   set_audio_cpu_rom_source(space, bit); /* this is a guess */
+		case 0x00: neogeo_set_screen_dark(machine, bit); break;
+		case 0x01: set_main_cpu_vector_table_source(bit);
+				   set_audio_cpu_rom_source(bit); /* this is a guess */
 				   break;
 		case 0x05: neogeo_set_fixed_layer_source(bit); break;
 		case 0x06: set_save_ram_unlock(bit); break;
-		case 0x07: neogeo_set_palette_bank(space->machine, bit); break;
+		case 0x07: neogeo_set_palette_bank(machine, bit); break;
 
 		case 0x02: /* unknown - HC32 middle pin 1 */
 		case 0x03: /* unknown - uPD4990 pin ? */
 		case 0x04: /* unknown - HC32 middle pin 10 */
-			logerror("PC: %x  Unmapped system control write.  Offset: %x  Data: %x\n", cpu_get_pc(space->cpu), offset & 0x07, bit);
+			logerror("PC: %x  Unmapped system control write.  Offset: %x  Data: %x\n", safe_activecpu_get_pc(), offset & 0x07, bit);
 			break;
 		}
 
-		if (LOG_VIDEO_SYSTEM && ((offset & 0x07) != 0x06)) logerror("PC: %x  System control write.  Offset: %x  Data: %x\n", cpu_get_pc(space->cpu), offset & 0x07, bit);
+		if (LOG_VIDEO_SYSTEM && ((offset & 0x07) != 0x06)) logerror("PC: %x  System control write.  Offset: %x  Data: %x\n", safe_activecpu_get_pc(), offset & 0x07, bit);
 	}
 }
 
@@ -960,7 +877,7 @@ static WRITE16_HANDLER( watchdog_w )
 	/* only an LSB write resets the watchdog */
 	if (ACCESSING_BITS_0_7)
 	{
-		watchdog_reset16_w(space, offset, data, mem_mask);
+		watchdog_reset16_w(machine, offset, data, mem_mask);
 	}
 }
 
@@ -990,7 +907,7 @@ static void set_outputs(void)
 }
 
 
-static void set_output_latch(running_machine *machine, UINT8 data)
+static void set_output_latch(UINT8 data)
 {
 	/* looks like the LEDs are set on the
        falling edge */
@@ -1006,7 +923,7 @@ static void set_output_latch(running_machine *machine, UINT8 data)
     	led2_value = ~output_data;
 
   	if (falling_bits & 0xc7)
-		logerror("%s  Unmaped LED write.  Data: %x\n", cpuexec_describe_context(machine), falling_bits);
+		logerror("PC: %x  Unmaped LED write.  Data: %x\n", activecpu_get_pc(), falling_bits);
 
 	output_latch = data;
 
@@ -1029,52 +946,55 @@ static void set_output_data(UINT8 data)
 
 static STATE_POSTLOAD( neogeo_postload )
 {
-	_set_main_cpu_bank_address(machine);
-	_set_main_cpu_vector_table_source(machine);
-	set_audio_cpu_banking(machine);
-	_set_audio_cpu_rom_source(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM));
+	_set_main_cpu_bank_address();
+	_set_main_cpu_vector_table_source();
+	set_audio_cpu_banking();
+	_set_audio_cpu_rom_source();
 	set_outputs();
 }
 
 static MACHINE_START( neogeo )
 {
 	/* set the BIOS bank */
-	memory_set_bankptr(machine, NEOGEO_BANK_BIOS, memory_region(machine, "mainbios"));
+	memory_set_bankptr(NEOGEO_BANK_BIOS, memory_region(NEOGEO_REGION_MAIN_CPU_BIOS));
 
 	/* set the initial main CPU bank */
-	main_cpu_banking_init(machine);
+	main_cpu_banking_init();
 
 	/* set the initial audio CPU ROM banks */
-	audio_cpu_banking_init(machine);
+	audio_cpu_banking_init();
 
-	create_interrupt_timers(machine);
+	create_interrupt_timers();
+
+	/* initialize the celander IC to 'right now' */
+	calendar_init(machine);
 
 	/* initialize the memcard data structure */
-	memcard_data = auto_alloc_array_clear(machine, UINT8, MEMCARD_SIZE);
+	memcard_init();
 
 	/* start with an IRQ3 - but NOT on a reset */
 	irq3_pending = 1;
 
 	/* register state save */
-	state_save_register_global(machine, display_position_interrupt_control);
-	state_save_register_global(machine, display_counter);
-	state_save_register_global(machine, vblank_interrupt_pending);
-	state_save_register_global(machine, display_position_interrupt_pending);
-	state_save_register_global(machine, irq3_pending);
-	state_save_register_global(machine, audio_result);
-	state_save_register_global(machine, controller_select);
-	state_save_register_global(machine, main_cpu_bank_address);
-	state_save_register_global(machine, main_cpu_vector_table_source);
-	state_save_register_global_array(machine, audio_cpu_banks);
-	state_save_register_global(machine, audio_cpu_rom_source);
-	state_save_register_global(machine, audio_cpu_rom_source_last);
-	state_save_register_global(machine, save_ram_unlocked);
-	state_save_register_global_pointer(machine, memcard_data, 0x800);
-	state_save_register_global(machine, output_data);
-	state_save_register_global(machine, output_latch);
-	state_save_register_global(machine, el_value);
-	state_save_register_global(machine, led1_value);
-	state_save_register_global(machine, led2_value);
+	state_save_register_global(display_position_interrupt_control);
+	state_save_register_global(display_counter);
+	state_save_register_global(vblank_interrupt_pending);
+	state_save_register_global(display_position_interrupt_pending);
+	state_save_register_global(irq3_pending);
+	state_save_register_global(audio_result);
+	state_save_register_global(controller_select);
+	state_save_register_global(main_cpu_bank_address);
+	state_save_register_global(main_cpu_vector_table_source);
+	state_save_register_global_array(audio_cpu_banks);
+	state_save_register_global(audio_cpu_rom_source);
+	state_save_register_global(audio_cpu_rom_source_last);
+	state_save_register_global(save_ram_unlocked);
+	state_save_register_global_pointer(memcard_data, 0x800);
+	state_save_register_global(output_data);
+	state_save_register_global(output_latch);
+	state_save_register_global(el_value);
+	state_save_register_global(led1_value);
+	state_save_register_global(led2_value);
 
 	state_save_register_postload(machine, neogeo_postload, NULL);
 }
@@ -1090,12 +1010,10 @@ static MACHINE_START( neogeo )
 static MACHINE_RESET( neogeo )
 {
 	offs_t offs;
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
 
 	/* reset system control registers */
 	for (offs = 0; offs < 8; offs++)
-		system_control_w(space, offs, 0, 0x00ff);
-	device_reset(cputag_get_cpu(machine, "maincpu"));
+		system_control_w(machine, offs, 0, 0x00ff);
 
 	neogeo_reset_rng();
 
@@ -1167,7 +1085,10 @@ ADDRESS_MAP_END
 static ADDRESS_MAP_START( auido_io_map, ADDRESS_SPACE_IO, 8 )
   /*AM_RANGE(0x00, 0x00) AM_MIRROR(0xff00) AM_READWRITE(audio_command_r, audio_cpu_clear_nmi_w);*/  /* may not and NMI clear */
 	AM_RANGE(0x00, 0x00) AM_MIRROR(0xff00) AM_READ(audio_command_r)
-	AM_RANGE(0x04, 0x07) AM_MIRROR(0xff00) AM_DEVREADWRITE("ym", ym2610_r, ym2610_w)
+	AM_RANGE(0x04, 0x04) AM_MIRROR(0xff00) AM_READWRITE(YM2610_status_port_0_A_r, YM2610_control_port_0_A_w)
+	AM_RANGE(0x05, 0x05) AM_MIRROR(0xff00) AM_READWRITE(YM2610_read_port_0_r, YM2610_data_port_0_A_w)
+	AM_RANGE(0x06, 0x06) AM_MIRROR(0xff00) AM_READWRITE(YM2610_status_port_0_B_r, YM2610_control_port_0_B_w)
+	AM_RANGE(0x07, 0x07) AM_MIRROR(0xff00) AM_WRITE(YM2610_data_port_0_B_w)
 	AM_RANGE(0x08, 0x08) AM_MIRROR(0xff00) /* write - NMI enable / acknowledge? (the data written doesn't matter) */
 	AM_RANGE(0x08, 0x08) AM_MIRROR(0xfff0) AM_MASK(0xfff0) AM_READ(audio_cpu_bank_select_f000_f7ff_r)
 	AM_RANGE(0x09, 0x09) AM_MIRROR(0xfff0) AM_MASK(0xfff0) AM_READ(audio_cpu_bank_select_e000_efff_r)
@@ -1185,9 +1106,11 @@ ADDRESS_MAP_END
  *
  *************************************/
 
-static const ym2610_interface ym2610_config =
+static struct YM2610interface ym2610_interface =
 {
-	audio_cpu_irq
+	audio_cpu_irq,
+	-1,	 /* this will be set by DRIVER_INIT */
+	NEOGEO_REGION_AUDIO_DATA_1
 };
 
 
@@ -1199,34 +1122,32 @@ static const ym2610_interface ym2610_config =
  *
  *************************************/
 
-#define STANDARD_DIPS																		\
-	PORT_DIPNAME( 0x0001, 0x0001, "Test Switch" ) PORT_DIPLOCATION("SW:1")					\
-	PORT_DIPSETTING(	  0x0001, DEF_STR( Off ) )											\
-	PORT_DIPSETTING(	  0x0000, DEF_STR( On ) )											\
-	PORT_DIPNAME( 0x0002, 0x0002, "Coin Chutes?" ) PORT_DIPLOCATION("SW:2")					\
-	PORT_DIPSETTING(	  0x0000, "1?" )													\
-	PORT_DIPSETTING(	  0x0002, "2?" )													\
-	PORT_DIPNAME( 0x0004, 0x0004, "Autofire (in some games)" ) PORT_DIPLOCATION("SW:3")		\
-	PORT_DIPSETTING(	  0x0004, DEF_STR( Off ) )											\
-	PORT_DIPSETTING(	  0x0000, DEF_STR( On ) )											\
-	PORT_DIPNAME( 0x0018, 0x0018, "COMM Setting (Cabinet No.)" ) PORT_DIPLOCATION("SW:4,5")	\
-	PORT_DIPSETTING(	  0x0018, "1" )														\
-	PORT_DIPSETTING(	  0x0008, "2" )														\
-	PORT_DIPSETTING(	  0x0010, "3" )														\
-	PORT_DIPSETTING(	  0x0000, "4" )														\
-	PORT_DIPNAME( 0x0020, 0x0020, "COMM Setting (Link Enable)" ) PORT_DIPLOCATION("SW:6")	\
-	PORT_DIPSETTING(	  0x0020, DEF_STR( Off ) )											\
-	PORT_DIPSETTING(	  0x0000, DEF_STR( On ) )											\
-	PORT_DIPNAME( 0x0040, 0x0040, DEF_STR( Free_Play ) ) PORT_DIPLOCATION("SW:7")			\
-	PORT_DIPSETTING(	  0x0040, DEF_STR( Off ) )											\
-	PORT_DIPSETTING(	  0x0000, DEF_STR( On ) )											\
-	PORT_DIPNAME( 0x0080, 0x0080, "Freeze" ) PORT_DIPLOCATION("SW:8")						\
-	PORT_DIPSETTING(	  0x0080, DEF_STR( Off ) )											\
+#define STANDARD_DIPS 																	\
+	PORT_DIPNAME( 0x0001, 0x0001, "Test Switch" ) PORT_DIPLOCATION("SW:1")				\
+	PORT_DIPSETTING(	  0x0001, DEF_STR( Off ) )										\
+	PORT_DIPSETTING(	  0x0000, DEF_STR( On ) )										\
+	PORT_DIPNAME( 0x0002, 0x0002, "Coin Chutes?" ) PORT_DIPLOCATION("SW:2")				\
+	PORT_DIPSETTING(	  0x0000, "1?" )												\
+	PORT_DIPSETTING(	  0x0002, "2?" )												\
+	PORT_DIPNAME( 0x0004, 0x0004, "Autofire (in some games)" ) PORT_DIPLOCATION("SW:3")	\
+	PORT_DIPSETTING(	  0x0004, DEF_STR( Off ) )										\
+	PORT_DIPSETTING(	  0x0000, DEF_STR( On ) )										\
+	PORT_DIPNAME( 0x0038, 0x0038, "COMM Setting" ) PORT_DIPLOCATION("SW:4,5,6")			\
+	PORT_DIPSETTING(	  0x0038, DEF_STR( Off ) )										\
+	PORT_DIPSETTING(	  0x0030, "1" )													\
+	PORT_DIPSETTING(	  0x0020, "2" )													\
+	PORT_DIPSETTING(	  0x0010, "3" )													\
+	PORT_DIPSETTING(	  0x0000, "4" )													\
+	PORT_DIPNAME( 0x0040, 0x0040, DEF_STR( Free_Play ) ) PORT_DIPLOCATION("SW:7")		\
+	PORT_DIPSETTING(	  0x0040, DEF_STR( Off ) )										\
+	PORT_DIPSETTING(	  0x0000, DEF_STR( On ) )										\
+	PORT_DIPNAME( 0x0080, 0x0080, "Freeze" ) PORT_DIPLOCATION("SW:8")					\
+	PORT_DIPSETTING(	  0x0080, DEF_STR( Off ) )										\
 	PORT_DIPSETTING(	  0x0000, DEF_STR( On ) )
 
 
 #define STANDARD_IN0														\
-	PORT_START("IN0")														\
+	PORT_START_TAG("IN0")													\
 	STANDARD_DIPS															\
 	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(1)		\
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(1)		\
@@ -1239,7 +1160,7 @@ static const ym2610_interface ym2610_config =
 
 
 #define STANDARD_IN1														\
-	PORT_START("IN1")														\
+	PORT_START_TAG("IN1")													\
 	PORT_BIT( 0x00ff, IP_ACTIVE_LOW, IPT_UNUSED )							\
 	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(2)		\
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_PLAYER(2)		\
@@ -1252,30 +1173,30 @@ static const ym2610_interface ym2610_config =
 
 
 #define STANDARD_IN2																				\
-	PORT_START("IN2")																				\
+	PORT_START_TAG("IN2")																			\
 	PORT_BIT( 0x00ff, IP_ACTIVE_LOW, IPT_UNUSED )													\
 	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_START1 )   												\
 	PORT_BIT( 0x0200, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Next Game") PORT_CODE(KEYCODE_7)		\
 	PORT_BIT( 0x0400, IP_ACTIVE_LOW, IPT_START2 )   												\
 	PORT_BIT( 0x0800, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Previous Game") PORT_CODE(KEYCODE_8)	\
-	PORT_BIT( 0x7000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(get_memcard_status, NULL)			\
+	PORT_BIT( 0x7000, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(get_memcard_status, 0)				\
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
 
 #define STANDARD_IN3																				\
-	PORT_START("IN3")																				\
+	PORT_START_TAG("IN3")																			\
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_COIN1 )													\
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_COIN2 )													\
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_SERVICE1 )													\
 	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_UNKNOWN ) /* having this ACTIVE_HIGH causes you to start with 2 credits using USA bios roms */	\
 	PORT_BIT( 0x0010, IP_ACTIVE_LOW, IPT_UNKNOWN ) /* having this ACTIVE_HIGH causes you to start with 2 credits using USA bios roms */	\
 	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_SPECIAL ) /* what is this? */ 								\
-	PORT_BIT( 0x00c0, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(get_calendar_status, NULL)			\
-	PORT_BIT( 0xff00, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(get_audio_result, NULL)
+	PORT_BIT( 0x00c0, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(get_calendar_status, 0)				\
+	PORT_BIT( 0xff00, IP_ACTIVE_HIGH, IPT_SPECIAL ) PORT_CUSTOM(get_audio_result, 0)
 
 
 #define STANDARD_IN4																			\
-	PORT_START("IN4")																			\
+	PORT_START_TAG("IN4")																		\
 	PORT_BIT( 0x0001, IP_ACTIVE_HIGH, IPT_UNKNOWN )												\
 	PORT_BIT( 0x0002, IP_ACTIVE_HIGH, IPT_UNKNOWN )												\
 	PORT_BIT( 0x0004, IP_ACTIVE_HIGH, IPT_UNKNOWN )												\
@@ -1310,14 +1231,14 @@ INPUT_PORTS_END
 static MACHINE_DRIVER_START( neogeo )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68000, NEOGEO_MAIN_CPU_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(main_map)
+	MDRV_CPU_ADD_TAG("main", M68000, NEOGEO_MAIN_CPU_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
 
-	MDRV_CPU_ADD("audiocpu", Z80, NEOGEO_AUDIO_CPU_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(audio_map)
-	MDRV_CPU_IO_MAP(auido_io_map)
+	MDRV_CPU_ADD(Z80, NEOGEO_AUDIO_CPU_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(audio_map,0)
+	MDRV_CPU_IO_MAP(auido_io_map,0)
 
-	MDRV_WATCHDOG_TIME_INIT(USEC(128762))
+	MDRV_WATCHDOG_TIME_INIT(UINT64_ATTOTIME_IN_USEC(128762))
 
 	MDRV_MACHINE_START(neogeo)
 	MDRV_MACHINE_RESET(neogeo)
@@ -1330,22 +1251,19 @@ static MACHINE_DRIVER_START( neogeo )
 	MDRV_VIDEO_UPDATE(neogeo)
 	MDRV_DEFAULT_LAYOUT(layout_neogeo)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_RAW_PARAMS(NEOGEO_PIXEL_CLOCK, NEOGEO_HTOTAL, NEOGEO_HBEND, NEOGEO_HBSTART, NEOGEO_VTOTAL, NEOGEO_VBEND, NEOGEO_VBSTART)
 
 	/* audio hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("ym", YM2610, NEOGEO_YM2610_CLOCK)
-	MDRV_SOUND_CONFIG(ym2610_config)
-	MDRV_SOUND_ROUTE(0, "lspeaker",  0.60)
-	MDRV_SOUND_ROUTE(0, "rspeaker", 0.60)
-	MDRV_SOUND_ROUTE(1, "lspeaker",  1.0)
-	MDRV_SOUND_ROUTE(2, "rspeaker", 1.0)
-
-	/* NEC uPD4990A RTC */
-	MDRV_UPD4990A_ADD("upd4990a")
+	MDRV_SOUND_ADD(YM2610, NEOGEO_YM2610_CLOCK)
+	MDRV_SOUND_CONFIG(ym2610_interface)
+	MDRV_SOUND_ROUTE(0, "left",  0.60)
+	MDRV_SOUND_ROUTE(0, "right", 0.60)
+	MDRV_SOUND_ROUTE(1, "left",  1.0)
+	MDRV_SOUND_ROUTE(2, "right", 1.0)
 MACHINE_DRIVER_END
 
 /*************************************
@@ -1356,6 +1274,8 @@ MACHINE_DRIVER_END
 
 static DRIVER_INIT( neogeo )
 {
+	/* set the Delta-T sample region */
+	ym2610_interface.pcmromb = memory_region(NEOGEO_REGION_AUDIO_DATA_2) ? NEOGEO_REGION_AUDIO_DATA_2 : NEOGEO_REGION_AUDIO_DATA_1;
 }
 
 

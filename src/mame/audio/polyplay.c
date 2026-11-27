@@ -8,11 +8,9 @@
   driver written by Martin Buchholz (buchholz@mail.uni-greifswald.de)
 
 ***************************************************************************/
-
-#include <math.h>
 #include "driver.h"
+#include <math.h>
 #include "sound/samples.h"
-#include "includes/polyplay.h"
 
 #define LFO_VOLUME 25
 #define SAMPLE_LENGTH 32
@@ -22,7 +20,7 @@ static int freq1, freq2, channel_playing1, channel_playing2;
 
 static INT16 backgroundwave[SAMPLE_LENGTH];
 
-SAMPLES_START( polyplay_sh_start )
+void polyplay_sh_start(void)
 {
 	int i;
 
@@ -47,30 +45,28 @@ void polyplay_set_channel2(int active)
 	channel_playing2 = active;
 }
 
-void polyplay_play_channel1(running_machine *machine, int data)
+void polyplay_play_channel1(int data)
 {
-	const device_config *samples = devtag_get_device(machine, "samples");
 	if (data) {
 		freq1 = 2457600 / 16 / data / 8;
-		sample_set_volume(samples, 0, channel_playing1 * 1.0);
-		sample_start_raw(samples, 0, backgroundwave, ARRAY_LENGTH(backgroundwave), sizeof(backgroundwave)*freq1,1);
+		sample_set_volume(0, channel_playing1 * 1.0);
+		sample_start_raw(0, backgroundwave, ARRAY_LENGTH(backgroundwave), sizeof(backgroundwave)*freq1,1);
 	}
 	else {
-		sample_stop(samples, 0);
-		sample_stop(samples, 1);
+		sample_stop(0);
+		sample_stop(1);
 	}
 }
 
-void polyplay_play_channel2(running_machine *machine, int data)
+void polyplay_play_channel2(int data)
 {
-	const device_config *samples = devtag_get_device(machine, "samples");
 	if (data) {
 		freq2 = 2457600 / 16 / data / 8;
-		sample_set_volume(samples, 1, channel_playing2 * 1.0);
-		sample_start_raw(samples, 1, backgroundwave, ARRAY_LENGTH(backgroundwave), sizeof(backgroundwave)*freq2,1);
+		sample_set_volume(1, channel_playing2 * 1.0);
+		sample_start_raw(1, backgroundwave, ARRAY_LENGTH(backgroundwave), sizeof(backgroundwave)*freq2,1);
 	}
 	else {
-		sample_stop(samples, 0);
-		sample_stop(samples, 1);
+		sample_stop(0);
+		sample_stop(1);
 	}
 }

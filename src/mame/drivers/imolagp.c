@@ -113,7 +113,7 @@ static WRITE8_HANDLER( transmit_data_w )
 }
 static READ8_HANDLER( trigger_slave_nmi_r )
 {
-	cputag_set_input_line(space->machine, "slave", INPUT_LINE_NMI, PULSE_LINE);
+	cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 	return 0;
 }
 
@@ -130,7 +130,7 @@ static UINT8 *imola_videoram[3];
 static int imola_draw_mode;
 
 static void
-InitializeColors( running_machine *machine )
+InitializeColors( void )
 { /* optional runtime remapping of colors */
 	static const UINT8 color[0x10][3] =
 	{ /* wrong! need color-accurate screenshots to fix */
@@ -154,8 +154,8 @@ InitializeColors( running_machine *machine )
 	int i;
 	for( i=0; i<0x10; i++ )
 	{
-		palette_set_color_rgb( machine,i*2+0,0,0,0 );
-		palette_set_color_rgb( machine,i*2+1,color[i][0],color[i][1],color[i][2] );
+		palette_set_color_rgb( Machine,i*2+0,0,0,0 );
+		palette_set_color_rgb( Machine,i*2+1,color[i][0],color[i][1],color[i][2] );
 	}
 }
 
@@ -164,10 +164,10 @@ static VIDEO_START( imolagp )
 	int i;
 	for( i=0; i<3; i++ )
 	{
-		imola_videoram[i] = auto_alloc_array(machine, UINT8, 0x4000);
+		imola_videoram[i] = auto_malloc(0x4000);
 		memset( imola_videoram[i], 0x00, 0x4000 );
 	}
-	InitializeColors(machine);
+	InitializeColors();
 }
 
 
@@ -323,18 +323,18 @@ ADDRESS_MAP_END
 static ADDRESS_MAP_START( imolagp_master, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x1fff) AM_READ(SMH_ROM)
 	AM_RANGE(0x2000, 0x23ff) AM_READ(SMH_RAM) AM_WRITE(SMH_RAM)
-	AM_RANGE(0x2800, 0x2800) AM_READ_PORT("2800")	/* gas */
-	AM_RANGE(0x2802, 0x2802) AM_READ(steerlatch_r) AM_WRITENOP
+	AM_RANGE(0x2800, 0x2800) AM_READ(input_port_2_r)  /* gas */
+	AM_RANGE(0x2802, 0x2802) AM_READ(steerlatch_r) AM_WRITE(SMH_NOP)
 	/*  AM_RANGE(0x2803, 0x2803) ? */
 	AM_RANGE(0x3000, 0x3000) AM_WRITE(vreg_control_w)
-	AM_RANGE(0x37f0, 0x37f0) AM_DEVWRITE("ay", ay8910_address_w)
+	AM_RANGE(0x37f0, 0x37f0) AM_WRITE(AY8910_control_port_0_w)
 	/*  AM_RANGE(0x37f7, 0x37f7) ? */
 	AM_RANGE(0x3800, 0x3800) AM_WRITE(vreg_data_w)
-	AM_RANGE(0x3810, 0x3810) AM_DEVWRITE("ay", ay8910_data_w)
-	AM_RANGE(0x4000, 0x4000) AM_READ_PORT("DSWA")	/* DSWA */
+	AM_RANGE(0x3810, 0x3810) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x4000, 0x4000) AM_READ( input_port_0_r ) /* DSWA */
 	AM_RANGE(0x5000, 0x50ff) AM_WRITE(imola_ledram_w)
 	AM_RANGE(0x47ff, 0x4800) AM_WRITE(transmit_data_w)
-	AM_RANGE(0x6000, 0x6000) AM_READ_PORT("DSWB")	/* DSWB */
+	AM_RANGE(0x6000, 0x6000) AM_READ( input_port_1_r ) /* DSWB */
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( readport_slave, ADDRESS_SPACE_IO, 8 )
@@ -359,19 +359,19 @@ ADDRESS_MAP_END
 
 static INTERRUPT_GEN( master_interrupt )
 {
-	int which = cpu_getiloops(device);
+	int which = cpu_getiloops();
 	if( which==0 )
 	{
 #ifdef HLE_COM
 		memcpy( &slave_workram[0x80], mComData, mComCount );
 		mComCount = 0;
 #endif
-		cpu_set_input_line(device, 0, HOLD_LINE);
+		cpunum_set_input_line(machine, 0, 0, HOLD_LINE);
 	}
 	else
 	{
 		static int oldsteer;
-		int newsteer = input_port_read(device->machine, "2802") & 0xf;
+		int newsteer = input_port_read_indexed(machine, 3)&0xf;
 		if( newsteer!=oldsteer )
 		{
 			if( imola_steerlatch==0 )
@@ -387,7 +387,7 @@ static INTERRUPT_GEN( master_interrupt )
 			{
 				oldsteer = (oldsteer+1)&0xf;
 			}
-			cpu_set_input_line(device, INPUT_LINE_NMI, PULSE_LINE);
+			cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 		}
 	}
 } /* master_interrupt */
@@ -395,31 +395,32 @@ static INTERRUPT_GEN( master_interrupt )
 
 static const ppi8255_interface ppi8255_intf =
 {
-	DEVCB_NULL,		/* Port A read */
-	DEVCB_NULL,		/* Port B read */
-	DEVCB_NULL,		/* Port C read */
-	DEVCB_NULL,		/* Port A write */
-	DEVCB_NULL,		/* Port B write */
-	DEVCB_NULL		/* Port C write */
+	NULL,		/* Port A read */
+	NULL,		/* Port B read */
+	NULL,		/* Port C read */
+	NULL,		/* Port A write */
+	NULL,		/* Port B write */
+	NULL		/* Port C write */
 };
 
 
 static MACHINE_DRIVER_START( imolagp )
-	MDRV_CPU_ADD("maincpu", Z80,8000000) /* ? */
-	MDRV_CPU_PROGRAM_MAP(imolagp_master)
-	MDRV_CPU_IO_MAP(readport_master)
+	MDRV_CPU_ADD(Z80,8000000) /* ? */
+	MDRV_CPU_PROGRAM_MAP(imolagp_master,0)
+	MDRV_CPU_IO_MAP(readport_master,0)
 	MDRV_CPU_VBLANK_INT_HACK(master_interrupt,4)
 
-	MDRV_CPU_ADD("slave", Z80,8000000) /* ? */
-	MDRV_CPU_PROGRAM_MAP(imolagp_slave)
-	MDRV_CPU_IO_MAP(readport_slave)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)
+	MDRV_CPU_ADD(Z80,8000000) /* ? */
+	MDRV_CPU_PROGRAM_MAP(imolagp_slave,0)
+	MDRV_CPU_IO_MAP(readport_slave,0)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)
 
-	MDRV_QUANTUM_TIME(HZ(6000))
+	MDRV_INTERLEAVE(100)
 
-	MDRV_PPI8255_ADD( "ppi8255", ppi8255_intf )
+	MDRV_DEVICE_ADD( "ppi8255", PPI8255 )
+	MDRV_DEVICE_CONFIG( ppi8255_intf )
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(2500) /* not accurate */)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -430,12 +431,12 @@ static MACHINE_DRIVER_START( imolagp )
 	MDRV_VIDEO_START(imolagp)
 	MDRV_VIDEO_UPDATE(imolagp)
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("ay", AY8910, 2000000)
+	MDRV_SOUND_ADD(AY8910, 2000000)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
 static INPUT_PORTS_START( imolagp )
-	PORT_START("DSWA") /* 0x4000 */
+	PORT_START_TAG("DSWA") /* 0x4000 */
 	PORT_DIPNAME( 0x07, 0x00, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(    0x07, DEF_STR( 8C_1C ) )
 	PORT_DIPSETTING(    0x06, DEF_STR( 7C_1C ) )
@@ -460,7 +461,7 @@ static INPUT_PORTS_START( imolagp )
 	PORT_DIPSETTING(    0xc0, "Grid Test" )
 	PORT_DIPSETTING(    0xe0, DEF_STR( Unused ) )
 
-	PORT_START("DSWB") /* 0x6000 */
+	PORT_START_TAG("DSWB") /* 0x6000 */
 	PORT_DIPNAME( 0x07, 0x00, DEF_STR( Coin_B ) )
 	PORT_DIPSETTING(    0x07, DEF_STR( 8C_1C ) )
 	PORT_DIPSETTING(    0x06, DEF_STR( 7C_1C ) )
@@ -485,34 +486,34 @@ static INPUT_PORTS_START( imolagp )
 	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x80, DEF_STR( On ) )
 
-	PORT_START("2800") /* 2800 */ /* speed: 08 00 0F 1C 0F 00 1E 3D */
-//  PORT_DIPNAME( 0x03, 0x03, "Pedal" )
-//  PORT_DIPSETTING( 0x01, "STOPPED" )
-//  PORT_DIPSETTING( 0x00, "SLOW" )
-//  PORT_DIPSETTING( 0x02, "MEDIUM" )
-//  PORT_DIPSETTING( 0x03, "FAST" )
+	PORT_START /* 2800 */ /* speed: 08 00 0F 1C 0F 00 1E 3D */
+	PORT_DIPNAME( 0x03, 0x03, "Pedal" )
+	PORT_DIPSETTING( 0x01, "STOPPED" )
+	PORT_DIPSETTING( 0x00, "SLOW" )
+	PORT_DIPSETTING( 0x02, "MEDIUM" )
+	PORT_DIPSETTING( 0x03, "FAST" )
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON2 )
-//  PORT_DIPNAME( 0x04, 0x04, "Stick Shift" )
-//  PORT_DIPSETTING( 0x0, DEF_STR(Low) )
-//  PORT_DIPSETTING( 0x4, DEF_STR(High) )
+	PORT_DIPNAME( 0x04, 0x04, "Stick Shift" )
+	PORT_DIPSETTING( 0x0, DEF_STR(Low) )
+	PORT_DIPSETTING( 0x4, DEF_STR(High) )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON3 )
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0xe0, IP_ACTIVE_LOW, IPT_UNUSED )
 
-	PORT_START("2802") /* 2802 */
+	PORT_START /* 2802 */
 	PORT_BIT( 0x0f, 0x00, IPT_DIAL ) PORT_SENSITIVITY(100) PORT_KEYDELTA(1) PORT_PLAYER(1)
 INPUT_PORTS_END
 
 ROM_START( imolagp )
-	ROM_REGION( 0x10000, "maincpu", 0 ) /* Z80 code */
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) /* Z80 code */
 	ROM_LOAD( "yd.bin", 0x0000, 0x800, CRC(5eb61bb7) SHA1(b897ecc7fa9aa1ae4e095d22d16a901b9d439a8e) )
 	ROM_LOAD( "yc.bin", 0x0800, 0x800, CRC(f7468a3b) SHA1(af1664e30b732b3d5321e76659961af3ebeb1237) )
 	ROM_LOAD( "yb.bin", 0x1000, 0x800, CRC(9f21506e) SHA1(6b46ff4815b8a02b190ec13e067f9a6687980774) )
 	ROM_LOAD( "ya.bin", 0x1800, 0x800, CRC(23fbcf14) SHA1(e8b5a9b01f715356c14aa41dbc9ca26732d3a4e4) )
 
-	ROM_REGION( 0x10000, "slave", 0 ) /* Z80 code */
+	ROM_REGION( 0x10000, REGION_CPU2, 0 ) /* Z80 code */
 	ROM_LOAD( "xx.bin", 0x0000, 0x400, CRC(059d6294) SHA1(38f075753e7a9fcabb857e5587e8a5966052cbcd) )
 	ROM_LOAD( "xm.bin", 0x0800, 0x400, CRC(64ebb7de) SHA1(fc5477bbedf44e93a578a71d2ff376f6f0b51a71) ) // ? gfx: B
 	ROM_LOAD( "xc.bin", 0x1000, 0x400, CRC(397fd1f3) SHA1(e6b927933847ddcdbbcbeb5e5f37fea063356b24) )

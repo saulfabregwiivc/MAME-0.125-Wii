@@ -24,9 +24,8 @@
 **********************************************************************************/
 
 #include "driver.h"
-#include "cpu/m68000/m68000.h"
+#include "deprecat.h"
 #include "includes/amiga.h"
-#include "machine/6526cia.h"
 
 
 
@@ -59,7 +58,7 @@ static UINT8 nvram_data_latch;
  *
  *************************************/
 
-static void upscope_reset(running_machine *machine)
+static void upscope_reset(void)
 {
 	prev_cia1_porta = 0xff;
 }
@@ -81,19 +80,19 @@ static void upscope_reset(running_machine *machine)
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( upscope_cia_0_porta_w )
+static void upscope_cia_0_porta_w(UINT8 data)
 {
 	/* switch banks as appropriate */
-	memory_set_bank(device->machine, 1, data & 1);
+	memory_set_bank(1, data & 1);
 
 	/* swap the write handlers between ROM and bank 1 based on the bit */
 	if ((data & 1) == 0)
 		/* overlay disabled, map RAM on 0x000000 */
-		memory_install_write16_handler(cputag_get_address_space(device->machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x000000, 0x07ffff, 0, 0, (write16_space_func)SMH_BANK(1));
+		memory_install_write16_handler(Machine, 0, ADDRESS_SPACE_PROGRAM, 0x000000, 0x07ffff, 0, 0, SMH_BANK1);
 
 	else
 		/* overlay enabled, map Amiga system ROM on 0x000000 */
-		memory_install_write16_handler(cputag_get_address_space(device->machine, "maincpu", ADDRESS_SPACE_PROGRAM), 0x000000, 0x07ffff, 0, 0, (write16_space_func)SMH_UNMAP);
+		memory_install_write16_handler(Machine, 0, ADDRESS_SPACE_PROGRAM, 0x000000, 0x07ffff, 0, 0, SMH_UNMAP);
 }
 
 
@@ -113,12 +112,12 @@ static WRITE8_DEVICE_HANDLER( upscope_cia_0_porta_w )
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( upscope_cia_0_portb_w )
+static void upscope_cia_0_portb_w(UINT8 data)
 {
 	parallel_data = data;
 }
 
-static READ8_DEVICE_HANDLER( upscope_cia_0_portb_r )
+static UINT8 upscope_cia_0_portb_r(void)
 {
 	return nvram_data_latch;
 }
@@ -140,12 +139,12 @@ static READ8_DEVICE_HANDLER( upscope_cia_0_portb_r )
  *
  *************************************/
 
-static READ8_DEVICE_HANDLER( upscope_cia_1_porta_r )
+static UINT8 upscope_cia_1_porta_r(void)
 {
 	return 0xf8 | (prev_cia1_porta & 0x07);
 }
 
-static WRITE8_DEVICE_HANDLER( upscope_cia_1_porta_w )
+static void upscope_cia_1_porta_w(UINT8 data)
 {
 	/* on a low transition of POUT, we latch stuff for the NVRAM */
 	if ((prev_cia1_porta & 2) && !(data & 2))
@@ -211,7 +210,7 @@ static WRITE8_DEVICE_HANDLER( upscope_cia_1_porta_w )
 		if (data & 4)
 		{
 			if (LOG_IO) logerror("Internal register (%d) read\n", nvram_address_latch);
-			nvram_data_latch = (nvram_address_latch == 0) ? input_port_read(device->machine, "IO0") : 0xff;
+			nvram_data_latch = (nvram_address_latch == 0) ? input_port_read(Machine, "IO0") : 0xff;
 		}
 
 		/* if SEL == 0, we read NVRAM */
@@ -240,9 +239,9 @@ static ADDRESS_MAP_START( main_map, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0xbfd000, 0xbfefff) AM_READWRITE(amiga_cia_r, amiga_cia_w)
 	AM_RANGE(0xc00000, 0xdfffff) AM_READWRITE(amiga_custom_r, amiga_custom_w) AM_BASE(&amiga_custom_regs)
 	AM_RANGE(0xe80000, 0xe8ffff) AM_READWRITE(amiga_autoconfig_r, amiga_autoconfig_w)
-	AM_RANGE(0xfc0000, 0xffffff) AM_ROM AM_REGION("user1", 0)			/* System ROM */
+	AM_RANGE(0xfc0000, 0xffffff) AM_ROM AM_REGION(REGION_USER1, 0)			/* System ROM */
 
-	AM_RANGE(0xf00000, 0xf7ffff) AM_ROM AM_REGION("user2", 0)
+	AM_RANGE(0xf00000, 0xf7ffff) AM_ROM AM_REGION(REGION_USER2, 0)
 ADDRESS_MAP_END
 
 
@@ -254,10 +253,10 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( upscope )
-	PORT_START("POT1DAT")
+	PORT_START_TAG("POT1DAT")
 	PORT_BIT( 0xff, 0x80, IPT_PADDLE) PORT_SENSITIVITY(25) PORT_MINMAX(0x02,0xfe) PORT_KEYDELTA(5) PORT_CENTERDELTA(0) PORT_REVERSE
 
-	PORT_START("IO0")
+	PORT_START_TAG("IO0")
 	PORT_SERVICE( 0x01, IP_ACTIVE_LOW )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN1 )
@@ -270,37 +269,28 @@ INPUT_PORTS_END
 
 /*************************************
  *
+ *  Sound definitions
+ *
+ *************************************/
+
+static const struct CustomSound_interface amiga_custom_interface =
+{
+	amiga_sh_start
+};
+
+
+
+/*************************************
+ *
  *  Machine driver
  *
  *************************************/
 
-static const cia6526_interface cia_0_intf =
-{
-	DEVCB_LINE(amiga_cia_0_irq),										/* irq_func */
-	DEVCB_NULL,	/* pc_func */
-	0,														/* tod_clock */
-	{
-		{ DEVCB_NULL, DEVCB_HANDLER(upscope_cia_0_porta_w) },					/* port A */
-		{ DEVCB_HANDLER(upscope_cia_0_portb_r), DEVCB_HANDLER(upscope_cia_0_portb_w) }	/* port B */
-	}
-};
-
-static const cia6526_interface cia_1_intf =
-{
-	DEVCB_LINE(amiga_cia_1_irq),										/* irq_func */
-	DEVCB_NULL,	/* pc_func */
-	0,														/* tod_clock */
-	{
-		{ DEVCB_HANDLER(upscope_cia_1_porta_r), DEVCB_HANDLER(upscope_cia_1_porta_w), },	/* port A */
-		{ DEVCB_NULL, DEVCB_NULL }										/* port B */
-	}
-};
-
 static MACHINE_DRIVER_START( upscope )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68000, AMIGA_68000_NTSC_CLOCK)
-	MDRV_CPU_PROGRAM_MAP(main_map)
+	MDRV_CPU_ADD(M68000, AMIGA_68000_NTSC_CLOCK)
+	MDRV_CPU_PROGRAM_MAP(main_map,0)
 
 	MDRV_MACHINE_RESET(amiga)
 	MDRV_NVRAM_HANDLER(generic_0fill)
@@ -308,7 +298,7 @@ static MACHINE_DRIVER_START( upscope )
     /* video hardware */
 	MDRV_VIDEO_ATTRIBUTES(VIDEO_UPDATE_BEFORE_VBLANK)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(59.997)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -322,17 +312,14 @@ static MACHINE_DRIVER_START( upscope )
 	MDRV_VIDEO_UPDATE(amiga)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("amiga", AMIGA, 3579545)
-	MDRV_SOUND_ROUTE(0, "rspeaker", 0.50)
-	MDRV_SOUND_ROUTE(1, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(2, "lspeaker", 0.50)
-	MDRV_SOUND_ROUTE(3, "rspeaker", 0.50)
-
-	/* cia */
-	MDRV_CIA8520_ADD("cia_0", AMIGA_68000_NTSC_CLOCK / 10, cia_0_intf)
-	MDRV_CIA8520_ADD("cia_1", AMIGA_68000_NTSC_CLOCK / 10, cia_1_intf)
+	MDRV_SOUND_ADD(CUSTOM, 3579545)
+	MDRV_SOUND_CONFIG(amiga_custom_interface)
+	MDRV_SOUND_ROUTE(0, "right", 0.50)
+	MDRV_SOUND_ROUTE(1, "left", 0.50)
+	MDRV_SOUND_ROUTE(2, "left", 0.50)
+	MDRV_SOUND_ROUTE(3, "right", 0.50)
 MACHINE_DRIVER_END
 
 
@@ -344,11 +331,11 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( upscope )
-	ROM_REGION(0x80000, "user1", 0)
+	ROM_REGION(0x80000, REGION_USER1, 0)
 	ROM_LOAD16_WORD_SWAP( "kick12.rom", 0x000000, 0x40000, CRC(a6ce1636) SHA1(11f9e62cf299f72184835b7b2a70a16333fc0d88) )
-	ROM_COPY( "user1", 0x000000, 0x040000, 0x040000 )
+	ROM_COPY( REGION_USER1, 0x000000, 0x040000, 0x040000 )
 
-	ROM_REGION(0x080000, "user2", 0)
+	ROM_REGION(0x080000, REGION_USER2, 0)
 	ROM_LOAD16_BYTE( "upscope.u5",   0x000000, 0x008000, CRC(c109912e) SHA1(dcac9522e3c4818b2a02212b9173540fcf4bd463) )
 	ROM_LOAD16_BYTE( "upscope.u13",  0x000001, 0x008000, CRC(9c8b071a) SHA1(69f9f8c17630ed568975e65dadc03213677a12dd) )
 	ROM_LOAD16_BYTE( "upscope.u6",   0x010000, 0x008000, CRC(962f371e) SHA1(5682c62f34df2cc70f6125cf14203087670571db) )
@@ -378,21 +365,25 @@ static DRIVER_INIT( upscope )
 	static const amiga_machine_interface upscope_intf =
 	{
 		ANGUS_CHIP_RAM_MASK,
+		NULL, upscope_cia_0_portb_r,
+		upscope_cia_0_porta_w, upscope_cia_0_portb_w,
+		upscope_cia_1_porta_r, NULL,
+		upscope_cia_1_porta_w, NULL,
 		NULL, NULL, NULL,
 		NULL, NULL, NULL,
 		NULL, upscope_reset,
 		NULL,
 		0
 	};
-	amiga_machine_config(machine, &upscope_intf);
+	amiga_machine_config(&upscope_intf);
 
 	/* allocate NVRAM */
 	generic_nvram_size = 0x100;
-	generic_nvram = auto_alloc_array(machine, UINT8, generic_nvram_size);
+	generic_nvram = auto_malloc(generic_nvram_size);
 
 	/* set up memory */
-	memory_configure_bank(machine, 1, 0, 1, amiga_chip_ram, 0);
-	memory_configure_bank(machine, 1, 1, 1, memory_region(machine, "user1"), 0);
+	memory_configure_bank(1, 0, 1, amiga_chip_ram, 0);
+	memory_configure_bank(1, 1, 1, memory_region(REGION_USER1), 0);
 }
 
 

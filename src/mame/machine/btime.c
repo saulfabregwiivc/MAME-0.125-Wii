@@ -1,5 +1,5 @@
+
 #include "driver.h"
-#include "includes/btime.h"
 
 
 #define BASE  0xb000
@@ -13,14 +13,14 @@ static int protection_ret = 0;
 
 READ8_HANDLER( mmonkey_protection_r )
 {
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	int ret = 0;
 
 	if      (offset == 0x0000)                      ret = protection_status;
 	else if (offset == 0x0e00)                      ret = protection_ret;
 	else if (offset >= 0x0d00 && offset <= 0x0d02)  ret = RAM[BASE+offset];  /* addition result */
-	else logerror("Unknown protection read.  PC=%04X  Offset=%04X\n", cpu_get_pc(space->cpu), offset);
+	else logerror("Unknown protection read.  PC=%04X  Offset=%04X\n", activecpu_get_pc(), offset);
 
 	return ret;
 }
@@ -29,7 +29,7 @@ READ8_HANDLER( mmonkey_protection_r )
 
 WRITE8_HANDLER( mmonkey_protection_w )
 {
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 
 	if (offset == 0)
@@ -78,7 +78,7 @@ WRITE8_HANDLER( mmonkey_protection_w )
 				break;
 
 			default:
-				logerror("Unemulated protection command=%02X.  PC=%04X\n", protection_command, cpu_get_pc(space->cpu));
+				logerror("Unemulated protection command=%02X.  PC=%04X\n", protection_command, activecpu_get_pc());
 				break;
 			}
 
@@ -89,5 +89,5 @@ WRITE8_HANDLER( mmonkey_protection_w )
 	else if (offset == 0x0e00)                      protection_value = data;
 	else if (offset >= 0x0f00)                      RAM[BASE+offset] = data;   /* decrypt table */
 	else if (offset >= 0x0d00 && offset <= 0x0d05)  RAM[BASE+offset] = data;   /* source table */
-	else logerror("Unknown protection write=%02X.  PC=%04X  Offset=%04X\n", data, cpu_get_pc(space->cpu), offset);
+	else logerror("Unknown protection write=%02X.  PC=%04X  Offset=%04X\n", data, activecpu_get_pc(), offset);
 }

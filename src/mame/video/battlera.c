@@ -13,37 +13,35 @@
 
 static int HuC6270_registers[20];
 static int VDC_register,vram_ptr;
-static UINT8 *HuC6270_vram,*vram_dirty;
+static UINT8 *HuC6270_vram,*tile_dirty,*sprite_dirty,*vram_dirty;
 static bitmap_t *tile_bitmap,*front_bitmap;
-static UINT32 tile_dirtyseq;
 
 static int current_scanline,inc_value;
 static int irq_enable,rcr_enable,sb_enable,bb_enable,bldwolf_vblank;
 
-static UINT8 blank_tile[32];
 
 
 /******************************************************************************/
 
 VIDEO_START( battlera )
 {
-	HuC6270_vram=auto_alloc_array(machine, UINT8, 0x20000);
-	vram_dirty=auto_alloc_array(machine, UINT8, 0x1000);
+	HuC6270_vram=auto_malloc(0x20000);
+	tile_dirty=auto_malloc(0x1000);
+	sprite_dirty=auto_malloc(0x400);
+	vram_dirty=auto_malloc(0x1000);
 
 	memset(HuC6270_vram,0,0x20000);
+	memset(tile_dirty,1,0x1000);
+	memset(sprite_dirty,1,0x400);
 	memset(vram_dirty,1,0x1000);
 
-	tile_bitmap=auto_bitmap_alloc(machine,512,512,video_screen_get_format(machine->primary_screen));
-	front_bitmap=auto_bitmap_alloc(machine,512,512,video_screen_get_format(machine->primary_screen));
+	tile_bitmap=auto_bitmap_alloc(512,512,video_screen_get_format(machine->primary_screen));
+	front_bitmap=auto_bitmap_alloc(512,512,video_screen_get_format(machine->primary_screen));
 
 	vram_ptr=0;
 	inc_value=1;
 	current_scanline=0;
 	irq_enable=rcr_enable=sb_enable=bb_enable=0;
-
-	gfx_element_set_source(machine->gfx[0], HuC6270_vram);
-	gfx_element_set_source(machine->gfx[1], HuC6270_vram);
-	gfx_element_set_source(machine->gfx[2], blank_tile);
 }
 
 /******************************************************************************/
@@ -56,7 +54,7 @@ WRITE8_HANDLER( battlera_palette_w )
 	if (offset%2) offset-=1;
 
 	pal_word=paletteram[offset] | (paletteram[offset+1]<<8);
-	palette_set_color_rgb(space->machine, offset/2, pal3bit(pal_word >> 3), pal3bit(pal_word >> 6), pal3bit(pal_word >> 0));
+	palette_set_color_rgb(machine, offset/2, pal3bit(pal_word >> 3), pal3bit(pal_word >> 6), pal3bit(pal_word >> 0));
 }
 
 /******************************************************************************/
@@ -135,8 +133,8 @@ WRITE8_HANDLER( HuC6270_data_w )
 			case 2: /* VRAM */
 				if (HuC6270_vram[(HuC6270_registers[0]<<1)|1]!=data) {
 					HuC6270_vram[(HuC6270_registers[0]<<1)|1]=data;
-					gfx_element_mark_dirty(space->machine->gfx[0], HuC6270_registers[0]>>4);
-					gfx_element_mark_dirty(space->machine->gfx[1], HuC6270_registers[0]>>6);
+					tile_dirty[HuC6270_registers[0]>>4]=1;
+					sprite_dirty[HuC6270_registers[0]>>6]=1;
 				}
 				if (HuC6270_registers[0]<0x1000) vram_dirty[HuC6270_registers[0]]=1;
 				return;
@@ -169,7 +167,7 @@ WRITE8_HANDLER( HuC6270_data_w )
 			case 16:
 			case 17:
 			case 18:
-				logerror("%04x: dma 2 %02x\n",cpu_get_pc(space->cpu),data);
+				logerror("%04x: dma 2 %02x\n",activecpu_get_pc(),data);
 				break;
 
 			case 19: /* SATB */
@@ -195,8 +193,8 @@ WRITE8_HANDLER( HuC6270_data_w )
 			case 2: /* VWR - VRAM */
 				if (HuC6270_vram[(HuC6270_registers[0]<<1)|0]!=data) {
 					HuC6270_vram[(HuC6270_registers[0]<<1)|0]=data;
-					gfx_element_mark_dirty(space->machine->gfx[0], HuC6270_registers[0]>>4);
-					gfx_element_mark_dirty(space->machine->gfx[1], HuC6270_registers[0]>>6);
+					tile_dirty[HuC6270_registers[0]>>4]=1;
+					sprite_dirty[HuC6270_registers[0]>>6]=1;
 					if (HuC6270_registers[0]<0x1000) vram_dirty[HuC6270_registers[0]]=1;
 				}
 				HuC6270_registers[0]+=inc_value;
@@ -231,7 +229,7 @@ WRITE8_HANDLER( HuC6270_data_w )
 			case 16:
 			case 17:
 			case 18:
-				logerror("%04x: dma 2 %02x\n",cpu_get_pc(space->cpu),data);
+				logerror("%04x: dma 2 %02x\n",activecpu_get_pc(),data);
 				break;
 
 			case 19: /* SATB - Sprites */
@@ -240,7 +238,7 @@ WRITE8_HANDLER( HuC6270_data_w )
 			}
 			break;
 	}
-	logerror("%04x: unknown write to  VDC_register %02x (%02x) at %02x\n",cpu_get_pc(space->cpu),VDC_register,data,offset);
+	logerror("%04x: unknown write to  VDC_register %02x (%02x) at %02x\n",activecpu_get_pc(),VDC_register,data,offset);
 }
 
 /******************************************************************************/
@@ -285,18 +283,20 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		if (fy) { my += 16*(cgy-1); yinc = -16; } /* Swap tile order on Y flips */
 
 		for (i=0; i<cgy; i++) {
-			drawgfx_transpen(bitmap,clip,machine->gfx[1],
+			drawgfx(bitmap,machine->gfx[1],
 				code,
 				colour,
 				fx,fy,
-				mx,my,0);
+				mx,my,
+				clip,TRANSPARENCY_PEN,0);
 
 			if (cgx)
-				drawgfx_transpen(bitmap,clip,machine->gfx[1],
+				drawgfx(bitmap,machine->gfx[1],
 						code2,
 						colour,
 						fx,fy,
-						mx+16,my,0);
+						mx+16,my,
+						clip,TRANSPARENCY_PEN,0);
 			my += yinc;
 			/* if (cgx) */ /* Different from console? */
 			code += 2;
@@ -313,12 +313,17 @@ VIDEO_UPDATE( battlera )
 {
 	int offs,code,scrollx,scrolly,mx,my;
 
-	/* if any tiles changed, redraw the VRAM */
-	if (screen->machine->gfx[0]->dirtyseq != tile_dirtyseq)
-	{
-		tile_dirtyseq = screen->machine->gfx[0]->dirtyseq;
-		memset(vram_dirty, 1, 0x1000);
-	}
+	/* Dynamically decode chars if dirty */
+	for (code = 0x0000;code < 0x1000;code++)
+		if (tile_dirty[code])
+			decodechar(screen->machine->gfx[0],code,HuC6270_vram);
+
+	/* Dynamically decode sprites if dirty */
+	for (code = 0x0000;code < 0x400;code++)
+		if (sprite_dirty[code])
+			decodechar(screen->machine->gfx[1],code,HuC6270_vram);
+
+	/* NB: If first 0x1000 byte is always tilemap, no need to decode the first batch of tiles/sprites */
 
 	mx=-1;
 	my=0;
@@ -329,25 +334,34 @@ VIDEO_UPDATE( battlera )
 		code=HuC6270_vram[offs+1] + ((HuC6270_vram[offs] & 0x0f) << 8);
 
 		/* If this tile was changed OR tilemap was changed, redraw */
-		if (vram_dirty[offs/2]) {
+		if (tile_dirty[code] || vram_dirty[offs/2]) {
 			vram_dirty[offs/2]=0;
-	        drawgfx_opaque(tile_bitmap,0,screen->machine->gfx[0],
+	        drawgfx(tile_bitmap,screen->machine->gfx[0],
 					code,
 					HuC6270_vram[offs] >> 4,
 					0,0,
-					8*mx,8*my);
-			drawgfx_opaque(front_bitmap,0,screen->machine->gfx[2],
+					8*mx,8*my,
+					0,TRANSPARENCY_NONE,0);
+			drawgfx(front_bitmap,screen->machine->gfx[2],
 					0,
 					0,	/* fill the spot with pen 256 */
 					0,0,
-					8*mx,8*my);
-	        drawgfx_transmask(front_bitmap,0,screen->machine->gfx[0],
+					8*mx,8*my,
+					0,TRANSPARENCY_NONE,0);
+	        drawgfx(front_bitmap,screen->machine->gfx[0],
 					code,
 					HuC6270_vram[offs] >> 4,
 					0,0,
-					8*mx,8*my,0x1);
+					8*mx,8*my,
+					0,TRANSPARENCY_PENS,0x1);
 			}
 	}
+
+	/* Nothing dirty after a screen refresh */
+	for (code = 0x0000;code < 0x1000;code++)
+		tile_dirty[code]=0;
+	for (code = 0x0000;code < 0x400;code++)
+		sprite_dirty[code]=0;
 
 	/* Render bitmap */
 	scrollx=-HuC6270_registers[7];
@@ -373,20 +387,20 @@ VIDEO_UPDATE( battlera )
 
 INTERRUPT_GEN( battlera_interrupt )
 {
-	current_scanline=255-cpu_getiloops(device); /* 8 lines clipped at top */
+	current_scanline=255-cpu_getiloops(); /* 8 lines clipped at top */
 
 	/* If raster interrupt occurs, refresh screen _up_ to this point */
 	if (rcr_enable && (current_scanline+56)==HuC6270_registers[6]) {
-		video_screen_update_partial(device->machine->primary_screen, current_scanline);
-		cpu_set_input_line(device, 0, HOLD_LINE); /* RCR interrupt */
+		video_screen_update_partial(machine->primary_screen, current_scanline);
+		cpunum_set_input_line(machine, 0, 0, HOLD_LINE); /* RCR interrupt */
 	}
 
 	/* Start of vblank */
 	else if (current_scanline==240) {
 		bldwolf_vblank=1;
-		video_screen_update_partial(device->machine->primary_screen, 240);
+		video_screen_update_partial(machine->primary_screen, 240);
 		if (irq_enable)
-			cpu_set_input_line(device, 0, HOLD_LINE); /* VBL */
+			cpunum_set_input_line(machine, 0, 0, HOLD_LINE); /* VBL */
 	}
 
 	/* End of vblank */

@@ -4,10 +4,10 @@
 ************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "st0016.h"
 
-UINT8 *st0016_charram;
-static UINT8 *st0016_spriteram,*st0016_paletteram;
+UINT8 *st0016_charram,*st0016_spriteram,*st0016_paletteram;
 
 UINT8 *macs_ram1,*macs_ram2;
 
@@ -21,6 +21,8 @@ static int st0016_ramgfx;
 
 //super eagle shot
 static bitmap_t *speglsht_bitmap;
+extern UINT32 *speglsht_framebuffer;
+extern UINT32  speglsht_videoreg;
 
 static const gfx_layout charlayout =
 {
@@ -103,8 +105,8 @@ WRITE8_HANDLER (st0016_palette_ram_w)
 	st0016_paletteram[ST0016_PAL_BANK_SIZE*st0016_pal_bank+offset]=data;
 	val=st0016_paletteram[color*2]+(st0016_paletteram[color*2+1]<<8);
 	if(!color)
-		palette_set_color_rgb(space->machine,UNUSED_PEN,pal5bit(val >> 0),pal5bit(val >> 5),pal5bit(val >> 10)); /* same as color 0 - bg ? */
-	palette_set_color_rgb(space->machine,color,pal5bit(val >> 0),pal5bit(val >> 5),pal5bit(val >> 10));
+		palette_set_color_rgb(machine,UNUSED_PEN,pal5bit(val >> 0),pal5bit(val >> 5),pal5bit(val >> 10)); /* same as color 0 - bg ? */
+	palette_set_color_rgb(machine,color,pal5bit(val >> 0),pal5bit(val >> 5),pal5bit(val >> 10));
 }
 
 READ8_HANDLER(st0016_character_ram_r)
@@ -115,7 +117,7 @@ READ8_HANDLER(st0016_character_ram_r)
 WRITE8_HANDLER(st0016_character_ram_w)
 {
 	st0016_charram[ST0016_CHAR_BANK_SIZE*st0016_char_bank+offset]=data;
-	gfx_element_mark_dirty(space->machine->gfx[st0016_ramgfx], st0016_char_bank);
+	decodechar(machine->gfx[st0016_ramgfx], st0016_char_bank,(UINT8 *) st0016_charram);
 }
 
 READ8_HANDLER(st0016_vregs_r)
@@ -142,7 +144,7 @@ READ8_HANDLER(st0016_vregs_r)
 	{
 		case 0:
 		case 1:
-			return mame_rand(space->machine);
+			return mame_rand(Machine);
 	}
 
 	return st0016_vregs[offset];
@@ -189,14 +191,12 @@ WRITE8_HANDLER(st0016_vregs_w)
 		UINT32 srcadr=(st0016_vregs[0xa0]|(st0016_vregs[0xa1]<<8)|(st0016_vregs[0xa2]<<16))<<1;
 		UINT32 dstadr=(st0016_vregs[0xa3]|(st0016_vregs[0xa4]<<8)|(st0016_vregs[0xa5]<<16))<<1;
 		UINT32 length=((st0016_vregs[0xa6]|(st0016_vregs[0xa7]<<8)|((st0016_vregs[0xa8]&0x1f)<<16))+1)<<1;
-		UINT32 srclen = (memory_region_length(space->machine, "maincpu")-0x10000);
-		UINT8 *mem = memory_region(space->machine, "maincpu");
 		while(length>0)
 		{
-			if( srcadr < srclen && (dstadr < ST0016_MAX_CHAR_BANK*ST0016_CHAR_BANK_SIZE))
+			if( srcadr < (memory_region_length(REGION_CPU1)-0x10000) && (dstadr < ST0016_MAX_CHAR_BANK*ST0016_CHAR_BANK_SIZE))
 			{
 				st0016_char_bank=dstadr>>5;
-				st0016_character_ram_w(space,dstadr&0x1f,mem[0x10000+srcadr]);
+				st0016_character_ram_w(machine,dstadr&0x1f,memory_region(REGION_CPU1)[0x10000+srcadr]);
 				srcadr++;
 				dstadr++;
 				length--;
@@ -205,7 +205,7 @@ WRITE8_HANDLER(st0016_vregs_w)
 			{
 				/* samples ? sound dma ? */
 				// speaglsht:  unknown DMA copy : src - 2B6740, dst - 4400, len - 1E400
-				logerror("unknown DMA copy : src - %X, dst - %X, len - %X, PC - %X\n",srcadr,dstadr,length,cpu_get_previouspc(space->cpu));
+				logerror("unknown DMA copy : src - %X, dst - %X, len - %X, PC - %X\n",srcadr,dstadr,length,activecpu_get_previouspc());
 				break;
 			}
 		}
@@ -257,7 +257,6 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
     */
 
-	gfx_element *gfx = machine->gfx[st0016_ramgfx];
 	int i,j,lx,ly,x,y,code,offset,length,sx,sy,color,flipx,flipy,scrollx,scrolly,plx,ply;
 
 
@@ -353,14 +352,15 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 							int yloop,xloop;
 							int ypos, xpos;
 							int tileno;
-							const UINT8 *srcgfx;
+							const gfx_element *gfx = machine->gfx[0];
+							UINT8 *srcgfx;
 							int gfxoffs;
 							ypos = sy+y0*8+spr_dy;
 							xpos = sx+x0*8+spr_dx;
 							tileno = (code+i0++)&ST0016_CHAR_BANK_MASK ;
 
 							gfxoffs = 0;
-							srcgfx= gfx_element_get_data(gfx, tileno);
+							srcgfx= gfx->gfxdata+(64*tileno);
 
 							for (yloop=0; yloop<8; yloop++)
 							{
@@ -418,27 +418,36 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 	}
 }
 
+static STATE_POSTLOAD( st0016_postload )
+{
+	int i;
+	st0016_rom_bank_w(machine,0,st0016_rom_bank);
+	for(i=0;i<ST0016_MAX_CHAR_BANK;i++)
+		decodechar(machine->gfx[st0016_ramgfx], i,(UINT8 *) st0016_charram);
+}
+
 
 void st0016_save_init(running_machine *machine)
 {
-	state_save_register_global(machine, st0016_spr_bank);
-	state_save_register_global(machine, st0016_spr2_bank);
-	state_save_register_global(machine, st0016_pal_bank);
-	state_save_register_global(machine, st0016_char_bank);
-	state_save_register_global(machine, st0016_rom_bank);
-	state_save_register_global_array(machine, st0016_vregs);
-	state_save_register_global_pointer(machine, st0016_charram, ST0016_MAX_CHAR_BANK*ST0016_CHAR_BANK_SIZE);
-	state_save_register_global_pointer(machine, st0016_paletteram, ST0016_MAX_PAL_BANK*ST0016_PAL_BANK_SIZE);
-	state_save_register_global_pointer(machine, st0016_spriteram, ST0016_MAX_SPR_BANK*ST0016_SPR_BANK_SIZE);
+	state_save_register_global(st0016_spr_bank);
+	state_save_register_global(st0016_spr2_bank);
+	state_save_register_global(st0016_pal_bank);
+	state_save_register_global(st0016_char_bank);
+	state_save_register_global(st0016_rom_bank);
+	state_save_register_global_array(st0016_vregs);
+	state_save_register_global_pointer(st0016_charram, ST0016_MAX_CHAR_BANK*ST0016_CHAR_BANK_SIZE);
+	state_save_register_global_pointer(st0016_paletteram, ST0016_MAX_PAL_BANK*ST0016_PAL_BANK_SIZE);
+	state_save_register_global_pointer(st0016_spriteram, ST0016_MAX_SPR_BANK*ST0016_SPR_BANK_SIZE);
+	state_save_register_postload(machine, st0016_postload, NULL);
 }
 
 
 VIDEO_START( st0016 )
 {
 	int gfx_index=0;
-	st0016_charram=auto_alloc_array(machine, UINT8, ST0016_MAX_CHAR_BANK*ST0016_CHAR_BANK_SIZE);
-	st0016_spriteram=auto_alloc_array(machine, UINT8, ST0016_MAX_SPR_BANK*ST0016_SPR_BANK_SIZE);
-	st0016_paletteram=auto_alloc_array(machine, UINT8, ST0016_MAX_PAL_BANK*ST0016_PAL_BANK_SIZE);
+	st0016_charram=auto_malloc(ST0016_MAX_CHAR_BANK*ST0016_CHAR_BANK_SIZE);
+	st0016_spriteram=auto_malloc(ST0016_MAX_SPR_BANK*ST0016_SPR_BANK_SIZE);
+	st0016_paletteram=auto_malloc(ST0016_MAX_PAL_BANK*ST0016_PAL_BANK_SIZE);
 
 	/* find first empty slot to decode gfx */
 	for (gfx_index = 0; gfx_index < MAX_GFX_ELEMENTS; gfx_index++)
@@ -448,7 +457,11 @@ VIDEO_START( st0016 )
 	assert(gfx_index != MAX_GFX_ELEMENTS);
 
 	/* create the char set (gfx will then be updated dynamically from RAM) */
-	machine->gfx[gfx_index] = gfx_element_alloc(machine, &charlayout, (UINT8 *) st0016_charram, 0x40, 0);
+	machine->gfx[gfx_index] = allocgfx(&charlayout);
+
+	/* set the color information */
+	machine->gfx[gfx_index]->color_base = 0;
+	machine->gfx[gfx_index]->total_colors = 0x40;
 	st0016_ramgfx = gfx_index;
 
 	spr_dx=0;
@@ -469,7 +482,7 @@ VIDEO_START( st0016 )
 		break;
 
 		case 3: //super eagle shot
-			speglsht_bitmap = auto_bitmap_alloc(machine, 512, 5122, BITMAP_FORMAT_INDEXED16 );
+			speglsht_bitmap = auto_bitmap_alloc( 512, 5122, BITMAP_FORMAT_INDEXED16 );
 		break;
 
 		case 4: //mayjinsen 1&2
@@ -492,7 +505,6 @@ VIDEO_START( st0016 )
 
 static void draw_bgmap(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect, int priority)
 {
-	gfx_element *gfx = machine->gfx[st0016_ramgfx];
 	int j;
 	//for(j=0x40-8;j>=0;j-=8)
 	for(j=0;j<0x40;j+=8)
@@ -512,23 +524,25 @@ static void draw_bgmap(running_machine *machine, bitmap_t *bitmap,const rectangl
 
 				 	if(priority)
 				 	{
-				 		drawgfx_transpen(bitmap,cliprect,gfx,
+				 		drawgfx(bitmap,machine->gfx[0],
 										code,
 										color,
 										flipx,flipy,
-										x*8+spr_dx,y*8+spr_dy,0);
+										x*8+spr_dx,y*8+spr_dy,
+										cliprect,TRANSPARENCY_PEN,0);
 					}
 					else
 					{
 							UINT16 *destline;
 							int yloop,xloop;
 							int ypos, xpos;
-							const UINT8 *srcgfx;
+							const gfx_element *gfx = machine->gfx[0];
+							UINT8 *srcgfx;
 							int gfxoffs;
 							ypos = y*8+spr_dy;//+((st0016_vregs[j+2]==0xaf)?0x50:0);//hack for mayjinsen title screen
 							xpos = x*8+spr_dx;
 							gfxoffs = 0;
-							srcgfx= gfx_element_get_data(gfx, code);
+							srcgfx= gfx->gfxdata+(64*code);
 
 							for (yloop=0; yloop<8; yloop++)
 							{
@@ -595,7 +609,7 @@ VIDEO_UPDATE( st0016 )
 {
 
 #ifdef MAME_DEBUG
-	if(input_code_pressed_once(screen->machine, KEYCODE_Z))
+	if(input_code_pressed_once(KEYCODE_Z))
 	{
 		int h,j;
 		FILE *p=fopen("vram.bin","wb");
@@ -621,7 +635,7 @@ VIDEO_UPDATE( st0016 )
 		//super eagle shot
 		int x,y,dy;
 
-		bitmap_fill(speglsht_bitmap,NULL,0);
+		fillbitmap(speglsht_bitmap,0,NULL);
 		dy=(speglsht_videoreg&0x20)?(256*512):0; //visible frame
 
 		for(y=0;y<256;y++)
@@ -662,7 +676,7 @@ VIDEO_UPDATE( st0016 )
 			}
 		}
 
-		bitmap_fill(bitmap,cliprect,UNUSED_PEN);
+		fillbitmap(bitmap,UNUSED_PEN,cliprect);
 		draw_bgmap(screen->machine, bitmap,cliprect,0);
  		draw_sprites(screen->machine, bitmap,cliprect);
 		draw_bgmap(screen->machine, bitmap,cliprect,1);

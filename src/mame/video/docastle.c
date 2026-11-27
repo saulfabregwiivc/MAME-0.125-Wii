@@ -77,27 +77,27 @@ WRITE8_HANDLER( docastle_colorram_w )
 
 READ8_HANDLER( docastle_flipscreen_off_r )
 {
-	flip_screen_set(space->machine, 0);
+	flip_screen_set(0);
 	tilemap_mark_all_tiles_dirty(docastle_tilemap);
 	return 0;
 }
 
 READ8_HANDLER( docastle_flipscreen_on_r )
 {
-	flip_screen_set(space->machine, 1);
+	flip_screen_set(1);
 	tilemap_mark_all_tiles_dirty(docastle_tilemap);
 	return 1;
 }
 
 WRITE8_HANDLER( docastle_flipscreen_off_w )
 {
-	flip_screen_set(space->machine, 0);
+	flip_screen_set(0);
 	tilemap_mark_all_tiles_dirty(docastle_tilemap);
 }
 
 WRITE8_HANDLER( docastle_flipscreen_on_w )
 {
-	flip_screen_set(space->machine, 1);
+	flip_screen_set(1);
 	tilemap_mark_all_tiles_dirty(docastle_tilemap);
 }
 
@@ -111,7 +111,7 @@ static TILE_GET_INFO( get_tile_info )
 
 static void video_start_common(running_machine *machine, UINT32 tile_transmask)
 {
-	docastle_tilemap = tilemap_create(machine, get_tile_info, tilemap_scan_rows,  8, 8, 32, 32);
+	docastle_tilemap = tilemap_create(get_tile_info, tilemap_scan_rows,  8, 8, 32, 32);
 	tilemap_set_transmask(docastle_tilemap, 0, tile_transmask, 0x0000);
 }
 
@@ -129,7 +129,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 {
 	int offs;
 
-	bitmap_fill(machine->priority_bitmap,NULL,1);
+	fillbitmap(priority_bitmap,1,NULL);
 
 	for (offs = spriteram_size - 4;offs >= 0;offs -= 4)
 	{
@@ -188,7 +188,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipy = spriteram[offs + 2] & 0x80;
 		}
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy;
@@ -197,22 +197,22 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		}
 
 		/* first draw the sprite, visible */
-		pdrawgfx_transmask(bitmap,cliprect,machine->gfx[1],
+		pdrawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
 				sx,sy,
-				machine->priority_bitmap,
-				0x00,0x80ff);
+				cliprect,TRANSPARENCY_PENS,0x80ff,
+				0x00);
 
 		/* then draw the mask, behind the background but obscuring following sprites */
-		pdrawgfx_transmask(bitmap,cliprect,machine->gfx[1],
+		pdrawgfx(bitmap,machine->gfx[1],
 				code,
 				color,
 				flipx,flipy,
 				sx,sy,
-				machine->priority_bitmap,
-				0x02,0x7fff);
+				cliprect,TRANSPARENCY_PENS,0x7fff,
+				0x02);
 	}
 }
 

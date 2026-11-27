@@ -45,18 +45,12 @@ static TILE_GET_INFO( get_bg_tile_info )
 	if (attr == 0x3a)	/* Is the palette wrong? */
 		color = 0x3b;	/* 0x3b is the best match */
 
-	if (attr == 0x36)	/* Is the palette wrong? */
-		color = 0x3a;	/* 0x3a is the best match */
-
-	if (attr == 0x32)	/* Is the palette wrong? */
-		color = 0x39;	/* 0x39 is the best match */
-
 	SET_TILE_INFO(bank, code, color, 0);
 }
 
 VIDEO_START( calomega )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 31);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows, 8, 8, 32, 31);
 }
 
 VIDEO_UPDATE( calomega )
@@ -72,7 +66,8 @@ PALETTE_INIT( calomega )
     ---- ---x   red component.
     ---- --x-   green component.
     ---- -x--   blue component.
-    xxxx x---   unused.
+    ---- x---   unknown, aparently unused.
+    xxxx ----   unused.
 */
 	int i;
 

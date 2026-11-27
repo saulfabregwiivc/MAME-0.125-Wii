@@ -1,5 +1,4 @@
 #include "driver.h"
-#include "includes/polepos.h"
 
 UINT16 *polepos_view16_memory;
 UINT16 *polepos_road16_memory;
@@ -202,8 +201,8 @@ static TILE_GET_INFO( tx_get_tile_info )
 
 VIDEO_START( polepos )
 {
-	bg_tilemap = tilemap_create(machine, bg_get_tile_info,tilemap_scan_cols,8,8,64,16);
-	tx_tilemap = tilemap_create(machine, tx_get_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap = tilemap_create(bg_get_tile_info,tilemap_scan_cols,8,8,64,16);
+	tx_tilemap = tilemap_create(tx_get_tile_info,tilemap_scan_rows,8,8,32,32);
 
 	colortable_configure_tilemap_groups(machine->colortable, tx_tilemap, machine->gfx[0], 0x2f);
 }
@@ -352,11 +351,11 @@ WRITE8_HANDLER( polepos_alpha_w )
 
 ***************************************************************************/
 
-static void draw_road(running_machine *machine, bitmap_t *bitmap)
+static void draw_road(bitmap_t *bitmap)
 {
-	const UINT8 *road_control = memory_region(machine, "gfx5");
-	const UINT8 *road_bits1 = road_control + 0x2000;
-	const UINT8 *road_bits2 = road_control + 0x4000;
+	const UINT8 *road_control = memory_region(REGION_GFX5);
+	const UINT8 *road_bits1 = memory_region(REGION_GFX5) + 0x2000;
+	const UINT8 *road_bits2 = memory_region(REGION_GFX5) + 0x4000;
 	int x, y, i;
 
 	/* loop over the lower half of the screen */
@@ -423,7 +422,7 @@ static void draw_road(running_machine *machine, bitmap_t *bitmap)
 		}
 
 		/* draw the scanline */
-		draw_scanline16(bitmap, 0, y, 256, &scanline[xscroll], NULL);
+		draw_scanline16(bitmap, 0, y, 256, &scanline[xscroll], NULL, -1);
 	}
 }
 
@@ -432,8 +431,8 @@ static void zoom_sprite(running_machine *machine, bitmap_t *bitmap,int big,
 		int sizex,int sizey)
 {
 	const gfx_element *gfx = machine->gfx[big ? 3 : 2];
-	const UINT8 *gfxdata = gfx_element_get_data(gfx, code % gfx->total_elements);
-	UINT8 *scaling_rom = memory_region(machine, "gfx6");
+	UINT8 *gfxdata = gfx->gfxdata + (code % gfx->total_elements) * gfx->char_modulo;
+	UINT8 *scaling_rom = memory_region(REGION_GFX6);
 	UINT32 transmask = colortable_get_transpen_mask(machine->colortable, gfx, color, 0x1f);
 	int coloroffs = gfx->color_base + color * gfx->color_granularity;
 	int x,y;
@@ -451,7 +450,7 @@ static void zoom_sprite(running_machine *machine, bitmap_t *bitmap,int big,
 			int xx = sx & 0x3ff;
 			int siz = 0;
 			int offs = 0;
-			const UINT8 *src;
+			UINT8 *src;
 
 			if (!big) dy >>= 1;
 			src = gfxdata + dy * gfx->line_modulo;
@@ -512,8 +511,21 @@ VIDEO_UPDATE( polepos )
 	rectangle clip = *cliprect;
 	clip.max_y = 127;
 	tilemap_draw(bitmap,&clip,bg_tilemap,0,0);
-	draw_road(screen->machine, bitmap);
+	draw_road(bitmap);
 	draw_sprites(screen->machine, bitmap,cliprect);
 	tilemap_draw(bitmap,cliprect,tx_tilemap,0,0);
+/* following code should be enabled only in a debug build */
+/* original arcade doesn't work in this way */
+#ifdef MAME_DEBUG
+	{
+		int in = input_port_read_indexed(screen->machine,  0 );
+		static int lastin;
+
+		if ((in ^ lastin) & polepos_gear_bit)
+			popmessage((in & polepos_gear_bit) ? "LO" : "HI");
+
+		lastin = in;
+	}
+#endif
 	return 0;
 }

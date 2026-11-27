@@ -71,8 +71,7 @@ Is there another alt program rom set labeled 9 & 10?
 */
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
-#include "cpu/m68000/m68000.h"
+#include "deprecat.h"
 #include "machine/eeprom.h"
 #include "includes/kaneko16.h"
 #include "sound/2203intf.h"
@@ -102,12 +101,12 @@ static UINT8 vblank_irq;
 
 
 /* Update the IRQ state based on all possible causes */
-static void update_irq_state(running_machine *machine)
+static void update_irq_state(void)
 {
 	if (vblank_irq || sprite_irq || unknown_irq)
-		cputag_set_input_line(machine, "maincpu", 1, ASSERT_LINE);
+		cpunum_set_input_line(Machine, 0, 1, ASSERT_LINE);
 	else
-		cputag_set_input_line(machine, "maincpu", 1, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 0, 1, CLEAR_LINE);
 }
 
 
@@ -116,14 +115,14 @@ static void update_irq_state(running_machine *machine)
 static INTERRUPT_GEN( sandscrp_interrupt )
 {
 	vblank_irq = 1;
-	update_irq_state(device->machine);
+	update_irq_state();
 }
 
 
 static VIDEO_EOF( sandscrp )
 {
 	sprite_irq = 1;
-	update_irq_state(machine);
+	update_irq_state();
 	pandora_eof(machine);
 }
 
@@ -149,7 +148,7 @@ static WRITE16_HANDLER( sandscrp_irq_cause_w )
 		if (data & 0x20)	vblank_irq  = 0;
 	}
 
-	update_irq_state(space->machine);
+	update_irq_state();
 }
 
 
@@ -188,7 +187,7 @@ static WRITE16_HANDLER( sandscrp_latchstatus_word_w )
 static READ16_HANDLER( sandscrp_soundlatch_word_r )
 {
 	latch2_full = 0;
-	return soundlatch2_r(space,0);
+	return soundlatch2_r(machine,0);
 }
 
 static WRITE16_HANDLER( sandscrp_soundlatch_word_w )
@@ -196,9 +195,9 @@ static WRITE16_HANDLER( sandscrp_soundlatch_word_w )
 	if (ACCESSING_BITS_0_7)
 	{
 		latch1_full = 1;
-		soundlatch_w(space, 0, data & 0xff);
-		cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_NMI, PULSE_LINE);
-		cpu_spinuntil_time(space->cpu, ATTOTIME_IN_USEC(100));	// Allow the other cpu to reply
+		soundlatch_w(machine, 0, data & 0xff);
+		cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
+		cpu_spinuntil_time(ATTOTIME_IN_USEC(100));	// Allow the other cpu to reply
 	}
 }
 
@@ -216,10 +215,10 @@ static ADDRESS_MAP_START( sandscrp, ADDRESS_SPACE_PROGRAM, 16 )
 	AM_RANGE(0x500000, 0x501fff) AM_READWRITE(pandora_spriteram_LSB_r, pandora_spriteram_LSB_w ) // sprites
 	AM_RANGE(0x600000, 0x600fff) AM_RAM_WRITE(paletteram16_xGGGGGRRRRRBBBBB_word_w) AM_BASE(&paletteram16)	// Palette
 	AM_RANGE(0xa00000, 0xa00001) AM_WRITE(sandscrp_coin_counter_w)	// Coin Counters (Lockout unused)
-	AM_RANGE(0xb00000, 0xb00001) AM_READ_PORT("P1")
-	AM_RANGE(0xb00002, 0xb00003) AM_READ_PORT("P2")
-	AM_RANGE(0xb00004, 0xb00005) AM_READ_PORT("SYSTEM")
-	AM_RANGE(0xb00006, 0xb00007) AM_READ_PORT("UNK")
+	AM_RANGE(0xb00000, 0xb00001) AM_READ(input_port_0_word_r)	// Inputs
+	AM_RANGE(0xb00002, 0xb00003) AM_READ(input_port_1_word_r)	//
+	AM_RANGE(0xb00004, 0xb00005) AM_READ(input_port_2_word_r)	//
+	AM_RANGE(0xb00006, 0xb00007) AM_READ(input_port_3_word_r)	//
 	AM_RANGE(0xec0000, 0xec0001) AM_READ(watchdog_reset16_r)	//
 	AM_RANGE(0x800000, 0x800001) AM_READ(sandscrp_irq_cause_r)	// IRQ Cause
 	AM_RANGE(0xe00000, 0xe00001) AM_READWRITE(sandscrp_soundlatch_word_r, sandscrp_soundlatch_word_w)	// From/To Sound CPU
@@ -234,15 +233,15 @@ ADDRESS_MAP_END
 
 static WRITE8_HANDLER( sandscrp_bankswitch_w )
 {
-	UINT8 *RAM = memory_region(space->machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 	int bank = data & 0x07;
 
-	if ( bank != data )	logerror("CPU #1 - PC %04X: Bank %02X\n",cpu_get_pc(space->cpu),data);
+	if ( bank != data )	logerror("CPU #1 - PC %04X: Bank %02X\n",activecpu_get_pc(),data);
 
 	if (bank < 3)	RAM = &RAM[0x4000 * bank];
 	else			RAM = &RAM[0x4000 * (bank-3) + 0x10000];
 
-	memory_set_bankptr(space->machine, 1, RAM);
+	memory_set_bankptr(1, RAM);
 }
 
 static READ8_HANDLER( sandscrp_latchstatus_r )
@@ -254,26 +253,27 @@ static READ8_HANDLER( sandscrp_latchstatus_r )
 static READ8_HANDLER( sandscrp_soundlatch_r )
 {
 	latch1_full = 0;
-	return soundlatch_r(space,0);
+	return soundlatch_r(machine,0);
 }
 
 static WRITE8_HANDLER( sandscrp_soundlatch_w )
 {
 	latch2_full = 1;
-	soundlatch2_w(space,0,data);
+	soundlatch2_w(machine,0,data);
 }
 
 static ADDRESS_MAP_START( sandscrp_soundmem, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x7fff) AM_ROM		// ROM
-	AM_RANGE(0x8000, 0xbfff) AM_READWRITE(SMH_BANK(1), SMH_ROM)	// Banked ROM
+	AM_RANGE(0x8000, 0xbfff) AM_READWRITE(SMH_BANK1, SMH_ROM)	// Banked ROM
 	AM_RANGE(0xc000, 0xdfff) AM_RAM		// RAM
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( sandscrp_soundport, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
 	AM_RANGE(0x00, 0x00) AM_WRITE(sandscrp_bankswitch_w)	// ROM Bank
-	AM_RANGE(0x02, 0x03) AM_DEVREADWRITE("ym", ym2203_r, ym2203_w)		// PORTA/B read
-	AM_RANGE(0x04, 0x04) AM_DEVWRITE("oki", okim6295_w)		// OKIM6295
+	AM_RANGE(0x02, 0x02) AM_READWRITE(YM2203_status_port_0_r, YM2203_control_port_0_w)	// YM2203
+	AM_RANGE(0x03, 0x03) AM_READWRITE(YM2203_read_port_0_r, YM2203_write_port_0_w)		// PORTA/B read
+	AM_RANGE(0x04, 0x04) AM_WRITE(OKIM6295_data_0_w)		// OKIM6295
 	AM_RANGE(0x06, 0x06) AM_WRITE(sandscrp_soundlatch_w)	//
 	AM_RANGE(0x07, 0x07) AM_READ(sandscrp_soundlatch_r)		//
 	AM_RANGE(0x08, 0x08) AM_READ(sandscrp_latchstatus_r)	//
@@ -285,7 +285,7 @@ ADDRESS_MAP_END
 ***************************************************************************/
 
 static INPUT_PORTS_START( sandscrp )
-	PORT_START("P1")	/* $b00000.w */
+	PORT_START	// IN0 - $b00000.w
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(1)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN	 ) PORT_PLAYER(1)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_PLAYER(1)
@@ -294,9 +294,10 @@ static INPUT_PORTS_START( sandscrp )
 	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(1)
 	PORT_BIT( 0x0040, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN )
+
 	PORT_BIT( 0xff00, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("P2")	/* $b00002.w */
+	PORT_START	// IN1 - $b00002.w
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_PLAYER(2)
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN	 ) PORT_PLAYER(2)
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_PLAYER(2)
@@ -305,9 +306,10 @@ static INPUT_PORTS_START( sandscrp )
 	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(2)
 	PORT_BIT( 0x0040, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN )
+
 	PORT_BIT( 0xff00, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("SYSTEM")	/* $b00004.w */
+	PORT_START	// IN2 - $b00004.w
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_START1   )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_START2   )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_COIN1    )
@@ -316,12 +318,13 @@ static INPUT_PORTS_START( sandscrp )
 	PORT_BIT( 0x0020, IP_ACTIVE_LOW, IPT_UNKNOWN  )
 	PORT_BIT( 0x0040, IP_ACTIVE_LOW, IPT_SERVICE1 )
 	PORT_BIT( 0x0080, IP_ACTIVE_LOW, IPT_UNKNOWN  )
+
 	PORT_BIT( 0xff00, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("UNK")	/* $b00006.w */
+	PORT_START	// IN3 - $b00006.w
 	PORT_BIT( 0xffff, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
-	PORT_START("DSW1")	/* read by the Z80 through the sound chip */
+	PORT_START	// IN4 - DSW 1 read by the Z80 through the sound chip
 	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Lives ) )
 	PORT_DIPSETTING(    0x02, "1" )
 	PORT_DIPSETTING(    0x01, "2" )
@@ -343,7 +346,7 @@ static INPUT_PORTS_START( sandscrp )
 	PORT_DIPSETTING(    0x40, "500K, 1000K" )
 	PORT_DIPSETTING(    0x00, "1000K, 3000K" )
 
-	PORT_START("DSW2")	/* read by the Z80 through the sound chip */
+	PORT_START	// IN5 - DSW 2 read by the Z80 through the sound chip
 	PORT_DIPNAME( 0x0f, 0x0f, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(    0x0a, DEF_STR( 6C_1C ) )
 	PORT_DIPSETTING(    0x0b, DEF_STR( 5C_1C ) )
@@ -400,8 +403,8 @@ static const gfx_layout layout_16x16x4 =
 
 
 static GFXDECODE_START( sandscrp )
-	GFXDECODE_ENTRY( "gfx1", 0, layout_16x16x4,   0x000, 0x10 ) // [0] Sprites
-	GFXDECODE_ENTRY( "gfx2", 0, layout_16x16x4_2, 0x400, 0x40 ) // [1] Layers
+	GFXDECODE_ENTRY( REGION_GFX1, 0, layout_16x16x4,   0x000, 0x10 ) // [0] Sprites
+	GFXDECODE_ENTRY( REGION_GFX2, 0, layout_16x16x4_2, 0x400, 0x40 ) // [1] Layers
 GFXDECODE_END
 
 
@@ -412,20 +415,20 @@ GFXDECODE_END
 
 /* YM3014B + YM2203C */
 
-static void irq_handler(const device_config *device, int irq)
+static void irq_handler(int irq)
 {
-	cputag_set_input_line(device->machine, "audiocpu", 0, irq ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 1,0,irq ? ASSERT_LINE : CLEAR_LINE);
 }
 
-static const ym2203_interface ym2203_intf_sandscrp =
+static const struct YM2203interface ym2203_intf_sandscrp =
 {
 	{
 		AY8910_LEGACY_OUTPUT,
 		AY8910_DEFAULT_LOADS,
-		DEVCB_INPUT_PORT("DSW1"), /* Port A Read */
-		DEVCB_INPUT_PORT("DSW2"), /* Port B Read */
-		DEVCB_NULL,	/* Port A Write */
-		DEVCB_NULL,	/* Port B Write */
+		input_port_4_r,	/* Port A Read - DSW 1 */
+		input_port_5_r,	/* Port B Read - DSW 2 */
+		NULL,	/* Port A Write */
+		NULL,	/* Port B Write */
 	},
 	irq_handler	/* IRQ handler */
 };
@@ -434,20 +437,20 @@ static const ym2203_interface ym2203_intf_sandscrp =
 static MACHINE_DRIVER_START( sandscrp )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M68000,12000000)	/* TMP68HC000N-12 */
-	MDRV_CPU_PROGRAM_MAP(sandscrp)
-	MDRV_CPU_VBLANK_INT("screen", sandscrp_interrupt)
+	MDRV_CPU_ADD(M68000,12000000)	/* TMP68HC000N-12 */
+	MDRV_CPU_PROGRAM_MAP(sandscrp,0)
+	MDRV_CPU_VBLANK_INT("main", sandscrp_interrupt)
 
-	MDRV_CPU_ADD("audiocpu", Z80,4000000)	/* Z8400AB1, Reads the DSWs: it can't be disabled */
-	MDRV_CPU_PROGRAM_MAP(sandscrp_soundmem)
-	MDRV_CPU_IO_MAP(sandscrp_soundport)
+	MDRV_CPU_ADD(Z80,4000000)	/* Z8400AB1, Reads the DSWs: it can't be disabled */
+	MDRV_CPU_PROGRAM_MAP(sandscrp_soundmem,0)
+	MDRV_CPU_IO_MAP(sandscrp_soundport,0)
 
-	MDRV_WATCHDOG_TIME_INIT(SEC(3))	/* a guess, and certainly wrong */
+	MDRV_WATCHDOG_TIME_INIT(UINT64_ATTOTIME_IN_SEC(3))	/* a guess, and certainly wrong */
 
 	MDRV_MACHINE_RESET(sandscrp)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME( ATTOSECONDS_IN_USEC(2500) /* not accurate */ )
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -462,17 +465,17 @@ static MACHINE_DRIVER_START( sandscrp )
 	MDRV_VIDEO_UPDATE(sandscrp)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("oki", OKIM6295, 12000000/6)
-	MDRV_SOUND_CONFIG(okim6295_interface_pin7high)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.25)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.25)
+	MDRV_SOUND_ADD(OKIM6295, 12000000/6)
+	MDRV_SOUND_CONFIG(okim6295_interface_region_1_pin7high)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.25)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.25)
 
-	MDRV_SOUND_ADD("ym", YM2203, 4000000)
+	MDRV_SOUND_ADD(YM2203, 4000000)
 	MDRV_SOUND_CONFIG(ym2203_intf_sandscrp)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "lspeaker", 0.25)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "rspeaker", 0.25)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "left", 0.25)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "right", 0.25)
 MACHINE_DRIVER_END
 
 
@@ -484,68 +487,68 @@ MACHINE_DRIVER_END
 ***************************************************************************/
 
 ROM_START( sandscrp ) /* Z03VA-003 PCB */
-	ROM_REGION( 0x080000, "maincpu", 0 )		/* 68000 Code */
+	ROM_REGION( 0x080000, REGION_CPU1, 0 )		/* 68000 Code */
 	ROM_LOAD16_BYTE( "11.bin", 0x000000, 0x040000, CRC(9b24ab40) SHA1(3187422dbe8b15d8053be4cb20e56d3e6afbd5f2) ) /* Location is IC4 */
 	ROM_LOAD16_BYTE( "12.bin", 0x000001, 0x040000, CRC(ad12caee) SHA1(83267445b89c3cf4dc317106aa68763d2f29eff7) ) /* Location is IC5 */
 
-	ROM_REGION( 0x24000, "audiocpu", 0 )		/* Z80 Code */
+	ROM_REGION( 0x24000, REGION_CPU2, 0 )		/* Z80 Code */
 	ROM_LOAD( "8.ic51", 0x00000, 0x0c000, CRC(6f3e9db1) SHA1(06a04fa17f44319986913bff70433510c89e38f1) )
 	ROM_CONTINUE(       0x10000, 0x14000 )
 
-	ROM_REGION( 0x100000, "gfx1", 0 )	/* Sprites */
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE )	/* Sprites */
 	ROM_LOAD( "5.ic16", 0x000000, 0x080000, CRC(9bb675f6) SHA1(c3f6768cfd99a0e19ca2224fff9aa4e27ec0da24) )
 	ROM_LOAD( "6.ic17", 0x080000, 0x080000, CRC(7df2f219) SHA1(e2a59e201bfededa92d6c86f8dc1b212527ef66f) )
 
-	ROM_REGION( 0x100000, "gfx2", 0 )	/* Layers */
+	ROM_REGION( 0x100000, REGION_GFX2, ROMREGION_DISPOSE )	/* Layers */
 	ROM_LOAD16_BYTE( "4.ic32", 0x000000, 0x080000, CRC(b9222ff2) SHA1(a445da3f7f5dea5ff64bb0b048f624f947875a39) )
 	ROM_LOAD16_BYTE( "3.ic33", 0x000001, 0x080000, CRC(adf20fa0) SHA1(67a7a2be774c86916cbb97e4c9b16c2e48125780) )
 
-	ROM_REGION( 0x040000, "oki", 0 )	/* Samples */
+	ROM_REGION( 0x040000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "7.ic55", 0x000000, 0x040000, CRC(9870ab12) SHA1(5ea3412cbc57bfaa32a1e2552b2eb46f4ceb5fa8) )
 ROM_END
 
-ROM_START( sandscrpa ) /* Z03VA-003 PCB, earlier program version */
-	ROM_REGION( 0x080000, "maincpu", 0 )		/* 68000 Code */
+ROM_START( sandscra ) /* Z03VA-003 PCB, earlier program version */
+	ROM_REGION( 0x080000, REGION_CPU1, 0 )		/* 68000 Code */
 	ROM_LOAD16_BYTE( "1.ic4", 0x000000, 0x040000, CRC(c0943ae2) SHA1(04dac4e1f116cd96d6292daa61ef40efc7eba919) )
 	ROM_LOAD16_BYTE( "2.ic5", 0x000001, 0x040000, CRC(6a8e0012) SHA1(2350b11c9bd545c8ba4b3c25cd6547ba2ad474b5) )
 
-	ROM_REGION( 0x24000, "audiocpu", 0 )		/* Z80 Code */
+	ROM_REGION( 0x24000, REGION_CPU2, 0 )		/* Z80 Code */
 	ROM_LOAD( "8.ic51", 0x00000, 0x0c000, CRC(6f3e9db1) SHA1(06a04fa17f44319986913bff70433510c89e38f1) )
 	ROM_CONTINUE(       0x10000, 0x14000 )
 
-	ROM_REGION( 0x100000, "gfx1", 0 )	/* Sprites */
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE )	/* Sprites */
 	ROM_LOAD( "5.ic16", 0x000000, 0x080000, CRC(9bb675f6) SHA1(c3f6768cfd99a0e19ca2224fff9aa4e27ec0da24) )
 	ROM_LOAD( "6.ic17", 0x080000, 0x080000, CRC(7df2f219) SHA1(e2a59e201bfededa92d6c86f8dc1b212527ef66f) )
 
-	ROM_REGION( 0x100000, "gfx2", 0 )	/* Layers */
+	ROM_REGION( 0x100000, REGION_GFX2, ROMREGION_DISPOSE )	/* Layers */
 	ROM_LOAD16_BYTE( "4.ic32", 0x000000, 0x080000, CRC(b9222ff2) SHA1(a445da3f7f5dea5ff64bb0b048f624f947875a39) )
 	ROM_LOAD16_BYTE( "3.ic33", 0x000001, 0x080000, CRC(adf20fa0) SHA1(67a7a2be774c86916cbb97e4c9b16c2e48125780) )
 
-	ROM_REGION( 0x040000, "oki", 0 )	/* Samples */
+	ROM_REGION( 0x040000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "7.ic55", 0x000000, 0x040000, CRC(9870ab12) SHA1(5ea3412cbc57bfaa32a1e2552b2eb46f4ceb5fa8) )
 ROM_END
 
 
-ROM_START( sandscrpb ) /* Different rev PCB */
-	ROM_REGION( 0x080000, "maincpu", 0 )		/* 68000 Code */
+ROM_START( sandscrb ) /* Different rev PCB */
+	ROM_REGION( 0x080000, REGION_CPU1, 0 )		/* 68000 Code */
 	ROM_LOAD16_BYTE( "11.ic4", 0x000000, 0x040000, CRC(80020cab) SHA1(4f1f4d8ea07ad745f2d6d3f800686f07fe4bf20f) )
 	ROM_LOAD16_BYTE( "12.ic5", 0x000001, 0x040000, CRC(8df1d42f) SHA1(2a9db5c4b99a8a3f62bffa9ddd96a95e2042602b) )
 
-	ROM_REGION( 0x24000, "audiocpu", 0 )		/* Z80 Code */
+	ROM_REGION( 0x24000, REGION_CPU2, 0 )		/* Z80 Code */
 	ROM_LOAD( "8.ic51", 0x00000, 0x0c000, CRC(6f3e9db1) SHA1(06a04fa17f44319986913bff70433510c89e38f1) )
 	ROM_CONTINUE(       0x10000, 0x14000 )
 
-	ROM_REGION( 0x100000, "gfx1", 0 )	/* Sprites */
+	ROM_REGION( 0x100000, REGION_GFX1, ROMREGION_DISPOSE )	/* Sprites */
 	ROM_LOAD( "ss502.ic16", 0x000000, 0x100000, CRC(d8012ebb) SHA1(975bbb3b57a09e41d2257d4fa3a64097144de554) )
 
-	ROM_REGION( 0x100000, "gfx2", 0 )	/* Layers */
+	ROM_REGION( 0x100000, REGION_GFX2, ROMREGION_DISPOSE )	/* Layers */
 	ROM_LOAD16_WORD_SWAP( "ss501.ic30", 0x000000, 0x100000, CRC(0cf9f99d) SHA1(47f7f120d2bc075bedaff0a44306a8f46a1d848c) )
 
-	ROM_REGION( 0x040000, "oki", 0 )	/* Samples */
+	ROM_REGION( 0x040000, REGION_SOUND1, 0 )	/* Samples */
 	ROM_LOAD( "7.ic55", 0x000000, 0x040000, CRC(9870ab12) SHA1(5ea3412cbc57bfaa32a1e2552b2eb46f4ceb5fa8) )
 ROM_END
 
 
-GAME( 1992, sandscrp,  0,        sandscrp, sandscrp, 0,          ROT90, "Face",   "Sand Scorpion", 0 )
-GAME( 1992, sandscrpa, sandscrp, sandscrp, sandscrp, 0,          ROT90, "Face",   "Sand Scorpion (Earlier)", 0 )
-GAME( 1992, sandscrpb, sandscrp, sandscrp, sandscrp, 0,          ROT90, "Face",   "Sand Scorpion (Revised Hardware)", 0 )
+GAME( 1992, sandscrp, 0,        sandscrp, sandscrp, 0,          ROT90, "Face",   "Sand Scorpion", 0 )
+GAME( 1992, sandscra, sandscrp, sandscrp, sandscrp, 0,          ROT90, "Face",   "Sand Scorpion (Earlier)", 0 )
+GAME( 1992, sandscrb, sandscrp, sandscrp, sandscrp, 0,          ROT90, "Face",   "Sand Scorpion (Revised Hardware)", 0 )

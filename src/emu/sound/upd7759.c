@@ -100,6 +100,7 @@
 #include <math.h>
 
 #include "sndintrf.h"
+#include "deprecat.h"
 #include "streams.h"
 #include "upd7759.h"
 
@@ -146,10 +147,8 @@ enum
 
 *************************************************************/
 
-typedef struct _upd7759_state upd7759_state;
-struct _upd7759_state
+struct upd7759_chip
 {
-	const device_config *device;
 	sound_stream *channel;					/* stream channel for playback */
 
 	/* internal clock to output sample rate mapping */
@@ -163,7 +162,7 @@ struct _upd7759_state
 	UINT8		reset;						/* current state of the RESET line */
 	UINT8		start;						/* current state of the START line */
 	UINT8		drq;						/* current state of the DRQ line */
-	void (*drqcallback)(const device_config *device, int param);			/* drq callback */
+	void (*drqcallback)(int param);			/* drq callback */
 
 	/* internal state machine */
 	INT8		state;						/* current overall chip state */
@@ -219,18 +218,8 @@ static const int upd7759_step[16][16] =
 	{ 6, 20, 36, 54, 76, 104, 144, 214, -6, -20, -36, -54, -76, -104, -144, -214 },
 };
 
-static const int upd7759_state_table[16] = { -1, -1, 0, 0, 1, 2, 2, 3, -1, -1, 0, 0, 1, 2, 2, 3 };
+static const int upd7759_state[16] = { -1, -1, 0, 0, 1, 2, 2, 3, -1, -1, 0, 0, 1, 2, 2, 3 };
 
-
-
-INLINE upd7759_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_UPD7759);
-	return (upd7759_state *)device->token;
-}
 
 
 /************************************************************
@@ -239,11 +228,11 @@ INLINE upd7759_state *get_safe_token(const device_config *device)
 
 *************************************************************/
 
-INLINE void update_adpcm(upd7759_state *chip, int data)
+INLINE void update_adpcm(struct upd7759_chip *chip, int data)
 {
 	/* update the sample and the state */
 	chip->sample += upd7759_step[chip->adpcm_state][data];
-	chip->adpcm_state += upd7759_state_table[data];
+	chip->adpcm_state += upd7759_state[data];
 
 	/* clamp the state to 0..15 */
 	if (chip->adpcm_state < 0)
@@ -260,7 +249,7 @@ INLINE void update_adpcm(upd7759_state *chip, int data)
 
 *************************************************************/
 
-static void advance_state(upd7759_state *chip)
+static void advance_state(struct upd7759_chip *chip)
 {
 	switch (chip->state)
 	{
@@ -471,14 +460,14 @@ static void advance_state(upd7759_state *chip)
 
 *************************************************************/
 
-static STREAM_UPDATE( upd7759_update )
+static void upd7759_update(void *param, stream_sample_t **inputs, stream_sample_t **_buffer, int samples)
 {
-	upd7759_state *chip = (upd7759_state *)param;
+	struct upd7759_chip *chip = param;
 	INT32 clocks_left = chip->clocks_left;
 	INT16 sample = chip->sample;
 	UINT32 step = chip->step;
 	UINT32 pos = chip->pos;
-	stream_sample_t *buffer = outputs[0];
+	stream_sample_t *buffer = _buffer[0];
 
 	/* loop until done */
 	if (chip->state != STATE_IDLE)
@@ -536,7 +525,7 @@ static STREAM_UPDATE( upd7759_update )
 
 static TIMER_CALLBACK( upd7759_slave_update )
 {
-	upd7759_state *chip = (upd7759_state *)ptr;
+	struct upd7759_chip *chip = ptr;
 	UINT8 olddrq = chip->drq;
 
 	/* update the stream */
@@ -548,7 +537,7 @@ static TIMER_CALLBACK( upd7759_slave_update )
 	/* if the DRQ changed, update it */
 	logerror("slave_update: DRQ %d->%d\n", olddrq, chip->drq);
 	if (olddrq != chip->drq && chip->drqcallback)
-		(*chip->drqcallback)(chip->device, chip->drq);
+		(*chip->drqcallback)(chip->drq);
 
 	/* set a timer to go off when that is done */
 	if (chip->state != STATE_IDLE)
@@ -563,7 +552,7 @@ static TIMER_CALLBACK( upd7759_slave_update )
 
 *************************************************************/
 
-static void upd7759_reset(upd7759_state *chip)
+static void upd7759_reset(struct upd7759_chip *chip)
 {
 	chip->pos                = 0;
 	chip->fifo_in            = 0;
@@ -591,76 +580,71 @@ static void upd7759_reset(upd7759_state *chip)
 }
 
 
-static DEVICE_RESET( upd7759 )
-{
-	upd7759_reset(get_safe_token(device));
-}
-
-
 static STATE_POSTLOAD( upd7759_postload )
 {
-	upd7759_state *chip = (upd7759_state *)param;
+	struct upd7759_chip *chip = (struct upd7759_chip *)param;
 	chip->rom = chip->rombase + chip->romoffset;
 }
 
 
-static void register_for_save(upd7759_state *chip, const device_config *device)
+static void register_for_save(struct upd7759_chip *chip, int index)
 {
-	state_save_register_device_item(device, 0, chip->pos);
-	state_save_register_device_item(device, 0, chip->step);
+	state_save_register_item("upd7759", index, chip->pos);
+	state_save_register_item("upd7759", index, chip->step);
 
-	state_save_register_device_item(device, 0, chip->fifo_in);
-	state_save_register_device_item(device, 0, chip->reset);
-	state_save_register_device_item(device, 0, chip->start);
-	state_save_register_device_item(device, 0, chip->drq);
+	state_save_register_item("upd7759", index, chip->fifo_in);
+	state_save_register_item("upd7759", index, chip->reset);
+	state_save_register_item("upd7759", index, chip->start);
+	state_save_register_item("upd7759", index, chip->drq);
 
-	state_save_register_device_item(device, 0, chip->state);
-	state_save_register_device_item(device, 0, chip->clocks_left);
-	state_save_register_device_item(device, 0, chip->nibbles_left);
-	state_save_register_device_item(device, 0, chip->repeat_count);
-	state_save_register_device_item(device, 0, chip->post_drq_state);
-	state_save_register_device_item(device, 0, chip->post_drq_clocks);
-	state_save_register_device_item(device, 0, chip->req_sample);
-	state_save_register_device_item(device, 0, chip->last_sample);
-	state_save_register_device_item(device, 0, chip->block_header);
-	state_save_register_device_item(device, 0, chip->sample_rate);
-	state_save_register_device_item(device, 0, chip->first_valid_header);
-	state_save_register_device_item(device, 0, chip->offset);
-	state_save_register_device_item(device, 0, chip->repeat_offset);
+	state_save_register_item("upd7759", index, chip->state);
+	state_save_register_item("upd7759", index, chip->clocks_left);
+	state_save_register_item("upd7759", index, chip->nibbles_left);
+	state_save_register_item("upd7759", index, chip->repeat_count);
+	state_save_register_item("upd7759", index, chip->post_drq_state);
+	state_save_register_item("upd7759", index, chip->post_drq_clocks);
+	state_save_register_item("upd7759", index, chip->req_sample);
+	state_save_register_item("upd7759", index, chip->last_sample);
+	state_save_register_item("upd7759", index, chip->block_header);
+	state_save_register_item("upd7759", index, chip->sample_rate);
+	state_save_register_item("upd7759", index, chip->first_valid_header);
+	state_save_register_item("upd7759", index, chip->offset);
+	state_save_register_item("upd7759", index, chip->repeat_offset);
 
-	state_save_register_device_item(device, 0, chip->adpcm_state);
-	state_save_register_device_item(device, 0, chip->adpcm_data);
-	state_save_register_device_item(device, 0, chip->sample);
+	state_save_register_item("upd7759", index, chip->adpcm_state);
+	state_save_register_item("upd7759", index, chip->adpcm_data);
+	state_save_register_item("upd7759", index, chip->sample);
 
-	state_save_register_device_item(device, 0, chip->romoffset);
-	state_save_register_postload(device->machine, upd7759_postload, chip);
+	state_save_register_item("upd7759", index, chip->romoffset);
+	state_save_register_postload(Machine, upd7759_postload, chip);
 }
 
 
-static DEVICE_START( upd7759 )
+static void *upd7759_start(int sndindex, int clock, const void *config)
 {
-	static const upd7759_interface defintrf = { 0 };
-	const upd7759_interface *intf = (device->static_config != NULL) ? (const upd7759_interface *)device->static_config : &defintrf;
-	upd7759_state *chip = get_safe_token(device);
+	const struct upd7759_interface *intf = config;
+	struct upd7759_chip *chip;
 
-	chip->device = device;
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
 
 	/* allocate a stream channel */
-	chip->channel = stream_create(device, 0, 1, device->clock/4, chip, upd7759_update);
+	chip->channel = stream_create(0, 1, clock/4, chip, upd7759_update);
 
 	/* compute the stepping rate based on the chip's clock speed */
 	chip->step = 4 * FRAC_ONE;
 
 	/* compute the clock period */
-	chip->clock_period = ATTOTIME_IN_HZ(device->clock);
+	chip->clock_period = ATTOTIME_IN_HZ(clock);
 
 	/* set the intial state */
 	chip->state = STATE_IDLE;
 
 	/* compute the ROM base or allocate a timer */
-	chip->rom = chip->rombase = device->region;
-	if (chip->rom == NULL)
-		chip->timer = timer_alloc(device->machine, upd7759_slave_update, chip);
+	if (intf->region != 0)
+		chip->rom = chip->rombase = memory_region(intf->region);
+	else
+		chip->timer = timer_alloc(upd7759_slave_update, chip);
 
 	/* set the DRQ callback */
 	chip->drqcallback = intf->drqcallback;
@@ -672,7 +656,9 @@ static DEVICE_START( upd7759 )
 	/* toggle the reset line to finish the reset */
 	upd7759_reset(chip);
 
-	register_for_save(chip, device);
+	register_for_save(chip, sndindex);
+
+	return chip;
 }
 
 
@@ -683,10 +669,10 @@ static DEVICE_START( upd7759 )
 
 *************************************************************/
 
-void upd7759_reset_w(const device_config *device, UINT8 data)
+void upd7759_reset_w(int which, UINT8 data)
 {
 	/* update the reset value */
-	upd7759_state *chip = get_safe_token(device);
+	struct upd7759_chip *chip = sndti_token(SOUND_UPD7759, which);
 	UINT8 oldreset = chip->reset;
 	chip->reset = (data != 0);
 
@@ -698,10 +684,10 @@ void upd7759_reset_w(const device_config *device, UINT8 data)
 		upd7759_reset(chip);
 }
 
-void upd7759_start_w(const device_config *device, UINT8 data)
+void upd7759_start_w(int which, UINT8 data)
 {
 	/* update the start value */
-	upd7759_state *chip = get_safe_token(device);
+	struct upd7759_chip *chip = sndti_token(SOUND_UPD7759, which);
 	UINT8 oldstart = chip->start;
 	chip->start = (data != 0);
 
@@ -722,28 +708,61 @@ void upd7759_start_w(const device_config *device, UINT8 data)
 }
 
 
-WRITE8_DEVICE_HANDLER( upd7759_port_w )
+void upd7759_port_w(int which, UINT8 data)
 {
 	/* update the FIFO value */
-	upd7759_state *chip = get_safe_token(device);
+	struct upd7759_chip *chip = sndti_token(SOUND_UPD7759, which);
 	chip->fifo_in = data;
 }
 
 
-int upd7759_busy_r(const device_config *device)
+int upd7759_busy_r(int which)
 {
 	/* return /BUSY */
-	upd7759_state *chip = get_safe_token(device);
+	struct upd7759_chip *chip = sndti_token(SOUND_UPD7759, which);
 	return (chip->state == STATE_IDLE);
 }
 
 
-void upd7759_set_bank_base(const device_config *device, UINT32 base)
+void upd7759_set_bank_base(int which, UINT32 base)
 {
-	upd7759_state *chip = get_safe_token(device);
+	struct upd7759_chip *chip = sndti_token(SOUND_UPD7759, which);
 	chip->rom = chip->rombase + base;
 	chip->romoffset = base;
 }
+
+
+
+/************************************************************
+
+    Convenience handlers
+
+*************************************************************/
+
+WRITE8_HANDLER(upd7759_0_start_w)
+{
+	upd7759_start_w(0,data);
+}
+
+
+WRITE8_HANDLER(upd7759_0_reset_w)
+{
+	upd7759_reset_w(0,data);
+}
+
+
+WRITE8_HANDLER(upd7759_0_port_w)
+{
+	upd7759_port_w(0,data);
+}
+
+
+READ8_HANDLER(upd7759_0_busy_r)
+{
+	return upd7759_busy_r(0);
+}
+
+
 
 
 
@@ -751,24 +770,33 @@ void upd7759_set_bank_base(const device_config *device, UINT32 base)
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( upd7759 )
+static void upd7759_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void upd7759_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(upd7759_state); 			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( upd7759 );		break;
-		case DEVINFO_FCT_STOP:							/* Nothing */									break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( upd7759 );		break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = upd7759_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = upd7759_start;			break;
+		case SNDINFO_PTR_STOP:							/* Nothing */							break;
+		case SNDINFO_PTR_RESET:							/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "UPD7759");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "NEC ADPCM");					break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "UPD7759";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "NEC ADPCM";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

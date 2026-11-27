@@ -21,16 +21,19 @@
             - calls mame_validitychecks() [validity.c] to perform validity checks on all compiled drivers
             - calls setjmp to prepare for deep error handling
             - begins resource tracking (level 1)
-            - calls create_machine [mame.c] to initialize the running_machine structure
+            - calls create_machine [mame.c] to initialize the Machine structure
             - calls init_machine() [mame.c]
 
             init_machine() [mame.c]
+                - calls cpuintrf_init() [cpuintrf.c] to determine which CPUs are available
+                - calls sndintrf_init() [sndintrf.c] to determine which sound chips are available
                 - calls fileio_init() [fileio.c] to initialize file I/O info
                 - calls config_init() [config.c] to initialize configuration system
                 - calls input_init() [input.c] to initialize the input system
                 - calls output_init() [output.c] to initialize the output system
                 - calls state_init() [state.c] to initialize save state system
                 - calls state_save_allow_registration() [state.c] to allow registrations
+                - calls drawgfx_init() [drawgfx.c] to initialize rendering globals
                 - calls palette_init() [palette.c] to initialize palette system
                 - calls render_init() [render.c] to initialize the rendering system
                 - calls ui_init() [ui.c] to initialize the user interface
@@ -44,13 +47,14 @@
                 - calls memory_init() [memory.c] to process the game's memory maps
                 - calls cpuexec_init() [cpuexec.c] to initialize the CPUs
                 - calls watchdog_init() [watchdog.c] to initialize the watchdog system
+                - calls cpuint_init() [cpuint.c] to initialize the CPU interrupts
                 - calls the driver's DRIVER_INIT callback
                 - calls device_list_start() [devintrf.c] to start any devices
                 - calls video_init() [video.c] to start the video system
                 - calls tilemap_init() [tilemap.c] to start the tilemap system
                 - calls crosshair_init() [crsshair.c] to configure the crosshairs
                 - calls sound_init() [sound.c] to start the audio system
-                - calls debugger_init() [debugger.c] to set up the debugger
+                - calls mame_debug_init() [debugcpu.c] to set up the debugger
                 - calls the driver's MACHINE_START, SOUND_START, and VIDEO_START callbacks
                 - disposes of regions marked as disposable
                 - calls saveload_init() [mame.c] to set up for save/load
@@ -84,14 +88,23 @@
 #include "render.h"
 #include "ui.h"
 #include "uimenu.h"
-#include "uiinput.h"
-#include "streams.h"
 #include "deprecat.h"
+
+#ifdef ENABLE_DEBUGGER
 #include "debug/debugcon.h"
+#endif
 
 #include <stdarg.h>
 #include <setjmp.h>
 #include <time.h>
+
+
+
+/***************************************************************************
+    CONSTANTS
+***************************************************************************/
+
+#define MAX_MEMORY_REGIONS		32
 
 
 
@@ -102,12 +115,10 @@
 typedef struct _region_info region_info;
 struct _region_info
 {
-	region_info *	next;
-	astring *		name;
+	UINT8 *			base;
 	UINT32			length;
+	UINT32			type;
 	UINT32			flags;
-	UINT8			padding[32 - 2 * sizeof(void *) - 2 * sizeof(UINT32)];
-	UINT8			base[1];
 };
 
 
@@ -152,7 +163,7 @@ struct _mame_private
 	attotime		saveload_schedule_time;
 
 	/* array of memory regions */
-	region_info	*	regions;
+	region_info		mem_region[MAX_MEMORY_REGIONS];
 
 	/* error recovery and exiting */
 	jmp_buf			fatal_error_jmpbuf;
@@ -172,7 +183,7 @@ struct _mame_private
 ***************************************************************************/
 
 /* the active machine */
-static running_machine *global_machine;
+running_machine *Machine;
 
 /* the current options */
 static core_options *mame_opts;
@@ -195,6 +206,58 @@ const char mame_disclaimer[] =
 	"images is a violation of copyright law and should be promptly reported to the\n"
 	"authors so that appropriate legal action can be taken.\n";
 
+const char *const memory_region_names[REGION_MAX] =
+{
+	"REGION_INVALID",
+	"REGION_CPU1",
+	"REGION_CPU2",
+	"REGION_CPU3",
+	"REGION_CPU4",
+	"REGION_CPU5",
+	"REGION_CPU6",
+	"REGION_CPU7",
+	"REGION_CPU8",
+	"REGION_GFX1",
+	"REGION_GFX2",
+	"REGION_GFX3",
+	"REGION_GFX4",
+	"REGION_GFX5",
+	"REGION_GFX6",
+	"REGION_GFX7",
+	"REGION_GFX8",
+	"REGION_PROMS",
+	"REGION_SOUND1",
+	"REGION_SOUND2",
+	"REGION_SOUND3",
+	"REGION_SOUND4",
+	"REGION_SOUND5",
+	"REGION_SOUND6",
+	"REGION_SOUND7",
+	"REGION_SOUND8",
+	"REGION_USER1",
+	"REGION_USER2",
+	"REGION_USER3",
+	"REGION_USER4",
+	"REGION_USER5",
+	"REGION_USER6",
+	"REGION_USER7",
+	"REGION_USER8",
+	"REGION_USER9",
+	"REGION_USER10",
+	"REGION_USER11",
+	"REGION_USER12",
+	"REGION_USER13",
+	"REGION_USER14",
+	"REGION_USER15",
+	"REGION_USER16",
+	"REGION_USER17",
+	"REGION_USER18",
+	"REGION_USER19",
+	"REGION_USER20",
+	"REGION_DISKS",
+	"REGION_PLDS"
+};
+
 
 
 /***************************************************************************
@@ -203,9 +266,10 @@ const char mame_disclaimer[] =
 
 extern int mame_validitychecks(const game_driver *driver);
 
-static int parse_ini_file(core_options *options, const char *name, int priority);
+static int parse_ini_file(core_options *options, const char *name);
 
 static running_machine *create_machine(const game_driver *driver);
+static void prepare_machine(running_machine *machine);
 static void destroy_machine(running_machine *machine);
 static void init_machine(running_machine *machine);
 static TIMER_CALLBACK( soft_reset );
@@ -216,25 +280,6 @@ static void handle_save(running_machine *machine);
 static void handle_load(running_machine *machine);
 
 static void logfile_callback(running_machine *machine, const char *buffer);
-
-
-
-/***************************************************************************
-    CORE IMPLEMENTATION
-***************************************************************************/
-
-/*-------------------------------------------------
-    eat_all_cpu_cycles - eat a ton of cycles on
-    all CPUs to force a quick exit
--------------------------------------------------*/
-
-INLINE void eat_all_cpu_cycles(running_machine *machine)
-{
-	const device_config *cpu;
-
-	for (cpu = machine->firstcpu; cpu != NULL; cpu = cpu_next(cpu))
-		cpu_eat_cycles(cpu, 1000000000);
-}
 
 
 
@@ -273,7 +318,7 @@ int mame_execute(core_options *options)
 		/* if no driver, use the internal empty driver */
 		if (driver == NULL)
 		{
-			driver = &GAME_NAME(empty);
+			driver = &driver_empty;
 			if (firstgame)
 				started_empty = TRUE;
 		}
@@ -289,13 +334,14 @@ int mame_execute(core_options *options)
 
 		/* create the machine structure and driver */
 		machine = create_machine(driver);
+		prepare_machine(machine);
 		mame = machine->mame_data;
 
 		/* start in the "pre-init phase" */
 		mame->current_phase = MAME_PHASE_PREINIT;
 
 		/* looooong term: remove this */
-		global_machine = machine;
+		Machine = machine;
 
 		init_resource_tracking();
 
@@ -326,8 +372,7 @@ int mame_execute(core_options *options)
 
 			/* load the configuration settings and NVRAM */
 			settingsloaded = config_load_settings(machine);
-			nvram_load(machine);
-			sound_mute(machine, FALSE);
+			nvram_load();
 
 			/* display the startup screens */
 			ui_display_startup_screens(machine, firstrun, !settingsloaded);
@@ -345,7 +390,7 @@ int mame_execute(core_options *options)
 			mame->hard_reset_pending = FALSE;
 			while ((!mame->hard_reset_pending && !mame->exit_pending) || mame->saveload_pending_file != NULL)
 			{
-				profiler_mark_start(PROFILER_EXTRA);
+				profiler_mark(PROFILER_EXTRA);
 
 				/* execute CPUs if not paused */
 				if (!mame->paused)
@@ -356,10 +401,10 @@ int mame_execute(core_options *options)
 					video_frame_update(machine, FALSE);
 
 				/* handle save/load */
-				if (mame->saveload_schedule_callback != NULL)
+				if (mame->saveload_schedule_callback)
 					(*mame->saveload_schedule_callback)(machine);
 
-				profiler_mark_end();
+				profiler_mark(PROFILER_END);
 			}
 
 			/* and out via the exit phase */
@@ -369,8 +414,7 @@ int mame_execute(core_options *options)
 			end_resource_tracking();
 
 			/* save the NVRAM and configuration */
-			sound_mute(machine, TRUE);
-			nvram_save(machine);
+			nvram_save();
 			config_save_settings(machine);
 		}
 		mame->fatal_error_jmpbuf_valid = FALSE;
@@ -450,7 +494,7 @@ void add_frame_callback(running_machine *machine, void (*callback)(running_machi
 	assert_always(mame_get_phase(machine) == MAME_PHASE_INIT, "Can only call add_frame_callback at init time!");
 
 	/* allocate memory */
-	cb = alloc_or_die(callback_item);
+	cb = malloc_or_die(sizeof(*cb));
 
 	/* add us to the end of the list */
 	cb->func.frame = callback;
@@ -473,7 +517,7 @@ void add_reset_callback(running_machine *machine, void (*callback)(running_machi
 	assert_always(mame_get_phase(machine) == MAME_PHASE_INIT, "Can only call add_reset_callback at init time!");
 
 	/* allocate memory */
-	cb = alloc_or_die(callback_item);
+	cb = malloc_or_die(sizeof(*cb));
 
 	/* add us to the end of the list */
 	cb->func.reset = callback;
@@ -496,7 +540,7 @@ void add_pause_callback(running_machine *machine, void (*callback)(running_machi
 	assert_always(mame_get_phase(machine) == MAME_PHASE_INIT, "Can only call add_pause_callback at init time!");
 
 	/* allocate memory */
-	cb = alloc_or_die(callback_item);
+	cb = malloc_or_die(sizeof(*cb));
 
 	/* add us to the end of the list */
 	cb->func.pause = callback;
@@ -519,7 +563,7 @@ void add_exit_callback(running_machine *machine, void (*callback)(running_machin
 	assert_always(mame_get_phase(machine) == MAME_PHASE_INIT, "Can only call add_exit_callback at init time!");
 
 	/* allocate memory */
-	cb = alloc_or_die(callback_item);
+	cb = malloc_or_die(sizeof(*cb));
 
 	/* add us to the head of the list */
 	cb->func.exit = callback;
@@ -543,17 +587,6 @@ void mame_frame_update(running_machine *machine)
 }
 
 
-/*-------------------------------------------------
-    mame_is_valid_machine - return true if the
-    given machine is valid
--------------------------------------------------*/
-
-int mame_is_valid_machine(running_machine *machine)
-{
-	return (machine != NULL && machine == global_machine);
-}
-
-
 
 /***************************************************************************
     GLOBAL SYSTEM STATES
@@ -571,7 +604,7 @@ void mame_schedule_exit(running_machine *machine)
 	if (started_empty && options_get_string(mame_options(), OPTION_GAMENAME)[0] != 0)
 	{
 		options_set_string(mame_options(), OPTION_GAMENAME, "", OPTION_PRIORITY_CMDLINE);
-		ui_menu_force_game_select(machine);
+		ui_menu_force_game_select();
 	}
 
 	/* otherwise, exit for real */
@@ -579,7 +612,8 @@ void mame_schedule_exit(running_machine *machine)
 		mame->exit_pending = TRUE;
 
 	/* if we're executing, abort out immediately */
-	eat_all_cpu_cycles(machine);
+	if (cpu_getactivecpu() >= 0)
+		activecpu_adjust_icount(-activecpu_get_icount() - 1);
 
 	/* if we're autosaving on exit, schedule a save as well */
 	if (options_get_bool(mame_options(), OPTION_AUTOSAVE) && (machine->gamedrv->flags & GAME_SUPPORTS_SAVE))
@@ -598,7 +632,8 @@ void mame_schedule_hard_reset(running_machine *machine)
 	mame->hard_reset_pending = TRUE;
 
 	/* if we're executing, abort out immediately */
-	eat_all_cpu_cycles(machine);
+	if (cpu_getactivecpu() >= 0)
+		activecpu_adjust_icount(-activecpu_get_icount() - 1);
 }
 
 
@@ -617,7 +652,8 @@ void mame_schedule_soft_reset(running_machine *machine)
 	mame_pause(machine, FALSE);
 
 	/* if we're executing, abort out immediately */
-	eat_all_cpu_cycles(machine);
+	if (cpu_getactivecpu() >= 0)
+		activecpu_adjust_icount(-activecpu_get_icount() - 1);
 }
 
 
@@ -633,7 +669,8 @@ void mame_schedule_new_driver(running_machine *machine, const game_driver *drive
 	mame->new_driver_pending = driver;
 
 	/* if we're executing, abort out immediately */
-	eat_all_cpu_cycles(machine);
+	if (cpu_getactivecpu() >= 0)
+		activecpu_adjust_icount(-activecpu_get_icount() - 1);
 }
 
 
@@ -677,7 +714,7 @@ void mame_schedule_save(running_machine *machine, const char *filename)
 
 	/* note the start time and set a timer for the next timeslice to actually schedule it */
 	mame->saveload_schedule_callback = handle_save;
-	mame->saveload_schedule_time = timer_get_time(machine);
+	mame->saveload_schedule_time = timer_get_time();
 
 	/* we can't be paused since we need to clear out anonymous timers */
 	mame_pause(machine, FALSE);
@@ -698,24 +735,10 @@ void mame_schedule_load(running_machine *machine, const char *filename)
 
 	/* note the start time and set a timer for the next timeslice to actually schedule it */
 	mame->saveload_schedule_callback = handle_load;
-	mame->saveload_schedule_time = timer_get_time(machine);
+	mame->saveload_schedule_time = timer_get_time();
 
 	/* we can't be paused since we need to clear out anonymous timers */
 	mame_pause(machine, FALSE);
-}
-
-
-/*-------------------------------------------------
-    mame_is_save_or_load_pending - is a save or
-    load pending?
--------------------------------------------------*/
-
-int mame_is_save_or_load_pending(running_machine *machine)
-{
-	/* we can't check for saveload_pending_file here because it will bypass */
-	/* required UI screens if a state is queued from the command line */
-	mame_private *mame = machine->mame_data;
-	return (mame->saveload_pending_file != NULL);
 }
 
 
@@ -770,57 +793,72 @@ int mame_is_paused(running_machine *machine)
 ***************************************************************************/
 
 /*-------------------------------------------------
-    memory_region_alloc - allocates memory for a
-    region
+    memory_region_to_index - returns an index
+    given either an index or a REGION_* identifier
 -------------------------------------------------*/
 
-UINT8 *memory_region_alloc(running_machine *machine, const char *name, UINT32 length, UINT32 flags)
+static int memory_region_to_index(mame_private *mame, int num)
 {
-	mame_private *mame = machine->mame_data;
-	region_info **infoptr, *info;
+	int i;
 
-    /* make sure we don't have a region of the same name; also find the end of the list */
-    for (infoptr = &mame->regions; *infoptr != NULL; infoptr = &(*infoptr)->next)
-    	if (astring_cmpc((*infoptr)->name, name) == 0)
-    		fatalerror("memory_region_alloc called with duplicate region name \"%s\"\n", name);
+	/* if we're already an index, stop there */
+	if (num < MAX_MEMORY_REGIONS)
+		return num;
 
-	/* allocate the region */
-	info = (region_info *)alloc_array_or_die(UINT8, sizeof(*info) + length);
-	info->next = NULL;
-	info->name = astring_dupc(name);
-	info->length = length;
-	info->flags = flags;
+	/* scan for a match */
+	for (i = 0; i < MAX_MEMORY_REGIONS; i++)
+		if (mame->mem_region[i].type == num)
+			return i;
 
-	/* hook us into the list */
-	*infoptr = info;
-	return info->base;
+	return -1;
 }
 
 
 /*-------------------------------------------------
-    memory_region_free - releases memory for a
+    new_memory_region - allocates memory for a
     region
 -------------------------------------------------*/
 
-void memory_region_free(running_machine *machine, const char *name)
+UINT8 *new_memory_region(running_machine *machine, int type, UINT32 length, UINT32 flags)
 {
 	mame_private *mame = machine->mame_data;
-	region_info **infoptr;
+    int num;
 
-	/* find the region */
-	for (infoptr = &mame->regions; *infoptr != NULL; infoptr = &(*infoptr)->next)
-		if (astring_cmpc((*infoptr)->name, name) == 0)
-		{
-			region_info *info = *infoptr;
+    assert(type >= MAX_MEMORY_REGIONS);
 
-			/* remove us from the list */
-			*infoptr = info->next;
-
-			/* free the region */
-			astring_free(info->name);
-			free(info);
+    /* find a free slot */
+	for (num = 0; num < MAX_MEMORY_REGIONS; num++)
+		if (mame->mem_region[num].base == NULL)
 			break;
-		}
+	if (num < 0)
+		fatalerror("Out of memory regions!");
+
+    /* allocate the region */
+	mame->mem_region[num].length = length;
+	mame->mem_region[num].type = type;
+	mame->mem_region[num].flags = flags;
+	mame->mem_region[num].base = malloc_or_die(length);
+	return mame->mem_region[num].base;
+}
+
+
+/*-------------------------------------------------
+    free_memory_region - releases memory for a
+    region
+-------------------------------------------------*/
+
+void free_memory_region(running_machine *machine, int num)
+{
+	mame_private *mame = machine->mame_data;
+
+	/* convert to an index and bail if invalid */
+	num = memory_region_to_index(mame, num);
+	if (num < 0)
+		return;
+
+	/* free the region in question */
+	free(mame->mem_region[num].base);
+	memset(&mame->mem_region[num], 0, sizeof(mame->mem_region[num]));
 }
 
 
@@ -829,21 +867,14 @@ void memory_region_free(running_machine *machine, const char *name)
     region
 -------------------------------------------------*/
 
-UINT8 *memory_region(running_machine *machine, const char *name)
+UINT8 *memory_region(int num)
 {
+	running_machine *machine = Machine;
 	mame_private *mame = machine->mame_data;
-	region_info *info;
 
-    /* NULL tag always fails */
-    if (name == NULL)
-    	return NULL;
-
-    /* make sure we don't have a region of the same name */
-    for (info = mame->regions; info != NULL; info = info->next)
-    	if (astring_cmpc(info->name, name) == 0)
-    		return info->base;
-
-    return NULL;
+	/* convert to an index and return the result */
+	num = memory_region_to_index(mame, num);
+	return (num >= 0) ? mame->mem_region[num].base : NULL;
 }
 
 
@@ -852,21 +883,29 @@ UINT8 *memory_region(running_machine *machine, const char *name)
     memory region
 -------------------------------------------------*/
 
-UINT32 memory_region_length(running_machine *machine, const char *name)
+UINT32 memory_region_length(int num)
+{
+	running_machine *machine = Machine;
+	mame_private *mame = machine->mame_data;
+
+	/* convert to an index and return the result */
+	num = memory_region_to_index(mame, num);
+	return (num >= 0) ? mame->mem_region[num].length : 0;
+}
+
+
+/*-------------------------------------------------
+    memory_region_type - returns the type of a
+    memory region
+-------------------------------------------------*/
+
+UINT32 memory_region_type(running_machine *machine, int num)
 {
 	mame_private *mame = machine->mame_data;
-	region_info *info;
 
-    /* NULL tag always fails */
-    if (name == NULL)
-    	return 0;
-
-    /* make sure we don't have a region of the same name */
-    for (info = mame->regions; info != NULL; info = info->next)
-    	if (astring_cmpc(info->name, name) == 0)
-    		return info->length;
-
-    return 0;
+	/* convert to an index and return the result */
+	num = memory_region_to_index(mame, num);
+	return (num >= 0) ? mame->mem_region[num].type : 0;
 }
 
 
@@ -875,49 +914,13 @@ UINT32 memory_region_length(running_machine *machine, const char *name)
     memory region
 -------------------------------------------------*/
 
-UINT32 memory_region_flags(running_machine *machine, const char *name)
+UINT32 memory_region_flags(running_machine *machine, int num)
 {
 	mame_private *mame = machine->mame_data;
-	region_info *info;
 
-    /* NULL tag always fails */
-    if (name == NULL)
-    	return 0;
-
-    /* make sure we don't have a region of the same name */
-    for (info = mame->regions; info != NULL; info = info->next)
-    	if (astring_cmpc(info->name, name) == 0)
-    		return info->flags;
-
-    return 0;
-}
-
-
-/*-------------------------------------------------
-    memory_region_next - the name of the next
-    memory region (or the first if name == NULL)
--------------------------------------------------*/
-
-const char *memory_region_next(running_machine *machine, const char *name)
-{
-	mame_private *mame = machine->mame_data;
-	region_info *info;
-
-	/* if there's nothing in this class, fail immediately */
-    info = mame->regions;
-	if (info == NULL)
-		return NULL;
-
-	/* NULL means return the first */
-    if (name == NULL)
-    	return astring_c(info->name);
-
-    /* make sure we don't have a region of the same name */
-    for ( ; info != NULL; info = info->next)
-    	if (astring_cmpc(info->name, name) == 0)
-    		return (info->next != NULL) ? astring_c(info->next->name) : NULL;
-
-    return NULL;
+	/* convert to an index and return the result */
+	num = memory_region_to_index(mame, num);
+	return (num >= 0) ? mame->mem_region[num].flags : 0;
 }
 
 
@@ -1148,7 +1151,7 @@ static void fatalerror_common(running_machine *machine, int exitcode, const char
 
 void CLIB_DECL fatalerror(const char *text, ...)
 {
-	running_machine *machine = global_machine;
+	running_machine *machine = Machine;
 	va_list arg;
 
 	/* dump to the buffer; assume no one writes >2k lines this way */
@@ -1160,8 +1163,9 @@ void CLIB_DECL fatalerror(const char *text, ...)
 }
 
 
-void CLIB_DECL fatalerror_exitcode(running_machine *machine, int exitcode, const char *text, ...)
+void CLIB_DECL fatalerror_exitcode(int exitcode, const char *text, ...)
 {
+	running_machine *machine = Machine;
 	va_list arg;
 
 	/* dump to the buffer; assume no one writes >2k lines this way */
@@ -1206,7 +1210,7 @@ void CLIB_DECL popmessage(const char *format, ...)
 
 void CLIB_DECL logerror(const char *format, ...)
 {
-	running_machine *machine = global_machine;
+	running_machine *machine = Machine;
 
 	/* currently, we need a machine to do this */
 	if (machine != NULL)
@@ -1219,7 +1223,7 @@ void CLIB_DECL logerror(const char *format, ...)
 		{
 			va_list arg;
 
-			profiler_mark_start(PROFILER_LOGERROR);
+			profiler_mark(PROFILER_LOGERROR);
 
 			/* dump to the buffer */
 			va_start(arg, format);
@@ -1230,7 +1234,7 @@ void CLIB_DECL logerror(const char *format, ...)
 			for (cb = mame->logerror_callback_list; cb; cb = cb->next)
 				(*cb->func.log)(machine, giant_string_buffer);
 
-			profiler_mark_end();
+			profiler_mark(PROFILER_END);
 		}
 	}
 }
@@ -1248,7 +1252,7 @@ void add_logerror_callback(running_machine *machine, void (*callback)(running_ma
 
 	assert_always(mame_get_phase(machine) == MAME_PHASE_INIT, "Can only call add_logerror_callback at init time!");
 
-	cb = auto_alloc(machine, callback_item);
+	cb = auto_malloc(sizeof(*cb));
 	cb->func.log = callback;
 	cb->next = NULL;
 
@@ -1267,6 +1271,23 @@ static void logfile_callback(running_machine *machine, const char *buffer)
 	mame_private *mame = machine->mame_data;
 	if (mame->logfile != NULL)
 		mame_fputs(mame->logfile, buffer);
+}
+
+
+/*-------------------------------------------------
+    mame_find_cpu_index - return the index of the
+    given CPU, or -1 if not found
+-------------------------------------------------*/
+
+int mame_find_cpu_index(running_machine *machine, const char *tag)
+{
+	int cpunum;
+
+	for (cpunum = 0; cpunum < MAX_CPU; cpunum++)
+		if (machine->config->cpu[cpunum].tag && strcmp(machine->config->cpu[cpunum].tag, tag) == 0)
+			return cpunum;
+
+	return -1;
 }
 
 
@@ -1299,37 +1320,31 @@ void mame_parse_ini_files(core_options *options, const game_driver *driver)
 {
 	/* parse the INI file defined by the platform (e.g., "mame.ini") */
 	/* we do this twice so that the first file can change the INI path */
-	parse_ini_file(options, CONFIGNAME, OPTION_PRIORITY_MAME_INI);
-	parse_ini_file(options, CONFIGNAME, OPTION_PRIORITY_MAME_INI);
+	parse_ini_file(options, CONFIGNAME);
+	parse_ini_file(options, CONFIGNAME);
 
-	/* debug mode: parse "debug.ini" as well */
-	if (options_get_bool(options, OPTION_DEBUG))
-		parse_ini_file(options, "debug", OPTION_PRIORITY_DEBUG_INI);
+	/* debug builds: parse "debug.ini" as well */
+#ifdef ENABLE_DEBUGGER
+	parse_ini_file(options, "debug");
+#endif
 
 	/* if we have a valid game driver, parse game-specific INI files */
 	if (driver != NULL)
 	{
-#ifndef MESS
 		const game_driver *parent = driver_get_clone(driver);
 		const game_driver *gparent = (parent != NULL) ? driver_get_clone(parent) : NULL;
 		const device_config *device;
 		machine_config *config;
 		astring *sourcename;
 
-		/* parse "vertical.ini" or "horizont.ini" */
-		if (driver->flags & ORIENTATION_SWAP_XY)
-			parse_ini_file(options, "vertical", OPTION_PRIORITY_ORIENTATION_INI);
-		else
-			parse_ini_file(options, "horizont", OPTION_PRIORITY_ORIENTATION_INI);
-
 		/* parse "vector.ini" for vector games */
 		config = machine_config_alloc(driver->machine_config);
 		for (device = video_screen_first(config); device != NULL; device = video_screen_next(device))
 		{
-			const screen_config *scrconfig = (const screen_config *)device->inline_config;
+			const screen_config *scrconfig = device->inline_config;
 			if (scrconfig->type == SCREEN_TYPE_VECTOR)
 			{
-				parse_ini_file(options, "vector", OPTION_PRIORITY_VECTOR_INI);
+				parse_ini_file(options, "vector");
 				break;
 			}
 		}
@@ -1338,20 +1353,19 @@ void mame_parse_ini_files(core_options *options, const game_driver *driver)
 		/* next parse "source/<sourcefile>.ini"; if that doesn't exist, try <sourcefile>.ini */
 		sourcename = core_filename_extract_base(astring_alloc(), driver->source_file, TRUE);
 		astring_insc(sourcename, 0, "source" PATH_SEPARATOR);
-		if (!parse_ini_file(options, astring_c(sourcename), OPTION_PRIORITY_SOURCE_INI))
+		if (!parse_ini_file(options, astring_c(sourcename)))
 		{
 			core_filename_extract_base(sourcename, driver->source_file, TRUE);
-			parse_ini_file(options, astring_c(sourcename), OPTION_PRIORITY_SOURCE_INI);
+			parse_ini_file(options, astring_c(sourcename));
 		}
 		astring_free(sourcename);
 
 		/* then parent the grandparent, parent, and game-specific INIs */
 		if (gparent != NULL)
-			parse_ini_file(options, gparent->name, OPTION_PRIORITY_GPARENT_INI);
+			parse_ini_file(options, gparent->name);
 		if (parent != NULL)
-			parse_ini_file(options, parent->name, OPTION_PRIORITY_PARENT_INI);
-#endif	/* MESS */
-		parse_ini_file(options, driver->name, OPTION_PRIORITY_DRIVER_INI);
+			parse_ini_file(options, parent->name);
+		parse_ini_file(options, driver->name);
 	}
 }
 
@@ -1360,7 +1374,7 @@ void mame_parse_ini_files(core_options *options, const game_driver *driver)
     parse_ini_file - parse a single INI file
 -------------------------------------------------*/
 
-static int parse_ini_file(core_options *options, const char *name, int priority)
+static int parse_ini_file(core_options *options, const char *name)
 {
 	file_error filerr;
 	mame_file *file;
@@ -1379,7 +1393,7 @@ static int parse_ini_file(core_options *options, const char *name, int priority)
 
 	/* parse the file and close it */
 	mame_printf_verbose("Parsing %s.ini\n", name);
-	options_parse_ini_file(options, mame_core_file(file), priority);
+	options_parse_ini_file(options, mame_core_file(file), OPTION_PRIORITY_INI);
 	mame_fclose(file);
 	return TRUE;
 }
@@ -1395,13 +1409,13 @@ static running_machine *create_machine(const game_driver *driver)
 	running_machine *machine;
 
 	/* allocate memory for the machine */
-	machine = (running_machine *)malloc(sizeof(*machine));
+	machine = malloc(sizeof(*machine));
 	if (machine == NULL)
 		goto error;
 	memset(machine, 0, sizeof(*machine));
 
 	/* allocate memory for the internal mame_data */
-	machine->mame_data = (mame_private *)malloc(sizeof(*machine->mame_data));
+	machine->mame_data = malloc(sizeof(*machine->mame_data));
 	if (machine->mame_data == NULL)
 		goto error;
 	memset(machine->mame_data, 0, sizeof(*machine->mame_data));
@@ -1417,20 +1431,7 @@ static running_machine *create_machine(const game_driver *driver)
 		machine->driver_data = malloc(machine->config->driver_data_size);
 		if (machine->driver_data == NULL)
 			goto error;
-		memset(machine->driver_data, 0, machine->config->driver_data_size);
 	}
-
-	/* find devices */
-	machine->firstcpu = cpu_first(machine->config);
-	machine->primary_screen = video_screen_first(machine->config);
-
-	/* attach this machine to all the devices in the configuration */
-	device_list_attach_machine(machine);
-
-	/* fetch core options */
-	machine->sample_rate = options_get_int(mame_options(), OPTION_SAMPLERATE);
-	machine->debug_flags = options_get_bool(mame_options(), OPTION_DEBUG) ? (DEBUG_FLAG_ENABLED | DEBUG_FLAG_CALL_HOOK) : 0;
-
 	return machine;
 
 error:
@@ -1447,13 +1448,55 @@ error:
 
 
 /*-------------------------------------------------
+    prepare_machine - reset the state of the
+    machine object
+-------------------------------------------------*/
+
+static void prepare_machine(running_machine *machine)
+{
+	/* reset most portions of the machine */
+
+	/* graphics layout */
+	memset(machine->gfx, 0, sizeof(machine->gfx));
+
+	/* palette-related information */
+	machine->pens = NULL;
+	machine->shadow_table = NULL;
+
+	/* audio-related information */
+	machine->sample_rate = options_get_int(mame_options(), OPTION_SAMPLERATE);
+
+	/* input-related information */
+	machine->input_ports = NULL;
+	machine->record_file = NULL;
+	machine->playback_file = NULL;
+
+	/* debugger-related information */
+#ifdef ENABLE_DEBUGGER
+	machine->debug_mode = options_get_bool(mame_options(), OPTION_DEBUG);
+#else
+	machine->debug_mode = 0;
+#endif
+
+	/* reset the global MAME data and clear the other privates */
+	memset(machine->mame_data, 0, sizeof(*machine->mame_data));
+	machine->palette_data = NULL;
+	machine->streams_data = NULL;
+
+	/* reset the driver data */
+	if (machine->config->driver_data_size != 0)
+		memset(machine->driver_data, 0, machine->config->driver_data_size);
+}
+
+
+
+/*-------------------------------------------------
     destroy_machine - free the machine data
 -------------------------------------------------*/
 
 static void destroy_machine(running_machine *machine)
 {
-	assert(machine == global_machine);
-
+	assert(machine == Machine);
 	if (machine->driver_data != NULL)
 		free(machine->driver_data);
 	if (machine->config != NULL)
@@ -1463,7 +1506,7 @@ static void destroy_machine(running_machine *machine)
 	if (machine->basename != NULL)
 		free((void *)machine->basename);
 	free(machine);
-	global_machine = NULL;
+	Machine = NULL;
 }
 
 
@@ -1475,29 +1518,30 @@ static void init_machine(running_machine *machine)
 {
 	mame_private *mame = machine->mame_data;
 	time_t newbase;
+	int num;
 
 	/* initialize basic can't-fail systems here */
+	cpuintrf_init(machine);
+	sndintrf_init(machine);
 	fileio_init(machine);
 	config_init(machine);
 	input_init(machine);
 	output_init(machine);
 	state_init(machine);
-	state_save_allow_registration(machine, TRUE);
+	state_save_allow_registration(TRUE);
+	drawgfx_init(machine);
 	palette_init(machine);
 	render_init(machine);
 	ui_init(machine);
-#ifdef MESS
-	ui_mess_init(machine);
-#endif /* MESS */
 	generic_machine_init(machine);
 	generic_video_init(machine);
-	generic_sound_init(machine);
+	generic_sound_init();
 	mame->rand_seed = 0x9d14abd7;
 
 	/* initialize the timers and allocate a soft_reset timer */
 	/* this must be done before cpu_init so that CPU's can allocate timers */
 	timer_init(machine);
-	mame->soft_reset_timer = timer_alloc(machine, soft_reset, NULL);
+	mame->soft_reset_timer = timer_alloc(soft_reset, NULL);
 
 	/* init the osd layer */
 	osd_init(machine);
@@ -1512,26 +1556,18 @@ static void init_machine(running_machine *machine)
 	if (newbase != 0)
 		mame->base_time = newbase;
 
-	/* intialize UI input */
-	ui_input_init(machine);
-
-	/* initialize the streams engine before the sound devices start */
-	streams_init(machine);
-
 	/* first load ROMs, then populate memory, and finally initialize CPUs */
 	/* these operations must proceed in this order */
-	rom_init(machine);
+	rom_init(machine, machine->gamedrv->rom);
 	memory_init(machine);
 	cpuexec_init(machine);
 	watchdog_init(machine);
+	cpuint_init(machine);
 
 #ifdef MESS
 	/* first MESS initialization */
 	mess_predevice_init(machine);
 #endif /* MESS */
-
-	/* start up the devices */
-	device_list_start(machine);
 
 	/* call the game driver's init function */
 	/* this is where decryption is done and memory maps are altered */
@@ -1539,6 +1575,9 @@ static void init_machine(running_machine *machine)
 	ui_set_startup_text(machine, "Initializing...", TRUE);
 	if (machine->gamedrv->driver_init != NULL)
 		(*machine->gamedrv->driver_init)(machine);
+
+	/* start up the devices */
+	device_list_start(machine);
 
 #ifdef MESS
 	/* second MESS initialization */
@@ -1552,17 +1591,21 @@ static void init_machine(running_machine *machine)
 
 	sound_init(machine);
 
+#ifdef ENABLE_DEBUGGER
 	/* initialize the debugger */
-	if ((machine->debug_flags & DEBUG_FLAG_ENABLED) != 0)
-		debugger_init(machine);
+	if (machine->debug_mode)
+		mame_debug_init(machine);
+#endif
 
 	/* call the driver's _START callbacks */
-	if (machine->config->machine_start != NULL)
-		(*machine->config->machine_start)(machine);
-	if (machine->config->sound_start != NULL)
-		(*machine->config->sound_start)(machine);
-	if (machine->config->video_start != NULL)
-		(*machine->config->video_start)(machine);
+	if (machine->config->machine_start != NULL) (*machine->config->machine_start)(machine);
+	if (machine->config->sound_start != NULL) (*machine->config->sound_start)(machine);
+	if (machine->config->video_start != NULL) (*machine->config->video_start)(machine);
+
+	/* free memory regions allocated with REGIONFLAG_DISPOSE (typically gfx roms) */
+	for (num = 0; num < MAX_MEMORY_REGIONS; num++)
+		if (mame->mem_region[num].flags & ROMREGION_DISPOSE)
+			free_memory_region(machine, num);
 
 	/* initialize miscellaneous systems */
 	saveload_init(machine);
@@ -1592,11 +1635,12 @@ static TIMER_CALLBACK( soft_reset )
 	begin_resource_tracking();
 
 	/* allow save state registrations during the reset */
-	state_save_allow_registration(machine, TRUE);
+	state_save_allow_registration(TRUE);
 
-	/* call all registered reset callbacks */
-	for (cb = machine->mame_data->reset_callback_list; cb; cb = cb->next)
-		(*cb->func.reset)(machine);
+	/* unfortunately, we can't rely on callbacks to reset the interrupt */
+	/* structures, as these need to happen before we call the reset */
+	/* functions registered by the drivers */
+	cpuint_reset();
 
 	/* run the driver's reset callbacks */
 	if (machine->config->machine_reset != NULL)
@@ -1606,14 +1650,19 @@ static TIMER_CALLBACK( soft_reset )
 	if (machine->config->video_reset != NULL)
 		(*machine->config->video_reset)(machine);
 
+	/* call all registered reset callbacks */
+	for (cb = machine->mame_data->reset_callback_list; cb; cb = cb->next)
+		(*cb->func.reset)(machine);
+
 	/* disallow save state registrations starting here */
-	state_save_allow_registration(machine, FALSE);
+	state_save_allow_registration(FALSE);
 
 	/* now we're running */
 	mame->current_phase = MAME_PHASE_RUNNING;
 
-	/* allow 0-time queued callbacks to run before any CPUs execute */
-	timer_execute_timers(machine);
+	/* set the global time to the current time */
+	/* this allows 0-time queued callbacks to run before any CPUs execute */
+	timer_set_global_time(timer_get_time());
 }
 
 
@@ -1673,10 +1722,10 @@ static void handle_save(running_machine *machine)
 	}
 
 	/* if there are anonymous timers, we can't save just yet */
-	if (timer_count_anonymous(machine) > 0)
+	if (timer_count_anonymous() > 0)
 	{
 		/* if more than a second has passed, we're probably screwed */
-		if (attotime_sub(timer_get_time(machine), mame->saveload_schedule_time).seconds > 0)
+		if (attotime_sub(timer_get_time(), mame->saveload_schedule_time).seconds > 0)
 		{
 			popmessage("Unable to save due to pending anonymous timers. See error.log for details.");
 			goto cancel;
@@ -1688,46 +1737,52 @@ static void handle_save(running_machine *machine)
 	filerr = mame_fopen(mame->saveload_searchpath, astring_c(mame->saveload_pending_file), OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS, &file);
 	if (filerr == FILERR_NONE)
 	{
-		astring *fullname = astring_dupc(mame_file_full_name(file));
-		state_save_error staterr;
+		int cpunum;
 
 		/* write the save state */
-		staterr = state_save_write_file(machine, file);
-
-		/* handle the result */
-		switch (staterr)
+		if (state_save_save_begin(file) != 0)
 		{
-			case STATERR_ILLEGAL_REGISTRATIONS:
-				popmessage("Error: Unable to save state due to illegal registrations. See error.log for details.");
-				break;
-
-			case STATERR_WRITE_ERROR:
-				popmessage("Error: Unable to save state due to a write error. Verify there is enough disk space.");
-				break;
-
-			case STATERR_NONE:
-				if (!(machine->gamedrv->flags & GAME_SUPPORTS_SAVE))
-					popmessage("State successfully saved.\nWarning: Save states are not officially supported for this game.");
-				else
-					popmessage("State successfully saved.");
-				break;
-
-			default:
-				popmessage("Error: Unknwon error during state save.");
-				break;
+			popmessage("Error: Unable to save state due to illegal registrations. See error.log for details.");
+			mame_fclose(file);
+			goto cancel;
 		}
 
-		/* close and perhaps delete the file */
+		/* write the default tag */
+		state_save_push_tag(0);
+		state_save_save_continue();
+		state_save_pop_tag();
+
+		/* loop over CPUs */
+		for (cpunum = 0; cpunum < cpu_gettotalcpu(); cpunum++)
+		{
+			cpuintrf_push_context(cpunum);
+
+			/* make sure banking is set */
+			activecpu_reset_banking();
+
+			/* save the CPU data */
+			state_save_push_tag(cpunum + 1);
+			state_save_save_continue();
+			state_save_pop_tag();
+
+			cpuintrf_pop_context();
+		}
+
+		/* finish and close */
+		state_save_save_finish();
 		mame_fclose(file);
-		if (staterr != STATERR_NONE)
-			osd_rmfile(astring_c(fullname));
-		astring_free(fullname);
+
+		/* pop a warning if the game doesn't support saves */
+		if (!(machine->gamedrv->flags & GAME_SUPPORTS_SAVE))
+			popmessage("State successfully saved.\nWarning: Save states are not officially supported for this game.");
+		else
+			popmessage("State successfully saved.");
 	}
 	else
-		popmessage("Error: Failed to create save state file.");
+		popmessage("Error: Failed to save state");
 
-	/* unschedule the save */
 cancel:
+	/* unschedule the save */
 	astring_free(mame->saveload_pending_file);
 	mame->saveload_searchpath = NULL;
 	mame->saveload_pending_file = NULL;
@@ -1754,10 +1809,10 @@ static void handle_load(running_machine *machine)
 
 	/* if there are anonymous timers, we can't load just yet because the timers might */
 	/* overwrite data we have loaded */
-	if (timer_count_anonymous(machine) > 0)
+	if (timer_count_anonymous() > 0)
 	{
 		/* if more than a second has passed, we're probably screwed */
-		if (attotime_sub(timer_get_time(machine), mame->saveload_schedule_time).seconds > 0)
+		if (attotime_sub(timer_get_time(), mame->saveload_schedule_time).seconds > 0)
 		{
 			popmessage("Unable to load due to pending anonymous timers. See error.log for details.");
 			goto cancel;
@@ -1769,46 +1824,48 @@ static void handle_load(running_machine *machine)
 	filerr = mame_fopen(mame->saveload_searchpath, astring_c(mame->saveload_pending_file), OPEN_FLAG_READ, &file);
 	if (filerr == FILERR_NONE)
 	{
-		state_save_error staterr;
-
-		/* write the save state */
-		staterr = state_save_read_file(machine, file);
-
-		/* handle the result */
-		switch (staterr)
+		/* start loading */
+		if (state_save_load_begin(file) == 0)
 		{
-			case STATERR_ILLEGAL_REGISTRATIONS:
-				popmessage("Error: Unable to load state due to illegal registrations. See error.log for details.");
-				break;
+			int cpunum;
 
-			case STATERR_INVALID_HEADER:
-				popmessage("Error: Unable to load state due to an invalid header. Make sure the save state is correct for this game.");
-				break;
+			/* read tag 0 */
+			state_save_push_tag(0);
+			state_save_load_continue();
+			state_save_pop_tag();
 
-			case STATERR_READ_ERROR:
-				popmessage("Error: Unable to load state due to a read error (file is likely corrupt).");
-				break;
+			/* loop over CPUs */
+			for (cpunum = 0; cpunum < cpu_gettotalcpu(); cpunum++)
+			{
+				cpuintrf_push_context(cpunum);
 
-			case STATERR_NONE:
-				if (!(machine->gamedrv->flags & GAME_SUPPORTS_SAVE))
-					popmessage("State successfully loaded.\nWarning: Save states are not officially supported for this game.");
-				else
-					popmessage("State successfully loaded.");
-				break;
+				/* make sure banking is set */
+				activecpu_reset_banking();
 
-			default:
-				popmessage("Error: Unknwon error during state load.");
-				break;
+				/* load the CPU data */
+				state_save_push_tag(cpunum + 1);
+				state_save_load_continue();
+				state_save_pop_tag();
+
+				/* make sure banking is set */
+				activecpu_reset_banking();
+
+				cpuintrf_pop_context();
+			}
+
+			/* finish and close */
+			state_save_load_finish();
+			popmessage("State successfully loaded.");
 		}
-
-		/* close the file */
+		else
+			popmessage("Error: Failed to load state");
 		mame_fclose(file);
 	}
 	else
-		popmessage("Error: Failed to open save state file.");
+		popmessage("Error: Failed to load state");
 
-	/* unschedule the load */
 cancel:
+	/* unschedule the load */
 	astring_free(mame->saveload_pending_file);
 	mame->saveload_pending_file = NULL;
 	mame->saveload_schedule_callback = NULL;
@@ -1838,6 +1895,7 @@ static void get_tm_time(struct tm *t, mame_system_tm *systm)
 }
 
 
+
 /*-------------------------------------------------
     fill_systime - fills out a mame_system_time
     structure
@@ -1849,6 +1907,7 @@ static void fill_systime(mame_system_time *systime, time_t t)
 	get_tm_time(localtime(&t), &systime->local_time);
 	get_tm_time(gmtime(&t), &systime->utc_time);
 }
+
 
 
 /*-------------------------------------------------
@@ -1863,6 +1922,7 @@ void mame_get_base_datetime(running_machine *machine, mame_system_time *systime)
 }
 
 
+
 /*-------------------------------------------------
     mame_get_current_datetime - retrieve the current
     time (offsetted by the baes); useful for RTC
@@ -1872,5 +1932,5 @@ void mame_get_base_datetime(running_machine *machine, mame_system_time *systime)
 void mame_get_current_datetime(running_machine *machine, mame_system_time *systime)
 {
 	mame_private *mame = machine->mame_data;
-	fill_systime(systime, mame->base_time + timer_get_time(machine).seconds);
+	fill_systime(systime, mame->base_time + timer_get_time().seconds);
 }

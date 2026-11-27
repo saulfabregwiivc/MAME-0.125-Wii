@@ -38,29 +38,27 @@
     TYPE DEFINITIONS
 ***************************************************************************/
 
-typedef struct _path_iterator path_iterator;
-struct _path_iterator
-{
-	const char *	base;
-	const char *	cur;
-	int				index;
-};
-
-
 /* typedef struct _mame_file mame_file -- declared in fileio.h */
 struct _mame_file
 {
 #ifdef DEBUG_COOKIE
 	UINT32			debug_cookie;					/* sanity checking for debugging */
 #endif
-	astring *		filename;						/* full filename */
 	core_file *		file;							/* core file pointer */
-	path_iterator 	iterator;						/* iterator for paths */
 	UINT32			openflags;						/* flags we used for the open */
 	char			hash[HASH_BUF_SIZE];			/* hash data for the file */
 	zip_file *		zipfile;						/* ZIP file pointer */
 	UINT8 *			zipdata;						/* ZIP file data */
 	UINT64			ziplength;						/* ZIP file length */
+};
+
+
+typedef struct _path_iterator path_iterator;
+struct _path_iterator
+{
+	const char *	base;
+	const char *	cur;
+	int				index;
 };
 
 
@@ -83,7 +81,7 @@ struct _mame_path
 static void fileio_exit(running_machine *machine);
 
 /* file open/close */
-static file_error fopen_internal(core_options *opts, path_iterator *iterator, const char *filename, UINT32 crc, UINT32 flags, mame_file **file);
+static file_error fopen_internal(core_options *opts, const char *searchpath, const char *filename, UINT32 crc, UINT32 flags, mame_file **file);
 static file_error fopen_attempt_zipped(astring *fullname, UINT32 crc, UINT32 openflags, mame_file *file);
 
 /* path iteration */
@@ -93,7 +91,6 @@ static int path_iterator_get_next(path_iterator *iterator, astring *buffer);
 /* misc helpers */
 static file_error load_zipped_file(mame_file *file);
 static int zip_filename_match(const zip_file_header *header, const astring *afilename);
-static int zip_header_is_path(const zip_file_header *header);
 
 
 
@@ -135,9 +132,7 @@ static void fileio_exit(running_machine *machine)
 
 file_error mame_fopen(const char *searchpath, const char *filename, UINT32 openflags, mame_file **file)
 {
-	path_iterator iterator;
-	path_iterator_init(&iterator, mame_options(), searchpath);
-	return fopen_internal(mame_options(), &iterator, filename, 0, openflags, file);
+	return fopen_internal(mame_options(), searchpath, filename, 0, openflags, file);
 }
 
 
@@ -148,8 +143,6 @@ file_error mame_fopen(const char *searchpath, const char *filename, UINT32 openf
 
 file_error mame_fopen_crc(const char *searchpath, const char *filename, UINT32 crc, UINT32 openflags, mame_file **file)
 {
-	path_iterator iterator;
-	path_iterator_init(&iterator, mame_options(), searchpath);
 	return mame_fopen_crc_options(mame_options(), searchpath, filename, crc, openflags, file);
 }
 
@@ -161,9 +154,7 @@ file_error mame_fopen_crc(const char *searchpath, const char *filename, UINT32 c
 
 file_error mame_fopen_options(core_options *opts, const char *searchpath, const char *filename, UINT32 openflags, mame_file **file)
 {
-	path_iterator iterator;
-	path_iterator_init(&iterator, opts, searchpath);
-	return fopen_internal(opts, &iterator, filename, 0, openflags, file);
+	return fopen_internal(opts, searchpath, filename, 0, openflags, file);
 }
 
 
@@ -174,9 +165,7 @@ file_error mame_fopen_options(core_options *opts, const char *searchpath, const 
 
 file_error mame_fopen_crc_options(core_options *opts, const char *searchpath, const char *filename, UINT32 crc, UINT32 openflags, mame_file **file)
 {
-	path_iterator iterator;
-	path_iterator_init(&iterator, opts, searchpath);
-	return fopen_internal(opts, &iterator, filename, crc, openflags | OPEN_FLAG_HAS_CRC, file);
+	return fopen_internal(opts, searchpath, filename, crc, openflags | OPEN_FLAG_HAS_CRC, file);
 }
 
 
@@ -190,7 +179,7 @@ file_error mame_fopen_ram(const void *data, UINT32 length, UINT32 openflags, mam
 	file_error filerr;
 
 	/* allocate the file itself */
-	*file = (mame_file *)malloc(sizeof(**file));
+	*file = malloc(sizeof(**file));
 	if (*file == NULL)
 		return FILERR_OUT_OF_MEMORY;
 
@@ -221,16 +210,18 @@ error:
     fopen_internal - open a file
 -------------------------------------------------*/
 
-static file_error fopen_internal(core_options *opts, path_iterator *iterator, const char *filename, UINT32 crc, UINT32 openflags, mame_file **file)
+static file_error fopen_internal(core_options *opts, const char *searchpath, const char *filename, UINT32 crc, UINT32 openflags, mame_file **file)
 {
 	file_error filerr = FILERR_NOT_FOUND;
+	path_iterator iterator;
+	astring *fullname;
 
 	/* can either have a hash or open for write, but not both */
 	if ((openflags & OPEN_FLAG_HAS_CRC) && (openflags & OPEN_FLAG_WRITE))
 		return FILERR_INVALID_ACCESS;
 
 	/* allocate the file itself */
-	*file = (mame_file *)malloc(sizeof(**file));
+	*file = malloc(sizeof(**file));
 	if (*file == NULL)
 		return FILERR_OUT_OF_MEMORY;
 
@@ -241,35 +232,39 @@ static file_error fopen_internal(core_options *opts, path_iterator *iterator, co
 	(*file)->debug_cookie = DEBUG_COOKIE;
 #endif
 
+	/* if the path is absolute, null out the search path */
+	if (searchpath != NULL && osd_is_absolute_path(searchpath))
+		searchpath = NULL;
+
+	/* determine the maximum length of a composed filename, plus some extra space for .zip extensions */
+	path_iterator_init(&iterator, opts, searchpath);
+
 	/* loop over paths */
-	(*file)->filename = astring_alloc();
-	while (path_iterator_get_next(iterator, (*file)->filename))
+	fullname = astring_alloc();
+	while (path_iterator_get_next(&iterator, fullname))
 	{
 		/* compute the full pathname */
-		if (astring_len((*file)->filename) > 0)
-			astring_catc((*file)->filename, PATH_SEPARATOR);
-		astring_catc((*file)->filename, filename);
+		if (astring_len(fullname) > 0)
+			astring_catc(fullname, PATH_SEPARATOR);
+		astring_catc(fullname, filename);
 
 		/* attempt to open the file directly */
-		filerr = core_fopen(astring_c((*file)->filename), openflags, &(*file)->file);
+		filerr = core_fopen(astring_c(fullname), openflags, &(*file)->file);
 		if (filerr == FILERR_NONE)
 			break;
 
 		/* if we're opening for read-only we have other options */
 		if ((openflags & (OPEN_FLAG_READ | OPEN_FLAG_WRITE)) == OPEN_FLAG_READ)
 		{
-			filerr = fopen_attempt_zipped((*file)->filename, crc, openflags, *file);
+			filerr = fopen_attempt_zipped(fullname, crc, openflags, *file);
 			if (filerr == FILERR_NONE)
 				break;
 		}
 	}
-
-	/* if we succeeded, save the iterator */
-	if (filerr == FILERR_NONE)
-		(*file)->iterator = *iterator;
+	astring_free(fullname);
 
 	/* handle errors and return */
-	else
+	if (filerr != FILERR_NONE)
 	{
 		mame_fclose(*file);
 		*file = NULL;
@@ -330,7 +325,7 @@ static file_error fopen_attempt_zipped(astring *fullname, UINT32 crc, UINT32 ope
 		/* if that failed, look for a file with the right crc, but the wrong filename */
 		if (header == NULL && (openflags & OPEN_FLAG_HAS_CRC))
 			for (header = zip_file_first_file(zip); header != NULL; header = zip_file_next_file(zip))
-				if (header->crc == crc && (!zip_header_is_path(header)))
+				if (header->crc == crc)
 					break;
 
 		/* if that failed, look for a file with the right name; reporting a bad checksum */
@@ -357,10 +352,7 @@ static file_error fopen_attempt_zipped(astring *fullname, UINT32 crc, UINT32 ope
 			hash_data_insert_binary_checksum(file->hash, HASH_CRC, crcs);
 
 			astring_free(filename);
-			if (openflags & OPEN_FLAG_NO_PRELOAD)
-				return FILERR_NONE;
-			else
-				return load_zipped_file(file);
+			return FILERR_NONE;
 		}
 
 		/* close up the ZIP file and try the next level */
@@ -387,36 +379,7 @@ void mame_fclose(mame_file *file)
 		core_fclose(file->file);
 	if (file->zipdata != NULL)
 		free(file->zipdata);
-	if (file->filename != NULL)
-		astring_free(file->filename);
 	free(file);
-}
-
-
-/*-------------------------------------------------
-    mame_fclose_and_open_next - close an open
-    file, and open the next entry in the original
-    searchpath
--------------------------------------------------*/
-
-file_error mame_fclose_and_open_next(mame_file **file, const char *filename, UINT32 openflags)
-{
-	path_iterator iterator = (*file)->iterator;
-	mame_fclose(*file);
-	*file = NULL;
-	return fopen_internal(mame_options(), &iterator, filename, 0, openflags, file);
-}
-
-
-/*-------------------------------------------------
-    mame_fcompress - enable/disable streaming file
-    compression via zlib; level is 0 to disable
-    compression, or up to 9 for max compression
--------------------------------------------------*/
-
-file_error mame_fcompress(mame_file *file, int level)
-{
-	return core_fcompress(file->file, level);
 }
 
 
@@ -433,10 +396,7 @@ int mame_fseek(mame_file *file, INT64 offset, int whence)
 {
 	/* load the ZIP file now if we haven't yet */
 	if (file->zipfile != NULL)
-	{
-		if (load_zipped_file(file) != FILERR_NONE)
-			return 1;
-	}
+		load_zipped_file(file);
 
 	/* seek if we can */
 	if (file->file != NULL)
@@ -454,10 +414,7 @@ UINT64 mame_ftell(mame_file *file)
 {
 	/* load the ZIP file now if we haven't yet */
 	if (file->zipfile != NULL)
-	{
-		if (load_zipped_file(file) != FILERR_NONE)
-			return 0;
-	}
+		load_zipped_file(file);
 
 	/* tell if we can */
 	if (file->file != NULL)
@@ -476,10 +433,7 @@ int mame_feof(mame_file *file)
 {
 	/* load the ZIP file now if we haven't yet */
 	if (file->zipfile != NULL)
-	{
-		if (load_zipped_file(file) != FILERR_NONE)
-			return 0;
-	}
+		load_zipped_file(file);
 
 	/* return EOF if we can */
 	if (file->file != NULL)
@@ -520,10 +474,7 @@ UINT32 mame_fread(mame_file *file, void *buffer, UINT32 length)
 {
 	/* load the ZIP file now if we haven't yet */
 	if (file->zipfile != NULL)
-	{
-		if (load_zipped_file(file) != FILERR_NONE)
-			return 0;
-	}
+		load_zipped_file(file);
 
 	/* read the data if we can */
 	if (file->file != NULL)
@@ -541,10 +492,7 @@ int mame_fgetc(mame_file *file)
 {
 	/* load the ZIP file now if we haven't yet */
 	if (file->zipfile != NULL)
-	{
-		if (load_zipped_file(file) != FILERR_NONE)
-			return EOF;
-	}
+		load_zipped_file(file);
 
 	/* read the data if we can */
 	if (file->file != NULL)
@@ -563,10 +511,7 @@ int mame_ungetc(int c, mame_file *file)
 {
 	/* load the ZIP file now if we haven't yet */
 	if (file->zipfile != NULL)
-	{
-		if (load_zipped_file(file) != FILERR_NONE)
-			return 1;
-	}
+		load_zipped_file(file);
 
 	/* read the data if we can */
 	if (file->file != NULL)
@@ -584,10 +529,7 @@ char *mame_fgets(char *s, int n, mame_file *file)
 {
 	/* load the ZIP file now if we haven't yet */
 	if (file->zipfile != NULL)
-	{
-		if (load_zipped_file(file) != FILERR_NONE)
-			return NULL;
-	}
+		load_zipped_file(file);
 
 	/* read the data if we can */
 	if (file->file != NULL)
@@ -661,6 +603,7 @@ int CLIB_DECL mame_fprintf(mame_file *file, const char *fmt, ...)
     FILE ENUMERATION
 ***************************************************************************/
 
+
 /*-------------------------------------------------
     mame_openpath - open a search path (multiple
     directories) for iteration
@@ -671,7 +614,7 @@ mame_path *mame_openpath(core_options *opts, const char *searchpath)
 	mame_path *path;
 
 	/* allocate a new mame_path */
-	path = (mame_path *)malloc(sizeof(*path));
+	path = malloc(sizeof(*path));
 	if (path == NULL)
 		return NULL;
 	memset(path, 0, sizeof(*path));
@@ -751,27 +694,10 @@ core_file *mame_core_file(mame_file *file)
 {
 	/* load the ZIP file now if we haven't yet */
 	if (file->zipfile != NULL)
-	{
-		if (load_zipped_file(file) != FILERR_NONE)
-			return NULL;
-	}
+		load_zipped_file(file);
 
 	/* return the core file */
 	return file->file;
-}
-
-
-/*-------------------------------------------------
-    mame_file_full_name - return the full filename
-    for a given mame_file
--------------------------------------------------*/
-
-const char *mame_file_full_name(mame_file *file)
-{
-	/* return a pointer to the string if we have one; otherwise, return NULL */
-	if (file->filename != NULL)
-		return astring_c(file->filename);
-	return NULL;
 }
 
 
@@ -791,15 +717,12 @@ const char *mame_fhash(mame_file *file, UINT32 functions)
 
 	/* load the ZIP file now if we haven't yet */
 	if (file->zipfile != NULL)
-	{
-		if (load_zipped_file(file) != FILERR_NONE)
-			return file->hash;
-	}
+		load_zipped_file(file);
 	if (file->file == NULL)
 		return file->hash;
 
 	/* read the data if we can */
-	filedata = (const UINT8 *)core_fbuffer(file->file);
+	filedata = core_fbuffer(file->file);
 	if (filedata == NULL)
 		return file->hash;
 
@@ -823,7 +746,7 @@ static void path_iterator_init(path_iterator *iterator, core_options *opts, cons
 {
 	/* reset the structure */
 	memset(iterator, 0, sizeof(*iterator));
-	iterator->base = (searchpath != NULL && !osd_is_absolute_path(searchpath)) ? options_get_string(opts, searchpath) : "";
+	iterator->base = (searchpath != NULL) ? options_get_string(opts, searchpath) : "";
 	iterator->cur = iterator->base;
 }
 
@@ -873,7 +796,7 @@ static file_error load_zipped_file(mame_file *file)
 	assert(file->zipfile != NULL);
 
 	/* allocate some memory */
-	file->zipdata = (UINT8 *)malloc(file->ziplength);
+	file->zipdata = malloc(file->ziplength);
 	if (file->zipdata == NULL)
 		return FILERR_OUT_OF_MEMORY;
 
@@ -913,16 +836,4 @@ static int zip_filename_match(const zip_file_header *header, const astring *file
 
 	return (zipfile >= header->filename && astring_icmpc(filename, zipfile) == 0 &&
 		(zipfile == header->filename || zipfile[-1] == '/'));
-}
-
-/*-------------------------------------------------
-    zip_header_is_path - check whether filename
-                         in header is a path
-  -------------------------------------------------*/
-
-static int zip_header_is_path(const zip_file_header *header)
-{
-	const char *zipfile = header->filename + header->filename_length - 1;
-
-	return (zipfile >= header->filename && zipfile[0] == '/');
 }

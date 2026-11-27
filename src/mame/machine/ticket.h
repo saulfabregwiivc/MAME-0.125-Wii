@@ -18,7 +18,7 @@
   activehigh = see constants above
 
 ***************************************************************************/
-void ticket_dispenser_init(running_machine *machine, int msec, int motoractivehigh, int statusactivehigh);
+void ticket_dispenser_init(int msec, int motoractivehigh, int statusactivehigh);
 
 
 /***************************************************************************
@@ -27,9 +27,6 @@ void ticket_dispenser_init(running_machine *machine, int msec, int motoractivehi
 READ8_HANDLER( ticket_dispenser_r );
 READ8_HANDLER( ticket_dispenser_0_r );
 READ8_HANDLER( ticket_dispenser_1_r );
-
-CUSTOM_INPUT( ticket_dispenser_0_port_r );
-CUSTOM_INPUT( ticket_dispenser_1_port_r );
 
 
 /***************************************************************************

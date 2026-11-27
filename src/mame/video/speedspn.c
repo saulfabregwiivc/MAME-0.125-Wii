@@ -20,8 +20,8 @@ static TILE_GET_INFO( get_speedspn_tile_info )
 
 VIDEO_START(speedspn)
 {
-	speedspn_vidram = auto_alloc_array(machine, UINT8, 0x1000 * 2);
-	speedspn_tilemap = tilemap_create(machine, get_speedspn_tile_info,tilemap_scan_cols, 8, 8,64,32);
+	speedspn_vidram = auto_malloc(0x1000 * 2);
+	speedspn_tilemap = tilemap_create(get_speedspn_tile_info,tilemap_scan_cols, 8, 8,64,32);
 }
 
 WRITE8_HANDLER( speedspn_vidram_w )
@@ -78,11 +78,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		tileno += ((attr & 0xe0) >> 5) * 0x100;
 		color = attr & 0x0f;
 
-		drawgfx_transpen(bitmap,cliprect,gfx,
+		drawgfx(bitmap,gfx,
 				tileno,
 				color,
 				0,0,
-				xpos,ypos,15);
+				xpos,ypos,
+				cliprect,TRANSPARENCY_PEN,15);
 
 		source +=4;
 	}
@@ -93,7 +94,7 @@ VIDEO_UPDATE(speedspn)
 {
 	if (speedspn_display_disable)
 	{
-		bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+		fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 		return 0;
 	}
 

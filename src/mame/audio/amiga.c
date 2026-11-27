@@ -10,6 +10,7 @@
 
 #include "driver.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "includes/amiga.h"
 #include "cpu/m68000/m68000.h"
 
@@ -82,7 +83,7 @@ static amiga_audio *audio_state;
 
 static TIMER_CALLBACK( signal_irq )
 {
-	amiga_custom_w(cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM), REG_INTREQ, 0x8000 | (0x80 << param), 0xffff);
+	amiga_custom_w(machine, REG_INTREQ, 0x8000 | (0x80 << param), 0xffff);
 }
 
 
@@ -122,9 +123,9 @@ void amiga_audio_update(void)
 
 
 
-static STREAM_UPDATE( amiga_stream_update )
+static void amiga_stream_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
-	amiga_audio *audio = (amiga_audio *)param;
+	amiga_audio *audio = param;
 	int channum, sampoffs = 0;
 
 	/* if all DMA off, disable all channels */
@@ -137,11 +138,11 @@ static STREAM_UPDATE( amiga_stream_update )
 
 		/* clear the sample data to 0 */
 		for (channum = 0; channum < 4; channum++)
-			memset(outputs[channum], 0, sizeof(stream_sample_t) * samples);
+			memset(outputs[channum], 0, sizeof(stream_sample_t) * length);
 		return;
 	}
 
-	samples *= CLOCK_DIVIDER;
+	length *= CLOCK_DIVIDER;
 
 	/* update the DMA states on each channel and reload if fresh */
 	for (channum = 0; channum < 4; channum++)
@@ -153,10 +154,10 @@ static STREAM_UPDATE( amiga_stream_update )
 	}
 
 	/* loop until done */
-	while (samples > 0)
+	while (length > 0)
 	{
 		int nextper, nextvol;
-		int ticks = samples;
+		int ticks = length;
 
 		/* determine the number of ticks we can do in this chunk */
 		if (ticks > audio->channel[0].curticks)
@@ -241,7 +242,7 @@ static STREAM_UPDATE( amiga_stream_update )
 				/* if we're in manual mode, signal an interrupt once we latch the low byte */
 				if (!chan->dmaenabled && chan->manualmode && (chan->curlocation & 1))
 				{
-					signal_irq(device->machine, NULL, channum);
+					signal_irq(Machine, NULL, channum);
 					chan->manualmode = FALSE;
 				}
 			}
@@ -249,7 +250,7 @@ static STREAM_UPDATE( amiga_stream_update )
 
 		/* bump ourselves forward by the number of ticks */
 		sampoffs += ticks;
-		samples -= ticks;
+		length -= ticks;
 	}
 }
 
@@ -261,38 +262,20 @@ static STREAM_UPDATE( amiga_stream_update )
  *
  *************************************/
 
-static DEVICE_START( amiga_sound )
+void *amiga_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
 	int i;
 
 	/* allocate a new audio state */
-	audio_state = (amiga_audio *)device->token;
+	audio_state = auto_malloc(sizeof(*audio_state));
+	memset(audio_state, 0, sizeof(*audio_state));
 	for (i = 0; i < 4; i++)
 	{
 		audio_state->channel[i].index = i;
-		audio_state->channel[i].irq_timer = timer_alloc(machine, signal_irq, NULL);
+		audio_state->channel[i].irq_timer = timer_alloc(signal_irq, NULL);
 	}
 
 	/* create the stream */
-	audio_state->stream = stream_create(device, 0, 4, device->clock / CLOCK_DIVIDER, audio_state, amiga_stream_update);
+	audio_state->stream = stream_create(0, 4, clock / CLOCK_DIVIDER, audio_state, amiga_stream_update);
+	return audio_state;
 }
-
-
-DEVICE_GET_INFO( amiga_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(*audio_state);					break;
-
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(amiga_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Amiga Paula");				break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-

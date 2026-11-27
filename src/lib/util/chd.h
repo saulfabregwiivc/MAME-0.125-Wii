@@ -4,36 +4,8 @@
 
     MAME Compressed Hunks of Data file format
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
@@ -43,9 +15,7 @@
 #define __CHD_H__
 
 #include "osdcore.h"
-#include "bitmap.h"
 #include "corefile.h"
-#include "avcomp.h"
 
 
 /***************************************************************************
@@ -104,22 +74,6 @@
     [100] UINT8  parentsha1[20];// SHA1 checksum of parent file
     [120] (V3 header length)
 
-    V4 header:
-
-    [  0] char   tag[8];        // 'MComprHD'
-    [  8] UINT32 length;        // length of header (including tag and length fields)
-    [ 12] UINT32 version;       // drive format version
-    [ 16] UINT32 flags;         // flags (see below)
-    [ 20] UINT32 compression;   // compression type
-    [ 24] UINT32 totalhunks;    // total # of hunks represented
-    [ 28] UINT64 logicalbytes;  // logical size of the data (in bytes)
-    [ 36] UINT64 metaoffset;    // offset to the first blob of metadata
-    [ 44] UINT32 hunkbytes;     // number of bytes per hunk
-    [ 48] UINT8  sha1[20];      // combined raw+meta SHA1
-    [ 68] UINT8  parentsha1[20];// combined raw+meta SHA1 of parent
-    [ 88] UINT8  rawsha1[20];   // raw data SHA1
-    [108] (V4 header length)
-
     Flags:
         0x00000001 - set if this drive has a parent
         0x00000002 - set if this drive allows writes
@@ -132,12 +86,11 @@
 ***************************************************************************/
 
 /* header information */
-#define CHD_HEADER_VERSION			4
+#define CHD_HEADER_VERSION			3
 #define CHD_V1_HEADER_SIZE			76
 #define CHD_V2_HEADER_SIZE			80
 #define CHD_V3_HEADER_SIZE			120
-#define CHD_V4_HEADER_SIZE			108
-#define CHD_MAX_HEADER_SIZE			CHD_V4_HEADER_SIZE
+#define CHD_MAX_HEADER_SIZE			CHD_V3_HEADER_SIZE
 
 /* checksumming information */
 #define CHD_MD5_BYTES				16
@@ -155,28 +108,16 @@
 #define CHDCOMPRESSION_AV			3
 
 /* A/V codec configuration parameters */
-#define AV_CODEC_COMPRESS_CONFIG	1
-#define AV_CODEC_DECOMPRESS_CONFIG	2
+#define AV_CODEC_COMPRESS_CONFIG	0
+#define AV_CODEC_DECOMPRESS_CONFIG	1
 
 /* metadata parameters */
 #define CHDMETATAG_WILDCARD			0
 #define CHD_METAINDEX_APPEND		((UINT32)-1)
 
-/* metadata flags */
-#define CHD_MDFLAGS_CHECKSUM		0x01		/* indicates data is checksummed */
-
 /* standard hard disk metadata */
 #define HARD_DISK_METADATA_TAG		0x47444444	/* 'GDDD' */
 #define HARD_DISK_METADATA_FORMAT	"CYLS:%d,HEADS:%d,SECS:%d,BPS:%d"
-
-/* hard disk identify information */
-#define HARD_DISK_IDENT_METADATA_TAG 0x49444e54 /* 'IDNT' */
-
-/* hard disk key information */
-#define HARD_DISK_KEY_METADATA_TAG	0x4b455920  /* 'KEY '  */
-
-/* pcmcia CIS information */
-#define PCMCIA_CIS_METADATA_TAG		0x43495320  /* 'CIS '  */
 
 /* standard CD-ROM metadata */
 #define CDROM_OLD_METADATA_TAG		0x43484344	/* 'CHCD' */
@@ -185,10 +126,7 @@
 
 /* standard A/V metadata */
 #define AV_METADATA_TAG				0x41564156	/* 'AVAV' */
-#define AV_METADATA_FORMAT			"FPS:%d.%06d WIDTH:%d HEIGHT:%d INTERLACED:%d CHANNELS:%d SAMPLERATE:%d"
-
-/* A/V laserdisc frame metadata */
-#define AV_LD_METADATA_TAG			0x41564C44	/* 'AVLD' */
+#define AV_METADATA_FORMAT			"FPS:%d.%06d WIDTH:%d HEIGHT:%d INTERLACED:%d CHANNELS:%d SAMPLERATE:%d META:%d"
 
 /* CHD open values */
 #define CHD_OPEN_READ				1
@@ -242,35 +180,35 @@ typedef struct _chd_file chd_file;
 typedef struct _chd_header chd_header;
 struct _chd_header
 {
-	UINT32		length;						/* length of header data */
-	UINT32		version;					/* drive format version */
-	UINT32		flags;						/* flags field */
-	UINT32		compression;				/* compression type */
-	UINT32		hunkbytes;					/* number of bytes per hunk */
-	UINT32		totalhunks;					/* total # of hunks represented */
-	UINT64		logicalbytes;				/* logical size of the data */
-	UINT64		metaoffset;					/* offset in file of first metadata */
-	UINT8		md5[CHD_MD5_BYTES];			/* overall MD5 checksum */
-	UINT8		parentmd5[CHD_MD5_BYTES];	/* overall MD5 checksum of parent */
-	UINT8		sha1[CHD_SHA1_BYTES];		/* overall SHA1 checksum */
-	UINT8		rawsha1[CHD_SHA1_BYTES];	/* SHA1 checksum of raw data */
-	UINT8		parentsha1[CHD_SHA1_BYTES];	/* overall SHA1 checksum of parent */
+	UINT32	length;						/* length of header data */
+	UINT32	version;					/* drive format version */
+	UINT32	flags;						/* flags field */
+	UINT32	compression;				/* compression type */
+	UINT32	hunkbytes;					/* number of bytes per hunk */
+	UINT32	totalhunks;					/* total # of hunks represented */
+	UINT64	logicalbytes;				/* logical size of the data */
+	UINT64	metaoffset;					/* offset in file of first metadata */
+	UINT8	md5[CHD_MD5_BYTES];			/* MD5 checksum of raw data */
+	UINT8	parentmd5[CHD_MD5_BYTES];	/* MD5 checksum of parent file */
+	UINT8	sha1[CHD_SHA1_BYTES];		/* SHA1 checksum of raw data */
+	UINT8	parentsha1[CHD_SHA1_BYTES];	/* SHA1 checksum of parent file */
 
-	UINT32		obsolete_cylinders;			/* obsolete field -- do not use! */
-	UINT32		obsolete_sectors;			/* obsolete field -- do not use! */
-	UINT32		obsolete_heads;				/* obsolete field -- do not use! */
-	UINT32		obsolete_hunksize;			/* obsolete field -- do not use! */
+	UINT32	obsolete_cylinders;			/* obsolete field -- do not use! */
+	UINT32	obsolete_sectors;			/* obsolete field -- do not use! */
+	UINT32	obsolete_heads;				/* obsolete field -- do not use! */
+	UINT32	obsolete_hunksize;			/* obsolete field -- do not use! */
 };
 
 
-/* structure for returning information about a verification pass */
-typedef struct _chd_verify_result chd_verify_result;
-struct _chd_verify_result
+/* A/V codec decompression configuration */
+typedef struct _av_codec_decompress_config av_codec_decompress_config;
+struct _av_codec_decompress_config
 {
-	UINT8		md5[CHD_MD5_BYTES];			/* overall MD5 checksum */
-	UINT8		sha1[CHD_SHA1_BYTES];		/* overall SHA1 checksum */
-	UINT8		rawsha1[CHD_SHA1_BYTES];	/* SHA1 checksum of raw data */
-	UINT8		metasha1[CHD_SHA1_BYTES];	/* SHA1 checksum of metadata */
+	UINT32	decode_mask;				/* decoding mask */
+	UINT8 *	video_buffer;				/* pointer to alternate video buffer */
+	UINT32	video_stride;				/* bytes between rows in video buffer */
+	UINT32	video_xor;					/* XOR to apply to bytes in video buffer */
+	UINT32	audio_xor;					/* XOR to apply to bytes in audio buffer */
 };
 
 
@@ -299,9 +237,6 @@ void chd_close(chd_file *chd);
 
 /* return the associated core_file */
 core_file *chd_core_file(chd_file *chd);
-
-/* return an error string for the given CHD error */
-const char *chd_error_string(chd_error err);
 
 
 
@@ -340,10 +275,10 @@ chd_error chd_async_complete(chd_file *chd);
 /* ----- metadata management ----- */
 
 /* get indexed metadata of a particular sort */
-chd_error chd_get_metadata(chd_file *chd, UINT32 searchtag, UINT32 searchindex, void *output, UINT32 outputlen, UINT32 *resultlen, UINT32 *resulttag, UINT8 *resultflags);
+chd_error chd_get_metadata(chd_file *chd, UINT32 searchtag, UINT32 searchindex, void *output, UINT32 outputlen, UINT32 *resultlen, UINT32 *resulttag);
 
 /* set indexed metadata of a particular sort */
-chd_error chd_set_metadata(chd_file *chd, UINT32 metatag, UINT32 metaindex, const void *inputbuf, UINT32 inputlen, UINT8 flags);
+chd_error chd_set_metadata(chd_file *chd, UINT32 metatag, UINT32 metaindex, const void *inputbuf, UINT32 inputlen);
 
 /* clone all of the metadata from one CHD to another */
 chd_error chd_clone_metadata(chd_file *source, chd_file *dest);
@@ -359,7 +294,7 @@ chd_error chd_compress_begin(chd_file *chd);
 chd_error chd_compress_hunk(chd_file *chd, const void *data, double *curratio);
 
 /* finish compressing data to a CHD */
-chd_error chd_compress_finish(chd_file *chd, int write_protect);
+chd_error chd_compress_finish(chd_file *chd);
 
 
 
@@ -372,7 +307,7 @@ chd_error chd_verify_begin(chd_file *chd);
 chd_error chd_verify_hunk(chd_file *chd);
 
 /* finish verifying a CHD, returning the computed MD5 and SHA1 */
-chd_error chd_verify_finish(chd_file *chd, chd_verify_result *result);
+chd_error chd_verify_finish(chd_file *chd, UINT8 *finalmd5, UINT8 *finalsha1);
 
 
 

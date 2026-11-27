@@ -134,7 +134,7 @@ NVRAM_HANDLER( atarigen );
     SLAPSTIC HANDLING
 ---------------------------------------------------------------*/
 
-void atarigen_slapstic_init(const device_config *device, offs_t base, offs_t mirror, int chipnum);
+void atarigen_slapstic_init(int cpunum, offs_t base, offs_t mirror, int chipnum);
 void atarigen_slapstic_reset(void);
 
 WRITE16_HANDLER( atarigen_slapstic_w );
@@ -145,13 +145,13 @@ READ16_HANDLER( atarigen_slapstic_r );
     SOUND I/O
 ---------------------------------------------------------------*/
 
-void atarigen_sound_io_reset(const device_config *device);
+void atarigen_sound_io_reset(int cpu_num);
 
 INTERRUPT_GEN( atarigen_6502_irq_gen );
 READ8_HANDLER( atarigen_6502_irq_ack_r );
 WRITE8_HANDLER( atarigen_6502_irq_ack_w );
 
-void atarigen_ym2151_irq_gen(const device_config *device, int irq);
+void atarigen_ym2151_irq_gen(int irq);
 
 WRITE16_HANDLER( atarigen_sound_w );
 READ16_HANDLER( atarigen_sound_r );
@@ -161,7 +161,7 @@ READ16_HANDLER( atarigen_sound_upper_r );
 WRITE32_HANDLER( atarigen_sound_upper32_w );
 READ32_HANDLER( atarigen_sound_upper32_r );
 
-void atarigen_sound_reset(running_machine *machine);
+void atarigen_sound_reset(void);
 WRITE16_HANDLER( atarigen_sound_reset_w );
 WRITE8_HANDLER( atarigen_6502_sound_w );
 READ8_HANDLER( atarigen_6502_sound_r );

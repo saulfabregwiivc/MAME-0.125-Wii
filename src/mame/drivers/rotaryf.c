@@ -28,13 +28,11 @@ static size_t rotaryf_videoram_size;
 
 static INTERRUPT_GEN( rotaryf_interrupt )
 {
-	if (video_screen_get_vblank(device->machine->primary_screen))
-		cpu_set_input_line(device, I8085_RST55_LINE, HOLD_LINE);
+	if (video_screen_get_vblank(machine->primary_screen))
+		cpunum_set_input_line(machine, 0, I8085_RST55_LINE, HOLD_LINE);
 	else
-	{
-		cpu_set_input_line(device, I8085_RST75_LINE, ASSERT_LINE);
-		cpu_set_input_line(device, I8085_RST75_LINE, CLEAR_LINE);
-	}
+		cpunum_set_input_line(machine, 0, I8085_RST75_LINE, HOLD_LINE);
+
 }
 
 
@@ -82,15 +80,15 @@ static ADDRESS_MAP_START( rotaryf_map, ADDRESS_SPACE_PROGRAM, 8 )
 ADDRESS_MAP_END
 
 static ADDRESS_MAP_START( rotaryf_io_map, ADDRESS_SPACE_IO, 8 )
-//  AM_RANGE(0x00, 0x00) AM_READ_PORT("UNK")
-	AM_RANGE(0x21, 0x21) AM_READ_PORT("COIN")
-	AM_RANGE(0x26, 0x26) AM_READ_PORT("DSW")
-	AM_RANGE(0x29, 0x29) AM_READ_PORT("INPUTS")
+//  AM_RANGE(0x00, 0x00) AM_READ(input_port_0_r)
+	AM_RANGE(0x21, 0x21) AM_READ(input_port_1_r)
+	AM_RANGE(0x26, 0x26) AM_READ(input_port_3_r)
+	AM_RANGE(0x29, 0x29) AM_READ(input_port_2_r)
 ADDRESS_MAP_END
 
 
 static INPUT_PORTS_START( rotaryf )
-	PORT_START("UNK")
+	PORT_START      /* IN0 */
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNKNOWN )
@@ -100,10 +98,10 @@ static INPUT_PORTS_START( rotaryf )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("COIN")
+	PORT_START      /* IN1 */
 	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_IMPULSE(1)
 
-	PORT_START("INPUTS")
+	PORT_START
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_2WAY
@@ -113,35 +111,35 @@ static INPUT_PORTS_START( rotaryf )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START2 )
 
-	PORT_START("DSW")
+	PORT_START      /* DSW0 */
 	PORT_DIPNAME( 0x81, 0x00, DEF_STR( Lives ) )
 	PORT_DIPSETTING(    0x81, "3" )
 	PORT_DIPSETTING(    0x01, "4" )
 	PORT_DIPSETTING(    0x80, "5" )
 	PORT_DIPSETTING(    0x00, "6" )
 	PORT_DIPNAME( 0x02, 0x00, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x02, DEF_STR( On ) )
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING( 0x02, DEF_STR( On ) )
 	PORT_DIPNAME( 0x04, 0x00, DEF_STR( Bonus_Life ) )
-	PORT_DIPSETTING(    0x04, "1000" )
-	PORT_DIPSETTING(    0x00, "1500" )
+	PORT_DIPSETTING( 0x04, "1000" )
+	PORT_DIPSETTING( 0x00, "1500" )
 	PORT_DIPNAME( 0x08, 0x00, DEF_STR( Coinage ) )
 	PORT_DIPSETTING(    0x08, DEF_STR( 2C_1C ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( 1C_1C ) )
 	PORT_DIPNAME( 0x10, 0x00, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x10, DEF_STR( On ) )
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING( 0x10, DEF_STR( On ) )
 	PORT_DIPNAME( 0x20, 0x00, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x20, DEF_STR( On ) )
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING( 0x20, DEF_STR( On ) )
 	PORT_DIPNAME( 0x40, 0x00, DEF_STR( Unknown ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x40, DEF_STR( On ) )
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING( 0x40, DEF_STR( On ) )
 //  PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_PLAYER(2)
 //  PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_2WAY PORT_PLAYER(2)
 //  PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_2WAY PORT_PLAYER(2)
 
-	PORT_START("COCKTAIL")		/* Dummy port for cocktail mode */
+	PORT_START		/* Dummy port for cocktail mode */
 	PORT_DIPNAME( 0x01, 0x00, DEF_STR( Cabinet ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Upright ) )
 	PORT_DIPSETTING(    0x01, DEF_STR( Cocktail ) )
@@ -151,15 +149,15 @@ INPUT_PORTS_END
 static MACHINE_DRIVER_START( rotaryf )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu",8085A,4000000) /* 8080? */ /* 2 MHz? */
-	MDRV_CPU_PROGRAM_MAP(rotaryf_map)
-	MDRV_CPU_IO_MAP(rotaryf_io_map)
+	MDRV_CPU_ADD_TAG("main",8085A,4000000) /* 8080? */ /* 2 MHz? */
+	MDRV_CPU_PROGRAM_MAP(rotaryf_map,0)
+	MDRV_CPU_IO_MAP(rotaryf_io_map,0)
 	MDRV_CPU_VBLANK_INT_HACK(rotaryf_interrupt,5)
 
 	/* video hardware */
 	MDRV_VIDEO_UPDATE(rotaryf)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_SIZE(32*8, 262)		/* vert size is a guess, taken from mw8080bw */
 	MDRV_SCREEN_VISIBLE_AREA(1*8, 30*8-1, 0*8, 32*8-1)
@@ -169,7 +167,7 @@ MACHINE_DRIVER_END
 
 
 ROM_START( rotaryf )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "krf-1.bin", 0x0000, 0x0400, CRC(f7b2d3e6) SHA1(be7afc1a14be60cb895fc4180167353c7156fc4c) )
 	ROM_LOAD( "krf-2.bin", 0x0400, 0x0400, CRC(be9f047a) SHA1(e5dd2b5b4fda7f178e7f1137592ba49fbc9cc82e) )
 	ROM_LOAD( "krf-3.bin", 0x0800, 0x0400, CRC(c7629eb6) SHA1(03aae964783ce4b1de77737e83fd2094483fbda4) )

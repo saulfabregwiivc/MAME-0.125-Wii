@@ -10,6 +10,7 @@
 #include <math.h>
 #include "driver.h"
 #include "streams.h"
+#include "sound/custom.h"
 #include "includes/warpwarp.h"
 
 #define CLOCK_16H	(18432000/3/2/16)
@@ -118,7 +119,7 @@ WRITE8_HANDLER( warpwarp_music2_w )
 
 }
 
-static STREAM_UPDATE( warpwarp_sound_update )
+static void warpwarp_sound_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
     static int vcarry = 0;
     static int vcount = 0;
@@ -126,7 +127,7 @@ static STREAM_UPDATE( warpwarp_sound_update )
 	static int mcount = 0;
 	stream_sample_t *buffer = outputs[0];
 
-    while (samples--)
+    while (length--)
     {
 		*buffer++ = (sound_signal + music_signal) / 2;
 
@@ -203,34 +204,18 @@ static STREAM_UPDATE( warpwarp_sound_update )
     }
 }
 
-static DEVICE_START( warpwarp_sound )
+void *warpwarp_sh_start(int clock, const struct CustomSound_interface *config)
 {
-	running_machine *machine = device->machine;
 	int i;
 
-	decay = auto_alloc_array(machine, INT16, 32768);
+	decay = (INT16 *) auto_malloc(32768 * sizeof(INT16));
 
     for( i = 0; i < 0x8000; i++ )
 		decay[0x7fff-i] = (INT16) (0x7fff/exp(1.0*i/4096));
 
-	channel = stream_create(device, 0, 1, CLOCK_16H, NULL, warpwarp_sound_update);
+	channel = stream_create(0, 1, CLOCK_16H, NULL, warpwarp_sound_update);
 
-	sound_volume_timer = timer_alloc(machine, sound_volume_decay, NULL);
-	music_volume_timer = timer_alloc(machine, music_volume_decay, NULL);
+	sound_volume_timer = timer_alloc(sound_volume_decay, NULL);
+	music_volume_timer = timer_alloc(music_volume_decay, NULL);
+    return auto_malloc(1);
 }
-
-
-DEVICE_GET_INFO( warpwarp_sound )
-{
-	switch (state)
-	{
-		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME(warpwarp_sound);	break;
-
-		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "Warp Warp Custom");			break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-	}
-}
-
-

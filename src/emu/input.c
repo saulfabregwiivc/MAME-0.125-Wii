@@ -22,6 +22,7 @@
 #include "mame.h"
 #include "emuopts.h"
 #include "profiler.h"
+#include "deprecat.h"
 
 
 
@@ -81,7 +82,6 @@ struct _joystick_map
 /* a single input device */
 struct _input_device
 {
-	running_machine *		machine;				/* machine we are attached to */
 	astring *				name;					/* string name of device */
 	input_device_class		devclass;				/* class of this device */
 	int						devindex;				/* device index of this device */
@@ -112,21 +112,6 @@ struct _code_string_table
 {
 	UINT32					code;
 	const char *			string;
-};
-
-
-struct _input_private
-{
-	/* array of devices for each class */
-	input_device_list 	device_list[DEVICE_CLASS_MAXIMUM];
-	input_code			code_pressed_memory[MAX_PRESSED_SWITCHES];
-
-	/* device configuration */
-	UINT8				steadykey_enabled;
-	UINT8				lightgun_reload_button;
-	const char *		joystick_map_default;
-	INT32				joystick_deadzone;
-	INT32 				joystick_saturation;
 };
 
 
@@ -407,8 +392,16 @@ static const code_string_table itemid_token_table[] =
     GLOBAL VARIABLES
 ***************************************************************************/
 
-/* stashed copy of the most recently initialized machine for the debugging hack */
-static running_machine *stashed_machine;
+/* array of devices for each class */
+static input_device_list 	device_list[DEVICE_CLASS_MAXIMUM];
+static input_code			code_pressed_memory[MAX_PRESSED_SWITCHES];
+
+/* device configuration */
+static UINT8				steadykey_enabled;
+static UINT8				lightgun_reload_button;
+static const char *			joystick_map_default;
+static INT32				joystick_deadzone;
+static INT32 				joystick_saturation;
 
 /* standard joystick mappings */
 const char			joystick_map_8way[] = "7778...4445";
@@ -422,15 +415,13 @@ const char			joystick_map_4way_diagonal[] = "4444s8888..444458888.444555888.ss5.
 ***************************************************************************/
 
 static void input_frame(running_machine *machine);
-static input_device_item *input_code_item(running_machine *machine, input_code code);
-static INT32 convert_absolute_value(running_machine *machine, input_code code, input_device_item *item);
+static input_device_item *input_code_item(input_code code);
+static INT32 convert_absolute_value(input_code code, input_device_item *item);
 static INT32 convert_relative_value(input_code code, input_device_item *item);
-static INT32 convert_switch_value(running_machine *machine, input_code code, input_device_item *item);
-static INT32 apply_deadzone_and_saturation(running_machine *machine, input_code code, INT32 result);
+static INT32 convert_switch_value(input_code code, input_device_item *item);
+static INT32 apply_deadzone_and_saturation(input_code code, INT32 result);
 static int joystick_map_parse(const char *mapstring, joystick_map *map);
 static void joystick_map_print(const char *header, const char *origstring, const joystick_map *map);
-static void input_code_reset_axes(running_machine *machine);
-static int input_code_check_axis(running_machine *machine, input_device_item *item, input_code code);
 
 
 
@@ -443,14 +434,12 @@ static int input_code_check_axis(running_machine *machine, input_device_item *it
     a pointer to the associated device
 -------------------------------------------------*/
 
-INLINE input_device *input_code_device(running_machine *machine, input_code code)
+INLINE input_device *input_code_device(input_code code)
 {
 	/* if the class is valid... */
 	input_device_class devclass = INPUT_CODE_DEVCLASS(code);
 	if (devclass > DEVICE_CLASS_INVALID && devclass < DEVICE_CLASS_MAXIMUM)
 	{
-		input_device_list *device_list = machine->input_data->device_list;
-
 		/* ...and the index is valid for that class, return a pointer to the device */
 		int devindex = INPUT_CODE_DEVINDEX(code);
 		if (devindex < device_list[devclass].count)
@@ -471,7 +460,7 @@ INLINE input_code device_item_to_code(input_device *device, input_item_id itemid
 {
 	int devindex = device->devindex;
 
-	assert(devindex < device->machine->input_data->device_list[device->devclass].count);
+	assert(devindex < device_list[device->devclass].count);
 	assert(itemid < ITEM_ID_ABSOLUTE_MAXIMUM);
 	assert(device->item[itemid] != NULL);
 
@@ -505,10 +494,8 @@ INLINE input_item_class input_item_standard_class(input_device_class devclass, i
     of an input item
 -------------------------------------------------*/
 
-INLINE void input_item_update_value(running_machine *machine, input_device_item *item)
+INLINE void input_item_update_value(input_device_item *item)
 {
-	input_device_list *device_list = machine->input_data->device_list;
-
 	item->current = (*item->getstate)(device_list[item->devclass].list[item->devindex].internal, item->internal);
 }
 
@@ -518,11 +505,9 @@ INLINE void input_item_update_value(running_machine *machine, input_device_item 
     of memory for pressed switches
 -------------------------------------------------*/
 
-INLINE void code_pressed_memory_reset(running_machine *machine)
+INLINE void code_pressed_memory_reset(void)
 {
-	input_code *code_pressed_memory = machine->input_data->code_pressed_memory;
 	int memnum;
-
 	for (memnum = 0; memnum < MAX_PRESSED_SWITCHES; memnum++)
 		code_pressed_memory[memnum] = INPUT_CODE_INVALID;
 }
@@ -574,18 +559,12 @@ INLINE const char *code_to_string(const code_string_table *table, UINT32 code)
 void input_init(running_machine *machine)
 {
 	joystick_map map;
-	input_private *state;
-	input_device_list *device_list;
 
-	/* remember this machine */
-	stashed_machine = machine;
-
-	/* allocate private memory */
-	machine->input_data = state = auto_alloc_clear(machine, input_private);
-	device_list = state->device_list;
+	/* reset the device lists */
+	memset(device_list, 0, sizeof(device_list));
 
 	/* reset code memory */
-	code_pressed_memory_reset(machine);
+	code_pressed_memory_reset();
 
 	/* request a per-frame callback for bookkeeping */
 	add_frame_callback(machine, input_frame);
@@ -603,19 +582,19 @@ void input_init(running_machine *machine)
 	device_list[DEVICE_CLASS_JOYSTICK].multi = TRUE;
 
 	/* read other input options */
-	state->steadykey_enabled = options_get_bool(mame_options(), OPTION_STEADYKEY);
-	state->lightgun_reload_button = options_get_bool(mame_options(), OPTION_OFFSCREEN_RELOAD);
-	state->joystick_deadzone = (INT32)(options_get_float(mame_options(), OPTION_JOYSTICK_DEADZONE) * INPUT_ABSOLUTE_MAX);
-	state->joystick_saturation = (INT32)(options_get_float(mame_options(), OPTION_JOYSTICK_SATURATION) * INPUT_ABSOLUTE_MAX);
+	steadykey_enabled = options_get_bool(mame_options(), OPTION_STEADYKEY);
+	lightgun_reload_button = options_get_bool(mame_options(), OPTION_OFFSCREEN_RELOAD);
+	joystick_deadzone = (INT32)(options_get_float(mame_options(), OPTION_JOYSTICK_DEADZONE) * INPUT_ABSOLUTE_MAX);
+	joystick_saturation = (INT32)(options_get_float(mame_options(), OPTION_JOYSTICK_SATURATION) * INPUT_ABSOLUTE_MAX);
 
 	/* get the default joystick map */
-	state->joystick_map_default = options_get_string(mame_options(), OPTION_JOYSTICK_MAP);
-	if (state->joystick_map_default[0] == 0 || strcmp(state->joystick_map_default, "auto") == 0)
-		state->joystick_map_default = joystick_map_8way;
-	if (!joystick_map_parse(state->joystick_map_default, &map))
-		mame_printf_error("Invalid joystick map: %s\n", state->joystick_map_default);
-	else if (state->joystick_map_default != joystick_map_8way)
-		joystick_map_print("Input: Default joystick map", state->joystick_map_default, &map);
+	joystick_map_default = options_get_string(mame_options(), OPTION_JOYSTICK_MAP);
+	if (joystick_map_default[0] == 0 || strcmp(joystick_map_default, "auto") == 0)
+		joystick_map_default = joystick_map_8way;
+	if (!joystick_map_parse(joystick_map_default, &map))
+		mame_printf_error("Invalid joystick map: %s\n", joystick_map_default);
+	else if (joystick_map_default != joystick_map_8way)
+		joystick_map_print("Input: Default joystick map", joystick_map_default, &map);
 }
 
 
@@ -624,10 +603,8 @@ void input_init(running_machine *machine)
     a device class
 -------------------------------------------------*/
 
-void input_device_class_enable(running_machine *machine, input_device_class devclass, UINT8 enable)
+void input_device_class_enable(input_device_class devclass, UINT8 enable)
 {
-	input_device_list *device_list = machine->input_data->device_list;
-
 	assert(devclass > DEVICE_CLASS_INVALID && devclass < DEVICE_CLASS_MAXIMUM);
 	device_list[devclass].enabled = enable;
 }
@@ -638,10 +615,8 @@ void input_device_class_enable(running_machine *machine, input_device_class devc
     enabled?
 -------------------------------------------------*/
 
-UINT8 input_device_class_enabled(running_machine *machine, input_device_class devclass)
+UINT8 input_device_class_enabled(input_device_class devclass)
 {
-	input_device_list *device_list = machine->input_data->device_list;
-
 	assert(devclass > DEVICE_CLASS_INVALID && devclass < DEVICE_CLASS_MAXIMUM);
 	return device_list[devclass].enabled;
 }
@@ -652,9 +627,8 @@ UINT8 input_device_class_enabled(running_machine *machine, input_device_class de
     joystick map for a device
 -------------------------------------------------*/
 
-int input_device_set_joystick_map(running_machine *machine, int devindex, const char *mapstring)
+int input_device_set_joystick_map(int devindex, const char *mapstring)
 {
-	input_device_list *device_list = machine->input_data->device_list;
 	int startindex = devindex;
 	int stopindex = devindex;
 	joystick_map map;
@@ -690,12 +664,9 @@ int input_device_set_joystick_map(running_machine *machine, int devindex, const 
 
 static void input_frame(running_machine *machine)
 {
-	input_private *state = machine->input_data;
-
 	/* if steadykey is enabled, do processing here */
-	if (state->steadykey_enabled)
+	if (steadykey_enabled)
 	{
-		input_device_list *device_list = state->device_list;
 		int devnum;
 
 		/* iterate over keyboards */
@@ -706,12 +677,12 @@ static void input_frame(running_machine *machine)
 			int changed = FALSE;
 
 			/* update the state of all the keys and see if any changed state */
-			for (itemid = ITEM_ID_FIRST_VALID; itemid <= device->maxitem; itemid++)
+			for (itemid = ITEM_ID_INVALID + 1; itemid <= device->maxitem; itemid++)
 			{
 				input_device_item *item = device->item[itemid];
 				if (item != NULL && item->itemclass == ITEM_CLASS_SWITCH)
 				{
-					input_item_update_value(machine, item);
+					input_item_update_value(item);
 					if ((item->current ^ item->oldkey) & 1)
 					{
 						changed = TRUE;
@@ -724,7 +695,7 @@ static void input_frame(running_machine *machine)
 			}
 
 			/* if the keyboard state is stable, copy it over */
-			for (itemid = ITEM_ID_FIRST_VALID; itemid <= device->maxitem; itemid++)
+			for (itemid = ITEM_ID_INVALID + 1; itemid <= device->maxitem; itemid++)
 			{
 				input_device_item *item = device->item[itemid];
 				if (item != NULL && item->itemclass == ITEM_CLASS_SWITCH)
@@ -748,24 +719,22 @@ static void input_frame(running_machine *machine)
     input_device_add - add a new input device
 -------------------------------------------------*/
 
-input_device *input_device_add(running_machine *machine, input_device_class devclass, const char *name, void *internal)
+input_device *input_device_add(input_device_class devclass, const char *name, void *internal)
 {
-	input_private *state = machine->input_data;
-	input_device_list *devlist = &state->device_list[devclass];
+	input_device_list *devlist = &device_list[devclass];
 	input_device *device;
 
-	assert_always(mame_get_phase(machine) == MAME_PHASE_INIT, "Can only call input_device_add at init time!");
+	assert_always(mame_get_phase(Machine) == MAME_PHASE_INIT, "Can only call input_device_add at init time!");
 	assert(name != NULL);
 	assert(devclass != DEVICE_CLASS_INVALID && devclass < DEVICE_CLASS_MAXIMUM);
 
 	/* allocate a new device */
-	devlist->list = auto_extend_array(machine, devlist->list, input_device, devlist->count + 1);
+	devlist->list = auto_realloc(devlist->list, (devlist->count + 1) * sizeof(devlist->list[0]));
 	device = &devlist->list[devlist->count++];
 	memset(device, 0, sizeof(*device));
 
 	/* fill in the data */
-	device->machine = machine;
-	device->name = astring_cpyc(auto_astring_alloc(machine), name);
+	device->name = astring_cpyc(auto_astring_alloc(), name);
 	device->devclass = devclass;
 	device->devindex = devlist->count - 1;
 	device->internal = internal;
@@ -773,7 +742,7 @@ input_device *input_device_add(running_machine *machine, input_device_class devc
 	/* default to 8-way map for joysticks */
 	if (devclass == DEVICE_CLASS_JOYSTICK)
 	{
-		joystick_map_parse(state->joystick_map_default, &device->joymap);
+		joystick_map_parse(joystick_map_default, &device->joymap);
 		device->lastmap = JOYSTICK_MAP_NEUTRAL;
 	}
 
@@ -792,14 +761,14 @@ void input_device_item_add(input_device *device, const char *name, void *interna
 	input_device_item *item;
 	input_item_id itemid_std = itemid;
 
-	assert_always(mame_get_phase(device->machine) == MAME_PHASE_INIT, "Can only call input_device_item_add at init time!");
+	assert_always(mame_get_phase(Machine) == MAME_PHASE_INIT, "Can only call input_device_item_add at init time!");
 	assert(name != NULL);
 	assert(itemid > ITEM_ID_INVALID && itemid < ITEM_ID_MAXIMUM);
 	assert(getstate != NULL);
 
 	/* if we have a generic ID, pick a new internal one */
 	if (itemid >= ITEM_ID_OTHER_SWITCH && itemid <= ITEM_ID_OTHER_AXIS_RELATIVE)
-		for (itemid = (input_item_id)(ITEM_ID_MAXIMUM + 1); itemid <= ITEM_ID_ABSOLUTE_MAXIMUM; itemid++)
+		for (itemid = ITEM_ID_MAXIMUM + 1; itemid <= ITEM_ID_ABSOLUTE_MAXIMUM; itemid++)
 			if (device->item[itemid] == NULL)
 				break;
 	assert(itemid <= ITEM_ID_ABSOLUTE_MAXIMUM);
@@ -808,14 +777,15 @@ void input_device_item_add(input_device *device, const char *name, void *interna
 	assert(device->item[itemid] == NULL);
 
 	/* allocate a new item and copy data into it */
-	item = auto_alloc_clear(device->machine, input_device_item);
+	item = auto_malloc(sizeof(*item));
+	memset(item, 0, sizeof(*item));
 	device->item[itemid] = item;
 	device->maxitem = MAX(device->maxitem, itemid);
 
 	/* copy in the data passed in from the item list */
 	item->devclass = device->devclass;
 	item->devindex = device->devindex;
-	item->name = astring_cpyc(auto_astring_alloc(device->machine), name);
+	item->name = astring_cpyc(auto_astring_alloc(), name);
 	item->token = NULL;
 	item->internal = internal;
 	item->itemclass = input_item_standard_class(device->devclass, itemid_std);
@@ -826,7 +796,7 @@ void input_device_item_add(input_device *device, const char *name, void *interna
 	if (itemid > ITEM_ID_MAXIMUM)
 	{
 		/* copy the item name, removing spaces/underscores and making all caps */
-		item->token = astring_toupper(astring_cpyc(auto_astring_alloc(device->machine), name));
+		item->token = astring_toupper(astring_cpyc(auto_astring_alloc(), name));
 		astring_delchr(item->token, ' ');
 		astring_delchr(item->token, '_');
 	}
@@ -849,16 +819,15 @@ void input_device_item_add(input_device *device, const char *name, void *interna
     given input code
 -------------------------------------------------*/
 
-INT32 input_code_value(running_machine *machine, input_code code)
+INT32 input_code_value(input_code code)
 {
-	input_device_list *device_list = machine->input_data->device_list;
 	input_device_class devclass = INPUT_CODE_DEVCLASS(code);
 	int startindex = INPUT_CODE_DEVINDEX(code);
 	int stopindex = startindex;
 	INT32 result = 0;
 	int curindex;
 
-	profiler_mark_start(PROFILER_INPUT);
+	profiler_mark(PROFILER_INPUT);
 
 	/* return 0 for any disabled or invalid device classes */
 	if (devclass <= DEVICE_CLASS_INVALID || devclass >= DEVICE_CLASS_MAXIMUM || !device_list[devclass].enabled)
@@ -881,18 +850,18 @@ INT32 input_code_value(running_machine *machine, input_code code)
 	for (curindex = startindex; curindex <= stopindex; curindex++)
 	{
 		/* lookup the item for the appropriate index */
-		input_device_item *item = input_code_item(machine, INPUT_CODE_SET_DEVINDEX(code, curindex));
+		input_device_item *item = input_code_item(INPUT_CODE_SET_DEVINDEX(code, curindex));
 		if (item == NULL)
 			continue;
 
 		/* update the value of this item */
-		input_item_update_value(machine, item);
+		input_item_update_value(item);
 
 		/* process items according to their native type */
 		switch (item->itemclass)
 		{
 			case ITEM_CLASS_ABSOLUTE:
-				result = convert_absolute_value(machine, code, item);
+				result = convert_absolute_value(code, item);
 				break;
 
 			case ITEM_CLASS_RELATIVE:
@@ -900,7 +869,7 @@ INT32 input_code_value(running_machine *machine, input_code code)
 				break;
 
 			case ITEM_CLASS_SWITCH:
-				result |= convert_switch_value(machine, code, item);
+				result |= convert_switch_value(code, item);
 				break;
 
 			default:
@@ -909,7 +878,7 @@ INT32 input_code_value(running_machine *machine, input_code code)
 	}
 
 exit:
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 	return result;
 }
 
@@ -919,9 +888,9 @@ exit:
     given input code has been pressed
 -------------------------------------------------*/
 
-int input_code_pressed(running_machine *machine, input_code code)
+int input_code_pressed(input_code code)
 {
-	return (input_code_value(machine, code) != 0);
+	return (input_code_value(code) != 0);
 }
 
 
@@ -931,10 +900,9 @@ int input_code_pressed(running_machine *machine, input_code code)
     on since the last call
 -------------------------------------------------*/
 
-int input_code_pressed_once(running_machine *machine, input_code code)
+int input_code_pressed_once(input_code code)
 {
-	input_code *code_pressed_memory = machine->input_data->code_pressed_memory;
-	int curvalue = input_code_pressed(machine, code);
+	int curvalue = input_code_pressed(code);
 	int memnum, empty = -1;
 
 	/* look for the code in the memory */
@@ -944,7 +912,7 @@ int input_code_pressed_once(running_machine *machine, input_code code)
 		if (code_pressed_memory[memnum] == code)
 		{
 			/* if no longer pressed, clear entry */
-			if (curvalue == 0)
+			if (!curvalue)
 				code_pressed_memory[memnum] = INPUT_CODE_INVALID;
 
 			/* always return 0 */
@@ -957,7 +925,7 @@ int input_code_pressed_once(running_machine *machine, input_code code)
 	}
 
 	/* if we get here, we were not previously pressed; if still not pressed, return 0 */
-	if (curvalue == 0)
+	if (!curvalue)
 		return 0;
 
 	/* otherwise, add ourself to the memory and return 1 */
@@ -969,51 +937,19 @@ int input_code_pressed_once(running_machine *machine, input_code code)
 
 
 /*-------------------------------------------------
-    input_code_from_input_item_id - translates
-    an input_item_id to an input_code
--------------------------------------------------*/
-
-input_code input_code_from_input_item_id(running_machine *machine, input_item_id itemid)
-{
-	input_device_list *device_list = machine->input_data->device_list;
-	input_device_class devclass;
-
-	/* iterate over device classes and devices */
-	for (devclass = DEVICE_CLASS_FIRST_VALID; devclass < DEVICE_CLASS_MAXIMUM; devclass++)
-	{
-		input_device_list *devlist = &device_list[devclass];
-		int devnum;
-
-		/* iterate over devices within each class */
-		for (devnum = 0; devnum < devlist->count; devnum++)
-		{
-			input_device *device = &devlist->list[devnum];
-			if (device->item[itemid] != NULL)
-				return device_item_to_code(device, itemid);
-		}
-	}
-	return 0;
-}
-
-
-/*-------------------------------------------------
     input_code_poll_switches - poll for any input
 -------------------------------------------------*/
 
-input_code input_code_poll_switches(running_machine *machine, int reset)
+input_code input_code_poll_switches(int reset)
 {
-	input_device_list *device_list = machine->input_data->device_list;
 	input_device_class devclass;
 
 	/* if resetting memory, do it now */
 	if (reset)
-	{
-		code_pressed_memory_reset(machine);
-		input_code_reset_axes(machine);
-	}
+		code_pressed_memory_reset();
 
 	/* iterate over device classes and devices */
-	for (devclass = DEVICE_CLASS_FIRST_VALID; devclass < DEVICE_CLASS_MAXIMUM; devclass++)
+	for (devclass = DEVICE_CLASS_INVALID + 1; devclass < DEVICE_CLASS_MAXIMUM; devclass++)
 	{
 		input_device_list *devlist = &device_list[devclass];
 		int devnum;
@@ -1025,7 +961,7 @@ input_code input_code_poll_switches(running_machine *machine, int reset)
 			input_item_id itemid;
 
 			/* iterate over items within each device */
-			for (itemid = ITEM_ID_FIRST_VALID; itemid <= device->maxitem; itemid++)
+			for (itemid = ITEM_ID_INVALID + 1; itemid <= device->maxitem; itemid++)
 			{
 				input_device_item *item = device->item[itemid];
 				if (item != NULL)
@@ -1035,50 +971,47 @@ input_code input_code_poll_switches(running_machine *machine, int reset)
 					/* if the item is natively a switch, poll it */
 					if (item->itemclass == ITEM_CLASS_SWITCH)
 					{
-						if (input_code_pressed_once(machine, code))
+						if (input_code_pressed_once(code))
 							return code;
-						else
-						    continue;
 					}
-
-					/* skip if there is not enough axis movement */
-					if (!input_code_check_axis(machine, item, code))
-						continue;
 
 					/* otherwise, poll axes digitally */
-					code = INPUT_CODE_SET_ITEMCLASS(code, ITEM_CLASS_SWITCH);
-
-					/* if this is a joystick X axis, check with left/right modifiers */
-					if (devclass == DEVICE_CLASS_JOYSTICK && INPUT_CODE_ITEMID(code) == ITEM_ID_XAXIS)
-					{
-						code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_LEFT);
-						if (input_code_pressed_once(machine, code))
-							return code;
-						code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_RIGHT);
-						if (input_code_pressed_once(machine, code))
-							return code;
-					}
-
-					/* if this is a joystick Y axis, check with up/down modifiers */
-					else if (devclass == DEVICE_CLASS_JOYSTICK && INPUT_CODE_ITEMID(code) == ITEM_ID_YAXIS)
-					{
-						code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_UP);
-						if (input_code_pressed_once(machine, code))
-							return code;
-						code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_DOWN);
-						if (input_code_pressed_once(machine, code))
-							return code;
-					}
-
-					/* any other axis, check with pos/neg modifiers */
 					else
 					{
-						code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_POS);
-						if (input_code_pressed_once(machine, code))
-							return code;
-						code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_NEG);
-						if (input_code_pressed_once(machine, code))
-							return code;
+						code = INPUT_CODE_SET_ITEMCLASS(code, ITEM_CLASS_SWITCH);
+
+						/* if this is a joystick X axis, check with left/right modifiers */
+						if (devclass == DEVICE_CLASS_JOYSTICK && INPUT_CODE_ITEMID(code) == ITEM_ID_XAXIS)
+						{
+							code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_LEFT);
+							if (input_code_pressed_once(code))
+								return code;
+							code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_RIGHT);
+							if (input_code_pressed_once(code))
+								return code;
+						}
+
+						/* if this is a joystick Y axis, check with up/down modifiers */
+						else if (devclass == DEVICE_CLASS_JOYSTICK && INPUT_CODE_ITEMID(code) == ITEM_ID_YAXIS)
+						{
+							code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_UP);
+							if (input_code_pressed_once(code))
+								return code;
+							code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_DOWN);
+							if (input_code_pressed_once(code))
+								return code;
+						}
+
+						/* any other axis, check with pos/neg modifiers */
+						else
+						{
+							code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_POS);
+							if (input_code_pressed_once(code))
+								return code;
+							code = INPUT_CODE_SET_MODIFIER(code, ITEM_MODIFIER_NEG);
+							if (input_code_pressed_once(code))
+								return code;
+						}
 					}
 				}
 			}
@@ -1095,14 +1028,14 @@ input_code input_code_poll_switches(running_machine *machine, int reset)
     any keyboard-specific input
 -------------------------------------------------*/
 
-input_code input_code_poll_keyboard_switches(running_machine *machine, int reset)
+input_code input_code_poll_keyboard_switches(int reset)
 {
-	input_device_list *devlist = &machine->input_data->device_list[DEVICE_CLASS_KEYBOARD];
+	input_device_list *devlist = &device_list[DEVICE_CLASS_KEYBOARD];
 	int devnum;
 
 	/* if resetting memory, do it now */
 	if (reset)
-		code_pressed_memory_reset(machine);
+		code_pressed_memory_reset();
 
 	/* iterate over devices within each class */
 	for (devnum = 0; devnum < devlist->count; devnum++)
@@ -1111,13 +1044,13 @@ input_code input_code_poll_keyboard_switches(running_machine *machine, int reset
 		input_item_id itemid;
 
 		/* iterate over items within each device */
-		for (itemid = ITEM_ID_FIRST_VALID; itemid <= device->maxitem; itemid++)
+		for (itemid = ITEM_ID_INVALID + 1; itemid <= device->maxitem; itemid++)
 		{
 			input_device_item *item = device->item[itemid];
 			if (item != NULL && item->itemclass == ITEM_CLASS_SWITCH)
 			{
 				input_code code = device_item_to_code(device, itemid);
-				if (input_code_pressed_once(machine, code))
+				if (input_code_pressed_once(code))
 					return code;
 			}
 		}
@@ -1129,62 +1062,15 @@ input_code input_code_poll_keyboard_switches(running_machine *machine, int reset
 
 
 /*-------------------------------------------------
-    input_code_check_axis - see if axis has
-    move far enough
+    input_code_poll_axes - poll for any input
 -------------------------------------------------*/
 
-static int input_code_check_axis(running_machine *machine, input_device_item *item, input_code code)
+input_code input_code_poll_axes(int reset)
 {
-	INT32 curval, diff;
-
-	/* poll the current value */
-	curval = input_code_value(machine, code);
-
-	/* if we've already reported this one, don't bother */
-	if (item->memory == INVALID_AXIS_VALUE)
-		return FALSE;
-
-    /* ignore min/max for lightguns */
-    /* so the selection will not be affected by a gun going out of range */
-    if ((INPUT_CODE_DEVCLASS(code) == DEVICE_CLASS_LIGHTGUN)
-        && (INPUT_CODE_ITEMID(code) == ITEM_ID_XAXIS || INPUT_CODE_ITEMID(code) == ITEM_ID_YAXIS)
-        && (curval == INPUT_ABSOLUTE_MAX || curval == INPUT_ABSOLUTE_MIN))
-        return FALSE;
-
-	/* compute the diff against memory */
-	diff = curval - item->memory;
-	if (diff < 0)
-		diff = -diff;
-
-	/* for absolute axes, look for 25% of maximum */
-	if (item->itemclass == ITEM_CLASS_ABSOLUTE && diff > (INPUT_ABSOLUTE_MAX - INPUT_ABSOLUTE_MIN) / 4)
-	{
-		item->memory = INVALID_AXIS_VALUE;
-		return TRUE;
-	}
-
-	/* for relative axes, look for ~20 pixels movement */
-	if (item->itemclass == ITEM_CLASS_RELATIVE && diff > 20 * INPUT_RELATIVE_PER_PIXEL)
-	{
-		item->memory = INVALID_AXIS_VALUE;
-		return TRUE;
-	}
-
-    return FALSE;
-}
-
-
-/*-------------------------------------------------
-    input_code_reset_axes - reset axes memory
--------------------------------------------------*/
-
-static void input_code_reset_axes(running_machine *machine)
-{
-	input_device_list *device_list = machine->input_data->device_list;
 	input_device_class devclass;
 
 	/* iterate over device classes and devices */
-	for (devclass = DEVICE_CLASS_FIRST_VALID; devclass < DEVICE_CLASS_MAXIMUM; devclass++)
+	for (devclass = DEVICE_CLASS_INVALID + 1; devclass < DEVICE_CLASS_MAXIMUM; devclass++)
 	{
 		input_device_list *devlist = &device_list[devclass];
 		int devnum;
@@ -1196,66 +1082,45 @@ static void input_code_reset_axes(running_machine *machine)
 			input_item_id itemid;
 
 			/* iterate over items within each device */
-			for (itemid = ITEM_ID_FIRST_VALID; itemid <= device->maxitem; itemid++)
+			for (itemid = ITEM_ID_INVALID + 1; itemid <= device->maxitem; itemid++)
 			{
 				input_device_item *item = device->item[itemid];
 				if (item != NULL)
 				{
 					input_code code = device_item_to_code(device, itemid);
+					INT32 curval, diff;
 
-					/* skip any switches */
+					/* skip any switches or already-reported axes */
 					if (item->itemclass == ITEM_CLASS_SWITCH)
 						continue;
 
 					/* poll the current value and reset the memory */
-					item->memory = input_code_value(machine, code);
-				}
-			}
-		}
-	}
-}
+					curval = input_code_value(code);
+					if (reset)
+						item->memory = curval;
 
-
-/*-------------------------------------------------
-    input_code_poll_axes - poll for any input
--------------------------------------------------*/
-
-input_code input_code_poll_axes(running_machine *machine, int reset)
-{
-	input_device_list *device_list = machine->input_data->device_list;
-	input_device_class devclass;
-
-	/* if resetting memory, do it now */
-	if (reset)
-		input_code_reset_axes(machine);
-
-	/* iterate over device classes and devices */
-	for (devclass = DEVICE_CLASS_FIRST_VALID; devclass < DEVICE_CLASS_MAXIMUM; devclass++)
-	{
-		input_device_list *devlist = &device_list[devclass];
-		int devnum;
-
-		/* iterate over devices within each class */
-		for (devnum = 0; devnum < devlist->count; devnum++)
-		{
-			input_device *device = &devlist->list[devnum];
-			input_item_id itemid;
-
-			/* iterate over items within each device */
-			for (itemid = ITEM_ID_FIRST_VALID; itemid <= device->maxitem; itemid++)
-			{
-				input_device_item *item = device->item[itemid];
-				if (item != NULL)
-				{
-					input_code code = device_item_to_code(device, itemid);
-
-					/* skip any switches */
-					if (item->itemclass == ITEM_CLASS_SWITCH)
+					/* if we've already reported this one, don't bother */
+					if (item->memory == INVALID_AXIS_VALUE)
 						continue;
 
-					/* check if there is enough axis movement */
-					if (input_code_check_axis(machine, item, code))
+					/* compute the diff against memory */
+					diff = curval - item->memory;
+					if (diff < 0)
+						diff = -diff;
+
+					/* for absolute axes, look for 25% of maximum */
+					if (item->itemclass == ITEM_CLASS_ABSOLUTE && diff > (INPUT_ABSOLUTE_MAX - INPUT_ABSOLUTE_MIN) / 4)
+					{
+						item->memory = INVALID_AXIS_VALUE;
 						return code;
+					}
+
+					/* for relative axes, look for ~20 pixels movement */
+					if (item->itemclass == ITEM_CLASS_RELATIVE && diff > 20 * INPUT_RELATIVE_PER_PIXEL)
+					{
+						item->memory = INVALID_AXIS_VALUE;
+						return code;
+					}
 				}
 			}
 		}
@@ -1276,10 +1141,9 @@ input_code input_code_poll_axes(running_machine *machine, int reset)
     a friendly name
 -------------------------------------------------*/
 
-astring *input_code_name(running_machine *machine, astring *string, input_code code)
+astring *input_code_name(astring *string, input_code code)
 {
-	input_device_list *device_list = machine->input_data->device_list;
-	input_device_item *item = input_code_item(machine, code);
+	input_device_item *item = input_code_item(code);
 	const char *devclass;
 	const char *devcode;
 	const char *modifier;
@@ -1336,9 +1200,9 @@ astring *input_code_name(running_machine *machine, astring *string, input_code c
     a given code
 -------------------------------------------------*/
 
-astring *input_code_to_token(running_machine *machine, astring *string, input_code code)
+astring *input_code_to_token(astring *string, input_code code)
 {
-	input_device_item *item = input_code_item(machine, code);
+	input_device_item *item = input_code_item(code);
 	const char *devclass;
 	const char *devcode;
 	const char *itemclass;
@@ -1357,11 +1221,8 @@ astring *input_code_to_token(running_machine *machine, astring *string, input_co
 	if (item != NULL && item->token != NULL)
 		devcode = astring_c(item->token);
 	else
-	{
 		devcode = code_to_string(itemid_token_table, INPUT_CODE_ITEMID(code));
-		if (devcode == NULL)
-			devcode = "UNKNOWN";
-	}
+	assert(devcode != NULL);
 
 	/* determine the modifier part */
 	modifier = code_to_string(modifier_token_table, INPUT_CODE_MODIFIER(code));
@@ -1391,7 +1252,7 @@ astring *input_code_to_token(running_machine *machine, astring *string, input_co
     code from a token
 -------------------------------------------------*/
 
-input_code input_code_from_token(running_machine *machine, const char *_token)
+input_code input_code_from_token(const char *_token)
 {
 	UINT32 devclass, itemid, devindex, modifier, standard;
 	UINT32 itemclass = ITEM_CLASS_INVALID;
@@ -1403,7 +1264,7 @@ input_code input_code_from_token(running_machine *machine, const char *_token)
 	for (numtokens = 0; numtokens < ARRAY_LENGTH(token); )
 	{
 		/* make a token up to the next underscore */
-		char *score = (char *)strchr(_token, '_');
+		char *score = strchr(_token, '_');
 		token[numtokens++] = astring_dupch(_token, (score == NULL) ? strlen(_token) : (score - _token));
 
 		/* if we hit the end, we're done, else advance our pointer */
@@ -1434,21 +1295,20 @@ input_code input_code_from_token(running_machine *machine, const char *_token)
 
 	/* if we're a standard code, default the itemclass based on it */
 	if (standard)
-		itemclass = input_item_standard_class((input_device_class)devclass, (input_item_id)itemid);
+		itemclass = input_item_standard_class(devclass, itemid);
 
 	/* otherwise, keep parsing */
 	else
 	{
-		input_device_list *device_list = (machine != NULL) ? machine->input_data->device_list : NULL;
 		input_device *device;
 
 		/* if this is an invalid device, we have nothing to look up */
-		if (device_list == NULL || devindex >= device_list[devclass].count)
+		if (devindex >= device_list[devclass].count)
 			goto exit;
 		device = &device_list[devclass].list[devindex];
 
 		/* if not a standard code, look it up in the device specific codes */
-		for (itemid = ITEM_ID_FIRST_VALID; itemid <= device->maxitem; itemid++)
+		for (itemid = ITEM_ID_INVALID + 1; itemid <= device->maxitem; itemid++)
 		{
 			input_device_item *item = device->item[itemid];
 			if (item != NULL && item->token != NULL && astring_cmp(token[curtok], item->token) == 0)
@@ -1504,24 +1364,6 @@ exit:
 
 
 /***************************************************************************
-    DEBUGGIN UTILITIES
-***************************************************************************/
-
-/*-------------------------------------------------
-    debug_global_input_code_pressed - return TRUE
-    if the given input code has been pressed
--------------------------------------------------*/
-
-INT32 debug_global_input_code_pressed(input_code code)
-{
-	if (!mame_is_valid_machine(stashed_machine))
-		return 0;
-	return input_code_pressed(stashed_machine, code);
-}
-
-
-
-/***************************************************************************
     INTERNAL FUNCTIONS
 ***************************************************************************/
 
@@ -1530,9 +1372,9 @@ INT32 debug_global_input_code_pressed(input_code code)
     from the code
 -------------------------------------------------*/
 
-static input_device_item *input_code_item(running_machine *machine, input_code code)
+static input_device_item *input_code_item(input_code code)
 {
-	input_device *device = input_code_device(machine, code);
+	input_device *device = input_code_device(code);
 	input_item_id itemid;
 
 	/* if no device, we fail */
@@ -1554,10 +1396,8 @@ static input_device_item *input_code_item(running_machine *machine, input_code c
     value into the class specified by code
 -------------------------------------------------*/
 
-static INT32 convert_absolute_value(running_machine *machine, input_code code, input_device_item *item)
+static INT32 convert_absolute_value(input_code code, input_device_item *item)
 {
-	input_private *state = machine->input_data;
-
 	/* make sure values are valid */
 	assert(item->current >= INPUT_ABSOLUTE_MIN && item->current <= INPUT_ABSOLUTE_MAX);
 
@@ -1569,16 +1409,16 @@ static INT32 convert_absolute_value(running_machine *machine, input_code code, i
 	else if (INPUT_CODE_ITEMCLASS(code) == ITEM_CLASS_ABSOLUTE)
 	{
 		input_item_modifier modifier = INPUT_CODE_MODIFIER(code);
-		INT32 result = apply_deadzone_and_saturation(machine, code, item->current);
+		INT32 result = apply_deadzone_and_saturation(code, item->current);
 
 		/* if we're doing a lightgun reload hack, override the value */
-		if (state->lightgun_reload_button && item->devclass == DEVICE_CLASS_LIGHTGUN)
+		if (lightgun_reload_button && item->devclass == DEVICE_CLASS_LIGHTGUN)
 		{
-			input_device_item *button2_item = state->device_list[item->devclass].list[item->devindex].item[ITEM_ID_BUTTON2];
+			input_device_item *button2_item = device_list[item->devclass].list[item->devindex].item[ITEM_ID_BUTTON2];
 			if (button2_item != NULL)
 			{
 				/* if it is pressed, return (min,max) */
-				input_item_update_value(machine, button2_item);
+				input_item_update_value(button2_item);
 				if (button2_item->current)
 					result = (INPUT_CODE_ITEMID(code) == ITEM_ID_XAXIS) ? INPUT_ABSOLUTE_MIN : INPUT_ABSOLUTE_MAX;
 			}
@@ -1603,7 +1443,7 @@ static INT32 convert_absolute_value(running_machine *machine, input_code code, i
 		/* left/right/up/down: if this is a joystick, fetch the paired X/Y axis values and convert */
 		if (modifier >= ITEM_MODIFIER_LEFT && modifier <= ITEM_MODIFIER_DOWN && item->devclass == DEVICE_CLASS_JOYSTICK)
 		{
-			input_device *device = &state->device_list[item->devclass].list[item->devindex];
+			input_device *device = &device_list[item->devclass].list[item->devindex];
 			input_device_item *xaxis_item = device->item[ITEM_ID_XAXIS];
 			input_device_item *yaxis_item = device->item[ITEM_ID_YAXIS];
 			if (xaxis_item != NULL && yaxis_item != NULL)
@@ -1613,7 +1453,7 @@ static INT32 convert_absolute_value(running_machine *machine, input_code code, i
 
 				/* determine which item we didn't update, and update it */
 				assert(item == xaxis_item || item == yaxis_item);
-				input_item_update_value(machine, (item == xaxis_item) ? yaxis_item : xaxis_item);
+				input_item_update_value((item == xaxis_item) ? yaxis_item : xaxis_item);
 
 				/* now map the X and Y axes to a 9x9 grid */
 				xaxisval = ((xaxis_item->current - INPUT_ABSOLUTE_MIN) * 9) / (INPUT_ABSOLUTE_MAX - INPUT_ABSOLUTE_MIN + 1);
@@ -1633,9 +1473,9 @@ static INT32 convert_absolute_value(running_machine *machine, input_code code, i
 
 		/* positive/negative: TRUE if past the deadzone in either direction */
 		if (modifier == ITEM_MODIFIER_POS || modifier == ITEM_MODIFIER_RIGHT || modifier == ITEM_MODIFIER_DOWN)
-			return (apply_deadzone_and_saturation(machine, code, item->current) > 0);
+			return (apply_deadzone_and_saturation(code, item->current) > 0);
 		else if (modifier == ITEM_MODIFIER_NEG || modifier == ITEM_MODIFIER_LEFT || modifier == ITEM_MODIFIER_UP)
-			return (apply_deadzone_and_saturation(machine, code, item->current) < 0);
+			return (apply_deadzone_and_saturation(code, item->current) < 0);
 	}
 
 	return 0;
@@ -1678,23 +1518,21 @@ static INT32 convert_relative_value(input_code code, input_device_item *item)
     value into the class specified by code
 -------------------------------------------------*/
 
-static INT32 convert_switch_value(running_machine *machine, input_code code, input_device_item *item)
+static INT32 convert_switch_value(input_code code, input_device_item *item)
 {
-	input_private *state = machine->input_data;
-
 	/* only a switch is supported */
 	if (INPUT_CODE_ITEMCLASS(code) == ITEM_CLASS_SWITCH)
 	{
 		/* if we're doing a lightgun reload hack, button 1 and 2 operate differently */
-		if (state->lightgun_reload_button && item->devclass == DEVICE_CLASS_LIGHTGUN)
+		if (lightgun_reload_button && item->devclass == DEVICE_CLASS_LIGHTGUN)
 		{
 			/* button 1 is pressed if either button 1 or 2 are active */
 			if (INPUT_CODE_ITEMID(code) == ITEM_ID_BUTTON1)
 			{
-				input_device_item *button2_item = state->device_list[item->devclass].list[item->devindex].item[ITEM_ID_BUTTON2];
+				input_device_item *button2_item = device_list[item->devclass].list[item->devindex].item[ITEM_ID_BUTTON2];
 				if (button2_item != NULL)
 				{
-					input_item_update_value(machine, button2_item);
+					input_item_update_value(button2_item);
 					return item->current | button2_item->current;
 				}
 			}
@@ -1705,7 +1543,7 @@ static INT32 convert_switch_value(running_machine *machine, input_code code, inp
 		}
 
 		/* steadykey for keyboards */
-		if (state->steadykey_enabled && item->devclass == DEVICE_CLASS_KEYBOARD)
+		if (steadykey_enabled && item->devclass == DEVICE_CLASS_KEYBOARD)
 			return item->steadykey;
 
 		/* everything else is just the current value as-is */
@@ -1722,9 +1560,8 @@ static INT32 convert_switch_value(running_machine *machine, input_code code, inp
     absolute value
 -------------------------------------------------*/
 
-static INT32 apply_deadzone_and_saturation(running_machine *machine, input_code code, INT32 result)
+static INT32 apply_deadzone_and_saturation(input_code code, INT32 result)
 {
-	input_private *state = machine->input_data;
 	int negative = FALSE;
 
 	/* ignore if not a joystick */
@@ -1739,16 +1576,16 @@ static INT32 apply_deadzone_and_saturation(running_machine *machine, input_code 
 	}
 
 	/* if in the deadzone, return 0 */
-	if (result < state->joystick_deadzone)
+	if (result < joystick_deadzone)
 		result = 0;
 
 	/* if saturated, return the max */
-	else if (result > state->joystick_saturation)
+	else if (result > joystick_saturation)
 		result = INPUT_ABSOLUTE_MAX;
 
 	/* otherwise, scale */
 	else
-		result = (INT64)(result - state->joystick_deadzone) * (INT64)INPUT_ABSOLUTE_MAX / (INT64)(state->joystick_saturation - state->joystick_deadzone);
+		result = (INT64)(result - joystick_deadzone) * (INT64)INPUT_ABSOLUTE_MAX / (INT64)(joystick_saturation - joystick_deadzone);
 
 	/* apply sign and return */
 	return negative ? -result : result;
@@ -1793,7 +1630,7 @@ static int joystick_map_parse(const char *mapstring, joystick_map *map)
 			for (colnum = 0; colnum < 9; colnum++)
 			{
 				/* if we're at the end of row, copy previous to the middle, then apply left/right symmetry */
-				if (colnum > 0 && (*mapstring == 0 || *mapstring == '.'))
+				if (*mapstring == 0 || *mapstring == '.')
 				{
 					int symmetric = (colnum >= 5);
 					UINT8 val = map->map[rownum][symmetric ? (8 - colnum) : (colnum - 1)];

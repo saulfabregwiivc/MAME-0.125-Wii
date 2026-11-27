@@ -1,23 +1,19 @@
-#ifndef __I8085_H__
-#define __I8085_H__
+#ifndef I8085_H
+#define I8085_H
 
 #include "cpuintrf.h"
-#include "devcb.h"
 
-/***************************************************************************
-    CONSTANTS
-***************************************************************************/
+enum {
+	I8085_PC=1, I8085_SP, I8085_AF ,I8085_BC, I8085_DE, I8085_HL,
+	I8085_HALT, I8085_IM, I8085_IREQ, I8085_ISRV, I8085_VECTOR,
+	I8085_TRAP_STATE, I8085_INTR_STATE,
+	I8085_RST55_STATE, I8085_RST65_STATE, I8085_RST75_STATE};
 
 enum
 {
-	I8085_PC, I8085_SP, I8085_AF, I8085_BC, I8085_DE, I8085_HL,
-	I8085_A, I8085_B, I8085_C, I8085_D, I8085_E, I8085_H, I8085_L,
-	I8085_STATUS, I8085_SOD, I8085_SID, I8085_INTE,
-	I8085_HALT, I8085_IM,
-
-	I8085_GENPC = REG_GENPC,
-	I8085_GENSP = REG_GENSP,
-	I8085_GENPCBASE = REG_GENPCBASE
+	CPUINFO_PTR_I8085_SOD_CALLBACK = CPUINFO_PTR_CPU_SPECIFIC,
+	CPUINFO_PTR_I8085_SID_CALLBACK = CPUINFO_PTR_CPU_SPECIFIC + 1,
+	CPUINFO_INT_I8085_SID = CPUINFO_INT_CPU_SPECIFIC
 };
 
 #define I8085_INTR_LINE     0
@@ -25,44 +21,38 @@ enum
 #define I8085_RST65_LINE	2
 #define I8085_RST75_LINE	3
 
-#define I8085_STATUS_INTA	0x01
-#define I8085_STATUS_WO		0x02
-#define I8085_STATUS_STACK	0x04
-#define I8085_STATUS_HLTA	0x08
-#define I8085_STATUS_OUT	0x10
-#define I8085_STATUS_M1		0x20
-#define I8085_STATUS_INP	0x40
-#define I8085_STATUS_MEMR	0x80
+void i8085_get_info(UINT32 state, cpuinfo *info);
 
-/***************************************************************************
-    TYPE DEFINITIONS
-***************************************************************************/
+/**************************************************************************
+ * I8080 section
+ **************************************************************************/
+#if (HAS_8080)
+#define I8080_PC                I8085_PC
+#define I8080_SP				I8085_SP
+#define I8080_BC				I8085_BC
+#define I8080_DE				I8085_DE
+#define I8080_HL				I8085_HL
+#define I8080_AF				I8085_AF
+#define I8080_HALT				I8085_HALT
+#define I8080_IREQ				I8085_IREQ
+#define I8080_ISRV				I8085_ISRV
+#define I8080_VECTOR			I8085_VECTOR
+#define I8080_TRAP_STATE		I8085_TRAP_STATE
+#define I8080_INTR_STATE		I8085_INTR_STATE
 
-typedef struct _i8085_config i8085_config;
-struct _i8085_config
-{
-	devcb_write8		out_status_func;	/* STATUS changed callback */
-	devcb_write_line	out_inte_func;		/* INTE changed callback */
-	devcb_read_line		in_sid_func;		/* SID changed callback (8085A only) */
-	devcb_write_line	out_sod_func;		/* SOD changed callback (8085A only) */
-};
-#define I8085_CONFIG(name) const i8085_config (name) =
+#define I8080_REG_LAYOUT \
+{	CPU_8080, \
+	I8080_AF,I8080_BC,I8080_DE,I8080_HL,I8080_SP,I8080_PC, DBG_ROW, \
+	I8080_HALT,I8080_IREQ,I8080_ISRV,I8080_VECTOR, \
+    DBG_END }
 
-/***************************************************************************
-    FUNCTION PROTOTYPES
-***************************************************************************/
+#define I8080_INTR_LINE         I8085_INTR_LINE
 
-CPU_GET_INFO( i8080 );
-#define CPU_8080 CPU_GET_INFO_NAME( i8080 )
+void i8080_get_info(UINT32 state, cpuinfo *info);
+#endif
 
-CPU_GET_INFO( i8080a );
-#define CPU_8080A CPU_GET_INFO_NAME( i8080a )
-
-CPU_GET_INFO( i8085 );
-#define CPU_8085A CPU_GET_INFO_NAME( i8085 )
-
-CPU_DISASSEMBLE( i8085 );
-
-#define i8085_set_sid(cpu, sid)		cpu_set_reg(cpu, I8085_SID, sid)
+#ifdef	ENABLE_DEBUGGER
+offs_t i8085_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
 
 #endif

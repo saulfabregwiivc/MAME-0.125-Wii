@@ -12,10 +12,9 @@
 #include "ui.h"
 #include "rendutil.h"
 #include "cheat.h"
-#include "uiinput.h"
 #include "uimenu.h"
 #include "audit.h"
-#include "eminline.h"
+#include "deprecat.h"
 
 #ifdef MESS
 #include "uimess.h"
@@ -30,20 +29,22 @@
     CONSTANTS
 ***************************************************************************/
 
-#define UI_MENU_POOL_SIZE		65536
-#define UI_MENU_ALLOC_ITEMS		256
+#define MENU_STACK_DEPTH		8
+#define MENU_STRING_POOL_SIZE	(64*1024)
+
+#define MENU_TEXTCOLOR			ARGB_WHITE
+#define MENU_SELECTCOLOR		MAKE_ARGB(0xff,0xff,0xff,0x00)
+#define MENU_UNAVAILABLECOLOR	MAKE_ARGB(0xff,0x40,0x40,0x40)
 
 #define VISIBLE_GAMES_IN_LIST	10000
 
 #define MAX_PHYSICAL_DIPS		10
-#define MAX_INPUT_PORTS			32
-#define MAX_BITS_PER_PORT		32
 
 /* DIP switch rendering parameters */
 #define DIP_SWITCH_HEIGHT		0.05f
 #define DIP_SWITCH_SPACING		0.01
-#define SINGLE_TOGGLE_SWITCH_FIELD_WIDTH 0.025f
-#define SINGLE_TOGGLE_SWITCH_WIDTH 0.020f
+#define SINGLE_TOGGLE_SWITCH_FIELD_WIDTH 0.02f
+#define SINGLE_TOGGLE_SWITCH_WIDTH 0.015f
 /* make the switch 80% of the width space and 1/2 of the switch height */
 #define PERCENTAGE_OF_HALF_FIELD_USED 0.80f
 #define SINGLE_TOGGLE_SWITCH_HEIGHT ((DIP_SWITCH_HEIGHT / 2) * PERCENTAGE_OF_HALF_FIELD_USED)
@@ -53,9 +54,8 @@ enum
 {
 	INPUT_TYPE_DIGITAL = 0,
 	INPUT_TYPE_ANALOG = 1,
-	INPUT_TYPE_ANALOG_DEC = INPUT_TYPE_ANALOG + SEQ_TYPE_DECREMENT,
-	INPUT_TYPE_ANALOG_INC = INPUT_TYPE_ANALOG + SEQ_TYPE_INCREMENT,
-	INPUT_TYPE_TOTAL = INPUT_TYPE_ANALOG + SEQ_TYPE_TOTAL
+	INPUT_TYPE_ANALOG_DEC = 2,
+	INPUT_TYPE_ANALOG_INC = 3
 };
 
 enum
@@ -67,156 +67,41 @@ enum
 	ANALOG_ITEM_COUNT
 };
 
-enum
-{
-	MEMCARD_ITEM_SELECT = 1,
-	MEMCARD_ITEM_LOAD,
-	MEMCARD_ITEM_EJECT,
-	MEMCARD_ITEM_CREATE
-};
-
-enum
-{
-	VIDEO_ITEM_ROTATE = 0x80000000,
-	VIDEO_ITEM_VIEW
-};
-
-enum
-{
-	CROSSHAIR_ITEM_VIS = 0,
-	CROSSHAIR_ITEM_PIC,
-	CROSSHAIR_ITEM_AUTO_TIME
-};
 
 
 /***************************************************************************
     TYPE DEFINITIONS
 ***************************************************************************/
 
-typedef struct _ui_menu_pool ui_menu_pool;
-struct _ui_menu_pool
+typedef struct _menu_state menu_state;
+struct _menu_state
 {
-	ui_menu_pool *		next;			/* chain to next one */
-	UINT8 *				top;			/* top of the pool */
-	UINT8 *				end;			/* end of the pool */
-};
-
-
-typedef struct _ui_menu_item ui_menu_item;
-struct _ui_menu_item
-{
-   const char *			text;
-   const char *			subtext;
-   UINT32 				flags;
-   void *				ref;
-};
-
-
-struct _ui_menu
-{
-	running_machine *	machine;			/* machine we are attached to */
 	ui_menu_handler_func handler;			/* handler callback */
-	void *				parameter;			/* parameter */
-	ui_menu_event		event;				/* the UI event that occurred */
-	ui_menu *			parent;				/* pointer to parent menu */
-	void *				state;				/* menu-specific state */
-	ui_menu_destroy_state_func destroy_state; /* destroy state callback */
-	int					resetpos;			/* reset position */
-	void *				resetref;			/* reset reference */
-	int					selected;			/* which item is selected */
-	int					hover;				/* which item is being hovered over */
-	int					visitems;			/* number of visible items */
-	int					numitems;			/* number of items in the menu */
-	int					allocitems;			/* allocated size of array */
-	ui_menu_item *		item;				/* pointer to array of items */
-	ui_menu_custom_func custom;				/* callback for custom rendering */
-	float				customtop;			/* amount of extra height to add at the top */
-	float				custombottom;		/* amount of extra height to add at the bottom */
-	ui_menu_pool *		pool;				/* list of memory pools */
+	UINT32			state;				/* state value */
 };
 
 
-/* internal input menu item data */
 typedef struct _input_item_data input_item_data;
 struct _input_item_data
 {
-	input_item_data *	next;				/* pointer to next item in the list */
-	const void *		ref;				/* reference to type description for global inputs or field for game inputs */
-	input_seq_type		seqtype;			/* sequence type */
-	input_seq			seq;				/* copy of the live sequence */
-	const input_seq *	defseq;				/* pointer to the default sequence */
-	const char *		name;				/* pointer to the base name of the item */
-	UINT16 				sortorder;			/* sorting information */
-	UINT8 				type;				/* type of port */
+	input_seq *		seq;				/* pointer to the sequence we are operating on */
+	const input_seq *defseq;			/* pointer to the sequence we are operating on */
+	const char *	name;
+	const char *	seqname;
+	UINT16 			sortorder;			/* sorting information */
+	UINT8 			type;				/* type of port */
+	UINT8 			invert;				/* type of port */
 };
 
 
-/* internal analog menu item data */
-typedef struct _analog_item_data analog_item_data;
-struct _analog_item_data
-{
-	const input_field_config *field;
-	int					type;
-	int					min, max;
-	int					cur;
-	int 				defvalue;
-};
-
-
-/* DIP switch descriptor */
 typedef struct _dip_descriptor dip_descriptor;
 struct _dip_descriptor
 {
-	dip_descriptor *	next;
-	const char *	 	name;
-	UINT32				mask;
-	UINT32				state;
-};
-
-
-/* extended settings menu state */
-typedef struct _settings_menu_state settings_menu_state;
-struct _settings_menu_state
-{
-	dip_descriptor *	diplist;
-};
-
-
-/* extended input menu state */
-typedef struct _input_menu_state input_menu_state;
-struct _input_menu_state
-{
-	UINT16 				last_sortorder;
-	const void *		pollingref;
-	input_item_data *	pollingitem;
-	UINT8				record_next;
-	input_seq 			starting_seq;
-};
-
-
-/* extended select game menu state */
-typedef struct _select_game_state select_game_state;
-struct _select_game_state
-{
-	UINT8				error;
-	UINT8				rerandomize;
-	char				search[40];
-	const game_driver *	matchlist[VISIBLE_GAMES_IN_LIST];
-	const game_driver *	driverlist[1];
-};
-
-
-/* internal crosshair menu item data */
-typedef struct _crosshair_item_data crosshair_item_data;
-struct _crosshair_item_data
-{
-	UINT8				type;
-	UINT8				player;
-	UINT8				min, max;
-	UINT8				cur;
-	UINT8				defvalue;
-	char				last_name[CROSSHAIR_PIC_NAME_LENGTH + 1];
-	char				next_name[CROSSHAIR_PIC_NAME_LENGTH + 1];
+	const char * 	dip_name;
+	UINT16			total_dip_mask;
+	UINT16			total_dip_settings;
+	UINT16			dip_invert_mask;
+	UINT16 			selected_dip_feature_mask;
 };
 
 
@@ -226,17 +111,37 @@ struct _crosshair_item_data
 ***************************************************************************/
 
 /* menu states */
-static ui_menu *menu_stack;
-static ui_menu *menu_free;
+static int menu_stack_index;
+static menu_state menu_stack[MENU_STACK_DEPTH];
+
+static UINT32 menu_string_pool_offset;
+static char menu_string_pool[MENU_STRING_POOL_SIZE];
+
+static input_seq starting_seq;
+
+static char select_game_buffer[40];
+static const game_driver *select_game_list[VISIBLE_GAMES_IN_LIST];
+static const game_driver **select_game_driver_list;
+
+static dip_descriptor dip_switch_model[MAX_PHYSICAL_DIPS + 1];
 
 static bitmap_t *hilight_bitmap;
 static render_texture *hilight_texture;
 
 static render_texture *arrow_texture;
 
-static const char priortext[] = "Return to Prior Menu";
-static const char backtext[] = "Return to " CAPSTARTGAMENOUN;
-static const char exittext[] = "Exit";
+static const char *const input_format[] =
+{
+	"%s",
+	"%s Analog",
+	"%s Dec",
+	"%s Inc"
+};
+
+static const rgb_t text_fgcolor = MAKE_ARGB(0xff,0xff,0xff,0xff);
+static const rgb_t text_bgcolor = MAKE_ARGB(0xe0,0x80,0x80,0x80);
+static const rgb_t sel_fgcolor = MAKE_ARGB(0xff,0xff,0xff,0x00);
+static const rgb_t sel_bgcolor = MAKE_ARGB(0xe0,0x80,0x80,0x00);
 
 
 
@@ -246,63 +151,50 @@ static const char exittext[] = "Exit";
 
 static void ui_menu_exit(running_machine *machine);
 
-/* internal menu processing */
-static void ui_menu_draw(running_machine *machine, ui_menu *menu, int customonly);
-static void ui_menu_draw_text_box(ui_menu *menu);
-static void ui_menu_handle_events(ui_menu *menu);
-static void ui_menu_handle_keys(ui_menu *menu, UINT32 flags);
-static void ui_menu_validate_selection(ui_menu *menu, int scandir);
-static void ui_menu_clear_free_list(running_machine *machine);
-
 /* menu handlers */
-static void menu_main(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_main_populate(running_machine *machine, ui_menu *menu, void *state);
-static void menu_input_groups(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_input_groups_populate(running_machine *machine, ui_menu *menu, void *state);
-static void menu_input_general(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_input_general_populate(running_machine *machine, ui_menu *menu, input_menu_state *menustate, int group);
-static void menu_input_specific(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_input_specific_populate(running_machine *machine, ui_menu *menu, input_menu_state *menustate);
-static void menu_input_common(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static int CLIB_DECL menu_input_compare_items(const void *i1, const void *i2);
-static void menu_input_populate_and_sort(running_machine *machine, ui_menu *menu, input_item_data *itemlist, input_menu_state *menustate);
-static void menu_settings_dip_switches(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_settings_driver_config(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_settings_categories(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_settings_common(running_machine *machine, ui_menu *menu, void *state, UINT32 type);
-static void menu_settings_populate(running_machine *machine, ui_menu *menu, settings_menu_state *menustate, UINT32 type);
-static void menu_analog(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_analog_populate(running_machine *machine, ui_menu *menu);
+static UINT32 menu_main(UINT32 state);
+static UINT32 menu_input_groups(UINT32 state);
+static UINT32 menu_input(UINT32 state);
+static UINT32 menu_switches(UINT32 state);
+static UINT32 menu_analog(UINT32 state);
 #ifndef MESS
-static void menu_bookkeeping(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_bookkeeping_populate(running_machine *machine, ui_menu *menu, attotime *curtime);
+static UINT32 menu_bookkeeping(UINT32 state);
 #endif
-static void menu_game_info(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_cheat(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_cheat_populate(running_machine *machine, ui_menu *menu);
-static void menu_memory_card(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_memory_card_populate(running_machine *machine, ui_menu *menu, int cardnum);
-static void menu_sliders(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_sliders_populate(running_machine *machine, ui_menu *menu, int menuless_mode);
-static void menu_sliders_custom_render(running_machine *machine, ui_menu *menu, void *state, void *selectedref, float top, float bottom, float x1, float y1, float x2, float y2);
-static void menu_video_targets(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_video_targets_populate(running_machine *machine, ui_menu *menu);
-static void menu_video_options(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_video_options_populate(running_machine *machine, ui_menu *menu, render_target *target);
-static void menu_crosshair(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_crosshair_populate(running_machine *machine, ui_menu *menu);
-static void menu_quit_game(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_select_game(running_machine *machine, ui_menu *menu, void *parameter, void *state);
-static void menu_select_game_populate(running_machine *machine, ui_menu *menu, select_game_state *menustate);
-static int CLIB_DECL menu_select_game_driver_compare(const void *elem1, const void *elem2);
-static void menu_select_game_build_driver_list(ui_menu *menu, select_game_state *menustate);
-static void menu_select_game_custom_render(running_machine *machine, ui_menu *menu, void *state, void *selectedref, float top, float bottom, float x, float y, float x2, float y2);
+static UINT32 menu_game_info(UINT32 state);
+static UINT32 menu_cheat(UINT32 state);
+static UINT32 menu_memory_card(UINT32 state);
+static UINT32 menu_video(UINT32 state);
+static UINT32 menu_quit_game(UINT32 state);
+static UINT32 menu_select_game(UINT32 state);
+#ifdef MESS
+static UINT32 menu_file_manager(UINT32 state);
+#if HAS_WAVE
+static UINT32 menu_tape_control(UINT32 state);
+#endif /* HAS_WAVE */
+#endif /* MESS */
 
 /* menu helpers */
 static void menu_render_triangle(bitmap_t *dest, const bitmap_t *source, const rectangle *sbounds, void *param);
-static void menu_settings_custom_render_one(float x1, float y1, float x2, float y2, const dip_descriptor *dip, UINT32 selectedmask);
-static void menu_settings_custom_render(running_machine *machine, ui_menu *menu, void *state, void *selectedref, float top, float bottom, float x, float y, float x2, float y2);
 
+static int input_menu_get_items(input_item_data *itemlist, int group);
+static int input_menu_get_game_items(input_item_data *itemlist);
+static void input_menu_toggle_none_default(input_seq *selected_seq, input_seq *original_seq, const input_seq *selected_defseq);
+static int input_menu_compare_items(const void *i1, const void *i2);
+static void switches_menu_add_item(ui_menu_item *item, const input_port_entry *in, int switch_entry, void *ref);
+static void switches_menu_select_previous(input_port_entry *in, int switch_entry);
+static void switches_menu_select_next(input_port_entry *in, int switch_entry);
+//static int switches_menu_compare_items(const void *i1, const void *i2);
+static void analog_menu_add_item(ui_menu_item *item, const input_port_entry *in, const char *append_string, int which_item);
+
+/* DIP switch helpers */
+static void dip_switch_build_model(input_port_entry *entry, int item_is_selected);
+static void dip_switch_draw_one(float dip_menu_x1, float dip_menu_y1, float dip_menu_x2, float dip_menu_y2, int model_index);
+static void dip_switch_render(const menu_extra *extra, float x1, float y1, float x2, float y2);
+
+static int CLIB_DECL select_game_driver_compare(const void *elem1, const void *elem2);
+static void select_game_build_driver_list(void);
+static void select_game_render(const menu_extra *extra, float x1, float y1, float x2, float y2);
+static int select_game_handle_key(input_code keycode, char value);
 
 
 /***************************************************************************
@@ -310,67 +202,43 @@ static void menu_settings_custom_render(running_machine *machine, ui_menu *menu,
 ***************************************************************************/
 
 /*-------------------------------------------------
-    get_field_default_seq - return a pointer
-    to the default sequence for the given field
+    menu_string_pool_add - add a formatted string
+    to the string pool
 -------------------------------------------------*/
 
-INLINE const input_seq *get_field_default_seq(const input_field_config *field, input_seq_type seqtype)
+INLINE const char *CLIB_DECL ATTR_PRINTF(1,2) menu_string_pool_add(const char *format, ...)
 {
-	if (input_seq_get_1(&field->seq[seqtype]) == SEQCODE_DEFAULT)
-		return input_type_seq(field->port->machine, field->type, field->player, seqtype);
-	else
-		return &field->seq[seqtype];
+	char *result = &menu_string_pool[menu_string_pool_offset];
+	va_list arg;
+
+	/* print to the string pool */
+	va_start(arg, format);
+	menu_string_pool_offset += vsprintf(result, format, arg) + 1;
+	va_end(arg);
+
+	return result;
 }
 
 
 /*-------------------------------------------------
-    toggle_none_default - toggle between "NONE"
-    and the default item
+    get_num_dips - return the number of physical
+    DIP switches that are to be drawn
 -------------------------------------------------*/
 
-INLINE void toggle_none_default(input_seq *selected_seq, input_seq *original_seq, const input_seq *selected_defseq)
+INLINE int get_num_dips(void)
 {
-	/* if we used to be "none", toggle to the default value */
-	if (input_seq_get_1(original_seq) == SEQCODE_END)
-		*selected_seq = *selected_defseq;
+	int num;
+	for (num = 0; num < MAX_PHYSICAL_DIPS; num++)
+		if (dip_switch_model[num].dip_name == NULL)
+			break;
 
-	/* otherwise, toggle to "none" */
-	else
-		input_seq_set_1(selected_seq, SEQCODE_END);
-}
-
-
-/*-------------------------------------------------
-    item_is_selectable - return TRUE if the given
-    item is selectable
--------------------------------------------------*/
-
-INLINE int item_is_selectable(const ui_menu_item *item)
-{
-	return ((item->flags & (MENU_FLAG_MULTILINE | MENU_FLAG_DISABLE)) == 0 && strcmp(item->text, MENU_SEPARATOR_ITEM) != 0);
-}
-
-
-/*-------------------------------------------------
-    exclusive_input_pressed - return TRUE if the
-    given key is pressed and we haven't already
-    reported a key
--------------------------------------------------*/
-
-INLINE int exclusive_input_pressed(ui_menu *menu, int key, int repeat)
-{
-	if (menu->event.iptkey == IPT_INVALID && ui_input_pressed_repeat(menu->machine, key, repeat))
-	{
-		menu->event.iptkey = key;
-		return TRUE;
-	}
-	return FALSE;
+	return num;
 }
 
 
 
 /***************************************************************************
-    CORE SYSTEM MANAGEMENT
+    CORE IMPLEMENTATION
 ***************************************************************************/
 
 /*-------------------------------------------------
@@ -382,7 +250,8 @@ void ui_menu_init(running_machine *machine)
 	int x;
 
 	/* initialize the menu stack */
-	ui_menu_stack_reset(machine);
+	ui_menu_stack_reset();
+	select_game_buffer[0] = 0;
 
 	/* create a texture for hilighting items */
 	hilight_bitmap = bitmap_alloc(256, 1, BITMAP_FORMAT_ARGB32);
@@ -394,7 +263,7 @@ void ui_menu_init(running_machine *machine)
 		*BITMAP_ADDR32(hilight_bitmap, 0, x) = MAKE_ARGB(alpha,0xff,0xff,0xff);
 	}
 	hilight_texture = render_texture_alloc(NULL, NULL);
-	render_texture_set_bitmap(hilight_texture, hilight_bitmap, NULL, TEXFORMAT_ARGB32, NULL);
+	render_texture_set_bitmap(hilight_texture, hilight_bitmap, NULL, 0, TEXFORMAT_ARGB32);
 
 	/* create a texture for arrow icons */
 	arrow_texture = render_texture_alloc(menu_render_triangle, NULL);
@@ -410,324 +279,23 @@ void ui_menu_init(running_machine *machine)
 
 static void ui_menu_exit(running_machine *machine)
 {
-	/* free menus */
-	ui_menu_stack_reset(machine);
-	ui_menu_clear_free_list(machine);
-
 	/* free textures */
 	render_texture_free(hilight_texture);
 	bitmap_free(hilight_bitmap);
 	render_texture_free(arrow_texture);
+
+	/* free the driver list */
+	if (select_game_driver_list != NULL)
+		free((void *)select_game_driver_list);
+	select_game_driver_list = NULL;
 }
 
-
-
-/***************************************************************************
-    CORE MENU MANAGEMENT
-***************************************************************************/
-
-/*-------------------------------------------------
-    ui_menu_alloc - allocate a new menu
--------------------------------------------------*/
-
-ui_menu *ui_menu_alloc(running_machine *machine, ui_menu_handler_func handler, void *parameter)
-{
-	ui_menu *menu;
-
-	/* allocate and clear memory for the menu and the state */
-	menu = alloc_clear_or_die(ui_menu);
-
-	/* initialize the state */
-	menu->machine = machine;
-	menu->handler = handler;
-	menu->parameter = parameter;
-
-	/* reset the menu (adds a default entry) */
-	ui_menu_reset(menu, UI_MENU_RESET_SELECT_FIRST);
-	return menu;
-}
-
-
-/*-------------------------------------------------
-    ui_menu_free - free a menu
--------------------------------------------------*/
-
-void ui_menu_free(ui_menu *menu)
-{
-	/* free the pools */
-	while (menu->pool != NULL)
-	{
-		ui_menu_pool *pool = menu->pool;
-		menu->pool = pool->next;
-		free(pool);
-	}
-
-	/* free the item array */
-	if (menu->item != NULL)
-		free(menu->item);
-
-	/* free the state */
-	if (menu->state != NULL)
-	{
-		if (menu->destroy_state != NULL)
-			(*menu->destroy_state)(menu, menu->state);
-		free(menu->state);
-	}
-
-	/* free the menu */
-	free(menu);
-}
-
-
-/*-------------------------------------------------
-    ui_menu_reset - free all items in the menu,
-    and all memory allocated from the memory pool
--------------------------------------------------*/
-
-void ui_menu_reset(ui_menu *menu, ui_menu_reset_options options)
-{
-	ui_menu_pool *pool;
-
-	/* based on the reset option, set the reset info */
-	menu->resetpos = 0;
-	menu->resetref = NULL;
-	if (options == UI_MENU_RESET_REMEMBER_POSITION)
-		menu->resetpos = menu->selected;
-	else if (options == UI_MENU_RESET_REMEMBER_REF)
-		menu->resetref = menu->item[menu->selected].ref;
-
-	/* reset all the pools and the numitems back to 0 */
-	for (pool = menu->pool; pool != NULL; pool = pool->next)
-		pool->top = (UINT8 *)(pool + 1);
-	menu->numitems = 0;
-	menu->visitems = 0;
-	menu->selected = 0;
-
-	/* add an item to return */
-	if (menu->parent == NULL)
-		ui_menu_item_append(menu, backtext, NULL, 0, NULL);
-	else if (menu->parent->handler == menu_quit_game)
-		ui_menu_item_append(menu, exittext, NULL, 0, NULL);
-	else
-		ui_menu_item_append(menu, priortext, NULL, 0, NULL);
-}
-
-
-/*-------------------------------------------------
-    ui_menu_populated - returns TRUE if the menu
-    has any non-default items in it
--------------------------------------------------*/
-
-int ui_menu_populated(ui_menu *menu)
-{
-	return (menu->numitems > 1);
-}
-
-
-/*-------------------------------------------------
-    ui_menu_item_append - append a new item to the
-    end of the menu
--------------------------------------------------*/
-
-void ui_menu_item_append(ui_menu *menu, const char *text, const char *subtext, UINT32 flags, void *ref)
-{
-	ui_menu_item *item;
-	int index;
-
-	/* only allow multiline as the first item */
-	if ((flags & MENU_FLAG_MULTILINE) != 0)
-		assert(menu->numitems == 1);
-
-	/* only allow a single multi-line item */
-	else if (menu->numitems >= 2)
-		assert((menu->item[0].flags & MENU_FLAG_MULTILINE) == 0);
-
-	/* realloc the item array if necessary */
-	if (menu->numitems >= menu->allocitems)
-	{
-		menu->allocitems += UI_MENU_ALLOC_ITEMS;
-		menu->item = (ui_menu_item *)realloc(menu->item, menu->allocitems * sizeof(*item));
-	}
-	index = menu->numitems++;
-
-	/* copy the previous last item to the next one */
-	if (index != 0)
-	{
-		index--;
-		menu->item[index + 1] = menu->item[index];
-	}
-
-	/* allocate a new item and populte it */
-	item = &menu->item[index];
-	item->text = (text != NULL) ? ui_menu_pool_strdup(menu, text) : NULL;
-	item->subtext = (subtext != NULL) ? ui_menu_pool_strdup(menu, subtext) : NULL;
-	item->flags = flags;
-	item->ref = ref;
-
-	/* update the selection if we need to */
-	if (menu->resetpos == index || (menu->resetref != NULL && menu->resetref == ref))
-		menu->selected = index;
-	if (menu->resetpos == menu->numitems - 1)
-		menu->selected = menu->numitems - 1;
-}
-
-
-/*-------------------------------------------------
-    ui_menu_process - process a menu, drawing it
-    and returning any interesting events
--------------------------------------------------*/
-
-const ui_menu_event *ui_menu_process(running_machine *machine, ui_menu *menu, UINT32 flags)
-{
-	/* reset the event */
-	menu->event.iptkey = IPT_INVALID;
-
-	/* first make sure our selection is valid */
-	ui_menu_validate_selection(menu, 1);
-
-	/* draw the menu */
-	if (menu->numitems > 1 && (menu->item[0].flags & MENU_FLAG_MULTILINE) != 0)
-		ui_menu_draw_text_box(menu);
-	else
-		ui_menu_draw(machine, menu, (flags & UI_MENU_PROCESS_CUSTOM_ONLY) != 0);
-
-	/* process input */
-	if (!(flags & UI_MENU_PROCESS_NOKEYS))
-	{
-		/* read events */
-		ui_menu_handle_events(menu);
-
-		/* handle the keys if we don't already have an event */
-		if (menu->event.iptkey == IPT_INVALID)
-			ui_menu_handle_keys(menu, flags);
-	}
-
-	/* update the selected item in the event */
-	if (menu->event.iptkey != IPT_INVALID && menu->selected >= 0 && menu->selected < menu->numitems)
-	{
-		menu->event.itemref = menu->item[menu->selected].ref;
-		return &menu->event;
-	}
-	return NULL;
-}
-
-
-/*-------------------------------------------------
-    ui_menu_set_custom_render - configure the menu
-    for custom rendering
--------------------------------------------------*/
-
-void ui_menu_set_custom_render(ui_menu *menu, ui_menu_custom_func custom, float top, float bottom)
-{
-	menu->custom = custom;
-	menu->customtop = top;
-	menu->custombottom = bottom;
-}
-
-
-/*-------------------------------------------------
-    ui_menu_alloc_state - allocate permanent
-    memory to represent the menu's state
--------------------------------------------------*/
-
-void *ui_menu_alloc_state(ui_menu *menu, size_t size, ui_menu_destroy_state_func destroy_state)
-{
-	if (menu->state != NULL)
-	{
-		if (menu->destroy_state != NULL)
-			(*menu->destroy_state)(menu, menu->state);
-		free(menu->state);
-	}
-	menu->state = alloc_array_clear_or_die(UINT8, size);
-	menu->destroy_state = destroy_state;
-
-	return menu->state;
-}
-
-
-/*-------------------------------------------------
-    ui_menu_pool_alloc - allocate temporary memory
-    from the menu's memory pool
--------------------------------------------------*/
-
-void *ui_menu_pool_alloc(ui_menu *menu, size_t size)
-{
-	ui_menu_pool *pool;
-
-	assert(size < UI_MENU_POOL_SIZE);
-
-	/* find a pool with enough room */
-	for (pool = menu->pool; pool != NULL; pool = pool->next)
-		if (pool->end - pool->top >= size)
-		{
-			void *result = pool->top;
-			pool->top += size;
-			return result;
-		}
-
-	/* allocate a new pool */
-	pool = (ui_menu_pool *)alloc_array_clear_or_die(UINT8, sizeof(*pool) + UI_MENU_POOL_SIZE);
-
-	/* wire it up */
-	pool->next = menu->pool;
-	menu->pool = pool;
-	pool->top = (UINT8 *)(pool + 1);
-	pool->end = pool->top + UI_MENU_POOL_SIZE;
-	return ui_menu_pool_alloc(menu, size);
-}
-
-
-/*-------------------------------------------------
-    ui_menu_pool_strdup - make a temporary string
-    copy in the menu's memory pool
--------------------------------------------------*/
-
-const char *ui_menu_pool_strdup(ui_menu *menu, const char *string)
-{
-	return strcpy((char *)ui_menu_pool_alloc(menu, strlen(string) + 1), string);
-}
-
-
-/*-------------------------------------------------
-    ui_menu_get_selection - retrieves the index
-    of the currently selected menu item
--------------------------------------------------*/
-
-void *ui_menu_get_selection(ui_menu *menu)
-{
-	return (menu->selected >= 0 && menu->selected < menu->numitems) ? menu->item[menu->selected].ref : NULL;
-}
-
-
-/*-------------------------------------------------
-    ui_menu_set_selection - changes the index
-    of the currently selected menu item
--------------------------------------------------*/
-
-void ui_menu_set_selection(ui_menu *menu, void *selected_itemref)
-{
-	int itemnum;
-
-	menu->selected = -1;
-	for (itemnum = 0; itemnum < menu->numitems; itemnum++)
-		if (menu->item[itemnum].ref == selected_itemref)
-		{
-			menu->selected = itemnum;
-			break;
-		}
-}
-
-
-
-/***************************************************************************
-    INTERNAL MENU PROCESSING
-***************************************************************************/
 
 /*-------------------------------------------------
     ui_menu_draw - draw a menu
 -------------------------------------------------*/
 
-static void ui_menu_draw(running_machine *machine, ui_menu *menu, int customonly)
+int ui_menu_draw(const ui_menu_item *items, int numitems, int selected, const menu_extra *extra)
 {
 	float line_height = ui_get_line_height();
 	float lr_arrow_width = 0.4f * line_height * render_get_ui_aspect();
@@ -739,21 +307,17 @@ static void ui_menu_draw(running_machine *machine, ui_menu *menu, int customonly
 	float visible_width, visible_main_menu_height;
 	float visible_extra_menu_height = 0;
 	float visible_top, visible_left;
-	int selected_subitem_too_big = FALSE;
+	int selected_subitem_too_big = 0;
 	int visible_lines;
 	int top_line;
 	int itemnum, linenum;
-	int mouse_hit, mouse_button;
-	render_target *mouse_target;
-	INT32 mouse_target_x, mouse_target_y;
-	float mouse_x = -1, mouse_y = -1;
 
 	/* compute the width and height of the full menu */
 	visible_width = 0;
 	visible_main_menu_height = 0;
-	for (itemnum = 0; itemnum < menu->numitems; itemnum++)
+	for (itemnum = 0; itemnum < numitems; itemnum++)
 	{
-		const ui_menu_item *item = &menu->item[itemnum];
+		const ui_menu_item *item = &items[itemnum];
 		float total_width;
 
 		/* compute width of left hand side */
@@ -771,8 +335,9 @@ static void ui_menu_draw(running_machine *machine, ui_menu *menu, int customonly
 		visible_main_menu_height += line_height;
 	}
 
-	/* account for extra space at the top and bottom */
-	visible_extra_menu_height = menu->customtop + menu->custombottom;
+	/* if agumenting the menu, find out how much extra space is needed */
+	if (extra != NULL)
+		visible_extra_menu_height = extra->top + extra->bottom;
 
 	/* add a little bit of slop for rounding */
 	visible_width += 0.01f;
@@ -794,176 +359,140 @@ static void ui_menu_draw(running_machine *machine, ui_menu *menu, int customonly
 	visible_top = (1.0f - (visible_main_menu_height + visible_extra_menu_height)) * 0.5f;
 
 	/* if the menu is at the bottom of the extra, adjust */
-	visible_top += menu->customtop;
+	if (extra != NULL)
+		visible_top += extra->top;
 
 	/* first add us a box */
 	x1 = visible_left - UI_BOX_LR_BORDER;
 	y1 = visible_top - UI_BOX_TB_BORDER;
 	x2 = visible_left + visible_width + UI_BOX_LR_BORDER;
 	y2 = visible_top + visible_main_menu_height + UI_BOX_TB_BORDER;
-	if (!customonly)
-		ui_draw_outlined_box(x1, y1, x2, y2, UI_BACKGROUND_COLOR);
+	ui_draw_outlined_box(x1, y1, x2, y2, UI_FILLCOLOR);
 
 	/* determine the first visible line based on the current selection */
-	top_line = menu->selected - visible_lines / 2;
+	top_line = selected - visible_lines / 2;
 	if (top_line < 0)
 		top_line = 0;
-	if (top_line + visible_lines >= menu->numitems)
-		top_line = menu->numitems - visible_lines;
+	if (top_line + visible_lines >= numitems)
+		top_line = numitems - visible_lines;
 
 	/* determine effective positions taking into account the hilighting arrows */
 	effective_width = visible_width - 2.0f * gutter_width;
 	effective_left = visible_left + gutter_width;
 
-	/* locate mouse */
-	mouse_hit = FALSE;
-	mouse_button = FALSE;
-	if (!customonly)
-	{
-		mouse_target = ui_input_find_mouse(machine, &mouse_target_x, &mouse_target_y, &mouse_button);
-		if (mouse_target != NULL)
-			if (render_target_map_point_container(mouse_target, mouse_target_x, mouse_target_y, render_container_get_ui(), &mouse_x, &mouse_y))
-				mouse_hit = TRUE;
-	}
-
 	/* loop over visible lines */
-	menu->hover = menu->numitems + 1;
-	if (!customonly)
-		for (linenum = 0; linenum < visible_lines; linenum++)
+	for (linenum = 0; linenum < visible_lines; linenum++)
+	{
+		float line_y = visible_top + (float)linenum * line_height;
+		int itemnum = top_line + linenum;
+		const ui_menu_item *item = &items[itemnum];
+		const char *itemtext = item->text;
+		rgb_t fgcolor = text_fgcolor;
+		rgb_t bgcolor = text_bgcolor;
+
+		/* if we're selected, draw with a different background */
+		if (itemnum == selected)
 		{
-			float line_y = visible_top + (float)linenum * line_height;
-			int itemnum = top_line + linenum;
-			const ui_menu_item *item = &menu->item[itemnum];
-			const char *itemtext = item->text;
-			rgb_t fgcolor = UI_TEXT_COLOR;
-			rgb_t bgcolor = UI_TEXT_BG_COLOR;
-			rgb_t fgcolor2 = UI_SUBITEM_COLOR;
-			rgb_t fgcolor3 = UI_CLONE_COLOR;
-			float line_x0 = x1 + 0.5f * UI_LINE_WIDTH;
-			float line_y0 = line_y;
-			float line_x1 = x2 - 0.5f * UI_LINE_WIDTH;
-			float line_y1 = line_y + line_height;
+			fgcolor = sel_fgcolor;
+			bgcolor = sel_bgcolor;
+			render_ui_add_quad(	x1 + 0.5f * UI_LINE_WIDTH,
+								line_y,
+								x2 - 0.5f * UI_LINE_WIDTH,
+								line_y + line_height,
+								bgcolor,
+								hilight_texture,
+								PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXWRAP(TRUE));
+		}
 
-			/* set the hover if this is our item */
-			if (mouse_hit && line_x0 <= mouse_x && line_x1 > mouse_x && line_y0 <= mouse_y && line_y1 > mouse_y && item_is_selectable(item))
-				menu->hover = itemnum;
+		/* if we're on the top line, display the up arrow */
+		if (linenum == 0 && top_line != 0)
+		{
+			render_ui_add_quad(	0.5f * (x1 + x2) - 0.5f * ud_arrow_width,
+								line_y + 0.25f * line_height,
+								0.5f * (x1 + x2) + 0.5f * ud_arrow_width,
+								line_y + 0.75f * line_height,
+								fgcolor,
+								arrow_texture,
+								PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXORIENT(ROT0));
+		}
 
-			/* if we're selected, draw with a different background */
-			if (itemnum == menu->selected)
+		/* if we're on the bottom line, display the down arrow */
+		else if (linenum == visible_lines - 1 && itemnum != numitems - 1)
+		{
+			render_ui_add_quad(	0.5f * (x1 + x2) - 0.5f * ud_arrow_width,
+								line_y + 0.25f * line_height,
+								0.5f * (x1 + x2) + 0.5f * ud_arrow_width,
+								line_y + 0.75f * line_height,
+								fgcolor,
+								arrow_texture,
+								PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXORIENT(ROT0 ^ ORIENTATION_FLIP_Y));
+		}
+
+		/* if we're just a divider, draw a line */
+		else if (strcmp(itemtext, "-") == 0)
+			render_ui_add_line(visible_left, line_y + 0.5f * line_height, visible_left + visible_width, line_y + 0.5f * line_height, UI_LINE_WIDTH, bgcolor, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+
+		/* if we don't have a subitem, just draw the string centered */
+		else if (item->subtext == NULL)
+			ui_draw_text_full(itemtext, effective_left, line_y, effective_width,
+						JUSTIFY_CENTER, WRAP_TRUNCATE, DRAW_NORMAL, fgcolor, bgcolor, NULL, NULL);
+
+		/* otherwise, draw the item on the left and the subitem text on the right */
+		else
+		{
+			int subitem_invert = item->flags & MENU_FLAG_INVERT;
+			const char *subitem_text = item->subtext;
+			float item_width, subitem_width;
+
+			/* draw the left-side text */
+			ui_draw_text_full(itemtext, effective_left, line_y, effective_width,
+						JUSTIFY_LEFT, WRAP_TRUNCATE, DRAW_NORMAL, fgcolor, bgcolor, &item_width, NULL);
+
+			/* give 2 spaces worth of padding */
+			item_width += 2.0f * gutter_width;
+
+			/* if the subitem doesn't fit here, display dots */
+			if (ui_get_string_width(subitem_text) > effective_width - item_width)
 			{
-				fgcolor = UI_SELECTED_COLOR;
-				bgcolor = UI_SELECTED_BG_COLOR;
-				fgcolor2 = UI_SELECTED_COLOR;
-				fgcolor3 = UI_SELECTED_COLOR;
+				subitem_text = "...";
+				if (itemnum == selected)
+					selected_subitem_too_big = 1;
 			}
 
-			/* else if the mouse is over this item, draw with a different background */
-			else if (itemnum == menu->hover)
-			{
-				fgcolor = UI_MOUSEOVER_COLOR;
-				bgcolor = UI_MOUSEOVER_BG_COLOR;
-				fgcolor2 = UI_MOUSEOVER_COLOR;
-				fgcolor3 = UI_MOUSEOVER_COLOR;
-			}
+			/* draw the subitem right-justified */
+			ui_draw_text_full(subitem_text, effective_left + item_width, line_y, effective_width - item_width,
+						JUSTIFY_RIGHT, WRAP_TRUNCATE, subitem_invert ? DRAW_OPAQUE : DRAW_NORMAL, fgcolor, bgcolor, &subitem_width, NULL);
 
-			/* if we have some background hilighting to do, add a quad behind everything else */
-			if (bgcolor != UI_TEXT_BG_COLOR)
-				render_ui_add_quad(line_x0, line_y0, line_x1, line_y1, bgcolor, hilight_texture,
-									PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXWRAP(TRUE));
-
-			/* if we're on the top line, display the up arrow */
-			if (linenum == 0 && top_line != 0)
+			/* apply arrows */
+			if (itemnum == selected && (item->flags & MENU_FLAG_LEFT_ARROW))
 			{
-				render_ui_add_quad(	0.5f * (x1 + x2) - 0.5f * ud_arrow_width,
-									line_y + 0.25f * line_height,
-									0.5f * (x1 + x2) + 0.5f * ud_arrow_width,
-									line_y + 0.75f * line_height,
+				render_ui_add_quad(	effective_left + effective_width - subitem_width - gutter_width,
+									line_y + 0.1f * line_height,
+									effective_left + effective_width - subitem_width - gutter_width + lr_arrow_width,
+									line_y + 0.9f * line_height,
 									fgcolor,
 									arrow_texture,
-									PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXORIENT(ROT0));
-				if (menu->hover == itemnum)
-					menu->hover = -2;
+									PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXORIENT(ROT90 ^ ORIENTATION_FLIP_X));
 			}
-
-			/* if we're on the bottom line, display the down arrow */
-			else if (linenum == visible_lines - 1 && itemnum != menu->numitems - 1)
+			if (itemnum == selected && (item->flags & MENU_FLAG_RIGHT_ARROW))
 			{
-				render_ui_add_quad(	0.5f * (x1 + x2) - 0.5f * ud_arrow_width,
-									line_y + 0.25f * line_height,
-									0.5f * (x1 + x2) + 0.5f * ud_arrow_width,
-									line_y + 0.75f * line_height,
+				render_ui_add_quad(	effective_left + effective_width + gutter_width - lr_arrow_width,
+									line_y + 0.1f * line_height,
+									effective_left + effective_width + gutter_width,
+									line_y + 0.9f * line_height,
 									fgcolor,
 									arrow_texture,
-									PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXORIENT(ROT0 ^ ORIENTATION_FLIP_Y));
-				if (menu->hover == itemnum)
-					menu->hover = -1;
-			}
-
-			/* if we're just a divider, draw a line */
-			else if (strcmp(itemtext, MENU_SEPARATOR_ITEM) == 0)
-				render_ui_add_line(visible_left, line_y + 0.5f * line_height, visible_left + visible_width, line_y + 0.5f * line_height, UI_LINE_WIDTH, UI_BORDER_COLOR, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-
-			/* if we don't have a subitem, just draw the string centered */
-			else if (item->subtext == NULL)
-				ui_draw_text_full(itemtext, effective_left, line_y, effective_width,
-							JUSTIFY_CENTER, WRAP_TRUNCATE, DRAW_NORMAL, fgcolor, bgcolor, NULL, NULL);
-
-			/* otherwise, draw the item on the left and the subitem text on the right */
-			else
-			{
-				int subitem_invert = item->flags & MENU_FLAG_INVERT;
-				const char *subitem_text = item->subtext;
-				float item_width, subitem_width;
-
-				/* draw the left-side text */
-				ui_draw_text_full(itemtext, effective_left, line_y, effective_width,
-							JUSTIFY_LEFT, WRAP_TRUNCATE, DRAW_NORMAL, fgcolor, bgcolor, &item_width, NULL);
-
-				/* give 2 spaces worth of padding */
-				item_width += 2.0f * gutter_width;
-
-				/* if the subitem doesn't fit here, display dots */
-				if (ui_get_string_width(subitem_text) > effective_width - item_width)
-				{
-					subitem_text = "...";
-					if (itemnum == menu->selected)
-						selected_subitem_too_big = TRUE;
-				}
-
-				/* draw the subitem right-justified */
-				ui_draw_text_full(subitem_text, effective_left + item_width, line_y, effective_width - item_width,
-							JUSTIFY_RIGHT, WRAP_TRUNCATE, DRAW_NORMAL, subitem_invert ? fgcolor3 : fgcolor2, bgcolor, &subitem_width, NULL);
-
-				/* apply arrows */
-				if (itemnum == menu->selected && (item->flags & MENU_FLAG_LEFT_ARROW))
-				{
-					render_ui_add_quad(	effective_left + effective_width - subitem_width - gutter_width,
-										line_y + 0.1f * line_height,
-										effective_left + effective_width - subitem_width - gutter_width + lr_arrow_width,
-										line_y + 0.9f * line_height,
-										fgcolor,
-										arrow_texture,
-										PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXORIENT(ROT90 ^ ORIENTATION_FLIP_X));
-				}
-				if (itemnum == menu->selected && (item->flags & MENU_FLAG_RIGHT_ARROW))
-				{
-					render_ui_add_quad(	effective_left + effective_width + gutter_width - lr_arrow_width,
-										line_y + 0.1f * line_height,
-										effective_left + effective_width + gutter_width,
-										line_y + 0.9f * line_height,
-										fgcolor,
-										arrow_texture,
-										PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXORIENT(ROT90));
-				}
+									PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXORIENT(ROT90));
 			}
 		}
+	}
 
 	/* if the selected subitem is too big, display it in a separate offset box */
 	if (selected_subitem_too_big)
 	{
-		const ui_menu_item *item = &menu->item[menu->selected];
+		const ui_menu_item *item = &items[selected];
 		int subitem_invert = item->flags & MENU_FLAG_INVERT;
-		int linenum = menu->selected - top_line;
+		int linenum = selected - top_line;
 		float line_y = visible_top + (float)linenum * line_height;
 		float target_width, target_height;
 		float target_x, target_y;
@@ -982,20 +511,17 @@ static void ui_menu_draw(running_machine *machine, ui_menu *menu, int customonly
 		ui_draw_outlined_box(target_x - UI_BOX_LR_BORDER,
 						 target_y - UI_BOX_TB_BORDER,
 						 target_x + target_width + UI_BOX_LR_BORDER,
-						 target_y + target_height + UI_BOX_TB_BORDER, subitem_invert ? UI_SELECTED_BG_COLOR : UI_BACKGROUND_COLOR);
+						 target_y + target_height + UI_BOX_TB_BORDER, subitem_invert ? sel_bgcolor : UI_FILLCOLOR);
 		ui_draw_text_full(item->subtext, target_x, target_y, target_width,
-					JUSTIFY_RIGHT, WRAP_WORD, DRAW_NORMAL, UI_SELECTED_COLOR, UI_SELECTED_BG_COLOR, NULL, NULL);
+					JUSTIFY_RIGHT, WRAP_WORD, DRAW_NORMAL, sel_fgcolor, sel_bgcolor, NULL, NULL);
 	}
 
-	/* if there is something special to add, do it by calling the passed routine */
-	if (menu->custom != NULL)
-	{
-		void *selectedref = (menu->selected >= 0 && menu->selected < menu->numitems) ? menu->item[menu->selected].ref : NULL;
-		(*menu->custom)(menu->machine, menu, menu->state, selectedref, menu->customtop, menu->custombottom, x1, y1, x2, y2);
-	}
+	/* if there is somthing special to add, do it by calling the passed routine */
+	if (extra != NULL)
+		(*extra->render)(extra, x1, y1, x2, y2);
 
 	/* return the number of visible lines, minus 1 for top arrow and 1 for bottom arrow */
-	menu->visitems = visible_lines - (top_line != 0) - (top_line + visible_lines != menu->numitems);
+	return visible_lines - (top_line != 0) - (top_line + visible_lines != numitems);
 }
 
 
@@ -1005,10 +531,9 @@ static void ui_menu_draw(running_machine *machine, ui_menu *menu, int customonly
     bottom
 -------------------------------------------------*/
 
-static void ui_menu_draw_text_box(ui_menu *menu)
+static void ui_menu_draw_text_box(const char *text)
 {
-	const char *text = menu->item[0].text;
-	const char *backtext = menu->item[1].text;
+	const char *priortext = "Return to Prior Menu";
 	float line_height = ui_get_line_height();
 	float lr_arrow_width = 0.4f * line_height * render_get_ui_aspect();
 	float gutter_width = lr_arrow_width;
@@ -1023,7 +548,7 @@ static void ui_menu_draw_text_box(ui_menu *menu)
 		target_height = floor((1.0f - 2.0f * UI_BOX_TB_BORDER) / line_height) * line_height;
 
 	/* maximum against "return to prior menu" text */
-	prior_width = ui_get_string_width(backtext) + 2.0f * gutter_width;
+	prior_width = ui_get_string_width(priortext) + 2.0f * gutter_width;
 	target_width = MAX(target_width, prior_width);
 
 	/* determine the target location */
@@ -1044,249 +569,87 @@ static void ui_menu_draw_text_box(ui_menu *menu)
 	ui_draw_outlined_box(target_x - UI_BOX_LR_BORDER - gutter_width,
 					 target_y - UI_BOX_TB_BORDER,
 					 target_x + target_width + gutter_width + UI_BOX_LR_BORDER,
-					 target_y + target_height + UI_BOX_TB_BORDER, (menu->item[0].flags & MENU_FLAG_REDTEXT) ?  UI_RED_COLOR : UI_BACKGROUND_COLOR);
+					 target_y + target_height + UI_BOX_TB_BORDER, UI_FILLCOLOR);
 	ui_draw_text_full(text, target_x, target_y, target_width,
-				JUSTIFY_LEFT, WRAP_WORD, DRAW_NORMAL, UI_TEXT_COLOR, UI_TEXT_BG_COLOR, NULL, NULL);
+				JUSTIFY_LEFT, WRAP_WORD, DRAW_NORMAL, ARGB_WHITE, ARGB_BLACK, NULL, NULL);
 
 	/* draw the "return to prior menu" text with a hilight behind it */
 	render_ui_add_quad(	target_x + 0.5f * UI_LINE_WIDTH,
 						target_y + target_height - line_height,
 						target_x + target_width - 0.5f * UI_LINE_WIDTH,
 						target_y + target_height,
-						UI_SELECTED_BG_COLOR,
+						sel_bgcolor,
 						hilight_texture,
 						PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA) | PRIMFLAG_TEXWRAP(TRUE));
-	ui_draw_text_full(backtext, target_x, target_y + target_height - line_height, target_width,
-				JUSTIFY_CENTER, WRAP_TRUNCATE, DRAW_NORMAL, UI_SELECTED_COLOR, UI_SELECTED_BG_COLOR, NULL, NULL);
-
-	/* artificially set the hover to the last item so a double-click exits */
-	menu->hover = menu->numitems - 1;
+	ui_draw_text_full(priortext, target_x, target_y + target_height - line_height, target_width,
+				JUSTIFY_CENTER, WRAP_TRUNCATE, DRAW_NORMAL, sel_fgcolor, sel_bgcolor, NULL, NULL);
 }
 
 
 /*-------------------------------------------------
-    ui_menu_handle_events - generically handle
-    input events for a menu
--------------------------------------------------*/
-
-static void ui_menu_handle_events(ui_menu *menu)
-{
-	int stop = FALSE;
-	ui_event event;
-
-	/* loop while we have interesting events */
-	while (ui_input_pop_event(menu->machine, &event) && !stop)
-	{
-		switch (event.event_type)
-		{
-			/* if we are hovering over a valid item, select it with a single click */
-			case UI_EVENT_MOUSE_DOWN:
-				if (menu->hover >= 0 && menu->hover < menu->numitems)
-					menu->selected = menu->hover;
-				else if (menu->hover == -2)
-				{
-					menu->selected -= menu->visitems - 1;
-					ui_menu_validate_selection(menu, 1);
-				}
-				else if (menu->hover == -1)
-				{
-					menu->selected += menu->visitems - 1;
-					ui_menu_validate_selection(menu, 1);
-				}
-				break;
-
-			/* if we are hovering over a valid item, fake a UI_SELECT with a double-click */
-			case UI_EVENT_MOUSE_DOUBLE_CLICK:
-				if (menu->hover >= 0 && menu->hover < menu->numitems)
-				{
-					menu->selected = menu->hover;
-					if (event.event_type == UI_EVENT_MOUSE_DOUBLE_CLICK)
-					{
-						menu->event.iptkey = IPT_UI_SELECT;
-						if (menu->selected == menu->numitems - 1)
-						{
-							menu->event.iptkey = IPT_UI_CANCEL;
-							ui_menu_stack_pop(menu->machine);
-						}
-					}
-					stop = TRUE;
-				}
-				break;
-
-			/* translate CHAR events into specials */
-			case UI_EVENT_CHAR:
-				menu->event.iptkey = IPT_SPECIAL;
-				menu->event.unichar = event.ch;
-				stop = TRUE;
-				break;
-
-			/* ignore everything else */
-			default:
-				break;
-		}
-	}
-}
-
-
-/*-------------------------------------------------
-    ui_menu_handle_keys - generically handle
+    ui_menu_generic_keys - generically handle
     keys for a menu
 -------------------------------------------------*/
 
-static void ui_menu_handle_keys(ui_menu *menu, UINT32 flags)
+int ui_menu_generic_keys(UINT32 *selected, int num_items, int visible_items)
 {
-	int ignorepause = ui_menu_is_force_game_select();
-	int ignoreright = FALSE;
-	int ignoreleft = FALSE;
-	int code;
-
-	/* bail if no items */
-	if (menu->numitems == 0)
-		return;
-
-	/* if we hit select, return TRUE or pop the stack, depending on the item */
-	if (exclusive_input_pressed(menu, IPT_UI_SELECT, 0))
+	/* hitting cancel or selecting the last item returns to the previous menu */
+	if (input_ui_pressed(IPT_UI_CANCEL) || (*selected == num_items - 1 && input_ui_pressed(IPT_UI_SELECT)))
 	{
-		if (menu->selected == menu->numitems - 1)
-		{
-			menu->event.iptkey = IPT_UI_CANCEL;
-			ui_menu_stack_pop(menu->machine);
-		}
-		return;
+		*selected = ui_menu_stack_pop();
+		return 1;
 	}
-
-	/* hitting cancel also pops the stack */
-	if (exclusive_input_pressed(menu, IPT_UI_CANCEL, 0))
-	{
-		ui_menu_stack_pop(menu->machine);
-		return;
-	}
-
-	/* validate the current selection */
-	ui_menu_validate_selection(menu, 1);
-
-	/* swallow left/right keys if they are not appropriate */
-	ignoreleft = ((menu->item[menu->selected].flags & MENU_FLAG_LEFT_ARROW) == 0);
-	ignoreright = ((menu->item[menu->selected].flags & MENU_FLAG_RIGHT_ARROW) == 0);
-
-	/* accept left/right keys as-is with repeat */
-	if (!ignoreleft && exclusive_input_pressed(menu, IPT_UI_LEFT, (flags & UI_MENU_PROCESS_LR_REPEAT) ? 6 : 0))
-		return;
-	if (!ignoreright && exclusive_input_pressed(menu, IPT_UI_RIGHT, (flags & UI_MENU_PROCESS_LR_REPEAT) ? 6 : 0))
-		return;
 
 	/* up backs up by one item */
-	if (exclusive_input_pressed(menu, IPT_UI_UP, 6))
-	{
-		menu->selected = (menu->selected + menu->numitems - 1) % menu->numitems;
-		ui_menu_validate_selection(menu, -1);
-	}
+	if (input_ui_pressed_repeat(IPT_UI_UP, 6))
+		*selected = (*selected + num_items - 1) % num_items;
 
 	/* down advances by one item */
-	if (exclusive_input_pressed(menu, IPT_UI_DOWN, 6))
+	if (input_ui_pressed_repeat(IPT_UI_DOWN, 6))
+		*selected = (*selected + 1) % num_items;
+
+	/* page up backs up by visible_items */
+	if (input_ui_pressed_repeat(IPT_UI_PAGE_UP, 6))
 	{
-		menu->selected = (menu->selected + 1) % menu->numitems;
-		ui_menu_validate_selection(menu, 1);
+		if (*selected >= visible_items - 1)
+			*selected -= visible_items - 1;
+		else
+			*selected = 0;
 	}
 
-	/* page up backs up by visitems */
-	if (exclusive_input_pressed(menu, IPT_UI_PAGE_UP, 6))
+	/* page down advances by visible_items */
+	if (input_ui_pressed_repeat(IPT_UI_PAGE_DOWN, 6))
 	{
-		menu->selected -= menu->visitems - 1;
-		ui_menu_validate_selection(menu, 1);
-	}
-
-	/* page down advances by visitems */
-	if (exclusive_input_pressed(menu, IPT_UI_PAGE_DOWN, 6))
-	{
-		menu->selected += menu->visitems - 1;
-		ui_menu_validate_selection(menu, -1);
+		*selected += visible_items - 1;
+		if (*selected >= num_items)
+			*selected = num_items - 1;
 	}
 
 	/* home goes to the start */
-	if (exclusive_input_pressed(menu, IPT_UI_HOME, 0))
-	{
-		menu->selected = 0;
-		ui_menu_validate_selection(menu, 1);
-	}
+	if (input_ui_pressed(IPT_UI_HOME))
+		*selected = 0;
 
 	/* end goes to the last */
-	if (exclusive_input_pressed(menu, IPT_UI_END, 0))
-	{
-		menu->selected = menu->numitems - 1;
-		ui_menu_validate_selection(menu, -1);
-	}
+	if (input_ui_pressed(IPT_UI_END))
+		*selected = num_items - 1;
 
 	/* pause enables/disables pause */
-	if (!ignorepause && exclusive_input_pressed(menu, IPT_UI_PAUSE, 0))
-		mame_pause(menu->machine, !mame_is_paused(menu->machine));
+	if (input_ui_pressed(IPT_UI_PAUSE))
+		mame_pause(Machine, !mame_is_paused(Machine));
 
-	/* handle a toggle cheats request */
-	if (ui_input_pressed_repeat(menu->machine, IPT_UI_TOGGLE_CHEAT, 0))
-		cheat_set_global_enable(menu->machine, !cheat_get_global_enable(menu->machine));
-
-	/* see if any other UI keys are pressed */
-	if (menu->event.iptkey == IPT_INVALID)
-		for (code = __ipt_ui_start; code <= __ipt_ui_end; code++)
-		{
-			if (code == IPT_UI_CONFIGURE || (code == IPT_UI_LEFT && ignoreleft) || (code == IPT_UI_RIGHT && ignoreright) || (code == IPT_UI_PAUSE && ignorepause))
-				continue;
-			if (exclusive_input_pressed(menu, code, 0))
-				break;
-		}
+	return 0;
 }
 
-
-/*-------------------------------------------------
-    ui_menu_validate_selection - validate the
-    current selection and ensure it is on a
-    correct item
--------------------------------------------------*/
-
-static void ui_menu_validate_selection(ui_menu *menu, int scandir)
-{
-	/* clamp to be in range */
-	if (menu->selected < 0)
-		menu->selected = 0;
-	else if (menu->selected >= menu->numitems)
-		menu->selected = menu->numitems - 1;
-
-	/* skip past unselectable items */
-	while (!item_is_selectable(&menu->item[menu->selected]))
-		menu->selected = (menu->selected + menu->numitems + scandir) % menu->numitems;
-}
-
-
-
-/*-------------------------------------------------
-    ui_menu_clear_free_list - clear out anything
-    accumulated in the free list
--------------------------------------------------*/
-
-static void ui_menu_clear_free_list(running_machine *machine)
-{
-	while (menu_free != NULL)
-	{
-		ui_menu *menu = menu_free;
-		menu_free = menu->parent;
-		ui_menu_free(menu);
-	}
-}
-
-
-
-/***************************************************************************
-    MENU STACK MANAGEMENT
-***************************************************************************/
 
 /*-------------------------------------------------
     ui_menu_stack_reset - reset the menu stack
 -------------------------------------------------*/
 
-void ui_menu_stack_reset(running_machine *machine)
+void ui_menu_stack_reset(void)
 {
-	while (menu_stack != NULL)
-		ui_menu_stack_pop(machine);
+	menu_state *state = &menu_stack[menu_stack_index = 0];
+	state->handler = NULL;
+	state->state = 0;
 }
 
 
@@ -1295,12 +658,13 @@ void ui_menu_stack_reset(running_machine *machine)
     stack
 -------------------------------------------------*/
 
-void ui_menu_stack_push(ui_menu *menu)
+UINT32 ui_menu_stack_push(ui_menu_handler_func new_handler, UINT32 new_state)
 {
-	menu->parent = menu_stack;
-	menu_stack = menu;
-	ui_menu_reset(menu, UI_MENU_RESET_SELECT_FIRST);
-	ui_input_reset(menu->machine);
+	menu_state *state = &menu_stack[++menu_stack_index];
+	assert(menu_stack_index < MENU_STACK_DEPTH);
+	state->handler = new_handler;
+	state->state = new_state;
+	return new_state;
 }
 
 
@@ -1308,23 +672,13 @@ void ui_menu_stack_push(ui_menu *menu)
     ui_menu_stack_pop - pop a menu from the stack
 -------------------------------------------------*/
 
-void ui_menu_stack_pop(running_machine *machine)
+UINT32 ui_menu_stack_pop(void)
 {
-	if (menu_stack != NULL)
-	{
-		ui_menu *menu = menu_stack;
-		menu_stack = menu->parent;
-		menu->parent = menu_free;
-		menu_free = menu;
-		ui_input_reset(machine);
-	}
+	menu_state *state = &menu_stack[--menu_stack_index];
+	assert(menu_stack_index >= 0);
+	return state->state;
 }
 
-
-
-/***************************************************************************
-    UI SYSTEM INTERACTION
-***************************************************************************/
 
 /*-------------------------------------------------
     ui_menu_ui_handler - displays the current menu
@@ -1333,50 +687,21 @@ void ui_menu_stack_pop(running_machine *machine)
 
 UINT32 ui_menu_ui_handler(running_machine *machine, UINT32 state)
 {
+	UINT32 newstate;
+
 	/* if we have no menus stacked up, start with the main menu */
-	if (menu_stack == NULL)
-		ui_menu_stack_push(ui_menu_alloc(machine, menu_main, NULL));
+	if (menu_stack[menu_stack_index].handler == NULL)
+		ui_menu_stack_push(menu_main, 0);
 
 	/* update the menu state */
-	if (menu_stack != NULL)
-	{
-		ui_menu *menu = menu_stack;
-		(*menu->handler)(machine, menu, menu->parameter, menu->state);
-	}
-
-	/* clear up anything pending to be released */
-	ui_menu_clear_free_list(machine);
+	newstate = (*menu_stack[menu_stack_index].handler)(menu_stack[menu_stack_index].state);
+	menu_stack[menu_stack_index].state = newstate;
 
 	/* if the menus are to be hidden, return a cancel here */
-	if ((ui_input_pressed(machine, IPT_UI_CONFIGURE) && !ui_menu_is_force_game_select()) || menu_stack == NULL)
+	if ((input_ui_pressed(IPT_UI_CONFIGURE) && !ui_menu_is_force_game_select()) || menu_stack[menu_stack_index].handler == NULL)
 		return UI_HANDLER_CANCEL;
 
 	return 0;
-}
-
-
-/*-------------------------------------------------
-    ui_slider_ui_handler - pushes the slider
-    menu on the stack and hands off to the
-    standard menu handler
--------------------------------------------------*/
-
-UINT32 ui_slider_ui_handler(running_machine *machine, UINT32 state)
-{
-	UINT32 result;
-
-	/* if this is the first call, push the sliders menu */
-	if (state)
-		ui_menu_stack_push(ui_menu_alloc(machine, menu_sliders, (void *)1));
-
-	/* handle standard menus */
-	result = ui_menu_ui_handler(machine, state);
-
-	/* if we are cancelled, pop the sliders menu */
-	if (result == UI_HANDLER_CANCEL)
-		ui_menu_stack_pop(machine);
-
-	return (menu_stack != NULL && menu_stack->handler == menu_sliders && menu_stack->parameter != NULL) ? 0 : UI_HANDLER_CANCEL;
 }
 
 
@@ -1385,22 +710,24 @@ UINT32 ui_slider_ui_handler(running_machine *machine, UINT32 state)
     select menu to be visible and inescapable
 -------------------------------------------------*/
 
-void ui_menu_force_game_select(running_machine *machine)
+void ui_menu_force_game_select(void)
 {
-	char *gamename = (char *)options_get_string(mame_options(), OPTION_GAMENAME);
-
 	/* reset the menu stack */
-	ui_menu_stack_reset(machine);
+	ui_menu_stack_reset();
 
 	/* add the quit entry followed by the game select entry */
-	ui_menu_stack_push(ui_menu_alloc(machine, menu_quit_game, NULL));
-	ui_menu_stack_push(ui_menu_alloc(machine, menu_select_game, gamename));
+	ui_menu_stack_push(menu_quit_game, 0);
+	ui_menu_stack_push(menu_select_game, 1 << 16);
+
+	/* initialize the game name buffer */
+	select_game_buffer[0] = 0;
+	strcpy(select_game_buffer, options_get_string(mame_options(), OPTION_GAMENAME));
 
 	/* force the menus on */
 	ui_show_menu();
 
 	/* make sure MAME is paused */
-	mame_pause(machine, TRUE);
+	mame_pause(Machine, TRUE);
 }
 
 
@@ -1412,13 +739,7 @@ void ui_menu_force_game_select(running_machine *machine)
 
 int ui_menu_is_force_game_select(void)
 {
-	ui_menu *menu;
-
-	for (menu = menu_stack; menu != NULL; menu = menu->parent)
-		if (menu->handler == menu_quit_game && menu->parent == NULL)
-			return TRUE;
-
-	return FALSE;
+	return (menu_stack_index >= 2 && menu_stack[1].handler == menu_quit_game);
 }
 
 
@@ -1428,286 +749,148 @@ int ui_menu_is_force_game_select(void)
 ***************************************************************************/
 
 /*-------------------------------------------------
-    menu_main - handle the main menu
+    menu_main - main UI menu
 -------------------------------------------------*/
 
-static void menu_main(running_machine *machine, ui_menu *menu, void *parameter, void *state)
+static UINT32 menu_main(UINT32 state)
 {
-	const ui_menu_event *event;
+#define ADD_MENU(name, _handler, _param) \
+do { \
+	item_list[menu_items].text = name; \
+	handler_list[menu_items].handler = _handler; \
+	handler_list[menu_items].state = _param; \
+	menu_items++; \
+} while (0)
 
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_main_populate(machine, menu, state);
-
-	/* process the menu */
-	event = ui_menu_process(machine, menu, 0);
-	if (event != NULL && event->iptkey == IPT_UI_SELECT)
-		ui_menu_stack_push(ui_menu_alloc(machine, (ui_menu_handler_func)event->itemref, NULL));
-}
-
-
-/*-------------------------------------------------
-    menu_main_populate - populate the main menu
--------------------------------------------------*/
-
-static void menu_main_populate(running_machine *machine, ui_menu *menu, void *state)
-{
-	const input_field_config *field;
-	const input_port_config *port;
+	menu_state handler_list[20];
+	ui_menu_item item_list[20];
 	int has_categories = FALSE;
 	int has_configs = FALSE;
 	int has_analog = FALSE;
 	int has_dips = FALSE;
+	input_port_entry *in;
+	int menu_items = 0;
+	int visible_items;
 
 	/* scan the input port array to see what options we need to enable */
-	for (port = machine->portconfig; port != NULL; port = port->next)
-		for (field = port->fieldlist; field != NULL; field = field->next)
+	for (in = Machine->input_ports; in->type != IPT_END; in++)
+		if (input_port_active(in))
 		{
-			if (field->type == IPT_DIPSWITCH)
+			if (in->type == IPT_DIPSWITCH_NAME)
 				has_dips = TRUE;
-			if (field->type == IPT_CONFIG)
-				has_configs = TRUE;
-			if (field->category > 0)
-				has_categories = TRUE;
-			if (input_type_is_analog(field->type))
+			if (port_type_is_analog(in->type))
 				has_analog = TRUE;
+			if (in->type == IPT_CONFIG_NAME)
+				has_configs = TRUE;
+			if (in->category > 0)
+				has_categories = TRUE;
 		}
 
+	/* reset the menu */
+	memset(item_list, 0, sizeof(item_list));
+
 	/* add input menu items */
-	ui_menu_item_append(menu, "Input (general)", NULL, 0, (void *)menu_input_groups);
-	ui_menu_item_append(menu, "Input (this " CAPSTARTGAMENOUN ")", NULL, 0, (void *)menu_input_specific);
+	ADD_MENU("Input (general)", menu_input_groups, 0);
+	ADD_MENU("Input (this " CAPSTARTGAMENOUN ")", menu_input, 1000 << 16);
 
 	/* add optional input-related menus */
 	if (has_dips)
-		ui_menu_item_append(menu, "Dip Switches", NULL, 0, (void *)menu_settings_dip_switches);
+		ADD_MENU("Dip Switches", menu_switches, (IPT_DIPSWITCH_NAME << 16) | (IPT_DIPSWITCH_SETTING << 24));
 	if (has_configs)
-		ui_menu_item_append(menu, "Driver Configuration", NULL, 0, (void *)menu_settings_driver_config);
+		ADD_MENU("Driver Configuration", menu_switches, (IPT_CONFIG_NAME << 16) | (IPT_CONFIG_SETTING << 24));
+#ifdef MESS
 	if (has_categories)
-		ui_menu_item_append(menu, "Categories", NULL, 0, (void *)menu_settings_categories);
+		ADD_MENU("Categories", menu_switches, (IPT_CATEGORY_NAME << 16) | (IPT_CATEGORY_SETTING << 24));
+#endif
 	if (has_analog)
-		ui_menu_item_append(menu, "Analog Controls", NULL, 0, (void *)menu_analog);
+		ADD_MENU("Analog Controls", menu_analog, 0);
 
 #ifndef MESS
   	/* add bookkeeping menu */
-	ui_menu_item_append(menu, "Bookkeeping Info", NULL, 0, (void *)menu_bookkeeping);
+	ADD_MENU("Bookkeeping Info", menu_bookkeeping, 0);
 #endif
 
 	/* add game info menu */
-	ui_menu_item_append(menu, CAPSTARTGAMENOUN " Information", NULL, 0, (void *)menu_game_info);
+	ADD_MENU(CAPSTARTGAMENOUN " Information", menu_game_info, 0);
 
 #ifdef MESS
-	/* add MESS-specific menus */
-	ui_mess_main_menu_populate(machine, menu);
-#endif /* MESS */
+  	/* add image info menu */
+	ADD_MENU("Image Information", ui_menu_image_info, 0);
 
-	/* add sliders menu */
-	ui_menu_item_append(menu, "Slider Controls", NULL, 0, (void *)menu_sliders);
+  	/* add image info menu */
+	ADD_MENU("File Manager", menu_file_manager, 1);
+
+#if HAS_WAVE
+  	/* add tape control menu */
+	if (device_find_from_machine(Machine, IO_CASSETTE))
+		ADD_MENU("Tape Control", menu_tape_control, 1);
+#endif /* HAS_WAVE */
+#endif /* MESS */
 
 	/* add video options menu */
-	ui_menu_item_append(menu, "Video Options", NULL, 0, (render_target_get_indexed(1) != NULL) ? (void *)menu_video_targets : (void *)menu_video_options);
-
-	/* add crosshair options menu */
-	if (crosshair_get_usage(machine))
-		ui_menu_item_append(menu, "Crosshair Options", NULL, 0, (void *)menu_crosshair);
+	ADD_MENU("Video Options", menu_video, 1000 << 16);
 
 	/* add cheat menu */
-	if (options_get_bool(mame_options(), OPTION_CHEAT) && cheat_get_next_menu_entry(machine, NULL, NULL, NULL, NULL) != NULL)
-		ui_menu_item_append(menu, "Cheat", NULL, 0, (void *)menu_cheat);
+	if (options_get_bool(mame_options(), OPTION_CHEAT))
+		ADD_MENU("Cheat", menu_cheat, 1);
 
 	/* add memory card menu */
-	if (machine->config->memcard_handler != NULL)
-		ui_menu_item_append(menu, "Memory Card", NULL, 0, (void *)menu_memory_card);
+	if (Machine->config->memcard_handler != NULL)
+		ADD_MENU("Memory Card", menu_memory_card, 0);
 
 	/* add reset and exit menus */
-	ui_menu_item_append(menu, "Select New " CAPSTARTGAMENOUN, NULL, 0, (void *)menu_select_game);
+	ADD_MENU("Select New " CAPSTARTGAMENOUN, menu_select_game, 1 << 16);
+	ADD_MENU("Return to " CAPSTARTGAMENOUN, NULL, 0);
+
+	/* draw the menu */
+	visible_items = ui_menu_draw(item_list, menu_items, state, NULL);
+
+	/* handle the keys */
+	if (ui_menu_generic_keys(&state, menu_items, visible_items))
+		return state;
+	if (input_ui_pressed(IPT_UI_SELECT))
+		return ui_menu_stack_push(handler_list[state].handler, handler_list[state].state);
+
+	return state;
+
+#undef ADD_MENU
 }
 
 
 /*-------------------------------------------------
-    menu_input_groups - handle the input groups
-    menu
+    menu_input_groups - menu displaying input
+    groups
 -------------------------------------------------*/
 
-static void menu_input_groups(running_machine *machine, ui_menu *menu, void *parameter, void *state)
+static UINT32 menu_input_groups(UINT32 state)
 {
-	const ui_menu_event *event;
-
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_input_groups_populate(machine, menu, state);
-
-	/* process the menu */
-	event = ui_menu_process(machine, menu, 0);
-	if (event != NULL && event->iptkey == IPT_UI_SELECT)
-		ui_menu_stack_push(ui_menu_alloc(machine, menu_input_general, event->itemref));
-}
-
-
-/*-------------------------------------------------
-    menu_input_groups_populate - populate the
-    input groups menu
--------------------------------------------------*/
-
-static void menu_input_groups_populate(running_machine *machine, ui_menu *menu, void *state)
-{
+	ui_menu_item item_list[IPG_TOTAL_GROUPS + 2];
+	int menu_items = 0;
+	int visible_items;
 	int player;
 
+	/* reset the menu */
+	memset(item_list, 0, sizeof(item_list));
+
 	/* build up the menu */
-	ui_menu_item_append(menu, "User Interface", NULL, 0, (void *)(IPG_UI + 1));
+	item_list[menu_items++].text = "User Interface";
 	for (player = 0; player < MAX_PLAYERS; player++)
-	{
-		char buffer[40];
-		sprintf(buffer, "Player %d Controls", player + 1);
-		ui_menu_item_append(menu, buffer, NULL, 0, (void *)(FPTR)(IPG_PLAYER1 + player + 1));
-	}
-	ui_menu_item_append(menu, "Other Controls", NULL, 0, (void *)(FPTR)(IPG_OTHER + 1));
-}
+		item_list[menu_items++].text = menu_string_pool_add("Player %d Controls", player + 1);
+	item_list[menu_items++].text = "Other Controls";
 
+	/* add an item for the return */
+	item_list[menu_items++].text = "Return to Prior Menu";
 
+	/* draw the menu */
+	visible_items = ui_menu_draw(item_list, menu_items, state, NULL);
 
-/*-------------------------------------------------
-    menu_input_general - handle the general
-    input menu
--------------------------------------------------*/
+	/* handle the keys */
+	if (ui_menu_generic_keys(&state, menu_items, visible_items))
+		return state;
+	if (input_ui_pressed(IPT_UI_SELECT))
+		return ui_menu_stack_push(menu_input, state << 16);
 
-static void menu_input_general(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	menu_input_common(machine, menu, parameter, state);
-}
-
-
-/*-------------------------------------------------
-    menu_input_general_populate - populate the
-    general input menu
--------------------------------------------------*/
-
-static void menu_input_general_populate(running_machine *machine, ui_menu *menu, input_menu_state *menustate, int group)
-{
-	astring *tempstring = astring_alloc();
-	input_item_data *itemlist = NULL;
-	const input_type_desc *typedesc;
-	int suborder[SEQ_TYPE_TOTAL];
-	int sortorder = 1;
-
-	/* create a mini lookup table for sort order based on sequence type */
-	suborder[SEQ_TYPE_STANDARD] = 0;
-	suborder[SEQ_TYPE_DECREMENT] = 1;
-	suborder[SEQ_TYPE_INCREMENT] = 2;
-
-	/* iterate over the input ports and add menu items */
-	for (typedesc = input_type_list(machine); typedesc != NULL; typedesc = typedesc->next)
-
-		/* add if we match the group and we have a valid name */
-		if (typedesc->group == group && typedesc->name != NULL && typedesc->name[0] != 0)
-		{
-			input_seq_type seqtype;
-
-			/* loop over all sequence types */
-			sortorder++;
-			for (seqtype = SEQ_TYPE_STANDARD; seqtype < SEQ_TYPE_TOTAL; seqtype++)
-			{
-				/* build an entry for the standard sequence */
-				input_item_data *item = (input_item_data *)ui_menu_pool_alloc(menu, sizeof(*item));
-				memset(item, 0, sizeof(*item));
-				item->ref = typedesc;
-				item->seqtype = seqtype;
-				item->seq = *input_type_seq(machine, typedesc->type, typedesc->player, seqtype);
-				item->defseq = &typedesc->seq[seqtype];
-				item->sortorder = sortorder * 4 + suborder[seqtype];
-				item->type = input_type_is_analog(typedesc->type) ? (INPUT_TYPE_ANALOG + seqtype) : INPUT_TYPE_DIGITAL;
-				item->name = typedesc->name;
-				item->next = itemlist;
-				itemlist = item;
-
-				/* stop after one, unless we're analog */
-				if (item->type == INPUT_TYPE_DIGITAL)
-					break;
-			}
-		}
-
-	/* sort and populate the menu in a standard fashion */
-	menu_input_populate_and_sort(machine, menu, itemlist, menustate);
-	astring_free(tempstring);
-}
-
-
-/*-------------------------------------------------
-    menu_input_specific - handle the game-specific
-    input menu
--------------------------------------------------*/
-
-static void menu_input_specific(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	menu_input_common(machine, menu, NULL, state);
-}
-
-
-/*-------------------------------------------------
-    menu_input_specific_populate - populate
-    the input menu with game-specific items
--------------------------------------------------*/
-
-static void menu_input_specific_populate(running_machine *machine, ui_menu *menu, input_menu_state *menustate)
-{
-	astring *tempstring = astring_alloc();
-	input_item_data *itemlist = NULL;
-	const input_field_config *field;
-	const input_port_config *port;
-	int suborder[SEQ_TYPE_TOTAL];
-
-	/* create a mini lookup table for sort order based on sequence type */
-	suborder[SEQ_TYPE_STANDARD] = 0;
-	suborder[SEQ_TYPE_DECREMENT] = 1;
-	suborder[SEQ_TYPE_INCREMENT] = 2;
-
-	/* iterate over the input ports and add menu items */
-	for (port = machine->portconfig; port != NULL; port = port->next)
-		for (field = port->fieldlist; field != NULL; field = field->next)
-		{
-			const char *name = input_field_name(field);
-
-			/* add if we match the group and we have a valid name */
-			if (name != NULL && input_condition_true(machine, &field->condition) &&
-#ifdef MESS
-				(field->category == 0 || input_category_active(machine, field->category)) &&
-#endif /* MESS */
-				((field->type == IPT_OTHER && field->name != NULL) || input_type_group(machine, field->type, field->player) != IPG_INVALID))
-			{
-				input_seq_type seqtype;
-				UINT16 sortorder;
-
-				/* determine the sorting order */
-				if (field->type >= IPT_START1 && field->type <= __ipt_analog_end)
-					sortorder = (field->type << 2) | (field->player << 12);
-				else
-					sortorder = field->type | 0xf000;
-
-				/* loop over all sequence types */
-				for (seqtype = SEQ_TYPE_STANDARD; seqtype < SEQ_TYPE_TOTAL; seqtype++)
-				{
-					/* build an entry for the standard sequence */
-					input_item_data *item = (input_item_data *)ui_menu_pool_alloc(menu, sizeof(*item));
-					memset(item, 0, sizeof(*item));
-					item->ref = field;
-					item->seqtype = seqtype;
-					item->seq = *input_field_seq(field, seqtype);
-					item->defseq = get_field_default_seq(field, seqtype);
-					item->sortorder = sortorder + suborder[seqtype];
-					item->type = input_type_is_analog(field->type) ? (INPUT_TYPE_ANALOG + seqtype) : INPUT_TYPE_DIGITAL;
-					item->name = name;
-					item->next = itemlist;
-					itemlist = item;
-
-					/* stop after one, unless we're analog */
-					if (item->type == INPUT_TYPE_DIGITAL)
-						break;
-				}
-			}
-		}
-
-	/* sort and populate the menu in a standard fashion */
-	menu_input_populate_and_sort(machine, menu, itemlist, menustate);
-	astring_free(tempstring);
+	return state;
 }
 
 
@@ -1715,1633 +898,635 @@ static void menu_input_specific_populate(running_machine *machine, ui_menu *menu
     menu_input - display a menu for inputs
 -------------------------------------------------*/
 
-static void menu_input_common(running_machine *machine, ui_menu *menu, void *parameter, void *state)
+static UINT32 menu_input(UINT32 state)
 {
-	input_item_data *seqchangeditem = NULL;
-	input_menu_state *menustate;
-	const ui_menu_event *event;
-	int invalidate = FALSE;
+	ui_menu_item item_list[MAX_INPUT_PORTS * MAX_BITS_PER_PORT / 2];
+	input_item_data item_data[MAX_INPUT_PORTS * MAX_BITS_PER_PORT / 2];
+	input_item_data *selected_item_data;
+	UINT32 selected = state & 0x3fff;
+	int record_next = (state >> 14) & 1;
+	int polling = (state >> 15) & 1;
+	int group = state >> 16;
+	int visible_items;
+	int menu_items;
+	int item;
 
-	/* if no state, allocate now */
-	if (state == NULL)
-		state = ui_menu_alloc_state(menu, sizeof(*menustate), NULL);
-	menustate = (input_menu_state *)state;
+	/* get the list of items */
+	menu_string_pool_offset = 0;
+	menu_items = input_menu_get_items(item_data, group);
 
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
+	/* build the menu */
+	memset(item_list, 0, sizeof(item_list));
+	for (item = 0; item < menu_items; item++)
 	{
-		if (parameter != NULL)
-			menu_input_general_populate(machine, menu, menustate, (FPTR)parameter - 1);
-		else
-			menu_input_specific_populate(machine, menu, menustate);
+		input_item_data *id = &item_data[item];
+
+		/* set the item text from the precomputed data */
+		item_list[item].text = id->name;
+		item_list[item].subtext = id->seqname;
+		if (id->invert)
+			item_list[item].flags |= MENU_FLAG_INVERT;
+
+		/* keep the sequence pointer as a ref */
+		item_list[item].ref = id;
 	}
 
-	/* process the menu */
-	event = ui_menu_process(machine, menu, (menustate->pollingitem != NULL) ? UI_MENU_PROCESS_NOKEYS : 0);
+	/* sort the list canonically */
+	qsort(item_list, menu_items, sizeof(item_list[0]), input_menu_compare_items);
 
-	/* if we are polling, handle as a special case */
-	if (menustate->pollingitem != NULL)
+	/* add an item to return */
+	item_list[menu_items++].text = "Return to Prior Menu";
+
+	/* if we're polling, just put an empty entry and arrows for the subitem */
+	if (polling)
 	{
-		input_item_data *item = menustate->pollingitem;
+		item_list[selected].subtext = "   ";
+		item_list[selected].flags = MENU_FLAG_LEFT_ARROW | MENU_FLAG_RIGHT_ARROW;
+	}
+
+	/* draw the menu */
+	visible_items = ui_menu_draw(item_list, menu_items, selected, NULL);
+
+	/* if we're polling, read the sequence */
+	selected_item_data = item_list[selected].ref;
+	if (polling)
+	{
 		input_seq newseq;
 
 		/* if UI_CANCEL is pressed, abort */
-		if (ui_input_pressed(machine, IPT_UI_CANCEL))
+		if (input_ui_pressed(IPT_UI_CANCEL))
 		{
-			menustate->pollingitem = NULL;
-			menustate->record_next = FALSE;
-			toggle_none_default(&item->seq, &menustate->starting_seq, item->defseq);
-			seqchangeditem = item;
+			record_next = polling = FALSE;
+			input_menu_toggle_none_default(selected_item_data->seq, &starting_seq, selected_item_data->defseq);
 		}
 
 		/* poll again; if finished, update the sequence */
-		if (input_seq_poll(machine, &newseq))
+		if (input_seq_poll(&newseq))
 		{
-			menustate->pollingitem = NULL;
-			menustate->record_next = TRUE;
-			item->seq = newseq;
-			seqchangeditem = item;
+			record_next = TRUE;
+			polling = FALSE;
+			*selected_item_data->seq = newseq;
 		}
 	}
 
-	/* otherwise, handle the events */
-	else if (event != NULL && event->itemref != NULL)
+	/* otherwise, handle the keys */
+	else
 	{
-		input_item_data *item = (input_item_data *)event->itemref;
-		switch (event->iptkey)
-		{
-			/* an item was selected: begin polling */
-			case IPT_UI_SELECT:
-				menustate->pollingitem = item;
-				menustate->last_sortorder = item->sortorder;
-				menustate->starting_seq = item->seq;
-				input_seq_poll_start(machine, (item->type == INPUT_TYPE_ANALOG) ? ITEM_CLASS_ABSOLUTE : ITEM_CLASS_SWITCH, menustate->record_next ? &item->seq : NULL);
-				invalidate = TRUE;
-				break;
+		int prevsel = selected;
 
-			/* if the clear key was pressed, reset the selected item */
-			case IPT_UI_CLEAR:
-				toggle_none_default(&item->seq, &item->seq, item->defseq);
-				menustate->record_next = FALSE;
-				seqchangeditem = item;
-				break;
+		/* handle generic menu keys */
+		if (ui_menu_generic_keys(&selected, menu_items, visible_items))
+			return selected;
+
+		/* if an item was selected, start polling on it */
+		if (input_ui_pressed(IPT_UI_SELECT))
+		{
+			input_seq_poll_start((selected_item_data->type == INPUT_TYPE_ANALOG) ? ITEM_CLASS_ABSOLUTE : ITEM_CLASS_SWITCH, record_next ? selected_item_data->seq : NULL);
+			starting_seq = *selected_item_data->seq;
+			polling = TRUE;
 		}
 
-		/* if the selection changed, reset the "record next" flag */
-		if (item->sortorder != menustate->last_sortorder)
-			menustate->record_next = FALSE;
-		menustate->last_sortorder = item->sortorder;
+		/* if the clear key was pressed, reset the selected item */
+		if (input_ui_pressed(IPT_UI_CLEAR))
+		{
+			input_menu_toggle_none_default(selected_item_data->seq, selected_item_data->seq, selected_item_data->defseq);
+			record_next = FALSE;
+		}
+
+		/* if the selection changed, update and reset the "record first" flag */
+		if (selected != prevsel)
+			record_next = FALSE;
 	}
 
-	/* if the sequence changed, update it */
-	if (seqchangeditem != NULL)
-	{
-		/* update a general input */
-		if (parameter != NULL)
-		{
-			const input_type_desc *typedesc = (const input_type_desc *)seqchangeditem->ref;
-			input_type_set_seq(machine, typedesc->type, typedesc->player, seqchangeditem->seqtype, &seqchangeditem->seq);
-		}
-
-		/* update a game-specific input */
-		else
-		{
-			input_field_user_settings settings;
-
-			input_field_get_user_settings((const input_field_config *)seqchangeditem->ref, &settings);
-			settings.seq[seqchangeditem->seqtype] = seqchangeditem->seq;
-			input_field_set_user_settings((const input_field_config *)seqchangeditem->ref, &settings);
-		}
-
-		/* invalidate the menu to force an update */
-		invalidate = TRUE;
-	}
-
-	/* if the menu is invalidated, clear it now */
-	if (invalidate)
-	{
-		menustate->pollingref = NULL;
-		if (menustate->pollingitem != NULL)
-			menustate->pollingref = menustate->pollingitem->ref;
-		ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_POSITION);
-	}
+	return selected | (record_next << 14) | (polling << 15) | (group << 16);
 }
 
 
 /*-------------------------------------------------
-    menu_input_compare_items - compare two
-    items for quicksort
+    menu_switches - display a menu for DIP
+    switches
 -------------------------------------------------*/
 
-static int menu_input_compare_items(const void *i1, const void *i2)
+static UINT32 menu_switches(UINT32 state)
 {
-	const input_item_data * const *data1 = (const input_item_data * const *)i1;
-	const input_item_data * const *data2 = (const input_item_data * const *)i2;
-	if ((*data1)->sortorder < (*data2)->sortorder)
-		return -1;
-	if ((*data1)->sortorder > (*data2)->sortorder)
-		return 1;
-	return 0;
-}
+	ui_menu_item item_list[MAX_INPUT_PORTS * MAX_BITS_PER_PORT / 2];
+	int switch_entry = (state >> 24) & 0xff;
+	int switch_name = (state >> 16) & 0xff;
+	UINT32 selected = state & 0xffff;
+	input_port_entry *selected_in = NULL;
+	input_port_entry *in;
+	int menu_items = 0;
+	int changed = FALSE;
+	int visible_items;
+	menu_extra extra;
 
-
-/*-------------------------------------------------
-    menu_input_populate_and_sort - take a list
-    of input_item_data objects and build up the
-    menu from them
--------------------------------------------------*/
-
-static void menu_input_populate_and_sort(running_machine *machine, ui_menu *menu, input_item_data *itemlist, input_menu_state *menustate)
-{
-	const char *nameformat[INPUT_TYPE_TOTAL] = { 0 };
-	input_item_data **itemarray, *item;
-	astring *subtext = astring_alloc();
-	astring *text = astring_alloc();
-	int numitems = 0, curitem;
-
-	/* create a mini lookup table for name format based on type */
-	nameformat[INPUT_TYPE_DIGITAL] = "%s";
-	nameformat[INPUT_TYPE_ANALOG] = "%s Analog";
-	nameformat[INPUT_TYPE_ANALOG_INC] = "%s Analog Inc";
-	nameformat[INPUT_TYPE_ANALOG_DEC] = "%s Analog Dec";
-
-	/* first count the number of items */
-	for (item = itemlist; item != NULL; item = item->next)
-		numitems++;
-
-	/* now allocate an array of items and fill it up */
-	itemarray = (input_item_data **)ui_menu_pool_alloc(menu, sizeof(*itemarray) * numitems);
-	for (item = itemlist, curitem = 0; item != NULL; item = item->next)
-		itemarray[curitem++] = item;
-
-	/* sort it */
-	qsort(itemarray, numitems, sizeof(*itemarray), menu_input_compare_items);
-
-	/* build the menu */
-	for (curitem = 0; curitem < numitems; curitem++)
-	{
-		UINT32 flags = 0;
-
-		/* generate the name of the item itself, based off the base name and the type */
-		item = itemarray[curitem];
-		assert(nameformat[item->type] != NULL);
-		astring_printf(text, nameformat[item->type], item->name);
-
-		/* if we're polling this item, use some spaces with left/right arrows */
-		if (menustate->pollingref == item->ref)
-		{
-			astring_cpyc(subtext, "   ");
-			flags |= MENU_FLAG_LEFT_ARROW | MENU_FLAG_RIGHT_ARROW;
-		}
-
-		/* otherwise, generate the sequence name and invert it if different from the default */
-		else
-		{
-			input_seq_name(machine, subtext, &item->seq);
-			flags |= input_seq_cmp(&item->seq, item->defseq) ? MENU_FLAG_INVERT : 0;
-		}
-
-		/* add the item */
-		ui_menu_item_append(menu, astring_c(text), astring_c(subtext), flags, item);
-	}
-
-	/* free our temporary strings */
-	astring_free(subtext);
-	astring_free(text);
-}
-
-
-/*-------------------------------------------------
-    menu_settings_dip_switches - handle the DIP
-    switches menu
--------------------------------------------------*/
-
-static void menu_settings_dip_switches(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	menu_settings_common(machine, menu, state, IPT_DIPSWITCH);
-}
-
-
-/*-------------------------------------------------
-    menu_settings_driver_config - handle the
-    driver config menu
--------------------------------------------------*/
-
-static void menu_settings_driver_config(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	menu_settings_common(machine, menu, state, IPT_CONFIG);
-}
-
-
-/*-------------------------------------------------
-    menu_settings_categories - handle the
-    categories menu
--------------------------------------------------*/
-
-static void menu_settings_categories(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	menu_settings_common(machine, menu, state, IPT_CATEGORY);
-}
-
-
-/*-------------------------------------------------
-    menu_settings_common - handle one of the
-    switches menus
--------------------------------------------------*/
-
-static void menu_settings_common(running_machine *machine, ui_menu *menu, void *state, UINT32 type)
-{
-	settings_menu_state *menustate;
-	const ui_menu_event *event;
-
-	/* if no state, allocate now */
-	if (state == NULL)
-		state = ui_menu_alloc_state(menu, sizeof(*menustate), NULL);
-	menustate = (settings_menu_state *)state;
-
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_settings_populate(machine, menu, menustate, type);
-
-	/* process the menu */
-	event = ui_menu_process(machine, menu, 0);
-
-	/* handle events */
-	if (event != NULL && event->itemref != NULL)
-	{
-		const input_field_config *field = (const input_field_config *)event->itemref;
-		input_field_user_settings settings;
-		int changed = FALSE;
-
-		switch (event->iptkey)
-		{
-			/* if selected, reset to default value */
-			case IPT_UI_SELECT:
-				input_field_get_user_settings(field, &settings);
-				settings.value = field->defvalue;
-				input_field_set_user_settings(field, &settings);
-				changed = TRUE;
-				break;
-
-			/* left goes to previous setting */
-			case IPT_UI_LEFT:
-				input_field_select_previous_setting(field);
-				changed = TRUE;
-				break;
-
-			/* right goes to next setting */
-			case IPT_UI_RIGHT:
-				input_field_select_next_setting(field);
-				changed = TRUE;
-				break;
-		}
-
-		/* if anything changed, rebuild the menu, trying to stay on the same field */
-		if (changed)
-			ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_REF);
-	}
-}
-
-
-/*-------------------------------------------------
-    menu_settings_populate - populate one of the
-    switches menus
--------------------------------------------------*/
-
-static void menu_settings_populate(running_machine *machine, ui_menu *menu, settings_menu_state *menustate, UINT32 type)
-{
-	const input_field_config *field;
-	const input_port_config *port;
-	dip_descriptor **diplist_tailptr;
-	int dipcount = 0;
-
-	/* reset the dip switch tracking */
-	menustate->diplist = NULL;
-	diplist_tailptr = &menustate->diplist;
+	/* reset the menu */
+	memset(item_list, 0, sizeof(item_list));
+	/* reset the dip switch model */
+	memset(dip_switch_model, 0, sizeof(dip_switch_model));
 
 	/* loop over input ports and set up the current values */
-	for (port = machine->portconfig; port != NULL; port = port->next)
-		for (field = port->fieldlist; field != NULL; field = field->next)
-			if (field->type == type && input_condition_true(machine, &field->condition))
-			{
-				UINT32 flags = 0;
+	for (in = Machine->input_ports; in->type != IPT_END; in++)
+		if (in->type == switch_name && input_port_active(in) && input_port_condition(in))
+		{
+			switches_menu_add_item(&item_list[menu_items], in, switch_entry, in);
+			if (in->type == IPT_DIPSWITCH_NAME)
+				dip_switch_build_model(in, menu_items == selected);
+			menu_items++;
+		}
 
-				/* set the left/right flags appropriately */
-				if (input_field_has_previous_setting(field))
-					flags |= MENU_FLAG_LEFT_ARROW;
-				if (input_field_has_next_setting(field))
-					flags |= MENU_FLAG_RIGHT_ARROW;
+	/* sort the list */
+//  qsort(item_list, menu_items, sizeof(item_list[0]), switches_menu_compare_items);
+	selected_in = item_list[selected].ref;
 
-				/* add the menu item */
-				ui_menu_item_append(menu, input_field_name(field), input_field_setting_name(field), flags, (void *)field);
-
-				/* for DIP switches, build up the model */
-				if (type == IPT_DIPSWITCH && field->diploclist != NULL)
-				{
-					const input_field_diplocation *diploc;
-					input_field_user_settings settings;
-					UINT32 accummask = field->mask;
-
-					/* get current settings */
-					input_field_get_user_settings(field, &settings);
-
-					/* iterate over each bit in the field */
-					for (diploc = field->diploclist; diploc != NULL; diploc = diploc->next)
-					{
-						UINT32 mask = accummask & ~(accummask - 1);
-						dip_descriptor *dip;
-
-						/* find the matching switch name */
-						for (dip = menustate->diplist; dip != NULL; dip = dip->next)
-							if (strcmp(dip->name, diploc->swname) == 0)
-								break;
-
-						/* allocate new if none */
-						if (dip == NULL)
-						{
-							dip = (dip_descriptor *)ui_menu_pool_alloc(menu, sizeof(*dip));
-							dip->next = NULL;
-							dip->name = diploc->swname;
-							dip->mask = dip->state = 0;
-							*diplist_tailptr = dip;
-							diplist_tailptr = &dip->next;
-							dipcount++;
-						}
-
-						/* apply the bits */
-						dip->mask |= 1 << (diploc->swnum - 1);
-						if (((settings.value & mask) != 0 && !diploc->invert) || ((settings.value & mask) == 0 && diploc->invert))
-							dip->state |= 1 << (diploc->swnum - 1);
-
-						/* clear the relevant bit in the accumulated mask */
-						accummask &= ~mask;
-					}
-				}
-			}
+	/* add an item to return */
+	item_list[menu_items++].text = "Return to Prior Menu";
 
 	/* configure the extra menu */
-	if (type == IPT_DIPSWITCH && menustate->diplist != NULL)
-		ui_menu_set_custom_render(menu, menu_settings_custom_render, 0.0f, dipcount * (DIP_SWITCH_HEIGHT + DIP_SWITCH_SPACING) + DIP_SWITCH_SPACING);
-}
+	extra.top = 0;
+	extra.bottom = get_num_dips() * (DIP_SWITCH_HEIGHT + DIP_SWITCH_SPACING) + DIP_SWITCH_SPACING;
+	extra.render = dip_switch_render;
 
+	/* go through the port map and create masks that are easy to use when drawing DIP graphics. */
+	/* draw the menu, augment the regular menue drawing with an additional box for DIPs */
+	visible_items = ui_menu_draw(item_list, menu_items, selected, (dip_switch_model[0].dip_name) ? &extra : NULL);
 
-/*-------------------------------------------------
-    menu_settings_custom_render - perform our special
-    rendering
--------------------------------------------------*/
+	/* handle generic menu keys */
+	if (ui_menu_generic_keys(&selected, menu_items, visible_items))
+		return selected;
 
-static void menu_settings_custom_render(running_machine *machine, ui_menu *menu, void *state, void *selectedref, float top, float bottom, float x1, float y1, float x2, float y2)
-{
-	const input_field_config *field = (const input_field_config *)selectedref;
-	settings_menu_state *menustate = (settings_menu_state *)state;
-	dip_descriptor *dip;
-
-	/* add borders */
-	y1 = y2 + UI_BOX_TB_BORDER;
-	y2 = y1 + bottom;
-
-	/* draw extra menu area */
-	ui_draw_outlined_box(x1, y1, x2, y2, UI_BACKGROUND_COLOR);
-	y1 += (float)DIP_SWITCH_SPACING;
-
-	/* iterate over DIP switches */
-	for (dip = menustate->diplist; dip != NULL; dip = dip->next)
+	/* handle left/right arrows */
+	if (input_ui_pressed(IPT_UI_LEFT) && (item_list[selected].flags & MENU_FLAG_LEFT_ARROW))
 	{
-		const input_field_diplocation *diploc;
-		UINT32 selectedmask = 0;
-
-		/* determine the mask of selected bits */
-		if (field != NULL)
-			for (diploc = field->diploclist; diploc != NULL; diploc = diploc->next)
-				if (strcmp(dip->name, diploc->swname) == 0)
-					selectedmask |= 1 << (diploc->swnum - 1);
-
-		/* draw one switch */
-		menu_settings_custom_render_one(x1, y1, x2, y1 + DIP_SWITCH_HEIGHT, dip, selectedmask);
-		y1 += (float)(DIP_SWITCH_SPACING + DIP_SWITCH_HEIGHT);
+		switches_menu_select_previous(selected_in, switch_entry);
+		changed = TRUE;
 	}
-}
-
-
-/*-------------------------------------------------
-    menu_settings_custom_render_one - draw a single
-    DIP switch
--------------------------------------------------*/
-
-static void menu_settings_custom_render_one(float x1, float y1, float x2, float y2, const dip_descriptor *dip, UINT32 selectedmask)
-{
-	float switch_field_width = SINGLE_TOGGLE_SWITCH_FIELD_WIDTH * render_get_ui_aspect();
-	float switch_width = SINGLE_TOGGLE_SWITCH_WIDTH * render_get_ui_aspect();
-	int numtoggles, toggle;
-	float switch_toggle_gap;
-	float y1_off, y1_on;
-
-	/* determine the number of toggles in the DIP */
-	numtoggles = 32 - count_leading_zeros(dip->mask);
-
-	/* center based on the number of switches */
- 	x1 += (x2 - x1 - numtoggles * switch_field_width) / 2;
-
-	/* draw the dip switch name */
-	ui_draw_text_full(	dip->name,
-						0,
-						y1 + (DIP_SWITCH_HEIGHT - UI_TARGET_FONT_HEIGHT) / 2,
-						x1 - ui_get_string_width(" "),
-						JUSTIFY_RIGHT,
-						WRAP_NEVER,
-						DRAW_NORMAL,
-						UI_TEXT_COLOR,
-						PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA),
-						NULL ,
-						NULL);
-
-	/* compute top and bottom for on and off positions */
-	switch_toggle_gap = ((DIP_SWITCH_HEIGHT/2) - SINGLE_TOGGLE_SWITCH_HEIGHT)/2;
-	y1_off = y1 + UI_LINE_WIDTH + switch_toggle_gap;
-	y1_on = y1 + DIP_SWITCH_HEIGHT/2 + switch_toggle_gap;
-
-	/* iterate over toggles */
-	for (toggle = 0; toggle < numtoggles; toggle++)
+	if (input_ui_pressed(IPT_UI_RIGHT) && (item_list[selected].flags & MENU_FLAG_RIGHT_ARROW))
 	{
-		float innerx1;
-
-		/* first outline the switch */
-		ui_draw_outlined_box(x1, y1, x1 + switch_field_width, y2, UI_BACKGROUND_COLOR);
-
-		/* compute x1/x2 for the inner filled in switch */
-		innerx1 = x1 + (switch_field_width - switch_width) / 2;
-
-		/* see if the switch is actually used */
-		if (dip->mask & (1 << toggle))
-		{
-			float innery1 = (dip->state & (1 << toggle)) ? y1_on : y1_off;
-			render_ui_add_rect(innerx1, innery1, innerx1 + switch_width, innery1 + SINGLE_TOGGLE_SWITCH_HEIGHT,
-							   (selectedmask & (1 << toggle)) ? UI_DIPSW_COLOR : UI_TEXT_COLOR,
-							   PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-		}
-		else
-		{
-			render_ui_add_rect(innerx1, y1_off, innerx1 + switch_width, y1_on + SINGLE_TOGGLE_SWITCH_HEIGHT,
-							   UI_UNAVAILABLE_COLOR,
-							   PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-		}
-
-		/* advance to the next switch */
-		x1 += switch_field_width;
+		switches_menu_select_next(selected_in, switch_entry);
+		changed = TRUE;
 	}
-}
 
-
-/*-------------------------------------------------
-    menu_analog - handle the analog settings menu
--------------------------------------------------*/
-
-static void menu_analog(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	const ui_menu_event *event;
-
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_analog_populate(machine, menu);
-
-	/* process the menu */
-	event = ui_menu_process(machine, menu, UI_MENU_PROCESS_LR_REPEAT);
-
-	/* handle events */
-	if (event != NULL && event->itemref != NULL)
+	/* update the selection to match the existing entry in case things got shuffled */
+	/* due to conditional DIPs changing things */
+	if (changed)
 	{
-		analog_item_data *data = (analog_item_data *)event->itemref;
-		int newval = data->cur;
-
-		switch (event->iptkey)
-		{
-			/* if selected, reset to default value */
-			case IPT_UI_SELECT:
-				newval = data->defvalue;
-				break;
-
-			/* left decrements */
-			case IPT_UI_LEFT:
-				newval -= input_code_pressed(machine, KEYCODE_LSHIFT) ? 10 : 1;
-				break;
-
-			/* right increments */
-			case IPT_UI_RIGHT:
-				newval += input_code_pressed(machine, KEYCODE_LSHIFT) ? 10 : 1;
-				break;
-		}
-
-		/* clamp to range */
-		if (newval < data->min)
-			newval = data->min;
-		if (newval > data->max)
-			newval = data->max;
-
-		/* if things changed, update */
-		if (newval != data->cur)
-		{
-			input_field_user_settings settings;
-
-			/* get the settings and set the new value */
-			input_field_get_user_settings(data->field, &settings);
-			switch (data->type)
+		int newsel = 0;
+		input_port_update_defaults();
+		for (in = Machine->input_ports; in->type != IPT_END; in++)
+			if (in->type == switch_name && input_port_active(in) && input_port_condition(in))
 			{
-				case ANALOG_ITEM_KEYSPEED:		settings.delta = newval;		break;
-				case ANALOG_ITEM_CENTERSPEED:	settings.centerdelta = newval;	break;
-				case ANALOG_ITEM_REVERSE:		settings.reverse = newval;		break;
-				case ANALOG_ITEM_SENSITIVITY:	settings.sensitivity = newval;	break;
+				if (selected_in == in)
+				{
+					selected = newsel;
+					break;
+				}
+				newsel++;
 			}
-			input_field_set_user_settings(data->field, &settings);
-
-			/* rebuild the menu */
-			ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_POSITION);
-		}
 	}
+
+	return selected | (switch_name << 16) | (switch_entry << 24);
 }
 
 
 /*-------------------------------------------------
-    menu_analog_populate - populate the analog
-    settings menu
+    menu_analog - display a menu for analog
+    control settings
 -------------------------------------------------*/
 
-static void menu_analog_populate(running_machine *machine, ui_menu *menu)
+static UINT32 menu_analog(UINT32 state)
 {
-	astring *subtext = astring_alloc();
-	astring *text = astring_alloc();
-	const input_field_config *field;
-	const input_port_config *port;
+	ui_menu_item item_list[MAX_INPUT_PORTS * 4 * ANALOG_ITEM_COUNT];
+	input_port_entry *selected_in = NULL;
+	input_port_entry *in;
+	int menu_items = 0;
+	int selected_item = 0;
+	int visible_items;
+	int delta = 0;
+	int use_autocenter;
+
+	/* reset the menu and string pool */
+	memset(item_list, 0, sizeof(item_list));
+	menu_string_pool_offset = 0;
 
 	/* loop over input ports and add the items */
-	for (port = machine->portconfig; port != NULL; port = port->next)
-		for (field = port->fieldlist; field != NULL; field = field->next)
-			if (input_type_is_analog(field->type))
+	for (in = Machine->input_ports; in->type != IPT_END; in++)
+		if (port_type_is_analog(in->type))
+		{
+			use_autocenter = 0;
+			switch (in->type)
 			{
-				input_field_user_settings settings;
-				int use_autocenter = FALSE;
-				int type;
+				/* Autocenter Speed is only used for these devices */
+				case IPT_POSITIONAL:
+				case IPT_POSITIONAL_V:
+					if (in->analog.wraps) break;
 
-				/* based on the type, determine if we enable autocenter */
-				switch (field->type)
-				{
-					case IPT_POSITIONAL:
-					case IPT_POSITIONAL_V:
-						if (field->flags & ANALOG_FLAG_WRAPS)
-							break;
-
-					case IPT_PEDAL:
-					case IPT_PEDAL2:
-					case IPT_PEDAL3:
-					case IPT_PADDLE:
-					case IPT_PADDLE_V:
-					case IPT_AD_STICK_X:
-					case IPT_AD_STICK_Y:
-					case IPT_AD_STICK_Z:
-						use_autocenter = TRUE;
-						break;
-				}
-
-				/* get the user settings */
-				input_field_get_user_settings(field, &settings);
-
-				/* iterate over types */
-				for (type = 0; type < ANALOG_ITEM_COUNT; type++)
-					if (type != ANALOG_ITEM_CENTERSPEED || use_autocenter)
-					{
-						analog_item_data *data;
-						UINT32 flags = 0;
-
-						/* allocate a data item for tracking what this menu item refers to */
-						data = (analog_item_data *)ui_menu_pool_alloc(menu, sizeof(*data));
-						data->field = field;
-						data->type = type;
-
-						/* determine the properties of this item */
-						switch (type)
-						{
-							default:
-							case ANALOG_ITEM_KEYSPEED:
-								astring_printf(text, "%s Digital Speed", input_field_name(field));
-								astring_printf(subtext, "%d", settings.delta);
-								data->min = 0;
-								data->max = 255;
-								data->cur = settings.delta;
-								data->defvalue = field->delta;
-								break;
-
-							case ANALOG_ITEM_CENTERSPEED:
-								astring_printf(text, "%s Autocenter Speed", input_field_name(field));
-								astring_printf(subtext, "%d", settings.centerdelta);
-								data->min = 0;
-								data->max = 255;
-								data->cur = settings.centerdelta;
-								data->defvalue = field->centerdelta;
-								break;
-
-							case ANALOG_ITEM_REVERSE:
-								astring_printf(text, "%s Reverse", input_field_name(field));
-								astring_cpyc(subtext, settings.reverse ? "On" : "Off");
-								data->min = 0;
-								data->max = 1;
-								data->cur = settings.reverse;
-								data->defvalue = ((field->flags & ANALOG_FLAG_REVERSE) != 0);
-								break;
-
-							case ANALOG_ITEM_SENSITIVITY:
-								astring_printf(text, "%s Sensitivity", input_field_name(field));
-								astring_printf(subtext, "%d", settings.sensitivity);
-								data->min = 1;
-								data->max = 255;
-								data->cur = settings.sensitivity;
-								data->defvalue = field->sensitivity;
-								break;
-						}
-
-						/* put on arrows */
-						if (data->cur > data->min)
-							flags |= MENU_FLAG_LEFT_ARROW;
-						if (data->cur < data->max)
-							flags |= MENU_FLAG_RIGHT_ARROW;
-
-						/* append a menu item */
-						ui_menu_item_append(menu, astring_c(text), astring_c(subtext), flags, data);
-					}
+				case IPT_PEDAL:
+				case IPT_PEDAL2:
+				case IPT_PEDAL3:
+				case IPT_PADDLE:
+				case IPT_PADDLE_V:
+				case IPT_AD_STICK_X:
+				case IPT_AD_STICK_Y:
+				case IPT_AD_STICK_Z:
+					use_autocenter = 1;
+					break;
 			}
 
-	/* release our temporary strings */
-	astring_free(subtext);
-	astring_free(text);
+			/* track the selected item */
+			if (state >= menu_items && state < menu_items + 3 + use_autocenter)
+			{
+				selected_in = in;
+				selected_item = state - menu_items;
+				// shift menu for missing Autocenter
+				if (selected_item && !use_autocenter) selected_item++;
+			}
+
+			/* add the needed items for each analog input */
+			analog_menu_add_item(&item_list[menu_items++], in, "Digital Speed", ANALOG_ITEM_KEYSPEED);
+			if (use_autocenter)
+				analog_menu_add_item(&item_list[menu_items++], in, "Autocenter Speed", ANALOG_ITEM_CENTERSPEED);
+			analog_menu_add_item(&item_list[menu_items++], in, "Reverse", ANALOG_ITEM_REVERSE);
+			analog_menu_add_item(&item_list[menu_items++], in, "Sensitivity", ANALOG_ITEM_SENSITIVITY);
+		}
+
+	/* add an item to return */
+	item_list[menu_items++].text = "Return to Prior Menu";
+
+	/* draw the menu */
+	visible_items = ui_menu_draw(item_list, menu_items, state, NULL);
+
+	/* handle generic menu keys */
+	if (ui_menu_generic_keys(&state, menu_items, visible_items))
+		return state;
+
+	/* handle left/right arrows */
+	if (input_ui_pressed_repeat(IPT_UI_LEFT,6) && (item_list[state].flags & MENU_FLAG_LEFT_ARROW))
+		delta = -1;
+	if (input_ui_pressed_repeat(IPT_UI_RIGHT,6) && (item_list[state].flags & MENU_FLAG_RIGHT_ARROW))
+		delta = 1;
+	if (input_code_pressed(KEYCODE_LSHIFT))
+		delta *= 10;
+
+	/* adjust the appropriate value */
+	if (delta != 0 && selected_in)
+		switch (selected_item)
+		{
+			case ANALOG_ITEM_KEYSPEED:		selected_in->analog.delta += delta;			break;
+			case ANALOG_ITEM_CENTERSPEED:	selected_in->analog.centerdelta += delta;	break;
+			case ANALOG_ITEM_REVERSE:		selected_in->analog.reverse += delta;		break;
+			case ANALOG_ITEM_SENSITIVITY:	selected_in->analog.sensitivity += delta;	break;
+		}
+
+	return state;
 }
 
 
 /*-------------------------------------------------
-    menu_bookkeeping - handle the bookkeeping
-    information menu
+    menu_bookkeeping - display a "menu" for
+    bookkeeping information
 -------------------------------------------------*/
 
 #ifndef MESS
-static void menu_bookkeeping(running_machine *machine, ui_menu *menu, void *parameter, void *state)
+static UINT32 menu_bookkeeping(UINT32 state)
 {
-	attotime *prevtime;
-	attotime curtime;
-
-	/* if no state, allocate some */
-	if (state == NULL)
-		state = ui_menu_alloc_state(menu, sizeof(*prevtime), NULL);
-	prevtime = (attotime *)state;
-
-	/* if the time has rolled over another second, regenerate */
-	curtime = timer_get_time(machine);
-	if (prevtime->seconds != curtime.seconds)
-	{
-		ui_menu_reset(menu, UI_MENU_RESET_SELECT_FIRST);
-		*prevtime = curtime;
-		menu_bookkeeping_populate(machine, menu, prevtime);
-	}
-
-	/* process the menu */
-	ui_menu_process(machine, menu, 0);
-}
-#endif
-
-
-/*-------------------------------------------------
-    menu_bookkeeping - handle the bookkeeping
-    information menu
--------------------------------------------------*/
-
-#ifndef MESS
-static void menu_bookkeeping_populate(running_machine *machine, ui_menu *menu, attotime *curtime)
-{
-	astring *tempstring = astring_alloc();
+	char buf[2048];
+	char *bufptr = buf;
+	UINT32 selected = 0;
 	int ctrnum;
+	attotime total_time;
 
 	/* show total time first */
-	if (curtime->seconds >= 60 * 60)
-		astring_catprintf(tempstring, "Uptime: %d:%02d:%02d\n\n", curtime->seconds / (60*60), (curtime->seconds / 60) % 60, curtime->seconds % 60);
+	total_time = timer_get_time();
+	if (total_time.seconds >= 60 * 60)
+		bufptr += sprintf(bufptr, "Uptime: %d:%02d:%02d\n\n", total_time.seconds / (60*60), (total_time.seconds / 60) % 60, total_time.seconds % 60);
 	else
-		astring_catprintf(tempstring, "Uptime: %d:%02d\n\n", (curtime->seconds / 60) % 60, curtime->seconds % 60);
+		bufptr += sprintf(bufptr, "Uptime: %d:%02d\n\n", (total_time.seconds / 60) % 60, total_time.seconds % 60);
 
 	/* show tickets at the top */
-	if (dispensed_tickets > 0)
-		astring_catprintf(tempstring, "Tickets dispensed: %d\n\n", dispensed_tickets);
+	if (dispensed_tickets)
+		bufptr += sprintf(bufptr, "Tickets dispensed: %d\n\n", dispensed_tickets);
 
 	/* loop over coin counters */
 	for (ctrnum = 0; ctrnum < COIN_COUNTERS; ctrnum++)
 	{
 		/* display the coin counter number */
-		astring_catprintf(tempstring, "Coin %c: ", ctrnum + 'A');
+		bufptr += sprintf(bufptr, "Coin %c: ", ctrnum + 'A');
 
 		/* display how many coins */
-		if (coin_count[ctrnum] == 0)
-			astring_catc(tempstring, "NA");
+		if (!coin_count[ctrnum])
+			bufptr += sprintf(bufptr, "NA");
 		else
-			astring_catprintf(tempstring, "%d", coin_count[ctrnum]);
+			bufptr += sprintf(bufptr, "%d", coin_count[ctrnum]);
 
 		/* display whether or not we are locked out */
 		if (coinlockedout[ctrnum])
-			astring_catc(tempstring, " (locked)");
-		astring_catc(tempstring, "\n");
+			bufptr += sprintf(bufptr, " (locked)");
+		*bufptr++ = '\n';
 	}
+	*bufptr = 0;
 
-	/* append the single item */
-	ui_menu_item_append(menu, astring_c(tempstring), NULL, MENU_FLAG_MULTILINE, NULL);
-	astring_free(tempstring);
+	/* draw the text */
+	ui_menu_draw_text_box(buf);
+
+	/* handle the keys */
+	ui_menu_generic_keys(&selected, 1, 0);
+	return selected;
 }
 #endif
 
 
 /*-------------------------------------------------
-    menu_game_info - handle the game information
-    menu
+    menu_game_info - display a "menu" for
+    game information
 -------------------------------------------------*/
 
-static void menu_game_info(running_machine *machine, ui_menu *menu, void *parameter, void *state)
+static UINT32 menu_game_info(UINT32 state)
 {
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-	{
-		astring *tempstring = game_info_astring(machine, astring_alloc());
-		ui_menu_item_append(menu, astring_c(tempstring), NULL, MENU_FLAG_MULTILINE, NULL);
-		astring_free(tempstring);
-	}
+	char buf[2048];
+	char *bufptr = buf;
+	UINT32 selected = 0;
 
-	/* process the menu */
-	ui_menu_process(machine, menu, 0);
+	/* add the game info */
+	bufptr += sprintf_game_info(Machine, bufptr);
+
+	/* draw the text */
+	ui_menu_draw_text_box(buf);
+
+	/* handle the keys */
+	ui_menu_generic_keys(&selected, 1, 0);
+	return selected;
 }
 
 
 /*-------------------------------------------------
-    menu_cheat - handle the cheat menu
+    menu_cheat - display a menu for cheat options
 -------------------------------------------------*/
 
-static void menu_cheat(running_machine *machine, ui_menu *menu, void *parameter, void *state)
+static UINT32 menu_cheat(UINT32 state)
 {
-	const ui_menu_event *event;
-
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_cheat_populate(machine, menu);
-
-	/* process the menu */
-	event = ui_menu_process(machine, menu, UI_MENU_PROCESS_LR_REPEAT);
-
-	/* handle events */
-	if (event != NULL && event->itemref != NULL)
-	{
-		int changed = FALSE;
-
-		/* clear cheat comment on any movement or keypress */
-		popmessage(NULL);
-
-		/* handle reset all + reset all cheats for reload all option */
-		if ((FPTR)event->itemref < 3 && event->iptkey == IPT_UI_SELECT)
-		{
-			void *curcheat;
-			for (curcheat = cheat_get_next_menu_entry(machine, NULL, NULL, NULL, NULL);
-				 curcheat != NULL;
-				 curcheat = cheat_get_next_menu_entry(machine, curcheat, NULL, NULL, NULL))
-			{
-				changed |= cheat_select_default_state(machine, curcheat);
-			}
-		}
-
-
-		/* handle individual cheats */
-		else if ((FPTR)event->itemref > 2)
-		{
-			switch (event->iptkey)
-			{
-				/* if selected, activate a oneshot */
-				case IPT_UI_SELECT:
-					changed = cheat_activate(machine, event->itemref);
-					break;
-
-				/* if cleared, reset to default value */
-				case IPT_UI_CLEAR:
-					changed = cheat_select_default_state(machine, event->itemref);
-					break;
-
-				/* left decrements */
-				case IPT_UI_LEFT:
-					changed = cheat_select_previous_state(machine, event->itemref);
-					break;
-
-				/* right increments */
-				case IPT_UI_RIGHT:
-					changed = cheat_select_next_state(machine, event->itemref);
-					break;
-
-				/* bring up display comment if one exists */
-				case IPT_UI_DISPLAY_COMMENT:
-				case IPT_UI_UP:
-				case IPT_UI_DOWN:
-					if (cheat_get_comment(event->itemref) != NULL)
-						popmessage("Cheat Comment:\n%s", astring_c(cheat_get_comment(event->itemref)));
-					break;
-			}
-		}
-
-		/* handle reload all  */
-		if ((FPTR)event->itemref == 2 && event->iptkey == IPT_UI_SELECT)
-		{
-			/* re-init cheat engine and thus reload cheats/cheats have already been turned off by here */
-			cheat_reload(machine);
-
-			/* display the reloaded cheats */
-			ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_REF);
-			popmessage("All cheats reloaded");
-		}
-
-		/* if things changed, update */
-		if (changed)
-			ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_REF);
-	}
+	int result = cheat_menu(Machine, state);
+	if (result == 0)
+		return ui_menu_stack_pop();
+	return result;
 }
 
 
 /*-------------------------------------------------
-    menu_cheat_populate - populate the cheat menu
+    menu_memory_card - display a menu for memory
+    card options
 -------------------------------------------------*/
 
-static void menu_cheat_populate(running_machine *machine, ui_menu *menu)
+static UINT32 menu_memory_card(UINT32 state)
 {
-	const char *text, *subtext;
-	void *curcheat;
-	UINT32 flags;
+	ui_menu_item item_list[5];
+	int menu_items = 0;
+	int cardnum = state >> 16;
+	UINT32 selected = state & 0xffff;
+	int insertindex = -1, ejectindex = -1, createindex = -1;
+	int visible_items;
 
-	/* iterate over cheats */
-	for (curcheat = cheat_get_next_menu_entry(machine, NULL, &text, &subtext, &flags);
-		 curcheat != NULL;
-		 curcheat = cheat_get_next_menu_entry(machine, curcheat, &text, &subtext, &flags))
-	{
-		ui_menu_item_append(menu, text, subtext, flags, curcheat);
-	}
-
-	/* add a separator */
-	ui_menu_item_append(menu, MENU_SEPARATOR_ITEM, NULL, 0, NULL);
-
-	/* add a reset all option */
-	ui_menu_item_append(menu, "Reset All", NULL, 0, (void *)1);
-
-	/* add a reload all cheats option */
-	ui_menu_item_append(menu, "Reload All", NULL, 0, (void *)2);
-}
-
-
-/*-------------------------------------------------
-    menu_memory_card - handle the memory card
-    menu
--------------------------------------------------*/
-
-static void menu_memory_card(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	const ui_menu_event *event;
-	int *cardnum;
-
-	/* if no state, allocate some */
-	if (state == NULL)
-		state = ui_menu_alloc_state(menu, sizeof(*cardnum), NULL);
-	cardnum = (int *)state;
-
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_memory_card_populate(machine, menu, *cardnum);
-
-	/* process the menu */
-	event = ui_menu_process(machine, menu, UI_MENU_PROCESS_LR_REPEAT);
-
-	/* if something was selected, act on it */
-	if (event != NULL && event->itemref != NULL)
-	{
-		FPTR item = (FPTR)event->itemref;
-
-		/* select executes actions on some of the items */
-		if (event->iptkey == IPT_UI_SELECT)
-		{
-			switch (item)
-			{
-				/* handle card loading; if we succeed, clear the menus */
-				case MEMCARD_ITEM_LOAD:
-					if (memcard_insert(menu->machine, *cardnum) == 0)
-					{
-						popmessage("Memory card loaded");
-						ui_menu_stack_reset(menu->machine);
-					}
-					else
-						popmessage("Error loading memory card");
-					break;
-
-				/* handle card ejecting */
-				case MEMCARD_ITEM_EJECT:
-					memcard_eject(menu->machine);
-					popmessage("Memory card ejected");
-					break;
-
-				/* handle card creating */
-				case MEMCARD_ITEM_CREATE:
-					if (memcard_create(menu->machine, *cardnum, FALSE) == 0)
-						popmessage("Memory card created");
-					else
-						popmessage("Error creating memory card\n(Card may already exist)");
-					break;
-			}
-		}
-
-		/* the select item has extra keys */
-		else if (item == MEMCARD_ITEM_SELECT)
-		{
-			switch (event->iptkey)
-			{
-				/* left decrements the card number */
-				case IPT_UI_LEFT:
-					*cardnum -= 1;
-					ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_REF);
-					break;
-
-				/* right decrements the card number */
-				case IPT_UI_RIGHT:
-					*cardnum += 1;
-					ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_REF);
-					break;
-			}
-		}
-	}
-}
-
-
-/*-------------------------------------------------
-    menu_memory_card_populate - populate the
-    memory card menu
--------------------------------------------------*/
-
-static void menu_memory_card_populate(running_machine *machine, ui_menu *menu, int cardnum)
-{
-	char tempstring[20];
-	UINT32 flags = 0;
+	/* reset the menu and string pool */
+	memset(item_list, 0, sizeof(item_list));
+	menu_string_pool_offset = 0;
 
 	/* add the card select menu */
-	sprintf(tempstring, "%d", cardnum);
+	item_list[menu_items].text = "Card Number:";
+	item_list[menu_items].subtext = menu_string_pool_add("%d", cardnum);
 	if (cardnum > 0)
-		flags |= MENU_FLAG_LEFT_ARROW;
+		item_list[menu_items].flags |= MENU_FLAG_LEFT_ARROW;
 	if (cardnum < 1000)
-		flags |= MENU_FLAG_RIGHT_ARROW;
-	ui_menu_item_append(menu, "Card Number:", tempstring, flags, (void *)MEMCARD_ITEM_SELECT);
+		item_list[menu_items].flags |= MENU_FLAG_RIGHT_ARROW;
+	menu_items++;
 
 	/* add the remaining items */
-	ui_menu_item_append(menu, "Load Selected Card", NULL, 0, (void *)MEMCARD_ITEM_LOAD);
+	item_list[insertindex = menu_items++].text = "Load Selected Card";
 	if (memcard_present() != -1)
-		ui_menu_item_append(menu, "Eject Current Card", NULL, 0, (void *)MEMCARD_ITEM_EJECT);
-	ui_menu_item_append(menu, "Create New Card", NULL, 0, (void *)MEMCARD_ITEM_CREATE);
-}
+		item_list[ejectindex = menu_items++].text = "Eject Current Card";
+	item_list[createindex = menu_items++].text = "Create New Card";
 
+	/* add an item for the return */
+	item_list[menu_items++].text = "Return to Prior Menu";
 
-/*-------------------------------------------------
-    menu_sliders - handle the sliders menu
--------------------------------------------------*/
+	/* draw the menu */
+	visible_items = ui_menu_draw(item_list, menu_items, selected, NULL);
 
-static void menu_sliders(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	int menuless_mode = (parameter != NULL);
-	const ui_menu_event *event;
-	UINT8 *hidden = (UINT8 *)state;
+	/* handle the keys */
+	if (ui_menu_generic_keys(&selected, menu_items, visible_items))
+		return selected;
+	if (selected == 0 && input_ui_pressed(IPT_UI_LEFT) && cardnum > 0)
+		cardnum--;
+	if (selected == 0 && input_ui_pressed(IPT_UI_RIGHT) && cardnum < 1000)
+		cardnum++;
 
-	/* if no state, allocate some */
-	if (hidden == NULL)
-		hidden = (UINT8 *)ui_menu_alloc_state(menu, sizeof(*hidden), NULL);
-	if (menuless_mode)
-		*hidden = TRUE;
-
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_sliders_populate(machine, menu, menuless_mode);
-
-	/* process the menu */
-	event = ui_menu_process(machine, menu, UI_MENU_PROCESS_LR_REPEAT | (*hidden ? UI_MENU_PROCESS_CUSTOM_ONLY : 0));
-	if (event != NULL)
+	/* handle actions */
+	if (input_ui_pressed(IPT_UI_SELECT))
 	{
-		/* handle keys if there is a valid item selected */
-		if (event->itemref != NULL)
+		/* handle load */
+		if (selected == insertindex)
 		{
-			const slider_state *slider = (const slider_state *)event->itemref;
-			INT32 curvalue = (*slider->update)(machine, slider->arg, NULL, SLIDER_NOCHANGE);
-			INT32 increment = 0;
-
-			switch (event->iptkey)
+			if (memcard_insert(cardnum) == 0)
 			{
-				/* toggle visibility */
-				case IPT_UI_ON_SCREEN_DISPLAY:
-					if (menuless_mode)
-						ui_menu_stack_pop(machine);
-					else
-						*hidden = !*hidden;
-					break;
-
-				/* decrease value */
-				case IPT_UI_LEFT:
-					if (input_code_pressed(machine, KEYCODE_LALT) || input_code_pressed(machine, KEYCODE_RALT))
-						increment = -1;
-					else if (input_code_pressed(machine, KEYCODE_LSHIFT) || input_code_pressed(machine, KEYCODE_RSHIFT))
-						increment = (slider->incval > 10) ? -(slider->incval / 10) : -1;
-					else if (input_code_pressed(machine, KEYCODE_LCONTROL) || input_code_pressed(machine, KEYCODE_RCONTROL))
-						increment = -slider->incval * 10;
-					else
-						increment = -slider->incval;
-					break;
-
-				/* increase value */
-				case IPT_UI_RIGHT:
-					if (input_code_pressed(machine, KEYCODE_LALT) || input_code_pressed(machine, KEYCODE_RALT))
-						increment = 1;
-					else if (input_code_pressed(machine, KEYCODE_LSHIFT) || input_code_pressed(machine, KEYCODE_RSHIFT))
-						increment = (slider->incval > 10) ? (slider->incval / 10) : 1;
-					else if (input_code_pressed(machine, KEYCODE_LCONTROL) || input_code_pressed(machine, KEYCODE_RCONTROL))
-						increment = slider->incval * 10;
-					else
-						increment = slider->incval;
-					break;
-
-				/* restore default */
-				case IPT_UI_SELECT:
-					increment = slider->defval - curvalue;
-					break;
+				popmessage("Memory card loaded");
+				ui_menu_stack_reset();
+				return 0;
 			}
-
-			/* handle any changes */
-			if (increment != 0)
-			{
-				INT32 newvalue = curvalue + increment;
-
-				/* clamp within bounds */
-				if (newvalue < slider->minval)
-					newvalue = slider->minval;
-				if (newvalue > slider->maxval)
-					newvalue = slider->maxval;
-
-				/* update the slider and recompute the menu */
-				(*slider->update)(machine, slider->arg, NULL, newvalue);
-				ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_REF);
-			}
+			else
+				popmessage("Error loading memory card");
 		}
 
-		/* if we are selecting an invalid item and we are hidden, skip to the next one */
-		else if (*hidden)
+		/* handle eject */
+		else if (selected == ejectindex)
 		{
-			/* if we got here via up or page up, select the previous item */
-			if (event->iptkey == IPT_UI_UP || event->iptkey == IPT_UI_PAGE_UP)
-			{
-				menu->selected = (menu->selected + menu->numitems - 1) % menu->numitems;
-				ui_menu_validate_selection(menu, -1);
-			}
+			memcard_eject(Machine);
+			popmessage("Memory card ejected");
+		}
 
-			/* otherwise select the next item */
-			else if (event->iptkey == IPT_UI_DOWN || event->iptkey == IPT_UI_PAGE_DOWN)
-			{
-				menu->selected = (menu->selected + 1) % menu->numitems;
-				ui_menu_validate_selection(menu, 1);
-			}
+		/* handle create */
+		else if (selected == createindex)
+		{
+			if (memcard_create(cardnum, FALSE) == 0)
+				popmessage("Memory card created");
+			else
+				popmessage("Error creating memory card\n(Card may already exist)");
 		}
 	}
+
+	return selected | (cardnum << 16);
 }
 
 
 /*-------------------------------------------------
-    menu_sliders_populate - populate the sliders
-    menu
+    menu_video - display a menu for video options
 -------------------------------------------------*/
 
-static void menu_sliders_populate(running_machine *machine, ui_menu *menu, int menuless_mode)
+static UINT32 menu_video(UINT32 state)
 {
-	astring *tempstring = astring_alloc();
-	const slider_state *curslider;
+	ui_menu_item item_list[100];
+	render_target *targetlist[16];
+	int curtarget = state >> 16;
+	UINT32 selected = state & 0xffff;
+	int menu_items = 0;
+	int visible_items;
+	int targets;
 
-	/* add all sliders */
-	for (curslider = ui_get_slider_list(); curslider != NULL; curslider = curslider->next)
-	{
-		INT32 curval = (*curslider->update)(machine, curslider->arg, tempstring, SLIDER_NOCHANGE);
-		UINT32 flags = 0;
-		if (curval > curslider->minval)
-			flags |= MENU_FLAG_LEFT_ARROW;
-		if (curval < curslider->maxval)
-			flags |= MENU_FLAG_RIGHT_ARROW;
-		ui_menu_item_append(menu, curslider->description, astring_c(tempstring), flags, (void *)curslider);
-
-		if (menuless_mode)
-			break;
-	}
-
-	ui_menu_set_custom_render(menu, menu_sliders_custom_render, 0.0f, 2.0f * ui_get_line_height() + 2.0f * UI_BOX_TB_BORDER);
-	astring_free(tempstring);
-}
-
-
-/*-------------------------------------------------
-    menu_sliders_custom_render - perform our special
-    rendering
--------------------------------------------------*/
-
-static void menu_sliders_custom_render(running_machine *machine, ui_menu *menu, void *state, void *selectedref, float top, float bottom, float x1, float y1, float x2, float y2)
-{
-	const slider_state *curslider = (const slider_state *)selectedref;
-	if (curslider != NULL)
-	{
-		float bar_left, bar_area_top, bar_width, bar_area_height, bar_top, bar_bottom, default_x, current_x;
-		float line_height = ui_get_line_height();
-		astring *tempstring = astring_alloc();
-		float percentage, default_percentage;
-		float text_height;
-		INT32 curval;
-
-		/* determine the current value and text */
-		curval = (*curslider->update)(machine, curslider->arg, tempstring, SLIDER_NOCHANGE);
-
-		/* compute the current and default percentages */
-		percentage = (float)(curval - curslider->minval) / (float)(curslider->maxval - curslider->minval);
-		default_percentage = (float)(curslider->defval - curslider->minval) / (float)(curslider->maxval - curslider->minval);
-
-		/* assemble the the text */
-		astring_insc(tempstring, 0, " ");
-		astring_insc(tempstring, 0, curslider->description);
-
-		/* move us to the bottom of the screen, and expand to full width */
-		y2 = 1.0f - UI_BOX_TB_BORDER;
-		y1 = y2 - bottom;
-		x1 = UI_BOX_LR_BORDER;
-		x2 = 1.0f - UI_BOX_LR_BORDER;
-
-		/* draw extra menu area */
-		ui_draw_outlined_box(x1, y1, x2, y2, UI_BACKGROUND_COLOR);
-		y1 += UI_BOX_TB_BORDER;
-
-		/* determine the text height */
-		ui_draw_text_full(astring_c(tempstring), 0, 0, x2 - x1 - 2.0f * UI_BOX_LR_BORDER,
-					JUSTIFY_CENTER, WRAP_TRUNCATE, DRAW_NONE, ARGB_WHITE, ARGB_BLACK, NULL, &text_height);
-
-		/* draw the thermometer */
-		bar_left = x1 + UI_BOX_LR_BORDER;
-		bar_area_top = y1;
-		bar_width = x2 - x1 - 2.0f * UI_BOX_LR_BORDER;
-		bar_area_height = line_height;
-
-		/* compute positions */
-		bar_top = bar_area_top + 0.125f * bar_area_height;
-		bar_bottom = bar_area_top + 0.875f * bar_area_height;
-		default_x = bar_left + bar_width * default_percentage;
-		current_x = bar_left + bar_width * percentage;
-
-		/* fill in the percentage */
-		render_ui_add_rect(bar_left, bar_top, current_x, bar_bottom, UI_SLIDER_COLOR, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-
-		/* draw the top and bottom lines */
-		render_ui_add_line(bar_left, bar_top, bar_left + bar_width, bar_top, UI_LINE_WIDTH, UI_BORDER_COLOR, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-		render_ui_add_line(bar_left, bar_bottom, bar_left + bar_width, bar_bottom, UI_LINE_WIDTH, UI_BORDER_COLOR, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-
-		/* draw default marker */
-		render_ui_add_line(default_x, bar_area_top, default_x, bar_top, UI_LINE_WIDTH, UI_BORDER_COLOR, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-		render_ui_add_line(default_x, bar_bottom, default_x, bar_area_top + bar_area_height, UI_LINE_WIDTH, UI_BORDER_COLOR, PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
-
-		/* draw the actual text */
-		ui_draw_text_full(astring_c(tempstring), x1 + UI_BOX_LR_BORDER, y1 + line_height, x2 - x1 - 2.0f * UI_BOX_LR_BORDER,
-					JUSTIFY_CENTER, WRAP_WORD, DRAW_NORMAL, UI_TEXT_COLOR, UI_TEXT_BG_COLOR, NULL, &text_height);
-
-		astring_free(tempstring);
-	}
-}
-
-
-/*-------------------------------------------------
-    menu_video_targets - handle the video targets
-    menu
--------------------------------------------------*/
-
-static void menu_video_targets(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	const ui_menu_event *event;
-
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_video_targets_populate(machine, menu);
-
-	/* process the menu */
-	event = ui_menu_process(machine, menu, 0);
-	if (event != NULL && event->iptkey == IPT_UI_SELECT)
-		ui_menu_stack_push(ui_menu_alloc(machine, menu_video_options, event->itemref));
-}
-
-
-/*-------------------------------------------------
-    menu_video_targets_populate - populate the
-    video targets menu
--------------------------------------------------*/
-
-static void menu_video_targets_populate(running_machine *machine, ui_menu *menu)
-{
-	int targetnum;
+	/* reset the menu and string pool */
+	memset(item_list, 0, sizeof(item_list));
+	menu_string_pool_offset = 0;
 
 	/* find the targets */
-	for (targetnum = 0; ; targetnum++)
+	for (targets = 0; targets < ARRAY_LENGTH(targetlist); targets++)
 	{
-		render_target *target = render_target_get_indexed(targetnum);
-		char buffer[40];
-
-		/* stop when we run out */
-		if (target == NULL)
+		targetlist[targets] = render_target_get_indexed(targets);
+		if (targetlist[targets] == NULL)
 			break;
-
-		/* add a menu item */
-		sprintf(buffer, "Screen #%d", targetnum);
-		ui_menu_item_append(menu, buffer, NULL, 0, target);
 	}
-}
 
-
-/*-------------------------------------------------
-    menu_video_options - handle the video options
-    menu
--------------------------------------------------*/
-
-static void menu_video_options(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	render_target *target = (parameter != NULL) ? (render_target *)parameter : render_target_get_indexed(0);
-	const ui_menu_event *event;
-	int changed = FALSE;
-
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_video_options_populate(machine, menu, target);
-
-	/* process the menu */
-	event = ui_menu_process(machine, menu, 0);
-	if (event != NULL && event->itemref != NULL)
+	/* if we have a current target of 1000, we may need to select from multiple targets */
+	if (curtarget == 1000)
 	{
-		switch ((FPTR)event->itemref)
+		/* count up the targets, creating menu items for them */
+		for (; menu_items < targets; menu_items++)
+			item_list[menu_items].text = menu_string_pool_add("Screen #%d", menu_items);
+
+		/* if we only ended up with one, auto-select it */
+		if (menu_items == 1)
+			return menu_video(0 << 16 | render_target_get_view(render_target_get_indexed(0)));
+
+		/* add an item for moving the UI */
+		item_list[menu_items++].text = "Move User Interface";
+
+		/* add an item to return */
+		item_list[menu_items++].text = "Return to Prior Menu";
+
+		/* draw the menu */
+		visible_items = ui_menu_draw(item_list, menu_items, selected, NULL);
+
+		/* handle the keys */
+		if (ui_menu_generic_keys(&selected, menu_items, visible_items))
+			return selected;
+
+		/* handle actions */
+		if (input_ui_pressed(IPT_UI_SELECT))
 		{
-			/* rotate adds rotation depending on the direction */
-			case VIDEO_ITEM_ROTATE:
-				if (event->iptkey == IPT_UI_LEFT || event->iptkey == IPT_UI_RIGHT)
-				{
-					int delta = (event->iptkey == IPT_UI_LEFT) ? ROT270 : ROT90;
-					render_target_set_orientation(target, orientation_add(delta, render_target_get_orientation(target)));
-					if (target == render_get_ui_target())
-					{
-						render_container_user_settings settings;
-						render_container_get_user_settings(render_container_get_ui(), &settings);
-						settings.orientation = orientation_add(delta ^ ROT180, settings.orientation);
-						render_container_set_user_settings(render_container_get_ui(), &settings);
-					}
-					changed = TRUE;
-				}
-				break;
-
-			/* layer config bitmasks handle left/right keys the same (toggle) */
-			case LAYER_CONFIG_ENABLE_BACKDROP:
-			case LAYER_CONFIG_ENABLE_OVERLAY:
-			case LAYER_CONFIG_ENABLE_BEZEL:
-			case LAYER_CONFIG_ZOOM_TO_SCREEN:
-				if (event->iptkey == IPT_UI_LEFT || event->iptkey == IPT_UI_RIGHT)
-				{
-					render_target_set_layer_config(target, render_target_get_layer_config(target) ^ (FPTR)event->itemref);
-					changed = TRUE;
-				}
-				break;
-
-			/* anything else is a view item */
-			default:
-				if (event->iptkey == IPT_UI_SELECT && (int)(FPTR)event->itemref >= VIDEO_ITEM_VIEW)
-				{
-					render_target_set_view(target, (FPTR)event->itemref - VIDEO_ITEM_VIEW);
-					changed = TRUE;
-				}
-				break;
-		}
-	}
-
-	/* if something changed, rebuild the menu */
-	if (changed)
-		ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_REF);
-}
-
-
-/*-------------------------------------------------
-    menu_video_options_populate - populate the
-    video options menu
--------------------------------------------------*/
-
-static void menu_video_options_populate(running_machine *machine, ui_menu *menu, render_target *target)
-{
-	int layermask = render_target_get_layer_config(target);
-	astring *tempstring = astring_alloc();
-	const char *subtext = "";
-	int viewnum;
-	int enabled;
-
-	/* add items for each view */
-	for (viewnum = 0; ; viewnum++)
-	{
-		const char *name = render_target_get_view_name(target, viewnum);
-		if (name == NULL)
-			break;
-
-		/* create a string for the item, replacing underscores with spaces */
-		astring_replacec(astring_cpyc(tempstring, name), 0, "_", " ");
-		ui_menu_item_append(menu, astring_c(tempstring), NULL, 0, (void *)(FPTR)(VIDEO_ITEM_VIEW + viewnum));
-	}
-
-	/* add a separator */
-	ui_menu_item_append(menu, MENU_SEPARATOR_ITEM, NULL, 0, NULL);
-
-	/* add a rotate item */
-	switch (render_target_get_orientation(target))
-	{
-		case ROT0:		subtext = "None";					break;
-		case ROT90:		subtext = "CW 90" UTF8_DEGREES; 	break;
-		case ROT180:	subtext = "180" UTF8_DEGREES; 		break;
-		case ROT270:	subtext = "CCW 90" UTF8_DEGREES; 	break;
-	}
-	ui_menu_item_append(menu, "Rotate", subtext, MENU_FLAG_LEFT_ARROW | MENU_FLAG_RIGHT_ARROW, (void *)VIDEO_ITEM_ROTATE);
-
-	/* backdrop item */
-	enabled = layermask & LAYER_CONFIG_ENABLE_BACKDROP;
-	ui_menu_item_append(menu, "Backdrops", enabled ? "Enabled" : "Disabled", enabled ? MENU_FLAG_LEFT_ARROW : MENU_FLAG_RIGHT_ARROW, (void *)LAYER_CONFIG_ENABLE_BACKDROP);
-
-	/* overlay item */
-	enabled = layermask & LAYER_CONFIG_ENABLE_OVERLAY;
-	ui_menu_item_append(menu, "Overlays", enabled ? "Enabled" : "Disabled", enabled ? MENU_FLAG_LEFT_ARROW : MENU_FLAG_RIGHT_ARROW, (void *)LAYER_CONFIG_ENABLE_OVERLAY);
-
-	/* bezel item */
-	enabled = layermask & LAYER_CONFIG_ENABLE_BEZEL;
-	ui_menu_item_append(menu, "Bezels", enabled ? "Enabled" : "Disabled", enabled ? MENU_FLAG_LEFT_ARROW : MENU_FLAG_RIGHT_ARROW, (void *)LAYER_CONFIG_ENABLE_BEZEL);
-
-	/* cropping */
-	enabled = layermask & LAYER_CONFIG_ZOOM_TO_SCREEN;
-	ui_menu_item_append(menu, "View", enabled ? "Cropped" : "Full", enabled ? MENU_FLAG_RIGHT_ARROW : MENU_FLAG_LEFT_ARROW, (void *)LAYER_CONFIG_ZOOM_TO_SCREEN);
-
-	astring_free(tempstring);
-}
-
-
-/*-------------------------------------------------
-    menu_crosshair - handle the crosshair settings
-    menu
--------------------------------------------------*/
-
-static void menu_crosshair(running_machine *machine, ui_menu *menu, void *parameter, void *state)
-{
-	const ui_menu_event *event;
-
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_crosshair_populate(machine, menu);
-
-	/* process the menu */
-	event = ui_menu_process(machine, menu, UI_MENU_PROCESS_LR_REPEAT);
-
-	/* handle events */
-	if (event != NULL && event->itemref != NULL)
-	{
-		crosshair_user_settings settings;
-		crosshair_item_data *data = (crosshair_item_data *)event->itemref;
-		int changed = FALSE;
-		int set_def = FALSE;
-		int newval = data->cur;
-
-		/* retreive the user settings */
-		crosshair_get_user_settings(machine, data->player, &settings);
-
-		switch (event->iptkey)
-		{
-			/* if selected, reset to default value */
-			case IPT_UI_SELECT:
-				newval = data->defvalue;
-				set_def = TRUE;
-				break;
-
-			/* left decrements */
-			case IPT_UI_LEFT:
-				newval -= input_code_pressed(machine, KEYCODE_LSHIFT) ? 10 : 1;
-				break;
-
-			/* right increments */
-			case IPT_UI_RIGHT:
-				newval += input_code_pressed(machine, KEYCODE_LSHIFT) ? 10 : 1;
-				break;
-		}
-
-		/* clamp to range */
-		if (newval < data->min)
-			newval = data->min;
-		if (newval > data->max)
-			newval = data->max;
-
-		/* if things changed, update */
-		if (newval != data->cur)
-		{
-			switch (data->type)
+			if (selected == menu_items - 2)
 			{
-				/* visibility state */
-				case CROSSHAIR_ITEM_VIS:
-					settings.mode = newval;
-					changed = TRUE;
-					break;
+				render_target *uitarget = render_get_ui_target();
+				int targnum;
 
-				/* auto time */
-				case CROSSHAIR_ITEM_AUTO_TIME:
-					settings.auto_time = newval;
-					changed = TRUE;
-					break;
+				for (targnum = 0; targnum < targets; targnum++)
+					if (targetlist[targnum] == uitarget)
+						break;
+				targnum = (targnum + 1) % targets;
+				render_set_ui_target(targetlist[targnum]);
 			}
-		}
-
-		/* crosshair graphic name */
-		if (data->type == CROSSHAIR_ITEM_PIC)
-		{
-			if (event->iptkey == IPT_UI_SELECT)
-			{
-				/* clear the name string to reset to default crosshair */
-				settings.name[0] = 0;
-				changed = TRUE;
-			}
-			else if (event->iptkey == IPT_UI_LEFT)
-			{
-				strcpy(settings.name, data->last_name);
-				changed = TRUE;
-			}
-			else if (event->iptkey == IPT_UI_RIGHT)
-			{
-				strcpy(settings.name, data->next_name);
-				changed = TRUE;
-			}
-		}
-
-		if (changed)
-		{
-			/* save the user settings */
-			crosshair_set_user_settings(machine, data->player, &settings);
-
-			/* rebuild the menu */
-			ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_POSITION);
+			else
+				return ui_menu_stack_push(menu_video, (selected << 16) | render_target_get_view(render_target_get_indexed(selected)));
 		}
 	}
-}
 
-
-/*-------------------------------------------------
-    menu_crosshair_populate - populate the
-    crosshair settings menu
--------------------------------------------------*/
-
-static void menu_crosshair_populate(running_machine *machine, ui_menu *menu)
-{
-	crosshair_user_settings settings;
-	crosshair_item_data *data;
-	char temp_text[16];
-	int player;
-	UINT8 use_auto = FALSE;
-	UINT32 flags = 0;
-	mame_path *path;
-
-	/* loop over player and add the manual items */
-	for (player = 0; player < MAX_PLAYERS; player++)
+	/* otherwise, draw the list of layouts */
+	else
 	{
-		/* get the user settings */
-		crosshair_get_user_settings(machine, player, &settings);
+		render_target *target = targetlist[curtarget];
+		int layermask;
+		assert(target != NULL);
 
-		/* add menu items for usable crosshairs */
-		if (settings.used)
+		/* add all the views */
+		for ( ; menu_items < ARRAY_LENGTH(item_list); menu_items++)
 		{
-			/* Make sure to keep these matched to the CROSSHAIR_VISIBILITY_xxx types */
-			static const char *const vis_text[] = { "Off", "On", "Auto" };
+			const char *name = render_target_get_view_name(target, menu_items);
+			if (name == NULL)
+				break;
 
-			/* track if we need the auto time menu */
-			if (settings.mode == CROSSHAIR_VISIBILITY_AUTO) use_auto = TRUE;
+			/* create a string for the item */
+			item_list[menu_items].text = name;
+		}
 
-			/* CROSSHAIR_ITEM_VIS - allocate a data item and fill it */
-			data = (crosshair_item_data *)ui_menu_pool_alloc(menu, sizeof(*data));
-			data->type = CROSSHAIR_ITEM_VIS;
-			data->player = player;
-			data->min = CROSSHAIR_VISIBILITY_OFF;
-			data->max = CROSSHAIR_VISIBILITY_AUTO;
-			data->defvalue = CROSSHAIR_VISIBILITY_DEFAULT;
-			data->cur = settings.mode;
+		/* add an item to rotate */
+		item_list[menu_items++].text = "Rotate View";
 
-			/* put on arrows */
-			if (data->cur > data->min)
-				flags |= MENU_FLAG_LEFT_ARROW;
-			if (data->cur < data->max)
-				flags |= MENU_FLAG_RIGHT_ARROW;
+		/* add an item to enable/disable backdrops */
+		layermask = render_target_get_layer_config(target);
+		if (layermask & LAYER_CONFIG_ENABLE_BACKDROP)
+			item_list[menu_items++].text = "Hide Backdrops";
+		else
+			item_list[menu_items++].text = "Show Backdrops";
 
-			/* add CROSSHAIR_ITEM_VIS menu */
-			sprintf(temp_text, "P%d Visibility", player + 1);
-			ui_menu_item_append(menu, temp_text, vis_text[settings.mode], flags, data);
+		/* add an item to enable/disable overlays */
+		if (layermask & LAYER_CONFIG_ENABLE_OVERLAY)
+			item_list[menu_items++].text = "Hide Overlays";
+		else
+			item_list[menu_items++].text = "Show Overlays";
 
-			/* CROSSHAIR_ITEM_PIC - allocate a data item and fill it */
-			data = (crosshair_item_data *)ui_menu_pool_alloc(menu, sizeof(*data));
-			data->type = CROSSHAIR_ITEM_PIC;
-			data->player = player;
-			data->last_name[0] = 0;
-			/* other data item not used by this menu */
+		/* add an item to enable/disable bezels */
+		if (layermask & LAYER_CONFIG_ENABLE_BEZEL)
+			item_list[menu_items++].text = "Hide Bezels";
+		else
+			item_list[menu_items++].text = "Show Bezels";
 
-			/* search for crosshair graphics */
+		/* add an item to enable/disable cropping */
+		if (layermask & LAYER_CONFIG_ZOOM_TO_SCREEN)
+			item_list[menu_items++].text = "Show Full Artwork";
+		else
+			item_list[menu_items++].text = "Crop to Screen";
 
-			/* open a path to the crosshairs */
-			path = mame_openpath(mame_options(), OPTION_CROSSHAIRPATH);
-			if (path != NULL)
+		/* add an item to return */
+		item_list[menu_items++].text = "Return to Prior Menu";
+
+		/* draw the menu */
+		visible_items = ui_menu_draw(item_list, menu_items, selected, NULL);
+
+		/* handle the keys */
+		if (ui_menu_generic_keys(&selected, menu_items, visible_items))
+			return selected;
+
+		/* handle actions */
+		if (input_ui_pressed(IPT_UI_SELECT))
+		{
+			/* rotate */
+			if (selected == menu_items - 6)
 			{
-				const osd_directory_entry *dir;
-
-				/* reset search flags */
-				int using_default = FALSE;
-				int finished = FALSE;
-				int found = FALSE;
-
-				/* if we are using the default, then we just need to find the first in the list */
-				if (strlen(settings.name) == 0)
-					using_default = TRUE;
-
-				/* look for the current name, then remember the name before */
-				/* and find the next name */
-				while (((dir = mame_readpath(path)) != NULL) && !finished)
-				{
-					int length = strlen(dir->name);
-
-					/* look for files ending in .png with a name not larger then 9 chars*/
-					if ((length > 4) && (length <= CROSSHAIR_PIC_NAME_LENGTH + 4) &&
-						dir->name[length - 4] == '.' &&
-						tolower((UINT8)dir->name[length - 3]) == 'p' &&
-						tolower((UINT8)dir->name[length - 2]) == 'n' &&
-						tolower((UINT8)dir->name[length - 1]) == 'g')
-
-					{
-						/* remove .png from length */
-						length -= 4;
-
-						if (found || using_default)
-						{
-							/* get the next name */
-							strncpy(data->next_name, dir->name, length);
-							data->next_name[length] = 0;
-							finished = TRUE;
-						}
-						else if (!strncmp(dir->name, settings.name, length))
-						{
-							/* we found the current name */
-							/* so loop once more to find the next name */
-							found = TRUE;
-						}
-						else
-							/* remember last name */
-							/* we will do it here in case files get added to the directory */
-						{
-							strncpy(data->last_name, dir->name, length);
-							data->last_name[length] = 0;
-						}
-					}
-				}
-				/* if name not found then next item is DEFAULT */
-				if (!found && !using_default)
-				{
-					data->next_name[0] = 0;
-					finished = TRUE;
-				}
-				/* setup the selection flags */
-				flags = 0;
-				if (finished)
-					flags |= MENU_FLAG_RIGHT_ARROW;
-				if (found)
-					flags |= MENU_FLAG_LEFT_ARROW;
-
-				/* add CROSSHAIR_ITEM_PIC menu */
-				sprintf(temp_text, "P%d Crosshair", player + 1);
-				ui_menu_item_append(menu, temp_text, using_default ? "DEFAULT" : settings.name, flags, data);
+				render_target_set_orientation(target, orientation_add(ROT90, render_target_get_orientation(target)));
+				if (target == render_get_ui_target())
+					render_container_set_orientation(render_container_get_ui(), orientation_add(ROT270, render_container_get_orientation(render_container_get_ui())));
 			}
+
+			/* show/hide backdrops */
+			else if (selected == menu_items - 5)
+			{
+				layermask ^= LAYER_CONFIG_ENABLE_BACKDROP;
+				render_target_set_layer_config(target, layermask);
+			}
+
+			/* show/hide overlays */
+			else if (selected == menu_items - 4)
+			{
+				layermask ^= LAYER_CONFIG_ENABLE_OVERLAY;
+				render_target_set_layer_config(target, layermask);
+			}
+
+			/* show/hide bezels */
+			else if (selected == menu_items - 3)
+			{
+				layermask ^= LAYER_CONFIG_ENABLE_BEZEL;
+				render_target_set_layer_config(target, layermask);
+			}
+
+			/* crop/uncrop artwork */
+			else if (selected == menu_items - 2)
+			{
+				layermask ^= LAYER_CONFIG_ZOOM_TO_SCREEN;
+				render_target_set_layer_config(target, layermask);
+			}
+
+			/* else just set the selected view */
+			else
+				render_target_set_view(target, selected);
 		}
 	}
-	if (use_auto)
-	{
-		/* any player can be used to get the autotime */
-		crosshair_get_user_settings(machine, 0, &settings);
 
-		/* CROSSHAIR_ITEM_AUTO_TIME - allocate a data item and fill it */
-		data = (crosshair_item_data *)ui_menu_pool_alloc(menu, sizeof(*data));
-		data->type = CROSSHAIR_ITEM_AUTO_TIME;
-		data->min = CROSSHAIR_VISIBILITY_AUTOTIME_MIN;
-		data->max = CROSSHAIR_VISIBILITY_AUTOTIME_MAX;
-		data->defvalue = CROSSHAIR_VISIBILITY_AUTOTIME_DEFAULT;
-		data->cur = settings.auto_time;
-
-		/* put on arrows in visible menu */
-		if (data->cur > data->min)
-			flags |= MENU_FLAG_LEFT_ARROW;
-		if (data->cur < data->max)
-			flags |= MENU_FLAG_RIGHT_ARROW;
-
-		/* add CROSSHAIR_ITEM_AUTO_TIME menu */
-		sprintf(temp_text, "%d", settings.auto_time);
-		ui_menu_item_append(menu, "Visible Delay", temp_text, flags, data);
-	}
-//  else
-//      /* leave a blank filler line when not in auto time so size does not rescale */
-//      ui_menu_item_append(menu, "", "", NULL, NULL);
+	return selected | (curtarget << 16);
 }
 
 
@@ -3350,13 +1535,14 @@ static void menu_crosshair_populate(running_machine *machine, ui_menu *menu)
     quitting the game
 -------------------------------------------------*/
 
-static void menu_quit_game(running_machine *machine, ui_menu *menu, void *parameter, void *state)
+static UINT32 menu_quit_game(UINT32 state)
 {
 	/* request a reset */
-	mame_schedule_exit(machine);
+	mame_schedule_exit(Machine);
 
 	/* reset the menu stack */
-	ui_menu_stack_reset(machine);
+	ui_menu_stack_reset();
+	return 0;
 }
 
 
@@ -3365,395 +1551,198 @@ static void menu_quit_game(running_machine *machine, ui_menu *menu, void *parame
     menu
 -------------------------------------------------*/
 
-static void menu_select_game(running_machine *machine, ui_menu *menu, void *parameter, void *state)
+static UINT32 menu_select_game(UINT32 state)
 {
-	select_game_state *menustate;
-	const ui_menu_event *event;
+	ui_menu_item item_list[VISIBLE_GAMES_IN_LIST + 2];
+	int error = (state >> 17) & 1;
+	int recompute = (state >> 16) & 1;
+	UINT32 selected = state & 0xffff;
+	int visible_items;
+	int menu_items = 0;
+	int curitem, curkey;
+	menu_extra extra;
+	int matchcount;
 
-	/* if no state, allocate some */
-	if (state == NULL)
+	/* update our driver list if necessary */
+	if (select_game_driver_list == NULL)
+		select_game_build_driver_list();
+	for (curitem = matchcount = 0; select_game_driver_list[curitem] != NULL && matchcount < VISIBLE_GAMES_IN_LIST; curitem++)
+		if (!(select_game_driver_list[curitem]->flags & GAME_NO_STANDALONE))
+			matchcount++;
+
+	/* if nothing there, just display an error message and exit */
+	if (matchcount == 0)
 	{
-		state = ui_menu_alloc_state(menu, sizeof(*menustate) + sizeof(menustate->driverlist) * driver_list_get_count(drivers), NULL);
-		if (parameter != NULL)
-			strcpy(((select_game_state *)state)->search, (const char *)parameter);
+		ui_draw_text_box("No games found. Please check the rompath specified in the mame.ini file.\n\n"
+						 "If this is your first time using MAME, please see the config.txt file in "
+						 "the docs directory for information on configuring MAME.\n\n"
+						 "Press any key to exit",
+		                 JUSTIFY_CENTER, 0.5f, 0.5f, UI_REDCOLOR);
+		if (input_code_poll_switches(FALSE))
+			return ui_menu_stack_pop();
+		return 0;
 	}
-	menustate = (select_game_state *)state;
 
-	/* if the menu isn't built, populate now */
-	if (!ui_menu_populated(menu))
-		menu_select_game_populate(machine, menu, menustate);
+	/* reset the menu and string pool */
+	memset(item_list, 0, sizeof(item_list));
+	menu_string_pool_offset = 0;
 
-	/* ignore pause keys by swallowing them before we process the menu */
-	ui_input_pressed(machine, IPT_UI_PAUSE);
+	/* reset the text and recompute if necessary */
+	if (recompute)
+		driver_list_get_approx_matches(select_game_driver_list, select_game_buffer, matchcount, select_game_list);
+	recompute = 0;
 
-	/* process the menu */
-	event = ui_menu_process(machine, menu, 0);
-	if (event != NULL && event->itemref != NULL)
+	/* iterate over entries */
+	for (curitem = 0; curitem < matchcount; curitem++)
 	{
-		/* reset the error on any future event */
-		if (menustate->error)
-			menustate->error = FALSE;
-
-		/* handle selections */
-		else if (event->iptkey == IPT_UI_SELECT)
+		const game_driver *driver = select_game_list[curitem];
+		if (driver != NULL)
 		{
-			const game_driver *driver = (const game_driver *)event->itemref;
+			const game_driver *cloneof = driver_get_clone(driver);
+			item_list[menu_items].text = menu_string_pool_add("%s", driver->name);
+			item_list[menu_items].subtext = menu_string_pool_add("%s", driver->description);
+			item_list[menu_items++].flags = (cloneof == NULL || (cloneof->flags & GAME_IS_BIOS_ROOT)) ? 0 : MENU_FLAG_INVERT;
+		}
+	}
 
-			/* special case for configure inputs */
-			if ((FPTR)driver == 1)
-				ui_menu_stack_push(ui_menu_alloc(menu->machine, menu_input_groups, NULL));
+	/* add an item to return, but only if we're not going to pop to the quit handler */
+	if (!ui_menu_is_force_game_select())
+		item_list[menu_items++].text = "Return to Prior Menu";
 
-			/* anything else is a driver */
+	/* otherwise, add a general input configuration and exit menus */
+	else
+	{
+		item_list[menu_items++].text = "Configure General Inputs";
+		item_list[menu_items++].text = "Exit";
+	}
+
+	/* configure the extra menu */
+	extra.top = ui_get_line_height() + 3.0f * UI_BOX_TB_BORDER;
+	extra.bottom = 4.0f * ui_get_line_height() + 3.0f * UI_BOX_TB_BORDER;
+	extra.render = select_game_render;
+	extra.param = (selected < matchcount) ? (void *)select_game_list[selected] : NULL;
+
+	/* draw the menu */
+	visible_items = ui_menu_draw(item_list, menu_items, selected, &extra);
+
+	/* if we have an error, overlay with the error message and look for a keypress */
+	if (error)
+	{
+		ui_draw_text_box("The selected game is missing one or more required ROM or CHD images. "
+		                 "Please select a different game.\n\nPress any key to continue.",
+		                 JUSTIFY_CENTER, 0.5f, 0.5f, UI_REDCOLOR);
+		if (input_code_poll_switches(FALSE))
+			error = FALSE;
+	}
+
+	/* non-error case process normally */
+	else
+	{
+		/* handle typeahead */
+		recompute |= select_game_handle_key(KEYCODE_BACKSPACE, 8);
+		recompute |= select_game_handle_key(KEYCODE_SPACE, ' ');
+		for (curkey = KEYCODE_A; curkey <= KEYCODE_Z; curkey++)
+			recompute |= select_game_handle_key(curkey, curkey - KEYCODE_A + 'a');
+		for (curkey = KEYCODE_0; curkey <= KEYCODE_9; curkey++)
+			recompute |= select_game_handle_key(curkey, curkey - KEYCODE_0 + '0');
+		for (curkey = KEYCODE_0_PAD; curkey <= KEYCODE_9_PAD; curkey++)
+			recompute |= select_game_handle_key(curkey, curkey - KEYCODE_0_PAD + '0');
+
+		/* escape pressed with non-empty text clears the text */
+		if (input_ui_pressed(IPT_UI_CANCEL))
+		{
+			if (select_game_buffer[0] == 0)
+				return ui_menu_stack_pop();
 			else
+			{
+				select_game_buffer[0] = 0;
+				recompute = TRUE;
+			}
+		}
+
+		/* if we're recomputing, reselect the first item */
+		if (recompute)
+			selected = 0;
+
+		/* ignore pause keys by swallowing them */
+		input_ui_pressed(IPT_UI_PAUSE);
+
+		/* handle the generic keys */
+		if (!recompute && ui_menu_generic_keys(&selected, menu_items, visible_items))
+			return selected;
+
+		/* handle actions */
+		if (input_ui_pressed(IPT_UI_SELECT))
+		{
+			/* control config */
+			if (ui_menu_is_force_game_select() && selected == menu_items - 2)
+				return ui_menu_stack_push(menu_input_groups, 0);
+
+			/* valid selected game */
+			if (selected < ARRAY_LENGTH(select_game_list) && select_game_list[selected] != NULL)
 			{
 				audit_record *audit;
 				int audit_records;
 				int audit_result;
 
 				/* audit the game first to see if we're going to work */
-				audit_records = audit_images(mame_options(), driver, AUDIT_VALIDATE_FAST, &audit);
-				audit_result = audit_summary(driver, audit_records, audit, FALSE);
+				audit_records = audit_images(mame_options(), select_game_list[selected], AUDIT_VALIDATE_FAST, &audit);
+				audit_result = audit_summary(select_game_list[selected], audit_records, audit, FALSE);
 				if (audit_records > 0)
 					free(audit);
 
 				/* if everything looks good, schedule the new driver */
 				if (audit_result == CORRECT || audit_result == BEST_AVAILABLE)
 				{
-					mame_schedule_new_driver(machine, driver);
-					ui_menu_stack_reset(machine);
+					mame_schedule_new_driver(Machine, select_game_list[selected]);
+					ui_menu_stack_reset();
+					return 0;
 				}
 
 				/* otherwise, display an error */
 				else
 				{
-					ui_menu_reset(menu, UI_MENU_RESET_REMEMBER_REF);
-					menustate->error = TRUE;
+					error = TRUE;
+					input_code_poll_switches(TRUE);
 				}
 			}
 		}
-
-		/* escape pressed with non-empty text clears the text */
-		else if (event->iptkey == IPT_UI_CANCEL && menustate->search[0] != 0)
-		{
-			/* since we have already been popped, we must recreate ourself from scratch */
-			ui_menu_stack_push(ui_menu_alloc(menu->machine, menu_select_game, NULL));
-		}
-
-		/* typed characters append to the buffer */
-		else if (event->iptkey == IPT_SPECIAL)
-		{
-			int buflen = strlen(menustate->search);
-
-			/* if it's a backspace and we can handle it, do so */
-			if ((event->unichar == 8 || event->unichar == 0x7f) && buflen > 0)
-			{
-				*(char *)utf8_previous_char(&menustate->search[buflen]) = 0;
-				menustate->rerandomize = TRUE;
-				ui_menu_reset(menu, UI_MENU_RESET_SELECT_FIRST);
-			}
-
-			/* if it's any other key and we're not maxed out, update */
-			else if (event->unichar >= ' ' && event->unichar < 0x7f)
-			{
-				buflen += utf8_from_uchar(&menustate->search[buflen], ARRAY_LENGTH(menustate->search) - buflen, event->unichar);
-				menustate->search[buflen] = 0;
-				ui_menu_reset(menu, UI_MENU_RESET_SELECT_FIRST);
-			}
-		}
 	}
 
-	/* if we're in an error state, overlay an error message */
-	if (menustate->error)
-		ui_draw_text_box("The selected game is missing one or more required ROM or CHD images. "
-		                 "Please select a different game.\n\nPress any key to continue.",
-		                 JUSTIFY_CENTER, 0.5f, 0.5f, UI_RED_COLOR);
+	return selected | (recompute << 16) | (error << 17);
 }
 
 
 /*-------------------------------------------------
-    menu_select_game_populate - populate the game
-    select menu
+    menu_file_manager - MESS-specific menu
 -------------------------------------------------*/
 
-static void menu_select_game_populate(running_machine *machine, ui_menu *menu, select_game_state *menustate)
+#ifdef MESS
+static UINT32 menu_file_manager(UINT32 state)
 {
-	int matchcount;
-	int curitem;
-
-	/* update our driver list if necessary */
-	if (menustate->driverlist[0] == NULL)
-		menu_select_game_build_driver_list(menu, menustate);
-	for (curitem = matchcount = 0; menustate->driverlist[curitem] != NULL && matchcount < VISIBLE_GAMES_IN_LIST; curitem++)
-		if (!(menustate->driverlist[curitem]->flags & GAME_NO_STANDALONE))
-			matchcount++;
-
-	/* if nothing there, add a single multiline item and return */
-	if (matchcount == 0)
-	{
-		ui_menu_item_append(menu, "No "GAMESNOUN" found. Please check the rompath specified in the "CONFIGNAME".ini file.\n\n"
-								  "If this is your first time using "APPNAME", please see the config.txt file in "
-								  "the docs directory for information on configuring "APPNAME".", NULL, MENU_FLAG_MULTILINE | MENU_FLAG_REDTEXT, NULL);
-		return;
-	}
-
-	/* otherwise, rebuild the match list */
-	if (menustate->search[0] != 0 || menustate->matchlist[0] == NULL || menustate->rerandomize)
-		driver_list_get_approx_matches(menustate->driverlist, menustate->search, matchcount, menustate->matchlist);
-	menustate->rerandomize = FALSE;
-
-	/* iterate over entries */
-	for (curitem = 0; curitem < matchcount; curitem++)
-	{
-		const game_driver *driver = menustate->matchlist[curitem];
-		if (driver != NULL)
-		{
-			const game_driver *cloneof = driver_get_clone(driver);
-			ui_menu_item_append(menu, driver->name, driver->description, (cloneof == NULL || (cloneof->flags & GAME_IS_BIOS_ROOT)) ? 0 : MENU_FLAG_INVERT, (void *)driver);
-		}
-	}
-
-	/* if we're forced into this, allow general input configuration as well */
-	if (ui_menu_is_force_game_select())
-	{
-		ui_menu_item_append(menu, MENU_SEPARATOR_ITEM, NULL, 0, NULL);
-		ui_menu_item_append(menu, "Configure General Inputs", NULL, 0, (void *)1);
-	}
-
-	/* configure the custom rendering */
-	ui_menu_set_custom_render(menu, menu_select_game_custom_render, ui_get_line_height() + 3.0f * UI_BOX_TB_BORDER, 4.0f * ui_get_line_height() + 3.0f * UI_BOX_TB_BORDER);
+	int result = filemanager(state);
+	if (result == 0)
+	return ui_menu_stack_pop();
+	return result;
 }
+#endif
 
 
 /*-------------------------------------------------
-    menu_select_game_driver_compare - compare the
-    names of two drivers
+    menu_tape_control - MESS-specific menu
 -------------------------------------------------*/
 
-static int CLIB_DECL menu_select_game_driver_compare(const void *elem1, const void *elem2)
+#ifdef MESS
+#if HAS_WAVE
+static UINT32 menu_tape_control(UINT32 state)
 {
-	const game_driver **driver1_ptr = (const game_driver **)elem1;
-	const game_driver **driver2_ptr = (const game_driver **)elem2;
-	const char *driver1 = (*driver1_ptr)->name;
-	const char *driver2 = (*driver2_ptr)->name;
-
-	while (*driver1 == *driver2 && *driver1 != 0)
-		driver1++, driver2++;
-	return *driver1 - *driver2;
+	int result = tapecontrol(state);
+	if (result == 0)
+	return ui_menu_stack_pop();
+	return result;
 }
-
-
-/*-------------------------------------------------
-    menu_select_game_build_driver_list - build a
-    list of available drivers
--------------------------------------------------*/
-
-static void menu_select_game_build_driver_list(ui_menu *menu, select_game_state *menustate)
-{
-	int driver_count = driver_list_get_count(drivers);
-	int drivnum, listnum;
-	mame_path *path;
-	UINT8 *found;
-
-	/* create a sorted copy of the main driver list */
-	memcpy((void *)menustate->driverlist, drivers, driver_count * sizeof(menustate->driverlist[0]));
-	qsort((void *)menustate->driverlist, driver_count, sizeof(menustate->driverlist[0]), menu_select_game_driver_compare);
-
-	/* allocate a temporary array to track which ones we found */
-	found = (UINT8 *)ui_menu_pool_alloc(menu, (driver_count + 7) / 8);
-	memset(found, 0, (driver_count + 7) / 8);
-
-	/* open a path to the ROMs and find them in the array */
-	path = mame_openpath(mame_options(), OPTION_ROMPATH);
-	if (path != NULL)
-	{
-		const osd_directory_entry *dir;
-
-		/* iterate while we get new objects */
-		while ((dir = mame_readpath(path)) != NULL)
-		{
-			game_driver tempdriver;
-			game_driver *tempdriver_ptr;
-			const game_driver **found_driver;
-			char drivername[50];
-			char *dst = drivername;
-			const char *src;
-
-			/* build a name for it */
-			for (src = dir->name; *src != 0 && *src != '.' && dst < &drivername[ARRAY_LENGTH(drivername) - 1]; src++)
-				*dst++ = tolower((UINT8)*src);
-			*dst = 0;
-
-			/* find it in the array */
-			tempdriver.name = drivername;
-			tempdriver_ptr = &tempdriver;
-			found_driver = (const game_driver **)bsearch(&tempdriver_ptr, menustate->driverlist, driver_count, sizeof(*menustate->driverlist), menu_select_game_driver_compare);
-
-			/* if found, mark the corresponding entry in the array */
-			if (found_driver != NULL)
-			{
-				int index = found_driver - menustate->driverlist;
-				found[index / 8] |= 1 << (index % 8);
-			}
-		}
-		mame_closepath(path);
-	}
-
-	/* now build the final list */
-	for (drivnum = listnum = 0; drivnum < driver_count; drivnum++)
-		if (found[drivnum / 8] & (1 << (drivnum % 8)))
-			menustate->driverlist[listnum++] = menustate->driverlist[drivnum];
-
-	/* NULL-terminate */
-	menustate->driverlist[listnum] = NULL;
-}
-
-
-/*-------------------------------------------------
-    menu_select_game_custom_render - perform our
-    special rendering
--------------------------------------------------*/
-
-static void menu_select_game_custom_render(running_machine *machine, ui_menu *menu, void *state, void *selectedref, float top, float bottom, float origx1, float origy1, float origx2, float origy2)
-{
-	select_game_state *menustate = (select_game_state *)state;
-	const game_driver *driver;
-	float width, maxwidth;
-	float x1, y1, x2, y2;
-	char tempbuf[4][256];
-	rgb_t color;
-	int line;
-
-	/* display the current typeahead */
-	if (menustate->search[0] != 0)
-		sprintf(&tempbuf[0][0], "Type name or select: %s_", menustate->search);
-	else
-		sprintf(&tempbuf[0][0], "Type name or select: _");
-
-	/* get the size of the text */
-	ui_draw_text_full(&tempbuf[0][0], 0.0f, 0.0f, 1.0f, JUSTIFY_CENTER, WRAP_TRUNCATE,
-					  DRAW_NONE, ARGB_WHITE, ARGB_BLACK, &width, NULL);
-	width += 2 * UI_BOX_LR_BORDER;
-	maxwidth = MAX(width, origx2 - origx1);
-
-	/* compute our bounds */
-	x1 = 0.5f - 0.5f * maxwidth;
-	x2 = x1 + maxwidth;
-	y1 = origy1 - top;
-	y2 = origy1 - UI_BOX_TB_BORDER;
-
-	/* draw a box */
-	ui_draw_outlined_box(x1, y1, x2, y2, UI_BACKGROUND_COLOR);
-
-	/* take off the borders */
-	x1 += UI_BOX_LR_BORDER;
-	x2 -= UI_BOX_LR_BORDER;
-	y1 += UI_BOX_TB_BORDER;
-	y2 -= UI_BOX_TB_BORDER;
-
-	/* draw the text within it */
-	ui_draw_text_full(&tempbuf[0][0], x1, y1, x2 - x1, JUSTIFY_CENTER, WRAP_TRUNCATE,
-					  DRAW_NORMAL, UI_TEXT_COLOR, UI_TEXT_BG_COLOR, NULL, NULL);
-
-	/* determine the text to render below */
-	driver = ((FPTR)selectedref > 1) ? (const game_driver *)selectedref : NULL;
-	if ((FPTR)driver > 1)
-	{
-		const char *gfxstat, *soundstat;
-
-		/* first line is game name */
-		sprintf(&tempbuf[0][0], "%-.100s", driver->description);
-
-		/* next line is year, manufacturer */
-		sprintf(&tempbuf[1][0], "%s, %-.100s", driver->year, driver->manufacturer);
-
-		/* next line is overall driver status */
-		if (driver->flags & GAME_NOT_WORKING)
-			strcpy(&tempbuf[2][0], "Overall: NOT WORKING");
-		else if (driver->flags & GAME_UNEMULATED_PROTECTION)
-			strcpy(&tempbuf[2][0], "Overall: Unemulated Protection");
-		else
-			strcpy(&tempbuf[2][0], "Overall: Working");
-
-		/* next line is graphics, sound status */
-		if (driver->flags & (GAME_IMPERFECT_GRAPHICS | GAME_WRONG_COLORS | GAME_IMPERFECT_COLORS))
-			gfxstat = "Imperfect";
-		else
-			gfxstat = "OK";
-
-		if (driver->flags & GAME_NO_SOUND)
-			soundstat = "Unimplemented";
-		else if (driver->flags & GAME_IMPERFECT_SOUND)
-			soundstat = "Imperfect";
-		else
-			soundstat = "OK";
-
-		sprintf(&tempbuf[3][0], "Gfx: %s, Sound: %s", gfxstat, soundstat);
-	}
-	else
-	{
-		const char *s = COPYRIGHT;
-		int line = 0;
-		int col = 0;
-
-		/* first line is version string */
-		sprintf(&tempbuf[line++][0], "%s %s", APPLONGNAME, build_version);
-
-		/* output message */
-		while (line < ARRAY_LENGTH(tempbuf))
-		{
-			if (*s == 0 || *s == '\n')
-			{
-				tempbuf[line++][col] = 0;
-				col = 0;
-			}
-			else
-				tempbuf[line][col++] = *s;
-
-			if (*s != 0)
-				s++;
-		}
-	}
-
-	/* get the size of the text */
-	maxwidth = origx2 - origx1;
-	for (line = 0; line < 4; line++)
-	{
-		ui_draw_text_full(&tempbuf[line][0], 0.0f, 0.0f, 1.0f, JUSTIFY_CENTER, WRAP_TRUNCATE,
-						  DRAW_NONE, ARGB_WHITE, ARGB_BLACK, &width, NULL);
-		width += 2 * UI_BOX_LR_BORDER;
-		maxwidth = MAX(maxwidth, width);
-	}
-
-	/* compute our bounds */
-	x1 = 0.5f - 0.5f * maxwidth;
-	x2 = x1 + maxwidth;
-	y1 = origy2 + UI_BOX_TB_BORDER;
-	y2 = origy2 + bottom;
-
-	/* draw a box */
-	color = UI_BACKGROUND_COLOR;
-	if (driver != NULL)
-		color = UI_GREEN_COLOR;
-	if (driver != NULL && (driver->flags & (GAME_IMPERFECT_GRAPHICS | GAME_WRONG_COLORS | GAME_IMPERFECT_COLORS | GAME_NO_SOUND | GAME_IMPERFECT_SOUND)) != 0)
-		color = UI_YELLOW_COLOR;
-	if (driver != NULL && (driver->flags & (GAME_NOT_WORKING | GAME_UNEMULATED_PROTECTION)) != 0)
-		color = UI_RED_COLOR;
-	ui_draw_outlined_box(x1, y1, x2, y2, color);
-
-	/* take off the borders */
-	x1 += UI_BOX_LR_BORDER;
-	x2 -= UI_BOX_LR_BORDER;
-	y1 += UI_BOX_TB_BORDER;
-	y2 -= UI_BOX_TB_BORDER;
-
-	/* draw all lines */
-	for (line = 0; line < 4; line++)
-	{
-		ui_draw_text_full(&tempbuf[line][0], x1, y1, x2 - x1, JUSTIFY_CENTER, WRAP_TRUNCATE,
-						  DRAW_NORMAL, UI_TEXT_COLOR, UI_TEXT_BG_COLOR, NULL, NULL);
-		y1 += ui_get_line_height();
-	}
-}
+#endif /* HAS_WAVE */
+#endif /* MESS */
 
 
 
@@ -3813,4 +1802,814 @@ static void menu_render_triangle(bitmap_t *dest, const bitmap_t *source, const r
 			linewidth -= dalpha;
 		}
 	}
+}
+
+
+/*-------------------------------------------------
+    input_menu_get_items - build a list of items
+    for a given group of inputs
+-------------------------------------------------*/
+
+static int input_menu_get_items(input_item_data *itemlist, int group)
+{
+	input_item_data *item = itemlist;
+	const input_port_default_entry *indef;
+	input_port_default_entry *in;
+	astring *seqstring;
+
+	/* an out of range group is special; it just means the game-specific inputs */
+	if (group > IPG_TOTAL_GROUPS)
+		return input_menu_get_game_items(itemlist);
+
+	/* iterate over the input ports and add menu items */
+	seqstring = astring_alloc();
+	for (in = get_input_port_list(), indef = get_input_port_list_defaults(); in->type != IPT_END; in++, indef++)
+
+		/* add if we match the group and we have a valid name */
+		if (in->group == group && in->name && in->name[0] != 0)
+		{
+			/* build an entry for the standard sequence */
+			item->seq = &in->defaultseq;
+			item->defseq = &indef->defaultseq;
+			item->sortorder = item - itemlist;
+			item->type = port_type_is_analog(in->type) ? INPUT_TYPE_ANALOG : INPUT_TYPE_DIGITAL;
+			item->name = menu_string_pool_add(input_format[item->type], in->name);
+			item->seqname = menu_string_pool_add("%s", astring_c(input_seq_name(seqstring, item->seq)));
+			item->invert = input_seq_cmp(item->seq, item->defseq);
+			item++;
+
+			/* if we're analog, add more entries */
+			if (item[-1].type == INPUT_TYPE_ANALOG)
+			{
+				/* build an entry for the decrement sequence */
+				item->seq = &in->defaultdecseq;
+				item->defseq = &indef->defaultdecseq;
+				item->sortorder = item - itemlist;
+				item->type = INPUT_TYPE_ANALOG_DEC;
+				item->name = menu_string_pool_add(input_format[item->type], in->name);
+				item->seqname = menu_string_pool_add("%s", astring_c(input_seq_name(seqstring, item->seq)));
+				item->invert = input_seq_cmp(item->seq, item->defseq);
+				item++;
+
+				/* build an entry for the increment sequence */
+				item->seq = &in->defaultincseq;
+				item->defseq = &indef->defaultincseq;
+				item->sortorder = item - itemlist;
+				item->type = INPUT_TYPE_ANALOG_INC;
+				item->name = menu_string_pool_add(input_format[item->type], in->name);
+				item->seqname = menu_string_pool_add("%s", astring_c(input_seq_name(seqstring, item->seq)));
+				item->invert = input_seq_cmp(item->seq, item->defseq);
+				item++;
+			}
+		}
+
+	/* return the number of items */
+	astring_free(seqstring);
+	return item - itemlist;
+}
+
+
+/*-------------------------------------------------
+    input_menu_get_game_items - build a list of
+    items for the game-specific inputs
+-------------------------------------------------*/
+
+static int input_menu_get_game_items(input_item_data *itemlist)
+{
+	static const input_seq default_seq = SEQ_DEF_1(SEQCODE_DEFAULT);
+	astring *seqstring = astring_alloc();
+	input_item_data *item = itemlist;
+	input_port_entry *in;
+
+	/* iterate over the input ports and add menu items */
+	for (in = Machine->input_ports; in->type != IPT_END; in++)
+	{
+		const char *name = input_port_name(in);
+
+		/* add if we match the group and we have a valid name */
+		if ((name != NULL) && (input_port_condition(in)) &&
+#ifdef MESS
+			(in->category == 0 || input_category_active(Machine, in->category)) &&
+#endif /* MESS */
+			((in->type == IPT_OTHER && in->name != IP_NAME_DEFAULT) || port_type_to_group(in->type, in->player) != IPG_INVALID))
+		{
+			UINT16 sortorder;
+			const input_seq *curseq, *defseq;
+
+			/* determine the sorting order */
+			if (in->type >= IPT_START1 && in->type <= __ipt_analog_end)
+				sortorder = (in->type << 2) | (in->player << 12);
+			else
+				sortorder = in->type | 0xf000;
+
+			/* fetch data for the standard sequence */
+			curseq = input_port_seq(in, SEQ_TYPE_STANDARD);
+			defseq = input_port_default_seq(in->type, in->player, SEQ_TYPE_STANDARD);
+
+			/* build an entry for the standard sequence */
+			item->seq = &in->seq;
+			item->defseq = &default_seq;
+			item->sortorder = sortorder;
+			item->type = port_type_is_analog(in->type) ? INPUT_TYPE_ANALOG : INPUT_TYPE_DIGITAL;
+			item->name = menu_string_pool_add(input_format[item->type], name);
+			item->seqname = menu_string_pool_add("%s", astring_c(input_seq_name(seqstring, curseq)));
+			item->invert = input_seq_cmp(curseq, defseq);
+			item++;
+
+			/* if we're analog, add more entries */
+			if (item[-1].type == INPUT_TYPE_ANALOG)
+			{
+				/* fetch data for the decrement sequence */
+				curseq = input_port_seq(in, SEQ_TYPE_DECREMENT);
+				defseq = input_port_default_seq(in->type, in->player, SEQ_TYPE_DECREMENT);
+
+				/* build an entry for the decrement sequence */
+				item->seq = &in->analog.decseq;
+				item->defseq = &default_seq;
+				item->sortorder = sortorder;
+				item->type = INPUT_TYPE_ANALOG_DEC;
+				item->name = menu_string_pool_add(input_format[item->type], name);
+				item->seqname = menu_string_pool_add("%s", astring_c(input_seq_name(seqstring, curseq)));
+				item->invert = input_seq_cmp(curseq, defseq);
+				item++;
+
+				/* fetch data for the increment sequence */
+				curseq = input_port_seq(in, SEQ_TYPE_INCREMENT);
+				defseq = input_port_default_seq(in->type, in->player, SEQ_TYPE_INCREMENT);
+
+				/* build an entry for the increment sequence */
+				item->seq = &in->analog.incseq;
+				item->defseq = &default_seq;
+				item->sortorder = sortorder;
+				item->type = INPUT_TYPE_ANALOG_INC;
+				item->name = menu_string_pool_add(input_format[item->type], name);
+				item->seqname = menu_string_pool_add("%s", astring_c(input_seq_name(seqstring, curseq)));
+				item->invert = input_seq_cmp(curseq, defseq);
+				item++;
+			}
+		}
+	}
+
+	/* return the number of items */
+	astring_free(seqstring);
+	return item - itemlist;
+}
+
+
+/*-------------------------------------------------
+    input_menu_toggle_none_default - toggle
+    between "NONE" and the default item
+-------------------------------------------------*/
+
+static void input_menu_toggle_none_default(input_seq *selected_seq, input_seq *original_seq, const input_seq *selected_defseq)
+{
+	/* if we used to be "none", toggle to the default value */
+	if (input_seq_get_1(original_seq) == SEQCODE_END)
+		*selected_seq = *selected_defseq;
+
+	/* otherwise, toggle to "none" */
+	else
+		input_seq_set_1(selected_seq, SEQCODE_END);
+}
+
+
+/*-------------------------------------------------
+    input_menu_compare_items - compare two
+    items for quicksort
+-------------------------------------------------*/
+
+static int input_menu_compare_items(const void *i1, const void *i2)
+{
+	const ui_menu_item *item1 = i1;
+	const ui_menu_item *item2 = i2;
+	const input_item_data *data1 = item1->ref;
+	const input_item_data *data2 = item2->ref;
+	if (data1->sortorder < data2->sortorder)
+		return -1;
+	if (data1->sortorder > data2->sortorder)
+		return 1;
+	if (data1->type < data2->type)
+		return -1;
+	if (data1->type > data2->type)
+		return 1;
+	return 0;
+}
+
+
+/*-------------------------------------------------
+    switches_menu_add_item - add an item to the
+    switches menu list
+-------------------------------------------------*/
+
+static void switches_menu_add_item(ui_menu_item *item, const input_port_entry *in, int switch_entry, void *ref)
+{
+	const input_port_entry *tin;
+
+	/* set the text to the name and the subitem text to invalid */
+	item->text = input_port_name(in);
+	item->subtext = NULL;
+
+	/* scan for the current selection in the list */
+	for (tin = in + 1; tin->type == switch_entry; tin++)
+		if (input_port_condition(tin))
+		{
+			/* if this is a match, set the subtext */
+			if (in->default_value == tin->default_value)
+				item->subtext = input_port_name(tin);
+
+			/* else if we haven't seen a match yet, show a left arrow */
+			else if (!item->subtext)
+				item->flags |= MENU_FLAG_LEFT_ARROW;
+
+			/* else if we have seen a match, show a right arrow */
+			else
+				item->flags |= MENU_FLAG_RIGHT_ARROW;
+		}
+
+	/* if no matches, we're invalid */
+	if (!item->subtext)
+		item->subtext = "INVALID";
+
+	/* stash our reference */
+	item->ref = ref;
+}
+
+
+/*-------------------------------------------------
+    switches_menu_select_previous - select the
+    previous item in the switches list
+-------------------------------------------------*/
+
+static void switches_menu_select_previous(input_port_entry *in, int switch_entry)
+{
+	int last_value = in->default_value;
+	const input_port_entry *tin;
+
+	/* scan for the current selection in the list */
+	for (tin = in + 1; tin->type == switch_entry; tin++)
+		if (input_port_condition(tin))
+		{
+			/* if this is a match, we're done */
+			if (in->default_value == tin->default_value)
+			{
+				in->default_value = last_value;
+				return;
+			}
+
+			/* otherwise, keep track of last one found */
+			else
+				last_value = tin->default_value;
+		}
+}
+
+
+/*-------------------------------------------------
+    switches_menu_select_next - select the
+    next item in the switches list
+-------------------------------------------------*/
+
+static void switches_menu_select_next(input_port_entry *in, int switch_entry)
+{
+	const input_port_entry *tin;
+	int foundit = FALSE;
+
+	/* scan for the current selection in the list */
+	for (tin = in + 1; tin->type == switch_entry; tin++)
+		if (input_port_condition(tin))
+		{
+			/* if we found the current selection, we pick the next one */
+			if (foundit)
+			{
+				in->default_value = tin->default_value;
+				return;
+			}
+
+			/* if this is a match, note it */
+			if (in->default_value == tin->default_value)
+				foundit = TRUE;
+		}
+}
+
+
+/*-------------------------------------------------
+    switches_menu_compare_items - compare two
+    switches items for quicksort purposes
+-------------------------------------------------*/
+
+/*
+static int switches_menu_compare_items(const void *i1, const void *i2)
+{
+    const ui_menu_item *item1 = i1;
+    const ui_menu_item *item2 = i2;
+    const input_port_entry *data1 = item1->ref;
+    const input_port_entry *data2 = item2->ref;
+    return strcmp(input_port_name(data1), input_port_name(data2));
+}
+*/
+
+
+/*-------------------------------------------------
+    analog_menu_add_item - add an item to the
+    analog controls menu
+-------------------------------------------------*/
+
+static void analog_menu_add_item(ui_menu_item *item, const input_port_entry *in, const char *append_string, int which_item)
+{
+	int value, minval, maxval;
+
+	/* set the item text using the formatting string provided */
+	item->text = menu_string_pool_add("%s %s", input_port_name(in), append_string);
+
+	/* set the subitem text */
+	switch (which_item)
+	{
+		default:
+		case ANALOG_ITEM_KEYSPEED:
+			value = in->analog.delta;
+			minval = 0;
+			maxval = 255;
+			item->subtext = menu_string_pool_add("%d", value);
+			break;
+
+		case ANALOG_ITEM_CENTERSPEED:
+			value = in->analog.centerdelta;
+			minval = 0;
+			maxval = 255;
+			item->subtext = menu_string_pool_add("%d", value);
+			break;
+
+		case ANALOG_ITEM_REVERSE:
+			value = in->analog.reverse;
+			minval = 0;
+			maxval = 1;
+			item->subtext = value ? "On" : "Off";
+			break;
+
+		case ANALOG_ITEM_SENSITIVITY:
+			value = in->analog.sensitivity;
+			minval = 1;
+			maxval = 255;
+			item->subtext = menu_string_pool_add("%d%%", value);
+			break;
+	}
+
+	/* put on arrows */
+	if (value > minval)
+		item->flags |= MENU_FLAG_LEFT_ARROW;
+	if (value < maxval)
+		item->flags |= MENU_FLAG_RIGHT_ARROW;
+}
+
+
+/*-------------------------------------------------
+    dip_switch_build_model - build up the model
+    for DIP switches
+-------------------------------------------------*/
+
+static void dip_switch_build_model(input_port_entry *entry, int item_is_selected)
+{
+	int dip_declaration_index = 0;
+	int value_mask_temp = entry->mask;
+	int value_mask_bit = 0;
+	int toggle_switch_mask;
+	int model_index = 0;
+	int toggle_num;
+
+	if (entry->diploc[dip_declaration_index].swname == NULL)
+		return;
+
+	/* get the entry in the model to work with */
+	do
+	{
+		/* use this entry if it's not used */
+		if (dip_switch_model[model_index].dip_name == NULL)
+		{
+			dip_switch_model[model_index].dip_name = entry->diploc[dip_declaration_index].swname;
+			break;
+		}
+
+		/* reuse this entry if the switch name matches */
+		if (!strcmp(entry->diploc[dip_declaration_index].swname, dip_switch_model[model_index].dip_name))
+			break;
+
+		// todo: add a check here to see if we go over the max dips and throw an error.
+	} while (++model_index < MAX_PHYSICAL_DIPS);
+
+	/* Create a mask depicting the number of toggles on the physical switch */
+	while (entry->diploc[dip_declaration_index].swname)
+	{
+		/* get the Nth DIP toggle number */
+		toggle_num = entry->diploc[dip_declaration_index].swnum;
+
+		/* get the Nth mask bit -
+         * should probably put a check here to avoid bad driver definitions
+         * which could put us into an infinite loop. */
+		while (!(value_mask_temp & 1))
+		{
+			value_mask_temp >>= 1;
+			++value_mask_bit;
+		}
+		/* clear out the lsb to keep it moving next iteration. */
+		value_mask_temp &= ~1;
+
+		toggle_switch_mask = 1 << (toggle_num - 1);
+
+		/* indicate the toggle exists in the switch */
+		dip_switch_model[model_index].total_dip_mask |= toggle_switch_mask;
+
+		/* if it's inverted, mark it as such */
+		if (entry->diploc[dip_declaration_index].invert)
+			dip_switch_model[model_index].dip_invert_mask |= toggle_switch_mask;
+
+		/* if isolated bit is on, set the toggle on */
+		if ((1 << value_mask_bit) & entry->default_value)
+			dip_switch_model[model_index].total_dip_settings |= toggle_switch_mask;
+
+		/* indicate if the toggle is selected */
+		if (item_is_selected)
+			dip_switch_model[model_index].selected_dip_feature_mask |= toggle_switch_mask;
+
+		++dip_declaration_index;
+	}
+}
+
+
+/*-------------------------------------------------
+    dip_switch_draw_one - draw a single DIP
+    switch
+-------------------------------------------------*/
+
+static void dip_switch_draw_one(float dip_menu_x1, float dip_menu_y1, float dip_menu_x2, float dip_menu_y2, int model_index)
+{
+	int toggle_index;
+	int num_toggles = 0;
+	float segment_start_x;
+	float dip_field_y;
+	float y1_on, y2_on, y1_off, y2_off;
+	float switch_toggle_gap;
+	float name_width;
+
+	/* determine the number of toggles in the DIP */
+	for (toggle_index = 0; toggle_index < 16; toggle_index++)
+		if (dip_switch_model[model_index].total_dip_mask & (1 << toggle_index))
+			num_toggles = toggle_index + 1;
+
+	/* calculate the starting x coordinate so that the entire switch is centered */
+	dip_field_y = dip_menu_y1 + DIP_SWITCH_SPACING + (model_index * (DIP_SWITCH_SPACING + DIP_SWITCH_HEIGHT));
+
+	switch_toggle_gap = ((DIP_SWITCH_HEIGHT/2) - SINGLE_TOGGLE_SWITCH_HEIGHT)/2;
+
+ 	segment_start_x = dip_menu_x1 + (dip_menu_x2 - dip_menu_x1 - num_toggles * SINGLE_TOGGLE_SWITCH_FIELD_WIDTH) / 2;
+
+	y1_off = dip_field_y + UI_LINE_WIDTH + switch_toggle_gap;
+	y2_off = y1_off + SINGLE_TOGGLE_SWITCH_HEIGHT;
+
+	y1_on = dip_field_y + DIP_SWITCH_HEIGHT/2 + switch_toggle_gap;
+	y2_on = y1_on + SINGLE_TOGGLE_SWITCH_HEIGHT;
+
+	for (toggle_index = 0; toggle_index < num_toggles; toggle_index++)
+	{
+		int bit_mask, dip_on;
+		float dip_field_x1, x1, x2;
+
+		bit_mask = 1 << toggle_index;
+
+		/* draw the field for a single toggle on a DIP switch */
+		dip_field_x1 = segment_start_x + (SINGLE_TOGGLE_SWITCH_FIELD_WIDTH * toggle_index);
+
+		ui_draw_outlined_box(dip_field_x1,
+							 dip_field_y,
+							 dip_field_x1 + SINGLE_TOGGLE_SWITCH_FIELD_WIDTH,
+							 dip_field_y + DIP_SWITCH_HEIGHT,
+							 UI_FILLCOLOR);
+
+		x1 = dip_field_x1 + (SINGLE_TOGGLE_SWITCH_FIELD_WIDTH - SINGLE_TOGGLE_SWITCH_WIDTH) / 2;
+		x2 = x1 + SINGLE_TOGGLE_SWITCH_WIDTH;
+
+		/* see if the switch is actually used */
+		if (dip_switch_model[model_index].total_dip_mask & bit_mask)
+		{
+			/* yes, draw the switch position for a single toggle switch in a switch field */
+			int feature_field_selected = ((bit_mask & dip_switch_model[model_index].selected_dip_feature_mask) != 0);
+			dip_on = ((bit_mask & (dip_switch_model[model_index].total_dip_settings ^ dip_switch_model[model_index].dip_invert_mask)) != 0);
+
+			render_ui_add_rect(x1, dip_on ? y1_on : y1_off,
+							   x2, dip_on ? y2_on : y2_off,
+							   feature_field_selected ? MENU_SELECTCOLOR : ARGB_WHITE,
+							   PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+		}
+		else
+		{
+			/* no, draw it grayed out */
+			render_ui_add_rect(x1, y1_off,
+							   x2, y2_on,
+							   MENU_UNAVAILABLECOLOR,
+							   PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA));
+		}
+	}
+
+	/* add the dip switch name */
+	name_width = ui_get_string_width(dip_switch_model[model_index].dip_name) + ui_get_string_width(" ") / 2;
+
+	ui_draw_text_full(	dip_switch_model[model_index].dip_name,
+						segment_start_x - name_width,
+						dip_field_y + (DIP_SWITCH_HEIGHT - UI_TARGET_FONT_HEIGHT)/2,
+						name_width,
+						JUSTIFY_LEFT,
+						WRAP_NEVER,
+						DRAW_NORMAL,
+						ARGB_WHITE,
+						PRIMFLAG_BLENDMODE(BLENDMODE_ALPHA),
+						NULL ,
+						NULL);
+}
+
+
+/*-------------------------------------------------
+    dip_switch_render - perform our special
+    rendering
+-------------------------------------------------*/
+
+static void dip_switch_render(const menu_extra *extra, float x1, float y1, float x2, float y2)
+{
+	int num_dips;
+	int dip_model_index;
+	float dip_menu_y1, dip_menu_y2;
+
+	/* how many dips does this game have? */
+	num_dips = get_num_dips();
+
+	dip_menu_y1 = y2 + UI_BOX_TB_BORDER;
+	dip_menu_y2 = dip_menu_y1 + extra->bottom;
+
+	/* draw extra menu area */
+	ui_draw_outlined_box(x1, dip_menu_y1, x2, dip_menu_y2, UI_FILLCOLOR);
+
+	/* draw all the dip switches */
+	for (dip_model_index = 0; dip_model_index < num_dips; dip_model_index++)
+		dip_switch_draw_one(x1, dip_menu_y1, x2, dip_menu_y2, dip_model_index);
+}
+
+
+/*-------------------------------------------------
+    select_game_driver_compare - compare the
+    names of two drivers
+-------------------------------------------------*/
+
+static int CLIB_DECL select_game_driver_compare(const void *elem1, const void *elem2)
+{
+	const game_driver **driver1_ptr = (const game_driver **)elem1;
+	const game_driver **driver2_ptr = (const game_driver **)elem2;
+	const char *driver1 = (*driver1_ptr)->name;
+	const char *driver2 = (*driver2_ptr)->name;
+
+	while (*driver1 == *driver2 && *driver1 != 0)
+		driver1++, driver2++;
+	return *driver1 - *driver2;
+}
+
+
+/*-------------------------------------------------
+    select_game_build_driver_list - build a list
+    of available drivers
+-------------------------------------------------*/
+
+static void select_game_build_driver_list(void)
+{
+	int driver_count = driver_list_get_count(drivers);
+	int drivnum, listnum;
+	mame_path *path;
+	UINT8 *found;
+
+	/* first allocate a copy of the full driver list */
+	if (select_game_driver_list == NULL)
+		select_game_driver_list = malloc_or_die(driver_count * sizeof(*select_game_driver_list));
+	memcpy((void *)select_game_driver_list, drivers, driver_count * sizeof(*select_game_driver_list));
+
+	/* sort it */
+	qsort((void *)select_game_driver_list, driver_count, sizeof(*select_game_driver_list), select_game_driver_compare);
+
+	/* allocate a temporary array to track which ones we found */
+	found = malloc_or_die((driver_count + 1) * sizeof(*found));
+	memset(found, 0, (driver_count + 1) * sizeof(*found));
+
+	/* open a path to the ROMs and find them in the array */
+	path = mame_openpath(mame_options(), OPTION_ROMPATH);
+	if (path != NULL)
+	{
+		const osd_directory_entry *dir;
+
+		/* iterate while we get new objects */
+		while ((dir = mame_readpath(path)) != NULL)
+		{
+			game_driver tempdriver;
+			game_driver *tempdriver_ptr;
+			const game_driver **found_driver;
+			char drivername[50];
+			char *dst = drivername;
+			const char *src;
+
+			/* build a name for it */
+			for (src = dir->name; *src != 0 && *src != '.' && dst < &drivername[ARRAY_LENGTH(drivername) - 1]; src++)
+				*dst++ = tolower(*src);
+			*dst = 0;
+
+			/* find it in the array */
+			tempdriver.name = drivername;
+			tempdriver_ptr = &tempdriver;
+			found_driver = bsearch(&tempdriver_ptr, select_game_driver_list, driver_count, sizeof(*select_game_driver_list), select_game_driver_compare);
+
+			/* if found, mark the corresponding entry in the array */
+			if (found_driver != NULL)
+				found[found_driver - select_game_driver_list] = TRUE;
+		}
+		mame_closepath(path);
+	}
+
+	/* now build the final list */
+	for (drivnum = listnum = 0; drivnum < driver_count; drivnum++)
+		if (found[drivnum])
+			select_game_driver_list[listnum++] = select_game_driver_list[drivnum];
+
+	/* NULL-terminate */
+	select_game_driver_list[listnum] = NULL;
+	free(found);
+}
+
+
+/*-------------------------------------------------
+    select_game_render - perform our special
+    rendering
+-------------------------------------------------*/
+
+static void select_game_render(const menu_extra *extra, float origx1, float origy1, float origx2, float origy2)
+{
+	const game_driver *driver;
+	float width, maxwidth;
+	float x1, y1, x2, y2;
+	char tempbuf[4][256];
+	rgb_t color;
+	int line;
+
+	/* display the current typeahead */
+	if (select_game_buffer[0] != 0)
+		sprintf(&tempbuf[0][0], "Type name or select: %s_", select_game_buffer);
+	else
+		sprintf(&tempbuf[0][0], "Type name or select: (random)");
+
+	/* get the size of the text */
+	ui_draw_text_full(&tempbuf[0][0], 0.0f, 0.0f, 1.0f, JUSTIFY_CENTER, WRAP_TRUNCATE,
+					  DRAW_NONE, ARGB_WHITE, ARGB_BLACK, &width, NULL);
+	width += 2 * UI_BOX_LR_BORDER;
+	maxwidth = MAX(width, origx2 - origx1);
+
+	/* compute our bounds */
+	x1 = 0.5f - 0.5f * maxwidth;
+	x2 = x1 + maxwidth;
+	y1 = origy1 - extra->top;
+	y2 = origy1 - UI_BOX_TB_BORDER;
+
+	/* draw a box */
+	ui_draw_outlined_box(x1, y1, x2, y2, UI_FILLCOLOR);
+
+	/* take off the borders */
+	x1 += UI_BOX_LR_BORDER;
+	x2 -= UI_BOX_LR_BORDER;
+	y1 += UI_BOX_TB_BORDER;
+	y2 -= UI_BOX_TB_BORDER;
+
+	/* draw the text within it */
+	ui_draw_text_full(&tempbuf[0][0], x1, y1, x2 - x1, JUSTIFY_CENTER, WRAP_TRUNCATE,
+					  DRAW_NORMAL, ARGB_WHITE, ARGB_BLACK, NULL, NULL);
+
+	/* determine the text to render below */
+	driver = extra->param;
+	if (driver != NULL)
+	{
+		const char *gfxstat, *soundstat;
+
+		/* first line is game name */
+		sprintf(&tempbuf[0][0], "%-.100s", driver->description);
+
+		/* next line is year, manufacturer */
+		sprintf(&tempbuf[1][0], "%s, %-.100s", driver->year, driver->manufacturer);
+
+		/* next line is overall driver status */
+		if (driver->flags & GAME_NOT_WORKING)
+			strcpy(&tempbuf[2][0], "Overall: NOT WORKING");
+		else if (driver->flags & GAME_UNEMULATED_PROTECTION)
+			strcpy(&tempbuf[2][0], "Overall: Unemulated Protection");
+		else
+			strcpy(&tempbuf[2][0], "Overall: Working");
+
+		/* next line is graphics, sound status */
+		if (driver->flags & (GAME_IMPERFECT_GRAPHICS | GAME_WRONG_COLORS | GAME_IMPERFECT_COLORS))
+			gfxstat = "Imperfect";
+		else
+			gfxstat = "OK";
+
+		if (driver->flags & GAME_NO_SOUND)
+			soundstat = "Unimplemented";
+		else if (driver->flags & GAME_IMPERFECT_SOUND)
+			soundstat = "Imperfect";
+		else
+			soundstat = "OK";
+
+		sprintf(&tempbuf[3][0], "Gfx: %s, Sound: %s", gfxstat, soundstat);
+	}
+	else
+	{
+		int line = 0;
+		int col = 0;
+		const char *s = COPYRIGHT;
+
+		/* first line is version string */
+		sprintf(&tempbuf[line++][0], "%s %s", APPLONGNAME, build_version);
+
+		/* output message */
+		while(line < ARRAY_LENGTH(tempbuf))
+		{
+			if ((*s == '\0') || (*s == '\n'))
+			{
+				tempbuf[line++][col] = '\0';
+				col = 0;
+			}
+			else
+			{
+				tempbuf[line][col++] = *s;
+			}
+
+			if (*s != '\0')
+				s++;
+		}
+	}
+
+	/* get the size of the text */
+	maxwidth = origx2 - origx1;
+	for (line = 0; line < 4; line++)
+	{
+		ui_draw_text_full(&tempbuf[line][0], 0.0f, 0.0f, 1.0f, JUSTIFY_CENTER, WRAP_TRUNCATE,
+						  DRAW_NONE, ARGB_WHITE, ARGB_BLACK, &width, NULL);
+		width += 2 * UI_BOX_LR_BORDER;
+		maxwidth = MAX(maxwidth, width);
+	}
+
+	/* compute our bounds */
+	x1 = 0.5f - 0.5f * maxwidth;
+	x2 = x1 + maxwidth;
+	y1 = origy2 + UI_BOX_TB_BORDER;
+	y2 = origy2 + extra->bottom;
+
+	/* draw a box */
+	color = UI_FILLCOLOR;
+	if (driver != NULL && (driver->flags & (GAME_NOT_WORKING | GAME_UNEMULATED_PROTECTION)) != 0)
+		color = UI_REDCOLOR;
+	ui_draw_outlined_box(x1, y1, x2, y2, color);
+
+	/* take off the borders */
+	x1 += UI_BOX_LR_BORDER;
+	x2 -= UI_BOX_LR_BORDER;
+	y1 += UI_BOX_TB_BORDER;
+	y2 -= UI_BOX_TB_BORDER;
+
+	/* draw all lines */
+	for (line = 0; line < 4; line++)
+	{
+		ui_draw_text_full(&tempbuf[line][0], x1, y1, x2 - x1, JUSTIFY_CENTER, WRAP_TRUNCATE,
+						  DRAW_NORMAL, ARGB_WHITE, ARGB_BLACK, NULL, NULL);
+		y1 += ui_get_line_height();
+	}
+}
+
+
+/*-------------------------------------------------
+    select_game_handle_key - handle a keypress
+-------------------------------------------------*/
+
+static int select_game_handle_key(input_code keycode, char value)
+{
+	/* is this key pressed? */
+	if (input_code_pressed_once(keycode))
+	{
+		int buflen = strlen(select_game_buffer);
+
+		/* if it's a backspace and we can handle it, do so */
+		if (value == 8)
+		{
+			if (buflen > 0)
+			{
+				select_game_buffer[buflen - 1] = 0;
+				return TRUE;
+			}
+		}
+
+		/* if it's any other key and we're not maxed out, update */
+		else if (buflen < ARRAY_LENGTH(select_game_buffer) - 1)
+		{
+			select_game_buffer[buflen] = value;
+			select_game_buffer[buflen + 1] = 0;
+			return TRUE;
+		}
+	}
+	return FALSE;
 }

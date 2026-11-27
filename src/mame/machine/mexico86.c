@@ -1,6 +1,5 @@
 #include "driver.h"
 #include "deprecat.h"
-#include "includes/mexico86.h"
 
 
 UINT8 *mexico86_protection_ram;
@@ -22,11 +21,11 @@ bit 0 = ? (unused?)
 */
 WRITE8_HANDLER( mexico86_f008_w )
 {
-	cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_RESET, (data & 4) ? CLEAR_LINE : ASSERT_LINE);
- 	if (cputag_get_cpu(space->machine, "mcu") != NULL)
+	cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, (data & 4) ? CLEAR_LINE : ASSERT_LINE);
+ 	if (machine->config->cpu[2].type != CPU_DUMMY)
 	{
 		// mexico 86, knight boy
-		cputag_set_input_line(space->machine, "mcu", INPUT_LINE_RESET, (data & 2) ? CLEAR_LINE : ASSERT_LINE);
+		cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, (data & 2) ? CLEAR_LINE : ASSERT_LINE);
 	}
 	else
 	{
@@ -72,7 +71,7 @@ logerror("initialising MCU\n");
 		int coin_curr;
 
 
-		coin_curr = ~input_port_read(machine, "IN0") & 1;
+		coin_curr = ~input_port_read_indexed(machine, 0) & 1;
 		if (coin_curr && !coin_last && mexico86_protection_ram[0x01] < 9)
 		{
 			mexico86_protection_ram[0x01]++;	// increase credits counter
@@ -82,8 +81,8 @@ logerror("initialising MCU\n");
 
 		mexico86_protection_ram[0x04] = 0x3c;	// coin inputs
 
-		mexico86_protection_ram[0x02] = BITSWAP8(input_port_read(machine, "IN1"), 7,6,5,4,2,3,1,0);	// player 1
-		mexico86_protection_ram[0x03] = BITSWAP8(input_port_read(machine, "IN2"), 7,6,5,4,2,3,1,0);	// player 2
+		mexico86_protection_ram[0x02] = BITSWAP8(input_port_read_indexed(machine, 1), 7,6,5,4,2,3,1,0);	// player 1
+		mexico86_protection_ram[0x03] = BITSWAP8(input_port_read_indexed(machine, 2), 7,6,5,4,2,3,1,0);	// player 2
 
 		if (mexico86_protection_ram[0x19] == 0xaa)	// player 2 active
 			mexico86_protection_ram[0x1b] = mexico86_protection_ram[0x03];
@@ -132,23 +131,19 @@ logerror("initialising MCU\n");
 		// The following is missing from Knight Boy
 		// this should be equivalent to the obfuscated kiki_clogic() below
 		{
-			static const UINT8 db[16]={0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x08,0x00,0x10,0x18,0x00,0x00,0x00,0x00};
-			UINT16 sy = mexico86_protection_ram[0xa0] + ((0x18)>>1);
-			UINT16 sx = mexico86_protection_ram[0xa1] + ((0x18)>>1);
+			static const int db[16]={0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x08,0x00,0x10,0x18,0x00,0x00,0x00,0x00};
+			int sy = mexico86_protection_ram[0xa0] + ((0x18)>>1);
+			int sx = mexico86_protection_ram[0xa1] + ((0x18)>>1);
 
 			for (i = 0; i < 0x38; i += 8)
 			{
-				UINT8 hw = db[mexico86_protection_ram[0x20 + i] & 0xf];
+				int hw = db[mexico86_protection_ram[0x20 + i] & 0xf];
 
 				if (hw)
 				{
-					UINT16 xdiff = sx - ((UINT16)mexico86_protection_ram[0x20 + i+6] << 8 | mexico86_protection_ram[0x20 + i+7]);
-					if (xdiff < hw)
-					{
-						UINT16 ydiff = sy - ((UINT16)mexico86_protection_ram[0x20 + i+4] << 8 | mexico86_protection_ram[0x20 + i+5]);
-						if (ydiff < hw)
-							mexico86_protection_ram[0xa2] = 1; // we have a collision
-					}
+					if (abs(sx - (mexico86_protection_ram[0x20 + i+6] * 256 + mexico86_protection_ram[0x20 + i+7])) < hw &&
+							abs(sy - (mexico86_protection_ram[0x20 + i+4] * 256 + mexico86_protection_ram[0x20 + i+5])) < hw)
+						mexico86_protection_ram[0xa2] = 1; // we have a collision
 				}
 			}
 		}
@@ -159,10 +154,10 @@ logerror("initialising MCU\n");
 INTERRUPT_GEN( kikikai_interrupt )
 {
 	if (kikikai_mcu_running)
-		mcu_simulate(device->machine);
+		mcu_simulate(machine);
 
-	cpu_set_input_line_vector(device,0,mexico86_protection_ram[0]);
-	cpu_set_input_line(device,0,HOLD_LINE);
+	cpunum_set_input_line_vector(0,0,mexico86_protection_ram[0]);
+	cpunum_set_input_line(machine, 0,0,HOLD_LINE);
 }
 
 
@@ -228,10 +223,10 @@ static void kiki_clogic(int address, int latch)
 INTERRUPT_GEN( mexico86_m68705_interrupt )
 {
 	/* I don't know how to handle the interrupt line so I just toggle it every time. */
-	if (cpu_getiloops(device) & 1)
-		cpu_set_input_line(device,0,CLEAR_LINE);
+	if (cpu_getiloops() & 1)
+		cpunum_set_input_line(machine, 2,0,CLEAR_LINE);
 	else
-		cpu_set_input_line(device,0,ASSERT_LINE);
+		cpunum_set_input_line(machine, 2,0,ASSERT_LINE);
 }
 
 
@@ -240,13 +235,13 @@ static UINT8 portA_in,portA_out,ddrA;
 
 READ8_HANDLER( mexico86_68705_portA_r )
 {
-//logerror("%04x: 68705 port A read %02x\n",cpu_get_pc(space->cpu),portA_in);
+//logerror("%04x: 68705 port A read %02x\n",activecpu_get_pc(),portA_in);
 	return (portA_out & ddrA) | (portA_in & ~ddrA);
 }
 
 WRITE8_HANDLER( mexico86_68705_portA_w )
 {
-//logerror("%04x: 68705 port A write %02x\n",cpu_get_pc(space->cpu),data);
+//logerror("%04x: 68705 port A write %02x\n",activecpu_get_pc(),data);
 	portA_out = data;
 }
 
@@ -284,7 +279,7 @@ static int address,latch;
 
 WRITE8_HANDLER( mexico86_68705_portB_w )
 {
-//logerror("%04x: 68705 port B write %02x\n",cpu_get_pc(space->cpu),data);
+//logerror("%04x: 68705 port B write %02x\n",activecpu_get_pc(),data);
 
 	if ((ddrB & 0x01) && (~data & 0x01) && (portB_out & 0x01))
 	{
@@ -293,7 +288,7 @@ WRITE8_HANDLER( mexico86_68705_portB_w )
 	if ((ddrB & 0x02) && (data & 0x02) && (~portB_out & 0x02)) /* positive edge trigger */
 	{
 		address = portA_out;
-//if (address >= 0x80) logerror("%04x: 68705 address %02x\n",cpu_get_pc(space->cpu),portA_out);
+//if (address >= 0x80) logerror("%04x: 68705 address %02x\n",activecpu_get_pc(),portA_out);
 	}
 	if ((ddrB & 0x08) && (~data & 0x08) && (portB_out & 0x08))
 	{
@@ -301,33 +296,34 @@ WRITE8_HANDLER( mexico86_68705_portB_w )
 		{
 			if (data & 0x04)
 			{
-//logerror("%04x: 68705 read %02x from address %04x\n",cpu_get_pc(space->cpu),shared[0x800+address],address);
+//logerror("%04x: 68705 read %02x from address %04x\n",activecpu_get_pc(),shared[0x800+address],address);
 				latch = mexico86_protection_ram[address];
 			}
 			else
 			{
-//logerror("%04x: 68705 read input port %04x\n",cpu_get_pc(space->cpu),address);
-				latch = input_port_read(space->machine, (address & 1) ? "IN2" : "IN1");
+//logerror("%04x: 68705 read input port %04x\n",activecpu_get_pc(),address);
+				latch = input_port_read_indexed(machine, (address & 1) + 1);
 			}
 		}
 		else    /* write */
 		{
-//logerror("%04x: 68705 write %02x to address %04x\n",cpu_get_pc(space->cpu),portA_out,address);
+//logerror("%04x: 68705 write %02x to address %04x\n",activecpu_get_pc(),portA_out,address);
 				mexico86_protection_ram[address] = portA_out;
 		}
 	}
 	if ((ddrB & 0x20) && (data & 0x20) && (~portB_out & 0x20))
 	{
-		cpu_set_input_line_vector(cputag_get_cpu(space->machine, "maincpu"), 0, mexico86_protection_ram[0]);
-		cputag_set_input_line(space->machine, "maincpu", 0, HOLD_LINE); //AT: HOLD_LINE works better in Z80 interrupt mode 1.
+		cpunum_set_input_line_vector(0,0,mexico86_protection_ram[0]);
+		//cpunum_set_input_line(machine, 0,0,PULSE_LINE);
+		cpunum_set_input_line(machine, 0, 0, HOLD_LINE); //AT: HOLD_LINE works better in Z80 interrupt mode 1.
 	}
 	if ((ddrB & 0x40) && (~data & 0x40) && (portB_out & 0x40))
 	{
-logerror("%04x: 68705 unknown port B bit %02x\n",cpu_get_pc(space->cpu),data);
+logerror("%04x: 68705 unknown port B bit %02x\n",activecpu_get_pc(),data);
 	}
 	if ((ddrB & 0x80) && (~data & 0x80) && (portB_out & 0x80))
 	{
-logerror("%04x: 68705 unknown port B bit %02x\n",cpu_get_pc(space->cpu),data);
+logerror("%04x: 68705 unknown port B bit %02x\n",activecpu_get_pc(),data);
 	}
 
 	portB_out = data;

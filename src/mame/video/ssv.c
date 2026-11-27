@@ -143,17 +143,16 @@ Note: press Z to show some info on each sprite (debug builds only)
 
 static int shadow_pen_mask, shadow_pen_shift;
 
-static void ssv_drawgfx(	bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx,
+static void ssv_drawgfx(	bitmap_t *bitmap, const gfx_element *gfx,
 					UINT32 code,UINT32 color,int flipx,int flipy,int x0,int y0,
-					int shadow )
+					const rectangle *cliprect, int shadow	)
 {
-	const UINT8 *addr, *source;
-	UINT8 pen;
+	UINT8 *source, *addr, pen;
 	UINT16 *dest;
 	int sx, x1, dx;
 	int sy, y1, dy;
 
-	addr	=	gfx_element_get_data(gfx, code  % gfx->total_elements);
+	addr	=	(code  % gfx->total_elements) * gfx->char_modulo + gfx->gfxdata;
 	color	=	gfx->color_granularity * (color % gfx->total_colors);
 
 	if ( flipx )	{	x1 = x0-1;				x0 += gfx->width-1;		dx = -1;	}
@@ -202,10 +201,8 @@ VIDEO_START( eaglshot )
 {
 	VIDEO_START_CALL(ssv);
 
-	eaglshot_gfxram		=	auto_alloc_array(machine, UINT16, 16 * 0x40000 / 2);
-
-	gfx_element_set_source(machine->gfx[0], (UINT8 *)eaglshot_gfxram);
-	gfx_element_set_source(machine->gfx[1], (UINT8 *)eaglshot_gfxram);
+	eaglshot_gfxram		=	(UINT16*)auto_malloc(16 * 0x40000);
+	eaglshot_dirty_tile	=	(char*)auto_malloc(16 * 0x40000 / (16*8));
 }
 
 static tilemap *gdfs_tmap;
@@ -226,12 +223,12 @@ VIDEO_START( gdfs )
 {
 	VIDEO_START_CALL(ssv);
 
-	eaglshot_gfxram		=	auto_alloc_array(machine, UINT16, 4 * 0x100000 / 2);
-
 	machine->gfx[2]->color_granularity = 64; /* 256 colour sprites with palette selectable on 64 colour boundaries */
-	gfx_element_set_source(machine->gfx[2], (UINT8 *)eaglshot_gfxram);
 
-	gdfs_tmap			=	tilemap_create(	machine, get_tile_info_0, tilemap_scan_rows,
+	eaglshot_gfxram		=	(UINT16*)auto_malloc(4 * 0x100000);
+	eaglshot_dirty_tile	=	(char*)auto_malloc(4 * 0x100000 / (16*8));
+
+	gdfs_tmap			=	tilemap_create(	get_tile_info_0, tilemap_scan_rows,
 											 16,16, 0x100,0x100	);
 
 	tilemap_set_transparent_pen(gdfs_tmap, 0);
@@ -248,6 +245,7 @@ int ssv_sprites_offsx, ssv_sprites_offsy;
 int ssv_tilemap_offsx, ssv_tilemap_offsy;
 
 UINT16 *eaglshot_gfxram, *gdfs_tmapram, *gdfs_tmapscroll;
+char eaglshot_dirty, *eaglshot_dirty_tile;
 
 /***************************************************************************
 
@@ -371,7 +369,7 @@ UINT16 *eaglshot_gfxram, *gdfs_tmapram, *gdfs_tmapscroll;
 
 READ16_HANDLER( ssv_vblank_r )
 {
-	if (video_screen_get_vblank(space->machine->primary_screen))
+	if (video_screen_get_vblank(machine->primary_screen))
 		return 0x2000 | 0x1000;
 	else
 		return 0x0000;
@@ -401,7 +399,7 @@ WRITE16_HANDLER( paletteram16_xrgb_swap_word_w )
 	g = data1 >> 8;
 	b = data1 & 0xff;
 
-	palette_set_color(space->machine, offset>>1, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset>>1, MAKE_RGB(r, g, b));
 }
 
 /***************************************************************************
@@ -701,12 +699,12 @@ static void draw_row(running_machine *machine, bitmap_t *bitmap, const rectangle
 			{
 				for (ty = ystart; ty != yend; ty += yinc)
 				{
-					ssv_drawgfx( bitmap, &clip, machine->gfx[gfx],
+					ssv_drawgfx( bitmap,	machine->gfx[gfx],
 											code++,
 											color,
 											flipx, flipy,
 											sx + tx * 16, sy + ty * 8,
-											shadow	);
+											&clip, shadow	);
 				} /* ty */
 			} /* tx */
 
@@ -878,30 +876,24 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 					sy	=	ssv_sprites_offsy - sy - (ynum-1) * 8;
 				}
 
-				/* Sprite code masking */
-				if(xnum == 2 && ynum == 4) // needed by hypreact
-				{
-					code &= ~7;
-				}
-
 				/* Draw the tiles */
 
 				for (x = xstart; x != xend; x += xinc)
 				{
 					for (y = ystart; y != yend; y += yinc)
 					{
-						ssv_drawgfx( bitmap, cliprect, machine->gfx[gfx],
+						ssv_drawgfx( bitmap,	machine->gfx[gfx],
 												code++,
 												color,
 												flipx, flipy,
 												sx + x * 16, sy + y * 8,
-												shadow	);
+												cliprect, shadow	);
 					}
 				}
 
 				#ifdef MAME_DEBUG
-				if (input_code_pressed(machine, KEYCODE_Z))	/* Display some info on each sprite */
-				{	char buf[30];
+				if (input_code_pressed(KEYCODE_Z))	/* Display some info on each sprite */
+				{	char buf[10];
 					sprintf(buf, "%02X",/*(s2[2] & ~0x3ff)>>8*/mode>>8);
 					ui_draw_text(buf, sx, sy);
 				}
@@ -925,7 +917,27 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 VIDEO_UPDATE( eaglshot )
 {
-	return VIDEO_UPDATE_CALL(ssv);
+	int tile;
+
+	// Decode tiles from ram
+	if (eaglshot_dirty)
+	{
+		eaglshot_dirty = 0;
+
+		for (tile = 0; tile < (16 * 0x40000 / (16*8)); tile++)
+		{
+			if (eaglshot_dirty_tile[tile])
+			{
+				eaglshot_dirty_tile[tile] = 0;
+
+				decodechar(screen->machine->gfx[0], tile, (UINT8 *)eaglshot_gfxram);
+				decodechar(screen->machine->gfx[1], tile, (UINT8 *)eaglshot_gfxram);
+			}
+		}
+	}
+
+	VIDEO_UPDATE_CALL(ssv);
+	return 0;
 }
 
 /*
@@ -1067,18 +1079,19 @@ static void gdfs_draw_zooming_sprites(running_machine *machine, bitmap_t *bitmap
 			{
 				for (y = ystart; y != yend; y += yinc)
 				{
-					drawgfxzoom_transpen( bitmap, cliprect, machine->gfx[2],
+					drawgfxzoom(	bitmap,	machine->gfx[2],
 									code++,
 									color,
 									flipx, flipy,
 									(sx + x * xdim) / 0x10000, (sy + y * ydim) / 0x10000,
-									xscale, yscale, 0
+									cliprect, TRANSPARENCY_PEN, 0,
+									xscale, yscale
 					);
 				}
 			}
 
 			#ifdef MAME_DEBUG
-			if (input_code_pressed(machine, KEYCODE_Z))	/* Display some info on each sprite */
+			if (input_code_pressed(KEYCODE_Z))	/* Display some info on each sprite */
 			{
 				char buf[10];
 				sprintf(buf, "%X",size);
@@ -1092,9 +1105,25 @@ static void gdfs_draw_zooming_sprites(running_machine *machine, bitmap_t *bitmap
 
 VIDEO_UPDATE( gdfs )
 {
-	int pri;
+	int tile, pri;
 
 	VIDEO_UPDATE_CALL(ssv);
+
+	// Decode zooming sprites tiles from ram
+	if (eaglshot_dirty)
+	{
+		eaglshot_dirty = 0;
+
+		for (tile = 0; tile < (4 * 0x100000 / (16*8)); tile++)
+		{
+			if (eaglshot_dirty_tile[tile])
+			{
+				eaglshot_dirty_tile[tile] = 0;
+
+				decodechar(screen->machine->gfx[2], tile, (UINT8 *)eaglshot_gfxram);
+			}
+		}
+	}
 
 	for (pri = 0; pri <= 0xf; pri++)
 		gdfs_draw_zooming_sprites(screen->machine, bitmap, cliprect, pri);
@@ -1129,7 +1158,7 @@ VIDEO_UPDATE( ssv )
 	}
 
 	/* The background color is the first one in the palette */
-	bitmap_fill(bitmap,cliprect, 0);
+	fillbitmap(bitmap,0, cliprect);
 
 	if (!enable_video)	return 0;
 

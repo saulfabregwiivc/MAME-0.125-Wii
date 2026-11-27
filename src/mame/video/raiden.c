@@ -69,9 +69,9 @@ static TILE_GET_INFO( get_text_tile_info )
 
 VIDEO_START( raiden )
 {
-	bg_layer = tilemap_create(machine, get_back_tile_info,tilemap_scan_cols,     16,16,32,32);
-	fg_layer = tilemap_create(machine, get_fore_tile_info,tilemap_scan_cols,16,16,32,32);
-	tx_layer = tilemap_create(machine, get_text_tile_info,tilemap_scan_cols,8,8,32,32);
+	bg_layer = tilemap_create(get_back_tile_info,tilemap_scan_cols,     16,16,32,32);
+	fg_layer = tilemap_create(get_fore_tile_info,tilemap_scan_cols,16,16,32,32);
+	tx_layer = tilemap_create(get_text_tile_info,tilemap_scan_cols,8,8,32,32);
 	alternate=0;
 
 	tilemap_set_transparent_pen(fg_layer,15);
@@ -80,9 +80,9 @@ VIDEO_START( raiden )
 
 VIDEO_START( raidena )
 {
-	bg_layer = tilemap_create(machine, get_back_tile_info,tilemap_scan_cols,     16,16,32,32);
-	fg_layer = tilemap_create(machine, get_fore_tile_info,tilemap_scan_cols,16,16,32,32);
-	tx_layer = tilemap_create(machine, get_text_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_layer = tilemap_create(get_back_tile_info,tilemap_scan_cols,     16,16,32,32);
+	fg_layer = tilemap_create(get_fore_tile_info,tilemap_scan_cols,16,16,32,32);
+	tx_layer = tilemap_create(get_text_tile_info,tilemap_scan_rows,8,8,32,32);
 	alternate=1;
 
 	tilemap_set_transparent_pen(fg_layer,15);
@@ -96,18 +96,7 @@ WRITE16_HANDLER( raiden_control_w )
 	/* Flipscreen */
 	if (offset==3 && ACCESSING_BITS_0_7) {
 		flipscreen=data&0x2;
-		tilemap_set_flip_all(space->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
-	}
-}
-
-WRITE16_HANDLER( raidena_control_w )
-{
-	/* raidena uses 0x40 instead of 0x02 */
-
-	/* Flipscreen */
-	if (offset==3 && ACCESSING_BITS_0_7) {
-		flipscreen=data&0x40;
-		tilemap_set_flip_all(space->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+		tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	}
 }
 
@@ -137,9 +126,10 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			if (fy) fy=0; else fy=1;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+		drawgfx(bitmap,machine->gfx[3],
 				sprite,
-				color,fx,fy,x,y,15);
+				color,fx,fy,x,y,
+				cliprect,TRANSPARENCY_PEN,15);
 	}
 }
 

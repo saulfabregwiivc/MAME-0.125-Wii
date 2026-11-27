@@ -2,40 +2,8 @@
 //
 //  window.c - Win32 window handling
 //
-//============================================================
-//
-//  Copyright Aaron Giles
-//  All rights reserved.
-//
-//  Redistribution and use in source and binary forms, with or
-//  without modification, are permitted provided that the
-//  following conditions are met:
-//
-//    * Redistributions of source code must retain the above
-//      copyright notice, this list of conditions and the
-//      following disclaimer.
-//    * Redistributions in binary form must reproduce the
-//      above copyright notice, this list of conditions and
-//      the following disclaimer in the documentation and/or
-//      other materials provided with the distribution.
-//    * Neither the name 'MAME' nor the names of its
-//      contributors may be used to endorse or promote
-//      products derived from this software without specific
-//      prior written permission.
-//
-//  THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND
-//  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-//  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-//  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
-//  EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-//  INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-//  DAMAGE (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-//  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-//  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-//  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
-//  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//  Copyright Nicola Salmoria and the MAME Team.
+//  Visit http://mamedev.org for licensing and usage restrictions.
 //
 //============================================================
 
@@ -58,7 +26,7 @@
 // MAME headers
 #include "osdepend.h"
 #include "driver.h"
-#include "uiinput.h"
+#include "deprecat.h"
 
 // MAMEOS headers
 #include "winmain.h"
@@ -161,9 +129,9 @@ static void winwindow_video_window_destroy(win_window_info *window);
 static void draw_video_contents(win_window_info *window, HDC dc, int update);
 
 static unsigned __stdcall thread_entry(void *param);
-static int complete_create(win_window_info *window);
+static int complete_create(running_machine *machine, win_window_info *window);
 static void create_window_class(void);
-static void set_starting_view(int index, win_window_info *window, const char *view);
+static void set_starting_view(running_machine *machine, int index, win_window_info *window, const char *view);
 
 static void constrain_to_aspect_ratio(win_window_info *window, RECT *rect, int adjustment);
 static void get_min_bounds(win_window_info *window, RECT *bounds, int constrain);
@@ -214,7 +182,6 @@ static void mtlog_dump(void)
 }
 #else
 void mtlog_add(const char *event) { }
-static void mtlog_dump(void) { }
 #endif
 
 
@@ -301,10 +268,6 @@ static void winwindow_exit(running_machine *machine)
 {
 	assert(GetCurrentThreadId() == main_threadid);
 
-	// possibly kill the debug window
-	if (options_get_bool(mame_options(), OPTION_DEBUG))
-		debugwin_destroy_windows();
-
 	// free all the windows
 	while (win_window_list != NULL)
 	{
@@ -322,7 +285,9 @@ static void winwindow_exit(running_machine *machine)
 		PostThreadMessage(window_threadid, WM_USER_SELF_TERMINATE, 0, 0);
 		WaitForSingleObject(window_thread, INFINITE);
 
+#if (LOG_THREADS)
 		mtlog_dump();
+#endif
 	}
 
 	// kill the UI pause event
@@ -387,8 +352,10 @@ void winwindow_process_events(running_machine *machine, int ingame)
 	assert(GetCurrentThreadId() == main_threadid);
 
 	// if we're running, disable some parts of the debugger
-	if (ingame && (machine->debug_flags & DEBUG_FLAG_ENABLED) != 0)
-		debugwin_update_during_game(machine);
+#ifdef ENABLE_DEBUGGER
+	if (ingame)
+		debugwin_update_during_game();
+#endif
 
 	// remember the last time we did this
 	last_event_check = GetTickCount();
@@ -411,41 +378,54 @@ void winwindow_process_events(running_machine *machine, int ingame)
 					// ignore keyboard messages
 					case WM_SYSKEYUP:
 					case WM_SYSKEYDOWN:
+#ifndef MESS
+					case WM_KEYUP:
+					case WM_KEYDOWN:
+					case WM_CHAR:
+#endif
 						dispatch = FALSE;
 						break;
 
 					// forward mouse button downs to the input system
 					case WM_LBUTTONDOWN:
-						dispatch = !wininput_handle_mouse_button(0, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						wininput_handle_mouse_button(0, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						dispatch = FALSE;
 						break;
 
 					case WM_RBUTTONDOWN:
-						dispatch = !wininput_handle_mouse_button(1, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						wininput_handle_mouse_button(1, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						dispatch = FALSE;
 						break;
 
 					case WM_MBUTTONDOWN:
-						dispatch = !wininput_handle_mouse_button(2, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						wininput_handle_mouse_button(2, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						dispatch = FALSE;
 						break;
 
 					case WM_XBUTTONDOWN:
-						dispatch = !wininput_handle_mouse_button(3, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						wininput_handle_mouse_button(3, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						dispatch = FALSE;
 						break;
 
 					// forward mouse button ups to the input system
 					case WM_LBUTTONUP:
-						dispatch = !wininput_handle_mouse_button(0, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						wininput_handle_mouse_button(0, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						dispatch = FALSE;
 						break;
 
 					case WM_RBUTTONUP:
-						dispatch = !wininput_handle_mouse_button(1, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						wininput_handle_mouse_button(1, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						dispatch = FALSE;
 						break;
 
 					case WM_MBUTTONUP:
-						dispatch = !wininput_handle_mouse_button(2, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						wininput_handle_mouse_button(2, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						dispatch = FALSE;
 						break;
 
 					case WM_XBUTTONUP:
-						dispatch = !wininput_handle_mouse_button(3, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						wininput_handle_mouse_button(3, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+						dispatch = FALSE;
 						break;
 				}
 			}
@@ -514,9 +494,11 @@ void winwindow_toggle_full_screen(void)
 
 	assert(GetCurrentThreadId() == main_threadid);
 
+#ifdef ENABLE_DEBUGGER
 	// if we are in debug mode, never go full screen
 	if (options_get_bool(mame_options(), OPTION_DEBUG))
 		return;
+#endif
 
 	// toggle the window mode
 	video_config.windowed = !video_config.windowed;
@@ -614,13 +596,13 @@ void winwindow_video_window_create(running_machine *machine, int index, win_moni
 	assert(GetCurrentThreadId() == main_threadid);
 
 	// allocate a new window object
-	window = alloc_clear_or_die(win_window_info);
+	window = malloc_or_die(sizeof(*window));
+	memset(window, 0, sizeof(*window));
 	window->maxwidth = config->width;
 	window->maxheight = config->height;
 	window->refresh = config->refresh;
 	window->monitor = monitor;
 	window->fullscreen = !video_config.windowed;
-	window->machine = machine;
 
 	// see if we are safe for fullscreen
 	window->fullscreen_safe = TRUE;
@@ -636,13 +618,13 @@ void winwindow_video_window_create(running_machine *machine, int index, win_moni
 	window->render_lock = osd_lock_alloc();
 
 	// load the layout
-	window->target = render_target_alloc(machine, NULL, 0);
+	window->target = render_target_alloc(NULL, 0);
 	if (window->target == NULL)
 		fatalerror("Error creating render target for window %d", index);
 
 	// set the specific view
 	sprintf(option, "view%d", index);
-	set_starting_view(index, window, options_get_string(mame_options(), option));
+	set_starting_view(machine, index, window, options_get_string(mame_options(), option));
 
 	// remember the current values in case they change
 	window->targetview = render_target_get_view(window->target);
@@ -669,7 +651,7 @@ void winwindow_video_window_create(running_machine *machine, int index, win_moni
 			Sleep(1);
 	}
 	else
-		window->init_state = complete_create(window) ? -1 : 1;
+		window->init_state = complete_create(machine, window) ? -1 : 1;
 
 	// handle error conditions
 	if (window->init_state == -1)
@@ -748,7 +730,7 @@ void winwindow_video_window_update(win_window_info *window)
 	}
 
 	// if we're visible and running and not in the middle of a resize, draw
-	if (window->hwnd != NULL && window->target != NULL && window->drawdata != NULL)
+	if (window->hwnd != NULL && window->target != NULL)
 	{
 		int got_lock = TRUE;
 
@@ -858,10 +840,10 @@ static void create_window_class(void)
 //  (main thread)
 //============================================================
 
-static void set_starting_view(int index, win_window_info *window, const char *view)
+static void set_starting_view(running_machine *machine, int index, win_window_info *window, const char *view)
 {
 	const char *defview = options_get_string(mame_options(), WINOPTION_VIEW);
-	int viewindex;
+	int viewindex = -1;
 
 	assert(GetCurrentThreadId() == main_threadid);
 
@@ -869,8 +851,64 @@ static void set_starting_view(int index, win_window_info *window, const char *vi
 	if (strcmp(view, "auto") == 0 && strcmp(defview, "auto") != 0)
 		view = defview;
 
-	// query the video system to help us pick a view
-	viewindex = video_get_view_for_target(window->machine, window->target, view, index, video_config.numscreens);
+	// auto view just selects the nth view
+	if (strcmp(view, "auto") != 0)
+	{
+		// scan for a matching view name
+		for (viewindex = 0; ; viewindex++)
+		{
+			const char *name = render_target_get_view_name(window->target, viewindex);
+
+			// stop scanning if we hit NULL
+			if (name == NULL)
+			{
+				viewindex = -1;
+				break;
+			}
+			if (mame_strnicmp(name, view, strlen(view)) == 0)
+				break;
+		}
+	}
+
+	// if we don't have a match, default to the nth view
+	if (viewindex == -1)
+	{
+		int scrcount = video_screen_count(machine->config);
+
+		// if we have enough screens to be one per monitor, assign in order
+		if (video_config.numscreens >= scrcount)
+		{
+			// find the first view with this screen and this screen only
+			for (viewindex = 0; ; viewindex++)
+			{
+				UINT32 viewscreens = render_target_get_view_screens(window->target, viewindex);
+				if (viewscreens == (1 << index))
+					break;
+				if (viewscreens == 0)
+				{
+					viewindex = -1;
+					break;
+				}
+			}
+		}
+
+		// otherwise, find the first view that has all the screens
+		if (viewindex == -1)
+		{
+			for (viewindex = 0; ; viewindex++)
+			{
+				UINT32 viewscreens = render_target_get_view_screens(window->target, viewindex);
+				if (viewscreens == (1 << scrcount) - 1)
+					break;
+				if (viewscreens == 0)
+					break;
+			}
+		}
+	}
+
+	// make sure it's a valid view
+	if (render_target_get_view_name(window->target, viewindex) == NULL)
+		viewindex = 0;
 
 	// set the view
 	render_target_set_view(window->target, viewindex);
@@ -1047,41 +1085,54 @@ static unsigned __stdcall thread_entry(void *param)
 				// ignore input messages here
 				case WM_SYSKEYUP:
 				case WM_SYSKEYDOWN:
+#ifndef MESS
+				case WM_KEYUP:
+				case WM_KEYDOWN:
+				case WM_CHAR:
+#endif // MESS
 					dispatch = FALSE;
 					break;
 
 				// forward mouse button downs to the input system
 				case WM_LBUTTONDOWN:
-					dispatch = !wininput_handle_mouse_button(0, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					wininput_handle_mouse_button(0, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					dispatch = FALSE;
 					break;
 
 				case WM_RBUTTONDOWN:
-					dispatch = !wininput_handle_mouse_button(1, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					wininput_handle_mouse_button(1, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					dispatch = FALSE;
 					break;
 
 				case WM_MBUTTONDOWN:
-					dispatch = !wininput_handle_mouse_button(2, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					wininput_handle_mouse_button(2, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					dispatch = FALSE;
 					break;
 
 				case WM_XBUTTONDOWN:
-					dispatch = !wininput_handle_mouse_button(3, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					wininput_handle_mouse_button(3, TRUE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					dispatch = FALSE;
 					break;
 
 				// forward mouse button ups to the input system
 				case WM_LBUTTONUP:
-					dispatch = !wininput_handle_mouse_button(0, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					wininput_handle_mouse_button(0, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					dispatch = FALSE;
 					break;
 
 				case WM_RBUTTONUP:
-					dispatch = !wininput_handle_mouse_button(1, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					wininput_handle_mouse_button(1, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					dispatch = FALSE;
 					break;
 
 				case WM_MBUTTONUP:
-					dispatch = !wininput_handle_mouse_button(2, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					wininput_handle_mouse_button(2, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					dispatch = FALSE;
 					break;
 
 				case WM_XBUTTONUP:
-					dispatch = !wininput_handle_mouse_button(3, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					wininput_handle_mouse_button(3, FALSE, GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+					dispatch = FALSE;
 					break;
 
 				// a terminate message to the thread posts a quit
@@ -1094,7 +1145,7 @@ static unsigned __stdcall thread_entry(void *param)
 				case WM_USER_FINISH_CREATE_WINDOW:
 				{
 					win_window_info *window = (win_window_info *)message.lParam;
-					window->init_state = complete_create(window) ? -1 : 1;
+					window->init_state = complete_create(Machine, window) ? -1 : 1;
 					dispatch = FALSE;
 					break;
 				}
@@ -1118,7 +1169,7 @@ static unsigned __stdcall thread_entry(void *param)
 //  (window thread)
 //============================================================
 
-static int complete_create(win_window_info *window)
+static int complete_create(running_machine *machine, win_window_info *window)
 {
 	RECT monitorbounds, client;
 	int tempwidth, tempheight;
@@ -1132,7 +1183,7 @@ static int complete_create(win_window_info *window)
 
 	// create the window menu if needed
 #if HAS_WINDOW_MENU
-	if (win_create_menu(window->machine, &menu))
+	if (win_create_menu(machine, &menu))
 		return 1;
 #endif
 
@@ -1240,57 +1291,18 @@ LRESULT CALLBACK winwindow_video_window_proc(HWND wnd, UINT message, WPARAM wpar
 		case WM_SYSKEYDOWN:
 			break;
 
-		// input events
-		case WM_MOUSEMOVE:
-			ui_input_push_mouse_move_event(window->machine, window->target, GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
-			break;
-
-		case WM_MOUSELEAVE:
-			ui_input_push_mouse_leave_event(window->machine, window->target);
-			break;
-
-		case WM_LBUTTONDOWN:
-		{
-			DWORD ticks = GetTickCount();
-			ui_input_push_mouse_down_event(window->machine, window->target, GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
-
-			// check for a double-click
-			if (ticks - window->lastclicktime < GetDoubleClickTime() &&
-				GET_X_LPARAM(lparam) >= window->lastclickx - 4 && GET_X_LPARAM(lparam) <= window->lastclickx + 4 &&
-				GET_Y_LPARAM(lparam) >= window->lastclicky - 4 && GET_Y_LPARAM(lparam) <= window->lastclicky + 4)
-			{
-				window->lastclicktime = 0;
-				ui_input_push_mouse_double_click_event(window->machine, window->target, GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
-			}
-			else
-			{
-				window->lastclicktime = ticks;
-				window->lastclickx = GET_X_LPARAM(lparam);
-				window->lastclicky = GET_Y_LPARAM(lparam);
-			}
-			break;
-		}
-
-		case WM_LBUTTONUP:
-			ui_input_push_mouse_up_event(window->machine, window->target, GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
-			break;
-
-		case WM_CHAR:
-			ui_input_push_char_event(window->machine, window->target, (unicode_char) wparam);
-			break;
-
 		// pause the system when we start a menu or resize
 		case WM_ENTERSIZEMOVE:
 			window->resize_state = RESIZE_STATE_RESIZING;
 		case WM_ENTERMENULOOP:
-			winwindow_ui_pause_from_window_thread(window->machine, TRUE);
+			winwindow_ui_pause_from_window_thread(Machine, TRUE);
 			break;
 
 		// unpause the system when we stop a menu or resize and force a redraw
 		case WM_EXITSIZEMOVE:
 			window->resize_state = RESIZE_STATE_PENDING;
 		case WM_EXITMENULOOP:
-			winwindow_ui_pause_from_window_thread(window->machine, FALSE);
+			winwindow_ui_pause_from_window_thread(Machine, FALSE);
 			InvalidateRect(wnd, NULL, FALSE);
 			break;
 
@@ -1346,7 +1358,7 @@ LRESULT CALLBACK winwindow_video_window_proc(HWND wnd, UINT message, WPARAM wpar
 			if (multithreading_enabled)
 				PostThreadMessage(main_threadid, WM_QUIT, 0, 0);
 			else
-				mame_schedule_exit(window->machine);
+				mame_schedule_exit(Machine);
 			break;
 
 		// destroy: clean up all attached rendering bits and NULL out our hwnd

@@ -1,6 +1,7 @@
 /* Konami PowerPC-based 3D games common functions */
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/sharc/sharc.h"
 #include "video/voodoo.h"
 #include "konppc.h"
@@ -9,11 +10,11 @@
 
 static UINT32 dsp_comm_ppc[MAX_CG_BOARDS][2];
 static UINT32 dsp_comm_sharc[MAX_CG_BOARDS][2];
-static UINT8 dsp_shared_ram_bank[MAX_CG_BOARDS];
+static int dsp_shared_ram_bank[MAX_CG_BOARDS];
 
-static INT32 cgboard_id;
-static INT32 cgboard_type;
-static INT32 num_cgboards;
+static int cgboard_id;
+static int cgboard_type;
+static int num_cgboards;
 
 static UINT32 *dsp_shared_ram[MAX_CG_BOARDS];
 
@@ -23,7 +24,7 @@ static UINT32 *dsp_shared_ram[MAX_CG_BOARDS];
 static UINT32 dsp_state[MAX_CG_BOARDS];
 static UINT32 pci_bridge_enable[MAX_CG_BOARDS];
 static UINT32 nwk_device_sel[MAX_CG_BOARDS];
-static INT32 texture_bank[MAX_CG_BOARDS];
+static int texture_bank[MAX_CG_BOARDS];
 
 static int nwk_fifo_half_full_r;
 static int nwk_fifo_half_full_w;
@@ -32,14 +33,14 @@ static int nwk_fifo_mask;
 
 
 static UINT32 *nwk_fifo[MAX_CG_BOARDS];
-static INT32 nwk_fifo_read_ptr[MAX_CG_BOARDS];
-static INT32 nwk_fifo_write_ptr[MAX_CG_BOARDS];
+static int nwk_fifo_read_ptr[MAX_CG_BOARDS];
+static int nwk_fifo_write_ptr[MAX_CG_BOARDS];
 
 static UINT32 *nwk_ram[MAX_CG_BOARDS];
 
 /*****************************************************************************/
 
-void init_konami_cgboard(running_machine *machine, int num_boards, int type)
+void init_konami_cgboard(int num_boards, int type)
 {
 	int i;
 	num_cgboards = num_boards;
@@ -47,7 +48,7 @@ void init_konami_cgboard(running_machine *machine, int num_boards, int type)
 	for (i=0; i < num_boards; i++)
 	{
 		dsp_comm_ppc[i][0] = 0x00;
-		dsp_shared_ram[i] = auto_alloc_array(machine, UINT32, DSP_BANK_SIZE * 2/4);
+		dsp_shared_ram[i] = auto_malloc(DSP_BANK_SIZE * 2);
 		dsp_shared_ram_bank[i] = 0;
 
 		dsp_state[i] = 0x80;
@@ -58,23 +59,9 @@ void init_konami_cgboard(running_machine *machine, int num_boards, int type)
 		nwk_fifo_read_ptr[i] = 0;
 		nwk_fifo_write_ptr[i] = 0;
 
-		nwk_fifo[i] = auto_alloc_array(machine, UINT32, 0x800);
-		nwk_ram[i] = auto_alloc_array(machine, UINT32, 0x2000);
-
-		state_save_register_item_array(machine, "konppc", NULL, i, dsp_comm_ppc[i]);
-		state_save_register_item_array(machine, "konppc", NULL, i, dsp_comm_sharc[i]);
-		state_save_register_item(machine, "konppc", NULL, i, dsp_shared_ram_bank[i]);
-		state_save_register_item_pointer(machine, "konppc", NULL, i, dsp_shared_ram[i], DSP_BANK_SIZE * 2 / sizeof(dsp_shared_ram[i][0]));
-		state_save_register_item(machine, "konppc", NULL, i, dsp_state[i]);
-		state_save_register_item(machine, "konppc", NULL, i, texture_bank[i]);
-		state_save_register_item(machine, "konppc", NULL, i, pci_bridge_enable[i]);
-		state_save_register_item(machine, "konppc", NULL, i, nwk_device_sel[i]);
-		state_save_register_item(machine, "konppc", NULL, i, nwk_fifo_read_ptr[i]);
-		state_save_register_item(machine, "konppc", NULL, i, nwk_fifo_write_ptr[i]);
-		state_save_register_item_pointer(machine, "konppc", NULL, i, nwk_fifo[i], 0x800);
-		state_save_register_item_pointer(machine, "konppc", NULL, i, nwk_ram[i], 0x2000);
+		nwk_fifo[i] = auto_malloc(sizeof(UINT32) * 0x800);
+		nwk_ram[i] = auto_malloc(sizeof(UINT32) * 0x2000);
 	}
-	state_save_register_item(machine, "konppc", NULL, 0, cgboard_id);
 	cgboard_type = type;
 
 	if (type == CGBOARD_TYPE_NWKTR)
@@ -117,11 +104,11 @@ int get_cgboard_id(void)
 	}
 }
 
-void set_cgboard_texture_bank(running_machine *machine, int board, int bank, UINT8 *rom)
+void set_cgboard_texture_bank(int board, int bank, UINT8 *rom)
 {
 	texture_bank[board] = bank;
 
-	memory_configure_bank(machine, bank, 0, 2, rom, 0x800000);
+	memory_configure_bank(bank, 0, 2, rom, 0x800000);
 }
 
 /*****************************************************************************/
@@ -132,7 +119,7 @@ READ32_HANDLER( cgboard_dsp_comm_r_ppc )
 {
 	if (cgboard_id < MAX_CG_BOARDS)
 	{
-//      mame_printf_debug("dsp_cmd_r: (board %d) %08X, %08X at %08X\n", cgboard_id, offset, mem_mask, cpu_get_pc(space->cpu));
+//      mame_printf_debug("dsp_cmd_r: (board %d) %08X, %08X at %08X\n", cgboard_id, offset, mem_mask, activecpu_get_pc());
 		return dsp_comm_sharc[cgboard_id][offset] | (dsp_state[cgboard_id] << 16);
 	}
 	else
@@ -143,8 +130,8 @@ READ32_HANDLER( cgboard_dsp_comm_r_ppc )
 
 WRITE32_HANDLER( cgboard_dsp_comm_w_ppc )
 {
-	const char *dsptag = (cgboard_id == 0) ? "dsp" : "dsp2";
-//  mame_printf_debug("dsp_cmd_w: (board %d) %08X, %08X, %08X at %08X\n", cgboard_id, data, offset, mem_mask, cpu_get_pc(space->cpu));
+	int dsp = (cgboard_id == 0) ? 2 : 3;
+//  mame_printf_debug("dsp_cmd_w: (board %d) %08X, %08X, %08X at %08X\n", cgboard_id, data, offset, mem_mask, activecpu_get_pc());
 
 	if (cgboard_id < MAX_CG_BOARDS)
 	{
@@ -160,15 +147,15 @@ WRITE32_HANDLER( cgboard_dsp_comm_w_ppc )
 				pci_bridge_enable[cgboard_id] = (data & 0x20000000) ? 1 : 0;
 
 				if (data & 0x10000000)
-					cputag_set_input_line(space->machine, dsptag, INPUT_LINE_RESET, CLEAR_LINE);
+					cpunum_set_input_line(machine, dsp, INPUT_LINE_RESET, CLEAR_LINE);
 				else
-					cputag_set_input_line(space->machine, dsptag, INPUT_LINE_RESET, ASSERT_LINE);
+					cpunum_set_input_line(machine, dsp, INPUT_LINE_RESET, ASSERT_LINE);
 
 				if (data & 0x02000000)
-					cputag_set_input_line(space->machine, dsptag, INPUT_LINE_IRQ0, ASSERT_LINE);
+					cpunum_set_input_line(machine, dsp, INPUT_LINE_IRQ0, ASSERT_LINE);
 
 				if (data & 0x04000000)
-					cputag_set_input_line(space->machine, dsptag, INPUT_LINE_IRQ1, ASSERT_LINE);
+					cpunum_set_input_line(machine, dsp, INPUT_LINE_IRQ1, ASSERT_LINE);
 			}
 
 			if (ACCESSING_BITS_0_7)
@@ -197,7 +184,7 @@ WRITE32_HANDLER( cgboard_dsp_shared_w_ppc )
 {
 	if (cgboard_id < MAX_CG_BOARDS)
 	{
-		cpuexec_trigger(space->machine, 10000);		// Remove the timeout (a part of the GTI Club FIFO test workaround)
+		cpu_trigger(machine, 10000);		// Remove the timeout (a part of the GTI Club FIFO test workaround)
 		COMBINE_DATA(dsp_shared_ram[cgboard_id] + (offset + (dsp_shared_ram_bank[cgboard_id] * DSP_BANK_SIZE_WORD)));
 	}
 }
@@ -211,7 +198,7 @@ static UINT32 dsp_comm_sharc_r(int board, int offset)
 	return dsp_comm_ppc[board][offset];
 }
 
-static void dsp_comm_sharc_w(const address_space *space, int board, int offset, UINT32 data)
+static void dsp_comm_sharc_w(int board, int offset, UINT32 data)
 {
 	if (offset >= 2)
 	{
@@ -223,13 +210,15 @@ static void dsp_comm_sharc_w(const address_space *space, int board, int offset, 
 		case CGBOARD_TYPE_ZR107:
 		case CGBOARD_TYPE_GTICLUB:
 		{
-			//cputag_set_input_line(machine, "dsp", SHARC_INPUT_FLAG0, ASSERT_LINE);
-			sharc_set_flag_input(cputag_get_cpu(space->machine, "dsp"), 0, ASSERT_LINE);
+			//cpunum_set_input_line(Machine, 2, SHARC_INPUT_FLAG0, ASSERT_LINE);
+			cpuintrf_push_context(2);
+			sharc_set_flag_input(0, ASSERT_LINE);
+			cpuintrf_pop_context();
 
 			if (offset == 1)
 			{
 				if (data & 0x03)
-					cputag_set_input_line(space->machine, "dsp", INPUT_LINE_IRQ2, ASSERT_LINE);
+					cpunum_set_input_line(Machine, 2, INPUT_LINE_IRQ2, ASSERT_LINE);
 			}
 			break;
 		}
@@ -237,23 +226,22 @@ static void dsp_comm_sharc_w(const address_space *space, int board, int offset, 
 		case CGBOARD_TYPE_NWKTR:
 		case CGBOARD_TYPE_HANGPLT:
 		{
-			const char *dsptag = (board == 0) ? "dsp" : "dsp2";
-			const device_config *device = devtag_get_device(space->machine, dsptag);
-
 			if (offset == 1)
 			{
 				nwk_device_sel[board] = data;
 
 				if (data & 0x01 || data & 0x10)
 				{
-					sharc_set_flag_input(device, 1, ASSERT_LINE);
+					cpuintrf_push_context((board == 0) ? 2 : 3);
+					sharc_set_flag_input(1, ASSERT_LINE);
+					cpuintrf_pop_context();
 				}
 
 				if (texture_bank[board] != -1)
 				{
 					int offset = (data & 0x08) ? 1 : 0;
 
-					memory_set_bank(space->machine, texture_bank[board], offset);
+					memory_set_bank(texture_bank[board], offset);
 				}
 			}
 			break;
@@ -267,14 +255,14 @@ static void dsp_comm_sharc_w(const address_space *space, int board, int offset, 
 				{
 					int offset = (data & 0x08) ? 1 : 0;
 
-					memory_set_bank(space->machine, texture_bank[board], offset);
+					memory_set_bank(texture_bank[board], offset);
 				}
 			}
 			break;
 		}
 	}
 
-//  printf("%s:cgboard_dsp_comm_w_sharc: %08X, %08X, %08X\n", cpuexec_describe_context(space->machine), data, offset, mem_mask);
+//  printf("cgboard_dsp_comm_w_sharc: %08X, %08X, %08X at %08X\n", data, offset, mem_mask, activecpu_get_pc());
 
 	dsp_comm_sharc[board][offset] = data;
 }
@@ -315,7 +303,7 @@ READ32_HANDLER( cgboard_0_comm_sharc_r )
 
 WRITE32_HANDLER( cgboard_0_comm_sharc_w )
 {
-	dsp_comm_sharc_w(space, 0, offset, data);
+	dsp_comm_sharc_w(0, offset, data);
 }
 
 READ32_HANDLER( cgboard_0_shared_sharc_r )
@@ -335,7 +323,7 @@ READ32_HANDLER( cgboard_1_comm_sharc_r )
 
 WRITE32_HANDLER( cgboard_1_comm_sharc_w )
 {
-	dsp_comm_sharc_w(space, 1, offset, data);
+	dsp_comm_sharc_w(1, offset, data);
 }
 
 READ32_HANDLER( cgboard_1_shared_sharc_r )
@@ -350,28 +338,35 @@ WRITE32_HANDLER( cgboard_1_shared_sharc_w )
 
 /*****************************************************************************/
 
-static UINT32 nwk_fifo_r(const address_space *space, int board)
+static UINT32 nwk_fifo_r(int board)
 {
-	const char *dsptag = (board == 0) ? "dsp" : "dsp2";
-	const device_config *device = devtag_get_device(space->machine, dsptag);
+	int cpu = (board == 0) ? 2 : 3;
 	UINT32 data;
 
 	if (nwk_fifo_read_ptr[board] < nwk_fifo_half_full_r)
 	{
-		sharc_set_flag_input(device, 1, CLEAR_LINE);
+		cpuintrf_push_context(cpu);
+		sharc_set_flag_input(1, CLEAR_LINE);
+		cpuintrf_pop_context();
 	}
 	else
 	{
-		sharc_set_flag_input(device, 1, ASSERT_LINE);
+		cpuintrf_push_context(cpu);
+		sharc_set_flag_input(1, ASSERT_LINE);
+		cpuintrf_pop_context();
 	}
 
 	if (nwk_fifo_read_ptr[board] < nwk_fifo_full)
 	{
-		sharc_set_flag_input(device, 2, ASSERT_LINE);
+		cpuintrf_push_context(cpu);
+		sharc_set_flag_input(2, ASSERT_LINE);
+		cpuintrf_pop_context();
 	}
 	else
 	{
-		sharc_set_flag_input(device, 2, CLEAR_LINE);
+		cpuintrf_push_context(cpu);
+		sharc_set_flag_input(2, CLEAR_LINE);
+		cpuintrf_pop_context();
 	}
 
 	data = nwk_fifo[board][nwk_fifo_read_ptr[board]];
@@ -381,21 +376,26 @@ static UINT32 nwk_fifo_r(const address_space *space, int board)
 	return data;
 }
 
-static void nwk_fifo_w(running_machine *machine, int board, UINT32 data)
+static void nwk_fifo_w(int board, UINT32 data)
 {
-	const char *dsptag = (board == 0) ? "dsp" : "dsp2";
-	const device_config *device = devtag_get_device(machine, dsptag);
+	int cpu = (board == 0) ? 2 : 3;
 
 	if (nwk_fifo_write_ptr[board] < nwk_fifo_half_full_w)
 	{
-		sharc_set_flag_input(device, 1, ASSERT_LINE);
+		cpuintrf_push_context(cpu);
+		sharc_set_flag_input(1, ASSERT_LINE);
+		cpuintrf_pop_context();
 	}
 	else
 	{
-		sharc_set_flag_input(device, 1, CLEAR_LINE);
+		cpuintrf_push_context(cpu);
+		sharc_set_flag_input(1, CLEAR_LINE);
+		cpuintrf_pop_context();
 	}
 
-	sharc_set_flag_input(device, 2, ASSERT_LINE);
+	cpuintrf_push_context(cpu);
+	sharc_set_flag_input(2, ASSERT_LINE);
+	cpuintrf_pop_context();
 
 	nwk_fifo[board][nwk_fifo_write_ptr[board]] = data;
 	nwk_fifo_write_ptr[board]++;
@@ -411,19 +411,17 @@ static void nwk_fifo_w(running_machine *machine, int board, UINT32 data)
 static UINT32 *K033906_reg[MAX_K033906_CHIPS];
 static UINT32 *K033906_ram[MAX_K033906_CHIPS];
 
-void K033906_init(running_machine *machine)
+void K033906_init(void)
 {
 	int i;
 	for (i=0; i < MAX_K033906_CHIPS; i++)
 	{
-		K033906_reg[i] = auto_alloc_array(machine, UINT32, 256);
-		K033906_ram[i] = auto_alloc_array(machine, UINT32, 32768);
-		state_save_register_item_pointer(machine, "K033906", NULL, i, K033906_reg[i], 256);
-		state_save_register_item_pointer(machine, "K033906", NULL, i, K033906_ram[i], 32768);
+		K033906_reg[i] = auto_malloc(sizeof(UINT32) * 256);
+		K033906_ram[i] = auto_malloc(sizeof(UINT32) * 32768);
 	}
 }
 
-static UINT32 K033906_r(const address_space *space, int chip, int reg)
+static UINT32 K033906_r(int chip, int reg)
 {
 	switch(reg)
 	{
@@ -433,12 +431,12 @@ static UINT32 K033906_r(const address_space *space, int chip, int reg)
 		case 0x0f:		return K033906_reg[chip][0x0f];		// interrupt_line, interrupt_pin, min_gnt, max_lat
 
 		default:
-			fatalerror("%s:K033906_r: %d, %08X", cpuexec_describe_context(space->machine), chip, reg);
+			fatalerror("K033906_r: %d, %08X at %08X", chip, reg, activecpu_get_pc());
 	}
 	return 0;
 }
 
-static void K033906_w(const address_space *space, int chip, int reg, UINT32 data)
+static void K033906_w(int chip, int reg, UINT32 data)
 {
 	switch(reg)
 	{
@@ -469,8 +467,7 @@ static void K033906_w(const address_space *space, int chip, int reg, UINT32 data
 
 		case 0x10:		// initEnable
 		{
-			const device_config *device = device_list_find_by_index(space->machine->config->devicelist, VOODOO_GRAPHICS, chip);
-			voodoo_set_init_enable(device, data);
+			voodoo_set_init_enable(chip, data);
 			break;
 		}
 
@@ -482,7 +479,7 @@ static void K033906_w(const address_space *space, int chip, int reg, UINT32 data
 			break;
 
 		default:
-			fatalerror("%s:K033906_w: %d, %08X, %08X", cpuexec_describe_context(space->machine), chip, data, reg);
+			fatalerror("K033906_w: %d, %08X, %08X at %08X", chip, data, reg, activecpu_get_pc());
 	}
 }
 
@@ -490,13 +487,13 @@ READ32_HANDLER(K033906_0_r)
 {
 	if (nwk_device_sel[0] & 0x01)
 	{
-		return nwk_fifo_r(space, 0);
+		return nwk_fifo_r(0);
 	}
 	else
 	{
 		if (pci_bridge_enable[0])
 		{
-			return K033906_r(space, 0, offset);
+			return K033906_r(0, offset);
 		}
 		else
 		{
@@ -509,7 +506,7 @@ WRITE32_HANDLER(K033906_0_w)
 {
 	if (pci_bridge_enable[0])
 	{
-		K033906_w(space, 0, offset, data);
+		K033906_w(0, offset, data);
 	}
 	else
 	{
@@ -521,13 +518,13 @@ READ32_HANDLER(K033906_1_r)
 {
 	if (nwk_device_sel[1] & 0x01)
 	{
-		return nwk_fifo_r(space, 1);
+		return nwk_fifo_r(1);
 	}
 	else
 	{
 		if (pci_bridge_enable[1])
 		{
-			return K033906_r(space, 1, offset);
+			return K033906_r(1, offset);
 		}
 		else
 		{
@@ -540,7 +537,7 @@ WRITE32_HANDLER(K033906_1_w)
 {
 	if (pci_bridge_enable[1])
 	{
-		K033906_w(space, 1, offset, data);
+		K033906_w(1, offset, data);
 	}
 	else
 	{
@@ -550,11 +547,11 @@ WRITE32_HANDLER(K033906_1_w)
 
 /*****************************************************************************/
 
-WRITE32_DEVICE_HANDLER(nwk_fifo_0_w)
+WRITE32_HANDLER(nwk_fifo_0_w)
 {
 	if (nwk_device_sel[0] & 0x01)
 	{
-		nwk_fifo_w(device->machine, 0, data);
+		nwk_fifo_w(0, data);
 	}
 	else if (nwk_device_sel[0] & 0x02)
 	{
@@ -563,15 +560,15 @@ WRITE32_DEVICE_HANDLER(nwk_fifo_0_w)
 	}
 	else
 	{
-		voodoo_w(device, offset ^ 0x80000, data, mem_mask);
+		voodoo_0_w(machine, offset ^ 0x80000, data, mem_mask);
 	}
 }
 
-WRITE32_DEVICE_HANDLER(nwk_fifo_1_w)
+WRITE32_HANDLER(nwk_fifo_1_w)
 {
 	if (nwk_device_sel[1] & 0x01)
 	{
-		nwk_fifo_w(device->machine, 1, data);
+		nwk_fifo_w(1, data);
 	}
 	else if (nwk_device_sel[1] & 0x02)
 	{
@@ -580,11 +577,11 @@ WRITE32_DEVICE_HANDLER(nwk_fifo_1_w)
 	}
 	else
 	{
-		voodoo_w(device, offset ^ 0x80000, data, mem_mask);
+		voodoo_1_w(machine, offset ^ 0x80000, data, mem_mask);
 	}
 }
 
-READ32_DEVICE_HANDLER(nwk_voodoo_0_r)
+READ32_HANDLER(nwk_voodoo_0_r)
 {
 	if ((nwk_device_sel[0] == 0x4) && offset >= 0x100000 && offset < 0x200000)
 	{
@@ -592,11 +589,11 @@ READ32_DEVICE_HANDLER(nwk_voodoo_0_r)
 	}
 	else
 	{
-		return voodoo_r(device, offset, mem_mask);
+		return voodoo_0_r(machine, offset, mem_mask);
 	}
 }
 
-READ32_DEVICE_HANDLER(nwk_voodoo_1_r)
+READ32_HANDLER(nwk_voodoo_1_r)
 {
 	if ((nwk_device_sel[1] == 0x4) && offset >= 0x100000 && offset < 0x200000)
 	{
@@ -604,15 +601,15 @@ READ32_DEVICE_HANDLER(nwk_voodoo_1_r)
 	}
 	else
 	{
-		return voodoo_r(device, offset, mem_mask);
+		return voodoo_1_r(machine, offset, mem_mask);
 	}
 }
 
-WRITE32_DEVICE_HANDLER(nwk_voodoo_0_w)
+WRITE32_HANDLER(nwk_voodoo_0_w)
 {
 	if (nwk_device_sel[0] & 0x01)
 	{
-		nwk_fifo_w(device->machine, 0, data);
+		nwk_fifo_w(0, data);
 	}
 	else if (nwk_device_sel[0] & 0x02)
 	{
@@ -621,15 +618,15 @@ WRITE32_DEVICE_HANDLER(nwk_voodoo_0_w)
 	}
 	else
 	{
-		voodoo_w(device, offset, data, mem_mask);
+		voodoo_0_w(machine, offset, data, mem_mask);
 	}
 }
 
-WRITE32_DEVICE_HANDLER(nwk_voodoo_1_w)
+WRITE32_HANDLER(nwk_voodoo_1_w)
 {
 	if (nwk_device_sel[1] & 0x01)
 	{
-		nwk_fifo_w(device->machine, 1, data);
+		nwk_fifo_w(1, data);
 	}
 	else if (nwk_device_sel[1] & 0x02)
 	{
@@ -638,7 +635,7 @@ WRITE32_DEVICE_HANDLER(nwk_voodoo_1_w)
 	}
 	else
 	{
-		voodoo_w(device, offset, data, mem_mask);
+		voodoo_1_w(machine, offset, data, mem_mask);
 	}
 }
 

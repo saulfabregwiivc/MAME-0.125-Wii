@@ -8,6 +8,7 @@
 
 UINT16 *gaiden_videoram,*gaiden_videoram2,*gaiden_videoram3;
 int gaiden_sprite_sizey;
+//int raiga_alpha;
 
 static tilemap *text_layer,*foreground,*background;
 static bitmap_t *sprite_bitmap, *tile_bitmap_bg, *tile_bitmap_fg;
@@ -76,28 +77,13 @@ static TILE_GET_INFO( get_tx_tile_info )
 VIDEO_START( gaiden )
 {
 	/* set up tile layers */
-	background = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,  16, 16, 64, 32);
-	foreground = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,  16, 16, 64, 32);
-	text_layer = tilemap_create(machine, get_tx_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
+	background = tilemap_create(get_bg_tile_info, tilemap_scan_rows,  16, 16, 64, 32);
+	foreground = tilemap_create(get_fg_tile_info, tilemap_scan_rows,  16, 16, 64, 32);
+	text_layer = tilemap_create(get_tx_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
 
 	tilemap_set_transparent_pen(background, 0);
 	tilemap_set_transparent_pen(foreground, 0);
 	tilemap_set_transparent_pen(text_layer, 0);
-}
-
-VIDEO_START( mastninj )
-{
-	/* set up tile layers */
-	background = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,  16, 16, 64, 32);
-	foreground = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,  16, 16, 64, 32);
-	text_layer = tilemap_create(machine, get_tx_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
-
-//  tilemap_set_transparent_pen(background, 15);
-	tilemap_set_transparent_pen(foreground, 15);
-	tilemap_set_transparent_pen(text_layer, 15);
-
-	tilemap_set_scrolldx(background, -248, 248);
-	tilemap_set_scrolldx(foreground, -252, 252);
 }
 
 VIDEO_START( raiga )
@@ -106,27 +92,27 @@ VIDEO_START( raiga )
 	int height = video_screen_get_height(machine->primary_screen);
 
 	/* set up tile layers */
-	tile_bitmap_bg = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
-	tile_bitmap_fg = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	tile_bitmap_bg = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
+	tile_bitmap_fg = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 
-	background = tilemap_create(machine, get_bg_tile_info,	   tilemap_scan_rows,16,16,64,32);
-	foreground = tilemap_create(machine, get_fg_tile_info_raiga,tilemap_scan_rows,16,16,64,32);
-	text_layer = tilemap_create(machine, get_tx_tile_info,	   tilemap_scan_rows, 8, 8,32,32);
+	background = tilemap_create(get_bg_tile_info,	   tilemap_scan_rows,16,16,64,32);
+	foreground = tilemap_create(get_fg_tile_info_raiga,tilemap_scan_rows,16,16,64,32);
+	text_layer = tilemap_create(get_tx_tile_info,	   tilemap_scan_rows, 8, 8,32,32);
 
 	tilemap_set_transparent_pen(background,0);
 	tilemap_set_transparent_pen(foreground,0);
 	tilemap_set_transparent_pen(text_layer,0);
 
 	/* set up sprites */
-	sprite_bitmap = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	sprite_bitmap = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 }
 
 VIDEO_START( drgnbowl )
 {
 	/* set up tile layers */
-	background = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,       16, 16, 64, 32);
-	foreground = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,  16, 16, 64, 32);
-	text_layer = tilemap_create(machine, get_tx_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
+	background = tilemap_create(get_bg_tile_info, tilemap_scan_rows,       16, 16, 64, 32);
+	foreground = tilemap_create(get_fg_tile_info, tilemap_scan_rows,  16, 16, 64, 32);
+	text_layer = tilemap_create(get_tx_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
 
 	tilemap_set_transparent_pen(foreground, 15);
 	tilemap_set_transparent_pen(text_layer, 15);
@@ -194,7 +180,7 @@ WRITE16_HANDLER( gaiden_videoram3_w )
 WRITE16_HANDLER( gaiden_flip_w )
 {
 	if (ACCESSING_BITS_0_7)
-		flip_screen_set(space->machine, data & 1);
+		flip_screen_set(data & 1);
 }
 
 
@@ -344,7 +330,7 @@ static void gaiden_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
 			if (ypos >= 256)
 				ypos -= 512;
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				flipx = !flipx;
 				flipy = !flipy;
@@ -375,12 +361,13 @@ static void gaiden_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
 					int sx = xpos + 8 * (flipx ? (sizex - 1 - col) : col);
 					int sy = ypos + 8 * (flipy ? (sizey - 1 - row) : row);
 
-					pdrawgfx_transpen_raw(bitmap, cliprect, gfx,
+					pdrawgfx(bitmap, gfx,
 						number + layout[row][col],
 						gfx->color_base + color * gfx->color_granularity,
 						flipx, flipy,
 						sx, sy,
-						machine->priority_bitmap, priority_mask, 0);
+						cliprect, TRANSPARENCY_PEN_RAW, 0,
+						priority_mask);
 				}
 			}
 		}
@@ -439,7 +426,7 @@ static void raiga_draw_sprites(running_machine *machine, bitmap_t *bitmap_bg, bi
 			if (ypos >= 256)
 				ypos -= 512;
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				flipx = !flipx;
 				flipy = !flipy;
@@ -475,12 +462,13 @@ static void raiga_draw_sprites(running_machine *machine, bitmap_t *bitmap_bg, bi
 						int sx = xpos + 8 * (flipx ? (sizex - 1 - col) : col);
 						int sy = ypos + 8 * (flipy ? (sizey - 1 - row) : row);
 
-						pdrawgfx_transpen_raw(bitmap_sp, cliprect, gfx,
+						pdrawgfx(bitmap_sp, gfx,
 							number + layout[row][col],
 							gfx->color_base + color * gfx->color_granularity,
 							flipx, flipy,
 							sx, sy,
-							machine->priority_bitmap, priority_mask, 0);
+							cliprect, TRANSPARENCY_PEN_RAW, 0,
+							priority_mask);
 					}
 				}
 			}
@@ -495,12 +483,13 @@ static void raiga_draw_sprites(running_machine *machine, bitmap_t *bitmap_bg, bi
 						int sx = xpos + 8 * (flipx ? (sizex - 1 - col) : col);
 						int sy = ypos + 8 * (flipy ? (sizey - 1 - row) : row);
 
-						pdrawgfx_transpen_raw(bitmap, cliprect, gfx,
+						pdrawgfx(bitmap, gfx,
 							number + layout[row][col],
 							gfx->color_base + color * gfx->color_granularity,
 							flipx, flipy,
 							sx, sy,
-							machine->priority_bitmap, priority_mask, 0);
+							cliprect, TRANSPARENCY_PEN_RAW, 0,
+							priority_mask);
 					}
 				}
 			}
@@ -552,26 +541,30 @@ static void drgnbowl_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 		else
 			priority_mask = 0;
 
-		pdrawgfx_transpen_raw(bitmap,cliprect,machine->gfx[3],
+		pdrawgfx(bitmap,machine->gfx[3],
 				code,
 				machine->gfx[3]->color_base + color * machine->gfx[3]->color_granularity,
 				flipx,flipy,x,y,
-				machine->priority_bitmap, priority_mask,15);
+				cliprect,
+				TRANSPARENCY_PEN_RAW,15,
+				priority_mask);
 
 		/* wrap x*/
-		pdrawgfx_transpen_raw(bitmap,cliprect,machine->gfx[3],
+		pdrawgfx(bitmap,machine->gfx[3],
 				code,
 				machine->gfx[3]->color_base + color * machine->gfx[3]->color_granularity,
 				flipx,flipy,x-512,y,
-				machine->priority_bitmap, priority_mask,15);
+				cliprect,
+				TRANSPARENCY_PEN_RAW,15,
+				priority_mask);
 
 	}
 }
 
 VIDEO_UPDATE( gaiden )
 {
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
-	bitmap_fill(bitmap, cliprect, 0x200);
+	fillbitmap(priority_bitmap, 0, cliprect);
+	fillbitmap(bitmap, 0x200, cliprect);
 
 	tilemap_draw(bitmap, cliprect, background, 0, 1);
 	tilemap_draw(bitmap, cliprect, foreground, 0, 2);
@@ -583,11 +576,11 @@ VIDEO_UPDATE( gaiden )
 
 VIDEO_UPDATE( raiga )
 {
-	bitmap_fill(screen->machine->priority_bitmap,    cliprect, 0);
+	fillbitmap(priority_bitmap,    0, cliprect);
 
-	bitmap_fill(tile_bitmap_bg, cliprect, 0x200);
-	bitmap_fill(tile_bitmap_fg,     cliprect, 0);
-	bitmap_fill(sprite_bitmap,      cliprect, 0);
+	fillbitmap(tile_bitmap_bg, 0x200, cliprect);
+	fillbitmap(tile_bitmap_fg,     0, cliprect);
+	fillbitmap(sprite_bitmap,      0, cliprect);
 
 	/* draw tilemaps into a 16-bit bitmap */
 	tilemap_draw(tile_bitmap_bg, cliprect,background, 0, 1);
@@ -607,7 +600,7 @@ VIDEO_UPDATE( raiga )
 
 VIDEO_UPDATE( drgnbowl )
 {
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
+	fillbitmap(priority_bitmap, 0, cliprect);
 
 	tilemap_draw(bitmap, cliprect, background, 0, 1);
 	tilemap_draw(bitmap, cliprect, foreground, 0, 2);

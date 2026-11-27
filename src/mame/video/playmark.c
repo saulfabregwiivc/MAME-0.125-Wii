@@ -1,6 +1,4 @@
 #include "driver.h"
-#include "includes/playmark.h"
-
 
 UINT16 *bigtwin_bgvideoram;
 UINT16 *wbeachvl_videoram1,*wbeachvl_videoram2,*wbeachvl_videoram3;
@@ -113,8 +111,8 @@ static TILE_GET_INFO( hrdtimes_get_bg_tile_info )
 
 VIDEO_START( bigtwin )
 {
-	tx_tilemap = tilemap_create(machine, bigtwin_get_tx_tile_info,tilemap_scan_rows, 8, 8,64,32);
-	fg_tilemap = tilemap_create(machine, bigtwin_get_fg_tile_info,tilemap_scan_rows,     16,16,32,32);
+	tx_tilemap = tilemap_create(bigtwin_get_tx_tile_info,tilemap_scan_rows, 8, 8,64,32);
+	fg_tilemap = tilemap_create(bigtwin_get_fg_tile_info,tilemap_scan_rows,     16,16,32,32);
 
 	tilemap_set_transparent_pen(tx_tilemap,0);
 
@@ -126,9 +124,9 @@ VIDEO_START( bigtwin )
 
 VIDEO_START( wbeachvl )
 {
-	tx_tilemap = tilemap_create(machine, wbeachvl_get_tx_tile_info,tilemap_scan_rows, 8, 8,64,32);
-	fg_tilemap = tilemap_create(machine, wbeachvl_get_fg_tile_info,tilemap_scan_rows,16,16,64,32);
-	bg_tilemap = tilemap_create(machine, wbeachvl_get_bg_tile_info,tilemap_scan_rows,     16,16,64,32);
+	tx_tilemap = tilemap_create(wbeachvl_get_tx_tile_info,tilemap_scan_rows, 8, 8,64,32);
+	fg_tilemap = tilemap_create(wbeachvl_get_fg_tile_info,tilemap_scan_rows,16,16,64,32);
+	bg_tilemap = tilemap_create(wbeachvl_get_bg_tile_info,tilemap_scan_rows,     16,16,64,32);
 
 	tilemap_set_transparent_pen(tx_tilemap,0);
 	tilemap_set_transparent_pen(fg_tilemap,0);
@@ -140,8 +138,8 @@ VIDEO_START( wbeachvl )
 
 VIDEO_START( excelsr )
 {
-	tx_tilemap = tilemap_create(machine, bigtwin_get_tx_tile_info,tilemap_scan_rows,16,16,32,32);
-	fg_tilemap = tilemap_create(machine, bigtwin_get_fg_tile_info,tilemap_scan_rows,     16,16,32,32);
+	tx_tilemap = tilemap_create(bigtwin_get_tx_tile_info,tilemap_scan_rows,16,16,32,32);
+	fg_tilemap = tilemap_create(bigtwin_get_fg_tile_info,tilemap_scan_rows,     16,16,32,32);
 
 	tilemap_set_transparent_pen(tx_tilemap,0);
 
@@ -152,9 +150,9 @@ VIDEO_START( excelsr )
 
 VIDEO_START( hotmind )
 {
-	tx_tilemap = tilemap_create(machine, hrdtimes_get_tx_tile_info,tilemap_scan_rows, 8, 8,64,64);
-	fg_tilemap = tilemap_create(machine, hrdtimes_get_fg_tile_info,tilemap_scan_rows,16,16,32,32);
-	bg_tilemap = tilemap_create(machine, hrdtimes_get_bg_tile_info,tilemap_scan_rows,     16,16,32,32);
+	tx_tilemap = tilemap_create(hrdtimes_get_tx_tile_info,tilemap_scan_rows, 8, 8,64,64);
+	fg_tilemap = tilemap_create(hrdtimes_get_fg_tile_info,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap = tilemap_create(hrdtimes_get_bg_tile_info,tilemap_scan_rows,     16,16,32,32);
 
 	tilemap_set_transparent_pen(tx_tilemap,0);
 	tilemap_set_transparent_pen(fg_tilemap,0);
@@ -174,9 +172,9 @@ VIDEO_START( hotmind )
 
 VIDEO_START( hrdtimes )
 {
-	tx_tilemap = tilemap_create(machine, hrdtimes_get_tx_tile_info,tilemap_scan_rows, 8, 8,64,64);
-	fg_tilemap = tilemap_create(machine, hrdtimes_get_fg_tile_info,tilemap_scan_rows,16,16,32,32);
-	bg_tilemap = tilemap_create(machine, hrdtimes_get_bg_tile_info,tilemap_scan_rows,     16,16,32,32);
+	tx_tilemap = tilemap_create(hrdtimes_get_tx_tile_info,tilemap_scan_rows, 8, 8,64,64);
+	fg_tilemap = tilemap_create(hrdtimes_get_fg_tile_info,tilemap_scan_rows,16,16,32,32);
+	bg_tilemap = tilemap_create(hrdtimes_get_bg_tile_info,tilemap_scan_rows,     16,16,32,32);
 
 	tilemap_set_transparent_pen(tx_tilemap,0);
 	tilemap_set_transparent_pen(fg_tilemap,0);
@@ -252,7 +250,7 @@ WRITE16_HANDLER( bigtwin_paletteram_w )
 	g |= ((val & 0x04) >> 2);
 	b |= ((val & 0x02) >> 1);
 
-	palette_set_color_rgb(space->machine,offset,pal5bit(r),pal5bit(g),pal5bit(b));
+	palette_set_color_rgb(machine,offset,pal5bit(r),pal5bit(g),pal5bit(b));
 }
 
 WRITE16_HANDLER( bigtwin_scroll_w )
@@ -361,16 +359,16 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 		if(!pri && (color & 0x0c) == 0x0c)
 			pri = 2;
 
-		pdrawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		pdrawgfx(bitmap,machine->gfx[0],
 		 		 code,
 				 color,
 				 flipx,0,
 				 sx + xoffset,sy + yoffset,
-				 machine->priority_bitmap,pri_masks[pri],0);
+				 cliprect,TRANSPARENCY_PEN,0,pri_masks[pri]);
 	}
 }
 
-static void draw_bitmap(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
+static void draw_bitmap(bitmap_t *bitmap, const rectangle *cliprect)
 {
 	int x,y,count;
 	int color;
@@ -389,7 +387,7 @@ static void draw_bitmap(running_machine *machine, bitmap_t *bitmap, const rectan
 				{
 					*BITMAP_ADDR16(bitmap, (y + bgscrolly) & 0x1ff, (x + bgscrollx) & 0x1ff) = 0x100 + color;
 
-					pri = BITMAP_ADDR8(machine->priority_bitmap, (y + bgscrolly) & 0x1ff, 0);
+					pri = BITMAP_ADDR8(priority_bitmap, (y + bgscrolly) & 0x1ff, 0);
 					pri[(x + bgscrollx) & 0x1ff] |= 2;
 				}
 				else
@@ -399,7 +397,7 @@ static void draw_bitmap(running_machine *machine, bitmap_t *bitmap, const rectan
 					{
 						*BITMAP_ADDR16(bitmap, (y / 2 + bgscrolly) & 0x1ff, (x / 2 + bgscrollx) & 0x1ff) = 0x100 + color;
 
-						pri = BITMAP_ADDR8(machine->priority_bitmap, (y / 2 + bgscrolly) & 0x1ff, 0);
+						pri = BITMAP_ADDR8(priority_bitmap, (y / 2 + bgscrolly) & 0x1ff, 0);
 						pri[(x / 2 + bgscrollx) & 0x1ff] |= 2;
 					}
 				}
@@ -412,11 +410,11 @@ static void draw_bitmap(running_machine *machine, bitmap_t *bitmap, const rectan
 
 VIDEO_UPDATE( bigtwin )
 {
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	tilemap_draw(bitmap,cliprect,fg_tilemap,0,0);
 	if (bg_enable)
-		draw_bitmap(screen->machine, bitmap, cliprect);
+		draw_bitmap(bitmap, cliprect);
 	draw_sprites(screen->machine, bitmap,cliprect,4);
 	tilemap_draw(bitmap,cliprect,tx_tilemap,0,0);
 	return 0;
@@ -424,11 +422,11 @@ VIDEO_UPDATE( bigtwin )
 
 VIDEO_UPDATE( excelsr )
 {
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	tilemap_draw(bitmap,cliprect,fg_tilemap,0,1);
 	if (bg_enable)
-		draw_bitmap(screen->machine, bitmap, cliprect);
+		draw_bitmap(bitmap, cliprect);
 	tilemap_draw(bitmap,cliprect,tx_tilemap,0,4);
 	draw_sprites(screen->machine,bitmap,cliprect,2);
 	return 0;
@@ -450,7 +448,7 @@ VIDEO_UPDATE( wbeachvl )
 		tilemap_set_scrollx(fg_tilemap,0,fgscrollx);
 	}
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	tilemap_draw(bitmap,cliprect,bg_tilemap,0,1);
 	tilemap_draw(bitmap,cliprect,fg_tilemap,0,2);
@@ -461,7 +459,7 @@ VIDEO_UPDATE( wbeachvl )
 
 VIDEO_UPDATE( hrdtimes )
 {
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	// video enabled
 	if(playmark_scroll[6] & 1)
@@ -472,6 +470,6 @@ VIDEO_UPDATE( hrdtimes )
 		tilemap_draw(bitmap,cliprect,tx_tilemap,0,0);
 	}
 	else
-		bitmap_fill(bitmap,cliprect,get_black_pen(screen->machine));
+		fillbitmap(bitmap,get_black_pen(screen->machine),cliprect);
 	return 0;
 }

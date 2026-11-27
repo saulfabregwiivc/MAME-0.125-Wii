@@ -4,36 +4,8 @@
 
     MAME Compressed Hunks of Data file format
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
@@ -43,7 +15,6 @@
 #include "sha1.h"
 #include <zlib.h>
 #include <time.h>
-#include <stddef.h>
 
 
 
@@ -142,7 +113,6 @@ struct _metadata_entry
 	UINT64					prev;			/* offset within the file of the previous header */
 	UINT32					length;			/* length of the metadata */
 	UINT32					metatag;		/* metadata tag */
-	UINT8					flags;			/* flag bits */
 };
 
 
@@ -207,17 +177,7 @@ typedef struct _av_codec_data av_codec_data;
 struct _av_codec_data
 {
 	avcomp_state *			compstate;
-	av_codec_compress_config compress;
-	av_codec_decompress_config decompress;
-};
-
-
-/* a single metadata hash entry */
-typedef struct _metadata_hash metadata_hash;
-struct _metadata_hash
-{
-	UINT8					tag[4];			/* tag of the metadata in big-endian */
-	UINT8					sha1[CHD_SHA1_BYTES]; /* hash */
+	av_codec_decompress_config decompconfig;
 };
 
 
@@ -262,8 +222,6 @@ static UINT32 crcmap_find_hunk(chd_file *chd, UINT32 hunknum, UINT32 crc, const 
 static chd_error metadata_find_entry(chd_file *chd, UINT32 metatag, UINT32 metaindex, metadata_entry *metaentry);
 static chd_error metadata_set_previous_next(chd_file *chd, UINT64 prevoffset, UINT64 nextoffset);
 static chd_error metadata_set_length(chd_file *chd, UINT64 offset, UINT32 length);
-static chd_error metadata_compute_hash(chd_file *chd, const UINT8 *rawsha1, UINT8 *finalsha1);
-static int CLIB_DECL metadata_hash_compare(const void *elem1, const void *elem2);
 
 /* zlib compression codec */
 static chd_error zlib_codec_init(chd_file *chd);
@@ -558,7 +516,7 @@ chd_error chd_create_file(core_file *file, UINT64 logicalbytes, UINT32 hunkbytes
 
 	/* build the header */
 	memset(&header, 0, sizeof(header));
-	header.length = CHD_V4_HEADER_SIZE;
+	header.length = CHD_V3_HEADER_SIZE;
 	header.version = CHD_HEADER_VERSION;
 	header.flags = CHDFLAGS_IS_WRITEABLE;
 	header.compression = compression;
@@ -634,7 +592,7 @@ chd_error chd_open_file(core_file *file, int mode, chd_file *parent, chd_file **
 		EARLY_EXIT(err = CHDERR_INVALID_PARAMETER);
 
 	/* allocate memory for the final result */
-	newchd = (chd_file *)malloc(sizeof(**chd));
+	newchd = malloc(sizeof(**chd));
 	if (newchd == NULL)
 		EARLY_EXIT(err = CHDERR_OUT_OF_MEMORY);
 	memset(newchd, 0, sizeof(*newchd));
@@ -686,15 +644,15 @@ chd_error chd_open_file(core_file *file, int mode, chd_file *parent, chd_file **
 		EARLY_EXIT(err);
 
 	/* allocate and init the hunk cache */
-	newchd->cache = (UINT8 *)malloc(newchd->header.hunkbytes);
-	newchd->compare = (UINT8 *)malloc(newchd->header.hunkbytes);
+	newchd->cache = malloc(newchd->header.hunkbytes);
+	newchd->compare = malloc(newchd->header.hunkbytes);
 	if (newchd->cache == NULL || newchd->compare == NULL)
 		EARLY_EXIT(err = CHDERR_OUT_OF_MEMORY);
 	newchd->cachehunk = ~0;
 	newchd->comparehunk = ~0;
 
 	/* allocate the temporary compressed buffer */
-	newchd->compressed = (UINT8 *)malloc(newchd->header.hunkbytes);
+	newchd->compressed = malloc(newchd->header.hunkbytes);
 	if (newchd->compressed == NULL)
 		EARLY_EXIT(err = CHDERR_OUT_OF_MEMORY);
 
@@ -854,7 +812,9 @@ void chd_close(chd_file *chd)
 	if (chd->owns_file && chd->file != NULL)
 		core_fclose(chd->file);
 
-	if (PRINTF_MAX_HUNK) printf("Max hunk = %d/%d\n", chd->maxhunk, chd->header.totalhunks);
+#if PRINTF_MAX_HUNK
+	printf("Max hunk = %d/%d\n", chd->maxhunk, chd->header.totalhunks);
+#endif
 
 	/* free our memory */
 	free(chd);
@@ -873,45 +833,33 @@ core_file *chd_core_file(chd_file *chd)
 
 
 /*-------------------------------------------------
-    chd_error_string - return an error string for
-    the given CHD error
+    chd_multi_filename - compute the indexed CHD
+    filename
 -------------------------------------------------*/
 
-const char *chd_error_string(chd_error err)
+#ifdef UNUSED_FUNCTION
+void chd_multi_filename(const char *origname, char *finalname, int index)
 {
-	switch (err)
-	{
-		case CHDERR_NONE:						return "no error";
-		case CHDERR_NO_INTERFACE:				return "no drive interface";
-		case CHDERR_OUT_OF_MEMORY:				return "out of memory";
-		case CHDERR_INVALID_FILE:				return "invalid file";
-		case CHDERR_INVALID_PARAMETER:			return "invalid parameter";
-		case CHDERR_INVALID_DATA:				return "invalid data";
-		case CHDERR_FILE_NOT_FOUND:				return "file not found";
-		case CHDERR_REQUIRES_PARENT:			return "requires parent";
-		case CHDERR_FILE_NOT_WRITEABLE:			return "file not writeable";
-		case CHDERR_READ_ERROR:					return "read error";
-		case CHDERR_WRITE_ERROR:				return "write error";
-		case CHDERR_CODEC_ERROR:				return "codec error";
-		case CHDERR_INVALID_PARENT:				return "invalid parent";
-		case CHDERR_HUNK_OUT_OF_RANGE:			return "hunk out of range";
-		case CHDERR_DECOMPRESSION_ERROR:		return "decompression error";
-		case CHDERR_COMPRESSION_ERROR:			return "compression error";
-		case CHDERR_CANT_CREATE_FILE:			return "can't create file";
-		case CHDERR_CANT_VERIFY:				return "can't verify file";
-		case CHDERR_NOT_SUPPORTED:				return "operation not supported";
-		case CHDERR_METADATA_NOT_FOUND:			return "can't find metadata";
-		case CHDERR_INVALID_METADATA_SIZE:		return "invalid metadata size";
-		case CHDERR_UNSUPPORTED_VERSION:		return "unsupported CHD version";
-		case CHDERR_VERIFY_INCOMPLETE:			return "incomplete verify";
-		case CHDERR_INVALID_METADATA:			return "invalid metadata";
-		case CHDERR_INVALID_STATE:				return "invalid state";
-		case CHDERR_OPERATION_PENDING:			return "operation pending";
-		case CHDERR_NO_ASYNC_OPERATION:			return "no async operation in progress";
-		case CHDERR_UNSUPPORTED_FORMAT:			return "unsupported format";
-		default:								return "undocumented error";
-	}
+	char *extension;
+	char findex[5];
+
+	/* copy the original name */
+	strcpy(finalname, origname);
+
+	/* determine the offset of the extension period */
+	extension = strchr(finalname, '.');
+	if (extension == NULL)
+		extension = finalname + strlen(finalname);
+
+	/* compute our extension */
+	sprintf(findex, ".%3d", index);
+	if (findex[1] == ' ')
+		findex[1] = 'c';
+	if (findex[2] == ' ')
+		findex[2] = 'h';
+	strcpy(extension, findex);
 }
+#endif
 
 
 
@@ -1035,7 +983,7 @@ chd_error chd_read(chd_file *chd, UINT32 hunknum, void *buffer)
 	wait_for_pending_async(chd);
 
 	/* perform the read */
-	return hunk_read_into_memory(chd, hunknum, (UINT8 *)buffer);
+	return hunk_read_into_memory(chd, hunknum, buffer);
 }
 
 
@@ -1089,7 +1037,7 @@ chd_error chd_write(chd_file *chd, UINT32 hunknum, const void *buffer)
 	wait_for_pending_async(chd);
 
 	/* then write out the hunk */
-	return hunk_write_from_memory(chd, hunknum, (const UINT8 *)buffer);
+	return hunk_write_from_memory(chd, hunknum, buffer);
 }
 
 
@@ -1146,7 +1094,7 @@ chd_error chd_async_complete(chd_file *chd)
 	osd_work_item_release(chd->workitem);
 	chd->workitem = NULL;
 
-	return (chd_error)(ptrdiff_t)result;
+	return (chd_error)result;
 }
 
 
@@ -1160,7 +1108,7 @@ chd_error chd_async_complete(chd_file *chd)
     of the given type
 -------------------------------------------------*/
 
-chd_error chd_get_metadata(chd_file *chd, UINT32 searchtag, UINT32 searchindex, void *output, UINT32 outputlen, UINT32 *resultlen, UINT32 *resulttag, UINT8 *resultflags)
+chd_error chd_get_metadata(chd_file *chd, UINT32 searchtag, UINT32 searchindex, void *output, UINT32 outputlen, UINT32 *resultlen, UINT32 *resulttag)
 {
 	metadata_entry metaentry;
 	chd_error err;
@@ -1208,8 +1156,6 @@ chd_error chd_get_metadata(chd_file *chd, UINT32 searchtag, UINT32 searchindex, 
 		*resultlen = metaentry.length;
 	if (resulttag != NULL)
 		*resulttag = metaentry.metatag;
-	if (resultflags != NULL)
-		*resultflags = metaentry.flags;
 	return CHDERR_NONE;
 }
 
@@ -1219,7 +1165,7 @@ chd_error chd_get_metadata(chd_file *chd, UINT32 searchtag, UINT32 searchindex, 
     of the given type
 -------------------------------------------------*/
 
-chd_error chd_set_metadata(chd_file *chd, UINT32 metatag, UINT32 metaindex, const void *inputbuf, UINT32 inputlen, UINT8 flags)
+chd_error chd_set_metadata(chd_file *chd, UINT32 metatag, UINT32 metaindex, const void *inputbuf, UINT32 inputlen)
 {
 	UINT8 raw_meta_header[METADATA_HEADER_SIZE];
 	metadata_entry metaentry;
@@ -1239,10 +1185,6 @@ chd_error chd_set_metadata(chd_file *chd, UINT32 metatag, UINT32 metaindex, cons
 	if (inputlen < 1)
 		return CHDERR_INVALID_PARAMETER;
 
-	/* no more than 16MB */
-	if (inputlen >= 16 * 1024 * 1024)
-		return CHDERR_INVALID_PARAMETER;
-
 	/* wait for any pending async operations */
 	wait_for_pending_async(chd);
 
@@ -1256,15 +1198,16 @@ chd_error chd_set_metadata(chd_file *chd, UINT32 metatag, UINT32 metaindex, cons
 		core_fseek(chd->file, metaentry.offset + METADATA_HEADER_SIZE, SEEK_SET);
 		count = core_fwrite(chd->file, inputbuf, inputlen);
 		if (count != inputlen)
-		{
-			err = CHDERR_WRITE_ERROR;
-			goto update;
-		}
+			return CHDERR_WRITE_ERROR;
 
 		/* if the lengths don't match, we need to update the length in our header */
 		if (inputlen != metaentry.length)
+		{
 			err = metadata_set_length(chd, metaentry.offset, inputlen);
-		goto update;
+			if (err != CHDERR_NONE)
+				return err;
+		}
+		return CHDERR_NONE;
 	}
 
 	/* if we already have an entry, unlink it */
@@ -1272,12 +1215,12 @@ chd_error chd_set_metadata(chd_file *chd, UINT32 metatag, UINT32 metaindex, cons
 	{
 		err = metadata_set_previous_next(chd, metaentry.prev, metaentry.next);
 		if (err != CHDERR_NONE)
-			goto update;
+			return err;
 	}
 
 	/* now build us a new entry */
 	put_bigendian_uint32(&raw_meta_header[0], metatag);
-	put_bigendian_uint32(&raw_meta_header[4], (inputlen & 0x00ffffff) | (flags << 24));
+	put_bigendian_uint32(&raw_meta_header[4], inputlen);
 	put_bigendian_uint64(&raw_meta_header[8], (err == CHDERR_NONE) ? metaentry.next : 0);
 
 	/* write out the new header */
@@ -1285,28 +1228,20 @@ chd_error chd_set_metadata(chd_file *chd, UINT32 metatag, UINT32 metaindex, cons
 	core_fseek(chd->file, offset, SEEK_SET);
 	count = core_fwrite(chd->file, raw_meta_header, sizeof(raw_meta_header));
 	if (count != sizeof(raw_meta_header))
-	{
-		err = CHDERR_WRITE_ERROR;
-		goto update;
-	}
+		return CHDERR_WRITE_ERROR;
 
 	/* follow that with the data */
 	core_fseek(chd->file, offset + METADATA_HEADER_SIZE, SEEK_SET);
 	count = core_fwrite(chd->file, inputbuf, inputlen);
 	if (count != inputlen)
-	{
-		err = CHDERR_WRITE_ERROR;
-		goto update;
-	}
+		return CHDERR_WRITE_ERROR;
 
 	/* set the previous entry to point to us */
 	err = metadata_set_previous_next(chd, metaentry.prev, offset);
+	if (err != CHDERR_NONE)
+		return err;
 
-update:
-	/* update the hash */
-	if (metadata_compute_hash(chd, chd->header.rawsha1, chd->header.sha1) == CHDERR_NONE)
-		err = header_write(chd->file, &chd->header);
-	return err;
+	return CHDERR_NONE;
 }
 
 
@@ -1319,14 +1254,13 @@ chd_error chd_clone_metadata(chd_file *source, chd_file *dest)
 {
 	UINT32 metatag, metasize, metaindex;
 	UINT8 metabuffer[1024];
-	UINT8 metaflags;
 	chd_error err;
 
 	/* clone the metadata */
 	for (metaindex = 0; ; metaindex++)
 	{
 		/* fetch the next piece of metadata */
-		err = chd_get_metadata(source, CHDMETATAG_WILDCARD, metaindex, metabuffer, sizeof(metabuffer), &metasize, &metatag, &metaflags);
+		err = chd_get_metadata(source, CHDMETATAG_WILDCARD, metaindex, metabuffer, sizeof(metabuffer), &metasize, &metatag);
 		if (err != CHDERR_NONE)
 		{
 			if (err == CHDERR_METADATA_NOT_FOUND)
@@ -1338,7 +1272,7 @@ chd_error chd_clone_metadata(chd_file *source, chd_file *dest)
 		if (metasize <= sizeof(metabuffer))
 		{
 			/* write it to the target */
-			err = chd_set_metadata(dest, metatag, CHD_METAINDEX_APPEND, metabuffer, metasize, metaflags);
+			err = chd_set_metadata(dest, metatag, CHD_METAINDEX_APPEND, metabuffer, metasize);
 			if (err != CHDERR_NONE)
 				break;
 		}
@@ -1346,7 +1280,7 @@ chd_error chd_clone_metadata(chd_file *source, chd_file *dest)
 		/* otherwise, allocate a bigger temporary buffer */
 		else
 		{
-			UINT8 *allocbuffer = (UINT8 *)malloc(metasize);
+			UINT8 *allocbuffer = malloc(metasize);
 			if (allocbuffer == NULL)
 			{
 				err = CHDERR_OUT_OF_MEMORY;
@@ -1354,7 +1288,7 @@ chd_error chd_clone_metadata(chd_file *source, chd_file *dest)
 			}
 
 			/* re-read the whole thing */
-			err = chd_get_metadata(source, CHDMETATAG_WILDCARD, metaindex, allocbuffer, metasize, &metasize, &metatag, &metaflags);
+			err = chd_get_metadata(source, CHDMETATAG_WILDCARD, metaindex, allocbuffer, metasize, &metasize, &metatag);
 			if (err != CHDERR_NONE)
 			{
 				free(allocbuffer);
@@ -1362,7 +1296,7 @@ chd_error chd_clone_metadata(chd_file *source, chd_file *dest)
 			}
 
 			/* write it to the target */
-			err = chd_set_metadata(dest, metatag, CHD_METAINDEX_APPEND, allocbuffer, metasize, metaflags);
+			err = chd_set_metadata(dest, metatag, CHD_METAINDEX_APPEND, allocbuffer, metasize);
 			free(allocbuffer);
 			if (err != CHDERR_NONE)
 				break;
@@ -1432,13 +1366,13 @@ chd_error chd_compress_hunk(chd_file *chd, const void *data, double *curratio)
 		return CHDERR_INVALID_STATE;
 
 	/* write out the hunk */
-	err = hunk_write_from_memory(chd, thishunk, (const UINT8 *)data);
+	err = hunk_write_from_memory(chd, thishunk, data);
 	if (err != CHDERR_NONE)
 		return err;
 
 	/* if we are lossy, then we need to use the decompressed version in */
 	/* the cache as our MD5/SHA1 source */
-	crcdata = (chd->codecintf->lossy || data == NULL) ? chd->cache : data;
+	crcdata = chd->codecintf->lossy ? chd->cache : data;
 
 	/* update the MD5/SHA1 */
 	bytestochecksum = chd->header.hunkbytes;
@@ -1451,8 +1385,8 @@ chd_error chd_compress_hunk(chd_file *chd, const void *data, double *curratio)
 	}
 	if (bytestochecksum > 0)
 	{
-		MD5Update(&chd->compmd5, (const unsigned char *)crcdata, bytestochecksum);
-		sha1_update(&chd->compsha1, bytestochecksum, (const UINT8 *)crcdata);
+		MD5Update(&chd->compmd5, crcdata, bytestochecksum);
+		sha1_update(&chd->compsha1, bytestochecksum, crcdata);
 	}
 
 	/* update our CRC map */
@@ -1476,7 +1410,7 @@ chd_error chd_compress_hunk(chd_file *chd, const void *data, double *curratio)
     a CHD
 -------------------------------------------------*/
 
-chd_error chd_compress_finish(chd_file *chd, int write_protect)
+chd_error chd_compress_finish(chd_file *chd)
 {
 	/* error if in the wrong state */
 	if (!chd->compressing)
@@ -1485,12 +1419,10 @@ chd_error chd_compress_finish(chd_file *chd, int write_protect)
 	/* compute the final MD5/SHA1 values */
 	MD5Final(chd->header.md5, &chd->compmd5);
 	sha1_final(&chd->compsha1);
-	sha1_digest(&chd->compsha1, SHA1_DIGEST_SIZE, chd->header.rawsha1);
-	metadata_compute_hash(chd, chd->header.rawsha1, chd->header.sha1);
+	sha1_digest(&chd->compsha1, SHA1_DIGEST_SIZE, chd->header.sha1);
 
 	/* turn off the writeable flag and re-write the header */
-	if (chd->header.compression != CHDCOMPRESSION_NONE || write_protect)
-		chd->header.flags &= ~CHDFLAGS_IS_WRITEABLE;
+	chd->header.flags &= ~CHDFLAGS_IS_WRITEABLE;
 	chd->compressing = FALSE;
 	return header_write(chd->file, &chd->header);
 }
@@ -1575,21 +1507,22 @@ chd_error chd_verify_hunk(chd_file *chd)
     the CHD
 -------------------------------------------------*/
 
-chd_error chd_verify_finish(chd_file *chd, chd_verify_result *result)
+chd_error chd_verify_finish(chd_file *chd, UINT8 *finalmd5, UINT8 *finalsha1)
 {
 	/* error if in the wrong state */
 	if (!chd->verifying)
 		return CHDERR_INVALID_STATE;
 
 	/* compute the final MD5 */
-	MD5Final(result->md5, &chd->vermd5);
+	if (finalmd5 != NULL)
+		MD5Final(finalmd5, &chd->vermd5);
 
 	/* compute the final SHA1 */
-	sha1_final(&chd->versha1);
-	sha1_digest(&chd->versha1, SHA1_DIGEST_SIZE, result->rawsha1);
-
-	/* compute the overall hash including metadata */
-	metadata_compute_hash(chd, result->rawsha1, result->sha1);
+	if (finalsha1 != NULL)
+	{
+		sha1_final(&chd->versha1);
+		sha1_digest(&chd->versha1, SHA1_DIGEST_SIZE, finalsha1);
+	}
 
 	/* return an error */
 	chd->verifying = FALSE;
@@ -1650,11 +1583,11 @@ const char *chd_get_codec_name(UINT32 codec)
 
 static void *async_read_callback(void *param, int threadid)
 {
-	chd_file *chd = (chd_file *)param;
+	chd_file *chd = param;
 	chd_error err;
 
 	/* read the hunk into the cache */
-	err = hunk_read_into_memory(chd, chd->async_hunknum, (UINT8 *)chd->async_buffer);
+	err = hunk_read_into_memory(chd, chd->async_hunknum, chd->async_buffer);
 
 	/* return the error */
 	return (void *)err;
@@ -1668,11 +1601,11 @@ static void *async_read_callback(void *param, int threadid)
 
 static void *async_write_callback(void *param, int threadid)
 {
-	chd_file *chd = (chd_file *)param;
+	chd_file *chd = param;
 	chd_error err;
 
 	/* write the hunk from memory */
-	err = hunk_write_from_memory(chd, chd->async_hunknum, (const UINT8 *)chd->async_buffer);
+	err = hunk_write_from_memory(chd, chd->async_hunknum, chd->async_buffer);
 
 	/* return the error */
 	return (void *)err;
@@ -1700,8 +1633,7 @@ static chd_error header_validate(const chd_header *header)
 	/* require a valid length */
 	if ((header->version == 1 && header->length != CHD_V1_HEADER_SIZE) ||
 		(header->version == 2 && header->length != CHD_V2_HEADER_SIZE) ||
-		(header->version == 3 && header->length != CHD_V3_HEADER_SIZE) ||
-		(header->version == 4 && header->length != CHD_V4_HEADER_SIZE))
+		(header->version == 3 && header->length != CHD_V3_HEADER_SIZE))
 		return CHDERR_INVALID_PARAMETER;
 
 	/* require valid flags */
@@ -1754,11 +1686,11 @@ static chd_error header_read(core_file *file, chd_header *header)
 	UINT32 count;
 
 	/* punt if NULL */
-	if (header == NULL)
+	if (!header)
 		return CHDERR_INVALID_PARAMETER;
 
 	/* punt if invalid file */
-	if (file == NULL)
+	if (!file)
 		return CHDERR_INVALID_FILE;
 
 	/* seek and read */
@@ -1783,13 +1715,14 @@ static chd_error header_read(core_file *file, chd_header *header)
 	/* make sure the length is expected */
 	if ((header->version == 1 && header->length != CHD_V1_HEADER_SIZE) ||
 		(header->version == 2 && header->length != CHD_V2_HEADER_SIZE) ||
-		(header->version == 3 && header->length != CHD_V3_HEADER_SIZE) ||
-		(header->version == 4 && header->length != CHD_V4_HEADER_SIZE))
+		(header->version == 3 && header->length != CHD_V3_HEADER_SIZE))
 		return CHDERR_INVALID_DATA;
 
 	/* extract the common data */
 	header->flags         = get_bigendian_uint32(&rawheader[16]);
 	header->compression   = get_bigendian_uint32(&rawheader[20]);
+	memcpy(header->md5, &rawheader[44], CHD_MD5_BYTES);
+	memcpy(header->parentmd5, &rawheader[60], CHD_MD5_BYTES);
 
 	/* extract the V1/V2-specific data */
 	if (header->version < 3)
@@ -1800,36 +1733,20 @@ static chd_error header_read(core_file *file, chd_header *header)
 		header->obsolete_cylinders = get_bigendian_uint32(&rawheader[32]);
 		header->obsolete_heads     = get_bigendian_uint32(&rawheader[36]);
 		header->obsolete_sectors   = get_bigendian_uint32(&rawheader[40]);
-		memcpy(header->md5, &rawheader[44], CHD_MD5_BYTES);
-		memcpy(header->parentmd5, &rawheader[60], CHD_MD5_BYTES);
 		header->logicalbytes = (UINT64)header->obsolete_cylinders * (UINT64)header->obsolete_heads * (UINT64)header->obsolete_sectors * (UINT64)seclen;
 		header->hunkbytes = seclen * header->obsolete_hunksize;
 		header->metaoffset = 0;
 	}
 
 	/* extract the V3-specific data */
-	else if (header->version == 3)
-	{
-		header->totalhunks   = get_bigendian_uint32(&rawheader[24]);
-		header->logicalbytes = get_bigendian_uint64(&rawheader[28]);
-		header->metaoffset   = get_bigendian_uint64(&rawheader[36]);
-		memcpy(header->md5, &rawheader[44], CHD_MD5_BYTES);
-		memcpy(header->parentmd5, &rawheader[60], CHD_MD5_BYTES);
-		header->hunkbytes    = get_bigendian_uint32(&rawheader[76]);
-		memcpy(header->sha1, &rawheader[80], CHD_SHA1_BYTES);
-		memcpy(header->parentsha1, &rawheader[100], CHD_SHA1_BYTES);
-	}
-
-	/* extract the V4-specific data */
 	else
 	{
 		header->totalhunks   = get_bigendian_uint32(&rawheader[24]);
 		header->logicalbytes = get_bigendian_uint64(&rawheader[28]);
 		header->metaoffset   = get_bigendian_uint64(&rawheader[36]);
-		header->hunkbytes    = get_bigendian_uint32(&rawheader[44]);
-		memcpy(header->sha1, &rawheader[48], CHD_SHA1_BYTES);
-		memcpy(header->parentsha1, &rawheader[68], CHD_SHA1_BYTES);
-		memcpy(header->rawsha1, &rawheader[88], CHD_SHA1_BYTES);
+		header->hunkbytes    = get_bigendian_uint32(&rawheader[76]);
+		memcpy(header->sha1, &rawheader[80], CHD_SHA1_BYTES);
+		memcpy(header->parentsha1, &rawheader[100], CHD_SHA1_BYTES);
 	}
 
 	/* guess it worked */
@@ -1848,37 +1765,38 @@ static chd_error header_write(core_file *file, const chd_header *header)
 	UINT32 count;
 
 	/* punt if NULL */
-	if (header == NULL)
+	if (!header)
 		return CHDERR_INVALID_PARAMETER;
 
 	/* punt if invalid file */
-	if (file == NULL)
+	if (!file)
 		return CHDERR_INVALID_FILE;
 
 	/* only support writing modern headers */
-	if (header->version != 4)
+	if (header->version != 3)
 		return CHDERR_INVALID_PARAMETER;
 
 	/* assemble the data */
 	memset(rawheader, 0, sizeof(rawheader));
 	memcpy(rawheader, "MComprHD", 8);
 
-	put_bigendian_uint32(&rawheader[8],  CHD_V4_HEADER_SIZE);
+	put_bigendian_uint32(&rawheader[8],  CHD_V3_HEADER_SIZE);
 	put_bigendian_uint32(&rawheader[12], header->version);
 	put_bigendian_uint32(&rawheader[16], header->flags);
 	put_bigendian_uint32(&rawheader[20], header->compression);
 	put_bigendian_uint32(&rawheader[24], header->totalhunks);
 	put_bigendian_uint64(&rawheader[28], header->logicalbytes);
 	put_bigendian_uint64(&rawheader[36], header->metaoffset);
-	put_bigendian_uint32(&rawheader[44], header->hunkbytes);
-	memcpy(&rawheader[48], header->sha1, CHD_SHA1_BYTES);
-	memcpy(&rawheader[68], header->parentsha1, CHD_SHA1_BYTES);
-	memcpy(&rawheader[88], header->rawsha1, CHD_SHA1_BYTES);
+	memcpy(&rawheader[44], header->md5, CHD_MD5_BYTES);
+	memcpy(&rawheader[60], header->parentmd5, CHD_MD5_BYTES);
+	put_bigendian_uint32(&rawheader[76], header->hunkbytes);
+	memcpy(&rawheader[80], header->sha1, CHD_SHA1_BYTES);
+	memcpy(&rawheader[100], header->parentsha1, CHD_SHA1_BYTES);
 
 	/* seek and write */
 	core_fseek(file, 0, SEEK_SET);
-	count = core_fwrite(file, rawheader, CHD_V4_HEADER_SIZE);
-	if (count != CHD_V4_HEADER_SIZE)
+	count = core_fwrite(file, rawheader, CHD_V3_HEADER_SIZE);
+	if (count != CHD_V3_HEADER_SIZE)
 		return CHDERR_WRITE_ERROR;
 
 	return CHDERR_NONE;
@@ -2005,12 +1923,10 @@ static chd_error hunk_write_from_memory(chd_file *chd, UINT32 hunknum, const UIN
 		chd->maxhunk = hunknum;
 
 	/* first compute the CRC of the original data */
-	newentry.crc = 0;
-	if (src != NULL)
-		newentry.crc = crc32(0, &src[0], chd->header.hunkbytes);
+	newentry.crc = crc32(0, &src[0], chd->header.hunkbytes);
 
 	/* if we're not a lossy codec, compute the CRC and look for matches */
-	if (!chd->codecintf->lossy && src != NULL)
+	if (!chd->codecintf->lossy)
 	{
 		/* some extra stuff for zlib+ compression */
 		if (chd->header.compression >= CHDCOMPRESSION_ZLIB_PLUS)
@@ -2060,7 +1976,7 @@ static chd_error hunk_write_from_memory(chd_file *chd, UINT32 hunknum, const UIN
 		err = (*chd->codecintf->compress)(chd, src, &bytes);
 
 	/* if that worked, and we're lossy, decompress and CRC the result */
-	if (err == CHDERR_NONE && (chd->codecintf->lossy || src == NULL))
+	if (err == CHDERR_NONE && chd->codecintf->lossy)
 	{
 		err = (*chd->codecintf->decompress)(chd, bytes, chd->cache);
 		if (err == CHDERR_NONE)
@@ -2202,11 +2118,10 @@ static chd_error map_read(chd_file *chd)
 	UINT64 fileoffset, maxoffset = 0;
 	UINT8 cookie[MAP_ENTRY_SIZE];
 	UINT32 count;
-	chd_error err;
-	int i;
+	int i, err;
 
 	/* first allocate memory */
-	chd->map = (map_entry *)malloc(sizeof(chd->map[0]) * chd->header.totalhunks);
+	chd->map = malloc(sizeof(chd->map[0]) * chd->header.totalhunks);
 	if (!chd->map)
 		return CHDERR_OUT_OF_MEMORY;
 
@@ -2296,12 +2211,12 @@ static void crcmap_init(chd_file *chd, int prepopulate)
 	chd->crctable = NULL;
 
 	/* allocate a list; one for each hunk */
-	chd->crcmap = (crcmap_entry *)malloc(chd->header.totalhunks * sizeof(chd->crcmap[0]));
+	chd->crcmap = malloc(chd->header.totalhunks * sizeof(chd->crcmap[0]));
 	if (chd->crcmap == NULL)
 		return;
 
 	/* allocate a CRC map table */
-	chd->crctable = (crcmap_entry **)malloc(CRCMAP_HASH_SIZE * sizeof(chd->crctable[0]));
+	chd->crctable = malloc(CRCMAP_HASH_SIZE * sizeof(chd->crctable[0]));
 	if (chd->crctable == NULL)
 	{
 		free(chd->crcmap);
@@ -2435,10 +2350,6 @@ static chd_error metadata_find_entry(chd_file *chd, UINT32 metatag, UINT32 metai
 		metaentry->length = get_bigendian_uint32(&raw_meta_header[4]);
 		metaentry->next = get_bigendian_uint64(&raw_meta_header[8]);
 
-		/* flags are encoded in the high byte of length */
-		metaentry->flags = metaentry->length >> 24;
-		metaentry->length &= 0x00ffffff;
-
 		/* if we got a match, proceed */
 		if (metatag == CHDMETATAG_WILDCARD || metaentry->metatag == metatag)
 			if (metaindex-- == 0)
@@ -2505,7 +2416,6 @@ static chd_error metadata_set_previous_next(chd_file *chd, UINT64 prevoffset, UI
 static chd_error metadata_set_length(chd_file *chd, UINT64 offset, UINT32 length)
 {
 	UINT8 raw_meta_header[METADATA_HEADER_SIZE];
-	UINT32 oldlength;
 	UINT32 count;
 
 	/* read the raw header */
@@ -2514,9 +2424,7 @@ static chd_error metadata_set_length(chd_file *chd, UINT64 offset, UINT32 length
 	if (count != sizeof(raw_meta_header))
 		return CHDERR_READ_ERROR;
 
-	/* update the length at offset 4, preserving the flags in the upper byte */
-	oldlength = get_bigendian_uint32(&raw_meta_header[4]);
-	length = (length & 0x00ffffff) | (oldlength & 0xff000000);
+	/* update the length at offset 4 */
 	put_bigendian_uint32(&raw_meta_header[4], length);
 
 	/* write the raw header */
@@ -2526,124 +2434,6 @@ static chd_error metadata_set_length(chd_file *chd, UINT64 offset, UINT32 length
 		return CHDERR_WRITE_ERROR;
 
 	return CHDERR_NONE;
-}
-
-
-/*-------------------------------------------------
-    metadata_compute_hash - compute the SHA1
-    hash of all metadata that requests it
--------------------------------------------------*/
-
-static chd_error metadata_compute_hash(chd_file *chd, const UINT8 *rawsha1, UINT8 *finalsha1)
-{
-	metadata_hash *hasharray = NULL;
-	chd_error err = CHDERR_NONE;
-	struct sha1_ctx sha1;
-	UINT32 hashindex = 0;
-	UINT32 hashalloc = 0;
-	UINT64 offset, next;
-
-	/* only works for V4 and above */
-	if (chd->header.version < 4)
-	{
-		memcpy(finalsha1, rawsha1, SHA1_DIGEST_SIZE);
-		return CHDERR_NONE;
-	}
-
-	/* loop until we run out of data */
-	for (offset = chd->header.metaoffset; offset != 0; offset = next)
-	{
-		UINT8 raw_meta_header[METADATA_HEADER_SIZE];
-		UINT32 count, metalength, metatag;
-		UINT8 *tempbuffer;
-		UINT8 metaflags;
-
-		/* read the raw header */
-		core_fseek(chd->file, offset, SEEK_SET);
-		count = core_fread(chd->file, raw_meta_header, sizeof(raw_meta_header));
-		if (count != sizeof(raw_meta_header))
-			break;
-
-		/* extract the data */
-		metatag = get_bigendian_uint32(&raw_meta_header[0]);
-		metalength = get_bigendian_uint32(&raw_meta_header[4]);
-		next = get_bigendian_uint64(&raw_meta_header[8]);
-
-		/* flags are encoded in the high byte of length */
-		metaflags = metalength >> 24;
-		metalength &= 0x00ffffff;
-
-		/* if not checksumming, continue */
-		if (!(metaflags & CHD_MDFLAGS_CHECKSUM))
-			continue;
-
-		/* allocate memory */
-		tempbuffer = (UINT8 *)malloc(metalength);
-		if (tempbuffer == NULL)
-		{
-			err = CHDERR_OUT_OF_MEMORY;
-			goto cleanup;
-		}
-
-		/* seek and read the metadata */
-		core_fseek(chd->file, offset + METADATA_HEADER_SIZE, SEEK_SET);
-		count = core_fread(chd->file, tempbuffer, metalength);
-		if (count != metalength)
-		{
-			free(tempbuffer);
-			err = CHDERR_READ_ERROR;
-			goto cleanup;
-		}
-
-		/* compute this entry's hash */
-		sha1_init(&sha1);
-		sha1_update(&sha1, metalength, tempbuffer);
-		sha1_final(&sha1);
-		free(tempbuffer);
-
-		/* expand the hasharray if necessary */
-		if (hashindex >= hashalloc)
-		{
-			hashalloc += 256;
-			hasharray = (metadata_hash *)realloc(hasharray, hashalloc * sizeof(hasharray[0]));
-			if (hasharray == NULL)
-			{
-				err = CHDERR_OUT_OF_MEMORY;
-				goto cleanup;
-			}
-		}
-
-		/* fill in the entry */
-		put_bigendian_uint32(hasharray[hashindex].tag, metatag);
-		sha1_digest(&sha1, SHA1_DIGEST_SIZE, hasharray[hashindex].sha1);
-		hashindex++;
-	}
-
-	/* sort the array */
-	qsort(hasharray, hashindex, sizeof(hasharray[0]), metadata_hash_compare);
-
-	/* compute the SHA1 of the raw plus the various metadata */
-	sha1_init(&sha1);
-	sha1_update(&sha1, CHD_SHA1_BYTES, rawsha1);
-	sha1_update(&sha1, hashindex * sizeof(hasharray[0]), (const UINT8 *)hasharray);
-	sha1_final(&sha1);
-	sha1_digest(&sha1, SHA1_DIGEST_SIZE, finalsha1);
-
-cleanup:
-	if (hasharray != NULL)
-		free(hasharray);
-	return err;
-}
-
-
-/*-------------------------------------------------
-    metadata_hash_compare - compare two hash
-    entries
--------------------------------------------------*/
-
-static int CLIB_DECL metadata_hash_compare(const void *elem1, const void *elem2)
-{
-	return memcmp(elem1, elem2, sizeof(metadata_hash));
 }
 
 
@@ -2663,7 +2453,7 @@ static chd_error zlib_codec_init(chd_file *chd)
 	int zerr;
 
 	/* allocate memory for the 2 stream buffers */
-	data = (zlib_codec_data *)malloc(sizeof(*data));
+	data = malloc(sizeof(*data));
 	if (data == NULL)
 		return CHDERR_OUT_OF_MEMORY;
 
@@ -2714,7 +2504,7 @@ static chd_error zlib_codec_init(chd_file *chd)
 
 static void zlib_codec_free(chd_file *chd)
 {
-	zlib_codec_data *data = (zlib_codec_data *)chd->codecdata;
+	zlib_codec_data *data = chd->codecdata;
 
 	/* deinit the streams */
 	if (data != NULL)
@@ -2740,11 +2530,11 @@ static void zlib_codec_free(chd_file *chd)
 
 static chd_error zlib_codec_compress(chd_file *chd, const void *src, UINT32 *length)
 {
-	zlib_codec_data *data = (zlib_codec_data *)chd->codecdata;
+	zlib_codec_data *data = chd->codecdata;
 	int zerr;
 
 	/* reset the decompressor */
-	data->deflater.next_in = (Bytef *)src;
+	data->deflater.next_in = (void *)src;
 	data->deflater.avail_in = chd->header.hunkbytes;
 	data->deflater.total_in = 0;
 	data->deflater.next_out = chd->compressed;
@@ -2774,14 +2564,14 @@ static chd_error zlib_codec_compress(chd_file *chd, const void *src, UINT32 *len
 
 static chd_error zlib_codec_decompress(chd_file *chd, UINT32 srclength, void *dest)
 {
-	zlib_codec_data *data = (zlib_codec_data *)chd->codecdata;
+	zlib_codec_data *data = chd->codecdata;
 	int zerr;
 
 	/* reset the decompressor */
 	data->inflater.next_in = chd->compressed;
 	data->inflater.avail_in = srclength;
 	data->inflater.total_in = 0;
-	data->inflater.next_out = (Bytef *)dest;
+	data->inflater.next_out = dest;
 	data->inflater.avail_out = chd->header.hunkbytes;
 	data->inflater.total_out = 0;
 	zerr = inflateReset(&data->inflater);
@@ -2804,7 +2594,7 @@ static chd_error zlib_codec_decompress(chd_file *chd, UINT32 srclength, void *de
 
 static voidpf zlib_fast_alloc(voidpf opaque, uInt items, uInt size)
 {
-	zlib_codec_data *data = (zlib_codec_data *)opaque;
+	zlib_codec_data *data = opaque;
 	UINT32 *ptr;
 	int i;
 
@@ -2824,7 +2614,7 @@ static voidpf zlib_fast_alloc(voidpf opaque, uInt items, uInt size)
 	}
 
 	/* alloc a new one */
-	ptr = (UINT32 *)malloc(size + sizeof(UINT32));
+	ptr = malloc(size + sizeof(UINT32));
 	if (!ptr)
 		return NULL;
 
@@ -2849,7 +2639,7 @@ static voidpf zlib_fast_alloc(voidpf opaque, uInt items, uInt size)
 
 static void zlib_fast_free(voidpf opaque, voidpf address)
 {
-	zlib_codec_data *data = (zlib_codec_data *)opaque;
+	zlib_codec_data *data = opaque;
 	UINT32 *ptr = (UINT32 *)address - 1;
 	int i;
 
@@ -2902,13 +2692,16 @@ static chd_error av_codec_init(chd_file *chd)
 	av_codec_data *data;
 
 	/* allocate memory for the 2 stream buffers */
-	data = (av_codec_data *)malloc(sizeof(*data));
+	data = malloc(sizeof(*data));
 	if (data == NULL)
 		return CHDERR_OUT_OF_MEMORY;
 
 	/* clear the buffers */
 	memset(data, 0, sizeof(*data));
 	chd->codecdata = data;
+
+	/* set up the default decompression configuration */
+	data->decompconfig.decode_mask = AVCOMP_DECODE_DEFAULT;
 
 	/* attempt to do a post-init now; if we're creating a new CHD, this won't work */
 	/* but that's ok */
@@ -2924,7 +2717,7 @@ static chd_error av_codec_init(chd_file *chd)
 
 static void av_codec_free(chd_file *chd)
 {
-	av_codec_data *data = (av_codec_data *)chd->codecdata;
+	av_codec_data *data = chd->codecdata;
 
 	/* deinit avcomp */
 	if (data != NULL)
@@ -2943,7 +2736,7 @@ static void av_codec_free(chd_file *chd)
 
 static chd_error av_codec_compress(chd_file *chd, const void *src, UINT32 *length)
 {
-	av_codec_data *data = (av_codec_data *)chd->codecdata;
+	av_codec_data *data = chd->codecdata;
 	int averr;
 	int size;
 
@@ -2956,16 +2749,13 @@ static chd_error av_codec_compress(chd_file *chd, const void *src, UINT32 *lengt
 	}
 
 	/* make sure short frames are padded with 0 */
-	if (src != NULL)
-	{
-		size = av_raw_data_size((const UINT8 *)src);
-		while (size < chd->header.hunkbytes)
-			if (((const UINT8 *)src)[size++] != 0)
-				return CHDERR_INVALID_DATA;
-	}
+	size = av_raw_data_size(src);
+	while (size < chd->header.hunkbytes)
+		if (((const UINT8 *)src)[size++] != 0)
+			return CHDERR_INVALID_DATA;
 
 	/* encode the audio and video */
-	averr = avcomp_encode_data(data->compstate, (const UINT8 *)src, chd->compressed, length);
+	averr = avcomp_encode_data(data->compstate, src, chd->compressed, length);
 	if (averr != AVCERR_NONE || *length > chd->header.hunkbytes)
 		return CHDERR_COMPRESSION_ERROR;
 
@@ -2980,7 +2770,7 @@ static chd_error av_codec_compress(chd_file *chd, const void *src, UINT32 *lengt
 
 static chd_error av_codec_decompress(chd_file *chd, UINT32 srclength, void *dest)
 {
-	av_codec_data *data = (av_codec_data *)chd->codecdata;
+	av_codec_data *data = chd->codecdata;
 	const UINT8 *source;
 	avcomp_error averr;
 	int size;
@@ -2995,17 +2785,14 @@ static chd_error av_codec_decompress(chd_file *chd, UINT32 srclength, void *dest
 
 	/* decode the audio and video */
 	source = chd->compressed;
-	averr = avcomp_decode_data(data->compstate, source, srclength, (UINT8 *)dest);
+	averr = avcomp_decode_data(data->compstate, source, srclength, dest);
 	if (averr != AVCERR_NONE)
 		return CHDERR_DECOMPRESSION_ERROR;
 
 	/* pad short frames with 0 */
-	if (dest != NULL)
-	{
-		size = av_raw_data_size((const UINT8 *)dest);
-		while (size < chd->header.hunkbytes)
-			((UINT8 *)dest)[size++] = 0;
-	}
+	size = av_raw_data_size(dest);
+	while (size < chd->header.hunkbytes)
+		((UINT8 *)dest)[size++] = 0;
 
 	return CHDERR_NONE;
 }
@@ -3018,23 +2805,14 @@ static chd_error av_codec_decompress(chd_file *chd, UINT32 srclength, void *dest
 
 static chd_error av_codec_config(chd_file *chd, int param, void *config)
 {
-	av_codec_data *data = (av_codec_data *)chd->codecdata;
-
-	/* if we're getting the compression configuration, apply it now */
-	if (param == AV_CODEC_COMPRESS_CONFIG)
-	{
-		data->compress = *(av_codec_compress_config *)config;
-		if (data->compstate != NULL)
-			avcomp_config_compress(data->compstate, &data->compress);
-		return CHDERR_NONE;
-	}
+	av_codec_data *data = chd->codecdata;
 
 	/* if we're getting the decompression configuration, apply it now */
-	else if (param == AV_CODEC_DECOMPRESS_CONFIG)
+	if (param == AV_CODEC_DECOMPRESS_CONFIG)
 	{
-		data->decompress = *(av_codec_decompress_config *)config;
+		data->decompconfig = *(av_codec_decompress_config *)config;
 		if (data->compstate != NULL)
-			avcomp_config_decompress(data->compstate, &data->decompress);
+			avcomp_decompress_config(data->compstate, data->decompconfig.decode_mask, data->decompconfig.video_buffer, data->decompconfig.video_stride, data->decompconfig.video_xor, data->decompconfig.audio_xor);
 		return CHDERR_NONE;
 	}
 
@@ -3051,9 +2829,9 @@ static chd_error av_codec_config(chd_file *chd, int param, void *config)
 
 static chd_error av_codec_postinit(chd_file *chd)
 {
-	int fps, fpsfrac, width, height, interlaced, channels, rate;
+	int fps, fpsfrac, width, height, interlaced, channels, rate, metabytes;
 	UINT32 fps_times_1million, max_samples_per_frame, bytes_per_frame;
-	av_codec_data *data = (av_codec_data *)chd->codecdata;
+	av_codec_data *data = chd->codecdata;
 	char metadata[256];
 	chd_error err;
 
@@ -3062,18 +2840,18 @@ static chd_error av_codec_postinit(chd_file *chd)
 		return CHDERR_OPERATION_PENDING;
 
 	/* get the metadata */
-	err = chd_get_metadata(chd, AV_METADATA_TAG, 0, metadata, sizeof(metadata), NULL, NULL, NULL);
+	err = chd_get_metadata(chd, AV_METADATA_TAG, 0, metadata, sizeof(metadata), NULL, NULL);
 	if (err != CHDERR_NONE)
 		return err;
 
 	/* extract the info */
-	if (sscanf(metadata, AV_METADATA_FORMAT, &fps, &fpsfrac, &width, &height, &interlaced, &channels, &rate) != 7)
+	if (sscanf(metadata, AV_METADATA_FORMAT, &fps, &fpsfrac, &width, &height, &interlaced, &channels, &rate, &metabytes) != 8)
 		return CHDERR_INVALID_METADATA;
 
 	/* compute the bytes per frame */
 	fps_times_1million = fps * 1000000 + fpsfrac;
 	max_samples_per_frame = ((UINT64)rate * 1000000 + fps_times_1million - 1) / fps_times_1million;
-	bytes_per_frame = 12 + channels * max_samples_per_frame * 2 + width * height * 2;
+	bytes_per_frame = 12 + metabytes + channels * max_samples_per_frame * 2 + width * height * 2;
 	if (bytes_per_frame > chd->header.hunkbytes)
 		return CHDERR_INVALID_METADATA;
 
@@ -3081,7 +2859,6 @@ static chd_error av_codec_postinit(chd_file *chd)
 	data->compstate = avcomp_init(width, height, channels);
 
 	/* configure the codec */
-	avcomp_config_compress(data->compstate, &data->compress);
-	avcomp_config_decompress(data->compstate, &data->decompress);
+	avcomp_decompress_config(data->compstate, data->decompconfig.decode_mask, data->decompconfig.video_buffer, data->decompconfig.video_stride, data->decompconfig.video_xor, data->decompconfig.audio_xor);
 	return CHDERR_NONE;
 }

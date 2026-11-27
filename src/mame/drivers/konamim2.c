@@ -1,27 +1,27 @@
+/*  Konami M2 Hardware
+
+    Preliminary driver by Ville Linde
+
+    Games on this hardware:
+    =======================
+
+    Game                 | Konami ID
+    ---------------------------------
+    Evil Night           | GN810
+    Heat of Eleven '98   | GX703
+    Tobe! Polystars      | GX623
+    Battle Tryst         | G?636
+
+*/
+
 /*
-Konami M2 Hardware
-Preliminary driver by Ville Linde
+Tobe! PolyStars
+Konami, 1997
 
+This game runs on 3DO-based Konami M2 hardware.
 
-Konami M2 Hardware Overview
-Konami, 1997-1998
-
-This hardware is 3DO-based with two IBM Power PC CPUs.
-
-There were only 5 known games on this hardware. They include....
-
-Game                                                 Year    CD Codes                        Konami Part#
--------------------------------------------------------------------------------------------------
-Battle Tryst                                         1998    636JAC02
-Evil Night                                           1998    810UBA02
-Hell Night (alt. Region title, same as Evil Night)   1998    810EAA02
-Heat Of Eleven '98                                   1998    703EAA02
-Tobe! Polystars                                      1997    623JAA02                        003894
-Total Vice                                           1997    639UAC01, 639JAD01, 639AAB01
-
-
-PCB Layouts
------------
+PCB Layout
+----------
 
 Top Board
 
@@ -67,7 +67,7 @@ PWB403045B (C) 1997 KONAMI CO., LTD.
 |       NJM5532D                    9.83MHz                |
 |                                   19.66MHz               |
 |J                |--------|   93C46.7K                    |-|
-|A                | 058232 |                BOOTROM.8Q     | |
+|A                | 058232 |                623B01.8Q      | |
 |M                |--------|   |------|                    | |
 |M       |------|              |003461|                    | |
 |A       |056879|              |      |                    | |CN15
@@ -79,112 +79,21 @@ PWB403045B (C) 1997 KONAMI CO., LTD.
 |                                                          |
 |----------------------------------------------------------|
 Notes:
-      056879     - Konami custom IC, location 10E (QFP120)
-      058232     - Konami custom ceramic flat pack IC, DAC?
-      003461     - Konami custom IC, location 11K (QFP100)
-      CN16       - 4 pin connector for CD-DA in from CDROM
-      CN15       - Standard (PC-compatible) 40 pin IDE CDROM flat cable connector and 4 pin power plug connector,
-                   connected to Panasonic CR-583 8-speed CDROM drive.
-      LA4705     - LA4705 Power Amplifier
-      DSW        - 8 position dip switch
-      BOOTROM.8Q - 16MBit MASKROM. Location 8Q (DIP42)
-                   Battle Tryst       - 636A01.8Q
-                   Evil Night         -       .8Q
-                   Heat Of Eleven '98 -       .8Q
-                   Polystars          - 623B01.8Q
-                   Total Vice         -       .8Q
-      93C46.7K   - 128bytes x8bit Serial EEPROM. Location 7K (DIP8)
-                   NOTE! There is very mild protection to stop game-swapping. It is based on the information in the EEPROM
-                   being the same as the Time Keeper NVRAM.
-                   For example, in Evil Night, the first line of the NVRAM in hex is 474E38313000000019984541410002A601FEFE01
-                   Looking at it in ascii:  GN810.....EAA.......
-                   Hex 474E383130 = GN810
-                   1998 = the year of the game
-                   Hex 454141 = EAA (the version = europe english)
-                   The numbers after this appear to be unimportant (at least with regards to swapping games anyway).
-                   All the other data after the first line is used for high scores tables etc.
-                   The important part is that the data in the EEPROM should be the same as the NVRAM, but the EEPROM data
-                   is byte-swapped! If the two don't match, the check on 7K or the NVRAM will fail and the PCB will reboot
-                   forever.
+      056879   - Konami custom IC, location 10E (QFP120)
+      058232   - Konami custom ceramic flat pack IC, DAC?
+      003461   - Konami custom IC, location 11K (QFP100)
+      CN16     - 4 pin connector for CD-DA in from CDROM
+      CN15     - Standard (PC-compatible) 40 pin IDE CDROM flat cable connector and 4 pin power plug connector,
+                 connected to Panasonic CR-583 8-speed CDROM drive.
+                 CDROM disc contains 1 data track & 24 audio tracks. Total Capacity: 581 MBytes
+                 Konami part number: 003894
+                 Software revision: 623JAA02
+      LA4705   - LA4705 Power Amplifier
+      623B01.8Q- 16MBit MASKROM. Location 8Q (DIP42)
+      93C46.7K - 128bytes x8bit Serial EEPROM. Location 7K (DIP8)
+      DSW      - 8 position dip switch
 
-Some lower boards have two connectors underneath for a protection sub-board or sound board. These are detailed below....
-
-GX636-PWB(A) (C) 1997 KONAMI CO., LTD.
-|-------------------------|
-| CN4 CN3  |---------|    |
-|          |---------|CN2 |
-|          PAL            |
-|                         |
-|             NVRAM       |
-|                         |
-|          |---------|    |
-|          |---------|CN1 |
-|-------------------------|
-Notes:
-      NVRAM  - With Heat of Eleven '98, uses Dallas DS1643 NonVolatile TimeKeeping RAM
-               With Battle Tryst, uses ST M48T58Y-70PC1 NonVolatile TimeKeeping RAM
-               With Poly Stars, a sub board is not used at all
-      PAL    - PALCE16V8Q, stamped 'X636A1'
-      CN3    - 4-pin sound cable tied to CN16 (CD-DA Input) on main lower board
-      CN4    - 4-pin sound cable tied to CDROM analog audio output connector
-
-GQ639 PWB 403327(A)
-|-----------------------------------------|
-|       639JAA02.xx                       |
-|                                         |
-|                                         |
-|                   |---------|           |
-|                   |---------|           |
-|                                         |
-|                                         |
-|               PAL                       |
-|                                         |
-|                                         |
-|                                         |
-|                                         |
-|                   |---------|           |
-|      YMZ280B      |---------|           |
-|                                         |
-|      16.9344MHz                         |
-|                                         |
-|                                         |
-|-----------------------------------------|
-Notes:
-      This PCB is used on Total Vice only.
-      639JAA02.xx - 8MBit Sound data ROM (DIP42)
-      PAL         - PAL16V8H stampd '       '
-
-
-PWB0000047043 (C) 1998 KONAMI CO., LTD.
-|-----------------------------------------|
-| CN4     CN3                             |
-|                                         |
-|                                         |
-|                   |---------|           |
-|                   |---------|           |
-|        16.9344MHz              M48T58Y  |
-|                      PAL                |
-|          YMZ280B                        |
-|                                         |
-|                                         |
-|                                         |
-|                                         |
-|                   |---------|           |
-|                   |---------|           |
-|                                         |
-|                                         |
-|                                         |
-|              810A03.16H                 |
-|-----------------------------------------|
-Notes:
-      This PCB is used on Evil Night/Hell Night only.
-      810A03.16H - 16MBit Sound data ROM (DIP42, byte mode)
-      PAL        - PAL16V8H stamped 'N810B1'
-      M48T58Y    - ST M48T58Y-70PC1 NonVolatile TimeKeeping RAM
-      CN3        - 4-pin sound cable tied to CN16 (CD-DA Input) on main lower board
-      CN4        - 4-pin sound cable tied to CDROM analog audio output connector
 */
-
 
 #include "driver.h"
 #include "cdrom.h"
@@ -221,13 +130,13 @@ static VIDEO_UPDATE( m2 )
 			UINT16 *d = BITMAP_ADDR16(bitmap, j, 0);
 			for (i=0; i < 512; i++)
 			{
-				d[i^3] = *fb++ & 0x7fff;
+				d[i^3] = *fb++;
 			}
 		}
 	}
 	else
 	{
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 	}
 	return 0;
 }
@@ -283,7 +192,7 @@ static READ64_HANDLER(unk2_r)
 }
 #endif
 
-static UINT64 unk3;
+static UINT64 unk3 = -1;
 static READ64_HANDLER(unk3_r)
 {
 	//return U64(0xffffffffffffffff);
@@ -294,7 +203,7 @@ static UINT32 unk20004 = 0;
 static READ64_HANDLER(unk4_r)
 {
 	UINT64 r = 0;
-//  logerror("unk4_r: %08X, %08X%08X at %08X\n", offset, (UINT32)(mem_mask>>32), (UINT32)(mem_mask), cpu_get_pc(space->cpu));
+//  logerror("unk4_r: %08X, %08X%08X at %08X\n", offset, (UINT32)(mem_mask>>32), (UINT32)(mem_mask), activecpu_get_pc());
 
 	if (ACCESSING_BITS_32_63)
 	{
@@ -311,14 +220,14 @@ static READ64_HANDLER(unk4_r)
 static WRITE64_HANDLER(unk4_w)
 {
 //  logerror("unk4_w: %08X%08X, %08X, %08X%08X at %08X\n", (UINT32)(data >> 32), (UINT32)(data),
-//      offset, (UINT32)(mem_mask>>32), (UINT32)(mem_mask), cpu_get_pc(space->cpu));
+//      offset, (UINT32)(mem_mask>>32), (UINT32)(mem_mask), activecpu_get_pc());
 
 	if (ACCESSING_BITS_0_31)
 	{
 		if (data & 0x800000)
 		{
-			mame_printf_debug("CPU '%s': CPU1 IRQ at %08X\n", space->cpu->tag, cpu_get_pc(space->cpu));
-			cputag_set_input_line(space->machine, "sub", INPUT_LINE_IRQ0, ASSERT_LINE);
+			mame_printf_debug("CPU%d: CPU1 IRQ at %08X\n", cpu_getactivecpu(), activecpu_get_pc());
+			cpunum_set_input_line(machine, 1, INPUT_LINE_IRQ0, ASSERT_LINE);
 		}
 
 		unk20004 = (UINT32)(data);
@@ -413,7 +322,7 @@ static WRITE64_HANDLER(reset_w)
 	{
 		if (data & U64(0x100000000))
 		{
-			cputag_set_input_line(space->machine, "maincpu", INPUT_LINE_RESET, PULSE_LINE);
+			cpunum_set_input_line(machine, 0, INPUT_LINE_RESET, PULSE_LINE);
 			unk3 = 0;
 		}
 	}
@@ -455,9 +364,9 @@ static cdrom_toc cde_toc;
 static CDE_DMA cde_dma[2];
 
 
-static void cde_init(running_machine *machine)
+static void cde_init(void)
 {
-	cdrom_file *cd = cdrom_open(get_disk_handle(machine, "cdrom"));
+	cdrom_file *cd = cdrom_open(get_disk_handle(0));
 	const cdrom_toc *toc = cdrom_get_toc(cd);
 
 	if (cd)
@@ -786,26 +695,26 @@ static void cde_handle_reports(void)
 	}
 }
 
-static void cde_dma_transfer(const address_space *space, int channel, int next)
+static void cde_dma_transfer(int channel, int next)
 {
 	UINT32 address;
-	//int length;
+	int length;
 	int i;
 
 	if (next)
 	{
 		address = cde_dma[channel].next_dst_addr;
-		//length = cde_dma[channel].next_length;
+		length = cde_dma[channel].next_length;
 	}
 	else
 	{
 		address = cde_dma[channel].dst_addr;
-		//length = cde_dma[channel].length;
+		length = cde_dma[channel].length;
 	}
 
 	for (i=0; i < cde_dma[channel].next_length; i++)
 	{
-		memory_write_byte(space, address, 0xff);		// TODO: do the real transfer...
+		program_write_byte_64be(address, 0xff);		// TODO: do the real transfer...
 		address++;
 	}
 }
@@ -870,7 +779,7 @@ static READ64_HANDLER(cde_r)
 
 		default:
 		{
-	//      mame_printf_debug("cde_r: %08X at %08X\n", reg*4, cpu_get_pc(space->cpu));
+	//      mame_printf_debug("cde_r: %08X at %08X\n", reg*4, activecpu_get_pc());
 			break;
 		}
 	}
@@ -904,7 +813,7 @@ static WRITE64_HANDLER(cde_w)
 	{
 		case 0x028/4:		// Command write
 		{
-			//printf("cde_w: %08X, %08X at %08X\n", d, reg*4, cpu_get_pc(space->cpu));
+			//printf("cde_w: %08X, %08X at %08X\n", d, reg*4, activecpu_get_pc());
 
 			if (d == 0x0180)
 			{
@@ -943,13 +852,13 @@ static WRITE64_HANDLER(cde_w)
 			{
 				cde_dma[0].dma_done = 1;
 
-				cde_dma_transfer(space, 0, 0);
+				cde_dma_transfer(0, 0);
 			}
 			if (d & 0x40)
 			{
 				cde_dma[0].dma_done = 1;
 
-				cde_dma_transfer(space, 0, 1);
+				cde_dma_transfer(0, 1);
 			}
 			break;
 		}
@@ -1032,7 +941,7 @@ static WRITE64_HANDLER(cde_w)
 
 		default:
 		{
-	//      mame_printf_debug("cde_w: %08X, %08X at %08X\n", d, reg*4, cpu_get_pc(space->cpu));
+	//      mame_printf_debug("cde_w: %08X, %08X at %08X\n", d, reg*4, activecpu_get_pc());
 			break;
 		}
 	}
@@ -1075,7 +984,7 @@ static READ64_HANDLER(cpu_r)
 
 	if (ACCESSING_BITS_32_63)
 	{
-		r = (UINT64)((space->cpu != cputag_get_cpu(space->machine, "maincpu")) ? 0x80000000 : 0);
+		r = (UINT64)(cpu_getactivecpu() ? 0x80000000 : 0);
 		//r |= 0x40000000;  // sets Video-LowRes !?
 		return r << 32;
 	}
@@ -1103,16 +1012,18 @@ static ADDRESS_MAP_START( m2_main, ADDRESS_SPACE_PROGRAM, 64 )
 	AM_RANGE(0x10000008, 0x10001007) AM_NOP		// ???
 	AM_RANGE(0x20000000, 0x201fffff) AM_ROM AM_SHARE(2)
 	AM_RANGE(0x40000000, 0x407fffff) AM_RAM AM_SHARE(3) AM_BASE(&main_ram)
-	AM_RANGE(0xfff00000, 0xffffffff) AM_ROM AM_REGION("boot", 0) AM_SHARE(2)
+	AM_RANGE(0xfff00000, 0xffffffff) AM_ROM AM_REGION(REGION_USER1, 0) AM_SHARE(2)
 ADDRESS_MAP_END
 
 static INPUT_PORTS_START( m2 )
 INPUT_PORTS_END
 
 
-static const powerpc_config ppc602_config =
+static const ppc_config ppc602_config =
 {
-	33000000			/* Multiplier 2, Bus = 33MHz, Core = 66MHz */
+	PPC_MODEL_602,
+	0x20,				/* Multiplier 2, Bus = 33MHz, Core = 66MHz */
+	BUS_FREQUENCY_33MHZ
 };
 
 static INTERRUPT_GEN(m2)
@@ -1127,23 +1038,23 @@ static INTERRUPT_GEN(m2)
         irq_active |= 0x8;
     }*/
 
-	cpu_set_input_line(device, INPUT_LINE_IRQ0, ASSERT_LINE);
+	cpunum_set_input_line(machine, 0, INPUT_LINE_IRQ0, ASSERT_LINE);
 }
 
 static MACHINE_DRIVER_START( m2 )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", PPC602, 33000000)	/* actually PPC602, 66MHz */
+	MDRV_CPU_ADD(PPC602, 33000000)	/* actually PPC602, 66MHz */
 	MDRV_CPU_CONFIG(ppc602_config)
-	MDRV_CPU_PROGRAM_MAP(m2_main)
-	MDRV_CPU_VBLANK_INT("screen", m2)
+	MDRV_CPU_PROGRAM_MAP(m2_main, 0)
+	MDRV_CPU_VBLANK_INT("main", m2)
 
-	MDRV_CPU_ADD("sub", PPC602, 33000000)	/* actually PPC602, 66MHz */
+	MDRV_CPU_ADD(PPC602, 33000000)	/* actually PPC602, 66MHz */
 	MDRV_CPU_CONFIG(ppc602_config)
-	MDRV_CPU_PROGRAM_MAP(m2_main)
+	MDRV_CPU_PROGRAM_MAP(m2_main, 0)
 
  	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1159,97 +1070,64 @@ static MACHINE_DRIVER_START( m2 )
 MACHINE_DRIVER_END
 
 
-ROM_START( polystar )
-	ROM_REGION64_BE( 0x200000, "boot", 0 )
-	ROM_LOAD16_WORD( "623b01.8q", 0x000000, 0x200000, CRC(bd879f93) SHA1(e2d63bfbd2b15260a2664082652442eadea3eab6) )
+#define ROM_REGION64_BE(length,type,flags)	      ROM_REGION(length, type, (flags) | ROMREGION_64BIT | ROMREGION_BE)
 
-	ROM_REGION( 0x80, "eeprom", 0 )
+ROM_START(polystar)
+	ROM_REGION64_BE(0x200000, REGION_USER1, 0)	/* boot rom */
+	ROM_LOAD16_WORD("623b01.8q", 0x000000, 0x200000, CRC(bd879f93) SHA1(e2d63bfbd2b15260a2664082652442eadea3eab6))
+
+	ROM_REGION( 0x80, REGION_USER2, 0 ) /* serial eeprom */
 	ROM_LOAD( "93c46.7k",  0x000000, 0x000080, CRC(66d02984) SHA1(d07c57d198c611b6ff67a783c20a3d038ba34cd1) )
 
-	DISK_REGION( "cdrom" ) // TODO: Add correct CHD
-	DISK_IMAGE( "623jaa02", 0, BAD_DUMP SHA1(cd542931cdac95d05344d34421e223dd6e371bb5) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "623jaa02", 0, MD5(6071c1b70c190fa7c50676eb5308e024) SHA1(a7dc6086d0244b5472f61b41992623c7a9dc2e9c))
 ROM_END
 
-ROM_START( btltryst )
-	ROM_REGION64_BE( 0x200000, "boot", 0 )
-	ROM_LOAD16_WORD( "636a01.8q", 0x000000, 0x200000, CRC(7b1dc738) SHA1(32ae8e7ddd38fcc70b4410275a2cc5e9a0d7d33b) )
+ROM_START(btltryst)
+	ROM_REGION64_BE(0x200000, REGION_USER1, 0)	/* boot rom */
+	ROM_LOAD16_WORD("636a01.8q", 0x000000, 0x200000, CRC(7b1dc738) SHA1(32ae8e7ddd38fcc70b4410275a2cc5e9a0d7d33b))
 
-	DISK_REGION( "cdrom" )
-	DISK_IMAGE( "btltryst", 0, SHA1(c76326b0a0fcfe696a2ca019170d3abde40e773e) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "btltryst", 0, MD5(4286d25a896d1450705f742cccd26ef2) SHA1(becc606b8480f6a09365b611565d83cfdc82b0b3))
 ROM_END
 
-ROM_START( heatof11 )
-	ROM_REGION64_BE( 0x200000, "boot", 0 )	/* boot rom */
-	ROM_LOAD16_WORD( "636a01.8q", 0x000000, 0x200000, CRC(7b1dc738) SHA1(32ae8e7ddd38fcc70b4410275a2cc5e9a0d7d33b) )
+ROM_START(heatof11)
+	ROM_REGION64_BE(0x200000, REGION_USER1, 0)	/* boot rom */
+	ROM_LOAD16_WORD("636a01.8q", 0x000000, 0x200000, CRC(7b1dc738) SHA1(32ae8e7ddd38fcc70b4410275a2cc5e9a0d7d33b))
 
-	ROM_REGION( 0x2000, "timekeep", 0 ) /* timekeeper SRAM */
+	ROM_REGION( 0x2000, REGION_USER2, 0 ) /* timekeeper eeprom */
 	ROM_LOAD( "dallas.5e",  0x000000, 0x002000, CRC(8611ff09) SHA1(6410236947d99c552c4a1f7dd5fd8c7a5ae4cba1) )
 
-	DISK_REGION( "cdrom" )
-	DISK_IMAGE( "heatof11", 0, SHA1(5a0a2782cd8676d3f6dfad4e0f805b309e230d8b) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "heatof11", 0, MD5(1eef9f191439f13d1a867629226b0230) SHA1(87599d03aecadf5d119d05173bdef2940bcce515))
 ROM_END
 
-ROM_START( evilngt )
-	ROM_REGION64_BE( 0x200000, "boot", 0 )
-	ROM_LOAD16_WORD( "636a01.8q", 0x000000, 0x200000, CRC(7b1dc738) SHA1(32ae8e7ddd38fcc70b4410275a2cc5e9a0d7d33b) )
+ROM_START(evilngt)
+	ROM_REGION64_BE(0x200000, REGION_USER1, 0)	/* boot rom */
+	ROM_LOAD16_WORD("636a01.8q", 0x000000, 0x200000, CRC(7b1dc738) SHA1(32ae8e7ddd38fcc70b4410275a2cc5e9a0d7d33b))
 
-	ROM_REGION( 0x1000, "timekeep", 0 ) /* timekeeper SRAM */
+	ROM_REGION( 0x1000, REGION_USER2, 0 ) /* timekeeper eeprom */
 	ROM_LOAD( "m48t58y.u1",  0x000000, 0x001000, CRC(169bb8f4) SHA1(55c0bafab5d309fe69156489186e232aa87ca0dd) )
-
-	ROM_REGION( 0x400000, "ymz", 0 ) /* YMZ280B sound rom on sub board */
-	ROM_LOAD( "810a03.16h",  0x000000, 0x400000, CRC(4cd79d98) SHA1(12fea41cfc5c1b883ffbeda7e428dd1d1bf54d7f) )
-
-	// TODO: Add CHD
 ROM_END
 
-ROM_START( hellngt )
-	ROM_REGION64_BE( 0x200000, "boot", 0 )
-	ROM_LOAD16_WORD( "636a01.8q", 0x000000, 0x200000, CRC(7b1dc738) SHA1(32ae8e7ddd38fcc70b4410275a2cc5e9a0d7d33b) )
+ROM_START(totlvice)
+	ROM_REGION64_BE(0x200000, REGION_USER1, 0)	/* boot rom */
+	ROM_LOAD16_WORD("636a01.8q", 0x000000, 0x200000, CRC(7b1dc738) SHA1(32ae8e7ddd38fcc70b4410275a2cc5e9a0d7d33b))
 
-	ROM_REGION( 0x1000, "timekeep", 0 ) /* timekeeper SRAM */
-	ROM_LOAD( "m48t58y.u1",  0x000000, 0x001000, CRC(169bb8f4) SHA1(55c0bafab5d309fe69156489186e232aa87ca0dd) )
-
-	ROM_REGION( 0x400000, "ymz", 0 ) /* YMZ280B sound rom on sub board */
-	ROM_LOAD( "810a03.16h",  0x000000, 0x400000, CRC(4cd79d98) SHA1(12fea41cfc5c1b883ffbeda7e428dd1d1bf54d7f) )
-
-	DISK_REGION( "cdrom" ) // TODO: Add correct CHD
-	DISK_IMAGE( "810eaa02", 0, BAD_DUMP SHA1(c407bad498cb87788ce332dbef5e8c6e19c1fd16) )
-ROM_END
-
-ROM_START( totlvice )
-	ROM_REGION64_BE( 0x200000, "boot", 0 )
-	ROM_LOAD16_WORD( "623b01.8q", 0x000000, 0x200000, CRC(bd879f93) SHA1(e2d63bfbd2b15260a2664082652442eadea3eab6) )
-
-	ROM_REGION( 0x100000, "ymz", 0 ) /* YMZ280B sound rom on sub board */
+	ROM_REGION( 0x100000, REGION_USER2, 0 ) /* sound rom on sub board */
 	ROM_LOAD( "639jaa02.bin",  0x000000, 0x100000, CRC(c6163818) SHA1(b6f8f2d808b98610becc0a5be5443ece3908df0b) )
 
-	DISK_REGION( "cdrom" )
-	DISK_IMAGE( "639uac01", 0, SHA1(88431b8a0ce83c156c8b19efbba1af901b859404) )
-ROM_END
-
-ROM_START( totlvicj )
-	ROM_REGION64_BE( 0x200000, "boot", 0 )
-	ROM_LOAD16_WORD( "623b01.8q", 0x000000, 0x200000, CRC(bd879f93) SHA1(e2d63bfbd2b15260a2664082652442eadea3eab6) )
-
-	ROM_REGION( 0x100000, "ymz", 0 ) /* YMZ280B sound rom on sub board */
-	ROM_LOAD( "639jaa02.bin",  0x000000, 0x100000, CRC(c6163818) SHA1(b6f8f2d808b98610becc0a5be5443ece3908df0b) )
-
-	DISK_REGION( "cdrom" ) // Need a re-image
-	DISK_IMAGE( "639jad01", 0, BAD_DUMP SHA1(39d41d5a9d1c40636d174c8bb8172b1121e313f8) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "639jad01", 0, MD5(bc3156be374e7a99040763bf0cea7ad3) SHA1(c4503d9954c72dd8f70521f313f0338528116c26))
 ROM_END
 
 static DRIVER_INIT( m2 )
 {
-	unk3 = U64(0xffffffffffffffff);
-	unk20004 = 0;
-	cde_init(machine);
+	cde_init();
 }
 
-GAME( 1997, polystar, 0,        m2, m2, m2, ROT0, "Konami", "Tobe! Polystars (ver JAA)", GAME_NOT_WORKING | GAME_NO_SOUND )
-GAME( 1997, totlvice, 0,        m2, m2, m2, ROT0, "Konami", "Total Vice (ver UAC)", GAME_NOT_WORKING | GAME_NO_SOUND )
-GAME( 1997, totlvicj, totlvice, m2, m2, m2, ROT0, "Konami", "Total Vice (ver JAD)", GAME_NOT_WORKING | GAME_NO_SOUND )
-//GAME( 1997, totlvica, totlvice, m2, m2, m2, ROT0, "Konami", "Total Vice (ver AAB)", GAME_NOT_WORKING | GAME_NO_SOUND )
-GAME( 1998, btltryst, 0,        m2, m2, m2, ROT0, "Konami", "Battle Tryst (ver JAC)", GAME_NOT_WORKING | GAME_NO_SOUND )
-GAME( 1998, heatof11, 0,        m2, m2, m2, ROT0, "Konami", "Heat of Eleven '98 (ver EAA)", GAME_NOT_WORKING | GAME_NO_SOUND )
-GAME( 1998, evilngt,  0,        m2, m2, m2, ROT0, "Konami", "Evil Night (ver EAA)", GAME_NOT_WORKING | GAME_NO_SOUND )
-GAME( 1998, hellngt,  evilngt,  m2, m2, m2, ROT0, "Konami", "Hell Night (ver EAA)", GAME_NOT_WORKING | GAME_NO_SOUND )
+GAME( 1997, polystar, 0, m2, m2, m2, ROT0, "Konami", "Tobe! Polystars (ver JAA)", GAME_NOT_WORKING | GAME_NO_SOUND )
+GAME( 1997, totlvice, 0, m2, m2, m2, ROT0, "Konami", "Total Vice (ver JAD)", GAME_NOT_WORKING | GAME_NO_SOUND )
+GAME( 1998, btltryst, 0, m2, m2, m2, ROT0, "Konami", "Battle Tryst (ver JAC)", GAME_NOT_WORKING | GAME_NO_SOUND )
+GAME( 1998, heatof11, 0, m2, m2, m2, ROT0, "Konami", "Heat of Eleven '98 (ver EAA)", GAME_NOT_WORKING | GAME_NO_SOUND )
+GAME( 1998, evilngt,  0, m2, m2, m2, ROT0, "Konami", "Evil Night (ver EAA)", GAME_NOT_WORKING | GAME_NO_SOUND )

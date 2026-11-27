@@ -1,5 +1,4 @@
 #include "driver.h"
-#include "includes/wc90.h"
 
 
 UINT8 *wc90_fgvideoram,*wc90_bgvideoram,*wc90_txvideoram;
@@ -90,9 +89,9 @@ static TILE_GET_INFO( track_get_fg_tile_info )
 
 VIDEO_START( wc90 )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows,     16,16,64,32);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,16,16,64,32);
-	tx_tilemap = tilemap_create(machine, get_tx_tile_info,tilemap_scan_rows, 8, 8,64,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_rows,     16,16,64,32);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_rows,16,16,64,32);
+	tx_tilemap = tilemap_create(get_tx_tile_info,tilemap_scan_rows, 8, 8,64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 	tilemap_set_transparent_pen(tx_tilemap,0);
@@ -100,9 +99,9 @@ VIDEO_START( wc90 )
 
 VIDEO_START( wc90t )
 {
-	bg_tilemap = tilemap_create(machine, track_get_bg_tile_info,tilemap_scan_rows,     16,16,64,32);
-	fg_tilemap = tilemap_create(machine, track_get_fg_tile_info,tilemap_scan_rows,16,16,64,32);
-	tx_tilemap = tilemap_create(machine, get_tx_tile_info,tilemap_scan_rows, 8, 8,64,32);
+	bg_tilemap = tilemap_create(track_get_bg_tile_info,tilemap_scan_rows,     16,16,64,32);
+	fg_tilemap = tilemap_create(track_get_fg_tile_info,tilemap_scan_rows,16,16,64,32);
+	tx_tilemap = tilemap_create(get_tx_tile_info,tilemap_scan_rows, 8, 8,64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 	tilemap_set_transparent_pen(tx_tilemap,0);
@@ -142,8 +141,8 @@ WRITE8_HANDLER( wc90_txvideoram_w )
 ***************************************************************************/
 
 #define WC90_DRAW_SPRITE( code, sx, sy ) \
-					drawgfx_transpen( bitmap, cliprect, machine->gfx[3], code, flags >> 4, \
-					bank&1, bank&2, sx, sy, 0 )
+					drawgfx( bitmap, machine->gfx[3], code, flags >> 4, \
+					bank&1, bank&2, sx, sy, cliprect, TRANSPARENCY_PEN, 0 )
 
 static const char p32x32[4][4] = {
 	{ 0, 1, 2, 3 },
@@ -334,10 +333,8 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			if ( bank & 4 ) { /* visible */
 				which = ( spriteram[offs+2] >> 2 ) + ( spriteram[offs+3] << 6 );
 
-				sx = spriteram[offs + 8] + ( (spriteram[offs + 9] & 3 ) << 8 );
+				sx = spriteram[offs + 8] + ( (spriteram[offs + 9] & 1 ) << 8 );
 				sy = spriteram[offs + 6] + ( (spriteram[offs + 7] & 1 ) << 8 );
-
-				if (sx >= 0x0300) sx -= 0x0400;
 
 				flags = spriteram[offs+4];
 				( *( draw_sprites_proc[ flags & 0x0f ] ) )(machine, bitmap,cliprect, which, sx, sy, bank, flags );

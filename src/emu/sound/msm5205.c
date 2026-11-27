@@ -16,6 +16,7 @@
 
 #include "sndintrf.h"
 #include "streams.h"
+#include "deprecat.h"
 #include "msm5205.h"
 
 /*
@@ -28,12 +29,11 @@
  *
  */
 
-typedef struct _msm5205_state msm5205_state;
-struct _msm5205_state
+struct MSM5205Voice
 {
-	const msm5205_interface *intf;
-	const device_config *device;
+	const struct MSM5205interface *intf;
 	sound_stream * stream;  /* number of stream system      */
+	INT32 index;
 	INT32 clock;				/* clock rate */
 	emu_timer *timer;        /* VCLK callback timer          */
 	INT32 data;               /* next adpcm data              */
@@ -46,17 +46,6 @@ struct _msm5205_state
 	int diff_lookup[49*16];
 };
 
-INLINE msm5205_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_MSM5205);
-	return (msm5205_state *)device->token;
-}
-
-
-static void msm5205_playmode(msm5205_state *voice,int select);
 
 /*
  * ADPCM lockup tabe
@@ -69,7 +58,7 @@ static const int index_shift[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
  *   Compute the difference table
  */
 
-static void ComputeTables (msm5205_state *voice)
+static void ComputeTables (struct MSM5205Voice *voice)
 {
 	/* nibble to bit map */
 	static const int nbl2bit[16][4] =
@@ -101,33 +90,33 @@ static void ComputeTables (msm5205_state *voice)
 }
 
 /* stream update callbacks */
-static STREAM_UPDATE( MSM5205_update )
+static void MSM5205_update(void *param,stream_sample_t **inputs, stream_sample_t **_buffer,int length)
 {
-	msm5205_state *voice = (msm5205_state *)param;
-	stream_sample_t *buffer = outputs[0];
+	struct MSM5205Voice *voice = param;
+	stream_sample_t *buffer = _buffer[0];
 
 	/* if this voice is active */
 	if(voice->signal)
 	{
 		short val = voice->signal * 16;
-		while (samples)
+		while (length)
 		{
 			*buffer++ = val;
-			samples--;
+			length--;
 		}
 	}
 	else
-		memset (buffer,0,samples*sizeof(*buffer));
+		memset (buffer,0,length*sizeof(*buffer));
 }
 
 /* timer callback at VCLK low eddge */
 static TIMER_CALLBACK( MSM5205_vclk_callback )
 {
-	msm5205_state *voice = (msm5205_state *)ptr;
+	struct MSM5205Voice *voice = ptr;
 	int val;
 	int new_signal;
 	/* callback user handler and latch next data */
-	if(voice->intf->vclk_callback) (*voice->intf->vclk_callback)(voice->device);
+	if(voice->intf->vclk_callback) (*voice->intf->vclk_callback)(voice->index);
 
 	/* reset check at last hieddge of VCLK */
 	if(voice->reset)
@@ -158,9 +147,9 @@ static TIMER_CALLBACK( MSM5205_vclk_callback )
 /*
  *    Reset emulation of an MSM5205-compatible chip
  */
-static DEVICE_RESET( msm5205 )
+static void msm5205_reset(void *chip)
 {
-	msm5205_state *voice = get_safe_token(device);
+	struct MSM5205Voice *voice = chip;
 
 	/* initialize work */
 	voice->data    = 0;
@@ -169,62 +158,68 @@ static DEVICE_RESET( msm5205 )
 	voice->signal  = 0;
 	voice->step    = 0;
 	/* timer and bitwidth set */
-	msm5205_playmode(voice,voice->intf->select);
+	MSM5205_playmode_w(voice->index,voice->intf->select);
 }
-
 
 /*
  *    Start emulation of an MSM5205-compatible chip
  */
 
-static DEVICE_START( msm5205 )
+static void *msm5205_start(int sndindex, int clock, const void *config)
 {
-	msm5205_state *voice = get_safe_token(device);
+	struct MSM5205Voice *voice;
+
+	voice = auto_malloc(sizeof(*voice));
+	memset(voice, 0, sizeof(*voice));
+	sndintrf_register_token(voice);
 
 	/* save a global pointer to our interface */
-	voice->intf = (const msm5205_interface *)device->static_config;
-	voice->device = device;
-	voice->clock = device->clock;
+	voice->intf = config;
+	voice->index = sndindex;
+	voice->clock = clock;
 
 	/* compute the difference tables */
 	ComputeTables (voice);
 
 	/* stream system initialize */
-	voice->stream = stream_create(device,0,1,device->clock,voice,MSM5205_update);
-	voice->timer = timer_alloc(device->machine, MSM5205_vclk_callback, voice);
+	voice->stream = stream_create(0,1,clock,voice,MSM5205_update);
+	voice->timer = timer_alloc(MSM5205_vclk_callback, voice);
 
 	/* initialize */
-	DEVICE_RESET_CALL(msm5205);
+	msm5205_reset(voice);
 
 	/* register for save states */
-	state_save_register_device_item(device, 0, voice->clock);
-	state_save_register_device_item(device, 0, voice->data);
-	state_save_register_device_item(device, 0, voice->vclk);
-	state_save_register_device_item(device, 0, voice->reset);
-	state_save_register_device_item(device, 0, voice->prescaler);
-	state_save_register_device_item(device, 0, voice->bitwidth);
-	state_save_register_device_item(device, 0, voice->signal);
-	state_save_register_device_item(device, 0, voice->step);
+	state_save_register_item("msm5205", sndindex, voice->clock);
+	state_save_register_item("msm5205", sndindex, voice->data);
+	state_save_register_item("msm5205", sndindex, voice->vclk);
+	state_save_register_item("msm5205", sndindex, voice->reset);
+	state_save_register_item("msm5205", sndindex, voice->prescaler);
+	state_save_register_item("msm5205", sndindex, voice->bitwidth);
+	state_save_register_item("msm5205", sndindex, voice->signal);
+	state_save_register_item("msm5205", sndindex, voice->step);
+
+	/* success */
+	return voice;
 }
 
 /*
  *    Handle an update of the vclk status of a chip (1 is reset ON, 0 is reset OFF)
  *    This function can use selector = MSM5205_SEX only
  */
-void msm5205_vclk_w (const device_config *device, int vclk)
+void MSM5205_vclk_w (int num, int vclk)
 {
-	msm5205_state *voice = get_safe_token(device);
+	struct MSM5205Voice *voice = sndti_token(SOUND_MSM5205, num);
 
 	if( voice->prescaler != 0 )
 	{
-		logerror("error: msm5205_vclk_w() called with chip = '%s', but VCLK selected master mode\n", device->tag);
+		logerror("error: MSM5205_vclk_w() called with chip = %d, but VCLK selected master mode\n", num);
 	}
 	else
 	{
 		if( voice->vclk != vclk)
 		{
 			voice->vclk = vclk;
-			if( !vclk ) MSM5205_vclk_callback(voice->device->machine, voice, 0);
+			if( !vclk ) MSM5205_vclk_callback(Machine, voice, 0);
 		}
 	}
 }
@@ -233,9 +228,9 @@ void msm5205_vclk_w (const device_config *device, int vclk)
  *    Handle an update of the reset status of a chip (1 is reset ON, 0 is reset OFF)
  */
 
-void msm5205_reset_w (const device_config *device, int reset)
+void MSM5205_reset_w (int num, int reset)
 {
-	msm5205_state *voice = get_safe_token(device);
+	struct MSM5205Voice *voice = sndti_token(SOUND_MSM5205, num);
 	voice->reset = reset;
 }
 
@@ -243,9 +238,9 @@ void msm5205_reset_w (const device_config *device, int reset)
  *    Handle an update of the data to the chip
  */
 
-void msm5205_data_w (const device_config *device, int data)
+void MSM5205_data_w (int num, int data)
 {
-	msm5205_state *voice = get_safe_token(device);
+	struct MSM5205Voice *voice = sndti_token(SOUND_MSM5205, num);
 	if( voice->bitwidth == 4)
 		voice->data = data & 0x0f;
 	else
@@ -256,14 +251,9 @@ void msm5205_data_w (const device_config *device, int data)
  *    Handle an change of the selector
  */
 
-void msm5205_playmode_w(const device_config *device, int select)
+void MSM5205_playmode_w(int num,int select)
 {
-	msm5205_state *voice = get_safe_token(device);
-	msm5205_playmode(voice,select);
-}
-
-static void msm5205_playmode(msm5205_state *voice,int select)
-{
+	struct MSM5205Voice *voice = sndti_token(SOUND_MSM5205, num);
 	static const int prescaler_table[4] = {96,48,64,0};
 	int prescaler = prescaler_table[select & 3];
 	int bitwidth = (select & 4) ? 4 : 3;
@@ -293,9 +283,9 @@ static void msm5205_playmode(msm5205_state *voice,int select)
 }
 
 
-void msm5205_set_volume(const device_config *device,int volume)
+void MSM5205_set_volume(int num,int volume)
 {
-	msm5205_state *voice = get_safe_token(device);
+	struct MSM5205Voice *voice = sndti_token(SOUND_MSM5205, num);
 
 	stream_set_output_gain(voice->stream,0,volume / 100.0);
 }
@@ -307,24 +297,33 @@ void msm5205_set_volume(const device_config *device,int volume)
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( msm5205 )
+static void msm5205_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void msm5205_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(msm5205_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( msm5205 );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */									break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( msm5205 );		break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = msm5205_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = msm5205_start;			break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "MSM5205");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "ADPCM");						break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "MSM5205";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "ADPCM";						break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

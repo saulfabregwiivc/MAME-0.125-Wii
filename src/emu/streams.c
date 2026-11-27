@@ -45,7 +45,7 @@
 
 #include "driver.h"
 #include "streams.h"
-#include "profiler.h"
+#include "deprecat.h"
 
 
 
@@ -112,8 +112,9 @@ struct _stream_output
 struct _sound_stream
 {
 	/* linking information */
-	const device_config *	device;				/* owning device */
+	running_machine *	machine;				/* owning machine object */
 	sound_stream *		next;					/* next stream in the chain */
+	void *				tag;					/* tag (used for identification) */
 	int					index;					/* index for save states */
 
 	/* general information */
@@ -153,6 +154,7 @@ struct _streams_private
 {
 	sound_stream *		stream_head;			/* pointer to first stream */
 	sound_stream **		stream_tailptr;			/* pointer to pointer to last stream */
+	void *				current_tag;			/* current tag to assign to new streams */
 	int					stream_index;			/* index of the current stream */
 	attoseconds_t		update_attoseconds;		/* attoseconds between global updates */
 	attotime			last_update;			/* last update time */
@@ -165,9 +167,9 @@ struct _streams_private
 ***************************************************************************/
 
 static STATE_POSTLOAD( stream_postload );
-static void allocate_resample_buffers(running_machine *machine, sound_stream *stream);
-static void allocate_output_buffers(running_machine *machine, sound_stream *stream);
-static void recompute_sample_rate_data(running_machine *machine, sound_stream *stream);
+static void allocate_resample_buffers(streams_private *strdata, sound_stream *stream);
+static void allocate_output_buffers(streams_private *strdata, sound_stream *stream);
+static void recompute_sample_rate_data(streams_private *strdata, sound_stream *stream);
 static void generate_samples(sound_stream *stream, int samples);
 static stream_sample_t *generate_resampled_data(stream_input *input, UINT32 numsamples);
 
@@ -213,23 +215,36 @@ INLINE INT32 time_to_sampindex(const streams_private *strdata, const sound_strea
     streams_init - initialize the streams engine
 -------------------------------------------------*/
 
-void streams_init(running_machine *machine)
+void streams_init(running_machine *machine, attoseconds_t update_attoseconds)
 {
 	streams_private *strdata;
 
 	/* allocate memory for our private data */
-	strdata = auto_alloc_clear(machine, streams_private);
+	strdata = auto_malloc(sizeof(*strdata));
+	memset(strdata, 0, sizeof(*strdata));
 
 	/* reset globals */
 	strdata->stream_tailptr = &strdata->stream_head;
-	strdata->update_attoseconds = STREAMS_UPDATE_ATTOTIME.attoseconds;
+	strdata->update_attoseconds = update_attoseconds;
 
 	/* set the global pointer */
 	machine->streams_data = strdata;
 
 	/* register global states */
-	state_save_register_global(machine, strdata->last_update.seconds);
-	state_save_register_global(machine, strdata->last_update.attoseconds);
+	state_save_register_global(strdata->last_update.seconds);
+	state_save_register_global(strdata->last_update.attoseconds);
+}
+
+
+/*-------------------------------------------------
+    streams_set_tag - set the tag to be associated
+    with all streams allocated from now on
+-------------------------------------------------*/
+
+void streams_set_tag(running_machine *machine, void *streamtag)
+{
+	streams_private *strdata = machine->streams_data;
+	strdata->current_tag = streamtag;
 }
 
 
@@ -241,7 +256,7 @@ void streams_init(running_machine *machine)
 void streams_update(running_machine *machine)
 {
 	streams_private *strdata = machine->streams_data;
-	attotime curtime = timer_get_time(machine);
+	attotime curtime = timer_get_time();
 	int second_tick = FALSE;
 	sound_stream *stream;
 
@@ -310,7 +325,7 @@ void streams_update(running_machine *machine)
 			stream->new_sample_rate = 0;
 
 			/* recompute all the data */
-			recompute_sample_rate_data(machine, stream);
+			recompute_sample_rate_data(strdata, stream);
 
 			/* reset our sample indexes to the current time */
 			stream->output_sampindex = (INT64)stream->output_sampindex * (INT64)stream->sample_rate / old_rate;
@@ -333,21 +348,22 @@ void streams_update(running_machine *machine)
     stream_create - create a new stream
 -------------------------------------------------*/
 
-sound_stream *stream_create(const device_config *device, int inputs, int outputs, int sample_rate, void *param, stream_update_func callback)
+sound_stream *stream_create(int inputs, int outputs, int sample_rate, void *param, stream_update_func callback)
 {
-	running_machine *machine = device->machine;
-	streams_private *strdata = machine->streams_data;
+	streams_private *strdata = Machine->streams_data;
 	int inputnum, outputnum;
 	sound_stream *stream;
 	char statetag[30];
 
 	/* allocate memory */
-	stream = auto_alloc_clear(device->machine, sound_stream);
+	stream = auto_malloc(sizeof(*stream));
+	memset(stream, 0, sizeof(*stream));
 
 	VPRINTF(("stream_create(%d, %d, %d) => %p\n", inputs, outputs, sample_rate, stream));
 
 	/* fill in the data */
-	stream->device = device;
+	stream->machine = Machine;
+	stream->tag = strdata->current_tag;
 	stream->index = strdata->stream_index++;
 	stream->sample_rate = sample_rate;
 	stream->inputs = inputs;
@@ -356,15 +372,17 @@ sound_stream *stream_create(const device_config *device, int inputs, int outputs
 	stream->param = param;
 
 	/* create a unique tag for saving */
-	sprintf(statetag, "%d", stream->index);
-	state_save_register_item(machine, "stream", statetag, 0, stream->sample_rate);
-	state_save_register_postload(machine, stream_postload, stream);
+	sprintf(statetag, "stream.%d", stream->index);
+	state_save_register_item(statetag, 0, stream->sample_rate);
+	state_save_register_postload(Machine, stream_postload, stream);
 
 	/* allocate space for the inputs */
 	if (inputs > 0)
 	{
-		stream->input = auto_alloc_array_clear(device->machine, stream_input, inputs);
-		stream->input_array = auto_alloc_array_clear(device->machine, stream_sample_t *, inputs);
+		stream->input = auto_malloc(inputs * sizeof(*stream->input));
+		memset(stream->input, 0, inputs * sizeof(*stream->input));
+		stream->input_array = auto_malloc(inputs * sizeof(*stream->input_array));
+		memset(stream->input_array, 0, inputs * sizeof(*stream->input_array));
 	}
 
 	/* initialize the state of each input */
@@ -372,14 +390,16 @@ sound_stream *stream_create(const device_config *device, int inputs, int outputs
 	{
 		stream->input[inputnum].owner = stream;
 		stream->input[inputnum].gain = 0x100;
-		state_save_register_item(machine, "stream", statetag, inputnum, stream->input[inputnum].gain);
+		state_save_register_item(statetag, inputnum, stream->input[inputnum].gain);
 	}
 
 	/* allocate space for the outputs */
 	if (outputs > 0)
 	{
-		stream->output = auto_alloc_array_clear(device->machine, stream_output, outputs);
-		stream->output_array = auto_alloc_array_clear(device->machine, stream_sample_t *, outputs);
+		stream->output = auto_malloc(outputs * sizeof(*stream->output));
+		memset(stream->output, 0, outputs * sizeof(*stream->output));
+		stream->output_array = auto_malloc(outputs * sizeof(*stream->output_array));
+		memset(stream->output_array, 0, outputs * sizeof(*stream->output_array));
 	}
 
 	/* initialize the state of each output */
@@ -387,7 +407,7 @@ sound_stream *stream_create(const device_config *device, int inputs, int outputs
 	{
 		stream->output[outputnum].owner = stream;
 		stream->output[outputnum].gain = 0x100;
-		state_save_register_item(machine, "stream", statetag, outputnum, stream->output[outputnum].gain);
+		state_save_register_item(statetag, outputnum, stream->output[outputnum].gain);
 	}
 
 	/* hook us into the master stream list */
@@ -396,66 +416,12 @@ sound_stream *stream_create(const device_config *device, int inputs, int outputs
 
 	/* force an update to the sample rates; this will cause everything to be recomputed
        and will generate the initial resample buffers for our inputs */
-	recompute_sample_rate_data(device->machine, stream);
+	recompute_sample_rate_data(strdata, stream);
 
 	/* set up the initial output buffer positions now that we have data */
 	stream->output_base_sampindex = -stream->max_samples_per_update;
 
 	return stream;
-}
-
-
-/*-------------------------------------------------
-    stream_device_output_to_stream_output -
-    convert a device/output pair to a stream/
-    output pair
--------------------------------------------------*/
-
-int stream_device_output_to_stream_output(const device_config *device, int outputnum, sound_stream **streamptr, int *streamoutputptr)
-{
-	streams_private *strdata = device->machine->streams_data;
-	sound_stream *stream;
-
-	/* scan the list looking for the nth stream that matches the tag */
-	for (stream = strdata->stream_head; stream != NULL; stream = stream->next)
-		if (stream->device == device)
-		{
-			if (outputnum < stream->outputs)
-			{
-				*streamptr = stream;
-				*streamoutputptr = outputnum;
-				return TRUE;
-			}
-			outputnum -= stream->outputs;
-		}
-	return FALSE;
-}
-
-
-/*-------------------------------------------------
-    stream_device_input_to_stream_input -
-    convert a device/input pair to a stream/
-    input pair
--------------------------------------------------*/
-
-int stream_device_input_to_stream_input(const device_config *device, int inputnum, sound_stream **streamptr, int *streaminputptr)
-{
-	streams_private *strdata = device->machine->streams_data;
-	sound_stream *stream;
-
-	/* scan the list looking for the nth stream that matches the tag */
-	for (stream = strdata->stream_head; stream != NULL; stream = stream->next)
-		if (stream->device == device)
-		{
-			if (inputnum < stream->inputs)
-			{
-				*streamptr = stream;
-				*streaminputptr = inputnum;
-				return TRUE;
-			}
-			inputnum -= stream->inputs;
-		}
-	return FALSE;
 }
 
 
@@ -491,7 +457,7 @@ void stream_set_input(sound_stream *stream, int index, sound_stream *input_strea
 		input->source->dependents++;
 
 	/* update sample rates now that we know the input */
-	recompute_sample_rate_data(stream->device->machine, stream);
+	recompute_sample_rate_data(stream->machine->streams_data, stream);
 }
 
 
@@ -502,16 +468,13 @@ void stream_set_input(sound_stream *stream, int index, sound_stream *input_strea
 
 void stream_update(sound_stream *stream)
 {
-	running_machine *machine = stream->device->machine;
-	streams_private *strdata = machine->streams_data;
-	INT32 update_sampindex = time_to_sampindex(strdata, stream, timer_get_time(machine));
+	streams_private *strdata = stream->machine->streams_data;
+	INT32 update_sampindex = time_to_sampindex(strdata, stream, timer_get_time());
 
 	/* generate samples to get us up to the appropriate time */
-	profiler_mark_start(PROFILER_SOUND);
 	assert(stream->output_sampindex - stream->output_base_sampindex >= 0);
 	assert(update_sampindex - stream->output_base_sampindex <= stream->output_bufalloc);
 	generate_samples(stream, update_sampindex - stream->output_sampindex);
-	profiler_mark_end();
 
 	/* remember this info for next time */
 	stream->output_sampindex = update_sampindex;
@@ -575,7 +538,7 @@ void stream_set_sample_rate(sound_stream *stream, int sample_rate)
 
 attotime stream_get_time(sound_stream *stream)
 {
-	streams_private *strdata = stream->device->machine->streams_data;
+	streams_private *strdata = stream->machine->streams_data;
 	attotime base = attotime_make(strdata->last_update.seconds, 0);
 	return attotime_add_attoseconds(base, stream->output_sampindex * stream->attoseconds_per_sample);
 }
@@ -598,37 +561,18 @@ attotime stream_get_sample_period(sound_stream *stream)
 ***************************************************************************/
 
 /*-------------------------------------------------
-    stream_get_device_outputs - return the total
-    number of outputs for the given device
+    stream_find_by_tag - find a stream using a
+    tag and index
 -------------------------------------------------*/
 
-int stream_get_device_outputs(const device_config *device)
+sound_stream *stream_find_by_tag(void *streamtag, int streamindex)
 {
-	streams_private *strdata = device->machine->streams_data;
-	sound_stream *stream;
-	int outputs = 0;
-
-	/* scan the list looking for the nth stream that matches the tag */
-	for (stream = strdata->stream_head; stream != NULL; stream = stream->next)
-		if (stream->device == device)
-			outputs += stream->outputs;
-	return outputs;
-}
-
-
-/*-------------------------------------------------
-    stream_find_by_device - find a stream using a
-    device and index
--------------------------------------------------*/
-
-sound_stream *stream_find_by_device(const device_config *device, int streamindex)
-{
-	streams_private *strdata = device->machine->streams_data;
+	streams_private *strdata = Machine->streams_data;
 	sound_stream *stream;
 
 	/* scan the list looking for the nth stream that matches the tag */
-	for (stream = strdata->stream_head; stream != NULL; stream = stream->next)
-		if (stream->device == device && streamindex-- == 0)
+	for (stream = strdata->stream_head; stream; stream = stream->next)
+		if (stream->tag == streamtag && streamindex-- == 0)
 			return stream;
 	return NULL;
 }
@@ -692,11 +636,11 @@ void stream_set_output_gain(sound_stream *stream, int output, float gain)
 static STATE_POSTLOAD( stream_postload )
 {
 	streams_private *strdata = machine->streams_data;
-	sound_stream *stream = (sound_stream *)param;
+	sound_stream *stream = param;
 	int outputnum;
 
 	/* recompute the same rate information */
-	recompute_sample_rate_data(machine, stream);
+	recompute_sample_rate_data(strdata, stream);
 
 	/* make sure our output buffers are fully cleared */
 	for (outputnum = 0; outputnum < stream->outputs; outputnum++)
@@ -714,7 +658,7 @@ static STATE_POSTLOAD( stream_postload )
     resample buffer sizes and expand if necessary
 -------------------------------------------------*/
 
-static void allocate_resample_buffers(running_machine *machine, sound_stream *stream)
+static void allocate_resample_buffers(streams_private *strdata, sound_stream *stream)
 {
 	/* compute the target number of samples */
 	INT32 bufsize = 2 * stream->max_samples_per_update;
@@ -731,7 +675,7 @@ static void allocate_resample_buffers(running_machine *machine, sound_stream *st
 		for (inputnum = 0; inputnum < stream->inputs; inputnum++)
 		{
 			stream_input *input = &stream->input[inputnum];
-			input->resample = auto_extend_array(machine, input->resample, stream_sample_t, stream->resample_bufalloc);
+			input->resample = auto_realloc(input->resample, stream->resample_bufalloc * sizeof(input->resample[0]));
 		}
 	}
 }
@@ -742,7 +686,7 @@ static void allocate_resample_buffers(running_machine *machine, sound_stream *st
     output buffer sizes and expand if necessary
 -------------------------------------------------*/
 
-static void allocate_output_buffers(running_machine *machine, sound_stream *stream)
+static void allocate_output_buffers(streams_private *strdata, sound_stream *stream)
 {
 	/* compute the target number of samples */
 	INT32 bufsize = OUTPUT_BUFFER_UPDATES * stream->max_samples_per_update;
@@ -761,7 +705,7 @@ static void allocate_output_buffers(running_machine *machine, sound_stream *stre
 		for (outputnum = 0; outputnum < stream->outputs; outputnum++)
 		{
 			stream_output *output = &stream->output[outputnum];
-			output->buffer = auto_extend_array(machine, output->buffer, stream_sample_t, stream->output_bufalloc);
+			output->buffer = auto_realloc(output->buffer, stream->output_bufalloc * sizeof(output->buffer[0]));
 			memset(&output->buffer[oldsize], 0, (stream->output_bufalloc - oldsize) * sizeof(output->buffer[0]));
 		}
 	}
@@ -774,9 +718,8 @@ static void allocate_output_buffers(running_machine *machine, sound_stream *stre
     by this stream
 -------------------------------------------------*/
 
-static void recompute_sample_rate_data(running_machine *machine, sound_stream *stream)
+static void recompute_sample_rate_data(streams_private *strdata, sound_stream *stream)
 {
-	streams_private *strdata = machine->streams_data;
 	int inputnum;
 
 	/* recompute the timing parameters */
@@ -784,8 +727,8 @@ static void recompute_sample_rate_data(running_machine *machine, sound_stream *s
 	stream->max_samples_per_update = (strdata->update_attoseconds + stream->attoseconds_per_sample - 1) / stream->attoseconds_per_sample;
 
 	/* update resample and output buffer sizes */
-	allocate_resample_buffers(machine, stream);
-	allocate_output_buffers(machine, stream);
+	allocate_resample_buffers(strdata, stream);
+	allocate_output_buffers(strdata, stream);
 
 	/* iterate over each input */
 	for (inputnum = 0; inputnum < stream->inputs; inputnum++)
@@ -865,7 +808,7 @@ static void generate_samples(sound_stream *stream, int samples)
 
 	/* run the callback */
 	VPRINTF(("  callback(%p, %d)\n", stream, samples));
-	(*stream->callback)(stream->device, stream->param, stream->input_array, stream->output_array, samples);
+	(*stream->callback)(stream->param, stream->input_array, stream->output_array, samples);
 	VPRINTF(("  callback done\n"));
 }
 
@@ -915,7 +858,7 @@ static stream_sample_t *generate_resampled_data(stream_input *input, UINT32 nums
 	source = output->buffer + (basesample - input_stream->output_base_sampindex);
 
 	/* determine the current fraction of a sample */
-	basefrac = (basetime - basesample * input_stream->attoseconds_per_sample) / ((input_stream->attoseconds_per_sample + FRAC_ONE - 1) >> FRAC_BITS);
+	basefrac = (basetime - basesample * input_stream->attoseconds_per_sample) / (ATTOSECONDS_PER_SECOND >> FRAC_BITS);
 	assert(basefrac >= 0);
 	assert(basefrac < FRAC_ONE);
 

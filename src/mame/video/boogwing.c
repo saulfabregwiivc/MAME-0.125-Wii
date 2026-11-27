@@ -4,12 +4,12 @@
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectangle *cliprect, UINT16* spriteram_base, int gfx_region)
 {
 	int offs;
-	int flipscreen=!flip_screen_get(machine);
+	int flipscreen=!flip_screen_get();
 
 	for (offs = 0x400-4;offs >= 0;offs -= 4)
 	{
 		int x,y,sprite,colour,multi,fx,fy,inc,flash,mult,pri=0,spri=0;
-		int alpha = 0xff;
+		int trans=TRANSPARENCY_PEN;
 
 		sprite = spriteram_base[offs+1];
 		if (!sprite) continue;
@@ -38,13 +38,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 			// Transparency
 			if (spriteram_base[offs+2]&0x2000)
-				alpha = 0x80;
+				trans=TRANSPARENCY_ALPHA;
 
 			if (deco16_priority==0x2)
 			{
 				// Additional sprite alpha in this mode
 				if (spriteram_base[offs+2]&0x8000)
-					alpha = 0x80;
+					trans=TRANSPARENCY_ALPHA;
 
 				// Sprite vs playfield
 				if ((spriteram_base[offs+2]&0xc000)==0xc000)
@@ -117,13 +117,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		while (multi >= 0)
 		{
-			deco16_pdrawgfx(
-					bitmap, cliprect, machine->gfx[gfx_region],
+			deco16_pdrawgfx(bitmap,machine->gfx[gfx_region],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
 					x,y + mult * multi,
-					0, pri, spri, 0, alpha);
+					cliprect,trans, 0, pri, spri, 0);
 
 			multi--;
 		}
@@ -145,58 +144,60 @@ static int boogwing_bank_callback2(const int bank)
 
 VIDEO_START(boogwing)
 {
-	deco16_2_video_init(machine, 0);
+	deco16_2_video_init(0);
 
 	deco16_set_tilemap_bank_callback(1,boogwing_bank_callback);
 	deco16_set_tilemap_bank_callback(2,boogwing_bank_callback2);
 	deco16_set_tilemap_bank_callback(3,boogwing_bank_callback2);
 	deco16_set_tilemap_colour_base(1,0);
 	deco16_set_tilemap_transparency_mask(1, 0x1f); // 5bpp graphics
+
+	alpha_set_level(0x80);
 }
 
 VIDEO_UPDATE(boogwing)
 {
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 	deco16_pf34_update(deco16_pf3_rowscroll,deco16_pf4_rowscroll);
 
 	/* Draw playfields */
 	deco16_clear_sprite_priority_bitmap();
-	bitmap_fill(bitmap,cliprect,screen->machine->pens[0x400]); /* pen not confirmed */
-	bitmap_fill(screen->machine->priority_bitmap,NULL,0);
+	fillbitmap(bitmap,screen->machine->pens[0x400],cliprect); /* pen not confirmed */
+	fillbitmap(priority_bitmap,0,NULL);
 
 	// bit&0x8 is definitely some kind of palette effect
 	// bit&0x4 combines playfields
 	if ((deco16_priority&0x7)==0x5)
 	{
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
-		deco16_tilemap_34_combine_draw(screen,bitmap,cliprect,0,32);
+		deco16_tilemap_2_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+		deco16_tilemap_34_combine_draw(bitmap,cliprect,0,32);
 	}
 	else if ((deco16_priority&0x7)==0x1 || (deco16_priority&0x7)==0x2)
 	{
-		deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,8);
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,0,32);
+		deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,8);
+		deco16_tilemap_3_draw(bitmap,cliprect,0,32);
 	}
 	else if ((deco16_priority&0x7)==0x3)
 	{
-		deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,8);
+		deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,8);
 
 		// This mode uses playfield 3 to shadow sprites & playfield 2 (instead of
 		// regular alpha-blending, the destination is inverted).  Not yet implemented.
-//      deco16_tilemap_3_draw(screen,bitmap,cliprect,TILEMAP_DRAW_ALPHA(0x80),32);
+//      deco16_tilemap_3_draw(bitmap,cliprect,TILEMAP_DRAW_ALPHA,32);
 	}
 	else
 	{
-		deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,0,8);
-		deco16_tilemap_2_draw(screen,bitmap,cliprect,0,32);
+		deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+		deco16_tilemap_3_draw(bitmap,cliprect,0,8);
+		deco16_tilemap_2_draw(bitmap,cliprect,0,32);
 	}
 
 	draw_sprites(screen->machine, bitmap, cliprect, buffered_spriteram16, 3);
 	draw_sprites(screen->machine, bitmap, cliprect, buffered_spriteram16_2, 4);
 
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }

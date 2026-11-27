@@ -32,15 +32,13 @@
 /* bear this legend.                                                         */
 /*                                                                           */
 /*****************************************************************************/
-#pragma once
-
-#ifndef __TIASOUND_H__
-#define __TIASOUND_H__
+#ifndef TIASOUND_H
+#define TIASOUND_H
 
 void *tia_sound_init(int clock, int sample_rate, int gain);
 void tia_sound_free(void *chip);
 void tia_process (void *chip, stream_sample_t *buffer, int length);
 void tia_write(void *chip, offs_t offset, UINT8 data);
 
-#endif	/* __TIASOUND_H__ */
+#endif	/* TIASOUND_H */
 

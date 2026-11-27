@@ -4,36 +4,8 @@
 
     XML file parsing code.
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
@@ -103,7 +75,7 @@ static const char *copystring(const char *input)
 		return NULL;
 
 	/* make a lower-case copy if the allocation worked */
-	newstr = (char *)malloc(strlen(input) + 1);
+	newstr = malloc(strlen(input) + 1);
 	if (newstr != NULL)
 		strcpy(newstr, input);
 
@@ -127,11 +99,11 @@ static const char *copystring_lower(const char *input)
 		return NULL;
 
 	/* make a lower-case copy if the allocation worked */
-	newstr = (char *)malloc(strlen(input) + 1);
+	newstr = malloc(strlen(input) + 1);
 	if (newstr != NULL)
 	{
 		for (i = 0; input[i] != 0; i++)
-			newstr[i] = tolower((UINT8)input[i]);
+			newstr[i] = tolower(input[i]);
 		newstr[i] = 0;
 	}
 
@@ -154,7 +126,7 @@ xml_data_node *xml_file_create(void)
 	xml_data_node *rootnode;
 
 	/* create a root node */
-	rootnode = (xml_data_node *)malloc(sizeof(*rootnode));
+	rootnode = malloc(sizeof(*rootnode));
 	if (rootnode == NULL)
 		return NULL;
 	memset(rootnode, 0, sizeof(*rootnode));
@@ -440,36 +412,9 @@ int xml_get_attribute_int(xml_data_node *node, const char *attribute, int defval
 	const char *string = xml_get_attribute_string(node, attribute, NULL);
 	int value;
 
-	if (string == NULL)
+	if (string == NULL || sscanf(string, "%d", &value) != 1)
 		return defvalue;
-	if (string[0] == '$')
-		return (sscanf(&string[1], "%X", &value) == 1) ? value : defvalue;
-	if (string[0] == '0' && string[1] == 'x')
-		return (sscanf(&string[2], "%X", &value) == 1) ? value : defvalue;
-	if (string[0] == '#')
-		return (sscanf(&string[1], "%d", &value) == 1) ? value : defvalue;
-	return (sscanf(&string[0], "%d", &value) == 1) ? value : defvalue;
-}
-
-
-/*-------------------------------------------------
-    xml_get_attribute_int_format - return the
-    format of the given integer attribute
--------------------------------------------------*/
-
-int xml_get_attribute_int_format(xml_data_node *node, const char *attribute)
-{
-	const char *string = xml_get_attribute_string(node, attribute, NULL);
-
-	if (string == NULL)
-		return XML_INT_FORMAT_DECIMAL;
-	if (string[0] == '$')
-		return XML_INT_FORMAT_HEX_DOLLAR;
-	if (string[0] == '0' && string[1] == 'x')
-		return XML_INT_FORMAT_HEX_C;
-	if (string[0] == '#')
-		return XML_INT_FORMAT_DECIMAL_POUND;
-	return XML_INT_FORMAT_DECIMAL;
+	return value;
 }
 
 
@@ -675,9 +620,6 @@ static void expat_element_start(void *data, const XML_Char *name, const XML_Char
 	if (newnode == NULL)
 		return;
 
-	/* remember the line number */
-	newnode->line = XML_GetCurrentLineNumber(parse_info->parser);
-
 	/* add all the attributes as well */
 	for (attr = 0; attributes[attr]; attr += 2)
 		add_attribute(newnode, attributes[attr+0], attributes[attr+1]);
@@ -708,7 +650,7 @@ static void expat_data(void *data, const XML_Char *s, int len)
 		oldlen = (int)strlen((*curnode)->value);
 
 	/* realloc */
-	newdata = (char *)realloc((void *)(*curnode)->value, oldlen + len + 1);
+	newdata = realloc((void *)(*curnode)->value, oldlen + len + 1);
 	if (newdata == NULL)
 		return;
 
@@ -738,11 +680,11 @@ static void expat_element_end(void *data, const XML_Char *name)
 		char *end = start + strlen(start);
 
 		/* first strip leading spaces */
-		while (*start && isspace((UINT8)*start))
+		while (*start && isspace(*start))
 			start++;
 
 		/* then strip trailing spaces */
-		while (end > start && isspace((UINT8)end[-1]))
+		while (end > start && isspace(end[-1]))
 			end--;
 
 		/* if nothing left, just free it */
@@ -780,7 +722,7 @@ static xml_data_node *add_child(xml_data_node *parent, const char *name, const c
 	xml_data_node *node;
 
 	/* new element: create a new node */
-	node = (xml_data_node *)malloc(sizeof(*node));
+	node = malloc(sizeof(*node));
 	if (node == NULL)
 		return NULL;
 
@@ -821,7 +763,7 @@ static xml_attribute_node *add_attribute(xml_data_node *node, const char *name, 
 	xml_attribute_node *anode, **panode;
 
 	/* allocate a new attribute node */
-	anode = (xml_attribute_node *)malloc(sizeof(*anode));
+	anode = malloc(sizeof(*anode));
 	if (anode == NULL)
 		return NULL;
 

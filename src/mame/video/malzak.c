@@ -60,10 +60,10 @@ VIDEO_START( malzak )
 	int height = video_screen_get_height(machine->primary_screen);
 
 	/* configure the S2636 chips */
-//  s2636_0 = s2636_config(machine, malzak_s2636_0_ram, height, width, -8, -16);
-//  s2636_1 = s2636_config(machine, malzak_s2636_1_ram, height, width, -9, -16);
-	s2636_0 = s2636_config(machine, malzak_s2636_0_ram, height, width,  0, -16);
-	s2636_1 = s2636_config(machine, malzak_s2636_1_ram, height, width,  0, -16);
+//  s2636_0 = s2636_config(malzak_s2636_0_ram, height, width, -8, -16);
+//  s2636_1 = s2636_config(malzak_s2636_1_ram, height, width, -9, -16);
+	s2636_0 = s2636_config(malzak_s2636_0_ram, height, width,  0, -16);
+	s2636_1 = s2636_config(malzak_s2636_1_ram, height, width,  0, -16);
 }
 
 VIDEO_UPDATE( malzak )
@@ -74,7 +74,7 @@ VIDEO_UPDATE( malzak )
 	bitmap_t *s2636_0_bitmap;
 	bitmap_t *s2636_1_bitmap;
 
-	bitmap_fill(bitmap,0,0);
+	fillbitmap(bitmap,0,0);
 
 	// SAA 5050 - Teletext character generator
 	for (sy = 24; sy >= 0; sy--)
@@ -178,15 +178,15 @@ VIDEO_UPDATE( malzak )
 			{
 				if (saa5050_state.saa5050_flags & SAA5050_DBLHI)
 				{
-					drawgfx_opaque (bitmap, cliprect, screen->machine->gfx[2], code, colour, 0, 0,
-						sx * 6, sy * 10);
-					drawgfx_opaque (bitmap, cliprect, screen->machine->gfx[3], code, colour, 0, 0,
-						sx * 6, (sy + 1) * 10);
+					drawgfx (bitmap, screen->machine->gfx[2], code, colour, 0, 0,
+						sx * 6, sy * 10, cliprect, TRANSPARENCY_NONE, 0);
+					drawgfx (bitmap, screen->machine->gfx[3], code, colour, 0, 0,
+						sx * 6, (sy + 1) * 10, cliprect, TRANSPARENCY_NONE, 0);
 				}
 				else
 				{
-					drawgfx_opaque (bitmap, cliprect, screen->machine->gfx[1], code, colour, 0, 0,
-						sx * 6, sy * 10);
+					drawgfx (bitmap, screen->machine->gfx[1], code, colour, 0, 0,
+						sx * 6, sy * 10, cliprect, TRANSPARENCY_NONE, 0);
 				}
 			}
 		}
@@ -213,8 +213,8 @@ VIDEO_UPDATE( malzak )
 			if(sx < -15)
 				sx+=256;
 
-			drawgfx_transpen(bitmap,cliprect, screen->machine->gfx[0],field[x*16 + y].code,7,0,0,
-				sx, sy, 0);
+			drawgfx(bitmap,screen->machine->gfx[0],field[x*16 + y].code,7,0,0,
+				sx, sy, cliprect, TRANSPARENCY_PEN, 0);
 		}
 
     /* update the S2636 chips */

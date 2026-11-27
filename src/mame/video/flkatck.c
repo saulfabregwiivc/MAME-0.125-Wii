@@ -72,8 +72,8 @@ static TILE_GET_INFO( get_tile_info_B )
 
 VIDEO_START( flkatck )
 {
-	k007121_tilemap[0] = tilemap_create(machine, get_tile_info_A,tilemap_scan_rows,8,8,32,32);
-	k007121_tilemap[1] = tilemap_create(machine, get_tile_info_B,tilemap_scan_rows,8,8,32,32);
+	k007121_tilemap[0] = tilemap_create(get_tile_info_A,tilemap_scan_rows,8,8,32,32);
+	k007121_tilemap[1] = tilemap_create(get_tile_info_B,tilemap_scan_rows,8,8,32,32);
 
 }
 
@@ -102,17 +102,17 @@ WRITE8_HANDLER( flkatck_k007121_regs_w )
 	{
 		case 0x04:	/* ROM bank select */
 			if (data != K007121_ctrlram[0][0x04])
-				tilemap_mark_all_tiles_dirty_all(space->machine);
+				tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 			break;
 
 		case 0x07:	/* flip screen + IRQ control */
 			k007121_flip_screen = data & 0x08;
-			tilemap_set_flip_all(space->machine, k007121_flip_screen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+			tilemap_set_flip(ALL_TILEMAPS, k007121_flip_screen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 			flkatck_irq_enabled = data & 0x02;
 			break;
 	}
 
-	K007121_ctrl_0_w(space,offset,data);
+	K007121_ctrl_0_w(machine,offset,data);
 }
 
 
@@ -173,7 +173,7 @@ popmessage("%02x-%02x-%02x-%02x-%02x-%02x-%02x-%02x  %02x-%02x-%02x-%02x-%02x-%0
 
 	/* draw the graphics */
 	tilemap_draw(bitmap,&final_clip[0],k007121_tilemap[0],0,0);
-	K007121_sprites_draw(0,bitmap,cliprect,screen->machine->gfx,NULL,&k007121_ram[0x1000],0,40,0,-1);
+	K007121_sprites_draw(0,bitmap,screen->machine->gfx,NULL,cliprect,&k007121_ram[0x1000],0,40,0,-1);
 	tilemap_draw(bitmap,&final_clip[1],k007121_tilemap[1],0,0);
 	return 0;
 }

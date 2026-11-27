@@ -204,7 +204,7 @@ VIDEO_START( itech32 )
 	int i;
 
 	/* allocate memory */
-	videoram16 = auto_alloc_array(machine, UINT16, VRAM_WIDTH * (itech32_vram_height + 16) * 2);
+	videoram16 = auto_malloc(VRAM_WIDTH * (itech32_vram_height + 16) * 2 * 2);
 	memset(videoram16, 0xff, VRAM_WIDTH * (itech32_vram_height + 16) * 2 * 2);
 
 	/* videoplane[0] is the foreground; videoplane[1] is the background */
@@ -221,8 +221,8 @@ VIDEO_START( itech32 )
 		videoplane[0][i] = videoplane[1][i] = 0xff;
 
 	/* fetch the GROM base */
-	grom_base = memory_region(machine, "gfx1");
-	grom_size = memory_region_length(machine, "gfx1");
+	grom_base = memory_region(REGION_GFX1);
+	grom_size = memory_region_length(REGION_GFX1);
 	grom_bank = 0;
 	grom_bank_mask = grom_size >> 24;
 	if (grom_bank_mask == 2)
@@ -231,7 +231,7 @@ VIDEO_START( itech32 )
 	/* reset statics */
 	memset(itech32_video, 0, 0x80);
 
-	scanline_timer = timer_alloc(machine, scanline_interrupt, NULL);
+	scanline_timer = timer_alloc(scanline_interrupt, NULL);
 	enable_latch[0] = 1;
 	enable_latch[1] = (itech32_planes > 1) ? 1 : 0;
 
@@ -271,7 +271,7 @@ WRITE16_HANDLER( timekill_intensity_w )
 		double intensity = (double)(data & 0xff) / (double)0x60;
 		int i;
 		for (i = 0; i < 8192; i++)
-			palette_set_pen_contrast(space->machine, i, intensity);
+			palette_set_brightness(machine, i, intensity);
 	}
 }
 
@@ -349,7 +349,7 @@ WRITE16_HANDLER( timekill_paletteram_w )
 	g = paletteram16[offset & ~1] >> 8;
 	b = paletteram16[offset |  1] >> 8;
 
-	palette_set_color(space->machine, offset / 2, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset / 2, MAKE_RGB(r, g, b));
 }
 
 
@@ -366,7 +366,7 @@ WRITE16_HANDLER( bloodstm_paletteram_w )
 	g = paletteram16[offset & ~1] >> 8;
 	b = paletteram16[offset |  1] & 0xff;
 
-	palette_set_color(space->machine, offset / 2, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset / 2, MAKE_RGB(r, g, b));
 }
 
 
@@ -380,7 +380,7 @@ WRITE32_HANDLER( drivedge_paletteram_w )
 	g = (paletteram32[offset] >> 8) & 0xff;
 	b = (paletteram32[offset] >> 16) & 0xff;
 
-	palette_set_color(space->machine, offset, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset, MAKE_RGB(r, g, b));
 }
 
 
@@ -394,7 +394,7 @@ WRITE32_HANDLER( itech020_paletteram_w )
 	g = (paletteram32[offset] >> 8) & 0xff;
 	b = paletteram32[offset] & 0xff;
 
-	palette_set_color(space->machine, offset, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset, MAKE_RGB(r, g, b));
 }
 
 
@@ -405,9 +405,9 @@ WRITE32_HANDLER( itech020_paletteram_w )
  *
  *************************************/
 
-static void logblit(running_machine *machine, const char *tag)
+static void logblit(const char *tag)
 {
-	if (!input_code_pressed(machine, KEYCODE_L))
+	if (!input_code_pressed(KEYCODE_L))
 		return;
 	if (is_drivedge && VIDEO_TRANSFER_FLAGS == 0x5490)
 	{
@@ -462,7 +462,7 @@ static void logblit(running_machine *machine, const char *tag)
  *
  *************************************/
 
-static void update_interrupts(running_machine *machine, int fast)
+static void update_interrupts(int fast)
 {
 	int scanline_state = 0, blitter_state = 0;
 
@@ -471,7 +471,7 @@ static void update_interrupts(running_machine *machine, int fast)
 	if (VIDEO_INTSTATE & VIDEO_INTENABLE & VIDEOINT_BLITTER)
 		blitter_state = 1;
 
-	itech32_update_interrupts(machine, -1, blitter_state, scanline_state);
+	itech32_update_interrupts(-1, blitter_state, scanline_state);
 }
 
 
@@ -485,7 +485,7 @@ static TIMER_CALLBACK( scanline_interrupt )
 	VIDEO_INTSTATE |= VIDEOINT_SCANLINE;
 
 	/* update the interrupt state */
-	update_interrupts(machine, 0);
+	update_interrupts(0);
 }
 
 
@@ -1195,15 +1195,15 @@ static void shiftreg_clear(UINT16 *base, UINT16 *zbase)
  *
  *************************************/
 
-static void handle_video_command(running_machine *machine)
+static void handle_video_command(void)
 {
 	/* only 6 known commands */
 	switch (VIDEO_COMMAND)
 	{
 		/* command 1: blit raw data */
 		case 1:
-			profiler_mark_start(PROFILER_USER1);
-			if (BLIT_LOGGING) logblit(machine, "Blit Raw");
+			profiler_mark(PROFILER_USER1);
+			if (BLIT_LOGGING) logblit("Blit Raw");
 
 			if (is_drivedge)
 			{
@@ -1215,23 +1215,23 @@ static void handle_video_command(running_machine *machine)
 				if (enable_latch[1]) draw_raw(videoplane[1], color_latch[1]);
 			}
 
-			profiler_mark_end();
+			profiler_mark(PROFILER_END);
 			break;
 
 		/* command 2: blit RLE-compressed data */
 		case 2:
-			profiler_mark_start(PROFILER_USER2);
-			if (BLIT_LOGGING) logblit(machine, "Blit RLE");
+			profiler_mark(PROFILER_USER2);
+			if (BLIT_LOGGING) logblit("Blit RLE");
 
 			if (enable_latch[0]) draw_rle(videoplane[0], color_latch[0]);
 			if (enable_latch[1]) draw_rle(videoplane[1], color_latch[1]);
 
-			profiler_mark_end();
+			profiler_mark(PROFILER_END);
 			break;
 
 		/* command 3: set up raw data transfer */
 		case 3:
-			if (BLIT_LOGGING) logblit(machine, "Raw Xfer");
+			if (BLIT_LOGGING) logblit("Raw Xfer");
 			xfer_xcount = VIDEO_TRANSFER_WIDTH;
 			xfer_ycount = ADJUSTED_HEIGHT(VIDEO_TRANSFER_HEIGHT);
 			xfer_xcur = VIDEO_TRANSFER_X & 0xfff;
@@ -1248,8 +1248,8 @@ static void handle_video_command(running_machine *machine)
 
 		/* command 6: perform shift register copy */
 		case 6:
-			profiler_mark_start(PROFILER_USER3);
-			if (BLIT_LOGGING) logblit(machine, "ShiftReg");
+			profiler_mark(PROFILER_USER3);
+			if (BLIT_LOGGING) logblit("ShiftReg");
 
 			if (is_drivedge)
 			{
@@ -1261,7 +1261,7 @@ static void handle_video_command(running_machine *machine)
 				if (enable_latch[1]) shiftreg_clear(videoplane[1], NULL);
 			}
 
-			profiler_mark_end();
+			profiler_mark(PROFILER_END);
 			break;
 
 		default:
@@ -1271,7 +1271,7 @@ static void handle_video_command(running_machine *machine)
 
 	/* tell the processor we're done */
 	VIDEO_INTSTATE |= VIDEOINT_BLITTER;
-	update_interrupts(machine, 1);
+	update_interrupts(1);
 }
 
 
@@ -1293,7 +1293,7 @@ WRITE16_HANDLER( itech32_video_w )
 	{
 		case 0x02/2:	/* VIDEO_INTACK */
 			VIDEO_INTSTATE = old & ~data;
-			update_interrupts(space->machine, 1);
+			update_interrupts(1);
 			break;
 
 		case 0x04/2:	/* VIDEO_TRANSFER */
@@ -1318,11 +1318,11 @@ WRITE16_HANDLER( itech32_video_w )
 			break;
 
 		case 0x08/2:	/* VIDEO_COMMAND */
-			handle_video_command(space->machine);
+			handle_video_command();
 			break;
 
 		case 0x0a/2:	/* VIDEO_INTENABLE */
-			update_interrupts(space->machine, 1);
+			update_interrupts(1);
 			break;
 
 		case 0x24/2:	/* VIDEO_LEFTCLIP */
@@ -1346,7 +1346,7 @@ WRITE16_HANDLER( itech32_video_w )
 			break;
 
 		case 0x2c/2:	/* VIDEO_INTSCANLINE */
-			timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(space->machine->primary_screen, VIDEO_INTSCANLINE, 0), 0);
+			timer_adjust_oneshot(scanline_timer, video_screen_get_time_until_pos(machine->primary_screen, VIDEO_INTSCANLINE, 0), 0);
 			break;
 
 		case 0x32/2:	/* VIDEO_VTOTAL */
@@ -1378,7 +1378,7 @@ WRITE16_HANDLER( itech32_video_w )
 
 				logerror("Configure Screen: HTOTAL: %x  HBSTART: %x  HBEND: %x  VTOTAL: %x  VBSTART: %x  VBEND: %x\n",
 					VIDEO_HTOTAL, VIDEO_HBLANK_START, VIDEO_HBLANK_END, VIDEO_VTOTAL, VIDEO_VBLANK_START, VIDEO_VBLANK_END);
-				video_screen_configure(space->machine->primary_screen, VIDEO_HTOTAL, VIDEO_VTOTAL, &visarea, HZ_TO_ATTOSECONDS(VIDEO_CLOCK) * VIDEO_HTOTAL * VIDEO_VTOTAL);
+				video_screen_configure(machine->primary_screen, VIDEO_HTOTAL, VIDEO_VTOTAL, &visarea, HZ_TO_ATTOSECONDS(VIDEO_CLOCK) * VIDEO_HTOTAL * VIDEO_VTOTAL);
 			}
 			break;
 	}
@@ -1393,7 +1393,7 @@ READ16_HANDLER( itech32_video_r )
 	}
 	else if (offset == 3)
 	{
-		return 0xef;/*video_screen_get_vpos(space->machine->primary_screen) - 1;*/
+		return 0xef;/*video_screen_get_vpos(machine->primary_screen) - 1;*/
 	}
 
 	return itech32_video[offset];
@@ -1409,22 +1409,22 @@ READ16_HANDLER( itech32_video_r )
 
 WRITE16_HANDLER( bloodstm_video_w )
 {
-	itech32_video_w(space, offset / 2, data, mem_mask);
+	itech32_video_w(machine, offset / 2, data, mem_mask);
 }
 
 
 READ16_HANDLER( bloodstm_video_r )
 {
-	return itech32_video_r(space, offset / 2, mem_mask);
+	return itech32_video_r(machine, offset / 2, mem_mask);
 }
 
 
 WRITE32_HANDLER( itech020_video_w )
 {
 	if (ACCESSING_BITS_16_31)
-		itech32_video_w(space, offset, data >> 16, mem_mask >> 16);
+		itech32_video_w(machine, offset, data >> 16, mem_mask >> 16);
 	else
-		itech32_video_w(space, offset, data, mem_mask);
+		itech32_video_w(machine, offset, data, mem_mask);
 }
 
 
@@ -1437,7 +1437,7 @@ WRITE32_HANDLER( drivedge_zbuf_control_w )
 
 READ32_HANDLER( itech020_video_r )
 {
-	int result = itech32_video_r(space, offset, mem_mask);
+	int result = itech32_video_r(machine, offset, mem_mask);
 	return (result << 16) | result;
 }
 
@@ -1475,12 +1475,12 @@ VIDEO_UPDATE( itech32 )
 			}
 
 			/* draw from the buffer */
-			draw_scanline16(bitmap, cliprect->min_x, y, cliprect->max_x - cliprect->min_x + 1, &scanline[cliprect->min_x], NULL);
+			draw_scanline16(bitmap, cliprect->min_x, y, cliprect->max_x - cliprect->min_x + 1, &scanline[cliprect->min_x], NULL, -1);
 		}
 
 		/* otherwise, draw directly from VRAM */
 		else
-			draw_scanline16(bitmap, cliprect->min_x, y, cliprect->max_x - cliprect->min_x + 1, &src1[cliprect->min_x], NULL);
+			draw_scanline16(bitmap, cliprect->min_x, y, cliprect->max_x - cliprect->min_x + 1, &src1[cliprect->min_x], NULL, -1);
 	}
 	return 0;
 }

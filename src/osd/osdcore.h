@@ -4,36 +4,8 @@
 
     Core OS-dependent code interface.
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ****************************************************************************
 
@@ -66,7 +38,6 @@
 #define OPEN_FLAG_WRITE			0x0002		/* open for write */
 #define OPEN_FLAG_CREATE		0x0004		/* create & truncate file */
 #define OPEN_FLAG_CREATE_PATHS	0x0008		/* create paths as necessary */
-#define OPEN_FLAG_NO_PRELOAD 	0x0010		/* do not decompress on open */
 
 /* error codes returned by routines below */
 enum _file_error
@@ -394,6 +365,34 @@ osd_ticks_t osd_ticks(void);
         second
 -----------------------------------------------------------------------------*/
 osd_ticks_t osd_ticks_per_second(void);
+
+
+/*-----------------------------------------------------------------------------
+    osd_profiling_ticks: return the current running "profiling" tick counter
+
+    Parameters:
+
+        None
+
+    Return value:
+
+        an osd_ticks_t value which represents the current "profiling" tick
+        counter
+
+    Notes:
+
+        The profiling tick counter may or may not be different from the
+        regular tick counter. However, the profiling counter has differing
+        requirements. First, it must be as fast as possible, so as not to
+        perturb profiling measurements in a significant way. Second, it
+        should be a high resolution as possible to provide accurate short-
+        term measurements (1us resolution or better is ideal). Third, it
+        is not necessary to calibrate the timing (hence the lack of an
+        osd_profiling_ticks_per_second call).
+
+        On x86 system, this generally maps to an RDTSC instruction.
+-----------------------------------------------------------------------------*/
+osd_ticks_t osd_profiling_ticks(void);
 
 
 /*-----------------------------------------------------------------------------
@@ -755,6 +754,28 @@ void *osd_alloc_executable(size_t size);
         None
 -----------------------------------------------------------------------------*/
 void osd_free_executable(void *ptr, size_t size);
+
+
+/*-----------------------------------------------------------------------------
+    osd_is_bad_read_ptr: attempt to determine if the given pointer will
+        generate an access violation if accessed for read
+
+    Parameters:
+
+        ptr - the pointer to examine
+
+        size - the number of bytes to reference
+
+    Return value:
+
+        TRUE if an access to the referenced memory will generate an access
+        violation on a read; FALSE otherwise.
+
+    Notes:
+
+        This function will eventually be deprecated.
+-----------------------------------------------------------------------------*/
+int osd_is_bad_read_ptr(const void *ptr, size_t size);
 
 
 /*-----------------------------------------------------------------------------

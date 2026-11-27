@@ -145,68 +145,6 @@ Notes about 'frogg' :
   bit 5 of IN1 is tested if "Cabinet" Dip Switch is set to "Cocktail".
 
 
-Notes about 'calipso' :
----------------------
-
-  Calipso was apperantly redesigned for two player simultanious play.
-  There is code at $298a to flip the screen, but location $8669 has to be
-  set to 2. It's set to 1 no matter how many players are playing.
-  It's possible that there is a cocktail version of the game.
-
-
-Notes about 'moonwar' :
----------------------
-
-  Moonwar: 8255 Port C bit 4 was originally designed so when bit4=0, 1P spinner
-  is selected, and when bit4=1, 2P spinner gets selected.  But they forgot to
-  change the 8255 initialization value and Port C was set to input, setting the
-  spinner select bit to HI regardless what was written to it. This bug has been
-  corrected in the newer set, but, to maintain hardware compatibility with
-  older PCB's, they had to reverse to active status of the select bit.  So in the
-  newer set, Bit4=1 selects the 1P spinner and Bit4=0 selects the 2P spinner.
-
-
-Galaxian Bootleg Single Board Layout:
--------------------------------------
-
-      |----------------------------------------------------------------------------------------------|
-      |                                                                                              |
-    A | AM27LS00    7486     7486     74163    74163    74LS393  LM324    NE555             ECG740A  |
-      |                                                                                              |
-    B | AM27LS00    74LS00   74LS32   74LS161  74LS161  74LS74   NE555    NE555                      |
-      |                                                                                              |
-    C | AM27LS00    7408     74LS02   74LS161  74LS161  74175    4066     NE555    NE555             |
-      |                                                                                              |
-    D | AM27LS00    74LS00   74LS20   74LS10   74LS74   74LS377  2114     74LS138                    |
-      |                                                                                              |
-    E | AM27LS00    7408     74LS20   74LS283  74LS283  74LS02   2114     74LS138  DM8334            |
-      |                                                                                              |
-    F | 7486        74LS273  74LS??   74LS367  74LS367  74LS273           74LS138  DM8334            |
-      |   G                                                                                          |
-    G |   F         74LS194  74LS157  74LS273  74LS367  6331-1J  PRG1     74LS00   DM8334            |--|
-      |   X                                                                                             |
-    H |   1         74LS194  74LS157  UPB8216                             74161    74161                |
-      |                                                                                                 |
-    I |   G         74LS194  74LS157  UPB8216           74LS157                    74LS273              |
-      |   F                                                                                             |
-    J |   X         74LS194  2114        2        2     7408              UPB8216                       |
-      |   2                              1        1              PRG2                                   |
-    K | 18.432MHZ   74LS157  2114        0        0     74LS74            UPB8216  74LS368              |
-      |                                  1        1                                                     |
-    L | 74LS368     74LS157  74LS157  74LS157  74LS157  74LS04            74LS139  74LS368           |--|
-      |                                                                                              |
-    M | 74LS107     7474     74LS74   74LS139  74LS10   74LS02   74LS367  74LS367  74LS368       2   |
-      |                                                                                          |   |
-    N | 7474                 74LS20   74LS139  74LS74   74LS74   74LS367           74LS368       U   |
-      |                                                                                          P   |
-    O | 74LS164     74LS366  7486     7486     7486     7486           Z80                       C   |
-      |                                                                                          G   |
-    P | 74LS164     74LS30   74LS161  74LS161  74LS161  74LS161                                      |
-      |----------------------------------------------------------------------------------------------|
-        1           2        3        4        5        6        7        8        9        1
-                                                                                            0
-
-
 TO DO :
 -------
 
@@ -221,8 +159,6 @@ TO DO :
   - kingbalj : full Dip Switches and Inputs
   - frogg    : fix read/writes at/to unmapped/wrong memory
   - scprpng  : fix read/writes at/to unmapped/wrong memory
-  - scorpion : check whether konami filters are used
-  - explorer : check whether konami filters are used
 
 ***************************************************************************/
 
@@ -234,7 +170,6 @@ TO DO :
 #include "sound/ay8910.h"
 #include "sound/sn76496.h"
 #include "sound/dac.h"
-#include "sound/digitalk.h"
 #include "includes/cclimber.h"
 #include "sound/discrete.h"
 
@@ -254,7 +189,7 @@ static UINT8 zigzag_ay8910_latch;
 static UINT8 kingball_speech_dip;
 static UINT8 kingball_sound;
 static UINT8 mshuttle_ay8910_cs;
-static UINT8 *frogg_ram;
+static UINT8 scorpion_sound_data;
 
 static UINT16 protection_state;
 static UINT8 protection_result;
@@ -262,12 +197,10 @@ static UINT8 protection_result;
 static UINT8 konami_sound_control;
 static UINT8 sfx_sample_control;
 
-static UINT8 moonwar_port_select;
-
 static UINT8 irq_enabled;
 static int irq_line;
 
-static int tenspot_current_game;
+
 
 /*************************************
  *
@@ -280,21 +213,9 @@ static INTERRUPT_GEN( interrupt_gen )
 	/* interrupt line is clocked at VBLANK */
 	/* a flip-flop at 6F is held in the preset state based on the NMI ON signal */
 	if (irq_enabled)
-		cpu_set_input_line(device, irq_line, ASSERT_LINE);
+		cpunum_set_input_line(machine, 0, irq_line, ASSERT_LINE);
 }
 
-static INTERRUPT_GEN( fakechange_interrupt_gen )
-{
-	interrupt_gen(device);
-
-	if (input_port_read_safe(device->machine, "FAKE_SELECT", 0x00))
-	{
-		tenspot_current_game++;
-		tenspot_current_game%=10;
-		tenspot_set_game_bank(device->machine, tenspot_current_game, 1);
-		cputag_set_input_line(device->machine, "maincpu", INPUT_LINE_RESET, PULSE_LINE);
-	}
-}
 
 static WRITE8_HANDLER( irq_enable_w )
 {
@@ -303,8 +224,10 @@ static WRITE8_HANDLER( irq_enable_w )
 
 	/* if CLEAR is held low, we must make sure the interrupt signal is clear */
 	if (!irq_enabled)
-		cpu_set_input_line(space->cpu, irq_line, CLEAR_LINE);
+		cpunum_set_input_line(machine, 0, irq_line, CLEAR_LINE);
 }
+
+
 
 /*************************************
  *
@@ -350,29 +273,28 @@ static READ8_HANDLER( konami_ay8910_r )
 {
 	/* the decoding here is very simplistic, and you can address both simultaneously */
 	UINT8 result = 0xff;
-	if (offset & 0x20) result &= ay8910_r(devtag_get_device(space->machine, "8910.1"), 0);
-	if (offset & 0x80) result &= ay8910_r(devtag_get_device(space->machine, "8910.0"), 0);
+	if (offset & 0x20) result &= AY8910_read_port_0_r(machine, 0);
+	if (offset & 0x80) result &= AY8910_read_port_1_r(machine, 0);
 	return result;
 }
 
 
 static WRITE8_HANDLER( konami_ay8910_w )
 {
-	/* AV 4,5 ==> AY8910 #2 */
 	/* the decoding here is very simplistic, and you can address two simultaneously */
 	if (offset & 0x10)
-		ay8910_address_w(devtag_get_device(space->machine, "8910.1"), 0, data);
+		AY8910_control_port_0_w(machine, 0, data);
 	else if (offset & 0x20)
-		ay8910_data_w(devtag_get_device(space->machine, "8910.1"), 0, data);
-	/* AV6,7 ==> AY8910 #1 */
+		AY8910_write_port_0_w(machine, 0, data);
+
 	if (offset & 0x40)
-		ay8910_address_w(devtag_get_device(space->machine, "8910.0"), 0, data);
+		AY8910_control_port_1_w(machine, 0, data);
 	else if (offset & 0x80)
-		ay8910_data_w(devtag_get_device(space->machine, "8910.0"), 0, data);
+		AY8910_write_port_1_w(machine, 0, data);
 }
 
 
-static WRITE8_DEVICE_HANDLER( konami_sound_control_w )
+static WRITE8_HANDLER( konami_sound_control_w )
 {
 	UINT8 old = konami_sound_control;
 	konami_sound_control = data;
@@ -380,14 +302,14 @@ static WRITE8_DEVICE_HANDLER( konami_sound_control_w )
 	/* the inverse of bit 3 clocks the flip flop to signal an INT */
 	/* it is automatically cleared on the acknowledge */
 	if ((old & 0x08) && !(data & 0x08))
-		cputag_set_input_line(device->machine, "audiocpu", 0, HOLD_LINE);
+		cpunum_set_input_line(machine, 1, 0, HOLD_LINE);
 
 	/* bit 4 is sound disable */
-	sound_global_enable(device->machine, ~data & 0x10);
+	sound_global_enable(~data & 0x10);
 }
 
 
-static READ8_DEVICE_HANDLER( konami_sound_timer_r )
+static READ8_HANDLER( konami_sound_timer_r )
 {
 	/*
         The timer is clocked at KONAMI_SOUND_CLOCK and cascades through a
@@ -403,7 +325,7 @@ static READ8_DEVICE_HANDLER( konami_sound_timer_r )
         current counter index, we use the sound cpu clock times 8 mod
         16*16*2*8*5*2.
     */
-	UINT32 cycles = (cputag_get_total_cycles(device->machine, "audiocpu") * 8) % (UINT64)(16*16*2*8*5*2);
+	UINT32 cycles = (cpunum_gettotalcycles(1) * 8) % (UINT64)(16*16*2*8*5*2);
 	UINT8 hibit = 0;
 
 	/* separate the high bit from the others */
@@ -424,57 +346,80 @@ static READ8_DEVICE_HANDLER( konami_sound_timer_r )
 
 static WRITE8_HANDLER( konami_sound_filter_w )
 {
-	const device_config *discrete = devtag_get_device(space->machine, "konami");
-	static const char *const ayname[2] = { "8910.0", "8910.1" };
 	int which, chan;
 
 	/* the offset is used as data, 6 channels * 2 bits each */
-	/* AV0 .. AV5 ==> AY8910 #2 */
-	/* AV6 .. AV11 ==> AY8910 #1 */
 	for (which = 0; which < 2; which++)
-		if (devtag_get_device(space->machine, ayname[which]) != NULL)
+		if (sndti_exists(SOUND_AY8910, which))
 			for (chan = 0; chan < 3; chan++)
 			{
 				UINT8 bits = (offset >> (2 * chan + 6 * (1 - which))) & 3;
 
 				/* low bit goes to 0.22uF capacitor = 220000pF  */
 				/* high bit goes to 0.047uF capacitor = 47000pF */
-				discrete_sound_w(discrete, NODE(3 * which + chan + 11), bits);
+				discrete_sound_w(machine, NODE(3 * (1-which) + chan + 11), bits);
 			}
 }
 
 
-static WRITE8_DEVICE_HANDLER( konami_portc_0_w )
+static READ8_HANDLER( konami_porta_0_r )
 {
-	logerror("%s:ppi0_portc_w = %02X\n", cpuexec_describe_context(device->machine), data);
+//  logerror("%04X:ppi0_porta_r\n", activecpu_get_pc());
+	return input_port_read(machine, "IN0");
 }
 
 
-static WRITE8_DEVICE_HANDLER( konami_portc_1_w )
+static READ8_HANDLER( konami_portb_0_r )
 {
-	logerror("%s:ppi1_portc_w = %02X\n", cpuexec_describe_context(device->machine), data);
+//  logerror("%04X:ppi0_portb_r\n", activecpu_get_pc());
+	return input_port_read(machine, "IN1");
 }
 
 
-static const ppi8255_interface konami_ppi8255_0_intf =
+static READ8_HANDLER( konami_portc_0_r )
 {
-	DEVCB_INPUT_PORT("IN0"),			/* Port A read */
-	DEVCB_INPUT_PORT("IN1"),			/* Port B read */
-	DEVCB_INPUT_PORT("IN2"),			/* Port C read */
-	DEVCB_NULL,							/* Port A write */
-	DEVCB_NULL,							/* Port B write */
-	DEVCB_HANDLER(konami_portc_0_w)		/* Port C write */
-};
+	logerror("%04X:ppi0_portc_r\n", activecpu_get_pc());
+	return input_port_read(machine, "IN2");
+}
 
 
-static const ppi8255_interface konami_ppi8255_1_intf =
+static READ8_HANDLER( konami_portc_1_r )
 {
-	DEVCB_NULL,												/* Port A read */
-	DEVCB_NULL,												/* Port B read */
-	DEVCB_INPUT_PORT("IN3"),								/* Port C read */
-	DEVCB_MEMORY_HANDLER("maincpu", PROGRAM, soundlatch_w),	/* Port A write */
-	DEVCB_HANDLER(konami_sound_control_w),					/* Port B write */
-	DEVCB_HANDLER(konami_portc_1_w)							/* Port C write */
+	logerror("%04X:ppi1_portc_r\n", activecpu_get_pc());
+	return input_port_read(machine, "IN3");
+}
+
+
+static WRITE8_HANDLER( konami_portc_0_w )
+{
+	logerror("%04X:ppi0_portc_w = %02X\n", activecpu_get_pc(), data);
+}
+
+
+static WRITE8_HANDLER( konami_portc_1_w )
+{
+	logerror("%04X:ppi1_portc_w = %02X\n", activecpu_get_pc(), data);
+}
+
+
+static const ppi8255_interface konami_ppi8255_intf[2] =
+{
+	{
+		konami_porta_0_r,				/* Port A read */
+		konami_portb_0_r,				/* Port B read */
+		konami_portc_0_r,				/* Port C read */
+		NULL,							/* Port A write */
+		NULL,							/* Port B write */
+		konami_portc_0_w				/* Port C write */
+	},
+	{
+		NULL,							/* Port A read */
+		NULL,							/* Port B read */
+		konami_portc_1_r,				/* Port C read */
+		soundlatch_w,					/* Port A write */
+		konami_sound_control_w,			/* Port B write */
+		konami_portc_1_w				/* Port C write */
+	}
 };
 
 
@@ -489,8 +434,8 @@ static READ8_HANDLER( theend_ppi8255_r )
 {
 	/* the decoding here is very simplistic, and you can address both simultaneously */
 	UINT8 result = 0xff;
-	if (offset & 0x0100) result &= ppi8255_r(devtag_get_device(space->machine, "ppi8255_0"), offset & 3);
-	if (offset & 0x0200) result &= ppi8255_r(devtag_get_device(space->machine, "ppi8255_1"), offset & 3);
+	if (offset & 0x0100) result &= ppi8255_r(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_0" ), offset & 3);
+	if (offset & 0x0200) result &= ppi8255_r(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_1" ), offset & 3);
 	return result;
 }
 
@@ -498,25 +443,35 @@ static READ8_HANDLER( theend_ppi8255_r )
 static WRITE8_HANDLER( theend_ppi8255_w )
 {
 	/* the decoding here is very simplistic, and you can address both simultaneously */
-	if (offset & 0x0100) ppi8255_w(devtag_get_device(space->machine, "ppi8255_0"), offset & 3, data);
-	if (offset & 0x0200) ppi8255_w(devtag_get_device(space->machine, "ppi8255_1"), offset & 3, data);
+	if (offset & 0x0100) ppi8255_w(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_0" ), offset & 3, data);
+	if (offset & 0x0200) ppi8255_w(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_1" ), offset & 3, data);
 }
 
 
-static WRITE8_DEVICE_HANDLER( theend_coin_counter_w )
+static WRITE8_HANDLER( theend_coin_counter_w )
 {
 	coin_counter_w(0, data & 0x80);
 }
 
 
-static const ppi8255_interface theend_ppi8255_0_intf =
+static const ppi8255_interface theend_ppi8255_intf[2] =
 {
-	DEVCB_INPUT_PORT("IN0"),			/* Port A read */
-	DEVCB_INPUT_PORT("IN1"),			/* Port B read */
-	DEVCB_INPUT_PORT("IN2"),			/* Port C read */
-	DEVCB_NULL,							/* Port A write */
-	DEVCB_NULL,							/* Port B write */
-	DEVCB_HANDLER(theend_coin_counter_w)/* Port C write */
+	{
+		konami_porta_0_r,				/* Port A read */
+		konami_portb_0_r,				/* Port B read */
+		konami_portc_0_r,				/* Port C read */
+		NULL,							/* Port A write */
+		NULL,							/* Port B write */
+		theend_coin_counter_w			/* Port C write */
+	},
+	{
+		NULL,							/* Port A read */
+		NULL,							/* Port B read */
+		konami_portc_1_r,				/* Port C read */
+		soundlatch_w,					/* Port A write */
+		konami_sound_control_w,			/* Port B write */
+		konami_portc_1_w				/* Port C write */
+	}
 };
 
 
@@ -527,7 +482,7 @@ static const ppi8255_interface theend_ppi8255_0_intf =
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( scramble_protection_w )
+static WRITE8_HANDLER( scramble_protection_w )
 {
 	/*
         This is not fully understood; the low 4 bits of port C are
@@ -551,7 +506,7 @@ static WRITE8_DEVICE_HANDLER( scramble_protection_w )
 }
 
 
-static READ8_DEVICE_HANDLER( scramble_protection_r )
+static READ8_HANDLER( scramble_protection_r )
 {
 	return protection_result;
 }
@@ -568,16 +523,25 @@ static CUSTOM_INPUT( scramble_protection_alt_r )
 }
 
 
-static const ppi8255_interface scramble_ppi8255_1_intf =
+static const ppi8255_interface scramble_ppi8255_intf[2] =
 {
-	DEVCB_NULL,												/* Port A read */
-	DEVCB_NULL,												/* Port B read */
-	DEVCB_HANDLER(scramble_protection_r),					/* Port C read */
-	DEVCB_MEMORY_HANDLER("maincpu", PROGRAM, soundlatch_w),	/* Port A write */
-	DEVCB_HANDLER(konami_sound_control_w),					/* Port B write */
-	DEVCB_HANDLER(scramble_protection_w)					/* Port C write */
+	{
+		konami_porta_0_r,				/* Port A read */
+		konami_portb_0_r,				/* Port B read */
+		konami_portc_0_r,				/* Port C read */
+		NULL,							/* Port A write */
+		NULL,							/* Port B write */
+		konami_portc_0_w				/* Port C write */
+	},
+	{
+		NULL,							/* Port A read */
+		NULL,							/* Port B read */
+		scramble_protection_r,			/* Port C read */
+		soundlatch_w,					/* Port A write */
+		konami_sound_control_w,			/* Port B write */
+		scramble_protection_w			/* Port C write */
+	}
 };
-
 
 
 /*************************************
@@ -588,14 +552,14 @@ static const ppi8255_interface scramble_ppi8255_1_intf =
 
 static WRITE8_HANDLER( explorer_sound_control_w )
 {
-	cputag_set_input_line(space->machine, "audiocpu", 0, ASSERT_LINE);
+	cpunum_set_input_line(machine, 1, 0, ASSERT_LINE);
 }
 
 
-static READ8_DEVICE_HANDLER( explorer_sound_latch_r )
+static READ8_HANDLER( explorer_sound_latch_r )
 {
-	cputag_set_input_line(device->machine, "audiocpu", 0, CLEAR_LINE);
-	return soundlatch_r(cputag_get_address_space(device->machine, "audiocpu", ADDRESS_SPACE_PROGRAM), 0);
+	cpunum_set_input_line(machine, 1, 0, CLEAR_LINE);
+	return soundlatch_r(machine, 0);
 }
 
 
@@ -610,7 +574,7 @@ static READ8_HANDLER( sfx_sample_io_r )
 {
 	/* the decoding here is very simplistic, and you can address both simultaneously */
 	UINT8 result = 0xff;
-	if (offset & 0x04) result &= ppi8255_r(devtag_get_device(space->machine, "ppi8255_2"), offset & 3);
+	if (offset & 0x04) result &= ppi8255_r(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_2" ), offset & 3);
 	return result;
 }
 
@@ -618,12 +582,12 @@ static READ8_HANDLER( sfx_sample_io_r )
 static WRITE8_HANDLER( sfx_sample_io_w )
 {
 	/* the decoding here is very simplistic, and you can address both simultaneously */
-	if (offset & 0x04) ppi8255_w(devtag_get_device(space->machine, "ppi8255_2"), offset & 3, data);
-	if (offset & 0x10) dac_signed_data_w(devtag_get_device(space->machine, "dac"), data);
+	if (offset & 0x04) ppi8255_w(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_2" ), offset & 3, data);
+	if (offset & 0x10) DAC_0_signed_data_w(machine, offset, data);
 }
 
 
-static WRITE8_DEVICE_HANDLER( sfx_sample_control_w )
+static WRITE8_HANDLER( sfx_sample_control_w )
 {
 	UINT8 old = sfx_sample_control;
 	sfx_sample_control = data;
@@ -631,18 +595,36 @@ static WRITE8_DEVICE_HANDLER( sfx_sample_control_w )
 	/* the inverse of bit 0 clocks the flip flop to signal an INT */
 	/* it is automatically cleared on the acknowledge */
 	if ((old & 0x01) && !(data & 0x01))
-		cputag_set_input_line(device->machine, "audiocpu", 0, HOLD_LINE);
+		cpunum_set_input_line(machine, 1, 0, HOLD_LINE);
 }
 
 
-static const ppi8255_interface sfx_ppi8255_2_intf =
+static const ppi8255_interface sfx_ppi8255_intf[3] =
 {
-	DEVCB_MEMORY_HANDLER("maincpu", PROGRAM, soundlatch2_r),	/* Port A read */
-	DEVCB_NULL,												/* Port B read */
-	DEVCB_NULL,												/* Port C read */
-	DEVCB_NULL,												/* Port A write */
-	DEVCB_NULL,												/* Port B write */
-	DEVCB_NULL												/* Port C write */
+	{
+		konami_porta_0_r,				/* Port A read */
+		konami_portb_0_r,				/* Port B read */
+		konami_portc_0_r,				/* Port C read */
+		NULL,							/* Port A write */
+		NULL,							/* Port B write */
+		konami_portc_0_w				/* Port C write */
+	},
+	{
+		NULL,							/* Port A read */
+		NULL,							/* Port B read */
+		konami_portc_1_r,				/* Port C read */
+		soundlatch_w,					/* Port A write */
+		konami_sound_control_w,			/* Port B write */
+		konami_portc_1_w				/* Port C write */
+	},
+	{
+		soundlatch2_r,					/* Port A read */
+		NULL,							/* Port B read */
+		NULL,							/* Port C read */
+		NULL,							/* Port A write */
+		NULL,							/* Port B write */
+		NULL							/* Port C write */
+	}
 };
 
 
@@ -657,8 +639,8 @@ static READ8_HANDLER( frogger_ppi8255_r )
 {
 	/* the decoding here is very simplistic, and you can address both simultaneously */
 	UINT8 result = 0xff;
-	if (offset & 0x1000) result &= ppi8255_r(devtag_get_device(space->machine, "ppi8255_1"), (offset >> 1) & 3);
-	if (offset & 0x2000) result &= ppi8255_r(devtag_get_device(space->machine, "ppi8255_0"), (offset >> 1) & 3);
+	if (offset & 0x1000) result &= ppi8255_r(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_1" ), (offset >> 1) & 3);
+	if (offset & 0x2000) result &= ppi8255_r(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_0" ), (offset >> 1) & 3);
 	return result;
 }
 
@@ -666,8 +648,8 @@ static READ8_HANDLER( frogger_ppi8255_r )
 static WRITE8_HANDLER( frogger_ppi8255_w )
 {
 	/* the decoding here is very simplistic, and you can address both simultaneously */
-	if (offset & 0x1000) ppi8255_w(devtag_get_device(space->machine, "ppi8255_1"), (offset >> 1) & 3, data);
-	if (offset & 0x2000) ppi8255_w(devtag_get_device(space->machine, "ppi8255_0"), (offset >> 1) & 3, data);
+	if (offset & 0x1000) ppi8255_w(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_1" ), (offset >> 1) & 3, data);
+	if (offset & 0x2000) ppi8255_w(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_0" ), (offset >> 1) & 3, data);
 }
 
 
@@ -675,7 +657,7 @@ static READ8_HANDLER( frogger_ay8910_r )
 {
 	/* the decoding here is very simplistic */
 	UINT8 result = 0xff;
-	if (offset & 0x40) result &= ay8910_r(devtag_get_device(space->machine, "8910.0"), 0);
+	if (offset & 0x40) result &= AY8910_read_port_0_r(machine, 0);
 	return result;
 }
 
@@ -683,25 +665,24 @@ static READ8_HANDLER( frogger_ay8910_r )
 static WRITE8_HANDLER( frogger_ay8910_w )
 {
 	/* the decoding here is very simplistic */
-	/* AV6,7 ==> AY8910 #1 */
 	if (offset & 0x40)
-		ay8910_data_w(devtag_get_device(space->machine, "8910.0"), 0, data);
+		AY8910_write_port_0_w(machine, 0, data);
 	else if (offset & 0x80)
-		ay8910_address_w(devtag_get_device(space->machine, "8910.0"), 0, data);
+		AY8910_control_port_0_w(machine, 0, data);
 }
 
 
-static READ8_DEVICE_HANDLER( frogger_sound_timer_r )
+static READ8_HANDLER( frogger_sound_timer_r )
 {
 	/* same as regular Konami sound but with bits 3,5 swapped */
-	UINT8 konami_value = konami_sound_timer_r(device, 0);
+	UINT8 konami_value = konami_sound_timer_r(machine, 0);
 	return BITSWAP8(konami_value, 7,6,3,4,5,2,1,0);
 }
 
 
 static WRITE8_HANDLER( froggrmc_sound_control_w )
 {
-	cputag_set_input_line(space->machine, "audiocpu", 0, (data & 1) ? CLEAR_LINE : ASSERT_LINE);
+	cpunum_set_input_line(machine, 1, 0, (data & 1) ? CLEAR_LINE : ASSERT_LINE);
 }
 
 
@@ -716,8 +697,8 @@ static READ8_HANDLER( frogf_ppi8255_r )
 {
 	/* the decoding here is very simplistic, and you can address both simultaneously */
 	UINT8 result = 0xff;
-	if (offset & 0x1000) result &= ppi8255_r(devtag_get_device(space->machine, "ppi8255_0"), (offset >> 3) & 3);
-	if (offset & 0x2000) result &= ppi8255_r(devtag_get_device(space->machine, "ppi8255_1"), (offset >> 3) & 3);
+	if (offset & 0x1000) result &= ppi8255_r(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_0" ), (offset >> 3) & 3);
+	if (offset & 0x2000) result &= ppi8255_r(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_1" ), (offset >> 3) & 3);
 	return result;
 }
 
@@ -725,8 +706,8 @@ static READ8_HANDLER( frogf_ppi8255_r )
 static WRITE8_HANDLER( frogf_ppi8255_w )
 {
 	/* the decoding here is very simplistic, and you can address both simultaneously */
-	if (offset & 0x1000) ppi8255_w(devtag_get_device(space->machine, "ppi8255_0"), (offset >> 3) & 3, data);
-	if (offset & 0x2000) ppi8255_w(devtag_get_device(space->machine, "ppi8255_1"), (offset >> 3) & 3, data);
+	if (offset & 0x1000) ppi8255_w(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_0" ), (offset >> 3) & 3, data);
+	if (offset & 0x2000) ppi8255_w(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_1" ), (offset >> 3) & 3, data);
 }
 
 
@@ -737,10 +718,10 @@ static WRITE8_HANDLER( frogf_ppi8255_w )
  *
  *************************************/
 
-static READ8_HANDLER( turtles_ppi8255_0_r ) { return ppi8255_r(devtag_get_device(space->machine, "ppi8255_0"), (offset >> 4) & 3); }
-static READ8_HANDLER( turtles_ppi8255_1_r ) { return ppi8255_r(devtag_get_device(space->machine, "ppi8255_1"), (offset >> 4) & 3); }
-static WRITE8_HANDLER( turtles_ppi8255_0_w ) { ppi8255_w(devtag_get_device(space->machine, "ppi8255_0"), (offset >> 4) & 3, data); }
-static WRITE8_HANDLER( turtles_ppi8255_1_w ) { ppi8255_w(devtag_get_device(space->machine, "ppi8255_1"), (offset >> 4) & 3, data); }
+static READ8_HANDLER( turtles_ppi8255_0_r ) { return ppi8255_r(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_0" ), (offset >> 4) & 3); }
+static READ8_HANDLER( turtles_ppi8255_1_r ) { return ppi8255_r(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_1" ), (offset >> 4) & 3); }
+static WRITE8_HANDLER( turtles_ppi8255_0_w ) { ppi8255_w(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_0" ), (offset >> 4) & 3, data); }
+static WRITE8_HANDLER( turtles_ppi8255_1_w ) { ppi8255_w(device_list_find_by_tag( machine->config->devicelist, PPI8255, "ppi8255_1" ), (offset >> 4) & 3, data); }
 
 
 
@@ -754,9 +735,9 @@ static READ8_HANDLER( scorpion_ay8910_r )
 {
 	/* the decoding here is very simplistic, and you can address both simultaneously */
 	UINT8 result = 0xff;
-	if (offset & 0x08) result &= ay8910_r(devtag_get_device(space->machine, "8910.2"), 0);
-	if (offset & 0x20) result &= ay8910_r(devtag_get_device(space->machine, "8910.1"), 0);
-	if (offset & 0x80) result &= ay8910_r(devtag_get_device(space->machine, "8910.0"), 0);
+	if (offset & 0x08) result &= AY8910_read_port_2_r(machine, 0);
+	if (offset & 0x20) result &= AY8910_read_port_0_r(machine, 0);
+	if (offset & 0x80) result &= AY8910_read_port_1_r(machine, 0);
 	return result;
 }
 
@@ -764,16 +745,16 @@ static READ8_HANDLER( scorpion_ay8910_r )
 static WRITE8_HANDLER( scorpion_ay8910_w )
 {
 	/* the decoding here is very simplistic, and you can address all six simultaneously */
-	if (offset & 0x04) ay8910_address_w(devtag_get_device(space->machine, "8910.2"), 0, data);
-	if (offset & 0x08) ay8910_data_w(devtag_get_device(space->machine, "8910.2"), 0, data);
-	if (offset & 0x10) ay8910_address_w(devtag_get_device(space->machine, "8910.1"), 0, data);
-	if (offset & 0x20) ay8910_data_w(devtag_get_device(space->machine, "8910.1"), 0, data);
-	if (offset & 0x40) ay8910_address_w(devtag_get_device(space->machine, "8910.0"), 0, data);
-	if (offset & 0x80) ay8910_data_w(devtag_get_device(space->machine, "8910.0"), 0, data);
+	if (offset & 0x04) AY8910_control_port_2_w(machine, 0, data);
+	if (offset & 0x08) AY8910_write_port_2_w(machine, 0, data);
+	if (offset & 0x10) AY8910_control_port_0_w(machine, 0, data);
+	if (offset & 0x20) AY8910_write_port_0_w(machine, 0, data);
+	if (offset & 0x40) AY8910_control_port_1_w(machine, 0, data);
+	if (offset & 0x80) AY8910_write_port_1_w(machine, 0, data);
 }
 
 
-static READ8_DEVICE_HANDLER( scorpion_protection_r )
+static READ8_HANDLER( scorpion_protection_r )
 {
 	UINT16 paritybits;
 	UINT8 parity = 0;
@@ -788,7 +769,7 @@ static READ8_DEVICE_HANDLER( scorpion_protection_r )
 }
 
 
-static WRITE8_DEVICE_HANDLER( scorpion_protection_w )
+static WRITE8_HANDLER( scorpion_protection_w )
 {
 	/* bit 5 low is a reset */
 	if (!(data & 0x20))
@@ -798,31 +779,51 @@ static WRITE8_DEVICE_HANDLER( scorpion_protection_w )
 	if (!(data & 0x10))
 	{
 		/* each clock shifts left one bit and ORs in the inverse of the parity */
-		protection_state = (protection_state << 1) | (~scorpion_protection_r(device, 0) & 1);
+		protection_state = (protection_state << 1) | (~scorpion_protection_r(machine, 0) & 1);
 	}
 }
 
-static READ8_HANDLER( scorpion_digitalker_intr_r )
+
+static READ8_HANDLER( scorpion_sound_status_r )
 {
-	const device_config *digitalker = devtag_get_device(space->machine, "digitalker");
-	return digitalker_0_intr_r(digitalker);
+	logerror("%04X:scorpion_sound_status_r()\n", safe_activecpu_get_pc());
+	return 1;
 }
 
-static WRITE8_DEVICE_HANDLER( scorpion_digitalker_control_w )
+
+static WRITE8_HANDLER( scorpion_sound_data_w )
 {
-	digitalker_0_cs_w(device, data & 1 ? ASSERT_LINE : CLEAR_LINE);
-	digitalker_0_cms_w(device, data & 2 ? ASSERT_LINE : CLEAR_LINE);
-	digitalker_0_wr_w(device, data & 4 ? ASSERT_LINE : CLEAR_LINE);
+	scorpion_sound_data = data;
+//  logerror("%04X:scorpion_sound_data_w(%02X)\n", safe_activecpu_get_pc(), data);
 }
 
-static const ppi8255_interface scorpion_ppi8255_1_intf =
+
+static WRITE8_HANDLER( scorpion_sound_control_w )
 {
-	DEVCB_NULL,												/* Port A read */
-	DEVCB_NULL,												/* Port B read */
-	DEVCB_HANDLER(scorpion_protection_r),					/* Port C read */
-	DEVCB_MEMORY_HANDLER("maincpu", PROGRAM, soundlatch_w),	/* Port A write */
-	DEVCB_HANDLER(konami_sound_control_w),					/* Port B write */
-	DEVCB_HANDLER(scorpion_protection_w)					/* Port C write */
+	if (!(data & 0x04))
+		mame_printf_debug("Secondary sound = %02X\n", scorpion_sound_data);
+//  logerror("%04X:scorpion_sound_control_w(%02X)\n", safe_activecpu_get_pc(), data);
+}
+
+
+static const ppi8255_interface scorpion_ppi8255_intf[2] =
+{
+	{
+		konami_porta_0_r,				/* Port A read */
+		konami_portb_0_r,				/* Port B read */
+		konami_portc_0_r,				/* Port C read */
+		NULL,							/* Port A write */
+		NULL,							/* Port B write */
+		konami_portc_0_w				/* Port C write */
+	},
+	{
+		NULL,							/* Port A read */
+		NULL,							/* Port B read */
+		scorpion_protection_r,			/* Port C read */
+		soundlatch_w,					/* Port A write */
+		konami_sound_control_w,			/* Port B write */
+		scorpion_protection_w			/* Port C write */
+	}
 };
 
 
@@ -835,29 +836,27 @@ static const ppi8255_interface scorpion_ppi8255_1_intf =
 
 static INPUT_CHANGED( gmgalax_game_changed )
 {
-	const address_space *space = cputag_get_address_space(field->port->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* new value is the selected game */
 	gmgalax_selected_game = newval;
 
 	/* select the bank and graphics bank based on it */
-	memory_set_bank(field->port->machine, 1, gmgalax_selected_game);
-	galaxian_gfxbank_w(space, 0, gmgalax_selected_game);
+	memory_set_bank(1, gmgalax_selected_game);
+	galaxian_gfxbank_w(machine, 0, gmgalax_selected_game);
 
-	/* reset the stars */
-	galaxian_stars_enable_w(space, 0, 0);
+	/* reset the starts */
+	galaxian_stars_enable_w(machine, 0, 0);
 
 	/* reset the CPU */
-	cputag_set_input_line(field->port->machine, "maincpu", INPUT_LINE_RESET, PULSE_LINE);
+	cpunum_set_input_line(machine, 0, INPUT_LINE_RESET, PULSE_LINE);
 }
 
 
 static CUSTOM_INPUT( gmgalax_port_r )
 {
-	const char *portname = (const char *)param;
+	const char *portname = param;
 	if (gmgalax_selected_game != 0)
 		portname += strlen(portname) + 1;
-	return input_port_read(field->port->machine, portname);
+	return input_port_read(machine, portname);
 }
 
 
@@ -870,8 +869,8 @@ static CUSTOM_INPUT( gmgalax_port_r )
 
 static WRITE8_HANDLER( zigzag_bankswap_w )
 {
-	memory_set_bank(space->machine, 1, data & 1);
-	memory_set_bank(space->machine, 2, ~data & 1);
+	memory_set_bank(1, data & 1);
+	memory_set_bank(2, ~data & 1);
 }
 
 
@@ -884,7 +883,12 @@ static WRITE8_HANDLER( zigzag_ay8910_w )
 			/* bit 0 = WRITE */
 			/* bit 1 = C/D */
 			if ((offset & 1) != 0)
-				ay8910_data_address_w(devtag_get_device(space->machine, "ay"), offset >> 1, zigzag_ay8910_latch);
+			{
+				if ((offset & 2) == 0)
+					AY8910_write_port_0_w(machine, 0, zigzag_ay8910_latch);
+				else
+					AY8910_control_port_0_w(machine, 0, zigzag_ay8910_latch);
+			}
 			break;
 
 		case 0x100:
@@ -908,7 +912,7 @@ static WRITE8_HANDLER( zigzag_ay8910_w )
 
 static CUSTOM_INPUT( azurian_port_r )
 {
-	return (input_port_read(field->port->machine, "FAKE") >> (FPTR)param) & 1;
+	return (input_port_read(machine, "FAKE") >> (FPTR)param) & 1;
 }
 
 
@@ -922,7 +926,7 @@ static CUSTOM_INPUT( azurian_port_r )
 static CUSTOM_INPUT( kingball_muxbit_r )
 {
 	/* multiplex the service mode switch with a speech DIP switch */
-	return (input_port_read(field->port->machine, "FAKE") >> kingball_speech_dip) & 1;
+	return (input_port_read(machine, "FAKE") >> kingball_speech_dip) & 1;
 }
 
 
@@ -931,7 +935,7 @@ static CUSTOM_INPUT( kingball_noise_r )
 	/* bit 5 is the NOISE line from the sound circuit.  The code just verifies
        that it's working, doesn't actually use return value, so we can just use
        rand() */
-	return mame_rand(field->port->machine) & 1;
+	return mame_rand(machine) & 1;
 }
 
 
@@ -950,13 +954,13 @@ static WRITE8_HANDLER( kingball_sound1_w )
 static WRITE8_HANDLER( kingball_sound2_w )
 {
 	kingball_sound = (kingball_sound & ~0x02) | (data << 1);
-	soundlatch_w(space, 0, kingball_sound | 0xf0);
+	soundlatch_w(machine, 0, kingball_sound | 0xf0);
 }
 
 
-static WRITE8_DEVICE_HANDLER( kingball_dac_w )
+static WRITE8_HANDLER( kingball_dac_w )
 {
-	dac_w(device, offset, data ^ 0xff);
+	DAC_0_data_w(machine, offset, data ^ 0xff);
 }
 
 
@@ -976,21 +980,21 @@ static WRITE8_HANDLER( mshuttle_ay8910_cs_w )
 static WRITE8_HANDLER( mshuttle_ay8910_control_w )
 {
 	if (!mshuttle_ay8910_cs)
-		ay8910_address_w(devtag_get_device(space->machine, "ay"), offset, data);
+		AY8910_control_port_0_w(machine, offset, data);
 }
 
 
 static WRITE8_HANDLER( mshuttle_ay8910_data_w )
 {
 	if (!mshuttle_ay8910_cs)
-		ay8910_data_w(devtag_get_device(space->machine, "ay"), offset, data);
+		AY8910_write_port_0_w(machine, offset, data);
 }
 
 
 static READ8_HANDLER( mshuttle_ay8910_data_r )
 {
 	if (!mshuttle_ay8910_cs)
-		return ay8910_r(devtag_get_device(space->machine, "ay"), offset);
+		return AY8910_read_port_0_r(machine, offset);
 	return 0xff;
 }
 
@@ -1012,7 +1016,7 @@ static READ8_HANDLER( jumpbug_protection_r )
 		case 0x0235:  return 0x02;
 		case 0x0311:  return 0xff;  /* not checked */
 	}
-	logerror("Unknown protection read. Offset: %04X  PC=%04X\n",0xb000+offset,cpu_get_pc(space->cpu));
+	logerror("Unknown protection read. Offset: %04X  PC=%04X\n",0xb000+offset,activecpu_get_pc());
 	return 0xff;
 }
 
@@ -1026,20 +1030,20 @@ static READ8_HANDLER( jumpbug_protection_r )
 
 static WRITE8_HANDLER( checkman_sound_command_w )
 {
-	soundlatch_w(space, 0, data);
-	cputag_set_input_line(space->machine, "audiocpu", INPUT_LINE_NMI, PULSE_LINE);
+	soundlatch_w(machine, 0, data);
+	cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 }
 
 
-static TIMER_DEVICE_CALLBACK( checkmaj_irq0_gen )
+static TIMER_CALLBACK( checkmaj_irq0_gen )
 {
-	cputag_set_input_line(timer->machine, "audiocpu", 0, HOLD_LINE);
+	cpunum_set_input_line(machine, 1, 0, HOLD_LINE);
 }
 
 
 static READ8_HANDLER( checkmaj_protection_r )
 {
-	switch (cpu_get_pc(space->cpu))
+	switch (activecpu_get_pc())
 	{
 		case 0x0f15:  return 0xf5;
 		case 0x0f8f:  return 0x7c;
@@ -1048,7 +1052,7 @@ static READ8_HANDLER( checkmaj_protection_r )
 		case 0x10f1:  return 0xaa;
 		case 0x1402:  return 0xaa;
 		default:
-			logerror("Unknown protection read. PC=%04X\n",cpu_get_pc(space->cpu));
+			logerror("Unknown protection read. PC=%04X\n",activecpu_get_pc());
 	}
 
 	return 0;
@@ -1078,43 +1082,6 @@ static READ8_HANDLER( dingoe_3001_r )
 {
 	return 0xaa;
 }
-
-
-/*************************************
- *
- *  Moon War I/O
- *
- *************************************/
-
-static WRITE8_DEVICE_HANDLER( moonwar_port_select_w )
-{
-	moonwar_port_select = data & 0x10;
-}
-
-
-static READ8_DEVICE_HANDLER( moonwar_input_port_0_r )
-{
-	UINT8 sign;
-	UINT8 delta;
-
-	delta = (moonwar_port_select ? input_port_read(device->machine, "IN3") : input_port_read(device->machine, "IN4"));
-
-	sign = (delta & 0x80) >> 3;
-	delta &= 0x0f;
-
-	return ((input_port_read(device->machine, "IN0") & 0xe0) | delta | sign );
-}
-
-
-static const ppi8255_interface moonwar_ppi8255_0_intf =
-{
-	DEVCB_HANDLER(moonwar_input_port_0_r),	/* Port A read */
-	DEVCB_INPUT_PORT("IN1"),				/* Port B read */
-	DEVCB_INPUT_PORT("IN2"),				/* Port C read */
-	DEVCB_NULL,								/* Port A write */
-	DEVCB_NULL,								/* Port B write */
-	DEVCB_HANDLER(moonwar_port_select_w) 	/* Port C write */
-};
 
 
 
@@ -1179,14 +1146,7 @@ LATCH: (write 7000-77ff)
 */
 
 /* map derived from schematics */
-
-static ADDRESS_MAP_START( galaxian_map_discrete, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x6004, 0x6007) AM_MIRROR(0x07f8) AM_DEVWRITE(GAL_AUDIO, galaxian_lfo_freq_w)
-	AM_RANGE(0x6800, 0x6807) AM_MIRROR(0x07f8) AM_DEVWRITE(GAL_AUDIO, galaxian_sound_w)
-	AM_RANGE(0x7800, 0x7800) AM_MIRROR(0x07ff) AM_DEVWRITE(GAL_AUDIO, galaxian_pitch_w)
-ADDRESS_MAP_END
-
-static ADDRESS_MAP_START( galaxian_map_base, ADDRESS_SPACE_PROGRAM, 8 )
+static ADDRESS_MAP_START( galaxian_map, ADDRESS_SPACE_PROGRAM, 8 )
 	ADDRESS_MAP_UNMAP_HIGH
 	AM_RANGE(0x0000, 0x3fff) AM_ROM
 	AM_RANGE(0x4000, 0x43ff) AM_MIRROR(0x0400) AM_RAM
@@ -1196,32 +1156,21 @@ static ADDRESS_MAP_START( galaxian_map_base, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x6000, 0x6001) AM_MIRROR(0x07f8) AM_WRITE(start_lamp_w)
 	AM_RANGE(0x6002, 0x6002) AM_MIRROR(0x07f8) AM_WRITE(coin_lock_w)
 	AM_RANGE(0x6003, 0x6003) AM_MIRROR(0x07f8) AM_WRITE(coin_count_0_w)
-	//AM_RANGE(0x6004, 0x6007) AM_MIRROR(0x07f8) AM_DEVWRITE(GAL_AUDIO, galaxian_lfo_freq_w)
+	AM_RANGE(0x6004, 0x6007) AM_MIRROR(0x07f8) AM_WRITE(galaxian_lfo_freq_w)
 	AM_RANGE(0x6800, 0x6800) AM_MIRROR(0x07ff) AM_READ_PORT("IN1")
-	//AM_RANGE(0x6800, 0x6807) AM_MIRROR(0x07f8) AM_DEVWRITE(GAL_AUDIO, galaxian_sound_w)
+	AM_RANGE(0x6800, 0x6807) AM_MIRROR(0x07f8) AM_WRITE(galaxian_sound_w)
 	AM_RANGE(0x7000, 0x7000) AM_MIRROR(0x07ff) AM_READ_PORT("IN2")
 	AM_RANGE(0x7001, 0x7001) AM_MIRROR(0x07f8) AM_WRITE(irq_enable_w)
 	AM_RANGE(0x7004, 0x7004) AM_MIRROR(0x07f8) AM_WRITE(galaxian_stars_enable_w)
 	AM_RANGE(0x7006, 0x7006) AM_MIRROR(0x07f8) AM_WRITE(galaxian_flip_screen_x_w)
 	AM_RANGE(0x7007, 0x7007) AM_MIRROR(0x07f8) AM_WRITE(galaxian_flip_screen_y_w)
-	//AM_RANGE(0x7800, 0x7800) AM_MIRROR(0x07ff) AM_DEVWRITE(GAL_AUDIO, galaxian_pitch_w)
+	AM_RANGE(0x7800, 0x7800) AM_MIRROR(0x07ff) AM_WRITE(galaxian_pitch_w)
 	AM_RANGE(0x7800, 0x7800) AM_MIRROR(0x07ff) AM_READ(watchdog_reset_r)
 ADDRESS_MAP_END
 
-static ADDRESS_MAP_START( galaxian_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_IMPORT_FROM(galaxian_map_base)
-	AM_IMPORT_FROM(galaxian_map_discrete)
-ADDRESS_MAP_END
 
 /* map derived from schematics */
-
-static ADDRESS_MAP_START( mooncrst_map_discrete, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0xa004, 0xa007) AM_MIRROR(0x07f8) AM_DEVWRITE(GAL_AUDIO, galaxian_lfo_freq_w)
-	AM_RANGE(0xa800, 0xa807) AM_MIRROR(0x07f8) AM_DEVWRITE(GAL_AUDIO, galaxian_sound_w)
-	AM_RANGE(0xb800, 0xb800) AM_MIRROR(0x07ff) AM_DEVWRITE(GAL_AUDIO, galaxian_pitch_w)
-ADDRESS_MAP_END
-
-static ADDRESS_MAP_START( mooncrst_map_base, ADDRESS_SPACE_PROGRAM, 8 )
+static ADDRESS_MAP_START( mooncrst_map, ADDRESS_SPACE_PROGRAM, 8 )
 	ADDRESS_MAP_UNMAP_HIGH
 	AM_RANGE(0x0000, 0x3fff) AM_ROM
 	AM_RANGE(0x8000, 0x83ff) AM_MIRROR(0x0400) AM_RAM
@@ -1230,23 +1179,17 @@ static ADDRESS_MAP_START( mooncrst_map_base, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0xa000, 0xa000) AM_MIRROR(0x07ff) AM_READ_PORT("IN0")
 	AM_RANGE(0xa000, 0xa002) AM_MIRROR(0x07f8) AM_WRITE(galaxian_gfxbank_w)
 	AM_RANGE(0xa003, 0xa003) AM_MIRROR(0x07f8) AM_WRITE(coin_count_0_w)
-//  AM_RANGE(0xa004, 0xa007) AM_MIRROR(0x07f8) AM_DEVWRITE(GAL_AUDIO, galaxian_lfo_freq_w)
+	AM_RANGE(0xa004, 0xa007) AM_MIRROR(0x07f8) AM_WRITE(galaxian_lfo_freq_w)
 	AM_RANGE(0xa800, 0xa800) AM_MIRROR(0x07ff) AM_READ_PORT("IN1")
-//  AM_RANGE(0xa800, 0xa807) AM_MIRROR(0x07f8) AM_DEVWRITE(GAL_AUDIO, galaxian_sound_w)
+	AM_RANGE(0xa800, 0xa807) AM_MIRROR(0x07f8) AM_WRITE(galaxian_sound_w)
 	AM_RANGE(0xb000, 0xb000) AM_MIRROR(0x07ff) AM_READ_PORT("IN2")
 	AM_RANGE(0xb000, 0xb000) AM_MIRROR(0x07f8) AM_WRITE(irq_enable_w)
 	AM_RANGE(0xb004, 0xb004) AM_MIRROR(0x07f8) AM_WRITE(galaxian_stars_enable_w)
 	AM_RANGE(0xb006, 0xb006) AM_MIRROR(0x07f8) AM_WRITE(galaxian_flip_screen_x_w)
 	AM_RANGE(0xb007, 0xb007) AM_MIRROR(0x07f8) AM_WRITE(galaxian_flip_screen_y_w)
-//  AM_RANGE(0xb800, 0xb800) AM_MIRROR(0x07ff) AM_DEVWRITE(GAL_AUDIO, galaxian_pitch_w)
+	AM_RANGE(0xb800, 0xb800) AM_MIRROR(0x07ff) AM_WRITE(galaxian_pitch_w)
 	AM_RANGE(0xb800, 0xb800) AM_MIRROR(0x07ff) AM_READ(watchdog_reset_r)
 ADDRESS_MAP_END
-
-static ADDRESS_MAP_START( mooncrst_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_IMPORT_FROM(mooncrst_map_base)
-	AM_IMPORT_FROM(mooncrst_map_discrete)
-ADDRESS_MAP_END
-
 
 
 /* map derived from schematics */
@@ -1300,8 +1243,8 @@ static ADDRESS_MAP_START( scobra_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x8000, 0x87ff) AM_MIRROR(0x4000) AM_RAM
 	AM_RANGE(0x8800, 0x8bff) AM_MIRROR(0x4400) AM_RAM_WRITE(galaxian_videoram_w) AM_BASE(&videoram)
 	AM_RANGE(0x9000, 0x90ff) AM_MIRROR(0x4700) AM_RAM_WRITE(galaxian_objram_w) AM_BASE(&spriteram)
-	AM_RANGE(0x9800, 0x9803) AM_MIRROR(0x47fc) AM_DEVREADWRITE("ppi8255_0", ppi8255_r, ppi8255_w)
-	AM_RANGE(0xa000, 0xa003) AM_MIRROR(0x47fc) AM_DEVREADWRITE("ppi8255_1", ppi8255_r, ppi8255_w)
+	AM_RANGE(0x9800, 0x9803) AM_MIRROR(0x47fc) AM_DEVREADWRITE(PPI8255, "ppi8255_0", ppi8255_r, ppi8255_w)
+	AM_RANGE(0xa000, 0xa003) AM_MIRROR(0x47fc) AM_DEVREADWRITE(PPI8255, "ppi8255_1", ppi8255_r, ppi8255_w)
 	AM_RANGE(0xa801, 0xa801) AM_MIRROR(0x47f8) AM_WRITE(irq_enable_w)
 	AM_RANGE(0xa802, 0xa802) AM_MIRROR(0x47f8) AM_WRITE(coin_count_0_w)
 	AM_RANGE(0xa803, 0xa803) AM_MIRROR(0x47f8) AM_WRITE(scramble_background_enable_w)
@@ -1387,8 +1330,8 @@ static ADDRESS_MAP_START( jumpbug_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x4000, 0x47ff) AM_RAM
 	AM_RANGE(0x4800, 0x4bff) AM_MIRROR(0x0400) AM_RAM_WRITE(galaxian_videoram_w) AM_BASE(&videoram)
 	AM_RANGE(0x5000, 0x50ff) AM_MIRROR(0x0700) AM_RAM_WRITE(galaxian_objram_w) AM_BASE(&spriteram)
-	AM_RANGE(0x5800, 0x5800) AM_MIRROR(0x00ff) AM_DEVWRITE("ay", ay8910_data_w)
-	AM_RANGE(0x5900, 0x5900) AM_MIRROR(0x00ff) AM_DEVWRITE("ay", ay8910_address_w)
+	AM_RANGE(0x5800, 0x5800) AM_MIRROR(0x00ff) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x5900, 0x5900) AM_MIRROR(0x00ff) AM_WRITE(AY8910_control_port_0_w)
 	AM_RANGE(0x6000, 0x6000) AM_MIRROR(0x07ff) AM_READ_PORT("IN0")
 	AM_RANGE(0x6002, 0x6006) AM_MIRROR(0x07f8) AM_WRITE(galaxian_gfxbank_w)
 	AM_RANGE(0x6800, 0x6800) AM_MIRROR(0x07ff) AM_READ_PORT("IN1")
@@ -1448,32 +1391,6 @@ static ADDRESS_MAP_START( mshuttle_portmap, ADDRESS_SPACE_IO, 8 )
 ADDRESS_MAP_END
 
 
-static WRITE8_HANDLER( tenspot_unk_6000_w )
-{
-	logerror("tenspot_unk_6000_w %02x\n",data);
-}
-
-static WRITE8_HANDLER( tenspot_unk_8000_w )
-{
-	logerror("tenspot_unk_8000_w %02x\n",data);
-}
-
-static WRITE8_HANDLER( tenspot_unk_e000_w )
-{
-	logerror("tenspot_unk_e000_w %02x\n",data);
-}
-
-static ADDRESS_MAP_START( tenspot_select_map, ADDRESS_SPACE_PROGRAM, 8 )
-	ADDRESS_MAP_UNMAP_HIGH
-	AM_RANGE(0x0000, 0x07ff) AM_ROM
-	AM_RANGE(0x2000, 0x23ff) AM_RAM
-	AM_RANGE(0x4000, 0x4000) AM_READ_PORT("SELECT2")
-	AM_RANGE(0x6000, 0x6000) AM_WRITE(tenspot_unk_6000_w)
-	AM_RANGE(0xc000, 0xc000) AM_READ_PORT("SELECT")
-	AM_RANGE(0x8000, 0x8000) AM_WRITE(tenspot_unk_8000_w)
-	AM_RANGE(0xa000, 0xa03f) AM_RAM
-	AM_RANGE(0xe000, 0xe000) AM_WRITE(tenspot_unk_e000_w)
-ADDRESS_MAP_END
 
 /*************************************
  *
@@ -1519,8 +1436,9 @@ static ADDRESS_MAP_START( checkman_sound_portmap, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_UNMAP_HIGH
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
 	AM_RANGE(0x03, 0x03) AM_READ(soundlatch_r)
-	AM_RANGE(0x04, 0x05) AM_DEVWRITE("ay", ay8910_address_data_w)
-	AM_RANGE(0x06, 0x06) AM_DEVREAD("ay", ay8910_r)
+	AM_RANGE(0x04, 0x04) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0x05, 0x05) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0x06, 0x06) AM_READ(AY8910_read_port_0_r)
 ADDRESS_MAP_END
 
 
@@ -1529,8 +1447,9 @@ static ADDRESS_MAP_START( checkmaj_sound_map, ADDRESS_SPACE_PROGRAM, 8 )
 	ADDRESS_MAP_UNMAP_HIGH
 	AM_RANGE(0x0000, 0x0fff) AM_ROM
 	AM_RANGE(0x8000, 0x83ff) AM_RAM
-	AM_RANGE(0xa000, 0xa001) AM_DEVWRITE("ay", ay8910_address_data_w)
-	AM_RANGE(0xa002, 0xa002) AM_DEVREAD("ay", ay8910_r)
+	AM_RANGE(0xa000, 0xa000) AM_WRITE(AY8910_control_port_0_w)
+	AM_RANGE(0xa001, 0xa001) AM_WRITE(AY8910_write_port_0_w)
+	AM_RANGE(0xa002, 0xa002) AM_READ(AY8910_read_port_0_r)
 ADDRESS_MAP_END
 
 
@@ -1545,7 +1464,7 @@ ADDRESS_MAP_END
 static ADDRESS_MAP_START( kingball_sound_portmap, ADDRESS_SPACE_IO, 8 )
 	ADDRESS_MAP_UNMAP_HIGH
 	ADDRESS_MAP_GLOBAL_MASK(0xff)
-	AM_RANGE(0x00, 0x00) AM_MIRROR(0xff) AM_READ(soundlatch_r) AM_DEVWRITE("dac", kingball_dac_w)
+	AM_RANGE(0x00, 0x00) AM_MIRROR(0xff) AM_READWRITE(soundlatch_r, kingball_dac_w)
 ADDRESS_MAP_END
 
 
@@ -1590,27 +1509,7 @@ static const gfx_layout galaxian_spritelayout =
 	16*16
 };
 
-static const gfx_layout galaxian_charlayout_0x200 =
-{
-	8,8,
-	0x200,
-	2,
-	{ RGN_FRAC(0,2), RGN_FRAC(1,2) },
-	{ STEP8(0,1) },
-	{ STEP8(0,8) },
-	8*8
-};
 
-static const gfx_layout galaxian_spritelayout_0x80 =
-{
-	16,16,
-	0x80,
-	2,
-	{ RGN_FRAC(0,2), RGN_FRAC(1,2) },
-	{ STEP8(0,1), STEP8(8*8,1) },
-	{ STEP8(0,8), STEP8(16*8,8) },
-	16*16
-};
 
 /*************************************
  *
@@ -1618,26 +1517,22 @@ static const gfx_layout galaxian_spritelayout_0x80 =
  *
  *************************************/
 
-static GFXDECODE_START(galaxian)
-	GFXDECODE_SCALE("gfx1", 0x0000, galaxian_charlayout,   0, 8, GALAXIAN_XSCALE,1)
-	GFXDECODE_SCALE("gfx1", 0x0000, galaxian_spritelayout, 0, 8, GALAXIAN_XSCALE,1)
+GFXDECODE_START(galaxian)
+	GFXDECODE_SCALE(REGION_GFX1, 0x0000, galaxian_charlayout,   0, 8, GALAXIAN_XSCALE,1)
+	GFXDECODE_SCALE(REGION_GFX1, 0x0000, galaxian_spritelayout, 0, 8, GALAXIAN_XSCALE,1)
 GFXDECODE_END
 
-static GFXDECODE_START(gmgalax)
-	GFXDECODE_SCALE("gfx1", 0x0000, galaxian_charlayout,   0, 16, GALAXIAN_XSCALE,1)
-	GFXDECODE_SCALE("gfx1", 0x0000, galaxian_spritelayout, 0, 16, GALAXIAN_XSCALE,1)
+GFXDECODE_START(gmgalax)
+	GFXDECODE_SCALE(REGION_GFX1, 0x0000, galaxian_charlayout,   0, 16, GALAXIAN_XSCALE,1)
+	GFXDECODE_SCALE(REGION_GFX1, 0x0000, galaxian_spritelayout, 0, 16, GALAXIAN_XSCALE,1)
 GFXDECODE_END
 
 /* separate character and sprite ROMs */
-static GFXDECODE_START(pacmanbl)
-	GFXDECODE_SCALE("gfx1", 0x0000, galaxian_charlayout,   0, 8, GALAXIAN_XSCALE,1)
-	GFXDECODE_SCALE("gfx2", 0x0000, galaxian_spritelayout, 0, 8, GALAXIAN_XSCALE,1)
+GFXDECODE_START(pacmanbl)
+	GFXDECODE_SCALE(REGION_GFX1, 0x0000, galaxian_charlayout,   0, 8, GALAXIAN_XSCALE,1)
+	GFXDECODE_SCALE(REGION_GFX2, 0x0000, galaxian_spritelayout, 0, 8, GALAXIAN_XSCALE,1)
 GFXDECODE_END
 
-static GFXDECODE_START(tenspot)
-	GFXDECODE_SCALE("gfx1", 0x0000, galaxian_charlayout_0x200,   0, 8, GALAXIAN_XSCALE,1)
-	GFXDECODE_SCALE("gfx2", 0x0000, galaxian_spritelayout_0x80, 0, 8, GALAXIAN_XSCALE,1)
-GFXDECODE_END
 
 
 /*************************************
@@ -1646,85 +1541,86 @@ GFXDECODE_END
  *
  *************************************/
 
-static const ay8910_interface frogger_ay8910_interface =
+static struct AY8910interface frogger_ay8910_interface =
 {
 	AY8910_DISCRETE_OUTPUT,
 	{RES_K(5.1), RES_K(5.1), RES_K(5.1)},
-	DEVCB_MEMORY_HANDLER("audiocpu", PROGRAM, soundlatch_r),
-	DEVCB_HANDLER(frogger_sound_timer_r),
-	DEVCB_NULL,
-	DEVCB_NULL
+	soundlatch_r,
+	frogger_sound_timer_r,
+	NULL,
+	NULL
 };
 
-static const ay8910_interface konami_ay8910_interface_1 =
+static struct AY8910interface konami_ay8910_interface_1 =
 {
 	AY8910_DISCRETE_OUTPUT,
 	{RES_K(5.1), RES_K(5.1), RES_K(5.1)},
-	DEVCB_MEMORY_HANDLER("audiocpu", PROGRAM, soundlatch_r),
-	DEVCB_HANDLER(konami_sound_timer_r),
-	DEVCB_NULL,
-	DEVCB_NULL
+	NULL,
+	NULL,
+	NULL,
+	NULL
 };
 
-static const ay8910_interface konami_ay8910_interface_2 =
+static struct AY8910interface konami_ay8910_interface_2 =
 {
 	AY8910_DISCRETE_OUTPUT,
 	{RES_K(5.1), RES_K(5.1), RES_K(5.1)},
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL
+	soundlatch_r,
+	konami_sound_timer_r,
+	NULL,
+	NULL
 };
 
-static const ay8910_interface explorer_ay8910_interface_1 =
+static struct AY8910interface explorer_ay8910_interface_1 =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_HANDLER(explorer_sound_latch_r),
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL
+	konami_sound_timer_r,
+	NULL,
+	NULL,
+	NULL
 };
 
-static const ay8910_interface explorer_ay8910_interface_2 =
+static struct AY8910interface explorer_ay8910_interface_2 =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_HANDLER(konami_sound_timer_r),
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL
+	explorer_sound_latch_r,
+	NULL,
+	NULL,
+	NULL
 };
 
-static const ay8910_interface sfx_ay8910_interface =
+static struct AY8910interface sfx_ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_MEMORY_HANDLER("audiocpu", PROGRAM, soundlatch2_w),
-	DEVCB_HANDLER(sfx_sample_control_w)
+	NULL,
+	NULL,
+	soundlatch2_w,
+	sfx_sample_control_w
 };
 
-static const ay8910_interface scorpion_ay8910_interface =
+static struct AY8910interface scorpion_ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_DEVICE_HANDLER("digitalker", digitalker_data_w),
-	DEVCB_DEVICE_HANDLER("digitalker", scorpion_digitalker_control_w)
+	NULL,
+	NULL,
+	scorpion_sound_data_w,
+	scorpion_sound_control_w,
 };
 
-static const ay8910_interface checkmaj_ay8910_interface =
+static struct AY8910interface checkmaj_ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_MEMORY_HANDLER("audiocpu", PROGRAM, soundlatch_r),
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL
+	soundlatch_r,
+	NULL,
+	NULL,
+	NULL
 };
+
 
 static const discrete_mixer_desc konami_sound_mixer_desc =
 	{DISC_MIXER_IS_OP_AMP,
@@ -1733,7 +1629,7 @@ static const discrete_mixer_desc konami_sound_mixer_desc =
 		{0,0,0,0,0,0},  /* no node capacitors      */
 		0, RES_K(2.2),
 		0,
-		0, /* modelled separately */
+		CAP_U(0.15),
 		0, 1};
 
 static DISCRETE_SOUND_START( konami_sound )
@@ -1768,10 +1664,7 @@ static DISCRETE_SOUND_START( konami_sound )
 	/* This is handled with sound_global_enable but    */
 	/* belongs here.                                   */
 
-	/* Input impedance of a M51516L is typically 30k (datasheet) */
-	DISCRETE_CRFILTER(NODE_40,NODE_30,RES_K(30),CAP_U(0.15))
-
-	DISCRETE_OUTPUT(NODE_40, 10.0 )
+	DISCRETE_OUTPUT(NODE_30, 12.0 )
 
 DISCRETE_SOUND_END
 
@@ -1786,9 +1679,9 @@ DISCRETE_SOUND_END
 static MACHINE_DRIVER_START( galaxian_base )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", Z80, GALAXIAN_PIXEL_CLOCK/3/2)
-	MDRV_CPU_PROGRAM_MAP(galaxian_map)
-	MDRV_CPU_VBLANK_INT("screen", interrupt_gen)
+	MDRV_CPU_ADD_TAG("main", Z80, GALAXIAN_PIXEL_CLOCK/3/2)
+	MDRV_CPU_PROGRAM_MAP(galaxian_map,0)
+	MDRV_CPU_VBLANK_INT("main", interrupt_gen)
 
 	MDRV_WATCHDOG_VBLANK_INIT(8)
 
@@ -1796,7 +1689,7 @@ static MACHINE_DRIVER_START( galaxian_base )
 	MDRV_GFXDECODE(galaxian)
 	MDRV_PALETTE_LENGTH(32)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_RAW_PARAMS(GALAXIAN_PIXEL_CLOCK, GALAXIAN_HTOTAL, GALAXIAN_HBEND, GALAXIAN_HBSTART, GALAXIAN_VTOTAL, GALAXIAN_VBEND, GALAXIAN_VBSTART)
 
@@ -1812,30 +1705,41 @@ static MACHINE_DRIVER_START( galaxian_base )
 MACHINE_DRIVER_END
 
 
+static MACHINE_DRIVER_START( galaxian_sound )
+
+	/* sound hardware */
+	MDRV_SOUND_ADD(SAMPLES, 0)
+	MDRV_SOUND_CONFIG(galaxian_custom_interface)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
+MACHINE_DRIVER_END
+
 
 static MACHINE_DRIVER_START( konami_base )
 	MDRV_IMPORT_FROM( galaxian_base )
 
-	MDRV_PPI8255_ADD( "ppi8255_0", konami_ppi8255_0_intf )
-	MDRV_PPI8255_ADD( "ppi8255_1", konami_ppi8255_1_intf )
+	MDRV_DEVICE_ADD( "ppi8255_0", PPI8255 )
+	MDRV_DEVICE_CONFIG( konami_ppi8255_intf[0] )
+
+	MDRV_DEVICE_ADD( "ppi8255_1", PPI8255 )
+	MDRV_DEVICE_CONFIG( konami_ppi8255_intf[1] )
 MACHINE_DRIVER_END
 
 
 static MACHINE_DRIVER_START( konami_sound_1x_ay8910 )
 
 	/* 2nd CPU to drive sound */
-	MDRV_CPU_ADD("audiocpu", Z80, KONAMI_SOUND_CLOCK/8)
-	MDRV_CPU_PROGRAM_MAP(frogger_sound_map)
-	MDRV_CPU_IO_MAP(frogger_sound_portmap)
+	MDRV_CPU_ADD_TAG("sound", Z80, KONAMI_SOUND_CLOCK/8)
+	MDRV_CPU_PROGRAM_MAP(frogger_sound_map,0)
+	MDRV_CPU_IO_MAP(frogger_sound_portmap,0)
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("8910.0", AY8910, KONAMI_SOUND_CLOCK/8)
+	MDRV_SOUND_ADD_TAG("8910.0", AY8910, KONAMI_SOUND_CLOCK/8)
 	MDRV_SOUND_CONFIG(frogger_ay8910_interface)
-	MDRV_SOUND_ROUTE_EX(0, "konami", 1.0, 0)
-	MDRV_SOUND_ROUTE_EX(1, "konami", 1.0, 1)
-	MDRV_SOUND_ROUTE_EX(2, "konami", 1.0, 2)
+	MDRV_SOUND_ROUTE_EX(0, "konami", 1.0, 3)
+	MDRV_SOUND_ROUTE_EX(1, "konami", 1.0, 4)
+	MDRV_SOUND_ROUTE_EX(2, "konami", 1.0, 5)
 
-	MDRV_SOUND_ADD("konami", DISCRETE, 0)
+	MDRV_SOUND_ADD_TAG("konami", DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(konami_sound)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.75)
 MACHINE_DRIVER_END
@@ -1844,26 +1748,26 @@ MACHINE_DRIVER_END
 static MACHINE_DRIVER_START( konami_sound_2x_ay8910 )
 
 	/* 2nd CPU to drive sound */
-	MDRV_CPU_ADD("audiocpu", Z80, KONAMI_SOUND_CLOCK/8)
-	MDRV_CPU_PROGRAM_MAP(konami_sound_map)
-	MDRV_CPU_IO_MAP(konami_sound_portmap)
+	MDRV_CPU_ADD_TAG("sound", Z80, KONAMI_SOUND_CLOCK/8)
+	MDRV_CPU_PROGRAM_MAP(konami_sound_map,0)
+	MDRV_CPU_IO_MAP(konami_sound_portmap,0)
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("8910.0", AY8910, KONAMI_SOUND_CLOCK/8)
+	MDRV_SOUND_ADD_TAG("8910.0", AY8910, KONAMI_SOUND_CLOCK/8)
 	MDRV_SOUND_CONFIG(konami_ay8910_interface_1)
 	MDRV_SOUND_ROUTE_EX(0, "konami", 1.0, 0)
 	MDRV_SOUND_ROUTE_EX(1, "konami", 1.0, 1)
 	MDRV_SOUND_ROUTE_EX(2, "konami", 1.0, 2)
 
-	MDRV_SOUND_ADD("8910.1", AY8910, KONAMI_SOUND_CLOCK/8)
+	MDRV_SOUND_ADD_TAG("8910.1", AY8910, KONAMI_SOUND_CLOCK/8)
 	MDRV_SOUND_CONFIG(konami_ay8910_interface_2)
 	MDRV_SOUND_ROUTE_EX(0, "konami", 1.0, 3)
 	MDRV_SOUND_ROUTE_EX(1, "konami", 1.0, 4)
 	MDRV_SOUND_ROUTE_EX(2, "konami", 1.0, 5)
 
-	MDRV_SOUND_ADD("konami", DISCRETE, 0)
+	MDRV_SOUND_ADD_TAG("konami", DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(konami_sound)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.5)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.2)
 MACHINE_DRIVER_END
 
 
@@ -1876,7 +1780,7 @@ MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( galaxian )
 	MDRV_IMPORT_FROM(galaxian_base)
-	MDRV_IMPORT_FROM(galaxian_audio)
+	MDRV_IMPORT_FROM(galaxian_sound)
 MACHINE_DRIVER_END
 
 
@@ -1887,20 +1791,6 @@ static MACHINE_DRIVER_START( pacmanbl )
 	MDRV_GFXDECODE(pacmanbl)
 MACHINE_DRIVER_END
 
-static MACHINE_DRIVER_START( tenspot )
-	MDRV_IMPORT_FROM(galaxian)
-
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_VBLANK_INT("screen", fakechange_interrupt_gen)
-
-	/* basic machine hardware */
-	MDRV_CPU_ADD("selectcpu", Z80, GALAXIAN_PIXEL_CLOCK/3/2) // ?? mhz
-	MDRV_CPU_PROGRAM_MAP(tenspot_select_map)
-	//MDRV_CPU_VBLANK_INT("screen", nmi_line_pulse)
-
-	/* separate tile/sprite ROMs */
-	MDRV_GFXDECODE(tenspot)
-MACHINE_DRIVER_END
 
 static MACHINE_DRIVER_START( zigzag )
 	MDRV_IMPORT_FROM(galaxian_base)
@@ -1908,13 +1798,8 @@ static MACHINE_DRIVER_START( zigzag )
 	/* separate tile/sprite ROMs */
 	MDRV_GFXDECODE(pacmanbl)
 
-	/* basic machine hardware */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(galaxian_map_base)  /* no discrete sound */
-
 	/* sound hardware */
-	MDRV_SOUND_ADD("ay", AY8910, 1789750)
-
+	MDRV_SOUND_ADD(AY8910, 1789750)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
@@ -1929,14 +1814,11 @@ MACHINE_DRIVER_END
 
 
 static MACHINE_DRIVER_START( mooncrst )
-
-	MDRV_IMPORT_FROM(galaxian_base)
+	MDRV_IMPORT_FROM(galaxian)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(mooncrst_map)
-
-	MDRV_IMPORT_FROM(mooncrst_audio)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(mooncrst_map,0)
 MACHINE_DRIVER_END
 
 
@@ -1946,11 +1828,11 @@ static MACHINE_DRIVER_START( jumpbug )
 	MDRV_WATCHDOG_VBLANK_INIT(0)
 
 	/* basic machine hardware */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(jumpbug_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(jumpbug_map,0)
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("ay", AY8910, 1789750)
+	MDRV_SOUND_ADD(AY8910, 1789750)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
@@ -1959,34 +1841,30 @@ static MACHINE_DRIVER_START( checkman )
 	MDRV_IMPORT_FROM(mooncrst)
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("audiocpu", Z80, 1620000)	/* 1.62 MHz */
-	MDRV_CPU_PROGRAM_MAP(checkman_sound_map)
-	MDRV_CPU_IO_MAP(checkman_sound_portmap)
-	MDRV_CPU_VBLANK_INT("screen", irq0_line_hold)	/* NMIs are triggered by the main CPU */
+	MDRV_CPU_ADD(Z80, 1620000)	/* 1.62 MHz */
+	MDRV_CPU_PROGRAM_MAP(checkman_sound_map,0)
+	MDRV_CPU_IO_MAP(checkman_sound_portmap,0)
+	MDRV_CPU_VBLANK_INT("main", irq0_line_hold)	/* NMIs are triggered by the main CPU */
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("ay", AY8910, 1789750)
+	MDRV_SOUND_ADD(AY8910, 1789750)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
 
 static MACHINE_DRIVER_START( checkmaj )
-	MDRV_IMPORT_FROM(galaxian_base)
+	MDRV_IMPORT_FROM(galaxian)
 
 	/* basic machine hardware */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(galaxian_map_base)  /* no discrete sound */
+	MDRV_CPU_ADD(Z80, 1620000)
+	MDRV_CPU_PROGRAM_MAP(checkmaj_sound_map,0)
 
-	/* basic machine hardware */
-	MDRV_CPU_ADD("audiocpu", Z80, 1620000)
-	MDRV_CPU_PROGRAM_MAP(checkmaj_sound_map)
-
-	MDRV_TIMER_ADD_SCANLINE("irq0", checkmaj_irq0_gen, "screen", 0, 8)
+	MDRV_TIMER_ADD_SCANLINE("irq0", checkmaj_irq0_gen, "main", 0, 8)
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("ay", AY8910, 1620000)
+	MDRV_SOUND_ADD(AY8910, 1620000)
 	MDRV_SOUND_CONFIG(checkmaj_ay8910_interface)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 2)
+	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 MACHINE_DRIVER_END
 
 
@@ -1994,16 +1872,16 @@ static MACHINE_DRIVER_START( mshuttle )
 	MDRV_IMPORT_FROM(galaxian_base)
 
 	/* basic machine hardware */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(mshuttle_map)
-	MDRV_CPU_IO_MAP(mshuttle_portmap)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(mshuttle_map,0)
+	MDRV_CPU_IO_MAP(mshuttle_portmap,0)
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("ay", AY8910, GALAXIAN_PIXEL_CLOCK/3/4)
+	MDRV_SOUND_ADD(AY8910, GALAXIAN_PIXEL_CLOCK/3/4)
 	MDRV_SOUND_CONFIG(cclimber_ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.50)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(cclimber_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.5)
 MACHINE_DRIVER_END
@@ -2013,12 +1891,12 @@ static MACHINE_DRIVER_START( kingball )
 	MDRV_IMPORT_FROM(mooncrst)
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("audiocpu", Z80,5000000/2)
-	MDRV_CPU_PROGRAM_MAP(kingball_sound_map)
-	MDRV_CPU_IO_MAP(kingball_sound_portmap)
+	MDRV_CPU_ADD(Z80,5000000/2)
+	MDRV_CPU_PROGRAM_MAP(kingball_sound_map,0)
+	MDRV_CPU_IO_MAP(kingball_sound_portmap,0)
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -2028,8 +1906,8 @@ static MACHINE_DRIVER_START( frogger )
 	MDRV_IMPORT_FROM(konami_sound_1x_ay8910)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(frogger_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(frogger_map,0)
 MACHINE_DRIVER_END
 
 
@@ -2038,8 +1916,8 @@ static MACHINE_DRIVER_START( froggrmc )
 	MDRV_IMPORT_FROM(konami_sound_1x_ay8910)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(mooncrst_map_base)		/* no discrete sound ! */
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(mooncrst_map,0)
 MACHINE_DRIVER_END
 
 
@@ -2048,8 +1926,8 @@ static MACHINE_DRIVER_START( froggers )
 	MDRV_IMPORT_FROM(konami_sound_1x_ay8910)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(theend_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(theend_map,0)
 MACHINE_DRIVER_END
 
 
@@ -2058,8 +1936,8 @@ static MACHINE_DRIVER_START( frogf )
 	MDRV_IMPORT_FROM(konami_sound_1x_ay8910)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(frogf_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(frogf_map,0)
 MACHINE_DRIVER_END
 
 
@@ -2068,8 +1946,8 @@ static MACHINE_DRIVER_START( turtles )
 	MDRV_IMPORT_FROM(konami_sound_2x_ay8910)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(turtles_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(turtles_map,0)
 MACHINE_DRIVER_END
 
 
@@ -2078,11 +1956,14 @@ static MACHINE_DRIVER_START( theend )
 	MDRV_IMPORT_FROM(konami_sound_2x_ay8910)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(theend_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(theend_map,0)
 
-	MDRV_PPI8255_ADD( "ppi8255_0", theend_ppi8255_0_intf )
-	MDRV_PPI8255_ADD( "ppi8255_1", konami_ppi8255_1_intf )
+	MDRV_DEVICE_ADD( "ppi8255_0", PPI8255 )
+	MDRV_DEVICE_CONFIG( theend_ppi8255_intf[0] )
+
+	MDRV_DEVICE_ADD( "ppi8255_1", PPI8255 )
+	MDRV_DEVICE_CONFIG( theend_ppi8255_intf[1] )
 MACHINE_DRIVER_END
 
 
@@ -2091,11 +1972,14 @@ static MACHINE_DRIVER_START( scramble )
 	MDRV_IMPORT_FROM(konami_sound_2x_ay8910)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(theend_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(theend_map,0)
 
-	MDRV_PPI8255_ADD( "ppi8255_0", konami_ppi8255_0_intf )
-	MDRV_PPI8255_ADD( "ppi8255_1", scramble_ppi8255_1_intf )
+	MDRV_DEVICE_ADD( "ppi8255_0", PPI8255 )
+	MDRV_DEVICE_CONFIG( scramble_ppi8255_intf[0] )
+
+	MDRV_DEVICE_ADD( "ppi8255_1", PPI8255 )
+	MDRV_DEVICE_CONFIG( scramble_ppi8255_intf[1] )
 MACHINE_DRIVER_END
 
 
@@ -2103,20 +1987,20 @@ static MACHINE_DRIVER_START( explorer )
 	MDRV_IMPORT_FROM(konami_base)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(theend_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(theend_map,0)
 
 	/* 2nd CPU to drive sound */
-	MDRV_CPU_ADD("audiocpu", Z80,KONAMI_SOUND_CLOCK/8)
-	MDRV_CPU_PROGRAM_MAP(konami_sound_map)
-	MDRV_CPU_IO_MAP(konami_sound_portmap)
+	MDRV_CPU_ADD(Z80,KONAMI_SOUND_CLOCK/8)
+	MDRV_CPU_PROGRAM_MAP(konami_sound_map,0)
+	MDRV_CPU_IO_MAP(konami_sound_portmap,0)
 
 	/* sound hardware */
-	MDRV_SOUND_ADD("8910.0", AY8910, KONAMI_SOUND_CLOCK/8)
+	MDRV_SOUND_ADD_TAG("8910.0", AY8910, KONAMI_SOUND_CLOCK/8)
 	MDRV_SOUND_CONFIG(explorer_ay8910_interface_1)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 
-	MDRV_SOUND_ADD("8910.1", AY8910, KONAMI_SOUND_CLOCK/8)
+	MDRV_SOUND_ADD_TAG("8910.1", AY8910, KONAMI_SOUND_CLOCK/8)
 	MDRV_SOUND_CONFIG(explorer_ay8910_interface_2)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
@@ -2125,16 +2009,16 @@ MACHINE_DRIVER_END
 static MACHINE_DRIVER_START( scorpion )
 	MDRV_IMPORT_FROM(theend)
 
-	MDRV_PPI8255_RECONFIG( "ppi8255_0", konami_ppi8255_0_intf )
-	MDRV_PPI8255_RECONFIG( "ppi8255_1", scorpion_ppi8255_1_intf )
+	MDRV_DEVICE_MODIFY( "ppi8255_0", PPI8255 )
+	MDRV_DEVICE_CONFIG( scorpion_ppi8255_intf[0] )
+
+	MDRV_DEVICE_MODIFY( "ppi8255_1", PPI8255 )
+	MDRV_DEVICE_CONFIG( scorpion_ppi8255_intf[1] )
 
 	/* extra AY8910 with I/O ports */
-	MDRV_SOUND_ADD("8910.2", AY8910, KONAMI_SOUND_CLOCK/8)
+	MDRV_SOUND_ADD_TAG("8910.2", AY8910, KONAMI_SOUND_CLOCK/8)
 	MDRV_SOUND_CONFIG(scorpion_ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
-
-	MDRV_SOUND_ADD("digitalker", DIGITALKER, 4000000)
-	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.16)
 MACHINE_DRIVER_END
 
 
@@ -2145,24 +2029,29 @@ static MACHINE_DRIVER_START( sfx )
 	MDRV_WATCHDOG_VBLANK_INIT(0)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(sfx_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(sfx_map,0)
 
 	/* 3rd CPU for the sample player */
-	MDRV_CPU_ADD("audio2", Z80, KONAMI_SOUND_CLOCK/8)
-	MDRV_CPU_PROGRAM_MAP(sfx_sample_map)
-	MDRV_CPU_IO_MAP(sfx_sample_portmap)
+	MDRV_CPU_ADD(Z80, KONAMI_SOUND_CLOCK/8)
+	MDRV_CPU_PROGRAM_MAP(sfx_sample_map,0)
+	MDRV_CPU_IO_MAP(sfx_sample_portmap,0)
 
-	MDRV_PPI8255_ADD( "ppi8255_0", konami_ppi8255_0_intf )
-	MDRV_PPI8255_ADD( "ppi8255_1", konami_ppi8255_1_intf )
-	MDRV_PPI8255_ADD( "ppi8255_2", sfx_ppi8255_2_intf )
+	MDRV_DEVICE_ADD( "ppi8255_0", PPI8255 )
+	MDRV_DEVICE_CONFIG( sfx_ppi8255_intf[0] )
+
+	MDRV_DEVICE_ADD( "ppi8255_1", PPI8255 )
+	MDRV_DEVICE_CONFIG( sfx_ppi8255_intf[1] )
+
+	MDRV_DEVICE_ADD( "ppi8255_2", PPI8255 )
+	MDRV_DEVICE_CONFIG( sfx_ppi8255_intf[2] )
 
 	/* port on 1st 8910 is used for communication */
 	MDRV_SOUND_MODIFY("8910.0")
 	MDRV_SOUND_CONFIG(sfx_ay8910_interface)
 
 	/* DAC for the sample player */
-	MDRV_SOUND_ADD("dac", DAC, 0)
+	MDRV_SOUND_ADD(DAC, 0)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END
 
@@ -2172,8 +2061,8 @@ static MACHINE_DRIVER_START( scobra )
 	MDRV_IMPORT_FROM(konami_sound_2x_ay8910)
 
 	/* alternate memory map */
-	MDRV_CPU_MODIFY("maincpu")
-	MDRV_CPU_PROGRAM_MAP(scobra_map)
+	MDRV_CPU_MODIFY("main")
+	MDRV_CPU_PROGRAM_MAP(scobra_map,0)
 MACHINE_DRIVER_END
 
 
@@ -2185,18 +2074,6 @@ static MACHINE_DRIVER_START( anteater )
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.1)
 MACHINE_DRIVER_END
 
-static MACHINE_DRIVER_START( moonwar )
-
-	/* basic machine hardware */
-	/* same as regular type 1, the only difference is that the bullets are less yellow */
-	MDRV_IMPORT_FROM(scobra)
-
-	/* device config overrides */
-	MDRV_PPI8255_RECONFIG( "ppi8255_0", moonwar_ppi8255_0_intf )
-	MDRV_PPI8255_RECONFIG( "ppi8255_1", konami_ppi8255_1_intf )
-
-	MDRV_PALETTE_INIT(moonwar)
-MACHINE_DRIVER_END
 
 
 /*************************************
@@ -2205,9 +2082,9 @@ MACHINE_DRIVER_END
  *
  *************************************/
 
-static void decode_mooncrst(running_machine *machine, int length, UINT8 *dest)
+static void decode_mooncrst(int length, UINT8 *dest)
 {
-	UINT8 *rom = memory_region(machine, "maincpu");
+	UINT8 *rom = memory_region(REGION_CPU1);
 	int offs;
 
 	for (offs = 0; offs < length; offs++)
@@ -2222,7 +2099,7 @@ static void decode_mooncrst(running_machine *machine, int length, UINT8 *dest)
 }
 
 
-static void decode_checkman(running_machine *machine)
+static void decode_checkman(void)
 {
 	/*
                              Encryption Table
@@ -2269,8 +2146,8 @@ static void decode_checkman(running_machine *machine)
 		{ 0,2,0,2 },
 		{ 1,4,1,4 }
 	};
-	UINT8 *rombase = memory_region(machine, "maincpu");
-	UINT32 romlength = memory_region_length(machine, "maincpu");
+	UINT8 *rombase = memory_region(REGION_CPU1);
+	UINT32 romlength = memory_region_length(REGION_CPU1);
 	UINT32 offs;
 
 	for (offs = 0; offs < romlength; offs++)
@@ -2284,10 +2161,10 @@ static void decode_checkman(running_machine *machine)
 }
 
 
-static void decode_dingoe(running_machine *machine)
+static void decode_dingoe(void)
 {
-	UINT8 *rombase = memory_region(machine, "maincpu");
-	UINT32 romlength = memory_region_length(machine, "maincpu");
+	UINT8 *rombase = memory_region(REGION_CPU1);
+	UINT32 romlength = memory_region_length(REGION_CPU1);
 	UINT32 offs;
 
 	for (offs = 0; offs < romlength; offs++)
@@ -2307,9 +2184,9 @@ static void decode_dingoe(running_machine *machine)
 }
 
 
-static void decode_frogger_sound(running_machine *machine)
+static void decode_frogger_sound(void)
 {
-	UINT8 *rombase = memory_region(machine, "audiocpu");
+	UINT8 *rombase = memory_region(REGION_CPU2);
 	UINT32 offs;
 
 	/* the first ROM of the sound CPU has data lines D0 and D1 swapped */
@@ -2318,9 +2195,9 @@ static void decode_frogger_sound(running_machine *machine)
 }
 
 
-static void decode_frogger_gfx(running_machine *machine)
+static void decode_frogger_gfx(void)
 {
-	UINT8 *rombase = memory_region(machine, "gfx1");
+	UINT8 *rombase = memory_region(REGION_GFX1);
 	UINT32 offs;
 
 	/* the 2nd gfx ROM has data lines D0 and D1 swapped */
@@ -2329,11 +2206,11 @@ static void decode_frogger_gfx(running_machine *machine)
 }
 
 
-static void decode_anteater_gfx(running_machine *machine)
+static void decode_anteater_gfx(void)
 {
-	UINT32 romlength = memory_region_length(machine, "gfx1");
-	UINT8 *rombase = memory_region(machine, "gfx1");
-	UINT8 *scratch = alloc_array_or_die(UINT8, romlength);
+	UINT32 romlength = memory_region_length(REGION_GFX1);
+	UINT8 *rombase = memory_region(REGION_GFX1);
+	UINT8 *scratch = malloc_or_die(romlength);
 	UINT32 offs;
 
 	memcpy(scratch, rombase, romlength);
@@ -2349,11 +2226,11 @@ static void decode_anteater_gfx(running_machine *machine)
 }
 
 
-static void decode_losttomb_gfx(running_machine *machine)
+static void decode_losttomb_gfx(void)
 {
-	UINT32 romlength = memory_region_length(machine, "gfx1");
-	UINT8 *rombase = memory_region(machine, "gfx1");
-	UINT8 *scratch = alloc_array_or_die(UINT8, romlength);
+	UINT32 romlength = memory_region_length(REGION_GFX1);
+	UINT8 *rombase = memory_region(REGION_GFX1);
+	UINT8 *scratch = malloc_or_die(romlength);
 	UINT32 offs;
 
 	memcpy(scratch, rombase, romlength);
@@ -2369,36 +2246,6 @@ static void decode_losttomb_gfx(running_machine *machine)
 }
 
 
-static void decode_superbon(running_machine *machine)
-{
-	offs_t i;
-	UINT8 *RAM;
-
-	/* Deryption worked out by hand by Chris Hardy. */
-
-	RAM = memory_region(machine, "maincpu");
-
-	for (i = 0;i < 0x1000;i++)
-	{
-		/* Code is encrypted depending on bit 7 and 9 of the address */
-		switch (i & 0x0280)
-		{
-		case 0x0000:
-			RAM[i] ^= 0x92;
-			break;
-		case 0x0080:
-			RAM[i] ^= 0x82;
-			break;
-		case 0x0200:
-			RAM[i] ^= 0x12;
-			break;
-		case 0x0280:
-			RAM[i] ^= 0x10;
-			break;
-		}
-	}
-}
-
 
 /*************************************
  *
@@ -2413,7 +2260,6 @@ static void common_init(
 	galaxian_extend_tile_info_func extend_tile_info,
 	galaxian_extend_sprite_info_func extend_sprite_info)
 {
-	irq_enabled = 0;
 	irq_line = INPUT_LINE_NMI;
 	galaxian_frogger_adjust = FALSE;
 	galaxian_sfx_tilemap = FALSE;
@@ -2428,11 +2274,9 @@ static void common_init(
 
 static void unmap_galaxian_sound(running_machine *machine, offs_t base)
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
-	memory_install_write8_handler(space, base + 0x0004, base + 0x0007, 0, 0x07f8, (write8_space_func)SMH_UNMAP);
-	memory_install_write8_handler(space, base + 0x0800, base + 0x0807, 0, 0x07f8, (write8_space_func)SMH_UNMAP);
-	memory_install_write8_handler(space, base + 0x1800, base + 0x1800, 0, 0x07ff, (write8_space_func)SMH_UNMAP);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, base + 0x0004, base + 0x0007, 0, 0x07f8, SMH_UNMAP);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, base + 0x0800, base + 0x0807, 0, 0x07f8, SMH_UNMAP);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, base + 0x1800, base + 0x1800, 0, 0x07ff, SMH_UNMAP);
 }
 
 
@@ -2451,82 +2295,67 @@ static DRIVER_INIT( galaxian )
 
 static DRIVER_INIT( nolock )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* same as galaxian... */
 	DRIVER_INIT_CALL(galaxian);
 
 	/* ...but coin lockout disabled/disconnected */
-	memory_install_write8_handler(space, 0x6002, 0x6002, 0, 0x7f8, (write8_space_func)SMH_UNMAP);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6002, 0x6002, 0, 0x7f8, SMH_UNMAP);
 }
 
 
 static DRIVER_INIT( azurian )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* yellow bullets instead of white ones */
 	common_init(machine, scramble_draw_bullet, galaxian_draw_background, NULL, NULL);
 
 	/* coin lockout disabled */
-	memory_install_write8_handler(space, 0x6002, 0x6002, 0, 0x7f8, (write8_space_func)SMH_UNMAP);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6002, 0x6002, 0, 0x7f8, SMH_UNMAP);
 }
 
 
 static DRIVER_INIT( gmgalax )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, gmgalax_extend_tile_info, gmgalax_extend_sprite_info);
 
 	/* ROM is banked */
-	memory_install_read8_handler(space, 0x0000, 0x3fff, 0, 0, (read8_space_func)SMH_BANK(1));
-	memory_configure_bank(machine, 1, 0, 2, memory_region(machine, "maincpu") + 0x10000, 0x4000);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x0000, 0x3fff, 0, 0, SMH_BANK1);
+	memory_configure_bank(1, 0, 2, memory_region(REGION_CPU1) + 0x10000, 0x4000);
 
 	/* callback when the game select is toggled */
-	gmgalax_game_changed(machine->portconfig->fieldlist, NULL, 0, 0);
-	state_save_register_global(machine, gmgalax_selected_game);
+	gmgalax_game_changed(machine, NULL, 0, 0);
+	state_save_register_global(gmgalax_selected_game);
 }
 
 
 static DRIVER_INIT( pisces )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, pisces_extend_tile_info, pisces_extend_sprite_info);
 
 	/* coin lockout replaced by graphics bank */
-	memory_install_write8_handler(space, 0x6002, 0x6002, 0, 0x7f8, galaxian_gfxbank_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6002, 0x6002, 0, 0x7f8, galaxian_gfxbank_w);
 }
 
 
 static DRIVER_INIT( batman2 )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, batman2_extend_tile_info, upper_extend_sprite_info);
 
 	/* coin lockout replaced by graphics bank */
-	memory_install_write8_handler(space, 0x6002, 0x6002, 0, 0x7f8, galaxian_gfxbank_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6002, 0x6002, 0, 0x7f8, galaxian_gfxbank_w);
 }
 
 
 static DRIVER_INIT( frogg )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* same as galaxian... */
 	common_init(machine, galaxian_draw_bullet, frogger_draw_background, frogger_extend_tile_info, frogger_extend_sprite_info);
 
 	/* ...but needs a full 2k of RAM */
-	memory_install_readwrite8_handler(space, 0x4000, 0x47ff, 0, 0, (read8_space_func)SMH_BANK(1), (write8_space_func)SMH_BANK(1));
-	frogg_ram = auto_alloc_array(machine, UINT8, 0x800);
-	memory_set_bankptr(machine, 1, frogg_ram);
-
-	state_save_register_global_pointer(machine, frogg_ram, 0x800);
+	memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x4000, 0x47ff, 0, 0, SMH_BANK1, SMH_BANK1);
+	memory_set_bankptr(1, auto_malloc(0x800));
 }
 
 
@@ -2543,7 +2372,7 @@ static DRIVER_INIT( mooncrst )
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, mooncrst_extend_tile_info, mooncrst_extend_sprite_info);
 
 	/* decrypt program code */
-	decode_mooncrst(machine, 0x8000, memory_region(machine, "maincpu"));
+	decode_mooncrst(0x8000, memory_region(REGION_CPU1));
 }
 
 
@@ -2556,125 +2385,39 @@ static DRIVER_INIT( mooncrsu )
 
 static DRIVER_INIT( mooncrgx )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, mooncrst_extend_tile_info, mooncrst_extend_sprite_info);
 
 	/* LEDs and coin lockout replaced by graphics banking */
-	memory_install_write8_handler(space, 0x6000, 0x6002, 0, 0x7f8, galaxian_gfxbank_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6000, 0x6002, 0, 0x7f8, galaxian_gfxbank_w);
 }
 
 
 static DRIVER_INIT( moonqsr )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	UINT8 *decrypt = auto_alloc_array(machine, UINT8, 0x8000);
+	UINT8 *decrypt = auto_malloc(0x8000);
 
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, moonqsr_extend_tile_info, moonqsr_extend_sprite_info);
 
 	/* decrypt program code */
-	decode_mooncrst(machine, 0x8000, decrypt);
-	memory_set_decrypted_region(space, 0x0000, 0x7fff, decrypt);
+	decode_mooncrst(0x8000, decrypt);
+	memory_set_decrypted_region(0, 0x0000, 0x7fff, decrypt);
 }
 
-static WRITE8_HANDLER( artic_gfxbank_w )
-{
-//  printf("artic_gfxbank_w %02x\n",data);
-}
 
 static DRIVER_INIT( pacmanbl )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* same as galaxian... */
 	DRIVER_INIT_CALL(galaxian);
 
 	/* ...but coin lockout disabled/disconnected */
-	memory_install_write8_handler(space, 0x6002, 0x6002, 0, 0x7f8, (write8_space_func)artic_gfxbank_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6002, 0x6002, 0, 0x7f8, SMH_UNMAP);
 
 	/* also shift the sprite clip offset */
 	galaxian_sprite_clip_start = 7;
 	galaxian_sprite_clip_end = 246;
 }
-
-static READ8_HANDLER( tenspot_dsw_read )
-{
-	char tmp[64];
-	sprintf(tmp,"IN2_GAME%d", tenspot_current_game);
-	return input_port_read_safe(space->machine, tmp, 0x00);
-}
-
-
-void tenspot_set_game_bank(running_machine* machine, int bank, int from_game)
-{
-	char tmp[64];
-	UINT8* srcregion;
-	UINT8* dstregion;
-	UINT8* color_prom;
-	int x;
-
-	sprintf(tmp,"game_%d_cpu", bank);
-	srcregion = memory_region(machine,tmp);
-	dstregion = memory_region(machine,"maincpu");
-	memcpy(dstregion, srcregion, 0x4000);
-
-	sprintf(tmp,"game_%d_temp", bank);
-	srcregion = memory_region(machine,tmp);
-	dstregion = memory_region(machine,"gfx1");
-	memcpy(dstregion, srcregion, 0x2000);
-	dstregion = memory_region(machine,"gfx2");
-	memcpy(dstregion, srcregion, 0x2000);
-
-	if (from_game)
-	{
-
-		for (x=0;x<0x200;x++)
-		{
-			gfx_element_mark_dirty(machine->gfx[0], x);
-		}
-
-		for (x=0;x<0x80;x++)
-		{
-			gfx_element_mark_dirty(machine->gfx[1], x);
-		}
-	}
-
-	sprintf(tmp,"game_%d_prom", bank);
-	srcregion = memory_region(machine,tmp);
-	dstregion = memory_region(machine,"proms");
-	memcpy(dstregion, srcregion, 0x20);
-
-	color_prom = dstregion;
-	PALETTE_INIT_CALL(galaxian);
-}
-
-static DRIVER_INIT( tenspot )
-{
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
-	/* these are needed for batman part 2 to work properly, this banking is probably a property of the artic board,
-       which tenspot appears to have copied */
-
-	/* video extensions */
-	//common_init(machine, galaxian_draw_bullet, galaxian_draw_background, batman2_extend_tile_info, upper_extend_sprite_info);
-
-	/* coin lockout replaced by graphics bank */
-	//memory_install_write8_handler(space, 0x6002, 0x6002, 0, 0x7f8, galaxian_gfxbank_w);
-
-
-	DRIVER_INIT_CALL(galaxian);
-
-	memory_install_write8_handler(space, 0x6002, 0x6002, 0, 0x7f8, (write8_space_func)artic_gfxbank_w);
-
-	tenspot_current_game = 0;
-
-	tenspot_set_game_bank(machine, tenspot_current_game, 0);
-
-	memory_install_read8_handler(space, 0x7000, 0x7000, 0, 0, tenspot_dsw_read);
-}
-
 
 
 static DRIVER_INIT( devilfsg )
@@ -2689,34 +2432,27 @@ static DRIVER_INIT( devilfsg )
 
 static DRIVER_INIT( zigzag )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, NULL, galaxian_draw_background, NULL, NULL);
 
 	/* make ROMs 2 & 3 swappable */
-	memory_install_read8_handler(space, 0x2000, 0x2fff, 0, 0, (read8_space_func)SMH_BANK(1));
-	memory_install_read8_handler(space, 0x3000, 0x3fff, 0, 0, (read8_space_func)SMH_BANK(2));
-	memory_configure_bank(machine, 1, 0, 2, memory_region(machine, "maincpu") + 0x2000, 0x1000);
-	memory_configure_bank(machine, 2, 0, 2, memory_region(machine, "maincpu") + 0x2000, 0x1000);
-
-	/* also re-install the fixed ROM area as a bank in order to inform the memory system that
-       the fixed area only extends to 0x1fff */
-	memory_install_read8_handler(space, 0x0000, 0x1fff, 0, 0, (read8_space_func)SMH_BANK(3));
-	memory_set_bankptr(machine, 3, memory_region(machine, "maincpu") + 0x0000);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x2000, 0x2fff, 0, 0, SMH_BANK1);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x3000, 0x3fff, 0, 0, SMH_BANK2);
+	memory_configure_bank(1, 0, 2, memory_region(REGION_CPU1) + 0x2000, 0x1000);
+	memory_configure_bank(2, 0, 2, memory_region(REGION_CPU1) + 0x2000, 0x1000);
 
 	/* handler for doing the swaps */
-	memory_install_write8_handler(space, 0x7002, 0x7002, 0, 0x07f8, zigzag_bankswap_w);
-	zigzag_bankswap_w(space, 0, 0);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x7002, 0x7002, 0, 0x07f8, zigzag_bankswap_w);
+	zigzag_bankswap_w(machine, 0, 0);
 
 	/* coin lockout disabled */
-	memory_install_write8_handler(space, 0x6002, 0x6002, 0, 0x7f8, (write8_space_func)SMH_UNMAP);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6002, 0x6002, 0, 0x7f8, SMH_UNMAP);
 
 	/* remove the galaxian sound hardware */
 	unmap_galaxian_sound(machine, 0x6000);
 
 	/* install our AY-8910 handler */
-	memory_install_write8_handler(space, 0x4800, 0x4fff, 0, 0, zigzag_ay8910_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x4800, 0x4fff, 0, 0, zigzag_ay8910_w);
 }
 
 
@@ -2729,93 +2465,81 @@ static DRIVER_INIT( jumpbug )
 
 static DRIVER_INIT( checkman )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	const address_space *iospace = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_IO);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, mooncrst_extend_tile_info, mooncrst_extend_sprite_info);
 
 	/* move the interrupt enable from $b000 to $b001 */
-	memory_install_write8_handler(space, 0xb000, 0xb000, 0, 0x7f8, (write8_space_func)SMH_UNMAP);
-	memory_install_write8_handler(space, 0xb001, 0xb001, 0, 0x7f8, irq_enable_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb000, 0xb000, 0, 0x7f8, SMH_UNMAP);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb001, 0xb001, 0, 0x7f8, irq_enable_w);
 
 	/* attach the sound command handler */
-	memory_install_write8_handler(iospace, 0x00, 0x00, 0, 0xffff, checkman_sound_command_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_IO, 0x00, 0x00, 0, 0xffff, checkman_sound_command_w);
 
 	/* decrypt program code */
-	decode_checkman(machine);
+	decode_checkman();
 }
 
 
 static DRIVER_INIT( checkmaj )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, NULL, NULL);
 
 	/* attach the sound command handler */
-	memory_install_write8_handler(space, 0x7800, 0x7800, 0, 0x7ff, checkman_sound_command_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x7800, 0x7800, 0, 0x7ff, checkman_sound_command_w);
 
 	/* for the title screen */
-	memory_install_read8_handler(space, 0x3800, 0x3800, 0, 0, checkmaj_protection_r);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x3800, 0x3800, 0, 0, checkmaj_protection_r);
 }
 
 
 static DRIVER_INIT( dingo )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, NULL, NULL);
 
 	/* attach the sound command handler */
-	memory_install_write8_handler(space, 0x7800, 0x7800, 0, 0x7ff, checkman_sound_command_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x7800, 0x7800, 0, 0x7ff, checkman_sound_command_w);
 
-	memory_install_read8_handler(space, 0x3000, 0x3000, 0, 0, dingo_3000_r);
-	memory_install_read8_handler(space, 0x3035, 0x3035, 0, 0, dingo_3035_r);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x3000, 0x3000, 0, 0, dingo_3000_r);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x3035, 0x3035, 0, 0, dingo_3035_r);
 }
 
 
 static DRIVER_INIT( dingoe )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-	const address_space *iospace = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_IO);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, mooncrst_extend_tile_info, mooncrst_extend_sprite_info);
 
 	/* move the interrupt enable from $b000 to $b001 */
-	memory_install_write8_handler(space, 0xb000, 0xb000, 0, 0x7f8, (write8_space_func)SMH_UNMAP);
-	memory_install_write8_handler(space, 0xb001, 0xb001, 0, 0x7f8, irq_enable_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb000, 0xb000, 0, 0x7f8, SMH_UNMAP);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb001, 0xb001, 0, 0x7f8, irq_enable_w);
 
 	/* attach the sound command handler */
-	memory_install_write8_handler(iospace, 0x00, 0x00, 0, 0xffff, checkman_sound_command_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_IO, 0x00, 0x00, 0, 0xffff, checkman_sound_command_w);
 
-	memory_install_read8_handler(space, 0x3001, 0x3001, 0, 0, dingoe_3001_r);	/* Protection check */
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x3001, 0x3001, 0, 0, dingoe_3001_r);	/* Protection check */
 
 	/* decrypt program code */
-	decode_dingoe(machine);
+	decode_dingoe();
 }
 
 
 static DRIVER_INIT( skybase )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, pisces_extend_tile_info, pisces_extend_sprite_info);
 
 	/* coin lockout replaced by graphics bank */
-	memory_install_write8_handler(space, 0xa002, 0xa002, 0, 0x7f8, galaxian_gfxbank_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xa002, 0xa002, 0, 0x7f8, galaxian_gfxbank_w);
 
 	/* needs a full 2k of RAM */
-	memory_install_readwrite8_handler(space, 0x8000, 0x87ff, 0, 0, (read8_space_func)SMH_BANK(1), (write8_space_func)SMH_BANK(1));
-	memory_set_bankptr(machine, 1, auto_alloc_array(machine, UINT8, 0x800));
+	memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8000, 0x87ff, 0, 0, SMH_BANK1, SMH_BANK1);
+	memory_set_bankptr(1, auto_malloc(0x800));
 
 	/* extend ROM */
-	memory_install_read8_handler(space, 0x0000, 0x5fff, 0, 0, (read8_space_func)SMH_BANK(2));
-	memory_set_bankptr(machine, 2, memory_region(machine, "maincpu"));
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x0000, 0x5fff, 0, 0, SMH_BANK2);
+	memory_set_bankptr(2, memory_region(REGION_CPU1));
 }
 
 
@@ -2828,7 +2552,7 @@ static DRIVER_INIT( mshuttle )
 	irq_line = 0;
 
 	/* decrypt the code */
-	mshuttle_decode(machine);
+	mshuttle_decode();
 }
 
 
@@ -2841,48 +2565,44 @@ static DRIVER_INIT( mshuttlj )
 	irq_line = 0;
 
 	/* decrypt the code */
-	cclimbrj_decode(machine);
+	cclimbrj_decode();
 }
 
 
 static DRIVER_INIT( kingball )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, NULL, NULL);
 
-	memory_install_write8_handler(space, 0xb000, 0xb000, 0, 0x7f8, kingball_sound1_w);
-	memory_install_write8_handler(space, 0xb001, 0xb001, 0, 0x7f8, irq_enable_w);
-	memory_install_write8_handler(space, 0xb002, 0xb002, 0, 0x7f8, kingball_sound2_w);
-	memory_install_write8_handler(space, 0xb003, 0xb003, 0, 0x7f8, kingball_speech_dip_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb000, 0xb000, 0, 0x7f8, kingball_sound1_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb001, 0xb001, 0, 0x7f8, irq_enable_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb002, 0xb002, 0, 0x7f8, kingball_sound2_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb003, 0xb003, 0, 0x7f8, kingball_speech_dip_w);
 
-	state_save_register_global(machine, kingball_speech_dip);
-	state_save_register_global(machine, kingball_sound);
+	state_save_register_global(kingball_speech_dip);
+	state_save_register_global(kingball_sound);
 }
 
 
 static DRIVER_INIT( scorpnmc )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, galaxian_draw_bullet, galaxian_draw_background, batman2_extend_tile_info, upper_extend_sprite_info);
 
 	/* move the interrupt enable from $b000 to $b001 */
-	memory_install_write8_handler(space, 0xb000, 0xb000, 0, 0x7f8, (write8_space_func)SMH_UNMAP);
-	memory_install_write8_handler(space, 0xb001, 0xb001, 0, 0x7f8, irq_enable_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb000, 0xb000, 0, 0x7f8, SMH_UNMAP);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb001, 0xb001, 0, 0x7f8, irq_enable_w);
 
 	/* extra ROM */
-	memory_install_read8_handler(space, 0x5000, 0x67ff, 0, 0, (read8_space_func)SMH_BANK(1));
-	memory_set_bankptr(machine, 1, memory_region(machine, "maincpu") + 0x5000);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x5000, 0x67ff, 0, 0, SMH_BANK1);
+	memory_set_bankptr(1, memory_region(REGION_CPU1) + 0x5000);
 
 	/* install RAM at $4000-$4800 */
-	memory_install_readwrite8_handler(space, 0x4000, 0x47ff, 0, 0, (read8_space_func)SMH_BANK(2), (write8_space_func)SMH_BANK(2));
-	memory_set_bankptr(machine, 2, auto_alloc_array(machine, UINT8, 0x800));
+	memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x4000, 0x47ff, 0, 0, SMH_BANK2, SMH_BANK2);
+	memory_set_bankptr(2, auto_malloc(0x800));
 
 	/* doesn't appear to use original RAM */
-	memory_install_readwrite8_handler(space, 0x8000, 0x87ff, 0, 0, (read8_space_func)SMH_UNMAP, (write8_space_func)SMH_UNMAP);
+	memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8000, 0x87ff, 0, 0, SMH_UNMAP, SMH_UNMAP);
 }
 
 
@@ -2895,13 +2615,11 @@ static DRIVER_INIT( scorpnmc )
 
 static DRIVER_INIT( theend )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, theend_draw_bullet, galaxian_draw_background, NULL, NULL);
 
 	/* coin counter on the upper bit of port C */
-	memory_install_write8_handler(space, 0x6802, 0x6802, 0, 0x7f8, (write8_space_func)SMH_UNMAP);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6802, 0x6802, 0, 0x7f8, SMH_UNMAP);
 }
 
 
@@ -2914,22 +2632,20 @@ static DRIVER_INIT( scramble )
 
 static DRIVER_INIT( explorer )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, scramble_draw_bullet, scramble_draw_background, NULL, NULL);
 
 	/* watchdog works for writes as well? (or is it just disabled?) */
-	memory_install_write8_handler(space, 0x7000, 0x7000, 0, 0x7ff, watchdog_reset_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x7000, 0x7000, 0, 0x7ff, watchdog_reset_w);
 
 	/* I/O appears to be direct, not via PPIs */
-	memory_install_readwrite8_handler(space, 0x8000, 0xffff, 0, 0, (read8_space_func)SMH_UNMAP, (write8_space_func)SMH_UNMAP);
-	memory_install_read_port_handler(space, 0x8000, 0x8000, 0, 0xffc, "IN0");
-	memory_install_read_port_handler(space, 0x8001, 0x8001, 0, 0xffc, "IN1");
-	memory_install_read_port_handler(space, 0x8002, 0x8002, 0, 0xffc, "IN2");
-	memory_install_read_port_handler(space, 0x8003, 0x8003, 0, 0xffc, "IN3");
-	memory_install_write8_handler(space, 0x8000, 0x8000, 0, 0xfff, soundlatch_w);
-	memory_install_write8_handler(space, 0x9000, 0x9000, 0, 0xfff, explorer_sound_control_w);
+	memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8000, 0xffff, 0, 0, SMH_UNMAP, SMH_UNMAP);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8000, 0x8000, 0, 0xffc, input_port_0_r);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8001, 0x8001, 0, 0xffc, input_port_1_r);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8002, 0x8002, 0, 0xffc, input_port_2_r);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8003, 0x8003, 0, 0xffc, input_port_3_r);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8000, 0x8000, 0, 0xfff, soundlatch_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x9000, 0x9000, 0, 0xfff, explorer_sound_control_w);
 }
 
 
@@ -2940,21 +2656,19 @@ static DRIVER_INIT( sfx )
 	galaxian_sfx_tilemap = TRUE;
 
 	/* sound board has space for extra ROM */
-	memory_install_read8_handler(cputag_get_address_space(machine, "audiocpu", ADDRESS_SPACE_PROGRAM), 0x0000, 0x3fff, 0, 0, (read8_space_func)SMH_BANK(1));
-	memory_set_bankptr(machine, 1, memory_region(machine, "audiocpu"));
+	memory_install_read8_handler(machine, 1, ADDRESS_SPACE_PROGRAM, 0x0000, 0x3fff, 0, 0, SMH_BANK1);
+	memory_set_bankptr(1, memory_region(REGION_CPU2));
 }
 
 
 static DRIVER_INIT( atlantis )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, scramble_draw_bullet, scramble_draw_background, NULL, NULL);
 
 	/* watchdog is at $7800? (or is it just disabled?) */
-	memory_install_read8_handler(space, 0x7000, 0x7000, 0, 0x7ff, (read8_space_func)SMH_UNMAP);
-	memory_install_read8_handler(space, 0x7800, 0x7800, 0, 0x7ff, watchdog_reset_r);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x7000, 0x7000, 0, 0x7ff, SMH_UNMAP);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x7800, 0x7800, 0, 0x7ff, watchdog_reset_r);
 }
 
 
@@ -2971,7 +2685,7 @@ static DRIVER_INIT( losttomb )
 	common_init(machine, scramble_draw_bullet, scramble_draw_background, NULL, NULL);
 
 	/* decrypt */
-	decode_losttomb_gfx(machine);
+	decode_losttomb_gfx();
 }
 
 
@@ -2982,30 +2696,25 @@ static DRIVER_INIT( frogger )
 	galaxian_frogger_adjust = TRUE;
 
 	/* decrypt */
-	decode_frogger_sound(machine);
-	decode_frogger_gfx(machine);
+	decode_frogger_sound();
+	decode_frogger_gfx();
 }
 
 
 static DRIVER_INIT( froggrmc )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	/* video extensions */
 	common_init(machine, NULL, frogger_draw_background, frogger_extend_tile_info, frogger_extend_sprite_info);
 
-	memory_install_write8_handler(space, 0xa800, 0xa800, 0, 0x7ff, soundlatch_w);
-	memory_install_write8_handler(space, 0xb001, 0xb001, 0, 0x7f8, froggrmc_sound_control_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xa800, 0xa800, 0, 0x7ff, soundlatch_w);
+	memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0xb001, 0xb001, 0, 0x7f8, froggrmc_sound_control_w);
 
 	/* actually needs 2k of RAM */
-	memory_install_readwrite8_handler(space, 0x8000, 0x87ff, 0, 0, (read8_space_func)SMH_BANK(1), (write8_space_func)SMH_BANK(1));
-	frogg_ram = auto_alloc_array(machine, UINT8, 0x800);
-	memory_set_bankptr(machine, 1, frogg_ram);
-
-	state_save_register_global_pointer(machine, frogg_ram, 0x800);
+	memory_install_readwrite8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x8000, 0x87ff, 0, 0, SMH_BANK1, SMH_BANK1);
+	memory_set_bankptr(1, auto_malloc(0x800));
 
 	/* decrypt */
-	decode_frogger_sound(machine);
+	decode_frogger_sound();
 }
 
 
@@ -3015,7 +2724,7 @@ static DRIVER_INIT( froggers )
 	common_init(machine, NULL, frogger_draw_background, frogger_extend_tile_info, frogger_extend_sprite_info);
 
 	/* decrypt */
-	decode_frogger_sound(machine);
+	decode_frogger_sound();
 }
 
 
@@ -3026,7 +2735,7 @@ static DRIVER_INIT( turtles )
 }
 
 
-#ifdef UNUSED_FUNCTION
+#ifdef UNUSED_CODE
 static DRIVER_INIT( amidar )
 {
 	/* no existing amidar sets run on Amidar hardware as described by Amidar schematics! */
@@ -3038,24 +2747,22 @@ static DRIVER_INIT( amidar )
 
 static DRIVER_INIT( scorpion )
 {
-	const address_space *space = cputag_get_address_space(machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
 	common_init(machine, scramble_draw_bullet, scramble_draw_background, batman2_extend_tile_info, upper_extend_sprite_info);
 
 	/* hook up AY8910 */
-	memory_install_readwrite8_handler(cputag_get_address_space(machine, "audiocpu", ADDRESS_SPACE_IO), 0x00, 0xff, 0, 0, scorpion_ay8910_r, scorpion_ay8910_w);
+	memory_install_readwrite8_handler(machine, 1, ADDRESS_SPACE_IO, 0x00, 0xff, 0, 0, scorpion_ay8910_r, scorpion_ay8910_w);
 
 	/* extra ROM */
-	memory_install_read8_handler(space, 0x5800, 0x67ff, 0, 0, (read8_space_func)SMH_BANK(1));
-	memory_set_bankptr(machine, 1, memory_region(machine, "maincpu") + 0x5800);
+	memory_install_read8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x5800, 0x67ff, 0, 0, SMH_BANK1);
+	memory_set_bankptr(1, memory_region(REGION_CPU1) + 0x5800);
 
 	/* no background related */
-//  memory_install_write8_handler(space, 0x6803, 0x6803, 0, 0, (write8_space_func)SMH_NOP);
+//  memory_install_write8_handler(machine, 0, ADDRESS_SPACE_PROGRAM, 0x6803, 0x6803, 0, 0, SMH_NOP);
 
-	memory_install_read8_handler(cputag_get_address_space(machine, "audiocpu", ADDRESS_SPACE_PROGRAM), 0x3000, 0x3000, 0, 0, scorpion_digitalker_intr_r);
+	memory_install_read8_handler(machine, 1, ADDRESS_SPACE_PROGRAM, 0x3000, 0x3000, 0, 0, scorpion_sound_status_r);
 /*
 {
-    const UINT8 *rom = memory_region(machine, "speech");
+    const UINT8 *rom = memory_region(REGION_SOUND1);
     int i;
 
     for (i = 0; i < 0x2c; i++)
@@ -3079,38 +2786,8 @@ static DRIVER_INIT( anteater )
 	common_init(machine, scramble_draw_bullet, scramble_draw_background, NULL, NULL);
 
 	/* decode graphics */
-	decode_anteater_gfx(machine);
+	decode_anteater_gfx();
 }
-
-
-static DRIVER_INIT( superbon )
-{
-
-	/* video extensions */
-	common_init(machine, scramble_draw_bullet, scramble_draw_background, NULL, NULL);
-
-	/* decode code */
-	decode_superbon(machine);
-}
-
-
-static DRIVER_INIT( calipso )
-{
-
-	/* video extensions */
-	common_init(machine, scramble_draw_bullet, scramble_draw_background, NULL, calipso_extend_sprite_info);
-
-}
-
-
-static DRIVER_INIT( moonwar )
-{
-	/* video extensions */
-	common_init(machine, scramble_draw_bullet, scramble_draw_background, NULL, NULL);
-
-	state_save_register_global(machine, moonwar_port_select);
-}
-
 
 
 #include "galdrvr.c"

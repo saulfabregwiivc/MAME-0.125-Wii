@@ -1,12 +1,13 @@
 #include "driver.h"
 #include "profiler.h"
-#include "includes/buggychl.h"
 
 
 
 UINT8 *buggychl_scrollv,*buggychl_scrollh;
 static UINT8 buggychl_sprite_lookup[0x2000];
 UINT8 *buggychl_character_ram;
+
+static int *dirtychar;
 
 static bitmap_t *tmpbitmap1,*tmpbitmap2;
 static int sl_bank,bg_on,sky_on,sprite_color_base,bg_scrollx;
@@ -27,10 +28,11 @@ PALETTE_INIT( buggychl )
 
 VIDEO_START( buggychl )
 {
+	dirtychar = auto_malloc(256 * sizeof(*dirtychar));
 	tmpbitmap1 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 	tmpbitmap2 = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	gfx_element_set_source(machine->gfx[0], buggychl_character_ram);
+	memset(dirtychar,0xff,256 * sizeof(*dirtychar));
 }
 
 
@@ -40,7 +42,8 @@ WRITE8_HANDLER( buggychl_chargen_w )
 	if (buggychl_character_ram[offset] != data)
 	{
 		buggychl_character_ram[offset] = data;
-		gfx_element_mark_dirty(space->machine->gfx[0], (offset / 8) & 0xff);
+
+		dirtychar[(offset / 8) & 0xff] = 1;
 	}
 }
 
@@ -66,8 +69,8 @@ WRITE8_HANDLER( buggychl_ctrl_w )
     bit0 = VINV
 */
 
-	flip_screen_y_set(space->machine, data & 0x01);
-	flip_screen_x_set(space->machine, data & 0x02);
+	flip_screen_y_set(data & 0x01);
+	flip_screen_x_set(data & 0x02);
 
 	bg_on = data & 0x04;
 	sky_on = data & 0x08;
@@ -108,14 +111,15 @@ static void draw_bg(running_machine *machine, bitmap_t *bitmap, const rectangle 
 		int sx = offs % 32;
 		int sy = offs / 32;
 
-		if (flip_screen_x_get(machine)) sx = 31 - sx;
-		if (flip_screen_y_get(machine)) sy = 31 - sy;
+		if (flip_screen_x_get()) sx = 31 - sx;
+		if (flip_screen_y_get()) sy = 31 - sy;
 
-		drawgfx_opaque(tmpbitmap1,NULL,machine->gfx[0],
+		drawgfx(tmpbitmap1,machine->gfx[0],
 				code,
 				2,
-				flip_screen_x_get(machine),flip_screen_y_get(machine),
-				8*sx,8*sy);
+				flip_screen_x_get(),flip_screen_y_get(),
+				8*sx,8*sy,
+				NULL,TRANSPARENCY_NONE,0);
 	}
 
 	/* first copy to a temp bitmap doing column scroll */
@@ -141,22 +145,20 @@ static void draw_fg(running_machine *machine, bitmap_t *bitmap, const rectangle 
 	{
 		int sx = offs % 32;
 		int sy = offs / 32;
-		int flipx = flip_screen_x_get(machine);
-		int flipy = flip_screen_y_get(machine);
 		/* the following line is most likely wrong */
-		int transpen = (bg_on && sx >= 22) ? -1 : 0;
+		int transp = (bg_on && sx >= 22) ? TRANSPARENCY_NONE : TRANSPARENCY_PEN;
 
 		int code = videoram[offs];
 
-		if (flipx) sx = 31 - sx;
-		if (flipy) sy = 31 - sy;
+		if (flip_screen_x_get()) sx = 31 - sx;
+		if (flip_screen_y_get()) sy = 31 - sy;
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				code,
 				0,
-				flipx,flipy,
+				flip_screen_x_get(),flip_screen_y_get(),
 				8*sx,8*sy,
-				transpen);
+				cliprect,transp,0);
 	}
 }
 
@@ -164,11 +166,9 @@ static void draw_fg(running_machine *machine, bitmap_t *bitmap, const rectangle 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
 {
 	int offs;
-	const UINT8 *gfx;
 
-	profiler_mark_start(PROFILER_USER1);
+	profiler_mark(PROFILER_USER1);
 
-	gfx = memory_region(machine, "gfx2");
 	for (offs = 0;offs < spriteram_size;offs += 4)
 	{
 		int sx,sy,flipy,zoom,ch,x,px,y;
@@ -180,14 +180,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		sy = 256-64 - spriteram[offs] + ((spriteram[offs+1] & 0x80) << 1);
 		flipy = spriteram[offs+1] & 0x40;
 		zoom = spriteram[offs+1] & 0x3f;
-		zoomy_rom = gfx + (zoom << 6);
-		zoomx_rom = gfx + 0x2000 + (zoom << 3);
+		zoomy_rom = memory_region(REGION_GFX2) + (zoom << 6);
+		zoomx_rom = memory_region(REGION_GFX2) + 0x2000 + (zoom << 3);
 
 		lookup = buggychl_sprite_lookup + ((spriteram[offs+2] & 0x7f) << 6);
 
 		for (y = 0;y < 64;y++)
 		{
-			int dy = flip_screen_y_get(machine) ? (255 - sy - y) : (sy + y);
+			int dy = flip_screen_y_get() ? (255 - sy - y) : (sy + y);
 
 			if ((dy & ~0xff) == 0)
 			{
@@ -207,7 +207,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 					code = 8 * (lookup[pos] | ((lookup[pos+1] & 0x07) << 8));
 					realflipy = (lookup[pos+1] & 0x80) ? !flipy : flipy;
 					code += (realflipy ? (charline ^ 7) : charline);
-					pendata = gfx_element_get_data(machine->gfx[1], code);
+					pendata = machine->gfx[1]->gfxdata + code*16;
 
 					for (x = 0;x < 16;x++)
 					{
@@ -216,7 +216,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 						col = pendata[x];
 						if (col)
 						{
-							int dx = flip_screen_x_get(machine) ? (255 - sx - px) : (sx + px);
+							int dx = flip_screen_x_get() ? (255 - sx - px) : (sx + px);
 							if ((dx & ~0xff) == 0)
 								*BITMAP_ADDR16(bitmap, dy, dx) = sprite_color_base + col;
 						}
@@ -230,16 +230,24 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		}
 	}
 
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 }
 
 
 VIDEO_UPDATE( buggychl )
 {
+	int code;
+
+
 	if (sky_on)
 		draw_sky(bitmap, cliprect);
 	else
-		bitmap_fill(bitmap,cliprect,0);
+		fillbitmap(bitmap,0,cliprect);
+
+	/* decode modified characters */
+	for (code = 0;code < 256;code++)
+		if (dirtychar[code])
+			decodechar(screen->machine->gfx[0],code,buggychl_character_ram);
 
 	if (bg_on)
 		draw_bg(screen->machine, bitmap, cliprect);
@@ -248,5 +256,7 @@ VIDEO_UPDATE( buggychl )
 
 	draw_fg(screen->machine, bitmap, cliprect);
 
+	for (code = 0;code < 256;code++)
+		dirtychar[code] = 0;
 	return 0;
 }

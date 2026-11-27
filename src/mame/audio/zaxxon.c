@@ -100,7 +100,7 @@ static const char *const zaxxon_sample_names[] =
 };
 
 
-static const samples_interface zaxxon_samples_interface =
+static const struct Samplesinterface zaxxon_samples_interface =
 {
 	12,
 	zaxxon_sample_names
@@ -108,7 +108,7 @@ static const samples_interface zaxxon_samples_interface =
 
 
 MACHINE_DRIVER_START( zaxxon_samples )
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(zaxxon_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
@@ -121,72 +121,69 @@ MACHINE_DRIVER_END
  *
  *************************************/
 
-WRITE8_DEVICE_HANDLER( zaxxon_sound_a_w )
+WRITE8_HANDLER( zaxxon_sound_a_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
 	UINT8 diff = data ^ sound_state[0];
 	sound_state[0] = data;
 
 	/* PLAYER SHIP A/B: volume */
-	sample_set_volume(samples, 10, 0.5 + 0.157 * (data & 0x03));
-	sample_set_volume(samples, 11, 0.5 + 0.157 * (data & 0x03));
+	sample_set_volume(10, 0.5 + 0.157 * (data & 0x03));
+	sample_set_volume(11, 0.5 + 0.157 * (data & 0x03));
 
 	/* PLAYER SHIP C: channel 10 */
-	if ((diff & 0x04) && !(data & 0x04)) sample_start(samples, 10, 10, TRUE);
-	if ((diff & 0x04) &&  (data & 0x04)) sample_stop(samples, 10);
+	if ((diff & 0x04) && !(data & 0x04)) sample_start(10, 10, TRUE);
+	if ((diff & 0x04) &&  (data & 0x04)) sample_stop(10);
 
 	/* PLAYER SHIP D: channel 11 */
-	if ((diff & 0x08) && !(data & 0x08)) sample_start(samples, 11, 11, TRUE);
-	if ((diff & 0x08) &&  (data & 0x08)) sample_stop(samples, 11);
+	if ((diff & 0x08) && !(data & 0x08)) sample_start(11, 11, TRUE);
+	if ((diff & 0x08) &&  (data & 0x08)) sample_stop(11);
 
 	/* HOMING MISSILE: channel 0 */
-	if ((diff & 0x10) && !(data & 0x10)) sample_start(samples, 0, 0, TRUE);
-	if ((diff & 0x10) &&  (data & 0x10)) sample_stop(samples, 0);
+	if ((diff & 0x10) && !(data & 0x10)) sample_start(0, 0, TRUE);
+	if ((diff & 0x10) &&  (data & 0x10)) sample_stop(0);
 
 	/* BASE MISSILE: channel 1 */
-	if ((diff & 0x20) && !(data & 0x20)) sample_start(samples, 1, 1, FALSE);
+	if ((diff & 0x20) && !(data & 0x20)) sample_start(1, 1, FALSE);
 
 	/* LASER: channel 2 */
-	if ((diff & 0x40) && !(data & 0x40)) sample_start(samples, 2, 2, TRUE);
-	if ((diff & 0x40) &&  (data & 0x40)) sample_stop(samples, 2);
+	if ((diff & 0x40) && !(data & 0x40)) sample_start(2, 2, TRUE);
+	if ((diff & 0x40) &&  (data & 0x40)) sample_stop(2);
 
 	/* BATTLESHIP: channel 3 */
-	if ((diff & 0x80) && !(data & 0x80)) sample_start(samples, 3, 3, TRUE);
-	if ((diff & 0x80) &&  (data & 0x80)) sample_stop(samples, 3);
+	if ((diff & 0x80) && !(data & 0x80)) sample_start(3, 3, TRUE);
+	if ((diff & 0x80) &&  (data & 0x80)) sample_stop(3);
 }
 
 
-WRITE8_DEVICE_HANDLER( zaxxon_sound_b_w )
+WRITE8_HANDLER( zaxxon_sound_b_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
 	UINT8 diff = data ^ sound_state[1];
 	sound_state[1] = data;
 
 	/* S-EXP: channel 4 */
-	if ((diff & 0x10) && !(data & 0x10)) sample_start(samples, 4, 4, FALSE);
+	if ((diff & 0x10) && !(data & 0x10)) sample_start(4, 4, FALSE);
 
 	/* M-EXP: channel 5 */
-	if ((diff & 0x20) && !(data & 0x20) && !sample_playing(samples, 5)) sample_start(samples, 5, 5, FALSE);
+	if ((diff & 0x20) && !(data & 0x20) && !sample_playing(5)) sample_start(5, 5, FALSE);
 
 	/* CANNON: channel 6 */
-	if ((diff & 0x80) && !(data & 0x80)) sample_start(samples, 6, 6, FALSE);
+	if ((diff & 0x80) && !(data & 0x80)) sample_start(6, 6, FALSE);
 }
 
 
-WRITE8_DEVICE_HANDLER( zaxxon_sound_c_w )
+WRITE8_HANDLER( zaxxon_sound_c_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
 	UINT8 diff = data ^ sound_state[2];
 	sound_state[2] = data;
 
 	/* SHOT: channel 7 */
-	if ((diff & 0x01) && !(data & 0x01)) sample_start(samples, 7, 7, FALSE);
+	if ((diff & 0x01) && !(data & 0x01)) sample_start(7, 7, FALSE);
 
 	/* ALARM2: channel 8 */
-	if ((diff & 0x04) && !(data & 0x04)) sample_start(samples, 8, 8, FALSE);
+	if ((diff & 0x04) && !(data & 0x04)) sample_start(8, 8, FALSE);
 
 	/* ALARM3: channel 9 */
-	if ((diff & 0x08) && !(data & 0x08) && !sample_playing(samples, 9)) sample_start(samples, 9, 9, FALSE);
+	if ((diff & 0x08) && !(data & 0x08) && !sample_playing(9)) sample_start(9, 9, FALSE);
 }
 
 
@@ -209,7 +206,7 @@ static const char *const congo_sample_names[] =
 };
 
 
-static const samples_interface congo_samples_interface =
+static const struct Samplesinterface congo_samples_interface =
 {
 	5,	/* 5 channels */
 	congo_sample_names
@@ -217,7 +214,7 @@ static const samples_interface congo_samples_interface =
 
 
 MACHINE_DRIVER_START( congo_samples )
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(congo_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
@@ -230,38 +227,36 @@ MACHINE_DRIVER_END
  *
  *************************************/
 
-WRITE8_DEVICE_HANDLER( congo_sound_b_w )
+WRITE8_HANDLER( congo_sound_b_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
 	UINT8 diff = data ^ sound_state[1];
 	sound_state[1] = data;
 
 	/* bit 7 = mute */
 
 	/* GORILLA: channel 0 */
-	if ((diff & 0x02) && !(data & 0x02) && !sample_playing(samples, 0)) sample_start(samples, 0, 0, FALSE);
+	if ((diff & 0x02) && !(data & 0x02) && !sample_playing(0)) sample_start(0, 0, FALSE);
 }
 
 
-WRITE8_DEVICE_HANDLER( congo_sound_c_w )
+WRITE8_HANDLER( congo_sound_c_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
 	UINT8 diff = data ^ sound_state[2];
 	sound_state[2] = data;
 
 	/* BASS DRUM: channel 1 */
-	if ((diff & 0x01) && !(data & 0x01)) sample_start(samples, 1, 1, FALSE);
-	if ((diff & 0x01) &&  (data & 0x01)) sample_stop(samples, 1);
+	if ((diff & 0x01) && !(data & 0x01)) sample_start(1, 1, FALSE);
+	if ((diff & 0x01) &&  (data & 0x01)) sample_stop(1);
 
 	/* CONGA (LOW): channel 2 */
-	if ((diff & 0x02) && !(data & 0x02)) sample_start(samples, 2, 2, FALSE);
-	if ((diff & 0x02) &&  (data & 0x02)) sample_stop(samples, 2);
+	if ((diff & 0x02) && !(data & 0x02)) sample_start(2, 2, FALSE);
+	if ((diff & 0x02) &&  (data & 0x02)) sample_stop(2);
 
 	/* CONGA (HIGH): channel 3 */
-	if ((diff & 0x04) && !(data & 0x04)) sample_start(samples, 3, 3, FALSE);
-	if ((diff & 0x04) &&  (data & 0x04)) sample_stop(samples, 3);
+	if ((diff & 0x04) && !(data & 0x04)) sample_start(3, 3, FALSE);
+	if ((diff & 0x04) &&  (data & 0x04)) sample_stop(3);
 
 	/* RIM: channel 4 */
-	if ((diff & 0x08) && !(data & 0x08)) sample_start(samples, 4, 4, FALSE);
-	if ((diff & 0x08) &&  (data & 0x08)) sample_stop(samples, 4);
+	if ((diff & 0x08) && !(data & 0x08)) sample_start(4, 4, FALSE);
+	if ((diff & 0x08) &&  (data & 0x08)) sample_stop(4);
 }

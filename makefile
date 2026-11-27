@@ -447,7 +447,6 @@ OBJDIRS = $(OBJ)
 
 LIBEMU = $(OBJ)/libemu.a
 LIBCPU = $(OBJ)/libcpu.a
-LIBDASM = $(OBJ)/libdasm.a
 LIBSOUND = $(OBJ)/libsound.a
 LIBUTIL = $(OBJ)/libutil.a
 LIBOCORE = $(OBJ)/libocore.a
@@ -522,7 +521,7 @@ include $(SRC)/build/build.mak
 include $(SRC)/tools/tools.mak
 
 # combine the various definitions to one
-CDEFS = $(DEFS) $(COREDEFS) $(SOUNDDEFS)
+CDEFS = $(DEFS) $(COREDEFS) $(CPUDEFS) $(SOUNDDEFS)
 
 
 
@@ -565,14 +564,8 @@ $(OBJ)/build/file2str$(CCEXE):
 	mkdir -p $(OBJ)/build
 	cp -t $(OBJ)/build prec-build/file2str$(CCEXE)
 
-$(OBJ)/build/m68kmake$(CCEXE):
-	cp -t $(OBJ)/build prec-build/m68kmake$(CCEXE)
-
 $(OBJ)/build/png2bdc$(CCEXE):
 	cp -t $(OBJ)/build prec-build/png2bdc$(CCEXE)
-
-$(OBJ)/build/tmsmake$(CCEXE):
-	cp -t $(OBJ)/build prec-build/tmsmake$(CCEXE)
 
 $(OBJ)/build/verinfo$(CCEXE):
 	cp -t $(OBJ)/build prec-build/verinfo$(CCEXE)
@@ -586,7 +579,7 @@ ifndef EXECUTABLE_DEFINED
 # always recompile the version string
 $(VERSIONOBJ): $(DRVLIBS) $(LIBOSD) $(LIBEMU) $(LIBCPU) $(LIBSOUND) $(LIBUTIL) $(EXPAT) $(ZLIB) $(LIBOCORE) $(RESFILE)
 
-$(EMULATOR): $(VERSIONOBJ) $(DRVLIBS) $(LIBOSD) $(LIBEMU) $(LIBCPU) $(LIBDASM) $(LIBSOUND) $(LIBUTIL) $(EXPAT) $(ZLIB) $(LIBOCORE) $(RESFILE)
+$(EMULATOR): $(VERSIONOBJ) $(DRVLIBS) $(LIBOSD) $(LIBEMU) $(LIBCPU) $(LIBSOUND) $(LIBUTIL) $(EXPAT) $(ZLIB) $(LIBOCORE) $(RESFILE)
 	@echo Linking $@...
 # TODO: Figure out the correct order to put the libraries so I don't have to include them twice
 	$(LD) $(LDFLAGS) $(LDFLAGSEMULATOR) $(LIBS) $^ $(LIBS) -o $@

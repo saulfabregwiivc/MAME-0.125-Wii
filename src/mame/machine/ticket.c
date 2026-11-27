@@ -40,7 +40,7 @@ static TIMER_CALLBACK( ticket_dispenser_toggle );
   ticket_dispenser_init
 
 ***************************************************************************/
-void ticket_dispenser_init(running_machine *machine, int msec, int motoronhigh, int statusactivehigh)
+void ticket_dispenser_init(int msec, int motoronhigh, int statusactivehigh)
 {
 	int i;
 
@@ -54,10 +54,10 @@ void ticket_dispenser_init(running_machine *machine, int msec, int motoronhigh, 
 	{
 		dispenser[i].status	= ticketnotdispensed;
 		dispenser[i].power 	= 0x00;
-		dispenser[i].timer 	= timer_alloc(machine, ticket_dispenser_toggle, &dispenser[i]);
+		dispenser[i].timer 	= timer_alloc(ticket_dispenser_toggle, &dispenser[i]);
 
-		state_save_register_item(machine, "ticket", NULL, i, dispenser[i].status);
-		state_save_register_item(machine, "ticket", NULL, i, dispenser[i].power);
+		state_save_register_item("ticket", i, dispenser[i].status);
+		state_save_register_item("ticket", i, dispenser[i].power);
 	}
 }
 
@@ -66,29 +66,19 @@ void ticket_dispenser_init(running_machine *machine, int msec, int motoronhigh, 
 ***************************************************************************/
 READ8_HANDLER( ticket_dispenser_r )
 {
-	return ticket_dispenser_0_r(space, offset);
+	return ticket_dispenser_0_r(machine, offset);
 }
 
 READ8_HANDLER( ticket_dispenser_0_r )
 {
-	LOG(("PC: %04X  Ticket Status Read = %02X\n", cpu_get_pc(space->cpu), dispenser[0].status));
+	LOG(("PC: %04X  Ticket Status Read = %02X\n", activecpu_get_pc(), dispenser[0].status));
 	return dispenser[0].status;
 }
 
 READ8_HANDLER( ticket_dispenser_1_r )
 {
-	LOG(("PC: %04X  Ticket Status Read = %02X\n", cpu_get_pc(space->cpu), dispenser[1].status));
+	LOG(("PC: %04X  Ticket Status Read = %02X\n", activecpu_get_pc(), dispenser[1].status));
 	return dispenser[1].status;
-}
-
-CUSTOM_INPUT( ticket_dispenser_0_port_r )
-{
-	return dispenser[0].status ? 1 : 0;
-}
-
-CUSTOM_INPUT( ticket_dispenser_1_port_r )
-{
-	return dispenser[1].status ? 1 : 0;
 }
 
 /***************************************************************************
@@ -96,7 +86,7 @@ CUSTOM_INPUT( ticket_dispenser_1_port_r )
 ***************************************************************************/
 WRITE8_HANDLER( ticket_dispenser_w )
 {
-	ticket_dispenser_0_w(space, offset, data);
+	ticket_dispenser_0_w(machine, offset, data);
 }
 
 WRITE8_HANDLER( ticket_dispenser_0_w )
@@ -106,7 +96,7 @@ WRITE8_HANDLER( ticket_dispenser_0_w )
 	{
 		if (!dispenser[0].power)
 		{
-			LOG(("PC: %04X  Ticket Power On\n", cpu_get_pc(space->cpu)));
+			LOG(("PC: %04X  Ticket Power On\n", activecpu_get_pc()));
 			timer_adjust_oneshot(dispenser[0].timer, ATTOTIME_IN_MSEC(time_msec), 0);
 			dispenser[0].power = 1;
 
@@ -117,7 +107,7 @@ WRITE8_HANDLER( ticket_dispenser_0_w )
 	{
 		if (dispenser[0].power)
 		{
-			LOG(("PC: %04X  Ticket Power Off\n", cpu_get_pc(space->cpu)));
+			LOG(("PC: %04X  Ticket Power Off\n", activecpu_get_pc()));
 			timer_adjust_oneshot(dispenser[0].timer, attotime_never, 0);
 			set_led_status(2,0);
 			dispenser[0].power = 0;
@@ -132,7 +122,7 @@ WRITE8_HANDLER( ticket_dispenser_1_w )
 	{
 		if (!dispenser[1].power)
 		{
-			LOG(("PC: %04X  Ticket Power On\n", cpu_get_pc(space->cpu)));
+			LOG(("PC: %04X  Ticket Power On\n", activecpu_get_pc()));
 			timer_adjust_oneshot(dispenser[1].timer, ATTOTIME_IN_MSEC(time_msec), 0);
 			dispenser[1].power = 1;
 
@@ -143,7 +133,7 @@ WRITE8_HANDLER( ticket_dispenser_1_w )
 	{
 		if (dispenser[1].power)
 		{
-			LOG(("PC: %04X  Ticket Power Off\n", cpu_get_pc(space->cpu)));
+			LOG(("PC: %04X  Ticket Power Off\n", activecpu_get_pc()));
 			timer_adjust_oneshot(dispenser[1].timer, attotime_never, 0);
 			set_led_status(2,0);
 			dispenser[1].power = 0;
@@ -161,7 +151,7 @@ WRITE8_HANDLER( ticket_dispenser_1_w )
 ***************************************************************************/
 static TIMER_CALLBACK( ticket_dispenser_toggle )
 {
-	struct ticket_state *dispenser = (struct ticket_state *)ptr;
+	struct ticket_state *dispenser = ptr;
 
 	/* If we still have power, keep toggling ticket states. */
 	if (dispenser->power)

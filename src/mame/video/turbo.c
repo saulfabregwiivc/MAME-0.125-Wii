@@ -167,7 +167,7 @@ PALETTE_INIT( buckrog )
 
 static TILE_GET_INFO( get_fg_tile_info )
 {
-	turbo_state *state = (turbo_state *)machine->driver_data;
+	turbo_state *state = machine->driver_data;
 	int code = state->videoram[tile_index];
 	SET_TILE_INFO(0, code, code >> 2, 0);
 }
@@ -175,23 +175,23 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( turbo )
 {
-	turbo_state *state = (turbo_state *)machine->driver_data;
+	turbo_state *state = machine->driver_data;
 
 	/* initialize the foreground tilemap */
-	state->fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,  8,8, 32,32);
+	state->fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows,  8,8, 32,32);
 }
 
 
 VIDEO_START( buckrog )
 {
-	turbo_state *state = (turbo_state *)machine->driver_data;
+	turbo_state *state = machine->driver_data;
 
 	/* initialize the foreground tilemap */
-	state->fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,  8,8, 32,32);
+	state->fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows,  8,8, 32,32);
 
 	/* allocate the bitmap RAM */
-	state->buckrog_bitmap_ram = auto_alloc_array(machine, UINT8, 0xe000);
-	state_save_register_global_pointer(machine, state->buckrog_bitmap_ram, 0xe000);
+	state->buckrog_bitmap_ram = auto_malloc(0xe000);
+	state_save_register_global_pointer(state->buckrog_bitmap_ram, 0xe000);
 }
 
 
@@ -204,11 +204,11 @@ VIDEO_START( buckrog )
 
 WRITE8_HANDLER( turbo_videoram_w )
 {
-	turbo_state *state = (turbo_state *)space->machine->driver_data;
+	turbo_state *state = machine->driver_data;
 	state->videoram[offset] = data;
 	if (offset < 0x400)
 	{
-		video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen));
+		video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
 		tilemap_mark_tile_dirty(state->fg_tilemap, offset);
 	}
 }
@@ -216,7 +216,7 @@ WRITE8_HANDLER( turbo_videoram_w )
 
 WRITE8_HANDLER( buckrog_bitmap_w )
 {
-	turbo_state *state = (turbo_state *)space->machine->driver_data;
+	turbo_state *state = machine->driver_data;
 	state->buckrog_bitmap_ram[offset] = data & 1;
 }
 
@@ -249,27 +249,17 @@ INLINE UINT32 sprite_xscale(UINT8 dacinput, double vr1, double vr2, double cext)
 		vco_cv = 5.0;
 	if (vco_cv < 0.0)
 		vco_cv = 0.0;
-	if (cext < 1e-11)
-	{
-		if (vco_cv < 1.33)
-			vco_freq = (0.68129 + pow(vco_cv + 0.6, 1.285)) * 1e6;
-		else if (vco_cv < 4.3)
-			vco_freq = (3 + (8 - 3) * ((vco_cv - 1.33) / (4.3 - 1.33))) * 1e6;
-		else
-			vco_freq = (-1.560279 + pow(vco_cv - 4.3 + 6, 1.26)) * 1e6;
-
-		/* now scale based on the actual external capacitor; the frequency goes */
-		/* up by a factor of 10 for every factor of 10 the capacitance is reduced */
-		/* approximately */
-		vco_freq *= 50e-12 / cext;
-	}
+	if (vco_cv < 1.33)
+		vco_freq = (0.68129 + pow(vco_cv + 0.6, 1.285)) * 1e6;
+	else if (vco_cv < 4.3)
+		vco_freq = (3 + (8 - 3) * ((vco_cv - 1.33) / (4.3 - 1.33))) * 1e6;
 	else
-	{
-		/* based on figure 6 of datasheet */
-		vco_freq = -0.9892942 * log10(cext)	- 0.0309697 * vco_cv * vco_cv
-		              +	0.344079975 * vco_cv - 4.086395841;
-		vco_freq = pow(10.0, vco_freq);
-	}
+		vco_freq = (-1.560279 + pow(vco_cv - 4.3 + 6, 1.26)) * 1e6;
+
+	/* now scale based on the actual external capacitor; the frequency goes */
+	/* up by a factor of 10 for every factor of 10 the capacitance is reduced */
+	/* approximately */
+	vco_freq *= 50e-12 / cext;
 
 	/* finally, convert to a fraction (8.24) of 5MHz, which is the pixel clock */
 	return (UINT32)((vco_freq / (5e6 * TURBO_X_SCALE)) * 16777216.0);
@@ -285,7 +275,7 @@ INLINE UINT32 sprite_xscale(UINT8 dacinput, double vr1, double vr2, double cext)
 
 static void turbo_prepare_sprites(running_machine *machine, turbo_state *state, UINT8 y, sprite_info *info)
 {
-	const UINT8 *pr1119 = memory_region(machine, "proms") + 0x200;
+	const UINT8 *pr1119 = memory_region(REGION_PROMS) + 0x200;
 	int sprnum;
 
 	/* initialize the line enable signals to 0 */
@@ -349,9 +339,9 @@ static void turbo_prepare_sprites(running_machine *machine, turbo_state *state, 
 }
 
 
-static UINT32 turbo_get_sprite_bits(running_machine *machine, UINT8 road, sprite_info *sprinfo)
+static UINT32 turbo_get_sprite_bits(UINT8 road, sprite_info *sprinfo)
 {
-	const UINT8 *sprite_gfxdata = memory_region(machine, "gfx1");
+	const UINT8 *sprite_gfxdata = memory_region(REGION_GFX1);
 	UINT8 sprlive = sprinfo->lst;
 	UINT32 sprdata = 0;
 	int level;
@@ -406,10 +396,10 @@ static UINT32 turbo_get_sprite_bits(running_machine *machine, UINT8 road, sprite
 
 VIDEO_UPDATE( turbo )
 {
-	turbo_state *state = (turbo_state *)screen->machine->driver_data;
+	turbo_state *state = screen->machine->driver_data;
 	bitmap_t *fgpixmap = tilemap_get_pixmap(state->fg_tilemap);
-	const UINT8 *road_gfxdata = memory_region(screen->machine, "gfx3");
-	const UINT8 *prom_base = memory_region(screen->machine, "proms");
+	const UINT8 *road_gfxdata = memory_region(REGION_GFX3);
+	const UINT8 *prom_base = memory_region(REGION_PROMS);
 	const UINT8 *pr1114 = prom_base + 0x000;
 	const UINT8 *pr1115 = prom_base + 0x020;
 	const UINT8 *pr1116 = prom_base + 0x040;
@@ -533,7 +523,7 @@ VIDEO_UPDATE( turbo )
 				/*    CDG0-7 = D8 -D15 */
 				/*    CDR0-7 = D16-D23 */
 				/*    PLB0-7 = D24-D31 */
-				sprbits = turbo_get_sprite_bits(screen->machine, road, &sprinfo);
+				sprbits = turbo_get_sprite_bits(road, &sprinfo);
 
 				/* perform collision detection here via lookup in IC20/PR1116 (p. 144) */
 				state->turbo_collision |= pr1116[((sprbits >> 24) & 7) | (slipar_acciar >> 1)];
@@ -642,9 +632,9 @@ VIDEO_UPDATE( turbo )
 
 */
 
-static void subroc3d_prepare_sprites(running_machine *machine, turbo_state *state, UINT8 y, sprite_info *info)
+static void subroc3d_prepare_sprites(turbo_state *state, UINT8 y, sprite_info *info)
 {
-	const UINT8 *pr1449 = memory_region(machine, "proms") + 0x300;
+	const UINT8 *pr1449 = memory_region(REGION_PROMS) + 0x300;
 	int sprnum;
 
 	/* initialize the line enable signals to 0 */
@@ -702,7 +692,7 @@ static void subroc3d_prepare_sprites(running_machine *machine, turbo_state *stat
 }
 
 
-static UINT32 subroc3d_get_sprite_bits(running_machine *machine, sprite_info *sprinfo, UINT8 *plb)
+static UINT32 subroc3d_get_sprite_bits(sprite_info *sprinfo, UINT8 *plb)
 {
 	/* see logic on each sprite:
         END = (CDA == 1 && (CDA ^ CDB) == 0 && (CDC ^ CDD) == 0)
@@ -710,7 +700,7 @@ static UINT32 subroc3d_get_sprite_bits(running_machine *machine, sprite_info *sp
        end is in bit 1, plb in bit 0
     */
 	static const UINT8 plb_end[16] = { 0,1,1,2, 1,1,1,1, 1,1,1,1, 0,1,1,2 };
-	const UINT8 *sprite_gfxdata = memory_region(machine, "gfx1");
+	const UINT8 *sprite_gfxdata = memory_region(REGION_GFX1);
 	UINT32 sprdata = 0;
 	int level;
 
@@ -761,9 +751,9 @@ static UINT32 subroc3d_get_sprite_bits(running_machine *machine, sprite_info *sp
 
 VIDEO_UPDATE( subroc3d )
 {
-	turbo_state *state = (turbo_state *)screen->machine->driver_data;
+	turbo_state *state = screen->machine->driver_data;
 	bitmap_t *fgpixmap = tilemap_get_pixmap(state->fg_tilemap);
-	const UINT8 *prom_base = memory_region(screen->machine, "proms");
+	const UINT8 *prom_base = memory_region(REGION_PROMS);
 	const UINT8 *pr1419 = prom_base + 0x000;
 	const UINT8 *pr1620 = prom_base + 0x200;
 	const UINT8 *pr1450 = prom_base + 0x500;
@@ -779,7 +769,7 @@ VIDEO_UPDATE( subroc3d )
 
 		/* compute the sprite information; we use y-1 since this info was computed during HBLANK */
 		/* on the previous scanline */
-		subroc3d_prepare_sprites(screen->machine, state, y, &sprinfo);
+		subroc3d_prepare_sprites(state, y, &sprinfo);
 
 		/* loop over columns */
 		for (x = 0; x <= cliprect->max_x; x += TURBO_X_SCALE)
@@ -819,7 +809,7 @@ VIDEO_UPDATE( subroc3d )
 				/*    CDB0-7 = D8 -D15 */
 				/*    CDC0-7 = D16-D23 */
 				/*    CDD0-7 = D24-D31 */
-				sprbits = subroc3d_get_sprite_bits(screen->machine, &sprinfo, &plb);
+				sprbits = subroc3d_get_sprite_bits(&sprinfo, &plb);
 
 				/* MUX0-3 is selected by PLY0-3 and the sprite enable bits, and is the output */
 				/* of IC21/PR1450 (p. 141), unless MPLB = 0, in which case the values are grounded (p. 141) */
@@ -861,9 +851,9 @@ VIDEO_UPDATE( subroc3d )
  *
  *************************************/
 
-static void buckrog_prepare_sprites(running_machine *machine, turbo_state *state, UINT8 y, sprite_info *info)
+static void buckrog_prepare_sprites(turbo_state *state, UINT8 y, sprite_info *info)
 {
-	const UINT8 *pr5196 = memory_region(machine, "proms") + 0x100;
+	const UINT8 *pr5196 = memory_region(REGION_PROMS) + 0x100;
 	int sprnum;
 
 	/* initialize the line enable signals to 0 */
@@ -915,14 +905,13 @@ static void buckrog_prepare_sprites(running_machine *machine, turbo_state *state
 			info->plb[level] = 0;
 			info->offset[level] = offset << 1;
 			info->frac[level] = 0;
-			/* 820 verified in schematics */
-			info->step[level] = sprite_xscale(xscale, 1.2e3, 820, 220e-12);
+			info->step[level] = sprite_xscale(xscale, 1.2e3, 500/*820*/, 220e-12);
 		}
 	}
 }
 
 
-static UINT32 buckrog_get_sprite_bits(running_machine *machine, sprite_info *sprinfo, UINT8 *plb)
+static UINT32 buckrog_get_sprite_bits(sprite_info *sprinfo, UINT8 *plb)
 {
 	/* see logic on each sprite:
         END = (CDA == 1 && (CDA ^ CDB) == 0 && (CDC ^ CDD) == 0)
@@ -930,7 +919,7 @@ static UINT32 buckrog_get_sprite_bits(running_machine *machine, sprite_info *spr
        end is in bit 1, plb in bit 0
     */
 	static const UINT8 plb_end[16] = { 0,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,2 };
-	const UINT8 *sprite_gfxdata = memory_region(machine, "gfx1");
+	const UINT8 *sprite_gfxdata = memory_region(REGION_GFX1);
 	UINT32 sprdata = 0;
 	int level;
 
@@ -981,10 +970,10 @@ static UINT32 buckrog_get_sprite_bits(running_machine *machine, sprite_info *spr
 
 VIDEO_UPDATE( buckrog )
 {
-	turbo_state *state = (turbo_state *)screen->machine->driver_data;
+	turbo_state *state = screen->machine->driver_data;
 	bitmap_t *fgpixmap = tilemap_get_pixmap(state->fg_tilemap);
-	const UINT8 *bgcolor = memory_region(screen->machine, "gfx3");
-	const UINT8 *prom_base = memory_region(screen->machine, "proms");
+	const UINT8 *bgcolor = memory_region(REGION_GFX3);
+	const UINT8 *prom_base = memory_region(REGION_PROMS);
 	const UINT8 *pr5194 = prom_base + 0x000;
 	const UINT8 *pr5198 = prom_base + 0x500;
 	const UINT8 *pr5199 = prom_base + 0x700;
@@ -999,7 +988,7 @@ VIDEO_UPDATE( buckrog )
 
 		/* compute the sprite information; we use y-1 since this info was computed during HBLANK */
 		/* on the previous scanline */
-		buckrog_prepare_sprites(screen->machine, state, y, &sprinfo);
+		buckrog_prepare_sprites(state, y, &sprinfo);
 
 		/* loop over columns */
 		for (x = 0; x <= cliprect->max_x; x += TURBO_X_SCALE)
@@ -1036,7 +1025,7 @@ VIDEO_UPDATE( buckrog )
 				/*    CDB0-7 = D8 -D15 */
 				/*    CDC0-7 = D16-D23 */
 				/*    CDD0-7 = D24-D31 */
-				sprbits = buckrog_get_sprite_bits(screen->machine, &sprinfo, &plb);
+				sprbits = buckrog_get_sprite_bits(&sprinfo, &plb);
 
 				/* the PLB bits go into an LS148 8-to-1 decoder and become MUX0-3 (PROM board SH 2/10) */
 				if (plb == 0)

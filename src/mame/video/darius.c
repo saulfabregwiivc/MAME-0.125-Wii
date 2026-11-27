@@ -40,9 +40,9 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( darius )
 {
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,8,8,128,64);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_rows,8,8,128,64);
 
-	spritelist = auto_alloc_array(machine, struct tempsprite, 0x800);
+	spritelist = auto_malloc(0x800 * sizeof(*spritelist));
 
 	/* (chips, gfxnum, x_offs, y_offs, y_invert, opaque, dblwidth) */
 	PC080SN_vh_start(machine,1,1,-16,8,0,1,1);
@@ -105,11 +105,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			sprite_ptr->x = curx;
 			sprite_ptr->y = cury;
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 					sprite_ptr->code,
 					sprite_ptr->color,
 					sprite_ptr->flipx,sprite_ptr->flipy,
-					sprite_ptr->x,sprite_ptr->y,0);
+					sprite_ptr->x,sprite_ptr->y,
+					cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }
@@ -119,9 +120,9 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 VIDEO_UPDATE( darius )
 {
 	int xoffs = 0;
-	const device_config *left_screen   = devtag_get_device(screen->machine, "lscreen");
-	const device_config *middle_screen = devtag_get_device(screen->machine, "mscreen");
-	const device_config *right_screen  = devtag_get_device(screen->machine, "rscreen");
+	const device_config *left_screen   = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "left");
+	const device_config *middle_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "middle");
+	const device_config *right_screen  = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "right");
 
 	if (screen == left_screen)
 		xoffs = 36*8*0;

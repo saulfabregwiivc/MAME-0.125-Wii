@@ -30,43 +30,43 @@
 
 
 
-WRITE8_DEVICE_HANDLER( crbaloon_audio_set_music_freq )
+void crbaloon_audio_set_music_freq(running_machine *machine, UINT8 freq)
 {
-	discrete_sound_w(device, CRBALOON_MUSIC_DATA, data);
+	discrete_sound_w(machine, CRBALOON_MUSIC_DATA, freq);
 }
 
 
-WRITE8_DEVICE_HANDLER( crbaloon_audio_set_music_enable )
+void crbaloon_audio_set_music_enable(running_machine *machine, int enabled)
 {
-	discrete_sound_w(device, CRBALOON_MUSIC_EN, data);
+	discrete_sound_w(machine, CRBALOON_MUSIC_EN, enabled);
 }
 
 
-void crbaloon_audio_set_explosion_enable(const device_config *sn, int enabled)
+void crbaloon_audio_set_explosion_enable(int enabled)
 {
-	sn76477_enable_w(sn, enabled);
+	SN76477_enable_w(0, enabled);
 }
 
 
-void crbaloon_audio_set_breath_enable(const device_config *sn, int enabled)
+void crbaloon_audio_set_breath_enable(int enabled)
 {
 	/* changes slf_res to 10k (middle of two 10k resistors)
        it also puts a tantal capacitor against GND on the output,
        but this section of the schematics is not readable. */
-	sn76477_slf_res_w(sn, enabled ? RES_K(10) : RES_K(20) );
+	SN76477_slf_res_w(0, enabled ? RES_K(10) : RES_K(20) );
 }
 
 
-void crbaloon_audio_set_appear_enable(const device_config *sn, int enabled)
+void crbaloon_audio_set_appear_enable(int enabled)
 {
 	/* APPEAR is connected to MIXER B */
-	sn76477_mixer_b_w(sn, enabled);
+	SN76477_mixer_b_w(0, enabled);
 }
 
 
-WRITE8_DEVICE_HANDLER( crbaloon_audio_set_laugh_enable )
+void crbaloon_audio_set_laugh_enable(running_machine *machine, int enabled)
 {
-	discrete_sound_w(device, CRBALOON_LAUGH_EN, data);
+	discrete_sound_w(machine, CRBALOON_LAUGH_EN, enabled);
 }
 
 
@@ -97,40 +97,38 @@ static DISCRETE_SOUND_START(crbaloon)
 	DISCRETE_INPUT_LOGIC(CRBALOON_MUSIC_EN)
 	DISCRETE_INPUT_DATA (CRBALOON_MUSIC_DATA)
 
-	DISCRETE_ADJUSTMENT_TAG(CRBALOON_VR2, 0, 0.5, DISC_LINADJ, "VR2")
-	DISCRETE_ADJUSTMENT_TAG(CRBALOON_VR3, 0, 1,   DISC_LINADJ, "VR3")
+	DISCRETE_ADJUSTMENT_TAG(CRBALOON_VR2, 1, 0, 0.5, DISC_LINADJ, "VR2")
+	DISCRETE_ADJUSTMENT_TAG(CRBALOON_VR3, 1, 0, 1,   DISC_LINADJ, "VR3")
 
 	/************************************************
     * Laugh is a VCO modulated by a constant
     * square wave.
     ************************************************/
 	DISCRETE_555_ASTABLE(NODE_10, 1, RES_K(10), RES_K(100), CAP_U(1), &desc_crbaloon_laugh_osc)
-	DISCRETE_CRFILTER_VREF(NODE_11, NODE_10,
+	DISCRETE_CRFILTER_VREF(NODE_11, 1, NODE_10,
 		1.0/(1.0/RES_K(5) + 1.0/RES_K(10) + 1.0/RES_K(100)), // 5k & 10k are 555 internal
 		CAP_U(10),
 		/* The following will calculate the reference control voltage with no signal applied to the cap. */
 		5.0* (1.0/(1.0/RES_K(10) + 1.0/RES_K(100))) / (RES_K(5)+(1.0/(1.0/RES_K(10) + 1.0/RES_K(100)))) )
 	DISCRETE_555_ASTABLE_CV(NODE_12, CRBALOON_LAUGH_EN, RES_K(1), RES_K(22), CAP_U(.1), NODE_11, &desc_crbaloon_laugh_osc)
-	DISCRETE_MULTIPLY(NODE_13, NODE_12, CRBALOON_VR2)
-	DISCRETE_CRFILTER(CRBALOON_LAUGH_SND, NODE_13, RES_K(20), CAP_U(1))
+	DISCRETE_MULTIPLY(NODE_13, 1, NODE_12, CRBALOON_VR2)
+	DISCRETE_CRFILTER(CRBALOON_LAUGH_SND, 1, NODE_13, RES_K(20), CAP_U(1))
 
 	/************************************************
     * Music Generator is amplitude modulated by a
     * linear ramp.
     ************************************************/
-	/* TO BE FIXED - needs proper modulation */
 	DISCRETE_NOTE(NODE_20, 1, CRBALOON_16H / 2, CRBALOON_MUSIC_DATA, 255, 7, DISC_CLK_IS_FREQ)
-	DISCRETE_DAC_R1(NODE_21, NODE_20, DEFAULT_TTL_V_LOGIC_1, &desc_crbaloon_music_dac)
-	DISCRETE_ONOFF(NODE_22, CRBALOON_MUSIC_EN, NODE_21)
+	DISCRETE_DAC_R1(NODE_21, CRBALOON_MUSIC_EN, NODE_20, DEFAULT_TTL_V_LOGIC_1, &desc_crbaloon_music_dac)
 //  DISCRETE_RAMP(NODE_21, 1, RAMP, GRAD, MIN, MAX, CLAMP)
-	DISCRETE_MULTIPLY(NODE_23, NODE_22, CRBALOON_VR3)
-	DISCRETE_CRFILTER(CRBALOON_MUSIC_SND, NODE_23, RES_K(50), CAP_U(1))
+	DISCRETE_MULTIPLY(NODE_22, 1, NODE_21, CRBALOON_VR3)
+	DISCRETE_CRFILTER(CRBALOON_MUSIC_SND, 1, NODE_22, RES_K(50), CAP_U(1))
 
 	/************************************************
     * Final mix and output.
     ************************************************/
 	DISCRETE_ADDER2(NODE_90, 1, CRBALOON_LAUGH_SND, CRBALOON_MUSIC_SND)
-	DISCRETE_CRFILTER(NODE_91, NODE_90, RES_K(100), CAP_U(1))
+	DISCRETE_CRFILTER(NODE_91, 1, NODE_90, RES_K(100), CAP_U(1))
 
 	DISCRETE_OUTPUT(NODE_91, 65000.0/12)
 
@@ -138,7 +136,7 @@ DISCRETE_SOUND_END
 
 
 
-static const sn76477_interface crbaloon_sn76477_interface =
+static const struct SN76477interface sn76477_interface =
 {
 	RES_K( 47),	/*  4 noise_res          */
 	RES_K(330),	/*  5 filter_res         */
@@ -171,11 +169,11 @@ MACHINE_DRIVER_START( crbaloon_audio )
 
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("sn", SN76477, 0)
-	MDRV_SOUND_CONFIG(crbaloon_sn76477_interface)
+	MDRV_SOUND_ADD(SN76477, 0)
+	MDRV_SOUND_CONFIG(sn76477_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 2.0)
 
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
+	MDRV_SOUND_ADD_TAG("discrete", DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(crbaloon)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 1.0)
 MACHINE_DRIVER_END

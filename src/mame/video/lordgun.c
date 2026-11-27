@@ -36,7 +36,6 @@ Note:   if MAME_DEBUG is defined, pressing Z with:
 ***************************************************************************/
 
 #include "driver.h"
-#include "lordgun.h"
 
 // Variables needed by driver:
 
@@ -47,7 +46,11 @@ UINT16 *lordgun_vram_3, *lordgun_scroll_x_3, *lordgun_scroll_y_3;
 UINT16 *lordgun_scrollram;
 int lordgun_whitescreen;
 
-lordgun_gun_data lordgun_gun[2];
+struct
+{
+	int		scr_x,	scr_y;
+	UINT16	hw_x,	hw_y;
+}	lordgun_gun[2];
 
 
 /***************************************************************************
@@ -118,16 +121,16 @@ WRITE16_HANDLER( lordgun_vram_3_w )
 
 VIDEO_START( lordgun )
 {
-	tilemap_0 = tilemap_create(	machine, get_tile_info_0, tilemap_scan_rows,
+	tilemap_0 = tilemap_create(	get_tile_info_0, tilemap_scan_rows,
 								 8,8, 0x100, 0x40 );
 
-	tilemap_1 = tilemap_create(	machine, get_tile_info_1, tilemap_scan_rows,
+	tilemap_1 = tilemap_create(	get_tile_info_1, tilemap_scan_rows,
 								 16,16, 0x80,0x20 );
 
-	tilemap_2 = tilemap_create(	machine, get_tile_info_2, tilemap_scan_rows,
+	tilemap_2 = tilemap_create(	get_tile_info_2, tilemap_scan_rows,
 								 32,32, 0x40,0x40 );
 
-	tilemap_3 = tilemap_create(	machine, get_tile_info_3, tilemap_scan_rows,
+	tilemap_3 = tilemap_create(	get_tile_info_3, tilemap_scan_rows,
 								 8,8, 0x40,0x20 );
 
 	tilemap_set_scroll_rows(tilemap_0,1);
@@ -183,26 +186,22 @@ static const int lordgun_gun_x_table[] =
 	0x1B3,0x1B4,0x1B5,0x1B6,0x1B7,0x1B8,0x1B9,0x1BA,0x1BB,0x1BC,0x1BD,0x1BE,0x1BF,0x1BF
 };
 
-
-static const char *const gunnames[] = { "LIGHT0_X", "LIGHT1_X", "LIGHT0_Y", "LIGHT1_Y" };
-
 static void lorddgun_calc_gun_scr(running_machine *machine, int i)
 {
-	int x = input_port_read(machine, gunnames[i]) - 0x3c;
-
+	int x = input_port_read_indexed(machine, 5+i) - 0x3c;
 	if ( (x < 0) || (x > sizeof(lordgun_gun_x_table)/sizeof(lordgun_gun_x_table[0])) )
 		x = 0;
 
 	lordgun_gun[i].scr_x = lordgun_gun_x_table[x];
-	lordgun_gun[i].scr_y = input_port_read(machine, gunnames[i+2]);
+	lordgun_gun[i].scr_y = input_port_read_indexed(machine, 7+i);
 }
 
 void lordgun_update_gun(running_machine *machine, int i)
 {
 	const rectangle *visarea = video_screen_get_visible_area(machine->primary_screen);
 
-	lordgun_gun[i].hw_x = input_port_read(machine, gunnames[i]);
-	lordgun_gun[i].hw_y = input_port_read(machine, gunnames[i+2]);
+	lordgun_gun[i].hw_x = input_port_read_indexed(machine, 5+i);
+	lordgun_gun[i].hw_y = input_port_read_indexed(machine, 7+i);
 
 	lorddgun_calc_gun_scr(machine, i);
 
@@ -245,9 +244,10 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		sx	-=	0x18;
 		sy	=	(sy & 0x7ff) - (sy & 0x800);
 
-		drawgfx_transpen(	bitmap,	cliprect, machine->gfx[0],
+		drawgfx(	bitmap,	machine->gfx[0],
 					code,	color,
-					flipx,	flipy,	sx,	sy, 0x3f);
+					flipx,	flipy,	sx,	sy,
+					cliprect, TRANSPARENCY_PEN, 0x3f);
 	}
 }
 
@@ -263,22 +263,22 @@ VIDEO_UPDATE( lordgun )
 	int y;
 
 #ifdef MAME_DEBUG
-if (input_code_pressed(screen->machine, KEYCODE_Z))
+if (input_code_pressed(KEYCODE_Z))
 {
 	int msk = 0;
 
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	msk |= 1;
-	if (input_code_pressed(screen->machine, KEYCODE_W))	msk |= 2;
-	if (input_code_pressed(screen->machine, KEYCODE_E))    msk |= 4;
-	if (input_code_pressed(screen->machine, KEYCODE_R))	msk |= 8;
-	if (input_code_pressed(screen->machine, KEYCODE_A))	msk |= 16;
+	if (input_code_pressed(KEYCODE_Q))	msk |= 1;
+	if (input_code_pressed(KEYCODE_W))	msk |= 2;
+	if (input_code_pressed(KEYCODE_E))    msk |= 4;
+	if (input_code_pressed(KEYCODE_R))	msk |= 8;
+	if (input_code_pressed(KEYCODE_A))	msk |= 16;
 	if (msk != 0) layers_ctrl &= msk;
 }
 #endif
 
 	if (lordgun_whitescreen)
 	{
-		bitmap_fill( bitmap, cliprect , get_white_pen(screen->machine));
+		fillbitmap( bitmap, get_white_pen(screen->machine), cliprect );
 		return 0;
 	}
 
@@ -295,7 +295,7 @@ if (input_code_pressed(screen->machine, KEYCODE_Z))
 	tilemap_set_scrollx( tilemap_3, 0, *lordgun_scroll_x_3 );
 	tilemap_set_scrolly( tilemap_3, 0, *lordgun_scroll_y_3 );
 
-	bitmap_fill( bitmap, cliprect , 0);
+	fillbitmap( bitmap, 0, cliprect );
 
 	if (layers_ctrl & 4)	tilemap_draw(bitmap, cliprect, tilemap_2, 0, 0);
 	if (layers_ctrl & 1)	tilemap_draw(bitmap, cliprect, tilemap_0, 0, 0);

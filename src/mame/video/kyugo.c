@@ -60,11 +60,11 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( kyugo )
 {
-	color_codes = memory_region(machine, "proms") + 0x300;
+	color_codes = memory_region(REGION_PROMS) + 0x300;
 
 
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,  8,8, 64,32);
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,       8,8, 64,32);
+	fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows,  8,8, 64,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,       8,8, 64,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 
@@ -151,7 +151,7 @@ WRITE8_HANDLER( kyugo_flipscreen_w )
 	{
 		flipscreen = (data & 0x01);
 
-		tilemap_set_flip_all(space->machine, (flipscreen ? (TILEMAP_FLIPX | TILEMAP_FLIPY): 0));
+		tilemap_set_flip(ALL_TILEMAPS, (flipscreen ? (TILEMAP_FLIPX | TILEMAP_FLIPY): 0));
 	}
 }
 
@@ -207,11 +207,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			}
 
 
-			drawgfx_transpen( bitmap, cliprect,machine->gfx[2],
+			drawgfx( bitmap, machine->gfx[2],
 					 code,
 					 color,
 					 flipx,flipy,
-					 sx,flipscreen ? sy - 16*y : sy + 16*y, 0 );
+					 sx,flipscreen ? sy - 16*y : sy + 16*y,
+					 cliprect,TRANSPARENCY_PEN, 0 );
 		 }
 	}
 }

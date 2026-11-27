@@ -59,20 +59,19 @@ DISCRETE_SOUND_START(llander)
 	DISCRETE_INPUT_PULSE(LLANDER_NOISE_RESET, 1)
 
 	DISCRETE_LFSR_NOISE(NODE_20, 1, LLANDER_NOISE_RESET, 12000, 1, 0, 0, &llander_lfsr)	// 12KHz Noise source for thrust
-	DISCRETE_RCFILTER(LLANDER_NOISE, NODE_20, 2247, 1e-6)
+	DISCRETE_RCFILTER(LLANDER_NOISE, 1, NODE_20, 2247, 1e-6)
 
 	DISCRETE_SQUAREWFIX(LLANDER_TONE_3K_SND, LLANDER_TONE3K_EN, 3000, 9.2, 50, 0, 0)	// 3KHz
 
 	DISCRETE_SQUAREWFIX(LLANDER_TONE_6K_SND, LLANDER_TONE6K_EN, 6000, 9.2, 50, 0, 0)	// 6KHz
 
-	DISCRETE_MULTIPLY(NODE_30, LLANDER_NOISE, LLANDER_THRUST_DATA)	// Mix in 12KHz Noise source for thrust
+	DISCRETE_MULTIPLY(NODE_30, 1, LLANDER_NOISE, LLANDER_THRUST_DATA)	// Mix in 12KHz Noise source for thrust
 	/* TBD - replace this line with a Sallen-Key Bandpass macro */
 	DISCRETE_FILTER2(NODE_31, 1, NODE_30, 89.5, (1.0 / 7.6), DISC_FILTER_BANDPASS)
-	DISCRETE_MULTIPLY(NODE_32, NODE_30, 1000.0/600.0)	// Explode adds original noise source onto filtered source
-	DISCRETE_ONOFF(NODE_33, LLANDER_EXPLOD_EN, NODE_32)
-	DISCRETE_ADDER2(NODE_34, 1, NODE_31, NODE_33)
+	DISCRETE_MULTIPLY(NODE_32, LLANDER_EXPLOD_EN, NODE_30, 1000.0/600.0)	// Explode adds original noise source onto filtered source
+	DISCRETE_ADDER2(NODE_33, 1, NODE_31, NODE_32)
 	/* TBD - replace this line with a Active Lowpass macro */
-	DISCRETE_FILTER1(LLANDER_THRUST_EXPLOD_SND, 1, NODE_34, 560, DISC_FILTER_LOWPASS)
+	DISCRETE_FILTER1(LLANDER_THRUST_EXPLOD_SND, 1, NODE_33, 560, DISC_FILTER_LOWPASS)
 
 	DISCRETE_ADDER3(NODE_90, 1, LLANDER_TONE_3K_SND, LLANDER_TONE_6K_SND, LLANDER_THRUST_EXPLOD_SND)	// Mix all four sound sources
 	DISCRETE_GAIN(NODE_91, NODE_90, 65534.0/(9.2+9.2+600+1000))
@@ -80,17 +79,17 @@ DISCRETE_SOUND_START(llander)
 	DISCRETE_OUTPUT(NODE_90, 65534.0/(9.2+9.2+600+1000))		// Take the output from the mixer
 DISCRETE_SOUND_END
 
-WRITE8_DEVICE_HANDLER( llander_snd_reset_w )
+WRITE8_HANDLER( llander_snd_reset_w )
 {
 	/* Resets the LFSR that is used for the white noise generator       */
-	discrete_sound_w(device, LLANDER_NOISE_RESET, 0);				/* Reset */
+	discrete_sound_w(machine, LLANDER_NOISE_RESET, 0);				/* Reset */
 }
 
-WRITE8_DEVICE_HANDLER( llander_sounds_w )
+WRITE8_HANDLER( llander_sounds_w )
 {
-	discrete_sound_w(device, LLANDER_THRUST_DATA, data & 0x07);		/* Thrust volume */
-	discrete_sound_w(device, LLANDER_TONE3K_EN, data & 0x10);		/* Tone 3KHz enable */
-	discrete_sound_w(device, LLANDER_TONE6K_EN, data & 0x20);		/* Tone 6KHz enable */
-	discrete_sound_w(device, LLANDER_EXPLOD_EN, data & 0x08);		/* Explosion */
+	discrete_sound_w(machine, LLANDER_THRUST_DATA, data & 0x07);		/* Thrust volume */
+	discrete_sound_w(machine, LLANDER_TONE3K_EN, data & 0x10);		/* Tone 3KHz enable */
+	discrete_sound_w(machine, LLANDER_TONE6K_EN, data & 0x20);		/* Tone 6KHz enable */
+	discrete_sound_w(machine, LLANDER_EXPLOD_EN, data & 0x08);		/* Explosion */
 }
 

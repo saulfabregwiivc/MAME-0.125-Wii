@@ -24,12 +24,12 @@
 #define DRIVER_RECURSIVE
 
 /* step 1: declare all external references */
-#define DRIVER(NAME) GAME_EXTERN(NAME);
+#define DRIVER(NAME) extern game_driver driver_##NAME;
 #include "tiny.c"
 
 /* step 2: define the drivers[] array */
 #undef DRIVER
-#define DRIVER(NAME) &GAME_NAME(NAME),
+#define DRIVER(NAME) &driver_##NAME,
 const game_driver * const drivers[] =
 {
 #include "tiny.c"
@@ -51,9 +51,8 @@ const game_driver * const drivers[] =
 	DRIVER( crash )		/* (c) 1979 Exidy */
 	DRIVER( ripcord )	/* (c) 1979 Exidy */
 	DRIVER( starfire )	/* (c) 1979 Exidy */
-	DRIVER( starfirea )	/* (c) 1979 Exidy */
+	DRIVER( starfira )	/* (c) 1979 Exidy */
 	DRIVER( fireone )	/* (c) 1979 Exidy */
 	DRIVER( starfir2 )	/* (c) 1979 Exidy */
-	DRIVER( wrally )	/* (c) 1993 - Ref 930705 */
 
 #endif	/* DRIVER_RECURSIVE */

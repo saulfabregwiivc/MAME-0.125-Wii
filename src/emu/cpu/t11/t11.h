@@ -1,16 +1,12 @@
 /*** T-11: Portable DEC T-11 emulator ******************************************/
 
-#pragma once
-
-#ifndef __T11_H__
-#define __T11_H__
+#ifndef _T11_H
+#define _T11_H
 
 #include "cpuintrf.h"
 
-enum
-{
-	T11_R0=1, T11_R1, T11_R2, T11_R3, T11_R4, T11_R5, T11_SP, T11_PC, T11_PSW
-};
+enum {
+	T11_R0=1, T11_R1, T11_R2, T11_R3, T11_R4, T11_R5, T11_SP, T11_PC, T11_PSW };
 
 #define T11_IRQ0        0      /* IRQ0 */
 #define T11_IRQ1		1	   /* IRQ1 */
@@ -33,9 +29,22 @@ struct t11_setup
 };
 
 
-extern CPU_GET_INFO( t11 );
-#define CPU_T11 CPU_GET_INFO_NAME( t11 )
+extern void t11_get_info(UINT32 state, cpuinfo *info);
 
-CPU_DISASSEMBLE( t11 );
+/****************************************************************************/
+/* Read a byte from given memory location                                   */
+/****************************************************************************/
+#define T11_RDMEM(A) ((unsigned)program_read_byte_16le(A))
+#define T11_RDMEM_WORD(A) ((unsigned)program_read_word_16le(A))
 
-#endif /* __T11_H__ */
+/****************************************************************************/
+/* Write a byte to given memory location                                    */
+/****************************************************************************/
+#define T11_WRMEM(A,V) (program_write_byte_16le(A,V))
+#define T11_WRMEM_WORD(A,V) (program_write_word_16le(A,V))
+
+#ifdef ENABLE_DEBUGGER
+offs_t t11_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif
+
+#endif /* _T11_H */

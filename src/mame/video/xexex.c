@@ -34,18 +34,18 @@ static void xexex_tile_callback(int layer, int *code, int *color, int *flags)
 
 VIDEO_START( xexex )
 {
-	const char * region = "gfx3";
+	int region = REGION_GFX3;
 
 	assert(video_screen_get_format(machine->primary_screen) == BITMAP_FORMAT_RGB32);
 
 	cur_alpha = 0;
 
 	K053251_vh_start(machine);
-	K054338_vh_start(machine);
-	K053250_vh_start(machine, 1, &region);
+	K054338_vh_start();
+	K053250_vh_start(1, &region);
 
-	K056832_vh_start(machine, "gfx1", K056832_BPP_4, 1, NULL, xexex_tile_callback, 0);
-	K053247_vh_start(machine, "gfx2", -48, 32, NORMAL_PLANE_ORDER, xexex_sprite_callback);
+	K056832_vh_start(machine,REGION_GFX1, K056832_BPP_4, 1, NULL, xexex_tile_callback, 0);
+	K053247_vh_start(machine,REGION_GFX2, -48, 32, NORMAL_PLANE_ORDER, xexex_sprite_callback);
 
 	// Xexex has relative plane offsets of -2,2,4,6 vs. -2,0,2,3 in MW and GX.
 	K056832_set_LayerOffset(0, -2, 16);
@@ -112,7 +112,7 @@ VIDEO_UPDATE( xexex )
 	K054338_update_all_shadows(screen->machine);
 	K054338_fill_backcolor(screen->machine, bitmap, 0);
 
-	bitmap_fill(screen->machine->priority_bitmap, cliprect, 0);
+	fillbitmap(priority_bitmap, 0, cliprect);
 
 	for (plane=0; plane<4; plane++)
 	{
@@ -134,7 +134,7 @@ VIDEO_UPDATE( xexex )
 
 		if (alpha > 0)
 		{
-			K056832_tilemap_draw(screen->machine, bitmap, cliprect, 1, TILEMAP_DRAW_ALPHA(alpha), 0);
+			K056832_tilemap_draw(screen->machine, bitmap, cliprect, 1, (alpha >= 255) ? 0 : TILEMAP_DRAW_ALPHA, 0);
 		}
 	}
 

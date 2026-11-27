@@ -1,38 +1,37 @@
 /***************************************************************************
 
-    Namco 50XX
+Namco 50XX
 
-    This custom chip is a Fujitsu MB8842 MCU programmed to act as a
-    protection device. It keeps track of the players scores, and checks if
-    a high score has been obtained or bonus lives should be awarded. The
-    main CPU has a range of commands to increment/decrement the score by
-    various fixed amounts.
+This custom chip is a Fujitsu MB8842 MCU programmed to act as a protection
+device. It keeps track of the players scores, and checks if a high score has
+been obtained or bonus lives should be awarded. The main CPU has a range of
+commands to increment/decrement the score by various fixed amounts.
 
-    The device is used to its full potential only by Bosconian; Xevious
-    uses it too, but only to do a protection check on startup.
+The device is used to its full potential only by Bosconian; Xevious uses it
+too, but only to do a protection check on startup.
 
-    CMD = command from main CPU
-    ANS = answer to main CPU
+CMD = command from main CPU
+ANS = answer to main CPU
 
-    The chip reads/writes the I/O ports when the /IRQ is pulled down. Pin 21
-    determines whether a read or write should happen (1=R, 0=W).
+The chip reads/writes the I/O ports when the /IRQ is pulled down. Pin 21
+determines whether a read or write should happen (1=R, 0=W).
 
-                  +------+
-                EX|1   28|Vcc
-                 X|2   27|K3 (CMD7)
-            /RESET|3   26|K2 (CMD6)
-         (ANS0) O0|4   25|K1 (CMD5)
-         (ANS1) O1|5   24|K0 (CMD4)
-         (ANS2) O2|6   23|R10/IRQ
-         (ANS3) O3|7   22|R9/TC (n.c.)
-         (ANS4) O4|8   21|R8 (R/W)
-         (ANS5) O5|9   20|R7 (n.c.)
-         (ANS6) O6|10  19|R6 (n.c.)
-         (ANS7) O7|11  18|R5 (n.c.)
-         (CMD0) R7|12  17|R4 (n.c.)
-         (CMD1) R0|13  16|R3 (CMD3)
-               GND|14  15|R2 (CMD2)
-                  +------+
+      +------+
+ EXTAL|1   28|Vcc
+  XTAL|2   27|CMD7
+/RESET|3   26|CMD6
+  ANS0|4   25|CMD5
+  ANS1|5   24|CMD4
+  ANS2|6   23|/IRQ
+  ANS3|7   22|n.c.
+  ANS4|8   21|R/W
+  ANS5|9   20|n.c.
+  ANS6|10  19|n.c.
+  ANS7|11  18|n.c.
+  CMD0|12  17|n.c.
+  CMD1|13  16|CMD3
+   GND|14  15|CMD2
+      +------+
 
 
 
@@ -131,130 +130,104 @@ Flags: 80=high score, 40=first bonus, 20=interval bonus, 10=?
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "namco50.h"
 #include "cpu/mb88xx/mb88xx.h"
 
 
-typedef struct _namco_50xx_state namco_50xx_state;
-struct _namco_50xx_state
-{
-	const device_config *	cpu;
-	UINT8					latched_cmd;
-	UINT8					latched_rw;
-	UINT8					portO;
-};
-
-INLINE namco_50xx_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == NAMCO_50XX);
-
-	return (namco_50xx_state *)device->token;
-}
-
+static UINT8 latched_cmd[2];
+static UINT8 latched_rw[2];
+static UINT8 portO[2];
 
 
 static TIMER_CALLBACK( namco_50xx_latch_callback )
 {
-	namco_50xx_state *state = get_safe_token((const device_config *)ptr);
-	state->latched_cmd = param;
-	state->latched_rw = 1;
+	latched_cmd[0] = param;
+	latched_rw[0] = 1;
+}
+
+static TIMER_CALLBACK( namco_50xx_2_latch_callback )
+{
+	latched_cmd[1] = param;
+	latched_rw[1] = 1;
 }
 
 
 static TIMER_CALLBACK( namco_50xx_readrequest_callback )
 {
-	namco_50xx_state *state = get_safe_token((const device_config *)ptr);
-	state->latched_rw = 0;
+	latched_rw[0] = 0;
+}
+
+static TIMER_CALLBACK( namco_50xx_2_readrequest_callback )
+{
+	latched_rw[1] = 0;
 }
 
 
 static READ8_HANDLER( namco_50xx_K_r )
 {
-	namco_50xx_state *state = get_safe_token(space->cpu->owner);
-	return state->latched_cmd >> 4;
+	return latched_cmd[0] >> 4;
 }
 
 static READ8_HANDLER( namco_50xx_R0_r )
 {
-	namco_50xx_state *state = get_safe_token(space->cpu->owner);
-	return state->latched_cmd & 0x0f;
+	return latched_cmd[0] & 0x0f;
 }
 
 static READ8_HANDLER( namco_50xx_R2_r )
 {
-	namco_50xx_state *state = get_safe_token(space->cpu->owner);
-	return state->latched_rw & 1;
+	return latched_rw[0] & 1;
 }
 
+
+
+static READ8_HANDLER( namco_50xx_2_K_r )
+{
+	return latched_cmd[1] >> 4;
+}
+
+static READ8_HANDLER( namco_50xx_2_R0_r )
+{
+	return latched_cmd[1] & 0x0f;
+}
+
+static READ8_HANDLER( namco_50xx_2_R2_r )
+{
+	return latched_rw[1] & 1;
+}
 
 
 static WRITE8_HANDLER( namco_50xx_O_w )
 {
-	namco_50xx_state *state = get_safe_token(space->cpu->owner);
 	UINT8 out = (data & 0x0f);
 	if (data & 0x10)
-		state->portO = (state->portO & 0x0f) | (out << 4);
+		portO[0] = (portO[0] & 0x0f) | (out << 4);
 	else
-		state->portO = (state->portO & 0xf0) | (out);
+		portO[0] = (portO[0] & 0xf0) | (out);
 }
 
 
 
-
-static TIMER_CALLBACK( namco_50xx_irq_clear )
+static WRITE8_HANDLER( namco_50xx_2_O_w )
 {
-	namco_50xx_state *state = get_safe_token((const device_config *)ptr);
-	cpu_set_input_line(state->cpu, 0, CLEAR_LINE);
-}
-
-static void namco_50xx_irq_set(const device_config *device)
-{
-	namco_50xx_state *state = get_safe_token(device);
-
-	cpu_set_input_line(state->cpu, 0, ASSERT_LINE);
-
-	// The execution time of one instruction is ~4us, so we must make sure to
-	// give the cpu time to poll the /IRQ input before we clear it.
-	// The input clock to the 06XX interface chip is 64H, that is
-	// 18432000/6/64 = 48kHz, so it makes sense for the irq line to be
-	// asserted for one clock cycle ~= 21us.
-	timer_set(device->machine, ATTOTIME_IN_USEC(21), (void *)device, 0, namco_50xx_irq_clear);
-}
-
-WRITE8_DEVICE_HANDLER( namco_50xx_write )
-{
-	timer_call_after_resynch(device->machine, (void *)device, data, namco_50xx_latch_callback);
-
-	namco_50xx_irq_set(device);
+	UINT8 out = (data & 0x0f);
+	if (data & 0x10)
+		portO[1] = (portO[1] & 0x0f) | (out << 4);
+	else
+		portO[1] = (portO[1] & 0xf0) | (out);
 }
 
 
-void namco_50xx_read_request(const device_config *device)
-{
-	timer_call_after_resynch(device->machine, (void *)device, 0, namco_50xx_readrequest_callback);
 
-	namco_50xx_irq_set(device);
-}
+ADDRESS_MAP_START( namco_50xx_map_program, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x000, 0x7ff) AM_ROM
+ADDRESS_MAP_END
 
+ADDRESS_MAP_START( namco_50xx_map_data, ADDRESS_SPACE_DATA, 8 )
+	AM_RANGE(0x00, 0x7f) AM_RAM
+ADDRESS_MAP_END
 
-READ8_DEVICE_HANDLER( namco_50xx_read )
-{
-	namco_50xx_state *state = get_safe_token(device);
-	UINT8 res = state->portO;
-
-	namco_50xx_read_request(device);
-
-	return res;
-}
-
-
-/***************************************************************************
-    DEVICE INTERFACE
-***************************************************************************/
-
-static ADDRESS_MAP_START( namco_50xx_map_io, ADDRESS_SPACE_IO, 8 )
+ADDRESS_MAP_START( namco_50xx_map_io, ADDRESS_SPACE_IO, 8 )
 	AM_RANGE(MB88_PORTK,  MB88_PORTK)  AM_READ(namco_50xx_K_r)
 	AM_RANGE(MB88_PORTO,  MB88_PORTO)  AM_WRITE(namco_50xx_O_w)
 	AM_RANGE(MB88_PORTR0, MB88_PORTR0) AM_READ(namco_50xx_R0_r)
@@ -262,42 +235,105 @@ static ADDRESS_MAP_START( namco_50xx_map_io, ADDRESS_SPACE_IO, 8 )
 ADDRESS_MAP_END
 
 
-static MACHINE_DRIVER_START( namco_50xx )
-	MDRV_CPU_ADD("mcu", MB8842, DERIVED_CLOCK(1,1))		/* parent clock, internally divided by 6 */
-	MDRV_CPU_IO_MAP(namco_50xx_map_io)
-MACHINE_DRIVER_END
+
+ADDRESS_MAP_START( namco_50xx_2_map_program, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x000, 0x7ff) AM_ROM
+ADDRESS_MAP_END
+
+ADDRESS_MAP_START( namco_50xx_2_map_data, ADDRESS_SPACE_DATA, 8 )
+	AM_RANGE(0x00, 0x7f) AM_RAM
+ADDRESS_MAP_END
+
+ADDRESS_MAP_START( namco_50xx_2_map_io, ADDRESS_SPACE_IO, 8 )
+	AM_RANGE(MB88_PORTK,  MB88_PORTK)  AM_READ(namco_50xx_2_K_r)
+	AM_RANGE(MB88_PORTO,  MB88_PORTO)  AM_WRITE(namco_50xx_2_O_w)
+	AM_RANGE(MB88_PORTR0, MB88_PORTR0) AM_READ(namco_50xx_2_R0_r)
+	AM_RANGE(MB88_PORTR2, MB88_PORTR2) AM_READ(namco_50xx_2_R2_r)
+ADDRESS_MAP_END
 
 
-ROM_START( namco_50xx )
-	ROM_REGION( 0x800, "mcu", ROMREGION_LOADBYNAME )
-	ROM_LOAD( "50xx.bin",     0x0000, 0x0800, CRC(a0acbaf7) SHA1(f03c79451e73b3a93c1591cdb27fedc9f130508d) )
-ROM_END
 
-
-/*-------------------------------------------------
-    device start callback
--------------------------------------------------*/
-
-static DEVICE_START( namco_50xx )
+static TIMER_CALLBACK( namco_50xx_irq_clear )
 {
-	namco_50xx_state *state = get_safe_token(device);
-	astring *tempstring = astring_alloc();
+	cpunum_set_input_line(machine, param, 0, CLEAR_LINE);
+}
 
-	/* find our CPU */
-	state->cpu = cputag_get_cpu(device->machine, device_build_tag(tempstring, device, "mcu"));
-	assert(state->cpu != NULL);
-	astring_free(tempstring);
+static void namco_50xx_irq_set(int cpunum)
+{
+	cpunum_set_input_line(Machine, cpunum, 0, ASSERT_LINE);
+
+	// The execution time of one instruction is ~4us, so we must make sure to
+	// give the cpu time to poll the /IRQ input before we clear it.
+	// The input clock to the 06XX interface chip is 64H, that is
+	// 18432000/6/64 = 48kHz, so it makes sense for the irq line to be
+	// asserted for one clock cycle ~= 21us.
+	timer_set(ATTOTIME_IN_USEC(21), NULL, cpunum, namco_50xx_irq_clear);
+}
+
+void namco_50xx_write(UINT8 data)
+{
+	int cpunum = mame_find_cpu_index(Machine, CPUTAG_50XX);
+
+	if (cpunum == -1)
+		return;
+
+	timer_call_after_resynch(NULL, data, namco_50xx_latch_callback);
+
+	namco_50xx_irq_set(cpunum);
+}
+
+void namco_50xx_2_write(UINT8 data)
+{
+	int cpunum = mame_find_cpu_index(Machine, CPUTAG_50XX_2);
+
+	if (cpunum == -1)
+		return;
+
+	timer_call_after_resynch(NULL, data, namco_50xx_2_latch_callback);
+
+	namco_50xx_irq_set(cpunum);
 }
 
 
-/*-------------------------------------------------
-    device definition
--------------------------------------------------*/
+void namco_50xx_read_request(void)
+{
+	int cpunum = mame_find_cpu_index(Machine, CPUTAG_50XX);
 
-static const char DEVTEMPLATE_SOURCE[] = __FILE__;
+	if (cpunum == -1)
+		return;
 
-#define DEVTEMPLATE_ID(p,s)		p##namco_50xx##s
-#define DEVTEMPLATE_FEATURES	DT_HAS_START | DT_HAS_ROM_REGION | DT_HAS_MACHINE_CONFIG
-#define DEVTEMPLATE_NAME		"Namco 50xx"
-#define DEVTEMPLATE_FAMILY		"Namco I/O"
-#include "devtempl.h"
+	timer_call_after_resynch(NULL, 0, namco_50xx_readrequest_callback);
+
+	namco_50xx_irq_set(cpunum);
+}
+
+void namco_50xx_2_read_request(void)
+{
+	int cpunum = mame_find_cpu_index(Machine, CPUTAG_50XX_2);
+
+	if (cpunum == -1)
+		return;
+
+	timer_call_after_resynch(NULL, 0, namco_50xx_2_readrequest_callback);
+
+	namco_50xx_irq_set(cpunum);
+}
+
+
+UINT8 namco_50xx_read(void)
+{
+	UINT8 res = portO[0];
+
+	namco_50xx_read_request();
+
+	return res;
+}
+
+UINT8 namco_50xx_2_read(void)
+{
+	UINT8 res = portO[1];
+
+	namco_50xx_2_read_request();
+
+	return res;
+}

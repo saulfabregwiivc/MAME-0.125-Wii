@@ -4,6 +4,8 @@
 #define TC0480SCP_GFX_NUM 1
 #define TC0100SCN_GFX_NUM 1
 
+extern UINT8 TC0360PRI_regs[16];
+
 struct tempsprite
 {
 	int gfx;
@@ -34,16 +36,16 @@ static VIDEO_START( slapshot_core )
 {
 	int i;
 
-	spriteram_delayed = auto_alloc_array(machine, UINT16, spriteram_size/2);
-	spriteram_buffered = auto_alloc_array(machine, UINT16, spriteram_size/2);
-	spritelist = auto_alloc_array(machine, struct tempsprite, 0x400);
+	spriteram_delayed = auto_malloc(spriteram_size);
+	spriteram_buffered = auto_malloc(spriteram_size);
+	spritelist = auto_malloc(0x400 * sizeof(*spritelist));
 
-	if (has_TC0480SCP(machine))	/* it's a tc0480scp game */
+	if (has_TC0480SCP())	/* it's a tc0480scp game */
 		TC0480SCP_vh_start(machine,TC0480SCP_GFX_NUM,taito_hide_pixels,30,9,-1,1,0,2,256);
 	else	/* it's a tc0100scn game */
 		TC0100SCN_vh_start(machine,1,TC0100SCN_GFX_NUM,taito_hide_pixels,0,0,0,0,0,0);
 
-	TC0360PRI_vh_start(machine);	/* Purely for save-state purposes */
+	TC0360PRI_vh_start();	/* Purely for save-state purposes */
 
 	for (i = 0; i < 8; i ++)
 		spritebank[i] = 0x400 * i;
@@ -51,13 +53,13 @@ static VIDEO_START( slapshot_core )
 	sprites_disabled = 1;
 	sprites_active_area = 0;
 
-	state_save_register_global(machine, taito_hide_pixels);
-	state_save_register_global(machine, taito_sprite_type);
-	state_save_register_global_array(machine, spritebank);
-	state_save_register_global(machine, sprites_disabled);
-	state_save_register_global(machine, sprites_active_area);
-	state_save_register_global_pointer(machine, spriteram_delayed, spriteram_size/2);
-	state_save_register_global_pointer(machine, spriteram_buffered, spriteram_size/2);
+	state_save_register_global(taito_hide_pixels);
+	state_save_register_global(taito_sprite_type);
+	state_save_register_global_array(spritebank);
+	state_save_register_global(sprites_disabled);
+	state_save_register_global(sprites_active_area);
+	state_save_register_global_pointer(spriteram_delayed, spriteram_size/2);
+	state_save_register_global_pointer(spriteram_buffered, spriteram_size/2);
 }
 
 VIDEO_START( slapshot )
@@ -410,12 +412,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 			}
 			else
 			{
-				drawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+				drawgfxzoom(bitmap,machine->gfx[0],
 						sprite_ptr->code,
 						sprite_ptr->color,
 						sprite_ptr->flipx,sprite_ptr->flipy,
 						sprite_ptr->x,sprite_ptr->y,
-						sprite_ptr->zoomx,sprite_ptr->zoomy,0);
+						cliprect,TRANSPARENCY_PEN,0,
+						sprite_ptr->zoomx,sprite_ptr->zoomy);
 			}
 		}
 	}
@@ -426,13 +429,14 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 	{
 		sprite_ptr--;
 
-		pdrawgfxzoom_transpen(bitmap,cliprect,machine->gfx[0],
+		pdrawgfxzoom(bitmap,machine->gfx[0],
 				sprite_ptr->code,
 				sprite_ptr->color,
 				sprite_ptr->flipx,sprite_ptr->flipy,
 				sprite_ptr->x,sprite_ptr->y,
+				cliprect,TRANSPARENCY_PEN,0,
 				sprite_ptr->zoomx,sprite_ptr->zoomy,
-				machine->priority_bitmap,sprite_ptr->primask,0);
+				sprite_ptr->primask);
 	}
 }
 
@@ -520,31 +524,31 @@ VIDEO_UPDATE( slapshot )
 #endif
 
 #ifdef MAME_DEBUG
-	if (input_code_pressed_once (screen->machine, KEYCODE_Z))
+	if (input_code_pressed_once (KEYCODE_Z))
 	{
 		dislayer[0] ^= 1;
 		popmessage("bg0: %01x",dislayer[0]);
 	}
 
-	if (input_code_pressed_once (screen->machine, KEYCODE_X))
+	if (input_code_pressed_once (KEYCODE_X))
 	{
 		dislayer[1] ^= 1;
 		popmessage("bg1: %01x",dislayer[1]);
 	}
 
-	if (input_code_pressed_once (screen->machine, KEYCODE_C))
+	if (input_code_pressed_once (KEYCODE_C))
 	{
 		dislayer[2] ^= 1;
 		popmessage("bg2: %01x",dislayer[2]);
 	}
 
-	if (input_code_pressed_once (screen->machine, KEYCODE_V))
+	if (input_code_pressed_once (KEYCODE_V))
 	{
 		dislayer[3] ^= 1;
 		popmessage("bg3: %01x",dislayer[3]);
 	}
 
-	if (input_code_pressed_once (screen->machine, KEYCODE_B))
+	if (input_code_pressed_once (KEYCODE_B))
 	{
 		dislayer[4] ^= 1;
 		popmessage("text: %01x",dislayer[4]);
@@ -576,28 +580,28 @@ VIDEO_UPDATE( slapshot )
 	spritepri[2] = TC0360PRI_regs[7] & 0x0f;
 	spritepri[3] = TC0360PRI_regs[7] >> 4;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);
 
 #ifdef MAME_DEBUG
 	if (dislayer[layer[0]]==0)
 #endif
-		TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[0],0,1);
+		TC0480SCP_tilemap_draw(bitmap,cliprect,layer[0],0,1);
 
 #ifdef MAME_DEBUG
 	if (dislayer[layer[1]]==0)
 #endif
-		TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[1],0,2);
+		TC0480SCP_tilemap_draw(bitmap,cliprect,layer[1],0,2);
 
 #ifdef MAME_DEBUG
 	if (dislayer[layer[2]]==0)
 #endif
-		TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[2],0,4);
+		TC0480SCP_tilemap_draw(bitmap,cliprect,layer[2],0,4);
 
 #ifdef MAME_DEBUG
 	if (dislayer[layer[3]]==0)
 #endif
-		TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[3],0,8);
+		TC0480SCP_tilemap_draw(bitmap,cliprect,layer[3],0,8);
 
 	{
 		int primasks[4] = {0,0,0,0};
@@ -623,7 +627,7 @@ VIDEO_UPDATE( slapshot )
 #ifdef MAME_DEBUG
 	if (dislayer[layer[4]]==0)
 #endif
-	TC0480SCP_tilemap_draw(screen->machine,bitmap,cliprect,layer[4],0,0);
+	TC0480SCP_tilemap_draw(bitmap,cliprect,layer[4],0,0);
 	return 0;
 }
 

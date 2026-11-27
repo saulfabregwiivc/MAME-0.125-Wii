@@ -40,8 +40,7 @@ typedef struct
 	const unsigned char *wave;
 } k005289_sound_channel;
 
-typedef struct _k005289_state k005289_state;
-struct _k005289_state
+struct k005289_info
 {
 	k005289_sound_channel channel_list[2];
 
@@ -61,24 +60,15 @@ struct _k005289_state
 	int k005289_A_latch,k005289_B_latch;
 };
 
-INLINE k005289_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_K005289);
-	return (k005289_state *)device->token;
-}
-
 /* build a table to divide by the number of voices */
-static void make_mixer_table(running_machine *machine, k005289_state *info, int voices)
+static int make_mixer_table(struct k005289_info *info, int voices)
 {
 	int count = voices * 128;
 	int i;
 	int gain = 16;
 
 	/* allocate memory */
-	info->mixer_table = auto_alloc_array(machine, INT16, 256 * voices);
+	info->mixer_table = auto_malloc(256 * voices * sizeof(INT16));
 
 	/* find the middle of the table */
 	info->mixer_lookup = info->mixer_table + (128 * voices);
@@ -91,20 +81,22 @@ static void make_mixer_table(running_machine *machine, k005289_state *info, int 
 		info->mixer_lookup[ i] = val;
 		info->mixer_lookup[-i] = -val;
 	}
+
+	return 0;
 }
 
 
 /* generate sound to the mix buffer */
-static STREAM_UPDATE( K005289_update )
+static void K005289_update(void *param, stream_sample_t **inputs, stream_sample_t **_buffer, int length)
 {
-	k005289_state *info = (k005289_state *)param;
+	struct k005289_info *info = param;
 	k005289_sound_channel *voice=info->channel_list;
-	stream_sample_t *buffer = outputs[0];
+	stream_sample_t *buffer = _buffer[0];
 	short *mix;
 	int i,v,f;
 
 	/* zap the contents of the mixer buffer */
-	memset(info->mixer_buffer, 0, samples * sizeof(INT16));
+	memset(info->mixer_buffer, 0, length * sizeof(INT16));
 
 	v=voice[0].volume;
 	f=voice[0].frequency;
@@ -116,7 +108,7 @@ static STREAM_UPDATE( K005289_update )
 		mix = info->mixer_buffer;
 
 		/* add our contribution */
-		for (i = 0; i < samples; i++)
+		for (i = 0; i < length; i++)
 		{
 			int offs;
 
@@ -139,7 +131,7 @@ static STREAM_UPDATE( K005289_update )
 		mix = info->mixer_buffer;
 
 		/* add our contribution */
-		for (i = 0; i < samples; i++)
+		for (i = 0; i < length; i++)
 		{
 			int offs;
 
@@ -154,29 +146,33 @@ static STREAM_UPDATE( K005289_update )
 
 	/* mix it down */
 	mix = info->mixer_buffer;
-	for (i = 0; i < samples; i++)
+	for (i = 0; i < length; i++)
 		*buffer++ = info->mixer_lookup[*mix++];
 }
 
-static DEVICE_START( k005289 )
+static void *k005289_start(int sndindex, int clock, const void *config)
 {
 	k005289_sound_channel *voice;
-	k005289_state *info = get_safe_token(device);
+	const struct k005289_interface *intf = config;
+	struct k005289_info *info;
 
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 	voice = info->channel_list;
 
 	/* get stream channels */
-	info->rate = device->clock/16;
-	info->stream = stream_create(device, 0, 1, info->rate, info, K005289_update);
-	info->mclock = device->clock;
+	info->rate = clock/16;
+	info->stream = stream_create(0, 1, info->rate, info, K005289_update);
+	info->mclock = clock;
 
 	/* allocate a pair of buffers to mix into - 1 second's worth should be more than enough */
-	info->mixer_buffer = auto_alloc_array(device->machine, short, 2 * info->rate);
+	info->mixer_buffer = auto_malloc(2 * sizeof(short) * info->rate);
 
 	/* build the mixer table */
-	make_mixer_table(device->machine, info, 2);
+	if (make_mixer_table(info, 2))
+		return NULL;
 
-	info->sound_prom = device->region;
+	info->sound_prom = memory_region(intf->region);
 
 	/* reset all the voices */
 	voice[0].frequency = 0;
@@ -187,12 +183,14 @@ static DEVICE_START( k005289 )
 	voice[1].volume = 0;
 	voice[1].wave = &info->sound_prom[0x100];
 	voice[1].counter = 0;
+
+	return info;
 }
 
 
 /********************************************************************************/
 
-static void k005289_recompute(k005289_state *info)
+static void k005289_recompute(struct k005289_info *info)
 {
 	k005289_sound_channel *voice = info->channel_list;
 
@@ -206,44 +204,44 @@ static void k005289_recompute(k005289_state *info)
 	voice[1].wave = &info->sound_prom[32 * info->k005289_B_waveform + 0x100];
 }
 
-WRITE8_DEVICE_HANDLER( k005289_control_A_w )
+WRITE8_HANDLER( k005289_control_A_w )
 {
-	k005289_state *info = get_safe_token(device);
+	struct k005289_info *info = sndti_token(SOUND_K005289, 0);
 	info->k005289_A_volume=data&0xf;
 	info->k005289_A_waveform=data>>5;
 	k005289_recompute(info);
 }
 
-WRITE8_DEVICE_HANDLER( k005289_control_B_w )
+WRITE8_HANDLER( k005289_control_B_w )
 {
-	k005289_state *info = get_safe_token(device);
+	struct k005289_info *info = sndti_token(SOUND_K005289, 0);
 	info->k005289_B_volume=data&0xf;
 	info->k005289_B_waveform=data>>5;
 	k005289_recompute(info);
 }
 
-WRITE8_DEVICE_HANDLER( k005289_pitch_A_w )
+WRITE8_HANDLER( k005289_pitch_A_w )
 {
-	k005289_state *info = get_safe_token(device);
+	struct k005289_info *info = sndti_token(SOUND_K005289, 0);
 	info->k005289_A_latch = 0x1000 - offset;
 }
 
-WRITE8_DEVICE_HANDLER( k005289_pitch_B_w )
+WRITE8_HANDLER( k005289_pitch_B_w )
 {
-	k005289_state *info = get_safe_token(device);
+	struct k005289_info *info = sndti_token(SOUND_K005289, 0);
 	info->k005289_B_latch = 0x1000 - offset;
 }
 
-WRITE8_DEVICE_HANDLER( k005289_keylatch_A_w )
+WRITE8_HANDLER( k005289_keylatch_A_w )
 {
-	k005289_state *info = get_safe_token(device);
+	struct k005289_info *info = sndti_token(SOUND_K005289, 0);
 	info->k005289_A_frequency = info->k005289_A_latch;
 	k005289_recompute(info);
 }
 
-WRITE8_DEVICE_HANDLER( k005289_keylatch_B_w )
+WRITE8_HANDLER( k005289_keylatch_B_w )
 {
-	k005289_state *info = get_safe_token(device);
+	struct k005289_info *info = sndti_token(SOUND_K005289, 0);
 	info->k005289_B_frequency = info->k005289_B_latch;
 	k005289_recompute(info);
 }
@@ -255,24 +253,33 @@ WRITE8_DEVICE_HANDLER( k005289_keylatch_B_w )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( k005289 )
+static void k005289_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void k005289_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(k005289_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( k005289 );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */									break;
-		case DEVINFO_FCT_RESET:							/* nothing */									break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = k005289_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = k005289_start;			break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "K005289");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Konami custom");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "K005289";					break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Konami custom";				break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

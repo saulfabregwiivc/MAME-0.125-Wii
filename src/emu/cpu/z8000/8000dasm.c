@@ -78,17 +78,13 @@ static const char *const ints[4] = {
 	"",    "vi",  "nvi",   "vi,nvi"
 };
 
-CPU_DISASSEMBLE( z8000 )
+offs_t z8000_dasm(char *buff, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	int new_pc = pc, i, tmp;
-	char *dst = buffer;
+	char *dst = buff;
 	const char *src;
 	Z8000_exec *o;
 	UINT32 flags = 0;
-
-	/* already initialized? */
-	if(z8000_exec == NULL)
-		z8000_init_tables();
 
     GET_OP(oprom, 0, new_pc - pc);
 	new_pc += 2;

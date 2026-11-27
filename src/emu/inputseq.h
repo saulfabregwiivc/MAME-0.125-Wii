@@ -69,33 +69,33 @@ struct _input_seq
 /* ----- state queries ----- */
 
 /* return TRUE if the given switch sequence has been pressed */
-int input_seq_pressed(running_machine *machine, const input_seq *seq);
+int input_seq_pressed(const input_seq *seq);
 
 /* return the value of an axis sequence */
-INT32 input_seq_axis_value(running_machine *machine, const input_seq *seq, input_item_class *itemclass_ptr);
+INT32 input_seq_axis_value(const input_seq *seq, input_item_class *itemclass_ptr);
 
 
 
 /* ----- sequence polling ----- */
 
 /* begin polling for a new sequence of the given itemclass */
-void input_seq_poll_start(running_machine *machine, input_item_class itemclass, const input_seq *startseq);
+void input_seq_poll_start(input_item_class itemclass, const input_seq *startseq);
 
 /* continue polling for a sequence */
-int input_seq_poll(running_machine *machine, input_seq *finalseq);
+int input_seq_poll(input_seq *finalseq);
 
 
 
 /* ----- strings and tokenization ----- */
 
 /* generate the friendly name of an input sequence */
-astring *input_seq_name(running_machine *machine, astring *string, const input_seq *seq);
+astring *input_seq_name(astring *string, const input_seq *seq);
 
 /* convert an input sequence to tokens, returning the length */
-astring *input_seq_to_tokens(running_machine *machine, astring *string, const input_seq *seq);
+astring *input_seq_to_tokens(astring *string, const input_seq *seq);
 
 /* convert a set of tokens back to an input sequence */
-int input_seq_from_tokens(running_machine *machine, const char *string, input_seq *seq);
+int input_seq_from_tokens(const char *string, input_seq *seq);
 
 
 
@@ -173,33 +173,5 @@ INLINE int input_seq_cmp(const input_seq *seqa, const input_seq *seqb)
 	}
 	return 0;
 }
-
-
-/*-------------------------------------------------
-    input_seq_append_or - append a code to a
-    sequence; if the sequence is non-empty, insert
-    an OR before the new code
--------------------------------------------------*/
-
-INLINE void input_seq_append_or(input_seq *seq, input_code code)
-{
-	int codenum;
-	if (seq->code[0] == SEQCODE_END || seq->code[0] == SEQCODE_DEFAULT)
-	{
-		seq->code[0] = code;
-		seq->code[1] = SEQCODE_END;
-	}
-	else
-	{
-		for (codenum = 0; codenum < ARRAY_LENGTH(seq->code) - 2; codenum++)
-			if (seq->code[codenum] == SEQCODE_END)
-			{
-				seq->code[codenum++] = SEQCODE_OR;
-				seq->code[codenum++] = code;
-				seq->code[codenum++] = SEQCODE_END;
-			}
-	}
-}
-
 
 #endif	/* __INPUTSEQ_H__ */

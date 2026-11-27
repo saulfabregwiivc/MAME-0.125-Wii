@@ -1,12 +1,10 @@
 /*****************************************************************************
  *
- *   cpustate->h
+ *   saturn.h
  *   portable saturn emulator interface
  *   (hp calculators)
  *
  *   Copyright Peter Trauner, all rights reserved.
- *
- *   Modified by Antoine Mine'
  *
  *   - This source code is released as freeware for non-commercial purposes.
  *   - You are free to use and redistribute this code in modified or
@@ -40,9 +38,7 @@ HP38G             09/??/95              1LT8             Yorke
 /* 4 bit processor
    20 address lines */
 
-#pragma once
-
-#ifndef __SATURN_H__
+#ifndef _SATURN_H
 #define _SATURN_H
 
 #include "cpuintrf.h"
@@ -51,44 +47,22 @@ HP38G             09/??/95              1LT8             Yorke
 #define SATURN_INT_IRQ	1
 #define SATURN_INT_NMI	2
 
-typedef struct _saturn_cpu_core saturn_cpu_core;
-struct _saturn_cpu_core
+typedef struct
 {
-	void (*out)(const device_config*,int);
-	int (*in)(const device_config*);
-	void (*reset)(const device_config*);
-	void (*config)(const device_config*,int v);
-	void (*unconfig)(const device_config*,int v);
-	int (*id)(const device_config*);
-	void (*crc)(const device_config*,int addr, int data);
-	void (*rsi)(const device_config*);
-};
+	void (*out)(int);
+	int (*in)(void);
+	void (*reset)(void);
+	void (*config)(int v);
+	void (*unconfig)(int v);
+	int (*id)(void);
+	void (*crc)(int addr, int data);
+} SATURN_CONFIG;
 
-enum
-{
-	SATURN_A=1, SATURN_B, SATURN_C, SATURN_D,
-	SATURN_R0, SATURN_R1, SATURN_R2, SATURN_R3, SATURN_R4,
-	SATURN_RSTK0, SATURN_RSTK1, SATURN_RSTK2, SATURN_RSTK3,
-	SATURN_RSTK4, SATURN_RSTK5, SATURN_RSTK6, SATURN_RSTK7,
-	SATURN_PC, SATURN_D0, SATURN_D1,
+#ifdef ENABLE_DEBUGGER
+unsigned saturn_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram);
+#endif /* ENABLE_DEBUGGER */
 
-	SATURN_P,
-	SATURN_OUT,
-	SATURN_CARRY,
-	SATURN_ST,
-	SATURN_HST,
+void saturn_get_info(UINT32 state, cpuinfo *info);
 
-	SATURN_IRQ_STATE,
-	SATURN_SLEEPING,
-};
+#endif
 
-#define SATURN_IRQ_LINE 0
-#define SATURN_NMI_LINE 1
-#define SATURN_WAKEUP_LINE 2
-
-CPU_DISASSEMBLE( saturn );
-
-CPU_GET_INFO( saturn );
-#define CPU_SATURN CPU_GET_INFO_NAME( saturn )
-
-#endif /* __SATURN_H__ */

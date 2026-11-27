@@ -56,25 +56,6 @@ PALETTE_INIT( gridlee )
 
 /*************************************
  *
- *  Video system restart
- *
- *************************************/
-
-static STATE_POSTLOAD( expand_pixels )
-{
-    int offset = 0;
-
-    for(offset = 0; offset < 0x77ff; offset++)
-    {
-        local_videoram[offset * 2 + 0] = videoram[offset] >> 4;
-        local_videoram[offset * 2 + 1] = videoram[offset] & 15;
-    }
-}
-
-
-
-/*************************************
- *
  *  Video system start
  *
  *************************************/
@@ -82,14 +63,11 @@ static STATE_POSTLOAD( expand_pixels )
 VIDEO_START( gridlee )
 {
 	/* allocate a local copy of video RAM */
-	local_videoram = auto_alloc_array_clear(machine, UINT8, 256 * 256);
+	local_videoram = auto_malloc(256 * 256);
+	memset(local_videoram, 0, 256 * 256);
 
 	/* reset the palette */
 	palettebank_vis = 0;
-
-    state_save_register_global(machine, gridlee_cocktail_flip);
-    state_save_register_global(machine, palettebank_vis);
-    state_save_register_postload(machine, expand_pixels, NULL);
 }
 
 
@@ -133,7 +111,7 @@ WRITE8_HANDLER( gridlee_videoram_w )
 WRITE8_HANDLER( gridlee_palette_select_w )
 {
 	/* update the scanline palette */
-	video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen) - 1 + BALSENTE_VBEND);
+	video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen) - 1 + BALSENTE_VBEND);
 	palettebank_vis = data & 0x3f;
 }
 
@@ -151,7 +129,6 @@ WRITE8_HANDLER( gridlee_palette_select_w )
 VIDEO_UPDATE( gridlee )
 {
 	const pen_t *pens = &screen->machine->pens[palettebank_vis * 32];
-	UINT8 *gfx;
 	int x, y, i;
 
 	/* draw scanlines from the VRAM directly */
@@ -159,7 +136,7 @@ VIDEO_UPDATE( gridlee )
 	{
 		/* non-flipped: draw directly from the bitmap */
 		if (!gridlee_cocktail_flip)
-			draw_scanline8(bitmap, 0, y, 256, &local_videoram[(y - BALSENTE_VBEND) * 256], pens + 16);
+			draw_scanline8(bitmap, 0, y, 256, &local_videoram[(y - BALSENTE_VBEND) * 256], pens + 16, -1);
 
 		/* flipped: x-flip the scanline into a temp buffer and draw that */
 		else
@@ -170,12 +147,11 @@ VIDEO_UPDATE( gridlee )
 
 			for (xx = 0; xx < 256; xx++)
 				temp[xx] = local_videoram[srcy * 256 + 255 - xx];
-			draw_scanline8(bitmap, 0, y, 256, temp, pens + 16);
+			draw_scanline8(bitmap, 0, y, 256, temp, pens + 16, -1);
 		}
 	}
 
 	/* draw the sprite images */
-	gfx = memory_region(screen->machine, "gfx1");
 	for (i = 0; i < 32; i++)
 	{
 		UINT8 *sprite = spriteram + i * 4;
@@ -185,7 +161,7 @@ VIDEO_UPDATE( gridlee )
 		int xpos = sprite[3];
 
 		/* get a pointer to the source image */
-		src = &gfx[64 * image];
+		src = &memory_region(REGION_GFX1)[64 * image];
 
 		/* loop over y */
 		for (y = 0; y < 16; y++, ypos = (ypos + 1) & 255)

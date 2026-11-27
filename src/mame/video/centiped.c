@@ -86,40 +86,42 @@ static void init_penmask(void)
 
 VIDEO_START( centiped )
 {
-	bg_tilemap = tilemap_create(machine, centiped_get_tile_info, tilemap_scan_rows,  8,8, 32,32);
+	bg_tilemap = tilemap_create(centiped_get_tile_info, tilemap_scan_rows,  8,8, 32,32);
 
 	init_penmask();
 
 	centiped_flipscreen = 0;
 
-	state_save_register_global(machine, centiped_flipscreen);
-	state_save_register_global(machine, bullsdrt_sprites_bank);
+	state_save_register_global(centiped_flipscreen);
+	state_save_register_global(bullsdrt_sprites_bank);
 }
 
 
 VIDEO_START( warlords )
 {
-	bg_tilemap = tilemap_create(machine, warlords_get_tile_info, tilemap_scan_rows,  8,8, 32,32);
+	bg_tilemap = tilemap_create(warlords_get_tile_info, tilemap_scan_rows,  8,8, 32,32);
 
-	centiped_flipscreen = 0;
+	/* we overload centiped_flipscreen here to track the cocktail/upright state */
+	centiped_flipscreen = input_port_read_indexed(machine, 0) & 0x80;
+	tilemap_set_flip(bg_tilemap, centiped_flipscreen ? TILEMAP_FLIPX : 0);
 }
 
 
 VIDEO_START( milliped )
 {
-	bg_tilemap = tilemap_create(machine, milliped_get_tile_info, tilemap_scan_rows,  8,8, 32,32);
+	bg_tilemap = tilemap_create(milliped_get_tile_info, tilemap_scan_rows,  8,8, 32,32);
 
 	init_penmask();
 
 	centiped_flipscreen = 0;
 
-	state_save_register_global(machine, centiped_flipscreen);
+	state_save_register_global(centiped_flipscreen);
 }
 
 
 VIDEO_START( bullsdrt )
 {
-	bg_tilemap = tilemap_create(machine, bullsdrt_get_tile_info, tilemap_scan_rows,  8,8, 32,32);
+	bg_tilemap = tilemap_create(bullsdrt_get_tile_info, tilemap_scan_rows,  8,8, 32,32);
 
 	init_penmask();
 
@@ -232,7 +234,7 @@ WRITE8_HANDLER( centiped_paletteram_w )
 
 		/* character colors, set directly */
 		if ((offset & 0x08) == 0)
-			palette_set_color(space->machine, offset & 0x03, color);
+			palette_set_color(machine, offset & 0x03, color);
 
 		/* sprite colors - set all the applicable ones */
 		else
@@ -244,13 +246,13 @@ WRITE8_HANDLER( centiped_paletteram_w )
 			for (i = 0; i < 0x100; i += 4)
 			{
 				if (offset == ((i >> 2) & 0x03))
-					palette_set_color(space->machine, i + 4 + 1, color);
+					palette_set_color(machine, i + 4 + 1, color);
 
 				if (offset == ((i >> 4) & 0x03))
-					palette_set_color(space->machine, i + 4 + 2, color);
+					palette_set_color(machine, i + 4 + 2, color);
 
 				if (offset == ((i >> 6) & 0x03))
-					palette_set_color(space->machine, i + 4 + 3, color);
+					palette_set_color(machine, i + 4 + 3, color);
 			}
 		}
 	}
@@ -387,7 +389,7 @@ WRITE8_HANDLER( milliped_paletteram_w )
 {
 	paletteram[offset] = data;
 
-	melliped_mazeinv_set_color(space->machine, offset, data);
+	melliped_mazeinv_set_color(machine, offset, data);
 }
 
 
@@ -396,7 +398,7 @@ WRITE8_HANDLER( mazeinv_paletteram_w )
 	paletteram[offset] = data;
 
 	/* the value passed in is a look-up index into the color PROM */
-	melliped_mazeinv_set_color(space->machine, offset, ~memory_region(space->machine, "proms")[~data & 0x0f]);
+	melliped_mazeinv_set_color(machine, offset, ~memory_region(REGION_PROMS)[~data & 0x0f]);
 }
 
 
@@ -431,7 +433,8 @@ VIDEO_UPDATE( centiped )
 		int x = spriteram[offs + 0x20];
 		int y = 240 - spriteram[offs + 0x10];
 
-		drawgfx_transmask(bitmap, &spriteclip, screen->machine->gfx[1], code, color, flipx, flipy, x, y, penmask[color & 0x3f]);
+		drawgfx(bitmap, screen->machine->gfx[1], code, color, flipx, flipy, x, y,
+				&spriteclip, TRANSPARENCY_PENS, penmask[color & 0x3f]);
 	}
 	return 0;
 }
@@ -439,7 +442,7 @@ VIDEO_UPDATE( centiped )
 
 VIDEO_UPDATE( warlords )
 {
-	int upright_mode = input_port_read(screen->machine, "IN0") & 0x80;
+	int upright_mode = input_port_read_indexed(screen->machine, 0) & 0x80;
 	int offs;
 
 	/* if the cocktail/upright switch flipped, force refresh */
@@ -475,7 +478,8 @@ VIDEO_UPDATE( warlords )
 			flipx = !flipx;
 		}
 
-		drawgfx_transpen(bitmap, cliprect, screen->machine->gfx[1], code, color, flipx, flipy, x, y, 0);
+		drawgfx(bitmap, screen->machine->gfx[1], code, color, flipx, flipy, x, y,
+				cliprect, TRANSPARENCY_PEN, 0);
 	}
 	return 0;
 }
@@ -505,7 +509,8 @@ VIDEO_UPDATE( bullsdrt )
 		int x = spriteram[offs + 0x20];
 		int y = 240 - spriteram[offs + 0x10];
 
-		drawgfx_transpen(bitmap, &spriteclip, screen->machine->gfx[1], code, color & 0x3f, 1, flipy, x, y, 0);
+		drawgfx(bitmap, screen->machine->gfx[1], code, color & 0x3f, 1, flipy, x, y,
+				&spriteclip, TRANSPARENCY_PEN, 0);
 	}
 	return 0;
 }
@@ -541,7 +546,8 @@ VIDEO_UPDATE( milliped )
 			flipy = !flipy;
 		}
 
-		drawgfx_transmask(bitmap, &spriteclip, screen->machine->gfx[1], code, color, flipx, flipy, x, y, penmask[color & 0x3f]);
+		drawgfx(bitmap, screen->machine->gfx[1], code, color, flipx, flipy, x, y,
+				&spriteclip, TRANSPARENCY_PENS, penmask[color & 0x3f]);
 	}
 	return 0;
 }

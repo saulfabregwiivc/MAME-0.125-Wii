@@ -61,9 +61,9 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( msisaac )
 {
-	background  = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,     8,8,32,32);
-	background2 = tilemap_create(machine, get_bg2_tile_info,tilemap_scan_rows,8,8,32,32);
-	foreground  = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows,8,8,32,32);
+	background  = tilemap_create(get_bg_tile_info, tilemap_scan_rows,     8,8,32,32);
+	background2 = tilemap_create(get_bg2_tile_info,tilemap_scan_rows,8,8,32,32);
+	foreground  = tilemap_create(get_fg_tile_info, tilemap_scan_rows,8,8,32,32);
 
 	tilemap_set_transparent_pen(background2,0);
 	tilemap_set_transparent_pen(foreground,0);
@@ -186,54 +186,55 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			switch(attributes&3)
 			{
 			case 0: /* flipx==0 && flipy==0 */
-				drawgfx_transpen(bitmap,cliprect,gfx,
+				drawgfx(bitmap,gfx,
 					sprite_number+1,color,
 					flipx,flipy,
-					sx,sy-16,0 );
-				drawgfx_transpen(bitmap,cliprect,gfx,
+					sx,sy-16,cliprect,TRANSPARENCY_PEN,0 );
+				drawgfx(bitmap,gfx,
 					sprite_number,color,
 					flipx,flipy,
-					sx,sy,0 );
+					sx,sy,cliprect,TRANSPARENCY_PEN,0 );
 				break;
 			case 1: /* flipx==1 && flipy==0 */
-				drawgfx_transpen(bitmap,cliprect,gfx,
+				drawgfx(bitmap,gfx,
 					sprite_number+1,color,
 					flipx,flipy,
-					sx,sy-16,0 );
-				drawgfx_transpen(bitmap,cliprect,gfx,
+					sx,sy-16,cliprect,TRANSPARENCY_PEN,0 );
+				drawgfx(bitmap,gfx,
 					sprite_number,color,
 					flipx,flipy,
-					sx,sy,0 );
+					sx,sy,cliprect,TRANSPARENCY_PEN,0 );
 				break;
 			case 2: /* flipx==0 && flipy==1 */
-				drawgfx_transpen(bitmap,cliprect,gfx,
+				drawgfx(bitmap,gfx,
 					sprite_number,color,
 					flipx,flipy,
-					sx,sy-16,0 );
-				drawgfx_transpen(bitmap,cliprect,gfx,
+					sx,sy-16,cliprect,TRANSPARENCY_PEN,0 );
+				drawgfx(bitmap,gfx,
 					sprite_number+1,color,
 					flipx,flipy,
-					sx,sy,0 );
+					sx,sy,cliprect,TRANSPARENCY_PEN,0 );
 				break;
 			case 3: /* flipx==1 && flipy==1 */
-				drawgfx_transpen(bitmap,cliprect,gfx,
+				drawgfx(bitmap,gfx,
 					sprite_number,color,
 					flipx,flipy,
-					sx,sy-16,0 );
-				drawgfx_transpen(bitmap,cliprect,gfx,
+					sx,sy-16,cliprect,TRANSPARENCY_PEN,0 );
+				drawgfx(bitmap,gfx,
 					sprite_number+1,color,
 					flipx,flipy,
-					sx,sy,0 );
+					sx,sy,cliprect,TRANSPARENCY_PEN,0 );
 				break;
 			}
 		}
 		else
 		{
-			drawgfx_transpen(bitmap,cliprect,gfx,
+			drawgfx(bitmap,gfx,
 				sprite_number,
 				color,
 				flipx,flipy,
-				sx,sy,0 );
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0 );
 		}
 		source -= 4;
 	}

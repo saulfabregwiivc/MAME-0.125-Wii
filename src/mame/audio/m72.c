@@ -98,46 +98,47 @@ static TIMER_CALLBACK( setvector_callback )
 	if (irqvector == 0)
 		logerror("You didn't call m72_init_sound()\n");
 
+	cpunum_set_input_line_vector(1,0,irqvector);
 	if (irqvector == 0xff)	/* no IRQs pending */
-		cputag_set_input_line_and_vector(machine, "soundcpu",0,CLEAR_LINE, irqvector);
+		cpunum_set_input_line(machine, 1,0,CLEAR_LINE);
 	else	/* IRQ pending */
-		cputag_set_input_line_and_vector(machine, "soundcpu",0,ASSERT_LINE, irqvector);
+		cpunum_set_input_line(machine, 1,0,ASSERT_LINE);
 }
 
 MACHINE_RESET( m72_sound )
 {
 	setvector_callback(machine, NULL, VECTOR_INIT);
 
-	state_save_register_global(machine, irqvector);
-	state_save_register_global(machine, sample_addr);
+	state_save_register_global(irqvector);
+	state_save_register_global(sample_addr);
 }
 
-void m72_ym2151_irq_handler(const device_config *device, int irq)
+void m72_ym2151_irq_handler(int irq)
 {
 	if (irq)
-		timer_call_after_resynch(device->machine, NULL, YM2151_ASSERT,setvector_callback);
+		timer_call_after_resynch(NULL, YM2151_ASSERT,setvector_callback);
 	else
-		timer_call_after_resynch(device->machine, NULL, YM2151_CLEAR,setvector_callback);
+		timer_call_after_resynch(NULL, YM2151_CLEAR,setvector_callback);
 }
 
 WRITE16_HANDLER( m72_sound_command_w )
 {
 	if (ACCESSING_BITS_0_7)
 	{
-		soundlatch_w(space,offset,data);
-		timer_call_after_resynch(space->machine, NULL, Z80_ASSERT,setvector_callback);
+		soundlatch_w(machine,offset,data);
+		timer_call_after_resynch(NULL, Z80_ASSERT,setvector_callback);
 	}
 }
 
 WRITE8_HANDLER( m72_sound_command_byte_w )
 {
-	soundlatch_w(space,offset,data);
-	timer_call_after_resynch(space->machine, NULL, Z80_ASSERT,setvector_callback);
+	soundlatch_w(machine,offset,data);
+	timer_call_after_resynch(NULL, Z80_ASSERT,setvector_callback);
 }
 
 WRITE8_HANDLER( m72_sound_irq_ack_w )
 {
-	timer_call_after_resynch(space->machine, NULL, Z80_CLEAR,setvector_callback);
+	timer_call_after_resynch(NULL, Z80_CLEAR,setvector_callback);
 }
 
 
@@ -197,11 +198,11 @@ WRITE8_HANDLER( poundfor_sample_addr_w )
 
 READ8_HANDLER( m72_sample_r )
 {
-	return memory_region(space->machine, "samples")[sample_addr];
+	return memory_region(REGION_SOUND1)[sample_addr];
 }
 
-WRITE8_DEVICE_HANDLER( m72_sample_w )
+WRITE8_HANDLER( m72_sample_w )
 {
-	dac_signed_data_w(device, data);
-	sample_addr = (sample_addr + 1) & (memory_region_length(device->machine, "samples") - 1);
+	DAC_signed_data_w(0,data);
+	sample_addr = (sample_addr + 1) & (memory_region_length(REGION_SOUND1) - 1);
 }

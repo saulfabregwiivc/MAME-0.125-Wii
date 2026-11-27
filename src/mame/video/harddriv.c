@@ -5,7 +5,9 @@
 ****************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "cpu/tms34010/tms34010.h"
+#include "cpu/tms34010/34010ops.h"
 #include "harddriv.h"
 
 
@@ -18,8 +20,11 @@
 
 #define DISPLAY_SPEEDUPS			0
 
-#define MASK(n)			NATIVE_ENDIAN_VALUE_LE_BE(0x000000ffUL << ((n) * 8), 0xff000000UL >> (((n) ^ 1) * 8))
-
+#ifdef LSB_FIRST
+#define MASK(n)			(0x000000ffUL << ((n) * 8))
+#else
+#define MASK(n)			(0xff000000UL >> (((n) ^ 1) * 8))
+#endif
 
 
 /*************************************
@@ -78,7 +83,7 @@ VIDEO_START( harddriv )
 	gfx_palettebank = 0;
 
 	/* allocate the mask table */
-	mask_table = auto_alloc_array(machine, UINT32, 4 * 65536);
+	mask_table = auto_malloc(sizeof(UINT32) * 4 * 65536);
 
 	/* fill in the mask table */
 	destmask = mask_table;
@@ -142,7 +147,7 @@ VIDEO_START( harddriv )
  *
  *************************************/
 
-void hdgsp_write_to_shiftreg(const address_space *space, UINT32 address, UINT16 *shiftreg)
+void hdgsp_write_to_shiftreg(UINT32 address, UINT16 *shiftreg)
 {
 	/* access to the 1bpp/2bpp area */
 	if (address >= 0x02000000 && address <= 0x020fffff)
@@ -168,7 +173,7 @@ void hdgsp_write_to_shiftreg(const address_space *space, UINT32 address, UINT16 
 }
 
 
-void hdgsp_read_from_shiftreg(const address_space *space, UINT32 address, UINT16 *shiftreg)
+void hdgsp_read_from_shiftreg(UINT32 address, UINT16 *shiftreg)
 {
 	if (!shiftreg_enable)
 		return;
@@ -204,9 +209,9 @@ void hdgsp_read_from_shiftreg(const address_space *space, UINT32 address, UINT16
  *
  *************************************/
 
-static void update_palette_bank(running_machine *machine, int newbank)
+static void update_palette_bank(int newbank)
 {
-	video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen));
+	video_screen_update_partial(Machine->primary_screen, video_screen_get_vpos(Machine->primary_screen));
 	gfx_palettebank = newbank;
 }
 
@@ -268,21 +273,21 @@ WRITE16_HANDLER( hdgsp_control_hi_w )
 
 		case 0x01:
 			data = data & (15 >> hdgsp_multisync);
-			video_screen_update_partial(space->machine->primary_screen, video_screen_get_vpos(space->machine->primary_screen) - 1);
+			video_screen_update_partial(machine->primary_screen, video_screen_get_vpos(machine->primary_screen) - 1);
 			gfx_finescroll = data;
 			break;
 
 		case 0x02:
-			update_palette_bank(space->machine, (gfx_palettebank & ~1) | val);
+			update_palette_bank((gfx_palettebank & ~1) | val);
 			break;
 
 		case 0x03:
-			update_palette_bank(space->machine, (gfx_palettebank & ~2) | (val << 1));
+			update_palette_bank((gfx_palettebank & ~2) | (val << 1));
 			break;
 
 		case 0x04:
-			if (space->machine->config->total_colors >= 256 * 8)
-				update_palette_bank(space->machine, (gfx_palettebank & ~4) | (val << 2));
+			if (machine->config->total_colors >= 256 * 8)
+				update_palette_bank((gfx_palettebank & ~4) | (val << 2));
 			break;
 
 		case 0x07:
@@ -364,12 +369,12 @@ WRITE16_HANDLER( hdgsp_vram_2bpp_w )
  *
  *************************************/
 
-INLINE void gsp_palette_change(running_machine *machine, int offset)
+INLINE void gsp_palette_change(int offset)
 {
 	int red = (hdgsp_paletteram_lo[offset] >> 8) & 0xff;
 	int green = hdgsp_paletteram_lo[offset] & 0xff;
 	int blue = hdgsp_paletteram_hi[offset] & 0xff;
-	palette_set_color(machine, offset, MAKE_RGB(red, green, blue));
+	palette_set_color(Machine, offset, MAKE_RGB(red, green, blue));
 }
 
 
@@ -390,7 +395,7 @@ WRITE16_HANDLER( hdgsp_paletteram_lo_w )
 	offset = gfx_palettebank * 0x100 + (offset & 0xff);
 
 	COMBINE_DATA(&hdgsp_paletteram_lo[offset]);
-	gsp_palette_change(space->machine, offset);
+	gsp_palette_change(offset);
 }
 
 
@@ -418,7 +423,7 @@ WRITE16_HANDLER( hdgsp_paletteram_hi_w )
 	offset = gfx_palettebank * 0x100 + (offset & 0xff);
 
 	COMBINE_DATA(&hdgsp_paletteram_hi[offset]);
-	gsp_palette_change(space->machine, offset);
+	gsp_palette_change(offset);
 }
 
 

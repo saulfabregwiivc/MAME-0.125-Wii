@@ -55,17 +55,15 @@ WRITE8_HANDLER( starcrus_p2_y_w ) { p2_y = data^0xff; }
 
 VIDEO_START( starcrus )
 {
-	ship1_vid = auto_bitmap_alloc(machine,16,16,video_screen_get_format(machine->primary_screen));
-	ship2_vid = auto_bitmap_alloc(machine,16,16,video_screen_get_format(machine->primary_screen));
+	ship1_vid = auto_bitmap_alloc(16,16,video_screen_get_format(machine->primary_screen));
+	ship2_vid = auto_bitmap_alloc(16,16,video_screen_get_format(machine->primary_screen));
 
-	proj1_vid = auto_bitmap_alloc(machine,16,16,video_screen_get_format(machine->primary_screen));
-	proj2_vid = auto_bitmap_alloc(machine,16,16,video_screen_get_format(machine->primary_screen));
+	proj1_vid = auto_bitmap_alloc(16,16,video_screen_get_format(machine->primary_screen));
+	proj2_vid = auto_bitmap_alloc(16,16,video_screen_get_format(machine->primary_screen));
 }
 
 WRITE8_HANDLER( starcrus_ship_parm_1_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-
     s1_sprite = data&0x1f;
     engine1_on = ((data&0x20)>>5)^0x01;
 
@@ -74,7 +72,7 @@ WRITE8_HANDLER( starcrus_ship_parm_1_w )
 		if (starcrus_engine_sound_playing == 0)
 		{
         	starcrus_engine_sound_playing = 1;
-        	sample_start(samples, 0,0,1);	/* engine sample */
+        	sample_start(0,0,1);	/* engine sample */
 
 		}
     }
@@ -83,15 +81,13 @@ WRITE8_HANDLER( starcrus_ship_parm_1_w )
 		if (starcrus_engine_sound_playing == 1)
 		{
         	starcrus_engine_sound_playing = 0;
-			sample_stop(samples, 0);
+			sample_stop(0);
 		}
 	}
 }
 
 WRITE8_HANDLER( starcrus_ship_parm_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-
     s2_sprite = data&0x1f;
     set_led_status(2,~data & 0x80); 		/* game over lamp */
     coin_counter_w(0, ((data&0x40)>>6)^0x01); 	/* coin counter */
@@ -102,7 +98,7 @@ WRITE8_HANDLER( starcrus_ship_parm_2_w )
 		if (starcrus_engine_sound_playing == 0)
 		{
         	starcrus_engine_sound_playing = 1;
-        	sample_start(samples,0,0,1);	/* engine sample */
+        	sample_start(0,0,1);	/* engine sample */
 		}
     }
     else
@@ -110,7 +106,7 @@ WRITE8_HANDLER( starcrus_ship_parm_2_w )
 		if (starcrus_engine_sound_playing == 1)
 		{
         	starcrus_engine_sound_playing = 0;
-			sample_stop(samples,0);
+			sample_stop(0);
 		}
 	}
 
@@ -118,8 +114,6 @@ WRITE8_HANDLER( starcrus_ship_parm_2_w )
 
 WRITE8_HANDLER( starcrus_proj_parm_1_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-
     p1_sprite = data&0x0f;
     launch1_on = ((data&0x20)>>5)^0x01;
     explode1_on = ((data&0x10)>>4)^0x01;
@@ -129,7 +123,7 @@ WRITE8_HANDLER( starcrus_proj_parm_1_w )
 		if (starcrus_explode_sound_playing == 0)
 		{
 			starcrus_explode_sound_playing = 1;
-			sample_start(samples, 1,1,1);	/* explosion initial sample */
+			sample_start(1,1,1);	/* explosion initial sample */
 		}
 	}
 	else
@@ -137,7 +131,7 @@ WRITE8_HANDLER( starcrus_proj_parm_1_w )
 		if (starcrus_explode_sound_playing == 1)
 		{
 			starcrus_explode_sound_playing = 0;
-			sample_start(samples, 1,2,0);	/* explosion ending sample */
+			sample_start(1,2,0);	/* explosion ending sample */
 		}
 	}
 
@@ -146,7 +140,7 @@ WRITE8_HANDLER( starcrus_proj_parm_1_w )
 		if (starcrus_launch1_sound_playing == 0)
 		{
 			starcrus_launch1_sound_playing = 1;
-			sample_start(samples, 2,3,0);	/* launch sample */
+			sample_start(2,3,0);	/* launch sample */
 		}
 	}
 	else
@@ -157,8 +151,6 @@ WRITE8_HANDLER( starcrus_proj_parm_1_w )
 
 WRITE8_HANDLER( starcrus_proj_parm_2_w )
 {
-	const device_config *samples = devtag_get_device(space->machine, "samples");
-
     p2_sprite = data&0x0f;
     launch2_on = ((data&0x20)>>5)^0x01;
     explode2_on = ((data&0x10)>>4)^0x01;
@@ -168,7 +160,7 @@ WRITE8_HANDLER( starcrus_proj_parm_2_w )
 		if (starcrus_explode_sound_playing == 0)
 		{
 			starcrus_explode_sound_playing = 1;
-			sample_start(samples, 1,1,1);	/* explosion initial sample */
+			sample_start(1,1,1);	/* explosion initial sample */
 		}
 	}
 	else
@@ -176,7 +168,7 @@ WRITE8_HANDLER( starcrus_proj_parm_2_w )
 		if (starcrus_explode_sound_playing == 1)
 		{
 			starcrus_explode_sound_playing = 0;
-			sample_start(samples, 1,2,0);	/* explosion ending sample */
+			sample_start(1,2,0);	/* explosion ending sample */
 		}
 	}
 
@@ -185,7 +177,7 @@ WRITE8_HANDLER( starcrus_proj_parm_2_w )
 		if (starcrus_launch2_sound_playing == 0)
 		{
 			starcrus_launch2_sound_playing = 1;
-			sample_start(samples, 3,3,0);	/* launch sample */
+			sample_start(3,3,0);	/* launch sample */
 		}
 	}
 	else
@@ -205,8 +197,8 @@ static int collision_check_s1s2(running_machine *machine)
     clip.min_y=0;
     clip.max_y=15;
 
-    bitmap_fill(ship1_vid,&clip,0);
-    bitmap_fill(ship2_vid,&clip,0);
+    fillbitmap(ship1_vid,0,&clip);
+    fillbitmap(ship2_vid,0,&clip);
 
 	/* origin is with respect to ship1 */
 
@@ -214,22 +206,26 @@ static int collision_check_s1s2(running_machine *machine)
 	org_y = s1_y;
 
 	/* Draw ship 1 */
-    drawgfx_opaque(ship1_vid,
-            &clip,
+    drawgfx(ship1_vid,
             machine->gfx[8+((s1_sprite&0x04)>>2)],
             (s1_sprite&0x03)^0x03,
             0,
             (s1_sprite&0x08)>>3,(s1_sprite&0x10)>>4,
-            s1_x-org_x,s1_y-org_y);
+            s1_x-org_x,s1_y-org_y,
+            &clip,
+            TRANSPARENCY_NONE,
+            0);
 
 	/* Draw ship 2 */
-    drawgfx_opaque(ship2_vid,
-            &clip,
+    drawgfx(ship2_vid,
             machine->gfx[10+((s2_sprite&0x04)>>2)],
             (s2_sprite&0x03)^0x03,
             0,
             (s2_sprite&0x08)>>3,(s2_sprite&0x10)>>4,
-            s2_x-org_x,s2_y-org_y);
+            s2_x-org_x,s2_y-org_y,
+            &clip,
+            TRANSPARENCY_NONE,
+            0);
 
     /* Now check for collisions */
     for (sy=0;sy<16;sy++)
@@ -259,8 +255,8 @@ static int collision_check_p1p2(running_machine *machine)
     clip.min_y=0;
     clip.max_y=15;
 
-    bitmap_fill(proj1_vid,&clip,0);
-    bitmap_fill(proj2_vid,&clip,0);
+    fillbitmap(proj1_vid,0,&clip);
+    fillbitmap(proj2_vid,0,&clip);
 
 	/* origin is with respect to proj1 */
 
@@ -270,25 +266,29 @@ static int collision_check_p1p2(running_machine *machine)
 	if (p1_sprite & 0x08)	/* if p1 is a projectile */
 	{
 		/* Draw score/projectile 1 */
-		drawgfx_opaque(proj1_vid,
-				&clip,
+		drawgfx(proj1_vid,
 				machine->gfx[(p1_sprite&0x0c)>>2],
 				(p1_sprite&0x03)^0x03,
 				0,
 				0,0,
-				p1_x-org_x,p1_y-org_y);
+				p1_x-org_x,p1_y-org_y,
+				&clip,
+				TRANSPARENCY_NONE,
+				0);
 	}
 
 	if (p2_sprite & 0x08)	/* if p2 is a projectile */
 	{
 		/* Draw score/projectile 2 */
-		drawgfx_opaque(proj2_vid,
-				&clip,
+		drawgfx(proj2_vid,
 				machine->gfx[4+((p2_sprite&0x0c)>>2)],
 				(p2_sprite&0x03)^0x03,
 				0,
 				0,0,
-				p2_x-org_x,p2_y-org_y);
+				p2_x-org_x,p2_y-org_y,
+				&clip,
+				TRANSPARENCY_NONE,
+				0);
 	}
 
     /* Now check for collisions */
@@ -319,9 +319,9 @@ static int collision_check_s1p1p2(running_machine *machine)
     clip.min_y=0;
     clip.max_y=15;
 
-    bitmap_fill(ship1_vid,&clip,0);
-    bitmap_fill(proj1_vid,&clip,0);
-    bitmap_fill(proj2_vid,&clip,0);
+    fillbitmap(ship1_vid,0,&clip);
+    fillbitmap(proj1_vid,0,&clip);
+    fillbitmap(proj2_vid,0,&clip);
 
 	/* origin is with respect to ship1 */
 
@@ -329,36 +329,42 @@ static int collision_check_s1p1p2(running_machine *machine)
 	org_y = s1_y;
 
 	/* Draw ship 1 */
-    drawgfx_opaque(ship1_vid,
-            &clip,
+    drawgfx(ship1_vid,
             machine->gfx[8+((s1_sprite&0x04)>>2)],
             (s1_sprite&0x03)^0x03,
             0,
             (s1_sprite&0x08)>>3,(s1_sprite&0x10)>>4,
-            s1_x-org_x,s1_y-org_y);
+            s1_x-org_x,s1_y-org_y,
+            &clip,
+            TRANSPARENCY_NONE,
+            0);
 
 	if (p1_sprite & 0x08)	/* if p1 is a projectile */
 	{
 		/* Draw projectile 1 */
-		drawgfx_opaque(proj1_vid,
-				&clip,
+		drawgfx(proj1_vid,
 				machine->gfx[(p1_sprite&0x0c)>>2],
 				(p1_sprite&0x03)^0x03,
 				0,
 				0,0,
-				p1_x-org_x,p1_y-org_y);
+				p1_x-org_x,p1_y-org_y,
+				&clip,
+				TRANSPARENCY_NONE,
+				0);
 	}
 
 	if (p2_sprite & 0x08)	/* if p2 is a projectile */
 	{
 		/* Draw projectile 2 */
-		drawgfx_opaque(proj2_vid,
-				&clip,
+		drawgfx(proj2_vid,
 				machine->gfx[4+((p2_sprite&0x0c)>>2)],
 				(p2_sprite&0x03)^0x03,
 				0,
 				0,0,
-				p2_x-org_x,p2_y-org_y);
+				p2_x-org_x,p2_y-org_y,
+				&clip,
+				TRANSPARENCY_NONE,
+				0);
 	}
 
     /* Now check for collisions */
@@ -395,9 +401,9 @@ static int collision_check_s2p1p2(running_machine *machine)
     clip.min_y=0;
     clip.max_y=15;
 
-    bitmap_fill(ship2_vid,&clip,0);
-    bitmap_fill(proj1_vid,&clip,0);
-    bitmap_fill(proj2_vid,&clip,0);
+    fillbitmap(ship2_vid,0,&clip);
+    fillbitmap(proj1_vid,0,&clip);
+    fillbitmap(proj2_vid,0,&clip);
 
 	/* origin is with respect to ship2 */
 
@@ -405,36 +411,42 @@ static int collision_check_s2p1p2(running_machine *machine)
 	org_y = s2_y;
 
 	/* Draw ship 2 */
-    drawgfx_opaque(ship2_vid,
-            &clip,
+    drawgfx(ship2_vid,
             machine->gfx[10+((s2_sprite&0x04)>>2)],
             (s2_sprite&0x03)^0x03,
             0,
             (s2_sprite&0x08)>>3,(s2_sprite&0x10)>>4,
-            s2_x-org_x,s2_y-org_y);
+            s2_x-org_x,s2_y-org_y,
+            &clip,
+            TRANSPARENCY_NONE,
+            0);
 
 	if (p1_sprite & 0x08)	/* if p1 is a projectile */
 	{
 		/* Draw projectile 1 */
-		drawgfx_opaque(proj1_vid,
-				&clip,
+		drawgfx(proj1_vid,
 				machine->gfx[(p1_sprite&0x0c)>>2],
 				(p1_sprite&0x03)^0x03,
 				0,
 				0,0,
-				p1_x-org_x,p1_y-org_y);
+				p1_x-org_x,p1_y-org_y,
+				&clip,
+				TRANSPARENCY_NONE,
+				0);
 	}
 
 	if (p2_sprite & 0x08)	/* if p2 is a projectile */
 	{
 		/* Draw projectile 2 */
-		drawgfx_opaque(proj2_vid,
-				&clip,
+		drawgfx(proj2_vid,
 				machine->gfx[4+((p2_sprite&0x0c)>>2)],
 				(p2_sprite&0x03)^0x03,
 				0,
 				0,0,
-				p2_x-org_x,p2_y-org_y);
+				p2_x-org_x,p2_y-org_y,
+				&clip,
+				TRANSPARENCY_NONE,
+				0);
 	}
 
     /* Now check for collisions */
@@ -455,46 +467,50 @@ static int collision_check_s2p1p2(running_machine *machine)
 
 VIDEO_UPDATE( starcrus )
 {
-    bitmap_fill(bitmap,cliprect,0);
+    fillbitmap(bitmap,0,cliprect);
 
 	/* Draw ship 1 */
-    drawgfx_transpen(bitmap,
-            cliprect,
+    drawgfx(bitmap,
             screen->machine->gfx[8+((s1_sprite&0x04)>>2)],
             (s1_sprite&0x03)^0x03,
             0,
             (s1_sprite&0x08)>>3,(s1_sprite&0x10)>>4,
             s1_x,s1_y,
+            cliprect,
+            TRANSPARENCY_PEN,
             0);
 
 	/* Draw ship 2 */
-    drawgfx_transpen(bitmap,
-            cliprect,
+    drawgfx(bitmap,
             screen->machine->gfx[10+((s2_sprite&0x04)>>2)],
             (s2_sprite&0x03)^0x03,
             0,
             (s2_sprite&0x08)>>3,(s2_sprite&0x10)>>4,
             s2_x,s2_y,
+            cliprect,
+            TRANSPARENCY_PEN,
             0);
 
 	/* Draw score/projectile 1 */
-	drawgfx_transpen(bitmap,
-            cliprect,
+	drawgfx(bitmap,
             screen->machine->gfx[(p1_sprite&0x0c)>>2],
             (p1_sprite&0x03)^0x03,
             0,
             0,0,
             p1_x,p1_y,
+            cliprect,
+            TRANSPARENCY_PEN,
             0);
 
 	/* Draw score/projectile 2 */
-	drawgfx_transpen(bitmap,
-            cliprect,
+	drawgfx(bitmap,
             screen->machine->gfx[4+((p2_sprite&0x0c)>>2)],
             (p2_sprite&0x03)^0x03,
             0,
             0,0,
             p2_x,p2_y,
+            cliprect,
+            TRANSPARENCY_PEN,
             0);
 
     /* Collision detection */

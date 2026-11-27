@@ -4,7 +4,6 @@
  */
 
 #include "driver.h"
-#include "includes/chaknpop.h"
 
 #define GFX_FLIP_X	0x01
 #define GFX_FLIP_Y	0x02
@@ -74,9 +73,9 @@ PALETTE_INIT( chaknpop )
   Memory handlers
 ***************************************************************************/
 
-static void set_vram_bank(running_machine *machine)
+static void set_vram_bank(void)
 {
-	UINT8 *RAM = memory_region(machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 	int bankaddress;
 
 	if (gfxmode & GFX_VRAM_BANK)
@@ -84,7 +83,7 @@ static void set_vram_bank(running_machine *machine)
 	else
 		bankaddress = 0x10000;
 
-	memory_set_bankptr(machine, STATIC_BANK1, &RAM[bankaddress]);	 /* Select 2 banks of 16k */
+	memory_set_bankptr(STATIC_BANK1, &RAM[bankaddress]);	 /* Select 2 banks of 16k */
 }
 
 
@@ -106,7 +105,7 @@ WRITE8_HANDLER( chaknpop_gfxmode_w )
 		int all_dirty = 0;
 
 		gfxmode = data;
-		set_vram_bank(space->machine);
+		set_vram_bank();
 
 		if (flip_x != (gfxmode & GFX_FLIP_X))
 		{
@@ -174,33 +173,33 @@ static TILE_GET_INFO( chaknpop_get_tx_tile_info )
 
 static STATE_POSTLOAD( chaknpop_postload )
 {
-	set_vram_bank(machine);
+	set_vram_bank();
 	tx_tilemap_mark_all_dirty();
 }
 
 
 VIDEO_START( chaknpop )
 {
-	UINT8 *RAM = memory_region(machine, "maincpu");
+	UINT8 *RAM = memory_region(REGION_CPU1);
 
 	/*                          info                       offset             type             w   h  col row */
-	tx_tilemap = tilemap_create(machine, chaknpop_get_tx_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
+	tx_tilemap = tilemap_create(chaknpop_get_tx_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
 
 	vram1 = &RAM[0x10000];
 	vram2 = &RAM[0x12000];
 	vram3 = &RAM[0x14000];
 	vram4 = &RAM[0x16000];
 
-	set_vram_bank(machine);
+	set_vram_bank();
 	tx_tilemap_mark_all_dirty();
 
-	state_save_register_global(machine, gfxmode);
-	state_save_register_global_pointer(machine, vram1, 0x2000);
-	state_save_register_global_pointer(machine, vram2, 0x2000);
-	state_save_register_global_pointer(machine, vram3, 0x2000);
-	state_save_register_global_pointer(machine, vram4, 0x2000);
-	state_save_register_global(machine, flip_x);
-	state_save_register_global(machine, flip_y);
+	state_save_register_global(gfxmode);
+	state_save_register_global_pointer(vram1, 0x2000);
+	state_save_register_global_pointer(vram2, 0x2000);
+	state_save_register_global_pointer(vram3, 0x2000);
+	state_save_register_global_pointer(vram4, 0x2000);
+	state_save_register_global(flip_x);
+	state_save_register_global(flip_y);
 
 	state_save_register_postload(machine, chaknpop_postload, NULL);
 }
@@ -235,12 +234,13 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,
-				machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 				tile,
 				color,
 				flipx, flipy,
-				sx, sy, 0);
+				sx, sy,
+				cliprect,
+				TRANSPARENCY_PEN, 0);
 	}
 }
 

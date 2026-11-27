@@ -61,7 +61,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( jailbrek )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 64, 32);
 	tilemap_set_scrolldx(bg_tilemap, 0, 396 - 256);
 }
@@ -80,7 +80,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int sx = spriteram[i + 2] - ((attr & 0x80) << 1);
 		int sy = spriteram[i + 3];
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sx = 240 - sx;
 			sy = 240 - sy;
@@ -88,8 +88,8 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			flipy = !flipy;
 		}
 
-		drawgfx_transmask(bitmap, cliprect, machine->gfx[1], code, color, flipx, flipy,
-			sx, sy,
+		drawgfx(bitmap, machine->gfx[1], code, color, flipx, flipy,
+			sx, sy, cliprect, TRANSPARENCY_PENS,
 			colortable_get_transpen_mask(machine->colortable, machine->gfx[1], color, 0));
 	}
 }

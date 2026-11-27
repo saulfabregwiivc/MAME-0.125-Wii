@@ -3,7 +3,7 @@
 /* ======================================================================== */
 /*
  *                                  MUSASHI
- *                                Version 4.10
+ *                                Version 3.32
  *
  * A portable Motorola M680x0 processor emulation engine.
  * Copyright Karl Stenerud.  All rights reserved.
@@ -16,15 +16,12 @@
  * (Karl Stenerud).
  *
  * The latest version of this code can be obtained at:
- * http://kstenerud.cjb.net or http://mamedev.org/
+ * http://kstenerud.cjb.net
  */
 
 /*
  * Modified For OpenVMS By:  Robert Alan Byer
  *                           byer@mail.ourservers.net
- *
- * 68030 and PMMU by R. Belmont
- * 68040 and FPU by Ville Linde
  */
 
 
@@ -55,7 +52,7 @@
  */
 
 
-static const char g_version[] = "4.10";
+static const char g_version[] = "3.32";
 
 /* ======================================================================== */
 /* =============================== INCLUDES =============================== */
@@ -130,12 +127,10 @@ static const char g_version[] = "4.10";
 /* ============================== PROTOTYPES ============================== */
 /* ======================================================================== */
 
-enum
-{
+enum {
 	CPU_TYPE_000 = 0,
 	CPU_TYPE_010,
 	CPU_TYPE_020,
-	CPU_TYPE_030,
 	CPU_TYPE_040,
 	NUM_CPUS
 };
@@ -186,7 +181,7 @@ typedef struct
 	char ea_allowed[EA_ALLOWED_LENGTH];   /* Effective addressing modes allowed */
 	char cpu_mode[NUM_CPUS];              /* User or supervisor mode */
 	char cpus[NUM_CPUS+1];                /* Allowed CPUs */
-	unsigned char cycles[NUM_CPUS];       /* cycles for 000, 010, 020, 030, 040 */
+	unsigned char cycles[NUM_CPUS];       /* cycles for 000, 010, 020 */
 } opcode_struct;
 
 
@@ -217,33 +212,33 @@ typedef struct
 
 
 /* Function Prototypes */
-static void error_exit(const char* fmt, ...);
-static void perror_exit(const char* fmt, ...);
-static int check_strsncpy(char* dst, char* src, int maxlength);
-static int check_atoi(char* str, int *result);
-static int skip_spaces(char* str);
-static int num_bits(int value);
-//int atoh(char* buff);
-static int fgetline(char* buff, int nchars, FILE* file);
-static int get_oper_cycles(opcode_struct* op, int ea_mode, int cpu_type);
-static opcode_struct* find_opcode(char* name, int size, char* spec_proc, char* spec_ea);
-//opcode_struct* find_illegal_opcode(void);
-static int extract_opcode_info(char* src, char* name, int* size, char* spec_proc, char* spec_ea);
-static void add_replace_string(replace_struct* replace, const char* search_str, const char* replace_str);
-static void write_body(FILE* filep, body_struct* body, replace_struct* replace);
-static void get_base_name(char* base_name, opcode_struct* op);
-static void write_function_name(FILE* filep, char* base_name);
-static void add_opcode_output_table_entry(opcode_struct* op, char* name);
+void error_exit(const char* fmt, ...);
+void perror_exit(const char* fmt, ...);
+int check_strsncpy(char* dst, char* src, int maxlength);
+int check_atoi(char* str, int *result);
+int skip_spaces(char* str);
+int num_bits(int value);
+int atoh(char* buff);
+int fgetline(char* buff, int nchars, FILE* file);
+int get_oper_cycles(opcode_struct* op, int ea_mode, int cpu_type);
+opcode_struct* find_opcode(char* name, int size, char* spec_proc, char* spec_ea);
+opcode_struct* find_illegal_opcode(void);
+int extract_opcode_info(char* src, char* name, int* size, char* spec_proc, char* spec_ea);
+void add_replace_string(replace_struct* replace, const char* search_str, const char* replace_str);
+void write_body(FILE* filep, body_struct* body, replace_struct* replace);
+void get_base_name(char* base_name, opcode_struct* op);
+void write_function_name(FILE* filep, char* base_name);
+void add_opcode_output_table_entry(opcode_struct* op, char* name);
 static int DECL_SPEC compare_nof_true_bits(const void* aptr, const void* bptr);
-static void print_opcode_output_table(FILE* filep);
-static void write_table_entry(FILE* filep, opcode_struct* op);
-static void set_opcode_struct(opcode_struct* src, opcode_struct* dst, int ea_mode);
-static void generate_opcode_handler(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* opinfo, int ea_mode);
-static void generate_opcode_ea_variants(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* op);
-static void generate_opcode_cc_variants(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* op_in, int offset);
-static void process_opcode_handlers(FILE* filep);
-static void populate_table(void);
-static void read_insert(char* insert);
+void print_opcode_output_table(FILE* filep);
+void write_table_entry(FILE* filep, opcode_struct* op);
+void set_opcode_struct(opcode_struct* src, opcode_struct* dst, int ea_mode);
+void generate_opcode_handler(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* opinfo, int ea_mode);
+void generate_opcode_ea_variants(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* op);
+void generate_opcode_cc_variants(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* op_in, int offset);
+void process_opcode_handlers(FILE* filep);
+void populate_table(void);
+void read_insert(char* insert);
 
 
 
@@ -252,24 +247,24 @@ static void read_insert(char* insert);
 /* ======================================================================== */
 
 /* Name of the input file */
-static char g_input_filename[M68K_MAX_PATH];
+char g_input_filename[M68K_MAX_PATH] = FILENAME_INPUT;
 
 /* File handles */
-static FILE* g_input_file = NULL;
-static FILE* g_prototype_file = NULL;
-static FILE* g_table_file = NULL;
+FILE* g_input_file = NULL;
+FILE* g_prototype_file = NULL;
+FILE* g_table_file = NULL;
 
-static int g_num_functions = 0;  /* Number of functions processed */
-static int g_num_primitives = 0; /* Number of function primitives read */
-static int g_line_number = 1;    /* Current line number */
+int g_num_functions = 0;  /* Number of functions processed */
+int g_num_primitives = 0; /* Number of function primitives read */
+int g_line_number = 1;    /* Current line number */
 
 /* Opcode handler table */
-static opcode_struct g_opcode_input_table[MAX_OPCODE_INPUT_TABLE_LENGTH];
+opcode_struct g_opcode_input_table[MAX_OPCODE_INPUT_TABLE_LENGTH];
 
-static opcode_struct g_opcode_output_table[MAX_OPCODE_OUTPUT_TABLE_LENGTH];
-static int g_opcode_output_table_length = 0;
+opcode_struct g_opcode_output_table[MAX_OPCODE_OUTPUT_TABLE_LENGTH];
+int g_opcode_output_table_length = 0;
 
-static const ea_info_struct g_ea_info_table[13] =
+const ea_info_struct g_ea_info_table[13] =
 {/* fname    ea        mask  match */
 	{"",     "",       0x00, 0x00}, /* EA_MODE_NONE */
 	{"ai",   "AY_AI",  0x38, 0x10}, /* EA_MODE_AI   */
@@ -287,7 +282,7 @@ static const ea_info_struct g_ea_info_table[13] =
 };
 
 
-static const char *const g_cc_table[16][2] =
+const char *const g_cc_table[16][2] =
 {
 	{ "t",  "T"}, /* 0000 */
 	{ "f",  "F"}, /* 0001 */
@@ -308,7 +303,7 @@ static const char *const g_cc_table[16][2] =
 };
 
 /* size to index translator (0 -> 0, 8 and 16 -> 1, 32 -> 2) */
-static const int g_size_select_table[33] =
+const int g_size_select_table[33] =
 {
 	0,												/* unsized */
 	0, 0, 0, 0, 0, 0, 0, 1,							/*    8    */
@@ -317,26 +312,26 @@ static const int g_size_select_table[33] =
 };
 
 /* Extra cycles required for certain EA modes */
-/* TODO: correct timings for 030, 040 */
-static const int g_ea_cycle_table[13][NUM_CPUS][3] =
-{/*       000           010           020           030           040  */
-	{{ 0,  0,  0}, { 0,  0,  0}, { 0,  0,  0}, { 0,  0,  0}, { 0,  0,  0}}, /* EA_MODE_NONE */
-	{{ 0,  4,  8}, { 0,  4,  8}, { 0,  4,  4}, { 0,  4,  4}, { 0,  4,  4}}, /* EA_MODE_AI   */
-	{{ 0,  4,  8}, { 0,  4,  8}, { 0,  4,  4}, { 0,  4,  4}, { 0,  4,  4}}, /* EA_MODE_PI   */
-	{{ 0,  4,  8}, { 0,  4,  8}, { 0,  4,  4}, { 0,  4,  4}, { 0,  4,  4}}, /* EA_MODE_PI7  */
-	{{ 0,  6, 10}, { 0,  6, 10}, { 0,  5,  5}, { 0,  5,  5}, { 0,  5,  5}}, /* EA_MODE_PD   */
-	{{ 0,  6, 10}, { 0,  6, 10}, { 0,  5,  5}, { 0,  5,  5}, { 0,  5,  5}}, /* EA_MODE_PD7  */
-	{{ 0,  8, 12}, { 0,  8, 12}, { 0,  5,  5}, { 0,  5,  5}, { 0,  5,  5}}, /* EA_MODE_DI   */
-	{{ 0, 10, 14}, { 0, 10, 14}, { 0,  7,  7}, { 0,  7,  7}, { 0,  7,  7}}, /* EA_MODE_IX   */
-	{{ 0,  8, 12}, { 0,  8, 12}, { 0,  4,  4}, { 0,  4,  4}, { 0,  4,  4}}, /* EA_MODE_AW   */
-	{{ 0, 12, 16}, { 0, 12, 16}, { 0,  4,  4}, { 0,  4,  4}, { 0,  4,  4}}, /* EA_MODE_AL   */
-	{{ 0,  8, 12}, { 0,  8, 12}, { 0,  5,  5}, { 0,  5,  5}, { 0,  5,  5}}, /* EA_MODE_PCDI */
-	{{ 0, 10, 14}, { 0, 10, 14}, { 0,  7,  7}, { 0,  7,  7}, { 0,  7,  7}}, /* EA_MODE_PCIX */
-	{{ 0,  4,  8}, { 0,  4,  8}, { 0,  2,  4}, { 0,  2,  4}, { 0,  2,  4}}, /* EA_MODE_I    */
+/* TODO: correct timings for 040 */
+const int g_ea_cycle_table[13][NUM_CPUS][3] =
+{/*       000           010           020           040  */
+	{{ 0,  0,  0}, { 0,  0,  0}, { 0,  0,  0}, { 0,  0,  0}}, /* EA_MODE_NONE */
+	{{ 0,  4,  8}, { 0,  4,  8}, { 0,  4,  4}, { 0,  4,  4}}, /* EA_MODE_AI   */
+	{{ 0,  4,  8}, { 0,  4,  8}, { 0,  4,  4}, { 0,  4,  4}}, /* EA_MODE_PI   */
+	{{ 0,  4,  8}, { 0,  4,  8}, { 0,  4,  4}, { 0,  4,  4}}, /* EA_MODE_PI7  */
+	{{ 0,  6, 10}, { 0,  6, 10}, { 0,  5,  5}, { 0,  5,  5}}, /* EA_MODE_PD   */
+	{{ 0,  6, 10}, { 0,  6, 10}, { 0,  5,  5}, { 0,  5,  5}}, /* EA_MODE_PD7  */
+	{{ 0,  8, 12}, { 0,  8, 12}, { 0,  5,  5}, { 0,  5,  5}}, /* EA_MODE_DI   */
+	{{ 0, 10, 14}, { 0, 10, 14}, { 0,  7,  7}, { 0,  7,  7}}, /* EA_MODE_IX   */
+	{{ 0,  8, 12}, { 0,  8, 12}, { 0,  4,  4}, { 0,  4,  4}}, /* EA_MODE_AW   */
+	{{ 0, 12, 16}, { 0, 12, 16}, { 0,  4,  4}, { 0,  4,  4}}, /* EA_MODE_AL   */
+	{{ 0,  8, 12}, { 0,  8, 12}, { 0,  5,  5}, { 0,  5,  5}}, /* EA_MODE_PCDI */
+	{{ 0, 10, 14}, { 0, 10, 14}, { 0,  7,  7}, { 0,  7,  7}}, /* EA_MODE_PCIX */
+	{{ 0,  4,  8}, { 0,  4,  8}, { 0,  2,  4}, { 0,  2,  4}}, /* EA_MODE_I    */
 };
 
 /* Extra cycles for JMP instruction (000, 010) */
-static const int g_jmp_cycle_table[13] =
+const int g_jmp_cycle_table[13] =
 {
 	 0, /* EA_MODE_NONE */
 	 4, /* EA_MODE_AI   */
@@ -354,7 +349,7 @@ static const int g_jmp_cycle_table[13] =
 };
 
 /* Extra cycles for JSR instruction (000, 010) */
-static const int g_jsr_cycle_table[13] =
+const int g_jsr_cycle_table[13] =
 {
 	 0, /* EA_MODE_NONE */
 	 4, /* EA_MODE_AI   */
@@ -372,7 +367,7 @@ static const int g_jsr_cycle_table[13] =
 };
 
 /* Extra cycles for LEA instruction (000, 010) */
-static const int g_lea_cycle_table[13] =
+const int g_lea_cycle_table[13] =
 {
 	 0, /* EA_MODE_NONE */
 	 4, /* EA_MODE_AI   */
@@ -390,7 +385,7 @@ static const int g_lea_cycle_table[13] =
 };
 
 /* Extra cycles for PEA instruction (000, 010) */
-static const int g_pea_cycle_table[13] =
+const int g_pea_cycle_table[13] =
 {
 	 0, /* EA_MODE_NONE */
 	 6, /* EA_MODE_AI   */
@@ -408,7 +403,7 @@ static const int g_pea_cycle_table[13] =
 };
 
 /* Extra cycles for MOVEM instruction (000, 010) */
-static const int g_movem_cycle_table[13] =
+const int g_movem_cycle_table[13] =
 {
 	 0, /* EA_MODE_NONE */
 	 0, /* EA_MODE_AI   */
@@ -426,7 +421,7 @@ static const int g_movem_cycle_table[13] =
 };
 
 /* Extra cycles for MOVES instruction (010) */
-static const int g_moves_cycle_table[13][3] =
+const int g_moves_cycle_table[13][3] =
 {
 	{ 0,  0,  0}, /* EA_MODE_NONE */
 	{ 0,  4,  6}, /* EA_MODE_AI   */
@@ -444,7 +439,7 @@ static const int g_moves_cycle_table[13][3] =
 };
 
 /* Extra cycles for CLR instruction (010) */
-static const int g_clr_cycle_table[13][3] =
+const int g_clr_cycle_table[13][3] =
 {
 	{ 0,  0,  0}, /* EA_MODE_NONE */
 	{ 0,  4,  6}, /* EA_MODE_AI   */
@@ -468,7 +463,7 @@ static const int g_clr_cycle_table[13][3] =
 /* ======================================================================== */
 
 /* Print an error message and exit with status error */
-static void error_exit(const char* fmt, ...)
+void error_exit(const char* fmt, ...)
 {
 	va_list args;
 	fprintf(stderr, "In %s, near or on line %d:\n\t", g_input_filename, g_line_number);
@@ -485,7 +480,7 @@ static void error_exit(const char* fmt, ...)
 }
 
 /* Print an error message, call perror(), and exit with status error */
-static void perror_exit(const char* fmt, ...)
+void perror_exit(const char* fmt, ...)
 {
 	va_list args;
 	va_start(args, fmt);
@@ -502,7 +497,7 @@ static void perror_exit(const char* fmt, ...)
 
 
 /* copy until 0 or space and exit with error if we read too far */
-static int check_strsncpy(char* dst, char* src, int maxlength)
+int check_strsncpy(char* dst, char* src, int maxlength)
 {
 	char* p = dst;
 	while(*src && *src != ' ')
@@ -516,7 +511,7 @@ static int check_strsncpy(char* dst, char* src, int maxlength)
 }
 
 /* copy until 0 or specified character and exit with error if we read too far */
-static int check_strcncpy(char* dst, char* src, char delim, int maxlength)
+int check_strcncpy(char* dst, char* src, char delim, int maxlength)
 {
 	char* p = dst;
 	while(*src && *src != delim)
@@ -530,7 +525,7 @@ static int check_strcncpy(char* dst, char* src, char delim, int maxlength)
 }
 
 /* convert ascii to integer and exit with error if we find invalid data */
-static int check_atoi(char* str, int *result)
+int check_atoi(char* str, int *result)
 {
 	int accum = 0;
 	char* p = str;
@@ -546,7 +541,7 @@ static int check_atoi(char* str, int *result)
 }
 
 /* Skip past spaces in a string */
-static int skip_spaces(char* str)
+int skip_spaces(char* str)
 {
 	char* p = str;
 
@@ -557,7 +552,7 @@ static int skip_spaces(char* str)
 }
 
 /* Count the number of set bits in a value */
-static int num_bits(int value)
+int num_bits(int value)
 {
     value = ((value & 0xaaaa) >> 1) + (value & 0x5555);
     value = ((value & 0xcccc) >> 2) + (value & 0x3333);
@@ -566,7 +561,6 @@ static int num_bits(int value)
 	return value;
 }
 
-#ifdef UNUSED_FUNCTION
 /* Convert a hex value written in ASCII */
 int atoh(char* buff)
 {
@@ -588,10 +582,9 @@ int atoh(char* buff)
 	}
 	return accum;
 }
-#endif
 
 /* Get a line of text from a file, discarding any end-of-line characters */
-static int fgetline(char* buff, int nchars, FILE* file)
+int fgetline(char* buff, int nchars, FILE* file)
 {
 	int length;
 
@@ -616,7 +609,7 @@ static int fgetline(char* buff, int nchars, FILE* file)
 /* ======================================================================== */
 
 /* Calculate the number of cycles an opcode requires */
-static int get_oper_cycles(opcode_struct* op, int ea_mode, int cpu_type)
+int get_oper_cycles(opcode_struct* op, int ea_mode, int cpu_type)
 {
 	int size = g_size_select_table[op->size];
 
@@ -659,7 +652,7 @@ static int get_oper_cycles(opcode_struct* op, int ea_mode, int cpu_type)
 }
 
 /* Find an opcode in the opcode handler list */
-static opcode_struct* find_opcode(char* name, int size, char* spec_proc, char* spec_ea)
+opcode_struct* find_opcode(char* name, int size, char* spec_proc, char* spec_ea)
 {
 	opcode_struct* op;
 
@@ -675,7 +668,6 @@ static opcode_struct* find_opcode(char* name, int size, char* spec_proc, char* s
 	return NULL;
 }
 
-#ifdef UNUSED_FUNCTION
 /* Specifically find the illegal opcode in the list */
 opcode_struct* find_illegal_opcode(void)
 {
@@ -688,10 +680,9 @@ opcode_struct* find_illegal_opcode(void)
 	}
 	return NULL;
 }
-#endif
 
 /* Parse an opcode handler name */
-static int extract_opcode_info(char* src, char* name, int* size, char* spec_proc, char* spec_ea)
+int extract_opcode_info(char* src, char* name, int* size, char* spec_proc, char* spec_ea)
 {
 	char* ptr = strstr(src, ID_OPHANDLER_NAME);
 
@@ -726,7 +717,7 @@ static int extract_opcode_info(char* src, char* name, int* size, char* spec_proc
 
 
 /* Add a search/replace pair to a replace structure */
-static void add_replace_string(replace_struct* replace, const char* search_str, const char* replace_str)
+void add_replace_string(replace_struct* replace, const char* search_str, const char* replace_str)
 {
 	if(replace->length >= MAX_REPLACE_LENGTH)
 		error_exit("overflow in replace structure");
@@ -736,7 +727,7 @@ static void add_replace_string(replace_struct* replace, const char* search_str, 
 }
 
 /* Write a function body while replacing any selected strings */
-static void write_body(FILE* filep, body_struct* body, replace_struct* replace)
+void write_body(FILE* filep, body_struct* body, replace_struct* replace)
 {
 	int i;
 	int j;
@@ -775,7 +766,7 @@ static void write_body(FILE* filep, body_struct* body, replace_struct* replace)
 }
 
 /* Generate a base function name from an opcode struct */
-static void get_base_name(char* base_name, opcode_struct* op)
+void get_base_name(char* base_name, opcode_struct* op)
 {
 	sprintf(base_name, "m68k_op_%s", op->name);
 	if(op->size > 0)
@@ -787,12 +778,12 @@ static void get_base_name(char* base_name, opcode_struct* op)
 }
 
 /* Write the name of an opcode handler function */
-static void write_function_name(FILE* filep, char* base_name)
+void write_function_name(FILE* filep, char* base_name)
 {
-	fprintf(filep, "static void %s(m68ki_cpu_core *m68k)\n", base_name);
+	fprintf(filep, "static void %s(void)\n", base_name);
 }
 
-static void add_opcode_output_table_entry(opcode_struct* op, char* name)
+void add_opcode_output_table_entry(opcode_struct* op, char* name)
 {
 	opcode_struct* ptr;
 	if(g_opcode_output_table_length > MAX_OPCODE_OUTPUT_TABLE_LENGTH)
@@ -812,7 +803,7 @@ static void add_opcode_output_table_entry(opcode_struct* op, char* name)
  */
 static int DECL_SPEC compare_nof_true_bits(const void* aptr, const void* bptr)
 {
-	const opcode_struct *a = (const opcode_struct *)aptr, *b = (const opcode_struct *)bptr;
+	const opcode_struct *a = aptr, *b = bptr;
 	if(a->bits != b->bits)
 		return a->bits - b->bits;
 	if(a->op_mask != b->op_mask)
@@ -820,7 +811,7 @@ static int DECL_SPEC compare_nof_true_bits(const void* aptr, const void* bptr)
 	return a->op_match - b->op_match;
 }
 
-static void print_opcode_output_table(FILE* filep)
+void print_opcode_output_table(FILE* filep)
 {
 	int i;
 	qsort((void *)g_opcode_output_table, g_opcode_output_table_length, sizeof(g_opcode_output_table[0]), compare_nof_true_bits);
@@ -830,7 +821,7 @@ static void print_opcode_output_table(FILE* filep)
 }
 
 /* Write an entry in the opcode handler table */
-static void write_table_entry(FILE* filep, opcode_struct* op)
+void write_table_entry(FILE* filep, opcode_struct* op)
 {
 	int i;
 
@@ -848,7 +839,7 @@ static void write_table_entry(FILE* filep, opcode_struct* op)
 }
 
 /* Fill out an opcode struct with a specific addressing mode of the source opcode struct */
-static void set_opcode_struct(opcode_struct* src, opcode_struct* dst, int ea_mode)
+void set_opcode_struct(opcode_struct* src, opcode_struct* dst, int ea_mode)
 {
 	int i;
 
@@ -864,10 +855,10 @@ static void set_opcode_struct(opcode_struct* src, opcode_struct* dst, int ea_mod
 
 
 /* Generate a final opcode handler from the provided data */
-static void generate_opcode_handler(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* opinfo, int ea_mode)
+void generate_opcode_handler(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* opinfo, int ea_mode)
 {
 	char str[MAX_LINE_LENGTH+1];
-	opcode_struct* op = (opcode_struct *)malloc(sizeof(opcode_struct));
+	opcode_struct* op = malloc(sizeof(opcode_struct));
 
 	/* Set the opcode structure and write the tables, prototypes, etc */
 	set_opcode_struct(opinfo, op, ea_mode);
@@ -878,17 +869,17 @@ static void generate_opcode_handler(FILE* filep, body_struct* body, replace_stru
 	/* Add any replace strings needed */
 	if(ea_mode != EA_MODE_NONE)
 	{
-		sprintf(str, "EA_%s_8(m68k)", g_ea_info_table[ea_mode].ea_add);
+		sprintf(str, "EA_%s_8()", g_ea_info_table[ea_mode].ea_add);
 		add_replace_string(replace, ID_OPHANDLER_EA_AY_8, str);
-		sprintf(str, "EA_%s_16(m68k)", g_ea_info_table[ea_mode].ea_add);
+		sprintf(str, "EA_%s_16()", g_ea_info_table[ea_mode].ea_add);
 		add_replace_string(replace, ID_OPHANDLER_EA_AY_16, str);
-		sprintf(str, "EA_%s_32(m68k)", g_ea_info_table[ea_mode].ea_add);
+		sprintf(str, "EA_%s_32()", g_ea_info_table[ea_mode].ea_add);
 		add_replace_string(replace, ID_OPHANDLER_EA_AY_32, str);
-		sprintf(str, "OPER_%s_8(m68k)", g_ea_info_table[ea_mode].ea_add);
+		sprintf(str, "OPER_%s_8()", g_ea_info_table[ea_mode].ea_add);
 		add_replace_string(replace, ID_OPHANDLER_OPER_AY_8, str);
-		sprintf(str, "OPER_%s_16(m68k)", g_ea_info_table[ea_mode].ea_add);
+		sprintf(str, "OPER_%s_16()", g_ea_info_table[ea_mode].ea_add);
 		add_replace_string(replace, ID_OPHANDLER_OPER_AY_16, str);
-		sprintf(str, "OPER_%s_32(m68k)", g_ea_info_table[ea_mode].ea_add);
+		sprintf(str, "OPER_%s_32()", g_ea_info_table[ea_mode].ea_add);
 		add_replace_string(replace, ID_OPHANDLER_OPER_AY_32, str);
 	}
 
@@ -899,7 +890,7 @@ static void generate_opcode_handler(FILE* filep, body_struct* body, replace_stru
 }
 
 /* Generate opcode variants based on available addressing modes */
-static void generate_opcode_ea_variants(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* op)
+void generate_opcode_ea_variants(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* op)
 {
 	int old_length = replace->length;
 
@@ -954,13 +945,13 @@ static void generate_opcode_ea_variants(FILE* filep, body_struct* body, replace_
 }
 
 /* Generate variants of condition code opcodes */
-static void generate_opcode_cc_variants(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* op_in, int offset)
+void generate_opcode_cc_variants(FILE* filep, body_struct* body, replace_struct* replace, opcode_struct* op_in, int offset)
 {
 	char repl[20];
 	char replnot[20];
 	int i;
 	int old_length = replace->length;
-	opcode_struct* op = (opcode_struct *)malloc(sizeof(opcode_struct));
+	opcode_struct* op = malloc(sizeof(opcode_struct));
 
 	*op = *op_in;
 
@@ -970,8 +961,8 @@ static void generate_opcode_cc_variants(FILE* filep, body_struct* body, replace_
 	for(i=2;i<16;i++)
 	{
 		/* Add replace strings for this condition code */
-		sprintf(repl, "COND_%s(m68k)", g_cc_table[i][1]);
-		sprintf(replnot, "COND_NOT_%s(m68k)", g_cc_table[i][1]);
+		sprintf(repl, "COND_%s()", g_cc_table[i][1]);
+		sprintf(replnot, "COND_NOT_%s()", g_cc_table[i][1]);
 
 		add_replace_string(replace, ID_OPHANDLER_CC, repl);
 		add_replace_string(replace, ID_OPHANDLER_NOT_CC, replnot);
@@ -990,17 +981,17 @@ static void generate_opcode_cc_variants(FILE* filep, body_struct* body, replace_
 }
 
 /* Process the opcode handlers section of the input file */
-static void process_opcode_handlers(FILE* filep)
+void process_opcode_handlers(FILE* filep)
 {
 	FILE* input_file = g_input_file;
 	char func_name[MAX_LINE_LENGTH+1];
 	char oper_name[MAX_LINE_LENGTH+1];
-	int  oper_size = 0;
+	int  oper_size;
 	char oper_spec_proc[MAX_LINE_LENGTH+1];
 	char oper_spec_ea[MAX_LINE_LENGTH+1];
 	opcode_struct* opinfo;
-	replace_struct* replace = (replace_struct*)malloc(sizeof(replace_struct));
-	body_struct* body = (body_struct*)malloc(sizeof(body_struct));
+	replace_struct* replace = malloc(sizeof(replace_struct));
+	body_struct* body = malloc(sizeof(body_struct));
 
 	for(;;)
 	{
@@ -1063,7 +1054,7 @@ static void process_opcode_handlers(FILE* filep)
 
 
 /* Populate the opcode handler table from the input file */
-static void populate_table(void)
+void populate_table(void)
 {
 	char* ptr;
 	char bitpattern[17];
@@ -1077,13 +1068,13 @@ static void populate_table(void)
 	/* Find the start of the table */
 	while(strcmp(buff, ID_TABLE_START) != 0)
 		if(fgetline(buff, MAX_LINE_LENGTH, g_input_file) < 0)
-			error_exit("(table_start) Premature EOF while reading table");
+			error_exit("Premature EOF while reading table");
 
 	/* Process the entire table */
 	for(op = g_opcode_input_table;;op++)
 	{
 		if(fgetline(buff, MAX_LINE_LENGTH, g_input_file) < 0)
-			error_exit("(inline) Premature EOF while reading table");
+			error_exit("Premature EOF while reading table");
 		if(strlen(buff) == 0)
 			continue;
 		/* We finish when we find an input separator */
@@ -1158,7 +1149,7 @@ static void populate_table(void)
 }
 
 /* Read a header or footer insert from the input file */
-static void read_insert(char* insert)
+void read_insert(char* insert)
 {
 	char* ptr = insert;
 	char* overflow = insert + MAX_INSERT_LENGTH - MAX_LINE_LENGTH;
@@ -1217,7 +1208,7 @@ static void read_insert(char* insert)
 /* ============================= MAIN FUNCTION ============================ */
 /* ======================================================================== */
 
-int main(int argc, char *argv[])
+int main(int argc, char **argv)
 {
 	/* File stuff */
 	char output_path[M68K_MAX_DIR] = "";
@@ -1241,11 +1232,11 @@ int main(int argc, char *argv[])
 	int table_body_read = 0;
 	int ophandler_body_read = 0;
 
-	printf("\n\tMusashi v%s 68000, 68008, 68010, 68EC020, 68020, 68EC030, 68030, 68EC040, 68040 emulator\n", g_version);
-	printf("\tCopyright Karl Stenerud\n\n");
+	printf("\n\tMusashi v%s 68000, 68008, 68010, 68EC020, 68020, 68040 emulator\n", g_version);
+	printf("\tCopyright Karl Stenerud (karl@mame.net)\n\n");
 
 	/* Check if output path and source for the input file are given */
-	if(argc > 1)
+    if(argc > 1)
 	{
 		char *ptr;
 		strcpy(output_path, argv[1]);
@@ -1254,12 +1245,14 @@ int main(int argc, char *argv[])
 			*ptr = '/';
 
 #if !(defined(__DECC) && defined(VMS))
-		if(output_path[strlen(output_path)-1] != '/')
+        if(output_path[strlen(output_path)-1] != '/')
 			strcat(output_path, "/");
 #endif
+
+		if(argc > 2)
+			strcpy(g_input_filename, argv[2]);
 	}
 
-	strcpy(g_input_filename, (argc > 2) ? argv[2] : FILENAME_INPUT);
 
 #if defined(__DECC) && defined(VMS)
 

@@ -175,6 +175,8 @@ bits(7:4) and bit(24)), X, and Y:
  *
  *************************************/
 
+static voodoo_state *voodoo[MAX_VOODOO];
+
 /* fast dither lookup */
 static UINT8 dither4_lookup[256*16*2];
 static UINT8 dither2_lookup[256*16*2];
@@ -192,10 +194,9 @@ UINT32 voodoo_reciplog[(2 << RECIPLOG_LOOKUP_BITS) + 2];
 
 static void init_fbi(voodoo_state *v, fbi_state *f, void *memory, int fbmem);
 static void init_tmu_shared(tmu_shared_state *s);
-static void init_tmu(voodoo_state *v, tmu_state *t, voodoo_reg *reg, void *memory, int tmem);
+static void init_tmu(voodoo_state *v, tmu_state *t, int type, voodoo_reg *reg, void *memory, int tmem);
 static void soft_reset(voodoo_state *v);
-static void recompute_video_memory(voodoo_state *v);
-static void check_stalled_cpu(voodoo_state *v, attotime current_time);
+static void check_stalled_cpu(running_machine *machine, voodoo_state *v, attotime current_time);
 static void flush_fifos(voodoo_state *v, attotime current_time);
 static TIMER_CALLBACK( stall_cpu_callback );
 static void stall_cpu(voodoo_state *v, int state, attotime current_time);
@@ -203,6 +204,15 @@ static TIMER_CALLBACK( vblank_callback );
 static INT32 register_w(voodoo_state *v, offs_t offset, UINT32 data);
 static INT32 lfb_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask, int forcefront);
 static INT32 texture_w(voodoo_state *v, offs_t offset, UINT32 data);
+static void voodoo_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask);
+static UINT32 voodoo_r(voodoo_state *v, offs_t offset);
+static void banshee_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask);
+static UINT32 banshee_r(voodoo_state *v, offs_t offset, UINT32 mem_mask);
+static void banshee_fb_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask);
+static UINT32 banshee_fb_r(voodoo_state *v, offs_t offset, UINT32 mem_mask);
+static void banshee_io_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask);
+static UINT32 banshee_io_r(voodoo_state *v, offs_t offset, UINT32 mem_mask);
+static UINT32 banshee_rom_r(voodoo_state *v, offs_t offset, UINT32 mem_mask);
 
 /* command handlers */
 static INT32 fastfill(voodoo_state *v);
@@ -262,22 +272,188 @@ static const raster_info predef_raster_table[] =
 
 
 
-/***************************************************************************
-    INLINE FUNCTIONS
-***************************************************************************/
+/*************************************
+ *
+ *  Main create routine
+ *
+ *************************************/
 
-/*-------------------------------------------------
-    get_safe_token - makes sure that the passed
-    in device is, in fact, a voodoo device
--------------------------------------------------*/
-
-INLINE voodoo_state *get_safe_token(const device_config *device)
+void voodoo_start(int which, const device_config *screen, int type, int fbmem_in_mb, int tmem0_in_mb, int tmem1_in_mb)
 {
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == VOODOO_GRAPHICS);
+	const raster_info *info;
+	void *fbmem, *tmumem[2];
+	voodoo_state *v;
+	int val;
 
-	return (voodoo_state *)device->token;
+	/* validate */
+	assert((which >= 0) && (which < MAX_VOODOO));
+	assert(screen != NULL);
+	assert((type >= 0) && (type < MAX_VOODOO_TYPES));
+	assert(fbmem_in_mb >= 0);
+	assert(tmem0_in_mb >= 0);
+	assert(tmem1_in_mb >= 0);
+
+	/* allocate memory */
+	v = auto_malloc(sizeof(*v));
+	memset(v, 0, sizeof(*v));
+	voodoo[which] = v;
+
+	/* create a multiprocessor work queue */
+	v->poly = poly_alloc(64, sizeof(poly_extra_data), 0);
+	v->thread_stats = auto_malloc(sizeof(v->thread_stats[0]) * WORK_MAX_THREADS);
+
+	/* create a table of precomputed 1/n and log2(n) values */
+	/* n ranges from 1.0000 to 2.0000 */
+	for (val = 0; val <= (1 << RECIPLOG_LOOKUP_BITS); val++)
+	{
+		UINT32 value = (1 << RECIPLOG_LOOKUP_BITS) + val;
+		voodoo_reciplog[val*2 + 0] = (1 << (RECIPLOG_LOOKUP_PREC + RECIPLOG_LOOKUP_BITS)) / value;
+		voodoo_reciplog[val*2 + 1] = (UINT32)(LOGB2((double)value / (double)(1 << RECIPLOG_LOOKUP_BITS)) * (double)(1 << RECIPLOG_LOOKUP_PREC));
+	}
+
+	/* create dithering tables */
+	for (val = 0; val < 256*16*2; val++)
+	{
+		int g = (val >> 0) & 1;
+		int x = (val >> 1) & 3;
+		int color = (val >> 3) & 0xff;
+		int y = (val >> 11) & 3;
+
+		if (!g)
+		{
+			dither4_lookup[val] = DITHER_RB(color, dither_matrix_4x4[y * 4 + x]) >> 3;
+			dither2_lookup[val] = DITHER_RB(color, dither_matrix_2x2[y * 4 + x]) >> 3;
+		}
+		else
+		{
+			dither4_lookup[val] = DITHER_G(color, dither_matrix_4x4[y * 4 + x]) >> 2;
+			dither2_lookup[val] = DITHER_G(color, dither_matrix_2x2[y * 4 + x]) >> 2;
+		}
+	}
+
+	/* configure type-specific values */
+	switch (type)
+	{
+		case VOODOO_1:
+			v->freq = 50000000;
+			v->regaccess = voodoo_register_access;
+			v->regnames = voodoo_reg_name;
+			v->alt_regmap = 0;
+			v->fbi.lfb_stride = 10;
+			break;
+
+		case VOODOO_2:
+			v->freq = 90000000;
+			v->regaccess = voodoo2_register_access;
+			v->regnames = voodoo_reg_name;
+			v->alt_regmap = 0;
+			v->fbi.lfb_stride = 10;
+			break;
+
+		case VOODOO_BANSHEE:
+			v->freq = 90000000;
+			v->regaccess = banshee_register_access;
+			v->regnames = banshee_reg_name;
+			v->alt_regmap = 1;
+			v->fbi.lfb_stride = 11;
+			break;
+
+		case VOODOO_3:
+			v->freq = 132000000;
+			v->regaccess = banshee_register_access;
+			v->regnames = banshee_reg_name;
+			v->alt_regmap = 1;
+			v->fbi.lfb_stride = 11;
+			break;
+
+		default:
+			fatalerror("Unsupported voodoo card in voodoo_start!");
+			break;
+	}
+
+	/* set the type, and initialize the chip mask */
+	v->index = which;
+	v->screen = screen;
+	v->type = type;
+	v->chipmask = 0x01;
+	v->attoseconds_per_cycle = ATTOSECONDS_PER_SECOND / v->freq;
+	v->trigger = 51324 + which;
+
+	/* build the rasterizer table */
+	for (info = predef_raster_table; info->callback; info++)
+		add_rasterizer(v, info);
+
+	/* set up the PCI FIFO */
+	v->pci.fifo.base = v->pci.fifo_mem;
+	v->pci.fifo.size = 64*2;
+	v->pci.fifo.in = v->pci.fifo.out = 0;
+	v->pci.stall_state = NOT_STALLED;
+	v->pci.continue_timer = timer_alloc(stall_cpu_callback, v);
+
+	/* allocate memory */
+	if (type <= VOODOO_2)
+	{
+		/* separate FB/TMU memory */
+		fbmem = auto_malloc(fbmem_in_mb << 20);
+		tmumem[0] = auto_malloc(tmem0_in_mb << 20);
+		tmumem[1] = tmem1_in_mb ? auto_malloc(tmem1_in_mb << 20) : NULL;
+	}
+	else
+	{
+		/* shared memory */
+		tmumem[0] = tmumem[1] = fbmem = auto_malloc(fbmem_in_mb << 20);
+	}
+
+	/* set up frame buffer */
+	init_fbi(v, &v->fbi, fbmem, fbmem_in_mb << 20);
+
+	/* build shared TMU tables */
+	init_tmu_shared(&v->tmushare);
+
+	/* set up the TMUs */
+	init_tmu(v, &v->tmu[0], type, &v->reg[0x100], tmumem[0], tmem0_in_mb << 20);
+	v->chipmask |= 0x02;
+	if (tmem1_in_mb)
+	{
+		init_tmu(v, &v->tmu[1], type, &v->reg[0x200], tmumem[1], tmem1_in_mb << 20);
+		v->chipmask |= 0x04;
+	}
+
+	/* initialize some registers */
+	memset(v->reg, 0, sizeof(v->reg));
+	v->pci.init_enable = 0;
+	v->reg[fbiInit0].u = (1 << 4) | (0x10 << 6);
+	v->reg[fbiInit1].u = (1 << 1) | (1 << 8) | (1 << 12) | (2 << 20);
+	v->reg[fbiInit2].u = (1 << 6) | (0x100 << 23);
+	v->reg[fbiInit3].u = (2 << 13) | (0xf << 17);
+	v->reg[fbiInit4].u = (1 << 0);
+
+	/* initialize banshee registers */
+	memset(v->banshee.io, 0, sizeof(v->banshee.io));
+	v->banshee.io[io_pciInit0] = 0x01800040;
+	v->banshee.io[io_sipMonitor] = 0x40000000;
+	v->banshee.io[io_lfbMemoryConfig] = 0x000a2200;
+	v->banshee.io[io_dramInit0] = 0x00579d29;
+	v->banshee.io[io_dramInit1] = 0x00f02200;
+	v->banshee.io[io_tmuGbeInit] = 0x00000bfb;
+
+	/* do a soft reset to reset everything else */
+	soft_reset(v);
+}
+
+
+
+/*************************************
+ *
+ *  Video exit
+ *
+ *************************************/
+
+void voodoo_exit(int which)
+{
+	/* release the work queue, ensuring all work is finished */
+	if (voodoo[which] != NULL && voodoo[which]->poly != NULL)
+		poly_free(voodoo[which]->poly);
 }
 
 
@@ -288,9 +464,9 @@ INLINE voodoo_state *get_safe_token(const device_config *device)
  *
  *************************************/
 
-int voodoo_update(const device_config *device, bitmap_t *bitmap, const rectangle *cliprect)
+int voodoo_update(int which, bitmap_t *bitmap, const rectangle *cliprect)
 {
-	voodoo_state *v = get_safe_token(device);
+	voodoo_state *v = voodoo[which];
 	int changed = v->fbi.video_changed;
 	int drawbuf = v->fbi.frontbuf;
 	int statskey;
@@ -302,7 +478,7 @@ int voodoo_update(const device_config *device, bitmap_t *bitmap, const rectangle
 	/* if we are blank, just fill with black */
 	if (v->type <= VOODOO_2 && FBIINIT1_SOFTWARE_BLANK(v->reg[fbiInit1].u))
 	{
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 		return changed;
 	}
 
@@ -379,21 +555,20 @@ int voodoo_update(const device_config *device, bitmap_t *bitmap, const rectangle
 	}
 
 	/* debugging! */
-	if (input_code_pressed(device->machine, KEYCODE_L))
+	if (input_code_pressed(KEYCODE_L))
 		drawbuf = v->fbi.backbuf;
 
 	/* copy from the current front buffer */
 	for (y = cliprect->min_y; y <= cliprect->max_y; y++)
-		if (y >= v->fbi.yoffs)
-		{
-			UINT16 *src = (UINT16 *)(v->fbi.ram + v->fbi.rgboffs[drawbuf]) + (y - v->fbi.yoffs) * v->fbi.rowpixels - v->fbi.xoffs;
-			UINT32 *dst = BITMAP_ADDR32(bitmap, y, 0);
-			for (x = cliprect->min_x; x <= cliprect->max_x; x++)
-				dst[x] = v->fbi.pen[src[x]];
-		}
+	{
+		UINT16 *src = v->fbi.rgb[drawbuf] + (y - v->fbi.yoffs) * v->fbi.rowpixels - v->fbi.xoffs;
+		UINT32 *dst = BITMAP_ADDR32(bitmap, y, 0);
+		for (x = cliprect->min_x; x <= cliprect->max_x; x++)
+			dst[x] = v->fbi.pen[src[x]];
+	}
 
 	/* update stats display */
-	statskey = (input_code_pressed(device->machine, KEYCODE_BACKSLASH) != 0);
+	statskey = (input_code_pressed(KEYCODE_BACKSLASH) != 0);
 	if (statskey && statskey != v->stats.lastkey)
 		v->stats.display = !v->stats.display;
 	v->stats.lastkey = statskey;
@@ -403,12 +578,12 @@ int voodoo_update(const device_config *device, bitmap_t *bitmap, const rectangle
 		popmessage(v->stats.buffer, 0, 0);
 
 	/* update render override */
-	v->stats.render_override = input_code_pressed(device->machine, KEYCODE_ENTER);
+	v->stats.render_override = input_code_pressed(KEYCODE_ENTER);
 	if (DEBUG_DEPTH && v->stats.render_override)
 	{
 		for (y = cliprect->min_y; y <= cliprect->max_y; y++)
 		{
-			UINT16 *src = (UINT16 *)(v->fbi.ram + v->fbi.auxoffs) + (y - v->fbi.yoffs) * v->fbi.rowpixels - v->fbi.xoffs;
+			UINT16 *src = v->fbi.aux + (y - v->fbi.yoffs) * v->fbi.rowpixels - v->fbi.xoffs;
 			UINT32 *dst = BITMAP_ADDR32(bitmap, y, 0);
 			for (x = cliprect->min_x; x <= cliprect->max_x; x++)
 				dst[x] = ((src[x] << 8) & 0xff0000) | ((src[x] >> 0) & 0xff00) | ((src[x] >> 8) & 0xff);
@@ -425,26 +600,178 @@ int voodoo_update(const device_config *device, bitmap_t *bitmap, const rectangle
  *
  *************************************/
 
-int voodoo_get_type(const device_config *device)
+void voodoo_reset(int which)
 {
-	voodoo_state *v = get_safe_token(device);
-	return v->type;
+	soft_reset(voodoo[which]);
 }
 
 
-int voodoo_is_stalled(const device_config *device)
+int voodoo_get_type(int which)
 {
-	voodoo_state *v = get_safe_token(device);
-	return (v->pci.stall_state != NOT_STALLED);
+	return voodoo[which]->type;
 }
 
 
-void voodoo_set_init_enable(const device_config *device, UINT32 newval)
+int voodoo_is_stalled(int which)
 {
-	voodoo_state *v = get_safe_token(device);
-	v->pci.init_enable = newval;
+	return (voodoo[which]->pci.stall_state != NOT_STALLED);
+}
+
+
+void voodoo_set_init_enable(int which, UINT32 newval)
+{
+	voodoo[which]->pci.init_enable = newval;
 	if (LOG_REGISTERS)
-		logerror("VOODOO.%d.REG:initEnable write = %08X\n", v->index, newval);
+		logerror("VOODOO.%d.REG:initEnable write = %08X\n", which, newval);
+}
+
+
+void voodoo_set_vblank_callback(int which, void (*vblank)(int))
+{
+	voodoo[which]->fbi.vblank_client = vblank;
+}
+
+
+void voodoo_set_stall_callback(int which, void (*stall)(int))
+{
+	voodoo[which]->pci.stall_callback = stall;
+}
+
+
+
+/*************************************
+ *
+ *  Specific write handlers
+ *
+ *************************************/
+
+WRITE32_HANDLER( voodoo_0_w )
+{
+	voodoo_w(voodoo[0], offset, data, mem_mask);
+}
+
+
+WRITE32_HANDLER( voodoo_1_w )
+{
+	voodoo_w(voodoo[1], offset, data, mem_mask);
+}
+
+
+
+/*************************************
+ *
+ *  Specific read handlers
+ *
+ *************************************/
+
+READ32_HANDLER( voodoo_0_r )
+{
+	return voodoo_r(voodoo[0], offset);
+}
+
+
+READ32_HANDLER( voodoo_1_r )
+{
+	return voodoo_r(voodoo[1], offset);
+}
+
+
+
+/*************************************
+ *
+ *  Specific Banshee write handlers
+ *
+ *************************************/
+
+WRITE32_HANDLER( banshee_0_w )
+{
+	banshee_w(voodoo[0], offset, data, mem_mask);
+}
+
+
+WRITE32_HANDLER( banshee_fb_0_w )
+{
+	banshee_fb_w(voodoo[0], offset, data, mem_mask);
+}
+
+
+WRITE32_HANDLER( banshee_io_0_w )
+{
+	banshee_io_w(voodoo[0], offset, data, mem_mask);
+}
+
+
+WRITE32_HANDLER( banshee_1_w )
+{
+	banshee_w(voodoo[1], offset, data, mem_mask);
+}
+
+
+WRITE32_HANDLER( banshee_fb_1_w )
+{
+	banshee_fb_w(voodoo[1], offset, data, mem_mask);
+}
+
+
+WRITE32_HANDLER( banshee_io_1_w )
+{
+	banshee_io_w(voodoo[1], offset, data, mem_mask);
+}
+
+
+
+
+/*************************************
+ *
+ *  Specific Banshee read handlers
+ *
+ *************************************/
+
+READ32_HANDLER( banshee_0_r )
+{
+	return banshee_r(voodoo[0], offset, mem_mask);
+}
+
+
+READ32_HANDLER( banshee_fb_0_r )
+{
+	return banshee_fb_r(voodoo[0], offset, mem_mask);
+}
+
+
+READ32_HANDLER( banshee_io_0_r )
+{
+	return banshee_io_r(voodoo[0], offset, mem_mask);
+}
+
+
+READ32_HANDLER( banshee_rom_0_r )
+{
+	return banshee_rom_r(voodoo[0], offset, mem_mask);
+}
+
+
+READ32_HANDLER( banshee_1_r )
+{
+	return banshee_r(voodoo[1], offset, mem_mask);
+}
+
+
+READ32_HANDLER( banshee_fb_1_r )
+{
+	return banshee_fb_r(voodoo[1], offset, mem_mask);
+}
+
+
+READ32_HANDLER( banshee_io_1_r )
+{
+	return banshee_io_r(voodoo[1], offset, mem_mask);
+}
+
+
+READ32_HANDLER( banshee_rom_1_r )
+{
+	return banshee_rom_r(voodoo[1], offset, mem_mask);
 }
 
 
@@ -460,10 +787,10 @@ static void init_fbi(voodoo_state *v, fbi_state *f, void *memory, int fbmem)
 	int pen;
 
 	/* allocate frame buffer RAM and set pointers */
-	f->ram = (UINT8 *)memory;
+	f->ram = memory;
 	f->mask = fbmem - 1;
-	f->rgboffs[0] = f->rgboffs[1] = f->rgboffs[2] = 0;
-	f->auxoffs = ~0;
+	f->rgb[0] = f->rgb[1] = f->rgb[2] = f->ram;
+	f->aux = f->ram;
 
 	/* default to 0x0 */
 	f->frontbuf = 0;
@@ -472,25 +799,23 @@ static void init_fbi(voodoo_state *v, fbi_state *f, void *memory, int fbmem)
 	f->height = 384;
 
 	/* init the pens */
-	f->clut_dirty = TRUE;
-	if (v->type <= VOODOO_2)
+	for (pen = 0; pen < 65536; pen++)
 	{
-		for (pen = 0; pen < 32; pen++)
-			v->fbi.clut[pen] = MAKE_ARGB(pen, pal5bit(pen), pal5bit(pen), pal5bit(pen));
-		v->fbi.clut[32] = MAKE_ARGB(32,0xff,0xff,0xff);
-	}
-	else
-	{
-		for (pen = 0; pen < 512; pen++)
-			v->fbi.clut[pen] = MAKE_RGB(pen,pen,pen);
+		int r = (pen >> 11) & 0x1f;
+		int g = (pen >> 5) & 0x3f;
+		int b = pen & 0x1f;
+		r = (r << 3) | (r >> 2);
+		g = (g << 2) | (g >> 4);
+		b = (b << 3) | (b >> 2);
+		f->pen[pen] = MAKE_RGB(r, g, b);
 	}
 
 	/* allocate a VBLANK timer */
-	f->vblank_timer = timer_alloc(v->device->machine, vblank_callback, v);
+	f->vblank_timer = timer_alloc(vblank_callback, v);
 	f->vblank = FALSE;
 
 	/* initialize the memory FIFO */
-	f->fifo.base = NULL;
+	f->fifo.base = f->ram;
 	f->fifo.size = f->fifo.in = f->fifo.out = 0;
 
 	/* set the fog delta mask */
@@ -543,14 +868,14 @@ static void init_tmu_shared(tmu_shared_state *s)
 }
 
 
-static void init_tmu(voodoo_state *v, tmu_state *t, voodoo_reg *reg, void *memory, int tmem)
+static void init_tmu(voodoo_state *v, tmu_state *t, int type, voodoo_reg *reg, void *memory, int tmem)
 {
 	/* allocate texture RAM */
-	t->ram = (UINT8 *)memory;
+	t->ram = memory;
 	t->mask = tmem - 1;
 	t->reg = reg;
 	t->regdirty = TRUE;
-	t->bilinear_mask = (v->type >= VOODOO_2) ? 0xff : 0xf0;
+	t->bilinear_mask = (type >= VOODOO_2) ? 0xff : 0xf0;
 
 	/* mark the NCC tables dirty and configure their registers */
 	t->ncc[0].dirty = t->ncc[1].dirty = TRUE;
@@ -564,7 +889,7 @@ static void init_tmu(voodoo_state *v, tmu_state *t, voodoo_reg *reg, void *memor
 	t->texel[3] = v->tmushare.int8;
 	t->texel[4] = v->tmushare.ai44;
 	t->texel[5] = t->palette;
-	t->texel[6] = (v->type >= VOODOO_2) ? t->palettea : NULL;
+	t->texel[6] = (type >= VOODOO_2) ? t->palettea : NULL;
 	t->texel[7] = NULL;
 	t->texel[8] = v->tmushare.rgb332;
 	t->texel[9] = t->ncc[0].texel;
@@ -578,11 +903,11 @@ static void init_tmu(voodoo_state *v, tmu_state *t, voodoo_reg *reg, void *memor
 
 	/* attach the palette to NCC table 0 */
 	t->ncc[0].palette = t->palette;
-	if (v->type >= VOODOO_2)
+	if (type >= VOODOO_2)
 		t->ncc[0].palettea = t->palettea;
 
 	/* set up texture address calculations */
-	if (v->type <= VOODOO_2)
+	if (type <= VOODOO_2)
 	{
 		t->texaddr_mask = 0x0fffff;
 		t->texaddr_shift = 3;
@@ -591,187 +916,6 @@ static void init_tmu(voodoo_state *v, tmu_state *t, voodoo_reg *reg, void *memor
 	{
 		t->texaddr_mask = 0xfffff0;
 		t->texaddr_shift = 0;
-	}
-}
-
-
-static STATE_POSTLOAD( voodoo_postload )
-{
-	voodoo_state *v = (voodoo_state *)param;
-	int index, subindex;
-
-	v->fbi.clut_dirty = TRUE;
-	for (index = 0; index < ARRAY_LENGTH(v->tmu); index++)
-	{
-		v->tmu[index].regdirty = TRUE;
-		for (subindex = 0; subindex < ARRAY_LENGTH(v->tmu[index].ncc); subindex++)
-			v->tmu[index].ncc[subindex].dirty = TRUE;
-	}
-
-	/* recompute video memory to get the FBI FIFO base recomputed */
-	if (v->type <= VOODOO_2)
-		recompute_video_memory(v);
-}
-
-
-static void init_save_state(const device_config *device)
-{
-	voodoo_state *v = get_safe_token(device);
-	int index, subindex;
-
-	state_save_register_postload(device->machine, voodoo_postload, v);
-
-	/* register states: core */
-	state_save_register_device_item(device, 0, v->extra_cycles);
-	state_save_register_device_item_pointer(device, 0, (&v->reg[0].u), ARRAY_LENGTH(v->reg));
-	state_save_register_device_item(device, 0, v->alt_regmap);
-
-	/* register states: pci */
-	state_save_register_device_item(device, 0, v->pci.fifo.in);
-	state_save_register_device_item(device, 0, v->pci.fifo.out);
-	state_save_register_device_item(device, 0, v->pci.init_enable);
-	state_save_register_device_item(device, 0, v->pci.stall_state);
-	state_save_register_device_item(device, 0, v->pci.op_pending);
-	state_save_register_device_item(device, 0, v->pci.op_end_time.seconds);
-	state_save_register_device_item(device, 0, v->pci.op_end_time.attoseconds);
-	state_save_register_device_item_array(device, 0, v->pci.fifo_mem);
-
-	/* register states: dac */
-	state_save_register_device_item_array(device, 0, v->dac.reg);
-	state_save_register_device_item(device, 0, v->dac.read_result);
-
-	/* register states: fbi */
-	state_save_register_device_item_pointer(device, 0, v->fbi.ram, v->fbi.mask + 1);
-	state_save_register_device_item_array(device, 0, v->fbi.rgboffs);
-	state_save_register_device_item(device, 0, v->fbi.auxoffs);
-	state_save_register_device_item(device, 0, v->fbi.frontbuf);
-	state_save_register_device_item(device, 0, v->fbi.backbuf);
-	state_save_register_device_item(device, 0, v->fbi.swaps_pending);
-	state_save_register_device_item(device, 0, v->fbi.video_changed);
-	state_save_register_device_item(device, 0, v->fbi.yorigin);
-	state_save_register_device_item(device, 0, v->fbi.lfb_base);
-	state_save_register_device_item(device, 0, v->fbi.lfb_stride);
-	state_save_register_device_item(device, 0, v->fbi.width);
-	state_save_register_device_item(device, 0, v->fbi.height);
-	state_save_register_device_item(device, 0, v->fbi.xoffs);
-	state_save_register_device_item(device, 0, v->fbi.yoffs);
-	state_save_register_device_item(device, 0, v->fbi.vsyncscan);
-	state_save_register_device_item(device, 0, v->fbi.rowpixels);
-	state_save_register_device_item(device, 0, v->fbi.vblank);
-	state_save_register_device_item(device, 0, v->fbi.vblank_count);
-	state_save_register_device_item(device, 0, v->fbi.vblank_swap_pending);
-	state_save_register_device_item(device, 0, v->fbi.vblank_swap);
-	state_save_register_device_item(device, 0, v->fbi.vblank_dont_swap);
-	state_save_register_device_item(device, 0, v->fbi.cheating_allowed);
-	state_save_register_device_item(device, 0, v->fbi.sign);
-	state_save_register_device_item(device, 0, v->fbi.ax);
-	state_save_register_device_item(device, 0, v->fbi.ay);
-	state_save_register_device_item(device, 0, v->fbi.bx);
-	state_save_register_device_item(device, 0, v->fbi.by);
-	state_save_register_device_item(device, 0, v->fbi.cx);
-	state_save_register_device_item(device, 0, v->fbi.cy);
-	state_save_register_device_item(device, 0, v->fbi.startr);
-	state_save_register_device_item(device, 0, v->fbi.startg);
-	state_save_register_device_item(device, 0, v->fbi.startb);
-	state_save_register_device_item(device, 0, v->fbi.starta);
-	state_save_register_device_item(device, 0, v->fbi.startz);
-	state_save_register_device_item(device, 0, v->fbi.startw);
-	state_save_register_device_item(device, 0, v->fbi.drdx);
-	state_save_register_device_item(device, 0, v->fbi.dgdx);
-	state_save_register_device_item(device, 0, v->fbi.dbdx);
-	state_save_register_device_item(device, 0, v->fbi.dadx);
-	state_save_register_device_item(device, 0, v->fbi.dzdx);
-	state_save_register_device_item(device, 0, v->fbi.dwdx);
-	state_save_register_device_item(device, 0, v->fbi.drdy);
-	state_save_register_device_item(device, 0, v->fbi.dgdy);
-	state_save_register_device_item(device, 0, v->fbi.dbdy);
-	state_save_register_device_item(device, 0, v->fbi.dady);
-	state_save_register_device_item(device, 0, v->fbi.dzdy);
-	state_save_register_device_item(device, 0, v->fbi.dwdy);
-	state_save_register_device_item(device, 0, v->fbi.lfb_stats.pixels_in);
-	state_save_register_device_item(device, 0, v->fbi.lfb_stats.pixels_out);
-	state_save_register_device_item(device, 0, v->fbi.lfb_stats.chroma_fail);
-	state_save_register_device_item(device, 0, v->fbi.lfb_stats.zfunc_fail);
-	state_save_register_device_item(device, 0, v->fbi.lfb_stats.afunc_fail);
-	state_save_register_device_item(device, 0, v->fbi.lfb_stats.clip_fail);
-	state_save_register_device_item(device, 0, v->fbi.lfb_stats.stipple_count);
-	state_save_register_device_item(device, 0, v->fbi.sverts);
-	for (index = 0; index < ARRAY_LENGTH(v->fbi.svert); index++)
-	{
-		state_save_register_device_item(device, index, v->fbi.svert[index].x);
-		state_save_register_device_item(device, index, v->fbi.svert[index].y);
-		state_save_register_device_item(device, index, v->fbi.svert[index].a);
-		state_save_register_device_item(device, index, v->fbi.svert[index].r);
-		state_save_register_device_item(device, index, v->fbi.svert[index].g);
-		state_save_register_device_item(device, index, v->fbi.svert[index].b);
-		state_save_register_device_item(device, index, v->fbi.svert[index].z);
-		state_save_register_device_item(device, index, v->fbi.svert[index].wb);
-		state_save_register_device_item(device, index, v->fbi.svert[index].w0);
-		state_save_register_device_item(device, index, v->fbi.svert[index].s0);
-		state_save_register_device_item(device, index, v->fbi.svert[index].t0);
-		state_save_register_device_item(device, index, v->fbi.svert[index].w1);
-		state_save_register_device_item(device, index, v->fbi.svert[index].s1);
-		state_save_register_device_item(device, index, v->fbi.svert[index].t1);
-	}
-	state_save_register_device_item(device, 0, v->fbi.fifo.size);
-	state_save_register_device_item(device, 0, v->fbi.fifo.in);
-	state_save_register_device_item(device, 0, v->fbi.fifo.out);
-	for (index = 0; index < ARRAY_LENGTH(v->fbi.cmdfifo); index++)
-	{
-		state_save_register_device_item(device, index, v->fbi.cmdfifo[index].enable);
-		state_save_register_device_item(device, index, v->fbi.cmdfifo[index].count_holes);
-		state_save_register_device_item(device, index, v->fbi.cmdfifo[index].base);
-		state_save_register_device_item(device, index, v->fbi.cmdfifo[index].end);
-		state_save_register_device_item(device, index, v->fbi.cmdfifo[index].rdptr);
-		state_save_register_device_item(device, index, v->fbi.cmdfifo[index].amin);
-		state_save_register_device_item(device, index, v->fbi.cmdfifo[index].amax);
-		state_save_register_device_item(device, index, v->fbi.cmdfifo[index].depth);
-		state_save_register_device_item(device, index, v->fbi.cmdfifo[index].holes);
-	}
-	state_save_register_device_item_array(device, 0, v->fbi.fogblend);
-	state_save_register_device_item_array(device, 0, v->fbi.fogdelta);
-	state_save_register_device_item_array(device, 0, v->fbi.clut);
-
-	/* register states: tmu */
-	for (index = 0; index < ARRAY_LENGTH(v->tmu); index++)
-	{
-		tmu_state *tmu = &v->tmu[index];
-		if (tmu->ram == NULL)
-			continue;
-		if (tmu->ram != v->fbi.ram)
-			state_save_register_device_item_pointer(device, index, tmu->ram, tmu->mask + 1);
-		state_save_register_device_item(device, index, tmu->starts);
-		state_save_register_device_item(device, index, tmu->startt);
-		state_save_register_device_item(device, index, tmu->startw);
-		state_save_register_device_item(device, index, tmu->dsdx);
-		state_save_register_device_item(device, index, tmu->dtdx);
-		state_save_register_device_item(device, index, tmu->dwdx);
-		state_save_register_device_item(device, index, tmu->dsdy);
-		state_save_register_device_item(device, index, tmu->dtdy);
-		state_save_register_device_item(device, index, tmu->dwdy);
-		for (subindex = 0; subindex < ARRAY_LENGTH(tmu->ncc); subindex++)
-		{
-			state_save_register_device_item_array(device, index * ARRAY_LENGTH(tmu->ncc) + subindex, tmu->ncc[subindex].ir);
-			state_save_register_device_item_array(device, index * ARRAY_LENGTH(tmu->ncc) + subindex, tmu->ncc[subindex].ig);
-			state_save_register_device_item_array(device, index * ARRAY_LENGTH(tmu->ncc) + subindex, tmu->ncc[subindex].ib);
-			state_save_register_device_item_array(device, index * ARRAY_LENGTH(tmu->ncc) + subindex, tmu->ncc[subindex].qr);
-			state_save_register_device_item_array(device, index * ARRAY_LENGTH(tmu->ncc) + subindex, tmu->ncc[subindex].qg);
-			state_save_register_device_item_array(device, index * ARRAY_LENGTH(tmu->ncc) + subindex, tmu->ncc[subindex].qb);
-			state_save_register_device_item_array(device, index * ARRAY_LENGTH(tmu->ncc) + subindex, tmu->ncc[subindex].y);
-		}
-	}
-
-	/* register states: banshee */
-	if (v->type >= VOODOO_BANSHEE)
-	{
-		state_save_register_device_item_array(device, 0, v->banshee.io);
-		state_save_register_device_item_array(device, 0, v->banshee.agp);
-		state_save_register_device_item_array(device, 0, v->banshee.vga);
-		state_save_register_device_item_array(device, 0, v->banshee.crtc);
-		state_save_register_device_item_array(device, 0, v->banshee.seq);
-		state_save_register_device_item_array(device, 0, v->banshee.gc);
-		state_save_register_device_item_array(device, 0, v->banshee.att);
-		state_save_register_device_item(device, 0, v->banshee.attff);
 	}
 }
 
@@ -850,7 +994,7 @@ static void swap_buffers(voodoo_state *v)
 	{
 		if (v->type < VOODOO_2 || !v->fbi.vblank_dont_swap)
 		{
-			if (v->fbi.rgboffs[2] == ~0)
+			if (v->fbi.rgb[2] == NULL)
 			{
 				v->fbi.frontbuf = 1 - v->fbi.frontbuf;
 				v->fbi.backbuf = 1 - v->fbi.frontbuf;
@@ -863,7 +1007,10 @@ static void swap_buffers(voodoo_state *v)
 		}
 	}
 	else
-		v->fbi.rgboffs[0] = v->reg[leftOverlayBuf].u & v->fbi.mask & ~0x0f;
+	{
+		v->fbi.rgb[0] = (UINT16 *)((UINT8 *)v->fbi.ram + (v->reg[leftOverlayBuf].u & v->fbi.mask & ~0x0f));
+		v->fbi.rgbmax[0] = (UINT16 *)((UINT8 *)v->fbi.ram + v->fbi.mask + 1) - v->fbi.rgb[0];
+	}
 
 	/* decrement the pending count and reset our state */
 	if (v->fbi.swaps_pending)
@@ -874,13 +1021,13 @@ static void swap_buffers(voodoo_state *v)
 	/* reset the last_op_time to now and start processing the next command */
 	if (v->pci.op_pending)
 	{
-		v->pci.op_end_time = timer_get_time(v->device->machine);
+		v->pci.op_end_time = timer_get_time();
 		flush_fifos(v, v->pci.op_end_time);
 	}
 
 	/* we may be able to unstall now */
 	if (v->pci.stall_state != NOT_STALLED)
-		check_stalled_cpu(v, timer_get_time(v->device->machine));
+		check_stalled_cpu(v->screen->machine, v, timer_get_time());
 
 	/* periodically log rasterizer info */
 	v->stats.swaps++;
@@ -955,14 +1102,14 @@ static void adjust_vblank_timer(voodoo_state *v)
 
 static TIMER_CALLBACK( vblank_off_callback )
 {
-	voodoo_state *v = (voodoo_state *)ptr;
+	voodoo_state *v = ptr;
 
 	if (LOG_VBLANK_SWAP) logerror("--- vblank end\n");
 
 	/* set internal state and call the client */
 	v->fbi.vblank = FALSE;
-	if (v->fbi.vblank_client != NULL)
-		(*v->fbi.vblank_client)(v->device, FALSE);
+	if (v->fbi.vblank_client)
+		(*v->fbi.vblank_client)(FALSE);
 
 	/* go to the end of the next frame */
 	adjust_vblank_timer(v);
@@ -971,7 +1118,7 @@ static TIMER_CALLBACK( vblank_off_callback )
 
 static TIMER_CALLBACK( vblank_callback )
 {
-	voodoo_state *v = (voodoo_state *)ptr;
+	voodoo_state *v = ptr;
 
 	if (LOG_VBLANK_SWAP) logerror("--- vblank start\n");
 
@@ -979,7 +1126,7 @@ static TIMER_CALLBACK( vblank_callback )
 	if (v->pci.op_pending)
 	{
 		if (LOG_VBLANK_SWAP) logerror("---- vblank flush begin\n");
-		flush_fifos(v, timer_get_time(machine));
+		flush_fifos(v, timer_get_time());
 		if (LOG_VBLANK_SWAP) logerror("---- vblank flush end\n");
 	}
 
@@ -997,12 +1144,12 @@ static TIMER_CALLBACK( vblank_callback )
 		swap_buffers(v);
 
 	/* set a timer for the next off state */
-	timer_set(machine, video_screen_get_time_until_pos(v->screen, 0, 0), v, 0, vblank_off_callback);
+	timer_set(video_screen_get_time_until_pos(v->screen, 0, 0), v, 0, vblank_off_callback);
 
 	/* set internal state and call the client */
 	v->fbi.vblank = TRUE;
-	if (v->fbi.vblank_client != NULL)
-		(*v->fbi.vblank_client)(v->device, TRUE);
+	if (v->fbi.vblank_client)
+		(*v->fbi.vblank_client)(TRUE);
 }
 
 
@@ -1068,10 +1215,10 @@ static void recompute_video_memory(voodoo_state *v)
 //  logerror("VOODOO.%d.VIDMEM: buffer_pages=%X  fifo=%X-%X  tiles=%X  rowpix=%d\n", v->index, buffer_pages, fifo_start_page, fifo_last_page, v->fbi.x_tiles, v->fbi.rowpixels);
 
 	/* first RGB buffer always starts at 0 */
-	v->fbi.rgboffs[0] = 0;
+	v->fbi.rgb[0] = v->fbi.ram;
 
 	/* second RGB buffer starts immediately afterwards */
-	v->fbi.rgboffs[1] = buffer_pages * 0x1000;
+	v->fbi.rgb[1] = (UINT16 *)((UINT8 *)v->fbi.ram + buffer_pages * 0x1000);
 
 	/* remaining buffers are based on the config */
 	switch (memory_config)
@@ -1080,32 +1227,48 @@ static void recompute_video_memory(voodoo_state *v)
 			logerror("VOODOO.%d.ERROR:Unexpected memory configuration in recompute_video_memory!\n", v->index);
 
 		case 0:	/* 2 color buffers, 1 aux buffer */
-			v->fbi.rgboffs[2] = ~0;
-			v->fbi.auxoffs = 2 * buffer_pages * 0x1000;
+			v->fbi.rgb[2] = NULL;
+			v->fbi.aux = (UINT16 *)((UINT8 *)v->fbi.ram + 2 * buffer_pages * 0x1000);
 			break;
 
 		case 1:	/* 3 color buffers, 0 aux buffers */
-			v->fbi.rgboffs[2] = 2 * buffer_pages * 0x1000;
-			v->fbi.auxoffs = ~0;
+			v->fbi.rgb[2] = (UINT16 *)((UINT8 *)v->fbi.ram + 2 * buffer_pages * 0x1000);
+			v->fbi.aux = NULL;
 			break;
 
 		case 2:	/* 3 color buffers, 1 aux buffers */
-			v->fbi.rgboffs[2] = 2 * buffer_pages * 0x1000;
-			v->fbi.auxoffs = 3 * buffer_pages * 0x1000;
+			v->fbi.rgb[2] = (UINT16 *)((UINT8 *)v->fbi.ram + 2 * buffer_pages * 0x1000);
+			v->fbi.aux = (UINT16 *)((UINT8 *)v->fbi.ram + 3 * buffer_pages * 0x1000);
 			break;
 	}
 
 	/* clamp the RGB buffers to video memory */
 	for (buf = 0; buf < 3; buf++)
-		if (v->fbi.rgboffs[buf] != ~0 && v->fbi.rgboffs[buf] > v->fbi.mask)
-			v->fbi.rgboffs[buf] = v->fbi.mask;
+	{
+		v->fbi.rgbmax[buf] = 0;
+		if (v->fbi.rgb[buf])
+		{
+			if ((UINT8 *)v->fbi.rgb[buf] > (UINT8 *)v->fbi.ram + v->fbi.mask)
+				v->fbi.rgb[buf] = (UINT16 *)((UINT8 *)v->fbi.ram + v->fbi.mask);
+			v->fbi.rgbmax[buf] = (UINT16 *)((UINT8 *)v->fbi.ram + v->fbi.mask + 1) - v->fbi.rgb[buf];
+		}
+	}
 
 	/* clamp the aux buffer to video memory */
-	if (v->fbi.auxoffs != ~0 && v->fbi.auxoffs > v->fbi.mask)
-		v->fbi.auxoffs = v->fbi.mask;
+	v->fbi.auxmax = 0;
+	if (v->fbi.aux)
+	{
+		if ((UINT8 *)v->fbi.aux > (UINT8 *)v->fbi.ram + v->fbi.mask)
+			v->fbi.aux = (UINT16 *)((UINT8 *)v->fbi.ram + v->fbi.mask);
+		v->fbi.auxmax = (UINT16 *)((UINT8 *)v->fbi.ram + v->fbi.mask + 1) - v->fbi.aux;
+	}
 
 /*  mame_printf_debug("rgb[0] = %08X   rgb[1] = %08X   rgb[2] = %08X   aux = %08X\n",
-            v->fbi.rgboffs[0], v->fbi.rgboffs[1], v->fbi.rgboffs[2], v->fbi.auxoffs);*/
+            (UINT8 *)v->fbi.rgb[0] - (UINT8 *)v->fbi.ram,
+            (UINT8 *)v->fbi.rgb[1] - (UINT8 *)v->fbi.ram,
+            v->fbi.rgb[2] ? ((UINT8 *)v->fbi.rgb[2] - (UINT8 *)v->fbi.ram) : 0,
+            (UINT8 *)v->fbi.aux - (UINT8 *)v->fbi.ram);*/
+//  logerror("VOODOO.%d.VIDMEM: rgbmax=%X,%X,%X  auxmax=%X\n", v->index, v->fbi.rgbmax[0], v->fbi.rgbmax[1], v->fbi.rgbmax[2], v->fbi.auxmax);
 
 	/* compute the memory FIFO location and size */
 	if (fifo_last_page > v->fbi.mask / 0x1000)
@@ -1114,7 +1277,7 @@ static void recompute_video_memory(voodoo_state *v)
 	/* is it valid and enabled? */
 	if (fifo_start_page <= fifo_last_page && FBIINIT0_ENABLE_MEMORY_FIFO(v->reg[fbiInit0].u))
 	{
-		v->fbi.fifo.base = (UINT32 *)(v->fbi.ram + fifo_start_page * 0x1000);
+		v->fbi.fifo.base = (UINT32 *)((UINT8 *)v->fbi.ram + fifo_start_page * 0x1000);
 		v->fbi.fifo.size = (fifo_last_page + 1 - fifo_start_page) * 0x1000 / 4;
 		if (v->fbi.fifo.size > 65536*2)
 			v->fbi.fifo.size = 65536*2;
@@ -1131,7 +1294,7 @@ static void recompute_video_memory(voodoo_state *v)
 	fifo_reset(&v->fbi.fifo);
 
 	/* reset our front/back buffers if they are out of range */
-	if (v->fbi.rgboffs[2] == ~0)
+	if (!v->fbi.rgb[2])
 	{
 		if (v->fbi.frontbuf == 2)
 			v->fbi.frontbuf = 0;
@@ -1431,7 +1594,7 @@ INLINE INT32 prepare_tmu(tmu_state *t)
 
 static int cmdfifo_compute_expected_depth(voodoo_state *v, cmdfifo_info *f)
 {
-	UINT32 *fifobase = (UINT32 *)v->fbi.ram;
+	UINT32 *fifobase = v->fbi.ram;
 	UINT32 readptr = f->rdptr;
 	UINT32 command = fifobase[readptr / 4];
 	int i, count = 0;
@@ -1571,7 +1734,7 @@ static int cmdfifo_compute_expected_depth(voodoo_state *v, cmdfifo_info *f)
 
 static UINT32 cmdfifo_execute(voodoo_state *v, cmdfifo_info *f)
 {
-	UINT32 *fifobase = (UINT32 *)v->fbi.ram;
+	UINT32 *fifobase = v->fbi.ram;
 	UINT32 readptr = f->rdptr;
 	UINT32 *src = &fifobase[readptr / 4];
 	UINT32 command = *src++;
@@ -1912,7 +2075,7 @@ static INT32 cmdfifo_execute_if_ready(voodoo_state *v, cmdfifo_info *f)
 static void cmdfifo_w(voodoo_state *v, cmdfifo_info *f, offs_t offset, UINT32 data)
 {
 	UINT32 addr = f->base + offset * 4;
-	UINT32 *fifobase = (UINT32 *)v->fbi.ram;
+	UINT32 *fifobase = v->fbi.ram;
 
 	if (LOG_CMDFIFO_VERBOSE) logerror("CMDFIFO_w(%04X) = %08X\n", offset, data);
 
@@ -1966,10 +2129,10 @@ static void cmdfifo_w(voodoo_state *v, cmdfifo_info *f, offs_t offset, UINT32 da
 		if (cycles > 0)
 		{
 			v->pci.op_pending = TRUE;
-			v->pci.op_end_time = attotime_add_attoseconds(timer_get_time(v->device->machine), (attoseconds_t)cycles * v->attoseconds_per_cycle);
+			v->pci.op_end_time = attotime_add_attoseconds(timer_get_time(), (attoseconds_t)cycles * v->attoseconds_per_cycle);
 
 			if (LOG_FIFO_VERBOSE) logerror("VOODOO.%d.FIFO:direct write start at %d.%08X%08X end at %d.%08X%08X\n", v->index,
-				timer_get_time(v->device->machine).seconds, (UINT32)(timer_get_time(v->device->machine).attoseconds >> 32), (UINT32)timer_get_time(v->device->machine).attoseconds,
+				timer_get_time().seconds, (UINT32)(timer_get_time().attoseconds >> 32), (UINT32)timer_get_time().attoseconds,
 				v->pci.op_end_time.seconds, (UINT32)(v->pci.op_end_time.attoseconds >> 32), (UINT32)v->pci.op_end_time.attoseconds);
 		}
 	}
@@ -1979,18 +2142,18 @@ static void cmdfifo_w(voodoo_state *v, cmdfifo_info *f, offs_t offset, UINT32 da
 
 /*************************************
  *
- *  Stall the active cpu until we are
+ *  Stall the activecpu until we are
  *  ready
  *
  *************************************/
 
 static TIMER_CALLBACK( stall_cpu_callback )
 {
-	check_stalled_cpu((voodoo_state *)ptr, timer_get_time(machine));
+	check_stalled_cpu(machine, ptr, timer_get_time());
 }
 
 
-static void check_stalled_cpu(voodoo_state *v, attotime current_time)
+static void check_stalled_cpu(running_machine *machine, voodoo_state *v, attotime current_time)
 {
 	int resume = FALSE;
 
@@ -2031,9 +2194,9 @@ static void check_stalled_cpu(voodoo_state *v, attotime current_time)
 
 		/* either call the callback, or trigger the trigger */
 		if (v->pci.stall_callback)
-			(*v->pci.stall_callback)(v->device, FALSE);
+			(*v->pci.stall_callback)(FALSE);
 		else
-			cpuexec_trigger(v->device->machine, v->trigger);
+			cpu_trigger(machine, v->trigger);
 	}
 
 	/* if not, set a timer for the next one */
@@ -2055,9 +2218,9 @@ static void stall_cpu(voodoo_state *v, int state, attotime current_time)
 
 	/* either call the callback, or spin the CPU */
 	if (v->pci.stall_callback)
-		(*v->pci.stall_callback)(v->device, TRUE);
+		(*v->pci.stall_callback)(TRUE);
 	else
-		cpu_spinuntil_trigger(v->cpu, v->trigger);
+		cpu_spinuntil_trigger(v->trigger);
 
 	/* set a timer to clear the stall */
 	timer_adjust_oneshot(v->pci.continue_timer, attotime_sub(v->pci.op_end_time, current_time), 0);
@@ -2607,7 +2770,10 @@ static INT32 register_w(voodoo_state *v, offs_t offset, UINT32 data)
 			if (v->type == VOODOO_2 && (chips & 1))
 				v->fbi.cmdfifo[0].amin = data;
 			else if (v->type >= VOODOO_BANSHEE && (chips & 1))
-				v->fbi.rgboffs[1] = data & v->fbi.mask & ~0x0f;
+			{
+				v->fbi.rgb[1] = (UINT16 *)((UINT8 *)v->fbi.ram + (data & v->fbi.mask & ~0x0f));
+				v->fbi.rgbmax[1] = (UINT16 *)((UINT8 *)v->fbi.ram + v->fbi.mask + 1) - v->fbi.rgb[1];
+			}
 			break;
 
 		case cmdFifoAMax:
@@ -2628,7 +2794,10 @@ static INT32 register_w(voodoo_state *v, offs_t offset, UINT32 data)
 			if (v->type == VOODOO_2 && (chips & 1))
 				v->fbi.cmdfifo[0].depth = data;
 			else if (v->type >= VOODOO_BANSHEE && (chips & 1))
-				v->fbi.auxoffs = data & v->fbi.mask & ~0x0f;
+			{
+				v->fbi.aux = (UINT16 *)((UINT8 *)v->fbi.ram + (data & v->fbi.mask & ~0x0f));
+				v->fbi.auxmax = (UINT16 *)((UINT8 *)v->fbi.ram + v->fbi.mask + 1) - v->fbi.aux;
+			}
 			break;
 
 		case cmdFifoHoles:
@@ -3005,21 +3174,21 @@ static INT32 lfb_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask,
 	switch (destbuf)
 	{
 		case 0:			/* front buffer */
-			dest = (UINT16 *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.frontbuf]);
-			destmax = (v->fbi.mask + 1 - v->fbi.rgboffs[v->fbi.frontbuf]) / 2;
+			dest = v->fbi.rgb[v->fbi.frontbuf];
+			destmax = v->fbi.rgbmax[v->fbi.frontbuf];
 			v->fbi.video_changed = TRUE;
 			break;
 
 		case 1:			/* back buffer */
-			dest = (UINT16 *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.backbuf]);
-			destmax = (v->fbi.mask + 1 - v->fbi.rgboffs[v->fbi.backbuf]) / 2;
+			dest = v->fbi.rgb[v->fbi.backbuf];
+			destmax = v->fbi.rgbmax[v->fbi.backbuf];
 			break;
 
 		default:		/* reserved */
 			return 0;
 	}
-	depth = (UINT16 *)(v->fbi.ram + v->fbi.auxoffs);
-	depthmax = (v->fbi.mask + 1 - v->fbi.auxoffs) / 2;
+	depth = v->fbi.aux;
+	depthmax = v->fbi.auxmax;
 
 	/* wait for any outstanding work to finish */
 	poly_wait(v->poly, "LFB Write");
@@ -3121,7 +3290,7 @@ static INT32 lfb_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask,
 					{
 						stats->pixels_in++;
 						stats->clip_fail++;
-						goto nextpixel;
+						continue;
 					}
 				}
 
@@ -3142,7 +3311,7 @@ static INT32 lfb_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask,
 				/* pixel pipeline part 2 handles color combine, fog, alpha, and final output */
 				PIXEL_PIPELINE_END(v, stats, dither, dither4, dither_lookup, x, dest, depth, v->reg[fbzMode].u, v->reg[fbzColorPath].u, v->reg[alphaMode].u, v->reg[fogMode].u, iterz, iterw, v->reg[zaColor]);
 			}
-nextpixel:
+
 			/* advance our pointers */
 			x++;
 			mask >>= 4;
@@ -3414,12 +3583,11 @@ static void flush_fifos(voodoo_state *v, attotime current_time)
  *
  *************************************/
 
-WRITE32_DEVICE_HANDLER( voodoo_w )
+static void voodoo_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask)
 {
-	voodoo_state *v = get_safe_token(device);
 	int stall = FALSE;
 
-	profiler_mark_start(PROFILER_USER1);
+	profiler_mark(PROFILER_USER1);
 
 	/* should not be getting accesses while stalled */
 	if (v->pci.stall_state != NOT_STALLED)
@@ -3427,7 +3595,7 @@ WRITE32_DEVICE_HANDLER( voodoo_w )
 
 	/* if we have something pending, flush the FIFOs up to the current time */
 	if (v->pci.op_pending)
-		flush_fifos(v, timer_get_time(device->machine));
+		flush_fifos(v, timer_get_time());
 
 	/* special handling for registers */
 	if ((offset & 0xc00000/4) == 0)
@@ -3447,7 +3615,7 @@ WRITE32_DEVICE_HANDLER( voodoo_w )
 					if (offset & 0x40000/4)
 						data = FLIPENDIAN_INT32(data);
 					cmdfifo_w(v, &v->fbi.cmdfifo[0], offset & 0xffff, data);
-					profiler_mark_end();
+					profiler_mark(PROFILER_END);
 					return;
 				}
 
@@ -3460,7 +3628,7 @@ WRITE32_DEVICE_HANDLER( voodoo_w )
 						v->fbi.swaps_pending++;
 
 					logerror("Ignoring write to %s in CMDFIFO mode\n", v->regnames[offset & 0xff]);
-					profiler_mark_end();
+					profiler_mark(PROFILER_END);
 					return;
 				}
 			}
@@ -3477,7 +3645,7 @@ WRITE32_DEVICE_HANDLER( voodoo_w )
 		/* ignore if writes aren't allowed */
 		if (!(access & REGISTER_WRITE))
 		{
-			profiler_mark_end();
+			profiler_mark(PROFILER_END);
 			return;
 		}
 
@@ -3507,18 +3675,18 @@ WRITE32_DEVICE_HANDLER( voodoo_w )
 		if (cycles)
 		{
 			v->pci.op_pending = TRUE;
-			v->pci.op_end_time = attotime_add_attoseconds(timer_get_time(device->machine), (attoseconds_t)cycles * v->attoseconds_per_cycle);
+			v->pci.op_end_time = attotime_add_attoseconds(timer_get_time(), (attoseconds_t)cycles * v->attoseconds_per_cycle);
 
 			if (LOG_FIFO_VERBOSE) logerror("VOODOO.%d.FIFO:direct write start at %d.%08X%08X end at %d.%08X%08X\n", v->index,
-				timer_get_time(device->machine).seconds, (UINT32)(timer_get_time(device->machine).attoseconds >> 32), (UINT32)timer_get_time(device->machine).attoseconds,
+				timer_get_time().seconds, (UINT32)(timer_get_time().attoseconds >> 32), (UINT32)timer_get_time().attoseconds,
 				v->pci.op_end_time.seconds, (UINT32)(v->pci.op_end_time.attoseconds >> 32), (UINT32)v->pci.op_end_time.attoseconds);
 		}
-		profiler_mark_end();
+		profiler_mark(PROFILER_END);
 		return;
 	}
 
 	/* modify the offset based on the mem_mask */
-	if (mem_mask != 0xffffffff)
+	if (mem_mask)
 	{
 		if (!ACCESSING_BITS_16_31)
 			offset |= 0x80000000;
@@ -3560,7 +3728,7 @@ WRITE32_DEVICE_HANDLER( voodoo_w )
 			fifo_items(&v->fbi.fifo) >= 2 * 32 * FBIINIT0_MEMORY_FIFO_HWM(v->reg[fbiInit0].u))
 		{
 			if (LOG_FIFO) logerror("VOODOO.%d.FIFO:voodoo_w hit memory FIFO HWM -- stalling\n", v->index);
-			stall_cpu(v, STALLED_UNTIL_FIFO_LWM, timer_get_time(device->machine));
+			stall_cpu(v, STALLED_UNTIL_FIFO_LWM, timer_get_time());
 		}
 	}
 
@@ -3569,17 +3737,17 @@ WRITE32_DEVICE_HANDLER( voodoo_w )
 		fifo_space(&v->pci.fifo) <= 2 * FBIINIT0_PCI_FIFO_LWM(v->reg[fbiInit0].u))
 	{
 		if (LOG_FIFO) logerror("VOODOO.%d.FIFO:voodoo_w hit PCI FIFO free LWM -- stalling\n", v->index);
-		stall_cpu(v, STALLED_UNTIL_FIFO_LWM, timer_get_time(device->machine));
+		stall_cpu(v, STALLED_UNTIL_FIFO_LWM, timer_get_time());
 	}
 
 	/* if we weren't ready, and this is a non-FIFO access, stall until the FIFOs are clear */
 	if (stall)
 	{
 		if (LOG_FIFO_VERBOSE) logerror("VOODOO.%d.FIFO:voodoo_w wrote non-FIFO register -- stalling until clear\n", v->index);
-		stall_cpu(v, STALLED_UNTIL_FIFO_EMPTY, timer_get_time(device->machine));
+		stall_cpu(v, STALLED_UNTIL_FIFO_EMPTY, timer_get_time());
 	}
 
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 }
 
 
@@ -3681,7 +3849,7 @@ static UINT32 register_r(voodoo_state *v, offs_t offset)
 			/* bit 31 is not used */
 
 			/* eat some cycles since people like polling here */
-			cpu_eat_cycles(v->cpu, 1000);
+			activecpu_eat_cycles(1000);
 			break;
 
 		/* bit 2 of the initEnable register maps this to dacRead */
@@ -3692,9 +3860,6 @@ static UINT32 register_r(voodoo_state *v, offs_t offset)
 
 		/* return the current scanline for now */
 		case vRetrace:
-
-			/* eat some cycles since people like polling here */
-			cpu_eat_cycles(v->cpu, 10);
 			result = video_screen_get_vpos(v->screen);
 			break;
 
@@ -3709,7 +3874,7 @@ static UINT32 register_r(voodoo_state *v, offs_t offset)
 			result = v->fbi.cmdfifo[0].rdptr;
 
 			/* eat some cycles since people like polling here */
-			cpu_eat_cycles(v->cpu, 1000);
+			activecpu_eat_cycles(1000);
 			break;
 
 		case cmdFifoAMin:
@@ -3745,16 +3910,16 @@ static UINT32 register_r(voodoo_state *v, offs_t offset)
 		int logit = TRUE;
 
 		/* don't log multiple identical status reads from the same address */
-		if (regnum == status)
-		{
-			offs_t pc = cpu_get_pc(v->cpu);
-			if (pc == v->last_status_pc && result == v->last_status_value)
-				logit = FALSE;
-			v->last_status_pc = pc;
-			v->last_status_value = result;
-		}
-		if (regnum == cmdFifoRdPtr)
-			logit = FALSE;
+        if (regnum == status)
+        {
+            offs_t pc = activecpu_get_pc();
+            if (pc == v->last_status_pc && result == v->last_status_value)
+                logit = FALSE;
+            v->last_status_pc = pc;
+            v->last_status_value = result;
+        }
+        if (regnum == cmdFifoRdPtr)
+        	logit = FALSE;
 
 		if (logit)
 			logerror("VOODOO.%d.REG:%s read = %08X\n", v->index, v->regnames[regnum], result);
@@ -3791,20 +3956,20 @@ static UINT32 lfb_r(voodoo_state *v, offs_t offset, int forcefront)
 	switch (destbuf)
 	{
 		case 0:			/* front buffer */
-			buffer = (UINT16 *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.frontbuf]);
-			bufmax = (v->fbi.mask + 1 - v->fbi.rgboffs[v->fbi.frontbuf]) / 2;
+			buffer = v->fbi.rgb[v->fbi.frontbuf];
+			bufmax = v->fbi.rgbmax[v->fbi.frontbuf];
 			break;
 
 		case 1:			/* back buffer */
-			buffer = (UINT16 *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.backbuf]);
-			bufmax = (v->fbi.mask + 1 - v->fbi.rgboffs[v->fbi.backbuf]) / 2;
+			buffer = v->fbi.rgb[v->fbi.backbuf];
+			bufmax = v->fbi.rgbmax[v->fbi.backbuf];
 			break;
 
 		case 2:			/* aux buffer */
-			if (v->fbi.auxoffs == ~0)
+			buffer = v->fbi.aux;
+			bufmax = v->fbi.auxmax;
+			if (!buffer)
 				return 0xffffffff;
-			buffer = (UINT16 *)(v->fbi.ram + v->fbi.auxoffs);
-			bufmax = (v->fbi.mask + 1 - v->fbi.auxoffs) / 2;
 			break;
 
 		default:		/* reserved */
@@ -3848,13 +4013,11 @@ static UINT32 lfb_r(voodoo_state *v, offs_t offset, int forcefront)
  *
  *************************************/
 
-READ32_DEVICE_HANDLER( voodoo_r )
+static UINT32 voodoo_r(voodoo_state *v, offs_t offset)
 {
-	voodoo_state *v = get_safe_token(device);
-
 	/* if we have something pending, flush the FIFOs up to the current time */
 	if (v->pci.op_pending)
-		flush_fifos(v, timer_get_time(device->machine));
+		flush_fifos(v, timer_get_time());
 
 	/* target the appropriate location */
 	if (!(offset & (0xc00000/4)))
@@ -3874,9 +4037,8 @@ READ32_DEVICE_HANDLER( voodoo_r )
  *
  *************************************/
 
-static READ32_DEVICE_HANDLER( banshee_agp_r )
+static UINT32 banshee_agp_r(voodoo_state *v, offs_t offset, UINT32 mem_mask)
 {
-	voodoo_state *v = get_safe_token(device);
 	UINT32 result;
 
 	offset &= 0x1ff/4;
@@ -3930,34 +4092,33 @@ static READ32_DEVICE_HANDLER( banshee_agp_r )
 	}
 
 	if (LOG_REGISTERS)
-		logerror("%s:banshee_r(AGP:%s)\n", cpuexec_describe_context(v->device->machine), banshee_agp_reg_name[offset]);
+		logerror("%08X:banshee_r(AGP:%s)\n", activecpu_get_pc(), banshee_agp_reg_name[offset]);
 	return result;
 }
 
 
-READ32_DEVICE_HANDLER( banshee_r )
+static UINT32 banshee_r(voodoo_state *v, offs_t offset, UINT32 mem_mask)
 {
-	voodoo_state *v = get_safe_token(device);
 	UINT32 result = 0xffffffff;
 
 	/* if we have something pending, flush the FIFOs up to the current time */
 	if (v->pci.op_pending)
-		flush_fifos(v, timer_get_time(device->machine));
+		flush_fifos(v, timer_get_time());
 
 	if (offset < 0x80000/4)
-		result = banshee_io_r(device, offset, mem_mask);
+		result = banshee_io_r(v, offset, mem_mask);
 	else if (offset < 0x100000/4)
-		result = banshee_agp_r(device, offset, mem_mask);
+		result = banshee_agp_r(v, offset, mem_mask);
 	else if (offset < 0x200000/4)
-		logerror("%s:banshee_r(2D:%X)\n", cpuexec_describe_context(device->machine), (offset*4) & 0xfffff);
+		logerror("%08X:banshee_r(2D:%X)\n", activecpu_get_pc(), (offset*4) & 0xfffff);
 	else if (offset < 0x600000/4)
 		result = register_r(v, offset & 0x1fffff/4);
 	else if (offset < 0x800000/4)
-		logerror("%s:banshee_r(TEX:%X)\n", cpuexec_describe_context(device->machine), (offset*4) & 0x1fffff);
+		logerror("%08X:banshee_r(TEX:%X)\n", activecpu_get_pc(), (offset*4) & 0x1fffff);
 	else if (offset < 0xc00000/4)
-		logerror("%s:banshee_r(RES:%X)\n", cpuexec_describe_context(device->machine), (offset*4) & 0x3fffff);
+		logerror("%08X:banshee_r(RES:%X)\n", activecpu_get_pc(), (offset*4) & 0x3fffff);
 	else if (offset < 0x1000000/4)
-		logerror("%s:banshee_r(YUV:%X)\n", cpuexec_describe_context(device->machine), (offset*4) & 0x3fffff);
+		logerror("%08X:banshee_r(YUV:%X)\n", activecpu_get_pc(), (offset*4) & 0x3fffff);
 	else if (offset < 0x2000000/4)
 	{
 		UINT8 temp = v->fbi.lfb_stride;
@@ -3969,18 +4130,17 @@ READ32_DEVICE_HANDLER( banshee_r )
 }
 
 
-READ32_DEVICE_HANDLER( banshee_fb_r )
+static UINT32 banshee_fb_r(voodoo_state *v, offs_t offset, UINT32 mem_mask)
 {
-	voodoo_state *v = get_safe_token(device);
 	UINT32 result = 0xffffffff;
 
 	/* if we have something pending, flush the FIFOs up to the current time */
 	if (v->pci.op_pending)
-		flush_fifos(v, timer_get_time(device->machine));
+		flush_fifos(v, timer_get_time());
 
 	if (offset < v->fbi.lfb_base)
 	{
-		logerror("%s:banshee_fb_r(%X)\n", cpuexec_describe_context(device->machine), offset*4);
+		logerror("%08X:banshee_fb_r(%X)\n", activecpu_get_pc(), offset*4);
 		if (offset*4 <= v->fbi.mask)
 			result = ((UINT32 *)v->fbi.ram)[offset];
 	}
@@ -3990,9 +4150,8 @@ READ32_DEVICE_HANDLER( banshee_fb_r )
 }
 
 
-static READ8_DEVICE_HANDLER( banshee_vga_r )
+static UINT8 banshee_vga_r(voodoo_state *v, offs_t offset)
 {
-	voodoo_state *v = get_safe_token(device);
 	UINT8 result = 0xff;
 
 	offset &= 0x1f;
@@ -4005,7 +4164,7 @@ static READ8_DEVICE_HANDLER( banshee_vga_r )
 			if (v->banshee.vga[0x3c1 & 0x1f] < ARRAY_LENGTH(v->banshee.att))
 				result = v->banshee.att[v->banshee.vga[0x3c1 & 0x1f]];
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_att_r(%X)\n", cpuexec_describe_context(device->machine), v->banshee.vga[0x3c1 & 0x1f]);
+				logerror("%08X:banshee_att_r(%X)\n", activecpu_get_pc(), v->banshee.vga[0x3c1 & 0x1f]);
 			break;
 
 		/* Input status 0 */
@@ -4018,7 +4177,7 @@ static READ8_DEVICE_HANDLER( banshee_vga_r )
             */
 			result = 0x00;
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_vga_r(%X)\n", cpuexec_describe_context(device->machine), 0x300+offset);
+				logerror("%08X:banshee_vga_r(%X)\n", activecpu_get_pc(), 0x300+offset);
 			break;
 
 		/* Sequencer access */
@@ -4026,7 +4185,7 @@ static READ8_DEVICE_HANDLER( banshee_vga_r )
 			if (v->banshee.vga[0x3c4 & 0x1f] < ARRAY_LENGTH(v->banshee.seq))
 				result = v->banshee.seq[v->banshee.vga[0x3c4 & 0x1f]];
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_seq_r(%X)\n", cpuexec_describe_context(device->machine), v->banshee.vga[0x3c4 & 0x1f]);
+				logerror("%08X:banshee_seq_r(%X)\n", activecpu_get_pc(), v->banshee.vga[0x3c4 & 0x1f]);
 			break;
 
 		/* Feature control */
@@ -4034,14 +4193,14 @@ static READ8_DEVICE_HANDLER( banshee_vga_r )
 			result = v->banshee.vga[0x3da & 0x1f];
 			v->banshee.attff = 0;
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_vga_r(%X)\n", cpuexec_describe_context(device->machine), 0x300+offset);
+				logerror("%08X:banshee_vga_r(%X)\n", activecpu_get_pc(), 0x300+offset);
 			break;
 
 		/* Miscellaneous output */
 		case 0x3cc:
 			result = v->banshee.vga[0x3c2 & 0x1f];
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_vga_r(%X)\n", cpuexec_describe_context(device->machine), 0x300+offset);
+				logerror("%08X:banshee_vga_r(%X)\n", activecpu_get_pc(), 0x300+offset);
 			break;
 
 		/* Graphics controller access */
@@ -4049,7 +4208,7 @@ static READ8_DEVICE_HANDLER( banshee_vga_r )
 			if (v->banshee.vga[0x3ce & 0x1f] < ARRAY_LENGTH(v->banshee.gc))
 				result = v->banshee.gc[v->banshee.vga[0x3ce & 0x1f]];
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_gc_r(%X)\n", cpuexec_describe_context(device->machine), v->banshee.vga[0x3ce & 0x1f]);
+				logerror("%08X:banshee_gc_r(%X)\n", activecpu_get_pc(), v->banshee.vga[0x3ce & 0x1f]);
 			break;
 
 		/* CRTC access */
@@ -4057,7 +4216,7 @@ static READ8_DEVICE_HANDLER( banshee_vga_r )
 			if (v->banshee.vga[0x3d4 & 0x1f] < ARRAY_LENGTH(v->banshee.crtc))
 				result = v->banshee.crtc[v->banshee.vga[0x3d4 & 0x1f]];
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_crtc_r(%X)\n", cpuexec_describe_context(device->machine), v->banshee.vga[0x3d4 & 0x1f]);
+				logerror("%08X:banshee_crtc_r(%X)\n", activecpu_get_pc(), v->banshee.vga[0x3d4 & 0x1f]);
 			break;
 
 		/* Input status 1 */
@@ -4073,22 +4232,21 @@ static READ8_DEVICE_HANDLER( banshee_vga_r )
             */
 			result = 0x04;
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_vga_r(%X)\n", cpuexec_describe_context(device->machine), 0x300+offset);
+				logerror("%08X:banshee_vga_r(%X)\n", activecpu_get_pc(), 0x300+offset);
 			break;
 
 		default:
 			result = v->banshee.vga[offset];
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_vga_r(%X)\n", cpuexec_describe_context(device->machine), 0x300+offset);
+				logerror("%08X:banshee_vga_r(%X)\n", activecpu_get_pc(), 0x300+offset);
 			break;
 	}
 	return result;
 }
 
 
-READ32_DEVICE_HANDLER( banshee_io_r )
+static UINT32 banshee_io_r(voodoo_state *v, offs_t offset, UINT32 mem_mask)
 {
-	voodoo_state *v = get_safe_token(device);
 	UINT32 result;
 
 	offset &= 0xff/4;
@@ -4103,7 +4261,7 @@ READ32_DEVICE_HANDLER( banshee_io_r )
 		case io_dacData:
 			result = v->fbi.clut[v->banshee.io[io_dacAddr] & 0x1ff] = v->banshee.io[offset];
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_dac_r(%X)\n", cpuexec_describe_context(device->machine), v->banshee.io[io_dacAddr] & 0x1ff);
+				logerror("%08X:banshee_dac_r(%X)\n", activecpu_get_pc(), v->banshee.io[io_dacAddr] & 0x1ff);
 			break;
 
 		case io_vgab0:	case io_vgab4:	case io_vgab8:	case io_vgabc:
@@ -4111,19 +4269,19 @@ READ32_DEVICE_HANDLER( banshee_io_r )
 		case io_vgad0:	case io_vgad4:	case io_vgad8:	case io_vgadc:
 			result = 0;
 			if (ACCESSING_BITS_0_7)
-				result |= banshee_vga_r(device, offset*4+0) << 0;
+				result |= banshee_vga_r(v, offset*4+0) << 0;
 			if (ACCESSING_BITS_8_15)
-				result |= banshee_vga_r(device, offset*4+1) << 8;
+				result |= banshee_vga_r(v, offset*4+1) << 8;
 			if (ACCESSING_BITS_16_23)
-				result |= banshee_vga_r(device, offset*4+2) << 16;
+				result |= banshee_vga_r(v, offset*4+2) << 16;
 			if (ACCESSING_BITS_24_31)
-				result |= banshee_vga_r(device, offset*4+3) << 24;
+				result |= banshee_vga_r(v, offset*4+3) << 24;
 			break;
 
 		default:
 			result = v->banshee.io[offset];
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_io_r(%s)\n", cpuexec_describe_context(device->machine), banshee_io_reg_name[offset]);
+				logerror("%08X:banshee_io_r(%s)\n", activecpu_get_pc(), banshee_io_reg_name[offset]);
 			break;
 	}
 
@@ -4131,17 +4289,16 @@ READ32_DEVICE_HANDLER( banshee_io_r )
 }
 
 
-READ32_DEVICE_HANDLER( banshee_rom_r )
+static UINT32 banshee_rom_r(voodoo_state *v, offs_t offset, UINT32 mem_mask)
 {
-	logerror("%s:banshee_rom_r(%X)\n", cpuexec_describe_context(device->machine), offset*4);
+	logerror("%08X:banshee_rom_r(%X)\n", activecpu_get_pc(), offset*4);
 	return 0xffffffff;
 }
 
 
 
-static WRITE32_DEVICE_HANDLER( banshee_agp_w )
+static void banshee_agp_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask)
 {
-	voodoo_state *v = get_safe_token(device);
 	offset &= 0x1ff/4;
 
 	/* switch off the offset */
@@ -4227,32 +4384,30 @@ static WRITE32_DEVICE_HANDLER( banshee_agp_w )
 	}
 
 	if (LOG_REGISTERS)
-		logerror("%s:banshee_w(AGP:%s) = %08X & %08X\n", cpuexec_describe_context(device->machine), banshee_agp_reg_name[offset], data, mem_mask);
+		logerror("%08X:banshee_w(AGP:%s) = %08X & %08X\n", activecpu_get_pc(), banshee_agp_reg_name[offset], data, mem_mask);
 }
 
 
-WRITE32_DEVICE_HANDLER( banshee_w )
+static void banshee_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask)
 {
-	voodoo_state *v = get_safe_token(device);
-
 	/* if we have something pending, flush the FIFOs up to the current time */
 	if (v->pci.op_pending)
-		flush_fifos(v, timer_get_time(device->machine));
+		flush_fifos(v, timer_get_time());
 
 	if (offset < 0x80000/4)
-		banshee_io_w(device, offset, data, mem_mask);
+		banshee_io_w(v, offset, data, mem_mask);
 	else if (offset < 0x100000/4)
-		banshee_agp_w(device, offset, data, mem_mask);
+		banshee_agp_w(v, offset, data, mem_mask);
 	else if (offset < 0x200000/4)
-		logerror("%s:banshee_w(2D:%X) = %08X & %08X\n", cpuexec_describe_context(device->machine), (offset*4) & 0xfffff, data, mem_mask);
+		logerror("%08X:banshee_w(2D:%X) = %08X & %08X\n", activecpu_get_pc(), (offset*4) & 0xfffff, data, mem_mask);
 	else if (offset < 0x600000/4)
 		register_w(v, offset & 0x1fffff/4, data);
 	else if (offset < 0x800000/4)
-		logerror("%s:banshee_w(TEX:%X) = %08X & %08X\n", cpuexec_describe_context(device->machine), (offset*4) & 0x1fffff, data, mem_mask);
+		logerror("%08X:banshee_w(TEX:%X) = %08X & %08X\n", activecpu_get_pc(), (offset*4) & 0x1fffff, data, mem_mask);
 	else if (offset < 0xc00000/4)
-		logerror("%s:banshee_w(RES:%X) = %08X & %08X\n", cpuexec_describe_context(device->machine), (offset*4) & 0x3fffff, data, mem_mask);
+		logerror("%08X:banshee_w(RES:%X) = %08X & %08X\n", activecpu_get_pc(), (offset*4) & 0x3fffff, data, mem_mask);
 	else if (offset < 0x1000000/4)
-		logerror("%s:banshee_w(YUV:%X) = %08X & %08X\n", cpuexec_describe_context(device->machine), (offset*4) & 0x3fffff, data, mem_mask);
+		logerror("%08X:banshee_w(YUV:%X) = %08X & %08X\n", activecpu_get_pc(), (offset*4) & 0x3fffff, data, mem_mask);
 	else if (offset < 0x2000000/4)
 	{
 		UINT8 temp = v->fbi.lfb_stride;
@@ -4263,14 +4418,13 @@ WRITE32_DEVICE_HANDLER( banshee_w )
 }
 
 
-WRITE32_DEVICE_HANDLER( banshee_fb_w )
+static void banshee_fb_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask)
 {
-	voodoo_state *v = get_safe_token(device);
 	UINT32 addr = offset*4;
 
 	/* if we have something pending, flush the FIFOs up to the current time */
 	if (v->pci.op_pending)
-		flush_fifos(v, timer_get_time(device->machine));
+		flush_fifos(v, timer_get_time());
 
 	if (offset < v->fbi.lfb_base)
 	{
@@ -4282,7 +4436,7 @@ WRITE32_DEVICE_HANDLER( banshee_fb_w )
 		{
 			if (offset*4 <= v->fbi.mask)
 				COMBINE_DATA(&((UINT32 *)v->fbi.ram)[offset]);
-			logerror("%s:banshee_fb_w(%X) = %08X & %08X\n", cpuexec_describe_context(device->machine), offset*4, data, mem_mask);
+			logerror("%08X:banshee_fb_w(%X) = %08X & %08X\n", activecpu_get_pc(), offset*4, data, mem_mask);
 		}
 	}
 	else
@@ -4290,9 +4444,8 @@ WRITE32_DEVICE_HANDLER( banshee_fb_w )
 }
 
 
-static WRITE8_DEVICE_HANDLER( banshee_vga_w )
+static void banshee_vga_w(voodoo_state *v, offs_t offset, UINT8 data)
 {
-	voodoo_state *v = get_safe_token(device);
 	offset &= 0x1f;
 
 	/* switch off the offset */
@@ -4305,14 +4458,14 @@ static WRITE8_DEVICE_HANDLER( banshee_vga_w )
 			{
 				v->banshee.vga[0x3c1 & 0x1f] = data;
 				if (LOG_REGISTERS)
-					logerror("%s:banshee_vga_w(%X) = %02X\n", cpuexec_describe_context(device->machine), 0x3c0+offset, data);
+					logerror("%08X:banshee_vga_w(%X) = %02X\n", activecpu_get_pc(), 0x3c0+offset, data);
 			}
 			else
 			{
 				if (v->banshee.vga[0x3c1 & 0x1f] < ARRAY_LENGTH(v->banshee.att))
 					v->banshee.att[v->banshee.vga[0x3c1 & 0x1f]] = data;
 				if (LOG_REGISTERS)
-					logerror("%s:banshee_att_w(%X) = %02X\n", cpuexec_describe_context(device->machine), v->banshee.vga[0x3c1 & 0x1f], data);
+					logerror("%08X:banshee_att_w(%X) = %02X\n", activecpu_get_pc(), v->banshee.vga[0x3c1 & 0x1f], data);
 			}
 			v->banshee.attff ^= 1;
 			break;
@@ -4322,7 +4475,7 @@ static WRITE8_DEVICE_HANDLER( banshee_vga_w )
 			if (v->banshee.vga[0x3c4 & 0x1f] < ARRAY_LENGTH(v->banshee.seq))
 				v->banshee.seq[v->banshee.vga[0x3c4 & 0x1f]] = data;
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_seq_w(%X) = %02X\n", cpuexec_describe_context(device->machine), v->banshee.vga[0x3c4 & 0x1f], data);
+				logerror("%08X:banshee_seq_w(%X) = %02X\n", activecpu_get_pc(), v->banshee.vga[0x3c4 & 0x1f], data);
 			break;
 
 		/* Graphics controller access */
@@ -4330,7 +4483,7 @@ static WRITE8_DEVICE_HANDLER( banshee_vga_w )
 			if (v->banshee.vga[0x3ce & 0x1f] < ARRAY_LENGTH(v->banshee.gc))
 				v->banshee.gc[v->banshee.vga[0x3ce & 0x1f]] = data;
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_gc_w(%X) = %02X\n", cpuexec_describe_context(device->machine), v->banshee.vga[0x3ce & 0x1f], data);
+				logerror("%08X:banshee_gc_w(%X) = %02X\n", activecpu_get_pc(), v->banshee.vga[0x3ce & 0x1f], data);
 			break;
 
 		/* CRTC access */
@@ -4338,21 +4491,20 @@ static WRITE8_DEVICE_HANDLER( banshee_vga_w )
 			if (v->banshee.vga[0x3d4 & 0x1f] < ARRAY_LENGTH(v->banshee.crtc))
 				v->banshee.crtc[v->banshee.vga[0x3d4 & 0x1f]] = data;
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_crtc_w(%X) = %02X\n", cpuexec_describe_context(device->machine), v->banshee.vga[0x3d4 & 0x1f], data);
+				logerror("%08X:banshee_crtc_w(%X) = %02X\n", activecpu_get_pc(), v->banshee.vga[0x3d4 & 0x1f], data);
 			break;
 
 		default:
 			v->banshee.vga[offset] = data;
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_vga_w(%X) = %02X\n", cpuexec_describe_context(device->machine), 0x3c0+offset, data);
+				logerror("%08X:banshee_vga_w(%X) = %02X\n", activecpu_get_pc(), 0x3c0+offset, data);
 			break;
 	}
 }
 
 
-WRITE32_DEVICE_HANDLER( banshee_io_w )
+static void banshee_io_w(voodoo_state *v, offs_t offset, UINT32 data, UINT32 mem_mask)
 {
-	voodoo_state *v = get_safe_token(device);
 	UINT32 old;
 
 	offset &= 0xff/4;
@@ -4366,7 +4518,7 @@ WRITE32_DEVICE_HANDLER( banshee_io_w )
 			if ((v->banshee.io[offset] ^ old) & 0x2800)
 				v->fbi.clut_dirty = TRUE;
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_io_w(%s) = %08X & %08X\n", cpuexec_describe_context(device->machine), banshee_io_reg_name[offset], data, mem_mask);
+				logerror("%08X:banshee_io_w(%s) = %08X & %08X\n", activecpu_get_pc(), banshee_io_reg_name[offset], data, mem_mask);
 			break;
 
 		case io_dacData:
@@ -4377,14 +4529,14 @@ WRITE32_DEVICE_HANDLER( banshee_io_w )
 				v->fbi.clut_dirty = TRUE;
 			}
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_dac_w(%X) = %08X & %08X\n", cpuexec_describe_context(device->machine), v->banshee.io[io_dacAddr] & 0x1ff, data, mem_mask);
+				logerror("%08X:banshee_dac_w(%X) = %08X & %08X\n", activecpu_get_pc(), v->banshee.io[io_dacAddr] & 0x1ff, data, mem_mask);
 			break;
 
 		case io_miscInit0:
 			COMBINE_DATA(&v->banshee.io[offset]);
 			v->fbi.yorigin = (data >> 18) & 0xfff;
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_io_w(%s) = %08X & %08X\n", cpuexec_describe_context(device->machine), banshee_io_reg_name[offset], data, mem_mask);
+				logerror("%08X:banshee_io_w(%s) = %08X & %08X\n", activecpu_get_pc(), banshee_io_reg_name[offset], data, mem_mask);
 			break;
 
 		case io_vidScreenSize:
@@ -4398,275 +4550,36 @@ WRITE32_DEVICE_HANDLER( banshee_io_w )
 			video_screen_set_visarea(v->screen, 0, v->fbi.width - 1, 0, v->fbi.height - 1);
 			adjust_vblank_timer(v);
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_io_w(%s) = %08X & %08X\n", cpuexec_describe_context(device->machine), banshee_io_reg_name[offset], data, mem_mask);
+				logerror("%08X:banshee_io_w(%s) = %08X & %08X\n", activecpu_get_pc(), banshee_io_reg_name[offset], data, mem_mask);
 			break;
 
 		case io_lfbMemoryConfig:
 			v->fbi.lfb_base = (data & 0x1fff) << 10;
 			v->fbi.lfb_stride = ((data >> 13) & 7) + 9;
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_io_w(%s) = %08X & %08X\n", cpuexec_describe_context(device->machine), banshee_io_reg_name[offset], data, mem_mask);
+				logerror("%08X:banshee_io_w(%s) = %08X & %08X\n", activecpu_get_pc(), banshee_io_reg_name[offset], data, mem_mask);
 			break;
 
 		case io_vgab0:	case io_vgab4:	case io_vgab8:	case io_vgabc:
 		case io_vgac0:	case io_vgac4:	case io_vgac8:	case io_vgacc:
 		case io_vgad0:	case io_vgad4:	case io_vgad8:	case io_vgadc:
 			if (ACCESSING_BITS_0_7)
-				banshee_vga_w(device, offset*4+0, data >> 0);
+				banshee_vga_w(v, offset*4+0, data >> 0);
 			if (ACCESSING_BITS_8_15)
-				banshee_vga_w(device, offset*4+1, data >> 8);
+				banshee_vga_w(v, offset*4+1, data >> 8);
 			if (ACCESSING_BITS_16_23)
-				banshee_vga_w(device, offset*4+2, data >> 16);
+				banshee_vga_w(v, offset*4+2, data >> 16);
 			if (ACCESSING_BITS_24_31)
-				banshee_vga_w(device, offset*4+3, data >> 24);
+				banshee_vga_w(v, offset*4+3, data >> 24);
 			break;
 
 		default:
 			COMBINE_DATA(&v->banshee.io[offset]);
 			if (LOG_REGISTERS)
-				logerror("%s:banshee_io_w(%s) = %08X & %08X\n", cpuexec_describe_context(device->machine), banshee_io_reg_name[offset], data, mem_mask);
+				logerror("%08X:banshee_io_w(%s) = %08X & %08X\n", activecpu_get_pc(), banshee_io_reg_name[offset], data, mem_mask);
 			break;
 	}
 }
-
-
-
-/***************************************************************************
-    DEVICE INTERFACE
-***************************************************************************/
-
-/*-------------------------------------------------
-    device start callback
--------------------------------------------------*/
-
-static DEVICE_START( voodoo )
-{
-	const voodoo_config *config = (const voodoo_config *)device->inline_config;
-	voodoo_state *v = get_safe_token(device);
-	const raster_info *info;
-	void *fbmem, *tmumem[2];
-	UINT32 tmumem0;
-	int val;
-
-	/* validate some basic stuff */
-	assert(device->static_config == NULL);
-	assert(device->inline_config != NULL);
-	assert(device->machine != NULL);
-	assert(device->machine->config != NULL);
-
-	/* validate configuration */
-	assert(config->screen != NULL);
-	assert(config->cputag != NULL);
-	assert(config->type >= VOODOO_1 && config->type < MAX_VOODOO_TYPES);
-	assert(config->fbmem > 0);
-	assert(config->type >= VOODOO_BANSHEE || config->tmumem0 > 0);
-
-	/* store a pointer back to the device */
-	v->device = device;
-
-	/* copy config data */
-	v->freq = device->clock;
-	v->fbi.vblank_client = config->vblank;
-	v->pci.stall_callback = config->stall;
-
-	/* create a multiprocessor work queue */
-	v->poly = poly_alloc(device->machine, 64, sizeof(poly_extra_data), 0);
-	v->thread_stats = auto_alloc_array(device->machine, stats_block, WORK_MAX_THREADS);
-
-	/* create a table of precomputed 1/n and log2(n) values */
-	/* n ranges from 1.0000 to 2.0000 */
-	for (val = 0; val <= (1 << RECIPLOG_LOOKUP_BITS); val++)
-	{
-		UINT32 value = (1 << RECIPLOG_LOOKUP_BITS) + val;
-		voodoo_reciplog[val*2 + 0] = (1 << (RECIPLOG_LOOKUP_PREC + RECIPLOG_LOOKUP_BITS)) / value;
-		voodoo_reciplog[val*2 + 1] = (UINT32)(LOGB2((double)value / (double)(1 << RECIPLOG_LOOKUP_BITS)) * (double)(1 << RECIPLOG_LOOKUP_PREC));
-	}
-
-	/* create dithering tables */
-	for (val = 0; val < 256*16*2; val++)
-	{
-		int g = (val >> 0) & 1;
-		int x = (val >> 1) & 3;
-		int color = (val >> 3) & 0xff;
-		int y = (val >> 11) & 3;
-
-		if (!g)
-		{
-			dither4_lookup[val] = DITHER_RB(color, dither_matrix_4x4[y * 4 + x]) >> 3;
-			dither2_lookup[val] = DITHER_RB(color, dither_matrix_2x2[y * 4 + x]) >> 3;
-		}
-		else
-		{
-			dither4_lookup[val] = DITHER_G(color, dither_matrix_4x4[y * 4 + x]) >> 2;
-			dither2_lookup[val] = DITHER_G(color, dither_matrix_2x2[y * 4 + x]) >> 2;
-		}
-	}
-
-	/* configure type-specific values */
-	switch (config->type)
-	{
-		case VOODOO_1:
-			v->regaccess = voodoo_register_access;
-			v->regnames = voodoo_reg_name;
-			v->alt_regmap = 0;
-			v->fbi.lfb_stride = 10;
-			break;
-
-		case VOODOO_2:
-			v->regaccess = voodoo2_register_access;
-			v->regnames = voodoo_reg_name;
-			v->alt_regmap = 0;
-			v->fbi.lfb_stride = 10;
-			break;
-
-		case VOODOO_BANSHEE:
-			v->regaccess = banshee_register_access;
-			v->regnames = banshee_reg_name;
-			v->alt_regmap = 1;
-			v->fbi.lfb_stride = 11;
-			break;
-
-		case VOODOO_3:
-			v->regaccess = banshee_register_access;
-			v->regnames = banshee_reg_name;
-			v->alt_regmap = 1;
-			v->fbi.lfb_stride = 11;
-			break;
-
-		default:
-			fatalerror("Unsupported voodoo card in voodoo_start!");
-			break;
-	}
-
-	/* set the type, and initialize the chip mask */
-	v->index = device_list_index(device->machine->config->devicelist, device->type, device->tag);
-	v->screen = devtag_get_device(device->machine, config->screen);
-	assert_always(v->screen != NULL, "Unable to find screen attached to voodoo");
-	v->cpu = cputag_get_cpu(device->machine, config->cputag);
-	assert_always(v->cpu != NULL, "Unable to find CPU attached to voodoo");
-	v->type = config->type;
-	v->chipmask = 0x01;
-	v->attoseconds_per_cycle = ATTOSECONDS_PER_SECOND / v->freq;
-	v->trigger = 51324 + v->index;
-
-	/* build the rasterizer table */
-	for (info = predef_raster_table; info->callback; info++)
-		add_rasterizer(v, info);
-
-	/* set up the PCI FIFO */
-	v->pci.fifo.base = v->pci.fifo_mem;
-	v->pci.fifo.size = 64*2;
-	v->pci.fifo.in = v->pci.fifo.out = 0;
-	v->pci.stall_state = NOT_STALLED;
-	v->pci.continue_timer = timer_alloc(v->device->machine, stall_cpu_callback, v);
-
-	/* allocate memory */
-	tmumem0 = config->tmumem0;
-	if (config->type <= VOODOO_2)
-	{
-		/* separate FB/TMU memory */
-		fbmem = auto_alloc_array(device->machine, UINT8, config->fbmem << 20);
-		tmumem[0] = auto_alloc_array(device->machine, UINT8, config->tmumem0 << 20);
-		tmumem[1] = (config->tmumem1 != 0) ? auto_alloc_array(device->machine, UINT8, config->tmumem1 << 20) : NULL;
-	}
-	else
-	{
-		/* shared memory */
-		tmumem[0] = tmumem[1] = fbmem = auto_alloc_array(device->machine, UINT8, config->fbmem << 20);
-		tmumem0 = config->fbmem;
-	}
-
-	/* set up frame buffer */
-	init_fbi(v, &v->fbi, fbmem, config->fbmem << 20);
-
-	/* build shared TMU tables */
-	init_tmu_shared(&v->tmushare);
-
-	/* set up the TMUs */
-	init_tmu(v, &v->tmu[0], &v->reg[0x100], tmumem[0], tmumem0 << 20);
-	v->chipmask |= 0x02;
-	if (config->tmumem1 != 0)
-	{
-		init_tmu(v, &v->tmu[1], &v->reg[0x200], tmumem[1], config->tmumem1 << 20);
-		v->chipmask |= 0x04;
-	}
-
-	/* initialize some registers */
-	memset(v->reg, 0, sizeof(v->reg));
-	v->pci.init_enable = 0;
-	v->reg[fbiInit0].u = (1 << 4) | (0x10 << 6);
-	v->reg[fbiInit1].u = (1 << 1) | (1 << 8) | (1 << 12) | (2 << 20);
-	v->reg[fbiInit2].u = (1 << 6) | (0x100 << 23);
-	v->reg[fbiInit3].u = (2 << 13) | (0xf << 17);
-	v->reg[fbiInit4].u = (1 << 0);
-
-	/* initialize banshee registers */
-	memset(v->banshee.io, 0, sizeof(v->banshee.io));
-	v->banshee.io[io_pciInit0] = 0x01800040;
-	v->banshee.io[io_sipMonitor] = 0x40000000;
-	v->banshee.io[io_lfbMemoryConfig] = 0x000a2200;
-	v->banshee.io[io_dramInit0] = 0x00579d29;
-	v->banshee.io[io_dramInit1] = 0x00f02200;
-	v->banshee.io[io_tmuGbeInit] = 0x00000bfb;
-
-	/* do a soft reset to reset everything else */
-	soft_reset(v);
-
-	/* register for save states */
-	init_save_state(device);
-}
-
-
-/*-------------------------------------------------
-    device exit callback
--------------------------------------------------*/
-
-static DEVICE_STOP( voodoo )
-{
-	voodoo_state *v = get_safe_token(device);
-
-	/* release the work queue, ensuring all work is finished */
-	if (v->poly != NULL)
-		poly_free(v->poly);
-}
-
-
-/*-------------------------------------------------
-    device reset callback
--------------------------------------------------*/
-
-static DEVICE_RESET( voodoo )
-{
-	voodoo_state *v = get_safe_token(device);
-	soft_reset(v);
-}
-
-
-/*-------------------------------------------------
-    device definition
--------------------------------------------------*/
-
-INLINE const char *get_voodoo_name(const device_config *device)
-{
-	const voodoo_config *config = (device != NULL) ? (const voodoo_config *)device->inline_config : NULL;
-	switch (config->type)
-	{
-		default:
-		case VOODOO_1:					return "3dfx Voodoo Graphics";
-		case VOODOO_2:					return "3dfx Voodoo 2";
-		case VOODOO_BANSHEE:			return "3dfx Voodoo Banshee";
-		case VOODOO_3:					return "3dfx Voodoo 3";
-	}
-}
-
-static const char DEVTEMPLATE_SOURCE[] = __FILE__;
-
-#define DEVTEMPLATE_ID(p,s)		p##voodoo##s
-#define DEVTEMPLATE_FEATURES	DT_HAS_START | DT_HAS_RESET | DT_HAS_STOP | DT_HAS_INLINE_CONFIG
-#define DEVTEMPLATE_NAME		get_voodoo_name(device)
-#define DEVTEMPLATE_FAMILY		"3dfx Voodoo Graphics"
-#define DEVTEMPLATE_CLASS		DEVICE_CLASS_VIDEO
-#include "devtempl.h"
 
 
 
@@ -4703,11 +4616,11 @@ static INT32 fastfill(voodoo_state *v)
 		switch (destbuf)
 		{
 			case 0:		/* front buffer */
-				drawbuf = (UINT16 *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.frontbuf]);
+				drawbuf = v->fbi.rgb[v->fbi.frontbuf];
 				break;
 
 			case 1:		/* back buffer */
-				drawbuf = (UINT16 *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.backbuf]);
+				drawbuf = v->fbi.rgb[v->fbi.backbuf];
 				break;
 
 			default:	/* reserved */
@@ -4740,7 +4653,7 @@ static INT32 fastfill(voodoo_state *v)
 	/* iterate over blocks of extents */
 	for (y = sy; y < ey; y += ARRAY_LENGTH(extents))
 	{
-		poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(v->poly);
+		poly_extra_data *extra = poly_get_extra_data(v->poly);
 		int count = MIN(ey - y, ARRAY_LENGTH(extents));
 
 		extra->state = v;
@@ -4791,7 +4704,7 @@ static INT32 triangle(voodoo_state *v)
 	int destbuf;
 	int pixels;
 
-	profiler_mark_start(PROFILER_USER2);
+	profiler_mark(PROFILER_USER2);
 
 	/* determine the number of TMUs involved */
 	texcount = 0;
@@ -4841,12 +4754,12 @@ static INT32 triangle(voodoo_state *v)
 	switch (destbuf)
 	{
 		case 0:		/* front buffer */
-			drawbuf = (UINT16 *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.frontbuf]);
+			drawbuf = v->fbi.rgb[v->fbi.frontbuf];
 			v->fbi.video_changed = TRUE;
 			break;
 
 		case 1:		/* back buffer */
-			drawbuf = (UINT16 *)(v->fbi.ram + v->fbi.rgboffs[v->fbi.backbuf]);
+			drawbuf = v->fbi.rgb[v->fbi.backbuf];
 			break;
 
 		default:	/* reserved */
@@ -4862,7 +4775,7 @@ static INT32 triangle(voodoo_state *v)
 	/* update stats */
 	v->stats.total_triangles++;
 
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 
 	/* 1 pixel per clock, plus some setup time */
 	if (LOG_REGISTERS) logerror("cycles = %d\n", TRIANGLE_SETUP_CLOCKS + pixels);
@@ -5081,7 +4994,7 @@ static INT32 setup_and_draw_triangle(voodoo_state *v)
 
 static INT32 triangle_create_work_item(voodoo_state *v, UINT16 *drawbuf, int texcount)
 {
-	poly_extra_data *extra = (poly_extra_data *)poly_get_extra_data(v->poly);
+	poly_extra_data *extra = poly_get_extra_data(v->poly);
 	raster_info *info = find_rasterizer(v, texcount);
 	poly_vertex vert[3];
 
@@ -5310,7 +5223,7 @@ static void dump_rasterizer_stats(voodoo_state *v)
 
 static void raster_fastfill(void *destbase, INT32 y, const poly_extent *extent, const void *extradata, int threadid)
 {
-	const poly_extra_data *extra = (const poly_extra_data *)extradata;
+	const poly_extra_data *extra = extradata;
 	voodoo_state *v = extra->state;
 	stats_block *stats = &v->thread_stats[threadid];
 	INT32 startx = extent->startx;
@@ -5339,11 +5252,11 @@ static void raster_fastfill(void *destbase, INT32 y, const poly_extent *extent, 
 	}
 
 	/* fill this dest buffer row */
-	if (FBZMODE_AUX_BUFFER_MASK(v->reg[fbzMode].u) && v->fbi.auxoffs != ~0)
+	if (FBZMODE_AUX_BUFFER_MASK(v->reg[fbzMode].u) && v->fbi.aux)
 	{
 		UINT16 color = v->reg[zaColor].u;
 		UINT64 expanded = ((UINT64)color << 48) | ((UINT64)color << 32) | (color << 16) | color;
-		UINT16 *dest = (UINT16 *)(v->fbi.ram + v->fbi.auxoffs) + scry * v->fbi.rowpixels;
+		UINT16 *dest = v->fbi.aux + scry * v->fbi.rowpixels;
 
 		for (x = startx; x < stopx && (x & 3) != 0; x++)
 			dest[x] = color;

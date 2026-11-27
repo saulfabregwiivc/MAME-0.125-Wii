@@ -21,11 +21,11 @@ static UINT8 yscroll;
 static UINT8 flipscreen;
 
 
-WRITE8_DEVICE_HANDLER( xxmissio_scroll_x_w )
+WRITE8_HANDLER( xxmissio_scroll_x_w )
 {
 	xscroll = data;
 }
-WRITE8_DEVICE_HANDLER( xxmissio_scroll_y_w )
+WRITE8_HANDLER( xxmissio_scroll_y_w )
 {
 	yscroll = data;
 }
@@ -52,7 +52,7 @@ READ8_HANDLER( xxmissio_bgram_r )
 
 WRITE8_HANDLER( xxmissio_paletteram_w )
 {
-	paletteram_BBGGRRII_w(space,offset,data);
+	paletteram_BBGGRRII_w(machine,offset,data);
 }
 
 /****************************************************************************/
@@ -75,8 +75,8 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 VIDEO_START( xxmissio )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows, 16, 8, 32, 32);
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows, 16, 8, 32, 32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows, 16, 8, 32, 32);
+	fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows, 16, 8, 32, 32);
 
 	tilemap_set_scroll_cols(bg_tilemap, 1);
 	tilemap_set_scroll_rows(bg_tilemap, 1);
@@ -86,7 +86,7 @@ VIDEO_START( xxmissio )
 }
 
 
-static void draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, const gfx_element *gfx)
+static void draw_sprites(bitmap_t *bitmap, gfx_element **gfx, const rectangle *cliprect)
 {
 	int offs;
 	int chr,col;
@@ -119,18 +119,20 @@ static void draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, const gfx_
 
 		px &= 0x1ff;
 
-		drawgfx_transpen(bitmap,cliprect,gfx,
+		drawgfx(bitmap,gfx[1],
 			chr,
 			col,
 			fx,fy,
-			px,py,0);
+			px,py,
+			cliprect,TRANSPARENCY_PEN,0);
 
 		if (px>0x1e0)
-			drawgfx_transpen(bitmap,cliprect,gfx,
+			drawgfx(bitmap,gfx[1],
 				chr,
 				col,
 				fx,fy,
-				px-0x200,py,0);
+				px-0x200,py,
+				cliprect,TRANSPARENCY_PEN,0);
 
 	}
 }
@@ -138,14 +140,14 @@ static void draw_sprites(bitmap_t *bitmap, const rectangle *cliprect, const gfx_
 
 VIDEO_UPDATE( xxmissio )
 {
-	tilemap_mark_all_tiles_dirty_all(screen->machine);
-	tilemap_set_flip_all(screen->machine, flipscreen ? TILEMAP_FLIPX | TILEMAP_FLIPY : 0);
+	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
+	tilemap_set_flip(ALL_TILEMAPS, flipscreen ? TILEMAP_FLIPX | TILEMAP_FLIPY : 0);
 
 	tilemap_set_scrollx(bg_tilemap, 0, xscroll * 2);
 	tilemap_set_scrolly(bg_tilemap, 0, yscroll);
 
 	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
-	draw_sprites(bitmap, cliprect, screen->machine->gfx[1]);
+	draw_sprites(bitmap, screen->machine->gfx, cliprect);
 	tilemap_draw(bitmap, cliprect, fg_tilemap, 0, 0);
 
 	return 0;

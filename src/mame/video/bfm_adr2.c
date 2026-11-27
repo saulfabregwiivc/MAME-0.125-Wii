@@ -186,31 +186,31 @@ VIDEO_RESET( adder2 )
 	adder2_data_to_sc2       = 0;
 
 	{
-		UINT8 *rom = memory_region(machine, "adder2");
+		UINT8 *rom = memory_region(REGION_CPU2);
 
-		memory_configure_bank(machine, 2, 0, 4, &rom[0x00000], 0x08000);
+		memory_configure_bank(2, 0, 4, &rom[0x00000], 0x08000);
 
-		memory_set_bank(machine, 2,0&0x03);
+		memory_set_bank(2,0&0x03);
 	}
 }
 
 VIDEO_START( adder2 )
 {
-	state_save_register_global(machine, adder2_screen_page_reg);
-	state_save_register_global(machine, adder2_c101);
-	state_save_register_global(machine, adder2_rx);
-	state_save_register_global(machine, adder_vbl_triggered);
-	state_save_register_global(machine, adder2_acia_triggered);
+	state_save_register_global(adder2_screen_page_reg);
+	state_save_register_global(adder2_c101);
+	state_save_register_global(adder2_rx);
+	state_save_register_global(adder_vbl_triggered);
+	state_save_register_global(adder2_acia_triggered);
 
-	state_save_register_global(machine, adder2_data_from_sc2);
-	state_save_register_global(machine, adder2_data_to_sc2);
+	state_save_register_global(adder2_data_from_sc2);
+	state_save_register_global(adder2_data_to_sc2);
 
-	state_save_register_item_array(machine, "Adder", NULL, 0, adder_ram);
-	state_save_register_item_2d_array(machine, "Adder", NULL, 0, adder_screen_ram);
+	state_save_register_item_array("Adder", 0, adder_ram);
+	state_save_register_item_2d_array("Adder", 0, adder_screen_ram);
 
-	tilemap0 = tilemap_create(machine, get_tile0_info, tilemap_scan_rows,  8, 8, 50, 35);
+	tilemap0 = tilemap_create(get_tile0_info, tilemap_scan_rows,  8, 8, 50, 35);
 
-	tilemap1 = tilemap_create(machine, get_tile1_info, tilemap_scan_rows,  8, 8, 50, 35);
+	tilemap1 = tilemap_create(get_tile1_info, tilemap_scan_rows,  8, 8, 50, 35);
 }
 
 // video update ///////////////////////////////////////////////////////////
@@ -262,7 +262,7 @@ INTERRUPT_GEN( adder2_vbl )
 	if ( adder2_c101 & 0x01 )
 	{
 		adder_vbl_triggered = 1;
-		cpu_set_input_line(device, M6809_IRQ_LINE, HOLD_LINE );
+		cpunum_set_input_line(machine, 1, M6809_IRQ_LINE, HOLD_LINE );
 	}
 }
 
@@ -289,7 +289,7 @@ static WRITE8_HANDLER( screen_ram_w )
 		r = ((data & 0x18)>>3) *  85;  // 00011000b = 0x18
 		g = ((data & 0x06)>>1) *  85;  // 00000110b = 0x06
 		b = ((data & 0x01)   ) * 255;
-		palette_set_color(space->machine, pal, MAKE_RGB(r,g,b));
+		palette_set_color(machine, pal, MAKE_RGB(r,g,b));
 	}
 
 	if ( adder2_screen_page_reg & SL_ACCESS )
@@ -323,7 +323,7 @@ static WRITE8_HANDLER( normal_ram_w )
 
 static WRITE8_HANDLER( adder2_rom_page_w )
 {
-	memory_set_bank(space->machine, 2,data&0x03);
+	memory_set_bank(2,data&0x03);
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -422,17 +422,17 @@ static READ8_HANDLER( adder2_irq_r )
 //                                                                //
 ////////////////////////////////////////////////////////////////////
 
-void adder2_decode_char_roms(running_machine *machine)
+void adder2_decode_char_roms(void)
 {
 	UINT8 *p;
 
-	p = memory_region(machine, "gfx1");
+	p = memory_region(REGION_GFX1);
 
 	if ( p )
 	{
 		UINT8 *s;
 
-		s = alloc_array_or_die(UINT8,  0x40000 );
+		s = malloc_or_die( 0x40000 );
 		{
 			int x, y;
 
@@ -471,7 +471,7 @@ void adder2_decode_char_roms(running_machine *machine)
 ADDRESS_MAP_START( adder2_memmap, ADDRESS_SPACE_PROGRAM, 8 )
 
 	AM_RANGE(0x0000, 0x0000) AM_WRITE(adder2_screen_page_w)		// screen access/display select
-	AM_RANGE(0x0000, 0x7FFF) AM_READ(SMH_BANK(2))				// 8k  paged ROM (4 pages)
+	AM_RANGE(0x0000, 0x7FFF) AM_READ(SMH_BANK2)				// 8k  paged ROM (4 pages)
 	AM_RANGE(0x8000, 0x917F) AM_READWRITE(screen_ram_r, screen_ram_w)
 	AM_RANGE(0x9180, 0x9FFF) AM_READWRITE(normal_ram_r, normal_ram_w)
 
@@ -506,7 +506,7 @@ static const gfx_layout charlayout =
 // there are max 128 of these groups
 
 GFXDECODE_START( adder2 )
-	GFXDECODE_ENTRY( "gfx1",  0, charlayout, 0, 16 )
+	GFXDECODE_ENTRY( REGION_GFX1,  0, charlayout, 0, 16 )
 GFXDECODE_END
 
 ///////////////////////////////////////////////////////////////////////////

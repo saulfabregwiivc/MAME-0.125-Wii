@@ -115,7 +115,7 @@ VIDEO_START( atarigt )
 {
 	static const atarirle_desc modesc =
 	{
-		"gfx3",		/* region where the GFX data lives */
+		REGION_GFX3,/* region where the GFX data lives */
 		256,		/* number of entries in sprite RAM */
 		0,			/* left clip coordinate */
 		0,			/* right clip coordinate */
@@ -140,26 +140,26 @@ VIDEO_START( atarigt )
 	atarigen_blend_gfx(machine, 0, 2, 0x0f, 0x30);
 
 	/* initialize the playfield */
-	atarigen_playfield_tilemap = tilemap_create(machine, get_playfield_tile_info, atarigt_playfield_scan,  8,8, 128,64);
+	atarigen_playfield_tilemap = tilemap_create(get_playfield_tile_info, atarigt_playfield_scan,  8,8, 128,64);
 
 	/* initialize the motion objects */
-	atarirle_init(machine, 0, &adjusted_modesc);
+	atarirle_init(0, &adjusted_modesc);
 
 	/* initialize the alphanumerics */
-	atarigen_alpha_tilemap = tilemap_create(machine, get_alpha_tile_info, tilemap_scan_rows,  8,8, 64,32);
+	atarigen_alpha_tilemap = tilemap_create(get_alpha_tile_info, tilemap_scan_rows,  8,8, 64,32);
 
 	/* allocate temp bitmaps */
 	width = video_screen_get_width(machine->primary_screen);
 	height = video_screen_get_height(machine->primary_screen);
 
-	pf_bitmap = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
-	an_bitmap = auto_bitmap_alloc(machine, width, height, BITMAP_FORMAT_INDEXED16);
+	pf_bitmap = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
+	an_bitmap = auto_bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED16);
 
 	/* allocate memory */
-	expanded_mram = auto_alloc_array(machine, UINT32, MRAM_ENTRIES * 3);
+	expanded_mram = auto_malloc(sizeof(*expanded_mram) * MRAM_ENTRIES * 3);
 
 	/* map pens 1:1 */
-	substitute_pens = auto_alloc_array(machine, pen_t, 65536);
+	substitute_pens = auto_malloc(65536 * sizeof(*substitute_pens));
 	for (i = 0; i < machine->config->total_colors; i++)
 		substitute_pens[i] = i;
 	machine->pens = substitute_pens;

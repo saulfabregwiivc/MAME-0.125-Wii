@@ -55,13 +55,10 @@ Note:   if MAME_DEBUG is defined, pressing Z or X with:
 
 #include "driver.h"
 #include "megasys1.h"
-#include "includes/cischeat.h"
 
 /* Variables only used here: */
 
 static int cischeat_ip_select;
-static int shift_ret;
-static UINT8 drawmode_table[16];
 
 #ifdef MAME_DEBUG
 static int debugsprites;	// For debug purposes
@@ -76,13 +73,13 @@ UINT16 *f1gpstr2_ioready;
 #define SHOW_READ_ERROR(_format_,_offset_)\
 {\
 	popmessage(_format_,_offset_);\
-	logerror("CPU #0 PC %06X : Warning, ",cpu_get_pc(space->cpu)); \
+	logerror("CPU #0 PC %06X : Warning, ",activecpu_get_pc()); \
 	logerror(_format_ "\n",_offset_);\
 }
 #define SHOW_WRITE_ERROR(_format_,_offset_,_data_)\
 {\
 	popmessage(_format_,_offset_,_data_);\
-	logerror("CPU #0 PC %06X : Warning, ",cpu_get_pc(space->cpu)); \
+	logerror("CPU #0 PC %06X : Warning, ",activecpu_get_pc()); \
 	logerror(_format_ "\n",_offset_,_data_); \
 }
 
@@ -90,12 +87,12 @@ UINT16 *f1gpstr2_ioready;
 
 #define SHOW_READ_ERROR(_format_,_offset_)\
 {\
-	logerror("CPU #0 PC %06X : Warning, ",cpu_get_pc(space->cpu)); \
+	logerror("CPU #0 PC %06X : Warning, ",activecpu_get_pc()); \
 	logerror(_format_ "\n",_offset_);\
 }
 #define SHOW_WRITE_ERROR(_format_,_offset_,_data_)\
 {\
-	logerror("CPU #0 PC %06X : Warning, ",cpu_get_pc(space->cpu)); \
+	logerror("CPU #0 PC %06X : Warning, ",activecpu_get_pc()); \
 	logerror(_format_ "\n",_offset_,_data_); \
 }
 
@@ -131,10 +128,10 @@ static void prepare_shadows(void)
 {
 	int i;
 	for (i = 0;i < 16;i++)
-		drawmode_table[i] = DRAWMODE_SOURCE;
+		gfx_drawmode_table[i] = DRAWMODE_SOURCE;
 
-	drawmode_table[ 0] = DRAWMODE_SHADOW;
-	drawmode_table[15] = DRAWMODE_NONE;
+	gfx_drawmode_table[ 0] = DRAWMODE_SHADOW;
+	gfx_drawmode_table[15] = DRAWMODE_NONE;
 }
 
 /**************************************************************************
@@ -144,7 +141,6 @@ static void prepare_shadows(void)
 /* 32 colour codes for the tiles */
 VIDEO_START( cischeat )
 {
-	shift_ret = 1;
 	VIDEO_START_CALL(megasys1);
 
  	megasys1_bits_per_color_code = 5;
@@ -186,15 +182,17 @@ VIDEO_START( bigrun )
 
     and allows the shift to be handled using two buttons */
 
-CUSTOM_INPUT( cischeat_shift_r )
+static int read_shift(running_machine *machine)
 {
-	switch ( (input_port_read(field->port->machine, "FAKE") >> 2) & 3 )
+	static int ret = 1; /* start with low shift */
+	switch ( (input_port_read_indexed(machine, 0) >> 2) & 3 )
 	{
-		case 1 : shift_ret = 1;	break;	// low  shift: button 3
-		case 2 : shift_ret = 0;	break;	// high shift: button 4
+		case 1 : ret = 1;	break;	// low  shift: button 3
+		case 2 : ret = 0;	break;	// high shift: button 4
 	}
-	return shift_ret;
+	return ret;
 }
+
 
 /*
     F1 GP Star has a real pedal, while Cisco Heat's is connected to
@@ -207,7 +205,7 @@ CUSTOM_INPUT( cischeat_shift_r )
 
 static int read_accelerator(running_machine *machine)
 {
-	if (input_port_read(machine, "FAKE") & 1)	return 0x00;	// pedal pressed
+	if (input_port_read_indexed(machine, 0) & 1)	return 0x00;	// pedal pressed
 	else						return 0xff;
 }
 
@@ -220,25 +218,26 @@ READ16_HANDLER( bigrun_vregs_r )
 {
 	switch (offset)
 	{
-		case 0x0000/2 : return input_port_read(space->machine, "IN1");	// Coins
-		case 0x0002/2 : return input_port_read(space->machine, "IN2");	// Buttons
-		case 0x0004/2 : return input_port_read(space->machine, "IN3");	// Motor Limit Switches
-		case 0x0006/2 : return input_port_read(space->machine, "IN4");	// DSW 1 & 2
+		case 0x0000/2 : return input_port_read_indexed(machine, 1);	// Coins
+		case 0x0002/2 : return input_port_read_indexed(machine, 2) +
+						(read_shift(machine)<<1);			// Buttons
+		case 0x0004/2 : return input_port_read_indexed(machine, 3);	// Motor Limit Switches
+		case 0x0006/2 : return input_port_read_indexed(machine, 4);	// DSW 1 & 2
 
-		case 0x0008/2 :	return soundlatch2_word_r(space,0,0xffff);	// From sound cpu
+		case 0x0008/2 :	return soundlatch2_word_r(machine,0,0xffff);	// From sound cpu
 
 		case 0x0010/2 :
 			switch (cischeat_ip_select & 0x3)
 			{
-				case 0 : return input_port_read(space->machine, "IN6");		// Driving Wheel
+				case 0 : return input_port_read_indexed(machine, 6);		// Driving Wheel
 				case 1 : return 0xffff;					// Cockpit: Up / Down Position
 				case 2 : return 0xffff;					// Cockpit: Left / Right Position?
-				case 3 : return ~read_accelerator(space->machine);	// Accelerator (Pedal)
+				case 3 : return ~read_accelerator(machine);	// Accelerator (Pedal)
 				default: return 0xffff;
 			}
 
 
-		case 0x2200/2 : return input_port_read(space->machine, "IN5");	// DSW 3 (4 bits)
+		case 0x2200/2 : return input_port_read_indexed(machine, 5);	// DSW 3 (4 bits)
 
 		default:	SHOW_READ_ERROR("vreg %04X read!",offset*2);
 					return megasys1_vregs[offset];
@@ -274,7 +273,7 @@ WRITE16_HANDLER( bigrun_vregs_w )
 			break;
 
 		case 0x000a/2   :	// to sound cpu
-			soundlatch_word_w(space,0,new_data,0xffff);
+			soundlatch_word_w(machine,0,new_data,0xffff);
 			break;
 
 		case 0x000c/2   :	break;	// ??
@@ -298,9 +297,9 @@ WRITE16_HANDLER( bigrun_vregs_w )
 		case 0x2208/2   : break;	// watchdog reset
 
 		/* Not sure about this one.. */
-		case 0x2308/2   :	cputag_set_input_line(space->machine, "cpu2", INPUT_LINE_RESET, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE );
-							cputag_set_input_line(space->machine, "cpu3", INPUT_LINE_RESET, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE );
-							cputag_set_input_line(space->machine, "soundcpu", INPUT_LINE_RESET, (new_data & 1) ? ASSERT_LINE : CLEAR_LINE );
+		case 0x2308/2   :	cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE );
+							cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE );
+							cpunum_set_input_line(machine, 3, INPUT_LINE_RESET, (new_data & 1) ? ASSERT_LINE : CLEAR_LINE );
 							break;
 
 		default: SHOW_WRITE_ERROR("vreg %04X <- %04X",offset*2,data);
@@ -316,22 +315,23 @@ READ16_HANDLER( cischeat_vregs_r )
 {
 	switch (offset)
 	{
-		case 0x0000/2 : return input_port_read(space->machine, "IN1");	// Coins
-		case 0x0002/2 : return input_port_read(space->machine, "IN2");	// Buttons
-		case 0x0004/2 : return input_port_read(space->machine, "IN3");	// Motor Limit Switches
-		case 0x0006/2 : return input_port_read(space->machine, "IN4");	// DSW 1 & 2
+		case 0x0000/2 : return input_port_read_indexed(machine, 1);	// Coins
+		case 0x0002/2 : return input_port_read_indexed(machine, 2) +
+						(read_shift(machine)<<1);			// Buttons
+		case 0x0004/2 : return input_port_read_indexed(machine, 3);	// Motor Limit Switches
+		case 0x0006/2 : return input_port_read_indexed(machine, 4);	// DSW 1 & 2
 
 		case 0x0010/2 :
 			switch (cischeat_ip_select & 0x3)
 			{
-				case 0 : return input_port_read(space->machine, "IN6");	// Driving Wheel
+				case 0 : return input_port_read_indexed(machine, 6);	// Driving Wheel
 				case 1 : return ~0;					// Cockpit: Up / Down Position?
 				case 2 : return ~0;					// Cockpit: Left / Right Position?
 				default: return ~0;
 			}
 
-		case 0x2200/2 : return input_port_read(space->machine, "IN5");	// DSW 3 (4 bits)
-		case 0x2300/2 : return soundlatch2_r(space,0);	// From sound cpu
+		case 0x2200/2 : return input_port_read_indexed(machine, 5);	// DSW 3 (4 bits)
+		case 0x2300/2 : return soundlatch2_r(machine,0);	// From sound cpu
 
 		default:	SHOW_READ_ERROR("vreg %04X read!",offset*2);
 					return megasys1_vregs[offset];
@@ -385,14 +385,14 @@ WRITE16_HANDLER( cischeat_vregs_w )
 		case 0x2208/2   : break;	// watchdog reset
 
 		case 0x2300/2   :	/* Sound CPU: reads latch during int 4, and stores command */
-							soundlatch_word_w(space, 0, new_data, 0xffff);
-							cputag_set_input_line(space->machine, "soundcpu", 4, HOLD_LINE);
+							soundlatch_word_w(machine,0,new_data,0xffff);
+							cpunum_set_input_line(machine, 3,4,HOLD_LINE);
 							break;
 
 		/* Not sure about this one.. */
-		case 0x2308/2   :	cputag_set_input_line(space->machine, "cpu2", INPUT_LINE_RESET, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE );
-							cputag_set_input_line(space->machine, "cpu3", INPUT_LINE_RESET, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE );
-							cputag_set_input_line(space->machine, "soundcpu", INPUT_LINE_RESET, (new_data & 1) ? ASSERT_LINE : CLEAR_LINE );
+		case 0x2308/2   :	cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE );
+							cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE );
+							cpunum_set_input_line(machine, 3, INPUT_LINE_RESET, (new_data & 1) ? ASSERT_LINE : CLEAR_LINE );
 							break;
 
 		default: SHOW_WRITE_ERROR("vreg %04X <- %04X",offset*2,data);
@@ -409,20 +409,24 @@ READ16_HANDLER( f1gpstar_vregs_r )
 {
 	switch (offset)
 	{
-		case 0x0000/2 :	return input_port_read(space->machine, "IN1");	// DSW 1 & 2
+		case 0x0000/2 :	// DSW 1&2: coinage changes with Country
+		{
+			int val = input_port_read_indexed(machine, 1);
+			if (val & 0x0200)	return input_port_read_indexed(machine, 6) | val; 	// JP, US
+			else				return input_port_read_indexed(machine, 7) | val; 	// UK, FR
+		}
 
 //      case 0x0002/2 : return 0xFFFF;
+		case 0x0004/2 :	return input_port_read_indexed(machine, 2) +
+						       (read_shift(machine)<<5);	// Buttons
 
-		case 0x0004/2 :	return input_port_read(space->machine, "IN2");	// Buttons
+		case 0x0006/2 :	return input_port_read_indexed(machine, 3);	// ? Read at boot only
+		case 0x0008/2 :	return soundlatch2_r(machine,0);	// From sound cpu
 
-		case 0x0006/2 :	return input_port_read(space->machine, "IN3");	// ? Read at boot only
-
-		case 0x0008/2 :	return soundlatch2_r(space,0);		// From sound cpu
-
-		case 0x000c/2 :	return input_port_read(space->machine, "IN4");	// DSW 3
+		case 0x000c/2 :	return input_port_read_indexed(machine, 4);	// DSW 3
 
 		case 0x0010/2 :	// Accel + Driving Wheel
-			return (read_accelerator(space->machine) & 0xff) + ((input_port_read(space->machine, "IN5") & 0xff)<<8);
+			return (read_accelerator(machine)&0xff) + ((input_port_read_indexed(machine, 5)&0xff)<<8);
 
 		default:		SHOW_READ_ERROR("vreg %04X read!",offset*2);
 						return megasys1_vregs[offset];
@@ -440,7 +444,7 @@ READ16_HANDLER( f1gpstr2_vregs_r )
 			return (f1gpstr2_ioready[0]&1) ? 0xff : 0xf0;
 
 		default:
-			return f1gpstar_vregs_r(space,offset,mem_mask);
+			return f1gpstar_vregs_r(machine,offset,mem_mask);
 	}
 }
 
@@ -455,14 +459,14 @@ READ16_HANDLER( wildplt_vregs_r )
 
 	switch (offset)
 	{
-		case 0x0000/2 :	return input_port_read(space->machine, "IN0"); // DSW 1 & 2
+		case 0x0000/2 :	return input_port_read_indexed(machine, 0); // DSW 1 & 2
 
-		case 0x0004/2 :	return input_port_read(space->machine, "IN1"); // Buttons
+		case 0x0004/2 :	return input_port_read_indexed(machine, 1); // Buttons
 
-		case 0x0008/2 :	return soundlatch2_r(space,0); // From sound cpu
+		case 0x0008/2 :	return soundlatch2_r(machine,0); // From sound cpu
 
 		case 0x0010/2 :	// X, Y
-			return input_port_read(space->machine, "IN2") | (input_port_read(space->machine, "IN3")<<8);
+			return input_port_read_indexed(machine, 2) | (input_port_read_indexed(machine, 3)<<8);
 
 		case 0x0018/2 :
 			return (f1gpstr2_ioready[0]&1) ? 0xff : 0xf0;
@@ -500,8 +504,8 @@ CPU #0 PC 00235C : Warning, vreg 0006 <- 0000
 		case 0x0014/2   :	break;
 
 		/* Usually written in sequence, but not always */
-		case 0x0008/2   :	soundlatch_word_w(space, 0, new_data, 0xffff);	break;
-		case 0x0018/2   :	cputag_set_input_line(space->machine, "soundcpu", 4, HOLD_LINE);	break;
+		case 0x0008/2   :	soundlatch_word_w(machine,0,new_data,0xffff);	break;
+		case 0x0018/2   :	cpunum_set_input_line(machine, 3,4,HOLD_LINE);	break;
 
 		case 0x0010/2   :	break;
 
@@ -521,9 +525,9 @@ CPU #0 PC 00235C : Warning, vreg 0006 <- 0000
 		case 0x2208/2   : break;	// watchdog reset
 
 		/* Not sure about this one. Values: $10 then 0, $7 then 0 */
-		case 0x2308/2   :	cputag_set_input_line(space->machine, "cpu2", INPUT_LINE_RESET, (new_data & 1) ? ASSERT_LINE : CLEAR_LINE );
-							cputag_set_input_line(space->machine, "cpu3", INPUT_LINE_RESET, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE );
-							cputag_set_input_line(space->machine, "soundcpu", INPUT_LINE_RESET, (new_data & 4) ? ASSERT_LINE : CLEAR_LINE );
+		case 0x2308/2   :	cpunum_set_input_line(machine, 1, INPUT_LINE_RESET, (new_data & 1) ? ASSERT_LINE : CLEAR_LINE );
+							cpunum_set_input_line(machine, 2, INPUT_LINE_RESET, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE );
+							cpunum_set_input_line(machine, 3, INPUT_LINE_RESET, (new_data & 4) ? ASSERT_LINE : CLEAR_LINE );
 							break;
 
 		default:		SHOW_WRITE_ERROR("vreg %04X <- %04X",offset*2,data);
@@ -543,13 +547,13 @@ WRITE16_HANDLER( f1gpstr2_vregs_w )
 		case 0x0000/2   :
 			if (ACCESSING_BITS_0_7)
 			{
-				cputag_set_input_line(space->machine, "cpu5", 4, (new_data & 4) ? ASSERT_LINE : CLEAR_LINE);
-				cputag_set_input_line(space->machine, "cpu5", 2, (new_data & 2) ? ASSERT_LINE : CLEAR_LINE);
+				cpunum_set_input_line(machine, 4,4,(new_data & 4)?ASSERT_LINE:CLEAR_LINE);
+				cpunum_set_input_line(machine, 4,2,(new_data & 2)?ASSERT_LINE:CLEAR_LINE);
 			}
 			break;
 
 		default:
-			f1gpstar_vregs_w(space, offset, data, mem_mask);
+			f1gpstar_vregs_w(machine,offset,data,mem_mask);
 			break;
 	}
 }
@@ -579,7 +583,7 @@ WRITE16_HANDLER( scudhamm_vregs_w )
 		case 0x100/2+1 : MEGASYS1_VREG_SCROLL(2,y)		break;
 		case 0x100/2+2 : megasys1_set_vreg_flag(2,new_data);break;
 
-		case 0x208/2   : watchdog_reset_w(space,0,0);	break;
+		case 0x208/2   : watchdog_reset_w(machine,0,0);	break;
 
 		default: SHOW_WRITE_ERROR("vreg %04X <- %04X",offset*2,data);
 	}
@@ -665,12 +669,13 @@ static void cischeat_draw_road(running_machine *machine, bitmap_t *bitmap, const
 
 		for (sx = -(xscroll%TILE_SIZE) ; sx <= max_x ; sx +=TILE_SIZE)
 		{
-			drawgfx_transpen(bitmap,&rect,gfx,
+			drawgfx(bitmap,gfx,
 					curr_code++,
 					attr,
 					0,0,
 					sx,sy,
-					transparency ? 15 : -1);
+					&rect,
+					transparency,15);
 
 			/* wrap around */
 			if (curr_code%(X_SIZE/TILE_SIZE)==0)	curr_code = code;
@@ -771,13 +776,14 @@ static void f1gpstar_draw_road(running_machine *machine, bitmap_t *bitmap, const
 		/* Draw the line */
 		for (sx = xstart ; sx <= max_x ; sx += xdim)
 		{
-			drawgfxzoom_transpen(bitmap,&rect,gfx,
+			drawgfxzoom(bitmap,gfx,
 						code++,
 						attr >> 8,
 						0,0,
 						sx / 0x10000, sy,
-						xscale, 1 << 16,
-						transparency ? 15 : -1);
+						&rect,
+						transparency,15,
+						xscale, 1 << 16);
 
 			/* stop when the end of the line of gfx is reached */
 			if ((code % (X_SIZE/TILE_SIZE)) == 0)	break;
@@ -873,7 +879,7 @@ static void cischeat_draw_sprites(running_machine *machine, bitmap_t *bitmap , c
 
 		/* dimension of a tile after zoom */
 #ifdef MAME_DEBUG
-		if ( input_code_pressed(machine, KEYCODE_Z) && input_code_pressed(machine, KEYCODE_M) )
+		if ( input_code_pressed(KEYCODE_Z) && input_code_pressed(KEYCODE_M) )
 		{
 			xdim	=	16 << 16;
 			ydim	=	16 << 16;
@@ -923,23 +929,23 @@ if ( (debugsprites) && ( ((attr & 0x0300)>>8) != (debugsprites-1) ) ) 	{ continu
 		if (flipy)	{ ystart = ynum-1;  yend = -1;    yinc = -1; }
 		else		{ ystart = 0;       yend = ynum;  yinc = +1; }
 
-		drawmode_table[ 0] = shadow ? DRAWMODE_SHADOW : DRAWMODE_SOURCE;
-
 		for (y = ystart; y != yend; y += yinc)
 		{
 			for (x = xstart; x != xend; x += xinc)
 			{
-				drawgfxzoom_transtable(bitmap,cliprect,machine->gfx[3],
+				drawgfxzoom(bitmap,machine->gfx[3],
 							code++,
 							color,
 							flipx,flipy,
 							(sx + x * xdim) / 0x10000, (sy + y * ydim) / 0x10000,
-							xscale, yscale, drawmode_table, machine->shadow_table);
+							cliprect,
+							shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,15,
+							xscale, yscale );
 			}
 		}
 #ifdef MAME_DEBUG
 #if 0
-if (input_code_pressed(machine, KEYCODE_X))
+if (input_code_pressed(KEYCODE_X))
 {	/* Display some info on each sprite */
 	sprintf(buf, "%04x",attr);
 	ui_draw_text(buf, sx>>16, sy>>16);
@@ -1029,7 +1035,7 @@ static void bigrun_draw_sprites(running_machine *machine, bitmap_t *bitmap , con
 
 		/* dimension of a tile after zoom */
 #ifdef MAME_DEBUG
-		if ( input_code_pressed(machine, KEYCODE_Z) && input_code_pressed(machine, KEYCODE_M) )
+		if ( input_code_pressed(KEYCODE_Z) && input_code_pressed(KEYCODE_M) )
 		{
 			xdim	=	16 << 16;
 			ydim	=	16 << 16;
@@ -1077,23 +1083,23 @@ if ( (debugsprites) && ( ((attr & 0x0300)>>8) != (debugsprites-1) ) ) 	{ continu
 		if (flipy)	{ ystart = ynum-1;  yend = -1;    yinc = -1; }
 		else		{ ystart = 0;       yend = ynum;  yinc = +1; }
 
-		drawmode_table[ 0] = shadow ? DRAWMODE_SHADOW : DRAWMODE_SOURCE;
-
 		for (y = ystart; y != yend; y += yinc)
 		{
 			for (x = xstart; x != xend; x += xinc)
 			{
-				drawgfxzoom_transtable(bitmap,cliprect,machine->gfx[3],
+				drawgfxzoom(bitmap,machine->gfx[3],
 							code++,
 							color,
 							flipx,flipy,
 							(sx + x * xdim) / 0x10000, (sy + y * ydim) / 0x10000,
-							xscale, yscale, drawmode_table, machine->shadow_table);
+							cliprect,
+							shadow ? TRANSPARENCY_PEN_TABLE : TRANSPARENCY_PEN,15,
+							xscale, yscale );
 			}
 		}
 #ifdef MAME_DEBUG
 #if 0
-if (input_code_pressed(machine, KEYCODE_X))
+if (input_code_pressed(KEYCODE_X))
 {	/* Display some info on each sprite */
 	sprintf(buf, "%04x",attr);
 	ui_draw_text(buf, sx>>16, sy>>16);
@@ -1114,25 +1120,25 @@ if (input_code_pressed(machine, KEYCODE_X))
 
 #define CISCHEAT_LAYERSCTRL \
 debugsprites = 0; \
-if ( input_code_pressed(screen->machine, KEYCODE_Z) || input_code_pressed(screen->machine, KEYCODE_X) ) \
+if ( input_code_pressed(KEYCODE_Z) || input_code_pressed(KEYCODE_X) ) \
 { \
 	int msk = 0; \
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	{ msk |= 0x01;} \
-	if (input_code_pressed(screen->machine, KEYCODE_W))	{ msk |= 0x02;} \
-	if (input_code_pressed(screen->machine, KEYCODE_E))	{ msk |= 0x04;} \
-	if (input_code_pressed(screen->machine, KEYCODE_A))	{ msk |= 0x08; debugsprites = 1;} \
-	if (input_code_pressed(screen->machine, KEYCODE_S))	{ msk |= 0x08; debugsprites = 2;} \
-	if (input_code_pressed(screen->machine, KEYCODE_D))	{ msk |= 0x08; debugsprites = 3;} \
-	if (input_code_pressed(screen->machine, KEYCODE_F))	{ msk |= 0x08; debugsprites = 4;} \
-	if (input_code_pressed(screen->machine, KEYCODE_R))	{ msk |= 0x10;} \
-	if (input_code_pressed(screen->machine, KEYCODE_T))	{ msk |= 0x20;} \
+	if (input_code_pressed(KEYCODE_Q))	{ msk |= 0x01;} \
+	if (input_code_pressed(KEYCODE_W))	{ msk |= 0x02;} \
+	if (input_code_pressed(KEYCODE_E))	{ msk |= 0x04;} \
+	if (input_code_pressed(KEYCODE_A))	{ msk |= 0x08; debugsprites = 1;} \
+	if (input_code_pressed(KEYCODE_S))	{ msk |= 0x08; debugsprites = 2;} \
+	if (input_code_pressed(KEYCODE_D))	{ msk |= 0x08; debugsprites = 3;} \
+	if (input_code_pressed(KEYCODE_F))	{ msk |= 0x08; debugsprites = 4;} \
+	if (input_code_pressed(KEYCODE_R))	{ msk |= 0x10;} \
+	if (input_code_pressed(KEYCODE_T))	{ msk |= 0x20;} \
  \
 	if (msk != 0) megasys1_active_layers &= msk; \
 } \
 \
 { \
 	static int show_unknown; \
-	if ( input_code_pressed(screen->machine, KEYCODE_Z) && input_code_pressed_once(screen->machine, KEYCODE_U) ) \
+	if ( input_code_pressed(KEYCODE_Z) && input_code_pressed_once(KEYCODE_U) ) \
 		show_unknown ^= 1; \
 	if (show_unknown) \
 		popmessage("0:%04X 2:%04X 4:%04X 6:%04X c:%04X", \
@@ -1167,12 +1173,12 @@ VIDEO_UPDATE( bigrun )
 	cischeat_tmap_SET_SCROLL(1)
 	cischeat_tmap_SET_SCROLL(2)
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	for (i = 7; i >= 4; i--)
 	{											/* bitmap, road, min_priority, max_priority, transparency */
-		if (megasys1_active_layers & 0x10)	cischeat_draw_road(screen->machine,bitmap,cliprect,0,i,i,FALSE);
-		if (megasys1_active_layers & 0x20)	cischeat_draw_road(screen->machine,bitmap,cliprect,1,i,i,TRUE);
+		if (megasys1_active_layers & 0x10)	cischeat_draw_road(screen->machine,bitmap,cliprect,0,i,i,TRANSPARENCY_NONE);
+		if (megasys1_active_layers & 0x20)	cischeat_draw_road(screen->machine,bitmap,cliprect,1,i,i,TRANSPARENCY_PEN);
 	}
 
 	flag = 0;
@@ -1181,8 +1187,8 @@ VIDEO_UPDATE( bigrun )
 
 	for (i = 3; i >= 0; i--)
 	{											/* bitmap, road, min_priority, max_priority, transparency */
-		if (megasys1_active_layers & 0x10)	cischeat_draw_road(screen->machine,bitmap,cliprect,0,i,i,TRUE);
-		if (megasys1_active_layers & 0x20)	cischeat_draw_road(screen->machine,bitmap,cliprect,1,i,i,TRUE);
+		if (megasys1_active_layers & 0x10)	cischeat_draw_road(screen->machine,bitmap,cliprect,0,i,i,TRANSPARENCY_PEN);
+		if (megasys1_active_layers & 0x20)	cischeat_draw_road(screen->machine,bitmap,cliprect,1,i,i,TRANSPARENCY_PEN);
 	}
 
 	if (megasys1_active_layers & 0x08)	bigrun_draw_sprites(screen->machine,bitmap,cliprect,15,0);
@@ -1220,23 +1226,23 @@ VIDEO_UPDATE( cischeat )
 	cischeat_tmap_SET_SCROLL(1)
 	cischeat_tmap_SET_SCROLL(2)
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 										/* bitmap, road, priority, transparency */
-	if (megasys1_active_layers & 0x10)	cischeat_draw_road(screen->machine,bitmap,cliprect,0,7,5,FALSE);
-	if (megasys1_active_layers & 0x20)	cischeat_draw_road(screen->machine,bitmap,cliprect,1,7,5,TRUE);
+	if (megasys1_active_layers & 0x10)	cischeat_draw_road(screen->machine,bitmap,cliprect,0,7,5,TRANSPARENCY_NONE);
+	if (megasys1_active_layers & 0x20)	cischeat_draw_road(screen->machine,bitmap,cliprect,1,7,5,TRANSPARENCY_PEN);
 
 	flag = 0;
 	cischeat_tmap_DRAW(0)
-//  else bitmap_fill(bitmap,cliprect,0);
+//  else fillbitmap(bitmap,0,cliprect);
 	cischeat_tmap_DRAW(1)
 
 	if (megasys1_active_layers & 0x08)	cischeat_draw_sprites(screen->machine,bitmap,cliprect,15,3);
-	if (megasys1_active_layers & 0x10)	cischeat_draw_road(screen->machine,bitmap,cliprect,0,4,1,TRUE);
-	if (megasys1_active_layers & 0x20)	cischeat_draw_road(screen->machine,bitmap,cliprect,1,4,1,TRUE);
+	if (megasys1_active_layers & 0x10)	cischeat_draw_road(screen->machine,bitmap,cliprect,0,4,1,TRANSPARENCY_PEN);
+	if (megasys1_active_layers & 0x20)	cischeat_draw_road(screen->machine,bitmap,cliprect,1,4,1,TRANSPARENCY_PEN);
 	if (megasys1_active_layers & 0x08)	cischeat_draw_sprites(screen->machine,bitmap,cliprect,2,2);
-	if (megasys1_active_layers & 0x10)	cischeat_draw_road(screen->machine,bitmap,cliprect,0,0,0,TRUE);
-	if (megasys1_active_layers & 0x20)	cischeat_draw_road(screen->machine,bitmap,cliprect,1,0,0,TRUE);
+	if (megasys1_active_layers & 0x10)	cischeat_draw_road(screen->machine,bitmap,cliprect,0,0,0,TRANSPARENCY_PEN);
+	if (megasys1_active_layers & 0x20)	cischeat_draw_road(screen->machine,bitmap,cliprect,1,0,0,TRANSPARENCY_PEN);
 	if (megasys1_active_layers & 0x08)	cischeat_draw_sprites(screen->machine,bitmap,cliprect,1,0);
 	cischeat_tmap_DRAW(2)
 
@@ -1276,28 +1282,28 @@ VIDEO_UPDATE( f1gpstar )
 	cischeat_tmap_SET_SCROLL(1)
 	cischeat_tmap_SET_SCROLL(2)
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 /*  1: clouds 5, grad 7, road 0     2: clouds 5, grad 7, road 0, tunnel roof 0 */
 
 	/* road 1!! 0!! */					/* bitmap, road, min_priority, max_priority, transparency */
-	if (megasys1_active_layers & 0x20)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,1,6,7,TRUE);
-	if (megasys1_active_layers & 0x10)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,0,6,7,TRUE);
+	if (megasys1_active_layers & 0x20)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,1,6,7,TRANSPARENCY_PEN);
+	if (megasys1_active_layers & 0x10)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,0,6,7,TRANSPARENCY_PEN);
 
 	flag = 0;
 	cischeat_tmap_DRAW(0)
-//  else bitmap_fill(bitmap,cliprect,0);
+//  else fillbitmap(bitmap,0,cliprect);
 	cischeat_tmap_DRAW(1)
 
 	/* road 1!! 0!! */					/* bitmap, road, min_priority, max_priority, transparency */
-	if (megasys1_active_layers & 0x20)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,1,1,5,TRUE);
-	if (megasys1_active_layers & 0x10)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,0,1,5,TRUE);
+	if (megasys1_active_layers & 0x20)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,1,1,5,TRANSPARENCY_PEN);
+	if (megasys1_active_layers & 0x10)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,0,1,5,TRANSPARENCY_PEN);
 
 	if (megasys1_active_layers & 0x08)	cischeat_draw_sprites(screen->machine,bitmap,cliprect,15,2);
 
 	/* road 1!! 0!! */					/* bitmap, road, min_priority, max_priority, transparency */
-	if (megasys1_active_layers & 0x20)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,1,0,0,TRUE);
-	if (megasys1_active_layers & 0x10)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,0,0,0,TRUE);
+	if (megasys1_active_layers & 0x20)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,1,0,0,TRANSPARENCY_PEN);
+	if (megasys1_active_layers & 0x10)	f1gpstar_draw_road(screen->machine,bitmap,cliprect,0,0,0,TRANSPARENCY_PEN);
 
 	if (megasys1_active_layers & 0x08)	cischeat_draw_sprites(screen->machine,bitmap,cliprect,1,1);
 	cischeat_tmap_DRAW(2)
@@ -1314,49 +1320,53 @@ VIDEO_UPDATE( f1gpstar )
                                 Scud Hammer
 **************************************************************************/
 
+extern UINT16 scudhamm_motor_command;
+
+	READ16_HANDLER( scudhamm_motor_pos_r );
+	READ16_HANDLER( scudhamm_motor_status_r );
+	READ16_HANDLER( scudhamm_analog_r );
+
 VIDEO_UPDATE( scudhamm )
 {
 	int megasys1_active_layers1, flag;
-	megasys1_active_layers1 = megasys1_active_layers;
 	megasys1_active_layers = 0x0d;
+	megasys1_active_layers1 = megasys1_active_layers;
 
 #ifdef MAME_DEBUG
 debugsprites = 0;
-if ( input_code_pressed(screen->machine, KEYCODE_Z) || input_code_pressed(screen->machine, KEYCODE_X) )
+if ( input_code_pressed(KEYCODE_Z) || input_code_pressed(KEYCODE_X) )
 {
 	int msk = 0;
-	if (input_code_pressed(screen->machine, KEYCODE_Q))	{ msk |= 0x1;}
-	if (input_code_pressed(screen->machine, KEYCODE_W))	{ msk |= 0x2;}
-	if (input_code_pressed(screen->machine, KEYCODE_E))	{ msk |= 0x4;}
-	if (input_code_pressed(screen->machine, KEYCODE_A))	{ msk |= 0x8; debugsprites = 1;}
-	if (input_code_pressed(screen->machine, KEYCODE_S))	{ msk |= 0x8; debugsprites = 2;}
-	if (input_code_pressed(screen->machine, KEYCODE_D))	{ msk |= 0x8; debugsprites = 3;}
-	if (input_code_pressed(screen->machine, KEYCODE_F))	{ msk |= 0x8; debugsprites = 4;}
+	if (input_code_pressed(KEYCODE_Q))	{ msk |= 0x1;}
+	if (input_code_pressed(KEYCODE_W))	{ msk |= 0x2;}
+	if (input_code_pressed(KEYCODE_E))	{ msk |= 0x4;}
+	if (input_code_pressed(KEYCODE_A))	{ msk |= 0x8; debugsprites = 1;}
+	if (input_code_pressed(KEYCODE_S))	{ msk |= 0x8; debugsprites = 2;}
+	if (input_code_pressed(KEYCODE_D))	{ msk |= 0x8; debugsprites = 3;}
+	if (input_code_pressed(KEYCODE_F))	{ msk |= 0x8; debugsprites = 4;}
 
 	if (msk != 0) megasys1_active_layers &= msk;
 #if 1
-	{
-		const address_space *space = cputag_get_address_space(screen->machine, "maincpu", ADDRESS_SPACE_PROGRAM);
-
-		popmessage("Cmd: %04X Pos:%04X Lim:%04X Inp:%04X",
-							scudhamm_motor_command,
-							scudhamm_motor_pos_r(space,0,0xffff),
-							scudhamm_motor_status_r(space,0,0xffff),
-							scudhamm_analog_r(space,0,0xffff) );
-	}
+	popmessage("Cmd: %04X Pos:%04X Lim:%04X Inp:%04X",
+						scudhamm_motor_command,
+						scudhamm_motor_pos_r(screen->machine,0,0xffff),
+						scudhamm_motor_status_r(screen->machine,0,0xffff),
+						scudhamm_analog_r(screen->machine,0,0xffff) );
 #endif
 
 }
 #endif
 
 	cischeat_tmap_SET_SCROLL(0)
+//  cischeat_tmap_SET_SCROLL(1)
 	cischeat_tmap_SET_SCROLL(2)
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	flag = 0;
 	cischeat_tmap_DRAW(0)
-	// no layer 1
+//  else fillbitmap(bitmap,0,cliprect);
+//  cischeat_tmap_DRAW(1)
 	if (megasys1_active_layers & 0x08)	cischeat_draw_sprites(screen->machine,bitmap,cliprect,0,15);
 	cischeat_tmap_DRAW(2)
 

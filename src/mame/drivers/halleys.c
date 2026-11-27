@@ -158,8 +158,6 @@ Video sync   6 F   Video sync                 Post   6 F   Post
 // Compiler Directives
 
 #include "driver.h"
-#include "cpu/z80/z80.h"
-#include "taitoipt.h"
 #include "deprecat.h"
 #include "cpu/m6809/m6809.h"
 #include "sound/ay8910.h"
@@ -312,7 +310,7 @@ static void blit(int offset)
 
 #if HALLEYS_DEBUG
 if (0) {
-	logerror("%s:[%04x]", cpuexec_describe_context(machine), offset);
+	logerror("%04x:[%04x]", activecpu_get_pc(), offset);
 	for (ecx=0; ecx<16; ecx++) logerror(" %02x", param[ecx]);
 	logerror("\n"); }
 #endif
@@ -969,7 +967,7 @@ static WRITE8_HANDLER( bgtile_w )
 
 static READ8_HANDLER( blitter_status_r )
 {
-	if (game_id==GAME_HALLEYS && cpu_get_pc(space->cpu)==0x8017) return(0x55); // HACK: trick SRAM test on startup
+	if (game_id==GAME_HALLEYS && activecpu_get_pc()==0x8017) return(0x55); // HACK: trick SRAM test on startup
 
 	return(0);
 }
@@ -1004,12 +1002,12 @@ static WRITE8_HANDLER( blitter_w )
 		if (i==0 || (i==4 && !data))
 		{
 			blitter_busy = 0;
-			if (firq_level) cputag_set_input_line(space->machine, "maincpu", M6809_FIRQ_LINE, ASSERT_LINE); // make up delayed FIRQ's
+			if (firq_level) cpunum_set_input_line(machine, 0, M6809_FIRQ_LINE, ASSERT_LINE); // make up delayed FIRQ's
 		}
 		else
 		{
 			blitter_busy = 1;
-			timer_adjust_oneshot(blitter_reset_timer, cpu_clocks_to_attotime(space->cpu, 100), 0); // free blitter if no updates in 100 cycles
+			timer_adjust_oneshot(blitter_reset_timer, ATTOTIME_IN_CYCLES(100, 0), 0); // free blitter if no updates in 100 cycles
 		}
 	}
 }
@@ -1039,7 +1037,7 @@ static READ8_HANDLER( collision_id_r )
     UPDATE: re-implemented pixel collision to accompany the hack method.
 */
 
-	if (game_id==GAME_HALLEYS && cpu_get_pc(space->cpu)==halleys_collision_detection) // HACK: collision detection bypass
+	if (game_id==GAME_HALLEYS && activecpu_get_pc()==halleys_collision_detection) // HACK: collision detection bypass
 	{
 		if (collision_count) { collision_count--; return(collision_list[collision_count]); }
 
@@ -1101,7 +1099,7 @@ static PALETTE_INIT( halleys )
 	}
 }
 
-static void halleys_decode_rgb(running_machine *machine, UINT32 *r, UINT32 *g, UINT32 *b, int addr, int data)
+static void halleys_decode_rgb(UINT32 *r, UINT32 *g, UINT32 *b, int addr, int data)
 {
 /*
     proms contain:
@@ -1118,7 +1116,7 @@ static void halleys_decode_rgb(running_machine *machine, UINT32 *r, UINT32 *g, U
 	sram_189 = paletteram;
 
 	// each of the three 32-byte 6330 PROM is wired to an RGB component output
-	prom_6330 = memory_region(machine, "proms");
+	prom_6330 = memory_region(REGION_PROMS);
 
 	// latch1 holds 8 bits from the selected palette RAM address
 	latch1_273 = sram_189[addr];
@@ -1165,13 +1163,13 @@ static WRITE8_HANDLER( halleys_paletteram_IIRRGGBB_w )
 	g = d    & 0x0c; g |= i;  g = g<<4 | g;
 	b = d<<2 & 0x0c; b |= i;  b = b<<4 | b;
 
-	palette_set_color(space->machine, offset, MAKE_RGB(r, g, b));
-	palette_set_color(space->machine, offset+SP_2BACK, MAKE_RGB(r, g, b));
-	palette_set_color(space->machine, offset+SP_ALPHA, MAKE_RGB(r, g, b));
-	palette_set_color(space->machine, offset+SP_COLLD, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset+SP_2BACK, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset+SP_ALPHA, MAKE_RGB(r, g, b));
+	palette_set_color(machine, offset+SP_COLLD, MAKE_RGB(r, g, b));
 
-	halleys_decode_rgb(space->machine, &r, &g, &b, offset, 0);
-	palette_set_color(space->machine, offset+0x20, MAKE_RGB(r, g, b));
+	halleys_decode_rgb(&r, &g, &b, offset, 0);
+	palette_set_color(machine, offset+0x20, MAKE_RGB(r, g, b));
 }
 
 
@@ -1430,12 +1428,9 @@ static VIDEO_UPDATE( halleys )
 		copy_scroll_xp(bitmap, render_layer[4], *scrollx1, *scrolly1);
 	}
 	else
-		bitmap_fill(bitmap, cliprect, bgcolor);
+		fillbitmap(bitmap, bgcolor, cliprect);
 
-#ifdef MAME_DEBUG
-	if (input_port_read(screen->machine, "DEBUG")) copy_scroll_xp(bitmap, render_layer[3], *scrollx0, *scrolly0); // not used???
-#endif
-
+	if (input_port_read(screen->machine, "FAKE")) copy_scroll_xp(bitmap, render_layer[3], *scrollx0, *scrolly0); // not used???
 	copy_scroll_xp(bitmap, render_layer[2], *scrollx1, *scrolly1);
 	copy_fixed_2b (bitmap, render_layer[1]);
 	copy_fixed_xp (bitmap, render_layer[0]);
@@ -1453,7 +1448,7 @@ static VIDEO_UPDATE( benberob )
 	if (io_ram[0xa0] & 0x80)
 		copy_scroll_op(bitmap, render_layer[2], *scrollx1, *scrolly1);
 	else
-		bitmap_fill(bitmap, cliprect, bgcolor);
+		fillbitmap(bitmap, bgcolor, cliprect);
 
 	copy_fixed_xp (bitmap, render_layer[1]);
 	copy_fixed_xp (bitmap, render_layer[0]);
@@ -1481,7 +1476,7 @@ static INTERRUPT_GEN( halleys_interrupt )
 	static int latch_delay = 0;
 	UINT8 latch_data;
 
-	switch (cpu_getiloops(device))
+	switch (cpu_getiloops())
 	{
 		case 0:
 			/*
@@ -1504,8 +1499,8 @@ static INTERRUPT_GEN( halleys_interrupt )
 				latch_data = sound_fifo[fftail];
 				fftail = (fftail + 1) & (MAX_SOUNDS - 1);
 				latch_delay = (latch_data) ? 0 : 4;
-				soundlatch_w( cpu_get_address_space(device, ADDRESS_SPACE_PROGRAM), 0, latch_data);
-				cputag_set_input_line(device->machine, "audiocpu", INPUT_LINE_NMI, PULSE_LINE);
+				soundlatch_w(machine, 0, latch_data);
+				cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 			}
 
 			// clear collision list of this frame unconditionally
@@ -1514,16 +1509,16 @@ static INTERRUPT_GEN( halleys_interrupt )
 
 		// In Halley's Comet, NMI is used exclusively to handle coin input
 		case 1:
-			cpu_set_input_line(device, INPUT_LINE_NMI, PULSE_LINE);
+			cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 		break;
 
 		// FIRQ drives gameplay; we need both types of NMI each frame.
 		case 2:
-			mVectorType = 1; cpu_set_input_line(device, M6809_FIRQ_LINE, ASSERT_LINE);
+			mVectorType = 1; cpunum_set_input_line(machine, 0, M6809_FIRQ_LINE, ASSERT_LINE);
 		break;
 
 		case 3:
-			mVectorType = 0; cpu_set_input_line(device, M6809_FIRQ_LINE, ASSERT_LINE);
+			mVectorType = 0; cpunum_set_input_line(machine, 0, M6809_FIRQ_LINE, ASSERT_LINE);
 		break;
 	}
 }
@@ -1534,7 +1529,7 @@ static INTERRUPT_GEN( benberob_interrupt )
 	static int latch_delay = 0;
 	UINT8 latch_data;
 
-	switch (cpu_getiloops(device))
+	switch (cpu_getiloops())
 	{
 		case 0:
 			if (latch_delay) latch_delay--; else
@@ -1544,19 +1539,19 @@ static INTERRUPT_GEN( benberob_interrupt )
 				latch_data = sound_fifo[fftail];
 				fftail = (fftail + 1) & (MAX_SOUNDS - 1);
 				latch_delay = (latch_data) ? 0 : 4;
-				soundlatch_w(cpu_get_address_space(device, ADDRESS_SPACE_PROGRAM), 0, latch_data);
-				cputag_set_input_line(device->machine, "audiocpu", INPUT_LINE_NMI, PULSE_LINE);
+				soundlatch_w(machine, 0, latch_data);
+				cpunum_set_input_line(machine, 1, INPUT_LINE_NMI, PULSE_LINE);
 			}
 		break;
 
 		case 1:
-			cpu_set_input_line(device, INPUT_LINE_NMI, PULSE_LINE);
+			cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, PULSE_LINE);
 		break;
 
 		case 2:
 		case 3:
 			// FIRQ must not happen when the blitter is being updated or it'll cause serious screen artifacts
-			if (!blitter_busy) cpu_set_input_line(device, M6809_FIRQ_LINE, ASSERT_LINE); else firq_level++;
+			if (!blitter_busy) cpunum_set_input_line(machine, 0, M6809_FIRQ_LINE, ASSERT_LINE); else firq_level++;
 		break;
 	}
 }
@@ -1573,11 +1568,11 @@ static WRITE8_HANDLER( firq_ack_w )
 	io_ram[0x9c] = data;
 
 	if (firq_level) firq_level--;
-	cputag_set_input_line(space->machine, "maincpu", M6809_FIRQ_LINE, CLEAR_LINE);
+	cpunum_set_input_line(machine, 0, M6809_FIRQ_LINE, CLEAR_LINE);
 }
 
 
-static WRITE8_DEVICE_HANDLER( sndnmi_msk_w )
+static WRITE8_HANDLER( sndnmi_msk_w )
 {
 	sndnmi_mask = data & 1;
 }
@@ -1597,12 +1592,9 @@ static WRITE8_HANDLER( soundcommand_w )
 static READ8_HANDLER( coin_lockout_r )
 {
 	// This is a hack, but it lets you coin up when COIN1 or COIN2 are signaled.
-	// See NMI for the twisted logic that is involved in handling coin input :
-	//   0x8599 : 'benberob'
-	//   0x83e2 : 'halleys', 'halleysc', 'halleycj'
-	//   0x83df : 'halley87'
-	int inp = input_port_read(space->machine, "IN0");
-	int result = ((input_port_read(space->machine, "DSW4")) & 0x20) >> 5;
+	// See NMI for the twisted logic that is involved in handling coin input.
+	int inp = input_port_read(machine, "IN0");
+	int result = 0x01; // dual coin slots
 
 	if (inp & 0x80) result |= 0x02;
 	if (inp & 0x40) result |= 0x04;
@@ -1613,82 +1605,227 @@ static READ8_HANDLER( coin_lockout_r )
 
 static READ8_HANDLER( io_mirror_r )
 {
-	static const char *const portnames[] = { "IN0", "IN1", "IN2", "IN3" };
-
-	return input_port_read(space->machine, portnames[offset]);
+	return(input_port_read_indexed(machine, offset + 3));
 }
 
 
 //**************************************************************************
 // Memory Maps
 
-static ADDRESS_MAP_START( halleys_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x0fff) AM_READWRITE(blitter_r, blitter_w) AM_BASE(&blitter_ram) AM_SIZE(&blitter_ramsize)
-	AM_RANGE(0x1f00, 0x1fff) AM_WRITE(bgtile_w)		// background tiles?(Ben Bero Beh only)
-	AM_RANGE(0x1000, 0xefff) AM_ROM
-	AM_RANGE(0xf000, 0xfeff) AM_RAM					// work ram
+static ADDRESS_MAP_START( readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x0fff) AM_READ(blitter_r)
+	AM_RANGE(0x1000, 0xefff) AM_READ(SMH_ROM)
+	AM_RANGE(0xf000, 0xfeff) AM_READ(SMH_RAM)        // work ram
 
 	AM_RANGE(0xff66, 0xff66) AM_READ(collision_id_r) // HACK: collision detection bypass(Halley's Comet only)
 	AM_RANGE(0xff71, 0xff71) AM_READ(blitter_status_r)
 	AM_RANGE(0xff80, 0xff83) AM_READ(io_mirror_r)
-	AM_RANGE(0xff8a, 0xff8a) AM_WRITE(soundcommand_w)
-	AM_RANGE(0xff90, 0xff90) AM_READ_PORT("IN0")	// coin/start
-	AM_RANGE(0xff91, 0xff91) AM_READ_PORT("IN1")	// player 1
-	AM_RANGE(0xff92, 0xff92) AM_READ_PORT("IN2")	// player 2
-	AM_RANGE(0xff93, 0xff93) AM_READ_PORT("IN3")	// unused?
+	AM_RANGE(0xff90, 0xff90) AM_READ(input_port_3_r) // coin/start
+	AM_RANGE(0xff91, 0xff91) AM_READ(input_port_4_r) // player 1
+	AM_RANGE(0xff92, 0xff92) AM_READ(input_port_5_r) // player 2
+	AM_RANGE(0xff93, 0xff93) AM_READ(input_port_6_r) // unused?
 	AM_RANGE(0xff94, 0xff94) AM_READ(coin_lockout_r)
-	AM_RANGE(0xff95, 0xff95) AM_READ_PORT("DSW1")	// dipswitch 4
-	AM_RANGE(0xff96, 0xff96) AM_READ_PORT("DSW2")	// dipswitch 3
-	AM_RANGE(0xff97, 0xff97) AM_READ_PORT("DSW3")	// dipswitch 2
-	AM_RANGE(0xff9c, 0xff9c) AM_WRITE(firq_ack_w)
-	AM_RANGE(0xff00, 0xffbf) AM_RAM AM_BASE(&io_ram) AM_SIZE(&io_ramsize)	// I/O write fall-through
+	AM_RANGE(0xff95, 0xff95) AM_READ(input_port_0_r) // dipswitch 4
+	AM_RANGE(0xff96, 0xff96) AM_READ(input_port_1_r) // dipswitch 3
+	AM_RANGE(0xff97, 0xff97) AM_READ(input_port_2_r) // dipswitch 2
+	AM_RANGE(0xff00, 0xffbf) AM_READ(SMH_RAM)        // I/O read fall-through
 
-	AM_RANGE(0xffc0, 0xffdf) AM_RAM_WRITE(halleys_paletteram_IIRRGGBB_w) AM_BASE(&paletteram)
+	AM_RANGE(0xffc0, 0xffdf) AM_READ(SMH_RAM)        // palette read
 	AM_RANGE(0xffe0, 0xffff) AM_READ(vector_r)
 ADDRESS_MAP_END
 
 
-static ADDRESS_MAP_START( sound_map, ADDRESS_SPACE_PROGRAM, 8 )
-	AM_RANGE(0x0000, 0x3fff) AM_ROM
-	AM_RANGE(0x4000, 0x47ff) AM_RAM
-	AM_RANGE(0x4800, 0x4801) AM_DEVWRITE("ay2", ay8910_address_data_w)
-	AM_RANGE(0x4801, 0x4801) AM_DEVREAD("ay2", ay8910_r)
-	AM_RANGE(0x4802, 0x4803) AM_DEVWRITE("ay3", ay8910_address_data_w)
-	AM_RANGE(0x4803, 0x4803) AM_DEVREAD("ay3", ay8910_r)
-	AM_RANGE(0x4804, 0x4805) AM_DEVWRITE("ay4", ay8910_address_data_w)
-	AM_RANGE(0x4805, 0x4805) AM_DEVREAD("ay4", ay8910_r)
+static ADDRESS_MAP_START( writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x0fff) AM_WRITE(blitter_w) AM_BASE(&blitter_ram) AM_SIZE(&blitter_ramsize)
+	AM_RANGE(0x1f00, 0x1fff) AM_WRITE(bgtile_w)       // background tiles?(Ben Bero Beh only)
+	AM_RANGE(0x1000, 0xefff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0xf000, 0xfeff) AM_WRITE(SMH_RAM)        // work ram
+
+	AM_RANGE(0xff8a, 0xff8a) AM_WRITE(soundcommand_w)
+	AM_RANGE(0xff9c, 0xff9c) AM_WRITE(firq_ack_w)
+	AM_RANGE(0xff00, 0xffbf) AM_WRITE(SMH_RAM) AM_BASE(&io_ram) AM_SIZE(&io_ramsize) // I/O write fall-through
+
+	AM_RANGE(0xffc0, 0xffdf) AM_WRITE(halleys_paletteram_IIRRGGBB_w) AM_BASE(&paletteram)
+	AM_RANGE(0xffe0, 0xffff) AM_WRITE(SMH_ROM)
+ADDRESS_MAP_END
+
+
+static ADDRESS_MAP_START( sound_readmem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x3fff) AM_READ(SMH_ROM)
+	AM_RANGE(0x4000, 0x47ff) AM_READ(SMH_RAM)
+	AM_RANGE(0x4801, 0x4801) AM_READ(AY8910_read_port_1_r)
+	AM_RANGE(0x4803, 0x4803) AM_READ(AY8910_read_port_2_r)
+	AM_RANGE(0x4805, 0x4805) AM_READ(AY8910_read_port_3_r)
 	AM_RANGE(0x5000, 0x5000) AM_READ(soundlatch_r)
-	AM_RANGE(0xe000, 0xefff) AM_ROM // space for diagnostic ROM
+	AM_RANGE(0xe000, 0xefff) AM_READ(SMH_ROM) // space for diagnostic ROM
+ADDRESS_MAP_END
+
+
+static ADDRESS_MAP_START( sound_writemem, ADDRESS_SPACE_PROGRAM, 8 )
+	AM_RANGE(0x0000, 0x3fff) AM_WRITE(SMH_ROM)
+	AM_RANGE(0x4000, 0x47ff) AM_WRITE(SMH_RAM)
+	AM_RANGE(0x4800, 0x4800) AM_WRITE(AY8910_control_port_1_w)
+	AM_RANGE(0x4801, 0x4801) AM_WRITE(AY8910_write_port_1_w)
+	AM_RANGE(0x4802, 0x4802) AM_WRITE(AY8910_control_port_2_w)
+	AM_RANGE(0x4803, 0x4803) AM_WRITE(AY8910_write_port_2_w)
+	AM_RANGE(0x4804, 0x4804) AM_WRITE(AY8910_control_port_3_w)
+	AM_RANGE(0x4805, 0x4805) AM_WRITE(AY8910_write_port_3_w)
+	AM_RANGE(0xe000, 0xefff) AM_WRITE(SMH_ROM)
 ADDRESS_MAP_END
 
 
 //**************************************************************************
 // Port Maps
+/*
+    Halley's Comet
+    Taito/Coin-it 1986
+
+    Coin mechs system can be optioned by setting dip sw 1 position 6 on
+    for single coin selector. Position 6 off for twin coin selector.
+
+    Dip sw 2 is not used and all contacts should be set off.
+*/
+
+static INPUT_PORTS_START( halleys )
+	PORT_START_TAG("DSW1") // 0xff95
+	PORT_DIPNAME( 0x01, 0x00, DEF_STR( Cabinet ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Upright ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( Cocktail ) )
+	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Flip_Screen ) )
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x04, 0x04, "Test Mode" )
+	PORT_DIPSETTING(    0x04, DEF_STR( No ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
+	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Demo_Sounds ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x08, DEF_STR( On ) )
+	PORT_DIPNAME( 0x30, 0x30, DEF_STR( Coin_A ) )
+	PORT_DIPSETTING(    0x10, DEF_STR( 2C_1C ) )
+	PORT_DIPSETTING(    0x30, DEF_STR( 1C_1C ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( 2C_3C ) )
+	PORT_DIPSETTING(    0x20, DEF_STR( 1C_2C ) )
+	PORT_DIPNAME( 0xc0, 0xc0, DEF_STR( Coin_B ) )
+	PORT_DIPSETTING(    0x40, DEF_STR( 2C_1C ) )
+	PORT_DIPSETTING(    0xc0, DEF_STR( 1C_1C ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( 2C_3C ) )
+	PORT_DIPSETTING(    0x80, DEF_STR( 1C_2C ) )
+
+	PORT_START_TAG("DSW2") // 0xff96
+	PORT_DIPNAME( 0x03, 0x01, DEF_STR( Difficulty ) )
+	PORT_DIPSETTING(    0x02, DEF_STR( Easiest ) )
+	PORT_DIPSETTING(    0x03, DEF_STR( Easy ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( Normal ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Hard ) )
+	PORT_DIPNAME( 0x0c, 0x04, DEF_STR( Bonus_Life ) )
+	PORT_DIPSETTING(    0x0c, "20k/60k/680k" )
+	PORT_DIPSETTING(    0x08, "20k/80k/840k" )
+	PORT_DIPSETTING(    0x04, "20k/100k/920k" )
+	PORT_DIPSETTING(    0x00, "10k/50k/560k" )
+	PORT_DIPNAME( 0x30, 0x30, DEF_STR( Lives ) )
+	PORT_DIPSETTING(    0x20, "2" )
+	PORT_DIPSETTING(    0x30, "3" )
+	PORT_DIPSETTING(    0x10, "4" )
+	PORT_DIPSETTING(    0x00, "4 (no bonus ships)" )
+	PORT_DIPNAME( 0x40, 0x40, "Record Data" )
+	PORT_DIPSETTING(    0x40, DEF_STR( No ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
+	PORT_DIPNAME( 0x80, 0x80, "Unknown(2-8)" )
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+
+	PORT_START_TAG("DSW3") // 0xff97
+	PORT_DIPNAME( 0x01, 0x01, "Unknown(3-1)" )
+	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Free_Play ) )
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x1c, 0x1c, "Start Round" )
+	PORT_DIPSETTING( 0x1c, "1" )
+	PORT_DIPSETTING( 0x18, "4" )
+	PORT_DIPSETTING( 0x14, "7" )
+	PORT_DIPSETTING( 0x10, "10" )
+	PORT_DIPSETTING( 0x0c, "13" )
+	PORT_DIPSETTING( 0x08, "16" )
+	PORT_DIPSETTING( 0x04, "19" )
+	PORT_DIPSETTING( 0x00, "22" )
+	PORT_DIPNAME( 0x20, 0x20, "Unknown(3-6)" )
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x40, 0x40, "Invincibility (Cheat)")
+	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x80, 0x80, "Unknown(3-8)" )
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+
+	PORT_START_TAG("IN0") // 0xff90
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNKNOWN )
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNKNOWN )
+	PORT_BIT( 0x04, IP_ACTIVE_LOW,  IPT_START1 )
+	PORT_BIT( 0x08, IP_ACTIVE_LOW,  IPT_START2 )
+	PORT_BIT( 0x10, IP_ACTIVE_LOW,  IPT_TILT )
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_SERVICE1 ) PORT_IMPULSE(12)
+	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_COIN2 )
+	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_COIN1 )
+
+	PORT_START_TAG("IN1") // 0xff91
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY
+	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_NAME("P1 Hyperspace")
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("P1 Fire")
+
+	PORT_START_TAG("IN2") // 0xff92
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(2) PORT_NAME("P2 Hyperspace")
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2) PORT_NAME("P2 Fire")
+
+	PORT_START_TAG("IN3") // 0xff93
+
+	PORT_START_TAG("FAKE") // just to be safe
+	PORT_DIPNAME( 0x01, 0x00, "Show Unused Layer" )
+	PORT_DIPSETTING(    0x00, DEF_STR( No ) )
+	PORT_DIPSETTING(    0x01, DEF_STR( Yes ) )
+INPUT_PORTS_END
+
 
 static INPUT_PORTS_START( benberob )
-	PORT_START("DSW1")	/* 0xff95 */
-	PORT_DIPNAME( 0x03, 0x03, DEF_STR( Bonus_Life ) )       /* code at 0xb00e */
-	PORT_DIPSETTING(    0x02, "Every 100k" )
-	PORT_DIPSETTING(    0x03, "100k 300k 200k+" )
-	PORT_DIPSETTING(    0x00, "100k 200k" )
-	PORT_DIPSETTING(    0x01, "150k 300k" )
+	PORT_START_TAG("DSW1") // 0xff95
+	PORT_DIPNAME( 0x03, 0x01, DEF_STR( Bonus_Life ) )
+	PORT_DIPSETTING(    0x02, "Every 100K" )
+	PORT_DIPSETTING(    0x00, "100K & Every 200K" )
+	PORT_DIPSETTING(    0x01, "150K & Every 300K" )
+	PORT_DIPSETTING(    0x03, "100K, 200K & 300K Only" )
 	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Free_Play ) )
 	PORT_DIPSETTING(    0x04, DEF_STR( No ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
 	PORT_DIPNAME( 0x18, 0x08, DEF_STR( Lives ) )
+	PORT_DIPSETTING(    0x00, "Infinite (Cheat)")
 	PORT_DIPSETTING(    0x08, "3" )
 	PORT_DIPSETTING(    0x10, "4" )
 	PORT_DIPSETTING(    0x18, "5" )
-	PORT_DIPSETTING(    0x00, "Infinite (Cheat)" )
-	PORT_DIPUNKNOWN( 0x20, IP_ACTIVE_LOW )
-	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Flip_Screen ) )      /* TO DO : confirm OFF/ON when screen flipping emulated */
+	PORT_DIPNAME( 0x20, 0x20, "Unknown(1-6)" )
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Flip_Screen ) )
 	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Cabinet ) )
-	PORT_DIPSETTING(    0x80, DEF_STR( Upright ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( Cocktail ) )
+	PORT_DIPNAME( 0x80, 0x00, DEF_STR( Cabinet ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( Upright ) )
+	PORT_DIPSETTING(    0x80, DEF_STR( Cocktail ) )
 
-	PORT_START("DSW2")	/* 0xff96 */
+	// 0xff96
+	PORT_START_TAG("DSW2")
 	PORT_DIPNAME( 0x0f, 0x00, DEF_STR( Coin_A ) )
 	PORT_DIPSETTING(    0x0f, DEF_STR( 9C_1C ) )
 	PORT_DIPSETTING(    0x0e, DEF_STR( 8C_1C ) )
@@ -1724,175 +1861,62 @@ static INPUT_PORTS_START( benberob )
 	PORT_DIPSETTING(    0x60, DEF_STR( 1C_7C ) )
 	PORT_DIPSETTING(    0x70, DEF_STR( 1C_8C ) )
 
-	PORT_START("DSW3")	/* 0xff97 */
-	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Difficulty ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( Easy ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( Hard ) )
+	PORT_START_TAG("DSW3") // 0xff97
+	PORT_DIPNAME( 0x01, 0x01, "Starting Round" )
+	PORT_DIPSETTING(    0x01, "1st Round" )
+	PORT_DIPSETTING(    0x00, "2nd Round" )
 	PORT_DIPNAME( 0x02, 0x00, "Use Both Buttons" )
 	PORT_DIPSETTING(    0x02, DEF_STR( No ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( Yes ) )
-	PORT_DIPNAME( 0x0c, 0x0c, "Timer Speed" )               /* table at 0xb10e */
-	PORT_DIPSETTING(    0x0c, "Slowest" )
-	PORT_DIPSETTING(    0x08, "Slow" )
-	PORT_DIPSETTING(    0x04, "Fast" )
-	PORT_DIPSETTING(    0x00, "Fastest" )
-	PORT_DIPNAME( 0x10, 0x10, "Show Coinage" )
+	PORT_DIPNAME( 0x0c, 0x08, "Bonus Countdown Time" )
+	PORT_DIPSETTING(    0x00, "1:15" )	/* Fastest countdown */
+	PORT_DIPSETTING(    0x04, "1:30" )
+	PORT_DIPSETTING(    0x08, "1:45" )
+	PORT_DIPSETTING(    0x0c, "2:00" )	/* Slowest countdown */
+	PORT_DIPNAME( 0x10, 0x00, "Show Coinage" )
 	PORT_DIPSETTING(    0x00, DEF_STR( No ) )
 	PORT_DIPSETTING(    0x10, DEF_STR( Yes ) )
 	PORT_DIPNAME( 0x20, 0x20, "Show Year" )
 	PORT_DIPSETTING(    0x00, DEF_STR( No ) )
 	PORT_DIPSETTING(    0x20, DEF_STR( Yes ) )
-	PORT_DIPNAME( 0x40, 0x40, "No Hit (Cheat)" )
+	PORT_DIPNAME( 0x40, 0x40, "No Hit (Cheat)")
 	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
 	PORT_DIPNAME( 0x80, 0x80, "Maximum Credits" )
 	PORT_DIPSETTING(    0x80, "9" )
 	PORT_DIPSETTING(    0x00, "16" )
 
-	PORT_START("DSW4")	/* 0xff94 - read by coin_lockout_r */
-	PORT_DIPUNUSED( 0x01, IP_ACTIVE_LOW )
-	PORT_DIPUNUSED( 0x02, IP_ACTIVE_LOW )
-	PORT_DIPUNUSED( 0x04, IP_ACTIVE_LOW )
-	PORT_DIPUNUSED( 0x08, IP_ACTIVE_LOW )
-	PORT_DIPUNUSED( 0x10, IP_ACTIVE_LOW )
-	PORT_DIPNAME( 0x20, 0x20, "Coin Slots" )
-	PORT_DIPSETTING(    0x00, "1" )
-	PORT_DIPSETTING(    0x20, "2" )
-	PORT_DIPUNUSED( 0x40, IP_ACTIVE_LOW )
-	PORT_DIPUNUSED( 0x80, IP_ACTIVE_LOW )
-
-	PORT_START("IN0")	/* 0xff90 */
+	PORT_START_TAG("IN0") // 0xff90
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW,  IPT_START1 )
 	PORT_BIT( 0x08, IP_ACTIVE_LOW,  IPT_START2 )
 	PORT_BIT( 0x10, IP_ACTIVE_LOW,  IPT_TILT )
-	PORT_BIT( 0x20, IP_ACTIVE_LOW,  IPT_SERVICE1 ) PORT_IMPULSE(12)
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_SERVICE1 ) PORT_IMPULSE(12)
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_COIN2 )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_COIN1 )
 
-	PORT_START("IN1")	/* 0xff91 */
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT )  PORT_8WAY
+	PORT_START_TAG("IN1") // 0xff91
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN )  PORT_8WAY
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_UP )    PORT_8WAY
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON2 )
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1 )
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_NAME("P1 Jump")
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("P1 Extinguisher")
 
-	PORT_START("IN2")	/* 0xff92 */
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT )  PORT_8WAY PORT_COCKTAIL
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_COCKTAIL
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN )  PORT_8WAY PORT_COCKTAIL
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_UP )    PORT_8WAY PORT_COCKTAIL
+	PORT_START_TAG("IN2") // 0xff92
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN ) PORT_8WAY PORT_PLAYER(2)
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_UP ) PORT_8WAY PORT_PLAYER(2)
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_COCKTAIL
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_COCKTAIL
+	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(2) PORT_NAME("P2 Jump")
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_PLAYER(2) PORT_NAME("P2 Extinguisher")
 
-	PORT_START("IN3")	/* 0xff93 */
-INPUT_PORTS_END
-
-
-static INPUT_PORTS_START( halleys )
-	PORT_START("DSW1")	/* 0xff95 */
-	TAITO_MACHINE_COCKTAIL_LOC(SW4)
-	TAITO_COINAGE_JAPAN_OLD_LOC(SW4)
-
-	PORT_START("DSW2")	/* 0xff96 */
-	TAITO_DIFFICULTY_LOC(SW3)
-	PORT_DIPNAME( 0x0c, 0x0c, DEF_STR( Bonus_Life ) )       PORT_DIPLOCATION("SW3:3,4")   /* index of tables at 0x1a2f or 0x19b5 */
-	PORT_DIPSETTING(    0x00, "100k 600k 500k+" )           /* last bonus life at 5600k : max. 12 bonus lives */
-	PORT_DIPSETTING(    0x0c, "200k 800k 600k+" )           /* last bonus life at 6800k : max. 12 bonus lives */
-	PORT_DIPSETTING(    0x08, "200k 1000k 800k+" )          /* last bonus life at 9000k : max. 12 bonus lives */
-	PORT_DIPSETTING(    0x04, "200k 1200k 1000k+" )         /* last bonus life at 9200k : max. 10 bonus lives */
-	PORT_DIPNAME( 0x30, 0x30, DEF_STR( Lives ) )            PORT_DIPLOCATION("SW3:5,6")
-	PORT_DIPSETTING(    0x20, "2" )
-	PORT_DIPSETTING(    0x30, "3" )
-	PORT_DIPSETTING(    0x10, "4" )
-	PORT_DIPSETTING(    0x00, "4 (No Points Bonus Lives)" ) /* code at 0xa509 or 0xa502 - 3 in the US manual */
-	PORT_DIPNAME( 0x40, 0x40, "Operation Data Recorder" )   PORT_DIPLOCATION("SW3:7")     /* from the US manual - what is this ? */
-	PORT_DIPSETTING(    0x40, "Not fixed" )
-	PORT_DIPSETTING(    0x00, "When fixed" )
-	PORT_DIPUNUSED_DIPLOC( 0x80, IP_ACTIVE_LOW, "SW3:8" )
-
-	/* From US manual : "DIP SW 2 is not used and all contacts should be set off."
-       However, they enable debug features if you press START1 during the boot sequence. */
-	PORT_START("DSW3")	/* 0xff97 */
-	PORT_DIPUNUSED_DIPLOC( 0x01, IP_ACTIVE_LOW, "SW2:1" )
-	PORT_DIPNAME( 0x02, 0x02, "Free Play (Cheat)" )         PORT_DIPLOCATION("SW2:2")
-	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x1c, 0x1c, "Start Area (Cheat)" )        PORT_DIPLOCATION("SW2:3,4,5")
-	PORT_DIPSETTING( 0x1c, "1 (Earth)" )
-	PORT_DIPSETTING( 0x18, "4 (Venus)" )
-	PORT_DIPSETTING( 0x14, "7 (Mercury)" )
-	PORT_DIPSETTING( 0x10, "10 (Sun)" )
-	PORT_DIPSETTING( 0x0c, "13 (Pluto)" )                   /* spelled "Plato" */
-	PORT_DIPSETTING( 0x08, "16 (Neptune)" )
-	PORT_DIPSETTING( 0x04, "19 (Uranus)" )
-	PORT_DIPSETTING( 0x00, "22 (Saturn)" )
-	PORT_DIPUNUSED_DIPLOC( 0x20, IP_ACTIVE_LOW, "SW2:6" )
-	PORT_DIPNAME( 0x40, 0x40, "Invincibility (Cheat)")      PORT_DIPLOCATION("SW2:7")
-	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x80, 0x80, "Infinite Lives (Cheat)" )    PORT_DIPLOCATION("SW2:8")
-	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-
-	/* From US manual : "Coin mechs system can be optioned by setting DIP SW 1.
-       Position 6 on for single coin selector.  Position 6 off for twin coin selector." */
-	PORT_START("DSW4")	/* 0xff94 - read by coin_lockout_r */
-	PORT_DIPUNUSED_DIPLOC( 0x01, IP_ACTIVE_LOW, "SW1:1" )
-	PORT_DIPUNUSED_DIPLOC( 0x02, IP_ACTIVE_LOW, "SW1:2" )
-	PORT_DIPUNUSED_DIPLOC( 0x04, IP_ACTIVE_LOW, "SW1:3" )
-	PORT_DIPUNUSED_DIPLOC( 0x08, IP_ACTIVE_LOW, "SW1:4" )
-	PORT_DIPUNUSED_DIPLOC( 0x10, IP_ACTIVE_LOW, "SW1:5" )
-	PORT_DIPNAME( 0x20, 0x20, "Coin Slots" )                PORT_DIPLOCATION("SW1:6")
-	PORT_DIPSETTING(    0x00, "1" )
-	PORT_DIPSETTING(    0x20, "2" )
-	PORT_DIPUNUSED_DIPLOC( 0x40, IP_ACTIVE_LOW, "SW1:7" )
-	PORT_DIPUNUSED_DIPLOC( 0x80, IP_ACTIVE_LOW, "SW1:8" )
-
-	PORT_START("IN0")	/* 0xff90 */
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNKNOWN )
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_UNKNOWN )
-	PORT_BIT( 0x04, IP_ACTIVE_LOW,  IPT_START1 )
-	PORT_BIT( 0x08, IP_ACTIVE_LOW,  IPT_START2 )
-	PORT_BIT( 0x10, IP_ACTIVE_LOW,  IPT_TILT )
-	PORT_BIT( 0x20, IP_ACTIVE_LOW,  IPT_SERVICE1 ) PORT_IMPULSE(12)
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_COIN2 )
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_COIN1 )
-
-	PORT_START("IN1")	/* 0xff91 */
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT )  PORT_8WAY
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN )  PORT_8WAY
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_UP )    PORT_8WAY
-	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON2 )
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1 )
-
-	PORT_START("IN2")	/* 0xff92 */
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT )  PORT_8WAY PORT_COCKTAIL
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT ) PORT_8WAY PORT_COCKTAIL
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN )  PORT_8WAY PORT_COCKTAIL
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_UP )    PORT_8WAY PORT_COCKTAIL
-	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_COCKTAIL
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_COCKTAIL
-
-	PORT_START("IN3")	/* 0xff93 */
-
-#ifdef MAME_DEBUG
-	PORT_START("DEBUG")	/* just to be safe */
-	PORT_DIPNAME( 0x01, 0x00, "Show Unused Layer" )
-	PORT_DIPSETTING(    0x00, DEF_STR( No ) )
-	PORT_DIPSETTING(    0x01, DEF_STR( Yes ) )
-#endif
+	PORT_START_TAG("IN3") // 0xff93
 INPUT_PORTS_END
 
 
@@ -1914,31 +1938,31 @@ static MACHINE_RESET( halleys )
 }
 
 
-static const ay8910_interface ay8910_config =
+static const struct AY8910interface ay8910_interface =
 {
 	AY8910_LEGACY_OUTPUT,
 	AY8910_DEFAULT_LOADS,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_NULL,
-	DEVCB_HANDLER(sndnmi_msk_w) // port Bwrite
+	NULL,
+	NULL,
+	NULL,
+	sndnmi_msk_w // port Bwrite
 };
 
 
 static MACHINE_DRIVER_START( halleys )
-	MDRV_CPU_ADD("maincpu", M6809, XTAL_19_968MHz/12) /* verified on pcb */
-	MDRV_CPU_PROGRAM_MAP(halleys_map)
+	MDRV_CPU_ADD_TAG("main", M6809, XTAL_19_968MHz/12) /* verified on pcb */
+	MDRV_CPU_PROGRAM_MAP(readmem, writemem)
 	MDRV_CPU_VBLANK_INT_HACK(halleys_interrupt, 4)
 
-	MDRV_CPU_ADD("audiocpu", Z80, XTAL_6MHz/2) /* verified on pcb */
-	MDRV_CPU_PROGRAM_MAP(sound_map)
+	MDRV_CPU_ADD(Z80, XTAL_6MHz/2) /* verified on pcb */
+	MDRV_CPU_PROGRAM_MAP(sound_readmem, sound_writemem)
 	MDRV_CPU_PERIODIC_INT(irq0_line_hold, (double)6000000/(4*16*16*10*16))
 
 	MDRV_MACHINE_RESET(halleys)
 
 	// video hardware
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
@@ -1954,24 +1978,24 @@ static MACHINE_DRIVER_START( halleys )
 	// sound hardware
 	MDRV_SPEAKER_STANDARD_MONO("mono")
 
-	MDRV_SOUND_ADD("ay1", AY8910, XTAL_6MHz/4) /* verified on pcb */
+	MDRV_SOUND_ADD(AY8910, XTAL_6MHz/4) /* verified on pcb */
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.15)
 
-	MDRV_SOUND_ADD("ay2", AY8910, XTAL_6MHz/4) /* verified on pcb */
+	MDRV_SOUND_ADD(AY8910, XTAL_6MHz/4) /* verified on pcb */
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.15)
 
-	MDRV_SOUND_ADD("ay3", AY8910, XTAL_6MHz/4) /* verified on pcb */
+	MDRV_SOUND_ADD(AY8910, XTAL_6MHz/4) /* verified on pcb */
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.15)
 
-	MDRV_SOUND_ADD("ay4", AY8910, XTAL_6MHz/4) /* verified on pcb */
-	MDRV_SOUND_CONFIG(ay8910_config)
+	MDRV_SOUND_ADD(AY8910, XTAL_6MHz/4) /* verified on pcb */
+	MDRV_SOUND_CONFIG(ay8910_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.15)
 MACHINE_DRIVER_END
 
 
 static MACHINE_DRIVER_START( benberob )
 	MDRV_IMPORT_FROM(halleys)
-	MDRV_CPU_REPLACE("maincpu", M6809, XTAL_19_968MHz/12) /* not verified but pcb identical to halley's comet */
+	MDRV_CPU_REPLACE("main", M6809, XTAL_19_968MHz/12) /* not verified but pcb identical to halley's comet */
 	MDRV_CPU_VBLANK_INT_HACK(benberob_interrupt, 4)
 	MDRV_VIDEO_UPDATE(benberob)
 MACHINE_DRIVER_END
@@ -1981,15 +2005,15 @@ MACHINE_DRIVER_END
 // ROM Definitions
 
 ROM_START( benberob )
-	ROM_REGION( 0x10000, "maincpu", 0 ) //MAIN PRG
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) //MAIN PRG
 	ROM_LOAD( "a26_01.31",   0x4000, 0x4000, CRC(9ed566ba) SHA1(15c042e727b00b1dc6f24c72226d1a361fc0fa58) )
 	ROM_LOAD( "a26_02.52",   0x8000, 0x4000, CRC(a563a033) SHA1(c2c4a73f190303b7101e7849a638d35a80e4c36b) )
 	ROM_LOAD( "a26_03.50",   0xc000, 0x4000, CRC(975849ef) SHA1(2724c3b7cca724bee5ae8331037529bfd8285011) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 ) //SOUND
+	ROM_REGION( 0x10000, REGION_CPU2, 0 ) //SOUND
 	ROM_LOAD( "a26_12.5",    0x0000, 0x4000, CRC(7fd728f3) SHA1(772c14d9254e43a56f1e67ad4dd5d7840df50e34) )
 
-	ROM_REGION( 0x20000, "gfx1", 0 ) //CHR
+	ROM_REGION( 0x20000, REGION_GFX1, ROMREGION_DISPOSE ) //CHR
 	ROM_LOAD( "a26_06.78",   0x00000, 0x4000, CRC(79ae2e58) SHA1(726dbaf01dcb330a8a7bd69578b67ec48db01ae1) )
 	ROM_LOAD( "a26_07.77",   0x04000, 0x4000, CRC(fe976343) SHA1(68b655d00b1e7e72ab81974b39033f6c130dc829) )
 	ROM_LOAD( "a26_04.80",   0x08000, 0x4000, CRC(77d10723) SHA1(fd284de30c7740c56e7192e0d73a6939b8386538) )
@@ -1999,7 +2023,7 @@ ROM_START( benberob )
 	ROM_LOAD( "a26_08.91",   0x18000, 0x4000, CRC(7e63059d) SHA1(01e1e805fa2e05058ebd83aae95e26879b4a275d) )
 	ROM_LOAD( "a26_09.90",   0x1c000, 0x4000, CRC(ebd9a16c) SHA1(0230892f451cac310d5ad0d328cea0556b96157f) )
 
-	ROM_REGION( 0x0060, "proms", 0 ) //COLOR (all identical!)
+	ROM_REGION( 0x0060, REGION_PROMS, 0 ) //COLOR (all identical!)
 	ROM_LOAD( "a26_13.r",    0x0000, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
 	ROM_LOAD( "a26_13.g",    0x0020, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
 	ROM_LOAD( "a26_13.b",    0x0040, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
@@ -2007,17 +2031,17 @@ ROM_END
 
 
 ROM_START( halleys )
-	ROM_REGION( 0x10000, "maincpu", 0 ) //MAIN PRG
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) //MAIN PRG
 	ROM_LOAD( "a62_01.30",   0x0000, 0x4000, CRC(a5e82b3e) SHA1(c16c6a6c23a579454b8a2be4b951c35b04f2a856) )
 	ROM_LOAD( "a62_02.31",   0x4000, 0x4000, CRC(25f5bcd3) SHA1(9d72afe866df363d2ac33dab3ed6c3913f4de12d) )
 	ROM_LOAD( "a62-15.52",   0x8000, 0x4000, CRC(e65d8312) SHA1(29870fe0dbb30d23970a8a816849dc5807d70675) )
 	ROM_LOAD( "a62_04.50",   0xc000, 0x4000, CRC(fad74dfe) SHA1(92c0d42c5e186bc07c168ad581e52a5ae340c2b2) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 ) //SOUND
+	ROM_REGION( 0x10000, REGION_CPU2, 0 ) //SOUND
 	ROM_LOAD( "a62_13.5",    0x0000, 0x2000, CRC(7ce290db) SHA1(e3c72ba5d97cb07f0f72d2765a068af6fb5cca29) )
 	ROM_LOAD( "a62_14.4",    0x2000, 0x2000, CRC(ea74b1a2) SHA1(7be3b9e9d51cfa753ce97e92f7eebd9723fe5821) )
 
-	ROM_REGION( 0x20000, "gfx1", 0 )
+	ROM_REGION( 0x20000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "a62_12.78",   0x00000, 0x4000, CRC(c5834a7a) SHA1(4a24b3fa707cde89ad5a52d4e994412fcf28e81f) )
 	ROM_LOAD( "a62_10.77",   0x04000, 0x4000, CRC(3ae7231e) SHA1(277f12570001d82104c79d3d0a58a0b57ed18778) )
 	ROM_LOAD( "a62_08.80",   0x08000, 0x4000, CRC(b9210dbe) SHA1(f72f2307e9acd2dd622a3efce71bd334b68a9b60) )
@@ -2027,7 +2051,7 @@ ROM_START( halleys )
 	ROM_LOAD( "a62_07.91",   0x18000, 0x4000, CRC(64c95e8b) SHA1(4c3320a764b13a5751c0019c9fafb899ea2f908f) )
 	ROM_LOAD( "a62_05.90",   0x1c000, 0x4000, CRC(c3c877ef) SHA1(23180b106e50b7a2a230c5e9948832e5631972ae) )
 
-	ROM_REGION( 0x0060, "proms", 0 ) //COLOR (all identical!)
+	ROM_REGION( 0x0060, REGION_PROMS, 0 ) //COLOR (all identical!)
 	ROM_LOAD( "a26-13.109",  0x0000, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
 	ROM_LOAD( "a26-13.110",  0x0020, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
 	ROM_LOAD( "a26-13.111",  0x0040, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
@@ -2035,17 +2059,17 @@ ROM_END
 
 
 ROM_START( halleycj )
-	ROM_REGION( 0x10000, "maincpu", 0 ) //MAIN PRG
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) //MAIN PRG
 	ROM_LOAD( "a62_01.30",   0x0000, 0x4000, CRC(a5e82b3e) SHA1(c16c6a6c23a579454b8a2be4b951c35b04f2a856) )
 	ROM_LOAD( "a62_02.31",   0x4000, 0x4000, CRC(25f5bcd3) SHA1(9d72afe866df363d2ac33dab3ed6c3913f4de12d) )
 	ROM_LOAD( "a62_03-1.52", 0x8000, 0x4000, CRC(e2fffbe4) SHA1(a10ced7103a26fd6753765bf11b00ca018f49a48) )
 	ROM_LOAD( "a62_04.50",   0xc000, 0x4000, CRC(fad74dfe) SHA1(92c0d42c5e186bc07c168ad581e52a5ae340c2b2) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 ) //SOUND
+	ROM_REGION( 0x10000, REGION_CPU2, 0 ) //SOUND
 	ROM_LOAD( "a62_13.5",    0x0000, 0x2000, CRC(7ce290db) SHA1(e3c72ba5d97cb07f0f72d2765a068af6fb5cca29) )
 	ROM_LOAD( "a62_14.4",    0x2000, 0x2000, CRC(ea74b1a2) SHA1(7be3b9e9d51cfa753ce97e92f7eebd9723fe5821) )
 
-	ROM_REGION( 0x20000, "gfx1", 0 ) //CHR
+	ROM_REGION( 0x20000, REGION_GFX1, ROMREGION_DISPOSE ) //CHR
 	ROM_LOAD( "a62_12.78",   0x00000, 0x4000, CRC(c5834a7a) SHA1(4a24b3fa707cde89ad5a52d4e994412fcf28e81f) )
 	ROM_LOAD( "a62_10.77",   0x04000, 0x4000, CRC(3ae7231e) SHA1(277f12570001d82104c79d3d0a58a0b57ed18778) )
 	ROM_LOAD( "a62_08.80",   0x08000, 0x4000, CRC(b9210dbe) SHA1(f72f2307e9acd2dd622a3efce71bd334b68a9b60) )
@@ -2055,7 +2079,7 @@ ROM_START( halleycj )
 	ROM_LOAD( "a62_07.91",   0x18000, 0x4000, CRC(64c95e8b) SHA1(4c3320a764b13a5751c0019c9fafb899ea2f908f) )
 	ROM_LOAD( "a62_05.90",   0x1c000, 0x4000, CRC(c3c877ef) SHA1(23180b106e50b7a2a230c5e9948832e5631972ae) )
 
-	ROM_REGION( 0x0060, "proms", 0 ) //COLOR (all identical!)
+	ROM_REGION( 0x0060, REGION_PROMS, 0 ) //COLOR (all identical!)
 	ROM_LOAD( "a26-13.109",  0x0000, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
 	ROM_LOAD( "a26-13.110",  0x0020, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
 	ROM_LOAD( "a26-13.111",  0x0040, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
@@ -2063,17 +2087,17 @@ ROM_END
 
 
 ROM_START( halleysc )
-	ROM_REGION( 0x10000, "maincpu", 0 ) //MAIN PRG
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) //MAIN PRG
 	ROM_LOAD( "a62_01.30",   0x0000, 0x4000, CRC(a5e82b3e) SHA1(c16c6a6c23a579454b8a2be4b951c35b04f2a856) )
 	ROM_LOAD( "a62_02.31",   0x4000, 0x4000, CRC(25f5bcd3) SHA1(9d72afe866df363d2ac33dab3ed6c3913f4de12d) )
 	ROM_LOAD( "a62_03.52",   0x8000, 0x4000, CRC(8e90a97b) SHA1(9199628ad5353a88e4478a13c48df1ccb5d2b538) )
 	ROM_LOAD( "a62_04.50",   0xc000, 0x4000, CRC(fad74dfe) SHA1(92c0d42c5e186bc07c168ad581e52a5ae340c2b2) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 ) //SOUND
+	ROM_REGION( 0x10000, REGION_CPU2, 0 ) //SOUND
 	ROM_LOAD( "a62_13.5",    0x0000, 0x2000, CRC(7ce290db) SHA1(e3c72ba5d97cb07f0f72d2765a068af6fb5cca29) )
 	ROM_LOAD( "a62_14.4",    0x2000, 0x2000, CRC(ea74b1a2) SHA1(7be3b9e9d51cfa753ce97e92f7eebd9723fe5821) )
 
-	ROM_REGION( 0x20000, "gfx1", 0 ) //CHR
+	ROM_REGION( 0x20000, REGION_GFX1, ROMREGION_DISPOSE ) //CHR
 	ROM_LOAD( "a62_12.78",   0x00000, 0x4000, CRC(c5834a7a) SHA1(4a24b3fa707cde89ad5a52d4e994412fcf28e81f) )
 	ROM_LOAD( "a62_10.77",   0x04000, 0x4000, CRC(3ae7231e) SHA1(277f12570001d82104c79d3d0a58a0b57ed18778) )
 	ROM_LOAD( "a62_08.80",   0x08000, 0x4000, CRC(b9210dbe) SHA1(f72f2307e9acd2dd622a3efce71bd334b68a9b60) )
@@ -2083,7 +2107,7 @@ ROM_START( halleysc )
 	ROM_LOAD( "a62_07.91",   0x18000, 0x4000, CRC(64c95e8b) SHA1(4c3320a764b13a5751c0019c9fafb899ea2f908f) )
 	ROM_LOAD( "a62_05.90",   0x1c000, 0x4000, CRC(c3c877ef) SHA1(23180b106e50b7a2a230c5e9948832e5631972ae) )
 
-	ROM_REGION( 0x0060, "proms", 0 ) //COLOR (all identical!)
+	ROM_REGION( 0x0060, REGION_PROMS, 0 ) //COLOR (all identical!)
 	ROM_LOAD( "a26-13.109",  0x0000, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
 	ROM_LOAD( "a26-13.110",  0x0020, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
 	ROM_LOAD( "a26-13.111",  0x0040, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
@@ -2091,17 +2115,17 @@ ROM_END
 
 
 ROM_START( halley87 )
-	ROM_REGION( 0x10000, "maincpu", 0 ) //MAIN PRG
+	ROM_REGION( 0x10000, REGION_CPU1, 0 ) //MAIN PRG
 	ROM_LOAD( "a62-17.30",   0x0000, 0x4000, CRC(fa2a58a6) SHA1(42cb587aad166ff74ece987f275aa7ad16d58300) )
 	ROM_LOAD( "a62-18.31",   0x4000, 0x4000, CRC(f3a078e6) SHA1(f8fa548b5814276d1ae2d575b9a5d3f0cc2f54fa) )
 	ROM_LOAD( "a62-19.52",   0x8000, 0x4000, CRC(e8bb695c) SHA1(066558ec48a38db03ae10ba873ff05ab5f911658) )
 	ROM_LOAD( "a62-20.50",   0xc000, 0x4000, CRC(59ed52cd) SHA1(059ee01610949a654741b853eed0235eabe0e313) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 ) //SOUND
+	ROM_REGION( 0x10000, REGION_CPU2, 0 ) //SOUND
 	ROM_LOAD( "a62_13.5",    0x0000, 0x2000, CRC(7ce290db) SHA1(e3c72ba5d97cb07f0f72d2765a068af6fb5cca29) )
 	ROM_LOAD( "a62_14.4",    0x2000, 0x2000, CRC(ea74b1a2) SHA1(7be3b9e9d51cfa753ce97e92f7eebd9723fe5821) )
 
-	ROM_REGION( 0x20000, "gfx1", 0 )
+	ROM_REGION( 0x20000, REGION_GFX1, ROMREGION_DISPOSE )
 	ROM_LOAD( "a62_12.78",   0x00000, 0x4000, CRC(c5834a7a) SHA1(4a24b3fa707cde89ad5a52d4e994412fcf28e81f) )
 	ROM_LOAD( "a62_10.77",   0x04000, 0x4000, CRC(3ae7231e) SHA1(277f12570001d82104c79d3d0a58a0b57ed18778) )
 	ROM_LOAD( "a62_08.80",   0x08000, 0x4000, CRC(b9210dbe) SHA1(f72f2307e9acd2dd622a3efce71bd334b68a9b60) )
@@ -2111,7 +2135,7 @@ ROM_START( halley87 )
 	ROM_LOAD( "a62_07.91",   0x18000, 0x4000, CRC(64c95e8b) SHA1(4c3320a764b13a5751c0019c9fafb899ea2f908f) )
 	ROM_LOAD( "a62_05.90",   0x1c000, 0x4000, CRC(c3c877ef) SHA1(23180b106e50b7a2a230c5e9948832e5631972ae) )
 
-	ROM_REGION( 0x0060, "proms", 0 ) //COLOR (all identical!)
+	ROM_REGION( 0x0060, REGION_PROMS, 0 ) //COLOR (all identical!)
 	ROM_LOAD( "a26-13.109",  0x0000, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
 	ROM_LOAD( "a26-13.110",  0x0020, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
 	ROM_LOAD( "a26-13.111",  0x0040, 0x0020, CRC(ec449aee) SHA1(aa33e82b592276d5ffd540d9a73d1b48d7d4accf) )
@@ -2121,7 +2145,7 @@ ROM_END
 //**************************************************************************
 // Driver Initializations
 
-static void init_common(running_machine *machine)
+static void init_common(void)
 {
 	UINT8 *buf, *rom;
 	int addr, i;
@@ -2129,34 +2153,34 @@ static void init_common(running_machine *machine)
 
 
 	// allocate memory for unpacked graphics
-	buf = auto_alloc_array(machine, UINT8, 0x100000);
+	buf = auto_malloc(0x100000);
 	gfx_plane02 = buf;
 	gfx_plane13 = buf + 0x80000;
 
 
 	// allocate memory for render layers
-	buf = auto_alloc_array(machine, UINT8, SCREEN_BYTESIZE * MAX_LAYERS);
+	buf = auto_malloc(SCREEN_BYTESIZE * MAX_LAYERS);
 	for (i=0; i<MAX_LAYERS; buf+=SCREEN_BYTESIZE, i++) render_layer[i] = (UINT16*)buf;
 
 
 	// allocate memory for pre-processed ROMs
-	gfx1_base = auto_alloc_array(machine, UINT8, 0x20000);
+	gfx1_base = auto_malloc(0x20000);
 
 
 	// allocate memory for alpha table
-	alpha_table = auto_alloc_array(machine, UINT32, 0x10000);
+	alpha_table = auto_malloc(sizeof(UINT32) * 0x10000);
 
 
 	// allocate memory for internal palette
-	internal_palette = auto_alloc_array(machine, UINT32, PALETTE_SIZE);
+	internal_palette = auto_malloc(sizeof(UINT32) * PALETTE_SIZE);
 
 
 	// allocate memory for hardware collision list
-	collision_list = auto_alloc_array(machine, UINT8, MAX_SPRITES);
+	collision_list = auto_malloc(MAX_SPRITES);
 
 
 	// decrypt main program ROM
-	rom = cpu1_base = memory_region(machine, "maincpu");
+	rom = cpu1_base = memory_region(REGION_CPU1);
 	buf = gfx1_base;
 
 	for (i=0; i<0x10000; i++)
@@ -2169,7 +2193,7 @@ static void init_common(running_machine *machine)
 
 
 	// swap graphics ROM addresses and unpack each pixel
-	rom = memory_region(machine, "gfx1");
+	rom = memory_region(REGION_GFX1);
 	buf = gfx_plane02;
 
 	for (i=0xffff; i>=0; i--)
@@ -2205,9 +2229,9 @@ static DRIVER_INIT( benberob )
 {
 	game_id = GAME_BENBEROB;
 
-	init_common(machine);
+	init_common();
 
-	blitter_reset_timer = timer_alloc(machine, blitter_reset, NULL);
+	blitter_reset_timer = timer_alloc(blitter_reset, NULL);
 }
 
 
@@ -2216,7 +2240,7 @@ static DRIVER_INIT( halleys )
 	game_id = GAME_HALLEYS;
 	halleys_collision_detection = 0xb114;
 
-	init_common(machine);
+	init_common();
 }
 
 static DRIVER_INIT( halley87 )
@@ -2224,14 +2248,14 @@ static DRIVER_INIT( halley87 )
 	game_id = GAME_HALLEYS;
 	halleys_collision_detection = 0xb10d;
 
-	init_common(machine);
+	init_common();
 }
 
 
 //**************************************************************************
 // Game Definitions
 
-GAME( 1984, benberob, 0,       benberob, benberob, benberob,  ROT0,  "Taito", "Ben Bero Beh (Japan)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_COLORS | GAME_NO_COCKTAIL )
+GAME( 1984, benberob, 0,       benberob, benberob, benberob,  ROT0,  "Taito", "Ben Bero Beh (Japan)", GAME_IMPERFECT_GRAPHICS | GAME_IMPERFECT_COLORS )
 GAME( 1986, halleys,  0,       halleys,  halleys,  halleys,   ROT90, "Taito America Corporation (Coin-It license)", "Halley's Comet (US)", GAME_IMPERFECT_GRAPHICS | GAME_NO_COCKTAIL )
 GAME( 1986, halleysc, halleys, halleys,  halleys,  halleys,   ROT90, "Taito Corporation", "Halley's Comet (Japan, Newer)", GAME_IMPERFECT_GRAPHICS | GAME_NO_COCKTAIL )
 GAME( 1986, halleycj, halleys, halleys,  halleys,  halleys,   ROT90, "Taito Corporation", "Halley's Comet (Japan, Older)", GAME_IMPERFECT_GRAPHICS | GAME_NO_COCKTAIL )

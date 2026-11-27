@@ -16,7 +16,7 @@ PALETTE_INIT( grchamp )
 {
 	static const int resistances[3] = { 100, 270, 470 };
 	double rweights[3], gweights[3], bweights[2];
-	grchamp_state *state = (grchamp_state *)machine->driver_data;
+	grchamp_state *state = machine->driver_data;
 	int i;
 
 	/* compute the color output resistor weights */
@@ -54,46 +54,46 @@ PALETTE_INIT( grchamp )
 
 WRITE8_HANDLER( grchamp_left_w )
 {
-	grchamp_state *state = (grchamp_state *)space->machine->driver_data;
+	grchamp_state *state = machine->driver_data;
 	state->leftram[offset] = data;
 	tilemap_mark_tile_dirty(state->left_tilemap, offset);
 }
 
 WRITE8_HANDLER( grchamp_center_w )
 {
-	grchamp_state *state = (grchamp_state *)space->machine->driver_data;
+	grchamp_state *state = machine->driver_data;
 	state->centerram[offset] = data;
 	tilemap_mark_tile_dirty(state->center_tilemap, offset);
 }
 
 WRITE8_HANDLER( grchamp_right_w )
 {
-	grchamp_state *state = (grchamp_state *)space->machine->driver_data;
+	grchamp_state *state = machine->driver_data;
 	state->rightram[offset] = data;
 	tilemap_mark_tile_dirty(state->right_tilemap, offset);
 }
 
 static TILE_GET_INFO( get_text_tile_info )
 {
-	grchamp_state *state = (grchamp_state *)machine->driver_data;
+	grchamp_state *state = machine->driver_data;
 	SET_TILE_INFO(0, state->videoram[tile_index], 0, 0);
 }
 
 static TILE_GET_INFO( get_left_tile_info )
 {
-	grchamp_state *state = (grchamp_state *)machine->driver_data;
+	grchamp_state *state = machine->driver_data;
 	SET_TILE_INFO(1, state->leftram[tile_index], 0, 0);
 }
 
 static TILE_GET_INFO( get_right_tile_info )
 {
-	grchamp_state *state = (grchamp_state *)machine->driver_data;
+	grchamp_state *state = machine->driver_data;
 	SET_TILE_INFO(2, state->rightram[tile_index], 0, 0);
 }
 
 static TILE_GET_INFO( get_center_tile_info )
 {
-	grchamp_state *state = (grchamp_state *)machine->driver_data;
+	grchamp_state *state = machine->driver_data;
 	SET_TILE_INFO(3, state->centerram[tile_index], 0, 0);
 }
 
@@ -105,15 +105,15 @@ static TILEMAP_MAPPER( get_memory_offset )
 
 VIDEO_START( grchamp )
 {
-	grchamp_state *state = (grchamp_state *)machine->driver_data;
+	grchamp_state *state = machine->driver_data;
 
-	state->work_bitmap = auto_bitmap_alloc(machine,32,32,video_screen_get_format(machine->primary_screen));
+	state->work_bitmap = auto_bitmap_alloc(32,32,video_screen_get_format(machine->primary_screen));
 
 	/* allocate tilemaps for each of the three sections */
-	state->text_tilemap = tilemap_create(machine, get_text_tile_info, tilemap_scan_rows,  8,8, 32,32);
-	state->left_tilemap = tilemap_create(machine, get_left_tile_info, get_memory_offset,  8,8, 64,32);
-	state->right_tilemap = tilemap_create(machine, get_right_tile_info, get_memory_offset,  8,8, 64,32);
-	state->center_tilemap = tilemap_create(machine, get_center_tile_info, get_memory_offset,  8,8, 64,32);
+	state->text_tilemap = tilemap_create(get_text_tile_info, tilemap_scan_rows,  8,8, 32,32);
+	state->left_tilemap = tilemap_create(get_left_tile_info, get_memory_offset,  8,8, 64,32);
+	state->right_tilemap = tilemap_create(get_right_tile_info, get_memory_offset,  8,8, 64,32);
+	state->center_tilemap = tilemap_create(get_center_tile_info, get_memory_offset,  8,8, 64,32);
 }
 
 #if 0
@@ -131,13 +131,14 @@ static int collision_check(running_machine *machine, grchamp_state *state, bitma
 	if( which==0 )
 	{
 		/* draw the current player sprite into a work bitmap */
-		drawgfx_opaque( state->work_bitmap,
-			0,
+		drawgfx( state->work_bitmap,
 			machine->gfx[4],
 			state->cpu0_out[4]&0xf,
 			1, /* color */
 			0,0,
-			0,0 );
+			0,0,
+			0,
+			TRANSPARENCY_NONE, 0 );
 	}
 
 	for( y = 0; y <32; y++ )
@@ -198,13 +199,14 @@ static void draw_sprites(running_machine *machine, grchamp_state *state, bitmap_
 		int sy = 240-source[0];
 		int color = source[2];
 		int code = source[1];
-		drawgfx_transpen(bitmap, cliprect,
-			gfx,
+		drawgfx(bitmap, gfx,
 			bank + (code & 0x3f),
 			color,
 			code & 0x40,
 			code & 0x80,
-			sx,sy, 0);
+			sx,sy,
+			cliprect,
+			TRANSPARENCY_PEN, 0);
 		source += 4;
 	}
 }
@@ -248,7 +250,7 @@ static void draw_objects(running_machine *machine, grchamp_state *state, int y, 
 
 
 */
-	const UINT8 *prom = memory_region(machine, "proms") + 0x20;
+	const UINT8 *prom = memory_region(REGION_PROMS) + 0x20;
 	const gfx_element *gfx;
 	int change = (state->cpu0_out[0] & 0x20) << 3;
 	int num;
@@ -281,7 +283,7 @@ static void draw_objects(running_machine *machine, grchamp_state *state, int y, 
 			int code = (codeflip & 0x3f) + (change >> 2);
 			int yflip = (codeflip & 0x80) ? 0x0f : 0x00;
 			int xflip = (codeflip & 0x40) ? 0x0f : 0x00;
-			const UINT8 *src = gfx_element_get_data(gfx, code) + ((dy ^ yflip) & 15) * gfx->line_modulo;
+			const UINT8 *src = gfx->gfxdata + code * gfx->char_modulo + ((dy ^ yflip) & 15) * gfx->line_modulo;
 
 			/* the third byte is: color in bits 0-2 */
 			int color = (state->spriteram[0x42 + (dataoffs & ~0x20)] & 0x07) << 2;
@@ -325,7 +327,7 @@ static void draw_objects(running_machine *machine, grchamp_state *state, int y, 
 		int dy = sy + ~y;
 		int color = (state->spriteram[0x01 + dataoffs] & 0x07) << 2;
 		int code = state->videoram[hprime | ((dy & 0xf8) << 2)] + change;
-		const UINT8 *src = gfx_element_get_data(gfx, code) + (dy & 7) * gfx->line_modulo;
+		const UINT8 *src = gfx->gfxdata + code * gfx->char_modulo + (dy & 7) * gfx->line_modulo;
 		int x;
 
 		/* draw 8 pixels */
@@ -366,10 +368,10 @@ VIDEO_UPDATE( grchamp )
 		MAKE_RGB(RGB_MAX,RGB_MAX,RGB_MAX)
 	};
 
-	grchamp_state *state = (grchamp_state *)screen->machine->driver_data;
-	const UINT8 *amedata = memory_region(screen->machine, "gfx5");
-	const UINT8 *headdata = memory_region(screen->machine, "gfx6");
-	const UINT8 *pldata = memory_region(screen->machine, "gfx7");
+	grchamp_state *state = screen->machine->driver_data;
+	const UINT8 *amedata = memory_region(REGION_GFX5);
+	const UINT8 *headdata = memory_region(REGION_GFX6);
+	const UINT8 *pldata = memory_region(REGION_GFX7);
 	bitmap_t *lpixmap = tilemap_get_pixmap(state->left_tilemap);
 	bitmap_t *rpixmap = tilemap_get_pixmap(state->right_tilemap);
 	bitmap_t *cpixmap = tilemap_get_pixmap(state->center_tilemap);

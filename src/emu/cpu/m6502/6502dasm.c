@@ -29,9 +29,15 @@
 
 #include "debugger.h"
 #include "m6502.h"
+#if (HAS_M65CE02)
 #include "m65ce02.h"
+#endif
+#if (HAS_M6509)
 #include "m6509.h"
+#endif
+#if (HAS_M4510)
 #include "m4510.h"
+#endif
 
 enum addr_mode {
 	non,	/* no additional arguments */
@@ -60,7 +66,7 @@ enum addr_mode {
 };
 
 enum opcodes {
-	adc,  and_,asl,  bcc,  bcs,  beq,  bit,  bmi,
+	adc,  and, asl,  bcc,  bcs,  beq,  bit,  bmi,
 	bne,  bpl, m6502_brk,  bvc,  bvs,  clc,  cld,  cli,
 	clv,  cmp, cpx,  cpy,  dec,  dex,  dey,  eor,
 	inc,  inx, iny,  jmp,  jsr,  lda,  ldx,  ldy,
@@ -74,7 +80,7 @@ enum opcodes {
 	bsr,
 /* 6510 + 65c02 mnemonics */
 	anc,  asr, ast,  arr,  asx,  axa,  dcp,  dea,
-	dop,  ina, isb,  lax,  phx,  phy,  plx,  ply,
+	dop,  ina, isc,  lax,  phx,  phy,  plx,  ply,
 	rla,  rra, sax,  slo,  sre,  sah,  say,  ssh,
 	sxh,  syh, top,  oal,  kil,
 /* 65ce02 mnemonics */
@@ -109,7 +115,7 @@ static const char *const token[]=
 	"bsr",
 /* 6510 mnemonics */
 	"anc", "asr", "ast", "arr", "asx", "axa", "dcp", "dea",
-	"dop", "ina", "isb", "lax", "phx", "phy", "plx", "ply",
+	"dop", "ina", "isc", "lax", "phx", "phy", "plx", "ply",
 	"rla", "rra", "sax", "slo", "sre", "sah", "say", "ssh",
 	"sxh", "syh", "top", "oal", "kil",
 /* 65ce02 mnemonics */
@@ -135,43 +141,43 @@ struct op6502_info
 
 static const struct op6502_info op6502[256] = {
 	{m6502_brk,imm},{ora,idx},{kil,non},{slo,idx},/* 00 */
-	{nop,zpg},{ora,zpg},{asl,zpg},{slo,zpg},
+	{dop,imm},{ora,zpg},{asl,zpg},{slo,zpg},
 	{php,imp},{ora,imm},{asl,acc},{anc,imm},
-	{nop,aba},{ora,aba},{asl,aba},{slo,aba},
-	{bpl,rel},{ora,idy},{kil,non},{slo,idy},/* 10 */
-	{nop,zpx},{ora,zpx},{asl,zpx},{slo,zpx},
-	{clc,imp},{ora,aby},{nop,imp},{slo,aby},
-	{nop,abx},{ora,abx},{asl,abx},{slo,abx},
-	{jsr,adr},{and_,idx},{kil,non},{rla,idx},/* 20 */
-	{bit,zpg},{and_,zpg},{rol,zpg},{rla,zpg},
-	{plp,imp},{and_,imm},{rol,acc},{anc,imm},
-	{bit,aba},{and_,aba},{rol,aba},{rla,aba},
-	{bmi,rel},{and_,idy},{kil,non},{rla,idy},/* 30 */
-	{nop,zpx},{and_,zpx},{rol,zpx},{rla,zpx},
-	{sec,imp},{and_,aby},{nop,imp},{rla,aby},
-	{nop,abx},{and_,abx},{rol,abx},{rla,abx},
+	{top,iw2},{ora,aba},{asl,aba},{slo,aba},
+	{bpl,rel},{ora,idy},{nop,imp},{slo,idy},/* 10 */
+	{dop,imm},{ora,zpx},{asl,zpx},{slo,zpx},
+	{clc,imp},{ora,aby},{kil,non},{slo,aby},
+	{top,iw2},{ora,abx},{asl,abx},{slo,abx},
+	{jsr,adr},{and,idx},{kil,non},{rla,idx},/* 20 */
+	{bit,zpg},{and,zpg},{rol,zpg},{rla,zpg},
+	{plp,imp},{and,imm},{rol,acc},{anc,imm},
+	{bit,aba},{and,aba},{rol,aba},{rla,aba},
+	{bmi,rel},{and,idy},{kil,non},{rla,idy},/* 30 */
+	{dop,imm},{and,zpx},{rol,zpx},{rla,zpx},
+	{sec,imp},{and,aby},{nop,imp},{rla,aby},
+	{top,iw2},{and,abx},{rol,abx},{rla,abx},
 	{rti,imp},{eor,idx},{kil,non},{sre,idx},/* 40 */
-	{nop,zpg},{eor,zpg},{lsr,zpg},{sre,zpg},
+	{dop,imm},{eor,zpg},{lsr,zpg},{sre,zpg},
 	{pha,imp},{eor,imm},{lsr,acc},{asr,imm},
 	{jmp,adr},{eor,aba},{lsr,aba},{sre,aba},
 	{bvc,rel},{eor,idy},{kil,non},{sre,idy},/* 50 */
-	{nop,zpx},{eor,zpx},{lsr,zpx},{sre,zpx},
+	{dop,imm},{eor,zpx},{lsr,zpx},{sre,zpx},
 	{cli,imp},{eor,aby},{nop,imp},{sre,aby},
-	{nop,abx},{eor,abx},{lsr,abx},{sre,abx},
+	{top,iw2},{eor,abx},{lsr,abx},{sre,abx},
 	{rts,imp},{adc,idx},{kil,non},{rra,idx},/* 60 */
-	{nop,zpg},{adc,zpg},{ror,zpg},{rra,zpg},
+	{dop,imm},{adc,zpg},{ror,zpg},{rra,zpg},
 	{pla,imp},{adc,imm},{ror,acc},{arr,imm},
 	{jmp,ind},{adc,aba},{ror,aba},{rra,aba},
 	{bvs,rel},{adc,idy},{kil,non},{rra,idy},/* 70 */
-	{nop,zpx},{adc,zpx},{ror,zpx},{rra,zpx},
+	{dop,imm},{adc,zpx},{ror,zpx},{rra,zpx},
 	{sei,imp},{adc,aby},{nop,imp},{rra,aby},
-	{nop,abx},{adc,abx},{ror,abx},{rra,abx},
-	{nop,imm},{sta,idx},{nop,imm},{sax,idx},/* 80 */
+	{top,iw2},{adc,abx},{ror,abx},{rra,abx},
+	{dop,imm},{sta,idx},{dop,imm},{sax,idx},/* 80 */
 	{sty,zpg},{sta,zpg},{stx,zpg},{sax,zpg},
-	{dey,imp},{nop,imm},{txa,imp},{axa,imm},
+	{dey,imp},{dop,imm},{txa,imp},{axa,imm},
 	{sty,aba},{sta,aba},{stx,aba},{sax,aba},
 	{bcc,rel},{sta,idy},{kil,non},{say,idy},/* 90 */
-	{sty,zpx},{sta,zpx},{stx,zpy},{sax,zpy},
+	{sty,zpx},{sta,zpx},{stx,zpy},{sax,zpx},
 	{tya,imp},{sta,aby},{txs,imp},{ssh,aby},
 	{syh,abx},{sta,abx},{sxh,aby},{sah,aby},
 	{ldy,imm},{lda,idx},{ldx,imm},{lax,idx},/* a0 */
@@ -179,25 +185,25 @@ static const struct op6502_info op6502[256] = {
 	{tay,imp},{lda,imm},{tax,imp},{oal,imm},
 	{ldy,aba},{lda,aba},{ldx,aba},{lax,aba},
 	{bcs,rel},{lda,idy},{kil,non},{lax,idy},/* b0 */
-	{ldy,zpx},{lda,zpx},{ldx,zpy},{lax,zpy},
+	{ldy,zpx},{lda,zpx},{ldx,zpy},{lax,zpx},
 	{clv,imp},{lda,aby},{tsx,imp},{ast,aby},
-	{ldy,abx},{lda,abx},{ldx,aby},{lax,aby},
-	{cpy,imm},{cmp,idx},{nop,imm},{dcp,idx},/* c0 */
+	{ldy,abx},{lda,abx},{ldx,aby},{lax,abx},
+	{cpy,imm},{cmp,idx},{dop,imm},{dcp,idx},/* c0 */
 	{cpy,zpg},{cmp,zpg},{dec,zpg},{dcp,zpg},
 	{iny,imp},{cmp,imm},{dex,imp},{asx,imm},
 	{cpy,aba},{cmp,aba},{dec,aba},{dcp,aba},
 	{bne,rel},{cmp,idy},{kil,non},{dcp,idy},/* d0 */
-	{nop,zpx},{cmp,zpx},{dec,zpx},{dcp,zpx},
+	{dop,imm},{cmp,zpx},{dec,zpx},{dcp,zpx},
 	{cld,imp},{cmp,aby},{nop,imp},{dcp,aby},
-	{nop,abx},{cmp,abx},{dec,abx},{dcp,abx},
-	{cpx,imm},{sbc,idx},{nop,imm},{isb,idx},/* e0 */
-	{cpx,zpg},{sbc,zpg},{inc,zpg},{isb,zpg},
+	{top,iw2},{cmp,abx},{dec,abx},{dcp,abx},
+	{cpx,imm},{sbc,idx},{dop,imm},{isc,idx},/* e0 */
+	{cpx,zpg},{sbc,zpg},{inc,zpg},{isc,zpg},
 	{inx,imp},{sbc,imm},{nop,imp},{sbc,imm},
-	{cpx,aba},{sbc,aba},{inc,aba},{isb,aba},
-	{beq,rel},{sbc,idy},{kil,non},{isb,idy},/* f0 */
-	{nop,zpx},{sbc,zpx},{inc,zpx},{isb,zpx},
-	{sed,imp},{sbc,aby},{nop,imp},{isb,aby},
-	{nop,abx},{sbc,abx},{inc,abx},{isb,abx}
+	{cpx,aba},{sbc,aba},{inc,aba},{isc,aba},
+	{beq,rel},{sbc,idy},{kil,non},{isc,idy},/* f0 */
+	{dop,imm},{sbc,zpx},{inc,zpx},{isc,zpx},
+	{sed,imp},{sbc,aby},{nop,imp},{isc,aby},
+	{top,iw2},{sbc,abx},{inc,abx},{isc,abx}
 };
 
 static const struct op6502_info op65c02[256] = {
@@ -209,14 +215,14 @@ static const struct op6502_info op65c02[256] = {
 	{trb,zpg},{ora,zpx},{asl,zpx},{rmb,zpg},
 	{clc,imp},{ora,aby},{ina,imp},{ill,non},
 	{trb,aba},{ora,abx},{asl,abx},{bbr,zpb},
-	{jsr,adr},{and_,idx},{ill,non},{ill,non},/* 20 */
-	{bit,zpg},{and_,zpg},{rol,zpg},{rmb,zpg},
-	{plp,imp},{and_,imm},{rol,acc},{ill,non},
-	{bit,aba},{and_,aba},{rol,aba},{bbr,zpb},
-	{bmi,rel},{and_,idy},{and_,zpi},{ill,non},/* 30 */
-	{bit,zpx},{and_,zpx},{rol,zpx},{rmb,zpg},
-	{sec,imp},{and_,aby},{dea,imp},{ill,non},
-	{bit,abx},{and_,abx},{rol,abx},{bbr,zpb},
+	{jsr,adr},{and,idx},{ill,non},{ill,non},/* 20 */
+	{bit,zpg},{and,zpg},{rol,zpg},{rmb,zpg},
+	{plp,imp},{and,imm},{rol,acc},{ill,non},
+	{bit,aba},{and,aba},{rol,aba},{bbr,zpb},
+	{bmi,rel},{and,idy},{and,zpi},{ill,non},/* 30 */
+	{bit,zpx},{and,zpx},{rol,zpx},{rmb,zpg},
+	{sec,imp},{and,aby},{dea,imp},{ill,non},
+	{bit,abx},{and,abx},{rol,abx},{bbr,zpb},
 	{rti,imp},{eor,idx},{ill,non},{ill,non},/* 40 */
 	{ill,non},{eor,zpg},{lsr,zpg},{rmb,zpg},
 	{pha,imp},{eor,imm},{lsr,acc},{ill,non},
@@ -277,14 +283,14 @@ static const struct op6502_info op65sc02[256] = {
 	{trb,zpg},{ora,zpx},{asl,zpx},{rmb,zpg},
 	{clc,imp},{ora,aby},{ina,imp},{ill,non},
 	{trb,aba},{ora,abx},{asl,abx},{bbr,zpb},
-	{jsr,adr},{and_,idx},{ill,non},{ill,non},/* 20 */
-	{bit,zpg},{and_,zpg},{rol,zpg},{rmb,zpg},
-	{plp,imp},{and_,imm},{rol,acc},{ill,non},
-	{bit,aba},{and_,aba},{rol,aba},{bbr,zpb},
-	{bmi,rel},{and_,idy},{and_,zpi},{ill,non},/* 30 */
-	{bit,zpx},{and_,zpx},{rol,zpx},{rmb,zpg},
-	{sec,imp},{and_,aby},{dea,imp},{ill,non},
-	{bit,abx},{and_,abx},{rol,abx},{bbr,zpb},
+	{jsr,adr},{and,idx},{ill,non},{ill,non},/* 20 */
+	{bit,zpg},{and,zpg},{rol,zpg},{rmb,zpg},
+	{plp,imp},{and,imm},{rol,acc},{ill,non},
+	{bit,aba},{and,aba},{rol,aba},{bbr,zpb},
+	{bmi,rel},{and,idy},{and,zpi},{ill,non},/* 30 */
+	{bit,zpx},{and,zpx},{rol,zpx},{rmb,zpg},
+	{sec,imp},{and,aby},{dea,imp},{ill,non},
+	{bit,abx},{and,abx},{rol,abx},{bbr,zpb},
 	{rti,imp},{eor,idx},{ill,non},{ill,non},/* 40 */
 	{ill,non},{eor,zpg},{lsr,zpg},{rmb,zpg},
 	{pha,imp},{eor,imm},{lsr,acc},{ill,non},
@@ -335,6 +341,7 @@ static const struct op6502_info op65sc02[256] = {
 	{ill,non},{sbc,abx},{inc,abx},{bbs,zpb}
 };
 
+#if (HAS_M65CE02)
 static const struct op6502_info op65ce02[256] = {
 	{m6502_brk,imm},{ora,idx},{cle,imp},{see,imp},/* 00 */
 	{tsb,zpg},{ora,zpg},{asl,zpg},{rmb,zpg},
@@ -344,14 +351,14 @@ static const struct op6502_info op65ce02[256] = {
 	{trb,zpg},{ora,zpx},{asl,zpx},{rmb,zpg},
 	{clc,imp},{ora,aby},{ina,imp},{inz,imp},
 	{trb,aba},{ora,abx},{asl,abx},{bbr,zpb},
-	{jsr,adr},{and_,idx},{jsr,ind},{jsr,iax},/* 20 */
-	{bit,zpg},{and_,zpg},{rol,zpg},{rmb,zpg},
-	{plp,imp},{and_,imm},{rol,acc},{tys,imp},
-	{bit,aba},{and_,aba},{rol,aba},{bbr,zpb},
-	{bmi,rel},{and_,idz},{and_,zpi},{bmi,rw2},/* 30 */
-	{bit,zpx},{and_,zpx},{rol,zpx},{rmb,zpg},
-	{sec,imp},{and_,aby},{dea,imp},{dez,imp},
-	{bit,abx},{and_,abx},{rol,abx},{bbr,zpb},
+	{jsr,adr},{and,idx},{jsr,ind},{jsr,iax},/* 20 */
+	{bit,zpg},{and,zpg},{rol,zpg},{rmb,zpg},
+	{plp,imp},{and,imm},{rol,acc},{tys,imp},
+	{bit,aba},{and,aba},{rol,aba},{bbr,zpb},
+	{bmi,rel},{and,idz},{and,zpi},{bmi,rw2},/* 30 */
+	{bit,zpx},{and,zpx},{rol,zpx},{rmb,zpg},
+	{sec,imp},{and,aby},{dea,imp},{dez,imp},
+	{bit,abx},{and,abx},{rol,abx},{bbr,zpb},
 	{rti,imp},{eor,idx},{neg,imp},{asr2,imp},/* 40 */
 	{asr2,zpg},{eor,zpg},{lsr,zpg},{rmb,zpg},
 	{pha,imp},{eor,imm},{lsr,acc},{taz,imp},
@@ -401,7 +408,9 @@ static const struct op6502_info op65ce02[256] = {
 	{sed,imp},{sbc,aby},{plx,imp},{plz,imp},
 	{phw,aba},{sbc,abx},{inc,abx},{bbs,zpb}
 };
+#endif
 
+#if (HAS_M4510)
 // only map instead of aug and 20 bit memory management
 static const struct op6502_info op4510[256] = {
 	{m6502_brk,imm},{ora,idx},{cle,imp},{see,imp},/* 00 */
@@ -412,14 +421,14 @@ static const struct op6502_info op4510[256] = {
 	{trb,zpg},{ora,zpx},{asl,zpx},{rmb,zpg},
 	{clc,imp},{ora,aby},{ina,imp},{inz,imp},
 	{trb,aba},{ora,abx},{asl,abx},{bbr,zpb},
-	{jsr,adr},{and_,idx},{jsr,ind},{jsr,iax},/* 20 */
-	{bit,zpg},{and_,zpg},{rol,zpg},{rmb,zpg},
-	{plp,imp},{and_,imm},{rol,acc},{tys,imp},
-	{bit,aba},{and_,aba},{rol,aba},{bbr,zpb},
-	{bmi,rel},{and_,idz},{and_,zpi},{bmi,rw2},/* 30 */
-	{bit,zpx},{and_,zpx},{rol,zpx},{rmb,zpg},
-	{sec,imp},{and_,aby},{dea,imp},{dez,imp},
-	{bit,abx},{and_,abx},{rol,abx},{bbr,zpb},
+	{jsr,adr},{and,idx},{jsr,ind},{jsr,iax},/* 20 */
+	{bit,zpg},{and,zpg},{rol,zpg},{rmb,zpg},
+	{plp,imp},{and,imm},{rol,acc},{tys,imp},
+	{bit,aba},{and,aba},{rol,aba},{bbr,zpb},
+	{bmi,rel},{and,idz},{and,zpi},{bmi,rw2},/* 30 */
+	{bit,zpx},{and,zpx},{rol,zpx},{rmb,zpg},
+	{sec,imp},{and,aby},{dea,imp},{dez,imp},
+	{bit,abx},{and,abx},{rol,abx},{bbr,zpb},
 	{rti,imp},{eor,idx},{neg,imp},{asr2,imp},/* 40 */
 	{asr2,zpg},{eor,zpg},{lsr,zpg},{rmb,zpg},
 	{pha,imp},{eor,imm},{lsr,acc},{taz,imp},
@@ -469,7 +478,9 @@ static const struct op6502_info op4510[256] = {
 	{sed,imp},{sbc,aby},{plx,imp},{plz,imp},
 	{phw,aba},{sbc,abx},{inc,abx},{bbs,zpb}
 };
+#endif
 
+#if (HAS_DECO16)
 static const struct op6502_info opdeco16[256] =
 {
 	{m6502_brk,imp},{ora,idx},{ill,non},{ill,non},/* 00 */
@@ -480,14 +491,14 @@ static const struct op6502_info opdeco16[256] =
 	{ill,non},{ora,zpx},{asl,zpx},{ill,non},
 	{clc,imp},{ora,aby},{ill,non},{ill,non},
 	{ill,non},{ora,abx},{asl,abx},{ill,non},
-	{jsr,adr},{and_,idx},{ill,non},{u23,zpg},/* 20 */
-	{bit,zpg},{and_,zpg},{rol,zpg},{ill,non},
-	{plp,imp},{and_,imm},{rol,acc},{ill,non},
-	{bit,aba},{and_,aba},{rol,aba},{ill,non},
-	{bmi,rel},{and_,idy},{ill,non},{ill,non},/* 30 */
-	{ill,non},{and_,zpx},{rol,zpx},{ill,non},
-	{sec,imp},{and_,aby},{ill,non},{ill,non},
-	{ill,non},{and_,abx},{rol,abx},{u3F,zpg},
+	{jsr,adr},{and,idx},{ill,non},{u23,zpg},/* 20 */
+	{bit,zpg},{and,zpg},{rol,zpg},{ill,non},
+	{plp,imp},{and,imm},{rol,acc},{ill,non},
+	{bit,aba},{and,aba},{rol,aba},{ill,non},
+	{bmi,rel},{and,idy},{ill,non},{ill,non},/* 30 */
+	{ill,non},{and,zpx},{rol,zpx},{ill,non},
+	{sec,imp},{and,aby},{ill,non},{ill,non},
+	{ill,non},{and,abx},{rol,abx},{u3F,zpg},
 	{rti,imp},{eor,idx},{ill,non},{ill,non},/* 40 */
 	{ill,non},{eor,zpg},{lsr,zpg},{ill,non},
 	{pha,imp},{eor,imm},{lsr,acc},{u4B,zpg},
@@ -537,6 +548,7 @@ static const struct op6502_info opdeco16[256] =
 	{sed,imp},{sbc,aby},{ill,non},{ill,non},
 	{ill,non},{sbc,abx},{inc,abx},{ill,non}
 };
+#endif
 
 /*****************************************************************************
  * Disassemble a single opcode starting at pc
@@ -730,37 +742,49 @@ static unsigned internal_m6502_dasm(const struct op6502_info *opinfo, char *buff
 	return (pc - PC) | flags;
 }
 
-CPU_DISASSEMBLE( m6502 )
+unsigned m6502_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	return internal_m6502_dasm(op6502, buffer, pc, oprom, opram);
 }
 
-CPU_DISASSEMBLE( m65sc02 )
+#if (HAS_M65SC02)
+unsigned m65sc02_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	return internal_m6502_dasm(op65sc02, buffer, pc, oprom, opram);
 }
+#endif
 
-CPU_DISASSEMBLE( m65c02 )
+#if (HAS_M65C02||HAS_M65SC02||HAS_DECO16)
+unsigned m65c02_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	return internal_m6502_dasm(op65c02, buffer, pc, oprom, opram);
 }
+#endif
 
-CPU_DISASSEMBLE( m65ce02 )
+#if (HAS_M65CE02)
+unsigned m65ce02_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	return internal_m6502_dasm(op65ce02, buffer, pc, oprom, opram);
 }
+#endif
 
-CPU_DISASSEMBLE( m6510 )
+#if (HAS_M6510)
+unsigned m6510_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	return internal_m6502_dasm(op6502, buffer, pc, oprom, opram);
 }
+#endif
 
-CPU_DISASSEMBLE( deco16 )
+#if (HAS_DECO16)
+unsigned deco16_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	return internal_m6502_dasm(opdeco16, buffer, pc, oprom, opram);
 }
+#endif
 
-CPU_DISASSEMBLE( m4510 )
+#if (HAS_M4510)
+unsigned m4510_dasm(char *buffer, offs_t pc, const UINT8 *oprom, const UINT8 *opram)
 {
 	return internal_m6502_dasm(op4510, buffer, pc, oprom, opram);
 }
+#endif

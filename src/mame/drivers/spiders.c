@@ -188,7 +188,8 @@
 ***************************************************************************/
 
 #include "driver.h"
-#include "machine/rescap.h"
+#include "rescap.h"
+#include "deprecat.h"
 #include "cpu/m6800/m6800.h"
 #include "cpu/m6809/m6809.h"
 #include "video/mc6845.h"
@@ -217,9 +218,9 @@ static UINT8 gfx_rom_ctrl_data;
  *
  *************************************/
 
-static WRITE_LINE_DEVICE_HANDLER( flipscreen_w );
-static WRITE8_DEVICE_HANDLER( gfx_rom_intf_w );
-static READ8_DEVICE_HANDLER( gfx_rom_r );
+static WRITE8_HANDLER( flipscreen_w );
+static WRITE8_HANDLER( gfx_rom_intf_w );
+static READ8_HANDLER( gfx_rom_r );
 
 
 
@@ -229,28 +230,25 @@ static READ8_DEVICE_HANDLER( gfx_rom_r );
  *
  *************************************/
 
-static WRITE_LINE_DEVICE_HANDLER( main_cpu_irq )
+static void main_cpu_irq(int state)
 {
-	const device_config *pia1 = devtag_get_device(device->machine, "pia1");
-	const device_config *pia2 = devtag_get_device(device->machine, "pia2");
-	const device_config *pia3 = devtag_get_device(device->machine, "pia3");
-	int combined_state = pia6821_get_irq_a(pia1) | pia6821_get_irq_b(pia1) |
-						 					      pia6821_get_irq_b(pia2) |
-						 pia6821_get_irq_a(pia3) | pia6821_get_irq_b(pia3);
+	int combined_state = pia_get_irq_a(1) | pia_get_irq_b(1) |
+						 					pia_get_irq_b(2) |
+						 pia_get_irq_a(3) | pia_get_irq_b(3);
 
-	cputag_set_input_line(device->machine, "maincpu", M6809_IRQ_LINE, combined_state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 0, M6809_IRQ_LINE, combined_state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
-static WRITE_LINE_DEVICE_HANDLER( main_cpu_firq )
+static void main_cpu_firq(int state)
 {
-	cputag_set_input_line(device->machine, "maincpu", M6809_FIRQ_LINE, state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 0, M6809_FIRQ_LINE, state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
-static WRITE_LINE_DEVICE_HANDLER( audio_cpu_irq )
+static void audio_cpu_irq(int state)
 {
-	cputag_set_input_line(device->machine, "audiocpu", M6800_IRQ_LINE, state ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(Machine, 1, M6802_IRQ_LINE, state ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
@@ -263,33 +261,24 @@ static WRITE_LINE_DEVICE_HANDLER( audio_cpu_irq )
 
 static const pia6821_interface pia_1_intf =
 {
-	DEVCB_INPUT_PORT("IN0"),		/* port A in */
-	DEVCB_INPUT_PORT("IN1"),		/* port B in */
-	DEVCB_NULL,		/* line CA1 in */
-	DEVCB_NULL,		/* line CB1 in */
-	DEVCB_NULL,		/* line CA2 in */
-	DEVCB_NULL,		/* line CB2 in */
-	DEVCB_NULL,		/* port A out */
-	DEVCB_NULL,		/* port B out */
-	DEVCB_NULL,		/* line CA2 out */
-	DEVCB_NULL,		/* port CB2 out */
-	DEVCB_LINE(main_cpu_irq),		/* IRQA */
-	DEVCB_LINE(main_cpu_irq)		/* IRQB */
+	/*inputs : A/B,CA/B1,CA/B2 */ input_port_0_r, input_port_1_r, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, 0, 0, 0,
+	/*irqs   : A/B             */ main_cpu_irq, main_cpu_irq
 };
+
 
 static INTERRUPT_GEN( update_pia_1 )
 {
-	const device_config *pia1 = devtag_get_device(device->machine, "pia1");
 	/* update the different PIA pins from the input ports */
 
 	/* CA1 - copy of PA1 (COIN1) */
-	pia6821_ca1_w(pia1, 0, input_port_read(device->machine, "IN0") & 0x02);
+	pia_1_ca1_w(machine, 0, input_port_read_indexed(machine,0) & 0x02);
 
 	/* CA2 - copy of PA0 (SERVICE1) */
-	pia6821_ca2_w(pia1, 0, input_port_read(device->machine, "IN0") & 0x01);
+	pia_1_ca2_w(machine, 0, input_port_read_indexed(machine,0) & 0x01);
 
 	/* CB1 - (crosshatch) */
-	pia6821_cb1_w(pia1, 0, input_port_read(device->machine, "XHATCH"));
+	pia_1_cb1_w(machine, 0, input_port_read_indexed(machine,5));
 
 	/* CB2 - NOT CONNECTED */
 }
@@ -304,18 +293,9 @@ static INTERRUPT_GEN( update_pia_1 )
 
 static const pia6821_interface pia_2_intf =
 {
-	DEVCB_HANDLER(gfx_rom_r),		/* port A in */
-	DEVCB_NULL,		/* port B in */
-	DEVCB_NULL,		/* line CA1 in */
-	DEVCB_NULL,		/* line CB1 in */
-	DEVCB_NULL,		/* line CA2 in */
-	DEVCB_NULL,		/* line CB2 in */
-	DEVCB_NULL,		/* port A out */
-	DEVCB_HANDLER(gfx_rom_intf_w),		/* port B out */
-	DEVCB_NULL,		/* line CA2 out */
-	DEVCB_LINE(flipscreen_w),		/* port CB2 out */
-	DEVCB_LINE(main_cpu_firq),		/* IRQA */
-	DEVCB_LINE(main_cpu_irq)		/* IRQB */
+	/*inputs : A/B,CA/B1,CA/B2 */ gfx_rom_r, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ 0, gfx_rom_intf_w, 0, flipscreen_w,
+	/*irqs   : A/B             */ main_cpu_firq, main_cpu_irq
 };
 
 
@@ -328,18 +308,9 @@ static const pia6821_interface pia_2_intf =
 
 static const pia6821_interface pia_3_intf =
 {
-	DEVCB_NULL,		/* port A in */
-	DEVCB_NULL,		/* port B in */
-	DEVCB_NULL,		/* line CA1 in */
-	DEVCB_NULL,		/* line CB1 in */
-	DEVCB_NULL,		/* line CA2 in */
-	DEVCB_NULL,		/* line CB2 in */
-	DEVCB_DEVICE_HANDLER("discrete", spiders_audio_ctrl_w),		/* port A out */
-	DEVCB_DEVICE_HANDLER("pia4", spiders_audio_command_w),		/* port B out */
-	DEVCB_NULL,		/* line CA2 out */
-	DEVCB_NULL,		/* port CB2 out */
-	DEVCB_LINE(main_cpu_irq),		/* IRQA */
-	DEVCB_LINE(main_cpu_irq)		/* IRQB */
+	/*inputs : A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ spiders_audio_ctrl_w, spiders_audio_command_w, 0, 0,
+	/*irqs   : A/B             */ main_cpu_irq, main_cpu_irq
 };
 
 
@@ -352,18 +323,9 @@ static const pia6821_interface pia_3_intf =
 
 static const pia6821_interface pia_4_intf =
 {
-	DEVCB_NULL,		/* port A in */
-	DEVCB_NULL,		/* port B in */
-	DEVCB_NULL,		/* line CA1 in */
-	DEVCB_NULL,		/* line CB1 in */
-	DEVCB_NULL,		/* line CA2 in */
-	DEVCB_NULL,		/* line CB2 in */
-	DEVCB_DEVICE_HANDLER("discrete", spiders_audio_a_w),		/* port A out */
-	DEVCB_DEVICE_HANDLER("discrete", spiders_audio_b_w),		/* port B out */
-	DEVCB_NULL,		/* line CA2 out */
-	DEVCB_NULL,		/* port CB2 out */
-	DEVCB_LINE(audio_cpu_irq),		/* IRQA */
-	DEVCB_NULL		/* IRQB */
+	/*inputs : A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
+	/*outputs: A/B,CA/B2       */ spiders_audio_a_w, spiders_audio_b_w, 0, 0,
+	/*irqs   : A/B             */ audio_cpu_irq, 0
 };
 
 
@@ -380,14 +342,13 @@ static const pia6821_interface pia_4_intf =
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( ic60_74123_output_changed)
+static void ic60_74123_output_changed(int output)
 {
-	const device_config *pia2 = devtag_get_device(device->machine, "pia2");
-	pia6821_ca1_w(pia2, 0, data);
+	pia_2_ca1_w(Machine, 0, output);
 }
 
 
-static const ttl74123_config ic60_intf =
+static const TTL74123_interface ic60_intf =
 {
 	TTL74123_GROUNDED,	/* the hook up type */
 	RES_K(22),			/* resistor connected to RCext */
@@ -408,12 +369,33 @@ static const ttl74123_config ic60_intf =
 
 static MACHINE_START( spiders )
 {
+	pia_config(1, &pia_1_intf);
+	pia_config(2, &pia_2_intf);
+	pia_config(3, &pia_3_intf);
+	pia_config(4, &pia_4_intf);
+
+	TTL74123_config(0, &ic60_intf);
+
 	/* setup for save states */
-	state_save_register_global(machine, flipscreen);
-	state_save_register_global(machine, gfx_rom_address);
-	state_save_register_global(machine, gfx_rom_ctrl_mode);
-	state_save_register_global(machine, gfx_rom_ctrl_latch);
-	state_save_register_global(machine, gfx_rom_ctrl_data);
+	state_save_register_global(flipscreen);
+	state_save_register_global(gfx_rom_address);
+	state_save_register_global(gfx_rom_ctrl_mode);
+	state_save_register_global(gfx_rom_ctrl_latch);
+	state_save_register_global(gfx_rom_ctrl_data);
+}
+
+
+
+/*************************************
+ *
+ *  Machine reset
+ *
+ *************************************/
+
+static MACHINE_RESET( spiders )
+{
+	pia_reset();
+	TTL74123_reset(0);
 }
 
 
@@ -427,9 +409,9 @@ static MACHINE_START( spiders )
 #define NUM_PENS	(8)
 
 
-static WRITE_LINE_DEVICE_HANDLER( flipscreen_w )
+static WRITE8_HANDLER( flipscreen_w )
 {
-	flipscreen = state;
+	flipscreen = data;
 }
 
 
@@ -507,30 +489,29 @@ static MC6845_UPDATE_ROW( update_row )
 }
 
 
-static WRITE_LINE_DEVICE_HANDLER( display_enable_changed )
+static MC6845_ON_DE_CHANGED( display_enable_changed )
 {
-	ttl74123_a_w(devtag_get_device(device->machine, "ic60"), 0, state);
+	TTL74123_A_w(0, display_enabled);
 }
 
 
 static const mc6845_interface mc6845_intf =
 {
-	"screen",				/* screen we are acting on */
+	"main",					/* screen we are acting on */
+	CRTC_CLOCK, 			/* the clock (pin 21) of the chip */
 	8,						/* number of pixels per video memory address */
 	begin_update,			/* before pixel update callback */
 	update_row,				/* row update callback */
-	NULL,					/* after pixel update callback */
-	DEVCB_LINE(display_enable_changed),	/* callback for display state changes */
-	DEVCB_NULL,				/* callback for cursor state changes */
-	DEVCB_NULL,				/* HSYNC callback */
-	DEVCB_NULL,				/* VSYNC callback */
-	NULL					/* update address callback */
+	0,						/* after pixel update callback */
+	display_enable_changed,	/* callback for display state changes */
+	NULL,					/* HSYNC callback */
+	NULL					/* VSYNC callback */
 };
 
 
 static VIDEO_UPDATE( spiders )
 {
-	const device_config *mc6845 = devtag_get_device(screen->machine, "crtc");
+	const device_config *mc6845 = device_list_find_by_tag(screen->machine->config->devicelist, MC6845, "crtc");
 	mc6845_update(mc6845, bitmap, cliprect);
 
 	return 0;
@@ -545,7 +526,7 @@ static VIDEO_UPDATE( spiders )
  *
  *************************************/
 
-static WRITE8_DEVICE_HANDLER( gfx_rom_intf_w )
+static WRITE8_HANDLER( gfx_rom_intf_w )
 {
 	gfx_rom_ctrl_mode  = ( data >> 7) & 0x01;
 	gfx_rom_ctrl_latch = ( data >> 4) & 0x03;
@@ -553,13 +534,13 @@ static WRITE8_DEVICE_HANDLER( gfx_rom_intf_w )
 }
 
 
-static READ8_DEVICE_HANDLER( gfx_rom_r )
+static READ8_HANDLER( gfx_rom_r )
 {
 	UINT8 ret;
 
 	if (gfx_rom_ctrl_mode)
 	{
-		UINT8 *rom = memory_region(device->machine, "gfx1");
+		UINT8 *rom = memory_region(REGION_GFX1);
 
 		ret = rom[gfx_rom_address];
 
@@ -586,22 +567,22 @@ static READ8_DEVICE_HANDLER( gfx_rom_r )
 
 static ADDRESS_MAP_START( spiders_main_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0xbfff) AM_RAM AM_BASE(&spiders_ram)
-	AM_RANGE(0xc000, 0xc000) AM_DEVWRITE("crtc", mc6845_address_w)
-	AM_RANGE(0xc001, 0xc001) AM_DEVREADWRITE("crtc", mc6845_register_r, mc6845_register_w)
+	AM_RANGE(0xc000, 0xc000) AM_DEVWRITE(MC6845, "crtc", mc6845_address_w)
+	AM_RANGE(0xc001, 0xc001) AM_DEVREADWRITE(MC6845, "crtc", mc6845_register_r, mc6845_register_w)
 	AM_RANGE(0xc020, 0xc027) AM_RAM AM_BASE(&generic_nvram) AM_SIZE(&generic_nvram_size)
-	AM_RANGE(0xc044, 0xc047) AM_DEVREADWRITE("pia1", pia6821_r, pia6821_w)
-	AM_RANGE(0xc048, 0xc04b) AM_DEVREADWRITE("pia2", pia6821_alt_r, pia6821_alt_w)
-	AM_RANGE(0xc050, 0xc053) AM_DEVREADWRITE("pia3", pia6821_r, pia6821_w)
-	AM_RANGE(0xc060, 0xc060) AM_READ_PORT("DSW1")
-	AM_RANGE(0xc080, 0xc080) AM_READ_PORT("DSW2")
-	AM_RANGE(0xc0a0, 0xc0a0) AM_READ_PORT("DSW3")
+	AM_RANGE(0xc044, 0xc047) AM_READWRITE(pia_1_r, pia_1_w)
+	AM_RANGE(0xc048, 0xc04b) AM_READWRITE(pia_2_alt_r, pia_2_alt_w)
+	AM_RANGE(0xc050, 0xc053) AM_READWRITE(pia_3_r, pia_3_w)
+	AM_RANGE(0xc060, 0xc060) AM_READ(input_port_2_r)
+	AM_RANGE(0xc080, 0xc080) AM_READ(input_port_3_r)
+	AM_RANGE(0xc0a0, 0xc0a0) AM_READ(input_port_4_r)
 	AM_RANGE(0xc100, 0xffff) AM_ROM
 ADDRESS_MAP_END
 
 
 static ADDRESS_MAP_START( spiders_audio_map, ADDRESS_SPACE_PROGRAM, 8 )
 	AM_RANGE(0x0000, 0x007f) AM_RAM
-	AM_RANGE(0x0080, 0x0083) AM_DEVREADWRITE("pia4", pia6821_r, pia6821_w)
+	AM_RANGE(0x0080, 0x0083) AM_READWRITE(pia_4_r, pia_4_w)
 	AM_RANGE(0xf800, 0xffff) AM_ROM
 ADDRESS_MAP_END
 
@@ -615,7 +596,7 @@ ADDRESS_MAP_END
 
 static INPUT_PORTS_START( spiders )
     /* PIA1 PA0 - PA7 */
-    PORT_START("IN0")	/* IN0 */
+    PORT_START      /* IN0 */
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SERVICE1 )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN1 )
 	PORT_SERVICE_NO_TOGGLE( 0x04, IP_ACTIVE_HIGH )
@@ -626,14 +607,14 @@ static INPUT_PORTS_START( spiders )
     PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_SERVICE2 )
 
 	/* PIA1 PB0 - PB7 */
-    PORT_START("IN1")	/* IN1 */
+    PORT_START      /* IN1 */
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT  ) PORT_2WAY PORT_PLAYER(2)
     PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_2WAY PORT_PLAYER(2)
     PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT ) PORT_2WAY PORT_PLAYER(1)
     PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT ) PORT_2WAY PORT_PLAYER(1)
     PORT_BIT( 0xf0, IP_ACTIVE_HIGH, IPT_UNUSED )
 
-    PORT_START("DSW1")	/* IN2, DSW1 */
+    PORT_START  /* IN2, DSW1 */
     PORT_DIPNAME( 0x07, 0x07, DEF_STR( Coinage ) )	PORT_DIPLOCATION("SW1:1,2,3")
     PORT_DIPSETTING(    0x01, DEF_STR( 2C_1C ) )
     PORT_DIPSETTING(    0x07, DEF_STR( 1C_1C ) )
@@ -643,7 +624,7 @@ static INPUT_PORTS_START( spiders )
     PORT_DIPSETTING(    0x00, DEF_STR( Free_Play ) )
     PORT_BIT( 0xf8, IP_ACTIVE_LOW, IPT_UNUSED )
 
-    PORT_START("DSW2")	/* IN3, DSW2 */
+    PORT_START  /* IN3, DSW2 */
     PORT_DIPNAME( 0x03, 0x03, "Play Mode" ) PORT_DIPLOCATION("SW2:1,2")
     PORT_DIPSETTING(    0x00, "A A'" )
     PORT_DIPSETTING(    0x01, "A B'" )
@@ -666,7 +647,7 @@ static INPUT_PORTS_START( spiders )
     PORT_DIPSETTING(    0x00, "First Screen" )
     PORT_DIPSETTING(    0x80, "Every Screen" )
 
-    PORT_START("DSW3")	/* IN4, DSW3 */
+    PORT_START  /* IN4, DSW3 */
     PORT_DIPNAME( 0x01, 0x00, DEF_STR( Flip_Screen ) ) PORT_DIPLOCATION("SW3:1")
     PORT_DIPSETTING(    0x00, DEF_STR( Off ) )
     PORT_DIPSETTING(    0x01, DEF_STR( On ) )
@@ -692,7 +673,7 @@ static INPUT_PORTS_START( spiders )
     PORT_DIPSETTING(    0xc0, "6" )
     PORT_DIPSETTING(    0xe0, "7" )
 
-    PORT_START("XHATCH")	/* connected to PIA1 CB1 input */
+    PORT_START      /* connected to PIA1 CB1 input */
     PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("PS1 (Crosshatch)") PORT_CODE(KEYCODE_F1)
 
 INPUT_PORTS_END
@@ -708,33 +689,27 @@ INPUT_PORTS_END
 static MACHINE_DRIVER_START( spiders )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M6809, 2800000)
-	MDRV_CPU_PROGRAM_MAP(spiders_main_map)
+	MDRV_CPU_ADD(M6809, 2800000)
+	MDRV_CPU_PROGRAM_MAP(spiders_main_map,0)
 	MDRV_CPU_PERIODIC_INT(update_pia_1, 25)
 
-	MDRV_CPU_ADD("audiocpu", M6802, 3000000)
-	MDRV_CPU_PROGRAM_MAP(spiders_audio_map)
+	/* audio CPU */
+	MDRV_CPU_ADD(M6802, 3000000)
+	MDRV_CPU_PROGRAM_MAP(spiders_audio_map,0)
 
 	MDRV_MACHINE_START(spiders)
+	MDRV_MACHINE_RESET(spiders)
 	MDRV_NVRAM_HANDLER(generic_0fill)
 
 	/* video hardware */
 	MDRV_VIDEO_UPDATE(spiders)
 
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_RGB32)
 	MDRV_SCREEN_RAW_PARAMS(PIXEL_CLOCK, 256, 0, 256, 256, 0, 256)	/* temporary, CRTC will configure screen */
 
-	MDRV_MC6845_ADD("crtc", MC6845, CRTC_CLOCK, mc6845_intf)
-
-	/* 74LS123 */
-
-	MDRV_PIA6821_ADD("pia1", pia_1_intf)
-	MDRV_PIA6821_ADD("pia2", pia_2_intf)
-	MDRV_PIA6821_ADD("pia3", pia_3_intf)
-	MDRV_PIA6821_ADD("pia4", pia_4_intf)
-
-	MDRV_TTL74123_ADD("ic60", ic60_intf)
+	MDRV_DEVICE_ADD("crtc", MC6845)
+	MDRV_DEVICE_CONFIG(mc6845_intf)
 
 	/* audio hardware */
 	MDRV_IMPORT_FROM(spiders_audio)
@@ -750,16 +725,16 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( spiders )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "sp-ic74",      0xc000, 0x1000, CRC(6a2578f6) SHA1(ddfe4fb2ccc925df7ae97821f8681b32e47630b4) )
 	ROM_LOAD( "sp-ic73",      0xd000, 0x1000, CRC(d69b2f21) SHA1(ea2b07d19bd50c3b57da8fd8e13b8ab0e8ca3084) )
 	ROM_LOAD( "sp-ic72",      0xe000, 0x1000, CRC(464125da) SHA1(94e9edd52e8bd72bbb5dc91b0aa11955e940799c) )
 	ROM_LOAD( "sp-ic71",      0xf000, 0x1000, CRC(a9539b18) SHA1(2d02343a78a4a65e5a1798552cd015f16ad5423a) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "sp-ic3",       0xf800, 0x0800, CRC(944d761e) SHA1(23b1f9234e0de678e96d1a6876d8d0a341150385) )
 
-	ROM_REGION( 0x10000, "gfx1", 0 )
+	ROM_REGION( 0x10000, REGION_GFX1, 0 )
 	ROM_LOAD( "sp-ic33",      0x0000, 0x1000, CRC(b6731baa) SHA1(b551030df417b40f4a8488fc82a8b5809d3d32f6) )
 	ROM_LOAD( "sp-ic25",      0x1000, 0x1000, CRC(baec64e7) SHA1(beb45e2e6270607c14cdf964c08fe320ce8236a0) )
 	ROM_LOAD( "sp-ic24",      0x2000, 0x1000, CRC(a40a5517) SHA1(3f524c7dbbfe8aad7860d15c38d2702732895681) )
@@ -771,16 +746,16 @@ ROM_END
 
 
 ROM_START( spiders2 )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "sp-ic74",      0xc000, 0x1000, CRC(6a2578f6) SHA1(ddfe4fb2ccc925df7ae97821f8681b32e47630b4) )
 	ROM_LOAD( "sp2.bin",      0xd000, 0x1000, CRC(cf71d12b) SHA1(369e91f637e8cd898354ddee04e24d4894968f79) )
 	ROM_LOAD( "sp-ic72",      0xe000, 0x1000, CRC(464125da) SHA1(94e9edd52e8bd72bbb5dc91b0aa11955e940799c) )
 	ROM_LOAD( "sp4.bin",      0xf000, 0x1000, CRC(f3d126bb) SHA1(ecc9156a7da661fa7543d7656aa7da77274e0842) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "sp-ic3",       0xf800, 0x0800, CRC(944d761e) SHA1(23b1f9234e0de678e96d1a6876d8d0a341150385) )
 
-	ROM_REGION( 0x10000, "gfx1", 0 )
+	ROM_REGION( 0x10000, REGION_GFX1, 0 )
 	ROM_LOAD( "sp-ic33",      0x0000, 0x1000, CRC(b6731baa) SHA1(b551030df417b40f4a8488fc82a8b5809d3d32f6) )
 	ROM_LOAD( "sp-ic25",      0x1000, 0x1000, CRC(baec64e7) SHA1(beb45e2e6270607c14cdf964c08fe320ce8236a0) )
 	ROM_LOAD( "sp-ic24",      0x2000, 0x1000, CRC(a40a5517) SHA1(3f524c7dbbfe8aad7860d15c38d2702732895681) )
@@ -792,16 +767,16 @@ ROM_END
 
 
 ROM_START( spinner )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD( "sp01-100.r1",  0xc000, 0x1000, CRC(e85faa36) SHA1(ef1c479d503ef6a833ae1f9d5a260f9e50c1f2d4) )
 	ROM_LOAD( "sp02-99.s1",   0xd000, 0x1000, CRC(4bcd2b35) SHA1(dff3c6e68cc5384863a123661422d929e7406dee) )
 	ROM_LOAD( "sp03-98.t1",   0xe000, 0x1000, CRC(fdabc5df) SHA1(a3276eb1f09f6a3c406721f89993a39c92fb7728) )
 	ROM_LOAD( "sp04-97.v1",   0xf000, 0x1000, CRC(62798f96) SHA1(1407a2ccb2b8f998f2ee494f52a471b627895dbe) )
 
-	ROM_REGION( 0x10000, "audiocpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU2, 0 )
 	ROM_LOAD( "sp41-28.d9",   0xf800, 0x0800, CRC(944d761e) SHA1(23b1f9234e0de678e96d1a6876d8d0a341150385) )
 
-	ROM_REGION( 0x10000, "gfx1", 0 )
+	ROM_REGION( 0x10000, REGION_GFX1, 0 )
 	ROM_LOAD( "sp05-25.k8",   0x0000, 0x1000, CRC(ccc696ee) SHA1(1d41e9eb0cae73b221327d7b6e02450275d056c6) )
 	ROM_LOAD( "sp06-17.k9",   0x1000, 0x1000, CRC(d3d06722) SHA1(da510ed162e5c310945123c9ce6d5648c7b0ae48) )
 	ROM_LOAD( "sp07-16.l9",   0x2000, 0x1000, CRC(a40a5517) SHA1(3f524c7dbbfe8aad7860d15c38d2702732895681) )
@@ -820,6 +795,6 @@ ROM_END
  *************************************/
 
 /* this is a newer version with just one bug fix */
-GAME( 1981, spiders,  0,       spiders, spiders, 0, ROT270, "Sigma Enterprises Inc.", "Spiders (set 1)", GAME_IMPERFECT_SOUND | GAME_SUPPORTS_SAVE)
-GAME( 1981, spiders2, spiders, spiders, spiders, 0, ROT270, "Sigma Enterprises Inc.", "Spiders (set 2)", GAME_IMPERFECT_SOUND | GAME_SUPPORTS_SAVE)
-GAME( 1981, spinner,  spiders, spiders, spiders, 0, ROT270, "bootleg",				  "Spinner", GAME_IMPERFECT_SOUND | GAME_SUPPORTS_SAVE)
+GAME( 1981, spiders,  0,       spiders, spiders, 0, ROT270, "Sigma Enterprises Inc.", "Spiders (set 1)", GAME_SUPPORTS_SAVE)
+GAME( 1981, spiders2, spiders, spiders, spiders, 0, ROT270, "Sigma Enterprises Inc.", "Spiders (set 2)", GAME_SUPPORTS_SAVE)
+GAME( 1981, spinner,  spiders, spiders, spiders, 0, ROT270, "bootleg",				  "Spinner", GAME_SUPPORTS_SAVE)

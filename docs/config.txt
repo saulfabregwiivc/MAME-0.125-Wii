@@ -64,6 +64,9 @@ P         Pauses the game.
 
 Shift+P   While paused, advances to next frame.
 
+F1        Toggle crosshairs for games that use them. Each subsequent
+          press will enable crosshairs for one more player.
+
 F2        Service Mode for games that support it.
 
 F3        Resets the game.
@@ -125,7 +128,7 @@ F10       Toggle speed throttling.
 
 F11       Toggles speed display.
 
-Shift+F11 Toggles internal profiler display (if compiled in).
+Shift+F11 Toggles profiler display (debug builds only).
 
 F12       Saves a screen snapshot.
 
@@ -271,7 +274,7 @@ Configuration options
 		- mame.ini
 		- <mymame>.ini (i.e. if MAME was renamed mame060.exe, MAME
 				parses mame060.ini here)
-		- debug.ini (if the debugger is enabled)
+		- mamed.ini  (if this is a debug build, i.e. mamed.exe)
 		- vector.ini (for vector games only)
 		- <driver>.ini (based on the source filename of the driver)
 		- <parent>.ini (for clones only, may be called recursively)
@@ -329,15 +332,6 @@ Core search path options
 	paths can be specified by separating them with semicolons. The default
 	is '.' (that is, search in the same directory as the MAME executable).
 
--crosshairpath <path>
-
-	Specifies a list of paths within which to find crosshair files. Multiple
-	paths can be specified by separating them with semicolons. The default
-	is 'crsshair' (that is, a directory "crsshair" in the same directory as
-	the MAME executable).  If the Crosshair is set to default in the menu,
-	MAME will look for gamename\cross#.png and then cross#.png in the
-	specified crsshairpath, where # is the player number.  Failing that,
-	MAME will use built-in default crosshairs.
 
 
 Core Output Directory Options
@@ -459,44 +453,6 @@ Core state/playback options
 	(.cfg), NVRAM (.nv), and memory card files deleted. The default is
 	NULL (no recording).
 
--snapname <name>
-
-	Describes how MAME should name files for snapshots. <name> is a string
-	that provides a template that is used to generate a filename. Three
-	simple substitutions are provided: the / character represents the
-	path separator on any target platform (even Windows); the string %g
-	represents the driver name of the current game; and the string %i
-	represents an incrementing index. If %i is omitted, then each
-	snapshot taken will overwrite the previous one; otherwise, MAME will
-	find the next empty value for %i and use that for a filename. The
-	default is %g/%i, which creates a separate folder for each game,
-	and names the snapshots under it starting with 0000 and increasing
-	from there.
-
--snapsize <width>x<height>
-
-	Hard-codes the size for snapshots and movie recording. By default,
-	MAME will create snapshots at the game's current resolution in raw
-	pixels, and will create movies at the game's starting resolution in
-	raw pixels. If you specify this option, then MAME will create both
-	snapshots and movies at the size specified, and will bilinear filter
-	the result. Note that this size does not automatically rotate if the
-	game is vertically oriented. The default is 'auto'.
-
--snapview <viewname>
-
-	Specifies the view to use when rendering snapshots and movies. By
-	default, both use a special 'internal' view, which renders a separate
-	snapshot per screen or renders movies only of the first screen. By
-	specifying this option, you can override this default behavior and
-	select a single view that will apply to all snapshots and movies.
-	Note that <viewname> does not need to be a perfect match; rather, it
-	will select the first view whose name matches all the characters
-	specified by <viewname>. For example, -snapview native will match the
-	"Native (15:14)" view even though it is not a perfect match.
-	<viewname> can also be 'auto', which selects the first view with all
-	screens present. The default value is 'internal'.
-
 -mngwrite <filename>
 
 	Writes each video frame to the given <filename> in MNG format,
@@ -505,29 +461,11 @@ Core state/playback options
 	for that, and reassemble the audio/video using offline tools. The
 	default is NULL (no recording).
 
--aviwrite <filename>
-
-	Stream video and sound data to the given <filename> in AVI format,
-	producing an animation of the game session complete with sound. The
-	default is NULL (no recording).
-
 -wavwrite <filename>
 
 	Writes the final mixer output to the given <filename> in WAV format,
-	producing an audio recording of the game session. The default is
+	producing an audio recording of the	game session. The default is
 	NULL (no recording).
-
--[no]burnin
-
-	Tracks brightness of the screen during play and at the end of 
-	emulation generates a PNG that can be used to simulate burn-in
-	effects on other games. The resulting PNG is created such that the
-	least used-areas of the screen are fully white (since burned-in areas 
-	are darker, all other areas of the screen must be lightened a touch).
-	The intention is that this PNG can be loaded via an artwork file with
-	a low alpha (e.g, 0.1-0.2 seems to work well) and blended over the
-	entire screen. The PNG files are saved in the snap directory under 
-	the gamename/burnin-<screen.name>.png. The default is OFF (-noburnin).
 
 
 
@@ -760,16 +698,6 @@ Core sound options
 Core input options
 ------------------
 
--[no]coin_lockout / -[no]coinlock
-
-	Enables simulation of the "coin lockout" feature that is implmeneted
-	on a number of game PCBs. It was up to the operator whether or not
-	the coin lockout outputs were actually connected to the coin
-	mechanisms. If this feature is enabled, then attempts to enter a coin
-	while the lockout is active will fail and will display a popup message
-	in the user interface. If this feature is disabled, the coin lockout
-	signal will be ignored. The default is ON (-coin_lockout).
-
 -ctrlr <controller>
 
 	Enables support for special controllers. Configuration files are
@@ -958,9 +886,10 @@ Debugging options
 
 -[no]debug
 
-	Activates the integrated debugger. By default, the debugger is entered
-	by pressing the tilde (~) key during emulation. It is also entered
-	immediately at startup. The default is OFF (-nodebug).
+	Activates the integrated debugger. This is available only if the
+	program is compiled with MAME_DEBUG defined. By default, the debugger
+	is entered by pressing the tilde (~) key during emulation. It is also
+	entered immediately at startup. The default is ON (-debug).
 
 -debugscript <filename>
 

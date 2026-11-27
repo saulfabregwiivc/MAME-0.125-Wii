@@ -2,8 +2,7 @@
 
 static tilemap *shadfrce_fgtilemap, *shadfrce_bg0tilemap,  *shadfrce_bg1tilemap;
 extern UINT16 *shadfrce_fgvideoram, *shadfrce_bg0videoram,  *shadfrce_bg1videoram,   *shadfrce_spvideoram;
-
-extern int shadfrce_video_enable;
+/* extern UINT16 *shadfrce_videoregs; */
 
 static UINT16 *shadfrce_spvideoram_old; /* I *think* the sprites need to be delayed anyway */
 
@@ -67,15 +66,15 @@ WRITE16_HANDLER( shadfrce_bg1videoram_w )
 
 VIDEO_START( shadfrce )
 {
-	shadfrce_fgtilemap = tilemap_create(machine, get_shadfrce_fgtile_info,tilemap_scan_rows,    8,  8,64,32);
-	tilemap_set_transparent_pen(shadfrce_fgtilemap,0);
+	shadfrce_fgtilemap = tilemap_create(get_shadfrce_fgtile_info,tilemap_scan_rows, 8, 8,64,32);
+		tilemap_set_transparent_pen(shadfrce_fgtilemap,0);
 
-	shadfrce_bg0tilemap = tilemap_create(machine, get_shadfrce_bg0tile_info,tilemap_scan_rows, 16, 16,32,32);
-	tilemap_set_transparent_pen(shadfrce_bg0tilemap,0);
+	shadfrce_bg0tilemap = tilemap_create(get_shadfrce_bg0tile_info,tilemap_scan_rows, 16, 16,32,32);
+		tilemap_set_transparent_pen(shadfrce_bg0tilemap,0);
 
-	shadfrce_bg1tilemap = tilemap_create(machine, get_shadfrce_bg1tile_info,tilemap_scan_rows, 16, 16,32,32);
+	shadfrce_bg1tilemap = tilemap_create(get_shadfrce_bg1tile_info,tilemap_scan_rows, 16, 16,32,32);
 
-	shadfrce_spvideoram_old = auto_alloc_array(machine, UINT16, spriteram_size/2);
+	shadfrce_spvideoram_old = auto_malloc(spriteram_size);
 }
 
 WRITE16_HANDLER ( shadfrce_bg0scrollx_w )
@@ -139,10 +138,10 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		height++;
 		if (enable)	{
 			for (hcount=0;hcount<height;hcount++) {
-				pdrawgfx_transpen(bitmap,cliprect,gfx,tile+hcount,pal,flipx,flipy,xpos,ypos-hcount*16-16,machine->priority_bitmap,pri_mask,0);
-				pdrawgfx_transpen(bitmap,cliprect,gfx,tile+hcount,pal,flipx,flipy,xpos-0x200,ypos-hcount*16-16,machine->priority_bitmap,pri_mask,0);
-				pdrawgfx_transpen(bitmap,cliprect,gfx,tile+hcount,pal,flipx,flipy,xpos,ypos-hcount*16-16+0x200,machine->priority_bitmap,pri_mask,0);
-				pdrawgfx_transpen(bitmap,cliprect,gfx,tile+hcount,pal,flipx,flipy,xpos-0x200,ypos-hcount*16-16+0x200,machine->priority_bitmap,pri_mask,0);
+				pdrawgfx(bitmap,gfx,tile+hcount,pal,flipx,flipy,xpos,ypos-hcount*16-16,cliprect,TRANSPARENCY_PEN,0,pri_mask);
+				pdrawgfx(bitmap,gfx,tile+hcount,pal,flipx,flipy,xpos-0x200,ypos-hcount*16-16,cliprect,TRANSPARENCY_PEN,0,pri_mask);
+				pdrawgfx(bitmap,gfx,tile+hcount,pal,flipx,flipy,xpos,ypos-hcount*16-16+0x200,cliprect,TRANSPARENCY_PEN,0,pri_mask);
+				pdrawgfx(bitmap,gfx,tile+hcount,pal,flipx,flipy,xpos-0x200,ypos-hcount*16-16+0x200,cliprect,TRANSPARENCY_PEN,0,pri_mask);
 			}
 		}
 		source-=8;
@@ -151,19 +150,25 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 VIDEO_UPDATE( shadfrce )
 {
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
-	if(shadfrce_video_enable)
-	{
-		tilemap_draw(bitmap,cliprect,shadfrce_bg1tilemap,0,0);
-		tilemap_draw(bitmap,cliprect,shadfrce_bg0tilemap,0,1);
-		draw_sprites(screen->machine, bitmap,cliprect);
-		tilemap_draw(bitmap,cliprect,shadfrce_fgtilemap, 0,0);
-	}
-	else
-	{
-		bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
-	}
+	tilemap_draw(bitmap,cliprect,shadfrce_bg1tilemap,0,0);
+	tilemap_draw(bitmap,cliprect,shadfrce_bg0tilemap,0,1);
+
+	draw_sprites(screen->machine, bitmap,cliprect);
+
+	tilemap_draw(bitmap,cliprect,shadfrce_fgtilemap, 0,0);
+
+/*
+    popmessage ("Regs %04x %04x %04x %04x %04x %04x %04x",
+    shadfrce_videoregs[0],
+    shadfrce_videoregs[1],
+    shadfrce_videoregs[2],
+    shadfrce_videoregs[3],
+    shadfrce_videoregs[4],
+    shadfrce_videoregs[5],
+    shadfrce_videoregs[6]);
+*/
 
 	return 0;
 }

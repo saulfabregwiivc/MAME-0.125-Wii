@@ -19,19 +19,19 @@
  *
  *************************************/
 
-static void turbo_update_samples(turbo_state *state, const device_config *samples)
+static void turbo_update_samples(turbo_state *state)
 {
 	/* accelerator sounds */
 	/* BSEL == 3 --> off */
 	/* BSEL == 2 --> standard */
 	/* BSEL == 1 --> tunnel */
 	/* BSEL == 0 --> ??? */
-	if (state->turbo_bsel == 3 && sample_playing(samples, 5))
-		sample_stop(samples, 5);
-	else if (state->turbo_bsel != 3 && !sample_playing(samples, 5))
-		sample_start(samples, 5, 7, TRUE);
-	if (sample_playing(samples, 5))
-		sample_set_freq(samples, 5, sample_get_base_freq(samples, 5) * ((state->turbo_accel & 0x3f) / 5.25 + 1));
+	if (state->turbo_bsel == 3 && sample_playing(5))
+		sample_stop(5);
+	else if (state->turbo_bsel != 3 && !sample_playing(5))
+		sample_start(5, 7, TRUE);
+	if (sample_playing(5))
+		sample_set_freq(5, sample_get_base_freq(5) * ((state->turbo_accel & 0x3f) / 5.25 + 1));
 }
 
 
@@ -40,17 +40,16 @@ static int last_sound_a;
 
 static TIMER_CALLBACK( update_sound_a )
 {
-	const device_config *discrete = devtag_get_device(machine, "discrete");
 	int data = param;
 
 	/* missing short crash sample, but I've never seen it triggered */
-	discrete_sound_w(discrete, 0, !(data & 0x01));
-	discrete_sound_w(discrete, 1, (data >> 1) & 1);
-	discrete_sound_w(discrete, 2, (data >> 2) & 1);
-	discrete_sound_w(discrete, 3, (data >> 3) & 1);
-	discrete_sound_w(discrete, 4, (data >> 4) & 1);
-	discrete_sound_w(discrete, 5, !(data & 0x20));
-	discrete_sound_w(discrete, 6, !(data & 0x40));
+	discrete_sound_w(0, !(data & 0x01));
+	discrete_sound_w(1, (data >> 1) & 1);
+	discrete_sound_w(2, (data >> 2) & 1);
+	discrete_sound_w(3, (data >> 3) & 1);
+	discrete_sound_w(4, (data >> 4) & 1);
+	discrete_sound_w(5, !(data & 0x20));
+	discrete_sound_w(6, !(data & 0x40));
 
 if (!((data >> 1) & 1)) mame_printf_debug("/TRIG1\n");
 if (!((data >> 2) & 1)) mame_printf_debug("/TRIG2\n");
@@ -58,7 +57,7 @@ if (!((data >> 3) & 1)) mame_printf_debug("/TRIG3\n");
 if (!((data >> 4) & 1)) mame_printf_debug("/TRIG4\n");
 
 //  osel = (osel & 6) | ((data >> 5) & 1);
-//  turbo_update_samples(samples);
+//  turbo_update_samples();
 }
 #endif
 
@@ -70,46 +69,45 @@ if (!((data >> 4) & 1)) mame_printf_debug("/TRIG4\n");
  *
  *************************************/
 
-WRITE8_DEVICE_HANDLER( turbo_sound_a_w )
+WRITE8_HANDLER( turbo_sound_a_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
-	turbo_state *state = (turbo_state *)device->machine->driver_data;
+	turbo_state *state = machine->driver_data;
 	UINT8 diff = data ^ state->sound_state[0];
 	state->sound_state[0] = data;
 
 #if (!DISCRETE_TEST)
 
 	/* /CRASH.S: channel 0 */
-	if ((diff & 0x01) && !(data & 0x01)) sample_start(samples, 0, 5, FALSE);
+	if ((diff & 0x01) && !(data & 0x01)) sample_start(0, 5, FALSE);
 
 	/* /TRIG1: channel 1 */
-	if ((diff & 0x02) && !(data & 0x02)) sample_start(samples, 1, 0, FALSE);
+	if ((diff & 0x02) && !(data & 0x02)) sample_start(1, 0, FALSE);
 
 	/* /TRIG2: channel 1 */
-	if ((diff & 0x04) && !(data & 0x04)) sample_start(samples, 1, 1, FALSE);
+	if ((diff & 0x04) && !(data & 0x04)) sample_start(1, 1, FALSE);
 
 	/* /TRIG3: channel 1 */
-	if ((diff & 0x08) && !(data & 0x08)) sample_start(samples, 1, 2, FALSE);
+	if ((diff & 0x08) && !(data & 0x08)) sample_start(1, 2, FALSE);
 
 	/* /TRIG4: channel 1 */
-	if ((diff & 0x10) && !(data & 0x10)) sample_start(samples, 1, 3, FALSE);
+	if ((diff & 0x10) && !(data & 0x10)) sample_start(1, 3, FALSE);
 
 	/* OSEL0 */
 	state->turbo_osel = (state->turbo_osel & 6) | ((data >> 5) & 1);
 
 	/* /SLIP: channel 2 */
-	if ((diff & 0x40) && !(data & 0x40)) sample_start(samples, 2, 4, FALSE);
+	if ((diff & 0x40) && !(data & 0x40)) sample_start(2, 4, FALSE);
 
 	/* /CRASH.L: channel 3 */
-	if ((diff & 0x80) && !(data & 0x80)) sample_start(samples, 3, 5, FALSE);
+	if ((diff & 0x80) && !(data & 0x80)) sample_start(3, 5, FALSE);
 
 	/* update any samples */
-	turbo_update_samples(state, samples);
+	turbo_update_samples(state);
 
 #else
 
 	if (((data ^ last_sound_a) & 0x1e) && (last_sound_a & 0x1e) != 0x1e)
-		timer_set(space->machine, ATTOTIME_IN_HZ(20000), NULL, data, update_sound_a);
+		timer_set(ATTOTIME_IN_HZ(20000), NULL, data, update_sound_a);
 	else
 		update_sound_a(data);
 
@@ -119,10 +117,9 @@ WRITE8_DEVICE_HANDLER( turbo_sound_a_w )
 }
 
 
-WRITE8_DEVICE_HANDLER( turbo_sound_b_w )
+WRITE8_HANDLER( turbo_sound_b_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
-	turbo_state *state = (turbo_state *)device->machine->driver_data;
+	turbo_state *state = machine->driver_data;
 	UINT8 diff = data ^ state->sound_state[1];
 	state->sound_state[1] = data;
 
@@ -131,21 +128,20 @@ WRITE8_DEVICE_HANDLER( turbo_sound_b_w )
 	output_set_value("tachometer", state->turbo_accel);
 
 	/* /AMBU: channel 4 */
-	if ((diff & 0x40) && !(data & 0x40) && !sample_playing(samples, 4)) sample_start(samples, 4, 8, TRUE);
-	if ((diff & 0x40) &&  (data & 0x40)) sample_stop(samples, 4);
+	if ((diff & 0x40) && !(data & 0x40) && !sample_playing(4)) sample_start(4, 8, TRUE);
+	if ((diff & 0x40) &&  (data & 0x40)) sample_stop(4);
 
 	/* /SPIN: channel 2 */
-	if ((diff & 0x80) && !(data & 0x80)) sample_start(samples, 2, 6, FALSE);
+	if ((diff & 0x80) && !(data & 0x80)) sample_start(2, 6, FALSE);
 
 	/* update any samples */
-	turbo_update_samples(state, samples);
+	turbo_update_samples(state);
 }
 
 
-WRITE8_DEVICE_HANDLER( turbo_sound_c_w )
+WRITE8_HANDLER( turbo_sound_c_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
-	turbo_state *state = (turbo_state *)device->machine->driver_data;
+	turbo_state *state = machine->driver_data;
 
 	/* OSEL1-2 */
 	state->turbo_osel = (state->turbo_osel & 1) | ((data & 3) << 1);
@@ -157,7 +153,7 @@ WRITE8_DEVICE_HANDLER( turbo_sound_c_w )
 	output_set_value("speed", (data >> 4) & 0x0f);
 
 	/* update any samples */
-	turbo_update_samples(state, samples);
+	turbo_update_samples(state);
 }
 
 
@@ -184,7 +180,7 @@ static const char *const turbo_sample_names[] =
 };
 
 
-static const samples_interface turbo_samples_interface =
+static const struct Samplesinterface turbo_samples_interface =
 {
 	10,
 	turbo_sample_names
@@ -194,48 +190,48 @@ static const samples_interface turbo_samples_interface =
 MACHINE_DRIVER_START( turbo_samples )
 
 	/* this is the cockpit speaker configuration */
-	MDRV_SPEAKER_ADD("fspeaker", 0.0, 0.0, 1.0)		/* front */
-	MDRV_SPEAKER_ADD("bspeaker",  0.0, 0.0, -0.5)	/* back */
-	MDRV_SPEAKER_ADD("lspeaker", -0.2, 0.0, 1.0)	/* left */
-	MDRV_SPEAKER_ADD("rspeaker", 0.2, 0.0, 1.0)		/* right */
+	MDRV_SPEAKER_ADD("front", 0.0, 0.0, 1.0)
+	MDRV_SPEAKER_ADD("rear",  0.0, 0.0, -0.5)
+	MDRV_SPEAKER_ADD("left", -0.2, 0.0, 1.0)
+	MDRV_SPEAKER_ADD("right", 0.2, 0.0, 1.0)
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(turbo_samples_interface)
 
 	/* channel 0 = CRASH.S -> CRASH.S/SM */
-	MDRV_SOUND_ROUTE(0, "fspeaker", 0.25)
+	MDRV_SOUND_ROUTE(0, "front", 0.25)
 
 	/* channel 1 = TRIG1-4 -> ALARM.M/F/R/L */
-	MDRV_SOUND_ROUTE(1, "fspeaker", 0.25)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 0.25)
-	MDRV_SOUND_ROUTE(1, "lspeaker",  0.25)
+	MDRV_SOUND_ROUTE(1, "front", 0.25)
+	MDRV_SOUND_ROUTE(1, "right", 0.25)
+	MDRV_SOUND_ROUTE(1, "left",  0.25)
 
 	/* channel 2 = SLIP/SPIN -> SKID.F/R/L/M */
-	MDRV_SOUND_ROUTE(2, "fspeaker", 0.25)
-	MDRV_SOUND_ROUTE(2, "rspeaker", 0.25)
-	MDRV_SOUND_ROUTE(2, "lspeaker",  0.25)
+	MDRV_SOUND_ROUTE(2, "front", 0.25)
+	MDRV_SOUND_ROUTE(2, "right", 0.25)
+	MDRV_SOUND_ROUTE(2, "left",  0.25)
 
 	/* channel 3 = CRASH.L -> CRASH.L/LM */
-	MDRV_SOUND_ROUTE(3, "bspeaker",  0.25)
+	MDRV_SOUND_ROUTE(3, "rear",  0.25)
 
 	/* channel 4 = AMBU -> AMBULANCE/AMBULANCE.M */
-	MDRV_SOUND_ROUTE(4, "fspeaker", 0.25)
+	MDRV_SOUND_ROUTE(4, "front", 0.25)
 
 	/* channel 5 = ACCEL+BSEL -> MYCAR.F/W/M + MYCAR0.F/M + MYCAR1.F/M */
-	MDRV_SOUND_ROUTE(5, "fspeaker", 0.25)
-	MDRV_SOUND_ROUTE(5, "bspeaker",  0.25)
+	MDRV_SOUND_ROUTE(5, "front", 0.25)
+	MDRV_SOUND_ROUTE(5, "rear",  0.25)
 
 	/* channel 6 = OSEL -> OCAR.F/FM */
-	MDRV_SOUND_ROUTE(6, "fspeaker", 0.25)
+	MDRV_SOUND_ROUTE(6, "front", 0.25)
 
 	/* channel 7 = OSEL -> OCAR.L/LM */
-	MDRV_SOUND_ROUTE(7, "lspeaker",  0.25)
+	MDRV_SOUND_ROUTE(7, "left",  0.25)
 
 	/* channel 8 = OSEL -> OCAR.R/RM */
-	MDRV_SOUND_ROUTE(8, "rspeaker", 0.25)
+	MDRV_SOUND_ROUTE(8, "right", 0.25)
 
 	/* channel 9 = OSEL -> OCAR.W/WM */
-	MDRV_SOUND_ROUTE(9, "bspeaker",  0.25)
+	MDRV_SOUND_ROUTE(9, "rear",  0.25)
 MACHINE_DRIVER_END
 
 /*
@@ -293,9 +289,9 @@ MACHINE_DRIVER_END
  *
  *************************************/
 
-WRITE8_DEVICE_HANDLER( subroc3d_sound_a_w )
+WRITE8_HANDLER( subroc3d_sound_a_w )
 {
-	turbo_state *state = (turbo_state *)device->machine->driver_data;
+	turbo_state *state = machine->driver_data;
 	state->sound_state[0] = data;
 
 	/* DIS0-3 contained in bits 0-3 */
@@ -303,7 +299,7 @@ WRITE8_DEVICE_HANDLER( subroc3d_sound_a_w )
 }
 
 
-INLINE void subroc3d_update_volume(const device_config *samples, int leftchan, UINT8 dis, UINT8 dir)
+INLINE void subroc3d_update_volume(int leftchan, UINT8 dis, UINT8 dir)
 {
 	float volume = (float)(15 - dis) / 16.0f;
 	float lvol, rvol;
@@ -318,15 +314,14 @@ INLINE void subroc3d_update_volume(const device_config *samples, int leftchan, U
 		lvol = rvol = 0;
 
 	/* if the sample is playing, adjust it */
-	sample_set_volume(samples, leftchan + 0, lvol);
-	sample_set_volume(samples, leftchan + 1, rvol);
+	sample_set_volume(leftchan + 0, lvol);
+	sample_set_volume(leftchan + 1, rvol);
 }
 
 
-WRITE8_DEVICE_HANDLER( subroc3d_sound_b_w )
+WRITE8_HANDLER( subroc3d_sound_b_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
-	turbo_state *state = (turbo_state *)device->machine->driver_data;
+	turbo_state *state = machine->driver_data;
 	UINT8 diff = data ^ state->sound_state[1];
 	state->sound_state[1] = data;
 
@@ -335,12 +330,12 @@ WRITE8_DEVICE_HANDLER( subroc3d_sound_b_w )
 	{
 		state->subroc3d_mdis = state->sound_state[0] & 0x0f;
 		state->subroc3d_mdir = (state->sound_state[0] >> 4) & 0x07;
-		if (!sample_playing(samples, 0))
+		if (!sample_playing(0))
 		{
-			sample_start(samples, 0, 0, TRUE);
-			sample_start(samples, 1, 0, TRUE);
+			sample_start(0, 0, TRUE);
+			sample_start(1, 0, TRUE);
 		}
-		subroc3d_update_volume(samples, 0, state->subroc3d_mdis, state->subroc3d_mdir);
+		subroc3d_update_volume(0, state->subroc3d_mdis, state->subroc3d_mdir);
 	}
 
 	/* bit 1 latches direction/volume for torpedo */
@@ -348,12 +343,12 @@ WRITE8_DEVICE_HANDLER( subroc3d_sound_b_w )
 	{
 		state->subroc3d_tdis = state->sound_state[0] & 0x0f;
 		state->subroc3d_tdir = (state->sound_state[0] >> 4) & 0x07;
-		if (!sample_playing(samples, 2))
+		if (!sample_playing(2))
 		{
-			sample_start(samples, 2, 1, TRUE);
-			sample_start(samples, 3, 1, TRUE);
+			sample_start(2, 1, TRUE);
+			sample_start(3, 1, TRUE);
 		}
-		subroc3d_update_volume(samples, 2, state->subroc3d_tdis, state->subroc3d_tdir);
+		subroc3d_update_volume(2, state->subroc3d_tdis, state->subroc3d_tdir);
 	}
 
 	/* bit 2 latches direction/volume for fighter */
@@ -361,12 +356,12 @@ WRITE8_DEVICE_HANDLER( subroc3d_sound_b_w )
 	{
 		state->subroc3d_fdis = state->sound_state[0] & 0x0f;
 		state->subroc3d_fdir = (state->sound_state[0] >> 4) & 0x07;
-		if (!sample_playing(samples, 4))
+		if (!sample_playing(4))
 		{
-			sample_start(samples, 4, 2, TRUE);
-			sample_start(samples, 5, 2, TRUE);
+			sample_start(4, 2, TRUE);
+			sample_start(5, 2, TRUE);
 		}
-		subroc3d_update_volume(samples, 4, state->subroc3d_fdis, state->subroc3d_fdir);
+		subroc3d_update_volume(4, state->subroc3d_fdis, state->subroc3d_fdir);
 	}
 
 	/* bit 3 latches direction/volume for hit */
@@ -374,46 +369,45 @@ WRITE8_DEVICE_HANDLER( subroc3d_sound_b_w )
 	{
 		state->subroc3d_hdis = state->sound_state[0] & 0x0f;
 		state->subroc3d_hdir = (state->sound_state[0] >> 4) & 0x07;
-		subroc3d_update_volume(samples, 6, state->subroc3d_hdis, state->subroc3d_hdir);
+		subroc3d_update_volume(6, state->subroc3d_hdis, state->subroc3d_hdir);
 	}
 }
 
 
-WRITE8_DEVICE_HANDLER( subroc3d_sound_c_w )
+WRITE8_HANDLER( subroc3d_sound_c_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
-	turbo_state *state = (turbo_state *)device->machine->driver_data;
+	turbo_state *state = machine->driver_data;
 	UINT8 diff = data ^ state->sound_state[2];
 	state->sound_state[2] = data;
 
 	/* /FIRE TRIG */
 	/* FIRE SELECT */
 	if ((diff & 0x01) && (data & 0x01))
-		sample_start(samples, 8, (data & 0x02) ? 6 : 5, FALSE);
+		sample_start(8, (data & 0x02) ? 6 : 5, FALSE);
 
 	/* /SHIP EXP TRIG -> MY SHIP EXP: channel 9 */
 	if ((diff & 0x04) && (data & 0x04))
-		sample_start(samples, 9, 7, FALSE);
+		sample_start(9, 7, FALSE);
 
 	/* /HIT TRIG -> HIT.L/R: channels 6+7 */
 	if ((diff & 0x08) && (data & 0x08))
 	{
-		sample_start(samples, 6, (state->sound_state[0] & 0x80) ? 4 : 3, FALSE);
-		sample_start(samples, 7, (state->sound_state[0] & 0x80) ? 4 : 3, FALSE);
+		sample_start(6, (state->sound_state[0] & 0x80) ? 4 : 3, FALSE);
+		sample_start(7, (state->sound_state[0] & 0x80) ? 4 : 3, FALSE);
 	}
 
 	/* /ALARM TRIG -> ALARM.M: channel 10 */
 	/* ALARM SELECT */
 	if ((diff & 0x10) && (data & 0x10))
-		sample_start(samples, 10, (data & 0x20) ? 10 : 9, FALSE);
+		sample_start(10, (data & 0x20) ? 10 : 9, FALSE);
 
 	/* /PROLOGUE */
-	if (!sample_playing(samples, 11))
-		sample_start(samples, 11, 8, TRUE);
-	sample_set_volume(samples, 11, (data & 0x40) ? 0 : 1.0);
+	if (!sample_playing(11))
+		sample_start(11, 8, TRUE);
+	sample_set_volume(11, (data & 0x40) ? 0 : 1.0);
 
 	/* /GAME START */
-	sound_global_enable(device->machine, !(data & 0x80));
+	sound_global_enable(!(data & 0x80));
 }
 
 
@@ -442,7 +436,7 @@ static const char *const subroc3d_sample_names[] =
 };
 
 
-static const samples_interface subroc3d_samples_interface =
+static const struct Samplesinterface subroc3d_samples_interface =
 {
 	12,
 	subroc3d_sample_names
@@ -450,42 +444,42 @@ static const samples_interface subroc3d_samples_interface =
 
 
 MACHINE_DRIVER_START( subroc3d_samples )
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(subroc3d_samples_interface)
 
 	/* MISSILE in channels 0 and 1 */
-	MDRV_SOUND_ROUTE(0, "lspeaker",  0.25)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 0.25)
+	MDRV_SOUND_ROUTE(0, "left",  0.25)
+	MDRV_SOUND_ROUTE(1, "right", 0.25)
 
 	/* TORPEDO in channels 2 and 3 */
-	MDRV_SOUND_ROUTE(2, "lspeaker",  0.25)
-	MDRV_SOUND_ROUTE(3, "rspeaker", 0.25)
+	MDRV_SOUND_ROUTE(2, "left",  0.25)
+	MDRV_SOUND_ROUTE(3, "right", 0.25)
 
 	/* FIGHTER in channels 4 and 5 */
-	MDRV_SOUND_ROUTE(4, "lspeaker",  0.25)
-	MDRV_SOUND_ROUTE(5, "rspeaker", 0.25)
+	MDRV_SOUND_ROUTE(4, "left",  0.25)
+	MDRV_SOUND_ROUTE(5, "right", 0.25)
 
 	/* HIT in channels 6 and 7 */
-	MDRV_SOUND_ROUTE(6, "lspeaker",  0.25)
-	MDRV_SOUND_ROUTE(7, "rspeaker", 0.25)
+	MDRV_SOUND_ROUTE(6, "left",  0.25)
+	MDRV_SOUND_ROUTE(7, "right", 0.25)
 
 	/* FIRE sound in channel 8 */
-	MDRV_SOUND_ROUTE(8, "lspeaker",  0.25)
-	MDRV_SOUND_ROUTE(8, "rspeaker", 0.25)
+	MDRV_SOUND_ROUTE(8, "left",  0.25)
+	MDRV_SOUND_ROUTE(8, "right", 0.25)
 
 	/* SHIP EXP sound in channel 9 */
-	MDRV_SOUND_ROUTE(9, "lspeaker",  0.25)
-	MDRV_SOUND_ROUTE(9, "rspeaker", 0.25)
+	MDRV_SOUND_ROUTE(9, "left",  0.25)
+	MDRV_SOUND_ROUTE(9, "right", 0.25)
 
 	/* ALARM TRIG sound in channel 10 */
-	MDRV_SOUND_ROUTE(10, "lspeaker",  0.25)
-	MDRV_SOUND_ROUTE(10, "rspeaker", 0.25)
+	MDRV_SOUND_ROUTE(10, "left",  0.25)
+	MDRV_SOUND_ROUTE(10, "right", 0.25)
 
 	/* PROLOGUE sound in channel 11 */
-	MDRV_SOUND_ROUTE(11, "lspeaker",  0.25)
-	MDRV_SOUND_ROUTE(11, "rspeaker", 0.25)
+	MDRV_SOUND_ROUTE(11, "left",  0.25)
+	MDRV_SOUND_ROUTE(11, "right", 0.25)
 MACHINE_DRIVER_END
 
 
@@ -496,79 +490,77 @@ MACHINE_DRIVER_END
  *
  *************************************/
 
-static void buckrog_update_samples(turbo_state *state, const device_config *samples)
+static void buckrog_update_samples(turbo_state *state)
 {
 	/* accelerator sounds */
-	if (sample_playing(samples, 5))
-		sample_set_freq(samples, 5, sample_get_base_freq(samples, 5) * (state->buckrog_myship / 100.25 + 1));
+	if (sample_playing(5))
+		sample_set_freq(5, sample_get_base_freq(5) * (state->buckrog_myship / 100.25 + 1));
 }
 
 
-WRITE8_DEVICE_HANDLER( buckrog_sound_a_w )
+WRITE8_HANDLER( buckrog_sound_a_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
-	turbo_state *state = (turbo_state *)device->machine->driver_data;
+	turbo_state *state = machine->driver_data;
 	UINT8 diff = data ^ state->sound_state[0];
 	state->sound_state[0] = data;
 
 	/* clock HIT DIS from bits 0-2 */
 	if ((diff & 0x10) && (data & 0x10))
-		sample_set_volume(samples, 3, (float)(/*7 - */(data & 7)) / 7.0f);
+		sample_set_volume(3, (float)(/*7 - */(data & 7)) / 7.0f);
 
 	/* clock ACC from bits 0-3 */
 	if ((diff & 0x20) && (data & 0x20))
 	{
 		state->buckrog_myship = data & 0x0f;
-		buckrog_update_samples(state, samples);
+		buckrog_update_samples(state);
 	}
 
 	/* /ALARM0: channel 0 */
-	if ((diff & 0x40) && !(data & 0x40)) sample_start(samples, 0, 0, FALSE);
+	if ((diff & 0x40) && !(data & 0x40)) sample_start(0, 0, FALSE);
 
 	/* /ALARM1: channel 0 */
-	if ((diff & 0x80) && !(data & 0x80)) sample_start(samples, 0, 1, FALSE);
+	if ((diff & 0x80) && !(data & 0x80)) sample_start(0, 1, FALSE);
 }
 
 
-WRITE8_DEVICE_HANDLER( buckrog_sound_b_w )
+WRITE8_HANDLER( buckrog_sound_b_w )
 {
-	const device_config *samples = devtag_get_device(device->machine, "samples");
-	turbo_state *state = (turbo_state *)device->machine->driver_data;
+	turbo_state *state = machine->driver_data;
 	UINT8 diff = data ^ state->sound_state[1];
 	state->sound_state[1] = data;
 
 	/* /ALARM3: channel 0 */
-	if ((diff & 0x01) && !(data & 0x01)) sample_start(samples, 0, 2, FALSE);
+	if ((diff & 0x01) && !(data & 0x01)) sample_start(0, 2, FALSE);
 
 	/* /ALARM4: channel 0 */
-	if ((diff & 0x02) && !(data & 0x02)) sample_start(samples, 0, 3, FALSE);
+	if ((diff & 0x02) && !(data & 0x02)) sample_start(0, 3, FALSE);
 
 	/* /FIRE: channel 1 */
-	if ((diff & 0x04) && !(data & 0x04)) sample_start(samples, 1, 5, FALSE);
+	if ((diff & 0x04) && !(data & 0x04)) sample_start(1, 5, FALSE);
 
 	/* /EXP: channel 2 */
-	if ((diff & 0x08) && !(data & 0x08)) sample_start(samples, 2, 4, FALSE);
+	if ((diff & 0x08) && !(data & 0x08)) sample_start(2, 4, FALSE);
 
 	/* /HIT: channel 3 */
 	if ((diff & 0x10) && !(data & 0x10))
 	{
-		sample_start(samples, 3, 7, FALSE);
-		buckrog_update_samples(state, samples);
+		sample_start(3, 7, FALSE);
+		buckrog_update_samples(state);
 	}
 
 	/* /REBOUND: channel 4 */
-	if ((diff & 0x20) && !(data & 0x20)) sample_start(samples, 4, 6, FALSE);
+	if ((diff & 0x20) && !(data & 0x20)) sample_start(4, 6, FALSE);
 
 	/* SHIP: channel 5 */
-	if ((diff & 0x40) &&  (data & 0x40) && !sample_playing(samples, 5))
+	if ((diff & 0x40) &&  (data & 0x40) && !sample_playing(5))
 	{
-		sample_start(samples, 5, 8, TRUE);
-		buckrog_update_samples(state, samples);
+		sample_start(5, 8, TRUE);
+		buckrog_update_samples(state);
 	}
-	if ((diff & 0x40) && !(data & 0x40) &&  sample_playing(samples, 5)) sample_stop(samples, 5);
+	if ((diff & 0x40) && !(data & 0x40) &&  sample_playing(5)) sample_stop(5);
 
 	/* GAME ON */
-	sound_global_enable(device->machine, data & 0x80);
+	sound_global_enable(data & 0x80);
 }
 
 
@@ -597,7 +589,7 @@ static const char *const buckrog_sample_names[]=
 };
 
 
-static const samples_interface buckrog_samples_interface =
+static const struct Samplesinterface buckrog_samples_interface =
 {
 	6,          /* 6 channels */
 	buckrog_sample_names
@@ -606,7 +598,7 @@ static const samples_interface buckrog_samples_interface =
 
 MACHINE_DRIVER_START( buckrog_samples )
 	MDRV_SPEAKER_STANDARD_MONO("mono")
-	MDRV_SOUND_ADD("samples", SAMPLES, 0)
+	MDRV_SOUND_ADD(SAMPLES, 0)
 	MDRV_SOUND_CONFIG(buckrog_samples_interface)
 	MDRV_SOUND_ROUTE(ALL_OUTPUTS, "mono", 0.25)
 MACHINE_DRIVER_END
@@ -670,16 +662,16 @@ DISCRETE_SOUND_START(turbo)
 	// 5-5-5 counter provides the input clock
 	DISCRETE_555_ASTABLE(NODE_50,1,470,120,0.1e-6,&turbo_alarm_555)
 	// which clocks a 74393 dual 4-bit counter, clocked on the falling edge
-	DISCRETE_COUNTER(NODE_51,1,0,NODE_50,0,15,1,0,DISC_CLK_ON_F_EDGE)
+	DISCRETE_COUNTER(NODE_51,1,0,NODE_50,15,1,0,DISC_CLK_ON_F_EDGE)
 	// the high bit of this counter
-	DISCRETE_TRANSFORM2(NODE_52,NODE_51,8,"01/")
+	DISCRETE_TRANSFORM2(NODE_52,1,NODE_51,8,"01/")
 	// clocks the other half of the 74393
-	DISCRETE_COUNTER(NODE_53,1,0,NODE_52,0,15,1,0,DISC_CLK_ON_F_EDGE)
+	DISCRETE_COUNTER(NODE_53,1,0,NODE_52,15,1,0,DISC_CLK_ON_F_EDGE)
 
 	// trig1 triggers a LS123 retriggerable multivibrator
 	DISCRETE_ONESHOT(NODE_60,TURBO_TRIG1_INV,5.0,(0.33e-9)*47*1e6, DISC_ONESHOT_FEDGE|DISC_ONESHOT_RETRIG|DISC_OUT_ACTIVE_HIGH)
 	// which interacts with bit 0 of the second counter
-	DISCRETE_TRANSFORM2(NODE_61,NODE_53,1,"01&")
+	DISCRETE_TRANSFORM2(NODE_61,1,NODE_53,1,"01&")
 	// via a NAND
 	DISCRETE_LOGIC_NAND(NODE_62,1,NODE_60,NODE_61)
 
@@ -691,14 +683,14 @@ DISCRETE_SOUND_START(turbo)
 	// trig3 triggers a LS123 retriggerable multivibrator
 	DISCRETE_ONESHOT(NODE_70,TURBO_TRIG3_INV,5.0,(0.33e-9)*47*33e6,DISC_ONESHOT_FEDGE|DISC_ONESHOT_RETRIG|DISC_OUT_ACTIVE_HIGH)
 	// which interacts with bit 2 of the first counter
-	DISCRETE_TRANSFORM3(NODE_71,NODE_51,4,1,"01/2&")
+	DISCRETE_TRANSFORM3(NODE_71,1,NODE_51,4,1,"01/2&")
 	// via a NAND
 	DISCRETE_LOGIC_NAND(NODE_72,1,NODE_70,NODE_71)
 
 	// trig4 triggers a LS123 retriggerable multivibrator
 	DISCRETE_ONESHOT(NODE_75,TURBO_TRIG4_INV,5.0,(0.33e-9)*47*10e6,DISC_ONESHOT_FEDGE|DISC_ONESHOT_RETRIG|DISC_OUT_ACTIVE_HIGH)
 	// which interacts with bit 1 of the first counter
-	DISCRETE_TRANSFORM3(NODE_76,NODE_51,2,1,"01/2&")
+	DISCRETE_TRANSFORM3(NODE_76,1,NODE_51,2,1,"01/2&")
 	// via a NAND
 	DISCRETE_LOGIC_NAND(NODE_77,1,NODE_75,NODE_76)
 

@@ -22,7 +22,6 @@
  *
  *****************************************************************************/
 
-
 /* 65ce02 ********************************************************
  * TXS  Transfer index X to stack LSB
  * no flags changed (sic!)
@@ -31,31 +30,48 @@
 #undef TXS
 #define TXS								\
 	SPL = X;							\
-	if (PEEK_OP() == 0x2b /*TYS*/ ) {	            \
+	if (PEEK_OP() == 0x2b /*TYS*/ ) {	\
 		UINT8 op = RDOP();				\
-		(*cpustate->insn[op])(cpustate);			\
+		(*m4510.insn[op])();			\
 	}
-
-#undef NOP
-#define NOP       \
-  cpustate->interrupt_inhibit = 0;
 
 /* c65 docu says transfer of axyz to the mapper register
    so no readback!? */
-#define MAP 						\
-  cpustate->interrupt_inhibit = 1;			\
-  cpustate->low=cpustate->a|(cpustate->x<<8); \
-  cpustate->high=cpustate->y|(cpustate->z<<8); \
-  cpustate->mem[0]=(cpustate->low&0x1000) ?  (cpustate->low&0xfff)<<8:0;  \
-  cpustate->mem[1]=(cpustate->low&0x2000) ?  (cpustate->low&0xfff)<<8:0;  \
-  cpustate->mem[2]=(cpustate->low&0x4000) ?  (cpustate->low&0xfff)<<8:0;  \
-  cpustate->mem[3]=(cpustate->low&0x8000) ?  (cpustate->low&0xfff)<<8:0;  \
-  cpustate->mem[4]=(cpustate->high&0x1000) ? (cpustate->high&0xfff)<<8:0; \
-  cpustate->mem[5]=(cpustate->high&0x2000) ? (cpustate->high&0xfff)<<8:0; \
-  cpustate->mem[6]=(cpustate->high&0x4000) ? (cpustate->high&0xfff)<<8:0; \
-  cpustate->mem[7]=(cpustate->high&0x8000) ? (cpustate->high&0xfff)<<8:0; \
-  cpustate->icount -= 3; \
-  { \
+#define MAP 													\
+		if (PEEK_OP() == 0xea /*NOP, in this case end of map*/ )\
+ { \
+  m4510.mem[0]=0; \
+  m4510.mem[1]=0; \
+  m4510.mem[2]=0; \
+  m4510.mem[3]=0; \
+  m4510.mem[4]=0; \
+  m4510.mem[5]=0; \
+  m4510.mem[6]=0; \
+  m4510.mem[7]=0; \
+  CHANGE_PC; \
+} else { \
+  /*UINT16 low, high;*/ \
+  /*low=m4510.low;*/ \
+  /*high=m4510.high;*/ \
+  m4510.low=m4510.a|(m4510.x<<8); \
+  m4510.high=m4510.y|(m4510.z<<8); \
+  /*m4510.a=low&0xff;*/ \
+  /*m4510.x=low>>8;*/ \
+  /*m4510.y=high&0xff;*/ \
+  /*m4510.z=high>>8;*/ \
+  m4510.mem[0]=(m4510.low&0x1000) ? (m4510.low&0xfff)<<8:0; \
+  m4510.mem[1]=(m4510.low&0x2000) ? (m4510.low&0xfff)<<8:0; \
+  m4510.mem[2]=(m4510.low&0x4000) ? (m4510.low&0xfff)<<8:0; \
+  m4510.mem[3]=(m4510.low&0x8000) ? (m4510.low&0xfff)<<8:0; \
+  m4510.mem[4]=(m4510.high&0x1000) ? (m4510.high&0xfff)<<8:0; \
+  m4510.mem[5]=(m4510.high&0x2000) ? (m4510.high&0xfff)<<8:0; \
+  m4510.mem[6]=(m4510.high&0x4000) ? (m4510.high&0xfff)<<8:0; \
+  m4510.mem[7]=(m4510.high&0x8000) ? (m4510.high&0xfff)<<8:0; \
+  CHANGE_PC; \
+ } \
+	m4510_ICount -= 3; \
+ { \
 				UINT8 op = RDOP();								\
-				(*cpustate->insn[op])(cpustate);							\
-  }
+				(*m4510.insn[op])();							\
+ } \
+

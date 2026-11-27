@@ -57,7 +57,6 @@
 */
 
 #include "driver.h"
-#include "cpu/i386/i386.h"
 
 static VIDEO_START(comebaby)
 {
@@ -78,11 +77,11 @@ INPUT_PORTS_END
 
 static MACHINE_DRIVER_START( comebaby )
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", PENTIUM, 2000000000) /* Probably a Pentium .. ?? Mhz*/
-	MDRV_CPU_PROGRAM_MAP(comebaby_map)
+	MDRV_CPU_ADD(PENTIUM, 2000000000) /* Probably a Pentium .. ?? Mhz*/
+	MDRV_CPU_PROGRAM_MAP(comebaby_map, 0)
 
  	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_REFRESH_RATE(60)
 	MDRV_SCREEN_VBLANK_TIME(ATTOSECONDS_IN_USEC(0))
@@ -97,11 +96,11 @@ MACHINE_DRIVER_END
 
 
 ROM_START(comebaby)
-	ROM_REGION32_LE(0x20000, "maincpu", 0)	/* motherboard bios */
+	ROM_REGION32_LE(0x20000, REGION_CPU1, 0)	/* motherboard bios */
 	ROM_LOAD("comeonbaby.pcbios", 0x000000, 0x10000, NO_DUMP )
 
-	DISK_REGION( "disks" )
-	DISK_IMAGE( "comebaby", 0, SHA1(ea57919319c0b6a1d4abd7822cff028855bf082f) )
+	DISK_REGION( REGION_DISKS )
+	DISK_IMAGE( "comebaby", 0, SHA1(e187db3d99f7a2b0f1c33727ad6716e695ac250e) MD5(ed1c8e13a34bbf348493d2848d351849) )
 ROM_END
 
 

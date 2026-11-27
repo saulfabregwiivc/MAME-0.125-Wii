@@ -7,14 +7,11 @@
 
 ***************************************************************************/
 
-#ifndef __Z80CTC_H__
-#define __Z80CTC_H__
-
-#include "devcb.h"
-
 /***************************************************************************
     CONSTANTS
 ***************************************************************************/
+
+#define MAX_CTC 2
 
 #define NOTIMER_0 (1<<0)
 #define NOTIMER_1 (1<<1)
@@ -27,29 +24,15 @@
     TYPE DEFINITIONS
 ***************************************************************************/
 
-typedef struct _z80ctc_interface z80ctc_interface;
-struct _z80ctc_interface
+typedef struct
 {
-	int notimer;				/* timer disablers */
-	devcb_write_line intr;		/* callback when change interrupt status */
-	devcb_write_line zc0;		/* ZC/TO0 callback */
-	devcb_write_line zc1;		/* ZC/TO1 callback */
-	devcb_write_line zc2;		/* ZC/TO2 callback */
-};
-
-
-#define Z80CTC_INTERFACE(name) \
-	const z80ctc_interface (name)=
-
-
-
-/***************************************************************************
-    DEVICE CONFIGURATION MACROS
-***************************************************************************/
-
-#define MDRV_Z80CTC_ADD(_tag, _clock, _intrf) \
-	MDRV_DEVICE_ADD(_tag, Z80CTC, _clock) \
-	MDRV_DEVICE_CONFIG(_intrf)
+	int baseclock;                           /* timer clock */
+	int notimer;                         /* timer disablers */
+	void (*intr)(int which);             /* callback when change interrupt status */
+	write8_machine_func zc0;   /* ZC/TO0 callback */
+	write8_machine_func zc1;   /* ZC/TO1 callback */
+	write8_machine_func zc2;   /* ZC/TO2 callback */
+} z80ctc_interface;
 
 
 
@@ -57,16 +40,29 @@ struct _z80ctc_interface
     INITIALIZATION/CONFIGURATION
 ***************************************************************************/
 
-attotime z80ctc_getperiod(const device_config *device, int ch);
+void z80ctc_init(int which, z80ctc_interface *intf);
+void z80ctc_reset(int which);
+attotime z80ctc_getperiod (int which, int ch);
 
 
 
 /***************************************************************************
-    READ/WRITE HANDLERS
+    WRITE HANDLERS
 ***************************************************************************/
 
-WRITE8_DEVICE_HANDLER( z80ctc_w );
-READ8_DEVICE_HANDLER( z80ctc_r );
+void z80ctc_w(int which, int ch, UINT8 data);
+WRITE8_HANDLER( z80ctc_0_w );
+WRITE8_HANDLER( z80ctc_1_w );
+
+
+
+/***************************************************************************
+    READ HANDLERS
+***************************************************************************/
+
+UINT8 z80ctc_r(int which, int ch);
+READ8_HANDLER( z80ctc_0_r );
+READ8_HANDLER( z80ctc_1_r );
 
 
 
@@ -74,16 +70,22 @@ READ8_DEVICE_HANDLER( z80ctc_r );
     EXTERNAL TRIGGERS
 ***************************************************************************/
 
-WRITE_LINE_DEVICE_HANDLER( z80ctc_trg0_w );
-WRITE_LINE_DEVICE_HANDLER( z80ctc_trg1_w );
-WRITE_LINE_DEVICE_HANDLER( z80ctc_trg2_w );
-WRITE_LINE_DEVICE_HANDLER( z80ctc_trg3_w );
+void z80ctc_trg_w(int which, int trg, UINT8 data);
+WRITE8_HANDLER( z80ctc_0_trg0_w );
+WRITE8_HANDLER( z80ctc_0_trg1_w );
+WRITE8_HANDLER( z80ctc_0_trg2_w );
+WRITE8_HANDLER( z80ctc_0_trg3_w );
+WRITE8_HANDLER( z80ctc_1_trg0_w );
+WRITE8_HANDLER( z80ctc_1_trg1_w );
+WRITE8_HANDLER( z80ctc_1_trg2_w );
+WRITE8_HANDLER( z80ctc_1_trg3_w );
 
 
 
-/* ----- device interface ----- */
+/***************************************************************************
+    DAISY CHAIN INTERFACE
+***************************************************************************/
 
-#define Z80CTC DEVICE_GET_INFO_NAME(z80ctc)
-DEVICE_GET_INFO( z80ctc );
-
-#endif
+int z80ctc_irq_state(int which);
+int z80ctc_irq_ack(int which);
+void z80ctc_irq_reti(int which);

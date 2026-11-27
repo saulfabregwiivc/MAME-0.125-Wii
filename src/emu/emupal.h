@@ -74,7 +74,7 @@
 
     1) declare MDRV_VIDEO_ATTRIBUTES( ... VIDEO_HAS_SHADOWS | VIDEO_HAS_HIGHLIGHTS ... )
 
-    2) make a pen table fill with DRAWMODE_NONE, DRAWMODE_SOURCE or DRAWMODE_SHADOW
+    2) set gfx_drawmode_table[0-n] to DRAWMODE_NONE, DRAWMODE_SOURCE or DRAWMODE_SHADOW
 
     3) (optional) set shadow darkness or highlight brightness by
         palette_set_shadow_factor(0.0-1.0) or
@@ -84,8 +84,8 @@
         palette_set_shadow_mode(0) to arm shadows or
         palette_set_shadow_mode(1) to arm highlights
 
-    5) call drawgfx_transtable
-        drawgfx_transtable( ..., pentable )
+    5) call drawgfx with the TRANSPARENCY_PEN_TABLE flag
+        drawgfx( ..., cliprect, TRANSPARENCY_PEN_TABLE, transparent_color )
 
 ******************************************************************************/
 
@@ -225,11 +225,11 @@ INLINE rgb_t palette_get_color(running_machine *machine, pen_t pen)
 
 
 /*-------------------------------------------------
-    palette_set_pen_contrast - set the per-pen
-    contrast factor
+    palette_set_brightness - set the per-pen
+    brightness factor
 -------------------------------------------------*/
 
-INLINE void palette_set_pen_contrast(running_machine *machine, pen_t pen, double bright)
+INLINE void palette_set_brightness(running_machine *machine, pen_t pen, double bright)
 {
 	palette_entry_set_contrast(machine->palette, pen, bright);
 }

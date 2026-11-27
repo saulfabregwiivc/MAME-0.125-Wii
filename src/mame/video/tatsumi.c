@@ -1,4 +1,5 @@
 #include "driver.h"
+#include "deprecat.h"
 #include "tatsumi.h"
 
 static tilemap *tx_layer;
@@ -6,18 +7,17 @@ static tilemap *layer0, *layer1, *layer2, *layer3;
 
 static bitmap_t *temp_bitmap;
 
-static UINT8 *apache3_road_x_ram;
-static UINT8 apache3_road_z;
-
 UINT16 *roundup_r_ram, *roundup_p_ram, *roundup_l_ram;
 UINT16 *cyclwarr_videoram0, *cyclwarr_videoram1;
 UINT16* tatsumi_sprite_control_ram;
 static UINT16* roundup5_vram;
 
+extern UINT16 bigfight_a40000[2];
 static UINT16 bigfight_bank, bigfight_last_bank;
 
 static UINT8 roundupt_crt_selected_reg;
 static UINT8 roundupt_crt_reg[64];
+extern UINT16 debugA,debugB,debugC,debugD;
 
 static UINT8* shadow_pen_array;
 
@@ -29,29 +29,18 @@ WRITE16_HANDLER(tatsumi_sprite_control_w)
 
 	/* 0xe0 is bank switch, others unknown */
 //  if ((offset==0xe0 && data&0xefff) || offset!=0xe0)
-//      logerror("%08x:  Tatsumi TZB215 sprite control %04x %08x\n", cpu_get_pc(space->cpu), offset, data);
+//      logerror("%08x:  Tatsumi TZB215 sprite control %04x %08x\n", activecpu_get_pc(), offset, data);
 }
 
 /******************************************************************************/
 
-WRITE16_HANDLER( apache3_road_z_w )
-{
-	apache3_road_z = data & 0xff;
-}
-
-WRITE8_HANDLER( apache3_road_x_w )
-{
-	// Note: Double buffered. Yes, this is correct :)
-	apache3_road_x_ram[data] = offset;
-}
-
-READ16_HANDLER( roundup5_vram_r )
+READ16_HANDLER(roundup5_vram_r)
 {
 	offset+=((tatsumi_control_word&0x0c00)>>10) * 0xc000;
 	return roundup5_vram[offset];
 }
 
-WRITE16_HANDLER( roundup5_vram_w )
+WRITE16_HANDLER(roundup5_vram_w)
 {
 	offset+=((tatsumi_control_word&0x0c00)>>10) * 0xc000;
 
@@ -62,11 +51,11 @@ WRITE16_HANDLER( roundup5_vram_w )
 
 	offset=offset%0xc000;
 
-	gfx_element_mark_dirty(space->machine->gfx[1],offset/0x10);
+	decodechar(machine->gfx[1],offset/0x10,(UINT8 *)roundup5_vram);
 }
 
 
-WRITE16_HANDLER( roundup5_palette_w )
+WRITE16_HANDLER(roundup5_palette_w)
 {
 //  static int hack=0;
 	int word;
@@ -94,11 +83,11 @@ bit 0:  3.9kOhm resistor
 
 	offset&=~1;
 	word = ((paletteram16[offset] & 0xff)<<8) | (paletteram16[offset+1] & 0xff);
-	palette_set_color_rgb(space->machine,offset/2,pal5bit(word >> 10),pal5bit(word >> 5),pal5bit(word >> 0));
+	palette_set_color_rgb(machine,offset/2,pal5bit(word >> 10),pal5bit(word >> 5),pal5bit(word >> 0));
 }
 
 
-WRITE16_HANDLER( apache3_palette_w )
+WRITE16_HANDLER(apache3_palette_w)
 {
 //  static int hack=0;
 
@@ -124,7 +113,7 @@ bit 0:  3.9kOhm resistor
 //  logerror("PAL: %04x %02x\n",offset,data);
 
 	data = paletteram16[offset];
-	palette_set_color_rgb(space->machine,offset,pal5bit(data >> 10),pal5bit(data >> 5),pal5bit(data >> 0));
+	palette_set_color_rgb(machine,offset,pal5bit(data >> 10),pal5bit(data >> 5),pal5bit(data >> 0));
 }
 
 
@@ -171,7 +160,7 @@ WRITE16_HANDLER( roundup5_crt_w )
 	if (offset==1 && ACCESSING_BITS_0_7) {
 		roundupt_crt_reg[roundupt_crt_selected_reg]=data;
 //      if (roundupt_crt_selected_reg!=0xa && roundupt_crt_selected_reg!=0xb && roundupt_crt_selected_reg!=29)
-//      logerror("%08x:  Crt write %02x %02x\n",cpu_get_pc(space->cpu),roundupt_crt_selected_reg,data);
+//      logerror("%08x:  Crt write %02x %02x\n",activecpu_get_pc(),roundupt_crt_selected_reg,data);
 	}
 }
 
@@ -205,52 +194,52 @@ static TILE_GET_INFO( get_tile_info_bigfight_1 )
 
 VIDEO_START( apache3 )
 {
-	tx_layer = tilemap_create(machine, get_text_tile_info,tilemap_scan_rows,8,8,64,64);
-	shadow_pen_array = auto_alloc_array_clear(machine, UINT8, 8192);
-	temp_bitmap = auto_bitmap_alloc(machine, 512, 512, BITMAP_FORMAT_RGB32);
-	apache3_road_x_ram = auto_alloc_array(machine, UINT8, 512);
+	tx_layer = tilemap_create(get_text_tile_info,tilemap_scan_rows,8,8,64,64);
+	shadow_pen_array = auto_malloc(8192);
+	temp_bitmap = auto_bitmap_alloc(512, 512, BITMAP_FORMAT_RGB32);
 
+	memset(shadow_pen_array, 0, 8192);
 	tilemap_set_transparent_pen(tx_layer,0);
 }
 
 VIDEO_START( roundup5 )
 {
-	tx_layer = tilemap_create(machine, get_text_tile_info,tilemap_scan_rows,8,8,128,64);
-	shadow_pen_array = auto_alloc_array_clear(machine, UINT8, 8192);
-	roundup5_vram = auto_alloc_array(machine, UINT16, (0x48000 * 4)/2);
+	tx_layer = tilemap_create(get_text_tile_info,tilemap_scan_rows,8,8,128,64);
+	shadow_pen_array = auto_malloc(8192);
+	roundup5_vram = auto_malloc(0x48000 * 4);
 
+	memset(shadow_pen_array, 0, 8192);
 	tilemap_set_transparent_pen(tx_layer,0);
-
-	gfx_element_set_source(machine->gfx[1], (UINT8 *)roundup5_vram);
 }
 
 VIDEO_START( cyclwarr )
 {
-	layer0 = tilemap_create(machine, get_tile_info_bigfight_0,tilemap_scan_rows,8,8,64,512);
-	//layer1 = tilemap_create(machine, get_tile_info_bigfight_0,tilemap_scan_rows,8,8,64,512);
-	layer1 = tilemap_create(machine, get_tile_info_bigfight_0,tilemap_scan_rows,8,8,128,256);
-	layer2 = tilemap_create(machine, get_tile_info_bigfight_1,tilemap_scan_rows,8,8,64,512);
-	layer3 = tilemap_create(machine, get_tile_info_bigfight_1,tilemap_scan_rows,8,8,64,512);
+	layer0 = tilemap_create(get_tile_info_bigfight_0,tilemap_scan_rows,8,8,64,512);
+	//layer1 = tilemap_create(get_tile_info_bigfight_0,tilemap_scan_rows,8,8,64,512);
+	layer1 = tilemap_create(get_tile_info_bigfight_0,tilemap_scan_rows,8,8,128,256);
+	layer2 = tilemap_create(get_tile_info_bigfight_1,tilemap_scan_rows,8,8,64,512);
+	layer3 = tilemap_create(get_tile_info_bigfight_1,tilemap_scan_rows,8,8,64,512);
 
-	shadow_pen_array = auto_alloc_array_clear(machine, UINT8, 8192);
+	shadow_pen_array = auto_malloc(8192);
+	memset(shadow_pen_array, 0, 8192);
 }
 
 VIDEO_START( bigfight )
 {
-	layer0 = tilemap_create(machine, get_tile_info_bigfight_0,tilemap_scan_rows,8,8,128,256);
-	layer1 = tilemap_create(machine, get_tile_info_bigfight_0,tilemap_scan_rows,8,8,128,256);
-	layer2 = tilemap_create(machine, get_tile_info_bigfight_1,tilemap_scan_rows,8,8,128,256);
-	layer3 = tilemap_create(machine, get_tile_info_bigfight_1,tilemap_scan_rows,8,8,128,256);
+	layer0 = tilemap_create(get_tile_info_bigfight_0,tilemap_scan_rows,8,8,128,256);
+	layer1 = tilemap_create(get_tile_info_bigfight_0,tilemap_scan_rows,8,8,128,256);
+	layer2 = tilemap_create(get_tile_info_bigfight_1,tilemap_scan_rows,8,8,128,256);
+	layer3 = tilemap_create(get_tile_info_bigfight_1,tilemap_scan_rows,8,8,128,256);
 
-	shadow_pen_array = auto_alloc_array_clear(machine, UINT8, 8192);
+	shadow_pen_array = auto_malloc(8192);
+	memset(shadow_pen_array, 0, 8192);
 }
 
 /********************************************************************/
 
-INLINE void roundupt_drawgfxzoomrotate(
-		bitmap_t *dest_bmp, const rectangle *clip, const gfx_element *gfx,
+INLINE void roundupt_drawgfxzoomrotate( bitmap_t *dest_bmp,const gfx_element *gfx,
 		UINT32 code,UINT32 color,int flipx,int flipy,UINT32 ssx,UINT32 ssy,
-		int scalex, int scaley, int rotate, int write_priority_only )
+		const rectangle *clip, int scalex, int scaley, int rotate, int write_priority_only )
 {
 	rectangle myclip;
 
@@ -282,9 +271,9 @@ INLINE void roundupt_drawgfxzoomrotate(
 	{
 		if( gfx )
 		{
-			const pen_t *pal = &gfx->machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
+			const pen_t *pal = &Machine->pens[gfx->color_base + gfx->color_granularity * (color % gfx->total_colors)];
 			const UINT8 *shadow_pens = shadow_pen_array + (gfx->color_granularity * (color % gfx->total_colors));
-			const UINT8 *code_base = gfx_element_get_data(gfx, code % gfx->total_elements);
+			int source_base = (code % gfx->total_elements) * gfx->height;
 
 			int block_size = 8 * scalex;
 			int sprite_screen_height = ((ssy&0xffff)+block_size)>>16;
@@ -375,6 +364,8 @@ INLINE void roundupt_drawgfxzoomrotate(
 				{ /* skip if inner loop doesn't draw anything */
 					int y;
 #if 0
+					/* case 1: TRANSPARENCY_PEN */
+					if (transparency == TRANSPARENCY_PEN)
 					{
 						{
 							int startx=0;
@@ -408,7 +399,7 @@ INLINE void roundupt_drawgfxzoomrotate(
 								int x, x_index = x_index_base;
 								for( x=sx; x<ex; x++ )
 								{
-									const UINT8 *source = code_base + (cy>>16) * gfx->line_modulo;
+									UINT8 *source = gfx->gfxdata + (source_base+((cy>>16))) * gfx->line_modulo;
 									int c = source[(cx >> 16)];
 									if( c != transparent_color )
 									{
@@ -427,11 +418,12 @@ INLINE void roundupt_drawgfxzoomrotate(
 					}
 #endif
 #if 1 // old
+					//if (transparency == TRANSPARENCY_PEN)
 					{
 						{
 							for( y=sy; y<ey; y++ )
 							{
-								const UINT8 *source = code_base + (y_index>>16) * gfx->line_modulo;
+								UINT8 *source = gfx->gfxdata + (source_base+(y_index>>16)) * gfx->line_modulo;
 								UINT32 *dest = BITMAP_ADDR32(dest_bmp, y, 0);
 								UINT8 *priority_dest = BITMAP_ADDR8(dest_bmp, y, 0);
 
@@ -463,7 +455,7 @@ INLINE void roundupt_drawgfxzoomrotate(
 
 static void mycopyrozbitmap_core(bitmap_t *bitmap,bitmap_t *srcbitmap,
 		int dstx,int dsty, int srcwidth, int srcheight,int incxx,int incxy,int incyx,int incyy,
-		const rectangle *clip,int transparent_color)
+		const rectangle *clip,int transparency,int transparent_color)
 {
 	UINT32 cx;
 	UINT32 cy;
@@ -602,10 +594,10 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		if (rotate)
 		{
 			render_y=0;
-			bitmap_fill(temp_bitmap, 0, 0);
+			fillbitmap(temp_bitmap, 0, 0);
 		}
 
-		extent_x=extent_y=0;
+extent_x=extent_y=0;
 
 		src1+=4;
 		h=0;
@@ -640,17 +632,15 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 				for (w=0; w<x_width; w++) {
 					if (rotate)
-						roundupt_drawgfxzoomrotate(
-								temp_bitmap,cliprect,machine->gfx[0],
+						roundupt_drawgfxzoomrotate(temp_bitmap,machine->gfx[0],
 								base,
 								color,fx,0,x_pos,render_y,
-								scale,scale,0,write_priority_only);
+								cliprect,scale,scale,0,write_priority_only);
 					else
-						roundupt_drawgfxzoomrotate(
-								bitmap,cliprect,machine->gfx[0],
+						roundupt_drawgfxzoomrotate(bitmap,machine->gfx[0],
 								base,
 								color,fx,0,x_pos,render_y,
-								scale,scale,0,write_priority_only);
+								cliprect,scale,scale,0,write_priority_only);
 					base++;
 
 					if (fx)
@@ -690,7 +680,8 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 			extent_x=extent_x>>16;
 			extent_y=extent_y>>16;
 			if (extent_x>2 && extent_y>2)
-			mycopyrozbitmap_core(bitmap, temp_bitmap, x/* + (extent_x/2)*/, y /*+ (extent_y/2)*/, extent_x, extent_y, incxx, incxy, incyx, incyy, cliprect, 0);
+			mycopyrozbitmap_core(bitmap, temp_bitmap, x/* + (extent_x/2)*/, y /*+ (extent_y/2)*/, extent_x, extent_y, incxx, incxy, incyx, incyy, cliprect,
+				TRANSPARENCY_PEN, 0);
 		}
 	}
 }
@@ -975,7 +966,7 @@ static void draw_bg(running_machine *machine, bitmap_t *dst, tilemap *src, const
         Each tile (0x4000 of them) has a lookup table in ROM to build an individual 3-bit palette
         from sets of 8 bit palettes!
     */
-	const UINT8* tile_cluts = memory_region(machine, "gfx4");
+	const UINT8* tile_cluts = memory_region(REGION_GFX4);
 	const bitmap_t *src_bitmap = tilemap_get_pixmap(src);
 	int src_y_mask=ysize-1;
 	int src_x_mask=xsize-1;
@@ -1004,81 +995,14 @@ static void draw_bg(running_machine *machine, bitmap_t *dst, tilemap *src, const
 	}
 }
 
-/* Draw the sky and ground, applying rotation (eventually). Experimental! */
-#if 0
-static void draw_ground(running_machine *machine, bitmap_t *dst, const rectangle *cliprect)
-{
-	int x, y;
-	const UINT8 *lut = memory_region(machine, "proms");
-
-	UINT16 gva = 0x180; // TODO
-	UINT8 sky_val = apache3_rotate_ctrl[1] & 0xff;
-
-	for (y = cliprect->min_y; y <= cliprect->max_y; ++y)
-	{
-		UINT16 rgdb = 0;//apache3_road_x_ram[gva & 0xff];
-		UINT16 gha = 0xf60; // test
-		int ln = (((lut[gva & 0x7f] & 0x7f) + (apache3_road_z & 0x7f)) >> 5) & 3;
-
-		if (gva & 0x100)
-		{
-			/* Sky */
-			for (x = cliprect->min_x; x <= cliprect->max_x; ++x)
-			{
-				*BITMAP_ADDR32(dst, y, x) = machine->pens[0x100 + (sky_val & 0x7f)];
-
-				/* Update horizontal counter? */
-				gha = (gha + 1) & 0xfff;
-			}
-		}
-		else
-		{
-			/* Ground */
-			for (x = cliprect->min_x; x <= cliprect->max_x; ++x)
-			{
-				UINT8 colour;
-				UINT16 hval;
-				UINT8 pixels;
-				int pix_sel;
-
-				hval = (rgdb + gha) & 0xfff; // Not quite
-
-				if (hval & 0x800)
-					hval ^= 0x1ff; // TEST
-				else
-					hval = hval;
-
-				pixels = apache3_g_ram[(((gva & 0xff) << 7) | ((hval >> 2) & 0x7f))];
-				pix_sel = hval & 3;
-
-				colour = (pixels >> (pix_sel << 1)) & 3;
-				colour = (BIT(hval, 11) << 4) | (colour << 2) | ln;
-
-				/* Draw the pixel */
-				*BITMAP_ADDR32(dst, y, x) = machine->pens[0x200 + colour];
-
-				/* Update horizontal counter */
-				gha = (gha + 1) & 0xfff;
-			}
-		}
-
-		/* Update sky counter */
-		sky_val++;
-		gva = (gva + 1) & 0x1ff;
-	}
-}
-#endif
 /**********************************************************************/
 
 VIDEO_UPDATE( apache3 )
 {
 	update_cluts(screen->machine, 1024, 0, 2048);
 
-	tilemap_set_scrollx(tx_layer,0,24);
-
-	bitmap_fill(bitmap,cliprect,screen->machine->pens[0]);
-	draw_sky(screen->machine, bitmap, cliprect, 256, apache3_rotate_ctrl[1]);
-//  draw_ground(screen->machine, bitmap, cliprect);
+	fillbitmap(bitmap,screen->machine->pens[0],cliprect);
+	draw_sky(screen->machine, bitmap, cliprect, 256, apache3_a0000[1]);
 	draw_sprites(screen->machine, bitmap,cliprect,0, (tatsumi_sprite_control_ram[0x20]&0x1000) ? 0x1000 : 0);
 	tilemap_draw(bitmap,cliprect,tx_layer,0,0);
 	return 0;
@@ -1094,11 +1018,11 @@ VIDEO_UPDATE( roundup5 )
 	tilemap_set_scrollx(tx_layer,0,24);
 	tilemap_set_scrolly(tx_layer,0,0); //(((roundupt_crt_reg[0xe]<<8)|roundupt_crt_reg[0xf])>>5) + 96);
 
-	bitmap_fill(bitmap,cliprect,screen->machine->pens[384]); // todo
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(bitmap,screen->machine->pens[384],cliprect); // todo
+	fillbitmap(priority_bitmap,0,cliprect);
 
-	draw_sprites(screen->machine, screen->machine->priority_bitmap,cliprect,1,(tatsumi_sprite_control_ram[0xe0]&0x1000) ? 0x1000 : 0); // Alpha pass only
-	draw_road(screen->machine, bitmap,cliprect,screen->machine->priority_bitmap);
+	draw_sprites(screen->machine, priority_bitmap,cliprect,1,(tatsumi_sprite_control_ram[0xe0]&0x1000) ? 0x1000 : 0); // Alpha pass only
+	draw_road(screen->machine, bitmap,cliprect,priority_bitmap);
 	draw_sprites(screen->machine, bitmap,cliprect,0,(tatsumi_sprite_control_ram[0xe0]&0x1000) ? 0x1000 : 0); // Full pass
 	tilemap_draw(bitmap,cliprect,tx_layer,0,0);
 	return 0;
@@ -1116,7 +1040,7 @@ VIDEO_UPDATE( cyclwarr )
 		bigfight_last_bank=bigfight_bank;
 	}
 
-	bitmap_fill(bitmap,cliprect,screen->machine->pens[0]);
+	fillbitmap(bitmap,screen->machine->pens[0],cliprect);
 
 	draw_bg(screen->machine, bitmap, layer3, &cyclwarr_videoram1[0x000], &cyclwarr_videoram1[0x100], cyclwarr_videoram1, bigfight_a40000[0], 8, -0x80, 512, 4096);
 	draw_bg(screen->machine, bitmap, layer2, &cyclwarr_videoram1[0x200], &cyclwarr_videoram1[0x300], cyclwarr_videoram1, bigfight_a40000[0], 8, -0x80, 512, 4096);
@@ -1140,7 +1064,7 @@ VIDEO_UPDATE( bigfight )
 		bigfight_last_bank=bigfight_bank;
 	}
 
-	bitmap_fill(bitmap,cliprect,screen->machine->pens[0]);
+	fillbitmap(bitmap,screen->machine->pens[0],cliprect);
 	draw_bg(screen->machine, bitmap, layer3, &cyclwarr_videoram1[0x000], &cyclwarr_videoram1[0x100], cyclwarr_videoram1, bigfight_a40000[0], 8, -0x40, 1024, 2048);
 	draw_bg(screen->machine, bitmap, layer2, &cyclwarr_videoram1[0x200], &cyclwarr_videoram1[0x300], cyclwarr_videoram1, bigfight_a40000[0], 8, -0x40, 1024, 2048);
 	draw_bg(screen->machine, bitmap, layer1, &cyclwarr_videoram0[0x000], &cyclwarr_videoram0[0x100], cyclwarr_videoram0, bigfight_a40000[0], 8, -0x40, 1024, 2048);

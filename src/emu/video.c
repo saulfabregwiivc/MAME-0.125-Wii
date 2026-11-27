@@ -15,8 +15,6 @@
 #include "debugger.h"
 #include "rendutil.h"
 #include "ui.h"
-#include "aviio.h"
-#include "deprecat.h"
 
 #include "snap.lh"
 
@@ -39,8 +37,7 @@
 #define SUBSECONDS_PER_SPEED_UPDATE	(ATTOSECONDS_PER_SECOND / 4)
 #define PAUSED_REFRESH_RATE			(30)
 #define MAX_VBLANK_CALLBACKS		(10)
-#define DEFAULT_FRAME_RATE			60
-#define DEFAULT_FRAME_PERIOD		ATTOTIME_IN_HZ(DEFAULT_FRAME_RATE)
+#define DEFAULT_FRAME_PERIOD		ATTOTIME_IN_HZ(60)
 
 
 
@@ -59,10 +56,9 @@ struct _screen_state
 	/* textures and bitmaps */
 	render_texture *		texture[2];				/* 2x textures for the screen bitmap */
 	bitmap_t *				bitmap[2];				/* 2x bitmaps for rendering */
-	bitmap_t *				burnin;					/* burn-in bitmap */
 	UINT8					curbitmap;				/* current bitmap index */
 	UINT8					curtexture;				/* current texture index */
-	INT32					texture_format;			/* texture format of bitmap for this screen */
+	bitmap_format			texture_format;			/* texture format of bitmap for this screen */
 	UINT8					changed;				/* has this bitmap changed? */
 	INT32					last_partial_scan;		/* scanline of last partial update */
 
@@ -81,7 +77,10 @@ struct _screen_state
 
 	/* screen specific VBLANK callbacks */
 	vblank_state_changed_func vblank_callback[MAX_VBLANK_CALLBACKS]; /* the array of callbacks */
-	void *					vblank_callback_param[MAX_VBLANK_CALLBACKS]; /* array of parameters */
+
+	/* movie recording */
+	mame_file *				movie_file;				/* handle to the open movie file */
+	UINT32 					movie_frame;			/* current movie frame number */
 };
 
 
@@ -127,16 +126,6 @@ struct _video_global
 	/* snapshot stuff */
 	render_target *			snap_target;			/* screen shapshot target */
 	bitmap_t *				snap_bitmap;			/* screen snapshot bitmap */
-	UINT8					snap_native;			/* are we using native per-screen layouts? */
-	INT32					snap_width;				/* width of snapshots (0 == auto) */
-	INT32					snap_height;			/* height of snapshots (0 == auto) */
-
-	/* movie recording */
-	mame_file *				mngfile;				/* handle to the open movie file */
-	avi_file *				avifile;				/* handle to the open movie file */
-	attotime				movie_frame_period;		/* period of a single movie frame */
-	attotime				movie_next_frame_time;	/* time of next frame */
-	UINT32 					movie_frame;			/* current movie frame number */
 };
 
 
@@ -173,13 +162,11 @@ static const UINT8 skiptable[FRAMESKIP_LEVELS][FRAMESKIP_LEVELS] =
 
 /* core implementation */
 static void video_exit(running_machine *machine);
-static void init_buffered_spriteram(running_machine *machine);
+static void init_buffered_spriteram(void);
 
 /* graphics decoding */
 static void allocate_graphics(running_machine *machine, const gfx_decode_entry *gfxdecodeinfo);
-
-static void realloc_screen_bitmaps(const device_config *screen);
-static STATE_POSTLOAD( video_screen_postload );
+static void decode_graphics(running_machine *machine, const gfx_decode_entry *gfxdecodeinfo);
 
 /* global rendering */
 static TIMER_CALLBACK( vblank_begin_callback );
@@ -201,12 +188,7 @@ static void create_snapshot_bitmap(const device_config *screen);
 static file_error mame_fopen_next(running_machine *machine, const char *pathoption, const char *extension, mame_file **file);
 
 /* movie recording */
-static void video_mng_record_frame(running_machine *machine);
-static void video_avi_record_frame(running_machine *machine);
-
-/* burn-in generation */
-static void video_update_burnin(running_machine *machine);
-static void video_finalize_burnin(const device_config *screen);
+static void movie_record_frame(const device_config *screen);
 
 /* software rendering */
 static void rgb888_draw_primitives(const render_primitive *primlist, void *dstdata, UINT32 width, UINT32 height, UINT32 pitch);
@@ -275,7 +257,7 @@ INLINE int effective_frameskip(void)
 INLINE int effective_throttle(running_machine *machine)
 {
 	/* if we're paused, or if the UI is active, we always throttle */
-	if (mame_is_paused(machine) || ui_is_menu_active())
+	if (mame_is_paused(machine) || ui_is_menu_active() || ui_is_slider_active())
 		return TRUE;
 
 	/* if we're fast forwarding, we don't throttle */
@@ -310,7 +292,6 @@ INLINE int original_speed_setting(void)
 void video_init(running_machine *machine)
 {
 	const char *filename;
-	const char *viewname;
 
 	/* validate */
 	assert(machine != NULL);
@@ -331,9 +312,12 @@ void video_init(running_machine *machine)
 	global.frameskip_level = options_get_int(mame_options(), OPTION_FRAMESKIP);
 	global.seconds_to_run = options_get_int(mame_options(), OPTION_SECONDS_TO_RUN);
 
+	/* set the first screen device as the primary - this will set NULL if screenless */
+	machine->primary_screen = video_screen_first(machine->config);
+
 	/* create spriteram buffers if necessary */
 	if (machine->config->video_attributes & VIDEO_BUFFERS_SPRITERAM)
-		init_buffered_spriteram(machine);
+		init_buffered_spriteram();
 
 	/* convert the gfx ROMs into character sets. This is done BEFORE calling the driver's */
 	/* palette_init() routine because it might need to check the machine->gfx[] data */
@@ -342,46 +326,32 @@ void video_init(running_machine *machine)
 
 	/* call the PALETTE_INIT function */
 	if (machine->config->init_palette != NULL)
-		(*machine->config->init_palette)(machine, memory_region(machine, "proms"));
+		(*machine->config->init_palette)(machine, memory_region(REGION_PROMS));
+
+	/* actually decode the graphics */
+	if (machine->config->gfxdecodeinfo != NULL)
+		decode_graphics(machine, machine->config->gfxdecodeinfo);
+
+	/* reset video statics and get out of here */
+	pdrawgfx_shadow_lowpri = 0;
 
 	/* create a render target for snapshots */
-	viewname = options_get_string(mame_options(), OPTION_SNAPVIEW);
-	global.snap_native = (machine->primary_screen != NULL && (viewname[0] == 0 || strcmp(viewname, "native") == 0));
-
-	/* the native target is hard-coded to our internal layout and has all options disabled */
-	if (global.snap_native)
+	if (machine->primary_screen != NULL)
 	{
-		global.snap_target = render_target_alloc(machine, layout_snap, RENDER_CREATE_SINGLE_FILE | RENDER_CREATE_HIDDEN);
+		global.snap_target = render_target_alloc(layout_snap, RENDER_CREATE_SINGLE_FILE | RENDER_CREATE_HIDDEN);
 		assert(global.snap_target != NULL);
 		render_target_set_layer_config(global.snap_target, 0);
 	}
 
-	/* other targets select the specified view and turn off effects */
-	else
-	{
-		global.snap_target = render_target_alloc(machine, NULL, RENDER_CREATE_HIDDEN);
-		assert(global.snap_target != NULL);
-		render_target_set_view(global.snap_target, video_get_view_for_target(machine, global.snap_target, viewname, 0, 1));
-		render_target_set_layer_config(global.snap_target, render_target_get_layer_config(global.snap_target) & ~LAYER_CONFIG_ENABLE_SCREEN_OVERLAY);
-	}
-
-	/* extract snap resolution if present */
-	if (sscanf(options_get_string(mame_options(), OPTION_SNAPSIZE), "%dx%d", &global.snap_width, &global.snap_height) != 2)
-		global.snap_width = global.snap_height = 0;
-
 	/* start recording movie if specified */
 	filename = options_get_string(mame_options(), OPTION_MNGWRITE);
-	if (filename[0] != 0)
-		video_mng_begin_recording(machine, filename);
-
-	filename = options_get_string(mame_options(), OPTION_AVIWRITE);
-	if (filename[0] != 0)
-		video_avi_begin_recording(machine, filename);
+	if ((filename[0] != 0) && (machine->primary_screen != NULL))
+		video_movie_begin_recording(machine->primary_screen, filename);
 
 	/* if no screens, create a periodic timer to drive updates */
 	if (machine->primary_screen == NULL)
 	{
-		global.screenless_frame_timer = timer_alloc(machine, screenless_update_callback, NULL);
+		global.screenless_frame_timer = timer_alloc(screenless_update_callback, NULL);
 		timer_adjust_periodic(global.screenless_frame_timer, DEFAULT_FRAME_PERIOD, 0, DEFAULT_FRAME_PERIOD);
 	}
 }
@@ -400,12 +370,12 @@ static void video_exit(running_machine *machine)
 	assert(machine->config != NULL);
 
 	/* stop recording any movie */
-	video_mng_end_recording(machine);
-	video_avi_end_recording(machine);
+	if (machine->primary_screen != NULL)
+		video_movie_end_recording(machine->primary_screen);
 
 	/* free all the graphics elements */
 	for (i = 0; i < MAX_GFX_ELEMENTS; i++)
-		gfx_element_free(machine->gfx[i]);
+		freegfx(machine->gfx[i]);
 
 	/* free the snapshot target */
 	if (global.snap_target != NULL)
@@ -429,24 +399,24 @@ static void video_exit(running_machine *machine)
     double-buffered spriteram
 -------------------------------------------------*/
 
-static void init_buffered_spriteram(running_machine *machine)
+static void init_buffered_spriteram(void)
 {
 	assert_always(spriteram_size != 0, "Video buffers spriteram but spriteram_size is 0");
 
 	/* allocate memory for the back buffer */
-	buffered_spriteram = auto_alloc_array(machine, UINT8, spriteram_size);
+	buffered_spriteram = auto_malloc(spriteram_size);
 
 	/* register for saving it */
-	state_save_register_global_pointer(machine, buffered_spriteram, spriteram_size);
+	state_save_register_global_pointer(buffered_spriteram, spriteram_size);
 
-	/* do the same for the second back buffer, if present */
+	/* do the same for the secon back buffer, if present */
 	if (spriteram_2_size)
 	{
 		/* allocate memory */
-		buffered_spriteram_2 = auto_alloc_array(machine, UINT8, spriteram_2_size);
+		buffered_spriteram_2 = auto_malloc(spriteram_2_size);
 
 		/* register for saving it */
-		state_save_register_global_pointer(machine, buffered_spriteram_2, spriteram_2_size);
+		state_save_register_global_pointer(buffered_spriteram_2, spriteram_2_size);
 	}
 
 	/* make 16-bit and 32-bit pointer variants */
@@ -469,29 +439,27 @@ static void init_buffered_spriteram(running_machine *machine)
 
 static void allocate_graphics(running_machine *machine, const gfx_decode_entry *gfxdecodeinfo)
 {
-	int curgfx;
+	int i;
 
 	/* loop over all elements */
-	for (curgfx = 0; curgfx < MAX_GFX_ELEMENTS && gfxdecodeinfo[curgfx].gfxlayout != NULL; curgfx++)
+	for (i = 0; i < MAX_GFX_ELEMENTS && gfxdecodeinfo[i].memory_region != -1; i++)
 	{
-		const gfx_decode_entry *gfxdecode = &gfxdecodeinfo[curgfx];
-		UINT32 region_length = 8 * memory_region_length(machine, gfxdecode->memory_region);
-		const UINT8 *region_base = memory_region(machine, gfxdecode->memory_region);
-		UINT32 xscale = (gfxdecode->xscale == 0) ? 1 : gfxdecode->xscale;
-		UINT32 yscale = (gfxdecode->yscale == 0) ? 1 : gfxdecode->yscale;
+		int region_length = 8 * memory_region_length(gfxdecodeinfo[i].memory_region);
+		int xscale = (gfxdecodeinfo[i].xscale == 0) ? 1 : gfxdecodeinfo[i].xscale;
+		int yscale = (gfxdecodeinfo[i].yscale == 0) ? 1 : gfxdecodeinfo[i].yscale;
 		UINT32 *extpoffs, extxoffs[MAX_ABS_GFX_SIZE], extyoffs[MAX_ABS_GFX_SIZE];
-		const gfx_layout *gl = gfxdecode->gfxlayout;
+		gfx_layout glcopy;
+		const gfx_layout *gl = gfxdecodeinfo[i].gfxlayout;
 		int israw = (gl->planeoffset[0] == GFX_RAW);
 		int planes = gl->planes;
-		UINT32 width = gl->width;
-		UINT32 height = gl->height;
+		UINT16 width = gl->width;
+		UINT16 height = gl->height;
 		UINT32 total = gl->total;
 		UINT32 charincrement = gl->charincrement;
-		gfx_layout glcopy;
 		int j;
 
 		/* make a copy of the layout */
-		glcopy = *gfxdecode->gfxlayout;
+		glcopy = *gfxdecodeinfo[i].gfxlayout;
 
 		/* copy the X and Y offsets into temporary arrays */
 		memcpy(extxoffs, glcopy.xoffset, sizeof(glcopy.xoffset));
@@ -526,7 +494,8 @@ static void allocate_graphics(running_machine *machine, const gfx_decode_entry *
 		/* if the character count is a region fraction, compute the effective total */
 		if (IS_FRAC(total))
 		{
-			assert(region_length != 0);
+			if (region_length == 0)
+				continue;
 			total = region_length / charincrement * FRAC_NUM(total) / FRAC_DEN(total);
 		}
 
@@ -538,10 +507,7 @@ static void allocate_graphics(running_machine *machine, const gfx_decode_entry *
 			{
 				UINT32 value = extpoffs[j];
 				if (IS_FRAC(value))
-				{
-					assert(region_length != 0);
 					extpoffs[j] = FRAC_OFFSET(value) + region_length * FRAC_NUM(value) / FRAC_DEN(value);
-				}
 			}
 
 			/* loop over all the X/Y offsets, converting fractions */
@@ -549,27 +515,21 @@ static void allocate_graphics(running_machine *machine, const gfx_decode_entry *
 			{
 				UINT32 value = extxoffs[j];
 				if (IS_FRAC(value))
-				{
-					assert(region_length != 0);
 					extxoffs[j] = FRAC_OFFSET(value) + region_length * FRAC_NUM(value) / FRAC_DEN(value);
-				}
 			}
 
 			for (j = 0; j < height; j++)
 			{
 				UINT32 value = extyoffs[j];
 				if (IS_FRAC(value))
-				{
-					assert(region_length != 0);
 					extyoffs[j] = FRAC_OFFSET(value) + region_length * FRAC_NUM(value) / FRAC_DEN(value);
-				}
 			}
 		}
 
 		/* otherwise, just use the line modulo */
 		else
 		{
-			int base = gfxdecode->start;
+			int base = gfxdecodeinfo[i].start;
 			int end = region_length/8;
 			int linemod = gl->yoffset[0];
 			while (total > 0)
@@ -588,8 +548,58 @@ static void allocate_graphics(running_machine *machine, const gfx_decode_entry *
 		glcopy.total = total;
 
 		/* allocate the graphics */
-		machine->gfx[curgfx] = gfx_element_alloc(machine, &glcopy, (region_base != NULL) ? region_base + gfxdecode->start : NULL, gfxdecode->total_color_codes, gfxdecode->color_codes_start);
+		machine->gfx[i] = allocgfx(&glcopy);
+
+		/* if we have a remapped colortable, point our local colortable to it */
+		machine->gfx[i]->total_colors = gfxdecodeinfo[i].total_color_codes;
+		machine->gfx[i]->color_base = machine->config->gfxdecodeinfo[i].color_codes_start;
 	}
+}
+
+
+/*-------------------------------------------------
+    decode_graphics - decode the graphics
+-------------------------------------------------*/
+
+static void decode_graphics(running_machine *machine, const gfx_decode_entry *gfxdecodeinfo)
+{
+	int totalgfx = 0, curgfx = 0;
+	char buffer[200];
+	int i;
+
+	/* count total graphics elements */
+	for (i = 0; i < MAX_GFX_ELEMENTS; i++)
+		if (machine->gfx[i] != NULL)
+			totalgfx += machine->gfx[i]->total_elements;
+
+	/* loop over all elements */
+	for (i = 0; i < MAX_GFX_ELEMENTS; i++)
+		if (machine->gfx[i] != NULL)
+		{
+			/* if we have a valid region, decode it now */
+			if (gfxdecodeinfo[i].memory_region > REGION_INVALID)
+			{
+				UINT8 *region_base = memory_region(gfxdecodeinfo[i].memory_region);
+				gfx_element *gfx = machine->gfx[i];
+				int j;
+
+				/* now decode the actual graphics */
+				for (j = 0; j < gfx->total_elements; j += 1024)
+				{
+					int num_to_decode = (j + 1024 < gfx->total_elements) ? 1024 : (gfx->total_elements - j);
+					decodegfx(gfx, region_base + gfxdecodeinfo[i].start, j, num_to_decode);
+					curgfx += num_to_decode;
+
+					/* display some startup text */
+					sprintf(buffer, "Decoding (%d%%)", curgfx * 100 / totalgfx);
+					ui_set_startup_text(machine, buffer, FALSE);
+				}
+			}
+
+			/* otherwise, clear the target region */
+			else
+				memset(machine->gfx[i]->gfxdata, 0, machine->gfx[i]->char_modulo * machine->gfx[i]->total_elements);
+		}
 }
 
 
@@ -606,25 +616,78 @@ static void allocate_graphics(running_machine *machine, const gfx_decode_entry *
 void video_screen_configure(const device_config *screen, int width, int height, const rectangle *visarea, attoseconds_t frame_period)
 {
 	screen_state *state = get_safe_token(screen);
-	screen_config *config = (screen_config *)screen->inline_config;
+	screen_config *config = screen->inline_config;
 
 	/* validate arguments */
 	assert(width > 0);
 	assert(height > 0);
 	assert(visarea != NULL);
-	assert(visarea->min_x >= 0);
-	assert(visarea->min_y >= 0);
-	assert(config->type == SCREEN_TYPE_VECTOR || visarea->min_x < width);
-	assert(config->type == SCREEN_TYPE_VECTOR || visarea->min_y < height);
 	assert(frame_period > 0);
 
-	/* fill in the new parameters */
+	/* reallocate bitmap if necessary */
+	if (config->type != SCREEN_TYPE_VECTOR)
+	{
+		int curwidth = 0, curheight = 0;
+
+		/* reality checks */
+		assert(visarea->min_x >= 0);
+		assert(visarea->min_y >= 0);
+		assert(visarea->min_x < width);
+		assert(visarea->min_y < height);
+
+		/* extract the current width/height from the bitmap */
+		if (state->bitmap[0] != NULL)
+		{
+			curwidth = state->bitmap[0]->width;
+			curheight = state->bitmap[0]->height;
+		}
+
+		/* if we're too small to contain this width/height, reallocate our bitmaps and textures */
+		if (width > curwidth || height > curheight)
+		{
+			bitmap_format screen_format = config->format;
+
+			/* free what we have currently */
+			if (state->texture[0] != NULL)
+				render_texture_free(state->texture[0]);
+			if (state->texture[1] != NULL)
+				render_texture_free(state->texture[1]);
+			if (state->bitmap[0] != NULL)
+				bitmap_free(state->bitmap[0]);
+			if (state->bitmap[1] != NULL)
+				bitmap_free(state->bitmap[1]);
+
+			/* compute new width/height */
+			curwidth = MAX(width, curwidth);
+			curheight = MAX(height, curheight);
+
+			/* choose the texture format - convert the screen format to a texture format */
+			switch (screen_format)
+			{
+				case BITMAP_FORMAT_INDEXED16:	state->texture_format = TEXFORMAT_PALETTE16;		break;
+				case BITMAP_FORMAT_RGB15:		state->texture_format = TEXFORMAT_RGB15;			break;
+				case BITMAP_FORMAT_RGB32:		state->texture_format = TEXFORMAT_RGB32;			break;
+				default:						fatalerror("Invalid bitmap format!");	break;
+			}
+
+			/* allocate bitmaps */
+			state->bitmap[0] = bitmap_alloc(curwidth, curheight, screen_format);
+			bitmap_set_palette(state->bitmap[0], screen->machine->palette);
+			state->bitmap[1] = bitmap_alloc(curwidth, curheight, screen_format);
+			bitmap_set_palette(state->bitmap[1], screen->machine->palette);
+
+			/* allocate textures */
+			state->texture[0] = render_texture_alloc(NULL, NULL);
+			render_texture_set_bitmap(state->texture[0], state->bitmap[0], visarea, 0, state->texture_format);
+			state->texture[1] = render_texture_alloc(NULL, NULL);
+			render_texture_set_bitmap(state->texture[1], state->bitmap[1], visarea, 0, state->texture_format);
+		}
+	}
+
+	/* now fill in the new parameters */
 	state->width = width;
 	state->height = height;
 	state->visarea = *visarea;
-
-	/* reallocate bitmap if necessary */
-	realloc_screen_bitmaps(screen);
 
 	/* compute timing parameters */
 	state->frame_period = frame_period;
@@ -633,7 +696,7 @@ void video_screen_configure(const device_config *screen, int width, int height, 
 
 	/* if there has been no VBLANK time specified in the MACHINE_DRIVER, compute it now
        from the visible area, otherwise just used the supplied value */
-	if (config->vblank == 0 && !config->oldstyle_vblank_supplied)
+	if ((config->vblank == 0) && !config->oldstyle_vblank_supplied)
 		state->vblank_period = state->scantime * (height - (visarea->max_y + 1 - visarea->min_y));
 	else
 		state->vblank_period = config->vblank;
@@ -650,71 +713,6 @@ void video_screen_configure(const device_config *screen, int width, int height, 
 
 	/* adjust speed if necessary */
 	update_refresh_speed(screen->machine);
-}
-
-
-/*-------------------------------------------------
-    realloc_screen_bitmaps - reallocate screen
-    bitmaps as necessary
--------------------------------------------------*/
-
-static void realloc_screen_bitmaps(const device_config *screen)
-{
-	screen_state *state = get_safe_token(screen);
-	screen_config *config = (screen_config *)screen->inline_config;
-	if (config->type != SCREEN_TYPE_VECTOR)
-	{
-		int curwidth = 0, curheight = 0;
-
-		/* extract the current width/height from the bitmap */
-		if (state->bitmap[0] != NULL)
-		{
-			curwidth = state->bitmap[0]->width;
-			curheight = state->bitmap[0]->height;
-		}
-
-		/* if we're too small to contain this width/height, reallocate our bitmaps and textures */
-		if (state->width > curwidth || state->height > curheight)
-		{
-			bitmap_format screen_format = config->format;
-			palette_t *palette;
-
-			/* free what we have currently */
-			if (state->texture[0] != NULL)
-				render_texture_free(state->texture[0]);
-			if (state->texture[1] != NULL)
-				render_texture_free(state->texture[1]);
-			if (state->bitmap[0] != NULL)
-				bitmap_free(state->bitmap[0]);
-			if (state->bitmap[1] != NULL)
-				bitmap_free(state->bitmap[1]);
-
-			/* compute new width/height */
-			curwidth = MAX(state->width, curwidth);
-			curheight = MAX(state->height, curheight);
-
-			/* choose the texture format - convert the screen format to a texture format */
-			switch (screen_format)
-			{
-				case BITMAP_FORMAT_INDEXED16:	state->texture_format = TEXFORMAT_PALETTE16;	palette = screen->machine->palette;	break;
-				case BITMAP_FORMAT_RGB15:		state->texture_format = TEXFORMAT_RGB15;		palette = NULL;						break;
-				case BITMAP_FORMAT_RGB32:		state->texture_format = TEXFORMAT_RGB32;		palette = NULL;						break;
-				default:						fatalerror("Invalid bitmap format!");												break;
-			}
-
-			/* allocate bitmaps */
-			state->bitmap[0] = bitmap_alloc(curwidth, curheight, screen_format);
-			bitmap_set_palette(state->bitmap[0], screen->machine->palette);
-			state->bitmap[1] = bitmap_alloc(curwidth, curheight, screen_format);
-			bitmap_set_palette(state->bitmap[1], screen->machine->palette);
-
-			/* allocate textures */
-			state->texture[0] = render_texture_alloc(NULL, NULL);
-			render_texture_set_bitmap(state->texture[0], state->bitmap[0], &state->visarea, state->texture_format, palette);
-			state->texture[1] = render_texture_alloc(NULL, NULL);
-			render_texture_set_bitmap(state->texture[1], state->bitmap[1], &state->visarea, state->texture_format, palette);
-		}
-	}
 }
 
 
@@ -796,13 +794,13 @@ int video_screen_update_partial(const device_config *screen, int scanline)
 	{
 		UINT32 flags = UPDATE_HAS_NOT_CHANGED;
 
-		profiler_mark_start(PROFILER_VIDEO);
+		profiler_mark(PROFILER_VIDEO);
 		LOG_PARTIAL_UPDATES(("updating %d-%d\n", clip.min_y, clip.max_y));
 
 		if (screen->machine->config->video_update != NULL)
 			flags = (*screen->machine->config->video_update)(screen, state->bitmap[state->curbitmap], &clip);
 		global.partial_updates_this_frame++;
-		profiler_mark_end();
+		profiler_mark(PROFILER_END);
 
 		/* if we modified the bitmap, we have to commit */
 		state->changed |= ~flags & UPDATE_HAS_NOT_CHANGED;
@@ -835,7 +833,7 @@ void video_screen_update_now(const device_config *screen)
        we only update up to the previous scanline.
        This minimizes the number of pixels that might be drawn
        incorrectly until we support a pixel level granularity */
-	if (current_hpos < (state->width / 2) && current_vpos > 0)
+	if ((current_hpos < (state->width / 2)) && (current_vpos > 0))
 		current_vpos = current_vpos - 1;
 
 	video_screen_update_partial(screen, current_vpos);
@@ -851,7 +849,7 @@ void video_screen_update_now(const device_config *screen)
 int video_screen_get_vpos(const device_config *screen)
 {
 	screen_state *state = get_safe_token(screen);
-	attoseconds_t delta = attotime_to_attoseconds(attotime_sub(timer_get_time(screen->machine), state->vblank_start_time));
+	attoseconds_t delta = attotime_to_attoseconds(attotime_sub(timer_get_time(), state->vblank_start_time));
 	int vpos;
 
 	/* round to the nearest pixel */
@@ -874,7 +872,7 @@ int video_screen_get_vpos(const device_config *screen)
 int video_screen_get_hpos(const device_config *screen)
 {
 	screen_state *state = get_safe_token(screen);
-	attoseconds_t delta = attotime_to_attoseconds(attotime_sub(timer_get_time(screen->machine), state->vblank_start_time));
+	attoseconds_t delta = attotime_to_attoseconds(attotime_sub(timer_get_time(), state->vblank_start_time));
 	int vpos;
 
 	/* round to the nearest pixel */
@@ -904,7 +902,7 @@ int video_screen_get_vblank(const device_config *screen)
 	/* we should never be called with no VBLANK period - indication of a buggy driver */
 	assert(state->vblank_period != 0);
 
-	return (attotime_compare(timer_get_time(screen->machine), state->vblank_end_time) < 0);
+	return (attotime_compare(timer_get_time(), state->vblank_end_time) < 0);
 }
 
 
@@ -963,7 +961,7 @@ const rectangle *video_screen_get_visible_area(const device_config *screen)
 attotime video_screen_get_time_until_pos(const device_config *screen, int vpos, int hpos)
 {
 	screen_state *state = get_safe_token(screen);
-	attoseconds_t curdelta = attotime_to_attoseconds(attotime_sub(timer_get_time(screen->machine), state->vblank_start_time));
+	attoseconds_t curdelta = attotime_to_attoseconds(attotime_sub(timer_get_time(), state->vblank_start_time));
 	attoseconds_t targetdelta;
 
 	/* validate arguments */
@@ -1011,7 +1009,7 @@ attotime video_screen_get_time_until_vblank_end(const device_config *screen)
 {
 	attotime ret;
 	screen_state *state = get_safe_token(screen);
-	attotime current_time = timer_get_time(screen->machine);
+	attotime current_time = timer_get_time();
 
 	/* we are in the VBLANK region, compute the time until the end of the current VBLANK period */
 	if (video_screen_get_vblank(screen))
@@ -1065,7 +1063,7 @@ attotime video_screen_get_frame_period(const device_config *screen)
 
 	/* a lot of modules want to the period of the primary screen, so
        if we are screenless, return something reasonable so that we don't fall over */
-	if (screen == NULL || !screen->started || video_screen_count(screen->machine->config) == 0)
+	if (screen == NULL || video_screen_count(screen->machine->config) == 0)
 	{
 		ret = DEFAULT_FRAME_PERIOD;
 	}
@@ -1097,10 +1095,10 @@ UINT64 video_screen_get_frame_number(const device_config *screen)
     VBLANK callback for a specific screen
 -------------------------------------------------*/
 
-void video_screen_register_vblank_callback(const device_config *screen, vblank_state_changed_func vblank_callback, void *param)
+void video_screen_register_vblank_callback(const device_config *screen, vblank_state_changed_func vblank_callback)
 {
-	screen_state *state = get_safe_token(screen);
 	int i, found;
+	screen_state *state = get_safe_token(screen);
 
 	/* validate arguments */
 	assert(vblank_callback != NULL);
@@ -1121,10 +1119,7 @@ void video_screen_register_vblank_callback(const device_config *screen, vblank_s
 
 	/* if not found, register and increment count */
 	if (!found)
-	{
 		state->vblank_callback[i] = vblank_callback;
-		state->vblank_callback_param[i] = param;
-	}
 }
 
 
@@ -1140,8 +1135,8 @@ void video_screen_register_vblank_callback(const device_config *screen, vblank_s
 static DEVICE_START( video_screen )
 {
 	const device_config *screen = device;
+	char unique_tag[40];
 	screen_state *state = get_safe_token(screen);
-	render_container_user_settings settings;
 	render_container *container;
 	screen_config *config;
 
@@ -1157,39 +1152,37 @@ static DEVICE_START( video_screen )
 	assert(container != NULL);
 
 	/* get and validate the configuration */
-	config = (screen_config *)screen->inline_config;
+	config = screen->inline_config;
 	assert(config->width > 0);
 	assert(config->height > 0);
 	assert(config->refresh > 0);
 	assert(config->visarea.min_x >= 0);
-	assert(config->visarea.max_x < config->width || config->type == SCREEN_TYPE_VECTOR);
+	assert((config->visarea.max_x < config->width) || (config->type == SCREEN_TYPE_VECTOR));
 	assert(config->visarea.max_x > config->visarea.min_x);
 	assert(config->visarea.min_y >= 0);
-	assert(config->visarea.max_y < config->height || config->type == SCREEN_TYPE_VECTOR);
+	assert((config->visarea.max_y < config->height) || (config->type == SCREEN_TYPE_VECTOR));
 	assert(config->visarea.max_y > config->visarea.min_y);
 
 	/* allocate the VBLANK timers */
-	state->vblank_begin_timer = timer_alloc(screen->machine, vblank_begin_callback, (void *)screen);
-	state->vblank_end_timer = timer_alloc(screen->machine, vblank_end_callback, (void *)screen);
+	state->vblank_begin_timer = timer_alloc(vblank_begin_callback, (void *)screen);
+	state->vblank_end_timer = timer_alloc(vblank_end_callback, (void *)screen);
 
 	/* allocate a timer to reset partial updates */
-	state->scanline0_timer = timer_alloc(screen->machine, scanline0_callback, (void *)screen);
+	state->scanline0_timer = timer_alloc(scanline0_callback, (void *)screen);
 
 	/* configure the default cliparea */
-	render_container_get_user_settings(container, &settings);
 	if (config->xoffset != 0)
-		settings.xoffset = config->xoffset;
+		render_container_set_xoffset(container, config->xoffset);
 	if (config->yoffset != 0)
-		settings.yoffset = config->yoffset;
+		render_container_set_yoffset(container, config->yoffset);
 	if (config->xscale != 0)
-		settings.xscale = config->xscale;
+		render_container_set_xscale(container, config->xscale);
 	if (config->yscale != 0)
-		settings.yscale = config->yscale;
-	render_container_set_user_settings(container, &settings);
+		render_container_set_yscale(container, config->yscale);
 
 	/* allocate a timer to generate per-scanline updates */
 	if (screen->machine->config->video_attributes & VIDEO_UPDATE_SCANLINE)
-		state->scanline_timer = timer_alloc(screen->machine, scanline_update_callback, (void *)screen);
+		state->scanline_timer = timer_alloc(scanline_update_callback, (void *)screen);
 
 	/* configure the screen with the default parameters */
 	video_screen_configure(screen, config->width, config->height, &config->visarea, config->refresh);
@@ -1202,48 +1195,15 @@ static DEVICE_START( video_screen )
 	if (screen->machine->config->video_attributes & VIDEO_UPDATE_SCANLINE)
 		timer_adjust_oneshot(state->scanline_timer, video_screen_get_time_until_pos(screen, 0, 0), 0);
 
-	/* create burn-in bitmap */
-	if (options_get_int(mame_options(), OPTION_BURNIN) > 0)
-	{
-		int width, height;
-		if (sscanf(options_get_string(mame_options(), OPTION_SNAPSIZE), "%dx%d", &width, &height) != 2 || width == 0 || height == 0)
-			width = height = 300;
-		state->burnin = bitmap_alloc(width, height, BITMAP_FORMAT_INDEXED64);
-		if (state->burnin == NULL)
-			fatalerror("Error allocating burn-in bitmap for screen at (%dx%d)\n", width, height);
-		bitmap_fill(state->burnin, NULL, 0);
-	}
+	/* register for save states */
+	assert(strlen(screen->tag) < 30);
+	state_save_combine_module_and_tag(unique_tag, "video_screen", screen->tag);
 
-	state_save_register_device_item(screen, 0, state->width);
-	state_save_register_device_item(screen, 0, state->height);
-	state_save_register_device_item(screen, 0, state->visarea.min_x);
-	state_save_register_device_item(screen, 0, state->visarea.min_y);
-	state_save_register_device_item(screen, 0, state->visarea.max_x);
-	state_save_register_device_item(screen, 0, state->visarea.max_y);
-	state_save_register_device_item(screen, 0, state->last_partial_scan);
-	state_save_register_device_item(screen, 0, state->frame_period);
-	state_save_register_device_item(screen, 0, state->scantime);
-	state_save_register_device_item(screen, 0, state->pixeltime);
-	state_save_register_device_item(screen, 0, state->vblank_period);
-	state_save_register_device_item(screen, 0, state->vblank_start_time.seconds);
-	state_save_register_device_item(screen, 0, state->vblank_start_time.attoseconds);
-	state_save_register_device_item(screen, 0, state->vblank_end_time.seconds);
-	state_save_register_device_item(screen, 0, state->vblank_end_time.attoseconds);
-	state_save_register_device_item(screen, 0, state->frame_number);
-	state_save_register_postload(device->machine, video_screen_postload, (void *)device);
-}
-
-
-/*-------------------------------------------------
-    video_screen_postload - after a state load,
-    reconfigure each screen
--------------------------------------------------*/
-
-static STATE_POSTLOAD( video_screen_postload )
-{
-	const device_config *screen = (const device_config *)param;
-	realloc_screen_bitmaps(screen);
-	global.movie_next_frame_time = timer_get_time(machine);
+	state_save_register_item(unique_tag, 0, state->vblank_start_time.seconds);
+	state_save_register_item(unique_tag, 0, state->vblank_start_time.attoseconds);
+	state_save_register_item(unique_tag, 0, state->vblank_end_time.seconds);
+	state_save_register_item(unique_tag, 0, state->vblank_end_time.attoseconds);
+	state_save_register_item(unique_tag, 0, state->frame_number);
 }
 
 
@@ -1265,10 +1225,19 @@ static DEVICE_STOP( video_screen )
 		bitmap_free(state->bitmap[0]);
 	if (state->bitmap[1] != NULL)
 		bitmap_free(state->bitmap[1]);
-	if (state->burnin != NULL)
+}
+
+
+/*-------------------------------------------------
+    video_screen_set_info - device set info
+    callback
+-------------------------------------------------*/
+
+static DEVICE_SET_INFO( video_screen )
+{
+	switch (state)
 	{
-		video_finalize_burnin(screen);
-		bitmap_free(state->burnin);
+		/* no parameters to set */
 	}
 }
 
@@ -1288,16 +1257,17 @@ DEVICE_GET_INFO( video_screen )
 		case DEVINFO_INT_CLASS:					info->i = DEVICE_CLASS_VIDEO;			break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
+		case DEVINFO_FCT_SET_INFO:				info->set_info = DEVICE_SET_INFO_NAME(video_screen); break;
 		case DEVINFO_FCT_START:					info->start = DEVICE_START_NAME(video_screen); break;
 		case DEVINFO_FCT_STOP:					info->stop = DEVICE_STOP_NAME(video_screen); break;
 		case DEVINFO_FCT_RESET:					/* Nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:					strcpy(info->s, "Raster");				break;
-		case DEVINFO_STR_FAMILY:				strcpy(info->s, "Video Screen");		break;
-		case DEVINFO_STR_VERSION:				strcpy(info->s, "1.0");					break;
-		case DEVINFO_STR_SOURCE_FILE:			strcpy(info->s, __FILE__);				break;
-		case DEVINFO_STR_CREDITS:				strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case DEVINFO_STR_NAME:					info->s = "Raster";						break;
+		case DEVINFO_STR_FAMILY:				info->s = "Video Screen";				break;
+		case DEVINFO_STR_VERSION:				info->s = "1.0";						break;
+		case DEVINFO_STR_SOURCE_FILE:			info->s = __FILE__;						break;
+		case DEVINFO_STR_CREDITS:				info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 
@@ -1315,19 +1285,19 @@ DEVICE_GET_INFO( video_screen )
 static TIMER_CALLBACK( vblank_begin_callback )
 {
 	int i;
-	const device_config *screen = (const device_config *)ptr;
+	device_config *screen = ptr;
 	screen_state *state = get_safe_token(screen);
 
 	/* reset the starting VBLANK time */
-	state->vblank_start_time = timer_get_time(machine);
+	state->vblank_start_time = timer_get_time();
 	state->vblank_end_time = attotime_add_attoseconds(state->vblank_start_time, state->vblank_period);
 
 	/* call the screen specific callbacks */
 	for (i = 0; state->vblank_callback[i] != NULL; i++)
-		(*state->vblank_callback[i])(screen, state->vblank_callback_param[i], TRUE);
+		(*state->vblank_callback[i])(screen, TRUE);
 
 	/* if this is the primary screen and we need to update now */
-	if (screen == machine->primary_screen && !(machine->config->video_attributes & VIDEO_UPDATE_AFTER_VBLANK))
+	if ((screen == machine->primary_screen) && !(machine->config->video_attributes & VIDEO_UPDATE_AFTER_VBLANK))
 		video_frame_update(machine, FALSE);
 
 	/* reset the VBLANK start timer for the next frame */
@@ -1335,7 +1305,7 @@ static TIMER_CALLBACK( vblank_begin_callback )
 
 	/* if no VBLANK period, call the VBLANK end callback immedietely, otherwise reset the timer */
 	if (state->vblank_period == 0)
-		vblank_end_callback(machine, ptr, 0);
+		vblank_end_callback(machine, screen, 0);
 	else
 		timer_adjust_oneshot(state->vblank_end_timer, video_screen_get_time_until_vblank_end(screen), 0);
 }
@@ -1349,15 +1319,15 @@ static TIMER_CALLBACK( vblank_begin_callback )
 static TIMER_CALLBACK( vblank_end_callback )
 {
 	int i;
-	const device_config *screen = (const device_config *)ptr;
+	const device_config *screen = ptr;
 	screen_state *state = get_safe_token(screen);
 
 	/* call the screen specific callbacks */
 	for (i = 0; state->vblank_callback[i] != NULL; i++)
-		(*state->vblank_callback[i])(screen, state->vblank_callback_param[i], FALSE);
+		(*state->vblank_callback[i])(screen, FALSE);
 
 	/* if this is the primary screen and we need to update now */
-	if (screen == machine->primary_screen && (machine->config->video_attributes & VIDEO_UPDATE_AFTER_VBLANK))
+	if ((screen == machine->primary_screen) && (machine->config->video_attributes & VIDEO_UPDATE_AFTER_VBLANK))
 		video_frame_update(machine, FALSE);
 
 	/* increment the frame number counter */
@@ -1384,7 +1354,7 @@ static TIMER_CALLBACK( screenless_update_callback )
 
 static TIMER_CALLBACK( scanline0_callback )
 {
-	const device_config *screen = (const device_config *)ptr;
+	const device_config *screen = ptr;
 	screen_state *state = get_safe_token(screen);
 
 	/* reset partial updates */
@@ -1402,7 +1372,7 @@ static TIMER_CALLBACK( scanline0_callback )
 
 static TIMER_CALLBACK( scanline_update_callback )
 {
-	const device_config *screen = (const device_config *)ptr;
+	const device_config *screen = ptr;
 	screen_state *state = get_safe_token(screen);
 	int scanline = param;
 
@@ -1425,7 +1395,7 @@ static TIMER_CALLBACK( scanline_update_callback )
 
 void video_frame_update(running_machine *machine, int debug)
 {
-	attotime current_time = timer_get_time(machine);
+	attotime current_time = timer_get_time();
 	int skipped_it = global.skipping_this_frame;
 	int phase = mame_get_phase(machine);
 
@@ -1455,9 +1425,9 @@ void video_frame_update(running_machine *machine, int debug)
 		update_throttle(machine, current_time);
 
 	/* ask the OSD to update */
-	profiler_mark_start(PROFILER_BLIT);
+	profiler_mark(PROFILER_BLIT);
 	osd_update(machine, !debug && skipped_it);
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 
 	/* perform tasks for this frame */
 	if (!debug)
@@ -1475,7 +1445,7 @@ void video_frame_update(running_machine *machine, int debug)
 	if (phase == MAME_PHASE_RUNNING)
 	{
 		/* reset partial updates if we're paused or if the debugger is active */
-		if (machine->primary_screen != NULL && (mame_is_paused(machine) || debug || debugger_within_instruction_hook(machine)))
+		if ((machine->primary_screen != NULL) && (mame_is_paused(machine) || debug || mame_debug_is_active()))
 		{
 			void *param = (void *)machine->primary_screen;
 			scanline0_callback(machine, param, 0);
@@ -1484,9 +1454,9 @@ void video_frame_update(running_machine *machine, int debug)
 		/* otherwise, call the video EOF callback */
 		else if (machine->config->video_eof != NULL)
 		{
-			profiler_mark_start(PROFILER_VIDEO);
+			profiler_mark(PROFILER_VIDEO);
 			(*machine->config->video_eof)(machine);
-			profiler_mark_end();
+			profiler_mark(PROFILER_END);
 		}
 	}
 }
@@ -1514,7 +1484,7 @@ static int finish_screen_updates(running_machine *machine)
 		/* only update if live */
 		if (render_is_live_screen(screen))
 		{
-			const screen_config *config = (const screen_config *)screen->inline_config;
+			const screen_config *config = screen->inline_config;
 
 			/* only update if empty and not a vector game; otherwise assume the driver did it directly */
 			if (config->type != SCREEN_TYPE_VECTOR && (machine->config->video_attributes & VIDEO_SELF_RENDER) == 0)
@@ -1524,11 +1494,9 @@ static int finish_screen_updates(running_machine *machine)
 				{
 					bitmap_t *bitmap = state->bitmap[state->curbitmap];
 					rectangle fixedvis = *video_screen_get_visible_area(screen);
-					palette_t *palette = (state->texture_format == TEXFORMAT_PALETTE16) ? machine->palette : NULL;
-
 					fixedvis.max_x++;
 					fixedvis.max_y++;
-					render_texture_set_bitmap(state->texture[state->curbitmap], bitmap, &fixedvis, state->texture_format, palette);
+					render_texture_set_bitmap(state->texture[state->curbitmap], bitmap, &fixedvis, 0, state->texture_format);
 					state->curtexture = state->curbitmap;
 					state->curbitmap = 1 - state->curbitmap;
 				}
@@ -1537,20 +1505,16 @@ static int finish_screen_updates(running_machine *machine)
 				render_container_empty(render_container_get_screen(screen));
 				render_screen_add_quad(screen, 0.0f, 0.0f, 1.0f, 1.0f, MAKE_ARGB(0xff,0xff,0xff,0xff), state->texture[state->curtexture], PRIMFLAG_BLENDMODE(BLENDMODE_NONE) | PRIMFLAG_SCREENTEX(1));
 			}
+
+			/* update our movie recording state */
+			if (!mame_is_paused(machine))
+				movie_record_frame(screen);
 		}
 
 		/* reset the screen changed flags */
 		if (state->changed)
 			anything_changed = TRUE;
 		state->changed = FALSE;
-	}
-
-	/* update our movie recording and burn-in state */
-	if (!mame_is_paused(machine))
-	{
-		video_mng_record_frame(machine);
-		video_avi_record_frame(machine);
-		video_update_burnin(machine);
 	}
 
 	/* draw any crosshairs */
@@ -1911,7 +1875,7 @@ static osd_ticks_t throttle_until_ticks(running_machine *machine, osd_ticks_t ta
     	allowed_to_sleep = TRUE;
 
 	/* loop until we reach our target */
-	profiler_mark_start(PROFILER_IDLE);
+	profiler_mark(PROFILER_IDLE);
 	while (current_ticks < target_ticks)
 	{
 		osd_ticks_t delta;
@@ -1949,7 +1913,7 @@ static osd_ticks_t throttle_until_ticks(running_machine *machine, osd_ticks_t ta
 		}
 		current_ticks = new_ticks;
 	}
-	profiler_mark_end();
+	profiler_mark(PROFILER_END);
 
 	return current_ticks;
 }
@@ -2030,20 +1994,17 @@ static void update_refresh_speed(running_machine *machine)
 				if (screen->token != NULL)
 				{
 					screen_state *state = get_safe_token(screen);
-					if (state->frame_period != 0)
-						min_frame_period = MIN(min_frame_period, state->frame_period);
+					min_frame_period = MIN(min_frame_period, state->frame_period);
 				}
 
 			/* compute a target speed as an integral percentage */
-			/* note that we lop 0.25Hz off of the minrefresh when doing the computation to allow for
-               the fact that most refresh rates are not accurate to 10 digits... */
-			target_speed = floor((minrefresh - 0.25f) * 100.0 / ATTOSECONDS_TO_HZ(min_frame_period));
+			target_speed = floor(minrefresh * 100.0 / ATTOSECONDS_TO_HZ(min_frame_period));
 			target_speed = MIN(target_speed, original_speed);
 
 			/* if we changed, log that verbosely */
 			if (target_speed != global.speed)
 			{
-				mame_printf_verbose("Adjusting target speed to %d%% (hw=%.2fHz, game=%.2fHz, adjusted=%.2fHz)\n", target_speed, minrefresh, ATTOSECONDS_TO_HZ(min_frame_period), ATTOSECONDS_TO_HZ(min_frame_period * 100 / target_speed));
+				mame_printf_verbose("Adjusting target speed to %d%%\n", target_speed);
 				global.speed = target_speed;
 			}
 		}
@@ -2115,7 +2076,7 @@ static void recompute_speed(running_machine *machine, attotime emutime)
 			filerr = mame_fopen(SEARCHPATH_SCREENSHOT, astring_c(fname), OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS, &file);
 			if (filerr == FILERR_NONE)
 			{
-				video_screen_save_snapshot(machine, machine->primary_screen, file);
+				video_screen_save_snapshot(machine->primary_screen, file);
 				mame_fclose(file);
 			}
 			astring_free(fname);
@@ -2137,15 +2098,15 @@ static void recompute_speed(running_machine *machine, attotime emutime)
     to  the given file handle
 -------------------------------------------------*/
 
-void video_screen_save_snapshot(running_machine *machine, const device_config *screen, mame_file *fp)
+void video_screen_save_snapshot(const device_config *screen, mame_file *fp)
 {
-	png_info pnginfo = { 0 };
 	const rgb_t *palette;
+	png_info pnginfo = { 0 };
 	png_error error;
 	char text[256];
 
 	/* validate */
-	assert(!global.snap_native || screen != NULL);
+	assert(screen != NULL);
 	assert(fp != NULL);
 
 	/* create the bitmap to pass in */
@@ -2154,12 +2115,12 @@ void video_screen_save_snapshot(running_machine *machine, const device_config *s
 	/* add two text entries describing the image */
 	sprintf(text, APPNAME " %s", build_version);
 	png_add_text(&pnginfo, "Software", text);
-	sprintf(text, "%s %s", machine->gamedrv->manufacturer, machine->gamedrv->description);
+	sprintf(text, "%s %s", screen->machine->gamedrv->manufacturer, screen->machine->gamedrv->description);
 	png_add_text(&pnginfo, "System", text);
 
 	/* now do the actual work */
-	palette = (machine->palette != NULL) ? palette_entry_list_adjusted(machine->palette) : NULL;
-	error = png_write_bitmap(mame_core_file(fp), &pnginfo, global.snap_bitmap, machine->config->total_colors, palette);
+	palette = (screen->machine->palette != NULL) ? palette_entry_list_adjusted(screen->machine->palette) : NULL;
+	error = png_write_bitmap(mame_core_file(fp), &pnginfo, global.snap_bitmap, screen->machine->config->total_colors, palette);
 
 	/* free any data allocated */
 	png_free(&pnginfo);
@@ -2180,39 +2141,24 @@ void video_save_active_screen_snapshots(running_machine *machine)
 	assert(machine != NULL);
 	assert(machine->config != NULL);
 
-	/* if we're native, then write one snapshot per visible screen */
-	if (global.snap_native)
-	{
-		/* write one snapshot per visible screen */
-		for (screen = video_screen_first(machine->config); screen != NULL; screen = video_screen_next(screen))
-			if (render_is_live_screen(screen))
-			{
-				file_error filerr = mame_fopen_next(machine, SEARCHPATH_SCREENSHOT, "png", &fp);
-				if (filerr == FILERR_NONE)
-				{
-					video_screen_save_snapshot(machine, screen, fp);
-					mame_fclose(fp);
-				}
-			}
-	}
-
-	/* otherwise, just write a single snapshot */
-	else
-	{
-		file_error filerr = mame_fopen_next(machine, SEARCHPATH_SCREENSHOT, "png", &fp);
-		if (filerr == FILERR_NONE)
+	/* write one snapshot per visible screen */
+	for (screen = video_screen_first(machine->config); screen != NULL; screen = video_screen_next(screen))
+		if (render_is_live_screen(screen))
 		{
-			video_screen_save_snapshot(machine, NULL, fp);
-			mame_fclose(fp);
+			file_error filerr = mame_fopen_next(machine, SEARCHPATH_SCREENSHOT, "png", &fp);
+			if (filerr == FILERR_NONE)
+			{
+				video_screen_save_snapshot(screen, fp);
+				mame_fclose(fp);
+			}
 		}
-	}
 }
 
 
 /*-------------------------------------------------
     creare_snapshot_bitmap - creates a
     bitmap containing the screenshot for the
-    given screen
+    given screen number
 -------------------------------------------------*/
 
 static void create_snapshot_bitmap(const device_config *screen)
@@ -2222,22 +2168,16 @@ static void create_snapshot_bitmap(const device_config *screen)
 	int view_index;
 
 	/* select the appropriate view in our dummy target */
-	if (global.snap_native && screen != NULL)
-	{
-		view_index = device_list_index(screen->machine->config->devicelist, VIDEO_SCREEN, screen->tag);
-		assert(view_index != -1);
-		render_target_set_view(global.snap_target, view_index);
-	}
+	view_index = device_list_index(screen->machine->config->devicelist, VIDEO_SCREEN, screen->tag);
+	assert(view_index != -1);
+	render_target_set_view(global.snap_target, view_index);
 
 	/* get the minimum width/height and set it on the target */
-	width = global.snap_width;
-	height = global.snap_height;
-	if (width == 0 || height == 0)
-		render_target_get_minimum_size(global.snap_target, &width, &height);
+	render_target_get_minimum_size(global.snap_target, &width, &height);
 	render_target_set_bounds(global.snap_target, width, height, 0);
 
 	/* if we don't have a bitmap, or if it's not the right size, allocate a new one */
-	if (global.snap_bitmap == NULL || width != global.snap_bitmap->width || height != global.snap_bitmap->height)
+	if ((global.snap_bitmap == NULL) || (width != global.snap_bitmap->width) || (height != global.snap_bitmap->height))
 	{
 		if (global.snap_bitmap != NULL)
 			bitmap_free(global.snap_bitmap);
@@ -2261,63 +2201,28 @@ static void create_snapshot_bitmap(const device_config *screen)
 
 static file_error mame_fopen_next(running_machine *machine, const char *pathoption, const char *extension, mame_file **file)
 {
-	const char *snapname = options_get_string(mame_options(), OPTION_SNAPNAME);
-	astring *snapstr = astring_alloc();
-	astring *fname = astring_alloc();
 	file_error filerr;
-	int index;
+	char *fname;
+	int seq;
 
-	/* handle defaults */
-	if (snapname == NULL || snapname[0] == 0)
-		snapname = "%g/%i";
-	astring_cpyc(snapstr, snapname);
+	/* allocate temp space for the name */
+	fname = malloc_or_die(strlen(machine->basename) + 1 + 10 + strlen(extension) + 1);
 
-	/* strip any extension in the provided name and add our own */
-	index = astring_rchr(snapstr, 0, '.');
-	if (index != -1)
-		astring_substr(snapstr, 0, index);
-	astring_catc(snapstr, ".");
-	astring_catc(snapstr, extension);
-
-	/* substitute path and gamename up front */
-	astring_replacec(snapstr, 0, "/", PATH_SEPARATOR);
-	astring_replacec(snapstr, 0, "%g", machine->basename);
-
-	/* determine if the template has an index; if not, we always use the same name */
-	if (astring_findc(snapstr, 0, "%i") == -1)
-		astring_cpy(fname, snapstr);
-
-	/* otherwise, we scan for the next available filename */
-	else
+	/* try until we succeed */
+	for (seq = 0; ; seq++)
 	{
-		int seq;
-
-		/* try until we succeed */
-		for (seq = 0; ; seq++)
-		{
-			char seqtext[10];
-
-			/* make text for the sequence number */
-			sprintf(seqtext, "%04d", seq);
-
-			/* build up the filename */
-			astring_cpy(fname, snapstr);
-			astring_replacec(fname, 0, "%i", seqtext);
-
-			/* try to open the file; stop when we fail */
-			filerr = mame_fopen(pathoption, astring_c(fname), OPEN_FLAG_READ, file);
-			if (filerr != FILERR_NONE)
-				break;
-			mame_fclose(*file);
-		}
+		sprintf(fname, "%s" PATH_SEPARATOR "%04d.%s", machine->basename, seq, extension);
+		filerr = mame_fopen(pathoption, fname, OPEN_FLAG_READ, file);
+		if (filerr != FILERR_NONE)
+			break;
+		mame_fclose(*file);
 	}
 
 	/* create the final file */
-    filerr = mame_fopen(pathoption, astring_c(fname), OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS, file);
+    filerr = mame_fopen(pathoption, fname, OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS, file);
 
     /* free the name and get out */
-    astring_free(fname);
-    astring_free(snapstr);
+    free(fname);
     return filerr;
 }
 
@@ -2328,552 +2233,114 @@ static file_error mame_fopen_next(running_machine *machine, const char *pathopti
 ***************************************************************************/
 
 /*-------------------------------------------------
-    video_mng_is_movie_active - return true if a
-    MNG movie is currently being recorded
+    video_is_movie_active - return true if a movie
+    is currently being recorded
 -------------------------------------------------*/
 
-int video_mng_is_movie_active(running_machine *machine)
+int video_is_movie_active(const device_config *screen)
 {
-	return (global.mngfile != NULL);
+	screen_state *state = get_safe_token(screen);
+	return (state->movie_file != NULL);
 }
 
 
 /*-------------------------------------------------
-    video_mng_begin_recording - begin recording
+    video_movie_begin_recording - begin recording
     of a MNG movie
 -------------------------------------------------*/
 
-void video_mng_begin_recording(running_machine *machine, const char *name)
+void video_movie_begin_recording(const device_config *screen, const char *name)
 {
-	screen_state *state = NULL;
+	screen_state *state = get_safe_token(screen);
 	file_error filerr;
-	png_error pngerr;
-	int rate;
 
 	/* close any existing movie file */
-	if (global.mngfile != NULL)
-		video_mng_end_recording(machine);
-
-	/* look up the primary screen */
-	if (machine->primary_screen != NULL)
-		state = get_safe_token(machine->primary_screen);
-
-	/* create a snapshot bitmap so we know what the target size is */
-	create_snapshot_bitmap(NULL);
+	if (state->movie_file != NULL)
+		video_movie_end_recording(screen);
 
 	/* create a new movie file and start recording */
 	if (name != NULL)
-		filerr = mame_fopen(SEARCHPATH_MOVIE, name, OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS, &global.mngfile);
+		filerr = mame_fopen(SEARCHPATH_MOVIE, name, OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS, &state->movie_file);
 	else
-		filerr = mame_fopen_next(machine, SEARCHPATH_MOVIE, "mng", &global.mngfile);
-
-	/* start the capture */
-	rate = (state != NULL) ? ATTOSECONDS_TO_HZ(state->frame_period) : DEFAULT_FRAME_RATE;
-	pngerr = mng_capture_start(mame_core_file(global.mngfile), global.snap_bitmap, rate);
-	if (pngerr != PNGERR_NONE)
-	{
-		video_mng_end_recording(machine);
-		return;
-	}
-
-	/* compute the frame time */
-	global.movie_next_frame_time = timer_get_time(machine);
-	global.movie_frame_period = ATTOTIME_IN_HZ(rate);
-	global.movie_frame = 0;
+		filerr = mame_fopen_next(screen->machine, SEARCHPATH_MOVIE, "mng", &state->movie_file);
+	state->movie_frame = 0;
 }
 
 
 /*-------------------------------------------------
-    video_mng_end_recording - stop recording of
+    video_movie_end_recording - stop recording of
     a MNG movie
 -------------------------------------------------*/
 
-void video_mng_end_recording(running_machine *machine)
+void video_movie_end_recording(const device_config *screen)
 {
+	screen_state *state = get_safe_token(screen);
+
 	/* close the file if it exists */
-	if (global.mngfile != NULL)
+	if (state->movie_file != NULL)
 	{
-		mng_capture_stop(mame_core_file(global.mngfile));
-		mame_fclose(global.mngfile);
-		global.mngfile = NULL;
-		global.movie_frame = 0;
+		mng_capture_stop(mame_core_file(state->movie_file));
+		mame_fclose(state->movie_file);
+		state->movie_file = NULL;
+		state->movie_frame = 0;
 	}
 }
 
 
 /*-------------------------------------------------
-    video_mng_record_frame - record a frame of a
+    movie_record_frame - record a frame of a
     movie
 -------------------------------------------------*/
 
-static void video_mng_record_frame(running_machine *machine)
+static void movie_record_frame(const device_config *screen)
 {
+	screen_state *state = get_safe_token(screen);
+	const rgb_t *palette;
+
 	/* only record if we have a file */
-	if (global.mngfile != NULL)
+	if (state->movie_file != NULL)
 	{
-		attotime curtime = timer_get_time(machine);
 		png_info pnginfo = { 0 };
 		png_error error;
 
-		profiler_mark_start(PROFILER_MOVIE_REC);
+		profiler_mark(PROFILER_MOVIE_REC);
 
 		/* create the bitmap */
-		create_snapshot_bitmap(NULL);
+		create_snapshot_bitmap(screen);
 
-		/* loop until we hit the right time */
-		while (attotime_compare(global.movie_next_frame_time, curtime) <= 0)
+		/* track frames */
+		if (state->movie_frame++ == 0)
 		{
-			const rgb_t *palette;
-
-			/* set up the text fields in the movie info */
-			if (global.movie_frame == 0)
-			{
-				char text[256];
-
-				sprintf(text, APPNAME " %s", build_version);
-				png_add_text(&pnginfo, "Software", text);
-				sprintf(text, "%s %s", machine->gamedrv->manufacturer, machine->gamedrv->description);
-				png_add_text(&pnginfo, "System", text);
-			}
-
-			/* write the next frame */
-			palette = (machine->palette != NULL) ? palette_entry_list_adjusted(machine->palette) : NULL;
-			error = mng_capture_frame(mame_core_file(global.mngfile), &pnginfo, global.snap_bitmap, machine->config->total_colors, palette);
-			png_free(&pnginfo);
-			if (error != PNGERR_NONE)
-			{
-				video_mng_end_recording(machine);
-				break;
-			}
-
-			/* advance time */
-			global.movie_next_frame_time = attotime_add(global.movie_next_frame_time, global.movie_frame_period);
-			global.movie_frame++;
-		}
-
-		profiler_mark_end();
-	}
-}
-
-
-
-/***************************************************************************
-    AVI MOVIE RECORDING
-***************************************************************************/
-
-/*-------------------------------------------------
-    video_avi_begin_recording - begin recording
-    of an AVI movie
--------------------------------------------------*/
-
-void video_avi_begin_recording(running_machine *machine, const char *name)
-{
-	screen_state *state = NULL;
-	avi_movie_info info;
-	mame_file *tempfile;
-	file_error filerr;
-	avi_error avierr;
-
-	/* close any existing movie file */
-	if (global.avifile != NULL)
-		video_avi_end_recording(machine);
-
-	/* look up the primary screen */
-	if (machine->primary_screen != NULL)
-		state = get_safe_token(machine->primary_screen);
-
-	/* create a snapshot bitmap so we know what the target size is */
-	create_snapshot_bitmap(NULL);
-
-	/* build up information about this new movie */
-	info.video_format = 0;
-	info.video_timescale = 1000 * ((state != NULL) ? ATTOSECONDS_TO_HZ(state->frame_period) : DEFAULT_FRAME_RATE);
-	info.video_sampletime = 1000;
-	info.video_numsamples = 0;
-	info.video_width = global.snap_bitmap->width;
-	info.video_height = global.snap_bitmap->height;
-	info.video_depth = 24;
-
-	info.audio_format = 0;
-	info.audio_timescale = machine->sample_rate;
-	info.audio_sampletime = 1;
-	info.audio_numsamples = 0;
-	info.audio_channels = 2;
-	info.audio_samplebits = 16;
-	info.audio_samplerate = machine->sample_rate;
-
-	/* create a new temporary movie file */
-	if (name != NULL)
-		filerr = mame_fopen(SEARCHPATH_MOVIE, name, OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS, &tempfile);
-	else
-		filerr = mame_fopen_next(machine, SEARCHPATH_MOVIE, "avi", &tempfile);
-
-	/* reset our tracking */
-	global.movie_frame = 0;
-	global.movie_next_frame_time = timer_get_time(machine);
-	global.movie_frame_period = attotime_div(ATTOTIME_IN_SEC(1000), info.video_timescale);
-
-	/* if we succeeded, make a copy of the name and create the real file over top */
-	if (filerr == FILERR_NONE)
-	{
-		astring *fullname = astring_dupc(mame_file_full_name(tempfile));
-		mame_fclose(tempfile);
-
-		/* create the file and free the string */
-		avierr = avi_create(astring_c(fullname), &info, &global.avifile);
-		astring_free(fullname);
-	}
-}
-
-
-/*-------------------------------------------------
-    video_avi_end_recording - stop recording of
-    a avi movie
--------------------------------------------------*/
-
-void video_avi_end_recording(running_machine *machine)
-{
-	/* close the file if it exists */
-	if (global.avifile != NULL)
-	{
-		avi_close(global.avifile);
-		global.avifile = NULL;
-		global.movie_frame = 0;
-	}
-}
-
-
-/*-------------------------------------------------
-    video_avi_record_frame - record a frame of a
-    movie
--------------------------------------------------*/
-
-static void video_avi_record_frame(running_machine *machine)
-{
-	/* only record if we have a file */
-	if (global.avifile != NULL)
-	{
-		attotime curtime = timer_get_time(machine);
-		avi_error avierr;
-
-		profiler_mark_start(PROFILER_MOVIE_REC);
-
-		/* create the bitmap */
-		create_snapshot_bitmap(NULL);
-
-		/* loop until we hit the right time */
-		while (attotime_compare(global.movie_next_frame_time, curtime) <= 0)
-		{
-			/* write the next frame */
-			avierr = avi_append_video_frame_rgb32(global.avifile, global.snap_bitmap);
-			if (avierr != AVIERR_NONE)
-			{
-				video_avi_end_recording(machine);
-				break;
-			}
-
-			/* advance time */
-			global.movie_next_frame_time = attotime_add(global.movie_next_frame_time, global.movie_frame_period);
-			global.movie_frame++;
-		}
-
-		profiler_mark_end();
-	}
-}
-
-
-/*-------------------------------------------------
-    video_avi_add_sound - add sound to an AVI
-    recording
--------------------------------------------------*/
-
-void video_avi_add_sound(running_machine *machine, const INT16 *sound, int numsamples)
-{
-	/* only record if we have a file */
-	if (global.avifile != NULL)
-	{
-		avi_error avierr;
-
-		profiler_mark_start(PROFILER_MOVIE_REC);
-
-		/* write the next frame */
-		avierr = avi_append_sound_samples(global.avifile, 0, sound + 0, numsamples, 1);
-		if (avierr == AVIERR_NONE)
-			avierr = avi_append_sound_samples(global.avifile, 1, sound + 1, numsamples, 1);
-		if (avierr != AVIERR_NONE)
-			video_avi_end_recording(machine);
-
-		profiler_mark_end();
-	}
-}
-
-
-
-/***************************************************************************
-    BURN-IN GENERATION
-***************************************************************************/
-
-/*-------------------------------------------------
-    video_update_burnin - update the burnin bitmap
-    for all screens
--------------------------------------------------*/
-
-#undef rand
-static void video_update_burnin(running_machine *machine)
-{
-	const device_config *screen;
-
-	/* iterate over screens and update the burnin for the ones that care */
-	for (screen = video_screen_first(machine->config); screen != NULL; screen = video_screen_next(screen))
-	{
-		screen_state *state = get_safe_token(screen);
-		if (state->burnin != NULL)
-		{
-			bitmap_t *srcbitmap = state->bitmap[state->curtexture];
-			int srcwidth = srcbitmap->width;
-			int srcheight = srcbitmap->height;
-			int dstwidth = state->burnin->width;
-			int dstheight = state->burnin->height;
-			int xstep = (srcwidth << 16) / dstwidth;
-			int ystep = (srcheight << 16) / dstheight;
-			int xstart = ((UINT32)rand() % 32767) * xstep / 32767;
-			int ystart = ((UINT32)rand() % 32767) * ystep / 32767;
-			int srcx, srcy;
-			int x, y;
-
-			/* iterate over rows in the destination */
-			for (y = 0, srcy = ystart; y < dstheight; y++, srcy += ystep)
-			{
-				UINT64 *dst = BITMAP_ADDR64(state->burnin, y, 0);
-
-				/* handle the 16-bit palettized case */
-				if (srcbitmap->format == BITMAP_FORMAT_INDEXED16)
-				{
-					const UINT16 *src = BITMAP_ADDR16(srcbitmap, srcy >> 16, 0);
-					const rgb_t *palette = palette_entry_list_adjusted(machine->palette);
-					for (x = 0, srcx = xstart; x < dstwidth; x++, srcx += xstep)
-					{
-						rgb_t pixel = palette[src[srcx >> 16]];
-						dst[x] += RGB_GREEN(pixel) + RGB_RED(pixel) + RGB_BLUE(pixel);
-					}
-				}
-
-				/* handle the 15-bit RGB case */
-				else if (srcbitmap->format == BITMAP_FORMAT_RGB15)
-				{
-					const UINT16 *src = BITMAP_ADDR16(srcbitmap, srcy >> 16, 0);
-					for (x = 0, srcx = xstart; x < dstwidth; x++, srcx += xstep)
-					{
-						rgb15_t pixel = src[srcx >> 16];
-						dst[x] += ((pixel >> 10) & 0x1f) + ((pixel >> 5) & 0x1f) + ((pixel >> 0) & 0x1f);
-					}
-				}
-
-				/* handle the 32-bit RGB case */
-				else if (srcbitmap->format == BITMAP_FORMAT_RGB32)
-				{
-					const UINT32 *src = BITMAP_ADDR32(srcbitmap, srcy >> 16, 0);
-					for (x = 0, srcx = xstart; x < dstwidth; x++, srcx += xstep)
-					{
-						rgb_t pixel = src[srcx >> 16];
-						dst[x] += RGB_GREEN(pixel) + RGB_RED(pixel) + RGB_BLUE(pixel);
-					}
-				}
-			}
-		}
-	}
-}
-
-
-/*-------------------------------------------------
-    video_finalize_burnin - finalize the burnin
-    bitmaps for all screens
--------------------------------------------------*/
-
-static void video_finalize_burnin(const device_config *screen)
-{
-	screen_state *state = get_safe_token(screen);
-	if (state->burnin != NULL)
-	{
-		astring *fname = astring_alloc();
-		rectangle scaledvis;
-		bitmap_t *finalmap;
-		UINT64 minval = ~(UINT64)0;
-		UINT64 maxval = 0;
-		file_error filerr;
-		mame_file *file;
-		int x, y;
-
-		/* compute the scaled visible region */
-		scaledvis.min_x = state->visarea.min_x * state->burnin->width / state->width;
-		scaledvis.max_x = state->visarea.max_x * state->burnin->width / state->width;
-		scaledvis.min_y = state->visarea.min_y * state->burnin->height / state->height;
-		scaledvis.max_y = state->visarea.max_y * state->burnin->height / state->height;
-
-		/* wrap a bitmap around the subregion we care about */
-		finalmap = bitmap_alloc(scaledvis.max_x + 1 - scaledvis.min_x,
-		                        scaledvis.max_y + 1 - scaledvis.min_y,
-		                        BITMAP_FORMAT_ARGB32);
-
-		/* find the maximum value */
-		for (y = 0; y < finalmap->height; y++)
-		{
-			UINT64 *src = BITMAP_ADDR64(state->burnin, y, 0);
-			for (x = 0; x < finalmap->width; x++)
-			{
-				minval = MIN(minval, src[x]);
-				maxval = MAX(maxval, src[x]);
-			}
-		}
-
-		/* now normalize and convert to RGB */
-		for (y = 0; y < finalmap->height; y++)
-		{
-			UINT64 *src = BITMAP_ADDR64(state->burnin, y, 0);
-			UINT32 *dst = BITMAP_ADDR32(finalmap, y, 0);
-			for (x = 0; x < finalmap->width; x++)
-			{
-				int brightness = (UINT64)(maxval - src[x]) * 255 / (maxval - minval);
-				dst[x] = MAKE_ARGB(0xff, brightness, brightness, brightness);
-			}
-		}
-
-		/* write the final PNG */
-
-		/* compute the name and create the file */
-		astring_printf(fname, "%s" PATH_SEPARATOR "burnin-%s.png", screen->machine->basename, screen->tag);
-		filerr = mame_fopen(SEARCHPATH_SCREENSHOT, astring_c(fname), OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS, &file);
-		if (filerr == FILERR_NONE)
-		{
-			png_info pnginfo = { 0 };
-			png_error pngerr;
 			char text[256];
 
-			/* add two text entries describing the image */
+			/* set up the text fields in the movie info */
 			sprintf(text, APPNAME " %s", build_version);
 			png_add_text(&pnginfo, "Software", text);
 			sprintf(text, "%s %s", screen->machine->gamedrv->manufacturer, screen->machine->gamedrv->description);
 			png_add_text(&pnginfo, "System", text);
 
-			/* now do the actual work */
-			pngerr = png_write_bitmap(mame_core_file(file), &pnginfo, finalmap, 0, NULL);
-
-			/* free any data allocated */
-			png_free(&pnginfo);
-			mame_fclose(file);
-		}
-		astring_free(fname);
-		bitmap_free(finalmap);
-	}
-}
-
-
-
-/***************************************************************************
-    CONFIGURATION HELPERS
-***************************************************************************/
-
-/*-------------------------------------------------
-    video_get_view_for_target - select a view
-    for a given target
--------------------------------------------------*/
-
-int video_get_view_for_target(running_machine *machine, render_target *target, const char *viewname, int targetindex, int numtargets)
-{
-	int viewindex = -1;
-
-	/* auto view just selects the nth view */
-	if (strcmp(viewname, "auto") != 0)
-	{
-		/* scan for a matching view name */
-		for (viewindex = 0; ; viewindex++)
-		{
-			const char *name = render_target_get_view_name(target, viewindex);
-
-			/* stop scanning when we hit NULL */
-			if (name == NULL)
+			/* start the capture */
+			error = mng_capture_start(mame_core_file(state->movie_file), global.snap_bitmap, ATTOSECONDS_TO_HZ(state->frame_period));
+			if (error != PNGERR_NONE)
 			{
-				viewindex = -1;
-				break;
-			}
-			if (mame_strnicmp(name, viewname, strlen(viewname)) == 0)
-				break;
-		}
-	}
-
-	/* if we don't have a match, default to the nth view */
-	if (viewindex == -1)
-	{
-		int scrcount = video_screen_count(machine->config);
-
-		/* if we have enough targets to be one per screen, assign in order */
-		if (numtargets >= scrcount)
-		{
-			/* find the first view with this screen and this screen only */
-			for (viewindex = 0; ; viewindex++)
-			{
-				UINT32 viewscreens = render_target_get_view_screens(target, viewindex);
-				if (viewscreens == (1 << targetindex))
-					break;
-				if (viewscreens == 0)
-				{
-					viewindex = -1;
-					break;
-				}
+				png_free(&pnginfo);
+				video_movie_end_recording(screen);
+				return;
 			}
 		}
 
-		/* otherwise, find the first view that has all the screens */
-		if (viewindex == -1)
+		/* write the next frame */
+		palette = (screen->machine->palette != NULL) ? palette_entry_list_adjusted(screen->machine->palette) : NULL;
+		error = mng_capture_frame(mame_core_file(state->movie_file), &pnginfo, global.snap_bitmap, screen->machine->config->total_colors, palette);
+		png_free(&pnginfo);
+		if (error != PNGERR_NONE)
 		{
-			for (viewindex = 0; ; viewindex++)
-			{
-				UINT32 viewscreens = render_target_get_view_screens(target, viewindex);
-				if (viewscreens == (1 << scrcount) - 1)
-					break;
-				if (viewscreens == 0)
-					break;
-			}
+			video_movie_end_recording(screen);
+			return;
 		}
+
+		profiler_mark(PROFILER_END);
 	}
-
-	/* make sure it's a valid view */
-	if (render_target_get_view_name(target, viewindex) == NULL)
-		viewindex = 0;
-
-	return viewindex;
-}
-
-
-
-/***************************************************************************
-    DEBUGGING HELPERS
-***************************************************************************/
-
-/*-------------------------------------------------
-    video_assert_out_of_range_pixels - assert if
-    any pixels in the given bitmap contain an
-    invalid palette index
--------------------------------------------------*/
-
-void video_assert_out_of_range_pixels(running_machine *machine, bitmap_t *bitmap)
-{
-#ifdef MAME_DEBUG
-	int maxindex = palette_get_max_index(machine->palette);
-	int x, y;
-
-	/* this only applies to indexed16 bitmaps */
-	if (bitmap->format != BITMAP_FORMAT_INDEXED16)
-		return;
-
-	/* iterate over rows */
-	for (y = 0; y < bitmap->height; y++)
-	{
-		UINT16 *rowbase = BITMAP_ADDR16(bitmap, y, 0);
-		for (x = 0; x < bitmap->width; x++)
-			assert(rowbase[x] < maxindex);
-	}
-#endif
 }
 
 
@@ -2890,6 +2357,5 @@ void video_assert_out_of_range_pixels(running_machine *machine, bitmap_t *bitmap
 #define DSTSHIFT_R			16
 #define DSTSHIFT_G			8
 #define DSTSHIFT_B			0
-#define BILINEAR_FILTER		1
 
 #include "rendersw.c"

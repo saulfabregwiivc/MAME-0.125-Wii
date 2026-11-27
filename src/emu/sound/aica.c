@@ -14,6 +14,7 @@
 #include "sndintrf.h"
 #include "streams.h"
 #include "cpuintrf.h"
+#include "deprecat.h"
 #include "aica.h"
 #include "aicadsp.h"
 
@@ -39,7 +40,7 @@
 #define LPCTL(slot)		((slot->udata.data[0x0]>>0x9)&0x0001)
 #define PCMS(slot)		((slot->udata.data[0x0]>>0x7)&0x0003)
 
-#define SA(slot)		(((slot->udata.data[0x0]&0x7F)<<16)|(slot->udata.data[0x4/2]))
+#define SA(slot)		(((slot->udata.data[0x0]&0x3F)<<16)|(slot->udata.data[0x4/2]))
 
 #define LSA(slot)		(slot->udata.data[0x8/2])
 
@@ -122,10 +123,12 @@ struct _SLOT
 	struct _LFO ALFO;		//Amplitude LFO
 	int slot;
 	int cur_sample;       //current ADPCM sample
+	int nxt_sample;       //next ADPCM sample
 	int cur_quant;        //current ADPCM step
-	int curstep;
+	int nxt_quant;        //next ADPCM step
+	int curstep, nxtstep;
 	int cur_lpquant, cur_lpsample, cur_lpstep;
-	UINT8 *adbase, *adlpbase;
+	UINT8 *adbase, *nxtbase, *adlpbase;
 	UINT8 mslc;			// monitored?
 };
 
@@ -157,7 +160,6 @@ struct _SLOT
 #define SCITMA	6
 #define SCITMB	7
 
-typedef struct _AICA aica_state;
 struct _AICA
 {
 	union
@@ -173,7 +175,7 @@ struct _AICA
 	unsigned char *AICARAM;
 	UINT32 AICARAM_LENGTH, RAM_MASK, RAM_MASK16;
 	char Master;
-	void (*IntARMCB)(const device_config *device, int irq);
+	void (*IntARMCB)(int irq);
 	sound_stream * stream;
 
 	INT32 *buffertmpl, *buffertmpr;
@@ -203,7 +205,6 @@ struct _AICA
 	int ARTABLE[64], DRTABLE[64];
 
 	struct _AICADSP DSP;
-	const device_config *device;
 };
 
 static const float SDLT[16]={-1000000.0,-42.0,-39.0,-36.0,-33.0,-30.0,-27.0,-24.0,-21.0,-18.0,-15.0,-12.0,-9.0,-6.0,-3.0,0.0};
@@ -215,16 +216,7 @@ static int length;
 
 static signed short *RBUFDST;	//this points to where the sample will be stored in the RingBuf
 
-INLINE aica_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_AICA);
-	return (aica_state *)device->token;
-}
-
-static unsigned char DecodeSCI(aica_state *AICA, unsigned char irq)
+static unsigned char DecodeSCI(struct _AICA *AICA, unsigned char irq)
 {
 	unsigned char SCI=0;
 	unsigned char v;
@@ -237,27 +229,25 @@ static unsigned char DecodeSCI(aica_state *AICA, unsigned char irq)
 	return SCI;
 }
 
-static void ResetInterrupts(aica_state *AICA)
+static void ResetInterrupts(struct _AICA *AICA)
 {
 #if 0
 	UINT32 reset = AICA->udata.data[0xa4/2];
-
 	if (reset & 0x40)
-		AICA->IntARMCB(AICA->device, -AICA->IrqTimA);
+		AICA->IntARMCB(-AICA->IrqTimA);
 	if (reset & 0x180)
-		AICA->IntARMCB(AICA->device, -AICA->IrqTimBC);
+		AICA->IntARMCB(-AICA->IrqTimBC);
 #endif
 }
 
-static void CheckPendingIRQ(aica_state *AICA)
+static void CheckPendingIRQ(struct _AICA *AICA)
 {
 	UINT32 pend=AICA->udata.data[0xa0/2];
 	UINT32 en=AICA->udata.data[0x9c/2];
-
 	if(AICA->MidiW!=AICA->MidiR)
 	{
 		AICA->IRQL = AICA->IrqMidi;
-		AICA->IntARMCB(AICA->device, 1);
+		AICA->IntARMCB(1);
 		return;
 	}
 	if(!pend)
@@ -266,28 +256,28 @@ static void CheckPendingIRQ(aica_state *AICA)
 		if(en&0x40)
 		{
 			AICA->IRQL = AICA->IrqTimA;
-			AICA->IntARMCB(AICA->device, 1);
+			AICA->IntARMCB(1);
 			return;
 		}
 	if(pend&0x80)
 		if(en&0x80)
 		{
 			AICA->IRQL = AICA->IrqTimBC;
-			AICA->IntARMCB(AICA->device, 1);
+			AICA->IntARMCB(1);
 			return;
 		}
 	if(pend&0x100)
 		if(en&0x100)
 		{
 			AICA->IRQL = AICA->IrqTimBC;
-			AICA->IntARMCB(AICA->device, 1);
+			AICA->IntARMCB(1);
 			return;
 		}
 }
 
 static TIMER_CALLBACK( timerA_cb )
 {
-	aica_state *AICA = (aica_state *)ptr;
+	struct _AICA *AICA = (struct _AICA *)ptr;
 
 	AICA->TimCnt[0] = 0xFFFF;
 	AICA->udata.data[0xa0/2]|=0x40;
@@ -299,7 +289,7 @@ static TIMER_CALLBACK( timerA_cb )
 
 static TIMER_CALLBACK( timerB_cb )
 {
-	aica_state *AICA = (aica_state *)ptr;
+	struct _AICA *AICA = (struct _AICA *)ptr;
 
 	AICA->TimCnt[1] = 0xFFFF;
 	AICA->udata.data[0xa0/2]|=0x80;
@@ -311,7 +301,7 @@ static TIMER_CALLBACK( timerB_cb )
 
 static TIMER_CALLBACK( timerC_cb )
 {
-	aica_state *AICA = (aica_state *)ptr;
+	struct _AICA *AICA = (struct _AICA *)ptr;
 
 	AICA->TimCnt[2] = 0xFFFF;
 	AICA->udata.data[0xa0/2]|=0x100;
@@ -321,7 +311,7 @@ static TIMER_CALLBACK( timerC_cb )
 	CheckPendingIRQ(AICA);
 }
 
-static int Get_AR(aica_state *AICA,int base,int R)
+static int Get_AR(struct _AICA *AICA,int base,int R)
 {
 	int Rate=base+(R<<1);
 	if(Rate>63)	Rate=63;
@@ -329,7 +319,7 @@ static int Get_AR(aica_state *AICA,int base,int R)
 	return AICA->ARTABLE[Rate];
 }
 
-static int Get_DR(aica_state *AICA,int base,int R)
+static int Get_DR(struct _AICA *AICA,int base,int R)
 {
 	int Rate=base+(R<<1);
 	if(Rate>63)	Rate=63;
@@ -337,7 +327,7 @@ static int Get_DR(aica_state *AICA,int base,int R)
 	return AICA->DRTABLE[Rate];
 }
 
-static int Get_RR(aica_state *AICA,int base,int R)
+static int Get_RR(struct _AICA *AICA,int base,int R)
 {
 	int Rate=base+(R<<1);
 	if(Rate>63)	Rate=63;
@@ -345,7 +335,7 @@ static int Get_RR(aica_state *AICA,int base,int R)
 	return AICA->DRTABLE[Rate];
 }
 
-static void Compute_EG(aica_state *AICA,struct _SLOT *slot)
+static void Compute_EG(struct _AICA *AICA,struct _SLOT *slot)
 {
 	int octave=OCT(slot);
 	int rate;
@@ -450,15 +440,14 @@ static void InitADPCM(int *PrevSignal, int *PrevQuant)
 
 INLINE signed short DecodeADPCM(int *PrevSignal, unsigned char Delta, int *PrevQuant)
 {
-	int x = *PrevQuant * quant_mul [Delta & 15];
-        x = *PrevSignal + ((int)(x + ((UINT32)x >> 29)) >> 3);
-	*PrevSignal=ICLIP16(x);
+	*PrevSignal+=(*PrevQuant*quant_mul[Delta&15])>>(3);
+	*PrevSignal=ICLIP16(*PrevSignal);
 	*PrevQuant=(*PrevQuant*TableQuant[Delta&7])>>ADPCMSHIFT;
 	*PrevQuant=(*PrevQuant<0x7f)?0x7f:((*PrevQuant>0x6000)?0x6000:*PrevQuant);
 	return *PrevSignal;
 }
 
-static void AICA_StartSlot(aica_state *AICA, struct _SLOT *slot)
+static void AICA_StartSlot(struct _AICA *AICA, struct _SLOT *slot)
 {
 	UINT64 start_offset;
 
@@ -478,9 +467,10 @@ static void AICA_StartSlot(aica_state *AICA, struct _SLOT *slot)
 		UINT8 *base;
 		UINT32 curstep, steps_to_go;
 
-		slot->curstep = 0;
-		slot->adbase = (unsigned char *) (AICA->AICARAM+((SA(slot))&0x7fffff));
+		slot->curstep = slot->nxtstep = 0;
+		slot->adbase = slot->nxtbase = (unsigned char *) (AICA->AICARAM+((SA(slot))&0x7fffff));
 		InitADPCM(&(slot->cur_sample), &(slot->cur_quant));
+		InitADPCM(&(slot->nxt_sample), &(slot->nxt_quant));
 		InitADPCM(&(slot->cur_lpsample), &(slot->cur_lpquant));
 
 		// walk to the ADPCM state at LSA
@@ -521,34 +511,42 @@ static void AICA_StopSlot(struct _SLOT *slot,int keyoff)
 
 #define log_base_2(n) (log((float) n)/log((float) 2))
 
-static void AICA_Init(const device_config *device, aica_state *AICA, const aica_interface *intf)
+static void AICA_Init(struct _AICA *AICA, const struct AICAinterface *intf, int sndindex)
 {
 	int i;
 
-	AICA->device = device;
 	AICA->IrqTimA = AICA->IrqTimBC = AICA->IrqMidi = 0;
 	AICA->MidiR=AICA->MidiW=0;
 	AICA->MidiOutR=AICA->MidiOutW=0;
 
 	// get AICA RAM
 	{
-		AICA->Master = intf->master;
+		memset(AICA,0,sizeof(*AICA));
 
-		AICA->AICARAM = device->region;
-		if (AICA->AICARAM)
+		if (sndindex == 0)
 		{
+			AICA->Master=1;
+		}
+		else
+		{
+			AICA->Master=0;
+		}
+
+		if (intf->region)
+		{
+			AICA->AICARAM = memory_region(intf->region);
 			AICA->AICARAM += intf->roffset;
-			AICA->AICARAM_LENGTH = device->regionbytes;
+			AICA->AICARAM_LENGTH = memory_region_length(intf->region);
 			AICA->RAM_MASK = AICA->AICARAM_LENGTH-1;
 			AICA->RAM_MASK16 = AICA->RAM_MASK & 0x7ffffe;
 			AICA->DSP.AICARAM = (UINT16 *)AICA->AICARAM;
-			AICA->DSP.AICARAM_LENGTH = AICA->AICARAM_LENGTH/2;
+			AICA->DSP.AICARAM_LENGTH =  memory_region_length(intf->region)/2;
 		}
 	}
 
-	AICA->timerA = timer_alloc(device->machine, timerA_cb, AICA);
-	AICA->timerB = timer_alloc(device->machine, timerB_cb, AICA);
-	AICA->timerC = timer_alloc(device->machine, timerC_cb, AICA);
+	AICA->timerA = timer_alloc(timerA_cb, AICA);
+	AICA->timerB = timer_alloc(timerB_cb, AICA);
+	AICA->timerC = timer_alloc(timerC_cb, AICA);
 
 	for(i=0;i<0x400;++i)
 	{
@@ -646,9 +644,11 @@ static void AICA_Init(const device_config *device, aica_state *AICA, const aica_
 		AICA->Slots[i].mslc=0;
 	}
 
-	AICALFO_Init(device->machine);
-	AICA->buffertmpl=auto_alloc_array_clear(device->machine, signed int, 44100);
-	AICA->buffertmpr=auto_alloc_array_clear(device->machine, signed int, 44100);
+	AICALFO_Init();
+	AICA->buffertmpl=(signed int*) auto_malloc(44100*sizeof(signed int));
+	AICA->buffertmpr=(signed int*) auto_malloc(44100*sizeof(signed int));
+	memset(AICA->buffertmpl,0,44100*sizeof(signed int));
+	memset(AICA->buffertmpr,0,44100*sizeof(signed int));
 
 	// no "pend"
 	AICA[0].udata.data[0xa0/2] = 0;
@@ -658,7 +658,7 @@ static void AICA_Init(const device_config *device, aica_state *AICA, const aica_
 	AICA->TimCnt[2] = 0xffff;
 }
 
-static void AICA_UpdateSlotReg(aica_state *AICA,int s,int r)
+static void AICA_UpdateSlotReg(struct _AICA *AICA,int s,int r)
 {
 	struct _SLOT *slot=AICA->Slots+s;
 	int sl;
@@ -714,7 +714,7 @@ static void AICA_UpdateSlotReg(aica_state *AICA,int s,int r)
 	}
 }
 
-static void AICA_UpdateReg(aica_state *AICA, int reg)
+static void AICA_UpdateReg(struct _AICA *AICA, int reg)
 {
 	switch(reg&0xff)
 	{
@@ -735,7 +735,7 @@ static void AICA_UpdateReg(aica_state *AICA, int reg)
 			break;
 		case 0x8:
 		case 0x9:
-			aica_midi_in(AICA->device, 0, AICA->udata.data[0x8/2]&0xff, 0xffff);
+			AICA_MidiIn(Machine, 0, AICA->udata.data[0x8/2]&0xff, 0);
 			break;
 		case 0x12:
 		case 0x13:
@@ -841,12 +841,12 @@ static void AICA_UpdateReg(aica_state *AICA, int reg)
 	}
 }
 
-static void AICA_UpdateSlotRegR(aica_state *AICA, int slot,int reg)
+static void AICA_UpdateSlotRegR(struct _AICA *AICA, int slot,int reg)
 {
 
 }
 
-static void AICA_UpdateRegR(aica_state *AICA, int reg)
+static void AICA_UpdateRegR(struct _AICA *AICA, int reg)
 {
 	switch(reg&0xff)
 	{
@@ -856,7 +856,7 @@ static void AICA_UpdateRegR(aica_state *AICA, int reg)
 				unsigned short v=AICA->udata.data[0x8/2];
 				v&=0xff00;
 				v|=AICA->MidiStack[AICA->MidiR];
-				AICA->IntARMCB(AICA->device, 0);	// cancel the IRQ
+				AICA->IntARMCB(0);	// cancel the IRQ
 				if(AICA->MidiR!=AICA->MidiW)
 				{
 					++AICA->MidiR;
@@ -885,7 +885,7 @@ static void AICA_UpdateRegR(aica_state *AICA, int reg)
 	}
 }
 
-static void AICA_w16(aica_state *AICA,unsigned int addr,unsigned short val)
+static void AICA_w16(struct _AICA *AICA,unsigned int addr,unsigned short val)
 {
 	addr&=0xffff;
 	if(addr<0x2000)
@@ -922,7 +922,7 @@ static void AICA_w16(aica_state *AICA,unsigned int addr,unsigned short val)
 
 			if (val)
 			{
-				AICA->IntARMCB(AICA->device, 0);
+				AICA->IntARMCB(0);
 			}
 		}
 	}
@@ -939,13 +939,13 @@ static void AICA_w16(aica_state *AICA,unsigned int addr,unsigned short val)
 
 			if (addr == 0x3bfe)
 			{
-				aica_dsp_start(&AICA->DSP);
+				AICADSP_Start(&AICA->DSP);
 			}
 		}
 	}
 }
 
-static unsigned short AICA_r16(aica_state *AICA, unsigned int addr)
+static unsigned short AICA_r16(struct _AICA *AICA, unsigned int addr)
 {
 	unsigned short v=0;
 	addr&=0xffff;
@@ -986,7 +986,7 @@ static unsigned short AICA_r16(aica_state *AICA, unsigned int addr)
 #define REVSIGN(v) ((~v)+1)
 
 #ifdef UNUSED_FUNCTION
-static void AICA_TimersAddTicks(aica_state *AICA, int ticks)
+static void AICA_TimersAddTicks(struct _AICA *AICA, int ticks)
 {
 	if(AICA->TimCnt[0]<=0xff00)
 	{
@@ -1026,7 +1026,7 @@ static void AICA_TimersAddTicks(aica_state *AICA, int ticks)
 }
 #endif
 
-INLINE INT32 AICA_UpdateSlot(aica_state *AICA, struct _SLOT *slot)
+INLINE INT32 AICA_UpdateSlot(struct _AICA *AICA, struct _SLOT *slot)
 {
 	INT32 sample;
 	int step=slot->step;
@@ -1081,16 +1081,12 @@ INLINE INT32 AICA_UpdateSlot(aica_state *AICA, struct _SLOT *slot)
 	{
 		UINT8 *base= slot->adbase;
 		INT32 s;
-		int cur_sample;       //current ADPCM sample
-		int nxt_sample;       //next ADPCM sample
 		INT32 fpart=slot->cur_addr&((1<<SHIFT)-1);
-		UINT32 steps_to_go = addr2, curstep = slot->curstep;
+		UINT32 steps_to_go = addr1, curstep = slot->curstep;
 
 		if (slot->adbase)
 		{
-			cur_sample = slot->cur_sample; // may already contains current decoded sample
-
-			// seek to the interpolation sample
+			// seek to the current sample
 			while (curstep < steps_to_go)
 			{
 				int shift1, delta1;
@@ -1102,15 +1098,33 @@ INLINE INT32 AICA_UpdateSlot(aica_state *AICA, struct _SLOT *slot)
 				{
 					base++;
 				}
-				if (curstep == addr1)
-					cur_sample = slot->cur_sample;
 			}
-			nxt_sample = slot->cur_sample;
 
 			slot->adbase = base;
 			slot->curstep = curstep;
 
-			s=(int)cur_sample*((1<<SHIFT)-fpart)+(int)nxt_sample*fpart;
+			base = slot->nxtbase;
+			curstep = slot->nxtstep;
+			steps_to_go = addr2;
+
+			// seek to the interpolation sample
+			while (curstep < steps_to_go)
+			{
+				int shift1, delta1;
+				shift1 = 4*((curstep&1));
+				delta1 = (*base>>shift1)&0xf;
+				DecodeADPCM(&(slot->nxt_sample),delta1,&(slot->nxt_quant));
+				curstep++;
+				if (!(curstep & 1))
+				{
+					base++;
+				}
+			}
+
+			slot->nxtbase = base;
+			slot->nxtstep = curstep;
+
+			s=(int) slot->cur_sample*((1<<SHIFT)-fpart)+(int) slot->nxt_sample*fpart;
 		}
 		else
 		{
@@ -1153,7 +1167,7 @@ INLINE INT32 AICA_UpdateSlot(aica_state *AICA, struct _SLOT *slot)
 				rem_addr = *slot_addr[addr_select] - (LEA(slot)<<SHIFT);
 				*slot_addr[addr_select]=(LSA(slot)<<SHIFT) + rem_addr;
 
-				if(PCMS(slot)>=2)
+				if(PCMS(slot)>=2 && addr_select==0)
 				{
 					// restore the state @ LSA - the sampler will naturally walk to (LSA + remainder)
 					slot->adbase = &AICA->AICARAM[SA(slot)+(LSA(slot)/2)];
@@ -1165,6 +1179,16 @@ INLINE INT32 AICA_UpdateSlot(aica_state *AICA, struct _SLOT *slot)
 					}
 
 //                  printf("Looping: slot_addr %x LSA %x LEA %x step %x base %x\n", *slot_addr[addr_select]>>SHIFT, LSA(slot), LEA(slot), slot->curstep, slot->adbase);
+				}
+				else if(PCMS(slot)>=2 && addr_select==1)
+				{
+					slot->nxtbase = &AICA->AICARAM[SA(slot)+(LSA(slot)/2)];
+					slot->nxtstep = LSA(slot);
+					if (PCMS(slot) == 2)
+					{
+						slot->nxt_sample = slot->cur_lpsample;
+						slot->nxt_quant = slot->cur_lpquant;
+					}
 				}
 			}
 			break;
@@ -1184,28 +1208,18 @@ INLINE INT32 AICA_UpdateSlot(aica_state *AICA, struct _SLOT *slot)
 
 	if(slot->mslc)
 	{
-		AICA->udata.data[0x14/2] = addr1;
+		AICA->udata.data[0x12/2] = addr1;
 		if (!(AFSEL(AICA)))
 		{
-			UINT16 res;
-
 			AICA->udata.data[0x10/2] |= slot->EG.state<<13;
-
-			res = 0x3FF - (slot->EG.volume>>EG_SHIFT);
-
-			res *= 959;
-			res /= 1024;
-
-			if (res > 959) res = 959;
-
-			AICA->udata.data[0x10/2] = res;
+			AICA->udata.data[0x10/2] |= 0x3FF - (slot->EG.volume>>EG_SHIFT);
 		}
 	}
 
 	return sample;
 }
 
-static void AICA_DoMasterSamples(aica_state *AICA, int nsamples)
+static void AICA_DoMasterSamples(struct _AICA *AICA, int nsamples)
 {
 	stream_sample_t *bufr,*bufl;
 	int sl, s, i;
@@ -1233,7 +1247,7 @@ static void AICA_DoMasterSamples(aica_state *AICA, int nsamples)
 				sample=AICA_UpdateSlot(AICA, slot);
 
 				Enc=((TL(slot))<<0x0)|((IMXL(slot))<<0xd);
-				aica_dsp_setsample(&AICA->DSP,(sample*AICA->LPANTABLE[Enc])>>(SHIFT-2),ISEL(slot),IMXL(slot));
+				AICADSP_SetSample(&AICA->DSP,(sample*AICA->LPANTABLE[Enc])>>(SHIFT-2),ISEL(slot),IMXL(slot));
 				Enc=((TL(slot))<<0x0)|((DIPAN(slot))<<0x8)|((DISDL(slot))<<0xd);
 				{
 					smpl+=(sample*AICA->LPANTABLE[Enc])>>SHIFT;
@@ -1245,7 +1259,7 @@ static void AICA_DoMasterSamples(aica_state *AICA, int nsamples)
 		}
 
 		// process the DSP
-		aica_dsp_step(&AICA->DSP);
+		AICADSP_Step(&AICA->DSP);
 
 		// mix DSP output
 		for(i=0;i<16;++i)
@@ -1271,80 +1285,87 @@ static int AICA_IRQCB(void *param)
 }
 #endif
 
-static STREAM_UPDATE( AICA_Update )
+static void AICA_Update(void *param, stream_sample_t **inputs, stream_sample_t **buf, int samples)
 {
-	aica_state *AICA = (aica_state *)param;
-	bufferl = outputs[0];
-	bufferr = outputs[1];
+	struct _AICA *AICA = param;
+	bufferl = buf[0];
+	bufferr = buf[1];
 	length = samples;
 	AICA_DoMasterSamples(AICA, samples);
 }
 
-static DEVICE_START( aica )
+static void *aica_start(int sndindex, int clock, const void *config)
 {
-	const aica_interface *intf;
+	const struct AICAinterface *intf;
 
-	aica_state *AICA = get_safe_token(device);
+	struct _AICA *AICA;
 
-	intf = (const aica_interface *)device->static_config;
+	AICA = auto_malloc(sizeof(*AICA));
+	memset(AICA, 0, sizeof(*AICA));
+
+	intf = config;
 
 	// init the emulation
-	AICA_Init(device, AICA, intf);
+	AICA_Init(AICA, intf, sndindex);
 
 	// set up the IRQ callbacks
 	{
 		AICA->IntARMCB = intf->irq_callback;
 
-		AICA->stream = stream_create(device, 0, 2, 44100, AICA, AICA_Update);
+		AICA->stream = stream_create(0, 2, 44100, AICA, AICA_Update);
 	}
+
+	return AICA;
 }
 
 #ifdef UNUSED_FUNCTION
-static DEVICE_STOP( aica )
+static void aica_stop(void)
 {
 }
 #endif
 
-void aica_set_ram_base(const device_config *device, void *base, int size)
+void AICA_set_ram_base(int which, void *base, int size)
 {
-	aica_state *AICA = get_safe_token(device);
+	struct _AICA *AICA = sndti_token(SOUND_AICA, which);
 	if (AICA)
 	{
-		AICA->AICARAM = (unsigned char *)base;
+		AICA->AICARAM = base;
 		AICA->AICARAM_LENGTH = size;
 		AICA->RAM_MASK = AICA->AICARAM_LENGTH-1;
 		AICA->RAM_MASK16 = AICA->RAM_MASK & 0x7ffffe;
-		AICA->DSP.AICARAM = (UINT16 *)base;
+		AICA->DSP.AICARAM = base;
 		AICA->DSP.AICARAM_LENGTH = size;
 	}
 }
 
-READ16_DEVICE_HANDLER( aica_r )
+READ16_HANDLER( AICA_0_r )
 {
-	aica_state *AICA = get_safe_token(device);
-	return AICA_r16(AICA, offset*2);
+	struct _AICA *AICA = sndti_token(SOUND_AICA, 0);
+	UINT16 res = AICA_r16(AICA, offset*2);
+
+	return res;
 }
 
-WRITE16_DEVICE_HANDLER( aica_w )
+WRITE16_HANDLER( AICA_0_w )
 {
-	aica_state *AICA = get_safe_token(device);
+	struct _AICA *AICA = sndti_token(SOUND_AICA, 0);
 	UINT16 tmp;
 
 	tmp = AICA_r16(AICA, offset*2);
 	COMBINE_DATA(&tmp);
-	AICA_w16(AICA, offset*2, tmp);
+	AICA_w16(AICA,offset*2, tmp);
 }
 
-WRITE16_DEVICE_HANDLER( aica_midi_in )
+WRITE16_HANDLER( AICA_MidiIn )
 {
-	aica_state *AICA = get_safe_token(device);
+	struct _AICA *AICA = sndti_token(SOUND_AICA, 0);
 	AICA->MidiStack[AICA->MidiW++]=data;
 	AICA->MidiW &= 15;
 }
 
-READ16_DEVICE_HANDLER( aica_midi_out_r )
+READ16_HANDLER( AICA_MidiOutR )
 {
-	aica_state *AICA = get_safe_token(device);
+	struct _AICA *AICA = sndti_token(SOUND_AICA, 0);
 	unsigned char val;
 
 	val=AICA->MidiStack[AICA->MidiR++];
@@ -1356,22 +1377,33 @@ READ16_DEVICE_HANDLER( aica_midi_out_r )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( aica )
+static void aica_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void aica_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:				info->i = sizeof(aica_state);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:						info->start = DEVICE_START_NAME( aica );	break;
+		case SNDINFO_PTR_SET_INFO:					info->set_info = aica_set_info;			break;
+		case SNDINFO_PTR_START:						info->start = aica_start;			break;
+		case SNDINFO_PTR_STOP:						/* Nothing */					break;
+		case SNDINFO_PTR_RESET:						/* Nothing */					break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:						strcpy(info->s, "AICA");					break;
-		case DEVINFO_STR_FAMILY:				strcpy(info->s, "Sega/Yamaha custom");		break;
-		case DEVINFO_STR_VERSION:				strcpy(info->s, "1.0.1");			 		break;
-		case DEVINFO_STR_SOURCE_FILE:					strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:				strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:						info->s = "AICA";				break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Sega/Yamaha custom";		 	break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0.1";			 	break;
+		case SNDINFO_STR_CORE_FILE:					info->s = __FILE__;				break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

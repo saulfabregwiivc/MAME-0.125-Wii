@@ -8,7 +8,6 @@
 
 #include "driver.h"
 #include "video/resnet.h"
-#include "includes/trackfld.h"
 
 UINT8 *trackfld_scroll;
 UINT8 *trackfld_scroll2;
@@ -108,10 +107,10 @@ WRITE8_HANDLER( trackfld_colorram_w )
 
 WRITE8_HANDLER( trackfld_flipscreen_w )
 {
-	if (flip_screen_get(space->machine) != data)
+	if (flip_screen_get() != data)
 	{
-		flip_screen_set(space->machine, data);
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		flip_screen_set(data);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -183,7 +182,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( trackfld )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 64, 32);
 
 	tilemap_set_scroll_rows(bg_tilemap, 32);
@@ -203,7 +202,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		int sx = spriteram[offs] - 1;
 		int sy = 240 - spriteram_2[offs + 1];
 
-		if (flip_screen_get(machine))
+		if (flip_screen_get())
 		{
 			sy = 240 - sy;
 			flipy = !flipy;
@@ -213,19 +212,21 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		/* proving that this is a hardware related "feature" */
 		sy += 1;
 
-		drawgfx_transmask(bitmap, cliprect,
-			machine->gfx[0],
+		drawgfx(bitmap, machine->gfx[0],
 			code + sprite_bank1 + sprite_bank2, color,
 			flipx, flipy,
 			sx, sy,
+			cliprect,
+			TRANSPARENCY_PENS,
 			colortable_get_transpen_mask(machine->colortable, machine->gfx[0], color, 0));
 
 		/* redraw with wraparound */
-		drawgfx_transmask(bitmap,cliprect,
-			machine->gfx[0],
+		drawgfx(bitmap,machine->gfx[0],
 			code + sprite_bank1 + sprite_bank2, color,
 			flipx, flipy,
 			sx - 256, sy,
+			cliprect,
+			TRANSPARENCY_PENS,
 			colortable_get_transpen_mask(machine->colortable, machine->gfx[0], color, 0));
 	}
 }
@@ -237,7 +238,7 @@ VIDEO_UPDATE( trackfld )
 	for (row = 0; row < 32; row++)
 	{
 		scrollx = trackfld_scroll[row] + 256 * (trackfld_scroll2[row] & 0x01);
-		if (flip_screen_get(screen->machine)) scrollx = -scrollx;
+		if (flip_screen_get()) scrollx = -scrollx;
 		tilemap_set_scrollx(bg_tilemap, row, scrollx);
 	}
 

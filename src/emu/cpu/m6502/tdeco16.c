@@ -6,17 +6,18 @@
 #define DECO16_VERBOSE 0
 
 #undef	OP
-#define OP(nn) INLINE void deco16_##nn(m6502_Regs *cpustate)
+#define OP(nn) INLINE void deco16_##nn(void)
 
 #define DECO16_BRK									\
-	logerror("%04x: BRK\n",PCW);					\
-	RDOPARG();										\
-	PUSH(PCH);										\
-	PUSH(PCL);										\
+	logerror("%04x: BRK\n",activecpu_get_pc());					\
+	RDOPARG();									\
+	PUSH(PCH);									\
+	PUSH(PCL);									\
 	PUSH(P | F_B);									\
 	P = (P | F_I);									\
-	PCL = RDMEM(DECO16_IRQ_VEC+1); 					\
-	PCH = RDMEM(DECO16_IRQ_VEC);
+	PCL = RDMEM(DECO16_IRQ_VEC+1); 							\
+	PCH = RDMEM(DECO16_IRQ_VEC);							\
+	CHANGE_PC
 
 
 /*****************************************************************************
@@ -84,39 +85,39 @@ OP(03) { RD_DUM; ILL; } 								/* 2 ILL */
 OP(23) {
 	int tmp;
 
-	cpustate->icount -= 1;
+	m6502_ICount -= 1;
 	RD_IMM;
 
 	if (DECO16_VERBOSE)
-		logerror("%04x: OP23 %02x\n",PCW,tmp);
+		logerror("%04x: OP23 %02x\n",activecpu_get_pc(),tmp);
 }
 OP(43) { RD_DUM; ILL; } 								/* 2 ILL */
 OP(63) {
 	int tmp;
 
-	cpustate->icount -= 1;
+	m6502_ICount -= 1;
 	RD_IMM;
 
 	if (DECO16_VERBOSE)
-		logerror("%04x: OP63 %02x\n",PCW,tmp);
+		logerror("%04x: OP63 %02x\n",activecpu_get_pc(),tmp);
 }
 OP(83) { RD_DUM; ILL; } 								/* 2 ILL */
 OP(a3) {
 	int tmp;
 
-	cpustate->icount -= 1;
+	m6502_ICount -= 1;
 	RD_IMM;
 
 	if (DECO16_VERBOSE)
-		logerror("%04x: OPA3 %02x\n",PCW,tmp);
+		logerror("%04x: OPA3 %02x\n",activecpu_get_pc(),tmp);
 }
 OP(c3) { RD_DUM; ILL; } 								/* 2 ILL */
 OP(e3) { RD_DUM; ILL; } 								/* 2 ILL */
 
-OP(13) { int tmp; cpustate->icount -= 1; RD_IMM;
+OP(13) { int tmp; m6502_ICount -= 1; RD_IMM;
 
 	if (DECO16_VERBOSE)
-		logerror("%04x: OP13 %02x\n",PCW,tmp);
+		logerror("%04x: OP13 %02x\n",activecpu_get_pc(),tmp);
 
 //bank select control?
 
@@ -142,7 +143,7 @@ OP(14) { RD_DUM; ILL; }									/* 2 ILL / 3 trb zpg ?? */
 OP(34) { RD_DUM; ILL; }									/* 2 ILL / 4 bit zpx ?? */
 OP(54) { RD_DUM; ILL; } 								/* 2 ILL */
 OP(74) { RD_DUM; ILL; }									/* 2 ILL / 4 stz zpx ?? */
-#define deco16_94 m6502_94								/* 4 sty zpx */
+OP(94) { RD_DUM; ILL; }									/* 2 ILL / 4 sty zpx ?? */
 #define deco16_b4 m6502_b4								/* 4 ldy zpx */
 OP(d4) { RD_DUM; ILL; } 								/* 2 ILL */
 OP(f4) { RD_DUM; ILL; }	 								/* 2 ILL */
@@ -188,15 +189,15 @@ OP(27) { RD_DUM; ILL; }									/* 2 ILL / 5 RMB2 ZPG ?? */
 OP(47) { RD_DUM; ILL; }									/* 2 ILL / 5 RMB4 ZPG ?? */
 OP(67) {
 	int tmp; RD_IMM;
-	cpustate->a=memory_read_byte_8le(cpustate->io,0);
+	m6502.a=io_read_byte_8le(0);
 
-//  logerror("%04x: VBL (0x67)\n",PCW);
+//  logerror("%04x: VBL (0x67)\n",activecpu_get_pc());
 
 // really - wait for status?
 
 } /*  */
-OP(87) { int tmp; cpustate->icount -= 1; RD_IMM;
-	logerror("%04x: OP87 %02x\n",PCW,tmp);
+OP(87) { int tmp; m6502_ICount -= 1; RD_IMM;
+	logerror("%04x: OP87 %02x\n",activecpu_get_pc(),tmp);
 
 	  			} /*  */
 OP(a7) { RD_DUM; ILL; }									/* 2 ILL / 5 SMB2 ZPG ?? */
@@ -266,15 +267,15 @@ OP(f7) { RD_DUM; ILL; }									/* 2 ILL / 5 SMB7 ZPG ?? */
 #define deco16_da m65c02_da								/* 3 PHX */
 #define deco16_fa m65c02_fa								/* 4 PLX */
 
-OP(0b) { int tmp; cpustate->icount -= 1; RD_IMM;
-	logerror("%04x: OP0B %02x\n",PCW,tmp);
+OP(0b) { int tmp; m6502_ICount -= 1; RD_IMM;
+	logerror("%04x: OP0B %02x\n",activecpu_get_pc(),tmp);
 
 	  			}
 OP(2b) { RD_DUM; ILL; } 								/* 2 ILL */
-OP(4b) { int tmp; cpustate->icount -= 1; RD_IMM;
-	//logerror("%04x: OP4B %02x\n",PCW,tmp);
-	/* TODO: Maybe it's just read I/O 0 and do a logic AND with bit 1? */
-	cpustate->a=memory_read_byte_8le(cpustate->io,1);
+OP(4b) { int tmp; m6502_ICount -= 1; RD_IMM;
+	logerror("%04x: OP4B %02x\n",activecpu_get_pc(),tmp);
+
+//  m6502.a=io_read_byte_8le(0);
 
 //tilt??
 
@@ -296,11 +297,11 @@ OP(9b) { RD_DUM; ILL; } 								/* 2 ILL */
 OP(bb) {
 	int tmp;
 
-	cpustate->icount -= 1;
+	m6502_ICount -= 1;
 	RD_IMM;
 
 	if (DECO16_VERBOSE)
-		logerror("%04x: OPBB %02x\n",PCW,tmp);
+		logerror("%04x: OPBB %02x\n",activecpu_get_pc(),tmp);
 }
 OP(db) { RD_DUM; ILL; } 								/* 2 ILL */
 OP(fb) { RD_DUM; ILL; } 								/* 2 ILL */
@@ -363,12 +364,10 @@ OP(0f) { RD_DUM; ILL; }									/* 2 ILL / 5 BBR0 ZPG ?? */
 OP(2f) { RD_DUM; ILL; }									/* 2 ILL / 5 BBR2 ZPG ?? */
 OP(4f) { RD_DUM; ILL; }									/* 2 ILL / 5 BBR4 ZPG ?? */
 OP(6f) { RD_DUM; ILL; }									/* 2 ILL / 5 BBR6 ZPG ?? */
-OP(8f) { int tmp; cpustate->icount -= 1; RD_IMM;
-	#ifdef MAME_DEBUG
-	logerror("%04x: BANK (8F) %02x\n",PCW,tmp);
-	#endif
+OP(8f) { int tmp; m6502_ICount -= 1; RD_IMM;
+	logerror("%04x: BANK (8F) %02x\n",activecpu_get_pc(),tmp);
 
-	memory_write_byte_8le(cpustate->io,0,tmp);
+	io_write_byte_8le(0,tmp);
 
 //swap bank in/out
 
@@ -381,11 +380,11 @@ OP(1f) { RD_DUM; ILL; }									/* 2 ILL / 5 BBR1 ZPG ?? */
 OP(3f) {
 	int tmp;
 
-	cpustate->icount -= 1;
+	m6502_ICount -= 1;
 	RD_IMM;
 
 	if (DECO16_VERBOSE)
-		logerror("%04x: OP3F %02x\n",PCW,tmp);
+		logerror("%04x: OP3F %02x\n",activecpu_get_pc(),tmp);
 }
 OP(5f) { RD_DUM; ILL; }									/* 2 ILL / 5 BBR5 ZPG ?? */
 OP(7f) { RD_DUM; ILL; }									/* 2 ILL / 5 BBR7 ZPG ?? */
@@ -394,7 +393,7 @@ OP(bf) { RD_DUM; ILL; }									/* 2 ILL / 5 BBS3 ZPG ?? */
 OP(df) { RD_DUM; ILL; }									/* 2 ILL / 5 BBS5 ZPG ?? */
 OP(ff) { RD_DUM; ILL; }									/* 2 ILL / 5 BBS7 ZPG ?? */
 
-static void (*const insndeco16[0x100])(m6502_Regs *cpustate) = {
+static void (*const insndeco16[0x100])(void) = {
 	deco16_00,deco16_01,deco16_02,deco16_03,deco16_04,deco16_05,deco16_06,deco16_07,
 	deco16_08,deco16_09,deco16_0a,deco16_0b,deco16_0c,deco16_0d,deco16_0e,deco16_0f,
 	deco16_10,deco16_11,deco16_12,deco16_13,deco16_14,deco16_15,deco16_16,deco16_17,

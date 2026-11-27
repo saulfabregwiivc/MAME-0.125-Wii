@@ -1,11 +1,8 @@
-#pragma once
+#ifndef TIA_H
+#define TIA_H
 
-#ifndef __TIAINTF_H__
-#define __TIAINTF_H__
+WRITE8_HANDLER( tia_sound_w );
 
-WRITE8_DEVICE_HANDLER( tia_sound_w );
+#endif
 
-DEVICE_GET_INFO( tia );
-#define SOUND_TIA DEVICE_GET_INFO_NAME( tia )
 
-#endif /* __TIAINTF_H__ */

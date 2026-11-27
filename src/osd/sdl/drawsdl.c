@@ -17,8 +17,6 @@
 #include "osdcomm.h"
 #include "render.h"
 #include "options.h"
-#include "driver.h"
-#include "ui.h"
 
 // standard SDL headers
 #include <SDL/SDL.h>
@@ -39,64 +37,6 @@
 //  MACROS
 //============================================================
 
-//#define IS_YUV_MODE(_m)				((_m) >= VIDEO_SCALE_MODE_YV12 && (_m) <= VIDEO_SCALE_MODE_YUY2X2)
-
-//============================================================
-//  TYPES
-//============================================================
-
-typedef struct _sdl_scale_mode sdl_scale_mode;
-
-/* sdl_info is the information about SDL for the current screen */
-typedef struct _sdl_info sdl_info;
-struct _sdl_info
-{
-	INT32 				blittimer;
-	UINT32				extra_flags;
-
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	SDL_TextureID		texture_id;
-#else
-	// SDL surface
-	SDL_Surface 		*sdlsurf;
-	SDL_Overlay 		*yuvsurf;
-#endif
-
-	// YUV overlay
-	UINT32 				*yuv_lookup;
-	UINT16				*yuv_bitmap;
-	
-	// if we leave scaling to SDL and the underlying driver, this 
-	// is the render_target_width/height to use
-	
-	int					hw_scale_width;
-	int					hw_scale_height;
-	int					last_hofs;
-	int					last_vofs;
-	int					old_blitwidth;
-	int					old_blitheight;
-
-	// shortcut to scale mode info
-	
-	const sdl_scale_mode		*scale_mode;
-};
-
-struct _sdl_scale_mode
-{
-	const char *name;
-	int		is_scale;			/* Scale mode?           */
-	int		is_yuv;				/* Yuv mode?             */
-	int		mult_w;				/* Width multiplier      */
-	int		mult_h;				/* Height multiplier     */
-#if (!SDL_VERSION_ATLEAST(1,3,0))
-	int		extra_flags;		/* Texture/surface flags */
-#else
-	int		sdl_scale_mode;		/* sdl 1.3 scale mode    */
-#endif
-	int		pixel_format;		/* Pixel/Overlay format  */
-	void    (*yuv_blit)(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch);
-};
-
 //============================================================
 //  INLINES
 //============================================================
@@ -107,19 +47,11 @@ struct _sdl_scale_mode
 
 // core functions
 static void drawsdl_exit(void);
-static void drawsdl_attach(sdl_draw_info *info, sdl_window_info *window);
-static int drawsdl_window_create(sdl_window_info *window, int width, int height);
-static void drawsdl_window_resize(sdl_window_info *window, int width, int height);
+static int drawsdl_window_init(sdl_window_info *window);
 static void drawsdl_window_destroy(sdl_window_info *window);
 static const render_primitive_list *drawsdl_window_get_primitives(sdl_window_info *window);
 static int drawsdl_window_draw(sdl_window_info *window, UINT32 dc, int update);
 static void drawsdl_destroy_all_textures(sdl_window_info *window);
-static void drawsdl_window_clear(sdl_window_info *window);
-static int drawsdl_xy_to_render_target(sdl_window_info *window, int x, int y, int *xt, int *yt);
-
-#if (SDL_VERSION_ATLEAST(1,3,0))
-static void setup_texture(sdl_window_info *window, int tempwidth, int tempheight);
-#endif
 
 // soft rendering
 static void drawsdl_rgb888_draw_primitives(const render_primitive *primlist, void *dstdata, UINT32 width, UINT32 height, UINT32 pitch);
@@ -129,90 +61,32 @@ static void drawsdl_rgb555_draw_primitives(const render_primitive *primlist, voi
 
 // YUV overlays
 
-static void drawsdl_yuv_init(sdl_info *sdl);
-static void yuv_RGB_to_YV12(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch);
-static void yuv_RGB_to_YV12X2(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch);
-static void yuv_RGB_to_YUY2(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch);
-static void yuv_RGB_to_YUY2X2(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch);
+static void drawsdl_yuv_init(sdl_window_info *window);
+static void yuv_RGB_to_YV12(UINT16 *bitmap, int bw, sdl_window_info *window);
+static void yuv_RGB_to_YV12X2(UINT16 *bitmap, int bw, sdl_window_info *window);
+static void yuv_RGB_to_YUY2(UINT16 *bitmap, int bw, sdl_window_info *window);
+static void yuv_RGB_to_YUY2X2(UINT16 *bitmap, int bw, sdl_window_info *window);
 
-// Static declarations
-
-#if (!SDL_VERSION_ATLEAST(1,3,0))
-static int shown_video_info = 0;
-
-static const sdl_scale_mode scale_modes[] =
-{
-		{ "none",    0, 0, 0, 0, SDL_DOUBLEBUF, 0, 0 },
-		{ "async",   0, 0, 0, 0, SDL_DOUBLEBUF | SDL_ASYNCBLIT, 0, 0 },
-		{ "yv12",    1, 1, 1, 1, 0,              SDL_YV12_OVERLAY, yuv_RGB_to_YV12 },
-		{ "yv12x2",  1, 1, 2, 2, 0,              SDL_YV12_OVERLAY, yuv_RGB_to_YV12X2 },
-		{ "yuy2",    1, 1, 1, 1, 0,              SDL_YUY2_OVERLAY, yuv_RGB_to_YUY2 },
-		{ "yuy2x2",  1, 1, 2, 1, 0,              SDL_YUY2_OVERLAY, yuv_RGB_to_YUY2X2 },
-		{ NULL }
-};
-#else
-static const sdl_scale_mode scale_modes[] =
-{
-		{ "none",    0, 0, 0, 0, SDL_TEXTURESCALEMODE_NONE, 0, 0 },
-		{ "hwblit",  1, 0, 1, 1, SDL_TEXTURESCALEMODE_FAST, 0, 0 },
-		{ "hwbest",  1, 0, 1, 1, SDL_TEXTURESCALEMODE_BEST, 0, 0 },
-		{ "yv12",    1, 1, 1, 1, SDL_TEXTURESCALEMODE_NONE, SDL_PIXELFORMAT_YV12, yuv_RGB_to_YV12 },
-		{ "yv12x2",  1, 1, 2, 2, SDL_TEXTURESCALEMODE_NONE, SDL_PIXELFORMAT_YV12, yuv_RGB_to_YV12X2 },
-		{ "yuy2",    1, 1, 1, 1, SDL_TEXTURESCALEMODE_NONE, SDL_PIXELFORMAT_YUY2, yuv_RGB_to_YUY2 },
-		{ "yuy2x2",  1, 1, 2, 1, SDL_TEXTURESCALEMODE_NONE, SDL_PIXELFORMAT_YUY2, yuv_RGB_to_YUY2X2 },
-		{ NULL }
-};
-#endif
-
-//============================================================
-//  drawsdl_scale_mode
-//============================================================
-
-const char *drawsdl_scale_mode_str(int index)
-{
-	const sdl_scale_mode *sm = scale_modes;
-	
-	while (index>0)
-	{
-		if (sm->name == NULL)
-			return NULL;
-		index--;
-		sm++;
-	}
-	return sm->name;
-};
-
-int drawsdl_scale_mode(const char *s)
-{
-	const sdl_scale_mode *sm = scale_modes;
-	int index;
-	
-	index = 0;
-	while (sm->name != NULL)
-	{
-		if (strcmp(sm->name, s) == 0)
-			return index;
-		index++;
-		sm++;
-	}
-	return -1;
-}
 
 //============================================================
 //  drawsdl_init
 //============================================================
 
-int drawsdl_init(sdl_draw_info *callbacks)
+int drawsdl_init(sdl_draw_callbacks *callbacks)
 {
 	// fill in the callbacks
 	callbacks->exit = drawsdl_exit;
-	callbacks->attach = drawsdl_attach;
+	callbacks->window_init = drawsdl_window_init;
+	callbacks->window_get_primitives = drawsdl_window_get_primitives;
+	callbacks->window_draw = drawsdl_window_draw;
+	callbacks->window_destroy = drawsdl_window_destroy;
+	callbacks->window_destroy_all_textures = drawsdl_destroy_all_textures;
 
-	if (SDL_VERSION_ATLEAST(1,3,0))
-		mame_printf_verbose("Using SDL multi-window soft driver (SDL 1.3+)\n");
-	else
-		mame_printf_verbose("Using SDL single-window soft driver (SDL 1.2)\n");
-
+	#if SDL_MULTIMON
+	mame_printf_verbose("Using SDL multi-window soft driver (SDL 1.3+)\n");
+	#else
+	mame_printf_verbose("Using SDL single-window soft driver (SDL 1.2)\n");
+	#endif
 	return 0;
 }
 
@@ -225,23 +99,6 @@ static void drawsdl_exit(void)
 }
 
 //============================================================
-//  drawsdl_attach
-//============================================================
-
-static void drawsdl_attach(sdl_draw_info *info, sdl_window_info *window)
-{
-	// fill in the callbacks
-	window->create = drawsdl_window_create;
-	window->resize = drawsdl_window_resize;
-	window->get_primitives = drawsdl_window_get_primitives;
-	window->draw = drawsdl_window_draw;
-	window->destroy = drawsdl_window_destroy;
-	window->destroy_all_textures = drawsdl_destroy_all_textures;
-	window->clear = drawsdl_window_clear;
-	window->xy_to_render_target = drawsdl_xy_to_render_target;
-}
-
-//============================================================
 //  drawsdl_destroy_all_textures
 //============================================================
 
@@ -251,292 +108,25 @@ static void drawsdl_destroy_all_textures(sdl_window_info *window)
 }
 
 //============================================================
-//  setup_texture for window
+//  drawsdl_window_init
 //============================================================
 
-#if (SDL_VERSION_ATLEAST(1,3,0))
-static void setup_texture(sdl_window_info *window, int tempwidth, int tempheight)
+static int drawsdl_window_init(sdl_window_info *window)
 {
-	sdl_info *	sdl = window->dxdata;
-	const sdl_scale_mode *sdl_sm = sdl->scale_mode;
-	SDL_DisplayMode mode;
-	UINT32 fmt;
-	
-	// Determine preferred pixelformat and set up yuv if necessary
-	SDL_GetCurrentDisplayMode(&mode);
-	
-	if (sdl->yuv_bitmap)
-	{
-		free(sdl->yuv_bitmap);
-		sdl->yuv_bitmap = NULL;	
-	}
-
-	if (sdl_sm->is_scale) 
-	{
-		render_target_get_minimum_size(window->target, &sdl->hw_scale_width, &sdl->hw_scale_height);
-		if (video_config.prescale)
-		{
-			sdl->hw_scale_width *= video_config.prescale;
-			sdl->hw_scale_height *= video_config.prescale;
-		}
-	}
-
-	if (sdl_sm->is_yuv)
-		sdl->yuv_bitmap = alloc_array_or_die(UINT16, sdl->hw_scale_width * sdl->hw_scale_height);
-
-	fmt = (sdl_sm->pixel_format ? sdl_sm->pixel_format : mode.format);
-
-	if (sdl_sm->is_scale)
-	{
-		int w = sdl->hw_scale_width * sdl_sm->mult_w;
-		int h = sdl->hw_scale_height * sdl_sm->mult_h;
-		
-		sdl->texture_id = SDL_CreateTexture(fmt, SDL_TEXTUREACCESS_STREAMING, w, h);
-		
-	}
-	else
-	{
-		sdl->texture_id = SDL_CreateTexture(fmt, SDL_TEXTUREACCESS_STREAMING, 
-				tempwidth, tempheight);
-	}
-
-	SDL_SetTextureScaleMode(sdl->texture_id, sdl_sm->sdl_scale_mode);
-
-}
-#endif
-
-//============================================================
-//  yuv_overlay_init
-//============================================================
-
-#if (!SDL_VERSION_ATLEAST(1,3,0))
-static void yuv_overlay_init(sdl_window_info *window)
-{
-	sdl_info *sdl = window->dxdata;
-	const sdl_scale_mode *sdl_sm = sdl->scale_mode;
-	int minimum_width, minimum_height;
-
-	render_target_get_minimum_size(window->target, &minimum_width, &minimum_height);
-
-	if (video_config.prescale)
-	{
-		minimum_width *= video_config.prescale;
-		minimum_height *= video_config.prescale;
-	}
-	
-	if (sdl->yuvsurf != NULL)
-	{
-		SDL_FreeYUVOverlay(sdl->yuvsurf);
-		sdl->yuvsurf = NULL;
-	}
-	
-	if (sdl->yuv_bitmap != NULL)
-	{
-		free(sdl->yuv_bitmap);	
-	}
-	
-	mame_printf_verbose("SDL: Creating %d x %d YUV-Overlay ...\n", minimum_width, minimum_height);
-
-	sdl->yuv_bitmap = alloc_array_or_die(UINT16, minimum_width*minimum_height);
-
-	sdl->yuvsurf = SDL_CreateYUVOverlay(minimum_width * sdl_sm->mult_w, minimum_height * sdl_sm->mult_h,
-			sdl_sm->pixel_format, sdl->sdlsurf);
-
-	if ( sdl->yuvsurf == NULL ) {
-		mame_printf_error("SDL: Couldn't create SDL_yuv_overlay: %s\n", SDL_GetError());
-		//return 1;
-	}
-	
-	sdl->hw_scale_width = minimum_width;
-	sdl->hw_scale_height = minimum_height;
-
-	if (!shown_video_info)
-	{
-		mame_printf_verbose("YUV Mode         : %s\n", sdl_sm->name);
-		mame_printf_verbose("YUV Overlay Size : %d x %d\n", minimum_width, minimum_height);
-		mame_printf_verbose("YUV Acceleration : %s\n", sdl->yuvsurf->hw_overlay ? "Hardware" : "Software");
-		shown_video_info = 1;
-	}
-}
-#endif
-
-//============================================================
-//  drawsdl_show_info
-//============================================================
-
-#if (SDL_VERSION_ATLEAST(1,3,0))
-static void	drawsdl_show_info(sdl_window_info *window, struct SDL_RendererInfo *render_info)
-{
-#define RF_ENTRY(x) {x, #x }
-	static struct {
-		int flag;
-		const char *name;
-	} rflist[] = 
-		{
-			RF_ENTRY(SDL_RENDERER_SINGLEBUFFER),
-			RF_ENTRY(SDL_RENDERER_PRESENTCOPY),
-			RF_ENTRY(SDL_RENDERER_PRESENTFLIP2),
-			RF_ENTRY(SDL_RENDERER_PRESENTFLIP3),
-			RF_ENTRY(SDL_RENDERER_PRESENTDISCARD),
-			RF_ENTRY(SDL_RENDERER_PRESENTVSYNC),
-			RF_ENTRY(SDL_RENDERER_ACCELERATED),
-			{-1, NULL}
-		};
-	int i;
-	
-	mame_printf_verbose("window: using renderer %s\n", render_info->name ? render_info->name : "<unknown>");
-	for (i = 0; rflist[i].name != NULL; i++)
-		if (render_info->flags & rflist[i].flag)
-			mame_printf_verbose("renderer: flag %s\n", rflist[i].name);
-}
-#endif
-
-//============================================================
-//  drawsdl_window_create
-//============================================================
-
-static int drawsdl_window_create(sdl_window_info *window, int width, int height)
-{
-	sdl_info *sdl = window->dxdata;
+	sdl_info *sdl;
 
 	// allocate memory for our structures
 	sdl = malloc(sizeof(*sdl));
 	memset(sdl, 0, sizeof(*sdl));
-
 	window->dxdata = sdl;
-	
-	sdl->scale_mode = &scale_modes[window->scale_mode];
-	
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	sdl->extra_flags = (window->fullscreen ?  
-			SDL_WINDOW_BORDERLESS | SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_MOUSE_FOCUS
-			| SDL_WINDOW_INPUT_GRABBED : SDL_WINDOW_RESIZABLE);
+	window->yuv_lookup = NULL;
+	window->yuv_bitmap = NULL;
+	window->initialized = 0;
+	sdl->totalColors = window->totalColors;
 
-	SDL_SelectVideoDisplay(window->monitor->handle);
-
-	if (window->fullscreen && video_config.switchres) 
-	{
-		SDL_DisplayMode mode;
-		SDL_GetCurrentDisplayMode(&mode);
-		mode.w = width;
-		mode.h = height;
-		if (window->refresh)
-			mode.refresh_rate = window->refresh;
-		SDL_SetFullscreenDisplayMode(&mode);	// Try to set mode
-	}
-	else
-		SDL_SetFullscreenDisplayMode(NULL);	// Use desktop
-	
-	window->window_id = SDL_CreateWindow(window->title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
-			width, height, sdl->extra_flags);
-	SDL_ShowWindow(window->window_id);
-	
-	SDL_SetWindowFullscreen(window->window_id, window->fullscreen);
-	SDL_GetWindowSize(window->window_id, &window->width, &window->height);		
-	SDL_RaiseWindow(window->window_id);
-	
-	/* FIXME: Bug in SDL 1.3 */
-	if (window->fullscreen)
-		SDL_SetWindowGrab(window->window_id, 1);
-
-	// create a texture
-	
-	if (video_config.waitvsync)	
-		SDL_CreateRenderer(window->window_id, -1, SDL_RENDERER_PRESENTFLIP2 | SDL_RENDERER_PRESENTDISCARD | SDL_RENDERER_PRESENTVSYNC);
-	else
-		SDL_CreateRenderer(window->window_id, -1, SDL_RENDERER_PRESENTFLIP2 | SDL_RENDERER_PRESENTDISCARD);
-		
-    SDL_SelectRenderer(window->window_id);
-    
-    {
-        struct SDL_RendererInfo render_info;
-    	SDL_GetRendererInfo(&render_info);
-    	
-    	drawsdl_show_info(window, &render_info);
-
-    	// Check scale mode
-    	
-    	if (sdl->scale_mode->pixel_format)
-    	{
-    		int i;
-    		int found = 0;
-    		
-    		for (i=0; i < render_info.num_texture_formats; i++)
-    			if (sdl->scale_mode->pixel_format == render_info.texture_formats[i])
-    				found = 1;
-    		
-    		if (!found)
-    		{
-    			mame_printf_verbose("window: Scale mode %s not supported! Using default.\n", sdl->scale_mode->name);
-    			ui_popup_time(3, "Scale mode %s not supported! Using default.", sdl->scale_mode->name);
-    			sdl->scale_mode = &scale_modes[0];
-    		}
-    	}
-    }
-	
-	setup_texture(window, width, height);
-#else
-	sdl->extra_flags = (window->fullscreen ?  SDL_FULLSCREEN : SDL_RESIZABLE);
-
-	sdl->extra_flags |= sdl->scale_mode->extra_flags;
-
-	sdl->sdlsurf = SDL_SetVideoMode(width, height, 
-				   0, SDL_SWSURFACE | SDL_ANYFORMAT | sdl->extra_flags);
-
-	if (!sdl->sdlsurf)
-		return 1;
-
-	window->width = sdl->sdlsurf->w;
-	window->height = sdl->sdlsurf->h;
-	
-	if (sdl->scale_mode->is_yuv)
-		yuv_overlay_init(window);
-
-	// set the window title
-	SDL_WM_SetCaption(window->title, "SDLMAME");
-#endif
-	sdl->yuv_lookup = NULL;
-	sdl->blittimer = 0;
-	
-	drawsdl_yuv_init(sdl);
+	drawsdl_yuv_init(window);
 	return 0;
 }
-
-//============================================================
-//  drawsdl_window_resize
-//============================================================
-
-static void drawsdl_window_resize(sdl_window_info *window, int width, int height)
-{
-
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	SDL_SetWindowSize(window->window_id, width, height);
-	SDL_GetWindowSize(window->window_id, &window->width, &window->height);
-
-#else
-	sdl_info *sdl = window->dxdata;
-
-	if (sdl->yuvsurf != NULL)
-	{
-		SDL_FreeYUVOverlay(sdl->yuvsurf);
-		sdl->yuvsurf = NULL;
-	}
-	SDL_FreeSurface(sdl->sdlsurf);
-	//printf("SetVideoMode %d %d\n", wp->resize_new_width, wp->resize_new_height);
-
-	sdl->sdlsurf = SDL_SetVideoMode(width, height, 0, 
-			SDL_SWSURFACE | SDL_ANYFORMAT | sdl->extra_flags);
-	window->width = sdl->sdlsurf->w;
-	window->height = sdl->sdlsurf->h;
-
-	if (sdl->scale_mode->is_yuv)
-	{
-		yuv_overlay_init(window);
-	}
-	
-#endif
-}
-
 
 //============================================================
 //  drawsdl_window_destroy
@@ -550,73 +140,20 @@ static void drawsdl_window_destroy(sdl_window_info *window)
 	if (sdl == NULL)
 		return;
 
-#if (SDL_VERSION_ATLEAST(1,3,0))
-	SDL_SelectRenderer(window->window_id);
-	SDL_DestroyTexture(sdl->texture_id);
-	//SDL_DestroyRenderer(window->window_id);
-	SDL_DestroyWindow(window->window_id);
-#else
-	if (sdl->yuvsurf != NULL)
-	{
-		SDL_FreeYUVOverlay(sdl->yuvsurf);
-		sdl->yuvsurf = NULL;
-	}
-
-	if (sdl->sdlsurf)
-	{
-		SDL_FreeSurface(sdl->sdlsurf);
-		sdl->sdlsurf = NULL;
-	}
-#endif
 	// free the memory in the window
 
-	if (sdl->yuv_lookup != NULL)
-	{
-		free(sdl->yuv_lookup); 
-		sdl->yuv_lookup = NULL;
-	}
-	if (sdl->yuv_bitmap != NULL)
-	{
-		free(sdl->yuv_bitmap);	
-		sdl->yuv_bitmap = NULL;
-	}
-	window->dxdata = NULL;
 	free(sdl);
-}
-
-//============================================================
-//  drawsdl_window_clear
-//============================================================
-
-static void drawsdl_window_clear(sdl_window_info *window)
-{
-	sdl_info *sdl = window->dxdata;
-	
-	sdl->blittimer = 3;
-}
-
-//============================================================
-//  drawsdl_xy_to_render_target
-//============================================================
-
-static int drawsdl_xy_to_render_target(sdl_window_info *window, int x, int y, int *xt, int *yt)
-{
-	sdl_info *sdl = window->dxdata;
-
-	*xt = x - sdl->last_hofs;
-	*yt = y - sdl->last_vofs;
-	if (*xt<0 || *xt >= window->blitwidth)
-		return 0;
-	if (*yt<0 || *xt >= window->blitheight)
-		return 0;
-	if (!sdl->scale_mode->is_scale)
+	window->dxdata = NULL;
+	if (window->yuv_lookup != NULL)
 	{
-		return 1;
+		free(window->yuv_lookup); 
+		window->yuv_lookup = NULL;
 	}
-	/* Rescale */
-	*xt = (*xt * sdl->hw_scale_width) / window->blitwidth;
-	*yt = (*yt * sdl->hw_scale_height) / window->blitheight;
-	return 1;
+	if (window->yuv_bitmap != NULL)
+	{
+		free(window->yuv_bitmap);	
+		window->yuv_bitmap = NULL;
+	}
 }
 
 //============================================================
@@ -626,19 +163,18 @@ static int drawsdl_xy_to_render_target(sdl_window_info *window, int x, int y, in
 static const render_primitive_list *drawsdl_window_get_primitives(sdl_window_info *window)
 {
 	sdl_info *sdl = window->dxdata;
-	
-	if ((!window->fullscreen) || (video_config.switchres))
+	if ((video_config.windowed) || (video_config.switchres))
 	{
-		sdlwindow_blit_surface_size(window, window->width, window->height);
+		sdlwindow_blit_surface_size(window, window->sdlsurf->w, window->sdlsurf->h);
 	}
 	else
 	{
 		sdlwindow_blit_surface_size(window, window->monitor->center_width, window->monitor->center_height);
 	}
-	if (!sdl->scale_mode->is_scale)
-		render_target_set_bounds(window->target, window->blitwidth, window->blitheight, sdlvideo_monitor_get_aspect(window->monitor));
+	if (video_config.yuv_mode == VIDEO_YUV_MODE_NONE)
+		render_target_set_bounds(window->target, sdl->blitwidth, sdl->blitheight, sdlvideo_monitor_get_aspect(window->monitor));
 	else
-		render_target_set_bounds(window->target, sdl->hw_scale_width, sdl->hw_scale_height, 0);
+		render_target_set_bounds(window->target, window->yuv_ovl_width, window->yuv_ovl_height, 0);
 	return render_target_get_primitives(window->target);
 }
 
@@ -650,10 +186,8 @@ static int drawsdl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 {
 	sdl_info *sdl = window->dxdata;
 	UINT8 *surfptr;
-	INT32 pitch;
-	int bpp;
-	Uint32 rmask, gmask, bmask, amask;
 	INT32 vofs, hofs, blitwidth, blitheight, ch, cw;
+	SDL_Rect r;
 
 	if (video_config.novideo)
 	{
@@ -665,93 +199,31 @@ static int drawsdl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 		return 1;
 
 	// lock it if we need it
-#if (!SDL_VERSION_ATLEAST(1,3,0))
-
-	pitch = sdl->sdlsurf->pitch;
-	bpp = sdl->sdlsurf->format->BytesPerPixel;
-	rmask = sdl->sdlsurf->format->Rmask;
-	gmask = sdl->sdlsurf->format->Gmask;
-	bmask = sdl->sdlsurf->format->Bmask;
-	amask = sdl->sdlsurf->format->Amask;
-	
-	if (window->blitwidth != sdl->old_blitwidth || window->blitheight != sdl->old_blitheight)
+	if (SDL_MUSTLOCK(window->sdlsurf)) SDL_LockSurface(window->sdlsurf);
+	if (video_config.yuv_mode != VIDEO_YUV_MODE_NONE)
 	{
-		if (sdl->scale_mode->is_yuv)
-			yuv_overlay_init(window);
-		sdl->old_blitwidth = window->blitwidth;
-		sdl->old_blitheight = window->blitheight;
-		sdl->blittimer = 3;
-	}
-
-	if (SDL_MUSTLOCK(sdl->sdlsurf)) SDL_LockSurface(sdl->sdlsurf);
-	// Clear if necessary
-
-	if (sdl->blittimer > 0)
-	{
-		memset(sdl->sdlsurf->pixels, 0, window->height * sdl->sdlsurf->pitch);
-		sdl->blittimer--;
-	}
-
-	
-	if (sdl->scale_mode->is_yuv)
-	{
-		SDL_LockYUVOverlay(sdl->yuvsurf);
-		surfptr = sdl->yuvsurf->pixels[0]; // (UINT8 *) sdl->yuv_bitmap;
-		pitch = sdl->yuvsurf->pitches[0]; // (UINT8 *) sdl->yuv_bitmap;
+		SDL_LockYUVOverlay(window->yuvsurf);
+		surfptr = (UINT8 *) window->yuv_bitmap;
 	}
 	else
-		surfptr = (UINT8 *)sdl->sdlsurf->pixels;
-#else
-	SDL_SelectRenderer(window->window_id);
-
-	if (window->blitwidth != sdl->old_blitwidth || window->blitheight != sdl->old_blitheight)
-	{
-		SDL_DestroyTexture(sdl->texture_id);
-		setup_texture(window, window->blitwidth, window->blitheight);
-		sdl->old_blitwidth = window->blitwidth;
-		sdl->old_blitheight = window->blitheight;
-		sdl->blittimer = 3;
-	}
-	
-	{
-        Uint32 format;
-        int access, w, h;
-		
-        SDL_QueryTexture(sdl->texture_id, &format, &access, &w, &h);
-		SDL_PixelFormatEnumToMasks(format, &bpp, &rmask, &gmask, &bmask, &amask);
-		bpp = bpp / 8; /* convert to bytes per pixels */
-	}
-
-	// Clear if necessary
-	if (sdl->blittimer > 0)
-	{
-		/* SDL Underlays need alpha = 0 ! */
-		SDL_SetRenderDrawColor(0,0,0,0);
-		SDL_RenderFill(NULL);
-		//SDL_RenderFill(0,0,0,0 /*255*/,NULL);
-		sdl->blittimer--;
-	}
-	
-	SDL_LockTexture(sdl->texture_id, NULL, 1, (void **) &surfptr, &pitch);
-
-#endif
+		surfptr = (UINT8 *)window->sdlsurf->pixels;
 	// get ready to center the image
 	vofs = hofs = 0;
-	blitwidth = window->blitwidth;
-	blitheight = window->blitheight;
+	blitwidth = sdl->blitwidth;
+	blitheight = sdl->blitheight;
 
 	// figure out what coordinate system to use for centering - in window mode it's always the
 	// SDL surface size.  in fullscreen the surface covers all monitors, so center according to
 	// the first one only
-	if ((window->fullscreen) && (!video_config.switchres))
+	if ((!video_config.windowed) && (!video_config.switchres))
 	{
 		ch = window->monitor->center_height;
 		cw = window->monitor->center_width;
 	}
 	else
 	{
-		ch = window->height;
-		cw = window->width;
+		ch = window->sdlsurf->h;
+		cw = window->sdlsurf->w;
 	}
 
 	// do not crash if the window's smaller than the blit area
@@ -761,7 +233,7 @@ static int drawsdl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 	}
 	else if (video_config.centerv)
 	{
-		vofs = (ch - window->blitheight) / 2;
+		vofs = (ch - sdl->blitheight) / 2;
 	}
 
 	if (blitwidth > cw)
@@ -770,100 +242,76 @@ static int drawsdl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 	}
 	else if (video_config.centerh)
 	{
-		hofs = (cw - window->blitwidth) / 2;
+		hofs = (cw - sdl->blitwidth) / 2;
 	}
 
-	sdl->last_hofs = hofs;
-	sdl->last_vofs = vofs;
-	
 	osd_lock_acquire(window->primlist->lock);
 
 	// render to it
-	if (!sdl->scale_mode->is_yuv)
+	if (video_config.yuv_mode == VIDEO_YUV_MODE_NONE)
 	{
-		int mamewidth, mameheight;
-		
-		if (!sdl->scale_mode->is_scale)
-		{
-			mamewidth = blitwidth;
-			mameheight = blitheight;
-#if !SDL_VERSION_ATLEAST(1,3,0)
-			surfptr += ((vofs * pitch) + (hofs * bpp));
-#endif
-		}
-		else
-		{
-			mamewidth = sdl->hw_scale_width;
-			mameheight = sdl->hw_scale_height;
-		}
-		switch (rmask)
+		surfptr += ((vofs * window->sdlsurf->pitch) + (hofs * window->sdlsurf->format->BytesPerPixel));
+		switch (window->sdlsurf->format->Rmask)
 		{
 			case 0x00ff0000:
-				drawsdl_rgb888_draw_primitives(window->primlist->head, surfptr, mamewidth, mameheight, pitch / 4);
+				drawsdl_rgb888_draw_primitives(window->primlist->head, surfptr, blitwidth, blitheight, window->sdlsurf->pitch / 4);
 				break;
 
 			case 0x000000ff:
-				drawsdl_bgr888_draw_primitives(window->primlist->head, surfptr, mamewidth, mameheight, pitch / 4);
+				drawsdl_bgr888_draw_primitives(window->primlist->head, surfptr, blitwidth, blitheight, window->sdlsurf->pitch / 4);
 				break;
 
 			case 0xf800:
-				drawsdl_rgb565_draw_primitives(window->primlist->head, surfptr, mamewidth, mameheight, pitch / 2);
+				drawsdl_rgb565_draw_primitives(window->primlist->head, surfptr, blitwidth, blitheight, window->sdlsurf->pitch / 2);
 				break;
 
 			case 0x7c00:
-				drawsdl_rgb555_draw_primitives(window->primlist->head, surfptr, mamewidth, mameheight, pitch / 2);
+				drawsdl_rgb555_draw_primitives(window->primlist->head, surfptr, blitwidth, blitheight, window->sdlsurf->pitch / 2);
 				break;
 
 			default:
-				mame_printf_error("SDL: ERROR! Unknown video mode: R=%08X G=%08X B=%08X\n", rmask, gmask, bmask);
+				mame_printf_error("SDL: ERROR! Unknown video mode: R=%08X G=%08X B=%08X\n", window->sdlsurf->format->Rmask, window->sdlsurf->format->Gmask, window->sdlsurf->format->Bmask);
 				break;
 		}
 	} 
 	else
 	{
-		assert (sdl->yuv_bitmap != NULL);
-		assert (surfptr != NULL);
-		drawsdl_rgb555_draw_primitives(window->primlist->head, sdl->yuv_bitmap, sdl->hw_scale_width, sdl->hw_scale_height, sdl->hw_scale_width);
-		sdl->scale_mode->yuv_blit((UINT16 *)sdl->yuv_bitmap, sdl, surfptr, pitch);
+		drawsdl_rgb555_draw_primitives(window->primlist->head, surfptr, window->yuv_ovl_width, window->yuv_ovl_height, window->yuv_ovl_width);
+		switch (video_config.yuv_mode)
+		{
+			case VIDEO_YUV_MODE_YV12: 
+				yuv_RGB_to_YV12((UINT16 *)surfptr, window->yuv_ovl_width, window);
+				break;
+			case VIDEO_YUV_MODE_YV12X2: 
+				yuv_RGB_to_YV12X2((UINT16 *)surfptr, window->yuv_ovl_width, window);
+				break;
+			case VIDEO_YUV_MODE_YUY2: 
+				yuv_RGB_to_YUY2((UINT16 *)surfptr, window->yuv_ovl_width, window);
+				break;
+			case VIDEO_YUV_MODE_YUY2X2: 
+				yuv_RGB_to_YUY2X2((UINT16 *)surfptr, window->yuv_ovl_width, window);
+				break;
+		}
 	}
-
 	osd_lock_release(window->primlist->lock);
 
 	// unlock and flip
-#if (!SDL_VERSION_ATLEAST(1,3,0))
-	if (SDL_MUSTLOCK(sdl->sdlsurf)) SDL_UnlockSurface(sdl->sdlsurf);
-	if (!sdl->scale_mode->is_yuv)
-	{
-		SDL_Flip(sdl->sdlsurf);
-	}
+	if (SDL_MUSTLOCK(window->sdlsurf)) SDL_UnlockSurface(window->sdlsurf);
+
+	if (video_config.yuv_mode == VIDEO_YUV_MODE_NONE)
+		SDL_Flip(window->sdlsurf);
 	else
 	{
-		SDL_Rect r;
-
-		SDL_UnlockYUVOverlay(sdl->yuvsurf);
+		SDL_UnlockYUVOverlay(window->yuvsurf);
 		r.x=hofs;
 		r.y=vofs;
 		r.w=blitwidth;
 		r.h=blitheight;
-		SDL_DisplayYUVOverlay(sdl->yuvsurf, &r);
+		SDL_DisplayYUVOverlay(window->yuvsurf, &r);
 	}
-#else
-	SDL_UnlockTexture(sdl->texture_id);
-	{
-		SDL_Rect r;
-
-		r.x=hofs;
-		r.y=vofs;
-		r.w=blitwidth;
-		r.h=blitheight;
-		//printf("blitwidth %d %d - %d %d\n", blitwidth, blitheight, window->width, window->height);
-		//SDL_UpdateTexture(sdl->sdltex, NULL, sdl->sdlsurf->pixels, pitch);
-		SDL_RenderCopy(sdl->texture_id, NULL, &r);
-		SDL_RenderPresent();
-	}
-#endif
 	return 0;
 }
+
 
 //============================================================
 //  SOFTWARE RENDERING
@@ -954,7 +402,7 @@ static int drawsdl_window_draw(sdl_window_info *window, UINT32 dc, int update)
 #define YMASK  (Y1MASK|Y2MASK)
 #define UVMASK (UMASK|VMASK)
 
-static void yuv_lookup_set(sdl_info *sdl, unsigned int pen, unsigned char red, 
+static void yuv_lookup_set(sdl_window_info *window, unsigned int pen, unsigned char red, 
 			unsigned char green, unsigned char blue)
 {
 	UINT32 y,u,v;
@@ -963,27 +411,27 @@ static void yuv_lookup_set(sdl_info *sdl, unsigned int pen, unsigned char red,
 
 	/* Storing this data in YUYV order simplifies using the data for
 	   YUY2, both with and without smoothing... */
-	sdl->yuv_lookup[pen]=(y<<Y1SHIFT)|(u<<USHIFT)|(y<<Y2SHIFT)|(v<<VSHIFT);
+	window->yuv_lookup[pen]=(y<<Y1SHIFT)|(u<<USHIFT)|(y<<Y2SHIFT)|(v<<VSHIFT);
 }
 
-static void drawsdl_yuv_init(sdl_info *sdl)
+static void drawsdl_yuv_init(sdl_window_info *window)
 {
 	unsigned char r,g,b;
-	if (sdl->yuv_lookup == NULL)
-		sdl->yuv_lookup = alloc_array_or_die(UINT32, 65536);
+	if (window->yuv_lookup == NULL)
+		window->yuv_lookup = malloc_or_die(65536*sizeof(UINT32));
 	for (r = 0; r < 32; r++)
 		for (g = 0; g < 32; g++)
 			for (b = 0; b < 32; b++)
 			{
 				int idx = (r << 10) | (g << 5) | b;
-				yuv_lookup_set(sdl, idx, 
+				yuv_lookup_set(window, idx, 
 					(r << 3) | (r >> 2),
 					(g << 3) | (g >> 2),
 					(b << 3) | (b >> 2));
 			}
 }
 
-static void yuv_RGB_to_YV12(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch)
+static void yuv_RGB_to_YV12(UINT16 *bitmap, int bw, sdl_window_info *window)
 {
 	int x, y;
 	UINT8 *dest_y;
@@ -991,24 +439,20 @@ static void yuv_RGB_to_YV12(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch
 	UINT8 *dest_v;
 	UINT16 *src; 
 	UINT16 *src2;
-	UINT32 *lookup = sdl->yuv_lookup;
-	UINT8 *pixels[3];
+	UINT32 *lookup = window->yuv_lookup;
+	int yuv_pitch = window->yuvsurf->pitches[0];
 	int u1,v1,y1,u2,v2,y2,u3,v3,y3,u4,v4,y4;	  /* 12 */
-    
-	pixels[0] = ptr;
-	pixels[1] = ptr + pitch * sdl->hw_scale_height;
-	pixels[2] = pixels[1] + pitch * sdl->hw_scale_height / 4;
-		
-	for(y=0;y<sdl->hw_scale_height;y+=2)
+     
+	for(y=0;y<window->yuv_ovl_height;y+=2)
 	{
-		src=bitmap + (y * sdl->hw_scale_width) ;
-		src2=src + sdl->hw_scale_width;
+		src=bitmap + (y * bw) ;
+		src2=src + bw;
 
-		dest_y = pixels[0] + y * pitch;
-		dest_v = pixels[1] + (y>>1) * pitch / 2;
-		dest_u = pixels[2] + (y>>1) * pitch / 2;
+		dest_y = window->yuvsurf->pixels[0] + y * window->yuvsurf->pitches[0];
+		dest_v = window->yuvsurf->pixels[1] + (y>>1) * window->yuvsurf->pitches[1];
+		dest_u = window->yuvsurf->pixels[2] + (y>>1) * window->yuvsurf->pitches[2];
 
-		for(x=0;x<sdl->hw_scale_width;x+=2)
+		for(x=0;x<window->yuv_ovl_width;x+=2)
 		{
 			v1 = lookup[src[x]];
 			y1 = (v1>>Y1SHIFT) & 0xff;
@@ -1031,9 +475,9 @@ static void yuv_RGB_to_YV12(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch
 			v4 = (v4>>VSHIFT)  & 0xff;
 
 			dest_y[x] = y1;
-			dest_y[x+pitch] = y3;
+			dest_y[x+yuv_pitch] = y3;
 			dest_y[x+1] = y2;
-			dest_y[x+pitch+1] = y4;
+			dest_y[x+yuv_pitch+1] = y4;
 
 			dest_u[x>>1] = (u1+u2+u3+u4)/4;
 			dest_v[x>>1] = (v1+v2+v3+v4)/4;
@@ -1042,7 +486,7 @@ static void yuv_RGB_to_YV12(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch
 	}
 }
 
-static void yuv_RGB_to_YV12X2(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch)
+static void yuv_RGB_to_YV12X2(UINT16 *bitmap, int bw, sdl_window_info *window)
 {		
 	/* this one is used when scale==2 */
 	unsigned int x,y;
@@ -1050,36 +494,32 @@ static void yuv_RGB_to_YV12X2(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pit
 	UINT8 *dest_u;
 	UINT8 *dest_v;
 	UINT16 *src;
+	int yuv_pitch = window->yuvsurf->pitches[0];
 	int u1,v1,y1;
-	UINT8 *pixels[3];
 
-	pixels[0] = ptr;
-	pixels[1] = ptr + pitch * sdl->hw_scale_height * 2;
-	pixels[2] = pixels[1] + pitch * sdl->hw_scale_height / 2;
-
-	for(y=0;y<sdl->hw_scale_height;y++)
+	for(y=0;y<window->yuv_ovl_height;y++)
 	{
-		src = bitmap + (y * sdl->hw_scale_width) ;
+		src=bitmap + (y * bw) ;
 
-		dest_y = (UINT16 *)(pixels[0] + 2 * y * pitch);
-		dest_v = pixels[1] + y * pitch / 2;
-		dest_u = pixels[2] + y * pitch / 2;
-		for(x=0;x<sdl->hw_scale_width;x++)
+		dest_y = (UINT16 *)(window->yuvsurf->pixels[0] + 2*y * window->yuvsurf->pitches[0]);
+		dest_v = window->yuvsurf->pixels[1] + y * window->yuvsurf->pitches[1];
+		dest_u = window->yuvsurf->pixels[2] + y * window->yuvsurf->pitches[2];
+		for(x=0;x<window->yuv_ovl_width;x++)
 		{
-			v1 = sdl->yuv_lookup[src[x]];
-			y1 = (v1 >> Y1SHIFT) & 0xff;
-			u1 = (v1 >> USHIFT)  & 0xff;
-			v1 = (v1 >> VSHIFT)  & 0xff;
+			v1 = window->yuv_lookup[src[x]];
+			y1 = (v1>>Y1SHIFT) & 0xff;
+			u1 = (v1>>USHIFT)  & 0xff;
+			v1 = (v1>>VSHIFT)  & 0xff;
 
-			dest_y[x + pitch/2] = y1 << 8 | y1;
-			dest_y[x] = y1 << 8 | y1;
+			dest_y[x+yuv_pitch/2]=y1<<8|y1;
+			dest_y[x]=y1<<8|y1;
 			dest_u[x] = u1;
 			dest_v[x] = v1;
 		}
 	}
 }
 
-static void yuv_RGB_to_YUY2(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch)
+static void yuv_RGB_to_YUY2(UINT16 *bitmap, int bw, sdl_window_info *window)
 {		
 	/* this one is used when scale==2 */
 	unsigned int y;
@@ -1087,15 +527,15 @@ static void yuv_RGB_to_YUY2(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch
 	UINT16 *src;
 	UINT16 *end;
 	UINT32 p1,p2,uv;
-	UINT32 *lookup = sdl->yuv_lookup;
-	int yuv_pitch = pitch/4;
+	UINT32 *lookup = window->yuv_lookup;
+	int yuv_pitch = window->yuvsurf->pitches[0]/4;
 
-	for(y=0;y<sdl->hw_scale_height;y++)
+	for(y=0;y<window->yuv_ovl_height;y++)
 	{
-		src=bitmap + (y * sdl->hw_scale_width) ;
-		end=src+sdl->hw_scale_width;
+		src=bitmap + (y * bw) ;
+		end=src+window->yuv_ovl_width;
 
-		dest = (UINT32 *) ptr;
+		dest = (UINT32 *) window->yuvsurf->pixels[0];
 		dest += y * yuv_pitch;
 		for(; src<end; src+=2)
 		{
@@ -1108,22 +548,22 @@ static void yuv_RGB_to_YUY2(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch
 	}
 }
 
-static void yuv_RGB_to_YUY2X2(UINT16 *bitmap, sdl_info *sdl, UINT8 *ptr, int pitch)
+static void yuv_RGB_to_YUY2X2(UINT16 *bitmap, int bw, sdl_window_info *window)
 {		
 	/* this one is used when scale==2 */
 	unsigned int y;
 	UINT32 *dest;
 	UINT16 *src;
 	UINT16 *end;
-	UINT32 *lookup = sdl->yuv_lookup;
-	int yuv_pitch = pitch / 4;
+	UINT32 *lookup = window->yuv_lookup;
+	int yuv_pitch = window->yuvsurf->pitches[0]/4;
 
-	for(y=0;y<sdl->hw_scale_height;y++)
+	for(y=0;y<window->yuv_ovl_height;y++)
 	{
-		src=bitmap + (y * sdl->hw_scale_width) ;
-		end=src+sdl->hw_scale_width;
+		src=bitmap + (y * bw) ;
+		end=src+window->yuv_ovl_width;
 
-		dest = (UINT32 *) ptr;
+		dest = (UINT32 *) window->yuvsurf->pixels[0];
 		dest += (y * yuv_pitch);
 		for(; src<end; src++)
 		{

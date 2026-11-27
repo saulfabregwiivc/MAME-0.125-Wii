@@ -17,7 +17,6 @@ In debug build press 'w' for spotlight and 'e' for lightning
 
 ***************************************************************************/
 #include "driver.h"
-#include "includes/pitnrun.h"
 
 static int pitnrun_h_heed;
 static int pitnrun_v_heed;
@@ -64,6 +63,17 @@ WRITE8_HANDLER( pitnrun_videoram2_w )
 	tilemap_mark_all_tiles_dirty( bg );
 }
 
+
+READ8_HANDLER( pitnrun_videoram_r )
+{
+	return videoram[offset];
+}
+
+READ8_HANDLER( pitnrun_videoram2_r )
+{
+	return pitnrun_videoram2[offset];
+}
+
 WRITE8_HANDLER( pitnrun_char_bank_select )
 {
 	if(pitnrun_char_bank!=data)
@@ -98,13 +108,13 @@ WRITE8_HANDLER(pitnrun_v_heed_w)
 WRITE8_HANDLER(pitnrun_color_select_w)
 {
 	pitnrun_color_select=data;
-	tilemap_mark_all_tiles_dirty_all(space->machine);
+	tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 }
 
-static void pitnrun_spotlights(running_machine *machine)
+static void pitnrun_spotlights(void)
 {
 	int x,y,i,b,datapix;
-	UINT8 *ROM = memory_region(machine, "user1");
+	UINT8 *ROM = memory_region(REGION_USER1);
 	for(i=0;i<4;i++)
 	 for(y=0;y<128;y++)
 	  for(x=0;x<16;x++)
@@ -167,14 +177,14 @@ PALETTE_INIT (pitnrun)
 
 VIDEO_START(pitnrun)
 {
-	fg = tilemap_create( machine, get_tile_info1,tilemap_scan_rows,8,8,32,32 );
-	bg = tilemap_create( machine, get_tile_info2,tilemap_scan_rows,8,8,32*4,32 );
+	fg = tilemap_create( get_tile_info1,tilemap_scan_rows,8,8,32,32 );
+	bg = tilemap_create( get_tile_info2,tilemap_scan_rows,8,8,32*4,32 );
 	tilemap_set_transparent_pen( fg, 0 );
-	tmp_bitmap[0] = auto_bitmap_alloc(machine,128,128,video_screen_get_format(machine->primary_screen));
-	tmp_bitmap[1] = auto_bitmap_alloc(machine,128,128,video_screen_get_format(machine->primary_screen));
-	tmp_bitmap[2] = auto_bitmap_alloc(machine,128,128,video_screen_get_format(machine->primary_screen));
-	tmp_bitmap[3] = auto_bitmap_alloc(machine,128,128,video_screen_get_format(machine->primary_screen));
-	pitnrun_spotlights(machine);
+	tmp_bitmap[0] = auto_bitmap_alloc(128,128,video_screen_get_format(machine->primary_screen));
+	tmp_bitmap[1] = auto_bitmap_alloc(128,128,video_screen_get_format(machine->primary_screen));
+	tmp_bitmap[2] = auto_bitmap_alloc(128,128,video_screen_get_format(machine->primary_screen));
+	tmp_bitmap[3] = auto_bitmap_alloc(128,128,video_screen_get_format(machine->primary_screen));
+	pitnrun_spotlights();
 }
 
 static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect )
@@ -191,22 +201,23 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		flipy = (spriteram[offs+1]&0x80)>>7;
 		flipx = (spriteram[offs+1]&0x40)>>6;
 
-		if (flip_screen_x_get(machine))
+		if (flip_screen_x_get())
 		{
 			sx = 256 - sx;
 			flipx = !flipx;
 		}
-		if (flip_screen_y_get(machine))
+		if (flip_screen_y_get())
 		{
 			sy = 240 - sy;
 			flipy = !flipy;
 		}
 
-		drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+		drawgfx(bitmap,machine->gfx[2],
  			(spriteram[offs+1]&0x3f)+((spriteram[offs+2]&0x80)>>1)+((spriteram[offs+2]&0x40)<<1),
 			pal,
 			flipx,flipy,
-			sx,sy,0);
+			sx,sy,
+			cliprect,TRANSPARENCY_PEN,0);
 	}
 }
 
@@ -216,27 +227,27 @@ VIDEO_UPDATE( pitnrun )
 	rectangle myclip=*cliprect;
 
 #ifdef MAME_DEBUG
-	if (input_code_pressed_once(screen->machine, KEYCODE_Q))
+	if (input_code_pressed_once(KEYCODE_Q))
 	{
-		UINT8 *ROM = memory_region(screen->machine, "maincpu");
+		UINT8 *ROM = memory_region(REGION_CPU1);
 		ROM[0x84f6]=0; /* lap 0 - normal */
 	}
 
-	if (input_code_pressed_once(screen->machine, KEYCODE_W))
+	if (input_code_pressed_once(KEYCODE_W))
 	{
-		UINT8 *ROM = memory_region(screen->machine, "maincpu");
+		UINT8 *ROM = memory_region(REGION_CPU1);
 		ROM[0x84f6]=6; /* lap 6 = spotlight */
 	}
 
-	if (input_code_pressed_once(screen->machine, KEYCODE_E))
+	if (input_code_pressed_once(KEYCODE_E))
 	{
-		UINT8 *ROM = memory_region(screen->machine, "maincpu");
+		UINT8 *ROM = memory_region(REGION_CPU1);
 		ROM[0x84f6]=2; /* lap 3 (trial 2)= lightnings */
 		ROM[0x8102]=1;
 	}
 #endif
 
-	bitmap_fill(bitmap,cliprect,0);
+	fillbitmap(bitmap,0,cliprect);
 
 	if(!(pitnrun_ha&4))
 		tilemap_draw(bitmap,cliprect,bg, 0,0);
@@ -245,10 +256,10 @@ VIDEO_UPDATE( pitnrun )
 		dx=128-pitnrun_h_heed+((pitnrun_ha&8)<<5)+3;
 		dy=128-pitnrun_v_heed+((pitnrun_ha&0x10)<<4);
 
-		if (flip_screen_x_get(screen->machine))
+		if (flip_screen_x_get())
 			dx=128-dx+16;
 
-		if (flip_screen_y_get(screen->machine))
+		if (flip_screen_y_get())
 			dy=128-dy;
 
 		myclip.min_x=dx;
@@ -269,7 +280,7 @@ VIDEO_UPDATE( pitnrun )
 	draw_sprites(screen->machine,bitmap,&myclip);
 
 	if(pitnrun_ha&4)
-		copybitmap_trans(bitmap,tmp_bitmap[pitnrun_ha&3],flip_screen_x_get(screen->machine),flip_screen_y_get(screen->machine),dx,dy,&myclip, 1);
+		copybitmap_trans(bitmap,tmp_bitmap[pitnrun_ha&3],flip_screen_x_get(),flip_screen_y_get(),dx,dy,&myclip, 1);
 	tilemap_draw(bitmap,cliprect,fg, 0,0);
 	return 0;
 }

@@ -11,7 +11,6 @@
 #include "sndintrf.h"
 #include "streams.h"
 #include "cpuintrf.h"
-#include "cpuexec.h"
 #include "es5506.h"
 
 
@@ -66,8 +65,7 @@
 ***********************************************************************************************/
 
 /* struct describing a single playing voice */
-typedef struct _es5506_voice es5506_voice;
-struct _es5506_voice
+struct ES5506Voice
 {
 	/* external state */
 	UINT32		control;				/* control register */
@@ -98,8 +96,7 @@ struct _es5506_voice
 	UINT32 		accum_mask;
 };
 
-typedef struct _es5506_state es5506_state;
-struct _es5506_state
+struct ES5506Chip
 {
 	sound_stream *stream;				/* which stream are we using */
 	int			sample_rate;			/* current sample rate */
@@ -107,7 +104,7 @@ struct _es5506_state
 	UINT32 		write_latch;			/* currently accumulated data for write */
 	UINT32 		read_latch;				/* currently accumulated data for read */
 	UINT32 		master_clock;			/* master clock frequency */
-	void 		(*irq_callback)(const device_config *, int);	/* IRQ callback */
+	void 		(*irq_callback)(int);	/* IRQ callback */
 	UINT16		(*port_read)(void);		/* input port read */
 
 	UINT8 		current_page;			/* current register page */
@@ -118,28 +115,17 @@ struct _es5506_state
 	UINT8		lrend;					/* LR_END register */
 	UINT8		irqv;					/* IRQV register */
 
-	es5506_voice voice[32];				/* the 32 voices */
+	struct 		ES5506Voice voice[32];	/* the 32 voices */
 
 	INT32 *		scratch;
 
 	INT16 *		ulaw_lookup;
 	UINT16 *	volume_lookup;
-	const device_config *device;
 
 #if MAKE_WAVS
 	void *		wavraw;					/* raw waveform */
 #endif
 };
-
-
-INLINE es5506_state *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_ES5505 || sound_get_type(device) == SOUND_ES5506);
-	return (es5506_state *)device->token;
-}
 
 
 
@@ -159,14 +145,14 @@ static FILE *eslog;
 
 ***********************************************************************************************/
 
-static void update_irq_state(es5506_state *chip)
+static void update_irq_state(struct ES5506Chip *chip)
 {
 	/* ES5505/6 irq line has been set high - inform the host */
 	if (chip->irq_callback)
-		(*chip->irq_callback)(chip->device, 1); /* IRQB set high */
+		(*chip->irq_callback)(1); /* IRQB set high */
 }
 
-static void update_internal_irq_state(es5506_state *chip)
+static void update_internal_irq_state(struct ES5506Chip *chip)
 {
 	/*  Host (cpu) has just read the voice interrupt vector (voice IRQ ack).
 
@@ -180,7 +166,7 @@ static void update_internal_irq_state(es5506_state *chip)
 	chip->irqv=0x80;
 
 	if (chip->irq_callback)
-		(*chip->irq_callback)(chip->device, 0); /* IRQB set low */
+		(*chip->irq_callback)(0); /* IRQB set low */
 }
 
 /**********************************************************************************************
@@ -189,12 +175,12 @@ static void update_internal_irq_state(es5506_state *chip)
 
 ***********************************************************************************************/
 
-static void compute_tables(es5506_state *chip)
+static int compute_tables(struct ES5506Chip *chip)
 {
 	int i;
 
 	/* allocate ulaw lookup table */
-	chip->ulaw_lookup = auto_alloc_array(chip->device->machine, INT16, 1 << ULAW_MAXBITS);
+	chip->ulaw_lookup = auto_malloc(sizeof(chip->ulaw_lookup[0]) << ULAW_MAXBITS);
 
 	/* generate ulaw lookup table */
 	for (i = 0; i < (1 << ULAW_MAXBITS); i++)
@@ -213,7 +199,7 @@ static void compute_tables(es5506_state *chip)
 	}
 
 	/* allocate volume lookup table */
-	chip->volume_lookup = auto_alloc_array(chip->device->machine, UINT16, 4096);
+	chip->volume_lookup = auto_malloc(sizeof(chip->volume_lookup[0]) * 4096);
 
 	/* generate ulaw lookup table */
 	for (i = 0; i < 4096; i++)
@@ -223,6 +209,8 @@ static void compute_tables(es5506_state *chip)
 
 		chip->volume_lookup[i] = (mantissa << 11) >> (20 - exponent);
 	}
+
+	return 1;
 }
 
 
@@ -453,7 +441,7 @@ do																					\
 
 ***********************************************************************************************/
 
-static void generate_dummy(es5506_state *chip, es5506_voice *voice, UINT16 *base, INT32 *lbuffer, INT32 *rbuffer, int samples)
+static void generate_dummy(struct ES5506Chip *chip, struct ES5506Voice *voice, UINT16 *base, INT32 *lbuffer, INT32 *rbuffer, int samples)
 {
 	UINT32 freqcount = voice->freqcount;
 	UINT32 accum = voice->accum & voice->accum_mask;
@@ -514,7 +502,7 @@ alldone:
 
 ***********************************************************************************************/
 
-static void generate_ulaw(es5506_state *chip, es5506_voice *voice, UINT16 *base, INT32 *lbuffer, INT32 *rbuffer, int samples)
+static void generate_ulaw(struct ES5506Chip *chip, struct ES5506Voice *voice, UINT16 *base, INT32 *lbuffer, INT32 *rbuffer, int samples)
 {
 	UINT32 freqcount = voice->freqcount;
 	UINT32 accum = voice->accum & voice->accum_mask;
@@ -620,7 +608,7 @@ alldone:
 
 ***********************************************************************************************/
 
-static void generate_pcm(es5506_state *chip, es5506_voice *voice, UINT16 *base, INT32 *lbuffer, INT32 *rbuffer, int samples)
+static void generate_pcm(struct ES5506Chip *chip, struct ES5506Voice *voice, UINT16 *base, INT32 *lbuffer, INT32 *rbuffer, int samples)
 {
 	UINT32 freqcount = voice->freqcount;
 	UINT32 accum = voice->accum & voice->accum_mask;
@@ -718,7 +706,7 @@ alldone:
 
 ***********************************************************************************************/
 
-static void generate_samples(es5506_state *chip, INT32 *left, INT32 *right, int samples)
+static void generate_samples(struct ES5506Chip *chip, INT32 *left, INT32 *right, int samples)
 {
 	int v;
 
@@ -733,7 +721,7 @@ static void generate_samples(es5506_state *chip, INT32 *left, INT32 *right, int 
 	/* loop over voices */
 	for (v = 0; v <= chip->active_voices; v++)
 	{
-		es5506_voice *voice = &chip->voice[v];
+		struct ES5506Voice *voice = &chip->voice[v];
 		UINT16 *base = chip->region_base[voice->control >> 14];
 
 		/* special case: if end == start, stop the voice */
@@ -779,12 +767,12 @@ logerror("IRQ raised on voice %d!!\n",v);
 
 ***********************************************************************************************/
 
-static STREAM_UPDATE( es5506_update )
+static void es5506_update(void *param, stream_sample_t **inputs, stream_sample_t **buffer, int length)
 {
-	es5506_state *chip = (es5506_state *)param;
+	struct ES5506Chip *chip = param;
 	INT32 *lsrc = chip->scratch, *rsrc = chip->scratch;
-	stream_sample_t *ldest = outputs[0];
-	stream_sample_t *rdest = outputs[1];
+	stream_sample_t *ldest = buffer[0];
+	stream_sample_t *rdest = buffer[1];
 
 #if MAKE_WAVS
 	/* start the logging once we have a sample rate */
@@ -796,18 +784,18 @@ static STREAM_UPDATE( es5506_update )
 #endif
 
 	/* loop until all samples are output */
-	while (samples)
+	while (length)
 	{
-		int length = (samples > MAX_SAMPLE_CHUNK) ? MAX_SAMPLE_CHUNK : samples;
+		int samples = (length > MAX_SAMPLE_CHUNK) ? MAX_SAMPLE_CHUNK : length;
 		int samp;
 
 		/* determine left/right source data */
 		lsrc = chip->scratch;
-		rsrc = chip->scratch + length;
-		generate_samples(chip, lsrc, rsrc, length);
+		rsrc = chip->scratch + samples;
+		generate_samples(chip, lsrc, rsrc, samples);
 
 		/* copy the data */
-		for (samp = 0; samp < length; samp++)
+		for (samp = 0; samp < samples; samp++)
 		{
 			*ldest++ = lsrc[samp] >> 4;
 			*rdest++ = rsrc[samp] >> 4;
@@ -816,49 +804,52 @@ static STREAM_UPDATE( es5506_update )
 #if MAKE_WAVS
 		/* log the raw data */
 		if (chip->wavraw)
-			wav_add_data_32lr(chip->wavraw, lsrc, rsrc, length, 4);
+			wav_add_data_32lr(chip->wavraw, lsrc, rsrc, samples, 4);
 #endif
 
 		/* account for these samples */
-		samples -= length;
+		length -= samples;
 	}
 }
 
 
 /**********************************************************************************************
 
-     DEVICE_START( es5506 ) -- start emulation of the ES5506
+     ES5506_sh_start -- start emulation of the ES5506
 
 ***********************************************************************************************/
 
-static void es5506_start_common(const device_config *device, const void *config, sound_type sndtype)
+static void *es5506_start_common(sound_type sndtype, int sndindex, int clock, const void *config)
 {
-	const es5506_interface *intf = (const es5506_interface *)config;
-	es5506_state *chip = get_safe_token(device);
+	const struct ES5506interface *intf = config;
+	struct ES5506Chip *chip;
 	int j;
 	UINT32 accum_mask;
+
+	chip = auto_malloc(sizeof(*chip));
+	memset(chip, 0, sizeof(*chip));
 
 	/* debugging */
 	if (LOG_COMMANDS && !eslog)
 		eslog = fopen("es.log", "w");
 
+	/* compute the tables */
+	if (!compute_tables(chip))
+		return NULL;
+
 	/* create the stream */
-	chip->stream = stream_create(device, 0, 2, device->clock / (16*32), chip, es5506_update);
+	chip->stream = stream_create(0, 2, clock / (16*32), chip, es5506_update);
 
 	/* initialize the regions */
-	chip->region_base[0] = intf->region0 ? (UINT16 *)memory_region(device->machine, intf->region0) : NULL;
-	chip->region_base[1] = intf->region1 ? (UINT16 *)memory_region(device->machine, intf->region1) : NULL;
-	chip->region_base[2] = intf->region2 ? (UINT16 *)memory_region(device->machine, intf->region2) : NULL;
-	chip->region_base[3] = intf->region3 ? (UINT16 *)memory_region(device->machine, intf->region3) : NULL;
+	chip->region_base[0] = intf->region0 ? (UINT16 *)memory_region(intf->region0) : NULL;
+	chip->region_base[1] = intf->region1 ? (UINT16 *)memory_region(intf->region1) : NULL;
+	chip->region_base[2] = intf->region2 ? (UINT16 *)memory_region(intf->region2) : NULL;
+	chip->region_base[3] = intf->region3 ? (UINT16 *)memory_region(intf->region3) : NULL;
 
 	/* initialize the rest of the structure */
-	chip->device = device;
-	chip->master_clock = device->clock;
+	chip->master_clock = clock;
 	chip->irq_callback = intf->irq_callback;
 	chip->irqv = 0x80;
-
-	/* compute the tables */
-	compute_tables(chip);
 
 	/* init the voices */
 	accum_mask = (sndtype == SOUND_ES5506) ? 0xffffffff : 0x7fffffff;
@@ -873,26 +864,27 @@ static void es5506_start_common(const device_config *device, const void *config,
 	}
 
 	/* allocate memory */
-	chip->scratch = auto_alloc_array(device->machine, INT32, 2 * MAX_SAMPLE_CHUNK);
+	chip->scratch = auto_malloc(sizeof(chip->scratch[0]) * 2 * MAX_SAMPLE_CHUNK);
 
 	/* success */
+	return chip;
 }
 
 
-static DEVICE_START( es5506 )
+static void *es5506_start(int sndindex, int clock, const void *config)
 {
-	es5506_start_common(device, device->static_config, SOUND_ES5506);
+	return es5506_start_common(SOUND_ES5506, sndindex, clock, config);
 }
 
 
 
 /**********************************************************************************************
 
-     DEVICE_STOP( es5506 ) -- stop emulation of the ES5506
+     ES5506_stop -- stop emulation of the ES5506
 
 ***********************************************************************************************/
 
-static DEVICE_STOP( es5506 )
+static void es5506_stop(void *chip)
 {
 	/* debugging */
 	if (LOG_COMMANDS && eslog)
@@ -915,7 +907,7 @@ static DEVICE_STOP( es5506 )
 }
 
 
-static DEVICE_RESET( es5506 )
+static void es5506_reset(void *chip)
 {
 }
 
@@ -927,7 +919,7 @@ static DEVICE_RESET( es5506 )
 
 ***********************************************************************************************/
 
-INLINE void es5506_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t offset, UINT32 data)
+INLINE void es5506_reg_write_low(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset, UINT32 data)
 {
 	switch (offset)
 	{
@@ -1024,7 +1016,7 @@ INLINE void es5506_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 }
 
 
-INLINE void es5506_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_t offset, UINT32 data)
+INLINE void es5506_reg_write_high(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset, UINT32 data)
 {
 	switch (offset)
 	{
@@ -1110,7 +1102,7 @@ INLINE void es5506_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_
 	}
 }
 
-INLINE void es5506_reg_write_test(es5506_state *chip, es5506_voice *voice, offs_t offset, UINT32 data)
+INLINE void es5506_reg_write_test(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset, UINT32 data)
 {
 	switch (offset)
 	{
@@ -1189,10 +1181,9 @@ INLINE void es5506_reg_write_test(es5506_state *chip, es5506_voice *voice, offs_
 	}
 }
 
-WRITE8_DEVICE_HANDLER( es5506_w )
+static void es5506_reg_write(struct ES5506Chip *chip, offs_t offset, UINT8 data)
 {
-	es5506_state *chip = get_safe_token(device);
-	es5506_voice *voice = &chip->voice[chip->current_page & 0x1f];
+	struct ES5506Voice *voice = &chip->voice[chip->current_page & 0x1f];
 	int shift = 8 * (offset & 3);
 
 	/* accumulate the data */
@@ -1225,7 +1216,7 @@ WRITE8_DEVICE_HANDLER( es5506_w )
 
 ***********************************************************************************************/
 
-INLINE UINT32 es5506_reg_read_low(es5506_state *chip, es5506_voice *voice, offs_t offset)
+INLINE UINT32 es5506_reg_read_low(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset)
 {
 	UINT32 result = 0;
 
@@ -1301,7 +1292,7 @@ INLINE UINT32 es5506_reg_read_low(es5506_state *chip, es5506_voice *voice, offs_
 }
 
 
-INLINE UINT32 es5506_reg_read_high(es5506_state *chip, es5506_voice *voice, offs_t offset)
+INLINE UINT32 es5506_reg_read_high(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset)
 {
 	UINT32 result = 0;
 
@@ -1376,7 +1367,7 @@ INLINE UINT32 es5506_reg_read_high(es5506_state *chip, es5506_voice *voice, offs
 	return result;
 }
 
-INLINE UINT32 es5506_reg_read_test(es5506_state *chip, es5506_voice *voice, offs_t offset)
+INLINE UINT32 es5506_reg_read_test(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset)
 {
 	UINT32 result = 0;
 
@@ -1398,10 +1389,9 @@ INLINE UINT32 es5506_reg_read_test(es5506_state *chip, es5506_voice *voice, offs
 	return result;
 }
 
-READ8_DEVICE_HANDLER( es5506_r )
+static UINT8 es5506_reg_read(struct ES5506Chip *chip, offs_t offset)
 {
-	es5506_state *chip = get_safe_token(device);
-	es5506_voice *voice = &chip->voice[chip->current_page & 0x1f];
+	struct ES5506Voice *voice = &chip->voice[chip->current_page & 0x1f];
 	int shift = 8 * (offset & 3);
 
 	/* only read on offset 0 */
@@ -1431,23 +1421,87 @@ READ8_DEVICE_HANDLER( es5506_r )
 
 
 
-void es5506_voice_bank_w(const device_config *device, int voice, int bank)
+/**********************************************************************************************
+
+     ES5506_data_0_r/ES5506_data_1_r -- handle a read from the status register
+
+**********************************************************************************************/
+
+READ8_HANDLER( ES5506_data_0_r )
 {
-	es5506_state *chip = get_safe_token(device);
+	return es5506_reg_read(sndti_token(SOUND_ES5506, 0), offset);
+}
+
+READ8_HANDLER( ES5506_data_1_r )
+{
+	return es5506_reg_read(sndti_token(SOUND_ES5506, 1), offset);
+}
+
+READ16_HANDLER( ES5506_data_0_word_r )
+{
+	return es5506_reg_read(sndti_token(SOUND_ES5506, 0), offset);
+}
+
+READ16_HANDLER( ES5506_data_1_word_r )
+{
+	return es5506_reg_read(sndti_token(SOUND_ES5506, 1), offset);
+}
+
+
+
+/**********************************************************************************************
+
+     ES5506_data_0_w/ES5506_data_1_w -- handle a write to the current register
+
+***********************************************************************************************/
+
+WRITE8_HANDLER( ES5506_data_0_w )
+{
+	es5506_reg_write(sndti_token(SOUND_ES5506, 0), offset, data);
+}
+
+WRITE8_HANDLER( ES5506_data_1_w )
+{
+	es5506_reg_write(sndti_token(SOUND_ES5506, 1), offset, data);
+}
+
+WRITE16_HANDLER( ES5506_data_0_word_w )
+{
+	if (ACCESSING_BITS_0_7)
+		es5506_reg_write(sndti_token(SOUND_ES5506, 0), offset, data);
+}
+
+WRITE16_HANDLER( ES5506_data_1_word_w )
+{
+	if (ACCESSING_BITS_0_7)
+		es5506_reg_write(sndti_token(SOUND_ES5506, 1), offset, data);
+}
+
+
+
+void ES5506_voice_bank_0_w(int voice, int bank)
+{
+	struct ES5506Chip *chip = sndti_token(SOUND_ES5506, 0);
+	chip->voice[voice].exbank=bank;
+}
+
+void ES5506_voice_bank_1_w(int voice, int bank)
+{
+	struct ES5506Chip *chip = sndti_token(SOUND_ES5506, 1);
 	chip->voice[voice].exbank=bank;
 }
 
 
 /**********************************************************************************************
 
-     DEVICE_START( es5505 ) -- start emulation of the ES5505
+     ES5505_start -- start emulation of the ES5505
 
 ***********************************************************************************************/
 
-static DEVICE_START( es5505 )
+static void *es5505_start(int sndindex, int clock, const void *config)
 {
-	const es5505_interface *intf = (const es5505_interface *)device->static_config;
-	es5506_interface es5506intf;
+	const struct ES5505interface *intf = config;
+	struct ES5506interface es5506intf;
 
 	memset(&es5506intf, 0, sizeof(es5506intf));
 
@@ -1456,26 +1510,26 @@ static DEVICE_START( es5505 )
 	es5506intf.irq_callback = intf->irq_callback;
 	es5506intf.read_port = intf->read_port;
 
-	es5506_start_common(device, &es5506intf, SOUND_ES5505);
+	return es5506_start_common(SOUND_ES5505, sndindex, clock, &es5506intf);
 }
 
 
 
 /**********************************************************************************************
 
-     DEVICE_STOP( es5505 ) -- stop emulation of the ES5505
+     ES5505_stop -- stop emulation of the ES5506
 
 ***********************************************************************************************/
 
-static DEVICE_STOP( es5505 )
+static void es5505_stop(void *chip)
 {
-	DEVICE_STOP_CALL( es5506 );
+	es5506_stop(chip);
 }
 
 
-static DEVICE_RESET( es5505 )
+static void es5505_reset(void *chip)
 {
-	DEVICE_RESET_CALL( es5506 );
+	es5506_reset(chip);
 }
 
 
@@ -1486,10 +1540,8 @@ static DEVICE_RESET( es5505 )
 
 ***********************************************************************************************/
 
-INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t offset, UINT16 data, UINT16 mem_mask)
+INLINE void es5505_reg_write_low(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset, UINT16 data, UINT16 mem_mask)
 {
-	running_machine *machine = chip->device->machine;
-
 	switch (offset)
 	{
 		case 0x00:	/* CR */
@@ -1511,7 +1563,7 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 			}
 
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, control=%04x (raw=%04x & %04x)\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->control, data, mem_mask ^ 0xffff);
+				fprintf(eslog, "%06x:voice %d, control=%04x (raw=%04x & %04x)\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->control, data, mem_mask ^ 0xffff);
 			break;
 
 		case 0x01:	/* FC */
@@ -1520,7 +1572,7 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 			if (ACCESSING_BITS_8_15)
 				voice->freqcount = (voice->freqcount & ~0x1fe00) | ((data & 0xff00) << 1);
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, freq count=%08x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->freqcount);
+				fprintf(eslog, "%06x:voice %d, freq count=%08x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->freqcount);
 			break;
 
 		case 0x02:	/* STRT (hi) */
@@ -1529,7 +1581,7 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 			if (ACCESSING_BITS_8_15)
 				voice->start = (voice->start & ~0x7c000000) | ((data & 0x1f00) << 18);
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, loop start=%08x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->start);
+				fprintf(eslog, "%06x:voice %d, loop start=%08x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->start);
 			break;
 
 		case 0x03:	/* STRT (lo) */
@@ -1538,7 +1590,7 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 			if (ACCESSING_BITS_8_15)
 				voice->start = (voice->start & ~0x0003fc00) | ((data & 0xff00) << 2);
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, loop start=%08x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->start);
+				fprintf(eslog, "%06x:voice %d, loop start=%08x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->start);
 			break;
 
 		case 0x04:	/* END (hi) */
@@ -1550,7 +1602,7 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 			voice->control |= CONTROL_STOP0;
 #endif
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, loop end=%08x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->end);
+				fprintf(eslog, "%06x:voice %d, loop end=%08x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->end);
 			break;
 
 		case 0x05:	/* END (lo) */
@@ -1562,7 +1614,7 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 			voice->control |= CONTROL_STOP0;
 #endif
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, loop end=%08x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->end);
+				fprintf(eslog, "%06x:voice %d, loop end=%08x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->end);
 			break;
 
 		case 0x06:	/* K2 */
@@ -1571,7 +1623,7 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 			if (ACCESSING_BITS_8_15)
 				voice->k2 = (voice->k2 & ~0xff00) | (data & 0xff00);
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, K2=%04x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->k2);
+				fprintf(eslog, "%06x:voice %d, K2=%04x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->k2);
 			break;
 
 		case 0x07:	/* K1 */
@@ -1580,21 +1632,21 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 			if (ACCESSING_BITS_8_15)
 				voice->k1 = (voice->k1 & ~0xff00) | (data & 0xff00);
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, K1=%04x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->k1);
+				fprintf(eslog, "%06x:voice %d, K1=%04x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->k1);
 			break;
 
 		case 0x08:	/* LVOL */
 			if (ACCESSING_BITS_8_15)
 				voice->lvol = (voice->lvol & ~0xff00) | (data & 0xff00);
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, left vol=%04x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->lvol);
+				fprintf(eslog, "%06x:voice %d, left vol=%04x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->lvol);
 			break;
 
 		case 0x09:	/* RVOL */
 			if (ACCESSING_BITS_8_15)
 				voice->rvol = (voice->rvol & ~0xff00) | (data & 0xff00);
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, right vol=%04x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->rvol);
+				fprintf(eslog, "%06x:voice %d, right vol=%04x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->rvol);
 			break;
 
 		case 0x0a:	/* ACC (hi) */
@@ -1603,7 +1655,7 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 			if (ACCESSING_BITS_8_15)
 				voice->accum = (voice->accum & ~0x7c000000) | ((data & 0x1f00) << 18);
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, accum=%08x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->accum);
+				fprintf(eslog, "%06x:voice %d, accum=%08x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->accum);
 			break;
 
 		case 0x0b:	/* ACC (lo) */
@@ -1612,7 +1664,7 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 			if (ACCESSING_BITS_8_15)
 				voice->accum = (voice->accum & ~0x0003fc00) | ((data & 0xff00) << 2);
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, accum=%08x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->accum);
+				fprintf(eslog, "%06x:voice %d, accum=%08x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->accum);
 			break;
 
 		case 0x0c:	/* unused */
@@ -1641,10 +1693,8 @@ INLINE void es5505_reg_write_low(es5506_state *chip, es5506_voice *voice, offs_t
 }
 
 
-INLINE void es5505_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_t offset, UINT16 data, UINT16 mem_mask)
+INLINE void es5505_reg_write_high(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset, UINT16 data, UINT16 mem_mask)
 {
-	running_machine *machine = chip->device->machine;
-
 	switch (offset)
 	{
 		case 0x00:	/* CR */
@@ -1661,7 +1711,7 @@ INLINE void es5505_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_
 								  ((data << 2) & (CONTROL_CA0 | CONTROL_CA1));
 			}
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, control=%04x (raw=%04x & %04x)\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->control, data, mem_mask);
+				fprintf(eslog, "%06x:voice %d, control=%04x (raw=%04x & %04x)\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->control, data, mem_mask);
 			break;
 
 		case 0x01:	/* O4(n-1) */
@@ -1670,7 +1720,7 @@ INLINE void es5505_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_
 			if (ACCESSING_BITS_8_15)
 				voice->o4n1 = (INT16)((voice->o4n1 & ~0xff00) | (data & 0xff00));
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, O4(n-1)=%05x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->o4n1 & 0x3ffff);
+				fprintf(eslog, "%06x:voice %d, O4(n-1)=%05x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->o4n1 & 0x3ffff);
 			break;
 
 		case 0x02:	/* O3(n-1) */
@@ -1679,7 +1729,7 @@ INLINE void es5505_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_
 			if (ACCESSING_BITS_8_15)
 				voice->o3n1 = (INT16)((voice->o3n1 & ~0xff00) | (data & 0xff00));
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, O3(n-1)=%05x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->o3n1 & 0x3ffff);
+				fprintf(eslog, "%06x:voice %d, O3(n-1)=%05x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->o3n1 & 0x3ffff);
 			break;
 
 		case 0x03:	/* O3(n-2) */
@@ -1688,7 +1738,7 @@ INLINE void es5505_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_
 			if (ACCESSING_BITS_8_15)
 				voice->o3n2 = (INT16)((voice->o3n2 & ~0xff00) | (data & 0xff00));
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, O3(n-2)=%05x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->o3n2 & 0x3ffff);
+				fprintf(eslog, "%06x:voice %d, O3(n-2)=%05x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->o3n2 & 0x3ffff);
 			break;
 
 		case 0x04:	/* O2(n-1) */
@@ -1697,7 +1747,7 @@ INLINE void es5505_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_
 			if (ACCESSING_BITS_8_15)
 				voice->o2n1 = (INT16)((voice->o2n1 & ~0xff00) | (data & 0xff00));
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, O2(n-1)=%05x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->o2n1 & 0x3ffff);
+				fprintf(eslog, "%06x:voice %d, O2(n-1)=%05x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->o2n1 & 0x3ffff);
 			break;
 
 		case 0x05:	/* O2(n-2) */
@@ -1706,7 +1756,7 @@ INLINE void es5505_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_
 			if (ACCESSING_BITS_8_15)
 				voice->o2n2 = (INT16)((voice->o2n2 & ~0xff00) | (data & 0xff00));
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, O2(n-2)=%05x\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->o2n2 & 0x3ffff);
+				fprintf(eslog, "%06x:voice %d, O2(n-2)=%05x\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->o2n2 & 0x3ffff);
 			break;
 
 		case 0x06:	/* O1(n-1) */
@@ -1715,7 +1765,7 @@ INLINE void es5505_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_
 			if (ACCESSING_BITS_8_15)
 				voice->o1n1 = (INT16)((voice->o1n1 & ~0xff00) | (data & 0xff00));
 			if (LOG_COMMANDS && eslog)
-				fprintf(eslog, "%s:voice %d, O1(n-1)=%05x (accum=%08x)\n", cpuexec_describe_context(machine), chip->current_page & 0x1f, voice->o2n1 & 0x3ffff, voice->accum);
+				fprintf(eslog, "%06x:voice %d, O1(n-1)=%05x (accum=%08x)\n", activecpu_get_previouspc(), chip->current_page & 0x1f, voice->o2n1 & 0x3ffff, voice->accum);
 			break;
 
 		case 0x07:
@@ -1749,7 +1799,7 @@ INLINE void es5505_reg_write_high(es5506_state *chip, es5506_voice *voice, offs_
 }
 
 
-INLINE void es5505_reg_write_test(es5506_state *chip, es5506_voice *voice, offs_t offset, UINT16 data, UINT16 mem_mask)
+INLINE void es5505_reg_write_test(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset, UINT16 data, UINT16 mem_mask)
 {
 	switch (offset)
 	{
@@ -1793,12 +1843,11 @@ INLINE void es5505_reg_write_test(es5506_state *chip, es5506_voice *voice, offs_
 }
 
 
-WRITE16_DEVICE_HANDLER( es5505_w )
+static void es5505_reg_write(struct ES5506Chip *chip, offs_t offset, UINT16 data, UINT16 mem_mask)
 {
-	es5506_state *chip = get_safe_token(device);
-	es5506_voice *voice = &chip->voice[chip->current_page & 0x1f];
+	struct ES5506Voice *voice = &chip->voice[chip->current_page & 0x1f];
 
-//  logerror("%s:ES5505 write %02x/%02x = %04x & %04x\n", cpuexec_describe_context(machine), chip->current_page, offset, data, mem_mask);
+//  logerror("%04x:ES5505 write %02x/%02x = %04x & %04x\n", activecpu_get_previouspc(), chip->current_page, offset, data, mem_mask);
 
 	/* force an update */
 	stream_update(chip->stream);
@@ -1820,7 +1869,7 @@ WRITE16_DEVICE_HANDLER( es5505_w )
 
 ***********************************************************************************************/
 
-INLINE UINT16 es5505_reg_read_low(es5506_state *chip, es5506_voice *voice, offs_t offset)
+INLINE UINT16 es5505_reg_read_low(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset)
 {
 	UINT16 result = 0;
 
@@ -1898,7 +1947,7 @@ INLINE UINT16 es5505_reg_read_low(es5506_state *chip, es5506_voice *voice, offs_
 }
 
 
-INLINE UINT16 es5505_reg_read_high(es5506_state *chip, es5506_voice *voice, offs_t offset)
+INLINE UINT16 es5505_reg_read_high(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset)
 {
 	UINT16 result = 0;
 
@@ -1971,7 +2020,7 @@ INLINE UINT16 es5505_reg_read_high(es5506_state *chip, es5506_voice *voice, offs
 }
 
 
-INLINE UINT16 es5505_reg_read_test(es5506_state *chip, es5506_voice *voice, offs_t offset)
+INLINE UINT16 es5505_reg_read_test(struct ES5506Chip *chip, struct ES5506Voice *voice, offs_t offset)
 {
 	UINT16 result = 0;
 
@@ -2004,10 +2053,9 @@ INLINE UINT16 es5505_reg_read_test(es5506_state *chip, es5506_voice *voice, offs
 }
 
 
-READ16_DEVICE_HANDLER( es5505_r )
+static UINT16 es5505_reg_read(struct ES5506Chip *chip, offs_t offset)
 {
-	es5506_state *chip = get_safe_token(device);
-	es5506_voice *voice = &chip->voice[chip->current_page & 0x1f];
+	struct ES5506Voice *voice = &chip->voice[chip->current_page & 0x1f];
 	UINT16 result = 0;
 
 	if (LOG_COMMANDS && eslog)
@@ -2033,9 +2081,50 @@ READ16_DEVICE_HANDLER( es5505_r )
 
 
 
-void es5505_voice_bank_w(const device_config *device, int voice, int bank)
+/**********************************************************************************************
+
+     ES5505_data_0_r/ES5505_data_1_r -- handle a read from the status register
+
+***********************************************************************************************/
+
+READ16_HANDLER( ES5505_data_0_r )
 {
-	es5506_state *chip = get_safe_token(device);
+	return es5505_reg_read(sndti_token(SOUND_ES5505, 0), offset);
+}
+
+READ16_HANDLER( ES5505_data_1_r )
+{
+	return es5505_reg_read(sndti_token(SOUND_ES5505, 1), offset);
+}
+
+/**********************************************************************************************
+
+     ES5505_data_0_w/ES5505_data_1_w -- handle a write to the current register
+
+***********************************************************************************************/
+
+WRITE16_HANDLER( ES5505_data_0_w )
+{
+	es5505_reg_write(sndti_token(SOUND_ES5505, 0), offset, data, mem_mask);
+}
+
+WRITE16_HANDLER( ES5505_data_1_w )
+{
+	es5505_reg_write(sndti_token(SOUND_ES5505, 1), offset, data, mem_mask);
+}
+
+void ES5505_voice_bank_0_w(int voice, int bank)
+{
+	struct ES5506Chip *chip = sndti_token(SOUND_ES5505, 0);
+#if RAINE_CHECK
+	chip->voice[voice].control = CONTROL_STOPMASK;
+#endif
+	chip->voice[voice].exbank=bank;
+}
+
+void ES5505_voice_bank_1_w(int voice, int bank)
+{
+	struct ES5506Chip *chip = sndti_token(SOUND_ES5505, 1);
 #if RAINE_CHECK
 	chip->voice[voice].control = CONTROL_STOPMASK;
 #endif
@@ -2049,24 +2138,33 @@ void es5505_voice_bank_w(const device_config *device, int voice, int bank)
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( es5505 )
+static void es5505_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void es5505_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(es5506_state);					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( es5505 );		break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( es5505 );		break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( es5505 );		break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = es5505_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = es5505_start;				break;
+		case SNDINFO_PTR_STOP:							info->stop = es5505_stop;				break;
+		case SNDINFO_PTR_RESET:							info->reset = es5505_reset;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "ES5505");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Ensoniq Wavetable");			break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "ES5505";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Ensoniq Wavetable";			break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 
@@ -2075,24 +2173,33 @@ DEVICE_GET_INFO( es5505 )
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( es5506 )
+static void es5506_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void es5506_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(es5506_state);					break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( es5506 );		break;
-		case DEVINFO_FCT_STOP:							info->stop = DEVICE_STOP_NAME( es5506 );		break;
-		case DEVINFO_FCT_RESET:							info->reset = DEVICE_RESET_NAME( es5506 );		break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = es5506_set_info;		break;
+		case SNDINFO_PTR_START:							info->start = es5506_start;				break;
+		case SNDINFO_PTR_STOP:							info->stop = es5506_stop;				break;
+		case SNDINFO_PTR_RESET:							info->reset = es5506_reset;				break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "ES5506");						break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "Ensoniq Wavetable");			break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");							break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);						break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "ES5506";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "Ensoniq Wavetable";			break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

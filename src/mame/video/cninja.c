@@ -41,7 +41,7 @@ static int mutantf_2_bank_callback(const int bank)
 
 VIDEO_START( cninja )
 {
-	deco16_2_video_init(machine, 1);
+	deco16_2_video_init(1);
 
 	deco16_set_tilemap_bank_callback(2,cninja_bank_callback);
 	deco16_set_tilemap_bank_callback(3,cninja_bank_callback);
@@ -50,7 +50,7 @@ VIDEO_START( cninja )
 
 VIDEO_START( stoneage )
 {
-	deco16_2_video_init(machine, 1);
+	deco16_2_video_init(1);
 
 	deco16_set_tilemap_bank_callback(2,edrandy_bank_callback);
 	deco16_set_tilemap_bank_callback(3,edrandy_bank_callback);
@@ -64,7 +64,7 @@ VIDEO_START( stoneage )
 
 VIDEO_START( edrandy )
 {
-	deco16_2_video_init(machine, 0);
+	deco16_2_video_init(0);
 
 	deco16_set_tilemap_bank_callback(2,edrandy_bank_callback);
 	deco16_set_tilemap_bank_callback(3,edrandy_bank_callback);
@@ -73,7 +73,7 @@ VIDEO_START( edrandy )
 
 VIDEO_START( robocop2 )
 {
-	deco16_2_video_init(machine, 0);
+	deco16_2_video_init(0);
 
 	deco16_set_tilemap_bank_callback(1,robocop2_bank_callback);
 	deco16_set_tilemap_bank_callback(2,robocop2_bank_callback);
@@ -83,7 +83,7 @@ VIDEO_START( robocop2 )
 
 VIDEO_START( mutantf )
 {
-	deco16_2_video_init(machine, 0);
+	deco16_2_video_init(0);
 
 	deco16_set_tilemap_bank_callback(0,mutantf_1_bank_callback);
 	deco16_set_tilemap_bank_callback(1,mutantf_2_bank_callback);
@@ -93,6 +93,8 @@ VIDEO_START( mutantf )
 	deco16_set_tilemap_colour_base(1,0x30);
 	deco16_set_tilemap_colour_base(2,0x20);
 	deco16_set_tilemap_colour_base(3,0x40);
+
+	alpha_set_level(0x80);
 }
 
 /******************************************************************************/
@@ -194,7 +196,7 @@ static void cninja_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
 			inc = 1;
 		}
 
-		if (flip_screen_get(machine)) {
+		if (flip_screen_get()) {
 			y=240-y;
 			x=240-x;
 			if (fx) fx=0; else fx=1;
@@ -205,12 +207,12 @@ static void cninja_draw_sprites(running_machine *machine, bitmap_t *bitmap, cons
 
 		while (multi >= 0)
 		{
-			pdrawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+			pdrawgfx(bitmap,machine->gfx[3],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
 					x,y + mult * multi,
-					machine->priority_bitmap,pri,0);
+					cliprect,TRANSPARENCY_PEN,0,pri);
 
 			multi--;
 		}
@@ -262,7 +264,7 @@ static void robocop2_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 			inc = 1;
 		}
 
-		if (flip_screen_get(machine)) {
+		if (flip_screen_get()) {
 			y=240-y;
 			x=304-x;
 			if (fx) fx=0; else fx=1;
@@ -273,12 +275,12 @@ static void robocop2_draw_sprites(running_machine *machine, bitmap_t *bitmap, co
 
 		while (multi >= 0)
 		{
-			pdrawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+			pdrawgfx(bitmap,machine->gfx[3],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
 					x,y + mult * multi,
-					machine->priority_bitmap,pri,0);
+					cliprect,TRANSPARENCY_PEN,0,pri);
 
 			multi--;
 		}
@@ -323,7 +325,7 @@ static void mutantf_draw_sprites(running_machine *machine, bitmap_t *bitmap, con
 	while (offs!=end)
 	{
 		int x,y,sprite,colour,fx,fy,w,h,sx,sy,x_mult,y_mult;
-		int alpha=0xff;
+		int trans=TRANSPARENCY_PEN;
 
 		sprite = spriteptr[offs+3];
 		if (!sprite) {
@@ -345,14 +347,14 @@ static void mutantf_draw_sprites(running_machine *machine, bitmap_t *bitmap, con
 		colour = (spriteptr[offs+2] >>0) & 0x1f;
 
 		if (gfxbank==4) { /* Seems to be always alpha'd */
-			alpha=0x80;
+			trans=TRANSPARENCY_ALPHA;
 			colour&=0xf;
 		}
 
 		fx = (spriteptr[offs+0]&0x4000);
 		fy = (spriteptr[offs+0]&0x8000);
 
-		if (flip_screen_get(machine)) {
+		if (flip_screen_get()) {
 			if (fx) fx=0; else fx=1;
 			if (fy) fy=0; else fy=1;
 
@@ -378,13 +380,12 @@ static void mutantf_draw_sprites(running_machine *machine, bitmap_t *bitmap, con
 
 		for (x=0; x<w; x++) {
 			for (y=0; y<h; y++) {
-				pdrawgfx_alpha(bitmap,cliprect,machine->gfx[gfxbank],
+				pdrawgfx(bitmap,machine->gfx[gfxbank],
 						sprite + y + h * x,
 						colour,
 						fx,fy,
 						sx + x_mult * (w-x),sy + y_mult * (h-y),
-						machine->priority_bitmap,0,
-						0,alpha);
+						cliprect,trans,0,0);
 			}
 		}
 
@@ -396,38 +397,38 @@ static void mutantf_draw_sprites(running_machine *machine, bitmap_t *bitmap, con
 
 VIDEO_UPDATE( cninja )
 {
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 	deco16_pf34_update(deco16_pf3_rowscroll,deco16_pf4_rowscroll);
 
 	/* Draw playfields */
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,512);
-	deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
-	deco16_tilemap_3_draw(screen,bitmap,cliprect,0,2);
-	deco16_tilemap_2_draw(screen,bitmap,cliprect,TILEMAP_DRAW_LAYER1,2);
-	deco16_tilemap_2_draw(screen,bitmap,cliprect,TILEMAP_DRAW_LAYER0,4);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,512,cliprect);
+	deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
+	deco16_tilemap_3_draw(bitmap,cliprect,0,2);
+	deco16_tilemap_2_draw(bitmap,cliprect,TILEMAP_DRAW_LAYER1,2);
+	deco16_tilemap_2_draw(bitmap,cliprect,TILEMAP_DRAW_LAYER0,4);
 	cninja_draw_sprites(screen->machine,bitmap,cliprect);
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }
 
 VIDEO_UPDATE( edrandy )
 {
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 	deco16_pf34_update(deco16_pf3_rowscroll,deco16_pf4_rowscroll);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0);
-	deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0,cliprect);
+	deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
 	if (deco16_raster_display_position)
 		raster_pf3_draw(bitmap,cliprect,0,2);
 	else
-		deco16_tilemap_3_draw(screen,bitmap,cliprect,0,2);
-	deco16_tilemap_2_draw(screen,bitmap,cliprect,0,4);
+		deco16_tilemap_3_draw(bitmap,cliprect,0,2);
+	deco16_tilemap_2_draw(bitmap,cliprect,0,4);
 	cninja_draw_sprites(screen->machine,bitmap,cliprect);
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }
 
@@ -445,48 +446,48 @@ VIDEO_UPDATE( robocop2 )
 	}
 
 	/* Update playfields */
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 	deco16_pf34_update(deco16_pf3_rowscroll,deco16_pf4_rowscroll);
 
 	/* Draw playfields */
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,0x200);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,0x200,cliprect);
 	if ((deco16_priority&4)==0)
-		deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
+		deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,1);
 
 	/* Switchable priority */
 	switch (deco16_priority&0x8) {
 		case 8:
-			deco16_tilemap_2_draw(screen,bitmap,cliprect,0,2);
+			deco16_tilemap_2_draw(bitmap,cliprect,0,2);
 			if (deco16_raster_display_position)
 				raster_pf3_draw(bitmap,cliprect,0,4);
 			else
-				deco16_tilemap_3_draw(screen,bitmap,cliprect,0,4);
+				deco16_tilemap_3_draw(bitmap,cliprect,0,4);
 			break;
 		default:
 		case 0:
 			if (deco16_raster_display_position)
 				raster_pf3_draw(bitmap,cliprect,0,2);
 			else
-				deco16_tilemap_3_draw(screen,bitmap,cliprect,0,2);
-			deco16_tilemap_2_draw(screen,bitmap,cliprect,0,4);
+				deco16_tilemap_3_draw(bitmap,cliprect,0,2);
+			deco16_tilemap_2_draw(bitmap,cliprect,0,4);
 			break;
 	}
 
 	robocop2_draw_sprites(screen->machine,bitmap,cliprect);
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }
 
 VIDEO_UPDATE( mutantf )
 {
-	flip_screen_set(screen->machine,  deco16_pf12_control[0]&0x80 );
+	flip_screen_set( deco16_pf12_control[0]&0x80 );
 	deco16_pf12_update(deco16_pf1_rowscroll,deco16_pf2_rowscroll);
 	deco16_pf34_update(deco16_pf3_rowscroll,deco16_pf4_rowscroll);
 
 	/* Draw playfields */
-	bitmap_fill(bitmap,cliprect,0x400); /* Confirmed */
+	fillbitmap(bitmap,0x400,cliprect); /* Confirmed */
 
 	/* There is no priority prom on this board, but there is a
     priority control word, the only values used in game appear
@@ -499,9 +500,9 @@ VIDEO_UPDATE( mutantf )
     The other bits may control alpha blend on the 2nd sprite chip, or
     layer order.
     */
-	deco16_tilemap_4_draw(screen,bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
-	deco16_tilemap_2_draw(screen,bitmap,cliprect,0,0);
-	deco16_tilemap_3_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_4_draw(bitmap,cliprect,TILEMAP_DRAW_OPAQUE,0);
+	deco16_tilemap_2_draw(bitmap,cliprect,0,0);
+	deco16_tilemap_3_draw(bitmap,cliprect,0,0);
 
 	/* We need to abuse the priority bitmap a little by clearing it before
         drawing each sprite layer.  This is because there is no priority
@@ -510,16 +511,16 @@ VIDEO_UPDATE( mutantf )
         then when two alpha blended shadows overlapped then they would be 25%
         transparent against the background, rather than 50% */
 	if (deco16_priority&1) {
-		bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+		fillbitmap(priority_bitmap,0,cliprect);
 		mutantf_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16,3);
-		bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+		fillbitmap(priority_bitmap,0,cliprect);
 		mutantf_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16_2,4);
 	} else {
-		bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+		fillbitmap(priority_bitmap,0,cliprect);
 		mutantf_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16_2,4);
-		bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+		fillbitmap(priority_bitmap,0,cliprect);
 		mutantf_draw_sprites(screen->machine,bitmap,cliprect,buffered_spriteram16,3);
 	}
-	deco16_tilemap_1_draw(screen,bitmap,cliprect,0,0);
+	deco16_tilemap_1_draw(bitmap,cliprect,0,0);
 	return 0;
 }

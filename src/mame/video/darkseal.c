@@ -86,6 +86,7 @@ Sprites - Data East custom chip 52
 ***************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 
 UINT16 *darkseal_pf12_row,*darkseal_pf34_row;
 UINT16 *darkseal_pf1_data,*darkseal_pf2_data,*darkseal_pf3_data;
@@ -138,7 +139,7 @@ static TILE_GET_INFO( get_fg_tile_info )
 
 /******************************************************************************/
 
-static void update_24bitcol(running_machine *machine, int offset)
+static void update_24bitcol(int offset)
 {
 	int r,g,b;
 
@@ -146,19 +147,19 @@ static void update_24bitcol(running_machine *machine, int offset)
 	g = (paletteram16[offset] >> 8) & 0xff;
 	b = (paletteram16_2[offset] >> 0) & 0xff;
 
-	palette_set_color(machine,offset,MAKE_RGB(r,g,b));
+	palette_set_color(Machine,offset,MAKE_RGB(r,g,b));
 }
 
 WRITE16_HANDLER( darkseal_palette_24bit_rg_w )
 {
 	COMBINE_DATA(&paletteram16[offset]);
-	update_24bitcol(space->machine, offset);
+	update_24bitcol(offset);
 }
 
 WRITE16_HANDLER( darkseal_palette_24bit_b_w )
 {
 	COMBINE_DATA(&paletteram16_2[offset]);
-	update_24bitcol(space->machine, offset);
+	update_24bitcol(offset);
 }
 
 /******************************************************************************/
@@ -216,11 +217,12 @@ static void draw_sprites(running_machine* machine, bitmap_t *bitmap, const recta
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[3],
+			drawgfx(bitmap,machine->gfx[3],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x,y + mult * multi,0);
+					x,y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 
 			multi--;
 		}
@@ -249,7 +251,7 @@ WRITE16_HANDLER( darkseal_pf3_data_w )
 
 WRITE16_HANDLER( darkseal_pf3b_data_w ) /* Mirror */
 {
-	darkseal_pf3_data_w(space,offset+0x800,data,mem_mask);
+	darkseal_pf3_data_w(machine,offset+0x800,data,mem_mask);
 }
 
 WRITE16_HANDLER( darkseal_control_0_w )
@@ -266,9 +268,9 @@ WRITE16_HANDLER( darkseal_control_1_w )
 
 VIDEO_START( darkseal )
 {
-	pf1_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_rows, 8, 8,64,64);
-	pf2_tilemap = tilemap_create(machine, get_bg_tile_info2,darkseal_scan,    16,16,64,64);
-	pf3_tilemap = tilemap_create(machine, get_bg_tile_info3,darkseal_scan,         16,16,64,64);
+	pf1_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_rows, 8, 8,64,64);
+	pf2_tilemap = tilemap_create(get_bg_tile_info2,darkseal_scan,    16,16,64,64);
+	pf3_tilemap = tilemap_create(get_bg_tile_info3,darkseal_scan,         16,16,64,64);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 	tilemap_set_transparent_pen(pf2_tilemap,0);
@@ -279,7 +281,7 @@ VIDEO_START( darkseal )
 VIDEO_UPDATE( darkseal )
 {
 	flipscreen=!(darkseal_control_0[0]&0x80);
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 
 	/* Update scroll registers */
 	tilemap_set_scrollx( pf1_tilemap,0, darkseal_control_1[3] );

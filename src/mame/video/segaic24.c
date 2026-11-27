@@ -43,14 +43,6 @@ static void set_color(running_machine *machine, int color, UINT8 r, UINT8 g, UIN
 }
 
 // 315-5242
-
-// qgh expects to be able to read the palette shared between CPUs
-READ16_HANDLER( system24temp_sys16_paletteram1_r )
-{
-	return paletteram16[offset];
-}
-
-
 WRITE16_HANDLER (system24temp_sys16_paletteram1_w)
 {
 	int r, g, b;
@@ -72,7 +64,7 @@ WRITE16_HANDLER (system24temp_sys16_paletteram1_w)
 	r |= r >> 5;
 	g |= g >> 5;
 	b |= b >> 5;
-	set_color(space->machine, offset, r, g, b, data & 0x8000);
+	set_color(machine, offset, r, g, b, data & 0x8000);
 }
 
 // - System 24
@@ -81,20 +73,31 @@ enum {SYS24_TILES = 0x4000};
 
 static UINT16 *sys24_char_ram, *sys24_tile_ram;
 static UINT16 sys24_tile_mask;
-static int sys24_char_gfx_index;
+static UINT8 *sys24_char_dirtymap;
+static int sys24_char_dirty, sys24_char_gfx_index;
 static tilemap *sys24_tile_layer[4];
 
-#define XOR(a) WORD_XOR_BE(a)
-
+#ifdef LSB_FIRST
 static const gfx_layout sys24_char_layout = {
 	8, 8,
 	SYS24_TILES,
 	4,
 	{ 0, 1, 2, 3 },
-	{ XOR(0)*4, XOR(1)*4, XOR(2)*4, XOR(3)*4, XOR(4)*4, XOR(5)*4, XOR(6)*4, XOR(7)*4 },
+	{ 2*4, 3*4, 0*4, 1*4, 6*4, 7*4, 4*4, 5*4 },
 	{ 0*32, 1*32, 2*32, 3*32, 4*32, 5*32, 6*32, 7*32 },
 	8*32
 };
+#else
+static const gfx_layout sys24_char_layout = {
+	8, 8,
+	SYS24_TILES,
+	4,
+	{ 0, 1, 2, 3 },
+	{ 0*4, 1*4, 2*4, 3*4, 4*4, 5*4, 6*4, 7*4 },
+	{ 0*32, 1*32, 2*32, 3*32, 4*32, 5*32, 6*32, 7*32 },
+	8*32
+};
+#endif
 
 static TILE_GET_INFO( sys24_tile_info_0s )
 {
@@ -124,6 +127,12 @@ static TILE_GET_INFO( sys24_tile_info_1w )
 	SET_TILE_INFO(sys24_char_gfx_index, val & sys24_tile_mask, (val >> 7) & 0xff, 0);
 }
 
+static STATE_POSTLOAD( sys24_tile_dirtyall )
+{
+	memset(sys24_char_dirtymap, 1, SYS24_TILES);
+	sys24_char_dirty = 1;
+}
+
 void sys24_tile_vh_start(running_machine *machine, UINT16 tile_mask)
 {
 	sys24_tile_mask = tile_mask;
@@ -133,14 +142,16 @@ void sys24_tile_vh_start(running_machine *machine, UINT16 tile_mask)
 			break;
 	assert(sys24_char_gfx_index != MAX_GFX_ELEMENTS);
 
-	sys24_char_ram = auto_alloc_array(machine, UINT16, 0x80000/2);
+	sys24_char_ram = auto_malloc(0x80000);
 
-	sys24_tile_ram = auto_alloc_array(machine, UINT16, 0x10000/2);
+	sys24_tile_ram = auto_malloc(0x10000);
 
-	sys24_tile_layer[0] = tilemap_create(machine, sys24_tile_info_0s, tilemap_scan_rows,  8, 8, 64, 64);
-	sys24_tile_layer[1] = tilemap_create(machine, sys24_tile_info_0w, tilemap_scan_rows,  8, 8, 64, 64);
-	sys24_tile_layer[2] = tilemap_create(machine, sys24_tile_info_1s, tilemap_scan_rows,  8, 8, 64, 64);
-	sys24_tile_layer[3] = tilemap_create(machine, sys24_tile_info_1w, tilemap_scan_rows,  8, 8, 64, 64);
+	sys24_char_dirtymap = auto_malloc(SYS24_TILES);
+
+	sys24_tile_layer[0] = tilemap_create(sys24_tile_info_0s, tilemap_scan_rows,  8, 8, 64, 64);
+	sys24_tile_layer[1] = tilemap_create(sys24_tile_info_0w, tilemap_scan_rows,  8, 8, 64, 64);
+	sys24_tile_layer[2] = tilemap_create(sys24_tile_info_1s, tilemap_scan_rows,  8, 8, 64, 64);
+	sys24_tile_layer[3] = tilemap_create(sys24_tile_info_1w, tilemap_scan_rows,  8, 8, 64, 64);
 
 	tilemap_set_transparent_pen(sys24_tile_layer[0], 0);
 	tilemap_set_transparent_pen(sys24_tile_layer[1], 0);
@@ -149,11 +160,34 @@ void sys24_tile_vh_start(running_machine *machine, UINT16 tile_mask)
 
 	memset(sys24_char_ram, 0, 0x80000);
 	memset(sys24_tile_ram, 0, 0x10000);
+	memset(sys24_char_dirtymap, 1, SYS24_TILES);
+	sys24_char_dirty = 1;
 
-	machine->gfx[sys24_char_gfx_index] = gfx_element_alloc(machine, &sys24_char_layout, (UINT8 *)sys24_char_ram, machine->config->total_colors / 16, 0);
+	machine->gfx[sys24_char_gfx_index] = allocgfx(&sys24_char_layout);
 
-	state_save_register_global_pointer(machine, sys24_tile_ram, 0x10000/2);
-	state_save_register_global_pointer(machine, sys24_char_ram, 0x80000/2);
+	machine->gfx[sys24_char_gfx_index]->total_colors = machine->config->total_colors / 16;
+
+	state_save_register_global_pointer(sys24_tile_ram, 0x10000/2);
+	state_save_register_global_pointer(sys24_char_ram, 0x80000/2);
+	state_save_register_postload(machine, sys24_tile_dirtyall, NULL);
+}
+
+void sys24_tile_update(running_machine *machine)
+{
+	if(sys24_char_dirty) {
+		int i;
+		for(i=0; i<SYS24_TILES; i++) {
+			if(sys24_char_dirtymap[i]) {
+				sys24_char_dirtymap[i] = 0;
+				decodechar(machine->gfx[sys24_char_gfx_index], i, (UINT8 *)sys24_char_ram);
+			}
+		}
+		tilemap_mark_all_tiles_dirty(sys24_tile_layer[0]);
+		tilemap_mark_all_tiles_dirty(sys24_tile_layer[1]);
+		tilemap_mark_all_tiles_dirty(sys24_tile_layer[2]);
+		tilemap_mark_all_tiles_dirty(sys24_tile_layer[3]);
+		sys24_char_dirty = 0;
+	}
 }
 
 static void sys24_tile_draw_rect(running_machine *machine, bitmap_t *bm, bitmap_t *tm, bitmap_t *dm, const UINT16 *mask,
@@ -162,13 +196,13 @@ static void sys24_tile_draw_rect(running_machine *machine, bitmap_t *bm, bitmap_
 	int y;
 	const UINT16 *source  = ((UINT16 *)bm->base) + sx + sy*bm->rowpixels;
 	const UINT8  *trans = ((UINT8 *) tm->base) + sx + sy*tm->rowpixels;
-	UINT8        *prib = (UINT8 *)machine->priority_bitmap->base;
-	UINT16       *dest = (UINT16 *)dm->base;
+	UINT8        *prib = priority_bitmap->base;
+	UINT16       *dest = dm->base;
 
 	tpri |= TILEMAP_PIXEL_LAYER0;
 
 	dest += yy1*dm->rowpixels + xx1;
-	prib += yy1*machine->priority_bitmap->rowpixels + xx1;
+	prib += yy1*priority_bitmap->rowpixels + xx1;
 	mask += yy1*4;
 	yy2 -= yy1;
 
@@ -280,7 +314,7 @@ static void sys24_tile_draw_rect(running_machine *machine, bitmap_t *bm, bitmap_
 		source += bm->rowpixels;
 		trans  += tm->rowpixels;
 		dest   += dm->rowpixels;
-		prib   += machine->priority_bitmap->rowpixels;
+		prib   += priority_bitmap->rowpixels;
 		mask   += 4;
 	}
 }
@@ -288,7 +322,7 @@ static void sys24_tile_draw_rect(running_machine *machine, bitmap_t *bm, bitmap_
 
 // The rgb version is used by model 1 & 2 which do not need to care
 // about sprite priority hence the lack of support for the
-// machine->priority_bitmap
+// priority_bitmap
 
 static void sys24_tile_draw_rect_rgb(running_machine *machine, bitmap_t *bm, bitmap_t *tm, bitmap_t *dm, const UINT16 *mask,
 									 UINT16 tpri, UINT8 lpri, int win, int sx, int sy, int xx1, int yy1, int xx2, int yy2)
@@ -296,7 +330,7 @@ static void sys24_tile_draw_rect_rgb(running_machine *machine, bitmap_t *bm, bit
 	int y;
 	const UINT16 *source  = ((UINT16 *)bm->base) + sx + sy*bm->rowpixels;
 	const UINT8  *trans = ((UINT8 *) tm->base) + sx + sy*tm->rowpixels;
-	UINT16       *dest = (UINT16 *)dm->base;
+	UINT16       *dest = dm->base;
 	const pen_t  *pens   = machine->pens;
 
 	tpri |= TILEMAP_PIXEL_LAYER0;
@@ -422,104 +456,58 @@ void sys24_tile_draw(running_machine *machine, bitmap_t *bitmap, const rectangle
 		if(layer & 1)
 			return;
 
-		tilemap_set_scrolly(sys24_tile_layer[layer],   0, vscr & 0x1ff);
-		tilemap_set_scrolly(sys24_tile_layer[layer|1], 0, vscr & 0x1ff);
+		tilemap_set_scrolly(sys24_tile_layer[layer],   0, +(vscr & 0x1ff));
+		tilemap_set_scrolly(sys24_tile_layer[layer|1], 0, +(vscr & 0x1ff));
 
 		if(hscr & 0x8000) {
-			UINT16 *hscrtb = sys24_tile_ram + 0x4000 + 0x200*layer;
-
-			switch((ctrl & 0x6000) >> 13) {
-			case 1: {
-				int y;
-				UINT16 v = (-vscr) & 0x1ff;
-				if(!((-vscr) & 0x200))
-					layer ^= 1;
-				for(y=cliprect->min_y; y<=cliprect->max_y; y++) {
-					UINT16 h;
-					rectangle c = *cliprect;
-					int l1 = layer;
-					if(y >= v)
-						l1 ^= 1;
-
-					c.min_y = c.max_y = y;
-
-					hscr = hscrtb[y];
-
-					h = hscr & 0x1ff;
-					tilemap_set_scrollx(sys24_tile_layer[l1], 0, -h);
-					tilemap_draw(bitmap, &c, sys24_tile_layer[l1], tpri, lpri);
-				}
-				break;
-			}
-			case 2: case 3: {
-				int y;
-				for(y=cliprect->min_y; y<=cliprect->max_y; y++) {
-					UINT16 h;
-					rectangle c1 = *cliprect;
-					rectangle c2 = *cliprect;
-					int l1 = layer;
-
-					hscr = hscrtb[y];
-
-					h = hscr & 0x1ff;
-					tilemap_set_scrollx(sys24_tile_layer[layer],   0, -h);
-					tilemap_set_scrollx(sys24_tile_layer[layer|1], 0, -h);
-
-					if(c1.max_x >= h)
-						c1.max_x = h-1;
-					if(c2.min_x < h)
-						c2.min_x = h;
-					if(!(hscr & 0x200))
-						l1 ^= 1;
-
-					c1.min_y = c1.max_y = c2.min_y = c2.max_y = y;
-
-					tilemap_draw(bitmap, &c1, sys24_tile_layer[l1],   tpri, lpri);
-					tilemap_draw(bitmap, &c2, sys24_tile_layer[l1^1], tpri, lpri);
-				}
-				break;
-			}
-			}
-
+			//#ifdef MAME_DEBUG
+			popmessage("Linescroll with special mode %04x", ctrl);
+			//          return;
+			//#endif
 		} else {
 			tilemap_set_scrollx(sys24_tile_layer[layer],   0, -(hscr & 0x1ff));
 			tilemap_set_scrollx(sys24_tile_layer[layer|1], 0, -(hscr & 0x1ff));
-
-			switch((ctrl & 0x6000) >> 13) {
-			case 1: {
-				rectangle c1 = *cliprect;
-				rectangle c2 = *cliprect;
-				UINT16 v;
-				v = (-vscr) & 0x1ff;
-				if(c1.max_y >= v)
-					c1.max_y = v-1;
-				if(c2.min_y < v)
-					c2.min_y = v;
-				if(!((-vscr) & 0x200))
-					layer ^= 1;
-
-				tilemap_draw(bitmap, &c1, sys24_tile_layer[layer],   tpri, lpri);
-				tilemap_draw(bitmap, &c2, sys24_tile_layer[layer^1], tpri, lpri);
-				break;
-			}
-			case 2: case 3: {
-				rectangle c1 = *cliprect;
-				rectangle c2 = *cliprect;
-				UINT16 h;
-				h = (+hscr) & 0x1ff;
-				if(c1.max_x >= h)
-					c1.max_x = h-1;
-				if(c2.min_x < h)
-					c2.min_x = h;
-				if(!((+hscr) & 0x200))
-					layer ^= 1;
-
-				tilemap_draw(bitmap, &c1, sys24_tile_layer[layer],   tpri, lpri);
-				tilemap_draw(bitmap, &c2, sys24_tile_layer[layer^1], tpri, lpri);
-				break;
-			}
-			}
 		}
+
+		switch((ctrl & 0x6000) >> 13) {
+		case 1: {
+			rectangle c1 = *cliprect;
+			rectangle c2 = *cliprect;
+			UINT16 v;
+			v = (-vscr) & 0x1ff;
+			if(c1.max_y >= v)
+				c1.max_y = v-1;
+			if(c2.min_y < v)
+				c2.min_y = v;
+			if(!((-vscr) & 0x200))
+				layer ^= 1;
+
+			tilemap_draw(bitmap, &c1, sys24_tile_layer[layer],   tpri, lpri);
+			tilemap_draw(bitmap, &c2, sys24_tile_layer[layer^1], tpri, lpri);
+			break;
+		}
+		case 2: {
+			rectangle c1 = *cliprect;
+			rectangle c2 = *cliprect;
+			UINT16 h;
+			h = (+hscr) & 0x1ff;
+			if(c1.max_x >= h)
+				c1.max_x = h-1;
+			if(c2.min_x < h)
+				c2.min_x = h;
+			if(!((+hscr) & 0x200))
+				layer ^= 1;
+
+			tilemap_draw(bitmap, &c1, sys24_tile_layer[layer],   tpri, lpri);
+			tilemap_draw(bitmap, &c2, sys24_tile_layer[layer^1], tpri, lpri);
+			break;
+		}
+		case 3:
+			//#ifdef MAME_DEBUG
+			popmessage("Mode 3, please scream");
+			//#endif
+			break;
+		};
 
 	} else {
 		bitmap_t *bm, *tm;
@@ -541,7 +529,8 @@ void sys24_tile_draw(running_machine *machine, bitmap_t *bitmap, const rectangle
 			vscr &= 0x1ff;
 
 			for(y=0; y<384; y++) {
-				hscr = (-hscrtb[y]) & 0x1ff;
+				// Whether it's tilemap-relative or screen-relative is unknown
+				hscr = (-hscrtb[vscr]) & 0x1ff;
 				if(hscr + 496 <= 512) {
 					// Horizontal split unnecessary
 					draw(machine, bm, tm, bitmap, mask, tpri, lpri, win, hscr, vscr,        0,        y,      496,      y+1);
@@ -607,69 +596,66 @@ WRITE16_HANDLER(sys24_char_w)
 	UINT16 old = sys24_char_ram[offset];
 	COMBINE_DATA(sys24_char_ram + offset);
 	if(old != sys24_char_ram[offset]) {
-		gfx_element_mark_dirty(space->machine->gfx[sys24_char_gfx_index], offset / 16);
+		sys24_char_dirtymap[offset / 16] = 1;
+		sys24_char_dirty = 1;
 	}
 }
 
 READ32_HANDLER(sys24_tile32_r)
 {
-	return sys24_tile_r(space, offset*2, mem_mask&0xffff) | sys24_tile_r(space, (offset*2)+1, mem_mask>>16)<<16;
+	return sys24_tile_r(machine, offset*2, mem_mask&0xffff) | sys24_tile_r(machine, (offset*2)+1, mem_mask>>16)<<16;
 }
 
 READ32_HANDLER(sys24_char32_r)
 {
-	return sys24_char_r(space, offset*2, mem_mask&0xffff) | sys24_char_r(space, (offset*2)+1, mem_mask>>16)<<16;
+	return sys24_char_r(machine, offset*2, mem_mask&0xffff) | sys24_char_r(machine, (offset*2)+1, mem_mask>>16)<<16;
 }
 
 WRITE32_HANDLER(sys24_tile32_w)
 {
-	sys24_tile_w(space, offset*2, data&0xffff, mem_mask&0xffff);
-	sys24_tile_w(space, (offset*2)+1, data>>16, mem_mask>>16);
+	sys24_tile_w(machine, offset*2, data&0xffff, mem_mask&0xffff);
+	sys24_tile_w(machine, (offset*2)+1, data>>16, mem_mask>>16);
 }
 
 WRITE32_HANDLER(sys24_char32_w)
 {
-	sys24_char_w(space,offset*2, data&0xffff, mem_mask&0xffff);
-	sys24_char_w(space,(offset*2)+1, data>>16, mem_mask>>16);
+	sys24_char_w(machine,offset*2, data&0xffff, mem_mask&0xffff);
+	sys24_char_w(machine,(offset*2)+1, data>>16, mem_mask>>16);
 }
 
 // - System 24
 
 static UINT16 *sys24_sprite_ram;
 
-void sys24_sprite_vh_start(running_machine *machine)
+void sys24_sprite_vh_start(void)
 {
-	sys24_sprite_ram = auto_alloc_array(machine, UINT16, 0x40000/2);
+	sys24_sprite_ram = auto_malloc(0x40000);
 
-	state_save_register_global_pointer(machine, sys24_sprite_ram, 0x40000/2);
+	state_save_register_global_pointer(sys24_sprite_ram, 0x40000/2);
 	//  kc = 0;
 }
 
 /* System24 sprites
       Normal sprite:
-    0   00Z--nnn    nnnnnnnn    zoom mode (1 = separate x and y), next sprite
+    0   00Znnnnn    nnnnnnnn    zoom mode (1 = separate x and y), next sprite
     1   xxxxxxxx    yyyyyyyy    zoom x, zoom y (zoom y is used for both when mode = 0)
     2   --TTTTTT    TTTTTTTT    sprite number
-    3   PPPPCCCC    CCCCCCCC    priority, indirect palette base
+    3   -CCCCCCC    CCCCCCCC    indirect palette base
     4   FSSSYYYY    YYYYYYYY    flipy, y size, top
     5   FSSSXXXX    XXXXXXXX    flipx, x size, left
 
       Clip?
-    0   01---nnn    nnnnnnnn    next sprite
-    1   hVH-----    --------    hide/vflip/hflip
-    2   -------y    yyyyyyyy    Clip top
-    2   -------x    xxxxxxxx    Clip left
-    2   -------y    yyyyyyyy    Clip bottom
-    2   -------x    xxxxxxxx    Clip right
+    0   01-nnnnn    nnnnnnnn    next sprite
+    1   ????????    ????????
 
       Skipped entry
-    0   10---nnn    nnnnnnnn    next sprite
+    0   10-nnnnn    nnnnnnnn    next sprite
 
       End of sprite list
     0   11------    --------
 */
 
-void sys24_sprite_draw(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect, const int *spri)
+void sys24_sprite_draw(bitmap_t *bitmap, const rectangle *cliprect, const int *spri)
 {
 	UINT16 curspr = 0;
 	int countspr = 0;
@@ -693,7 +679,7 @@ void sys24_sprite_draw(running_machine *machine, bitmap_t *bitmap, const rectang
 
 		curspr = source[0];
 		type = curspr & 0xc000;
-		curspr &= 0x03ff;
+		curspr &= 0x1fff;
 
 		if(type == 0xc000)
 			break;
@@ -831,7 +817,7 @@ void sys24_sprite_draw(running_machine *machine, bitmap_t *bitmap, const rectang
 										int zx1 = flipx ? 7-zx : zx;
 										UINT32 neweroffset = (newoffset+(zx1>>2))&0x1ffff; // crackdown sometimes attempts to use data past the end of spriteram
 										int c = (sys24_sprite_ram[neweroffset] >> (((~zx1) & 3) << 2)) & 0xf;
-										UINT8 *pri = BITMAP_ADDR8(machine->priority_bitmap, ypos1, xpos2);
+										UINT8 *pri = BITMAP_ADDR8(priority_bitmap, ypos1, xpos2);
 										if(!(*pri & pm[c])) {
 											c = colors[c];
 											if(c) {
@@ -883,10 +869,10 @@ READ16_HANDLER(sys24_sprite_r)
 
 static UINT16 sys24_mixer_reg[0x10];
 
-void sys24_mixer_vh_start(running_machine *machine)
+void sys24_mixer_vh_start(void)
 {
 	memset(sys24_mixer_reg, 0, sizeof(sys24_mixer_reg));
-	state_save_register_global_array(machine, sys24_mixer_reg);
+	state_save_register_global_array(sys24_mixer_reg);
 }
 
 WRITE16_HANDLER (sys24_mixer_w)

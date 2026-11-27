@@ -1,7 +1,6 @@
 #include "driver.h"
 #include "machine/eeprom.h"
 #include "video/konamiic.h"
-#include "includes/tmnt.h"
 
 
 static int layer_colorbase[3],sprite_colorbase,bg_colorbase;
@@ -19,7 +18,7 @@ static int glfgreat_roz_rom_bank,glfgreat_roz_char_bank,glfgreat_roz_rom_mode;
 
 static TILE_GET_INFO( glfgreat_get_roz_tile_info )
 {
-	UINT8 *rom = memory_region(machine, "user1");
+	UINT8 *rom = memory_region(REGION_USER1);
 	int code;
 
 	tile_index += 0x40000 * glfgreat_roz_rom_bank;
@@ -31,7 +30,7 @@ static TILE_GET_INFO( glfgreat_get_roz_tile_info )
 
 static TILE_GET_INFO( prmrsocr_get_roz_tile_info )
 {
-	UINT8 *rom = memory_region(machine, "user1");
+	UINT8 *rom = memory_region(REGION_USER1);
 	int code = rom[tile_index+0x20000] + 256*rom[tile_index];
 
 	SET_TILE_INFO(0,code & 0x1fff,code >> 13,0);
@@ -173,9 +172,9 @@ static void lgtnfght_sprite_callback(int *code,int *color,int *priority_mask)
 static void blswhstl_sprite_callback(int *code,int *color,int *priority_mask)
 {
 #if 0
-if (input_code_pressed(machine, KEYCODE_Q) && (*color & 0x20)) *color = rand();
-if (input_code_pressed(machine, KEYCODE_W) && (*color & 0x40)) *color = rand();
-if (input_code_pressed(machine, KEYCODE_E) && (*color & 0x80)) *color = rand();
+if (input_code_pressed(KEYCODE_Q) && (*color & 0x20)) *color = rand();
+if (input_code_pressed(KEYCODE_W) && (*color & 0x40)) *color = rand();
+if (input_code_pressed(KEYCODE_E) && (*color & 0x80)) *color = rand();
 #endif
 	int pri = 0x20 | ((*color & 0x60) >> 2);
 	if (pri <= layerpri[2])								*priority_mask = 0;
@@ -213,8 +212,8 @@ VIDEO_START( mia )
 	layer_colorbase[1] = 32;
 	layer_colorbase[2] = 40;
 	sprite_colorbase = 16;
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,mia_tile_callback);
-	K051960_vh_start(machine,"gfx2",REVERSE_PLANE_ORDER,mia_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,mia_tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,REVERSE_PLANE_ORDER,mia_sprite_callback);
 }
 
 VIDEO_START( cuebrick )
@@ -223,8 +222,8 @@ VIDEO_START( cuebrick )
 	layer_colorbase[1] = 32;
 	layer_colorbase[2] = 40;
 	sprite_colorbase = 16;
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,cuebrick_tile_callback);
-	K051960_vh_start(machine,"gfx2",REVERSE_PLANE_ORDER,mia_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,cuebrick_tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,REVERSE_PLANE_ORDER,mia_sprite_callback);
 }
 
 VIDEO_START( tmnt )
@@ -233,54 +232,54 @@ VIDEO_START( tmnt )
 	layer_colorbase[1] = 32;
 	layer_colorbase[2] = 40;
 	sprite_colorbase = 16;
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tmnt_tile_callback);
-	K051960_vh_start(machine,"gfx2",REVERSE_PLANE_ORDER,tmnt_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tmnt_tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,REVERSE_PLANE_ORDER,tmnt_sprite_callback);
 }
 
 VIDEO_START( punkshot )
 {
 	K053251_vh_start(machine);
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tmnt_tile_callback);
-	K051960_vh_start(machine,"gfx2",NORMAL_PLANE_ORDER,punkshot_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tmnt_tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,NORMAL_PLANE_ORDER,punkshot_sprite_callback);
 }
 
 VIDEO_START( lgtnfght )	/* also tmnt2, ssriders */
 {
 	K053251_vh_start(machine);
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tmnt_tile_callback);
-	K053245_vh_start(machine,0, "gfx2",NORMAL_PLANE_ORDER,lgtnfght_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tmnt_tile_callback);
+	K053245_vh_start(machine,0, REGION_GFX2,NORMAL_PLANE_ORDER,lgtnfght_sprite_callback);
 
 	K05324x_set_z_rejection(0);
 
 	dim_c = dim_v = lastdim = lasten = 0;
 
-	state_save_register_global(machine, dim_c);
-	state_save_register_global(machine, dim_v);
-	state_save_register_global(machine, lastdim);
-	state_save_register_global(machine, lasten);
+	state_save_register_global(dim_c);
+	state_save_register_global(dim_v);
+	state_save_register_global(lastdim);
+	state_save_register_global(lasten);
 }
 
 VIDEO_START( sunsetbl )
 {
 	K053251_vh_start(machine);
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,ssbl_tile_callback);
-	K053245_vh_start(machine,0, "gfx2",NORMAL_PLANE_ORDER,lgtnfght_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,ssbl_tile_callback);
+	K053245_vh_start(machine,0, REGION_GFX2,NORMAL_PLANE_ORDER,lgtnfght_sprite_callback);
 }
 
 VIDEO_START( blswhstl )
 {
 	K053251_vh_start(machine);
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,blswhstl_tile_callback);
-	K053245_vh_start(machine,0, "gfx2",NORMAL_PLANE_ORDER,blswhstl_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,blswhstl_tile_callback);
+	K053245_vh_start(machine,0, REGION_GFX2,NORMAL_PLANE_ORDER,blswhstl_sprite_callback);
 }
 
 VIDEO_START( glfgreat )
 {
 	K053251_vh_start(machine);
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tmnt_tile_callback);
-	K053245_vh_start(machine,0, "gfx2",NORMAL_PLANE_ORDER,lgtnfght_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tmnt_tile_callback);
+	K053245_vh_start(machine,0, REGION_GFX2,NORMAL_PLANE_ORDER,lgtnfght_sprite_callback);
 
-	roz_tilemap = tilemap_create(machine, glfgreat_get_roz_tile_info,tilemap_scan_rows,16,16,512,512);
+	roz_tilemap = tilemap_create(glfgreat_get_roz_tile_info,tilemap_scan_rows,16,16,512,512);
 
 	tilemap_set_transparent_pen(roz_tilemap,0);
 
@@ -291,17 +290,17 @@ VIDEO_START( glfgreat )
 VIDEO_START( thndrx2 )
 {
 	K053251_vh_start(machine);
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tmnt_tile_callback);
-	K051960_vh_start(machine,"gfx2",NORMAL_PLANE_ORDER,thndrx2_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tmnt_tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,NORMAL_PLANE_ORDER,thndrx2_sprite_callback);
 }
 
 VIDEO_START( prmrsocr )
 {
 	K053251_vh_start(machine);
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tmnt_tile_callback);
-	K053245_vh_start(machine,0, "gfx2",NORMAL_PLANE_ORDER,prmrsocr_sprite_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tmnt_tile_callback);
+	K053245_vh_start(machine,0, REGION_GFX2,NORMAL_PLANE_ORDER,prmrsocr_sprite_callback);
 
-	roz_tilemap = tilemap_create(machine, prmrsocr_get_roz_tile_info,tilemap_scan_rows,16,16,512,256);
+	roz_tilemap = tilemap_create(prmrsocr_get_roz_tile_info,tilemap_scan_rows,16,16,512,256);
 
 	tilemap_set_transparent_pen(roz_tilemap,0);
 
@@ -323,7 +322,7 @@ WRITE16_HANDLER( tmnt_paletteram_word_w )
 	offset &= ~1;
 
 	data = (paletteram16[offset] << 8) | paletteram16[offset+1];
-	palette_set_color_rgb(space->machine,offset / 2,pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
+	palette_set_color_rgb(machine,offset / 2,pal5bit(data >> 0),pal5bit(data >> 5),pal5bit(data >> 10));
 }
 
 
@@ -335,17 +334,17 @@ WRITE16_HANDLER( tmnt_0a0000_w )
 		static int last;
 
 		/* bit 0/1 = coin counters */
-		coin_counter_w(0, data & 0x01);
-		coin_counter_w(1, data & 0x02);	/* 2 players version */
+		coin_counter_w(0,data & 0x01);
+		coin_counter_w(1,data & 0x02);	/* 2 players version */
 
 		/* bit 3 high then low triggers irq on sound CPU */
 		if (last == 0x08 && (data & 0x08) == 0)
-			cputag_set_input_line_and_vector(space->machine, "audiocpu", 0, HOLD_LINE, 0xff);
+			cpunum_set_input_line_and_vector(machine, 1,0,HOLD_LINE,0xff);
 
 		last = data & 0x08;
 
 		/* bit 5 = irq enable */
-		interrupt_enable_w(space, 0, data & 0x20);
+		interrupt_enable_w(machine,0,data & 0x20);
 
 		/* bit 7 = enable char ROM reading through the video RAM */
 		K052109_set_RMRD_line((data & 0x80) ? ASSERT_LINE : CLEAR_LINE);
@@ -362,11 +361,11 @@ WRITE16_HANDLER( punkshot_0a0020_w )
 
 
 		/* bit 0 = coin counter */
-		coin_counter_w(0, data & 0x01);
+		coin_counter_w(0,data & 0x01);
 
 		/* bit 2 = trigger irq on sound CPU */
 		if (last == 0x04 && (data & 0x04) == 0)
-			cputag_set_input_line_and_vector(space->machine, "audiocpu", 0, HOLD_LINE, 0xff);
+			cpunum_set_input_line_and_vector(machine, 1,0,HOLD_LINE,0xff);
 
 		last = data & 0x04;
 
@@ -383,12 +382,12 @@ WRITE16_HANDLER( lgtnfght_0a0018_w )
 
 
 		/* bit 0,1 = coin counter */
-		coin_counter_w(0, data & 0x01);
-		coin_counter_w(1, data & 0x02);
+		coin_counter_w(0,data & 0x01);
+		coin_counter_w(1,data & 0x02);
 
 		/* bit 2 = trigger irq on sound CPU */
 		if (last == 0x00 && (data & 0x04) == 0x04)
-			cputag_set_input_line_and_vector(space->machine, "audiocpu", 0, HOLD_LINE, 0xff);
+			cpunum_set_input_line_and_vector(machine, 1,0,HOLD_LINE,0xff);
 
 		last = data & 0x04;
 
@@ -412,7 +411,7 @@ WRITE16_HANDLER( blswhstl_700300_w )
 		if (blswhstl_rombank != ((data & 0x80) >> 7))
 		{
 			blswhstl_rombank = (data & 0x80) >> 7;
-			tilemap_mark_all_tiles_dirty_all(space->machine);
+			tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 		}
 
 		/* other bits unknown */
@@ -423,15 +422,12 @@ WRITE16_HANDLER( blswhstl_700300_w )
 READ16_HANDLER( glfgreat_rom_r )
 {
 	if (glfgreat_roz_rom_mode)
-		return memory_region(space->machine, "gfx3")[glfgreat_roz_char_bank * 0x80000 + offset];
+		return memory_region(REGION_GFX3)[glfgreat_roz_char_bank * 0x80000 + offset];
 	else if (offset < 0x40000)
-	{
-		UINT8 *usr = memory_region(space->machine, "user1");
-		return usr[offset + 0x80000 + glfgreat_roz_rom_bank * 0x40000] +
-				256 * usr[offset + glfgreat_roz_rom_bank * 0x40000];
-	}
+		return memory_region(REGION_USER1)[offset + 0x80000 + glfgreat_roz_rom_bank * 0x40000] +
+				256 * memory_region(REGION_USER1)[offset + glfgreat_roz_rom_bank * 0x40000];
 	else
-		return memory_region(space->machine, "user1")[((offset & 0x3ffff) >> 2) + 0x100000 + glfgreat_roz_rom_bank * 0x10000];
+		return memory_region(REGION_USER1)[((offset & 0x3ffff) >> 2) + 0x100000 + glfgreat_roz_rom_bank * 0x10000];
 }
 
 WRITE16_HANDLER( glfgreat_122000_w )
@@ -472,9 +468,9 @@ WRITE16_HANDLER( ssriders_eeprom_w )
 		/* bit 0 is data */
 		/* bit 1 is cs (active low) */
 		/* bit 2 is clock (active high) */
-		eeprom_write_bit(data & 0x01);
-		eeprom_set_cs_line((data & 0x02) ? CLEAR_LINE : ASSERT_LINE);
-		eeprom_set_clock_line((data & 0x04) ? ASSERT_LINE : CLEAR_LINE);
+		EEPROM_write_bit(data & 0x01);
+		EEPROM_set_cs_line((data & 0x02) ? CLEAR_LINE : ASSERT_LINE);
+		EEPROM_set_clock_line((data & 0x04) ? ASSERT_LINE : CLEAR_LINE);
 
 		/* bits 3-4 control palette dimming */
 		/* 4 = DIMPOL = when set, negate SHAD */
@@ -527,12 +523,9 @@ WRITE16_HANDLER( prmrsocr_122000_w )
 READ16_HANDLER( prmrsocr_rom_r )
 {
 	if(glfgreat_roz_char_bank)
-		return memory_region(space->machine, "gfx3")[offset];
+		return memory_region(REGION_GFX3)[offset];
 	else
-	{
-		UINT8 *usr = memory_region(space->machine, "user1");
-		return 256 * usr[offset] + usr[offset + 0x020000];
-	}
+		return 256 * memory_region(REGION_USER1)[offset] + memory_region(REGION_USER1)[offset + 0x020000];
 }
 
 WRITE16_HANDLER( tmnt_priority_w )
@@ -590,9 +583,9 @@ VIDEO_UPDATE( mia )
 	K052109_tilemap_update();
 
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[2],TILEMAP_DRAW_OPAQUE,0);
-	if ((priorityflag & 1) == 1) K051960_sprites_draw(screen->machine,bitmap,cliprect,0,0);
+	if ((priorityflag & 1) == 1) K051960_sprites_draw(bitmap,cliprect,0,0);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[1],0,0);
-	if ((priorityflag & 1) == 0) K051960_sprites_draw(screen->machine,bitmap,cliprect,0,0);
+	if ((priorityflag & 1) == 0) K051960_sprites_draw(bitmap,cliprect,0,0);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[0],0,0);
 	return 0;
 }
@@ -602,9 +595,9 @@ VIDEO_UPDATE( tmnt )
 	K052109_tilemap_update();
 
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[2],TILEMAP_DRAW_OPAQUE,0);
-	if ((priorityflag & 1) == 1) K051960_sprites_draw(screen->machine,bitmap,cliprect,0,0);
+	if ((priorityflag & 1) == 1) K051960_sprites_draw(bitmap,cliprect,0,0);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[1],0,0);
-	if ((priorityflag & 1) == 0) K051960_sprites_draw(screen->machine,bitmap,cliprect,0,0);
+	if ((priorityflag & 1) == 0) K051960_sprites_draw(bitmap,cliprect,0,0);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[0],0,0);
 	return 0;
 }
@@ -629,12 +622,12 @@ VIDEO_UPDATE( punkshot )
 
 	sortlayers(sorted_layer,layerpri);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[0]],TILEMAP_DRAW_OPAQUE,1);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[1]],0,2);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[2]],0,4);
 
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,-1,-1);
+	K051960_sprites_draw(bitmap,cliprect,-1,-1);
 	return 0;
 }
 
@@ -658,13 +651,13 @@ VIDEO_UPDATE( lgtnfght )
 
 	sortlayers(sorted_layer,layerpri);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,16 * bg_colorbase);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,16 * bg_colorbase,cliprect);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[0]],0,1);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[1]],0,2);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[2]],0,4);
 
-	K053245_sprites_draw(screen->machine, 0, bitmap,cliprect);
+	K053245_sprites_draw(0, bitmap,cliprect);
 	return 0;
 }
 
@@ -703,28 +696,28 @@ VIDEO_UPDATE( glfgreat )
 
 	/* not sure about the 053936 priority, but it seems to work */
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,16 * bg_colorbase);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,16 * bg_colorbase,cliprect);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[0]],0,1);
 	if (layerpri[0] >= 0x30 && layerpri[1] < 0x30)
 	{
-		K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,0,1,1);
+		K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,0,1);
 		glfgreat_pixel = *BITMAP_ADDR16(bitmap,0x80,0x105);
 	}
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[1]],0,2);
 	if (layerpri[1] >= 0x30 && layerpri[2] < 0x30)
 	{
-		K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,0,1,1);
+		K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,0,1);
 		glfgreat_pixel = *BITMAP_ADDR16(bitmap,0x80,0x105);
 	}
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[2]],0,4);
 	if (layerpri[2] >= 0x30)
 	{
-		K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,0,1,1);
+		K053936_0_zoom_draw(bitmap,cliprect,roz_tilemap,0,1);
 		glfgreat_pixel = *BITMAP_ADDR16(bitmap,0x80,0x105);
 	}
 
-	K053245_sprites_draw(screen->machine, 0, bitmap,cliprect);
+	K053245_sprites_draw(0, bitmap,cliprect);
 	return 0;
 }
 
@@ -757,15 +750,15 @@ VIDEO_UPDATE( tmnt2 )
 
 		// dim all colors before it
 		for (i=0; i<cb; i++)
-			palette_set_pen_contrast(screen->machine,i,brt);
+			palette_set_brightness(screen->machine,i,brt);
 
 		// reset all colors in range
 		for (i=cb; i<ce; i++)
-			palette_set_pen_contrast(screen->machine,i,1.0);
+			palette_set_brightness(screen->machine,i,1.0);
 
 		// dim all colors after it
 		for (i=ce; i<2048; i++)
-			palette_set_pen_contrast(screen->machine,i,brt);
+			palette_set_brightness(screen->machine,i,brt);
 
 		// toggle shadow/highlight
 		if (~dim_c & 0x10)
@@ -798,13 +791,13 @@ VIDEO_UPDATE( thndrx2 )
 
 	sortlayers(sorted_layer,layerpri);
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
-	bitmap_fill(bitmap,cliprect,16 * bg_colorbase);
+	fillbitmap(priority_bitmap,0,cliprect);
+	fillbitmap(bitmap,16 * bg_colorbase,cliprect);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[0]],0,1);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[1]],0,2);
 	tilemap_draw(bitmap,cliprect,K052109_tilemap[sorted_layer[2]],0,4);
 
-	K051960_sprites_draw(screen->machine,bitmap,cliprect,-1,-1);
+	K051960_sprites_draw(bitmap,cliprect,-1,-1);
 	return 0;
 }
 

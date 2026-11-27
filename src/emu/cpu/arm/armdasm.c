@@ -99,7 +99,7 @@ static char *WritePadding( char *pBuf, const char *pBuf0 )
 	return pBuf;
 }
 
-static UINT32 arm_disasm( char *pBuf, UINT32 pc, UINT32 opcode )
+UINT32 arm_disasm( char *pBuf, UINT32 pc, UINT32 opcode )
 {
 	const char *pBuf0;
 
@@ -390,10 +390,4 @@ static UINT32 arm_disasm( char *pBuf, UINT32 pc, UINT32 opcode )
 	}
 
 	return dasmflags | DASMFLAG_SUPPORTED;
-}
-
-CPU_DISASSEMBLE( arm )
-{
-	UINT32 opcode = oprom[0] | (oprom[1] << 8) | (oprom[2] << 16) | (oprom[3] << 24);
-	return 4 | arm_disasm(buffer, pc, opcode);
 }

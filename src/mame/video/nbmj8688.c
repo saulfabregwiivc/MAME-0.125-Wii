@@ -8,7 +8,6 @@
 
 #include "driver.h"
 #include "nb1413m3.h"
-#include "includes/nbmj8688.h"
 
 
 static int mjsikaku_scrolly;
@@ -34,7 +33,7 @@ static int HD61830B_addr[2];
 
 
 static void mjsikaku_vramflip(void);
-static void mbmj8688_gfxdraw(running_machine *machine, int gfxtype);
+static void mbmj8688_gfxdraw(int gfxtype);
 
 
 /* the blitter can copy data both in "direct" mode, where every byte of the source
@@ -146,7 +145,7 @@ WRITE8_HANDLER( nbmj8688_blitter_w )
 		case 0x04:	blitter_sizex = data; break;
 		case 0x05:	blitter_sizey = data;
 					/* writing here also starts the blit */
-					mbmj8688_gfxdraw(space->machine, mjsikaku_gfxmode);
+					mbmj8688_gfxdraw(mjsikaku_gfxmode);
 					break;
 		case 0x06:	blitter_direction_x = (data & 0x01) ? 1 : 0;
 					blitter_direction_y = (data & 0x02) ? 1 : 0;
@@ -185,60 +184,56 @@ WRITE8_HANDLER( mjsikaku_scrolly_w )
 
 WRITE8_HANDLER( mjsikaku_romsel_w )
 {
-	int gfxlen = memory_region_length(space->machine, "gfx1");
 	mjsikaku_gfxrom = (data & 0x0f);
 
-	if ((mjsikaku_gfxrom << 17) > (gfxlen - 1))
+	if ((mjsikaku_gfxrom << 17) > (memory_region_length(REGION_GFX1) - 1))
 	{
 #ifdef MAME_DEBUG
 		popmessage("GFXROM BANK OVER!!");
 #endif
-		mjsikaku_gfxrom &= (gfxlen / 0x20000 - 1);
+		mjsikaku_gfxrom &= (memory_region_length(REGION_GFX1) / 0x20000 - 1);
 	}
 }
 
 WRITE8_HANDLER( secolove_romsel_w )
 {
-	int gfxlen = memory_region_length(space->machine, "gfx1");
 	mjsikaku_gfxrom = ((data & 0xc0) >> 4) + (data & 0x03);
-	mjsikaku_gfxflag2_w(space, 0, data);
+	mjsikaku_gfxflag2_w(machine, 0, data);
 
-	if ((mjsikaku_gfxrom << 17) > (gfxlen - 1))
+	if ((mjsikaku_gfxrom << 17) > (memory_region_length(REGION_GFX1) - 1))
 	{
 #ifdef MAME_DEBUG
 		popmessage("GFXROM BANK OVER!!");
 #endif
-		mjsikaku_gfxrom &= (gfxlen / 0x20000 - 1);
+		mjsikaku_gfxrom &= (memory_region_length(REGION_GFX1) / 0x20000 - 1);
 	}
 }
 
 WRITE8_HANDLER( crystalg_romsel_w )
 {
-	int gfxlen = memory_region_length(space->machine, "gfx1");
 	mjsikaku_gfxrom = (data & 0x03);
-	mjsikaku_gfxflag2_w(space, 0, data);
+	mjsikaku_gfxflag2_w(machine, 0, data);
 
-	if ((mjsikaku_gfxrom << 17) > (gfxlen - 1))
+	if ((mjsikaku_gfxrom << 17) > (memory_region_length(REGION_GFX1) - 1))
 	{
 #ifdef MAME_DEBUG
 		popmessage("GFXROM BANK OVER!!");
 #endif
-		mjsikaku_gfxrom &= (gfxlen / 0x20000 - 1);
+		mjsikaku_gfxrom &= (memory_region_length(REGION_GFX1) / 0x20000 - 1);
 	}
 }
 
 WRITE8_HANDLER( seiha_romsel_w )
 {
-	int gfxlen = memory_region_length(space->machine, "gfx1");
 	mjsikaku_gfxrom = (data & 0x1f);
-	mjsikaku_gfxflag3_w(space, 0, data);
+	mjsikaku_gfxflag3_w(machine, 0, data);
 
-	if ((mjsikaku_gfxrom << 17) > (gfxlen - 1))
+	if ((mjsikaku_gfxrom << 17) > (memory_region_length(REGION_GFX1) - 1))
 	{
 #ifdef MAME_DEBUG
 		popmessage("GFXROM BANK OVER!!");
 #endif
-		mjsikaku_gfxrom &= (gfxlen / 0x20000 - 1);
+		mjsikaku_gfxrom &= (memory_region_length(REGION_GFX1) / 0x20000 - 1);
 	}
 }
 
@@ -295,9 +290,9 @@ static TIMER_CALLBACK( blitter_timer_callback )
 	nb1413m3_busyflag = 1;
 }
 
-static void mbmj8688_gfxdraw(running_machine *machine, int gfxtype)
+static void mbmj8688_gfxdraw(int gfxtype)
 {
-	UINT8 *GFX = memory_region(machine, "gfx1");
+	UINT8 *GFX = memory_region(REGION_GFX1);
 
 	int x, y;
 	int dx1, dx2, dy;
@@ -305,7 +300,7 @@ static void mbmj8688_gfxdraw(running_machine *machine, int gfxtype)
 	int sizex, sizey;
 	int skipx, skipy;
 	int ctrx, ctry;
-	int gfxaddr, gfxlen;
+	int gfxaddr;
 	UINT16 color, color1, color2;
 
 	if (gfxtype == GFXTYPE_PURE_12BIT)
@@ -340,7 +335,6 @@ static void mbmj8688_gfxdraw(running_machine *machine, int gfxtype)
 		skipy = -1;
 	}
 
-	gfxlen = memory_region_length(machine, "gfx1");
 	gfxaddr = (mjsikaku_gfxrom << 17) + (blitter_src_addr << 1);
 //popmessage("ADDR:%08X DX:%03d DY:%03d SX:%03d SY:%03d", gfxaddr, startx, starty, sizex, sizey);
 //if (blitter_direction_x|blitter_direction_y) popmessage("ADDR:%08X FX:%01d FY:%01d", gfxaddr, blitter_direction_x, blitter_direction_y);
@@ -349,7 +343,7 @@ static void mbmj8688_gfxdraw(running_machine *machine, int gfxtype)
 	{
 		for (x = startx, ctrx = sizex; ctrx >= 0; x += skipx, ctrx--)
 		{
-			if ((gfxaddr > (gfxlen - 1)))
+			if ((gfxaddr > (memory_region_length(REGION_GFX1) - 1)))
 			{
 #ifdef MAME_DEBUG
 				popmessage("GFXROM ADDRESS OVER!!");
@@ -548,9 +542,9 @@ static void mbmj8688_gfxdraw(running_machine *machine, int gfxtype)
 	nb1413m3_busyflag = 0;
 
 	if (gfxtype == GFXTYPE_8BIT)
-		timer_set(machine, attotime_mul(ATTOTIME_IN_HZ(400000), nb1413m3_busyctr), NULL, 0, blitter_timer_callback);
+		timer_set(attotime_mul(ATTOTIME_IN_HZ(400000), nb1413m3_busyctr), NULL, 0, blitter_timer_callback);
 	else
-		timer_set(machine, attotime_mul(ATTOTIME_IN_HZ(400000), nb1413m3_busyctr), NULL, 0, blitter_timer_callback);
+		timer_set(attotime_mul(ATTOTIME_IN_HZ(400000), nb1413m3_busyctr), NULL, 0, blitter_timer_callback);
 }
 
 
@@ -561,9 +555,10 @@ static void mbmj8688_gfxdraw(running_machine *machine, int gfxtype)
 
 static void common_video_start(running_machine *machine)
 {
-	mjsikaku_tmpbitmap = auto_bitmap_alloc(machine, 512, 256, video_screen_get_format(machine->primary_screen));
-	mjsikaku_videoram = auto_alloc_array_clear(machine, UINT16, 512 * 256);
-	nbmj8688_clut = auto_alloc_array(machine, UINT8, 0x20);
+	mjsikaku_tmpbitmap = auto_bitmap_alloc(512, 256, video_screen_get_format(machine->primary_screen));
+	mjsikaku_videoram = auto_malloc(512 * 256 * sizeof(UINT16));
+	nbmj8688_clut = auto_malloc(0x20 * sizeof(UINT8));
+	memset(mjsikaku_videoram, 0, (512 * 256 * sizeof(UINT16)));
 
 	mjsikaku_scrolly = 0;	// reset because crystalg/crystal2 don't write to this register
 }
@@ -602,8 +597,8 @@ VIDEO_START( mbmj8688_pure_16bit_LCD )
 {
 	mjsikaku_gfxmode = GFXTYPE_PURE_16BIT;
 
-	HD61830B_ram[0] = auto_alloc_array(machine, UINT8, 0x10000);
-	HD61830B_ram[1] = auto_alloc_array(machine, UINT8, 0x10000);
+	HD61830B_ram[0] = auto_malloc(0x10000);
+	HD61830B_ram[1] = auto_malloc(0x10000);
 
 	common_video_start(machine);
 }
@@ -706,7 +701,7 @@ VIDEO_UPDATE( mbmj8688 )
 		copybitmap(bitmap, mjsikaku_tmpbitmap, 0, 0, 0, scrolly - 256, cliprect);
 	}
 	else
-		bitmap_fill(bitmap, 0, 0);
+		fillbitmap(bitmap, 0, 0);
 
 	return 0;
 }
@@ -717,9 +712,9 @@ VIDEO_UPDATE( mbmj8688_LCD )
 {
 	int x, y, b;
 
-	const device_config *main_screen = devtag_get_device(screen->machine, "screen");
-	const device_config *lcd0_screen = devtag_get_device(screen->machine, "lcd0");
-	const device_config *lcd1_screen = devtag_get_device(screen->machine, "lcd1");
+	const device_config *main_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "main");
+	const device_config *lcd0_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "LCD0");
+	const device_config *lcd1_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "LCD1");
 
 	if (screen == main_screen) VIDEO_UPDATE_CALL(mbmj8688);
 

@@ -139,15 +139,12 @@ static TILE_GET_INFO( get_bg_tile_info )
 ***************************************************************************/
 VIDEO_START( appoooh )
 {
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info,tilemap_scan_rows,8,8,32,32);
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info,tilemap_scan_rows,     8,8,32,32);
+	fg_tilemap = tilemap_create(get_fg_tile_info,tilemap_scan_rows,8,8,32,32);
+	bg_tilemap = tilemap_create(get_bg_tile_info,tilemap_scan_rows,     8,8,32,32);
 
 	tilemap_set_transparent_pen(fg_tilemap,0);
 	tilemap_set_scrolldy(fg_tilemap,8,8);
 	tilemap_set_scrolldy(bg_tilemap,8,8);
-
-    state_save_register_global(machine, scroll_x);
-    state_save_register_global(machine, priority);
 }
 
 WRITE8_HANDLER( appoooh_scroll_w )
@@ -183,10 +180,10 @@ WRITE8_HANDLER( appoooh_bg_colorram_w )
 WRITE8_HANDLER( appoooh_out_w )
 {
 	/* bit 0 controls NMI */
-	interrupt_enable_w(space,0,data & 0x01);
+	interrupt_enable_w(machine,0,data & 0x01);
 
 	/* bit 1 flip screen */
-	flip_screen_set(space->machine, data & 0x02);
+	flip_screen_set(data & 0x02);
 
 	/* bits 2-3 unknown */
 
@@ -198,22 +195,20 @@ WRITE8_HANDLER( appoooh_out_w )
 
 	/* bit 6 ROM bank select */
 	{
-		UINT8 *RAM = memory_region(space->machine, "maincpu");
+		UINT8 *RAM = memory_region(REGION_CPU1);
 
-		memory_set_bankptr(space->machine, 1,&RAM[data&0x40 ? 0x10000 : 0x0a000]);
+		memory_set_bankptr(1,&RAM[data&0x40 ? 0x10000 : 0x0a000]);
 	}
 
 	/* bit 7 unknown (used) */
 }
 
-static void appoooh_draw_sprites(
-		bitmap_t *dest_bmp,
+static void appoooh_draw_sprites(bitmap_t *dest_bmp,
 		const rectangle *cliprect,
         const gfx_element *gfx,
         UINT8 *sprite)
 {
 	int offs;
-	int flipy = flip_screen_get(gfx->machine);
 
 	for (offs = 0x20 - 4;offs >= 0;offs -= 4)
 	{
@@ -225,29 +220,28 @@ static void appoooh_draw_sprites(
 
 		if(sx>=248) sx -= 256;
 
-		if (flipy)
+		if (flip_screen_get())
 		{
 			sx = 239 - sx;
 			sy = 239 - sy;
 			flipx = !flipx;
 		}
-		drawgfx_transpen( dest_bmp, cliprect,
-				gfx,
+		drawgfx( dest_bmp, gfx,
 				code,
 				color,
-				flipx,flipy,
-				sx, sy, 0);
+				flipx,flip_screen_get(),
+				sx, sy,
+				cliprect,
+				TRANSPARENCY_PEN , 0);
 	 }
 }
 
-static void robowres_draw_sprites(
-		bitmap_t *dest_bmp,
+static void robowres_draw_sprites(bitmap_t *dest_bmp,
 		const rectangle *cliprect,
         const gfx_element *gfx,
         UINT8 *sprite)
 {
 	int offs;
-	int flipy = flip_screen_get(gfx->machine);
 
 	for (offs = 0x20 - 4;offs >= 0;offs -= 4)
 	{
@@ -259,18 +253,19 @@ static void robowres_draw_sprites(
 
 		if(sx>=248) sx -= 256;
 
-		if (flipy)
+		if (flip_screen_get())
 		{
 			sx = 239 - sx;
 			sy = 239 - sy;
 			flipx = !flipx;
 		}
-		drawgfx_transpen( dest_bmp, cliprect,
-				gfx,
+		drawgfx( dest_bmp, gfx,
 				code,
 				color,
-				flipx,flipy,
-				sx, sy, 0);
+				flipx,flip_screen_get(),
+				sx, sy,
+				cliprect,
+				TRANSPARENCY_PEN , 0);
 	 }
 }
 

@@ -83,10 +83,10 @@ static TILE_GET_INFO( get_txt_tile_info )
 VIDEO_START( tankbust )
 {
 	/* not scrollable */
-	txt_tilemap = tilemap_create(machine, get_txt_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
+	txt_tilemap = tilemap_create(get_txt_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
 
 	/* scrollable */
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,  8, 8, 64, 32);
 
 
 	tilemap_set_transparent_pen(txt_tilemap, 0);
@@ -218,10 +218,11 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 		if ((spriteram[offs+1]!=4))	//otherwise - ghost sprites
 		{
 
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[0],
+			drawgfx(bitmap,machine->gfx[0],
 				code, color,
 				flipx,flipy,
-				sx,sy,0);
+				sx,sy,
+				cliprect,TRANSPARENCY_PEN,0);
 		}
 	}
 }

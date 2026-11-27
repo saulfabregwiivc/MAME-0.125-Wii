@@ -18,7 +18,8 @@ VIDEO_UPDATE( sheriff );
 VIDEO_UPDATE( helifire );
 VIDEO_EOF( helifire );
 
-void spacefev_start_red_cannon(running_machine *machine);
+void spacefev_start_red_cannon(void);
+
 
 /*----------- defined in audio/n8080.c -----------*/
 

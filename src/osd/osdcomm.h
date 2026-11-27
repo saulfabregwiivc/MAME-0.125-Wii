@@ -5,36 +5,8 @@
     Common definitions shared by the OSD layer. This includes the most
     fundamental integral types as well as compiler-specific tweaks.
 
-****************************************************************************
-
-    Copyright Aaron Giles
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are
-    met:
-
-        * Redistributions of source code must retain the above copyright
-          notice, this list of conditions and the following disclaimer.
-        * Redistributions in binary form must reproduce the above copyright
-          notice, this list of conditions and the following disclaimer in
-          the documentation and/or other materials provided with the
-          distribution.
-        * Neither the name 'MAME' nor the names of its contributors may be
-          used to endorse or promote products derived from this software
-          without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-    STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-    IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-    POSSIBILITY OF SUCH DAMAGE.
+    Copyright Nicola Salmoria and the MAME Team.
+    Visit http://mamedev.org for licensing and usage restrictions.
 
 ***************************************************************************/
 
@@ -47,9 +19,6 @@
 #include <string.h>
 #include <stdlib.h>
 
-#ifdef __cplusplus
-#include <typeinfo>
-#endif
 
 
 /***************************************************************************
@@ -62,12 +31,6 @@
 #endif
 
 
-/* In C++ we can do type checking via typeid */
-#ifdef __cplusplus
-#define TYPES_COMPATIBLE(a,b)	(typeid(a) == typeid(b))
-#endif
-
-
 /* Some optimizations/warnings cleanups for GCC */
 #if defined(__GNUC__) && (__GNUC__ >= 3)
 #define ATTR_UNUSED				__attribute__((__unused__))
@@ -77,14 +40,11 @@
 #define ATTR_PURE				__attribute__((pure))
 #define ATTR_CONST				__attribute__((const))
 #define ATTR_FORCE_INLINE		__attribute__((always_inline))
-#define ATTR_NONNULL(...)		__attribute__((nonnull(__VA_ARGS__)))
-#define UNEXPECTED(exp)			__builtin_expect(!!(exp), 0)
-#define EXPECTED(exp)			__builtin_expect(!!(exp), 1)
+#define ATTR_NONNULL			__attribute__((nonnull(1)))
+#define UNEXPECTED(exp)			__builtin_expect((exp), 0)
+#define TYPES_COMPATIBLE(a,b)	__builtin_types_compatible_p(a, b)
 #define RESTRICT				__restrict__
 #define SETJMP_GNUC_PROTECT()	(void)__builtin_return_address(1)
-#ifndef TYPES_COMPATIBLE
-#define TYPES_COMPATIBLE(a,b)	__builtin_types_compatible_p(typeof(a), b)
-#endif
 #else
 #define ATTR_UNUSED
 #define ATTR_NORETURN
@@ -93,14 +53,11 @@
 #define ATTR_PURE
 #define ATTR_CONST
 #define ATTR_FORCE_INLINE
-#define ATTR_NONNULL(...)
+#define ATTR_NONNULL
 #define UNEXPECTED(exp)			(exp)
-#define EXPECTED(exp)			(exp)
+#define TYPES_COMPATIBLE(a,b)	1
 #define RESTRICT
 #define SETJMP_GNUC_PROTECT()	do {} while (0)
-#ifndef TYPES_COMPATIBLE
-#define TYPES_COMPATIBLE(a,b)	1
-#endif
 #endif
 
 
@@ -186,20 +143,6 @@ __extension__ typedef signed long long		INT64;
 #else
 #define U64(val) val
 #define S64(val) val
-#endif
-
-
-/* Concatenate/extract 32-bit halves of 64-bit values */
-#define CONCAT_64(hi,lo)	(((UINT64)(hi) << 32) | (UINT32)(lo))
-#define EXTRACT_64HI(val)	((UINT32)((val) >> 32))
-#define EXTRACT_64LO(val)	((UINT32)(val))
-
-
-/* MINGW has adopted the MSVC formatting for 64-bit ints as of gcc 4.4 */
-#if (defined(__MINGW32__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 4))) || defined(_MSVC_VER)
-#define I64FMT   "I64"
-#else
-#define I64FMT   "ll"
 #endif
 
 

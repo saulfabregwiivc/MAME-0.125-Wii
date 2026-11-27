@@ -44,7 +44,7 @@ static emu_timer *blitter_timer;
 
 PALETTE_INIT( dcheese )
 {
-	const UINT16 *src = (UINT16 *)memory_region(machine, "user1");
+	const UINT16 *src = (UINT16 *)memory_region(REGION_USER1);
 	int i;
 
 	/* really 65536 colors, but they don't use the later ones so we can stay */
@@ -88,14 +88,14 @@ static void update_scanline_irq(running_machine *machine)
 
 static TIMER_CALLBACK( blitter_scanline_callback )
 {
-	dcheese_signal_irq(machine, 3);
+	dcheese_signal_irq(3);
 	update_scanline_irq(machine);
 }
 
 
 static TIMER_CALLBACK( dcheese_signal_irq_callback )
 {
-	dcheese_signal_irq(machine, param);
+	dcheese_signal_irq(param);
 }
 
 
@@ -108,17 +108,17 @@ static TIMER_CALLBACK( dcheese_signal_irq_callback )
 VIDEO_START( dcheese )
 {
 	/* the destination bitmap is not directly accessible to the CPU */
-	dstbitmap = auto_bitmap_alloc(machine, DSTBITMAP_WIDTH, DSTBITMAP_HEIGHT, video_screen_get_format(machine->primary_screen));
+	dstbitmap = auto_bitmap_alloc(DSTBITMAP_WIDTH, DSTBITMAP_HEIGHT, video_screen_get_format(machine->primary_screen));
 
 	/* create a timer */
-	blitter_timer = timer_alloc(machine, blitter_scanline_callback, NULL);
+	blitter_timer = timer_alloc(blitter_scanline_callback, NULL);
 
 	/* register for saving */
-	state_save_register_global_array(machine, blitter_color);
-	state_save_register_global_array(machine, blitter_xparam);
-	state_save_register_global_array(machine, blitter_yparam);
-	state_save_register_global_array(machine, blitter_vidparam);
-	state_save_register_global_bitmap(machine, dstbitmap);
+	state_save_register_global_array(blitter_color);
+	state_save_register_global_array(blitter_xparam);
+	state_save_register_global_array(blitter_yparam);
+	state_save_register_global_array(blitter_vidparam);
+	state_save_register_global_bitmap(dstbitmap);
 }
 
 
@@ -162,7 +162,7 @@ static void do_clear(running_machine *machine)
 		memset(BITMAP_ADDR16(dstbitmap, y % DSTBITMAP_HEIGHT, 0), 0, DSTBITMAP_WIDTH * 2);
 
 	/* signal an IRQ when done (timing is just a guess) */
-	timer_set(machine, video_screen_get_scan_period(machine->primary_screen), NULL, 1, dcheese_signal_irq_callback);
+	timer_set(video_screen_get_scan_period(machine->primary_screen), NULL, 1, dcheese_signal_irq_callback);
 }
 
 
@@ -178,8 +178,8 @@ static void do_blit(running_machine *machine)
 	INT32 dxdy = (INT32)(((blitter_xparam[6] & 0x0fff) | ((blitter_xparam[7] & 0x0fff) << 12)) << 12) >> 12;
 	INT32 dydx = (INT32)(((blitter_yparam[4] & 0x0fff) | ((blitter_yparam[5] & 0x0fff) << 12)) << 12) >> 12;
 	INT32 dydy = (INT32)(((blitter_yparam[6] & 0x0fff) | ((blitter_yparam[7] & 0x0fff) << 12)) << 12) >> 12;
-	UINT8 *src = memory_region(machine, "gfx1");
-	UINT32 pagemask = (memory_region_length(machine, "gfx1") - 1) / 0x40000;
+	UINT8 *src = memory_region(REGION_GFX1);
+	UINT32 pagemask = (memory_region_length(REGION_GFX1) - 1) / 0x40000;
 	int xstart = blitter_xparam[14];
 	int xend = blitter_xparam[15] + 1;
 	int ystart = blitter_yparam[14];
@@ -216,13 +216,13 @@ static void do_blit(running_machine *machine)
 	}
 
 	/* signal an IRQ when done (timing is just a guess) */
-	timer_set(machine, attotime_make(0, attotime_to_attoseconds(video_screen_get_scan_period(machine->primary_screen)) / 2), NULL, 2, dcheese_signal_irq_callback);
+	timer_set(attotime_make(0, attotime_to_attoseconds(video_screen_get_scan_period(machine->primary_screen)) / 2), NULL, 2, dcheese_signal_irq_callback);
 
 	/* these extra parameters are written but they are always zero, so I don't know what they do */
 	if (blitter_xparam[8] != 0 || blitter_xparam[9] != 0 || blitter_xparam[10] != 0 || blitter_xparam[11] != 0 ||
 		blitter_yparam[8] != 0 || blitter_yparam[9] != 0 || blitter_yparam[10] != 0 || blitter_yparam[11] != 0)
 	{
-		logerror("%s:blit! (%04X)\n", cpuexec_describe_context(machine), blitter_color[0]);
+		logerror("%06X:blit! (%04X)\n", activecpu_get_pc(), blitter_color[0]);
 		logerror("   %04X %04X %04X %04X - %04X %04X %04X %04X - %04X %04X %04X %04X - %04X %04X %04X %04X\n",
 				blitter_xparam[0], blitter_xparam[1], blitter_xparam[2], blitter_xparam[3],
 				blitter_xparam[4], blitter_xparam[5], blitter_xparam[6], blitter_xparam[7],
@@ -280,7 +280,7 @@ WRITE16_HANDLER( madmax_blitter_vidparam_w )
 			break;
 
 		case 0x22/2:		/* scanline interrupt */
-			update_scanline_irq(space->machine);
+			update_scanline_irq(machine);
 			break;
 
 		case 0x24/2:		/* writes here after writing to 0x28 */
@@ -292,15 +292,15 @@ WRITE16_HANDLER( madmax_blitter_vidparam_w )
 			break;
 
 		case 0x38/2:		/* blit */
-			do_blit(space->machine);
+			do_blit(machine);
 			break;
 
 		case 0x3e/2:		/* clear */
-			do_clear(space->machine);
+			do_clear(machine);
 			break;
 
 		default:
-			logerror("%06X:write to %06X = %04X & %04x\n", cpu_get_pc(space->cpu), 0x2a0000 + 2 * offset, data, mem_mask);
+			logerror("%06X:write to %06X = %04X & %04x\n", activecpu_get_pc(), 0x2a0000 + 2 * offset, data, mem_mask);
 			break;
 	}
 }
@@ -309,7 +309,7 @@ WRITE16_HANDLER( madmax_blitter_vidparam_w )
 WRITE16_HANDLER( madmax_blitter_unknown_w )
 {
 	/* written to just before the blitter command register is written */
-  logerror("%06X:write to %06X = %04X & %04X\n", cpu_get_pc(space->cpu), 0x300000 + 2 * offset, data, mem_mask);
+  logerror("%06X:write to %06X = %04X & %04X\n", activecpu_get_pc(), 0x300000 + 2 * offset, data, mem_mask);
 }
 
 
@@ -317,15 +317,15 @@ READ16_HANDLER( madmax_blitter_vidparam_r )
 {
 	/* analog inputs seem to be hooked up here -- might not actually map to blitter */
 	if (offset == 0x02/2)
-		return input_port_read(space->machine, "2a0002");
+		return input_port_read_indexed(machine, 3);
 	if (offset == 0x0e/2)
-		return input_port_read(space->machine, "2a000e");
+		return input_port_read_indexed(machine, 4);
 
 	/* early code polls on this bit, wants it to be 0 */
 	if (offset == 0x36/2)
 		return 0xffff ^ (1 << 5);
 
 	/* log everything else */
-	logerror("%06X:read from %06X\n", cpu_get_pc(space->cpu), 0x2a0000 + 2 * offset);
+	logerror("%06X:read from %06X\n", activecpu_get_pc(), 0x2a0000 + 2 * offset);
 	return 0xffff;
 }

@@ -112,7 +112,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 			for (j = ystart; j != yend; j += yinc) {
 				for (i = xstart; i != xend; i += xinc) {
-					drawgfx_transpen(bitmap,cliprect,gfx,tnum+loopnum,colr,flipx,flipy,xpos+16*i,ypos+16*j,0);
+					drawgfx(bitmap,gfx,tnum+loopnum,colr,flipx,flipy,xpos+16*i,ypos+16*j,cliprect,TRANSPARENCY_PEN,0);
 					loopnum++;
 				}
 			}
@@ -125,17 +125,17 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 
 VIDEO_UPDATE( psikyo4 )
 {
-	const device_config *left_screen  = devtag_get_device(screen->machine, "lscreen");
-	const device_config *right_screen = devtag_get_device(screen->machine, "rscreen");
+	const device_config *left_screen  = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "left");
+	const device_config *right_screen = device_list_find_by_tag(screen->machine->config->devicelist, VIDEO_SCREEN, "right");
 
 	if (screen == left_screen)
 	{
-		bitmap_fill(bitmap, cliprect, 0x1000);
+		fillbitmap(bitmap, 0x1000, cliprect);
 		draw_sprites(screen->machine, bitmap, cliprect, 0x0000);
 	}
 	if (screen == right_screen)
 	{
-		bitmap_fill(bitmap, cliprect, 0x1001);
+		fillbitmap(bitmap, 0x1001, cliprect);
 		draw_sprites(screen->machine, bitmap, cliprect, 0x2000);
 	}
 	return 0;

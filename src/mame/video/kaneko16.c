@@ -35,7 +35,7 @@
 #include "kaneko16.h"
 #include "kan_pand.h"
 
-static UINT16 kaneko16_disp_enable;
+static UINT16 kaneko16_disp_enable = 1; // default enabled for games not using it
 
 
 static tilemap *kaneko16_tmap_0, *kaneko16_tmap_1;
@@ -49,8 +49,7 @@ UINT16* galsnew_bg_pixram;
 UINT16* galsnew_fg_pixram;
 
 int kaneko16_sprite_type;
-int kaneko16_sprite_fliptype;
-static int kaneko16_keep_sprites;
+static int kaneko16_keep_sprites = 0; // default disabled for games not using it
 UINT16 kaneko16_sprite_xoffs, kaneko16_sprite_flipx;
 UINT16 kaneko16_sprite_yoffs, kaneko16_sprite_flipy;
 UINT16 *kaneko16_sprites_regs;
@@ -125,21 +124,17 @@ KANEKO16_LAYER(3)
 
 VIDEO_START( kaneko16_sprites )
 {
-	kaneko16_disp_enable = 1;	// default enabled for games not using it
-	kaneko16_keep_sprites = 0;	// default disabled for games not using it
-
 	/* 0x400 sprites max */
-	spritelist.first_sprite = auto_alloc_array(machine, struct tempsprite, 0x400);
+	spritelist.first_sprite = (struct tempsprite *)auto_malloc(0x400 * sizeof(spritelist.first_sprite[0]));
 }
 
-VIDEO_START( kaneko16_1xVIEW2_tilemaps )
+VIDEO_START( kaneko16_1xVIEW2 )
 {
-	kaneko16_disp_enable = 1; // default enabled for games not using it
-	kaneko16_keep_sprites = 0;	// default disabled for games not using it
+	VIDEO_START_CALL(kaneko16_sprites);
 
-	kaneko16_tmap_0 = tilemap_create(	machine, get_tile_info_0, tilemap_scan_rows,
+	kaneko16_tmap_0 = tilemap_create(	get_tile_info_0, tilemap_scan_rows,
 										 16,16, 0x20,0x20	);
-	kaneko16_tmap_1 = tilemap_create(	machine, get_tile_info_1, tilemap_scan_rows,
+	kaneko16_tmap_1 = tilemap_create(	get_tile_info_1, tilemap_scan_rows,
 										 16,16, 0x20,0x20	);
 
 	kaneko16_tmap_2 = 0;
@@ -179,24 +174,15 @@ VIDEO_START( kaneko16_1xVIEW2_tilemaps )
 		tilemap_set_scroll_rows(kaneko16_tmap_0, 0x200);	// Line Scroll
 		tilemap_set_scroll_rows(kaneko16_tmap_1, 0x200);
 	}
-
-}
-
-
-VIDEO_START( kaneko16_1xVIEW2 )
-{
-	VIDEO_START_CALL(kaneko16_sprites);
-
-	VIDEO_START_CALL(kaneko16_1xVIEW2_tilemaps);
 }
 
 VIDEO_START( kaneko16_2xVIEW2 )
 {
 	VIDEO_START_CALL(kaneko16_1xVIEW2);
 
-	kaneko16_tmap_2 = tilemap_create(	machine, get_tile_info_2, tilemap_scan_rows,
+	kaneko16_tmap_2 = tilemap_create(	get_tile_info_2, tilemap_scan_rows,
 										 16,16, 0x20,0x20	);
-	kaneko16_tmap_3 = tilemap_create(	machine, get_tile_info_3, tilemap_scan_rows,
+	kaneko16_tmap_3 = tilemap_create(	get_tile_info_3, tilemap_scan_rows,
 										 16,16, 0x20,0x20	);
 
 	{
@@ -235,7 +221,7 @@ VIDEO_START( kaneko16_2xVIEW2 )
 VIDEO_START( sandscrp_1xVIEW2 )
 {
 	VIDEO_START_CALL(kaneko16_1xVIEW2);
-	pandora_start(machine,0,0,0);
+	pandora_start(0,0,0);
 
 	tilemap_set_scrolldy( kaneko16_tmap_0, 0, 256 - 1 );
 	tilemap_set_scrolldy( kaneko16_tmap_1, 0, 256 - 1 );
@@ -259,11 +245,11 @@ PALETTE_INIT( berlwall )
 VIDEO_START( berlwall )
 {
 	int sx, x,y;
-	UINT8 *RAM	=	memory_region(machine, "gfx3");
+	UINT8 *RAM	=	memory_region(REGION_GFX3);
 
 	/* Render the hi-color static backgrounds held in the ROMs */
 
-	kaneko16_bg15_bitmap = auto_bitmap_alloc(machine, 256 * 32, 256 * 1, BITMAP_FORMAT_INDEXED16);
+	kaneko16_bg15_bitmap = auto_bitmap_alloc(256 * 32, 256 * 1, BITMAP_FORMAT_INDEXED16);
 
 /*
     8aba is used as background color
@@ -304,37 +290,7 @@ VIDEO_START( berlwall )
 
 VIDEO_START( galsnew )
 {
-	VIDEO_START_CALL(kaneko16_sprites);
-
-	kaneko16_tmap_0 = tilemap_create(	machine, get_tile_info_0, tilemap_scan_rows,
-										 16,16, 0x20,0x20	);
-	kaneko16_tmap_1 = tilemap_create(	machine, get_tile_info_1, tilemap_scan_rows,
-										 16,16, 0x20,0x20	);
-
-	kaneko16_tmap_2 = 0;
-
-	kaneko16_tmap_3 = 0;
-
-	sprites_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
-
-	{
-		int dx = 0x5b, dy = 8;
-
-		int xdim = video_screen_get_width(machine->primary_screen);
-		int ydim = video_screen_get_height(machine->primary_screen);
-
-		tilemap_set_scrolldx( kaneko16_tmap_0, -dx,		xdim + dx -1        );
-		tilemap_set_scrolldx( kaneko16_tmap_1, -(dx+2),	xdim + (dx + 2) - 1 );
-
-		tilemap_set_scrolldy( kaneko16_tmap_0, -dy,		ydim + dy -1 );
-		tilemap_set_scrolldy( kaneko16_tmap_1, -dy,		ydim + dy -1 );
-
-		tilemap_set_transparent_pen(kaneko16_tmap_0, 0);
-		tilemap_set_transparent_pen(kaneko16_tmap_1, 0);
-
-		tilemap_set_scroll_rows(kaneko16_tmap_0, 0x200);	// Line Scroll
-		tilemap_set_scroll_rows(kaneko16_tmap_1, 0x200);
-	}
+	VIDEO_START_CALL(kaneko16_1xVIEW2);
 }
 
 /***************************************************************************
@@ -439,13 +395,13 @@ else
 }
 
 // custom function to draw a single sprite. needed to keep correct sprites - sprites and sprites - tilemaps priorities
-static void kaneko16_draw_sprites_custom(bitmap_t *dest_bmp,const rectangle *clip,const gfx_element *gfx,
+static void kaneko16_draw_sprites_custom(running_machine *machine, bitmap_t *dest_bmp,const gfx_element *gfx,
 		UINT32 code,UINT32 color,int flipx,int flipy,int sx,int sy,
-		int priority)
+		const rectangle *clip,int priority)
 {
 	pen_t pen_base = gfx->color_base + gfx->color_granularity * (color % gfx->total_colors);
-	const UINT8 *source_base = gfx_element_get_data(gfx, code % gfx->total_elements);
-	bitmap_t *priority_bitmap = gfx->machine->priority_bitmap;
+	UINT8 *source_base = gfx->gfxdata + (code % gfx->total_elements) * gfx->char_modulo;
+
 	int sprite_screen_height = ((1<<16)*gfx->height+0x8000)>>16;
 	int sprite_screen_width = ((1<<16)*gfx->width+0x8000)>>16;
 
@@ -514,7 +470,7 @@ static void kaneko16_draw_sprites_custom(bitmap_t *dest_bmp,const rectangle *cli
 
 			for( y=sy; y<ey; y++ )
 			{
-				const UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
+				UINT8 *source = source_base + (y_index>>16) * gfx->line_modulo;
 				UINT16 *dest = BITMAP_ADDR16(dest_bmp, y, 0);
 				UINT8 *pri = BITMAP_ADDR8(priority_bitmap, y, 0);
 
@@ -543,7 +499,7 @@ void kaneko16_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rec
 {
 	/* Sprites *must* be parsed from the first in RAM to the last,
        because of the multisprite feature. But they *must* be drawn
-       from the last in RAM (frontmost) to the first in order to
+       from the last in RAM (frontmost) to the firtst in order to
        cope with priorities using pdrawgfx.
 
        Hence we parse them from first to last and put the result
@@ -586,19 +542,14 @@ void kaneko16_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rec
 		else
 			code = s->code;		// .. or latch this value
 
-
 		if (flags & USE_LATCHED_COLOR)
 		{
 			s->color		=	color;
 			s->priority		=	priority;
 			s->xoffs		=	xoffs;
 			s->yoffs		=	yoffs;
-
-			if (kaneko16_sprite_fliptype==0)
-			{
-				s->flipx		=	flipx;
-				s->flipy		=	flipy;
-			}
+			s->flipx		=	flipx;
+			s->flipy		=	flipy;
 		}
 		else
 		{
@@ -606,17 +557,6 @@ void kaneko16_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rec
 			priority	=	s->priority;
 			xoffs		=	s->xoffs;
 			yoffs		=	s->yoffs;
-
-			if (kaneko16_sprite_fliptype==0)
-			{
-				flipx = s->flipx;
-				flipy = s->flipy;
-			}
-		}
-
-		// brap boys explicitly doesn't want the flip to be latched, maybe there is a different bit to enable that behavior?
-		if (kaneko16_sprite_fliptype==1)
-		{
 			flipx		=	s->flipx;
 			flipy		=	s->flipy;
 		}
@@ -658,12 +598,13 @@ void kaneko16_draw_sprites(running_machine *machine, bitmap_t *bitmap, const rec
 
 		UINT32 primask = kaneko16_priority.sprite[curr_pri];
 
-		kaneko16_draw_sprites_custom(
-										bitmap,cliprect,machine->gfx[0],
+		kaneko16_draw_sprites_custom(	machine,
+										bitmap,machine->gfx[0],
 										s->code,
 										s->color,
 										s->flipx, s->flipy,
 										s->x, s->y,
+										cliprect,
 										primask );
 	}
 }
@@ -765,7 +706,7 @@ WRITE16_HANDLER( kaneko16_sprites_regs_w )
 			break;
 	}
 
-//  logerror("CPU #0 PC %06X : Warning, sprites reg %04X <- %04X\n",cpu_get_pc(space->cpu),offset*2,data);
+//  logerror("CPU #0 PC %06X : Warning, sprites reg %04X <- %04X\n",activecpu_get_pc(),offset*2,data);
 }
 
 
@@ -972,7 +913,7 @@ static void kaneko16_render_sprites(running_machine *machine, bitmap_t *bitmap, 
 	}
 	else
 	{
-		bitmap_fill(sprites_bitmap,cliprect,0);
+		fillbitmap(sprites_bitmap,0,cliprect);
 		kaneko16_draw_sprites(machine,bitmap,cliprect);
 	}
 }
@@ -1000,19 +941,19 @@ static void kaneko16_render_15bpp_bitmap(running_machine *machine, bitmap_t *bit
 static void kaneko16_fill_bitmap(running_machine *machine, bitmap_t *bitmap, const rectangle *cliprect)
 {
 	if(kaneko16_sprite_type == 1)
-		bitmap_fill(bitmap,cliprect,0x7f00);
+		fillbitmap(bitmap,0x7f00,cliprect);
 	else
 		/* Fill the bitmap with pen 0. This is wrong, but will work most of
            the times. To do it right, each pixel should be drawn with pen 0
            of the bottomost tile that covers it (which is pretty tricky to do) */
-		bitmap_fill(bitmap,cliprect,0);
+		fillbitmap(bitmap,0,cliprect);
 }
 
 static VIDEO_UPDATE( common )
 {
 	int i;
 
-	bitmap_fill(screen->machine->priority_bitmap,cliprect,0);
+	fillbitmap(priority_bitmap,0,cliprect);
 
 	kaneko16_prepare_first_tilemap_chip(screen->machine, bitmap, cliprect);
 	kaneko16_prepare_second_tilemap_chip(screen->machine, bitmap, cliprect);
@@ -1039,24 +980,6 @@ VIDEO_UPDATE(berlwall)
 	return 0;
 }
 
-
-VIDEO_UPDATE( jchan_view2 )
-{
-	int dx,dy;
-
-	VIDEO_UPDATE_CALL(common);
-
-	/* override the offsets set in common - tuned to char select in jchan2 */
-	dx = 25;dy = 11;
-
-	tilemap_set_scrolldx( kaneko16_tmap_0, -dx,		320 + dx -1        );
-	tilemap_set_scrolldx( kaneko16_tmap_1, -(dx+2),	320 + (dx + 2) - 1 );
-
-	tilemap_set_scrolldy( kaneko16_tmap_0, -dy,		240 + dy -1 );
-	tilemap_set_scrolldy( kaneko16_tmap_1, -dy,		240 + dy -1 );
-
-	return 0;
-}
 
 
 VIDEO_UPDATE( kaneko16 )

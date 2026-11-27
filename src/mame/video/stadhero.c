@@ -72,11 +72,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 
 		while (multi >= 0)
 		{
-			drawgfx_transpen(bitmap,cliprect,machine->gfx[2],
+			drawgfx(bitmap,machine->gfx[2],
 					sprite - multi * inc,
 					colour,
 					fx,fy,
-					x,y + mult * multi,0);
+					x,y + mult * multi,
+					cliprect,TRANSPARENCY_PEN,0);
 			multi--;
 		}
 	}
@@ -87,7 +88,7 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap,const rectan
 VIDEO_UPDATE( stadhero )
 {
 	flipscreen=stadhero_pf2_control_0[0]&0x80;
-	tilemap_set_flip_all(screen->machine,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
+	tilemap_set_flip(ALL_TILEMAPS,flipscreen ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
 	tilemap_set_scrollx( pf2_tilemap,0, stadhero_pf2_control_1[0] );
 	tilemap_set_scrolly( pf2_tilemap,0, stadhero_pf2_control_1[1] );
 
@@ -155,10 +156,10 @@ static TILE_GET_INFO( get_pf1_tile_info )
 
 VIDEO_START( stadhero )
 {
-	pf1_tilemap =     tilemap_create(machine, get_pf1_tile_info,tilemap_scan_rows, 8, 8,32,32);
-	pf2_tilemap =     tilemap_create(machine, get_pf2_tile_info,stadhero_scan,     16,16,64,64);
+	pf1_tilemap =     tilemap_create(get_pf1_tile_info,tilemap_scan_rows, 8, 8,32,32);
+	pf2_tilemap =     tilemap_create(get_pf2_tile_info,stadhero_scan,     16,16,64,64);
 
-	stadhero_pf2_data = auto_alloc_array(machine, UINT16, 0x2000);
+	stadhero_pf2_data = auto_malloc(0x2000 * 2);
 
 	tilemap_set_transparent_pen(pf1_tilemap,0);
 }

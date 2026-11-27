@@ -63,9 +63,9 @@ VIDEO_START( bottom9 )
 	layer_colorbase[2] = 16;
 	sprite_colorbase = 32;
 	zoom_colorbase = 48;
-	K052109_vh_start(machine,"gfx1",NORMAL_PLANE_ORDER,tile_callback);
-	K051960_vh_start(machine,"gfx2",NORMAL_PLANE_ORDER,sprite_callback);
-	K051316_vh_start_0(machine,"gfx3",4,FALSE,0,zoom_callback);
+	K052109_vh_start(machine,REGION_GFX1,NORMAL_PLANE_ORDER,tile_callback);
+	K051960_vh_start(machine,REGION_GFX2,NORMAL_PLANE_ORDER,sprite_callback);
+	K051316_vh_start_0(machine,REGION_GFX3,4,FALSE,0,zoom_callback);
 }
 
 
@@ -81,16 +81,16 @@ VIDEO_UPDATE( bottom9 )
 	K052109_tilemap_update();
 
 	/* note: FIX layer is not used */
-	bitmap_fill(bitmap,cliprect,layer_colorbase[1]);
+	fillbitmap(bitmap,layer_colorbase[1],cliprect);
 //  if (bottom9_video_enable)
 	{
-		K051960_sprites_draw(screen->machine,bitmap,cliprect,1,1);
+		K051960_sprites_draw(bitmap,cliprect,1,1);
 		K051316_zoom_draw_0(bitmap,cliprect,0,0);
-		K051960_sprites_draw(screen->machine,bitmap,cliprect,0,0);
+		K051960_sprites_draw(bitmap,cliprect,0,0);
 		tilemap_draw(bitmap,cliprect,K052109_tilemap[2],0,0);
 		/* note that priority 3 is opposite to the basic layer priority! */
 		/* (it IS used, but hopefully has no effect) */
-		K051960_sprites_draw(screen->machine,bitmap,cliprect,2,3);
+		K051960_sprites_draw(bitmap,cliprect,2,3);
 		tilemap_draw(bitmap,cliprect,K052109_tilemap[1],0,0);
 	}
 	return 0;

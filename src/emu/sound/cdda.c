@@ -5,10 +5,9 @@
 
 #include "sndintrf.h"
 #include "streams.h"
+#include "cpuintrf.h"
 #include "cdrom.h"
 #include "cdda.h"
-#include "sound.h"
-#include "driver.h"
 
 typedef struct _cdda_info cdda_info;
 struct _cdda_info
@@ -24,15 +23,6 @@ struct _cdda_info
 	UINT32				audio_bptr;
 };
 
-INLINE cdda_info *get_safe_token(const device_config *device)
-{
-	assert(device != NULL);
-	assert(device->token != NULL);
-	assert(device->type == SOUND);
-	assert(sound_get_type(device) == SOUND_CDDA);
-	return (cdda_info *)device->token;
-}
-
 #define MAX_SECTORS ( 4 )
 
 static void get_audio_data(cdda_info *info, stream_sample_t *bufL, stream_sample_t *bufR, UINT32 samples_wanted);
@@ -42,37 +32,42 @@ static void get_audio_data(cdda_info *info, stream_sample_t *bufL, stream_sample
     cdda_update - stream update callback
 -------------------------------------------------*/
 
-static STREAM_UPDATE( cdda_update )
+static void cdda_update(void *param, stream_sample_t **inputs, stream_sample_t **outputs, int length)
 {
-	cdda_info *info = (cdda_info *)param;
-	get_audio_data(info, &outputs[0][0], &outputs[1][0], samples);
+	cdda_info *info = param;
+	get_audio_data(info, &outputs[0][0], &outputs[1][0], length);
 }
 
 
 /*-------------------------------------------------
-    DEVICE_START( cdda ) - audio start callback
+    cdda_start - audio start callback
 -------------------------------------------------*/
 
-static DEVICE_START( cdda )
+static void *cdda_start(int sndindex, int clock, const void *config)
 {
 	const struct CDDAinterface *intf;
-	cdda_info *info = get_safe_token(device);
+	cdda_info *info;
+
+	info = auto_malloc(sizeof(*info));
+	memset(info, 0, sizeof(*info));
 
 	/* allocate an audio cache */
-	info->audio_cache = auto_alloc_array( device->machine, UINT8, CD_MAX_SECTOR_DATA * MAX_SECTORS );
+	info->audio_cache = auto_malloc( CD_MAX_SECTOR_DATA * MAX_SECTORS );
 
-	intf = (const struct CDDAinterface *)device->static_config;
+	intf = config;
 
-	info->stream = stream_create(device, 0, 2, 44100, info, cdda_update);
+	info->stream = stream_create(0, 2, 44100, info, cdda_update);
 
-	state_save_register_device_item( device, 0, info->audio_playing );
-	state_save_register_device_item( device, 0, info->audio_pause );
-	state_save_register_device_item( device, 0, info->audio_ended_normally );
-	state_save_register_device_item( device, 0, info->audio_lba );
-	state_save_register_device_item( device, 0, info->audio_length );
-	state_save_register_device_item_pointer( device, 0, info->audio_cache, CD_MAX_SECTOR_DATA * MAX_SECTORS );
-	state_save_register_device_item( device, 0, info->audio_samples );
-	state_save_register_device_item( device, 0, info->audio_bptr );
+	state_save_register_item( "CDDA", sndindex, info->audio_playing );
+	state_save_register_item( "CDDA", sndindex, info->audio_pause );
+	state_save_register_item( "CDDA", sndindex, info->audio_ended_normally );
+	state_save_register_item( "CDDA", sndindex, info->audio_lba );
+	state_save_register_item( "CDDA", sndindex, info->audio_length );
+	state_save_register_item_pointer( "CDDA", sndindex, info->audio_cache, CD_MAX_SECTOR_DATA * MAX_SECTORS );
+	state_save_register_item( "CDDA", sndindex, info->audio_samples );
+	state_save_register_item( "CDDA", sndindex, info->audio_bptr );
+
+	return info;
 }
 
 
@@ -81,31 +76,37 @@ static DEVICE_START( cdda )
     given CDDA stream
 -------------------------------------------------*/
 
-void cdda_set_cdrom(const device_config *device, void *file)
+void cdda_set_cdrom(int num, void *file)
 {
-	cdda_info *info = get_safe_token(device);
+	cdda_info *info = sndti_token(SOUND_CDDA, num);
 	info->disc = (cdrom_file *)file;
 }
 
 
 /*-------------------------------------------------
-    cdda_from_cdrom - find the CDDA stream
+    cdda_num_from_cdrom - find the CDDA stream
     that references the given CD-ROM file
 -------------------------------------------------*/
 
-const device_config *cdda_from_cdrom(running_machine *machine, void *file)
+int cdda_num_from_cdrom(void *file)
 {
-	const device_config *device;
+	int index = 0;
 
-	for (device = sound_first(machine->config); device != NULL; device = sound_next(device))
-		if (sound_get_type(device) == SOUND_CDDA)
-		{
-			cdda_info *info = get_safe_token(device);
-			if (info->disc == file)
-				return device;
-		}
+	do
+	{
+		cdda_info *info;
 
-	return NULL;
+		if (!sndti_exists(SOUND_CDDA, index))
+			return -1;
+
+		info = sndti_token(SOUND_CDDA, index);
+
+		if (info == NULL)
+			return -1;
+		if (info->disc == file)
+			return index;
+		index++;
+	} while (1);
 }
 
 
@@ -114,9 +115,9 @@ const device_config *cdda_from_cdrom(running_machine *machine, void *file)
     Book audio track
 -------------------------------------------------*/
 
-void cdda_start_audio(const device_config *device, UINT32 startlba, UINT32 numblocks)
+void cdda_start_audio(int num, UINT32 startlba, UINT32 numblocks)
 {
-	cdda_info *info = get_safe_token(device);
+	cdda_info *info = sndti_token(SOUND_CDDA, num);
 
 	stream_update(info->stream);
 	info->audio_playing = TRUE;
@@ -132,9 +133,9 @@ void cdda_start_audio(const device_config *device, UINT32 startlba, UINT32 numbl
     audio track
 -------------------------------------------------*/
 
-void cdda_stop_audio(const device_config *device)
+void cdda_stop_audio(int num)
 {
-	cdda_info *info = get_safe_token(device);
+	cdda_info *info = sndti_token(SOUND_CDDA, num);
 
 	stream_update(info->stream);
 	info->audio_playing = FALSE;
@@ -147,9 +148,9 @@ void cdda_stop_audio(const device_config *device)
     a Red Book audio track
 -------------------------------------------------*/
 
-void cdda_pause_audio(const device_config *device, int pause)
+void cdda_pause_audio(int num, int pause)
 {
-	cdda_info *info = get_safe_token(device);
+	cdda_info *info = sndti_token(SOUND_CDDA, num);
 
 	stream_update(info->stream);
 	info->audio_pause = pause;
@@ -161,9 +162,9 @@ void cdda_pause_audio(const device_config *device, int pause)
     (physical sector) during Red Book playback
 -------------------------------------------------*/
 
-UINT32 cdda_get_audio_lba(const device_config *device)
+UINT32 cdda_get_audio_lba(int num)
 {
-	cdda_info *info = get_safe_token(device);
+	cdda_info *info = sndti_token(SOUND_CDDA, num);
 
 	stream_update(info->stream);
 	return info->audio_lba;
@@ -175,9 +176,9 @@ UINT32 cdda_get_audio_lba(const device_config *device)
     playback status
 -------------------------------------------------*/
 
-int cdda_audio_active(const device_config *device)
+int cdda_audio_active(int num)
 {
-	cdda_info *info = get_safe_token(device);
+	cdda_info *info = sndti_token(SOUND_CDDA, num);
 
 	stream_update(info->stream);
 	return info->audio_playing;
@@ -189,9 +190,9 @@ int cdda_audio_active(const device_config *device)
     playback is paused
 -------------------------------------------------*/
 
-int cdda_audio_paused(const device_config *device)
+int cdda_audio_paused(int num)
 {
-	cdda_info *info = get_safe_token(device);
+	cdda_info *info = sndti_token(SOUND_CDDA, num);
 	return info->audio_pause;
 }
 
@@ -201,9 +202,9 @@ int cdda_audio_paused(const device_config *device)
     track reached it's natural end
 -------------------------------------------------*/
 
-int cdda_audio_ended(const device_config *device)
+int cdda_audio_ended(int num)
 {
-	cdda_info *info = get_safe_token(device);
+	cdda_info *info = sndti_token(SOUND_CDDA, num);
 	return info->audio_ended_normally;
 }
 
@@ -279,13 +280,12 @@ static void get_audio_data(cdda_info *info, stream_sample_t *bufL, stream_sample
 	info->audio_length -= sectoread;
 
 	/* CD-DA data on the disc is big-endian, flip if we're not */
-	if (ENDIANNESS_NATIVE == ENDIANNESS_LITTLE)
+	#ifdef LSB_FIRST
+	for( i = 0; i < info->audio_samples * 2; i++ )
 	{
-		for( i = 0; i < info->audio_samples * 2; i++ )
-		{
-			audio_cache[ i ] = BIG_ENDIANIZE_INT16( audio_cache[ i ] );
-		}
+		audio_cache[ i ] = BIG_ENDIANIZE_INT16( audio_cache[ i ] );
 	}
+	#endif
 
 	/* reset feedout ptr */
 	info->audio_bptr = 0;
@@ -300,24 +300,33 @@ static void get_audio_data(cdda_info *info, stream_sample_t *bufL, stream_sample
  * Generic get_info
  **************************************************************************/
 
-DEVICE_GET_INFO( cdda )
+static void cdda_set_info(void *token, UINT32 state, sndinfo *info)
+{
+	switch (state)
+	{
+		/* no parameters to set */
+	}
+}
+
+
+void cdda_get_info(void *token, UINT32 state, sndinfo *info)
 {
 	switch (state)
 	{
 		/* --- the following bits of info are returned as 64-bit signed integers --- */
-		case DEVINFO_INT_TOKEN_BYTES:					info->i = sizeof(cdda_info);				break;
 
 		/* --- the following bits of info are returned as pointers to data or functions --- */
-		case DEVINFO_FCT_START:							info->start = DEVICE_START_NAME( cdda );		break;
-		case DEVINFO_FCT_STOP:							/* nothing */								break;
-		case DEVINFO_FCT_RESET:							/* nothing */								break;
+		case SNDINFO_PTR_SET_INFO:						info->set_info = cdda_set_info;			break;
+		case SNDINFO_PTR_START:							info->start = cdda_start;				break;
+		case SNDINFO_PTR_STOP:							/* nothing */							break;
+		case SNDINFO_PTR_RESET:							/* nothing */							break;
 
 		/* --- the following bits of info are returned as NULL-terminated strings --- */
-		case DEVINFO_STR_NAME:							strcpy(info->s, "CD/DA");					break;
-		case DEVINFO_STR_FAMILY:					strcpy(info->s, "CD Audio");				break;
-		case DEVINFO_STR_VERSION:					strcpy(info->s, "1.0");						break;
-		case DEVINFO_STR_SOURCE_FILE:						strcpy(info->s, __FILE__);					break;
-		case DEVINFO_STR_CREDITS:					strcpy(info->s, "Copyright Nicola Salmoria and the MAME Team"); break;
+		case SNDINFO_STR_NAME:							info->s = "CD/DA";						break;
+		case SNDINFO_STR_CORE_FAMILY:					info->s = "CD Audio";					break;
+		case SNDINFO_STR_CORE_VERSION:					info->s = "1.0";						break;
+		case SNDINFO_STR_CORE_FILE:						info->s = __FILE__;						break;
+		case SNDINFO_STR_CORE_CREDITS:					info->s = "Copyright Nicola Salmoria and the MAME Team"; break;
 	}
 }
 

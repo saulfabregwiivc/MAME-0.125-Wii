@@ -17,7 +17,6 @@
 #include "mamecore.h"
 #include "devintrf.h"
 #include "timer.h"
-#include "render.h"
 
 
 /***************************************************************************
@@ -52,7 +51,7 @@ enum
 #define video_screen_get_format(screen)	(((screen_config *)(screen)->inline_config)->format)
 
 /* allocates a bitmap that has the same dimensions and format as the passed in screen */
-#define video_screen_auto_bitmap_alloc(screen)	auto_bitmap_alloc(screen->machine, video_screen_get_width(screen), video_screen_get_height(screen), video_screen_get_format(screen))
+#define video_screen_auto_bitmap_alloc(screen)	auto_bitmap_alloc(video_screen_get_width(screen), video_screen_get_height(screen), video_screen_get_format(screen))
 
 
 
@@ -87,7 +86,7 @@ struct _screen_config
     in the VBLANK state
 -------------------------------------------------*/
 
-typedef void (*vblank_state_changed_func)(const device_config *device, void *param, int vblank_state);
+typedef void (*vblank_state_changed_func)(const device_config *device, int vblank_state);
 
 
 
@@ -96,11 +95,14 @@ typedef void (*vblank_state_changed_func)(const device_config *device, void *par
 ***************************************************************************/
 
 #define MDRV_SCREEN_ADD(_tag, _type) \
-	MDRV_DEVICE_ADD(_tag, VIDEO_SCREEN, 0) \
+	MDRV_DEVICE_ADD(_tag, VIDEO_SCREEN) \
 	MDRV_DEVICE_CONFIG_DATA32(screen_config, type, SCREEN_TYPE_##_type)
 
+#define MDRV_SCREEN_REMOVE(_tag) \
+	MDRV_DEVICE_REMOVE(_tag, VIDEO_SCREEN)
+
 #define MDRV_SCREEN_MODIFY(_tag) \
-	MDRV_DEVICE_MODIFY(_tag)
+	MDRV_DEVICE_MODIFY(_tag, VIDEO_SCREEN)
 
 #define MDRV_SCREEN_FORMAT(_format) \
 	MDRV_DEVICE_CONFIG_DATA32(screen_config, format, _format)
@@ -206,7 +208,7 @@ attotime video_screen_get_frame_period(const device_config *screen);
 UINT64 video_screen_get_frame_number(const device_config *screen);
 
 /* registers a VBLANK callback for the given screen */
-void video_screen_register_vblank_callback(const device_config *screen, vblank_state_changed_func vblank_callback, void *param);
+void video_screen_register_vblank_callback(const device_config *screen, vblank_state_changed_func vblank_callback);
 
 
 /* ----- video screen device interface ----- */
@@ -253,7 +255,7 @@ void video_set_fastforward(int fastforward);
 /* ----- snapshots ----- */
 
 /* save a snapshot of a given screen */
-void video_screen_save_snapshot(running_machine *machine, const device_config *screen, mame_file *fp);
+void video_screen_save_snapshot(const device_config *screen, mame_file *fp);
 
 /* save a snapshot of all the active screens */
 void video_save_active_screen_snapshots(running_machine *machine);
@@ -261,25 +263,9 @@ void video_save_active_screen_snapshots(running_machine *machine);
 
 /* ----- movie recording ----- */
 
-int video_mng_is_movie_active(running_machine *machine);
-void video_mng_begin_recording(running_machine *machine, const char *name);
-void video_mng_end_recording(running_machine *machine);
-
-void video_avi_begin_recording(running_machine *machine, const char *name);
-void video_avi_end_recording(running_machine *machine);
-void video_avi_add_sound(running_machine *machine, const INT16 *sound, int numsamples);
-
-
-/* ----- configuration helpers ----- */
-
-/* select a view for a given target */
-int video_get_view_for_target(running_machine *machine, render_target *target, const char *viewname, int targetindex, int numtargets);
-
-
-/* ----- debugging helpers ----- */
-
-/* assert if any pixels in the given bitmap contain an invalid palette index */
-void video_assert_out_of_range_pixels(running_machine *machine, bitmap_t *bitmap);
+int video_is_movie_active(const device_config *screen);
+void video_movie_begin_recording(const device_config *screen, const char *name);
+void video_movie_end_recording(const device_config *screen);
 
 
 #endif	/* __VIDEO_H__ */

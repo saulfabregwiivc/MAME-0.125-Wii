@@ -1,49 +1,36 @@
-/* ASG 971222 -- rewrote this interface */
-#pragma once
-
-#ifndef __I286INTF_H__
-#define __I286INTF_H__
+/****************************************************************************/
+/*            real mode i286 emulator by Fabrice Frances                    */
+/*           (initial work based on David Hedley's pcemu)                   */
+/*                                                                          */
+/****************************************************************************/
 
 #include "i86.h"
 
-enum
-{
-	I80286_PC=0,
-	I80286_IP,
-	I80286_AX,
-	I80286_CX,
-	I80286_DX,
-	I80286_BX,
-	I80286_SP,
-	I80286_BP,
-	I80286_SI,
-	I80286_DI,
-	I80286_FLAGS,
-	I80286_ES,
-	I80286_CS,
-	I80286_SS,
-	I80286_DS,
-	I80286_ES_2,
-	I80286_CS_2,
-	I80286_SS_2,
-	I80286_DS_2,
-	I80286_MSW,
-	I80286_GDTR_BASE,
-	I80286_IDTR_BASE,
-	I80286_LDTR_BASE,
-	I80286_TR_BASE,
-	I80286_GDTR_LIMIT,
-	I80286_IDTR_LIMIT,
-	I80286_LDTR_LIMIT,
-	I80286_TR_LIMIT,
-	I80286_VECTOR,
-	I80286_PENDING,
-	I80286_NMI_STATE,
-	I80286_IRQ_STATE
-};
+#define INPUT_LINE_A20		1
 
-/* Public functions */
-CPU_GET_INFO( i80286 );
-#define CPU_I80286 CPU_GET_INFO_NAME( i80286 )
+#undef GetMemB
+#undef GetMemW
+#undef PutMemB
+#undef PutMemW
 
-#endif /* __I286INTF_H__ */
+/* ASG 971005 -- changed to program_read_byte_8/program_write_byte_8 */
+#define GetMemB(Seg,Off) ( (BYTE)program_read_byte_8le((DefaultBase(Seg)+(Off))&AMASK))
+#define GetMemW(Seg,Off) ( (WORD)GetMemB(Seg,Off)+(WORD)(GetMemB(Seg,(Off)+1)<<8))
+#define PutMemB(Seg,Off,x) { program_write_byte_8le((DefaultBase(Seg)+(Off))&AMASK,(x)); }
+#define PutMemW(Seg,Off,x) { PutMemB(Seg,Off,(BYTE)(x)); PutMemB(Seg,(Off)+1,(BYTE)((x)>>8)); }
+
+#undef PEEKBYTE
+#define PEEKBYTE(ea) ((BYTE)program_read_byte_8le((ea)&AMASK))
+
+#undef ReadByte
+#undef ReadWord
+#undef WriteByte
+#undef WriteWord
+
+#define ReadByte(ea) ((BYTE)program_read_byte_8le((ea)&AMASK))
+#define ReadWord(ea) (program_read_byte_8le((ea)&AMASK)+(program_read_byte_8le(((ea)+1)&AMASK)<<8))
+#define WriteByte(ea,val) { program_write_byte_8le((ea)&AMASK,val); }
+#define WriteWord(ea,val) { program_write_byte_8le((ea)&AMASK,(BYTE)(val)); program_write_byte_8le(((ea)+1)&AMASK,(val)>>8); }
+
+#undef CHANGE_PC
+#define CHANGE_PC(addr) change_pc(addr)

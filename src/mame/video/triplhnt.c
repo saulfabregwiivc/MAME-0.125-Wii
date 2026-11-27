@@ -33,13 +33,13 @@ VIDEO_START( triplhnt )
 {
 	helper = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
-	bg_tilemap = tilemap_create(machine, get_tile_info, tilemap_scan_rows, 16, 16, 16, 16);
+	bg_tilemap = tilemap_create(get_tile_info, tilemap_scan_rows, 16, 16, 16, 16);
 }
 
 
 static TIMER_CALLBACK( triplhnt_hit_callback )
 {
-	triplhnt_set_collision(machine, param);
+	triplhnt_set_collision(param);
 }
 
 
@@ -84,9 +84,9 @@ static void draw_sprites(running_machine *machine, bitmap_t* bitmap, const recta
 
 		/* render sprite to auxiliary bitmap */
 
-		drawgfx_opaque(helper, cliprect, machine->gfx[triplhnt_sprite_zoom],
+		drawgfx(helper, machine->gfx[triplhnt_sprite_zoom],
 			2 * code + triplhnt_sprite_bank, 0, code & 8, 0,
-			rect.min_x, rect.min_y);
+			rect.min_x, rect.min_y, cliprect, TRANSPARENCY_NONE, 0);
 
 		if (rect.min_x < cliprect->min_x)
 			rect.min_x = cliprect->min_x;
@@ -124,21 +124,19 @@ static void draw_sprites(running_machine *machine, bitmap_t* bitmap, const recta
 	}
 
 	if (hit_line != 999 && hit_code != 999)
-		timer_set(machine, video_screen_get_time_until_pos(machine->primary_screen, hit_line, 0), NULL, hit_code, triplhnt_hit_callback);
+		timer_set(video_screen_get_time_until_pos(machine->primary_screen, hit_line, 0), NULL, hit_code, triplhnt_hit_callback);
 }
 
 
 VIDEO_UPDATE( triplhnt )
 {
-	const device_config *discrete = devtag_get_device(screen->machine, "discrete");
-
 	tilemap_mark_all_tiles_dirty(bg_tilemap);
 
 	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
 
 	draw_sprites(screen->machine, bitmap, cliprect);
 
-	discrete_sound_w(discrete, TRIPLHNT_BEAR_ROAR_DATA, triplhnt_playfield_ram[0xfa] & 15);
-	discrete_sound_w(discrete, TRIPLHNT_SHOT_DATA, triplhnt_playfield_ram[0xfc] & 15);
+	discrete_sound_w(screen->machine, TRIPLHNT_BEAR_ROAR_DATA, triplhnt_playfield_ram[0xfa] & 15);
+	discrete_sound_w(screen->machine, TRIPLHNT_SHOT_DATA, triplhnt_playfield_ram[0xfc] & 15);
 	return 0;
 }

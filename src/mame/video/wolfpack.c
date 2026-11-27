@@ -123,7 +123,7 @@ VIDEO_START( wolfpack )
 
 	int i;
 
-	LFSR = auto_alloc_array(machine, UINT8, 0x8000);
+	LFSR = auto_malloc(0x8000);
 
 	helper = video_screen_auto_bitmap_alloc(machine->primary_screen);
 
@@ -164,14 +164,15 @@ static void draw_ship(running_machine *machine, bitmap_t* bitmap, const rectangl
 
 	int chop = (scaler[wolfpack_ship_size >> 2] * wolfpack_ship_h_precess) >> 16;
 
-	drawgfxzoom_transpen(bitmap, cliprect,
-		machine->gfx[1],
+	drawgfxzoom(bitmap, machine->gfx[1],
 		wolfpack_ship_pic,
 		0,
 		wolfpack_ship_reflect, 0,
 		2 * (wolfpack_ship_h - chop),
 		128,
-		2 * scaler[wolfpack_ship_size >> 2], scaler[wolfpack_ship_size >> 2], 0);
+		cliprect,
+		TRANSPARENCY_PEN, 0,
+		2 * scaler[wolfpack_ship_size >> 2], scaler[wolfpack_ship_size >> 2]);
 }
 
 
@@ -182,13 +183,14 @@ static void draw_torpedo(running_machine *machine, bitmap_t* bitmap, const recta
 	int x;
 	int y;
 
-	drawgfx_transpen(bitmap, cliprect,
-		machine->gfx[3],
+	drawgfx(bitmap, machine->gfx[3],
 		wolfpack_torpedo_pic,
 		0,
 		0, 0,
 		2 * (244 - wolfpack_torpedo_h),
-		224 - wolfpack_torpedo_v, 0);
+		224 - wolfpack_torpedo_v,
+		cliprect,
+		TRANSPARENCY_PEN, 0);
 
 	for (y = 16; y < 224 - wolfpack_torpedo_v; y++)
 	{
@@ -218,21 +220,23 @@ static void draw_pt(running_machine *machine, bitmap_t* bitmap, const rectangle*
 	if (!(wolfpack_pt_pic & 0x10))
 		rect.max_x = 255;
 
-	drawgfx_transpen(bitmap, &rect,
-		machine->gfx[2],
+	drawgfx(bitmap, machine->gfx[2],
 		wolfpack_pt_pic,
 		0,
 		0, 0,
 		2 * wolfpack_pt_horz,
-		wolfpack_pt_pos_select ? 0x70 : 0xA0, 0);
+		wolfpack_pt_pos_select ? 0x70 : 0xA0,
+		&rect,
+		TRANSPARENCY_PEN, 0);
 
-	drawgfx_transpen(bitmap, &rect,
-		machine->gfx[2],
+	drawgfx(bitmap, machine->gfx[2],
 		wolfpack_pt_pic,
 		0,
 		0, 0,
 		2 * wolfpack_pt_horz - 512,
-		wolfpack_pt_pos_select ? 0x70 : 0xA0, 0);
+		wolfpack_pt_pos_select ? 0x70 : 0xA0,
+		&rect,
+		TRANSPARENCY_PEN, 0);
 }
 
 
@@ -272,20 +276,21 @@ VIDEO_UPDATE( wolfpack )
 																		  color < 0xb8 ? color + 0x48 : 0xff,
 																		  color < 0xb8 ? color + 0x48 : 0xff));
 
-	bitmap_fill(bitmap, cliprect, wolfpack_video_invert);
+	fillbitmap(bitmap, wolfpack_video_invert, cliprect);
 
 	for (i = 0; i < 8; i++)
 		for (j = 0; j < 32; j++)
 		{
 			int code = wolfpack_alpha_num_ram[32 * i + j];
 
-			drawgfx_opaque(bitmap, cliprect,
-				screen->machine->gfx[0],
+			drawgfx(bitmap, screen->machine->gfx[0],
 				code,
 				wolfpack_video_invert,
 				0, 0,
 				16 * j,
-				192 + 8 * i);
+				192 + 8 * i,
+				cliprect,
+				TRANSPARENCY_NONE, 0);
 		}
 
 	draw_pt(screen->machine, bitmap, cliprect);
@@ -308,7 +313,7 @@ VIDEO_EOF( wolfpack )
 	rect.max_x = helper->width - 1;
 	rect.max_y = helper->height - 1;
 
-	bitmap_fill(helper, &rect, 0);
+	fillbitmap(helper, 0, &rect);
 
 	draw_ship(machine, helper, &rect);
 

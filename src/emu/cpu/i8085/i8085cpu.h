@@ -10,24 +10,25 @@
  *
  *******************************************************/
 
-
 #define SF              0x80
 #define ZF              0x40
-#define X5F             0x20
+#define YF              0x20
 #define HF              0x10
-#define X3F             0x08
-#define PF              0x04
-#define VF              0x02
+#define XF              0x08
+#define VF              0x04
+#define NF              0x02
 #define CF              0x01
 
 #define IM_SID          0x80
-#define IM_I75          0x40
-#define IM_I65          0x20
-#define IM_I55          0x10
-#define IM_IE           0x08
-#define IM_M75          0x04
-#define IM_M65          0x02
-#define IM_M55          0x01
+#define IM_SOD          0x40
+//#define IM_IEN          0x20
+#define IM_INTR         0x20 //AT: the 8085 ignores bit 0x20. we move IM_INTR here for compatibility.
+#define IM_TRAP         0x10
+//#define IM_INTR         0x08
+#define IM_IEN          0x08 //AT: RIM returns IEN status on this bit. SIM checks this bit to allow masking RST55-75
+#define IM_RST75        0x04
+#define IM_RST65        0x02
+#define IM_RST55        0x01
 
 #define ADDR_TRAP       0x0024
 #define ADDR_RST55      0x002c
@@ -35,154 +36,146 @@
 #define ADDR_RST75      0x003c
 #define ADDR_INTR       0x0038
 
+#define M_INR(R) ++R; I.AF.b.l=(I.AF.b.l&CF)|ZS[R]|((R==0x80)?VF:0)|((R&0x0F)?0:HF)
+#define M_DCR(R) I.AF.b.l=(I.AF.b.l&CF)|NF|((R==0x80)?VF:0)|((R&0x0F)?0:HF); I.AF.b.l|=ZS[--R]
+#define M_MVI(R) R=ARG()
 
-#define M_MVI(R) R=ARG(cpustate)
+#define M_ANA(R) I.AF.b.h&=R; I.AF.b.l=ZSP[I.AF.b.h]|HF
+#define M_ORA(R) I.AF.b.h|=R; I.AF.b.l=ZSP[I.AF.b.h]
+#define M_XRA(R) I.AF.b.h^=R; I.AF.b.l=ZSP[I.AF.b.h]
 
-/* rotate */
-#define M_RLC { 																	\
-	cpustate->AF.b.h = (cpustate->AF.b.h << 1) | (cpustate->AF.b.h >> 7);			\
-	cpustate->AF.b.l = (cpustate->AF.b.l & 0xfe) | (cpustate->AF.b.h & CF);			\
+#define M_RLC { 												\
+	I.AF.b.h = (I.AF.b.h << 1) | (I.AF.b.h >> 7);				\
+	I.AF.b.l = (I.AF.b.l & ~(HF+NF+CF)) | (I.AF.b.h & CF);		\
 }
 
-#define M_RRC { 																	\
-	cpustate->AF.b.l = (cpustate->AF.b.l & 0xfe) | (cpustate->AF.b.h & CF);			\
-	cpustate->AF.b.h = (cpustate->AF.b.h >> 1) | (cpustate->AF.b.h << 7);			\
+#define M_RRC { 												\
+	I.AF.b.l = (I.AF.b.l & ~(HF+NF+CF)) | (I.AF.b.h & CF);		\
+	I.AF.b.h = (I.AF.b.h >> 1) | (I.AF.b.h << 7);				\
 }
 
-#define M_RAL { 																	\
-	int c = cpustate->AF.b.l&CF;													\
-	cpustate->AF.b.l = (cpustate->AF.b.l & 0xfe) | (cpustate->AF.b.h >> 7);			\
-	cpustate->AF.b.h = (cpustate->AF.b.h << 1) | c; 								\
+#define M_RAL { 												\
+	int c = I.AF.b.l&CF;										\
+	I.AF.b.l = (I.AF.b.l & ~(HF+NF+CF)) | (I.AF.b.h >> 7);		\
+	I.AF.b.h = (I.AF.b.h << 1) | c; 							\
 }
 
-#define M_RAR { 																	\
-	int c = (cpustate->AF.b.l&CF) << 7; 											\
-	cpustate->AF.b.l = (cpustate->AF.b.l & 0xfe) | (cpustate->AF.b.h & CF);			\
-	cpustate->AF.b.h = (cpustate->AF.b.h >> 1) | c; 								\
+#define M_RAR { 												\
+	int c = (I.AF.b.l&CF) << 7; 								\
+	I.AF.b.l = (I.AF.b.l & ~(HF+NF+CF)) | (I.AF.b.h & CF);		\
+	I.AF.b.h = (I.AF.b.h >> 1) | c; 							\
 }
 
-/* logical */
-#define M_ORA(R) cpustate->AF.b.h|=R; cpustate->AF.b.l=ZSP[cpustate->AF.b.h]
-#define M_XRA(R) cpustate->AF.b.h^=R; cpustate->AF.b.l=ZSP[cpustate->AF.b.h]
-#define M_ANA(R) {UINT8 hc = ((cpustate->AF.b.h | R)<<1) & HF; cpustate->AF.b.h&=R; cpustate->AF.b.l=ZSP[cpustate->AF.b.h]; if(IS_8085(cpustate)) { cpustate->AF.b.l |= HF; } else {cpustate->AF.b.l |= hc; } }
-
-/* increase / decrease */
-#define M_INR(R) {UINT8 hc = ((R & 0x0f) == 0x0f) ? HF : 0; ++R; cpustate->AF.b.l= (cpustate->AF.b.l & CF ) | ZSP[R] | hc; }
-#define M_DCR(R) {UINT8 hc = ((R & 0x0f) == 0x00) ? HF : 0; --R; cpustate->AF.b.l= (cpustate->AF.b.l & CF ) | ZSP[R] | hc | VF; }
-
-/* arithmetic */
-#define M_ADD(R) {																	\
-	int q = cpustate->AF.b.h+R;														\
-	cpustate->AF.b.l=ZSP[q&255]|((q>>8)&CF)|((cpustate->AF.b.h^q^R)&HF);			\
-	cpustate->AF.b.h=q;																\
+#define M_ADD(R) {							\
+int q = I.AF.b.h+R; 							\
+	I.AF.b.l=ZSP[q&255]|((q>>8)&CF)| 				\
+		((I.AF.b.h^q^R)&HF)|					\
+		(((R^I.AF.b.h^SF)&(R^q)&SF)>>5);			\
+	I.AF.b.h=q; 							\
 }
 
-#define M_ADC(R) {																	\
-	int q = cpustate->AF.b.h+R+(cpustate->AF.b.l&CF);								\
-	cpustate->AF.b.l=ZSP[q&255]|((q>>8)&CF)|((cpustate->AF.b.h^q^R)&HF);			\
-	cpustate->AF.b.h=q;																\
+#define M_ADC(R) {						\
+	int q = I.AF.b.h+R+(I.AF.b.l&CF);			\
+	I.AF.b.l=ZSP[q&255]|((q>>8)&CF)| 			\
+		((I.AF.b.h^q^R)&HF)|				\
+		(((R^I.AF.b.h^SF)&(R^q)&SF)>>5);		\
+	I.AF.b.h=q; 						\
 }
 
-#define M_SUB(R) {																	\
-	int q = cpustate->AF.b.h-R;														\
-	cpustate->AF.b.l=ZSP[q&255]|((q>>8)&CF)|((cpustate->AF.b.h^q^R)&HF)|VF;			\
-	cpustate->AF.b.h=q;																\
+#define M_SUB(R) {							\
+	int q = I.AF.b.h-R; 						\
+	I.AF.b.l=ZSP[q&255]|((q>>8)&CF)|NF|				\
+		((I.AF.b.h^q^R)&HF)|					\
+		(((R^I.AF.b.h)&(I.AF.b.h^q)&SF)>>5);			\
+	I.AF.b.h=q; 							\
 }
 
-#define M_SBB(R) {																	\
-	int q = cpustate->AF.b.h-R-(cpustate->AF.b.l&CF);								\
-	cpustate->AF.b.l=ZSP[q&255]|((q>>8)&CF)|((cpustate->AF.b.h^q^R)&HF)|VF;			\
-	cpustate->AF.b.h=q;																\
+#define M_SBB(R) {                                              \
+	int q = I.AF.b.h-R-(I.AF.b.l&CF);			\
+	I.AF.b.l=ZSP[q&255]|((q>>8)&CF)|NF|			\
+		((I.AF.b.h^q^R)&HF)|				\
+		(((R^I.AF.b.h)&(I.AF.b.h^q)&SF)>>5);		\
+	I.AF.b.h=q; 						\
 }
 
-#define M_CMP(R) {																	\
-	int q = cpustate->AF.b.h-R;														\
-	cpustate->AF.b.l=ZSP[q&255]|((q>>8)&CF)|((cpustate->AF.b.h^q^R)&HF)|VF;			\
+#define M_CMP(R) {                                              	\
+	int q = I.AF.b.h-R; 						\
+	I.AF.b.l=ZSP[q&255]|((q>>8)&CF)|NF|				\
+		((I.AF.b.h^q^R)&HF)|					\
+		(((R^I.AF.b.h)&(I.AF.b.h^q)&SF)>>5);			\
 }
 
-#define M_DAD(R) {                                              					\
-	int q = cpustate->HL.d + cpustate->R.d; 										\
-	cpustate->AF.b.l = ( cpustate->AF.b.l & ~(HF+CF) ) |							\
-		( ((cpustate->HL.d^q^cpustate->R.d) >> 8) & HF ) |							\
-		( (q>>16) & CF );															\
-	cpustate->HL.w.l = q;															\
+#define M_IN													\
+	I.XX.d=ARG();												\
+	I.AF.b.h=io_read_byte_8le(I.XX.d);
+
+#define M_OUT													\
+	I.XX.d=ARG();												\
+	io_write_byte_8le(I.XX.d,I.AF.b.h)
+
+#define M_DAD(R) {                                              \
+	int q = I.HL.d + I.R.d; 									\
+	I.AF.b.l = ( I.AF.b.l & ~(HF+CF) ) |						\
+		( ((I.HL.d^q^I.R.d) >> 8) & HF ) |						\
+		( (q>>16) & CF );										\
+	I.HL.w.l = q;												\
 }
 
-#define M_DSUB(cpustate) {															\
-	int q = cpustate->HL.b.l-cpustate->BC.b.l;										\
-	cpustate->AF.b.l=ZS[q&255]|((q>>8)&CF)|VF|										\
-		((cpustate->HL.b.l^q^cpustate->BC.b.l)&HF)|									\
-		(((cpustate->BC.b.l^cpustate->HL.b.l)&(cpustate->HL.b.l^q)&SF)>>5);			\
-	cpustate->HL.b.l=q; 															\
-	q = cpustate->HL.b.h-cpustate->BC.b.h-(cpustate->AF.b.l&CF);					\
-	cpustate->AF.b.l=ZS[q&255]|((q>>8)&CF)|VF|										\
-		((cpustate->HL.b.h^q^cpustate->BC.b.h)&HF)|									\
-		(((cpustate->BC.b.h^cpustate->HL.b.h)&(cpustate->HL.b.h^q)&SF)>>5);			\
-	if (cpustate->HL.b.l!=0) cpustate->AF.b.l&=~ZF;									\
+#define M_PUSH(R) {                                             \
+	WM(--I.SP.w.l, I.R.b.h);									\
+	WM(--I.SP.w.l, I.R.b.l);									\
 }
 
-/* i/o */
-#define M_IN																		\
-	cpustate->STATUS = 0x42; 														\
-	cpustate->WZ.d=ARG(cpustate);													\
-	cpustate->AF.b.h=memory_read_byte_8le(cpustate->io, cpustate->WZ.d);
-
-#define M_OUT																		\
-	cpustate->STATUS = 0x10; 														\
-	cpustate->WZ.d=ARG(cpustate);													\
-	memory_write_byte_8le(cpustate->io, cpustate->WZ.d,cpustate->AF.b.h)
-
-/* stack */
-#define M_PUSH(R) {                                             					\
-	cpustate->STATUS = 0x04; 														\
-	memory_write_byte_8le(cpustate->program, --cpustate->SP.w.l, cpustate->R.b.h);	\
-	memory_write_byte_8le(cpustate->program, --cpustate->SP.w.l, cpustate->R.b.l);	\
+#define M_POP(R) {												\
+	I.R.b.l = RM(I.SP.w.l++);									\
+	I.R.b.h = RM(I.SP.w.l++);									\
 }
 
-#define M_POP(R) {																	\
-	cpustate->STATUS = 0x86;														\
-	cpustate->R.b.l = memory_read_byte_8le(cpustate->program, cpustate->SP.w.l++);	\
-	cpustate->R.b.h = memory_read_byte_8le(cpustate->program, cpustate->SP.w.l++);	\
+#define M_RET(cc)												\
+{																\
+	if (cc) 													\
+	{															\
+		i8085_ICount -= 6;										\
+		M_POP(PC);												\
+		change_pc(I.PC.d);									\
+	}															\
 }
 
-/* jumps */
-// On 8085 jump if condition is not satisfied is shorter
-#define M_JMP(cc) { 																\
-	if (cc) {																		\
-		cpustate->PC.w.l = ARG16(cpustate); 										\
-	} else {																		\
-		cpustate->PC.w.l += 2;														\
-		cpustate->icount += (IS_8085(cpustate)) ? 3 : 0;							\
-	}																				\
+#define M_JMP(cc) { 											\
+	if (cc) {													\
+		i8085_ICount -= 3;										\
+		I.PC.w.l = ARG16(); 									\
+		change_pc(I.PC.d);									\
+	} else I.PC.w.l += 2;										\
 }
 
-// On 8085 call if condition is not satisfied is 9 ticks
-#define M_CALL(cc)																	\
-{																					\
-	if (cc) 																		\
-	{																				\
-		UINT16 a = ARG16(cpustate); 												\
-		cpustate->icount -= (IS_8085(cpustate)) ? 7 : 6 ;							\
-		M_PUSH(PC); 																\
-		cpustate->PC.d = a; 														\
-	} else {																		\
-		cpustate->PC.w.l += 2;														\
-		cpustate->icount += (IS_8085(cpustate)) ? 2 : 0;							\
-	}																				\
+#define M_CALL(cc)												\
+{																\
+	if (cc) 													\
+	{															\
+		UINT16 a = ARG16(); 									\
+		i8085_ICount -= 6;										\
+		M_PUSH(PC); 											\
+		I.PC.d = a; 											\
+		change_pc(I.PC.d);									\
+	} else I.PC.w.l += 2;										\
 }
 
-// conditional RET only
-#define M_RET(cc)																	\
-{																					\
-	if (cc) 																		\
-	{																				\
-		cpustate->icount -= 6;														\
-		M_POP(PC);																	\
-	}																				\
+#define M_RST(nn) { 											\
+	M_PUSH(PC); 												\
+	I.PC.d = 8 * nn;											\
+	change_pc(I.PC.d);										\
 }
 
-#define M_RST(nn) { 																\
-	M_PUSH(PC); 																	\
-	cpustate->PC.d = 8 * nn;														\
+#define M_DSUB() {												\
+	int q = I.HL.b.l-I.BC.b.l;									\
+	I.AF.b.l=ZS[q&255]|((q>>8)&CF)|NF|							\
+		((I.HL.b.l^q^I.BC.b.l)&HF)|								\
+		(((I.BC.b.l^I.HL.b.l)&(I.HL.b.l^q)&SF)>>5);				\
+	I.HL.b.l=q; 												\
+	q = I.HL.b.h-I.BC.b.h-(I.AF.b.l&CF);						\
+	I.AF.b.l=ZS[q&255]|((q>>8)&CF)|NF|							\
+		((I.HL.b.h^q^I.BC.b.h)&HF)|								\
+		(((I.BC.b.h^I.HL.b.h)&(I.HL.b.h^q)&SF)>>5);				\
+	if (I.HL.b.l!=0) I.AF.b.l&=~ZF;								\
 }
-

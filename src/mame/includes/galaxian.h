@@ -4,7 +4,6 @@
 
 ***************************************************************************/
 
-#include "sound/discrete.h"
 /* we scale horizontally by 3 to render stars correctly */
 #define GALAXIAN_XSCALE			3
 
@@ -26,7 +25,6 @@
 #define GALAXIAN_VBEND			(16)
 #define GALAXIAN_VBSTART		(224+16)
 
-#define GAL_AUDIO	"discrete"
 
 /*----------- defined in video/galaxian.c -----------*/
 
@@ -36,7 +34,6 @@ extern UINT8 galaxian_sprite_clip_start;
 extern UINT8 galaxian_sprite_clip_end;
 
 PALETTE_INIT( galaxian );
-PALETTE_INIT( moonwar );
 
 VIDEO_START( galaxian );
 VIDEO_UPDATE( galaxian );
@@ -101,6 +98,7 @@ void pisces_extend_sprite_info(const UINT8 *base, UINT8 *sx, UINT8 *sy, UINT8 *f
 
 /* Batman Part 2 extensions */
 void batman2_extend_tile_info(UINT16 *code, UINT8 *color, UINT8 attrib, UINT8 x);
+void batman2_extend_sprite_info(const UINT8 *base, UINT8 *sx, UINT8 *sy, UINT8 *flipx, UINT8 *flipy, UINT16 *code, UINT8 *color);
 
 /* Moon Cresta extensions */
 void mooncrst_extend_tile_info(UINT16 *code, UINT8 *color, UINT8 attrib, UINT8 x);
@@ -114,26 +112,19 @@ void moonqsr_extend_sprite_info(const UINT8 *base, UINT8 *sx, UINT8 *sy, UINT8 *
 void mshuttle_extend_tile_info(UINT16 *code, UINT8 *color, UINT8 attrib, UINT8 x);
 void mshuttle_extend_sprite_info(const UINT8 *base, UINT8 *sx, UINT8 *sy, UINT8 *flipx, UINT8 *flipy, UINT16 *code, UINT8 *color);
 
-/* Calipso extensions */
-void calipso_extend_sprite_info(const UINT8 *base, UINT8 *sx, UINT8 *sy, UINT8 *flipx, UINT8 *flipy, UINT16 *code, UINT8 *color);
-
 /* Jumpbug extensions */
 void jumpbug_extend_tile_info(UINT16 *code, UINT8 *color, UINT8 attrib, UINT8 x);
 void jumpbug_extend_sprite_info(const UINT8 *base, UINT8 *sx, UINT8 *sy, UINT8 *flipx, UINT8 *flipy, UINT16 *code, UINT8 *color);
 
-/* Ten Spot extensions */
-void tenspot_set_game_bank(running_machine *machine, int bank, int from_game);
+
 
 /*----------- defined in audio/galaxian.c -----------*/
 
-MACHINE_DRIVER_EXTERN( mooncrst_audio );
-MACHINE_DRIVER_EXTERN( galaxian_audio );
-
-WRITE8_DEVICE_HANDLER( galaxian_sound_w );
-WRITE8_DEVICE_HANDLER( galaxian_pitch_w );
-WRITE8_DEVICE_HANDLER( galaxian_vol_w );
-WRITE8_DEVICE_HANDLER( galaxian_noise_enable_w );
-WRITE8_DEVICE_HANDLER( galaxian_background_enable_w );
-WRITE8_DEVICE_HANDLER( galaxian_shoot_enable_w );
-WRITE8_DEVICE_HANDLER( galaxian_lfo_freq_w );
-
+extern const struct Samplesinterface galaxian_custom_interface;
+WRITE8_HANDLER( galaxian_sound_w );
+WRITE8_HANDLER( galaxian_pitch_w );
+WRITE8_HANDLER( galaxian_vol_w );
+WRITE8_HANDLER( galaxian_noise_enable_w );
+WRITE8_HANDLER( galaxian_background_enable_w );
+WRITE8_HANDLER( galaxian_shoot_enable_w );
+WRITE8_HANDLER( galaxian_lfo_freq_w );

@@ -18,7 +18,6 @@ Atari Orbit Driver
 ***************************************************************************/
 
 #include "driver.h"
-#include "cpu/m6800/m6800.h"
 #include "orbit.h"
 #include "sound/discrete.h"
 
@@ -36,24 +35,24 @@ static UINT8 orbit_misc_flags;
  *
  *************************************/
 
-static TIMER_DEVICE_CALLBACK( nmi_32v )
+static TIMER_CALLBACK( nmi_32v )
 {
 	int scanline = param;
 	int nmistate = (scanline & 32) && (orbit_misc_flags & 4);
-	cputag_set_input_line(timer->machine, "maincpu", INPUT_LINE_NMI, nmistate ? ASSERT_LINE : CLEAR_LINE);
+	cpunum_set_input_line(machine, 0, INPUT_LINE_NMI, nmistate ? ASSERT_LINE : CLEAR_LINE);
 }
 
 
 static TIMER_CALLBACK( irq_off )
 {
-	cputag_set_input_line(machine, "maincpu", 0, CLEAR_LINE);
+	cpunum_set_input_line(machine, 0, 0, CLEAR_LINE);
 }
 
 
 static INTERRUPT_GEN( orbit_interrupt )
 {
-	cpu_set_input_line(device, 0, ASSERT_LINE);
-	timer_set(device->machine, video_screen_get_time_until_vblank_end(device->machine->primary_screen), NULL, 0, irq_off);
+	cpunum_set_input_line(machine, 0, 0, ASSERT_LINE);
+	timer_set(video_screen_get_time_until_vblank_end(machine->primary_screen), NULL, 0, irq_off);
 }
 
 
@@ -66,8 +65,6 @@ static INTERRUPT_GEN( orbit_interrupt )
 
 static void update_misc_flags(running_machine *machine, UINT8 val)
 {
-	const device_config *discrete = devtag_get_device(machine, "discrete");
-
 	orbit_misc_flags = val;
 
 	/* BIT0 => UNUSED       */
@@ -79,7 +76,7 @@ static void update_misc_flags(running_machine *machine, UINT8 val)
 	/* BIT6 => HYPER LED    */
 	/* BIT7 => WARNING SND  */
 
-	discrete_sound_w(discrete, ORBIT_WARNING_EN, orbit_misc_flags & 0x80);
+	discrete_sound_w(machine, ORBIT_WARNING_EN, orbit_misc_flags & 0x80);
 
 	set_led_status(0, orbit_misc_flags & 0x08);
 	set_led_status(1, orbit_misc_flags & 0x40);
@@ -94,9 +91,9 @@ static WRITE8_HANDLER( orbit_misc_w )
 	UINT8 bit = offset >> 1;
 
 	if (offset & 1)
-		update_misc_flags(space->machine, orbit_misc_flags | (1 << bit));
+		update_misc_flags(machine, orbit_misc_flags | (1 << bit));
 	else
-		update_misc_flags(space->machine, orbit_misc_flags & ~(1 << bit));
+		update_misc_flags(machine, orbit_misc_flags & ~(1 << bit));
 }
 
 
@@ -123,18 +120,18 @@ static MACHINE_RESET( orbit )
 static ADDRESS_MAP_START( orbit_map, ADDRESS_SPACE_PROGRAM, 8 )
 	ADDRESS_MAP_GLOBAL_MASK(0x7fff)
 	AM_RANGE(0x0000, 0x00ff) AM_MIRROR(0x0700) AM_RAM
-	AM_RANGE(0x0800, 0x0800) AM_MIRROR(0x07ff) AM_READ_PORT("P1")
-	AM_RANGE(0x1000, 0x1000) AM_MIRROR(0x07ff) AM_READ_PORT("P2")
-	AM_RANGE(0x1800, 0x1800) AM_MIRROR(0x07ff) AM_READ_PORT("DSW1")
-	AM_RANGE(0x2000, 0x2000) AM_MIRROR(0x07ff) AM_READ_PORT("DSW2")
-	AM_RANGE(0x2800, 0x2800) AM_MIRROR(0x07ff) AM_READ_PORT("BUTTONS")
+	AM_RANGE(0x0800, 0x0800) AM_MIRROR(0x07ff) AM_READ(input_port_0_r)
+	AM_RANGE(0x1000, 0x1000) AM_MIRROR(0x07ff) AM_READ(input_port_1_r)
+	AM_RANGE(0x1800, 0x1800) AM_MIRROR(0x07ff) AM_READ(input_port_2_r)
+	AM_RANGE(0x2000, 0x2000) AM_MIRROR(0x07ff) AM_READ(input_port_3_r)
+	AM_RANGE(0x2800, 0x2800) AM_MIRROR(0x07ff) AM_READ(input_port_4_r)
 	AM_RANGE(0x3000, 0x33bf) AM_MIRROR(0x0400) AM_RAM_WRITE(orbit_playfield_w) AM_BASE(&orbit_playfield_ram)
 	AM_RANGE(0x33c0, 0x33ff) AM_MIRROR(0x0400) AM_RAM AM_BASE(&orbit_sprite_ram)
-	AM_RANGE(0x3800, 0x3800) AM_MIRROR(0x00ff) AM_DEVWRITE("discrete", orbit_note_w)
-	AM_RANGE(0x3900, 0x3900) AM_MIRROR(0x00ff) AM_DEVWRITE("discrete", orbit_noise_amp_w)
-	AM_RANGE(0x3a00, 0x3a00) AM_MIRROR(0x00ff) AM_DEVWRITE("discrete", orbit_note_amp_w)
+	AM_RANGE(0x3800, 0x3800) AM_MIRROR(0x00ff) AM_WRITE(orbit_note_w)
+	AM_RANGE(0x3900, 0x3900) AM_MIRROR(0x00ff) AM_WRITE(orbit_noise_amp_w)
+	AM_RANGE(0x3a00, 0x3a00) AM_MIRROR(0x00ff) AM_WRITE(orbit_note_amp_w)
 	AM_RANGE(0x3c00, 0x3c0f) AM_MIRROR(0x00f0) AM_WRITE(orbit_misc_w)
-	AM_RANGE(0x3e00, 0x3e00) AM_MIRROR(0x00ff) AM_DEVWRITE("discrete", orbit_noise_rst_w)
+	AM_RANGE(0x3e00, 0x3e00) AM_MIRROR(0x00ff) AM_WRITE(orbit_noise_rst_w)
 	AM_RANGE(0x3f00, 0x3f00) AM_MIRROR(0x00ff) AM_WRITE(watchdog_reset_w)
 	AM_RANGE(0x6000, 0x7fff) AM_ROM
 ADDRESS_MAP_END
@@ -148,7 +145,7 @@ ADDRESS_MAP_END
  *************************************/
 
 static INPUT_PORTS_START( orbit )
-	PORT_START("P1")	/* 0800 */
+	PORT_START /* 0800 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(1)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_PLAYER(1) /* actually buttons */
@@ -158,7 +155,7 @@ static INPUT_PORTS_START( orbit )
 	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_TILT )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_COIN2 )
 
-	PORT_START("P2")	/* 1000 */
+	PORT_START /* 1000 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON2 ) PORT_PLAYER(2)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT ) PORT_PLAYER(2) /* actually buttons */
@@ -168,8 +165,8 @@ static INPUT_PORTS_START( orbit )
 	PORT_SERVICE( 0x40, IP_ACTIVE_LOW )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_COIN1 )
 
-	PORT_START("DSW1")	/* 1800 */
-	PORT_DIPNAME( 0x07, 0x00, "Play Time Per Credit" ) PORT_DIPLOCATION("DSW1:1,2,3")
+	PORT_START /* 1800 */
+	PORT_DIPNAME( 0x07, 0x00, "Play Time Per Credit" )
 	PORT_DIPSETTING( 0x00, "0:30" )
 	PORT_DIPSETTING( 0x01, "1:00" )
 	PORT_DIPSETTING( 0x02, "1:30" )
@@ -178,18 +175,22 @@ static INPUT_PORTS_START( orbit )
 	PORT_DIPSETTING( 0x05, "3:00" )
 	PORT_DIPSETTING( 0x06, "3:30" )
 	PORT_DIPSETTING( 0x07, "4:00" )
-	PORT_DIPNAME( 0x18, 0x00, DEF_STR( Language ) ) PORT_DIPLOCATION("DSW1:4,5")
+	PORT_DIPNAME( 0x18, 0x00, DEF_STR( Language ) )
 	PORT_DIPSETTING( 0x00, DEF_STR( English ) )
 	PORT_DIPSETTING( 0x08, DEF_STR( Spanish ) )
 	PORT_DIPSETTING( 0x10, DEF_STR( French ) )
 	PORT_DIPSETTING( 0x18, DEF_STR( German ) )
-	PORT_DIPNAME( 0x20, 0x00, DEF_STR( Free_Play )) PORT_DIPLOCATION("DSW1:6")
+	PORT_DIPNAME( 0x20, 0x00, DEF_STR( Free_Play ))
 	PORT_DIPSETTING( 0x00, DEF_STR( Off ))
 	PORT_DIPSETTING( 0x20, DEF_STR( On ))
-	PORT_DIPUNUSED_DIPLOC( 0x40, 0x00, "DSW1:7" )
-	PORT_DIPUNUSED_DIPLOC( 0x80, 0x00, "DSW1:8" )
+	PORT_DIPNAME( 0x40, 0x00, DEF_STR( Unknown )) /* probably unused */
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ))
+	PORT_DIPSETTING( 0x40, DEF_STR( On ))
+	PORT_DIPNAME( 0x80, 0x00, DEF_STR( Unknown )) /* probably unused */
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ))
+	PORT_DIPSETTING( 0x80, DEF_STR( On ))
 
-	PORT_START("DSW2")	/* 2000 */
+	PORT_START /* 2000 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Game Reset") PORT_CODE(KEYCODE_PLUS_PAD)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Game 9") PORT_CODE(KEYCODE_9_PAD)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Game 8") PORT_CODE(KEYCODE_8_PAD)
@@ -205,7 +206,7 @@ static INPUT_PORTS_START( orbit )
 	PORT_DIPSETTING( 0x00, DEF_STR( On ))
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_VBLANK )
 
-	PORT_START("BUTTONS")	/* 2800 */
+	PORT_START /* 2800 */
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Game 7 / Strong Gravity") PORT_CODE(KEYCODE_7_PAD)
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Game 6 / Stars") PORT_CODE(KEYCODE_6_PAD)
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Game 5 / Unlimited Supplies") PORT_CODE(KEYCODE_5_PAD)
@@ -273,10 +274,10 @@ static const gfx_layout orbit_tile_layout =
 
 
 static GFXDECODE_START( orbit )
-	GFXDECODE_ENTRY( "gfx1", 0, orbit_full_sprite_layout, 0, 1 )
-	GFXDECODE_ENTRY( "gfx1", 0, orbit_upper_sprite_layout, 0, 1 )
-	GFXDECODE_ENTRY( "gfx1", 0, orbit_lower_sprite_layout, 0, 1 )
-	GFXDECODE_SCALE( "gfx2", 0, orbit_tile_layout, 0, 1, 2, 2 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, orbit_full_sprite_layout, 0, 1 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, orbit_upper_sprite_layout, 0, 1 )
+	GFXDECODE_ENTRY( REGION_GFX1, 0, orbit_lower_sprite_layout, 0, 1 )
+	GFXDECODE_SCALE( REGION_GFX2, 0, orbit_tile_layout, 0, 1, 2, 2 )
 GFXDECODE_END
 
 
@@ -290,16 +291,16 @@ GFXDECODE_END
 static MACHINE_DRIVER_START( orbit )
 
 	/* basic machine hardware */
-	MDRV_CPU_ADD("maincpu", M6800, MASTER_CLOCK / 16)
-	MDRV_CPU_PROGRAM_MAP(orbit_map)
-	MDRV_CPU_VBLANK_INT("screen", orbit_interrupt)
+	MDRV_CPU_ADD(M6800, MASTER_CLOCK / 16)
+	MDRV_CPU_PROGRAM_MAP(orbit_map, 0)
+	MDRV_CPU_VBLANK_INT("main", orbit_interrupt)
 
-	MDRV_TIMER_ADD_SCANLINE("32v", nmi_32v, "screen", 0, 32)
+	MDRV_TIMER_ADD_SCANLINE("32V", nmi_32v, "main", 0, 32)
 
 	MDRV_MACHINE_RESET(orbit)
 
 	/* video hardware */
-	MDRV_SCREEN_ADD("screen", RASTER)
+	MDRV_SCREEN_ADD("main", RASTER)
 	MDRV_SCREEN_FORMAT(BITMAP_FORMAT_INDEXED16)
 	MDRV_SCREEN_RAW_PARAMS(MASTER_CLOCK*2, 384*2, 0, 256*2, 261*2, 0, 240*2)
 
@@ -310,12 +311,12 @@ static MACHINE_DRIVER_START( orbit )
 	MDRV_VIDEO_UPDATE(orbit)
 
 	/* sound hardware */
-	MDRV_SPEAKER_STANDARD_STEREO("lspeaker", "rspeaker")
+	MDRV_SPEAKER_STANDARD_STEREO("left", "right")
 
-	MDRV_SOUND_ADD("discrete", DISCRETE, 0)
+	MDRV_SOUND_ADD_TAG("discrete", DISCRETE, 0)
 	MDRV_SOUND_CONFIG_DISCRETE(orbit)
-	MDRV_SOUND_ROUTE(0, "lspeaker", 1.0)
-	MDRV_SOUND_ROUTE(1, "rspeaker", 1.0)
+	MDRV_SOUND_ROUTE(0, "left", 1.0)
+	MDRV_SOUND_ROUTE(1, "right", 1.0)
 MACHINE_DRIVER_END
 
 
@@ -327,7 +328,7 @@ MACHINE_DRIVER_END
  *************************************/
 
 ROM_START( orbit )
-	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_REGION( 0x10000, REGION_CPU1, 0 )
 	ROM_LOAD_NIB_LOW ( "033701.h2", 0x6800, 0x400, CRC(6de43b85) SHA1(1643972f45d3a0dd6540158c575cd84cee2b0c9a) )
 	ROM_LOAD_NIB_HIGH( "033693.l2", 0x6800, 0x400, CRC(8878409e) SHA1(a14e0161705bbc230f0aec1837ebc41d62178368) )
 	ROM_LOAD_NIB_LOW ( "033702.h1", 0x6C00, 0x400, CRC(8166bdcb) SHA1(b7ae6cd46b4aff6e1e1ec9273cf068dec4a8cd46) )
@@ -343,14 +344,14 @@ ROM_START( orbit )
 	ROM_LOAD_NIB_HIGH( "033690.n1", 0x7C00, 0x400, CRC(f756ebd4) SHA1(4e473541b712078c6a81901714a6243de348e543) )
 	ROM_RELOAD(                     0xFC00, 0x400 )
 
-	ROM_REGION( 0x1000, "gfx1", 0 )  /* sprites */
+	ROM_REGION( 0x1000, REGION_GFX1, ROMREGION_DISPOSE )  /* sprites */
 	ROM_LOAD( "033712.b7", 0x0000, 0x800, CRC(cfd43bf2) SHA1(dbca0da6ed355aac921bae5adeef2f384f5fa2c3) )
 	ROM_LOAD( "033713.d7", 0x0800, 0x800, CRC(5ac89f4d) SHA1(747889b33cd83510a640e68fb4581a3e881c43a3) )
 
-	ROM_REGION( 0x200, "gfx2", 0 )   /* tiles */
+	ROM_REGION( 0x200, REGION_GFX2, ROMREGION_DISPOSE )   /* tiles */
 	ROM_LOAD( "033711.a7", 0x0000, 0x200, CRC(9987174a) SHA1(d2117b6e6d64c29aef8ad8c94256baea493bce5c) )
 
-	ROM_REGION( 0x100, "proms", 0 )                  /* sync, unused */
+	ROM_REGION( 0x100, REGION_PROMS, 0 )                  /* sync, unused */
 	ROM_LOAD( "033688.p6", 0x0000, 0x100, CRC(ee66ddba) SHA1(5b9ae4cbf019375c8d54528b69280413c641c4f2) )
 ROM_END
 

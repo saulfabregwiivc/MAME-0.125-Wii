@@ -135,6 +135,7 @@
 ****************************************************************************/
 
 #include "driver.h"
+#include "deprecat.h"
 #include "memconv.h"
 #include "profiler.h"
 #include "machine/atarigen.h"
@@ -209,21 +210,21 @@ static pen_t *pen_table;
  *************************************/
 
 /* from jagobj.c */
-static void jagobj_init(running_machine *machine);
-static void process_object_list(running_machine *machine, int vc, UINT16 *_scanline);
+static void jagobj_init(void);
+static void process_object_list(int vc, UINT16 *_scanline);
 
 /* from jagblit.c */
-static void generic_blitter(running_machine *machine, UINT32 command, UINT32 a1flags, UINT32 a2flags);
-static void blitter_09800001_010020_010020(running_machine *machine, UINT32 command, UINT32 a1flags, UINT32 a2flags);
-static void blitter_09800009_000020_000020(running_machine *machine, UINT32 command, UINT32 a1flags, UINT32 a2flags);
-static void blitter_01800009_000028_000028(running_machine *machine, UINT32 command, UINT32 a1flags, UINT32 a2flags);
-static void blitter_01800001_000018_000018(running_machine *machine, UINT32 command, UINT32 a1flags, UINT32 a2flags);
-static void blitter_01c00001_000018_000018(running_machine *machine, UINT32 command, UINT32 a1flags, UINT32 a2flags);
+static void generic_blitter(UINT32 command, UINT32 a1flags, UINT32 a2flags);
+static void blitter_09800001_010020_010020(UINT32 command, UINT32 a1flags, UINT32 a2flags);
+static void blitter_09800009_000020_000020(UINT32 command, UINT32 a1flags, UINT32 a2flags);
+static void blitter_01800009_000028_000028(UINT32 command, UINT32 a1flags, UINT32 a2flags);
+static void blitter_01800001_000018_000018(UINT32 command, UINT32 a1flags, UINT32 a2flags);
+static void blitter_01c00001_000018_000018(UINT32 command, UINT32 a1flags, UINT32 a2flags);
 
 #ifdef MESS
-static void blitter_00010000_xxxxxx_xxxxxx(running_machine *machine, UINT32 command, UINT32 a1flags, UINT32 a2flags);
-static void blitter_01800001_xxxxxx_xxxxxx(running_machine *machine, UINT32 command, UINT32 a1flags, UINT32 a2flags);
-static void blitter_x1800x01_xxxxxx_xxxxxx(running_machine *machine, UINT32 command, UINT32 a1flags, UINT32 a2flags);
+static void blitter_00010000_xxxxxx_xxxxxx(UINT32 command, UINT32 a1flags, UINT32 a2flags);
+static void blitter_01800001_xxxxxx_xxxxxx(UINT32 command, UINT32 a1flags, UINT32 a2flags);
+static void blitter_x1800x01_xxxxxx_xxxxxx(UINT32 command, UINT32 a1flags, UINT32 a2flags);
 #endif
 
 
@@ -240,9 +241,8 @@ INLINE void get_crosshair_xy(running_machine *machine, int player, int *x, int *
 
 	int width = visarea->max_x + 1 - visarea->min_x;
 	int height = visarea->max_y + 1 - visarea->min_y;
-	/* only 2 lightguns are connected */
-	*x = visarea->min_x + (((input_port_read(machine, player ? "FAKE2_X" : "FAKE1_X") & 0xff) * width) >> 8);
-	*y = visarea->min_y + (((input_port_read(machine, player ? "FAKE2_Y" : "FAKE1_Y") & 0xff) * height) >> 8);
+	*x = visarea->min_x + (((input_port_read_indexed(machine, 3 + player * 2) & 0xff) * width) >> 8);
+	*y = visarea->min_y + (((input_port_read_indexed(machine, 4 + player * 2) & 0xff) * height) >> 8);
 }
 
 
@@ -306,15 +306,15 @@ INLINE int adjust_object_timer(running_machine *machine, int vc)
  *
  *************************************/
 
-void jaguar_gpu_suspend(running_machine *machine)
+void jaguar_gpu_suspend(void)
 {
-	cputag_suspend(machine, "gpu", SUSPEND_REASON_SPIN, 1);
+	cpunum_suspend(1, SUSPEND_REASON_SPIN, 1);
 }
 
 
-void jaguar_gpu_resume(running_machine *machine)
+void jaguar_gpu_resume(void)
 {
-	cputag_resume(machine, "gpu", SUSPEND_REASON_SPIN);
+	cpunum_resume(1, SUSPEND_REASON_SPIN);
 }
 
 
@@ -325,26 +325,26 @@ void jaguar_gpu_resume(running_machine *machine)
  *
  *************************************/
 
-static void update_cpu_irq(running_machine *machine)
+static void update_cpu_irq(void)
 {
 	if (cpu_irq_state & gpu_regs[INT1] & 0x1f)
-		cputag_set_input_line(machine, "maincpu", cojag_is_r3000 ? R3000_IRQ4 : M68K_IRQ_6, ASSERT_LINE);
+		cpunum_set_input_line(Machine, 0, cojag_is_r3000 ? R3000_IRQ4 : MC68000_IRQ_6, ASSERT_LINE);
 	else
-		cputag_set_input_line(machine, "maincpu", cojag_is_r3000 ? R3000_IRQ4 : M68K_IRQ_6, CLEAR_LINE);
+		cpunum_set_input_line(Machine, 0, cojag_is_r3000 ? R3000_IRQ4 : MC68000_IRQ_6, CLEAR_LINE);
 }
 
 
-void jaguar_gpu_cpu_int(const device_config *device)
+void jaguar_gpu_cpu_int(void)
 {
 	cpu_irq_state |= 2;
-	update_cpu_irq(device->machine);
+	update_cpu_irq();
 }
 
 
-void jaguar_dsp_cpu_int(const device_config *device)
+void jaguar_dsp_cpu_int(void)
 {
 	cpu_irq_state |= 16;
-	update_cpu_irq(device->machine);
+	update_cpu_irq();
 }
 
 
@@ -424,8 +424,6 @@ static void jaguar_set_palette(UINT16 vmode)
 	{
 		/* YCC full */
 		case 0x000:
-		/* RGB24 */
-		case 0x002:
 			for (i = 0; i < 65536; i++)
 			{
 				UINT8 r = (red_lookup[i >> 8] * (i & 0xff)) >> 8;
@@ -437,7 +435,7 @@ static void jaguar_set_palette(UINT16 vmode)
 
 		/* YCC/RGB VARMOD */
 		case 0x100:
-		case 0x106:
+		case 0x107:
 			for (i = 0; i < 65536; i++)
 			{
 				UINT8 r = (red_lookup[i >> 8] * (i & 0xff)) >> 8;
@@ -467,7 +465,6 @@ static void jaguar_set_palette(UINT16 vmode)
 		/* others */
 		default:
 			logerror("Can't handle mode %X\n", vmode);
-			fprintf(stderr, "Can't handle mode %X\n", vmode);
 			break;
 	}
 }
@@ -480,10 +477,9 @@ static void jaguar_set_palette(UINT16 vmode)
  *
  *************************************/
 
-static UINT8 *get_jaguar_memory(running_machine *machine, UINT32 offset)
+static UINT8 *get_jaguar_memory(UINT32 offset)
 {
-	const address_space *space = cputag_get_address_space(machine, "gpu", ADDRESS_SPACE_PROGRAM);
-	return (UINT8 *)memory_get_read_ptr(space, offset);
+	return memory_get_read_ptr(1, ADDRESS_SPACE_PROGRAM, offset);
 }
 
 
@@ -494,41 +490,41 @@ static UINT8 *get_jaguar_memory(running_machine *machine, UINT32 offset)
  *
  *************************************/
 
-static void blitter_run(running_machine *machine)
+static void blitter_run(void)
 {
 	UINT32 command = blitter_regs[B_CMD] & STATIC_COMMAND_MASK;
 	UINT32 a1flags = blitter_regs[A1_FLAGS] & STATIC_FLAGS_MASK;
 	UINT32 a2flags = blitter_regs[A2_FLAGS] & STATIC_FLAGS_MASK;
 
-	profiler_mark_start(PROFILER_USER1);
+	profiler_mark(PROFILER_USER1);
 
 	if (a1flags == a2flags)
 	{
 		if (command == 0x09800001 && a1flags == 0x010020)
 		{
-			blitter_09800001_010020_010020(machine, blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
+			blitter_09800001_010020_010020(blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
 			return;
 		}
 		if (command == 0x09800009 && a1flags == 0x000020)
 		{
-			blitter_09800009_000020_000020(machine, blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
+			blitter_09800009_000020_000020(blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
 			return;
 		}
 		if (command == 0x01800009 && a1flags == 0x000028)
 		{
-			blitter_01800009_000028_000028(machine, blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
+			blitter_01800009_000028_000028(blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
 			return;
 		}
 
 		if (command == 0x01800001 && a1flags == 0x000018)
 		{
-			blitter_01800001_000018_000018(machine, blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
+			blitter_01800001_000018_000018(blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
 			return;
 		}
 
 		if (command == 0x01c00001 && a1flags == 0x000018)
 		{
-			blitter_01c00001_000018_000018(machine, blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
+			blitter_01c00001_000018_000018(blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
 			return;
 		}
 	}
@@ -536,25 +532,25 @@ static void blitter_run(running_machine *machine)
 #ifdef MESS
 	if (command == 0x00010000)
 	{
-		blitter_00010000_xxxxxx_xxxxxx(machine, blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
+		blitter_00010000_xxxxxx_xxxxxx(blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
 		return;
 	}
 
 	if (command == 0x01800001)
 	{
-		blitter_01800001_xxxxxx_xxxxxx(machine, blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
+		blitter_01800001_xxxxxx_xxxxxx(blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
 		return;
 	}
 
 	if ((command & 0x0ffff0ff) == 0x01800001)
 	{
-		blitter_x1800x01_xxxxxx_xxxxxx(machine, blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
+		blitter_x1800x01_xxxxxx_xxxxxx(blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
 		return;
 	}
 #endif
 
 
-if (LOG_BLITTER_STATS)
+#if LOG_BLITTER_STATS
 {
 static UINT32 blitter_stats[1000][4];
 static UINT64 blitter_pixels[1000];
@@ -587,9 +583,10 @@ if (++reps % 100 == 99)
 	mame_printf_debug("---\n");
 }
 }
+#endif
 
-	generic_blitter(machine, blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
-	profiler_mark_end();
+	generic_blitter(blitter_regs[B_CMD], blitter_regs[A1_FLAGS], blitter_regs[A2_FLAGS]);
+	profiler_mark(PROFILER_END);
 }
 
 
@@ -598,10 +595,10 @@ READ32_HANDLER( jaguar_blitter_r )
 	switch (offset)
 	{
 		case B_CMD:	/* B_CMD */
-			return 1;
+			return 0x00000001;
 
 		default:
-			logerror("%08X:Blitter read register @ F022%02X\n", cpu_get_previouspc(space->cpu), offset * 4);
+			logerror("%08X:Blitter read register @ F022%02X\n", activecpu_get_previouspc(), offset * 4);
 			return 0;
 	}
 }
@@ -611,10 +608,10 @@ WRITE32_HANDLER( jaguar_blitter_w )
 {
 	COMBINE_DATA(&blitter_regs[offset]);
 	if (offset == B_CMD)
-		blitter_run(space->machine);
+		blitter_run();
 
 	if (LOG_BLITTER_WRITE)
-	logerror("%08X:Blitter write register @ F022%02X = %08X\n", cpu_get_previouspc(space->cpu), offset * 4, data);
+	logerror("%08X:Blitter write register @ F022%02X = %08X\n", activecpu_get_previouspc(), offset * 4, data);
 }
 
 
@@ -628,7 +625,7 @@ WRITE32_HANDLER( jaguar_blitter_w )
 READ16_HANDLER( jaguar_tom_regs_r )
 {
 	if (offset != INT1 && offset != INT2 && offset != HC && offset != VC)
-		logerror("%08X:TOM read register @ F00%03X\n", cpu_get_previouspc(space->cpu), offset * 2);
+		logerror("%08X:TOM read register @ F00%03X\n", activecpu_get_previouspc(), offset * 2);
 
 	switch (offset)
 	{
@@ -636,63 +633,32 @@ READ16_HANDLER( jaguar_tom_regs_r )
 			return cpu_irq_state;
 
 		case HC:
-			return video_screen_get_hpos(space->machine->primary_screen) % (video_screen_get_width(space->machine->primary_screen) / 2);
+			return video_screen_get_hpos(machine->primary_screen) % (video_screen_get_width(machine->primary_screen) / 2);
 
 		case VC:
-			return video_screen_get_vpos(space->machine->primary_screen) * 2 + gpu_regs[VBE];
+			return video_screen_get_vpos(machine->primary_screen) * 2 + gpu_regs[VBE];
 
 	}
 
 	return gpu_regs[offset];
 }
 
-#if 0
-static TIMER_CALLBACK( jaguar_pit )
-{
-	attotime sample_period;
-	cpu_irq_state |= 4;
-	update_cpu_irq(machine);
-
-	if (gpu_regs[PIT0])
-	{
-		sample_period = ATTOTIME_IN_NSEC(cpu_get_clock(cputag_get_cpu(machine,"gpu")) / (1+gpu_regs[PIT0]) / (1+gpu_regs[PIT1]));
-//      timer_set(machine, sample_period, NULL, 0, jaguar_pit);
-	}
-}
-#endif
 
 WRITE16_HANDLER( jaguar_tom_regs_w )
 {
-	UINT32 reg_store = gpu_regs[offset];
-//  attotime sample_period;
 	if (offset < GPU_REGS)
 	{
 		COMBINE_DATA(&gpu_regs[offset]);
 
 		switch (offset)
 		{
-#if 0
-			case PIT1:
-				if (gpu_regs[PIT0])
-				{
-					sample_period = ATTOTIME_IN_NSEC(cpu_get_clock(cputag_get_cpu(space->machine,"gpu")) / (1+gpu_regs[PIT0]) / (1+gpu_regs[PIT1]));
-					timer_set(space->machine, sample_period, NULL, 0, jaguar_pit);
-				}
-				break;
-#endif
 			case INT1:
 				cpu_irq_state &= ~(gpu_regs[INT1] >> 8);
-				update_cpu_irq(space->machine);
+				update_cpu_irq();
 				break;
 
 			case VMODE:
-				if (reg_store != gpu_regs[offset])
-					jaguar_set_palette(gpu_regs[VMODE]);
-				break;
-
-			case OBF:	/* clear GPU interrupt */
-				cpu_irq_state &= 0xfd;
-				update_cpu_irq(space->machine);
+				jaguar_set_palette(gpu_regs[VMODE]);
 				break;
 
 			case HP:
@@ -707,25 +673,22 @@ WRITE16_HANDLER( jaguar_tom_regs_w )
 			case VDB:
 			case VDE:
 			{
-				if (reg_store != gpu_regs[offset])
-				{
-					int hperiod = 2 * ((gpu_regs[HP] & 0x3ff) + 1);
-					int hbend = effective_hvalue(ENABLE_BORDERS ? gpu_regs[HBE] : MIN(gpu_regs[HDB1], gpu_regs[HDB2]));
-					int hbstart = effective_hvalue(gpu_regs[ENABLE_BORDERS ? HBB : HDE]);
-					int vperiod = (gpu_regs[VP] & 0x7ff) + 1;
-					int vbend = MAX(gpu_regs[VBE],gpu_regs[VDB]) & 0x7ff;
-					int vbstart = gpu_regs[VBB] & 0x7ff;
+				int hperiod = 2 * ((gpu_regs[HP] & 0x3ff) + 1);
+				int hbend = effective_hvalue(ENABLE_BORDERS ? gpu_regs[HBE] : MIN(gpu_regs[HDB1], gpu_regs[HDB2]));
+				int hbstart = effective_hvalue(gpu_regs[ENABLE_BORDERS ? HBB : HDE]);
+				int vperiod = (gpu_regs[VP] & 0x7ff) + 1;
+				int vbend = gpu_regs[VBE] & 0x7ff;
+				int vbstart = gpu_regs[VBB] & 0x7ff;
 
-					/* adjust for the half-lines */
-					if (hperiod != 0 && vperiod != 0 && hbend < hbstart && vbend < vbstart && hbstart < hperiod)
-					{
-						rectangle visarea;
-						visarea.min_x = hbend / 2;
-						visarea.max_x = hbstart / 2 - 1;
-						visarea.min_y = vbend / 2;
-						visarea.max_y = vbstart / 2 - 1;
-						video_screen_configure(space->machine->primary_screen, hperiod / 2, vperiod / 2, &visarea, HZ_TO_ATTOSECONDS((double)COJAG_PIXEL_CLOCK * 2 / hperiod / vperiod));
-					}
+				/* adjust for the half-lines */
+				if (hperiod != 0 && vperiod != 0 && hbend < hbstart && vbend < vbstart && hbstart < hperiod)
+				{
+					rectangle visarea;
+					visarea.min_x = hbend / 2;
+					visarea.max_x = hbstart / 2 - 1;
+					visarea.min_y = vbend / 2;
+					visarea.max_y = vbstart / 2 - 1;
+					video_screen_configure(machine->primary_screen, hperiod / 2, vperiod / 2, &visarea, HZ_TO_ATTOSECONDS((double)COJAG_PIXEL_CLOCK * 2 / hperiod / vperiod));
 				}
 				break;
 			}
@@ -733,7 +696,7 @@ WRITE16_HANDLER( jaguar_tom_regs_w )
 	}
 
 	if (offset != INT2 && offset != VI)
-		logerror("%08X:TOM write register @ F00%03X = %04X\n", cpu_get_previouspc(space->cpu), offset * 2, data);
+		logerror("%08X:TOM write register @ F00%03X = %04X\n", activecpu_get_previouspc(), offset * 2, data);
 }
 
 
@@ -746,13 +709,13 @@ WRITE16_HANDLER( jaguar_tom_regs_w )
 
 READ32_HANDLER( jaguar_tom_regs32_r )
 {
-	return read32be_with_16be_handler(jaguar_tom_regs_r, space, offset, mem_mask);
+	return read32be_with_16be_handler(jaguar_tom_regs_r, machine, offset, mem_mask);
 }
 
 
 WRITE32_HANDLER( jaguar_tom_regs32_w )
 {
-	write32be_with_16be_handler(jaguar_tom_regs_w, space, offset, data, mem_mask);
+	write32be_with_16be_handler(jaguar_tom_regs_w, machine, offset, data, mem_mask);
 }
 
 
@@ -770,15 +733,15 @@ READ32_HANDLER( cojag_gun_input_r )
 	switch (offset)
 	{
 		case 0:
-			get_crosshair_xy(space->machine, 1, &beamx, &beamy);
+			get_crosshair_xy(machine, 1, &beamx, &beamy);
 			return (beamy << 16) | (beamx ^ 0x1ff);
 
 		case 1:
-			get_crosshair_xy(space->machine, 0, &beamx, &beamy);
+			get_crosshair_xy(machine, 0, &beamx, &beamy);
 			return (beamy << 16) | (beamx ^ 0x1ff);
 
 		case 2:
-			return input_port_read(space->machine, "IN3");
+			return input_port_read_indexed(machine, 7) << 16;
 	}
 	return 0;
 }
@@ -800,11 +763,11 @@ static TIMER_CALLBACK( cojag_scanline_update )
 	/* only run if video is enabled and we are past the "display begin" */
 	if ((gpu_regs[VMODE] & 1) && vc >= (gpu_regs[VDB] & 0x7ff))
 	{
-		UINT32 *dest = BITMAP_ADDR32(screen_bitmap, vc >> 1, 0);
+		UINT32 *dest = BITMAP_ADDR32(screen_bitmap, vc / 2, 0);
 		int maxx = visarea->max_x;
-		int hde = effective_hvalue(gpu_regs[HDE]) >> 1;
-		UINT16 x,scanline[760];
-		UINT8 y,pixel_width = ((gpu_regs[VMODE]>>10)&3)+1;
+		int hde = effective_hvalue(gpu_regs[HDE]) / 2;
+		UINT16 scanline[360];
+		int x;
 
 		/* if we are first on this scanline, clear to the border color */
 		if (ENABLE_BORDERS && vc % 2 == 0)
@@ -815,26 +778,11 @@ static TIMER_CALLBACK( cojag_scanline_update )
 		}
 
 		/* process the object list for this counter value */
-		process_object_list(machine, vc, scanline);
+		process_object_list(vc, scanline);
 
 		/* copy the data to the target, clipping */
-		if ((gpu_regs[VMODE] & 0x106) == 0x002)	/* RGB24 */
-		{
-			for (x = 0; x < 760 && hdb <= maxx && hdb < hde; x+=2)
-				for (y = 0; y < pixel_width; y++)
-				{
-					UINT8 r = pen_table[(scanline[x]&0xff)|256];
-					UINT8 g = pen_table[(scanline[x]>>8)|512];
-					UINT8 b = pen_table[scanline[x+1]&0xff];
-					dest[hdb++] = MAKE_RGB(r, g, b);
-				}
-		}
-		else
-		{
-			for (x = 0; x < 760 && hdb <= maxx && hdb < hde; x++)
-				for (y = 0; y < pixel_width; y++)
-					dest[hdb++] = pen_table[scanline[x]];
-		}
+		for (x = 0; x < 360 && hdb <= maxx && hdb < hde; x++, hdb++)
+			dest[hdb] = pen_table[scanline[x]];
 	}
 
 	/* adjust the timer in a loop, to handle missed cases */
@@ -844,7 +792,7 @@ static TIMER_CALLBACK( cojag_scanline_update )
 		if (vc == gpu_regs[VI])
 		{
 			cpu_irq_state |= 1;
-			update_cpu_irq(machine);
+			update_cpu_irq();
 		}
 
 		/* point to the next counter value */
@@ -856,28 +804,24 @@ static TIMER_CALLBACK( cojag_scanline_update )
 
 static STATE_POSTLOAD( cojag_postload )
 {
-	update_cpu_irq(machine);
+	update_cpu_irq();
 }
 
 VIDEO_START( cojag )
 {
-	memset(&blitter_regs, 0, sizeof(blitter_regs));
-	memset(&gpu_regs, 0, sizeof(gpu_regs));
-	cpu_irq_state = 0;
-
-	object_timer = timer_alloc(machine, cojag_scanline_update, NULL);
+	object_timer = timer_alloc(cojag_scanline_update, NULL);
 	adjust_object_timer(machine, 0);
 
-	screen_bitmap = auto_bitmap_alloc(machine, 760, 512, BITMAP_FORMAT_RGB32);
+	screen_bitmap = auto_bitmap_alloc(720, 512, BITMAP_FORMAT_RGB32);
 
-	jagobj_init(machine);
+	jagobj_init();
 
-	pen_table = auto_alloc_array(machine, pen_t, 65536);
+	pen_table = auto_malloc(65536 * sizeof(pen_t));
 
-	state_save_register_global_pointer(machine, pen_table, 65536);
-	state_save_register_global_array(machine, blitter_regs);
-	state_save_register_global_array(machine, gpu_regs);
-	state_save_register_global(machine, cpu_irq_state);
+	state_save_register_global_pointer(pen_table, 65536);
+	state_save_register_global_array(blitter_regs);
+	state_save_register_global_array(gpu_regs);
+	state_save_register_global(cpu_irq_state);
 	state_save_register_postload(machine, cojag_postload, NULL);
 }
 
@@ -894,7 +838,7 @@ VIDEO_UPDATE( cojag )
 	/* if not enabled, just blank */
 	if (!(gpu_regs[VMODE] & 1))
 	{
-		bitmap_fill(bitmap, cliprect, 0);
+		fillbitmap(bitmap, 0, cliprect);
 		return 0;
 	}
 

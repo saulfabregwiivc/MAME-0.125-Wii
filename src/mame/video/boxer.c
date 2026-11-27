@@ -16,7 +16,7 @@ static void draw_boxer(running_machine *machine, bitmap_t* bitmap, const rectang
 
 	for (n = 0; n < 2; n++)
 	{
-		const UINT8* p = memory_region(machine, n == 0 ? "user1" : "user2");
+		const UINT8* p = memory_region(n == 0 ? REGION_USER1 : REGION_USER2);
 
 		int i;
 		int j;
@@ -35,23 +35,25 @@ static void draw_boxer(running_machine *machine, bitmap_t* bitmap, const rectang
 
 				code = p[32 * l + 4 * i + j];
 
-				drawgfx_transpen(bitmap, cliprect,
-					machine->gfx[n],
+				drawgfx(bitmap, machine->gfx[n],
 					code,
 					0,
 					code & 0x80, 0,
 					x + 8 * j,
-					y + 8 * i, 1);
+					y + 8 * i,
+					cliprect,
+					TRANSPARENCY_PEN, 1);
 
 				code = p[32 * r + 4 * i - j + 3];
 
-				drawgfx_transpen(bitmap, cliprect,
-					machine->gfx[n],
+				drawgfx(bitmap, machine->gfx[n],
 					code,
 					0,
 					!(code & 0x80), 0,
 					x + 8 * j + 32,
-					y + 8 * i, 1);
+					y + 8 * i,
+					cliprect,
+					TRANSPARENCY_PEN, 1);
 			}
 		}
 	}
@@ -63,7 +65,7 @@ VIDEO_UPDATE( boxer )
 	int i;
 	int j;
 
-	bitmap_fill(bitmap, cliprect, 1);
+	fillbitmap(bitmap, 1, cliprect);
 
 	for (i = 0; i < 16; i++)
 	{
@@ -71,13 +73,14 @@ VIDEO_UPDATE( boxer )
 		{
 			UINT8 code = boxer_tile_ram[32 * i + j];
 
-			drawgfx_transpen(bitmap, cliprect,
-				screen->machine->gfx[2],
+			drawgfx(bitmap, screen->machine->gfx[2],
 				code,
 				0,
 				code & 0x40, code & 0x40,
 				8 * j + 4,
-				8 * (i % 2) + 32 * (i / 2), 0);
+				8 * (i % 2) + 32 * (i / 2),
+				cliprect,
+				TRANSPARENCY_PEN, 0);
 		}
 	}
 

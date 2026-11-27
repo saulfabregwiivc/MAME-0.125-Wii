@@ -111,7 +111,7 @@ WRITE8_HANDLER( gsword_charbank_w )
 	if (charbank != data)
 	{
 		charbank = data;
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 }
 
@@ -127,7 +127,7 @@ WRITE8_HANDLER( gsword_videoctrl_w )
 	if (charpalbank != ((data & 0x60) >> 5))
 	{
 		charpalbank = (data & 0x60) >> 5;
-		tilemap_mark_all_tiles_dirty_all(space->machine);
+		tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 
 	/* bit 4 is flip screen */
@@ -135,7 +135,7 @@ WRITE8_HANDLER( gsword_videoctrl_w )
 	if (flipscreen != (data & 0x10))
 	{
 		flipscreen = data & 0x10;
-	    tilemap_mark_all_tiles_dirty_all(space->machine);
+	    tilemap_mark_all_tiles_dirty(ALL_TILEMAPS);
 	}
 
 	/* bit 0 could be used but unknown */
@@ -159,7 +159,7 @@ static TILE_GET_INFO( get_bg_tile_info )
 
 VIDEO_START( gsword )
 {
-	bg_tilemap = tilemap_create(machine, get_bg_tile_info, tilemap_scan_rows,
+	bg_tilemap = tilemap_create(get_bg_tile_info, tilemap_scan_rows,
 		 8, 8, 32, 64);
 }
 
@@ -196,11 +196,12 @@ static void draw_sprites(running_machine *machine, bitmap_t *bitmap, const recta
 				flipx = !flipx;
 				flipy = !flipy;
 			}
-			drawgfx_transmask(bitmap,cliprect,machine->gfx[1+spritebank],
+			drawgfx(bitmap,machine->gfx[1+spritebank],
 					tile,
 					color,
 					flipx,flipy,
 					sx,sy,
+					cliprect,TRANSPARENCY_PENS,
 					colortable_get_transpen_mask(machine->colortable, machine->gfx[1+spritebank], color, 0x8f));
 		}
 	}

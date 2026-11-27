@@ -72,9 +72,9 @@ VIDEO_START( tunhunt )
     We keep track of dirty lines and cache the expanded bitmap.
     With max RLE expansion, bitmap size is 256x64.
     */
-	tmpbitmap = auto_bitmap_alloc(machine, 256, 64, video_screen_get_format(machine->primary_screen));
+	tmpbitmap = auto_bitmap_alloc(256, 64, video_screen_get_format(machine->primary_screen));
 
-	fg_tilemap = tilemap_create(machine, get_fg_tile_info, tilemap_scan_cols, 8, 8, 32, 32);
+	fg_tilemap = tilemap_create(get_fg_tile_info, tilemap_scan_cols, 8, 8, 32, 32);
 
 	tilemap_set_transparent_pen(fg_tilemap, 0);
 	tilemap_set_scrollx(fg_tilemap, 0, 64);
@@ -140,7 +140,7 @@ Color Array Ram Assignments:
 */
 static void set_pens(colortable_t *colortable)
 {
-//  const UINT8 *color_prom = memory_region( machine, "proms" );
+//  const UINT8 *color_prom = memory_region( REGION_PROMS );
 /*
     The actual contents of the color proms (unused by this driver)
     are as follows:
@@ -251,15 +251,17 @@ static void draw_motion_object(bitmap_t *bitmap, const rectangle *cliprect)
 	}
 	scalex = (1<<16);
 
-	copyrozbitmap_trans(
-		bitmap,cliprect,tmpbitmap,
+	copyrozbitmap(
+		bitmap,tmpbitmap,
 		-x0*scalex,/* startx */
 		-y0*scaley,/* starty */
 		scalex,/* incxx */
 		0,0,/* incxy,incyx */
 		scaley,/* incyy */
 		0, /* no wraparound */
-		0
+		cliprect,
+		TRANSPARENCY_PEN,0,
+		0 /* priority */
 	);
 }
 
@@ -267,7 +269,7 @@ static void draw_box(bitmap_t *bitmap, const rectangle *cliprect)
 {
 /*
     This is unnecessarily slow, but the box priorities aren't completely understood,
-    yet.  Once understood, this function should be converted to use bitmap_fill with
+    yet.  Once understood, this function should be converted to use fillbitmap with
     rectangular chunks instead of BITMAP_ADDR.
 
     Tunnels:
@@ -332,12 +334,13 @@ static void draw_shell(running_machine *machine,
 		{
 			for( sy=0; sy<256; sy+=16 )
 			{
-				drawgfx_transpen( bitmap, cliprect,
-					machine->gfx[1],
+				drawgfx( bitmap, machine->gfx[1],
 					picture_code,
 					0, /* color */
 					0,0, /* flip */
-					sx,sy,0 );
+					sx,sy,
+					cliprect,
+					TRANSPARENCY_PEN,0 );
 			}
 		}
 	}
@@ -357,12 +360,13 @@ static void draw_shell(running_machine *machine,
             vstop       = 0x00
 
     */
-	drawgfx_transpen( bitmap, cliprect,
-			machine->gfx[1],
+	drawgfx( bitmap, machine->gfx[1],
 			picture_code,
 			0, /* color */
 			0,0, /* flip */
-			255-hposition-16,vstart-32,0 );
+			255-hposition-16,vstart-32,
+			cliprect,
+			TRANSPARENCY_PEN,0 );
 }
 
 VIDEO_UPDATE( tunhunt )

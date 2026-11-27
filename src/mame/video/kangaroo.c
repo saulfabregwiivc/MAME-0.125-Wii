@@ -11,7 +11,7 @@
 UINT8 *kangaroo_video_control;
 
 
-static void blitter_execute(running_machine *machine);
+static void blitter_execute(void);
 
 
 
@@ -24,8 +24,8 @@ static void blitter_execute(running_machine *machine);
 VIDEO_START( kangaroo )
 {
 	/* video RAM is accessed 32 bits at a time (two planes, 4bpp each, 4 pixels) */
-	videoram32 = auto_alloc_array(machine, UINT32, 256 * 64);
-	state_save_register_global_pointer(machine, videoram32, 256 * 64);
+	videoram32 = auto_malloc(256 * 64 * 4);
+	state_save_register_global_pointer(videoram32, 256 * 64);
 }
 
 
@@ -83,11 +83,11 @@ WRITE8_HANDLER( kangaroo_video_control_w )
 	switch (offset)
 	{
 		case 5:	/* blitter start */
-			blitter_execute(space->machine);
+			blitter_execute();
 			break;
 
 		case 8:	/* bank select */
-			memory_set_bank(space->machine, 1, (data & 0x05) ? 0 : 1);
+			memory_set_bank(1, (data & 0x05) ? 0 : 1);
 			break;
 	}
 }
@@ -100,10 +100,10 @@ WRITE8_HANDLER( kangaroo_video_control_w )
  *
  *************************************/
 
-static void blitter_execute(running_machine *machine)
+static void blitter_execute(void)
 {
-	UINT32 gfxhalfsize = memory_region_length(machine, "gfx1") / 2;
-	const UINT8 *gfxbase = memory_region(machine, "gfx1");
+	UINT32 gfxhalfsize = memory_region_length(REGION_GFX1) / 2;
+	const UINT8 *gfxbase = memory_region(REGION_GFX1);
 	UINT16 src = kangaroo_video_control[0] + 256 * kangaroo_video_control[1];
 	UINT16 dst = kangaroo_video_control[2] + 256 * kangaroo_video_control[3];
 	UINT8 height = kangaroo_video_control[5];

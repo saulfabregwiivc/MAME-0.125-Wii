@@ -20,8 +20,8 @@ static TILE_GET_INFO( get_bgtile_info )
 {
 	int code,attr,pal;
 
-	code=memory_region(machine, "user1")[tile_index]; /* TTTTTTTT */
-	attr=memory_region(machine, "user2")[tile_index]; /* -PPP--TT - FIXED BITS (0xxx00xx) */
+	code=memory_region(REGION_USER1)[tile_index]; /* TTTTTTTT */
+	attr=memory_region(REGION_USER2)[tile_index]; /* -PPP--TT - FIXED BITS (0xxx00xx) */
 	code+=(attr&3)<<8;
 	pal=(attr>>4);
 
@@ -36,8 +36,8 @@ static TILE_GET_INFO( get_fgtile_info )
 {
 	int code,attr,pal;
 
-	code=memory_region(machine, "user3")[tile_index]; /* TTTTTTTT */
-	attr=memory_region(machine, "user4")[tile_index]; /* -PPP--TT - FIXED BITS (0xxx00xx) */
+	code=memory_region(REGION_USER3)[tile_index]; /* TTTTTTTT */
+	attr=memory_region(REGION_USER4)[tile_index]; /* -PPP--TT - FIXED BITS (0xxx00xx) */
 	pal=attr>>4;
 
 	code+=(attr&3)<<8;
@@ -122,9 +122,9 @@ static void set_pens(colortable_t *colortable)
 
 VIDEO_START(darkmist)
 {
-	bgtilemap = tilemap_create( machine, get_bgtile_info,tilemap_scan_rows,16,16,512,64 );
-	fgtilemap = tilemap_create( machine, get_fgtile_info,tilemap_scan_rows,16,16,64,256 );
-	txtilemap = tilemap_create( machine, get_txttile_info,tilemap_scan_rows,8,8,32,32 );
+	bgtilemap = tilemap_create( get_bgtile_info,tilemap_scan_rows,16,16,512,64 );
+	fgtilemap = tilemap_create( get_fgtile_info,tilemap_scan_rows,16,16,64,256 );
+	txtilemap = tilemap_create( get_txttile_info,tilemap_scan_rows,8,8,32,32 );
 	tilemap_set_transparent_pen(fgtilemap, 0);
 	tilemap_set_transparent_pen(txtilemap, 0);
 }
@@ -141,7 +141,7 @@ VIDEO_UPDATE( darkmist)
 	tilemap_set_scrollx(fgtilemap, 0, DM_GETSCROLL(0xa));
 	tilemap_set_scrolly(fgtilemap, 0, DM_GETSCROLL(0xe));
 
-	bitmap_fill(bitmap, cliprect, get_black_pen(screen->machine));
+	fillbitmap(bitmap, get_black_pen(screen->machine), cliprect);
 
 	if(darkmist_hw & DISPLAY_BG)
 		tilemap_draw(bitmap,cliprect,bgtilemap, 0,0);
@@ -180,13 +180,14 @@ VIDEO_UPDATE( darkmist)
 
 		palette+=32;
 
-		drawgfx_transpen(
-               bitmap,cliprect,
-               screen->machine->gfx[2],
+		drawgfx(
+               bitmap,screen->machine->gfx[2],
                tile,
                palette,
                fx,fy,
-               spriteram[i+3],spriteram[i+2],0 );
+               spriteram[i+3],spriteram[i+2],
+               cliprect,
+               TRANSPARENCY_PEN,0 );
 		}
 
 	}

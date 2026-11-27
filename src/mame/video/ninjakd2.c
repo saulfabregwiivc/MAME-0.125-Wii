@@ -4,8 +4,8 @@
 UINT8* ninjakd2_bg_videoram;
 UINT8* ninjakd2_fg_videoram;
 
+static int sprite_overdraw_enabled;
 static int next_sprite_overdraw_enabled;
-static int (*stencil_compare_function) (UINT16 pal);
 static int sprites_updated;
 static bitmap_t *sp_bitmap;
 // in robokid and omegaf big sprites are laid out differently in ROM
@@ -17,7 +17,7 @@ static tilemap* bg0_tilemap;
 static tilemap* bg1_tilemap;
 static tilemap* bg2_tilemap;
 
-static int bank_mask;
+static int bank_mask = 1;
 static int robokid_bg0_bank = 0;
 static int robokid_bg1_bank = 0;
 static int robokid_bg2_bank = 0;
@@ -25,7 +25,6 @@ static UINT8* robokid_bg0_videoram;
 static UINT8* robokid_bg1_videoram;
 static UINT8* robokid_bg2_videoram;
 
-#define TRANSPARENTCODE (15)
 
 /*************************************
  *
@@ -90,7 +89,7 @@ static TILEMAP_MAPPER( omegaf_bg_scan )
 	return (col & 0x0f) | ((row & 0x1f) << 4) | ((col & 0x70) << 5);
 }
 
-static void robokid_get_bg_tile_info(running_machine* machine, tile_data* const tileinfo, tilemap_memory_index const tile_index, int const gfxnum, const UINT8* const videoram)
+static void robokid_get_bg_tile_info(running_machine* const machine, tile_data* const tileinfo, tilemap_memory_index const tile_index, int const gfxnum, const UINT8* const videoram)
 {
 	int const lo = videoram[(tile_index << 1)];
 	int const hi = videoram[(tile_index << 1) | 1];
@@ -127,62 +126,46 @@ static TILE_GET_INFO( robokid_get_bg2_tile_info )
  *
  *************************************/
 
-static void videoram_alloc(running_machine* machine, int const size)
+static void videoram_alloc(const running_machine* const machine, int const size)
 {
 	if (size)
 	{
 		/* create video ram */
-		robokid_bg0_videoram = auto_alloc_array_clear(machine, UINT8, size);
-		robokid_bg1_videoram = auto_alloc_array_clear(machine, UINT8, size);
-		robokid_bg2_videoram = auto_alloc_array_clear(machine, UINT8, size);
+		robokid_bg0_videoram = auto_malloc(size);
+		memset(robokid_bg0_videoram, 0x00, size);
+
+		robokid_bg1_videoram = auto_malloc(size);
+		memset(robokid_bg1_videoram, 0x00, size);
+
+		robokid_bg2_videoram = auto_malloc(size);
+		memset(robokid_bg2_videoram, 0x00, size);
 	}
 
 	sp_bitmap = video_screen_auto_bitmap_alloc(machine->primary_screen);
 }
 
-static int stencil_ninjakd2( UINT16 pal );
-static int stencil_mnight(   UINT16 pal );
-static int stencil_arkarea(  UINT16 pal );
-static int stencil_robokid(  UINT16 pal );
-static int stencil_omegaf(   UINT16 pal );
-
 VIDEO_START( ninjakd2 )
 {
 	videoram_alloc(machine, 0);
 
-	fg_tilemap = tilemap_create(         machine, get_fg_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
-	bg_tilemap = tilemap_create(machine, ninjakd2_get_bg_tile_info, tilemap_scan_rows,  16, 16, 32, 32);
+	fg_tilemap = tilemap_create(         get_fg_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
+	bg_tilemap = tilemap_create(ninjakd2_get_bg_tile_info, tilemap_scan_rows,  16, 16, 32, 32);
 
-	tilemap_set_transparent_pen(fg_tilemap, TRANSPARENTCODE);
+	tilemap_set_transparent_pen(fg_tilemap, 15);
 
 	robokid_sprites = 0;
-	stencil_compare_function = stencil_ninjakd2 ;
 }
 
 VIDEO_START( mnight )
 {
 	videoram_alloc(machine, 0);
 
-	fg_tilemap = tilemap_create(       machine, get_fg_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
-	bg_tilemap = tilemap_create(machine, mnight_get_bg_tile_info, tilemap_scan_rows,  16, 16, 32, 32);
+	fg_tilemap = tilemap_create(       get_fg_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
+	bg_tilemap = tilemap_create(mnight_get_bg_tile_info, tilemap_scan_rows,  16, 16, 32, 32);
 
-	tilemap_set_transparent_pen(fg_tilemap, TRANSPARENTCODE);
-
-	robokid_sprites = 0;
-	stencil_compare_function = stencil_mnight ;
-}
-
-VIDEO_START( arkarea )
-{
-	videoram_alloc(machine, 0);
-
-	fg_tilemap = tilemap_create(       machine, get_fg_tile_info, tilemap_scan_rows,   8,  8, 32, 32);
-	bg_tilemap = tilemap_create(machine, mnight_get_bg_tile_info, tilemap_scan_rows,  16, 16, 32, 32);
-
-	tilemap_set_transparent_pen(fg_tilemap, TRANSPARENTCODE);
+	tilemap_set_transparent_pen(fg_tilemap, 15);
 
 	robokid_sprites = 0;
-	stencil_compare_function = stencil_arkarea ;
 }
 
 VIDEO_START( robokid )
@@ -191,17 +174,16 @@ VIDEO_START( robokid )
 
 	videoram_alloc(machine, 0x0800);
 
-	fg_tilemap  = tilemap_create(        machine, get_fg_tile_info,  tilemap_scan_rows,   8,  8, 32, 32);
-	bg0_tilemap = tilemap_create(machine, robokid_get_bg0_tile_info, robokid_bg_scan,    16, 16, 32, 32);
-	bg1_tilemap = tilemap_create(machine, robokid_get_bg1_tile_info, robokid_bg_scan,    16, 16, 32, 32);
-	bg2_tilemap = tilemap_create(machine, robokid_get_bg2_tile_info, robokid_bg_scan,    16, 16, 32, 32);
+	fg_tilemap  = tilemap_create(        get_fg_tile_info,  tilemap_scan_rows,   8,  8, 32, 32);
+	bg0_tilemap = tilemap_create(robokid_get_bg0_tile_info, robokid_bg_scan,    16, 16, 32, 32);
+	bg1_tilemap = tilemap_create(robokid_get_bg1_tile_info, robokid_bg_scan,    16, 16, 32, 32);
+	bg2_tilemap = tilemap_create(robokid_get_bg2_tile_info, robokid_bg_scan,    16, 16, 32, 32);
 
-	tilemap_set_transparent_pen(fg_tilemap,  TRANSPARENTCODE);
-	tilemap_set_transparent_pen(bg1_tilemap, TRANSPARENTCODE);
-	tilemap_set_transparent_pen(bg2_tilemap, TRANSPARENTCODE);
+	tilemap_set_transparent_pen(fg_tilemap,  15);
+	tilemap_set_transparent_pen(bg1_tilemap, 15);
+	tilemap_set_transparent_pen(bg2_tilemap, 15);
 
 	robokid_sprites = 1;
-	stencil_compare_function = stencil_robokid ;
 }
 
 VIDEO_START( omegaf )
@@ -210,18 +192,17 @@ VIDEO_START( omegaf )
 
 	videoram_alloc(machine, 0x2000);
 
-	fg_tilemap  = tilemap_create(        machine, get_fg_tile_info,  tilemap_scan_rows,   8,  8,  32, 32);
-	bg0_tilemap = tilemap_create(machine, robokid_get_bg0_tile_info, omegaf_bg_scan,     16, 16, 128, 32);
-	bg1_tilemap = tilemap_create(machine, robokid_get_bg1_tile_info, omegaf_bg_scan,     16, 16, 128, 32);
-	bg2_tilemap = tilemap_create(machine, robokid_get_bg2_tile_info, omegaf_bg_scan,     16, 16, 128, 32);
+	fg_tilemap  = tilemap_create(        get_fg_tile_info,  tilemap_scan_rows,   8,  8,  32, 32);
+	bg0_tilemap = tilemap_create(robokid_get_bg0_tile_info, omegaf_bg_scan,     16, 16, 128, 32);
+	bg1_tilemap = tilemap_create(robokid_get_bg1_tile_info, omegaf_bg_scan,     16, 16, 128, 32);
+	bg2_tilemap = tilemap_create(robokid_get_bg2_tile_info, omegaf_bg_scan,     16, 16, 128, 32);
 
-	tilemap_set_transparent_pen(fg_tilemap,  TRANSPARENTCODE);
-	tilemap_set_transparent_pen(bg0_tilemap, TRANSPARENTCODE);
-	tilemap_set_transparent_pen(bg1_tilemap, TRANSPARENTCODE);
-	tilemap_set_transparent_pen(bg2_tilemap, TRANSPARENTCODE);
+	tilemap_set_transparent_pen(fg_tilemap,  15);
+	tilemap_set_transparent_pen(bg0_tilemap, 15);
+	tilemap_set_transparent_pen(bg1_tilemap, 15);
+	tilemap_set_transparent_pen(bg2_tilemap, 15);
 
 	robokid_sprites = 1;
-	stencil_compare_function = stencil_omegaf ;
 }
 
 
@@ -355,7 +336,7 @@ WRITE8_HANDLER( ninjakd2_sprite_overdraw_w )
  *
  *************************************/
 
-static void draw_sprites(running_machine* machine, bitmap_t* bitmap)
+static void draw_sprites(running_machine* const machine, bitmap_t* const bitmap)
 {
 	const gfx_element* const gfx = machine->gfx[1];
 	int const big_xshift = robokid_sprites ? 1 : 0;
@@ -385,8 +366,9 @@ static void draw_sprites(running_machine* machine, bitmap_t* bitmap)
 			int const color = sprptr[4] & 0x0f;
 			// Ninja Kid II doesn't use the 'big' feature so it might not be available on the board
 			int const big = (sprptr[2] & 0x04) >> 2;
+			int x,y;
 
-			if (flip_screen_get(machine))
+			if (flip_screen_get())
 			{
 				sx = 240 - 16*big - sx;
 				sy = 240 - 16*big - sy;
@@ -401,25 +383,22 @@ static void draw_sprites(running_machine* machine, bitmap_t* bitmap)
 				code ^= flipy << big_yshift;
 			}
 
+			for (y = 0; y <= big; ++y)
 			{
-				int y;
-				for (y = 0; y <= big; ++y)
+				for (x = 0; x <= big; ++x)
 				{
-					int x;
-					for (x = 0; x <= big; ++x)
-					{
-						int const tile = code ^ (x << big_xshift) ^ (y << big_yshift);
+					int const tile = code ^ (x << big_xshift) ^ (y << big_yshift);
 
-						drawgfx_transpen(bitmap, 0, gfx,
-								tile,
-								color,
-								flipx,flipy,
-								sx + 16*x, sy + 16*y, 15);
+					drawgfx(bitmap, gfx,
+							tile,
+							color,
+							flipx,flipy,
+							sx + 16*x, sy + 16*y,
+							0, TRANSPARENCY_PEN, 15);
 
-						++sprites_drawn;
-						if (sprites_drawn >= 96)
-							return;
-					}
+					++sprites_drawn;
+					if (sprites_drawn >= 96)
+						return;
 				}
 			}
 		}
@@ -434,54 +413,44 @@ static void draw_sprites(running_machine* machine, bitmap_t* bitmap)
 	}
 }
 
-static int stencil_ninjakd2( UINT16 pal ) { return( (pal & 0xf0) == 0xf0 ); }
-static int stencil_mnight(   UINT16 pal ) { return( (pal & 0xf0) == 0xf0 ); }
-static int stencil_arkarea(  UINT16 pal ) { return( (pal & 0xf0) == 0xf0 ); }
-static int stencil_robokid(  UINT16 pal ) { return( (pal & 0xf0) <  0xe0 ); }
-static int stencil_omegaf(   UINT16 pal ) { return( TRUE ); }
-//////            OVERDRAW     STENCIL     UNKNOWN
-//////  NINJAKD2  023459ABCDE  F           1678
-//////    MNIGHT  0134568ABCDE F           279
-//////   ARKAREA  012345679BDE             8ACF
-//////   ROBOKID  EF           01236       45789ABCD
-//////    OMEGAF  -            -           -         (unused)
-// I could not find a port to select overdraw or stencil.
-// Temporarily, I compare with constant number.
-// This is very hackish.
-// (Is there a possibility that software can't select it but hardware can?)
 
-static void erase_sprites(running_machine* machine, bitmap_t* bitmap, const rectangle* cliprect)
+static void erase_sprites(running_machine* const machine, bitmap_t* const bitmap, const rectangle* const cliprect)
 {
 	// if sprite overdraw is disabled, clear the sprite framebuffer
-	if (!next_sprite_overdraw_enabled)
-		bitmap_fill(sp_bitmap, cliprect, TRANSPARENTCODE);
+	// if sprite overdraw is enabled, only clear palettes 0-B and F, and leave C-E on screen
+	if (!sprite_overdraw_enabled)
+		fillbitmap(sp_bitmap, 15, cliprect);
 	else
 	{
-		int y;
+		int x,y;
+
 		for (y = 0; y < sp_bitmap->height; ++y)
 		{
-			int x;
 			for (x = 0; x < sp_bitmap->width; ++x)
 			{
 				UINT16* const ptr = BITMAP_ADDR16(sp_bitmap, y, x);
 
-				if ( (*stencil_compare_function)(*ptr) ) *ptr = TRANSPARENTCODE ;
+				int pal = (*ptr & 0xf0) >> 4;
+
+				if (pal < 0xc || pal == 0xf)
+					*ptr = 15;
 			}
 		}
 	}
 }
 
 
-static void update_sprites(running_machine* machine)
+static void update_sprites(running_machine* const machine)
 {
 	erase_sprites(machine, sp_bitmap, 0);
+
+	// we want to erase the sprites with the old setting and draw them with the
+	// new one. Not doing this causes a glitch in Ninja Kid II when taking the top
+	// exit from stage 3.
+	sprite_overdraw_enabled = next_sprite_overdraw_enabled;
+
 	draw_sprites(machine, sp_bitmap);
 }
-	////// Before modified, this was written.
-		// we want to erase the sprites with the old setting and draw them with the
-		// new one. Not doing this causes a glitch in Ninja Kid II when taking the top
-		// exit from stage 3.
-	////// The glitch is correct behavior.
 
 
 VIDEO_UPDATE( ninjakd2 )
@@ -491,11 +460,11 @@ VIDEO_UPDATE( ninjakd2 )
 	update_sprites(screen->machine);
 	sprites_updated = 1;
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	tilemap_draw(bitmap, cliprect, bg_tilemap, 0, 0);
 
-	copybitmap_trans(bitmap, sp_bitmap, 0, 0, 0, 0, cliprect, TRANSPARENTCODE);
+	copybitmap_trans(bitmap, sp_bitmap, 0, 0, 0, 0, cliprect, 15);
 
 	tilemap_draw(bitmap, cliprect, fg_tilemap, 0, 0);
 
@@ -507,13 +476,13 @@ VIDEO_UPDATE( robokid )
 	update_sprites(screen->machine);
 	sprites_updated = 1;
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	tilemap_draw(bitmap, cliprect, bg0_tilemap, 0, 0);
 
 	tilemap_draw(bitmap, cliprect, bg1_tilemap, 0, 0);
 
-	copybitmap_trans(bitmap, sp_bitmap, 0, 0, 0, 0, cliprect, TRANSPARENTCODE);
+	copybitmap_trans(bitmap, sp_bitmap, 0, 0, 0, 0, cliprect, 15);
 
 	tilemap_draw(bitmap, cliprect, bg2_tilemap, 0, 0);
 
@@ -527,7 +496,7 @@ VIDEO_UPDATE( omegaf )
 	update_sprites(screen->machine);
 	sprites_updated = 1;
 
-	bitmap_fill(bitmap, cliprect, 0);
+	fillbitmap(bitmap, 0, cliprect);
 
 	tilemap_draw(bitmap, cliprect, bg0_tilemap, 0, 0);
 
@@ -535,7 +504,7 @@ VIDEO_UPDATE( omegaf )
 
 	tilemap_draw(bitmap, cliprect, bg2_tilemap, 0, 0);
 
-	copybitmap_trans(bitmap, sp_bitmap, 0, 0, 0, 0, cliprect, TRANSPARENTCODE);
+	copybitmap_trans(bitmap, sp_bitmap, 0, 0, 0, 0, cliprect, 15);
 
 	tilemap_draw(bitmap, cliprect, fg_tilemap, 0, 0);
 
